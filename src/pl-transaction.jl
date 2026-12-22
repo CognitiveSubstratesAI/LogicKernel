@@ -490,7 +490,7 @@ end
 "The options of `\$transaction/2`: `bulk(Bool)` (pl-transaction.c)."
 const transaction_options = (PL_option_t(:bulk, OPT_BOOL),)
 
-# PORT: pl-transaction.c transaction as pl_transaction2_va
+# PORT: pl-transaction.c $transaction as pl_transaction2_va
 # (PRED_IMPL("$transaction", 2, transaction, PL_FA_TRANSPARENT), pl-transaction.c:677-691)
 "`'\$transaction'(:Goal, +Options)`: run `Goal` in a transaction, `bulk(true)` raising the events at the commit (pl-transaction.c)."
 function pl_transaction2_va(
@@ -508,7 +508,7 @@ function pl_transaction2_va(
     return transaction(_query_gd(ld), ld, A1, 0, 0, flags) ? FTRUE : FFALSE
 end
 
-# PORT: pl-transaction.c transaction as pl_transaction3_va
+# PORT: pl-transaction.c $transaction as pl_transaction3_va
 # (PRED_IMPL("$transaction", 3, transaction, PL_FA_TRANSPARENT), pl-transaction.c:692-697)
 "`'\$transaction'(:Goal, :Constraint, +Mutex)`: run `Goal` and then `Constraint` in a transaction (pl-transaction.c)."
 function pl_transaction3_va(

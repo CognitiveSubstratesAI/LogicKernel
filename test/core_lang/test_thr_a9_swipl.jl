@@ -358,7 +358,7 @@ end
         "Trace commands:\n",
         "+                 set spy point         | -              clear spy point\n",
         "/c|e|r|f|u|a goal find goal at port     | .              repeat find\n",
-        "a                 ab" * "ort to toplevel     | A              alternatives\n",
+        "a                 abort to toplevel     | A              alternatives\n",
         "b                 break (new toplevel)  | c (ret, space) creep to next port\n",
         "[depth] d         depth for printing    | e              exit Prolog\n",
         "f                 make goal fail        | [depth] g      backtrace (-N from top)\n",
@@ -373,7 +373,7 @@ end
     @test length(LK._TRACE_COMMANDS) == 24
     @test LK._HELP_INTERRUPT_TEXT == string(
         "Options:\n",
-        "a:           ab" * "ort         b:           break\n",
+        "a:           abort         b:           break\n",
         "c:           continue      e:           exit\n",
         "g:           goals         s:           C-backtrace\n",
         "t:           trace         p:\t\t  Show PID\n",

@@ -692,21 +692,30 @@ function is_portable_smallint(ld::PL_local_data, i::Int64)::Bool
 end
 
 # PORT: pl-comp.c is_portable_constant
-# DIVERGES: takes the term, not a word — an atom is `isAtom`; a tagged integer is `isTaggedInt`, and
-# under `portable_vmi` its WORD must survive int32 (`(word)(sword)(int32_t)c == w`; 64-bit, so
-# `SIZEOF_CODE == SIZEOF_WORD`): the integer shifted by LMASK_BITS fits 32 bits, i.e.
-# `PLMINTAGGEDINT32 <= i <= PLMAXTAGGEDINT32` (±2^24; probed, memo § 0.6).
+# DIVERGES: takes the term, not a word — an atom is `isAtom`, a tagged integer `isTaggedInt` — and rebuilds
+# the word upstream holds, `consInt(i)`, to run its test: under `portable_vmi` the word must survive int32
+# (`(word)(sword)(int32_t)(uint32_t)w == w`; 64-bit, so `SIZEOF_CODE == SIZEOF_WORD`). Since TAG1 (upstream
+# bb4ccf71, `LMASK_BITS` 8) the word is `i << 8 | TAG_INTEGER`: it fits int32 for `-2^23 <= i < 2^23`, no longer
+# the ±2^24 of 7 mask bits, and NOT `PLMINTAGGEDINT32 .. PLMAXTAGGEDINT32` (that range stays ±2^24, `term_hash/2`
+# depends on it). A pointer integer (`isPtrInt`; upstream's `isTaggedInt` holds it too) sets the variant bit,
+# inside the low 8 bits, so the test answers the same for it; the kernel has no term that is one. The flag is
+# read from the caller's `ld` (a second thread has its own copy); no cell is held across the call, so a GC
+# moves nothing here.
 """
     is_portable_constant(ld, w) -> Bool
 
 Whether `w` stays the same as an inline code operand, and in 32-bit code under `portable_vmi`
-(pl-comp.c): an atom, or a tagged integer within ±2^24 under the flag, any tagged one without it.
+(pl-comp.c): an atom, or a tagged integer whose word `consInt(i)` fits int32 under the flag
+(`-2^23 <= i < 2^23` with 8 mask bits), any tagged one without it.
 """
 function is_portable_constant(ld::PL_local_data, w)::Bool
     isAtom(w) && return true
     if isTaggedInt(w)
         if truePrologFlag(ld, PLFLAG_PORTABLE_VMI)
-            return PLMINTAGGEDINT32 <= int64_value(w) <= PLMAXTAGGEDINT32
+            cw = consInt(int64_value(w))                    # the word upstream holds
+            c = UInt32(cw & 0xffffffff)                     # uint32_t c = (uint32_t)w
+            i32 = reinterpret(Int32, c)                     # (int32_t)c
+            return reinterpret(word, Int64(i32)) == cw      # (word)(sword)i32 == w
         end
         return true
     end
@@ -1564,9 +1573,12 @@ end
 # grounded value, in a head or a body, each choice keyed as upstream keys it (`A_BODY` for SMALLINT
 # and FLOAT, `A_HEAD` for MPZ, MPQ and STRING). A number by its SEMANTIC kind (Q1); an integer by its
 # STORAGE, as upstream — tagged (`PLMINTAGGEDINT`..`PLMAXTAGGEDINT`, `STG_INLINE`) is SMALLINT, any
-# other MPZ (swipl 10.1.16: 2^56-1 and -2^56 are h_smallint, 2^56, -2^56-1 and 2^63-1 h_mpz,
-# probed). Anything else is STRING for a string (the kind query's NUM_STRING, user 2026-10-04); any
+# other MPZ (swipl 10.1.16, probed, 7 mask bits: 2^56-1 and -2^56 are h_smallint, 2^56, -2^56-1 and 2^63-1 h_mpz;
+# af9e2e7e has 8 mask bits, so the edge is 2^55-1 / -2^55, derived from the range, to be probed). Anything else is STRING for a string (the kind query's NUM_STRING, user 2026-10-04); any
 # other grounded value (NUM_OTHER, no SWI type) an ATOM: an opaque literal compared by `gnd_equal`.
+# DIVERGES (TAG1, docs/tag1_design.md Q1(a), deferred): upstream's `case TAG_INTEGER` tests `isPtrInt(*arg)` first and emits `B_PTRINT`/`H_PTRINT`
+# with `valInt(*arg)` (pl-comp.c af9e2e7e:3706-3708); no term of the kernel is a pointer integer, so the arm is not written and the two VMIs are not declared.
+# `t` is a Julia value, not a cell of a stack: a second thread cannot hand this function a pointer integer and GC has no word here to move.
 "The instruction of grounded value `t` in a head or (`where_ & A_BODY`) a body (pl-comp.c `compileArgument`)."
 function _gnd_code(t, where_::Int)::code
     nk = number_kind(t)
@@ -3687,7 +3699,8 @@ function compileClause(
     return Clause{T}(
         def, gen_t(0), gen_t(0), clsize_t(ci.variables), clsize_t(nv), flags, ci.codes,
         ci.literals,
-        ci.procedures, UInt32(0), UInt32(0), UInt32(0)     # line_no, source_no, owner_no
+        ci.procedures, UInt32(0), UInt32(0), UInt32(0),    # line_no, source_no, owner_no
+        clsize_t(0)                                        # shared_base: CL_SHARED_SLOTS is set by analyse_variables2 (LEFT, LB14)
     )
 end
 
@@ -3918,7 +3931,7 @@ function _compileGoalClause!(
     ensureLocalSpace(ld, variables + LOCAL_MARGIN + SIZEOF_CHOICE) || return nothing
     return Clause{T}(
         def, global_generation(gd), GEN_INFINITE, clsize_t(variables), clsize_t(nv), flags,
-        ci.codes, ci.literals, ci.procedures, UInt32(0), UInt32(0), UInt32(0)
+        ci.codes, ci.literals, ci.procedures, UInt32(0), UInt32(0), UInt32(0), clsize_t(0)
     )
 end
 
@@ -4470,7 +4483,7 @@ function add_1_if_not_at_end(
     return nothing
 end
 
-# PORT: pl-comp.c clause_term_position as pl_clause_term_position3_va
+# PORT: pl-comp.c $clause_term_position as pl_clause_term_position3_va
 # (PRED_IMPL("$clause_term_position", 3, clause_term_position, 0), pl-comp.c:8629 at the pin 18168e62; the table's PRED_DEF flags 0, :9269)
 # DIVERGES: positions are 1-based `Code` indexes, so `pcoffset` (0-based, the argument) is `loc = pcoffset + 1`, and `end` is `code_size`
 # (upstream `&PC[code_size - 1]`, the final exit), compared as the integers `.pc`; `jmp` operands read as `Int`; the debug
@@ -4651,8 +4664,7 @@ end
 # PORT: pl-comp.c ca1_name
 # (pl-comp.c:8072 at the pin 18168e62: `const char *ca1_name[]`, entry 0 is NULL)
 # DIVERGES: a tuple of `Symbol`s indexed by the operand kind (`CA1_*`, from 1), so the NULL entry 0 is left out and
-# `ca1_name[kind]` is upstream's `ca1_name[kind]`; upstream's `ca1_info` (the atoms, filled by `fill_ca1_info`) is `mk_sym`
-# at the use.
+# `ca1_name[kind]` is upstream's `ca1_name[kind]`.
 const ca1_name = (
     :proc,
     :lproc,
@@ -4675,20 +4687,30 @@ const ca1_name = (
     :trie_node
 )
 
+# PORT: pl-comp.c fill_ca1_info
+# (pl-comp.c:8097-8104 at the pin 18168e629eab)
+# DIVERGES: returns the table, the atom of each operand kind in `ca1_name`'s order (entry `i` for kind `i`), where
+# upstream fills the static `ca1_info` once (no module-level mutable state here); its caller, `'$vmi_property'/2`,
+# reads `ca1_info[kind]` as this tuple's entry `kind`.
+"The atom naming each operand kind, `CA1_PROC` first (pl-comp.c)."
+fill_ca1_info(::Type{T}) where {T} = map(n -> mk_sym(T, n), ca1_name)
+
 # PORT: pl-comp.c lookup_vmi
-# (pl-comp.c:8223 at the pin 18168e62)
-# DIVERGES: a linear scan of the declared table (upstream builds a hash table once); the kernel declares the instructions as
-# upper-case symbols, upstream's `codeTable[i].name` is `"i_call"` etc., so the names are compared lower-cased. `nothing` is NULL.
-"The `code_info` of the instruction named `name` (a lower-case atom), or `nothing` (pl-comp.c)."
-function lookup_vmi(name::T)::Union{Nothing, code_info} where {T}
-    txt = sym_text(name)
-    for ci in _CODE_TABLE
-        lowercase(String(ci.name)) == txt && return ci
+# (pl-comp.c:8216-8236 at the pin 18168e629eab)
+# DIVERGES: a scan of the code table by name (the lower-case table name, as pl-codetable.c spells it), where upstream
+# fills a static hash table once under `L_MISC`; the opcode is returned (`nothing`: upstream's NULL), not the entry.
+"The opcode whose table name is the atom `name`, or `nothing` (pl-comp.c)."
+function lookup_vmi(::Type{T}, name::T)::Union{Nothing, code} where {T}
+    k = sym_key(name)
+    for i in 0:(length(_CODE_TABLE) - 1)                 # for(i=0; i<I_HIGHEST; i++)
+        if sym_key(mk_sym(T, Symbol(lowercase(String(codeTable(code(i)).name))))) == k
+            return code(i)
+        end
     end
     return nothing
 end
 
-# PORT: pl-comp.c vmi_property as pl_vmi_property2_va
+# PORT: pl-comp.c $vmi_property as pl_vmi_property2_va
 # (PRED_IMPL("$vmi_property", 2, vmi_property, 0), pl-comp.c:8096 at the pin 18168e62; the table's PRED_DEF flags 0, :9265)
 # DIVERGES: the kernel declares no `D_BREAK`, so `'$vmi_property'(d_break, _)` is an existence error here.
 "`'\$vmi_property'(+VMI, ?Property)` (pl-comp.c): `break(Bool)`, whether the instruction can hold a break-point, or `argv(List)`, the kinds of its operands."
@@ -4698,11 +4720,12 @@ function pl_vmi_property2_va(
     A1, A2 = PL__t0, PL__t0 + 1
     vname = PL_get_atom_ex(ld, A1)
     vname === nothing && return FFALSE
-    ci = lookup_vmi(vname)
-    if ci === nothing
+    op = lookup_vmi(T, vname)
+    if op === nothing
         PL_error(ld, ERR_EXISTENCE, mk_sym(T, :vmi), A1)    # PL_existence_error("vmi", A1)
         return FFALSE
     end
+    ci = codeTable(op)
     na = PL_get_name_arity(ld, A2)
     if na === nothing || na[2] != 1
         PL_error(ld, ERR_TYPE, mk_sym(T, :vmi_property), A2)   # PL_type_error("vmi_property", A2)
@@ -4714,13 +4737,14 @@ function pl_vmi_property2_va(
     if prop == "break"
         return PL_unify_bool_ex(ld, arg, (ci.flags & VIF_BREAK) != 0) ? FTRUE : FFALSE
     elseif prop == "argv"
+        ca1_info = fill_ca1_info(T)
         tail = PL_copy_term_ref(ld, arg)
         head = PL_new_term_ref(ld)
         for k in ci.argtype
             k == 0x00 && break
             (
                 PL_unify_list(ld, tail, head, tail) &&
-                PL_unify_atom(ld, head, mk_sym(T, ca1_name[Int(k)]))
+                PL_unify_atom(ld, head, ca1_info[Int(k)])
             ) || return FFALSE
         end
         return PL_unify_nil(ld, tail) ? FTRUE : FFALSE
@@ -4821,7 +4845,7 @@ function unify_vmi(
     return stepPC(PC)
 end
 
-# PORT: pl-comp.c fetch_vm as pl_fetch_vm4_va
+# PORT: pl-comp.c $fetch_vm as pl_fetch_vm4_va
 # (PRED_IMPL("$fetch_vm", 4, fetch_vm, PL_FA_TRANSPARENT), pl-comp.c:8148 at the pin 18168e62; the table's PRED_DEF flags META, :9266)
 # DIVERGES: positions are 1-based `Code` indexes, so `pcoffset` (0-based, the argument) is the index `1 + pcoffset` and `NextPC` is
 # `next.pc - 1`. The code of a PROCEDURE is `definition.codes`, which has no length word: its length is `length(codes)` where
@@ -5105,7 +5129,7 @@ function _query_gd(ld::PL_local_data{T})::PL_global_data{T} where {T}
     return gd
 end
 
-# PORT: pl-comp.c assertz1 as pl_assertz1_va
+# PORT: pl-comp.c assertz as pl_assertz1_va
 # (PRED_IMPL("assertz", 1, assertz1, PL_FA_TRANSPARENT))
 "`assertz/1` and `assert/1` (pl-comp.c): add the clause at the end of its predicate."
 function pl_assertz1_va(
@@ -5115,7 +5139,7 @@ function pl_assertz1_va(
     return assert_term!(_query_gd(ld), ld, A1, CL_END) !== nothing ? FTRUE : FFALSE
 end
 
-# PORT: pl-comp.c asserta1 as pl_asserta1_va
+# PORT: pl-comp.c asserta as pl_asserta1_va
 # (PRED_IMPL("asserta", 1, asserta1, PL_FA_TRANSPARENT))
 "`asserta/1` (pl-comp.c): add the clause at the start of its predicate."
 function pl_asserta1_va(
@@ -5134,7 +5158,7 @@ function mustBeVar(ld::PL_local_data{T}, t::term_t)::Bool where {T}
     return true
 end
 
-# PORT: pl-comp.c assertz2 as pl_assertz2_va
+# PORT: pl-comp.c assertz as pl_assertz2_va
 # (PRED_IMPL("assertz", 2, assertz2, PL_FA_TRANSPARENT); registered as assert/2 and assertz/2)
 "`assertz(+Clause, -Ref)` and `assert/2` (pl-comp.c): add the clause at the end, unify `Ref` with its reference."
 function pl_assertz2_va(
@@ -5148,7 +5172,7 @@ function pl_assertz2_va(
     return PL_unify_clref(gd, ld, A2, clause) ? FTRUE : FFALSE
 end
 
-# PORT: pl-comp.c asserta2 as pl_asserta2_va
+# PORT: pl-comp.c asserta as pl_asserta2_va
 # (PRED_IMPL("asserta", 2, asserta2, PL_FA_TRANSPARENT))
 "`asserta(+Clause, -Ref)` (pl-comp.c): add the clause at the start, unify `Ref` with its reference."
 function pl_asserta2_va(
@@ -5308,7 +5332,7 @@ function pl_compile_predicates1_va(
     return PL_get_nil_ex(ld, tail) ? FTRUE : FFALSE
 end
 
-# PORT: pl-comp.c predefine_foreign as pl_predefine_foreign1_va
+# PORT: pl-comp.c $predefine_foreign as pl_predefine_foreign1_va
 # (PRED_IMPL("$predefine_foreign", 1, predefine_foreign, PL_FA_TRANSPARENT)) — pl-comp.c:5277-5285
 # DIVERGES: `get_procedure(A1, &proc, 0, GP_NAMEARITY|GP_DEFINE)` is `get_procedure` (src/pl-proc.jl), which returns the procedure; the
 # unqualified context module is `user` (the transparent context is not ported), as in compile_predicates/1 above. Only
@@ -5371,7 +5395,7 @@ function _xr_data_literal(PC::Code{T}, op::code, an::Int)::Union{Nothing, T} whe
     return lit
 end
 
-# PORT: pl-comp.c xr_member as pl_xr_member2_va
+# PORT: pl-comp.c $xr_member as pl_xr_member2_va
 # (PRED_IMPL("$xr_member", 2, xr_member, PL_FA_NONDETERMINISTIC), pl-comp.c:7703; the table's PRED_DEF flags NDET, :9282, under O_DEBUGGER)
 # DIVERGES: (1) the redo context is `((pc - 1) << 3) + an` with `pc` the 1-based position of the instruction and `an` the number of
 # operands read (upstream: the byte offset of the code array, the same bit layout, `ForeignRedoInt`); (2) a procedure operand
@@ -5739,7 +5763,7 @@ function replacedBreak(gd::PL_global_data{T}, PC::Code{T})::code where {T}
     end
 end
 
-# PORT: pl-comp.c break_at as pl_break_at3_va
+# PORT: pl-comp.c $break_at as pl_break_at3_va
 # (PRED_IMPL("$break_at", 3, break_at, 0), pl-comp.c:9144 at the pin 18168e62; the table's PRED_DEF flags 0, :9280, under O_DEBUGGER)
 # DIVERGES: `L_BREAK` is taken with `try`/`finally`; the break-point is set in the table only (see the group note above).
 "`'\$break_at'(+ClauseRef, +PC, +Bool)` (pl-comp.c): set or clear the break-point at offset `PC` of the clause; det."
@@ -5791,7 +5815,7 @@ function pl_break_at3_va(
     return rc ? FTRUE : FFALSE
 end
 
-# PORT: pl-comp.c current_break as pl_current_break2_va
+# PORT: pl-comp.c $current_break as pl_current_break2_va
 # (PRED_IMPL("$current_break", 2, current_break, PL_FA_NONDETERMINISTIC), pl-comp.c:9183 at the pin 18168e62; the table's PRED_DEF flags NDET, :9281, under O_DEBUGGER)
 # DIVERGES: the enumeration state (`TableEnum`) is the index of the next break-point of the table, an integer `PL_retry` context.
 "`'\$current_break'(-ClauseRef, -PC)` (pl-comp.c): enumerate the break-points set; non-deterministic."
@@ -5819,7 +5843,7 @@ function pl_current_break2_va(
     return FFALSE
 end
 
-# PORT: pl-comp.c break_pc as pl_break_pc3_va
+# PORT: pl-comp.c $break_pc as pl_break_pc3_va
 # (PRED_IMPL("$break_pc", 3, break_pc, PL_FA_NONDETERMINISTIC) — pl-comp.c:8881-8921 at the pin 18168e62)
 # DIVERGES: a position is a `Code` (a vector and a 1-based index), so the offsets `PC - clause->codes` that are unified are `pc - 1`; the
 # redo context is that offset (`ForeignRedoInt(nextpc - clause->codes)` is `PL_retry(nextpc.pc - 1)`). `PL_get_clref(A1, &clause) != true` is
@@ -5869,163 +5893,129 @@ function pl_break_pc3_va(
     return FFALSE
 end
 
-# ── '$vm_assert'/3 (pl-comp.c, assert a clause given as a list of VM instructions) ───────────────
-# DIVERGES (the whole group): the operands are the kernel's, the inverse of `unify_vmi`/`'$fetch_vm'/4` (src/pl-vmi.jl § OPERANDS): a
-# literal operand (`CA1_FLOAT`, `CA1_MPZ`, `CA1_MPQ`, `CA1_STRING`, the `CA1_DATA` of the unifying instructions) is ONE word, an
-# index into the clause's literal table; `*_ATOM`'s `CA1_DATA` is `atom_operand(literal, atom word)`; a procedure operand an index
-# into the clause's procedure table; a functor operand `functor_operand`'s packed word; a module operand the module's index.
-# Upstream's `Output_an` of an indirect (a float, an mpz, a string inlined into the code) and `PL_register_atom` have no code here.
-# An operand kind with no kernel value to build (`CA1_FOREIGN`, `CA1_CLAUSEREF`, `CA1_TRIE_NODE`, and a `CA1_DATA` of the supervisors'
-# and the tries' instructions) raises `representation_error(vmi_operand)` where upstream's `default:` is `assert(0)`; so does an
-# instruction applied to the wrong number of operands (`type_error(vmi, Term)`; upstream asserts the arity). The module's code
-# limit (`program_space`) is refused by design (src/pl-modul.jl) and no statistics are kept, so the `code_limit` test and the
-# `statistics.codes`/`clauses` counts have no code here. Upstream's `compileInfo` field `clause->prolog_vars` is the `Ref` `pv`.
-
-# ORIGINAL: pl-comp.c `lookup_vmi` over the kernel's declared table: the opcode and `code_info` of the instruction named `name` (a
-# lower-case atom, as `codeTable[i].name` is in upstream), or `nothing`. (wip/measure-23 carries `lookup_vmi` itself, which returns the
-# `code_info` alone: at the merge this one is replaced by it, with the opcode read off the table position.)
-function _vm_lookup_vmi(name::T)::Union{Nothing, Tuple{code, code_info}} where {T}
-    txt = sym_text(name)
-    for i in 1:length(_CODE_TABLE)
-        info = _CODE_TABLE[i]
-        lowercase(String(info.name)) == txt && return (code(i - 1), info)
-    end
-    return nothing
-end
-
-# ORIGINAL: `_PL_get_atomic` of upstream on the cells: the atom, number or string term reference `t` holds, as a term, or `nothing`.
-function _vm_atomic(ld::PL_local_data{T}, t::term_t)::Union{Nothing, T} where {T}
-    k, w, _ = _deref_loc(ld, -(t + 1))
-    k == DU_VALUE && return _value_term(ld, w)
-    (k == DU_WORD && isAtomW(w)) && return _atom_value(ld, w)
-    return nothing
-end
-
+# ── the VM assembler: '$vm_assert'/3 (pl-comp.c, CLAUSE <-> PROLOG; COMPV1; `ca1_name`, `fill_ca1_info` and `lookup_vmi` are above) ──
 # PORT: pl-comp.c vm_compile_instruction
-# (pl-comp.c:8247 at the pin 18168e62; see the group note above)
-"""
-Compile the instruction term `t` (`i_call(foo/1)`, `i_enter`, `h_var(0)`, ...) into `ci`: the opcode, then each operand by its kind
-(pl-comp.c). `pv` is `clause->prolog_vars`; `ci.variables` is `clause->variables`; a `I_EXITFACT` sets `UNIT_CLAUSE` in `ci.flags`.
-False, with the error raised, when `t` is no instruction or an operand is not of its kind.
-"""
+# (pl-comp.c:8247-8411 at the pin 18168e629eab)
+# DIVERGES: operands are emitted in the kernel's encoding (src/pl-vmi.jl OPERANDS), not as upstream's words:
+# `CA1_DATA` of `H_ATOM`/`B_ATOM`/`L_ATOM`/`T_TRY_ATOM`/`T_ATOM` is `atom_operand` (the literal and its atom word, 0 for
+# a small integer), of any other instruction the literal index; `CA1_INTEGER` of `H_SMALLINT`/`B_SMALLINT`/`L_SMALLINT`
+# is the tagged word (`consInt`), as the compiler emits it; `CA1_FLOAT`, `CA1_MPZ`, `CA1_MPQ`, `CA1_STRING` the index of
+# a literal holding the value; `CA1_FUNC` `functor_operand`; `CA1_MODULE` the module's index; `CA1_PROC`/`CA1_LPROC`
+# the procedure-table index (`addProcedure!`). `ci->clause->prolog_vars` is `pv` (compileInfo holds no clause);
+# `ci->clause->variables` is `ci.variables`. No `PL_register_atom` (no atom GC). `isMPQNum` is a rational that is not
+# an integer (`NUM_RATIONAL`), as upstream tests it for `CA1_MPZ` too.
+"Emit the VM instruction the term `t` describes, `name(Arg, ...)`, into `ci`; false with an error raised (pl-comp.c)."
 function vm_compile_instruction(
     gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t, ci::compileInfo{T},
     pv::Base.RefValue{Int}
 )::Bool where {T}
     na = PL_get_name_arity(ld, t)
-    if na === nothing
-        return PL_error(ld, ERR_TYPE, mk_sym(T, :vmi), t)
-    end
-    found = _vm_lookup_vmi(na[1])
-    if found === nothing
-        return PL_error(ld, ERR_EXISTENCE, mk_sym(T, :vmi), t)
-    end
-    op, info = found
-    nargs = count(!=(0x00), info.argtype)
-    if na[2] != nargs                                   # assert(cinfo->arguments == 0), assert(strlen(ats) == arguments)
-        return PL_error(ld, ERR_TYPE, mk_sym(T, :vmi), t)
-    end
-    Output_0!(ci, op)
+    na === nothing && return PL_error(ld, "", 0, "", ERR_TYPE, mk_sym(T, :vmi), t)
+    name, arity = na
+    op = lookup_vmi(T, name)
+    op === nothing && return PL_error(ld, ERR_EXISTENCE, mk_sym(T, :vmi), t)
+    cinfo = codeTable(op)
+    Output_0!(ci, op)                                           # Output_0(ci, cinfo->code)
     if op == I_EXITFACT
-        ci.flags |= UNIT_CLAUSE                         # set(ci->clause, UNIT_CLAUSE)
+        ci.flags |= UNIT_CLAUSE                                 # set(ci->clause, UNIT_CLAUSE)
     end
-    nargs == 0 && return true
-
+    if arity == 0
+        @assert cinfo.arguments == 0                            # assert(cinfo->arguments == 0)
+        return true
+    end
     a = PL_new_term_ref(ld)
-    for an in 1:nargs
-        ak = info.argtype[an]
-        _PL_get_arg(ld, an, t, a)                       # _PL_get_arg(an+1, t, a)
-        if ak == CA1_VAR || ak == CA1_FVAR || ak == CA1_CHP
+    for an in 1:4                                               # for(an=0; ats[an]; an++)
+        at = cinfo.argtype[an]
+        at == 0x00 && break
+        _PL_get_arg(ld, an, t, a)
+        if at == CA1_VAR || at == CA1_FVAR || at == CA1_CHP
             vn = PL_get_size_ex(ld, a)
             vn === nothing && return false
-            Output_a!(ci, VAROFFSET(vn))
-            vn += 1                                     # var 1 requires 2 vars
-            if (ak == CA1_VAR || ak == CA1_FVAR) && pv[] < vn
-                pv[] = vn
+            Output_a!(ci, VAROFFSET(vn))                        # i = VAROFFSET(vn); Output_a(ci, i)
+            vn += 1                                             # var 1 requires 2 vars
+            if (at == CA1_VAR || at == CA1_FVAR) && pv[] < vn
+                pv[] = vn                                       # ci->clause->prolog_vars = vn
             end
-            if ci.variables < vn
-                ci.variables = vn
-            end
-        elseif ak == CA1_INTEGER || ak == CA1_JUMP
+            ci.variables < vn && (ci.variables = vn)            # ci->clause->variables = vn
+        elseif at == CA1_INTEGER || at == CA1_JUMP
             val = PL_get_intptr_ex(ld, a)
             val === nothing && return false
-            if op == H_SMALLINT || op == B_SMALLINT
-                # the inverse of unify_vmi: the operand of these two is the tagged word (L1d step 4), `consInt(val)`
-                valInt(consInt(Int64(val))) == val ||
-                    return PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :tagged_integer))
+            if op == H_SMALLINT || op == B_SMALLINT || op == L_SMALLINT
                 Output_a!(ci, consInt(Int64(val)))
             else
-                Output_a!(ci, reinterpret(code, Int64(val)))
+                Output_a!(ci, reinterpret(code, Int64(val)))    # Output_a(ci, val)
             end
-        elseif ak == CA1_WORD
+        elseif at == CA1_FLOAT
+            d = PL_get_float_ex(ld, a)
+            d === nothing && return false
+            Output_a!(ci, addLiteral!(ci, mk_gnd(T, d)))        # Output_an(ci, p, WORDS_PER_DOUBLE)
+        elseif at == CA1_WORD
             val = PL_get_int64_ex(ld, a)
             val === nothing && return false
-            Output_a!(ci, reinterpret(code, Int64(val)))    # CODES_PER_WORD is 1
-        elseif ak == CA1_FLOAT || ak == CA1_MPZ || ak == CA1_MPQ || ak == CA1_STRING
-            v = _vm_atomic(ld, a)
-            nk = v === nothing ? NUM_OTHER : number_kind(v)
-            if ak == CA1_FLOAT
-                nk === NUM_FLOAT || return PL_error(ld, ERR_TYPE, mk_sym(T, :float), a)
-            elseif ak == CA1_MPZ
-                nk === NUM_INTEGER || return PL_error(       # (upstream tests isMPQNum here)
-                    ld, "", 0, "must be an mpz", ERR_TYPE, mk_sym(T, :integer), a
-                )
-            elseif ak == CA1_MPQ
-                nk === NUM_RATIONAL ||
-                    return PL_error(ld, ERR_TYPE, mk_sym(T, :rational), a)
+            Output_a!(ci, reinterpret(code, Int64(val)))        # Output_an(ci, (Code)&w, CODES_PER_WORD)
+        elseif at == CA1_MPZ || at == CA1_MPQ || at == CA1_STRING
+            v = export_cells(ld, cell_export{T}(), -(a + 1))    # Word ap = valTermRef(a); deRef(ap)
+            if at == CA1_MPZ
+                if !(kind(v) === GND && number_kind(v) === NUM_RATIONAL)     # !isMPQNum(*ap)
+                    return PL_error(
+                        ld, "", 0, "must be an mpz", ERR_TYPE, mk_sym(T, :integer), a
+                    )
+                end
+            elseif at == CA1_MPQ
+                if !(kind(v) === GND && number_kind(v) === NUM_RATIONAL)     # !isMPQNum(*ap)
+                    return PL_error(ld, "", 0, "", ERR_TYPE, mk_sym(T, :rational), a)
+                end
             else
-                nk === NUM_STRING || return PL_error(ld, ERR_TYPE, mk_sym(T, :string), a)
+                if !(kind(v) === GND && isString(v))                         # !isString(*ap)
+                    return PL_error(ld, "", 0, "", ERR_TYPE, mk_sym(T, :string), a)
+                end
             end
-            Output_a!(ci, addLiteral!(ci, v::T))
-        elseif ak == CA1_DATA
-            v = _vm_atomic(ld, a)
-            v === nothing && return PL_error(ld, ERR_TYPE, mk_sym(T, :atomic), a)
-            if op == H_ATOM || op == B_ATOM || op == L_ATOM
-                w = kind(v) === SYM ? _atom_word!(gd.atoms, gd.atom_symbols, v) : word(0)
+            Output_a!(ci, addLiteral!(ci, v))                   # Output_an(ci, p, n+1)
+        elseif at == CA1_DATA
+            v = export_cells(ld, cell_export{T}(), -(a + 1))    # word val = _PL_get_atomic(a)
+            isatom = kind(v) === SYM
+            if !(isatom || (kind(v) === GND && _gnd_code(v, A_HEAD) == H_SMALLINT))   # !isConst(val)
+                return PL_error(ld, "", 0, "", ERR_TYPE, mk_sym(T, :atomic), a)
+            end
+            if op == H_ATOM || op == B_ATOM || op == L_ATOM || op == T_TRY_ATOM ||
+                op == T_ATOM
+                w = isatom ? _atom_word!(gd.atoms, gd.atom_symbols, v) : word(0)
                 Output_a!(ci, atom_operand(addLiteral!(ci, v), w))
-            elseif op == B_UNIFY_FC || op == B_UNIFY_VC || op == B_EQ_VC || op == B_NEQ_VC
-                Output_a!(ci, addLiteral!(ci, v))
             else
-                return PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :vmi_operand))
+                Output_a!(ci, addLiteral!(ci, v))               # Output_a(ci, word2code(val))
             end
-        elseif ak == CA1_FUNC
+        elseif at == CA1_FUNC
             fname, far, _ = get_functor(gd, ld, a, 0, 0, GP_NOT_QUALIFIED | GF_NAMEARITY)
             far < 0 && return false
-            if sym_text(fname) == "\$expr"              # `$expr/n`: no literal (Q2)
-                f = lookupFunctorDef(gd.functors, gd.atom_dexpr, far)
-                fdef = functor_operand(code(0), far, f)
-            else
-                lit = addLiteral!(ci, fname)
-                f = lookupFunctorDef(
-                    gd.functors, _atom_word!(gd.atoms, gd.atom_symbols, fname), far
-                )
-                fdef = functor_operand(lit, far, f)
-            end
-            Output_a!(ci, fdef)
-        elseif ak == CA1_MODULE
+            fw = _atom_word!(gd.atoms, gd.atom_symbols, fname)
+            lit = fw == gd.atom_dexpr ? code(0) : addLiteral!(ci, fname)    # `$expr/n`: no literal (Q2), as the compiler emits it
+            Output_a!(                                          # Output_a(ci, f)
+                ci, functor_operand(lit, far, lookupFunctorDef(gd.functors, fw, far))
+            )
+        elseif at == CA1_MODULE
             mname = PL_get_atom_ex(ld, a)
             mname === nothing && return false
-            Output_a!(ci, code(lookupModule(gd, mname).index))     # ptr2code(lookupModule(name))
-        elseif ak == CA1_AFUNC
+            Output_a!(ci, code(lookupModule(gd, mname).index))  # Output_a(ci, (intptr_t)lookupModule(name))
+        elseif at == CA1_AFUNC
             fname, far, _ = get_functor(gd, ld, a, 0, 0, GP_NOT_QUALIFIED | GF_NAMEARITY)
             far < 0 && return false
             findex = indexArithFunction(T, sym_key(fname), far)
-            findex < 0 && return PL_error(ld, ERR_TYPE, mk_sym(T, :evaluable), a)
-            Output_a!(ci, code(findex))
-        elseif ak == CA1_PROC || ak == CA1_LPROC
+            Output_a!(ci, reinterpret(code, Int64(findex)))     # Output_a(ci, (code)findex)
+        elseif at == CA1_PROC || at == CA1_LPROC
             proc = get_procedure(gd, ld, a, GP_CREATE | GP_NAMEARITY)
             proc === nothing && return false
-            Output_a!(ci, addProcedure!(ci, proc))
+            Output_a!(ci, addProcedure!(ci, proc))              # Output_a(ci, ptr2code(proc))
         else
-            return PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :vmi_operand))   # default: assert(0)
+            error("vm_compile_instruction: operand kind $(at) (assert(0) upstream)")
         end
     end
     return true
 end
 
 # PORT: pl-comp.c vm_compile
-# (pl-comp.c:8414 at the pin 18168e62)
-"Compile the list of instruction terms `t` (the list is walked: `t` is left at its tail) into `ci` (pl-comp.c)."
+# (pl-comp.c:8414-8428 at the pin 18168e629eab)
+# DIVERGES: `pv` carries `ci->clause->prolog_vars` (see `vm_compile_instruction`).
+"Emit the instructions of the list `t` into `ci`; false with an error raised (pl-comp.c)."
 function vm_compile(
     gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t, ci::compileInfo{T},
     pv::Base.RefValue{Int}
@@ -6034,71 +6024,83 @@ function vm_compile(
     while PL_get_list(ld, t, head, t)
         vm_compile_instruction(gd, ld, head, ci, pv) || return false
     end
-    PL_get_nil(ld, t) || return PL_error(ld, ERR_TYPE, mk_sym(T, :list), t)
+    PL_get_nil(ld, t) || return PL_error(ld, "", 0, "", ERR_TYPE, mk_sym(T, :list), t)
     return true
 end
 
-# PORT: pl-comp.c vm_assert as pl_vm_assert3_va
-# (PRED_IMPL("$vm_assert", 3, vm_assert, PL_FA_TRANSPARENT), pl-comp.c:8431 at the pin 18168e62; the table's PRED_DEF flags META, :9277, under O_DEBUGGER)
-# DIVERGES: see the group note above; the first argument is tried as a clause reference only when it IS a database reference
-# (`PL_is_dbref`), where upstream calls `PL_get_clref` first, whose type error is raised for a predicate indicator and then
-# not cleared; the clause is linked by `assertDefinition!` (the SSU refusal returns false), the replaced clause retracted by
-# `retractClauseDefinition!` (with its listeners), as upstream's two calls, not atomically.
-"`'\$vm_assert'(+PIorClause, :VM, -Ref)` (pl-comp.c): assert (or, for a clause reference, replace) a clause given as a list of VM instructions."
+# PORT: pl-comp.c $vm_assert as pl_vm_assert3_va
+# (PRED_IMPL("$vm_assert", 3, vm_assert, PL_FA_TRANSPARENT); pl-comp.c:8431-8515 at the pin 18168e629eab)
+# DIVERGES: `compileInfo` names its procedure, so a clause reference's predicate is looked up in its module
+# (`isCurrentProcedure`); no `acquire_def`/`release_def` around the scan (no definition lock); the clause is made
+# from the compilation's code, literals and procedures (`Clause{T}`, as `compileClause`'s) and no
+# `GD->statistics` count is kept (src/pl-global.jl); `ci->clause->prolog_vars` is `pv`. As upstream, a first
+# argument that is no clause reference raises in `PL_get_clref` and the predicate indicator is tried next: the
+# pending exception is dropped on success (`PL_clear_foreign_exception`) and surfaces on failure.
+"`'\$vm_assert'(+PIorClause, :VM, -Ref)` (pl-comp.c): assert the clause the instruction list `VM` describes."
 function pl_vm_assert3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    gd = _query_gd(ld)
     A1, A2, A3 = PL__t0, PL__t0 + 1, PL__t0 + 2
+    gd = _query_gd(ld)
     orig = nothing
-    where_::Union{Int, ClauseRef{T}} = CL_END
-    # `PL_is_dbref(A1) && PL_get_clref(A1, &orig) == true`: one condition, `def` and `proc` set by each arm (a flag
-    # set inside the first arm and read after it cannot be followed by the compiler, JET reported them undefined)
-    rc1, c = PL_is_dbref(gd, ld, A1) ? PL_get_clref(gd, ld, A1) : (0, nothing)
-    if rc1 == 1
-        orig = c::Clause{T}
-        def = orig.predicate::Definition{T}
-        proc = lookupProcedure(def.name, def.arity, gd.modules[def.module_])::Procedure{T}
+    where_ = CL_END
+    rc, clref = PL_get_clref(gd, ld, A1)
+    if rc == 1                                                  # PL_get_clref(A1, &orig) == true
+        orig = clref::Clause{T}
+        def = orig.predicate
         cr = def.impl_clauses.first_clause
-        while cr !== nothing                            # for(cr = def->impl.clauses.first_clause; cr; cr = cr->next)
+        while cr !== nothing
             if cr.clause === orig
                 where_ = cr
                 break
             end
             cr = cr.next
         end
+        proc = isCurrentProcedure(sym_key(def.name), def.arity, gd.modules[def.module_])
+        proc === nothing && return FFALSE
     else
-        p = get_procedure(gd, ld, A1, GP_DEFINE | GP_NAMEARITY)
-        p === nothing && return FFALSE
-        proc = p::Procedure{T}
-        def = proc.definition::Definition{T}            # getProcDefinition(proc)
+        proc = get_procedure(gd, ld, A1, GP_DEFINE | GP_NAMEARITY)
+        proc === nothing && return FFALSE
+        def = proc.definition                                   # getProcDefinition(proc)
     end
-    ok, mi = PL_strip_module(gd, ld, A2, 0, A2)         # body module
+    ok, mi = PL_strip_module(gd, ld, A2, 0, A2)                 # body module
     ok || return FFALSE
 
-    ci = compileInfo{T}(gd, def.arity, gd.modules[mi], proc)
+    ci = compileInfo{T}(gd, def.arity, gd.modules[mi], proc)    # ci.islocal = ci.subclausearg = false; ci.argvars = 0
+    ci.variables = def.arity                                    # clause.variables = ci.arity
+    pv = Ref(def.arity)                                         # clause.prolog_vars = ci.arity
     ci.ld = ld
-    ci.variables = def.arity                            # clause.variables = ci.arity
-    pv = Ref(def.arity)                                 # clause.prolog_vars = ci.arity
+    initMerge!(ci)
     vm_compile(gd, ld, A2, ci, pv) || return FFALSE
 
-    clause = Clause{T}(
-        def, gen_t(0), gen_t(0), clsize_t(ci.variables), clsize_t(pv[]), ci.flags,
-        ci.codes, ci.literals, ci.procedures, UInt32(0), UInt32(0), UInt32(0)
+    m = gd.modules[def.module_]                                 # m = def->module
+    size = sizeofClause(length(ci.codes))
+    clsize = size + SIZEOF_CREF_CLAUSE
+    if m.code_limit != 0 && clsize + m.code_size > m.code_limit
+        PL_error(ld, ERR_RESOURCE, mk_sym(T, :program_space))
+        return FFALSE
+    end
+    m.code_size += clsize                                       # ATOMIC_ADD(&m->code_size, clsize)
+    cl = Clause{T}(
+        def, gen_t(0), gen_t(0), clsize_t(ci.variables), clsize_t(pv[]), ci.flags, ci.codes,
+        ci.literals, ci.procedures, UInt32(0), UInt32(0), UInt32(0),
+        clsize_t(0)                                             # shared_base: 0, no shared slots
     )
     if orig !== nothing
-        clause.line_no = orig.line_no
-        clause.source_no = orig.source_no
-        clause.owner_no = orig.owner_no
-        acquireSourceFileNo(gd, clause.source_no)
-        clause.source_no != clause.owner_no && acquireSourceFileNo(gd, clause.owner_no)
+        cl.line_no = orig.line_no
+        cl.source_no = orig.source_no
+        cl.owner_no = orig.owner_no
+        acquireSourceFileNo(gd, cl.source_no)
+        if cl.source_no != cl.owner_no
+            acquireSourceFileNo(gd, cl.owner_no)
+        end
     end
-
-    # TBD: make atomic (upstream's own note)
-    cref = assertDefinition!(gd, ld, def, clause, where_)
+    cref = assertDefinition!(gd, ld, def, cl, where_)           # TBD: make atomic
     cref === nothing && return FFALSE
-    if where_ isa ClauseRef{T}                          # where != CL_END
-        retractClauseDefinition!(gd, ld, def, where_.clause::Clause{T}, true)
+    if where_ !== CL_END
+        retractClauseDefinition!(
+            gd, ld, def, (where_::ClauseRef{T}).clause::Clause{T}, true
+        )
     end
     return PL_unify_clref(gd, ld, A3, cref.clause::Clause{T}) ? FTRUE : FFALSE
 end
@@ -6382,6 +6384,9 @@ function decompile_head!(
         elseif c == H_ATOM
             PL_unify_atomic(ld, argp, PC.literals[atom_literal(PC.codes[PC.pc + 1])]) ||
                 return false
+            # DIVERGES (TAG1, Q1(a)): upstream's decompile_head has `case H_PTRINT: PL_unify_atomic(argp, consPtrInt((uint64_t)*PC++))` after this arm
+            # (pl-comp.c af9e2e7e:6963-6964); the opcode list (pl-vmi.jl) declares no `H_PTRINT`, and `_gnd_code` returns `H_SMALLINT` or `H_MPZ` for an integer, so this chain has no case for it. The unified word is built from the operand, a code-array
+            # integer that GC does not move; a second thread decompiling the clause builds the plain integer in its own `ld`.
         elseif c == H_SMALLINT
             PL_unify_atomic(ld, argp, mk_gnd(T, valInt(PC.codes[PC.pc + 1]))) ||
                 return false
@@ -6680,6 +6685,8 @@ function decompileBodyNoShift!(
         elseif op == B_ATOM || op == H_ATOM
             _dpush!(di, _word_of!(ld, lits[atom_literal(codes[di.pc])]))
             di.pc += 1
+            # DIVERGES (TAG1, Q1(a)): upstream's decompileBodyIter pushes `consPtrInt((uint64_t)*PC++)` for `H_PTRINT`/`B_PTRINT` (pl-comp.c af9e2e7e:7463-7465); the opcode
+            # list (pl-vmi.jl) declares neither, and `_gnd_code` returns the SMALLINT or MPZ code for an integer, so this chain has no case for them. The word is built from a code-array operand: GC does not move it, and each thread builds it in its own `ld`.
         elseif op == B_SMALLINT || op == H_SMALLINT
             _dpush!(di, _word_of!(ld, mk_gnd(T, valInt(codes[di.pc]))))  # the tagged word's integer (L1d step 4)
             di.pc += 1
@@ -7439,6 +7446,54 @@ function forAtomsInClause(
     return forAtomsInCodes(func, gd, Code(clause, 1), length(clause.codes))
 end
 
+# PORT: pl-comp.c stepDynPC
+# (pl-comp.c:4822-4848 at the pin 18168e629eab)
+# DIVERGES: every operand is ONE code word here (src/pl-vmi.jl OPERANDS: a string, big number or float is the index of
+# its literal, not an inline block), so each case advances by one where upstream skips `code_get_indirect`'s block,
+# CODES_PER_DOUBLE or CODES_PER_WORD; the cases are kept, as upstream's; `PC` is the position after the instruction.
+"The position after the operands of the instruction `ci` describes, its operands starting at `PC` (pl-comp.c)."
+function stepDynPC(PC::Code{T}, ci::code_info)::Code{T} where {T}
+    pc = PC.pc
+    for at in ci.argtype                                # for(; *ats; ats++)
+        at == 0x00 && break
+        if at == CA1_STRING || at == CA1_MPZ || at == CA1_MPQ
+            pc += 1                                     # PC = code_get_indirect(PC, &m, &data): the literal index
+        elseif at == CA1_FLOAT
+            pc += 1                                     # PC += CODES_PER_DOUBLE: the literal index
+        elseif at == CA1_WORD
+            pc += 1                                     # PC += CODES_PER_WORD (1 on 64 bits)
+        else
+            pc += 1                                     # PC++
+        end
+    end
+    return Code{T}(PC.codes, PC.literals, pc)
+end
+
+# PORT: pl-comp.c vm_list
+# (pl-comp.c:7851-7876 at the pin 18168e629eab)
+# DIVERGES: the stream is an argument (`io`), where upstream's `Sdprintf` writes to `Serror`; `end_` `nothing` is
+# upstream's NULL end (list up to the first exit instruction); the offset is `PC.pc - start.pc`, positions being
+# 1-based indexes; the name is the table's, lower case, as pl-codetable.c spells it. `portable_vmi` does not update
+# the listing (pl-comp.jl `is_portable_smallint`, probed in swipl 10.1.16).
+"Print the instructions from `start` to `end_` (or to the first exit when `nothing`) to `io`, one per line (pl-comp.c)."
+function vm_list(io::IO, start::Code{T}, end_::Union{Nothing, Code{T}})::Nothing where {T}
+    PC = start
+    while end_ === nothing || PC.pc < end_.pc           # for(PC=start; !end || PC < end; PC=stepPC(PC))
+        op = decode(PC)                                 # code op = fetchop(PC)
+        ci = codeTable(op)
+        print(io, rpad(string(PC.pc - start.pc), 3), " ", lowercase(String(ci.name)), "\n")
+        if end_ === nothing
+            if op == I_EXIT || op == I_EXITFACT || op == I_EXITCATCH || op == I_EXITRESET ||
+                op == I_EXITQUERY || op == I_FEXITDET || op == I_FEXITNDET ||
+                op == I_FCALLDETVA || op == I_FREDO || op == S_TRUSTME || op == S_LIST
+                return nothing
+            end
+        end
+        PC = stepPC(PC)
+    end
+    return nothing
+end
+
 # PORT: pl-comp.c skipArgs
 # DIVERGES: returns `(position, in_hvoid)` where upstream updates `*in_hvoid` through a pointer.
 """
@@ -7481,6 +7536,9 @@ function skipArgs(PC::Code{T}, skip::Int, in_hvoid::Int)::Tuple{Code{T}, Int} wh
             if nested < 0
                 return (PC, in_hvoid)
             end
+            # DIVERGES (TAG1, Q1(a)): upstream's skipArgs lists `H_PTRINT` after `H_SMALLINTW` and `B_PTRINT` after `B_SMALLINTW` among the one-operand
+            # instructions (pl-comp.c af9e2e7e:6252-6270); they are not declared here, so they are not in the list. The function reads only the code array: no second
+            # thread's stack and no GC-moved cell is involved.
         elseif c == H_ATOM || c == H_SMALLINT || c == H_NIL || c == H_FLOAT || c == H_MPZ ||
             c == H_MPQ || c == H_STRING || c == H_FIRSTVAR || c == H_VAR || c == H_VOID ||
             c == H_LIST_FF
@@ -7560,6 +7618,9 @@ function argKey(PC::Code{T}, skip::Int)::word where {T}
             return functor_operand_word(op)                     # the functor word (L1d step 4)
         elseif c == H_ATOM
             return _code_atom_key(PC)                           # code2atom(*PC)
+        # DIVERGES (TAG1, Q1(a)): upstream's argKey has `case H_PTRINT: *key = consPtrInt((uint64_t)*PC)` after this arm (pl-comp.c af9e2e7e:6355-6357), a key of
+        # the same value with the variant bit, so a pointer integer indexes apart from the plain integer; the opcode list (pl-vmi.jl) declares no `H_PTRINT`, so `argKey` meets the SMALLINT and MPZ codes for an integer.
+        # The key is a function of the code array: a second thread reads the same word, GC moves nothing.
         elseif c == H_SMALLINT
             return _code_smallint_key(PC)                       # *key = (word)*PC
         elseif c == H_FLOAT || c == H_MPZ || c == H_MPQ || c == H_STRING
@@ -7604,6 +7665,8 @@ function arg1Key(PC::Code{T})::Tuple{Bool, word} where {T}
             return (true, functor_operand_word(op))             # the functor word (L1d step 4)
         elseif c == H_ATOM
             return (true, _code_atom_key(PC))
+            # DIVERGES (TAG1, Q1(a)): upstream's arg1Key has `case H_PTRINT: *key = consPtrInt((uint64_t)*PC)` after this arm (pl-comp.c af9e2e7e:6453-6455); absent here
+            # for the reason given at `argKey` (no `H_PTRINT` is compiled); the key reads the code array only, so a second thread and GC are not involved.
         elseif c == H_SMALLINT                              # (L1d step 4: the operand is the word)
             return (true, _code_smallint_key(PC))
         elseif c == H_NIL
@@ -7949,41 +8012,6 @@ function cleanupMerge!(merge_def::MergeTable)::Nothing
         merge_def[i] = nothing
     end
     return nothing
-end
-
-# PORT: pl-comp.c vm_list
-# DIVERGES: the output stream is an argument (upstream prints with `Sdprintf`, to the error stream)
-# and `end_` is `nothing` for upstream's NULL: list up to and including the first exit instruction.
-"List the instructions of `start` up to `end_` (or the first exit) as `offset name` lines (pl-comp.c `vm_list`)."
-function vm_list(io::IO, start::Code{T}, end_::Union{Nothing, Code{T}})::Nothing where {T}
-    PC = start
-    while end_ === nothing || PC.pc < end_.pc
-        op = decode(PC)
-        info = codeTable(op)
-        print(io, rpad(string(PC.pc - start.pc), 3), " ", info.name, "\n")
-        if end_ === nothing
-            if op == I_EXIT || op == I_EXITFACT || op == I_EXITCATCH || op == I_EXITRESET ||
-                op == I_EXITQUERY || op == I_FEXITDET || op == I_FEXITNDET ||
-                op == I_FCALLDETVA || op == I_FREDO || op == S_TRUSTME || op == S_LIST
-                return nothing
-            end
-        end
-        PC = stepPC(PC)
-    end
-    return nothing
-end
-
-# DIVERGES: (pl-comp.c fill_ca1_info) upstream's `fill_ca1_info()` (pl-comp.c:8097, called by `$vmi_property`'s `argv`) fills the
-# static `ca1_info[]` with `PL_new_atom(ca1_name[i])` on first use; a Julia symbol IS the atom (`mk_sym(T, ca1_name[kind])` at the
-# use), so there is no table to fill. The same line sits with `ca1_name` on wip/port-i1, where `$vmi_property` is (the duplicate is
-# the dispatcher's to drop when the two merge; this base has no `ca1_name` yet).
-
-# PORT: pl-comp.c stepDynPC
-# DIVERGES: `PC` is the position of the operands, as upstream's; no instruction has a dynamic
-# operand count (a literal is ONE word, see `code_info`), so the step is the table's count.
-"The position after the operands of the instruction `info` at `PC` (pl-comp.c `stepDynPC`)."
-function stepDynPC(PC::Code{T}, info::code_info)::Code{T} where {T}
-    return Code{T}(PC.codes, PC.literals, PC.pc + info.arguments)
 end
 
 # PORT: pl-comp.c wouldBindToDefinition

@@ -77,10 +77,34 @@ SPEC=(
     'printCra''shContext'
     'GCREQUEST_ABO''RT'
     'a                 abo''rt to toplevel     | A              alternatives'
+    'PL_TRACE_ACTION_ABO''RT'
+    'abo''rtProlog'
+    '"abo''rt\n"'
+    '"abo''rt\\n"'
+    '"WARNING: s(stack) and e(xit).  Notably a(abo''rt) often works, but\n"'
+    '"Recursive cra''sh; omitting cra''sh report\n"'
+    '"\n\nPROLOG STACK (with arguments; may cra''sh if data is corrupted):\n"'
+    '"abo''rt to toplevel"'
+    '"a:           abo''rt         b:           break\n"'
+    'PL_ACTION_ABO''RT'
+    '"invalid term''_t %zd (out of range)"'
+    '"invalid term''_t %zd (freed)"'
+    '"invalid term''_t %zd (not in any foreign frame)"'
+    '"invalid term''_t $t (out of range)"'
+    '"invalid term''_t $t (freed)"'
+    '"invalid term''_t $t (not in any foreign frame)"'
+    'sig == 11 && return true                            # SIG''SEGV'
+    '`SIGFPE`, `SIG''SEGV`, `SIGBUS`, `SIGILL`, `SIGSYS`'
+    'SIGBUS != SIG''SEGV'
+    '_halt_exit!(gd, 128 + 6)                            # abo''rt()'
+    '_halt_exit!(gd, 128 + 6)                        # abo''rt()'
+    'printCra''shContext_running'
+    '"Recursive cra''sh; omitting cra''sh report\\n\"'
+    '-toplevel goal   (Prolog) abo''rt toplevel goal'
 )
-SPEC_N=24
+SPEC_N=48
 if [ "${#D0164_ALLOW[@]}" = "${#SPEC[@]}" ] && [ "${#SPEC[@]}" = "$SPEC_N" ] && [ "${D0164_ALLOW[*]}" = "${SPEC[*]}" ]; then
-    ok "the allowlist is the reviewed list of D-0650 item 1 ($SPEC_N tokens, in order)"
+    ok "the allowlist is the reviewed list of D-0650 item 1 and its later rulings ($SPEC_N tokens, in order)"
 else bad "the allowlist differs from the reviewed list" "has ${#D0164_ALLOW[@]}: ${D0164_ALLOW[*]}"; fi
 for t in "${D0164_ALLOW[@]}"; do
     raw "$t" > /dev/null && ok "entry '$t' contains a strong term (it needs the allowlist)" || bad "entry '$t' contains no strong term: dead weight"
@@ -204,6 +228,7 @@ case "$(d0164_prog)" in ":a;${D0164_GUARD};"*) ok "D-0656: the sed program start
 
 # --- 7. the two call sites run one pipeline ------------------------------------------------------------------
 FRAG='d0164_filter | grep -iE "$TERMS164"'
+ADDED='d0164_added | d0164_filter'
 for f in "githooks/pre-push" "prepush.sh"; do
     [ -f "$TOOLS/$f" ] || { bad "call site $f is missing"; continue; }
     n="$(grep -cF -- "$FRAG" "$TOOLS/$f")"
@@ -211,6 +236,7 @@ for f in "githooks/pre-push" "prepush.sh"; do
     [ "$n" = 2 ] && ok "$f: two greps run the filter first, then -i (found $n)" || bad "$f: expected 2 of the pipeline '$FRAG', found $n"
     [ "$n" -gt 0 ] && [ "$m" = "$n" ] && ok "$f: no grep of \$TERMS164 outside the filtered pipeline" || bad "$f: $m uses of \$TERMS164, $n filtered"
     grep -qE '^[[:space:]]*TERMS164=' "$TOOLS/$f" && bad "$f defines a TERMS164 of its own (drift)" || ok "$f defines no term list of its own"
+    [ "$(grep -cF -- "$ADDED" "$TOOLS/$f")" = 1 ] && ok "$f: the diff is read through d0164_added" || bad "$f: the diff is not read through d0164_added"
     grep -qF 'githooks/dterm.sh' "$TOOLS/$f" && ok "$f sources githooks/dterm.sh" || bad "$f does not source githooks/dterm.sh"
 done
 c="$(grep -cE '^TERMS164=' "$TOOLS/githooks/dterm.sh")"
@@ -226,9 +252,9 @@ c="$(grep -cE '^TERMS164=' "$TOOLS/githooks/dterm.sh")"
 # allowlisted token: the cases that a broken filter would let through.
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/dterm_failclosed.XXXXXX")" || { echo "test_dterm: no scratch dir"; exit 3; }
 trap 'rm -rf "$SCRATCH"' EXIT
-REAL_SED="$(command -v sed)"; REAL_GREP="$(command -v grep)"; REAL_CAT="$(command -v cat)"
-mkbin() {  # mkbin NAME — a PATH dir holding grep and cat only
-    local d="$SCRATCH/$1"; mkdir -p "$d" && ln -s "$REAL_GREP" "$d/grep" && ln -s "$REAL_CAT" "$d/cat" && printf '%s' "$d"
+REAL_SED="$(command -v sed)"; REAL_GREP="$(command -v grep)"; REAL_CAT="$(command -v cat)"; REAL_AWK="$(command -v awk)"
+mkbin() {  # mkbin NAME — a PATH dir holding grep, cat and awk only
+    local d="$SCRATCH/$1"; mkdir -p "$d" && ln -s "$REAL_GREP" "$d/grep" && ln -s "$REAL_CAT" "$d/cat" && ln -s "$REAL_AWK" "$d/awk" && printf '%s' "$d"
 }
 fake() {  # fake NAME BODY — a PATH dir with grep and a `sed` script with BODY ($REAL_SED is exported to it)
     local d; d="$(mkbin "$1")" && printf '#!/bin/sh\n%s\n' "$2" > "$d/sed" && chmod +x "$d/sed" && printf '%s' "$d"
@@ -255,6 +281,10 @@ fc_refused "fake sed exits 1 with no input read" "$(fake sed_exit1b 'exit 1')"
 fc_refused "fake sed is the identity (the token is not removed)" "$(fake sed_identity 'cat')"
 fc_refused "fake sed blanks every line" "$(fake sed_blank 'while IFS= read -r l; do echo; done')"
 fc_refused "fake sed blanks the token-escape step (the plain sed call) and runs real sed for -E" "$(fake sed_noesc 'if [ "$1" = -E ]; then exec "$REAL_SED" "$@"; fi; echo; exit 0')"
+BIN_NOAWK="$(mkbin noawk)"; ln -s "$REAL_SED" "$BIN_NOAWK/sed"; rm -f "$BIN_NOAWK/awk"
+fc_refused "awk missing from PATH" "$BIN_NOAWK"
+BIN_AWKID="$(mkbin awkid)"; ln -s "$REAL_SED" "$BIN_AWKID/sed"; rm -f "$BIN_AWKID/awk"; printf '#!/bin/sh\ncat\n' > "$BIN_AWKID/awk"; chmod +x "$BIN_AWKID/awk"
+fc_refused "fake awk is the identity (no joined spelling is marked)" "$BIN_AWKID"
 # real sed in a restricted PATH: the normal case still works (and proves the harness)
 if [ -z "$(piped "$BIN_REAL" "$CLEANLINE")" ]; then ok "real sed, restricted PATH: a clean line passes"; else bad "real sed, restricted PATH: a clean line is refused"; fi
 if [ -z "$(piped "$BIN_REAL" "$ALLOWLINE")" ]; then ok "real sed, restricted PATH: an allowlisted token passes"; else bad "real sed, restricted PATH: an allowlisted token is refused"; fi
@@ -354,7 +384,9 @@ refused "D1456-b1: the bare word beside $GCA" "$GCA $ABO"
 refused "D1456-b2: another strong term beside $GCA" "$GCA $SEG"
 refused "D1456-b3: the bare word of the help text" "the $ABO of the run"
 refused "D1456-b4: the phrase alone" "${ABO} to toplevel"
-refused "D1456-b5: the phrase in the table row of pl-trace.c" "    { \"a\", \"${ABO} to toplevel\" },"
+# D-1616 admits the whole quoted literal of pl-trace.c:908, which D-1456 had refused inside its table row
+allowed "D1456-b5: the quoted literal in the table row of pl-trace.c (D-1616)" "    { \"a\", \"${ABO} to toplevel\" },"
+refused "D1456-b5x: the same row with the literal altered" "    { \"a\", \"${ABO} to toplevel \" },"
 refused "D1456-b6: the help line with one space of padding fewer" "a                ${ABO} to toplevel     | A              alternatives"
 refused "D1456-b7: the help line with the padding after the phrase altered" "a                 ${ABO} to toplevel    | A              alternatives"
 refused "D1456-b8: the help line with a different right key" "a                 ${ABO} to toplevel     | B              alternatives"
@@ -371,6 +403,90 @@ refused "D1456-c6: the help line glued after (a digit)" "${HLINE}9"
 refused "D1456-c7: the help line glued before (xa)" "x$HLINE"
 refused "D1456-c8: the help line glued before (an underscore)" "_$HLINE"
 refused "D1456-c9: the help line with a second A glued before the first key (aa)" "a$HLINE"
+
+# --- D-1616 (2026-12-22): nine whole upstream tokens (rows "D1616-t*") and the joined-pieces rule (rows "D1616-j*") --------
+# (the token comes from SPEC, the test's own list: a token dropped from dterm.sh fails its own row)
+for i in $(seq 24 32); do
+    t="${SPEC[$i]}"
+    allowed "D1616-t$i: the plain allowlisted token passes: $t" "  x = $t,"
+    refused "D1616-g$i: the token glued into a longer name: $t" "  my${t}Longer"
+done
+allowed "D1616-v2: a plain allowlisted token passes" "return PL_TRACE_ACTION_ABO""RT"
+refused "D1616-v3: an unlisted plain word is refused" "return TRACE_ABO""RT"
+refused "D1616-v1: the joined form is refused (Julia *)" '("a", "ab" * "ort to toplevel"),'
+refused "D1616-j1: no spaces around the operator" 'x = "ab"*"ort"'
+refused "D1616-j2: shell adjacent single quotes" "W='ab''ort'"
+refused "D1616-j3: shell adjacent mixed quotes" "W='ab'\"ort\""
+refused "D1616-j4: Python adjacency" 'w = "ab" "ort"'
+refused "D1616-j5: Python +" 'w = "ab" + "ort"'
+refused "D1616-j6: three pieces" 'w = "a" * "bo" * "rt"'
+refused "D1616-j7: string()" 'string("ab", "ort")'
+refused "D1616-j8: string() after a variable" 'string(x, "seg", "ment")'
+refused "D1616-j9: join()" 'join(["cra", "sh"])'
+refused "D1616-j10: escaped quotes inside a string" "old='x = \\\"ab\\\" * \\\"ort\\\"'"
+refused "D1616-j11: a term of two words" 'w = "dies " * "of it"'
+refused "D1616-j12: the joined form of an allowlisted text" '"a                 ab" * "ort to toplevel     | A              alternatives"'
+refused "D1616-j13: a joined spelling beside an allowlisted token" 'PL_TRACE_ACTION_ABO''RT, "cra" * "sh"'
+clean "D1616-k1: a comma list outside string()/join() is not a join" 'x = ("cra", "sh")'
+clean "D1616-k2: joined pieces that spell no term" 'w = "set" * "up" * string("a", "b")'
+case "$(hits 'w = "ab" * "ort"')" in *"joined pieces"*) ok "D1616-k3: the refusal says why";; *) bad "D1616-k3: the refusal does not say why";; esac
+
+# --- D-1619 (2026-12-22): twelve more exact entries (rows "D1619-*") --------------------------------------------
+for i in $(seq 33 44); do
+    t="${SPEC[$i]}"
+    allowed "D1619-t$i: the plain allowlisted token passes: $t" "  x = $t,"
+    refused "D1619-g$i: the token glued into a longer name: $t" "  my${t}Longer"
+done
+# the same word in other text is still refused
+refused "D1619-v1: a longer macro name" "PL_ACTION_${ABO}S"
+refused "D1619-v2: the lower-case spelling of the macro" "pl_action_${ABO}"
+refused "D1619-v3: another message of the same start" "PL_api_error(\"$INV \$t (gone)\")"
+refused "D1619-v4: the message without its quotes" "$INV \$t (freed)"
+refused "D1619-v5: the message with another variable" "\"$INV \$u (freed)\""
+refused "D1619-v6: the signal name alone" "    # $SIGS"
+refused "D1619-v7: the signal name after another line of code" "    sig == 11 && return false                           # $SIGS"
+refused "D1619-v8: the signal name in prose of is_fatal_signal" "SIGFPE 8, $SIGS 11, SIGBUS 7"
+refused "D1619-v9: the comment alone" "    # ${ABO}()"
+refused "D1619-v10: the comment after another call" "    _halt_exit!(gd, 128 + 9)                        # ${ABO}()"
+refused "D1619-v11: the call in prose" "as \`${ABO}()\` does"
+refused "D1619-v12: the listed line beside an unlisted word" "_halt_exit!(gd, 128 + 6)                        # ${ABO}() ${ABO}"
+refused "D1619-v13: a field name that holds a listed name" "gd.printCra""shContext_active"
+# joined spellings of the new entries stay refused
+refused "D1619-j1: the macro in joined pieces" 'x = "PL_ACTION_ABO" * "RT"'
+refused "D1619-j2: the message in joined pieces" 'm = "\"invalid term" * "_t $t (freed)\""'
+refused "D1619-j3: the signal name in joined pieces" 's = "SIG" * "SEGV"'
+refused "D1619-j4: the commented line in joined pieces" 's = "_halt_exit!(gd, 128 + 6)  # ab" * "ort()"'
+
+# --- D-1620 (2026-12-22): three more exact entries (rows "D1620-*") ---------------------------------------------
+for i in $(seq 45 47); do
+    t="${SPEC[$i]}"
+    allowed "D1620-t$i: the plain allowlisted token passes: $t" "  x = $t,"
+    refused "D1620-g$i: the token glued into a longer name: $t" "  my${t}Longer"
+done
+allowed "D1620-u1: the field as the port reads it" "    if gd.printCra""shContext_running"
+refused "D1620-v1: a near-miss field name" "gd.printCra""shContext_runs"
+refused "D1620-v2: the field name in another case" "gd.printcra""shcontext_running"
+refused "D1620-v3: the listed field beside an unlisted word" "gd.printCra""shContext_running  # after a $CRA"
+refused "D1620-v4: the escaped literal without its second word" "\"Recursive $CRA; omitting report\\\\n\\\""
+refused "D1620-v5: the usage line of another option" "-toplevel goal   (Prolog) $ABO goal"
+refused "D1620-v6: the usage line's description alone" "(Prolog) $ABO toplevel goal"
+refused "D1620-j1: the field name in joined pieces" 's = "printCra" * "shContext_running"'
+refused "D1620-j2: the usage line in joined pieces" 's = "-toplevel goal   (Prolog) ab" * "ort toplevel goal"'
+
+# d0164_added: the two exempt paths are exempt from the joined rule only, by exact path
+mkdiff() { printf 'diff --git a/%s b/%s\n--- a/%s\n+++ b/%s\n@@ -0,0 +1 @@\n' "$1" "$1" "$1" "$1"; shift; printf '+%s\n' "$@"; }
+dhits() { d0164_added | d0164_filter | grep -iE "$TERMS164"; }
+JOINED='w = "ab" * "ort"'
+for p in tools/githooks/dterm.sh tools/test_dterm.sh; do
+    mkdiff "$p" "$JOINED" | dhits > /dev/null && bad "D1616-x1: joined pieces refused in exempt $p" || ok "D1616-x1: joined pieces pass in $p"
+    mkdiff "$p" "the $ABO" | dhits > /dev/null && ok "D1616-x2: a plain term still refuses in $p" || bad "D1616-x2: a plain term passes in $p"
+done
+for p in tools/githooks/pre-push tools/test_dterm.sh.bak x/tools/test_dterm.sh src/pl-trace.jl; do
+    mkdiff "$p" "$JOINED" | dhits > /dev/null && ok "D1616-x3: joined pieces refused in $p" || bad "D1616-x3: joined pieces pass in $p"
+done
+mkdiff src/a.jl "++ b/tools/test_dterm.sh" "$JOINED" | dhits > /dev/null && ok "D1616-x4: an added line that looks like a header exempts nothing" || bad "D1616-x4: a content line spoofs the exempt path"
+{ mkdiff tools/test_dterm.sh "x"; mkdiff src/a.jl "$JOINED"; } | dhits > /dev/null && ok "D1616-x5: the exemption ends with its file" || bad "D1616-x5: the exemption leaks into the next file"
+mkdiff src/a.jl "++x the $ABO" | dhits > /dev/null && ok "D1616-x6: an added line that starts with a plus is read" || bad "D1616-x6: an added line that starts with a plus is skipped"
 
 echo "test_dterm: $pass ok, $fail failed"
 [ "$fail" = 0 ] && [ "$pass" -gt 0 ]

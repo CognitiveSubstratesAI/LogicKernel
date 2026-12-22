@@ -3,8 +3,8 @@
 # are C internals that the profiler's signal handler runs: nothing in Prolog reads them, so swipl 10.1.20 cannot answer these rows and
 # they are hand-written from the C (pl-prof.c:664-680 `profile`, 736-752 `sig_profile`, 759-800 `startProfiler`, 820-840
 # `stopProfiler`); the Prolog-visible state of the same profiler (`profiler/2`, `'$profile'/4`, `'$prof_*'`) is the .out of
-# test/core_lang/test_prof_swipl.jl, which swipl answers. The other gap names of the file (`invariant_tsc`, `check_thread_cycles`,
-# `callTimer`, the two `stopItimer`, `prof_clear_environments`, `prof_clear_choicepoints`, `prof_clear_stacks`, and the three
+# test/core_lang/test_prof_swipl.jl, which swipl answers. The other gap names of the file (`check_thread_cycles`,
+# `callTimer`, the Windows `stopItimer`, `prof_clear_environments`, `prof_clear_choicepoints`, `prof_clear_stacks`, and the three
 # classified in note 6) are Windows-only, CPUID, signal-timer or frame-walking code and have no row: evidence/PROF1/table.md.
 # test/core_lang/test_prof1_swipl.jl — on every term type:
 #   * `profile!`: a tick is counted as a sample and added to the total; it goes to the current node, or to the accounting when that is

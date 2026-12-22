@@ -158,6 +158,23 @@ const const_nan = NaN
 "SWI-Prolog's canonical NaN, `1.5NaN` (pl-arith.c): every NaN stored in a term is this one."
 PL_nan()::Float64 = const_nan
 
+# PORT: pl-arith.c nan15
+# DIVERGES: the local data is an argument (`str_number` builds numbers through it, and a kernel function has no
+# `GET_LD`); the text is a NUL-ended byte vector, where upstream's is a C string literal read through its pointer,
+# and the number is a fresh record, where upstream's is a C local. `const_nan` is the value this returns (above).
+"The NaN `str_number` reads `1.5NaN` as (pl-arith.c): the canonical one `initArith` stores in `const_nan`."
+function nan15(ld::PL_local_data{T})::Float64 where {T}
+    n = number()
+    b = Vector{UInt8}(codeunits("1.5NaN\0"))
+    rc, _ = str_number(ld, b, 1, n, UInt32(0))
+    if rc == NUM_OK
+        @assert isnan(n.f)
+        return n.f
+    end
+    @assert false
+    return NaN
+end
+
 # PORT: pl-arith.c check_float
 "Check a float result against the float flags (pl-arith.c): NaN, subnormal, infinite."
 function check_float(ld::PL_local_data, n::number)::Bool
@@ -1685,11 +1702,20 @@ function seed_from_dev(ld::PL_local_data, dev::String)::Bool
     return done
 end
 
+# PORT: pl-arith.c seed_from_crypt_context
+# DIVERGES: the `#ifdef __WINDOWS__` arm (`CryptAcquireContext`/`CryptGenRandom`) has no code here; the kernel
+# runs on POSIX, so this is upstream's `#else` arm: `return false`. Kept as a function so `seed_random` reads
+# as upstream's three-way `&&` chain.
+"Seed the generator from the Windows crypto context (pl-arith.c): always false here (the POSIX arm)."
+function seed_from_crypt_context(ld::PL_local_data)::Bool
+    return false
+end
+
 # PORT: pl-arith.c seed_random
-# DIVERGES: `seed_from_crypt_context` is the Windows arm (nothing here: false).
-"Seed the generator from the system (pl-arith.c `seed_random`): the devices, else the wall clock."
+"Seed the generator from the system (pl-arith.c `seed_random`): the devices, the crypt context, else the wall clock."
 function seed_random(ld::PL_local_data)::Nothing
-    if !seed_from_dev(ld, "/dev/urandom") && !seed_from_dev(ld, "/dev/random")
+    if !seed_from_dev(ld, "/dev/urandom") && !seed_from_dev(ld, "/dev/random") &&
+        !seed_from_crypt_context(ld)
         key = reinterpret(UInt64, WallTime())               # key ^= u.l[i]: one long per double
         _mt_randseed!(ld.random_state, BigInt(key))         # gmp_randseed_ui
     end
@@ -1740,7 +1766,7 @@ function ar_random(ld::PL_local_data{T}, n1::number, r::number)::Bool where {T}
 end
 
 # ORIGINAL: upstream's `PL_get_number` answers `V_MPZ` for an integer beyond the tagged range
-# (`max_tagged_integer`, 2^56-1 at the pin); the kernel's term layer holds every `Int64` as `V_INTEGER`
+# (`max_tagged_integer`: 2^56-1 at the pin, 2^55-1 at af9e2e7e); the kernel's term layer holds every `Int64` as `V_INTEGER`
 # (`get_rational`). `set_random/1` takes the two as upstream takes the `V_MPZ`.
 "Whether `n` is a `V_INTEGER` past the tagged range (an upstream `V_MPZ`)."
 _is_big_int64(n::number)::Bool =
@@ -2789,6 +2815,48 @@ const _AR_OR = Symbol("\\/")
 const _AR_NEG = Symbol("\\")
 const _AR_POW = Symbol("**")
 
+# The table `GD->arith.functions` (a C array of `ArithF` pointers indexed by the functor table's index).
+"A registry of arithmetic functions: the functor `(name, arity)` to its entry (1-based) in `ar_funcdefs`."
+const ArithFunctionTable = Dict{Tuple{Symbol, Int}, Int}
+
+# PORT: pl-arith.c registerFunction
+# DIVERGES: the table is a `Dict` filled by the caller (upstream: `GD->arith.functions`, a C array grown by
+# doubling from 512 entries and indexed by `indexFunctor(f)`; the kernel has no functor table and no function
+# pointers). `func` is the entry's 1-based position in `ar_funcdefs`, which `_ar_call0` .. `_ar_call3` call.
+# The index returned is that of `indexArithFunction` (0-based position in `ar_funcdefs`), -1 for a functor with
+# no entry there. Nothing in the evaluator reads this table: `isCurrentArithFunction` scans `ar_funcdefs`
+# (file header), so the three table functions (`registerFunction`, `registerBuiltinFunctions`, `cleanupArith`)
+# are a declared-equivalent candidate.
+"Register `func` (an `ar_funcdefs` entry) for the functor `f` in `functions` (pl-arith.c); the functor's index."
+function registerFunction(
+    functions::ArithFunctionTable, f::Tuple{Symbol, Int}, func::Int
+)::Int
+    functions[f] = func
+    for k in 1:length(ar_funcdefs)
+        ar_funcdefs[k] == f && return k - 1
+    end
+    return -1
+end
+
+# PORT: pl-arith.c registerBuiltinFunctions
+# DIVERGES: see `registerFunction`; upstream walks `ar_funcdefs[]` (its `ADD` rows), here the ported entries.
+"Register every entry of `ar_funcdefs` in `functions` (pl-arith.c `registerBuiltinFunctions`)."
+function registerBuiltinFunctions(functions::ArithFunctionTable)::Nothing
+    for k in 1:length(ar_funcdefs)
+        registerFunction(functions, ar_funcdefs[k], k)
+    end
+    return nothing
+end
+
+# PORT: pl-arith.c cleanupArith
+# DIVERGES: only the function table is cleared (`freeHeap(GD->arith.functions, ...)`, the arrays set to 0); the
+# `#ifdef O_INHIBIT_FP_SIGNALS` arm (`fpresetsticky`, `fpsetmask`, BSD/Solaris) has no code here.
+"Empty the function table `functions` (pl-arith.c `cleanupArith`)."
+function cleanupArith(functions::ArithFunctionTable)::Nothing
+    empty!(functions)
+    return nothing
+end
+
 # PORT: pl-arith.c isCurrentArithFunction
 # DIVERGES: the function is `ar_funcdefs`' entry for the name's key and the arity, 0 for none —
 # where upstream indexes GD's table by the functor (see the file header).
@@ -3236,7 +3304,7 @@ function _evalExpression_walk(
             PL_error(ld, ERR_NOT_EVALUABLE, (mk_sym(T, Symbol("\$expr")), arity - 1))
             @goto error
         else
-            push!(stack, (p << 1) | Int(walk_ref))          # pushForMark(&term_stack, p, walk_ref)
+            arith_pushForMark(stack, p, walk_ref)           # pushForMark(&term_stack, p, walk_ref)
             pushed += 1
             if pushed % 1024 == 0 && pushed > 1000 && !known_acyclic
                 if is_acyclic_cells(ld, start)
@@ -3266,8 +3334,7 @@ function _evalExpression_walk(
     end
     p == start && @goto done                                # a leaf: n == result
     if walk_ref                                             # popForMark(&term_stack, &p, &walk_ref)
-        e = pop!(stack)
-        p, walk_ref = e >> 1, (e & 1) != 0
+        p, walk_ref = arith_popForMark(stack)
     end
     cpNumber(_number_alloc!(ld), n_tmp)                     # pushSegStack(&arg_stack, n_tmp)
     @label step_back
@@ -3298,20 +3365,18 @@ function _evalExpression_walk(
         ld.arith_top = top - 2                              # popTopOfSegStack, twice
         moveNumber(a2, n_tmp)                               # moveNumber(n2, n)
     end
-    e = pop!(stack)                                         # popForMark(&term_stack, &p, &walk_ref)
-    p, walk_ref = e >> 1, (e & 1) != 0
+    p, walk_ref = arith_popForMark(stack)                   # popForMark(&term_stack, &p, &walk_ref)
     if p == start
         moveNumber(result, n_tmp)                           # moveNumber(result, n)
         @goto done
     end
     if walk_ref
-        e = pop!(stack)
-        p, walk_ref = e >> 1, (e & 1) != 0
+        p, walk_ref = arith_popForMark(stack)
     end
     @goto step_back
     @label read_p                                           # an argument cell, not dereferenced
     if isRef(ld.gstack[p])                                  # TAG_REFERENCE
-        push!(stack, (p << 1) | Int(walk_ref))              # pushForMark(&term_stack, p, walk_ref)
+        arith_pushForMark(stack, p, walk_ref)               # pushForMark(&term_stack, p, walk_ref)
         walk_ref = true
     end
     k, w, p = _deref_loc(ld, p)                             # deRef(p)
@@ -3324,6 +3389,26 @@ function _evalExpression_walk(
     resize!(stack, sbase)                                   # clearSegStack(&term_stack)
     ld.arith_top = mark                                     # popSegStack(&arg_stack, …)
     return false
+end
+
+# PORT: pl-arith.c pushForMark as arith_pushForMark
+# DIVERGES: MEMORY: `stack` is a `Vector{Int}` of `(loc << 1) | wr` (upstream's `ptr2word(p)|wr` on a `segstack`), grown
+# by `push!`, which cannot fail (an out-of-memory is a Julia `OutOfMemoryError`), so the result is always `true`
+# (upstream's false from `pushSegStack` is never written here). pl-copyterm.c has a `pushForMark` of its own (the name
+# is a `static` of each file upstream), hence the prefix. THREAD: the stack is `evalExpression`'s own, no other thread's.
+"Push location `p` and its reference flag `wr` on the term stack `stack` (pl-arith.c `pushForMark`): true."
+@inline function arith_pushForMark(stack::Vector{Int}, p::Int, wr::Bool)::Bool
+    push!(stack, (p << 1) | Int(wr))                        # ptr2word(p)|wr
+    return true
+end
+
+# PORT: pl-arith.c popForMark as arith_popForMark
+# DIVERGES: the two out-parameters (`*pp`, `*wr`) are the returned `(p, wr)` pair (an isbits tuple, no allocation); the
+# stack is as in `arith_pushForMark`.
+"Pop the top of the term stack `stack`: the pair `(p, wr)` of location and reference flag (pl-arith.c `popForMark`)."
+@inline function arith_popForMark(stack::Vector{Int})::Tuple{Int, Bool}
+    w = pop!(stack)
+    return (w >> 1, (w & 1) != 0)                           # w & 0x1, w & ~0x1
 end
 
 # PORT: pl-arith.c evalExpression as evalExpression_cells
@@ -3424,7 +3509,7 @@ function compareNumbers(
 end
 
 # ── the built-ins (pl-arith.c) ──────────────────────────────────────────────────────────────────
-# PORT: pl-arith.c lt as pl_lt2_va
+# PORT: pl-arith.c < as pl_lt2_va
 # (PRED_IMPL("<", 2, lt, PL_FA_ISO))
 "`</2` (pl-arith.c): the first expression's value is smaller."
 function pl_lt2_va(
@@ -3434,7 +3519,7 @@ function pl_lt2_va(
     return compareNumbers(ld, A1, A2, LT) ? FTRUE : FFALSE
 end
 
-# PORT: pl-arith.c gt as pl_gt2_va
+# PORT: pl-arith.c > as pl_gt2_va
 # (PRED_IMPL(">", 2, gt, PL_FA_ISO))
 "`>/2` (pl-arith.c): the first expression's value is greater."
 function pl_gt2_va(
@@ -3444,7 +3529,7 @@ function pl_gt2_va(
     return compareNumbers(ld, A1, A2, GT) ? FTRUE : FFALSE
 end
 
-# PORT: pl-arith.c leq as pl_leq2_va
+# PORT: pl-arith.c =< as pl_leq2_va
 # (PRED_IMPL("=<", 2, leq, PL_FA_ISO))
 "`=</2` (pl-arith.c): the first expression's value is not greater."
 function pl_leq2_va(
@@ -3454,7 +3539,7 @@ function pl_leq2_va(
     return compareNumbers(ld, A1, A2, LE) ? FTRUE : FFALSE
 end
 
-# PORT: pl-arith.c geq as pl_geq2_va
+# PORT: pl-arith.c >= as pl_geq2_va
 # (PRED_IMPL(">=", 2, geq, PL_FA_ISO))
 "`>=/2` (pl-arith.c): the first expression's value is not smaller."
 function pl_geq2_va(
@@ -3464,7 +3549,7 @@ function pl_geq2_va(
     return compareNumbers(ld, A1, A2, GE) ? FTRUE : FFALSE
 end
 
-# PORT: pl-arith.c neq as pl_neq2_va
+# PORT: pl-arith.c =\\= as pl_neq2_va
 # (PRED_IMPL("=\\=", 2, neq, PL_FA_ISO))
 "`=\\=/2` (pl-arith.c): the expressions' values are not equal."
 function pl_neq2_va(
@@ -3474,7 +3559,7 @@ function pl_neq2_va(
     return compareNumbers(ld, A1, A2, NE) ? FTRUE : FFALSE
 end
 
-# PORT: pl-arith.c eq as pl_eq2_va
+# PORT: pl-arith.c =:= as pl_eq2_va
 # (PRED_IMPL("=:=", 2, eq, PL_FA_ISO))
 "`=:=/2` (pl-arith.c): the expressions' values are equal."
 function pl_eq2_va(
@@ -4128,8 +4213,9 @@ end
 # `ld.arith_max_rational_size_action`) and enforced by `check_mpq`; `max_integer_size` is stored in `LD->gmp.max_integer_size`
 # (`ld.gmp_max_integer_size`), validated as upstream does. DIVERGES: upstream enforces it inside GMP's allocator
 # (`mp_alloc`/`mp_realloc` -> `gmp_check_size` -> `gmp_too_big`, pl-gmp.c:104-160), and Julia's `BigInt` has no allocator hook;
-# the kernel enforces it on the RESULT of an arithmetic function (`gmp_check_number`, called by `_ar_call1`/`_ar_call2`/`_ar_call3`),
-# so the intermediate blocks of a function are not checked (see `gmp_check_size`, pl-gmp.jl; audit D-1495).
+# the kernel checks the block GMP would be asked for by `+`, `-`, `*`, `<<` and `>>` on integers (`_ar_gmp_alloc_limbs`, from the
+# operands) and the RESULT of the other arithmetic functions (`gmp_check_number`), both in `_ar_call1`/`_ar_call2`/`_ar_call3`; other
+# intermediate blocks are not checked (see `gmp_check_size`, pl-gmp.jl; audit D-1495).
 # Pin 18168e62 src/pl-arith.c: the limit arms are set_arith_flag 5183-5194 (`max_rational_size` -> `LD->arith.rat.max_rational_size`,
 # `max_rational_size_action` -> `LD->arith.rat.max_rational_size_action`, `max_integer_size` -> `LD->gmp.max_integer_size`), set_restraint
 # 5110-5124 (`infinite` stores `(size_t)-1`, else PL_get_size_ex, values below `min` raised to `min`), set_restraint_action 5128-5140; the

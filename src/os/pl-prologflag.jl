@@ -20,8 +20,10 @@
 # `PL_get_prolog_flag`. Since R2 F1b: the write side — `set_prolog_flag/2`, `create_prolog_flag/3`,
 # `set_flag_value` and the value setters; since R2 F2 `push_prolog_flag/2` and `pop_prolog_flag/1`. The
 # flags whose side effect lives in a file of a later step are refused by name (design D4). Left out as well: the flags'
-# threading (`LD->prolog_flag.table`, `FF_SHARED`'s mutex, `PL_LOCK(L_PLFLAG)`, `unify_shared_prolog_flag`:
-# the kernel is upstream's single-threaded build, design D1: one table, `threads` false and read-only).
+# threading (`LD->prolog_flag.table`, `PL_LOCK(L_PLFLAG)`: the kernel has one table, design D1; since FLAGGAP1 the
+# lock of the shared values (`lock_shared_value`, `unlock_shared_value`, `unify_shared_prolog_flag`) is there, and the
+# elements of a local table (`copySymbolPrologFlagTable`, `freeSymbolPrologFlagTable`, `register_local_flag`) are written
+# against an explicit `prolog_flag_table`: `PL_local_data` has no field for a thread's table yet).
 #
 # WHICH FLAGS EXIST (design D4, D5). `initPrologFlags!` defines the flags of upstream's `initPrologFlags`
 # for a Linux build without threads, at upstream's default; the machine-dependent ones (`pid`, `executable`,
@@ -355,6 +357,29 @@ function _prolog_flag_slot!(
     return (f, true)
 end
 
+# PORT: pl-prologflag.c lock_shared_value
+# DIVERGES: the database is an argument (upstream reads `GD`); `GD->prolog_flag.shared_mutex` is a `ReentrantLock` (the
+# synchronisation fold of src/pl-thread.jl: a `simpleMutex` is one), so a task that takes it twice does not deadlock, where a pthread
+# mutex would. `#ifdef O_PLMT` has no code here: the lock is taken for every `FF_SHARED` flag, whether `threads` is on or not
+# (the kernel's threads are a run-time switch, `gd.thread_enabled`); one thread takes an uncontended lock.
+"Take the lock of the shared values if the flag `f` is `FF_SHARED`: held only while a value is copied or stored (pl-prologflag.c)."
+function lock_shared_value(gd::PL_global_data, f::prolog_flag)::Nothing
+    if (f.flags & FF_SHARED) != 0
+        lock(gd.prolog_flag.shared_mutex)               # simpleMutexLock(&GD->prolog_flag.shared_mutex)
+    end
+    return nothing
+end
+
+# PORT: pl-prologflag.c unlock_shared_value
+# DIVERGES: as `lock_shared_value`.
+"Release the lock of the shared values if the flag `f` is `FF_SHARED` (pl-prologflag.c)."
+function unlock_shared_value(gd::PL_global_data, f::prolog_flag)::Nothing
+    if (f.flags & FF_SHARED) != 0
+        unlock(gd.prolog_flag.shared_mutex)             # simpleMutexUnlock(&GD->prolog_flag.shared_mutex)
+    end
+    return nothing
+end
+
 # PORT: pl-prologflag.c setPrologFlag
 # DIVERGES: upstream's one variadic function is one method per value type (`FT_BOOL`: a `Bool` and the mask bit;
 # `FT_INTEGER`/`FT_INT64`: an `Integer`; `FT_FLOAT`; `FT_ATOM`: a string; `FT_TERM`: a term reference, with the
@@ -448,11 +473,10 @@ function put_oneof(ld::PL_local_data{T}, t::term_t, of::oneof_t{T})::Bool where 
 end
 
 # PORT: pl-index.c ciflags as CI_FLAG_NAMES
-# DIVERGES: only the names are kept, in `ciflags` order. Upstream's `ci_flag` also holds the flag type, the interned
-# atom (`symbol`, cached on first use) and a pointer into `GD->clause_index` (`CI_FFLAG`/`CI_IFLAG`); the clause-indexing
-# parameters are constants here (src/pl-index.jl `MIN_SPEEDUP`, …), so the flags are read-only in effect and R2 F1b refuses
-# to set them by name (`ci_set_flag` is not ported). They are here and not in src/pl-index.jl because that file is included
-# before the local data's type is defined. (MEMORY/GC: no atom cache to restart; one thread: nothing to lock.)
+# DIVERGES: only the names are kept, in `ciflags` order. Upstream's `ci_flag` also holds the flag type, the interned atom
+# (`symbol`, cached on first use) and a pointer into `GD->clause_index` (`CI_FFLAG`/`CI_IFLAG`); `ci_set_flag` and
+# `ci_get_flag` below name the field per flag instead. They are here and not in src/pl-index.jl because that file is
+# included before the local data's type is defined. (MEMORY/GC: no atom cache to restart; one thread: nothing to lock.)
 "The names of the clause-indexing flags, in pl-index.c's `ciflags` order."
 const CI_FLAG_NAMES = (
     "ci_min_speedup", "ci_max_var_fraction", "ci_min_speedup_ratio", "ci_max_lookahead",
@@ -460,17 +484,22 @@ const CI_FLAG_NAMES = (
 )
 
 # PORT: pl-index.c initClauseIndexing as initClauseIndexing!
-# DIVERGES: the flag values come from the constants of src/pl-index.jl, where upstream first stores 1.5f, 0.1f, 3.0f, 100 and 10
-# in `GD->clause_index` and reads them back through the `ciflags` pointers; `i_tag_arg_info = 0; i_tag_hash = 0` (the I_TAG
-# arguments' cache) and `f->symbol = 0` ("allow restarting", the interned atoms) have no state here. The float flags are
-# the Float64 of upstream's `float` constants (`setPrologFlag(name, FT_FLOAT, *f->ptr.f)` widens the same way).
-"Define the Prolog flags of the clause indexing (pl-index.c `initClauseIndexing`)."
+# DIVERGES: `i_tag_arg_info = 0; i_tag_hash = 0` (the I_TAG arguments' cache) and `f->symbol = 0` ("allow restarting", the
+# interned atoms) have no state here. The flag values are the fields widened to Float64, as upstream passes its `float`s.
+"Set the parameters of the clause indexing and define their Prolog flags (pl-index.c `initClauseIndexing`)."
 function initClauseIndexing!(gd::PL_global_data{T})::Nothing where {T}
-    setPrologFlag(gd, "ci_min_speedup", FT_FLOAT, Float64(MIN_SPEEDUP))
-    setPrologFlag(gd, "ci_max_var_fraction", FT_FLOAT, Float64(MAX_VAR_FRAC))
-    setPrologFlag(gd, "ci_min_speedup_ratio", FT_FLOAT, Float64(MIN_SPEEDUP_RATIO))
-    setPrologFlag(gd, "ci_max_lookahead", FT_INTEGER, MAX_LOOKAHEAD)
-    setPrologFlag(gd, "ci_min_clauses", FT_INTEGER, MIN_CLAUSES_FOR_INDEX)
+    conf = gd.clause_index
+    conf.min_speedup = 1.5f0
+    conf.max_var_fraction = 0.1f0
+    conf.min_speedup_ratio = 3.0f0
+    conf.max_lookahead = 100
+    conf.min_clauses = 10
+
+    setPrologFlag(gd, "ci_min_speedup", FT_FLOAT, Float64(conf.min_speedup))
+    setPrologFlag(gd, "ci_max_var_fraction", FT_FLOAT, Float64(conf.max_var_fraction))
+    setPrologFlag(gd, "ci_min_speedup_ratio", FT_FLOAT, Float64(conf.min_speedup_ratio))
+    setPrologFlag(gd, "ci_max_lookahead", FT_INTEGER, conf.max_lookahead)
+    setPrologFlag(gd, "ci_min_clauses", FT_INTEGER, conf.min_clauses)
     return nothing
 end
 
@@ -480,18 +509,58 @@ end
 "Whether the atom `key` names a clause-indexing flag (pl-index.c `ci_is_flag`)."
 ci_is_flag(key::T) where {T} = sym_text(key) in CI_FLAG_NAMES
 
-# PORT: pl-index.c ci_get_flag
-# DIVERGES: the value is the constant of src/pl-index.jl (`GD->clause_index` is not kept), found by the key's text; a key that
-# is no clause-indexing flag fails, where upstream asserts (`assert(0)`: callers go through `ci_is_flag` first).
-"Unify `t` with the value of the clause-indexing flag `key` (pl-index.c `ci_get_flag`)."
-function ci_get_flag(ld::PL_local_data{T}, t::term_t, key::T)::Bool where {T}
+# PORT: pl-index.c ci_set_flag
+# DIVERGES: the database and the local data are arguments; the flag is found by the key's text and the field named per flag,
+# where upstream walks `ciflags` and writes through its pointer. A key that is no clause-indexing flag returns false, where
+# upstream asserts (`assert(0)`: the caller goes through `ci_is_flag` first).
+"Set the parameter of the clause-indexing flag `key` to the value of `t`; false after an error (pl-index.c `ci_set_flag`)."
+function ci_set_flag(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t, key::T
+)::Bool where {T}
     name = sym_text(key)
-    name == "ci_min_speedup" && return PL_unify_float(ld, t, Float64(MIN_SPEEDUP))
-    name == "ci_max_var_fraction" && return PL_unify_float(ld, t, Float64(MAX_VAR_FRAC))
+    conf = gd.clause_index
+    if name == "ci_min_speedup" || name == "ci_max_var_fraction" ||
+        name == "ci_min_speedup_ratio"                  # FT_FLOAT
+        d = PL_get_float_ex(ld, t)
+        d === nothing && return false
+        f = Float32(d)                                  # safe cast
+        if name == "ci_min_speedup"
+            conf.min_speedup = f
+        elseif name == "ci_max_var_fraction"
+            conf.max_var_fraction = f
+        else
+            conf.min_speedup_ratio = f
+        end
+        return true
+    elseif name == "ci_max_lookahead" || name == "ci_min_clauses"
+        i = PL_get_integer_ex(ld, t)
+        i === nothing && return false
+        if name == "ci_max_lookahead"
+            conf.max_lookahead = i
+        else
+            conf.min_clauses = i
+        end
+        return true
+    end
+    return false
+end
+
+# PORT: pl-index.c ci_get_flag
+# DIVERGES: the database and the local data are arguments; the key is found by its text; a key that is no clause-indexing
+# flag fails, where upstream asserts (`assert(0)`: callers go through `ci_is_flag` first).
+"Unify `t` with the value of the clause-indexing flag `key` (pl-index.c `ci_get_flag`)."
+function ci_get_flag(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t, key::T
+)::Bool where {T}
+    name = sym_text(key)
+    conf = gd.clause_index
+    name == "ci_min_speedup" && return PL_unify_float(ld, t, Float64(conf.min_speedup))
+    name == "ci_max_var_fraction" &&
+        return PL_unify_float(ld, t, Float64(conf.max_var_fraction))
     name == "ci_min_speedup_ratio" &&
-        return PL_unify_float(ld, t, Float64(MIN_SPEEDUP_RATIO))
-    name == "ci_max_lookahead" && return PL_unify_integer(ld, t, MAX_LOOKAHEAD)
-    name == "ci_min_clauses" && return PL_unify_integer(ld, t, MIN_CLAUSES_FOR_INDEX)
+        return PL_unify_float(ld, t, Float64(conf.min_speedup_ratio))
+    name == "ci_max_lookahead" && return PL_unify_integer(ld, t, conf.max_lookahead)
+    name == "ci_min_clauses" && return PL_unify_integer(ld, t, conf.min_clauses)
     return false
 end
 
@@ -500,8 +569,8 @@ end
 # text, where upstream compares atom handles. The per-module flags are the module record's (see the file
 # header for `var_tag`, which reads the table); `debug` and `debugger_show_context` answer
 # the local data's debugger status (`debugstatus.debugging`, `.showContext`, pl-prologflag.c:2113-2116; since R2 F1c), `break_level` fails outside a toplevel (`currentBreakLevel() < 0`, since R2 TOP1b the local data's), `access_level` is
-# the local data's (`user` by default); `stack_limit` is the local stack's limit in bytes (the kernel counts words). The shared-flag
-# copy (`unify_shared_prolog_flag`) is not needed without threads.
+# the local data's (`user` by default); `stack_limit` is the local stack's limit in bytes (the kernel counts words). A `FF_SHARED`
+# flag is answered by `unify_shared_prolog_flag`, which calls this function on a copy of the flag.
 "Unify `val` with the value of the flag `f`, named `key`, as module `m` sees it (pl-prologflag.c)."
 function unify_prolog_flag_value(
     gd::PL_global_data{T}, ld::PL_local_data{T}, m::Int, key::T, f::prolog_flag{T},
@@ -565,7 +634,7 @@ function unify_prolog_flag_value(
     elseif is_arith_flag(key)
         return get_arith_flag(ld, val, key)
     elseif ci_is_flag(key)
-        return ci_get_flag(ld, val, key)
+        return ci_get_flag(gd, ld, val, key)
     end
 
     type = f.flags & FT_MASK
@@ -628,6 +697,40 @@ function unify_prolog_flag_type(
     return PL_unify_atom(ld, type, mk_sym(T, a))
 end
 
+# PORT: pl-prologflag.c unify_shared_prolog_flag
+# DIVERGES: the database and the module (an index into its table) are arguments, `access` and `type` are 0 for no such
+# argument; the key is the atom `k`. The copy is a `prolog_flag` holding the type, the value fields (`a`, `i`, `f`, `t`) and
+# nothing else (upstream's `prolog_flag copy = {0}`: no index, so a Boolean answers from `a`). `PL_register_atom`/`PL_unregister_atom`
+# of the copied atom have nothing to do under the garbage collector; the record is `PL_duplicate_record`'s (the record itself) and
+# `PL_erase` frees nothing, but both are called as upstream does, the erase under the lock.
+"Unify `value`, and `access` and `type` if given, with the flag `k`, a `FF_SHARED` one, from a copy of its value taken under the lock of the shared values (pl-prologflag.c)."
+function unify_shared_prolog_flag(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, m::Int, k::T, f::prolog_flag{T},
+    value::term_t, access::term_t, type::term_t
+)::Bool where {T}
+    lock_shared_value(gd, f)
+    cflags = f.flags & FT_MASK
+    copy = prolog_flag{T}(cflags, UInt32(0), f.a, f.i, f.f, f.t, nothing, nothing)
+    if cflags == FT_TERM
+        copy.t = PL_duplicate_record(copy.t::record{T})
+    end
+    unlock_shared_value(gd, f)
+
+    rc = (
+        unify_prolog_flag_value(gd, ld, m, k, copy, value) &&
+        (access == 0 || unify_prolog_flag_access(ld, f, access)) &&
+        (type == 0 || unify_prolog_flag_type(ld, f, type))
+    )
+
+    if cflags == FT_TERM
+        lock_shared_value(gd, f)                        # PL_erase() is not thread-safe
+        PL_erase(copy.t::record{T})
+        unlock_shared_value(gd, f)
+    end
+
+    return rc
+end
+
 # PORT: pl-prologflag.c pl_prolog_flag5
 # DIVERGES: the database is an argument; the state of an enumeration is a record of the local data's pool
 # (`ld.prolog_flag_enums`), its index the `REDO_PTR` context, and the walk is over the table's slots in
@@ -658,6 +761,12 @@ function pl_prolog_flag5(
         if k !== nothing
             f = lookupFlag(gd, _atom_word!(ld, k))
             f === nothing && return FFALSE
+            if (f.flags & FF_SHARED) != 0
+                shared = unify_shared_prolog_flag(
+                    gd, ld, module_, k, f, value, access, type
+                )
+                return shared ? FTRUE : FFALSE
+            end
             return if (
                 unify_prolog_flag_value(gd, ld, module_, k, f, value) &&
                 (access == 0 || unify_prolog_flag_access(ld, f, access)) &&
@@ -829,20 +938,10 @@ function PL_current_prolog_flag(
 end
 
 # ── setting a flag: the value setters (pl-prologflag.c), R2 F1b ──────────────────────────────────
-# ORIGINAL (design D4): a flag whose upstream side effect the kernel has not is DEFINED at upstream's default
-# (`initPrologFlags!`) and SETTING it raises `NotPortedError` naming the side effect: loud and grep-able, and
-# no answer swipl gives is changed. The flags (`debug` and `debugger_show_context` are accepted since R2 F1c): `tty_control`, `debug_on_interrupt`,
-# `table_space`, `table_compile_threshold`, `table_drop_intermediate`,
-# `table_monotonic`, `agc_margin`, `string_stack_tripwire`, `heartbeat`, `encoding`, `unicode_atoms`,
-# the ci_* and tabling restraint flags (pseudo-flags of pl-index.c and pl-tabling.c, whose state is
-# constants here). The arithmetic LIMITS (`max_rational_size`, `max_rational_size_action`, `max_integer_size`) are no refusal since AR1-D:
-# `set_arith_flag` stores them in `LD->arith.rat` / `LD->gmp`. `file_name_case_handling` has its setter (`setFileNameCaseHandling`).
+# The pseudo-flags of pl-index.c and pl-tabling.c (ci_*, the tabling restraints) keep their state as constants here.
+# The arithmetic LIMITS (`max_rational_size`, `max_rational_size_action`, `max_integer_size`) are stored by `set_arith_flag` in
+# `LD->arith.rat` / `LD->gmp` (AR1-D). `file_name_case_handling` has its setter (`setFileNameCaseHandling`).
 # `on_error`/`on_warning` are checked and stored (the `halt`/`status` actions belong to the toplevel).
-"Refuse setting the flag `key`: its upstream side effect `effect` is not ported (design D4; R2 F1b)."
-function _flag_not_ported(key::T, effect::String) where {T}
-    throw(NotPortedError{T}(key, effect, "R2 F1b"))
-end
-
 # The term reference holding the atom `a` (`PL_put_atom` into a fresh reference), for an error's culprit.
 function _flag_atom_ref(ld::PL_local_data{T}, a::T)::term_t where {T}
     t = PL_new_term_ref(ld)
@@ -1081,6 +1180,28 @@ function setIncomparable(ld::PL_local_data{T}, a::T)::Bool where {T}
     return PL_error(ld, ERR_DOMAIN, mk_sym(T, :incomparable), _flag_atom_ref(ld, a))
 end
 
+# PORT: pl-prologflag.c setEncoding
+# DIVERGES: as `setIncomparable`.
+"Set the default encoding of new streams from the atom `a` (pl-prologflag.c)."
+function setEncoding(ld::PL_local_data{T}, a::T)::Bool where {T}
+    enc = PL_atom_to_encoding(a)
+    if enc == ENC_UNKNOWN
+        return PL_error(ld, ERR_DOMAIN, mk_sym(T, :encoding), _flag_atom_ref(ld, a))
+    end
+    ld.encoding = enc
+    return true
+end
+
+# PORT: pl-prologflag.c setUnicodeAtoms
+# DIVERGES: as `setIncomparable`; the mode `nfc` ends in `ensure_unicode_normalize_hook`'s refusal (the kernel has no normaliser).
+"Set the `unicode_atoms` flag from the atom `a` (`accept`, `nfc`, `error`, `reject`) (pl-prologflag.c)."
+function setUnicodeAtoms(ld::PL_local_data{T}, a::T)::Bool where {T}
+    mode = atom_to_unicode_atoms_ex(ld, a, true)
+    mode === nothing && return false
+    ld.unicode_atoms = mode
+    return true
+end
+
 # PORT: pl-prologflag.c setStreamTypeCheck
 "Set the `stream_type_check` flag from the atom `a` (`false`, `loose`, `true`) (pl-prologflag.c)."
 function setStreamTypeCheck(ld::PL_local_data{T}, a::T)::Bool where {T}
@@ -1138,17 +1259,6 @@ function propagateAutoload(
            PL_call_predicate(gd, ld, nothing, PL_Q_PASS_EXCEPTION, pred, av)
 end
 
-# PORT: pl-prologflag.c lock_shared_value
-# DIVERGES: upstream's body is inside `#ifdef O_PLMT` (the pinned build is MULTI_THREADED=OFF, audit D-0354 item 3): there is no
-# `GD->prolog_flag.shared_mutex`, so the function does nothing, as in upstream's own single-thread build.
-"Hold the mutex of a shared flag's value while it is copied or stored: nothing in the kernel's single-thread build (pl-prologflag.c)."
-lock_shared_value(::prolog_flag)::Nothing = nothing
-
-# PORT: pl-prologflag.c unlock_shared_value
-# DIVERGES: see `lock_shared_value`: upstream's body is `#ifdef O_PLMT` and so empty here.
-"Release the mutex `lock_shared_value` took: nothing in the kernel's single-thread build (pl-prologflag.c)."
-unlock_shared_value(::prolog_flag)::Nothing = nothing
-
 # PORT: pl-prologflag.c setTheme
 # DIVERGES: the database and the local data are arguments; `PL_predicate("theme_changed", 1, "$toplevel")` is `lookupProcedure` in
 # `lookupModule`'s module, looked up on each call (as `propagateAutoload`). The kernel's boot image holds boot/toplevel.pl, so
@@ -1172,9 +1282,9 @@ function setTheme(
         rc || return false
     end
 
-    lock_shared_value(f)
+    lock_shared_value(gd, f)
     set_flag_atom(f, a)
-    unlock_shared_value(f)
+    unlock_shared_value(gd, f)
 
     return true
 end
@@ -1189,6 +1299,15 @@ const PSEUDO_FLAG = PseudoFlag()
 # PORT: pl-prologflag.c FF_COPY_FLAGS
 "The attributes a flag created from another's definition copies (pl-prologflag.c `FF_COPY_FLAGS`)."
 const FF_COPY_FLAGS = FF_READONLY | FF_WARN_NOT_ACCESSED | FF_SHARED
+
+# PORT: pl-prologflag.c free_oneof
+# DIVERGES: nothing to free: the values (`PL_unregister_atom`) and the record itself (`freeHeap`) are the garbage collector's, and the
+# `oneof_t` is reachable only from the flags that hold it (`f.oneof`), which the callers have already dropped. Called where the count of
+# references reaches 0, as upstream. A declared-equivalent candidate (no Julia state is altered).
+"Free the `oneof_t` `of`, whose last reference is gone: nothing to do under the garbage collector (pl-prologflag.c)."
+function free_oneof(::oneof_t)::Nothing
+    return nothing
+end
 
 # PORT: pl-prologflag.c create_oneof
 # DIVERGES: no `PL_register_atom`; a list that is no proper list of atoms answers `nothing`, as upstream's NULL
@@ -1211,7 +1330,7 @@ function create_oneof(
 end
 
 # PORT: pl-prologflag.c set_oneof
-# DIVERGES: `free_oneof` is the garbage collector's; the local data `ld` is an argument that binds the term type `T`
+# DIVERGES: the local data `ld` is an argument that binds the term type `T`
 # (with `f` and `of` both `nothing`, `T` is otherwise unbound: UndefVarError).
 "Make `of` the `oneof` of the flag `f` on creation (`FF_ISCREATE`), dropping the reference to its old one (pl-prologflag.c)."
 function set_oneof(
@@ -1223,6 +1342,7 @@ function set_oneof(
         old = f.oneof
         if old !== nothing
             old.references -= 1
+            old.references == 0 && free_oneof(old)
         end
         f.oneof = of
         of.references += 1
@@ -1275,7 +1395,7 @@ function set_flag_atom(f::prolog_flag{T}, a::T)::Bool where {T}
 end
 
 # PORT: pl-prologflag.c clean_prolog_flag
-# DIVERGES: the value is the garbage collector's (no `PL_erase`, `PL_unregister_atom`, `free_oneof`, `freeHeap`);
+# DIVERGES: the value is the garbage collector's (no `PL_erase`, `PL_unregister_atom`, `freeHeap`);
 # `memset(&f->value, 0, …)` is the zero of each member's field. The `oneof` stays with its flag while another flag
 # holds a reference, as upstream's.
 "Empty the flag `f`: it becomes an integer flag without value, its pushed values dropped (pl-prologflag.c)."
@@ -1291,6 +1411,7 @@ function clean_prolog_flag(f::prolog_flag{T})::Nothing where {T}
         of.references -= 1
         if of.references == 0
             f.oneof = nothing
+            free_oneof(of)
         end
     end
 
@@ -1306,7 +1427,7 @@ end
 
 # PORT: pl-prologflag.c keep_flag
 # DIVERGES: the database and the local data are arguments; the answer is an `Int`, upstream's: 1 the flag stays
-# as it is, 0 it is changed and the caller sets the value, -1 an error is raised. No `lock_shared_value`.
+# as it is, 0 it is altered and the caller sets the value, -1 an error is raised.
 # `f2 = *f` is a shallow copy (`prolog_flag`'s fields).
 "With `FF_KEEP`: 1 if the flag `f` keeps its definition, else (after the converted or the warning) 0; -1 after an error. Without it, 0 (pl-prologflag.c)."
 function keep_flag(
@@ -1323,6 +1444,7 @@ function keep_flag(
         ftype = f.flags & FT_MASK
         rc = -2                                         # not converted
 
+        lock_shared_value(gd, f)
         target = flags & FT_MASK
         if target == FT_FROM_VALUE
             rc = 1
@@ -1359,6 +1481,7 @@ function keep_flag(
                 rc = -1
             end
         end
+        unlock_shared_value(gd, f)
         rc != -2 && return rc
     end
 
@@ -1448,10 +1571,8 @@ function new_prolog_flag(
 end
 
 # PORT: pl-prologflag.c set_flag_value
-# DIVERGES: the database and the local data are arguments, the module is its record, and the key an atom. The side
-# effects the kernel has none for are refused by name (design D4): `tty_control` (changed), `debug_on_interrupt`, `encoding`,
-# `unicode_atoms`, `table_monotonic`, `agc_margin`, `table_space`,
-# `table_compile_threshold`, `table_drop_intermediate`, `string_stack_tripwire` and `heartbeat`.
+# DIVERGES: the database and the local data are arguments, the module is its record, and the key an atom. `Sinput` is
+# `Suser_input(ld)`, `ttytab` and `ttymodified` are the record `gd.os_tty`, `LD->fli.string_buffers` is `ld.fli.string_buffers`.
 # Since R2 F1c `debug` and `debugger_show_context` are accepted: `debug` calls `debugmode` and `tracemode` (src/pl-trace.jl) and
 # `rval` is their answer, as upstream's (pl-prologflag.c:1317-1326); the value goes to the table as upstream does, the mask bit only if `rval`.
 # `threads` has no branch: it is read-only in the kernel's no-threads build (design D1; upstream's `O_PLMT` branch is not
@@ -1491,10 +1612,18 @@ function set_flag_value(
         elseif name == "debugger_show_context"
             ld.debugstatus_showContext = val
         elseif name == "tty_control"
-            val != (sym_key(f.a) == sym_key(mk_sym(T, Symbol("true")))) &&
-                _flag_not_ported(k, "PushTty and PopTty (the terminal)")
+            if val != (sym_key(f.a) == sym_key(mk_sym(T, Symbol("true"))))
+                tty = gd.os_tty                                 # pl-file.c: ttytab, ttymodified
+                sin = Suser_input(ld)::IOSTREAM                 # Sinput
+                if !val && tty.modified
+                    PopTty(gd, ld, sin, tty.tab, false)
+                elseif val
+                    setPrologFlagMask!(ld, PLFLAG_TTY_CONTROL)
+                    PushTty(gd, ld, sin, tty.tab, TTY_SAVE)
+                end
+            end
         elseif name == "debug_on_interrupt"
-            _flag_not_ported(k, "enable_debug_on_interrupt (signals)")
+            rval = enable_debug_on_interrupt(ld, val)
         elseif name == "protect_static_code"
             if val != (sym_key(f.a) == sym_key(mk_sym(T, Symbol("true")))) && val == false
                 ex = PL_new_term_ref(ld)
@@ -1513,7 +1642,9 @@ function set_flag_value(
                 clearPrologFlagMask!(ld, f.index)
             end
         end
+        lock_shared_value(gd, f)
         f.a = mk_sym(T, val ? Symbol("true") : Symbol("false"))
+        unlock_shared_value(gd, f)
     elseif type == FT_ATOM
         a = PL_get_atom_ex(ld, value)
         a === nothing && return false
@@ -1555,9 +1686,9 @@ function set_flag_value(
         elseif name == "access_level"
             setAccessLevelFromAtom(ld, a) || return false
         elseif name == "encoding"
-            _flag_not_ported(k, "setEncoding (the default encoding)")
+            setEncoding(ld, a) || return false
         elseif name == "unicode_atoms"
-            _flag_not_ported(k, "setUnicodeAtoms")
+            setUnicodeAtoms(ld, a) || return false
         elseif name == "stream_type_check"
             setStreamTypeCheck(ld, a) || return false
         elseif name == "file_name_case_handling"
@@ -1570,13 +1701,21 @@ function set_flag_value(
             return setTheme(gd, ld, f, a)                   # stores the value itself (pl-prologflag.c)
         end
 
+        lock_shared_value(gd, f)
         f.a = a
+        unlock_shared_value(gd, f)
     elseif type == FT_INTEGER
         i = PL_get_int64_ex(ld, value)
         i === nothing && return false
 
         if name == "agc_margin"
-            _flag_not_ported(k, "GD->atoms.margin (atom garbage collection)")
+            # DIVERGES: `i > SIZE_MAX` cannot happen for an `Int64`. The margin is stored (`GD->atoms.margin`) and
+            # read back by `AGC_wanted`/`considerAGC` (pl-atom.jl); no atom is unregistered here, so no collection follows.
+            if i < 0
+                PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :size_t))
+                return false
+            end
+            gd.atoms.margin = Int(i)
         elseif name == "table_space"
             # DIVERGES: `i > SIZE_MAX` cannot happen for an `Int64`; `shared_table_space` is TH1's (the kernel has no such flag).
             if i < 0
@@ -1607,18 +1746,37 @@ function set_flag_value(
             end
             set_stack_limit!(ld, Int(i)) || return false
         elseif name == "string_stack_tripwire"
-            _flag_not_ported(k, "LD->fli.string_buffers.tripwire")
+            if i < 0 || i > typemax(UInt32)
+                PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :uint))
+                return false
+            end
+            ld.fli.string_buffers.tripwire = Int(i)         # LD->fli.string_buffers.tripwire
         elseif name == "heartbeat"
-            _flag_not_ported(k, "LD->yield.frequency")
+            if i < 0
+                PL_error(ld, ERR_DOMAIN, mk_sym(T, :not_less_than_zero), value)
+                return false
+            end
+            # DIVERGES: `(i+15)/16` written so that it cannot wrap at the largest `Int64`, where upstream's `int64_t` sum would.
+            ld.yield_frequency = div(i, 16) + (rem(i, 16) != 0)  # LD->yield.frequency = (i+15)/16
         end
 
+        lock_shared_value(gd, f)
         f.i = i
+        unlock_shared_value(gd, f)
     elseif type == FT_FLOAT
         d = PL_get_float_ex(ld, value)
         d === nothing && return false
+        lock_shared_value(gd, f)
         f.f = d
+        unlock_shared_value(gd, f)
     elseif type == FT_TERM
-        f.t = PL_record(ld, value)
+        r = PL_record(ld, value)
+        lock_shared_value(gd, f)
+        if f.t !== nothing
+            PL_erase(f.t::record{T})
+        end
+        f.t = r
+        unlock_shared_value(gd, f)
     else
         error("set_flag_value: the flag $name has the type $type")
     end
@@ -1642,6 +1800,25 @@ function tbl_is_restraint_flag(k::T)::Bool where {T}
            name == "max_incomplete_subgoals_action" ||
            name == "max_scc_subgoals" ||
            name == "max_scc_subgoals_action"
+end
+
+# PORT: pl-prologflag.c register_local_flag
+# DIVERGES: the thread's table is the argument `tab` (upstream's `LD->prolog_flag.table`, made on first use with `newHTableWP(4)` and the
+# hooks `copySymbolPrologFlagTable`/`freeSymbolPrologFlagTable`): `PL_local_data` has no field for it yet, so it is the caller's to make
+# (`prolog_flag_table{T}()`) and keep. NOT CALLED YET: the four callers (`set_prolog_flag_unlocked`'s `FF_LOCAL` arms, `ensure_local_flag`,
+# `push_prolog_flag`) still run on the one table (their DIVERGES lines say so) until that field and `lookupFlag`'s `FF_LOCAL` scope exist.
+"Mark the flag `f`, named `k`, local (`FF_ISLOCAL`) and add it to the thread's table `tab`, which holds no flag `k` yet (pl-prologflag.c)."
+function register_local_flag(
+    ld::PL_local_data{T}, tab::prolog_flag_table{T}, k::T, f::prolog_flag{T}
+)::Nothing where {T}
+    f.flags |= FF_ISLOCAL
+
+    w = _atom_word!(ld, k)
+    @assert !haskey(tab.slot, w) "register_local_flag: the table holds the flag already"
+    push!(tab.entries, f)                               # addNewHTableWP(LD->prolog_flag.table, k, f)
+    push!(tab.names, k)
+    tab.slot[w] = length(tab.entries)
+    return nothing
 end
 
 # PORT: pl-prologflag.c check_flag_write_access
@@ -1686,7 +1863,8 @@ end
 # PORT: pl-prologflag.c set_prolog_flag_unlocked
 # DIVERGES: no thread-local table (`FF_LOCAL`, `copy_prolog_flag`, `register_local_flag`): the table is the global
 # one. The module is its record. A flag that lives outside the table is set by its owner (`set_arith_flag`,
-# pl-arith.c: the limits are stored in `LD->arith.rat` and `LD->gmp` there, AR1-D) or refused by name (design D4): the clause-indexing flags (`ci_set_flag`, pl-index.c); the tabling restraints are
+# pl-arith.c: the limits are stored in `LD->arith.rat` and `LD->gmp` there, AR1-D; `ci_set_flag`, pl-index.c: in
+# `GD->clause_index`); the tabling restraints are
 # set by `tbl_set_restraint_flag` (pl-tabling.c, TAB1 TB8). A creation that `check_create_flag` refuses returns at once
 # (upstream's code continues below the `if` chain).
 "Set, or with `FF_ISCREATE`/`FF_NOCREATE` create, the flag `k` to the value of the term `value`; the flag, `PSEUDO_FLAG`, or `nothing` after an error (pl-prologflag.c)."
@@ -1706,7 +1884,7 @@ function set_prolog_flag_unlocked(
         tbl_is_restraint_flag(k) &&
             return tbl_set_restraint_flag(ld, value, k) ? PSEUDO_FLAG : nothing   # pl-prologflag.c:1628
         is_arith_flag(k) && return set_arith_flag(ld, value, k) ? PSEUDO_FLAG : nothing
-        ci_is_flag(k) && _flag_not_ported(k, "ci_set_flag (pl-index.c)")
+        ci_is_flag(k) && return ci_set_flag(gd, ld, value, k) ? PSEUDO_FLAG : nothing
 
         if (flags & FF_ISCREATE) != 0 && (flags & FF_SHARED) != 0 && f.index == 0
             f.flags |= FF_SHARED
@@ -1809,7 +1987,7 @@ const prolog_flag_options = (
 # PORT: pl-prologflag.c create_prolog_flag as pl_create_prolog_flag3_va
 # (PRED_IMPL("create_prolog_flag", 3, create_prolog_flag, PL_FA_ISO); registered with 0)
 # DIVERGES: `PL_scan_options` answers the option values (`nothing` for one not given, where upstream keeps its
-# defaults); the `oneof`'s reference is dropped by the garbage collector (`free_oneof`).
+# defaults).
 "`create_prolog_flag(+Key, +Value, +Options)`: options `type(T)`, `access(A)`, `keep(B)`, `warn_not_accessed(B)`, `local(B)`, `shared(B)` (pl-prologflag.c)."
 function pl_create_prolog_flag3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -1881,7 +2059,8 @@ function pl_create_prolog_flag3_va(
 
     f = set_prolog_flag_ptr(_query_gd(ld), ld, A1, A2, flags, of)
     if of !== nothing
-        of.references -= 1                              # free_oneof() at zero: the garbage collector's
+        of.references -= 1
+        of.references == 0 && free_oneof(of)
     end
 
     return f !== nothing ? FTRUE : FFALSE
@@ -1902,6 +2081,34 @@ function copy_prolog_flag(f::prolog_flag{T})::prolog_flag{T} where {T}
         copy.t = PL_duplicate_record(f.t::record{T})
     end
     return copy
+end
+
+# PORT: pl-prologflag.c copySymbolPrologFlagTable
+# DIVERGES: a function of the flag that answers its copy, where upstream is the `copy_symbol` hook of a `TableWP` (the key `name`, the
+# value `*value` replaced in place). The kernel's flag table is the vector and `Dict` of `prolog_flag_table` (design D2), not a
+# `Table` of words (src/os/pl-table.jl: its hooks take and answer words), so no `copyHTable` runs this: whoever copies a thread's table
+# (`copy_local_data!`'s `copyHTableWP`, a step of the thread-local flags) calls it per entry. `PL_register_atom(key)` has nothing to do.
+"The copy of the flag `f` that goes into a new thread's table: `copy_prolog_flag` (pl-prologflag.c)."
+function copySymbolPrologFlagTable(f::prolog_flag{T})::prolog_flag{T} where {T}
+    return copy_prolog_flag(f)
+end
+
+# PORT: pl-prologflag.c freePrologFlag
+# DIVERGES: `freeHeap(f, sizeof(*f))` is the garbage collector's; the rest is `clean_prolog_flag`'s. Not a declared-equivalent candidate:
+# the flag is altered (it becomes an integer flag without value).
+"Empty the flag `f` and release it: `clean_prolog_flag` (pl-prologflag.c)."
+function freePrologFlag(f::prolog_flag)::Nothing
+    clean_prolog_flag(f)
+    return nothing
+end
+
+# PORT: pl-prologflag.c freeSymbolPrologFlagTable
+# DIVERGES: a function of the flag, as `copySymbolPrologFlagTable` (the `free_symbol` hook of upstream's `TableWP`); `PL_unregister_atom(key)`
+# has nothing to do.
+"Release the flag `f` of a thread's table when the table is cleared or freed (pl-prologflag.c)."
+function freeSymbolPrologFlagTable(f::prolog_flag)::Nothing
+    freePrologFlag(f)
+    return nothing
 end
 
 # PORT: pl-prologflag.c put_saved_flag_value
@@ -2209,6 +2416,157 @@ const SO_EXT = Sys.iswindows() ? "dll" : "so"
 "The `version_git` flag: `git describe --match \"V*\"` of the pin 18168e629eab with the `V` cut (cmake/GitVersion.cmake)."
 const GIT_VERSION = "10.1.20-1-g18168e62"
 
+# PORT: pl-prologflag.c set_arch
+# (src/os/pl-prologflag.c:2445-2471, the branch without `__APPLE__`)
+# DIVERGES: the database is the argument; the Apple branch (`apple_universal_binary`, `sysctlbyname("hw.cputype")`)
+# is the macOS build's; this build is the Linux one.
+"Define the flag `arch` (read only) as `PLARCH` (pl-prologflag.c `set_arch`)."
+function set_arch(gd::PL_global_data{T})::Nothing where {T}
+    setPrologFlag(gd, "arch", FT_ATOM | FF_READONLY, PLARCH)
+    return nothing
+end
+
+# PORT: pl-prologflag.c set_libswipl
+# (src/os/pl-prologflag.c:2474-2497)
+# DIVERGES: no libswipl is loaded, so `dladdr` (:2483-2488) has no object to find and the `#ifdef LIBPL_PATH` fallback
+# (:2491-2493, `FT_ATOM`, writable) answers: `<prefix>/lib/libswipl.so` as cmake/Params.cmake:60-63 builds it (`LIBSWIPL_DIR`
+# = `lib`, src/CMakeLists.txt:421-422; `SO_EXT`, :40), the prefix being the package directory `home` lies in. The file is none.
+# The Windows branch (`findModulePath("libswipl.dll")`) is the Windows build's.
+"Define the flag `libswipl` (writable) as the path the library would have under the package directory (pl-prologflag.c `set_libswipl`)."
+function set_libswipl(gd::PL_global_data{T})::Nothing where {T}
+    setPrologFlag(
+        gd,
+        "libswipl",
+        FT_ATOM,
+        joinpath(dirname(dirname(@__DIR__)), "lib", "libswipl." * SO_EXT)
+    )
+    return nothing
+end
+
+# PORT: pl-prologflag.c setTmpDirPrologFlag
+# (src/os/pl-prologflag.c:2831-2863, the `__unix__` branch)
+# DIVERGES: the database is the argument; `PrologPath` answers `nothing` where the path does not fit `PATH_MAX`
+# (NULL), as ported in pl-os.jl, and the value of the environment stays then; the Windows branches (`TEMP`, `O_XOS`'s
+# `_xos_case_canonical_filename`) are the Windows build's.
+"Define the flag `tmp_dir` as `\$TMP` (read with `Getenv`, so none that is too long), else `SWIPL_TMP_DIR`, in Prolog's path syntax (pl-prologflag.c `setTmpDirPrologFlag`)."
+function setTmpDirPrologFlag(gd::PL_global_data{T})::Nothing where {T}
+    td = Getenv("TMP", PATH_MAX)
+    td === nothing && (td = SWIPL_TMP_DIR)
+    plbuf = PrologPath(td)
+    plbuf === nothing || (td = plbuf)
+    setPrologFlag(gd, "tmp_dir", FT_ATOM, td)
+    return nothing
+end
+
+# PORT: pl-prologflag.c setTZPrologFlag
+# (src/os/pl-prologflag.c:2890-2899)
+# DIVERGES: the database is the argument; `tzset()` is libc's own, read at the first `strftime`, and `timezone` is
+# `_timezone_seconds` (the UTC offset of standard time, derived from `%z` as Julia has no `timezone` variable).
+"Define the flag `timezone` (read only), the seconds west of Greenwich of standard time (pl-prologflag.c `setTZPrologFlag`)."
+function setTZPrologFlag(gd::PL_global_data{T})::Nothing where {T}
+    setPrologFlag(gd, "timezone", FT_INTEGER | FF_READONLY, _timezone_seconds())
+    return nothing
+end
+
+# PORT: pl-prologflag.c setVersionPrologFlag
+# (src/os/pl-prologflag.c:2902-2942, with `setGITVersion`, pl-version.c:41-48, called at its end)
+# DIVERGES: the database and the local data are arguments (the foreign frame of the C is the caller's `ld`); `PLVERSION_TAG`
+# is empty at the pin, so the `tag(_)` option list is `[]`; the term is built as one expression, `swi(10, 1, 20, [])`, as
+# the `PL_FUNCTOR_CHARS` of `PLNAME` builds it, and only for a term type whose terms hold integers (`_holds_payload`).
+# `GIT_VERSION` is cmake/GitVersion.cmake's `git describe --match "V*"` of the pin with the `V` cut, as a build of the pin
+# gets it; `cmake_build_type` (pl-version.c:46) is the build's own and stays deferred.
+"Define the flags `version_data` (read only; `swi(Major, Minor, Patch, [])`) and `version_git` (pl-prologflag.c `setVersionPrologFlag`, pl-version.c `setGITVersion`)."
+function setVersionPrologFlag(
+    gd::PL_global_data{T}, ld::PL_local_data{T}
+)::Nothing where {T}
+    if _holds_payload(T, Int64)                         # version_data holds integers
+        major = PLVERSION ÷ 10000
+        minor = (PLVERSION ÷ 100) % 100
+        patch = PLVERSION % 100
+        t = PL_new_term_ref(ld)
+        putSlotValue!(
+            ld, t + 1,
+            mk_expr(
+                T,
+                T[
+                    mk_sym(T, :swi), mk_gnd(T, major), mk_gnd(T, minor),
+                    mk_gnd(T, patch), mk_nil(T)
+                ]
+            )
+        )
+        setPrologFlag(gd, ld, "version_data", FT_TERM | FF_READONLY, t)
+    end
+    setPrologFlag(gd, "version_git", FT_ATOM | FF_READONLY, GIT_VERSION)
+    return nothing
+end
+
+# PORT: pl-prologflag.c initPrologFlagTable
+# (src/os/pl-prologflag.c:2519-2528)
+# DIVERGES: the database's table is made by its constructor (`prolog_flag_table{T}()`, and the field is `const`), so the
+# `if ( !GD->prolog_flag.table )` branch (`initPrologThreads`, `newHTableWP(256)`, `simpleMutexInit`) never runs: the call
+# answers the table that is there and leaves its flags alone, as upstream does for a table that exists.
+"The table of the Prolog flags of `gd`, created if there is none (pl-prologflag.c `initPrologFlagTable`; the constructor made it)."
+function initPrologFlagTable(gd::PL_global_data{T})::prolog_flag_table{T} where {T}
+    return gd.prolog_flag
+end
+
+# PORT: pl-prologflag.c cleanupPrologFlags
+# (src/os/pl-prologflag.c:3024-3040)
+# DIVERGES: the table cannot be unset (a `const` field), so it is emptied: its slots, the names and the index of the atom
+# words. Upstream's `free_symbol` hooks (`freeSymbolPrologFlagTable`: `PL_unregister_atom`, `freePrologFlag`) and the
+# mutex (`simpleMutexDelete`) are the garbage collector's, as the file header says. The mask of the initial thread is
+# the database's own field, not the table's, and stays (upstream leaves `GD->prolog_flag.mask` alone too).
+"Drop every Prolog flag of `gd` (pl-prologflag.c `cleanupPrologFlags`, the cleanup of `PL_cleanup`)."
+function cleanupPrologFlags!(gd::PL_global_data{T})::Nothing where {T}
+    t = gd.prolog_flag
+    empty!(t.entries)
+    empty!(t.names)
+    empty!(t.slot)
+    return nothing
+end
+
+# PORT: pl-prologflag.c abi_version_dict
+# DIVERGES: the six numbers `PL_version_info(PL_VERSION_FLI, _REC, _QLF, _QLF_LOAD, _VM, _BUILT_IN)` answers are the argument `versions`,
+# in that order: `PL_version_info` (pl-fli.c) has no code yet, and two of them are signatures the build computes (`VM_SIGNATURE`,
+# `GD->foreign.signature`) that the kernel does not have, so no value is invented here. The local data is an argument; `values` is the
+# first of six consecutive term references, as `PL_put_dict` takes it.
+"Put the dict `abi{foreign_interface: V1, record: V2, qlf: V3, qlf_min_load: V4, vmi: V5, built_in: V6}` of the numbers `versions` into `dict`; false after an error (pl-prologflag.c)."
+function abi_version_dict(
+    ld::PL_local_data{T}, dict::term_t, versions::NTuple{6, Int}
+)::Bool where {T}
+    ks = T[
+        mk_sym(T, :foreign_interface), mk_sym(T, :record), mk_sym(T, :qlf),
+        mk_sym(T, :qlf_min_load), mk_sym(T, :vmi), mk_sym(T, :built_in)
+    ]
+    vals = PL_new_term_refs(ld, 6)
+
+    for i in 0:5
+        PL_unify_integer(ld, vals + i, versions[i + 1]) || return false
+    end
+
+    return PL_put_dict(ld, dict, mk_sym(T, :abi), 6, ks, vals)
+end
+
+# PORT: pl-prologflag.c setABIVersionPrologFlag
+# DIVERGES: the database, the local data and the six numbers (see `abi_version_dict`) are arguments; a foreign frame that cannot be
+# opened ends the function (upstream does not look). NOT CALLED by `initPrologFlags!`: upstream calls it unconditionally from
+# pl-setup.c:178, but the flag stays undefined until `PL_version_info` and its signatures have code, as test_prolog_flag_swipl.jl pins.
+"Define the read-only flag `abi_version` with the dict of `abi_version_dict` (pl-prologflag.c)."
+function setABIVersionPrologFlag(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, versions::NTuple{6, Int}
+)::Nothing where {T}
+    fid = PL_open_foreign_frame(ld)
+    fid == 0 && return nothing
+    t = PL_new_term_ref(ld)
+
+    if abi_version_dict(ld, t, versions)
+        setPrologFlag(gd, ld, "abi_version", FF_READONLY | FT_TERM, t)
+    end
+
+    PL_discard_foreign_frame(ld, fid)
+    return nothing
+end
+
 # PORT: pl-prologflag.c initPrologFlags as initPrologFlags!
 # DIVERGES: the database is the argument and the flags go to its table, in upstream's order. The order of the
 # calls of pl-setup.c (`initClauseIndexing`, `initPrologFlags`, `initTabling`, `initArith`) is kept inside
@@ -2229,12 +2587,7 @@ function initPrologFlags!(gd::PL_global_data{T})::Nothing where {T}
     initClauseIndexing!(gd)                             # pl-setup.c:123
 
     setPrologFlag(gd, "iso", FT_BOOL, false, PLFLAG_ISO)
-    setPrologFlag(
-        gd,
-        "arch",
-        FT_ATOM | FF_READONLY,
-        PLARCH
-    )
+    set_arch(gd)
     setPrologFlag(
         gd,
         "file_name_case_handling",
@@ -2250,15 +2603,7 @@ function initPrologFlags!(gd::PL_global_data{T})::Nothing where {T}
     home = joinpath(dirname(dirname(@__DIR__)), "home")
     gd.defaults_home = home                             # systemDefaults.home (pl-init.c initPaths): `$cmd_option_val(home, _)` reads it
     setPrologFlag(gd, "home", FT_ATOM | FF_READONLY, home)
-    # Port of pl-prologflag.c set_libswipl (:2470-2493). DIVERGES: no libswipl is loaded, so `dladdr` (:2483-2488) has no object to find and
-    # the `#ifdef LIBPL_PATH` fallback (:2491-2493, `FT_ATOM`, writable) answers: `<prefix>/lib/libswipl.so` as cmake/Params.cmake:60-63 builds
-    # it (`LIBSWIPL_DIR` = `lib`, src/CMakeLists.txt:421-422; `SO_EXT`, :40), the prefix being the package directory `home` lies in. The file is none.
-    setPrologFlag(
-        gd,
-        "libswipl",
-        FT_ATOM,
-        joinpath(dirname(dirname(@__DIR__)), "lib", "libswipl." * SO_EXT)
-    )
+    set_libswipl(gd)
     # Upstream: pl-prologflag.c:2557-2559 `#ifdef EXEC_FORMAT  setPrologFlag("executable_format", FT_ATOM|FF_READONLY, EXEC_FORMAT)`, placed
     # before `executable`; cmake/Params.cmake:68 sets EXEC_FORMAT to the lower-cased CMAKE_EXECUTABLE_FORMAT, `elf` on Linux (the only
     # target of this kernel). library(qsave) reads it in `system_specific_join/2` (qsave.pl:267).
@@ -2284,7 +2629,7 @@ function initPrologFlags!(gd::PL_global_data{T})::Nothing where {T}
     setPrologFlag(gd, "unload_foreign_libraries", FT_BOOL, false, 0)
     setPrologFlag(gd, "gc", FT_BOOL, true, PLFLAG_GC)
     setPrologFlag(gd, "trace_gc", FT_BOOL, false, PLFLAG_TRACE_GC)
-    setPrologFlag(gd, "agc_margin", FT_INTEGER, 10000)
+    setPrologFlag(gd, "agc_margin", FT_INTEGER, gd.atoms.margin)   # pl-prologflag.c:2612 `(intptr_t)GD->atoms.margin` (INIT2; initAtoms ran first, 10000 under O_ATOMGC)
     setPrologFlag(gd, "agc_close_streams", FT_BOOL, false, PLFLAG_AGC_CLOSE_STREAMS)
     setPrologFlag(gd, "table_space", FT_INTEGER, 1 << 30)
     setPrologFlag(gd, "table_compile_threshold", FT_INTEGER, 32)
@@ -2396,29 +2741,13 @@ function initPrologFlags!(gd::PL_global_data{T})::Nothing where {T}
     setPrologFlag(gd, "table_subsumptive", FT_BOOL, false, 0)
     setPrologFlag(gd, "table_shared", FT_BOOL, false, PLFLAG_TABLE_SHARED)
 
-    setPrologFlag(gd, "tmp_dir", FT_ATOM, get(ENV, "TMP", "/tmp"))      # setTmpDirPrologFlag
-    setPrologFlag(gd, "timezone", FT_INTEGER | FF_READONLY, _timezone_seconds())
+    setTmpDirPrologFlag(gd)
+    setTZPrologFlag(gd)
     setOSPrologFlags(gd)                                                # cpu_count
 
     # the flags that hold a term: records, made in a local data of their own
     ld = _bare_local_data(gd)                           # (no stream: the template holds none)
-    if _holds_payload(T, Int64)                         # version_data holds integers
-        t = PL_new_term_ref(ld)
-        putSlotValue!(
-            ld, t + 1,
-            mk_expr(
-                T,
-                T[
-                    mk_sym(T, :swi), mk_gnd(T, 10), mk_gnd(T, 1), mk_gnd(T, 20), mk_nil(T)
-                ]
-            )
-        )
-        setPrologFlag(gd, ld, "version_data", FT_TERM | FF_READONLY, t)
-    end
-    # Port of pl-version.c setGITVersion (:41-48), called at the end of the version flags (pl-prologflag.c:2930). DIVERGES: `GIT_VERSION` is
-    # cmake/GitVersion.cmake's `git describe --match "V*"` of the pin with the `V` cut, as a build of the pin gets it: `V10.1.20-1-g18168e62`.
-    # `cmake_build_type` (:46) is the build's own and stays deferred.
-    setPrologFlag(gd, "version_git", FT_ATOM | FF_READONLY, GIT_VERSION)
+    setVersionPrologFlag(gd, ld)
     _set_argv_prolog_flag!(gd, ld, "os_argv", ["swipl"])
     _set_argv_prolog_flag!(gd, ld, "argv", ["swipl"])
 

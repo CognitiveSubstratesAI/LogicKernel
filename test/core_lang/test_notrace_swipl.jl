@@ -452,7 +452,9 @@ end
 @testset "initTracer: visible and leashed ports, no context, a reset debugger (pl-trace.c:2080-2090)" begin
     gd = LK.PL_global_data{_NT}()
     ld = LK.PL_local_data{_NT}(gd)
-    @test ld.debugstatus_visible == 0 && ld.debugstatus_leashing == 0      # zero before the call (a static LD)
+    # setupProlog calls it (pl-setup.c:170): a fresh engine has the ports already
+    @test ld.debugstatus_visible == 0x14f && ld.debugstatus_leashing == 0x14f
+    ld.debugstatus_visible = ld.debugstatus_leashing = 0
     ld.debugstatus_tracing = true
     ld.debugstatus_debugging = true
     ld.debugstatus_skiplevel = UInt(7)

@@ -12,8 +12,9 @@
 # (`'$destroy_findall_bag'`) — however the goal ends. The bag is IMPLICIT: the innermost one of the
 # thread (`LD->bags`), so a findall/3 inside the goal of another opens a bag above it.
 #
-# Left out (file-level, so no DIVERGES marker): the memory pool (`mem_pool`, `alloc_record`, `clear_mem_pool`: Julia's GC), `cleanup_bags` (a thread's end), the
-# atom GC (`markAtomsFindall`, the mutex).
+# Left out (file-level, so no DIVERGES marker): the memory pool (`mem_pool`, `init_mem_pool`, `alloc_mem_pool`, `alloc_record`,
+# `clear_mem_pool`: Julia's GC frees the records; they are the `record`s in `bag.answers`), the atom GC (`markAtomsAnswers`,
+# `markAtomsFindall`, the mutex: atoms live for ever here, see src/pl-rec.jl).
 
 # PORT: pl-bag.c FINDALL_MAGIC
 "The `magic` of a live bag (pl-bag.c)."
@@ -114,7 +115,7 @@ end
 
 # PORT: pl-bag.c collect_findall_bag as pl_collect_findall_bag2_va
 # (PRED_IMPL("$collect_findall_bag", 2, collect_findall_bag, 0))
-# DIVERGES: with no current bag upstream dereferences NULL; here it is asserted. The answers are taken
+# DIVERGES: an open bag is asserted. The answers are taken
 # from the top — the LAST answer is put back first, so its fresh variables are the oldest, as
 # upstream's.
 "`'\$collect_findall_bag'(-List, +Tail)`: `List` is the current bag's answers, in order, before `Tail` (pl-bag.c)."
@@ -213,6 +214,16 @@ function pl_suspend_findall_bag0_va(
     return FFALSE
 end
 
+# PORT: pl-bag.c cleanup_bags
+# DIVERGES: the thread's bags are the vector `ld.bags`, which always exists: dropping the state (`ld->bags = NULL`, its bag
+# stack and its mutex) is emptying the vector. No caller at the pin (only the header declares it).
+"Drop all of the thread `ld`'s findall bags (pl-bag.c)."
+function cleanup_bags(ld::PL_local_data)::Nothing
+    empty!(ld.bags)                                 # ld->bags = NULL; clearSegStack(&state->bag_stack)
+
+    return nothing
+end
+
 # PORT: pl-bag.c BeginPredDefs as PL_predicates_from_bag
 # DIVERGES: none: upstream's six entries, in its order.
 "pl-bag.c's registration table (`BeginPredDefs(bag)`)."
@@ -229,3 +240,168 @@ const PL_predicates_from_bag = (
         PL_FA_NONDETERMINISTIC | PL_FA_VARARGS
     )
 )
+
+# ── THE MEMORY POOL AND THE ATOM-GC MARKING (BAGGAP1; pl-bag.c at 18168e62) ─────────────────────────────────────────────
+# Upstream allocates a bag's answer records from a `mem_pool`: chunks that are discarded together (`clear_mem_pool`), the first
+# one inside the pool itself. The kernel keeps a bag's answers as `record`s (Julia objects) in `bag.answers`, so findall/3 does not
+# call these: they are the pool itself, written with the same chunk arithmetic, for a caller that owns a `mem_pool` (C statics
+# and the `findall_bag` field `records` become caller-owned state; adding the pool to every bag would allocate its 2 KB first
+# chunk at every findall/3). The same for the atom GC's marking (`markAtomsFindall`, `markAtomsAnswers`): the kernel has no atom
+# GC, so the marking is walked as upstream walks it and raises the named refusal at the first record it would mark.
+
+# PORT: pl-bag.c FIRST_CHUNK_SIZE
+"The size of the first chunk of a pool, inside the pool (pl-bag.c `FIRST_CHUNK_SIZE`)."
+const FIRST_CHUNK_SIZE = 256 * sizeof(Ptr{Cvoid})
+
+# ORIGINAL: `sizeof(mem_chunk)` (three words: `prev`, `size`, `used`) as pl-bag.c's `alloc_mem_pool` writes it.
+const _MEM_CHUNK_HEADER = 3 * sizeof(Ptr{Cvoid})
+
+# PORT: pl-bag.c mem_chunk
+# DIVERGES: the bytes after the header (`chunk+1` upstream) are the vector `data`, `size` of them.
+"One chunk of a memory pool (pl-bag.c `mem_chunk`): the chunk before it, the bytes it holds and the bytes used."
+mutable struct mem_chunk
+    prev::Union{Nothing, mem_chunk}
+    size::Int                           # bytes of `data` (the header is not counted)
+    used::Int                           # bytes handed out
+    data::Vector{UInt8}                 # the bytes after the header
+end
+
+# PORT: pl-bag.c mem_pool
+# DIVERGES: `first_data` is the `data` of `first`; `mem_pool()` is the malloc'ed struct: `init_mem_pool` makes it usable.
+"A memory pool (pl-bag.c `mem_pool`): chunks to be discarded together; the first chunk is part of the pool."
+mutable struct mem_pool
+    chunks::mem_chunk                   # the newest chunk
+    chunk_count::Int
+    first::mem_chunk                    # the chunk inside the pool
+end
+
+# ORIGINAL: the struct upstream's `mem_pool()` stands for; `first_data` is a field of the struct there.
+"A pool with its first chunk's bytes in place and nothing initialised yet: call `init_mem_pool` (pl-bag.c `mem_pool`)."
+function mem_pool()::mem_pool
+    first = mem_chunk(nothing, 0, 0, Vector{UInt8}(undef, FIRST_CHUNK_SIZE))
+
+    return mem_pool(first, 0, first)
+end
+
+# ORIGINAL: a pointer into a chunk's bytes: the Julia form of upstream's `void *` result of `alloc_mem_pool`.
+"Where `alloc_mem_pool` put a block: the chunk and the 0-based byte offset in its `data`."
+struct mem_ptr
+    chunk::mem_chunk
+    offset::Int
+end
+
+# PORT: pl-bag.c ROUNDUP as _pool_roundup
+"`n` rounded up to a multiple of the power of two `m` (pl-bag.c `ROUNDUP`)."
+_pool_roundup(n::Int, m::Int)::Int = (n + (m - 1)) & ~(m - 1)
+
+# ORIGINAL: pl-alloc.c `tmp_nalloc` as it is at the pin with `MMAP_STACK` (defined at pl-alloc.c:60): below `MMAP_THRESHOLD`
+# (32768) less the header `SA_OFFSET` (16) the request itself, above it the request with the header rounded up to a whole
+# number of pages, less the header. Private to the pool: the size functions of pl-alloc.c are another piece's.
+"The usable size `tmp_nalloc(req)` gives a request of `req` bytes (pl-alloc.c)."
+function _pool_tmp_nalloc(req::Int)::Int
+    req < 32768 - 16 && return req
+    pg = Int(Sys.pagesize())
+
+    return cld(req + 16, pg) * pg - 16
+end
+
+# PORT: pl-bag.c init_mem_pool
+"Make `mp` an empty pool whose only chunk is its first (pl-bag.c)."
+function init_mem_pool(mp::mem_pool)::Nothing
+    mp.chunks = mp.first
+    mp.chunk_count = 1
+    mp.first.size = FIRST_CHUNK_SIZE
+    mp.first.used = 0
+
+    return nothing
+end
+
+# PORT: pl-bag.c alloc_mem_pool
+# DIVERGES: the result is a `mem_ptr` (the chunk and the offset), `nothing` for NULL; `tmp_malloc` has no refusal here (Julia
+# raises `OutOfMemoryError`), so `nothing` is never the result. `4000*(1<<chunk_count)` is not reduced for a count of 63 or more.
+"A block of `bytes` bytes from `mp`: in the newest chunk if it fits, else in a new chunk twice the size of the last (pl-bag.c)."
+function alloc_mem_pool(mp::mem_pool, bytes::Int)::Union{Nothing, mem_ptr}
+    if mp.chunks.used + bytes <= mp.chunks.size
+        ptr = mem_ptr(mp.chunks, mp.chunks.used)    # &((char *)(mp->chunks+1))[mp->chunks->used]
+        mp.chunks.used += _pool_roundup(bytes, sizeof(Ptr{Cvoid}))
+    else
+        chunksize = _pool_tmp_nalloc(4000 * (1 << mp.chunk_count) + _MEM_CHUNK_HEADER)
+        mp.chunk_count += 1                         # (size_t)1<<mp->chunk_count++
+
+        if bytes > chunksize - _MEM_CHUNK_HEADER
+            chunksize = _pool_tmp_nalloc(bytes + _MEM_CHUNK_HEADER)
+        end
+
+        csize = chunksize - _MEM_CHUNK_HEADER       # c->size = chunksize-sizeof(mem_chunk)
+        c = mem_chunk(
+            mp.chunks, csize, _pool_roundup(bytes, sizeof(Ptr{Cvoid})),
+            Vector{UInt8}(undef, csize)
+        )
+        mp.chunks = c
+        ptr = mem_ptr(c, 0)                         # (char *)(mp->chunks+1)
+    end
+
+    return ptr
+end
+
+# PORT: pl-bag.c clear_mem_pool
+# DIVERGES: `tmp_free(c)` is dropping the chunk's bytes (`data` becomes empty: Julia's GC frees them).
+"Discard every chunk but the first and empty the first (pl-bag.c)."
+function clear_mem_pool(mp::mem_pool)::Nothing
+    c = mp.chunks
+
+    while c !== mp.first
+        p = c.prev::mem_chunk
+        c.data = UInt8[]                            # tmp_free(c)
+        c = p
+    end
+
+    mp.chunk_count = 1
+    mp.chunks = mp.first
+    mp.first.used = 0
+
+    return nothing
+end
+
+# PORT: pl-bag.c alloc_record
+# DIVERGES: `ctx` is the pool itself (upstream: the `findall_bag`, whose `records` is the pool; the kernel's bag has no pool field).
+"The allocator `compileTermToHeap_ex` is handed for a bag's answers: `bytes` bytes of the pool `ctx` (pl-bag.c)."
+function alloc_record(ctx::mem_pool, bytes::Int)::Union{Nothing, mem_ptr}
+    return alloc_mem_pool(ctx, bytes)
+end
+
+# ORIGINAL: the refusal of the atom GC's marking by name, as pl-trie.jl's `_trie_atom_gc_refused`.
+"Raise the named refusal of the atom-GC function `what`."
+_bag_atom_gc_refused(what::String)::Union{} =
+    throw(NotPortedError{word}(word(0), what, "atom GC family"))
+
+# PORT: pl-bag.c markAtomsAnswers
+# DIVERGES: `data` is the record (upstream: a pointer to the `Record` cell of the chunked stack); `markAtomsRecord(r)` is
+# pl-rec.c's marking for the atom GC, which the kernel has not: refused by name.
+"Mark the atoms of the answer record `r` for the atom GC (pl-bag.c): the named refusal, the kernel has no atom GC."
+function markAtomsAnswers(r::record)::Nothing
+    _bag_atom_gc_refused("markAtomsRecord (pl-rec.c)")
+end
+
+# PORT: pl-bag.c markAtomsFindall
+# DIVERGES: the mutex that synchronises with findall/3 (`state->mutex`) is left out (one thread); the bags are `ld.bags` (the
+# vector always exists: an empty one is upstream's NULL `ld->bags`), walked from the innermost (`state->bags`) to the outermost
+# (`parent`), each bag's answers last to first (`scanSegStack`), the suspended ones included.
+"Mark the atoms of every answer of every bag of the thread `ld` for the atom GC (pl-bag.c): raises the refusal at the first one."
+function markAtomsFindall(ld::PL_local_data)::Nothing
+    i = length(ld.bags)
+
+    while i >= 1                                    # for( ; bag; bag = bag->parent )
+        bag = ld.bags[i]
+        j = length(bag.answers)
+
+        while j >= 1                                # scanSegStack(&bag->answers, markAtomsAnswers)
+            markAtomsAnswers(bag.answers[j])
+            j -= 1
+        end
+
+        i -= 1
+    end
+
+    return nothing
+end

@@ -10,15 +10,16 @@
 # 126 limbs raise under 1015 and 1007 and pass under 1016), t38-t53 which results are one limb larger (+, -, <<, >>) than their limbs and the
 # rational parts (numerator and denominator, their limbs), t54-t57 the limit is on the result, not on the estimate of the bits (a huge shift is
 # the stack's resource error; 2**8000 passes under 1100), t66-t84 the block GMP asks for from the OPERANDS (+, -, *, <<, >>: a difference
-# of 126 limbs minus 1 raises under 1016, a shift right by 64 asks for 126 limbs, a shift past the operand or of 0 asks for none),
+# of 126 limbs minus 1 raises under 1016, a shift right by 64 asks for 126 limbs, a shift past the operand or of 0 asks for none), t85-t91 the larger operand on the RIGHT of + and -, and shifts by -64 that tell the two
+# directions apart,
 # t58-t65 the three refusals of gmp_too_big against a stack limit of 1 000 000 bytes
 # (the limit of max_integer_size first, else the stack's resource error), and a testset that calls gmp_too_big and gmp_check_size itself
 # (the memory case no arithmetic input reaches). AR1-PORT: on the fields of AR1-D (`ld.gmp_max_integer_size`, `ld.arith_max_rational_size`,
 # `ld.arith_max_rational_size_action`); the limit is enforced on the block GMP asks for where the kernel can compute it (`_ar_gmp_alloc_limbs`:
 # + - * << >> on integers, from the operands, AR1DIFF1), on the function's RESULT otherwise (`gmp_check_number`, called by `_ar_call1/2/3`), not
 # in GMP's allocator, so the rows keep to inputs whose answer those sizes decide (the blocks inside another function, e.g. `2**8000` under 1024
-# bytes, are not modelled and have no row). The .out holds swipl 10.1.20's answers, 86 lines (t66-t84 added by AR1DIFF1, the first 67 lines
-# identical to the earlier run).
+# bytes, are not modelled and have no row). The .out holds swipl 10.1.20's answers, 93 lines (t66-t84 added by AR1DIFF1, t85-t91 by AR1N; the
+# first 86 lines identical to the run before AR1N).
 using Test, LogicKernel
 const LK = LogicKernel
 
@@ -167,7 +168,7 @@ _al_count(lines, word) = sum(l -> length(findall(_codes(word), l)), lines; init=
     names = _al_names()
     expected = String.(readlines(_AL_OUT))
     # not a vacuous agreement: the .out has a line per row, and the rows' own evidence is in it
-    @test length(names) == 85 && names == ["t$i" for i in 0:84]
+    @test length(names) == 92 && names == ["t$i" for i in 0:91]
     @test length(expected) == length(names) + 1 && expected[1] == "ok"
     @test all(i -> startswith(expected[i + 1], names[i] * " "), eachindex(names))
     body = expected[2:end]
@@ -184,7 +185,7 @@ _al_count(lines, word) = sum(l -> length(findall(_codes(word), l)), lines; init=
     for w in words
         @test _al_count(body, w) >= 1
     end
-    @test _al_count(body, "tripwire") == 37 && _al_count(body, "resource_error") == 41
+    @test _al_count(body, "tripwire") == 41 && _al_count(body, "resource_error") == 45
     kl = kernel_lines(_TL, _AL_PL, names)
     @test length(kl) == length(expected)
     for w in words

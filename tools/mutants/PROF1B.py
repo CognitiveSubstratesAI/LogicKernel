@@ -6,7 +6,7 @@
 # tree, krN = the named refusals, "redos" = the node_redos testset.
 # TARGETS (audit D-0238): the code is reached by test_prof_swipl.jl alone (the manifest entries are static analysis, not tests).
 TP = "test/core_lang/test_prof_swipl.jl"
-TARGETS = [TP, "test/core_lang/test_prof1_swipl.jl"]  # the second file holds the reset_profiler rows (TARGETS2 below)
+TARGETS = [TP, "test/core_lang/test_prof1_swipl.jl", "test/core_lang/test_prof1_tail.jl"]  # the second file holds the reset_profiler rows (TARGETS2 below)
 P = "src/pl-prof.jl"
 MUTANTS = [
     dict(id="PROF1-1 a node's redos leave out its fails (KILL k0)",
@@ -342,7 +342,7 @@ STOP_IF = "    if ld.profile.active != PROF_INACTIVE\n        _prof_refuse(\n   
 STOP_RET = "stopping a running profiler (`ThreadCPUTime`, `prof_charge`, `setitimer`: the profiler cannot be started)\"\n        )\n    end\n    return true\n"
 START_IF = "    if !PROF_IS_EXACT(how) && ld.profile.sample_period == 0         # profiler/2 without $profile/4\n"
 START_SET = "        ld.profile.sample_period = DEFAULT_SAMPLE_PERIOD\n    end\n    _prof_refuse(\n"
-RESET_IF = "    if ld.profile.active != PROF_INACTIVE                   # do not stop another thread\n        stopProfiler(ld)\n    end\n\n    freeProfileData(ld)\n"
+RESET_IF = "    if ld.profile.active != PROF_INACTIVE                   # do not stop another thread\n        stopProfiler(ld)\n    end\n\n    prof_clear_stacks(ld, ld.environment_frame, ld.BFR)\n    unmark_stacks(ld, ld.environment_frame, ld.BFR, UInt32(FR_MARKED))\n\n    freeProfileData(ld)\n"
 
 MUTANTS += [
     m("PROF1-sig-inverted (KILL sig_profile: inactive does nothing; active modes refuse)",
@@ -406,4 +406,18 @@ MUTANTS += [
       "    ld.profile.accounting = false\n\n    return true\n", "\n    return true\n"),
     m("PROF1-reset-returns-false (KILL resetProfiler: true)",
       "    ld.profile.accounting = false\n\n    return true\n", "    ld.profile.accounting = false\n\n    return false\n"),
+]
+
+
+# ---- PROF1, third piece (S16A: invariant_tsc and stopItimer, rows of test/core_lang/test_prof1_tail.jl; no other file reaches them) ----
+T3 = ["test/core_lang/test_prof1_tail.jl"]
+MUTANTS += [
+    m("PROF1-74 invariant_tsc answers true instead of refusing (KILL)",
+      '    _prof_refuse(ld, :invariant_tsc, "reading CPUID leaf 0x80000007 (the invariant TSC)")\n', "    return true\n", targets=T3),
+    m("PROF1-75 stopItimer refuses when no timer is armed (KILL: the no-op row)",
+      "    if _PROF_ITIMER[] != -1\n", "    if _PROF_ITIMER[] == -1\n", targets=T3),
+    m("PROF1-76 stopItimer treats itimer 0 (ITIMER_REAL) as no timer (KILL: the armed row)",
+      "    if _PROF_ITIMER[] != -1\n", "    if _PROF_ITIMER[] > 0\n", targets=T3),
+    m("PROF1-77 the itimer starts armed (KILL: the initial -1)",
+      "const _PROF_ITIMER = Ref{Int}(-1)", "const _PROF_ITIMER = Ref{Int}(0)", targets=T3),
 ]

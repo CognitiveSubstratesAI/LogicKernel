@@ -10,7 +10,7 @@
 #     (a C API function; `on_signal/3` is the Prolog face, tested in the signal files).
 #   * emptyStack, gcPolicy, enlargeMinFreeStacks: direct value rows, the upstream slip of enlargeMinFreeStacks (the trail test compares `l`,
 #     assigns `t`) pinned.
-#   * `$spy/1` and `$nospy/1` (pl_spy, pl_nospy: UNREGISTERED in the foreigns table): swipl 10.1.20 prints `spy(p)` and `nospy(p)` (severity
+#   * `$spy/1` and `$nospy/1` (pl_spy, pl_nospy, in the foreigns table): swipl 10.1.20 prints `spy(p)` and `nospy(p)` (severity
 #     informational) once each, a second `$spy(p)` and a second `$nospy(p)` are silent, `$nospy(q)` of an unknown predicate raises
 #     `existence_error(procedure,q)`, `$spy(q)` fails with no exception, and the debug flag is on after `$spy`. All pinned from that run.
 # UNVERIFIED on the kernel: gate decides (every pin is swipl's; no row has run on the kernel).

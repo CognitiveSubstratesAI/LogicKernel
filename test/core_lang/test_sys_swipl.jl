@@ -201,7 +201,7 @@ end
 # retractall/1; clause GC) and leaves what it erased erased: a definition with erased clauses is in the table AND carries
 # P_DIRTYREG, a definition in the table carries P_DIRTYREG, and the number the statistic reads is the number of erased
 # clauses the definitions hold. A re-consult erases by `removeClausesPredicate!` through `unloadFile`/`endReconsult`, which
-# are LB6b's (`startConsult` refuses it, see src/pl-srcfile.jl): the row for it comes with that step.
+# the S09 stack writes (`startConsult` starts the reload, src/pl-srcfile.jl): test/files/test_reload_swipl.jl carries the rows for it.
 const _ERASE_PL = """
 :- dynamic wf/1, wg/1, wh/1.
 w0(ok).

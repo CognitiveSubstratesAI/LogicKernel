@@ -768,29 +768,33 @@ function init_locale()::IOENC
     return rc
 end
 
-# ORIGINAL: the cell that holds `LD->encoding` (pl-ctype.c initEncoding): the local data has no `encoding` field (a
-# text stream is UTF-8 whatever the locale says, src/os/pl-stream.jl, and the `encoding` flag is the constant UTF-8 of F1),
-# so it is one process-wide cell, `ENC_UNKNOWN` (upstream's 0) until the first `initEncoding`.
-# `LD->encoding`: the encoding of the locale's LC_CTYPE, found by `init_locale` on the first call (pl-ctype.c). A line comment, not a
-# docstring (see `close_hooks` in src/os/pl-stream.jl).
-const _ld_encoding = Ref(ENC_UNKNOWN)
-
 # PORT: pl-ctype.c initEncoding
-# DIVERGES: `LD->encoding` is `_ld_encoding`; there is one local data (`HAS_LD` always holds, so upstream's `ENC_ANSI` return for a
-# thread without one is never reached). Nothing calls this at boot (upstream's callers are the stream and flag set-up,
-# which fix the encoding to UTF-8 here).
-"The encoding of the process locale, from `init_locale` at the first call, as `LD->encoding` after it (pl-ctype.c)."
+# DIVERGES: `LD` is the calling task's engine (`GLOBAL_LD`); its `encoding` starts as `ENC_UTF8` (src/pl-global.jl: the
+# kernel's texts and streams are UTF-8, whatever the locale says), so `init_locale` runs only for an `ENC_UNKNOWN` cell.
+# A task with no engine gets `ENC_UTF8`, where upstream returns `ENC_ANSI`, which `open/4` here refuses.
+"The encoding of new text streams: `LD->encoding`, found by `init_locale` when it is not set (pl-ctype.c)."
 function initEncoding()::IOENC
-    if _ld_encoding[] == ENC_UNKNOWN                        # !LD->encoding
+    ld = GLOBAL_LD()
+    ld isa PL_local_data || return ENC_UTF8                 # !HAS_LD
+    return initEncoding(ld)
+end
+# The same for the engine `ld`, the form for a caller that holds its engine: a database's
+# first engine sits in no task's slot.
+function initEncoding(ld::PL_local_data)::IOENC
+    if ld.encoding == ENC_UNKNOWN                           # !LD->encoding
         if Sys.isapple() && !haskey(ENV, "LANG") && !haskey(ENV, "LC_CTYPE")
             ENV["LC_CTYPE"] = "UTF-8"                       # #if __APPLE__: putenv("LC_CTYPE=UTF-8")
         end
 
-        _ld_encoding[] = init_locale()
+        ld.encoding = init_locale()
     end
 
-    return _ld_encoding[]
+    return ld.encoding
 end
+
+# A further method of `initUnicodeAtoms` (src/os/pl-ctype.jl, which is included
+# before the local data's type): the engine `ld` as an argument.
+initUnicodeAtoms(ld::PL_local_data)::Sunicode_atoms_t = ld.unicode_atoms
 
 # PORT: pl-ctype.c initCharTypes
 "Initialise the character types: finds the locale's encoding (pl-ctype.c)."

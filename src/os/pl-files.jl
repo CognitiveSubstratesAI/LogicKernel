@@ -14,7 +14,7 @@
 #
 # LB2b: `PL_get_file_name` honours `PL_FILE_ABSOLUTE`, `PL_FILE_OSPATH`, `PL_FILE_EXIST`, `PL_FILE_READ`,
 # `PL_FILE_WRITE`, `PL_FILE_EXECUTE` and the `file_name_variables` flag; `PL_FILE_SEARCH`, which calls
-# `system:absolute_file_name/3` of init.pl, is refused by name (left to LB4); since W12-TMPFILES delete_file/1 first tries the
+# `system:absolute_file_name/3` of init.pl, is called since R2 LB4; since W12-TMPFILES delete_file/1 first tries the
 # registry of the temporary names (`DeleteTemporaryFile`, src/os/pl-os.jl), which tmp_file/2 and `$tmp_file_stream`/4 fill.
 
 # ORIGINAL (Y1): `PATH_MAX` (<limits.h>) on Linux.
@@ -232,27 +232,91 @@ _ascii_lower(s::AbstractVector{UInt8})::Vector{UInt8} =
     [(UInt8('A') <= c <= UInt8('Z')) ? c + 0x20 : c for c in s]
 _ascii_lower(s::String)::Vector{UInt8} = _ascii_lower(codeunits(s))
 
+# PORT: pl-files.c add_option
+# DIVERGES: `ld` is an argument; `val` is the atom and `f` the functor word of `FUNCTOR_access1`; the `PL_unify_term(head, PL_FUNCTOR, f,
+# PL_ATOM, val)` is `PL_cons_functor` and `PL_unify`.
+"Add the option `f(val)` to the open list `options` (pl-files.c `add_option`): `options` becomes the new tail."
+function add_option(ld::PL_local_data{T}, options::term_t, f::word, val::T)::Bool where {T}
+    head = PL_new_term_ref(ld)
+    if PL_unify_list(ld, options, head, options)
+        a = PL_new_term_ref(ld)
+        c = PL_new_term_ref(ld)
+        PL_put_atom(ld, a, val)
+        PL_cons_functor(ld, c, f, a)
+        if PL_unify(ld, head, c)
+            PL_reset_term_refs(ld, head)
+            return true
+        end
+    end
+    return false
+end
+
 # PORT: pl-files.c get_file_name
 # DIVERGES: the name is a `String` (UTF-8, which is `REP_FN` in a UTF-8 locale) or `nothing` where upstream
-# writes `char *` and returns a Bool; `PL_FILE_SEARCH` raises `NotPortedError` (left to LB4). `OsPath` is the
-# identity on Unix.
+# writes `char *` and returns a Bool. `PL_FILE_SEARCH` (R2 LB4): `system:absolute_file_name/3` is looked up at each call
+# where upstream caches it in `GD->procedures.absolute_file_name3` (no extra field in the database); the database is
+# `ld.GD`. `OsPath` is the identity on Unix.
 """
     get_file_name(ld, n, flags) -> String or nothing
 
 The file name the term reference `n` holds — an atom, a string or a code or character list —, or `nothing`
 after raising `type_error` (unless `PL_FILE_NOERRORS`), `domain_error(file_name, N)` for a name with a
-NUL, or `representation_error(max_path_length)` (pl-files.c).
+NUL, or `representation_error(max_path_length)` (pl-files.c). With `PL_FILE_SEARCH` the name is
+what `absolute_file_name(N, Name, Options)` answers, `Options` the `access(_)` of the flags.
 """
 function get_file_name(
     ld::PL_local_data{T}, n::term_t, flags::Int
 )::Union{Nothing, String} where {T}
-    (flags & PL_FILE_SEARCH) == 0 || throw(
-        NotPortedError{T}(
-            mk_sym(T, :file_name),
-            "PL_get_file_name flag PL_FILE_SEARCH (system:absolute_file_name/3 of init.pl)",
-            "LB4"
+    if (flags & PL_FILE_SEARCH) != 0
+        fid = PL_open_foreign_frame(ld)
+        fid == 0 && return nothing                              # return false
+        gd = _query_gd(ld)
+        pred = lookupProcedure(                                 # PL_predicate("absolute_file_name", 3, "system")
+            mk_sym(T, :absolute_file_name), 3, MODULE_system(gd)
         )
-    )
+        av = PL_new_term_refs(ld, 3)
+        options = PL_copy_term_ref(ld, av + 2)
+        rc = true
+        cflags =
+            (flags & PL_FILE_NOERRORS) != 0 ? PL_Q_CATCH_EXCEPTION : PL_Q_PASS_EXCEPTION
+        PL_put_term(ld, av, n)
+
+        f = _err_functor(ld, :access, 1)                        # FUNCTOR_access1
+        if rc && (flags & PL_FILE_EXIST) != 0
+            rc = add_option(ld, options, f, mk_sym(T, :exist))
+        end
+        if rc && (flags & PL_FILE_READ) != 0
+            rc = add_option(ld, options, f, mk_sym(T, :read))
+        end
+        if rc && (flags & PL_FILE_WRITE) != 0
+            rc = add_option(ld, options, f, mk_sym(T, :write))
+        end
+        if rc && (flags & PL_FILE_EXECUTE) != 0
+            rc = add_option(ld, options, f, mk_sym(T, :execute))
+        end
+
+        rc && (rc = PL_unify_nil(ld, options))
+        rc && (rc = PL_call_predicate(gd, ld, nothing, cflags, pred, av))
+        found = nothing
+        if rc                                                   # PL_get_nchars(av+1, &len, namep, CVT_ATOMIC|BUF_STACK|REP_FN)
+            txt = PL_get_text(ld, av + 1, CVT_ATOMIC)
+            if txt === nothing
+                rc = false
+            else
+                found = text_string(txt)
+            end
+        end
+        if rc && 0x00 in codeunits(found::String)               # strlen(*namep) != len: goto code0
+            PL_error(
+                ld, "", 0, "file name contains a 0-code", ERR_DOMAIN, mk_sym(T, :file_name),
+                av + 1
+            )
+            return nothing
+        end
+
+        PL_discard_foreign_frame(ld, fid)
+        return rc ? found : nothing
+    end
     chflags = CVT_ATOM | CVT_STRING | CVT_LIST                  # CVT_FILENAME
     (flags & PL_FILE_NOERRORS) == 0 && (chflags |= CVT_EXCEPTION)
     txt = PL_get_text(ld, n, chflags)                           # PL_get_nchars(n, &len, &name, …)
@@ -306,6 +370,28 @@ function PL_get_file_name(ld::PL_local_data{T}, n::term_t, flags::Int) where {T}
     name === nothing && return nothing
     (flags & PL_FILE_OSPATH) != 0 && (name = OsPath(name))
     return name
+end
+
+# PORT: pl-files.c PL_get_file_nameW
+# DIVERGES: returns the name as a NUL-terminated `Vector{Cwchar_t}` (upstream writes the `wchar_t *` of a `BUF_STACK` buffer through
+# `namep` and returns a Bool), or `nothing` after raising an error (see `get_file_name`); an invalid UTF-8 byte of the name
+# is read as `PL_utf8_code_point` reads it (the byte itself).
+"The file name the term reference `n` holds as wide characters, the last one 0, or `nothing` after raising an error (pl-files.c)."
+function PL_get_file_nameW(
+    ld::PL_local_data{T}, n::term_t, flags::Int
+)::Union{Nothing, Vector{Cwchar_t}} where {T}
+    name = get_file_name(ld, n, flags)                  # get_file_name(.., flags|REP_UTF8): the kernel's names are UTF-8 Strings
+    name === nothing && return nothing
+    (flags & PL_FILE_OSPATH) != 0 && (name = OsPath(name))
+    bytes = codeunits(name)
+    b = Cwchar_t[]                                      # b = findBuffer(BUF_STACK)
+    i = 1
+    while i <= length(bytes)                            # for(s = name; *s; )
+        _, i, chr = _PL__utf8_code_point(bytes, i, 0)   # PL_utf8_code_point(&s, NULL, &chr)
+        push!(b, Cwchar_t(chr))                         # addWcharBuffer(b, chr)
+    end
+    push!(b, Cwchar_t(0))                               # addWcharBuffer(b, 0)
+    return b
 end
 
 # PORT: pl-files.c RemoveFile
@@ -763,6 +849,7 @@ function pl_tmp_file_stream4_va(
         )
         return rc ? FTRUE : FFALSE
     end
+    (s.flags & SIO_TEXT) != 0 && (s.unicode_atoms = ld.unicode_atoms)
     Ssetenc(s, enc)
     return PL_unify_stream(ld, A4, s) ? FTRUE : FFALSE
 end
@@ -919,8 +1006,14 @@ function has_extension(ld::PL_local_data, name::String, ext::String)::Bool
     return false
 end
 
+# PORT: pl-files.c name_too_long
+"Raise `representation_error(max_path_length)`; false, as `PL_error` returns (pl-files.c `name_too_long`)."
+function name_too_long(ld::PL_local_data{T})::Bool where {T}
+    return PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :max_path_length))
+end
+
 # PORT: pl-files.c file_name_extension as pl_file_name_extension3_va
-# (PRED_IMPL("file_name_extension", 3, file_name_extension, 0), name_too_long)
+# (PRED_IMPL("file_name_extension", 3, file_name_extension, 0))
 # DIVERGES: the C `char *` scans are 0-based byte offsets into the name's UTF-8 bytes.
 "`file_name_extension(?Base, ?Ext, ?Full)`: split or join a file name and its extension (pl-files.c)."
 function pl_file_name_extension3_va(
@@ -971,8 +1064,7 @@ function pl_file_name_extension3_va(
     (has_extension(ld, b, e) || isempty(e)) &&
         return PL_unify(ld, base, full) ? FTRUE : FFALSE
     if ncodeunits(b) + 1 + ncodeunits(e) + 1 > PATH_MAX
-        PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :max_path_length))      # name_too_long()
-        return FFALSE
+        return name_too_long(ld) ? FTRUE : FFALSE
     end
     return _unify_atom_chars(ld, full, b * "." * e) ? FTRUE : FFALSE
 end

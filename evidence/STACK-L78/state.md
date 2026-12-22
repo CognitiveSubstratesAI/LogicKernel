@@ -40,6 +40,7 @@ src/pl-setup.jl, the larger part of src/os/pl-os.jl) are therefore absent here.
 5. Rows most likely to fail on first run (both lanes wrote them blind): `_l8_big` (the slot index `t + 1`, `lk_gnd` of a BigInt on the
    AltTerm type), the `@test_skip` rows of PL_open_resource/PL_license, evaluation_error and OsError rows of lane 7 (see its state file).
 6. Push `mutants/STACK-L78` (list LEFTROWS8 + LEFTROWS7, TARGETS exist) at the WIP SHA, the scan, then `gate/` and `mutants/` at the SAME SHA.
+6. Push `mutants/STACK-L78` (list LEFTROWS8 + LEFTROWS7, TARGETS exist) at the WIP SHA, D-0164 grep, then `gate/` and `mutants/` at the SAME SHA.
 7. Then the dispatcher decides about leftrows7d's two canonical-dir commits (8c9de4713, dafb1f72a) and the missing claB2 base.
 
 ## Daemons

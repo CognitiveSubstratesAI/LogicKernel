@@ -213,11 +213,11 @@ const ABSTRACT_FIELD_ALLOWED = Dict{String, Tuple{String, String}}(
     ),
     "PL_blob_t.save" => (
         "Union{Nothing, Function}",
-        "a hook the caller of PL_register_blob_type supplies: every Julia function has its own type, so no concrete type fits; nothing is upstream's NULL slot (no reader of this slot yet)"
+        "a hook the caller of PL_register_blob_type supplies: every Julia function has its own type, so no concrete type fits; nothing is upstream's NULL slot, and putAtom calls it through invokelatest"
     ),
     "PL_blob_t.load" => (
         "Union{Nothing, Function}",
-        "a hook the caller of PL_register_blob_type supplies: every Julia function has its own type, so no concrete type fits; nothing is upstream's NULL slot (no reader of this slot yet)"
+        "a hook the caller of PL_register_blob_type supplies: every Julia function has its own type, so no concrete type fits; nothing is upstream's NULL slot, and getBlob calls it through invokelatest"
     )
 )
 

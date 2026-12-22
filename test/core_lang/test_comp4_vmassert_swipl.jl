@@ -7,10 +7,10 @@
 #     is set by `i_exitfact` alone; `prolog_vars`/`variables` are raised by a variable operand.
 #   * c05: the replacement by clause reference: a new reference, the old clause erased, the NEW clause at the old one's place (swipl:
 #     `[x,q,z]`), the line number copied; a dynamic predicate without a reference appends (swipl: `[x,q,z,w]`).
-#   * c06: the errors, pinned from upstream's source (nothing is pinned from swipl 10.1.20: EVERY error of its `'$vm_assert'/3` is the
-#     `type_error(db_reference, PI)` that `PL_get_clref` leaves pending, a DIVERGES named in src/pl-comp.jl): `existence_error(vmi, T)` for an unknown
-#     name, `type_error(vmi, T)` for a non-instruction or the wrong arity, `type_error(list, T)` for a list that does not end in `[]`;
-#     nothing is asserted.
+#   * c06: the errors, with a LIVE clause reference as the first argument (a predicate indicator leaves the `type_error(db_reference, PI)` of
+#     `PL_get_clref` pending, here as in swipl 10.1.20: its own row): `existence_error(vmi, T)` for an unknown name, `type_error(vmi, T)` for a
+#     non-instruction, `type_error(list, T)` for a list that does not end in `[]`; nothing is asserted or replaced. An operand for an
+#     instruction without operands is no error: the clause is replaced.
 #   * c07: the pinned lines are swipl's (live, when swipl is on PATH).
 #   * NOT TESTED (named): the static predicate with clauses (`GP_DEFINE` refuses it: no way here to make a static predicate without the loader).
 # Written without a run (COMP4d is edit-only): the first run is the gate's.
@@ -126,17 +126,18 @@ _fact_body(a::Symbol) = _list(_P[_c(:h_atom, _sym(a)), _sym(:i_exitfact)])
     @test length(es) == 1 && es[1].arity == 3 && es[1].function_ === LK.pl_vm_assert3_va
     @test (es[1].flags & LK.PL_FA_VARARGS) != 0 && (es[1].flags & LK.PL_FA_TRANSPARENT) != 0
     @test (es[1].flags & LK.PL_FA_NONDETERMINISTIC) == 0
-    # the two helpers: a lower-case name finds its opcode, an unknown one nothing
-    r = LK._vm_lookup_vmi(_sym(:i_exitfact))
-    @test r !== nothing && r[1] == LK.I_EXITFACT
-    @test LK._vm_lookup_vmi(_sym(:nonesuch)) === nothing
+    # the lookup: a lower-case name finds its opcode, an unknown one nothing
+    @test LK.lookup_vmi(_P, _sym(:i_exitfact)) == LK.I_EXITFACT
+    @test LK.lookup_vmi(_P, _sym(:nonesuch)) === nothing
 end
 
 @testset "COMP4 c02: a fact (swipl probe_vmassert.out row a)" begin
     gd, ld = _db()
     rc, cl = _vm_assert(gd, ld, _pi(:vmf, 1), _fact_body(:a))
     @test rc == LK.FTRUE && cl !== nothing
-    @test _formal(ld) === nothing
+    # a predicate indicator first: `PL_get_clref` leaves its error pending at return, though the predicate succeeds
+    # (swipl 10.1.20 warns "did not clear exception" with exactly this error)
+    @test _formal(ld) == ["type_error", "db_reference", "<other>"]
     cl === nothing && return nothing
     @test _layout(cl) == [(0, "H_ATOM"), (2, "I_EXITFACT")]        # swipl: 0 h_atom(a)  2 i_exitfact
     ref = _fact(gd, ld, :vmf, :a)
@@ -212,31 +213,43 @@ end
     @test _live(def) == [cls[1], new, cls[3], w]
 end
 
-@testset "COMP4 c06: the errors (upstream's source; swipl 10.1.20 raises type_error(db_reference, PI) for every one)" begin
+@testset "COMP4 c06: the errors (a live clause reference first; a predicate indicator gives type_error(db_reference, PI))" begin
     gd, ld = _db()
-    rc, _ = _vm_assert(gd, ld, _pi(:vmx, 0), _list(_P[_c(:foo, _i(1))]))
+    rc, live = _vm_assert(gd, ld, _pi(:vmx, 1), _fact_body(:a))
+    @test rc == LK.FTRUE && live !== nothing
+    live === nothing && return nothing
+    LK.PL_clear_exception(ld)
+    rc, _ = _vm_assert(gd, ld, live, _list(_P[_c(:foo, _i(1))]))
     @test rc == LK.FFALSE
     @test _formal(ld) == ["existence_error", "vmi", "<other>"]
-    rc, _ = _vm_assert(gd, ld, _pi(:vmx, 0), _list(_P[_sym(:nonesuch)]))
+    rc, _ = _vm_assert(gd, ld, live, _list(_P[_sym(:nonesuch)]))
     @test rc == LK.FFALSE
     @test _formal(ld) == ["existence_error", "vmi", "nonesuch"]
-    rc, _ = _vm_assert(gd, ld, _pi(:vmx, 0), _list(_P[_i(3)]))
-    @test rc == LK.FFALSE
-    @test _formal(ld) == ["type_error", "vmi", "<other>"]
-    # the wrong number of operands
-    rc, _ = _vm_assert(gd, ld, _pi(:vmx, 0), _list(_P[_c(:i_enter, _i(1))]))
+    rc, _ = _vm_assert(gd, ld, live, _list(_P[_i(3)]))
     @test rc == LK.FFALSE
     @test _formal(ld) == ["type_error", "vmi", "<other>"]
     # a list that does not end in []
-    rc, _ = _vm_assert(gd, ld, _pi(:vmx, 0), _list(_P[_sym(:i_enter)], _sym(:foo)))
+    rc, _ = _vm_assert(gd, ld, live, _list(_P[_sym(:i_enter)], _sym(:foo)))
     @test rc == LK.FFALSE
     @test _formal(ld) == ["type_error", "list", "foo"]
     # a literal operand of the wrong kind
-    rc, _ = _vm_assert(gd, ld, _pi(:vmx, 1), _list(_P[_c(:h_float, _c(:f, _i(1)))]))
+    rc, _ = _vm_assert(gd, ld, live, _list(_P[_c(:h_float, _c(:f, _i(1)))]))
     @test rc == LK.FFALSE
     @test _formal(ld) == ["type_error", "float", "<other>"]
-    # nothing was asserted by any of them
-    @test isempty(_live(_def(gd, :vmx, 0)))
+    # nothing was asserted or replaced by any of them
+    @test _live(_def(gd, :vmx, 1)) == [live]
+    # a predicate indicator: the error PL_get_clref raised is the one that stays (swipl 10.1.20)
+    rc, _ = _vm_assert(gd, ld, _pi(:vmx, 1), _list(_P[_sym(:nonesuch)]))
+    @test rc == LK.FFALSE
+    @test _formal(ld) == ["type_error", "db_reference", "<other>"]
+    # an operand for an instruction that takes none is accepted and ignored (swipl 10.1.20: `true`, `vm_list` shows
+    # `0 i_enter  1 i_exitfact`); the clause is replaced and, with a live reference, nothing is left pending
+    rc, new = _vm_assert(gd, ld, live, _list(_P[_c(:i_enter, _i(1)), _sym(:i_exitfact)]))
+    @test rc == LK.FTRUE && new !== nothing
+    @test _formal(ld) === nothing
+    new === nothing && return nothing
+    @test _layout(new) == [(0, "I_ENTER"), (1, "I_EXITFACT")]
+    @test _live(_def(gd, :vmx, 1)) == [new]
 end
 
 # the swipl side: the probe of evidence/COMP4/probe_vmassert.pl

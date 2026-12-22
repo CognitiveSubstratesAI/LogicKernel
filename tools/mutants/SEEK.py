@@ -32,7 +32,7 @@ MUTANTS = [
       "(enc == ENC_UTF16BE || enc == ENC_UTF16LE) && return 2", "(enc == ENC_UTF16BE) && return 2"),
     m("SEEK-unit-wchar (KILL Sunit_size)", S, "enc == ENC_WCHAR && return 4", "enc == ENC_WCHAR && return 1"),
     m("SEEK-hasseek-string (KILL string stream)", S,
-      "    return s.functions == Siofunctions && s.handle isa Sjulia_io\n", "    return true\n"),
+      "    return s.functions == Siofunctions && h isa Sjulia_io && h.proc === nothing\n", "    return true\n"),
     m("SEEK-buffer-bound-low (KILL buffer testset, target 0)", S,
       "if nbufp >= s.buffer && nbufp < s.limitp", "if nbufp > s.buffer && nbufp < s.limitp"),
     m("SEEK-buffer-bound-high (KILL buffer testset, target 10)", S,

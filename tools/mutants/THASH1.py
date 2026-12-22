@@ -20,8 +20,8 @@
 # cy07-cy19 of the new test; by reading, not yet run). EQUIVALENT, with the code reason (not in the list): `fid == 1` after
 # PL_open_foreign_frame (twice): the handle is f.base, a local-stack position (src/pl-wam.jl:513), never 1; the `fid == 0 && return
 # nothing` guard removed (twice): it is open_foreign_frame's out-of-local-stack failure (src/pl-wam.jl:568-574), not provokable by a test;
-# `ok &&` -> `ok ||` and the `ok || return nothing` guard removed: `ok` is false only when term_canonical_form fails on `_bs_alloc`
-# (pl-bisim.jl:1311). M58 and M74 (PL_discard_foreign_frame removed): NO KILL ROW by reading, a survivor is possible; the run decides.
+# `ok &&` -> `ok ||` and the `ok || return nothing` guard removed: `ok` is false only when term_canonical_form fails on the `makeMoreStackSpace` refusal
+# (pl-bisim.jl:1315). M58 and M74 (PL_discard_foreign_frame removed): NO KILL ROW by reading, a survivor is possible; the run decides.
 # Not mutated: the culprit of the free_of_attvar error of a CYCLIC term (a cyclic ball cannot be encoded by the driver: row cy12 pins
 # the error's type only).
 # NOT MUTATED, with the reason: (a) `_atom_hash`'s blob branch, `_atom_payload`'s blob branch and the NUM_OTHER `gnd_key` branches:
@@ -115,12 +115,12 @@ MUTANTS = [
     dict(id="THASH1-M21 a wide atom's code is 2 bytes, not UCS-4", file=H, targets=TH,
          old="        if wide\n            _push_le!(b, UInt32(c), 4)\n",
          new="        if wide\n            _push_le!(b, UInt32(c), 2)\n"),
-    dict(id="THASH1-M22 an integer below PLMINTAGGEDINT is hashed as an int64 (no lower bound) (primitiveHashValue, the term_hash/2 fold)", file=H, targets=TH,
-         old="            v = int64_value(term)\n            if PLMINTAGGEDINT <= v <= PLMAXTAGGEDINT",
-         new="            v = int64_value(term)\n            if v <= PLMAXTAGGEDINT"),
-    dict(id="THASH1-M23 an integer above PLMAXTAGGEDINT is hashed as an int64 (no upper bound) (primitiveHashValue, the term_hash/2 fold)", file=H, targets=TH,
-         old="            v = int64_value(term)\n            if PLMINTAGGEDINT <= v <= PLMAXTAGGEDINT",
-         new="            v = int64_value(term)\n            if PLMINTAGGEDINT <= v"),
+    dict(id="THASH1-M22 an integer below TH_MININLINEINT is hashed as an int64 (no lower bound) (primitiveHashValue, the term_hash/2 fold)", file=H, targets=TH,
+         old="            v = int64_value(term)\n            if TH_MININLINEINT <= v <= TH_MAXINLINEINT",
+         new="            v = int64_value(term)\n            if v <= TH_MAXINLINEINT"),
+    dict(id="THASH1-M23 an integer above TH_MAXINLINEINT is hashed as an int64 (no upper bound) (primitiveHashValue, the term_hash/2 fold)", file=H, targets=TH,
+         old="            v = int64_value(term)\n            if TH_MININLINEINT <= v <= TH_MAXINLINEINT",
+         new="            v = int64_value(term)\n            if TH_MININLINEINT <= v"),
     dict(id="THASH1-M24 a GMP integer's size word is the limb count, not twice the signed count", file=H, targets=TH,
          old="return vcat(UInt64[_signed_word(2 * s)], l)",
          new="return vcat(UInt64[_signed_word(s)], l)"),
@@ -158,8 +158,8 @@ MUTANTS = [
          old="            _HASH_word!(state, UInt64(arity))\n",
          new="            _HASH_word!(state, UInt64(arity + 1))\n"),
     dict(id="THASH1-M36 a numbered variable loses its MARK_MASK", file=H, targets=TH,
-         old="(UInt64(i) << LMASK_BITS) | TAG_VAR | MARK_MASK)",
-         new="(UInt64(i) << LMASK_BITS) | TAG_VAR)"),
+         old="(UInt64(i) << 7) | (UInt64(1) << 5))",
+         new="(UInt64(i) << 7))"),
     dict(id="THASH1-M37 a first-occurrence variable is not counted (every variable is number 0)", file=H, targets=TH,
          old="            if i == state.var_count[]       # isVar(w): the first occurrence, numbered now\n",
          new="            if false       # isVar(w): the first occurrence, numbered now\n"),
@@ -440,10 +440,10 @@ MUTANTS = [
          new="    return nodes[length(nodes)].hash\n"),
     # M128, M129: the variant digest's twin of M22, M23 (the streaming rewrite of primitiveHashValue left the bounds in two places:
     # M22/M23 mutate the term_hash/2 fold, these two `_gnd_data`, which the variant digest and the `gnd` walks read).
-    dict(id="THASH1-M128 an integer below PLMINTAGGEDINT is a variant digest's int64 (no lower bound) (_gnd_data)", file=H, targets=TH,
-         old="            v = int64_value(p)\n            if PLMINTAGGEDINT <= v <= PLMAXTAGGEDINT",
-         new="            v = int64_value(p)\n            if v <= PLMAXTAGGEDINT"),
-    dict(id="THASH1-M129 an integer above PLMAXTAGGEDINT is a variant digest's int64 (no upper bound) (_gnd_data)", file=H, targets=TH,
-         old="            v = int64_value(p)\n            if PLMINTAGGEDINT <= v <= PLMAXTAGGEDINT",
-         new="            v = int64_value(p)\n            if PLMINTAGGEDINT <= v"),
+    dict(id="THASH1-M128 an integer below TH_MININLINEINT is a variant digest's int64 (no lower bound) (_gnd_data)", file=H, targets=TH,
+         old="            v = int64_value(p)\n            if TH_MININLINEINT <= v <= TH_MAXINLINEINT",
+         new="            v = int64_value(p)\n            if v <= TH_MAXINLINEINT"),
+    dict(id="THASH1-M129 an integer above TH_MAXINLINEINT is a variant digest's int64 (no upper bound) (_gnd_data)", file=H, targets=TH,
+         old="            v = int64_value(p)\n            if TH_MININLINEINT <= v <= TH_MAXINLINEINT",
+         new="            v = int64_value(p)\n            if TH_MININLINEINT <= v"),
 ]

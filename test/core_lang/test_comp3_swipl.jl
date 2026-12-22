@@ -185,14 +185,16 @@ end
     start = LK.Code(cl, 1)
     io = IOBuffer()
     @test LK.vm_list(io, start, nothing) === nothing
-    expected = join([rpad(string(pc - 1), 3) * " " * n * "\n" for (pc, n) in walk])   # C: "%-3zd %s\n", the offset from the start
+    expected = join([
+        rpad(string(pc - 1), 3) * " " * lowercase(n) * "\n" for (pc, n) in walk
+    ])   # C: "%-3zd %s\n", the offset from the start
     @test String(take!(io)) == expected                                # (no end: up to the first exit instruction, which is the last one)
     @test startswith(expected, "0   ")
     # an end position: only the instructions before it
     stop = LK.Code(cl, walk[2][1])
     io = IOBuffer()
     LK.vm_list(io, start, stop)
-    @test String(take!(io)) == rpad("0", 3) * " " * walk[1][2] * "\n"
+    @test String(take!(io)) == rpad("0", 3) * " " * lowercase(walk[1][2]) * "\n"
     io = IOBuffer()
     LK.vm_list(io, start, start)                                       # an empty range lists nothing
     @test String(take!(io)) == ""

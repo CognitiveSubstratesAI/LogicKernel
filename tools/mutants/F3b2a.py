@@ -20,6 +20,6 @@ MUTANTS = [
          new='''        return p1 > p2 ? CMP_LESS : CMP_GREATER'''),
     dict(id="FC2 a variable's name counted from position 0, not from the stack base", file=WRT,
          targets=["test/core_lang/test_var_identity.jl"],
-         old='''    k == DU_CELL && return "_" * string((p - 1) * 2)        # iref = ((Word)p - (Word)gBase)*2''',
-         new='''    k == DU_CELL && return "_" * string(p * 2)'''),
+         old='''    iref = (p - 1) * 2                                      # iref = ((Word)p - (Word)gBase)*2''',
+         new='''    iref = p * 2'''),
 ]

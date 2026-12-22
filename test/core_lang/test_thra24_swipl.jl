@@ -224,7 +224,7 @@ end
         @test h.interactor_mutex isa ReentrantLock && h.flags & LK.TH_IS_INTERACTOR != 0
         @test !info.has_tid && LK.GLOBAL_LD() === nothing
         @test LK.activate_interactor(h) === e
-        @test LK.GLOBAL_LD() === e && info.has_tid && info.tid == LK._os_gettid()
+        @test LK.GLOBAL_LD() === e && info.has_tid && info.tid == LK.gettid()
         # suspend with no engine to go back to
         @test LK.suspend_interactor(nothing, h) === nothing
         @test LK.GLOBAL_LD() === nothing && !info.has_tid

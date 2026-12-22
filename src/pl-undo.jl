@@ -12,22 +12,21 @@
 # and after the next backtrack (`deep_backtrack`, pl-vmi.c:6850), which runs `'$syspreds':'$run_undo'/1` on the goals.
 #
 # NOT PORTED, each to its owner (docs/architecture.md TX1):
-#   * `write_undo_ref`, `save_undo_ref`, `load_undo_ref`: `PL_blob_t` has no hooks (src/pl-dbref.jl header); the blob is
-#     written `<undo>(0x…)`, like every blob (upstream: `<undo>(%p)` of the record), and a saved state cannot hold one (no QLF
-#     state of a goal).
-#   * `acquire_undo_blob` (empty upstream).
+#   * `undo_blob` installs `write` (the blob is written `<undo>(0x<number>)`, upstream `<undo>(%p)` of the record)
+#     and `save`; nothing calls `save` or `load_undo_ref`, and a saved state cannot hold one (no QLF state of a goal).
 #   * a raising undo goal: `'$run_undo'/1` (boot/syspred.pl) calls `'$urgent_exception'/3` for it, ported in R2 (src/pl-prims.jl `pl_urgent_exception3_va`).
 
 # allow-new-artifact: a port of src/pl-undo.c, read with git show at the pin 18168e629eab (the reference corpus is the pin)
 
-# PORT: pl-undo.c undo_blob
-# DIVERGES: no `release`, `write`, `acquire`, `save` or `load` slots (`PL_blob_t` has none): see the file header.
-# Synced to cf6960c2: the target's type is `PL_BLOB_NOCOPY|PL_BLOB_LOCAL` (was `PL_BLOB_UNIQUE`): the blob's data is the record itself,
-# not a copy of its pointer, and the blob belongs to the thread (it is on the thread's undo list, its goal runs there). Every
-# `'$undo'/1` call records its own goal, so each call makes its own blob under either flag set; here the payload is the record's
-# number in `gd.undo_refs`, one per call, and the kernel is single-threaded: the flag change is a representation matter only.
-"The blob type of an undo goal (pl-undo.c `undo_blob`): unique by payload, non-text, named `undo`."
-const undo_blob = PL_blob_t(PL_BLOB_UNIQUE, "undo")
+# PORT: pl-undo.c acquire_undo_blob
+# DIVERGES: the slot's form takes `data` too (see `PL_blob_t`). Its body is empty upstream.
+"The `acquire` hook of the undo blob type: a new undo blob needs no set-up (pl-undo.c `acquire_undo_blob`; empty)."
+function acquire_undo_blob(aref::UInt64)::Nothing
+    return nothing
+end
+
+"The `acquire` slot of `undo_blob`."
+acquire_undo_blob(data, aref::UInt64) = acquire_undo_blob(aref)
 
 # PORT: pl-undo.c init_undo_list
 # (pl-undo.c:41-52: a global cell holding `[]`, the list's cell, a term reference to it; pl-setup.c:1557 "must be first. See __do_undo()")
@@ -70,6 +69,76 @@ function release_undo_blob(gd::PL_global_data{T}, aref::word)::Bool where {T}
     PL_erase(undo_blob_record(gd, aref))            # PL_erase(r)
     return true
 end
+
+# ORIGINAL: the number the undo blob atom word `aref` has in `gd.undo_refs` (the `%p` of upstream's record pointer `r`).
+"The record's number in `gd.undo_refs` that the undo blob atom word `aref` carries."
+function _undo_serial(gd::PL_global_data, aref::word)::Int
+    at = atomValue(gd.atoms, aref)
+    @assert at.type === undo_blob "_undo_serial: not an undo blob"
+    return Int(reinterpret(Int64, at.name[1:8])[1])
+end
+
+# PORT: pl-undo.c write_undo_ref
+# DIVERGES: the
+# `%p` of the record is its number in `gd.undo_refs`, in hex with `0x`; `s` is the output stream (`Sfprintf` is `Sfputs`); `flags` is
+# unused, as upstream.
+"Write the undo blob `aref` as `<undo>(0x…)` to `s` (pl-undo.c `write_undo_ref`); true."
+function write_undo_ref(
+    s::IOSTREAM, gd::PL_global_data, aref::word, flags::Int
+)::Bool
+    Sfputs("<undo>(0x" * string(_undo_serial(gd, aref); base=16) * ")", s)  # Sfprintf(s, "<undo>(%p)", r)
+    return true
+end
+
+# PORT: pl-undo.c save_undo_ref
+# DIVERGES: no caller of the `save` slot (no saved states of blobs); `fd` is unused and left out, as upstream; `%p` as `write_undo_ref`.
+"Refuse to save the undo blob `aref`: a warning, and false (pl-undo.c `save_undo_ref`)."
+function save_undo_ref(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, aref::word
+)::Bool where {T}
+    return PL_warningX(
+        gd, ld,
+        "Cannot save reference to <undo>(0x" * string(_undo_serial(gd, aref); base=16) *
+        ")"
+    )
+end
+
+# PORT: pl-undo.c load_undo_ref
+# DIVERGES: the local data is an argument (`PL_new_atom` needs the table); `fd` is not read. No qlf reader calls the slot yet.
+"The atom a loaded undo blob becomes: `<saved-undo-ref>` (pl-undo.c `load_undo_ref`)."
+function load_undo_ref(ld::PL_local_data, fd::IOSTREAM)::word
+    return lookupAtom(_query_gd(ld).atoms, Vector{UInt8}(codeunits("<saved-undo-ref>")))   # PL_new_atom
+end
+
+# ORIGINAL: the hooks above in the form of the `write` and `save` slots of `PL_blob_t`: upstream's C functions have that
+# signature themselves.
+"The `write` slot of `undo_blob`: `write_undo_ref` of the atom word `aref`."
+function write_undo_ref(ld::PL_local_data, out::IOSTREAM, aref::word, flags::Int)::Bool
+    return write_undo_ref(out, _query_gd(ld), aref, flags)
+end
+
+"The `save` slot of `undo_blob`: `save_undo_ref` of the atom word `aref`."
+function save_undo_ref(ld::PL_local_data, aref::word, fd::IOSTREAM)::Bool
+    return save_undo_ref(_query_gd(ld), ld, aref)
+end
+
+# PORT: pl-undo.c undo_blob
+# DIVERGES: the `write`, `acquire`, `save` and `load` hooks are installed; `release` is not (`PL_blob_t`).
+# Synced to cf6960c2: the target's type is `PL_BLOB_NOCOPY|PL_BLOB_LOCAL` (was `PL_BLOB_UNIQUE`): the blob's data is the record itself,
+# not a copy of its pointer, and the blob belongs to the thread (it is on the thread's undo list, its goal runs there). Every
+# `'$undo'/1` call records its own goal, so each call makes its own blob under either flag set; here the payload is the record's
+# number in `gd.undo_refs`, one per call, and the kernel is single-threaded: the flag edit is a representation matter only.
+"The blob type of an undo goal (pl-undo.c `undo_blob`): unique by payload, non-text, named `undo`."
+const undo_blob = PL_blob_t(
+    PL_BLOB_UNIQUE,
+    "undo",
+    nothing,
+    nothing,
+    write_undo_ref,
+    acquire_undo_blob,
+    save_undo_ref,
+    load_undo_ref
+)
 
 # PORT: pl-undo.c initUndo
 # DIVERGES: the database's atom table is the argument; the type's name atom is made by `PL_register_blob_type`. Called where

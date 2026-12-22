@@ -525,14 +525,14 @@ end
     end
     # a Prolog signal (hand-written: swipl cannot raise one from Prolog): returned as its name, its bit cleared. Raised on the calling engine and
     # the foreign function called DIRECTLY: no Prolog step can dispatch it first
-    @test LK.raiseGcSignal!(ld, LK.SIG_CLAUSE_GC)
+    @test LK.raiseSignal(ld, LK.SIG_CLAUSE_GC)
     ok, t0 = _call(ld, LK.pl_thread_sigwait1_va, _vv())
     @test ok && lk_eq(lk_answer(ld, t0), _rs("prolog:clause_gc"))
     @test !LK.pendingGcSignal(ld, LK.SIG_CLAUSE_GC)
     LK.updateAlerted(ld)
     # two pending: the lower number first (the loop walks the bits upwards), the other stays
-    @test LK.raiseGcSignal!(ld, LK.SIG_CLAUSE_GC)
-    @test LK.raiseGcSignal!(ld, LK.SIG_ATOM_GC)
+    @test LK.raiseSignal(ld, LK.SIG_CLAUSE_GC)
+    @test LK.raiseSignal(ld, LK.SIG_ATOM_GC)
     ok, t0 = _call(ld, LK.pl_thread_sigwait1_va, _vv())
     @test ok && lk_eq(lk_answer(ld, t0), _rs("prolog:atom_gc"))
     @test LK.pendingGcSignal(ld, LK.SIG_CLAUSE_GC) &&

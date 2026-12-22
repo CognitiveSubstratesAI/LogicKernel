@@ -853,7 +853,7 @@ function pl_size_abstract_term3_va(
     return PL_unify(ld, copy, A3) ? FTRUE : FFALSE
 end
 
-# PORT: pl-copyterm.c fast_record as pl_fast_record2_va
+# PORT: pl-copyterm.c $fast_record as pl_fast_record2_va
 # (PRED_IMPL("$fast_record", 2, fast_record, 0), pl-copyterm.c:894-899 at the pin; "for testing purposes only")
 # DIVERGES: the pointer `PL_unify_pointer` makes of the `fastheap_term *` is the term's number in `gd.fastheap_refs`
 # (1 up, never upstream's NULL), as the undo blob's record is a number in `gd.undo_refs` (src/pl-undo.jl): the kernel

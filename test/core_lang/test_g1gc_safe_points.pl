@@ -58,3 +58,5 @@ g27(R) :- put_dict(_{a:1}, t{b:2}, D), dict_pairs(D, T, P), R = T-P.
 g28(R) :- select_dict(_{a:A}, t{a:1, b:2}, Rest), dict_pairs(Rest, T, P), R = A-T-P.
 g29(R) :- del_dict(a, t{a:1, b:2}, V, D), dict_pairs(D, T, P), R = V-T-P.
 g30(R) :- dict_same_keys(t{a:1, b:2}, D), dict_pairs(D, T, P), R = T-P.
+% msort/2: the room for the sorted list (pl-list.c:483)
+g31(R) :- msort([c, a, b, a], R).

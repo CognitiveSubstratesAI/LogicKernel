@@ -543,7 +543,8 @@ end
     @test reg.atom_name == LK.builtin_atom("clause")                  # ATOM_clause: no new atom
     # a stream blob type is registered at the first stream (S1), after the database: lower rank, sorts first
     LK.lookupBlob(
-        gd.atoms, UInt8[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 16, LK.stream_blob
+        gd.atoms, UInt8[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 16,
+        LK.stream_blob, ld
     )
     sreg = LK._blob_registration(gd.atoms, LK.stream_blob)
     @test sreg.rank < reg.rank
@@ -628,8 +629,8 @@ end
     ow, _ = LK.lookupBlob(gd.atoms, UInt8[1, 0, 0, 0, 0, 0, 0, 0], 8, otype)
     @test LK.clause_clref(gd, LK._blob_term!(gd.atoms, gd.atom_symbols, _TL, ow)) ===
         nothing
-    # the stream blob type is another type with the same payload shape: not a clause
-    sw, _ = LK.lookupBlob(gd.atoms, UInt8[1, 0, 0, 0, 0, 0, 0, 0], 8, LK.stream_blob)
+    # the mutex blob type is another type with the same payload shape: not a clause
+    sw, _ = LK.lookupBlob(gd.atoms, UInt8[1, 0, 0, 0, 0, 0, 0, 0], 8, LK.mutex_blob)
     @test LK.clause_clref(gd, LK._blob_term!(gd.atoms, gd.atom_symbols, _TL, sw)) ===
         nothing
 end

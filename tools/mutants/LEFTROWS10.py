@@ -48,12 +48,16 @@ MUTANTS = [
          new='    w = SubString(a, 2)\n    v = is_longopt(w, "help")'),
     dict(id='LEFTROWS10-I2 giveVersionInfo answers `--arch` with the version text (KILL the arch row)',
          file=I, targets=TARGETS_INIT,
-         old='    v !== nothing && isempty(v) && return arch(ld)',
-         new='    v !== nothing && isempty(v) && return version(ld)'),
+         old="    v = is_longopt(w, \"arch\")\n"
+         "    v !== nothing && isempty(v) && return arch(ld)",
+         new="    v = is_longopt(w, \"arch\")\n"
+         "    v !== nothing && isempty(v) && return version(ld)"),
     dict(id='LEFTROWS10-I3 giveVersionInfo takes `--arch=x` as `--arch` (the rest is not checked) (KILL the `--arch=x` row)',
          file=I, targets=TARGETS_INIT,
-         old='    v !== nothing && isempty(v) && return arch(ld)',
-         new='    v !== nothing && return arch(ld)'),
+         old="    v = is_longopt(w, \"arch\")\n"
+         "    v !== nothing && isempty(v) && return arch(ld)",
+         new="    v = is_longopt(w, \"arch\")\n"
+         "    v !== nothing && return arch(ld)"),
     dict(id='LEFTROWS10-I4 giveVersionInfo never reaches the `--abi_version` refusal (KILL the NotPortedError rows)',
          file=I, targets=TARGETS_INIT,
          old='    if v !== nothing && isempty(v)\n        throw(',

@@ -46,3 +46,43 @@ kernel: every kernel answer in test_gmp_hooks.jl, in particular `t_bigshift`/`t_
    `tools/pkgtest_way.sh test/core_lang/test_gmp_hooks.jl`; cost rows owed (never hand-edited): test/pkgtest_costs.tsv, test/unit_costs.tsv.
 2. No mutants file written (no code was written); if wanted: `int_bits_ok` threshold (`bits <= 10000`, src/pl-arith.jl:200) and `maxBigIntSize` (`* 8`, src/pl-gmp.jl:343) are the lines the white-box rows pin.
 3. The tripwire branch of mp_alloc/mp_realloc: lands with the AR1 line (wip/ar1-port); GAPS next run reads the rows above as the evidence row on this line.
+
+---
+
+# GMP1 handoff (wip/gmp1, base 803b4dba6 = main)
+
+Agent hit the 150k context cap right after writing the test, mutants and cost row; the rest is for a new agent.
+
+## Done
+- Code commit 7107031eb: `UPSTREAM: pl-gmp.c globalMPZ globalMPQ get_mpz_from_stack get_mpq_from_stack get_mpz_from_code get_mpq_from_code bignum_index`.
+  New section at the end of src/pl-gmp.jl ("a big number's cells on the global stack ..."): pure functions over a `Vector{word}`
+  (the GMP-build image: header, size word(s), 64-bit limbs LS first, trailer), plus pl-comp.h `code_get_indirect`,
+  pl-inline.h `murmur_key` and `KEY_INDEX_MAX`, private `_mpz_limbs`, `_mpz_from_limbs`, `_MPZ_STACK_EXTRA`.
+  Manifest rows (test/static_analysis_manifest.jl, after `LK.mpz_root`) for every function.
+- Second commit (this one): test/core_lang/test_gmp1_swipl.jl (6 testsets; expected cells by hand from the C; index keys
+  computed with an independent Python MurmurHash2, seed 0x1a3be34a, clean_index_key), tools/mutants/GMP1.py (29 mutants,
+  mutchk: bad 0, union==TARGETS True), test/pkgtest_costs.tsv row (2.5 s guess).
+
+## Gap names left for a later piece (from gapscan, 20 names)
+- mp_alloc, mp_on_stack, mp_free, mp_realloc, mp_cleanup, mp_test_alloc: GMP allocator hooks over `LD->gmp.context`
+  (an `ar_context` struct, not in the kernel yet): need a new struct.
+- skipMPZOnCharp, skipMPQOnCharp: read `load_abs_mpz_size`, which exists only on wip/d387 (src/pl-gmp.jl export/import
+  section, together with MPZ_STACK_EXTRA and mpz_wsize). Do them after d387 lands.
+- initGMP, cleanupGMP: a GD field (`gmp.initialised`) and mp_set_memory_functions.
+- isascii, strnlen, __GSHandlerCheck: Windows-only branches (`__WINDOWS__`, `WIN64`): not built here.
+- Only 7 gap names + 3 helpers were a clean group (the brief's 8-14 was not available without a new struct or VM internals).
+
+## Dedup
+git grep over wip/stacka thra3 init2 next1 file1 proc1 d387 lane-leftrows17: none of the 7 names, code_get_indirect, murmur_key,
+KEY_INDEX_MAX defined anywhere. On wip/d387 `MPZ_STACK_EXTRA` (public const = 1) and `mpz_wsize` exist; here the private
+`_MPZ_STACK_EXTRA` and the length of `_mpz_limbs` stand in: unify when d387 lands (rename, no behaviour change).
+
+## What is NOT run (no Julia run in this step)
+fmt (Blue), `tools/warm.sh check`, the test file on the three term types (`warm.sh file test/core_lang/test_gmp1_swipl.jl`),
+test_type_discipline, pkgtest_way. Risks to look at first: (1) `_val` converts what `lk_value(lk_gnd(_TL, v))` returns back
+to BigInt/Rational{BigInt}; (2) `ntuple(j -> ..., Val(4))` in murmur_key (JET); (3) the Blue layout of the new code and test lines
+(all code lines were kept <= 92 columns by hand); (4) `-2 % UInt64` wrap in the test literals.
+Not done: the scans of the diff (`bash ~/backups/lk-tools/pubscan.sh 803b4dba6..HEAD gmp1`; the grep for the "not
+absence-wording" phrases) — run them before any push. Not checked: the pkgtest_costs cost value 2.5, and that no
+other registry (ci_slices etc.) needs the new test file (a grep for `test_goal_clause` outside test/ was cut off by the cap).
+No push done; no daemon used.

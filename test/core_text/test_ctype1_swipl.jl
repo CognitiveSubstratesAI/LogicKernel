@@ -135,13 +135,24 @@ const _SAMPLE = vcat(
 end
 
 @testset "CTYPE1 c02: initUnicodeAtoms (pl-ctype.c:1040-1048)" begin
-    # without local data upstream answers S_UATOMS_ACCEPT, and the kernel always has one local data whose
-    # `unicode_atoms` cannot be set (src/os/pl-prologflag.jl): the answer is the default
-    @test LK.initUnicodeAtoms() === LK.S_UATOMS_ACCEPT
-    @test LK.initUnicodeAtoms() isa LK.Sunicode_atoms_t
-    # swipl 10.1.20: current_prolog_flag(unicode_atoms, accept) is the stream default the answer stands for
-    # (probed in evidence/CTYPE1/probe_case.out)
-    @test lk_eq(LK.unicode_atoms_to_atom(_P, LK.initUnicodeAtoms())::_P, _sym(:accept))
+    before = LK.GLOBAL_LD()
+    _, ld = _db()
+    try
+        # without local data upstream answers S_UATOMS_ACCEPT
+        LK.TLD_set_LD(nothing)
+        @test LK.initUnicodeAtoms() === LK.S_UATOMS_ACCEPT
+        # swipl 10.1.20: current_prolog_flag(unicode_atoms, accept) is the stream default the answer stands for
+        # (probed in evidence/CTYPE1/probe_case.out)
+        @test lk_eq(
+            LK.unicode_atoms_to_atom(_P, LK.initUnicodeAtoms())::_P, _sym(:accept)
+        )
+        LK.TLD_set_LD(ld)                                       # HAS_LD: LD->unicode_atoms
+        @test LK.initUnicodeAtoms() === LK.S_UATOMS_ACCEPT
+        ld.unicode_atoms = LK.S_UATOMS_REJECT
+        @test LK.initUnicodeAtoms() === LK.S_UATOMS_REJECT
+    finally
+        LK.TLD_set_LD(before)
+    end
 end
 
 @testset "CTYPE1 c03: initEncoding, initCharTypes (pl-ctype.c:1018-1054)" begin
@@ -150,40 +161,47 @@ end
         (c, LK._libc_setlocale(c, nothing)[1]) for
         c in (LK.LC_CTYPE, LK.LC_TIME, LK.LC_COLLATE)
     ]
+    before = LK.GLOBAL_LD()
+    _, ld = _db()
     try
-        LK._ld_encoding[] = LK.ENC_UNKNOWN
-        # first call: the encoding `init_locale` finds, kept in the cell (upstream: LD->encoding = init_locale())
+        # a task with no engine: the kernel's UTF-8 (upstream: ENC_ANSI)
+        LK.TLD_set_LD(nothing)
+        @test LK.initEncoding() === LK.ENC_UTF8
+        LK.TLD_set_LD(ld)
+        @test LK.initEncoding() === LK.ENC_UTF8                 # the local data's start value
+        ld.encoding = LK.ENC_UNKNOWN
+        # first call: the encoding `init_locale` finds, kept in LD->encoding
         e1 = LK.initEncoding()
         @test e1 isa LK.IOENC
-        @test e1 === LK._ld_encoding[]
+        @test e1 === ld.encoding
         @test e1 === LK.init_locale()                           # the same environment, the same answer
         # the answer follows the locale: in the C locale the codeset is none of `enc_map`'s, `ENC_ANSI` (the C locale is
         # what `LC_ALL=C` selects, whatever the host's own environment says)
-        LK._ld_encoding[] = LK.ENC_UNKNOWN
+        ld.encoding = LK.ENC_UNKNOWN
         withenv("LC_ALL" => "C") do
             @test LK.initEncoding() === LK.ENC_ANSI
-            @test LK._ld_encoding[] === LK.ENC_ANSI
+            @test ld.encoding === LK.ENC_ANSI
         end
         # …and in a UTF-8 locale `ENC_UTF8`; a host without the locale makes `setlocale` fail, which `init_locale`
         # answers with `ENC_ISO_LATIN_1` (so the test names both)
-        LK._ld_encoding[] = LK.ENC_UNKNOWN
+        ld.encoding = LK.ENC_UNKNOWN
         withenv("LC_ALL" => "C.UTF-8") do
             @test LK.initEncoding() in (LK.ENC_UTF8, LK.ENC_ISO_LATIN_1)
-            @test LK.initEncoding() === LK._ld_encoding[]
+            @test LK.initEncoding() === ld.encoding
         end
         # a cell that is not ENC_UNKNOWN is returned as it is: `if ( !LD->encoding )` calls `init_locale` only once
-        LK._ld_encoding[] = LK.ENC_OCTET
+        ld.encoding = LK.ENC_OCTET
         @test LK.initEncoding() === LK.ENC_OCTET
-        @test LK._ld_encoding[] === LK.ENC_OCTET
+        @test ld.encoding === LK.ENC_OCTET
         # initCharTypes is `initEncoding()` and nothing else: it fills the cell, and answers nothing
-        LK._ld_encoding[] = LK.ENC_UNKNOWN
+        ld.encoding = LK.ENC_UNKNOWN
         @test LK.initCharTypes() === nothing
-        @test LK._ld_encoding[] === e1
-        LK._ld_encoding[] = LK.ENC_OCTET                       # …and with the cell set it leaves it alone
+        @test ld.encoding === e1
+        ld.encoding = LK.ENC_OCTET                              # …and with the cell set it leaves it alone
         @test LK.initCharTypes() === nothing
-        @test LK._ld_encoding[] === LK.ENC_OCTET
+        @test ld.encoding === LK.ENC_OCTET
     finally
-        LK._ld_encoding[] = LK.ENC_UNKNOWN
+        LK.TLD_set_LD(before)
         for (c, old) in saved
             old === nothing || LK._libc_setlocale(c, old)
         end

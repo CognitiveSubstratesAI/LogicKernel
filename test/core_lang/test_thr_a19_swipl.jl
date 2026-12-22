@@ -169,10 +169,10 @@ end
     for sig in (LK.SIG_ATOM_GC, LK.SIG_CLAUSE_GC, LK.SIG_PLABORT, LK.SIG_GC)
         @test LK.isSignalledGCThread(ld, sig) === false
     end
-    LK.raiseGcSignal!(ld, LK.SIG_PLABORT)
+    LK.raiseSignal(ld, LK.SIG_PLABORT)
     @test LK.isSignalledGCThread(ld, LK.SIG_PLABORT) === true
     @test LK.isSignalledGCThread(ld, LK.SIG_ATOM_GC) === false
-    LK.raiseGcSignal!(ld, LK.SIG_GC)
+    LK.raiseSignal(ld, LK.SIG_GC)
     @test LK.isSignalledGCThread(ld, LK.SIG_GC) === true
     # a request word that is set does not count while no collector thread runs
     gd.thread.gc_requests = 7
@@ -185,7 +185,7 @@ end
     t2.gc_id = 2
     @test LK.gc_running(gd2) == 2
     @test LK.isSignalledGCThread(ld2, LK.SIG_ATOM_GC) === false
-    LK.raiseGcSignal!(ld2, LK.SIG_ATOM_GC)
+    LK.raiseSignal(ld2, LK.SIG_ATOM_GC)
     @test LK.isSignalledGCThread(ld2, LK.SIG_ATOM_GC) === false       # pending here, not requested
     t2.gc_requests = LK.GCREQUEST_CGC
     @test LK.isSignalledGCThread(ld2, LK.SIG_CLAUSE_GC) === true
@@ -257,6 +257,19 @@ end
     s = LK.cgc_stats()
     @test LK.cgc_thread_stats(ld, s) === true
     @test (s.threads, s.local_size) == (2, 64)
+    # erased_skipped: the sum of `clauses_erased_skipped` over the threads with a non-empty local stack (pl-thread.c:8372, inside `ltop > lbase`)
+    ld.clauses_erased_skipped = 5
+    i2.thread_data.clauses_erased_skipped = 7
+    s = LK.cgc_stats()
+    @test LK.cgc_thread_stats(ld, s) === true
+    @test s.erased_skipped == 12
+    i2.thread_data.lTop = 0                     # an empty stack: its count is not added
+    s = LK.cgc_stats()
+    @test LK.cgc_thread_stats(ld, s) === true
+    @test s.erased_skipped == 5
+    i2.thread_data.lTop = 5
+    i2.thread_data.clauses_erased_skipped = 0
+    ld.clauses_erased_skipped = 0
     # clause GC active: false, after the first thread's contribution (the test is at the end of each turn)
     gd.clauses_cgc_active = true
     s = LK.cgc_stats()

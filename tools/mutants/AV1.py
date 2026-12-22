@@ -145,10 +145,8 @@ MUTANTS = [
          old='''    return k == DU_CELL                                     # isVar(*p)''',
          new='''    return k == DU_CELL || k == DU_ATTVAR                   # isVar(*p)'''),
     dict(id="AV1b-S3 I_VAR asks isVar, not canBind (the unsplit test)", file=W, targets=T,
-         old='''    @label I_VAR
-    tt_v = _slot_can_bind(ld,''',
-         new='''    @label I_VAR
-    tt_v = _slot_is_var(ld,'''),
+         old="tt_v = _slot_can_bind(ld, tt_p + 1)             # deRef(p); canBind(*p)",
+         new="tt_v = _slot_is_var(ld, tt_p + 1)             # deRef(p); canBind(*p)"),
     dict(id="AV1b-C1 compare/3 takes an attributed variable for a given order", file=P, targets=T,
          old='''    given = !(k == DU_CELL || k == DU_ATTVAR)                # canBind(*d) ⇒ a = 0 (AV1b)''',
          new='''    given = k != DU_CELL                                     # canBind(*d) ⇒ a = 0 (AV1b)'''),

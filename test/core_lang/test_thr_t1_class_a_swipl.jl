@@ -47,7 +47,7 @@ end
     @test !LK.is_signalled_unblocked(ld)
     ld.critical = 0
     # pending, not critical: true
-    @test LK.raiseGcSignal!(ld, LK.SIG_GC)
+    @test LK.raiseSignal(ld, LK.SIG_GC)
     @test LK.is_signalled(ld) && LK.is_signalled_unblocked(ld)
     # pending, critical: false
     ld.critical = 1
@@ -95,7 +95,7 @@ end
 
 @testset "THR-T1 r04: handleSignals in a critical region (pl-setup.c:1239-1246)" begin
     _, ld = _gd_ld()
-    @test LK.raiseGcSignal!(ld, LK.SIG_TUNE_GC)                     # its handler runs nothing: the row sees only the dispatch
+    @test LK.raiseSignal(ld, LK.SIG_TUNE_GC)                     # its handler runs nothing: the row sees only the dispatch
     LK.startCritical(ld)
     @test LK.handleSignals(ld) == 0                                 # critical: nothing handled
     @test LK.pendingGcSignal(ld, LK.SIG_TUNE_GC)                    # the bit is kept

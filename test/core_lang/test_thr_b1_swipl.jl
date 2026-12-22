@@ -310,7 +310,7 @@ end
     gd, ld = _gd_ld()
     @test LK.INFERENCE_SAFEPOINT_MASK == 0x3fff
     # a collection is requested and the alert bit is lost (another thread's read-modify-write): the safepoint puts it back
-    LK.raiseGcSignal!(ld, LK.SIG_GC)
+    LK.raiseSignal(ld, LK.SIG_GC)
     ld.alerted = Int32(0)
     LK.inference_safepoint(ld)
     @test (ld.alerted & LK.ALERT_SIGNAL) != 0

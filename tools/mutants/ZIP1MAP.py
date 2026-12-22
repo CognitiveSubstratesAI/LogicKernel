@@ -171,7 +171,7 @@ MUTANTS = [
       "    rc = -1\n    w = z.writer\n",
       "    rc = 0\n    w = z.writer\n"),
     m("ZIP1MAP-ZE-close-writer-entry-left-open (KILL Sclose_zip_entry: a write after the close answers -1)",
-      "        rc = Int(zipCloseFileInZip(w))\n",
+      "        rc = Int(_zip_on_member(zipCloseFileInZip, w, ()))\n",
       "        rc = 0\n"),
     m("ZIP1MAP-ZE-close-reader-entry-left-open (KILL Sclose_zip_entry: the reader's current entry is closed)",
       "        rc = Int(unzCloseCurrentFile(r))\n",

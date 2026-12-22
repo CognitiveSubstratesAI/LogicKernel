@@ -242,7 +242,7 @@ function _lookupModule!(
         Dict{Tuple{UInt64, Int}, procedure{definition{T}}}(),
         Dict{Tuple{UInt64, Int}, procedure{definition{T}}}(), Tuple{UInt64, Int}[],
         Dict{UInt64, Tuple{T, NTuple{3, UInt8}, NTuple{3, Int16}}}(), Int[],
-        0, 0, 0, 0, flags, 0, 0, gen_t(0), cd
+        nothing, 0, 0, 0, 0, flags, 0, 0, gen_t(0), cd
     )
     if super !== nothing                            # TBD: Better error-handling
         addSuperModule_no_lock(modules, nothing, m, super, 'A') ||
@@ -368,9 +368,10 @@ end
 
 # PORT: pl-modul.c set_module
 # DIVERGES: the database and the local data are arguments. `program_space(N)` with N > 0 raises
-# `NotPortedError`: the kernel does not keep `m->code_size` up to date (bench H1; D-0149 MQ3), so the
-# limit could be neither checked nor enforced — it is never stored silently. `program_space(0)` (no
-# limit) is stored, as upstream (`code_limit` 0).
+# `NotPortedError`: `m->code_size` is added to by `'\$vm_assert'/3` only and never subtracted from
+# (see `module_t`; bench H1; D-0149 MQ3), so upstream's `limit < m->code_size` test
+# (pl-modul.c:708) and the limit itself could not be enforced — a limit is never stored silently.
+# `program_space(0)` (no limit) is stored, as upstream (`code_limit` 0).
 # Refused by design, no step ports it (docs/r2_owners.tsv); the pin's tests need no `program_space`.
 """
     set_module(gd, ld, m, prop) -> Bool
@@ -550,7 +551,7 @@ function get_existing_source_file(
     return (true, nothing)                              # *sfp = NULL
 end
 
-# PORT: pl-modul.c current_module as pl_current_module2_va
+# PORT: pl-modul.c $current_module as pl_current_module2_va
 # (PRED_IMPL("$current_module", 2, current_module, PL_FA_NONDETERMINISTIC)) — pl-modul.c:983-1075. The state is a record of
 # `ld.module_enums` (`newModuleEnum`), its index the `REDO_PTR` context (`PL_retry_address`); `FRG_CUTTED` frees it.
 # DIVERGES: hash-table order (pl-table.c); the kernel enumerates in creation order — the class of D-0145, D-0149 item 1, D-0157
@@ -833,17 +834,19 @@ function pl_undefined_export2_va(
 end
 
 # PORT: pl-modul.c fixExportModule
-# DIVERGES: no lock (no threads); a definition nothing shares any more is left to the garbage collector
-# (`lingerDefinition`).
+# DIVERGES: no lock (no threads); the database `gd` is an argument (STRUCT-D: `lingerDefinition` reads the definition's module in its
+# module table).
 "Make every procedure of module `m` that has the definition `old` share `new` (pl-modul.c)."
 function fixExportModule(
-    m::module_t{T}, old::Definition{T}, new::Definition{T}
+    gd::PL_global_data{T}, m::module_t{T}, old::Definition{T}, new::Definition{T}
 )::Nothing where {T}
     for proc in values(m.procedures)
         if proc.definition === old
             shareDefinition(new)
             proc.definition = new
-            unshareDefinition(old)
+            if unshareDefinition(old) == 0
+                lingerDefinition(gd, old)
+            end
         end
     end
     return nothing
@@ -858,7 +861,7 @@ function fixExport(
 )::Nothing where {T}
     for m in gd.modules
         (m.flags & M_DESTROYED) != 0 && continue
-        fixExportModule(m, old, new)
+        fixExportModule(gd, m, old, new)
     end
     return nothing
 end
@@ -872,8 +875,7 @@ function atomToImportStrength(::Type{T}, a)::Int where {T}
 end
 
 # PORT: pl-modul.c import as import_
-# DIVERGES: the database `gd` is an argument; modules are indices (`strength` 0: upstream's NULL). The definition
-# nothing shares any more is left to the garbage collector (`lingerDefinition`). `sysError` ("Unknown problem
+# DIVERGES: the database `gd` is an argument; modules are indices (`strength` 0: upstream's NULL). `sysError` ("Unknown problem
 # importing") is an `error`. `retry` is a loop, as `goto retry` (a lost race for the table entry cannot happen
 # without threads, so the loop runs once).
 "Import the predicate `pred` names into the context module with strength `strength` (0: strong) (pl-modul.c)."
@@ -913,7 +915,9 @@ function import_(
             shareDefinition(proc.definition)
             if unshareDefinition(odef) > 0
                 fixup = true                                    # delay to avoid a deadlock
-            end                                                 # else lingerDefinition(odef)
+            else
+                lingerDefinition(gd, odef)
+            end
             old.flags |= pflags | PROC_IMPORTED                 # set(old, pflags|PROC_IMPORTED)
             fixup && fixExport(gd, odef, proc.definition)
             return true
@@ -1033,7 +1037,7 @@ function find_modules_with_defs(
     return true
 end
 
-# PORT: pl-modul.c def_modules as pl_def_modules2_va
+# PORT: pl-modul.c $def_modules as pl_def_modules2_va
 # (PRED_IMPL("\$def_modules", 2, def_modules, PL_FA_TRANSPARENT))
 # DIVERGES: the starting module is `gd.modules[ld.modules_source]` (`LD->modules.source`); the qualifier's atom is resolved with
 # `isCurrentModule` (a name of no module: `system` if it starts with `$`, else `user`, as upstream); the targets are a vector of
@@ -1105,24 +1109,42 @@ function acquireModulePtr(m::module_t{T})::Nothing where {T}
     return nothing
 end
 
+# PORT: pl-modul.c freeLingeringDefinitions
+# DIVERGES: MEMORY: `freeHeap(c, sizeof(*c))` of each cell is the garbage collector's (the caller drops the list). The database is an
+# argument (`unallocDefinition!`).
+"Unallocate every definition of the lingering list `c` of a destroyed module (pl-modul.c)."
+function freeLingeringDefinitions(
+    gd::PL_global_data{T}, c::Union{Nothing, list_cell{Definition{T}}}
+)::Nothing where {T}
+    while c !== nothing                                 # for(; c; c=n)
+        unallocDefinition!(gd, c.value)                 # Definition def = c->value; n = c->next
+        c = c.next
+    end
+    return nothing
+end
+
 # PORT: pl-modul.c unallocModule
-# DIVERGES: the memory (the tables, the super list, the lingering definitions) is Julia's garbage collector's: a destroyed module
+# DIVERGES: the memory (the tables, the super list) is Julia's garbage collector's: a destroyed module
 # keeps its record, its procedures and its index, as definitions hold the index (D-0149 M2, H3); what is done is the one
-# visible effect, the source and typein modules go back to `user`.
-"Free a destroyed module: the source and typein modules that are `m` become `user` (pl-modul.c)."
+# visible effect, the source and typein modules go back to `user`, and (STRUCT-D) the lingering definitions are unallocated
+# (`freeLingeringDefinitions`) and the list is dropped: the record outlives the call, which upstream's `freeHeap(m)` does not.
+"Free a destroyed module: the source and typein modules that are `m` become `user`; its lingering definitions are freed (pl-modul.c)."
 function unallocModule(
     gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
 )::Nothing where {T}
     user = MODULE_user(gd)
     ld.modules_source == m.index && (ld.modules_source = user.index)
     ld.modules_typein == m.index && (ld.modules_typein = user.index)
+    if m.lingering !== nothing                          # if ( m->lingering ) freeLingeringDefinitions(m->lingering)
+        freeLingeringDefinitions(gd, m.lingering)
+        m.lingering = nothing
+    end
     return nothing
 end
 
-# LEFTROWS16: `unallocList` (frees the cells of `m->supers`), `freeLingeringDefinitions` (`unallocDefinition` and `freeHeap` of each lingering
-# definition) and `unallocProcedureSymbol` (the `free_symbol` hook of a module's procedure table: `unallocProcedure`, pl-proc.c) are NOT PORTED:
-# MEMORY: all three only return heap blocks upstream's `unallocModule` frees, and the garbage collector owns them here (the destroyed
-# module keeps its record, see `unallocModule`; `unallocProcedure` has no counterpart: a procedure is a record the GC reclaims). Second thread:
+# LEFTROWS16: `unallocList` (frees the cells of `m->supers`) and `unallocProcedureSymbol` (the `free_symbol` hook of a module's procedure table: `unallocProcedure`, pl-proc.c) have no code here:
+# MEMORY: both only return heap blocks upstream's `unallocModule` frees, and the garbage collector owns them here (the destroyed
+# module keeps its record, see `unallocModule`; `unallocModule` does not call `unallocProcedure!`: the GC reclaims a procedure record). Second thread:
 # a thread that still holds the destroyed module reads its super list and procedures where C would read freed memory.
 # `pl_set_prolog_hook` (`set_prolog_hook/3`) is NOT PORTED either: the whole function, its entry in pl-ext.c, `Module.hook` and the hook call in
 # pl-comp.c (`assert_term`) are inside `#ifdef O_PROLOG_HOOK`, which nothing defines at the pin 18168e62 (`git grep O_PROLOG_HOOK`: only
@@ -1169,6 +1191,30 @@ function cleanupModules!(gd::PL_global_data{T}, ld::PL_local_data{T})::Nothing w
             empty_module(gd, ld, m)
         end
     end
+    return nothing
+end
+
+# TAIL1: `unallocList` and `unallocProcedureSymbol` (both counted as left out in the LEFTROWS16 paragraph above) are written here, standalone:
+# `unallocModule` does not call them (the destroyed module keeps its record, supers and procedures, see there).
+# PORT: pl-modul.c unallocList
+# DIVERGES: `m->supers` is a `Vector{Int}` of super module indices, not a list of cells: freeing the cells (`freeHeap` of each, the heap is Julia's)
+# is emptying the vector, so the list is no longer readable through `c` afterwards, as upstream's cells are no longer readable.
+"Free the cells of the super list `c`, leaving it empty (pl-modul.c `unallocList`)."
+function unallocList(c::Vector{Int})::Nothing
+    empty!(c)                                           # for(; c; c=n) { n = c->next; freeHeap(c, sizeof(*c)); }
+    return nothing
+end
+
+# PORT: pl-modul.c unallocProcedureSymbol
+# DIVERGES: the kernel's procedure table is a `Dict` with no `free_symbol` field: the hook is a function of the database, the key
+# (`name`, a functor; upstream's `table_key_t`) and the procedure (upstream's `table_value_t`); no debug message. It needs
+# `unallocProcedure!` (pl-proc.c): it comes with stack S09, merged in another lane; still without
+# code here (checked at cdef44bd6).
+"The `free_symbol` hook of a module's procedure table: release the procedure `proc` (pl-modul.c `unallocProcedureSymbol`)."
+function unallocProcedureSymbol(
+    gd::PL_global_data{T}, name, proc::Procedure{T}
+)::Nothing where {T}
+    unallocProcedure!(gd, proc)                         # unallocProcedure(val2ptr(value))
     return nothing
 end
 
@@ -1346,18 +1392,24 @@ end
 # PORT: pl-util.c text_summary as _text_summary
 # (pl-util.c:63 at the pin 18168e62; pl-util.c is this file's second UPSTREAM header: its other rows are in src/pl-proc.jl)
 # DIVERGES: the result is a Julia `String` of `s`'s characters (upstream returns a `BUF_STACK` buffer of UTF-8, `s` itself when it
-# is ISO-Latin-1 ASCII; here a fresh `String` either way); the quoting argument `q` (`string_summary`'s `"`) is not written (the caller
-# `string_summary` is not ported: the kernel's strings are not summarised); `maxlen` is an `Int`, upstream's is unsigned (so a
-# `maxlen` below 6 would wrap there; the callers pass 30, 50 and 100). MEMORY: a fresh `String` per call, upstream's buffer is
+# is ISO-Latin-1 ASCII; here a fresh `String` either way); the quoting argument `q` is a `Char` or `nothing` (upstream's `char`, 0 for
+# none; `string_summary` passes `"`); `maxlen` is an `Int`, upstream's is unsigned (so a `maxlen` below 6 would wrap there; the
+# callers pass 30, 50 and 100). MEMORY: a fresh `String` per call, upstream's buffer is
 # reused by the next call; a second thread has its own and no GC moves it.
-"`s` itself when it is ASCII and shorter than `maxlen`; else its first characters, `...` and its last three (pl-util.c)."
-function _text_summary(s::AbstractString, maxlen::Int)::String
+"`s` itself when it is ASCII and shorter than `maxlen` (and `q` is none); else `q`, its first characters, `...`, its last three and `q` (pl-util.c)."
+function _text_summary(
+    s::AbstractString, maxlen::Int, q::Union{Char, Nothing}=nothing
+)::String
     chars = collect(s)
     n = length(chars)
-    if n < maxlen && all(c -> UInt32(c) < 0x80, chars)
+    if n < maxlen && q === nothing && all(c -> UInt32(c) < 0x80, chars)
         return String(chars)
     end
     io = IOBuffer()
+    if q !== nothing
+        maxlen -= 2                                     # if ( q ) { maxlen -= 2;
+        print(io, q)                                    #            addBuffer(b, q, char); }
+    end
     i = 0
     while i < n
         print(io, chars[i + 1])
@@ -1368,6 +1420,7 @@ function _text_summary(s::AbstractString, maxlen::Int)::String
         end
         i += 1
     end
+    q === nothing || print(io, q)                       # if ( q ) addBuffer(b, q, char)
     return String(take!(io))
 end
 
@@ -1380,6 +1433,16 @@ end
 function atom_summary(name::T, maxlen::Int)::String where {T}
     is_blob(name) && return "<blob>"                    # !get_atom_text(): `if ( isNil(name) ) return "[]"; return "<blob>"`
     return _text_summary(sym_text(name), maxlen)        # `[]` has the text "[]": the same answer as upstream's isNil branch
+end
+
+# PORT: pl-util.c string_summary
+# (pl-util.c:120 at the pin 18168e62)
+# DIVERGES: the string is a term `str` (upstream's `word string` of a string): `nothing` where upstream returns NULL (`get_string_text()`
+# fails: it is not a string); the result is a `String` (upstream's `const char *` into a `BUF_STACK` buffer). MEMORY: as `_text_summary`.
+"The text of the string `str` quoted with `\"` for a message, at most about `maxlen` characters; `nothing` when it is no string (pl-util.c)."
+function string_summary(str::T, maxlen::Int)::Union{Nothing, String} where {T}
+    isString(str) || return nothing                     # !get_string_text(string, &txt)
+    return _text_summary(string_value(str), maxlen, '"')
 end
 
 # PORT: pl-modul.c declareModule
@@ -1500,8 +1563,9 @@ function pl_declare_module6_va(
 end
 
 # ORIGINAL (MOD1; D-0149 MQ3): the kernel's own count of the bytes a module's clauses take, for
-# `'$module_property'(M, program_size(S))` — upstream's `m->code_size`, which the kernel does not keep
-# (assert and retract are the hot path, bench H1). A clause is its code words and its header (`sizeofClause`)
+# `'$module_property'(M, program_size(S))` — upstream's `m->code_size`, which the kernel does not
+# maintain (`'\$vm_assert'/3` alone adds to it, see `module_t`; assert and retract are the hot
+# path, bench H1). A clause is its code words and its header (`sizeofClause`)
 # and its clause reference (`SIZEOF_CREF_CLAUSE`), 8 bytes a word, as `compileClause` counts a clause
 # (pl-comp.c:2192-2202); the predicates are the module's own and not foreign; a clause that is erased no longer
 # counts, as upstream subtracts its size when it is retracted (pl-proc.c:1691), not when it is collected.
@@ -1533,7 +1597,7 @@ function sizeof_module(m::module_t{T})::Int where {T}
     return module_code_size(m) + 16 * length(m.procedures)
 end
 
-# PORT: pl-modul.c module_property as pl_module_property2_va
+# PORT: pl-modul.c $module_property as pl_module_property2_va
 # (PRED_IMPL("$module_property", 2, module_property, 0))
 # DIVERGES: `size(_)` and `program_size(_)` answer the kernel's own count (`sizeof_module`,
 # `module_code_size`), not upstream's, which depends on the machine (D-0149 MQ3); `exports(L)` lists the

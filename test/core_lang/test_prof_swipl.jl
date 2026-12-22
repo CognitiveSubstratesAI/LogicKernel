@@ -416,6 +416,27 @@ end
     @test ld.profile.current == 0 && _nc(ld, 1) == (1, 1, 0, 1)
 end
 
+@testset "PROF: a profiled call takes no module reference and freeing the tree releases none (prof_release_def, pl-prof.c:1345; profCall's acquireModulePtr, :1731)" begin
+    # upstream: profCall acquires `def->module` (`acquireModulePtr`, a count only for a TEMPORARY module) and the node's type `release` entry,
+    # `prof_release_def` (= `releaseModule(def->module)`), gives it back when the node is freed. Here neither exists (file-wide DIVERGES 5, 6 of src/pl-prof.jl):
+    # the count of the temporary module stays where it was at every step. The expected values are hand-derived from those C lines (swipl does not show the count).
+    gd, ld, pf, pg = _pf_env(_TL, LK.PROFC_TRUE)
+    m = gd.modules[pf.module_]
+    @test (m.flags & LK.M_DESTROYED) == 0
+    m.class = _tls(_TL, "temporary")
+    r0 = m.references
+    @test LK.profCall(ld, pf) == 1 && LK.profCall(ld, pg) == 2         # a node each (pf and pg are in one module)
+    @test ld.profile.nodes == 2
+    @test m.references == r0                                           # upstream: r0 + 2
+    LK.freeProfileData(ld)                                             # upstream: each node's release entry gives its reference back
+    @test ld.profile.nodes == 0
+    @test m.references == r0
+    # the control: a module that is not temporary has no count either way
+    m.class = _tls(_TL, "user")
+    @test LK.profCall(ld, pf) != 0 && ld.profile.nodes == 1
+    @test m.references == r0
+end
+
 @testset "PROF: lookback walks the parent chain; profSetHandle" begin
     gd, ld, pf, pg = _pf_env(_TL, LK.PROFC_TRUE)
     @test LK.profCall(ld, pf) == 1 && LK.profCall(ld, pg) == 2 && LK.profCall(ld, pf) == 3

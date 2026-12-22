@@ -1029,8 +1029,8 @@ end
 # saw, so upstream's `p >= ch->mark.globaltop` (at or above the first free cell then) is
 # `p > ch.mark.globaltop`; a mark's `trailtop` is the trail's length then, so the entries above it
 # are `trailtop+1:length(ld.trail)`. THE MARK (representation question, answered AS IS): upstream's
-# MARK_MASK, bit 5 of the assigned cell's word — free in every word here (src/pl-prims.jl, "THE
-# BITS"; `isRef`/`isAttVar`/`isTermW` read the tag bits 0-2, `unRef`/`valPtr` the payload from bit 7),
+# MARK_MASK, bit 6 of the assigned cell's word — free in every word here (src/pl-prims.jl, "THE
+# BITS"; `isRef`/`isAttVar`/`isTermW` read the tag bits 0-2, `unRef`/`valPtr` the payload from bit 8),
 # and `TrailAssignment!` asserts it clear, which `scan_trail(ld, ch, false)` restores before the
 # predicate returns, as upstream's. No side set.
 

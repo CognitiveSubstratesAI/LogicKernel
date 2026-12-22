@@ -71,6 +71,16 @@ _lint_names(vs) = Set(first(split(v, ": ")) for v in vs)
         @test isempty(r.violations)
     end
 
+    @testset "LogicKernel: the quasi-quotation handle table is state the lint reports without its allowlist entries" begin
+        qq = ("LogicKernel._QQ_LIVE", "LogicKernel._QQ_LOCK", "LogicKernel._QQ_NEXT")
+        kept = Tuple(p for p in LINT_ALLOWLIST if !(first(p) in qq))
+        @test length(kept) == length(LINT_ALLOWLIST) - 3        # the entries exist
+        r = lint_globals(LogicKernel; allow=kept)
+        got = _lint_names(r.violations)
+        @test all(n -> n in got, qq)                            # without them each is reported
+        @test isempty(setdiff(got, Set(qq)))                    # and nothing else is
+    end
+
     @testset "fixture: reports exactly the planted violations" begin
         r = lint_globals(
             LintFixture; allow=("LintFixture.ALLOWED" => "fixture: allowlist works",)

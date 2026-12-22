@@ -2,6 +2,7 @@
 # UPSTREAM: swipl-devel src/os/SWI-Stream.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/os/pl-file.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/os/pl-utf8.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/os/pl-locale.h @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -21,9 +22,9 @@
 # the function sets, and `handle` their record, where upstream holds function pointers and a
 # `void *`; the open set (`Sfilterfunctions`, STREAMX) takes its callbacks from an `AbstractSfilter` in `filter`, and
 # `Sset_filter` links a filter to the stream it filters (`upstream`, `downstream`). No code yet: locks and threads,
-# timeouts (the field `timeout` exists since STREAM2, for `Sset_timeout`; no code waits on it), `tee`,
+# `tee`,
 # locales, ENC_ANSI (refused where a stream would use it; the UTF-16 and
-# ENC_WCHAR codecs are ported, and open/4 accepts them), the EINTR and timeout call sites of `Sset_exception` (the kernel has no signals; the recorded exception itself is ported), the close hooks' one user (pl-file.c's `freeStream`, the one
+# ENC_WCHAR codecs are ported, and open/4 accepts them), the EINTR call sites of `Sset_exception` (the kernel has no signals; the recorded exception itself is ported), the close hooks' one user (pl-file.c's `freeStream`, the one
 # hook upstream registers, is called by the kernel's closers instead: src/os/pl-file.jl; `Sclosehook` and `run_close_hooks` are ported). Formatted output (`Svfprintf`, `Sfprintf` and the other
 # functions of pl-stream.c's PRINTF section) is ported as of STREAM2-F, over a typed argument vector (`SvaArg`). Since R2's S1: the stream's `context` (an index into the
 # database's table of the streams Prolog knows, 0: none) and `erased` (closed while a reference is
@@ -366,10 +367,24 @@ abstract type AbstractStreamException end
 "The closure of a stream's close hook (`IOSTREAM.closure`): a caller's struct, handed to `close_hook` when the stream closes."
 abstract type AbstractCloseClosure end
 
+# PORT: pl-locale.h PL_locale as PL_locale
+# DIVERGES: a locale is its three strings (upstream's has more fields and a reference count). `grouping` is
+# upstream's `char*`: the group sizes, ended by 0 (`CHAR_MAX`: no more groups), `nothing` for NULL. It is the
+# snapshot of a locale object (`PL_locale_rec`, src/pl-global.jl, defined after the stream and parametric) that a
+# stream holds: upstream's stream shares the object, so `setlocale/3`'s `update_locale` of the default locale
+# does not reach a stream made before it (path to close: make `PL_locale_rec` non-parametric and define it
+# before `IOSTREAM`). The row of test/core_text/test_locale_stream_swipl.* pins the difference.
+"The part of a `PL_locale` that format/2 reads: decimal point, thousands separator, grouping (pl-locale.h)."
+struct PL_locale
+    decimal_point::Union{Nothing, String}
+    thousands_sep::Union{Nothing, String}
+    grouping::Union{Nothing, Vector{Int}}
+end
+
 # PORT: SWI-Stream.h io_stream as IOSTREAM
 # DIVERGES: see the file's header — the buffer pointers are indices into `mem`, `functions` names a
 # function set (`filter` holds the callbacks of `Sfilterfunctions`, where upstream's `functions` and `handle` are
-# the pointer table and the context); the fields of the parts not ported are absent (`timeout`, `tee`). `context` is upstream's `void
+# the pointer table and the context); the struct holds fields for the parts that have code. `context` is upstream's `void
 # *context` (pl-file.c's `stream_context`): an index into the database's stream table
 # (`PL_global_data.stream_table`) instead of a pointer to a record, 0 for NULL.
 # DIVERGES (S13AY): `ld` is the engine that registered the stream (`getStreamContext`), `nothing` for none: the close hook of
@@ -399,7 +414,7 @@ mutable struct IOSTREAM
     context::Int                        # the stream's entry in the database's stream table (0: none)
     erased::Bool                        # closed while a reference is held
     wrapped::Union{Nothing, wrappedIO}  # what wrapIO() replaced the read of (pl-file.c: `handle` is the wrappedIO)
-    timeout::Int                        # timeout (milliseconds) for read operations (-1: none); read by no code yet
+    timeout::Int                        # timeout (milliseconds) for read operations (-1: none): set by Sset_timeout, waited on by S__wait
     upstream::Union{Nothing, IOSTREAM}  # stream providing our input (the filter on this stream; SWI-Stream.h)
     downstream::Union{Nothing, IOSTREAM}  # stream providing our output (the stream this filter filters)
     tty_size::Int32                     # the console's size, `(cols<<16) + rows` (`Ssetttysize`)
@@ -410,12 +425,13 @@ mutable struct IOSTREAM
     exception::Union{Nothing, Base.RefValue{AbstractStreamException}}  # the recorded exception (`Sset_exception`)
     locks::Int                          # lock count (`S__lock`)
     ld::Union{Nothing, AbstractLocalData}  # the engine that registered the stream (`getStreamContext`), for the close hook `freeStream`
+    locale::Union{Nothing, PL_locale}   # the stream's locale (`s->locale`; `nothing`: NULL), a snapshot, see PL_locale
     IOSTREAM() = new(
         UInt8[], 0, 0, 0, 0, EOF, 0, 0, UInt32(0), IOPOS(), nothing, nothing,
         Smemfunctions,
         ENC_UNKNOWN, 0, SIO_NL_POSIX, 0, nothing, S_UATOMS_ACCEPT, 0, false, nothing,
         -1, nothing, nothing, Int32(0), nothing, nothing, nothing, -1, nothing, 0,
-        nothing
+        nothing, nothing
     )
 end
 
@@ -568,6 +584,16 @@ function Ssetbuffer(s::IOSTREAM, buffer::Union{Nothing, Vector{UInt8}}, size::In
     return nothing
 end
 
+# PORT: pl-stream.c Ssetlocale
+# DIVERGES: the locale is the snapshot `PL_locale` (see there), not a reference-counted object, so there is no
+# `acquireLocale`/`releaseLocale`; the old locale is the return value (upstream's `old` out argument).
+"Make `new` the locale of `s` (`nothing`: none); the old locale of `s` (pl-stream.c)."
+function Ssetlocale(s::IOSTREAM, new::Union{Nothing, PL_locale})::Union{Nothing, PL_locale}
+    old = s.locale
+    s.locale = new
+    return old
+end
+
 # PORT: pl-stream.c Ssetenc
 # DIVERGES: only a filter's function set has a `control` function (SIO_SETENCODING, `S_control`) and the old encoding is
 # not returned (`old` is NULL at the one caller).
@@ -601,6 +627,68 @@ function S__removebuf(s::IOSTREAM)::Int
     return 0
 end
 
+# ── the read and write timeout (pl-stream.c TIMEOUT) ────────────────────────────────────────────
+
+# `POLLOUT` (<poll.h>, Linux). `_PollFd` and `_POLLIN` are the kernel's one copy (src/pl-fli.jl), used at run time only:
+# this file loads before it, so the `ccall` signature takes a `Ptr{Cvoid}`.
+const _POLLOUT = Cshort(0x0004)
+
+# PORT: pl-stream.c S__wait
+# DIVERGES: the descriptor is the Julia IO's where upstream's is `Sfileno(s)`. Bytes Julia already holds for the IO are
+# data available (they are no longer in the descriptor), and a terminal or a pipe that Julia has closed answers "ready",
+# its read giving the end of file. A buffer stream (`Sopen_buffer`) does not wait: upstream's `memset` leaves its
+# `fileno` 0, so upstream polls descriptor 0. No OS signal handler is installed (pl-setup.c `prepareSignal!`), so an
+# EINTR carries no Prolog signal: the poll is made again, with neither `PL_handle_signals` nor `Sset_exception`.
+# The call is `gc_safe` (it blocks and runs no Julia code): the other threads' garbage collector does not wait for it.
+"Wait at most `s.timeout` milliseconds until `s` can be read (or written): 0, or -1 with `s`'s error set (pl-stream.c)."
+function S__wait(s::IOSTREAM)::Int
+    s.functions == Sbufferfunctions && return 0
+    h = s.handle
+    if h isa IOSTREAM && s.functions == Sstderrfunctions
+        h = h.handle
+    end
+    fdnum = Cint(-1)
+    jio::Union{Nothing, Sjulia_io} = nothing
+    if h isa Sjulia_io
+        io = h.io
+        if !(io isa IOBuffer)
+            isopen(io) || return 0
+            (s.flags & SIO_INPUT) != 0 && bytesavailable(io) > 0 && return 0
+            rawfd::RawFD = io isa IOStream ? Base.fd(io) : Base._fd(io)
+            fdnum = Base.cconvert(Cint, rawfd)
+            fdnum < 0 && return 0               # the pipe is closing: the read answers
+            jio = h
+        end
+    else
+        fdnum = Cint(Sfileno(s))
+    end
+
+    if fdnum < 0                                # INVALID_SOCKET
+        Sseterr(s, SIO_FERR, "not a socket")    # errno = EPERM
+        return -1
+    end
+
+    events = (s.flags & SIO_INPUT) != 0 ? _POLLIN : _POLLOUT
+    fds = [_PollFd(fdnum, events, Cshort(0))]
+    rc = Cint(0)
+    while true
+        rc = GC.@preserve fds @ccall gc_safe = true poll(
+            pointer(fds)::Ptr{Cvoid}, 1::Culong, Cint(s.timeout)::Cint
+        )::Cint
+        (rc < 0 && Base.Libc.errno() == Base.Libc.EINTR) || break
+    end
+
+    if rc == 0
+        # Julia's event loop may have taken the bytes from the descriptor during the wait
+        jio !== nothing && (s.flags & SIO_INPUT) != 0 && bytesavailable(jio.io) > 0 &&
+            return 0
+        Sseterr(s, SIO_TIMEOUT | SIO_FERR, nothing)
+        return -1
+    end
+
+    return 0                                    # ok, data available
+end
+
 # PORT: pl-stream.c S__flushbuf
 "Write out `s`'s buffer: the bytes written, or -1 on error (pl-stream.c)."
 function S__flushbuf(s::IOSTREAM)::Int
@@ -609,6 +697,8 @@ function S__flushbuf(s::IOSTREAM)::Int
     to = s.bufp
     while from < to
         size = to - from
+        s.flags &= ~SIO_TIMEOUT
+        s.timeout >= 0 && S__wait(s) < 0 && break               # goto partial
         n = S_write(s, s.mem, from, size)
         if n > 0                            # wrote some
             from += n
@@ -661,7 +751,7 @@ function S__flushbufc(c::Int, s::IOSTREAM)::Int
 end
 
 # PORT: pl-stream.c S__fillbuf
-# DIVERGES: no timeouts (`S__wait`), no signal handling on EINTR.
+# DIVERGES: no signal handling on EINTR.
 "Refill `s`'s buffer and return its first byte, or -1 at end of file or on error (pl-stream.c)."
 function S__fillbuf(s::IOSTREAM)::Int
     s.magic != SIO_MAGIC && return -1
@@ -672,6 +762,11 @@ function S__fillbuf(s::IOSTREAM)::Int
             s.flags |= SIO_FEOF2
         end
         return -1
+    end
+    s.flags &= ~SIO_TIMEOUT
+    if s.timeout >= 0 && s.downstream === nothing
+        rc = S__wait(s)
+        rc < 0 && return rc
     end
     if (s.flags & SIO_NBUF) != 0
         chr = UInt8[0x00]
@@ -1386,8 +1481,7 @@ end
 # ── creating and closing ────────────────────────────────────────────────────────────────────────
 
 # PORT: pl-stream.c Snew
-# DIVERGES: a text stream's encoding is UTF-8 (`initEncoding`: no locale); no mutex, no file
-# number, no locale.
+# DIVERGES: no mutex, no file number; no `initStreamLocale` (it needs the engine: the stream's creators with an engine at hand call it, src/os/pl-locale.jl).
 "A new stream over `handle` with `functions`, its flags `flags` (pl-stream.c)."
 function Snew(
     handle::Union{Nothing, memfile, IOSTREAM, Sjulia_io}, flags::UInt32,
@@ -1400,8 +1494,31 @@ function Snew(
     s.handle = handle
     s.functions = functions
     s.posbuf.lineno = 1
-    s.encoding = (flags & SIO_TEXT) != 0 ? ENC_UTF8 : ENC_OCTET
+    if (flags & SIO_TEXT) != 0
+        s.encoding = initEncoding()
+        s.unicode_atoms = initUnicodeAtoms()
+    else
+        s.encoding = ENC_OCTET
+    end
     (flags & SIO_RECORDPOS) != 0 && (s.position = s.posbuf)
+    return s
+end
+
+# A further method of `Snew` (the marker is on the first). DIVERGES: the engine `ld` is an
+# argument, where upstream's `initEncoding`/`initUnicodeAtoms` take `LD` from the thread: a
+# database's first engine sits in no task's slot. Typed by the supertype (this file is
+# before `PL_local_data`), as the stream's registered local data is.
+"`Snew` for the engine `ld`: a text stream takes `ld`'s encoding and `unicode_atoms` flag."
+function Snew(
+    ld::AbstractLocalData, handle::Union{Nothing, memfile, IOSTREAM, Sjulia_io},
+    flags::UInt32, functions::IOFUNCTIONS
+)::IOSTREAM
+    s = Snew(handle, flags, functions)
+    if (flags & SIO_TEXT) != 0
+        e = ld::PL_local_data
+        s.encoding = initEncoding(e)
+        s.unicode_atoms = initUnicodeAtoms(e)
+    end
     return s
 end
 
@@ -1424,8 +1541,10 @@ end
 # PORT: pl-stream.c run_close_hooks
 # DIVERGES: a hook is called through `Base.invokelatest` (the list holds functions of any type, a call of an element is a
 # dynamic dispatch the static analysis would report, upstream's is a call through a pointer); the stream's own hook
-# `close_hook` is called with its `closure` first and cleared, as upstream does (DIVERGES: `close_hook` and `closure` are held
-# behind a `Base.RefValue`, `closure` is an `AbstractCloseClosure`, a NULL closure is `nothing`).
+# `close_hook` is called with its `closure` first and cleared, as upstream does. A hook that registers another one does not see
+# its own registration run for the stream being closed (upstream conses at the head of the list, which the walk has passed):
+# the walk counts from the end of the vector, which a registration at its front does not move. (DIVERGES: `close_hook` and
+# `closure` are held behind a `Base.RefValue`, `closure` is an `AbstractCloseClosure`, a NULL closure is `nothing`).
 "Run the close hook of `s` and then every registered hook (pl-stream.c)."
 function run_close_hooks(s::IOSTREAM)::Nothing
     hook = s.close_hook
@@ -1434,8 +1553,10 @@ function run_close_hooks(s::IOSTREAM)::Nothing
         Base.invokelatest(hook[], c === nothing ? nothing : c[])
         s.close_hook = nothing
     end
-    for h in close_hooks
-        Base.invokelatest(h, s)
+    left = length(close_hooks)                  # for(p=close_hooks; p; p = p->next), counted from the list's end
+    while left > 0
+        Base.invokelatest(close_hooks[end - left + 1], s)
+        left = min(left - 1, length(close_hooks))
     end
     return nothing
 end
@@ -1452,7 +1573,7 @@ function Snew(impl::AbstractSfilter, flags::UInt32, functions::IOFUNCTIONS)::IOS
 end
 
 # PORT: pl-stream.c Sset_filter
-# DIVERGES: `filter->timeout = parent->timeout` has no code here (the kernel has no timeouts); `unallocStream` frees nothing (Julia's
+# DIVERGES: `unallocStream` frees nothing (Julia's
 # GC owns the stream), `Srelease` only says whether it would have.
 """
 Link `filter` to `parent` in a pipeline, or unlink the one on `parent` if `filter` is `nothing`: 0, or -1 (pl-stream.c).
@@ -1468,6 +1589,7 @@ function Sset_filter(parent::IOSTREAM, filter::Union{Nothing, IOSTREAM})::Int
         @assert parent.upstream === nothing && filter.downstream === nothing
         parent.upstream = filter
         filter.downstream = parent
+        filter.timeout = parent.timeout
     else                                                        # clear filter
         f = parent.upstream
         if f !== nothing
@@ -1508,6 +1630,22 @@ function S__close(s::IOSTREAM, flags::Int)::Int
     s.message = nothing
     s.references == 0 || (s.erased = true)      # else unallocStream(): Julia's GC frees it
     return rval
+end
+
+# PORT: pl-stream.c STRYLOCK
+# DIVERGES: the `#else` arm of upstream's `O_PLMT` switch, `(true)`: a stream has no mutex here (see `S__lock`), so the lock is always taken.
+"Try to lock `s`: true when the lock is taken (pl-stream.c)."
+STRYLOCK(s::IOSTREAM)::Bool = true
+
+# ── close hooks (pl-stream.c) ───────────────────────────────────────────────────────────────────
+
+# PORT: pl-stream.c Scleanup
+# DIVERGES: the registered hooks only: the three standard streams are per local data here (`initIO`,
+# src/os/pl-file.jl) and are made again by it; no locale, no multibyte state, no mutex (header).
+"Forget the registered close hooks (pl-stream.c)."
+function Scleanup()::Nothing
+    empty!(close_hooks)
+    return nothing
 end
 
 # PORT: pl-stream.c Sclose
@@ -2163,6 +2301,23 @@ function Sopenmem(
     return s
 end
 
+# A further method of `Sopenmem` (the marker is on the first).
+# DIVERGES: the engine is an argument, as in `Snew`'s method with `ld`.
+"`Sopenmem` for the engine `ld`: a text stream takes its encoding and `unicode_atoms` flag."
+function Sopenmem(
+    ld::AbstractLocalData, bufp::Base.RefValue{Union{Nothing, Vector{UInt8}}},
+    sizep::Union{Nothing, Base.RefValue{Int}}, mode::String
+)::Union{Nothing, IOSTREAM}
+    s = Sopenmem(bufp, sizep, mode)
+    s === nothing && return nothing
+    if (s.flags & SIO_TEXT) != 0
+        e = ld::PL_local_data
+        s.encoding = initEncoding(e)
+        s.unicode_atoms = initUnicodeAtoms(e)
+    end
+    return s
+end
+
 # ── strings ─────────────────────────────────────────────────────────────────────────────────────
 
 # PORT: pl-stream.c Sread_string
@@ -2204,6 +2359,7 @@ function Sopen_string(buf::Vector{UInt8}, size::Int, mode::String)::Union{Nothin
     s.handle = s                                # for Sclose_string()
     s.functions = Sstringfunctions
     s.encoding = ENC_ISO_LATIN_1
+    s.unicode_atoms = initUnicodeAtoms()
     m = isempty(mode) ? ' ' : first(mode)
     if m == 'r'
         if size == -1
@@ -2222,10 +2378,23 @@ function Sopen_string(buf::Vector{UInt8}, size::Int, mode::String)::Union{Nothin
     return s
 end
 
+# A further method of `Sopen_string` (the marker is on the first).
+# DIVERGES: the engine is an argument, as in `Snew`'s method with `ld`.
+"`Sopen_string` for the engine `ld`: the stream takes `ld`'s `unicode_atoms` flag."
+function Sopen_string(
+    ld::AbstractLocalData, buf::Vector{UInt8}, size::Int, mode::String
+)::Union{Nothing, IOSTREAM}
+    s = Sopen_string(buf, size, mode)
+    s === nothing && return nothing
+    s.unicode_atoms = initUnicodeAtoms(ld::PL_local_data)
+    return s
+end
+
 # ── a Julia IO (ORIGINAL: in place of the OS file functions) ────────────────────────────────────
 
 # PORT: pl-stream.c Sread_file as Sread_julia_io
-# DIVERGES: from a Julia IO, where upstream reads a file descriptor. `open(2)` of a directory succeeds and `read(2)` of it fails (EISDIR); Julia's
+# DIVERGES: from a Julia IO, where upstream reads a file descriptor. A pipe or a terminal answers what it has once the
+# first byte is there, as `read(2)` does (the read timeout of `S__fillbuf` depends on it). `open(2)` of a directory succeeds and `read(2)` of it fails (EISDIR); Julia's
 # `read` of the same descriptor answers end of file, so a file IO on a directory answers -1 here, as the failing `read(2)` does.
 "Read up to `size` bytes of the IO into `buf` at `from`: the count, 0 at its end, -1 for a directory."
 function Sread_julia_io(h::Sjulia_io, buf::Vector{UInt8}, from::Int, size::Int)::Int
@@ -2234,6 +2403,7 @@ function Sread_julia_io(h::Sjulia_io, buf::Vector{UInt8}, from::Int, size::Int):
     while n < size && !eof(io)
         buf[from + n] = read(io, UInt8)
         n += 1
+        io isa Union{Base.PipeEndpoint, Base.TTY} && bytesavailable(io) == 0 && break
     end
     n == 0 && size > 0 && io isa IOStream && isopen(io) && isdir(stat(io)) && return -1
     return n

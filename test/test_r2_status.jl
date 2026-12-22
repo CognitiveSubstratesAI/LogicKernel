@@ -624,9 +624,14 @@ end
     # CI run 50964239568 (gate/s13vs a6d66587f) failed the floor of 71. The floor sits AT the measured count.
     # S13AS-S13AU (2026-12-22): 69 -> 59, MEASURED on kill3 (S13AU tree) with the same r2_collect (821 rows, 59 owned, 49 NO OWNER, 0 owner violations): the ten
     # `refusal:src/pl-zip.jl::` owner rows went with the refusals the zip ports replaced (docs/r2_owners.tsv, 10 rows dropped). The floor sits AT the measured count.
+    # QQREAD on the lineage (S13BQ): 59 -> 57, DERIVED, not measured: the two RD2 quasi-quotation refusal rows of docs/r2_owners.tsv
+    # went with the refusals the reader port replaced.
+    # 59 -> 58 (S13BO, stack s16): `'$cov_start'/1` is ported (the VM's Coverage hooks, src/pl-wam.jl), so its refusal row and owner line (docs/r2_owners.tsv,
+    # COV1) went. DERIVED 59 - 1, TO BE MEASURED with the generator's own r2_collect.
+    # MERGE S13DJ: both removals together, 59 - 2 - 1 = 56. DERIVED, TO BE MEASURED.
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
-        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 59
+        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 56
 end
 
 @testset "r2_status: the rendering (counts, per-file table, by-owner list, chart) from hand-built rows" begin

@@ -3,7 +3,7 @@
 # intermediate tables): src/pl-tabling.jl `unify_restraint`, `tbl_get_restraint_flag`, `set_restraint_action`, `set_restraint`,
 # `tbl_set_restraint_flag`, `generalise_answer_substitution`, `add_answer_count_restraint`, `add_radial_restraint`, `tbl_wl_tripwire`,
 # `tbl_pred_tripwire`, `tripwire_incomplete_subgoals`, `tripwire_scc_subgoals`, `droppable_table`, `children_of_component`,
-# `drop_intermediate_tables`, `sdg_collect`, `sdg_count_edges`, `sdg_unify_table`, `pl_tbl_sdg3_va`, `_tbl_get_thread_id_ex`,
+# `drop_intermediate_tables`, `sdg_collect`, `sdg_count_edges`, `sdg_unify_table`, `pl_tbl_sdg3_va`,
 # `pl_tbl_incomplete3_va`; src/os/pl-prologflag.jl (the restraint flags in `set_prolog_flag_unlocked` and `unify_prolog_flag_value`).
 # Run ONCE, in CI (.github/workflows/mutation.yml; locally: tools/mutate.sh run). Format: tools/mutate_drive.py's (as TB0.py, PIN1.py): `id`,
 # Every `old` was counted EXACTLY once in its file at wip/tb8 fcca2417 by a python3 -I script (47 mutants then; counted again at the final text of wip/tb8m: 58 = 53 KILL + 1 DEFERRED + 4 EQUIVALENT, the T-series and N1-N11 added since; TB8-ROWS2 added R1-R11 and turned T9 into a KILL: 69 = 65 KILL + 4 EQUIVALENT + 0 DEFERRED, the `old` of R1-R11 counted exactly once in src/pl-tabling.jl at wip/tb8rows); TB8-S3's `old` was re-anchored (the `return PL_get_size_ex(ld, t)` line occurs twice).
@@ -24,6 +24,7 @@
 # TARGETS (audit D-0238): TG for every mutant; TS for the code of `set_prolog_flag/2` (`set_prolog_flag_unlocked`, the setters). NOT listed:
 #   test_tabling_state_swipl.jl (it reads the restraint STRUCT after initTabling!, never the flag setters or getters), test_prolog_flag_swipl.jl
 #   (no row sets or reads a `max_*` restraint flag), test_static_analysis.jl (the CI's static job).
+SH = "test/core_lang/test_shared_tables_swipl.jl"                    # st05 f3: the counters of another thread
 TG = "test/core_lang/test_tabling_sdg_swipl.jl"
 TS = "test/core_lang/test_set_flag_swipl.jl"
 TU = "test/core_lang/test_tabling_tbl_sdg_upstream_swipl.jl"          # upstream test_tbl_sdg.pl: rows sdg01-04, inc01-05, trw01-07 (+ 3 left to TH1)
@@ -36,7 +37,7 @@ WB = "test/core_lang/test_tabling_restraint_wb_swipl.jl"               # ours: r
 # or drops a table, so it is in no targets list.)
 TAB_MIN, TAB_WL, TAB_ANS, TAB_WFS, TAB_IDG = (f"test/core_lang/test_tabling_{n}_swipl.jl" for n in ("min", "worklist", "answers", "wfs", "idg"))
 TABLING = [TAB_MIN, TAB_WL, TAB_ANS, TAB_WFS, TAB_IDG]   # the evaluations that run get_answer_table / tbl_add_answer / table_complete_all
-TARGETS = [TG, TS, TU, TD, TA, TZ, WB, TR8] + TABLING          # every file a mutant lists
+TARGETS = [TG, TS, TU, TD, TA, TZ, WB, TR8, SH] + TABLING          # every file a mutant lists
 TAB = "src/pl-tabling.jl"
 RT = [TR8, TA, TU, TZ, TD, WB] + TABLING                   # the R-series (TB8-ROWS2): every file that runs a tabled goal
 PF = "src/os/pl-prologflag.jl"
@@ -145,8 +146,8 @@ MUTANTS = [
     # ── '$tbl_sdg'/3 outside an evaluation (pl-tabling.c:9667-9785) ──
     dict(id="TB8-D1 `$tbl_sdg` ignores a failed last unify (KILL TG tsg08: `'$tbl_sdg'(_, _, [_|_])` must fail, the pin is `no`)",
          file=TAB, targets=[TG],
-         old="    return PL_unify_nil(ld, tail) ? FTRUE : FFALSE\nend\n\n# ORIGINAL (TAB1 TB8): upstream's `PL_get_thread_id_ex",
-         new="    PL_unify_nil(ld, tail)\n\n    return FTRUE\nend\n\n# ORIGINAL (TAB1 TB8): upstream's `PL_get_thread_id_ex"),
+         old="    return PL_unify_nil(ld, tail) ? FTRUE : FFALSE\nend\n\n# PORT: pl-tabling.c $tbl_incomplete as",
+         new="    PL_unify_nil(ld, tail)\n\n    return FTRUE\nend\n\n# PORT: pl-tabling.c $tbl_incomplete as"),
     dict(id="TB8-D2 `$tbl_sdg` does not close the list of the components (KILL TG tsg03: `'$tbl_sdg'(a, _, _)` must fail; tsg06 `[_|_]` too)",
          file=TAB, targets=[TG],
          old="    PL_unify_nil(ld, tail) || return FFALSE\n\n    PL_put_term(ld, tail, A2)\n",
@@ -158,24 +159,24 @@ MUTANTS = [
     # ── '$tbl_incomplete'/3 and the thread argument (pl-tabling.c:9787-9820; PL_get_thread_id_ex) ──
     dict(id="TB8-I1 `$tbl_incomplete` does not check the thread argument (KILL TG tsi05 `foo`, tsi06 `2`, tsi03 `0`: existence_error(thread,X); tsi07 type_error(thread,f(x)))",
          file=TAB, targets=[TG],
-         old="    _tbl_get_thread_id_ex(ld, A1) || return FFALSE\n",
-         new="    nothing\n"),
+         old="    tid = PL_get_thread_id_ex(ld, A1)\n    tid === nothing && return FFALSE\n    PL_LOCK(gd, L_THREAD)\n",
+         new="    tid = 1\n    PL_LOCK(gd, L_THREAD)\n"),
     dict(id="TB8-I2 `$tbl_incomplete` unifies the tables count without the type error (KILL TG tsi14: type_error(integer,a) at the pin; tsi16 `1.0`)",
          file=TAB, targets=[TG],
          old='    return if (unify_int64_ex(ld, A2, tables, true) && unify_int64_ex(ld, A3, sccs, true))\n',
          new='    return if (unify_int64_ex(ld, A2, tables, false) && unify_int64_ex(ld, A3, sccs, true))\n'),
-    dict(id="TB8-I3 the thread number accepted is 0, not 1 (KILL TG tsi02: answers r(0,0) at the pin; tsi03 `0` raises existence_error(thread,0))",
-         file=TAB, targets=[TG],
-         old="        i == 1 && return true\n",
-         new="        i == 0 && return true\n"),
+    dict(id="TB8-I3 `$tbl_incomplete` reads the calling thread's counters for every thread (KILL SH st05 f3: the other thread has one table and one component, the caller none)",
+         file=TAB, targets=[SH],
+         old="            tables = Int(other.tabling.incomplete_tables)\n            sccs = Int(other.tabling.active_components)\n",
+         new="            tables = Int(ld.tabling.incomplete_tables)\n            sccs = Int(ld.tabling.active_components)\n"),
     dict(id="TB8-I4 the thread atom `main` is not accepted (KILL TG tsi01; tsi11, tsi18 too)",
-         file=TAB, targets=[TG],
-         old="        _tbl_is(T, a, :main) && return true\n\n",
-         new=""),
+         file="src/pl-thread.jl", targets=[TG],
+         old="        i = get(ts.thread_table, sym_key(a), 0)     # lookupHTable(threadTable, symbol)\n",
+         new="        i = 0\n"),
     dict(id="TB8-I5 a compound as the thread is an existence_error, not a type_error (KILL TG tsi07; tsi09 `1.0` and tsi10 `\"main\"` too)",
-         file=TAB, targets=[TG],
-         old="    return PL_error(ld, ERR_TYPE, mk_sym(T, :thread), t)\n",
-         new="    return PL_error(ld, ERR_EXISTENCE, mk_sym(T, :thread), t)\n"),
+         file="src/pl-thread.jl", targets=[TG],
+         old="        n = PL_get_integer(ld, t)\n        if n === nothing\n            warn && PL_type_error(ld, \"thread\", t)\n",
+         new="        n = PL_get_integer(ld, t)\n        if n === nothing\n            warn && PL_error(ld, ERR_EXISTENCE, mk_sym(T, :thread), t)\n"),
     # ── the T-series: run inside an evaluation of a tabled goal (kill rows of TU, TD, WB named per mutant; T8 EQUIVALENT, T9 DEFERRED) ──
     dict(id="TB8-T1 tbl_wl_tripwire swaps the wire and the action (KILL TU trw04: `tripwire(max_scc_subgoals, Trie)` is pinned, the mutant calls tripwire(error, max_scc_subgoals, _): its action `max_scc_subgoals` has no clause, the tripwire fails and the row reads `failed`; WB wb06 wb10 too)",
          file=TAB, targets=[TG, TU, WB],

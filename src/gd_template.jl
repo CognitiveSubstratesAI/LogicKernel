@@ -40,12 +40,18 @@ const GD_COPY_POLICY = (
     ld_table=:streams,
     statistics_errors=:reset,        # GD->statistics: this process's printed messages
     statistics_warnings=:reset,
+    clauses_cgc_count=:reset,        # GD->clauses: this process's clause GC runs (MISC3)
+    clauses_cgc_reclaimed=:reset,
+    clauses_cgc_time=:reset,
     paths_CWDdir=:reset              # pl-os.c:989, :1864-1866 at cbf4e189
 )
 
 "The start-up value of each `:reset` field of `GD_COPY_POLICY`, as `setupProlog` (src/pl-setup.jl) passes it to the constructor."
 # paths_CWDdir "" = none (src/pl-setup.jl `paths.CWDdir: none until the first PL_cwd`); the message counts 0
-const GD_COPY_RESET = (paths_CWDdir="", statistics_errors=0, statistics_warnings=0)
+const GD_COPY_RESET = (
+    paths_CWDdir="", statistics_errors=0, statistics_warnings=0, clauses_cgc_count=0,
+    clauses_cgc_reclaimed=0, clauses_cgc_time=0.0
+)
 
 # The copy of one stream table: empty, and the same shape. `x` is the template's field.
 function _copy_stream_free(x::AbstractVector)

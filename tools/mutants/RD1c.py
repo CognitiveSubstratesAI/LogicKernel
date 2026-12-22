@@ -145,7 +145,7 @@ MUTANTS = [
       "            if opt_blobs !== nothing && !atom_to_blob_mode_ex(ld, rd, opt_blobs::T)\n",
       "            if false && !atom_to_blob_mode_ex(ld, rd, opt_blobs::T)\n"),
     m("RD1-F12 the read data starts in blob(dead) mode (KILL rt317)",
-      "        :error,                                     # blobs (RD_BLOB_ERROR)\n",
-      "        :dead,                                      # blobs (RD_BLOB_ERROR)\n",
+      "        :error, 0,                                  # blobs (RD_BLOB_ERROR), blob_start\n",
+      "        :dead, 0,                                   # blobs (RD_BLOB_ERROR), blob_start\n",
       targets=TB),
 ]

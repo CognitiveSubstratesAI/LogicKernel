@@ -230,6 +230,31 @@ end
     ) && r == 1
 end
 
+@testset "putAtom / getBlob: the save and load hooks of a blob type (pl-qlf.c:2333, :894)" begin
+    gd, ld = _qs_db()
+    save(ld, w, fd) = (LK.Sputc(Int('Z'), fd); true)
+    loaded = Ref(UInt64(0))
+    stype = Ref{LK.PL_blob_t}()
+    load(ld, fd) =
+        (
+            c=LK.Qgetc(fd);
+            loaded[]=first(LK.lookupBlob(ld.atoms, UInt8[c % UInt8], 1, stype[]))
+        )
+    stype[] = LK.PL_blob_t(LK.PL_BLOB_UNIQUE, "qs_hooked", nothing, nothing, save, load)
+    w, _ = LK.lookupBlob(ld.atoms, UInt8[1, 2, 3], 3, stype[])
+    # XR_BLOB, the type (XR_BLOB_TYPE and its name, 9 bytes), then what the save hook wrote, not the bytes of the atom
+    r, bytes = _qs_run(st -> (LK.putAtom(ld, st, w); st.savedXRTableId))
+    @test bytes == vcat(UInt8[11, 12, 0x92], _qs_ascii("qs_hooked"), UInt8['Z']) && r == 1
+    z = _qs_word(ld, bytes)
+    @test z == loaded[] && z != w
+    # a save hook that fails with no pending exception: the stream is in error
+    bad(ld, w, fd) = false
+    btype = LK.PL_blob_t(LK.PL_BLOB_UNIQUE, "qs_badsave", nothing, nothing, bad, nothing)
+    b, _ = LK.lookupBlob(ld.atoms, UInt8[4], 1, btype)
+    flags, _ = _qs_run(st -> (LK.putAtom(ld, st, b); st.wicFd.flags))
+    @test (flags & LK.SIO_FERR) != 0
+end
+
 @testset "saveXRModule (pl-qlf.c:2592-2608): NULL is XR_NULL (no id), a module XR_MODULE and its name's entry, then a reference" begin
     gd, ld = _qs_db()
     m = LK.lookupModule(LK._query_gd(ld), LK.mk_sym(_R, :qmod))

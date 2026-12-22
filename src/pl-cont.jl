@@ -70,6 +70,17 @@ function env_functor(ld::PL_local_data{T}, slots::Int)::word where {T}
     )
 end
 
+# PORT: pl-cont.c cleanupCont
+# (swipl-devel 18168e629eab, src/pl-cont.c:629-632: `memset(fast_functors, 0, sizeof(fast_functors))`)
+# DIVERGES: `fast_functors`, the array of the functors of arity below `FAST_FUNCTORS` that `env_functor` caches (pl-cont.c:125-139), is
+# not kept here (`env_functor` above looks the functor up each time), so there is nothing to clear: the body is empty and the
+# function is the C one's place in `PL_cleanup`'s chain (pl-init.c:2055 calls it). Were a cache added to `env_functor`, this
+# function clears it.
+"Forget the functors `env_functor` cached (pl-cont.c); the kernel keeps no such array, so this does nothing."
+function cleanupCont()::Nothing
+    return nothing
+end
+
 # ORIGINAL (CONT1): the functor word `name/arity` of a pl-cont.c constant (`FUNCTOR_catch3`,
 # `FUNCTOR_call1`, …): upstream's generated table, here the functor table's lookup, as
 # `_when_functor` (src/pl-attvar.jl).
@@ -106,8 +117,8 @@ end
 # choice-point slot already holds `consInt` of the choice's position (C_IFTHENELSE, C_SOFTIF, …), so
 # `consInt(argFrame(fr, i))` is that word. The clause blob is not unregistered (no atom GC);
 # `ensureGlobalSpace` is a call to the stack's growth. `Sdprintf` is `_qlf_Sdprintf!` (the text is
-# collected on `ld.messages`); `clauseNo(cl, 0)` and `PL_backtrace(10,1)` are left to DBG1, so the
-# `shift_check` text names no clause number and prints no stack.
+# collected on `ld.messages`); since DBG1 the `shift_check` text names the clause number (`clauseNo(ld, cl, gen_t(0))`, upstream's
+# `clauseNo(cl, 0)`) and `PL_backtrace(10,1)` is `PL_backtrace_string(ld, 10, PL_BT_SAFE)`, its text collected after the line.
 """
     put_environment(gd, ld, env, fr, pc, for_copy) -> Bool
 
@@ -159,9 +170,13 @@ function put_environment(
                 if truePrologFlag(ld, PLFLAG_SHIFT_CHECK)
                     _qlf_Sdprintf!(
                         ld,
-                        "Shift: clause of $(_cont_predicate_name(gd, f.predicate::Definition{T})): " *
+                        "Shift: clause $(clauseNo(ld, cl, gen_t(0))) of " *
+                        "$(_cont_predicate_name(gd, f.predicate::Definition{T})): " *
                         "active choice-point in slot $i.  Stack:\n"
                     )
+                    # PL_backtrace(10,1) (flag 1 = PL_BT_SAFE): the text it writes to Serror, collected as the line above is
+                    bt = PL_backtrace_string(ld, 10, PL_BT_SAFE)
+                    bt === nothing || _qlf_Sdprintf!(ld, bt)
                 end
                 ld.gstack[p] = word(0)                          # *p++ = 0
             else

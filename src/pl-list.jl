@@ -348,6 +348,11 @@ function prolog_list_to_sort_list_cells(
     end
     len == 0 && return (SORT_NIL, nothing)
     len == 1 && !pair && isempty(argv) && !tlist && return (SORT_NOSORT, nothing)
+    # `if ( !hasGlobalSpace(len*3) ) ensureGlobalSpace(..)` (pl-list.c:482): the same first test
+    # is `ensureGlobalSpace`'s own. The room is the sorted list's cells (`put_sort_list_cells`),
+    # asked for before any position is taken, as a collection moves the cells.
+    ensureGlobalSpace(ld, 3 * len, ALLOW_GC, :sort_list) || # G1-GC safe point: sort_list
+        return (SORT_ERR, nothing)
     L = List_Record_cells(
         Vector{Int}(undef, len + 1), Vector{Int}(undef, len), Vector{Int}(undef, len)
     )

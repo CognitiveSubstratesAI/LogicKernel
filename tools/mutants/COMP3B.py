@@ -22,7 +22,7 @@
 #     (an operand 0 is I_CALLATM's "the clause's module": no clause of the test has one); the `wouldBindToDefinition` branch (the
 #     test's calls resolve to the procedure itself: PENDING a clause whose callee is found through a super module); the loop bounds
 #     `pc <= last` (the last instruction of a clause has no operand a mutant could skip).
-TARGETS = ["test/core_lang/test_comp3_swipl.jl", "test/db/test_boot_image_swipl.jl"]
+TARGETS = ["test/core_lang/test_comp3_swipl.jl", "test/core_lang/test_compv1_swipl.jl", "test/db/test_boot_image_swipl.jl"]   # vm_list and stepDynPC are the COMPV1 definitions
 C = "src/pl-comp.jl"
 MUTANTS = [
     # ── checkCodeTable ──
@@ -69,20 +69,20 @@ MUTANTS = [
          new="    for i in 1:(I_HIGHEST - 1)\n        merge_def[i] = nothing\n"),
     # ── vm_list, stepDynPC ──
     dict(id="COMP3-L1 vm_list prints the absolute position, not the offset from the start (KILL c04)", file=C,
-         old="        print(io, rpad(string(PC.pc - start.pc), 3), \" \", info.name, \"\\n\")\n",
-         new="        print(io, rpad(string(PC.pc), 3), \" \", info.name, \"\\n\")\n"),
+         old="        print(io, rpad(string(PC.pc - start.pc), 3), \" \", lowercase(String(ci.name)), \"\\n\")\n",
+         new="        print(io, rpad(string(PC.pc), 3), \" \", lowercase(String(ci.name)), \"\\n\")\n"),
     dict(id="COMP3-L2 vm_list pads the offset to four columns (KILL c04)", file=C,
-         old="        print(io, rpad(string(PC.pc - start.pc), 3), \" \", info.name, \"\\n\")\n",
-         new="        print(io, rpad(string(PC.pc - start.pc), 4), \" \", info.name, \"\\n\")\n"),
+         old="        print(io, rpad(string(PC.pc - start.pc), 3), \" \", lowercase(String(ci.name)), \"\\n\")\n",
+         new="        print(io, rpad(string(PC.pc - start.pc), 4), \" \", lowercase(String(ci.name)), \"\\n\")\n"),
     dict(id="COMP3-L3 vm_list lists the instruction AT `end_` too (KILL c04)", file=C,
-         old="    while end_ === nothing || PC.pc < end_.pc\n",
-         new="    while end_ === nothing || PC.pc <= end_.pc\n"),
+         old="    while end_ === nothing || PC.pc < end_.pc ",
+         new="    while end_ === nothing || PC.pc <= end_.pc "),
     dict(id="COMP3-L4 vm_list does not stop at I_EXITFACT (KILL c04)", file=C,
          old="            if op == I_EXIT || op == I_EXITFACT || op == I_EXITCATCH",
          new="            if op == I_EXIT || op == I_EXITCATCH"),
     dict(id="COMP3-S1 stepDynPC steps one word too far (KILL c04)", file=C,
-         old="    return Code{T}(PC.codes, PC.literals, PC.pc + info.arguments)\n",
-         new="    return Code{T}(PC.codes, PC.literals, PC.pc + info.arguments + 1)\n"),
+         old="    return Code{T}(PC.codes, PC.literals, pc)\nend\n\n# PORT: pl-comp.c vm_list\n",
+         new="    return Code{T}(PC.codes, PC.literals, pc + 1)\nend\n\n# PORT: pl-comp.c vm_list\n"),
     # ── wouldBindToDefinition ──
     dict(id="COMP3-D1 wouldBindToDefinition does not accept the same definition at once (KILL c06)", file=C,
          old="            def === to && return true                           # found it\n",

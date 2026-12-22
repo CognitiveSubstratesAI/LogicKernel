@@ -29,8 +29,9 @@
 # for ever), so `acquire_key`, `release_key`, `mark_new_key`, `register_chunk_keys`, `release_chunk_keys`, `markAtomsInTries`,
 # `freeZombieTrieChunks` and the global chunk list (`link_chunk`, `unlink_chunk`, `gprev`, `gnext`, CHUNK_ZOMBIE handling)
 # are not called (each is present as a refusal by name, at the end of this file): the chunk bookkeeping that stays (`used`, `live`, `free`, `nfree`, `sweep_at`, `bytes`) is what the free-list
-# discipline and the sizes the oracle observes (`stat_trie`) need. No write locking: `lock_children` and `unlock_children`
-# are no-ops (single-threaded, owner TH1); the TRIE_CONCURRENT flag is kept because it decides how nodes are allocated
+# discipline and the sizes the oracle observes (`stat_trie`) need. Write locking (IDG2): `lock_children` and `unlock_children`
+# take the stripe of the node from `gd.tries_stripes` (the stripes of the IDG sets, src/pl-idgset.jl `lock_set`) in a TRIE_CONCURRENT trie;
+# the TRIE_CONCURRENT flag also decides how nodes are allocated
 # (individually, no chunks: `trie_new/1` sets it) and whether a replaced block lingers (`trie.lingering`).
 # NOT PORTED (read at the pin 18168e62, LEFTROWS14c): `print_key` and `print_keys` are inside `#if 0 /* debugging help */` (:2124-2149:
 # nothing is compiled upstream); `release_chunk_keys`, `freeZombieTrieChunks` are the atom-GC half of the chunk life (above);
@@ -137,9 +138,7 @@ function trie_alloc_from_pool(
     pool = tr.alloc_pool
     pool === nothing && return true
     ld !== nothing && return alloc_from_pool(ld, pool, bytes)
-    pool.size + bytes <= pool.limit || return false
-    pool.size += bytes
-    return true
+    return pool_charge!(pool, bytes)
 end
 
 # PORT: pl-trie.c trie_create
@@ -154,8 +153,9 @@ function trie_create(::Type{T})::trie{T} where {T}
         nothing, UInt64(0), nothing, nothing, Int[],            # indirects, clause, clause_cref, chunks, lingering
         0, 0, nothing, 0, nothing, nothing, 0,                  # lookups, gen_call, worklist, variant, IDG, predicate, serial
         Union{Nothing, record{T}}[], Int[],                     # records, free_records
-        trie{T}[],                                              # registry (TB1: set to `gd.tries` by variant_table / get_answer_table)
-        nothing                                                 # alloc_pool
+        trie_table{trie{T}}(),                                  # registry (TB1: set to `gd.tries` by variant_table / get_answer_table)
+        nothing,                                                # alloc_pool
+        0, 0, 0                                                 # tid, stats_wait, stats_deadlock (TABWAIT1)
     )
 end
 
@@ -190,6 +190,19 @@ end
 
 # `tbl_release_node` (pl-tabling.c) is TB1's, src/pl-tabling.jl.
 
+# PORT: pl-trie.c release_trie_value
+# (pl-trie.c:2451-2461 at the pin: a `TRIE_LOCAL` trie goes to `release_local_trie`, one with a symbol is `PL_unregister_atom`ed,
+# any other is `trie_destroy`ed)
+# DIVERGES: the database is an argument (`trie_destroy` takes it). `TRIE_LOCAL` is set only by the threaded branch of pl-tabling.c (a
+# private answer trie owned by a thread-local symbol; the kernel has no such symbols and no atom-GC), so no trie here carries it and
+# `release_local_trie` has no caller: that branch is left out. `PL_unregister_atom` of the symbol does nothing (no atom reference
+# counts), so a trie with a symbol stays, as `release_value` has always done.
+"Release the reference of a variant table node to the answer trie `t`: a trie with a symbol stays, any other is destroyed (pl-trie.c `release_trie_value`)."
+function release_trie_value(gd::PL_global_data{T}, t::trie{T})::Nothing where {T}
+    t.symbol == 0 && trie_destroy(gd, t)                # symbol: PL_unregister_atom(symbol), no atom reference counts here
+    return nothing
+end
+
 # PORT: pl-trie.c release_value
 # DIVERGES: the trie is an argument (a record is a slot of `tr.records`, see `isRecord`); upstream unregisters an atom (no atom
 # reference counts here: nothing to do), erases a record (`erase_value!`) and releases the answer trie of a variant table node
@@ -199,8 +212,7 @@ function release_value(gd::PL_global_data{T}, tr::trie{T}, value::word)::Nothing
     if isRecord(value)
         erase_value!(tr, value)
     elseif isTriePtrValue(value)
-        t = valueTriePtr(tr.registry, value)
-        t.symbol == 0 && trie_destroy(gd, t)
+        release_trie_value(gd, valueTriePtr(tr.registry, value))
     end
     return nothing
 end
@@ -433,9 +445,11 @@ end
 # ---- CHILDREN (get_child, next_child!, is_leaf_trie_node) ----
 
 # PORT: pl-trie.c child_hash
-"The slot a block with `bits` index bits starts the search for `key` at, 0-based (pl-trie.c)."
+# (TAG1 C2, swipl-devel bb4ccf71: the key is shifted by `CELL_VAL_SHIFT` first. No divergence: a trie key is a kernel word built by
+# `consTagged`, an indirect key's value its handle number in the trie's table: no thread, memory or GC state is read.)
+"The slot a block with `bits` index bits starts the search for `key` at, 0-based (pl-trie.c): the key without its cell mask bits (`CELL_VAL_SHIFT`)."
 @inline child_hash(key::word, bits::Int)::Int =
-    Int((UInt64(key) * 0x9e3779b97f4a7c15) >> (64 - bits))
+    Int((UInt64(key >> CELL_VAL_SHIFT) * 0x9e3779b97f4a7c15) >> (64 - bits))
 
 # PORT: pl-trie.c block_size
 "The bytes upstream's block of `capacity` entries and `index_bits` index bits takes (pl-trie.c `block_size`)."
@@ -449,6 +463,13 @@ end
 "The bytes upstream's block `b` takes (pl-trie.c `sizeof_block`)."
 sizeof_block(b::trie_children_block)::Int = block_size(b.capacity, b.index_bits)
 
+# PORT: pl-trie.c block_index
+# (pl-trie.c:544-548 at the pin: `return (uint32_t*)&b->entries[b->capacity];`)
+# DIVERGES: the index is a vector of its own (see `trie_children_block`, audit D-0453 Q3), not the words after the entries: the
+# accessor returns that vector, whose slot `h + 1` is upstream's `index[h]`.
+"The open-addressing index of block `b` (pl-trie.c `block_index`): `1 << b.index_bits` slots, each an entry position or 0."
+@inline block_index(b::trie_children_block)::Vector{UInt32} = b.index
+
 # PORT: pl-trie.c block_find
 # DIVERGES: the position is 1-based and 0 stands for upstream's -1.
 "The position of the entry for `key` in `b`, or 0 (pl-trie.c)."
@@ -460,8 +481,9 @@ function block_find(b::trie_children_block, key::word)::Int
     else
         mask = (1 << b.index_bits) - 1
         h = child_hash(key, b.index_bits)
+        index = block_index(b)
         while true
-            pos = Int(b.index[h + 1])
+            pos = Int(index[h + 1])
             pos == 0 && break
             b.entries[pos].key == key && return pos
             h = (h + 1) & mask
@@ -619,10 +641,11 @@ end
 function index_entry(b::trie_children_block, pos::Int)::Nothing
     mask = (1 << b.index_bits) - 1
     h = child_hash(b.entries[pos].key, b.index_bits)
-    while b.index[h + 1] != 0
+    index = block_index(b)
+    while index[h + 1] != 0
         h = (h + 1) & mask
     end
-    b.index[h + 1] = UInt32(pos)
+    index[h + 1] = UInt32(pos)
     return nothing
 end
 
@@ -736,53 +759,63 @@ function replace_block(
 end
 
 # PORT: pl-trie.c compact_children
-# DIVERGES: no write lock.
+# DIVERGES: the children lock is taken only with `ld` (see `lock_children`); released on every path, an error of the pool included (try/finally).
 "Compact the children of node `nid` if many of them are deleted (pl-trie.c)."
 function compact_children(
     tr::trie{T}, nid::Int, ld::Union{Nothing, PL_local_data{T}}=nothing
 )::Nothing where {T}
-    c = tr.nodes[nid].children
-    if c != 0 && !is_single_child(c)
-        bid = children_block_id(c)
-        b = block_at(tr, bid)
-        if b.dead == b.count || b.dead * 2 > b.count
-            replace_block(tr, nid, bid, ld)
+    m = lock_children(ld, tr, nid)
+    try
+        c = tr.nodes[nid].children
+        if c != 0 && !is_single_child(c)
+            bid = children_block_id(c)
+            b = block_at(tr, bid)
+            if b.dead == b.count || b.dead * 2 > b.count
+                replace_block(tr, nid, bid, ld)
+            end
         end
+    finally
+        unlock_children(m)
     end
     return nothing
 end
 
 # PORT: pl-trie.c delete_child
-# DIVERGES: no write lock; nodes are ids.
+# DIVERGES: nodes are ids; the children lock is taken only with `ld` (see `lock_children`); released on every path (try/finally).
 "Delete `child` from its parent `pid`, compacting the block if `compact` and many are deleted; true if `pid` has no children left (pl-trie.c)."
 function delete_child(
     tr::trie{T}, pid::Int, child::Int, compact::Bool,
     ld::Union{Nothing, PL_local_data{T}}=nothing
 )::Bool where {T}
-    p = tr.nodes[pid]
-    c = p.children
+    m = lock_children(ld, tr, pid)
     empty = true
-    if c != 0
-        if is_single_child(c)
-            if single_child(c) == child
-                p.children = 0
+    try
+        p = tr.nodes[pid]
+        c = p.children
+        if c != 0
+            if is_single_child(c)
+                if single_child(c) == child
+                    p.children = 0
+                else
+                    empty = false
+                end
             else
-                empty = false
-            end
-        else
-            bid = children_block_id(c)
-            b = block_at(tr, bid)
-            key = tr.nodes[child].key
-            pos = block_find(b, key)
-            if pos > 0 && b.entries[pos].child == child
-                b.entries[pos] = trie_child(key, 0)
-                b.dead += 1
-            end
-            empty = (b.dead == b.count)
-            if compact && (empty || b.dead * 2 > b.count)
-                replace_block(tr, pid, bid, ld)
+                bid = children_block_id(c)
+                b = block_at(tr, bid)
+                key = tr.nodes[child].key
+                pos = block_find(b, key)
+                if pos > 0 && b.entries[pos].child == child
+                    b.entries[pos] = trie_child(key, 0)
+                    b.dead += 1
+                end
+                empty = (b.dead == b.count)
+                if compact && (empty || b.dead * 2 > b.count)
+                    replace_block(tr, pid, bid, ld)
+                end
             end
         end
+    finally
+        unlock_children(m)
     end
     return empty
 end
@@ -1084,7 +1117,7 @@ function prune_trie(
             p = tr.nodes[n].parent
             pc = tr.nodes[p].children
             choice = (pc != 0 && !is_single_child(pc))          # we are enumerating p
-            delete_child(tr, p, n, false)
+            delete_child(tr, p, n, false, ld)
             destroy_node(gd, tr, n)
             choice && break
             n = p
@@ -1113,20 +1146,30 @@ function prune_trie(
 end
 
 # PORT: pl-trie.c insert_child
-# DIVERGES: nodes are ids; no write lock; 0 where upstream's is NULL. The failure path (`destroy_node(trie, child)` after a failed
+# DIVERGES: nodes are ids; 0 where upstream's is NULL; the children lock is taken only with `ld` (see `lock_children`), released on every path
+# (try/finally; upstream's two `unlock_children(m)` sites :1568 and :1580). The failure path (`destroy_node(trie, child)` after a failed
 # `add_child`) takes the database from `ld`, which a failing pool charge implies (a trie without a pool never fails).
 "Insert a new child with key `key` under node `nid`; its id, or 0 when the pool cannot hold it (pl-trie.c)."
 function insert_child(
     tr::trie{T}, nid::Int, key::word, ld::Union{Nothing, PL_local_data{T}}=nothing
 )::Int where {T}
-    child = new_trie_node(tr, key, ld)
-    child == 0 && return 0
-    tr.nodes[child].parent = nid
-    if !add_child(tr, nid, child, ld)
-        ld === nothing || destroy_node(_query_gd(ld), tr, child)    # pl-trie.c:1575 (a failing pool charge implies `ld`)
-        child = 0
+    m = lock_children(ld, tr, nid)
+    try
+        if m !== nothing
+            c = get_child(tr, nid, key)                             # pl-trie.c:1566 inserted concurrently
+            c != 0 && return c
+        end
+        child = new_trie_node(tr, key, ld)
+        child == 0 && return 0
+        tr.nodes[child].parent = nid
+        if !add_child(tr, nid, child, ld)
+            ld === nothing || destroy_node(_query_gd(ld), tr, child)    # pl-trie.c:1575 (a failing pool charge implies `ld`)
+            child = 0
+        end
+        return child
+    finally
+        unlock_children(m)
     end
-    return child
 end
 
 # PORT: pl-trie.c follow_node
@@ -1166,14 +1209,59 @@ function destroy_indirect_table(tr::trie{T})::Nothing where {T}
     return nothing
 end
 
-# ORIGINAL: upstream's handle takes the `tagex` of the indirect it was created from (pl-indirect.c `create_indirect`: TAGEX_INDIRECT_FLOAT,
-# _INT or _STRING); the value is a term-interface value, whose kind says which.
-"The extended tag of the handle of the indirect value `v`: float, string, else integer (pl-indirect.c `create_indirect`)."
+# PORT: pl-indirect.c rehash_indirect_table
+# DIVERGES: the buckets are a Julia `Dict`, which grows by itself, so no lookup needs this; it builds the buckets (and the wildcard list) again from
+# `values`, in index order, as `intern_indirect` fills them, which is what upstream's function does with the chains it moves to the larger table.
+# Upstream's `TIGHT` test (more entries than the bucket count allows) is not made: there is no size to outgrow.
+"Build the buckets of `tab` again from its values (pl-indirect.c `rehash_indirect_table`)."
+function rehash_indirect_table(tab::indirect_table{T})::Nothing where {T}
+    empty!(tab.buckets)
+    empty!(tab.wild)
+    for i in eachindex(tab.values)
+        k = gnd_key(tab.values[i])
+        if k === nothing
+            push!(tab.wild, i)
+        else
+            push!(get!(() -> Int[], tab.buckets, k), i)
+        end
+    end
+    return nothing
+end
+
+# ORIGINAL: upstream's handle takes the `tagex` of the indirect it was created from (pl-indirect.c `create_indirect` af9e2e7e:321,
+# `consTagged(index, tagex(val))`: TAGEX_INDIRECT_FLOAT, _INT, _MPQ since bb4ccf71, or _STRING); the value is a term-interface value,
+# whose kind says which: a rational has the variant bit's kind, an integer past the tagged range the integer's. No second thread or
+# GC state is read: the answer is a function of `v` alone.
+"The extended tag of the handle of the indirect value `v`: float, string, rational, else integer (pl-indirect.c `create_indirect`)."
 function indirect_tagex(v::T)::word where {T}
     k = number_kind(v)
     k == NUM_FLOAT && return TAGEX_INDIRECT_FLOAT
+    k == NUM_RATIONAL && return TAGEX_INDIRECT_MPQ
     k == NUM_STRING && return TAGEX_INDIRECT_STRING
     return TAGEX_INDIRECT_INT
+end
+
+# PORT: pl-indirect.c create_indirect
+# DIVERGES: the slot `index` is made at the end of `tab.values` (it is the next one: see `reserve_indirect`) and holds the value
+# `v` itself (upstream copies the header and the data words); the result is the HANDLE, the index with the extended tag of
+# `v` (`indirect_tagex`; upstream: the `indirect *`, whose `handle` field holds it).
+"Make slot `index` of `tab` hold the indirect `v`; its handle (pl-indirect.c)."
+function create_indirect(tab::indirect_table{T}, index::Int, v::T)::word where {T}
+    @assert index == length(tab.values) + 1
+    push!(tab.values, v)
+    return consTagged(index, indirect_tagex(v))
+end
+
+# PORT: pl-indirect.c reserve_indirect
+# DIVERGES: no holes to search and no compare-and-swap: a slot is never freed (no reference counts; the table dies with its
+# trie), so the slot is always upstream's second case, the one past the highest (`tab->highest`); `no_hole_before`,
+# `highest` and `allocate_indirect_block` are not kept (the vector grows). The result is the handle (see `create_indirect`).
+# `allocate_indirect_block(tab, idx)` (pl-indirect.c:243-257, called at :296): under `tab->mutex`, when `tab->array.blocks[idx]` is
+# NULL, `PL_malloc`s a zeroed block of `1<<idx` slots (the table is a dynamic array of power-of-two blocks); here `push!` on
+# `tab.values` grows the one vector, so no block is made and no lock is taken (GAP-W2, result 2: inlined into the growth).
+"Reserve the next slot of `tab` for the indirect `v`; its handle (pl-indirect.c)."
+function reserve_indirect(tab::indirect_table{T}, v::T)::word where {T}
+    return create_indirect(tab, length(tab.values) + 1, v)
 end
 
 # PORT: pl-indirect.c intern_indirect
@@ -1199,14 +1287,14 @@ function intern_indirect(tab::indirect_table{T}, v::T, create::Bool)::word where
         end
     end
     create || return word(0)
-    push!(tab.values, v)
-    i = length(tab.values)
+    h = reserve_indirect(tab, v)                                # indirect *h = reserve_indirect(tab, val)
+    i = Int(valTagged(h))
     if k === nothing
         push!(tab.wild, i)
     else
         push!(get!(() -> Int[], tab.buckets, k), i)
     end
-    return consTagged(i, indirect_tagex(v))
+    return h
 end
 
 # PORT: pl-indirect.c extern_indirect
@@ -1226,6 +1314,14 @@ function extern_indirect_no_shift(tab::indirect_table{T}, w::word)::T where {T}
     return extern_indirect(tab, w)
 end
 
+# PORT: pl-indirect.c gsize_indirect
+# DIVERGES: the size is that of the VALUE the handle names (`_value_cells`, src/pl-prims.jl: the cells swipl lays the value out in,
+# its `wsizeofInd` plus the two guard cells), where upstream reads `wsizeofInd(h->header)` of the stored header; an `Int`.
+"The cells on the global stack the indirect the handle `w` names in `tab` takes: its size plus the two guards (pl-indirect.c)."
+function gsize_indirect(tab::indirect_table{T}, w::word)::Int where {T}
+    return _value_cells(tab.values[Int(valTagged(w))])
+end
+
 # PORT: pl-trie.c trie_intern_indirect
 # DIVERGES: the value `v` of the indirect (a term-interface value) replaces its word; no compare-and-swap.
 "The handle of the indirect `v` in `tr`'s table: made if `add`, else 0 when it is not there (pl-trie.c)."
@@ -1240,14 +1336,6 @@ function trie_intern_indirect(tr::trie{T}, v::T, add::Bool)::word where {T}
 end
 
 # ---- LOOKUP (trie_lookup_abstract, trie_lookup_flat, trie_insert_flat) ----
-
-# PORT: pl-trie.h size_abstract
-# DIVERGES: `size` is an `Int`; `typemax(Int)` stands for upstream's `(size_t)-1` (no limit).
-"The abstraction `trie_lookup_abstract` applies: below depth `from_depth` each term is limited to `size` compounds (pl-trie.h)."
-struct size_abstract
-    from_depth::Int                                             # start below depth
-    size::Int                                                   # limit each term to size
-end
 
 # ORIGINAL: upstream's `deRef(p)` on a location (pl-data.h), as pl-rec.jl `compile_term_to_heap` does it: a slot (`loc < 0`) holds
 # an atom, a compound, a value word or a reference; a cell that holds a numbered trie variable is a final word like an unbound
@@ -1667,12 +1755,6 @@ end
 
 # ---- THE TRIE BLOB (trie_symbol, symbol_trie, get_trie, trie_error) ----
 
-# PORT: pl-trie.c trie_blob
-# DIVERGES: no `release`, `write`, `save` or `load` slots (`PL_blob_t` has none): atom-GC does not exist here, so a trie lives
-# as long as `gd.tries` (`trie_destroy/1` empties it); the written form `<trie>(0x...)` is the term layer's blob form.
-"The blob type of a trie (pl-trie.c `trie_blob`): not unique (one atom per trie, made by `trie_symbol`), non-text, named `trie`."
-const trie_blob = PL_blob_t(PL_BLOB_NOCOPY, "trie")
-
 # PORT: pl-trie.c initTries
 # DIVERGES: two methods, as the database is made in two halves: this one, with the database's atom table, registers the blob
 # type, called by the database's constructor in pl-setup.c's order; the method with `gd` is the tail (the two procedures of
@@ -1717,7 +1799,7 @@ function trie_of_word(gd::PL_global_data{T}, w::word)::Union{Nothing, trie{T}} w
 end
 
 # The method of `write_trie_ref` that writes to the stream, as upstream does (pl-trie.c; the marker is on the text-returning
-# method below, which `save_trie` calls). NOT CALLED: `trie_blob` (`PL_blob_t`) has no `write` hook (see its note), `write` prints `<trie>(0x...)` itself. The `%p` of
+# method below, which `save_trie` calls). It is the body of the `write` slot of `trie_blob`. The `%p` of
 # upstream's trie pointer is the trie's number in `gd.tries` (`tr.serial`), printed in hex with `0x` as `%p` does; the database is an
 # argument; `aref` is the blob atom WORD; `flags` is unused, as upstream. `Sfprintf` is the port of pl-stream.c's (LEFTROWS14).
 "Write the trie blob `aref` as `<trie>(0x...)` to `s` (pl-trie.c `write_trie_ref`); true."
@@ -1735,11 +1817,7 @@ end
 "The atom (handle) of `tr`, created on first use (pl-trie.c)."
 function trie_symbol(gd::PL_global_data{T}, tr::trie{T})::word where {T}
     tr.symbol != 0 && return tr.symbol
-    if tr.serial == 0                       # TB1's `trie_serial!` registers a table's trie without a symbol first
-        push!(gd.tries, tr)
-        tr.serial = length(gd.tries)
-    end
-    bytes = _trie_bytes(tr.serial)
+    bytes = _trie_bytes(trie_serial!(gd, tr))   # a table's trie is registered without a symbol first (TB1)
     w, _ = lookupBlob(gd.atoms, bytes, length(bytes), trie_blob)
     tr.symbol = w
     return w
@@ -1819,7 +1897,9 @@ end
 # PORT: pl-trie.c isRecord
 # DIVERGES: upstream tells a record (a pointer) from an atom or a tagged integer by the low two bits of the word being 0 (an atom
 # and an integer have a nonzero tag there); a record is a slot of `tr.records` here and its word is `index << 2` (index >= 1), so the
-# same test holds. 0 is "no value" and is never asked.
+# same test holds. 0 is "no value" and is never asked. (swipl-devel af9e2e7e, bb4ccf71, tests `(w & 0x7) == 0 && !isAtom(w)`: its records are
+# 8-aligned pointers; this word is `index << 2`, so the 3-bit test would drop every odd slot. The atom, integer and pointer-integer words
+# keep a nonzero tag in the low two bits (TAG_ATOM 5, TAG_INTEGER 3 with either the storage or the variant bit above), so 0x3 stays right.)
 "Whether the node value word `w` is a record (pl-trie.c `isRecord`)."
 @inline isRecord(w::word)::Bool = (w & word(0x3)) == 0
 
@@ -2029,6 +2109,19 @@ end
 ukey_state(tr::trie{T}, p::Int) where {T} =
     ukey_state{T}(tr, p, false, Tuple{Int, Bool}[], Int[], Int[])
 
+# PORT: pl-trie.c destroy_ukey_state
+# (pl-trie.c:3046-3050 at the pin: `discardBuffer(&state->vars); aTop = aBase + state->a_offset;`)
+# DIVERGES: the state's variable vectors are emptied, and its own argument stack (upstream's is the engine's, cut back to the height
+# `init_ukey_state` saw: here it started empty, so empty is that height). The state is dropped to Julia's collector afterwards; this
+# makes it one that holds nothing, and a second call finds it so.
+"Discard what a `ukey_state` holds: the variables met and the argument stack (pl-trie.c `destroy_ukey_state`)."
+function destroy_ukey_state(st::ukey_state)::Nothing
+    empty!(st.vars)                                     # discardBuffer(&state->vars)
+    empty!(st.attrs)
+    empty!(st.astack)                                   # aTop = aBase + state->a_offset
+    return nothing
+end
+
 # PORT: pl-trie.c find_var
 # DIVERGES: the index is a position in `vars` (and `attrs`), grown with 0 (an unseen variable) up to it; returned as the index.
 "Make sure the numbered variable `index` (1..) of `st` has an entry (pl-trie.c `find_var`)."
@@ -2042,17 +2135,17 @@ end
 
 # PORT: pl-trie.c unify_key
 # DIVERGES: the argument stack is the state's (`astack`); a functor key allocates with `allocGlobalNoShift` and returns
-# GLOBAL_OVERFLOW when the stack limit is reached (the caller raises it: no `Undo` and no retry, the stacks grow on demand); a
+# GLOBAL_OVERFLOW past the modelled size (G1-D4; the callers `Undo`, make room and retry, as upstream's); a
 # variable cell is bound with `_bind_const!` (which trails below the mark bar); an attributed variable met where a functor key must
 # make a compound (`assignAttVar` of the new compound: the wakeup is registered), and the keys `TAGEX_TRIE_ATTVAR` and
 # `TAGEX_TRIE_ATTVAR_END` (upstream's O_TRIE_ATTVAR branches, TR3), are ported with the attvar made in place of `register_attvar(gp)`
-# `gTop += 3` (`allocGlobalCells!` and `register_attvar`; no `hasGlobalSpace(0)`: the stacks grow on demand, the limit is
+# `gTop += 3` (`allocGlobalCells!` and `register_attvar`; no `hasGlobalSpace(0)`: the stacks grow on demand, the room is
 # `allocGlobalNoShift`'s), the dereferenced location of the old term by `_deref_loc` (`!isVar(*p2)` is `k != DU_CELL`) and `unify_ptrs`
 # by `unify_ptrs_cells` (a Bool); `assignAttVar` takes the dereferenced location `(k, w, p)`; the table case (`TRIE_ISTABLE`,
 # `TrailAssignment` of the cell) is ported as upstream and reached from TB1 on (an attributed variable met by an atom or integer key is
 # bound by `bindConst`, which wakes it as `h_const` does);
-# an indirect key is `extern_indirect` of the trie's table, written by `_vword_at!` in write mode and unified by `_unify_const_loc`
-# in read mode (upstream compares `equalIndirect`); the first occurrence of a variable in read mode records the dereferenced cell
+# an indirect key (TAGEX_INDIRECT_INT, _MPQ since bb4ccf71, _STRING, _FLOAT: af9e2e7e:3287-3290) is `extern_indirect` of the
+# trie's table, written by `_vword_at!` in write mode and unified by `_unify_const_loc` in read mode (upstream compares `equalIndirect`); the first occurrence of a variable in read mode records the dereferenced cell
 # where it is one, so that a later write-mode `makeRefG` has a global position.
 """
     unify_key(ld, st, key) -> boolex_t
@@ -2123,14 +2216,19 @@ function unify_key(ld::PL_local_data{T}, st::ukey_state{T}, key::word)::boolex_t
                 unify_ptrs_cells(ld, p, st.vars[index]) || return BOOLEX_FALSE
             end
         end
-    elseif tx == TAGEX_INDIRECT_INT || tx == TAGEX_INDIRECT_STRING ||
-        tx == TAGEX_INDIRECT_FLOAT
+    elseif tx == TAGEX_INDIRECT_INT || tx == TAGEX_INDIRECT_MPQ ||
+        tx == TAGEX_INDIRECT_STRING || tx == TAGEX_INDIRECT_FLOAT
         v = extern_indirect_no_shift(st.tr.indirects::indirect_table{T}, key)    # pl-trie.c :3290
         if st.write
             _vword_at!(ld, v, p)
         else
             _unify_const_loc(ld, p, v) || return BOOLEX_FALSE
         end
+        # DIVERGES (TAG1, docs/tag1_design.md Q1(a), deferred): upstream's unify_key lists `case TAG_INTEGER:` and `case TAGEX_PTRINT:` together
+        # with the atom (pl-trie.c af9e2e7e:3320-3321); `isTaggedIntW` ignores the variant bit, so a pointer-integer key would take this arm too and
+        # `w != key` keeps it apart from the plain integer. No trie key is a pointer integer here (no kernel term is one), so the arm is exercised
+        # by plain integers only. The key is a word of the trie, not of a stack, and the arm writes or binds one cell by position, as every other arm of
+        # this function does: a pointer integer asks nothing of a second thread (its own `st`) or of GC beyond what a plain integer already does.
     elseif isAtomW(key) || isTaggedIntW(key)
         if st.write
             ld.gstack[p] = key
@@ -2190,8 +2288,12 @@ end
 # PORT: pl-trie.c unify_trie_term
 # DIVERGES: the trie `tr` and the node id `nid` are arguments (upstream finds the trie from the node, `get_trie_from_node`); the
 # result is `(rc, parent)` where `parent` is the node the walk stopped at (0: none; upstream's `*parent`); the keys are a `Vector`
-# (no 256-word fast buffer); there is no retry loop: a GLOBAL_OVERFLOW is raised by `raiseStackOverflow` (no `Mark`, `Undo` or
-# `makeMoreStackSpace`: the stacks grow on demand), and the state owns its argument stack.
+# (no 256-word fast buffer); the state is made per pass (upstream's `init_ukey_state(…, reinit)`) and owns its argument stack. The
+# retry loop is upstream's (pl-trie.c:2195-2226 at 18168e62; G1-D4: a functor key's cells are `allocGlobalNoShift`'s, which fail past
+# the modelled size): `Undo` to the pass's `Mark`, `makeMoreStackSpace`, the keys again; with `ALLOW_SHIFT` alone, no collection
+# (upstream's `ALLOW_GC`: the tabling sites are not ruled SAFE in docs/g1gc_safe_points.md).
+# Upstream reads the shared variant table without a lock; here its nodes and indirect keys are read under the shared-table mutex (no Prolog runs
+# below: a wakeup is only registered). An answer trie takes no lock.
 """
     unify_trie_term(ld, tr, nid, term) -> (rc, parent)
 
@@ -2199,6 +2301,24 @@ Unify the term reference `term` with the term the keys from the root of `tr` to 
 (`TN_SECONDARY`) only the keys up to the nearest primary node, which is `parent` (pl-trie.c).
 """
 function unify_trie_term(
+    ld::PL_local_data{T}, tr::trie{T}, nid::Int, term::term_t
+)::Tuple{Bool, Int} where {T}
+    shared_variants = TRIE_ISSHARED | TRIE_ISVARIANT
+    (tr.flags & shared_variants) != shared_variants &&
+        return unify_trie_term_nolock(ld, tr, nid, term)
+    gd = _query_gd(ld)
+    lock(gd.tabling_cvar)
+    try
+        return unify_trie_term_nolock(ld, tr, nid, term)
+    finally
+        unlock(gd.tabling_cvar)
+    end
+end
+
+# PORT: pl-trie.c unify_trie_term as unify_trie_term_nolock
+# DIVERGES: the body of `unify_trie_term` (see the note above it).
+"As `unify_trie_term`; takes no lock (pl-trie.c)."
+function unify_trie_term_nolock(
     ld::PL_local_data{T}, tr::trie{T}, nid::Int, term::term_t
 )::Tuple{Bool, Int} where {T}
     keys = word[]
@@ -2215,15 +2335,25 @@ function unify_trie_term(
         n = nd.parent
     end
 
-    st = ukey_state(tr, -(term + 1))
-    for i in length(keys):-1:1
-        rcu = unify_key(ld, st, keys[i])
-        if rcu != BOOLEX_TRUE
-            rcu == BOOLEX_FALSE && return (false, parent)
-            return (raiseStackOverflow(ld, rcu), parent)
+    while true                                                  # for(;;)
+        st = ukey_state(tr, -(term + 1))                        # init_ukey_state(&ustate, trie_ptr, valTermRef(term), …)
+        m = Mark(ld)                                            # retry: Mark(m);
+        rcu = BOOLEX_TRUE
+        for i in length(keys):-1:1
+            rcu = unify_key(ld, st, keys[i])
+            rcu != BOOLEX_TRUE && break
         end
+        if rcu == BOOLEX_TRUE
+            destroy_ukey_state(st)                              # destroy_ukey_state(&ustate); break;
+            return (true, parent)
+        end
+        if rcu == BOOLEX_FALSE
+            destroy_ukey_state(st)
+            return (false, parent)                              # rc = false; goto out;
+        end
+        Undo!(ld, m)                                            # Undo(m);
+        makeMoreStackSpace(ld, rcu, ALLOW_SHIFT) || return (false, parent)   # if ( (rc=makeMoreStackSpace(rcu, ALLOW_GC)) ) goto retry;
     end
-    return (true, parent)
 end
 
 # ---- THE PREDICATES (pl-trie.c PRED_IMPLs of TR1) (part B) ----
@@ -2575,6 +2705,23 @@ function clear_trie_state!(
     end
     return nothing
 end
+
+# PORT: pl-trie.c clear_trie_gen_state
+# (pl-trie.c:3536-3542 at the pin: the foreign context's cleanup, `clear_trie_state(ctx); return true;`)
+# DIVERGES: the state is named by its pool and index (`PL_foreign_context_address`), not by a pointer; it is the `FRG_CUTTED` call of `trie_gen_raw`.
+"The `FRG_CUTTED` cleanup of a `trie_gen` enumeration: release the state at index `k` of `pool` and return true (pl-trie.c `clear_trie_gen_state`)."
+function clear_trie_gen_state(
+    gd::PL_global_data{T}, pool::foreign_state_pool{trie_gen_state{T}}, k::Int
+)::foreign_t where {T}
+    clear_trie_state!(gd, pool, k)
+    return FTRUE
+end
+
+# PORT: pl-trie.c gen_state_leaf
+# (pl-trie.c:4099-4104 at the pin: `trie_choice *top = top_choice(state); return top[-1].child;`)
+# DIVERGES: the node is its id, and the top choice is `choices[nch]` (upstream's `top[-1]`, `top` being one past it).
+"The node at the end of the path `trie_gen` is on, the child of its top choice (pl-trie.c `gen_state_leaf`)."
+@inline gen_state_leaf(st::trie_gen_state)::Int = st.choices[st.nch].child
 
 # PORT: pl-trie.c check_epoch
 # DIVERGES: `gBase` never moves (no stack shift moves a global position), so only the collections count is compared (`gbase_seen` is not kept); the epoch
@@ -3038,11 +3185,13 @@ function unify_trie_path!(
     ld::PL_local_data{T}, st::trie_gen_state{T}, term::term_t
 )::boolex_t where {T}
     ustate = ukey_state(st.tr::trie{T}, -(term + 1))
+    rc = BOOLEX_TRUE
     for i in 1:st.nch
         rc = unify_key(ld, ustate, st.choices[i].key)
-        rc != BOOLEX_TRUE && return rc
+        rc != BOOLEX_TRUE && break
     end
-    return BOOLEX_TRUE
+    destroy_ukey_state(ustate)
+    return rc
 end
 
 # ORIGINAL: pl-trie.c `unify_data` (a function pointer and a context in upstream) as a data kind: 1 unifies `Data` with the node's
@@ -3063,8 +3212,9 @@ end
 # DIVERGES: the trie, the root (a node id) and the data kind are arguments (`Data` is a term reference or 0; `data_kind` selects what it
 # is unified with, see `trie_gen_unify_data`: 1 the node's handle `trie_node_handle`, upstream's `unify_node_id` through `unify_data`: `PL_unify_pointer`); the state is a record
 # of `ld.trie_gens` from the first call on (upstream: a C-stack copy until the first retry); `Mark`/`Undo` are a foreign frame
-# (`PL_rewind_foreign_frame`), closed before a retry (as nb_current/2); a GLOBAL_OVERFLOW from `unify_trie_path!` is raised by
-# `raiseStackOverflow` (no `makeMoreStackSpace` retry, the stacks grow on demand); an exception (a `TrieRefusal` of `unify_key`)
+# (`PL_rewind_foreign_frame`), closed before a retry (as nb_current/2); a GLOBAL_OVERFLOW from `unify_trie_path!` (G1-D4: past the
+# modelled size) is upstream's loop: `makeMoreStackSpace` with `ALLOW_SHIFT` alone, no collection (upstream's `ALLOW_GC|ALLOW_SHIFT`:
+# not a site ruled SAFE in docs/g1gc_safe_points.md), then the same leaf again; an exception (a `TrieRefusal` of `unify_key`)
 # releases the state and is rethrown; `gd` is the query's database (`clear_trie_state!`). On the first call `tr` is the trie, on a
 # redo or a cut it is ignored (the state holds it).
 """
@@ -3117,15 +3267,14 @@ function trie_gen_raw(
             rethrow()
         end
     else                                                # FRG_CUTTED
-        clear_trie_state!(gd, pool, PL_foreign_context_address(PL__ctx))
-        return FTRUE
+        return clear_trie_gen_state(gd, pool, PL_foreign_context_address(PL__ctx))
     end
 
     trs = st.tr::trie{T}
     fid = PL_open_foreign_frame(ld)                     # Mark(fli_context->mark)
     try
         while st.nch != 0
-            nid = st.choices[st.nch].child              # gen_state_leaf
+            nid = gen_state_leaf(st)
             n = trs.nodes[nid]
             if (n.flags & st.vflags) == 0               # deleted after it was found
                 next_choice!(ld, st, false)
@@ -3136,9 +3285,9 @@ function trie_gen_raw(
             if rc != BOOLEX_TRUE
                 PL_rewind_foreign_frame(ld, fid)        # Undo(fli_context->mark)
                 if rc != BOOLEX_FALSE
+                    makeMoreStackSpace(ld, rc, ALLOW_SHIFT) && continue   # if ( makeMoreStackSpace(rc, ALLOW_GC|ALLOW_SHIFT) ) continue;
                     clear_trie_state!(gd, pool, k)
                     PL_close_foreign_frame(ld, fid)
-                    raiseStackOverflow(ld, rc)
                     return FFALSE                       # resource error
                 end
                 next_choice!(ld, st, false)
@@ -3234,7 +3383,7 @@ function sizeofTablePP(ht::IdDict)::Int
     return SIZEOF_TABLE + SIZEOF_KVS + len * SIZEOF_SYMBOL
 end
 
-# PORT: pl-trie.c trie_property as pl_trie_property2_va
+# PORT: pl-trie.c $trie_property as pl_trie_property2_va
 # (PRED_IMPL("$trie_property", 2, trie_property, 0))
 # DIVERGES: the names are compared by `sym_key` (as set_module/3); `size` is `stat_trie(tr).bytes` without the cross-check
 # `Sdprintf("OOPS...")`s of upstream (diagnostics only, for a private pool trie); `discarded` reads `TRIE_DISCARDED`; `compiled_size` is
@@ -3250,7 +3399,7 @@ end
 # charged for an `idg->mono` without deps as upstream. THE ONLY MODELLED PART is the capacity inside `sizeofTablePP` of the monotonic dependency
 # table `mono.deps` (see there): swipl's capacity follows its reprobe history, the kernel's a doubling rule; the match is pinned for ONE entry
 # (240 = 80 + 24 + 136, tp05) and is not claimed for more. Larger edge sets are not pinned by any row (no test grows a set past a block of four);
-# `wait` and `deadlock` (`trie->stats.wait`, `.deadlock`, O_PLMT) are the constant 0: single-threaded, owner TH1. `invalidated`, `reevaluated`
+# `wait` and `deadlock` (`trie->stats.wait`, `.deadlock`, O_PLMT) are `tr.stats_wait` and `tr.stats_deadlock` (TABWAIT1: `is_deadlock` counts the second; `claim_answer_table`, TH1, the first, so 0 until then). `invalidated`, `reevaluated`
 # (O_TRIE_STATS, defined at the pin) and the `idg_*` names fail for a trie without an IDG node, as upstream: `(idg=trie->data.IDG)` is false.
 "`\$trie_property(+Trie, ?Property)`: one statistic of `Trie`, the property named by `Property`'s functor with one argument (pl-trie.c)."
 function pl_trie_property2_va(
@@ -3289,8 +3438,10 @@ function pl_trie_property2_va(
         return PL_unify_int64(ld, arg, tr.lookups) ? FTRUE : FFALSE
     elseif name == sym_key(mk_sym(T, :gen_call_count))
         return PL_unify_int64(ld, arg, tr.gen_call) ? FTRUE : FFALSE
-    elseif name == sym_key(mk_sym(T, :wait)) || name == sym_key(mk_sym(T, :deadlock))
-        return PL_unify_int64(ld, arg, 0) ? FTRUE : FFALSE
+    elseif name == sym_key(mk_sym(T, :wait))
+        return PL_unify_int64(ld, arg, tr.stats_wait) ? FTRUE : FFALSE
+    elseif name == sym_key(mk_sym(T, :deadlock))
+        return PL_unify_int64(ld, arg, tr.stats_deadlock) ? FTRUE : FFALSE
     elseif name == sym_key(mk_sym(T, :invalidated)) && (idg = tr.IDG) !== nothing
         return PL_unify_int64(ld, arg, idg.stats_invalidated) ? FTRUE : FFALSE
     elseif name == sym_key(mk_sym(T, :reevaluated)) && (idg = tr.IDG) !== nothing
@@ -3317,9 +3468,84 @@ function pl_trie_property2_va(
     return FFALSE
 end
 
-# NOT DEFINED AT THE PIN (swipl 10.1.20, pl-trie.c @ 18168e62, TR2 finding): `trie_insert_insert/3`, `trie_lookup_gen/3` and
-# `trie_lookup_delete/3` (pl-trie.c :5213-5216) are inside `#if O_NESTED_TRIES`, and that macro is defined nowhere at the pin, so the
-# build has no such predicates (`predicate_property(system:H, defined)` fails for all three): nothing is ported or registered for them.
+# HIERARCHICAL TRIES (pl-trie.c :4350-4452, inside `#if O_NESTED_TRIES`). NOT COMPILED AT THE PIN (swipl 10.1.20, pl-trie.c @ 18168e62,
+# TR2 finding): that macro is defined nowhere at the pin, so the build has no `trie_insert_insert/3`, `trie_lookup_gen/3` or
+# `trie_lookup_delete/3` (`predicate_property(system:H, defined)` fails for all three). The three PRED_IMPLs are ported as functions
+# (SURGE-S24) and NOT registered in `PL_predicates_from_trie`, so the predicate table stays upstream's at the pin; the oracle cannot
+# be asked about them (tests call them directly). Upstream quirks kept: `trie_insert_insert` sets `TN_PRIMARY` on the two nodes without
+# counting them in `value_count`; the culprit of every `trie_error` here is `A1` (the trie), not the key.
+
+# PORT: pl-trie.c trie_insert_insert as pl_trie_insert_insert3_va
+# (PRED_IMPL("trie_insert_insert", 3, trie_insert_insert, 0), under O_NESTED_TRIES)
+# DIVERGES: the variables the lookups number are held in a vector (upstream: `tmp_buffer vars`, `discardBuffer` is the vector going away).
+"`trie_insert_insert(+Trie, +Index, +Value)`: add `Index` to `Trie`, then `Value` below the node of `Index`, both nodes get the value `trienode` (pl-trie.c, O_NESTED_TRIES)."
+function pl_trie_insert_insert3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    A1, A2, A3 = PL__t0, PL__t0 + 1, PL__t0 + 2
+    tr = get_trie_nodes(gd, ld, A1)
+    tr === nothing && return FFALSE
+
+    vars = Int[]                                                # initBuffer(&vars)
+    rc, root = trie_lookup(ld, tr, 0, -(A2 + 1), true, vars)
+    if rc == 1
+        rc, node = trie_lookup(ld, tr, root, -(A3 + 1), true, vars)
+        if rc == 1
+            tr.nodes[root].flags |= TN_PRIMARY                  # set(root, TN_PRIMARY)
+            tr.nodes[root].value = ATOM_trienode
+            tr.nodes[node].flags |= TN_SECONDARY                # set(node, TN_SECONDARY)
+            tr.nodes[node].value = ATOM_trienode
+            return FTRUE
+        end
+    end
+    return trie_error(ld, rc, A1) ? FTRUE : FFALSE
+end
+
+# PORT: pl-trie.c trie_lookup_gen as pl_trie_lookup_gen3_va
+# (PRED_IMPL("trie_lookup_gen", 3, trie_lookup_gen, PL_FA_NONDETERMINISTIC), under O_NESTED_TRIES)
+# DIVERGES: a redo or a cut goes straight to `trie_gen_raw`, which takes the trie from the state it kept (upstream looks the trie and
+# the index up again, then calls `trie_gen_raw`, which ignores both on a redo; here that lookup would count once more in `tr.lookups`).
+"`trie_lookup_gen(+Trie, +Index, -Value)`: enumerate the keys below the node of `Index` that unify with `Value` (pl-trie.c, O_NESTED_TRIES)."
+function pl_trie_lookup_gen3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    A1, A2, A3 = PL__t0, PL__t0 + 1, PL__t0 + 2
+    if PL_foreign_control(PL__ctx) != FRG_FIRST_CALL
+        return trie_gen_raw(ld, nothing, 0, A3, 0, 0, 0, PL__ctx)
+    end
+    tr = get_trie_nodes(gd, ld, A1)
+    tr === nothing && return FFALSE
+
+    rc, root = trie_lookup(ld, tr, 0, -(A2 + 1), false, nothing)
+    if rc == 1
+        return trie_gen_raw(ld, tr, root, A3, 0, 0, 0, PL__ctx)
+    end
+    return trie_error(ld, rc, A1) ? FTRUE : FFALSE
+end
+
+# PORT: pl-trie.c trie_lookup_delete as pl_trie_lookup_delete3_va
+# (PRED_IMPL("trie_lookup_delete", 3, trie_lookup_delete, 0), under O_NESTED_TRIES)
+"`trie_lookup_delete(+Trie, +Index, +Value)`: delete the node of `Value` below the node of `Index` (pl-trie.c, O_NESTED_TRIES)."
+function pl_trie_lookup_delete3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    A1, A2, A3 = PL__t0, PL__t0 + 1, PL__t0 + 2
+    tr = get_trie_nodes(gd, ld, A1)
+    tr === nothing && return FFALSE
+
+    rc, root = trie_lookup(ld, tr, 0, -(A2 + 1), false, nothing)
+    if rc == 1
+        rc, node = trie_lookup(ld, tr, root, -(A3 + 1), false, nothing)
+        if rc == 1
+            trie_delete(gd, tr, node, true)
+            return FTRUE
+        end
+    end
+    return trie_error(ld, rc, A1) ? FTRUE : FFALSE
+end
 
 # ---- COMPILED TRIES (compile_trie and its emitters, pl-trie.c :4462-5190 at 18168e62) ----
 
@@ -3410,6 +3636,8 @@ end
 add_indirect!(st::trie_compile_state{T}, op::code, v::T) where {T} =
     add_vmi_d!(st, op, add_literal!(st, v))
 
+# DIVERGES (TAG1, Q1(a), deferred): upstream's `add_int` (pl-trie.c af9e2e7e:4752-4759) emits `T_PTRINT` for a pointer integer and the
+# small-integer instruction otherwise; the kernel declares no `T_PTRINT`, so every integer word takes the `add_smallint!` path below.
 # PORT: pl-trie.c add_smallint
 # DIVERGES: CODES_PER_WORD == 1, so always `c1` (`c2`, the W form, is never emitted: the kernel declares no T_SMALLINTW); the operand
 # is the TAGGED word `w` (as H_SMALLINT's, see the OPERANDS note in src/pl-vmi.jl), where upstream writes `valInt(w)`.
@@ -3544,7 +3772,8 @@ end
 
 # PORT: pl-trie.c compile_trie_node
 # DIVERGES: the node is its id `n` in `st.tr` (the root is 1) and `goto next` is the `while` loop; an indirect key's value is
-# `extern_indirect` of the trie's table, the operand its literal index (upstream inlines the header and data, :4925-4955); a
+# `extern_indirect` of the trie's table, the operand its literal index (upstream inlines the header and data, :4925-4955; the keys
+# TAGEX_INDIRECT_INT and _MPQ share its `case TAG_INTEGER`: T_MPZ, af9e2e7e:5033-5043); a
 # conditional answer (`answer_is_conditional`, pl-tabling.c, TB4) gets `T_DELAY` with the node's handle `trie_node_handle(tr, n)`
 # for upstream's `ptr2code(n)`.
 "Compile the node `n` of the trie and everything below it (pl-trie.c `compile_trie_node`)."
@@ -3596,11 +3825,11 @@ function compile_trie_node(
                     end
                     add_vmi_d!(st, c, code(index))
                 end
-            elseif tx == TAGEX_INDIRECT_INT || tx == TAGEX_INDIRECT_STRING ||
-                tx == TAGEX_INDIRECT_FLOAT
+            elseif tx == TAGEX_INDIRECT_INT || tx == TAGEX_INDIRECT_MPQ ||
+                tx == TAGEX_INDIRECT_STRING || tx == TAGEX_INDIRECT_FLOAT
                 v = extern_indirect(tr.indirects::indirect_table{T}, key)
                 lit = add_literal!(st, v)
-                if tx == TAGEX_INDIRECT_INT
+                if tx == TAGEX_INDIRECT_INT || tx == TAGEX_INDIRECT_MPQ    # case TAG_INTEGER: both kinds are T_MPZ
                     if st.try_
                         add_vmi_else_d!(st, T_TRY_MPZ, lit)
                     else
@@ -3625,6 +3854,10 @@ function compile_trie_node(
                 else
                     add_vmi_d!(st, T_ATOM, code(key))
                 end
+                # DIVERGES (TAG1, Q1(a), deferred): upstream's `case TAGEX_PTRINT:` emits `T_TRY_PTRINT` (with `try`) or `add_int`, whose `isPtrInt(w)`
+                # arm emits `T_PTRINT` with `valInt(key)` (pl-trie.c af9e2e7e:5084-5089, 4752-4759); no kernel key is a pointer integer, so neither
+                # instruction is declared and a pointer-integer key would be emitted as `T_SMALLINT` (the same operand word, the variant bit kept).
+                # The compile reads the key and the code array of this thread's `st`: a second thread and GC are not involved.
             elseif isTaggedIntW(key)
                 if st.try_
                     add_vmi_else_i!(st, T_TRY_SMALLINT, T_TRY_SMALLINT, key)
@@ -3716,7 +3949,8 @@ function create_trie_clause(
         st.codes,
         st.literals,
         Procedure{T}[],
-        UInt32(0), UInt32(0), UInt32(0)  # no source
+        UInt32(0), UInt32(0), UInt32(0),  # no source
+        clsize_t(0)                     # no shared slots
     )
 end
 
@@ -3816,14 +4050,32 @@ function publish_children!(tr::trie, nid::Int, c::Int)::Nothing
 end
 
 # PORT: pl-trie.c lock_children
-# DIVERGES: no write locking (one thread, owner TH1): upstream's non-`O_PLMT` build takes `#define lock_children(trie, n) NULL`
-# and so does this: no stripe mutex (`GD->tries.stripes`), the lock handle is `nothing`.
-"The write lock of node `nid`'s children: `nothing`, there is no mutex (pl-trie.c `lock_children`)."
-lock_children(tr::trie, nid::Int)::Nothing = nothing
+# (pl-trie.c:697-710 at 18168e62, the `#ifdef O_PLMT` branch, the one the Linux build compiles; IDG2)
+# DIVERGES (representation): (1) the stripes are `gd.tries_stripes` (upstream's `GD->tries.stripes`), reached through `ld`, which upstream's
+# global needs no argument for: `ld` is the first parameter, as in `lock_set`; a call with `ld` `nothing` (no database: only the callers
+# that pass none, a test or a database-less build of a trie) takes no lock. (2) the address of the node is `objectid(tr.nodes[nid])` (a node
+# is a mutable struct in the arena). (3) the lock is a `ReentrantLock` (see `trie_stripes`). The stripe is the one upstream selects: the top
+# 8 bits of the product with 0x9e3779b97f4a7c15 (`h >> (64-8)`, `TRIE_STRIPES == 256`), the very hash `lock_set` uses; only a TRIE_CONCURRENT trie locks.
+"The write lock of node `nid`'s children: in a TRIE_CONCURRENT trie the stripe of the node, locked (the handle to give `unlock_children`); `nothing` else (pl-trie.c `lock_children`)."
+function lock_children(
+    ld::Union{Nothing, PL_local_data{T}}, tr::trie{T}, nid::Int
+)::Union{Nothing, ReentrantLock} where {T}
+    (tr.flags & TRIE_CONCURRENT) == 0 && return nothing
+    ld === nothing && return nothing
+    h = (objectid(tr.nodes[nid]) % UInt64) * 0x9e3779b97f4a7c15
+    m = _query_gd(ld).tries_stripes.locks[Int(h >> (64 - 8)) + 1]
+
+    lock(m)
+
+    return m
+end
 
 # PORT: pl-trie.c unlock_children
-# DIVERGES: as `lock_children`: upstream's non-`O_PLMT` `#define unlock_children(m) (void)(m)`.
-"Release the lock handle `m` of `lock_children` (pl-trie.c `unlock_children`): nothing to release."
+"Release the stripe `m` taken by `lock_children` (pl-trie.c `unlock_children`: `if ( m ) simpleMutexUnlock(m)`)."
+unlock_children(m::ReentrantLock)::Nothing = unlock(m)
+
+# (the second method of `unlock_children`: the NULL arm)
+"The handle `nothing` of `lock_children` (no lock was taken): nothing to release (pl-trie.c `unlock_children`)."
 unlock_children(m::Nothing)::Nothing = nothing
 
 # ---- THE ATOM-KEY BOOKKEEPING, REFUSED BY NAME (pl-trie.c at 18168e62) ----
@@ -3893,8 +4145,7 @@ register_trie_clause_atom(a::word, ctx::Nothing)::Nothing =
     _trie_atom_gc_refused("register_trie_clause_atom (pl-trie.c:5063)")
 
 # ---- THE HOOKS OF THE TRIE BLOB (pl-trie.c :133-173 at 18168e62) ----
-# `PL_blob_t` (src/SWI-Prolog.jl) has the flags and the name only, so no slot calls these four: each is a function of its own that
-# does what upstream's slot does, for a trie blob given by its atom word.
+# The slots of `trie_blob` take these functions in their own form (below); `release_trie_ref` is not installed (`PL_blob_t`).
 
 # PORT: pl-trie.c write_trie_ref
 # DIVERGES: the text is returned (upstream writes it to the stream `s`, `Sfprintf(s, "<trie>(%p)", t)`) and `flags` is dropped
@@ -3923,11 +4174,30 @@ function save_trie(gd::PL_global_data{T}, ld::PL_local_data{T}, aref::word)::Boo
 end
 
 # PORT: pl-trie.c load_trie
-# DIVERGES: the local data are an argument, there is no stream `fd` (`(void)fd`).
+# DIVERGES: the local data is an argument; `fd` is not read (`(void)fd`).
 "The atom `<saved-trie-ref>` that stands for a trie read from a saved state (pl-trie.c `load_trie`)."
-function load_trie(ld::PL_local_data{T})::T where {T}
-    return PL_new_atom_nchars(ld, -1, codeunits("<saved-trie-ref>"))
+function load_trie(ld::PL_local_data, fd::IOSTREAM)::word
+    return lookupAtom(_query_gd(ld).atoms, Vector{UInt8}(codeunits("<saved-trie-ref>")))   # PL_new_atom
 end
+
+# ORIGINAL: `write_trie_ref` and `save_trie` in the form of the `write` and `save` slots of `PL_blob_t`.
+"The `write` slot of `trie_blob`."
+function write_trie_ref(ld::PL_local_data, s::IOSTREAM, aref::word, flags::Int)::Bool
+    return write_trie_ref(_query_gd(ld), s, aref, flags)
+end
+
+"The `save` slot of `trie_blob`."
+function save_trie(ld::PL_local_data, aref::word, fd::IOSTREAM)::Bool
+    return save_trie(_query_gd(ld), ld, aref)
+end
+
+# PORT: pl-trie.c trie_blob
+# DIVERGES: `release_trie_ref` is not installed (no atom GC: a trie lives as long as `gd.tries`, `trie_destroy/1` empties it);
+# `compare` and `acquire` are NULL upstream.
+"The blob type of a trie (pl-trie.c `trie_blob`): not unique (one atom per trie, made by `trie_symbol`), non-text, named `trie`."
+const trie_blob = PL_blob_t(
+    PL_BLOB_NOCOPY, "trie", nothing, nothing, write_trie_ref, nothing, save_trie, load_trie
+)
 
 # ---- THE NODE HANDLE (pl-trie.c :4234) ----
 

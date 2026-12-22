@@ -360,7 +360,8 @@ end
         LK.UNIT_CLAUSE | LK.SSU_COMMIT_CLAUSE | LK.SSU_CHOICE_CLAUSE | LK.CL_HEAD_TERMS
     @test LK.clauseFlags(fact) == 0x0f
     fact.flags = ~(
-        LK.UNIT_CLAUSE | LK.SSU_COMMIT_CLAUSE | LK.SSU_CHOICE_CLAUSE | LK.CL_HEAD_TERMS
+        LK.UNIT_CLAUSE | LK.SSU_COMMIT_CLAUSE | LK.SSU_CHOICE_CLAUSE | LK.CL_HEAD_TERMS |
+        LK.CL_SHARED_SLOTS                                          # CL_SHARED_SLOTS has its own bit (test_lb14_shared_slots.jl)
     )
     @test LK.clauseFlags(fact) == 0                                 # the other CL_* bits do not appear in the state file
     @test LK.clauseFlags(fact) isa UInt32

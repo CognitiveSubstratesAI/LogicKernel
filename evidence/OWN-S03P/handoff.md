@@ -11,3 +11,16 @@ Doubtful
 
 Gate owes
 - Nothing new: edit-only, no src edit on S03.
+
+# OWN-S03P, lane S14 (audit D-1459 item 3)
+
+Done
+- The `# PORT: pl-prims.c compareStandardOrder` marker and the `# DIVERGES:` line under it are gone from src/pl-prims.jl; a plain comment names S03 as the owner. Marker count for the two names (compareStandardOrder, raiseIncomparable) in the lane's src: before 1, after 0.
+- The body `compareStandardOrder(ld, l1, l2, cul)` is KEPT: this stack's callers use it (test/core_lang/test_acyclic_cells.jl PRO2 rows, test/static_analysis_manifest.jl line 300, tools/mutants/PRO2.py PRO2-28..31). S03's body is `compareStandardOrder_cells` (same arguments, same result), so it is a drop-in only after a rename.
+
+Doubtful
+- The rebase on S03: S03 names the function `compareStandardOrder_cells`, S14 `compareStandardOrder`. At the rebase the S14 definition goes and the callers (the test rows, the manifest row, the mutant rows) take the `_cells` name. S03 needs no file from S14.
+- raiseIncomparable: S14 never carried it.
+
+Gate owes
+- Nothing run: edit-only (no Julia, no fmt/check). The lane's gate is untouched by this commit beyond one comment block.

@@ -1,5 +1,8 @@
 # UPSTREAM: swipl-devel src/pl-write.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-incl.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/os/pl-utf8.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-fli.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-atom.c @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -24,10 +27,10 @@
 # write/1,2, writeq/1,2, writeln/1,2, print/1,2, write_term/2,3 and their options, nl/0,1, over
 # the standard streams (src/os/pl-file.jl); since R1e's canonical write_canonical/1,2
 # (`numberVars`). Since WR2: write_term/2,3's `integer_format`/`float_format` (through `do_format`) and
-# `blobs(portray)` (`writeAtom`). Never: attributed variables, dicts, blobs other than the reserved symbols.
-# Rows of pl-write.c with no function of their own (LEFTROWS12): `writeBlob` (the default blob text `<#hex>`) is the DIVERGES
-# branch of `writeAtom` (a blob has no payload bytes here); `var_name_ptr` is `varName`; `write_wchars` is `write_chars` (both
-# encodings); `mpz_get_str_ex` calls GMP's `mpz_get_str` (a `BigInt` is written by `string`).
+# `blobs(portray)` (`writeAtom`). Since PORT-F4: dicts (`writeDictStart`). Never: attributed variables, blobs other than the reserved symbols.
+# Rows of pl-write.c that had no function of their own (LEFTROWS12) have one since MISCGAP1: `writeBlob` (the default blob text
+# `<#hex>`; `writeAtom` does not call it, see there), `var_name_ptr` (called by `varName`), `write_wchars` (called by `write_chars`)
+# and `mpz_get_str_ex` (called by `writeMPZ`).
 
 # PORT: pl-write.c NaN_value
 # DIVERGES: the exponent field is replaced on the bits (`reinterpret`), where upstream writes it
@@ -159,6 +162,14 @@ const AT_SOLO = 4
 # PORT: pl-write.c AT_SPECIAL
 "atomType(): `[]` or `{}` (pl-write.c)."
 const AT_SPECIAL = 5
+
+# PORT: pl-write.c truePrologFlagNoLD
+# DIVERGES: the local data is an argument (upstream's `GET_LD` reaches the calling thread's); a caller that has none
+# (`atomType`, `unquoted_text`: their `dot_in_atom` test, see their DIVERGES) cannot call it yet.
+"Whether the bit `flag` (a `PLFLAG_*`) of the local data's mask is set: `truePrologFlag` for a caller without `LD` (pl-write.c)."
+function truePrologFlagNoLD(ld::PL_local_data, flag::Integer)::Bool
+    return truePrologFlag(ld, flag)
+end
 
 # The value C's `char` gives a Latin-1 character `c`: x86-64's `char` is signed, so 0x80-0xFF come
 # out negative. Upstream still reads a reserved symbol's text as plain `char`
@@ -374,6 +385,15 @@ const W_LIST_TAIL = 0
 # PORT: pl-write.c W_COMPOUND_ARG
 "writeTerm()'s location of a term: `f(arg)` (pl-write.c)."
 const W_COMPOUND_ARG = 0
+# PORT: pl-write.c W_KEY
+"writeTerm()'s location of a term: a dict key (pl-write.c)."
+const W_KEY = 0
+# PORT: pl-write.c W_VALUE
+"writeTerm()'s location of a term: a dict value (pl-write.c)."
+const W_VALUE = 0
+# PORT: pl-write.c W_TAG
+"writeTerm()'s location of a term: a dict tag (pl-write.c)."
+const W_TAG = 0
 # PORT: pl-write.c W_BLOCK_OP
 "writeTerm()'s location of a term: the block of a `{}` or `[]` block operator (pl-write.c)."
 const W_BLOCK_OP = 0
@@ -429,8 +449,9 @@ end
 # DIVERGES: the union's members are fields (`bclose`, `list`, `head`, `parens`); the functor is the
 # atom's symbol (upstream: an `atom_t`). Since L1d step 7b the level holds TERM REFERENCES, as
 # upstream (`t`, `arg`, the list's `list` and `head`), in a foreign frame of the level (`fid`),
-# which `writeTerm` closes when the level is done. NOT PORTED: the dict fields (`u.dict`: the kernel
-# has no dicts).
+# which `writeTerm` closes when the level is done. The dict members of the union (`u.dict.order`,
+# `pairs`, `av`) are fields too (`dict_order`, `dict_pairs`, `dict_av`); the order is a `Vector{Int}`
+# that `discard_wframe` drops, `nothing` for upstream's NULL.
 "A level of `writeTerm`: what remains to be written when its subterm is done (pl-write.c)."
 mutable struct wframe{T}
     fid::Int                        # foreign frame of the level
@@ -448,10 +469,13 @@ mutable struct wframe{T}
     list::term_t                    # WF_LIST_*, WF_DOT_*: remainder of the list
     head::term_t
     parens::Int                     # WF_DOT_*: parens to close
+    dict_order::Union{Nothing, Vector{Int}} # WF_DICT_*: the pair indexes in the order written
+    dict_pairs::Int                 # WF_DICT_*: the number of pairs
+    dict_av::term_t                 # WF_DICT_*: the key (`av+0`) and value (`av+1`) references of the level
 end
 
 wframe{T}(z::T) where {T} =
-    wframe{T}(0, 0, 0, 0, z, 0, 0, 0, 0x00, WF_LEAF, false, 0, 0, 0, 0)
+    wframe{T}(0, 0, 0, 0, z, 0, 0, 0, 0x00, WF_LEAF, false, 0, 0, 0, 0, nothing, 0, 0)
 
 # PORT: pl-write.c write_options
 # DIVERGES: the writer's database (`gd`: the operator table, `user:portray/1`) and local data (`ld`:
@@ -657,6 +681,30 @@ function PutStringN(bytes::Vector{UInt8}, s::IOSTREAM)::Bool
     return true
 end
 
+# PORT: pl-write.c PutWStringN
+# DIVERGES: the text is a `Vector{Cwchar_t}` and `length` the number of its characters from the first (upstream's
+# `const wchar_t *` and a count of characters, not `wchar_t` units); `SIZEOF_WCHAR_T` is 4, so `get_wchar` is the
+# element itself: no UTF-16 surrogate pair is joined.
+"Write the first `length` wide characters of `str` to `s` (pl-write.c)."
+function PutWStringN(str::AbstractVector{Cwchar_t}, length::Int, s::IOSTREAM)::Bool
+    i = 1
+    while length > 0
+        length -= 1
+        c = Int(str[i])                         # str = get_wchar(str, &c)
+        i += 1
+        Putc(c, s) || return false
+    end
+    return true
+end
+
+# PORT: pl-write.c wcs_backskip
+# DIVERGES: the position is a 1-based index into the text (upstream's `const wchar_t *`) and the result is the index
+# `len` characters before it; `SIZEOF_WCHAR_T` is 4, so no UTF-16 trail surrogate is skipped (upstream's `#else` branch).
+"The index `len` characters before the index `s` of a wide text (pl-write.c)."
+function wcs_backskip(s::Int, len::Int)::Int
+    return s - len
+end
+
 # PORT: pl-write.c PutTokenN
 # DIVERGES: the text is a byte vector, `options->out` and `options->flags` are the arguments (`$put_token/2`
 # makes its `write_options` with the stream only, so the flags are 0).
@@ -671,11 +719,32 @@ function PutTokenN(bytes::Vector{UInt8}, s::IOSTREAM, flags::Int)::Int
     return 1
 end
 
+# PORT: pl-write.c PutVarPrefix
+# DIVERGES: `out_var_prefix` is always 0 here (see there), so no caller reaches it yet; called with that 0 it writes the
+# character 0, as upstream does for a module whose `var_prefix` is 0 (its callers test the prefix first).
+"Write the var_prefix character of the output module before a variable name that does not start with it (pl-write.c)."
+function PutVarPrefix(options::write_options)::Bool
+    prefix = out_var_prefix(options)
+
+    PutOpenToken(prefix, options.out, options.flags) != 0 || return false
+    Putc(prefix, options.out) || return false
+    options.out.lastc = EOF                     # no space after the prefix
+
+    return true
+end
+
 # PORT: pl-write.c PutVarName
-# DIVERGES: no var_prefix (`out_var_prefix` is 0), so no `PutVarPrefix` before the name.
+# DIVERGES: `out_var_prefix` is always 0 here, so `PutVarPrefix` is never reached from it.
 "Write the name of an unbound variable, `_123` (pl-write.c)."
-PutVarName(name::String, options::write_options)::Bool =
-    PutToken(name, options.out, options.flags) != 0
+function PutVarName(name::String, options::write_options)::Bool
+    prefix = out_var_prefix(options)
+
+    if prefix != 0 && (isempty(name) ? 0 : Int(codeunit(name, 1))) != prefix
+        PutVarPrefix(options) || return false
+    end
+
+    return PutToken(name, options.out, options.flags) != 0
+end
 
 # PORT: pl-write.c PutElipsis
 "Write `…` (`...` where the stream cannot represent it), a space before it if `first` (pl-write.c)."
@@ -826,10 +895,20 @@ end
 # ── atoms, strings and numbers (pl-write.c) ─────────────────────────────────────────────────────
 
 # PORT: pl-write.c write_chars
-# DIVERGES: the `n` characters of `cs` from index `from`, for both encodings (upstream's
-# `write_chars` and `write_wchars`); written unquoted one by one (`PutStringN`, `PutWStringN`).
+# DIVERGES: the `n` characters of `cs` from index `from` (a Latin-1 text's bytes are the characters below 256, so one function
+# serves both encodings): upstream's `write_chars` is `write_wchars` here.
 "Write `n` characters of `cs` from `from`, inside quotes `quote` (0: none) (pl-write.c)."
 function write_chars(
+    cs::Vector{Char}, from::Int, n::Int, qc::Int, options::write_options
+)::Bool
+    return write_wchars(cs, from, n, qc, options)
+end
+
+# PORT: pl-write.c write_wchars
+# DIVERGES: the `n` characters of `cs` from index `from` (upstream's `s` and `len`, `get_wchar` stepping over a UTF-16 pair is a
+# `Char` here); written unquoted one by one (`PutWStringN`, `PutStringN`).
+"Write `n` wide characters of `cs` from `from`, inside quotes `quote` (0: none) (pl-write.c)."
+function write_wchars(
     cs::Vector{Char}, from::Int, n::Int, qc::Int, options::write_options
 )::Bool
     for i in from:(from + n - 1)
@@ -946,6 +1025,40 @@ function writeUCSAtom(name::String, options::write_options)::Bool
     end
 end
 
+# PORT: pl-write.c writeBlob
+# DIVERGES: the atom is found by its word in `options.gd.atoms`; for a `PL_BLOB_NOCOPY` blob upstream's `%p` of `atom->name` (a
+# C pointer) is the blob's word in hex, `0x...`. NOT CALLED by `writeAtom`: a blob made by `mk_blob` has no record in the atom
+# table (no payload), and `writeAtom` writes it as `<type>(0x<handle>)` (its DIVERGES); a blob of the atom table with no
+# `write` hook has this text.
+"Write the blob `a` of the atom table as its payload: `<#` and the bytes in hexadecimal, `>` (pl-write.c)."
+function writeBlob(a::UInt64, options::write_options)::Bool
+    at = atomValue(options.gd.atoms, a)
+    digits = "0123456789abcdef"
+
+    if at.type.flags & PL_BLOB_NOCOPY != 0
+        return PutString("<#0x" * string(a; base=16) * ">", options.out)
+    end
+
+    PutString("<#", options.out) || return false
+    for i in 1:(at.length)
+        b = at.name[i]
+        Putc(Int(digits[Int(b >> 4) + 1]), options.out) || return false
+        Putc(Int(digits[Int(b & 0x0f) + 1]), options.out) || return false
+    end
+
+    return PutString(">", options.out)
+end
+
+# PORT: pl-fli.c blob_write_usc_atom
+# DIVERGES: placed after `writeUCSAtom` and `write_options`, which it calls (pl-fli.jl is loaded before pl-write.jl); the
+# context is the `write_options` and the atom its text (as `writeUCSAtom`'s); the answer is 1 or -1 as upstream's callback
+# gives it (the `ucs_atom` type's `write_ex`, which the kernel's `PL_blob_t` does not carry).
+"The `write_ex` hook of the wide text atoms: 1 where `writeUCSAtom` wrote the atom `name`, else -1 (pl-fli.c)."
+function blob_write_usc_atom(name::String, options::write_options)::Int
+    rc = writeUCSAtom(name, options)                        # bool rc = writeUCSAtom(a, context)
+    return rc ? 1 : -1                                      # return rc ? 1 : -1
+end
+
 # PORT: pl-write.c writeAtom
 # DIVERGES: an atom is a symbol: a reserved symbol is written by its blob type's `write`
 # (`writeReservedSymbol`), a wide text atom by its `write_ex` (`writeUCSAtom`), a single-byte one
@@ -971,7 +1084,10 @@ function writeAtom(a::T, options::write_options{T})::Int where {T}
         # MUTEX1: a blob type with a `write` hook (`PL_blob_t.write`) is written by it, raw, and `!Sferror(options->out)` decides, as upstream's
         # `(*atom->type->write)(options->out, a, options->flags) && !Sferror(options->out)`. DIVERGES: the call is static, one `isa`
         # test per hook the kernel has (the gate refuses a runtime dispatch on a function held in a field: JET_DISPATCH_ALLOWED);
-        # the hooks are `write_mutexref` (src/pl-mutex.jl); a type's new `write` hook adds its test here.
+        # the hooks are `write_mutexref` (src/pl-mutex.jl), `write_clause_ref`, `write_record_ref` (src/pl-dbref.jl),
+        # `write_undo_ref` (src/pl-undo.jl), `write_stream_ref` (src/os/pl-file.jl), `write_thread_handle`,
+        # `write_message_queue_ref` (src/pl-thread.jl), `write_locale_ref` (src/os/pl-locale.jl), `write_trie_ref` (src/pl-trie.jl)
+        # and `write_closure` (src/pl-wrap.jl); a type's new `write` hook adds its test here.
         hook = atomValue(options.gd.atoms, blob_handle(a)).type.write
         if hook isa typeof(write_mutexref)
             return if (
@@ -983,12 +1099,72 @@ function writeAtom(a::T, options::write_options{T})::Int where {T}
                 0
             end
         end
-        # WRAP1: the blob type's `write` hook of a closure is `write_closure` (src/pl-wrap.jl): `<closure>(m:p/1)`, written
-        # through `PutToken` (a token break, as the other blobs'), where upstream's `Sfprintf` writes raw.
-        wc = closure_of_word(options.gd, blob_handle(a))
-        if wc !== nothing
-            str = write_closure(options.gd, wc)
-            return PutToken(str, options.out, 0) != 0 && Sferror(options.out) == 0 ? 1 : 0
+        if hook isa typeof(write_clause_ref)
+            return if (
+                write_clause_ref(options.ld, options.out, blob_handle(a), options.flags) &&
+                Sferror(options.out) == 0
+            )
+                1
+            else
+                0
+            end
+        end
+        if hook isa typeof(write_record_ref)
+            return if (
+                write_record_ref(options.ld, options.out, blob_handle(a), options.flags) &&
+                Sferror(options.out) == 0
+            )
+                1
+            else
+                0
+            end
+        end
+        if hook isa typeof(write_undo_ref)
+            return if (
+                write_undo_ref(options.ld, options.out, blob_handle(a), options.flags) &&
+                Sferror(options.out) == 0
+            )
+                1
+            else
+                0
+            end
+        end
+        if hook isa typeof(write_locale_ref)
+            ok = write_locale_ref(options.ld, options.out, blob_handle(a), options.flags)
+            return ok && Sferror(options.out) == 0 ? 1 : 0
+        end
+        if hook isa typeof(write_stream_ref)
+            ok = write_stream_ref(options.ld, options.out, blob_handle(a), options.flags)
+            return ok && Sferror(options.out) == 0 ? 1 : 0
+        end
+        if hook isa typeof(write_thread_handle)
+            ok = write_thread_handle(options.ld, options.out, blob_handle(a), options.flags)
+            return ok && Sferror(options.out) == 0 ? 1 : 0
+        end
+        if hook isa typeof(write_message_queue_ref)
+            ok = write_message_queue_ref(
+                options.ld, options.out, blob_handle(a), options.flags
+            )
+            return ok && Sferror(options.out) == 0 ? 1 : 0
+        end
+        if hook isa typeof(write_trie_ref)
+            ok = write_trie_ref(options.ld, options.out, blob_handle(a), options.flags)
+            return ok && Sferror(options.out) == 0 ? 1 : 0
+        end
+        if hook isa typeof(write_closure)
+            ok = write_closure(options.ld, options.out, blob_handle(a), options.flags)
+            return ok && Sferror(options.out) == 0 ? 1 : 0
+        end
+        # the `unavailable` type's `write` hook (a dead blob of `read_term/2,3`'s `blob(dead)`): `write_unavailable`
+        # DIVERGES: a branch here, no per-type hook; the stored text is emitted code point by code point, no token separation.
+        if atomValue(options.gd.atoms, blob_handle(a)).type === unavailable_blob
+            return if write_unavailable(
+                options.gd.atoms, options.out, blob_handle(a), options.flags
+            )
+                1
+            else
+                0
+            end
         end
         # DIVERGES: no payload and no `write` hook of the type (MUTEX1: a type's hook is called above): `<type>(0x<handle>)`, the shape of a
         # stream's `write` (pl-file.c `write_stream_ref`); upstream's default (`writeBlob`) prints the
@@ -1052,6 +1228,108 @@ function writeAtomToStream(
     return writeAtom(atom, options) != 0
 end
 
+# ORIGINAL: the body of scanLiveBlobs' loop that writes one candidate blob to a memory stream (`Sopenmem`, UTF-8,
+# `PL_WRT_QUOTED`: its `write` hook, here `writeAtom`) and compares the bytes with the text read.
+"Whether the blob `sym` writes (quoted, UTF-8) as the first `len` bytes of `text`."
+function _live_blob_writes_as(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, sym::T, text::AbstractVector{UInt8},
+    len::Int
+)::Bool where {T}
+    bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
+    outlen = Ref(0)
+    s = Sopenmem(ld, bufp, outlen, "w")
+    s === nothing && return false
+    s.encoding = ENC_UTF8
+    options = write_options(gd, ld, s)
+    options.flags = PL_WRT_QUOTED
+    eq = writeAtom(sym, options) != 0
+    Sflush(s)
+    b = bufp[]
+    eq = eq && b !== nothing && outlen[] == len && view(b, 1:len) == view(text, 1:len)
+    return Sclose(s) == 0 && eq
+end
+
+# PORT: pl-atom.c scanLiveBlobs
+# DIVERGES: placed after `writeAtom` (the `write` hook of every blob type here is a branch of it; pl-atom.jl is loaded
+# before it) and takes the database and the engine (the interface symbols of the atoms, `atomSymbol`: an atom that
+# has none is no term a program can hold and is skipped, as `current_blob/2` skips it). The "data pointer" of a blob
+# (`atom->name`) is its atom word here (the kernel has no C addresses), the number its writer prints
+# (`<type>(0x<word>)`). The `btype->write` test is dropped (every type is written by `writeAtom`), and so are
+# the atom GC's tests (`ATOM_garbage_collected`, `bump_atom_references`, `PL_unregister_atom`, `atom->name` NULL:
+# no atom is released here). The answer is `(found, ambiguous)`.
+"""
+    scanLiveBlobs(gd, ld, type_name, addr, by_addr, text, len) -> (found, ambiguous)
+
+The blob that writes as the first `len` bytes of `text`, found by scanning the atom table: the candidates are the
+atoms whose word is `addr` if `by_addr`, else those of the blob type named `type_name`. `found` is an atom word, or
+0 if there is no match or more than one (`ambiguous`) (pl-atom.c).
+"""
+function scanLiveBlobs(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, type_name::String, addr::UInt64,
+    by_addr::Bool,
+    text::AbstractVector{UInt8}, len::Int
+)::Tuple{UInt64, Bool} where {T}
+    atoms = ld.atoms
+    found = UInt64(0)
+    index = 1
+    i = MSB(index)
+    last = false
+    while !last
+        upto = 2 << i
+        high = atoms.highest
+        b = atoms.array[i + 1]
+        if upto >= high
+            upto = high
+            last = true
+        end
+
+        if b === nothing
+            index = max(index, upto)
+        else
+            while index < upto
+                at = b[index - (1 << i) + 1]
+                btype = at.type
+                if ATOM_IS_VALID(at.references) && btype !== ATOM_TYPE_INVALID &&
+                    (by_addr ? at.atom == addr : btype.name == type_name)
+                    sym = atomSymbol(ld.atom_symbols, index)
+                    if sym !== nothing && _live_blob_writes_as(gd, ld, sym, text, len)
+                        found != 0 && return (UInt64(0), true)      # ambiguous: refuse to guess
+                        found = at.atom
+                    end
+                end
+                index += 1
+            end
+        end
+        i += 1
+    end
+    return (found, false)
+end
+
+# PORT: pl-atom.c lookupLiveBlob
+# DIVERGES: the database and the engine are arguments, the answer is an atom word (0: none), and the address that
+# selects the candidates is the atom word (see `scanLiveBlobs`): the form `<type>(0x<atom word>)` a kernel blob
+# writes is the named divergence (upstream prints a C address). The type is the atom word of its name (upstream's
+# `atom_t`), read as the text of the atom (`PL_blob_t.name` is a string here).
+"""
+    lookupLiveBlob(gd, ld, type_name, text, len) -> atom_t
+
+The blob of type `type_name` that writes as `text`, or 0 if there is no match or more than one (pl-atom.c). Used for
+`read_term/2,3` with `blob(resolve)`: first the atom whose address is the first argument, else every blob of the type.
+"""
+function lookupLiveBlob(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, type_name::UInt64,
+    text::AbstractVector{UInt8}, len::Int
+)::UInt64 where {T}
+    ta = atomValue(ld.atoms, type_name)
+    tname = String(ta.name[1:(ta.length)])
+    addr = blob_address(text, len)
+    if addr !== nothing
+        found, ambiguous = scanLiveBlobs(gd, ld, "", addr, true, text, len)
+        (found != 0 || ambiguous) && return found
+    end
+    return first(scanLiveBlobs(gd, ld, tname, UInt64(0), false, text, len))
+end
+
 # ORIGINAL: the VALUE a number's or a string's term reference holds, read once on its word (L1d step
 # 7b) — where upstream's `PL_get_number` and `PL_get_text` read the indirect: a value word's value
 # (`_value_term`: a tagged integer's term, or the value-table entry, a slot's side value too).
@@ -1082,11 +1360,29 @@ function writeString(t::term_t, options::write_options{T})::Bool where {T}
     end
 end
 
+# PORT: pl-write.c mpz_get_str_ex
+# DIVERGES: the digits are the answer (`nothing` where upstream answers false); `EXCEPTION_GUARDED` catches a `PL_throw` (a stack
+# overflow), here the `OutOfMemoryError` of the digits' allocation; any other exception is not swallowed. As upstream, `base` is
+# not passed on: the digits are decimal (`mpz_get_str(buf, 10, mpz)`).
+"The decimal digits of the integer `mpz`, or `nothing` when producing them ran out of memory (pl-write.c)."
+function mpz_get_str_ex(base::Int, mpz::Integer)::Union{Nothing, String}
+    try
+        return string(mpz; base=10)
+    catch e
+        e isa OutOfMemoryError || rethrow()
+        return nothing
+    end
+end
+
 # PORT: pl-write.c writeMPZ
-# DIVERGES: a Julia `BigInt` (an `Integer`), its decimal digits by `string`, where upstream asks GMP.
+# DIVERGES: a Julia `BigInt` (an `Integer`), its decimal digits by `mpz_get_str_ex` (`string`), where upstream asks GMP; no
+# buffer, no `AR_CTX`.
 "Write the integer `mpz` in decimal as a token (pl-write.c)."
-writeMPZ(mpz::Integer, options::write_options)::Bool =
-    PutToken(string(mpz), options.out, options.flags) != 0
+function writeMPZ(mpz::Integer, options::write_options)::Bool
+    buf = mpz_get_str_ex(10, mpz)
+    buf === nothing && return false
+    return PutToken(buf, options.out, options.flags) != 0
+end
 
 # PORT: pl-write.c separate_number
 # DIVERGES: the number's sign, where upstream passes the number (`ar_signbit`), and the format's
@@ -1162,15 +1458,23 @@ function _write_number_format(
     return do_format(options.ld, options.out, txt, 1, t0, options.m.index)
 end
 
+# PORT: pl-write.c var_name_ptr
+# DIVERGES: `p` is the position of an unbound global cell, already dereferenced (`varName`'s `_deref_loc`), the first cell at
+# `gBase` (F3B f3b-2 — by its key before); there is no `(p - lBase)*2+1` branch, as only global cells are unbound here (a slot
+# references one); the name is the result, where upstream fills `name`.
+"The name `_<number>` an unbound global cell at position `p` is written by (pl-write.c)."
+function var_name_ptr(p::Int)::String
+    iref = (p - 1) * 2                                      # iref = ((Word)p - (Word)gBase)*2
+    return "_" * string(iref)
+end
+
 # PORT: pl-write.c varName
-# DIVERGES: `var_name_ptr` on the location (L1d step 7b): an unbound cell is named by its POSITION,
-# `(p - gBase)*2` with the first cell at `gBase` (F3B f3b-2 — by its key before); there is no
-# `(p - lBase)*2+1` branch, as only global cells are unbound here (a slot references one).
+# DIVERGES: `var_name_ptr` on the location (L1d step 7b): an unbound cell is named by its POSITION (see `var_name_ptr`).
 "The name the unbound variable term reference `t` holds is written by: `_<number>` (pl-write.c)."
 function varName(ld::PL_local_data{T}, t::term_t)::String where {T}
     k, _, p = _deref_loc(ld, -(t + 1))                      # Word p = valTermRef(t); deRef(p)
-    k == DU_CELL && return "_" * string((p - 1) * 2)        # iref = ((Word)p - (Word)gBase)*2
-    k == DU_ATTVAR && return "_" * string((p - 1) * 2)      # an attvar cell: deRef stops on it (AV5)
+    k == DU_CELL && return var_name_ptr(p)
+    k == DU_ATTVAR && return var_name_ptr(p)                # an attvar cell: deRef stops on it (AV5)
     error("varName: not an unbound variable")
 end
 
@@ -1206,8 +1510,9 @@ function _wr_is_att3(ld::PL_local_data{T}, t::term_t, att3::word)::Bool where {T
     return k == DU_WORD && _is_gcompound(w) && ld.gstack[valPtr(w)] == att3
 end
 
-# ORIGINAL (BP2): pl-write.c `writing_attvar`, a function upstream fix ace539d7 added to the pin cbf4e189 (a named
-# backport): whether `av` is in the list `attvars` of the attributed variables whose attributes are being written.
+# PORT: pl-write.c writing_attvar
+# DIVERGES: the local data is an argument (upstream's `GET_LD`). Added by upstream fix ace539d7 to the pin cbf4e189 (BP2, a
+# named backport): whether `av` is in the list `attvars` of the attributed variables whose attributes are being written.
 "True if we are writing the attributes of `av`, i.e., `av` is in the list `attvars` (0: none)."
 function writing_attvar(ld::PL_local_data, av::term_t, attvars::term_t)::Bool
     attvars == 0 && return false
@@ -1645,6 +1950,44 @@ end
 
 # ── operators (pl-write.c) ──────────────────────────────────────────────────────────────────────
 
+# PORT: pl-write.c writeDictKey
+# DIVERGES: `u.dict.order`, `pairs` and `av` are the frame's `dict_order`, `dict_pairs` and `dict_av`; `pl_dict_pair` takes
+# the local data from the options. `writeDictStart` sets a level to the dict kinds and `writeTermResume` reaches it.
+"After a dict's tag or a pair: the closing `}` when all pairs are written, else ask for the next key (pl-write.c)."
+function writeDictKey(options::write_options{T}, f::wframe{T}, sub::wsub)::Int where {T}
+    if f.n >= f.dict_pairs
+        return Putc(Int('}'), options.out) ? 1 : 0
+    end
+
+    pl_dict_pair(options.ld, f.t, f.dict_order, f.n, f.dict_av)
+
+    return sub_term(f, WF_DICT_KEY, sub, f.dict_av + 0, 1200, W_KEY)
+end
+
+# PORT: pl-write.c writeDictStart
+# DIVERGES: the order of the pairs is the vector `pl_dict_sort_indexes` returns (no `malloc`, so no `PL_no_memory`).
+"Start the dict term reference `t` holds: ask for its tag, then `{` and the pairs in key order follow (pl-write.c)."
+function writeDictStart(
+    t::term_t, options::write_options{T}, f::wframe{T}, sub::wsub
+)::Int where {T}
+    ld = options.ld
+    pairs = pl_dict_pairs(ld, t)
+
+    f.kind = WF_DICT_TAG
+    f.dict_pairs = pairs
+    f.dict_order = pl_dict_sort_indexes(ld, t, pairs)
+    f.n = 0
+
+    av = PL_new_term_refs(ld, 2)
+    av == 0 && return 0
+    f.dict_av = av
+    class = PL_new_term_ref(ld)
+    class == 0 && return 0
+    _PL_get_arg(ld, 1, t, class) || return 0
+
+    return sub_term(f, WF_DICT_TAG, sub, class, 1200, W_TAG)
+end
+
 # PORT: pl-write.c writePrefixArg
 "Ask for the argument of a prefix operator (pl-write.c)."
 function writePrefixArg(
@@ -1754,8 +2097,8 @@ end
 # DIVERGES: an atom that is an operator, written between parentheses as an operator's argument,
 # returns false if a write fails, where upstream goes on to write it as a compound of no arguments
 # into the failed stream (false all the same). A compound with no symbol head (`$expr/n`) is
-# written `'$expr'(Child, …)` (`PL_get_name_arity`'s DIVERGES). NOT PORTED: dicts (the kernel has
-# none).
+# written `'$expr'(Child, …)` (`PL_get_name_arity`'s DIVERGES). The dict branch leaves
+# the comparison of the functor with `ATOM_dict` to `PL_is_dict` (its `is_dict_functor`: `dict`/odd), after `isodd(arity)`.
 """
 Write the term term reference `t` holds at priority `prec` completely (1; 0 on error), or up to
 its first subterm, filling `f` and `sub` (`WF_SUB`) (pl-write.c).
@@ -1834,6 +2177,10 @@ function writeTerm2(
     # handle lists
     _is_text_atom_key(functor, options.k_dot) && arity == 2 &&
         return writeListStart(t, options, f, sub)
+
+    # handle dicts
+    !_ison(options, PL_WRT_NODICT) && isodd(arity) && PL_is_dict(ld, t) &&
+        return writeDictStart(t, options, f, sub)
 
     # operators
     if !_ison(options, PL_WRT_IGNOREOPS) ||
@@ -1931,6 +2278,22 @@ function writeTermResume(
     k == WF_LIST_TAIL && return Putc(Int(']'), out) ? 1 : 0
     k == WF_DOT_HEAD && return writeDotHeadDone(options, f, sub)
     k == WF_DOT_TAIL && return writeCloseParens(options, f) ? 1 : 0
+    if k == WF_DICT_TAG
+        Putc(Int('{'), out) || return 0
+
+        return writeDictKey(options, f, sub)
+    end
+    if k == WF_DICT_KEY
+        PutToken(":", out, options.flags) != 0 || return 0
+
+        return sub_term(f, WF_DICT_VALUE, sub, f.dict_av + 1, 999, W_VALUE)
+    end
+    if k == WF_DICT_VALUE
+        f.n += 1
+        f.n < f.dict_pairs && !PutComma(options) && return 0
+
+        return writeDictKey(options, f, sub)
+    end
     k == WF_PREFIX_BLOCK && return writePrefixArg(options, f, sub)
     k == WF_POSTFIX_ARG && return writePostfixOp(options, f, sub)
     k == WF_INFIX_ARG1 && return writeInfixOp(options, f, sub)
@@ -1940,8 +2303,23 @@ function writeTermResume(
     end
     k == WF_CANON_ARG && return writeCanonArg(options, f, sub)
 
-    # WF_LEAF, and the dict kinds (no dicts)
+    # WF_LEAF
     error("writeTermResume: a level of kind $k")    # assert(0)
+end
+
+# PORT: pl-write.c discard_wframe
+# DIVERGES: the order of a dict level is dropped by setting it to `nothing` (upstream's `free` and NULL); `writeTerm`
+# does not call it: a frame of the pool is reset when reused, so a dict level's order is dropped then.
+"Release the resources of a frame that is removed from the stack (pl-write.c)."
+function discard_wframe(f::wframe{T})::Nothing where {T}
+    k = f.kind
+    if k == WF_DICT_TAG || k == WF_DICT_KEY || k == WF_DICT_VALUE
+        if f.dict_order !== nothing
+            f.dict_order = nothing
+        end
+    end
+
+    return nothing
 end
 
 # PORT: pl-write.c writeTerm
@@ -1949,7 +2327,7 @@ end
 # pushes a copy of a local frame onto a segstack, which cannot fail here: no `PL_no_memory`); a
 # call nested in a level (writeAttributes) uses the pool above that level (`options.fbase`), as
 # upstream's segstack is a local of each call; no
-# `discard_wframe` (it frees a dict's order: no dicts); no signals (`PL_handle_signals`).
+# `discard_wframe` (see there: a dict level's order is dropped when its frame is reused); no signals (`PL_handle_signals`).
 "Write the term term reference `t` holds at priority `prec`, depth by depth on an explicit stack — no recursion (pl-write.c)."
 function writeTerm(
     t::term_t, prec::Int, options::write_options{T}, flags::Int
@@ -2472,7 +2850,7 @@ function pl_write_term3(
     return (s === nothing || streamStatus(ld, s)) && rc
 end
 
-# PORT: pl-write.c write_term2 as pl_write_term2_va
+# PORT: pl-write.c write_term as pl_write_term2_va
 # (PRED_IMPL("write_term", 2, write_term2, PL_FA_TRANSPARENT|PL_FA_ISO))
 function pl_write_term2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -2481,7 +2859,7 @@ function pl_write_term2_va(
     return pl_write_term3(ld, 0, A1, A2) ? FTRUE : FFALSE
 end
 
-# PORT: pl-write.c write_term3 as pl_write_term3_va
+# PORT: pl-write.c write_term as pl_write_term3_va
 # (PRED_IMPL("write_term", 3, write_term3, PL_FA_TRANSPARENT|PL_FA_ISO))
 function pl_write_term3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -2629,6 +3007,69 @@ pl_writeln(ld::PL_local_data{T}, term::term_t) where {T} =
 
 # ── write_size/4 (pl-write.c:3283-3380), since LB5 ─────────────────────────────────────────────
 
+# PORT: pl-write.c limit_size_stream
+# DIVERGES: `SIZEOF_WCHAR_T` is 4, so no `lead` field (upstream's pending UTF-16 lead surrogate). `write_size` does not
+# make one yet: the kernel's stream layer has no custom write function (OWNER S2b, see `write_size`); the type and its
+# two functions are the port of the table's content, driven directly.
+"The stream `write_size/4` measures with: the limits, the widest line and the position reached (pl-write.c)."
+mutable struct limit_size_stream
+    stream::Union{Nothing, IOSTREAM}    # Limited stream
+    max_width::Int64                    # Max line pos
+    max_height::Int64                   # Max line count
+    width::Int64                        # Max width reached
+    position::IOPOS                     # Current position
+end
+
+# PORT: pl-write.c Swrite_lss
+# DIVERGES: the buffer is `mem` from `from`, `size` bytes of wide characters (a stream's own write function gets the same
+# triple, `S_write`), each four bytes in the host's order, as upstream casts `buf` to `wchar_t *`; `SIZEOF_WCHAR_T` is 4, so
+# no UTF-16 lead is stashed. A limit passed returns -1 without `errno = EINVAL` (a failed write of a function set passes no
+# errno, see `S_write`).
+"Update the position of `lss` over the wide characters in `size` bytes of `mem` from `from`: `size`, or -1 past a limit (pl-write.c)."
+function Swrite_lss(lss::limit_size_stream, mem::Vector{UInt8}, from::Int, size::Int)::Int
+    @assert size % 4 == 0           # assert(size % sizeof(wchar_t) == 0)
+    i = from
+    stop = from + size
+
+    while i < stop
+        w =
+            UInt32(mem[i]) | (UInt32(mem[i + 1]) << 8) | (UInt32(mem[i + 2]) << 16) |
+            (UInt32(mem[i + 3]) << 24)
+        chr = Int(reinterpret(Int32, w))                # int chr = *data++
+        i += 4
+
+        Supdatepos(lss.position, chr)
+        if lss.position.linepos > lss.width
+            lss.width = lss.position.linepos
+        end
+    end
+
+    # Height is 0 when nothing was written, otherwise lineno + 1 (newlines seen plus the current line).
+    height = (lss.width > 0 || lss.position.lineno > 0) ? lss.position.lineno + 1 : 0
+    if lss.width > lss.max_width || height > lss.max_height
+        return -1
+    end
+
+    return size
+end
+
+# PORT: pl-write.c Sclose_lss
+"Close the limit stream: nothing to release, 0 (pl-write.c)."
+function Sclose_lss(lss::limit_size_stream)::Int
+    return 0
+end
+
+# PORT: pl-write.c writeReleasedBlob
+# DIVERGES: the kernel has no `PL_free_blob`, so no blob is released (a blob's type name is always known: `blob_type`, see
+# `pl_blob_released1_va`): nothing in `writeAtom` calls it. Called with a blob it writes `<type>(freed)` for that blob's
+# type, as upstream does for the type of a released one; with an atom that is no blob, `blob_type` throws `ArgumentError`.
+"Write `<Type>(freed)` for the blob `a`, whose data was released, to `options.out` (pl-write.c)."
+function writeReleasedBlob(a::T, options::write_options{T})::Bool where {T}
+    PutString("<", options.out) || return false
+    PutString(String(blob_type(a)), options.out) || return false
+    return PutString(">(freed)", options.out)
+end
+
 # PORT: pl-write.c write_length_options
 "write_size/4's options, in upstream's order (pl-write.c)."
 const write_length_options = (
@@ -2723,7 +3164,7 @@ function put_token(ld::PL_local_data{T}, A1::term_t, A2::term_t)::Bool where {T}
     return false
 end
 
-# PORT: pl-write.c put_token as pl_put_token2_va
+# PORT: pl-write.c $put_token as pl_put_token2_va
 # (PRED_IMPL("$put_token", 2, put_token, 0))
 function pl_put_token2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -2733,8 +3174,7 @@ function pl_put_token2_va(
 end
 
 # PORT: pl-write.c needs_quotes
-# DIVERGES: `PL_get_atom_ex` is the kernel's (pl-error.jl): the atom, or `nothing` with the type error raised. NOT REGISTERED:
-# the entry of `PL_predicates_from_write` is the boot-image pin step's.
+# DIVERGES: `PL_get_atom_ex` is the kernel's (pl-error.jl): the atom, or `nothing` with the type error raised.
 "`\$needs_quotes(+Atom)`: true when `quoted(true)` would write the atom in quotes (pl-write.c)."
 function needs_quotes(ld::PL_local_data{T}, A1::term_t)::Bool where {T}
     a = PL_get_atom_ex(ld, A1)
@@ -2742,7 +3182,7 @@ function needs_quotes(ld::PL_local_data{T}, A1::term_t)::Bool where {T}
     return !unquoted_atom(a)
 end
 
-# PORT: pl-write.c needs_quotes as pl_needs_quotes1_va
+# PORT: pl-write.c $needs_quotes as pl_needs_quotes1_va
 # (PRED_IMPL("$needs_quotes", 1, needs_quotes, 0))
 function pl_needs_quotes1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -2759,7 +3199,7 @@ const put_quoted_options = (PL_option_t(:character_escapes_unicode, OPT_BOOL),)
 # `term_stream_handle(SH_ERRORS|SH_ALIAS)` and `PL_release_stream` is `streamStatus` (see `put_token`); `PL_get_char_ex(A2, &quote,
 # false)` is `PL_get_char` (its DIVERGES: the same error); `PL_get_wchars(A3, …, CVT_LIST|CVT_STRING|CVT_EXCEPTION)` is `PL_get_text`
 # and `PL_canonicalise_text_ex`, the code at each index `text_code_at`. As upstream, the stream is released only when every
-# character was written. NOT REGISTERED (see `needs_quotes`).
+# character was written.
 "`\$put_quoted(+Stream, +Quote, +Codes, +Options)`: write `Codes` in the escaped character syntax, without the quotes (pl-write.c)."
 function put_quoted_codes(
     ld::PL_local_data{T}, A1::term_t, A2::term_t, A3::term_t, A4::term_t
@@ -2796,7 +3236,7 @@ function put_quoted_codes(
     return rc
 end
 
-# PORT: pl-write.c put_quoted_codes as pl_put_quoted_codes4_va
+# PORT: pl-write.c $put_quoted as pl_put_quoted_codes4_va
 # (PRED_IMPL("$put_quoted", 4, put_quoted_codes, 0))
 function pl_put_quoted_codes4_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -2807,7 +3247,7 @@ end
 
 # PORT: pl-write.c BeginPredDefs as PL_predicates_from_write
 # DIVERGES: the entries of the predicates the kernel has ported, in upstream's order
-# (write:3423-3432). Left to the pin step: `$put_quoted/4`, `$needs_quotes/1` (their `pl_put_quoted_codes4_va`, `pl_needs_quotes1_va` exist).
+# (write:3423-3432).
 "pl-write.c's registration table (`BeginPredDefs(write)`): the ported entries."
 const PL_predicates_from_write = (
     PL_extension(
@@ -2819,5 +3259,7 @@ const PL_predicates_from_write = (
     PL_extension("nl", 0, pl_nl0_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("nl", 1, pl_nl1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("\$put_token", 2, pl_put_token2_va, PL_FA_VARARGS),
+    PL_extension("\$put_quoted", 4, pl_put_quoted_codes4_va, PL_FA_VARARGS),
+    PL_extension("\$needs_quotes", 1, pl_needs_quotes1_va, PL_FA_VARARGS),
     PL_extension("write_size", 4, pl_write_size4_va, PL_FA_TRANSPARENT | PL_FA_VARARGS)
 )

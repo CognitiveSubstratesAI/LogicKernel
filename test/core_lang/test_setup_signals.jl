@@ -81,8 +81,8 @@ end
 @testset "pl-setup.c: resetSignals! forgets the pending signals" begin
     gd, ld = _snew()
     c0 = Int(ld.gc.stats.totals.collections)
-    LK.raiseGcSignal!(ld, LK.SIG_GC)
-    LK.raiseGcSignal!(ld, LK.SIG_TUNE_GC)
+    LK.raiseSignal(ld, LK.SIG_GC)
+    LK.raiseSignal(ld, LK.SIG_TUNE_GC)
     @test ld.gc.sig_pending != 0 && LK.is_signalled(ld)
     @test LK.resetSignals!(ld) === nothing
     @test ld.gc.sig_pending == 0 && !LK.is_signalled(ld)

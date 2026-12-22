@@ -202,6 +202,19 @@ const NOT_A_MARKER = \"\"\"
     )
 end
 
+# the NEW_AT_TARGET rows whose marker (file, name, upstream base name) is in the scanned files: the one extractor
+_pc_marked_rows(files, rows) = [
+    (k.file, k.name) for k in rows if any(
+        f ->
+            f.rel == k.file &&
+            any(
+                m -> m.name == k.name && m.upstream_base == basename(k.upstream),
+                f.markers
+            ),
+        files
+    )
+]
+
 _pc_codes(vs) = sort!([
     let p = split(v)
         (p[1], basename(rstrip(split(p[2], ":")[1], '/')))
@@ -215,6 +228,13 @@ _pc_codes(vs) = sort!([
         isempty(r.violations) ||
             foreach(v -> println(stderr, "  port_check: ", v), r.violations)
         @test isempty(r.violations)
+        # where the upstream names were looked up, exactly the listed names whose marker is in the tree are reported as new
+        # (the table is one for every branch: each tree carries its own subset of its markers); one extractor, both sides non-empty
+        if "swipl-devel" in r.existence_checked
+            marked = _pc_marked_rows(r.files, NEW_AT_TARGET)
+            @test !isempty(marked) && !isempty(r.new_at_target)
+            @test length(r.new_at_target) == length(marked)
+        end
         isempty(r.existence_checked) &&
             @info "port_check: no upstream checkout here — structure and inventory checked, upstream existence NOT (checked on local runs with ~/dev-zone/swipl-devel)"
         # M1: with every checkout the headers name, the coverage block WAS compared — not skipped
@@ -1068,6 +1088,219 @@ end
             @test split_parts_dangling(
                 root; table=Dict("swipl-devel src/pl-gc.c" => ("src/pl-gcdriver.jl",))
             ) == String[]
+        end
+    end
+
+    # THE NAMES NEW AT THE TARGET (NEW_AT_TARGET, audit D-1520 (1)): markers whose names the pin's upstream file lacks.
+    # Every row is verdict level on a fixture tree with the REAL table through the default (so no swipl-devel checkout of
+    # this machine is needed); the fixture uses two rows picked BY NAME, so no row of the table is assumed by position,
+    # and its verdict goes through ONE extractor (`verdict`) on both sides.
+    @testset "NEW_AT_TARGET: the listed (file, name, upstream path) may miss at the pin, nothing else; a contradicted row fails" begin
+        # the table is pinned by value: a row added, dropped or moved shows here
+        want_rows = [
+            ("src/pl-incl.jl", "VARIANT_BIT", "src/pl-data.h"),
+            ("src/pl-incl.jl", "TAGEX_MASK", "src/pl-data.h"),
+            ("src/pl-incl.jl", "KIND_MPQ", "src/pl-data.h"),
+            ("src/pl-incl.jl", "indKind", "src/pl-data.h"),
+            ("src/pl-incl.jl", "isMarkedOrIndHdr", "src/pl-data.h"),
+            ("src/pl-incl.jl", "hasTag", "src/pl-data.h"),
+            ("src/pl-incl.jl", "CELL_VAL_SHIFT", "src/pl-data.h"),
+            ("src/pl-incl.jl", "isPtrInt", "src/pl-data.h"),
+            ("src/pl-incl.jl", "consPtrInt", "src/pl-data.h"),
+            ("src/pl-incl.jl", "TAGEX_INDIRECT_MPQ", "src/pl-data.h"),
+            ("src/pl-incl.jl", "TAGEX_PTRINT", "src/pl-data.h"),
+            ("src/os/pl-table.jl", "htable_advance_kvs", "src/os/pl-table.c"),
+            ("src/pl-hash.jl", "MurmurHashWide", "src/pl-hash.c")
+        ]
+        @test [(k.file, k.name, k.upstream) for k in NEW_AT_TARGET] == want_rows
+        @test all(
+            k -> k.new_at == "af9e2e7e" && startswith(k.reason, "TAG1"), NEW_AT_TARGET
+        )
+        row(name) = only(filter(k -> k.name == name, NEW_AT_TARGET))
+        mktempdir() do base
+            up = joinpath(base, "swipl-devel")
+            for f in
+                ("src/pl-incl.h", "src/pl-data.h", "src/os/pl-table.c", "src/pl-inline.h")
+                _pc_write(up, f, "int still_here;\n")
+            end
+            _pc_git(up, "init", "-q")
+            _pc_git(up, "add", "-A")
+            _pc_git(up, "commit", "-qm", "fixture")
+            sha = String(strip(read(`git -C $up rev-parse HEAD`, String)))
+            # a second commit whose pl-data.h has the name: the tree that cites it has a contradicted row
+            _pc_write(up, "src/pl-data.h", "int still_here;\n#define VARIANT_BIT 1\n")
+            _pc_git(up, "add", "-A")
+            _pc_git(up, "commit", "-qm", "the name is there")
+            sha_has = String(strip(read(`git -C $up rev-parse HEAD`, String)))
+            dirs = Dict("swipl-devel" => up)
+            hdr(path, at=sha) = "# UPSTREAM: swipl-devel $path @ $at\n# CLASS: design\n"
+            mark(file, name) = "# PORT: $file $name\n$name() = 1\n"
+            m_var = mark("pl-data.h", "VARIANT_BIT")
+            m_tab = mark("pl-table.c", "htable_advance_kvs")
+            # `kernel`: with src/pl-inline.jl the fixture is the kernel's own tree to port_check, so the default rows apply
+            function tree(
+                label; kernel=true, incl=[m_var], incl_at=sha, tab=[m_tab], other=nothing
+            )
+                root = joinpath(base, label)
+                kernel && _pc_write(root, "src/pl-inline.jl", hdr("src/pl-inline.h"))
+                _pc_write(
+                    root,
+                    "src/pl-incl.jl",
+                    # first header line = the mirrored path (pl-incl.h); the second is the one the markers cite
+                    "# UPSTREAM: swipl-devel src/pl-incl.h @ $sha\n" *
+                    "# UPSTREAM: swipl-devel src/pl-data.h @ $incl_at\n# CLASS: design\n\n" *
+                    join(incl, "\n")
+                )
+                tab === nothing ||
+                    _pc_write(
+                        root,
+                        "src/os/pl-table.jl",
+                        hdr("src/os/pl-table.c") * "\n" * join(tab, "\n")
+                    )
+                other === nothing ||
+                    _pc_write(
+                        root,
+                        "src/parts.jl",
+                        "# ORIGINAL: fixture\n# UPSTREAM-PARTS: swipl-devel src/os/pl-table.c @ $sha\n\n" *
+                        other
+                    )
+                return root
+            end
+            function verdict(root; upstream_dirs=dirs, kw...)
+                res = port_check(root; upstream_dirs=upstream_dirs, kw...)
+                # the fixture carries no docs/ and its upstream has no snapshot of the real tree's directories: those
+                # three verdicts, and only those, are set aside
+                vs = filter(
+                    v ->
+                        !occursin(
+                            r"^(INVENTORY|ARCHITECTURE)-MISSING |^SNAPSHOT-STALE ", v
+                        ),
+                    res.violations
+                )
+                return _pc_codes(vs), _pc_codes(res.new_at_target), res
+            end
+            both = [("NEW-AT-TARGET", "pl-incl.jl"), ("NEW-AT-TARGET", "pl-table.jl")]
+
+            # ROW 1: listed and missing at the pin: no violation, two NEW-AT-TARGET lines; the other eleven rows have no
+            # marker in this tree and stay inert
+            got, hits, r = verdict(tree("listed"))
+            @test r.existence_checked == ["swipl-devel"]
+            @test sum(f -> length(f.markers), r.files) == 2     # both sides non-empty
+            @test got == []
+            @test length(r.new_at_target) ==
+                length(_pc_marked_rows(r.files, NEW_AT_TARGET)) == 2
+            @test hits == both
+            @test all(l -> occursin("NEW at af9e2e7e", l), r.new_at_target)
+            # with no checkout the name is not looked up: the rows count neither as new nor as stale
+            got, hits, r = verdict(tree("nocheckout"); upstream_dirs=Dict{String, String}())
+            @test isempty(r.existence_checked) && sum(f -> length(f.markers), r.files) == 2
+            @test got == [] && hits == []
+            # the default rows are the kernel tree's only: elsewhere both names are missing, and no row is stale
+            got, hits, _ = verdict(tree("notkernel"; kernel=false))
+            @test got == [
+                ("UPSTREAM-NAME-MISSING", "pl-incl.jl"),
+                ("UPSTREAM-NAME-MISSING", "pl-table.jl")
+            ]
+            @test hits == []
+
+            # ROW 2: a third missing name fails: in a listed file (the match is not by file alone), and a LISTED name in
+            # another file that cites the SAME upstream path (the match is not by name, nor by name and path, alone)
+            got, hits, _ = verdict(
+                tree(
+                    "third"; incl=[m_var, mark("pl-data.h", "M_THIRD_GONE")],
+                    other=mark("pl-table.c", "htable_advance_kvs")
+                )
+            )
+            @test got == [
+                ("UPSTREAM-NAME-MISSING", "parts.jl"),
+                ("UPSTREAM-NAME-MISSING", "pl-incl.jl")
+            ]
+            @test hits == both
+
+            # ROW 3: a row the pin contradicts fails. (a) the name IS in the upstream file the header cites
+            got, hits, _ = verdict(tree("present"; incl_at=sha_has))
+            @test got == [("NEW-AT-TARGET-STALE", "pl-incl.jl")]
+            @test hits == [("NEW-AT-TARGET", "pl-table.jl")]
+            # (b) no header line names the row's upstream PATH (same basename): the row is stale and covers nothing
+            moved = NewAtTarget[
+                merge(row("VARIANT_BIT"), (upstream="src/os/pl-data.h",)),
+                row("htable_advance_kvs")
+            ]
+            got, hits, _ = verdict(tree("otherpath"); new_names=moved)
+            @test got == [
+                ("NEW-AT-TARGET-STALE", "pl-incl.jl"),
+                ("UPSTREAM-NAME-MISSING", "pl-incl.jl")
+            ]
+            @test hits == [("NEW-AT-TARGET", "pl-table.jl")]
+
+            # ROW 4: a row without its marker is INERT, whatever the pin has (nothing is exempted, nothing is hidden):
+            # (a) another marker of the same file stays, with and without a checkout
+            gone = tree("nomarker"; incl=[mark("pl-data.h", "still_here")])
+            got, hits, _ = verdict(gone)
+            @test got == [] && hits == [("NEW-AT-TARGET", "pl-table.jl")]
+            got, hits, _ = verdict(gone; upstream_dirs=Dict{String, String}())
+            @test got == [] && hits == []
+            # (b) the name is at the pin but has no marker
+            got, hits, _ = verdict(
+                tree(
+                    "nomarker_present";
+                    incl=[mark("pl-data.h", "still_here")],
+                    incl_at=sha_has
+                )
+            )
+            @test got == [] && hits == [("NEW-AT-TARGET", "pl-table.jl")]
+            # (c) the whole kernel file of a row is gone
+            got, hits, _ = verdict(tree("nofile"; tab=nothing))
+            @test got == [] && hits == [("NEW-AT-TARGET", "pl-incl.jl")]
+
+            # ROW 5: an inert row exempts NOTHING and hides NOTHING (audit D-1522 (1)(ii)). A marker whose name is missing
+            # at the pin and is not listed stays UPSTREAM-NAME-MISSING while the rows of its own file and upstream path
+            # (their markers are not in the tree) sit beside it: (a) pl-incl.jl: VARIANT_BIT and its ten siblings have no
+            # marker here; (b) pl-table.jl: htable_advance_kvs has no marker here
+            got, hits, r = verdict(
+                tree("inert_incl"; incl=[mark("pl-data.h", "M_THIRD_GONE")])
+            )
+            @test sum(f -> length(f.markers), r.files) == 2     # both sides non-empty
+            @test length(r.new_at_target) ==
+                length(_pc_marked_rows(r.files, NEW_AT_TARGET)) == 1
+            @test got == [("UPSTREAM-NAME-MISSING", "pl-incl.jl")]
+            @test hits == [("NEW-AT-TARGET", "pl-table.jl")]
+            got, hits, r = verdict(
+                tree("inert_tab"; tab=[mark("pl-table.c", "M_OTHER_GONE")])
+            )
+            @test sum(f -> length(f.markers), r.files) == 2
+            @test length(r.new_at_target) ==
+                length(_pc_marked_rows(r.files, NEW_AT_TARGET)) == 1
+            @test got == [("UPSTREAM-NAME-MISSING", "pl-table.jl")]
+            @test hits == [("NEW-AT-TARGET", "pl-incl.jl")]
+
+            # ROW 6: a row is satisfied by ITS OWN marker only (audit D-1524 (5), mutant TN12): another marker of the same
+            # upstream file (the same base name, another name) does not act for it. pl-incl.jl cites pl-incl.h only: no
+            # header line names src/pl-data.h, so a row whose marker is in the file is NEW-AT-TARGET-STALE, and a row
+            # without its marker is inert. (a) the file has only marker B (still_here): row VARIANT_BIT stays inert, the
+            # verdict is MARKER-FILE-UNKNOWN alone; (b) the file has marker A (VARIANT_BIT): its row acts and is stale
+            nohdr(label, incl) = begin
+                root = tree(label)
+                _pc_write(
+                    root,
+                    "src/pl-incl.jl",
+                    "# UPSTREAM: swipl-devel src/pl-incl.h @ $sha\n# CLASS: design\n\n" *
+                    join(incl, "\n")
+                )
+                root
+            end
+            got, hits, r = verdict(nohdr("only_b", [mark("pl-data.h", "still_here")]))
+            @test sum(f -> length(f.markers), r.files) == 2     # both sides non-empty
+            @test length(r.new_at_target) ==
+                length(_pc_marked_rows(r.files, NEW_AT_TARGET)) == 1
+            @test got == [("MARKER-FILE-UNKNOWN", "pl-incl.jl")]
+            @test hits == [("NEW-AT-TARGET", "pl-table.jl")]
+            got, hits, r = verdict(nohdr("has_a", [mark("pl-data.h", "VARIANT_BIT")]))
+            @test sum(f -> length(f.markers), r.files) == 2
+            @test length(_pc_marked_rows(r.files, NEW_AT_TARGET)) == 2
+            @test got == [
+                ("MARKER-FILE-UNKNOWN", "pl-incl.jl"), ("NEW-AT-TARGET-STALE", "pl-incl.jl")
+            ]
         end
     end
 end

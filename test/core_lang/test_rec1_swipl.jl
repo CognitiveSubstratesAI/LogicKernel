@@ -287,6 +287,76 @@ end
     @test_throws ErrorException _re_scan(ld, _re_code((0x00,)))
 end
 
+"A record with the code `write(info)` writes with pl-rec.c's writers, in the external form."
+function _re_written(::Type{T}, write) where {T}
+    info = LK.compile_info{T}(UInt8[], Int[], T[], Tuple{Int, LK.word}[], 0, 0)
+    info.external = true
+    write(info)
+    return LK.record{T}(0, 0, info.code, T[])
+end
+
+"A compound of functor `f`: the argument `write(info)` writes, then the atoms `a` and `b`."
+function _re_after(::Type{T}, f::LK.word, a::LK.word, b::LK.word, write) where {T}
+    return _re_written(T, info -> begin
+        LK.addOpCode(info, LK.PL_TYPE_COMPOUND)
+        LK.addWord(info, f)
+        write(info)
+        for x in (a, b)
+            LK.addOpCode(info, LK.PL_TYPE_ATOM)
+            LK.addWord(info, x)
+        end
+    end)
+end
+
+@testset "REC1 scanAtomsRecord: every kind of pl-rec.c, an atom after each" begin
+    gd, ld = _re_db()
+    a, b = _re_aw(ld, "a"), _re_aw(ld, "b")
+    nil = ld.atom_nil_w
+    f3 = LK.getKeyEx(ld, _re_put(ld, _ref("f", _res("x"), _res("y"), _res("z"))))
+    value(v) = info -> LK._add_external_value(info, mk_gnd(_RE, v))
+    atom_of(w) = info -> LK.addAtom(ld, info, w)
+    scan(write) = _re_scan(ld, _re_after(_RE, f3, a, b, write))
+    # the bytes are the writers' own: the first opcode of each says which kind was written
+    op(write) = _re_written(_RE, write).code[1]
+    kinds = (
+        (LK.PL_TYPE_DICT, atom_of(LK.ATOM_dict), [LK.ATOM_dict]),
+        (LK.PL_TYPE_NIL, atom_of(LK.ATOM_nil), [nil]),
+        (LK.PL_TYPE_EXT_ATOM, atom_of(_re_aw(ld, "some_longer_name")), LK.word[]),
+        (LK.PL_TYPE_EXT_WATOM, atom_of(LK.lookupUCSAtom(ld.atoms, UInt32[0x3b1, 0x3b2], 2)),
+            LK.word[]),
+        (LK.PL_TYPE_EXT_FLOAT, value(1.5), LK.word[]),
+        (LK.PL_TYPE_FLOAT, info -> (info.external=false; LK.addFloat(info, 2.5)),
+            LK.word[]),
+        (LK.PL_TYPE_TAGGED_INTEGER, value(7), LK.word[]),
+        (LK.PL_REC_MPZ, value(big(10)^30), LK.word[]),
+        (LK.PL_REC_MPQ, value((big(10)^30 + 1) // big(7)), LK.word[]),
+        (LK.PL_TYPE_STRING, value("some text"), LK.word[]),
+        (LK.PL_TYPE_STRING, value("\u03b1\u03b2"), LK.word[])
+    )
+    for (code, write, found) in kinds
+        @test op(write) == code
+        @test scan(write) == [found; a; b]
+    end
+    # no writer of this port writes PL_TYPE_INTEGER (see `_add_external_value`): hand-written, as `addInt64` lays it
+    @test scan(
+        info -> begin
+            LK.addOpCode(info, LK.PL_TYPE_INTEGER)
+            LK.addInt64(info, typemax(Int64))
+        end
+    ) == [a, b]
+    # hand-written: an arity, a size and that many bytes, as pl-rec.c's scan reads an ext. compound;
+    # its one argument, the atom b, then the two atoms of the outer compound
+    @test scan(
+        info -> begin
+            LK.addOpCode(info, LK.PL_TYPE_EXT_COMPOUND)
+            LK.addSizeInt(info, 1)
+            LK.addChars(info, 3, UInt8[0x66, 0x6f, 0x6f])
+            LK.addOpCode(info, LK.PL_TYPE_ATOM)
+            LK.addWord(info, b)
+        end
+    ) == [b, a, b]
+end
+
 @testset "REC1 scanAtomsRecord: records compiled from terms (compileTermToHeap)" begin
     gd, ld = _re_db()
     a, b, c = _re_aw(ld, "a"), _re_aw(ld, "b"), _re_aw(ld, "c")

@@ -24,10 +24,9 @@
 #   1. NODE POINTERS: see src/pl-incl.jl (an `Int` index into `ld.profile.node_table`).
 #   2. NO SIGNALS: `sumProfile`'s `PL_handle_signals` has no twin; `GD->profile.thread` (which thread is profiled) has no field,
 #      the profiler being startable by none.
-#   3. `resetProfiler`'s `prof_clear_stacks` (a walk of the VM's frames clearing `fr->prof_node`) has no twin. Since VMID1 frames
-#      and choice points carry a node pointer (src/pl-incl.jl) and the VM charges the tree (pl-vmi.c, pl-wam.c at swipl-devel
-#      18168e629eab), but the profiler is started by no predicate, so the walk has no running query to clear; it comes with the
-#      collection (step PROF1).
+#   3. `resetProfiler`'s two `assert`s on `LD->gc._local_frames` and `_choice_count` are not made: the walks keep no such
+#      counter (as `unmark_environments`, src/pl-gcwalk.jl). The profiler is started by no predicate, so no frame holds a node
+#      pointer outside a test.
 #   4. `get_def`: `get_procedure(..., GP_FIND|GP_NAMEARITY|GP_TYPE_QUIET)` is `get_procedure_namearity` (src/pl-proc.jl), which has no
 #      quiet flag; GP_TYPE_QUIET only silences the "no Name/Arity" error in upstream's get_functor (pl-proc.c:661), so `get_def`
 #      checks for `/`/2 or `//`/2 first and fails without an error, every other error (bad name, arity) is raised as upstream.
@@ -37,6 +36,10 @@
 #      (`PL_prof_type_t`, which this file refuses, see `PL_register_profile_type`) and its whole body is `releaseModule(def->module)`,
 #      the reference `prof_call` took with `acquireModulePtr`: neither exists here (5); `free_relatives` is the `freeHeap` of a
 #      `prof_ref` chain, which is a Vector here (5); `node_name` exists under `#ifdef O_DEBUG` only, for `DEBUG(MSG_PROF_CALL, ..)` lines.
+#   7. DROPPED (PROF1, read at the pin 18168e62): `callTimer` (pl-prof.c:664) and `check_thread_cycles` (pl-prof.c:243) sit inside
+#      `#ifdef __WINDOWS__` (`timeSetEvent`, `QueryThreadCycleTime`), which a Linux build leaves out; `prof_clear_environments`,
+#      `prof_clear_choicepoints` and `prof_clear_stacks` (pl-prof.c:1444-1489) walk `LocalFrame`s and `Choice`s clearing `fr->prof_node`
+#      under `FR_MARKED` (`queryOfFrame`, `unmark_stacks`): no frame of this VM carries a profile node (2 of file-wide 3).
 
 "Raise the named refusal of a collection entry point (step PROF1)."
 # No upstream twin (kept as a comment, not a header line): the refusal every collection entry point raises (step PROF1).
@@ -117,7 +120,7 @@ function unify_node(ld::PL_local_data{T}, t::term_t, ptr::Int)::Bool where {T}
     return PL_unify_int64(ld, a, ptr)                   # PL_POINTER
 end
 
-# PORT: pl-prof.c prof_sibling_of as pl_prof_sibling_of2_va
+# PORT: pl-prof.c $prof_sibling_of as pl_prof_sibling_of2_va
 # (PRED_IMPL("$prof_sibling_of", 2, prof_sibling_of, PL_FA_NONDETERMINISTIC))
 # DIVERGES: file-wide 1: the REDO pointer is the sibling's node pointer.
 """
@@ -180,7 +183,7 @@ function unify_node_id(
     return identify_def(gd, ld, t, n.handle::Definition{T})
 end
 
-# PORT: pl-prof.c prof_node as pl_prof_node8_va
+# PORT: pl-prof.c $prof_node as pl_prof_node8_va
 # (PRED_IMPL("$prof_node", 8, prof_node, 0))
 "`'\$prof_node'(+Node, -Pred, -Calls, -Redos, -Exits, -Recursive, -Ticks, -SiblingTicks)` (pl-prof.c)."
 function pl_prof_node8_va(
@@ -438,7 +441,7 @@ end
 get_handle(gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t) where {T} =
     get_def(gd, ld, t)
 
-# PORT: pl-prof.c prof_procedure_data as pl_prof_procedure_data8_va
+# PORT: pl-prof.c $prof_procedure_data as pl_prof_procedure_data8_va
 # (PRED_IMPL("$prof_procedure_data", 8, prof_procedure_data, PL_FA_TRANSPARENT))
 # DIVERGES: the context module of the transparent predicate is `user` (as compile_predicates/1: the caller's context is left out).
 "`'\$prof_procedure_data'(+PI, -Ticks, -TicksSiblings, -Calls, -Redos, -Exits, -Callers, -Callees)` (pl-prof.c)."
@@ -475,7 +478,7 @@ function pl_prof_procedure_data8_va(
     end
 end
 
-# PORT: pl-prof.c prof_statistics as pl_prof_statistics8_va
+# PORT: pl-prof.c $prof_statistics as pl_prof_statistics8_va
 # (PRED_IMPL("$prof_statistics", 8, prof_statistics, 0))
 "`'\$prof_statistics'(-Samples, -Ticks, -AccountingTicks, -Time, -Nodes, -Period, -Ports, -Mode)` (pl-prof.c)."
 function pl_prof_statistics8_va(
@@ -609,13 +612,64 @@ function startProfiler(ld::PL_local_data{T}, how::Int)::Bool where {T}
     )
 end
 
+# PORT: pl-prof.c prof_clear_environments
+# DIVERGES: the frame is an index into `ld.frames` and the query an index into `ld.queries` (0 for NULL, as in `unmark_environments`,
+# src/pl-gcwalk.jl); the debug counter
+# `LD->gc._local_frames++` is not kept (the same as `unmark_environments`).
+"Mark `fr` and its parents `FR_MARKED` while unmarked; the query the chain ends in, or 0 (pl-prof.c)."
+function prof_clear_environments(ld::PL_local_data{T}, fr::Int)::Int where {T}
+    fr == 0 && return 0
+    while true
+        f = ld.frames[fr]
+        (f.flags & UInt32(FR_MARKED)) != 0 && return 0
+        f.flags |= UInt32(FR_MARKED)
+        f.prof_node = 0                                 # fr->prof_node = NULL
+        f.parent != 0 || return queryOfFrame(ld, fr)    # Prolog --> C --> Prolog calls
+        fr = f.parent
+    end
+end
+
+# PORT: pl-prof.c prof_clear_choicepoints
+# DIVERGES: the choice point is an index into `ld.choices` (0 for NULL); `LD->gc._choice_count++` is not kept.
+"Mark the frames of the choice points `ch` and their parents (pl-prof.c)."
+function prof_clear_choicepoints(ld::PL_local_data{T}, ch::Int)::Nothing where {T}
+    while ch != 0
+        c = ld.choices[ch]
+        # LD->gc._choice_count++: not kept
+        prof_clear_environments(ld, c.frame)
+        ch = c.parent
+    end
+    return nothing
+end
+
+# PORT: pl-prof.c prof_clear_stacks
+# DIVERGES: the frame, the choice point and the queries are indexes (0 for NULL, as `unmark_stacks`, src/pl-gcwalk.jl); the
+# `assert(qf->magic == QID_MAGIC)` becomes a return when the walk ends in no query.
+"Mark with `FR_MARKED` all the frames reachable from `fr` and `ch`, through the parent queries (pl-prof.c)."
+function prof_clear_stacks(ld::PL_local_data{T}, fr::Int, ch::Int)::Nothing where {T}
+    while fr != 0
+        qf = prof_clear_environments(ld, fr)
+        qf == 0 && return nothing                       # (upstream asserts a query here)
+        prof_clear_choicepoints(ld, ch)
+        q = ld.queries[qf]
+        q.parent == 0 && break
+        pq = ld.queries[q.parent]
+        fr = pq.registers_fr != 0 ? pq.registers_fr : q.saved_environment
+        ch = q.saved_bfr
+    end
+    return nothing
+end
+
 # PORT: pl-prof.c resetProfiler
-# DIVERGES: file-wide 3 (`prof_clear_stacks`, `unmark_stacks` and the `LD->gc` counters' asserts have no twin).
+# DIVERGES: file-wide 3 (the `LD->gc` counters' asserts are not made).
 "Reset the profiler: stop it, free the call tree and the counters (pl-prof.c); true."
 function resetProfiler(ld::PL_local_data{T})::Bool where {T}
     if ld.profile.active != PROF_INACTIVE                   # do not stop another thread
         stopProfiler(ld)
     end
+
+    prof_clear_stacks(ld, ld.environment_frame, ld.BFR)
+    unmark_stacks(ld, ld.environment_frame, ld.BFR, UInt32(FR_MARKED))
 
     freeProfileData(ld)
     ld.profile.samples = 0
@@ -678,7 +732,7 @@ function pl_profiler2_va(
     end
 end
 
-# PORT: pl-prof.c profile as pl_profile4_va
+# PORT: pl-prof.c $profile as pl_profile4_va
 # (PRED_IMPL("$profile", 4, profile, PL_FA_TRANSPARENT))
 # DIVERGES: refused by name at `startProfiler`, after the options are set and the data reset (as upstream's order); `rate` out of
 # `unsigned int` (zero, infinite, negative: undefined in C) gives period 0. Without the refusal `callProlog` (context 0) would follow.
@@ -741,7 +795,7 @@ function precise_thread_cpu_clock(ld::PL_local_data{T})::Tuple{Bool, String} whe
     )
 end
 
-# PORT: pl-prof.c prof_exact_ok as pl_prof_exact_ok1_va
+# PORT: pl-prof.c $prof_exact_ok as pl_prof_exact_ok1_va
 # (PRED_IMPL("$prof_exact_ok", 1, prof_exact_ok, 0))
 "`'\$prof_exact_ok'(+Clock)`: the atom check, then the clock's cost, then (for `cpu`) the CPU clock's precision: both named refusals (pl-prof.c:903)."
 function pl_prof_exact_ok1_va(
@@ -756,7 +810,7 @@ function pl_prof_exact_ok1_va(
     return FTRUE
 end
 
-# PORT: pl-prof.c prof_clock_cost as pl_prof_clock_cost1_va
+# PORT: pl-prof.c $prof_clock_cost as pl_prof_clock_cost1_va
 # (PRED_IMPL("$prof_clock_cost", 1, prof_clock_cost, 0))
 "`'\$prof_clock_cost'(-Nsec)`: the clock's cost, a named refusal (pl-prof.c:924)."
 function pl_prof_clock_cost1_va(
@@ -773,6 +827,7 @@ end
 # those four are named refusals (PROF1), the arithmetic around them is ported as written, so an exact mode (reachable only by a test
 # setting `ld.profile.active`) runs up to the clock and refuses there.
 
+# PORT: pl-prof.c prof_clock
 # DIVERGES: upstream's `prof_clock()` reads the TSC or the OS monotonic clock (pl-prof.c:57-153): named refusal.
 "The exact clock's reading, refused by name (pl-prof.c `prof_clock`)."
 function prof_clock(ld::PL_local_data{T})::Int where {T}
@@ -781,24 +836,28 @@ function prof_clock(ld::PL_local_data{T})::Int where {T}
     )
 end
 
+# PORT: pl-prof.c prof_mono_ns
 # DIVERGES: upstream's `prof_mono_ns()` is the OS monotonic clock in nsec: named refusal.
 "The monotonic time in nsec, refused by name (pl-prof.c `prof_mono_ns`)."
 function prof_mono_ns(ld::PL_local_data{T})::Int where {T}
     _prof_refuse(ld, :prof_mono_ns, "reading the OS monotonic clock")
 end
 
+# PORT: pl-prof.c prof_thread_cpu_ns
 # DIVERGES: upstream's `prof_thread_cpu_ns()` is the thread's CPU time (pl-prof.c:278): named refusal.
 "The thread's CPU time in nsec, refused by name (pl-prof.c `prof_thread_cpu_ns`)."
 function prof_thread_cpu_ns(ld::PL_local_data{T})::Int where {T}
     _prof_refuse(ld, :prof_thread_cpu_ns, "reading the thread CPU clock")
 end
 
+# PORT: pl-prof.c prof_clock_per_ns
 # DIVERGES: upstream's `prof_clock_per_ns()` calibrates `prof_clock()` units against nsec (pl-prof.c:379): named refusal.
 "The `prof_clock()` units per nsec, refused by name (pl-prof.c `prof_clock_per_ns`)."
 function prof_clock_per_ns(ld::PL_local_data{T})::Float64 where {T}
     _prof_refuse(ld, :prof_clock_per_ns, "calibrating the exact clock")
 end
 
+# PORT: pl-prof.c thread_prof_ticks
 # DIVERGES: upstream's `thread_prof_ticks()` reads the profiled thread's CPU or wall clock (pl-prof.c:632): named refusal.
 "The ticks since the last tick, refused by name (pl-prof.c `thread_prof_ticks`)."
 function thread_prof_ticks(ld::PL_local_data{T})::Int where {T}
@@ -806,15 +865,33 @@ function thread_prof_ticks(ld::PL_local_data{T})::Int where {T}
 end
 
 # NOT PORTED (PROF1, the sampler's platform half, read at the pin 18168e62; the table is evidence/PROF1/table.md):
-#   * `invariant_tsc` (pl-prof.c:111, under `PROF_CLOCK_TSC`): the CPUID instruction (leaf 0x80000007, EDX bit 8); Julia has no
-#     CPUID, and its one reader is the exact clock `prof_clock`, a refusal above.
 #   * `check_thread_cycles` (:243), `callTimer` (:664) and the first `stopItimer` (:701) sit inside `#ifdef __WINDOWS__`
 #     (QueryThreadCycleTime, `timeSetEvent`, `timeKillEvent`); the pin's Linux build never compiles them. `callTimer`'s body is the
 #     tick that `sig_profile` has, ported below.
-#   * the second `stopItimer` (:800, POSIX): `setitimer(itimer, 0)` on the file's static `itimer`, which only `startProfiler`
-#     (refused by name) ever sets, so the C's `if ( itimer != -1 )` is never entered; `stopProfiler`'s refusal covers its call.
 #   * `prof_clear_environments` (:1444), `prof_clear_choicepoints` (:1465), `prof_clear_stacks` (:1474): walks of the VM's frames
 #     and choice points clearing `fr->prof_node` and marking `FR_MARKED`; the kernel's frames carry no `prof_node` (file-wide 3).
+
+# PORT: pl-prof.c invariant_tsc
+# DIVERGES: refused by name: it reads CPUID leaf 0x80000007 (`__get_cpuid`, bit 8) and caches the answer in `tsc_ok`; this kernel has no CPUID
+# access. Its only caller upstream is `prof_clock()`, itself a named refusal here. `ld` is the culprit's carrier, as for every refusal of this file.
+"Does the CPU have an invariant TSC? Refused by name (pl-prof.c `invariant_tsc`)."
+function invariant_tsc(ld::PL_local_data{T})::Bool where {T}
+    _prof_refuse(ld, :invariant_tsc, "reading CPUID leaf 0x80000007 (the invariant TSC)")
+end
+
+# upstream's `static int itimer = -1`: the ITIMER_* `startProfiler` armed, -1 when none. Nothing arms one here (`startProfiler` refuses).
+const _PROF_ITIMER = Ref{Int}(-1)
+
+# PORT: pl-prof.c stopItimer
+# DIVERGES: the POSIX body's `setitimer` has no equivalent: a timer that is armed (`itimer != -1`, which nothing here can arm) is a named
+# refusal at it; `ld` is the culprit's carrier. Windows' `stopItimer` (`timeKillEvent`) is `#ifdef __WINDOWS__`: dropped.
+"Stop the interval timer: nothing when none is armed (pl-prof.c `stopItimer`)."
+function stopItimer(ld::PL_local_data{T})::Nothing where {T}
+    if _PROF_ITIMER[] != -1
+        _prof_refuse(ld, :stopItimer, "stopping the interval timer (`setitimer`)")
+    end
+    return nothing
+end
 
 # PORT: pl-prof.c sig_profile
 # DIVERGES: file-wide 2: upstream first FORWARDS the signal with `pthread_kill` when `GD->profile.thread` is another thread than

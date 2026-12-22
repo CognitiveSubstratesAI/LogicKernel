@@ -20,8 +20,15 @@ TS = [
     "test/core_text/test_char_type_swipl.jl",
     "test/core_text/test_ctype_text_swipl.jl",
 ]
-TARGETS = TS
+TARGETS = TS + ["test/core_lang/test_blobhooks_s13cq.jl"]
 P = "src/os/pl-locale.jl"
+TH = "src/pl-thread.jl"
+# get_prop_def is shared by thread, queue, mutex and locale properties (D-0238: every file that runs it)
+TG = TS + [
+    "test/core_lang/test_thr_a3_class_a_swipl.jl",
+    "test/core_lang/test_thr_t7_class_a_swipl.jl",
+    "test/core_lang/test_thr_t13_class_a_swipl.jl"
+]
 S = "src/pl-sys.jl"
 MUTANTS = [
     # ---- the properties
@@ -75,22 +82,22 @@ MUTANTS = [
          old='    fn == 2 && return locale_decimal_point_property(ld, l, arg)\n    fn == 3 && return locale_thousands_sep_property(ld, l, arg)',
          new='    fn == 2 && return locale_thousands_sep_property(ld, l, arg)\n    fn == 3 && return locale_decimal_point_property(ld, l, arg)'),
     # ---- property names, the retry state
-    dict(id="LC-G1 _locale_get_prop_def: any arity names a property (KILL t6 decimal_point(a, b) is a domain error)",
-         file=P, targets=TS,
-         old='        if arity == 1\n            for i in 1:length(lprop_list)',
-         new='        if arity >= 1\n            for i in 1:length(lprop_list)'),
-    dict(id="LC-G2 _locale_get_prop_def: an unknown property is a type error (KILL t6 foo(x))",
-         file=P, targets=TS,
-         old='        PL_error(ld, ERR_DOMAIN, mk_sym(T, :locale_property), t)',
-         new='        PL_error(ld, ERR_TYPE, mk_sym(T, :locale_property), t)'),
-    dict(id="LC-G3 _locale_get_prop_def: a variable property is an error (KILL t7 the enumeration of every property)",
-         file=P, targets=TS,
+    dict(id="LC-G1 get_prop_def (locale): any arity names a property (KILL t6 decimal_point(a, b) is a domain error)",
+         file=TH, targets=TG,
+         old='        if arity == 1\n            for i in 1:length(plist)',
+         new='        if arity >= 1\n            for i in 1:length(plist)'),
+    dict(id="LC-G2 get_prop_def (locale): an unknown property is a type error (KILL t6 foo(x))",
+         file=TH, targets=TG,
+         old='        PL_error(ld, ERR_DOMAIN, mk_sym(T, expected), t)',
+         new='        PL_error(ld, ERR_TYPE, mk_sym(T, expected), t)'),
+    dict(id="LC-G3 get_prop_def (locale): a variable property is an error (KILL t7 the enumeration of every property)",
+         file=TH, targets=TG,
          old='    PL_is_variable(ld, t) && return (0, 0)',
          new='    false && return (0, 0)'),
-    dict(id="LC-G4 _locale_get_prop_def: a non-property term is a domain error (KILL t6 locale_property(lc6, 1))",
-         file=P, targets=TS,
-         old='    PL_error(ld, ERR_TYPE, mk_sym(T, :locale_property), t)\n    return (-1, 0)',
-         new='    PL_error(ld, ERR_DOMAIN, mk_sym(T, :locale_property), t)\n    return (-1, 0)'),
+    dict(id="LC-G4 get_prop_def (locale): a non-property term is a domain error (KILL t6 locale_property(lc6, 1))",
+         file=TH, targets=TG,
+         old='    PL_error(ld, ERR_TYPE, mk_sym(T, expected), t)\n    return (-1, 0)',
+         new='    PL_error(ld, ERR_DOMAIN, mk_sym(T, expected), t)\n    return (-1, 0)'),
     dict(id="LC-S1 _lenc: the property index has 2 bits (KILL t7 the retry on grouping, index 4)",
          file=P, targets=TS,
          old='(((x * 2 + e) * 2 + ep) * 8) + p',
@@ -139,8 +146,8 @@ MUTANTS = [
     # ---- the locale object, the table
     dict(id="LC-O1 new_locale: the copy takes the thousands_sep for the decimal_point (KILL t5 locale_create(L, lc5, ..))",
          file=P, targets=TS,
-         old='        l.decimal_point = proto.decimal_point                   # wcsdup(proto->decimal_point)',
-         new='        l.decimal_point = proto.thousands_sep                   # wcsdup(proto->decimal_point)'),
+         old='        l.decimal_point = my_wcsdup(proto.decimal_point)        # wcsdup(proto->decimal_point)',
+         new='        l.decimal_point = my_wcsdup(proto.thousands_sep)        # wcsdup(proto->decimal_point)'),
     dict(id="LC-O2 new_locale: the copy takes no grouping (KILL t5 grouping of the copy)",
          file=P, targets=TS,
          old='        l.grouping = copy(proto.grouping)                       # strdup(proto->grouping)',
@@ -197,11 +204,10 @@ MUTANTS = [
          file=P, targets=TS,
          old='    l.symbol = a                                                # PL_get_atom(b, &l->symbol)',
          new='    nothing'),
-    dict(id="LC-B4 unifyLocale: a new blob's locale is not acquired (no row: the blob keeps its locale for ever without atom GC)",
-         file=P, targets=TS,
-         old='    fresh && acquire_locale_ref(l)',
-         new='    nothing',
-         equivalent="src/os/pl-locale.jl:186 (releaseLocale) and :314 (unifyLocale sets l.symbol, never cleared) — `l.symbol !== nothing` keeps the locale alive without the blob's reference, and every release follows a getLocale acquire (:337), so the count never fails the @assert at :184: unobservable (no atom GC)"),
+    dict(id="LC-B4 unifyLocale: a new blob's locale is not acquired (KILL the locale row of test_blobhooks_s13cq.jl)",
+         file=P, targets=TS + ["test/core_lang/test_blobhooks_s13cq.jl"],
+         old='    acquire_locale_ref,\n',
+         new='    nothing,\n'),
     dict(id="LC-B5 getLocale: the atom current_locale names no locale (KILL t8 set_locale(current_locale), locale_create(_, current_locale, ..))",
          file=P, targets=TS,
          old='    if _atom_is(a, "current_locale")                            # a == ATOM_current_locale',

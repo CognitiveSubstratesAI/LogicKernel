@@ -69,7 +69,39 @@ const LINT_ALLOWLIST = (
         "is UTF-8 whatever the locale says), and `initEncoding()` takes no engine, so the cell holds one process " *
         "quantity and no per-caller behaviour; nothing in the kernel reads it at boot. A `PL_local_data` field with " *
         "`initEncoding(ld)` would replace this entry (test/core_text/test_ctype1_swipl.jl c03 and the static-analysis " *
-        "manifest rows of `initEncoding` and `initCharTypes` follow its signature)."
+        "manifest rows of `initEncoding` and `initCharTypes` follow its signature).",
+    "LogicKernel._QQ_LIVE" =>
+        "the read data that are live, by the integer handle `'\$quasi_quotation'(Handle, Start, Length)` carries " *
+        "(src/pl-read.jl, QQREAD). WHAT SWI-PROLOG 10.1.20 DOES: it keeps NO table and no process-wide state: `read_data rd` " *
+        "is a local variable on the C stack of the reading thread (pl-read.c:7092, read_term_from_stream), and get_quasi_quotation " *
+        "(pl-read.c:3350-3353) puts the POINTER to that frame into the term (`PL_POINTER, _PL_rd`); `\$qq_open` " *
+        "(pl-read.c:2454-2459) reads it back and tests `magic`. The state is per read and per thread, valid while the " *
+        "read runs. WHY THE KERNEL HAS A TABLE (a fact about OUR representation, not about swipl): a Julia term cannot " *
+        "hold a pointer to a garbage-collected object (the GC frees an object nothing references, and the term types carry no " *
+        "reference field), so the handle is an integer and this table maps it back. The table is process-wide only " *
+        "because an integer must name the read across engines: a handle on a second thread is made under `_QQ_LOCK` " *
+        "with an id no other read has, so a second thread reaches another thread's read only by forging an integer, as " *
+        "upstream's pointer could be forged; the entry exists only while its read runs (`_qq_unregister!`), so the GC " *
+        "has nothing to collect that a handle still names. It could sit with the engine (`PL_local_data`) instead if " *
+        "the handle carried the engine; the risk of that move is a handle used from another engine, which upstream " *
+        "reads as a wild pointer and the kernel answers existence_error.",
+    "LogicKernel._QQ_LOCK" =>
+        "guards `_QQ_LIVE` and `_QQ_NEXT` (src/pl-read.jl, QQREAD). Upstream has no such lock because it has no such " *
+        "table (the read data are on the reading thread's C stack, pl-read.c:7092); here reads of different engines on " *
+        "different threads register and end handles in the one table, so the table needs a lock. The lock carries no state.",
+    "LogicKernel._QQ_NEXT" =>
+        "the last handle `_qq_register!` made (src/pl-read.jl, QQREAD): a monotonic id source. Upstream's id is the " *
+        "address of the read data on the C stack, unique among live reads by construction; an integer id must be made " *
+        "unique across the read data of every engine, since the table `_QQ_LIVE` is shared; same kind as " *
+        "`_KERNEL_VAR_COUNTER`. A counter carries no behaviour between callers.",
+    "LogicKernel._PROF_ITIMER" =>
+        "pl-prof.c's file static `static int itimer = -1` (pl-prof.c:726), one per process upstream too: it is " *
+        "in neither `LD` nor `GD`. The `ITIMER_*` `startProfiler` armed; no function of the kernel writes it " *
+        "(`startProfiler` refuses), and the one test that sets it restores -1 (test/core_lang/test_prof1_tail.jl).",
+    "LogicKernel._sp_encoding" =>
+        "pl-fli.c's process-wide `sp_encoding` (src/pl-fli.jl), in neither `LD` nor `GD` upstream: the encoding of " *
+        "the SICStus-compatible `PL_cvt_*` functions, written by `PL_cvt_set_encoding` alone; the test that " *
+        "writes it restores the value."
 )
 
 """

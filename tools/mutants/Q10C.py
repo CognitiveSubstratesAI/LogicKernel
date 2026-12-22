@@ -92,11 +92,11 @@ end
          old='''    return rc ? FTRUE : FFALSE
 end
 
-# PORT: pl-alloc.c BeginPredDefs''',
+# ── lingering objects (pl-alloc.c, pl-alloc.h)''',
          new='''    return FTRUE
 end
 
-# PORT: pl-alloc.c BeginPredDefs'''),
+# ── lingering objects (pl-alloc.c, pl-alloc.h)'''),
     dict(id="Q10-17 the ignored state is reported as throw (KILL os15, os28)", file=SU, targets=TQ,
          old='''PL_unify_atom(ld, old, mk_sym(T, :ignore)) || return FFALSE''',
          new='''PL_unify_atom(ld, old, mk_sym(T, :throw)) || return FFALSE'''),
@@ -191,8 +191,8 @@ end
     txt === nothing && return false
     PL_canonicalise_text_ex(ld, txt) || return false'''),
     dict(id="Q10-39 the stream is not looked up by alias (KILL pt24, pt25; a non-atom, non-stream gives stream_or_alias, pt13 and pt23 give an atom and never reach `not_a_stream`)", file=W, targets=TQ,
-         old='''term_stream_handle(ld, A1, SH_ERRORS | SH_ALIAS)          # PL_get_stream_handle(A1, &out)''',
-         new='''term_stream_handle(ld, A1, SH_ERRORS)                     # PL_get_stream_handle(A1, &out)'''),
+         old="function put_token(ld::PL_local_data{T}, A1::term_t, A2::term_t)::Bool where {T}\n    out = term_stream_handle(ld, A1, SH_ERRORS | SH_ALIAS)          # PL_get_stream_handle(A1, &out)",
+         new="function put_token(ld::PL_local_data{T}, A1::term_t, A2::term_t)::Bool where {T}\n    out = term_stream_handle(ld, A1, SH_ERRORS)                     # PL_get_stream_handle(A1, &out)"),
     dict(id="Q10-40 the predicate is registered under another name (KILL pt01 and every pt row)", file=W, targets=TQ,
          old='''PL_extension("\\$put_token", 2, pl_put_token2_va, PL_FA_VARARGS)''',
          new='''PL_extension("\\$put_tokens", 2, pl_put_token2_va, PL_FA_VARARGS)'''),
@@ -206,12 +206,12 @@ end
          new='''        return true
     end'''),
     dict(id="Q10-43 the type of an atom is not unified (KILL cb07, cb08)", file=F, targets=TQ,
-         old='''            return PL_unify_atom(ld, type, mk_sym(T, Symbol(name))) ? FTRUE : FFALSE
-        end
-        PL_is_variable(ld, a) || return FFALSE''',
-         new='''            return FTRUE
-        end
-        PL_is_variable(ld, a) || return FFALSE'''),
+         old='''                return PL_unify_atom(ld, type, mk_sym(T, Symbol(name))) ? FTRUE : FFALSE
+            end
+            reg = PL_find_blob_type(ld.atoms, name)''',
+         new='''                return FTRUE
+            end
+            reg = PL_find_blob_type(ld.atoms, name)'''),
     dict(id="Q10-44 a bound non-atom is enumerated over (KILL cb21, cb22; a bound non-blob with a type that is no atom fails, the mutant raises type_error(atom, 1), cb03-cb05 have an unbound type and give false either way)", file=F, targets=TQ,
          old='''        PL_is_variable(ld, a) || return FFALSE
         index = 1''',
@@ -226,7 +226,7 @@ end
          old='''"current_blob", 2, pl_current_blob2_va, PL_FA_NONDETERMINISTIC | PL_FA_VARARGS''',
          new='''"current_blob", 2, pl_current_blob2_va, PL_FA_VARARGS'''),
     dict(id="Q10-48 an unbound type is not unified with the type found (KILL cb17)", file=F, targets=TQ,
-         old='''                            PL_unify_atom(ld, type, mk_sym(T, Symbol(btype.name))) ||
-                                return FFALSE''',
-         new='''                            nothing'''),
+         old='''                                PL_unify_atom(ld, type, mk_sym(T, Symbol(btype.name))) ||
+                                    return FFALSE''',
+         new='''                                nothing'''),
 ]

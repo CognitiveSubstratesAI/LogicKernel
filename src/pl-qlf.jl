@@ -18,6 +18,9 @@
 # `writeWicTrailer`) write nothing, and the write-side predicates take their NULL branch — upstream's whole behaviour when no state is
 # open. `'\$qlf_open'/1` and `'\$open_wic'/2` open one (QLFB11). A message the C loop prints with `Sdprintf` is collected on the local
 # data's `messages` (`_qlf_Sdprintf!`), as printMessage's fallback branches are (src/pl-error.jl).
+# TAG1 (docs/tag1_design.md Q1(a), deferred): upstream's `qlfSaveXR` writes an integer XR as `qlfPutInt64(valInt(xr))` after `isTaggedInt(xr)`
+# (pl-qlf.c af9e2e7e:2545-2547), so a pointer integer is saved as its plain value; `saveXR` below does the same (`isTaggedIntW`, `valInt`).
+# No kernel term is a pointer integer, so nothing differs. No cell is held by a thread or moved by GC here.
 
 # ── conditional compilation (pl-qlf.c:4582-4689) ───────────────────────────────────────────────────
 
@@ -1038,9 +1041,9 @@ end
 
 # PORT: pl-qlf.c PL_qlf_get_atom
 # (pl-qlf.c:4901-4921)
-# DIVERGES: there is no `LD->qlf.read_state` in this kernel (the state-file reader is not here), so upstream's test
-# `!LD->qlf.read_state || s != read_state->wicFd` always holds and the call is `fatalError` (a Julia `error`) with upstream's text and
-# `Stell(s)`; the `loadXR` branch comes with the reader.
+# DIVERGES: there is no `LD->qlf.read_state` in this kernel (no `load` hook of a type of upstream's reads it, so `getBlob` does not set
+# it), so upstream's test `!LD->qlf.read_state || s != read_state->wicFd` always holds and the call is `fatalError` (a Julia `error`) with
+# upstream's text and `Stell(s)`; the `loadXR` branch is still without code.
 "`PL_qlf_get_atom(s)`: only valid from a blob load function while a state file is read; here always the error (pl-qlf.c)."
 function PL_qlf_get_atom(ld::PL_local_data{T}, s::IOSTREAM)::Union{Nothing, T} where {T}
     error(
@@ -1423,6 +1426,9 @@ const CLAUSE_SSU_CHOICE = UInt32(0x04)
 # PORT: pl-qlf.c CLAUSE_HEAD_TERMS
 "State-file clause flag: the clause has head terms (pl-qlf.c)."
 const CLAUSE_HEAD_TERMS = UInt32(0x08)
+# PORT: pl-qlf.c CLAUSE_SHARED_SLOTS
+"State-file clause flag: the clause has shared slots, its `shared_base` follows the flags (pl-qlf.c, target af9e2e7e)."
+const CLAUSE_SHARED_SLOTS = UInt32(0x10)
 
 # PORT: pl-qlf.c src_file_status
 # (pl-qlf.c:2650-2656)
@@ -1437,7 +1443,7 @@ end
 
 # PORT: pl-qlf.c clauseFlags
 # (pl-qlf.c:2875-2886)
-"The state-file flags of `clause`, from its `UNIT_CLAUSE`, `SSU_COMMIT_CLAUSE`, `SSU_CHOICE_CLAUSE` and `CL_HEAD_TERMS` (pl-qlf.c)."
+"The state-file flags of `clause`, from its `UNIT_CLAUSE`, `SSU_COMMIT_CLAUSE`, `SSU_CHOICE_CLAUSE`, `CL_HEAD_TERMS` and `CL_SHARED_SLOTS` (pl-qlf.c)."
 function clauseFlags(clause::Clause)::UInt32
     flags = UInt32(0)
 
@@ -1445,6 +1451,7 @@ function clauseFlags(clause::Clause)::UInt32
     (clause.flags & SSU_COMMIT_CLAUSE) != 0 && (flags |= CLAUSE_SSU_COMMIT)
     (clause.flags & SSU_CHOICE_CLAUSE) != 0 && (flags |= CLAUSE_SSU_CHOICE)
     (clause.flags & CL_HEAD_TERMS) != 0 && (flags |= CLAUSE_HEAD_TERMS)
+    (clause.flags & CL_SHARED_SLOTS) != 0 && (flags |= CLAUSE_SHARED_SLOTS)
 
     return flags
 end
@@ -1535,13 +1542,6 @@ function importWic(
 end
 
 # ── the QLF header: versions and compatibility (pl-qlf.c:573-636, 3329-3355, 3498-3578, 3648-3680, 3802-3816, 3914-3932) ──
-
-# PORT: SWI-Prolog.h PL_QLF_LOADVERSION
-"The oldest QLF save version this system loads (SWI-Prolog.h, 18168e62)."
-const PL_QLF_LOADVERSION = 68
-# PORT: SWI-Prolog.h PL_QLF_VERSION
-"The QLF save version this system writes (SWI-Prolog.h, 18168e62)."
-const PL_QLF_VERSION = 72
 
 # PORT: pl-qlf.c saveMagic
 # (pl-qlf.c:232)
@@ -1758,8 +1758,8 @@ end
 # PORT: pl-qlf.c open_qlf_file
 # (pl-qlf.c:3498-3530)
 # DIVERGES: returns the stream, or `nothing` after raising the file error (upstream: a Bool and `*sp`); an IRI
-# (`file_name_is_iri`) calls `iri_hook(file, IRI_OPEN, ATOM_read, 0, &s)`, which has no code yet (LB4: init.pl's `$iri`
-# hook) and raises `NotPortedError`.
+# (`file_name_is_iri`) calls `iri_hook(file, IRI_OPEN, ATOM_read, 0, &s)`, whose stream answer is still without code (LB4:
+# init.pl's `$iri` hook; `iri_hook` in src/os/pl-files.jl serves the other operations) and raises `NotPortedError`.
 "Open the QLF file `file` for reading in binary, without position recording (pl-qlf.c)."
 function open_qlf_file(
     ld::PL_local_data{T}, file::String
@@ -2213,6 +2213,9 @@ end
 # (pl-qlf.c:525-559)
 # DIVERGES: `ld` is an argument (`GET_LD`: its atom table); `type` is `nothing` for NULL; the buffer is a vector (`buf[1024]` or
 # `allocHeapOrHalt`); `fatalError` is a Julia `error` with upstream's text; the atom's symbol is recorded for a text atom (`_qlf_record_atom!`).
+# DIVERGES: for a type with an `acquire` hook (with no `load` hook that is `record_blob`) this raises a Julia `error` after the bytes are read:
+# a record reference has no saved form here; reading one raises. So `lookupBlob` runs no `acquire` from here: the other types that are read
+# here (`text_atom`, `reserved_symbol`) have none.
 "Read the length and the bytes of an atom from `fd` and look it up as a text atom, or as a blob of `type` (pl-qlf.c)."
 function getAtom(
     ld::PL_local_data{T}, fd::IOSTREAM, type::Union{Nothing, PL_blob_t}
@@ -2228,6 +2231,8 @@ function getAtom(
     end
 
     if type !== nothing
+        type.acquire === nothing ||
+            error("A blob of type $(type.name) has no saved form here: it cannot be read")
         a, _ = lookupBlob(ld.atoms, tmp, len, type)
     else
         a = lookupAtom(ld.atoms, tmp, len)
@@ -2252,17 +2257,21 @@ end
 
 # PORT: pl-qlf.c getBlob
 # (pl-qlf.c:890-907)
-# DIVERGES: `PL_blob_t` has no `load` field here: the one blob type of the kernel with a load hook is `ucs_atom` (`loadUCSAtom`,
-# pl-fli.c: `qlfGetStringW` then `lookupUCSAtom`), so it is taken by its type; `LD->qlf.read_state` is not set (no hook reads it); a NULL type
-# is a Julia `error` (upstream dereferences it).
-"Read a blob (an atom of a type other than plain text) from the state file: its type entry, then its data (pl-qlf.c)."
+# DIVERGES: `ld` is an argument; the `load` hook takes it first and is called through `Base.invokelatest` (a function held in a field);
+# a NULL type is a Julia `error`. `LD->qlf.read_state` is not set: its one reader is `PL_qlf_get_atom`, which no `load` hook of a type of
+# upstream's calls. A hook's plain text atom gets its symbol recorded here, as `getAtom`'s does (`_qlf_record_atom!`).
+"Read a blob (an atom of a type other than plain text) from the state file: its type entry, then its data, by the type's `load` hook when it has one (pl-qlf.c)."
 function getBlob(ld::PL_local_data, state::wic_state)::UInt64
     type = _xr_word2ptr(PL_blob_t, state, loadXR(ld, state))
     type === nothing && error("QLF blob of an unknown type")
     fd = state.wicFd::IOSTREAM
 
-    if type == ucs_atom                                     # type->load: loadUCSAtom()
-        return lookupUCSAtom(ld.atoms, qlfGetStringW(fd))
+    load = type.load
+    if load !== nothing
+        a = Base.invokelatest(load, ld, fd)::UInt64         # (*type->load)(state->wicFd)
+        atom = atomValue(ld.atoms, a)
+        atom.type == text_atom && _qlf_record_atom!(ld, a, atom.name[1:(atom.length)])
+        return a
     else
         return getAtom(ld, fd, type::PL_blob_t)
     end
@@ -2660,7 +2669,7 @@ end
 
 # PORT: pl-qlf.c loadClauseFlags
 # (pl-qlf.c:1407-1421)
-"Read the clause flags of the state file and, unless `skip`, make them the clause's flags (pl-qlf.c)."
+"Read the clause flags of the state file and, unless `skip`, make them the clause's flags; with `CLAUSE_SHARED_SLOTS` read its `shared_base` too (pl-qlf.c)."
 function loadClauseFlags(state::wic_state, cl::Clause, skip::Bool)::Nothing
     flags = qlfGetUInt32(state.wicFd::IOSTREAM)
 
@@ -2671,8 +2680,14 @@ function loadClauseFlags(state::wic_state, cl::Clause, skip::Bool)::Nothing
         (flags & CLAUSE_SSU_COMMIT) != 0 && (lflags |= SSU_COMMIT_CLAUSE)
         (flags & CLAUSE_SSU_CHOICE) != 0 && (lflags |= SSU_CHOICE_CLAUSE)
         (flags & CLAUSE_HEAD_TERMS) != 0 && (lflags |= CL_HEAD_TERMS)
+        (flags & CLAUSE_SHARED_SLOTS) != 0 && (lflags |= CL_SHARED_SLOTS)
 
         cl.flags = lflags
+    end
+    if (flags & CLAUSE_SHARED_SLOTS) != 0
+        base = clsize_t(qlfGetUInt32(state.wicFd::IOSTREAM))    # read even when skipping: it is in the file
+
+        skip || (cl.shared_base = base)
     end
 
     return nothing
@@ -3110,7 +3125,8 @@ function loadPredicate(
             init_rlabels(b.lstate)
             clause = Clause{T}(
                 def, gen_t(0), gen_t(0), clsize_t(0), clsize_t(0), UInt32(0), code[], T[],
-                Procedure{T}[], UInt32(0), UInt32(0), UInt32(0)
+                Procedure{T}[], UInt32(0), UInt32(0), UInt32(0),
+                clsize_t(0)                             # clause->shared_base = 0
             )
             clause.line_no = qlfGetUInt32(fd)
 
@@ -3127,8 +3143,8 @@ function loadPredicate(
                 csf = of
             end
 
-            clause.prolog_vars = clsize_t(qlfGetUInt32(fd) % UInt16)
-            clause.variables = clsize_t(qlfGetUInt32(fd) % UInt16)
+            clause.prolog_vars = clsize_t(qlfGetUInt32(fd))     # (clsize_t) qlfGetUInt32(fd): no (unsigned short) cast at the target
+            clause.variables = clsize_t(qlfGetUInt32(fd))
             loadClauseFlags(state, clause, skip)
 
             while true
@@ -3869,6 +3885,7 @@ end
 # (pl-qlf.c:2480-2503)
 # DIVERGES: `w` is the word of an atom or a functor (`tag(w) == TAG_ATOM` and `w&0x3 != 0` are asserted by the caller's word); a new atom is
 # `PL_register_atom`ed upstream, which is a no-op here (no atom GC), so only the id is recorded.
+# af9e2e7e makes the key `w|0x1` (:2500) and asserts the tag alone; TAG_ATOM is 5, bit 0 is set in every such word, so the key is `w` itself.
 "`savedXR` of the constant word `w` (an atom or a functor), as upstream's table key (pl-qlf.c)."
 function savedXRConstant(ld::PL_local_data{T}, state::wic_state, w::UInt64)::Bool where {T}
     (w & 0x3) != 0 || error("savedXRConstant: a constant cannot conflict with a pointer")
@@ -3977,25 +3994,10 @@ end
 # ── the save side of the XR table and of terms, the labels, the GMP numbers (QLFB7a; pl-qlf.c:2313-2871, pl-fli.c:951) ─────────────────
 # The words are the reader's (`loadXRc`): an atom word, a functor word, a tagged integer or a value-table word; a pointer is `_xr_pointer_key`'s.
 
-# PORT: pl-fli.c saveUCSAtom
-# (pl-fli.c:950-960)
-# DIVERGES: `ld` is an argument (`atomValue`'s atom table); the text of the atom is its bytes read as 32-bit code points (`lookupUCSAtom` stores
-# them as `reinterpret(UInt8, ...)`); `PL_blob_t` has no `save` field here (see `getBlob`), so `putAtom` takes this one by its type.
-"Write the wide text of the `ucs_atom` word `w` to `fd`, as `qlfPutStringW` (pl-fli.c)."
-function saveUCSAtom(ld::PL_local_data{T}, w::UInt64, fd::IOSTREAM)::Bool where {T}
-    a = atomValue(ld.atoms, w)
-    len = a.length ÷ sizeof(UInt32)                 # a->length/sizeof(pl_wchar_t)
-    s = reinterpret(UInt32, a.name[1:(len * sizeof(UInt32))])
-
-    qlfPutStringW(s, UInt(len), fd)
-    return true
-end
-
 # PORT: pl-qlf.c putAtom
 # (pl-qlf.c:2313-2352)
-# DIVERGES: `ld` is an argument; `w` is the atom word; `PL_find_blob_type("text")` is `text_atom`; `PL_blob_t` has no `save` hook field, so the one blob
-# type with a save hook, `ucs_atom` (`saveUCSAtom`), is taken by its type (as `getBlob` does for the load hook) and the "save failed" branch
-# (`Sset_exception`, `Sseterr`) cannot be reached: `saveUCSAtom` always answers true.
+# DIVERGES: `ld` is an argument; `w` is the atom word; `PL_find_blob_type("text")` is `text_atom`. The `save` hook takes the local data
+# first and is called through `Base.invokelatest` (a function held in a field); `Sdprintf` writes to `Serror(ld)`.
 "Write the atom or blob `w` (mapped through the state's `idMap` when it has an entry): `XR_ATOM` and its text, or `XR_BLOB`, its type and its data (pl-qlf.c)."
 function putAtom(ld::PL_local_data{T}, state::wic_state, w::UInt64)::Nothing where {T}
     fd = state.wicFd::IOSTREAM
@@ -4013,8 +4015,21 @@ function putAtom(ld::PL_local_data{T}, state::wic_state, w::UInt64)::Nothing whe
     if a.type != text_atom
         Sputc(XR_BLOB, fd)
         saveXRBlobType(ld, state, a.type)
-        if a.type == ucs_atom                       # a->type->save
-            saveUCSAtom(ld, w, fd)
+        save = a.type.save
+        if save !== nothing
+            if !(Base.invokelatest(save, ld, w, fd)::Bool)     # (*a->type->save)(a->atom, fd)
+                ex = PL_exception(ld, 0)
+                if ex != 0                          # see (*) upstream: the error goes on the stream
+                    Sset_exception(ld, fd, ex)
+                    PL_clear_exception(ld)
+                else
+                    Sdprintf(
+                        Serror(ld)::IOSTREAM, "Blob save hook for type %s failed\n",
+                        a.type.name
+                    )
+                    Sseterr(fd, SIO_FERR, "Failed to save blob")
+                end
+            end
         else
             qlfPutString(a.name, UInt(a.length), fd)
         end
@@ -4561,6 +4576,7 @@ function saveWicClause(
     qlfPutUInt32(UInt32(clause.prolog_vars), fd)
     qlfPutUInt32(UInt32(clause.variables), fd)
     qlfPutUInt32(clauseFlags(clause), fd)
+    (clause.flags & CL_SHARED_SLOTS) != 0 && qlfPutUInt32(UInt32(clause.shared_base), fd)
 
     lstate = vm_wlabel_state()
     init_wlabels(lstate)

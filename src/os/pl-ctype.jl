@@ -10,7 +10,7 @@
 # the Unicode map's classes (src/pl-umap.jl). `char_type/2` and `code_type/2` (CT1b) are written in
 # src/os/pl-ctype-pred.jl, which needs the FLI and so loads later, with the case predicates, `normalize_space/2` and
 # the locale's encoding (CT1c); `setlocale/3` is in src/pl-sys.jl. `mkctype` and `initUnicodeAtoms` (CTYPE1) are at the end of
-# this file; `initEncoding` and `initCharTypes` (a text stream is UTF-8, src/os/pl-stream.jl; `init_locale` is not
+# this file; `initEncoding` and `initCharTypes` (`LD->encoding` starts as UTF-8, src/pl-global.jl, so `init_locale` is not
 # called at boot) are in pl-ctype-pred.jl, after `init_locale`.
 
 # PORT: pl-ctype.h CT
@@ -198,8 +198,10 @@ macro mkctype(name, mask)
 end
 
 # PORT: pl-ctype.c initUnicodeAtoms
-# DIVERGES: the local data has no `unicode_atoms` field (the flag of that name is `accept` and cannot be set,
-# src/os/pl-prologflag.jl), so the answer is the default upstream returns without local data (`S_UATOMS_ACCEPT`);
-# `HAS_LD` always holds here.
-"The default atom-content policy of a new stream (pl-ctype.c)."
-initUnicodeAtoms()::Sunicode_atoms_t = S_UATOMS_ACCEPT
+# DIVERGES: `LD` is the calling task's engine (`GLOBAL_LD`); a task with none gets `S_UATOMS_ACCEPT`, as upstream.
+"The default atom-content policy of a new stream: `LD->unicode_atoms` (pl-ctype.c)."
+function initUnicodeAtoms()::Sunicode_atoms_t
+    ld = GLOBAL_LD()
+    ld isa PL_local_data && return ld.unicode_atoms         # HAS_LD
+    return S_UATOMS_ACCEPT
+end

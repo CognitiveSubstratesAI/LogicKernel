@@ -21,8 +21,8 @@
 #     excluded by name and counted; upstream fix 7f8024cc7 gives the text read, and the exclusion is gone.)
 #   * CYCLIC TERMS WRITTEN (group F, D-0123: `PL_factorize_term`; until then write_canonical of a
 #     cyclic term was refused, decision 4a): 27 goals — three shapes and more, every writer.
-#   * THE REFUSALS, explicit: quasi_quotations (comments and var_prefix: honoured since RD2a; unicode_atoms(Mode) since ENC1:
-#     pl-read.c atom_to_unicode_atoms_ex) — `NotPortedError`. term_position and subterm_positions are honoured since LB1 (compared
+#   * NO REFUSED read option is left: comments and var_prefix are honoured since RD2a, unicode_atoms(Mode) since ENC1
+#     (pl-read.c atom_to_unicode_atoms_ex), quasi_quotations since QQREAD. term_position and subterm_positions are honoured since LB1 (compared
 #     with swipl in test_read_positions_swipl.jl). blob(Mode) is ported since RD1b (pl-read.c
 #     atom_to_blob_mode_ex): its modes and its domain/type/instantiation errors are compared with
 #     swipl in "the hand goals" and pinned in "blob(Mode)" below.
@@ -323,7 +323,7 @@ const _CR_GOALS = [
     "read_term_from_atom('f(X)', T, [blob(_)])",
     "read_term_from_atom('f(X)', T, [blob(1)])",
     "read_term_from_atom('f(X)', T, [blob(\"dead\")])",
-    # (`<a>(f)` read in dead/resolve mode is the DIVERGES of RD1b: upstream builds a dead blob, the kernel refuses; rows rt320/rt321)
+    # (`<a>(f)` read in dead/resolve mode is a dead blob since BLOB-READ-1: rows rt320/rt321 of test_read_stream_swipl.jl, test_blob_dead_swipl.jl)
     "read_term_from_atom('<a>(f)', T, [blob(error)])"
 ]
 
@@ -583,14 +583,16 @@ else
     end
 end
 
-@testset "the refusals: read options the kernel cannot honour" begin
+@testset "read options once refused: quasi_quotations is read" begin
     # (comments(_) and var_prefix(_) are honoured since RD2a: test_read_comments_swipl.jl)
-    for o in ("quasi_quotations(_)",)
-        r, _ = _cr_run(
+    # quasi_quotations(Q) is honoured since QQREAD (pl-read.c read_term's option, `$qq_open/2`; compared with swipl in
+    # test_quasi_quotation_swipl.jl). swipl 10.1.20: `read_term_from_atom('f(X)', T, [quasi_quotations(Q)])` succeeds with Q = [] (no quotation).
+    let (r, ans) = _cr_run(
             "read_term_from_atom",
-            _CR[_crs("f(X)"), _cr_var(), _cr_read("[" * o * "]")::_CR]
+            _CR[_crs("f(X)"), _cr_var(), _cr_read("[quasi_quotations(Q)]")::_CR]
         )
-        @test r[3] == "NOTPORTED"
+        @test r[3] == "true"
+        @test _cr_text(ans[3]) == "[quasi_quotations([])]"
     end
     # (a cyclic term's canonical text was refused here until group F, D-0123 — `X = f(X),
     # write_canonical(X)` gave `r[3] == "NOTPORTED"`; it is written as swipl writes it since, and

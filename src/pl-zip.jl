@@ -42,7 +42,7 @@
 # (842-856), `zipper_file` and `initZip` (1467-1482). The tables `zfile_functions`, `zstream_functions` and `zmem_functions` that
 # hand them to minizip wait for the minizip structs (`zlib_filefunc64_def`).
 # ZIPB ported the blob of the archive, as far as it needs no lock and no minizip call: `write_zipper`, `acquire_zipper`, `save_zipper`,
-# `load_zipper` (the hooks of `zipper_blob`, each with the zipper as the argument: `PL_blob_t` has no hook slots) and `unify_zipper` (with
+# `load_zipper` (the hooks of `zipper_blob`, each with the zipper as the argument) and `unify_zipper` (with
 # a registry of zippers as the argument, see there). `zacquire` and `zrelease` wait for `zown` and `zdisown` (the locks), `zip_close_archive`
 # for `close_zipper` (zipClose, unzClose, munmap).
 # ZIP1-MAP adds the mapping of pl-zip.c (the typedef `mapped_file`, 45-52; `map_file` and `unmap_file`, 1207-1322): the two functions
@@ -82,8 +82,8 @@
 #      (on the original: an upstream slip) has no twin.
 #   26. `zipper_state` and the flags are `Int` constants (no `@enum`); `zacquire` returns `(Bool, prev_state)` where C
 #      writes `*prev_state` (`ZIP_END` when it fails, the caller's initial value).
-#   29. `release_zipper` is the `release` hook of upstream's `zipper_blob`; `PL_blob_t` has no hook slot here (see `zipper_blob`), so nothing calls
-#      it (no atom GC); its `if ( z == GD->resources.DB ) GD->resources.DB = NULL` has no twin (the hook has no database argument).
+#   29. `release_zipper` is the `release` hook of upstream's `zipper_blob`; it is not installed (see `zipper_blob`), so nothing calls
+#      it; its `if ( z == GD->resources.DB ) GD->resources.DB = NULL` has no twin (the hook has no database argument).
 #   30. `PL_register_atom(z->symbol)` of the delayed close in `zip_close_/2` and `Sclose_zip_entry` is omitted (no atom GC).
 #   31. ONE ENTRY STREAM TYPE. upstream's two `IOFUNCTIONS` tables, `Szipfunctions` and `Szipfunctions_repositioning`, differ only in
 #      `Sseek_zip_entry`, which always fails (`errno = ESPIPE`, -1); the stream layer's filter has no seek slot (src/os/pl-stream.jl
@@ -192,13 +192,6 @@ zipper(path::Union{Nothing, String}, symbol::UInt64, serial::Int) =
     zipper{Nothing}(path, symbol, serial)
 zipper(path::Union{Nothing, String}) = zipper(path, UInt64(0), 0)
 zipper() = zipper(nothing)
-
-# PORT: pl-zip.c zipper_blob
-# (pl-zip.c:545-555 at the pin: PL_BLOB_NOCOPY, name "zipper"; the release, write, acquire, save and load hooks are not slots of `PL_blob_t`)
-# DIVERGES: only the type is defined here; `PL_blob_t` has no hook slots, so the hooks are the functions `write_zipper`, `acquire_zipper`, `save_zipper` and
-# `load_zipper` below. The users of the type are `initZip!` (the registration) and `unify_zipper` (it makes the zipper blob).
-"The blob type of a zipper (pl-zip.c `zipper_blob`): not copied, non-text, named `zipper`."
-const zipper_blob = PL_blob_t(PL_BLOB_NOCOPY, "zipper")
 
 # PORT: pl-zip.c initZip
 # (pl-zip.c:1478-1482 at the pin; called by pl-setup.c:150, after `initTries`, before `initUndo`)
@@ -568,7 +561,7 @@ function close_zipper(z::zipper)::Int
     uzf = z.reader
     if zf !== nothing
         z.writer = nothing
-        rc = zipClose(zf, nothing)
+        rc = _zip_on_member(zipClose, zf, (nothing,))
     elseif uzf !== nothing
         z.reader = nothing
         rc = unzClose(uzf)
@@ -674,7 +667,7 @@ function pl_zip_clone2_va(
     return unify_zipper(ld, A2, clone) ? FTRUE : FFALSE
 end
 
-# PORT: pl-zip.c zip_close as pl_zip_close2_va
+# PORT: pl-zip.c zip_close_ as pl_zip_close2_va
 # (PRED_IMPL("zip_close_", 2, zip_close, 0), pl-zip.c 676-698 at the pin)
 # DIVERGES: 30 (a delayed close, `prev_state == ZIP_READ_ENTRY`: `PL_register_atom(z->symbol)` has no twin); `comment` is read as upstream does
 # (`PL_get_chars` with `CVT_ATOM|CVT_STRING|CVT_EXCEPTION|REP_UTF8`, that is `PL_cvt_i_string`) and, as upstream, never handed on: `close_zipper`
@@ -753,9 +746,12 @@ const _ZIP_WRITER_FILE = zip64_internal{IOSTREAM, ZFileSource}
 const _ZIP_WRITER_STREAM = zip64_internal{IOSTREAM, <:ZStreamSource}
 const _ZIP_WRITER_MEM = zip64_internal{ZMemStream, ZMemSource}
 
-"Call `f(w, args...)` with `w` the writer of the zipper `z`, one concrete member type per call (`nothing` when `z` has no writer); the result of `f`."
-function _zip_on_writer(f::F, z::zipper, args::Vararg{Any, N}) where {F, N}
-    w = z.writer
+"Call `f(w, args...)` (`args` a tuple) with `w` the writer of the zipper `z`, one concrete member type per call (`nothing` when `z` has no writer); the result of `f`."
+_zip_on_writer(f::F, z::zipper, args::A) where {F, A <: Tuple} =
+    _zip_on_member(f, z.writer, args)
+
+"`_zip_on_writer` for a writer `w` already read from its zipper (`close_zipper` clears the field first)."
+function _zip_on_member(f::F, w, args::A) where {F, A <: Tuple}
     if w isa _ZIP_WRITER_FILE
         return f(w, args...)
     elseif w isa _ZIP_WRITER_STREAM
@@ -819,9 +815,10 @@ function pl_zipper_open_new_file_in_zip4_va(
     zipfi = zip_fileinfo()                              # memset(&zipfi, 0, sizeof(zipfi))
     zset_time(zipfi, ftime)
     rc = _zip_on_writer(
-        zipOpenNewFileInZip4_64, z, _zip_cstr(fname), zipfi, extra, UInt(extralen), nothing,
-        UInt(0), comment, imethod, Cint(level), Cint(0), -MAX_WBITS, DEF_MEM_LEVEL,
-        Z_DEFAULT_STRATEGY, nothing, UInt(0), UInt(0), UInt(0), Cint(zip64 ? 1 : 0)
+        zipOpenNewFileInZip4_64, z,
+        (_zip_cstr(fname), zipfi, extra, UInt(extralen), nothing,
+            UInt(0), comment, imethod, Cint(level), Cint(0), -MAX_WBITS, DEF_MEM_LEVEL,
+            Z_DEFAULT_STRATEGY, nothing, UInt(0), UInt(0), UInt(0), Cint(zip64 ? 1 : 0))
     )
     if rc == 0
         s = Snew(ZipEntry(z), UInt32(SIO_OUTPUT), Sfilterfunctions)
@@ -964,6 +961,7 @@ function pl_zipper_open_current3_va(
     end
     if unzOpenCurrentFile(z.reader) == UNZ_OK
         s = Snew(ZipEntry(z), UInt32(flags), Sfilterfunctions)
+        (s.flags & SIO_TEXT) != 0 && (s.unicode_atoms = ld.unicode_atoms)
         s.encoding = enc
         if reposition && size != 0
             Ssetbuffer(s, nothing, size)
@@ -1002,7 +1000,7 @@ function _unify_zip_info6(
     return PL_unify_int64(ld, a, offset)
 end
 
-# PORT: pl-zip.c zip_file_info as pl_zip_file_info3_va
+# PORT: pl-zip.c zip_file_info_ as pl_zip_file_info3_va
 # (PRED_IMPL("zip_file_info_", 3, zip_file_info, 0), pl-zip.c 1143-1175 at the pin)
 # DIVERGES: 8 of src/minizip/unzip.jl for the buffers (`char fname[PATH_MAX]`, `extra[1024]`, `comment[1024]`) are byte vectors one byte longer than the
 # size handed to minizip and ZERO-FILLED: minizip puts a NUL after a name or a comment that fits and none after an extra field, so the C reads an
@@ -1041,7 +1039,7 @@ function pl_zip_file_info3_va(
     return FFALSE
 end
 
-# PORT: pl-zip.c rc_handle as pl_rc_handle1_va
+# PORT: pl-zip.c $rc_handle as pl_rc_handle1_va
 # (PRED_IMPL("$rc_handle", 1, rc_handle, 0))
 # pl-zip.c 1179-1195 (the pin)
 # DIVERGES: see the file header, 3: `gd.resources_DB` is `nothing` until `PL_set_resource_db_mem` sets it; `PL_register_atom` is omitted (30).
@@ -1289,9 +1287,10 @@ function SopenZIP(
         zipfi = zip_fileinfo()                          # memset(&zipfi, 0, sizeof(zipfi))
         zset_time(zipfi, Float64(floor(Int64, time())))
         rc = _zip_on_writer(
-            zipOpenNewFileInZip4_64, z, cname, zipfi, nothing, UInt(0), nothing, UInt(0),
-            nothing, Z_DEFLATED, Cint(6), Cint(0), -MAX_WBITS, DEF_MEM_LEVEL,
-            Z_DEFAULT_STRATEGY, nothing, UInt(0), UInt(0), UInt(0), Cint(0)
+            zipOpenNewFileInZip4_64, z,
+            (cname, zipfi, nothing, UInt(0), nothing, UInt(0),
+                nothing, Z_DEFLATED, Cint(6), Cint(0), -MAX_WBITS, DEF_MEM_LEVEL,
+                Z_DEFAULT_STRATEGY, nothing, UInt(0), UInt(0), UInt(0), Cint(0))
         )
         if rc == 0
             z.flags |= ZIP_RELEASE_ON_CLOSE             # set(z, ZIP_RELEASE_ON_CLOSE)
@@ -1348,7 +1347,7 @@ function Sfilter_close(e::ZipEntry)::Int
     w = z.writer
     r = z.reader
     if w !== nothing
-        rc = Int(zipCloseFileInZip(w))
+        rc = Int(_zip_on_member(zipCloseFileInZip, w, ()))
     elseif r !== nothing
         rc = Int(unzCloseCurrentFile(r))
     end
@@ -1412,7 +1411,7 @@ _zipper_bytes(serial::Int)::Vector{UInt8} = collect(reinterpret(UInt8, Int64[ser
 _zipper_pointer(z::zipper)::String = "0x" * string(z.serial; base=16)
 
 # PORT: pl-zip.c write_zipper
-# DIVERGES: the zipper is the argument (upstream: `PL_blob_data(aref, NULL, NULL)`, the blob's hook slot `write` has no twin in `PL_blob_t`);
+# DIVERGES: the zipper is the argument (upstream: `PL_blob_data(aref, NULL, NULL)`; the `write` slot is not installed, see `zipper_blob`);
 # `%p` is `_zipper_pointer`; the flags are not read (upstream does not read them either); `Sfputs` for `Sfprintf`.
 "Write the zipper `z` as `<zipper>(Pointer)` on the stream `s`: true (pl-zip.c)."
 function write_zipper(s::IOSTREAM, z::zipper, flags::Int)::Bool
@@ -1421,8 +1420,7 @@ function write_zipper(s::IOSTREAM, z::zipper, flags::Int)::Bool
 end
 
 # PORT: pl-zip.c acquire_zipper
-# DIVERGES: the zipper is the argument (see `write_zipper`); called by `unify_zipper` for an atom it has just made, where upstream's
-# `lookupBlob` calls the hook.
+# DIVERGES: the zipper is the argument (see `write_zipper`); `lookupBlob` calls it for a new atom with the zipper as `data`.
 "A zipper blob was made: the zipper `z` remembers its atom `aref` (pl-zip.c)."
 function acquire_zipper(z::zipper, aref::UInt64)::Nothing
     z.symbol = aref                             # ref->symbol = aref
@@ -1444,15 +1442,41 @@ end
 # PORT: pl-zip.c load_zipper
 # DIVERGES: the local data is the argument (`PL_new_atom` needs the table, upstream's `GD`); the stream `fd` is not read (`(void)fd`).
 "Loading a zipper blob (from a saved state) makes the plain atom `<zipper>` (pl-zip.c)."
-function load_zipper(ld::PL_local_data{T}, fd::IOSTREAM)::T where {T}
-    return PL_new_atom_nchars(ld, -1, codeunits("<zipper>"))
+function load_zipper(ld::PL_local_data, fd::IOSTREAM)::word
+    return lookupAtom(_query_gd(ld).atoms, Vector{UInt8}(codeunits("<zipper>")))   # PL_new_atom
 end
+
+# ORIGINAL: `save_zipper` in the form of the `save` slot of `PL_blob_t`: the zipper's number is the blob's payload (`_zipper_bytes`).
+"The `save` slot of `zipper_blob`: `save_zipper`'s warning for the zipper of the blob `aref`, and false."
+function save_zipper(ld::PL_local_data, aref::word, fd::IOSTREAM)::Bool
+    gd = _query_gd(ld)
+    serial = only(reinterpret(Int64, atomValue(gd.atoms, aref).name[1:sizeof(Int64)]))
+    return PL_warningX(
+        gd, ld, "Cannot save reference to <zipper>(0x" * string(serial; base=16) * ")"
+    )
+end
+
+# PORT: pl-zip.c zipper_blob
+# (pl-zip.c:545-555 at the pin: PL_BLOB_NOCOPY, name "zipper")
+# DIVERGES: the `acquire`, `save` and `load` hooks are installed. `write` is not: `write_zipper` takes the zipper, and no table of the database
+# gives the zipper of an atom word (`unify_zipper`'s `refs` is its argument); `release` is not installed (`PL_blob_t`).
+"The blob type of a zipper (pl-zip.c `zipper_blob`): not copied, non-text, named `zipper`."
+const zipper_blob = PL_blob_t(
+    PL_BLOB_NOCOPY,
+    "zipper",
+    nothing,
+    nothing,
+    nothing,
+    acquire_zipper,
+    save_zipper,
+    load_zipper
+)
 
 # PORT: pl-zip.c unify_zipper
 # DIVERGES: the database and local data are arguments, and so is `refs`, the registry of zippers the blob's payload is the number in
 # (upstream: the blob's data is the zipper's address; a `PL_global_data` field for it must wait for `zipper` to be defined before
 # src/pl-global.jl, as `gd.undo_refs` is for `record`); a zipper without a number is put in `refs` here. `PL_unify_blob` is
-# `lookupBlob`, the blob term of its atom (`_blob_term!`) and `PL_unify_atomic`, with the `acquire` hook called for a new atom.
+# `lookupBlob` (which calls `acquire` for a new atom), the blob term of its atom (`_blob_term!`) and `PL_unify_atomic`.
 "Unify the term reference `t` with the blob of the zipper `z`: its symbol when it has one, else a new blob of type `zipper` (pl-zip.c)."
 function unify_zipper(
     gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t, z::zipper, refs::Vector{zipper}
@@ -1466,8 +1490,7 @@ function unify_zipper(
         z.serial = length(refs)
     end
     bytes = _zipper_bytes(z.serial)
-    w, fresh = lookupBlob(gd.atoms, bytes, length(bytes), zipper_blob)
-    fresh && acquire_zipper(z, w)                 # the `acquire` hook of the type, run by lookupBlob upstream
+    w, _ = lookupBlob(gd.atoms, bytes, length(bytes), zipper_blob, z)   # calls `acquire_zipper`
     a = _blob_term!(gd.atoms, gd.atom_symbols, T, w)
     return PL_unify_atomic(ld, t, a)            # PL_unify_blob(t, zipper, sizeof(*zipper), &zipper_blob)
 end

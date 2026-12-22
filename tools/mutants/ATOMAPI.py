@@ -134,11 +134,6 @@ MUTANTS = [
          old='''        PL_is_variable(ld, a) || return FFALSE
         index = 1''',
          new='''        index = 1'''),
-    dict(id="ATOMAPI-25 blob_released/1 succeeds for an atom, aimed by aa65 aa66 aa67 aa68 aa69",
-         file=L, targets=T,
-         old='''    return FFALSE                                           # atomValue(a)->name is never NULL''',
-         new='''    return FTRUE                                            # atomValue(a)->name is never NULL'''),
-    # ---- pl-atom.c blob_type_from_name, unify_blob_property, blob_type_property, set_blob_type (src/pl-fli.jl)
     dict(id="ATOMAPI-26 blob_type_from_name raises the existence error for another type, aimed by aa41 aa59",
          file=L, targets=T,
          old='''ERR_EXISTENCE, mk_sym(T, :blob_type), t)''',

@@ -393,8 +393,7 @@ end
 # stack is as it was: the flag has no pushed value, a pop raises existence_error (the kernel's answer, upstream's code: the new frame is only linked after
 # `set_flag_value` succeeds).
 const _PF_REFUSED = [
-    ("encoding", "utf8"),
-    ("agc_margin", "100"), ("heartbeat", "0")      # var_tag left the list when the flag was ported (READOPTS/RDDICT): refusal-flip rule
+    ("encoding", "utf8")    # heartbeat left the list in S13EI; agc_margin left the list when the flag was ported (ATOMGC); var_tag left the list when the flag was ported (READOPTS/RDDICT): refusal-flip rule
 ]
 
 @testset "push_prolog_flag of a flag refused by name raises NotPortedError (design D4)" begin
@@ -422,5 +421,5 @@ const _PF_REFUSED = [
             line
         )
     end
-    @test length(_PF_REFUSED) >= 3
+    @test length(_PF_REFUSED) >= 1
 end

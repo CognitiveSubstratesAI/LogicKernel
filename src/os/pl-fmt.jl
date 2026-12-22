@@ -11,8 +11,9 @@
 # and `formatFloat` write the numbers into a byte buffer first. The redirect part (`setupOutputRedirect`,
 # `closeOutputRedirect`, `discardOutputRedirect`, `tellString`, `toldString`) is pl-file.c's: O1B.
 #
-# DIVERGES (D9): the default C locale only. `~:d` and `~:f` take the C locale (`.` as decimal point, no
-# grouping) because a stream here has no locale (`fd->locale`); `~D` and `~I` build their own, as upstream does.
+# Divergence: `~:d` and `~:f` read the output stream's locale (`fd->locale`), a snapshot of the locale object taken when the
+# stream was made (src/os/pl-stream.jl `PL_locale`); a stream without one (`nothing`) takes the C locale (`.`, no
+# grouping), as `prolog_locale`. `~D` and `~I` build their own, as upstream does.
 # The user-defined directives: `format_predicate/2` fills `gd.format_predicates` (upstream's `GD->format.predicates`, a hash table;
 # here a vector in insertion order), `current_format_predicate/2` reads it, and `do_format` looks a directive up in it before
 # the built-in ones. The arithmetic and the stream lock calls (`AR_BEGIN`, `Slock`) are left out: a single
@@ -51,17 +52,8 @@ mutable struct format_state
     rub::Vector{rubber}
 end
 
-# PORT: pl-fmt.c PL_locale
-# (`prolog_locale` and `PL_locale` of pl-locale.h)
-# DIVERGES: a locale is its three strings (upstream's has more fields and a reference count). `grouping` is
-# upstream's `char*`: the group sizes, ended by 0 (`CHAR_MAX`: no more groups), `nothing` for NULL.
-"The part of a `PL_locale` that format/2 reads: decimal point, thousands separator, grouping (pl-locale.h)."
-struct PL_locale
-    decimal_point::Union{Nothing, String}
-    thousands_sep::Union{Nothing, String}
-    grouping::Union{Nothing, Vector{Int}}
-end
-
+# PORT: pl-fmt.c prolog_locale
+# (`PL_locale`, the three strings of a locale that format/2 reads, is defined with the stream that holds it: src/os/pl-stream.jl)
 "The locale of format/2 when no stream locale is asked for: `.` and no grouping (pl-fmt.c `prolog_locale`)."
 const prolog_locale = PL_locale(".", nothing, nothing)
 
@@ -465,7 +457,7 @@ end
 # PORT: pl-fmt.c do_format
 # DIVERGES: the format text is a vector of code points (`_text_code_points`); the lookup of a user-defined directive is a
 # loop over `gd.format_predicates`, whose directive and the built-in chain below are one chain (upstream's `else { switch }`); `~@` needs `callProlog`'s `ex` argument (O1B,
-# src/pl-pro.jl: `ex::Ref{Int}` for upstream's `term_t *ex`); `~:d` and `~:f` take the C locale (no stream locale); no `AR_BEGIN`/`AR_END`.
+# src/pl-pro.jl: `ex::Ref{Int}` for upstream's `term_t *ex`); `~:d` and `~:f` take the locale of `fd`, the C locale when it has none; no `AR_BEGIN`/`AR_END`.
 """
     do_format(ld, fd, fmt, argc, argv, m) -> Bool
 
@@ -611,8 +603,12 @@ function do_format(
                 end
                 argc -= 1
                 argv += 1
-                # `l = fd->locale` for `~:f`: the stream has no locale, D9
-                l = prolog_locale
+                # pl-fmt.c:689-692: `~:f` reads the stream's locale; `nothing` (NULL upstream) takes the C locale here
+                l = if (c == Int('f') || c == Int('F')) && mod_colon
+                    fd.locale === nothing ? prolog_locale : fd.locale
+                else
+                    prolog_locale
+                end
                 b = UInt8[]
                 rc = formatFloat(ld, l, c, arg, n, b)
                 rc && (rc = oututf80(state, b))
@@ -633,7 +629,7 @@ function do_format(
                         # pl-fmt.c do_format: `static char grouping[] = {3,0}`, a local per call, so a fresh vector here
                         l = PL_locale(".", mod_colon ? "_" : ",", Int[3, 0])
                     elseif mod_colon
-                        l = prolog_locale       # fd->locale, D9
+                        l = fd.locale === nothing ? prolog_locale : fd.locale   # pl-fmt.c:741-742: `fd->locale`
                     else
                         l = nothing
                     end
@@ -901,6 +897,27 @@ end
 digitName(n::Int, smll::Bool)::UInt8 =
     n <= 9 ? UInt8('0') + UInt8(n) : (UInt8(smll ? 'a' : 'A') + UInt8(n - 10))
 
+# PORT: pl-fmt.c revert_string as revert_string!
+# DIVERGES: the buffer is a byte vector (1-based) and the reversal is in place on its first `len` bytes; upstream's `&s[len-1]` before
+# the first byte for `len == 0` is not formed (nothing to reverse).
+"""
+    revert_string!(s, len) -> Nothing
+
+Reverse the first `len` bytes of `s` in place (pl-fmt.c `revert_string`: it swaps the two ends and moves them towards each other).
+"""
+function revert_string!(s::Vector{UInt8}, len::Int)::Nothing
+    i = 1
+    e = len                                     # char *e = &s[len-1]
+    while e > i                                 # for(; e>s; s++,e--)
+        c = s[e]                                # char c = *e
+        s[e] = s[i]                             # *e = *s
+        s[i] = c                                # *s = c
+        i += 1
+        e -= 1
+    end
+    return nothing
+end
+
 # PORT: pl-fmt.c formatInteger
 # DIVERGES: `out` is a byte vector without the terminating NUL, the result is whether it succeeded; a number
 # of more fraction digits than a bignum has (`~25d` of 2^64) pads with '0' where upstream reads before the
@@ -958,7 +975,7 @@ function formatInteger(
             end
             negative && push!(out, UInt8('-'))
         end
-        reverse!(out)                           # revert_string
+        revert_string!(out, length(out))        # revert_string(baseBuffer(out, char), entriesBuffer(out, char))
         return true
     elseif i.type === V_MPZ
         buf = string(i.mpz; base=radix)
@@ -990,7 +1007,7 @@ function formatInteger(
                     end
                 end
             end
-            reverse!(out)
+            revert_string!(out, length(out))    # revert_string(baseBuffer(out, char), entriesBuffer(out, char))
         else
             append!(out, codeunits(buf))
         end

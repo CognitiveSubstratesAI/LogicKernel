@@ -1,0 +1,77 @@
+# ORIGINAL: SHTAB's mutant list: no swipl-devel counterpart.
+# Mutation battery of the shared tables' path of pl-tabling.c at 18168e629eab in src/pl-tabling.jl and src/pl-trie.jl: get_answer_table (the scope, the
+# pool, install_shared_table), complete_answer_clause and tbl_complete_answer_clause (the arm `shared`), and the shared-table mutex around the
+# reads of the shared variant table. claim_answer_table's own rows are TABGAP1-CL1..CL7. Run once, in CI.
+# NOT RUN: every KILL is an EXPECTATION read off test/core_lang/test_shared_tables_swipl.jl (st01..st05), none observed.
+# TARGETS (audit D-0238): the mutated lines act only for a table or predicate that is shared, so the targets are the files that make one (a
+# program `as shared`, or a trie given TRIE_ISSHARED by hand).
+# No mutant here can loop; a row that would wait for ever for a thread ends in the file's 60 s deadline.
+T = "test/core_lang/test_shared_tables_swipl.jl"
+TARGETS = [
+    T,
+    "test/core_lang/test_tabgap1_swipl.jl",
+    "test/core_lang/test_tab2c_swipl.jl",
+    "test/core_lang/test_tabling_abolish_swipl.jl",
+    "test/core_lang/test_tabling_abolish_bulk_upstream_swipl.jl",
+    "test/core_lang/test_tabling_idg_sets_upstream_swipl.jl",
+    "test/core_lang/test_tabling_tbl_sdg_upstream_swipl.jl",
+]
+TAB = "src/pl-tabling.jl"
+MUTANTS = [
+    dict(id="SHTAB-SC1 tbl_complete_answer_clause looks a shared predicate up in the private variant table (KILL st03: `ld.tabling.variant_table == 0` after the calls)",
+         file=TAB, targets=TARGETS,
+         old="    shared = (tp.flags & TP_SHARED) != 0\n\n    variants = variant_table_create(ld, shared)\n",
+         new="    shared = false\n\n    variants = variant_table_create(ld, shared)\n"),
+    dict(id="SHTAB-SC2 get_answer_table takes a shared predicate for a private one (KILL st03: no shared variant table)",
+         file=TAB, targets=TARGETS,
+         old="        shared = def.tabling !== nothing && (def.tabling.flags & TP_SHARED) != 0\n",
+         new="        shared = false\n"),
+    dict(id="SHTAB-PL1 a shared answer table charges the private pool (KILL st03: `a.alloc_pool === gd.tabling_node_pool`)",
+         file=TAB, targets=TARGETS,
+         old="        pool = shared ? gd.tabling_node_pool : ld.tabling.node_pool\n",
+         new="        pool = ld.tabling.node_pool\n"),
+    dict(id="SHTAB-IN1 install_shared_table does not mark the table shared (KILL st03: TRIE_ISSHARED)",
+         file=TAB, targets=TARGETS,
+         old="    symb = trie_symbol(gd, atrie)\n    atrie.flags |= TRIE_ISSHARED\n",
+         new="    symb = trie_symbol(gd, atrie)\n"),
+    dict(id="SHTAB-CC1 complete_answer_clause hands out a table another thread owns (KILL st03: 0 while `tid` is set)",
+         file=TAB, targets=TARGETS,
+         old="            (atrie.tid != 0 || table_needs_work(atrie)) && return word(0)\n",
+         new="            table_needs_work(atrie) && return word(0)\n"),
+    dict(id="SHTAB-CC2 complete_answer_clause treats a shared table as a private one (KILL st03: 0 while owned, and no compile outside start_tabling/3)",
+         file=TAB, targets=TARGETS,
+         old="    if (atrie.flags & TRIE_ISSHARED) != 0\n        lock(gd.tabling_cvar)\n        try\n            (atrie.tid",
+         new="    if false\n        lock(gd.tabling_cvar)\n        try\n            (atrie.tid"),
+    dict(id="SHTAB-LK1 variant_node_value reads the shared variant table without the mutex (KILL st04)",
+         file=TAB, targets=TARGETS,
+         old="    (variants.flags & TRIE_ISSHARED) == 0 && return variants.nodes[nid].value\n",
+         new="    return variants.nodes[nid].value\n"),
+    dict(id="SHTAB-LK2 unify_trie_term reads the shared variant table without the mutex (KILL st04)",
+         file="src/pl-trie.jl", targets=TARGETS,
+         old="    (tr.flags & shared_variants) != shared_variants &&\n        return unify_trie_term_nolock(ld, tr, nid, term)\n",
+         new="    return unify_trie_term_nolock(ld, tr, nid, term)\n"),
+    dict(id="SHTAB-IG1 idg_new enters the node of a shared table in the thread's registry (KILL st05 f2 and st06)",
+         file=TAB, targets=TARGETS,
+         old="    if (atrie.flags & TRIE_ISSHARED) != 0\n        reg = _query_gd(ld).tabling_idg_registry\n",
+         new="    if false\n        reg = _query_gd(ld).tabling_idg_registry\n"),
+    dict(id="SHTAB-IG2 idg_trie_pool gives the thread's pool for a shared table (KILL st06, a table without a pool of its own)",
+         file=TAB, targets=TARGETS,
+         old="    (atrie.flags & TRIE_ISSHARED) != 0 && return _query_gd(ld).tabling_node_pool\n",
+         new="    false && return _query_gd(ld).tabling_node_pool\n"),
+    dict(id="SHTAB-IG3 abolish_table destroys the node of a shared table where it resets it (KILL st06)",
+         file=TAB, targets=TARGETS,
+         old="        if (atrie.flags & TRIE_ISSHARED) != 0 && _query_gd(ld).halt_cleaning != CLN_DATA\n            idg_reset(ld, n)\n",
+         new="        if false\n            idg_reset(ld, n)\n"),
+    dict(id="SHTAB-IG4 idg_add_child does not count a private parent of a shared child (KILL ta04)",
+         file=TAB, targets=TARGETS,
+         old="        ld.tabling.concurrent_idg_nodes += 1            # see clear_variant_table()\n",
+         new="        ld.tabling.concurrent_idg_nodes += 0            # see clear_variant_table()\n"),
+    dict(id="SHTAB-IG5 trie_for_dynamic_predicate asks for a private table under a shared one (KILL ta05)",
+         file=TAB, targets=TARGETS,
+         old="        flags |= AT_SHARED\n",
+         new="        flags |= AT_PRIVATE\n"),
+    dict(id="SHTAB-IG6 idg_reader_registry reads the thread's registry for `shared` (KILL st05 f2)",
+         file=TAB, targets=TARGETS,
+         old="        idg_reader_enter()\n        return true, gd.tabling_idg_registry\n",
+         new="        idg_reader_enter()\n        return true, ld.tabling.idg_registry\n"),
+]

@@ -21,10 +21,15 @@
 # `restore_after_exception`, `halt_from_exception` and `query_loop`. Since R2 TOP1b: `currentBreakLevel` (`LD->break_level`, -1
 # outside a toplevel); `prologToplevel`, `pl_break1`, `pl_break` (`break/0`) and, from pl-fli.c, `PL_toplevel`.
 #
-# `'$call_no_catch'/1` and `'$can_yield'/0` are ported UNREGISTERED (LEFTROWS12c: `pl_call_no_catch1_va`, `pl_can_yield0_va`).
+# `'$call_no_catch'/1` and `'$can_yield'/0` since LEFTROWS12c (`pl_call_no_catch1_va`, `pl_can_yield0_va`).
 #
-# LEFT OUT: the rest of pl-pro.c — `'$notrace'/1`, the other entries of the table (pl-pro.c:1060-1069),
-# `'$trap_gdb'/0`, the metacut `!/0` (`pl_metacut`), `checkStacks` and the C-stack queries.
+# Since PRO2: `setAccessLevel`, `getAccessLevelMask`, `accessLevel`, `pl_metacut`, `trap_gdb` and `'$trap_gdb'/0`, `is_ht_capacity`
+# and `llvm_dummy`.
+#
+# LEFT OUT: the rest of pl-pro.c — `checkStacks` and the C-stack queries.
+#
+# Since MISC1: `PL_check_data` (false, as the release build answers) and the data checkers it calls in a debug build (`printk`,
+# `unmark_data`, `check_data`, `checkDataEx`, `checkData`, which a release build does not compile: no-ops here).
 
 # PORT: pl-pro.c callProlog
 # DIVERGES: the database `gd` is an argument; `module` is an index into its module table (0 for
@@ -310,6 +315,36 @@ function pl_restore_trace2_va(
     return FTRUE
 end
 
+# PORT: pl-pro.c notrace as pl_notrace1_va
+# (PRED_IMPL("$notrace", 1, notrace, PL_FA_TRANSPARENT|PL_FA_NOTRACE), pl-pro.c:392-410 at the pin)
+# DIVERGES: the debugger status is the local data's fields; `term_t ex` is a `Ref`; the goal runs in the database of the
+# running query.
+"""
+    '\$notrace'(:Goal)
+
+Call `Goal` once, with no debugging in its query, and put the skip level and the tracing status back to what they were;
+an error of the goal is raised again (pl-pro.c).
+"""
+function pl_notrace1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1 = PL__t0
+    ex = Ref(0)
+    skipSave = ld.debugstatus_skiplevel
+    traceSave = ld.debugstatus_tracing
+
+    rval = callProlog(
+        _query_gd(ld), ld, 0, A1, PL_Q_CATCH_EXCEPTION | PL_Q_NODEBUG, ex
+    )
+
+    ld.debugstatus_skiplevel = skipSave
+    ld.debugstatus_tracing = traceSave
+
+    !rval && ex[] != 0 && return PL_raise_exception(ld, ex[]) ? FTRUE : FFALSE
+
+    return rval ? FTRUE : FFALSE
+end
+
 # PORT: pl-pro.c resetProlog
 # DIVERGES: the local data is the only argument (upstream's `GET_LD`); `clear_stacks` is a Bool.
 # `Scurin = in` and `Scurout = Suser_output` are the raw assignments of upstream's macros (no reference
@@ -379,8 +414,7 @@ end
 
 # PORT: pl-pro.c call_no_catch as pl_call_no_catch1_va
 # (PRED_IMPL("$call_no_catch", 1, call_no_catch, PL_FA_TRANSPARENT))
-# DIVERGES: the database is `_query_gd(ld)`, `ex` a reference as `callProlog`'s. UNREGISTERED: the entry of `PL_predicates_from_pro`
-# (pl-pro.c:1062) is the boot-image pin step's.
+# DIVERGES: the database is `_query_gd(ld)`, `ex` a reference as `callProlog`'s.
 "`\$call_no_catch(:Goal)`: run `Goal` for the toplevel: an exception is taken as uncaught, handled as `restore_after_exception` does and cleared; the truth value is ignored (pl-pro.c)."
 function pl_call_no_catch1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -399,14 +433,107 @@ end
 
 # PORT: pl-pro.c can_yield as pl_can_yield0_va
 # (PRED_IMPL("$can_yield", 0, can_yield, 0))
-# DIVERGES: no query open (`LD->query` 0) answers false. UNREGISTERED: the entry of `PL_predicates_from_pro` (pl-pro.c:1063) is the
-# boot-image pin step's.
+# DIVERGES: no query open (`LD->query` 0) answers false.
 "`\$can_yield`: true if the current query can use foreign yielding, i.e. was opened with `PL_Q_ALLOW_YIELD` (pl-pro.c)."
 function pl_can_yield0_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     ld.query == 0 && return FFALSE
     return (ld.queries[ld.query].flags & PL_Q_ALLOW_YIELD) != 0 ? FTRUE : FFALSE
+end
+
+# PORT: pl-pro.c setAccessLevel
+# (pl-pro.c:682-689; `access_level_t`, pl-incl.h:3046-3049)
+# DIVERGES: a function of the local data (`GET_LD`); the level is an `Int` (`ACCESS_LEVEL_USER`, `ACCESS_LEVEL_SYSTEM`). The kernel's
+# callers keep using `setAccessLevel!` (src/pl-global.jl), which does not return the old level.
+"Set the access level of the local data to `accept` and return the old one (pl-pro.c)."
+function setAccessLevel(ld::PL_local_data{T}, accept::Int)::Int where {T}
+    old = ld.prolog_flag_access_level
+    ld.prolog_flag_access_level = accept
+    return old
+end
+
+# PORT: pl-pro.c getAccessLevelMask
+# (pl-pro.c:1026-1037)
+# DIVERGES: the atom is a term `a` of the term type (`ATOM_user` is `mk_sym(T, :user)`, compared by `sym_key`); the out parameter
+# `*val` is a `Ref`. The kernel's `setAccessLevelFromAtom` (src/os/pl-prologflag.jl) still inlines the two names.
+"""
+    getAccessLevelMask(a, val)
+
+Put the access level named by the atom `a` (`user` or `system`) in `val[]` and return true; false for any other atom (pl-pro.c).
+"""
+function getAccessLevelMask(a::T, val::Base.RefValue{Int})::Bool where {T}
+    k = sym_key(a)
+    if k == sym_key(mk_sym(T, :user))
+        val[] = ACCESS_LEVEL_USER
+    elseif k == sym_key(mk_sym(T, :system))
+        val[] = ACCESS_LEVEL_SYSTEM
+    else
+        return false
+    end
+
+    return true
+end
+
+# PORT: pl-pro.c accessLevel
+# (pl-pro.c:1039-1049)
+# DIVERGES: a function of the local data; `NULL_ATOM` is `nothing`. The kernel's `access_level` flag read (src/os/pl-prologflag.jl)
+# still builds the atom itself.
+"The atom naming the access level of the local data, `user` or `system`; `nothing` (`NULL_ATOM`) for any other level (pl-pro.c)."
+function accessLevel(ld::PL_local_data{T})::Union{Nothing, T} where {T}
+    level = ld.prolog_flag_access_level
+    level == ACCESS_LEVEL_USER && return mk_sym(T, :user)
+    level == ACCESS_LEVEL_SYSTEM && return mk_sym(T, :system)
+
+    return nothing
+end
+
+# PORT: pl-pro.c pl_metacut
+# (pl-pro.c:697-700, `succeed`)
+# DIVERGES: it takes the engine's local data, as every FRG function of the `foreigns` table does (upstream's takes nothing).
+"Cut (`!`) as called through the meta-call mechanism has no effect: succeeds (pl-pro.c)."
+function pl_metacut(ld::PL_local_data)::foreign_t
+    return FTRUE
+end
+
+# PORT: pl-pro.c trap_gdb
+# (pl-pro.c:706-709)
+"A place to put a debugger breakpoint: does nothing and returns 0 (pl-pro.c)."
+function trap_gdb()::Int
+    return 0
+end
+
+# PORT: pl-pro.c $trap_gdb as pl_trap_gdb0_va
+# (PRED_IMPL("$trap_gdb", 0, trap_gdb, 0), pl-pro.c:711-715)
+"`\$trap_gdb`: call `trap_gdb()` (a breakpoint place) and succeed (pl-pro.c)."
+function pl_trap_gdb0_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    trap_gdb()
+    return FTRUE
+end
+
+# PORT: pl-pro.c is_ht_capacity
+# (pl-pro.c:782-789)
+# DIVERGES: upstream compiles it under `#ifdef O_DEBUG`, as a helper of its debug data walk `check_data`; here it is always defined.
+"Is `arity` one of the capacities a CHR hash table (chr_hashtable_store.pl) grows through: 89, 179, 359, ... (pl-pro.c)."
+function is_ht_capacity(arity::Int)::Bool
+    cap = 89                            # chr_hashtable_store.pl
+
+    while cap < arity
+        cap = cap * 2 + 1
+    end
+
+    return cap == arity
+end
+
+# PORT: pl-pro.c llvm_dummy
+# (pl-pro.c:1016-1019)
+# DIVERGES: upstream defines it only `#if defined(__llvm__) && defined(VMCODE_IS_ADDRESS)`, for an optimizer bug of llvm-gcc-4.2 in
+# the I_EXITCLEANUP of pl-vmi.c; the kernel has no such VM and no caller: always defined and returns 0.
+"Does nothing and returns 0: a workaround of an old llvm-gcc optimizer bug (pl-pro.c)."
+function llvm_dummy()::Int
+    return 0
 end
 
 # PORT: pl-pro.c halt_from_exception
@@ -656,8 +783,64 @@ end
 PL_toplevel(gd::PL_global_data{T}, ld::PL_local_data{T}) where {T} =
     prologToplevel(gd, ld, mk_sym(T, Symbol("\$toplevel")))::Bool
 
+# PORT: pl-pro.c chk_data
+# DIVERGES: only the `HAVE_CHECK_DATA` block of pl-pro.c (`#if O_DEBUG || defined(O_MAINTENANCE)`, pl-pro.c:716) declares it; a
+# release build, the pin, leaves it and its five functions out. They are kept as the no-ops of that build: `printk`, `unmark_data`,
+# `check_data`, `checkDataEx` and `checkData` write nothing, count nothing and answer 0, as the kernel's stacks are vectors whose
+# words `p` the VM keeps valid. `p` is a term reference where upstream has a `Word`.
+"The state of one data check (pl-pro.c `chk_data`): references to itself, errors found, the `CHK_DATA_*` flags."
+mutable struct chk_data
+    recursive::Int
+    errors::Int
+    flags::Int
+end
+chk_data() = chk_data(0, 0, 0)
+
+# PORT: pl-pro.c printk
+"Report a data inconsistency: nothing in a release build (pl-pro.c; see `chk_data`)."
+function printk(
+    ld::PL_local_data{T}, context::chk_data, fm::AbstractString
+)::Nothing where {T}
+    return nothing
+end
+
+# PORT: pl-pro.c unmark_data
+"Remove the marks `check_data` set: nothing in a release build (pl-pro.c; see `chk_data`)."
+function unmark_data(ld::PL_local_data{T}, p::term_t)::Nothing where {T}
+    return nothing
+end
+
+# PORT: pl-pro.c check_data
+"Check the data below `p`, answer its key: 0 in a release build (pl-pro.c; see `chk_data`)."
+function check_data(ld::PL_local_data{T}, p::term_t, context::chk_data)::word where {T}
+    return word(0)
+end
+
+# PORT: pl-pro.c checkDataEx
+"`check_data` with the `CHK_DATA_*` `flags`, then `unmark_data`: 0 in a release build (pl-pro.c; see `chk_data`)."
+function checkDataEx(ld::PL_local_data{T}, p::term_t, flags::Int)::word where {T}
+    context = chk_data()
+    context.flags = flags
+    key = check_data(ld, p, context)
+    unmark_data(ld, p)
+    return key
+end
+
+# PORT: pl-pro.c checkData
+"`checkDataEx` with no flags (pl-pro.c; see `chk_data`)."
+function checkData(ld::PL_local_data{T}, p::term_t)::word where {T}
+    return checkDataEx(ld, p, 0)
+end
+
+# PORT: pl-pro.c PL_check_data
+# DIVERGES: the local data is an argument. Without `HAVE_CHECK_DATA` upstream answers false, as here.
+"`PL_check_data(data)`: check the data below the term reference; false in a release build, which has no checker (pl-pro.c)."
+function PL_check_data(ld::PL_local_data{T}, data::term_t)::Bool where {T}
+    return false
+end
+
 # PORT: pl-pro.c BeginPredDefs as PL_predicates_from_pro
-# DIVERGES: the registered entries only (upstream's table has eight, pl-pro.c:1060-1069). `break/0` is registered here, where
+# DIVERGES: upstream's eight entries (pl-pro.c:1056-1063) and `break/0`, which is registered here, where
 # upstream's pl-ext.c has it (`FRG("break", 0, pl_break, 0)`, pl-ext.c:108), next to the function it calls.
 "pl-pro.c's registration table (`BeginPredDefs(pro)`): the registered entries."
 const PL_predicates_from_pro = (
@@ -668,6 +851,15 @@ const PL_predicates_from_pro = (
     ),
     PL_extension("\$notrace", 2, pl_notrace2_va, PL_FA_VARARGS | PL_FA_NOTRACE),
     PL_extension("\$restore_trace", 2, pl_restore_trace2_va, PL_FA_VARARGS | PL_FA_NOTRACE),
+    PL_extension(
+        "\$notrace", 1, pl_notrace1_va,
+        PL_FA_VARARGS | PL_FA_TRANSPARENT | PL_FA_NOTRACE
+    ),
+    PL_extension("\$trap_gdb", 0, pl_trap_gdb0_va, PL_FA_VARARGS),
+    PL_extension(
+        "\$call_no_catch", 1, pl_call_no_catch1_va, PL_FA_VARARGS | PL_FA_TRANSPARENT
+    ),
+    PL_extension("\$can_yield", 0, pl_can_yield0_va, PL_FA_VARARGS),
     PL_extension("break", 0, pl_break_va, PL_FA_VARARGS)
 )
 
@@ -679,7 +871,7 @@ const PL_predicates_from_pro = (
 # (`ForeignRedoInt(index+1)` after `PL_close_foreign_frame`, as the other ports do). A block of the array that is `nothing` is skipped; upstream's
 # are all allocated up to `highest`. `PL_LOCK(L_FUNCTOR)` is dropped: on a second thread the walk needs the lock `registerFunctor` takes (the
 # table is the one this thread's database holds, one thread here); GC: functors are never freed (no functor GC), nothing is allocated, so no
-# lifetime is owned by the walk. UNREGISTERED: the entry of pl-ext.c's table (`current_functor/2`) is the boot-image pin step's.
+# lifetime is owned by the walk.
 "`current_functor(?Name, ?Arity)` (pl-funct.c `pl_current_functor`): true when the functor exists; enumerates the functors by index, with `Name` bound the functors of that name."
 function pl_current_functor_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -771,4 +963,15 @@ function pl_current_functor_va(
 
     PL_close_foreign_frame(ld, fid)
     return FFALSE
+end
+
+# PORT: pl-funct.c pl_current_functor
+# (FRG("current_functor", 2, pl_current_functor, NDET), pl-ext.c:119)
+# DIVERGES: the FRG calling form of the kernel (`ld`, the term references, the control) over `pl_current_functor_va`, which holds the
+# port; `arity` is `name + 1` there, as the FRG dispatch passes consecutive references (both 0 on the cut call).
+"`current_functor/2` as the `foreigns` table calls it: see `pl_current_functor_va` (pl-funct.c)."
+function pl_current_functor(
+    ld::PL_local_data{T}, name::term_t, arity::term_t, ctx::control_t{T}
+)::foreign_t where {T}
+    return pl_current_functor_va(ld, name, 2, ctx)
 end

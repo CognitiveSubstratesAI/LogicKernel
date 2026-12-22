@@ -27,9 +27,13 @@
 # Also ported (LEFTROWS9, no caller here, as upstream: nothing calls delClauseFromIndex): deleteClauseList,
 # deleteClauseBucket and delClauseFromIndex.
 #
-# NOT PORTED: deleteIndexesDefinition (halt — not
-# ported; deleteIndexes is, since PR1), the memory reports sizeofClauseIndex/sizeofClauseIndexes, the debug checks
-# checkClauseIndexSizes/checkClauseIndexes/listIndexGenerations, and the `$candidate_indexes` predicate
+# Also written (INDEXGAP1, nothing calls them: the garbage collector is the lingering list): the memory release
+# (`freeClauseListRef!`, `vfree_clause_list_ref`, `lingerClauseListRef`, `unallocClauseIndexTableEntries!`,
+# `unallocClauseIndexTable!`, `unalloc_index_array`, `unalloc_ci`, `deleteIndexesDefinition!`), the memory report
+# `sizeofClauseIndexes` (it needs `sizeofClauseIndex`, written in this file, SMALL6) and the debug checks
+# `checkClauseIndexSizes`, `checkClauseIndexes`, `listIndexGenerations`.
+#
+# NO CODE YET: the `$candidate_indexes` predicate
 # (`$set_candidate_indexes` is `pl_set_candidate_indexes2_va` in src/pl-proc.jl: PL_local_data is defined after this
 # file). Threads (index locks, waiting for another thread's index) do
 # not exist in the kernel.
@@ -44,26 +48,27 @@
 #   * Keys are words in SWI's layout (`indexOfWord`).
 
 # ── PARAMETERS ──────────────────────────────────────────────────────────────────────────────────
+# The five macros over `GD->clause_index` (pl-index.c:78-82); `conf` is that struct (`ctx.conf` in a search, `gd.clause_index`
+# elsewhere). The `ci_*` flags write it (`ci_set_flag`, src/os/pl-prologflag.jl), `initClauseIndexing!` sets the defaults.
 # PORT: pl-index.c MIN_SPEEDUP
-# DIVERGES: SWI keeps the five parameters in GD->clause_index, settable through the ci_* Prolog
-# flags; here they are constants holding the values initClauseIndexing sets.
 "Do not create an index if the speedup is less (pl-index.c)."
-const MIN_SPEEDUP = 1.5f0
+MIN_SPEEDUP(conf::clause_index_conf)::Float32 = conf.min_speedup
 # PORT: pl-index.c MAX_VAR_FRAC
 "Do not create an index if the fraction of clauses with a variable in the position exceeds this."
-const MAX_VAR_FRAC = 0.1f0
+MAX_VAR_FRAC(conf::clause_index_conf)::Float32 = conf.max_var_fraction
 # PORT: pl-index.c MIN_SPEEDUP_RATIO
 "Need at least this ratio of #clauses/speedup for creating an index (pl-index.c)."
-const MIN_SPEEDUP_RATIO = 3.0f0
+MIN_SPEEDUP_RATIO(conf::clause_index_conf)::Float32 = conf.min_speedup_ratio
 # PORT: pl-index.c MAX_LOOKAHEAD
 "Most clauses looked ahead for an alternative on indexed clauses (pl-index.c)."
-const MAX_LOOKAHEAD = 100
+MAX_LOOKAHEAD(conf::clause_index_conf)::Int = conf.max_lookahead
 # PORT: pl-index.c MIN_CLAUSES_FOR_INDEX
 "Create an index if there are more than this number of clauses (pl-index.c)."
-const MIN_CLAUSES_FOR_INDEX = 10
+MIN_CLAUSES_FOR_INDEX(conf::clause_index_conf)::Int = conf.min_clauses
 
 # ── TYPES ───────────────────────────────────────────────────────────────────────────────────────
 # PORT: pl-index.c index_context
+# DIVERGES: `conf` has no upstream field: it is the database's `GD->clause_index`, which upstream's macros reach through `GD`.
 # DIVERGES: `active` has no upstream field. One context is SHARED per local data (see
 # `_index_context!`), which is safe only while firstClause/nextClause are never re-entered mid-call;
 # `active` is set on entry, cleared on exit and asserted clear on entry, so a violation — the VM,
@@ -84,6 +89,7 @@ mutable struct index_context{T}
     active::Bool                                    # a search is using it (re-entrance guard)
     reload_generation::gen_t                        # LD->reload.generation, read at every entry into a search (R2 LB6a)
     transaction::Union{Nothing, ld_transaction{T}}  # LD->transaction, read at every entry into a search (TX1c)
+    const conf::clause_index_conf                   # GD->clause_index of the context's database, by reference
 end
 
 "A position path holding only `END_INDEX_POS` — upstream's `.position[0] = END_INDEX_POS`."
@@ -122,11 +128,14 @@ is_clean_predicate(def::definition)::Bool =
     (def.flags & (P_DYNAMIC | P_DIRTYREG | P_RELOADING)) == 0
 
 # PORT: pl-index.c hashIndex
-"Map a key to a bucket of `buckets` (a power of two) by Fibonacci hashing (pl-index.c)."
+# (TAG1 C2, swipl-devel bb4ccf71: `key >>= CELL_VAL_SHIFT` first, the 8 mask bits of a cell carry no value; the key is a kernel word, so
+# consecutive integers and atom numbers step by 1 as upstream's. No divergence: no thread, memory or GC state is read.)
+"Map a key to a bucket of `buckets` (a power of two) by Fibonacci hashing, on the key without its cell mask bits (pl-index.c)."
 function hashIndex(key::word, buckets::UInt32)::UInt32
     key_bits = 64
     fib64 = 0x9E3779B97F4A7C15
     shift = key_bits - MSB(buckets)
+    key >>= CELL_VAL_SHIFT                                  # consecutive values step by 1
     key ⊻= (key >> shift)
     return ((fib64 * key) >> shift) % UInt32
 end
@@ -191,6 +200,15 @@ function _argv_key(v::Union{argv_frame, argv_cells}, i::Int)::word
     return _index_key_loc(v.ld, k, w, p)
 end
 
+# PORT: pl-index.c index_of_word
+# DIVERGES: takes the dereferenced location `_deref_loc` returns, as `_index_key_loc` does (`indexOfWord(w)`
+# follows `TAG_REFERENCE` itself); `ld` is untyped as in the rest of this file. Upstream's is the
+# non-inlined `indexOfWord`, for tabling (pl-index.c:254-257); the kernel has one function, so this is its name.
+"The index key of the term at a dereferenced location: the non-inlined `indexOfWord` (pl-index.c `index_of_word`)."
+function index_of_word(ld, k::UInt8, w::word, p::Int)::word
+    return _index_key_loc(ld, k, w, p)
+end
+
 # PORT: pl-index.c getIndexOfTerm
 # (pl-index.c:259-263 at the pin: `word w = *valTermRef(t); return indexOfWord(w);`)
 # DIVERGES: the key is `_index_key_loc` at the location the term reference dereferences to (upstream's
@@ -211,6 +229,16 @@ end
 function _argv_is_var(v::Union{argv_frame, argv_cells}, i::Int)::Bool
     k, _, _ = _deref_loc(v.ld, _argv_loc(v, i))
     return k == DU_CELL || k == DU_ATTVAR                  # canBind(*p)
+end
+
+# PORT: pl-index.c canIndex
+# DIVERGES: takes an argv view and a position, as `_argv_is_var`, and is its negation: upstream's loop
+# (`TAG_VAR` and `TAG_ATTVAR` false, `TAG_REFERENCE` followed, anything else true) is `_deref_loc` plus the
+# test of `_argv_is_var`. Upstream's only caller is `bestHash` (pl-index.c:3066), which here tests
+# `_argv_key(av, i) != 0` instead (see there), so nothing calls this one.
+"Whether argument `i` (0-based) of `argv` can be indexed: it is not a variable, attributed or not (pl-index.c `canIndex`)."
+function canIndex(v::Union{argv_frame, argv_cells}, i::Int)::Bool
+    return !_argv_is_var(v, i)
 end
 
 # DIVERGES (the divergence audit, S05; user, 2026-10-06; narrowed in L1d step 4): `listSupervisor`
@@ -239,6 +267,18 @@ function _value_index_key(t)::word
     g = gnd_key(t)
     g === nothing && return word(0)
     return _gnd_index_key(g)
+end
+
+# ORIGINAL: the location form of `index_of_word` (above)
+# (pl-index.c: "non-inlined version used in tabling": `return indexOfWord(w);`)
+# DIVERGES: the key is `_index_key_loc` at the location `loc` dereferences to (upstream's `indexOfWord` follows
+# `TAG_REFERENCE` itself, `w = *unRef(w); continue`), so it has `_index_key_loc`'s differences; `loc` is a location as
+# `_deref_loc` takes it (a slot `-(t+1)` of a term reference, or a global position); `ld` is untyped as in the rest of
+# this file (it loads before pl-global.jl).
+"The index key of the term at the location `loc` (pl-index.c `index_of_word`)."
+function index_of_word(ld, loc::Int)::word
+    k, w, p = _deref_loc(ld, loc)
+    return _index_key_loc(ld, k, w, p)
 end
 
 # PORT: pl-index.c next_clause_unindexed
@@ -286,7 +326,7 @@ function next_clause_primary_index!(
         while cref !== nothing
             if cref_matches(cref, key)
                 result = cref
-                maxsearch = MAX_LOOKAHEAD
+                maxsearch = MAX_LOOKAHEAD(ctx.conf)
                 cref = cref.next
                 while cref !== nothing
                     if cref_matches(cref, key) || (maxsearch -= 1) == 0
@@ -309,7 +349,7 @@ function next_clause_primary_index!(
                 ctx.transaction
             )
                 result = cref
-                maxsearch = MAX_LOOKAHEAD
+                maxsearch = MAX_LOOKAHEAD(ctx.conf)
                 cref = cref.next
                 while cref !== nothing
                     if cref_matches(cref, key)
@@ -489,8 +529,9 @@ end
 
 # PORT: pl-index.c consider_better_index
 "Given an index with `speedup` for `nclauses`, should we look for a better one? (pl-index.c)"
-consider_better_index(speedup::Float32, nclauses::Integer)::Bool =
-    nclauses > MIN_CLAUSES_FOR_INDEX && Float32(nclauses) / speedup > MIN_SPEEDUP_RATIO
+consider_better_index(speedup::Float32, nclauses::UInt32, conf::clause_index_conf)::Bool =
+    nclauses > MIN_CLAUSES_FOR_INDEX(conf) % UInt32 &&
+    Float32(nclauses) / speedup > MIN_SPEEDUP_RATIO(conf)
 
 # PORT: pl-index.c existing_hash
 # DIVERGES: returns the key with the index instead of writing it through `keyp`.
@@ -569,7 +610,7 @@ function first_clause_guarded!(
     # predicate is small, try the primary index before probing candidate hash indexes.
     if pkey != 0 && ctx.depth == 0 &&
         (
-            clist.number_of_clauses <= MIN_CLAUSES_FOR_INDEX ||
+            clist.number_of_clauses <= MIN_CLAUSES_FOR_INDEX(ctx.conf) % UInt32 ||
             STATIC_RELOADING(ctx.reload_generation, ctx.predicate)
         )
         chp.key = pkey
@@ -592,7 +633,9 @@ function first_clause_guarded!(
             if !best_index.good
                 if !clist.fixed_indexes &&
                     !STATIC_RELOADING(ctx.reload_generation, ctx.predicate) &&
-                    consider_better_index(best_index.speedup, clist.number_of_clauses)
+                    consider_better_index(
+                        best_index.speedup, clist.number_of_clauses, ctx.conf
+                    )
                     ci = createIndex!(argv, argc, clist, best_index, ctx)
                     if ci !== nothing
                         if ci === CI_RETRY
@@ -630,7 +673,7 @@ function first_clause_guarded!(
     if (ctx.predicate.flags & (P_DYNAMIC | P_MULTIFILE | P_THREAD_LOCAL | P_FOREIGN)) ==
        0 &&
         ctx.depth == 0
-        set_candidate_indexes!(ctx.predicate, clist, 10, true)
+        set_candidate_indexes!(ctx.predicate, clist, 10, true, ctx.conf)
         @goto retry
     end
     if !STATIC_RELOADING(ctx.reload_generation, ctx.predicate)
@@ -820,6 +863,83 @@ function newClauseIndexTable(
         realize_clause_index!(ci)
     end
     return ci
+end
+
+# The release of memory (pl-index.c `freeClauseListRef` … `unallocClauseIndexTable`). Upstream reclaims what a
+# retracted clause, a replaced index or a dropped predicate left behind by hand: the cells are LINGERED (`linger_always`,
+# `lingerClauseRef`) until no thread can still stand on them, and freed then. Julia's garbage collector is that rule:
+# a cell nothing reaches is reclaimed, a cell an enumeration stands on stays. So the callers (`gcClauseList!`,
+# `gcClauseBucket!`, `deleteClauseList!`, `deleteClauseBucket!`, `replaceIndex!`, `setIndexes!`) leave the unlinked cells alone, as
+# their `# lingerClauseRef` comments say, and the functions below — which nothing calls here, the lingering list they run
+# from not existing — do upstream's work on a cell that is already UNREACHABLE (the contract of the C functions: they run
+# when the lingering list is emptied). Called on a reachable cell they would break an enumeration standing on it, as in C.
+
+# PORT: pl-index.c freeClauseListRef
+# DIVERGES: MEMORY — the `lingerClauseRef` of each clause reference and the `freeHeap` of `cl->args` and of the cell are the
+# garbage collector's (no code); what is left is the part with an effect on the cell's content: the sub-indexes are
+# deleted (`deleteIndexes(NULL, cl, true)`) and the meta information dropped. The `assert(isFunctor(cref->d.key))` for
+# `cl->args` is kept.
+"Release the clause list cell `cref` of a list index: its sub-indexes, its clause references and its meta information (pl-index.c)."
+function freeClauseListRef!(cref::ClauseRef{T})::Nothing where {T}
+    cl = cref.clauses::ClauseList{T}
+    deleteIndexes!(nothing, cl, true)
+
+    cr = cl.first_clause
+    while cr !== nothing
+        next = cr.next
+        # lingerClauseRef(cr)
+        cr = next
+    end
+
+    if cl.args !== nothing
+        @assert isFunctor(cref.key)
+        cl.args = nothing                           # freeHeap(cl->args, ...)
+    end
+    # freeHeap(cref, SIZEOF_CREF_LIST)
+    return nothing
+end
+
+# PORT: pl-index.c vfree_clause_list_ref
+# DIVERGES: the `void *` of a `linger_always` callback is the cell, typed.
+"The `linger_always` callback for `freeClauseListRef!` (pl-index.c)."
+function vfree_clause_list_ref(cref::ClauseRef{T})::Nothing where {T}
+    return freeClauseListRef!(cref)
+end
+
+# PORT: pl-index.c unallocClauseIndexTableEntries
+# DIVERGES: MEMORY — `lingerClauseRef` and the `freeHeap` of the buckets are the garbage collector's; the buckets are
+# dropped (`entries = nothing`) after the list cells of a list index are released, as upstream frees the array last.
+"Release every cell of the buckets of `ci`, then the buckets (pl-index.c)."
+function unallocClauseIndexTableEntries!(ci::ClauseIndex{T})::Nothing where {T}
+    entries = ci.entries
+    if entries !== nothing
+        for cb in entries
+            cr = cb.head
+            while cr !== nothing
+                next = cr.next
+                if ci.is_list
+                    freeClauseListRef!(cr)
+                end
+                # else lingerClauseRef(cr)
+                cr = next
+            end
+        end
+    end
+    ci.entries = nothing                            # freeHeap(ci->entries, ...)
+    return nothing
+end
+
+# PORT: pl-index.c unallocClauseIndexTable
+# DIVERGES: MEMORY — no `ATOMIC_INC(&GD->statistics.indexes.destroyed)` (there is no `GD->statistics` struct, and `createIndex!`
+# keeps no `created` count either); the `freeHeap` of `ci` is the garbage collector's.
+"Release the index `ci`: its buckets and, for a list index, the cells in them (pl-index.c)."
+function unallocClauseIndexTable!(ci::ClauseIndex{T})::Nothing where {T}
+    if ci.entries !== nothing
+        unallocClauseIndexTableEntries!(ci)
+        # ATOMIC_INC(&GD->statistics.indexes.destroyed)
+    end
+    # freeHeap(ci, sizeof(struct clause_index))
+    return nothing
 end
 
 # PORT: pl-index.c newClauseListRef
@@ -1090,10 +1210,14 @@ end
 # A retracted clause cannot leave an index at once: an enumeration of an older generation may
 # still need it. Retract only counts it as DIRTY (`deleteActiveClauseFromIndexes!`); clause GC
 # unlinks it once no generation in use can see it (`cleanClauseIndexes!`).
-# NOT PORTED: deleteIndexesDefinition (halt), and the
-# memory release of unlinked references (freeClauseListRef, lingerClauseRef) — the garbage
-# collector's job here; an unlinked reference keeps its `next`, as upstream's lingering one does,
-# so an enumeration standing on it continues.
+# `lingerClauseRef` (the release of an unlinked single-clause reference) has no code: it is the garbage collector's job here;
+# an unlinked reference keeps its `next`, as upstream's lingering one does, so an enumeration standing on it continues.
+# PORTED (STRUCT-D): `lingerClauseListRef` (gcClauseBucket, pl-index.c:1379; `gd` threaded through `gcClauseBucket!`,
+# `cleanClauseIndex!`, `cleanClauseIndexes!` and their one caller `cleanDefinition!`).
+# Still without code (STRUCT-C, waiting): the other producers of `definition.lingering` here —
+# `setIndexes` (`unalloc_index_array`, :2137) and `replaceIndex` (`unalloc_ci`, :2172) — need the database (`linger_always!(gd, def, ...)`
+# reads `gd._generation` and `gd.halt_cleaning`); this file's functions take none (record workflows/absence_verified/lingering). The
+# list and its consumer (`free_lingering!`, src/pl-alloc.jl; called by `cleanDefinition!`) are there for them.
 
 # PORT: pl-index.c gcClauseList
 # DIVERGES: no transactions, so no `tr_starts`.
@@ -1134,14 +1258,30 @@ function gcClauseList!(
     return nothing
 end
 
+# PORT: pl-index.c lingerClauseListRef
+# `gd` (here and in the three functions below) is `Union{Nothing, PL_global_data{T}}`, a type of src/pl-global.jl, which is included later.
+# DIVERGES: the unallocation function is the number `LINGER_VFREE_CLAUSE_LIST_REF` (see `linger_list`); `gd` is nothing for the
+# method of `cleanDefinition!` without a database (the tests'): nothing lingers there, as `freeSupervisor`'s method without one; a second thread that
+# walks the unlinked reference after the call still reads it, the list holds only its `objectid` and the garbage collector owns it.
+"Let the unlinked clause-list reference `cref` linger on `def` until no reader can hold it (pl-index.c)."
+function lingerClauseListRef(
+    gd, def::Definition{T}, cref::ClauseRef{T}
+)::Nothing where {T}
+    gd === nothing || linger_always!(gd, def, LINGER_VFREE_CLAUSE_LIST_REF, cref)
+    return nothing
+end
+
 # PORT: pl-index.c gcClauseBucket
-# DIVERGES: no transactions, so no `tr_starts`.
+# DIVERGES: no transactions, so no `tr_starts`; the database `gd` is an argument (STRUCT-D: `lingerClauseListRef` lingers the
+# unlinked list reference on `def.lingering`, `linger_always!` reads `gd._generation`). The unlinked single-clause reference
+# (`lingerClauseRef`, the global `GD->clauses.lingering` list) has no list here: it is the garbage collector's.
 """
 Unlink the garbage clauses (or emptied clause lists) of a bucket; the number of indexable entries
 removed (pl-index.c).
 """
 function gcClauseBucket!(
-    def::Definition{T}, ch::ClauseBucket{T}, dirty::UInt32, is_list::Bool,
+    gd, def::Definition{T}, ch::ClauseBucket{T},
+    dirty::UInt32, is_list::Bool,
     ddi::dirty_def_info{T}, start::gen_t
 )::Int where {T}
     cref = ch.head
@@ -1184,7 +1324,10 @@ function gcClauseBucket!(
                     ch.tail = prev
                 end
             end
-            continue                                # lingerClauseListRef / lingerClauseRef
+            if is_list
+                lingerClauseListRef(gd, def, c)
+            end                                     # else lingerClauseRef(c): the GC's
+            continue
         end
         prev = cref
         cref = cref.next
@@ -1197,8 +1340,9 @@ end
 # DIVERGES: no transactions, so no `tr_starts`.
 "Drop an index the predicate has shrunk below, or clean its dirty buckets (pl-index.c)."
 function cleanClauseIndex!(
-    def::Definition{T}, cl::ClauseList{T}, ci::ClauseIndex{T}, ddi::dirty_def_info{T},
-    start::gen_t
+    gd, def::Definition{T}, cl::ClauseList{T},
+    ci::ClauseIndex{T},
+    ddi::dirty_def_info{T}, start::gen_t
 )::Nothing where {T}
     if cl.number_of_clauses < ci.resize_below
         deleteIndex!(def, cl, ci)
@@ -1207,7 +1351,9 @@ function cleanClauseIndex!(
             entries = ci.entries::Vector{ClauseBucket{T}}
             for ch in entries
                 if ch.dirty != 0
-                    ci.size -= gcClauseBucket!(def, ch, ch.dirty, ci.is_list, ddi, start)
+                    ci.size -= gcClauseBucket!(
+                        gd, def, ch, ch.dirty, ci.is_list, ddi, start
+                    )
                     if ch.dirty == 0 && (ci.dirty -= 0x00000001) == 0
                         break
                     end
@@ -1222,7 +1368,9 @@ end
 # DIVERGES: no transactions, so no `tr_starts`.
 "Clean every index of `cl` after clause GC removed clauses from it (pl-index.c)."
 function cleanClauseIndexes!(
-    def::Definition{T}, cl::ClauseList{T}, ddi::dirty_def_info{T}, start::gen_t
+    gd, def::Definition{T}, cl::ClauseList{T},
+    ddi::dirty_def_info{T},
+    start::gen_t
 )::Nothing where {T}
     cip = cl.clause_indexes
     if cip !== nothing
@@ -1230,7 +1378,7 @@ function cleanClauseIndexes!(
             if ISDEADCI(ci)
                 continue
             end
-            cleanClauseIndex!(def, cl, ci, ddi, start)
+            cleanClauseIndex!(gd, def, cl, ci, ddi, start)
         end
     end
     return nothing
@@ -1616,7 +1764,7 @@ function fill_clause_index!(
     ci.resize_above = ci.size * 2
     ci.resize_below = ci.size ÷ 4
     completed_index!(ci)
-    if !consider_better_index(ci.speedup, clist.number_of_clauses)
+    if !consider_better_index(ci.speedup, clist.number_of_clauses, ctx.conf)
         ci.good = true                  # `good` means complete and sufficient
     end
     return ci
@@ -1721,6 +1869,14 @@ function isSortedIndexes(cip)::Bool
     return true
 end
 
+# PORT: pl-index.c unalloc_index_array
+# DIVERGES: MEMORY — upstream's `freeHeap(p, 0)` of a replaced index array, the `linger_always` callback of `setIndexes`; the array is
+# the garbage collector's, so there is nothing to free. Candidate for a declared equivalent.
+"The `linger_always` callback of `setIndexes!`: free a replaced index array (pl-index.c); the garbage collector's here."
+function unalloc_index_array(p::Vector{S})::Nothing where {S}
+    return nothing
+end
+
 # PORT: pl-index.c setIndexes
 # DIVERGES: the old array is left to the garbage collector (upstream lingers it).
 "Install `cip` as the index array of `cl` (pl-index.c)."
@@ -1730,6 +1886,14 @@ function setIndexes!(
 )::Nothing where {T}
     cl.clause_indexes = cip
     return nothing
+end
+
+# PORT: pl-index.c unalloc_ci
+# DIVERGES: the `DEBUG(MSG_JIT, Sdprintf("unallocClauseIndexTable(%p)\n", p))` message is not written (this file writes no `DEBUG`
+# messages); the callback is the typed index, as `vfree_clause_list_ref`'s.
+"The `linger_always` callback of `replaceIndex!`: release a replaced index (pl-index.c)."
+function unalloc_ci(ci::ClauseIndex{T})::Nothing where {T}
+    return unallocClauseIndexTable!(ci)
 end
 
 # PORT: pl-index.c replaceIndex
@@ -1788,7 +1952,7 @@ end
 
 # PORT: pl-index.c deleteIndexes
 # DIVERGES: `unallocClauseIndexTable` and `unalloc_index_array` (the memory release of a new predicate's indexes) are
-# Julia's garbage collector: with `isnew` the array is dropped.
+# Julia's garbage collector (written as `unallocClauseIndexTable!`, `unalloc_index_array`, called by nobody): with `isnew` the array is dropped.
 "Drop the indexes of `clist` (`isnew`: all at once; else each marked dead, as in a predicate that may be running) (pl-index.c)."
 function deleteIndexes!(
     def::Definition{T}, clist::ClauseList{T}, isnew::Bool
@@ -1803,6 +1967,40 @@ function deleteIndexes!(
                 deleteIndexP!(def, clist, cip, i)
             end
         end
+    end
+    return nothing
+end
+
+# The second method of `deleteIndexes!` above (pl-index.c deleteIndexes; one marker, above the first method).
+# DIVERGES: the `def == NULL` call of `freeClauseListRef` (`deleteIndexes(NULL, cl, true)`): `def` is `nothing`, and it is read
+# only by the not-`isnew` walk (`deleteIndexP!`), which a NULL `def` cannot take upstream either (it dereferences `def`), so
+# `isnew` must be true.
+"Drop all the indexes of `clist` at once; the list of a cell nothing reaches (`def` is `nothing`) (pl-index.c)."
+function deleteIndexes!(::Nothing, clist::ClauseList{T}, isnew::Bool)::Nothing where {T}
+    @assert isnew "deleteIndexes!: a NULL definition is only for `isnew`"
+    clist.clause_indexes = nothing
+    return nothing
+end
+
+# PORT: pl-index.c deleteIndexesDefinition
+# DIVERGES: MEMORY — the `freeHeap` of the index array is the garbage collector's; each live index is released
+# (`unallocClauseIndexTable!`). The `assert(GD->halt.cleaning != CLN_NORMAL || ison(def, P_LOCALISED) || !def->module ||
+# def->module->class == ATOM_temporary)` is not written: it is debug-only upstream, and `P_LOCALISED` (a thread-local
+# definition made local to a thread) has no flag in this port yet. Nothing calls this here (no halt-time cleanup, no
+# thread cleanup; a temporary module's destroy leaves its predicates to the garbage collector).
+"Release all indexes of `def` when it is safe to reclaim them: halt cleanup, a thread-local definition, a temporary module (pl-index.c)."
+function deleteIndexesDefinition!(def::Definition{T})::Nothing where {T}
+    clist = def.impl_clauses
+    cip0 = clist.clause_indexes
+    if cip0 !== nothing
+        clist.clause_indexes = nothing
+        for ci in cip0
+            if ISDEADCI(ci)
+                continue
+            end
+            unallocClauseIndexTable!(ci)
+        end
+        # freeHeap(cip0, 0)
     end
     return nothing
 end
@@ -1849,6 +2047,191 @@ function insertIndex!(
     return nothing
 end
 
+# ── CHECKING (pl-index.c, `#if defined(O_MAINTENANCE) || defined(O_DEBUG)`) ────────────────────
+# Upstream compiles these only into a debug or maintenance build; here they are always present (nothing calls them: their
+# upstream callers are `DEBUG(CHK_SECURE, ...)` sites and `check_definition`-style tools). Each takes the local data `ld`
+# (upstream's `GET_LD`, which `visibleClause`, `clauseNo` and the messages need) first. `Sdprintf` is collected on
+# `ld.messages` (`_qlf_Sdprintf!`, src/pl-qlf.jl), one message per call, as `test_autoload_loop` does; `predicateName` is
+# `_autoload_predicate_name`; `keyName` and `generationName` are the pl-util.c functions (src/pl-proc.jl). `acquire_def`
+# and `release_def` (the lock on a definition's clause list) are not written: no threads. Upstream's `assert` is `@assert`.
+
+# PORT: pl-index.c checkClauseIndexSizes
+"False, with a message, for every live index of `def` whose `size` is not `nindexable` (pl-index.c, a debug check)."
+function checkClauseIndexSizes(ld, def::Definition{T}, nindexable::Integer)::Bool where {T}
+    rc = true
+    cip = def.impl_clauses.clause_indexes
+    if cip !== nothing
+        for ci in cip
+            if ISDEADCI(ci)
+                continue
+            end
+            if ci.size != nindexable
+                _qlf_Sdprintf!(
+                    ld,
+                    string(
+                        _autoload_predicate_name(ld.GD, def),
+                        " has inconsistent clause index->size"
+                    )
+                )
+                rc = false
+            end
+        end
+    end
+    return rc
+end
+
+# PORT: pl-index.c checkClauseIndexes
+# DIVERGES: an index whose buckets are not realised (`entries === nothing`) is skipped with the `incomplete` ones: upstream
+# skips only the incomplete, and a not realised index is always incomplete there too, but here `entries` is `nothing`, not a
+# NULL the loop's `ci->buckets` count would walk.
+"Assert that the `size`, `dirty` and erased counts of every complete index of `def` agree with its buckets (pl-index.c, a debug check)."
+function checkClauseIndexes(ld, def::Definition{T})::Nothing where {T}
+    cip = def.impl_clauses.clause_indexes
+    if cip !== nothing
+        for ci in cip
+            ci_dirty = 0                            # # dirty buckets
+            ci_size = 0                             # # indexable values in table
+            if ISDEADCI(ci)
+                continue
+            end
+            if ci.incomplete                        # building async; stats may be wrong
+                continue
+            end
+            entries = ci.entries
+            if entries === nothing
+                continue
+            end
+            for cb in entries
+                dirty = 0
+                cref = cb.head
+                while cref !== nothing
+                    if cref.key != 0
+                        ci_size += 1
+                    end
+                    if ci.is_list
+                        cl = cref.clauses::ClauseList{T}
+                        erased = 0
+                        count = 0
+                        cr = cl.first_clause
+                        while cr !== nothing
+                            if ((cr.clause::Clause{T}).flags & CL_ERASED) != 0
+                                erased += 1
+                            else
+                                count += 1
+                            end
+                            cr = cr.next
+                        end
+                        @assert erased == cl.erased_clauses
+                        @assert count == cl.number_of_clauses
+                        if erased != 0
+                            dirty += 1
+                        end
+                    else
+                        clause = cref.clause::Clause{T}
+                        if (clause.flags & CL_ERASED) != 0
+                            dirty += 1
+                        end
+                    end
+                    cref = cref.next
+                end
+                @assert cb.dirty == dirty
+                if cb.dirty != 0
+                    ci_dirty += 1
+                end
+            end
+            @assert ci.dirty == ci_dirty
+            @assert ci.size == ci_size
+        end
+    end
+    return nothing
+end
+
+# PORT: pl-index.c listIndexGenerations
+# DIVERGES: `%p` of a clause is `0x` and the hexadecimal address of the Julia object (`pointer_from_objref`, as the clause's `hash`),
+# so the column is the clause's identity, not a C address; the bucket index `i` is 0-based as upstream's.
+"Write, for every live index of `def`, its buckets and the clauses in them, with their generations and their visibility in `gen` (pl-index.c, a debug aid)."
+function listIndexGenerations(ld, def::Definition{T}, gen::gen_t)::Nothing where {T}
+    cip = def.impl_clauses.clause_indexes
+    if cip !== nothing
+        for ci in cip
+            if ISDEADCI(ci)
+                continue
+            end
+            _qlf_Sdprintf!(
+                ld,
+                string(
+                    "\nHash ", ci.is_list ? "list-" : "", "index for ", iargsName(ci.args),
+                    " (",
+                    Int(ci.dirty), " dirty)\n"
+                )
+            )
+            entries = ci.entries::Vector{ClauseBucket{T}}
+            for i in 0:(Int(ci.buckets) - 1)
+                bkt = entries[i + 1]
+                if bkt.head === nothing && bkt.dirty == 0
+                    continue
+                end
+                _qlf_Sdprintf!(
+                    ld, string("\nEntries at i = ", i, ", dirty = ", Int(bkt.dirty), ":\n")
+                )
+                cref = bkt.head
+                while cref !== nothing
+                    if ci.is_list
+                        cl = cref.clauses::ClauseList{T}
+                        _qlf_Sdprintf!(
+                            ld,
+                            string(
+                                "List count=", Int(cl.number_of_clauses), ", erased=",
+                                Int(cl.erased_clauses), " (",
+                                keyName(ld, cref.key), ")\n"
+                            )
+                        )
+                        cr = cl.first_clause
+                        while cr !== nothing
+                            clause = cr.clause::Clause{T}
+                            _qlf_Sdprintf!(
+                                ld,
+                                string(
+                                    "  ",
+                                    _index_clause_line(ld, clause, gen, " v", " X"),
+                                    "\n"
+                                )
+                            )
+                            cr = cr.next
+                        end
+                    else
+                        clause = cref.clause::Clause{T}
+                        _qlf_Sdprintf!(
+                            ld,
+                            string(
+                                _index_clause_line(ld, clause, gen, " v ", " X "),
+                                keyName(ld, cref.key), "\n"
+                            )
+                        )
+                    end
+                    cref = cref.next
+                end
+            end
+        end
+    end
+    return nothing
+end
+
+# ORIGINAL: the part `listIndexGenerations` prints of a clause in one `Sdprintf` format, written once: `%p: [%2d] %8s-%10s%s%s`
+# where the visibility text is `" v"`/`" X"` in a list and `" v "`/`" X "` in a bucket (`vis`, `invis`).
+function _index_clause_line(
+    ld, clause::Clause{T}, gen::gen_t, vis::String, invis::String
+)::String where {T}
+    return string(
+        "0x", string(UInt(pointer_from_objref(clause)); base=16), ": [",
+        lpad(string(clauseNo(ld, clause, gen_t(0))), 2), "] ",
+        lpad(generationName(clause.generation_created), 8), "-",
+        lpad(generationName(clause.generation_erased), 10),
+        (clause.flags & CL_ERASED) != 0 ? " erased" : "",
+        visibleClause(ld, clause, gen) ? vis : invis
+    )
+end
+
 # ── ASSESSMENT ──────────────────────────────────────────────────────────────────────────────────
 # PORT: pl-index.c key_asm
 "One key of an assessment and how often it occurs (pl-index.c `key_asm`)."
@@ -1882,6 +2265,26 @@ end
 # PORT: pl-index.c init_assessment_set
 "An empty assessment set (pl-index.c)."
 init_assessment_set()::assessment_set = assessment_set(hash_assessment[])
+
+# PORT: pl-index.c free_keys_in_assessment_set
+# DIVERGES: upstream frees each assessment's `keys` array; here the references are dropped (garbage
+# collected: `keys` is `nothing`, as after `alloc_assessment!`). `candidate_indexes!` does not call it.
+"Drop the temporary key sets of the assessments of `as` (pl-index.c)."
+function free_keys_in_assessment_set!(as::assessment_set)::Nothing
+    for a in as.assessments
+        a.keys = nothing
+    end
+    return nothing
+end
+
+# PORT: pl-index.c free_assessment_set
+# MEMORY: upstream frees the heap array when it is not the inline `buf`; here `empty!` drops the
+# assessments (garbage collected) and the set is an empty one again (its count is the vector's length).
+"Release the assessments of `as` (pl-index.c)."
+function free_assessment_set!(as::assessment_set)::Nothing
+    empty!(as.assessments)
+    return nothing
+end
 
 # PORT: pl-index.c alloc_assessment
 "Add a zeroed assessment of the arguments `ia` (in canonical form) to `as` (pl-index.c)."
@@ -1958,7 +2361,9 @@ end
 Merge duplicate keys of `a`. Given a `clause_count`, also finish the assessment — speedup,
 standard deviation, whether to use a list index — and return false when it is not an index.
 """
-function assess_remove_duplicates!(a::hash_assessment, clause_count::Int)::Bool
+function assess_remove_duplicates!(
+    a::hash_assessment, clause_count::Int, conf::clause_index_conf
+)::Bool
     a.speedup = 0.0f0
     a.list = false
     if a.keys === nothing
@@ -2020,11 +2425,11 @@ function assess_remove_duplicates!(a::hash_assessment, clause_count::Int)::Bool
             Float32(clause_count - a.var_count + a.var_count * a.size)
         # punish bad distributions
         a.speedup /= 1.0f0 + a.stdev * Float32(a.size) / Float32(clause_count)
-        if a.speedup < Float32(clause_count) / MIN_SPEEDUP && a.funct_count > 0 &&
+        if a.speedup < Float32(clause_count) / MIN_SPEEDUP(conf) && a.funct_count > 0 &&
             a.var_count == 0             # See (*)
             a.list = true
         end
-        if Float32(a.var_count) / Float32(a.size) > MAX_VAR_FRAC
+        if Float32(a.var_count) / Float32(a.size) > MAX_VAR_FRAC(conf)
             a.speedup = 0.0f0
             return false                # not indexable
         end
@@ -2034,7 +2439,9 @@ end
 
 # PORT: pl-index.c assessAddKey
 "Count one occurrence of `key` (`nvcomp`: a compound with non-variable arguments) in `a`."
-function assessAddKey!(a::hash_assessment, key::word, nvcomp::Bool)::Bool
+function assessAddKey!(
+    a::hash_assessment, key::word, nvcomp::Bool, conf::clause_index_conf
+)::Bool
     if a.size > 0 && (a.keys::Vector{key_asm})[a.size].key == key
         keys = a.keys::Vector{key_asm}
         k = keys[a.size]
@@ -2046,7 +2453,7 @@ function assessAddKey!(a::hash_assessment, key::word, nvcomp::Bool)::Bool
             a.allocated = 512
             a.keys = Vector{key_asm}(undef, a.allocated)
         else
-            assess_remove_duplicates!(a, 0)
+            assess_remove_duplicates!(a, 0, conf)
             if a.size * 2 > a.allocated
                 resize!(a.keys::Vector{key_asm}, a.allocated * 2)
                 a.allocated *= 2
@@ -2186,7 +2593,7 @@ function assess_scan_clauses!(
                     an = Int(a.args[1]) - 1
                     key = keys[an + 1]
                     if key != 0
-                        assessAddKey!(a, key, nvcomp[an + 1])
+                        assessAddKey!(a, key, nvcomp[an + 1], ctx.conf)
                     else
                         a.var_count += 1
                     end
@@ -2206,7 +2613,7 @@ function assess_scan_clauses!(
                     if isvar
                         a.var_count += 1
                     else
-                        assessAddKey!(a, join_multi_arg_keys(key, harg), false)
+                        assessAddKey!(a, join_multi_arg_keys(key, harg), false, ctx.conf)
                     end
                 end
             end
@@ -2219,13 +2626,14 @@ end
 # PORT: pl-index.c best_assessment
 "Finish the assessments; the best one above `MIN_SPEEDUP`, or `nothing` (pl-index.c)."
 function best_assessment!(
-    assessments::Vector{hash_assessment}, count::Int, clause_count::Int
+    assessments::Vector{hash_assessment}, count::Int, clause_count::Int,
+    conf::clause_index_conf
 )::Union{Nothing, hash_assessment}
     best::Union{Nothing, hash_assessment} = nothing
-    minbest = MIN_SPEEDUP
+    minbest = MIN_SPEEDUP(conf)
     for i in 1:count
         a = assessments[i]
-        assess_remove_duplicates!(a, clause_count)
+        assess_remove_duplicates!(a, clause_count, conf)
         if a.speedup > minbest
             best = a
             minbest = a.speedup
@@ -2242,7 +2650,7 @@ function assess_candidate_indexes!(
     assess_scan_clauses!(clist, ac, aset.assessments, length(aset.assessments), ctx)
     for a in aset.assessments
         ainfo = (clist.args::Vector{arg_info})[a.args[1]]
-        if assess_remove_duplicates!(a, Int(clist.number_of_clauses))
+        if assess_remove_duplicates!(a, Int(clist.number_of_clauses), ctx.conf)
             ainfo.speedup = a.speedup
             ainfo.list = a.list
             ainfo.ln_buckets = (perfect_size(a) & 0x1f) % UInt8
@@ -2349,7 +2757,7 @@ function bestHash!(
         end
     end
     if best >= 0                        # Found at least one index
-        if consider_better_index(best_speedup, clist.number_of_clauses) &&
+        if consider_better_index(best_speedup, clist.number_of_clauses, ctx.conf) &&
             ninstantiated > 1            # ... but not a real good one ...
             if find_multi_argument_hash!(
                 ac, clist, instantiated, ninstantiated, better_than, hints, ctx
@@ -2357,7 +2765,7 @@ function bestHash!(
                 return true
             end
         end
-        if better_index(better_than, best_speedup, MIN_SPEEDUP)
+        if better_index(better_than, best_speedup, MIN_SPEEDUP(ctx.conf))
             ainfo = args[best + 1]
             cp_hints_from_arg_info!(hints, best, ainfo)
             return true
@@ -2378,7 +2786,8 @@ function find_multi_argument_hash!(
     sort_assessments!(clist, instantiated, ninstantiated)
     args = clist.args::Vector{arg_info}
     ok = 0
-    while ok < ninstantiated && args[Int(instantiated[ok + 1]) + 1].speedup > MIN_SPEEDUP
+    while ok < ninstantiated &&
+          args[Int(instantiated[ok + 1]) + 1].speedup > MIN_SPEEDUP(ctx.conf)
         ok += 1
     end
     if ok >= 2 && Int(clist.jiti_tried) <= ac
@@ -2394,9 +2803,11 @@ function find_multi_argument_hash!(
         end
         assess_scan_clauses!(clist, ac, aset.assessments, length(aset.assessments), ctx)
         nbest = best_assessment!(
-            aset.assessments, length(aset.assessments), Int(clist.number_of_clauses)
+            aset.assessments, length(aset.assessments), Int(clist.number_of_clauses),
+            ctx.conf
         )
-        if nbest !== nothing && better_index(better_than, nbest.speedup, MIN_SPEEDUP)
+        if nbest !== nothing &&
+            better_index(better_than, nbest.speedup, MIN_SPEEDUP(ctx.conf))
             hints.speedup = 0.0f0       # memset(hints, 0, sizeof(*hints))
             hints.list = false
             hints.args = nbest.args
@@ -2439,15 +2850,15 @@ end
 "Hints for the good single-argument indexes, best first (pl-index.c)."
 function create_good_indexes!(
     clist::ClauseList{T}, assessments::AbstractVector{iarg_t}, nassessments::Int,
-    hints::Vector{hash_hints}, nhints::Int, max_hints::Int
+    hints::Vector{hash_hints}, nhints::Int, max_hints::Int, conf::clause_index_conf
 )::Tuple{Int, Int} where {T}
     args = clist.args::Vector{arg_info}
     i = 0
     while i < nassessments && nhints < max_hints
         arg0 = Int(assessments[i + 1])
         ai = args[arg0 + 1]
-        if Float32(clist.number_of_clauses) / ai.speedup < MIN_SPEEDUP
-            if clist.number_of_clauses > MIN_CLAUSES_FOR_INDEX ||
+        if Float32(clist.number_of_clauses) / ai.speedup < MIN_SPEEDUP(conf)
+            if clist.number_of_clauses > MIN_CLAUSES_FOR_INDEX(conf) % UInt32 ||
                 Int(clist.primary_index) != arg0
                 nhints += 1
                 cp_hints_from_arg_info!(hints[nhints], arg0, ai)
@@ -2465,7 +2876,7 @@ end
 "Hints for the list (deep) indexes; keeps the remaining assessments above `MIN_SPEEDUP`."
 function create_deep_indexes!(
     clist::ClauseList{T}, assessments::AbstractVector{iarg_t}, nassessments::Int,
-    hints::Vector{hash_hints}, nhints::Int, max_hints::Int
+    hints::Vector{hash_hints}, nhints::Int, max_hints::Int, conf::clause_index_conf
 )::Tuple{Int, Int} where {T}
     args = clist.args::Vector{arg_info}
     keep = 0
@@ -2475,7 +2886,7 @@ function create_deep_indexes!(
         if ai.list && nhints < max_hints
             nhints += 1
             cp_hints_from_arg_info!(hints[nhints], arg0, ai)
-        elseif ai.speedup > MIN_SPEEDUP
+        elseif ai.speedup > MIN_SPEEDUP(conf)
             keep += 1
             assessments[keep] = arg0 % iarg_t
         end
@@ -2504,7 +2915,7 @@ function candidate_indexes!(
     nassessments = 0
     for i in 0:(ac - 1)
         ai = args[i + 1]
-        if ai.assessed && (ai.speedup > MIN_SPEEDUP || ai.list)
+        if ai.assessed && (ai.speedup > MIN_SPEEDUP(ctx.conf) || ai.list)
             nassessments += 1
             all_assessments[nassessments] = i % iarg_t
         end
@@ -2515,7 +2926,7 @@ function candidate_indexes!(
     sort_assessments!(clist, all_assessments, nassessments)
     # Create the good ones. They are best and need not be combined
     good, nhints = create_good_indexes!(
-        clist, all_assessments, nassessments, hints, nhints, max_hints
+        clist, all_assessments, nassessments, hints, nhints, max_hints, ctx.conf
     )
     if nhints == max_hints
         return (true, nhints)
@@ -2524,7 +2935,7 @@ function candidate_indexes!(
     nassessments -= good
     # Create the poor deep indexes and remove the other poor ones
     nassessments, nhints = create_deep_indexes!(
-        clist, assessments, nassessments, hints, nhints, max_hints
+        clist, assessments, nassessments, hints, nhints, max_hints, ctx.conf
     )
     if nhints == max_hints
         return (true, nhints)
@@ -2563,10 +2974,10 @@ function candidate_indexes!(
         assess_scan_clauses!(clist, ac, aset.assessments, length(aset.assessments), ctx)
         for a in aset.assessments
             poor = false
-            assess_remove_duplicates!(a, Int(clist.number_of_clauses))
+            assess_remove_duplicates!(a, Int(clist.number_of_clauses), ctx.conf)
             for j in 1:2
                 ai = args[a.args[j]]
-                if a.speedup < ai.speedup * MIN_SPEEDUP
+                if a.speedup < ai.speedup * MIN_SPEEDUP(ctx.conf)
                     poor = true
                     break
                 end
@@ -2586,7 +2997,7 @@ function candidate_indexes!(
         if single < nassessments
             si = Int(assessments[single + 1])
             # skip the primary index
-            if clist.number_of_clauses <= MIN_CLAUSES_FOR_INDEX &&
+            if clist.number_of_clauses <= MIN_CLAUSES_FOR_INDEX(ctx.conf) % UInt32 &&
                 Int(clist.primary_index) == si
                 single += 1
                 continue
@@ -2666,11 +3077,11 @@ Set the candidate indexes of a static predicate: every meaningful index, NOT yet
 filled the first time a call can use it), and stop searching for others (pl-index.c).
 """
 function set_candidate_indexes!(
-    def::Definition{T}, clist::ClauseList{T}, max::Int, lock::Bool
+    def::Definition{T}, clist::ClauseList{T}, max::Int, lock::Bool, conf::clause_index_conf
 )::Bool where {T}
     hints = [hash_hints() for _ in 1:max]
     ctx = index_context{T}(
-        gen_t(0), def, nothing, 0, _TOP_POSITION, false, GEN_INVALID, nothing
+        gen_t(0), def, nothing, 0, _TOP_POSITION, false, GEN_INVALID, nothing, conf
     )   # (no visibleClause test in candidate_indexes!)
     ac = def.arity > MAXINDEXARG ? MAXINDEXARG : def.arity
     _, max = candidate_indexes!(ac, clist, hints, max, ctx)
@@ -2796,7 +3207,9 @@ Choose the primary index of a small static predicate — the argument `cref.key`
 linear scan instead of a hash table (pl-index.c). Upstream calls it when it sets the predicate's
 supervisor, before the first call. `rgen` is `LD->reload.generation` (`STATIC_RELOADING`), R2 LB6a.
 """
-function update_primary_index!(def::Definition{T}, rgen::gen_t)::Nothing where {T}
+function update_primary_index!(
+    def::Definition{T}, rgen::gen_t, conf::clause_index_conf
+)::Nothing where {T}
     clist = def.impl_clauses
     if clist.pindex_verified
         return nothing
@@ -2804,7 +3217,7 @@ function update_primary_index!(def::Definition{T}, rgen::gen_t)::Nothing where {
     clist.pindex_verified = true
     if def.arity > 0
         noc = clist.number_of_clauses
-        if noc < MIN_CLAUSES_FOR_INDEX &&
+        if noc < MIN_CLAUSES_FOR_INDEX(conf) % UInt32 &&
             (def.flags & (P_DYNAMIC | P_MULTIFILE | P_THREAD_LOCAL | P_FOREIGN)) == 0 &&
             !STATIC_RELOADING(rgen, def)
             arg0 = Int(clist.primary_index)
@@ -2815,7 +3228,7 @@ function update_primary_index!(def::Definition{T}, rgen::gen_t)::Nothing where {
                 end
             else
                 if argn == PINDEX_MAYBEDEEP
-                    set_candidate_indexes!(def, clist, 10, false)
+                    set_candidate_indexes!(def, clist, 10, false, conf)
                 end
                 clist.unindexed = clist.clause_indexes === nothing
             end
@@ -2829,7 +3242,8 @@ end
 # DIVERGES (no upstream function): a caller outside any reload — the tests' database builders — has no database to read
 # `reload_generation` from; the value is GEN_INVALID.
 "`update_primary_index!` for a caller outside a reload (R2 LB6a)."
-update_primary_index!(def::Definition) = update_primary_index!(def, GEN_INVALID)
+update_primary_index!(def::Definition, conf::clause_index_conf) =
+    update_primary_index!(def, GEN_INVALID, conf)
 
 # ── PREDICATE PROPERTY SUPPORT: `indexed(L)` ────────────────────────────────────────────────────
 """
@@ -2846,6 +3260,54 @@ struct index_property
     collisions::Int             # buckets that represent multiple keys
 end
 
+# `sizeof` of the structs `sizeofClauseIndex` adds up, on 64-bit Linux (LP64: pointer, `word`, `size_t` 8;
+# `unsigned`, `float` 4; `iarg_t` is `unsigned char`), measured with gcc on the pin's struct definitions
+# (pl-incl.h:1569-1579 `clause_ref`, :1554 `clause_list`, :1715 `clause_bucket`, :1738 `clause_index`):
+#   clause_bucket = head 8 + tail 8 + key 8 + dirty 4 (+4 padding)                                         = 32
+#   clause_index  = buckets, size, resize_above, resize_below, dirty (5 x 4) + the four 1-bit flags (4)
+#                   + args 4 + position 8 + speedup 4 (= 40) + entries 8                                    = 48
+#   clause_list   = args, first_clause, last_clause, clause_indexes (4 x 8) + number_of_clauses 4 (+4)
+#                   + erased_clauses 8 + number_of_rules 4 + the three 1-bit flags (4, sharing a unit with
+#                   jiti_tried and primary_index, 1 + 1 byte) (+0)                                          = 56
+#   clause_ref    = next 8 + d 8 + value (the larger of a Clause pointer 8 and a clause_list 56)            = 72
+#   SIZEOF_CREF_LIST   = sizeof(clause_ref)                                                                 = 72
+#   SIZEOF_CREF_CLAUSE = offsetof(clause_ref, value.clause) 16 + sizeof(Clause) 8                           = 24
+# (`SIZEOF_CREF_CLAUSE` in src/pl-incl.jl is the same 24 bytes counted in positions, 3.)
+"`sizeof(struct clause_bucket)` at the pin (pl-incl.h): 32."
+const SIZEOF_CLAUSE_BUCKET = 32
+"`sizeof(struct clause_index)` at the pin (pl-incl.h): 48."
+const SIZEOF_CLAUSE_INDEX = 48
+"`SIZEOF_CREF_LIST` = `sizeof(clause_ref)` at the pin (pl-incl.h): 72 bytes."
+const SIZEOF_CREF_LIST = 72
+"`SIZEOF_CREF_CLAUSE` in bytes at the pin (pl-incl.h): 24 (src/pl-incl.jl's constant of that name counts positions)."
+const SIZEOF_CREF_CLAUSE_BYTES = 24
+
+# PORT: pl-index.c sizeofClauseIndex
+# DIVERGES: the value is upstream's byte count on a 64-bit Linux build (the constants above), the
+# memory the C structures would take; the kernel's own structures are not that size. Upstream's callers
+# are `unify_clause_index` (the `size` key of the `indexed` property; `index_property` here carries no
+# such field) and `sizeofClauseIndexes`.
+"The size in bytes of the clause index `ci` as upstream allocates it (pl-index.c `sizeofClauseIndex`)."
+function sizeofClauseIndex(ci::clause_index)::Int
+    size = SIZEOF_CLAUSE_INDEX
+    entries = ci.entries
+    if entries !== nothing
+        vars = 0
+        usize = ci.is_list ? SIZEOF_CREF_LIST : SIZEOF_CREF_CLAUSE_BYTES
+        size += Int(ci.buckets) * SIZEOF_CLAUSE_BUCKET
+        size += Int(ci.size) * usize
+        cref = entries[1].head
+        while cref !== nothing
+            if cref.key == 0
+                vars += 1
+            end
+            cref = cref.next
+        end
+        size += vars * Int(ci.buckets) * usize
+    end
+    return size
+end
+
 # PORT: pl-index.c collisionCount
 "The number of buckets of a realised index that hold several keys (pl-index.c)."
 function collisionCount(ci::clause_index)::Int
@@ -2858,6 +3320,29 @@ function collisionCount(ci::clause_index)::Int
         end
     end
     return cc
+end
+
+"`sizeof(ClauseIndex)`, a pointer, on a 64-bit Linux build: 8 (the unit `sizeofClauseIndexes` adds per slot)."
+const SIZEOF_CLAUSE_INDEX_POINTER = 8
+
+# PORT: pl-index.c sizeofClauseIndexes
+# DIVERGES: the byte counts are upstream's on a 64-bit Linux build (`sizeof(*cip)` and `sizeof(ci)` are one pointer, 8), and each live
+# index adds `sizeofClauseIndex`; no `acquire_def`/`release_def`.
+"The size in bytes of the index array of `def` and its live indexes, as upstream allocates them (pl-index.c, the memory reports)."
+function sizeofClauseIndexes(def::Definition{T})::Int where {T}
+    size = 0
+    cip = def.impl_clauses.clause_indexes
+    if cip !== nothing
+        size += SIZEOF_CLAUSE_INDEX_POINTER             # terminating NULL
+        for ci in cip
+            size += SIZEOF_CLAUSE_INDEX_POINTER         # sizeof(ci)
+            if ISDEADCI(ci)
+                continue
+            end
+            size += sizeofClauseIndex(ci)
+        end
+    end
+    return size
 end
 
 # PORT: pl-index.c unify_clause_index

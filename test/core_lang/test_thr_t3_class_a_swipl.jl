@@ -164,8 +164,17 @@ end
         ld.debugstatus_skiplevel = UInt(5)                          # not SKIP_VERY_DEEP
         ld.debugstatus_tracing = true
         ld.debugstatus_debugging = true
+        # copied with the rest of _debugstatus (pl-thread.c:2282 at 18168e629eab)
+        ld.debugstatus_leashing = 3
+        ld.debugstatus_visible = 9
+        # swipl 10.1.20: after set_prolog_flag(encoding, octet) a file a new thread opens has encoding(octet)
+        ld.encoding = LK.ENC_OCTET
+        # not copied (pl-thread.c): swipl 10.1.20 gives a file a new thread reads unicode_atoms(accept) after `reject`
+        ld.unicode_atoms = LK.S_UATOMS_REJECT
         @test LK.PL_thread_attach_engine(ld) == 2
         n = gd.thread.infos[2].thread_data
+        @test n.encoding === LK.ENC_OCTET
+        @test n.unicode_atoms === LK.S_UATOMS_ACCEPT
         @test LK.sym_key(n.prompt_current) == _key(:foo) &&
             LK.sym_key(n.prompt_first::_P) == _key(:bar)
         @test n.modules_source == 7 && n.modules_typein == 8 &&
@@ -174,6 +183,7 @@ end
             n.arith_f_flags == ld.arith_f_flags
         @test n.debugstatus_skiplevel == LK.SKIP_VERY_DEEP          # a skip level of the parent is not inherited
         @test !n.debugstatus_tracing && !n.debugstatus_debugging
+        @test n.debugstatus_leashing == 3 && n.debugstatus_visible == 9
         @test ld.debugstatus_tracing && ld.debugstatus_debugging &&
             ld.debugstatus_skiplevel == UInt(5)   # the parent is unchanged
         @test LK.PL_thread_destroy_engine()

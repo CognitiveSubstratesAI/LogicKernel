@@ -39,7 +39,9 @@
 #   that mirror swipl-devel (the snapshot below is itself verified against the checkout) · no PORT
 #   marker in an ORIGINAL file without UPSTREAM-PARTS · each PORT names one of the file's upstream files and is followed by
 #   a definition / @testset of exactly that name (found by PARSING) · every DIVERGES has a reason ·
-#   commit exists · upstream file exists at it · each PORT name occurs in it · each COPYRIGHT line
+#   commit exists · upstream file exists at it · each PORT name occurs in it, or its marker is
+#   listed in NEW_AT_TARGET (a name NEW at the upstream target while the pin is older: printed as NEW-AT-TARGET; a row
+#   the pin contradicts is NEW-AT-TARGET-STALE) · each COPYRIGHT line
 #   occurs in it · every swipl-devel header cites THE PIN (tools/SWIPL_VERSION `commit:`; during a
 #   sync the previous pin too, `sync-from:`) · no ORIGINAL file shadows an upstream file · docs/port_inventory.md's generated
 #   table equals the headers · its VM inventory's `declared` column equals the `# PORT: pl-vmi.c`
@@ -161,7 +163,9 @@ const SPLIT_PORTS = Dict{String, Tuple{Vararg{String}}}(
         "src/pl-gccompact.jl", "src/pl-gcdriver.jl", "src/pl-gcmark.jl",
         "src/pl-gcsweep.jl",
         "src/pl-gctrail.jl", "src/pl-gcwalk.jl"
-    )
+    ),
+    "swipl-devel src/defatom.c" => ("src/defatom-main.jl",),
+    "swipl-devel src/pl-main.c" => ("src/pl-main-win.jl",)
 )
 
 "Whether kernel file `rel` may hold a port of `repo`/`path`: its mirrored path, or a listed part of a split port."
@@ -182,6 +186,68 @@ function split_parts_dangling(root::AbstractString; table=SPLIT_PORTS)::Vector{S
     end
     return dangling
 end
+
+# A marker for a name that is NEW at the upstream target (TAG1: af9e2e7e) while the pin stays older (18168e62): the file
+# the header cites has no such name at the pin, so the name check cannot pass until the pin moves (D-1520 (1), the audit's
+# ruling; no marker is edited, no check is skipped). The names are DECLARED, one row per (kernel file, marker name,
+# upstream path), never matched by a pattern or by the name alone, so any other missing name is still
+# UPSTREAM-NAME-MISSING. A row is NEW-AT-TARGET-STALE when the pin contradicts it: the name IS in the upstream file the
+# header cites (the pin moved, or the row was wrong), or the file's header lines no longer name the row's upstream path.
+# A row whose marker is not in the tree is INERT (no marker, nothing to exempt, nothing hidden): one table serves the
+# branches that carry some markers and not others. `new_at` and `reason` are for the reader and the NEW-AT-TARGET line.
+const NewAtTarget = @NamedTuple{
+    file::String, name::String, upstream::String, new_at::String, reason::String
+}
+const _TAG1_NEW = "TAG1: new at the target, the pin stays older"
+const NEW_AT_TARGET = NewAtTarget[
+    (file="src/pl-incl.jl", name="VARIANT_BIT", upstream="src/pl-data.h",
+        new_at="af9e2e7e", reason=_TAG1_NEW),
+    (file="src/pl-incl.jl", name="TAGEX_MASK", upstream="src/pl-data.h",
+        new_at="af9e2e7e", reason=_TAG1_NEW),
+    (file="src/pl-incl.jl", name="KIND_MPQ", upstream="src/pl-data.h",
+        new_at="af9e2e7e", reason=_TAG1_NEW),
+    (file="src/pl-incl.jl", name="indKind", upstream="src/pl-data.h",
+        new_at="af9e2e7e", reason=_TAG1_NEW),
+    (file="src/pl-incl.jl", name="isMarkedOrIndHdr", upstream="src/pl-data.h",
+        new_at="af9e2e7e", reason=_TAG1_NEW),
+    (file="src/pl-incl.jl", name="hasTag", upstream="src/pl-data.h",
+        new_at="af9e2e7e", reason=_TAG1_NEW),
+    (file="src/pl-incl.jl", name="CELL_VAL_SHIFT", upstream="src/pl-data.h",
+        new_at="af9e2e7e", reason=_TAG1_NEW),
+    (file="src/pl-incl.jl", name="isPtrInt", upstream="src/pl-data.h",
+        new_at="af9e2e7e", reason=_TAG1_NEW),
+    (file="src/pl-incl.jl", name="consPtrInt", upstream="src/pl-data.h",
+        new_at="af9e2e7e", reason=_TAG1_NEW),
+    (file="src/pl-incl.jl", name="TAGEX_INDIRECT_MPQ", upstream="src/pl-data.h",
+        new_at="af9e2e7e", reason=_TAG1_NEW),
+    (file="src/pl-incl.jl", name="TAGEX_PTRINT", upstream="src/pl-data.h",
+        new_at="af9e2e7e", reason=_TAG1_NEW),
+    (file="src/os/pl-table.jl", name="htable_advance_kvs", upstream="src/os/pl-table.c",
+        new_at="af9e2e7e", reason=_TAG1_NEW),
+    # TAG1 C9b: the marker src/pl-hash.jl:68 is what port_check reads; the function has no caller in src (D-1046 (2)
+    # dropped a manifest row for an unused function; here the marker is listed instead, audit D-1520 (ii))
+    (file="src/pl-hash.jl", name="MurmurHashWide", upstream="src/pl-hash.c",
+        new_at="af9e2e7e", reason=_TAG1_NEW * "; no caller in src"),
+    # names of the target's code ported while the pin is older (S13EE's port_check repair)
+    (file="src/pl-alloc.jl", name="alloc_lazy_zeroed", upstream="src/pl-alloc.c",
+        new_at="af9e2e7e", reason="new at the target, the pin stays older"),
+    (file="src/pl-alloc.jl", name="free_lazy_zeroed", upstream="src/pl-alloc.c",
+        new_at="af9e2e7e", reason="new at the target, the pin stays older"),
+    (file="src/pl-alloc.jl", name="idleLocalSweep", upstream="src/pl-atom.c",
+        new_at="af9e2e7e", reason="new at the target, the pin stays older"),
+    (file="src/pl-incl.jl", name="CL_SHARED_SLOTS", upstream="src/pl-incl.h",
+        new_at="af9e2e7e", reason="new at the target, the pin stays older"),
+    (file="src/pl-qlf.jl", name="CLAUSE_SHARED_SLOTS", upstream="src/pl-qlf.c",
+        new_at="af9e2e7e", reason="new at the target, the pin stays older"),
+    (file="src/pl-trace.jl", name="context_refs", upstream="src/pl-trace.c",
+        new_at="af9e2e7e", reason="new at the target, the pin stays older"),
+    (file="src/pl-trace.jl", name="save_context", upstream="src/pl-trace.c",
+        new_at="af9e2e7e", reason="new at the target, the pin stays older"),
+    (file="src/pl-trace.jl", name="restore_context", upstream="src/pl-trace.c",
+        new_at="af9e2e7e", reason="new at the target, the pin stays older"),
+    (file="src/pl-trace.jl", name="writeContextFrameSafe", upstream="src/pl-trace.c",
+        new_at="af9e2e7e", reason="new at the target, the pin stays older")
+]
 
 "Upstream paths an ORIGINAL file at `rel` would shadow (swipl-devel)."
 function shadowed_paths(rel::AbstractString)::Vector{String}
@@ -1101,7 +1167,9 @@ end
 
 `violations` are strings starting with a CODE (HEADER-MISSING, PATH-MISMATCH, DEF-MISMATCH, …) so a
 test can assert exactly which checks fired. `existence_checked` lists the repos whose checkout was
-found; ports into any other repo were checked for structure only.
+found; ports into any other repo were checked for structure only. `new_at_target` lists the declared names
+(`new_names`; `NEW_AT_TARGET` by default on the kernel's own tree, none on any other) whose marker is in the tree and
+whose name was looked up and is missing at the pin: they are no violations.
 """
 # THE L1 RULE (user, 2026-10-13): SWI's term layout replaces the binding store at step L1 (after R2),
 # so until then new code reaches bindings only through `deRef`/`Trail!`/`Undo!` — no new DIRECT
@@ -1204,9 +1272,19 @@ end
 function port_check(pkgroot::AbstractString;
     upstream_dirs::Dict{String, String}=default_upstream_dirs(),
     inventory::AbstractString="docs/port_inventory.md",
-    architecture::AbstractString="docs/architecture.md")
+    architecture::AbstractString="docs/architecture.md",
+    new_names::Union{Nothing, Vector{NewAtTarget}}=nothing)
     root = abspath(pkgroot)
     v = String[]
+    # the default rows are rows about the kernel's own tree: in any other tree each of them would be stale
+    newrows = if new_names !== nothing
+        new_names
+    elseif isfile(joinpath(root, "src", "pl-inline.jl"))
+        NEW_AT_TARGET
+    else
+        NewAtTarget[]
+    end
+    newhits = String[]
     pin = read_pin(root)                                 # the pinned upstream commit, if any
     files = [read_source(root, rel, v) for rel in _scan_files(root)]
     # `.git` is a FILE in a submodule checkout (swipl-devel/bench), a directory otherwise.
@@ -1375,11 +1453,29 @@ function port_check(pkgroot::AbstractString;
             end
             for m in f.markers
                 m.upstream_base == basename(u.path) || continue
-                _word_in(m.name, text) ||
+                i = findfirst(
+                    row ->
+                        row.file == f.rel && row.name == m.name && row.upstream == u.path,
+                    newrows
+                )
+                if _word_in(m.name, text)
+                    i === nothing ||
+                        push!(
+                            v,
+                            "NEW-AT-TARGET-STALE $(f.rel):$(m.line): `$(m.name)` occurs in $(u.path) @ $(u.commit) — drop its NEW_AT_TARGET row"
+                        )
+                elseif i === nothing
                     push!(
                         v,
                         "UPSTREAM-NAME-MISSING $(f.rel):$(m.line): `$(m.name)` does not occur in $(u.path) @ $(u.commit)"
                     )
+                else
+                    e = newrows[i]
+                    push!(
+                        newhits,
+                        "NEW-AT-TARGET $(f.rel):$(m.line): `$(m.name)` is not in $(u.path) @ $(u.commit) — NEW at $(e.new_at) ($(e.reason))"
+                    )
+                end
             end
         end
         if parts_file && !isempty(part_texts)
@@ -1400,6 +1496,26 @@ function port_check(pkgroot::AbstractString;
                         "COPYRIGHT-MISMATCH $(f.rel): `$c` is in none of the UPSTREAM-PARTS files"
                     )
             end
+        end
+    end
+    # the declared names against what the loop above read: the same `f.markers` (`read_source`) and the same upstream
+    # list (`f.parts` for an ORIGINAL file, else `f.upstreams`). Needs no checkout. A row without its marker is inert.
+    for e in newrows
+        j = findfirst(f -> f.rel == e.file, files)
+        marked =
+            j !== nothing && any(
+                m -> m.name == e.name && m.upstream_base == basename(e.upstream),
+                files[j].markers
+            )
+        marked || continue
+        if !any(
+            u -> u.path == e.upstream,
+            files[j].original ? files[j].parts : files[j].upstreams
+        )
+            push!(
+                v,
+                "NEW-AT-TARGET-STALE $(e.file): no upstream header line names $(e.upstream) (`$(e.name)`) — drop its NEW_AT_TARGET row"
+            )
         end
     end
     inv = joinpath(root, inventory)
@@ -1470,7 +1586,8 @@ function port_check(pkgroot::AbstractString;
         append!(v, stale_marker_violations(root, srcs, plan_steps(read(inv, String))))
     return (;
         violations=v, files=files, existence_checked=sort!(collect(available)),
-        coverage_checked=coverage_checked, markers=marker_counts(root, srcs)
+        coverage_checked=coverage_checked, markers=marker_counts(root, srcs),
+        new_at_target=newhits
     )
 end
 
@@ -1686,5 +1803,9 @@ if abspath(PROGRAM_FILE) == @__FILE__
             join(r.existence_checked, ", ")
         end)
     foreach(x -> println("  ", x), r.violations)
+    println(
+        "port_check: $(length(r.new_at_target)) name(s) new at the upstream target (not violations)"
+    )
+    foreach(x -> println("  ", x), r.new_at_target)
     exit(isempty(r.violations) && !isempty(r.files) ? 0 : 1)
 end

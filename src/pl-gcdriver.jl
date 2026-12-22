@@ -311,10 +311,11 @@ function clear_unused_stack(ld::PL_local_data{T})::Nothing where {T}
 end
 
 # PORT: pl-gc.c tight
-# DIVERGES: only the local stack can be tight: the global stack and the trail grow on demand, without a size to
-# run out of (the one limit is checked where they grow), so `tight` answers 0 for them. For the local stack the
-# sizes are in positions: `sizeStackP` = `lMax + local_spare`, `roomStackP` = `lMax - lTop`, `min_free` =
-# `LOCAL_MARGIN` (pl-gc.jl `growStacks_trim!`), `def_spare` = `local_def_spare`.
+# DIVERGES: only the local stack can be tight. The global stack and the trail have modelled sizes since G1-D
+# (`global_size`, `trail_size`, src/pl-gc.jl `grow_stacks!`), but their tight leg (here and in `f_ensureStackSpace`,
+# src/pl-alloc.jl `ensureGlobalSpace`) is left for a later piece, so `tight` answers 0 for them. For the local stack
+# the sizes are in positions: `sizeStackP` = `lMax + local_spare`, `roomStackP` = `lMax - lTop`, `min_free` =
+# `LOCAL_MARGIN` (pl-gc.jl `_stack_reserve`), `def_spare` = `local_def_spare`.
 "Is the stack `which` (`:local`, `:global`, `:trail`) too tight after a collection? `GROW_TIGHT` or 0 (pl-gc.c `tight`)."
 function tight(ld::PL_local_data{T}, which::Symbol)::Int where {T}
     which === :local || return 0
@@ -332,14 +333,15 @@ end
 
 # PORT: pl-gc.c growStacks as growStacks_tight!
 # DIVERGES: the GROW_TIGHT request of `shiftTightStacks` alone, for the local stack (the others never ask):
-# the stack grows to the next size above its present one (`growStacks!` doubles until the request and the spare
-# fit, within the one limit). Upstream's answer is the overflow id of the stack when it cannot grow; here it is
-# `LOCAL_OVERFLOW` when the size did not change.
+# the stack grows to `nextStackSize` of the request (`growStacks!` → `grow_stacks!`, within the one limit). GROW_TIGHT
+# is one POSITION here where upstream's is one BYTE: the two `nextStackSizeAbove` answers differ only when the need
+# plus one position is a power of two. Upstream's answer is the overflow id of the stack when it cannot grow; here it
+# is `LOCAL_OVERFLOW` when the size did not update.
 "Grow the local stack to its next size when `l` (a `tight` answer) asks for it; `BOOLEX_TRUE` or `LOCAL_OVERFLOW` (pl-gc.c)."
 function growStacks_tight!(ld::PL_local_data{T}, l::Int)::boolex_t where {T}
     l == 0 && return BOOLEX_TRUE
     before = ld.lMax + ld.local_spare
-    growStacks!(ld, before - ld.lTop + 1)           # one position more than the stack holds: the next size
+    growStacks!(ld, l)                              # rc = growStacks(l, g, t);
     after = ld.lMax + ld.local_spare
     return after > before ? BOOLEX_TRUE : LOCAL_OVERFLOW
 end
@@ -362,7 +364,7 @@ end
 # PORT: pl-gc.c garbageCollect
 # DIVERGES: (1) the VM state comes from `gc_get_vmi_state` and the callback `vmi_state_of` (G1-2b): a query inside the
 # VM without the callback DECLINES (`BOOLEX_FALSE`) before anything is touched, no statistics record is written;
-# (2) one thread: `enterGC`/`leaveGC`, `blockSignals`/`unblockSignals` and `save_backtrace` have no body here;
+# (2) one thread: `blockSignals`/`unblockSignals` and `save_backtrace` have no body here, `enterGC`/`leaveGC` are the no-ops of the MARK1 section below;
 # (3) `setVar(*gTop)` ("always one space") is not needed: a position is a height, the cell above the top is not part of
 # the heap; (4) the kernel order of the trail half (`mark_phase` before `tag_trail`, `gc_trail_phase` for the
 # `compact_trail` call: see the header); (5) `assert(LD->mark_bar <= gTop)` (:4517, a debug assertion that would fail
@@ -466,4 +468,416 @@ function garbageCollect(
     gc_stat_end!(ld, ld.gc.stats)
 
     return shiftTightStacks!(ld)
+end
+
+# ── MARK1: the names of pl-gc.c that a release build or the vector stacks leave without work ──
+# Each is a PORT marker, a DIVERGES line and a real no-op body, as `clear_unused_stack` above and `PL_check_stacks` (src/pl-gc.jl) do; the table with the
+# reason per name and what Julia does instead is evidence/MARK1/table.md. A no-op does not count in the port inventory until the audit rules so.
+
+# ── MARK1 / debug-only checks and prints (O_DEBUG / O_MAINTENANCE / CHK_SECURE) ──
+
+# PORT: pl-gc.c recordMark
+# DIVERGES: the body exists only under `O_DEBUG || O_MAINTENANCE` (or `DEBUG(CHK_SECURE, ...)`), which a release build
+# of swipl (the pin) leaves out: it does nothing there, and so does this.
+"`recordMark(p)` (pl-gc.c): pushes a global address on the mark list under `CHK_SECURE`; empty in a release build."
+function recordMark(ld::PL_local_data, p::Int)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c print_addr
+# DIVERGES: the body exists only under `O_DEBUG || O_MAINTENANCE` (or `DEBUG(CHK_SECURE, ...)`), which a release build
+# of swipl (the pin) leaves out: it does nothing there, and so does this.
+"`print_addr(adr, buf)` (pl-gc.c): formats an address as `global(n)`/`local(n)`/`trail(n)` for debug output."
+function print_addr(ld::PL_local_data, p::Int)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c print_val
+# DIVERGES: the body exists only under `O_DEBUG || O_MAINTENANCE` (or `DEBUG(CHK_SECURE, ...)`), which a release build
+# of swipl (the pin) leaves out: it does nothing there, and so does this.
+"`print_val(w, buf)` (pl-gc.c): formats a cell value with its mark bits, for debug output."
+function print_val(ld::PL_local_data, w::Int)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c do_check_relocation
+# DIVERGES: the body exists only under `O_DEBUG || O_MAINTENANCE` (or `DEBUG(CHK_SECURE, ...)`), which a release build
+# of swipl (the pin) leaves out: it does nothing there, and so does this.
+"`do_check_relocation(p, file, line)` (pl-gc.c): `CHK_SECURE` check that an address was announced and not chained twice."
+function do_check_relocation(ld::PL_local_data, p::Int)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c do_relocated_cell
+# DIVERGES: the body exists only under `O_DEBUG || O_MAINTENANCE` (or `DEBUG(CHK_SECURE, ...)`), which a release build
+# of swipl (the pin) leaves out: it does nothing there, and so does this.
+"`do_relocated_cell(p)` (pl-gc.c): `CHK_SECURE` check that an address is updated once; `relocated_cells++`."
+function do_relocated_cell(ld::PL_local_data, p::Int)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c printNotRelocated
+# DIVERGES: the body exists only under `O_DEBUG || O_MAINTENANCE` (or `DEBUG(CHK_SECURE, ...)`), which a release build
+# of swipl (the pin) leaves out: it does nothing there, and so does this.
+"`printNotRelocated()` (pl-gc.c): dumps the cells still `RELOC_CHAINED`."
+function printNotRelocated(ld::PL_local_data)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c cmp_address
+# DIVERGES: the body exists only under `O_DEBUG || O_MAINTENANCE` (or `DEBUG(CHK_SECURE, ...)`), which a release build
+# of swipl (the pin) leaves out: it does nothing there, and so does this.
+"`cmp_address(vp1, vp2)` (pl-gc.c): `qsort` comparator of `mark_base`, used by the debug check after the mark phase."
+function cmp_address(ld::PL_local_data, a::Int, b::Int)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c check_marked
+# DIVERGES: the body exists only under `O_DEBUG || O_MAINTENANCE` (or `DEBUG(CHK_SECURE, ...)`), which a release build
+# of swipl (the pin) leaves out: it does nothing there, and so does this.
+"`check_marked(s)` (pl-gc.c): re-counts the marked cells against `total_marked` after a mark step."
+function check_marked(ld::PL_local_data, s::AbstractString)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c startOfVMI
+# DIVERGES: the body exists only under `O_DEBUG || O_MAINTENANCE` (or `DEBUG(CHK_SECURE, ...)`), which a release build
+# of swipl (the pin) leaves out: it does nothing there, and so does this.
+"`startOfVMI(qf)` (pl-gc.c): builds a `vm_state` from a query frame and calls `setStartOfVMI`."
+function startOfVMI(ld::PL_local_data, qf::Int)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c alloc_start_map
+# DIVERGES: the body exists only under `O_DEBUG || O_MAINTENANCE` (or `DEBUG(CHK_SECURE, ...)`), which a release build
+# of swipl (the pin) leaves out: it does nothing there, and so does this.
+"`alloc_start_map()` (pl-gc.c): allocates the bitmap of cell starts used by the debug checks."
+function alloc_start_map(ld::PL_local_data)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c set_start
+# DIVERGES: the body exists only under `O_DEBUG || O_MAINTENANCE` (or `DEBUG(CHK_SECURE, ...)`), which a release build
+# of swipl (the pin) leaves out: it does nothing there, and so does this.
+"`set_start(m)` (pl-gc.c): sets one bit of the cell-start bitmap."
+function set_start(ld::PL_local_data, m::Int)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c is_start
+# DIVERGES: the body exists only under `O_DEBUG || O_MAINTENANCE` (or `DEBUG(CHK_SECURE, ...)`), which a release build
+# of swipl (the pin) leaves out: it does nothing there, and so does this.
+"`is_start(m)` (pl-gc.c): reads the cell-start bitmap; false here, as no bitmap is built."
+function is_start(ld::PL_local_data, m::Int)::Bool
+    return false
+end
+
+# PORT: pl-gc.c scan_global
+# DIVERGES: the body exists only under `O_DEBUG || O_MAINTENANCE` (or `DEBUG(CHK_SECURE, ...)`), which a release build
+# of swipl (the pin) leaves out: it does nothing there, and so does this.
+"`scan_global(flags)` (pl-gc.c): walks the global stack and reports illegal marks and references; false here, as a release build answers."
+function scan_global(ld::PL_local_data, flags::Int)::Bool
+    return false
+end
+
+# PORT: pl-gc.c check_mark
+# DIVERGES: the body exists only under `O_DEBUG || O_MAINTENANCE` (or `DEBUG(CHK_SECURE, ...)`), which a release build
+# of swipl (the pin) leaves out: it does nothing there, and so does this.
+"`check_mark(m)` (pl-gc.c): asserts that a `mark` lies in the trail and global areas."
+function check_mark(ld::PL_local_data, m::Int)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c check_environments
+# DIVERGES: the body exists only under `O_DEBUG || O_MAINTENANCE` (or `DEBUG(CHK_SECURE, ...)`), which a release build
+# of swipl (the pin) leaves out: it does nothing there, and so does this.
+"`check_environments(fr, PC, key)` (pl-gc.c): walks the frames and sums `checkData` over their arguments."
+function check_environments(ld::PL_local_data, fr::Int, pc::Int, key::Int)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c check_choicepoints
+# DIVERGES: the body exists only under `O_DEBUG || O_MAINTENANCE` (or `DEBUG(CHK_SECURE, ...)`), which a release build
+# of swipl (the pin) leaves out: it does nothing there, and so does this.
+"`check_choicepoints(ch)` (pl-gc.c): walks the choicepoints calling `check_mark` and `check_environments`."
+function check_choicepoints(ld::PL_local_data, ch::Int)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c check_foreign
+# DIVERGES: the body exists only under `O_DEBUG || O_MAINTENANCE` (or `DEBUG(CHK_SECURE, ...)`), which a release build
+# of swipl (the pin) leaves out: it does nothing there, and so does this.
+"`check_foreign()` (pl-gc.c): walks the foreign frames' term references."
+function check_foreign(ld::PL_local_data)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c check_trail
+# DIVERGES: the body exists only under `O_DEBUG || O_MAINTENANCE` (or `DEBUG(CHK_SECURE, ...)`), which a release build
+# of swipl (the pin) leaves out: it does nothing there, and so does this.
+"`check_trail()` (pl-gc.c): checks every trail entry."
+function check_trail(ld::PL_local_data)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c check_new_arguments
+# DIVERGES: the body exists only under `O_DEBUG || O_MAINTENANCE` (or `DEBUG(CHK_SECURE, ...)`), which a release build
+# of swipl (the pin) leaves out: it does nothing there, and so does this.
+"`check_new_arguments(state)` (pl-gc.c): `checkData` over the arguments of a frame being built."
+function check_new_arguments(ld::PL_local_data, state::vm_state)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c PrintStackParms
+# DIVERGES: the body exists only under `O_DEBUG || O_MAINTENANCE` (or `DEBUG(CHK_SECURE, ...)`), which a release build
+# of swipl (the pin) leaves out: it does nothing there, and so does this.
+"`PrintStackParms(s, newbase, newsize)` (pl-gc.c): prints the old and new stack ranges under `MSG_SHIFT` verbose."
+function PrintStackParms(ld::PL_local_data, s::Int, newbase::Int, newsize::Int)::Nothing
+    return nothing
+end
+
+# ── MARK1 / ported inline at the call sites; marker rows ──
+
+# PORT: pl-gc.c needsRelocation
+# DIVERGES: the work is done INLINE at its call sites (below); this function is a no-op placeholder that carries the
+# marker and must not be called for an effect. The debug variant (hash-table check) is a release no-op.
+"`needsRelocation(p)` (pl-gc.c): release macro `needs_relocation++`."
+function needsRelocation(ld::PL_local_data, p::Int)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c markLocal
+# DIVERGES: the work is done INLINE at its call sites (below); this function is a no-op placeholder that carries the
+# marker and must not be called for an effect. The debug variant (hash-table check) is a release no-op.
+"`markLocal(p)` (pl-gc.c): release macro `local_marked++`."
+function markLocal(ld::PL_local_data, p::Int)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c processLocal
+# DIVERGES: the work is done INLINE at its call sites (below); this function is a no-op placeholder that carries the
+# marker and must not be called for an effect. The debug variant (hash-table check) is a release no-op.
+"`processLocal(p)` (pl-gc.c): release macro `local_marked--`."
+function processLocal(ld::PL_local_data, p::Int)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c push_marked
+# DIVERGES: the work is done INLINE at its call sites (below); this function is a no-op placeholder that carries the
+# marker and must not be called for an effect. The vector `marked` is a local of that function.
+"`push_marked(p)` (pl-gc.c): pushes a FIRST-marked address on `LD->cycle.vstack`."
+function push_marked(ld::PL_local_data, p::Int)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c popall_marked
+# DIVERGES: the work is done INLINE at its call sites (below); this function is a no-op placeholder that carries the
+# marker and must not be called for an effect. The vector `marked` is a local of that function.
+"`popall_marked()` (pl-gc.c): pops all pushed addresses, clearing the FIRST bit of each."
+function popall_marked(ld::PL_local_data)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c include_spare_stack
+# DIVERGES: the work is done INLINE at its call sites (below); this function is a no-op placeholder that carries the
+# marker and must not be called for an effect. One signed-integer height per stack, so no pointer and no `size_t *`.
+"`include_spare_stack(ptr, request)` (pl-gc.c): releases the spare area and adds `def_spare - spare` to a positive request."
+function include_spare_stack(ld::PL_local_data, ptr::Int, request::Int)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c reenable_spare_stack
+# DIVERGES: the work is done INLINE at its call sites (below); this function is a no-op placeholder that carries the
+# marker and must not be called for an effect. The upstream `Could not reenable` message is a stderr diagnostic.
+"`reenable_spare_stack(ptr, rc)` (pl-gc.c): re-reserves the spare after a shift when room allows."
+function reenable_spare_stack(ld::PL_local_data, ptr::Int, rc::Bool)::Nothing
+    return nothing
+end
+
+# ── MARK1 / O_PLMT locks of a collecting thread ──
+
+# PORT: pl-gc.c enterGC
+# DIVERGES: `O_PLMT` only: upstream locks `LD->thread.scan_lock` on the first `LD->gc.active++`, so that the atom GC
+# does not scan a thread that is collecting. One thread here: no other thread scans this engine's stacks while it
+# collects, so there is nothing to hold. `gc.status.active` (src/pl-gcdriver.jl) is the kernel's own flag.
+"`enterGC()` (pl-gc.c): O_PLMT lock of the collecting thread's stacks against the atom GC; nothing to hold with one thread."
+function enterGC(ld::PL_local_data)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c leaveGC
+# DIVERGES: `O_PLMT` only: the matching unlock when `--LD->gc.active == 0`. One thread here: nothing was locked, so
+# nothing is released.
+"`leaveGC()` (pl-gc.c): the matching O_PLMT unlock; nothing to release with one thread."
+function leaveGC(ld::PL_local_data)::Nothing
+    return nothing
+end
+
+# ── MARK1 / atom GC (left out of the kernel as a whole) ──
+
+# PORT: pl-gc.c markAtomsOnGlobalStack
+# DIVERGES: the kernel has no atom GC (atoms are interned and never freed; `garbage_collect_atoms/0` succeeds and
+# reclaims nothing, src/pl-fli.jl), so there is nothing to mark: the function does nothing. The port arrives with the
+# atom GC step (`unmarkAtoms`, `collectAtoms`, ...).
+"`markAtomsOnGlobalStack(ld, mark, safe)` (pl-gc.c): atom GC marks every atom word on the global stack."
+function markAtomsOnGlobalStack(ld::PL_local_data, safe::Bool)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c markAtomsOnLocalStack
+# DIVERGES: the kernel has no atom GC (atoms are interned and never freed; `garbage_collect_atoms/0` succeeds and
+# reclaims nothing, src/pl-fli.jl), so there is nothing to mark: the function does nothing. The port arrives with the
+# atom GC step (`unmarkAtoms`, `collectAtoms`, ...).
+"`markAtomsOnLocalStack(ld, mark)` (pl-gc.c): atom GC marks the atoms of the local stack."
+function markAtomsOnLocalStack(ld::PL_local_data)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c markAtomsOnStacks
+# DIVERGES: the kernel has no atom GC (atoms are interned and never freed; `garbage_collect_atoms/0` succeeds and
+# reclaims nothing, src/pl-fli.jl), so there is nothing to mark: the function does nothing. The port arrives with the
+# atom GC step (`unmarkAtoms`, `collectAtoms`, ...).
+"`markAtomsOnStacks(ld)` (pl-gc.c): atom GC entry: marks the atoms of all stacks, findall bags and the message queue."
+function markAtomsOnStacks(ld::PL_local_data)::Nothing
+    return nothing
+end
+
+# ── MARK1 / the stack shifter (`update_*` after a `realloc`) ──
+
+# PORT: pl-gc.c update_wpointer
+# DIVERGES: the stack shifter after a `realloc` of the three stacks: every stack here is a Julia vector addressed by
+# position/index, so growing one moves nothing and there is no pointer to relocate; the function does nothing.
+"`update_wpointer(p, offset)` (pl-gc.c): adds an offset to the pointer part of a tagged word."
+function update_wpointer(ld::PL_local_data, p::Int, offset::Int)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c update_gpointer
+# DIVERGES: the stack shifter after a `realloc` of the three stacks: every stack here is a Julia vector addressed by
+# position/index, so growing one moves nothing and there is no pointer to relocate; the function does nothing.
+"`update_gpointer(p, gs)` (pl-gc.c): `update_wpointer` for a word with a global pointer."
+function update_gpointer(ld::PL_local_data, p::Int, gs::Int)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c update_lgpointer
+# DIVERGES: the stack shifter after a `realloc` of the three stacks: every stack here is a Julia vector addressed by
+# position/index, so growing one moves nothing and there is no pointer to relocate; the function does nothing.
+"`update_lgpointer(p, ls, gs)` (pl-gc.c): the same for a local or global pointer."
+function update_lgpointer(ld::PL_local_data, p::Int, ls::Int, gs::Int)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c update_mark
+# DIVERGES: the stack shifter after a `realloc` of the three stacks: every stack here is a Julia vector addressed by
+# position/index, so growing one moves nothing and there is no pointer to relocate; the function does nothing.
+"`update_mark(m, gs, ts)` (pl-gc.c): relocates `trailtop`, `globaltop` and `saved_bar` of a `mark`."
+function update_mark(ld::PL_local_data, m::Int, gs::Int, ts::Int)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c update_local_pointer
+# DIVERGES: the stack shifter after a `realloc` of the three stacks: every stack here is a Julia vector addressed by
+# position/index, so growing one moves nothing and there is no pointer to relocate; the function does nothing.
+"`update_local_pointer(p, ls)` (pl-gc.c): relocates a PC that points into a clause compiled on the local stack."
+function update_local_pointer(ld::PL_local_data, p::Int, ls::Int)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c update_lg_pointer
+# DIVERGES: the stack shifter after a `realloc` of the three stacks: every stack here is a Julia vector addressed by
+# position/index, so growing one moves nothing and there is no pointer to relocate; the function does nothing.
+"`update_lg_pointer(p, ls, gs)` (pl-gc.c): relocates a pointer into the local or the global stack."
+function update_lg_pointer(ld::PL_local_data, p::Int, ls::Int, gs::Int)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c update_arguments
+# DIVERGES: the stack shifter after a `realloc` of the three stacks: every stack here is a Julia vector addressed by
+# position/index, so growing one moves nothing and there is no pointer to relocate; the function does nothing.
+"`update_arguments(fr, gs)` (pl-gc.c): `update_gpointer` over the argument slots of a frame."
+function update_arguments(ld::PL_local_data, fr::Int, gs::Int)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c update_trie_gen
+# DIVERGES: the stack shifter after a `realloc` of the three stacks: every stack here is a Julia vector addressed by
+# position/index, so growing one moves nothing and there is no pointer to relocate; the function does nothing.
+"`update_trie_gen(fr, gs)` (pl-gc.c): the same over `prolog_vars` of a trie-gen frame."
+function update_trie_gen(ld::PL_local_data, fr::Int, gs::Int)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c update_environments
+# DIVERGES: the stack shifter after a `realloc` of the three stacks: every stack here is a Julia vector addressed by
+# position/index, so growing one moves nothing and there is no pointer to relocate; the function does nothing.
+"`update_environments(fr, ls, gs)` (pl-gc.c): walks the frames: parent, clause, the `FR_MARKED` bit, arguments and variables."
+function update_environments(ld::PL_local_data, fr::Int, ls::Int, gs::Int)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c update_choicepoints
+# DIVERGES: the stack shifter after a `realloc` of the three stacks: every stack here is a Julia vector addressed by
+# position/index, so growing one moves nothing and there is no pointer to relocate; the function does nothing.
+"`update_choicepoints(ch, ls, gs, ts)` (pl-gc.c): relocates choice frames, marks and the `value` PCs."
+function update_choicepoints(ld::PL_local_data, ch::Int, ls::Int, gs::Int, ts::Int)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c update_new_arguments
+# DIVERGES: the stack shifter after a `realloc` of the three stacks: every stack here is a Julia vector addressed by
+# position/index, so growing one moves nothing and there is no pointer to relocate; the function does nothing.
+"`update_new_arguments(state, gs)` (pl-gc.c): the arguments of the frame under construction."
+function update_new_arguments(ld::PL_local_data, state::vm_state, gs::Int)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c update_argument
+# DIVERGES: the stack shifter after a `realloc` of the three stacks: every stack here is a Julia vector addressed by
+# position/index, so growing one moves nothing and there is no pointer to relocate; the function does nothing.
+"`update_argument(ls, gs)` (pl-gc.c): relocates the argument-stack entries."
+function update_argument(ld::PL_local_data, ls::Int, gs::Int)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c update_trail
+# DIVERGES: the stack shifter after a `realloc` of the three stacks: every stack here is a Julia vector addressed by
+# position/index, so growing one moves nothing and there is no pointer to relocate; the function does nothing.
+"`update_trail(tb, ls, gs)` (pl-gc.c): adds the offset to every trail address."
+function update_trail(ld::PL_local_data, tb::Int, ls::Int, gs::Int)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c update_global
+# DIVERGES: the stack shifter after a `realloc` of the three stacks: every stack here is a Julia vector addressed by
+# position/index, so growing one moves nothing and there is no pointer to relocate; the function does nothing.
+"`update_global(tb, gs)` (pl-gc.c): `update_gpointer` over every cell of the global stack."
+function update_global(ld::PL_local_data, tb::Int, gs::Int)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c update_foreign
+# DIVERGES: the stack shifter after a `realloc` of the three stacks: every stack here is a Julia vector addressed by
+# position/index, so growing one moves nothing and there is no pointer to relocate; the function does nothing.
+"`update_foreign(ts, ls, gs)` (pl-gc.c): relocates the foreign frames: parent, marks, term references."
+function update_foreign(ld::PL_local_data, ts::Int, ls::Int, gs::Int)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c update_gvars
+# DIVERGES: the stack shifter after a `realloc` of the three stacks: every stack here is a Julia vector addressed by
+# position/index, so growing one moves nothing and there is no pointer to relocate; the function does nothing.
+"`update_gvars(gs)` (pl-gc.c): relocates `frozen_bar`, `attvar.attvars` and the `nb_vars` values."
+function update_gvars(ld::PL_local_data, gs::Int)::Nothing
+    return nothing
+end
+
+# PORT: pl-gc.c update_stacks
+# DIVERGES: the stack shifter after a `realloc` of the three stacks: every stack here is a Julia vector addressed by
+# position/index, so growing one moves nothing and there is no pointer to relocate; the function does nothing.
+"`update_stacks(state, lb, gb, tb)` (pl-gc.c): entry point after the `realloc` of the stacks: computes the three offsets and calls the `update_*` functions."
+function update_stacks(
+    ld::PL_local_data, state::vm_state, lb::Int, gb::Int, tb::Int
+)::Nothing
+    return nothing
 end

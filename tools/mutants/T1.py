@@ -103,7 +103,7 @@ MUTANTS = [
          old='''                if type == PL_CODE_LIST                             # EXTEND_SEQ_CODES''',
          new='''                if true                                             # EXTEND_SEQ_CODES'''),
     dict(id="T1-22 PL_unify_text: a string is made an atom", file=X, targets=T,
-         old='''        return PL_unify_atomic(ld, term, mk_gnd(T, _text_string(text)))''',
+         old='''        return PL_unify_atomic(ld, term, w)''',
          new='''        return PL_unify_atom(ld, term, _atom_from_text(T, _text_string(text)))'''),
     dict(id="T1-E4 unify_text_between: a one-character atom is made through its sub-text", file=X, targets=T,
          old='''    if len == 1 && type == PL_ATOM && upto > from''',

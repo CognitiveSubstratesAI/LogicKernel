@@ -218,8 +218,8 @@ _ROWS = [
     ("PL_existence_error3: the object and the container are swapped (KILL r04)",
      "_err_atom(ld, type), obj, in\n    )", "_err_atom(ld, type), in, obj\n    )", [ENG, A24, SORT, DICT], ERR),
     ("PL_existence_error3: the predicate and the message are not given (KILL r04)",
-     "return _PL_error_close!(ld, caller, fid, except, formal, swi, pred, arity, msg)\nend\n\n# PORT: pl-error.c PL_error as PL_shell_signalled_error",
-     "return _PL_error_close!(ld, caller, fid, except, formal, swi, \"\", 0, \"\")\nend\n\n# PORT: pl-error.c PL_error as PL_shell_signalled_error",
+     "return _PL_error_close!(ld, caller, fid, except, formal, swi, pred, arity, msg)\nend\n\n# PORT: pl-error.c PL_error as PL_not_implemented_proc",
+     "return _PL_error_close!(ld, caller, fid, except, formal, swi, \"\", 0, \"\")\nend\n\n# PORT: pl-error.c PL_error as PL_not_implemented_proc",
      [ENG, A24, SORT, DICT], ERR),
     # ---- registration (r01) ----
     ("registration: engine_post/3 is registered with arity 4 (KILL r01)",   # arity 2 (the earlier row) registers engine_post/2 twice and trips registerBuiltins!'s `is not a new procedure` assert at every setup

@@ -261,11 +261,13 @@ end
         mkpath(bin)
         mkpath(home)
         exe = joinpath(bin, "foo.exe")
+        gd.halt_exit = false                                              # the fatal error records its status instead of ending the process
+        empty!(gd.halt_exited)
         garbage = joinpath(d, "garbage.prc")
         write(garbage, UInt8[1, 2, 3, 4])
         opened = []                                                       # the zippers to close at the end
         function find(; hb=false)
-            z = LK.openResourceDB(ld, hb, exe)
+            z = LK.openResourceDB(gd, ld, exe, hb)
             z === nothing || push!(opened, z)
             return z
         end
@@ -293,16 +295,23 @@ end
         write(gd.options.bootFrom, bytes)
         @test LK.zipper_file(find()) == joinpath(d, "x.prc")
         gd.options.bootFrom = garbage
-        err = try
+        bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
+        sizep = Ref(0)
+        s = LK.Sopenmem(bufp, sizep, "w")
+        old_err = ld.IO_streams[LK.SNO_USER_ERROR + 1]
+        ld.IO_streams[LK.SNO_USER_ERROR + 1] = s
+        r = try
             find()
-            nothing
-        catch e
-            e
+        finally
+            ld.IO_streams[LK.SNO_USER_ERROR + 1] = old_err
         end
-        @test err isa ErrorException
-        @test occursin("Could not open resource database", err.msg)
-        @test occursin(garbage, err.msg)
-        @test occursin("not a ZIP file", err.msg)
+        LK.Sclose(s)
+        out = String(bufp[][1:sizep[]])
+        @test r === nothing                                               # the seam returns where upstream has ended the process
+        @test gd.halt_exited == [134]
+        @test occursin("Could not open resource database", out)
+        @test occursin(garbage, out)
+        @test occursin("not a ZIP file", out)
         # a `#!` script ignores -x (`!is_hash_bang && GD->options.bootFrom`)
         @test LK.zipper_file(find(hb=true)) == string(bin, "/foo.prc")
         gd.options.bootFrom = nothing

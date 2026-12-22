@@ -59,7 +59,7 @@ end
 # PORT: pl-inline.h clean_index_key
 "A hashed key that is never 0 and never reads as a functor (pl-inline.h)."
 function clean_index_key(key::word)::word
-    key &= ~STG_GLOBAL
+    key = nonFunctorKey(key)
     if key == 0
         key = word(1)
     end
@@ -113,7 +113,8 @@ function visibleClause(ld, cl::Clause{T}, gen::gen_t)::Bool where {T}
 end
 
 # PORT: pl-inline.h visibleClauseCNT
-# DIVERGES: the erased-skipped statistic is not kept.
+# DIVERGES: the two forms without the local data (the clause index's, src/pl-index.jl, which carries no engine) keep no count; the form with `ld` counts the miss in
+# `ld.clauses_erased_skipped`, as upstream's `LD->clauses.erased_skipped++` (S99-CGC).
 "`visibleClause`, counting the misses upstream (pl-inline.h)."
 function visibleClauseCNT(
     cl::Clause{T}, gen::gen_t, rgen::gen_t, tr::Union{Nothing, ld_transaction{T}}
@@ -126,9 +127,11 @@ function visibleClauseCNT(cl::Clause{T}, gen::gen_t, rgen::gen_t)::Bool where {T
     return visibleClause(cl, gen, rgen, nothing)
 end
 
-"`visibleClauseCNT` for the local data `ld` (pl-inline.h)."
+"`visibleClauseCNT` for the local data `ld`: a clause that is not visible is counted in `ld.clauses_erased_skipped` (pl-inline.h)."
 function visibleClauseCNT(ld, cl::Clause{T}, gen::gen_t)::Bool where {T}
-    return visibleClause(ld, cl, gen)
+    visibleClause(ld, cl, gen) && return true
+    ld.clauses_erased_skipped += 1                  # LD->clauses.erased_skipped++
+    return false
 end
 
 # PORT: pl-inline.h global_generation
@@ -278,6 +281,22 @@ end
 "Whether `w` is a value-table word (upstream: an indirect's word)."
 @inline _is_vword(w::word)::Bool = tagex(w) == (TAG_COMPOUND | STG_RESERVED)
 
+# ORIGINAL: the blob accounting of a new value-table entry: the calls `globalString` and `globalWString`
+# make to `globalBlob` upstream (`len+1` bytes for a string whose characters are all `<= 0xff`, one per
+# character; else `(len+1)*sizeof(pl_wchar_t)`, 4 here), made where the string gets its word. In UTF-8 a
+# code above 0xff starts with a byte `>= 0xc4`; a continuation byte is `0x80-0xbf`. 0 for any other value.
+"Account the blob of value `v` if it is a string; the cells beyond its box."
+@inline function _value_blob!(ld::PL_local_data{T}, v::T)::Int where {T}
+    isString(v) || return 0
+    n = 0
+    wide = false
+    for c in codeunits(string_value(v))
+        n += (c & 0xc0) != 0x80
+        wide |= c >= 0xc4
+    end
+    return globalBlob(ld, wide ? (n + 1) * 4 : n + 1)
+end
+
 # ORIGINAL: the value table (L1b stage C2; src/pl-global.jl): a value with no word form yet, held
 # by entry, pinned by a box word on the global stack so `Undo!` truncates the table with `gTop`.
 "The word of a new value-table entry holding `v`; its box is the next word of the global stack."
@@ -286,6 +305,7 @@ end
     p > length(ld.gstack) && _growGlobalStack!(ld, p)
     push!(ld.vtable, v)
     push!(ld.vbox, p)
+    push!(ld.vblob, _value_blob!(ld, v))
     w = consPtr(length(ld.vtable), TAG_COMPOUND | STG_RESERVED)
     ld.gstack[p] = w                  # the box: the entry's own word (`_is_box` tells it apart)
     ld.gTop = p
@@ -541,6 +561,7 @@ end
     while !isempty(ld.vbox) && ld.vbox[end] > ld.gTop
         pop!(ld.vbox)
         pop!(ld.vtable)
+        ld.gblob -= pop!(ld.vblob)
     end
     return nothing
 end
@@ -1208,7 +1229,7 @@ function Undo!(ld::PL_local_data, m::mark)::Nothing
 end
 
 # PORT: pl-inline.h is_signalled
-# DIVERGES: the pending signals are the bits of `ld.gc.sig_pending` (the collector's virtual signals, src/pl-gc.jl `raiseGcSignal!`; G1-C);
+# DIVERGES: the pending signals are the bits of `ld.gc.sig_pending` (the collector's virtual signals, src/pl-gc.jl `raiseSignal`; G1-C);
 # `HAS_LD` always holds.
 "Is a signal pending (pl-inline.h `is_signalled`)?"
 is_signalled(ld::PL_local_data)::Bool = ld.gc.sig_pending != 0

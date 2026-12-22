@@ -67,9 +67,9 @@ WRAP = "    initWrap!(atoms)                           # initWrap (setup:152): t
 MQ_LINE = '    PL_register_blob_type(atoms, message_queue_blob, builtin_atom("message_queue"))   # message_queue_blob.atom_name = ATOM_message_queue\n'
 TH_LINE = '    PL_register_blob_type(atoms, thread_blob, builtin_atom("thread"))                 # thread_blob.atom_name = ATOM_thread\n'
 PT_CALL = "    initMessageQueues(gd.atoms)                     # initMessageQueues() (MUTEX4)\n"
-THREAD_FLAGS = 'const thread_blob = PL_blob_t(PL_BLOB_UNIQUE, "thread")\n'
-MQ_FLAGS = 'const message_queue_blob = PL_blob_t(PL_BLOB_UNIQUE, "message_queue")\n'
-ZIPPER_FLAGS = 'const zipper_blob = PL_blob_t(PL_BLOB_NOCOPY, "zipper")\n'
+THREAD_FLAGS = '    PL_BLOB_UNIQUE,\n    "thread",\n'
+MQ_FLAGS = '    PL_BLOB_UNIQUE,\n    "message_queue",\n'
+ZIPPER_FLAGS = '    PL_BLOB_NOCOPY,\n    "zipper",\n'
 
 
 def m(i, file, old, new, equivalent=None):
@@ -99,11 +99,11 @@ MUTANTS = [
       TH, 'PL_register_blob_type(atoms, thread_blob, builtin_atom("thread"))',
       'PL_register_blob_type(atoms, thread_blob, builtin_atom("message_queue"))'),
     m("MUTEX4-zipper-flags-unique (KILL r02: the zipper type is PL_BLOB_NOCOPY)",
-      ZP, ZIPPER_FLAGS, 'const zipper_blob = PL_blob_t(PL_BLOB_UNIQUE, "zipper")\n'),
+      ZP, ZIPPER_FLAGS, '    PL_BLOB_UNIQUE,\n    "zipper",\n'),
     m("MUTEX4-thread-flags-nocopy (KILL r02: the thread type is PL_BLOB_UNIQUE)",
-      TH, THREAD_FLAGS, 'const thread_blob = PL_blob_t(PL_BLOB_NOCOPY, "thread")\n'),
+      TH, THREAD_FLAGS, '    PL_BLOB_NOCOPY,\n    "thread",\n'),
     m("MUTEX4-mq-flags-nocopy (KILL r02: the message_queue type is PL_BLOB_UNIQUE)",
-      TH, MQ_FLAGS, 'const message_queue_blob = PL_blob_t(PL_BLOB_NOCOPY, "message_queue")\n'),
+      TH, MQ_FLAGS, '    PL_BLOB_NOCOPY,\n    "message_queue",\n'),
     m("MUTEX4-zipper-symbol-dropped (KILL r02: the atom `zipper` has no symbol)",
       S, ZIP_SYM, ""),
     m("MUTEX4-initPrologThreads-call-dropped (EQUIVALENT: setupProlog already registered both types)",

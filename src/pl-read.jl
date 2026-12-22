@@ -88,6 +88,22 @@ function is_eol_char(c::Int)::Bool
            c == 0x2028 || c == 0x2029
 end
 
+# PORT: pl-read.c static_assert as CTYPE_FLAGS_IN_SYNC
+# DIVERGES: the check is a module-level `@assert` on the 13 pairs, executed when the module loads (upstream: the C11
+# `static_assert` of pl-read.c:329-341, at compile time); the constants are `PL_CTYPE_*` (src/SWI-Prolog.jl) and `UC_*`
+# (src/pl-umap.jl), both loaded before this file.
+"`true` when the 13 `PL_CTYPE_*` class bits equal the `UC_*` bits of the Unicode map (the pairs `static_assert` compares)."
+const CTYPE_FLAGS_IN_SYNC = (
+    PL_CTYPE_ALNUM == UC_ALNUM && PL_CTYPE_ALPHA == UC_ALPHA &&
+    PL_CTYPE_BLANK == UC_BLANK && PL_CTYPE_CNTRL == UC_CNTRL &&
+    PL_CTYPE_DIGIT == UC_DIGIT && PL_CTYPE_EOL == UC_EOL &&
+    PL_CTYPE_GRAPH == UC_GRAPH && PL_CTYPE_LOWER == UC_LOWER &&
+    PL_CTYPE_PRINT == UC_PRINT && PL_CTYPE_PUNCT == UC_PUNCT &&
+    PL_CTYPE_SPACE == UC_SPACE && PL_CTYPE_STERM == UC_STERM &&
+    PL_CTYPE_UPPER == UC_UPPER
+)
+@assert CTYPE_FLAGS_IN_SYNC "PL_CTYPE_* out of sync with UC_* (pl-umap.jl)"
+
 # PORT: pl-read.c PL_ctype_flags
 "The POSIX class bits (`PL_CTYPE_*`) of `chr` (pl-read.c)."
 PL_ctype_flags(chr::Int)::UInt16 = uctypeFlagsW(chr)
@@ -391,9 +407,10 @@ const RD_MAGIC = 0xefebe128
 # PORT: pl-read.c read_data
 # DIVERGES: positions in the buffer are indices into `_rb.base`; `module_` is the module's index;
 # `gd` and `ld` are the database and the engine's local data, which upstream reaches through `GD`
-# and `LD`. NOT PORTED: quasi-quotations (`quasi_quotations`, `qq`, `qq_tail`: a quasi-quotation
-# is refused, R1's decision); blobs (`blobs`, `blob_start`: read only with the blob option); atom
-# GC (`locked`); the character conversion table (`char_conversion/2`).
+# and `LD`. `qq_id` is the handle Prolog sees of the read data in `'\$quasi_quotation'/3` (upstream: the
+# `ReadData` pointer, `PL_POINTER`), 0 until a quasi-quotation is read: see `_qq_register!`. The character conversion
+# table (`char_conversion/2`) is left. `locked` is the atom `need_unlock` records (no code sets it to an atom yet: the
+# kernel has no atom GC, `PL_unregister_atom` is refused by name).
 "Everything a read of one term needs (pl-read.c `read_data`)."
 mutable struct read_data{T}
     here::Int                       # current character
@@ -418,17 +435,23 @@ mutable struct read_data{T}
     singles::term_t                 # Report singleton variables
     subtpos::term_t                 # Report Subterm positions
     comments::term_t                # Report comments
+    quasi_quotations::term_t        # User option quasi_quotations(QQ)
+    qq::term_t                      # Quasi quoted list
+    qq_tail::term_t                 # Tail of the quoted stuff
     cycles::Bool                    # Re-establish cycles
     dotlists::Bool                  # read .(a,b) as a list
     unicode_atoms::Sunicode_atoms_t # per-stream/per-call atom-content policy
     strictness::Int                 # Strictness level
+    locked::Union{Nothing, T}       # atom locked by the scanner (`nothing`: none; NeedUnlock/Unlock)
     blobs::Symbol                   # How to read <type>(...): :error, :dead or :resolve (blob_mode)
+    blob_start::Int                 # Start of the <type>( of a blob (index into the buffer)
     _rb::read_buffer                # keep read characters here
     vt::var_table                   # Data about variables
     term_stack::term_stack{T}       # Stack for creating output term
     op::op_queues{T}                # Operator handling
     gd::PL_global_data{T}
     ld::PL_local_data{T}
+    qq_id::Int                      # the handle of this read data in '\$quasi_quotation'/3 (0: none)
 end
 
 
@@ -818,7 +841,7 @@ end
 # DIVERGES: the comments of a `comments(C)` read are collected in a byte vector, where upstream
 # uses a `tmp_buffer` and `addUTF8Buffer`; the discards of it are the garbage collector's. The
 # `quasi_quotations` flag is ON (SWI-7's default, as swipl 10.1.16's), so `||` reads a
-# quasi-quotation's raw text, which the parser then refuses (R1's decision).
+# quasi-quotation's raw text, which the parser reads as a quasi-quotation (`read_qq_start`).
 """
 Read the text of one term from the stream into the buffer (pl-read.c): layout and comments
 dropped (inside the term replaced by blanks, so positions stay right), quoted items kept as written,
@@ -1253,6 +1276,14 @@ function unify_location(pos::source_location{T}, rd::read_data{T})::T where {T}
     )
 end
 
+# PORT: pl-read.c unify_ptr_location
+# DIVERGES: returns the location term, where upstream unifies a term reference with it (see `unify_location`).
+"The location term of the buffer index `here` (pl-read.c)."
+function unify_ptr_location(here::Int, rd::read_data{T})::T where {T}
+    pos = ptr_to_location(here, rd)
+    return unify_location(pos, rd)
+end
+
 # PORT: pl-read.c makeErrorTerm
 # DIVERGES: returns the term, where upstream returns a term reference to it.
 # The argument is UTF-8 text (`PL_UTF8_CHARS`; upstream defect, fixed in abdcf74: it was read as
@@ -1269,7 +1300,7 @@ function makeErrorTerm(
             mk_sym(T, Symbol(id_str))
         end
     end
-    loc = unify_location(ptr_to_location(rd.token_start, rd), rd)
+    loc = unify_ptr_location(rd.token_start, rd)
     return mk_expr(
         T, T[mk_sym(T, :error), mk_expr(T, T[mk_sym(T, :syntax_error), id_term]), loc]
     )
@@ -1319,30 +1350,6 @@ function check_no_bidi_override(start::Int, e::Int, rd::read_data{T})::Bool wher
     return true
 end
 
-# PORT: pl-read.c checkASCII
-# DIVERGES: the name is the Latin-1 reading of the bytes (`PL_NCHARS`), as upstream; false when
-# `print_message` raised, true otherwise (also when it was not defined: the message is then collected).
-"Warn `non_ascii(Name, Type)` if the bytes of `b` hold a non-ASCII byte (pl-read.c): false after an exception."
-function checkASCII(
-    rd::read_data{T}, start::Int, len::Int, type::String
-)::Bool where {T}
-    b = rd._rb.base
-    for i in 0:(len - 1)
-        if b[start + i] >= 128
-            ld = rd.ld
-            msg = PL_new_term_refs(ld, 1)
-            name = mk_sym(T, Symbol(String(Char.(b[start:(start + len - 1)]))))
-            setSlotValue!(
-                ld,
-                msg + 1,
-                mk_expr(T, T[mk_sym(T, :non_ascii), name, mk_sym(T, Symbol(type))])
-            )
-            return printMessage(ld, :warning, msg)
-        end
-    end
-    return true
-end
-
 # PORT: pl-read.c syntaxError
 "Record syntax error `what`; false, always (pl-read.c)."
 syntaxError(what::String, rd::read_data{T}) where {T} = errorWarning(what, nothing, rd)
@@ -1375,13 +1382,31 @@ function SkipVarIdCont(b::AbstractVector{UInt8}, inp::Int)::Int
     return inp
 end
 
+# PORT: pl-read.c truePrologFlagNoLD as truePrologFlagNoLD_read
+# DIVERGES: named `truePrologFlagNoLD_read`: pl-write.c has a function of the same name (src/pl-write.jl `truePrologFlagNoLD`, the same
+# body, `truePrologFlag`), and two methods of one signature in one module would overwrite each other. The engine is an argument (upstream's `GET_LD`, which fetches the thread's `LD` for a helper that
+# is not handed one). Under a second thread each engine reads its own flag mask, on its own thread; the
+# call allocates nothing, so there is nothing for the GC to see.
+"Whether the bit `flag` (a `PLFLAG_*`) of the engine's mask is set: `truePrologFlag` for a caller without an `LD` in hand (pl-read.c)."
+truePrologFlagNoLD_read(ld::PL_local_data, flag::Integer)::Bool = truePrologFlag(ld, flag)
+
 # PORT: pl-read.c SkipAtomIdCont
-# DIVERGES: the `dot_in_atom` flag is off (SWI-7's default), as there are no Prolog flags yet.
-"The index after the identifier characters of an atom from `inp` (pl-read.c)."
-function SkipAtomIdCont(b::AbstractVector{UInt8}, inp::Int)::Int
+# DIVERGES: the engine is an argument (upstream's `truePrologFlagNoLD` (`truePrologFlagNoLD_read` here) fetches it with `GET_LD`), for the
+# `allow_dot_in_atom` flag (`PLFLAG_DOT_IN_ATOM`, off by default).
+"The index after the identifier characters of an atom from `inp` (pl-read.c); a `.` followed by an identifier character stays in the atom when `allow_dot_in_atom` is set."
+function SkipAtomIdCont(b::AbstractVector{UInt8}, inp::Int, ld::PL_local_data)::Int
     while _byte(b, inp) != 0
         s, chr = utf8_get_char(b, inp)
-        PlIdContW(chr) || return inp                 # (no dot_in_atom)
+        if !PlIdContW(chr)
+            if chr == Int('.') && truePrologFlagNoLD_read(ld, PLFLAG_DOT_IN_ATOM)
+                s, chr = utf8_get_char(b, s)
+                if PlIdContW(chr)
+                    inp = s
+                    continue
+                end
+            end
+            return inp
+        end
         inp = s
     end
     return inp
@@ -2204,6 +2229,21 @@ end
 "The variable with index `i` (pl-read.c)."
 var_from_index(i::Int, rd::read_data)::variable = rd.vt.var_buffer[i + 1]
 
+# PORT: pl-read.c save_var_name
+# DIVERGES: returns the name's own byte vector, where upstream appends the name and an EOS to `var_name_buffer`
+# and returns a pointer into it (after shifting the other variables' names when the buffer moved: no buffer, no shift).
+"A copy of the `len` bytes at index `name` of the read buffer, for a variable's record (pl-read.c)."
+function save_var_name(name::Int, len::Int, rd::read_data)::Vector{UInt8}
+    return rd._rb.base[name:(name + len - 1)]
+end
+
+# PORT: pl-read.c varInfo
+# DIVERGES: `tag` is the term-stack entry's `vars` value (see `term_stack`), where upstream tests the word `w` (`isVarInfo`);
+# returns `nothing` for upstream's NULL.
+"The variable record a term-stack entry names (`tag` >= 0), else `nothing` (pl-read.c)."
+varInfo(tag::Int, rd::read_data)::Union{Nothing, variable} =
+    tag >= 0 ? var_from_index(tag, rd) : nothing
+
 # PORT: pl-read.c lookupVariable
 # DIVERGES: returns the variable's index, where upstream returns a pointer to its record.
 """
@@ -2238,7 +2278,7 @@ function lookupVariable(name::Int, len::Int, rd::read_data)::Int
         end
     end
     nv = length(vt.var_buffer)
-    var = variable(b[name:(name + len - 1)], len, 0, 1, 0, nv, false)
+    var = variable(save_var_name(name, len, rd), len, 0, 1, 0, nv, false)
     push!(vt.var_buffer, var)
     nv >= 16 && hashVariable(var, rd)
     return nv
@@ -2328,8 +2368,8 @@ blob_name_char(c::Int)::Bool =
 
 # PORT: pl-read.c scan_blob_name
 # DIVERGES: returns `(position of the "(", the type name atom)` or `nothing`, where upstream returns
-# the pointer and fills `name`; no atom lock (`PL_new_atom_mbchars`, `rd->locked`), and `rd->blob_start`
-# is not recorded (read_blob_end, which builds the dead blob, is deferred to the blob step).
+# the pointer and fills `name`; no atom lock (`PL_new_atom_mbchars`, `rd->locked`: no atom GC). The caller
+# records `rd->blob_start` (get_token).
 """
 `in` is just after the `<`: when the text is `<name>(` return the position of `(` and the atom
 `name`, else `nothing` (pl-read.c).
@@ -2391,8 +2431,8 @@ end
 
 # PORT: pl-read.c get_token
 # DIVERGES: a string token's value is the term (`term_value`), where upstream holds a term
-# reference; a variable token's is the variable's index. No code yet for blobs (`<type>(…)`, SWI-7
-# reads them only with the `blobs` read option). Since ENC1: the `charset` style check (`checkASCII`) and the
+# reference; a variable token's is the variable's index. A blob (`<type>(…)`) is claimed only with the `blobs` read
+# option and `rd.blob_start` is recorded. Since ENC1: the `charset` style check (`checkASCII`) and the
 # `unicode_atoms` policies (accept, nfc, error, reject; the NFC normaliser is Julia's). The `quasi_quotations` flag is
 # `truePrologFlag(rd.ld, PLFLAG_QUASI_QUOTES)` (since R2 F1a; ON, SWI-7's default, until then without the
 # test): `{|` is TK_QQ_OPEN and `||` TK_QQ_BAR.
@@ -2464,7 +2504,7 @@ function get_token(must_be_op::Bool, rd::read_data{T})::Union{Nothing, token{T}}
         cls = LC                                    # goto lower
     end
     if cls == LC                                    # lower:
-        rd.here = SkipAtomIdCont(b, rd.here)
+        rd.here = SkipAtomIdCont(b, rd.here, rd.ld)
         check_no_bidi_override(start, rd.here, rd) || return nothing
         @goto symbol
     elseif cls == UC                                # upper: variable:
@@ -2472,7 +2512,8 @@ function get_token(must_be_op::Bool, rd::read_data{T})::Union{Nothing, token{T}}
         rd.here = SkipVarIdCont(b, rd.here)
         check_no_bidi_override(start, rd.here, rd) || return nothing
         if (rd.styleCheck & CHARSET_CHECK) != 0
-            checkASCII(rd, start, rd.here - start, "variable") || return nothing
+            checkASCII(rd.ld, view(rd._rb.base, start:(rd.here - 1)), "variable") ||
+                return nothing
         end
         # (no allow_variable_name_as_functor: off by default)
         if isAnonVarNameN(b, start, rd.here - start) && rd.variables == 0     # report them
@@ -2504,6 +2545,7 @@ function get_token(must_be_op::Bool, rd::read_data{T})::Union{Nothing, token{T}}
         if c == Int('<') && !must_be_op && rd.blobs !== :error && blob_syntax_available(rd)
             blob = scan_blob_name(T, b, rd.here)      # <type>(...): a blob
             if blob !== nothing
+                rd.blob_start = start               # the text of a dead blob starts at the `<`
                 rd.here = blob[1]                   # points at the `(`
                 tok.atom = blob[2]
                 tok.type = TK_BLOB
@@ -2607,7 +2649,7 @@ function get_token(must_be_op::Bool, rd::read_data{T})::Union{Nothing, token{T}}
 
     @label symbol
     if (rd.styleCheck & CHARSET_CHECK) != 0
-        checkASCII(rd, start, rd.here - start, "atom") || return nothing
+        checkASCII(rd.ld, view(rd._rb.base, start:(rd.here - 1)), "atom") || return nothing
     end
 
     @label functor                                  # functor: (lower)
@@ -2658,10 +2700,12 @@ function init_read_data(
         m.index, m.flags, m.var_prefix, ld.debugstatus_styleCheck,    # module, syntax flags, var_prefix, style
         :error, false, PL_new_term_ref(ld),         # on_error, has_exception, exception
         0, 0, 0, 0, 0,                              # variables, varnames, singles, subtpos, comments
+        0, 0, 0,                                    # quasi_quotations, qq, qq_tail
         false, false, inp.unicode_atoms, 0,          # cycles, dotlists, unicode_atoms, strictness
-        :error,                                     # blobs (RD_BLOB_ERROR)
+        nothing,                                    # locked
+        :error, 0,                                  # blobs (RD_BLOB_ERROR), blob_start
         read_buffer(0, UInt8[], 0, 0, inp), var_table(), term_stack{T}(), op_queues{T}(),
-        gd, ld
+        gd, ld, 0
     )
     init_term_stack(rd)
     return rd
@@ -2695,6 +2739,18 @@ end
 # PORT: pl-read.c init_term_stack
 "Empty the term stack (pl-read.c)."
 function init_term_stack(rd::read_data)::Nothing
+    ts = rd.term_stack
+    empty!(ts.words)
+    empty!(ts.vars)
+    ts.allocated = 0
+    ts.top = 0
+    return nothing
+end
+
+# PORT: pl-read.c clear_term_stack
+# DIVERGES: the counters are reset too: the entries' term references end with the buffer upstream, no entry is valid here either.
+"Free the term stack's entries (pl-read.c)."
+function clear_term_stack(rd::read_data)::Nothing
     ts = rd.term_stack
     empty!(ts.words)
     empty!(ts.vars)
@@ -2766,8 +2822,8 @@ function readValHandle!(term::Int, argp::Int, rd::read_data{T})::Nothing where {
     ts = rd.term_stack
     ld = rd.ld
     tag = ts.vars[term]
-    if tag >= 0                                     # var = varInfo(w)
-        var = var_from_index(tag, rd)
+    var = varInfo(tag, rd)
+    if var !== nothing                              # var = varInfo(w)
         if var.variable == 0                        # new variable
             var.variable = PL_new_term_ref(ld)
             @assert var.variable != 0
@@ -2784,6 +2840,22 @@ function readValHandle!(term::Int, argp::Int, rd::read_data{T})::Nothing where {
     ts.vars[term] = TS_UNBOUND                      # setVar(*valTermRef(term))
     return nothing
 end
+
+# PORT: pl-read.c readValHandleConst
+# DIVERGES: returns the entry's word, where upstream writes it to `*argp`; the entry holds a plain value (`TS_VALUE`: upstream's `isConst`).
+"Take term-stack entry `term`'s constant (an atom, a small integer), and clear the entry (pl-read.c)."
+function readValHandleConst!(term::Int, rd::read_data)::word
+    ts = rd.term_stack
+    w = ts.words[term]                              # upstream: assert(isConst(w)), a debug build's check
+    ts.vars[term] = TS_UNBOUND                      # setVar(*valTermRef(term))
+    return w
+end
+
+# PORT: pl-read.c ensureSpaceForTermRefs
+# DIVERGES: `n` counts positions (`ensureLocalSpace`), not bytes; no caller yet: the term references here are slots (`PL_new_term_ref`),
+# which take no local-stack space, so `build_term` and the others do not ask (see their note).
+"Room for `n` more term references (pl-read.c)."
+ensureSpaceForTermRefs(ld::PL_local_data, n::Int)::Bool = ensureLocalSpace(ld, n)
 
 # ORIGINAL (L1e e6): an entry's value as a word for a slot or a cell's link: the entry placed in a fresh
 # cell (`readValHandle!`), then that cell's linkValI word (a reference for an unbound cell).
@@ -2831,7 +2903,7 @@ function build_labeled_subterm(pairs::Int, rd::read_data{T})::Int where {T}
         if ts.vars[argv + 1] == TS_VALUE &&
             ts.words[argv + 1] == _atom_word!(ld, mk_sym(T, Symbol("=")))    # ATOM_equals
             tv = ts.vars[argv]
-            var = tv >= 0 ? var_from_index(tv, rd) : nothing    # varInfo(w)
+            var = varInfo(tv, rd)                   # varInfo(w)
 
             if var === nothing                      # `_`
                 _setHandle_w!(argv, _ts_link_word!(argv + 2, rd), rd)   # readValHandle(argv[2], valTermRef(argv[0]))
@@ -2868,6 +2940,9 @@ end
 # DIVERGES: positions and term-stack entries for upstream's words and term references; the errors go through the
 # read data (`errorWarning`), as every syntax error here. Reached only when the module's var_tag flag is
 # `attvar` (rows rm10-rm23 of test_read_dict_swipl.jl), which `setVarTagFlag` (src/os/pl-prologflag.jl) sets; the set_prolog_flag/2 arm of the flag is F1b's.
+# `ensureStackSpace(1+2+pairs*6, pairs*2)` (pl-read.c:4347-4352 at 18168e62, G1-D4: `alloc_attvar` is `allocGlobalNoShift`'s, which
+# fails past the modelled size) is its global half, `ensureGlobalSpace` with flags 0 (no collection: not a site ruled SAFE in
+# docs/g1gc_safe_points.md; the trail grows on demand, `ensureSpaceForTermRefs` cannot fail).
 "Build an attributed variable from the data collected for a dict whose tag is a variable (pl-read.c)."
 function build_attvar(pairs::Int, rd::read_data{T})::Bool where {T}
     ld = rd.ld
@@ -2880,7 +2955,9 @@ function build_attvar(pairs::Int, rd::read_data{T})::Bool where {T}
     arity = pairs * 2 + 1
     argv = term_av(-arity, rd)
     tv = ts.vars[argv]
-    var = tv >= 0 ? var_from_index(tv, rd) : nothing    # varInfo(w)
+    var = varInfo(tv, rd)                           # varInfo(w)
+
+    ensureGlobalSpace(ld, 1 + 2 + pairs * 6) || return false    # if ( !ensureStackSpace(1+2+pairs*6, pairs*2) || … ) return false;
 
     if var !== nothing
         if var.variable != 0
@@ -2902,7 +2979,7 @@ function build_attvar(pairs::Int, rd::read_data{T})::Bool where {T}
 
     atom_equals = _atom_word!(ld, mk_sym(T, Symbol("=")))
     for i in 0:(pairs - 1)
-        name = ts.words[argv + 1 + 2 * i]           # readValHandleConst(argv[i*2+1], &name)
+        name = readValHandleConst!(argv + 1 + 2 * i, rd)    # readValHandleConst(argv[i*2+1], &name)
         value = allocGlobalCells!(ld, 1)
         readValHandle!(argv + 2 + 2 * i, value, rd)
 
@@ -3258,8 +3335,10 @@ end
 # DIVERGES: the union's members are fields (since LB1 the positions' too: `compound_pv`,
 # `list_pv`). A LIST is extended cell by cell as upstream (L1e e6), its tail kept as
 # `list_term` (the term-stack entry, until the first element) and then `list_tail` (the global cell of
-# the tail) — upstream's `tail` references the entry first, which no global cell may do here. Blobs
-# and quasi-quotations are refused (R1's decision): their members are absent.
+# the tail) — upstream's `tail` references the entry first, which no global cell may do here. A blob's
+# members are `blob_*` (no `unlock`: no atom GC). A quasi-quotation's members are `qq_result`
+# (upstream's `result`, a term reference here: the term-stack entry of the quotation's result holds its
+# variable, see `read_qq_start`), `qq_av` and `qq_pv`.
 "A suspended level of `complex_term` (pl-read.c): its arguments, queue state and construct."
 mutable struct pframe{T}
     stop::Union{Nothing, String}    # complex_term() arguments
@@ -3275,6 +3354,10 @@ mutable struct pframe{T}
     compound_pv::term_t                     # u.compound.pv: positions: P_HEAD and P_ARG
     compound_functor::Union{Nothing, T}     # u.compound.functor
     compound_arity::Int                     # u.compound.arity
+    blob_start::Int                         # u.blob.start: start of the blob text (buffer index)
+    blob_argv0::Int                         # u.blob.argv0: term stack index of the args
+    blob_name::Union{Nothing, T}            # u.blob.name: the type name
+    blob_pos_start::Int                     # u.blob.pos_start
     list_pv::term_t                         # u.list.pv: P_ELEM, P_LIST and P_TAIL
     list_term::Int                          # u.list.tail: the list's term-stack entry…
     list_tail::Int                          # …until the first element: then the global cell of the tail
@@ -3284,6 +3367,9 @@ mutable struct pframe{T}
     bracket_stop::String                    # UTF-8 of close; see ct_request
     dict_pv::term_t                         # u.dict.pv: positions: P_HEAD, P_ARG and P_VALUE
     dict_pairs::Int                         # u.dict.pairs: the key-value pairs read
+    qq_result::term_t                       # u.qq.result: the variable the quotation's result unifies with
+    qq_av::term_t                           # u.qq.av: 4 args for quasi_quotation/4
+    qq_pv::term_t                           # u.qq.pv: positions: syntax term, its position and the content's
 end
 
 # PORT: pl-read.c CTR_SUB
@@ -3293,13 +3379,22 @@ const CTR_SUB = 2
 # PORT: pl-read.c discard_pframe
 # DIVERGES: there is no `unlock` flag and no atom lock (Julia's garbage collector). A compound frame drops its reference to
 # the functor, the counterpart of upstream's `PL_unregister_atom(f->u.compound.functor)` (done only if `unlock`); a blob frame
-# has no members here (blobs are refused, see `pframe`), so `PF_BLOB` and every other kind do nothing, as upstream's `default`.
+# holds no atom here (its `blob_*` members are plain values), so `PF_BLOB` and every other kind do nothing, as upstream's `default`.
 "Release what a frame still on the stack holds, as the read fails (pl-read.c)."
 function discard_pframe(f::pframe)::Nothing
     if f.kind == PF_COMPOUND
         f.compound_functor = nothing                # PL_unregister_atom(f->u.compound.functor)
     end
     return nothing
+end
+
+# PORT: pl-read.c read_blob_arg
+"Request a blob's next argument (pl-read.c): up to `,` or `)`, priority 999, no positions."
+function read_blob_arg(f::pframe, req::ct_request)::Int
+    req.stop = ",)"
+    req.maxpri = 999
+    req.positions = 0
+    return CTR_SUB
 end
 
 # PORT: pl-read.c isOp
@@ -3605,8 +3700,7 @@ end
 # PORT: pl-read.c complex_term
 # DIVERGES: the segstack is a vector of frames; returns upstream's codes as an Int — 1 (true) or
 # 0 (false): no stack-overflow codes (no global stack);
-# no atom locks to release (`discard_pframe` drops the references). A blob or a quasi-quotation raises
-# `NotPortedError` (`start_pframe`): refused, R1's decision.
+# no atom locks to release (`discard_pframe`). A blob frame holds the members `blob_*`, which need no release.
 """
 Read a term up to a character of `stop` (`nothing`: up to the full stop) with priority at most
 `maxpri`, resolving its operators, and leave it on the term stack (pl-read.c); `positions` (0:
@@ -3766,7 +3860,9 @@ function complex_term(
         stack,
         pframe{T}(
             stop, positions, pin, copy_cterm_state(cstate), copy_op_entry(in_op), maxpri,
-            red_op, kind, after, red_side, 0, nothing, 0, 0, 0, 0, nothing, 0, 0, "", 0, 0
+            red_op, kind, after, red_side, 0, nothing, 0, 0, 0, nothing, 0, 0, 0, 0,
+            nothing, 0, 0, "", 0, 0,
+            0, 0, 0
         )
     )
     rc = start_pframe(stack[end], token, req, rd)
@@ -4147,6 +4243,71 @@ function read_compound_resume(
     return read_compound_arg(f, req, rd)
 end
 
+# <type>(Arg, ...) is read into a blob that has no foreign object behind it (pl-read.c): the arguments are
+# read as ordinary terms and discarded, what is kept is the source text, so that writing the result
+# reproduces the input. Parsing them locates the closing bracket (quotes, comments, nesting) and rejects
+# text a blob's write callback never produced.
+
+# PORT: pl-read.c read_blob_end
+# DIVERGES: no atom locks (`unlock`, `PL_unregister_atom`); the text is the buffer's bytes from the `<` up
+# to the position after the `)` (`rdhere - start`). With `blob(resolve)`, `newDeadBlob` asks `lookupLiveBlob` (src/pl-write.jl:
+# the live blob that writes as the text) first and makes a dead blob when it finds none.
+"Build the dead blob of the text read, replacing the arguments on the term stack (pl-read.c)."
+function read_blob_end(f::pframe{T}, token::token{T}, rd::read_data{T})::Int where {T}
+    name = f.blob_name
+    name === nothing && error("read/1: a blob without its type name")
+    ld = rd.ld
+    rd.term_stack.top = f.blob_argv0                # discard the arguments
+
+    t = alloc_term(rd)
+    b = rd._rb.base
+    len = rd.here - f.blob_start
+    text = b[(f.blob_start):(rd.here - 1)]
+    gd = rd.gd
+    w = newDeadBlob(
+        ld.atoms, _atom_word!(ld, name), text, len, rd.blobs === :resolve,
+        (tn, tx, l) -> lookupLiveBlob(gd, ld, tn, tx, l)
+    )
+    _setHandle!(t, _blob_term!(ld.atoms, ld.atom_symbols, T, w), rd)   # PL_put_atom(t, blob)
+
+    if f.pin != 0
+        return _unify_position!(ld, f.pin, :-, (f.blob_pos_start, token.end_), ()) ? 1 : 0
+    end
+    return 1
+end
+
+# PORT: pl-read.c read_blob_start
+# DIVERGES: no atom lock (`unlock`, `rd->locked`).
+"Start reading `<type>(…)` at its name: `<type>()` ends at once (pl-read.c)."
+function read_blob_start(
+    f::pframe{T}, token::token{T}, req::ct_request, rd::read_data{T}
+)::Int where {T}
+    f.blob_start = rd.blob_start
+    f.blob_name = _token_atom(token)
+    f.blob_pos_start = token.start
+    f.blob_argv0 = rd.term_stack.top
+
+    get_token(false, rd) === nothing && return 0    # gets '('
+    tk = get_token(false, rd)                       # first token
+    tk === nothing && return 0
+
+    if tk.type == TK_PUNCTUATION && tk.character == Int(')')
+        return read_blob_end(f, tk, rd)
+    end
+
+    rd._unget = true                                # unget_token()
+    return read_blob_arg(f, req)
+end
+
+# PORT: pl-read.c read_blob_resume
+"After a blob's argument: `)` ends the blob, `,` requests another (pl-read.c)."
+function read_blob_resume(f::pframe{T}, req::ct_request, rd::read_data{T})::Int where {T}
+    tk = get_token(false, rd)                       # `,' or `)'
+    tk === nothing && return 0
+    tk.character == Int(')') && return read_blob_end(f, tk, rd)
+    return read_blob_arg(f, req)
+end
+
 # PORT: pl-read.c is_key_token
 # DIVERGES: a token's atom is a field (`atom`), where upstream reads the value union; see `_key_atom`.
 "Can `token` be a dict key, or the `:` after it (pl-read.c): a name, a quoted name, a functor or dict name, or a punctuation character other than the paired brackets, `|` and `,`."
@@ -4332,6 +4493,289 @@ function read_dict_resume(f::pframe{T}, req::ct_request, rd::read_data{T})::Int 
     return read_dict_end(f, tk, rd)
 end
 
+# ── quasi-quotations (pl-read.c) ────────────────────────────────────────────────────────────────
+
+# ORIGINAL: the read data that are live, by the handle `'$quasi_quotation'(Handle, Start, Length)` carries.
+# Upstream hands Prolog the `ReadData` pointer (`PL_POINTER`) and `'$qq_open'/2` checks its `magic`; here the
+# handle is an integer, which `'$qq_open'/2` looks up. The entry is removed when the read ends
+# (`_qq_unregister!`), so a quotation kept after the read (the `quasi_quotations(QQ)` option) names no read
+# context: `existence_error(read_context, …)`.
+# (A module-level table, guarded by `_QQ_LOCK`: the read data's type is parametric in the term type, which no field of the
+# database or the engine's data can name, and `Any` is not allowed in src: test_type_discipline.jl.)
+const _QQ_LIVE = Dict{Int, read_data}()
+const _QQ_LOCK = ReentrantLock()
+const _QQ_NEXT = Ref(0)
+
+# ORIGINAL: give `rd` its handle (once).
+"The handle of the read data `rd` in `'\$quasi_quotation'/3`; made on the first call."
+function _qq_register!(rd::read_data)::Int
+    if rd.qq_id == 0
+        lock(_QQ_LOCK) do
+            _QQ_NEXT[] += 1
+            rd.qq_id = _QQ_NEXT[]
+            _QQ_LIVE[rd.qq_id] = rd
+        end
+    end
+    return rd.qq_id
+end
+
+# ORIGINAL: the read data of the term type `T` that the handle `h` names, if it is still live.
+"The live read data of term type `T` the handle `h` of `'\$quasi_quotation'/3` names, or `nothing` (see `_QQ_LIVE`)."
+function _qq_lookup(::Type{T}, h::Int)::Union{Nothing, read_data{T}} where {T}
+    rd = lock(() -> get(_QQ_LIVE, h, nothing), _QQ_LOCK)
+    rd isa read_data{T} && return rd
+    return nothing
+end
+
+# ORIGINAL: end the handle of `rd`, if it has one.
+"Forget the handle of the read data `rd` (see `_QQ_LIVE`)."
+function _qq_unregister!(rd::read_data)::Nothing
+    if rd.qq_id != 0
+        lock(() -> delete!(_QQ_LIVE, rd.qq_id), _QQ_LOCK)
+        rd.qq_id = 0
+    end
+    return nothing
+end
+
+# ORIGINAL: put the term-stack entry `entry` into term reference `t`, as `read_term` puts its result: a
+# variable still on the stack is placed in a cell first.
+"Make term reference `t` hold the term the term-stack entry `entry` holds (no pl-read.c counterpart: its entries are term references)."
+function _ts_put_term!(t::term_t, entry::Int, rd::read_data)::Nothing
+    ts = rd.term_stack
+    if ts.vars[entry] != TS_VALUE
+        _setHandle_w!(entry, _ts_link_word!(entry, rd), rd)
+    end
+    rd.ld.slots[t + 1] = ts.words[entry]
+    return nothing
+end
+
+# PORT: pl-read.c get_quasi_quotation
+# DIVERGES: the text starts at `rd.here` and `rd.here` moves behind the `|}`, where upstream passes `&rdhere`; the
+# handle `'$quasi_quotation'(Handle, Start, Length)` carries the read data's `qq_id` (`_QQ_LIVE`); with the option a length
+# that is negative (the text `{|S||}` ends in the `||`) is the empty text; the HANDLE branch
+# keeps -1, and `$qq_open/2` raises
+# `domain_error(not_less_than_zero, -1)` (row qh18 of test_quasi_quotation_swipl.jl).
+"""
+Unify `t` with the text of the quasi-quotation that starts at `rd.here` — up to the `|}` that ends it, which
+`rd.here` moves behind (pl-read.c): the list of its character codes with the `quasi_quotations` option, else
+`'\$quasi_quotation'(Handle, Start, Length)`. False, with `end_of_file_in_quasi_quotation`, if none ends it.
+"""
+function get_quasi_quotation(t::term_t, rd::read_data{T})::Bool where {T}
+    ld = rd.ld
+    b = rd._rb.base
+    start = rd.here
+    ein = rd.end_
+    i = start
+    while i <= ein
+        if _byte(b, i) == Int('}') && _byte(b, i - 1) == Int('|')
+            rd.here = i + 1                         # after }
+            bar = i - 1                             # before |
+
+            if rd.quasi_quotations != 0             # option; must return strings
+                bytes = bar > start ? b[start:(bar - 1)] : UInt8[]
+                txt = PL_chars_t(bytes, length(String(copy(bytes))), ENC_UTF8, false)
+                return PL_unify_text(ld, t, 0, txt, PL_CODE_LIST)
+            else
+                return _unify_position!(            # PL_FUNCTOR, FUNCTOR_dquasi_quotation3
+                    ld, t, Symbol("\$quasi_quotation"),
+                    (_qq_register!(rd), start - rd.base, bar - start), ()   # PL_POINTER, PL_INTPTR ×2
+                )
+            end
+        end
+        i += 1
+    end
+
+    return errorWarning("end_of_file_in_quasi_quotation", nothing, rd)
+end
+
+# PORT: pl-read.c is_quasi_quotation_syntax
+# DIVERGES: the culprit of the error term is exported (`export_cells`), where upstream's term holds the reference.
+"""
+Is the term `type` reference `type` holds the name of a quasi-quotation syntax (pl-read.c)? With the
+`quasi_quotations` option any callable term is; else the predicate `Name/4` visible in the term's module has
+the `quasi_quotation_syntax` attribute. False, with `unknown_quasi_quotation_syntax(Type, Module)` or
+`invalid_quasi_quotation_syntax(Type)` in `rd`, if not.
+"""
+function is_quasi_quotation_syntax(type::term_t, rd::read_data{T})::Bool where {T}
+    ld = rd.ld
+    gd = rd.gd
+    plain = PL_new_term_ref(ld)
+    ok, mi = PL_strip_module(gd, ld, type, rd.module_, plain)
+    ok || return false
+
+    na = PL_get_name_arity(ld, plain)
+    if na !== nothing
+        name = na[1]
+        if rd.quasi_quotations != 0
+            return true
+        else
+            m = gd.modules[mi]
+            proc = resolveProcedure(gd, name, 4, m)
+            (proc.definition.flags & P_QUASI_QUOTATION_SYNTAX) != 0 && return true
+
+            culprit = export_cells(ld, cell_export{T}(), -(type + 1))
+            ex = mk_expr(T, T[mk_sym(T, :unknown_quasi_quotation_syntax), culprit, m.atom])
+            return errorWarning("", ex, rd)
+        end
+    else
+        culprit = export_cells(ld, cell_export{T}(), -(type + 1))
+        ex = mk_expr(T, T[mk_sym(T, :invalid_quasi_quotation_syntax), culprit])
+        return errorWarning("", ex, rd)
+    end
+end
+
+# PORT: pl-read.c parse_quasi_quotations
+# DIVERGES: the exception `'$parse_quasi_quotations'/2` raises is read through `callProlog`'s `ex` reference.
+"""
+Close the list of quasi-quotations read and, without the `quasi_quotations` option, call
+`'\$parse_quasi_quotations'(List, Module)` in `system` (pl-read.c); with the option, unify the option's term
+with `[]` when no quotation was read. False if the call fails or raises: the exception is in `rd`.
+"""
+function parse_quasi_quotations(rd::read_data{T})::Bool where {T}
+    ld = rd.ld
+    gd = rd.gd
+    if rd.qq_tail != 0
+        PL_unify_nil(ld, rd.qq_tail) || return false
+
+        if rd.quasi_quotations == 0
+            av = PL_new_term_refs(ld, 2)
+            if av != 0
+                PL_put_term(ld, av, rd.qq)
+                PL_put_atom(ld, av + 1, gd.modules[rd.module_].atom)
+                PL_cons_functor_v(
+                    ld, av, _err_functor(ld, Symbol("\$parse_quasi_quotations"), 2), av
+                )
+                ex = Ref(0)
+                rc = callProlog(
+                    gd, ld, MODULE_system(gd).index, av, PL_Q_CATCH_EXCEPTION, ex
+                )
+                rc && return true
+                if ex[] != 0
+                    PL_put_term(ld, rd.exception, ex[])
+                    rd.has_exception = true
+                end
+            end
+            return false
+        else
+            return true
+        end
+    elseif rd.quasi_quotations != 0                 # user option, but no quotes
+        return PL_unify_nil(ld, rd.quasi_quotations)
+    else
+        return true
+    end
+end
+
+# PORT: pl-read.c read_qq_start
+# DIVERGES: `result` is a term reference holding a fresh variable, which the term stack's entry for the quotation holds
+# (upstream: the entry itself, a term reference, which `PL_unify(av+3, result)` binds); no atom locks.
+"""
+Start reading `{|Syntax||Quotation|}` at its `{|` token (pl-read.c): push the result's entry, make the list of
+quotations if this is the first, and request the `Syntax` up to the `||`. With positions,
+`quasi_quotation_position(From, To, SyntaxTerm, SyntaxPos, ContentPos)`.
+"""
+function read_qq_start(
+    f::pframe{T}, token::token{T}, req::ct_request, rd::read_data{T}
+)::Int where {T}
+    ld = rd.ld
+    result = PL_new_term_ref(ld)
+    result == 0 && return 0
+    c = allocGlobalCells!(ld, 1)                    # the result's variable is a global cell: the entry and `result`
+    ld.slots[result + 1] = makeRefG(c)              # share it (a variable in a local slot would be copied apart)
+    entry = alloc_term(rd)
+    _setHandle_w!(entry, makeRefG(c), rd)           # the result's entry is its variable
+
+    # prepare (if we are the first in term)
+    if rd.varnames == 0
+        rd.varnames = PL_new_term_ref(ld)
+    end
+    if rd.qq == 0
+        if rd.quasi_quotations != 0
+            rd.qq = rd.quasi_quotations
+        else
+            rd.qq = PL_new_term_ref(ld)
+            rd.qq == 0 && return 0
+        end
+
+        rd.qq_tail = PL_copy_term_ref(ld, rd.qq)
+        rd.qq_tail == 0 && return 0
+    end
+
+    # allocate for quasi_quotation/4
+    av = PL_new_term_refs(ld, 4)
+    av == 0 && return 0
+
+    if f.pin != 0
+        pv = PL_new_term_refs(ld, 3)
+        (
+            pv != 0 &&
+            _unify_position!(                       # PL_FUNCTOR, FUNCTOR_quasi_quotation_position5,
+                ld, f.pin, :quasi_quotation_position,   #   PL_INT64, token->start, PL_VARIABLE,
+                (token.start, _POS_VARIABLE),       #   PL_TERM, pv+0, pv+1, pv+2
+                (pv, pv + 1, pv + 2)
+            )
+        ) || return 0
+    else
+        pv = 0
+    end
+
+    f.qq_result = result
+    f.qq_av = av
+    f.qq_pv = pv
+    # push type
+    req.stop = "|"
+    req.maxpri = OP_MAXPRIORITY + 1
+    req.positions = pv != 0 ? pv + 1 : 0
+
+    return CTR_SUB
+end
+
+# PORT: pl-read.c read_qq_resume
+"""
+Continue `{|Syntax||Quotation|}` after its `Syntax` (pl-read.c): the `||`, the check of the syntax, the quotation's
+text, and the `quasi_quotation(Syntax, Text, VarNames, Result)` added to the list of the term's quotations.
+"""
+function read_qq_resume(f::pframe{T}, rd::read_data{T})::Int where {T}
+    ld = rd.ld
+    av = f.qq_av
+    pv = f.qq_pv
+
+    token = get_token(false, rd)                    # get the '|'
+    token === nothing && return 0
+    if token.type != TK_QQ_BAR
+        syntaxError("double_bar_expected", rd)
+        return 0
+    end
+
+    argv = term_av(-1, rd)
+    _ts_put_term!(av, argv, rd)                     # Arg 0: the type
+    truncate_term_stack(argv, rd)
+    is_quasi_quotation_syntax(av, rd) || return 0
+    # Arg 1: the content
+    get_quasi_quotation(av + 1, rd) || return 0
+
+    if pv != 0
+        qqend = rd.start_of_term.position.charno + ptr_to_pos(rd.here, rd)
+
+        PL_unify(ld, pv, av) || return 0
+        set_range_position(ld, f.pin, Int64(-1), Int64(qqend))
+        _unify_position!(                           # PL_FUNCTOR, FUNCTOR_minus2,
+            ld, pv + 2, :-, (token.end_, qqend - 2), ()     # end of the | token; end minus "|}"
+        ) || return 0
+    end
+
+    PL_put_term(ld, av + 2, rd.varnames)            # Arg 2: the var dictionary
+    PL_unify(ld, av + 3, f.qq_result) || return 0   # Arg 3: the result
+
+    PL_cons_functor_v(ld, av, _err_functor(ld, :quasi_quotation, 4), av) || return 0
+
+    t = PL_new_term_ref(ld)
+    (t != 0 && PL_unify_list(ld, rd.qq_tail, t, rd.qq_tail) && PL_unify(ld, t, av)) ||
+        return 0
+
+    return 1
+end
+
 # PORT: pl-read.c simple_term
 # DIVERGES: returns the result and the construct to read (`*kind`); no atom locks.
 """
@@ -4398,11 +4842,8 @@ function simple_term(
 end
 
 # PORT: pl-read.c start_pframe
-# DIVERGES: a blob (`<type>(…)`, read only with blob(dead) or blob(resolve): the dead blob needs an
-# atom object the kernel has not got, `read_blob_start`/`read_blob_end`: the blob step) or a
-# quasi-quotation (`{|Syntax||Quotation|}`) raises `NotPortedError`: refused, R1's decision (user,
-# 2026-10-07: an explicit error, never a misread). Where swipl raises a SYNTAX error inside one of
-# them, the kernel's refusal comes first. A dict (`Tag{…}`) is read as upstream reads it (`read_dict_start`).
+# DIVERGES: a blob (`<type>(…)`, `read_blob_start`), a dict (`Tag{…}`, `read_dict_start`) and a quasi-quotation
+# (`{|Syntax||Quotation|}`, `read_qq_start`) are read as upstream reads them.
 "Start reading the construct `f.kind` (pl-read.c): `CTR_SUB` for a subterm, 1 if complete, 0 on an error."
 function start_pframe(
     f::pframe{T}, token::token{T}, req::ct_request, rd::read_data{T}
@@ -4415,20 +4856,11 @@ function start_pframe(
     elseif k == PF_BRACKET
         return read_bracket_start(f, token, req, rd)
     elseif k == PF_BLOB
-        throw(
-            NotPortedError{Nothing}(
-                nothing, "read: a blob <type>(…)", "the blob step"
-            )
-        )
+        return read_blob_start(f, token, req, rd)
     elseif k == PF_DICT
         return read_dict_start(f, token, req, rd)
     elseif k == PF_QQ
-        throw(
-            NotPortedError{Nothing}(
-                nothing, "read: a quasi-quotation {|Syntax||Quotation|}",
-                "none: quasi-quotations are refused (R1's decision)"
-            )
-        )
+        return read_qq_start(f, token, req, rd)
     end
     @assert false "start_pframe: no construct"
     return 0
@@ -4446,8 +4878,12 @@ function resume_pframe(f::pframe{T}, req::ct_request, rd::read_data{T})::Int whe
         return read_list_resume_tail(f, rd)
     elseif k == PF_BRACKET
         return read_bracket_resume(f, rd)
+    elseif k == PF_BLOB
+        return read_blob_resume(f, req, rd)
     elseif k == PF_DICT
         return read_dict_resume(f, req, rd)
+    elseif k == PF_QQ
+        return read_qq_resume(f, rd)
     end
     @assert false "resume_pframe: a construct that was refused at its start"
     return 0
@@ -4539,8 +4975,8 @@ function instantiate_template(
 end
 
 # PORT: pl-read.c read_term
-# DIVERGES: no quasi-quotations to parse (`parse_quasi_quotations`: one is refused before it is
-# collected); no overflow codes (`raiseStackOverflow`). `cycles(true)` builds the cyclic term from
+# DIVERGES: no overflow codes (`raiseStackOverflow`); the handle of the read data (`_qq_register!`) ends
+# with the read. `cycles(true)` builds the cyclic term from
 # `@(Template, Substitutions)` (`instantiate_template`) since group F (D-0123); until then the
 # option was accepted and did nothing (R1e decision 4a).
 """
@@ -4594,6 +5030,8 @@ function read_term(term::term_t, rd::read_data{T})::Bool where {T}
         rc = bind_variable_names(rd)
         rc || @goto out
     end
+    rc = parse_quasi_quotations(rd)
+    rc || @goto out
     if rd.variables != 0
         rc = bind_variables(rd)
         rc || @goto out
@@ -4606,6 +5044,7 @@ function read_term(term::term_t, rd::read_data{T})::Bool where {T}
     rc = true
 
     @label out
+    _qq_unregister!(rd)
     PL_close_foreign_frame(ld, fid)
     return rc
 end
@@ -4693,10 +5132,34 @@ function atom_is_named_var(name::AbstractVector{UInt8})::Int       # see warn_si
 end
 
 # PORT: pl-read.c is_singleton
-# DIVERGES: no quasi-quotation scan (a quasi-quotation is refused before it is collected).
-"Is `var` a singleton (or multiton) of the kind `type` asks (pl-read.c)?"
+"""
+Is `var` a singleton (or multiton) of the kind `type` asks (pl-read.c)? A quasi-quotation may have put the
+variable into its result: the list of quotations is scanned, and a variable found in one counts as used again.
+"""
 function is_singleton(var::variable, type::Int, rd::read_data)::Bool
     name = view(var.name, 1:(var.namelen))
+    if var.times == 1
+        if (type == IS_SINGLETON && warn_singleton(name)) ||
+            type == LIST_SINGLETONS ||
+            (type == IS_MULTITON && warn_multiton(name))
+            if rd.qq != 0
+                ld = rd.ld
+                tail = PL_copy_term_ref(ld, rd.qq)
+                head = PL_new_term_ref(ld)
+                result = PL_new_term_ref(ld)
+
+                # FIXME (upstream): PL_var_occurs_in() may raise an exception
+                while PL_get_list(ld, tail, head, tail)
+                    if _PL_get_arg(ld, 4, head, result) &&
+                        PL_var_occurs_in(ld, var.variable, result)
+                        var.times += 1              # avoid a second scan
+                        break
+                    end
+                end
+            end
+        end
+    end
+
     if type == IS_SINGLETON
         return var.times == 1 && warn_singleton(name)
     elseif type == LIST_SINGLETONS
@@ -4806,6 +5269,27 @@ function set_module_read_data(rd::read_data{T}, m::Int)::Nothing where {T}
     rd.module_ = m
     rd.flags = rd.gd.modules[m].flags
     rd.var_prefix = rd.gd.modules[m].var_prefix     # _PL_rd->module->var_prefix
+    return nothing
+end
+
+# PORT: pl-read.c need_unlock
+# DIVERGES: `a` is the atom or `nothing` (upstream's 0, which `read_term` and `read_clause` pass to clear the lock).
+"Record that the atom `a` is locked until `unlock` (pl-read.c); `nothing` records none."
+function need_unlock(a::Union{Nothing, T}, rd::read_data{T})::Nothing where {T}
+    rd.locked = a
+    return nothing
+end
+
+# PORT: pl-read.c unlock as unlock_atom
+# DIVERGES: renamed (`unlock` is Base's, used by the kernel's locks); the local data is the one `rd` holds;
+# `PL_unregister_atom` is the kernel's refusal (no atom GC), so a lock that is released raises it after `locked`
+# is cleared, as upstream clears it first.
+"Release the lock on `a` when it is the locked atom (pl-read.c)."
+function unlock_atom(a::T, rd::read_data{T})::Nothing where {T}
+    if rd.locked === a
+        rd.locked = nothing
+        PL_unregister_atom(rd.ld, a)
+    end
     return nothing
 end
 
@@ -5036,7 +5520,7 @@ function atom_to_term(
         bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
         bufsize = Ref(0)
 
-        wstream = Sopenmem(bufp, bufsize, "w")
+        wstream = Sopenmem(ld, bufp, bufsize, "w")
         wstream === nothing && error("atom_to_term: Sopenmem")
         wstream.encoding = ENC_UTF8
         wrval = PL_write_term(gd, ld, wstream, term, 1200, PL_WRT_QUOTED)
@@ -5056,7 +5540,7 @@ function atom_to_term(
 
     txt = PL_get_text(ld, atom, CVT_ALL | CVT_EXCEPTION)
     txt === nothing && return false
-    stream = Sopen_text(txt, "r")
+    stream = Sopen_text(ld, txt, "r")
     stream === nothing && error("atom_to_term: Sopen_text")
 
     rd = init_read_data(gd, ld, stream)
@@ -5131,9 +5615,9 @@ const read_term_options = (
 
 # PORT: pl-read.c atom_to_blob_mode_ex
 # DIVERGES: stores the mode in `rd.blobs` (a Symbol), where upstream writes the enum through a pointer.
-# `dead` and `resolve` make the tokeniser claim `<type>(…)`, which is then REFUSED (`start_pframe`):
-# the kernel has no blob object to build (upstream `read_blob_end`: `newDeadBlob`, `lookupLiveBlob`).
-# Owner: the blob step.
+# `dead` and `resolve` make the tokeniser claim `<type>(…)`, which `read_blob_end` reads as a dead blob; with
+# `resolve` upstream first looks for a live blob that writes as the text (`lookupLiveBlob`): the kernel makes a
+# dead blob also then. Owner: BLOB-READ-2 (the live blobs: stream, clause reference).
 """
 Validate the atom `a` as `blob(Mode)` and store the mode in `rd` (pl-read.c); `domain_error(blob, a)`
 and `false` for another atom.
@@ -5156,10 +5640,9 @@ function atom_to_blob_mode_ex(
 end
 
 # PORT: pl-read.c read_term_from_stream
-# DIVERGES: the options the kernel cannot honour are REFUSED (`NotPortedError`) where upstream
-# honours them: `quasi_quotations` (none are read); `unicode_atoms` is honoured since ENC1 (the NFC normaliser
-# is Julia's, `ensure_unicode_normalize_hook` installs it); `blob(dead|resolve)` is
-# accepted but `<type>(…)` is then refused when read (`atom_to_blob_mode_ex`; owner: the blob step);
+# DIVERGES: `blob(dead|resolve)` is accepted, `<type>(…)` is then read as a dead blob (`read_blob_end`; `resolve` finds
+# no live blob, owner BLOB-READ-2). `unicode_atoms` is honoured since ENC1 (the NFC normaliser is Julia's,
+# `ensure_unicode_normalize_hook` installs it), `quasi_quotations` since QQREAD.
 # `term_position` and `subterm_positions` are honoured since LB1, `comments` and `var_prefix` since RD2a.
 # The module is the kernel's table's; a syntax error is reported through `printMessage` (`reportReadError`); the retry on a
 # `dec10` error re-reads from the same stream, as upstream. `free_read_data` is called on the retry and on the way out.
@@ -5193,13 +5676,7 @@ function read_term_from_stream(
     opt_unicode_atoms = vals[16]
     opt_blobs = vals[17]
 
-    qq != 0 && throw(                               # (the culprit leaves the engine: exported once)
-        NotPortedError{T}(
-            export_cells(ld, cell_export{T}(), -(qq + 1)),
-            "read_term's quasi_quotations option",
-            "none: quasi-quotations are refused (R1's decision)"
-        )
-    )
+    rd.quasi_quotations = qq                        # _PL_rd->quasi_quotations = qq
     opt_blobs !== nothing && !atom_to_blob_mode_ex(ld, rd, opt_blobs::T) && return false
 
     if mname !== nothing
@@ -5269,9 +5746,8 @@ end
 
 # PORT: pl-read.c checkASCII
 # DIVERGES: the message is printed through `printMessage` with the term `non_ascii(Name, Type)`, the name a
-# text of ISO Latin-1 characters (`PL_NCHARS`) and the type an atom (`PL_CHARS`). No reader branch calls it yet:
-# upstream calls it from `get_token` under `styleCheck & CHARSET_CHECK`, and the tokeniser here has no such style
-# check (pl-read.c:3865 and 3926 are left for the piece that adds the style flag).
+# text of ISO Latin-1 characters (`PL_NCHARS`) and the type an atom (`PL_CHARS`). `name` and `len` are one byte vector (the
+# reader passes a view of its buffer).
 """
 Is every byte of `name` below 128 (pl-read.c `checkASCII`)? If one is not, print the warning `non_ascii(Name, Type)`
 and return what printing returned.
@@ -5322,7 +5798,7 @@ function PL_put_term_from_chars(
         clearNumber(n)
     end
 
-    stream = Sopen_string(UInt8[view(s, 1:len);], len, "r")
+    stream = Sopen_string(ld, UInt8[view(s, 1:len);], len, "r")
     stream === nothing && return false
     enc = (flags & (REP_UTF8 | REP_MB)) != 0 ? ENC_UTF8 : ENC_ISO_LATIN_1
     stream.encoding = enc
@@ -5360,7 +5836,7 @@ function PL_wchars_to_term(ld::PL_local_data{T}, s::String, t::term_t)::Bool whe
     gd = _query_gd(ld)
     bytes = Vector{UInt8}(codeunits(s))
     text = PL_chars_t(bytes, length(s), ENC_UTF8, false)
-    stream = Sopen_text(text, "r")
+    stream = Sopen_text(ld, text, "r")
     stream === nothing && return false
     oldsrc = ld.read_source
     rd = init_read_data(gd, ld, stream)
@@ -5388,7 +5864,7 @@ function pl_read_term_from_atom3_va(
     txt === nothing && return FFALSE
 
     oldsrc = ld.read_source
-    stream = Sopen_text(txt, "r")
+    stream = Sopen_text(ld, txt, "r")
     rc = if stream !== nothing
         r = read_term_from_stream(gd, ld, stream, A2, A3)
         Sclose(stream)
@@ -5447,6 +5923,78 @@ function pl_is_named_var1_va(
     name = PL_get_atom_ex(ld, PL__t0)
     name === nothing && return FFALSE
     return atom_is_named_var(codeunits(sym_text(name))) == 1 ? FTRUE : FFALSE
+end
+
+# ── char conversion (pl-read.c CHAR-CONVERSION) ────────────────────────────────────────────────────
+
+# PORT: pl-read.c initCharConversion
+# DIVERGES: upstream fills the C static `char_table[257]` (`char_conversion_table = &char_table[1]`, so that index -1, EOF,
+# is a slot too); here the table is the vector `GD->char_conversion_table` that `setupProlog` hands to the database's
+# constructor (module-level mutable state is refused, tools/lint_globals.jl), filled and returned. The conversion of
+# character `c` (-1 ..= 255) is in slot `c + 2`.
+"Fill the 257-slot char-conversion `table` with the identity for the characters -1 .. 255 and return it (pl-read.c)."
+function initCharConversion(table::Vector{Int})::Vector{Int}
+    for i in -1:255
+        table[i + 2] = i
+    end
+    return table
+end
+
+# PORT: pl-read.c pl_char_conversion
+# (pl-ext.c:120, `FRG("char_conversion", 2, pl_char_conversion, ISO)`)
+# DIVERGES: the table has 256 entries and a code above 255 is accepted and ignored here: the
+# reader (pl-read.c `getchr__`: `c < 0 || c >= 256` returns `c` unchanged) never consults it.
+"`char_conversion(+In, +Out)` (pl-read.c): set the conversion of character `In` to `Out`."
+function pl_char_conversion(
+    ld::PL_local_data{T}, t_in::term_t, t_out::term_t
+)::foreign_t where {T}
+    cin = PL_get_char(ld, t_in, false)
+    cin === nothing && return FFALSE
+    cout = PL_get_char(ld, t_out, false)
+    cout === nothing && return FFALSE
+
+    if 0 <= cin <= 255
+        _query_gd(ld).char_conversion_table[cin + 2] = cout
+    end
+    return FTRUE
+end
+
+# PORT: pl-read.c pl_current_char_conversion
+# (pl-ext.c:121, `FRG("current_char_conversion", 2, pl_current_char_conversion, NDET|ISO)`; the context is the next
+# character to try, `ForeignRedoInt(ctx+1)`)
+# DIVERGES: an `In` above 255, outside the table, answers itself; see `pl_char_conversion`.
+"`current_char_conversion(?In, ?Out)` (pl-read.c): `Out` is the conversion of `In`; enumerates the characters 0 .. 255 when `In` is unbound."
+function pl_current_char_conversion(
+    ld::PL_local_data{T}, t_in::term_t, t_out::term_t, h::control_t{T}
+)::foreign_t where {T}
+    table = _query_gd(ld).char_conversion_table
+    ctl = PL_foreign_control(h)
+    ctx = 0
+    if ctl == FRG_FIRST_CALL
+        if !PL_is_variable(ld, t_in)
+            cin = PL_get_char(ld, t_in, false)
+            cin === nothing && return FFALSE
+            conv = 0 <= cin <= 255 ? table[cin + 2] : cin
+            return PL_unify_char(ld, t_out, conv, :char) ? FTRUE : FFALSE
+        end
+    elseif ctl == FRG_REDO
+        ctx = PL_foreign_context(h)                         # (int)ForeignContextInt(h)
+    else                                                    # FRG_CUTTED
+        return FTRUE
+    end
+
+    fid = PL_open_foreign_frame(ld)
+    fid == 0 && return FFALSE
+
+    while ctx < 256
+        if PL_unify_char(ld, t_in, ctx, :char) &&
+            PL_unify_char(ld, t_out, table[ctx + 2], :char)
+            return PL_retry(ctx + 1)                        # ForeignRedoInt(ctx+1)
+        end
+        PL_rewind_foreign_frame(ld, fid)
+        ctx += 1
+    end
+    return FFALSE
 end
 
 # PORT: pl-read.c pl_raw_read2
@@ -5521,7 +6069,7 @@ end
 "`read(-Term)` (pl-read.c): `read/2` on the current input."
 pl_read(ld::PL_local_data{T}, term::term_t) where {T} = pl_read2(ld, 0, term)
 
-# PORT: pl-read.c code_class as pl_code_class2_va
+# PORT: pl-read.c $code_class as pl_code_class2_va
 # (PRED_IMPL("$code_class", 2, code_class, 0)) — pl-read.c:7422-7457
 # DIVERGES: upstream's `if ( !VALID_CODE_POINT(code) ) PL_error(NULL, 0, NULL, ERR_TYPE, ATOM_character, A1);` discards the
 # result and goes on; `PL_get_char_ex` has already refused an invalid code point (`type_error(character_code, _)`), so the
@@ -5560,12 +6108,76 @@ function pl_code_class2_va(
     return rc ? FTRUE : FFALSE
 end
 
+# PORT: pl-read.c $qq_open as pl_qq_open2_va
+# (PRED_IMPL("$qq_open", 2, qq_open, 0); 18168e62 src/pl-read.c:2446)
+# DIVERGES: the first argument of `'$quasi_quotation'(Handle, Start, Length)` is the integer handle of the read data
+# (`_QQ_LIVE`), not a pointer, so a handle that names no read data (a quotation kept after its read) is
+# `existence_error(read_context, A1)`; the stream reads a COPY of the
+# bytes (Julia's GC owns them; `Sopenmem` mode `"rF"` as `open_string/2`).
+"""
+`\$qq_open(+QQRange, -Stream)` (pl-read.c): open the text of a quasi-quotation, `QQRange` a term
+`'\$quasi_quotation'(Handle, Start, Length)`, as a UTF-8 stream whose position is that of the text in the source.
+"""
+function pl_qq_open2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+    gd = _query_gd(ld)
+
+    if PL_is_functor(ld, A1, mk_sym(T, Symbol("\$quasi_quotation")), 3)
+        arg = PL_new_term_ref(ld)
+
+        if _PL_get_arg(ld, 1, A1, arg)
+            ptr = PL_get_pointer_ex(ld, arg)
+            ptr === nothing && return FFALSE
+            _PL_get_arg(ld, 2, A1, arg)
+            start = PL_get_size_ex(ld, arg)
+            start === nothing && return FFALSE
+            _PL_get_arg(ld, 3, A1, arg)
+            len = PL_get_size_ex(ld, arg)
+            len === nothing && return FFALSE
+
+            rd = _qq_lookup(T, ptr)
+            if rd !== nothing && rd.magic == RD_MAGIC
+                s_start = rd.base + start           # char *s_start = (char*)rdbase+start
+                b = rd._rb.base
+                bufp = Ref{Union{Nothing, Vector{UInt8}}}(b[s_start:(s_start + len - 1)])
+                s = Sopenmem(ld, bufp, Ref(len), "rF")
+                if s !== nothing
+                    s.encoding = ENC_UTF8
+                    pos = ptr_to_location(s_start, rd)
+                    pos.file === nothing || setFileNameStream(gd, s, pos.file)
+                    if pos.position.lineno > 0
+                        s.position = s.posbuf
+                        s.posbuf.byteno = pos.position.byteno
+                        s.posbuf.charno = pos.position.charno
+                        s.posbuf.lineno = pos.position.lineno
+                        s.posbuf.linepos = pos.position.linepos
+                        s.posbuf.esc_state = pos.position.esc_state
+                    end
+
+                    PL_unify_stream(ld, A2, s) && return FTRUE
+                    Sclose(s)
+                    return FFALSE
+                end
+            else
+                PL_error(ld, ERR_EXISTENCE, mk_sym(T, :read_context), A1)
+            end
+        end
+    else
+        PL_error(ld, ERR_TYPE, mk_sym(T, :read_context), A1)
+    end
+
+    return FFALSE
+end
+
 # PORT: pl-read.c BeginPredDefs as PL_predicates_from_read
 # DIVERGES: the entries of the predicates the kernel has ported, in upstream's order
 # (read:7443-7456 at cbf4e189); read_clause/3 since LB1; read_term/3,2 and `$is_named_var/1` since RD1; `$code_class/2` since LEFTROWS3.
 # `read/1,2` and `$raw_read/1,2` are pl-ext.c's FRG entries (`foreigns`, src/pl-ext.jl; pl-ext.c:116-118, 175).
-# LEFT TO A LATER STEP, in the audit's hands (RD1 handoff): `$qq_open/2` (the kernel's reader refuses quasi-quotations),
-# char_conversion/2 and current_char_conversion/2 (pl-read.c:552-620; the table is state).
+# LEFT TO A LATER STEP, in the audit's hands (RD1 handoff): none of this list is open since QQREAD (`\$qq_open/2`).
+# `char_conversion/2` and `current_char_conversion/2` are pl-ext.c's FRG entries too (`foreigns`, pl-ext.c:120-121); since
+# READ2 their table is `GD->char_conversion_table`. The reader does not apply it yet (`read_data` has no table field).
 "pl-read.c's registration table (`BeginPredDefs(read)`): the ported entries."
 const PL_predicates_from_read = (
     PL_extension("read_term", 3, pl_read_term3_va, PL_FA_ISO | PL_FA_VARARGS),
@@ -5576,5 +6188,6 @@ const PL_predicates_from_read = (
     PL_extension("term_to_atom", 2, pl_term_to_atom2_va, PL_FA_VARARGS),
     PL_extension("term_string", 2, pl_term_string2_va, PL_FA_VARARGS),
     PL_extension("\$code_class", 2, pl_code_class2_va, PL_FA_VARARGS),
-    PL_extension("\$is_named_var", 1, pl_is_named_var1_va, PL_FA_VARARGS)
+    PL_extension("\$is_named_var", 1, pl_is_named_var1_va, PL_FA_VARARGS),
+    PL_extension("\$qq_open", 2, pl_qq_open2_va, PL_FA_VARARGS)
 )

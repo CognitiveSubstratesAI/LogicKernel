@@ -15,10 +15,11 @@
 # enumerate is `scanVisibleOperators!`'s buffer, their `FRG_*` iteration `current_op_ndet`, its state a
 # record of the local data's pool (`ld.op_enums`, src/pl-incl.jl `op_enum`).
 #
-# NOT PORTED: the thread-local table (no threads); `newOperatorTable`, `copyOperatorSymbol` and `freeOperatorSymbol` (they
-# make a hash table whose symbol hooks copy and free the `operator` record and register its atom: a module's operators are a
-# `Dict` field of its record (src/pl-incl.jl `module_t`), made with the module, and the record is a tuple, so the atom
-# reference counts and the heap are Julia's garbage collector's; `initOperators!` fills the system module's, `newOperatorTable(128)`); `acquireModule`'s and `releaseModule`'s reference count
+# no-port-yet: the thread-local table (no threads); a module's operators are a
+# `Dict` field of its record (src/pl-incl.jl `module_t`), made with the module (a `const` field), so `initOperators!` fills the system module's, which upstream makes with
+# `newOperatorTable(128)`; `newOperatorTable` below makes such a table but is not what the module's field is made with;
+# `copyOperatorSymbol` and `freeOperatorSymbol` are written below as the symbol hooks of such a table (nothing calls them: the record is a tuple, so the atom
+# reference counts and the heap are Julia's garbage collector's); `acquireModule`'s and `releaseModule`'s reference count
 # of a temporary module (`current_op/3` over a Pengine's module: no temporary modules).
 
 # PORT: pl-op.c OP_INHERIT
@@ -27,6 +28,30 @@ const OP_INHERIT = 0x00
 
 "An operator record: its key atom, `type[3]` and `priority[3]` (pl-op.c `struct _operator`)."
 const _operator{T} = Tuple{T, NTuple{3, UInt8}, NTuple{3, Int16}}
+
+# ── the operator table's symbol hooks (pl-op.c:92-111) ─────────────────────────────────────────────
+# PORT: pl-op.c copyOperatorSymbol
+# DIVERGES: the record is an immutable tuple and the heap is Julia's: the `allocHeapOrHalt` is a new tuple with the same fields,
+# `PL_register_atom` is left out (no atom GC: the key atom is the first field of the record); the new record is returned
+# where upstream stores it through `*value`.
+"A copy of the operator record `op` of the atom `name` (pl-op.c `copyOperatorSymbol`, the table's `copy_symbol` hook)."
+function copyOperatorSymbol(name::T, op::_operator{T})::_operator{T} where {T}
+    return (op[1], (op[2][1], op[2][2], op[2][3]), (op[3][1], op[3][2], op[3][3]))   # *o2 = *op
+end
+
+# PORT: pl-op.c freeOperatorSymbol
+# DIVERGES: `PL_unregister_atom` and `freeHeap` are left out (no atom GC, Julia's memory): nothing is released.
+"Free the operator record `op` of the atom `name` (pl-op.c `freeOperatorSymbol`, the table's `free_symbol` hook): nothing to release."
+(freeOperatorSymbol(name::T, op::_operator{T})::Nothing) where {T} = nothing
+
+# PORT: pl-op.c newOperatorTable
+# DIVERGES: a `Dict` keyed by the atom's key, sized by `sizehint!`, without the `copy_symbol` and `free_symbol` hooks (see the file header).
+"An empty operator table with room for `size` entries (pl-op.c `newOperatorTable`)."
+function newOperatorTable(::Type{T}, size::Int)::Dict{UInt64, _operator{T}} where {T}
+    t = Dict{UInt64, _operator{T}}()                    # TableWP t = newHTableWP(size)
+    sizehint!(t, size)
+    return t
+end
 
 # ── defining operators (pl-op.c) ────────────────────────────────────────────────────────────────
 # PORT: pl-op.c defOperator as defOperator!

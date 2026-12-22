@@ -1,6 +1,6 @@
 # ORIGINAL: THR-A3's mutant list — no swipl-devel counterpart.
 # tools/mutants/THR-A3.py — the mutation battery of THR-A3 and THR-A4 (src/pl-thread.jl: is_alive, threadName, unify_thread_status,
-# the thread_*_property functions, set_system_thread_id/system_thread_id, tprop_list, _thread_get_prop_def, _tpenc/_tpdec, advance_state,
+# the thread_*_property functions, set_system_thread_id/system_thread_id, tprop_list, get_prop_def, _tpenc/_tpdec, advance_state,
 # thread_property/2 and is_thread/1), run ONCE, in CI (.github/workflows/mutation.yml; locally: tools/mutate.sh run).
 # Format: tools/mutate_drive.py's (as THREAD-EXIT.py): `id`, `file`, `old` (must occur EXACTLY once), `new`, optional `equivalent`
 # and `targets`. Killed by test/core_lang/test_thr_a3_class_a_swipl.jl (rows r01-r15, named in each id).
@@ -11,7 +11,7 @@
 # Every `old` was counted exactly once in src/pl-thread.jl at wip/thra3 before this file was written (a text count, no Julia run):
 # RE-FIT any that `tools/warm.sh fmt` rewraps (mutate_drive.py refuses a string that does not occur exactly once).
 # NOT LISTED (with its reason):
-#   * `_os_gettid`'s libc call, `_thread_prop_call`'s fall-through to `thread_class_property` for fn 11: a broken call or a table the
+#   * `gettid`'s system call, `_thread_prop_call`'s fall-through to `thread_class_property` for fn 11: a broken call or a table the
 #     tprop_list rows (M32-M34) already judge.
 #   * the `PL_unify_bool_ex` error arms: the library function's subject (mutated by its own list).
 #   * `unify_thread_status`'s lock arguments of the EXITED/EXCEPTION arms: the lock is a no-op for one task (r04 judges the engine arm).
@@ -26,6 +26,12 @@ TARGETS_ALL = TARGETS_A3 + [
     "test/core_lang/test_thr_t7_class_a_swipl.jl",
 ]
 TARGETS = TARGETS_ALL
+# get_prop_def (A3-M35..M37) is shared by thread, queue, mutex and locale properties (D-0238)
+TARGETS_PROP = TARGETS_A3 + [
+    "test/core_lang/test_thr_t7_class_a_swipl.jl",
+    "test/core_lang/test_thr_t13_class_a_swipl.jl",
+    "test/core_text/test_locale_swipl.jl",
+]
 T = "src/pl-thread.jl"
 MUTANTS = [
     dict(id="A3-M1 is_alive: CREATED is not alive (KILL r01, r03)",
@@ -130,12 +136,12 @@ MUTANTS = [
          new="                                                    #"),
     dict(id="A3-M26 set_system_thread_id: the OS thread id is not recorded (KILL r09; t2, t3 read has_tid)",
          file=T, targets=TARGETS_ALL,
-         old="    info.tid = _os_gettid()                         #",
+         old="    info.tid = Int(gettid())                        #",
          new="    info.tid = 0                                    #"),
     dict(id="A3-M27 set_system_thread_id: has_tid is not set (KILL r09; t2 :78, t3)",
          file=T, targets=TARGETS_ALL,
-         old="    info.has_tid = true\n    info.tid = _os_gettid()",
-         new="    info.tid = _os_gettid()"),
+         old="    info.has_tid = true\n    info.tid = Int(gettid())",
+         new="    info.tid = Int(gettid())"),
     dict(id="A3-M28 system_thread_id(info): answers the Prolog id (KILL r09)",
          file=T, targets=TARGETS_A3,
          old="system_thread_id(info::PL_thread_info)::Int = info.tid\n",
@@ -168,18 +174,18 @@ MUTANTS = [
          file=T, targets=TARGETS_A3,
          old="    fn == 10 && return thread_size_property(ld, info, arg)\n",
          new="    fn == 10 && return false\n"),
-    dict(id="A3-M35 _thread_get_prop_def: any arity is a property (KILL r10 id(_,_), r14)",
-         file=T, targets=TARGETS_A3,
-         old="        if arity == 1\n            for i in 1:length(tprop_list)",
-         new="        if arity >= 1\n            for i in 1:length(tprop_list)"),
-    dict(id="A3-M36 _thread_get_prop_def: an unknown property is a type error (KILL r10, r14)",
-         file=T, targets=TARGETS_A3,
-         old="        PL_error(ld, ERR_DOMAIN, mk_sym(T, :thread_property), t)",
-         new="        PL_error(ld, ERR_TYPE, mk_sym(T, :thread_property), t)"),
-    dict(id="A3-M37 _thread_get_prop_def: a non-callable property is a domain error (KILL r10, r14)",
-         file=T, targets=TARGETS_A3,
-         old="    PL_error(ld, ERR_TYPE, mk_sym(T, :thread_property), t)\n    return (-1, 0)\nend",
-         new="    PL_error(ld, ERR_DOMAIN, mk_sym(T, :thread_property), t)\n    return (-1, 0)\nend"),
+    dict(id="A3-M35 get_prop_def: any arity is a property (KILL r10 id(_,_), r14)",
+         file=T, targets=TARGETS_PROP,
+         old="        if arity == 1\n            for i in 1:length(plist)",
+         new="        if arity >= 1\n            for i in 1:length(plist)"),
+    dict(id="A3-M36 get_prop_def: an unknown property is a type error (KILL r10, r14)",
+         file=T, targets=TARGETS_PROP,
+         old="        PL_error(ld, ERR_DOMAIN, mk_sym(T, expected), t)",
+         new="        PL_error(ld, ERR_TYPE, mk_sym(T, expected), t)"),
+    dict(id="A3-M37 get_prop_def: a non-callable property is a domain error (KILL r10, r14)",
+         file=T, targets=TARGETS_PROP,
+         old="    PL_error(ld, ERR_TYPE, mk_sym(T, expected), t)\n    return (-1, 0)\nend",
+         new="    PL_error(ld, ERR_DOMAIN, mk_sym(T, expected), t)\n    return (-1, 0)\nend"),
     dict(id="A3-M38 _tpenc: the enumerate-properties bit is dropped (KILL r11 round trip)",
          file=T, targets=TARGETS_A3,
          old="(((tid * 2 + et) * 2 + ep) * 16) + p",

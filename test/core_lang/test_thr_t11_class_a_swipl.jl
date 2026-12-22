@@ -172,7 +172,7 @@ end
     gd, ld = _gd_ld()
     @test LK.INFERENCE_SAFEPOINT_MASK == 0x3fff
     # the arm itself: a pending signal whose ALERT_SIGNAL bit was lost gets it back; nothing pending changes nothing
-    LK.raiseGcSignal!(ld, LK.SIG_THREAD_SIGNAL)
+    LK.raiseSignal(ld, LK.SIG_THREAD_SIGNAL)
     ld.alerted = Int32(0)
     LK.inference_safepoint(ld)
     @test (ld.alerted & LK.ALERT_SIGNAL) != 0

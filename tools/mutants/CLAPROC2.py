@@ -47,6 +47,6 @@ MUTANTS = [
          new="len = UInt(nul === nothing ? length(s) : nul - 1)"),
     dict(id="CLAPROC2-S9 set_max_len looks for a space instead of the NUL (KILL `strlen's length`, helpTrace's four widths)",
          file=P, targets=TARGETS,
-         old="nul = findfirst(==(0x00), bytes)",
-         new="nul = findfirst(==(0x20), bytes)"),
+         old="bytes = codeunits(s)\n    nul = findfirst(==(0x00), bytes)",
+         new="bytes = codeunits(s)\n    nul = findfirst(==(0x20), bytes)"),
 ]

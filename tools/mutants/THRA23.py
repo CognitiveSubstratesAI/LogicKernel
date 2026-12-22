@@ -81,7 +81,7 @@ _ROWS = [
     ("save_thread: the pointer is in decimal (KILL r04)",
      "string(ref.serial; base=16), \")\"\n        )", "string(ref.serial; base=10), \")\"\n        )"),
     ("load_thread: the atom's text differs (KILL r04)",
-     "Symbol(\"<saved-thread-handle>\")", "Symbol(\"<saved-handle>\")"),
+     "codeunits(\"<saved-thread-handle>\")", "codeunits(\"<saved-handle>\")"),
     # ---- gc_thread / release_thread_handle (r05, r06) ----
     ("gc_thread: the halt test is inverted (KILL r05)",
      "if gd.halt_cleaning == CLN_NORMAL               # otherwise we are terminating",

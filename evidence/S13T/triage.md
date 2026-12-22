@@ -6,7 +6,7 @@ Rule: main's version is the base; blocks the S13 commit adds and main lacks are 
 | old sha | subject | files | decision |
 |---|---|---|---|
 | a92da1df7 | TEST: test_qlfb.jl rows for nine class-B pl-qlf.c functions | test/core_lang/test_qlfb.jl (src/pl-qlf.jl auto) | kept-as-is main's file: this commit cut the S04 testsets (2073 lines out); the nine rows main already has by the same title, the qlfSaveFileName body is the same; the S13 side only re-formatted 3 blocks and dropped _R_PAYLOAD |
-| 78f25a8b5 | TEST: test_qlfb.jl read-side rows | test/core_lang/test_qlfb.jl | kept-as-is main's file: every testset title already on main, bodies the same up to Blue formatting (4 blocks) |
+| 78f25a8b5 | TEST: test_qlfb.jl read-side rows | test/core_lang/test_qlfb.jl | kept-as-is main's file: every testset title already on main, contents the same up to Blue formatting (4 blocks) |
 | 98e6b651a | ADDED: tools/mutants/QLFB.py 63 mutants | tools/mutants/QLFB.py | main's rows kept; 2 rows took the S13 edit (QLFB-W2 id wording, QLFB-T3 old/new anchor) where main had not edited them; no row added or dropped |
 | 13d20d285 | ADDED: pl-fli.c PL_put_uint64 (wip/int-g2 hunk), manifest, a QLFB test, four mutant rows | test_qlfb.jl, QLFB.py | kept-as-is main's (all titles and ids present on main, 4 blocks Blue-format only) |
 | 5b0f2b166 | TEST: path translation, source index, $qlf_sources rows | test_qlfb.jl | kept-as-is main's: main's two testsets are supersets (the nmsg message-count rows the S13 side lacks) |

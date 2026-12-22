@@ -93,7 +93,7 @@ end
 # ORIGINAL: the `needsRelocation(&mark.trailtop); alien_into_relocation_chain(&mark.trailtop, STG_TRAIL,
 # STG_LOCAL)` of `mark_foreign_frame` and `early_reset_choicepoint` (pl-gc.c:1695, :2370), left to the sweep
 # by G1-3 (`# G1-5:` comments) and by G1-5 to G1-4: ONE pass over the marks after `tag_trail` and before
-# `compact_trail`. It cannot run inside the mark phase (the trail is untagged until `tag_trail`, and bits 5-6
+# `compact_trail`. It cannot run inside the mark phase (the trail is untagged until `tag_trail`, and bits 6-7
 # of an untagged entry are its position). Each field holds the plain entry COUNT: `alien_into_relocation_chain`
 # chains the entry at index count + 1 itself. `mark_foreign_frame` already counted `needs_relocation` for the
 # foreign frames, so only the choicepoints are counted here. The choicepoints are walked in place, as
@@ -172,6 +172,8 @@ function gc_tombstone_boxes!(ld::PL_local_data{T})::Int where {T}
         p == 0 && continue
         if !is_marked(ld.gstack[p])
             ld.vbox[i] = 0
+            ld.gblob -= ld.vblob[i]             # its blob's cells are garbage with its box
+            ld.vblob[i] = 0
             n += 1
         end
     end
@@ -185,6 +187,7 @@ function gc_truncate_vtable!(ld::PL_local_data{T})::Nothing where {T}
     while !isempty(ld.vbox) && (ld.vbox[end] == 0 || ld.vbox[end] > ld.gTop)
         pop!(ld.vbox)
         pop!(ld.vtable)
+        ld.gblob -= pop!(ld.vblob)
     end
     return nothing
 end
@@ -210,6 +213,10 @@ function downskip_combine_garbage(
     cur = current - 1
     while cur >= 1
         w = ld.gstack[cur]
+        # DIVERGES (TAG1): af9e2e7e stops at `isMarkedOrIndHdr(*current)` (pl-gc.c:3105, 3552), a MARK or FIRST bit or the header of an indirect
+        # (STG_LOCAL with the indirect tags). The kernel's stacks hold no indirect header (a value is a word of the side table, docs/tag1_design.md
+        # section 4, item 6), so the test is the two bits; `isMarkedOrIndHdr` itself is pinned in test_words.jl and has no kernel reader.
+        # The walk is over one thread's global stack during its own collection.
         if (w & (MARK_MASK | FIRST_MASK)) != 0
             is_marked(w) && return make_gc_hole(ld, cur + 1, top_gc)
             update_relocation_chain(ld, sw, cur, dest)          # is_first

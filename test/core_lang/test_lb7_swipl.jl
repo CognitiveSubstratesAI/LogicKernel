@@ -452,9 +452,11 @@ end
     @test !occursin("%s", LK.usage_text())
     @test occursin("%s", LK.USAGE_TEXT)                       # the template is not the text: the comparison above can fail
     @test count(==('\n'), LK.usage_text()) == count(==('\n'), _LB7_USAGE_PINNED) >= 30
-    @test length(LK.PL_predicates_from_init) == 1
+    @test length(LK.PL_predicates_from_init) == 2         # `$usage/0` and `$run_state/1`, in BeginPredDefs(init)'s order (INIT2)
     ext = LK.PL_predicates_from_init[1]
     @test ext.predicate_name == "\$usage" && ext.arity == 0
+    ext = LK.PL_predicates_from_init[2]
+    @test ext.predicate_name == "\$run_state" && ext.arity == 1
 end
 
 # version, arch (pl-init.c:1783-1795, 1827-1832; CLBINIT): the text `--version` and `--arch` write to `user_output`. The kernel writes through the
@@ -1158,4 +1160,595 @@ end
     t2 = LK.PL_new_term_ref(ld)
     @test LK.PL_put_atom(ld, t2, LK.mk_sym(T, :normal))
     @test LK.pl_run_state1_va(ld, t2, 1, ctx) == LK.FTRUE
+end
+
+# ----- INIT2: the class-A helpers of pl-init.c (opt_append, setStringP, cleanupOptListP, cleanupPaths, initDefaults, loadStateOptions,
+# emacs_module_init, setupGNUEmacsInferiorMode). They are static C functions swipl cannot be asked; the expected values are read from the
+# C source (src/pl-init.c at the pin 18168e62, lines in the comment of each testset). UNRUN when written: the gate decides. -----
+
+# pl-init.c:945-966 cleanupPaths: every string of the options and the home is NULL, the three lists are empty
+@testset "cleanupPaths!" begin
+    gd = LK.PL_global_data{_LB7}()
+    o = gd.options
+    gd.defaults_home = "/h"
+    o.systemInitFile = "sif"
+    o.config = "keep"                                      # not touched by cleanupPaths
+    push!(o.scriptFiles, "s.pl")
+    push!(o.goals, "g")
+    push!(o.search_paths, "p=/x")
+    push!(o.defines, "d=1")                                # not touched either
+    # both sides non-empty before: the defaults hold strings
+    @test o.compileOut == "a.out" && o.topLevel == "default" && o.saveclass == "none"
+    @test o.on_error == "print" && o.on_warning == "print"
+    @test LK.cleanupPaths!(gd) === nothing
+    @test gd.defaults_home === nothing && o.systemInitFile === nothing
+    @test o.compileOut === nothing && o.topLevel === nothing && o.initFile === nothing
+    @test o.saveclass === nothing && o.on_error === nothing && o.on_warning === nothing
+    @test isempty(o.scriptFiles) && isempty(o.goals) && isempty(o.search_paths)
+    @test o.config == "keep" && o.defines == ["d=1"]
+end
+
+# pl-init.c:969-1005 initDefaults
+@testset "initDefaults!" begin
+    gd = LK.PL_global_data{_LB7}()
+    ld = LK.PL_local_data{_LB7}(gd)
+    gd.initialised = true
+    gd.bootsession = true
+    ld.IO_initialised = true                                 # `initIO` sets it already; explicit, so that `!ld.IO_initialised` below is no vacuous test
+    @test ld.IO_initialised
+    LK.clearPrologFlagMask!(ld, LK.PLFLAG_DEBUGINFO)
+    LK.clearPrologFlagMask!(ld, LK.PLFLAG_GCTHREAD)
+    LK.clearPrologFlagMask!(ld, LK.PLFLAG_TTY_CONTROL)
+    # the flag `tty_control` exists in the booted database: the mask bit is left as it is
+    @test LK.current_prolog_flag(gd, "tty_control") !== nothing
+    sd = LK.initDefaults!(gd, ld)
+    @test !gd.initialised && !gd.bootsession && !ld.IO_initialised
+    @test LK.truePrologFlag(ld, LK.PLFLAG_DEBUGINFO) &&
+        LK.truePrologFlag(ld, LK.PLFLAG_GCTHREAD)
+    @test !LK.truePrologFlag(ld, LK.PLFLAG_TTY_CONTROL)
+    @test sd.arch == LK.PLARCH == string(Sys.ARCH, "-", lowercase(string(Sys.KERNEL)))
+    @test sd.stack_limit == 1 << 30 && sd.table_space == 1 << 30 &&
+        sd.shared_table_space == 1 << 30
+    @test sd.goal === nothing && sd.toplevel == "default" && !sd.notty
+    # the same values `initDefaultOptions!` takes as its defaults
+    o = LK.initDefaultOptions!(LK.pl_options_t())
+    @test o.stackLimit == sd.stack_limit && o.topLevel == sd.toplevel
+    # the arch is also the value of the flag `arch`
+    f = LK.current_prolog_flag(gd, "arch")
+    @test f !== nothing && sym_text(f.a) == sd.arch
+end
+
+# pl-init.c:1055-1068 loadStateOptions (getVarFromStream's lines applied through set_pl_option)
+@testset "loadStateOptions" begin
+    gd = LK.PL_global_data{_LB7}()
+    ld = LK.PL_local_data{_LB7}(gd)
+    bytes = Vector{UInt8}("toplevel=foo\ngoal=hello\n")
+    s = LK.Sopen_string(bytes, length(bytes), "r")
+    @test s isa LK.IOSTREAM
+    @test LK.loadStateOptions(gd, ld, s)
+    LK.Sclose(s)
+    @test gd.options.topLevel == "foo"
+    @test gd.options.goals == ["hello"]                   # `goal` is `goals` (the HACK of set_pl_option)
+    # no `=` at all: nothing read, the answer is false and the options are unaltered
+    bytes = Vector{UInt8}("no equals sign here")
+    s = LK.Sopen_string(bytes, length(bytes), "r")
+    @test !LK.loadStateOptions(gd, ld, s)
+    LK.Sclose(s)
+    @test gd.options.topLevel == "foo"
+end
+
+# pl-init.c:818-830 emacs_module_init, :838-862 setupGNUEmacsInferiorMode
+@testset "emacs_module_init, setupGNUEmacsInferiorMode" begin
+    @test LK.emacs_module_init(C_NULL) == 0
+    # The flag `tty_control` of the booted database is false already (and setting it true raises `NotPortedError`), so its value cannot show whether the
+    # function set it; its mask bit can: it starts set here, and `PL_set_prolog_flag(.., "tty_control", false)` clears it (fourth column).
+    function emacs_flag(env::Vector{Pair{String, Union{Nothing, String}}})
+        gd = LK.PL_global_data{_LB7}()
+        ld = LK.PL_local_data{_LB7}(gd)
+        LK.setPrologFlagMask!(ld, LK.PLFLAG_TTY_CONTROL)
+        withenv(env...) do
+            val = LK.setupGNUEmacsInferiorMode(gd, ld)
+            f = LK.current_prolog_flag(gd, "emacs_inferior_process")
+            f === nothing && return (val, "no flag", "", false)
+            tty = LK.current_prolog_flag(gd, "tty_control")
+            return (
+                val, sym_text(f.a), sym_text(tty.a),
+                LK.truePrologFlag(ld, LK.PLFLAG_TTY_CONTROL)
+            )
+        end
+    end
+    none = Pair{String, Union{Nothing, String}}[
+        "EMACS" => nothing, "INSIDE_EMACS" => nothing, "INFERIOR" => nothing
+    ]
+    @test emacs_flag(none) == (false, "false", "false", true)
+    @test emacs_flag(
+        Pair{String, Union{Nothing, String}}[
+            "EMACS" => "t", "INSIDE_EMACS" => nothing, "INFERIOR" => nothing
+        ]
+    ) == (true, "true", "false", false)
+    @test emacs_flag(
+        Pair{String, Union{Nothing, String}}[
+            "EMACS" => "", "INSIDE_EMACS" => "29.1,comint", "INFERIOR" => nothing
+        ]
+    ) == (true, "true", "false", false)
+    # EMACS present but empty does not count, `INFERIOR` counts only as `yes`
+    @test emacs_flag(
+        Pair{String, Union{Nothing, String}}[
+            "EMACS" => "", "INSIDE_EMACS" => "", "INFERIOR" => "no"
+        ]
+    ) == (false, "false", "false", true)
+    @test emacs_flag(
+        Pair{String, Union{Nothing, String}}[
+            "EMACS" => nothing, "INSIDE_EMACS" => nothing, "INFERIOR" => "yes"
+        ]
+    ) == (true, "true", "false", false)
+end
+
+# pl-init.c:1778-1795 version, :1826-1832 arch: the text goes to the engine's user_output (DIVERGES: Soutput); captured on a memory stream.
+# Expected values from the source: the kernel's PLVERSION is 10.1.20 (the pin's `swipl --version` says 10.1.20-1-g18168e62 with a git
+# describe suffix this build does not add; PLVERSION_TAG is "" in the pin's build). The architecture is the flag `arch`'s.
+@testset "version, arch" begin
+    gd = LK.PL_global_data{_LB7}()
+    ld = LK.PL_local_data{_LB7}(gd)
+    function captured(f)
+        bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
+        sizep = Ref(0)
+        s = LK.Sopenmem(bufp, sizep, "w")
+        old = ld.IO_streams[LK.SNO_USER_OUTPUT + 1]
+        ld.IO_streams[LK.SNO_USER_OUTPUT + 1] = s
+        try
+            @test f(ld)
+        finally
+            ld.IO_streams[LK.SNO_USER_OUTPUT + 1] = old
+        end
+        LK.Sclose(s)
+        b = bufp[]
+        return (b === nothing || sizep[] == 0) ? "" : String(b[1:sizep[]])
+    end
+    v = captured(LK.version)
+    @test v == "SWI-Prolog version 10.1.20 for " * LK.PLARCH * "\n"
+    @test LK.PLVERSION == 100120 && LK.PLVERSION_TAG == ""
+    @test captured(LK.arch) == LK.PLARCH * "\n"
+    f = LK.current_prolog_flag(gd, "arch")
+    @test f !== nothing && sym_text(f.a) * "\n" == captured(LK.arch)   # both sides non-empty
+    @test !isempty(captured(LK.arch))
+end
+
+# pl-init.c:368-390 warn_bad_home: "%s%s: %s\n" with the reason of the BAD_HOME_* code ("?" for any other)
+@testset "warn_bad_home" begin
+    gd = LK.PL_global_data{_LB7}()
+    ld = LK.PL_local_data{_LB7}(gd)
+    rows = [
+        (LK.BAD_HOME_NO_ABI, "no ABI file"), (LK.BAD_HOME_BAD_ABI, "invalid ABI file"),
+        (LK.BAD_HOME_ABI_MISMATCH, "ABI mismatch"),
+        (LK.BAD_HOME_NO_DIR, "no such directory"),
+        (0, "?"), (7, "?")
+    ]
+    for (code, why) in rows
+        n0 = length(ld.messages)
+        @test LK.warn_bad_home(ld, "pre: ", "/d", code) === nothing
+        @test length(ld.messages) == n0 + 1
+        sev, a = ld.messages[end]
+        @test sev === :error && sym_text(a) == "pre: /d: " * why * "\n"
+    end
+end
+
+# pl-init.c:1858-1906 halt_function, register_halt, PL_on_halt, PL_exit_hook, run_on_halt (INIT3): a foreign `halt_function` is a C function pointer
+# (`@cfunction` of a global Julia function, `int (*)(int, void *)`); the `void *` argument is a small integer's pointer value (never dereferenced), so
+# the log needs no GC.@preserve. Each function appends (name, status, argument) to `_LB7_HF_SEEN` and answers its own code.
+const _LB7_HF_SEEN = Tuple{Symbol, Int, UInt}[]
+function _lb7_hf_first(st::Cint, arg::Ptr{Cvoid})::Cint
+    push!(_LB7_HF_SEEN, (:first, Int(st), UInt(arg)))
+    return Cint(0)
+end
+function _lb7_hf_second(st::Cint, arg::Ptr{Cvoid})::Cint
+    push!(_LB7_HF_SEEN, (:second, Int(st), UInt(arg)))
+    return Cint(3)
+end
+function _lb7_hf_third(st::Cint, arg::Ptr{Cvoid})::Cint
+    push!(_LB7_HF_SEEN, (:third, Int(st), UInt(arg)))
+    return Cint(0)
+end
+_lb7_vp(n::Integer) = Ptr{Cvoid}(UInt(n))
+
+@testset "register_halt, PL_on_halt, PL_exit_hook" begin
+    gd = LK.PL_global_data{_LB7}()
+    empty!(_LB7_HF_SEEN)
+    @test isempty(gd.os_on_halt_list) && isempty(gd.os_exit_hooks)       # GD->os.on_halt_list == NULL, exit_hooks == NULL
+    f1 = @cfunction(_lb7_hf_first, Cint, (Cint, Ptr{Cvoid}))
+    f2 = @cfunction(_lb7_hf_second, Cint, (Cint, Ptr{Cvoid}))
+    f3 = @cfunction(_lb7_hf_third, Cint, (Cint, Ptr{Cvoid}))
+    @test f1 != f2 && f2 != f3 && f1 != C_NULL
+    # a plain list: the newest registration is the head (h->next = *where; *where = h)
+    v = LK.OnHalt[]
+    @test LK.register_halt(v, f1, _lb7_vp(10)) === nothing
+    @test v == [LK.OnHalt(f1, _lb7_vp(10))]
+    LK.register_halt(v, f2, _lb7_vp(20))
+    @test v == [LK.OnHalt(f2, _lb7_vp(20)), LK.OnHalt(f1, _lb7_vp(10))]
+    @test v[1].function_ == f2 && v[1].argument == _lb7_vp(20)
+    # PL_on_halt registers on the halt list only, PL_exit_hook on the exit hooks only
+    @test LK.PL_on_halt(gd, f1, _lb7_vp(10)) === nothing
+    @test length(gd.os_on_halt_list) == 1 && isempty(gd.os_exit_hooks)
+    LK.PL_on_halt(gd, f2, _lb7_vp(20))
+    @test gd.os_on_halt_list == [LK.OnHalt(f2, _lb7_vp(20)), LK.OnHalt(f1, _lb7_vp(10))]
+    @test isempty(gd.os_exit_hooks)
+    @test LK.PL_exit_hook(gd, f3, _lb7_vp(30)) === nothing
+    @test gd.os_exit_hooks == [LK.OnHalt(f3, _lb7_vp(30))]
+    @test length(gd.os_on_halt_list) == 2                                 # untouched by the exit hook
+    LK.PL_exit_hook(gd, f1, _lb7_vp(40))
+    @test gd.os_exit_hooks == [LK.OnHalt(f1, _lb7_vp(40)), LK.OnHalt(f3, _lb7_vp(30))]
+    @test isempty(_LB7_HF_SEEN)                                           # registering runs nothing
+end
+
+# pl-init.c:1889-1906 run_on_halt: the list is emptied, the functions run in list order with (status, argument), a non-zero answer is reported
+@testset "run_on_halt!" begin
+    gd = LK.PL_global_data{_LB7}()
+    ld = LK.PL_local_data{_LB7}(gd)
+    f1 = @cfunction(_lb7_hf_first, Cint, (Cint, Ptr{Cvoid}))
+    f2 = @cfunction(_lb7_hf_second, Cint, (Cint, Ptr{Cvoid}))
+    f3 = @cfunction(_lb7_hf_third, Cint, (Cint, Ptr{Cvoid}))
+    empty!(_LB7_HF_SEEN)
+    hs = [
+        LK.OnHalt(f1, _lb7_vp(10)), LK.OnHalt(f2, _lb7_vp(20)),
+        LK.OnHalt(f3, _lb7_vp(30))
+    ]
+    n0 = length(ld.messages)
+    @test LK.run_on_halt!(ld, hs, 5)
+    @test isempty(hs)                                        # *handlers = NULL
+    @test _LB7_HF_SEEN == [(:first, 5, 10), (:second, 5, 20), (:third, 5, 30)]
+    @test length(ld.messages) == n0 + 1                      # only the one returning 3 is reported
+    sev, a = ld.messages[end]
+    @test sev === :error &&
+        sym_text(a) ==
+          "Foreign halt function 0x" * string(UInt(f2); base=16) * " returned 3\n"
+    # a status above 16 bits and the PL_CLEANUP_* flags pass as the C int they are
+    empty!(_LB7_HF_SEEN)
+    hs = [LK.OnHalt(f1, _lb7_vp(7))]
+    @test LK.run_on_halt!(ld, hs, 7 | LK.PL_CLEANUP_NO_RECLAIM_MEMORY)
+    @test _LB7_HF_SEEN == [(:first, 7 | LK.PL_CLEANUP_NO_RECLAIM_MEMORY, 7)]
+    @test length(ld.messages) == n0 + 1                      # a zero answer is not reported
+    empty = LK.OnHalt[]
+    @test LK.run_on_halt!(ld, empty, 0)                      # an empty list: true
+    @test isempty(empty)
+end
+
+# pl-init.c:1920-1990 PL_cleanup runs `run_on_halt(&GD->os.on_halt_list, rval)` after the Prolog hooks, and pl-fli.c:5347-5367 haltProlog runs
+# `run_on_halt(&GD->os.exit_hooks, status)` last, in CLN_ATEXIT; with the halt seam off (as test/core_lang/test_halt_swipl.jl) nothing ends the process.
+@testset "PL_cleanup and haltProlog run the foreign hook lists" begin
+    gd = LK.PL_global_data{_LB7}()
+    gd.halt_exit = false
+    ld = LK.PL_local_data{_LB7}(gd)
+    f1 = @cfunction(_lb7_hf_first, Cint, (Cint, Ptr{Cvoid}))
+    f2 = @cfunction(_lb7_hf_second, Cint, (Cint, Ptr{Cvoid}))
+    f3 = @cfunction(_lb7_hf_third, Cint, (Cint, Ptr{Cvoid}))
+    empty!(_LB7_HF_SEEN)
+    LK.PL_on_halt(gd, f1, _lb7_vp(10))
+    LK.PL_on_halt(gd, f2, _lb7_vp(20))
+    LK.PL_exit_hook(gd, f3, _lb7_vp(30))
+    # a clean-up that runs already (RECURSIVE) leaves both lists alone
+    gd.halt_cleaning = LK.CLN_PROLOG
+    @test LK.PL_cleanup(gd, ld, 7) == LK.PL_CLEANUP_RECURSIVE
+    @test isempty(_LB7_HF_SEEN) && length(gd.os_on_halt_list) == 2 &&
+        length(gd.os_exit_hooks) == 1
+    # haltProlog of a refused (RECURSIVE) clean-up answers false and runs no hook of either list (pl-fli.c:5356-5358)
+    @test !LK.haltProlog(gd, ld, 7)
+    @test isempty(_LB7_HF_SEEN) && length(gd.os_on_halt_list) == 2 &&
+        length(gd.os_exit_hooks) == 1
+    @test gd.halt_cleaning == LK.CLN_PROLOG                    # untouched: not CLN_ATEXIT
+    gd.halt_cleaning = LK.CLN_NORMAL
+    n0 = length(ld.messages)
+    @test LK.PL_cleanup(gd, ld, 7 | LK.PL_CLEANUP_NO_CANCEL) == LK.PL_CLEANUP_SUCCESS
+    @test _LB7_HF_SEEN == [(:second, 7, 20), (:first, 7, 10)]  # list order: the newest first; the status without the flags
+    @test isempty(gd.os_on_halt_list)
+    @test length(gd.os_exit_hooks) == 1                       # PL_cleanup does not run the exit hooks
+    @test length(ld.messages) == n0 + 1                       # the answer 3 of f2
+    @test gd.halt_cleaning == LK.CLN_DATA && gd.halt_cancelled == 0
+    # haltProlog: the clean-up first (the halt list is empty now), then the exit hooks in CLN_ATEXIT with the status and its flags
+    gd.halt_cleaning = LK.CLN_NORMAL
+    empty!(_LB7_HF_SEEN)
+    @test LK.haltProlog(gd, ld, 7)
+    @test _LB7_HF_SEEN == [(:third, 7 | LK.PL_CLEANUP_NO_RECLAIM_MEMORY, 30)]
+    @test isempty(gd.os_exit_hooks) && gd.halt_cleaning == LK.CLN_ATEXIT
+    # PL_halt through the seam: the hooks run once, the process "ends" with the status
+    gd.halt_cleaning = LK.CLN_NORMAL
+    empty!(_LB7_HF_SEEN)
+    LK.PL_on_halt(gd, f1, _lb7_vp(11))
+    LK.PL_exit_hook(gd, f3, _lb7_vp(31))
+    empty!(gd.halt_exited)
+    @test !LK.PL_halt(gd, ld, 4)
+    @test _LB7_HF_SEEN ==
+        [(:first, 4, 11), (:third, 4 | LK.PL_CLEANUP_NO_RECLAIM_MEMORY, 31)]
+    @test gd.halt_exited == [4]
+    @test gd.halt_cleaning == LK.CLN_NORMAL
+end
+
+# pl-init.c:2218-2239 abort_sig, set_cleanup_timeout: the immediate process end is the halt seam with status 128+6; the timer is a task
+@testset "abort_sig, set_cleanup_timeout" begin
+    gd = LK.PL_global_data{_LB7}()
+    gd.halt_exit = false                                     # the seam records instead of ending the process
+    empty!(gd.halt_exited)
+    @test LK.abort_sig(gd, 14) === nothing
+    @test gd.halt_exited == [134]
+    @test LK.set_cleanup_timeout(gd, 0) === nothing          # setitimer with a zero value disarms
+    @test gd.halt_exited == [134]
+    t = LK.set_cleanup_timeout(gd, 1)
+    @test t isa Task
+    wait(t)
+    @test gd.halt_exited == [134, 134]
+end
+
+# pl-init.c:2417-2440 `$run_state/1`: normal, cleanup_prolog, cleanup_foreign; the later stages fail (assert(0) is compiled out)
+@testset "\$run_state/1" begin
+    gd = LK.PL_global_data{_LB7}()
+    ld = LK.PL_local_data{_LB7}(gd)
+    ctx = LK.foreign_context{_LB7}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    fid = LK.PL_open_foreign_frame(ld)
+    t = LK.PL_new_term_refs(ld, 1)
+    for (c, name) in [
+        (LK.CLN_NORMAL, "normal"), (LK.CLN_PROLOG, "cleanup_prolog"),
+        (LK.CLN_FOREIGN, "cleanup_foreign")
+    ]
+        gd.halt_cleaning = c
+        LK.PL_put_variable(ld, t)
+        @test LK.pl_run_state1_va(ld, t, 1, ctx) == LK.FTRUE
+        a = LK.PL_get_atom(ld, t)
+        @test a !== nothing && sym_text(a) == name
+    end
+    for c in (LK.CLN_IO, LK.CLN_SHARED, LK.CLN_DATA)
+        gd.halt_cleaning = c
+        LK.PL_put_variable(ld, t)
+        @test LK.pl_run_state1_va(ld, t, 1, ctx) == LK.FFALSE
+    end
+    gd.halt_cleaning = LK.CLN_NORMAL
+    LK.PL_close_foreign_frame(ld, fid)
+end
+
+# pl-init.c:411-433 findHomeFromEnvironment, :439-501 findHomeFromExecutable, :515 findHomeFromFramework, :551-579 findRelHome (UNRUN when written)
+@testset "the home search: environment, executable, relative, framework" begin
+    # environment: SWI_HOME_DIR first, then SWIPL (pl-init.h:143-144)
+    @test (LK.PLHOMEVAR_1, LK.PLHOMEVAR_2, LK.PLHOMEFILE) ==
+        ("SWI_HOME_DIR", "SWIPL", "swipl.home")
+    both = Pair{String, Union{Nothing, String}}[
+        "SWI_HOME_DIR" => "/x/home", "SWIPL" => "/y/home"
+    ]
+    only2 = Pair{String, Union{Nothing, String}}[
+        "SWI_HOME_DIR" => nothing, "SWIPL" => "/y/home"
+    ]
+    neither = Pair{String, Union{Nothing, String}}[
+        "SWI_HOME_DIR" => nothing, "SWIPL" => nothing
+    ]
+    @test withenv(() -> LK.findHomeFromEnvironment(), both...) == "/x/home"
+    @test withenv(() -> LK.findHomeFromEnvironment(), only2...) == "/y/home"
+    @test withenv(() -> LK.findHomeFromEnvironment(), neither...) === nothing
+    @test LK.findHomeFromFramework() === nothing
+
+    gd = LK.PL_global_data{_LB7}()
+    ld = LK.PL_local_data{_LB7}(gd)
+    # relative: dirname(symbols)/PLRELHOME made absolute (cmake/Params.cmake:24-28: ".." for the default layout)
+    @test LK.PLRELHOME == ".."
+    @test LK.findRelHome(ld, nothing, LK.PLRELHOME) === nothing
+    @test LK.findRelHome(ld, "/a/b/swipl", LK.PLRELHOME) == "/a"
+    @test LK.findRelHome(ld, "/a/b/swipl", "../lib/x") == "/a/lib/x"
+    long = "/" * "d"^LK.PATH_MAX * "/swipl"
+    @test_throws ErrorException LK.findRelHome(ld, long, LK.PLRELHOME)   # fatalError: too long
+
+    # executable: <dir>/swipl.home two directories above the executable, its first line, absolute or relative to <dir>
+    @test LK.setFileNameCaseHandlingName(ld, "case_sensitive")   # the name of a temporary directory has capitals: no lower-casing by `canonicalisePath`
+    mktempdir() do root
+        mkpath(joinpath(root, "bin"))
+        exe = joinpath(root, "bin", "swipl")
+        write(exe, "")
+        @test LK.findHomeFromExecutable(ld, nothing) === nothing
+        @test LK.findHomeFromExecutable(ld, exe) === nothing          # no swipl.home yet
+        write(joinpath(root, "swipl.home"), "lib/swipl  \n")           # relative; trailing blanks are cut
+        want = LK.AbsoluteFile(ld, joinpath(root, "lib", "swipl"))
+        @test want !== nothing && endswith(want, "/lib/swipl")
+        @test LK.findHomeFromExecutable(ld, exe) == want
+        write(joinpath(root, "swipl.home"), "/opt/some/home\n")        # absolute
+        @test LK.findHomeFromExecutable(ld, exe) == "/opt/some/home"
+        write(joinpath(root, "swipl.home"), "")                        # an empty file: no line, no answer
+        @test LK.findHomeFromExecutable(ld, exe) === nothing
+    end
+end
+
+# ----- INIT2b: the error family of pl-init.c, fatalNoResources, setEarlyDefines (pl-init.c:712-723, :242-252, :2111-2340; pl-prologflag.c:641-658).
+# Expected values: the C source at the pin (the static functions and the fatal-error reports cannot be asked from swipl; the report ends the process, so
+# each case runs with the halt seam off, `gd.halt_exit = false`, and the statuses the seam was called with are read from `gd.halt_exited`). UNRUN when written. -----
+
+"Run `f(ld)` with the engine's `user_error` (and `user_input`, so that neither is a terminal) on memory streams; the text written to `user_error`."
+function _lb7_err(f, ld)
+    bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
+    sizep = Ref(0)
+    s = LK.Sopenmem(bufp, sizep, "w")
+    stand_in = LK.Sopenmem(Ref{Union{Nothing, Vector{UInt8}}}(nothing), Ref(0), "w")
+    old_err = ld.IO_streams[LK.SNO_USER_ERROR + 1]
+    old_in = ld.IO_streams[LK.SNO_USER_INPUT + 1]
+    ld.IO_streams[LK.SNO_USER_ERROR + 1] = s
+    ld.IO_streams[LK.SNO_USER_INPUT + 1] = stand_in
+    try
+        f(ld)
+    finally
+        ld.IO_streams[LK.SNO_USER_ERROR + 1] = old_err
+        ld.IO_streams[LK.SNO_USER_INPUT + 1] = old_in
+    end
+    LK.Sclose(s)
+    LK.Sclose(stand_in)
+    b = bufp[]
+    return (b === nothing || sizep[] == 0) ? "" : String(b[1:sizep[]])
+end
+
+# pl-prologflag.c:641-658: the three names set the two mask bits as listed, any other name answers false and alters nothing
+@testset "setFileNameCaseHandlingName" begin
+    gd = LK.PL_global_data{_LB7}()
+    ld = LK.PL_local_data{_LB7}(gd)
+    bits() = (
+        LK.truePrologFlag(ld, LK.PLFLAG_FILE_CASE),
+        LK.truePrologFlag(ld, LK.PLFLAG_FILE_CASE_PRESERVING)
+    )
+    @test LK.setFileNameCaseHandlingName(ld, "case_sensitive")
+    @test bits() == (true, true)
+    @test LK.setFileNameCaseHandlingName(ld, "case_insensitive")
+    @test bits() == (false, false)
+    @test LK.setFileNameCaseHandlingName(ld, "case_preserving")
+    @test bits() == (false, true)
+    # each name from a state that differs in both bits: insensitive (false, false), then sensitive sets both, then preserving clears FILE_CASE only
+    @test LK.setFileNameCaseHandlingName(ld, "case_insensitive")
+    @test bits() == (false, false)
+    @test LK.setFileNameCaseHandlingName(ld, "case_sensitive")
+    @test bits() == (true, true)
+    @test LK.setFileNameCaseHandlingName(ld, "case_preserving")
+    @test bits() == (false, true)
+    @test !LK.setFileNameCaseHandlingName(ld, "case_other")
+    @test !LK.setFileNameCaseHandlingName(ld, "")
+    @test bits() == (false, true)                            # unaltered by the refused names
+end
+
+# pl-init.c:242-252 setEarlyDefines: -Dfile_name_case_handling=V is applied; a value the setter refuses is a fatal error "Invalid value for -D<name>: <value>"
+@testset "setEarlyDefines" begin
+    gd = LK.PL_global_data{_LB7}()
+    gd.halt_exit = false
+    empty!(gd.halt_exited)
+    ld = LK.PL_local_data{_LB7}(gd)
+    out = _lb7_err(ld) do ld
+        @test LK.setEarlyDefines(
+            gd, ld, ["-Dfile_name_case_handling=case_sensitive"]
+        ) === nothing
+    end
+    @test out == "" && isempty(gd.halt_exited)
+    @test LK.truePrologFlag(ld, LK.PLFLAG_FILE_CASE)
+    out = _lb7_err(ld) do ld
+        # the two-argument form
+        LK.setEarlyDefines(
+            gd, ld, ["-D", "file_name_case_handling=case_insensitive", "x.pl"]
+        )
+    end
+    @test out == "" && !LK.truePrologFlag(ld, LK.PLFLAG_FILE_CASE)
+    out = _lb7_err(ld) do ld
+        LK.setEarlyDefines(gd, ld, ["-Dother=1", "-Dfile_name_case_handling=bogus"])
+    end
+    @test occursin("\n\tInvalid value for -Dfile_name_case_handling: bogus]\n", out)
+    @test startswith(out, "[FATAL ERROR: at ")
+    @test gd.halt_exited == [134]                            # PL_abort_process, the seam recorded it
+    gd2 = LK.PL_global_data{_LB7}()
+    gd2.halt_exit = false
+    ld2 = LK.PL_local_data{_LB7}(gd2)
+    out = _lb7_err(ld2) do ld
+        LK.setEarlyDefines(gd2, ld, ["-Dother=1"])           # no early define named: nothing happens
+    end
+    @test out == "" && isempty(gd2.halt_exited)
+end
+
+# pl-init.c:2305-2340 vfatalError: "[FATAL ERROR: at <ctime>\n\t<msg>]\n", then the process ends (status 134 through the seam); a nested call ends it at once, writes nothing
+@testset "vfatalError, fatalError" begin
+    gd = LK.PL_global_data{_LB7}()
+    gd.halt_exit = false
+    empty!(gd.halt_exited)
+    ld = LK.PL_local_data{_LB7}(gd)
+    out = _lb7_err(ld) do ld
+        @test LK.fatalError(gd, ld, "boom") === nothing
+    end
+    @test occursin(r"^\[FATAL ERROR: at .+\n\tboom\]\n$", out)
+    @test length(split(out, "\n")[1]) == length("[FATAL ERROR: at ") + 24    # ctime's 24 characters
+    @test gd.vfatalError_active == 1 && gd.halt_exited == [134]
+    out = _lb7_err(ld) do ld
+        @test LK.vfatalError(gd, ld, "again") === nothing
+    end
+    @test out == "" && gd.vfatalError_active == 2 && gd.halt_exited == [134, 134]   # a nested call ends the process (pl-init.c:2310)
+end
+
+# pl-init.c:712-723 fatalNoResources: a known home is named in a fatal error; none: the line FATAL: could not find SWI-Prolog home, exit(1)
+@testset "fatalNoResources" begin
+    gd = LK.PL_global_data{_LB7}()
+    gd.halt_exit = false
+    empty!(gd.halt_exited)
+    ld = LK.PL_local_data{_LB7}(gd)
+    gd.defaults_home = nothing
+    out = _lb7_err(ld) do ld
+        @test LK.fatalNoResources(gd, ld) === nothing
+    end
+    @test out == "FATAL: could not find SWI-Prolog home\n" && gd.halt_exited == [1]
+    gd.defaults_home = "/x/home"
+    out = _lb7_err(ld) do ld
+        LK.fatalNoResources(gd, ld)
+    end
+    @test endswith(out, "\n\tCould not find system resources at /x/home]\n")
+    @test gd.halt_exited == [1, 134]
+end
+
+# pl-init.c:2148-2216 printCrashContext: time, inferences, the GC line only while the collector runs, the thread, the two stack headers; a recursive call is refused
+@testset "printCrashContext" begin
+    gd = LK.PL_global_data{_LB7}()
+    ld = LK.PL_local_data{_LB7}(gd)
+    ld.statistics.inferences = 12345
+    n0 = length(ld.messages)
+    out = _lb7_err(ld) do ld
+        @test LK.printCrashContext(gd, ld, "test") === nothing
+    end
+    @test occursin(r"^Time: .+\nInferences: 12345\nThread: 1 \(main\)\n", out)
+    @test !occursin("Running GC", out)
+    @test occursin("\n\nPROLOG STACK (without arguments):\n", out)
+    @test occursin(
+        "\n\nPROLOG STACK (with arguments; may crash if data is corrupted):\n", out
+    )
+    @test length(ld.messages) > n0                           # print_backtrace_named's fallback text
+    @test !gd.printCrashContext_running                      # reset at the end
+    ld.gc.status.active = true
+    ld.gc.stats.totals.collections = 7
+    out = _lb7_err(ld) do ld
+        LK.printCrashContext(gd, ld, "test")
+    end
+    @test occursin(
+        "Inferences: 12345\nRunning GC: 7-th garbage collection]\nThread: 1 (main)\n", out
+    )
+    @test !occursin("with arguments", out)                   # PL_BT_SAFE was set: the unsafe listing is skipped
+    gd.printCrashContext_running = true
+    out = _lb7_err(ld) do ld
+        LK.printCrashContext(gd, ld, "test")
+    end
+    @test out == "Recursive crash; omitting crash report\n" && gd.printCrashContext_running
+end
+
+# pl-init.c:2240-2303, :2110-2119: vsysError reports "\nERROR: <type> error: <msg>\n" and the fatal context, ends the process where the streams are no
+# terminals (the case here: memory streams), and answers false; sysError and PL_system_error say "system", PL_api_error "API"; a nested call ends at once
+@testset "vsysError, sysError, PL_system_error, PL_api_error" begin
+    gd = LK.PL_global_data{_LB7}()
+    gd.halt_exit = false
+    empty!(gd.halt_exited)
+    ld = LK.PL_local_data{_LB7}(gd)
+    out = _lb7_err(ld) do ld
+        @test !LK.sysError(gd, ld, "bad thing")
+    end
+    @test startswith(out, "\nERROR: system error: bad thing\nTime: ")
+    @test occursin("\nThread: 1 (main)\n", out) &&
+        occursin("PROLOG STACK (without arguments)", out)
+    @test gd.vsysError_active == 1 && gd.halt_exited == [134]
+    out = _lb7_err(ld) do ld
+        @test !LK.vsysError(gd, ld, "system", "nested")
+    end
+    @test out == "" && gd.vsysError_active == 2 && gd.halt_exited == [134, 134]
+
+    gd2 = LK.PL_global_data{_LB7}()
+    gd2.halt_exit = false
+    ld2 = LK.PL_local_data{_LB7}(gd2)
+    out = _lb7_err(ld2) do ld
+        @test LK.PL_api_error(gd2, ld, "wrong call") === nothing
+    end
+    @test startswith(out, "\nERROR: API error: wrong call\n")
+    gd3 = LK.PL_global_data{_LB7}()
+    gd3.halt_exit = false
+    ld3 = LK.PL_local_data{_LB7}(gd3)
+    out = _lb7_err(ld3) do ld
+        @test LK.PL_system_error(gd3, ld, "oops") === nothing
+    end
+    @test startswith(out, "\nERROR: system error: oops\n") && gd3.halt_exited == [134]
+    # a boot session ends the process too (the second disjunct), whatever the streams are
+    gd4 = LK.PL_global_data{_LB7}()
+    gd4.halt_exit = false
+    gd4.bootsession = true
+    ld4 = LK.PL_local_data{_LB7}(gd4)
+    out = _lb7_err(ld4) do ld
+        @test !LK.vsysError(gd4, ld, "system", "during boot")
+    end
+    @test startswith(out, "\nERROR: system error: during boot\n") &&
+        gd4.halt_exited == [134]
 end

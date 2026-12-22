@@ -135,3 +135,12 @@ t82(R) :- Y is 1<<8000, lim(max_integer_size, 1016, ( X is Y*1, integer(X) ), R)
 % a product whose result has one limb less than un+vn (2^3999 squared: 125 limbs from 63+63)
 t83(R) :- lim(max_integer_size, 1007, ( X is (1<<3999)*(1<<3999), integer(X) ), R).
 t84(R) :- lim(max_integer_size, 1008, ( X is (1<<3999)*(1<<3999), integer(X) ), R).
+% the larger operand on the RIGHT of + and - (max(un,vn)+1 is the right operand's block), and a shift by a negative count of 64 bits,
+% where the two directions ask for different blocks (`<< -64` shifts right: 126 limbs; `>> -64` shifts left: 128 limbs)
+t85(R) :- Y is 1<<8000, lim(max_integer_size, 1015, ( X is 1+Y, integer(X) ), R).
+t86(R) :- Y is 1<<8000, lim(max_integer_size, 1016, ( X is 1+Y, integer(X) ), R).
+t87(R) :- Y is 1<<8000, lim(max_integer_size, 1015, ( X is 1-Y, integer(X) ), R).
+t88(R) :- Y is 1<<8000, lim(max_integer_size, 1007, ( X is Y<< -64, integer(X) ), R).
+t89(R) :- Y is 1<<8000, lim(max_integer_size, 1008, ( X is Y<< -64, integer(X) ), R).
+t90(R) :- Y is 1<<8000, lim(max_integer_size, 1023, ( X is Y>> -64, integer(X) ), R).
+t91(R) :- Y is 1<<8000, lim(max_integer_size, 1024, ( X is Y>> -64, integer(X) ), R).

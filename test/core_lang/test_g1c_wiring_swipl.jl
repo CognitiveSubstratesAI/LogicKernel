@@ -5,7 +5,7 @@
 #     statistics keys, a counted collection) give the .out's answers with `ld.gc_force` off and on; swipl's live when on PATH;
 #   * THE VM SITES: w2 under `gc_force` reaches the collector at the `@ENSURE_GLOBAL_SPACE` sites (pl-vmi.c:220-235, ALLOW_GC): a VMI's name is
 #     recorded in `ld.gc_safe_hits`, every recorded name is a `SITE` line of the table, and the answer is swipl's;
-#   * THE SIGNALS (table C): `raiseGcSignal!` (PL_raise) sets the bit and ALERT_SIGNAL, `handleSignals`/`PL_handle_signals` (pl-setup.c) run
+#   * THE SIGNALS (table C): `raiseSignal` (PL_raise) sets the bit and ALERT_SIGNAL, `handleSignals`/`PL_handle_signals` (pl-setup.c) run
 #     `gc_handler` once and clear both; `_dispatch_gc_signal` refuses another number;
 #   * THE EXCEPTION POINTS: `resumeAfterException` (pl-wam.c:1966-1977) and `exceptionUnwindGC` (pl-wam.c:1990-1999), `_outofstack_gc`;
 #   * `makeMoreStackSpace` (pl-gc.c:4622-4672): the spare, a collection, the local stack's growth, the raise.
@@ -255,7 +255,7 @@ function _handled_signals_exact(ld, call)
     return handled, want
 end
 
-@testset "G1-C: raiseGcSignal!, handleSignals and PL_handle_signals (pl-fli.c PL_raise, pl-setup.c:1193-1270)" begin
+@testset "G1-C: raiseSignal, handleSignals and PL_handle_signals (pl-fli.c PL_raise, pl-setup.c:1193-1270)" begin
     gd = LK.PL_global_data{_GP}()
     ld = LK.PL_local_data{_GP}(gd)
     LK.allocGlobalCells!(ld, 4)                                       # garbage for the collection
@@ -263,7 +263,7 @@ end
     @test LK.PL_handle_signals(ld) == 0                               # nothing pending: 0, nothing runs
     @test LK.handleSignals(ld) == 0
     c0 = Int(ld.gc.stats.totals.collections)
-    @test LK.raiseGcSignal!(ld, LK.SIG_GC)
+    @test LK.raiseSignal(ld, LK.SIG_GC)
     @test ld.gc.sig_pending == UInt64(1) << (LK.SIG_GC - LK.SIG_PROLOG_OFFSET)
     @test (ld.alerted & LK.ALERT_SIGNAL) != 0 && LK.is_signalled(ld) &&
         LK.pendingGcSignal(ld, LK.SIG_GC)
@@ -273,7 +273,7 @@ end
     @test (ld.alerted & LK.ALERT_SIGNAL) == 0                         # updateAlerted after `done`
     @test Int(ld.gc.stats.totals.collections) == c0 + 1               # gc_handler ran the collector once
     # through PL_handle_signals
-    @test LK.raiseGcSignal!(ld, LK.SIG_GC)
+    @test LK.raiseSignal(ld, LK.SIG_GC)
     handled, want = _handled_signals_exact(ld, () -> LK.PL_handle_signals(ld))
     @test handled == want && handled >= 1
     @test ld.gc.sig_pending == 0 && (ld.alerted & LK.ALERT_SIGNAL) == 0
@@ -282,18 +282,18 @@ end
     # see handleSignals' `if ( done ) updateAlerted(LD)`. The signals whose handler clears nothing can: (a) the LAST pending signal served ->
     # `alerted` and ALERT_SIGNAL are cleared. SIG_TUNE_GC (no prolog:tune_gc/3 defined: its handler is a no-op) and SIG_GC with the collector
     # blocked (garbageCollect returns before its clearsig) both leave the bit set when handleSignals does not recompute.
-    @test LK.raiseGcSignal!(ld, LK.SIG_TUNE_GC) && (ld.alerted & LK.ALERT_SIGNAL) != 0
+    @test LK.raiseSignal(ld, LK.SIG_TUNE_GC) && (ld.alerted & LK.ALERT_SIGNAL) != 0
     @test LK.handleSignals(ld) == 1
     @test ld.gc.sig_pending == 0 && !LK.is_signalled(ld) &&
         (ld.alerted & LK.ALERT_SIGNAL) == 0
     ld.gc.status.blocked += 1
-    @test LK.raiseGcSignal!(ld, LK.SIG_GC) && (ld.alerted & LK.ALERT_SIGNAL) != 0
+    @test LK.raiseSignal(ld, LK.SIG_GC) && (ld.alerted & LK.ALERT_SIGNAL) != 0
     @test LK.PL_handle_signals(ld) == 1
     @test ld.gc.sig_pending == 0 && ld.alerted == 0
     @test Int(ld.gc.stats.totals.collections) == c0 + 2                 # blocked: the handler ran, nothing was collected
     ld.gc.status.blocked -= 1
     # an exception pending: -1, the signal kept
-    @test LK.raiseGcSignal!(ld, LK.SIG_GC)
+    @test LK.raiseSignal(ld, LK.SIG_GC)
     ld.exception_term = ld.exception_bin
     @test LK.handleSignals(ld) == -1
     @test LK.pendingGcSignal(ld, LK.SIG_GC)
@@ -306,13 +306,23 @@ end
     # pendingSignal (pl-wam.c:277-284). HAND-WRITTEN from the C text (swipl cannot be asked: `pendingSignal` is internal): 1/0 for a valid
     # signal by `WSIGMASK_ISSET(ld->signal.pending, sig)`, -1 for a number outside MINSIGNAL..MAXSIGNAL; an OS signal is never pending here.
     @test LK.pendingSignal(ld, LK.SIG_GC) == 0 && LK.pendingSignal(ld, LK.SIG_TUNE_GC) == 0
-    LK.raiseGcSignal!(ld, LK.SIG_GC)
+    LK.raiseSignal(ld, LK.SIG_GC)
     @test LK.pendingSignal(ld, LK.SIG_GC) == 1 && LK.pendingSignal(ld, LK.SIG_TUNE_GC) == 0
     @test LK.pendingSignal(ld, LK.SIG_GC) == Int(LK.pendingGcSignal(ld, LK.SIG_GC))
     LK.clearGcSignal!(ld, LK.SIG_GC)
     @test LK.pendingSignal(ld, LK.SIG_GC) == 0
     @test LK.pendingSignal(ld, 2) == 0                                # SIGINT: an OS signal, no handler installed here
     @test LK.pendingSignal(ld, 0) == -1 && LK.pendingSignal(ld, LK.MAXSIGNAL + 1) == -1 # !IS_VALID_SIGNAL
+end
+
+@testset "PL_raise is raiseSignal (pl-fli.c:5421-5424, pl-wam.c:258-277)" begin
+    gd = LK.PL_global_data{_GP}()
+    ld = LK.PL_local_data{_GP}(gd)
+    # an invalid signal number is refused and nothing is set
+    @test !LK.raiseSignal(ld, 0) && !LK.PL_raise(ld, LK.MAXSIGNAL + 1)
+    @test ld.gc.sig_pending == 0 && ld.alerted == 0
+    @test LK.PL_raise(ld, LK.SIG_GC) && LK.pendingSignal(ld, LK.SIG_GC) == 1
+    @test (ld.alerted & LK.ALERT_SIGNAL) != 0
 end
 
 @testset "G1-C: resumeAfterException and exceptionUnwindGC (pl-wam.c:1966-1977, :1990-1999); _outofstack_gc" begin
@@ -326,7 +336,7 @@ end
     ld.exception_processing = true
     ld.outofstack = :global
     ld.trim_stack_requested = false
-    LK.raiseGcSignal!(ld, LK.SIG_GC)
+    LK.raiseSignal(ld, LK.SIG_GC)
     LK.resumeAfterException(ld, true, :global)
     @test ld.gc.global_policy.gced_size == 0 && ld.gc.trail_policy.gced_size == 0
     @test ld.trim_stack_requested                                     # LD->trim_stack_requested = true (next time with resize)
@@ -351,7 +361,7 @@ end
     @test Int(ld.gc.stats.totals.collections) == c0
     # with SIG_GC pending a collection (GC_EXCEPTION) runs (gc_stat_end! then writes the gced_sizes) and clears the signal
     ld.trim_stack_requested = false
-    LK.raiseGcSignal!(ld, LK.SIG_GC)
+    LK.raiseSignal(ld, LK.SIG_GC)
     LK.exceptionUnwindGC(ld)
     # the request is SERVED by the collection: garbageCollect ends in `trimStacks(LD->trim_stack_requested)` (pl-gc.c:4549) and trimStacks
     # starts with `LD->trim_stack_requested = false` (pl-setup.c:1715), pin 18168e62: so the flag is false after a collected unwind
@@ -466,7 +476,7 @@ end
     g = mk_expr(_GP, _GP[lk_sym(_GP, :g), fill(h, 250)...])
     t = LK.PL_new_term_ref(ld)
     LK.putSlotValue!(ld, t + 1, mk_expr(_GP, _GP[lk_sym(_GP, :p), g]), LK.PutVarMap())
-    @test LK.raiseGcSignal!(ld, LK.SIG_GC) && LK.is_signalled(ld)
+    @test LK.raiseSignal(ld, LK.SIG_GC) && LK.is_signalled(ld)
     c0 = Int(ld.gc.stats.totals.collections)
     @test LK.assert_term!(gd, ld, t, LK.CL_END) !== nothing
     @test ld.gc.sig_pending == 0 && !LK.is_signalled(ld)              # served inside assert_term!
@@ -504,7 +514,7 @@ function _a_query(path::String, name::String, raise_at::Int, nsol::Int)
     )
     out = Tuple{Int, UInt64, Int}[]
     for i in 1:nsol
-        i == raise_at && LK.raiseGcSignal!(ld, LK.SIG_GC)
+        i == raise_at && LK.raiseSignal(ld, LK.SIG_GC)
         rc = LK.PL_next_solution(gd, ld, qid)
         push!(out, (Int(rc), ld.gc.sig_pending, Int(ld.gc.stats.totals.collections) - c0))
     end

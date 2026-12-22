@@ -32,12 +32,10 @@ def m(id, old, new, targets, file=F, eq=None):
 
 
 MUTANTS = [
-    # growStacks!: no local_shifts tick on growth (kill: SC sc2 reads `same`)
-    m("SHIFT1-L1", "    size != oldsize && (ld.shift_status.local_shifts += 1)",
-      "    false && (ld.shift_status.local_shifts += 1)", TARGETS),
-    # growStacks_trim!: no local_shifts tick when the local stack shrinks (kill: SC sc5 reads `same`)
-    m("SHIFT1-L2", "        new != size && (ld.shift_status.local_shifts += 1)",
-      "        false && (ld.shift_status.local_shifts += 1)", TARGETS),
+    # grow_stacks!: no local_shifts tick when the local size updates (growth AND trim go through it since G1-D; kill: SC sc2 and sc5 read `same`).
+    # SHIFT1-L2 (the tick in growStacks_trim!) is gone: that arm now calls grow_stacks!.
+    m("SHIFT1-L1", "        ld.shift_status.local_shifts += 1           # if ( l ) LD->shift_status.local_shifts++\n",
+      "        nothing           # if ( l ) LD->shift_status.local_shifts++\n", TARGETS),
     # _growGlobalStack!: no global_shifts tick (kill: SC sc3 reads `same(20000)`)
     m("SHIFT1-G1", "    n > GLOBAL_INITIAL && (ld.shift_status.global_shifts += 1)",
       "    false && (ld.shift_status.global_shifts += 1)", TARGETS, file=A),

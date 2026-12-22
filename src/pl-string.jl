@@ -20,13 +20,25 @@
 # (src/os/pl-text.jl: `PL_get_text`, `PL_unify_text`, `PL_cmp_text`) and on `concat` / `text_length`
 # of src/pl-prims.jl. Registered by the table `PL_predicates_from_strings` (src/pl-ext.jl).
 # NOT PORTED here (LEFTROWS12c, reasons): pl-string.c's static `addUTF8Buffer` and `backSkipUTF8` are the copies of pl-read.c's, which
-# src/pl-read.jl ports and this file calls; pl-privitf.c's `allocList` and `unifyList` build list cells by hand on the global stack
-# for pl-file.c's stream-property lists (no `list_ctx` here: the Julia side uses `PL_unify_list`); pl-termhash.c's `push_var` and
+# src/pl-read.jl ports and this file calls; pl-termhash.c's `push_var` and
 # `push_attvar` restore overwritten cells from a chunked stack, which src/pl-termhash.jl's `sha1_state` (a Dict, see its DIVERGES) does not need.
 
 # pl-string.c `addUTF8Buffer` and `backSkipUTF8` (two `static` functions) have the bodies of pl-read.c's own statics of
 # the same names (`utf8_put_char` into a buffer; `utf8_backskip_char` then `utf8_get_char`): ONE Julia namespace, so they
 # are src/pl-read.jl's `addUTF8Buffer` and `backSkipUTF8` (LEFTROWS2 checked both bodies against both C texts).
+
+# PORT: pl-string.c addUTF8Buffer as _string_addUTF8Buffer
+# DIVERGES: pl-string.c's static is a copy of pl-read.c's (`utf8_put_char` into the buffer, a byte below 0x80 as it is): the
+# Julia namespace is one, so the body is src/pl-read.jl's `addUTF8Buffer` and this is the pl-string.c entry over it.
+"Append the character `c` to the buffer `b`, UTF-8 encoded (pl-string.c `addUTF8Buffer`)."
+_string_addUTF8Buffer(b::Vector{UInt8}, c::Int)::Nothing = addUTF8Buffer(b, c)
+
+# PORT: pl-string.c backSkipUTF8 as _string_backSkipUTF8
+# DIVERGES: as `_string_addUTF8Buffer`: the body is src/pl-read.jl's `backSkipUTF8` (`utf8_backskip_char` = its loop from `end-1`,
+# then `utf8_get_char`); it returns `(index, chr)` where upstream returns the pointer and writes `*chr`.
+"The index and code of the UTF-8 character that ends just before index `s` of `b`, not before `start` (pl-string.c `backSkipUTF8`)."
+_string_backSkipUTF8(b::AbstractVector{UInt8}, start::Int, s::Int)::Tuple{Int, Int} =
+    backSkipUTF8(b, start, s)
 
 # PORT: pl-string.c unify_text
 # DIVERGES: `PL_get_text` returns the text of an atom or a string as UTF-8, NOT canonical (see
@@ -501,9 +513,73 @@ function PL_get_char(
     return nothing
 end
 
+# ── list building on the global stack (pl-privitf.c, pl-privitf.h) ──────────────────────────────────
+
+"""
+The state of a list built by hand on the global stack (pl-privitf.h `list_ctx`): `lp` the position of the cell that holds the list
+(the first cell of the block `allocList` took), `gstore` the position of the cell the next element goes to (the tail of the list so far).
+"""
+mutable struct list_ctx
+    lp::Int
+    gstore::Int
+end
+
+# PORT: pl-privitf.c allocList
+# DIVERGES: a position, not a pointer (the global stack is a vector, `ctx.lp` and `ctx.gstore` are positions in it); the block
+# is taken by `ensureGlobalSpace` and `allocGlobalCells!` (upstream's `allocGlobal`), so a stack overflow is raised and `false` returned
+# as upstream's `NULL` does. The block is `1+maxcells*3` cells: the head cell and three per element.
+"Take room for a list of at most `maxcells` elements on the global stack and start the context at it (pl-privitf.c); false on a stack overflow."
+function allocList(ld::PL_local_data{T}, maxcells::Int, ctx::list_ctx)::Bool where {T}
+    n = 1 + maxcells * 3
+    ensureGlobalSpace(ld, n) || return false         # allocGlobal(1+maxcells*3)
+    p = allocGlobalCells!(ld, n)
+    ctx.lp = p                                       # ctx->lp = ctx->gstore = p
+    ctx.gstore = p
+    return true
+end
+
+# PORT: pl-privitf.c unifyList
+# DIVERGES: positions, as `allocList`: upstream's `gTop = &ctx->gstore[1]` (the first free cell) is `gTop = ctx.gstore`, the last
+# cell in use, and `gTop = ctx->lp` is `ctx.lp - 1`; `unify_ptrs(a, ctx->lp, 0)` on the term reference's location is
+# `unify_ptrs_cells` (which dereferences, and takes no flags).
+"Close the list `ctx` holds with `[]`, give back the unused cells and unify `term` with the list; on failure the whole block is given back (pl-privitf.c)."
+function unifyList(ld::PL_local_data{T}, term::term_t, ctx::list_ctx)::Bool where {T}
+    ld.gstack[ctx.gstore] = ld.atom_nil_w            # ctx->gstore[0] = ATOM_nil
+    ld.gTop = ctx.gstore                             # gTop = &ctx->gstore[1]
+
+    if !unify_ptrs_cells(ld, -(term + 1), ctx.lp)    # a = valTermRef(term); deRef(a); unify_ptrs(a, ctx->lp, 0)
+        ld.gTop = ctx.lp - 1                         # gTop = ctx->lp
+        return false
+    end
+
+    return true
+end
+
+# PORT: pl-privitf.c unifyDiffList
+# DIVERGES: positions, as `unifyList`.
+"Unify `head` with the list `ctx` holds and `tail` with its open end, as the difference list Head\\Tail; on failure the whole block is given back (pl-privitf.c)."
+function unifyDiffList(
+    ld::PL_local_data{T}, head::term_t, tail::term_t, ctx::list_ctx
+)::Bool where {T}
+    ld.gstack[ctx.gstore] = word(0)                  # setVar(ctx->gstore[0])
+    ld.gTop = ctx.gstore                             # gTop = &ctx->gstore[1]
+
+    if !unify_ptrs_cells(ld, -(head + 1), ctx.lp)    # unify_ptrs(a, ctx->lp, 0)
+        ld.gTop = ctx.lp - 1                         # gTop = ctx->lp
+        return false
+    end
+    if !unify_ptrs_cells(ld, -(tail + 1), ctx.gstore)    # unify_ptrs(a, ctx->gstore, 0)
+        ld.gTop = ctx.lp - 1
+        return false
+    end
+
+    return true
+end
+
 # PORT: pl-error.c PL_get_int64_ex
 # DIVERGES: returns the value, or `nothing` with the error raised; `representation_error(int64_t)` as swipl 10.1.19
 # raises it (the kernel's `PL_get_long_ex` names `long`).
+# Upstream's `API_STUB` wrapper (pl-error.c:1128) of the same name is the C API's no-LD entry, not a separate function here.
 "The 64-bit integer term reference `t` holds, or `nothing` after raising `representation_error(int64_t)` or `type_error(integer, T)` (pl-error.c)."
 function PL_get_int64_ex(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Int} where {T}
     i = PL_get_long(ld, t)
@@ -1145,7 +1221,7 @@ function pl_open_string2_va(
 
     bufp = Ref{Union{Nothing, Vector{UInt8}}}(copy(text.text))
     # `length` of an ENC_UTF8 text counts characters (src/os/pl-text.jl): the stream's size is the bytes
-    s = Sopenmem(bufp, Ref(length(bufp[]::Vector{UInt8})), "rF")
+    s = Sopenmem(ld, bufp, Ref(length(bufp[]::Vector{UInt8})), "rF")
     s === nothing && return FFALSE
     s.encoding = text.encoding
     PL_unify_stream(ld, A2, s) && return FTRUE
@@ -1157,6 +1233,7 @@ end
 # DIVERGES: upstream registers `strings` after `prims`, before `variant` (pl-ext.c:512); T2's table is
 # appended after `attvar` in `_PRED_TABLES` (src/pl-ext.jl), as the dispatch indices of the earlier
 # tables stay as they were. Only the predicates T2 has ported are listed.
+# PORT: pl-string.c BeginPredDefs as PL_predicates_from_strings
 const PL_predicates_from_strings = (
     PL_extension("atom_string", 2, pl_atom_string2_va, PL_FA_VARARGS),
     PL_extension("string_codes", 2, pl_string_codes2_va, PL_FA_VARARGS),

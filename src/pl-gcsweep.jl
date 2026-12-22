@@ -40,8 +40,8 @@
 #
 # TRAIL (ruling D2, option (a)): the sweep expects the trail in upstream's TAGGED form (pl-gc.c `tag_trail`,
 # G1-4): an address entry is `consPtr(position, STG_GLOBAL)`, a value entry `consPtr(position,
-# STG_GLOBAL | TAG_TRAILVAL)`, a deleted entry 0. The kernel's entry word keeps bits 5-6 inside its position
-# field, so the re-encoding is the two bits' only home.
+# STG_GLOBAL | TAG_TRAILVAL)`, a deleted entry 0. The kernel's entry word keeps bits 6-7 (the MARK and FIRST bits of TAG1's 8-bit mask; bits
+# 5-6 before it) inside its position field, so the re-encoding is the two bits' only home.
 #
 # INDIRECTS (ruling D1, the box cell is the unit): a float, string or bigint is a value-table word whose
 # payload is a TABLE INDEX, not a position: nothing references a box cell by position, so a vword is never
@@ -172,6 +172,10 @@ end
 # PORT: pl-gc.c update_relocation_chain
 # DIVERGES: `head` is the address of the head cell and `dest` the NEW POSITION it moves to (an Int `> 0`);
 # the debug statistics are `sw.relocated_cells` and `sw.relocation_chains`.
+# DIVERGES (TAG1): af9e2e7e rebuilds a referrer with `consPtr(dest, stg|indKind(val))` (pl-gc.c:2831, `tag = indKind(val)` at :2804), which keeps
+# the variant bit of a rational pointer (`KIND_MPQ`); here `tag(val)` is used, which drops it. That is the same word for every chained cell:
+# a value-table word (a float, string, bigint or rational) is never chained (`_gcs_chainable`, header, ruling D1), so no chained referrer
+# carries the variant bit. The chain runs inside one collection of the calling thread's stacks (a second thread has its own).
 """
     update_relocation_chain(ld, sw, head, dest)
 
@@ -483,8 +487,8 @@ function sweep_new_arguments(
 end
 
 # PORT: pl-gc.c sweep_stacks
-# DIVERGES: as `mark_stacks`: a parent query inside the VM needs the callback `vmi_state_of(ld, query_index)`
-# (`get_vmi_state`, src/pl-gcdriver.jl; pin pl-gc.c) that every kernel caller of `garbageCollect` passes, and without it is a named refusal; `local_marked != 0` at the end is an
+# DIVERGES: as `mark_stacks`: a parent query inside the VM takes its state from `get_vmi_state` (src/pl-gcdriver.jl; pin pl-gc.c), or from a
+# caller's callback `vmi_state_of(ld, query_index)`; `local_marked != 0` at the end is an
 # error (upstream's `sysError`), and the `CHK_SECURE` table dump is not kept.
 """
     sweep_stacks(ld, st, sw, vm; vmi_state_of=nothing)
@@ -509,14 +513,11 @@ function sweep_stacks(
         pqf = q.parent
         pq = ld.queries[pqf]
         if pq.registers_fr != 0
-            vmi_state_of === nothing && throw(
-                NotPortedError(
-                    ld.placeholder,
-                    "get_vmi_state of a parent query (pl-gc.c sweep_stacks)",
-                    "G1-2"
-                )
-            )
-            sub = vmi_state_of(ld, pqf)::vm_state
+            sub = if vmi_state_of === nothing
+                get_vmi_state(ld, pqf)   # get_vmi_state(pqf, &sub_state)
+            else   # get_vmi_state(pqf, &sub_state)
+                vmi_state_of(ld, pqf)::vm_state
+            end
             fr = pq.registers_fr
             pc = sub.pc_start_vmi
             sweep_new_arguments(ld, st, sw, sub)

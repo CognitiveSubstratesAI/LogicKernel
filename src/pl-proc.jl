@@ -9,7 +9,7 @@
 # COPYRIGHT: CWI, Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
 # PIN1 ledger (V10.1.20): re-cite only, no code change (cbf4e189..18168e62 compared, D-0447 Q1) — pl-proc.c: ported (b94d7de5 commit 3, 38281d6b commit 2, ea1b569b backport).
-# pl-util.c here (the third UPSTREAM header, since OPEN-ROWS-1b; its PORT markers since CLAPROC2): `predicateName` (pl-util.c:137) as `_autoload_predicate_name`, `isUserSystemPredicate` (pl-util.c:295) and `clauseNo` (pl-util.c:262); the other functions of pl-util.c are not in this file.
+# pl-util.c here (the third UPSTREAM header, since OPEN-ROWS-1b; its PORT markers since CLAPROC2): `predicateName` (pl-util.c:137) as `_autoload_predicate_name`, `isUserSystemPredicate` (pl-util.c:295), `clauseNo` (pl-util.c:262), `functorName` (pl-util.c:162), `keyName` (pl-util.c:181) `generationName` (pl-util.c:235), `procedureName` (pl-util.c:54), `sourceFileName` (pl-util.c:226) and `setInteger` (pl-util.c:314); the other functions of pl-util.c are not in this file.
 # PREDICATES AND THEIR CLAUSE LISTS — SWI-Prolog's pl-proc.c, as far as the clause database goes:
 # allocating a predicate (`lookupProcedure`); the checks `assert_term` (src/pl-comp.jl) makes
 # before it compiles a clause (`get_head_functor`, `checkModifySystemProc`, since V9c); adding a
@@ -40,6 +40,29 @@
 "Whether a predicate named `name` is a user predicate: its name text does not start with `\$` (pl-proc.c resetProcedure, pl-ext.c registerBuiltins)."
 function _userpred(name::T)::Bool where {T}
     return sym_first_byte(name) != UInt8('$')
+end
+
+# PORT: pl-proc.c newDefinition
+# (swipl-devel 18168e629eab, src/pl-proc.c:99-117)
+# DIVERGES: the functor is its parts: the name symbol `name` and the arity (there is no functor table), the module `m` is the
+# module itself; `allocHeapOrHalt` and the `memset` are a new `Definition` with flags 0, no clauses, no events or tabling; the
+# `__SANITIZE_ADDRESS__` name copy is left out (a `Definition` has no field for it). The supervisor is `S_VIRGIN` (`cd.virgin`): upstream's `resetProcedure`
+# gives it after the call, a `Definition` has no field without a value. `impl.any.args` is the per-argument information
+# (`clauses.args`), allocated zeroed when the arity is above 0. `abolishProcedure!` calls this; `lookupProcedure` writes the
+# same fields inline (and `TRACE_ME`, which `resetProcedure` sets for a user predicate).
+"A new definition of `name/arity` in `m`, used by one procedure (pl-proc.c)."
+function newDefinition(name::T, arity::Int, m::module_t{T})::Definition{T} where {T}
+    clauses = ClauseList{T}()
+    if arity > 0
+        clauses.args = [arg_info() for _ in 1:arity]    # impl.any.args, zeroed
+    else
+        clauses.args = nothing
+    end
+    cd = m.code_data
+    return Definition{T}(
+        sym_key(name), arity, clauses, UInt64(0), name, cd.virgin,
+        ClauseRef{T}[], cd, 0, m.index, 1               # def->shared = 1
+    )
 end
 
 # PORT: pl-proc.c lookupProcedure
@@ -282,8 +305,8 @@ function shareDefinition(def::Definition)::Nothing
 end
 
 # PORT: pl-proc.c unshareDefinition
-# DIVERGES: no atomic decrement (no threads). The caller's `lingerDefinition`/`destroyDefinition` of a definition
-# nothing shares any more is Julia's garbage collector.
+# DIVERGES: no atomic decrement (no threads). The caller's `lingerDefinition` of a definition nothing shares any more is
+# below; `destroyDefinition!` is reached from `unallocProcedure!`.
 "One procedure less shares the definition `def`; the number still sharing it (pl-proc.c)."
 function unshareDefinition(def::Definition)::Int
     def.shared -= 1
@@ -293,8 +316,8 @@ end
 # PORT: pl-proc.c importDefinitionModule
 # (pl-proc.c:344-380; used by pl-qlf.c `loadImport`)
 # DIVERGES: the database `gd` and the local data `ld` are arguments; the functor is the definition's name key and arity, the module
-# `m` a `module_t`; a procedure made here has `source_no` 0 and the flags `flags`; a definition nothing shares any more is
-# left to Julia's garbage collector (`lingerDefinition`); no lock. `predicateName(def)` is `_autoload_predicate_name`.
+# `m` a `module_t`; a procedure made here has `source_no` 0 and the flags `flags`; a definition nothing shares any more goes
+# on its module's lingering list (`lingerDefinition`); no lock. `predicateName(def)` is `_autoload_predicate_name`.
 """
 Import the definition `def` into the module `m` with the procedure flags `flags` (pl-proc.c): a procedure of `m` that has no
 definition yet takes `def`; one that is defined is left, with a warning unless the import is weak; none makes a new procedure.
@@ -314,7 +337,7 @@ function importDefinitionModule(
 
                 shareDefinition(def)
                 proc.definition = def
-                unshareDefinition(odef)                 # == 0: lingerDefinition(odef), the garbage collector's
+                unshareDefinition(odef) == 0 && lingerDefinition(gd, odef)
             else
                 if (UInt32(flags) & PROC_WEAK) == 0
                     rc = warning(
@@ -332,10 +355,38 @@ function importDefinitionModule(
     return rc
 end
 
+# PORT: pl-proc.c lingerDefinition
+# DIVERGES: THREAD: the cell is linked with a plain write where upstream loops on a compare-and-swap of `m->lingering`, so a second
+# thread that lingers a definition of the same module at the same time can lose a cell (the definition is then left to the garbage
+# collector); no `ATOMIC_SUB(&m->code_size, sizeof(*def))` (`code_size` is not maintained, see `module_t`). The database `gd` is an
+# argument: `def->module` is an index into its module table. MEMORY/GC: the cell holds the definition (the garbage collector keeps it
+# until `freeLingeringDefinitions` drops the list), which is what upstream's list is for: other threads may still run it.
+"Put the definition `def`, replaced by importing, on the lingering list of its module (pl-proc.c)."
+function lingerDefinition(gd::PL_global_data{T}, def::Definition{T})::Nothing where {T}
+    m = gd.modules[def.module_]                         # Module m = def->module
+    m.lingering = list_cell{Definition{T}}(def, m.lingering)    # c->value = def; c->next = o; m->lingering = c
+    return nothing
+end
+
+# PORT: pl-proc.c unallocDefinition
+# DIVERGES: MEMORY: `freeHeap(def->tabling)`, `freeHeap(def->impl.any.args)` and `freeHeap(def, sizeof(*def))` are the garbage
+# collector's, and `ATOMIC_DEC(&GD->statistics.predicates)` is nothing (the count is read from the tables); the definition stays a
+# valid object. Second thread: one still running it reads the supervisor as the shared virgin block (`freeCodesDefinition!`).
+# The database is an argument (a wrapped predicate's reset needs the closure table).
+"Release what the definition `def` owns: its tabling attributes, update listeners, supervisor and lingering objects (pl-proc.c)."
+function unallocDefinition!(gd::PL_global_data{T}, def::Definition{T})::Nothing where {T}
+    def.tabling = nothing                               # if ( def->tabling ) freeHeap(...)
+    destroy_event_list!(def)                            # if ( def->events ) destroy_event_list(&def->events)
+    freeCodesDefinition!(gd, def, false)
+    free_lingering!(def, GEN_MAX)                       # free_lingering(&def->lingering, GEN_MAX)
+    return nothing
+end
+
 # PORT: pl-proc.c autoImport
 # DIVERGES: the functor is its parts; the database `gd` is an argument and the super modules are
-# indices into its module table. The definition replaced in `m`'s procedure is unshared (MOD5a), and left to
-# Julia's garbage collector where upstream frees or lingers it; no lock (no threads).
+# indices into its module table. The definition replaced in `m`'s procedure is unshared (MOD5a), and, where nothing shares it
+# any more, unallocated (this thread alone) or lingered (a second thread exists), as upstream; no lock (no threads), no
+# `L_THREAD` lock around the thread count.
 """
     autoImport(gd, name, arity, m) -> Definition, or nothing
 
@@ -363,7 +414,14 @@ function autoImport(
         odef = proc.definition
         shareDefinition(def)
         proc.definition = def
-        unshareDefinition(odef)                         # == 0: unallocDefinition/lingerDefinition: the GC's
+        if unshareDefinition(odef) == 0
+            if gd.statistics_threads_created - gd.statistics_threads_finished == 1
+                unregisterDirtyDefinition!(gd, odef)    # no other thread can be running odef
+                unallocDefinition!(gd, odef)
+            else
+                lingerDefinition(gd, odef)              # a thread may be running it: leave it to the module
+            end
+        end
     end
     return def
 end
@@ -429,6 +487,101 @@ function clauseNo(ld::PL_local_data{T}, cl::Clause{T}, gen::gen_t)::Int where {T
         cref = cref.next
     end
     return -1
+end
+
+# PORT: pl-util.c procedureName
+# (pl-util.c:54 at the pin 18168e62; LEFTROWS22; the fourth of this file's pl-util.c headers)
+# DIVERGES: `gd` is an argument (upstream's `GD`); the result a `String` (upstream's `char *` into a `BUF_STACK` buffer): see `_autoload_predicate_name`,
+# which is upstream's `predicateName` and which this calls. MEMORY: a fresh `String` per call; under a second thread each call has its own
+# and no GC moves it.
+"The text `[module:]name/arity` of procedure `proc` in a message (pl-util.c `procedureName`)."
+function procedureName(gd::PL_global_data{T}, proc::Procedure{T})::String where {T}
+    return _autoload_predicate_name(gd, proc.definition)        # predicateName(proc->definition)
+end
+
+# ORIGINAL: the summary (`atom_summary`, at most `maxlen` characters) of the atom WORD `w`, for `functorName` and `keyName`. Upstream's `atom_t`
+# is both the word and the atom; here `atom_summary` takes the interface symbol, which the atom table records by index (`atomSymbol`). An atom with
+# no recorded symbol (a name no Prolog term can hold, such as one with the character 0) has no text to summarise: `<blob>`, as upstream's
+# `get_atom_text` failing on a non-text atom that is not `[]`.
+"The summary of atom word `w`, at most about `maxlen` characters: `<blob>` when the atom has no text (see `atom_summary`)."
+function _atom_word_summary(ld::PL_local_data{T}, w::word, maxlen::Int)::String where {T}
+    sym = atomSymbol(ld.atom_symbols, indexAtom(w))
+    sym === nothing && return "<blob>"
+    return atom_summary(sym, maxlen)
+end
+
+# PORT: pl-util.c functorName
+# (pl-util.c:162 at the pin 18168e62)
+# DIVERGES: `ld` is an argument (the functor table and the atom symbols live in the local data); `f` is the functor word and the result a
+# `String` (upstream's `char *` into a `BUF_STACK` buffer, built in a `char tmp[650]`, which the `String` has no limit to). MEMORY: a fresh
+# `String` per call; under a second thread each call has its own and no GC moves it.
+"The text `name/arity` of functor word `f` in a message; `<not-a-functor>` if `f` is not a functor (pl-util.c)."
+function functorName(ld::PL_local_data{T}, f::word)::String where {T}
+    isFunctor(f) || return "<not-a-functor>"
+    fd = valueFunctor(ld.functors, f)
+    return string(_atom_word_summary(ld, fd.name, 50), "/", fd.arity)
+end
+
+# PORT: pl-util.c keyName
+# (pl-util.c:181 at the pin 18168e62)
+# DIVERGES: `ld` is an argument; the result a `String`. A key here is a `word` of the clause index (src/pl-index.jl): the functor word, an atom,
+# a tagged integer, or, for an indirect value (a float, a string, a big integer), a hash (pl-index.c:218-240), so there is no value to print.
+# Every word that is not 0, a functor, an inline integer or an atom with a symbol is answered as its bits, `<0x...>`, and nothing is raised.
+# MEMORY: a fresh `String` per call; under a second thread each call has its own and no GC moves it.
+"The text of clause-index key `key` in a message: `<nil>` for 0, `name/arity`, the integer, the atom summarised to 30 characters, else `<0x...>`."
+function keyName(ld::PL_local_data{T}, key::word)::String where {T}
+    key == 0 && return "<nil>"
+    isFunctor(key) && return functorName(ld, key)
+    isTaggedIntW(key) && return string(valInt(key))             # Ssprintf(tmp, "%" PRIi64, n.value.i)
+    if isAtomW(key)
+        i = indexAtom(key)                                      # (a hashed key with an atom's tag has no symbol)
+        sym = i > 0 ? atomSymbol(ld.atom_symbols, i) : nothing
+        sym === nothing || return atom_summary(sym, 30)         # atom_summary(word2atom(key), 30)
+    end
+    return string("<0x", string(key; base=16), ">")
+end
+
+# PORT: pl-util.c sourceFileName
+# (pl-util.c:226 at the pin 18168e62)
+# DIVERGES: the result a `String` (upstream's `char *` into a `BUF_STACK` buffer); `sf.name` is the file's atom as the interface symbol, so
+# `atom_summary` takes it as it is. MEMORY: a fresh `String` per call; under a second thread each call has its own and no GC moves it.
+"The name of source file `sf` in a message, summarised to 50 characters (pl-util.c)."
+function sourceFileName(sf::SourceFile{T})::String where {T}
+    return atom_summary(sf.name, 50)
+end
+
+# PORT: pl-util.c generationName
+# (pl-util.c:235 at the pin 18168e62)
+# DIVERGES: the result a `String` (upstream's `char *` into a `BUF_STACK` buffer, or a literal for the two limits). `GEN_TRANSACTION_BASE` itself is
+# printed as upstream's `(int64_t)gen` prints it, the negative number (`reinterpret`, not a checked conversion). MEMORY: a fresh `String` per call;
+# under a second thread each call has its own and no GC moves it.
+"The text of generation `gen` in a message: `GEN_MAX`, `GEN_INFINITE`, `tid@generation` for a transaction's, else the number (pl-util.c)."
+function generationName(gen::gen_t)::String
+    gen == GEN_MAX && return "GEN_MAX"
+    gen == GEN_INFINITE && return "GEN_INFINITE"
+    if gen > GEN_TRANSACTION_BASE
+        tid = Int((gen - GEN_TRANSACTION_BASE) ÷ GEN_TRANSACTION_SIZE)           # (int)((gen-BASE)/SIZE)
+        g2 = reinterpret(Int64, (gen - GEN_TRANSACTION_BASE) % GEN_TRANSACTION_SIZE)    # (gen-BASE)%SIZE
+        return string(tid, "@", g2)
+    else
+        return string(reinterpret(Int64, gen))                  # (int64_t)gen
+    end
+end
+
+# PORT: pl-util.c setInteger
+# (pl-util.c:314 at the pin 18168e62)
+# DIVERGES: the C `int *flag` is a `Ref{Int}` (the new value is stored through it); the result is a `foreign_t`, `FTRUE` / `FFALSE`. `old` is
+# unified first with the current value; the flag is only assigned when `new` is an integer in the C `int` range (`PL_get_integer_ex`: otherwise
+# the error is raised and the flag is not touched).
+"Unify `old` with the integer in `flag`, then set `flag` from the integer `new` (pl-util.c, the helper of `debuglevel/2`-style predicates)."
+function setInteger(
+    ld::PL_local_data{T}, flag::Base.RefValue{Int}, old::term_t, new::term_t
+)::foreign_t where {T}
+    PL_unify_integer(ld, old, flag[]) || return FFALSE
+    v = PL_get_integer_ex(ld, new)
+    v === nothing && return FFALSE
+    flag[] = v
+    return FTRUE
 end
 
 # PORT: pl-proc.c test_autoload_loop
@@ -715,18 +868,16 @@ end
 
 # PORT: pl-proc.c freeClause
 # (swipl-devel cbf4e189, src/pl-proc.c:1760-1769, with `unallocClause`, :1727-1743)
-# DIVERGES: the RELEASE part only. A clause's memory and its atom references are Julia's; the statistics are not kept (see
-# `pl-prims.jl`, Y1); a clause that has a blob (DBREF_CLAUSE) is left alone, where upstream sets DBREF_ERASED_CLAUSE and lets
-# the blob's release call `unallocClause` (the kernel's blobs are freed by Julia's GC, which releases nothing). What stays is the
-# source-file references `assert_term!` took (`source_no`, `owner_no`): they are given back here, so that the acquire/release
-# pairs of the reload (`copy_clause_source`, `keep_clause`) stay balanced. Wiring this into clause reclamation is LB6b.
+# DIVERGES: the RELEASE part only. A clause's memory and its atom references are Julia's (`forAtomsInClause` with
+# `unregister_atom_clause` is not called: `PL_unregister_atom` is refused by name); a clause that has a blob (DBREF_CLAUSE)
+# is left alone, where upstream sets DBREF_ERASED_CLAUSE and lets the blob's release call `unallocClause` (the kernel's blobs
+# are freed by Julia's GC, which releases nothing). What stays is the source-file references `assert_term!` took
+# (`source_no`, `owner_no`), given back by `unallocClause!` so that the acquire/release pairs of the reload
+# (`copy_clause_source`, `keep_clause`) stay balanced. Wiring this into clause reclamation is LB6b.
 "Release the source-file references of a clause that is not used (pl-proc.c `freeClause`)."
 function freeClause!(gd::PL_global_data{T}, c::Clause{T})::Nothing where {T}
     (c.flags & DBREF_CLAUSE) != 0 && return nothing
-    if c.source_no != 0                             # set by assert_term()
-        c.owner_no != c.source_no && releaseSourceFileNo(gd, c.owner_no)
-        releaseSourceFileNo(gd, c.source_no)
-    end
+    unallocClause!(gd, c)
     return nothing
 end
 
@@ -1004,10 +1155,16 @@ end
 # PORT: pl-proc.c cleanDefinition
 # DIVERGES: no transactions (`tr_starts`); the `erase` event (`announceErasedClause`) is raised when `gd` and `ld` are
 # given (EV1), `rcp` (upstream's `bool *`) a `Ref`; the method without them is the tests' (no listeners), and the
-# unlinked references are left to the garbage collector (upstream lingers them and frees what no
-# one uses, `free_lingering`) — an unlinked reference keeps its `next`, so an enumeration standing on
-# it continues. No `LOCKDEF` (no threads) and no `rcp` result; the caller sets `cgc_active`, which
+# unlinked references are left to the garbage collector (upstream lingers them on `GD->clauses.lingering`, `lingerClauseRef`) — an
+# unlinked reference keeps its `next`, so an enumeration standing on it continues. The DEFINITION's own list is ported (STRUCT-C):
+# `free_lingering!(def, active)` closes the block as upstream does (pl-proc.c:1909); what lingers on it is put there by
+# `linger_always!` (the wrapper reference of pl-wrap.c, the clause-list references of `gcClauseBucket!` (STRUCT-D, given `gd`); the other
+# index references of pl-index.c are waiting, see src/pl-index.jl). No `LOCKDEF` (no threads) and no `rcp` result; the caller sets `cgc_active`, which
 # upstream asserts.
+# DIVERGES: `statistics(erased_clauses, _)` after a retracted clause and two clause GCs:
+# swipl 10.1.20 still counts it, here the first collection reclaims it (no clause reference
+# counts, no lingering clause references; upstream's cause not traced). Pinned in
+# test/core_lang/test_erased_clauses_swipl.jl.
 """
 Unlink from `def`'s clause list every erased clause no generation in use can see, then clean its
 indexes; the number removed (pl-proc.c).
@@ -1047,8 +1204,13 @@ function cleanDefinition!(
             cref = cref.next
         end
         if removed != 0
-            cleanClauseIndexes!(def, def.impl_clauses, ddi, start)
+            cleanClauseIndexes!(gd, def, def.impl_clauses, ddi, start)
         end
+        active = ddi_oldest_generation(ddi)             # gen_t active = ddi_oldest_generation(ddi)
+        if start < active
+            active = start
+        end
+        free_lingering!(def, active)                    # free_lingering(&def->lingering, active)
     end
     return removed
 end
@@ -1079,6 +1241,31 @@ function ddi_reset!(ddi::dirty_def_info)::Nothing
     ddi.count = 0x0000
     ddi.flags = DDI_MARKING
     return nothing
+end
+
+# PORT: pl-proc.c ddi_generation_name
+# DIVERGES: upstream's body is under `O_DEBUG` (its only callers are `DEBUG(MSG_CGC_...)` calls); a String in place of the
+# `buffer_string(s, BUF_DISCARDABLE)` of a 1024-byte stack buffer.
+"The text `{g1 g2 ...}` (or `{f-t f-t ...}` once intervals) of a dirty definition's access generations (pl-proc.c)."
+function ddi_generation_name(ddi::dirty_def_info)::String
+    io = IOBuffer()
+    write(io, '{')
+    if (ddi.flags & DDI_INTERVALS) == 0
+        for i in 1:Int(ddi.count)
+            write(io, i == 1 ? "" : " ", generationName(ddi.access[i]))
+        end
+    else
+        # upstream's index, 0-based, advanced twice per pair
+        i = 0
+        while i < Int(ddi.count)
+            f = ddi.access[i + 1]
+            t = ddi.access[i + 2]
+            i += 2
+            write(io, i == 2 ? "" : " ", generationName(f), "-", generationName(t))
+        end
+    end
+    write(io, '}')
+    return String(take!(io))
 end
 
 # PORT: pl-proc.c ddi_contains_gen
@@ -1209,8 +1396,62 @@ function ddi_oldest_generation(ddi::dirty_def_info)::gen_t
     return oldest
 end
 
+# ORIGINAL (S99-CGC): upstream keeps `GD->clauses.dirty` as a running total (ATOMIC_ADD of `number_of_clauses` when a predicate is
+# registered dirty, ATOMIC_SUB when it is unregistered, INC/DEC where a dirty predicate gains or loses a clause) and has no function that
+# sums it; the kernel keeps no global total, so the sum over the dirty definitions is the number: the same value (every term of the total is
+# a registered predicate's `number_of_clauses`).
+"The number of clauses in the predicates registered dirty, `GD->clauses.dirty` (pl-proc.c)."
+function _clauses_dirty(gd::PL_global_data{T})::Int where {T}
+    n = 0
+    for def in keys(gd.procedures_dirty)
+        n += Int(def.impl_clauses.number_of_clauses)
+    end
+    return n
+end
+
+# PORT: pl-proc.c considerClauseGC
+# DIVERGES: (1) `GD->clauses.erased_size`, `GD->statistics.codes` and `GD->clauses.dirty` are not running totals in the kernel: they are
+# summed where read (`_statistics_erased`, `_statistics_database`, `_clauses_dirty`; the sums are not upstream's byte counts, see there), and
+# `codesize` only once `cgc_space_factor > 0` has been tested (the sums have no side effect); the `(size_t)-1` value of `GD->clauses.dirty`
+# ("already kicked in") is never set, so its test is not written. (2) No `DEBUG(MSG_CGC_CONSIDER, ...)` messages. (3) The callees
+# `cgc_stats` and `cgc_thread_stats` are in src/pl-thread.jl (pl-thread.c).
+# (4) The `erased_skipped` of `cgc_thread_stats` is the sum over the threads of `ld.clauses_erased_skipped`, as `cgc_thread_stats` adds it. (5) Not called: upstream calls it from `registerDirtyDefinition` to signal the clause-GC thread (`signalGCThread(SIG_CLAUSE_GC)`),
+# and the kernel's `registerDirtyDefinition!` has no engine and signals nothing (clause GC runs when `garbage_collect_clauses/0` is called).
+"""
+    considerClauseGC!(gd, ld) -> Bool
+
+Whether clause GC should be started now: too much erased-clause space since the last run, or (at most once every 500 inferences) the
+erased clauses a search skipped cost more than marking the stacks and scanning the dirty predicates (pl-proc.c).
+"""
+function considerClauseGC!(
+    gd::PL_global_data{T}, ld::PL_local_data{T}
+)::Bool where {T}
+    if gd.clauses_cgc_space_factor > 0
+        pending = UInt(_statistics_erased(gd)[2]) - UInt(gd.clauses_erased_size_last)   # size_t: wraps
+        codesize = UInt(_statistics_database(gd)[3]) * UInt(sizeof(code))
+        if pending > codesize ÷ UInt(gd.clauses_cgc_space_factor) &&
+            gd.halt_cleaning == CLN_NORMAL
+            return true
+        end
+    end
+
+    if ld.statistics.inferences > ld.clauses_cgc_inferences
+        ld.clauses_cgc_inferences = ld.statistics.inferences + 500
+        stats = cgc_stats()
+        stats.dirty_pred_clauses = _clauses_dirty(gd)
+        cgc_thread_stats(ld, stats) || return false
+        rgc =
+            Float64(stats.erased_skipped) >
+            Float64(stats.local_size) * gd.clauses_cgc_stack_factor +
+            Float64(stats.dirty_pred_clauses) * gd.clauses_cgc_clause_factor
+        return rgc && gd.halt_cleaning == CLN_NORMAL
+    end
+
+    return false
+end
+
 # PORT: pl-proc.c registerDirtyDefinition
-# DIVERGES: no clause-GC thread to signal (`considerClauseGC`) — clause GC runs when
+# DIVERGES: no clause-GC thread to signal (`considerClauseGC!`, written, not called) — clause GC runs when
 # `pl_garbage_collect_clauses!` is called; no dirty-clause statistics.
 "Register `def` as having erased clauses (pl-proc.c)."
 function registerDirtyDefinition!(
@@ -1238,19 +1479,21 @@ function unregisterDirtyDefinition!(
 end
 
 # PORT: pl-proc.c maybeUnregisterDirtyDefinition
-# DIVERGES: no erased predicates to destroy (abolish is not ported).
-"Unregister `def` when clause GC left it no erased clauses (pl-proc.c)."
+# DIVERGES: no lock (no threads). A predicate is erased (`P_ERASED`) only by `destroyDefinition!` (PROC6), which nothing calls yet.
+"Unregister `def` when clause GC left it no erased clauses; finish destroying an erased predicate (pl-proc.c)."
 function maybeUnregisterDirtyDefinition!(
     gd::PL_global_data{T}, def::Definition{T}
 )::Nothing where {T}
     if (def.flags & P_DIRTYREG) != 0 && def.impl_clauses.erased_clauses == 0
         unregisterDirtyDefinition!(gd, def)
     end
+    (def.flags & P_ERASED) != 0 && delayedDestroyDefinition!(gd, def)
     return nothing
 end
 
 # PORT: pl-proc.c pl_garbage_collect_clauses
-# DIVERGES: false when a listener of the `erase` event raised (`cleanDefinition`'s `rcp`); no messages, statistics, transactions or lingering references; the predicates a
+# DIVERGES: false when a listener of the `erase` event raised (`cleanDefinition`'s `rcp`); no `trace_gc` messages (`cgc(start)`, `cgc(done(...))`), transactions or lingering references
+# (the counts `cgc_count`, `cgc_reclaimed`, `cgc_time` are kept: `statistics(cgc|cgc_gained|cgc_time, V)`, MISC3; `GD->clauses.erased_size_last` is set from `_statistics_erased`); the predicates a
 # running enumeration accesses are those it registered with `pushPredicateAccessObj!`.
 """
     pl_garbage_collect_clauses!(gd, ld) -> Bool
@@ -1264,6 +1507,8 @@ function pl_garbage_collect_clauses!(
     rc = true
     if !isempty(gd.procedures_dirty) && !gd.clauses_cgc_active
         gd.clauses_cgc_active = true
+        removed = 0
+        t0 = ThreadCPUTime(CPU_USER)
         start_gen = global_generation(gd)
         for ddi in values(gd.procedures_dirty)
             ddi_reset!(ddi)                             # see (*)
@@ -1272,11 +1517,15 @@ function pl_garbage_collect_clauses!(
         rcp = Ref(true)                                 # `&rc` of cleanDefinition()
         for (def, ddi) in collect(gd.procedures_dirty)  # maybeUnregister… deletes entries
             if (def.flags & P_FOREIGN) == 0 && def.impl_clauses.erased_clauses > 0
-                cleanDefinition!(gd, ld, def, ddi, start_gen, rcp)
+                removed += cleanDefinition!(gd, ld, def, ddi, start_gen, rcp)
             end
             maybeUnregisterDirtyDefinition!(gd, def)
         end
         rc = rcp[]
+        gd.clauses_cgc_count += 1                       # GD->clauses.cgc_count++
+        gd.clauses_cgc_reclaimed += removed             # cgc_reclaimed += removed
+        gd.clauses_cgc_time += ThreadCPUTime(CPU_USER) - t0     # cgc_time += ThreadCPUTime(CPU_USER) - t0
+        gd.clauses_erased_size_last = _statistics_erased(gd)[2]     # GD->clauses.erased_size_last = GD->clauses.erased_size
         gd.clauses_cgc_active = false
     end
     return rc
@@ -1410,7 +1659,7 @@ function reconsultFinalizePredicate(
 end
 
 # PORT: pl-proc.c abolishProcedure
-# DIVERGES: no locks, statistics or code-size accounting, no `lingerDefinition` (Julia's garbage collector); the fresh
+# DIVERGES: no locks, statistics or code-size accounting; the fresh
 # definition of an imported link has `shared` 1, as upstream's `newDefinition` (b94d7de5; it was 0, a definition another
 # module imported then lost its sharer's count); `proc`'s module is given as `m`.
 "Abolish `proc` of module `m`: an imported link is removed, a foreign predicate made normal, else its clauses erased (pl-proc.c)."
@@ -1419,20 +1668,12 @@ function abolishProcedure!(
 )::Bool where {T}
     def = proc.definition
     if def.module_ != m.index                           # imported predicate; remove link
-        clauses = ClauseList{T}()
-        if def.arity > 0
-            clauses.args = [arg_info() for _ in 1:(def.arity)]
-        else
-            clauses.args = nothing
-        end
-        cd = m.code_data
-        ndef = Definition{T}(
-            def.functor_name, def.arity, clauses, UInt64(0), def.name, cd.virgin,
-            ClauseRef{T}[], cd, 0, m.index, 1           # newDefinition: shared 1
-        )
+        ndef = newDefinition(def.name, def.arity, m)
         proc.definition = ndef
         resetProcedure!(gd, proc, true)
-        unshareDefinition(def)
+        if unshareDefinition(def) == 0                  # odef: nothing shares the link's old definition any more
+            lingerDefinition(gd, def)
+        end
     elseif (def.flags & P_FOREIGN) != 0                 # foreign: make normal
         def.impl_clauses.first_clause = nothing
         def.impl_clauses.last_clause = nothing
@@ -1743,6 +1984,128 @@ function redefineProcedure(
     return true
 end
 
+# PORT: pl-proc.c remoduleClause as remoduleClause!
+# (pl-proc.c:4081-4122 at the pin 18168e62)
+# DIVERGES: the database `gd` is an argument and the modules are `module_t`s. A procedure operand is the index of the procedure in
+# `clause.procedures` (not the pointer), so the entry at that index is replaced; two operands that share an index are then both
+# the procedure of the new module, as each of upstream's two words is. A module operand is the module's index.
+"""
+    remoduleClause!(gd, clause, old, new)
+
+Move the body of `clause` from module `old` to `new` (pl-proc.c): every procedure called after `I_ENTER` whose predicate is not
+`system`'s is looked up again, by its functor, in `new`, and every module operand naming `old` names `new`.
+"""
+function remoduleClause!(
+    gd::PL_global_data{T}, clause::Clause{T}, old::module_t{T}, new::module_t{T}
+)::Nothing where {T}
+    (clause.flags & UNIT_CLAUSE) != 0 && return nothing
+    system = MODULE_system(gd).index
+    codes = clause.codes
+    in_body = false
+    pc = 1
+    while pc <= length(codes)                           # for( ; PC < end; PC = stepPC(PC) )
+        PC = Code(clause, pc)
+        op = decode(PC)                     # fetchop(PC): no word of a clause is D_BREAK
+        if in_body
+            info = codeTable(op)
+            an = 0
+            while an < 4 && info.argtype[an + 1] != 0   # for(an=0; ats[an]; an++)
+                k = info.argtype[an + 1]
+                an += 1
+                if k == CA1_PROC || k == CA1_LPROC
+                    i = Int(codes[pc + an])
+                    def = clause.procedures[i].definition
+                    if def.module_ != system
+                        clause.procedures[i] = lookupProcedure(def.name, def.arity, new)
+                    end
+                elseif k == CA1_MODULE
+                    Int(codes[pc + an]) == old.index && (codes[pc + an] = code(new.index))
+                end
+            end
+        elseif op == I_ENTER
+            in_body = true
+        end
+        pc = stepPC(PC).pc
+    end
+    return nothing
+end
+
+# PORT: pl-proc.c copy_predicate_clauses as pl_copy_predicate_clauses2_va
+# (PRED_IMPL("copy_predicate_clauses", 2, copy_predicate_clauses, PL_FA_TRANSPARENT), pl-proc.c:4124-4184 at the pin 18168e62)
+# DIVERGES: the database is `_query_gd(ld)`. `memcpy` of the clause is a new `Clause` with its own code, literal and procedure
+# vectors (`remoduleClause!` writes the first and the last). `forAtomsInClause(copy, register_atom_clause)` has no code: the kernel
+# has no atom GC (`PL_register_atom` refuses). The kernel's `freeClause!` gives back the source-file references of a clause with a
+# `source_no`, so the copy takes its own, as `'\$record_clause'` does for a copied origin. No `enterDefinition` (a no-op
+# upstream) and no `acquire_def` / `release_def`, as the other walks of a clause list. The statements follow upstream's one by one.
+"`copy_predicate_clauses(:From, :To)` (pl-proc.c): add a copy of every visible clause of From to the dynamic predicate To; det."
+function pl_copy_predicate_clauses2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    A1, A2 = PL__t0, PL__t0 + 1
+
+    from = get_procedure(gd, ld, A1, GP_NAMEARITY | GP_RESOLVE)
+    from === nothing && return FFALSE
+    if !isDefinedProcedure(gd, from)
+        # may link From to an imported definition
+        trapUndefined(gd, ld, getProcDefinition(gd, ld, from))
+    end
+    def = getProcDefinition(gd, ld, from)
+    generation = global_generation(gd)                  # take a consistent snapshot
+
+    if (def.flags & P_FOREIGN) != 0
+        PL_error(
+            ld, ERR_PERMISSION_PROC, mk_sym(T, :access), mk_sym(T, :private_procedure), from
+        )
+        return FFALSE
+    end
+
+    to = get_procedure(gd, ld, A2, GP_NAMEARITY | GP_CREATE)
+    to === nothing && return FFALSE
+
+    copy_def = getProcDefinition(gd, ld, to)
+    if (copy_def.flags & P_FOREIGN) != 0
+        PL_error(ld, ERR_MODIFY_STATIC_PROC, to)
+        return FFALSE
+    end
+    if (copy_def.flags & P_DYNAMIC) == 0
+        if isDefinedProcedure(gd, to)
+            PL_error(ld, ERR_MODIFY_STATIC_PROC, to)
+            return FFALSE
+        end
+        setDynamicDefinition!(gd, copy_def, true) || return FFALSE
+    end
+
+    cref = def.impl_clauses.first_clause
+    while cref !== nothing
+        cl = cref.clause::Clause{T}
+
+        if visibleClause(ld, cl, generation)
+            copy_cl = Clause{T}(
+                copy_def, cl.generation_created, cl.generation_erased, cl.variables,
+                cl.prolog_vars, cl.flags, copy(cl.codes), copy(cl.literals),
+                copy(cl.procedures), cl.line_no, cl.source_no, cl.owner_no,
+                cl.shared_base      # memcpy of the whole clause (pl-proc.c copy_predicate_clauses)
+            )
+            if copy_cl.source_no != 0
+                acquireSourceFileNo(gd, copy_cl.source_no)
+                if copy_cl.source_no != copy_cl.owner_no
+                    acquireSourceFileNo(gd, copy_cl.owner_no)
+                end
+            end
+            if def.module_ != copy_def.module_
+                remoduleClause!(
+                    gd, copy_cl, gd.modules[def.module_], gd.modules[copy_def.module_]
+                )
+            end
+            assertProcedure!(gd, ld, to, copy_cl, CL_END)
+        end
+        cref = cref.next
+    end
+
+    return FTRUE
+end
+
 # PORT: pl-proc.c lookupProcedureToDefine
 # DIVERGES: the functor is its parts (name, arity); the database `gd` is an argument.
 "The procedure `name/arity` of `m` to give a definition, or `nothing` with the error raised (pl-proc.c)."
@@ -1898,7 +2261,7 @@ function get_procedure_findhere(
     return isCurrentProcedure(sym_key(name), arity, m)      # isCurrentProcedure(fdef, m)
 end
 
-# PORT: pl-proc.c set_predicate_attribute as pl_set_predicate_attribute3_va
+# PORT: pl-proc.c $set_predicate_attribute as pl_set_predicate_attribute3_va
 # (PRED_IMPL("$set_predicate_attribute", 3, set_predicate_attribute, PL_FA_TRANSPARENT))
 # DIVERGES: `spy` is refused (it needs `GP_RESOLVE`); `ReadingSource` is `LD->read_source`'s file and line (src/pl-modul.jl), `MODULE_parse` the source
 # module while reading, else the typein module.
@@ -1939,7 +2302,26 @@ function pl_set_predicate_attribute3_va(
     end
 end
 
-# PORT: pl-proc.c get_clause_attribute as pl_get_clause_attribute3_va
+# PORT: pl-proc.c $default_predicate as pl_default_predicate2_va
+# (PRED_IMPL("$default_predicate", 2, default_predicate, PL_FA_TRANSPARENT); pl-proc.c:3937-3949 at
+# the pin 18168e62)
+# DIVERGES: the database is the query's (`_query_gd`); `get_procedure` returns the procedure, or `nothing`.
+"`'\$default_predicate'(:P1, :P2)` (pl-proc.c): `P1` and `P2` share a definition, or `P1` is not defined."
+function pl_default_predicate2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+
+    p1 = get_procedure(gd, ld, PL__t0, GP_FIND)
+    p1 === nothing && return FFALSE
+    p2 = get_procedure(gd, ld, PL__t0 + 1, GP_FIND)
+    p2 === nothing && return FFALSE
+    (p1.definition === p2.definition || !isDefinedProcedure(gd, p1)) && return FTRUE
+
+    return FFALSE
+end
+
+# PORT: pl-proc.c $get_clause_attribute as pl_get_clause_attribute3_va
 # (PRED_IMPL("$get_clause_attribute", 3, get_clause_attribute, 0))
 # DIVERGES: `size` is `8 * sizeofClause(length(codes))` bytes — upstream's `offsetof(struct clause, codes[n])` formula over the
 # KERNEL's code words (pl-incl.jl: 64 bytes of fields + 8 per word), so the number differs from swipl's whenever the kernel
@@ -2789,6 +3171,21 @@ function pl_abolish1(ld::PL_local_data{T}, spec::term_t)::foreign_t where {T}
     return do_abolish(gd, ld, gd.modules[m], name, arity)
 end
 
+# PORT: pl-proc.c pl_require
+# (FRG("$require", 1, pl_require, META), pl-ext.c:133; pl-proc.c:3070-3077 at the pin 18168e62)
+# DIVERGES: the database is the query's (`_query_gd`); `get_procedure` returns the procedure, or `nothing` with the error
+# raised.
+"`'\$require'(:Head)`: the procedure `Head` runs, made (undefined) where none is visible (pl-proc.c)."
+function pl_require(ld::PL_local_data{T}, pred::term_t)::foreign_t where {T}
+    gd = _query_gd(ld)
+
+    if get_procedure(gd, ld, pred, GP_RESOLVE) === nothing
+        return get_procedure(gd, ld, pred, GP_DEFINE) === nothing ? FFALSE : FTRUE
+    end
+
+    return FTRUE
+end
+
 # PORT: pl-proc.c pl_garbage_collect_clauses as pl_garbage_collect_clauses0
 # (FRG("garbage_collect_clauses", 0, pl_garbage_collect_clauses, 0), pl-ext.c:171)
 # DIVERGES: the database is the query's (`_query_gd`); `pl_garbage_collect_clauses!` is the Julia function.
@@ -3226,11 +3623,11 @@ end
 
 # PORT: pl-proc.c sizeof_predicate
 # DIVERGES: the kernel's own count, not upstream's byte count (`sizeof(*def)` and the C structs of the supervisor and the
-# clause indexes, which no Julia value has): the supervisor's code words and each clause as `module_code_size` counts it,
-# 8 bytes a word (pl-proc.c:3547-3566 sums the same parts).
+# clause indexes, which no Julia value has): the supervisor's code words (`sizeof_supervisor`: 0 for a shared block, as
+# upstream) and each clause as `module_code_size` counts it, 8 bytes a word (pl-proc.c:3547-3566 sums the same parts).
 "The size in bytes of `def` as the kernel counts it (pl-proc.c)."
 function sizeof_predicate(def::Definition{T})::Int where {T}
-    size = 8 * length(def.codes)                            # sizeof_supervisor(def->codes)
+    size = sizeof_supervisor(def.code_data, def.codes)      # sizeof_supervisor(def->codes): 0 for a shared block
     if (def.flags & P_FOREIGN) == 0
         c = def.impl_clauses.first_clause
         while c !== nothing
@@ -3242,9 +3639,11 @@ function sizeof_predicate(def::Definition{T})::Int where {T}
     return size
 end
 
-# ORIGINAL (PIN1, D-0447 item 4): upstream keeps `GD->clauses.erased_size` as a running total (ATOMIC_ADD/SUB at erase and at
-# `release_clause`) and has no function that sums it; the kernel keeps no global total, so this is the per-definition piece
-# of `_statistics_erased`: each erased clause still in the list as `sizeof_predicate` counts a clause, 8 bytes a word.
+# PORT: pl-proc.c sizeof_erased_clauses
+# DIVERGES (PIN1, D-0447 item 4): upstream's function is this sum (the erased clauses still in the definition's list, `sizeofClause(code_size)`
+# plus `SIZEOF_CREF_CLAUSE` each) between `acquire_def` and `release_def` (the `O_PLMT` lock, none here); it also keeps `GD->clauses.erased_size`
+# as a running total (ATOMIC_ADD/SUB at erase and at `release_clause`), which the kernel does not: this per-definition sum is the piece of
+# `_statistics_erased` it has. The size is in the kernel's bytes: 8 a word of `sizeofClause`, over the kernel's own code words.
 "The size in bytes of the erased clauses `def` still lists, those clause GC has not yet unlinked (pl-proc.c)."
 function sizeof_erased_clauses(def::Definition{T})::Int where {T}
     size = 0
@@ -3259,7 +3658,7 @@ function sizeof_erased_clauses(def::Definition{T})::Int where {T}
     return size
 end
 
-# PORT: pl-proc.c get_predicate_attribute as pl_get_predicate_attribute3_va
+# PORT: pl-proc.c $get_predicate_attribute as pl_get_predicate_attribute3_va
 # (PRED_IMPL("$get_predicate_attribute", 3, get_predicate_attribute, PL_FA_TRANSPARENT))
 # DIVERGES: `indexed` is refused by name (`NotPortedError`: its value is a Prolog dict per index and dicts are NOT PORTED);
 # `last_modified_generation` is `def.last_modified` (pl-proc.c:3690-3699; since THR-A29, `setLastModifiedPredicate!` writes it); `size` is `sizeof_predicate`, the kernel's own count (pl-proc.c:3657-3659);
@@ -3379,7 +3778,8 @@ function pl_get_predicate_attribute3_va(
         end
         return PL_unify_int64(ld, value, sizeof_erased_clauses(def)) ? FTRUE : FFALSE
     elseif k == sym_key(mk_sym(T, :primary_index))
-        clist.pindex_verified || update_primary_index!(def, gd.reload_generation)
+        clist.pindex_verified ||
+            update_primary_index!(def, gd.reload_generation, gd.clause_index)
         if !clist.unindexed
             return if PL_unify_integer(ld, value, Int(clist.primary_index) + 1)
                 FTRUE
@@ -3430,8 +3830,7 @@ end
 
 # PORT: pl-index.c $set_candidate_indexes as pl_set_candidate_indexes2_va
 # (PRED_IMPL("$set_candidate_indexes", 2, set_candidate_indexes, PL_FA_TRANSPARENT); pl-index.c:3538-3553 at the pin)
-# UNREGISTERED: no `PL_extension` row (the boot-image pin step adds it); here and not in src/pl-index.jl because
-# `PL_local_data` is defined after that file. `set_candidate_indexes!` takes no lock (no threads).
+# Here and not in src/pl-index.jl because `PL_local_data` is defined after that file. `set_candidate_indexes!` takes no lock (no threads).
 # DIVERGES: when `Max` is negative upstream names `A3` in `PL_domain_error` — a term reference past the two arguments of
 # this predicate (swipl 10.1.20 raises an API error there); the culprit here is `A2`, the `Max` given.
 # DIVERGES: a foreign definition's clause list is its (empty) `impl_clauses` here; upstream reads the `impl` union of such a
@@ -3451,7 +3850,8 @@ function pl_set_candidate_indexes2_va(
         PL_domain_error(ld, "not_less_than_zero", A2)       # (A3 upstream: see the DIVERGES above)
         return FFALSE
     end
-    return set_candidate_indexes!(def, def.impl_clauses, maxn, true) ? FTRUE : FFALSE
+    made = set_candidate_indexes!(def, def.impl_clauses, maxn, true, gd.clause_index)
+    return made ? FTRUE : FFALSE
 end
 
 # PORT: pl-index.c init_dict_keys
@@ -3512,8 +3912,7 @@ end
 
 # PORT: pl-index.c $candidate_indexes as pl_candidate_indexes3_va
 # (PRED_IMPL("$candidate_indexes", 3, candidate_indexes, PL_FA_TRANSPARENT); pl-index.c:3608-3655 at the pin)
-# UNREGISTERED: no `PL_extension` row (the boot-image pin step adds it); here, as `pl_set_candidate_indexes2_va`, because
-# `PL_local_data` is defined after src/pl-index.jl.
+# Here, as `pl_set_candidate_indexes2_va`, because `PL_local_data` is defined after src/pl-index.jl.
 # DIVERGES: upstream `malloc`s the `max` hints and `free`s them on every path (`PL_no_memory()` when `malloc` fails); here a Julia
 # vector, no allocation failure. Under a second thread: the vector is local to the call, nothing is shared; the predicate takes no lock
 # (no threads), as upstream's does not. Under GC: the vector's lifetime belongs to the GC; nothing is freed by hand.
@@ -3538,7 +3937,8 @@ function pl_candidate_indexes3_va(
     def = proc.definition
     ac = def.arity > MAXINDEXARG ? MAXINDEXARG : def.arity
     ctx = index_context{T}(
-        gen_t(0), def, nothing, 0, _TOP_POSITION, false, GEN_INVALID, nothing
+        gen_t(0), def, nothing, 0, _TOP_POSITION, false, GEN_INVALID, nothing,
+        gd.clause_index
     )   # as in set_candidate_indexes!
     _, n = candidate_indexes!(ac, def.impl_clauses, hints, maxn, ctx)
 
@@ -3560,7 +3960,37 @@ function pl_candidate_indexes3_va(
     return rc ? FTRUE : FFALSE
 end
 
-# PORT: pl-proc.c local_definitions as pl_local_definitions2_va
+# PORT: pl-index.c BeginPredDefs as PL_predicates_from_index
+# DIVERGES: the table is here and not in src/pl-index.jl (see its functions above); every entry takes the variable-argument
+# convention; `META` is `PL_FA_TRANSPARENT`.
+"pl-index.c's registration table (`BeginPredDefs(index)`, pl-index.c:4136-4139)."
+const PL_predicates_from_index = (
+    PL_extension(
+        "\$candidate_indexes", 3, pl_candidate_indexes3_va,
+        PL_FA_VARARGS | PL_FA_TRANSPARENT
+    ),
+    PL_extension(
+        "\$set_candidate_indexes", 2, pl_set_candidate_indexes2_va,
+        PL_FA_VARARGS | PL_FA_TRANSPARENT
+    )
+)
+
+# PORT: pl-proc.c activePredicate
+# DIVERGES: the NULL-terminated array is a vector (its end is its length), `nothing` for a
+# NULL array.
+"Whether `def` is one of `defs`, the definitions an operation is active on (pl-proc.c)."
+function activePredicate(
+    defs::Union{Nothing, Vector{Definition{T}}}, def::Definition{T}
+)::Bool where {T}
+    if defs !== nothing
+        for d in defs
+            d === def && return true
+        end
+    end
+    return false
+end
+
+# PORT: pl-proc.c $local_definitions as pl_local_definitions2_va
 # (PRED_IMPL("$local_definitions", 2, local_definitions, PL_FA_TRANSPARENT), pl-proc.c:4232-4290 at the pin; O_ENGINES; THR-T14)
 # DIVERGES: the block walk reads the atomic slots of `local_definitions` (src/pl-incl.jl); `PL_unify_term(pair, PL_FUNCTOR, FUNCTOR_minus2, ...)` is
 # `_message_term` and `PL_unify`; a predicate that has no `local_` vector (every predicate until THR-T15) answers `[]`.
@@ -3617,7 +4047,7 @@ function pl_local_definitions2_va(
     return PL_unify_nil(ld, list) ? FTRUE : FFALSE
 end
 
-# PORT: pl-proc.c cgc_params as pl_cgc_params6_va
+# PORT: pl-proc.c $cgc_params as pl_cgc_params6_va
 # (PRED_IMPL("$cgc_params", 6, cgc_params, 0); pl-proc.c:2333-2343 at the pin 18168e62)
 # DIVERGES: the three factors are `gd.clauses_cgc_space_factor` / `_stack_factor` / `_clause_factor` (upstream: `GD->clauses.cgc_*`,
 # set by pl-setup.c:180-182). Nothing reads them yet: the clause GC runs when `pl_garbage_collect_clauses!` is called (no
@@ -3643,6 +4073,366 @@ function pl_cgc_params6_va(
     return FTRUE
 end
 
+# PORT: pl-proc.c $foreign_predicate_source as pl_foreign_predicate_source2_va
+# (PRED_IMPL("\$foreign_predicate_source", 2, foreign_predicate_source, PL_FA_TRANSPARENT))
+# DIVERGES: a foreign function of the kernel is a Julia function, `impl_foreign_function`
+# its index in the dispatch table; `addr2line` (src/os/pl-cstack.jl) has no C symbol to
+# describe and answers `nothing`, which is upstream's silent failure
+# ("there is no support to fetch the description"), so the predicate fails for every
+# predicate. `getProcDefinition` is the definition (one thread).
+"`'\$foreign_predicate_source'(:Pred, -Text)`: the `addr2line` text of `Pred` (pl-proc.c)."
+function pl_foreign_predicate_source2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    head = PL_new_term_ref(ld)
+    ok, mi = PL_strip_module(gd, ld, PL__t0, 0, head)
+    ok || return FFALSE
+    fd = _cp_get_functor(ld, head)
+    fd === nothing && return FFALSE
+    proc = visibleProcedure(gd, fd[1], fd[2], gd.modules[mi])
+    proc === nothing && return FFALSE
+
+    def = proc.definition
+    if (def.flags & P_FOREIGN) != 0
+        buf = addr2line(def.impl_foreign_function)
+        if buf !== nothing
+            return PL_unify_atomic(ld, PL__t0 + 1, mk_gnd(T, buf)) ? FTRUE : FFALSE
+        end
+    end
+    return FFALSE
+end
+
+# PORT: pl-proc.c $addr2line as pl_addr2line2_va
+# (PRED_IMPL("\$addr2line", 2, addr2line, 0))
+# DIVERGES: as `pl_foreign_predicate_source2_va`: `addr2line` has no C address to describe,
+# so a valid size fails; `PL_get_size_ex` raises `type_error(integer, X)` or
+# `domain_error(not_less_than_zero, X)` as upstream does.
+"`'\$addr2line'(+Address, -Text)`: the `addr2line` text of `Address` (pl-proc.c)."
+function pl_addr2line2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    addr = PL_get_size_ex(ld, PL__t0)
+    if addr !== nothing
+        buf = addr2line(addr)
+        if buf !== nothing
+            return PL_unify_atomic(ld, PL__t0 + 1, mk_gnd(T, buf)) ? FTRUE : FFALSE
+        end
+    end
+    return FFALSE
+end
+
+# PORT: pl-proc.c checkDefinition
+# DIVERGES: upstream's body is under `O_MAINTENANCE`/`O_DEBUG` (not in a release oracle) and
+# the predicate that calls it is not registered; no `acquire_def` or lock (no threads);
+# `@assert` is the C `assert`; `checkClauseIndexes` is left for a later piece
+# (src/pl-index.jl lists it).
+"Check the live and erased clause counts of `def` against its clause list (pl-proc.c)."
+function checkDefinition(def::Definition{T})::Nothing where {T}
+    nc = UInt32(0)
+    erased = UInt32(0)
+    cref = def.impl_clauses.first_clause
+    while cref !== nothing
+        clause = cref.clause::Clause{T}
+        if (clause.flags & CL_ERASED) == 0
+            nc += 0x00000001
+        else
+            erased += 0x00000001
+        end
+        cref = cref.next
+    end
+
+    @assert nc == def.impl_clauses.number_of_clauses
+    @assert erased == def.impl_clauses.erased_clauses
+    return nothing
+end
+
+# PORT: pl-proc.c pl_check_procedure
+# DIVERGES: as `checkDefinition`: not registered (`O_MAINTENANCE`); `gd` is the query's, no
+# `LOCKDEF`.
+"`\$check_procedure(:PI)`: check the clause counts, failing if foreign (pl-proc.c)."
+function pl_check_procedure(ld::PL_local_data{T}, desc::term_t)::foreign_t where {T}
+    gd = _query_gd(ld)
+    proc = get_procedure(gd, ld, desc, GP_FIND | GP_NAMEARITY)
+    proc === nothing && return FFALSE
+    def = proc.definition
+    (def.flags & P_FOREIGN) != 0 && return FFALSE
+
+    checkDefinition(def)
+    return FTRUE
+end
+
+# PORT: pl-proc.c pl_check_definition
+# DIVERGES: upstream's body is under `O_DEBUG` and is not registered; its mismatch messages
+# (`Sdprintf`) are collected on `ld.messages` (`_qlf_Sdprintf!`); a definition it cannot
+# find answers `Sdprintf`'s nonzero count, true; the count of indexable clauses is taken for
+# `checkClauseIndexSizes`, left for a later piece (src/pl-index.jl lists it).
+"`\$check_definition(:Head)`: report an inconsistent clause or erased count (pl-proc.c)."
+function pl_check_definition(ld::PL_local_data{T}, spec::term_t)::foreign_t where {T}
+    gd = _query_gd(ld)
+    proc = get_procedure(gd, ld, spec, GP_FIND)
+    if proc === nothing
+        _qlf_Sdprintf!(ld, "\$check_definition/1: can't find definition")
+        return FTRUE
+    end
+    def = proc.definition
+    (def.flags & P_FOREIGN) != 0 && return FTRUE
+
+    nclauses = 0
+    nerased = 0
+    nindexable = 0
+    cref = def.impl_clauses.first_clause
+    while cref !== nothing
+        clause = cref.clause::Clause{T}
+        cref.key == 0 && (nindexable += 1)
+        if (clause.flags & CL_ERASED) == 0
+            nclauses += 1
+        else
+            nerased += 1
+        end
+        cref = cref.next
+    end
+
+    if nerased != def.impl_clauses.erased_clauses
+        _qlf_Sdprintf!(
+            ld,
+            string(
+                _autoload_predicate_name(gd, def), " has ", nerased,
+                " erased clauses, claims ", def.impl_clauses.erased_clauses, "\n"
+            )
+        )
+    end
+
+    # checkClauseIndexSizes(def, nindexable): left for a later piece
+    if def.impl_clauses.number_of_clauses != nclauses
+        _qlf_Sdprintf!(
+            ld,
+            string(
+                _autoload_predicate_name(gd, def), " has inconsistent number_of_clauses (",
+                def.impl_clauses.number_of_clauses, ", should be ", nclauses, ")"
+            )
+        )
+    end
+    return FTRUE
+end
+
+# PORT: pl-proc.c registerRetracted
+# DIVERGES: the release form only, `#define registerRetracted(cl) (void)0` (pl-proc.c:1179); the `O_DEBUG` form keeps a table of the
+# retracted clauses for `MSG_CGC_CREF_TRACK`. Nothing calls it (the call sites of retract carry a comment).
+"Register a retracted clause for debugging: nothing in a release build (pl-proc.c)."
+registerRetracted(::Clause)::Nothing = nothing
+
+# PORT: pl-proc.c reclaimRetracted
+# DIVERGES: the release form only, `#define reclaimRetracted(cl) (void)0` (pl-proc.c:1180); see `registerRetracted`.
+"Forget a reclaimed clause for debugging: nothing in a release build (pl-proc.c)."
+reclaimRetracted(::Clause)::Nothing = nothing
+
+# PORT: pl-proc.c protectCRef
+# DIVERGES: the release form only, `(void)0` (the `O_DEBUG` form counts protections in a table, pl-proc.c:2557); the choice point
+# search of `firstClause!`/`nextClause!` carries the comment where upstream calls it.
+"Protect a clause reference from reclamation, for debugging: nothing in a release build (pl-proc.c)."
+protectCRef(::ClauseRef)::Nothing = nothing
+
+# PORT: pl-proc.c unprotectCRef
+# DIVERGES: the release form only, `(void)0`; see `protectCRef`.
+"Lift the protection of a clause reference, for debugging: nothing in a release build (pl-proc.c)."
+unprotectCRef(::ClauseRef)::Nothing = nothing
+
+# PORT: pl-proc.c isProtectedCRef
+# DIVERGES: upstream defines it only under `O_DEBUG` (a release build declares it, `static int isProtectedCRef(ClauseRef)`,
+# pl-proc.c:84, and never calls it outside `DEBUG(0, ...)`); with no table of protected references the answer is false.
+"Whether a clause reference is protected: never, with no protection table (pl-proc.c)."
+isProtectedCRef(::ClauseRef)::Bool = false
+
+# PORT: pl-proc.c unallocClause
+# (swipl-devel 18168e629eab, src/pl-proc.c:1731-1748)
+# DIVERGES: the source-file references only. `GD->statistics.codes` and `.clauses` are not kept (the kernel computes its sums,
+# see `pl-prims.jl`, Y1), `PL_free(c)` and the `ALLOC_DEBUG` fill are Julia's garbage collector. `freeClause!` calls it.
+"Give back the source-file references `assert_term!` took for the clause `c` (pl-proc.c `unallocClause`)."
+function unallocClause!(gd::PL_global_data{T}, c::Clause{T})::Nothing where {T}
+    if c.source_no != 0                             # set by assert_term()
+        c.owner_no != c.source_no && releaseSourceFileNo(gd, c.owner_no)
+        releaseSourceFileNo(gd, c.source_no)
+    end
+    return nothing
+end
+
+# PORT: pl-proc.c unregister_atom_clause
+# DIVERGES: `ctx` (upstream's unused `void *`) is the local data, where `PL_unregister_atom` takes it as an argument; the
+# kernel refuses `PL_unregister_atom` by name (the atom reference counts belong to the atom GC family, D-0634 D5), so this raises
+# `NotPortedError` as the call does. Upstream's caller `forAtomsInClause` (src/pl-comp.jl) is not given this callback by any src code.
+"The callback of `freeClause` that unregisters an atom of a clause: true (pl-proc.c)."
+function unregister_atom_clause(a::T, ctx::PL_local_data{T})::Bool where {T}
+    PL_unregister_atom(ctx, a)
+    return true
+end
+
+# PORT: pl-proc.c register_atom_clause
+# DIVERGES: as `unregister_atom_clause`, with `PL_register_atom`.
+"The callback that registers an atom of a clause: true (pl-proc.c)."
+function register_atom_clause(a::T, ctx::PL_local_data{T})::Bool where {T}
+    PL_register_atom(ctx, a)
+    return true
+end
+
+# PORT: pl-proc.c destroyDefinition
+# DIVERGES: `def->module->code_size` is not kept (see `module_t`); no lock; `deleteIndexesDefinition` (pl-index.c) is the
+# `deleteIndexes!` that drops every index; no `free_lingering` and no `destroyLocalDefinitions` (a thread-local predicate has no
+# per-thread copies here). Nothing calls it yet: its callers are `lingerDefinition`/`unallocProcedure`, i.e. the procedure and
+# module destruction of a database that is not unloaded.
+"""
+    destroyDefinition!(gd, def)
+
+Destroy the predicate `def`: reset its supervisor and drop its indexes, then erase its clauses and leave the definition to
+clause GC (`P_ERASED`, module NULL), or free it at once when the clauses cannot be collected (foreign, thread-local, or
+final cleanup) (pl-proc.c).
+"""
+function destroyDefinition!(gd::PL_global_data{T}, def::Definition{T})::Nothing where {T}
+    freeCodesDefinition!(gd, def, false)
+    if (def.flags & (P_FOREIGN | P_THREAD_LOCAL)) == 0     # normal Prolog predicate
+        deleteIndexes!(def, def.impl_clauses, true)        # deleteIndexesDefinition(def)
+        removeClausesPredicate!(gd, def, 0, false)
+        if gd.halt_cleaning != CLN_DATA
+            registerDirtyDefinition!(gd, def)
+            def.module_ = 0                                # def->module = NULL
+            def.flags |= P_ERASED
+            return nothing
+        end
+    end
+    (def.flags & P_DIRTYREG) != 0 && unregisterDirtyDefinition!(gd, def)
+    unallocDefinition!(gd, def)
+    return nothing
+end
+
+# PORT: pl-proc.c delayedDestroyDefinition
+# DIVERGES: no debug message; the assert is upstream's. Its callers are `free_ddi_symbol!` and
+# `maybeUnregisterDirtyDefinition!`.
+"Finish `destroyDefinition!` once clause GC left `def` no clauses (or at final cleanup), when `P_ERASED` is set (pl-proc.c)."
+function delayedDestroyDefinition!(
+    gd::PL_global_data{T}, def::Definition{T}
+)::Nothing where {T}
+    @assert def.module_ == 0
+    if def.impl_clauses.first_clause === nothing || gd.halt_cleaning == CLN_DATA
+        gd.halt_cleaning == CLN_DATA && removeClausesPredicate!(gd, def, 0, false)
+        unregisterDirtyDefinition!(gd, def)
+        deleteIndexes!(def, def.impl_clauses, true)
+        unallocDefinition!(gd, def)
+    end
+    return nothing
+end
+
+# PORT: pl-proc.c unallocProcedure
+# DIVERGES: the procedure's memory (`freeHeap(proc)`) is Julia's garbage collector; the database `gd` is an argument (the
+# source-file table).
+"Release the procedure `proc`: destroy its definition when no other procedure shares it, give back its source file (pl-proc.c)."
+function unallocProcedure!(gd::PL_global_data{T}, proc::Procedure{T})::Nothing where {T}
+    def = proc.definition
+    if unshareDefinition(def) == 0
+        def.module_ = 0                             # def->module = NULL
+        destroyDefinition!(gd, def)
+    end
+    proc.source_no != 0 && releaseSourceFileNo(gd, proc.source_no)
+    return nothing
+end
+
+# PORT: pl-proc.c free_ddi_symbol
+# DIVERGES: `PL_free(ddi)` is Julia's garbage collector; the database `gd` is an argument, and the entry's key and value are the
+# definition and its record (upstream's `table_key_t`, `table_value_t`). The kernel's table is a `Dict` with no `free_symbol` hook:
+# `cleanupProcedures!` calls this for each entry.
+"The `free_symbol` of the dirty-definition table: finish destroying an erased predicate when its entry goes (pl-proc.c)."
+function free_ddi_symbol!(
+    gd::PL_global_data{T}, def::Definition{T}, ddi::dirty_def_info{T}
+)::Nothing where {T}
+    (def.flags & P_ERASED) != 0 && delayedDestroyDefinition!(gd, def)
+    return nothing
+end
+
+# PORT: pl-proc.c initProcedures
+# DIVERGES: a database is made with its (empty) dirty table; this replaces it by a new empty one, as upstream's call makes the
+# table. The `free_symbol` hook is `free_ddi_symbol!`, called by `cleanupProcedures!`.
+"Make the table of dirty definitions, empty (pl-proc.c)."
+function initProcedures!(gd::PL_global_data{T})::Nothing where {T}
+    gd.procedures_dirty = Dict{Definition{T}, dirty_def_info{T}}()
+    return nothing
+end
+
+# PORT: pl-proc.c cleanupProcedures
+# DIVERGES: the table is emptied, not set to NULL (the field is a `Dict`); `gcClauseRefs` is not called: the kernel has no list
+# of lingering clause references (a clause reference is kept alive by the table that holds it). The entries are taken in a copy,
+# as `free_ddi_symbol!` may delete one from the table.
+"Free the dirty-definition table during halt: each erased predicate is finished, then the table is emptied (pl-proc.c)."
+function cleanupProcedures!(gd::PL_global_data{T})::Nothing where {T}
+    for (def, ddi) in collect(gd.procedures_dirty)
+        free_ddi_symbol!(gd, def, ddi)
+    end
+    empty!(gd.procedures_dirty)
+    return nothing
+end
+
+# PORT: pl-proc.c listGenerations
+# DIVERGES: upstream's body is under `O_MAINTENANCE`/`O_DEBUG`, and `$list_generations`/1 is not registered (as `checkDefinition`); the
+# `Sdprintf` lines are collected on `ld.messages` (`_qlf_Sdprintf!`); the generation is a parameter, the method below takes
+# it from `environment_frame`; `%p` of the clause is the address of its Julia object; the key is `keyName`'s; `%ld` of the
+# generation is its signed reading, as upstream's `long`; no `acquire_def`/`release_def` (no threads); `listIndexGenerations`
+# (pl-index.c) is left for a later piece (src/pl-index.jl lists it), so the clause list is the whole report.
+"Report the clauses of `def` with their generations and their visibility at generation `gen` (pl-proc.c)."
+function listGenerations!(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, def::Definition{T}, gen::gen_t
+)::Nothing where {T}
+    _qlf_Sdprintf!(
+        ld,
+        string(
+            _autoload_predicate_name(gd, def), " has ", def.impl_clauses.number_of_clauses,
+            " clauses at generation ", reinterpret(Int64, gen), "\n"
+        )
+    )
+    cref = def.impl_clauses.first_clause
+    i = 1
+    while cref !== nothing
+        clause = cref.clause::Clause{T}
+        _qlf_Sdprintf!(
+            ld,
+            string(
+                "0x", string(UInt(pointer_from_objref(clause)); base=16),
+                ": [", lpad(i, 2), "] ",
+                lpad(generationName(clause.generation_created), 8), "-",
+                lpad(generationName(clause.generation_erased), 10),
+                (clause.flags & CL_ERASED) != 0 ? " erased" : "",
+                visibleClause(ld, clause, gen) ? " v " : " X ",
+                keyName(ld, cref.key), "\n"
+            )
+        )
+        cref = cref.next
+        i += 1
+    end
+    return nothing
+end
+
+# listGenerations!, second method (one marker per C name: the marker is the one above).
+# This method DIVERGES: as the method above; `generationFrame(environment_frame)` is the generation of the frame the call runs in, or the
+# generation of the database when the call has no frame (`ld.environment_frame` is 0, a direct call from Julia).
+function listGenerations!(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, def::Definition{T}
+)::Nothing where {T}
+    fr = ld.environment_frame
+    gen = fr != 0 ? generationFrame(ld.frames[fr]) : global_generation(gd)
+    return listGenerations!(gd, ld, def, gen)
+end
+
+# PORT: pl-proc.c pl_list_generations
+# DIVERGES: as `pl_check_procedure`: not registered (`O_MAINTENANCE`); `gd` is the query's.
+"`\$list_generations(:PI)`: report the clauses of a predicate with their generations, failing if foreign (pl-proc.c)."
+function pl_list_generations(ld::PL_local_data{T}, desc::term_t)::foreign_t where {T}
+    gd = _query_gd(ld)
+    proc = get_procedure(gd, ld, desc, GP_FIND | GP_NAMEARITY)
+    proc === nothing && return FFALSE
+    def = proc.definition
+    (def.flags & P_FOREIGN) != 0 && return FFALSE         # permission error
+
+    listGenerations!(gd, ld, def)
+    return FTRUE
+end
+
 # PORT: pl-proc.c BeginPredDefs as PL_predicates_from_proc
 # DIVERGES: the entries of the predicates the kernel has ported; `PRED_DEF` ors in `PL_FA_VARARGS`.
 "pl-proc.c's registration table (`BeginPredDefs(proc)`): the ported entries."
@@ -3656,11 +4446,19 @@ const PL_predicates_from_proc = (
         "\$get_predicate_attribute", 3, pl_get_predicate_attribute3_va,
         PL_FA_TRANSPARENT | PL_FA_VARARGS
     ),
+    PL_extension(                                   # (pl-proc.c:4413, since S13BH)
+        "\$default_predicate", 2, pl_default_predicate2_va,
+        PL_FA_TRANSPARENT | PL_FA_VARARGS
+    ),
     PL_extension(                                   # (pl-proc.c:4372, since MOD4)
         "meta_predicate", 1, pl_meta_predicate1_va, PL_FA_TRANSPARENT | PL_FA_VARARGS
     ),
     PL_extension("mode", 1, pl_mode1_va, PL_FA_TRANSPARENT | PL_FA_VARARGS),  # (pl-proc.c:4373)
     PL_extension("\$get_clause_attribute", 3, pl_get_clause_attribute3_va, PL_FA_VARARGS),
+    PL_extension(                                   # (pl-proc.c:4421)
+        "copy_predicate_clauses", 2, pl_copy_predicate_clauses2_va,
+        PL_FA_TRANSPARENT | PL_FA_VARARGS
+    ),
     PL_extension("\$cgc_params", 6, pl_cgc_params6_va, PL_FA_VARARGS),  # (pl-proc.c:4422)
     PL_extension(
         "retract", 1, pl_retract1_va,
@@ -3670,8 +4468,14 @@ const PL_predicates_from_proc = (
         "current_predicate", 1, pl_current_predicate1_va,
         PL_FA_TRANSPARENT | PL_FA_NONDETERMINISTIC | PL_FA_ISO | PL_FA_VARARGS
     ),
+    PL_extension(                                   # (pl-proc.c:4423, since S13BH)
+        "\$foreign_predicate_source", 2, pl_foreign_predicate_source2_va,
+        PL_FA_TRANSPARENT | PL_FA_VARARGS
+    ),
     PL_extension(                                   # (pl-proc.c:4232, O_ENGINES; since THR-T14)
         "\$local_definitions", 2, pl_local_definitions2_va,
         PL_FA_TRANSPARENT | PL_FA_VARARGS
-    )
+    ),
+    # (pl-proc.c:4381, PROC2)
+    PL_extension("\$addr2line", 2, pl_addr2line2_va, PL_FA_VARARGS)
 )

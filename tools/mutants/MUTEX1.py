@@ -70,7 +70,11 @@ RL_SELF = "            if m.owner == PL_thread_self(ld)\n                sys_mut
 RL_INIT = "        if m.initialized\n            m.initialized = false                           # pthread_mutex_destroy(&m->mutex)\n        end\n        unalloc_mutex(gd, m)\n    end\n\n    return true\nend\n"
 SV_WARN = '    return warning(\n        gd, ld, "Cannot save reference to <mutex>(" * _mutexref_ptr(serial) * ")"\n    )   # PL_warning(...)\n'
 LD_NEW = '    return lookupAtom(_query_gd(ld).atoms, Vector{UInt8}(codeunits("<saved-mutex-ref>")))   # PL_new_atom("<saved-mutex-ref>")\n'
-BLOB = '    PL_BLOB_UNIQUE, "mutex", release_mutexref, write_mutexref, save_mutexref, load_mutexref\n'
+# one slot per line: flags, name, release, compare, write, acquire, save, load
+BLOB = (
+    '    PL_BLOB_UNIQUE,\n    "mutex",\n    release_mutexref,\n    nothing,\n'
+    '    write_mutexref,\n    nothing,\n    save_mutexref,\n    load_mutexref\n'
+)
 REGISTER = '    PL_register_blob_type(atoms, mutex_blob, builtin_atom("mutex"))   # mutex_blob.atom_name = ATOM_mutex; PL_register_blob_type(&mutex_blob)\n'
 INIT_CALL = "    initMutexRef(gd.atoms)                              # initMutexRef()\n"
 
@@ -80,7 +84,16 @@ WA_IF = "        if hook isa typeof(write_mutexref)\n"
 WA_RET = "            return if (\n                write_mutexref(options.ld, options.out, blob_handle(a), options.flags) &&\n                Sferror(options.out) == 0\n            )\n                1\n            else\n                0\n            end\n"
 
 # the sites (SWI-Prolog.jl)
-BT_CTOR = 'PL_blob_t(flags::UInt32, name::String) =\n    PL_blob_t(flags, name, nothing, nothing, nothing, nothing)\n'
+def _bt(release="nothing", write="nothing", save="nothing", load="nothing"):
+    """The two-argument constructor's text: release, compare, write, acquire, save, load."""
+    return (
+        "PL_blob_t(flags::UInt32, name::String) =\n    PL_blob_t(flags, name, "
+        + ", ".join([release, "nothing", write, "nothing", save, load])
+        + ")\n"
+    )
+
+
+BT_CTOR = _bt()
 
 MUTANTS = [
     # --- write_mutexref and its text
@@ -173,7 +186,10 @@ MUTANTS = [
     rg("MUTEX1-blob-name (KILL r01, r02: the type is named mutex)",
        BLOB, BLOB.replace('"mutex"', '"mutex_"')),
     rg("MUTEX1-blob-write-save-swapped (KILL r01, r03: the slots)",
-       BLOB, BLOB.replace("write_mutexref, save_mutexref", "save_mutexref, write_mutexref")),
+       BLOB, BLOB.replace(
+           "write_mutexref,\n    nothing,\n    save_mutexref,",
+           "save_mutexref,\n    nothing,\n    write_mutexref,",
+       )),
     rg("MUTEX1-blob-release-slot-empty (KILL r01: the release slot)",
        BLOB, BLOB.replace("release_mutexref,", "nothing,")),
     rg("MUTEX1-blob-write-slot-empty (KILL r01, r03, r04: the write slot)",
@@ -210,13 +226,13 @@ MUTANTS = [
        equivalent="src/pl-mutex.jl:72-76 (write_mutexref): the body never reads `flags`, as the C `(void)flags` (pl-mutex.c:64)"),
     # --- the PL_blob_t constructor
     bl("MUTEX1-blobt-release-set (KILL r01: a type made by the constructor has no release hook)",
-       BT_CTOR, BT_CTOR.replace("PL_blob_t(flags, name, nothing,", "PL_blob_t(flags, name, identity,")),
+       BT_CTOR, _bt(release="identity")),
     bl("MUTEX1-blobt-write-set (KILL r01, r04: a type made by the constructor has no write hook)",
-       BT_CTOR, BT_CTOR.replace("nothing, nothing, nothing, nothing)", "nothing, identity, nothing, nothing)")),
+       BT_CTOR, _bt(write="identity")),
     bl("MUTEX1-blobt-save-set (KILL r01: a type made by the constructor has no save hook)",
-       BT_CTOR, BT_CTOR.replace("nothing, nothing, nothing, nothing)", "nothing, nothing, identity, nothing)")),
+       BT_CTOR, _bt(save="identity")),
     bl("MUTEX1-blobt-load-set (KILL r01: a type made by the constructor has no load hook)",
-       BT_CTOR, BT_CTOR.replace("nothing, nothing, nothing, nothing)", "nothing, nothing, nothing, identity)")),
+       BT_CTOR, _bt(load="identity")),
 ]
 
 # ---- THREAD7 (audit D-0238 re-check): test files that run the mutated code and were not in the lists above. Each row below

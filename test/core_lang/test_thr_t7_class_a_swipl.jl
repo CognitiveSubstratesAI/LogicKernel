@@ -508,7 +508,7 @@ end
     @test all(
         e -> (e.flags & LK.PL_FA_NONDETERMINISTIC) == 0,
         filter(
-            e -> e.predicate_name != "message_queue_property",
+            e -> !(e.predicate_name in ("message_queue_property", "thread_property")),
             collect(LK.PL_predicates_from_thread)
         )
     )

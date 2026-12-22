@@ -214,9 +214,10 @@ end
 # `is_signalled` reads the collector's virtual signals (G1-C); no compare-and-swap (one engine per thread).
 # Since TX1e `ALERT_UNDO` while undo goals are scheduled (pl-wam.c:245); since P3 the depth and inference limit bits; since VMIC1
 # `LD->slow_unify` (pl-wam.c:216-220, swipl-devel 18168e629eab), the field the body unification instructions read (`_slow_unify`);
-# since VMID1 `ALERT_PROFILE` while `ld.profile.active` (pl-wam.c:222-224 at the pin).
-# no code yet: the other masks (exit requests, the debugger, string buffers, coverage).
-"Recompute `ld.alerted` from the engine's state: `ALERT_SIGNAL` while a signal is pending, `ALERT_WAKEUP` while the wakeup list is not empty, `ALERT_UNDO` while undo goals wait, the limit bits while a limit is set; and `ld.slow_unify` from the `vmi_builtin` and `occurs_check` flags (pl-wam.c)."
+# since VMID1 `ALERT_PROFILE` while `ld.profile.active` (pl-wam.c:222-224 at the pin); since COV1 `ALERT_COVERAGE` while the
+# coverage collection is active (pl-wam.c:246 at the pin).
+# no code yet: the other masks (exit requests, the debugger, string buffers).
+"Recompute `ld.alerted` from the engine's state: `ALERT_SIGNAL` while a signal is pending, `ALERT_WAKEUP` while the wakeup list is not empty, `ALERT_UNDO` while undo goals wait, the limit bits while a limit is set, `ALERT_COVERAGE` while the coverage collection is active; and `ld.slow_unify` from the `vmi_builtin` and `occurs_check` flags (pl-wam.c)."
 function updateAlerted(ld::PL_local_data)::Nothing
     mask = Int32(0)
     is_signalled(ld) && (mask |= ALERT_SIGNAL)     # if ( is_signalled() ) mask |= ALERT_SIGNAL;
@@ -232,12 +233,28 @@ function updateAlerted(ld::PL_local_data)::Nothing
     # ld->stacks.local.base && !isVar(*valTermRef(ld->attvar.head)): the head made by the stacks' set-up
     (ld.attvar_head != 0 && ld.gstack[_attvar_head_cell(ld)] != 0) && (mask |= ALERT_WAKEUP)
     UNDO_SCHEDULED(ld) && (mask |= ALERT_UNDO)      # if ( UNDO_SCHEDULED(ld) ) mask |= ALERT_UNDO
+    ld.coverage.active != 0 && (mask |= ALERT_COVERAGE)     # if ( ld->coverage.active ) mask |= ALERT_COVERAGE (COV1)
     ld.alerted = mask
     return nothing
 end
 
+# PORT: pl-wam.c raiseSignal
+# DIVERGES: the pending signals are the bits of `ld.gc.sig_pending` (bit `sig - SIG_PROLOG_OFFSET`): only the virtual signals have one, so an
+# OS signal number (`sig < SIG_PROLOG_OFFSET`, a shift that leaves no bit) sets `ALERT_SIGNAL` alone. Upstream's compare-and-swap loop on
+# `alerted` is a plain or (see `inference_safepoint`). `ld` is never NULL.
+"Make signal `sig` pending in `ld` and alert it; false for an invalid signal number (pl-wam.c)."
+function raiseSignal(ld::PL_local_data, sig::Int)::Bool
+    if IS_VALID_SIGNAL(sig)                                      # if ( IS_VALID_SIGNAL(sig) && ld )
+        ld.gc.sig_pending |= UInt64(1) << (sig - SIG_PROLOG_OFFSET)  # WSIGMASK_SET(ld->signal.pending, sig)
+        ld.alerted |= ALERT_SIGNAL                               # ... alerted|ALERT_SIGNAL
+        return true
+    end
+
+    return false
+end
+
 # PORT: pl-wam.c pendingSignal
-# DIVERGES: only the virtual signals can be pending (`ld.gc.sig_pending`, bit `sig - SIG_PROLOG_OFFSET`, see `raiseGcSignal!`): no
+# DIVERGES: only the virtual signals can be pending (`ld.gc.sig_pending`, bit `sig - SIG_PROLOG_OFFSET`, see `raiseSignal`): no
 # OS handler is installed (`prepareSignal!`), so an OS signal number (`sig < SIG_PROLOG_OFFSET`) is never pending here: 0. `ld`
 # is never NULL (upstream's `-1` for `ld == NULL` cannot arise); an invalid signal number is -1, as upstream's.
 "Whether signal `sig` is pending: 1 or 0, -1 for an invalid signal number (pl-wam.c)."
@@ -256,7 +273,7 @@ end
 # call, so every 2^14th inference the machine loop calls `inference_safepoint`. The test on the common path is one mask and one compare.
 const INFERENCE_SAFEPOINT_MASK = 0x3fff     # 2^14 - 1
 
-# DIVERGES (THR-T11): another thread raises `ALERT_SIGNAL` with a plain read-modify-write of `alerted` (`raiseGcSignal!`; upstream's
+# DIVERGES (THR-T11): another thread raises `ALERT_SIGNAL` with a plain read-modify-write of `alerted` (`raiseSignal`; upstream's
 # `raiseSignal` is a compare-and-swap loop), so the owner's own `alerted &= ~..` can overwrite it. `sig_pending` keeps the pending bit; this
 # arm sets `ALERT_SIGNAL` again when a signal is pending, so a bit lost that way is back within one cadence. The atomic field is a design call
 # (every access site of `alerted` changes), see evidence/THR-B1/handoff.md (the T11 note).
@@ -662,6 +679,7 @@ end
 # PORT: pl-wam.c PL_close_foreign_frame
 # DIVERGES: a handle that names no open foreign frame is refused (`fliFrameOfFid`), where upstream
 # checks only `!id` (`FLI_VALID` is `O_DEBUG` only). `FLI_SET_CLOSED` is `O_DEBUG` only.
+# Upstream's `API_STUB` wrapper (pl-wam.c:407) of the same name is the C API's no-LD entry, not a separate function here.
 "Close foreign frame `id`, keeping its bindings (pl-wam.c)."
 function PL_close_foreign_frame(ld::PL_local_data{T}, id::Int)::Nothing where {T}
     fr = id == 0 ? 0 : fliFrameOfFid(ld, id)
@@ -678,6 +696,7 @@ end
 
 # PORT: pl-wam.c PL_open_foreign_frame
 # DIVERGES: no atom garbage collector, so no `gc_active` refusal; the room is in positions.
+# Upstream's `API_STUB` wrapper (pl-wam.c:366) of the same name is the C API's no-LD entry, not a separate function here.
 "Open a foreign frame with room for `MINFOREIGNSIZE` references; its handle, or 0 (pl-wam.c)."
 function PL_open_foreign_frame(ld::PL_local_data{T})::Int where {T}
     lneeded = SIZEOF_FLIFRAME + MINFOREIGNSIZE
@@ -3258,7 +3277,8 @@ function initVM(dc::Procedure{T})::Tuple{Clause{T}, ClauseRef{T}} where {T}
         code[I_EXITQUERY],              # cl->code_size = 1; cl->codes[0] = encode(I_EXITQUERY)
         T[],
         Procedure{T}[],
-        UInt32(0), UInt32(0), UInt32(0)  # no source
+        UInt32(0), UInt32(0), UInt32(0),  # no source
+        clsize_t(0)                     # no shared slots
     )
     cref = ClauseRef{T}(nothing, word(0), cl, nothing)     # GD->clauses.top_cref.value.clause = cl
     return (cl, cref)
@@ -3267,6 +3287,13 @@ end
 # ── the query API (decision 1) ────────────────────────────────────────────────────────────────────
 "`PL_Q_DETERMINISTIC|PL_Q_EXT_STATUS` (pl-vmi.c `DET_EXIT`): a deterministic answer reported as such."
 const DET_EXIT = PL_Q_DETERMINISTIC | PL_Q_EXT_STATUS
+
+# PORT: pl-wam.c NDEBUG_SAVE_FLAGS
+# DIVERGES: upstream defines it as `RUN_MODE_NORMAL`, a constant of src/os/pl-prologflag.jl,
+# which is included after this file, so the two bits are written out.
+"The flag-mask bits a `PL_Q_NODEBUG` query saves and restores (pl-wam.c)."
+const NDEBUG_SAVE_FLAGS =
+    prologFlagMask(PLFLAG_LASTCALL) | prologFlagMask(PLFLAG_VMI_BUILTIN)
 
 # PORT: pl-wam.c PL_open_query
 # P3: a `PL_Q_NODEBUG` query saves the depth limit and lifts it (`O_LIMIT_DEPTH`; `restore_after_query` puts it back), so a
@@ -3277,10 +3304,11 @@ const DET_EXIT = PL_Q_DETERMINISTIC | PL_Q_EXT_STATUS
 # upstream reads its global `GD` (src/pl-global.jl), and refuses a local data that a second stack
 # overflow made unusable (since V5d; `outOfStack!`, src/pl-alloc.jl).
 # no code yet: `globalizeTermRef` (a slot is never an unbound variable, L1c), the
-# debugger state `PL_Q_NODEBUG` saves (all but `FR_HIDE_CHILDS`). `updateAlerted` since AV3 (the
-# wakeup bit); the context module of a transparent predicate since MOD2 (`ctx`, a module record, or
-# `nothing` for upstream's NULL). The profiler's nodes since VMID1 (pl-wam.c:3016-3021, 3091-3094 at
-# swipl-devel 18168e629eab).
+# of the debugger state `PL_Q_NODEBUG` saves: all there (`FR_HIDE_CHILDS`, `suspendTrace`,
+# `debugging`, the run-mode flags, the depth limit). `updateAlerted` since AV3 (the wakeup
+# bit); the context module of a transparent predicate since MOD2 (`ctx`, a module record, or
+# `nothing` for upstream's NULL). The profiler's nodes since VMID1 (pl-wam.c:3016-3021,
+# 3091-3094 at swipl-devel 18168e629eab).
 """
     PL_open_query(gd, ld, ctx, flags, proc, args) -> qid, or 0
 
@@ -3377,6 +3405,10 @@ function PL_open_query(
     if (flags & PL_Q_NODEBUG) != 0
         f.flags |= FR_HIDE_CHILDS
         suspendTrace(ld, true)                              # suspendTrace(true)
+        q.debugSave = ld.debugstatus_debugging              # qf->debugSave = debugstatus.debugging
+        ld.debugstatus_debugging = false                    # debugstatus.debugging = false
+        q.flags_saved = ld.prolog_flag_mask & NDEBUG_SAVE_FLAGS # qf->flags_saved
+        setPrologRunMode!(ld, RUN_MODE_NORMAL)      # setPrologRunMode(RUN_MODE_NORMAL)
         q.saved_depth_limit = ld.depth_info_limit           # qf->saved_depth_limit   = LD->depth_info.limit
         q.saved_depth_reached = ld.depth_info_reached       # qf->saved_depth_reached = LD->depth_info.reached
         ld.depth_info_limit = DEPTH_NO_LIMIT                # LD->depth_info.limit    = DEPTH_NO_LIMIT
@@ -3433,8 +3465,9 @@ function discard_query(ld::PL_local_data{T}, qid::Int)::Nothing where {T}
 end
 
 # PORT: pl-wam.c restore_after_query
-# DIVERGES: lowering `lTop` drops the query's records and everything above them (decision 3). Not
-# ported: the debugger state `PL_Q_NODEBUG` restores, but the depth limit (P3) and, since WAM2D, `suspendTrace(false)`.
+# DIVERGES: lowering `lTop` drops the query's records and everything above them (decision
+# 3). Of the debugger state of `PL_Q_NODEBUG`: the depth limit since P3,
+# `suspendTrace(false)` since WAM2D, `debugging` since S13DL, run-mode flags since S13DP.
 # `updateAlerted` since AV3 (the wakeup bit).
 "Restore the state the query was opened in (pl-wam.c)."
 function restore_after_query(ld::PL_local_data{T}, qf::Int)::Nothing where {T}
@@ -3452,6 +3485,9 @@ function restore_after_query(ld::PL_local_data{T}, qf::Int)::Nothing where {T}
     lowerLTop!(ld, q.saved_ltop)
     if (q.flags & PL_Q_NODEBUG) != 0                # if ( ison(qf, PL_Q_NODEBUG) ) …
         suspendTrace(ld, false)                     #   suspendTrace(false)
+        ld.debugstatus_debugging = q.debugSave      #   debugstatus.debugging  = qf->debugSave
+        ld.prolog_flag_mask &= ~NDEBUG_SAVE_FLAGS   # mask.flags[0] &= ~NDEBUG_SAVE_FLAGS
+        ld.prolog_flag_mask |= q.flags_saved        #   mask.flags[0] |= qf->flags_saved
         ld.depth_info_limit = q.saved_depth_limit   #   LD->depth_info.limit   = qf->saved_depth_limit
         ld.depth_info_reached = q.saved_depth_reached   # LD->depth_info.reached = qf->saved_depth_reached
     end
@@ -4317,6 +4353,7 @@ end
 # `PL_throw`'s `longjmp` (`jc == 1`). The kernel's `PL_throw` is a `PrologThrow` (raised by nothing
 # yet). Any other Julia exception — a bug, an interrupt, a stack-limit overflow — ends the query
 # (closed, as `PL_close_query` would) and is rethrown, never swallowed (decision 1).
+# Upstream's `API_STUB` wrapper (pl-wam.c:3726) of the same name is the C API's no-LD entry, not a separate function here.
 """
     PL_next_solution(gd, ld, qid) -> Int
 
@@ -4397,7 +4434,10 @@ debug_redo_continue debug_cut_call_continue debug_cut_exit_continue debug_resume
 # are typed locals (wam:3500-3542): `PC` is three (`PCc`, the code; `PCl`, its literal table; `PC`, the
 # index of the next word); `CL` is `FR`'s `clause`; `BFR`, `environment_frame`, `lTop` and
 # `fli_context` live in `ld`, as upstream's in `LD`. A helper's arguments (`helper_args`) are locals
-# named for the helper. Instructions not ported yet raise `NotPortedError` (their step in
+# named for the helper (`FOREACH_VMH`, pl-wam.c:3500, generates `struct helper_args_<Name>`: no struct here;
+# a helper still receives its arguments, row b08 of test/core_lang/test_colon_body_swipl.jl: `I_CALLM`'s `mc_mi` reaches
+# `mcall_cont` and the context of `qm:utp(R)` is `qm`, swipl 10.1.19's answer).
+# Instructions with no code yet raise `NotPortedError` (their step in
 # port_inventory). Blocks for subsystems not ported are marked `NOT PORTED` where they stand: the
 # signals, debugger, profiler, depth and inference limits of `LD->alerted`; `FR_NOTIFY` (the
 # debugger's half of `FR_WATCHED`: `frameFinished` runs the cleanup handler of an `FR_CLEANUP`
@@ -6027,9 +6067,10 @@ function PL_next_solution_guarded(
     @goto next_instruction
 
     # PORT: pl-vmi.c i_enter_alerted
-    # NOT PORTED: coverage (`Coverage(FR, UNIFY_PORT)`) and the debugger's unify port
-    # (`debug_unify_continue`).
+    # Since COV1: `Coverage(FR, UNIFY_PORT)` first, as upstream. STILL WITHOUT CODE (checked at
+    # cdef44bd6): the debugger's unify port (`debug_unify_continue`).
     @label i_enter_alerted
+    Coverage(gd, ld, FR, UNIFY_PORT)                # Coverage(FR, UNIFY_PORT) (COV1)
     (ld.alerted & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP
     @goto next_instruction
 
@@ -6091,22 +6132,36 @@ function PL_next_solution_guarded(
     @goto depart_or_retry_continue
 
     # PORT: pl-vmi.c depart_or_retry_continue
-    # DIVERGES: the `LD->alerted` test goes to `depart_alerted` for the signal bit (G1-C), the two limit bits (P3), the undo bit (TX1e)
-    # and the profile bit (VMID1, swipl-devel 18168e629eab), not for the wakeup bit; the debugger has no code yet. Upstream's order inside `depart_alerted` is kept:
+    # DIVERGES: the `LD->alerted` test goes to `depart_alerted` for the signal bit (G1-C), the two limit bits (P3), the undo bit (TX1e),
+    # the profile bit (VMID1, swipl-devel 18168e629eab) and the coverage bit (COV1), not for the wakeup bit; the debugger's ports are still without code.
+    # Upstream's order inside `depart_alerted` is kept:
     # the autoloader's early exit, the pending signals (`is_signalled`, a SAFE POINT of the stack collector), the scheduled undo goals
     # (`run_undo_hooks`; an exception it leaves is thrown), then the depth limit, then the inference limit.
     @label depart_or_retry_continue
-    # ORIGINAL (L1f f2, audit D-0029 D1 (a), D-0032): a catch-all once per call and per retried clause,
-    # here where every call meets (normal_call, I_DEPART's and L_NOLCO's frame reuse, the query's first
-    # call; a last call never passes normal_call: row tcopy_nop), for the cells no check covers: the
-    # kernel-only 1-cell allocations (a slot is never an unbound variable: C_VAR, C_VAR_N, L_VOID,
-    # H_VOID/H_FIRSTVAR in write mode; upstream's live on the local stack) and the built-ins whose own
-    # `ensureGlobalSpace` is not ported (copy_term/2 …). The H_/B_ instructions that lay out terms check
-    # as upstream's (`@ENSURE_GLOBAL_SPACE`). No limit while an exception is processed (spare stacks).
-    # THE OVERSHOOT (audit D-0033): this check fires AFTER the fact, so the stacks can pass the limit by
-    # one built-in's layout or one clause's 1-cell allocations before the error — bounded, not zero
-    # (on the divergence list).
-    if _stacks_in_use(ld, 0) > ld.stacks_limit && !ld.exception_processing
+    # ORIGINAL (L1f f2, audit D-0029 D1 (a), D-0032; G1-D4): a catch-all once per call and per retried clause, with no
+    # counterpart at pl-vmi.c:1922-1940 (18168e62: `setGenerationFrame`, `inferences++`, the `LD->alerted` test), here where
+    # every call meets (normal_call, I_DEPART's and L_NOLCO's frame reuse, the query's first call; a last call never passes
+    # normal_call: row tcopy_nop), for the cells no check covers: the kernel-only 1-cell allocations (a slot is never an unbound
+    # variable: C_VAR, C_VAR_N, L_VOID, H_VOID/H_FIRSTVAR in write mode; upstream's live on the local stack) and the built-ins
+    # that lay out cells through `allocGlobalCells!` directly. The H_/B_ instructions that lay out terms check as upstream's
+    # (`@ENSURE_GLOBAL_SPACE`). It stands in for upstream's per-instruction `hasGlobalSpace(0)` + GROW_STACK_SPACE (pl-vmi.c:510
+    # h_const, :4274 a_is) and pl-fli.c:338's `hasGlobalSpace(1)` + `makeMoreStackSpace(GLOBAL_OVERFLOW, ALLOW_GC)`.
+    # (1) The global stack, upstream's model (G1-D4): past the modelled size (`hasStackSpace`, src/pl-alloc.jl) the stack grows
+    # (`ensureGlobalSpace(ld, 0)`, flags 0: the registers are live here, no collection; while an exception is processed it
+    # releases the spare first, and `grow_stacks!` raises the limit, as upstream's) or the overflow is raised and thrown.
+    # DIVERGES (2) KERNEL-ONLY, kept beside (1) (Opus word, G1-D4): the ONE limit over the three stacks (`_stacks_in_use`), for
+    # the TRAIL: it grows on demand outside `grow_stacks!` (`_growTrail!`, src/pl-inline.jl), so its growth meets no limit
+    # anywhere else (upstream's trail overflows in `grow_stacks`' limit arm). The local stack's growth (`growLocalSpace`) and
+    # the global stack's (1) pass that arm already. Near the limit (2) can fire slightly before upstream would (the modelled
+    # sizes round to 4096 bytes and leave `STACK_NALLOC_SLACK` above `stacks_limit`); upstream's `minav = limit/4` refusal
+    # usually comes first. (2) goes when the trail leg (`ensureStackSpace`'s `tcells`, `_growTrail!` through `grow_stacks!`)
+    # is ported. No limit while an exception is processed (spare stacks). THE OVERSHOOT (audit D-0033): both fire AFTER the
+    # fact, so a stack can pass its size by one built-in's layout or one clause's 1-cell allocations before the growth or the
+    # error — bounded, not zero (on the divergence list).
+    if !hasStackSpace(ld, 0) && !ensureGlobalSpace(ld, 0)  # (1) if ( !hasGlobalSpace(0) ) … GROW_STACK_SPACE
+        @goto b_throw                               # THROW_EXCEPTION (ensureGlobalSpace raised GLOBAL_OVERFLOW)
+    end
+    if _stacks_in_use(ld, 0) > ld.stacks_limit && !ld.exception_processing   # (2)
         raiseStackOverflow(ld, GLOBAL_OVERFLOW)
         @goto b_throw                               # THROW_EXCEPTION
     end
@@ -6119,7 +6174,7 @@ function PL_next_solution_guarded(
         ld.alerted &
         (
             ALERT_SIGNAL | ALERT_PROFILE | ALERT_DEPTHLIMIT | ALERT_INFERENCELIMIT |
-            ALERT_UNDO
+            ALERT_UNDO | ALERT_COVERAGE
         )
     ) != 0 &&
         @goto depart_alerted   # if ( unlikely(LD->alerted) )
@@ -6149,7 +6204,8 @@ function PL_next_solution_guarded(
     # `handleSignals` serves a pending `SIG_GC`, pl-setup.c `gc_handler`) is ported, between the autoloader's early exit and the undo goals.
     # DIVERGES: `enterDefinition(DEF)` is `(void)0` without threads (pl-incl.h:1349), so it has no line; `PROCEDURE_catch3` is `gd.procedures_catch3`.
     # Since VMID1 the profiler's call port, `Profile(FR->prof_node = profCall(DEF))` (pl-vmi.c:1995 at swipl-devel 18168e629eab).
-    # no code yet: `getProcDefinedDefinition`'s other users, the coverage and debugger ports (none is ported).
+    # Since COV1 the call port's `Coverage(FR, CALL_PORT)`, after the profiler's (pl-vmi.c:1996).
+    # no code yet: `getProcDefinedDefinition`'s other users and the debugger ports.
     # `levelFrame(FR)` is the frame's `UInt32` level, compared as `Int`.
     @label depart_alerted
     setLTop!(ld, argFrameP(ld.frames[FR].base, DEF.arity))      # lTop = argFrameP(FR, DEF->functor->arity)
@@ -6214,6 +6270,7 @@ function PL_next_solution_guarded(
     if ld.profile.active != PROF_INACTIVE           # Profile(FR->prof_node = profCall(DEF));
         ld.frames[FR].prof_node = profCall(ld, DEF)
     end
+    Coverage(gd, ld, FR, CALL_PORT)                 # Coverage(FR, CALL_PORT) (COV1; after Profile(), before the depth limit)
     da_depth = Int(levelFrame(ld.frames[FR]))                   # size_t depth = levelFrame(FR)
     if da_depth > ld.depth_info_reached
         ld.depth_info_reached = da_depth
@@ -6827,9 +6884,18 @@ function PL_next_solution_guarded(
 
     # ── the exits (pl-vmi.c) ──────────────────────────────────────────────────────────────────────
     # PORT: pl-vmi.c I_EXIT
-    # DIVERGES: NOT PORTED: the `LD->alerted` test and its helper `i_exit_alerted` (the debugger's
-    # exit port).
+    # DIVERGES: since COV1 the `LD->alerted` test goes to `i_exit_alerted`, which keeps the coverage hook only. STILL WITHOUT CODE
+    # (checked at cdef44bd6): the string-buffer release and the debugger's exit port.
     @label I_EXIT
+    ld.alerted != 0 && @goto i_exit_alerted         # if ( unlikely(LD->alerted != 0) )
+    @goto exit_continue                             # VMH_GOTO(exit_continue)
+
+    # PORT: pl-vmi.c i_exit_alerted
+    # STILL WITHOUT CODE (checked at cdef44bd6): the `ALERT_BUFFER` release
+    # (`release_string_buffers_from_frame`) and the debugger's exit port
+    # (`debug_exit_continue`).
+    @label i_exit_alerted
+    Coverage(gd, ld, FR, EXIT_PORT)                 # Coverage(FR, EXIT_PORT) (COV1)
     @goto exit_continue
 
     # PORT: pl-vmi.c exit_continue
@@ -6934,13 +7000,15 @@ function PL_next_solution_guarded(
     @goto next_instruction
 
     # PORT: pl-vmi.c I_EXITFACT
-    # DIVERGES: NOT PORTED: the `LD->alerted` block (the debugger's unify port, coverage).
+    # DIVERGES: the `LD->alerted` block keeps the coverage hook (COV1). STILL WITHOUT CODE (checked at
+    # cdef44bd6): the debugger's unify port.
     @label I_EXITFACT
+    ld.alerted != 0 && Coverage(gd, ld, FR, UNIFY_PORT)     # if ( unlikely(LD->alerted) ) { ... Coverage(FR, UNIFY_PORT); }
     @goto exit_checking_wakeup
 
     # PORT: pl-vmi.c exit_checking_wakeup
     # DIVERGES: `PC = SUPERVISOR(exit)` is the exit supervisor's code (`gd.code_data.exit`) from its
-    # first instruction. NOT PORTED: the heartbeat (`LD->yield.frequency`: no `heartbeat/0`).
+    # first instruction. Since S13EI the heartbeat: every `yield.frequency` * 16 inferences `prolog:heartbeat/0` is called.
     @label exit_checking_wakeup
     if (ld.alerted & ALERT_WAKEUP) != 0             # if ( LD->alerted & ALERT_WAKEUP )
         ld.alerted &= ~ALERT_WAKEUP                 #   LD->alerted &= ~ALERT_WAKEUP
@@ -6949,6 +7017,21 @@ function PL_next_solution_guarded(
             PCl = gd.no_literals
             PC = 1
             @goto wakeup                            #     ATTVAR_WAKEUP
+        end
+    elseif ld.yield_frequency != 0                  # else if ( LD->yield.frequency )
+        hb_itrunc = UInt64(ld.statistics.inferences) & ~UInt64(0xf)
+        if hb_itrunc % UInt64(ld.yield_frequency) == 0 && ld.yield_fired != hb_itrunc &&
+            gd.procedures_heartbeat0.definition.impl_clauses.first_clause !== nothing &&
+            ld.exception_term == 0
+            ld.yield_fired = hb_itrunc              #     LD->yield.fired = itrunc
+            PCc = gd.code_data.exit                 #     PC = SUPERVISOR(exit): see VMH(wakeup)
+            PCl = gd.no_literals
+            PC = 1
+            NFR = pushFrame!(ld, ld.lTop)           #     NFR = lTop
+            setNextFrameFlags(ld.frames[NFR], ld.frames[FR])
+            DEF = gd.procedures_heartbeat0.definition
+            ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)  # ARGP = argFrameP(NFR, 0)
+            @goto normal_call
         end
     end
     @goto I_EXIT

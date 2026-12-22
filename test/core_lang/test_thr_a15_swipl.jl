@@ -277,7 +277,7 @@ end
     gd.bootsession = false
     # the saved reference reads back as the atom `<saved-message-queue-ref>`
     a = LK.load_message_queue(ld, nothing)
-    @test LK.sym_text(a) == "<saved-message-queue-ref>"
-    @test LK.sym_key(a) == LK.sym_key(LK.load_message_queue(ld, nothing))
-    @test LK._mqref_serial(gd, a) == 0                                 # a text atom, no blob
+    @test String(copy(LK.atomValue(gd.atoms, a).name)) == "<saved-message-queue-ref>"
+    @test a == LK.load_message_queue(ld, nothing)
+    @test LK.atomValue(gd.atoms, a).type === LK.text_atom                # a text atom, no blob
 end

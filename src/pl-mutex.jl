@@ -148,7 +148,14 @@ end
 # `write_ex` are `NULL` there as in upstream's initialiser; `PL_BLOB_MAGIC` is the Julia type.
 "The blob type of an anonymous mutex (pl-mutex.c `mutex_blob`): unique by payload, named `mutex`, with its four hooks."
 const mutex_blob = PL_blob_t(
-    PL_BLOB_UNIQUE, "mutex", release_mutexref, write_mutexref, save_mutexref, load_mutexref
+    PL_BLOB_UNIQUE,
+    "mutex",
+    release_mutexref,
+    nothing,
+    write_mutexref,
+    nothing,
+    save_mutexref,
+    load_mutexref
 )
 
 # PORT: pl-mutex.c initMutexRef
@@ -630,7 +637,7 @@ end
 
 # ── THR-T13 (R4 (a), second half): the `_va` wrappers and the registration table of pl-mutex.c ──
 
-# PORT: pl-mutex.c mutex_create1 as pl_mutex_create1_va
+# PORT: pl-mutex.c mutex_create as pl_mutex_create1_va
 # (PRED_DEF("mutex_create", 1, mutex_create1, 0))
 # DIVERGES: the variable-argument wrapper (`PL_FA_VARARGS`) of the kernel's convention: the first argument term is `PL__t0`, the body is
 # `mutex_create1` above, the answer is `FTRUE` or `FFALSE`.
@@ -641,7 +648,7 @@ function pl_mutex_create1_va(
     return mutex_create1(ld, PL__t0) ? FTRUE : FFALSE
 end
 
-# PORT: pl-mutex.c mutex_create2 as pl_mutex_create2_va
+# PORT: pl-mutex.c mutex_create as pl_mutex_create2_va
 # (PRED_DEF("mutex_create", 2, mutex_create2, PL_FA_ISO))
 "`mutex_create(-MutexId, +Options)`: the wrapper of `mutex_create2` (pl-mutex.c)."
 function pl_mutex_create2_va(

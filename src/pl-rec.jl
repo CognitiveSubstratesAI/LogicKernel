@@ -35,8 +35,8 @@
 # Since R2's D1, `erase/1` and `instance/2` for a CLAUSE reference (`pl_erase1_va`, `pl_instance2_va` with
 # `fixup_ssu`, below the copying: the clause blobs of src/pl-dbref.jl); since D2 the recorded database
 # (`recorda/3`, `recordz/3`, `recorded/3`, `current_key/1`, `erase/1` and `instance/2` of a record, the keys
-# and their lists). The rest of pl-rec.c is LEFT: `term_complexity`, and atom references and their marking
-# (`markAtomsRecord`: no atom GC). The external record, both sides, is RECB4's (below).
+# and their lists). The rest of pl-rec.c is LEFT: `term_complexity` and the atom references
+# (`markAtomsRecord` and `scanAtomsRecord` are written, below, with no caller: the kernel has no atom GC). The external record, both sides, is RECB4's (below).
 #
 # REC2: the helpers of the byte code that stand alone are ported as upstream's — `addUintBuffer`, `addChars`, `addAtomValue`,
 # `fetchFloat`, `fetchExtFloat`, `fetchAtom`, `fetchAtomW`, `fetchChars`, `skipAtom`, `readSizeInt` (`skipSizeInt` and `skipLong` are REC1's, below),
@@ -62,6 +62,11 @@
 # PORT: pl-rec.c PL_TYPE_VARIABLE
 # DIVERGES: the opcodes of what the kernel's cells hold; an indirect of the kernel's own record is `PL_REC_VALUE` (ORIGINAL),
 # not `PL_TYPE_INTEGER`, `PL_REC_MPZ`, `PL_REC_MPQ`, `PL_TYPE_FLOAT` or `PL_TYPE_STRING` (the external form writes those).
+# DIVERGES (TAG1, docs/tag1_design.md Q1(a), deferred): no `PL_TYPE_PTRINT` (21, pl-rec.c af9e2e7e:263, "pointer integer, not external").
+# Upstream writes it for `isPtrInt(w) && !info->external` (:554) and reads it back as `consPtrInt(val)` (:1517-1519, skipped at :2094), so a
+# copy through a record keeps a pointer integer a pointer integer. No kernel term is a pointer integer, so the opcode is not declared and
+# `PL_TYPE_TAGGED_INTEGER` below covers every integer word. The record is built and read by the calling thread's `ld` and holds no stack
+# cell after `compile_term_to_heap` returns: a second thread reads the record bytes, not a cell, and GC has nothing in it to move.
 "Record opcode: a variable, its number following (pl-rec.c)."
 const PL_TYPE_VARIABLE = 0x01
 "Record opcode: an atom, its word following (pl-rec.c)."
@@ -335,8 +340,8 @@ end
 
 # ORIGINAL: `_add_external_value` is the part of upstream's `TAG_INTEGER`, `TAG_STRING` and `TAG_FLOAT` cases
 # that writes the opcode and the bytes; a value of no SWI type is upstream's `assert(0)`, an `error`.
-# An integer past the tagged range is `PL_REC_MPZ`, as swipl's own bytes show (measured 2026-12-12: 2^56 and up, down to
-# -2^56-1, and `typemax(Int64)`, all `18`): upstream's `get_rational` answers `V_MPZ` for it, so `PL_TYPE_INTEGER`
+# An integer past the tagged range is `PL_REC_MPZ`, as swipl's own bytes show (measured 2026-12-12 at 10.1.20: 2^56 and up, down
+# to -2^56-1, and `typemax(Int64)`, all `18`; the edge is 2^55 and -2^55-1 with the 8 mask bits of af9e2e7e): upstream's `get_rational` answers `V_MPZ` for it, so `PL_TYPE_INTEGER`
 # (`V_INTEGER`) is never written here.
 "Write the indirect value `v` of an external record inline: float, int64, big integer, rational or string (pl-rec.c)."
 function _add_external_value(info::compile_info{T}, v::T)::Nothing where {T}
@@ -398,7 +403,7 @@ function compile_term_to_heap(
                 info.size += 1
             end
             push!(info.vars, reinterpret(Int, w))           # addBuffer(&info->vars, *p, word): save value
-            ld.gstack[p] = consPtr(n, TAG_ATOM | STG_GLOBAL)   # *p = (n<<7)|TAG_ATOM|STG_GLOBAL
+            ld.gstack[p] = consPtr(n, TAG_ATOM | STG_GLOBAL)   # *p = consPtr(n, TAG_ATOM|STG_GLOBAL)
             push!(info.vars, -p)                            # addBuffer(&info->vars, mkAttVarP(p), Word)
             addOpCode(info, PL_TYPE_ATTVAR)
             addSizeInt(info, n)
@@ -413,7 +418,7 @@ function compile_term_to_heap(
         if isVar(w)                                         # TAG_VAR
             n = info.nvars
             info.nvars += 1
-            ld.gstack[p] = consPtr(n, TAG_ATOM | STG_GLOBAL)   # *p = (n<<7)|TAG_ATOM|STG_GLOBAL
+            ld.gstack[p] = consPtr(n, TAG_ATOM | STG_GLOBAL)   # *p = consPtr(n, TAG_ATOM|STG_GLOBAL)
             push!(info.vars, p)
             addOpCode(info, PL_TYPE_VARIABLE)
             addSizeInt(info, n)
@@ -817,6 +822,7 @@ end
 @inline function _vword_at!(ld::PL_local_data{T}, v::T, p::Int)::word where {T}
     push!(ld.vtable, v)
     push!(ld.vbox, p)
+    push!(ld.vblob, _value_blob!(ld, v))
     w = consPtr(length(ld.vtable), TAG_COMPOUND | STG_RESERVED)
     ld.gstack[p] = w
     return w
@@ -1238,14 +1244,16 @@ end
 
 # PORT: pl-rec.c scanAtomsRecord
 # DIVERGES: `func` is called with the atom's WORD (an atom here is its cell word; `[]` is `ld.atom_nil_w`); the record is
-# the argument and the scan starts at its first byte; the opcodes are the kernel's (an indirect, `PL_REC_VALUE`, is skipped:
-# it holds no atom; no `PL_TYPE_DICT`, `PL_TYPE_EXT_*`, `PL_REC_MPZ`, `PL_REC_MPQ`, `PL_TYPE_FLOAT`, `PL_TYPE_STRING`).
+# the argument and the scan starts at its first byte. The kernel's `record` writes an indirect as `PL_REC_VALUE` (ORIGINAL,
+# skipped: it holds no atom) and the dict atom as `PL_TYPE_ATOM`; the arms of the other opcodes are upstream's, for the code
+# that `addAtom`, `addFloat` and `_add_external_value` write for an external record.
 # No caller: upstream's are `markAtomsRecord` and `freeRecord`, for the atom GC, which the kernel has not.
 """
     scanAtomsRecord(ld, r, func)
 
-Call `func(atom_word)` for every atom `r`'s code names, in the order of the code (pl-rec.c): a `[]` (`PL_TYPE_NIL`)
-and an atom (`PL_TYPE_ATOM`); the scan ends when the opcodes of the one term are used up (`work`).
+Call `func(atom_word)` for every atom `r`'s code names, in the order of the code (pl-rec.c): a `[]` (`PL_TYPE_NIL`),
+the atom `dict` (`PL_TYPE_DICT`) and an atom (`PL_TYPE_ATOM`); the scan ends when the opcodes of the one term are used up
+(`work`).
 """
 function scanAtomsRecord(
     ld::PL_local_data{T}, r::record{T}, func::F
@@ -1265,15 +1273,32 @@ function scanAtomsRecord(
             work += 1
         elseif tag == PL_TYPE_NIL
             func(ld.atom_nil_w)                                 # (*func)(ATOM_nil)
+        elseif tag == PL_TYPE_DICT
+            func(ATOM_dict)                                     # (*func)(ATOM_dict)
         elseif tag == PL_TYPE_ATOM
             func(fetchWord(code, b))                            # (*func)(word2atom(fetchWord(b)))
-        elseif tag == PL_TYPE_TAGGED_INTEGER
+        elseif tag == PL_TYPE_EXT_ATOM || tag == PL_TYPE_EXT_WATOM
+            skipAtom(code, b)
+        elseif tag == PL_TYPE_TAGGED_INTEGER || tag == PL_TYPE_INTEGER
             skipLong(code, b)
+        elseif tag == PL_REC_MPZ
+            b.data = skipMPZOnCharp(code, b.data)
+        elseif tag == PL_REC_MPQ
+            b.data = skipMPQOnCharp(code, b.data)
+        elseif tag == PL_TYPE_FLOAT || tag == PL_TYPE_EXT_FLOAT
+            b.data += sizeof(Float64)                           # skipBuf(b, double)
+        elseif tag == PL_TYPE_STRING
+            len = fetchSizeInt(code, b)
+            b.data += len
         elseif tag == PL_REC_VALUE                              # (see the file header)
             skipSizeInt(code, b)
         elseif tag == PL_TYPE_COMPOUND
             fdef = fetchWord(code, b)
             work += arityFunctor(ld.functors, fdef)             # work += arityFunctor(fdef)
+        elseif tag == PL_TYPE_EXT_COMPOUND
+            arity = fetchSizeInt(code, b)
+            skipAtom(code, b)
+            work += arity
         elseif tag == PL_TYPE_CONS
             work += 2
         else
@@ -1283,6 +1308,19 @@ function scanAtomsRecord(
         work -= 1
     end
     @assert b.data == length(code) + 1                          # assert(ci.data == addPointer(record, record->size))
+    return nothing
+end
+
+# PORT: pl-rec.c markAtomsRecord
+# DIVERGES: C's `markAtom` (pl-atom.c, the atom GC's mark) has no code here, so the marking function is the argument `markAtom`
+# (called with the atom's WORD, as `scanAtomsRecord`'s `func`); the `assert(record->magic == REC_MAGIC)` has no field to read
+# (`REC_MAGIC` is a debug build's, and the kernel's `record` keeps none) and the final `assert(ci.data == ...)` is
+# `scanAtomsRecord`'s own. No caller: upstream's are pl-bag.c:299 and :399 (the findall bag) and pl-thread.c:5032 and :7944 (queued messages), for the atom GC.
+"Call `markAtom(atom_word)` for every atom the record `record` names (pl-rec.c `markAtomsRecord`)."
+function markAtomsRecord(
+    ld::PL_local_data{T}, record::record{T}, markAtom::F
+)::Nothing where {T, F}
+    scanAtomsRecord(ld, record, markAtom)               # ci.version_map = NULL; scanAtomsRecord(&ci, markAtom)
     return nothing
 end
 

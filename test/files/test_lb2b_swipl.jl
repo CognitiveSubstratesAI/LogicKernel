@@ -268,3 +268,59 @@ end
     @test refusal("exists_file('a://x')") === nothing
     @test refusal("exists_file('http:/x')") === nothing
 end
+
+# PORT-NEXT3 (white box): the small helpers of pl-glob.c's `expand` and `compile_pattern`
+# and pl-termwalk.c's initTermAgendaLRD0. Static C functions: swipl cannot be asked, so
+# the values are hand-written from the C.
+@testset "LB2b: pl-glob.c pattern, glob_info and utf8_opendir helpers" begin
+    gd = LK.PL_global_data{_TL}()
+    ld = LK.PL_local_data{_TL}(gd)
+    @test LK.initPattern() == Int[]
+    cp = LK.compilePattern(ld, [Int('a'), Int('*')], 0)
+    @test cp !== nothing && !isempty(cp)                 # not vacuous: code to discard
+    @test LK.discardPattern(cp) === nothing
+    @test isempty(cp)
+    # utf8_peek(p, n): the code point n places on, 0 at the NUL
+    p = [Int('a'), Int('-'), Int('z')]
+    @test [LK.utf8_peek(p, 1, n) for n in 0:3] == [Int('a'), Int('-'), Int('z'), 0]
+    @test LK.utf8_peek(Int[0x1F600, Int('x')], 1, 0) == 0x1F600
+    @test LK.utf8_peek(p, 3, 1) == 0
+    # glob_info: utf8_add_path appends and counts, expand_entry/expand_str read by index
+    info = LK.glob_info(String[], Int[1, 2], 0, 0)
+    LK.utf8_add_path("", info)
+    LK.utf8_add_path("b/c", info)
+    @test info.fend == 2 && info.start == 0
+    @test LK.expand_entry(info, 0) == "" && LK.expand_entry(info, 1) == "b/c"
+    @test LK.expand_str(info, 1) == "b/c"
+    @test LK.free_expand_info(info) === nothing
+    @test isempty(info.files) && isempty(info.pattern)
+    mktempdir() do d
+        write(joinpath(d, "x"), "")
+        write(joinpath(d, "y.txt"), "")
+        names = LK.utf8_opendir(d)
+        @test names !== nothing && names[1:2] == [".", ".."]
+        @test sort(names) == [".", "..", "x", "y.txt"]
+        @test LK.utf8_opendir(joinpath(d, "nonexistent")) === nothing
+        @test LK.utf8_opendir(joinpath(d, "x")) === nothing      # a file is no directory
+        # expand, through the helpers: the set of names, one per match
+        @test sort(LK.expand(ld, joinpath(d, "*.txt"))) == [joinpath(d, "y.txt")]
+        got = sort(LK.expand(ld, joinpath(d, "{x,y.txt}")))
+        @test got == [joinpath(d, "x"), joinpath(d, "y.txt")]
+        @test LK.expand(ld, joinpath(d, "x")) == [joinpath(d, "x")]
+        # no wildcard at all: `end == 1`, so the name is not tested for existence
+        # (pl-glob.c expand)
+        @test LK.expand(ld, joinpath(d, "nonexistent")) == [joinpath(d, "nonexistent")]
+        @test LK.expand(ld, joinpath(d, "*.nomatch")) == String[]
+    end
+end
+
+@testset "pl-termwalk.c initTermAgendaLRD0: no work, the stack emptied, the rest kept" begin
+    a = LK.cell_agendaLRD(7, 8, 3, 2, 5, NTuple{5, Int}[(1, 2, 3, 4, 5)])
+    @test LK.initCellAgendaLRD0!(a) === nothing
+    @test isempty(a.stack) && a.size == 0
+    @test (a.left, a.right, a.location, a.depth) == (7, 8, 3, 5)
+    @test LK.nextCellAgendaLRD!(a) == (false, 0, 0)      # nothing to walk until a push
+    # the first work comes from a push, at depth + 1 (pl-termwalk.c pushWorkAgendaLRD)
+    @test LK.pushWorkCellAgendaLRD!(a, 2, 10, 20, 1)
+    @test LK.nextCellAgendaLRD!(a) == (true, 11, 21) && a.depth == 6
+end

@@ -31,7 +31,6 @@ F = "src/pl-trie.jl"
 
 LC = "load_children(tr::trie, nid::Int)::Int = tr.nodes[nid].children"
 PC = "    tr.nodes[nid].children = c\n    return nothing\n"
-LK_ = "lock_children(tr::trie, nid::Int)::Nothing = nothing"
 UK = "unlock_children(m::Nothing)::Nothing = nothing"
 RAISE = 'throw(NotPortedError{word}(word(0), what, "atom GC family"))'
 
@@ -62,8 +61,6 @@ MUTANTS = [
          file=F, targets=T, old=PC, new="    tr.nodes[nid].children\n    return nothing\n"),
     dict(id="TR2-P4 publish_children! returns the word, not nothing (KILL TW `_tr_acc_rows`: `publish_children!(...) === nothing`)",
          file=F, targets=T, old=PC, new="    tr.nodes[nid].children = c\n    return c\n"),
-    dict(id="TR2-K1 lock_children returns a handle (the trie) instead of nothing (KILL TW `_tr_acc_rows`: `m === nothing`)",
-         file=F, targets=T, old=LK_, new="lock_children(tr::trie, nid::Int)::Any = tr"),
     dict(id="TR2-K2 unlock_children takes any handle (KILL TW `_tr_acc_rows`: `@test_throws MethodError LK.unlock_children(1)`)",
          file=F, targets=T, old=UK, new="unlock_children(m::Any)::Nothing = nothing"),
     dict(id="TR2-K3 unlock_children returns true (KILL TW `_tr_acc_rows`: `unlock_children(m) === nothing`)",
@@ -106,7 +103,7 @@ MUTANTS += [
          file=F, targets=T, old='"Cannot save reference to "', new='"Cannot save ref to "',
          equivalent="DEFERRED KILL: owner a row that collects the warning through user:message_hook/3"),
     dict(id="TR2-LT1 load_trie takes three characters of the text (KILL TW `_tr_hook_rows`: `sym_text(load_trie(ld)) == \"<saved-trie-ref>\"`)",
-         file=F, targets=T, old="PL_new_atom_nchars(ld, -1, codeunits(", new="PL_new_atom_nchars(ld, 3, codeunits("),
+         file=F, targets=T, old='codeunits("<saved-trie-ref>")', new='codeunits("<sa")'),
     dict(id="TR2-LT2 load_trie makes the atom `<saved-trie>` (KILL TW `_tr_hook_rows`: the text)",
          file=F, targets=T, old='codeunits("<saved-trie-ref>")', new='codeunits("<saved-trie>")'),
     dict(id="TR2-N1 unify_node_id unifies the handle of the next node (KILL TW `_tr_hook_rows`: `PL_get_int64 == trie_node_handle(tr, 5)`; TG t17)",

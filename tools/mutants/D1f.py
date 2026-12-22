@@ -48,11 +48,11 @@ I = "src/pl-incl.jl"
 MUTANTS = [
     # ---- the blob type and its registration
     dict(id="D1-1 the clause blob type is not unique", file=B, targets=T,
-         old='''const clause_blob = PL_blob_t(PL_BLOB_UNIQUE, "clause")''',
-         new='''const clause_blob = PL_blob_t(UInt32(0), "clause")'''),
+         old='''PL_BLOB_UNIQUE,\n    "clause",\n''',
+         new='''UInt32(0),\n    "clause",\n'''),
     dict(id="D1-2 the clause blob type has another name", file=B, targets=T,
-         old='''const clause_blob = PL_blob_t(PL_BLOB_UNIQUE, "clause")''',
-         new='''const clause_blob = PL_blob_t(PL_BLOB_UNIQUE, "clauses")'''),
+         old='''PL_BLOB_UNIQUE,\n    "clause",\n''',
+         new='''PL_BLOB_UNIQUE,\n    "clauses",\n'''),
     dict(id="D1-3 initDBRef! registers nothing", file=B, targets=T,
          old='''    PL_register_blob_type(atoms, clause_blob, builtin_atom("clause"))''',
          new='''    nothing'''),
@@ -84,11 +84,12 @@ MUTANTS = [
          new='''    clause.flags &= ~DBREF_CLAUSE
     return false'''),
     dict(id="D1-8 lookup_clref never acquires", file=B, targets=T,
-         old='''    new && acquire_clause_blob(gd, a)''',
-         new='''    nothing'''),
+         old='''    acquire_clause_blob,\n''',
+         new='''    nothing,\n'''),
     dict(id="D1-9 lookup_clref acquires an atom it only found", file=B, targets=T,
-         old='''    new && acquire_clause_blob(gd, a)''',
-         new='''    acquire_clause_blob(gd, a)'''),
+         old='''    w, _ = lookupBlob(gd.atoms, bytes, length(bytes), clause_blob, clause)\n''',
+         new='''    w, _ = lookupBlob(gd.atoms, bytes, length(bytes), clause_blob, clause)\n'''
+             '''    acquire_clause_blob(clause, w)\n'''),
     dict(id="D1-10 the payload is not the table's number", file=B, targets=T,
          old='''_clref_bytes(serial::Int)::Vector{UInt8} = collect(reinterpret(UInt8, Int64[serial]))''',
          new='''_clref_bytes(serial::Int)::Vector{UInt8} = collect(reinterpret(UInt8, Int64[serial + 1]))'''),

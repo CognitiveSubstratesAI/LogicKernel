@@ -194,19 +194,19 @@ end
     ue = LK.set_standard_stream!(ld, LK.SNO_USER_ERROR, IOBuffer())
     t = _lr_int(ld, 9)
 
-    # s == ref: the descriptor, without the error (Sfileno: 0, 1, 2)
-    @test LK.sys_io_stream(ld, ui, ui, t) == 0
-    @test LK.sys_io_stream(ld, uo, uo, t) == 1
-    @test LK.sys_io_stream(ld, ue, ue, t) == 2
+    # `ref` true (s is the standard stream): the descriptor, without the error (Sfileno: 0, 1, 2)
+    @test LK.sys_io_stream(ld, ui, true, t) == 0
+    @test LK.sys_io_stream(ld, uo, true, t) == 1
+    @test LK.sys_io_stream(ld, ue, true, t) == 2
     @test LK.PL_exception(ld, 0) == 0
 
     # a stream with no descriptor that is not `ref`: -1 and domain_error(file_stream, T)
     ms = _lr_in("x")
-    @test LK.sys_io_stream(ld, ms, ui, t) == -1
+    @test LK.sys_io_stream(ld, ms, false, t) == -1
     @test _lr_formal(ld) == ("domain_error", "file_stream")
 
     # s == ref with fd < 0: the test is `s != ref && fd < 0`: -1, no error
-    @test LK.sys_io_stream(ld, ms, ms, t) == -1
+    @test LK.sys_io_stream(ld, ms, true, t) == -1
     @test LK.PL_exception(ld, 0) == 0
 end
 
@@ -281,8 +281,33 @@ end
     @test LK.save_stream_ref(gd, ld, LK.stream_ref(1, 2)) === false
 
     # load_stream_ref: the atom <saved-stream-ref>
-    a = LK.load_stream_ref(ld)
-    @test String(lk_name(a)) == "<saved-stream-ref>"
+    a = LK.load_stream_ref(ld, LK.Sopen_string(UInt8[], 0, "r"))
+    @test String(copy(LK.atomValue(gd.atoms, a).name)) == "<saved-stream-ref>"
+end
+
+# Hand-written from pl-file.c acquire_stream_ref/release_stream_ref: the counts are C state, which swipl cannot be asked.
+# KNOWN DIFFERENCE: the kernel collects no atoms, so only a test calls the `release` slot.
+@testset "a stream blob holds one reference per side until released; closing does not wait for it" begin
+    gd, ld = _lr_engine()
+    @test LK.stream_blob.release === LK.release_stream_ref
+    s = _lr_in("x")
+    fid = LK.PL_open_foreign_frame(ld)
+    r0 = s.references
+    b = _lr_blob(ld, s)
+    @test s.references == r0 + 1                            # acquired by the new blob
+    a = LK.PL_get_atom(ld, b)
+    w = LK.blob_handle(a)
+    @test LK.release_stream_ref(ld, w)
+    @test s.references == r0
+    LK.acquire_stream_ref(ld, w)
+    @test s.references == r0 + 1
+    n = s.context
+    @test LK.closeStream(ld, s)                             # closed with the reference still held
+    @test s.magic != LK.SIO_MAGIC
+    @test s.erased
+    @test gd.stream_table[n] === nothing                    # the closed stream is not held by the table
+    @test LK.release_stream_ref(ld, w)                      # its number names no stream any more
+    LK.PL_close_foreign_frame(ld, fid)
 end
 
 @testset "closeFiles (pl-file.c): close every stream that is not SIO_NOCLOSE, with the close_on_abort message" begin

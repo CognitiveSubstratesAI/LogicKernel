@@ -390,8 +390,8 @@ end
 
 @testset "signals and counters: SIG_GC is cleared, SIG_TUNE_GC kept, gc.inferences is the inference count" begin
     ld, t, n0, dead_cells = _gd_heap()
-    LK.raiseGcSignal!(ld, LK.SIG_GC)
-    LK.raiseGcSignal!(ld, LK.SIG_TUNE_GC)
+    LK.raiseSignal(ld, LK.SIG_GC)
+    LK.raiseSignal(ld, LK.SIG_TUNE_GC)
     @test LK.pendingGcSignal(ld, LK.SIG_GC) && LK.pendingGcSignal(ld, LK.SIG_TUNE_GC)
     ld.statistics.inferences = 424242
     ld.gc.inferences = 0
@@ -402,7 +402,7 @@ end
     # a collection that declines clears nothing
     ld2, t2, _, _ = _gd_heap()
     ld2.gc.status.blocked = 1
-    LK.raiseGcSignal!(ld2, LK.SIG_GC)
+    LK.raiseSignal(ld2, LK.SIG_GC)
     ld2.gc.inferences = 7
     ld2.statistics.inferences = 99
     @test LK.garbageCollect(ld2, _GD_GC) == LK.BOOLEX_FALSE

@@ -129,7 +129,7 @@ _ended(info)::Bool =
     @test ld.thread_sig_head === nothing && ld.thread_sig_tail === nothing    # cleanThreadSignals
     @test !LK.is_signalled(ld) && ld.critical == 0 && !LK.holdsLock(gd, LK.L_THREAD)
     # nothing queued: the handler does nothing
-    LK.raiseGcSignal!(ld, LK.SIG_THREAD_SIGNAL)
+    LK.raiseSignal(ld, LK.SIG_THREAD_SIGNAL)
     @test LK.PL_handle_signals(ld) == 1 && ld.exception_term == 0
     # a goal that fails is dropped without an error
     ok, _ = _call(ld, _SIGNAL, _rs("main"), _rs("fail"))
@@ -328,7 +328,7 @@ end
         !LK.is_alive(LK.PL_THREAD_FAILED) && !LK.is_alive(LK.PL_THREAD_UNUSED)
     # one definition of is_signalled_unblocked: `is_signalled() && !LD->critical`
     @test length(methods(LK.is_signalled_unblocked)) == 1
-    LK.raiseGcSignal!(ld, LK.SIG_THREAD_SIGNAL)
+    LK.raiseSignal(ld, LK.SIG_THREAD_SIGNAL)
     @test LK.is_signalled_unblocked(ld)
     ld.critical = 1
     @test LK.is_signalled(ld) && !LK.is_signalled_unblocked(ld)

@@ -78,13 +78,14 @@ _msgs(ld) = [(sev, LK.sym_text(t)) for (sev, t) in ld.messages]
 _intable(ts, m)::Bool = LK.lookupHTable(ts.mutex_table, LK.sym_key(m.id)) != LK.NULL_VALUE
 _hex(n::Int) = "0x" * string(n; base=16)
 
-@testset "MUTEX1 r01: PL_blob_t has four hook slots; the 2-argument constructor leaves them empty; mutex_blob's slots (pl-mutex.c:121-131)" begin
-    @test fieldcount(LK.PL_blob_t) == 6
-    @test fieldnames(LK.PL_blob_t) == (:flags, :name, :release, :write, :save, :load)
+@testset "MUTEX1 r01: PL_blob_t has six hook slots, in the C order; the 2-argument constructor leaves them empty; mutex_blob's slots (pl-mutex.c:121-131)" begin
+    @test fieldcount(LK.PL_blob_t) == 8
+    @test fieldnames(LK.PL_blob_t) ==
+        (:flags, :name, :release, :compare, :write, :acquire, :save, :load)
     t = LK.PL_blob_t(LK.PL_BLOB_UNIQUE, "mutex1_probe")
     @test t.flags == LK.PL_BLOB_UNIQUE && t.name == "mutex1_probe"
     @test t.release === nothing && t.write === nothing && t.save === nothing &&
-        t.load === nothing
+        t.load === nothing && t.compare === nothing && t.acquire === nothing
     # the C initialiser: PL_BLOB_UNIQUE only (not text, not no-copy), name "mutex", release/write/save/load set, compare/acquire/write_ex NULL
     b = LK.mutex_blob
     @test b.flags == LK.PL_BLOB_UNIQUE
@@ -93,6 +94,7 @@ _hex(n::Int) = "0x" * string(n; base=16)
     @test b.write === LK.write_mutexref
     @test b.save === LK.save_mutexref
     @test b.load === LK.load_mutexref
+    @test b.compare === nothing && b.acquire === nothing
     # the other twelve types of the kernel have no hook but those the kernel gave them: the text type has none
     @test LK.text_atom.release === nothing && LK.text_atom.write === nothing
 end
@@ -181,8 +183,8 @@ end
     @test _wr(gd, ld, _rf("f", bt)) == "f(" * dflt * ")"
     # a type with a hook of another kind than the mutex's is not given to write_mutexref: the default branch
     other = LK.PL_blob_t(
-        LK.PL_BLOB_UNIQUE, "mutex1_other", nothing, (ld, out, aref, flags) -> true, nothing,
-        nothing
+        LK.PL_BLOB_UNIQUE, "mutex1_other", nothing, nothing,
+        (ld, out, aref, flags) -> true, nothing, nothing, nothing
     )
     w2, _ = LK.lookupBlob(gd.atoms, payload, length(payload), other)
     bt2 = LK._blob_term!(gd.atoms, gd.atom_symbols, _R, w2)

@@ -154,3 +154,39 @@ _iw_clauses() = Tuple{_R, Union{Nothing, _R}}[
     LK.PL_close_query(ld, qid)
     LK.PL_discard_foreign_frame(ld, fid)
 end
+
+@testset "hashIndex hashes the key without its 8 cell mask bits; clean_index_key is nonFunctorKey (TAG1 C2, swipl-devel bb4ccf71)" begin
+    hi(n, tx, b) = LK.hashIndex(LK.consTagged(n, tx), UInt32(b))
+    atomw = LK.TAG_ATOM | LK.STG_STATIC
+    # Pinned from an independent derivation (python3, not the code under test): key = value n; key ^= key >> shift;
+    # `(0x9E3779B97F4A7C15 * key mod 2^64) >> shift` with shift = 64 - log2(buckets); n = 1, 2, 3, 77, 12345.
+    @test [hi(n, atomw, 16) for n in (1, 2, 3, 77, 12345)] == [9, 3, 13, 9, 10]
+    @test [hi(n, atomw, 64) for n in (1, 2, 3, 77, 12345)] == [39, 15, 54, 37, 40]
+    @test [hi(n, atomw, 1024) for n in (1, 2, 3, 77, 12345)] == [632, 241, 874, 602, 644]
+    # the tag, storage, variant, mark and first bits of the key move nothing, and the value does
+    txs = (
+        atomw,
+        LK.TAG_INTEGER | LK.STG_INLINE,
+        LK.TAGEX_PTRINT,
+        LK.TAG_COMPOUND | LK.STG_GLOBAL,
+        LK.TAG_ATOM | LK.MARK_MASK | LK.FIRST_MASK
+    )
+    for tx in txs
+        @test hi(77, tx, 64) == 37
+    end
+    @test hi(78, atomw, 64) != 37
+    # the fold `key ^= key >> shift` acts on the shifted key's high bits, which only a key of 2^54 and up has (1024 buckets: shift 54)
+    @test LK.hashIndex(0xc0de123456789a05, UInt32(1024)) == 755
+    @test LK.hashIndex(0x7fffffffffffff05, UInt32(1024)) == 824
+    @test LK.hashIndex(0xc0de123456789a05, UInt32(16)) == 5
+    # every bucket is in range
+    @test all(hi(n, atomw, 64) < 64 for n in 1:300)
+
+    # clean_index_key (pl-inline.h) is `nonFunctorKey`, and never 0
+    fw = LK.consTagged(5, LK.TAG_COMPOUND | LK.STG_GLOBAL)
+    @test LK.clean_index_key(fw) == LK.consTagged(5, LK.TAG_COMPOUND)
+    @test LK.clean_index_key(fw) == LK.nonFunctorKey(fw)
+    @test LK.clean_index_key(UInt64(0)) == 1
+    @test LK.clean_index_key(LK.consTagged(0, LK.STG_GLOBAL)) == 1
+    @test LK.clean_index_key(LK.MK_ATOM(UInt64(9))) == LK.MK_ATOM(UInt64(9))
+end

@@ -97,8 +97,8 @@ function compile_pattern(
                     out[mapsize_at + 1] = length(out) - (mapsize_at + 1)
                     break
                 else
-                    ce = _glob_at(p, pos + 1)
-                    if _glob_at(p, pos) == Int('-') && ce != Int(']')
+                    ce = utf8_peek(p, pos, 1)
+                    if utf8_peek(p, pos, 0) == Int('-') && ce != Int(']')
                         push!(out, GLOB_ANYRANGE)
                         push!(out, c)
                         push!(out, ce)
@@ -158,10 +158,34 @@ end
 function compilePattern(
     ld::PL_local_data, p::Vector{Int}, flags::Int
 )::Union{Nothing, Vector{Int}}
-    out = Int[]
-    compile_pattern(ld, out, p, 1, GLOB_NOCURL, flags) === nothing && return nothing
+    out = initPattern()
+    if compile_pattern(ld, out, p, 1, GLOB_NOCURL, flags) === nothing
+        discardPattern(out)
+        return nothing
+    end
     return out
 end
+
+# PORT: pl-glob.c initPattern
+# DIVERGES: returns the new, empty `compiled_pattern` (the `matchcode` buffer: a `Vector{Int}`) where upstream
+# initialises the struct it is given.
+"A new, empty compiled pattern (pl-glob.c)."
+initPattern()::Vector{Int} = Int[]
+
+# PORT: pl-glob.c discardPattern
+# DIVERGES: empties the vector (upstream frees the buffer and initialises it again).
+"Discard the code of the compiled pattern `cbuf`, leaving it empty (pl-glob.c)."
+function discardPattern(cbuf::Vector{Int})::Nothing
+    empty!(cbuf)
+    return nothing
+end
+
+# PORT: pl-glob.c utf8_peek
+# DIVERGES: the pattern `p` is the vector of code points and `pos` the 1-based index of the current one (upstream:
+# the pointer `p` into the UTF-8 bytes, skipped `n` characters with `utf8_skip_char`): the code point `n`
+# places after `pos`, 0 beyond the end (the NUL of the C string).
+"The code point `n` characters after position `pos` of the pattern `p` (pl-glob.c)."
+utf8_peek(p::Vector{Int}, pos::Int, n::Int)::Int = _glob_at(p, pos + n)
 
 # PORT: pl-glob.c match_pattern
 # DIVERGES: `p` is the compiled pattern with the 1-based index `pi` of the next code, `s` the code points of
@@ -306,12 +330,78 @@ end
 "Does the file `name` exist (pl-glob.c)."
 utf8_exists_file(name::String)::Bool = AccessFile(name, ACCESS_EXIST)
 
+# PORT: pl-glob.c glob_info
+# DIVERGES: the `files` buffer (indices into `strings`) and the `strings` buffer are ONE vector of `String`s, so
+# the index of an entry is its index in `files` (0-based in the functions below, as upstream's); the valid
+# entries are the 0-based `[start, fend)`; `fend` is upstream's `end` (a Julia keyword).
+"The state of `expand`: the names found, the pattern compiled last and the range of the valid entries (pl-glob.c)."
+mutable struct glob_info
+    files::Vector{String}               # files + strings
+    pattern::Vector{Int}                # compiled_pattern
+    start::Int                          # 1-st valid entry of files
+    fend::Int                           # last valid entry of files
+end
+
+# PORT: pl-glob.c mb_add_path
+# DIVERGES: `path` is a `String` whose bytes are in the locale's multibyte encoding (`ENC_ANSI` upstream). The locale is
+# UTF-8, so the text is built as an `ENC_UTF8` `PL_chars_t` (`PL_canonicalise_text` has no code yet for `ENC_ANSI`),
+# after an `isvalid` check in the place of the `mbrtowc` conversion of upstream's `ENC_ANSI` case. A name that does not
+# pass it, or does not convert, is dropped here. `PL_STRINGS_MARK`/`RELEASE` and `PL_free_text` need no code here
+# (Julia's GC owns the bytes). On Windows upstream calls `utf8_add_path` (its `readdir` emits UTF-8): this is the
+# `#ifndef __WINDOWS__` branch only.
+"Add the name `path`, a readdir name in the locale's multibyte encoding, to the names of `info`, as UTF-8 (pl-glob.c)."
+function mb_add_path(path::String, info::glob_info)::Nothing
+    isvalid(path) || return nothing                             # not valid in the locale: dropped
+    txt = PL_chars_t(Vector{UInt8}(codeunits(path)), ncodeunits(path), ENC_UTF8, false)
+    PL_canonicalise_text(txt) == 1 || return nothing            # txt.encoding = ENC_ANSI
+    PL_mb_text(txt, REP_UTF8) || return nothing
+    utf8_add_path(String(copy(txt.text)), info)                 # addMultipleBuffer(strings), addBuffer(files), end++
+    return nothing
+end
+
+# PORT: pl-glob.c utf8_add_path
+"Add the name `path` to the names of `info` (pl-glob.c)."
+function utf8_add_path(path::String, info::glob_info)::Nothing
+    push!(info.files, path)
+    info.fend += 1
+    return nothing
+end
+
+# PORT: pl-glob.c expand_str
+# DIVERGES: `at` is the 0-based index of the entry (upstream: an offset into the `strings` buffer).
+"The name at index `at` (pl-glob.c)."
+expand_str(info::glob_info, at::Int)::String = info.files[at + 1]
+
+# PORT: pl-glob.c expand_entry
+"The name of the entry `idx` of `info` (pl-glob.c)."
+expand_entry(info::glob_info, idx::Int)::String = expand_str(info, idx)
+
+# PORT: pl-glob.c free_expand_info
+"Release the names and the pattern of `info` (pl-glob.c)."
+function free_expand_info(info::glob_info)::Nothing
+    empty!(info.files)
+    discardPattern(info.pattern)
+    return nothing
+end
+
+# PORT: pl-glob.c utf8_opendir
+# DIVERGES: `opendir` and the `readdir` loop are one call: returns the names of the directory `name`, `.` and `..`
+# first (libuv leaves them out; the result of `expand` is sorted after, so only the set matters), or `nothing`
+# when it cannot be opened; the names are UTF-8, which is `REP_FN` in a UTF-8 locale: no conversion.
+"The entries of the directory `name`, or `nothing` if it cannot be opened (pl-glob.c)."
+function utf8_opendir(name::String)::Union{Nothing, Vector{String}}
+    try
+        return vcat([".", ".."], readdir(name; sort=false))
+    catch e
+        e isa Base.IOError || rethrow()
+        return nothing
+    end
+end
+
 # PORT: pl-glob.c expand
 # DIVERGES: returns the list of names found, or `nothing` after raising the syntax error of the pattern; the
-# `glob_info` buffers `files`/`strings` are one vector of `String`s, valid between `start` and `fend` as in
-# upstream; `opendir`/`readdir` is `readdir(dir; sort=false)` with the entries `.` and `..` put in front (libuv
-# leaves them out; the result is sorted after, so only the set matters); a directory that cannot be opened is
-# skipped; a name that is not valid UTF-8 is skipped; `PL_handle_signals` is not called.
+# `glob_info` is built here and its valid entries returned; a directory that cannot be opened is
+# skipped (`utf8_opendir`); a name that is not valid UTF-8 is skipped; `PL_handle_signals` is not called.
 """
     expand(ld, pattern) -> Vector{String} or nothing
 
@@ -320,9 +410,8 @@ The files that match the wildcard `pattern`, directory segment by directory segm
 function expand(ld::PL_local_data, pattern::String)::Union{Nothing, Vector{String}}
     mflags = truePrologFlag(ld, PLFLAG_FILE_CASE) ? 0 : Int(M_IGNCASE)
     pat = Vector{UInt8}(codeunits(pattern))
-    files = String[""]                                          # utf8_add_path("", info)
-    start = 0
-    fend = 1
+    info = glob_info(String[], initPattern(), 0, 0)
+    utf8_add_path("", info)
     pos = 1
     while true
         s = pos
@@ -334,9 +423,9 @@ function expand(ld::PL_local_data, pattern::String)::Union{Nothing, Vector{Strin
                 if s > pos                                      # something left and expanded
                     prefix = un_escape(pat, pos, s - 1)
                     prefix_len = ncodeunits(prefix)
-                    last = fend
-                    while start < last
-                        entry = files[start + 1]
+                    last = info.fend
+                    while info.start < last
+                        entry = expand_entry(info, info.start)
                         plen = ncodeunits(entry)
                         if plen + prefix_len + 2 <= PATH_MAX
                             path = entry
@@ -346,14 +435,15 @@ function expand(ld::PL_local_data, pattern::String)::Union{Nothing, Vector{Strin
                             end
                             path *= prefix
                             if last == 1 || utf8_exists_file(path)
-                                push!(files, path)
-                                fend += 1
+                                utf8_add_path(path, info)
                             end
                         end
-                        start += 1
+                        info.start += 1
                     end
                 end
-                return files[(start + 1):fend]
+                found = info.files[(info.start + 1):info.fend]
+                free_expand_info(info)
+                return found
             elseif c == UInt8('[') || c == UInt8('{') || c == UInt8('?') || c == UInt8('*')
                 break                                           # meta characters: expand
             elseif c == UInt8('\\') && _glob_isspecial(_glob_ubyte(pat, s))
@@ -372,32 +462,32 @@ function expand(ld::PL_local_data, pattern::String)::Union{Nothing, Vector{Strin
         prefix = un_escape(pat, pos, head)
         patbuf = un_escape(pat, head, tail)
         prefix_len = ncodeunits(prefix)
+        discardPattern(info.pattern)
         cp = compilePattern(ld, _glob_codes(patbuf), mflags)
-        cp === nothing && return nothing                        # syntax error
+        if cp === nothing                                       # syntax error
+            free_expand_info(info)
+            return nothing
+        end
+        info.pattern = cp
         dot = startswith(patbuf, '.')                           # do dots as well
-        last = fend
-        while start < last
-            current = files[start + 1]
+        last = info.fend
+        while info.start < last
+            current = expand_entry(info, info.start)
             clen = ncodeunits(current)
-            start += 1
+            info.start += 1
             clen + prefix_len + 1 > PATH_MAX && continue
             path = current * prefix
-            names = try
-                readdir(isempty(path) ? "." : OsPath(path); sort=false)
-            catch e
-                e isa Base.IOError || rethrow()
-                continue
-            end
+            names = utf8_opendir(isempty(path) ? "." : OsPath(path))
+            names === nothing && continue
             if !isempty(path) && codeunits(path)[end] != UInt8('/')
                 path *= "/"
             end
-            for name in vcat([".", ".."], names)
+            for name in names
                 isvalid(name) || continue
                 if (dot || codeunits(name)[1] != UInt8('.')) &&
-                    matchPattern(_glob_codes(name), cp, mflags)
+                    matchPattern(_glob_codes(name), info.pattern, mflags)
                     if ncodeunits(path) + ncodeunits(name) + 1 < PATH_MAX
-                        push!(files, path * name)
-                        fend += 1
+                        mb_add_path(path * name, info)                  # #ifdef __WINDOWS__: utf8_add_path
                     end
                 end
             end

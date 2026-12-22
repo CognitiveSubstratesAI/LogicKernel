@@ -1,6 +1,8 @@
 # UPSTREAM: swipl-devel src/pl-gmp.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-gmp.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-inline.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-comp.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/libbf/bf_gmp.c @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2005-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -16,7 +18,7 @@
 #     `mpz_init`/`clearNumber` have nothing to do.
 #   * A term is read through the term interface (`number_kind` and the typed getters), never by its
 #     tag, and written with `mk_gnd`; the V_INTEGER/V_MPZ split is `Int64`, where upstream's is the
-#     tagged range (±2^56). That changes the storage only: the values, and every operation on them,
+#     tagged range (±2^55 since the 8-bit cell mask, ±2^56 at 10.1.16). That changes the storage only: the values, and every operation on them,
 #     are the same.
 #   * The rounding mode is the hardware's, as upstream's (`fegetround`/`fesetround`, below): `roundtoward/2` and the
 #     `float_rounding` flag set it for the duration of an evaluation (`evalExpression_cells`'s scope, pl-arith.jl), so
@@ -47,11 +49,11 @@ function get_bigint(w, n::number)::Nothing
 end
 
 # PORT: pl-gmp.c get_rational_no_int
-# DIVERGES: the integer/rational test is `number_kind` (upstream's `MP_RAT_MASK` bit of the indirect's header);
+# DIVERGES: the integer/rational test is `number_kind` (upstream's `tagex(w) == TAGEX_INDIRECT_MPQ`, af9e2e7e:673);
 # the value is read through the term interface, as `get_bigint`'s.
 "Read the rational `w` known not to be a tagged integer into `n`: V_MPQ, or V_MPZ for a big integer (pl-gmp.c)."
 function get_rational_no_int(w, n::number)::Nothing
-    if number_kind(w) === NUM_INTEGER                       # (*p&MP_RAT_MASK) == 0
+    if number_kind(w) === NUM_INTEGER                       # tagex(w) != TAGEX_INDIRECT_MPQ
         get_bigint(w, n)                                    # n->type = V_MPZ; get_mpz_from_stack
     else
         n.type = V_MPQ                                      # get_mpq_from_stack(p, n->value.mpq)
@@ -85,6 +87,7 @@ end
 # PORT: pl-gmp.c PL_get_number
 # DIVERGES: on the WORDS (`_deref_loc`): a tagged integer's value (`valInt`), or the number a value
 # word's entry holds (`get_number`; upstream's `isRational`/`isFloat` on the indirect).
+# Upstream's `API_STUB` wrapper (pl-gmp.c:1723) of the same name is the C API's no-LD entry, not a separate function here.
 "Read the number term reference `t` holds into `n` (pl-gmp.c); false when it holds none."
 function PL_get_number(ld::PL_local_data{T}, t::term_t, n::number)::Bool where {T}
     k, w, _ = _deref_loc(ld, -(t + 1))                      # Word p = valTermRef(t); deRef(p)
@@ -138,6 +141,51 @@ end
 # callers read as upstream's.
 "Release a number's GMP storage (pl-gmp.h): nothing, here."
 clearNumber(n::number)::Nothing = nothing
+
+# PORT: pl-gmp.c mpz_wsize
+# DIVERGES: the integer is a `BigInt`, whose `size` is GMP's `_mp_size` (the signed limb count), and the answer is the
+# pair `(wsz, size)` where upstream returns `wsz` and writes `*s` (a caller that passes NULL takes the first). The branch
+# is `O_GMP`'s; `O_BF` (LibBF) is not built here. `sizeof(mp_limb_t)` and `sizeof(word)` are 8 (64-bit build).
+"`(wsz, size)`: the words and the bytes (not rounded up to words) the limbs of `mpz` take (pl-gmp.c `mpz_wsize`)."
+function mpz_wsize(mpz::BigInt)::Tuple{Int, Int}
+    size = sizeof(Base.GMP.Limb) * abs(Int(mpz.size))       # sizeof(mp_limb_t)*abs(mpz->_mp_size)
+    wsz = (size + sizeof(UInt64) - 1) ÷ sizeof(UInt64)      # (size+sizeof(word)-1)/sizeof(word)
+    return (wsz, size)
+end
+
+# PORT: pl-gmp.c mp_on_stack
+# DIVERGES: the arithmetic context's `alloc_buf` (`GMP_STACK_ALLOC` `size_t` units) is not ported: the callers pass its
+# length, and a pointer is the 1-based index `ptr` of a unit of it (C's `ptr > alloc_buf && ptr < &alloc_buf[N]` is
+# `1 < ptr <= N`). The answer is the index of the unit before `ptr`, upstream's `&((size_t*)ptr)[-1]`, or `nothing`
+# for NULL.
+"The index of the header unit before unit `ptr` of an allocation buffer of `n` units, `nothing` if `ptr` is not inside it (pl-gmp.c)."
+function mp_on_stack(n::Int, ptr::Int)::Union{Nothing, Int}
+    if ptr > 1 && ptr <= n
+        return ptr - 1
+    end
+    return nothing
+end
+
+# PORT: pl-gmp.c strnlen
+# DIVERGES: WIN64 with `_MSC_VER <= 1400` only upstream (the C library has none), so unused here; the string is a byte
+# vector from index 1, its end the vector's (where C's is the NUL), and every byte read is one of the vector.
+"The length of the NUL-ended text `s`, at most `maxlen` (pl-gmp.c `strnlen`, as written: the byte after the last one counted is read)."
+function strnlen(s::AbstractVector{UInt8}, maxlen::Int)::Int
+    len = 0
+    i = 1
+    while i <= length(s) && s[i] != 0x00 && maxlen > 0       # *s++ && maxlen-- > 0
+        i += 1
+        maxlen -= 1
+        len += 1
+    end
+    return len
+end
+
+# PORT: pl-gmp.c __GSHandlerCheck
+# DIVERGES: WIN64 with `_MSC_VER <= 1400` only upstream: a stub for the MSVC runtime's security-cookie handler, which
+# does nothing; unused here.
+"The empty `__GSHandlerCheck` stub (pl-gmp.c, MSVC only): nothing."
+__GSHandlerCheck()::Nothing = nothing
 
 # PORT: pl-gmp.c put_number
 # DIVERGES: returns the term (upstream writes it through `at`, with room ensured for `bindConst`:
@@ -363,8 +411,8 @@ end
 # of `outOfStack(.., STACK_OVERFLOW_THROW)` leave GMP's allocator through `LD->exception.throw_environment`; here the exception is
 # pending and the call returns false, so each case ends at once. Upstream's call after the switch ("just in case the above fails")
 # is not reached by any case and, as `outOfStack!` returns false with the ball laid, would replace the ball: it is left out, as is
-# the `#else` of `O_THROW` (`PL_fatal_error`). The caller is `gmp_check_size`, which `gmp_check_number` (pl-arith.jl, through
-# `_ar_call1`/`_ar_call2`/`_ar_call3`) calls on a size; upstream's caller is `mp_alloc`.
+# the `#else` of `O_THROW` (`PL_fatal_error`). The caller is `gmp_check_size`, which `gmp_check_number` and `_ar_call2`
+# (pl-arith.jl) call on a size; upstream's caller is `mp_alloc`.
 "Raise the resource error of `why` (pl-gmp.c `gmp_too_big`): `resource_error(tripwire(max_integer_size, Max))`, the global stack's overflow, or `resource_error(memory)`; false."
 function gmp_too_big(ld::PL_local_data{T}, why::gmp_tb)::Bool where {T}
     if why == GMP_TB_RESTRAINT
@@ -388,8 +436,9 @@ end
 # DIVERGES: `globalStackLimit()` is upstream's `stacks.limit` in BYTES; the kernel's `stacks_limit` counts positions (words), so it is
 # multiplied by the word size, as `maxBigIntSize` above does (without its `MPZ_MAX_BYTES` bound, which upstream's test has not).
 # Upstream calls it from `mp_alloc`, GMP's allocator, for every block GMP asks for; Julia's BigInt allocates by itself and has no
-# allocator hook (`mp_alloc`, `mp_realloc`, `mp_free` and `mp_cleanup` stay evidence-only, D-1473), so the caller is `gmp_check_number`
-# on the result of a function. The path to close it: a BigInt-free number layer that allocates through the engine.
+# allocator hook (`mp_alloc`, `mp_realloc`, `mp_free` and `mp_cleanup` stay evidence-only, D-1473), so the callers are
+# `gmp_check_number` on the result of a function and `_ar_call2` (pl-arith.jl) on the size `_ar_gmp_alloc_limbs` derives from the
+# operands. The path to close the rest: a BigInt-free number layer that allocates through the engine.
 "Whether a block of `bytes` may be allocated (pl-gmp.c `gmp_check_size`): at most 1000 bytes always; else raise through `gmp_too_big` and return false."
 function gmp_check_size(ld::PL_local_data, bytes::UInt64)::Bool
     why = GMO_TB_OK                                         # gmp_tb why = GMO_TB_OK;
@@ -1050,4 +1099,629 @@ function loadMPQFromCharp(data::Vector{UInt8}, pos::Int)::Tuple{Rational{BigInt}
     (num, pos) = load_mpz_bits(data, pos, num_size, num_neg)
     (den, pos) = load_mpz_bits(data, pos, den_size, den_neg)
     return (Rational{BigInt}(num, den), pos)
+end
+
+# PORT: pl-gmp.c skipMPZOnCharp
+# DIVERGES: `data` is a `Vector{UInt8}` with the 1-based `pos`; the position after the number is returned (upstream: a pointer).
+"The position after the number `addMPZToBuffer` wrote at `pos` (pl-gmp.c `skipMPZOnCharp`)."
+function skipMPZOnCharp(data::Vector{UInt8}, pos::Int)::Int
+    (size, _, pos) = load_abs_mpz_size(data, pos)
+    return pos + size
+end
+
+# PORT: pl-gmp.c skipMPQOnCharp
+# DIVERGES: as `skipMPZOnCharp`.
+"The position after the rational `addMPQToBuffer` wrote at `pos` (pl-gmp.c `skipMPQOnCharp`)."
+function skipMPQOnCharp(data::Vector{UInt8}, pos::Int)::Int
+    (num_size, _, pos) = load_abs_mpz_size(data, pos)
+    (den_size, _, pos) = load_abs_mpz_size(data, pos)
+    pos += num_size
+    pos += den_size
+    return pos
+end
+
+# PORT: pl-gmp.c isascii as _gmp_isascii
+# DIVERGES: named `_gmp_isascii` (`Base.isascii` exists); upstream defines `isascii` only under `__WINDOWS__`, where gmp.lib lacks it.
+"True when `c` is an ASCII code: `c >= 0 && c < 128` (pl-gmp.c `isascii`, the Windows definition for a gmp.lib without it)."
+function _gmp_isascii(c::Int)::Bool
+    return c >= 0 && c < 128
+end
+
+# ── the start-up of the number system (pl-gmp.c initGMP, GMPLIC1) ───────────────────────────────
+# PORT: pl-gmp.c initGMP
+# DIVERGES: of the body, only the last statement has an observable effect here. `initBF`, the `mpz_init_set_si64` constants
+# (`MPZ_MIN_TAGGED`, `MPZ_MAX_TAGGED`, `MPZ_MIN_INT64`, `MPZ_MAX_INT64`, `MPZ_MAX_UINT64`) are inline comparisons in `put_mpz` and
+# `mpz_to_int64`, and `mp_set_memory_functions(mp_alloc, mp_realloc, mp_free)` has no case (a BigInt allocates through Julia's
+# GC, no limb sits on a Prolog stack: evidence/GMPGAP1/handoff.md rows 1-5): none of them is ported. The `#if O_GMP` license
+# call is ported (`__GNU_MP__` is 6 at the pin: the `lgplv2+` branch). WHERE: upstream calls `initGMP()` from `setupProlog` (pl-setup.c:166), before
+# any Prolog is loaded, when `GD->initialised` is false: `PL_license` then keeps the pair on its `pre_registered` list and
+# `registerForeignLicenses` replays it at pl-init.c:1668, right after `GD->initialised = true`, with `system:license/2` (boot/license.pl)
+# loaded. The kernel's `PL_license` (src/pl-fli.jl) has both branches, but its `setupProlog` runs before the boot (the template
+# database's `licensed/2` has no clause, as swipl's boot image has none: test/db/test_boot_image_swipl.jl), so `initGMP!` is
+# called at the replay's place, `PL_initialise_tail!`. `GD->gmp.initialised` is `gd.gmp_initialised`; `cleanupGMP!` (which resets it)
+# is written in the next block (GMP2).
+# DECLARED DIVERGENCE Q1 (the GMP arena; audit design Q1 option B, GAP-W3), one block for `mp_alloc`, `mp_realloc`, `mp_free`, `mp_cleanup`
+# (and `mp_on_stack`), all at the pin 18168e62: `mp_set_memory_functions(mp_alloc, mp_realloc, mp_free)` is the C way to make GMP's limbs
+# live in an `ar_context`, so that an evaluation which runs out of room can leave through `STACK_OVERFLOW_THROW` without a leaked limb.
+#   * `mp_alloc` (pl-gmp.c:169-210): outside Prolog arithmetic it calls `smp_alloc` (:174-175); inside, `gmp_check_size` (:177, the
+#     `max_integer_size` and stack-limit test of :147) and then a block of `ctx->alloc_buf` (GMP_STACK_ALLOC = 1024 `size_t` units,
+#     pl-gmp.h:242; the fast path :186-193) or a `tmp_malloc` block on the `ctx->head`/`ctx->tail` list (:195-209).
+#   * `mp_on_stack` (:214-221): the arena membership test (the one marker of it is on wip/arith2).
+#   * `mp_free` (:224-263): `smp_free` outside arithmetic (:230); on the arena it gives back only the top block (:241-243); otherwise it
+#     unlinks the block from the list and `tmp_free`s it (:262).
+#   * `mp_realloc` (:268-333): `smp_realloc` outside arithmetic (:274); on the arena it grows the top block in place or shrinks (:291-303),
+#     else `mp_alloc` plus `memcpy` (:305-311); on the list it `tmp_realloc`s and relinks (:316-330).
+#   * `mp_cleanup` (:337-345): walks `ctx->head` and `mp_free`s every block still on the list; its one caller is the `AR_CLEANUP` macro
+#     (pl-gmp.h:280-285, the call at :283), run when an evaluation is left by an exception. (`AR_END`, :275-279, only asserts an empty list.)
+# WHAT JULIA DOES: a `BigInt` limb array is allocated and reclaimed by Julia's GC at every size, no `ar_context` exists, so there is no
+# arena, no list, nothing to give back on a raised evaluation, and `initGMP!` replaces no allocator (`cleanupGMP!` gives none back). None of the five
+# has a function here. The pinned behaviour is the observable one: an `is/2` that builds a big intermediate and then raises leaves the database
+# able to evaluate big integers at once (test/core_lang/test_gmp2.jl testset "Q1: a raised evaluation leaves no arena state"; expected values
+# from swipl 10.1.20). The `max_integer_size` tripwire upstream reaches from `mp_alloc` (:177) and `mp_realloc` (:285) is `gmp_check_size`
+# above, which `gmp_check_number` (src/pl-arith.jl) calls on a function's result.
+"Register the license of the number library once per database: `PL_license(\"lgplv2+\", \"libgmp\")` behind `gd.gmp_initialised` (pl-gmp.c `initGMP`)."
+function initGMP!(gd::PL_global_data{T}, ld::PL_local_data{T})::Nothing where {T}
+    if !gd.gmp_initialised                                  # if ( !GD->gmp.initialised )
+        gd.gmp_initialised = true                           # GD->gmp.initialised = true
+        PL_license(gd, ld, "lgplv2+", "libgmp")             # PL_license("lgplv2+", "libgmp")
+    end
+    return nothing
+end
+
+# ── the clean-up of the number system (pl-gmp.c cleanupGMP, GMP2) ───────────────────────────────
+# PORT: pl-gmp.c cleanupGMP
+# DIVERGES: of the body only the flag has an object here. `mp_set_memory_functions(smp_alloc, smp_realloc, smp_free)` (under
+# `O_MY_GMP_ALLOC`, `!GD->gmp.keep_alloc_functions`) gives back the allocator `initGMP` replaced: `initGMP!` replaces none (a
+# `BigInt` allocates through Julia's GC, evidence/GMPGAP1/handoff.md rows 1-5), so there is nothing to give back; the five
+# `mpz_clear` calls (`MPZ_MIN_TAGGED`, `MPZ_MAX_TAGGED`, `MPZ_MIN_INT64`, `MPZ_MAX_INT64`, `MPZ_MAX_UINT64`) free constants that
+# `initGMP!` never made (they are inline comparisons in `put_mpz` and `mpz_to_int64`); the arena names are in the DECLARED DIVERGENCE Q1 block of `initGMP!` above. CALLER: upstream calls `cleanupGMP()` in
+# `cleanupProlog`'s `reclaim_memory` branch (pl-init.c:2057); the kernel's `PL_cleanup` (src/pl-init.jl) has no `reclaim_memory`
+# branch (`PL_halt` passes `PL_CLEANUP_NO_RECLAIM_MEMORY`, the host process's memory is the host's), so `cleanupGMP!` has no
+# caller yet: it is written and tested on its own.
+"Clear the once-flag of `initGMP!` (pl-gmp.c `cleanupGMP`): the next `initGMP!` on this database registers the license again. A database whose flag is not set is left as it is."
+function cleanupGMP!(gd::PL_global_data{T})::Nothing where {T}
+    if gd.gmp_initialised                                   # if ( GD->gmp.initialised )
+        gd.gmp_initialised = false                          # GD->gmp.initialised = false
+    end
+    return nothing
+end
+
+# ── a big number's cells on the global stack, and its clause-index key (pl-gmp.c, pl-comp.h, pl-inline.h) ──
+# DIVERGES (this section): the kernel holds a big integer as a `BigInt` and a rational as a `Rational{BigInt}` in a
+# ground term (`mk_gnd`), never as indirect cells (ruling D1). What upstream keeps in the cells of an indirect, and what
+# the clause index and the compiled code read from them, is kept here as the pure image: a `Vector{word}` of the cells
+# the GMP build (`O_GMP`, 64-bit limbs, least significant first) lays out, and the functions that make and read it.
+# Where upstream writes at `gTop` (`globalMPZ`, `globalMPQ`) the cells are RETURNED, header first and trailer last;
+# where it reads at a `Word` (`get_mpz_from_stack`, `get_mpq_from_stack`, `get_mpz_from_code`, `get_mpq_from_code`,
+# `bignum_index`) the cells and the 1-based index of that word are the arguments. An mpz that is on the stack already
+# (`MPZ_ON_STACK`, the `copy` label) is left out: a `BigInt` owns its limbs. `MPZ_STACK_EXTRA` is here the private
+# `_MPZ_STACK_EXTRA`; the count `mpz_wsize` gives (its first answer) is the length of `_mpz_limb_cells`.
+
+# PORT: pl-inline.h KEY_INDEX_MAX
+"The most data words of an indirect the clause index key hashes whole (pl-inline.h)."
+const KEY_INDEX_MAX = 4
+
+"The cells an mpz takes over its limbs, apart from the two header words (pl-gmp.h `MPZ_STACK_EXTRA`, `O_GMP`: 1)."
+const _MPZ_STACK_EXTRA = 1
+
+"The 64-bit limbs of `|mpz|`, least significant first: none for 0 (GMP's `_mp_d`, `abs(_mp_size)` of them)."
+function _mpz_limb_cells(mpz::BigInt)::Vector{UInt64}
+    limbs = UInt64[]
+    x = abs(mpz)
+    while !iszero(x)
+        push!(limbs, UInt64(x & typemax(UInt64)))
+        x >>= 64
+    end
+    return limbs
+end
+
+"The integer the `n` limbs at `start` of `cells` are, negative if `neg` (an mpz whose `_mp_d` points into `cells`)."
+function _mpz_from_limbs(cells::AbstractVector{word}, start::Int, n::Int, neg::Bool)::BigInt
+    x = BigInt(0)
+    for k in (start + n - 1):-1:start
+        x = (x << 64) + BigInt(cells[k])
+    end
+    return neg ? -x : x
+end
+
+# PORT: pl-gmp.c globalMPZ
+# DIVERGES: returns the cells (see the section note): the header, the size word, the limbs, the trailer. The check that
+# the header holds the size (`wsizeofInd(m) != wsz+MPZ_STACK_EXTRA`, `ERR_REPRESENTATION`) is not made: a `Vector` of
+# 2^54 cells cannot exist.
+"The cells of the indirect that holds `mpz` on the global stack (pl-gmp.c `globalMPZ`)."
+function globalMPZ(mpz::BigInt)::Vector{word}
+    limbs = _mpz_limb_cells(mpz)
+    wsz = length(limbs)                                     # mpz_wsize
+    m = mkIndHdr(wsz + _MPZ_STACK_EXTRA, TAG_INTEGER)
+    cells = Vector{word}(undef, wsz + _MPZ_STACK_EXTRA + 2)
+    cells[1] = m
+    cells[2] = mpz_size_stack(Int32(mpz < 0 ? -wsz : wsz))  # MPZ_LIMB_SIZE(mpz)
+    copyto!(cells, 3, limbs, 1, wsz)                        # no pad: whole words
+    cells[end] = m
+    return cells
+end
+
+# PORT: pl-gmp.c globalMPQ
+# DIVERGES: returns the cells (see the section note): the header, the numerator's size word, the denominator's, the
+# numerator's limbs, the denominator's, the trailer. Both size words carry `MP_RAT_MASK` (`mpq_size_stack`).
+"The cells of the indirect that holds `mpq` on the global stack (pl-gmp.c `globalMPQ`)."
+function globalMPQ(mpq::Rational{BigInt})::Vector{word}
+    num = numerator(mpq)
+    den = denominator(mpq)
+    num_limbs = _mpz_limb_cells(num)
+    den_limbs = _mpz_limb_cells(den)
+    num_wsz = length(num_limbs)
+    den_wsz = length(den_limbs)
+    m = mkIndHdr(num_wsz + den_wsz + 2 * _MPZ_STACK_EXTRA, TAG_INTEGER)
+    cells = Vector{word}(undef, num_wsz + den_wsz + 2 + 2 * _MPZ_STACK_EXTRA)
+    cells[1] = m
+    cells[2] = mpq_size_stack(Int32(num < 0 ? -num_wsz : num_wsz))
+    cells[3] = mpq_size_stack(Int32(den_wsz))
+    copyto!(cells, 4, num_limbs, 1, num_wsz)
+    copyto!(cells, 4 + num_wsz, den_limbs, 1, den_wsz)
+    cells[end] = m
+    return cells
+end
+
+# PORT: pl-gmp.c get_mpz_from_stack
+# DIVERGES: `p` is the 1-based index of the size word in `cells`; the VALUE is returned where upstream points an
+# `mpz_t` at the limbs (read-only, valid until the stack moves).
+"The integer whose size word is `cells[p]`, its limbs following (pl-gmp.c `get_mpz_from_stack`)."
+function get_mpz_from_stack(cells::AbstractVector{word}, p::Int)::BigInt
+    size = mpz_stack_size(cells[p])
+    return _mpz_from_limbs(cells, p + 1, Int(abs(size)), size < 0)
+end
+
+# PORT: pl-gmp.c get_mpq_from_stack
+# DIVERGES: as `get_mpz_from_stack`: `p` is the index of the numerator's size word, the VALUE is returned.
+"The rational whose numerator's size word is `cells[p]` (pl-gmp.c `get_mpq_from_stack`)."
+function get_mpq_from_stack(cells::AbstractVector{word}, p::Int)::Rational{BigInt}
+    num_size = mpz_stack_size(cells[p])
+    den_size = mpz_stack_size(cells[p + 1])
+    num_wsz = Int(abs(num_size))                            # mpz_wsize(num, NULL)
+    num = _mpz_from_limbs(cells, p + 2, num_wsz, num_size < 0)
+    den = _mpz_from_limbs(cells, p + 2 + num_wsz, Int(abs(den_size)), den_size < 0)
+    return num // den
+end
+
+# PORT: pl-comp.h code_get_indirect
+# DIVERGES: `code` is a `Vector{word}` and `pc` a 1-based index into it; returns `(m, data, next)`, the header word, the
+# index of the first data word and the index after the data (upstream's `*mp`, `*data` and the result).
+"The indirect at `pc` of `code`: its header, where its data starts and where the next code starts (pl-comp.h)."
+function code_get_indirect(code::AbstractVector{word}, pc::Int)::Tuple{word, Int, Int}
+    m = code[pc]
+    data = pc + 1
+    return (m, data, data + wsizeofInd(m))
+end
+
+# PORT: pl-gmp.c get_mpz_from_code
+# DIVERGES: `code` and `pc` as `code_get_indirect`; returns `(next, value)`, upstream's result and the `mpz_t` it fills.
+"The integer in the code at `pc` of `code` and the index of the code after it (pl-gmp.c)."
+function get_mpz_from_code(code::AbstractVector{word}, pc::Int)::Tuple{Int, BigInt}
+    _, data, next = code_get_indirect(code, pc)
+    return (next, get_mpz_from_stack(code, data))
+end
+
+# PORT: pl-gmp.c get_mpq_from_code
+# DIVERGES: as `get_mpz_from_code`: returns `(next, value)`.
+"The rational in the code at `pc` of `code` and the index of the code after it (pl-gmp.c)."
+function get_mpq_from_code(
+    code::AbstractVector{word}, pc::Int
+)::Tuple{Int, Rational{BigInt}}
+    _, data, next = code_get_indirect(code, pc)
+    return (next, get_mpq_from_stack(code, data))
+end
+
+# PORT: pl-inline.h murmur_key
+# DIVERGES: the `n` bytes are the words of `ptr` from the 1-based index `p`; `MurmurHashAligned2` takes the words as a
+# 4-tuple (a shorter key padded with zero words, of which it reads the first `n` bytes only).
+"The clause index key of the `n` bytes (a multiple of 8) at word `p` of `ptr` (pl-inline.h)."
+function murmur_key(ptr::AbstractVector{word}, p::Int, n::Int)::word
+    if n > sizeof(word) * KEY_INDEX_MAX
+        data = (ptr[p], ptr[p + 1], ptr[p + n ÷ sizeof(word) - 1], word(n))
+        k = word(MurmurHashAligned2(data, sizeof(word) * 4, MURMUR_SEED))
+    else
+        data = ntuple(j -> j <= n ÷ sizeof(word) ? ptr[p + j - 1] : word(0), Val(4))
+        k = word(MurmurHashAligned2(data, n, MURMUR_SEED))
+    end
+    return clean_index_key(k)
+end
+
+# PORT: pl-gmp.c bignum_index
+# DIVERGES: `cells` holds the indirect and `p` is the 1-based index of its header word (upstream: a pointer to it).
+"The clause index key of the big number whose indirect header is `cells[p]` (pl-gmp.c `bignum_index`)."
+function bignum_index(cells::AbstractVector{word}, p::Int)::word
+    n = wsizeofInd(cells[p])
+    q = p + 1                                               # p++: the data
+    if n <= KEY_INDEX_MAX
+        return murmur_key(cells, q, n * sizeof(word))
+    elseif (cells[q] & MP_RAT_MASK) != 0                    # a rational
+        data = word[
+            cells[q] ⊻ (cells[q + 1] << (sizeof(word) * 4)),   # p[0]^p[1]<<(sizeof(p[0])*4)
+            cells[q + 2], cells[q + 3], cells[q + n - 1]
+        ]
+    else
+        data = word[cells[q], cells[q + 1], cells[q + 2], cells[q + n - 1]]
+    end
+    return murmur_key(data, 1, sizeof(data))
+end
+
+# ── bf_gmp.c (src/libbf/): the GMP API written over LibBF ──
+# DIVERGES (this section): bf_gmp.c is compiled only into a LibBF build (`USE_LIBBF`, which the pin's CMake turns ON only when
+# GMP is not found); the pin's default Linux build is a GMP build and the kernel's integers and rationals are `BigInt` and
+# `Rational{BigInt}`, which the arithmetic calls directly (pl-arith.jl, pl-gmp.jl). The functions here are the emulation's
+# ALGORITHMS over those two types, under the C names, and nothing in the kernel calls them: they are the oracle of a LibBF
+# build's number layer (evidence/BFGMP1/table.md lists each function with its twin). An `mpz_t` is a `BigInt`; an `mpq_t`
+# is a `Rational{BigInt}` (a canonical pair), or the two `BigInt`s of an `mpq_canonicalize` call. A LibBF number's exponent
+# `expn` is the bit length of its magnitude (`_bf_expn`). An argument outside a function's domain (a zero denominator, a negative
+# exponent, a non-finite double) is a `DivideError`/`DomainError` here. The random functions take the
+# draw (`mt_rand_u32`, libbf's twister) as a function `rand_u32(state)::UInt32` and its `state`.
+
+"The exponent LibBF stores for `n`: the bit length of its magnitude (`typemin(Int)`, `BF_EXP_ZERO`, for zero)."
+function _bf_expn(n::BigInt)::Int
+    iszero(n) && return typemin(Int)
+    return Int(ndigits(n; base=2))
+end
+
+# PORT: bf_gmp.c mpz_gcd
+# DIVERGES: the `#else` arm (Euclid on `bf_rem`) is not written: `STEIN` is 1 in bf_gmp.c. The shifts `mul_2exp(a, -k)` that
+# make `a` and `b` odd are `>>`; `mpz_scan1(a, 0)` is `trailing_zeros`.
+"The greatest common divisor of two integers, never negative (bf_gmp.c `mpz_gcd`): Euclid steps while the bit lengths differ by more than 5, then Stein's binary gcd."
+function mpz_gcd(n1::BigInt, n2::BigInt)::BigInt
+    iszero(n1) && return abs(n2)
+    iszero(n2) && return abs(n1)
+    a = abs(n1)
+    b = abs(n2)
+    while abs(_bf_expn(a) - _bf_expn(b)) > 5               # a large difference between a and b
+        r = rem(a, b)                                       # mpz_tdiv_r: reduce somewhat with Euclid
+        iszero(r) && return b                               # a remainder of 0: the answer is b
+        a, b = b, r                                         # mpz_swap(a, b); mpz_swap(b, r)
+    end
+    als1 = trailing_zeros(a)                                # reduce a and b to odd
+    a >>= als1
+    bls1 = trailing_zeros(b)
+    b >>= bls1
+    k = min(als1, bls1)
+    r = BigInt(0)
+    while true                                              # now Stein; a and b are odd here
+        if _bf_expn(a) < 64 && _bf_expn(b) < 64             # both fit in 64 bits: the int64 gcd
+            r = BigInt(i64_gcd(Int64(a), Int64(b)))
+            break
+        end
+        r = a - b                                           # r is even, b odd
+        if iszero(r)
+            r = a                                           # a == b
+            break
+        elseif r < 0                                        # a < b
+            b = a
+            r = -r
+        end
+        a = r >> trailing_zeros(r)                          # |a - b|, made odd again
+    end
+    return r << k                                           # mpz_mul_2exp(r, r, k)
+end
+
+# PORT: bf_gmp.c mpz_lcm
+# DIVERGES: the quotient `n1*n2/gcd` takes the sign of the product (the gcd is never negative), so the result is negative
+# when exactly one argument is, as in bf_gmp.c. Both arguments zero: a `DivideError`.
+"The least common multiple as bf_gmp.c computes it: `n1*n2` divided exactly by their `mpz_gcd`."
+function mpz_lcm(n1::BigInt, n2::BigInt)::BigInt
+    prod = n1 * n2
+    g = mpz_gcd(n1, n2)
+    iszero(g) && throw(DivideError())
+    return div(prod, g)                                     # mpz_divexact
+end
+
+# PORT: bf_gmp.c mpz_pow_ui
+"`n` to the unsigned power `x` by repeated squaring (bf_gmp.c `mpz_pow_ui`); `0^0` is 1."
+function mpz_pow_ui(n::BigInt, x::UInt)::BigInt
+    N = copy(n)
+    r = BigInt(1)
+    while x != 0
+        if (x & 0x1) != 0
+            r *= N
+            x -= 0x1
+        end
+        x = x ÷ 0x2
+        N *= N
+    end
+    return r
+end
+
+# PORT: bf_gmp.c mpz_ui_pow_ui
+"`n` to the power `x`, both unsigned (bf_gmp.c `mpz_ui_pow_ui`): in 64-bit words until a product overflows, then in `BigInt`s from the state before that step."
+function mpz_ui_pow_ui(n::UInt64, x::UInt64)::BigInt
+    N = n
+    R = UInt64(1)
+    overflow = false
+    while x != 0
+        R1 = R
+        x1 = x
+        if (x & 0x1) != 0
+            R1, o = Base.Checked.mul_with_overflow(R, N)
+            if o
+                overflow = true
+                break
+            end
+            x1 -= 0x1
+        end
+        x1 = x1 ÷ 0x2
+        N1, o = Base.Checked.mul_with_overflow(N, N)
+        if o
+            overflow = true
+            break
+        end
+        x = x1
+        R = R1
+        N = N1
+    end
+    overflow || return BigInt(R)                            # mpz_set_ui64(r, R)
+    Nz = BigInt(N)
+    r = BigInt(R)
+    while x != 0
+        if (x & 0x1) != 0
+            r *= Nz
+            x -= 0x1
+        end
+        x = x ÷ 0x2
+        Nz *= Nz
+    end
+    return r
+end
+
+# PORT: bf_gmp.c mpz_powm
+# DIVERGES: a negative exponent is outside the domain: a `DomainError`. An exponent 0 answers 1 without
+# reducing it by `modulus`, as upstream (`mpz_set_ui(r, 1)` and no loop); a modulus 0 is a `DivideError` when the loop would run (exponent not 0).
+# `mpz_fdiv_r` is `mod` (the sign of the modulus).
+"`base` to the power `expo` modulo `modulus` (bf_gmp.c `mpz_powm`): the modulo is taken at every step to keep the operands small."
+function mpz_powm(base::BigInt, expo::BigInt, modulus::BigInt)::BigInt
+    expo < 0 && throw(DomainError(expo, "mpz_powm: negative exponent"))
+    iszero(modulus) && !iszero(expo) && throw(DivideError())   # the first `mpz_fdiv_r`
+    N = copy(base)
+    x = copy(expo)
+    r = BigInt(1)
+    while !iszero(x)
+        if isodd(x)                                         # mpz_scan1(x, 0) == 0
+            r = mod(r * N, modulus)                         # mpz_mul; mpz_fdiv_r
+            x -= 1                                          # mpz_sub_ui
+        end
+        x = x >> 1                                          # mpz_fdiv_q_ui(x, x, 2)
+        N = mod(N * N, modulus)
+    end
+    return r
+end
+
+# PORT: bf_gmp.c mpq_canonicalize
+# DIVERGES: the pair is passed and returned (no `mpq_t` that can hold a pair that is not in lowest terms). A zero
+# denominator is a `DivideError`.
+"The lowest terms of `num/den` with a positive denominator (bf_gmp.c `mpq_canonicalize`): both divided by their gcd, the sign moved to the numerator."
+function mpq_canonicalize(num::BigInt, den::BigInt)::Tuple{BigInt, BigInt}
+    iszero(den) && throw(DivideError())
+    g = mpz_gcd(num, den)
+    n = div(num, g)                                         # mpz_divexact
+    d = div(den, g)
+    if d < 0                                                # q[1].sign
+        n = -n
+        d = -d
+    end
+    return (n, d)
+end
+
+# PORT: bf_gmp.c mpq_set_d
+# DIVERGES: a NaN or an infinity (undefined in C: `frexp` leaves the exponent unspecified) is a `DomainError`.
+"The exact rational of the double `f` (bf_gmp.c `mpq_set_d`): the mantissa as a 53-bit integer, times a power of two, in lowest terms."
+function mpq_set_d(f::Float64)::Rational{BigInt}
+    isfinite(f) || throw(DomainError(f, "mpq_set_d: not a finite number"))
+    m, e = frexp(f)
+    man = Int64(ldexp(m, 53))                               # (int64_t)scalbn(m, 53)
+    e -= 53
+    num = BigInt(man)
+    den = BigInt(1)
+    if e > 0
+        num <<= e                                           # mul_2exp(mpq_numref(r), exp)
+    else
+        den <<= -e                                          # mul_2exp(mpq_denref(r), -exp)
+    end
+    n, d = mpq_canonicalize(num, den)
+    return Base.unsafe_rational(n, d)
+end
+
+"`cmp(q1, n/d)` by cross multiplication (the body `mpq_cmp` shares with `mpq_cmp_ui` and `mpq_cmp_si`): -1, 0 or 1."
+function _mpq_cmp_pair(q1::Rational{BigInt}, n::BigInt, d::BigInt)::Int
+    numa = numerator(q1) * d                                # mpz_mul(numa, q1.num, q2.den)
+    numb = n * denominator(q1)                              # mpz_mul(numb, q2.num, q1.den)
+    return cmp(numa, numb)                                  # mpz_cmp = bf_cmp
+end
+
+# PORT: bf_gmp.c mpq_cmp
+"Compare two rationals (bf_gmp.c `mpq_cmp`): -1, 0 or 1, by cross multiplication."
+function mpq_cmp(q1::Rational{BigInt}, q2::Rational{BigInt})::Int
+    return _mpq_cmp_pair(q1, numerator(q2), denominator(q2))
+end
+
+# PORT: bf_gmp.c mpq_cmp_ui
+# DIVERGES: `mpq_set_ui`'s `assert((int64_t)n >= 0)` (and the same for `d`) is an `ArgumentError`. A denominator `d` of 0
+# is not an error here either: the cross multiplication simply sees `n/0` as `n * den(q1)` against 0.
+"Compare `q1` with `n/d` (bf_gmp.c `mpq_cmp_ui`; `n` and `d` as unsigned long, each at most `typemax(Int64)`)."
+function mpq_cmp_ui(q1::Rational{BigInt}, n::UInt64, d::UInt64)::Int
+    (n <= typemax(Int64) && d <= typemax(Int64)) ||
+        throw(ArgumentError("mpq_set_ui: (int64_t)n >= 0 and (int64_t)d >= 0"))
+    return _mpq_cmp_pair(q1, BigInt(n), BigInt(d))
+end
+
+# PORT: bf_gmp.c mpq_cmp_si
+"Compare `q1` with `n/d` (bf_gmp.c `mpq_cmp_si`; `n` a signed long, `d` an unsigned long)."
+function mpq_cmp_si(q1::Rational{BigInt}, n::Int64, d::UInt64)::Int
+    return _mpq_cmp_pair(q1, BigInt(n), BigInt(d))
+end
+
+# PORT: bf_gmp.c mpq_cmp_z
+"Compare `q1` with the integer `z2` (bf_gmp.c `mpq_cmp_z`): `num(q1)` against `den(q1) * z2`."
+function mpq_cmp_z(q1::Rational{BigInt}, z2::BigInt)::Int
+    num = denominator(q1) * z2
+    return cmp(numerator(q1), num)
+end
+
+# PORT: bf_gmp.c mpq_addsub
+"`q1 + q2` (`add` true) or `q1 - q2` over the common denominator `den1 * den2`, in lowest terms (bf_gmp.c `mpq_addsub`)."
+function mpq_addsub(q1::Rational{BigInt}, q2::Rational{BigInt}, add::Bool)::Rational{BigInt}
+    den = denominator(q1) * denominator(q2)
+    numa = numerator(q1) * denominator(q2)
+    numb = numerator(q2) * denominator(q1)
+    num = add ? numa + numb : numa - numb
+    n, d = mpq_canonicalize(num, den)
+    return Base.unsafe_rational(n, d)
+end
+
+# PORT: bf_gmp.c mpq_add
+"`q1 + q2` (bf_gmp.c `mpq_add`)."
+function mpq_add(q1::Rational{BigInt}, q2::Rational{BigInt})::Rational{BigInt}
+    return mpq_addsub(q1, q2, true)
+end
+
+# PORT: bf_gmp.c mpq_sub
+"`q1 - q2` (bf_gmp.c `mpq_sub`)."
+function mpq_sub(q1::Rational{BigInt}, q2::Rational{BigInt})::Rational{BigInt}
+    return mpq_addsub(q1, q2, false)
+end
+
+# PORT: bf_gmp.c mpq_mul
+"`q1 * q2` (bf_gmp.c `mpq_mul`): the products of the numerators and of the denominators, in lowest terms."
+function mpq_mul(q1::Rational{BigInt}, q2::Rational{BigInt})::Rational{BigInt}
+    n, d = mpq_canonicalize(
+        numerator(q1) * numerator(q2), denominator(q1) * denominator(q2)
+    )
+    return Base.unsafe_rational(n, d)
+end
+
+# PORT: bf_gmp.c mpq_div
+# DIVERGES: a divisor `q2` of 0 makes the denominator 0: a `DivideError` (from `mpq_canonicalize`).
+"`q1 / q2` (bf_gmp.c `mpq_div`): `num1*den2` over `den1*num2`, in lowest terms (the sign of `num2` moves to the numerator)."
+function mpq_div(q1::Rational{BigInt}, q2::Rational{BigInt})::Rational{BigInt}
+    n, d = mpq_canonicalize(
+        numerator(q1) * denominator(q2), denominator(q1) * numerator(q2)
+    )
+    return Base.unsafe_rational(n, d)
+end
+
+# PORT: bf_gmp.c bf_is_exp_2
+# DIVERGES: upstream reads the limb layout (`len == 1` and one bit set in the single limb: LibBF drops the zero low limbs, so
+# that is a number whose only set bit is one); here the same test on the integer, zero and the sign aside.
+"Is `n` plus or minus a power of two (bf_gmp.c `bf_is_exp_2`, static)?"
+function bf_is_exp_2(n::BigInt)::Bool
+    return !iszero(n) && count_ones(abs(n)) == 1
+end
+
+# PORT: bf_gmp.c random_double
+"A double in `[0, 1]` from two 32-bit draws (bf_gmp.c `random_double`, static): the first draw is the HIGH half of a 64-bit integer, the quotient by `(double)0xffffffffffffffff` (which is 2^64) rounds to nearest."
+function random_double(
+    rand_u32::F, state::S
+)::Float64 where {F, S}
+    l = UInt64(rand_u32(state))                             # mt_rand_u32(state)
+    h = UInt64(rand_u32(state))
+    i = (l << 32) | h
+    return Float64(i) / Float64(typemax(UInt64))
+end
+
+# PORT: bf_gmp.c mpf_urandomb
+# DIVERGES: the `mpf_t` result is a `Float64` (`bf_set_float64`); `bits` is ignored, as upstream's own TBD says.
+"A random double in `[0, 1]` (bf_gmp.c `mpf_urandomb`): `random_double`, whatever `bits` asks for."
+function mpf_urandomb(
+    rand_u32::F, state::S, bits::UInt
+)::Float64 where {F, S}
+    return random_double(rand_u32, state)
+end
+
+# PORT: bf_gmp.c bf_import_dimension
+# DIVERGES: the two fields it fills in a `bf_t` are returned, `(expn, len)`: `expn` the bit length of the big-endian bytes
+# `data` (`BF_EXP_ZERO`, `typemin(Int)`, for none or all zero, with `len` 0), `len` the 64-bit limbs between the most
+# and the least significant set bit (LibBF stores no zero low limbs).
+"The exponent and the limb count of the number the big-endian `data` bytes spell (bf_gmp.c `bf_import_dimension`)."
+function bf_import_dimension(data::AbstractVector{UInt8})::Tuple{Int, Int}
+    lo = firstindex(data)
+    hi = lastindex(data)
+    while lo <= hi && data[lo] == 0                         # drop leading zeros
+        lo += 1
+    end
+    len = hi - lo + 1
+    len == 0 && return (typemin(Int), 0)
+    expn = len * 8 - leading_zeros(data[lo])                # __builtin_clz(i) - (sizeof(i)*8 - 8)
+    bits = expn
+    d = hi
+    while true
+        if data[d] != 0
+            bits -= trailing_zeros(data[d])                 # __builtin_ffs(*d) - 1
+            break
+        end
+        bits -= 8
+        d -= 1
+    end
+    return (expn, (bits + 63) ÷ 64)
+end
+
+# PORT: bf_gmp.c mpz_import
+# DIVERGES: the result is returned (upstream fills `ROP`); `COUNT` is `length(data)`. As upstream, only `SIZE == 1` is
+# implemented (`bf_not_implemented`: an error here), and `assert(NAILS==0 && ORDER==1)` is an `ArgumentError`; `ENDIAN` is not
+# read for one-byte words. The bytes are big-endian and the result never negative.
+"The non-negative integer the big-endian bytes `data` spell (bf_gmp.c `mpz_import`)."
+function mpz_import(
+    data::AbstractVector{UInt8}, order::Int, size::UInt, endian::Int, nails::UInt
+)::BigInt
+    size == 1 || error("bf_not_implemented: mpz_import for SIZE != 1")
+    (nails == 0 && order == 1) ||
+        throw(ArgumentError("mpz_import: NAILS == 0 && ORDER == 1"))
+    r = BigInt(0)
+    for b in data
+        r = (r << 8) | b
+    end
+    return r
+end
+
+# PORT: bf_gmp.c mpz_export
+# DIVERGES: the bytes are returned (upstream writes them to `ROP` and stores their number in `*COUNTP`: `length` of the
+# result). Zero exports no bytes; the magnitude is exported, never the sign; `ORDER`, `ENDIAN` and `NAILS` are not read (one
+# byte per word, most significant first). `SIZE != 1` is `bf_not_implemented`: an error here.
+"The big-endian bytes of the magnitude of `n`, `(bit length + 7) ÷ 8` of them (bf_gmp.c `mpz_export`)."
+function mpz_export(
+    n::BigInt, order::Int, size::UInt, endian::Int, nails::UInt
+)::Vector{UInt8}
+    size == 1 || error("bf_not_implemented: mpz_export for SIZE != 1")
+    iszero(n) && return UInt8[]
+    a = abs(n)
+    bytes = (_bf_expn(a) + 7) ÷ 8
+    out = Vector{UInt8}(undef, bytes)
+    for i in bytes:-1:1
+        out[i] = UInt8(a & 0xff)
+        a >>= 8
+    end
+    return out
+end
+
+# PORT: bf_gmp.c mpz_urandom_2exp
+# DIVERGES: the random bytes are returned as the integer (`mpz_import` of the buffer). `ASSUME(szbits > 0)` is an `ArgumentError`.
+# Ported as is: each 32-bit draw supplies THREE bytes (its shifts 24, 16 and 8; the low byte is never read), and the high
+# byte keeps `bits_in_high_byte - 1` bits when `szbits` is not a multiple of 8.
+"A random integer of `szbits` bits from the draws `rand_u32(state)` (bf_gmp.c `mpz_urandom_2exp`, static)."
+function mpz_urandom_2exp(
+    rand_u32::F, state::S, szbits::UInt
+)::BigInt where {F, S}
+    szbits > 0 || throw(ArgumentError("mpz_urandom_2exp: szbits > 0"))
+    szbytes = Int((szbits + 7) ÷ 8)
+    data = Vector{UInt8}(undef, szbytes)
+    byte = 0
+    rnd = UInt32(0)
+    for i in 1:szbytes
+        if byte == 0
+            rnd = rand_u32(state)                           # mt_rand_u32(state)
+            byte = 3
+        end
+        data[i] = UInt8((rnd >> (byte * 8)) & 0xff)
+        byte -= 1
+    end
+    bits_in_high_byte = Int(szbits % 8)
+    if bits_in_high_byte != 0
+        mask = (1 << (bits_in_high_byte - 1)) - 1
+        data[1] &= UInt8(mask)
+    end
+    return mpz_import(data, 1, UInt(1), 1, UInt(0))
 end

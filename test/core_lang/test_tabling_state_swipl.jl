@@ -381,3 +381,22 @@ _ts_overrun(ld, p) = LK.alloc_from_pool(ld, p, 1)
     @test @allocated(_ts_overrun(ld, full)) > 0
     LK.PL_clear_exception(ld)
 end
+
+# pl-error.c's typical errors that take no message: each raises its formal and returns false. The expected formals are
+# written from the C source (`ERR_INSTANTIATION`, `ERR_UNINSTANTIATION`, `ERR_RESOURCE` with `ATOM_memory`).
+@testset "pl-error.c: PL_instantiation_error, PL_uninstantiation_error, PL_no_memory" begin
+    gd = LK.PL_global_data{_TS}()
+    ld = LK.PL_local_data{_TS}(gd)
+    t = LK.new_term_ref(ld)
+    @test !LK.PL_instantiation_error(ld, t)
+    @test _ts_formal(ld) == "instantiation_error"
+    LK.PL_clear_exception(ld)
+    @test LK.PL_put_integer(ld, t, 42)
+    @test !LK.PL_uninstantiation_error(ld, t)
+    @test _ts_formal(ld) == "uninstantiation_error(42)"
+    LK.PL_clear_exception(ld)
+    @test !LK.PL_no_memory(ld)
+    @test _ts_formal(ld) == "resource_error(memory)"
+    LK.PL_clear_exception(ld)
+    @test _ts_formal(ld) == "none"
+end

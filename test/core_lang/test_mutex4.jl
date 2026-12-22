@@ -142,7 +142,8 @@ end
     @test [r.rank for r in regs] == collect(-1:-1:-9)
     # the stream type is registered at the first stream, after all of them
     LK.lookupBlob(
-        atoms, UInt8[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 16, LK.stream_blob
+        atoms, UInt8[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 16, LK.stream_blob,
+        LK.PL_local_data{_R}(gd)      # `acquire_stream_ref` reads the streams (`data`)
     )
     sreg = _reg(atoms, LK.stream_blob)
     @test sreg.rank < regs[end].rank

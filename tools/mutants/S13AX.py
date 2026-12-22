@@ -63,6 +63,6 @@ MUTANTS = [
          new="    prop === nothing && return FTRUE\n    is_system"),
     dict(id="S13AX-14 set_source_files: the predicate is not registered (KILL every row: kcall asserts the system predicate exists)",
          file=S, targets=TARGETS,
-         old="    PL_extension(\"\\$fixup_reconsult\", 1, pl_fixup_reconsult1_va, PL_FA_VARARGS),\n    PL_extension(\"\\$set_source_files\", 1, pl_set_source_files1_va, PL_FA_VARARGS)\n",
+         old="    PL_extension(\"\\$fixup_reconsult\", 1, pl_fixup_reconsult1_va, PL_FA_VARARGS),\n    PL_extension(\"\\$set_source_files\", 1, pl_set_source_files1_va, PL_FA_VARARGS),\n",
          new="    PL_extension(\"\\$fixup_reconsult\", 1, pl_fixup_reconsult1_va, PL_FA_VARARGS)\n"),
 ]

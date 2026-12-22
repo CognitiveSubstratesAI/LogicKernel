@@ -44,7 +44,7 @@ EXF = "test/core_lang/test_expr_functor.jl"
 BT = "test/core_lang/test_between_swipl.jl"
 FQ = "test/foreign/test_query.jl"
 BL = "test/core_lang/test_blob.jl"
-COMMON = [W, MC, SSU, EXF, BT, FQ, BL]
+COMMON = [W, MC, SSU, EXF, BT, FQ, BL, "test/core_lang/test_blobhooks_s13cq.jl"]
 TARGETS = COMMON                              # the baseline's targets (mutate_ci.py plan reads TARGETS): every file a mutant lists
 WAM = "src/pl-wam.jl"
 WRP = "src/pl-wrap.jl"
@@ -154,12 +154,12 @@ MUTANTS = [
          new='    "<closure> (" * _autoload_predicate_name(gd, c.def) * ")"'),
     dict(id="WRAP1-M16b writeAtom never takes the closure hook (a closure prints as an ordinary blob; KILL W: :254, :255, row t15)",
          file=WRT, targets=[W],
-         old="        wc = closure_of_word(options.gd, blob_handle(a))\n        if wc !== nothing\n",
-         new="        wc = closure_of_word(options.gd, blob_handle(a))\n        if false\n"),
-    dict(id="WRAP1-M16d writeAtom takes the closure hook for every blob (write_closure of `nothing`: KILL test_blob.jl: a stream, clause reference or mutex written)",
-         file=WRT, targets=[W, BL],
-         old="        wc = closure_of_word(options.gd, blob_handle(a))\n        if wc !== nothing\n",
-         new="        wc = closure_of_word(options.gd, blob_handle(a))\n        if true\n"),
+         old="        if hook isa typeof(write_closure)\n",
+         new="        if false\n"),
+    dict(id="WRAP1-M16d writeAtom takes the closure hook for every blob (write_closure of `nothing`: KILL the hookless blob row of test_blobhooks_s13cq.jl)",
+         file=WRT, targets=[W, BL, "test/core_lang/test_blobhooks_s13cq.jl"],
+         old="        if hook isa typeof(write_closure)\n",
+         new="        if true\n"),
     dict(id="WRAP1-M16c write_closure names the WRAPPED predicate, not the copy (EQUIVALENT: unify_closure copies name, arity, module of it)",
          file=WRP, targets=[W],
          equivalent="src/pl-wrap.jl:72-77 - `unify_closure` builds the copy `c.def` from `def.functor_name`, `def.arity`, `def.flags` and `def.module_`, which are everything `_autoload_predicate_name` reads, so `c.def` and `c.predicate` print alike",
@@ -231,8 +231,8 @@ MUTANTS = [
          new="            PL_put_atom(ld, nt, _atom_value(ld, codes[cw + 2]))\n"),
     dict(id="WRAP1-M19 '$wrapped_predicate'/2 succeeds for a predicate without wrapper (KILL W: t5 :223, `plain`)",
          file=WRP, targets=[W],
-         old="    return FFALSE\nend\n\n# PORT: pl-wrap.c wrapped_implementation as",
-         new="    return FTRUE\nend\n\n# PORT: pl-wrap.c wrapped_implementation as"),
+         old="    return FFALSE\nend\n\n# PORT: pl-wrap.c $wrapped_implementation as",
+         new="    return FTRUE\nend\n\n# PORT: pl-wrap.c $wrapped_implementation as"),
     # ── '$closure_predicate'/2 (pl-wrap.c closure_predicate) ──
     dict(id="WRAP1-M12 '$closure_predicate'/2 of a non-closure fails (KILL W: t7, named row t7)",
          file=WRP, targets=[W],

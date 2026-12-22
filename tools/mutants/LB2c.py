@@ -30,8 +30,10 @@ TARGETS = NS                                                # the baseline job's
 MUTANTS = [
     # ---- '$source_file'/2 and '$source_file_predicates'/2
     dict(id="LB2-1 $source_file_predicates walks the oldest predicate first", file=SF, targets=S,
-         old='''Iterators.reverse(sf.procedures)''',
-         new='''sf.procedures'''),
+         old='''            rc = true
+            for proc in Iterators.reverse(sf.procedures)''',
+         new='''            rc = true
+            for proc in sf.procedures'''),
     dict(id="LB2-2 $source_file looks an unqualified head up in user", file=SF, targets=S,
          old='''get_procedure_findhere(gd, ld, descr, MODULE_system(gd))''',
          new='''get_procedure_findhere(gd, ld, descr, MODULE_user(gd))'''),
@@ -67,7 +69,7 @@ MUTANTS = [
          equivalent="Ratified, audit D-0280 (3). src/pl-wam.jl:1166 — read, not run: discardForeignFrame calls `_fcall_ndet(func, ld, 0, context)` (pl-wam.c CALL_FCUTTED) as a statement and drops the returned foreign_t, so the FRG_CUTTED answer of any non-deterministic foreign predicate is never read; the dispatch (src/pl-ext.jl:990) has no other FRG_CUTTED caller."),
     # ---- '$source_file_property'/3, '$set_source_file'/3
     dict(id="LB2-10 reloading is true", file=SF, targets=S,
-         old='''PL_unify_bool(ld, A3, false)''',
+         old='''PL_unify_bool(ld, A3, sf === nothing ? false : sf.reload !== nothing)''',
          new='''PL_unify_bool(ld, A3, true)'''),
     dict(id="LB2-11 loaded of an unknown file succeeds", file=SF, targets=S,
          old='''rc = (sf === nothing || sf.ltime == 0.0) ? false : PL_unify_float(ld, A3, sf.ltime)''',
@@ -79,12 +81,18 @@ MUTANTS = [
          old='''sf.resource = v ''',
          new='''sf.resource = !v '''),
     dict(id="LB2-14 $source_file_property does not release its reference", file=SF, targets=S,
-         old='''    sf === nothing || releaseSourceFile(sf)''',
-         new='''    nothing'''),
+         old='''        rc = PL_domain_error(ld, "source_file_property", A2)
+    end
+    sf === nothing || releaseSourceFile(sf)''',
+         new='''        rc = PL_domain_error(ld, "source_file_property", A2)
+    end
+    nothing'''),
     dict(id="LB2-15 $set_source_file does not release its reference", file=SF, targets=S,
-         old='''        releaseSourceFile(sf)
+         old='''        end
+        releaseSourceFile(sf)
         return rc ? FTRUE : FFALSE''',
-         new='''        return rc ? FTRUE : FFALSE'''),
+         new='''        end
+        return rc ? FTRUE : FFALSE'''),
     # ---- '$start_consult'/2, '$end_consult'/1, '$fixup_reconsult'/1
     dict(id="LB2-16 $start_consult treats 0 as a time", file=SF, targets=S,
          old='''if i !== nothing && i == 0''',
@@ -322,8 +330,8 @@ MUTANTS = [
          new='''GP_QUALIFY | GP_NAMEARITY
         ); return FTRUE'''),
     dict(id="LB2-75 get_clause_attribute module is always user", file=PR, targets=N + T,
-         old='''PL_unify_atom(ld, value, gd.modules[clause.predicate.module_].atom)''',
-         new='''PL_unify_atom(ld, value, MODULE_user(gd).atom)'''),
+         old='''return PL_unify_atom(ld, value, gd.modules[def.module_].atom)''',
+         new='''return PL_unify_atom(ld, value, MODULE_user(gd).atom)'''),
     dict(id="LB2-76 get_clause_attribute refuses an erased reference", file=PR, targets=N + T,
          old='''rc == 0 && return FFALSE                                # !PL_get_clref(ref, &clause): the error is raised''',
          new='''rc != 1 && return FFALSE'''),

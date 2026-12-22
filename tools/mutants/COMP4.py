@@ -1,29 +1,19 @@
 # ORIGINAL: COMP4's mutant list (a tool of this repository; swipl-devel has no mutation battery).
 # tools/mutants/COMP4.py — the mutation battery of COMP4 (pl-comp.c: the break table: _lookup_break, matching_unify_break,
 # free_break_symbol, cleanupBreakPoints, setBreak, clearBreak, clearBreakPointsClause, replacedBreakUnlocked, replacedBreak,
-# `$break_at`/3, `$current_break`/2; and the `$vm_assert`/3 group: _vm_lookup_vmi, _vm_atomic, vm_compile_instruction, vm_compile,
-# pl_vm_assert3_va), run ONCE, in CI (.github/workflows/mutation.yml; locally: tools/mutate.sh run). Format: tools/mutate_drive.py's
+# `$break_at`/3, `$current_break`/2; the `$vm_assert`/3 group is tools/mutants/COMPV1.py's), run ONCE, in CI (.github/workflows/mutation.yml; locally: tools/mutate.sh run). Format: tools/mutate_drive.py's
 # (as COMP3B.py): `id`, `file`, `old` (must occur EXACTLY once), `new`, optional `equivalent` and `targets`.
-# Killed by test/core_lang/test_comp4_break_swipl.jl (testsets c01-c10) and test/core_lang/test_comp4_vmassert_swipl.jl (c01-c07),
+# Killed by test/core_lang/test_comp4_break_swipl.jl (testsets c01-c10) and test/core_lang/test_comp4_vmassert_swipl.jl,
 # named in each id's KILL. The `old` strings are written against the source as committed (COMP4a/COMP4c, `tools/warm.sh fmt` NOT run
 # on them): RE-FIT any that a later fmt rewraps.
 # TARGETS (D-0238): the two COMP4 files, plus test/core_lang/test_comp3_swipl.jl (it reads `PL_predicates_from_comp` for the
 # `redefine_system_predicate` and `$xr_member` rows, and `not_breakable`, which `setBreak` calls) and test/db/test_boot_image_swipl.jl
 # (it counts the foreign rows `PL_predicates_from_comp` registers: a deleted or renamed row of the table moves the count). Every
 # other test that was grepped for the new names (`$break_at`, `$current_break`, `$vm_assert`, setBreak, clearBreak, HAS_BREAKPOINTS,
-# vm_compile, _vm_lookup_vmi, `PL_predicates_from_comp`) is one of these four; the tests that name `assertDefinition!`,
+# `PL_predicates_from_comp`) is one of these four; the tests that name `assertDefinition!`,
 # `retractClauseDefinition!`, `clause_property`, vm_list reach the OLD code those two functions are, not a line a row below mutates.
 # EQUIVALENT rows (declared, each with its reason): COMP4-CB4, COMP4-CB5, COMP4-P4, COMP4-R2.
 # NOT LISTED (each with its reason; each is a GAP of the tests or a risk of a loop that never ends, for the test step to close, not a row to ship red):
-#   * `_vm_atomic`'s `DU_VALUE` arm (a number operand of `CA1_DATA`): no test row gives `h_atom(1)` or a number to a literal operand
-#     (the `h_float(f(1))` row fails the float kind with or without the arm).
-#   * `Output_a!(ci, VAROFFSET(vn))`: the variable rows compare layouts and the two counts, never the operand word.
-#   * the `CA1_CHP` exclusion from the `prolog_vars` raise (`(ak == CA1_VAR || ak == CA1_FVAR) && pv[] < vn`): no instruction of a test
-#     row has a `CA1_CHP` operand; `clause.prolog_vars` against `clause.variables` (the rows give both the same value).
-#   * the `CA1_INTEGER/JUMP`, `CA1_WORD`, `CA1_FLOAT/MPZ/MPQ/STRING` success arms, `CA1_FUNC`, `CA1_MODULE`, `CA1_AFUNC`, the
-#     `B_UNIFY_FC/VC`, `B_EQ_VC`, `B_NEQ_VC` arm: no test row asserts a clause with such an operand.
-#   * `clause.source_no`/`owner_no` copied from the replaced clause (the replacement row sets `line_no` only; a source number needs a
-#     registered source file) and `acquireSourceFileNo`.
 #   * `callEventHook(... PLEV_RETRACTNOBREAK ...)` in `clearBreakPointsClause` and its `delayEvents`/`sendDelayedEvents`: c06 has
 #     no listener (the event is swipl row b16 only; the call is not wired into `retract/1`).
 #   * `replacedBreakUnlocked`'s `bp.clause.codes === PC.codes` guard: the "another clause" row (cu pos 4) names a position no
@@ -233,95 +223,6 @@ MUTANTS = [
     dict(id="COMP4-G3 `$vm_assert`/3 is registered not transparent (KILL vmassert c01)", file=C,
          old='"\\$vm_assert", 3, pl_vm_assert3_va, PL_FA_TRANSPARENT | PL_FA_VARARGS',
          new='"\\$vm_assert", 3, pl_vm_assert3_va, PL_FA_VARARGS'),
-    # ── _vm_lookup_vmi, _vm_atomic ──
-    dict(id="COMP4-VL1 _vm_lookup_vmi answers the opcode one too high (KILL vmassert c01, c02)", file=C,
-         old="return (code(i - 1), info)",
-         new="return (code(i), info)"),
-    dict(id="COMP4-VL2 _vm_atomic finds no atom (KILL vmassert c02: h_atom(a))", file=C,
-         old="    (k == DU_WORD && isAtomW(w)) && return _atom_value(ld, w)\n",
-         new="    (k == DU_WORD && isAtomW(w)) && return nothing\n"),
-    # ── vm_compile_instruction ──
-    dict(id="COMP4-VI1 vm_compile_instruction accepts the wrong operand count (KILL vmassert c06)", file=C,
-         old="    if na[2] != nargs",
-         new="    if na[2] == nargs"),
-    dict(id="COMP4-VI2 vm_compile_instruction raises existence_error for a non-instruction (KILL vmassert c06)", file=C,
-         old="        return PL_error(ld, ERR_TYPE, mk_sym(T, :vmi), t)\n    end\n    found = _vm_lookup_vmi(na[1])",
-         new="        return PL_error(ld, ERR_EXISTENCE, mk_sym(T, :vmi), t)\n    end\n    found = _vm_lookup_vmi(na[1])"),
-    dict(id="COMP4-VI3 vm_compile_instruction raises type_error for an unknown instruction (KILL vmassert c06)", file=C,
-         old="        return PL_error(ld, ERR_EXISTENCE, mk_sym(T, :vmi), t)",
-         new="        return PL_error(ld, ERR_TYPE, mk_sym(T, :vmi), t)"),
-    dict(id="COMP4-VI4 vm_compile_instruction does not set UNIT_CLAUSE on I_EXITFACT (KILL vmassert c02)", file=C,
-         old="        ci.flags |= UNIT_CLAUSE                         # set(ci->clause, UNIT_CLAUSE)",
-         new="        nothing                                         # set(ci->clause, UNIT_CLAUSE)"),
-    dict(id="COMP4-VI5 vm_compile_instruction sets UNIT_CLAUSE on I_EXIT (KILL vmassert c02, c03)", file=C,
-         old="    if op == I_EXITFACT\n        ci.flags |= UNIT_CLAUSE",
-         new="    if op == I_EXIT\n        ci.flags |= UNIT_CLAUSE"),
-    dict(id="COMP4-VI6 vm_compile_instruction outputs no opcode (KILL vmassert c02, c03)", file=C,
-         old="    Output_0!(ci, op)\n    if op == I_EXITFACT",
-         new="    nothing\n    if op == I_EXITFACT"),
-    dict(id="COMP4-VI7 vm_compile_instruction fails with no error for an instruction without operands (KILL vmassert c03)", file=C,
-         old="    nargs == 0 && return true",
-         new="    nargs == 0 && return false"),
-    dict(id="COMP4-VI8 vm_compile_instruction does not raise pv for a CA1_VAR (KILL vmassert c04: h_var(3))", file=C,
-         old="(ak == CA1_VAR || ak == CA1_FVAR) && pv[] < vn",
-         new="ak == CA1_FVAR && pv[] < vn"),
-    dict(id="COMP4-VI9 vm_compile_instruction raises pv by nothing (KILL vmassert c04)", file=C,
-         old="                pv[] = vn\n",
-         new="                nothing\n"),
-    dict(id="COMP4-VI10 vm_compile_instruction does not raise the clause's variables (KILL vmassert c04)", file=C,
-         old="                ci.variables = vn\n",
-         new="                nothing\n"),
-    dict(id="COMP4-VI11 vm_compile_instruction counts var n as n variables (KILL vmassert c04: `var 3 requires 4 vars`)", file=C,
-         old="            vn += 1 ",
-         new="            vn += 0 "),
-    dict(id="COMP4-VI12 vm_compile_instruction takes no CA1_FVAR operand (KILL vmassert c04: h_firstvar(0))", file=C,
-         old="        if ak == CA1_VAR || ak == CA1_FVAR || ak == CA1_CHP\n",
-         new="        if ak == CA1_VAR || ak == CA1_CHP\n"),
-    dict(id="COMP4-VI13 vm_compile_instruction names the wrong type for a float operand (KILL vmassert c06)", file=C,
-         old="ERR_TYPE, mk_sym(T, :float), a)",
-         new="ERR_TYPE, mk_sym(T, :integer), a)"),
-    dict(id="COMP4-VI14 vm_compile_instruction takes no H_ATOM operand (KILL vmassert c02)", file=C,
-         old="            if op == H_ATOM || op == B_ATOM || op == L_ATOM\n",
-         new="            if op == B_ATOM || op == L_ATOM\n"),
-    dict(id="COMP4-VI15 vm_compile_instruction packs no atom word in an atom operand (KILL vmassert c02: the codes of the compiled fact)", file=C,
-         old="                w = kind(v) === SYM ? _atom_word!(gd.atoms, gd.atom_symbols, v) : word(0)\n",
-         new="                w = word(0)\n"),
-    dict(id="COMP4-VI16 vm_compile_instruction adds no procedure to the table (KILL vmassert c03: `length(cl.procedures) == 1`)", file=C,
-         old="            Output_a!(ci, addProcedure!(ci, proc))",
-         new="            Output_a!(ci, code(0))"),
-    dict(id="COMP4-VI17 vm_compile_instruction takes no CA1_LPROC operand (KILL vmassert c03: i_depart(cc/0))", file=C,
-         old="        elseif ak == CA1_PROC || ak == CA1_LPROC\n",
-         new="        elseif ak == CA1_PROC\n"),
-    # ── vm_compile ──
-    dict(id="COMP4-VC1 vm_compile names the wrong type for an improper list (KILL vmassert c06)", file=C,
-         old="PL_get_nil(ld, t) || return PL_error(ld, ERR_TYPE, mk_sym(T, :list), t)",
-         new="PL_get_nil(ld, t) || return PL_error(ld, ERR_TYPE, mk_sym(T, :lists), t)"),
-    dict(id="COMP4-VC2 vm_compile goes on after an instruction failed (KILL vmassert c06: nothing is asserted)", file=C,
-         old="        vm_compile_instruction(gd, ld, head, ci, pv) || return false\n",
-         new="        vm_compile_instruction(gd, ld, head, ci, pv) || nothing\n"),
-    # ── pl_vm_assert3_va ──
-    dict(id="COMP4-VA1 `$vm_assert` starts the variable count at 0 (KILL vmassert c04: variables of vmw/2 and vmf/1)", file=C,
-         old="    ci.variables = def.arity ",
-         new="    ci.variables = 0 "),
-    dict(id="COMP4-VA2 `$vm_assert` starts prolog_vars at 0 (KILL vmassert c02, c04)", file=C,
-         old="    pv = Ref(def.arity) ",
-         new="    pv = Ref(0) "),
-    dict(id="COMP4-VA3 `$vm_assert` does not copy the line of the replaced clause (KILL vmassert c05: line_no 42)", file=C,
-         old="        clause.line_no = orig.line_no\n",
-         new="        nothing\n"),
-    dict(id="COMP4-VA4 `$vm_assert` always appends (KILL vmassert c05: [x,q,z] against [x,z,q])", file=C,
-         old="assertDefinition!(gd, ld, def, clause, where_)",
-         new="assertDefinition!(gd, ld, def, clause, CL_END)"),
-    dict(id="COMP4-VA5 `$vm_assert` does not retract the replaced clause (KILL vmassert c05: generation_erased, the live chain)", file=C,
-         old="    if where_ isa ClauseRef{T}                          # where != CL_END\n",
-         new="    if false                                            # where != CL_END\n"),
-    dict(id="COMP4-VA6 `$vm_assert` never takes the first argument for a clause reference (KILL vmassert c05)", file=C,
-         old="    got = false\n    if PL_is_dbref(gd, ld, A1)\n",
-         new="    got = false\n    if false\n"),
-    dict(id="COMP4-VA7 `$vm_assert` finds no place of the replaced clause in the chain (KILL vmassert c05)", file=C,
-         old="                    where_ = cr\n",
-         new="                    where_ = CL_END\n"),
-    dict(id="COMP4-VA8 `$vm_assert` picks the first clause that is NOT the replaced one (KILL vmassert c05)", file=C,
-         old="                if cr.clause === orig\n",
-         new="                if cr.clause !== orig\n"),
+    # The rows of vm_compile_instruction, vm_compile and pl_vm_assert3_va (VL, VI, VC, VA) named the definitions COMPV1's replaced
+    # (evidence/S13BP/handoff.md): tools/mutants/COMPV1.py is the list of that group and carries this step's test file as a target.
 ]

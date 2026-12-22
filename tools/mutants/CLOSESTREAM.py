@@ -74,8 +74,8 @@ MUTANTS = [
     # ── the stream put back ──
     dict(id="CS-13 restoreStandardStream: the standard input put back is not static (KILL white-box isSinput(fresh))",
          file=F, targets=TS,
-         old="        _std_stream(_std_io(Base.stdin, 0), SIO_STDIO | SIO_LBUF | SIO_INPUT | SIO_NOFEOF)\n    elseif i == SNO_USER_OUTPUT",
-         new="        _std_stream(_std_io(Base.stdin, 0), SIO_LBUF | SIO_INPUT | SIO_NOFEOF)\n    elseif i == SNO_USER_OUTPUT"),
+         old="            ld, _std_io(Base.stdin, 0), SIO_STDIO | SIO_LBUF | SIO_INPUT | SIO_NOFEOF\n        )\n    elseif i == SNO_USER_OUTPUT",
+         new="            ld, _std_io(Base.stdin, 0), SIO_LBUF | SIO_INPUT | SIO_NOFEOF\n        )\n    elseif i == SNO_USER_OUTPUT"),
     # ── no other stream carries SIO_STATIC (audit D-0436: the flag test stands in for upstream's address test only then) ──
     dict(id="CS-14 Sopen_file: an input file stream is static, so a Sinput (KILL cs01, cs02, cs05, the no-other-static testset)",
          file="src/os/pl-stream.jl", targets=TS,

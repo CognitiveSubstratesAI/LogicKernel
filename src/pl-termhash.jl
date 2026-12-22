@@ -17,7 +17,7 @@
 # DIVERGES (file-wide):
 #   1. ATOMIC DATA is swipl's: an atom contributes its name's 32-bit MurmurHash (term_hash) or its length, name bytes
 #      and type name (variant digests); a number or string contributes its bytes as swipl lays them out (an integer
-#      from PLMINTAGGEDINT to PLMAXTAGGEDINT as one int64, any other integer and a rational as GMP words, a float as
+#      from TH_MININLINEINT to TH_MAXINLINEINT as one int64, any other integer and a rational as GMP words, a float as
 #      its double, a string as Latin-1 or, when a code exceeds 0xff, UTF-8 in term_hash and UCS-4 in a variant digest),
 #      so the VALUES equal swipl's (the pins of test/core_lang/test_term_hash_pred_swipl.jl). The terms whose bytes the
 #      term interface does not give keep the term TYPE's own keys (src/term_interface.jl): a BLOB atom contributes
@@ -28,6 +28,16 @@
 #      does, that identical grounded values have the same `gnd_key`. The variant hash of a trie blob is identity-based in the
 #      kernel; lazy monotonic body re-run counts can differ from swipl 10.1.20 (kernel 22, swipl 30 in FIND/fn04 of
 #      test/core_lang/test_tabling_tb7rows_swipl.jl: a named consequence of this divergence, audit D-0894).
+#   1b. POINTER INTEGERS (TAG1, docs/tag1_design.md Q1(a), deferred). Upstream's `number_hash_data` and term_hash take `isTaggedInt(w)` and
+#      hash `valInt(w)` (pl-termhash.c af9e2e7e:138-139, 221-224), so a pointer integer hashes as the plain integer of its value; no kernel
+#      term is a pointer integer, so the value path is the same function. DIVERGES (named): the hashes
+#      stay those of the pin 10.1.20 while the cells have the layout of af9e2e7e (8 mask bits), until the pin moves. The variant digest
+#      of a variable hashes the word `(i << 7) | 1 << 5`, the marked cell of 10.1.20's layout, and an integer is hashed as an int64 in
+#      10.1.20's inline range, +-2^56 (`TH_MININLINEINT`, `TH_MAXINLINEINT`): both are written as literals here because they no longer
+#      follow from the cell constants. af9e2e7e hashes the number `i` alone (`HASH_VAR`) and numbers by value (7ee122f5): the pin move
+#      ports that. evidence/TAG1M/termhash_pins.tsv has the rows that differ.
+#      The state (`state.vars`, the bytes) is the call's own: a second thread computing a digest has
+#      its own, and the numbers `i` are the call's counter, not a cell that GC could move.
 #   2. HEADS. A compound whose first child is not a symbol has the functor `$expr/n` (Q2,
 #      src/pl-ressymbol.jl), every child an argument: term_hash hashes its name as 0, and
 #      variant_sha1 writes `C` and the child count where upstream writes `T`, name and arity (see
@@ -311,9 +321,15 @@ function _gnd_big_data(p, nk::NumKind)::Tuple{Char, Vector{UInt8}}
     return ('I', _words_bytes(_mpz_words(bigint_value(p))))
 end
 
+# DIVERGES: 10.1.20's `isInlineInt` range (7 mask bits), a literal until the pin moves (file header 1b).
+"The smallest integer term_hash and the variant digest hash as an int64."
+const TH_MININLINEINT = -(Int64(1) << 56)
+"The largest integer term_hash and the variant digest hash as an int64."
+const TH_MAXINLINEINT = (Int64(1) << 56) - 1
+
 """
-The tag and bytes swipl hashes for the grounded value `p`: `i` and the int64 for an integer from `PLMINTAGGEDINT`
-to `PLMAXTAGGEDINT`, `I` and GMP words for any other integer and for a rational, `F` and the double, `S` and the
+The tag and bytes swipl hashes for the grounded value `p`: `i` and the int64 for an integer from `TH_MININLINEINT`
+to `TH_MAXINLINEINT`, `I` and GMP words for any other integer and for a rational, `F` and the double, `S` and the
 string's data — the variant form (`_string_data`) when `variant`, else term_hash's (`_string_hash_bytes`). `nothing`
 for a value of kind NUM_OTHER (the term type's `gnd_key` stands for it).
 """
@@ -322,7 +338,7 @@ function _gnd_data(p, variant::Bool)::Union{Nothing, Tuple{Char, Vector{UInt8}}}
     if nk === NUM_INTEGER
         if integer_is_int64(p)
             v = int64_value(p)
-            if PLMINTAGGEDINT <= v <= PLMAXTAGGEDINT
+            if TH_MININLINEINT <= v <= TH_MAXINLINEINT
                 b = UInt8[]
                 _push_le!(b, reinterpret(UInt64, v), 8)
                 return ('i', b)
@@ -366,7 +382,7 @@ function primitiveHashValue(term, hval::UInt32)::Union{Nothing, UInt32}
     elseif nk === NUM_INTEGER || nk === NUM_RATIONAL
         if nk === NUM_INTEGER && integer_is_int64(term)
             v = int64_value(term)
-            if PLMINTAGGEDINT <= v <= PLMAXTAGGEDINT
+            if TH_MININLINEINT <= v <= TH_MAXINLINEINT
                 return MurmurHashAligned2((reinterpret(UInt64, v),), 8, hval)
             end
         end
@@ -918,6 +934,26 @@ sha1_state(algorithm::hash_algo) = sha1_state(
     Ref(0), algorithm, sha1_ctx(), hash_state(), Dict{UInt64, Int}(), zeros(UInt8, 8)
 )
 
+# PORT: pl-termhash.c push_var
+# DIVERGES: `vars` is a `Dict` of the variables the walk numbered (see `sha1_state`), not a stack of the cells it overwrote: pushing the
+# cell `p` is recording its number, the one `var_count` gave it (the caller counts first, as upstream's `var_count++`), so the walk can
+# tell a variable it met from a new one and nothing needs restoring; a `Dict` holds any number of entries, so the answer is true
+# (upstream false: `E_RESOURCE`).
+"Record the variable `p` as numbered by the walk (pl-termhash.c `push_var`): true."
+function push_var(p, state::sha1_state)::Bool
+    state.vars[var_key(p)] = state.var_count[] - 1       # pushSegStack(&state->vars, p, Word)
+    return true
+end
+
+# PORT: pl-termhash.c push_attvar
+# DIVERGES: upstream pushes the attributed variable's cell and the cell its value points to (to restore both); here the registrations
+# have exported the argument first (file-wide 3 above): an attributed variable is a plain variable, so the one record `push_var`
+# makes is all there is.
+"Record the attributed variable `p` as numbered by the walk (pl-termhash.c `push_attvar`): true."
+function push_attvar(p, state::sha1_state)::Bool
+    return push_var(p, state)                           # pushSegStack(vars, p) && pushSegStack(vars, w)
+end
+
 # PORT: pl-termhash.c HASH
 "Add the first `l` bytes of `p` to the digest the walk computes (pl-termhash.c `HASH`)."
 function HASH!(state::sha1_state, p::AbstractVector{UInt8}, l::Int)::Nothing
@@ -970,7 +1006,7 @@ function variant_sha1_walk!(agenda::ac_term_agenda{T}, state::sha1_state)::Nothi
                 state.var_count[] += 1
             end
             _HASH_char!(state, 'V')
-            _HASH_word!(state, (UInt64(i) << LMASK_BITS) | TAG_VAR | MARK_MASK)
+            _HASH_word!(state, (UInt64(i) << 7) | (UInt64(1) << 5))
         elseif k === SYM
             _HASH_char!(state, 'A')
             bytes, tname = _atom_payload(p)

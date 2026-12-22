@@ -113,8 +113,8 @@ MUTANTS = [
          new="    if true\n        n = Ref(0)\n"),
     dict(id="SFILT2-C6 a stream starts with file number 0, not none (KILL p07)",
          file=S, targets=TARGETS,
-         old="        -1, nothing, nothing, Int32(0), nothing, nothing, nothing, -1, nothing, 0\n    )\n",
-         new="        -1, nothing, nothing, Int32(0), nothing, nothing, nothing, 0, nothing, 0\n    )\n"),
+         old="        -1, nothing, nothing, Int32(0), nothing, nothing, nothing, -1, nothing, 0,\n",
+         new="        -1, nothing, nothing, Int32(0), nothing, nothing, nothing, 0, nothing, 0,\n"),
     # (b) ENC_WCHAR: put_code and Sgetcode are the stream2-C ports (STREAM2.py STR2C-8 .. STR2C-15 carry the rows); test_stream_wchar_swipl.jl runs them too.
     # ── (c) Sset_exception (pl-stream.jl core, pl-file.jl wrapper and reportStreamError) ──
     dict(id="SFILT2-X1 Sset_exception keeps SIO_WARN when it sets SIO_FERR (KILL e01)",

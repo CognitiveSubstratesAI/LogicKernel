@@ -5,10 +5,10 @@
 #     are compared. EVERY expected value is swipl's own answer (the driver runs live). `@FILE@` in a goal is the program's path
 #     (the source file's name in both systems), so the two systems ask about the same file;
 #   * WHITE-BOX: what swipl cannot be asked — the module
-#     list of a source file, the refusal of a reconsult (LB6), and system mode (H5: `access_level`, the P_LOCKED / HIDE_CHILDS
+#     list of a source file, the start and end of a reconsult by `'$start_consult'`/`'$end_consult'`, and system mode (H5: `access_level`, the P_LOCKED / HIDE_CHILDS
 #     bits of a predicate defined in system mode, `isStaticSystemProcedure`).
 # NOT HERE: `nth_clause/3` and `'$get_clause_attribute'/3` rows (test/db/test_nth_clause_swipl.jl), the module sites
-# (`exportProcedureSource`, `setMetapredicateSource`: after MOD4, loader_boot.md §3.4 L3/L4), a reconsult (LB6).
+# (`exportProcedureSource`, `setMetapredicateSource`: after MOD4, loader_boot.md §3.4 L3/L4), a reconsult (test/files/test_reload_swipl.jl).
 using Test, LogicKernel
 
 const LK = LogicKernel
@@ -156,7 +156,7 @@ const _CASES = [
         "g10",
         "'\$set_source_file'('@FILE@', resource, on), '\$source_file_property'('@FILE@', resource, V), '\$set_source_file'('@FILE@', resource, off), R = V"
     ),
-    # ---- '$start_consult'/2, '$end_consult'/1, '$fixup_reconsult'/1 (each row its own file: a reconsult is LB6's)
+    # ---- '$start_consult'/2, '$end_consult'/1, '$fixup_reconsult'/1 (each row its own file: a reconsult is test_reload_swipl.jl's)
     (
         "c01",
         "'\$start_consult'('/no/such/a', 0), '\$source_file_property'('/no/such/a', load_count, V), R = V"
@@ -256,6 +256,42 @@ const _CASES = [
     (
         "a17",
         "assertz(a17p(1)), '\$start_aux'('/no/such/a17', _), '\$end_aux'('/no/such/a17', user:a17p/1), retract(a17p(1)), '\$set_predicate_attribute'(a17p(_), dynamic, false), '\$start_aux'('/no/such/a17', C), '\$end_aux'('/no/such/a17', C), R = C"
+    ),
+    # ---- '$clause_from_source'/4 (MISC2, pl-srcfile.c:1820): the clauses on the last line at or before Line (the program: foo(1) is line 2, foo(2) 3, bar(1) 4, baz 5)
+    ("q01", "'\$clause_from_source'('@FILE@', '@FILE@', 3, L), length(L, N), R = N"),
+    (
+        "q02",
+        "'\$clause_from_source'('@FILE@', '@FILE@', 4, [C]), '\$get_clause_attribute'(C, line_count, N), R = N"
+    ),
+    (
+        "q03",
+        "'\$clause_from_source'('@FILE@', '@FILE@', 3, [C]), '\$get_clause_attribute'(C, line_count, N), R = N"
+    ),
+    ("q04", "( '\$clause_from_source'('@FILE@', '@FILE@', 1, L) -> R = L ; R = fails )"),
+    (
+        "q05",
+        "( '\$clause_from_source'('/no/such/q05', '/no/such/q05', 3, L) -> R = L ; R = fails )"
+    ),
+    (
+        "q06",
+        "( '\$clause_from_source'('@FILE@', '/no/such/q06', 3, L) -> R = L ; R = fails )"
+    ),
+    (
+        "q07",
+        "'\$start_consult'('/no/such/q07', 0), ( '\$clause_from_source'('@FILE@', '/no/such/q07', 3, L) -> R = L ; R = fails )"
+    ),
+    ("q08", "ex('\$clause_from_source'(_, '@FILE@', 3, _), R)"),
+    ("q09", "ex('\$clause_from_source'('@FILE@', 1, 3, _), R)"),
+    ("q10", "ex('\$clause_from_source'('@FILE@', '@FILE@', foo, _), R)"),
+    ("q11", "ex('\$clause_from_source'('@FILE@', '@FILE@', _, _), R)"),
+    (
+        "q12",
+        "( '\$clause_from_source'('@FILE@', '@FILE@', 3, [_, _]) -> R = yes ; R = no )"
+    ),
+    ("q13", "( '\$clause_from_source'('@FILE@', '@FILE@', 3, foo) -> R = yes ; R = no )"),
+    (
+        "q14",
+        "'\$clause_from_source'('@FILE@', '@FILE@', 3, [C]), clause(H, _, C), functor(H, N, A), R = N/A"
     ),
     # l01: source_location/2 inside the directive at the program's end: the file and the 1-based line (pl-file.c:5805)
     ("l01", "sloc(F, L), ( F == '@FILE@' -> R = L-same ; R = L-F )"),

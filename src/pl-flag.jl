@@ -11,12 +11,57 @@
 # NOT PORTED: `initFlags` and `cleanupFlags` (the table is made empty by the database's constructor, src/pl-setup.jl, and
 # dies with it), `freeFlagSymbol` and `freeFlagValue` (`PL_unregister_atom` of an atom value: the kernel has no atom GC);
 # `current_flag/1` is ported below (`pl_current_flag`, a `FRG` entry of pl-ext.c:173, registered in `foreigns` of src/pl-ext.jl).
+# `freeFlagSymbol` (the table's `free_symbol` hook) is written (TAIL5) as a function `cleanupFlags` calls on every entry.
 # DIVERGES (file-wide): the `PL_LOCK(L_FLAG)` pairs are left out (the kernel runs one thread); no `PL_register_atom`
-# (no atom GC).
+# (no atom GC): `freeFlagValue` is therefore empty, and `set_flag/2` does not call it.
 # Source at af9e2e7e (swipl 10.1.21 development) differs in two places, neither ported: `lookupFlag` also makes a
 # functor key permanent (`else if ( isFunctor(key) ) permanentFunctor((functor_t)key)`: the kernel has no functor GC),
 # and `set_flag/2` raises `int_range_error(value, ATOM_int64_t, false)` for a big integer where the pin raises
 # `representation_error(int64_t)`.
+
+# PORT: pl-flag.c freeFlagSymbol
+# DIVERGES: the flag table is a `Dict` (`gd.flags_table`, src/pl-global.jl), which has no `free_symbol` slot: upstream installs this
+# function after `newHTableWP(FLAGHASHSIZE)` (`GD->flags.table->free_symbol = freeFlagSymbol`, in `initFlags`) and `destroyHTableWP` calls it;
+# the Julia `Table` (src/os/pl-table.jl `newHTable`) fixes a hook when it is made, and the flag table is not one, so `cleanupFlags` calls
+# it on every entry itself (as `cleanupSourceFiles!` does `freeSymbolSourceFile`). The key (`name`) is unused upstream too; the value is
+# the `flag` itself (`val2ptr(value)`); `freeHeap(f, sizeof(*f))` is left out (the GC owns the record).
+"The `free_symbol` hook of the flag table: give back what the flag `f` holds (pl-flag.c); the record itself is the GC's."
+function freeFlagSymbol(name::word, f::flag{T})::Nothing where {T}
+    freeFlagValue(f)                                    # freeFlagValue(f); freeHeap(f, sizeof(*f)) is the GC's
+    return nothing
+end
+
+# PORT: pl-flag.c initFlags
+# DIVERGES: the table is made by the database's constructor (`flags_table`, src/pl-setup.jl: `newHTableWP(FLAGHASHSIZE)`, with no
+# `free_symbol` hook: `freeFlagValue` is called by `cleanupFlags` itself); the function leaves it empty.
+"Make the flag table empty, as `initFlags` leaves it (pl-flag.c)."
+function initFlags(gd::PL_global_data{T})::Nothing where {T}
+    empty!(gd.flags_table)                              # GD->flags.table = newHTableWP(FLAGHASHSIZE)
+    empty!(gd.flags_order)                              # (the order of its keys, src/pl-global.jl)
+    return nothing
+end
+
+# PORT: pl-flag.c cleanupFlags
+# DIVERGES: the table object stays (the field is `const`), and is emptied: `destroyHTableWP` runs `free_symbol` (`freeFlagSymbol`)
+# on every flag, here `freeFlagSymbol` is called on every flag and then the `empty!`; upstream's NULL table is an empty one.
+"Free the flag table: every flag's value is freed and the table is empty (pl-flag.c)."
+function cleanupFlags(gd::PL_global_data{T})::Nothing where {T}
+    for (k, f) in gd.flags_table                        # destroyHTableWP(t): free_symbol on every entry
+        freeFlagSymbol(k, f)
+    end
+    empty!(gd.flags_table)                              # GD->flags.table = NULL
+    empty!(gd.flags_order)                              # (the order of its keys)
+    return nothing
+end
+
+# PORT: pl-flag.c freeFlagValue
+# DIVERGES: `PL_unregister_atom(f->value.a)` is left out of the `FLG_ATOM` arm: the kernel has no atom GC, so an atom has no
+# reference count to give back (`PL_unregister_atom` is the named refusal of the atom GC family, src/pl-fli.jl).
+"Give back what the value of the flag `f` holds (pl-flag.c): nothing, an atom's reference count being the atom GC's."
+function freeFlagValue(f::flag{T})::Nothing where {T}
+    # if ( f->type == FLG_ATOM ) PL_unregister_atom(f->value.a): nothing to give back (see above)
+    return nothing
+end
 
 # PORT: pl-flag.c lookupFlag as lookupFlagEntry
 # DIVERGES: the database is the argument (`GD->flags.table`); named apart from pl-prologflag.c's `lookupFlag`
@@ -90,8 +135,8 @@ end
 # PORT: pl-flag.c set_flag as _set_flag_number
 # DIVERGES: the `else if ( PL_get_number(value, &n) )` and the `type_error:` arms of upstream's `set_flag`, over the pooled number
 # `n` of the caller. The kernel's `V_INTEGER` holds every `Int64` (src/pl-gmp.jl) where the C `V_INTEGER` is the tagged range
-# (`PLMINTAGGEDINT..PLMAXTAGGEDINT`, +-2^56), the rest being `V_MPZ`: an `Int64` outside the tagged range takes the `V_MPZ` arm
-# (`representation_error(int64_t)`, the pin's answer at 2^56, -2^56-1 and the `Int64` limits).
+# (`PLMINTAGGEDINT..PLMAXTAGGEDINT`, +-2^55, 8 mask bits), the rest being `V_MPZ`: an `Int64` outside the tagged range takes the `V_MPZ` arm
+# (`representation_error(int64_t)`, the answer at 2^55, -2^55-1 and the `Int64` limits).
 "The number and error arms of `set_flag/2` on the flag `f` and the pooled number `n` (pl-flag.c)."
 function _set_flag_number(
     ld::PL_local_data{T}, f::flag{T}, value::term_t, n::number

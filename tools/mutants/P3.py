@@ -210,11 +210,11 @@ MUTANTS = [
         ld.alerted &
         (
             ALERT_SIGNAL | ALERT_PROFILE | ALERT_DEPTHLIMIT | ALERT_INFERENCELIMIT |
-            ALERT_UNDO
+            ALERT_UNDO | ALERT_COVERAGE
         )
     ) != 0 &&
         @goto depart_alerted''',
-         new='''    (ld.alerted & ALERT_UNDO) != 0 &&
+         new='''    (ld.alerted & (ALERT_UNDO | ALERT_COVERAGE)) != 0 &&
         @goto depart_alerted'''),
     dict(id="P3-37 the reached depth is never recorded (KILL dl03, dl04, dl10)", file=W, targets=TV,
          old='''    if da_depth > ld.depth_info_reached

@@ -47,7 +47,11 @@
 # NOT EMITTED, so not declared: H_SMALLINTW/B_SMALLINTW/L_SMALLINTW/A_INTEGERW (only where a code word is
 # narrower than a word, `CODES_PER_WORD > 1`: on 64-bit swipl every tagged integer is a SMALLINT,
 # probed in 10.1.16); `I_USERCALL0` (its work is `I_CALL1`'s
-# here). `I_CUT` is declared and compiled (a clause-level `!`, user
+# here). `H_PTRINT`, `B_PTRINT`, `T_PTRINT` and `T_TRY_PTRINT` (pl-vmi.c af9e2e7e:487-494, 973-974, 6847-6856: each builds
+# `consPtrInt((uint64_t)*PC++)`) are NOT DECLARED either (TAG1, docs/tag1_design.md Q1(a), deferred): no kernel term is a pointer integer, so
+# the compiler (pl-comp.jl `_gnd_code`) and the trie compiler never emit them and the table has no row to run. A second thread executing a
+# clause and GC meet no such operand: the code array holds none, and `consPtrInt` of an operand is a word of no stack.
+# `I_CUT` is declared and compiled (a clause-level `!`, user
 # 2026-10-05) and, since V6a, executed.
 #
 # NOT RUN, and no label in the run loop (VMIPLAN1, swipl-devel 18168e629eab): `I_NOP` is declared and the

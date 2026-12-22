@@ -122,7 +122,7 @@ function _r1_frame(kind, functor, bf)
     cs = LK.cterm_state{_R1}(rd, 0, 0, 0, 0)
     return LK.pframe{_R1}(
         nothing, 0, 0, cs, LK.op_entry{_R1}(), 1200, 0, kind, LK.AF_OPERAND, LK.REDUCE_LEFT,
-        0, functor, 3, 0, 0, 0, bf, 7, 8, "", 0, 0
+        0, functor, 3, 0, 0, nothing, 0, 0, 0, 0, bf, 7, 8, "", 0, 0, 0, 0, 0
     )
 end
 

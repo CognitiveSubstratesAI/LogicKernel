@@ -17,10 +17,13 @@
 #
 # Since R2 LB2b: the file-name functions at the end of the file (`canonicaliseFileName`, `AbsoluteFile`, `PL_cwd`, `ChDir`, …).
 # Since R2 TOP1b: the terminal mode a stream records (`TTY_COOKED`, `TTY_RAW`, `TTY_SAVE`, `Sttymode`, `Sset_ttymode`); the kernel
-# has no ttys, so only the `SIO_RAW` flag moves (`PushTty`/`PopTty` stay out, see src/pl-read.jl's note).
+# keeps the mode as the `SIO_RAW` flag; since S13EI `PushTty`/`PopTty` set the terminal's settings when the stream has a descriptor.
 # Since W12-TMPFILES: the temporary-file registry at the end of the file (`TemporaryFile`, `DeleteTemporaryFile`, `RemoveTemporaryFiles`).
-# Unwritten: the rest of pl-os.c (the signals), the Windows and HAVE_TIMES branches, the
-# `mitigate_spectre` flag's `clock_jitter` (the flag table, F1).
+# Since INIT16: `setRandom` and `_PL_Random` (the generator over `srandom`/`random`); the table of canonical directories is the one above (`initExpand!` fills it,
+# `cleanupExpand!` frees it), and `cleanupOs` takes the local data.
+# Since INIT17: the terminal functions (`GetTtyState`, `SetTtyState`, `adopt_ctty`, `save_ctty`, `close_ctty`, `restore_ctty`; end of file).
+# Since INIT12: `clock_jitter`, `Getenv`, `okToExec`, `Which`, `findExecutable`, `initOs` and
+# their neighbours (end of file). Left out here: the rest of pl-os.c (the signals), the Windows and HAVE_TIMES branches.
 
 # ORIGINAL (Y1): the C library the clocks and the environment call (glibc's soname), as `LIBM` is libm's.
 "The C library the OS layer calls (glibc's soname)."
@@ -55,7 +58,7 @@ end
 # PORT: pl-os.c CpuTime
 # DIVERGES: the `CLOCK_PROCESS_CPUTIME_ID` branch only (the `times()` and wall-clock branches are for
 # platforms without it); the user and system time are one (the clock's: `which` is not read), as
-# upstream's. NOT PORTED: `clock_jitter` (the `mitigate_spectre` flag).
+# upstream's. `clock_jitter` (the `mitigate_spectre` flag) is a separate function below, left out of this clock.
 """
     CpuTime(which) -> Float64
 
@@ -68,7 +71,7 @@ function CpuTime(which::Int)::Float64
 end
 
 # PORT: pl-os.c WallTime
-# DIVERGES: NOT PORTED: `clock_jitter` (the `mitigate_spectre` flag).
+# DIVERGES: `clock_jitter` (the `mitigate_spectre` flag) is a separate function below, left out of this clock.
 "The seconds since the Epoch, to the nanosecond (`clock_gettime(CLOCK_REALTIME)`, pl-os.c)."
 function WallTime()::Float64
     t = _clock_gettime(CLOCK_REALTIME)
@@ -118,6 +121,67 @@ function Unsetenv(ld::PL_local_data{T}, name::String)::Bool where {T}
         )
     end
     return true
+end
+
+# ORIGINAL (LOCGAP1): upstream's `char **environ`, a NULL-terminated array of "name=value" strings: a vector whose entries
+# end at the first `nothing`, as `growEnviron` and `setEntry` (the branch without `setenv` and `putenv`) read and write it.
+"The environment array of the non-`setenv` branch of pl-os.c: strings up to the first `nothing`."
+const EnvironArray = Vector{Union{Nothing, String}}
+
+# ORIGINAL (LOCGAP1): the two statics of `growEnviron` (`filled`, `size`), owned by the caller: `size` is -1 until the first
+# grow and after a reset; module-level mutable state is not allowed (tools/lint_globals.jl).
+"The state of `growEnviron`: the number of entries (`filled`) and the allocated size (`size`, -1: not yet grown)."
+mutable struct EnvironGrowState
+    filled::Int
+    size::Int
+    EnvironGrowState() = new(0, -1)
+end
+
+# PORT: pl-os.c growEnviron
+# DIVERGES: the array is a `Vector` and its "memory" a fresh vector of `size` slots (`PL_malloc`, `PL_realloc`): a result that
+# is not `e` stands for a moved base pointer; the statics are the argument `st`; `ROUND` is pl-incl.h's. The branch exists
+# upstream for systems with neither `setenv` nor `putenv` (pl-os.c:2584-2711); no code of the kernel calls it (the kernel's
+# `Setenv` is the `setenv(3)` branch).
+"""
+    growEnviron(st, e, amount) -> EnvironArray
+
+Grow the environment array `e` by `amount` entries and return the (possibly moved) array; `amount` 0 resets `st` after a dump
+(pl-os.c).
+"""
+function growEnviron(st::EnvironGrowState, e::EnvironArray, amount::Int)::EnvironArray
+    if amount == 0                                      # reset after a dump
+        st.size = -1
+        return e
+    end
+
+    if st.size < 0
+        n = something(findfirst(isnothing, e), length(e) + 1) - 1   # for(e1=e, filled=0; *e1; e1++, filled++)
+        st.filled = n
+        st.size = (st.filled + 10 + amount + 31) & ~31  # ROUND(filled+10+amount, 32)
+        env = EnvironArray(nothing, st.size)            # PL_malloc(size * sizeof(char *))
+        env[1:n] = e[1:n]
+        st.filled += amount
+        return env
+    end
+
+    st.filled += amount
+    if st.filled + 1 > st.size
+        n = something(findfirst(isnothing, e), length(e) + 1) - 1
+        st.size += 32
+        env = EnvironArray(nothing, st.size)            # PL_realloc(e, size * sizeof(char *))
+        env[1:n] = e[1:n]
+        return env
+    end
+
+    return e
+end
+
+# PORT: pl-os.c setEntry
+# DIVERGES: the entry is slot `i` of the array `e` (upstream: the pointer `char **e` to it); no `PL_malloc_atomic`.
+"Make slot `i` of the environment array `e` the string `name=value` (pl-os.c)."
+function setEntry(e::EnvironArray, i::Int, name::String, value::String)::Nothing
+    e[i] = name * "=" * value
+    return nothing
 end
 
 # PORT: pl-os.c Pause
@@ -204,9 +268,53 @@ OsPath(p::String)::String = p
 "Is `p` an absolute file name: it starts with `/` or is an IRI (pl-os.c)."
 IsAbsolutePath(p::String)::Bool = startswith(p, '/') || file_name_is_iri(p) != 0
 
+# PORT: pl-os.c isNetBIOSChar
+# DIVERGES: returns a `Bool` (upstream an `int`); `c` is a byte value, 0 is the NUL that ends a C string. Upstream compiles it under
+# `O_NETBIOS` (Windows `//host` names) only; its one caller is `skipNetBIOSName`, below (UNAS1), and nothing else calls either here.
+"Is the byte `c` allowed in a NetBIOS name: not NUL and none of `\\ / * ? < > | .` (pl-os.c)."
+function isNetBIOSChar(c::Int)::Bool
+    return c != 0 && !(
+        c == Int('\\') || c == Int('/') || c == Int('*') || c == Int('?') ||
+        c == Int('<') || c == Int('>') || c == Int('|') || c == Int('.')
+    )
+end
+
+# PORT: pl-os.c isDriveRelativePath
+# DIVERGES: `IS_DIR_SEPARATOR` is the Unix `/` (upstream also takes `\\` under `O_XOS`); the name is a `String`, whose first byte
+# upstream reads as `p[0]` (NUL, no separator, for the empty name).
+"Does `p` start with a directory separator without being absolute: a name `/...` on a system with drive letters (pl-os.c)."
+isDriveRelativePath(p::String)::Bool = startswith(p, '/') && !IsAbsolutePath(p)
+
 # ORIGINAL (LB2b): the byte at 0-based offset `i` of the padded buffer `b`, NUL outside it — what the C code reads
 # through `in[1]`, `out[-1]` and `strlen`'s terminator.
 _cfn_at(b::Vector{UInt8}, i::Int)::UInt8 = (i >= 0 && i < length(b)) ? b[i + 1] : 0x00
+
+# PORT: pl-os.c skipNetBIOSName
+# (swipl-devel 18168e629eab, src/os/pl-os.c:1272-1286)
+# DIVERGES: the name is a `String` and the result the 0-based offset of the `/` that ends the NetBIOS name (upstream: the pointer to
+# it, so `&s[i]`; the pointer difference to `s` is `i`), or `nothing` for NULL. The bytes are read through `_cfn_at`: NUL outside the
+# string, as `s[i]` reads a C string's terminator. Upstream compiles it under `O_NETBIOS` (src/config/wincfg.h:81, Windows only):
+# nothing in the kernel calls it (`canonicaliseFileName` has no `O_NETBIOS` branch), so it is tested on its own, on Linux, as pure
+# string logic.
+"""
+    skipNetBIOSName(s) -> Union{Nothing, Int}
+
+If `s` starts with `//` and a NetBIOS name (1 to 16 characters that `isNetBIOSChar` allows) and a `/`, the offset of that `/`; else `nothing` (pl-os.c).
+"""
+function skipNetBIOSName(s::String)::Union{Nothing, Int}
+    b = Vector{UInt8}(codeunits(s))
+    slash = UInt8('/')
+    if _cfn_at(b, 0) == slash && _cfn_at(b, 1) == slash && isNetBIOSChar(Int(_cfn_at(b, 2)))
+        i = 3
+        while i < 2 + 16 && isNetBIOSChar(Int(_cfn_at(b, i)))
+            i += 1
+        end
+        i > 2 + 16 && return nothing
+        _cfn_at(b, i) == slash && return i
+    end
+
+    return nothing
+end
 
 # PORT: pl-os.c canonicaliseFileName
 # DIVERGES: takes and returns a `String` (upstream edits `path` in place; `buflen` only matters for drives).
@@ -439,7 +547,7 @@ function verify_entry(gd::PL_global_data, d::canonical_dir)::Bool
         if d.inode == id[2] && d.device == id[1]
             return true
         end
-        d.inode = id[2]                                         # inode/device changed
+        d.inode = id[2]                                         # inode/device altered
         d.device = id[1]
         return true
     end
@@ -883,6 +991,66 @@ function Sset_ttymode(s::IOSTREAM, mode::Int)::Nothing
     return nothing
 end
 
+# PORT: pl-os.c Sread_terminal
+# DIVERGES: the read function of the terminal streams, called by `S_read` on none yet (`ResetTty` does not install it: the
+# standard streams run over Julia's IO and carry no installed function set): the stream `s` is what upstream's `handle`
+# identifies (`Sinput->handle == handle` is `isSinput(s)`), the original read `GD->os.org_terminal.read` is the stream's own
+# function set (`S_read_wrapped`), the output stream tested for a tty and flushed is `user_output` (`Soutput` and
+# `Suser_output` are one object upstream), `LD->read_source` is saved and restored as a copy. `Sset_exception` has no code
+# yet (`IOSTREAM` has no pending exception): when `PL_dispatch` fails the exception stays pending in the engine and the
+# read returns -1; the no-hook `PL_dispatch` (src/pl-fli.jl) never fails.
+"""
+    Sread_terminal(gd, ld, s, mem, from, size) -> Int
+
+Read at most `size` bytes of the terminal stream `s` into `mem` at `from`: prompt first when `s` is the standard input
+(pl-os.c), dispatch events, read through the stream's own function set, map end-of-file and a final newline on the prompt
+state. The count, 0 at end of file, -1 on error.
+"""
+function Sread_terminal(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, s::IOSTREAM, mem::Vector{UInt8}, from::Int,
+    size::Int
+)::Int where {T}
+    rs = ld.read_source
+    oldpos = rs.position
+    oldsrc = source_location{T}(                        # source_location oldsrc = LD->read_source
+        rs.file,
+        IOPOS(
+            oldpos.byteno, oldpos.charno, oldpos.lineno, oldpos.linepos, oldpos.esc_state
+        )
+    )
+    uo = Suser_output(ld)
+
+    if isSinput(s)                                      # Sinput->handle == handle
+        if ld.prompt_next && (s.flags & SIO_RAW) == 0 && (s.flags & SIO_ISATTY) != 0
+            PL_write_prompt(gd, ld, true)
+        elseif uo !== nothing && (uo.flags & SIO_ISATTY) != 0
+            Sflush(uo)
+        end
+
+        if !PL_dispatch(s, PL_DISPATCH_WAIT)
+            ld.read_source = oldsrc                     # (Sset_exception(Sinput, PL_exception(0)): see above)
+            return -1
+        end
+        rc = S_read_wrapped(s, mem, from, size)         # (*GD->os.org_terminal.read)(handle, buf, size)
+
+        if rc == 0                                      # end-of-file
+            ui = Suser_input(ld)
+            if s === ui
+                Sclearerr(ui)
+                ld.prompt_next = true
+            end
+        elseif rc > 0 && mem[from + rc - 1] == UInt8('\n')
+            ld.prompt_next = true
+        end
+
+        ld.read_source = oldsrc
+    else
+        rc = S_read_wrapped(s, mem, from, size)
+    end
+
+    return rc
+end
+
 # ── the temporary-file registry (pl-os.c: TemporaryFile, DeleteTemporaryFile, RemoveTemporaryFiles), W12-TMPFILES ──
 # Ported here (each has its own PORT marker below): TemporaryFile, tmp_dir, verify_tmp_dir, free_tmp_name, DeleteTemporaryFile, RemoveTemporaryFiles
 # (swipl-devel 18168e62, src/os/pl-os.c:585-846; the pin). Callers: tmp_file/2 and `$tmp_file_stream`/4 (src/os/pl-files.jl),
@@ -978,6 +1146,15 @@ end
 "Remove the file `name` of the registry (pl-os.c)."
 free_tmp_name(name::String)::Bool = RemoveFile(name) == 0
 
+# PORT: pl-os.c free_tmp_symbol
+# DIVERGES: the registry (`gd.os_tmp_files`) is a set of names: no `tmp_kind` value is kept, so none is passed on (upstream's
+# `free_tmp_name(atom, kind)` removes a directory with `rmdir()` for `TMP_DIRECTORY`; `TemporaryDirectory` is unwritten).
+"The destructor of an entry of the registry of temporary files: remove the file (pl-os.c)."
+function free_tmp_symbol(name::String)::Nothing
+    free_tmp_name(name)
+    return nothing
+end
+
 # PORT: pl-os.c DeleteTemporaryFile
 # DIVERGES: `name` is the atom's text; the database is an argument.
 "Delete `name` if it is a temporary file of the registry and forget it; false if it is none or the deletion failed (pl-os.c)."
@@ -997,6 +1174,48 @@ function RemoveTemporaryFiles(gd::PL_global_data)::Nothing
         free_tmp_name(name)
     end
     return nothing
+end
+
+# ----- INIT12: the rest of the leaf functions of pl-os.c: OS errors, the clock jitter, the CPU count and the memory, the program search,
+# `initOs` and `cleanupOs` (swipl-devel 18168e629eab, src/os/pl-os.c) -----
+
+# PORT: pl-os.c clock_jitter
+# (src/os/pl-os.c:224-240, the O_MITIGATE_SPECTRE branch: pl-incl.h:204 defines it)
+# DIVERGES: the local data is an argument (upstream's `GET_LD`). `CpuTime` and `WallTime` (above) do not call it yet: their callers have
+# no local data to hand.
+"""
+    clock_jitter(ld, t) -> Float64
+
+`t` seconds cut to 20 microseconds (`modf(t*50000, &i)`, `i/50000`) when the flag `mitigate_spectre` is on, else `t` (pl-os.c).
+"""
+function clock_jitter(ld::PL_local_data, t::Float64)::Float64
+    if truePrologFlag(ld, PLFLAG_MITIGATE_SPECTRE)
+        i = trunc(t * 50000.0)                  # modf(t*50000.0, &i): the integral part, toward zero
+        t = i / 50000.0
+    end
+    return t
+end
+
+# PORT: pl-os.c matchName
+# DIVERGES: returns the value as a `String` (upstream a pointer into `e`), or `nothing` for NULL; upstream compiles it in the
+# no-`putenv` branch (an own `environ` array), which this port does not use: `Setenv` calls `setenv(3)`.
+"""
+    matchName(e, name) -> Union{Nothing, String}
+
+`e` is an environment entry `NAME=value` (or just `NAME`): the text after the `=` (empty when `e` ends after the name) if its name is
+exactly `name`, else `nothing` (pl-os.c).
+"""
+function matchName(e::String, name::String)::Union{Nothing, String}
+    eb = codeunits(e)
+    nb = codeunits(name)
+    i = 1
+    while i <= length(nb) && i <= length(eb) && eb[i] == nb[i]
+        i += 1
+    end
+    i <= length(nb) && return nothing                       # *name != EOS
+    i > length(eb) && return ""                             # *e == EOS: the pointer at the terminator
+    eb[i] == UInt8('=') || return nothing
+    return String(eb[(i + 1):end])
 end
 
 # ── LEFTROWS7: the features, memory and error-text rows of pl-os.c ───────────────────────────────────────────────────────────
@@ -1035,3 +1254,520 @@ UsedMemory()::Int = 0
 # `Int`, which is what swipl 10.1.20 gives on Linux with the default limit.
 "The memory still free (pl-os.c); -1, unlimited."
 FreeMemory()::Int = -1
+
+# PORT: pl-os.c ResetStdin
+# DIVERGES: the process's `Sinput` is not kept apart from `user_input` by the kernel (a host rebinds the slot), so the typed-ahead text is dropped from
+# `user_input` only where it is a terminal (`SIO_ISATTY`): a stream of a host or a test that holds the text to be read is left alone.
+# `GD->os.org_terminal = *Sinput->functions` (the terminal read function `Sread_terminal` wraps) is not made: the kernel keeps no such function table.
+"Drop the text typed ahead on the terminal: empty the buffer of `user_input` when it is a terminal (pl-os.c)."
+function ResetStdin(ld::PL_local_data)::Nothing
+    s = Suser_input(ld)
+    if s !== nothing && (s.flags & SIO_ISATTY) != 0
+        s.bufp = s.limitp = s.buffer                    # Sinput->limitp = Sinput->bufp = Sinput->buffer
+    end
+    return nothing
+end
+
+# PORT: pl-os.c ResetTty
+# DIVERGES: see `ResetStdin`; the swap of the standard streams' function table to `GD->os.iofunctions` (`Sread_terminal`) is not made.
+"Prepare the terminal for a read of the user: drop typed-ahead input and ask for the prompt (pl-os.c)."
+function ResetTty(ld::PL_local_data)::Nothing
+    ResetStdin(ld)
+    ld.prompt_next = true                               # LD->prompt.next = true
+    return nothing
+end
+
+# PORT: pl-os.c Getenv
+# (src/os/pl-os.c:2519-2528)
+# DIVERGES: the value is the answer (`nothing` for NULL); `len` is the size of the caller's buffer: a value of `len` bytes or more does not fit.
+"The value of the environment variable `name` if it is set and shorter than `len` bytes (default `PATH_MAX`), else `nothing` (pl-os.c)."
+function Getenv(name::String, len::Int=PATH_MAX)::Union{Nothing, String}
+    v = getenv3(name)
+    v === nothing && return nothing
+    return ncodeunits(v) < len ? v : nothing        # l != (size_t)-1 && l < len
+end
+
+# ORIGINAL (INIT12): pl-os.c:135 `#define DEFAULT_PATH "/bin:/usr/bin"` and the `PATHSEP` of the Unix branch (pl-os.c:3181).
+"The search path `Which` uses where `PATH` is not set (pl-os.c `DEFAULT_PATH`)."
+const DEFAULT_PATH = "/bin:/usr/bin"
+"The separator of the elements of `PATH` (pl-os.c `PATHSEP`, Unix)."
+const PATHSEP = ':'
+
+# PORT: pl-os.c okToExec
+# (src/os/pl-os.c:3180-3191, the branch without EXEC_EXTENSIONS)
+# DIVERGES: the answer is the name or `nothing` (NULL).
+"`s` if it is a regular file that can be executed (`stat` and `access(s, X_OK)`), else `nothing` (pl-os.c)."
+function okToExec(s::String)::Union{Nothing, String}
+    st = statfunc(s)
+    if !(st isa Int) && isfile(st) && AccessFile(s, ACCESS_EXECUTE)
+        return s
+    end
+    return nothing
+end
+
+# PORT: pl-os.c Which
+# (src/os/pl-os.c:3195-3258, the Unix branch)
+# DIVERGES: the answer is the full name or `nothing` (NULL) (upstream copies it into `fullname`); the element too long to take the program
+# (`dir/program` of `PATH_MAX` bytes or more) is skipped, as upstream's `continue`.
+"""
+    Which(program) -> Union{Nothing, String}
+
+The executable `program`: itself where it holds a `/` or starts with `.` or is absolute, else the first directory of `\$PATH`
+(`DEFAULT_PATH` without it) that holds it; an empty element of `PATH` stands for `program` in the working directory (pl-os.c).
+"""
+function Which(program::String)::Union{Nothing, String}
+    if IsAbsolutePath(program) || startswith(program, '.') || occursin('/', program)
+        return okToExec(program)
+    end
+    path = getenv3("PATH")
+    path === nothing && (path = DEFAULT_PATH)
+    pb = codeunits(path)
+    n = length(pb)
+    i = 1
+    while i <= n
+        if pb[i] == UInt8(PATHSEP)
+            e = okToExec(program)
+            e === nothing || return e
+            i += 1                              # path++
+        else
+            j = i
+            while j <= n && pb[j] != UInt8(PATHSEP)
+                j += 1
+            end
+            dir = String(pb[i:(j - 1)])
+            i = j <= n ? j + 1 : j              # skip ':'
+            ncodeunits(dir) + ncodeunits(program) + 2 > PATH_MAX && continue
+            e = okToExec(OsPath(string(dir, "/", program)))
+            e === nothing || return e
+        end
+    end
+    return nothing
+end
+
+# PORT: pl-os.c findExecutable
+# (src/os/pl-os.c:3104-3153, the non-Windows branch; `__unix__` handles an `#!` script)
+# DIVERGES: the answer is the name (upstream copies it into `buffer`); the caller's `av0` may be `nothing` (NULL). Where `Which` finds the
+# file and it begins with `#!`, the answer is the interpreter's name (the first word after the `#!`), as upstream's.
+"""
+    findExecutable(av0) -> Union{Nothing, String}
+
+The executable `av0` names: through `Which`, and the interpreter if the file is a `#!` script; `av0` itself where the search finds
+nothing; `nothing` for no name or one `PrologPath` refuses (pl-os.c).
+"""
+function findExecutable(av0::Union{Nothing, String})::Union{Nothing, String}
+    av0 === nothing && return nothing
+    buf = PrologPath(av0)
+    buf === nothing && return nothing
+    file = Which(buf)
+    if file !== nothing
+        data = try
+            open(io -> read(io, PATH_MAX - 1), file, "r")      # open(file, O_RDONLY); read(fd, buf, sizeof(buf)-1)
+        catch e
+            e isa Union{Base.IOError, SystemError} || rethrow()
+            return file                                        # if ( (fd = open(...)) < 0 )
+        end
+        nd = length(data)
+        if nd > 0 && data[1] == UInt8('#') && length(data) > 1 && data[2] == UInt8('!')
+            k = 3
+            while k <= nd && data[k] != 0x00 && data[k] < 0x80 && isBlank(Int(data[k]))
+                k += 1                                         # while(*s && isBlank(*s)) s++
+            end
+            q = k
+            while q <= nd && data[q] != 0x00 && !(data[q] < 0x80 && isBlank(Int(data[q])))
+                q += 1                                         # for(q=s; *q && !isBlank(*q); q++)
+            end
+            return String(data[k:(q - 1)])
+        end
+    end
+    return file === nothing ? buf : file
+end
+
+# PORT: pl-os.c initEnviron
+# (src/os/pl-os.c:2640-2644, the HAVE_PUTENV or HAVE_SETENV branch: the body is empty)
+"Prepare the environment functions: nothing, `setenv(3)` is used (pl-os.c)."
+initEnviron()::Nothing = nothing
+
+# PORT: pl-os.c clean_tmp_dir
+# (src/os/pl-os.c:652-662)
+# DIVERGES: the cache of the atom and text of the flag `tmp_dir` it frees does not exist (see `tmp_dir`).
+"Free the cached name of the temporary directory: none is kept (pl-os.c)."
+clean_tmp_dir()::Nothing = nothing
+
+# PORT: pl-os.c initOs
+# (src/os/pl-os.c:155-174, the non-Windows branch)
+# DIVERGES: the database and the local data are arguments (upstream's `GD` and `GET_LD`).
+"Initialise the OS layer: forget the cached directory and mark the file names case sensitive and case preserving (pl-os.c)."
+function initOs(gd::PL_global_data{T}, ld::PL_local_data{T})::Bool where {T}
+    initExpand!(gd)
+    initEnviron()
+    setPrologFlagMask!(ld, PLFLAG_FILE_CASE)
+    setPrologFlagMask!(ld, PLFLAG_FILE_CASE_PRESERVING)
+    return true
+end
+
+# PORT: pl-os.c cleanupOs
+# (src/os/pl-os.c:177-181)
+# DIVERGES: the local data is the argument (upstream's `GET_LD`); its database's table is freed by `cleanupExpand!`, a local data without a
+# database has no table to free, and `PL_changed_cwd` is `cleanupExpand`'s second half.
+"Clean up the OS layer: `cleanupExpand` and `clean_tmp_dir` (pl-os.c)."
+function cleanupOs(ld::PL_local_data)::Nothing
+    gd = ld.GD
+    gd === nothing || cleanupExpand!(gd)
+    PL_changed_cwd(ld)
+    clean_tmp_dir()
+    return nothing
+end
+
+# ----- INIT16: the generator `_PL_Random` draws from (swipl-devel 18168e629eab, src/os/pl-os.c:500-590) -----
+
+# PORT: pl-os.c setRandom
+# (src/os/pl-os.c:522-546, the HAVE_GETTIMEOFDAY and HAVE_SRANDOM branch)
+# DIVERGES: the seed is a `UInt32` or `nothing` (NULL); `PL_thread_self()` is 1 (one thread: the main thread, as src/pl-init.jl's `Thread: 1`); the
+# `__WINDOWS__` and the `time()` seeds are the branches of other platforms.
+"""
+    setRandom(seedp) -> Nothing
+
+Seed the C library's generator with `seedp` (`nothing`: `tv_sec + tv_usec` of the time of day) plus the thread's number, 1 (`srandom`, pl-os.c).
+"""
+function setRandom(seedp::Union{Nothing, UInt32})::Nothing
+    if seedp !== nothing
+        seed = seedp
+    else
+        tp = Libc.TimeVal()                     # gettimeofday(&tp, NULL)
+        seed = (Int64(tp.sec) + Int64(tp.usec)) % UInt32    # (unsigned int)(tp.tv_sec + tp.tv_usec)
+    end
+    seed += UInt32(1)                           # seed += PL_thread_self()
+    ccall((:srandom, LIBC), Cvoid, (Cuint,), seed)
+    return nothing
+end
+
+# ORIGINAL (INIT16): `random()` of the C library, a number from 0 to 2^31 - 1: the one call `_PL_Random` makes four times.
+"The next number of the C library's `random()` generator."
+_c_random()::Int = Int(ccall((:random, LIBC), Clong, ()))
+
+# PORT: pl-os.c _PL_Random
+# (src/os/pl-os.c:554-577, the HAVE_RANDOM branch)
+# DIVERGES: the database is an argument and holds the flag (`gd.os_rand_initialised`, upstream's `LD->os.rand_initialised`).
+"""
+    _PL_Random(gd) -> UInt64
+
+A random number of 64 bits from four draws of `random()`, shifted 0, 15, 30 and 45 bits and combined with xor; the generator is seeded by `setRandom(nothing)` at
+the first call (pl-os.c).
+"""
+function _PL_Random(gd::PL_global_data)::UInt64
+    if !gd.os_rand_initialised
+        setRandom(nothing)
+        gd.os_rand_initialised = true
+    end
+    l = UInt64(_c_random())
+    l ⊻= UInt64(_c_random()) << 15
+    l ⊻= UInt64(_c_random()) << 30
+    l ⊻= UInt64(_c_random()) << 45
+    return l
+end
+
+# ----- INIT17: the terminal functions of pl-os.c (swipl-devel 18168e629eab, src/os/pl-os.c:2106-2380 and 2750-2890) -----
+# DIVERGES (all of them): the kernel's streams are Julia IO with no descriptor (`Sfileno`), so the functions that read `Sfileno(Suser_input|output|error)` take the
+# descriptors as arguments; `struct termios` is the record `Termios` of Linux (glibc, 60 bytes); the three globals of pl-file.c `ttytab`, `ttymodified`, `ttyfileno`
+# and `SetTtyState`'s `static bool MTOK_warned` are the record `TtyGlobals` an argument. Linux values stand for the C macros (`TCSANOW`, `TIOCSCTTY`, ...).
+
+# ORIGINAL (INIT17): Linux's values of the macros the terminal functions use (<termios.h>, <fcntl.h>, <asm-generic/ioctls.h>, <errno.h>).
+"`ISIG` in `c_lflag` (Linux, octal 0000001): the terminal's signal characters."
+const ISIG = UInt32(0x00000001)
+"The index of `VTIME` in `c_cc` (Linux)."
+const VTIME = 5
+"The index of `VMIN` in `c_cc` (Linux)."
+const VMIN = 6
+"`TCSANOW` (Linux)."
+const TCSANOW = Cint(0)
+"`TIOCSCTTY` (Linux)."
+const TIOCSCTTY = Culong(0x540E)
+"`F_GETFD` (Linux)."
+const F_GETFD = Cint(1)
+"`F_SETFD` (Linux)."
+const F_SETFD = Cint(2)
+"`F_DUPFD_CLOEXEC` (Linux)."
+const F_DUPFD_CLOEXEC = Cint(1030)
+"`FD_CLOEXEC` (Linux)."
+const FD_CLOEXEC = Cint(1)
+"`O_RDWR` (Linux)."
+const O_RDWR = Cint(2)
+"`O_NOCTTY` (Linux)."
+const O_NOCTTY = Cint(0x100)
+"`O_CLOEXEC` (Linux)."
+const O_CLOEXEC = Cint(0x80000)
+"`EIO` (Linux)."
+const EIO = 5
+"`ENXIO` (Linux)."
+const ENXIO = 6
+"`ENOTTY` (Linux)."
+const ENOTTY = 25
+
+# ORIGINAL (INIT17): one `ccall` for each C function of the terminal group; each answers what the C answers, the errno being `Libc.errno()` after it.
+"`isatty(fd)`."
+_c_isatty(fd::Integer)::Bool = ccall((:isatty, LIBC), Cint, (Cint,), fd) == 1
+"`tcgetsid(fd)`: the session of the terminal, -1 on error."
+_c_tcgetsid(fd::Integer)::Int = Int(ccall((:tcgetsid, LIBC), Cint, (Cint,), fd))
+"`getsid(pid)`."
+_c_getsid(pid::Integer)::Int = Int(ccall((:getsid, LIBC), Cint, (Cint,), pid))
+"`setsid()`: the new session, -1 on error."
+_c_setsid()::Int = Int(ccall((:setsid, LIBC), Cint, ()))
+"`ioctl(fd, req, arg)` with an integer argument."
+_c_ioctl(fd::Integer, req::Culong, arg::Integer)::Int =
+    Int(ccall((:ioctl, LIBC), Cint, (Cint, Culong, Cint...), fd, req, arg))
+"`fcntl(fd, cmd, arg)`."
+_c_fcntl(fd::Integer, cmd::Cint, arg::Integer)::Int =
+    Int(ccall((:fcntl, LIBC), Cint, (Cint, Cint, Cint...), fd, cmd, arg))
+"`tcgetattr(fd, tio)`: 0 on success."
+_c_tcgetattr(fd::Integer, tio::Base.RefValue{Termios})::Int =
+    Int(ccall((:tcgetattr, LIBC), Cint, (Cint, Ref{Termios}), fd, tio))
+"`tcsetattr(fd, TCSANOW, tio)`: 0 on success."
+_c_tcsetattr(fd::Integer, tio::Base.RefValue{Termios})::Int =
+    Int(ccall((:tcsetattr, LIBC), Cint, (Cint, Cint, Ref{Termios}), fd, TCSANOW, tio))
+"`cfmakeraw(tio)`: the settings in `tio` made raw."
+_c_cfmakeraw(tio::Base.RefValue{Termios})::Nothing =
+    ccall((:cfmakeraw, LIBC), Cvoid, (Ref{Termios},), tio)
+"`ttyname_r(fd, buf, size)`: 0 on success."
+_c_ttyname_r(fd::Integer, buf::Vector{UInt8})::Int =
+    Int(ccall((:ttyname_r, LIBC), Cint, (Cint, Ptr{UInt8}, Csize_t), fd, buf, length(buf)))
+"`dup2(old, new)`."
+_c_dup2(old::Integer, new::Integer)::Int =
+    Int(ccall((:dup2, LIBC), Cint, (Cint, Cint), old, new))
+"`open(path, flags)`."
+_c_open(path::String, flags::Cint)::Int =
+    Int(ccall((:open, LIBC), Cint, (Cstring, Cint), path, flags))
+"`close(fd)`."
+_c_close(fd::Integer)::Int = Int(ccall((:close, LIBC), Cint, (Cint,), fd))
+
+# PORT: pl-os.c GetTtyState
+# (src/os/pl-os.c:2239-2252, the HAVE_TCSETATTR branch)
+# DIVERGES: `tio` is a reference the call fills.
+"Read the settings of the terminal `fd` into `tio` (zeroed first); false when `tcgetattr` fails (pl-os.c)."
+function GetTtyState(fd::Integer, tio::Base.RefValue{Termios})::Bool
+    tio[] = Termios()                               # memset(tio, 0, sizeof(*tio))
+    _c_tcgetattr(fd, tio) != 0 && return false
+    return true
+end
+
+# PORT: pl-os.c SetTtyState
+# (src/os/pl-os.c:2254-2292, the HAVE_TCSETATTR branch)
+# DIVERGES: the database, the local data and `tty` (pl-file.c's three globals and `MTOK_warned`) are arguments; `warning()` is src/pl-init.jl's, whose answer
+# (false) is the answer; the `DEBUG(MSG_TTY, ...)` line is not written. The `memcmp` is `==` on the record.
+"""
+    SetTtyState(gd, ld, tty, fd, tio) -> Bool
+
+Set the terminal `fd` to `tio` at once. A failure that says the terminal is gone (`EIO`, `EBADF`, `ENXIO`, `ENOTTY`) answers false silently; any other failure warns once
+(`Failed to set terminal: <error>`, `warning`: false) and later ones go on to the tail. At the tail the descriptor of the saved state (`tty.fileno`) records in
+`tty.modified` whether `tio` differs from the saved settings (pl-os.c).
+"""
+function SetTtyState(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, tty::TtyGlobals, fd::Integer,
+    tio::Termios
+)::Bool where {T}
+    if _c_tcsetattr(fd, Ref(tio)) != 0
+        errnum = Libc.errno()
+        if errnum == EIO || errnum == EBADF || errnum == ENXIO || errnum == ENOTTY
+            return false
+        end
+        if !tty.warned
+            tty.warned = true
+            return warning(gd, ld, string("Failed to set terminal: ", OsError(errnum)))
+        end
+    end
+
+    if fd == tty.fileno && tty.tab.state !== nothing
+        tty.modified = tty.tab.state != tio
+    end
+    return true
+end
+
+# PORT: pl-os.c adopt_ctty
+# (src/os/pl-os.c:2777-2783)
+# DIVERGES: the descriptor 0 (upstream's literal in the C), as the child of `System()` has it.
+"""
+    adopt_ctty() -> Nothing
+
+If descriptor 0 is a terminal of another session, start a session of our own and make that terminal its controlling terminal (`setsid`, `TIOCSCTTY`). Called in the
+child between the `dup2`s and the exec; in a process that must keep its session, never (pl-os.c).
+"""
+function adopt_ctty()::Nothing
+    if _c_isatty(0) && _c_tcgetsid(0) != _c_getsid(0)
+        if _c_setsid() != -1
+            _c_ioctl(0, TIOCSCTTY, 0)
+        end
+    end
+    return nothing
+end
+
+# PORT: pl-os.c ctty_state
+# (src/os/pl-os.c:2812-2819)
+# DIVERGES: the device name is a `String`, `PATH_MAX` bytes of the C buffer being its limit.
+"What `save_ctty` records of one of the three standard descriptors (pl-os.c `ctty_state`)."
+mutable struct ctty_state
+    fd::Int             # descriptor of the stream
+    dup::Int            # our private copy, -1 if none
+    valid::Bool         # we can restore it
+    tio::Termios        # settings to restore
+    name::String        # device to open again
+end
+ctty_state() = ctty_state(-1, -1, false, Termios(), "")
+
+# PORT: pl-os.c dup_cloexec
+# (src/os/pl-os.c:2821-2833, the F_DUPFD_CLOEXEC branch)
+"A duplicate of `fd` that is closed on exec, -1 on error (pl-os.c)."
+dup_cloexec(fd::Integer)::Int = _c_fcntl(fd, F_DUPFD_CLOEXEC, 0)
+
+# PORT: pl-os.c save_ctty
+# (src/os/pl-os.c:2835-2851)
+# DIVERGES: the descriptors `Sfileno(Suser_input)`, `Sfileno(Suser_output)` and `Sfileno(Suser_error)` are the argument and the three records the answer; `ttyname_r`'s
+# buffer is cut at its NUL.
+"""
+    save_ctty(fds) -> Vector{ctty_state}
+
+For each of the three descriptors `fds`: when it is a terminal of another session whose name and settings can be read and that can be duplicated, record the name,
+the settings and a close-on-exec duplicate and mark the record valid (pl-os.c).
+"""
+function save_ctty(fds::NTuple{3, Int})::Vector{ctty_state}
+    state = [ctty_state() for _ in 1:3]
+    for i in 1:3
+        cs = state[i]
+        cs.dup = -1
+        cs.fd = fds[i]
+        ok = cs.fd >= 0 && _c_isatty(cs.fd) && _c_tcgetsid(cs.fd) != _c_getsid(0)
+        if ok
+            buf = Vector{UInt8}(undef, PATH_MAX)
+            ok = _c_ttyname_r(cs.fd, buf) == 0
+            ok && (cs.name = String(buf[1:(findfirst(==(0x00), buf)::Int - 1)]))
+        end
+        if ok
+            t = Ref(Termios())
+            ok = _c_tcgetattr(cs.fd, t) == 0
+            ok && (cs.tio = t[])
+        end
+        if ok
+            cs.dup = dup_cloexec(cs.fd)
+            ok = cs.dup >= 0
+        end
+        cs.valid = ok
+    end
+    return state
+end
+
+# PORT: pl-os.c close_ctty
+# (src/os/pl-os.c:2853-2859)
+"Close the duplicates `save_ctty` made (pl-os.c)."
+function close_ctty(state::Vector{ctty_state})::Nothing
+    for i in 1:3
+        state[i].dup >= 0 && _c_close(state[i].dup)
+    end
+    return nothing
+end
+
+# PORT: pl-os.c restore_ctty
+# (src/os/pl-os.c:2861-2890)
+# DIVERGES: the `DEBUG(MSG_TTY, ...)` line is not written.
+"""
+    restore_ctty(state) -> Nothing
+
+For each record with a duplicate: if the duplicate is dead (the terminal was revoked) and the descriptor is dead too, open the device again, `dup2` it onto the descriptor
+(close-on-exec set), then put the saved settings back; at the end close the duplicate (pl-os.c).
+"""
+function restore_ctty(state::Vector{ctty_state})::Nothing
+    for i in 1:3
+        cs = state[i]
+        cs.dup < 0 && continue                      # nothing we could restore
+
+        tio = Ref(Termios())
+        if _c_tcgetattr(cs.dup, tio) < 0            # our copy died: it was revoked
+            if _c_tcgetattr(cs.fd, tio) < 0         # and nobody reconnected it yet
+                fd = _c_open(cs.name, O_RDWR | O_NOCTTY | O_CLOEXEC)
+                if fd >= 0
+                    _c_dup2(fd, cs.fd)              # dup2() does not carry O_CLOEXEC
+                    flags = _c_fcntl(cs.fd, F_GETFD, 0)
+                    flags != -1 && _c_fcntl(cs.fd, F_SETFD, flags | FD_CLOEXEC)
+                    _c_close(fd)
+                end
+            end
+            _c_tcsetattr(cs.fd, Ref(cs.tio))        # the revoke reset these
+        end
+
+        _c_close(cs.dup)
+    end
+    return nothing
+end
+
+# PORT: pl-os.c PushTty
+# (src/os/pl-os.c:2294-2346, the O_HAVE_TERMIO branch with HAVE_TCSETATTR and HAVE_CFMAKERAW)
+# DIVERGES: the database and the local data are arguments; `sysError` is a Julia `error`; a stream over Julia IO (`Sjulia_io`, the standard streams) carries no
+# descriptor (`Sfileno` -1), so its terminal settings are left alone and only the stream's mode moves; the `DEBUG(MSG_TTY, ...)` lines are not written.
+"""
+    PushTty(gd, ld, s, buf, mode) -> Bool
+
+Record the terminal mode of `s` in `buf` and put the terminal into `mode` (`TTY_RAW`: no echo, no line editing, signals still delivered, output modes kept;
+`TTY_SAVE`: only save the settings in `buf`). True and nothing done when `s` is no terminal or the flag `tty_control` is false (pl-os.c).
+"""
+function PushTty(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, s::IOSTREAM, buf::ttybuf, mode::Int
+)::Bool where {T}
+    buf.mode = Sttymode(s)
+    buf.state = nothing
+
+    (s.flags & SIO_ISATTY) == 0 && return true              # not a terminal
+    truePrologFlag(ld, PLFLAG_TTY_CONTROL) || return true
+
+    Sset_ttymode(s, mode)
+
+    fd = Sfileno(s)
+    (fd < 0 || !_c_isatty(fd)) && return true
+
+    saved = Ref(Termios())
+    ok = GetTtyState(fd, saved)
+    buf.state = saved[]
+    ok || return false
+
+    tio = Ref(saved[])                                      # structure copy
+
+    if mode == TTY_RAW
+        _c_cfmakeraw(tio)
+        r = tio[]
+        cc = Base.setindex(r.c_cc, 0x00, VTIME + 1)
+        cc = Base.setindex(cc, 0x01, VMIN + 1)
+        tio[] = Termios(r.c_iflag, saved[].c_oflag, r.c_cflag, r.c_lflag | ISIG,  # do not change output modes
+            r.c_line, cc, r.c_ispeed, r.c_ospeed)
+    elseif mode == TTY_SAVE
+        return true
+    else
+        error("Unknown PushTty() mode: $mode")              # sysError
+    end
+
+    return SetTtyState(gd, ld, gd.os_tty, fd, tio[])
+end
+
+# PORT: pl-os.c PopTty
+# (src/os/pl-os.c:2354-2379)
+# DIVERGES: the database and the local data are arguments and the local data always exists, so the flag `tty_control` is always tested; `do_free` drops the record.
+"""
+    PopTty(gd, ld, s, buf, do_free) -> Bool
+
+Restore the terminal mode `buf` recorded for `s` and, when settings were saved and `tty_control` is true, the terminal's settings; `do_free` drops the saved
+settings (pl-os.c).
+"""
+function PopTty(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, s::IOSTREAM, buf::ttybuf, do_free::Bool
+)::Bool where {T}
+    rc = true
+
+    Sset_ttymode(s, buf.mode)
+
+    state = buf.state
+    if state !== nothing
+        if truePrologFlag(ld, PLFLAG_TTY_CONTROL)
+            fd = Sfileno(s)
+            fd >= 0 && (rc = SetTtyState(gd, ld, gd.os_tty, fd, state))
+        end
+
+        do_free && (buf.state = nothing)
+    end
+
+    return rc
+end

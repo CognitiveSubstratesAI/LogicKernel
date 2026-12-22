@@ -1,6 +1,6 @@
 # ORIGINAL: G1-C's mutant list (the stack collector wired into the VM, pin 18168e62); G1-C's own.
 # tools/mutants/G1C.py — the mutation battery of G1-C: the VM's allocation safe point `@ENSURE_GLOBAL_SPACE` and `hasStackSpace`
-# (src/pl-wam.jl, src/pl-alloc.jl), the collector's signals `raiseGcSignal!`/`handleSignals`/`PL_handle_signals`/`gc_handler`/
+# (src/pl-wam.jl, src/pl-alloc.jl), the collector's signals `raiseSignal`/`handleSignals`/`PL_handle_signals`/`gc_handler`/
 # `_dispatch_gc_signal` (src/pl-gc.jl, src/pl-setup.jl), the exception points `resumeAfterException`/`_outofstack_gc`/`exceptionUnwindGC`
 # (src/pl-wam.jl), `makeMoreStackSpace` (src/pl-gc.jl) and its copy_term caller, the compiler's CHECK_INTERRUPT (src/pl-comp.jl).
 # NOT RUN when it was written (edit-only step G1-C6, nothing compiled): the "KILL" text of each id is the assertion EXPECTED to fail, named by
@@ -22,7 +22,7 @@
 #     collection, makeMoreStackSpace's gc.inferences test): with ALLOW_GC the retry collects (statistics garbage_collection count +1) and
 #     the copy succeeds, as swipl's; the mutant reaches the limit and raises resource_error(global_stack) (or the grown stack succeeds and
 #     the count does not move). W's K1 testset builds that state on a bare local data (a Prolog row cannot: the VM's own safe points collect the garbage first).
-#   G1C-P1 (killed by W's testset "G1C-P1: ..."; the compiler's CHECK_INTERRUPT, src/pl-comp.jl:993). The observable: raiseGcSignal!(ld, SIG_GC),
+#   G1C-P1 (killed by W's testset "G1C-P1: ..."; the compiler's CHECK_INTERRUPT, src/pl-comp.jl:993). The observable: raiseSignal(ld, SIG_GC),
 #     then assert_term! (from Julia, no query: a query serves the signal at its first call port) of a clause whose compile passes progress
 #     32768; right after the assert, before any goal runs, ld.gc.sig_pending == 0 and collections +1 (assert_term!'s PL_handle_signals,
 #     src/pl-comp.jl:4465); the mutant leaves SIG_GC pending and the count unchanged.
@@ -71,7 +71,7 @@ AL = "src/pl-alloc.jl"
 MUTANTS = [
     # ---- the VM's safe point (pl-vmi.c:220-235)
     m("G1C-V1 hasStackSpace ignores the vector's end: the macro never enters (KILL W V: no VM site recorded, no collection in w2)",
-      "    ld.gTop + g <= length(ld.gstack) &&\n", "    true &&\n",
+      "    ld.gTop + g <= length(ld.gstack) && ld.gTop + g <= _globalMax(ld)", "    true && ld.gTop + g <= _globalMax(ld)",
       VM, AL),
     m("G1C-V2 the macro passes no ALLOW_GC (KILL W V: w2 records no VM site; GS R: nothing changes, may survive there)",
       "egs_rc = ensureGlobalSpace(ld, $n, ALLOW_GC, $site)", "egs_rc = ensureGlobalSpace(ld, $n, 0, $site)",
@@ -83,9 +83,9 @@ MUTANTS = [
       "                $(onchange...)                      # onchange;\n", "                nothing\n",
       VM, WAM),
     # ---- the signals (pl-fli.c PL_raise, pl-setup.c handleSignals / PL_handle_signals / gc_handler / dispatch_signal)
-    m("G1C-S1 raiseGcSignal! sets no ALERT_SIGNAL (KILL W S: alerted & ALERT_SIGNAL after the raise)",
-      "    ld.alerted |= ALERT_SIGNAL                                  # ... alerted|ALERT_SIGNAL\n", "",
-      SIG, GC),
+    m("G1C-S1 raiseSignal sets no ALERT_SIGNAL (KILL W S: alerted & ALERT_SIGNAL after the raise)",
+      "        ld.alerted |= ALERT_SIGNAL                               # ... alerted|ALERT_SIGNAL\n", "",
+      SIG, WAM),
     m("G1C-S2 handleSignals serves a signal while an exception is pending (KILL W S: -1 and the signal kept)",
       "    ld.exception_term != 0 && return -1             # if ( exception_term ) return -1;\n", "",
       SIG, SET),
@@ -139,8 +139,8 @@ MUTANTS = [
       "makeMoreStackSpace(ld, GLOBAL_OVERFLOW, ALLOW_SHIFT) || return false",
       [W] + CTR + STK, "src/pl-copyterm.jl"),
     m("G1C-P1 the compiler never returns CHECK_INTERRUPT (KILL W: the testset \"G1C-P1: assert_term! serves SIG_GC ...\", sig_pending stays 1 and no collection after the assert)",
-      "        if ci.progress % 32768 == 0 && (sl = ci.ld) !== nothing && is_signalled(sl)",
-      "        if false",
+      '        if ci.progress % 32768 == 0 && (sl = ci.ld) !== nothing &&\n            is_signalled_unblocked(sl)\n',
+      '        if false\n',
       [W] + META + ASRT, "src/pl-comp.jl"),
     # ---- the VM's signal points (G1-C8; W's testset "G1C-A: ...", one row per point, each the only point between the raise and the answer)
     m("G1C-A1 depart_alerted serves no signal (KILL W A: the a_wrap row raised before the first call keeps SIG_GC pending, no collection)",

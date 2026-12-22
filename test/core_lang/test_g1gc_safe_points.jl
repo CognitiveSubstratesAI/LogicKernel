@@ -91,7 +91,8 @@ const _G_REQ = Dict{String, Vector{Symbol}}(
     "g27" => [:put_dict3],                                 # G1-B2: the dict predicates' retry loops (the helper reports, the predicate collects and retries)
     "g28" => [:select_dict3],
     "g29" => [:del_dict4],
-    "g30" => [:copy_keys_dict]
+    "g30" => [:copy_keys_dict],
+    "g31" => [:sort_list]                                   # msort/2: the sorted list's room
 )
 
 # ── the table and the code, each through ONE extractor ──────────────────────────────────────────
@@ -321,7 +322,7 @@ end
     names = _g_names()
     expected = String.(readlines(_G_OUT))
     table = Set(Symbol(first(s)) for s in doc_sites(read(_G_DOC, String)))
-    @test length(names) == 30 && Set(keys(_G_REQ)) == Set(names)
+    @test length(names) == 31 && Set(keys(_G_REQ)) == Set(names)
     @test length(expected) == length(names) + 1 && expected[1] == "ok"
     @test all(i -> startswith(expected[i + 1], names[i] * " "), eachindex(names))
     @test !any(l -> occursin(r"export-error|undefined| exception$", l), expected)

@@ -51,6 +51,7 @@
     ERR_PERMISSION_PROC             # op, type, Definition
     ERR_EXISTENCE                   # atom_t type, term_t obj
     ERR_STREAM_OP                   # atom_t action, term_t obj
+    ERR_TIMEOUT                     # atom_t op, term_t obj (the stream timeout: reportStreamError)
     ERR_DETERMINISM                 # Definition def, atom_t expected, atom_t found, atom_t decl
     ERR_DET_GOAL                    # term_t goal, atom_t expected, atom_t found
     ERR_DIV_BY_ZERO                 # void
@@ -66,6 +67,7 @@
     ERR_PERMISSION_VMI              # const char *vmi (CONT1: I_YIELD outside an engine)
     ERR_INCOMPARABLE                # Word, Word (CHEAPROWS4: the flag incomparable=error)
     ERR_AR_TRIPWIRE                 # atom_t tripwire, Number value (AR1-D: check_mpq, gmp_too_big)
+    ERR_NOT_IMPLEMENTED_PROC        # const char *name, int arity (pl-util.c notImplemented)
 end
 
 # The head of upstream's `PL_error`: nothing if an exception is pending ("do not overrule older
@@ -145,6 +147,28 @@ function PL_existence_error3(
         ld, formal, _err_functor(ld, :existence_error, 3), _err_atom(ld, type), obj, in
     )
     return _PL_error_close!(ld, caller, fid, except, formal, swi, pred, arity, msg)
+end
+
+# PORT: pl-error.c PL_error as PL_not_implemented_proc
+# (the `ERR_NOT_IMPLEMENTED_PROC` branch, pl-error.c:405-416 at the pin 18168e62; raised by `notImplemented`, pl-util.c)
+# DIVERGES: a function of its own, not a `PL_error` code (no `ERR_NOT_IMPLEMENTED_PROC` in the enum: the `(ld, id, String, Int)`
+# method is `ERR_CHARS_TYPE`'s, and a second method of that signature cannot exist) — the branch's `PL_unify_term(formal,
+# not_implemented(procedure, Name/Arity))`.
+"Raise `error(not_implemented(procedure, Name/Arity), …)` (pl-error.c `ERR_NOT_IMPLEMENTED_PROC`); `false`."
+function PL_not_implemented_proc(
+    ld::PL_local_data{T}, name::String, arity::Int
+)::Bool where {T}
+    h = _PL_error_open(ld)
+    h === nothing && return false
+    caller, fid, except, formal, swi = h
+    pi = _message_term(                             # PL_FUNCTOR, FUNCTOR_divide2, PL_CHARS, name, PL_INT, arity
+        ld, :/, _err_atom(ld, mk_sym(T, Symbol(name))), _err_int(ld, arity)
+    )
+    PL_cons_functor(                                # PL_FUNCTOR, FUNCTOR_not_implemented2, PL_ATOM, ATOM_procedure, …
+        ld, formal, _err_functor(ld, :not_implemented, 2),
+        _err_atom(ld, mk_sym(T, :procedure)), pi
+    )
+    return _PL_error_close!(ld, caller, fid, except, formal, swi, "", 0, "")
 end
 
 # PORT: pl-error.c PL_error as PL_shell_signalled_error
@@ -352,15 +376,54 @@ function PL_error(ld::PL_local_data{T}, id::PL_error_code, f::Tuple{T, Int})::Bo
     h === nothing && return false
     caller, fid, except, formal, swi = h
     @assert id == ERR_NOT_EVALUABLE
-    actual = new_term_ref(ld)                                       # put_name_arity(actual, f)
-    PL_cons_functor(
-        ld, actual, _err_functor(ld, :/, 2), _err_atom(ld, f[1]), _err_int(ld, f[2])
-    )
+    actual = new_term_ref(ld)
+    put_name_arity(ld, actual, f)
     PL_cons_functor(
         ld, formal, _err_functor(ld, :type_error, 2), _err_atom(ld, mk_sym(T, :evaluable)),
         actual
     )
     return _PL_error_close!(ld, caller, fid, except, formal, swi)
+end
+
+# PORT: pl-error.c ERR_NOT_IMPLEMENTED_PROC as PL_error
+# DIVERGES: `(name, arity)` is one tuple argument: the form `(pred, arity, msg, id, name::String, arity::Int)` is the
+# `ERR_SYSCALL` method's signature.
+"""
+    PL_error(ld, ERR_NOT_IMPLEMENTED_PROC, (name, arity)) -> false
+
+Raise `error(not_implemented(procedure, Name/Arity), context(Caller, _))` for the procedure `name/arity` (pl-error.c
+`ERR_NOT_IMPLEMENTED_PROC`; the caller of `notImplemented`, pl-util.c).
+"""
+function PL_error(
+    ld::PL_local_data{T}, id::PL_error_code, f::Tuple{String, Int}
+)::Bool where {T}
+    h = _PL_error_open(ld)
+    h === nothing && return false
+    caller, fid, except, formal, swi = h
+    @assert id == ERR_NOT_IMPLEMENTED_PROC
+    na = new_term_ref(ld)                       # PL_FUNCTOR, FUNCTOR_divide2, PL_CHARS, name, PL_INT, arity
+    PL_cons_functor(
+        ld, na, _err_functor(ld, :/, 2), _err_atom(ld, mk_sym(T, Symbol(f[1]))),
+        _err_int(ld, f[2])
+    )
+    PL_cons_functor(                            # PL_FUNCTOR, FUNCTOR_not_implemented2, PL_ATOM, ATOM_procedure
+        ld, formal, _err_functor(ld, :not_implemented, 2),
+        _err_atom(ld, mk_sym(T, :procedure)), na
+    )
+    return _PL_error_close!(ld, caller, fid, except, formal, swi)
+end
+
+# PORT: pl-error.c put_name_arity
+# DIVERGES: the functor `f` is its name and arity, `(name, arity)`, as the `ERR_NOT_EVALUABLE` code takes it.
+"Make term reference `t` hold `Name/Arity` of the functor `f` (pl-error.c); false if the term references cannot be made."
+function put_name_arity(ld::PL_local_data{T}, t::term_t, f::Tuple{T, Int})::Bool where {T}
+    a = PL_new_term_refs(ld, 2)
+    if a != 0
+        PL_put_atom(ld, a, f[1])
+        return PL_put_integer(ld, a + 1, f[2]) &&
+               PL_cons_functor(ld, t, _err_functor(ld, :/, 2), a, a + 1)
+    end
+    return false
 end
 
 # PORT: pl-error.c rewrite_callable
@@ -398,7 +461,7 @@ function rewrite_callable(ld::PL_local_data{T}, expected::T, actual::term_t)::T 
 end
 
 """
-    PL_error(ld, ERR_TYPE | ERR_DOMAIN | ERR_EXISTENCE | ERR_STREAM_OP, atom, actual::term_t) -> false
+    PL_error(ld, ERR_TYPE | ERR_DOMAIN | ERR_EXISTENCE | ERR_STREAM_OP | ERR_TIMEOUT, atom, actual::term_t) -> false
 
 Raise `error(type_error(Atom, Actual), …)` or `error(domain_error(Atom, Actual), …)` — or
 `instantiation_error` when `actual` holds a variable (for `ERR_TYPE`, unless the expected type is
@@ -436,6 +499,10 @@ function PL_error(
     elseif id == ERR_EXISTENCE                      # (since R1e's write/1 family: streams)
         PL_cons_functor(
             ld, formal, _err_functor(ld, :existence_error, 2), _err_atom(ld, a), actual
+        )
+    elseif id == ERR_TIMEOUT                        # case ERR_TIMEOUT
+        PL_cons_functor(
+            ld, formal, _err_functor(ld, :timeout_error, 2), _err_atom(ld, a), actual
         )
     elseif id == ERR_STREAM_OP                      # (since R1e's write/1 family)
         PL_cons_functor(
@@ -770,6 +837,7 @@ end
 
 # PORT: pl-error.c PL_get_stdbool_ex
 # DIVERGES: returns the Boolean, or `nothing` with the error raised (see `PL_get_stdbool`).
+# Upstream's `API_STUB` wrapper (pl-error.c:1300) of the same name is the C API's no-LD entry, not a separate function here.
 "The Boolean term reference `t` holds, or `nothing` after raising `type_error(bool, T)` (pl-error.c)."
 function PL_get_stdbool_ex(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Bool} where {T}
     b = PL_get_stdbool(ld, t)
@@ -813,6 +881,7 @@ end
 
 # PORT: pl-error.c PL_get_atom_ex
 # DIVERGES: returns the atom, or `nothing` with the error raised (see `PL_get_atom`).
+# Upstream's `API_STUB` wrapper (pl-error.c:1079) of the same name is the C API's no-LD entry, not a separate function here.
 "The atom term reference `t` holds, or `nothing` after raising `type_error(atom, T)` (pl-error.c)."
 function PL_get_atom_ex(ld::PL_local_data{T}, t::term_t)::Union{Nothing, T} where {T}
     a = PL_get_atom(ld, t)
@@ -840,6 +909,7 @@ end
 
 # PORT: pl-error.c PL_get_long_ex
 # DIVERGES: returns the value, or `nothing` with the error raised (see `PL_get_long`).
+# Upstream's `API_STUB` wrapper (pl-error.c:1111) of the same name is the C API's no-LD entry, not a separate function here.
 """
 The C `long` term reference `t` holds, or `nothing` after raising `representation_error(long)` (an
 integer out of range) or `type_error(integer, T)` (pl-error.c).
@@ -859,6 +929,7 @@ end
 # DIVERGES: the branch of a 64-bit platform whose `long` is a pointer's size (`SIZEOF_LONG ==
 # SIZEOF_VOIDP`: Linux, macOS): `PL_get_long_ex`, so its error is `representation_error(long)`, as
 # swipl 10.1.18 on x86_64-linux raises it.
+# Upstream's `API_STUB` wrapper (pl-error.c:1144) of the same name is the C API's no-LD entry, not a separate function here.
 "The C `intptr_t` term reference `t` holds, or `nothing` with the error raised (pl-error.c)."
 PL_get_intptr_ex(ld::PL_local_data{T}, t::term_t) where {T} = PL_get_long_ex(ld, t)
 
@@ -867,6 +938,13 @@ PL_get_intptr_ex(ld::PL_local_data{T}, t::term_t) where {T} = PL_get_long_ex(ld,
 # `serial<<32|nid`, a worklist or component handle), so the C cast `intToPointer` is the identity. As at the pin (pl-fli.c:2461-2477,
 # 64-bit: no 32-bit mask) any int64 is a pointer, a negative one too; every other term (an atom, a bigint, a compound, a variable)
 # raises `type_error(address, T)` (pl-error.c:1335-1341), NOT `type_error(integer, T)` of `PL_get_int64_ex`.
+# Upstream's `API_STUB` wrapper (pl-error.c:1342) of the same name is the C API's no-LD entry, not a separate function here.
+# DIVERGES (TAG1, docs/tag1_design.md Q1(a), deferred: this is against the upstream target, not against the pin described above): at af9e2e7e
+# `PL_get_pointer` (pl-fli.c:2554-2580) accepts a POINTER INTEGER only (`isPtrInt(w)`, the small integer with the variant bit), so a plain
+# integer typed or computed in Prolog is a type_error(address, I) and `is_address/1` is false of it; with O_BIG_ADDRESS an indirect int64 is
+# taken too. The kernel has no pointer-integer term (`PL_put_pointer`/`PL_unify_pointer` would build `consPtrInt(i)`; here the handles are plain
+# integers, built by the callers), so every int64 is accepted: the answer differs for a plain integer only. The function reads the one term
+# reference of the calling thread's `ld` and holds no cell across a call, so a second thread and GC do not meet it.
 "The pointer (an int64) term reference `t` holds, or `nothing` after raising `type_error(address, T)` (pl-error.c `PL_get_pointer_ex`)."
 function PL_get_pointer_ex(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Int} where {T}
     p = PL_get_int64(ld, t)                     # PL_get_pointer(t, addrp): PL_get_int64, then intToPointer
@@ -881,6 +959,7 @@ end
 # value word's entry read as its value (`_value_term`, upstream's `PL_get_number`), an unbound cell,
 # an atom or a compound word `type_error(integer, T)` (PL_error makes an unbound culprit
 # `instantiation_error`).
+# Upstream's `API_STUB` wrapper (pl-error.c:1294) of the same name is the C API's no-LD entry, not a separate function here.
 """
 The `size_t` term reference `t` holds — an integer from 0 to 2^64-1 — or `nothing` after raising
 `domain_error(not_less_than_zero, T)`, `representation_error(size_t)` or `type_error(integer, T)`
@@ -1019,8 +1098,8 @@ end
 
 # PORT: pl-error.c PL_get_arg_ex
 # DIVERGES: `n` is an `Int` (upstream's `size_t`); the error's culprit is built with `PL_put_integer`, where upstream
-# uses `PL_put_uint64` (not on this base): the same integer for every `n` an `Int` holds. `PL_get_arg` (pl-fli.c: `term`
-# a compound and `0 < n <= arity`) is not ported as such; it is the check made here around `_PL_get_arg`.
+# uses `PL_put_uint64`: the same integer for every `n` an `Int` holds. The check made here around `_PL_get_arg`
+# (`term` a compound and `0 < n <= arity`) is the one `PL_get_arg_sz` of src/pl-fli.jl makes.
 """
 Put argument `n` (from 1) of the compound term reference `term` into `arg`; otherwise false after raising
 `domain_error(natural, N)` (pl-error.c; also for a `term` that is no compound).
@@ -1088,6 +1167,23 @@ PL_permission_error(ld::PL_local_data{T}, op::String, type::String, obj::term_t)
     PL_error(
         ld, "", 0, "", ERR_PERMISSION, mk_sym(T, Symbol(op)), mk_sym(T, Symbol(type)), obj
     )
+
+# PORT: pl-error.c PL_instantiation_error
+# DIVERGES: `actual` is read by nothing, as upstream (`(void)actual`); `valid_term_t` is a debug check of the C API.
+"Raise `instantiation_error` (pl-error.c `PL_instantiation_error`); false."
+PL_instantiation_error(ld::PL_local_data{T}, actual::term_t) where {T} =
+    PL_error(ld, ERR_INSTANTIATION)
+
+# PORT: pl-error.c PL_uninstantiation_error
+"Raise `uninstantiation_error(Actual)` (pl-error.c `PL_uninstantiation_error`); false."
+PL_uninstantiation_error(ld::PL_local_data{T}, actual::term_t) where {T} =
+    PL_error(ld, "", 0, "", ERR_UNINSTANTIATION, 0, actual)
+
+# PORT: pl-error.c fits_size
+# DIVERGES: the 64-bit arm only (`#define fits_size(v) true`, pointers of 8 bytes); upstream's 32-bit function raises
+# `representation_error(size_t)` for a value past `UINTPTR_MAX`.
+"Whether the 64-bit value `val` fits a `size_t` (pl-error.c): always, where `size_t` has 64 bits."
+fits_size(val::Int64)::Bool = true
 
 # ── the errno-driven codes (Y1) ─────────────────────────────────────────────────────────────────
 # ORIGINAL (Y1): the Linux `errno` values that `ERR_FILE_OPERATION` and `ERR_SYSCALL` test (errno.h; the
@@ -1236,7 +1332,8 @@ const OK_RECURSIVE = 10
 # severity is the atom of the Symbol. `fatalError` (upstream ends the process) is a Julia `error` naming
 # upstream's message. `Sdprintf` to `Serror` and `PL_write_term(Serror, …)` in the fallback branches are
 # COLLECTED on the local data's `messages` (`_qlf_Sdprintf!`, `_qlf_pl_write!`, src/pl-qlf.jl: the text,
-# then the message term), as the boot loop's diagnostics are; `PL_backtrace(5, 1)` is left to DBG1.
+# then the message term), as the boot loop's diagnostics are; `PL_backtrace(5, 1)` is `PL_backtrace_string(ld, 5, PL_BT_SAFE)`
+# (DBG1: the frames' text, which upstream writes to `Serror`), collected the same way (nothing when `Sopenmem` fails).
 # `PL_thread_self()` is 1, the main thread (one thread: `threads` false, pl-prologflag.c:2620-2622).
 """
 Print the message term reference `msg` holds, of severity `severity` (`:warning`, `:error`, …), by calling
@@ -1277,7 +1374,9 @@ function printMessagev(ld::PL_local_data{T}, severity::Symbol, msg::term_t)::Boo
                     end
                     rc = _qlf_pl_write!(ld, av + 1)          # PL_write_term(Serror, av+1, 1200, 0)
                     _qlf_Sdprintf!(ld, "\n")
-                    # PL_backtrace(5, 1): left to DBG1
+                    # PL_backtrace(5, 1) (flag 1 = PL_BT_SAFE): the text it writes to Serror, collected as the lines above are
+                    bt = PL_backtrace_string(ld, 5, PL_BT_SAFE)
+                    bt === nothing || _qlf_Sdprintf!(ld, bt)
                 else                                # in_print_message == 2
                     _qlf_Sdprintf!(ld, "printMessage(): recursive call\n")
                 end
@@ -1315,7 +1414,7 @@ function printMessage(ld::PL_local_data{T}, severity::Symbol, msg::term_t)::Bool
     return printMessagev(ld, severity, msg)
 end
 
-# PORT: pl-error.c inc_message_count as pl_inc_message_count1_va
+# PORT: pl-error.c $inc_message_count as pl_inc_message_count1_va
 # (PRED_IMPL("$inc_message_count", 1, inc_message_count, 0), pl-error.c:1457-1474 at the pin)
 # DIVERGES: `GD->statistics.errors|warnings` are the database's fields `statistics_errors` and `statistics_warnings`
 # (`GD->statistics` has no struct here, src/pl-global.jl), and upstream's `ATOMIC_INC` is a plain add: the kernel has

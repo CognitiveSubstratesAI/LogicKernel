@@ -409,11 +409,12 @@ end
         :id, :alias, :status, :detached, :debug, :debug_mode, :engine, :thread,
         :system_thread_id, :size, :class
     )
+    g(t) = LK.get_prop_def(ld, _ref(ld, t), :thread_property, LK.tprop_list)
     for (i, nm) in enumerate(LK.tprop_list)
-        @test LK._thread_get_prop_def(ld, _ref(ld, _c(nm, _v()))) == (1, i)
-        @test LK._thread_get_prop_def(ld, _ref(ld, _c(nm, _a(:x)))) == (1, i)   # the argument is not read
+        @test g(_c(nm, _v())) == (1, i)
+        @test g(_c(nm, _a(:x))) == (1, i)   # the argument is not read
     end
-    @test LK._thread_get_prop_def(ld, _ref(ld, _v())) == (0, 0)
+    @test g(_v()) == (0, 0)
     @test LK.PL_exception(ld, 0) == 0
     for (t, want) in (
         (_c(:foo, _v()), ["domain_error", "thread_property", "<other>"]),
@@ -422,7 +423,7 @@ end
         (_a(:id), ["domain_error", "thread_property", "id"]),         # an atom is no id(_)
         (_i(1), ["type_error", "thread_property", "<other>"])
     )
-        @test LK._thread_get_prop_def(ld, _ref(ld, t)) == (-1, 0)
+        @test g(t) == (-1, 0)
         @test _formal(ld) == want
     end
 end

@@ -206,7 +206,7 @@ end
     nodes = [_ti_node(ld)[2] for _ in 1:12]
     set = LK.idg_set{_TIN}()
     add(p) = LK.idg_set_add(ld, set, p, nothing, nothing)
-    del(p) = LK.idg_set_delete(set, p, nothing, nothing)
+    del(p) = LK.idg_set_delete(ld, set, p, nothing, nothing)
 
     @test LK.idg_set_is_empty(set) && LK.idg_set_size(set) == 0 &&
         LK.idg_set_sizeof(set) == 0
@@ -250,7 +250,7 @@ end
     end
     del(nodes[2])
     seen = _TIN[]
-    LK.idg_set_clear(set, (p, ctx) -> push!(ctx, p), seen, nothing, nothing)
+    LK.idg_set_clear(ld, set, (p, ctx) -> push!(ctx, p), seen, nothing, nothing)
     @test seen == [nodes[1], nodes[3]] && LK.idg_set_is_empty(set)
 end
 
@@ -989,7 +989,7 @@ end
     nodes = [_ti_node(ld)[2] for _ in 1:6]
     set = LK.idg_set{_TIN}()
     add(p) = LK.idg_set_add(ld, set, p, nothing, nothing)
-    del(p) = LK.idg_set_delete(set, p, nothing, nothing)
+    del(p) = LK.idg_set_delete(ld, set, p, nothing, nothing)
     for i in 1:4
         @test add(nodes[i]) == 1
     end

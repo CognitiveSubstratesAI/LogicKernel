@@ -527,3 +527,68 @@ end
     @test LK.swi_statistics(ld, :atom_space, v) == 1
     @test v.i == LK.atom_space(ld.atoms) && v.i > before
 end
+
+# The static buffer and byte-order helpers of pl-text.c (bufsize_text,
+# globalSpaceRequirement, ui64toa, i64toa, flip_shorts, native_byte_order, utf8tobuffer,
+# addUTF16Buffer*). They are `static` in C, so swipl cannot be asked: the expected values
+# are written by hand from the C source (the digits of a number, the bytes of an encoding,
+# `2 + (len+8)/8` words).
+@testset "pl-text.c buffer helpers: sizes, digits, byte order, UTF-8 and UTF-16 units" begin
+    chars(enc, n) = LK.PL_chars_t(UInt8[], n, enc, false)
+    str(v) = String(copy(v))
+    # bufsize_text: one byte a unit, four for ENC_WCHAR, no other encoding
+    for enc in (
+        LK.ENC_ISO_LATIN_1, LK.ENC_ASCII, LK.ENC_UTF8, LK.ENC_UTF16BE,
+        LK.ENC_UTF16LE, LK.ENC_ANSI
+    )
+        @test LK.bufsize_text(chars(enc, 0), 5) == 5
+    end
+    @test LK.bufsize_text(chars(LK.ENC_WCHAR, 0), 5) == 20
+    @test_throws ErrorException LK.bufsize_text(chars(LK.ENC_UNKNOWN, 0), 5)
+    # globalSpaceRequirement: 2 + (len+8)/8 words, len = bytes with the terminator
+    @test LK.globalSpaceRequirement(chars(LK.ENC_ISO_LATIN_1, 0)) == 3
+    @test LK.globalSpaceRequirement(chars(LK.ENC_ISO_LATIN_1, 7)) == 4
+    @test LK.globalSpaceRequirement(chars(LK.ENC_WCHAR, 1)) == 4
+    # ui64toa and i64toa append the digits to `out`
+    @test str(LK.ui64toa(typemax(UInt64), UInt8[], 16)) == "ffffffffffffffff"
+    @test str(LK.ui64toa(UInt64(0), UInt8[], 10)) == "0"
+    @test str(LK.ui64toa(UInt64(5), UInt8[], 2)) == "101"
+    @test str(LK.ui64toa(UInt64(7), UInt8[0x78], 10)) == "x7"           # appended
+    @test str(LK.i64toa(typemin(Int64), UInt8[], 10)) == "-9223372036854775808"
+    @test str(LK.i64toa(Int64(-255), UInt8[], 16)) == "-ff"
+    @test str(LK.i64toa(Int64(255), UInt8[], 16)) == "ff"
+    @test_throws AssertionError LK.ui64toa(UInt64(1), UInt8[], 17)
+    # flip_shorts!: the two bytes of each 16-bit unit of the range, in place
+    s = UInt8[1, 2, 3, 4]
+    LK.flip_shorts!(s, 1, 4)
+    @test s == UInt8[2, 1, 4, 3]
+    s = UInt8[1, 2, 3, 4, 5, 6]
+    LK.flip_shorts!(s, 3, 2)
+    @test s == UInt8[1, 2, 4, 3, 5, 6]
+    # native_byte_order: the order of this machine (little-endian: UTF-16LE)
+    little = Base.ENDIAN_BOM == 0x04030201
+    @test LK.native_byte_order(LK.ENC_UTF16LE) == little
+    @test LK.native_byte_order(LK.ENC_UTF16BE) == !little
+    @test !LK.native_byte_order(LK.ENC_UTF8) && !LK.native_byte_order(LK.ENC_WCHAR)
+    # utf8tobuffer: ASCII one byte, é two, U+1F600 four
+    b = UInt8[]
+    LK.utf8tobuffer(65, b)
+    @test b == UInt8[0x41]
+    LK.utf8tobuffer(233, b)
+    @test b == UInt8[0x41, 0xc3, 0xa9]
+    b = UInt8[]
+    LK.utf8tobuffer(128512, b)
+    @test b == UInt8[0xf0, 0x9f, 0x98, 0x80]
+    # addUTF16Buffer: one unit in the encoding's byte order, a surrogate pair above 0xffff
+    for (enc, order) in ((LK.ENC_UTF16LE, identity), (LK.ENC_UTF16BE, reverse))
+        b = UInt8[]
+        LK.addUTF16Buffer(b, 65, enc)
+        @test b == order(UInt8[0x41, 0x00])
+        b = UInt8[]
+        LK.addUTF16Buffer(b, 128512, enc)                              # D83D DE00
+        @test b == vcat(order(UInt8[0x3d, 0xd8]), order(UInt8[0x00, 0xde]))
+        b = UInt8[]
+        LK.addUTF16Buffer_unit(b, 4660, enc)
+        @test b == order(UInt8[0x34, 0x12])
+    end
+end

@@ -273,6 +273,8 @@ const _BI_KERNEL_COLUMNS = String[
 # `Evaluated: 185 == 187` on all three term types): '$atom_hashstat'/2 (pl-ext.c:167, registered in src/pl-ext.jl) and '$atom_references'/2
 # (pl-atom.c, registered in PL_predicates_from_atom) are the two foreign rows of `system` it adds. Main's c1 stack (the 150 above) registers neither
 # name (a442a9c61 has no `$atom_hashstat`/`$atom_references` registration), so the two sets are disjoint and the count is 150 - 2 = 148.
+# 148 -> 147 (INIT2, 2026-12-10, DERIVED, NOT YET MEASURED): `$run_state/1` (pl-init.c) is registered in `PL_predicates_from_init`; swipl 10.1.20 has it as a
+# foreign row of `system` (`predicate_property(system:'$run_state'(_), foreign)` is true, queried 2026-12-10), so one row leaves the missing set.
 # PIN NEEDS A WARM RUN: the first run's `PIN (_BI_KERNEL_MISSING_FOREIGN)` line decides (D-0083: a count of a registration table).
 # LEFTROWS stack (over the c1 base above, before CLA-ATOM): MEASURED 148 (local warm run of this file, all three term
 # types identically: `PIN (_BI_KERNEL_MISSING_FOREIGN): 148`, `missing_foreign == _BI_KERNEL_MISSING_FOREIGN`: 148 == 183 failed): the lanes register 35 foreign
@@ -304,7 +306,21 @@ const _BI_KERNEL_COLUMNS = String[
 # S03-REB (2026-12-16): on the stacked tree (S02 + S04 + S03) the pin is DERIVED 100 (S02-REB) - 1 ($xr_member/2) - 2 (open_null_stream/1, flush_output/0) = 97; no run; the gate's first warm run of this file decides (D-0083).
 # S13-R8 (2026-12-20): the stack (S03) rebased onto S02+S04 as on main (S02-ENG included): 93 (S02-ENG) - 1 ($xr_member/2) - 2 (open_null_stream/1, flush_output/0) = 90,
 # DERIVED on the rebase (no run); the gate's first warm run of this file decides (D-0083: a count of a registration table).
-const _BI_KERNEL_MISSING_FOREIGN = 49    # CI MEASURED 52 on gate/s13k 544f83a42 (the 90 below was a stale derivation); 52 - 3 for trace/0, notrace/0, tracing/0 registered (pl-ext.c:140-142); DERIVED, the per-file run decides
+# S13BH: '$foreign_predicate_source'/2 (pl-proc.c) is registered, one more foreign row of `system`: 49 - 1 = 48, DERIVED, NOT
+# YET MEASURED (D-0083: a count of a registration table).
+# S13BH: '$require'/1 is registered too: 48 - 1 = 47, DERIVED, NOT YET MEASURED.
+# S13BH: '$default_predicate'/2 is registered too: 47 - 1 = 46, DERIVED, NOT YET MEASURED.
+# TAG1M (2026-12-22): the TAG1 line registers no foreign row of swipl's boot modules (its own pin was the count of its base, 150 at ec694e9b4), so the
+# count stays the lineage's 46: DERIVED on the merge, NOT YET MEASURED (D-0083: a count of a registration table).
+# LOADGAP1: open_shared_object/2,3, close_shared_object/1 and call_shared_object_function/2 (pl-load.c) are registered,
+# four more foreign rows of `system`: 46 - 4 = 42, DERIVED, NOT YET MEASURED.
+# S13DK (2026-12-22): DERIVED by static count, NOT MEASURED: the static list of evidence/S13DF/missing.tsv holds 27 foreign rows the
+# tables do not hold (the chain of subtractions above had drifted from it); 17 of them had code and are registered: 27 - 17 = 10.
+# S13DL: 10 - 6 for the debug predicates; S13DQ: - 4 for tty_get_capability/3, tty_goto/2, tty_put/2 and
+# tty_size/2 (PL_predicates_from_term): 0. DERIVED, NOT MEASURED; the per-file run decides. Before that CI
+# MEASURED 52 on gate/s13k 544f83a42.
+# S13VV (2026-12-22): CI MEASURED 47 on gate/s13vv ceca1e3ce, before the registrations above; the pin is the list of names now, so a miss prints which.
+const _BI_KERNEL_MISSING_FOREIGN = String[]
 const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, the kernel has
 # T3, `(row, kernel, swipl)`: load.pl's clause count only (22 vs 23): swipl's 23 count the `'$load_context_module'/3` fact of
 # threads.pl, which load.pl:78-80 does not consult in the single-thread configuration (FLAG F6); the T3 config rows leave
@@ -371,7 +387,7 @@ _bi_key_line(k::_BiKey)::String = "$(k[1]):$(k[2])/$(k[3])"
     only_k = sort([_bi_key_line(k) for k in setdiff(keys(k1), keys(o1))])
     lacking = setdiff(Set(keys(o1)), Set(keys(k1)))
     missing_prolog = sort([_bi_key_line(k) for k in lacking if o1[k][1][2] == '0'])
-    missing_foreign = count(k -> o1[k][1][2] == '1', lacking)
+    missing_foreign = sort([_bi_key_line(k) for k in lacking if o1[k][1][2] == '1'])
     cols = sort([
         "$(_bi_key_line(k)) $(o1[k][1]) $(something(o1[k][2], "none")) $(k1[k][1]) $(something(k1[k][2], "none"))"
         for k in common if o1[k] != k1[k]

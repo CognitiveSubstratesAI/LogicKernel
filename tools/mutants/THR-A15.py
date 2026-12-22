@@ -137,5 +137,5 @@ MUTANTS = [
     dict(id="A15-M46 a loaded queue reference has another name (KILL r09)", file=TH, targets=TARGETS,
          old="codeunits(\"<saved-message-queue-ref>\")", new="codeunits(\"<saved-message-queue>\")"),
     dict(id="A15-M47 a loaded queue reference is cut short (KILL r09)", file=TH, targets=TARGETS,
-         old="PL_new_atom_nchars(ld, -1, codeunits(\"<saved-message-queue-ref>\"))", new="PL_new_atom_nchars(ld, 8, codeunits(\"<saved-message-queue-ref>\"))"),
+         old="codeunits(\"<saved-message-queue-ref>\")", new="codeunits(\"<saved-\")"),
 ]
