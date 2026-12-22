@@ -97,11 +97,13 @@ end
 # for `H_RFUNCTOR`/`H_RLIST`/`B_RFUNCTOR`/`B_RLIST`: they neither change `adepth` nor move `argp` (ported as is). The pure part of `setStartOfVMI`: the walk over one clause's code;
 # `as`: the C function is split in two, and `setStartOfVMI` below (the finder, which picks the clause's code) carries the C name.
 "Walk the clause code from its start to the instruction that holds `vm.pc`, tracking `argp`, `argp0`, `adepth`, `in_body`; sets `vm.pc_start_vmi` (0 when none holds it) (pl-gc.c `setStartOfVMI`)."
-function gc_walk_start_of_vmi!(vm::vm_state, codes::Vector{code}, base::Int)::Nothing
+function gc_walk_start_of_vmi!(
+    gd::PL_global_data{T}, vm::vm_state, codes::Vector{code}, base::Int
+)::Nothing where {T}
     pc = 1
     ep = length(codes)
     while pc <= ep
-        op = codes[pc]
+        op = fetchop(gd, codes, pc)
         nxt = pc + 1 + codeTable(op).arguments          # next = stepPC(PC)
         if nxt >= vm.pc
             vm.pc_start_vmi = pc
@@ -151,7 +153,7 @@ function setStartOfVMI(
             if pred === (ld.GD::PL_global_data{T}).procedures_dcall1.definition
                 vm.in_body = true                       # There is no head code
             end
-            gc_walk_start_of_vmi!(vm, codes, fr.base)
+            gc_walk_start_of_vmi!(_query_gd(ld), vm, codes, fr.base)
             return nothing
         end
     end
@@ -248,7 +250,7 @@ end
 
 # PORT: pl-gc.c setLTopInBody
 # DIVERGES: the state is built by `gc_get_vmi_state` with the callback `get_vmi_state` (as the engine's safe points pass it) and DROPPED, as upstream does: the only effect kept is
-# the raise of `lTop` over the argument frame under construction (the in-body arm of `get_vmi_state`); `restore_vmi_state` is NOT called. Its caller D_BREAK has no kernel instruction.
+# the raise of `lTop` over the argument frame under construction (the in-body arm of `get_vmi_state`); `restore_vmi_state` is NOT called.
 "Raise `lTop` over the argument frame of the running query's body, by building its VM state and keeping only that side effect (pl-gc.c `setLTopInBody`)."
 function setLTopInBody(ld::PL_local_data{T})::Nothing where {T}
     gc_get_vmi_state(ld, ld.query, get_vmi_state)  # get_vmi_state(LD->query, &state)

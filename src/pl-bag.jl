@@ -300,7 +300,7 @@ _pool_roundup(n::Int, m::Int)::Int = (n + (m - 1)) & ~(m - 1)
 "The usable size `tmp_nalloc(req)` gives a request of `req` bytes (pl-alloc.c)."
 function _pool_tmp_nalloc(req::Int)::Int
     req < 32768 - 16 && return req
-    pg = Int(Sys.pagesize())
+    pg = Int(Sys.PAGESIZE)
 
     return cld(req + 16, pg) * pg - 16
 end

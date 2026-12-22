@@ -62,14 +62,11 @@ const LINT_ALLOWLIST = (
         "buffer size `Sgets` reads a line with, a public variable of the stream library that no thread owns. " *
         "No function of the kernel writes it (checked: the only writes are the one test that sets it " *
         "to 4 and restores it, test/files/test_stream2_functions.jl); a Ref because upstream's callers may assign it.",
-    "LogicKernel._ld_encoding" =>
-        "the cell that holds pl-ctype.c's `LD->encoding` (src/os/pl-ctype-pred.jl, `initEncoding`): the value is the " *
-        "answer of `init_locale`, which reads the PROCESS locale through the C library's `setlocale` (itself " *
-        "process-global state), cached on the first call. The local data has no `encoding` field (a text stream " *
-        "is UTF-8 whatever the locale says), and `initEncoding()` takes no engine, so the cell holds one process " *
-        "quantity and no per-caller behaviour; nothing in the kernel reads it at boot. A `PL_local_data` field with " *
-        "`initEncoding(ld)` would replace this entry (test/core_text/test_ctype1_swipl.jl c03 and the static-analysis " *
-        "manifest rows of `initEncoding` and `initCharTypes` follow its signature).",
+    "LogicKernel._ANSI_LOCALE_READY" =>
+        "whether `ansi_locale_init` (src/os/pl-stream.jl) has taken LC_CTYPE from the environment: `setlocale` " *
+        "changes the C library's PROCESS locale, one per process and shared by every kernel instance, so the flag " *
+        "that it was called once is process state too. Its callers hold only an `IOSTREAM`, no engine; it holds no " *
+        "per-caller behaviour. Path to close: `init_locale()` at boot, as pl-ctype.c does.",
     "LogicKernel._QQ_LIVE" =>
         "the read data that are live, by the integer handle `'\$quasi_quotation'(Handle, Start, Length)` carries " *
         "(src/pl-read.jl, QQREAD). WHAT SWI-PROLOG 10.1.20 DOES: it keeps NO table and no process-wide state: `read_data rd` " *

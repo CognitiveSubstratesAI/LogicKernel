@@ -47,13 +47,13 @@ end
     gd = LK.PL_global_data{T}()
     ld = LK.PL_local_data{T}(gd)
     LK.updateAlerted(ld)
-    @test (ld.alerted & LK.ALERT_COVERAGE) == 0
+    @test ((@atomic ld.alerted) & LK.ALERT_COVERAGE) == 0
     ld.coverage.active = 1
     LK.updateAlerted(ld)
-    @test (ld.alerted & LK.ALERT_COVERAGE) != 0
+    @test ((@atomic ld.alerted) & LK.ALERT_COVERAGE) != 0
     ld.coverage.active = 0
     LK.updateAlerted(ld)
-    @test (ld.alerted & LK.ALERT_COVERAGE) == 0
+    @test ((@atomic ld.alerted) & LK.ALERT_COVERAGE) == 0
 end
 
 @testset "COV1 A: bump counts calls and exits and refuses another port" begin

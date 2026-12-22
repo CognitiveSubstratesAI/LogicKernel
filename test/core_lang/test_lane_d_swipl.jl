@@ -1688,18 +1688,6 @@ function _ld_refuses(goal::String)::Bool
     return refused
 end
 
-# Named refusals (NotPortedError): swipl answers these (its `tee` copies the standard streams into the protocol file), the kernel has no
-# `tee`: no pin to compare, the refusal itself is the row. Each goal names the pin's file:line (pin 18168e62).
-@testset "named refusals: protocol/1, protocola/1 (pl-file.c:3747, 3753: openProtocol 2080)" begin
-    @test _ld_refuses("protocol('/dev/null')")
-    @test _ld_refuses("protocola('/dev/null')")
-    # the same refusal raises before the file is touched: a goal that cannot be a file is refused too
-    @test _ld_refuses("protocol(_)")
-    # not vacuous: the neighbouring predicates that ARE ported answer (rows d310-d312)
-    @test !_ld_refuses("noprotocol")
-    @test !_ld_refuses("\\+ protocolling(_)")
-end
-
 # open/4's lock(Lock) option: pl-file.c:4290-4310 (the `l`/`L` + `r`/`w` letters of `how`), pl-stream.c Sopen_file's fcntl(F_SETLK[W]). The kernel
 # has no fcntl locks (Sopen_file answers EINVAL for `l`/`L`), the option is a named refusal after its domain check (rows d342, d343).
 # Slock/Sunlock/StryLock/Sshare (pl-stream.c:345-395, thread mutex and the `locks` count) have no twin: one thread, DIVERGES comments say so.
@@ -1723,18 +1711,16 @@ end
 end
 
 # ENC_ANSI (open/4 encoding(text), pl-file.c encoding_names `text`; pl-stream.c put_code/Sgetcode ENC_ANSI arms: wcrtomb/mbrtowc under the
-# C library's locale): a named refusal, swipl answers it from the locale (ENC1). The UTF-16 and wchar_t encodings are PORTED (rows d351-d382).
-@testset "named refusal: open/4 with encoding(text) (ENC_ANSI, locale conversion)" begin
-    @test _ld_refuses("open('/dev/null', read, S, [encoding(text)]), close(S)")
-    @test _ld_refuses("open('/dev/null', write, S, [encoding(text)]), close(S)")
-    # set_stream/2 reaches the same encoding on an open stream: the refusal is then put_code's and Sgetcode's
-    @test _ld_refuses(
+# C library's locale) is accepted, as are the UTF-16 encodings (rows d351-d382).
+@testset "open/4 and set_stream/2 with encoding(text) (ENC_ANSI) are accepted" begin
+    @test !_ld_refuses("open('/dev/null', read, S, [encoding(text)]), close(S)")
+    @test !_ld_refuses("open('/dev/null', write, S, [encoding(text)]), close(S)")
+    @test !_ld_refuses(
         "open('/dev/null', write, S), set_stream(S, encoding(text)), put_code(S, 0'a), close(S)"
     )
-    @test _ld_refuses(
+    @test !_ld_refuses(
         "open('/dev/null', read, S), set_stream(S, encoding(text)), get_code(S, _), close(S)"
     )
-    # not vacuous: the ported neighbours are accepted
     @test !_ld_refuses(
         "open('/dev/null', write, S), set_stream(S, encoding(utf16le)), put_code(S, 0'a), close(S)"
     )

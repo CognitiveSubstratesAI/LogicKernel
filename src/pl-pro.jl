@@ -150,14 +150,17 @@ function pl_sig_atomic1_va(
 end
 
 # PORT: pl-pro.c abortProlog
-# DIVERGES: left out: the trace and debug mode switches (the kernel keeps no debugger state), the discard of pending
-# input and the O_MAINTENANCE backtrace. The cycle stacks (`LD->cycle.lstack`,
+# DIVERGES: left out: the O_MAINTENANCE backtrace. `Sreset` takes the streams of `ld` (`S__getiob`). The cycle stacks (`LD->cycle.lstack`,
 # `LD->cycle.vstack`) are the kernel's `cycle_cells` with its saved words and `cycle_vstack`, cleared as upstream
 # clears them. The ball is built from term references, as `PL_unify_term(ex, PL_FUNCTOR, FUNCTOR_unwind1,
 # PL_ATOM, ATOM_abort)` (see src/pl-error.jl); a foreign frame brackets it, as upstream.
 "Raise `unwind(abort)`: false, the exception pending (pl-pro.c)."
 function abortProlog(ld::PL_local_data{T})::Bool where {T}
     rc = false
+
+    tracemode(ld, false, nothing)                       # tracemode(false, NULL)
+    debugmode(ld, false, nothing, UInt32(0))            # debugmode(NULL, false, NULL, 0)
+    Sreset(S__getiob(ld)...)                            # Sreset(): discard pending IO
 
     ld.exception_processing = true                      # allow using spare stack
     fid = PL_open_foreign_frame(ld)
@@ -181,8 +184,7 @@ function pl_abort0_va(
 end
 
 # PORT: pl-pro.c raise_halt_exception
-# DIVERGES: the trace switch is left out (the kernel keeps no debugger state); the running-query form of
-# `handles_unwind` is `handles_unwind(ld, 0, …)` (src/pl-wam.jl). The ball is built as `abortProlog`'s. Upstream's allocation-failure paths (the frame, the
+# DIVERGES: the running-query form of `handles_unwind` is `handles_unwind(ld, 0, …)` (src/pl-wam.jl). The ball is built as `abortProlog`'s. Upstream's allocation-failure paths (the frame, the
 # reference or the unification failing: the ball is not raised) cannot happen here, as in src/pl-error.jl.
 """
     raise_halt_exception(ld, status, force) -> Bool
@@ -195,6 +197,7 @@ function raise_halt_exception(
 )::Bool where {T}
     code = status & PL_CLEANUP_STATUS_MASK
 
+    pl_notrace(ld)                                      # pl_notrace()
     ld.exception_processing = true                      # allow using spare stack
 
     if force || handles_unwind(ld, 0, PL_Q_EXCEPT_HALT)
@@ -462,7 +465,8 @@ end
 
 Put the access level named by the atom `a` (`user` or `system`) in `val[]` and return true; false for any other atom (pl-pro.c).
 """
-function getAccessLevelMask(a::T, val::Base.RefValue{Int})::Bool where {T}
+function getAccessLevelMask(a, val::Base.RefValue{Int})::Bool
+    T = term_type(a)                                    # the term type, not a subtype of it the atom may be
     k = sym_key(a)
     if k == sym_key(mk_sym(T, :user))
         val[] = ACCESS_LEVEL_USER
@@ -936,7 +940,7 @@ function pl_current_functor_va(
             while index < upto
                 fd = b[index - (1 << i) + 1]
                 # the name's term is the atom's recorded symbol, as `current_blob` reads it: `_atom_value` would THROW for an atom word with
-                # no symbol (an atom no Prolog term can hold, e.g. a name with the character 0), so such a functor is skipped, not raised.
+                # no symbol (an atom no Prolog term can hold), so such a functor is skipped, not raised.
                 # The built-in atoms have theirs (`registerBuiltinAtomSymbols!`), so the built-in functors are all enumerated.
                 sym =
                     if (

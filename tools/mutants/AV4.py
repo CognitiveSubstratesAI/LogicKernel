@@ -23,11 +23,11 @@ W = "src/pl-wam.jl"
 MUTANTS = [
     # ── foreignWakeup ──
     dict(id="AV4-F1 foreignWakeup never runs the wakeup (returns true)", file=W, targets=T,
-         old="    if (ld.alerted & ALERT_WAKEUP) != 0                     # if ( unlikely(LD->alerted & ALERT_WAKEUP) )\n",
+         old="    if ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0   # if ( unlikely(LD->alerted & ALERT_WAKEUP) )\n",
          new="    if false\n"),
     dict(id="AV4-F2 foreignWakeup does not clear the bit", file=W, targets=T,
-         old="        ld.alerted &= ~ALERT_WAKEUP                         #   LD->alerted &= ~ALERT_WAKEUP\n",
-         new="        nothing\n"),
+         old="    if ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0   # if ( unlikely(LD->alerted & ALERT_WAKEUP) )\n        @atomic :monotonic ld.alerted = (@atomic :monotonic ld.alerted) & ~ALERT_WAKEUP   #   LD->alerted &= ~ALERT_WAKEUP\n",
+         new="    if ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0   # if ( unlikely(LD->alerted & ALERT_WAKEUP) )\n        nothing\n"),   # (THR-LS1c: the if line keeps `old` unique, exit_checking_wakeup clears the same way)
     dict(id="AV4-F3 foreignWakeup does not clear the head (the list runs again at the next check point)", file=W, targets=T,
          old="                    ld.gstack[h] = word(0)                  # setVar(*valTermRef(LD->attvar.head))\n",
          new="                    nothing\n"),

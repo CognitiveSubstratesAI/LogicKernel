@@ -43,7 +43,7 @@ end
 
 "Linger ONE object on the definition's own list in generation `g` (kind: a `LINGER_*` number)."
 function _sd_own_linger!(gd, def, g::Integer)
-    gd._generation = UInt64(g)
+    @atomic gd._generation = UInt64(g)
     LK.linger_always!(gd, def, LK.LINGER_UNALLOC_CI, UInt64[g])
     return nothing
 end
@@ -108,7 +108,7 @@ end
     # freeCodesDefinition(def, FALSE) lingers nothing: with do_linger the private block would be a cell in generation GEN_MAX, which stays
     _, def3 = _sd_mdef(gd, "sd_ua", "r")
     def3.codes = LK.code[LK.I_EXIT]
-    gd._generation = LK.GEN_MAX
+    @atomic gd._generation = LK.GEN_MAX
     LK.unallocDefinition!(gd, def3)
     @test def3.codes === def3.code_data.virgin
     @test def3.lingering === nothing
@@ -294,7 +294,7 @@ end
     ch.head = ref
     ch.tail = ref
     ch.dirty = UInt32(1)
-    gd._generation = UInt64(9)
+    @atomic gd._generation = UInt64(9)
     n = LK.gcClauseBucket!(gd, def, ch, ch.dirty, true, ddi, UInt64(100))
     @test n == 1                                            # a key != 0: counted
     @test ch.head === nothing && ch.tail === nothing

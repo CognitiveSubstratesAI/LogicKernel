@@ -1474,18 +1474,35 @@ const _BC_IS_REFUSED = ()
             "bc_case_show(($(_bc_text(h, b))))" for (_, h, b, _) in _BC_IS_CELLS
         ])
         @test length(theirs) == length(_BC_IS_CELLS)
+        # An inline BODY constant is the WORD `i << LMASK_BITS | TAG_INTEGER` surviving int32 (pl-comp.c:267-285
+        # is_portable_constant): -2^23 .. 2^23-1 with 8 mask bits (af9e2e7e, the branch), -2^24 .. 2^24-1 with the 7 of
+        # 10.1.20. A swipl with another mask (its tagged range differs) takes an integer between the two inline, as the
+        # branch does only without `portable_vmi`: such a cell is compared with our code under the flag off.
+        old_mask = lk_range_edge_reason() !== nothing
+        ld_np = LK.PL_local_data{_B}(_BGD)
+        LK.clearPrologFlagMask!(ld_np, LK.PLFLAG_PORTABLE_VMI)
+        between(c) = any(
+            s -> lk_range_edge_in_band(
+                s, -(Int64(1) << 23), (Int64(1) << 23) - 1,
+                -(Int64(1) << 24), (Int64(1) << 24) - 1
+            ), c)
         for (k, (shape, h, b, instr)) in enumerate(_BC_IS_CELLS)
             k <= length(theirs) || break
             if ours[k] !== nothing                                  # compiled: swipl's own code
+                mine = if old_mask && (between(ours[k]) || between(theirs[k]))
+                    _bc_kernel(_bclause(h, b; ld=ld_np))
+                else
+                    ours[k]
+                end
                 # TAG1G: as the -O rows above, a cell whose code holds an integer between the two tagged ranges is skipped
                 lk_range_edge_skip(
                     @__FILE__, "is/2 cell row: $shape";
-                    edge=lk_range_edge_in_band(ours[k]) || lk_range_edge_in_band(theirs[k])
+                    edge=lk_range_edge_in_band(mine) || lk_range_edge_in_band(theirs[k])
                 ) && continue
-                ours[k] == theirs[k] ||
-                    println(stderr, "  ", shape, "\n    ours  ", ours[k],
+                mine == theirs[k] ||
+                    println(stderr, "  ", shape, "\n    ours  ", mine,
                         "\n    swipl ", theirs[k])
-                @test ours[k] == theirs[k]
+                @test mine == theirs[k]
             else                                                    # refused: swipl emits it
                 any(startswith(instr), theirs[k]) ||
                     println(stderr, "  ", shape, ": swipl ", theirs[k])
@@ -2791,9 +2808,10 @@ const _BC_MOVE_DECOMPILED = Dict{String, String}(
         # where a moved argument is not read again the bit is never set (`mark_bvar_access` gives
         # `nothing`) and the term stays in the head — upstream's, and swipl's clause/2
         mv1 = dclauses[findfirst(c -> c[1] == "compound", _BC_MOVE_CELLS)]
-        @test mv1.flags & LK.CL_HEAD_TERMS != 0 && LK.mark_bvar_access(mv1) === nothing
+        @test mv1.flags & LK.CL_HEAD_TERMS != 0 &&
+            LK.mark_bvar_access(_BGD, mv1) === nothing
         um1 = dclauses[findfirst(c -> c[1] == "then a use", _BC_MOVE_CELLS)]
-        @test LK.mark_bvar_access(um1) == BitVector([true])
+        @test LK.mark_bvar_access(_BGD, um1) == BitVector([true])
     end
     if _BC_SWIPL_BIN !== nothing
         @testset "the decompiled clauses are variants of swipl's clause/2" begin

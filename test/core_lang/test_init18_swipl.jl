@@ -6,7 +6,7 @@
 #     The mask of the calling thread is read with the test's own `pthread_sigmask` ccall, never through the functions under test. allSignalMask's set is
 #     every signal 1..31 but SIGQUIT 3, SIGBUS 7, the memory-fault signal 11, SIGCONT 18, SIGSTOP 19 and SIGPROF 27 (the C's six `sigdelset` calls); the kernel
 #     never blocks SIGKILL 9, so 9 is left out of the "now blocked" rows.
-#   * SAFETY: the signal of the delivery rows is SIGUSR1 (10) with the handler SIG_IGN set FIRST: a blocked signal that is ignored stays pending on Linux
+#   * SAFETY: the signal of the delivery rows is SIGSTKFLT (16) with the handler SIG_IGN set FIRST: a blocked signal that is ignored stays pending on Linux
 #     (kernel `sig_ignored`: "blocked signals are never ignored"), and is dropped when it is unblocked. The process cannot be killed by a failing row.
 #     Every row restores the mask it found (`finally`). A `@cfunction` handler is installed and read back, never raised.
 # UNVERIFIED on the kernel: gate decides (nothing was run when this file was written).
@@ -22,8 +22,10 @@ const _I18_MASKED = [
     1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 15, 16, 17, 20, 21, 22, 23, 24, 25, 26, 28, 29, 30,
     31
 ]
-const _I18_USR1 = 10
-const _I18_USR2 = 12
+# SIGSTKFLT and SIGPWR: signals the Julia runtime leaves alone (it blocks SIGUSR1 in every thread for its signal listener and
+# handles SIGUSR1 and SIGUSR2 itself), so their mask bit and action are those of a fresh process
+const _I18_SIGA = 16
+const _I18_SIGB = 30
 
 "The mask of the calling thread, read with the test's own `pthread_sigmask`."
 function _i18_mask()
@@ -60,15 +62,15 @@ _i18_raise(sig) = ccall(:raise, Cint, (Cint,), sig)
 "A C-callable handler that does nothing (installed, never raised)."
 _i18_noop(sig::Cint)::Nothing = nothing
 
-"Run `f` with the mask the thread had restored afterwards, and SIGUSR1's handler restored to the default."
+"Run `f` with the mask the thread had restored afterwards, and SIGSTKFLT's handler restored to the default."
 function _i18_guard(f)
     orig = _i18_mask()
-    h = _i18_handler(_I18_USR1)
+    h = _i18_handler(_I18_SIGA)
     try
         f(orig)
     finally
         _i18_setmask(orig)
-        LK.set_sighandler(_I18_USR1, h)
+        LK.set_sighandler(_I18_SIGA, h)
     end
 end
 
@@ -134,7 +136,8 @@ end
             @test _i18_in(base, LK.SIGPROF) && !_i18_in(orig, LK.SIGPROF)
             old = Ref(LK.SigSet(ntuple(_ -> typemax(UInt64), 16)))
             @test LK.blockSignals(old) === nothing
-            @test old[] == base                          # sigprocmask(SIG_BLOCK, &set, old) fills `old`
+            # the kernel writes only its own 8 bytes of the 128-byte sigset_t (sigprocmask(2)): compare the members
+            @test _i18_members(old[]) == _i18_members(base)   # sigprocmask(SIG_BLOCK, &set, old) fills `old`
             now = _i18_mask()
             for i in vcat(1:8, 10:31)
                 @test _i18_in(now, i) == (i in _I18_MASKED || _i18_in(base, i))
@@ -149,7 +152,7 @@ end
             @test _i18_mask() == base
             # a NULL `old`: block without keeping the old mask; unblock everything of allSignalMask
             @test LK.blockSignals(nothing) === nothing
-            @test _i18_in(_i18_mask(), _I18_USR1)
+            @test _i18_in(_i18_mask(), _I18_SIGA)
             @test _i18_in(_i18_mask(), LK.SIGPROF)
             @test LK.unblockSignals(nothing) === nothing
             after = _i18_mask()
@@ -162,42 +165,42 @@ end
 
     @testset "blockSignal, unblockSignal" begin
         _i18_guard() do orig
-            @test !_i18_in(orig, _I18_USR1)              # a precondition of the Julia process
-            @test LK.blockSignal(_I18_USR1) === nothing
+            @test !_i18_in(orig, _I18_SIGA)              # a precondition of the Julia process
+            @test LK.blockSignal(_I18_SIGA) === nothing
             now = _i18_mask()
-            @test _i18_members(now) == sort(vcat(_i18_members(orig), _I18_USR1))
-            @test LK.blockSignal(_I18_USR2) === nothing
-            @test _i18_in(_i18_mask(), _I18_USR2) && _i18_in(_i18_mask(), _I18_USR1)
-            @test LK.unblockSignal(_I18_USR1) === nothing
-            @test !_i18_in(_i18_mask(), _I18_USR1) && _i18_in(_i18_mask(), _I18_USR2)
-            @test LK.unblockSignal(_I18_USR2) === nothing
+            @test _i18_members(now) == sort(vcat(_i18_members(orig), _I18_SIGA))
+            @test LK.blockSignal(_I18_SIGB) === nothing
+            @test _i18_in(_i18_mask(), _I18_SIGB) && _i18_in(_i18_mask(), _I18_SIGA)
+            @test LK.unblockSignal(_I18_SIGA) === nothing
+            @test !_i18_in(_i18_mask(), _I18_SIGA) && _i18_in(_i18_mask(), _I18_SIGB)
+            @test LK.unblockSignal(_I18_SIGB) === nothing
             @test _i18_mask() == orig
             # unblocking a signal that is not blocked alters nothing
-            @test LK.unblockSignal(_I18_USR2) === nothing
+            @test LK.unblockSignal(_I18_SIGB) === nothing
             @test _i18_mask() == orig
 
             # delivery: a blocked, ignored signal stays pending until it is unblocked (then it is dropped)
-            LK.set_sighandler(_I18_USR1, LK.SIG_IGN)
-            @test LK.blockSignal(_I18_USR1) === nothing
-            @test _i18_raise(_I18_USR1) == 0
-            @test _i18_in(_i18_pending(), _I18_USR1)
-            LK.unblockSignal(_I18_USR1)
-            @test !_i18_in(_i18_pending(), _I18_USR1)
+            LK.set_sighandler(_I18_SIGA, LK.SIG_IGN)
+            @test LK.blockSignal(_I18_SIGA) === nothing
+            @test _i18_raise(_I18_SIGA) == 0
+            @test _i18_in(_i18_pending(), _I18_SIGA)
+            LK.unblockSignal(_I18_SIGA)
+            @test !_i18_in(_i18_pending(), _I18_SIGA)
             # the same through blockSignals/unblockSignals(old)
             old = Ref(LK.SigSet())
             LK.blockSignals(old)
-            @test _i18_raise(_I18_USR1) == 0
-            @test _i18_in(_i18_pending(), _I18_USR1)
+            @test _i18_raise(_I18_SIGA) == 0
+            @test _i18_in(_i18_pending(), _I18_SIGA)
             LK.unblockSignals(old)
-            @test !_i18_in(_i18_pending(), _I18_USR1)
+            @test !_i18_in(_i18_pending(), _I18_SIGA)
             @test _i18_mask() == orig
         end
     end
 
     @testset "resetSignalMask" begin
         _i18_guard() do orig
-            LK.blockSignal(_I18_USR1)
-            LK.blockSignal(_I18_USR2)
+            LK.blockSignal(_I18_SIGA)
+            LK.blockSignal(_I18_SIGB)
             @test _i18_mask() != LK.SigSet()
             @test LK.resetSignalMask() === nothing
             @test _i18_mask() == LK.SigSet()            # an empty mask, whatever was blocked
@@ -216,14 +219,14 @@ end
             @test LK.listBlocked(io) == (Int[], collect(1:31))
             @test String(take!(io)) ==
                 "Blocked: \nUnBlocked: " * join([" $i" for i in 1:31]) * "\n\n"
-            LK.blockSignal(_I18_USR1)
-            LK.blockSignal(_I18_USR2)
+            LK.blockSignal(_I18_SIGA)
+            LK.blockSignal(_I18_SIGB)
             io = IOBuffer()
             r = LK.listBlocked(io)
-            @test r == ([10, 12], setdiff(1:31, [10, 12]))
+            @test r == ([16, 30], setdiff(1:31, [16, 30]))
             @test String(take!(io)) ==
-                "Blocked:  10 12\nUnBlocked: " *
-                  join([" $i" for i in setdiff(1:31, [10, 12])]) * "\n\n"
+                "Blocked:  16 30\nUnBlocked: " *
+                  join([" $i" for i in setdiff(1:31, [16, 30])]) * "\n\n"
             # the real block of allSignalMask
             LK.blockSignals(nothing)
             blocked, unblocked = LK.listBlocked(IOBuffer())
@@ -235,36 +238,36 @@ end
 
     @testset "set_sighandler" begin
         _i18_guard() do orig
-            cur = _i18_handler(_I18_USR1)
+            cur = _i18_handler(_I18_SIGA)
             @test cur === LK.SIG_DFL                     # a fresh process: the default action
             # ignore: the previous handler is returned, and the signal no longer kills
-            @test LK.set_sighandler(_I18_USR1, LK.SIG_IGN) === cur
-            @test _i18_handler(_I18_USR1) === LK.SIG_IGN
-            @test _i18_raise(_I18_USR1) == 0             # delivered at once and ignored: this process lives
+            @test LK.set_sighandler(_I18_SIGA, LK.SIG_IGN) === cur
+            @test _i18_handler(_I18_SIGA) === LK.SIG_IGN
+            @test _i18_raise(_I18_SIGA) == 0             # delivered at once and ignored: this process lives
             # back to the default: returns what was set
-            @test LK.set_sighandler(_I18_USR1, cur) === LK.SIG_IGN
-            @test _i18_handler(_I18_USR1) === cur
+            @test LK.set_sighandler(_I18_SIGA, cur) === LK.SIG_IGN
+            @test _i18_handler(_I18_SIGA) === cur
             # a C function: its address is kept and handed back (never raised)
             h = @cfunction(_i18_noop, Cvoid, (Cint,))
             @test h !== LK.SIG_DFL && h !== LK.SIG_IGN
-            @test LK.set_sighandler(_I18_USR1, h) === cur
-            @test _i18_handler(_I18_USR1) === h
-            @test LK.set_sighandler(_I18_USR1, LK.SIG_IGN) === h
-            @test LK.set_sighandler(_I18_USR1, cur) === LK.SIG_IGN
+            @test LK.set_sighandler(_I18_SIGA, h) === cur
+            @test _i18_handler(_I18_SIGA) === h
+            @test LK.set_sighandler(_I18_SIGA, LK.SIG_IGN) === h
+            @test LK.set_sighandler(_I18_SIGA, cur) === LK.SIG_IGN
             # the flags and mask of the new action are zero: no SA_RESTART, an empty sa_mask
             o = Ref(LK.SigAction())
-            LK.set_sighandler(_I18_USR1, h)
+            LK.set_sighandler(_I18_SIGA, h)
             ccall(
                 :sigaction,
                 Cint,
                 (Cint, Ptr{Cvoid}, Ref{LK.SigAction}),
-                _I18_USR1,
+                _I18_SIGA,
                 C_NULL,
                 o
             )
             @test (o[].flags & ~Cint(0x04000000)) == 0   # glibc adds SA_RESTORER on x86_64: nothing else (no SA_RESTART)
-            @test o[].mask == LK.SigSet()
-            LK.set_sighandler(_I18_USR1, cur)
+            @test _i18_members(o[].mask) == Int[]        # only the kernel's words of sa_mask are defined
+            LK.set_sighandler(_I18_SIGA, cur)
             # sigaction fails (EINVAL) for SIGKILL, SIGSTOP and signal 0: SIG_DFL, nothing altered
             @test LK.set_sighandler(9, LK.SIG_IGN) === LK.SIG_DFL
             @test _i18_handler(9) === LK.SIG_DFL

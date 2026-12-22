@@ -191,5 +191,9 @@ MUTANTS = [
          file=SRC, targets=OWN,
          old="                    clrefp[] = clref\n                    return true\n",
          new="                    return true\n"),
+    dict(id="TABGAP1-IR1 idg_reader_registry reads the thread record's field, empty for the main thread before its engine is entered (KILL tg01: no edges)",
+         file=SRC, targets=[T, IDG],
+         old="        data = info === nothing ? nothing : _thread_ld(ld, info)\n        if data !== nothing\n            reg = ",
+         new="        data = info === nothing ? nothing : info.thread_data\n        if data !== nothing\n            reg = "),
 ]
 TARGETS = list(dict.fromkeys([T, IDG] + FM + CVT))

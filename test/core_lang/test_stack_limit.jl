@@ -70,6 +70,23 @@ const _SL_GOALS = (
 )
 
 "A database holding `_SL_PROG`, its limit `_SL_LIMIT`."
+"""
+Exactly `k` global cells of modelled room (`_globalMax(ld) - gTop`, pl-alloc.c `hasGlobalSpace`), and a limit every growth is over: one cell
+more needs `grow_stacks`, which refuses (pl-gc.c:5369-5416 at 18168e62, `need > limit`). Since G1-D/E the limit is checked at growth, against the
+stacks' sizes, not at each allocation. The room is padded away with cells nothing refers to; `gc` false (the default) sets the flag `gc` off, so
+no collection takes them back.
+"""
+function _sl_room!(ld, k::Int; gc::Bool=false)::Nothing
+    gc || (ld.prolog_flag_mask &= ~LK.prologFlagMask(LK.PLFLAG_GC))
+    if LK._globalMax(ld) - ld.gTop < k
+        @assert LK.growStacks_global!(ld, k)
+    end
+    LK.allocGlobalCells!(ld, LK._globalMax(ld) - ld.gTop - k)
+    ld.stacks_limit = ld.gTop
+    @assert LK._globalMax(ld) - ld.gTop == k
+    return nothing
+end
+
 function _sl_db()::_RDB
     db = _RDB()
     f = joinpath(mktempdir(), "sl.pl")
@@ -112,7 +129,9 @@ function _sl_first_arg(db::_RDB, name::String)::_R
     proc = LK.lookupProcedure(_rs(name), 1, db.user)
     fid = LK.PL_open_foreign_frame(ld)
     a = LK.PL_new_term_refs(ld, 1)
-    qid = LK.PL_open_query(gd, ld, nothing, LK.PL_Q_NORMAL | LK.PL_Q_EXT_STATUS, proc, a)
+    qid = LK.PL_open_query(
+        gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS, proc, a
+    )
     @test LK.PL_next_solution(gd, ld, qid) == LK.PL_S_LAST
     r = lk_answer(ld, a)
     LK.PL_close_query(ld, qid)
@@ -145,8 +164,9 @@ end
     @test ld.gTop <= ld.stacks_limit && !ld.exception_processing &&
         ld.outofstack === nothing
     LK.PL_open_foreign_frame(ld)
-    room = ld.stacks_limit - LK._stacks_in_use(ld, 0)   # (D-0036: the three stacks)
-    @test LK.ensureGlobalSpace(ld, room)                   # exactly at the limit: room
+    room = LK._globalMax(ld) - ld.gTop                  # the modelled size's room (pl-alloc.c hasGlobalSpace)
+    ld.stacks_limit = ld.gTop                           # every growth is over the limit (pl-gc.c:5369-5416)
+    @test LK.ensureGlobalSpace(ld, room)                   # exactly at the room: no growth asked for
     @test !ld.exception_processing
     @test !LK.ensureGlobalSpace(ld, room + 1)              # one cell over: the overflow
     @test ld.exception_processing && ld.outofstack === :global
@@ -167,9 +187,11 @@ function _sl_head_call(db::_RDB, goal::Symbol, n::Int, room::Int)
     fid = LK.PL_open_foreign_frame(ld)
     a = LK.PL_new_term_refs(ld, n)
     lim = ld.stacks_limit
-    ld.stacks_limit = LK._stacks_in_use(ld, 0) + room   # (D-0036: the three stacks)
+    _sl_room!(ld, room)
     g0 = ld.gTop
-    qid = LK.PL_open_query(gd, ld, nothing, LK.PL_Q_NORMAL | LK.PL_Q_EXT_STATUS, proc, a)
+    qid = LK.PL_open_query(
+        gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS, proc, a
+    )
     rc = LK.PL_next_solution(gd, ld, qid)
     used = ld.gTop - g0
     LK.PL_close_query(ld, qid)
@@ -210,10 +232,10 @@ end
     @test used ==
         (ld.lMax + ld.local_spare) + (ld.gTop + ld.global_spare) +
           (length(ld.trail) + ld.trail_spare)
-    ld.stacks_limit = used + 10
-    @test LK.ensureGlobalSpace(ld, 10)                 # the three stacks exactly at the limit
+    _sl_room!(ld, 10)
+    @test LK.ensureGlobalSpace(ld, 10)                 # the modelled room exactly
     @test !ld.exception_processing
-    @test !LK.ensureGlobalSpace(ld, 11)                # one cell over the SUM (the global alone: far below)
+    @test !LK.ensureGlobalSpace(ld, 11)                # one cell over: the growth is over the limit
     r = lk_answer(ld, ld.exception_bin)
     @test ovf_is_noframe_ball(r, ld)
 
@@ -296,8 +318,7 @@ end
         g0 = ld.gTop
         probe = LK.PL_new_term_ref(ld)
         refcells = ld.gTop - g0
-        g0 = ld.gTop
-        ld.stacks_limit = LK._stacks_in_use(ld, 0) + refcells + 5 * 2001 + 5 * 3 + extra
+        _sl_room!(ld, refcells + 5 * 2001 + 5 * 3 + extra)
         g1 = ld.gTop
         rc = LK.pl_collect_findall_bag2_va(ld, a, 2, _sl_ctx())
         if extra < 0
@@ -337,8 +358,8 @@ end
         end
         ld.slots[t + 1] = LK.consPtr(p, LK.TAG_COMPOUND | LK.STG_GLOBAL)
         c = LK.PL_new_term_ref(ld)
+        _sl_room!(ld, 1 + 30 - room_less)                   # dest + 10 cells × 3
         g0 = ld.gTop
-        ld.stacks_limit = LK._stacks_in_use(ld, 0) + 1 + 30 - room_less   # dest + 10 cells × 3
         ok = LK.copy_term_refs(
             ld, t, c, LK.cp_options(share ? LK.COPY_SHARE | LK.COPY_ATTRS : LK.COPY_ATTRS)
         )
@@ -379,7 +400,7 @@ end
         ld.slots[t + 1] = LK.consPtr(p, LK.TAG_COMPOUND | LK.STG_GLOBAL)
         c = LK.PL_new_term_ref(ld)
         g0 = ld.gTop
-        ld.stacks_limit = LK._stacks_in_use(ld, 0) + 1 + 30 - 1   # one cell fewer than the copy needs
+        _sl_room!(ld, 1 + 30 - 1; gc=true)                  # one cell fewer than the copy needs
         c0 = ld.gc.stats.totals.collections
         ok = LK.copy_term_refs(
             ld, t, c, LK.cp_options(share ? LK.COPY_SHARE | LK.COPY_ATTRS : LK.COPY_ATTRS)
@@ -402,17 +423,19 @@ end
         (ld.lMax + ld.local_spare) + (ld.gTop + 7 + 512) + (length(ld.trail) + 256)
     LK.PL_open_foreign_frame(ld)
     # a raise with room to spare: the spares stay (room >= def_spare)
-    room = ld.stacks_limit - LK._stacks_in_use(ld, 0)
-    @test room > 1000 && !LK.ensureGlobalSpace(ld, room + 1)
+    room = LK._globalMax(ld) - ld.gTop
+    @test room > 1000 && !LK.ensureGlobalSpace(ld, ld.stacks_limit)   # a request no redistribution holds
     @test ld.global_spare == 512 && ld.trail_spare == 256
     LK.PL_clear_exception(ld)
     # a raise 10 cells from the limit: both released, and reserved again by the clear (trimStacks)
-    ld.stacks_limit = LK._stacks_in_use(ld, 0) + 10
+    limit = ld.stacks_limit
+    _sl_room!(ld, 10)
     @test !LK.ensureGlobalSpace(ld, 11)
     # the global spare released (room 10 < 512); the trail's then has 522 words of room (>= 256): kept
     @test ld.global_spare == 0 && ld.trail_spare == 256 && ld.exception_processing
+    ld.stacks_limit = limit                             # the trim's sizes are within the limit again
     LK.PL_clear_exception(ld)
-    # 503 = 10 + 512 - 19: the limit is 10 cells above the use, the released global spare gives 512 more, and
+    # 503 = 10 + 512 - 19: the modelled room is 10 cells, the released global spare gives 512 more, and
     # the overflow ball takes 19 cells (14 for the context dict, 5 for error/2), the kernel's own cells. DERIVED
     # FROM C, with no swipl query: pl-setup.c trim_stack at the pin (18168e62, :1666) reserves again
     # min(room, def_spare - spare) when the room is above 0. swipl cannot report this value, internal state:
@@ -420,13 +443,13 @@ end
     # `def_spare`, the size asked for, not the stack's current `spare`
     @test ld.global_spare == 503 && ld.trail_spare == 256 && !ld.exception_processing
     # upstream's trim_stack: a reserve the room cannot hold is kept WHOLE (`room > 0 && room < reduce`) —
-    # room 100 takes 100, no room (past the limit) takes the whole spare back (D-0049: as upstream)
+    # room 100 takes 100, no room (past the modelled size) takes the whole spare back (D-0049: as upstream)
     ld.global_spare = 0
-    ld.stacks_limit = LK._stacks_in_use(ld, 0) + 100
+    _sl_room!(ld, 100)
     LK.trim_stack_global!(ld)
     @test ld.global_spare == 100
     ld.global_spare = 0
-    ld.stacks_limit = LK._stacks_in_use(ld, 0) - 100
+    LK.allocGlobalCells!(ld, LK._globalMax(ld) - ld.gTop + 100)   # past the modelled size: no room
     LK.trim_stack_global!(ld)
     @test ld.global_spare == 512
 end
@@ -468,7 +491,7 @@ _sl_bin(ld, bin) = _rcanonical(lk_answer(ld, bin))
     ld = db.ld
     LK.PL_open_foreign_frame(ld)
     ex, bin = _sl_ball(ld, "error", 100), LK.PL_new_term_ref(ld)
-    ld.stacks_limit = LK._stacks_in_use(ld, 0) + 10
+    _sl_room!(ld, 10)
     @test LK.copy_exception!(ld, ex, bin) && _sl_bin(ld, bin) == "error(a,_)" &&
         ld.exception_processing
     # (2) a ball that is no error/2: error(resource_error(stack), global) in the spare (2 cells of it)
@@ -476,7 +499,7 @@ _sl_bin(ld, bin) = _rcanonical(lk_answer(ld, bin))
     ld = db.ld
     LK.PL_open_foreign_frame(ld)
     ex, bin = _sl_ball(ld, "big", 100), LK.PL_new_term_ref(ld)
-    ld.stacks_limit = LK._stacks_in_use(ld, 0) + 3
+    _sl_room!(ld, 3)
     @test LK.copy_exception!(ld, ex, bin)
     @test _sl_bin(ld, bin) == "error(resource_error(stack),global)" &&
         ld.global_spare == 512 - 2
@@ -486,7 +509,7 @@ _sl_bin(ld, bin) = _rcanonical(lk_answer(ld, bin))
     LK.PL_open_foreign_frame(ld)
     ex, bin = _sl_ball(ld, "big", 100), LK.PL_new_term_ref(ld)
     ld.global_spare = 0
-    ld.stacks_limit = LK._stacks_in_use(ld, 0) + 3
+    _sl_room!(ld, 3)
     @test LK.copy_exception!(ld, ex, bin) && _sl_bin(ld, bin) == "abort"
 end
 

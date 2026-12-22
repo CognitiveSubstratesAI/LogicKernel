@@ -83,3 +83,5 @@ MUTANTS = [
              "# G1-GC safe point: sort_list\n        return (SORT_ERR, nothing)\n",
          new=""),
 ]
+# the baseline runs every file a mutant names (the target rule of tools/mutate_ci.py)
+TARGETS = list(dict.fromkeys([_f for _m in MUTANTS for _f in _m.get("targets", [])]))

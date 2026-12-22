@@ -217,7 +217,7 @@ MUTANTS = [
     m("TR4-F6 t_const: an unbound location is not bound (KILL TC t0, t2, t12: the key stays unbound)",
       "    if tk_k == DU_CELL || tk_k == DU_ATTVAR         # if ( canBind(*k) )\n        bindConst(ld, tk_p, tk_c)", "    if tk_k == DU_ATTVAR                            # if ( canBind(*k) )\n        bindConst(ld, tk_p, tk_c)", file=W),
     m("TR4-F7 T_CHECKWAKEUP: no wakeup (KILL TC t50: the hook does not prune the answer 2)",
-      "    @label T_CHECKWAKEUP\n    (ld.alerted & ALERT_WAKEUP) != 0 && @goto check_wakeup     # CHECK_WAKEUP", "    @label T_CHECKWAKEUP\n    false && @goto check_wakeup                                # CHECK_WAKEUP", file=W),
+      "    @label T_CHECKWAKEUP\n    ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP", "    @label T_CHECKWAKEUP\n    false && @goto check_wakeup                                # CHECK_WAKEUP", file=W),
     # ---- the state helpers
     m("TR4-U1 TrieSaveState does not trail the term stack (KILL TC t7, t8: a backtrack restores a stale TrieArgStackP)",
       "            TrailAssignment!(ld, _trie_state_cell(ld, fr, 2))   # TrailAssignment(TrieArgStackP)\n", "            nothing                                             # TrailAssignment(TrieArgStackP)\n", file=W),

@@ -295,13 +295,15 @@ end
 
 @testset "THR-T10 r07: PL_thread_raise, freeThreadSignals, is_signalled_unblocked, the registration (pl-thread.c:1896, 4022; pl-inline.h:625-634)" begin
     gd, ld = _gd_ld()
-    # PL_thread_raise: the calling thread by its id; out-of-range ids, OS signals and numbers above MAXSIGNAL answer false
+    # PL_thread_raise: the calling thread by its id; an OS signal has its pending bit too; out-of-range ids and numbers above MAXSIGNAL answer false
     @test LK.PL_thread_raise(ld, 1, LK.SIG_THREAD_SIGNAL) &&
         LK.pendingGcSignal(ld, LK.SIG_THREAD_SIGNAL)
     LK.clearGcSignal!(ld, LK.SIG_THREAD_SIGNAL)
     @test !LK.PL_thread_raise(ld, 0, LK.SIG_THREAD_SIGNAL) &&
         !LK.PL_thread_raise(ld, 99, LK.SIG_THREAD_SIGNAL)
-    @test !LK.PL_thread_raise(ld, 1, 10) && !LK.PL_thread_raise(ld, 1, LK.MAXSIGNAL + 1) &&
+    @test LK.PL_thread_raise(ld, 1, 10) && LK.pendingSignal(ld, 10) == 1
+    @test LK.clearGcSignal!(ld, 10)
+    @test !LK.PL_thread_raise(ld, 1, 0) && !LK.PL_thread_raise(ld, 1, LK.MAXSIGNAL + 1) &&
         !LK.is_signalled(ld)
     # another thread's record: its own local data gets the bit; a record without a local data answers false
     info = LK.alloc_thread(gd)

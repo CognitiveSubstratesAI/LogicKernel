@@ -1,7 +1,7 @@
 # ORIGINAL: white-box rows of pl-text.c PL_promote_text, PL_demote_text and textToString on `PL_chars_t` values, with swipl 10.1.20's answers for the visible side (evidence/TEXTGAP1/probe_text.out) — no swipl-devel counterpart (upstream's own tests reach these only through built-ins).
 # test/core_text/test_text_promote_demote.jl — UNTESTED when written (TEXTGAP1, edit-only: no Julia was run).
-#   * PL_promote_text: an 8-bit text becomes `ENC_WCHAR` (native 4-byte units), a wide text is left alone, an UTF-8 text is
-#     decoded to its code points;
+#   * PL_promote_text: an 8-bit text becomes `ENC_WCHAR` (native 4-byte units), a wide text is left alone, every other text is
+#     widened byte by byte;
 #   * PL_demote_text: an `ENC_WCHAR` text with every unit <= 0xff becomes ISO Latin-1 and canonical; one with a unit above 0xff
 #     is refused and left untouched (flags 0: no exception pending);
 #   * textToString: the string of the canonicalised text; the values are swipl's `text_to_string/2` rows (probe_text.out).
@@ -63,18 +63,20 @@ _tg_engine() = LK.PL_local_data{_TG}(LK.PL_global_data{_TG}())
     bytes = w.text
     @test LK.PL_promote_text(w) && w.text === bytes && w.encoding === LK.ENC_WCHAR &&
         w.length == 2
-    # a UTF-8 text is decoded (DIVERGES: upstream assumes an 8-bit text): its length is then in characters
+    # a UTF-8 text is widened byte by byte too: all its bytes, whatever `length` holds (characters here)
     u = _tg_utf8("aā€")
     @test LK.PL_promote_text(u)
-    @test u.encoding === LK.ENC_WCHAR && u.length == 3
-    @test reinterpret(UInt32, u.text) == UInt32[0x61, 0x101, 0x20ac]
+    @test u.encoding === LK.ENC_WCHAR && u.length == 6
+    @test reinterpret(UInt32, u.text) == UInt32[0x61, 0xc4, 0x81, 0xe2, 0x82, 0xac]
     # canonical is left as it is (upstream's)
     c = LK.PL_chars_t(UInt8[0x61], 1, LK.ENC_ISO_LATIN_1, true)
     @test LK.PL_promote_text(c) && c.canonical
-    # the encodings with no code yet are refused by name
-    @test_throws LK.NotPortedError LK.PL_promote_text(
-        LK.PL_chars_t(UInt8[0x61, 0x00], 2, LK.ENC_UTF16LE, false)
-    )
+    # any other encoding: the first `length` bytes, one unit each
+    for enc in (LK.ENC_UTF16LE, LK.ENC_ANSI)
+        x = LK.PL_chars_t(UInt8[0x61, 0x00], 2, enc, false)
+        @test LK.PL_promote_text(x) && x.encoding === LK.ENC_WCHAR && x.length == 2
+        @test reinterpret(UInt32, x.text) == UInt32[0x61, 0x00]
+    end
 end
 
 @testset "PL_demote_text: ENC_WCHAR to ISO Latin-1 where every unit is <= 0xff" begin
@@ -100,8 +102,11 @@ end
     @test LK.PL_promote_text(r) && LK.PL_demote_text(r)
     @test r.encoding === LK.ENC_ISO_LATIN_1 && r.text == UInt8[0x00, 0x7f, 0x80, 0xff] &&
         r.length == 4
-    # an encoding that is neither narrow nor wide is refused by name
-    @test_throws LK.NotPortedError LK.PL_demote_text(_tg_utf8("a"))
+    # any other encoding is read as wide units; a vector too short for `length` of them is upstream's overread
+    u = LK.PL_chars_t(_tg_units([0x61, 0xe9]), 2, LK.ENC_UTF8, false)
+    @test LK.PL_demote_text(u) && u.encoding === LK.ENC_ISO_LATIN_1 &&
+        u.text == UInt8[0x61, 0xe9]
+    @test_throws BoundsError LK.PL_demote_text(_tg_utf8("a"))
     # PL_canonicalise_text calls it for a wide text that fits: the answer is unchanged by the refactor
     k = _tg_wide([0x61, 0xe9])
     @test LK.PL_canonicalise_text(k) == 1

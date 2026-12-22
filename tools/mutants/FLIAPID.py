@@ -39,6 +39,6 @@ MUTANTS = [
          old='_cell_link_lower!(ld, ap, vp)',
          new='_cell_link_lower!(ld, ap, vp + 1)'),
     dict(id='FLIAPID-G1 globalizeTermRef fails (aimed by globalizeTermRef: answers true)', file=F, targets=TS,
-         old='::term_t)::Bool = true',
-         new='::term_t)::Bool = false'),
+         old='return true                                         # isVar(*p): never',
+         new='return false                                        # isVar(*p): never'),
 ]

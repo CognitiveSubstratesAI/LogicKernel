@@ -14,8 +14,10 @@ include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _TD = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 # frames as test_trace1c.jl's `_tchand`: z (off the stack) <- fr1 (thra9p/0, a clause, level 1) <- fr2 (thra9p/0, no clause, level 2)
+# an UNBOOTED database (`setupProlog`): a booted copy (`PL_global_data{T}()`) defines print_message/2, which prints nothing for kind `debug`, and
+# `printMessage` then collects nothing on `ld.messages` (pl-error.c printMessagev)
 function _tdhand(::Type{T}) where {T}
-    gd = LK.PL_global_data{T}()
+    gd = LK.setupProlog(T)
     ld = LK.PL_local_data{T}(gd)
     ld.GD = gd
     user = LK.MODULE_user(gd)
@@ -83,13 +85,21 @@ function _tdkeys(f, ld, text::String)
     return nothing
 end
 
-# what `interruptHandler(ld, 2, safe)` writes to user_error when the user types `text`
-_tdint(ld, text::String, safe::Bool) =
-    _tdcap(
-        () -> _tdkeys(() -> LK.interruptHandler(ld, 2, safe), ld, text),
+# what `interruptHandler(ld, 2)` writes to user_error when the user types `text`: safe, as a synchronous signal; not safe, as an
+# asynchronous one that was pending already (Control-C twice)
+function _tdint(ld, text::String, safe::Bool)
+    sync = ld.signal_is_sync
+    ld.signal_is_sync = safe
+    safe || LK.raiseSignal(ld, 2)
+    txt = _tdcap(
+        () -> _tdkeys(() -> LK.interruptHandler(ld, 2), ld, text),
         ld,
         LK.SNO_USER_ERROR
     )
+    ld.signal_is_sync = sync
+    safe || LK.clearGcSignal!(ld, 2)       # an exit request returns before the bit is read
+    return txt
+end
 
 # the texts of the collected messages: entry k of a printMessage's four (text, term, newline, backtrace)
 _tdtext(ld, i::Int) = LK.sym_text(ld.messages[i][2])
@@ -270,11 +280,22 @@ end
     gd, ld, cl, h = _tdhand(_TD)
     P = LK
     n0 = length(ld.messages)
+    r = Ref(-1)
+    # called from Prolog, no signal is being handled: the interrupt is made pending for the next safe point (pl-trace.c:1957-1965)
+    r[] = P.pl_prolog_interrupt0_va(ld, 0, 0, _tdctx(_TD))
+    @test r[] == P.FTRUE && length(ld.messages) == n0
+    @test P.pendingSignal(ld, 2) == 1
+    # the second one is forced: the bit goes, the unsafe prompt is written
+    txt = _tdcap(
+        () -> _tdkeys(() -> P.PL_interrupt(ld, 2), ld, "c\n"), ld, P.SNO_USER_ERROR
+    )
+    @test occursin("Action (h for help) ? ", txt) && P.pendingSignal(ld, 2) == 0
+    ld.signal_is_sync = true                                   # while a signal is handled at a safe point
+    n0 = length(ld.messages)
     txt = _tdcap(
         () -> _tdkeys(() -> P.PL_interrupt(ld, 2), ld, "c\n"), ld, P.SNO_USER_ERROR
     )
     @test txt == "" && length(ld.messages) - n0 == 8          # the safe path: begin and end
-    r = Ref(-1)
     _tdcap(
         () -> _tdkeys(
             () -> r[] = P.pl_prolog_interrupt0_va(ld, 0, 0, _tdctx(_TD)), ld, "c\n"
@@ -324,6 +345,7 @@ end
 function _tdstream(text::String, tty::Bool)
     bufp = Ref{Union{Nothing, Vector{UInt8}}}(Vector{UInt8}(codeunits(text)))
     s = LK.Sopenmem(bufp, Ref(sizeof(text)), "r")
+    LK.Sfeof(s)                  # a memory stream is filled on the first read (pl-stream.c Sfeof, S__fillbuf): the text waits in the buffer
     tty && (s.flags |= LK.SIO_ISATTY)
     return s
 end

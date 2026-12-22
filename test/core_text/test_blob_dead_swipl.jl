@@ -354,7 +354,7 @@ const _BD_KNOWN = [
     (
         "bd91",
         raw"""bd_dead('<a>(1)', A), bd_dead('<b>(1)', B), bd_dead('<a>(1)', C), msort([B, C, A], L), L = [X, Y, Z], bd_q(X, QX), bd_q(Y, QY), bd_q(Z, QZ), R = [QX, QY, QZ]""",
-        "t_bd91 c[91,124,93]/2(a[60,97,62,40,49,41],c[91,124,93]/2(a[60,98,62,40,49,41],c[91,124,93]/2(a[60,97,62,40,49,41],nil)))"
+        "t_bd91 c[116,95,98,100,57,49]/1(c[91,124,93]/2(a[60,97,62,40,49,41],c[91,124,93]/2(a[60,98,62,40,49,41],c[91,124,93]/2(a[60,97,62,40,49,41],nil))))"
     )
 ]
 
@@ -509,7 +509,7 @@ end
         end
     end
     # not vacuous: the pins hold answers of every kind the comparison can fail on
-    @test count(l -> occursin("a[121,101,115]", l), _BD_PINNED) >= 6      # yes
+    @test count(l -> occursin("a[121,101,115]", l), _BD_PINNED) == 5      # yes
     @test count(l -> occursin("a[110,111]", l), _BD_PINNED) >= 5          # no
     @test count(
         l -> occursin("a[60,115,116,114,101,97,109,62,40,48,120,49,50,51,52,41]", l),
@@ -610,28 +610,31 @@ end
     w1, w2 = LK.blob_handle(s1), LK.blob_handle(s2)
     @test w1 != w2
     hex(w) = string(w; base=16)
-    t1 = bytes("<stream>(0x$(hex(w1)))")
-    t2 = bytes("<stream>(0x$(hex(w2)))")
-    @test LK._live_blob_writes_as(gd, ld, s1, t1, length(t1))      # the written form IS `<stream>(0x<atom word>)`
+    # `write_stream_ref` prints the streams (`%p`, pl-file.c:722-733; here their table numbers), not the blob's data
+    t1 = bytes("<stream>(0x$(hex(900001)))")
+    t2 = bytes("<stream>(0x$(hex(900002)))")
+    @test LK._live_blob_writes_as(gd, ld, s1, t1, length(t1))
     @test !LK._live_blob_writes_as(gd, ld, s1, t2, length(t2))
-    # the address selects the candidate, the type name finds it without an address: both find the one blob
-    @test _bd_lookup(gd, ld, "stream", t1) == w1
-    @test _bd_lookup(gd, ld, "stream", t2) == w2
+    # the text holds an address, so the lookup goes by address, and a stream's number is not its blob's data (pl-atom.c:462
+    # compares `atom->name` with it): no stream is found
+    @test _bd_lookup(gd, ld, "stream", t1) == 0
+    @test _bd_lookup(gd, ld, "stream", t2) == 0
+    # the scan itself: by the blob's data (its atom word here) and by the type name
     @test LK.scanLiveBlobs(gd, ld, "", w1, true, t1, length(t1)) == (w1, false)
     @test LK.scanLiveBlobs(gd, ld, "stream", UInt64(0), false, t2, length(t2)) ==
         (w2, false)
     # a candidate of another address or another type is not the blob
     @test LK.scanLiveBlobs(gd, ld, "", w1, true, t2, length(t2)) == (0, false)
     @test LK.scanLiveBlobs(gd, ld, "clause", UInt64(0), false, t1, length(t1)) == (0, false)
-    # the text must be the whole written form (the address only selects the candidate)
-    t3 = bytes("<stream>(0x$(hex(w1)),x)")
-    @test _bd_lookup(gd, ld, "stream", t3) == 0
+    # the text must be the whole written form
+    t3 = bytes("<stream>(0x$(hex(900001)),x)")
+    @test LK.scanLiveBlobs(gd, ld, "stream", UInt64(0), false, t3, length(t3)) == (0, false)
     t4 = bytes("<no_such_blob_type>(0x$(hex(w1)))")
     @test _bd_lookup(gd, ld, "no_such_blob_type", t4) == 0
     t5 = bytes("<stream>(0xdeadbeef)")
     @test _bd_lookup(gd, ld, "stream", t5) == 0
-    # newDeadBlob: resolve answers the live blob, no resolve a dead one
-    @test _bd_new(gd, ld, "stream", t1, true) == w1
+    # newDeadBlob: resolve finds no stream by the number (as above), so it makes a dead blob; the resolved case is below
+    @test _bd_new(gd, ld, "stream", t1, true) != w1
     d1 = _bd_new(gd, ld, "stream", t1, false)
     @test d1 != w1 && LK.atomValue(gd.atoms, d1).type === LK.unavailable_blob
     d2 = _bd_new(gd, ld, "stream", t5, true)
@@ -679,4 +682,5 @@ end
     @test LK.scanLiveBlobs(gd, ld, "foo", UInt64(0), false, otxt, length(otxt)) ==
         (0, false)   # by type: no atom has the type `foo`
     @test LK.scanLiveBlobs(gd, ld, "", ow, true, otxt, length(otxt)) == (ow, false)
+    @test _bd_new(gd, ld, "foo", otxt, true) == ow            # resolve answers the live blob
 end

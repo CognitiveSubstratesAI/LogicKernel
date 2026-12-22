@@ -240,7 +240,9 @@ end
             c=LK.Qgetc(fd);
             loaded[]=first(LK.lookupBlob(ld.atoms, UInt8[c % UInt8], 1, stype[]))
         )
-    stype[] = LK.PL_blob_t(LK.PL_BLOB_UNIQUE, "qs_hooked", nothing, nothing, save, load)
+    stype[] = LK.PL_blob_t(
+        LK.PL_BLOB_UNIQUE, "qs_hooked", nothing, nothing, nothing, nothing, save, load
+    )
     w, _ = LK.lookupBlob(ld.atoms, UInt8[1, 2, 3], 3, stype[])
     # XR_BLOB, the type (XR_BLOB_TYPE and its name, 9 bytes), then what the save hook wrote, not the bytes of the atom
     r, bytes = _qs_run(st -> (LK.putAtom(ld, st, w); st.savedXRTableId))
@@ -249,7 +251,9 @@ end
     @test z == loaded[] && z != w
     # a save hook that fails with no pending exception: the stream is in error
     bad(ld, w, fd) = false
-    btype = LK.PL_blob_t(LK.PL_BLOB_UNIQUE, "qs_badsave", nothing, nothing, bad, nothing)
+    btype = LK.PL_blob_t(
+        LK.PL_BLOB_UNIQUE, "qs_badsave", nothing, nothing, nothing, nothing, bad, nothing
+    )
     b, _ = LK.lookupBlob(ld.atoms, UInt8[4], 1, btype)
     flags, _ = _qs_run(st -> (LK.putAtom(ld, st, b); st.wicFd.flags))
     @test (flags & LK.SIO_FERR) != 0

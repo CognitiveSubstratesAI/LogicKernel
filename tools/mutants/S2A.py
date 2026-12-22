@@ -117,7 +117,7 @@ MUTANTS = [
          old="            pos.linepos = lpos\n",
          new="            nothing\n"),
     dict(id="S2A-T6 set_stream/2 file_name(F) keeps the old name (KILL s112, s113)", file=F, targets=TS,
-         old="        setFileNameStream(gd, s, mk_sym(T, Symbol(text_string(txt))))\n",
+         old="        setFileNameStream(gd, s, mk_sym(T, _sym_of_text(String(text_string(txt)))))\n",
          new="        nothing\n"),
     dict(id="S2A-T7 set_stream/2 timeout(infinite) is refused like any other time (KILL s136)", file=F, targets=TS,
          old="        if !(v !== nothing && _sym_is(v, :infinite))\n",

@@ -137,7 +137,7 @@ MUTANTS = [
          new="if false   "),
     dict(id="CONT1-E5 put_continuation adds the '$cont$' of a frame with a LAST call (KILL test_cont_run_swipl.jl:171 r_lco: the list is empty)",
          file=C, targets=RUN,
-         old="if !is_last_call(pc)",
+         old="if !is_last_call(gd, pc)",
          new="if true"),
     dict(id="CONT1-E6 put_continuation treats a catch/3 or reset/3 frame as an ordinary frame (KILL test_cont_run_swipl.jl r_catch_throw: an exception after the resume is no longer caught; r_catch_shape: the list holds call(catch(...)); r_catch_len and r_catch_shift answer the same under it)",
          file=C, targets=RUN,
@@ -167,8 +167,8 @@ MUTANTS = [
          new="elseif op == B_UNIFY_VAR && false "),
     dict(id="CONT1-W3 mark_active_environment walks on past I_EXIT (KILL test_cont_run_swipl.jl:148 r_meta_shift, :162 r_iter: the walk leaves the clause's code)",
          file=G, targets=RUN,
-         old="walk_and_mark(state, codes, pc, I_EXIT)",
-         new="walk_and_mark(state, codes, pc, I_EXITFACT)"),
+         old="walk_and_mark(_query_gd(ld), state, codes, pc, I_EXIT)",
+         new="walk_and_mark(_query_gd(ld), state, codes, pc, I_EXITFACT)"),
     # ── the CONT1 engine fix (audit D-0424 option A): c_cut's marks, dropDeadRecords!, the three LCO sites' slow path ──
     # KILL rows: test_cont_run_swipl.jl r_ite_once (I_DEPART under catch/3's meta-call; the answer's pool check `_cr_pools_live`),
     # r_y (L_NOLCO: cr_y's compiled last call), r_y_meta (I_DEPART), r_sb (shallow_backtrack: cr_sb's clause choice point resumed in place).

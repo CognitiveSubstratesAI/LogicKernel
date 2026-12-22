@@ -46,20 +46,20 @@ end
 @testset "initPrologLocalData!: updateAlerted(LD) is the last call" begin
     gd, ld = _s1_dbs()
     # the limit bits of `alerted` are recomputed from the (reset) limits, so a stale bit goes
-    ld.alerted = LK.ALERT_DEPTHLIMIT | LK.ALERT_INFERENCELIMIT
+    @atomic ld.alerted = LK.ALERT_DEPTHLIMIT | LK.ALERT_INFERENCELIMIT
     LK.initPrologLocalData!(ld)
-    @test (ld.alerted & (LK.ALERT_DEPTHLIMIT | LK.ALERT_INFERENCELIMIT)) == 0
+    @test ((@atomic ld.alerted) & (LK.ALERT_DEPTHLIMIT | LK.ALERT_INFERENCELIMIT)) == 0
     # a signal that is pending stays visible: the bit is rebuilt, not cleared
     ld.gc.sig_pending = UInt64(1)
-    ld.alerted = Int32(0)
+    @atomic ld.alerted = Int32(0)
     LK.initPrologLocalData!(ld)
-    @test (ld.alerted & LK.ALERT_SIGNAL) != 0
+    @test ((@atomic ld.alerted) & LK.ALERT_SIGNAL) != 0
     # the order: the limits are written before `updateAlerted` reads them
     ld.depth_info_limit = 11
     ld.gc.sig_pending = UInt64(0)
     LK.initPrologLocalData!(ld)
-    @test (ld.alerted & LK.ALERT_DEPTHLIMIT) == 0
-    @test (ld.alerted & LK.ALERT_SIGNAL) == 0
+    @test ((@atomic ld.alerted) & LK.ALERT_DEPTHLIMIT) == 0
+    @test ((@atomic ld.alerted) & LK.ALERT_SIGNAL) == 0
 end
 
 @testset "alert_handler: the saved handler token (pl-setup.c:877-889)" begin
@@ -104,7 +104,7 @@ end
     @test isempty(ld.fli_unwind_hooks)                          # cleanAbortHooks(ld)
     # upstream's order, pinned: `free_coverage_data` recomputes `alerted` (updateAlerted) while the undo goals are still scheduled, `free_undo_data` comes
     # after it and does not recompute: ALERT_UNDO is still set (the value follows from the C order, pl-setup.c:1773-1810 against pl-coverage.c)
-    @test (ld.alerted & LK.ALERT_UNDO) != 0
+    @test ((@atomic ld.alerted) & LK.ALERT_UNDO) != 0
     # a second call finds nothing to release and does no harm
     @test LK.freePrologLocalData!(ld) === nothing
     @test ld.coverage.active == 0

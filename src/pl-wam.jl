@@ -209,44 +209,61 @@ function do_undo(ld::PL_local_data, m::mark)::Nothing
     return nothing
 end
 
+# PORT: pl-incl.h ALERT_DEBUG
+"Alert bit: the debugger is on, `debugstatus.debugging` (pl-incl.h `ALERT_DEBUG`; S13TRC1)."
+const ALERT_DEBUG = Int32(0x080)
+
 # PORT: pl-wam.c updateAlerted
-# DIVERGES: the signal, the wakeup, the undo, since P3 the depth and inference limit bits and since VMID1 the profile bit — `alerted` carries no other (src/pl-incl.jl);
-# `is_signalled` reads the collector's virtual signals (G1-C); no compare-and-swap (one engine per thread).
+# (swipl-devel 18168e629eab, src/pl-wam.c:207-247) The store is upstream's compare-and-swap loop on the `@atomic` field (a raise
+# from another thread between the read and the store makes it recompute).
+# DIVERGES: the signal, the wakeup, the undo, the string buffer, since P3 the depth and inference limit bits and since VMID1 the profile bit — `alerted` carries no other (src/pl-incl.jl);
+# `is_signalled` reads the collector's virtual signals (G1-C).
 # Since TX1e `ALERT_UNDO` while undo goals are scheduled (pl-wam.c:245); since P3 the depth and inference limit bits; since VMIC1
 # `LD->slow_unify` (pl-wam.c:216-220, swipl-devel 18168e629eab), the field the body unification instructions read (`_slow_unify`);
 # since VMID1 `ALERT_PROFILE` while `ld.profile.active` (pl-wam.c:222-224 at the pin); since COV1 `ALERT_COVERAGE` while the
 # coverage collection is active (pl-wam.c:246 at the pin).
-# no code yet: the other masks (exit requests, the debugger, string buffers).
+# since S13TRC1 `ALERT_DEBUG` while `debugstatus.debugging` is set (pl-wam.c:242); `ALERT_BUFFER` while the string stack is
+# not empty (pl-wam.c:244); no code yet: the exit requests' mask.
 "Recompute `ld.alerted` from the engine's state: `ALERT_SIGNAL` while a signal is pending, `ALERT_WAKEUP` while the wakeup list is not empty, `ALERT_UNDO` while undo goals wait, the limit bits while a limit is set, `ALERT_COVERAGE` while the coverage collection is active; and `ld.slow_unify` from the `vmi_builtin` and `occurs_check` flags (pl-wam.c)."
 function updateAlerted(ld::PL_local_data)::Nothing
-    mask = Int32(0)
-    is_signalled(ld) && (mask |= ALERT_SIGNAL)     # if ( is_signalled() ) mask |= ALERT_SIGNAL;
-    if !truePrologFlag(ld, PLFLAG_VMI_BUILTIN) ||   # if ( !truePrologFlag(PLFLAG_VMI_BUILTIN) ||
-        ld.prolog_flag_occurs_check != OCCURS_CHECK_FALSE  #      ld->prolog_flag.occurs_check != OCCURS_CHECK_FALSE )
-        ld.slow_unify = true                        # ld->slow_unify = true;  /* see VMI B_UNIFY_VAR */
-    else
-        ld.slow_unify = false                       # ld->slow_unify = false;
+    while true                                      # do { ... } while ( !COMPARE_AND_SWAP_INT(&ld->alerted, old, mask) )
+        mask = Int32(0)
+        old = @atomic :monotonic ld.alerted         # old = ld->alerted
+        is_signalled(ld) && (mask |= ALERT_SIGNAL)     # if ( is_signalled() ) mask |= ALERT_SIGNAL;
+        if !truePrologFlag(ld, PLFLAG_VMI_BUILTIN) ||   # if ( !truePrologFlag(PLFLAG_VMI_BUILTIN) ||
+            ld.prolog_flag_occurs_check != OCCURS_CHECK_FALSE  #      ld->prolog_flag.occurs_check != OCCURS_CHECK_FALSE )
+            ld.slow_unify = true                        # ld->slow_unify = true;  /* see VMI B_UNIFY_VAR */
+        else
+            ld.slow_unify = false                       # ld->slow_unify = false;
+        end
+        ld.profile.active != PROF_INACTIVE && (mask |= ALERT_PROFILE)   # if ( ld->profile.active ) mask |= ALERT_PROFILE;
+        ld.depth_info_limit != DEPTH_NO_LIMIT && (mask |= ALERT_DEPTHLIMIT)         # if ( ld->depth_info.limit != DEPTH_NO_LIMIT )
+        ld.inference_limit_limit != INFERENCE_NO_LIMIT && (mask |= ALERT_INFERENCELIMIT)   # inference_limit.limit != INFERENCE_NO_LIMIT
+        # ld->stacks.local.base && !isVar(*valTermRef(ld->attvar.head)): the head made by the stacks' set-up
+        (ld.attvar_head != 0 && ld.gstack[_attvar_head_cell(ld)] != 0) &&
+            (mask |= ALERT_WAKEUP)
+        UNDO_SCHEDULED(ld) && (mask |= ALERT_UNDO)      # if ( UNDO_SCHEDULED(ld) ) mask |= ALERT_UNDO
+        ld.fli.string_buffers.top != 0 && (mask |= ALERT_BUFFER)   # if ( ld->fli.string_buffers.top ) mask |= ALERT_BUFFER
+        ld.debugstatus_debugging && (mask |= ALERT_DEBUG)       # if ( ld->_debugstatus.debugging ) mask |= ALERT_DEBUG
+        ld.coverage.active != 0 && (mask |= ALERT_COVERAGE)     # if ( ld->coverage.active ) mask |= ALERT_COVERAGE (COV1)
+        (@atomicreplace ld.alerted old => mask).success && break   # seq_cst both ways (pl-inline.h:199-201)
     end
-    ld.profile.active != PROF_INACTIVE && (mask |= ALERT_PROFILE)   # if ( ld->profile.active ) mask |= ALERT_PROFILE;
-    ld.depth_info_limit != DEPTH_NO_LIMIT && (mask |= ALERT_DEPTHLIMIT)         # if ( ld->depth_info.limit != DEPTH_NO_LIMIT )
-    ld.inference_limit_limit != INFERENCE_NO_LIMIT && (mask |= ALERT_INFERENCELIMIT)   # inference_limit.limit != INFERENCE_NO_LIMIT
-    # ld->stacks.local.base && !isVar(*valTermRef(ld->attvar.head)): the head made by the stacks' set-up
-    (ld.attvar_head != 0 && ld.gstack[_attvar_head_cell(ld)] != 0) && (mask |= ALERT_WAKEUP)
-    UNDO_SCHEDULED(ld) && (mask |= ALERT_UNDO)      # if ( UNDO_SCHEDULED(ld) ) mask |= ALERT_UNDO
-    ld.coverage.active != 0 && (mask |= ALERT_COVERAGE)     # if ( ld->coverage.active ) mask |= ALERT_COVERAGE (COV1)
-    ld.alerted = mask
     return nothing
 end
 
 # PORT: pl-wam.c raiseSignal
-# DIVERGES: the pending signals are the bits of `ld.gc.sig_pending` (bit `sig - SIG_PROLOG_OFFSET`): only the virtual signals have one, so an
-# OS signal number (`sig < SIG_PROLOG_OFFSET`, a shift that leaves no bit) sets `ALERT_SIGNAL` alone. Upstream's compare-and-swap loop on
-# `alerted` is a plain or (see `inference_safepoint`). `ld` is never NULL.
+# (swipl-devel 18168e629eab, src/pl-wam.c:258-273) The loop on the `@atomic` `alerted` is upstream's.
+# DIVERGES: the pending signals are the bits of the one word `ld.gc.sig_pending` (`SIGMASK_MASK`), a plain field and a plain or, where
+# upstream's `WSIGMASK_SET` is atomic. `ld` is never NULL.
 "Make signal `sig` pending in `ld` and alert it; false for an invalid signal number (pl-wam.c)."
 function raiseSignal(ld::PL_local_data, sig::Int)::Bool
     if IS_VALID_SIGNAL(sig)                                      # if ( IS_VALID_SIGNAL(sig) && ld )
-        ld.gc.sig_pending |= UInt64(1) << (sig - SIG_PROLOG_OFFSET)  # WSIGMASK_SET(ld->signal.pending, sig)
-        ld.alerted |= ALERT_SIGNAL                               # ... alerted|ALERT_SIGNAL
+        ld.gc.sig_pending |= SIGMASK_MASK(sig)                   # WSIGMASK_SET(ld->signal.pending, sig)
+        while true                                               # do { alerted = ld->alerted; }
+            alerted = @atomic :monotonic ld.alerted
+            # while ( !COMPARE_AND_SWAP_INT(&ld->alerted, alerted, alerted|ALERT_SIGNAL) )
+            (@atomicreplace ld.alerted alerted => alerted | ALERT_SIGNAL).success && break
+        end
         return true
     end
 
@@ -254,14 +271,12 @@ function raiseSignal(ld::PL_local_data, sig::Int)::Bool
 end
 
 # PORT: pl-wam.c pendingSignal
-# DIVERGES: only the virtual signals can be pending (`ld.gc.sig_pending`, bit `sig - SIG_PROLOG_OFFSET`, see `raiseSignal`): no
-# OS handler is installed (`prepareSignal!`), so an OS signal number (`sig < SIG_PROLOG_OFFSET`) is never pending here: 0. `ld`
+# DIVERGES: the pending signals are the one word `ld.gc.sig_pending` (see `raiseSignal`). `ld`
 # is never NULL (upstream's `-1` for `ld == NULL` cannot arise); an invalid signal number is -1, as upstream's.
 "Whether signal `sig` is pending: 1 or 0, -1 for an invalid signal number (pl-wam.c)."
 function pendingSignal(ld::PL_local_data, sig::Int)::Int
     if IS_VALID_SIGNAL(sig)                         # if ( IS_VALID_SIGNAL(sig) && ld )
-        sig < SIG_PROLOG_OFFSET && return 0         # (no OS signal is ever pending)
-        return Int((ld.gc.sig_pending >> (sig - SIG_PROLOG_OFFSET)) & UInt64(1))  # WSIGMASK_ISSET(ld->signal.pending, sig)
+        return (ld.gc.sig_pending & SIGMASK_MASK(sig)) != 0 ? 1 : 0  # WSIGMASK_ISSET(ld->signal.pending, sig)
     end
 
     return -1
@@ -273,14 +288,14 @@ end
 # call, so every 2^14th inference the machine loop calls `inference_safepoint`. The test on the common path is one mask and one compare.
 const INFERENCE_SAFEPOINT_MASK = 0x3fff     # 2^14 - 1
 
-# DIVERGES (THR-T11): another thread raises `ALERT_SIGNAL` with a plain read-modify-write of `alerted` (`raiseSignal`; upstream's
-# `raiseSignal` is a compare-and-swap loop), so the owner's own `alerted &= ~..` can overwrite it. `sig_pending` keeps the pending bit; this
-# arm sets `ALERT_SIGNAL` again when a signal is pending, so a bit lost that way is back within one cadence. The atomic field is a design call
-# (every access site of `alerted` changes), see evidence/THR-B1/handoff.md (the T11 note).
+# DIVERGES (THR-T11): the owner's `alerted &= ~..` is a load and a store, upstream's plain read-modify-write, so it can overwrite a bit
+# that `raiseSignal`'s swap set between the two. `sig_pending` keeps the pending bit; this arm sets `ALERT_SIGNAL` again when a signal is
+# pending, so a bit lost that way is back within one cadence.
 "The cold arm of the inference counter's test: a Julia safepoint (only with more than one Julia thread) and the re-arm of `ALERT_SIGNAL` for a pending signal (THR-T11)."
 @noinline function inference_safepoint(ld::PL_local_data)::Nothing
     Threads.nthreads() > 1 && GC.safepoint()
-    is_signalled(ld) && (ld.alerted |= ALERT_SIGNAL)
+    is_signalled(ld) &&
+        (@atomic :monotonic ld.alerted = (@atomic :monotonic ld.alerted) | ALERT_SIGNAL)
     return nothing
 end
 
@@ -587,8 +602,7 @@ const YIELD_TERM_DEBUG = -2
 # DIVERGES: `ld` is an argument; `qf->yield.wstate` and `qf->yield.term` are the pool record's `yield_wstate` and `yield_term`, and
 # `LD->trace.yield.port` is `ld.trace_yield_port` (SMALLGAP5). `saveWakeup` returns `nothing` where upstream's returns false (no
 # space for the foreign frame); upstream ignores that result and keeps `state.fid` 0 with the flags 0 and `outofstack` set, which is
-# the state built here. Nothing calls it yet: its callers are the debugger's VM helpers (pl-vmi.c `debug_call_continue` and the
-# four others of the `PL_TRACE_ACTION_YIELD` switch), and no query of the kernel opens with `PL_Q_ALLOW_YIELD`.
+# the state built here. Its callers are the arms `PL_TRACE_ACTION_YIELD` of the debugger's helpers in the run loop (S13YLD).
 "Set the state of the debugger aside for a yield at `port`; the status `PL_next_solution` returns (pl-wam.c)."
 function debug_yield(ld::PL_local_data{T}, port::Integer)::Int where {T}
     qf = ld.queries[ld.query]                       # QueryFrame qf = LD->query
@@ -646,11 +660,15 @@ function open_foreign_frame(ld::PL_local_data{T})::Int where {T}
 end
 
 # PORT: pl-wam.c vmi_fopen
-# DIVERGES: the debugger's branch (a `CHP_DEBUG` choice point, wam:552-557) is not ported;
-# `FLI_SET_VALID` is `O_DEBUG` only.
+# DIVERGES: `FLI_SET_VALID` is `O_DEBUG` only.
 "Open the foreign frame of a deterministic foreign call of `def` in frame `fr` (pl-wam.c `vmi_fopen`)."
 function vmi_fopen(ld::PL_local_data{T}, fr::Int, def::Definition{T})::Nothing where {T}
     p = argFrameP(ld.frames[fr].base, def.arity)        # ffr = (FliFrame)argFrameP(fr, arity)
+    if ld.debugstatus_debugging                         # if ( debugstatus.debugging )
+        setLTop!(ld, p)                                 # lTop = (LocalFrame)argFrameP(fr, def->functor->arity)
+        newChoice(ld, CHP_DEBUG, fr)                    # BFR = newChoice(CHP_DEBUG, fr)
+        p = ld.lTop                                     # ffr = (FliFrame)lTop
+    end
     ffr = pushFliFrame!(ld, p)
     setLTop!(ld, p + SIZEOF_FLIFRAME)                   # lTop = (LocalFrame)(ffr+1)
     f = ld.fliframes[ffr]
@@ -713,8 +731,7 @@ end
 # restores it after, pl-setup.c:525/617)
 # DIVERGES: the sizes are positions, where upstream's are bytes: `sizeof(struct localFrame)` is `SIZEOF_LOCALFRAME`,
 # `MAXARITY*sizeof(word)` is `MAXARITY`. `FLI_SET_VALID` is `O_DEBUG` only. `no_free_before` keeps the record's old value, as
-# upstream leaves the word as it was (its two writers in src/ set it, `open_foreign_frame` and the run loop). Its caller
-# `dispatch_signal` comes with the signal step.
+# upstream leaves the word as it was (its two writers in src/ set it, `open_foreign_frame` and the run loop).
 "Open a foreign frame to handle a signal, `MAXARITY` positions above `lTop` unless `sync`; its handle, or 0 without room (pl-wam.c)."
 function PL_open_signal_foreign_frame(ld::PL_local_data{T}, sync::Bool)::Int where {T}
     minspace = SIZEOF_LOCALFRAME + MINFOREIGNSIZE  # sizeof(struct localFrame) + MINFOREIGNSIZE*sizeof(word)
@@ -770,8 +787,8 @@ or raise — then `ex` gets the exception (pl-wam.c). Its callers are implicit c
 `findCatcher` (catch/3's catcher).
 """
 function foreignWakeup(ld::PL_local_data{T}, ex::term_t)::Bool where {T}
-    if (ld.alerted & ALERT_WAKEUP) != 0                     # if ( unlikely(LD->alerted & ALERT_WAKEUP) )
-        ld.alerted &= ~ALERT_WAKEUP                         #   LD->alerted &= ~ALERT_WAKEUP
+    if ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0   # if ( unlikely(LD->alerted & ALERT_WAKEUP) )
+        @atomic :monotonic ld.alerted = (@atomic :monotonic ld.alerted) & ~ALERT_WAKEUP   #   LD->alerted &= ~ALERT_WAKEUP
         h = _attvar_head_cell(ld)
         if ld.gstack[h] != 0                                #   if ( *valTermRef(LD->attvar.head) )
             fid = PL_open_foreign_frame(ld)
@@ -1126,8 +1143,7 @@ end
 # so a caller holding it — a built-in that ran this cleanup, a nested fast path — reads its own again
 # (upstream: one on the C stack per call); a new one only outside any query. A new record per call
 # was one of the two allocations per findall/3 sync-2 added (D-0140). The profiler test `!LD->profile.active` since VMID1
-# (pl-wam.c:760-762 at swipl-devel 18168e629eab). no code yet: the debugger test (`debugstatus.debugging` is set by `debug/0` and
-# read only in S_TABLED).
+# (pl-wam.c:760-762 at swipl-devel 18168e629eab), the debugger test `!debugstatus.debugging` (pl-wam.c:763) since S13TRC1.
 """
     call_internal_det_foreign(gd, ld, proc, av) -> (used, rc)
 
@@ -1146,7 +1162,8 @@ function call_internal_det_foreign(
         def.module_ == MODULE_system(gd).index &&
         def.impl_foreign_function != 0 &&
         sym_first_byte(def.name) == UInt8('$') &&    # stringAtom(def->functor->name)[0] == '$'
-        ld.profile.active == PROF_INACTIVE           # !LD->profile.active (O_PROFILE; VMID1)
+        ld.profile.active == PROF_INACTIVE &&           # !LD->profile.active (O_PROFILE; VMID1)
+        !ld.debugstatus_debugging                   # !debugstatus.debugging
         ld.statistics.inferences += 1               # LD->statistics.inferences++ (Y1)
         if ld.query == 0
             ctx = foreign_context{T}(FRG_FIRST_CALL, UInt(0), def)
@@ -1661,27 +1678,28 @@ end
 # PORT: pl-wam.c discardChoicesAfter
 # DIVERGES: the age tests compare `base` positions; the stack never moves, so there is no
 # re-basing after `frameFinished` (since V9g: the cleanup handler of a discarded cleanup frame).
-"Discard the choice points created after frame `fr`, and the frames they protected (pl-wam.c)."
+# `fr` is used for its position only, `frbase`: upstream's `b_throw_unwind_debug` passes a choice point cast to a frame
+# (`(LocalFrame)ch`, pl-vmi.c:5143), here `fr` 0 and `frbase` the choice point's position.
+"Discard the choice points created after frame `fr` (after the position `frbase`), and the frames they protected (pl-wam.c)."
 function discardChoicesAfter(
-    ld::PL_local_data{T}, fr::Int, reason::finished
+    ld::PL_local_data{T}, fr::Int, reason::finished, frbase::Int=ld.frames[fr].base
 )::Nothing where {T}
-    frbase = ld.frames[fr].base
     if ld.BFR != 0 && ld.choices[ld.BFR].base > frbase
         me = ld.BFR
         while true
             mec = ld.choices[me]
             me_undone = false
 
-            delto = fr
+            delto = frbase                          # the position of upstream's frame `delto`
             if mec.parent != 0
                 pf = ld.choices[mec.parent].frame
                 if ld.frames[pf].base > frbase
-                    delto = pf
+                    delto = ld.frames[pf].base
                 end
             end
 
             fr2 = mec.frame
-            while ld.frames[fr2].base > ld.frames[delto].base
+            while ld.frames[fr2].base > delto
                 f2 = ld.frames[fr2]
                 @assert f2.clause !== nothing ||
                     ((f2.predicate::Definition{T}).flags & P_FOREIGN) != 0
@@ -1723,13 +1741,13 @@ end
 # dereferenced word in a local, which no discard can move (the ball lies in the frozen region).
 "`discardChoicesAfter`, keeping a pending exception (pl-wam.c)."
 function dbg_discardChoicesAfter(
-    ld::PL_local_data{T}, fr::Int, reason::finished
+    ld::PL_local_data{T}, fr::Int, reason::finished, frbase::Int=ld.frames[fr].base
 )::Nothing where {T}
     if ld.exception_term != 0
         k, w, _ = _deref_loc(ld, -(ld.exception_term + 1))   # Word p = valTermRef(exception_term); deRef(p); w = *p
         @assert k != DU_CELL                                 # assert(!isVar(w))
         ld.exception_term = 0
-        discardChoicesAfter(ld, fr, reason)
+        discardChoicesAfter(ld, fr, reason, frbase)
         if _is_side_word(w)                                  # (f3-1) a grounded side value, read as a
             _slot_copy!(ld, ld.exception_bin + 1, valPtr(w)) # value: with its value, as before f3-1
         else
@@ -1740,7 +1758,7 @@ function dbg_discardChoicesAfter(
         end
         ld.exception_term = ld.exception_bin
     else
-        discardChoicesAfter(ld, fr, reason)
+        discardChoicesAfter(ld, fr, reason, frbase)
     end
     return nothing
 end
@@ -1810,8 +1828,7 @@ function dbgRedoFrame(ld::PL_local_data{T}, fr::Int, cht::choice_type)::Int wher
 end
 
 # PORT: pl-wam.c dbg_except_unwind_ltop
-# (pl-wam.c:2792-2819 at the pin 18168e629eab; its caller is b_throw's debug arm, pl-vmi.c:5188, which comes with the debugger
-# step: `b_throw_debug` goes straight to `b_throw_unwind` today)
+# (pl-wam.c:2792-2819 at the pin 18168e629eab; its caller is `b_throw_unwind_debug` in the run loop, pl-vmi.c:5188)
 # DIVERGES: `LD->environment` is `ld.environment_frame` (an index) and the tops are positions: `LD->choicepoints+1` is the
 # position above the newest choice point's record (`base + SIZEOF_CHOICE`). `lTop = e_top` is `setLTop!` (decision 3: lowering
 # it drops the records above). The foreign frames are compared by position, and 0 (no foreign frame) ends the walk, as at
@@ -2869,7 +2886,7 @@ end
     _number_free!(ld, 1)                                # popArgvArithStack(1)
     fegetround() != ar_femode && fesetround(ar_femode)  # AR_END()
     if _unify_const_loc(ld, -(ais_pos + 1), ais_c)      # deRef2(ARGP, k); canBind(*k): bindConst(k, c)
-        (ld.alerted & ALERT_WAKEUP) != 0 && return _TS_CHECK_WAKEUP   # CHECK_WAKEUP
+        ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0 && return _TS_CHECK_WAKEUP   # CHECK_WAKEUP
         return _TS_NEXT                                 # (next_instruction)
     end
     return _TS_BODY_FAILED                              # BODY_FAILED
@@ -2923,6 +2940,7 @@ The instructions the run loop EXECUTES — the leaves of its dispatch tree, each
 2026-10-05), so this one list is what the dispatch and the test both read.
 """
 const VMI_RUN = (
+    :D_BREAK,                                       # S13BRK7
     :H_ATOM, :H_SMALLINT, :H_NIL, :H_FLOAT, :H_MPZ, :H_MPQ, :H_STRING, :H_VOID, :H_VOID_N,
     :H_VAR,
     :H_FIRSTVAR, :H_FUNCTOR, :H_RFUNCTOR, :H_LIST, :H_RLIST, :H_POP, :H_LIST_FF, :B_ATOM,
@@ -2966,7 +2984,8 @@ const VMI_RUN = (
     :T_TRY_FLOAT, :T_FLOAT, :T_TRY_MPZ, :T_MPZ, :T_TRY_STRING, :T_STRING, :T_TRY_ATOM,
     :T_ATOM,
     :T_TRY_SMALLINT, :T_SMALLINT, :T_CHECKWAKEUP,
-    :S_INCR_DYNAMIC                                 # TAB1 TB6
+    :S_INCR_DYNAMIC,                                # TAB1 TB6
+    :S_THREAD_LOCAL                                 # S13BRK2
 )
 
 "Jump to the label named after instruction `x`, one of those `table` names (a balanced tree of compares)."
@@ -3021,6 +3040,18 @@ function destroyLocalDefinition(
     block[tid - bs + 1] = nothing
     if ld0 !== nothing
         (ld0.flags & P_DIRTYREG) != 0 && unregisterDirtyDefinition!(gd, ld0)
+        if ld0.module_ != 0         # destroyDefinition(local): its size, and its clauses' (removeClausesPredicate)
+            memory = SIZEOF_DEFINITION
+            c = ld0.impl_clauses.first_clause
+            while c !== nothing
+                cl = c.clause::Clause{T}
+                if (cl.flags & CL_ERASED) == 0
+                    memory += 8 * (sizeofClause(length(cl.codes)) + SIZEOF_CREF_CLAUSE)
+                end
+                c = c.next
+            end
+            gd.modules[ld0.module_].code_size -= memory
+        end
         ld0.impl_clauses.first_clause = nothing
         ld0.impl_clauses.last_clause = nothing
         ld0.impl_clauses.number_of_clauses = UInt32(0)
@@ -3069,7 +3100,7 @@ end
 # PORT: pl-wam.c getProcDefinedDefinition
 # DIVERGES: the database `gd` is an argument (`trapUndefined` reads its modules), and the local data `ld`
 # as upstream's `DECL_LD`. Since THR-T14 the thread-local branch is upstream's (`getLocalProcDefinition`). The other call sites that read
-# `proc.definition` where upstream calls `getProcDefinition(proc)` in the VM (the `S_THREAD_LOCAL` supervisor and the call instructions of the
+# `proc.definition` where upstream calls `getProcDefinition(proc)` in the VM (the call instructions of the
 # run loop below) are engine core and are listed in evidence/THR-T15/handoff.md; the non-run-loop sites are routed since THR-T15.
 "`def`, or the definition `trapUndefined` resolves it to when it is not defined, or the calling thread's instance when `def` is thread-local (pl-wam.c)."
 function getProcDefinedDefinition(
@@ -3225,8 +3256,8 @@ end
 
 # PORT: pl-wam.c exceptionUnwindGC
 # DIVERGES: the `gced_size`s are `ld.gc.global_policy`/`trail_policy`'s; the collector is given the VM-state callback (`get_vmi_state`) as every
-# kernel caller of `garbageCollect` is. Its one caller upstream, `dbg_except_start_tracer` (pl-wam.c:2857, from `b_throw_unwind_debug`
-# pl-vmi.c:5196), is debugger code, DBG1's to port (see `b_throw_debug` in the run loop): nothing in the kernel calls it yet.
+# kernel caller of `garbageCollect` is. Its one caller, `dbg_except_start_tracer` (pl-wam.c:2857), runs from `b_throw_unwind_debug`
+# in the run loop (pl-vmi.c:5196).
 "Before the tracer starts on an exception: reset the `gced_size`s, request a trim and collect when one is due (pl-wam.c `exceptionUnwindGC`)."
 function exceptionUnwindGC(ld::PL_local_data)::Nothing
     # GC-POINT pl-wam.c:1990-1999
@@ -3623,7 +3654,7 @@ end
 # PORT: pl-wam.c dbg_except_start_tracer
 # DIVERGES: the `DEBUG(MSG_STACK_OVERFLOW, ...)` line is left out (no debug-message switch); `LD->critical` is `ld.critical`
 # (`startCritical`/`endCritical` would also test pending signals: upstream only counts, so the field is). `trace_if_space`
-# is src/pl-trace.jl's. NOT CALLED YET: its caller is the debugger's `b_throw_unwind_debug` (pl-vmi.c:5196, DBG1).
+# is src/pl-trace.jl's. Its caller is `b_throw_unwind_debug` in the run loop (pl-vmi.c:5196).
 "Before the tracer shows an uncaught exception: collect and trim, and start the tracer when there is room; true when it started (pl-wam.c)."
 function dbg_except_start_tracer(ld::PL_local_data{T})::Bool where {T}
     exceptionUnwindGC(ld)
@@ -3631,7 +3662,7 @@ function dbg_except_start_tracer(ld::PL_local_data{T})::Bool where {T}
         ld.critical += 1                                # LD->critical++; do not handle signals
         trimStacks!(ld, false)
         if !printMessage(ld, :error, ld.exception_term)
-            println(stderr, "Failed to print exception message")   # Sdprintf(...)
+            _qlf_Sdprintf!(ld, "Failed to print exception message\n")   # Sdprintf(...)
         end
         ld.critical -= 1
         return true
@@ -3642,8 +3673,8 @@ end
 
 # PORT: pl-wam.c dbg_except_discard_frame
 # DIVERGES: `LD->environment` is `ld.environment_frame` (a frame index); the frames never move, so upstream's reason for re-reading it
-# (a GC or stack shift during the discard) does not arise, and it is re-read all the same. The debugger's `B_THROW` arm
-# (pl-vmi.c:5189 at the pin) is not ported: the run loop's unwinding is the non-debug one (`b_throw_unwind`), so nothing calls this yet.
+# (a GC or stack shift during the discard) does not arise, and it is re-read all the same. Its caller is
+# `b_throw_unwind_debug` in the run loop (pl-vmi.c:5189 at the pin).
 "Discard the innermost frame while unwinding an exception in debug mode: its choice points, the frame, and `frameFinished` when watched (pl-wam.c)."
 function dbg_except_discard_frame(ld::PL_local_data)::Nothing
     if (ld.frames[ld.environment_frame].flags & FR_WATCHED) != 0    # if ( ison(LD->environment, FR_WATCHED) )
@@ -3659,8 +3690,8 @@ end
 
 # PORT: pl-wam.c is_yieled_exception
 # DIVERGES: `ld` is an argument; `LD->query->yield.wstate` is the current query's pool record's `yield_wstate`, and the saved ball's
-# term reference is `wakeup_state_exception`'s (src/pl-attvar.jl, SMALLGAP3). No caller yet (the resume branch of
-# `PL_next_solution` for `YIELD_TERM_DEBUG`, pl-wam.c:3884, has no code yet).
+# term reference is `wakeup_state_exception`'s (src/pl-attvar.jl, SMALLGAP3). Its caller, the resume branch of
+# `PL_next_solution`, asks before `restoreWakeup` ends the frame (S13YLD).
 "Whether the exception `ex` is the one that `debug_yield` set aside, at the exception port (pl-wam.c)."
 function is_yieled_exception(ld::PL_local_data{T}, ex::term_t)::Bool where {T}
     if ld.trace_yield_port == EXCEPTION_PORT        # if ( LD->trace.yield.port == EXCEPTION_PORT )
@@ -3754,7 +3785,7 @@ _vm_functor(ld::PL_local_data{T}, name::Symbol, arity::Int) where {T} =
 # code. `pop` is returned as the second value (upstream's `int *pop`). The compounds are laid in ONE block by
 # `allocGlobalCells!` (upstream's `allocGlobal`), which cannot fail, so `if ( !gt ) return false` goes; `setVar(*a)` of a first
 # variable is `_slot_new_var!`; the arithmetic operands are the numbers of `ld.arith_numbers` (`argvArithStack`). `FUNCTOR_*`
-# are looked up (`_vm_functor`). NOT CALLED YET (its caller is `callBreakHook`, whose caller is the `D_BREAK` arm of the run loop).
+# are looked up (`_vm_functor`). Its caller is `callBreakHook`.
 """
     put_vm_call(ld, t, fr, PC, op, has_firstvar) -> (Bool, pop)
 
@@ -3989,12 +4020,9 @@ end
 # DIVERGES: `frame` and `bfr` are frame and choice-point INDICES (0 for none), `PC` the position of the opcode in the frame's
 # clause `codes` (see `put_vm_call`); nothing moves, so `SAVE_PTRS`/`RESTORE_PTRS` have nothing to do. Returns `(action, pop)`, the
 # `break_action` and upstream's `*pop`. `prolog:break_hook/7` is looked up each call (upstream caches it in
-# `GD->procedures.prolog_break_hook7`); `getProcDefinition` is `proc.definition`. `LD->slow_unify = true` for `B_UNIFY_VAR`/
-# `B_UNIFY_FIRSTVAR` has no field to set (`_slow_unify` reads the occurs-check flag, src/pl-wam.jl): the run loop's `D_BREAK` arm
-# owns it. `pc_offset` is the length of the instruction (`stepPC(PC) - PC`, `1 + arguments`); the parent query's saved `PC` is its
-# `registers_pc` (an immutable `Code`, replaced). The global-space check names its safe point `:callBreakHook`: the audit's table
-# (docs/g1gc_safe_points.md) needs a row when the `D_BREAK` arm is wired. `PL_warning` is `PL_warningX`. NOT CALLED YET: the
-# `D_BREAK` arm of the run loop (pl-vmi.c) is the debugger's (DBG). UNVERIFIED: nothing here was run.
+# `GD->procedures.prolog_break_hook7`); `getProcDefinition` is `proc.definition`. `pc_offset` is the length of the instruction (`stepPC(PC) - PC`, `1 + arguments`); the parent query's saved `PC` is its
+# `registers_pc` (an immutable `Code`, replaced). The global-space check names its safe point `:callBreakHook`
+# (docs/g1gc_safe_points.md). `PL_warning` is `PL_warningX`. Called by the `D_BREAK` arm of the run loop.
 """
     callBreakHook(ld, frame, bfr, PC, op) -> (action, pop)
 
@@ -4008,7 +4036,8 @@ function callBreakHook(
     gd = _query_gd(ld)
     pop = 0                                             # *pop = 0
     if op == B_UNIFY_VAR || op == B_UNIFY_FIRSTVAR
-        return (_break_default_action(ld), pop)         # LD->slow_unify = true; goto default_action
+        ld.slow_unify = true                            # LD->slow_unify = true
+        return (_break_default_action(ld), pop)         # goto default_action
     end
     proc = lookupProcedure(mk_sym(T, :break_hook), 7, lookupModule(gd, mk_sym(T, :prolog)))
     _impl_any_defined(proc.definition) || return (_break_default_action(ld), pop)
@@ -4017,7 +4046,7 @@ function callBreakHook(
     pc_offset = CA1_FVAR in codeTable(op).argtype ? 1 + codeTable(op).arguments : 0
 
     # make enough space to avoid GC/shift in the critical region
-    ensureGlobalSpace(ld, 10, ALLOW_GC, :callBreakHook) || return (BRK_ERROR, pop)
+    ensureGlobalSpace(ld, 10, ALLOW_GC, :callBreakHook) || return (BRK_ERROR, pop)   # G1-GC safe point: callBreakHook
 
     wstate = saveWakeup(ld, false)
     if wstate !== nothing
@@ -4168,9 +4197,8 @@ end
 
 # PORT: pl-wam.c print_unhandled_exception
 # DIVERGES: `ex` is a term reference (as upstream's); `GD->halt.cleaning` is the database's `halt_cleaning`; `printMessage` takes
-# the message term (`unhandled_exception(Ex)`, built by `_message_term` for upstream's `PL_FUNCTOR_CHARS ... PL_TERM`). No caller yet:
-# upstream's is the exception path of `PL_next_solution` when the query neither catches nor passes the exception, which prints
-# nothing here (see `b_throw_debug` in the run loop).
+# the message term (`unhandled_exception(Ex)`, built by `_message_term` for upstream's `PL_FUNCTOR_CHARS ... PL_TERM`). Its caller is
+# `b_throw_debug` in the run loop, for an exception that no query catches or passes.
 "Print `unhandled_exception(Ex)` as an error unless `Ex` is the `unwind(abort)` ball, or a thread exit or halt the query handles (pl-wam.c)."
 function print_unhandled_exception(
     ld::PL_local_data{T}, qid::Int, ex::term_t
@@ -4195,7 +4223,7 @@ end
 # DIVERGES: frames are INDICES, so the result is the catching frame's index (upstream's `consTermRef(fr)`), `-1` for "caught in
 # C" (upstream's `(term_t)-1`) and 0 for none; a frame arrives by index, never re-read through `valTermRef` (the frames do
 # not move). The catcher and the ball are compared by location (`can_unify_cells`, as `findCatcher`'s unification); `qid` is
-# the query that threw. No caller yet but `exception_hook` (below), itself not called by `b_throw` (see there).
+# the query that threw. Its callers are `exception_hook` (below) and `b_throw_debug` in the run loop.
 "The frame running catch/3 in an outer query whose catcher unifies with `ball`, `-1` when the exception is caught by C code, else 0 (pl-wam.c)."
 function isCaughtInOuterQuery(ld::PL_local_data{T}, qid::Int, ball::term_t)::Int where {T}
     catch3 = _query_gd(ld).procedures_catch3.definition
@@ -4441,7 +4469,7 @@ debug_redo_continue debug_cut_call_continue debug_cut_exit_continue debug_resume
 # port_inventory). Blocks for subsystems not ported are marked `NOT PORTED` where they stand: the
 # signals, debugger, profiler, depth and inference limits of `LD->alerted`; `FR_NOTIFY` (the
 # debugger's half of `FR_WATCHED`: `frameFinished` runs the cleanup handler of an `FR_CLEANUP`
-# frame since V9g); yield.
+# frame since V9g); the VM's side of a foreign yield (`foreign_resume`).
 """
     PL_next_solution_guarded(gd, ld, qid, except) -> Int
 
@@ -4477,6 +4505,11 @@ function PL_next_solution_guarded(
     SLOW_UNIFY::Bool = false                        # unify_var_cont's copy of LD->slow_unify
     dot_f::word = gd.functor_dot2                   # FUNCTOR_dot2 (L1c)
     bt_outofstack::Union{Nothing, Symbol} = nothing # b_throw's outofstack
+    bt_start_tracer::Bool = false                   # b_throw_debug's start_tracer
+    bt_resume::Int = PL_TRACE_ACTION_NONE           # b_throw_unwind_debug's action (a resumed yield's, else none)
+    rp_is_jump::Bool = false                        # LD->trace.yield.redo.is_jump
+    rp_cref::Union{Nothing, ClauseRef{T}} = nothing # LD->trace.yield.redo.chp.cref
+    rp_key::word = word(0)                          # LD->trace.yield.redo.chp.key
     wk_h::Int = 0                                   # wakeup's head cell (AV3)
     tg_base::Int = 0                                # t_trie_gen's frame position (TR4)
     tg_ar::Int = 0                                  # t_trie_gen's arity of `+/n` (TR4)
@@ -4527,14 +4560,42 @@ function PL_next_solution_guarded(
             ffr = ld.fliframes[ffr].parent
         end
         ld.fli_context = ffr
-        # NOT PORTED: AR_CLEANUP (it has nothing to do here, see src/pl-arith.jl); the signal being
-        # handled (no signals)
+        # NOT PORTED: AR_CLEANUP (it has nothing to do here, see src/pl-arith.jl)
+        if ld.signal_current != 0                   # if ( LD->signal.current ) (pl-wam.c:3864-3867)
+            unblockSignal(ld.signal_current)
+            ld.signal_current = 0                   # TBD: saved?
+        end
         @goto b_throw                               # THROW_EXCEPTION
     end
 
     DEF = ld.frames[FR].predicate::Definition{T}
-    # NOT PORTED: resuming after a yield (decision 1)
-    if q.solutions != 0                             # retry
+    if q.yield_term != 0                            # resume after yield (pl-wam.c:3874-3904 at the pin; S13YLD)
+        # `YIELD_TERM_FOREIGN` (its resume, `VMH_GOTO(foreign_resume)`) cannot be here: `I_FEXITNDET` refuses a `YIELD_PTR` (decision 1)
+        @assert q.yield_term != YIELD_TERM_FOREIGN "PL_next_solution: a query cannot hold a foreign yield"
+        if q.yield_term == YIELD_TERM_DEBUG         # Debugger
+            # DIVERGES: `is_yieled_exception` is asked of the saved ball before `restoreWakeup`, which makes that ball the pending
+            # exception and ends the frame `wakeup_state_exception` finds by its handle.
+            q.yield_term = 0
+            dr_yieled = is_yieled_exception(ld, wakeup_state_exception(ld, q.yield_wstate))
+            restoreWakeup(ld, q.yield_wstate)
+            @LOAD_REGISTERS(qid)
+            DEF = ld.frames[FR].predicate::Definition{T}
+            if ld.exception_term != 0 && !dr_yieled # if ( exception_term && !is_yieled_exception(exception_term) )
+                ld.trace_yield_port = NO_PORT
+                ld.trace_yield_resume_action = PL_TRACE_ACTION_NONE
+                @goto b_throw                       # THROW_EXCEPTION
+            end
+            @goto debug_resume                      # VMH_GOTO(debug_resume)
+        end
+        # Engine yield using I_YIELD
+        q.yield_term = 0
+        fid = q.foreign_frame
+        q.foreign_frame = 0
+        PL_close_foreign_frame(ld, fid)
+        @LOAD_REGISTERS(qid)
+        DEF = ld.frames[FR].predicate::Definition{T}
+        @goto next_instruction                      # NEXT_INSTRUCTION
+    elseif q.solutions != 0                         # retry
         fid = q.foreign_frame
         q.foreign_frame = 0
         PL_close_foreign_frame(ld, fid)
@@ -4546,12 +4607,64 @@ function PL_next_solution_guarded(
     @label next_instruction
     thiscode = PCc[PC]
     PC += 1
+    @label resumebreak                              # VMI_GOTO_CODE(c): D_BREAK runs the instruction it replaced
     @vmi_dispatch(thiscode, VMI_RUN)
     throw(
         NotPortedError{T}(
             DEF.name, "the VM instruction $(codeTable(thiscode).name)", "V4b and later"
         )
     )
+
+    # ── debugging (pl-vmi.c) ──────────────────────────────────────────────────────────────────────
+    # PORT: pl-vmi.c D_BREAK
+    # (pl-vmi.c:280-371 at the pin 18168e629eab; S13BRK7)
+    # DIVERGES: `PC` is an index, already past the opcode, so the break-point is at `PC - 1`; `LD->fast_condition` is an index (see
+    # `FASTCOND_FAILED`); `callBreakHook` returns the action and the arithmetic-stack entries to pop; `VMI_GOTO_CODE(c)` is the
+    # dispatch of `c` with `PC` left where it is (`resumebreak`). No `DEBUG(CHK_SECURE, ..)` and no `memset` of the free stack.
+    @label D_BREAK
+    dbk_c = replacedBreak(gd, PCc, PC - 1)          # code c = replacedBreak(PC-1)
+    if ld.fast_condition != 0
+        # Upgrade fast choicepoint to real one in case the D_BREAK involves replacing the current instruction with
+        # something that fails but is not itself a fast condition
+        @ENSURE_LOCAL_SPACE(SIZEOF_CHOICE)          # hasLocalSpace(sizeof(struct choice))
+        dbk_ch = newChoice(ld, CHP_JUMP, FR)
+        setJumpChoice!(ld, dbk_ch, ld.fast_condition)
+        ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)    # ARGP = argFrameP(lTop, 0)
+        ld.fast_condition = 0                       # LD->fast_condition = NULL
+    end
+    if dbk_c == I_ENTER                             # switch(c)
+        ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)    # enter body mode
+    end
+    dbk_q = ld.queries[QueryFromQid(ld, QID)]
+    dbk_q.next_environment = ld.lTop                # LD->query->next_environment = lTop
+    @SAVE_REGISTERS(QID)
+    setLTopInBody(ld)
+    dbk_a, dbk_pop = callBreakHook(ld, FR, ld.BFR, PC - 1, dbk_c)
+    if dbk_a == BRK_TRACE                           # switch ( a )
+        tracemode(ld, true, nothing)
+    elseif dbk_a == BRK_DEBUG
+        debugmode(ld, true, nothing, UInt32(0))
+    end
+    @LOAD_REGISTERS(QID)
+    setLTop!(ld, dbk_q.next_environment)            # lTop = LD->query->next_environment
+    dbk_q.next_environment = 0                      # LD->query->next_environment = NULL
+    if dbk_a == BRK_CALL
+        if dbk_pop != 0                             # reset arithmetic stack
+            _number_free!(ld, dbk_pop)                          # popArgvArithStack(pop)
+            fegetround() != ar_femode && fesetround(ar_femode)  # AR_END()
+        end
+        if dbk_c == I_ENTER                         # I_ENTER replaces the entire body
+            PC = length(PCc)                        # PC = &cl->codes[cl->code_size-1]
+        else                                        # skip the old calling instruction
+            PC = stepPC(gd, Code{T}(PCc, PCl, PC - 1)).pc       # PC = stepPC(PC-1)
+        end
+        updateAlerted(ld)
+        @goto I_CALL1                               # VMI_GOTO(I_CALL1)
+    end
+    updateAlerted(ld)
+    dbk_a == BRK_ERROR && @goto b_throw             # VMH_GOTO(b_throw)
+    thiscode = dbk_c
+    @goto resumebreak                               # VMI_GOTO_CODE(c)
 
     # ── head instructions (pl-vmi.c) ──────────────────────────────────────────────────────────────
     # PORT: pl-vmi.c H_ATOM
@@ -5166,7 +5279,7 @@ function PL_next_solution_guarded(
         setNextFrameFlags(ld.frames[NFR], ld.frames[FR])
         @goto normal_call
     end
-    (ld.alerted & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP: only for non-first-var
+    ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP: only for non-first-var
     @goto next_instruction
 
     # PORT: pl-vmi.c B_UNIFY_FF
@@ -5232,7 +5345,7 @@ function PL_next_solution_guarded(
     buvv_rc = unify_ptrs_cells(ld, -(buvv_1 + 1), -(buvv_2 + 1))   # on the cells (L1c-4)
     @LOAD_REGISTERS(QID)
     if buvv_rc
-        (ld.alerted & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP (AV3)
+        ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP (AV3)
         @goto next_instruction
     end
     ld.exception_term != 0 && @goto b_throw         # THROW_EXCEPTION
@@ -5244,7 +5357,7 @@ function PL_next_solution_guarded(
     # `i_enter_alerted`); each continues at the next instruction, as the macro falls through to the
     # site's `NEXT_INSTRUCTION`. `exit_checking_wakeup` has its own block.
     @label check_wakeup
-    ld.alerted &= ~ALERT_WAKEUP                     # LD->alerted &= ~ALERT_WAKEUP
+    @atomic :monotonic ld.alerted = (@atomic :monotonic ld.alerted) & ~ALERT_WAKEUP   # LD->alerted &= ~ALERT_WAKEUP
     ld.gstack[_attvar_head_cell(ld)] != 0 && @goto wakeup   # if ( *valTermRef(LD->attvar.head) ) ATTVAR_WAKEUP
     @goto next_instruction
 
@@ -5319,12 +5432,12 @@ function PL_next_solution_guarded(
     buvc_w = kind(buvc_c) === SYM ? _atom_word!(ld, buvc_c) : _tagged_int_word(T, buvc_c)
     buvc_r = buvc_w == 0 ? H_CONST_TERMS : _h_const_word!(ld, buvc_k + 1, buvc_w)  # deRef(k)
     if buvc_r == H_CONST_MATCH                      # *k == c, or bindConst(k, c)
-        (ld.alerted & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP (AV3)
+        ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP (AV3)
         @goto next_instruction
     end
     buvc_r == H_CONST_FAIL && @goto unify_backtrack     # CLAUSE_FAILED
     if _unify_const_loc(ld, -(buvc_k + 1), buvc_c)
-        (ld.alerted & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP (AV3)
+        ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP (AV3)
         @goto next_instruction
     end
     @goto unify_backtrack                           # CLAUSE_FAILED
@@ -5508,24 +5621,43 @@ function PL_next_solution_guarded(
     # The clauses of reset/3, '$tbl_reset'/6, shift/1, shift_for_copy/1, call_continuation/1 and
     # '$engine_yield'/2 compile to these instructions as upstream's (LB4 b2, audit D-0363 item 2), so
     # listing, decompile and clause shape are swipl's; CONT1 runs them (C2, C4, C5, C6). The tabled
-    # branches of I_RESET / I_EXITRESET run since TB2c; the engine branch of I_YIELD is deferred to TH1 (below).
+    # branches of I_RESET / I_EXITRESET run since TB2c; the engine branch of I_YIELD since S13YLD (below).
     # PORT: pl-vmi.c I_YIELD
-    # (pl-vmi.c:2410-2418 at the pin; CONT1 C6) The branch of a query opened without `PL_Q_ALLOW_YIELD`
-    # (every query here): `permission_error(execute, vmi, 'I_YIELD')`, context message "not an engine".
-    # DIVERGES: the branch of an engine's query (pl-vmi.c:2419-2447: `lTop`, the foreign frame, the
-    # yielded term and code, `SOLUTION_RETURN`) is deferred, owner TH1: it raises `NotPortedError`.
+    # (pl-vmi.c:2410-2449 at the pin 18168e629eab; the refusal of a query opened without `PL_Q_ALLOW_YIELD` CONT1 C6, the engine's
+    # branch S13YLD) The next `PL_next_solution` goes on after the instruction (the head of this function).
+    # DIVERGES: no `globaliseVar` (decision 2): a slot's variable is a cell already and `_slot_link!` stores its reference. After an
+    # error the registers are loaded again, which only clears `registers.fr`.
     @label I_YIELD
-    @SAVE_REGISTERS(QID)
-    if (ld.queries[QueryFromQid(ld, QID)].flags & PL_Q_ALLOW_YIELD) == 0    # !(QF->flags&PL_Q_ALLOW_YIELD)
+    QF = QueryFromQid(ld, QID)
+    if (ld.queries[QF].flags & PL_Q_ALLOW_YIELD) == 0    # !(QF->flags&PL_Q_ALLOW_YIELD)
+        @SAVE_REGISTERS(QID)
         PL_error(ld, "", 0, "not an engine", ERR_PERMISSION_VMI, "I_YIELD")
         @LOAD_REGISTERS(QID)
         @goto b_throw                               # THROW_EXCEPTION
     end
-    throw(
-        NotPortedError{T}(
-            DEF.name, "the VM instruction I_YIELD in an engine (pl-vmi.c:2419)", "TH1"
-        )
+    if ld.BFR == 0 || ld.choices[ld.BFR].base < ld.frames[FR].base      # if ( (void*)BFR < (void*)FR )
+        setLTop!(ld, argFrameP(ld.frames[FR].base, DEF.arity))
+    end
+    ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)              # ARGP = argFrameP(lTop, 0)
+    @SAVE_REGISTERS(QID)
+
+    ld.queries[QF].foreign_frame = PL_open_foreign_frame(ld)
+    ld.queries[QF].yield_term = PL_new_term_ref(ld)
+    _slot_link!(                                    # *valTermRef(QF->yield.term) = linkValI(p)
+        ld, ld.queries[QF].yield_term + 1, argFrameP(ld.frames[FR].base, 0) + 1
     )
+
+    iy_k, iy_w, _ = _deref_loc(ld, -(argFrameP(ld.frames[FR].base, 1) + 1))     # deRef(p)
+    if iy_k == DU_VALUE && isTaggedIntW(iy_w)       # if ( isTaggedInt(*p) )
+        iy_code = Int(valInt(iy_w))
+        @assert typemin(Int32) <= iy_code <= typemax(Int32) "I_YIELD: the code $iy_code is no C int"
+        return iy_code                              # SOLUTION_RETURN((int)code)
+    end
+    iy_t = pushWordAsTermRef(ld, _deref_loc(ld, -(argFrameP(ld.frames[FR].base, 1) + 1)))
+    PL_error(ld, ERR_TYPE, mk_sym(T, :integer), iy_t)
+    popTermRef(ld)
+    @LOAD_REGISTERS(QID)
+    @goto b_throw                                   # THROW_EXCEPTION
 
     # PORT: pl-vmi.c I_RESET
     # (pl-vmi.c:5760-5804 at the pin; CONT1 C2, the `dtbl_reset6` branch pl-vmi.c:5768-5798, TB2c)
@@ -6007,7 +6139,7 @@ function PL_next_solution_guarded(
     # PORT: pl-vmi.c T_CHECKWAKEUP
     # (pl-vmi.c:6657-6662 at the pin.) `CHECK_WAKEUP` before the clause's exit.
     @label T_CHECKWAKEUP
-    (ld.alerted & ALERT_WAKEUP) != 0 && @goto check_wakeup     # CHECK_WAKEUP
+    ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP
     @goto next_instruction
 
     # ORIGINAL (T27): the exit an outlined T_* body took (`_TS_*`, see `_vmi_t_try!`), to the label upstream's macro names.
@@ -6042,19 +6174,22 @@ function PL_next_solution_guarded(
     # DIVERGES: the trail test as `I_SSU_CHOICE`'s. The pop of the frame's choice point (`lTop =
     # (LocalFrame)BFR; BFR = BFR->parent`) lowers `lTop` with `lowerLTop!`, which drops its record
     # (decision 3); no record lies above it — head unification makes no frame and no choice point
-    # (asserted, design H3). No `DiscardMark`, as upstream (design D2). NOT PORTED: the debugger's
-    # branch (`BFR->type = CHP_DEBUG`; its debugger branches are not taken: `debug/0` sets `debugstatus.debugging`
-    # since R2 F1c, but the run loop reads it only in S_TABLED).
+    # (asserted, design H3). No `DiscardMark`, as upstream (design D2). With the
+    # debugger on the choice point stays, as a `CHP_DEBUG` one (S13TRC1).
     @label I_SSU_COMMIT
     if length(ld.trail) > ld.choices[ld.BFR].mark.trailtop     # tTop > BFR->mark.trailtop
         @goto unify_backtrack                       # CLAUSE_FAILED
     end
     ld.frames[FR].flags &= ~FR_SSU_DET              # clearLocal(FR, FR_SSU_DET)
     ssc_ch = ld.BFR
-    ssc_base = ld.choices[ssc_ch].base
-    @assert _no_record_above(ld, ssc_base) "I_SSU_COMMIT: a record above the frame's choice point"
-    ld.BFR = ld.choices[ssc_ch].parent              # BFR = BFR->parent
-    lowerLTop!(ld, ssc_base)                        # lTop = (LocalFrame)BFR
+    if !ld.debugstatus_debugging                    # if ( !debugstatus.debugging )
+        ssc_base = ld.choices[ssc_ch].base
+        @assert _no_record_above(ld, ssc_base) "I_SSU_COMMIT: a record above the frame's choice point"
+        ld.BFR = ld.choices[ssc_ch].parent          # BFR = BFR->parent
+        lowerLTop!(ld, ssc_base)                    # lTop = (LocalFrame)BFR
+    else
+        ld.choices[ssc_ch].type = CHP_DEBUG         # BFR->type = CHP_DEBUG
+    end
     @goto I_ENTER                                   # VMI_GOTO(I_ENTER)
 
     # ── calls (pl-vmi.c) ──────────────────────────────────────────────────────────────────────────
@@ -6063,15 +6198,21 @@ function PL_next_solution_guarded(
     # the limits are handled in `depart_alerted`; `i_enter_alerted` tests the wakeup bit only).
     @label I_ENTER
     ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)
-    ld.alerted != 0 && @goto i_enter_alerted        # if ( unlikely(LD->alerted) )
+    (@atomic :monotonic ld.alerted) != 0 && @goto i_enter_alerted   # if ( unlikely(LD->alerted) )
     @goto next_instruction
 
     # PORT: pl-vmi.c i_enter_alerted
-    # Since COV1: `Coverage(FR, UNIFY_PORT)` first, as upstream. STILL WITHOUT CODE (checked at
-    # cdef44bd6): the debugger's unify port (`debug_unify_continue`).
+    # DIVERGES: the argument of `VMH_GOTO(debug_unify_continue, action)` is the local `dbg_action`, as for every `debug_*_continue`.
     @label i_enter_alerted
     Coverage(gd, ld, FR, UNIFY_PORT)                # Coverage(FR, UNIFY_PORT) (COV1)
-    (ld.alerted & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP
+    if ld.debugstatus_debugging                     # if ( debugstatus.debugging )
+        @SAVE_REGISTERS(QID)
+        clearUninitialisedVarsFrame(ld, FR, PCc, PC)
+        dbg_action = tracePort(ld, FR, ld.BFR, UNIFY_PORT, Code{T}(PCc, PCl, PC))
+        @LOAD_REGISTERS(QID)
+        @goto debug_unify_continue
+    end
+    ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP
     @goto next_instruction
 
     # PORT: pl-vmi.c I_CONTEXT
@@ -6133,7 +6274,7 @@ function PL_next_solution_guarded(
 
     # PORT: pl-vmi.c depart_or_retry_continue
     # DIVERGES: the `LD->alerted` test goes to `depart_alerted` for the signal bit (G1-C), the two limit bits (P3), the undo bit (TX1e),
-    # the profile bit (VMID1, swipl-devel 18168e629eab) and the coverage bit (COV1), not for the wakeup bit; the debugger's ports are still without code.
+    # the profile bit (VMID1, swipl-devel 18168e629eab) and the coverage bit (COV1) and the debug bit (S13TRC1), not for the wakeup bit.
     # Upstream's order inside `depart_alerted` is kept:
     # the autoloader's early exit, the pending signals (`is_signalled`, a SAFE POINT of the stack collector), the scheduled undo goals
     # (`run_undo_hooks`; an exception it leaves is thrown), then the depth limit, then the inference limit.
@@ -6158,12 +6299,17 @@ function PL_next_solution_guarded(
     # is ported. No limit while an exception is processed (spare stacks). THE OVERSHOOT (audit D-0033): both fire AFTER the
     # fact, so a stack can pass its size by one built-in's layout or one clause's 1-cell allocations before the growth or the
     # error — bounded, not zero (on the divergence list).
-    if !hasStackSpace(ld, 0) && !ensureGlobalSpace(ld, 0)  # (1) if ( !hasGlobalSpace(0) ) … GROW_STACK_SPACE
-        @goto b_throw                               # THROW_EXCEPTION (ensureGlobalSpace raised GLOBAL_OVERFLOW)
-    end
-    if _stacks_in_use(ld, 0) > ld.stacks_limit && !ld.exception_processing   # (2)
-        raiseStackOverflow(ld, GLOBAL_OVERFLOW)
-        @goto b_throw                               # THROW_EXCEPTION
+    # DIVERGES (3): neither check fires while a stack collection is pending: upstream has no check here, and the collection it
+    # asked for (`resumeAfterException`'s `considerGarbageCollect`, after a caught overflow whose frozen ball lies above the
+    # dead strings) runs in `depart_alerted` below. The next call checks what is left.
+    if !pendingGcSignal(ld, SIG_GC)
+        if !hasStackSpace(ld, 0) && !ensureGlobalSpace(ld, 0)  # (1) if ( !hasGlobalSpace(0) ) … GROW_STACK_SPACE
+            @goto b_throw                           # THROW_EXCEPTION (ensureGlobalSpace raised GLOBAL_OVERFLOW)
+        end
+        if _stacks_in_use(ld, 0) > ld.stacks_limit && !ld.exception_processing   # (2)
+            raiseStackOverflow(ld, GLOBAL_OVERFLOW)
+            @goto b_throw                           # THROW_EXCEPTION
+        end
     end
     setGenerationFrame(gd, ld, FR)
     ld.frames[FR].prof_node = 0                     # FR->prof_node = NULL (O_PROFILE; VMID1)
@@ -6171,10 +6317,10 @@ function PL_next_solution_guarded(
     ld.statistics.inferences = dc_inf               # LD->statistics.inferences++ (Y1)
     (dc_inf & INFERENCE_SAFEPOINT_MASK) == 0 && inference_safepoint(ld)     # THR-T11: the safepoint cadence (cold arm)
     (
-        ld.alerted &
+        (@atomic :monotonic ld.alerted) &
         (
             ALERT_SIGNAL | ALERT_PROFILE | ALERT_DEPTHLIMIT | ALERT_INFERENCELIMIT |
-            ALERT_UNDO | ALERT_COVERAGE
+            ALERT_UNDO | ALERT_COVERAGE | ALERT_DEBUG
         )
     ) != 0 &&
         @goto depart_alerted   # if ( unlikely(LD->alerted) )
@@ -6205,7 +6351,7 @@ function PL_next_solution_guarded(
     # DIVERGES: `enterDefinition(DEF)` is `(void)0` without threads (pl-incl.h:1349), so it has no line; `PROCEDURE_catch3` is `gd.procedures_catch3`.
     # Since VMID1 the profiler's call port, `Profile(FR->prof_node = profCall(DEF))` (pl-vmi.c:1995 at swipl-devel 18168e629eab).
     # Since COV1 the call port's `Coverage(FR, CALL_PORT)`, after the profiler's (pl-vmi.c:1996).
-    # no code yet: `getProcDefinedDefinition`'s other users and the debugger ports.
+    # Since S13TRC1 the debugger's call port (pl-vmi.c:2025-2047), last.
     # `levelFrame(FR)` is the frame's `UInt32` level, compared as `Int`.
     @label depart_alerted
     setLTop!(ld, argFrameP(ld.frames[FR].base, DEF.arity))      # lTop = argFrameP(FR, DEF->functor->arity)
@@ -6259,7 +6405,7 @@ function PL_next_solution_guarded(
             end
         end
     end
-    if (ld.alerted & ALERT_UNDO) != 0 && UNDO_SCHEDULED(ld)     # if ( UNDO_SCHEDULED(LD) ) (TX1e; lTop is set above)
+    if ((@atomic :monotonic ld.alerted) & ALERT_UNDO) != 0 && UNDO_SCHEDULED(ld)   # if ( UNDO_SCHEDULED(LD) ) (TX1e; lTop is set above)
         @SAVE_REGISTERS(QID)
         da_rc = run_undo_hooks(gd, ld)              # rc = run_undo_hooks()
         @LOAD_REGISTERS(QID)
@@ -6292,6 +6438,26 @@ function PL_next_solution_guarded(
         if ld.exception_term != 0
             @goto b_throw                           # THROW_EXCEPTION
         end
+    end
+    if ld.debugstatus_debugging                     # if ( debugstatus.debugging )
+        setLTop!(ld, argFrameP(ld.frames[FR].base, DEF.arity))  # lTop = (LocalFrame) argFrameP(FR, DEF->functor->arity)
+        @SAVE_REGISTERS(QID)
+        DEF = getProcDefinedDefinition(gd, ld, DEF)
+        @LOAD_REGISTERS(QID)
+        if ld.frames[FR].predicate !== DEF          # auto imported/loaded
+            setFramePredicate(ld.frames[FR], DEF)
+            setGenerationFrame(gd, ld, FR)
+            if ld.frames[FR].prof_node != 0         # if ( FR->prof_node )
+                profSetHandle(prof_node_at(ld, ld.frames[FR].prof_node)::call_node{T}, DEF)
+            end
+            @goto depart_or_retry_continue
+        end
+        ld.frames[FR].flags |= FR_INBOX             # setLocal(FR, FR_INBOX)
+
+        @SAVE_REGISTERS(QID)
+        dbg_action = tracePort(ld, FR, ld.BFR, CALL_PORT, nothing)
+        @LOAD_REGISTERS(QID)
+        @goto debug_call_continue
     end
     PCc = DEF.codes
     PCl = gd.no_literals
@@ -6776,11 +6942,17 @@ function PL_next_solution_guarded(
     @goto b_throw                                   # THROW_EXCEPTION
 
     # PORT: pl-vmi.c I_CATCH
-    # DIVERGES: the goal goes to `argFrameP(lTop, 0)` as a value (`linkValI`). NOT PORTED: retyping the
-    # frame's `CHP_DEBUG` choice point (the debugger's; none here).
+    # DIVERGES: the goal goes to `argFrameP(lTop, 0)` as a value (`linkValI`). With the debugger on the frame's `CHP_DEBUG` choice
+    # point is retyped (S13TRC1).
     @label I_CATCH
     icatch_p = argFrameP(ld.frames[FR].base, 0)
-    newChoice(ld, CHP_CATCH, FR)
+    icatch_ch = ld.choices[ld.BFR]
+    if icatch_ch.frame == FR && icatch_ch.base == argFrameP(ld.frames[FR].base, 3)
+        @assert icatch_ch.type == CHP_DEBUG
+        icatch_ch.type = CHP_CATCH                  # BFR->type = CHP_CATCH
+    else
+        newChoice(ld, CHP_CATCH, FR)
+    end
     if _slot_is_var(ld, icatch_p + 1)               # isVar(*p): on the words (f3b-5b; AV1b)
         @SAVE_REGISTERS(QID)
         icatch_fid = PL_open_foreign_frame(ld)
@@ -6796,9 +6968,8 @@ function PL_next_solution_guarded(
     # DIVERGES: the CHP_CATCH record taken out of the chain is marked `unlinked` (the soft-cut's
     # record, since V9d): its region is reclaimed when `lTop` drops below it. The `CHP_DEBUG` records
     # stepped over (since SSU2: `I_CHP`'s, left by a `?=>` clause that exited without a cut) are only
-    # stepped over, as upstream: `exit_continue`'s `lowerLTop!` releases them (D-0219). NOT PORTED:
-    # the debugger's branch (`bfr->type = CHP_DEBUG`; not taken: `debug/0` sets `debugstatus.debugging` since R2 F1c,
-    # the run loop reads it only in S_TABLED).
+    # stepped over, as upstream: `exit_continue`'s `lowerLTop!` releases them (D-0219). With the
+    # debugger on the record stays in the chain, as a `CHP_DEBUG` one (S13TRC1).
     @label I_EXITCATCH
     iec_b = ld.BFR
     while iec_b != 0 && ld.choices[iec_b].type == CHP_DEBUG
@@ -6807,8 +6978,13 @@ function PL_next_solution_guarded(
     if iec_b != 0 && ld.choices[iec_b].frame == FR &&
         ld.choices[iec_b].base == argFrameP(ld.frames[FR].base, 3)
         @assert ld.choices[iec_b].type == CHP_CATCH
-        ld.BFR = ld.choices[iec_b].parent
-        ld.choices[iec_b].unlinked = true
+        if ld.debugstatus_debugging                 # if ( debugstatus.debugging )
+            ld.choices[iec_b].type = CHP_DEBUG      # bfr->type = CHP_DEBUG
+            ld.BFR = iec_b                          # BFR = bfr
+        else
+            ld.BFR = ld.choices[iec_b].parent       # BFR = bfr->parent
+            ld.choices[iec_b].unlinked = true
+        end
         ld.frames[FR].flags |= FR_CAUGHT
     end
     @goto I_EXIT
@@ -6851,19 +7027,19 @@ function PL_next_solution_guarded(
     @goto I_CALL1
 
     # PORT: pl-vmi.c I_EXITCLEANUP
-    # DIVERGES: positions for addresses. The frame's `CHP_CATCH` record, and any other the walk
-    # steps over, taken out of the chain while its stack region stays in use, is marked `unlinked`
-    # (as `I_EXITCATCH`'s). The `CHP_DEBUG` records the first walk steps over (since SSU2: `I_CHP`'s,
-    # left by a `?=>` clause that exited without a cut) are released by `exit_continue`'s `lowerLTop!`
-    # after the handler (D-0219), as upstream's stack-pointer move.
+    # DIVERGES: positions for addresses. The frame's `CHP_CATCH` record, and any other the two walks
+    # step over, taken out of the chain while its stack region stays in use, is marked `unlinked`
+    # (as `I_EXITCATCH`'s): a `CHP_DEBUG` one is `I_CHP`'s, left by a `?=>` clause that exited without
+    # a cut (SSU2), or the debugger's (S13TRC1). The first walk moves `BFR` also when it does not end
+    # at the `CHP_CATCH` record, as upstream.
     @label I_EXITCLEANUP
-    iecl_b = ld.BFR
-    while iecl_b != 0 && ld.choices[iecl_b].type == CHP_DEBUG
-        iecl_b = ld.choices[iecl_b].parent
+    while ld.BFR != 0 && ld.choices[ld.BFR].type == CHP_DEBUG
+        ld.choices[ld.BFR].unlinked = true
+        ld.BFR = ld.choices[ld.BFR].parent          # BFR = BFR->parent
     end
-    if iecl_b != 0 && ld.choices[iecl_b].frame == FR && ld.choices[iecl_b].type == CHP_CATCH
-        ld.choices[iecl_b].unlinked = true
-        ld.BFR = ld.choices[iecl_b].parent
+    if ld.BFR != 0 && ld.choices[ld.BFR].frame == FR && ld.choices[ld.BFR].type == CHP_CATCH
+        ld.choices[ld.BFR].unlinked = true
+        ld.BFR = ld.choices[ld.BFR].parent
         while ld.BFR != 0 && ld.choices[ld.BFR].base > ld.frames[FR].base  # BFR > (Choice)FR
             iecl_c = ld.choices[ld.BFR]
             if iecl_c.type != CHP_DEBUG && ld.frames[iecl_c.frame].base > ld.frames[FR].base
@@ -6884,18 +7060,24 @@ function PL_next_solution_guarded(
 
     # ── the exits (pl-vmi.c) ──────────────────────────────────────────────────────────────────────
     # PORT: pl-vmi.c I_EXIT
-    # DIVERGES: since COV1 the `LD->alerted` test goes to `i_exit_alerted`, which keeps the coverage hook only. STILL WITHOUT CODE
-    # (checked at cdef44bd6): the string-buffer release and the debugger's exit port.
+    # Since COV1 the `LD->alerted` test goes to `i_exit_alerted`.
     @label I_EXIT
-    ld.alerted != 0 && @goto i_exit_alerted         # if ( unlikely(LD->alerted != 0) )
+    (@atomic :monotonic ld.alerted) != 0 && @goto i_exit_alerted         # if ( unlikely(LD->alerted != 0) )
     @goto exit_continue                             # VMH_GOTO(exit_continue)
 
     # PORT: pl-vmi.c i_exit_alerted
-    # STILL WITHOUT CODE (checked at cdef44bd6): the `ALERT_BUFFER` release
-    # (`release_string_buffers_from_frame`) and the debugger's exit port
-    # (`debug_exit_continue`).
     @label i_exit_alerted
+    if ((@atomic :monotonic ld.alerted) & ALERT_BUFFER) != 0             # if ( (LD->alerted&ALERT_BUFFER) )
+        @atomic ld.alerted &= ~ALERT_BUFFER                 #   LD->alerted &= ~ALERT_BUFFER
+        release_string_buffers_from_frame(ld.fli, ld.frames[FR].base)   # consTermRef(FR)
+    end
     Coverage(gd, ld, FR, EXIT_PORT)                 # Coverage(FR, EXIT_PORT) (COV1)
+    if ld.debugstatus_debugging                     # if ( debugstatus.debugging )
+        @SAVE_REGISTERS(QID)
+        dbg_action = tracePort(ld, FR, ld.BFR, EXIT_PORT, Code{T}(PCc, PCl, PC))
+        @LOAD_REGISTERS(QID)
+        @goto debug_exit_continue
+    end
     @goto exit_continue
 
     # PORT: pl-vmi.c exit_continue
@@ -7000,18 +7182,26 @@ function PL_next_solution_guarded(
     @goto next_instruction
 
     # PORT: pl-vmi.c I_EXITFACT
-    # DIVERGES: the `LD->alerted` block keeps the coverage hook (COV1). STILL WITHOUT CODE (checked at
-    # cdef44bd6): the debugger's unify port.
+    # The switch knows two answers only, as upstream's: a fail at the unify port of a fact goes on.
     @label I_EXITFACT
-    ld.alerted != 0 && Coverage(gd, ld, FR, UNIFY_PORT)     # if ( unlikely(LD->alerted) ) { ... Coverage(FR, UNIFY_PORT); }
+    if (@atomic :monotonic ld.alerted) != 0                              # if ( unlikely(LD->alerted) )
+        if ld.debugstatus_debugging                 # if ( debugstatus.debugging )
+            @SAVE_REGISTERS(QID)
+            dbg_action = tracePort(ld, FR, ld.BFR, UNIFY_PORT, Code{T}(PCc, PCl, PC))
+            @LOAD_REGISTERS(QID)
+            dbg_action == PL_TRACE_ACTION_RETRY && @goto retry      # TRACE_RETRY
+            dbg_action == PL_TRACE_ACTION_ABORT && @goto b_throw    # THROW_EXCEPTION
+        end
+        Coverage(gd, ld, FR, UNIFY_PORT)            # Coverage(FR, UNIFY_PORT)
+    end
     @goto exit_checking_wakeup
 
     # PORT: pl-vmi.c exit_checking_wakeup
     # DIVERGES: `PC = SUPERVISOR(exit)` is the exit supervisor's code (`gd.code_data.exit`) from its
     # first instruction. Since S13EI the heartbeat: every `yield.frequency` * 16 inferences `prolog:heartbeat/0` is called.
     @label exit_checking_wakeup
-    if (ld.alerted & ALERT_WAKEUP) != 0             # if ( LD->alerted & ALERT_WAKEUP )
-        ld.alerted &= ~ALERT_WAKEUP                 #   LD->alerted &= ~ALERT_WAKEUP
+    if ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0   # if ( LD->alerted & ALERT_WAKEUP )
+        @atomic :monotonic ld.alerted = (@atomic :monotonic ld.alerted) & ~ALERT_WAKEUP   #   LD->alerted &= ~ALERT_WAKEUP
         if ld.gstack[_attvar_head_cell(ld)] != 0    #   if ( *valTermRef(LD->attvar.head) )
             PCc = gd.code_data.exit                 #     PC = SUPERVISOR(exit)
             PCl = gd.no_literals
@@ -7224,14 +7414,19 @@ function PL_next_solution_guarded(
     @goto I_CUT
 
     # PORT: pl-vmi.c I_CUT
-    # DIVERGES: the age test compares positions (`base`), as `discardChoicesAfter`'s. NOT PORTED: the
-    # debugger branch (`tracePort(…, CUT_CALL_PORT)`: no debugger). The `exception_term` test after
+    # DIVERGES: the age test compares positions (`base`), as `discardChoicesAfter`'s. The `exception_term` test after
     # the discard is read since V9g: a cleanup frame the cut discards runs its handler
     # (`discardChoicesAfter` → `frameFinished`), which can raise.
     @label I_CUT
     ld.frames[FR].flags &= ~FR_SSU_DET              # clear(FR, FR_SSU_DET)
     if ld.BFR == 0 || ld.choices[ld.BFR].base <= ld.frames[FR].base   # (LocalFrame)BFR <= FR
         @goto next_instruction
+    end
+    if ld.debugstatus_debugging                     # if ( debugstatus.debugging )
+        @SAVE_REGISTERS(QID)
+        dbg_action = tracePort(ld, FR, ld.BFR, CUT_CALL_PORT, Code{T}(PCc, PCl, PC))
+        @LOAD_REGISTERS(QID)
+        @goto debug_cut_call_continue
     end
     @SAVE_REGISTERS(QID)
     discardChoicesAfter(ld, FR, FINISH_CUT)
@@ -7994,7 +8189,7 @@ function PL_next_solution_guarded(
 
     # ── supervisors (pl-vmi.c) ────────────────────────────────────────────────────────────────────
     # PORT: pl-vmi.c S_VIRGIN
-    # no code yet: thread-local predicates (no threads). The profiler's `profSetHandle` since VMID1 (pl-vmi.c:3337-3340 at
+    # The profiler's `profSetHandle` since VMID1 (pl-vmi.c:3337-3340 at
     # swipl-devel 18168e629eab); the node pointer is an index (src/pl-prof.jl file-wide 1), so the node is read through `prof_node_at`.
     @label S_VIRGIN
     setLTop!(
@@ -8031,9 +8226,8 @@ function PL_next_solution_guarded(
 
     # PORT: pl-vmi.c S_UNDEF
     # DIVERGES: the `CHP_DEBUG` choice point is pushed as upstream pushes it; only the debugger's
-    # retry reads it upstream (not ported), and `b_throw` discards it. (The context is qualified as
-    # upstream's since V5c: src/pl-error.jl.) `UNKNOWN_FAIL`'s `debugstatus.debugging` choice point
-    # is the debugger's (no debugger).
+    # retry reads it, and `b_throw` discards it. (The context is qualified as
+    # upstream's since V5c: src/pl-error.jl.)
     @label S_UNDEF
     su_unknown = getUnknownModule(gd, gd.modules[DEF.module_])   # getUnknownModule(DEF->module)
     if su_unknown == UNKNOWN_ERROR
@@ -8079,6 +8273,7 @@ function PL_next_solution_guarded(
         end
     end
     # UNKNOWN_FAIL, default (pl-vmi.c:3335-3339): FRAME_FAILED = GO(deep_backtrack, PL_TRACE_ACTION_NONE) (pl-wam.c:2465)
+    ld.debugstatus_debugging && newChoice(ld, CHP_DEBUG, FR)        # if ( debugstatus.debugging ) newChoice(CHP_DEBUG, FR)
     @goto deep_backtrack
 
     # PORT: pl-vmi.c S_STATIC
@@ -8086,7 +8281,8 @@ function PL_next_solution_guarded(
     # `arity` whole frames — `8·arity` positions, not `arity` (probed live: after a failing query of
     # f/1 the next term reference lies at qf+61, of h/2 at qf+69). `chp` is the local data's scratch
     # `clause_choice` where upstream's is on the C stack. With no clause, a frame that must not fail
-    # (`FR_DETGUARD`, since V9f) gets upstream's `CHP_DEBUG` choice point; NOT PORTED: the debugger's.
+    # (`FR_DETGUARD`, since V9f) gets upstream's `CHP_DEBUG` choice point, as every frame does
+    # with the debugger on (S13TRC1).
     @label S_STATIC
     ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.frames[FR].base, 0), ph)
     setLTop!(ld, ARGP.pos + DEF.arity * SIZEOF_LOCALFRAME)
@@ -8098,8 +8294,9 @@ function PL_next_solution_guarded(
         ld, argv_frame(ld, ARGP.pos), generationFrame(ld.frames[FR]), DEF, ss_chp
     )
     if ss_cl === nothing
-        if (ld.frames[FR].flags & (FR_SSU_DET | FR_DET | FR_DETGUARD)) != 0
-            newChoice(ld, CHP_DEBUG, FR)            # (`debugstatus.debugging` is read only in S_TABLED: no debugger CHP_DEBUG branches)
+        if ld.debugstatus_debugging ||
+            (ld.frames[FR].flags & (FR_SSU_DET | FR_DET | FR_DETGUARD)) != 0
+            newChoice(ld, CHP_DEBUG, FR)
         end
         @goto deep_backtrack                        # FRAME_FAILED
     end
@@ -8117,6 +8314,8 @@ function PL_next_solution_guarded(
         ss_v = ld.choices[ss_ch].value_clause       # ch->value.clause = chp
         ss_v.cref = ss_chp.cref
         ss_v.key = ss_chp.key
+    elseif ld.debugstatus_debugging                 # else if ( debugstatus.debugging )
+        newChoice(ld, CHP_DEBUG, FR)
     end
 
     UMODE = uread
@@ -8126,6 +8325,17 @@ function PL_next_solution_guarded(
     @label S_DYNAMIC
     # enterDefinition(DEF): (void)0 upstream (pl-incl.h:1347)
     @goto S_STATIC                                  # SEPARATE_VMI1; VMI_GOTO(S_STATIC)
+
+    # PORT: pl-vmi.c S_THREAD_LOCAL
+    # (pl-vmi.c:3499-3508 at 18168e629eab.) `assert(DEF->codes)` is the field's type here: `codes` is always a vector.
+    @label S_THREAD_LOCAL
+    DEF = getLocalProcDefinition(gd, ld, DEF)
+    setFramePredicate(ld.frames[FR], DEF)
+    setGenerationFrame(gd, ld, FR)
+    PCc = DEF.codes                                 # PC = DEF->codes
+    PCl = gd.no_literals
+    PC = 1
+    @goto next_instruction
 
     # PORT: pl-vmi.c S_INCR_DYNAMIC
     # (pl-vmi.c:3522-3553 at 18168e629eab; TAB1 TB6.) The supervisor of an incremental dynamic predicate: while a table with an
@@ -8157,14 +8367,14 @@ function PL_next_solution_guarded(
     @goto TRUST_CLAUSE
 
     # PORT: pl-vmi.c TRUST_CLAUSE
-    # DIVERGES: a helper label where upstream's is a macro; its argument is `tc_cref`. NOT PORTED: the
-    # debugger's `CHP_DEBUG` choice point.
+    # DIVERGES: a helper label where upstream's is a macro; its argument is `tc_cref`.
     @label TRUST_CLAUSE
     UMODE = uread
     ld.frames[FR].clause = tc_cref                  # CL = cref
     tc_clause = tc_cref.clause::Clause{T}
     setLTop!(ld, ARGP.pos + Int(tc_clause.variables))
     @ENSURE_LOCAL_SPACE(LOCAL_MARGIN)
+    ld.debugstatus_debugging && newChoice(ld, CHP_DEBUG, FR)        # if ( debugstatus.debugging ) newChoice(CHP_DEBUG, FR)
     PCc = tc_clause.codes
     PCl = tc_clause.literals
     PC = 1
@@ -8494,8 +8704,8 @@ function PL_next_solution_guarded(
 
     # PORT: pl-vmi.c I_FEXITNDET as helper_I_FEXITNDET
     # DIVERGES: the label is the switch-build helper's name, as `helper_I_FEXITDET`. A retry context
-    # is stored in the frame's `fctx` (`CL = word2ptr(rc)`). NOT PORTED: the debugger's `CHP_DEBUG`;
-    # `YIELD_PTR` (decision 1: asserted).
+    # is stored in the frame's `fctx` (`CL = word2ptr(rc)`). A `YIELD_PTR`
+    # answer is still without code (decision 1: asserted).
     @label helper_I_FEXITNDET
     @LOAD_REGISTERS(QID)
     PC += 3                                         # saved at in I_FOPENNDET
@@ -8506,7 +8716,11 @@ function PL_next_solution_guarded(
             PL_clear_foreign_exception(ld, FR)
         end
         @assert ld.choices[ld.BFR].value_pc == PC
-        ld.BFR = ld.choices[ld.BFR].parent
+        if ld.debugstatus_debugging                 # if ( unlikely(debugstatus.debugging) )
+            ld.choices[ld.BFR].type = CHP_DEBUG     # BFR->type = CHP_DEBUG
+        else
+            ld.BFR = ld.choices[ld.BFR].parent
+        end
         ld.frames[FR].fctx = UInt(0)                # FR->clause = NULL
         @goto exit_checking_wakeup
     elseif fexitndet_rc == FFALSE
@@ -8514,7 +8728,11 @@ function PL_next_solution_guarded(
         ld.frames[FR].fctx = UInt(0)                # FR->clause = NULL
         ld.exception_term != 0 && @goto b_throw     # THROW_EXCEPTION
         @assert ld.choices[ld.BFR].value_pc == PC
-        ld.BFR = ld.choices[ld.BFR].parent
+        if ld.debugstatus_debugging                 # if ( unlikely(debugstatus.debugging) )
+            ld.choices[ld.BFR].type = CHP_DEBUG     # BFR->type = CHP_DEBUG
+        else
+            ld.BFR = ld.choices[ld.BFR].parent
+        end
         @goto deep_backtrack                        # FRAME_FAILED
     end
     if ld.exception_term != 0                       # false alarm
@@ -8541,7 +8759,7 @@ function PL_next_solution_guarded(
     #         THROW_EXCEPTION;
     #     }
     #   }
-    if ld.alerted != 0 && is_signalled(ld)
+    if (@atomic :monotonic ld.alerted) != 0 && is_signalled(ld)
         if (DEF.flags & P_SIG_ATOMIC) == 0
             @SAVE_REGISTERS(QID)
             handleSignals(ld)
@@ -8563,6 +8781,250 @@ function PL_next_solution_guarded(
     PC -= 4                                        # Back to I_FCALL*
     @goto foreign_redo
 
+    # ── the debugger's continuations (pl-vmi.c), S13TRC1 ───────────────
+    # Each acts on the answer `dbg_action` of `tracePort` at one port. They are helpers of their own upstream so that a query
+    # resumed after a yield can enter them again (`debug_resume`): on `PL_TRACE_ACTION_YIELD` the helper leaves `PL_next_solution` with
+    # `SOLUTION_RETURN(debug_yield(<port>))` (S13YLD).
+
+    # PORT: pl-vmi.c retry
+    # (pl-vmi.c:386-436 at the pin 18168e629eab)
+    # DIVERGES: `debugstatus.retryFrame` is the frame's index, which no stack shift moves, so there is no `rframe_ref`; the
+    # `DEBUG(MSG_TRACE_RETRY, ..)` lines are left out.
+    @label retry
+    rt_frame = ld.debugstatus_retryFrame != 0 ? ld.debugstatus_retryFrame : FR
+    ld.debugstatus_retryFrame = 0
+    while rt_frame != 0 && findStartChoice(ld, rt_frame, ld.BFR) == 0   # Find a frame with a choicepoint at the start
+        rt_frame = ld.frames[rt_frame].parent
+    end
+    if rt_frame != 0
+        @SAVE_REGISTERS(QID)
+        discardChoicesAfter(ld, rt_frame, FINISH_EXTERNAL_EXCEPT_UNDO)
+        @LOAD_REGISTERS(QID)
+        ld.frames[rt_frame].clause = nothing        # rframe->clause = NULL
+        ld.frames[rt_frame].fctx = UInt(0)          # (NF1: upstream's same word, see `localFrame`)
+        FR = rt_frame
+        ld.environment_frame = FR                   # environment_frame = FR = rframe
+        DEF = ld.frames[FR].predicate::Definition{T}
+        ld.frames[FR].flags &= ~FR_SKIPPED          # clearLocal(FR, FR_SKIPPED)
+        ld.exception_term = 0
+        @goto depart_or_retry_continue
+    end
+    println(stderr, "[Could not find retry-point]") # Sdprintf(...)
+    @SAVE_REGISTERS(QID)
+    abortProlog(ld)                                 # What else?
+    @LOAD_REGISTERS(QID)
+    @goto b_throw                                   # THROW_EXCEPTION
+
+    # PORT: pl-vmi.c debug_call_continue
+    # (pl-vmi.c:7057-7073 at the pin 18168e629eab)
+    @label debug_call_continue
+    dbg_action == PL_TRACE_ACTION_FAIL && @goto deep_backtrack      # FRAME_FAILED
+    dbg_action == PL_TRACE_ACTION_IGNORE && @goto I_EXIT            # VMI_GOTO(I_EXIT)
+    dbg_action == PL_TRACE_ACTION_ABORT && @goto b_throw            # THROW_EXCEPTION
+    if dbg_action == PL_TRACE_ACTION_YIELD
+        @SAVE_REGISTERS(QID)
+        return debug_yield(ld, CALL_PORT)
+    end
+    if dbg_action == PL_TRACE_ACTION_RETRY && ld.debugstatus_retryFrame != 0
+        @goto retry                                 # TRACE_RETRY; otherwise retrying the call-port is a no-op
+    end
+    PCc = DEF.codes                                 # PC = DEF->codes
+    PCl = gd.no_literals
+    PC = 1
+    @goto next_instruction
+
+    # PORT: pl-vmi.c debug_exit_continue
+    # (pl-vmi.c:7075-7094 at the pin 18168e629eab)
+    # DIVERGES: the `CHP_DEBUG` record taken out of the chain is marked `unlinked` (as `I_EXITCATCH`'s): when an older choice point of
+    # the frame keeps the exit nondeterministic, `lTop` stays above it (S13TRC1).
+    @label debug_exit_continue
+    dbg_action == PL_TRACE_ACTION_RETRY && @goto retry              # TRACE_RETRY
+    if dbg_action == PL_TRACE_ACTION_FAIL
+        discardChoicesAfter(ld, FR, FINISH_CUT)
+        @goto deep_backtrack                        # FRAME_FAILED
+    end
+    dbg_action == PL_TRACE_ACTION_ABORT && @goto b_throw            # THROW_EXCEPTION
+    if dbg_action == PL_TRACE_ACTION_YIELD
+        @SAVE_REGISTERS(QID)
+        return debug_yield(ld, EXIT_PORT)
+    end
+    if ld.BFR != 0 && ld.choices[ld.BFR].type == CHP_DEBUG &&
+        ld.choices[ld.BFR].frame == FR
+        ld.choices[ld.BFR].unlinked = true
+        ld.BFR = ld.choices[ld.BFR].parent          # BFR = BFR->parent
+    end
+    @goto exit_continue                             # VMH_GOTO(exit_continue)
+
+    # PORT: pl-vmi.c debug_unify_continue
+    # (pl-vmi.c:7096-7111 at the pin 18168e629eab)
+    @label debug_unify_continue
+    dbg_action == PL_TRACE_ACTION_RETRY && @goto retry              # TRACE_RETRY
+    dbg_action == PL_TRACE_ACTION_FAIL && @goto deep_backtrack      # FRAME_FAILED
+    dbg_action == PL_TRACE_ACTION_ABORT && @goto b_throw            # THROW_EXCEPTION
+    if dbg_action == PL_TRACE_ACTION_YIELD
+        @SAVE_REGISTERS(QID)
+        return debug_yield(ld, UNIFY_PORT)
+    end
+    ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0 && @goto check_wakeup          # CHECK_WAKEUP
+    @goto next_instruction
+
+    # PORT: pl-vmi.c debug_redo_continue
+    # (pl-vmi.c:7113-7152 at the pin 18168e629eab)
+    # DIVERGES: `LD->trace.yield.redo` (`is_jump` and the clause choice `chp`) is three locals of the loop, `rp_is_jump`, `rp_cref` and
+    # `rp_key`, set at both redo ports; the yield puts them in the engine and `debug_resume` takes them back.
+    @label debug_redo_continue
+    dbg_action == PL_TRACE_ACTION_FAIL && @goto deep_backtrack      # FRAME_FAILED
+    dbg_action == PL_TRACE_ACTION_IGNORE && @goto I_EXIT            # VMI_GOTO(I_EXIT)
+    if dbg_action == PL_TRACE_ACTION_RETRY
+        rp_is_jump && @goto retry                   # TRACE_RETRY
+        @goto depart_or_retry_continue
+    end
+    dbg_action == PL_TRACE_ACTION_ABORT && @goto b_throw            # THROW_EXCEPTION
+    if dbg_action == PL_TRACE_ACTION_YIELD
+        ld.trace_yield_redo_is_jump = rp_is_jump
+        ld.trace_yield_redo_chp.cref = rp_cref
+        ld.trace_yield_redo_chp.key = rp_key
+        @SAVE_REGISTERS(QID)
+        return debug_yield(ld, REDO_PORT)
+    end
+    if !rp_is_jump
+        rp_clause = (ld.frames[FR].clause::ClauseRef{T}).clause::Clause{T}
+        PCc = rp_clause.codes                       # PC = clause->codes
+        PCl = rp_clause.literals
+        PC = 1
+        setLTop!(ld, argFrameP(ld.frames[FR].base, Int(rp_clause.variables)))
+        UMODE = uread
+
+        if rp_cref !== nothing
+            rp_new = newChoice(ld, CHP_CLAUSE, FR)
+            rp_v = ld.choices[rp_new].value_clause  # ch->value.clause = chp
+            rp_v.cref = rp_cref
+            rp_v.key = rp_key
+        else
+            newChoice(ld, CHP_DEBUG, FR)
+        end
+        @ENSURE_LOCAL_SPACE(LOCAL_MARGIN)
+    end
+    @goto next_instruction
+
+    # PORT: pl-vmi.c debug_cut_call_continue
+    # (pl-vmi.c:7154-7192 at the pin 18168e629eab)
+    @label debug_cut_call_continue
+    dbg_action == PL_TRACE_ACTION_RETRY && @goto retry              # TRACE_RETRY
+    dbg_action == PL_TRACE_ACTION_FAIL && @goto deep_backtrack      # FRAME_FAILED
+    dbg_action == PL_TRACE_ACTION_ABORT && @goto b_throw            # THROW_EXCEPTION
+    if dbg_action == PL_TRACE_ACTION_YIELD
+        @SAVE_REGISTERS(QID)
+        return debug_yield(ld, CUT_CALL_PORT)
+    end
+    cc_clause = (ld.frames[FR].clause::ClauseRef{T}).clause::Clause{T}
+    cc_ch = findStartChoice(ld, FR, ld.BFR)
+    if cc_ch != 0                                   # if ( (ch = findStartChoice(FR, BFR)) )
+        cc_mark = ld.choices[cc_ch].mark            # m = ch->mark
+        @SAVE_REGISTERS(QID)
+        dbg_discardChoicesAfter(ld, FR, FINISH_CUT)
+        @LOAD_REGISTERS(QID)
+        setLTop!(ld, argFrameP(ld.frames[FR].base, Int(cc_clause.variables)))
+        cc_ch = newChoice(ld, CHP_DEBUG, FR)
+        ld.choices[cc_ch].mark = cc_mark            # ch->mark = m
+    else
+        dbg_discardChoicesAfter(ld, FR, FINISH_CUT)
+        setLTop!(ld, argFrameP(ld.frames[FR].base, Int(cc_clause.variables)))
+    end
+    ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)          # ARGP = argFrameP(lTop, 0)
+    ld.exception_term != 0 && @goto b_throw         # THROW_EXCEPTION
+
+    @SAVE_REGISTERS(QID)
+    dbg_action = tracePort(ld, FR, ld.BFR, CUT_EXIT_PORT, Code{T}(PCc, PCl, PC))
+    @LOAD_REGISTERS(QID)
+    @goto debug_cut_exit_continue
+
+    # PORT: pl-vmi.c debug_cut_exit_continue
+    # (pl-vmi.c:7194-7210 at the pin 18168e629eab)
+    @label debug_cut_exit_continue
+    dbg_action == PL_TRACE_ACTION_RETRY && @goto retry              # TRACE_RETRY
+    dbg_action == PL_TRACE_ACTION_FAIL && @goto deep_backtrack      # FRAME_FAILED
+    dbg_action == PL_TRACE_ACTION_ABORT && @goto b_throw            # THROW_EXCEPTION
+    if dbg_action == PL_TRACE_ACTION_YIELD
+        @SAVE_REGISTERS(QID)
+        return debug_yield(ld, CUT_EXIT_PORT)
+    end
+    @goto next_instruction
+
+    # PORT: pl-vmi.c deep_backtrack as yield_fail_resume
+    # (pl-vmi.c:6802-6822 at the pin 18168e629eab)
+    # DIVERGES: the C's label inside `deep_backtrack`, a helper here: a `@goto` does not enter the `if` it stands in.
+    @label yield_fail_resume
+    if dbg_action == PL_TRACE_ACTION_RETRY      # switch( trace_action )
+        ld.environment_frame = FR
+        DEF = ld.frames[FR].predicate::Definition{T}
+        ld.frames[FR].flags &= ~(FR_CAUGHT | FR_SKIPPED)
+        @goto depart_or_retry_continue
+    end
+    dbg_action == PL_TRACE_ACTION_ABORT && @goto b_throw        # THROW_EXCEPTION
+    if dbg_action == PL_TRACE_ACTION_YIELD
+        @SAVE_REGISTERS(QID)
+        return debug_yield(ld, FAIL_PORT)
+    end
+    leaveFrame(ld, FR)                          # LEAVE_FAILED_FRAME(FR)
+    if (ld.frames[FR].flags & (FR_WATCHED | FR_SSU_DET | FR_DET | FR_DETGUARD)) != 0
+        @SAVE_REGISTERS(QID)
+        frameFailed(ld, FR)
+        @LOAD_REGISTERS(QID)
+        if ld.exception_term != 0
+            @goto b_throw                       # THROW_EXCEPTION
+        end
+    end
+    FR = ld.frames[FR].parent
+    ld.environment_frame = FR                   # environment_frame = FR = FR->parent
+    @goto deep_backtrack                            # goto next_choice
+
+    # PORT: pl-vmi.c debug_resume
+    # (pl-vmi.c:7216-7257 at the pin 18168e629eab) `PL_next_solution` returned `PL_S_YIELD_DEBUG` and is called again: go to the helper of
+    # the port with the action `PL_set_trace_action` set.
+    # DIVERGES: `deep_backtrack`'s test `debugstatus.debugging && trace_action != PL_TRACE_ACTION_NONE` (pl-vmi.c:6782-6784) is made here.
+    @label debug_resume
+    dr_port = ld.trace_yield_port
+    dbg_action = ld.trace_yield_resume_action
+    ld.trace_yield_port = NO_PORT
+    ld.trace_yield_resume_action = PL_TRACE_ACTION_NONE
+    if ld.trace_yield_nodebug
+        @SAVE_REGISTERS(QID)
+        tracemode(ld, false, nothing)
+        debugmode(ld, false, nothing, UInt32(0))
+        @LOAD_REGISTERS(QID)
+    end
+    if dr_port == CALL_PORT                         # switch( port )
+        @goto debug_call_continue
+    elseif dr_port == EXIT_PORT
+        @goto debug_exit_continue
+    elseif dr_port == FAIL_PORT
+        if ld.debugstatus_debugging && dbg_action != PL_TRACE_ACTION_NONE
+            @goto yield_fail_resume
+        end
+        @goto deep_backtrack
+    elseif dr_port == REDO_PORT
+        rp_is_jump = ld.trace_yield_redo_is_jump
+        rp_cref = ld.trace_yield_redo_chp.cref
+        rp_key = ld.trace_yield_redo_chp.key
+        @goto debug_redo_continue
+    elseif dr_port == UNIFY_PORT
+        @goto debug_unify_continue
+    elseif dr_port == CUT_CALL_PORT
+        @goto debug_cut_call_continue
+    elseif dr_port == CUT_EXIT_PORT
+        @goto debug_cut_exit_continue
+    end
+    @assert dr_port == EXCEPTION_PORT "debug_resume: no port $dr_port"     # default: assert(0)
+    bt_catchfr = ld.trace_yield_exception_catchfr_ref
+    bt_outofstack = ld.trace_yield_exception_outofstack
+    bt_start_tracer = ld.trace_yield_exception_start_tracer
+    ld.trace_yield_exception_catchfr_ref = 0        # memset(&LD->trace.yield.exception, 0, ..)
+    ld.trace_yield_exception_outofstack = nothing
+    ld.trace_yield_exception_start_tracer = false
+    bt_resume = dbg_action
+    @goto b_throw_unwind_debug
+
     # ── backtracking (pl-vmi.c) ───────────────────────────────────────────────────────────────────
     # PORT: pl-vmi.c unify_backtrack
     # DIVERGES: the builder is reset with the argument stack (Q3).
@@ -8578,7 +9040,7 @@ function PL_next_solution_guarded(
     # `clause_choice` is copied out first: `newChoice` resets the record it reuses, which is this one.
     # `CHP_JUMP` (since V9d): the popped choice point's record, and any above it, are dropped before
     # `lTop` is lowered to it, and the code registers are reloaded from the frame's clause (see
-    # `deep_backtrack`). The debugger's `CHP_DEBUG` is NOT PORTED.
+    # `deep_backtrack`). With the debugger on, the choice point of the last clause stays, as a `CHP_DEBUG` one (S13TRC1).
     @label shallow_backtrack
     sb_ch = ld.BFR
     sb_c = ld.choices[sb_ch]
@@ -8637,7 +9099,9 @@ function PL_next_solution_guarded(
                 _no_record_above(ld, sb_c.base) || dropDeadRecords!(ld, sb_c.base)
                 @assert _no_record_above(ld, sb_c.base) "shallow_backtrack: a record above the resumed choice point"
                 dropRecords!(ld, sb_c.base + 1)     # the failed attempt's records (none: above)
-                if sb_c.value_clause.cref !== nothing
+                if sb_c.value_clause.cref !== nothing || ld.debugstatus_debugging
+                    # else if ( unlikely(debugstatus.debugging) ) ch->type = CHP_DEBUG
+                    sb_c.value_clause.cref === nothing && (sb_c.type = CHP_DEBUG)
                     sb_c.base = sb_ntop             # Choice point needs to move
                     ld.lTop = sb_ntop + SIZEOF_CHOICE       # lTop = (LocalFrame)(ch+1)
                     @goto next_instruction
@@ -8663,6 +9127,8 @@ function PL_next_solution_guarded(
                     sb_v = ld.choices[sb_new].value_clause      # ch->value.clause = chp
                     sb_v.cref = sb_chp.cref
                     sb_v.key = sb_chp.key
+                elseif ld.debugstatus_debugging     # else if ( unlikely(debugstatus.debugging) )
+                    newChoice(ld, CHP_DEBUG, FR)
                 end
                 @goto next_instruction
             end
@@ -8674,8 +9140,9 @@ function PL_next_solution_guarded(
     # DIVERGES: frames and choice points are compared by `base`; the popped `CHP_CLAUSE` choice point
     # and the records above it are dropped before `lTop` is set (user, 2026-10-05); `chp` is the local
     # data's scratch `clause_choice`. `CHP_TOP` leaves `lTop` where it is, as upstream:
-    # `restore_after_query` drops the dead records. NOT PORTED: the debugger (`trace_action`),
-    # the `LD->alerted` block (the inference count, of its `CHP_JUMP`, since Y1; its undo branch since TX1e). Since V9f: `frameFailed` for a frame that must not fail, and the `CHP_DEBUG`
+    # `restore_after_query` drops the dead records. Since S13TRC1 the debugger's fail and redo ports. Of the
+    # `LD->alerted` blocks the undo branch is since TX1e, the inference count of `CHP_JUMP` since Y1 and the two `O_INFERENCE_LIMIT`
+    # arms (pl-vmi.c:6874-6882 and :6941-6949 at the pin) since S13INFL; the `ALERT_BUFFER` release since S13TIDY. Since V9f: `frameFailed` for a frame that must not fail, and the `CHP_DEBUG`
     # choice point of such a frame (`S_STATIC` with no clause) — the popped record and the dead ones
     # above it are dropped at once, as at `CHP_CATCH`. `CHP_JUMP` (since V9d): the code registers are reloaded from the
     # frame's clause, because `value.pc` is an index into it where upstream's is an address.
@@ -8683,6 +9150,12 @@ function PL_next_solution_guarded(
     # at `CHP_CLAUSE`; since V9g its `FR_WATCHED` branch: the goal of a cleanup frame failed, the
     # handler runs with `fail` (`callCleanupHandler`).
     @label deep_backtrack                           # next_choice:
+    # The fail port (pl-vmi.c:6782-6826 at the pin). DIVERGES: its test is read before the walk the C writes twice, and used after
+    # it; the switch on the tracer's answer is the helper `yield_fail_resume` above, where a resumed yield enters with its
+    # `trace_action` (`debug_resume`).
+    fp_debug =
+        ld.debugstatus_debugging && ld.choices[ld.BFR].type == CHP_DEBUG &&
+        isDebugFrame(ld, ld.choices[ld.BFR].frame, FAIL_PORT)
     while FR != 0 && ld.frames[FR].base > ld.choices[ld.BFR].base     # NULL is below every choice
         leaveFrame(ld, FR)                          # LEAVE_FAILED_FRAME(FR)
         if (ld.frames[FR].flags & (FR_WATCHED | FR_SSU_DET | FR_DET | FR_DETGUARD)) != 0
@@ -8699,6 +9172,25 @@ function PL_next_solution_guarded(
         FR = ld.frames[FR].parent
     end
 
+    if fp_debug && FR == ld.choices[ld.BFR].frame   # if ( FR == BFR->frame )
+        fp_c = ld.choices[ld.BFR]
+        Undo!(ld, fp_c.mark)
+        DiscardMark(ld, fp_c.mark)
+        ld.BFR = fp_c.parent
+
+        ld.environment_frame = FR
+        ld.frames[FR].clause = nothing              # FR->clause = NULL
+        ld.frames[FR].fctx = UInt(0)                # (NF1: upstream's same word, see `localFrame`)
+        # lTop = (LocalFrame)argFrameP(FR, FR->predicate->functor->arity)
+        fp_def = ld.frames[FR].predicate::Definition{T}
+        setLTop!(ld, argFrameP(ld.frames[FR].base, fp_def.arity))
+        @SAVE_REGISTERS(QID)
+        dbg_action = tracePort(ld, FR, ld.BFR, FAIL_PORT, nothing)
+        @LOAD_REGISTERS(QID)
+
+        @goto yield_fail_resume
+    end
+
     db_c = ld.choices[ld.BFR]
     FR = db_c.frame
     ld.environment_frame = FR
@@ -8710,8 +9202,11 @@ function PL_next_solution_guarded(
     # From pl-vmi.c b_failed, the `LD->alerted` block (pl-vmi.c:6840-6856 at the pin): its undo branch (since TX1e): the
     # scheduled undo goals run above the choice point (`lTop = BFR+1`, `mark_bar` at `gTop`), then it is `db_c` that is resumed;
     # its profiler line `Profile(profFail(BFR->prof_node))` since VMID1 (swipl-devel 18168e629eab).
-    # DIVERGES: upstream also handles the `ALERT_BUFFER` branch (string buffers) here; the kernel leaves it out.
-    if ld.alerted != 0                              # if ( unlikely(LD->alerted) )
+    if (@atomic :monotonic ld.alerted) != 0                              # if ( unlikely(LD->alerted) )
+        if ((@atomic :monotonic ld.alerted) & ALERT_BUFFER) != 0         # if ( LD->alerted & ALERT_BUFFER )
+            @atomic ld.alerted &= ~ALERT_BUFFER             #   LD->alerted &= ~ALERT_BUFFER
+            release_string_buffers_from_frame(ld.fli, ld.frames[FR].base)   # consTermRef(FR)
+        end
         if UNDO_SCHEDULED(ld)
             ld.lTop > db_c.base + SIZEOF_CHOICE && lowerLTop!(ld, db_c.base + SIZEOF_CHOICE)   # lTop = (LocalFrame)(BFR+1)
             ld.mark_bar != NO_MARK_BAR && (ld.mark_bar = ld.gTop)   # if ( LD->mark_bar != NO_MARK_BAR ) LD->mark_bar = gTop
@@ -8748,6 +9243,45 @@ function PL_next_solution_guarded(
         dj_inf = ld.statistics.inferences + 1
         ld.statistics.inferences = dj_inf           # LD->statistics.inferences++ (Y1)
         (dj_inf & INFERENCE_SAFEPOINT_MASK) == 0 && inference_safepoint(ld)     # THR-T11: the safepoint cadence (cold arm)
+        # The inference limit (pl-vmi.c:6874-6882 at the pin), its compare unsigned as in `depart_alerted`; then
+        # the redo port of a jump (pl-vmi.c:6883-6908 at the pin). DIVERGES: the `PC` given to `tracePort` is the code
+        # register, set above from the resumed choice point's `value.pc`; upstream passes `BFR->value.pc` with `BFR` already the parent.
+        if (@atomic :monotonic ld.alerted) != 0                          # if ( unlikely(LD->alerted) )
+            if reinterpret(UInt64, ld.statistics.inferences) >=
+                reinterpret(UInt64, ld.inference_limit_limit)
+                @SAVE_REGISTERS(QID)
+                raiseInferenceLimitException(gd, ld)
+                @LOAD_REGISTERS(QID)
+                if ld.exception_term != 0
+                    @goto b_throw                   # THROW_EXCEPTION
+                end
+            end
+            if ld.debugstatus_debugging && ld.debugstatus_suspendTrace == 0
+                rp_frame = dbgRedoFrame(ld, FR, CHP_JUMP)
+                if rp_frame != 0
+                    @SAVE_REGISTERS(QID)
+                    dbg_action = tracePort(
+                        ld, rp_frame, ld.BFR, REDO_PORT, Code{T}(PCc, PCl, PC)
+                    )
+                    @LOAD_REGISTERS(QID)
+
+                    if ((ld.frames[FR].predicate::Definition{T}).flags & P_FOREIGN) != 0 &&
+                        (
+                        dbg_action == PL_TRACE_ACTION_FAIL ||
+                        dbg_action == PL_TRACE_ACTION_IGNORE ||
+                        dbg_action == PL_TRACE_ACTION_RETRY ||
+                        dbg_action == PL_TRACE_ACTION_ABORT
+                    )
+                        discardForeignFrame(ld, FR)
+                    end
+
+                    rp_is_jump = true                   # LD->trace.yield.redo.is_jump = true
+                    rp_cref = nothing
+                    rp_key = word(0)
+                    @goto debug_redo_continue
+                end
+            end
+        end
         @goto next_instruction
     elseif db_c.type == CHP_CLAUSE                  # try next clause
         db_chp = ld.chp_scratch                     # struct clause_choice chp = BFR->value.clause
@@ -8783,10 +9317,9 @@ function PL_next_solution_guarded(
         #         THROW_EXCEPTION;
         #     }
         # DIVERGES: `chp` is the C stack's; here it is `ld.chp_scratch`, which a Prolog hook run by a handler (`prolog:tune_gc/3`)
-        # reuses when it backtracks, so its two fields are kept in locals around the call. NOT PORTED: the block's other arms,
-        # `O_INFERENCE_LIMIT` (call_with_inference_limit/3's owner) and the debugger's redo port with its `clearLocalVariablesFrame(FR)`
-        # (pl-vmi.c:6959; DBG1).
-        if ld.alerted != 0
+        # reuses when it backtracks, so its two fields are kept in locals around the call. Since S13INFL the
+        # `O_INFERENCE_LIMIT` arm (pl-vmi.c:6941-6949; it runs no Prolog, so `chp` stands). Since S13TRC1 the redo port (pl-vmi.c:6951-6970).
+        if (@atomic :monotonic ld.alerted) != 0
             if is_signalled(ld)
                 db_sig_cref = db_chp.cref
                 db_sig_key = db_chp.key
@@ -8797,6 +9330,30 @@ function PL_next_solution_guarded(
                 db_chp.cref = db_sig_cref
                 db_chp.key = db_sig_key
                 ld.exception_term != 0 && @goto b_throw # THROW_EXCEPTION
+            end
+            if reinterpret(UInt64, ld.statistics.inferences) >=
+                reinterpret(UInt64, ld.inference_limit_limit)
+                @SAVE_REGISTERS(QID)
+                raiseInferenceLimitException(gd, ld)
+                @LOAD_REGISTERS(QID)
+                if ld.exception_term != 0
+                    @goto b_throw                   # THROW_EXCEPTION
+                end
+            end
+            if ld.debugstatus_debugging && ld.debugstatus_suspendTrace == 0
+                rp_frame = dbgRedoFrame(ld, FR, CHP_CLAUSE)
+                if rp_frame != 0
+                    rp_is_jump = false              # LD->trace.yield.redo.is_jump = false
+                    rp_cref = db_chp.cref           # copyClauseChoice(LD->trace.yield.redo.chp, chp): before the call, as above
+                    rp_key = db_chp.key
+                    @SAVE_REGISTERS(QID)
+                    clearLocalVariablesFrame(ld, FR)
+                    dbg_action = tracePort(ld, rp_frame, ld.BFR, REDO_PORT, nothing)
+                    @LOAD_REGISTERS(QID)
+                    @goto debug_redo_continue
+                elseif db_chp.cref === nothing
+                    newChoice(ld, CHP_DEBUG, FR)
+                end
             end
         end
 
@@ -8924,12 +9481,139 @@ function PL_next_solution_guarded(
     @goto b_throw_debug
 
     # PORT: pl-vmi.c b_throw_debug
-    # DIVERGES: NOT PORTED: the debugger, and printing an uncaught exception (`print_unhandled_exception`;
-    # swipl prints it under `PL_Q_NORMAL`, the kernel never prints). With it `b_throw_unwind_debug` (owner DBG1), which holds
-    # two GC points: `clearLocalVariablesFrame(FR)` after `Undo(ch->mark); DiscardMark(ch->mark);` (pl-vmi.c:5148) and
-    # `started = dbg_except_start_tracer();` (:5196), whose first statement is `exceptionUnwindGC();` (pl-wam.c:2857; ported, src/pl-wam.jl).
+    # (pl-vmi.c:5049-5109 at swipl-devel 18168e629eab.)
+    # DIVERGES: `catchfr_ref` and `outofstack` are the run loop's variables `bt_catchfr` and `bt_outofstack`, `start_tracer` is
+    # `bt_start_tracer`. `Sdprintf` is `_qlf_Sdprintf!` and `PL_write_term(Serror, …)` is `_qlf_pl_write!`: both are collected on
+    # the local data's `messages`, as printMessagev's fallback lines (src/pl-error.jl), so the term is not written quoted
+    # with a newline to the error stream (pl-init.c's error family instead writes to `user_error` and flushes, `_init_Serror!`).
     @label b_throw_debug
-    @goto b_throw_unwind
+    bt_start_tracer = false                         # start_tracer = false
+    if bt_catchfr == 0 &&                           # if ( !catchfr_ref &&
+        !PL_same_term(ld, ld.exception_term, ld.exception_printed) &&   # !PL_same_term(exception_term, exception_printed) &&
+        (ld.queries[QueryFromQid(ld, QID)].flags & PL_Q_CATCH_EXCEPTION) == 0   # isoff(QueryFromQid(QID), PL_Q_CATCH_EXCEPTION) )
+        @SAVE_REGISTERS(QID)
+        bt_outer = isCaughtInOuterQuery(ld, QID, ld.exception_term)
+        @LOAD_REGISTERS(QID)
+
+        if bt_outer == 0                            # uncaught exception
+            @SAVE_REGISTERS(QID)
+            if PL_is_functor(ld, ld.exception_term, mk_sym(T, :error), 2) &&
+                truePrologFlag(ld, PLFLAG_DEBUG_ON_ERROR)
+                debugmode(ld, true, nothing, UInt32(0))     # debugmode(NULL, true, NULL, 0)
+                if !trace_if_space(ld)              # see (*): the tracer starts during the unwinding
+                    bt_start_tracer = true
+                else
+                    if !printMessage(ld, :error, ld.exception_term)
+                        _qlf_Sdprintf!(ld, "Could not print message for exception:\n\t")
+                        _qlf_pl_write!(ld, ld.exception_term)   # PL_write_term(Serror, exception_term, ..)
+                    end
+                    PL_put_term(ld, ld.exception_printed, ld.exception_term)
+                end
+            elseif print_unhandled_exception(ld, QID, ld.exception_term)
+                PL_put_term(ld, ld.exception_printed, ld.exception_term)
+            end
+            @LOAD_REGISTERS(QID)
+        end
+    end
+    if ld.debugstatus_debugging
+        @goto b_throw_unwind_debug
+    else
+        @goto b_throw_unwind
+    end
+
+    # PORT: pl-vmi.c b_throw_unwind_debug
+    # (pl-vmi.c:5114-5217 at swipl-devel 18168e629eab: the unwinding in debug mode, with the exception port.)
+    # DIVERGES: frames and choice points are indices, compared by position, and never move: no `chref`. The argument `action` is
+    # `bt_resume`, not PL_TRACE_ACTION_NONE only when a debugger's yield is resumed: the first turn of the loop then goes to the
+    # switch at once (`goto trace_resume_exception`). `Sdprintf` and `PL_write_term(Serror, …)` are collected
+    # (`_qlf_Sdprintf!`, `_qlf_pl_write!`), as in b_throw_debug above.
+    @label b_throw_unwind_debug
+    if bt_resume == PL_TRACE_ACTION_NONE
+        @assert FR == ld.environment_frame          # assert(FR == environment_frame)
+    else
+        FR = ld.environment_frame
+    end
+    while FR != 0 && (bt_catchfr == 0 || ld.frames[FR].base > ld.frames[bt_catchfr].base)
+        bt_ch = findStartChoice(ld, FR, ld.BFR)
+        bt_action = bt_resume
+        bt_resume = PL_TRACE_ACTION_NONE
+        if bt_action == PL_TRACE_ACTION_NONE
+            ld.environment_frame = FR
+            ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.frames[FR].base, 0), ph)   # otherwise GC sees `new' arguments
+            ld.statistics.inferences += 1           # box exit, needed for GC
+        end
+
+        if bt_action == PL_TRACE_ACTION_NONE && bt_ch != 0
+            bt_printed = PL_same_term(ld, ld.exception_printed, ld.exception_term)
+
+            setLTop!(ld, ld.choices[ld.BFR].base + SIZEOF_CHOICE)   # lTop = (LocalFrame)(BFR+1)
+            @SAVE_REGISTERS(QID)
+            dbg_discardChoicesAfter(                # dbg_discardChoicesAfter((LocalFrame)ch, FINISH_EXTERNAL_EXCEPT)
+                ld, 0, FINISH_EXTERNAL_EXCEPT, ld.choices[bt_ch].base
+            )
+            @LOAD_REGISTERS(QID)
+            Undo!(ld, ld.choices[bt_ch].mark)
+            DiscardMark(ld, ld.choices[bt_ch].mark)
+            clearLocalVariablesFrame(ld, FR)
+            PL_put_term(ld, ld.exception_pending, ld.exception_term)
+            if bt_printed
+                PL_put_term(ld, ld.exception_printed, ld.exception_term)
+            end
+
+            @SAVE_REGISTERS(QID)
+            bt_action = tracePort(ld, FR, bt_ch, EXCEPTION_PORT, Code{T}(PCc, PCl, PC))
+            @LOAD_REGISTERS(QID)
+        end
+
+        # trace_resume_exception:
+        if bt_action == PL_TRACE_ACTION_RETRY       # switch( action )
+            @SAVE_REGISTERS(QID)
+            discardChoicesAfter(ld, FR, FINISH_CUT)
+            resumeAfterException(ld, true, bt_outofstack)
+            @LOAD_REGISTERS(QID)
+            DEF = ld.frames[FR].predicate::Definition{T}
+            ld.frames[FR].clause = nothing
+            @goto depart_or_retry_continue
+        elseif bt_action == PL_TRACE_ACTION_ABORT
+            @goto b_throw                           # THROW_EXCEPTION
+        elseif bt_action == PL_TRACE_ACTION_YIELD
+            ld.trace_yield_exception_catchfr_ref = bt_catchfr
+            ld.trace_yield_exception_outofstack = bt_outofstack
+            @SAVE_REGISTERS(QID)
+            return debug_yield(ld, EXCEPTION_PORT)  # SOLUTION_RETURN(debug_yield(EXCEPTION_PORT))
+        end
+        if bt_action != PL_TRACE_ACTION_NONE
+            _reset_exception_slot!(ld, ld.exception_pending, 3)     # setVar(*valTermRef(LD->exception.pending))
+        end
+
+        # discard as much as we can from the local stack
+        @SAVE_REGISTERS(QID)
+        dbg_except_unwind_ltop(ld)
+        dbg_except_discard_frame(ld)
+        @LOAD_REGISTERS(QID)
+
+        if bt_start_tracer
+            @SAVE_REGISTERS(QID)
+            bt_started = dbg_except_start_tracer(ld)
+            @LOAD_REGISTERS(QID)
+            if bt_started
+                bt_start_tracer = false
+            end
+        end
+
+        PCc = ld.frames[FR].programPointer.codes
+        PCl = ld.frames[FR].programPointer.literals
+        PC = ld.frames[FR].programPointer.pc
+        FR = ld.frames[FR].parent
+    end
+
+    if bt_start_tracer
+        _qlf_Sdprintf!(ld, "Failed to print resource exception due to lack of space\n")
+        @SAVE_REGISTERS(QID)
+        _qlf_pl_write!(ld, ld.exception_term)       # PL_write_term(Serror, exception_term, ..)
+        @LOAD_REGISTERS(QID)
+    end
+    @goto b_throw_resume
 
     # PORT: pl-vmi.c b_throw_unwind
     # DIVERGES: frames compared by position; the frames above the catcher (or, with none, up to the

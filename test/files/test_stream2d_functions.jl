@@ -263,7 +263,9 @@ end
         @test s isa LK.IOSTREAM
         @test (s.flags & LK.SIO_INPUT) != 0
         @test LK.Sclose(s) == 0
-        s2, e2 = LK.Sopen_iri_or_file(path, "r")           # the two-argument form
+        T = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
+        ld = LK.PL_local_data{T}(LK.PL_global_data{T}())
+        s2, e2 = LK.Sopen_iri_or_file(ld, path, "r")       # the form with the engine's own hook
         @test e2 == 0 && s2 isa LK.IOSTREAM
         @test LK.Sclose(s2) == 0
     end
@@ -316,8 +318,6 @@ end
     @test (s.flags & LK.SIO_TEXT) != 0 && s.newline == LK.SIO_NL_DOS
     # a hook that does not open it: NULL, errno untouched (here 0)
     @test LK.Sopen_iri_or_file("http://example/y", "r", (p, m) -> nothing) == (nothing, 0)
-    # without a hook an IRI is refused by name
-    @test_throws LK.NotPortedError LK.Sopen_iri_or_file("http://example/x", "r")
 end
 
 # S13AY: the process's hooks (the close hook of pl-file.c among them) come back for the files that run after this one

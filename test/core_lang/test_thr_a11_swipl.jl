@@ -353,7 +353,7 @@ end
 end
 
 @testset "THR-A11 PL_put_term_from_chars: the encoding flags and CVT_EXCEPTION" begin
-    # ISO Latin-1: the byte 0xE9 is é; UTF-8 (REP_UTF8) and the locale's multibyte (REP_MB: UTF-8 here): é is C3 A9
+    # ISO Latin-1: the byte 0xE9 is é; UTF-8 (REP_UTF8) and the locale's multibyte (REP_MB): é is C3 A9 under C.utf8
     rc, ans, _ = _from_chars(UInt8[0xe9])
     @test rc && LK.sym_text(ans) == "é"
     rc, ans, _ = _from_chars(_bytes("é"); flags=LK.REP_UTF8)
@@ -361,7 +361,11 @@ end
     rc, ans, _ = _from_chars(_bytes("foo(É, é, λ)"); flags=LK.REP_UTF8)
     @test rc && LK.nchildren(ans) == 4 && LK.kind(LK.child(ans, 2)) === LK.VAR
     @test LK.sym_text(LK.child(ans, 3)) == "é" && LK.sym_text(LK.child(ans, 4)) == "λ"
+    LK.ansi_locale_init()
+    old, _ = LK._libc_setlocale(LK.LC_CTYPE, nothing)
+    LK._libc_setlocale(LK.LC_CTYPE, "C.utf8")
     rc, ans, _ = _from_chars(_bytes("λ"); flags=LK.REP_MB)
+    old === nothing || LK._libc_setlocale(LK.LC_CTYPE, old)
     @test rc && LK.sym_text(ans) == "λ"
     @test LK.REP_MB == 0x00200000 && LK.REP_ISO_LATIN_1 == 0x00000000
     @test LK.REP_MB != LK.REP_UTF8

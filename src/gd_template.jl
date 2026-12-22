@@ -66,6 +66,31 @@ function _copy_stream_free(x::AbstractDict)
     return typeof(x)()
 end
 
+# The record of thread 1 names the main engine once `_set_main_engine!` (src/pl-thread.jl) entered it. The engine belongs to the
+# source: a copy made without this method would hold a second engine, and through its `gd` field a second database. The
+# record of the copy holds none, as a new database's (`initPrologThreads!`), and the copy's own first engine is entered by the
+# same function. Only the copy is written: the source is read, never changed, so a copy that throws leaves nothing to put back and
+# a thread that reads the source's record meanwhile finds its engine. The value `nothing` cannot be seeded into `stay` for the
+# engine instead: `Base.deepcopy_internal` asserts that the copy of an object has the object's type.
+@generated function Base.deepcopy_internal(info::PL_thread_info{T}, stay::IdDict) where {T}
+    fills = Expr[]
+    for (f, ft) in zip(fieldnames(info), fieldtypes(info))
+        v = :(Base.deepcopy_internal(getfield(info, $(QuoteNode(f))), stay)::$ft)
+        f === :thread_data && (v = :(info.pl_tid == 1 ? nothing : $v))
+        push!(fills, :(setfield!(y, $(QuoteNode(f)), $v)))
+    end
+    return quote
+        haskey(stay, info) && return stay[info]::PL_thread_info{T}
+        y = PL_thread_info{T}(
+            info.pl_tid, 0, false, false, false, false, 0, 0, 0, nothing, nothing, nothing,
+            nothing
+        )
+        stay[info] = y                                  # first: an object of the record may name the record
+        $(fills...)
+        return y
+    end
+end
+
 """
     copy_global_data(gd) -> PL_global_data
 
@@ -77,14 +102,20 @@ field in the struct's order, each by its policy, so the copy follows the struct.
     names = fieldnames(gd)
     types = fieldtypes(gd)
     args = Expr[]
-    for (f, ft) in zip(names, types)
+    for (i, (f, ft)) in enumerate(zip(names, types))
         policy = get(GD_COPY_POLICY, f, :deep)
+        # an `@atomic` field (THR-LS1c: `_generation`) is read with an explicit order
+        field_read = if Base.isfieldatomic(gd, i)
+            :(getfield(gd, $(QuoteNode(f)), :acquire))
+        else
+            :(getfield(gd, $(QuoteNode(f))))
+        end
         if policy === :streams
-            push!(args, :(_copy_stream_free(getfield(gd, $(QuoteNode(f))))::$ft))
+            push!(args, :(_copy_stream_free($field_read)::$ft))
         elseif policy === :reset
             push!(args, :($(getfield(GD_COPY_RESET, f))::$ft))     # the start-up value, a literal of the field's type
         elseif policy === :deep
-            push!(args, :(Base.deepcopy_internal(getfield(gd, $(QuoteNode(f))), stay)::$ft))
+            push!(args, :(Base.deepcopy_internal($field_read, stay)::$ft))
         else
             error("copy_global_data: field $f has the unknown policy $policy")
         end
@@ -215,6 +246,7 @@ function drop_boot_autoimports!(gd::PL_global_data{T})::Int where {T}
             odef = p.definition
             delete!(m.procedures, k)
             p.definition = lookupProcedure(odef.name, odef.arity, m).definition   # the loader's fresh resolution
+            m.code_size -= SIZEOF_PROC - SIZEOF_DEFINITION         # the procedure was counted when it was first made
             m.procedures[k] = p                                    # the same procedure object, its own definition
             unshareDefinition(odef)
             n += 1

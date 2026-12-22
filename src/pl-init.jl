@@ -7,7 +7,7 @@
 # COPYRIGHT: SWI-Prolog Solutions b.v.
 # PIN1 ledger (V10.1.20): re-cite only, no code change (cbf4e189..18168e62 compared, D-0447 Q1) — pl-init.c: c9196b38 stopProfiler, owner PROF1 (docs/architecture.md, deferred owners).
 # PORTED FROM pl-init.c: `PL_cleanup`, the clean-up `halt/1` ends with (HALT1), in a reduced form (below);
-# `warning` (with `vwarning`), the report of a C warning through print_message/2; and,
+# `warning` and `vwarning`, the report of a C warning through print_message/2; and,
 # from R2 LB7, the command line and the start-up of the Prolog part: `parseCommandLineOptions` and its helpers,
 # `usage`, `defaultSystemInitFile`, the option records' defaults (`initDefaultOptions`) and the tail of
 # `PL_initialise` that runs `'$initialise'` (`PL_initialise!`; the database it starts is the booted template's copy).
@@ -116,8 +116,18 @@ function _query_run_at_halt(gd::PL_global_data{T}, ld::PL_local_data{T})::Bool w
 end
 
 # ----- errors and warnings -----
-# PORT: pl-init.c vwarning as warning
-# (swipl-devel 18168e629eab, src/pl-init.c:2347-2415; `warning`, :2131-2141, is the varargs wrapper, and the one function is both)
+# PORT: pl-init.c warning
+# (swipl-devel 18168e629eab, src/pl-init.c:2131-2141)
+# DIVERGES: `gd` and `ld` are arguments, and the text arrives formatted, so there is no `va_list` to start and end.
+"Report `message` as `vwarning` does; always false (pl-init.c)."
+function warning(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, message::String
+)::Bool where {T}
+    return vwarning(gd, ld, message)
+end
+
+# PORT: pl-init.c vwarning
+# (swipl-devel 18168e629eab, src/pl-init.c:2347-2415)
 # DIVERGES: `gd` and `ld` are arguments.
 # DIVERGES: the text arrives formatted (the caller builds the String; upstream takes a format and its arguments). So the `'$'`
 # test (:2358) reads the formatted text, `s === nothing` (upstream's `s == NULL`) is "not yet split into lines", and the text
@@ -131,15 +141,15 @@ end
 # stream is flushed before the pause.
 # DIVERGES: `pl_trace()` under the flag `debug_on_error` (:2410-2412) is not called (owner DBG1).
 """
-    warning(gd, ld, message) -> false
+    vwarning(gd, ld, message) -> false
 
-Report `message`, a text of lines, as pl-init.c's `warning()` does: nothing unless the flag `report_error` is on.
+Report `message`, a text of lines, as pl-init.c's `vwarning()` does: nothing unless the flag `report_error` is on.
 Outside the boot session, with no stack overflow in progress and a `message` that does not start with `\$`, call
 `print_message(error, message_lines(Lines))`, `Lines` the lines as strings, in a foreign frame that is discarded;
 otherwise, or when the lines cannot be built, write `ERROR: ` and the text to `user_error` and pause 0.2 seconds
 (pl-init.c). Always false.
 """
-function warning(
+function vwarning(
     gd::PL_global_data{T}, ld::PL_local_data{T}, message::String
 )::Bool where {T}
     toldString(ld)                                      # play safe
@@ -402,10 +412,10 @@ const SWIPL_BOOT_BASE = "boot.prc"
 # DIVERGES: (1) `GD->paths.executable` is the argument `executable` (no field in the kernel's database, see `initPaths`); `systemDefaults.home` is
 # `gd.defaults_home`; the buffers (`tmp`, `plp`) are Strings, so a name too long for them is `PATH_MAX` bytes or more, as `PrologPath`, `DirName`
 # and the length tests say. (2) the opener is an argument: the 4-argument method passes `zip_open_archive`, and `nothing` is upstream's NULL where a caller's opener
-# answers it. The answer is the opener's (a `zipper` has no type here: `Any`). (3) `fatalError` returns where the halt seam does (a test): the
+# answers it. The answer is the opener's: no return type is declared (a caller's opener answers what it likes). (3) `fatalError` returns where the halt seam does (a test): the
 # function then answers the opener's NULL, `nothing`, where upstream has ended the process. (4) `errno` is read as the opener leaves it (`Libc.errno`).
 """
-    openResourceDB(gd, ld, executable, is_hash_bang[, opener]) -> Any
+    openResourceDB(gd, ld, executable, is_hash_bang[, opener])
 
 Find the resource database: the file of `-x` (not for a `#!` script), else the executable's name with the extension `prc`, else
 `swipl.prc` next to it, else `boot.prc` in the home directory; the first that `opener(ld, name, RC_RDONLY)` opens (pl-init.c). `nothing`
@@ -414,7 +424,7 @@ where none opens. A `-x` file that does not open is a fatal error.
 function openResourceDB(
     gd::PL_global_data{T}, ld::PL_local_data{T}, executable::String, is_hash_bang::Bool,
     opener::F
-)::Any where {T, F}
+) where {T, F}
     Libc.errno(0)                                       # errno = 0
     bootFrom = gd.options.bootFrom
     if !is_hash_bang && bootFrom !== nothing           # -x file
@@ -451,7 +461,7 @@ end
 
 function openResourceDB(
     gd::PL_global_data{T}, ld::PL_local_data{T}, executable::String, is_hash_bang::Bool
-)::Any where {T}
+) where {T}
     return openResourceDB(gd, ld, executable, is_hash_bang, zip_open_archive)
 end
 
@@ -1130,7 +1140,7 @@ function check_home(dir::AbstractString, abi::AbstractString)::Int
         nl === nothing || (raw = raw[1:nl])                   # up to and including the newline
         return match_abi_version(abi, remove_trailing_whitespace(String(raw)))
     end
-    return isdir(dir) ? BAD_HOME_NO_ABI : BAD_HOME_NO_DIR
+    return ExistsDirectory(String(dir)) ? BAD_HOME_NO_ABI : BAD_HOME_NO_DIR   # `isdir` throws on a too long name
 end
 
 # PORT: pl-init.c warn_bad_home
@@ -1636,8 +1646,8 @@ end
 # (swipl-devel cbf4e189, src/pl-init.c:2240-2285)
 # DIVERGES: (1) `va_list` and the format are the caller's finished `msg`. (2) `static int active` is the database's `vsysError_active`; the nested
 # process end is the seam `_halt_exit!` with `128+6`. (3) `PL_abort_process` returns where the seam does (a test): the function then answers false at that
-# point, where upstream never returns. (4) `ResetTty()` (src/os/pl-os.jl) is not called here yet (left for a later piece: the wiring). (5) `getpid()` is `Libc.getpid`.
-# (6) The timer `set_cleanup_timeout(30)` is a task (see there): a caller that embeds the kernel with the seam on ends the process in 30 seconds, as upstream.
+# point, where upstream never returns. (4) `getpid()` is `Libc.getpid`.
+# (5) The timer `set_cleanup_timeout(30)` is a task (see there): a caller that embeds the kernel with the seam on ends the process in 30 seconds, as upstream.
 """
     vsysError(gd, ld, errtype, msg) -> Bool
 
@@ -1674,6 +1684,7 @@ function vsysError(
     while true                                          # action:
         sout = Suser_output(ld)
         sout === nothing || Sflush(sout)
+        ResetTty(ld)
         _init_Serror!(ld, string("\n[pid=", Libc.getpid(), "] Action? "))
 
         c = getSingleChar(ld, sinp::IOSTREAM, false)
@@ -2134,6 +2145,7 @@ function PL_initialise!(
     gd::PL_global_data{T}, ld::PL_local_data{T}, argv::AbstractVector{<:AbstractString}
 )::Bool where {T}
     gd.initialised && return true                                   # :1488
+    _set_main_engine!(gd, ld)                                       # initPrologThreads: the record of thread 1 holds the main engine
     o = gd.options
     cmd = gd.cmdline
     cmd.os_argv = String[String(a) for a in argv]                   # :1501-1503
@@ -2148,6 +2160,11 @@ function PL_initialise!(
         return false
     end
     cmd.appl_argv = argvleft                                        # :1591-1592
+    # upstream's initIO (setupProlog) runs after the options: `--tty` on no terminal ends false (pl-file.c initIO)
+    sin, sout = Suser_input(ld)::IOSTREAM, Suser_output(ld)::IOSTREAM
+    if (sin.flags & SIO_ISATTY) == 0 || (sout.flags & SIO_ISATTY) == 0
+        PL_set_prolog_flag(gd, ld, "tty_control", false)
+    end
     apply_options_to_flags!(gd, ld)
     return PL_initialise_tail!(gd, ld)
 end

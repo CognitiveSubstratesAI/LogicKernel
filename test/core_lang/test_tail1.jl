@@ -38,7 +38,7 @@ _tl_ld(::Type{T}) where {T} = LK.PL_local_data{T}(LK.PL_global_data{T}())
     @test cp[1] === op[1]
     @test cp[2] == (UInt8(1), UInt8(2), UInt8(3))
     @test cp[3] == (Int16(100), Int16(200), Int16(300))
-    @test cp == op
+    @test cp === op                                           # element by element; `==` on a term is refused (alt_term.jl)
     @test cp isa LK._operator{T}
     # an operator with only one kind set (the others OP_INHERIT = 0)
     op2 = (key, (UInt8(0), UInt8(0), UInt8(7)), (Int16(0), Int16(0), Int16(700)))
@@ -158,7 +158,7 @@ end
 @testset "addUTF8Buffer, backSkipUTF8 (pl-string.c): utf8_put_char into a buffer; the way back with utf8_backskip_char" begin
     # UNVERIFIED on the kernel: gate decides
     b = UInt8[0x21]                                            # a non-empty buffer
-    for c in (0x41, 0xe9, 0x20ac, 0x1f600)
+    for c in Int[0x41, 0xe9, 0x20ac, 0x1f600]              # pl-string.c addUTF8Buffer(Buffer b, int c)
         LK._string_addUTF8Buffer(b, c)
     end
     # expected: utf8_put_char's bytes (RFC 3629), hand-written
@@ -173,7 +173,7 @@ end
     @test LK._string_backSkipUTF8(b, 9, length(b) + 1)[1] == 9
     # the two entries agree with pl-read.jl's, whose definitions they are
     b2 = UInt8[]
-    LK.addUTF8Buffer(b2, 0x20ac)
+    LK.addUTF8Buffer(b2, Int(0x20ac))
     @test b2 == UInt8[0xe2, 0x82, 0xac]
     @test LK._string_backSkipUTF8(b2, 1, 4) == LK.backSkipUTF8(b2, 1, 4) == (1, 0x20ac)
 end

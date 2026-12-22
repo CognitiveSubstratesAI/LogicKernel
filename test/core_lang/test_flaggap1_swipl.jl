@@ -205,7 +205,7 @@ end
 # ── group 2: the rows, run in Prolog, against swipl ──────────────────────────────────────────────────────────────────────────
 @testset "shared flags, keep_flag, set_flag_value, oneof: the rows == swipl 10.1.20; the mutex is free after each row" begin
     names = row_names(_PL_FILE)
-    @test length(names) >= 40 && allunique(names)
+    @test length(names) == 34 && allunique(names)             # the rows of test_flaggap1_swipl.pl; `.out` has one line each
     pinned = String.(split(chomp(read(_OUT_FILE, String)), '\n'; keepempty=false))
     @test length(pinned) == length(names) + 1 && pinned[1] == "ok"
     @test all(startswith.(pinned[2:end], names .* " "))

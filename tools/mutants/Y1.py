@@ -28,7 +28,7 @@ MUTANTS = [
          new='''    v = getenv3(n)
     v === nothing && return FTRUE'''),
     dict(id="Y1-2 getenv/2 does not unify the value", file=S, targets=T,
-         old='''    return PL_unify_atom(ld, A2, mk_sym(T, Symbol(v))) ? FTRUE : FFALSE''',
+         old='''    return PL_unify_chars(ld, A2, PL_ATOM | Int(REP_FN), -1, codeunits(v)) ? FTRUE : FFALSE''',
          new='''    return FTRUE'''),
     dict(id="Y1-3 setenv/2 sets nothing", file=S, targets=T,
          old='''    return Setenv(ld, n, v) ? FTRUE : FFALSE''',

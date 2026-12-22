@@ -143,7 +143,7 @@ end
     names = _ev_names()
     expected = String.(readlines(_EV_OUT))
     # not a vacuous agreement: the .out has a line per row, and the rows' own evidence is in it
-    @test length(names) == 39
+    @test length(names) == 38                                           # the rows of test_evid2.pl: t0-t27, t29-t38 (no t28)
     @test length(expected) == length(names) + 1 && expected[1] == "ok"
     @test all(i -> startswith(expected[i + 1], names[i] * " "), eachindex(names))
     line(n) = only(filter(l -> startswith(l, n * " "), expected))

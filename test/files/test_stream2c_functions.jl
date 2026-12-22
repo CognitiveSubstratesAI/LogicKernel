@@ -121,7 +121,7 @@ end
     ) == (2, 1, 3, 6)
 end
 
-@testset "Sgetcode (pl-stream.c:1310): ENC_WCHAR at the end of file, and ENC_ANSI refused" begin
+@testset "Sgetcode (pl-stream.c:1310): ENC_WCHAR at the end of file, and ENC_ANSI ASCII" begin
     # no byte: the end of file; one to three bytes: the replacement character and a warning
     @test LK.Sgetcode(_s2c_in(UInt8[], LK.ENC_WCHAR)) == -1
     for n in 1:3
@@ -140,15 +140,7 @@ end
     cr.newline = LK.SIO_NL_DETECT
     @test LK.Sgetcode(cr) == 0x0a
     @test cr.newline == LK.SIO_NL_DOS
-    # ENC_ANSI is the one encoding left to the C library's multibyte functions: refused by name
-    @test_throws LK.NotPortedError LK.Sgetcode(_s2c_in(UInt8[0x41], LK.ENC_ANSI))
-    @test_throws LK.NotPortedError LK.Sputcode(
-        Int('A'), _s2c_out(zeros(UInt8, 4), LK.ENC_ANSI)
-    )
-    err = try
-        LK.Sputcode(Int('A'), _s2c_out(zeros(UInt8, 4), LK.ENC_ANSI))
-    catch e
-        e
-    end
-    @test (err.culprit, err.what) == (nothing, "put_code: encoding ENC_ANSI")
+    # ENC_ANSI goes through libc (ASCII reads and writes in every locale; test_ansi_swipl.jl has the multibyte rows)
+    @test LK.Sgetcode(_s2c_in(UInt8[0x41], LK.ENC_ANSI)) == 0x41
+    @test LK.Sputcode(Int('A'), _s2c_out(zeros(UInt8, 4), LK.ENC_ANSI)) == Int('A')
 end

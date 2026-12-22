@@ -116,10 +116,10 @@ end
     # setHandle(t, a): an integer held before is gone
     t = _f8_int(ld, 9)
     @test LK.PL_put_atom_chars(ld, t, _F8_ABC)
-    @test LK.PL_get_atom(ld, t) == _f8a("abc")
+    @test lk_eq(LK.PL_get_atom(ld, t), _f8a("abc"))
     @test LK.PL_get_integer(ld, t) === nothing
     # the atom `PL_new_atom` makes of the same C string
-    @test LK.PL_get_atom(ld, t) == LK.PL_new_atom(ld, _F8_ABC)
+    @test lk_eq(LK.PL_get_atom(ld, t), LK.PL_new_atom(ld, _F8_ABC))
     # strlen: the bytes up to the first NUL
     t = _f8_var(ld)
     @test LK.PL_put_atom_chars(ld, t, UInt8[0x66, 0x6f, 0x00, 0x62])
@@ -142,7 +142,7 @@ end
     t = _f8_var(ld)
     @test LK.PL_put_atom_nchars(ld, t, -1, _F8_ABC)          # all of the vector
     @test lk_name(LK.PL_get_atom(ld, t)) == :abc
-    @test LK.PL_get_atom(ld, t) == LK.PL_new_atom_nchars(ld, 3, _F8_ABC)
+    @test lk_eq(LK.PL_get_atom(ld, t), LK.PL_new_atom_nchars(ld, 3, _F8_ABC))
 end
 
 @testset "PL_put_string_chars, PL_put_string_nchars (pl-fli.c:3092, :3107)" begin
@@ -186,8 +186,8 @@ end
     # PL_ATOM, ISO Latin-1: textToAtom, setHandle
     t = _f8_int(ld, 9)
     @test LK.PL_put_chars(ld, t, LK.PL_ATOM, -1, _F8_ABC)
-    @test LK.PL_get_atom(ld, t) == _f8a("abc")
-    @test LK.PL_get_atom(ld, t) == LK.PL_new_atom(ld, _F8_ABC)
+    @test lk_eq(LK.PL_get_atom(ld, t), _f8a("abc"))
+    @test lk_eq(LK.PL_get_atom(ld, t), LK.PL_new_atom(ld, _F8_ABC))
     t = _f8_var(ld)
     @test LK.PL_put_chars(ld, t, LK.PL_ATOM, 2, _F8_ABC)                  # the first len bytes
     @test lk_name(LK.PL_get_atom(ld, t)) == :ab
@@ -236,10 +236,10 @@ end
     t = _f8_var(ld)
     @test LK.PL_put_chars(ld, t, LK.PL_CHAR_LIST | Int(LK.REP_UTF8), -1, utf8("é"))
     @test _f8_list(ld, t) == Any[Symbol("é")]
-    # REP_MB is ENC_ANSI, which is unwritten; with REP_UTF8 the bytes are UTF-8 and every representation bit is cleared
-    @test_throws LK.NotPortedError LK.PL_put_chars(
-        ld, _f8_var(ld), LK.PL_ATOM | Int(LK.REP_MB), -1, _F8_ABC
-    )
+    # REP_MB is ENC_ANSI, the locale's multibyte; with REP_UTF8 the bytes are UTF-8 and every representation bit is cleared
+    t = _f8_var(ld)
+    @test LK.PL_put_chars(ld, t, LK.PL_ATOM | Int(LK.REP_MB), -1, _F8_ABC)
+    @test lk_name(LK.PL_get_atom(ld, t)) == :abc
     t = _f8_var(ld)
     @test LK.PL_put_chars(
         ld, t, LK.PL_ATOM | Int(LK.REP_UTF8) | Int(LK.REP_MB), -1, utf8("é")
@@ -316,11 +316,11 @@ end
     # the elements are the atoms codeToAtom makes
     h = LK.PL_new_term_refs(ld, 1)
     @test LK.PL_get_list(ld, t, h, LK.PL_new_term_refs(ld, 1))
-    @test LK.PL_get_atom(ld, h) == LK.codeToAtom(_F8, Int(0xE9))
-    # a NUL byte is no atom (a Symbol cannot hold the character 0): refused by name, the reference left as it was
+    @test lk_eq(LK.PL_get_atom(ld, h), LK.codeToAtom(_F8, Int(0xE9)))
+    # a NUL byte is the atom of the character 0 (NUL-ATOM-1)
     t = _f8_int(ld, 9)
-    @test_throws LK.NotPortedError LK.PL_put_list_nchars(ld, t, 3, UInt8[0x61, 0x00, 0x62])
-    @test LK.PL_get_integer(ld, t) == 9
+    @test LK.PL_put_list_nchars(ld, t, 3, UInt8[0x61, 0x00, 0x62])
+    @test _f8_list(ld, t) == Any[:a, LK._sym_of_text("\0"), :b]
     # chars: strlen, the bytes up to the first NUL
     t = _f8_int(ld, 9)
     @test LK.PL_put_list_chars(ld, t, UInt8[0x61, 0x62, 0x00, 0x63])

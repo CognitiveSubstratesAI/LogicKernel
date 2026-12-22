@@ -143,8 +143,9 @@ end
     s.encoding = LK.ENC_ISO_LATIN_1
     @test LK.Sputcode(Int(0x263a), s) == -1 && LK.Sferror(s) == 1   # reperror: no SIO_REP* flag
     @test LK.Scanrepresent(Int(0x263a), s) == -1 && LK.Scanrepresent(Int(0xe9), s) == 0
-    s.encoding = LK.ENC_ANSI                                   # the C library's multibyte codec: refused by name
-    @test_throws LK.NotPortedError LK.Sputcode(Int('a'), s)
+    s.encoding = LK.ENC_ANSI
+    @test LK.Sputcode(Int('a'), s) == Int('a')                 # put_code goes through wcrtomb (ASCII in every locale)
+    @test LK.Sgetcode(s) == -1                                 # opened for writing: nothing to read (mbrtowc: test_ansi)
 end
 
 const _ST_SWIPL = (

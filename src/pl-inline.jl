@@ -135,8 +135,9 @@ function visibleClauseCNT(ld, cl::Clause{T}, gen::gen_t)::Bool where {T}
 end
 
 # PORT: pl-inline.h global_generation
+# (pl-inline.h:692-695 at the pin: a read of the `volatile` field; here an acquire load, a plain load on x86-64)
 "The generation of the database (pl-inline.h)."
-global_generation(gd::PL_global_data)::gen_t = gd._generation
+global_generation(gd::PL_global_data)::gen_t = @atomic :acquire gd._generation
 
 # PORT: pl-inline.h current_generation
 # DIVERGES: two forms. With `ld` upstream's (pl-inline.h:690-697): the transaction's generation for a predicate with P_TRANSACT while a
@@ -155,15 +156,18 @@ function current_generation(
 end
 
 # PORT: pl-inline.h next_generation
-# DIVERGES: two forms; no `L_GENERATION` lock (no threads). Without `ld` the next global generation. With `ld` upstream's
+# DIVERGES: two forms. Without `ld` the next global generation, under `L_GENERATION` (pl-inline.h:717-719). With `ld` upstream's
 # (pl-inline.h:706-722): inside a transaction, for a predicate with P_TRANSACT, the transaction's next generation, 0 when its space
 # (`gen_max`) is used up. Upstream's database starts at generation 1 (`setupProlog` calls it), the kernel's at 0
 # (`gen_t(0)`, src/pl-global.jl): not observable from Prolog. (The assert and retract paths increment
 # the generation inline, as upstream's do.)
 "Advance the database generation; the new generation (pl-inline.h)."
 function next_generation!(gd::PL_global_data{T}, def::Definition{T})::gen_t where {T}
-    gd._generation += 1
-    return gd._generation
+    PL_LOCK(gd, L_GENERATION)
+    gen = (@atomic :monotonic gd._generation) + gen_t(1)        # gen = ++GD->_generation (read and store under the lock)
+    @atomic :release gd._generation = gen
+    PL_UNLOCK(gd, L_GENERATION)
+    return gen
 end
 function next_generation!(
     gd::PL_global_data{T}, ld::PL_local_data{T}, def::Definition{T}
@@ -312,13 +316,13 @@ end
     return w
 end
 
-# ORIGINAL: the exception the L1 plan §2c names (user, 2026-10-14): an atom holding the character 0
-# cannot leave the engine as an interface symbol (a Julia `Symbol` cannot hold 0).
+# ORIGINAL: the exception the L1 plan §2c names (user, 2026-10-14), from before an atom could hold the character 0 (NUL-ATOM-1).
 """
     AtomNotRepresentableError(codes)
 
-An atom whose text holds the character 0 was asked for as an interface symbol, which cannot hold it
-(atoms stay `Symbol` at the boundary: user, 2026-10-14). `codes` are the atom's code points.
+An atom whose text holds the character 0 has no recorded interface symbol. Every binding records it
+with the 0 escaped (`_sym_of_text`), so only an atom made in the table alone raises this.
+`codes` are the atom's code points.
 """
 struct AtomNotRepresentableError <: Exception
     codes::Vector{UInt32}
@@ -380,8 +384,8 @@ end
 
 # ORIGINAL: an atom word's interface symbol (L1b stage C3), from the DATABASE's store (C6b). Every
 # atom word that reaches a cell or a clause's code comes from `_atom_word!`, which records the
-# symbol, so a miss is an error: an atom holding the character 0 (planted: no binding can make one
-# yet — it raises `AtomNotRepresentableError`), or a broken invariant. The miss builds its error
+# symbol, so a miss is an error: an atom holding the character 0 planted in the table alone (every
+# binding records its symbol, escaped; it raises `AtomNotRepresentableError`), or a broken invariant. The miss builds its error
 # inside the `throw`, so the read itself allocates nothing (`deRef` stays allocation-free).
 "The interface symbol of the atom word `w`."
 function _atom_value(ld::PL_local_data{T}, w::word)::T where {T}
@@ -1229,7 +1233,7 @@ function Undo!(ld::PL_local_data, m::mark)::Nothing
 end
 
 # PORT: pl-inline.h is_signalled
-# DIVERGES: the pending signals are the bits of `ld.gc.sig_pending` (the collector's virtual signals, src/pl-gc.jl `raiseSignal`; G1-C);
+# DIVERGES: the pending signals are the bits of `ld.gc.sig_pending` (src/pl-wam.jl `raiseSignal`; G1-C);
 # `HAS_LD` always holds.
 "Is a signal pending (pl-inline.h `is_signalled`)?"
 is_signalled(ld::PL_local_data)::Bool = ld.gc.sig_pending != 0

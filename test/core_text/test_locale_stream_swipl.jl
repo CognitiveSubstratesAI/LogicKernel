@@ -155,7 +155,7 @@ loc_eq(a, b) =
 @testset "PORT-D3 STREAM LOCALE: `~:d` and `~:f` read the output stream's locale == swipl's answers (the .out), through a program" begin
     names = _lss_names()
     expected = String.(readlines(_LSS_OUT))
-    @test length(names) == 9
+    @test length(names) == 11
     @test length(expected) == length(names) + 1 && expected[1] == "ok"
     @test all(i -> startswith(expected[i + 1], names[i] * " "), eachindex(names))
     @test all(l -> !endswith(l, " "), expected)
@@ -172,7 +172,10 @@ loc_eq(a, b) =
     @test occursin(
         _codes("1,0001.0001,000"), expected[findfirst(startswith("t5 "), expected)]
     )  # set_locale/1 reaches current_output
-    @test occursin(_codes("cur_is_l"), expected[findfirst(startswith("t6 "), expected)])
+    # `_codes` brackets the whole list, so the check names the whole string swipl answered
+    @test occursin(
+        _codes("1,000cur_is_l"), expected[findfirst(startswith("t6 "), expected)]
+    )
     @test occursin(
         _codes("1.234.567 1.234.567,50"), expected[findfirst(startswith("t8 "), expected)]
     )
@@ -208,7 +211,12 @@ end
         write(
             f,
             "ls_mk :- locale_create(_, \"C\", [alias(lswb), decimal_point(';'), thousands_sep('_'), grouping([2])]).\n" *
-            "ls_set :- set_locale(lswb).\n"
+            "ls_set :- set_locale(lswb).\n" *
+            "ls_prop :- stream_property(user_output, locale(L)), L == default," *
+            " \\+ stream_property(user_error, locale(_)).\n" *
+            "ls_prop2 :- stream_property(user_output, locale(L)), L == lswb.\n" *
+            "ls_prop3 :- locale_create(Y, \"C\", []), open_null_stream(N), set_stream(N, locale(Y))," *
+            " stream_property(N, locale(C)), C == Y, close(N).\n"
         )
         st, _ = LK.load_file!(gd, ld, f)
         @test st === :ok
@@ -224,8 +232,12 @@ end
             LK.PL_close_foreign_frame(ld, fid)
             rc == LK.PL_S_TRUE || rc == LK.PL_S_LAST
         end
+        # swipl 10.1.20: user_output answers `default`, user_error has no locale until set_locale/1; an unaliased locale is its blob
+        @test lss_once("ls_prop")
+        @test lss_once("ls_prop3")
         @test lss_once("ls_mk")
         @test lss_once("ls_set")                                     # set_locale/1: the five standard streams take it
+        @test lss_once("ls_prop2")
         cur = gd.locale.current::LK.PL_locale_rec{_TL}
         @test cur.decimal_point == ";" && cur.thousands_sep == "_" && cur.grouping[1] == 2
         want = snap(cur)

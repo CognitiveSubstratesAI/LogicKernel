@@ -294,6 +294,10 @@ const _MS_CASES = [
     ("p03", "catch(set_module(ps1:program_space(-1)), error(E, C), true), R = E-C"),
     ("p04", "catch(set_module(ps1:program_space(_)), error(E, C), true), R = E-C"),
     ("p05", "catch(set_module(foo), error(E, C), true), R = E-C"),
+    (
+        "p04b",
+        "assertz(ps2:p(1)), catch(set_module(ps2:program_space(1)), error(E, C), true), R = E-C"
+    ),
     ("p06", "catch(set_module(foo(1)), error(E, C), true), R = E-C"),
     ("p07", "catch(set_module(_), error(E, C), true), R = E-C"),
     ("p08", "catch(set_module(cs1:class(_)), error(E, C), true), R = E-C"),
@@ -562,7 +566,8 @@ end
     rc, ans = _call(
         gd, ld, "\$module_property", [_tls(:bc_m), _tlf("program_size", _tlv())]
     )
-    @test rc === :true && lk_eq(child(ans[2], 2), lk_gnd(_TL, 112))
+    # the program size is the module's record: the procedure (SIZEOF_PROC, 152) and the clause
+    @test rc === :true && lk_eq(child(ans[2], 2), lk_gnd(_TL, 152 + 112))
     cl2 = LK.compileClause(gd, ld, _tlf("f", lk_gnd(_TL, 2)), nothing, pr, m)
     LK.assertDefinition!(gd, pr.definition, cl2::LK.Clause{_TL}, LK.CL_END)
     @test LK.module_code_size(m) == 224
@@ -578,34 +583,17 @@ end
     @test LK.module_code_size(m) == 112
 end
 
-@testset "what the kernel refuses by name: set_module(program_space(N)) with N > 0 (D-0149 MQ3)" begin
-    # swipl stores the limit (and refuses one below the module's use: permission_error(limit, program_space, M), 'Used
-    # exceeds limit'); the kernel does not keep the module's code size up to date, so it raises, naming the accounting. In a
-    # database of its own: a refusal abandons the query.
+@testset "set_module(program_space(N)): the limit is stored (pl-modul.c set_module)" begin
     gd, ld = _db()
-    err = try
-        _call(
+    for n in (1000, 0)
+        @test _call(
             gd,
             ld,
             "set_module",
-            [_tlf(":", _tls(:ps_m), _tlf("program_space", lk_gnd(_TL, 1000)))]
-        )
-        nothing
-    catch e
-        e
+            [_tlf(":", _tls(:ps_m), _tlf("program_space", lk_gnd(_TL, n)))]
+        )[1] === :true
+        @test LK.isCurrentModule(gd.modules, _tls(:ps_m)).code_limit == n
     end
-    @test err isa LK.NotPortedError{_TL} && err.step == "R2" &&
-        occursin("program_space", err.what)
-    @test lk_eq(err.culprit, _tls(:ps_m)) && ld.query == 0
-    # the limit 0 (no limit) is stored as upstream stores it
-    gd, ld = _db()
-    @test _call(
-        gd,
-        ld,
-        "set_module",
-        [_tlf(":", _tls(:ps_m), _tlf("program_space", lk_gnd(_TL, 0)))]
-    )[1] === :true
-    @test LK.isCurrentModule(gd.modules, _tls(:ps_m)).code_limit == 0
 end
 
 @testset "MODULE_parse: the source module while loading, else the typein module" begin

@@ -6,7 +6,7 @@
 #     database, each wrapped in `catch(Goal, error(F, _), R = raised(F))` (a stream blob in F becomes '<stream>'; no row answers a blob or a path).
 #   * Every answer line is swipl's, PINNED (swipl 10.1.19-1-gcbf4e189, two byte-identical runs, 2026-11-01, evidence/S2A/s2a_rows.out); with `swipl` on
 #     PATH the live answers are compared with the pins too. NOT in the rows (kernel answers differ from swipl by the audit's DIVERGES; unicode_atoms is ported since ENC1, rows in test_lane_d_swipl.jl): timeout(Seconds),
-#     close_on_exec(Bool), locale(L), and get_single_char/1 (reads the process's stdin).
+#     close_on_exec(Bool), and get_single_char/1 (reads the process's stdin).
 using Test, LogicKernel
 const LK = LogicKernel
 
@@ -672,4 +672,22 @@ end
     @test LK.Sferror(s) == 0                                                    # reportStreamError cleared it
     @test _s2_kcall(gd, ld, "flush_output", _S2[blob])[1] === :true              # a second flush is clean
     @test _s2_kcall(gd, ld, "close", _S2[blob])[1] === :true
+end
+
+@testset "set_stream/2 buffer_size(4) over 9 buffered bytes seeks back over what does not fit (S__setbuf)" begin
+    mktempdir() do dir
+        data = joinpath(dir, "letters.txt")
+        write(data, "abcdefghij")
+        f = joinpath(dir, "bs.pl")
+        write(
+            f,
+            "t_bs(R) :- open('$data', read, S), get_char(S, C), set_stream(S, buffer_size(4)), " *
+            "read_string(S, N, T), close(S), R = C-N-T.\n"
+        )
+        # swipl: print of C-N-T is a-9-"bcdefghij"
+        want =
+            "t_bs c" * _s2_codes("t_bs") * "/1(c[45]/2(c[45]/2(a[97],i9),s" *
+            _s2_codes("bcdefghij") * "))"
+        @test _s2_kernel(f, ["t_bs"]) == ["ok", want]
+    end
 end

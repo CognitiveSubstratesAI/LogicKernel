@@ -160,7 +160,7 @@ end
     @test LK.get_message_queue_unlocked(ld, _ref_int(ld, 99)) === nothing
     @test _formal(ld) == ["type_error", "thread", "<other>"]
     # thread 1: its queue, as swipl answers (`&info->thread_data->thread.messages`); since THR-T8 the main thread's queue is made by
-    # `initPrologThreads!` and kept in `gd.thread.main_messages` (the record holds no local data: representation only); by id and by alias
+    # `initPrologThreads!` and kept in `gd.thread.main_messages` (not in the local data: representation only); by id and by alias
     @test LK.get_message_queue_unlocked(ld, _ref_int(ld, 1)) === ts.main_messages
     @test LK.get_message_queue_unlocked(ld, _ref_atom(ld, :main)) === ts.main_messages
     @test LK.PL_exception(ld, 0) == 0

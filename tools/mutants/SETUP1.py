@@ -23,7 +23,7 @@ def m(id, old, new, targets=T1, file=SETUP):
 MUTANTS = [
     # ---- initPrologLocalData! ----
     m("SETUP1-I1 the depth limit is left as it was (KILL 'the start-up values': depth_info_limit)",
-      "ld.depth_info_limit = DEPTH_NO_LIMIT", "ld.depth_info_limit = ld.depth_info_limit"),
+      "ld.depth_info_limit = DEPTH_NO_LIMIT  ", "ld.depth_info_limit = ld.depth_info_limit  "),
     m("SETUP1-I2 the inference limit is left as it was (KILL 'the start-up values': inference_limit_limit)",
       "ld.inference_limit_limit = INFERENCE_NO_LIMIT", "ld.inference_limit_limit = ld.inference_limit_limit"),
     m("SETUP1-I3 the break level starts at 0 (KILL 'the start-up values': -1)",
@@ -35,7 +35,7 @@ MUTANTS = [
     m("SETUP1-I6 updateAlerted is not called (KILL 'updateAlerted(LD) is the last call': stale limit bits, the signal bit)",
       "    updateAlerted(ld) " + SP * 38 + "# updateAlerted(LD)", "    nothing " + SP * 38 + "# updateAlerted(LD)"),
     m("SETUP1-I7 the depth limit bit is written, not recomputed (KILL 'updateAlerted(LD) is the last call')",
-      "    updateAlerted(ld) " + SP * 38 + "# updateAlerted(LD)", "    ld.alerted |= ALERT_DEPTHLIMIT " + SP * 38 + "# updateAlerted(LD)"),
+      "    updateAlerted(ld) " + SP * 38 + "# updateAlerted(LD)", "    @atomic :monotonic ld.alerted = (@atomic :monotonic ld.alerted) | ALERT_DEPTHLIMIT " + SP * 38 + "# updateAlerted(LD)"),
     m("SETUP1-I8 the transaction base is written to the start generation (KILL 'the start-up values': gen_base)",
       "ld.transaction.gen_base = GEN_INFINITE", "ld.transaction.gen_start = GEN_INFINITE"),
     # ---- alert_handler ----

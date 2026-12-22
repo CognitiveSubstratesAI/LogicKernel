@@ -60,3 +60,10 @@ g29(R) :- del_dict(a, t{a:1, b:2}, V, D), dict_pairs(D, T, P), R = V-T-P.
 g30(R) :- dict_same_keys(t{a:1, b:2}, D), dict_pairs(D, T, P), R = T-P.
 % msort/2: the room for the sorted list (pl-list.c:483)
 g31(R) :- msort([c, a, b, a], R).
+% prolog:break_hook/7 (pl-wam.c:1431 callBreakHook): a break-point on the I_ENTER of g32p/1, the hook answers `continue`
+:- multifile prolog:break_hook/7.
+:- dynamic g32p/1.
+prolog:break_hook(_, _, _, _, _, _, continue).
+g32q(f(a)).
+g32p(X) :- g32q(X).
+g32(R) :- clause(g32p(_), _, C), '$break_at'(C, 0, true), g32p(R), '$break_at'(C, 0, false).

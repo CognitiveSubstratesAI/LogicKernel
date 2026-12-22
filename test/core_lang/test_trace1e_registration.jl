@@ -13,8 +13,10 @@ include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _TE = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 # frames as test_trace1d.jl's `_tchand`: z (off the stack) <- fr1 (thra9p/0, a clause, level 1) <- fr2 (thra9p/0, no clause, level 2)
+# an UNBOOTED database (`setupProlog`): a booted copy (`PL_global_data{T}()`) defines print_message/2, which prints nothing for kind `debug`, and
+# `printMessage` then collects nothing on `ld.messages` (pl-error.c printMessagev)
 function _tehand(::Type{T}) where {T}
-    gd = LK.PL_global_data{T}()
+    gd = LK.setupProlog(T)
     ld = LK.PL_local_data{T}(gd)
     ld.GD = gd
     user = LK.MODULE_user(gd)
@@ -148,6 +150,7 @@ end
     i = _teindex("prolog_interrupt", 0)
     @test i > 0
     r = Ref(-1)
+    ld.signal_is_sync = true                                    # else the interrupt is made pending (pl-trace.c:1957-1965)
     n0 = length(ld.messages)
     _tecap(
         () -> _tekeys(() -> r[] = P._fcall_va(i, ld, 0, 0, _tectx(_TE)), ld, "c\n"),

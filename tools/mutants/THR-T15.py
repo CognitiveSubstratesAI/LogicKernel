@@ -8,9 +8,7 @@
 # or on an ordinary one (the routed sites run for every predicate): THR-T14's test (the instance, r03's guard), the nth_clause file (the thread_local rows
 # t01-t18), the PR1 redefinition rows (pr_tl), the reload-blocks r13, and the assert / retract / retractall / clause files.
 # NOT LISTED (with its reason):
-#   * `freeCodesDefinition!` in setThreadLocalDefinition! (the stand-in for `def->codes = SUPERVISOR(thread_local)`): the reset only shows once a call reads the
-#     codes, that is after THR-T15's engine-core row (the `S_VIRGIN` branch of pl-vmi.c:3343-3349 in src/pl-wam.jl) lands; until then the VM-call rows read the
-#     shared definition either way. Add the mutant with that row.
+#   * the supervisor setThreadLocalDefinition! installs (`SUPERVISOR(thread_local)`): tools/mutants/S13BRK2.py.
 #   * the `last_modified_generation` and `erased_clauses`/`erased_clause_space` keys of `$get_predicate_attribute` (reverted to `proc.definition`): no row reads a
 #     thread-local predicate's generation (it moves with the whole database) or its erased clauses (clause GC timing: swipl and the kernel unlink at their own time).
 #   * Expected survivors, look first: TL-M7 (`P_TRANSACT` dropped) is judged by the white-box flag test alone; TL-M18 (the second getProcDefinition of

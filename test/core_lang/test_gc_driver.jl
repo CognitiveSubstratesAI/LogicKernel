@@ -566,19 +566,19 @@ end
 
 # G1GC2-E5 (tools/mutants/G1GC2.py): `ensureGlobalSpace` reads `fits` AGAIN after a collection that ran (pl-gc.c:4714-4719, `hasGlobalSpace(n)` after `considerGC`).
 # The engine has no query, so `registers_fr == 0`: the foreign safe point of functor/3, =../2 and '$length'/2 (the driver's else arm), where the real collector runs.
-# The limit is set one word under what the request needs NOW, so the call fits only if the collection really freed room: the answer `true`, the statistics record,
+# `hasGlobalSpace_(n)` is `gTop + n <= gMax` (pl-incl.h:2662-2668), the stack limit is read only when the stack must grow (pl-gc.c `grow_stacks`). The request is one cell
+# more than the room under the modelled size and the limit refuses every growth, so the call fits only if the collection really freed room: the answer `true`, the statistics record,
 # the moved `gTop` and the independent reader's views are the observables; the control (a limit nothing could meet) answers false from the SAME code path.
 @testset "ensureGlobalSpace at a foreign safe point: a collection that gains room lets the call through the limit (G1GC2-E5)" begin
-    n = 4
     ld, t, n0, dead_cells = _gd_heap()
     before = _gd_views(ld, t, 2)
     @test length(dead_cells) >= 10 && !isempty(before) &&
         all(v -> _gd_nodes(v) >= 7, before)
     @test ld.query == 0                                          # no query: registers_fr is not even read, the else arm of get_vmi_state
-    use0 = LK._stacks_in_use(ld, n)
     gtop0 = ld.gTop
-    ld.stacks_limit = use0 - 1                                   # the request does not fit as the stacks are
-    @test !(LK._stacks_in_use(ld, n) <= ld.stacks_limit) && !ld.exception_processing
+    n = LK._globalMax(ld) - ld.gTop + 1                          # one cell more than the room: the request does not fit as the stacks are
+    ld.stacks_limit = 1                                          # no growth is within the limit
+    @test ld.gTop + n > LK._globalMax(ld) && !ld.exception_processing
     ld.gc_force = true
     st = ld.gc.stats
     i0, c0 = st.last_index, st.totals.collections
@@ -588,19 +588,19 @@ end
     rec = LK.last_gc_stats(st)
     @test rec.global_before > 0 && rec.global_after < rec.global_before
     @test ld.gTop <= gtop0 - length(dead_cells)                  # the dead term's cells are gone: the room that was gained
-    @test LK._stacks_in_use(ld, n) <= ld.stacks_limit            # fits now ...
+    @test ld.gTop + n <= LK._globalMax(ld)                       # fits now ...
     @test r === true                                             # ... and the re-check says so (the mutant keeps the stale `fits` and raises)
     @test !ld.exception_processing && ld.outofstack === nothing
     @test !isempty(_gd_views(ld, t, 2)) && _gd_views(ld, t, 2) == before
 
     # the control: the SAME call with a limit no collection could meet collects, still does not fit, and raises the overflow
     ld2, t2, _, dead2 = _gd_heap()
-    floor_use = LK._stacks_in_use(ld2, 0) - ld2.gTop - 1         # under the stacks even with an empty global stack
-    ld2.stacks_limit = floor_use
+    n2 = LK._globalMax(ld2) + 1                                  # over the room even with an empty global stack
+    ld2.stacks_limit = 1
     ld2.gc_force = true
     st2 = ld2.gc.stats
     c2 = st2.totals.collections
-    r2 = LK.ensureGlobalSpace(ld2, n, LK.ALLOW_GC, :probe_nogain)
+    r2 = LK.ensureGlobalSpace(ld2, n2, LK.ALLOW_GC, :probe_nogain)
     @test ld2.gc_safe_hits == [:probe_nogain] && st2.totals.collections == c2 + 1
     @test r2 === false && ld2.outofstack === :global && ld2.exception_processing
 end

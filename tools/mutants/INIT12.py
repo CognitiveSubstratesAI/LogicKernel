@@ -39,7 +39,7 @@ def mi(id, old, new, targets=T):
 MUTANTS = [
     # ---- OsError, clock_jitter ----
     m("INIT12-A1 OsError reads error 0 (KILL 'OsError': OsError(2) == No such file or directory)",
-      "OsError(errno::Int)::String = Base.Libc.strerror(errno)", "OsError(errno::Int)::String = Base.Libc.strerror(0)", targets=[INIT12T, ROWST]),
+      "OsError(errno::Integer)::String = Base.Libc.strerror(errno)", "OsError(errno::Integer)::String = Base.Libc.strerror(0)", targets=[INIT12T, ROWST]),
     m("INIT12-A2 clock_jitter floors (KILL 'clock_jitter': -1.234567 -> -1.23456)",
       "i = trunc(t * 50000.0)", "i = floor(t * 50000.0)"),
     m("INIT12-A3 clock_jitter rounds (KILL 'clock_jitter': 0.000015 -> 0.0)",
@@ -147,7 +147,7 @@ MUTANTS = [
     mi("INIT12-J3 check_home answers no-ABI for an empty file (KILL 'check_home': the empty file is BAD_HOME_BAD_ABI)",
        "isempty(raw) && return BAD_HOME_BAD_ABI", "isempty(raw) && return BAD_HOME_NO_ABI", targets=[INIT12T, LB7T]),
     mi("INIT12-J4 check_home swaps no-ABI and no-directory (KILL 'check_home': the absent directory)",
-       "return isdir(dir) ? BAD_HOME_NO_ABI : BAD_HOME_NO_DIR", "return isdir(dir) ? BAD_HOME_NO_DIR : BAD_HOME_NO_ABI", targets=[INIT12T, LB7T]),
+       "return ExistsDirectory(String(dir)) ? BAD_HOME_NO_ABI : BAD_HOME_NO_DIR", "return ExistsDirectory(String(dir)) ? BAD_HOME_NO_DIR : BAD_HOME_NO_ABI", targets=[INIT12T, LB7T]),
     # ---- searchHome ----
     mi("INIT12-K1 searchHome ignores the environment (KILL 'searchHome': the SWI_HOME_DIR rows)",
        "home = findHomeFromEnvironment()", "home = nothing"),

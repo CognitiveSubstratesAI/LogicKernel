@@ -68,7 +68,7 @@ function PL_format_error(ld::PL_local_data{T}, s::String)::Bool where {T}
     h === nothing && return false
     caller, fid, except, formal, swi = h
     PL_cons_functor(
-        ld, formal, _err_functor(ld, :format, 1), _err_atom(ld, mk_sym(T, Symbol(s)))
+        ld, formal, _err_functor(ld, :format, 1), _err_atom(ld, mk_sym(T, _sym_of_text(s)))
     )
     return _PL_error_close!(ld, caller, fid, except, formal, swi, "", 0, "")
 end
@@ -80,7 +80,7 @@ function PL_format_arg_error(ld::PL_local_data{T}, s::String, arg::term_t)::Bool
     caller, fid, except, formal, swi = h
     PL_cons_functor(
         ld, formal, _err_functor(ld, :format_argument_type, 2),
-        _err_atom(ld, mk_sym(T, Symbol(s))), arg
+        _err_atom(ld, mk_sym(T, _sym_of_text(s))), arg
     )
     return _PL_error_close!(ld, caller, fid, except, formal, swi, "", 0, "")
 end
@@ -1411,8 +1411,8 @@ end
 # Port of C's snprintf("%.<arg>{e,E,f,F,g,G}", f), the V_FLOAT tail of pl-fmt.c formatFloat:
 # DIVERGES: Julia's `Base.Ryu` (exact, ties to even: what glibc prints) in place of the C library; the
 # infinities and NaN are spelled as C does (`inf`, `-nan`, `INF` for the capitals).
-"The text `snprintf(\"%.<arg>{how}\", f)` gives, `how` one of `eEfFgG`."
-function _fmt_c_printf_float(f::Float64, how::Int, arg::Int)::String
+"The text `snprintf(\"%.<arg>{how}\", f)` gives, `how` one of `eEfFgG`; `alt` (the `#` flag) keeps the zeros of `g`."
+function _fmt_c_printf_float(f::Float64, how::Int, arg::Int, alt::Bool=false)::String
     upper = how == Int('E') || how == Int('F') || how == Int('G')
     if !isfinite(f)
         s = isnan(f) ? "nan" : "inf"
@@ -1431,11 +1431,11 @@ function _fmt_c_printf_float(f::Float64, how::Int, arg::Int)::String
     X = parse(Int, SubString(es, ei + 1))                   # the exponent after rounding
     if X < -4 || X >= P
         mant = String(SubString(es, 1, ei - 1))
-        occursin('.', mant) && (mant = String(rstrip(rstrip(mant, '0'), '.')))
+        !alt && occursin('.', mant) && (mant = String(rstrip(rstrip(mant, '0'), '.')))
         return string(mant, SubString(es, ei))
     end
     s = Base.Ryu.writefixed(f, P - 1 - X)
-    occursin('.', s) && (s = String(rstrip(rstrip(s, '0'), '.')))
+    !alt && occursin('.', s) && (s = String(rstrip(rstrip(s, '0'), '.')))
     return s
 end
 

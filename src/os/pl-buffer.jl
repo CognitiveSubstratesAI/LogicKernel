@@ -290,7 +290,8 @@ end
 
 # PORT: pl-buffer.c findBuffer
 # DIVERGES: the buffer stores are `fb` and the frame reference `frame` (`consTermRef(environment_frame)`, 0 for no frame) are
-# arguments; `LD->alerted |= ALERT_BUFFER` is left out (the kernel has no such bit, src/pl-wam.jl, the I_ENTER alert test), and the
+# arguments; `LD->alerted |= ALERT_BUFFER` is left out (this function has no local data; `updateAlerted` sets the bit from the
+# string stack's depth, src/pl-wam.jl, and no engine code takes a `BUF_STACK` buffer yet), and the
 # `DEBUG(MSG_STRING_BUFFER)` message is not written.
 "A buffer for text: a new entry of the string stack for `BUF_STACK`, else the discardable buffer, emptied (pl-buffer.c `findBuffer`)."
 function findBuffer(fb::fli_buffers, flags::Int, frame::Int)::Buffer

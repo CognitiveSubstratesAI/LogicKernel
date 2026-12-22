@@ -5,9 +5,9 @@
 #     `'$break_at'/3` and `'$current_break'/2` through `clause/3` references, the errors, the unify pair, the four events (`prolog_listen(break, G)`).
 #     Every answer line is swipl 10.1.20's, PINNED (evidence/COMP4/cases.tsv, one swipl process per case, 20 s limit: probe_<id>.pl, probe_<id>.out);
 #     with `swipl` on PATH the live answers are compared with the pins too.
-#   * KNOWN DIFFERENCES (named in src/pl-comp.jl, "break-points"): (1) the kernel has no `D_BREAK` instruction, a break-point is a table entry
-#     alone and the clause code is NOT changed (swipl replaces the instruction); no row can see it through Prolog, the Julia testsets below pin
-#     it (`codes` before == after). (2) was `retract/1` not calling `clearBreakPointsClause`: wired in BRK1 (`retract_clause!`, pl-proc.c:1704),
+#   * the clause code: `setBreak` writes `D_BREAK` over the instruction, as swipl does; no row can see it through Prolog, the Julia testsets
+#     below pin it (only the words at the set offsets change, and clearing puts them back).
+#   * KNOWN DIFFERENCES: none. `retract/1` not calling `clearBreakPointsClause` was one: wired in BRK1 (`retract_clause!`, pl-proc.c:1704),
 #     rows b16, b18 and b19 (swipl: the event `retract` for each break-point, the table emptied of the clause's entries) are exact now. A row whose
 #     two lines differ must be listed in `_CP_DIVERGES` and the other way round; the list is empty.
 #   * no row: an offset that is an OPERAND (swipl 10.1.20 ends its process on `'$break_at'(Ref, 2, true)` for `cu/1`, where 2 is the operand of
@@ -102,13 +102,22 @@ function _cu(gd, ld)
 end
 _cf(gd, ld) = _clause(gd, ld, _c(:comp4_cf, _sym(:a)))
 
-# (offset, instruction name) of every instruction of `cl`, offsets 0-based
-function _layout(cl)
+# `codes0` with `D_BREAK` at the 0-based offsets `offs`: the code of a clause with break-points there
+function _broken(codes0, offs...)
+    out = copy(codes0)
+    for off in offs
+        out[off + 1] = LK.D_BREAK
+    end
+    return out
+end
+
+# (offset, instruction name) of every instruction of `cl`, offsets 0-based; read through a break-point
+function _layout(gd, cl)
     out = Tuple{Int, String}[]
     pc = LK.Code(cl, 1)
     while pc.pc <= length(cl.codes)
-        push!(out, (pc.pc - 1, string(LK.codeTable(LK.decode(pc)).name)))
-        pc = LK.stepPC(pc)
+        push!(out, (pc.pc - 1, string(LK.codeTable(LK.fetchop(gd, pc)).name)))
+        pc = LK.stepPC(gd, pc)
     end
     return out
 end
@@ -160,18 +169,18 @@ end
 @testset "COMP4 c01: the layout the offsets of the rows rest on (swipl's vm_list/1, probe_layout.out)" begin
     gd, ld = _db()
     # swipl 10.1.20: ca(X) :- cb(X), cc.   0 i_enter  1 b_var0  2 i_call  4 l_nolco  6 i_lcall  8 i_depart  10 i_exit
-    @test _layout(_ca(gd, ld)) == [
+    @test _layout(gd, _ca(gd, ld)) == [
         (0, "I_ENTER"), (1, "B_VAR0"), (2, "I_CALL"), (4, "L_NOLCO"), (6, "I_LCALL"),
         (8, "I_DEPART"), (10, "I_EXIT")
     ]
     # swipl: cu(X) :- X = f(Y), cb(Y).   the inlined unification between b_unify_var (1) and b_unify_exit (8)
-    @test _layout(_cu(gd, ld)) == [
+    @test _layout(gd, _cu(gd, ld)) == [
         (0, "I_ENTER"), (1, "B_UNIFY_VAR"), (3, "H_FUNCTOR"), (5, "H_FIRSTVAR"),
         (7, "H_POP"),
         (8, "B_UNIFY_EXIT"), (9, "L_NOLCO"), (11, "L_VAR"), (14, "I_LCALL"), (16, "B_VAR1"),
         (17, "I_DEPART"), (19, "I_EXIT")
     ]
-    @test _layout(_cf(gd, ld)) == [(0, "H_ATOM"), (2, "I_EXITFACT")]       # swipl: cf(a).  0 h_atom(a)  2 i_exitfact
+    @test _layout(gd, _cf(gd, ld)) == [(0, "H_ATOM"), (2, "I_EXITFACT")]       # swipl: cf(a).  0 h_atom(a)  2 i_exitfact
     @test length(_ca(gd, ld).codes) == 11 && length(_cu(gd, ld).codes) == 20 &&
         length(_cf(gd, ld).codes) == 3
     # the registration table (pl-comp.c:9280-9281): '$break_at'/3 deterministic, '$current_break'/2 non-deterministic, neither transparent
@@ -200,7 +209,7 @@ end
     bp = gd.comp_breakpoints[1]
     @test bp.clause === cl && bp.offset == 0 && bp.saved_instruction == LK.I_ENTER   # the instruction it would have replaced
     @test (cl.flags & LK.HAS_BREAKPOINTS) != 0                                  # the flag (pl-incl.h:1142) is set
-    @test cl.codes == codes0                                                    # DIVERGES (D_BREAK): swipl replaces the word, the kernel does not
+    @test cl.codes == _broken(codes0, 0)                                        # *PC = encode(D_BREAK)
     # a second set at the same offset: BRK_EXISTS, no second entry (swipl: the event `exist`, row b14)
     @test LK.setBreak(gd, ld, cl, 0) == LK.BRK_EXISTS
     @test length(gd.comp_breakpoints) == 1
@@ -217,7 +226,7 @@ end
     # clear: the entry goes, the instruction is put back (an identical word), the flag stays (only clearBreakPointsClause resets it)
     @test LK.clearBreak(gd, ld, cl, 8)
     @test [b.offset for b in gd.comp_breakpoints] == [0, 10, 2]
-    @test cl.codes == codes0
+    @test cl.codes == _broken(codes0, 0, 10, 2)                                 # the word at 8 alone is put back
     @test (cl.flags & LK.HAS_BREAKPOINTS) != 0
     @test LK.clearBreak(gd, ld, cl, 0) && LK.clearBreak(gd, ld, cl, 2) &&
         LK.clearBreak(gd, ld, cl, 10)
@@ -246,14 +255,15 @@ end
     cl = _cu(gd, ld)
     codes0 = copy(cl.codes)
     # swipl: b_unify_var at 1, b_unify_exit at 8 (probe_layout.out)
-    @test LK.matching_unify_break(cl, 1, LK.B_UNIFY_VAR) == 8
-    @test LK.matching_unify_break(cl, 1, LK.B_UNIFY_FIRSTVAR) == 8
-    @test LK.matching_unify_break(cl, 1, LK.I_ENTER) == 0                        # any other instruction: no match
-    @test LK.matching_unify_break(cl, 1, LK.B_UNIFY_EXIT) == 0
+    @test LK.matching_unify_break(gd, cl, 1, LK.B_UNIFY_VAR) == 8
+    @test LK.matching_unify_break(gd, cl, 1, LK.B_UNIFY_FIRSTVAR) == 8
+    @test LK.matching_unify_break(gd, cl, 1, LK.I_ENTER) == 0                        # any other instruction: no match
+    @test LK.matching_unify_break(gd, cl, 1, LK.B_UNIFY_EXIT) == 0
     # row b09: '$break_at'(Ref, 1, true) gives [1, 8]; clearing 1 clears both
     @test LK.setBreak(gd, ld, cl, 1) == LK.BRK_SET
     @test [(b.offset, b.saved_instruction) for b in gd.comp_breakpoints] ==
         [(1, LK.B_UNIFY_VAR), (8, LK.B_UNIFY_EXIT)]
+    @test cl.codes == _broken(codes0, 1, 8)
     @test (cl.flags & LK.HAS_BREAKPOINTS) != 0
     @test LK.setBreak(gd, ld, cl, 1) == LK.BRK_EXISTS                            # row b12
     @test length(gd.comp_breakpoints) == 2
@@ -411,6 +421,140 @@ end
     @test cl.codes == codes0
     @test LK.cleanupBreakPoints(gd) === nothing
     @test isempty(gd.comp_breakpoints)
+end
+
+# ORIGINAL: the row makes the table entry and writes the word by hand, as `setBreak` does (pl-comp.c:9024 `*PC = encode(D_BREAK)`), so
+# that it covers instructions `setBreak` refuses too.
+# Every breakable instruction of three clauses is replaced in turn, and each reader must answer what it answered before.
+@testset "COMP4 c09: the readers of clause code see through a D_BREAK (fetchop, stepPC)" begin
+    gd, ld = _db()
+    BP = eltype(gd.comp_breakpoints)
+    planted = 0
+    for cl in (_ca(gd, ld), _cu(gd, ld), _cf(gd, ld))
+        codes0 = copy(cl.codes)
+        n = length(codes0)
+        starts = [off + 1 for (off, _) in _layout(gd, cl)]
+        atoms() = (
+            out=Any[];
+            LK.forAtomsInCodes(w -> (push!(out, w); true), gd, LK.Code(cl, 1), n);
+            out
+        )
+        prevs() = [LK.prevPC(gd, cl, LK.Code(cl, s)) for s in starts]
+        prevpos() = [p === nothing ? 0 : p.pc for p in prevs()]
+        atoms0, prev0 = atoms(), prevpos()
+        @test prev0 == [0; starts[1:(end - 1)]]
+        module0 = LK.clauseBodyContext(gd, cl)
+        exit0 = [LK.is_last_call(gd, LK.Code(cl, s)) for s in starts]
+        for (k, s) in enumerate(starts)
+            empty!(gd.comp_breakpoints)
+            push!(gd.comp_breakpoints, BP(cl, s - 1, codes0[s]))
+            cl.codes[s] = LK.D_BREAK
+            planted += 1
+            PC = LK.Code(cl, s)
+            @test LK.decode(PC) == LK.D_BREAK
+            @test LK.fetchop(gd, PC) == codes0[s] == LK.fetchop_unlocked(gd, PC)
+            @test LK.replacedBreak(gd, PC) == codes0[s]
+            next = k < length(starts) ? starts[k + 1] : n + 1
+            @test LK.stepPC(gd, PC).pc == next == LK.stepPC_unlocked(gd, PC).pc
+            @test atoms() == atoms0
+            @test prevpos() == prev0
+            @test LK.clauseBodyContext(gd, cl) == module0
+            @test [LK.is_last_call(gd, LK.Code(cl, q)) for q in starts] == exit0
+            LK.cleanupBreakPoints(gd)
+            @test cl.codes == codes0
+        end
+    end
+    @test planted >= 8
+    # the entry of ANOTHER clause at the same offset is not the one of this clause
+    ca, cf = _ca(gd, ld), _cf(gd, ld)
+    push!(gd.comp_breakpoints, BP(ca, 2, LK.I_CALL), BP(cf, 2, LK.I_EXITFACT))
+    cf.codes[3] = LK.D_BREAK
+    @test LK.fetchop(gd, LK.Code(cf, 3)) == LK.I_EXITFACT
+    # a D_BREAK without an entry: sysError
+    empty!(gd.comp_breakpoints)
+    @test_throws ErrorException LK.fetchop(gd, LK.Code(cf, 3))
+    @test_throws ErrorException LK.fetchop_unlocked(gd, LK.Code(cf, 3))
+    cf.codes[3] = LK.I_EXITFACT
+end
+
+@testset "COMP4 c11: skipArgs, argKey, arg1Key, vm_list, skipWrapperPrefix and supervisorLength see through a D_BREAK" begin
+    gd, ld = _db()
+    BP = eltype(gd.comp_breakpoints)
+    # swipl's vm_list(ch/5): 0 h_atom(a)  2 h_functor(f/1)  4 h_atom(b)  6 h_pop  7 h_void_n(2)  9 h_smallint(7)  11 i_exitfact
+    ch = _clause(
+        gd, ld, _c(:comp4_ch, _sym(:a), _c(:f, _sym(:b)), _v(), _v(), lk_gnd(_P, 7))
+    )
+    @test _layout(gd, ch) == [
+        (0, "H_ATOM"), (2, "H_FUNCTOR"), (4, "H_ATOM"), (6, "H_POP"), (7, "H_VOID_N"),
+        (9, "H_SMALLINT"), (11, "I_EXITFACT")
+    ]
+    function listing(cl)
+        io = IOBuffer()
+        LK.vm_list(gd, io, LK.Code(cl, 1), nothing)
+        return String(take!(io))
+    end
+    function skip(cl, n)
+        PC, in_hvoid = LK.skipArgs(gd, LK.Code(cl, 1), n, 0)
+        return (PC.pc, in_hvoid)
+    end
+    skips(cl, ns) = [skip(cl, n) for n in ns]
+    akeys(cl, ns) = [LK.argKey(gd, LK.Code(cl, 1), n) for n in ns]
+    # the answers without a break-point: position (1-based) and voids left; the fourth argument is inside the H_VOID_N
+    @test skips(ch, 1:5) == [(3, 0), (8, 0), (8, 1), (10, 0), (12, 0)]
+    keys0 = akeys(ch, 0:4)
+    @test keys0[1] != 0 && keys0[2] != 0 && keys0[5] != 0 && allunique(keys0[[1, 2, 5]])
+    @test keys0[3] == 0 && keys0[4] == 0
+    @test LK.arg1Key(gd, LK.Code(ch, 1)) == (true, keys0[1])
+    @test LK.arg1Key(gd, LK.Code(ch, 3)) == (true, keys0[2])
+    @test LK.arg1Key(gd, LK.Code(ch, 8)) == (false, LK.word(0))
+    @test listing(ch) ==
+        "0   h_atom\n2   h_functor\n4   h_atom\n6   h_pop\n7   h_void_n\n9   h_smallint\n11  i_exitfact\n"
+    for cl in (ch, _ca(gd, ld), _cu(gd, ld))
+        nskip = cl === ch ? (1:5) : (1:0)
+        codes0 = copy(cl.codes)
+        starts = [off + 1 for (off, _) in _layout(gd, cl)]
+        skips0, akeys0, list0 = skips(cl, nskip), akeys(cl, nskip .- 1), listing(cl)
+        first0 = LK.arg1Key(gd, LK.Code(cl, 1))
+        second0 = cl === ch ? LK.arg1Key(gd, LK.Code(cl, 3)) : first0
+        for s in starts
+            empty!(gd.comp_breakpoints)
+            push!(gd.comp_breakpoints, BP(cl, s - 1, codes0[s]))
+            cl.codes[s] = LK.D_BREAK
+            @test skips(cl, nskip) == skips0
+            @test akeys(cl, nskip .- 1) == akeys0
+            @test LK.arg1Key(gd, LK.Code(cl, 1)) == first0
+            cl === ch && @test LK.arg1Key(gd, LK.Code(cl, 3)) == second0
+            @test listing(cl) == list0
+            cl.codes[s] = codes0[s]
+        end
+        empty!(gd.comp_breakpoints)
+        @test cl.codes == codes0
+    end
+    # skipWrapperPrefix: a vector a clause owns (the break table finds an entry by its clause's vector) holding a prefix
+    cf = _cf(gd, ld)
+    prefix = LK.code[LK.S_LMQUAL, 7, LK.S_SSU_DET, LK.S_DET, LK.S_CALLWRAPPER, 1, 0, 0]
+    cf.codes = copy(prefix)
+    @test LK.skipWrapperPrefix(gd, cf.codes) == 5 == LK.skipWrapperPrefix(nothing, cf.codes)
+    for s in (1, 3, 4, 5)
+        empty!(gd.comp_breakpoints)
+        push!(gd.comp_breakpoints, BP(cf, s - 1, prefix[s]))
+        cf.codes[s] = LK.D_BREAK
+        @test LK.skipWrapperPrefix(gd, cf.codes) == 5
+        @test LK.skipWrapperPrefix(gd, cf.codes, 3) == 5
+        @test LK.skipWrapperPrefix(nothing, cf.codes) == s       # without a database the word is read plain
+        cf.codes[s] = prefix[s]
+    end
+    # supervisorLength: the step over the first instruction of a shared supervisor, [S_STATIC, I_EXIT]
+    cd = cf.predicate.code_data
+    cf.codes = cd.staticp
+    @test LK.supervisorLength(gd, cd, cd.staticp) == 2
+    saved = cd.staticp[1]
+    empty!(gd.comp_breakpoints)
+    push!(gd.comp_breakpoints, BP(cf, 0, saved))
+    cd.staticp[1] = LK.D_BREAK
+    @test LK.supervisorLength(gd, cd, cd.staticp) == 2
+    cd.staticp[1] = saved
+    empty!(gd.comp_breakpoints)
 end
 
 _cp_codes(s::String) = "[" * join(Int.(collect(s)), ",") * "]"

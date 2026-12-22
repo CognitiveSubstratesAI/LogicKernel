@@ -301,8 +301,7 @@ function gc_tune_handler(ld::PL_local_data, sig::Int)::Nothing
 end
 
 # ----- INIT5: the other signal handlers of pl-setup.c, `is_fatal_signal`, the termination signals, `cleanupSignals`, `resetSignals` -----
-# (Not wired into `_dispatch_gc_signal`: the kernel records the handlers as tokens (`SIGH_*`) and only the virtual signals `SIG_GC`,
-# `SIG_TUNE_GC` and `SIG_THREAD_SIGNAL` are delivered, see below. `agc_handler` and `initAltSignalStack` follow below; neither is
+# (The kernel records the handlers as tokens (`SIGH_*`); `dispatch_signal` below runs them. `agc_handler` and `initAltSignalStack` follow below; neither is
 # installed (no atom GC, and Julia's signal stack stays).
 # `alert_handler` is in the SETUP1 section below, `emptyStack`, `gcPolicy` and the signal-mask functions (`allSignalMask`, `listBlocked`,
 # `blockSignals`, `unblockSignals`, `blockSignal`, `unblockSignal`) are in their own places in this file. All line numbers below are
@@ -458,35 +457,165 @@ function agc_handler(ld::PL_local_data{T}, sig::Int, agc_wanted::Bool)::Bool whe
     return false
 end
 
-# PORT: pl-setup.c dispatch_signal as _dispatch_gc_signal
-# DIVERGES (G1-C, dispatcher decision 1): only the two collector signals and, since THR-T10, `SIG_THREAD_SIGNAL` have a handler (`PL_signal(SIG_GC|PL_SIGSYNC, gc_handler)` and
-# `SIG_TUNE_GC`'s, pl-setup.c:931-932, both C handlers: `dispatch_signal` calls `sh->handler(sig)` for them). The rest of `dispatch_signal`
-# (Prolog handlers, `PLSIG_THROW`, the frame it opens, the OS signals) is the signal owner's (`on_signal/4`, Q10/TH1); no other bit is raised
-# here, so another number is refused by name.
-"Run the handler of the virtual signal `sig` (pl-setup.c `dispatch_signal`, the collector's two)."
-function _dispatch_gc_signal(ld::PL_local_data{T}, sig::Int)::Nothing where {T}
-    if sig == SIG_GC
-        gc_handler(ld, sig)
-    elseif sig == SIG_TUNE_GC
-        gc_tune_handler(ld, sig)
-    elseif sig == SIG_THREAD_SIGNAL
-        executeThreadSignals(ld, sig)               # PL_signal(SIG_THREAD_SIGNAL|PL_SIGSYNC, executeThreadSignals), pl-setup.c:937
-    else
-        throw(
-            NotPortedError{T}(
-                mk_sym(T, :signal),
-                "dispatch_signal for signal $sig",
-                "Q10/TH1 (on_signal/4)"
-            )
+# PORT: pl-setup.c dispatch_signal
+# (pl-setup.c:486-633 at the pin 18168e629eab)
+# DIVERGES: the engine is the argument (`GET_LD`), so the `!LD` branch (a signal on a thread without an engine) has no twin; the database is
+# the engine's. `(*sh->handler)(sig)` is `_run_signal_handler` on the handler's token. `exit(4)` is the seam `_halt_exit!`, and
+# `sysError`/`fatalError` end the process through the same seam: where it is off (`gd.halt_exit` false) they return, and the signal is
+# dropped. `PL_open_query` answering 0 (no room) is tested. `O_THROW` is not defined upstream either (`PL_rethrow`).
+"Handle signal `sig`, `sync` when at a safe point: run its Prolog handler, raise it as an error, or run its handler function, in a frame of its own (pl-setup.c)."
+function dispatch_signal(ld::PL_local_data{T}, sig::Int, sync::Bool)::Nothing where {T}
+    gd = _query_gd(ld)
+    sh = gd.signals_handlers[SIGNAL_INDEX(sig)]     # SigHandler sh = &GD->signals.handlers[SIGNAL_INDEX(sig)]
+
+    if (sh.flags & PLSIG_NOFRAME) != 0 && sh.handler != SIGH_NONE
+        _run_signal_handler(gd, ld, sh.handler, sig)
+        return nothing
+    end
+
+    lTopSave = ld.lTop                              # consTermRef(lTop)
+    saved_current_signal = ld.signal_current
+    saved_sync = ld.signal_is_sync
+
+    if is_fatal_signal(sig) && sig == ld.signal_current
+        sysError(gd, ld, "Recursively received fatal signal $sig")
+        return nothing
+    end
+
+    if ld.gc.status.active && !IS_VSIG(sig)
+        fatalError(
+            gd, ld,
+            "Received signal $sig ($(signal_name(sig))) while in $(ld.gc.stats.totals.collections)-th garbage collection"
         )
+        return nothing
+    end
+
+    if (ld.critical != 0 || ((sh.flags & PLSIG_SYNC) != 0 && !sync)) &&
+        sh.handler != SIGH_INTERRUPT &&             # sh->handler != PL_interrupt
+        !is_fatal_signal(sig)
+        PL_raise(ld, sig)                           # wait for better times!
+        return nothing
+    end
+
+    fid = PL_open_signal_foreign_frame(ld, sync)
+    if fid == 0
+        if is_fatal_signal(sig)
+            sigCrashHandler(gd, ld, sig)            # should not return
+            return nothing                          # (it does where `_halt_exit!` is off)
+        end
+        PL_raise(ld, sig)                           # no space; wait
+        return nothing
+    end
+
+    sync || blockGC(ld, 0)
+    ld.signal_current = sig
+    ld.signal_is_sync = sync
+
+    predicate = sh.predicate
+    if predicate !== nothing
+        sigterm = PL_new_term_ref(ld)
+        olimit = ld.depth_info_limit
+        ld.depth_info_limit = DEPTH_NO_LIMIT
+
+        PL_put_atom_chars(ld, sigterm, codeunits(signal_name(sig)))
+        qid = PL_open_query(gd, ld, nothing, PL_Q_PASS_EXCEPTION, predicate, sigterm)
+        if qid != 0
+            PL_next_solution(gd, ld, qid)           # cannot ignore return
+            PL_cut_query(ld, qid)
+        end
+        ld.depth_info_limit = olimit
+    elseif (sh.flags & PLSIG_THROW) != 0
+        predname = ""                               # NULL
+        arity = 0
+        if ld.environment_frame != 0
+            def = ld.frames[ld.environment_frame].predicate::Definition{T}
+            predname = String(sym_text(def.functor_name))   # stringAtom(environment_frame->predicate->functor->name)
+            arity = Int(def.arity)
+        end
+
+        PL_error(ld, predname, arity, "", ERR_SIGNALLED, sig, signal_name(sig))
+    elseif sh.handler != SIGH_NONE
+        ex_pending = ld.exception_term != 0 && !sync
+        olimit = ld.depth_info_limit
+        ld.depth_info_limit = DEPTH_NO_LIMIT
+        _run_signal_handler(gd, ld, sh.handler, sig)
+        ld.depth_info_limit = olimit
+
+        if !ex_pending && ld.exception_term != 0 && !sync   # handler: PL_raise_exception()
+            fatalError(
+                gd, ld,
+                "Async exception handler for signal $(signal_name(sig)) ($sig) raised an exception"
+            )
+        end
+    end
+
+    ld.signal_current = saved_current_signal
+    ld.signal_is_sync = saved_sync
+    if sync
+        PL_close_foreign_frame(ld, fid)
+    else
+        PL_discard_foreign_frame(ld, fid)
+    end
+    lowerLTop!(ld, lTopSave)                        # lTop = (LocalFrame)valTermRef(lTopSave)
+
+    sync || unblockGC(ld, 0)
+
+    # we cannot return
+    if is_fatal_signal(sig)
+        if ld.exception_term != 0
+            sigCrashHandler(gd, ld, sig)            # should not return
+            return nothing
+        end
+        _halt_exit!(gd, 4)                          # exit(4)
+    end
+    return nothing
+end
+
+# ORIGINAL (S13SIG2): `(*sh->handler)(sig)` — the handlers are tokens (`SIGH_*`), so the call is a chain of comparisons. The token
+# `alert_handler` answers is the saved handler, which upstream's calls itself. A value above `SIGH_MAX` is the address of a C function
+# (`'$foreign_function'(Address)` of `$on_signal/4`), called as upstream calls it: an address that is no such function ends the
+# process there as here.
+# DIVERGES: a negative value (upstream's cast makes an address above user space, and calling it is a memory fault) is not called.
+"Run the handler function `handler` (a token, or a C function's address) for signal `sig` (`SIGH_NONE`: nothing)."
+function _run_signal_handler(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, handler::Int, sig::Int
+)::Nothing where {T}
+    if handler == SIGH_ALERT
+        handler = alert_handler(gd.signals_handlers, sig)
+    end
+    if handler == SIGH_GC
+        gc_handler(ld, sig)
+    elseif handler == SIGH_TUNE_GC
+        gc_tune_handler(ld, sig)
+    elseif handler == SIGH_THREAD_SIGNAL
+        executeThreadSignals(ld, sig)
+    elseif handler == SIGH_AGC
+        agc_handler(ld, sig, AGC_wanted(gd.atoms))
+    elseif handler == SIGH_CGC
+        cgc_handler(gd, ld, sig)
+    elseif handler == SIGH_ABORT
+        abort_handler(ld, sig)
+    elseif handler == SIGH_HALT
+        halt_handler(gd, ld, sig)
+    elseif handler == SIGH_INTERRUPT
+        PL_interrupt(ld, sig)
+    elseif handler == SIGH_HUP
+        hupHandler(gd, ld, sig)
+    elseif handler == SIGH_TERMINATE
+        terminate_handler(gd, ld, sig)
+    elseif handler == SIGH_CRASH
+        sigCrashHandler(gd, ld, sig)
+    elseif handler > SIGH_MAX
+        func = Ptr{Cvoid}(handler % UInt)                   # the address of a C function
+        ccall(func, Cvoid, (Cint,), sig)                    # (*sh->handler)(sig)
     end
     return nothing
 end
 
 # PORT: pl-setup.c handleSignals
 # (pl-setup.c:1225-1270 at the pin)
-# DIVERGES (G1-C, dispatcher decision 1): the pending signals are the bits of `ld.gc.sig_pending` (bit `sig - SIG_PROLOG_OFFSET`: one word,
-# `SIGMASK_WORDS` 1, the first signal `SIG_PROLOG_OFFSET`), dispatched by `_dispatch_gc_signal`. `HAS_LD` always holds; `handleSigInt` is not
+# DIVERGES (G1-C, dispatcher decision 1): the pending signals are the bits of `ld.gc.sig_pending` (`SIGMASK_MASK`: one word,
+# `SIGMASK_WORDS` 1, the first signal `MINSIGNAL`), dispatched by `dispatch_signal`. `HAS_LD` always holds; `handleSigInt` is not
 # Unix's. `LD->critical` is read (THR-T1); its writers `startCritical`/`endCritical` exist below, but sig_atomic/1 (src/pl-pro.jl) and the
 # cleanup handler (src/pl-wam.jl) do not call them yet (left to R6), so a pending collection is served inside such a region until then.
 "Run the handlers of the pending signals; the number handled, or -1 when an exception is pending (pl-setup.c `handleSignals`)."
@@ -496,13 +625,13 @@ function handleSignals(ld::PL_local_data)::Int
     ld.exception_term != 0 && return -1             # if ( exception_term ) return -1;
     ld.critical != 0 && return 0                    # if ( LD->critical ) return 0;
     while ld.gc.sig_pending != 0                    # while( LD->signal.pending[i] )
-        sig = SIG_PROLOG_OFFSET                     # int sig = MINSIGNAL+SIGMASK_WIDTH*i;
+        sig = MINSIGNAL                             # int sig = MINSIGNAL+SIGMASK_WIDTH*i;
         mask = UInt64(1)                            # sigmask_t mask = 1;
         while mask != 0                             # for( ; mask ; mask <<= 1, sig++ )
             if (ld.gc.sig_pending & mask) != 0
                 ld.gc.sig_pending &= ~mask          # ATOMIC_AND(&LD->signal.pending[i], ~mask);
                 done += 1
-                _dispatch_gc_signal(ld, sig)        # dispatch_signal(sig, true);
+                dispatch_signal(ld, sig, true)      # dispatch_signal(sig, true);
                 ld.exception_term != 0 && return -1 # if ( exception_term ) return -1;
             end
             mask <<= 1
@@ -529,7 +658,9 @@ end
 "Leave a critical region; false when an exception is pending now that signals may be handled again (pl-setup.c `endCritical`)."
 function endCritical(ld::PL_local_data)::Bool
     ld.critical -= 1                                # --LD->critical
-    return !(ld.critical == 0 && ld.alerted != 0 && ld.exception_term != 0)
+    return !(
+        ld.critical == 0 && (@atomic :monotonic ld.alerted) != 0 && ld.exception_term != 0
+    )
 end
 
 # PORT: pl-setup.c PL_handle_signals
@@ -564,24 +695,12 @@ end
 #     }
 # )
 # DIVERGES: no OS handler is installed (`prepareSignal!`), so nothing calls it from `sigaction`; it is the ASYNCHRONOUS entry of
-# `dispatch_signal`, taking the database (`GD`) and the engine (`GET_LD`) as arguments. Of `dispatch_signal(sig, false)` only the collector's two virtual
-# signals exist (`_dispatch_gc_signal`): a signal with `PLSIG_SYNC` (both have it, `initSignals!`) that arrives asynchronously is
-# raised pending (`PL_raise`, `raiseSignal`) and served at the next safe point, the first `if` of upstream's after the frame
-# checks; `LD->critical` is not kept (see `handleSignals`), and a handler of `SIGH_INTERRUPT` (`PL_interrupt`) runs at once as
-# upstream's. Another number is refused by name (`_dispatch_gc_signal`). On a second thread: the handler table is only read and
-# the raised bit is the calling engine's own word. On a collection: it raises a bit and allocates nothing; the handler runs
-# only on the sync path (`handleSignals`).
+# `dispatch_signal`, taking the database (`GD`) and the engine (`GET_LD`) as arguments.
 "The OS-signal entry of the kernel: dispatch `sig` as asynchronous, raising a `PLSIG_SYNC` signal pending (pl-setup.c `pl_signal_handler`)."
 function pl_signal_handler!(
     gd::PL_global_data{T}, ld::PL_local_data{T}, sig::Int
 )::Nothing where {T}
-    sh = gd.signals_handlers[SIGNAL_INDEX(sig)]       # SigHandler sh = &GD->signals.handlers[SIGNAL_INDEX(sig)]
-    if (sig == SIG_GC || sig == SIG_TUNE_GC) &&
-        (sh.flags & PLSIG_SYNC) != 0 && sh.handler != SIGH_INTERRUPT   # (ison(sh, PLSIG_SYNC) && !sync) && sh->handler != PL_interrupt
-        raiseSignal(ld, sig)                     # PL_raise(sig);  /* wait for better times! */
-    else
-        _dispatch_gc_signal(ld, sig)                # (sync is false: nothing else of dispatch_signal exists here)
-    end
+    dispatch_signal(ld, sig, false)
     return nothing
 end
 
@@ -596,12 +715,12 @@ end
 #         LD->signal.pending[i] = 0;
 #     }
 # )
-# DIVERGES: the pending signals are the one word `ld.gc.sig_pending` (see `handleSignals`); `LD->signal.current` is not kept (no
-# handler runs inside another here: `_dispatch_gc_signal` is not re-entered by a signal). `alerted` is NOT recomputed, as upstream's
+# DIVERGES: the pending signals are the one word `ld.gc.sig_pending` (see `handleSignals`). `alerted` is NOT recomputed, as upstream's
 # (it clears the bits only; the next `updateAlerted` drops `ALERT_SIGNAL`). On a second thread: the calling engine's own word. On a
 # collection: no allocation.
 "Forget every pending signal of the engine (pl-setup.c `resetSignals`)."
 function resetSignals!(ld::PL_local_data)::Nothing
+    ld.signal_current = 0                           # LD->signal.current = 0
     ld.gc.sig_pending = UInt64(0)                   # LD->signal.pending[i] = 0
     return nothing
 end
@@ -835,6 +954,12 @@ IS_VALID_SIGNAL(sig::Int)::Bool = sig >= MINSIGNAL && sig <= MAXSIGNAL
 # PORT: pl-incl.h IS_VSIG
 "Whether `sig` is a Prolog (virtual) signal (pl-incl.h)."
 IS_VSIG(sig::Int)::Bool = sig >= SIG_PROLOG_OFFSET
+
+# PORT: pl-incl.h SIGMASK_MASK
+# DIVERGES: `SIGMASK_WORDS` is 1 (64 signals, a 64-bit `sigmask_t`), so `SIGMASK_WORD` is always 0 and `SIGMASK_BIT` is `sig - MINSIGNAL`.
+"The bit of signal `sig` in the word of the pending signals (pl-incl.h); 0 for a number that is no signal."
+SIGMASK_MASK(sig::Int)::UInt64 =
+    IS_VALID_SIGNAL(sig) ? UInt64(1) << (sig - MINSIGNAL) : UInt64(0)
 
 # PORT: pl-setup.c prepareSignal
 # DIVERGES (the actual OS installation is unwritten by design): upstream's `set_sighandler(sig, …)` installs `pl_signal_handler`
@@ -1120,6 +1245,8 @@ function setupProlog(::Type{T})::PL_global_data{T} where {T}
         0,                                      # halt_cancelled
         true,                                   # halt_exit: the process exit
         Int[],                                  # halt_exited
+        0,                                      # fli_fatal_active
+        0,                                      # fli_sys_active
         event_hooks{T}(),                       # event.hook: no listener yet (R2 EV1)
         closure{T}[],                           # closure_refs: no closure has a reference yet (TAB1-min)
         trie_table{trie{T}}(),                  # tries: no trie has a handle yet (TAB1 TR1)
@@ -1203,6 +1330,9 @@ function setupProlog(::Type{T})::PL_global_data{T} where {T}
     initTries!(gd)                              # initTries (setup:149), its tail: trie_gen_compiled/2,3 (TR4, src/pl-trie.jl)
     initBuildIns!(gd)                           # setup:158 (src/pl-ext.jl)
     initOperators!(gd)                          # setup:164 (src/pl-op.jl)
+    # initIO's `PL_register_blob_type(&stream_blob)` (pl-file.c:547), before initLocale as upstream: a saved state can name the type
+    # `stream` in a database that made no stream yet (pl-qlf.c getBlobType). The streams themselves stay per engine (`initIO`).
+    PL_register_blob_type(gd.atoms, stream_blob, builtin_atom("stream"))
     initLocale!(gd)                             # setup:176 (src/os/pl-locale.jl): after initIO, the locale blob type and the default locale
     return gd
 end
@@ -1226,8 +1356,8 @@ end
 # PORT: pl-setup.c $on_signal as pl_on_signal4_va
 # (PRED_IMPL("$on_signal", 4, on_signal, 0), pl-setup.c:1366-1477 at the pin)
 # DIVERGES (TH1): no OS handler is installed and no signal is delivered (`prepareSignal!`: the handler table records the Prolog-visible
-# state). A handler FUNCTION is a token: `'$foreign_function'(Token)` reports one of the kernel's handler tokens (`SIGH_*`, src/pl-setup.jl)
-# and re-installs it; a pointer upstream would get from C (another integer) is refused by name. `PL_compare` returns only -1/0/1
+# state). A handler FUNCTION is an integer: `'$foreign_function'(F)` with `F` in `0:SIGH_MAX` is one of the kernel's handler tokens (`SIGH_*`,
+# src/pl-setup.jl), a larger one the address of a C function, stored as upstream stores the pointer. `PL_compare` returns only -1/0/1
 # here: upstream's `CMP_ERROR` (a comparison that raised) has no twin, so that test is left out.
 "`'\$on_signal'(?SigNum, ?SigName, :Old, :New)`: report and set how a signal is handled (pl-setup.c)."
 function pl_on_signal4_va(
@@ -1330,21 +1460,12 @@ function pl_on_signal4_va(
         p = new_term_ref(ld)
         _PL_get_arg(ld, 1, new, p)
 
-        if PL_is_integer(ld, p)                                 # PL_get_pointer(a, &f)
-            tok = PL_get_integer(ld, p)
-            if tok !== nothing && tok >= SIGH_NONE && tok <= SIGH_MAX
-                sh = prepareSignal!(handlers, sign, 0)
-                sh.handler = tok
-                sh.predicate = nothing
-                return FTRUE
-            end
-            throw(
-                NotPortedError{T}(
-                    mk_sym(T, Symbol("\$foreign_function")),
-                    "a foreign handler function of the signal",
-                    "TH1"
-                )
-            )
+        f = PL_get_pointer(ld, p)                              # PL_get_pointer(a, &f)
+        if f !== nothing
+            sh = prepareSignal!(handlers, sign, 0)
+            sh.handler = f
+            sh.predicate = nothing
+            return FTRUE
         end
 
         return PL_error(ld, ERR_DOMAIN, mk_sym(T, :signal_handler), new) ? FTRUE : FFALSE

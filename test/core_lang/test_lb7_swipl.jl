@@ -1577,6 +1577,25 @@ function _lb7_err(f, ld)
     return (b === nothing || sizep[] == 0) ? "" : String(b[1:sizep[]])
 end
 
+# pl-init.c:2258-2264: where the input and the error stream are terminals vsysError resets the terminal and asks for an action. Memory streams
+# marked SIO_ISATTY stand for the terminal; their read answers end-of-file, so nothing waits for a key.
+@testset "vsysError resets the terminal before it asks for an action" begin
+    gd = LK.PL_global_data{_LB7}()
+    gd.halt_exit = false
+    empty!(gd.halt_exited)
+    ld = LK.PL_local_data{_LB7}(gd)
+    out = _lb7_err(ld) do ld
+        sin = LK.Suser_input(ld)
+        sin.flags |= LK.SIO_ISATTY
+        LK.Suser_error(ld).flags |= LK.SIO_ISATTY
+        @test sin.iofunctions === nothing
+        @test !LK.vsysError(gd, ld, "system", "asked")
+        @test sin.iofunctions !== nothing              # ResetTty installed the terminal's functions
+    end
+    @test occursin("] Action? ", out) && occursin("EOF: exit (status 134)", out)
+    @test gd.halt_exited == [134]
+end
+
 # pl-prologflag.c:641-658: the three names set the two mask bits as listed, any other name answers false and alters nothing
 @testset "setFileNameCaseHandlingName" begin
     gd = LK.PL_global_data{_LB7}()

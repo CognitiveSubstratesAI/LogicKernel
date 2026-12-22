@@ -1243,7 +1243,7 @@ end
 
 # PORT: pl-gmp.c globalMPQ
 # DIVERGES: returns the cells (see the section note): the header, the numerator's size word, the denominator's, the
-# numerator's limbs, the denominator's, the trailer. Both size words carry `MP_RAT_MASK` (`mpq_size_stack`).
+# numerator's limbs, the denominator's, the trailer. The header's kind (`KIND_MPQ`) tells the rational from an integer.
 "The cells of the indirect that holds `mpq` on the global stack (pl-gmp.c `globalMPQ`)."
 function globalMPQ(mpq::Rational{BigInt})::Vector{word}
     num = numerator(mpq)
@@ -1252,11 +1252,11 @@ function globalMPQ(mpq::Rational{BigInt})::Vector{word}
     den_limbs = _mpz_limb_cells(den)
     num_wsz = length(num_limbs)
     den_wsz = length(den_limbs)
-    m = mkIndHdr(num_wsz + den_wsz + 2 * _MPZ_STACK_EXTRA, TAG_INTEGER)
+    m = mkIndHdr(num_wsz + den_wsz + 2 * _MPZ_STACK_EXTRA, KIND_MPQ)
     cells = Vector{word}(undef, num_wsz + den_wsz + 2 + 2 * _MPZ_STACK_EXTRA)
     cells[1] = m
-    cells[2] = mpq_size_stack(Int32(num < 0 ? -num_wsz : num_wsz))
-    cells[3] = mpq_size_stack(Int32(den_wsz))
+    cells[2] = mpz_size_stack(Int32(num < 0 ? -num_wsz : num_wsz))
+    cells[3] = mpz_size_stack(Int32(den_wsz))
     copyto!(cells, 4, num_limbs, 1, num_wsz)
     copyto!(cells, 4 + num_wsz, den_limbs, 1, den_wsz)
     cells[end] = m
@@ -1331,11 +1331,12 @@ end
 # DIVERGES: `cells` holds the indirect and `p` is the 1-based index of its header word (upstream: a pointer to it).
 "The clause index key of the big number whose indirect header is `cells[p]` (pl-gmp.c `bignum_index`)."
 function bignum_index(cells::AbstractVector{word}, p::Int)::word
-    n = wsizeofInd(cells[p])
+    m = cells[p]
+    n = wsizeofInd(m)
     q = p + 1                                               # p++: the data
     if n <= KEY_INDEX_MAX
         return murmur_key(cells, q, n * sizeof(word))
-    elseif (cells[q] & MP_RAT_MASK) != 0                    # a rational
+    elseif indKind(m) == KIND_MPQ                           # a rational
         data = word[
             cells[q] ⊻ (cells[q + 1] << (sizeof(word) * 4)),   # p[0]^p[1]<<(sizeof(p[0])*4)
             cells[q + 2], cells[q + 3], cells[q + n - 1]

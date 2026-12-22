@@ -271,7 +271,7 @@ end
 # DIVERGES (SYNC3): NEW upstream `resortDict(p)` (25ebf765): re-sorts the dict whose functor cell is at `p` when
 # `dict_ordered(&t->arguments[1], arity/2, &dupl) == PL_DICT_FALSE` (`dict_order`, then `gen_remember` of every moved
 # cell when `p < LD->gen_bar`), refactored out of `resortDictsInTerm` (callers: `loadQlfTerm`, `resortDictsInClause`).
-# Not ported: the kernel has no .qlf loader (no resortDictsInTerm/Clause caller) and no generational GC (gen_bar).
+# Not ported: generational GC (gen_bar).
 # PORT: pl-dict.c dict_order
 # (`compare_dict_entry`, the comparison `sort_r` is given, is the order `sortperm` has on the key words.)
 # DIVERGES: the pairs are sorted by their key WORDS (`SCALAR_TO_CMP` on the dereferenced key cells) with Julia's
@@ -364,7 +364,7 @@ function resort_dicts_in_term(ld::PL_local_data, p::Int)::Nothing
 end
 
 # PORT: pl-dict.c resortDictsInTerm
-# DIVERGES: nothing calls it yet (upstream: `loadQlfTerm`, `resortDictsInClause`; the kernel's .qlf loader and the VM
+# DIVERGES: (upstream callers: `loadQlfTerm`, `resortDictsInClause`; the VM
 # code walk are not ported).
 "Re-sort the dicts inside the term `t` holds (pl-dict.c `resortDictsInTerm`)."
 function resortDictsInTerm(ld::PL_local_data, t::term_t)::Nothing
@@ -820,11 +820,13 @@ end
 # kept. The swap is upstream's: the opcode of the later `*FIRSTVAR` goes to the earlier instruction and the earlier opcode to
 # the later one, the operand words stay where they are.
 "Make the first occurrence of each variable of the code range `start`..`stop` the `*FIRSTVAR` one again after a reorder (pl-dict.c)."
-function fix_firstvars(start::Code{T}, stop::Code{T})::Nothing where {T}
+function fix_firstvars(
+    gd::PL_global_data{T}, start::Code{T}, stop::Code{T}
+)::Nothing where {T}
     codes = start.codes
     PC = start
     while PC.pc < stop.pc
-        op = decode(PC)
+        op = fetchop(gd, PC)
         firstop = code(0)
         var = code(0)
         search = true
@@ -847,15 +849,15 @@ function fix_firstvars(start::Code{T}, stop::Code{T})::Nothing where {T}
         if search                                         # find_first:
             pc = PC
             while pc.pc < stop.pc
-                op2 = decode(pc)
+                op2 = fetchop(gd, pc)
                 if op2 == firstop && codes[pc.pc + 1] == var
                     codes[PC.pc] = codes[pc.pc]         # *PC = *pc
                     codes[pc.pc] = op                   # *pc = encode(op)
                 end
-                pc = stepPC(pc)
+                pc = stepPC(gd, pc)
             end
         end
-        PC = stepPC(PC)
+        PC = stepPC(gd, PC)
     end
 
     return nothing
@@ -873,9 +875,10 @@ end
 function resortDictsInCodes(
     ld::PL_local_data{T}, PC::Code{T}, stop::Code{T}
 )::Bool where {T}
+    gd = _query_gd(ld)
     codes = PC.codes
     while PC.pc < stop.pc
-        op = decode(PC)
+        op = fetchop(gd, PC)
         if op == H_RFUNCTOR || op == H_FUNCTOR || op == B_RFUNCTOR || op == B_FUNCTOR
             w = functor_operand_word(codes[PC.pc + 1])
             arity = arityFunctor(ld.functors, w)
@@ -884,21 +887,21 @@ function resortDictsInCodes(
                 kv_pos = kv_code[]
                 h_void = 0
 
-                PC = stepPC(PC)                         # skip *_FUNCTOR
-                if decode(PC) == H_VOID_N               # deal with _{key:_, ...}
+                PC = stepPC(gd, PC)                         # skip *_FUNCTOR
+                if fetchop(gd, PC) == H_VOID_N               # deal with _{key:_, ...}
                     @assert codes[PC.pc + 1] == code(2)
                     codes[PC.pc] = H_VOID
                     codes[PC.pc + 1] = H_VOID
                 end
-                PC, h_void = skipArgs(PC, 1, h_void)    # skip the type
+                PC, h_void = skipArgs(gd, PC, 1, h_void)    # skip the type
                 fields_start = PC
 
                 for _ in 1:fields
                     PCv = PC
                     fstart = PC.pc - fields_start.pc
-                    PC, h_void = skipArgs(PC, 1, h_void)    # skip value
+                    PC, h_void = skipArgs(gd, PC, 1, h_void)    # skip value
 
-                    kop = decode(PC)
+                    kop = fetchop(gd, PC)
                     key = word(0)
                     if kop == H_ATOM || kop == B_ATOM
                         key = atom_operand_word(codes[PC.pc + 1])
@@ -911,7 +914,7 @@ function resortDictsInCodes(
 
                     resortDictsInCodes(ld, PCv, PC) || return false
 
-                    PC = stepPC(PC)                     # skip key
+                    PC = stepPC(gd, PC)                     # skip key
                     push!(kv_pos, kv_code(key, fstart, PC.pc - fields_start.pc - fstart))
                 end
 
@@ -923,18 +926,17 @@ function resortDictsInCodes(
                     fs += kv.len
                 end
 
-                fix_firstvars(fields_start, PC)
+                fix_firstvars(gd, fields_start, PC)
             end
         end
-        PC = stepPC(PC)
+        PC = stepPC(gd, PC)
     end
 
     return true
 end
 
 # PORT: pl-dict.c resortDictsInClause
-# DIVERGES: `ld` is passed (see `resortDictsInCodes`); nothing calls it yet (upstream: pl-qlf.c, after reloading a clause from a
-# .qlf file or state that holds a dict: the kernel's .qlf loader reads no clauses).
+# DIVERGES: `ld` is passed (see `resortDictsInCodes`).
 "Re-sort the contents of the dicts in the VM code of `clause` (pl-dict.c); false when memory runs out."
 function resortDictsInClause(ld::PL_local_data{T}, clause::Clause{T})::Bool where {T}
     PC = Code(clause, 1)
@@ -1910,15 +1912,76 @@ const PL_predicates_from_dict = (
 
 # PORT: pl-index.c init_index_keys
 # (here, not in src/pl-index.jl: that file is loaded before `PL_local_data` and `_atom_word!`)
-# DIVERGES: the keys are looked up in the engine's atom table every time (no static atom array); the order is upstream's
-# `i_index_keys` (the dict sorts them by key word).
-"The atom words of the keys of an index dict, in the order of `unify_clause_index`'s values, and of its tag `hash` (pl-index.c)."
-function init_index_keys(ld::PL_local_data{T})::Tuple{Vector{word}, word} where {T}
-    keys = word[
-        _atom_word!(ld, mk_sym(T, :arguments)), _atom_word!(ld, mk_sym(T, :position)),
-        _atom_word!(ld, mk_sym(T, :buckets)), _atom_word!(ld, mk_sym(T, :speedup)),
-        _atom_word!(ld, mk_sym(T, :list)), _atom_word!(ld, mk_sym(T, :size)),
-        _atom_word!(ld, mk_sym(T, :realised)), _atom_word!(ld, mk_sym(T, :collisions))
+# DIVERGES: an atom is its term `T` (as `PL_put_dict`'s keys), interned by name, so the atoms are made on each call and returned
+# (upstream fills the static `i_index_keys` and `i_tag_hash` once); the order is upstream's `i_index_keys` (the dict sorts them).
+"The atoms that are the keys of an index dict, in the order of `unify_clause_index`'s values, and its tag `hash` (pl-index.c)."
+function init_index_keys(::PL_local_data{T})::Tuple{Vector{T}, T} where {T}
+    keys = T[
+        mk_sym(T, :arguments), mk_sym(T, :position), mk_sym(T, :buckets),
+        mk_sym(T, :speedup), mk_sym(T, :list), mk_sym(T, :size),
+        mk_sym(T, :realised), mk_sym(T, :collisions)
     ]
-    return keys, _atom_word!(ld, mk_sym(T, :hash))
+    return keys, mk_sym(T, :hash)
+end
+
+# PORT: pl-index.c NUM_INDEX_KEYS
+"The number of keys of an index dict (pl-index.c)."
+const NUM_INDEX_KEYS = 8
+
+# PORT: pl-index.c unify_clause_index as unify_index_property
+# DIVERGES: `ip` is the `index_property` `unify_clause_index(ci)` made; the term is built from it (`put_args` takes the
+# argument array, rebuilt here).
+"Unify term reference `t` with the dict of the index property `ip`: `hash{arguments:…, position:…, …}` (pl-index.c)."
+function unify_index_property(
+    ld::PL_local_data{T}, t::term_t, ip::index_property
+)::Bool where {T}
+    values = PL_new_term_refs(ld, NUM_INDEX_KEYS)
+    tmp = PL_new_term_ref(ld)
+    (values == 0 || tmp == 0) && return false
+
+    args = ntuple(
+        i -> i <= length(ip.arguments) ? iarg_t(ip.arguments[i]) : iarg_t(0),
+        Val(MAX_MULTI_INDEX)
+    )
+    put_args(ld, values + 0, args) || return false
+
+    pos = values + 1
+    PL_put_nil(ld, pos)
+    for i in length(ip.position):-1:1
+        (PL_put_integer(ld, tmp, ip.position[i]) && PL_cons_list(ld, pos, tmp, pos)) ||
+            return false
+    end
+
+    (
+        PL_unify_int64(ld, values + 2, ip.buckets) &&
+        PL_unify_float(ld, values + 3, Float64(ip.speedup)) &&
+        PL_unify_bool(ld, values + 4, ip.list) &&
+        PL_unify_int64(ld, values + 5, ip.size) &&
+        PL_unify_bool(ld, values + 6, ip.realised) &&
+        PL_unify_int64(ld, values + 7, ip.collisions)
+    ) || return false
+
+    keys, tag = init_index_keys(ld)
+    rc = PL_put_dict(ld, tmp, tag, NUM_INDEX_KEYS, keys, values) && PL_unify(ld, t, tmp)
+    PL_reset_term_refs(ld, values)
+
+    return rc
+end
+
+# PORT: pl-index.c unify_index_pattern
+# DIVERGES: the traversal of the indexes, the deep ones (`add_deep_indexes`) included, is `unify_index_pattern(def)`'s; this
+# method unifies the list of their dicts.
+"`'\$get_predicate_attribute'(P, indexed, L)`: unify `value` with the list of the dicts of the indexes of `def`; false if it has none (pl-index.c)."
+function unify_index_pattern(
+    ld::PL_local_data{T}, def::Definition{T}, value::term_t
+)::Bool where {T}
+    props = unify_index_pattern(def)
+    props === nothing && return false
+    tail = PL_copy_term_ref(ld, value)
+    head = PL_new_term_ref(ld)
+    for ip in props
+        (PL_unify_list(ld, tail, head, tail) && unify_index_property(ld, head, ip)) ||
+            return false
+    end
+    return PL_unify_nil(ld, tail)
 end

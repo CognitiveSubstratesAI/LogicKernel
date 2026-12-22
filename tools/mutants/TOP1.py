@@ -76,8 +76,8 @@ MUTANTS = [
     # ── pl-pro.c restore_after_exception, halt_from_exception ──
     dict(id="TOP1-X1 restore_after_exception does not switch tracing off (KILL test_top1_pro.jl:281)",
          file=PP, targets=TP,
-         old="tracemode(ld, false, nothing)",
-         new="nothing"),
+         old="tracemode(ld, false, nothing)\n",
+         new="nothing\n"),
     dict(id="TOP1-X2 restore_after_exception runs the abort event for every ball but unwind(abort) (KILL test_top1_pro.jl:282, :286)",
          file=PP, targets=TP,
          old="classify_exception(ld, except) == EXCEPT_ABORT",

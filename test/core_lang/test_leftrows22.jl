@@ -46,7 +46,7 @@ end
     @test LK.functorName(ld, f) == "lr22_foo/3"                       # strcpy(atom_summary(name, 50)); '/'; "%zd" arity
     @test LK.functorName(ld, _l22_functor(ld, "lr22_bar", 0)) == "lr22_bar/0"
     # a name of 60 characters: text_summary keeps the first maxlen-5 = 45, "...", the last 3 (the loop at i == maxlen-6)
-    long = join(string.(0:(59 .% 10)))
+    long = join(string.((0:59) .% 10))
     @test length(long) == 60
     @test LK.functorName(ld, _l22_functor(ld, long, 2)) ==
         string(long[1:45], "...", long[(end - 2):end], "/2")
@@ -69,8 +69,8 @@ end
     @test LK.keyName(ld, LK.consInt(0)) == "0"                        # a tagged 0 is not the nil key: its word is nonzero
     a = LK._atom_word!(ld, _l22s("lr22_atomkey"))
     @test LK.keyName(ld, a) == "lr22_atomkey"                         # TAG_ATOM: atom_summary(word2atom(key), 30)
-    # a 40-character atom summarised to 30: the first 24, "...", the last 3
-    long = join(string.(0:(39 .% 10)))
+    # a 40-character atom summarised to 30: the first 30 - 5 = 25, "...", the last 3
+    long = join(string.((0:39) .% 10))
     la = LK._atom_word!(ld, _l22s(long))
     @test LK.keyName(ld, la) == string(long[1:25], "...", long[(end - 2):end])
     # an atom of 20 characters is under 30 and ASCII: itself
@@ -88,7 +88,7 @@ end
     gd, ld = _l22_engine()
     sf = LK.lookupSourceFile(gd, _l22s("/tmp/lr22/file.pl"), true)
     @test LK.sourceFileName(sf) == "/tmp/lr22/file.pl"                # atom_summary(sf->name, 50)
-    longname = "/" * join(string.(0:(69 .% 10)))
+    longname = "/" * join(string.((0:69) .% 10))
     sf2 = LK.lookupSourceFile(gd, _l22s(longname), true)
     @test LK.sourceFileName(sf2) == string(longname[1:45], "...", longname[(end - 2):end])
 

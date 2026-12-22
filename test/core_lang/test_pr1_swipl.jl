@@ -1,5 +1,5 @@
 # ORIGINAL: a LIVE differential of PR1's abolish/1,2, current_predicate/1, `$c_current_predicate`/2 and
-# `$get_predicate_attribute`/3 (pl-proc.c) against swipl at the pin — rows pr01-pr127 against swipl 10.1.19:
+# `$get_predicate_attribute`/3 (pl-proc.c) against swipl at the pin — rows pr01-pr131 against swipl 10.1.19:
 #   * A PROGRAM consulted by the kernel's loader and cases `t_<id>(R)` run in order in one database, each wrapped in
 #     `catch(Goal, error(E, _), R = raised(E))`; the driver is test_style_check_swipl.jl's (`enc`oded answers).
 #   * Every answer line is swipl's, PINNED (swipl 10.1.19-1-gcbf4e189, two byte-identical runs, evidence/PR1/gen_rows.py
@@ -8,8 +8,8 @@
 #   * Rows over unordered answers (enumeration of modules or predicates) compare msort-ed lists, filtered by a name.
 #   * Each row works on predicates of its own (the database is shared by the rows).
 #   * UNVERIFIED on the kernel: gate decides — nothing was compiled when these rows were written: every kernel answer;
-#     `size` and `last_modified_generation` are the kernel's own counts (checked by type, pr99/pr100), `indexed` raises
-#     NotPortedError (left out of the rows).
+#     `size` and `last_modified_generation` are the kernel's own counts (checked by type, pr99/pr100); `indexed`
+#     is read by pr128 and pr129 (pins of swipl 10.1.20).
 using Test, LogicKernel
 const LK = LogicKernel
 
@@ -388,6 +388,28 @@ const _PR_CASES = [
     (
         "pr127",
         raw"assertz((pr_a12(X) :- X > 0)), assertz(pr_a12(1)), assertz(pr_a12(2)), abolish(pr_a12/1), assertz(pr_a12(5)), '$get_predicate_attribute'(pr_a12(_), number_of_rules, V0), assertz((pr_a12(Y) :- Y > 1)), '$get_predicate_attribute'(pr_a12(_), number_of_rules, V1), R = [V0, V1]"
+    ),
+    # pr128 `indexed` (pl-index.c unify_index_pattern, pl-fli.c PL_put_dict): the dict of the one index after 20 calls with
+    # argument 1 bound, as its tag and pairs; `collisions` is not read (hash-value dependent)
+    (
+        "pr128",
+        raw"forall(between(1, 20, N), assertz(pr_ix(N, N))), forall(between(1, 20, M), pr_ix(M, _)), '$get_predicate_attribute'(pr_ix(_, _), indexed, L), L = [D], dict_pairs(D, T, P), findall(K-V, (member(K-V, P), K \== collisions), Ps), R = [T|Ps]"
+    ),
+    # pr129 `indexed` of a predicate without an index fails (unify_index_pattern: nothing found)
+    (
+        "pr129",
+        raw"assertz(pr_nx(a)), ( '$get_predicate_attribute'(pr_nx(_), indexed, L) -> R = L ; R = fails )"
+    ),
+    # pr130 `spy` of '$set_predicate_attribute'/3 resolves the visible predicate (GP_RESOLVE): a system predicate called from
+    # user is marked itself, and no local one is made
+    (
+        "pr130",
+        raw"'$set_predicate_attribute'(atom_length(_, _), spy, true), '$get_predicate_attribute'(system:atom_length(_, _), spy, A), '$set_predicate_attribute'(atom_length(_, _), spy, false), '$get_predicate_attribute'(system:atom_length(_, _), spy, B), R = [A, B]"
+    ),
+    # pr131 of an undefined predicate: GP_RESOLVE creates it, the flag is set, it stays undefined
+    (
+        "pr131",
+        raw"'$set_predicate_attribute'(pr_spy(_), spy, true), '$get_predicate_attribute'(pr_spy(_), spy, A), ( predicate_property(pr_spy(_), defined) -> D = yes ; D = no ), R = [A, D]"
     )
 ]
 
@@ -520,7 +542,11 @@ const _PR_PINNED = [
     "t_pr124 c[116,95,112,114,49,50,52]/1(a[110,111])",
     "t_pr125 c[116,95,112,114,49,50,53]/1(c[101,114,114]/1(c[101,120,105,115,116,101,110,99,101,95,101,114,114,111,114]/2(a[112,114,111,99,101,100,117,114,101],c[58]/2(a[109,114,113],c[47]/2(a[113,115],i1)))))",
     "t_pr126 c[116,95,112,114,49,50,54]/1(a[121,101,115])",
-    "t_pr127 c[116,95,112,114,49,50,55]/1(c[91,124,93]/2(i0,c[91,124,93]/2(i1,nil)))"
+    "t_pr127 c[116,95,112,114,49,50,55]/1(c[91,124,93]/2(i0,c[91,124,93]/2(i1,nil)))",
+    "t_pr128 c[116,95,112,114,49,50,56]/1(c[91,124,93]/2(a[104,97,115,104],c[91,124,93]/2(c[45]/2(a[97,114,103,117,109,101,110,116,115],c[91,124,93]/2(i1,nil)),c[91,124,93]/2(c[45]/2(a[98,117,99,107,101,116,115],i64),c[91,124,93]/2(c[45]/2(a[108,105,115,116],a[102,97,108,115,101]),c[91,124,93]/2(c[45]/2(a[112,111,115,105,116,105,111,110],nil),c[91,124,93]/2(c[45]/2(a[114,101,97,108,105,115,101,100],a[116,114,117,101]),c[91,124,93]/2(c[45]/2(a[115,105,122,101],i2576),c[91,124,93]/2(c[45]/2(a[115,112,101,101,100,117,112],f20.0),nil)))))))))",
+    "t_pr129 c[116,95,112,114,49,50,57]/1(a[102,97,105,108,115])",
+    "t_pr130 c[116,95,112,114,49,51,48]/1(c[91,124,93]/2(i1,c[91,124,93]/2(i0,nil)))",
+    "t_pr131 c[116,95,112,114,49,51,49]/1(c[91,124,93]/2(i1,c[91,124,93]/2(a[110,111],nil)))"
 ]
 
 function _pr_file()::Tuple{String, Vector{String}}
@@ -582,7 +608,7 @@ function _pr_kernel(paths::Vector{String}, names::Vector{String})
     return out, gd, ld
 end
 
-@testset "abolish/1,2, current_predicate/1, '\$c_current_predicate'/2, '\$get_predicate_attribute'/3 as swipl's (pr01-pr127)" begin
+@testset "abolish/1,2, current_predicate/1, '\$c_current_predicate'/2, '\$get_predicate_attribute'/3 as swipl's (pr01-pr131)" begin
     f, names = _pr_file()
     kl, _, ld = _pr_kernel(f, names)
     @test length(kl) == length(_PR_PINNED)
@@ -708,7 +734,7 @@ const _PR_R7_PINNED = [
     end
 end
 
-@testset "the PR1 rows are not vacuous (pr01-pr127)" begin
+@testset "the PR1 rows are not vacuous (pr01-pr131)" begin
     # the program loaded (`ok`); both sides of each guard are non-empty: raised rows, rows with no answer, enumerations
     raised = "c[114,97,105,115,101,100]/1("
     cons = "c[91,124,93]/2("
@@ -794,6 +820,10 @@ end
         "pr108",
         "pr115",
         "pr127",
+        "pr128",
+        "pr129",
+        "pr130",
+        "pr131",
         "pr117"
     )
         @test any(l -> startswith(l, "t_$id "), _PR_PINNED)                           # an attribute was read

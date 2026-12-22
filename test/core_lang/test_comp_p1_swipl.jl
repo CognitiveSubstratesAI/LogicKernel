@@ -183,29 +183,29 @@ end
     # the rows reach both branches: a flagged rule (its I_CONTEXT follows the head code: the walk steps), an unflagged rule, a fact
     @test (c1.flags & LK.CL_BODY_CONTEXT) != 0 && c1.codes[1] != LK.I_CONTEXT
     @test (c5.flags & LK.CL_BODY_CONTEXT) == 0 && (c3.flags & LK.CL_BODY_CONTEXT) == 0
-    @test LK.clauseBodyContext(c1) == user && modname(c1.predicate.module_) == "m2"
-    @test LK.clauseBodyContext(c5) == c5.predicate.module_ &&
-        modname(LK.clauseBodyContext(c5)) == "m2"
-    @test modname(LK.clauseBodyContext(c3)) == "m2"
+    @test LK.clauseBodyContext(gd, c1) == user && modname(c1.predicate.module_) == "m2"
+    @test LK.clauseBodyContext(gd, c5) == c5.predicate.module_ &&
+        modname(LK.clauseBodyContext(gd, c5)) == "m2"
+    @test modname(LK.clauseBodyContext(gd, c3)) == "m2"
     # bc12: flagged, and its I_CONTEXT names the predicate's own module m5
     @test (c12.flags & LK.CL_BODY_CONTEXT) != 0 &&
-        modname(LK.clauseBodyContext(c12)) == "m5"
+        modname(LK.clauseBodyContext(gd, c12)) == "m5"
     # the flag decides: without it the flagged rule answers its predicate's module
     f1 = c1.flags
     c1.flags = f1 & ~LK.CL_BODY_CONTEXT
-    @test modname(LK.clauseBodyContext(c1)) == "m2"
+    @test modname(LK.clauseBodyContext(gd, c1)) == "m2"
     c1.flags = f1
-    @test LK.clauseBodyContext(c1) == user
+    @test LK.clauseBodyContext(gd, c1) == user
     # the flag on a clause with no I_CONTEXT (a fact: I_EXITFACT comes first) is upstream's assert(0): an error here
     f3 = c3.flags
     c3.flags = f3 | LK.CL_BODY_CONTEXT
-    @test_throws ErrorException LK.clauseBodyContext(c3)
+    @test_throws ErrorException LK.clauseBodyContext(gd, c3)
     c3.flags = f3
-    @test modname(LK.clauseBodyContext(c3)) == "m2"
+    @test modname(LK.clauseBodyContext(gd, c3)) == "m2"
     # ... and on a rule with no I_CONTEXT (bc05: its body ends in I_EXIT): the same error, not a walk past the code
     f5 = c5.flags
     c5.flags = f5 | LK.CL_BODY_CONTEXT
-    @test_throws ErrorException LK.clauseBodyContext(c5)
+    @test_throws ErrorException LK.clauseBodyContext(gd, c5)
     c5.flags = f5
-    @test LK.clauseBodyContext(c5) == c5.predicate.module_
+    @test LK.clauseBodyContext(gd, c5) == c5.predicate.module_
 end

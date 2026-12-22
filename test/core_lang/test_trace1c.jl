@@ -277,7 +277,7 @@ end
     @test P.traceInterception(ld, h.fr1, 0, P.CALL_PORT, nothing) == -1     # no prolog_trace_interception/4
     _tcdef!(gd, ld, P.MODULE_user(gd), :prolog_trace_interception,
         _TC[P.mk_sym(_TC, :a), P.mk_sym(_TC, :a), P.mk_sym(_TC, :a), P.mk_sym(_TC, :fail)],
-        true)
+        nothing)                                                            # a fact: the body argument is a term or nothing
     @test gd.bootsession
     @test P.traceInterception(ld, h.fr1, 0, P.CALL_PORT, nothing) == -1     # defined, but the boot session: built-in tracer
 end

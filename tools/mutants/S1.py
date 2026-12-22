@@ -252,10 +252,14 @@ MUTANTS = [
          old='''            mode = parse(Int, how[(i + 1):(i + 3)]; base=8)''',
          new='''            mode = 0o666'''),
     dict(id="S1-52 an unknown how-letter is accepted", file=S, targets=T,
-         old='''        else                                                # 'l', 'L' (locks: none) and the rest
-            return (nothing, EINVAL)''',
-         new='''        else                                                # 'l', 'L' (locks: none) and the rest
-            nothing'''),
+         old='''        else
+            return (nothing, EINVAL)
+        end
+        i += 1''',
+         new='''        else
+            nothing
+        end
+        i += 1'''),
     # ---- the errors
     dict(id="S1-53 EACCES is an existence error", file=E, targets=T,
          old='''    if errno == EAGAIN || errno == EACCES || errno == EPERM || errno == EROFS ||''',

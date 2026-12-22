@@ -238,8 +238,9 @@ function compileFile(
 
     path = abspath(file)                            # AbsoluteFile(file, tmp, sizeof(tmp))
 
-    nf = mk_sym(T, Symbol(path))
-    PL_put_atom(ld, f, nf)                          # PL_unify_chars(f, PL_ATOM|REP_MB, (size_t)-1, path)
+    PL_unify_chars(ld, f, PL_ATOM | Int(REP_MB), -1, codeunits(path)) ||
+        fatalError("Could not unify path")
+    nf = PL_get_atom(ld, f)::T
     if !pl_see(ld, f)
         _qlf_Sdprintf!(ld, "Failed to open $path\n")
         return false
@@ -1695,12 +1696,13 @@ end
 
 # PORT: pl-qlf.c qlfError
 # (pl-qlf.c:3329-3355)
-# DIVERGES: the message is formatted by the caller; the file atom is the file name's text.
+# DIVERGES: the message is formatted by the caller.
 "Raise `error(qlf_format_error(File, Message), _)`, `File` the state's file; false (pl-qlf.c)."
 function qlfError(ld::PL_local_data{T}, state::wic_state, message::String)::Bool where {T}
     wf = state.wicFile
     file = (wf === nothing || isempty(wf)) ? "<unknown>" : wf
-    fn = _err_atom(ld, mk_sym(T, Symbol(file)))
+    fn = new_term_ref(ld)
+    PL_unify_chars(ld, fn, PL_ATOM | Int(REP_FN), -1, codeunits(file)) || return false
     msg = _err_atom(ld, mk_sym(T, Symbol(message)))
     qf = _message_term(ld, :qlf_format_error, fn, msg)
     ex = new_term_ref(ld)
@@ -1757,22 +1759,18 @@ end
 
 # PORT: pl-qlf.c open_qlf_file
 # (pl-qlf.c:3498-3530)
-# DIVERGES: returns the stream, or `nothing` after raising the file error (upstream: a Bool and `*sp`); an IRI
-# (`file_name_is_iri`) calls `iri_hook(file, IRI_OPEN, ATOM_read, 0, &s)`, whose stream answer is still without code (LB4:
-# init.pl's `$iri` hook; `iri_hook` in src/os/pl-files.jl serves the other operations) and raises `NotPortedError`.
+# DIVERGES: returns the stream, or `nothing` (upstream: a Bool and `*sp`): after raising the file error, or, for an IRI, when
+# the hook fails (no error of its own here, as upstream).
 "Open the QLF file `file` for reading in binary, without position recording (pl-qlf.c)."
 function open_qlf_file(
     ld::PL_local_data{T}, file::String
 )::Union{Nothing, IOSTREAM} where {T}
     if file_name_is_iri(file) != 0
-        # the IRI_OPEN stream answer of `iri_hook` is still refused by name (pl-files.jl `call_iri_hook` serves the other operations);
-        # the helper `_iri_hook_refused` that raised this was dropped by 861e0e765 and this site was left calling it
-        throw(
-            NotPortedError{T}(
-                mk_sym(T, Symbol(file)),
-                "iri_hook IRI_OPEN (`\$iri`:iri_hook/4 of init.pl)", "LB4"
-            )
-        )
+        s = iri_hook(ld, file, IRI_OPEN, 0, mk_sym(T, :read))::Union{Nothing, IOSTREAM}
+        s === nothing && return nothing
+        s.encoding = ENC_OCTET
+        s.flags &= ~SIO_TEXT
+        return s
     end
     s, errno = Sopen_file(file, "rbr")
     s !== nothing && return s
@@ -2195,16 +2193,15 @@ end
 
 # ORIGINAL (QLFB): the symbol of the text atom of `w` for the engine's database, as `_atom_word!` records it: every atom word that is read
 # back as a term (`_atom_value`) has one. `getAtom` makes its atom in the table (`lookupAtom`), not through a symbol; a text with the
-# character 0 has no symbol (the kernel's `AtomNotRepresentableError`), and only text atoms are recorded here.
-"Record the symbol of the text atom `w`, whose text is the ISO Latin-1 bytes `bytes`, unless it has one or holds the character 0."
+# character 0 is escaped in the symbol (`_sym_of_text`), and only text atoms are recorded here.
+"Record the symbol of the text atom `w`, whose text is the ISO Latin-1 bytes `bytes`, unless it has one."
 function _qlf_record_atom!(
     ld::PL_local_data{T}, w::UInt64, bytes::Vector{UInt8}
 )::Nothing where {T}
     i = indexAtom(w)
     atomSymbol(ld.atom_symbols, i) === nothing || return nothing
-    any(iszero, bytes) && return nothing
     setAtomSymbol!(
-        ld.atom_symbols, i, mk_sym(T, Symbol(String(Char[Char(b) for b in bytes])))
+        ld.atom_symbols, i, mk_sym(T, _sym_of_text(String(Char[Char(b) for b in bytes])))
     )
     return nothing
 end
@@ -2697,7 +2694,7 @@ end
 # DIVERGES (audit D-0408 item 2, the QLF step's own row; D-1004 Q1 taken as recommended): a state file holds the PIN's instruction numbers
 # (the order of the 233 `VMI()` lines of pl-vmi.c at 18168e62, `D_BREAK` = 0, `I_HIGHEST` = 233), `encode(op)` upstream's identity on this
 # build. The kernel's table (`_CODE_TABLE`) is in its own order, so the loader names the pin's instruction by `_PIN_VMI_NAMES` and finds the
-# kernel's opcode of that name. The nine instructions of the pin the kernel has no entry for (below) cannot be loaded.
+# kernel's opcode of that name. The seven instructions of the pin the kernel has no entry for (below) cannot be loaded.
 
 # ORIGINAL (QLFB6b): the names of the 233 `VMI()` lines of pl-vmi.c (18168e62) in file order: the index in this tuple (from 0) is the op of a state file.
 const _PIN_VMI_NAMES = (
@@ -2748,12 +2745,12 @@ const _PIN_VMI_NAMES = (
     :T_TRY_SMALLINTW, :T_SMALLINTW, :T_CHECKWAKEUP
 )
 
-# ORIGINAL (QLFB6b): the pin's instructions that have no entry in the kernel's `_CODE_TABLE`: `D_BREAK` (the debugger's break; never saved), the
+# ORIGINAL (QLFB6b): the pin's instructions that have no entry in the kernel's `_CODE_TABLE`: the
 # `*W` forms (`CODES_PER_WORD` is 1 on this build: the saver writes `V_*_INTEGER` for an integer of any size, the loader makes `H_SMALLINT`
-# or `A_INTEGER`), `S_THREAD_LOCAL`, `B_THROW`, and the two trie instructions with a word operand.
+# or `A_INTEGER`), `B_THROW`, and the two trie instructions with a word operand.
 const _PIN_NO_KERNEL = (
-    :D_BREAK, :H_SMALLINTW, :B_SMALLINTW, :L_SMALLINTW, :S_THREAD_LOCAL, :A_INTEGERW,
-    :B_THROW, :T_TRY_SMALLINTW, :T_SMALLINTW
+    :H_SMALLINTW, :B_SMALLINTW, :L_SMALLINTW, :A_INTEGERW, :B_THROW,
+    :T_TRY_SMALLINTW, :T_SMALLINTW
 )
 
 # ORIGINAL (QLFB6b): the index in `_CODE_TABLE` of the instruction named `name` (the opcode + 1), 0 if the kernel has none.
@@ -2790,8 +2787,7 @@ end
 # integer outside the tagged range `H_MPZ`/`B_MPZ` with a literal; a functor `functor_operand`; an atom `atom_operand`; an arithmetic function
 # `indexArithFunction` (0-based); a jump its label until `resolve_rlabel` turns it into a distance in the kernel's words. `CA1_FOREIGN`,
 # `CA1_CLAUSEREF` and `CA1_TRIE_NODE` operands, and a `CA1_WORD` (the kernel has none), are `fatalError` as upstream's default case; the trie
-# instructions (`T_*`) and `S_CALLWRAPPER`/`S_TABLED` are refused with `NotPortedError` (`_pin_refused`); a clause with a dict functor too, until
-# `resortDictsInClause` is ported (the kernel has none). The three constants below are upstream's.
+# instructions (`T_*`) and `S_CALLWRAPPER`/`S_TABLED` are refused with `NotPortedError` (`_pin_refused`). The three constants below are upstream's.
 
 # PORT: pl-qlf.c V_LABEL
 "The pseudo opcode of a label in the code of a state file (pl-qlf.c)."
@@ -2841,12 +2837,13 @@ mutable struct qlf_clause_code{T}
     ctx::module_t{T}                                # Module ctx = def->module
     skip::Bool                                      # the clause is read and dropped
     body_context::Bool                              # an I_CONTEXT was seen: CL_BODY_CONTEXT on the clause, P_MFCONTEXT on the predicate
+    has_dicts::Int                                  # dict functors seen: resortDictsInClause
 end
 
 "A clause being loaded: no code, the code of `ctx`."
 function qlf_clause_code(ctx::module_t{T}, skip::Bool) where {T}
     return qlf_clause_code{T}(
-        code[], T[], Procedure{T}[], vm_rlabel_state(), ctx, skip, false
+        code[], T[], Procedure{T}[], vm_rlabel_state(), ctx, skip, false, 0
     )
 end
 
@@ -2897,7 +2894,7 @@ end
 # garbage collection); a `CA1_AFUNC` of an unknown function is an `error` (upstream's `assert(i>0)`, whose index starts at 1 where the kernel's is 0-based);
 # the `CA1_LPROC` of version 71 or later is looked up as upstream does, and the procedure is an index in `b.procedures`; a `CA1_MODULE` of `I_CONTEXT` sets
 # `b.ctx` and `b.body_context`; the word of a `CA1_DATA` is an atom (`H_ATOM`, `B_ATOM`, `L_ATOM`: `atom_operand`) or the constant of `B_UNIFY_FC`,
-# `B_UNIFY_VC`, `B_EQ_VC`, `B_NEQ_VC` (a literal); a dict functor is `NotPortedError` unless the clause is skipped.
+# `B_UNIFY_VC`, `B_EQ_VC`, `B_NEQ_VC` (a literal); a dict functor is counted (`has_dicts`).
 "Read one operand of the kind `kind` of the instruction `name` from the state file and add it to the clause being loaded (pl-qlf.c)."
 function _qlf_operand!(
     ld::PL_local_data{T}, state::wic_state{T}, b::qlf_clause_code{T}, name::Symbol,
@@ -2925,14 +2922,9 @@ function _qlf_operand!(
         w = loadXR(ld, state)
         fname = nameFunctor(ld.functors, w)
         arity = arityFunctor(ld.functors, w)
-        if fname == ATOM_dict && !b.skip
-            throw(
-                NotPortedError{T}(
-                    mk_sym(T, :dict),
-                    "a clause with a dict functor (resortDictsInClause)",
-                    "QLFB6c"
-                )
-            )
+        if fname == ATOM_dict
+            b.has_dicts += 1
+            _atom_word!(ld, mk_reserved_symbol(T, :dict))   # the database may have no symbol of `dict` yet
         end
         lit = code(0)                                           # `$expr/n`: no literal
         if fname != ld.atom_dexpr
@@ -3080,7 +3072,7 @@ end
 # (pl-qlf.c:1424-1745)
 # DIVERGES: the instructions of a clause are `_qlf_instruction!`'s (the kernel's opcodes and operand tables, see "operands are the kernel's"),
 # the clause is built at the end from the three vectors of the `qlf_clause_code` (no `tmp_buffer`, no `memcpy`), `statistics.codes` is not
-# kept, and a clause with a dict functor is a `NotPortedError` (`has_dicts`, `resortDictsInClause`) unless it is skipped.
+# kept; the dicts of a clause with a dict functor are re-sorted (`has_dicts`, `resortDictsInClause`) before it is asserted.
 # `lookupProcedureToDefine` answering `nothing` (an exception is set) returns false where upstream goes on with a NULL `proc`; a source
 # file word of 0 for `sf` takes no `acquireSourceFile` or `addProcedureSourceFile` (upstream's NULL test is on `sf` for the first and on `of`
 # for the second, then calls them with the other pointer: a NULL dereference), and `of` of 0 is not acquired; the end of the file inside the
@@ -3162,6 +3154,9 @@ function loadPredicate(
                 clause.codes = b.codes
                 clause.literals = b.literals
                 clause.procedures = b.procedures
+                if b.has_dicts != 0                     # the key order is the atom order of this process
+                    resortDictsInClause(ld, clause) || outOfCore()
+                end
                 csf !== nothing && (csf.current_procedure = proc)
                 assertProcedureSource(gd, ld, csf, proc, clause)
             end
@@ -3190,12 +3185,13 @@ end
 
 # PORT: pl-qlf.c atomFileContentHash
 # (pl-qlf.c:1906-1918)
-# DIVERGES: the file name is the atom's text (UTF-8; `PL_mb_text(REP_FN)` is the identity here); a blob has no text and gives 0 as
+# DIVERGES: the text is the atom's UTF-8 text converted to `REP_FN` (`_fn_string`); a blob has no text and gives 0 as
 # `get_atom_text` failing does.
 "The content hash of the file the atom `name` names, 0 if it cannot be read (pl-qlf.c)."
 function atomFileContentHash(name::T)::UInt64 where {T}
     is_blob(name) && return UInt64(0)
-    return fileContentHash(String(sym_text(name)))
+    fn = _fn_string(String(sym_text(name)))             # PL_mb_text(&text, REP_FN)
+    return fn === nothing ? UInt64(0) : fileContentHash(fn)
 end
 
 # PORT: pl-qlf.c qlfSaveFileHash
@@ -3549,7 +3545,7 @@ end
 # PORT: pl-qlf.c qlfLoad
 # (pl-qlf.c:3935-3977)
 # DIVERGES: `GET_LD` is the argument `ld`; the out-parameter `Module *module` is `module_ref` (as `loadPart`'s); `fileNameStream` is the kernel's
-# (the database's table of stream names) and the atom's text is its `sym_text` (a symbol: `get_atom_text` and `PL_mb_text(REP_FN)` cannot fail),
+# (the database's table of stream names) and the atom's text is its `sym_text` (a symbol: `get_atom_text` cannot fail), converted to `REP_FN` by `_fn_string`,
 # `store_string` is the `String` itself; `AbsoluteFile` takes `ld` and answers a `String` or `nothing`; `qlfLoadIncludes(state, false)` answers
 # `Nothing` (upstream: void); `Sdprintf` is `_qlf_Sdprintf!` (collected).
 "Load the QLF data from the stream of `state`: check the magic, version and VM signature, the path translation, the includes, then the part; the module it defines goes to `module_ref` (pl-qlf.c)."
@@ -3562,7 +3558,8 @@ function qlfLoad(
     file = fileNameStream(_query_gd(ld), fd)
 
     if file !== nothing
-        wf = String(sym_text(file))
+        wf = _fn_string(String(sym_text(file)))         # PL_mb_text(&text, REP_FN)
+        wf === nothing && return false
         state.wicFile = wf
         absloadname = AbsoluteFile(ld, wf)
         absloadname === nothing && return false
@@ -4504,13 +4501,16 @@ end
 # small-integer instructions (`H_SMALLINT`, `B_SMALLINT`, `A_INTEGER`) are the pseudo ops `V_H_INTEGER`, `V_B_INTEGER`, `V_A_INTEGER` with the value
 # (`CODES_PER_WORD` is 1, so there are no `*W` forms to fold in); the instruction must take as many words as the table says and as many operands as it
 # has argument kinds. Answers the position of the next instruction.
+# DIVERGES: upstream reads the word with a plain `decode(*bp++)`, so a break-point writes `D_BREAK` to the file; here `fetchop` reads the
+# instruction the break-point replaced: a saved clause must not hold a break word, which no table entry would resolve after a load
+# (pinned by test/core_lang/test_s13brk7_swipl.jl: the same bytes with and without a break-point).
 "Write the instruction at position `pc` of `clause` (its label records first, then its pin number and operands); answer the position after it (pl-qlf.c)."
 function _qlf_save_instruction!(
     ld::PL_local_data{T}, state::wic_state{T}, clause::Clause{T}, lstate::vm_wlabel_state,
     pc::Int
 )::Int where {T}
     fd = state.wicFd::IOSTREAM
-    kop = clause.codes[pc]
+    kop = fetchop(_query_gd(ld), clause.codes, pc)
     info = codeTable(kop)
     name = info.name
     nargs = info.arguments

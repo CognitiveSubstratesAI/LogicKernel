@@ -356,7 +356,7 @@ MUTANTS = [
          new="tld === nothing && return FTRUE\n                return debugmode("),
     dict(id="A3-M80 set_thread/2: a class is always :user (KILL r17)",
          file=T, targets=TARGETS_A3,
-         old="set_thread_class(ld, info, Symbol(sym_text(class::T)))",
+         old="set_thread_class(ld, info, _sym_of_text(sym_text(class::T)))",
          new="set_thread_class(ld, info, :user)"),
     dict(id="A3-M81 set_thread/2: an unknown property is a type error (KILL r17)",
          file=T, targets=TARGETS_A3,
@@ -472,3 +472,5 @@ for _m in MUTANTS:
         _m['targets'] = _t + [x for x in _g if x not in _t]
 TARGETS = list(TARGETS) + [x for g, _ in _T7_GROUPS for x in g if x not in TARGETS]
 TARGETS = list(dict.fromkeys(TARGETS))
+# the baseline runs every file a mutant names (the target rule of tools/mutate_ci.py)
+TARGETS = list(dict.fromkeys(TARGETS + [_f for _m in MUTANTS for _f in _m.get("targets", [])]))

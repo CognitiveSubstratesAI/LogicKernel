@@ -73,11 +73,11 @@ MUTANTS = [
     # ── piece B: the run loop's hook sites (src/pl-wam.jl) and the `$cov_start` port (src/pl-coverage.jl); KILL rows are rows of test_coverage_run_swipl.pl
     dict(id="COV1-15 the call alert test ignores the coverage bit (E1; KILL r6-r9: no call site is recorded, the CALL port is reached only through depart_alerted)",
          file=W, targets=TB,
-         old='''            ALERT_UNDO | ALERT_COVERAGE
+         old='''            ALERT_UNDO | ALERT_COVERAGE | ALERT_DEBUG
         )
     ) != 0 &&
         @goto depart_alerted''',
-         new='''            ALERT_UNDO
+         new='''            ALERT_UNDO | ALERT_DEBUG
         )
     ) != 0 &&
         @goto depart_alerted'''),
@@ -91,7 +91,7 @@ MUTANTS = [
          new='    Coverage(gd, ld, FR, EXIT_PORT)\n'),
     dict(id="COV1-18 I_EXIT does not look at the alert (E3; KILL r1, r2, r8: a rule clause's exit count and its call site's exit count stay 0)",
          file=W, targets=TB,
-         old='    ld.alerted != 0 && @goto i_exit_alerted         # if ( unlikely(LD->alerted != 0) )\n',
+         old='    (@atomic :monotonic ld.alerted) != 0 && @goto i_exit_alerted         # if ( unlikely(LD->alerted != 0) )\n',
          new=''),
     dict(id="COV1-19 i_exit_alerted does not record the exit port (E3; KILL r1, r2, r8)",
          file=W, targets=TB,
@@ -111,12 +111,12 @@ MUTANTS = [
          new='    Coverage(gd, ld, FR, EXIT_PORT)\n'),
     dict(id="COV1-23 I_EXITFACT does not record the unify port (E5; KILL r0, r2, r8: a fact's enter count stays 0)",
          file=W, targets=TB,
-         old='    ld.alerted != 0 && Coverage(gd, ld, FR, UNIFY_PORT)     # if ( unlikely(LD->alerted) ) { ... Coverage(FR, UNIFY_PORT); }\n',
+         old='        Coverage(gd, ld, FR, UNIFY_PORT)            # Coverage(FR, UNIFY_PORT)\n',
          new=''),
     dict(id="COV1-24 I_EXITFACT records the exit port (E5; KILL r0, r2, r8: a fact's exit count is bumped, swipl's stays as measured)",
          file=W, targets=TB,
-         old='    ld.alerted != 0 && Coverage(gd, ld, FR, UNIFY_PORT)     # if ( unlikely(LD->alerted) ) { ... Coverage(FR, UNIFY_PORT); }\n',
-         new='    ld.alerted != 0 && Coverage(gd, ld, FR, EXIT_PORT)\n'),
+         old='        Coverage(gd, ld, FR, UNIFY_PORT)            # Coverage(FR, UNIFY_PORT)\n',
+         new='        Coverage(gd, ld, FR, EXIT_PORT)\n'),
     dict(id="COV1-25 '$cov_start' unifies the nesting 0 for the first start (E6; KILL r0, r3)",
          file=C, targets=TB,
          old='        PL_unify_integer(ld, PL__t0, 1) || return FFALSE\n',

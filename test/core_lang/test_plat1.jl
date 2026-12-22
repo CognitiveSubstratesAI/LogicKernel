@@ -568,7 +568,7 @@ end
         _dd_formal(ld)[1:2] == ("existence_error", "dde_handle")
     LK.PL_put_integer(ld, h, 0)
     @test LK.close_dde_conversation(ld, st, h) && st.conv_handle[1] == 0 &&
-        "Disconnect 55" in st.api.log
+        "Disconnect 9" in st.api.log && st.conv_handle[2] == 55       # handle 0 is slot 0 (pl-dde.c: conv_handle[chdl])
     # dde_execute and dde_poke: the timeout of 0 becomes TIMEOUT_VERY_LONG, byte counts are (len+1)*2 (:594-672)
     st = _dd_state()
     st.conv_handle[1] = UInt(55)

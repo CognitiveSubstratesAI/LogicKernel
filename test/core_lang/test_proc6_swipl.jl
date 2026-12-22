@@ -135,7 +135,7 @@ end
             e
         end
         @test err isa LK.NotPortedError
-        @test err isa LK.NotPortedError && occursin(what, err.what) && err.culprit == a
+        @test err isa LK.NotPortedError && occursin(what, err.what) && lk_eq(err.culprit, a)
     end
 end
 
@@ -182,7 +182,15 @@ end
     @test def.impl_clauses.erased_clauses == 2
     # left to clause GC: not yet unallocated
     @test def.tabling !== nothing && def.events !== nothing
-    # clause GC finishes it: no running query, the erased clauses are unlinked, then `maybeUnregisterDirtyDefinition!`
+    # a clause erased in the current generation is not garbage (pl-proc.c ddi_is_garbage: `cl->generation.erased >= start`,
+    # removeClausesPredicate erases at `global_generation()+1` and makes that the generation): the run keeps both
+    @test LK.pl_garbage_collect_clauses!(gd, ld)
+    @test def.impl_clauses.first_clause !== nothing && def.impl_clauses.erased_clauses == 2
+    @test haskey(gd.procedures_dirty, def) && def.tabling !== nothing &&
+        def.events !== nothing
+    # after any later change of the database clause GC finishes it: no running query, the erased clauses are unlinked,
+    # then `maybeUnregisterDirtyDefinition!`
+    @atomic gd._generation += 1
     @test LK.pl_garbage_collect_clauses!(gd, ld)
     @test def.impl_clauses.first_clause === nothing
     @test !haskey(gd.procedures_dirty, def)
@@ -244,8 +252,11 @@ end
 @testset "delayedDestroyDefinition!: waits for the clauses, finishes without them" begin
     gd, ld = _P6_GD, _P6_LD
     # clauses left, normal mode: nothing is done
-    def = _p6_load!(_p6_def(gd, :p6_dl1))
+    # loaded after the clause: asserting into a static predicate resets its supervisor (pl-proc.c assertDefinition:
+    # `if ( isoff(def, P_DYNAMIC|P_LOCKED_SUPERVISOR) ) freeCodesDefinition(def, true)`)
+    def = _p6_def(gd, :p6_dl1)
     _p6_fact!(gd, ld, def)
+    _p6_load!(def)
     _p6_erased!(gd, def)
     @test LK.delayedDestroyDefinition!(gd, def) === nothing
     @test haskey(gd.procedures_dirty, def) && _p6_loaded(def)

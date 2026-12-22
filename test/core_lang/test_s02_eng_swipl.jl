@@ -11,7 +11,8 @@ const LK = LogicKernel
 #   * `engine_destroy/1` (also on the engine itself) and the errors of an unknown handle;
 #   * an engine that calls `engine_next/2`, `engine_post/2` on itself: the TH1 divergence (`permission_error(resume|post_to, engine, E)`);
 #   * `statistics(engines, N)` and `statistics(engines_created, N)`.
-# NOT COVERED (owed): `engine_yield/1` (the code of the yield branch is not reachable: `engine_yield/1` is not on this line); an engine that another
+# `engine_yield/1` is test_s13yld_swipl.jl's (S13YLD).
+# NOT COVERED (owed): an engine that another
 # thread runs (the lock then waits, as upstream's); the `inherit_from` option (scanned, not used, as upstream).
 # No goal of an engine writes to the user output: the engine's local data does not copy the standard streams on this line.
 # The kill rows are `@test`s INSIDE testsets (a top-level failing `@test` gives no verdict in CI mode).
@@ -133,6 +134,27 @@ _between() = _rf("between", _rg(1), _rg(3), _X)
         @test count(==(want), names) == 1
         e = LK.PL_predicates_from_thread[findfirst(==(want), names)]
         @test (e.flags & LK.PL_FA_VARARGS) != 0
+    end
+end
+
+@testset "S02-ENG r01b thread_property(E, thread(T)) of an engine (pl-thread.c thread_thread_property)" begin
+    _with() do gd, ld
+        ok, h = _new(ld, _between())
+        @test ok
+        th = LK.get_interactor(gd, ld, h, true)
+        t = LK.PL_new_term_ref(ld)
+        # not running (interactor.thread NULL_ATOM): the property fails
+        @test !LK.thread_thread_property(ld, th.info, t)
+        @test LK.PL_exception(ld, 0) == 0
+        # running in the main thread: its alias (the C's `alias ? alias : th->interactor.thread`)
+        me = LK.create_thread_handle(gd, ld.thread_info)
+        th.interactor_thread = me.symbol
+        @test LK.thread_thread_property(ld, th.info, t)
+        @test _canon(ld, t) == "main"
+        # a thread that is no engine
+        t2 = LK.PL_new_term_ref(ld)
+        @test !LK.thread_thread_property(ld, ld.thread_info, t2)
+        th.interactor_thread = nothing
     end
 end
 

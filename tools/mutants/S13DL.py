@@ -76,3 +76,5 @@ MUTANTS = [
     m("S13DL-19 a new thread does not copy the visible ports (KILL THR-T3 r06)", THREAD,
       "    ldnew.debugstatus_visible = ldold.debugstatus_visible\n", "", THREAD_TARGETS),
 ]
+# the baseline runs every file a mutant names (the target rule of tools/mutate_ci.py)
+TARGETS = list(dict.fromkeys(TARGETS + [_f for _m in MUTANTS for _f in _m.get("targets", [])]))

@@ -47,7 +47,7 @@ const _SIZES = (0, 1, 5, 30, 63, 64, 65, 100, 200)
         (big(10)^50, 6, "2"), (6, big(10)^50, "2"),
         (big(3)^80, big(6)^50, "717897987691852588770249"),
         (big(2)^200 + big(2)^100, big(2)^150 + big(2)^70, "1180591620717411303424"),
-        (big("12345678901234567890123"), big("98765432109876543210987"), "3"),
+        (big"12345678901234567890123", big"98765432109876543210987", "3"),
         (big(7)^40, big(7)^38 * 5, "129934811447123020117172145698449"),
         (big(2)^64, big(2)^63, "9223372036854775808"),
         (100, big(2)^100, "4"),
@@ -173,7 +173,7 @@ end
 @testset "BFGMP1: mpq_canonicalize" begin
     @test LK.mpq_canonicalize(big(4), big(6)) == (2, 3)
     @test LK.mpq_canonicalize(big(4), big(-6)) == (-2, 3)  # the sign moves to the numerator
-    @test LK.mpq_canonicalize(big(-4), big(-6)) == (-2, 3)
+    @test LK.mpq_canonicalize(big(-4), big(-6)) == (2, 3)    # both signs cancel
     @test LK.mpq_canonicalize(big(-4), big(6)) == (-2, 3)
     @test LK.mpq_canonicalize(big(0), big(5)) == (0, 1)
     @test LK.mpq_canonicalize(big(0), big(-5)) == (0, 1)
@@ -306,10 +306,10 @@ end
 
         x = Rational{BigInt}(sa * _rbig(s, ba), _rbig(s, bb) + 1)
         y = Rational{BigInt}(sb * _rbig(s, ba), _rbig(s, bb) + 1)
-        @test LK.mpq_cmp(x, y) == cmp(x, y)
+        @test sign(LK.mpq_cmp(x, y)) == cmp(x, y)    # GMP gives the sign of the difference, not -1/0/1
         @test LK.mpq_cmp(x, x) == 0
         z = sb * _rbig(s, ba)
-        @test LK.mpq_cmp_z(x, z) == cmp(x, z)
+        @test sign(LK.mpq_cmp_z(x, z)) == cmp(x, z)
     end
 end
 

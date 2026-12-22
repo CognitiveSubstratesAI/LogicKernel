@@ -75,20 +75,20 @@ end
         (Int32(0), 0, true), (Int32(0), 7, true), (LK.ALERT_SIGNAL, 0, true),
         (LK.ALERT_SIGNAL, 7, false)
     )
-        ld.alerted = alerted
+        @atomic ld.alerted = alerted
         ld.exception_term = exc
         LK.startCritical(ld)
         @test LK.endCritical(ld) == want
         @test ld.critical == 0
     end
     # not at the transition: an alerted thread with an exception still gets true while an outer region is open
-    ld.alerted = LK.ALERT_SIGNAL
+    @atomic ld.alerted = LK.ALERT_SIGNAL
     ld.exception_term = 7
     LK.startCritical(ld)
     LK.startCritical(ld)
     @test LK.endCritical(ld)                                        # 2 -> 1
     @test !LK.endCritical(ld)                                       # 1 -> 0
-    ld.alerted = Int32(0)
+    @atomic ld.alerted = Int32(0)
     ld.exception_term = 0
     @test ld.critical == 0
 end
@@ -99,11 +99,11 @@ end
     LK.startCritical(ld)
     @test LK.handleSignals(ld) == 0                                 # critical: nothing handled
     @test LK.pendingGcSignal(ld, LK.SIG_TUNE_GC)                    # the bit is kept
-    @test (ld.alerted & LK.ALERT_SIGNAL) != 0
+    @test ((@atomic ld.alerted) & LK.ALERT_SIGNAL) != 0
     @test LK.endCritical(ld)
     @test LK.handleSignals(ld) == 1                                 # not critical: served
     @test ld.gc.sig_pending == 0 && !LK.is_signalled(ld)
-    @test (ld.alerted & LK.ALERT_SIGNAL) == 0
+    @test ((@atomic ld.alerted) & LK.ALERT_SIGNAL) == 0
 end
 
 # a task that waits on `cond` as a message-queue reader or writer would: it holds the condition's lock while it publishes the alert fields

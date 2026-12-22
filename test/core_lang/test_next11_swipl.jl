@@ -71,21 +71,18 @@ function _n11_run(ld, l, start, len, flags; stop=-1)
     return (rc, cnt, got, length(elems))
 end
 
-"The functor name of the first child of the pending exception's `error(Formal, _)`, and Formal's second argument's name."
+"The formal's functor name and its first argument's atom name of the pending `error(Formal, _)`, read over the FLI: the\nculprit can be a cyclic term."
 function _n11_formal(ld)
     ex = LK.PL_exception(ld, 0)
     ex == 0 && return nothing
-    a = lk_answer(ld, ex)
-    f = child(a, 2)
-    nm(x) =
-        if kind(x) === EXPR
-            sym_text(child(x, 1))
-        elseif kind(x) === SYM
-            sym_text(x)
-        else
-            "?"
-        end
-    return kind(f) === EXPR && nchildren(f) >= 3 ? (nm(f), nm(child(f, 2))) : (nm(f), "")
+    f = LK.PL_new_term_ref(ld)
+    @assert LK.PL_get_arg(ld, 1, ex, f)
+    name, arity = LK.PL_get_name_arity(ld, f)
+    arity == 0 && return (sym_text(name), "")
+    a = LK.PL_new_term_ref(ld)
+    @assert LK.PL_get_arg(ld, 1, f, a)
+    w = LK.PL_get_atom(ld, a)
+    return (sym_text(name), w === nothing ? "?" : sym_text(w))
 end
 
 @testset "NEXT11 PL_get_list_slice on proper lists (pl-fli.c:1894-1965)" begin
@@ -109,11 +106,12 @@ end
     @test ld.exception_term == 0
     # [] is a list of no elements
     nl = _n11_list(ld, Int[])
+    top2 = ld.lTop                                            # nl's reference is above top1
     @test _n11_run(ld, nl, 0, -1, UInt32(0)) == (true, 0, Int[], 0)
     @test _n11_run(ld, nl, 1, -1, UInt32(0)) == (false, 0, Int[], 0)
     # func fails at the element numbered 2: it saw 3 elements, count is 2 (n is not incremented for the failing call)
     @test _n11_run(ld, l, 0, -1, UInt32(0); stop=2) == (false, 2, [1, 2, 3], 1)
-    @test ld.lTop == top1
+    @test ld.lTop == top2
 end
 
 @testset "NEXT11 PL_get_list_slice: elements are linked, not copied (pl-fli.c:1927)" begin

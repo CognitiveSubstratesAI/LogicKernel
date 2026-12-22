@@ -210,6 +210,7 @@ end
     _rcall(db, _rf("set_prolog_flag", _rs(:report_error), _rs(Symbol("false"))))
     @test !LK.truePrologFlag(ld, LK.PLFLAG_REPORT_ERROR)
     @test !LK.warning(gd, ld, "off\n")
+    @test !LK.vwarning(gd, ld, "off")                            # `warning` is its varargs wrapper (pl-init.c:2131)
     @test !LK.warning(gd, ld, "\$off")
     @test written() == ""
     @test isempty(_at_errors(db))

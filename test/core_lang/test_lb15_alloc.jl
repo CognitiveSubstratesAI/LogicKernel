@@ -92,7 +92,7 @@ function _lb_call(gd, ld, name::String)
     rc = LK.PL_next_solution(gd, ld, qid)
     n = nothing
     if rc == LK.PL_S_TRUE || rc == LK.PL_S_LAST
-        n = LK.PL_get_integer(ld, a + 1)
+        n = LK.PL_get_integer(ld, a)                     # the term `a` is slot `a + 1` (valTermRef)
     end
     LK.PL_close_query(ld, qid)
     LK.PL_close_foreign_frame(ld, fid)

@@ -431,3 +431,5 @@ TARGETS = [_t for _t in TARGETS if _t not in _TAB1_LATE]
 TARGETS = list(dict.fromkeys(TARGETS + ["test/files/test_reload_swipl.jl"]))      # TB5-U5 (PROC-S09C)
 for _m in MUTANTS:
     _m["targets"] = [_t for _t in _m.get("targets", TARGETS) if _t not in _TAB1_LATE] or list(TARGETS)
+# the baseline runs every file a mutant names (the target rule of tools/mutate_ci.py)
+TARGETS = list(dict.fromkeys(TARGETS + [_f for _m in MUTANTS for _f in _m.get("targets", [])]))

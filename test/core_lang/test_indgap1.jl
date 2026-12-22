@@ -17,6 +17,7 @@ include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _IG = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 _ig_ld(::Type{T}) where {T} = LK.PL_local_data{T}(LK.PL_global_data{T}())
+const _IG_GD = LK.PL_global_data{_IG}()              # the break-point table `fetchop` reads (empty)
 
 "The atom key `name`: `(its word, the H_ATOM/B_ATOM key code)`; `op` is `LK.H_ATOM` or `LK.B_ATOM`."
 function _ig_akey(ld::LK.PL_local_data{T}, name::Symbol, op=LK.H_ATOM) where {T}
@@ -53,7 +54,9 @@ end
 "`fix_firstvars` over `codes[a:(b - 1)]`."
 function _ig_fix(::Type{T}, codes::Vector{UInt64}, a::Int, b::Int) where {T}
     lits = T[lk_sym(T, :dict)]
-    return LK.fix_firstvars(LK.Code{T}(codes, lits, a), LK.Code{T}(codes, lits, b))
+    return LK.fix_firstvars(
+        _IG_GD, LK.Code{T}(codes, lits, a), LK.Code{T}(codes, lits, b)
+    )
 end
 
 "The pairs `ps` in ascending key-word order (a stable sort by the key word)."
@@ -130,9 +133,10 @@ end
         _ig_pair(9, ka)[2], _IG_POP
     )
     @test _ig_run(ld, codes) === true
-    # after the walk: H_VOID H_VOID opened; the pair `(void, kb)` moved after `(9, ka)`
+    # after the walk: H_VOID_N 2 is H_VOID H_VOID, the tag and the first value (pl-dict.c:1221-1225); the tag stays in place and the
+    # second void moves with its pair `(void, kb)` after `(9, ka)`: two voids, as many code cells as before
     @test codes == vcat(
-        _ig_open(ld, LK.H_FUNCTOR, 2), UInt64[LK.H_VOID, LK.H_VOID],
+        _ig_open(ld, LK.H_FUNCTOR, 2), _IG_VOID,
         _ig_pair(9, ka)[2], _IG_VOID, kb[2], _IG_POP
     )
 end

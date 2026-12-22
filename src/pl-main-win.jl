@@ -39,7 +39,7 @@ console_ctrl_state() = console_ctrl_state(UInt32(0))
 # the seam and the state: two of them built from the same `w` and `st` are `==`, as the one function address upstream is, so the seam
 # can remove the handler that an earlier claim added.
 "The `PHANDLER_ROUTINE` of `consoleHandlerRoutine`: calling it with a control event is `consoleHandlerRoutine(w, st, id)`."
-struct console_ctrl_handler{W <: NamedTuple}
+struct console_ctrl_handler{W}
     w::W
     st::console_ctrl_state
 end

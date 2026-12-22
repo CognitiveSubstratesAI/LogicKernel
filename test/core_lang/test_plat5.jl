@@ -433,6 +433,7 @@ end
         "c:\\Windows\\nodir"
     @test all(isnothing, st2.dircache_key)
     # dir_case_current: the last component against what FindFirstFile says
+    delete!(tbl, "c:\\windows\\system32")                         # FindFirstFile then finds nothing (uxnt.c:813-816)
     @test LK.dir_case_current(w, _x_u16("c:\\windows\\System32")) == false   # FindFirstFile finds nothing: not current
     tbl["c:\\windows\\system32"] = "System32"
     @test LK.dir_case_current(w, _x_u16("c:\\windows\\System32")) == true    # spelled as on disk
@@ -748,6 +749,13 @@ end
     @test isempty(log)
 end
 
+# the HANDLE values the mocks of the Windows calls hand out
+const _X_H1 = Ptr{Cvoid}(UInt(0x11))
+const _X_H9 = Ptr{Cvoid}(UInt(0x19))
+const _X_TT = Ptr{Cvoid}(UInt(0x21))
+const _X_PT = Ptr{Cvoid}(UInt(0x22))
+const _X_IMP = Ptr{Cvoid}(UInt(0x23))
+
 @testset "uxnt.c:1183-1257 _xos_access, mode GETFILESECURITY: the descriptor, the token, the access check, and the fall back to _waccess" begin
     # UNVERIFIED on the kernel: gate decides (ERROR_INVALID_FUNCTION 1, ERROR_INSUFFICIENT_BUFFER 122, ERROR_NO_TOKEN 1008, GENERIC_READ
     # 0x80000000, GENERIC_WRITE 0x40000000, GENERIC_EXECUTE 0x20000000 are the SDK's)
@@ -759,9 +767,9 @@ end
     function secw(;
         gfs=[(true, 0)],
         err=0,
-        thread=:tt,
-        process=:pt,
-        dup=:imp,
+        thread=_X_TT,
+        process=_X_PT,
+        dup=_X_IMP,
         check=true,
         extra=NamedTuple()
     )
@@ -787,23 +795,23 @@ end
     reset()
     @test acc(secw(), 4) == 0
     @test sizes == [512]
-    @test log == [(:map, 0x80000000), (:check, :imp, 0x80000001)]  # GENERIC_READ only; the mapped mask goes to AccessCheck (:1223-1240)
-    @test closed == [:imp, :tt]                                    # `out:` closes imp_token, then token (:1246-1251)
+    @test log == [(:map, 0x80000000), (:check, _X_IMP, 0x80000001)]  # GENERIC_READ only; the mapped mask goes to AccessCheck (:1223-1240)
+    @test closed == [_X_IMP, _X_TT]                                    # `out:` closes imp_token, then token (:1246-1251)
     reset()
     @test acc(secw(), 2) == 0                                      # W_OK: the read-only bit is looked at first (:1201-1203)
-    @test log == [(:waccess, pf, 2), (:map, 0x40000000), (:check, :imp, 0x40000001)]
+    @test log == [(:waccess, pf, 2), (:map, 0x40000000), (:check, _X_IMP, 0x40000001)]
     reset()
     @test acc(secw(), 1) == 0
-    @test log == [(:map, 0x20000000), (:check, :imp, 0x20000001)]  # X_OK: GENERIC_EXECUTE
+    @test log == [(:map, 0x20000000), (:check, _X_IMP, 0x20000001)]  # X_OK: GENERIC_EXECUTE
     reset()
     @test acc(secw(), 7) == 0
     @test log[2][2] == 0xe0000000                                  # all three bits
     reset()
     @test acc(secw(; check=false), 4) == -1                      # `access_status` false: retval stays -1 (:1243-1244)
-    @test closed == [:imp, :tt]
+    @test closed == [_X_IMP, _X_TT]
     reset()
     @test acc(secw(; check=nothing), 4) == 0                     # AccessCheck itself fails: `simple`, _waccess of the original mode
-    @test log[end] == (:waccess, pf, 4) && closed == [:imp, :tt]
+    @test log[end] == (:waccess, pf, 4) && closed == [_X_IMP, _X_TT]
     # GetFileSecurity fails: INVALID_FUNCTION -> simple (:1184-1185); any other code except INSUFFICIENT_BUFFER -> ENOENT, -1 (:1186-1189)
     reset()
     @test acc(secw(; gfs=[(false, 0)], err=1), 4) == 0
@@ -815,7 +823,7 @@ end
     reset()
     @test acc(secw(; gfs=[(false, 1000), (true, 0)], err=122), 4) == 0
     @test sizes == [512, 1000]
-    @test log == [(:map, 0x80000000), (:check, :imp, 0x80000001)]
+    @test log == [(:map, 0x80000000), (:check, _X_IMP, 0x80000001)]
     reset()
     @test acc(secw(; gfs=[(false, 1000), (false, 0)], err=122), 4) == 0   # the second read fails: simple
     @test sizes == [512, 1000] && log == [(:waccess, pf, 4)]
@@ -833,18 +841,18 @@ end
     @test st.errno == 13 && isempty(closed) && isempty(log)
     # no thread token (ERROR_NO_TOKEN): the process token is used (:1209-1216)
     reset()
-    @test acc(secw(; thread=nothing, err=1008), 4) == 0
-    @test closed == [:imp, :pt]
+    @test acc(secw(; thread=C_NULL, err=1008), 4) == 0
+    @test closed == [_X_IMP, _X_PT]
     reset()
-    @test acc(secw(; thread=nothing, err=5), 4) == 0           # another error: simple
+    @test acc(secw(; thread=C_NULL, err=5), 4) == 0           # another error: simple
     @test log == [(:waccess, pf, 4)] && isempty(closed)
     reset()
-    @test acc(secw(; thread=nothing, process=nothing, err=1008), 4) == 0   # no process token either: simple
+    @test acc(secw(; thread=C_NULL, process=C_NULL, err=1008), 4) == 0   # no process token either: simple
     @test log == [(:waccess, pf, 4)] && isempty(closed)
     # DuplicateToken fails: simple, and the token that was opened is closed (:1218-1221)
     reset()
-    @test acc(secw(; dup=nothing), 4) == 0
-    @test log == [(:waccess, pf, 4)] && closed == [:tt]
+    @test acc(secw(; dup=C_NULL), 4) == 0
+    @test log == [(:waccess, pf, 4)] && closed == [_X_TT]
     # F_OK never reaches the descriptor (:1155)
     reset()
     @test acc(
@@ -998,7 +1006,7 @@ end
     pats = String[]
     wlog = Any[]
     closed = Any[]
-    first_rc = Ref{Any}((:h1, _x_u16(".")))
+    first_rc = Ref{Any}((_X_H1, _x_u16(".")))
     access_rc = Ref((0, 0))
     w = _x_w(
         get_full_path_name=_x_bs,
@@ -1008,7 +1016,7 @@ end
     )
     od(name) = LK.xos_opendir(st, w, _x_u8(name))
     dp = od("C:/d")
-    @test dp isa LK.XosDir && dp.handle === :h1 && dp.first && dp.data == _x_u16(".")
+    @test dp isa LK.XosDir && dp.handle == _X_H1 && dp.first && dp.data == _x_u16(".")
     @test pats == ["\\\\?\\C:\\d\\*"]                              # the pattern is `dir\*` of the converted name
     empty!(pats)
     dp = od("C:/d/")
@@ -1017,7 +1025,7 @@ end
     # FindFirstFileExW fails: a readable directory (empty, or one that cannot be listed) is still a stream (waccess R_OK, no `\*`)
     first_rc[] = nothing
     dp = od("C:/d")
-    @test dp isa LK.XosDir && dp.handle === nothing && dp.first
+    @test dp isa LK.XosDir && dp.handle == LK.XOS_INVALID_HANDLE_VALUE && dp.first
     @test wlog == [("\\\\?\\C:\\d", 4)]
     empty!(wlog)
     dp = od("C:/d/")
@@ -1030,7 +1038,7 @@ end
     @test isempty(closed)                                          # `closedir(dp)` of a stream without a find handle: no FindClose
     access_rc[] = (0, 0)
     # the name that does not fit PATH_MAX-2 units: ENAMETOOLONG and NULL (:1463-1467); 4 + 32761 + 1 = 32766 is the last that fits
-    first_rc[] = (:h1, UInt16[])
+    first_rc[] = (_X_H1, UInt16[])
     st.errno = 0
     @test od("C:/" * "a"^32758) isa LK.XosDir
     @test od("C:/" * "a"^32759) === nothing
@@ -1038,7 +1046,7 @@ end
     st.errno = 0
     @test od("a"^LK.XOS_PATH_MAX) === nothing && LK._xos_errno(st) == 38      # does not even convert
     # xos_readdir: the first call answers the entry FindFirstFile left, then FindNextFile (:1508-1525)
-    first_rc[] = (:h1, _x_u16("."))
+    first_rc[] = (_X_H1, _x_u16("."))
     names = Any[_x_u16("a.txt"), _x_u16("é€"), _x_u16("a"^1024), _x_u16("b"^1025)]
     k = Ref(0)
     handles = Any[]
@@ -1053,7 +1061,7 @@ end
     @test LK.xos_readdir(st, wr, dp) === dp
     @test _x_s8(dp.d_name) == "." && isempty(handles) && !dp.first    # FindNextFile is not called for the first entry
     @test LK.xos_readdir(st, wr, dp) === dp
-    @test _x_s8(dp.d_name) == "a.txt" && handles == [:h1]
+    @test _x_s8(dp.d_name) == "a.txt" && handles == [_X_H1]
     @test LK.xos_readdir(st, wr, dp) === dp
     @test _x_s8(dp.d_name) == "é€"                                 # the name is UTF-8 in d_name
     @test LK.xos_readdir(st, wr, dp) === dp
@@ -1064,7 +1072,7 @@ end
     @test LK.xos_readdir(st, wr, dp) === nothing                   # FindNextFile fails: NULL
     # a stream without a find handle: NULL at the first call, and the stream is no longer first
     dp0 = LK.XosDir()
-    @test dp0.first && dp0.handle === nothing
+    @test dp0.first && dp0.handle == LK.XOS_INVALID_HANDLE_VALUE
     @test LK.xos_readdir(st, wr, dp0) === nothing
     @test !dp0.first
     # closedir: -1 for NULL, FindClose only for a real handle (:1493-1503)
@@ -1072,8 +1080,8 @@ end
     empty!(closed)
     @test LK.xos_closedir(w, dp0) == 0 && isempty(closed)
     dp1 = LK.XosDir()
-    dp1.handle = :h9
-    @test LK.xos_closedir(w, dp1) == 0 && closed == [:h9]
+    dp1.handle = _X_H9
+    @test LK.xos_closedir(w, dp1) == 0 && closed == [_X_H9]
 end
 
 @testset "uxnt.c:1532-1566 _xos_chdir, _xos_mkdir, _xos_rmdir: no \\\\?\\ prefix to SetCurrentDirectoryW, the CRT's errno for the other two" begin
@@ -1105,7 +1113,7 @@ end
     wbad = merge(w, _x_w(get_full_path_name=p -> nothing))
     @test LK._xos_chdir(st, wbad, _x_u8("C:/x")) == -1 && isempty(set)
     # mkdir: the mode is not used; the CRT's answer and errno (:1547-1555); rmdir the same (:1558-1566)
-    @test LK._xos_mkdir(st, w, _x_u8("C:/x"), 0o777) == -1
+    @test LK._xos_mkdir(st, w, _x_u8("C:/x"), Int(0o777)) == -1    # `int mode` (uxnt.c:1547)
     @test LK._xos_errno(st) == 17
     @test LK._xos_mkdir(st, w, _x_u8("C:/y"), 0) == -1
     @test LK._xos_rmdir(st, w, _x_u8("C:/x")) == 0
@@ -1221,35 +1229,37 @@ end
 @testset "ssl_applink.c:55-75 OPENSSL_Applink: looked up once, a failed lookup reported once, the found function chained" begin
     # UNVERIFIED on the kernel: gate decides (the C is compiled only under _MSC_VER)
     st = LK.ApplinkState()
-    @test !st.applink_done && st.f === nothing
+    @test !st.applink_done && st.f == C_NULL
     mods = Any[]
     procs = Any[]
     msgs = String[]
     modh = Ref{Any}(:ssl)
-    fn = Ref{Any}(() -> [:applink_table])
+    entry = Ptr{Cvoid}(UInt(0x51))                                  # the address GetProcAddress answers
+    fn = Ref(entry)
+    call = f -> (@assert(f == entry); [:applink_table])
     gmh = n -> (push!(mods, n); modh[])
     gpa = (m, n) -> (push!(procs, (m, n)); fn[])
     dbg = s -> push!(msgs, s)
-    @test LK.OPENSSL_Applink(st, gmh, gpa, dbg) == [:applink_table]   # `return f()` (:70-71)
+    @test LK.OPENSSL_Applink(st, gmh, gpa, call, dbg) == [:applink_table]   # `return f()` (:70-71)
     @test mods == ["ssl4pl"] && procs == [(:ssl, "OPENSSL_Applink")] && isempty(msgs)
     @test st.applink_done
-    @test LK.OPENSSL_Applink(st, gmh, gpa, dbg) == [:applink_table]
+    @test LK.OPENSSL_Applink(st, gmh, gpa, call, dbg) == [:applink_table]
     @test length(mods) == 1 && length(procs) == 1                  # `applink_done`: no second lookup (:62)
     # the module is not loaded: one report, NULL, and the failure is remembered
     st = LK.ApplinkState()
     empty!(mods)
     empty!(procs)
     modh[] = nothing
-    @test LK.OPENSSL_Applink(st, gmh, gpa, dbg) === nothing
+    @test LK.OPENSSL_Applink(st, gmh, gpa, call, dbg) === nothing
     @test msgs == ["Could not find OPENSSL_Applink() in ssl4pl.dll\n"]
     @test isempty(procs)                                           # GetProcAddress needs the module (`if ( mod )`)
-    @test LK.OPENSSL_Applink(st, gmh, gpa, dbg) === nothing
+    @test LK.OPENSSL_Applink(st, gmh, gpa, call, dbg) === nothing
     @test length(msgs) == 1 && length(mods) == 1
     # the module is there but has no OPENSSL_Applink: the same report
     st = LK.ApplinkState()
     empty!(msgs)
     modh[] = :ssl
-    fn[] = nothing
-    @test LK.OPENSSL_Applink(st, gmh, gpa, dbg) === nothing
+    fn[] = C_NULL
+    @test LK.OPENSSL_Applink(st, gmh, gpa, call, dbg) === nothing
     @test msgs == ["Could not find OPENSSL_Applink() in ssl4pl.dll\n"]
 end

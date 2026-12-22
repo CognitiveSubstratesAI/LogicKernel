@@ -21,9 +21,21 @@ function _cg_db()
     ld = LK.PL_local_data{_CG}(gd)
     st, _ = LK.load_file!(gd, ld, f)
     st === :ok || error("the consult failed")
+    # the load leaves erased clauses of the system's dynamic predicates: start from none
+    _cg_collect!(gd, ld)
     def =
         LK.isCurrentProcedure(sym_key(lk_sym(_CG, :cg_d)), 1, LK.MODULE_user(gd)).definition
     return gd, ld, def
+end
+
+"""
+Clause GC that leaves nothing erased: the generation is moved on first, because a clause erased in the current generation is
+not garbage (pl-proc.c ddi_is_garbage: `cl->generation.erased >= start`).
+"""
+function _cg_collect!(gd::LK.PL_global_data{T}, ld::LK.PL_local_data{T}) where {T}
+    @atomic gd._generation += 1
+    LK.pl_garbage_collect_clauses!(gd, ld) || error("clause GC failed")
+    return nothing
 end
 
 "Erase the first `n` clauses of `def` (they stay in the list, flagged)."
@@ -154,7 +166,13 @@ end
     gd, ld, def = _cg_db()
     _cg_erase!(gd, def, 1)
     gd.clauses_erased_size_last = 55                         # a stale value: the run replaces it
-    @test LK._statistics_erased(gd)[2] > 0
+    erased = LK._statistics_erased(gd)[2]
+    @test erased > 0
+    # erased in the current generation: the run keeps the clause (pl-proc.c ddi_is_garbage) and records its size
+    @test LK.pl_garbage_collect_clauses!(gd, ld)
+    @test gd.clauses_erased_size_last == LK._statistics_erased(gd)[2] == erased
+    gd.clauses_erased_size_last = 55
+    @atomic gd._generation += 1                                      # any later change of the database
     @test LK.pl_garbage_collect_clauses!(gd, ld)
     @test gd.clauses_erased_size_last == LK._statistics_erased(gd)[2] == 0   # everything was unlinked: nothing is pending
     # a collection that finds nothing dirty does not touch it

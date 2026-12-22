@@ -657,7 +657,7 @@ function get_variable_names(ci::compileInfo{T})::Int where {T}
             if kind(n) === SYM && kind(v) === VAR               # isAtom(*n) && isVarInfo(*v)
                 vd = get(ci.vardefs, var_key(v), nothing)
                 if vd !== nothing
-                    vd.name = Symbol(sym_text(n))
+                    vd.name = _sym_of_text(sym_text(n))
                     found += 1
                 end
             end
@@ -3696,6 +3696,13 @@ function compileClause(
         return nothing                                         # goto exit_fail
     end
     flags |= ci.flags                                          # CL_HEAD_TERMS, set on ci->clause
+    pm = gd.modules[proc.definition.module_]                   # Module m = proc->definition->module
+    clsize = 8 * (sizeofClause(length(ci.codes)) + SIZEOF_CREF_CLAUSE)    # bytes: 8 a position
+    if pm.code_limit != 0 && (clsize + pm.code_size) % UInt > pm.code_limit % UInt    # size_t
+        PL_error(ld, ERR_RESOURCE, mk_sym(T, :program_space))
+        return nothing                                         # goto exit_fail
+    end
+    pm.code_size += clsize                                     # ATOMIC_ADD(&m->code_size, clsize)
     return Clause{T}(
         def, gen_t(0), gen_t(0), clsize_t(ci.variables), clsize_t(nv), flags, ci.codes,
         ci.literals,
@@ -4424,12 +4431,14 @@ end
 # (pl-comp.c:8492 at the pin 18168e62; `PC`, `fop`, `ctx` as upstream's, `PC[1]` is the operand after the instruction)
 # DIVERGES: a position is a `Code` (1-based into the clause's code vector), so `ctx == PC[1]` reads `codes[pc + 1]`.
 "The first instruction at or after `PC` that is `fop` with first operand `ctx` (pl-comp.c)."
-function find_code1(PC::Code{T}, fop::code, ctx::code)::Code{T} where {T}
+function find_code1(
+    gd::PL_global_data{T}, PC::Code{T}, fop::code, ctx::code
+)::Code{T} where {T}
     while true
-        op = decode(PC)
+        op = fetchop(gd, PC)
         (fop == op && ctx == PC.codes[PC.pc + 1]) && return PC
         @assert op != I_EXIT
-        PC = stepPC(PC)
+        PC = stepPC(gd, PC)
     end
 end
 
@@ -4438,10 +4447,10 @@ end
 # DIVERGES: `base` is not read (upstream passes it to its debug message only), so it is not an argument; jump operands are
 # read as non-negative `Int`s, as the decompiler reads them (the kernel's jumps are forward).
 "The position of the `C_END` closing the if-then construct whose condition ends at `PC` (pl-comp.c)."
-function find_if_then_end(PC::Code{T})::Code{T} where {T}
+function find_if_then_end(gd::PL_global_data{T}, PC::Code{T})::Code{T} where {T}
     while true
-        op = decode(PC)
-        nextpc = stepPC(PC)
+        op = fetchop(gd, PC)
+        nextpc = stepPC(gd, PC)
         op == C_END && return PC
         @assert op != I_EXIT
         if op == C_OR
@@ -4453,8 +4462,8 @@ function find_if_then_end(PC::Code{T})::Code{T} where {T}
             elseloc = Code{T}(PC.codes, PC.literals, nextpc.pc + Int(PC.codes[PC.pc + 2]))
             PC = Code{T}(PC.codes, PC.literals, elseloc.pc + Int(PC.codes[elseloc.pc - 1]))
         elseif op == C_IFTHEN
-            cutloc = find_code1(nextpc, C_CUT, PC.codes[PC.pc + 1])
-            e = find_if_then_end(Code{T}(PC.codes, PC.literals, cutloc.pc + 2))  # returns the location of C_END
+            cutloc = find_code1(gd, nextpc, C_CUT, PC.codes[PC.pc + 1])
+            e = find_if_then_end(gd, Code{T}(PC.codes, PC.literals, cutloc.pc + 2))  # returns the location of C_END
             PC = Code{T}(PC.codes, PC.literals, e.pc + 1)
         else
             PC = nextpc
@@ -4476,8 +4485,9 @@ end
 function add_1_if_not_at_end(
     ld::PL_local_data{T}, PC::Code{T}, endpc::Int, tail::term_t
 )::Nothing where {T}
-    while PC.pc < endpc && (decode(PC) == C_VAR || decode(PC) == C_VAR_N)
-        PC = stepPC(PC)
+    gd = _query_gd(ld)
+    while PC.pc < endpc && (fetchop(gd, PC) == C_VAR || fetchop(gd, PC) == C_VAR_N)
+        PC = stepPC(gd, PC)
     end
     PC.pc != endpc && add_node(ld, tail, 1)
     return nothing
@@ -4514,7 +4524,8 @@ function pl_clause_term_position3_va(
     PC = Code(clause, 1)
     loc = 1 + pcoffset                                      # loc = &PC[pcoffset]
     endpc = code_size                                       # end = &PC[clause->code_size - 1]: forget the final I_EXIT
-    @assert decode(Code(clause, endpc)) in (I_EXIT, I_EXITFACT, I_EXITCATCH, I_EXITRESET)
+    @assert fetchop(gd, Code(clause, endpc)) in
+        (I_EXIT, I_EXITFACT, I_EXITCATCH, I_EXITRESET)
 
     pcoffset == code_size && return PL_unify_atom(ld, A3, mk_sym(T, :exit)) ? FTRUE : FFALSE
 
@@ -4522,8 +4533,8 @@ function pl_clause_term_position3_va(
 
     codes, literals = clause.codes, clause.literals
     while PC.pc < loc
-        op = decode(PC)
-        nextpc = stepPC(PC)
+        op = fetchop(gd, PC)
+        nextpc = stepPC(gd, PC)
 
         if op == I_ENTER || op == I_SSU_CHOICE || op == I_SSU_COMMIT
             if loc == nextpc.pc
@@ -4577,8 +4588,9 @@ function pl_clause_term_position3_va(
                     return FFALSE
                 end
             elseif op == C_IFTHEN                           # C_IFTHEN <var> <A> C_CUT <var> <B> C_END
-                cutloc = find_code1(nextpc, C_CUT, PC.codes[PC.pc + 1])
-                endloc = find_if_then_end(Code{T}(codes, literals, cutloc.pc + 2)).pc + 1
+                cutloc = find_code1(gd, nextpc, C_CUT, PC.codes[PC.pc + 1])
+                endloc =
+                    find_if_then_end(gd, Code{T}(codes, literals, cutloc.pc + 2)).pc + 1
                 PC = nextpc
                 if loc <= endloc
                     add_1_if_not_at_end(ld, Code{T}(codes, literals, endloc), endpc, tail)
@@ -4606,7 +4618,7 @@ function pl_clause_term_position3_va(
                 if loc <= endloc
                     add_1_if_not_at_end(ld, Code{T}(codes, literals, endloc), endpc, tail)
                     if loc <= elseloc.pc                    # a->b
-                        cutloc = find_code1(nextpc, cut, PC.codes[PC.pc + 1])
+                        cutloc = find_code1(gd, nextpc, cut, PC.codes[PC.pc + 1])
                         add_node(ld, tail, 1)
                         if loc <= cutloc.pc                 # a
                             add_node(ld, tail, 1)
@@ -4635,8 +4647,8 @@ function pl_clause_term_position3_va(
         elseif op == B_UNIFY_FIRSTVAR || op == B_UNIFY_VAR  # child frame ptr after B_UNIFY_EXIT; see also '$break_pc'/3
             while true
                 PC = nextpc
-                op = decode(PC)
-                nextpc = stepPC(PC)
+                op = fetchop(gd, PC)
+                nextpc = stepPC(gd, PC)
                 op == B_UNIFY_EXIT && break
             end
             if loc == nextpc.pc
@@ -4712,7 +4724,6 @@ end
 
 # PORT: pl-comp.c $vmi_property as pl_vmi_property2_va
 # (PRED_IMPL("$vmi_property", 2, vmi_property, 0), pl-comp.c:8096 at the pin 18168e62; the table's PRED_DEF flags 0, :9265)
-# DIVERGES: the kernel declares no `D_BREAK`, so `'$vmi_property'(d_break, _)` is an existence error here.
 "`'\$vmi_property'(+VMI, ?Property)` (pl-comp.c): `break(Bool)`, whether the instruction can hold a break-point, or `argv(List)`, the kinds of its operands."
 function pl_vmi_property2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -4761,20 +4772,26 @@ end
 # `functor_operand`'s packed word, an arithmetic function operand the index `functorArithFunction` reads. The kinds with no kernel
 # value to print (`CA1_FOREIGN`, `CA1_CLAUSEREF`, `CA1_WORD`, `CA1_TRIE_NODE`, and a `CA1_DATA` of the supervisors'
 # and the tries' instructions) take upstream's default arm: nothing is unified and `nothing` is returned (upstream prints a
-# message and returns NULL); a pointer is not a kernel value. The kernel has no `D_BREAK`, so the `break(Instr)` wrapper of upstream's
-# first arm is left out. The result is built with `PL_unify_functor` and the arguments' unification (upstream: `PL_unify_term`),
+# message and returns NULL); a pointer is not a kernel value.
+# The result is built with `PL_unify_functor` and the arguments' unification (upstream: `PL_unify_term`),
 # the functor name being the instruction's lower-cased, as in `lookup_vmi`. An operand index past its table is the default arm too.
 "The position after the instruction at `PC`, with term reference `t` unified with it as a term (`i_call(foo/1)`, `i_enter`), or `nothing` (pl-comp.c)."
 function unify_vmi(
     gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t, PC::Code{T},
     procs::Vector{Procedure{T}}
 )::Union{Nothing, Code{T}} where {T}
-    op = decode(PC)
+    if decode(PC) == D_BREAK                                # a break-point: break(Instruction)
+        t2 = PL_new_term_ref(ld)
+        PL_unify_functor(ld, t, mk_sym(T, :break), 1) || return nothing
+        _PL_get_arg(ld, 1, t, t2) || return nothing
+        t = t2
+    end
+    op = fetchop(gd, PC)                                    # decode(replacedBreak(bp)) at a break-point
     ci = codeTable(op)
     nm = mk_sym(T, Symbol(lowercase(String(ci.name))))
     if ci.arguments == 0
         PL_unify_atom(ld, t, nm) || return nothing
-        return stepPC(PC)
+        return stepPC(gd, PC)
     end
     lits = PC.literals
     nargs = count(!=(0x00), ci.argtype)
@@ -4842,7 +4859,7 @@ function unify_vmi(
         _PL_get_arg(ld, an, t, tmp)
         PL_unify(ld, tmp, av + an - 1) || return nothing
     end
-    return stepPC(PC)
+    return stepPC(gd, PC)
 end
 
 # PORT: pl-comp.c $fetch_vm as pl_fetch_vm4_va
@@ -4962,7 +4979,7 @@ end
 # collector (upstream: `freeClause`). The consult path (`loc`, since R1f) is upstream's for a FIRST
 # load (pl-srcfile.jl): the clause's file and line, its owner, `overruleImportedProcedure`,
 # `redefineProcedure`, the source file's current procedure. `PL_CREATE_INCREMENTAL` (TB6) makes a
-# new procedure incremental, `PL_CREATE_THREAD_LOCAL` is refused by name (owner TH1); the module's assert
+# new procedure incremental, `PL_CREATE_THREAD_LOCAL` thread-local (the clause goes to the calling thread's instance); the module's assert
 # hook (`O_PROLOG_HOOK`: `module_t` has no `hook`); system mode (no boot compilation); transactions (`assertDefinition!`'s, not ported
 # there). THE COMPILER'S WARNINGS (since R1g): asked for when loading (`owner`), and printed after
 # the clause is added — `compiler_warnings(Clause, Warnings)`, whose `Clause` is the clause
@@ -5011,8 +5028,8 @@ function assert_term!(
         if (flags & PL_CREATE_INCREMENTAL) != 0
             tbl_set_incremental_predicate(gd, proc.definition, true)
         end
-        if (flags & PL_CREATE_THREAD_LOCAL) != 0                # setAttrDefinition(..., P_THREAD_LOCAL, true)
-            throw(NotPortedError{T}(name, "assert_term: PL_CREATE_THREAD_LOCAL", "TH1"))
+        if (flags & PL_CREATE_THREAD_LOCAL) != 0
+            setAttrDefinition(ld, proc.definition, P_THREAD_LOCAL, true)
         end
     end
     if !is_acyclic_cells(ld, -(head + 1)) || !is_acyclic_cells(ld, -(body + 1))   # CYCLIC_HEAD, CYCLIC_BODY
@@ -5429,7 +5446,7 @@ function pl_xr_member2_va(
         end
         while pc <= last
             PC = Code(clause, pc)
-            op = decode(PC)
+            op = fetchop(gd, PC)
             info = codeTable(op)
             while an < 4 && info.argtype[an + 1] != 0       # while(ats[an])
                 k = info.argtype[an + 1]
@@ -5480,7 +5497,7 @@ function pl_xr_member2_va(
         pc = 1
         while pc <= last
             PC = Code(clause, pc)
-            op = decode(PC)
+            op = fetchop(gd, PC)
             info = codeTable(op)
             an = 0
             while an < 4 && info.argtype[an + 1] != 0
@@ -5504,7 +5521,7 @@ function pl_xr_member2_va(
         pc = 1
         while pc <= last
             PC = Code(clause, pc)
-            info = codeTable(decode(PC))
+            info = codeTable(fetchop(gd, PC))
             an = 0
             while an < 4 && info.argtype[an + 1] != 0
                 k = info.argtype[an + 1]
@@ -5524,7 +5541,7 @@ function pl_xr_member2_va(
             pc = 1
             while pc <= last
                 PC = Code(clause, pc)
-                info = codeTable(decode(PC))
+                info = codeTable(fetchop(gd, PC))
                 an = 0
                 while an < 4 && info.argtype[an + 1] != 0
                     k = info.argtype[an + 1]
@@ -5546,12 +5563,9 @@ function pl_xr_member2_va(
 end
 
 # ── break-points (pl-comp.c, the break table of the source level debugger) ───────────────────────
-# DIVERGES (the whole group, owner: the debugger step): the kernel declares no `D_BREAK` instruction, so a break-point is an entry
-# of the break table `gd.comp_breakpoints` ALONE: `setBreak` records the instruction it would have replaced and `clearBreak`
-# restores it (an identical word), but the clause's code is never changed and the run loop never stops at a break. The
-# Prolog-visible effects of `'$break_at'/3` and `'$current_break'/2` (the table, the `HAS_BREAKPOINTS` flag, the events) are
-# upstream's; `fetchop_unlocked`/`stepPC_unlocked` are `decode`/`stepPC` (no word is ever `D_BREAK`). An offset is 0-based, as
-# `'$break_pc'/3` hands it out; a position in the code vector is `offset + 1`.
+# `setBreak` writes `D_BREAK` over the instruction and records the replaced word in the break table `gd.comp_breakpoints` (upstream:
+# `breakTable`, keyed by the address `PC`); `clearBreak` puts it back. The readers of clause code go through `fetchop`. An offset is
+# 0-based, as `'$break_pc'/3` hands it out; a position in the code vector is `offset + 1`.
 
 # ORIGINAL: `lookupHTablePP(breakTable, PC)` on the vector table: the index of the break-point at `offset` of `clause`, or `nothing`.
 function _lookup_break(
@@ -5567,18 +5581,20 @@ end
 
 # PORT: pl-comp.c matching_unify_break
 # (pl-comp.c:8952 at the pin 18168e62)
-# DIVERGES: the offsets are Ints (0-based); `stepPC_unlocked` and `fetchop_unlocked` are `stepPC` and `decode` (see above).
+# DIVERGES: the database is an argument; the offsets are Ints (0-based).
 """
 The offset of the `B_UNIFY_EXIT` that ends the inlined unification starting at `offset` when `op` is `B_UNIFY_VAR` or
 `B_UNIFY_FIRSTVAR`, else 0 — a matching unify can never be at 0 (pl-comp.c `matching_unify_break`).
 """
-function matching_unify_break(clause::Clause{T}, offset::Integer, op::code)::Int where {T}
+function matching_unify_break(
+    gd::PL_global_data{T}, clause::Clause{T}, offset::Integer, op::code
+)::Int where {T}
     if op == B_UNIFY_VAR || op == B_UNIFY_FIRSTVAR
         PC = Code(clause, Int(offset) + 1)
         last = length(clause.codes)                     # clause->codes + clause->code_size
         while PC.pc <= last
-            decode(PC) == B_UNIFY_EXIT && return PC.pc - 1
-            PC = stepPC(PC)
+            fetchop_unlocked(gd, PC) == B_UNIFY_EXIT && return PC.pc - 1
+            PC = stepPC_unlocked(gd, PC)
         end
         @assert false                                   # assert(0)
     end
@@ -5619,8 +5635,8 @@ const BRK_EXISTS = 2
 
 # PORT: pl-comp.c setBreak
 # (pl-comp.c:8997 at the pin 18168e62; "must hold L_BREAK")
-# DIVERGES: the database and the local data are arguments; the table is `gd.comp_breakpoints`, "is a `D_BREAK` already" is "is in the
-# table", and the word is not replaced by `D_BREAK` (see above); `not_breakable` returns its false as `BRK_NOTSET`.
+# DIVERGES: the database and the local data are arguments; the table is the vector `gd.comp_breakpoints`; `not_breakable` returns
+# its false as `BRK_NOTSET`.
 """
 Set a break-point at `offset` of `clause`: `BRK_SET`, `BRK_EXISTS`, or `BRK_NOTSET` after the `permission_error` of an
 instruction that cannot hold one; a unification gets a second break-point at its `B_UNIFY_EXIT` (pl-comp.c `setBreak`).
@@ -5634,14 +5650,14 @@ function setBreak(
         op = clause.codes[offset + 1]                   # PC = clause->codes + offset; op = *PC
         dop = op                                        # dop = decode(op)
 
-        _lookup_break(gd, clause, offset) === nothing || return BRK_EXISTS   # if ( dop == D_BREAK )
+        dop == D_BREAK && return BRK_EXISTS
 
         if (codeTable(dop).flags & VIF_BREAK) != 0 || second_bp
             push!(gd.comp_breakpoints, break_point{T}(clause, offset, op))   # addNewHTablePP(breakTable, PC, bp)
-            # *PC = encode(D_BREAK);                    (no D_BREAK: see above)
+            clause.codes[offset + 1] = D_BREAK          # *PC = encode(D_BREAK)
             clause.flags |= HAS_BREAKPOINTS
 
-            next = matching_unify_break(clause, offset, dop)
+            next = matching_unify_break(gd, clause, offset, dop)
             if next != 0
                 offset = next
                 second_bp = true
@@ -5689,7 +5705,7 @@ function clearBreak(
         clause.codes[offset + 1] = bp.saved_instruction         # *PC = bp->saved_instruction
         deleteat!(gd.comp_breakpoints, i)                       # deleteHTablePP(breakTable, PC0)
 
-        next = matching_unify_break(clause, offset, clause.codes[offset + 1])   # decode(*PC)
+        next = matching_unify_break(gd, clause, offset, clause.codes[offset + 1])   # decode(*PC)
         if next != 0
             offset = next
             second_bp = true
@@ -5736,36 +5752,44 @@ end
 
 # PORT: pl-comp.c replacedBreakUnlocked
 # (pl-comp.c:9105 at the pin 18168e62)
-# DIVERGES: the database is an argument and `PC` a `Code`. No word of a clause is `D_BREAK`, so the instruction at `PC` is the one the
-# break replaced; the table is read for a break-point there all the same, and its saved instruction is returned. The `sysError`
-# of upstream (a `D_BREAK` without an entry) cannot happen.
+# DIVERGES: the database is an argument; `PC` is a code vector and a position, or a `Code`; the table is searched by the clause's code
+# vector and the offset (see `break_point`).
 "The instruction at `PC` before a break-point replaced it (pl-comp.c `replacedBreakUnlocked`)."
-function replacedBreakUnlocked(gd::PL_global_data{T}, PC::Code{T})::code where {T}
-    c = decode(PC)
-    for bp in gd.comp_breakpoints
-        if bp.clause.codes === PC.codes && bp.offset + 1 == PC.pc
-            return bp.saved_instruction
+function replacedBreakUnlocked(
+    gd::PL_global_data{T}, codes::Vector{code}, pc::Int
+)::code where {T}
+    c = codes[pc]                                       # c = decode(*PC)
+    if c == D_BREAK
+        for bp in gd.comp_breakpoints                   # bp = lookupHTablePP(breakTable, PC)
+            if bp.clause.codes === codes && bp.offset + 1 == pc
+                return bp.saved_instruction
+            end
         end
+        sysError("No saved instruction for break at $pc")
     end
     return c
 end
+replacedBreakUnlocked(gd::PL_global_data{T}, PC::Code{T}) where {T} =
+    replacedBreakUnlocked(gd, PC.codes, PC.pc)::code
 
 # PORT: pl-comp.c replacedBreak
 # (pl-comp.c:9125 at the pin 18168e62)
 # DIVERGES: the database is an argument.
 "`replacedBreakUnlocked` with `L_BREAK` held (pl-comp.c `replacedBreak`)."
-function replacedBreak(gd::PL_global_data{T}, PC::Code{T})::code where {T}
+function replacedBreak(gd::PL_global_data{T}, codes::Vector{code}, pc::Int)::code where {T}
     PL_LOCK(gd, L_BREAK)
     try
-        return replacedBreakUnlocked(gd, PC)
+        return replacedBreakUnlocked(gd, codes, pc)
     finally
         PL_UNLOCK(gd, L_BREAK)
     end
 end
+replacedBreak(gd::PL_global_data{T}, PC::Code{T}) where {T} =
+    replacedBreak(gd, PC.codes, PC.pc)::code
 
 # PORT: pl-comp.c $break_at as pl_break_at3_va
 # (PRED_IMPL("$break_at", 3, break_at, 0), pl-comp.c:9144 at the pin 18168e62; the table's PRED_DEF flags 0, :9280, under O_DEBUGGER)
-# DIVERGES: `L_BREAK` is taken with `try`/`finally`; the break-point is set in the table only (see the group note above).
+# DIVERGES: `L_BREAK` is taken with `try`/`finally`.
 "`'\$break_at'(+ClauseRef, +PC, +Bool)` (pl-comp.c): set or clear the break-point at offset `PC` of the clause; det."
 function pl_break_at3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -5870,14 +5894,14 @@ function pl_break_pc3_va(
     last = length(clause.codes)                             # end = clause->codes + clause->code_size
 
     while PC.pc <= last                                     # while( PC < end )
-        op = decode(PC)
-        nextpc = stepPC(PC)
+        op = fetchop(gd, PC)
+        nextpc = stepPC(gd, PC)
 
         if (codeTable(op).flags & VIF_BREAK) != 0
             if op == B_UNIFY_FIRSTVAR || op == B_UNIFY_VAR
                 while true                                  # do { ... } while(op != B_UNIFY_EXIT)
-                    op = decode(nextpc)
-                    nextpc = stepPC(nextpc)
+                    op = fetchop(gd, nextpc)
+                    nextpc = stepPC(gd, nextpc)
                     op == B_UNIFY_EXIT && break
                 end
             end
@@ -6075,8 +6099,8 @@ function pl_vm_assert3_va(
 
     m = gd.modules[def.module_]                                 # m = def->module
     size = sizeofClause(length(ci.codes))
-    clsize = size + SIZEOF_CREF_CLAUSE
-    if m.code_limit != 0 && clsize + m.code_size > m.code_limit
+    clsize = 8 * (size + SIZEOF_CREF_CLAUSE)                    # bytes: 8 a position
+    if m.code_limit != 0 && (clsize + m.code_size) % UInt > m.code_limit % UInt    # size_t
         PL_error(ld, ERR_RESOURCE, mk_sym(T, :program_space))
         return FFALSE
     end
@@ -6343,6 +6367,7 @@ function decompile_head!(
     ld::PL_local_data{T}, clause::Clause{T}, head::term_t, variables::term_t,
     bvar_access::Union{Nothing, BitVector}, bvar_args::term_t
 )::Bool where {T}
+    gd = _query_gd(ld)
     argp = 0
     argn = 0
     pushed = 0
@@ -6361,7 +6386,7 @@ function decompile_head!(
 
     PC = Code(clause, 1)
     while true
-        c = decode(PC)
+        c = fetchop(gd, PC)
         if pushed == 0 && bvar_access !== nothing && !write_bvar && argn < arity &&
             bvar_access[argn + 1] && c != I_NOP && c != I_CHP
             if c != H_VOID && c != H_VOID_N && c != I_ENTER && c != I_SSU_COMMIT &&
@@ -6377,7 +6402,7 @@ function decompile_head!(
             end
         end
         if c == I_NOP || c == I_CHP
-            PC = stepPC(PC)
+            PC = stepPC(gd, PC)
             continue
         elseif c == H_NIL
             PL_unify_nil(ld, argp) || return false
@@ -6408,7 +6433,7 @@ function decompile_head!(
                 end
                 argp, argn, write_bvar = _next_arg!(ld, argp, argn, pushed, write_bvar)
             end
-            PC = stepPC(PC)
+            PC = stepPC(gd, PC)
             continue
         elseif c == H_FUNCTOR || c == H_LIST
             f = c == H_LIST ? ld.functor_dot2 : functor_operand_word(PC.codes[PC.pc + 1])
@@ -6420,14 +6445,14 @@ function decompile_head!(
             @assert t2 == argp + 2
             argp = t2
             pushed += 1
-            PC = stepPC(PC)
+            PC = stepPC(gd, PC)
             continue
         elseif c == H_RFUNCTOR || c == H_RLIST
             f = c == H_RLIST ? ld.functor_dot2 : functor_operand_word(PC.codes[PC.pc + 1])
             a = _head_compound!(ld, argp, f)                    # PL_unify_compound(argp, f)
             a == 0 && return false
             _arg_ref_at!(ld, a, argp)                           # get_arg_ref(argp, argp)
-            PC = stepPC(PC)
+            PC = stepPC(gd, PC)
             continue
         elseif c == H_POP || c == B_POP
             PL_reset_term_refs(ld, argp)
@@ -6457,7 +6482,7 @@ function decompile_head!(
             )
         end
         argp, argn, write_bvar = _next_arg!(ld, argp, argn, pushed, write_bvar)
-        PC = stepPC(PC)
+        PC = stepPC(gd, PC)
     end
 end
 
@@ -6506,13 +6531,15 @@ The head arguments the clause's code READS (pl-comp.c): by `B_VAR<N>`, by an ope
 variable to read, by an inline unification of two variables. One that the head code does not
 leave a void holds a unification moved into the head. `nothing` when no argument is read.
 """
-function mark_bvar_access(clause::Clause{T})::Union{Nothing, BitVector} where {T}
+function mark_bvar_access(
+    gd::PL_global_data{T}, clause::Clause{T}
+)::Union{Nothing, BitVector} where {T}
     bits = falses(clause.predicate.arity)
     max = -1
     codes = clause.codes
     pc = 1
     while pc <= length(codes)
-        c = codes[pc]
+        c = fetchop(gd, codes, pc)
         info = codeTable(c)
         if c == B_VAR0 || c == A_VAR0
             max = add_bvar_access!(bits, 0, max)
@@ -6653,7 +6680,7 @@ end
 # under construction is a frame closed at its `B_POP`, with the `B_RFUNCTOR`/`B_RLIST` chain of its
 # last argument (as `decompile_head!`); returns nothing — there is no stack to overflow, so no
 # `*_OVERFLOW` and no retry loop (`decompileBody`'s). `end_` is an instruction, `code(typemax)` for
-# upstream's `(code)-1`; `until` is an index, 0 for NULL. NOT PORTED: `D_BREAK` (no debugger); the
+# upstream's `(code)-1`; `until` is an index, 0 for NULL. `case D_BREAK` is `fetchop`; the
 # arithmetic instructions are the cases of upstream's merged `case` labels (`A_INTEGER` with
 # `B_SMALLINT`: the operand is the raw integer, no tagged word; `A_DOUBLE`/`A_MPZ`/`A_MPQ` with
 # `B_FLOAT`/`B_MPZ`: the operand is a literal; `A_INTEGERW` is never emitted).
@@ -6671,10 +6698,11 @@ function decompileBodyNoShift!(
     pushed = 0                                                  # Subclauses pushed on the stack
     nested = 0                                                  # Nesting level
     ld = di.ld
+    gd = _query_gd(ld)
     codes = di.clause.codes
     lits = di.clause.literals
     while di.pc != until
-        op = codes[di.pc]
+        op = fetchop(gd, codes, di.pc)
         di.pc += 1
         if op == end_
             di.pc -= 1
@@ -6942,7 +6970,7 @@ function decompileBodyNoShift!(
             di.pc += 2                                          # skip the two arguments
             decompileBodyNoShift!(di, C_DETTRUE, 0)             # A
             while true                                          # Skip to after C_DETFALSE
-                op = codes[di.pc]
+                op = fetchop(gd, codes, di.pc)
                 di.pc += 1 + codeTable(op).arguments            # stepPC(PC)
                 op == C_DETFALSE && break
             end
@@ -7093,16 +7121,20 @@ function decompile!(
         bindings != 0 &&
             (decompile_bindings!(ld, clause, bindings, variables) || return false)
         bvar_access =
-            (clause.flags & CL_HEAD_TERMS) != 0 ? mark_bvar_access(clause) : nothing
+            if (clause.flags & CL_HEAD_TERMS) != 0
+                mark_bvar_access(_query_gd(ld), clause)
+            else
+                nothing
+            end
         if bvar_access !== nothing                              # (a rule: a fact moves nothing)
             bvar_args = PL_new_term_refs(ld, findlast(bvar_access)::Int)   # max+1
             decompile_head!(ld, clause, head, variables, bvar_access, bvar_args) ||
                 return false
-            pc = _body_start(clause)
+            pc = _body_start(_query_gd(ld), clause)
             b = PL_copy_term_ref(ld, body)
             pc = _decompile_context!(ld, clause, b, pc)
             pc == 0 && return false
-            if clause.codes[pc] == I_EXIT
+            if fetchop(_query_gd(ld), clause.codes, pc) == I_EXIT
                 return moved_unifications!(ld, b, variables, bvar_access, bvar_args, false)
             end
             moved_unifications!(ld, b, variables, bvar_access, bvar_args, true) ||
@@ -7115,11 +7147,11 @@ function decompile!(
             return decompile_head!(ld, clause, head, variables)
         end
         decompile_head!(ld, clause, head, variables) || return false
-        pc = _body_start(clause)
+        pc = _body_start(_query_gd(ld), clause)
         body = PL_copy_term_ref(ld, body)
         pc = _decompile_context!(ld, clause, body, pc)
         pc == 0 && return false
-        if clause.codes[pc] == I_EXIT
+        if fetchop(_query_gd(ld), clause.codes, pc) == I_EXIT
             return PL_unify_atom(ld, body, mk_sym(T, Symbol("true")))
         end
         di = decompileInfo{T}(ld, clause, pc, variables)
@@ -7147,7 +7179,7 @@ does not unify (pl-comp.c `decompile`).
 function _decompile_context!(
     ld::PL_local_data{T}, clause::Clause{T}, body::term_t, pc::Int
 )::Int where {T}
-    clause.codes[pc] == I_CONTEXT || return pc
+    fetchop(_query_gd(ld), clause.codes, pc) == I_CONTEXT || return pc
     context = (ld.GD::PL_global_data{T}).modules[Int(clause.codes[pc + 1])]
     a = PL_new_term_ref(ld)
     PL_unify_functor(ld, body, mk_sym(T, :(:)), 2) || return 0
@@ -7179,21 +7211,21 @@ The `C_DET` that starts the guarded area whose `C_DETTRUE` or `C_DETFALSE` is at
 for a `C_DETTRUE` it is the one with only `C_JMP` and variable balancing between that and its
 `C_DETFALSE`.
 """
-function start_of_cdet(cl::Clause{T}, pc_error::Int)::Int where {T}
+function start_of_cdet(gd::PL_global_data{T}, cl::Clause{T}, pc_error::Int)::Int where {T}
     codes = cl.codes
     pc = 1
     while pc <= length(codes)
-        c = codes[pc]
+        c = fetchop(gd, codes, pc)
         if c == C_DET
             pcfalse = pc + Int(codes[pc + 2]) + 3
-            @assert codes[pcfalse] == C_DETFALSE
+            @assert fetchop(gd, codes, pcfalse) == C_DETFALSE
             pc_error == pcfalse && return pc
 
-            if codes[pc_error] == C_DETTRUE
+            if fetchop(gd, codes, pc_error) == C_DETTRUE
                 pc2 = pc_error
                 found = true
                 while pc2 < pcfalse
-                    c2 = codes[pc2]
+                    c2 = fetchop(gd, codes, pc2)
                     if !(c2 == C_DETTRUE || c2 == C_JMP || c2 == C_VAR_N || c2 == C_VAR)
                         found = false                           # goto continue_outer
                         break
@@ -7223,7 +7255,7 @@ function det_goal_error(
     ld::PL_local_data{T}, fr::Int, pc_error::Int, found::Symbol
 )::Bool where {T}
     cl = (ld.frames[fr].clause::ClauseRef{T}).clause::Clause{T}
-    pc_det = start_of_cdet(cl, pc_error)
+    pc_det = start_of_cdet(_query_gd(ld), cl, pc_error)
     a = determinism_error_flag(ld)                  # PL_current_prolog_flag(ATOM_determinism_error, PL_ATOM, &a)
     a === :silent && return true
 
@@ -7266,12 +7298,12 @@ end
 # ORIGINAL: upstream's `di->pc` where `decompile_head` leaves it, after the head's last instruction:
 # `I_ENTER`, or since SSU1 an SSU clause's `I_SSU_COMMIT`/`I_SSU_CHOICE` (pl-comp.c:6157-6158).
 "Where a rule's body code starts: after its `I_ENTER`, `I_SSU_COMMIT` or `I_SSU_CHOICE` (upstream's `di->pc` after `decompile_head`)."
-function _body_start(clause::Clause{T})::Int where {T}
+function _body_start(gd::PL_global_data{T}, clause::Clause{T})::Int where {T}
     PC = Code(clause, 1)
-    c = decode(PC)
+    c = fetchop(gd, PC)
     while c != I_ENTER && c != I_SSU_COMMIT && c != I_SSU_CHOICE
-        PC = stepPC(PC)
-        c = decode(PC)
+        PC = stepPC(gd, PC)
+        c = fetchop(gd, PC)
     end
     return PC.pc + 1
 end
@@ -7345,6 +7377,41 @@ decode(PC::Code)::code = PC.codes[PC.pc]
 "The position of the instruction after the one at `PC` (pl-comp.h)."
 stepPC(PC::Code{T}) where {T} =
     Code{T}(PC.codes, PC.literals, PC.pc + 1 + codeTable(decode(PC)).arguments)::Code{T}
+# With the database: upstream's `stepPC`, which reads through a break-point. The form above is for code no break-point can be in
+# (code under construction, a supervisor).
+stepPC(gd::PL_global_data{T}, PC::Code{T}) where {T} =
+    Code{T}(
+        PC.codes, PC.literals, PC.pc + 1 + codeTable(fetchop(gd, PC)).arguments
+    )::Code{T}
+
+# PORT: pl-comp.h fetchop
+# DIVERGES: the database is an argument; the position is a code vector and an index, or a `Code`.
+"The instruction at `PC`, seen through a break-point (pl-comp.h `fetchop`)."
+@inline function fetchop(
+    gd::PL_global_data{T}, codes::Vector{code}, pc::Int
+)::code where {T}
+    op = codes[pc]                                              # op = decode(*PC)
+    op == D_BREAK && (op = replacedBreak(gd, codes, pc))        # unlikely
+    return op
+end
+@inline fetchop(gd::PL_global_data{T}, PC::Code{T}) where {T} =
+    fetchop(gd, PC.codes, PC.pc)::code
+
+# PORT: pl-comp.h fetchop_unlocked
+# DIVERGES: as `fetchop`.
+"`fetchop` for a caller that holds `L_BREAK` (pl-comp.h `fetchop_unlocked`)."
+@inline function fetchop_unlocked(gd::PL_global_data{T}, PC::Code{T})::code where {T}
+    op = decode(PC)
+    op == D_BREAK && (op = replacedBreakUnlocked(gd, PC))       # unlikely
+    return op
+end
+
+# PORT: pl-comp.h stepPC_unlocked
+"`stepPC` for a caller that holds `L_BREAK` (pl-comp.h `stepPC_unlocked`)."
+stepPC_unlocked(gd::PL_global_data{T}, PC::Code{T}) where {T} =
+    Code{T}(
+        PC.codes, PC.literals, PC.pc + 1 + codeTable(fetchop_unlocked(gd, PC)).arguments
+    )::Code{T}
 
 # PORT: pl-comp.c clauseBodyContext
 # (pl-comp.c:5634 at the pin 18168e629eab)
@@ -7354,16 +7421,16 @@ stepPC(PC::Code{T}) where {T} =
 The module in which the body of `clause` runs, as an index in `gd.modules` (pl-comp.c): the operand of its
 first `I_CONTEXT` when the clause carries `CL_BODY_CONTEXT`, else its predicate's module.
 """
-function clauseBodyContext(clause::Clause{T})::Int where {T}
+function clauseBodyContext(gd::PL_global_data{T}, clause::Clause{T})::Int where {T}
     if (clause.flags & CL_BODY_CONTEXT) != 0                # ison(cl, CL_BODY_CONTEXT)
         PC = Code(clause, 1)                                # Code PC = cl->codes
         while true                                          # for(;; PC = stepPC(PC))
-            op = decode(PC)                                 # fetchop(PC)
+            op = fetchop(gd, PC)                                 # fetchop(PC)
             op == I_CONTEXT && return Int(PC.codes[PC.pc + 1])  # code2ptr(Module, PC[1])
             if op == I_EXIT || op == I_EXITFACT
                 error("clauseBodyContext: CL_BODY_CONTEXT clause without I_CONTEXT")  # assert(0)
             end
-            PC = stepPC(PC)
+            PC = stepPC(gd, PC)
         end
     end
     return Int(clause.predicate.module_)                    # cl->predicate->module
@@ -7374,12 +7441,14 @@ end
 # DIVERGES: `nothing` is upstream's NULL; the range test `pc >= clause->codes && pc < end` is "`pc` lies in this clause's code vector, at
 # an index in `1:length(codes)`" (positions are `Code`: a vector and an index, 1-based; `code_size` is `length(clause.codes)`).
 "The instruction before the one at `pc` in the code of `clause`, or `nothing` when `pc` is not in it (pl-comp.c)."
-function prevPC(clause::Clause{T}, pc::Code{T})::Union{Nothing, Code{T}} where {T}
+function prevPC(
+    gd::PL_global_data{T}, clause::Clause{T}, pc::Code{T}
+)::Union{Nothing, Code{T}} where {T}
     last = length(clause.codes)                         # end = &clause->codes[clause->code_size]
     if pc.codes === clause.codes && 1 <= pc.pc <= last
         p = Code(clause, 1)                             # p = clause->codes
         while p.pc <= last                              # p < end
-            n = stepPC(p)
+            n = stepPC(gd, p)
             n.pc == pc.pc && return p                   # n == pc
             p = n
         end
@@ -7413,7 +7482,7 @@ function forAtomsInCodes(
     ep = PC.pc + size                                           # ep = PC + size
 
     while PC.pc < ep
-        c = decode(PC)
+        c = fetchop(gd, PC)
 
         if c == H_ATOM || c == B_ATOM
             w = atom_operand_word(PC.codes[PC.pc + 1])          # w = PC[1]; isAtom(w)
@@ -7431,7 +7500,7 @@ function forAtomsInCodes(
             func(word(PC.codes[PC.pc + 2])) || return false     # PC[1] is the else offset
         end
 
-        PC = stepPC(PC)
+        PC = stepPC(gd, PC)
     end
 
     return true
@@ -7471,15 +7540,17 @@ end
 
 # PORT: pl-comp.c vm_list
 # (pl-comp.c:7851-7876 at the pin 18168e629eab)
-# DIVERGES: the stream is an argument (`io`), where upstream's `Sdprintf` writes to `Serror`; `end_` `nothing` is
+# DIVERGES: the database is an argument; so is the stream (`io`), where upstream's `Sdprintf` writes to `Serror`; `end_` `nothing` is
 # upstream's NULL end (list up to the first exit instruction); the offset is `PC.pc - start.pc`, positions being
 # 1-based indexes; the name is the table's, lower case, as pl-codetable.c spells it. `portable_vmi` does not update
 # the listing (pl-comp.jl `is_portable_smallint`, probed in swipl 10.1.16).
 "Print the instructions from `start` to `end_` (or to the first exit when `nothing`) to `io`, one per line (pl-comp.c)."
-function vm_list(io::IO, start::Code{T}, end_::Union{Nothing, Code{T}})::Nothing where {T}
+function vm_list(
+    gd::PL_global_data{T}, io::IO, start::Code{T}, end_::Union{Nothing, Code{T}}
+)::Nothing where {T}
     PC = start
     while end_ === nothing || PC.pc < end_.pc           # for(PC=start; !end || PC < end; PC=stepPC(PC))
-        op = decode(PC)                                 # code op = fetchop(PC)
+        op = fetchop(gd, PC)                            # code op = fetchop(PC)
         ci = codeTable(op)
         print(io, rpad(string(PC.pc - start.pc), 3), " ", lowercase(String(ci.name)), "\n")
         if end_ === nothing
@@ -7489,21 +7560,24 @@ function vm_list(io::IO, start::Code{T}, end_::Union{Nothing, Code{T}})::Nothing
                 return nothing
             end
         end
-        PC = stepPC(PC)
+        PC = stepPC(gd, PC)
     end
     return nothing
 end
 
 # PORT: pl-comp.c skipArgs
-# DIVERGES: returns `(position, in_hvoid)` where upstream updates `*in_hvoid` through a pointer.
+# DIVERGES: returns `(position, in_hvoid)` where upstream updates `*in_hvoid` through a pointer; the database is an argument.
+# Upstream's `case D_BREAK: c = decode(replacedBreak(PC)); goto again` is `fetchop`, here and in `argKey` and `arg1Key`.
 """
-    skipArgs(PC, skip, in_hvoid) -> (Code, in_hvoid)
+    skipArgs(gd, PC, skip, in_hvoid) -> (Code, in_hvoid)
 
 Skip `skip` arguments of head code from `PC` (pl-comp.c). Skipping into the middle of an
 `H_VOID_N` returns the `H_VOID_N` with `in_hvoid` the voids still to skip, so the next call can
 continue in small steps.
 """
-function skipArgs(PC::Code{T}, skip::Int, in_hvoid::Int)::Tuple{Code{T}, Int} where {T}
+function skipArgs(
+    gd::PL_global_data{T}, PC::Code{T}, skip::Int, in_hvoid::Int
+)::Tuple{Code{T}, Int} where {T}
     nested = 0
     if in_hvoid != 0
         @assert decode(PC) == H_VOID_N
@@ -7513,14 +7587,14 @@ function skipArgs(PC::Code{T}, skip::Int, in_hvoid::Int)::Tuple{Code{T}, Int} wh
         else
             in_hvoid -= skip
             if in_hvoid == 0
-                return (stepPC(PC), in_hvoid)
+                return (stepPC(gd, PC), in_hvoid)
             end
             return (PC, in_hvoid)
         end
     end
     while true
-        c = decode(PC)
-        nextPC = stepPC(PC)
+        c = fetchop(gd, PC)                       # case D_BREAK: replacedBreak(PC)
+        nextPC = stepPC(gd, PC)
         if c == H_FUNCTOR || c == H_LIST                        # B_FUNCTOR, B_LIST
             nested += 1
         elseif c == H_RFUNCTOR || c == H_RLIST                  # B_RFUNCTOR, B_RLIST
@@ -7599,17 +7673,17 @@ end
 # (`_value_index_key`, the role `murmur_key`/`bignum_index` play) — so a grounded value without a key is
 # not indexable. `$expr/n` (literal 0, Q2, src/pl-ressymbol.jl) is a wildcard.
 """
-    argKey(PC, skip) -> word
+    argKey(gd, PC, skip) -> word
 
 The index key of the head argument at `PC` after skipping `skip` arguments; 0 when it cannot be
 indexed (pl-comp.c). Upstream keeps it consistent with `indexOfWord`.
 """
-function argKey(PC::Code{T}, skip::Int)::word where {T}
+function argKey(gd::PL_global_data{T}, PC::Code{T}, skip::Int)::word where {T}
     if skip > 0
-        PC, _ = skipArgs(PC, skip, 0)
+        PC, _ = skipArgs(gd, PC, skip, 0)
     end
     while true
-        c = decode(PC)
+        c = fetchop(gd, PC)                       # case D_BREAK: replacedBreak(PC-1)
         PC = Code{T}(PC.codes, PC.literals, PC.pc + 1)          # PC++
         if c == H_FUNCTOR || c == H_RFUNCTOR
             op = PC.codes[PC.pc]                                # code2functor(*PC)
@@ -7649,14 +7723,14 @@ end
 # functor: not found. `H_MPQ` is not found, as `H_MPZ` is (upstream defect, fixed in 97370c0e: the
 # switch lacked `H_MPQ`, which fell to `assert(0)`; docs/upstream_reports.md #4).
 """
-    arg1Key(PC) -> (found, key)
+    arg1Key(gd, PC) -> (found, key)
 
 The key of the head argument at `PC`, precisely, or not found (pl-comp.c): `argKey` for the first
 argument only and without imprecise keys, for `listSupervisor`.
 """
-function arg1Key(PC::Code{T})::Tuple{Bool, word} where {T}
+function arg1Key(gd::PL_global_data{T}, PC::Code{T})::Tuple{Bool, word} where {T}
     while true
-        c = decode(PC)
+        c = fetchop(gd, PC)                       # case D_BREAK: replacedBreak(PC-1)
         PC = Code{T}(PC.codes, PC.literals, PC.pc + 1)          # *PC++
         if c == H_FUNCTOR || c == H_RFUNCTOR
             op = PC.codes[PC.pc]                                # code2functor(*PC)
@@ -8081,7 +8155,7 @@ end
 # (pl-comp.c:8621 at the pin 18168e62)
 # DIVERGES: the database `gd` is an argument and the offset is an `Integer`; the culprit `break(ClauseRef, Offset)` is built
 # by `PL_unify_functor` and two argument unifications (upstream: `PL_unify_term` with `PL_FUNCTOR`, `PL_TERM`, `PL_INT`). The
-# caller of upstream's is `setBreak` (below): the kernel declares no break instruction, so the break table alone records the break.
+# caller of upstream's is `setBreak` (below).
 "Raise `permission_error(Op, break, break(Clause, Offset))`; always false (pl-comp.c `not_breakable`)."
 function not_breakable(
     gd::PL_global_data{T}, ld::PL_local_data{T}, op::T, clause::Clause{T}, offset::Integer

@@ -168,7 +168,7 @@ end
 
     # a stopped status (0x7f in the low bits) is neither exited nor signalled: -1 and no kill
     code, _, renames, kills, _ = _p8_run(
-        ["wrap-gcc", "_pgo", "gcc", "-o", "a_pgo.o"], 0x137f
+        ["wrap-gcc", "_pgo", "gcc", "-o", "a_pgo.o"], Int(0x137f)
     )
     @test code == -1 && isempty(kills) && isempty(renames)
 

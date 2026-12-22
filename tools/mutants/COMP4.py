@@ -12,7 +12,7 @@
 # other test that was grepped for the new names (`$break_at`, `$current_break`, `$vm_assert`, setBreak, clearBreak, HAS_BREAKPOINTS,
 # `PL_predicates_from_comp`) is one of these four; the tests that name `assertDefinition!`,
 # `retractClauseDefinition!`, `clause_property`, vm_list reach the OLD code those two functions are, not a line a row below mutates.
-# EQUIVALENT rows (declared, each with its reason): COMP4-CB4, COMP4-CB5, COMP4-P4, COMP4-R2.
+# EQUIVALENT rows (declared, each with its reason): COMP4-CB4, COMP4-P4.
 # NOT LISTED (each with its reason; each is a GAP of the tests or a risk of a loop that never ends, for the test step to close, not a row to ship red):
 #   * `callEventHook(... PLEV_RETRACTNOBREAK ...)` in `clearBreakPointsClause` and its `delayEvents`/`sendDelayedEvents`: c06 has
 #     no listener (the event is swipl row b16 only; the call is not wired into `retract/1`).
@@ -39,8 +39,8 @@ MUTANTS = [
          new="        bp.clause === clause && return i\n"),
     # ── setBreak ──
     dict(id="COMP4-S1 setBreak answers BRK_SET for a break-point there already (KILL break c02, c03)", file=C,
-         old="        _lookup_break(gd, clause, offset) === nothing || return BRK_EXISTS",
-         new="        _lookup_break(gd, clause, offset) === nothing || return BRK_SET"),
+         old="        dop == D_BREAK && return BRK_EXISTS\n",
+         new="        dop == D_BREAK && return BRK_SET\n"),
     dict(id="COMP4-S2 setBreak refuses the second break (B_UNIFY_EXIT is not breakable by itself) (KILL break c03)", file=C,
          old="        if (codeTable(dop).flags & VIF_BREAK) != 0 || second_bp\n",
          new="        if (codeTable(dop).flags & VIF_BREAK) != 0\n"),
@@ -48,7 +48,7 @@ MUTANTS = [
          old="            clause.flags |= HAS_BREAKPOINTS\n",
          new="            nothing\n"),
     dict(id="COMP4-S4 setBreak finds no matching unify end (KILL break c03: two entries)", file=C,
-         old="            next = matching_unify_break(clause, offset, dop)\n",
+         old="            next = matching_unify_break(gd, clause, offset, dop)\n",
          new="            next = 0\n"),
     dict(id="COMP4-S5 setBreak's second iteration is no longer the second (KILL break c03)", file=C,
          old="                second_bp = true\n                continue                                # goto set_second\n",
@@ -70,8 +70,8 @@ MUTANTS = [
          old="    if op == B_UNIFY_VAR || op == B_UNIFY_FIRSTVAR\n",
          new="    if op == B_UNIFY_VAR\n"),
     dict(id="COMP4-MU2 matching_unify_break answers the position, not the offset (KILL break c03)", file=C,
-         old="            decode(PC) == B_UNIFY_EXIT && return PC.pc - 1\n",
-         new="            decode(PC) == B_UNIFY_EXIT && return PC.pc\n"),
+         old="            fetchop_unlocked(gd, PC) == B_UNIFY_EXIT && return PC.pc - 1\n",
+         new="            fetchop_unlocked(gd, PC) == B_UNIFY_EXIT && return PC.pc\n"),
     dict(id="COMP4-MU3 matching_unify_break matches B_UNIFY_EXIT itself (KILL break c03)", file=C,
          old="    if op == B_UNIFY_VAR || op == B_UNIFY_FIRSTVAR\n",
          new="    if op == B_UNIFY_VAR || op == B_UNIFY_FIRSTVAR || op == B_UNIFY_EXIT\n"),
@@ -93,19 +93,16 @@ MUTANTS = [
          old="        deleteat!(gd.comp_breakpoints, i)",
          new="        nothing"),
     dict(id="COMP4-CB3 clearBreak looks for the matching unify of the wrong instruction (KILL break c03: clearing 1 clears both)", file=C,
-         old="next = matching_unify_break(clause, offset, clause.codes[offset + 1])",
-         new="next = matching_unify_break(clause, offset, I_ENTER)"),
+         old="next = matching_unify_break(gd, clause, offset, clause.codes[offset + 1])",
+         new="next = matching_unify_break(gd, clause, offset, I_ENTER)"),
     dict(id="COMP4-CB4 clearBreak reads the matching unify from the saved instruction (EQUIVALENT)", file=C,
-         old="next = matching_unify_break(clause, offset, clause.codes[offset + 1])",
-         new="next = matching_unify_break(clause, offset, bp.saved_instruction)",
-         equivalent="src/pl-comp.jl clearBreak: the line before writes `clause.codes[offset + 1] = bp.saved_instruction`, and the table is "
-                    "the only change a break makes (the group's DIVERGES note: no D_BREAK), so the word at the offset IS the saved one"),
-    dict(id="COMP4-CB5 clearBreak does not put the instruction back (EQUIVALENT)", file=C,
+         old="next = matching_unify_break(gd, clause, offset, clause.codes[offset + 1])",
+         new="next = matching_unify_break(gd, clause, offset, bp.saved_instruction)",
+         equivalent="src/pl-comp.jl clearBreak: the line before writes `clause.codes[offset + 1] = bp.saved_instruction`, so the word "
+                    "read at the offset IS the saved one"),
+    dict(id="COMP4-CB5 clearBreak does not put the instruction back (KILL break c02, c03)", file=C,
          old="        clause.codes[offset + 1] = bp.saved_instruction         # *PC = bp->saved_instruction\n",
-         new="        nothing\n",
-         equivalent="src/pl-comp.jl setBreak does not replace the word by D_BREAK (the group's DIVERGES note), so the word at the offset "
-                    "is the saved one before and after; the write is an identity (pinned `cl.codes == codes0` in c02/c03, which holds "
-                    "with and without it)"),
+         new="        nothing\n"),
     dict(id="COMP4-CB6 clearBreak raises a domain error for the missing break (KILL break c02, c03, c04)", file=C,
          old="return PL_error(ld, ERR_EXISTENCE, mk_sym(T, :break), brk)",
          new="return PL_error(ld, ERR_DOMAIN, mk_sym(T, :break), brk)"),
@@ -144,18 +141,16 @@ MUTANTS = [
          new="    return 1\nend\n\n# PORT: pl-comp.c replacedBreakUnlocked"),
     # ── replacedBreakUnlocked, replacedBreak ──
     dict(id="COMP4-R1 replacedBreakUnlocked compares the offset, not the position (KILL break c07)", file=C,
-         old="bp.offset + 1 == PC.pc",
-         new="bp.offset == PC.pc"),
-    dict(id="COMP4-R2 replacedBreakUnlocked answers the instruction at the position, not the saved one (EQUIVALENT)", file=C,
-         old="            return bp.saved_instruction\n        end\n    end\n    return c",
-         new="            return c\n        end\n    end\n    return c",
-         equivalent="src/pl-comp.jl replacedBreakUnlocked: setBreak never changes the word (the group's DIVERGES note), so the instruction "
-                    "at the position `c` IS `bp.saved_instruction`"),
+         old="bp.offset + 1 == pc\n",
+         new="bp.offset == pc\n"),
+    dict(id="COMP4-R2 replacedBreakUnlocked answers the word at the position, not the saved one (KILL break: fetchop row)", file=C,
+         old="                return bp.saved_instruction\n",
+         new="                return c\n"),
     dict(id="COMP4-R3 replacedBreakUnlocked answers I_ENTER for a position with no break-point (KILL break c07)", file=C,
-         old="        end\n    end\n    return c\nend\n",
-         new="        end\n    end\n    return I_ENTER\nend\n"),
+         old="for break at $pc\")\n    end\n    return c\nend\n",
+         new="for break at $pc\")\n    end\n    return I_ENTER\nend\n"),
     dict(id="COMP4-R4 replacedBreak answers I_ENTER (KILL break c07)", file=C,
-         old="        return replacedBreakUnlocked(gd, PC)\n",
+         old="        return replacedBreakUnlocked(gd, codes, pc)\n",
          new="        return I_ENTER\n"),
     # ── $break_at/3 ──
     dict(id="COMP4-K1 `$break_at` accepts an offset equal to the code size (KILL break c04: domain_error(program_counter))", file=C,

@@ -1,14 +1,7 @@
-# ORIGINAL: a differential of pl-stream.c S__wait's observable behaviour (the timeout of a stream) against swipl at the pin, with the kernel's known difference pinned; upstream's suites have no unit for it
-# test/core_lang/test_evid5.jl — EVID5 (audit D-1443 (c)): pl-stream.c S__wait is the one (c) candidate whose behaviour the kernel does NOT
-# reproduce: S__wait is still without code (checked at cdef44bd6; the `timeout` field and `Sfileno`
-# exist), and `set_stream(S, timeout(T))` for a finite T is refused with
-# `permission_error(timeout, stream, S)` (src/os/pl-file.jl, the `timeout` arm of set_stream; src/os/pl-stream.jl `S__fillbuf`'s DIVERGES).
-# Class (iv), BLOCKED on a prerequisite still without code (evidence/EVID5/handoff.md): this file does not claim S__wait covered. It
-#   - runs the rows both sides answer alike (t0, t1, t2, t7: the construct the kernel has for the `infinite` timeout),
-#   - PINS, for the four rows where the kernel differs (t3-t6), the exact answer the kernel gives today, with swipl's answer in the
-#     .out and in a comment (a test that knowingly differs from swipl pins both answers), and
-#   - pins the prerequisite: there is no `S__wait`. A step that writes it fails the tripwire, and flips the four pins to swipl's
-#     lines.
+# ORIGINAL: a differential of pl-stream.c S__wait's observable behaviour (the timeout of a stream) against swipl at the pin, upstream's suites have no unit for it
+# test/core_lang/test_evid5.jl — EVID5 (audit D-1443 (c)): pl-stream.c S__wait is written (src/os/pl-stream.jl), so
+# `set_stream(S, timeout(T))` for a finite T is accepted as swipl accepts it. This file runs every row (t0-t7) against swipl's answer and
+# checks that S__wait exists and the value of the flag its failure sets.
 # test_evid5.pl holds the rows, each a predicate `tN(R)`; test_evid5.out is the pin's own swipl (10.1.20, 18168e62) answers; when `swipl` is
 # on PATH the .out is checked against a live run as well, so it cannot go stale.
 # UNTESTED on the kernel: written without a compile, the gate decides
@@ -148,14 +141,7 @@ function e5_swipl_lines(path::String, names::Vector{String})::Vector{String}
     return String.(split(chomp(out), '\n'; keepempty=false))
 end
 
-# the line of row `n` whose answer is `error(permission_error(timeout, stream))`: what the kernel answers today where swipl succeeds
-# (pl-file.c:2380-2382 is the C line this error is, taken when Sset_timeout(s, tmo) != 0; swipl never takes it: Sset_timeout sets the field)
-_e5_perm(n::Int) =
-    "t$n c" * _e5codes("t$n") * "/1(c" * _e5codes("error") * "/1(c" *
-    _e5codes("permission_error") * "/2(a" *
-    _e5codes("timeout") * ",a" * _e5codes("stream") * ")))"
-
-@testset "EVID5: S__wait, the rows both sides answer alike and the kernel's pinned difference" begin
+@testset "EVID5: S__wait, the rows both sides answer alike" begin
     names = _e5_names()
     expected = String.(readlines(_E5_OUT))
     # not a vacuous agreement: the .out has a line per row, and swipl's own answers are in it
@@ -166,7 +152,7 @@ _e5_perm(n::Int) =
     @test occursin(_e5codes("infinite"), line("t0"))                     # a stream has no timeout: `infinite`
     @test occursin(_e5codes("infinite"), line("t1"))                     # timeout(infinite) is accepted
     @test occursin(_e5codes("float"), line("t2")) && occursin(_e5codes("foo"), line("t2"))   # timeout(foo): type_error(float, foo)
-    # swipl's answers where the kernel differs (the .out): a finite timeout is accepted, a file stream reads and flushes at once
+    # swipl's answers for the finite timeouts (the .out): a finite timeout is accepted, a file stream reads and flushes at once
     @test occursin("f0.5,c" * _e5codes("foo") * "/1(i1)", line("t3"))    # S__wait polls a regular file: readable, the read answers foo(1)
     @test occursin("f0.5," * "a" * _e5codes("ok"), line("t4"))           # S__flushbuf's wait: writable, the flush goes through
     @test occursin(_e5codes("io_error") * "/1(a" * _e5codes("read"), line("t5"))   # a string stream has no descriptor: "not a socket" (pl-stream.c:478)
@@ -179,11 +165,9 @@ _e5_perm(n::Int) =
     for n in ("t0", "t1", "t2", "t7")                                    # same answer on both sides
         @test only(filter(l -> startswith(l, n * " "), kl)) == line(n)
     end
-    # KNOWN DIFFERENCE, pinned: swipl succeeds (the lines above), the kernel refuses the finite timeout at set_stream. When S__wait is
-    # written (a TIMEOUT1 step) these four become `== line(n)` and the tripwire below fails first.
-    for (i, n) in enumerate(("t3", "t4", "t5", "t6"))
-        @test only(filter(l -> startswith(l, n * " "), kl)) == _e5_perm(i + 2)
-        @test only(filter(l -> startswith(l, n * " "), kl)) != line(n)
+    # S__wait (pl-stream.c:461-515) takes the finite timeout, so these rows answer as swipl does
+    for n in ("t3", "t4", "t5", "t6")
+        @test only(filter(l -> startswith(l, n * " "), kl)) == line(n)
     end
 
     swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
@@ -195,13 +179,11 @@ _e5_perm(n::Int) =
     end
 end
 
-# white box: the prerequisite S__wait waits for, and the one flag it sets
-@testset "EVID5: S__wait is still without code (the tripwire) and its flag is the C bit" begin
-    # pl-stream.c:461-492 reads `s->timeout` and `Sfileno(s)`; both exist here, S__wait does not
-    # (checked at cdef44bd6), which is why the rows t3-t6 differ. A step that writes S__wait must
-    # flip the pins above, and so fails this row first.
+# white box: what S__wait reads, and the one flag it sets
+@testset "EVID5: S__wait exists and its flag is the C bit" begin
+    # pl-stream.c:461-492 reads `s->timeout` and `Sfileno(s)`
     @test :timeout in fieldnames(LK.IOSTREAM)
-    @test !isdefined(LK, :S__wait)
+    @test isdefined(LK, :S__wait)
     # S__wait's failure sets SIO_TIMEOUT|SIO_FERR (pl-stream.c:510): SIO_TIMEOUT = SmakeFlag(24) (SWI-Stream.h:303) = bit 23
     @test LK.SIO_TIMEOUT == UInt32(0x00800000)
     # it is a bit of its own next to SIO_FERR, which the failure sets with it

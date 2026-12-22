@@ -34,8 +34,8 @@ const SW_SHOWNA = 8
 const SW_RESTORE = 9
 const SW_SHOWDEFAULT = 10
 const WAIT_OBJECT_0 = 0
-# pl-nt.c's INVALID_HANDLE_VALUE as an Int handle (pl-ntconsole.jl's `INVALID_HANDLE_VALUE` is the UInt one)
-const NT_INVALID_HANDLE_VALUE = -1
+# pl-nt.c's INVALID_HANDLE_VALUE as the `HANDLE` it is (pl-ntconsole.jl's `INVALID_HANDLE_VALUE` is the UInt one)
+const NT_INVALID_HANDLE_VALUE = Ptr{Cvoid}(typemax(UInt))
 const MB_OK = 0x00000000
 const MB_TASKMODAL = 0x00002000
 const CREATE_NO_WINDOW = UInt32(0x08000000)
@@ -418,40 +418,40 @@ mutable struct StartupInfoW
     cb::Int
     dwFlags::UInt32
     wShowWindow::Int
-    hStdInput::Any
-    hStdOutput::Any
-    hStdError::Any
-    lpAttributeList::Any
-    StartupInfoW() = new(0, 0, 0, nothing, nothing, nothing, nothing)
+    hStdInput::Ptr{Cvoid}
+    hStdOutput::Ptr{Cvoid}
+    hStdError::Ptr{Cvoid}
+    lpAttributeList::Ptr{Cvoid}
+    StartupInfoW() = new(0, 0, 0, C_NULL, C_NULL, C_NULL, C_NULL)
 end
 
 # PORT: pl-nt.c Swinpseudoconsole_attributes
 # DIVERGES: `w` carries `attribute_list_size()` (the first `InitializeProcThreadAttributeList(NULL, 1, 0, &size)`),
-# `malloc(size)` (`PL_malloc`: the list, or `nothing`), `init_attribute_list(list, size)`, `update_pseudoconsole(list, hpcon)`
+# `malloc(size)` (`PL_malloc`: the list as a `Ptr{Cvoid}`, C_NULL when it fails), `init_attribute_list(list, size)`, `update_pseudoconsole(list, hpcon)`
 # (`UpdateProcThreadAttribute`) and `free(list)` (`PL_free`).
 """
     Swinpseudoconsole_attributes(w, hpcon)
 
-An attribute list that puts a child on the pseudo console `hpcon`; `nothing` when it cannot be made (pl-nt.c).
+An attribute list that puts a child on the pseudo console `hpcon`; C_NULL when it cannot be made (pl-nt.c).
 """
 function Swinpseudoconsole_attributes(w::NamedTuple, hpcon)
     size = w.attribute_list_size()
     list = w.malloc(size)
-    list === nothing && return nothing
+    list == C_NULL && return C_NULL
 
     if w.init_attribute_list(list, size) && w.update_pseudoconsole(list, hpcon)
         return list
     end
 
     w.free(list)
-    return nothing
+    return C_NULL
 end
 
 # PORT: pl-nt.c Swinfree_pseudoconsole_attributes
 # DIVERGES: `w` carries `delete_attribute_list(attributes)` and `free(attributes)`.
-"Free an attribute list `Swinpseudoconsole_attributes` made; `nothing` is no list (pl-nt.c)."
+"Free an attribute list `Swinpseudoconsole_attributes` made; C_NULL is no list (pl-nt.c)."
 function Swinfree_pseudoconsole_attributes(w::NamedTuple, attributes)::Nothing
-    if attributes !== nothing
+    if attributes != C_NULL
         w.delete_attribute_list(attributes)
         w.free(attributes)
     end
@@ -459,17 +459,17 @@ function Swinfree_pseudoconsole_attributes(w::NamedTuple, attributes)::Nothing
 end
 
 # PORT: pl-nt.c inheritable_stream_handle
-# DIVERGES: `w` carries `swinhandle(s)` (a handle, `nothing` for NULL) and `set_handle_inherit(h)` (`SetHandleInformation(h,
+# DIVERGES: `w` carries `swinhandle(s)` (a `HANDLE` as `Ptr{Cvoid}`, C_NULL for NULL) and `set_handle_inherit(h)` (`SetHandleInformation(h,
 # HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT)`); the stream `s` is `nothing` for NULL.
-"The handle of the stream `s`, made inheritable; `nothing` when there is none (pl-nt.c)."
+"The handle of the stream `s`, made inheritable; C_NULL when there is none (pl-nt.c)."
 function inheritable_stream_handle(w::NamedTuple, s)
     if s !== nothing
         h = w.swinhandle(s)
-        if h !== nothing && h != NT_INVALID_HANDLE_VALUE && w.set_handle_inherit(h)
+        if h != C_NULL && h != NT_INVALID_HANDLE_VALUE && w.set_handle_inherit(h)
             return h
         end
     end
-    return nothing
+    return C_NULL
 end
 
 # PORT: pl-nt.c win_exec
@@ -522,13 +522,13 @@ function System_nt(w::NamedTuple, command::String)::Int
     console = hpc === nothing && w.have_console()
     flags = console ? UInt32(0) : CREATE_NO_WINDOW      # share our console / we have none to share
     inherit = false
-    attrs = nothing
+    attrs = C_NULL
 
     sinfo.cb = w.sizeof_startupinfo
 
     if hpc !== nothing
         attrs = Swinpseudoconsole_attributes(w, hpc)
-        if attrs !== nothing
+        if attrs != C_NULL
             sinfo.lpAttributeList = attrs
             sinfo.cb = w.sizeof_startupinfoex
             flags = EXTENDED_STARTUPINFO_PRESENT
@@ -545,9 +545,9 @@ function System_nt(w::NamedTuple, command::String)::Int
 
     if hpc === nothing
         hin = inheritable_stream_handle(w, w.user_input)
-        hout = hin === nothing ? nothing : inheritable_stream_handle(w, w.user_output)
-        herr = hout === nothing ? nothing : inheritable_stream_handle(w, w.user_error)
-        if hin !== nothing && hout !== nothing && herr !== nothing
+        hout = hin == C_NULL ? C_NULL : inheritable_stream_handle(w, w.user_output)
+        herr = hout == C_NULL ? C_NULL : inheritable_stream_handle(w, w.user_error)
+        if hin != C_NULL && hout != C_NULL && herr != C_NULL
             sinfo.dwFlags = STARTF_USESTDHANDLES
             sinfo.hStdInput = hin
             sinfo.hStdOutput = hout
@@ -778,15 +778,15 @@ end
 "The state of the dlopen emulation of pl-nt.c: the last message, the two entry points of kernel32 and the search flags."
 mutable struct DlState
     dlmsg::String
-    f_AddDllDirectoryW::Any
-    f_RemoveDllDirectory::Any
+    f_AddDllDirectoryW::Ptr{Cvoid}
+    f_RemoveDllDirectory::Ptr{Cvoid}
     done::Bool
     flags::UInt32
-    DlState() = new("", nothing, nothing, false, UInt32(0))
+    DlState() = new("", C_NULL, C_NULL, false, UInt32(0))
 end
 
 # PORT: pl-nt.c load_library_search_flags
-# DIVERGES: the statics are `st`; `GetProcAddress(kernel, name)` is `get_proc_address(name)` (the entry point or `nothing`);
+# DIVERGES: the statics are `st`; `GetProcAddress(kernel, name)` is `get_proc_address(name)` (the entry point, C_NULL when kernel32 has none);
 # the two `DEBUG` messages have no code.
 """
     load_library_search_flags(st, get_proc_address) -> UInt32
@@ -796,8 +796,8 @@ The `LoadLibraryExW()` flags the system supports: the two `LOAD_LIBRARY_SEARCH_*
 """
 function load_library_search_flags(st::DlState, get_proc_address::Function)::UInt32
     if !st.done
-        if (st.f_AddDllDirectoryW = get_proc_address("AddDllDirectory")) !== nothing &&
-            (st.f_RemoveDllDirectory = get_proc_address("RemoveDllDirectory")) !== nothing
+        if (st.f_AddDllDirectoryW = get_proc_address("AddDllDirectory")) != C_NULL &&
+            (st.f_RemoveDllDirectory = get_proc_address("RemoveDllDirectory")) != C_NULL
             st.flags = LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
         end
         st.done = true
@@ -840,7 +840,7 @@ end
 # PORT: pl-nt.c win_add_dll_directory
 # DIVERGES: `ld`, the dlopen state `st` and `w` are arguments; `w` carries `os_filename_w(dir)` (`_xos_os_filenameW`: the wide
 # path, `nothing` when too long), `get_proc_address(name)` (for `load_library_search_flags`), `get_last_error()` and
-# `win_error_no(id)` (`WinErrorNo`); the entry point `AddDllDirectory` is `st.f_AddDllDirectoryW`, a callable over the wide path
+# `win_error_no(id)` (`WinErrorNo`); `(*f_AddDllDirectoryW)(dir)` is `w.add_dll_directory(st.f_AddDllDirectoryW, dir)`
 # answering the cookie or `nothing` for NULL; `PL_get_file_name` is the kernel's with `REP_UTF8`; the `DEBUG` message has no code.
 """
     win_add_dll_directory(ld, st, w, A1, A2) -> Bool
@@ -858,7 +858,7 @@ function win_add_dll_directory(
         if load_library_search_flags(st, w.get_proc_address) != 0
             # AddDllDirectoryW() cannot handle "\\?\"
             start = strip_win_prefix(dirw)
-            cookie = st.f_AddDllDirectoryW(dirw[start:end])
+            cookie = w.add_dll_directory(st.f_AddDllDirectoryW, dirw[start:end])
             if cookie !== nothing
                 return PL_unify_int64(ld, A2, Int(cookie))
             end
@@ -881,16 +881,16 @@ function win_add_dll_directory(
 end
 
 # PORT: pl-nt.c win_remove_dll_directory
-# DIVERGES: as `win_add_dll_directory`; `RemoveDllDirectory` is `st.f_RemoveDllDirectory`, a callable over the cookie answering
-# a Bool; `w` carries `win_error()`.
+# DIVERGES: as `win_add_dll_directory`; `(*f_RemoveDllDirectory)(cookie)` is
+# `w.remove_dll_directory(st.f_RemoveDllDirectory, cookie)` answering a Bool; `w` carries `win_error()`.
 "`win_remove_dll_directory(+Cookie)`: remove a directory `win_add_dll_directory` added (pl-nt.c)."
 function win_remove_dll_directory(
     ld::PL_local_data{T}, st::DlState, w::NamedTuple, A1::term_t
 )::Bool where {T}
     icookie = PL_get_int64_ex(ld, A1)
     if icookie !== nothing
-        if st.f_RemoveDllDirectory !== nothing
-            st.f_RemoveDllDirectory(icookie) && return true
+        if st.f_RemoveDllDirectory != C_NULL
+            w.remove_dll_directory(st.f_RemoveDllDirectory, icookie) && return true
 
             return PL_error(
                 ld, "", 0, w.win_error(), ERR_SYSCALL, "RemoveDllDirectory()", 0
@@ -1004,7 +1004,7 @@ end
 # with a buffer of `cb` bytes: `(modules, needed)`, the handles and the bytes `needed`, or `nothing` when it fails),
 # `get_module_file_name_w(hmod)` (the wide name, `nothing` for 0 characters), `canonical_filename(wname)`
 # (`_xos_canonical_filenameW`: UTF-8 text or `nothing`) and `prolog_path(path)` (`PrologPath`: text or `nothing`); the buffer is
-# allocated by the callable, so `malloc`, `free` and `PL_no_memory` have no code; the file name is unified as UTF-8 text (`REP_FN`).
+# allocated by the callable, so `malloc`, `free` and `PL_no_memory` have no code; the file name is unified as `REP_FN` text (UTF-8 on Windows).
 """
     win_process_modules(ld, w, A1) -> Bool
 
@@ -1035,7 +1035,7 @@ function win_process_modules(
                         if pname !== nothing
                             if !PL_unify_list(ld, tail, head, tail) ||
                                 !PL_unify_chars(
-                                ld, head, PL_ATOM | Int(REP_UTF8), -1, codeunits(pname)
+                                ld, head, PL_ATOM | Int(REP_FN), -1, codeunits(pname)
                             )
                                 return false
                             end

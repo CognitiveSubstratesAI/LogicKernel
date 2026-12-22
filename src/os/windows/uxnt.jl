@@ -106,23 +106,26 @@ mutable struct XosState
     end
 end
 
-# ORIGINAL (PLAT5): dirent.h's `DIR` (`struct dirent`): the find-data (`cFileName`), `first`, the find handle (`nothing` for
-# INVALID_HANDLE_VALUE) and `d_name`.
+# ORIGINAL (PLAT5): winbase.h's INVALID_HANDLE_VALUE, `(HANDLE)-1`.
+const XOS_INVALID_HANDLE_VALUE = Ptr{Cvoid}(typemax(UInt))
+
+# ORIGINAL (PLAT5): dirent.h's `DIR` (`struct dirent`): the find-data (`cFileName`), `first`, the find handle (`HANDLE`,
+# XOS_INVALID_HANDLE_VALUE without one) and `d_name`.
 "The directory stream of `xos_opendir` (dirent.h `DIR`)."
 mutable struct XosDir
     data::Vector{UInt16}
     first::Bool
-    handle::Any
+    handle::Ptr{Cvoid}
     d_name::Vector{UInt8}
-    XosDir() = new(UInt16[], true, nothing, UInt8[])
+    XosDir() = new(UInt16[], true, XOS_INVALID_HANDLE_VALUE, UInt8[])
 end
 
 # ORIGINAL (PLAT5): the two statics of `OPENSSL_Applink` (`applink_done`, `f`), owned by the caller.
-"The state of `OPENSSL_Applink`: whether the lookup was done and the function found in `ssl4pl` (or `nothing`)."
+"The state of `OPENSSL_Applink`: whether the lookup was done and the function found in `ssl4pl` (C_NULL without it)."
 mutable struct ApplinkState
     applink_done::Bool
-    f::Union{Nothing, Function}
-    ApplinkState() = new(false, nothing)
+    f::Ptr{Cvoid}
+    ApplinkState() = new(false, C_NULL)
 end
 
 # ORIGINAL (PLAT5): the reads past the end of a `char *` / `wchar_t *` answer 0 (the C reads the terminating 0).
@@ -282,22 +285,23 @@ end
 
 # PORT: ssl_applink.c OPENSSL_Applink
 # DIVERGES: the statics are `st`; `GetModuleHandle("ssl4pl")` is `get_module_handle("ssl4pl")` (`nothing` for NULL),
-# `GetProcAddress(mod, name)` is `get_proc_address(mod, name)` (the callable or `nothing`) and `Sdprintf` is `debug_print(text)`.
-# The C is compiled `#ifdef _MSC_VER` only; the result is `f()` (a `void **`) or `nothing` for NULL.
+# `GetProcAddress(mod, name)` is `get_proc_address(mod, name)` (the entry point, C_NULL without it), `(*f)()` is
+# `call_applink(f)` and `Sdprintf` is `debug_print(text)`. The C is compiled `#ifdef _MSC_VER` only; the result is what
+# `f` answers (a `void **`) or `nothing` for NULL.
 "Chain to the `OPENSSL_Applink` of `ssl4pl`: looked up once, a failed lookup reported once, then every call answers what the found function answers (ssl_applink.c)."
 function OPENSSL_Applink(
     st::ApplinkState, get_module_handle::Function, get_proc_address::Function,
-    debug_print::Function
+    call_applink::Function, debug_print::Function
 )
     if !st.applink_done
         mod = get_module_handle("ssl4pl")
         mod !== nothing && (st.f = get_proc_address(mod, "OPENSSL_Applink"))
-        if mod === nothing || st.f === nothing
+        if mod === nothing || st.f == C_NULL
             debug_print("Could not find OPENSSL_Applink() in ssl4pl.dll\n")
         end
         st.applink_done = true
     end
-    st.f !== nothing && return st.f()
+    st.f != C_NULL && return call_applink(st.f)
     return nothing
 end
 
@@ -1157,7 +1161,7 @@ end
 # PORT: uxnt.c _xos_access
 # DIVERGES: the seams are `w.waccess(buf, mode)` and `w.wopen(buf, flags, 0)` answering `(rc, errno)`, `w.close_fd(fd)`,
 # `w.get_file_attributes`, `w.get_file_security(buf, size)` (`(ok, size needed)`), `w.get_last_error()`, `w.open_thread_token()`
-# and `w.open_process_token()` (a handle or `nothing`), `w.duplicate_token(token)`, `w.map_generic_mask(desired)`,
+# and `w.open_process_token()` (a `HANDLE` as `Ptr{Cvoid}`, C_NULL when it fails), `w.duplicate_token(token)` (likewise), `w.map_generic_mask(desired)`,
 # `w.access_check(imp_token, desired)` (`nothing` when the call fails, else the `access_status` Bool) and `w.close_handle`.
 # The `malloc` of the descriptor cannot fail in Julia: its ENOMEM branch has no code.
 "`access()` of a UTF-8 name: through `_waccess` for `F_OK` or the mode `XOS_ACCESS_ACCESS`; by opening and closing the file for `XOS_ACCESS_OPENCLOSE`; else through the security descriptor and an access check, falling back to `_waccess` (uxnt.c)."
@@ -1196,11 +1200,11 @@ function _xos_access(st::XosState, w::NamedTuple, path::Vector{UInt8}, mode::Int
     end
 
     # `token` and `imp_token` are reassigned below and read by the two closures: boxes of their own (`Ref`), not captured bindings.
-    token = Ref{Any}(nothing)
-    imp_token = Ref{Any}(nothing)
+    token = Ref{Ptr{Cvoid}}(C_NULL)                      # HANDLE token = 0, imp_token = 0;
+    imp_token = Ref{Ptr{Cvoid}}(C_NULL)
     function finish(retval::Int)::Int                    # out:
-        imp_token[] !== nothing && w.close_handle(imp_token[])
-        token[] !== nothing && w.close_handle(token[])
+        imp_token[] != C_NULL && w.close_handle(imp_token[])
+        token[] != C_NULL && w.close_handle(token[])
         return retval
     end
     function simple()::Int                               # simple:
@@ -1228,15 +1232,15 @@ function _xos_access(st::XosState, w::NamedTuple, path::Vector{UInt8}, mode::Int
     end
 
     token[] = w.open_thread_token()
-    if token[] === nothing
+    if token[] == C_NULL
         w.get_last_error() != XOS_ERROR_NO_TOKEN && return simple()
 
         token[] = w.open_process_token()
-        token[] === nothing && return simple()
+        token[] == C_NULL && return simple()
     end
 
     imp_token[] = w.duplicate_token(token[])
-    imp_token[] === nothing && return simple()
+    imp_token[] == C_NULL && return simple()
 
     desired_access = UInt32(0)
     (mode & XOS_R_OK) != 0 && (desired_access |= XOS_GENERIC_READ)
@@ -1409,7 +1413,7 @@ function xos_opendir(
     dp.first = true
     r = w.find_first_file_ex(pattern)
     if r === nothing
-        dp.handle = nothing
+        dp.handle = XOS_INVALID_HANDLE_VALUE
 
         if _xos_crt(st, w.waccess(buf[1:len], XOS_R_OK)) != 0    # Dir does not exist or is unreadable
             xos_closedir(w, dp)
@@ -1428,7 +1432,7 @@ end
 "Close the directory stream; -1 for `nothing` (uxnt.c)."
 function xos_closedir(w::NamedTuple, dp::Union{Nothing, XosDir})::Int
     if dp !== nothing
-        if dp.handle !== nothing
+        if dp.handle != XOS_INVALID_HANDLE_VALUE
             w.find_close(dp.handle)
         end
         return 0
@@ -1444,7 +1448,7 @@ end
 function xos_readdir(st::XosState, w::NamedTuple, dp::XosDir)::Union{Nothing, XosDir}
     if dp.first
         dp.first = false
-        dp.handle === nothing && return nothing
+        dp.handle == XOS_INVALID_HANDLE_VALUE && return nothing
     else
         nxt = w.find_next_file(dp.handle)
         nxt === nothing && return nothing

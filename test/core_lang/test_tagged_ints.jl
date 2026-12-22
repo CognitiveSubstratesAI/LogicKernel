@@ -50,7 +50,7 @@ end
         ix_assertz!(p, _rf("p", _rg(v), _ti_tag(i)))
     end
     LK.reconsiderIndexes!(p.def)
-    LK.update_primary_index!(p.def, p.db.gd.clause_index)
+    LK.update_primary_index!(p.db.gd, p.def, p.db.gd.clause_index)
     p.virgin = false
     ld = p.db.ld
     for (i, v) in enumerate(_TI_VALUES)

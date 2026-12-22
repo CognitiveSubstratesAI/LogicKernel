@@ -142,7 +142,10 @@ end
 # there is no `hasGlobalSpace`, no `ensureGlobalSpace` and no `Trail`; the callers that upstream
 # checks (`PL_copy_term_ref`, `PL_strip_module_ex`) omit the call.
 "Make term reference `t` hold no unbound local variable; always true here, as a slot holds none (pl-fli.c)."
-globalizeTermRef(::PL_local_data, ::term_t)::Bool = true
+function globalizeTermRef(ld::PL_local_data, t::term_t)::Bool
+    @assert t >= 0 && t < length(ld.slots)              # valTermRef(t)
+    return true                                         # isVar(*p): never
+end
 
 # PORT: pl-fli.c PL_copy_term_ref
 # DIVERGES: no `globalizeTermRef`. Upstream moves an unbound variable out of a local cell, which
@@ -534,7 +537,7 @@ end
 
 # PORT: pl-fli.c PL_put_chars
 # DIVERGES: as `PL_unify_chars` (`s` a byte vector, `len == -1` all of it, `flags` the type or-ed with `REP_UTF8`, else ISO
-# Latin-1; `REP_MB` without `REP_UTF8` is `ENC_ANSI`, which is unwritten: refused by name); an atom is the term type's symbol of the text (`textToAtom`), a string its grounded
+# Latin-1; `REP_MB` without `REP_UTF8` is `ENC_ANSI`, the locale's multibyte); an atom is the term type's symbol of the text (`textToAtom`), a string its grounded
 # value (`textToString`); the list types are `PL_unify_text` on a fresh variable; a type other than the four is `assert(0)`.
 # No `PL_unregister_atom(w)` and no `PL_free_text` (Julia's GC owns the bytes); `valid_user_term_t` is a debug check.
 "Make term reference `t` hold the text `s` (`len` bytes) made the type `flags` names (pl-fli.c)."
@@ -542,14 +545,11 @@ function PL_put_chars(
     ld::PL_local_data{T}, t::term_t, flags::Int, len::Int, s::AbstractVector{UInt8}
 )::Bool where {T}
     len == -1 && (len = length(s))                          # if ( len == (size_t)-1 ) len = strlen(s)
-    if (flags & Int(REP_UTF8)) == 0 && (flags & Int(REP_MB)) != 0   # else if ( flags&REP_MB ) ENC_ANSI
-        throw(
-            NotPortedError{Nothing}(
-                nothing, "PL_put_chars with REP_MB", "ENC_ANSI is unwritten"
-            )
-        )
+    enc = if (flags & Int(REP_UTF8)) != 0                   # text.encoding = REP_UTF8, REP_MB or Latin-1
+        ENC_UTF8
+    else
+        ((flags & Int(REP_MB)) != 0 ? ENC_ANSI : ENC_ISO_LATIN_1)
     end
-    enc = (flags & Int(REP_UTF8)) != 0 ? ENC_UTF8 : ENC_ISO_LATIN_1
     text = PL_chars_t(Vector{UInt8}(s[1:len]), len, enc, false)    # text.length = len; text.canonical = false
     flags &= ~Int(REP_UTF8 | REP_MB)                        # flags &= ~(REP_UTF8|REP_MB|REP_ISO_LATIN_1)
     if flags == PL_ATOM
@@ -600,9 +600,8 @@ PL_put_list_codes(ld::PL_local_data{T}, t::term_t, chars::AbstractVector{UInt8})
     PL_put_list_ncodes(ld, t, _c_strlen(chars), chars)
 
 # PORT: pl-fli.c PL_put_list_nchars
-# DIVERGES: as `PL_put_list_ncodes`; a one-character atom is the term type's symbol of the character (`codeToAtom`), so the
-# character 0 is refused as in every atom (`_atom_from_text`); the atoms are made before the cells are laid out, so a refused
-# character leaves the reference as it was.
+# DIVERGES: as `PL_put_list_ncodes`; a one-character atom is the term type's symbol of the character (`codeToAtom`); the
+# atoms are made before the cells are laid out.
 "Make term reference `t` hold the list of the one-character atoms of the first `len` bytes of `chars` (pl-fli.c)."
 function PL_put_list_nchars(
     ld::PL_local_data{T}, t::term_t, len::Int, chars::AbstractVector{UInt8}
@@ -665,8 +664,7 @@ PL_unify_list_codes(
     PL_unify_list_ncodes(ld, l, _c_strlen(chars), chars)
 
 # PORT: pl-fli.c PL_unify_list_nchars
-# DIVERGES: as `PL_unify_list_ncodes`; a one-character atom is the term type's symbol of the character (`codeToAtom`), so the
-# character 0 is refused as in every atom (`_atom_from_text`).
+# DIVERGES: as `PL_unify_list_ncodes`; a one-character atom is the term type's symbol of the character (`codeToAtom`).
 "Unify term reference `l` with the list of the one-character atoms of the first `len` bytes of `chars` (pl-fli.c)."
 function PL_unify_list_nchars(
     ld::PL_local_data{T}, l::term_t, len::Int, chars::AbstractVector{UInt8}
@@ -1305,21 +1303,18 @@ end
 # PORT: pl-fli.c PL_unify_chars
 # (pl-fli.c:3674-3706 at the pin)
 # DIVERGES: `s` is a byte vector (upstream's `const char *`), `len == -1` is `(size_t)-1`: all of `s`. `flags` is the type
-# (`PL_ATOM`, `PL_STRING`, `PL_CODE_LIST`, `PL_CHAR_LIST`) or-ed with `REP_UTF8`, else ISO Latin-1. NOT PORTED:
-# `REP_MB` (`ENC_ANSI` is unwritten: refused by name) and `PL_DIFF_LIST` (no constant, no caller: `tail` is 0); no `PL_free_text` (Julia's GC owns the bytes), no `valid_term_t`.
+# (`PL_ATOM`, `PL_STRING`, `PL_CODE_LIST`, `PL_CHAR_LIST`) or-ed with `REP_UTF8` or `REP_MB` (`ENC_ANSI`), else ISO Latin-1.
+# NOT PORTED: `PL_DIFF_LIST` (no constant, no caller: `tail` is 0); no `PL_free_text` (Julia's GC owns the bytes), no `valid_term_t`.
 "Unify the term `t` references with the text `s` (`len` bytes) made the type `flags` names (pl-fli.c)."
 function PL_unify_chars(
     ld::PL_local_data{T}, t::term_t, flags::Int, len::Int, s::AbstractVector{UInt8}
 )::Bool where {T}
     len == -1 && (len = length(s))                          # if ( len == (size_t)-1 ) len = strlen(s)
-    if (flags & Int(REP_UTF8)) == 0 && (flags & Int(REP_MB)) != 0   # else if ( flags&REP_MB ) ENC_ANSI
-        throw(
-            NotPortedError{Nothing}(
-                nothing, "PL_unify_chars with REP_MB", "ENC_ANSI is unwritten"
-            )
-        )
+    enc = if (flags & Int(REP_UTF8)) != 0                   # text.encoding = REP_UTF8, REP_MB or Latin-1
+        ENC_UTF8
+    else
+        ((flags & Int(REP_MB)) != 0 ? ENC_ANSI : ENC_ISO_LATIN_1)
     end
-    enc = (flags & Int(REP_UTF8)) != 0 ? ENC_UTF8 : ENC_ISO_LATIN_1
     text = PL_chars_t(Vector{UInt8}(s[1:len]), len, enc, false)    # text.length = len; text.canonical = false
     flags &= ~Int(REP_UTF8 | REP_MB)                        # flags &= ~(REP_UTF8|REP_MB|REP_ISO_LATIN_1)
     return PL_unify_text(ld, t, 0, text, flags)             # tail = 0
@@ -1369,7 +1364,7 @@ end
 # PORT: pl-fli.c PL_new_atom_wchars
 # DIVERGES: `s` is a vector of wide characters (`pl_wchar_t`s) and the atom is returned as the term type's atom, or `nothing`
 # where upstream returns 0 (a text `textToAtom` cannot canonicalise); as `PL_new_atom_nchars` the atom is entered in the
-# table and a NUL character is refused (`_atom_from_text`: a Symbol cannot hold the character 0). NOT PORTED: `if (
+# table. NOT PORTED: `if (
 # !GD->initialised ) initAtoms()` (the table of an engine is initialised when its database is built), `PL_free_text`
 # (Julia's GC owns the bytes).
 "The atom whose text is the first `len` wide characters of `s`; `len == -1` up to the first zero (pl-fli.c)."
@@ -1530,7 +1525,8 @@ function PL_get_functor(
             name == ld.atom_dexpr && return nothing
             return (_atom_value(ld, name), arityFunctor(ld.functors, f))
         end
-        return (_atom_value(ld, w), 0)                      # isCallableAtom(w) || isReservedSymbol(w)
+        a = _atom_value(ld, w)                              # a non-text blob has no functor
+        (isCallableAtom(a) || is_reserved_symbol(a)) && return (a, 0)   # isCallableAtom(w) || isReservedSymbol(w)
     end
     return nothing
 end
@@ -1786,7 +1782,7 @@ function PL_get_nchars(
 )::Union{Nothing, Tuple{Int, Vector{UInt8}}} where {T}
     txt = PL_get_text(ld, l, flags)                         # PL_get_text(l, &text, flags)
     txt === nothing && return nothing
-    PL_mb_text(txt, flags) || return nothing                # PL_mb_text(&text, flags)
+    PL_mb_text(ld, txt, flags) || return nothing            # PL_mb_text(&text, flags)
     return (length(txt.text), txt.text)                     # *length = text.length; *s = text.text.t
 end
 
@@ -1948,7 +1944,7 @@ function get_value_text(
     flags = (flags & ~CVT_MASK) | cvt                       # flags = (flags&~CVT_MASK)|cvt
     text = PL_get_text(ld, tmp, flags)                      # PL_get_text(tmp, &text, flags)
     text === nothing && return nothing
-    PL_mb_text(text, flags) || return nothing               # PL_mb_text(&text, flags)
+    PL_mb_text(ld, text, flags) || return nothing           # PL_mb_text(&text, flags)
     return (text.text, length(text.text))                   # v->value.s = text.text.t; v->length = text.length
 end
 
@@ -2191,7 +2187,7 @@ function PL_atom_mbchars(
         end
         return nothing
     end
-    PL_mb_text(text, flags) || return nothing               # PL_mb_text(&text, flags) && PL_save_text(&text, flags)
+    PL_mb_text(ld, text, flags) || return nothing           # PL_mb_text(&text, flags) && PL_save_text(&text, flags)
     return (length(text.text), text.text)                   # *len = text.length; *s = text.text.t
 end
 
@@ -2304,13 +2300,34 @@ end
     return nothing
 end
 
+# PORT: pl-fli.c linkValG
+# DIVERGES: the method for a signed location `p` of `_deref_loc` (a global position, or `-(slot + 1)`): the answer
+# is the word a global cell stores; there is no local variable to globalize, so it cannot fail.
+"The word a global cell stores for what the location `p` refers to, linking a variable (pl-fli.c)."
+function linkValG(ld::PL_local_data{T}, p::Int)::word where {T}
+    return _link_val_loc!(ld, _deref_loc(ld, p))
+end
+
+# PORT: pl-fli.c linkValNoG
+# DIVERGES: as `linkValG` for a signed location: a variable is a global cell already, so the branch that returns a
+# non-linked local variable does not exist.
+"The word a global cell stores for what the location `p` refers to, never growing the global stack (pl-fli.c)."
+function linkValNoG(ld::PL_local_data{T}, p::Int)::word where {T}
+    return _link_val_loc!(ld, _deref_loc(ld, p))
+end
+
 # PORT: pl-fli.c bindConsVal
-# DIVERGES: `to` is a global position and `p` a slot index (`valHandleP`'s `+ 1`), as `_cell_link!`: `to`
-# always refers to the variable `p` leads to. The direction test `to < p && !isAttVar(*p)` (the younger
-# variable bound to the older) has no branch, as the cells are laid at `gTop`, above every term they link.
+# DIVERGES: `to` is a global position and `p` a slot index (`valHandleP`'s `+ 1`), as `_cell_link!`. As upstream, the
+# binding of the older cell `to` is not trailed (`to` is a cell of a compound being built).
 "Store in the new global cell `to` what slot `p` refers to (`bindConsVal(to, p)`)."
 @inline function bindConsVal(ld::PL_local_data{T}, to::Int, p::Int)::Nothing where {T}
-    _cell_link!(ld, to, p)
+    k, _, q = _deref_loc(ld, -p)                            # deRef(p)
+    if k == DU_CELL && to < q                               # canBind(*p) && to < p && !isAttVar(*p)
+        ld.gstack[to] = word(0)                             # setVar(*to)
+        ld.gstack[q] = makeRefG(to)                         # *p = makeRefG(to)
+    else
+        _cell_link!(ld, to, p)
+    end
     return nothing
 end
 
@@ -3901,22 +3918,22 @@ PL_call(gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t, m::Int) where {T
 
 # PORT: pl-fli.c PL_warningX
 # DIVERGES: the database and local data are arguments; the text arrives formatted (the caller builds the String; upstream
-# takes a format and its arguments), as `warning`'s (`vwarning`, src/pl-init.jl).
-"Report `message` as `warning` does and return false (pl-fli.c)."
+# takes a format and its arguments), as `vwarning`'s (src/pl-init.jl).
+"Report `message` as `vwarning` does and return false (pl-fli.c)."
 function PL_warningX(
     gd::PL_global_data{T}, ld::PL_local_data{T}, message::String
 )::Bool where {T}
-    warning(gd, ld, message)                                # vwarning(fm, args)
+    vwarning(gd, ld, message)                               # vwarning(fm, args)
     return false
 end
 
 # PORT: pl-fli.c PL_warning
 # DIVERGES: as `PL_warningX`: the database and local data are arguments, the text arrives formatted.
-"Report `message` as `warning` does and return false (pl-fli.c)."
+"Report `message` as `vwarning` does and return false (pl-fli.c)."
 function PL_warning(
     gd::PL_global_data{T}, ld::PL_local_data{T}, message::String
 )::Bool where {T}
-    warning(gd, ld, message)                                # vwarning(fm, args)
+    vwarning(gd, ld, message)                               # vwarning(fm, args)
     return false
 end
 
@@ -3925,7 +3942,7 @@ end
 # `printMessage`); the severity is the atom of the Symbol.
 "Print the message term reference `msg` holds, of severity `severity`, by print_message/2 (pl-fli.c)."
 PL_print_message(ld::PL_local_data{T}, severity::T, msg::term_t) where {T} =
-    printMessage(ld, Symbol(sym_text(severity)), msg)       # printMessagev(severity, args)
+    printMessage(ld, _sym_of_text(sym_text(severity)), msg)       # printMessagev(severity, args)
 
 # PORT: pl-fli.c compareUCSAtom
 # DIVERGES: the local data is an argument (the slot's form). The code units are code points (`pl_wchar_t` is 4 bytes on Linux:
@@ -4062,8 +4079,7 @@ end
 # DIVERGES: the `len` ISO Latin-1 bytes of `s` become the text of a symbol (upstream: `lookupAtom(s, len)`, which
 # `_atom_word!` makes of the symbol; the atom is entered in the table); `len == -1` is upstream's `(size_t)-1`: the
 # whole of `s` (upstream: `strlen`). NOT PORTED: `if ( !GD->initialised ) initAtoms()` (the table of an engine is
-# initialised when its database is built, src/pl-setup.jl); a NUL byte is refused (`_atom_from_text`: a Symbol cannot
-# hold the character 0).
+# initialised when its database is built, src/pl-setup.jl); a NUL byte is a character of the atom (`_atom_from_text`).
 "The atom whose text is the first `len` bytes of `s`, ISO Latin-1; `len == -1` the whole of `s` (pl-fli.c)."
 function PL_new_atom_nchars(
     ld::PL_local_data{T}, len::Int, s::AbstractVector{UInt8}
@@ -4212,7 +4228,7 @@ end
 function _record_atom_symbol!(
     ld::PL_local_data{T}, w::word, text::PL_chars_t
 )::T where {T}
-    v = mk_sym(T, Symbol(_text_string(text)))
+    v = mk_sym(T, _sym_of_text(_text_string(text)))
     i = indexAtom(w)
     atomSymbol(ld.atom_symbols, i) === nothing && setAtomSymbol!(ld.atom_symbols, i, v)
     return v
@@ -4220,30 +4236,19 @@ end
 
 # PORT: pl-fli.c PL_new_atom_mbchars
 # DIVERGES: the local data is an argument; the text is a byte vector, `len` -1 for `strlen`; `nothing` for
-# upstream's 0 (a text that cannot be canonicalised). A text holding the character 0 raises
-# `AtomNotRepresentableError` before the atom is made (a symbol cannot hold it, `_atom_word!`). `REP_MB`
-# (`ENC_ANSI`) is refused by name.
-"The text atom of `len` bytes of `s` in the encoding `flags` names (`REP_UTF8`, else ISO Latin-1); its symbol (pl-fli.c)."
+# upstream's 0 (a text that cannot be canonicalised).
+"The text atom of `len` bytes of `s` in the encoding `flags` names (`REP_UTF8`, `REP_MB`, else ISO Latin-1); its symbol (pl-fli.c)."
 function PL_new_atom_mbchars(
     ld::PL_local_data{T}, flags::Int, len::Int, s::AbstractVector{UInt8}
 )::Union{Nothing, T} where {T}
     len == -1 && (len = _c_strlen(s))
-    if (flags & REP_UTF8) == 0 && (flags & REP_MB) != 0
-        throw(
-            NotPortedError{Nothing}(
-                nothing, "PL_new_atom_mbchars with REP_MB", "ENC_ANSI is unwritten"
-            )
-        )
+    enc = if (flags & REP_UTF8) != 0
+        ENC_UTF8
+    else
+        ((flags & REP_MB) != 0 ? ENC_ANSI : ENC_ISO_LATIN_1)
     end
-    enc = (flags & REP_UTF8) != 0 ? ENC_UTF8 : ENC_ISO_LATIN_1
     text = PL_chars_t(Vector{UInt8}(view(s, 1:len)), len, enc, false)
     PL_canonicalise_text(text) == 1 || return nothing       # textToAtom(&text) == 0
-    codes = if text.encoding === ENC_WCHAR
-        UInt32[reinterpret(UInt32, view(text.text, 1:(4 * text.length)))...]
-    else
-        UInt32[text.text[j] for j in 1:(text.length)]
-    end
-    any(iszero, codes) && throw(AtomNotRepresentableError(codes))
     w = textToAtom(ld.atoms, text)                          # a = textToAtom(&text)
     w == 0 && return nothing
     return _record_atom_symbol!(ld, w, text)
@@ -4278,19 +4283,6 @@ function get_string_text(s::T)::PL_chars_t where {T}
         Vector{UInt8}(reinterpret(UInt8, codes)), length(codes), ENC_WCHAR, true
     )
 end
-
-# ORIGINAL (FLI-API): the code points of the canonical text `text`, in order.
-"The code points of the canonical text `text`."
-function _fli_text_codes(text::PL_chars_t)::Vector{UInt32}
-    if text.encoding === ENC_WCHAR
-        return UInt32[reinterpret(UInt32, view(text.text, 1:(4 * text.length)))...]
-    end
-    return UInt32[text.text[j] for j in 1:(text.length)]
-end
-
-# ORIGINAL (FLI-API): whether the canonical text `text` holds the character 0 (an atom's symbol cannot).
-"Does the canonical text `text` hold a 0 character?"
-_fli_text_has_nul(text::PL_chars_t)::Bool = any(iszero, _fli_text_codes(text))
 
 # PORT: pl-fli.c PL_blob_data
 # DIVERGES: the atom is its word in the table `atoms`; returns `(data, length, type)` where upstream returns the data and
@@ -4344,18 +4336,19 @@ end
 
 # ORIGINAL (FLI-API): the `PL_chars_t` of `len` bytes of `s` that `PL_put_chars` makes from its
 # `flags` (pl-fli.c: the `text.encoding = REP_UTF8 ? ENC_UTF8 : REP_MB ? ENC_ANSI : ENC_ISO_LATIN_1` lines), and the
-# `flags` left once the representation bits are cleared. `len` -1 is `strlen`; `REP_MB` (`ENC_ANSI`) is refused by name.
+# `flags` left once the representation bits are cleared. `len` -1 is `strlen`.
 "The not yet canonical text of `len` bytes of `s` as `flags` name its encoding, and the type bits of `flags` (pl-fli.c)."
 function _fli_chars_text(
-    flags::Int, len::Int, s::AbstractVector{UInt8}, who::String
+    flags::Int, len::Int, s::AbstractVector{UInt8}
 )::Tuple{PL_chars_t, Int}
     if len == -1                                            # if ( len == (size_t)-1 )
         len = _c_strlen(s)                                  #   len = strlen(s)
     end
-    if (flags & REP_MB) != 0 && (flags & REP_UTF8) == 0
-        throw(NotPortedError{Nothing}(nothing, "$who with REP_MB", "ENC_ANSI is unwritten"))
+    enc = if (flags & REP_UTF8) != 0
+        ENC_UTF8
+    else
+        ((flags & REP_MB) != 0 ? ENC_ANSI : ENC_ISO_LATIN_1)
     end
-    enc = (flags & REP_UTF8) == 0 ? ENC_ISO_LATIN_1 : ENC_UTF8
     text = PL_chars_t(Vector{UInt8}(view(s, 1:len)), len, enc, false)
     return (text, flags & ~(REP_UTF8 | REP_MB | REP_ISO_LATIN_1))  # flags &= ~(REP_UTF8|REP_MB|REP_ISO_LATIN_1)
 end
@@ -4444,10 +4437,10 @@ mutable struct _unify_work
 end
 
 # PORT: pl-fli.c PL_unify_termv
-# DIVERGES: the argument list is a vector holding each tag and its values in order (`va_arg`): atoms as the
+# DIVERGES: the argument list is a vector (or the tuple of a variadic call) holding each tag and its values in order (`va_arg`): atoms as the
 # interface symbol, texts as byte vectors (`PL_NWCHARS`: `UInt32` code points), pointers `UInt`, floats
 # `Float64`, a `PL_FUNCTOR` as the functor word, a `_PL_PREDICATE_INDICATOR` as the `Procedure`; the database is
-# an argument; the multibyte tags (`PL_MBCHARS`...) reach the refusal of `PL_unify_chars` (`REP_MB`); the text
+# an argument; the multibyte tags (`PL_MBCHARS`...) call `PL_unify_chars` with `REP_MB`; the text
 # tags call `PL_unify_chars` and the wide-text tags (`PL_NWCHARS`, `PL_NWCODES`, `PL_NWSTRING`) `PL_unify_wchars`;
 # the agenda
 # is a vector of `_unify_work`; the warning of an unknown tag ("Format error in PL_unify_term()") goes through
@@ -4455,7 +4448,8 @@ end
 # with elements left fails the call (forced: repeating the same call cannot end).
 "Unify the term `t` references with the term the tagged `args` describe (`PL_unify_term`'s variadic list) (pl-fli.c)."
 function PL_unify_termv(
-    gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t, args::AbstractVector
+    gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t,
+    @nospecialize(args::Union{Tuple, AbstractVector})
 )::Bool where {T}
     tsave = PL_new_term_refs(ld, 0)                         # save for reclaim
     agenda = _unify_work[]
@@ -4600,16 +4594,16 @@ end
 # DIVERGES: the tagged arguments are the rest of the call (see `PL_unify_termv`); the database is an argument.
 "Unify the term `t` references with the term the tagged `args` describe (pl-fli.c)."
 PL_unify_term(gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t, args...) where {T} =
-    PL_unify_termv(gd, ld, t, Any[args...])
+    PL_unify_termv(gd, ld, t, args)
 
 # ── FLI-API group G (pl-fli.c): blobs ─────────────────────────────────────────────────────────────
 
 # ORIGINAL (FLI-API): what `PL_unify_blob` and `PL_put_blob` check before `lookupBlob`, for the blob types a
-# term of the interface can name. The text blob type `text_atom` (an ISO Latin-1 text atom) is a plain text atom:
-# its payload cannot hold the character 0 (a symbol cannot, as in `PL_new_atom_mbchars`). Any other type with
+# term of the interface can name. The text blob type `text_atom` (an ISO Latin-1 text atom) is a plain text atom,
+# any byte of its payload a character. Any other type with
 # `PL_BLOB_TEXT` (a user type whose text is not the kernel's, `ucs_atom` included) and `reserved_symbol` (made by
 # its own constructor, `mk_reserved_symbol`) are refused by name, owner FLI1.
-"Refuse the blob types the interface cannot give a symbol; a 0 byte in a text atom's payload raises (ORIGINAL)."
+"Refuse the blob types the interface cannot give a symbol (ORIGINAL)."
 function _fli_blob_check(type::PL_blob_t, blob::AbstractVector{UInt8}, len::Int)::Nothing
     if type === reserved_symbol
         throw(
@@ -4628,8 +4622,6 @@ function _fli_blob_check(type::PL_blob_t, blob::AbstractVector{UInt8}, len::Int)
                 )
             )
         end
-        any(iszero, view(blob, 1:len)) &&
-            throw(AtomNotRepresentableError(UInt32[blob[j] for j in 1:len]))
     end
     return nothing
 end
@@ -4748,9 +4740,6 @@ function _fli_vwarning(
     return false
 end
 
-"`vfatalError`'s `static int active`: a second fatal error while one is reported ends the process (pl-init.c:2311)."
-const _FLI_FATAL_ACTIVE = Ref(0)
-
 # ORIGINAL (FLI-API15): pl-init.c `vfatalError` (:2305), the function `PL_fatal_error` calls, written here with it.
 # DIVERGES: (a) the message is the formatted text; (b) the report goes to `Suser_error` (upstream's `Serror`, the same stream
 # until the host redirects it); (c) where the seam of `PL_abort_process` returns (a test that embeds the kernel:
@@ -4758,11 +4747,11 @@ const _FLI_FATAL_ACTIVE = Ref(0)
 function _fli_vfatal_error(
     gd::PL_global_data{T}, ld::PL_local_data{T}, msg::AbstractString
 )::Nothing where {T}
-    active = _FLI_FATAL_ACTIVE[]
-    _FLI_FATAL_ACTIVE[] = active + 1                        # if ( active++ )
+    active = gd.fli_fatal_active
+    gd.fli_fatal_active = active + 1                        # if ( active++ )
     if active != 0
         _halt_exit!(gd, 128 + 6)                            # ends the process (pl-init.c:2311)
-        _FLI_FATAL_ACTIVE[] = 0
+        gd.fli_fatal_active = 0
         return nothing
     end
     tbuf = Libc.strftime("%a %b %e %H:%M:%S %Y", time())    # ctime_r(), without its newline
@@ -4770,7 +4759,7 @@ function _fli_vfatal_error(
     _fli_stream_text(s, "[FATAL ERROR: at " * tbuf * "\n\t" * msg * "]\n")
     s === nothing || Sflush(s)
     PL_abort_process(gd, ld)
-    _FLI_FATAL_ACTIVE[] = 0
+    gd.fli_fatal_active = 0
     return nothing
 end
 
@@ -5538,9 +5527,6 @@ function SP_get_state(ld::PL_local_data)::Int
     return ld.fli_SP_state                              # return LD->fli.SP_state
 end
 
-"`vsysError`'s `static int active`: a second system error while one is reported ends the process (pl-init.c:2245)."
-const _FLI_SYS_ACTIVE = Ref(0)
-
 # ORIGINAL (FLI-API16): pl-init.c `vsysError` (:2241-2284), the function `sysError` (:2111-2121) calls and `PL_action`'s and
 # `PL_query`'s default arms use, written here with them; same cut as `_fli_vfatal_error`.
 # DIVERGES: (a) the message is the formatted text; (b) the report goes to `Suser_error` (upstream's `Serror`, unbuffered: flushed
@@ -5551,18 +5537,18 @@ const _FLI_SYS_ACTIVE = Ref(0)
 function _fli_sys_error(
     gd::PL_global_data{T}, ld::PL_local_data{T}, msg::AbstractString
 )::Bool where {T}
-    active = _FLI_SYS_ACTIVE[]
-    _FLI_SYS_ACTIVE[] = active + 1                          # if ( active++ )
+    active = gd.fli_sys_active
+    gd.fli_sys_active = active + 1                          # if ( active++ )
     if active != 0
         _halt_exit!(gd, 128 + 6)                            # ends the process (pl-init.c:2245)
-        _FLI_SYS_ACTIVE[] = 0
+        gd.fli_sys_active = 0
         return false
     end
     s = Suser_error(ld)
     _fli_stream_text(s, "\nERROR: system error: " * msg * "\n")    # Sfprintf(Serror, "\nERROR: %s error: ", errtype) ...
     s === nothing || Sflush(s)
     PL_abort_process(gd, ld)                                # non-interactive or booting
-    _FLI_SYS_ACTIVE[] = 0
+    gd.fli_sys_active = 0
     return false
 end
 
@@ -5581,9 +5567,8 @@ end
 # PORT: pl-fli.c PL_action
 # (swipl-devel 18168e62, src/pl-fli.c:5934-6039)
 # DIVERGES: (a) the database, the local data and the varargs are arguments (`args...`: the one `int` or `char *` an action
-# takes); the text of WRITE is a `String`. (b) PL_ACTION_BACKTRACE: `gc_status.active` and `GD->initialised` have no field
-# (the collector never runs inside a foreign call, the database exists): the "initialising" message is `gd.bootsession`'s;
-# PL_backtrace is DBG1's: `NotPortedError`. (c) PL_ACTION_GUIAPP: `GD->os.gui_app` is Win32's and has no field: accepted, true.
+# takes); the text of WRITE is a `String`. (b) PL_ACTION_BACKTRACE: `Serror` is `Suser_error(ld)`. (c) PL_ACTION_GUIAPP:
+# `GD->os.gui_app` is Win32's and has no field: accepted, true.
 # (d) PL_ACTION_TRADITIONAL: `NotPortedError` (the kernel is SWI-7 only, owner R2 LB7, as the `--traditional` option,
 # src/pl-init.jl). (e) PL_GMP_SET_ALLOC_FUNCTIONS: `GD->gmp.initialised` is always true once a database exists (`initGMP` runs
 # in `setupProlog`, pl-setup.c:166): false, as upstream's else-branch. (f) PL_ACTION_ATTACH_CONSOLE is `attachConsole()`
@@ -5607,16 +5592,17 @@ function PL_action(
         debugmode(ld, true, nothing, DBG_ALL)               # debugmode(NULL, true, NULL, DBG_ALL)
     elseif action == PL_ACTION_BACKTRACE
         depth = Int(args[1])                                # int a = va_arg(args, int)
-        if gd.bootsession                                   # GD->bootsession || !GD->initialised
+        if ld.gc.status.active                              # gc_status.active
+            _fli_stream_text(
+                Suser_error(ld),
+                "\n[Cannot print stack while in $(ld.gc.stats.totals.collections)-th garbage collection]\n"
+            )
+            rval = false
+        elseif gd.bootsession || !gd.initialised            # GD->bootsession || !GD->initialised
             _fli_stream_text(Suser_error(ld), "\n[Cannot print stack while initialising]\n")
             rval = false
         else
-            throw(
-                NotPortedError{Nothing}(
-                    nothing, "PL_action(PL_ACTION_BACKTRACE): PL_backtrace($depth, 0)",
-                    "DBG1"
-                )
-            )
+            PL_backtrace(ld, depth, 0)                      # PL_backtrace(a, 0)
         end
     elseif action == PL_ACTION_BREAK
         rval = pl_break(gd, ld)                             # rval = (bool)pl_break()

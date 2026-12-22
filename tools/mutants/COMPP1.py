@@ -34,7 +34,7 @@ FOUND = "            op == I_CONTEXT && return Int(PC.codes[PC.pc + 1])  # code2
 EXITS = "            if op == I_EXIT || op == I_EXITFACT\n"
 ERR = "                error(\"clauseBodyContext: CL_BODY_CONTEXT clause without I_CONTEXT\")  # assert(0)\n"
 PRED = "    return Int(clause.predicate.module_)                    # cl->predicate->module\n"
-READ = "        return if PL_unify_atom(ld, value, gd.modules[clauseBodyContext(clause)].atom)\n"
+READ = "        return if PL_unify_atom(ld, value, gd.modules[clauseBodyContext(gd, clause)].atom)\n"
 MF = (
     "        if (sdef.flags & P_MFCONTEXT) == 0 &&\n"
     "            (m.index != sdef.module_ || (proc.definition.flags & P_MULTIFILE) != 0)\n"
@@ -43,7 +43,7 @@ SETMF = "            sdef.flags |= P_MFCONTEXT                          # set(de
 ISMF = "        if (sdef.flags & P_MFCONTEXT) != 0\n            flags |= CL_BODY_CONTEXT"
 SETCL = "            flags |= CL_BODY_CONTEXT                           # set(&clause, CL_BODY_CONTEXT)\n"
 OUT = "            Output_1!(ci, I_CONTEXT, code(m.index))            # ptr2code(ci->module)\n"
-DC_TEST = "    clause.codes[pc] == I_CONTEXT || return pc\n"
+DC_TEST = "    fetchop(_query_gd(ld), clause.codes, pc) == I_CONTEXT || return pc\n"
 DC_MOD = "    context = (ld.GD::PL_global_data{T}).modules[Int(clause.codes[pc + 1])]\n"
 DC_RET = "    _PL_get_arg(ld, 2, body, body)\n    return pc + 2\nend\n"
 

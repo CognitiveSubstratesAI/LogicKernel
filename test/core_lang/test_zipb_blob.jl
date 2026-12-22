@@ -54,7 +54,9 @@ end
     @test s isa LK.IOSTREAM && eno == 0
     # pl-zip.c: `(void)fd; return PL_new_atom("<zipper>")`; the stream is not read
     a = LK.load_zipper(ld, s)
-    @test String(copy(LK.atomValue(gd.atoms, a).name)) == "<zipper>"
+    # pl-atom.c: the record's name carries the NUL padding of a text atom after its `length` bytes
+    v = LK.atomValue(gd.atoms, a)
+    @test v.length == 8 && String(v.name[1:(v.length)]) == "<zipper>"
     @test LK.load_zipper(ld, s) == a   # the same atom
     @test s.magic == LK.SIO_MAGIC && s.bufp == s.buffer   # the stream is untouched
     # pl-zip.c: save_zipper answers `PL_warning(...)`, which is false; the text goes to user_error through `warning` (here the boot
@@ -87,6 +89,10 @@ end
     @test LK.blob_handle(a) == z.symbol
     at = LK.atomValue(gd.atoms, z.symbol)
     @test at.type === LK.zipper_blob
+    # pl-fli.c PL_get_functor: a non-text blob is neither callable nor reserved, so it has no functor
+    @test LK.PL_get_functor(ld, t) === nothing
+    # pl-proc.jl `_userpred` DIVERGES: a blob name is a user predicate (C reads the first byte of the blob's data)
+    @test LK._userpred(a)
     # the data of the blob is the zipper's number
     @test at.name[1:8] == LK._zipper_bytes(1)
     # pl-zip.c: with a symbol, `PL_unify_atom(t, zipper->symbol)`: the same atom, no new blob

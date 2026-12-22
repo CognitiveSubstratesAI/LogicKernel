@@ -408,7 +408,9 @@ end
     root = abspath(joinpath(@__DIR__, ".."))
     res = r2_collect(root, r2_upstream(root))
     fl = [r for r in res.rows if r.cat == "flag"]
-    @test length(fl) > 50 && any(r -> r.status == "refused", fl) &&
+    # No flag setter refuses any more (the generated block of docs/architecture.md: Prolog flags, 0 refused), so the
+    # real tree is pinned at exactly none; that a refusal IS seen is the fixture's check above (flag:debug, flag:autoload)
+    @test length(fl) > 50 && !any(r -> r.status == "refused", fl) &&
         any(r -> r.status == "done", fl) && any(r -> r.status == "missing", fl)
     @test count(r -> r.status == "refused", fl) ==
         length(unique(r.key for r in fl if r.status == "refused"))
@@ -629,9 +631,24 @@ end
     # 59 -> 58 (S13BO, stack s16): `'$cov_start'/1` is ported (the VM's Coverage hooks, src/pl-wam.jl), so its refusal row and owner line (docs/r2_owners.tsv,
     # COV1) went. DERIVED 59 - 1, TO BE MEASURED with the generator's own r2_collect.
     # MERGE S13DJ: both removals together, 59 - 2 - 1 = 56. DERIVED, TO BE MEASURED.
+    # 56 -> 53 (S13SIG4): three owned refusal rows were ported and their owner lines went: sigCrashHandler, the foreign handler of
+    # '$on_signal'/4 and collation_key/2's key that is no code point. DERIVED 56 - 3, TO BE MEASURED.
+    # S13STRM2 (2026-12-22): 56 -> 38, DERIVED, TO BE MEASURED with the generator's own r2_collect. The R2 status block of docs/architecture.md
+    # as regenerated at 0cd0e0811 lists 43 owned rows (99 missing or refused, 56 NO OWNER), so the 56 above was too high. Since then five owned
+    # refusal rows went with their refusals: open/4's lock(Lock), open/4's and set_stream/2's locale(Locale), put_code and Scanrepresent in
+    # ENC_ANSI (their lines in docs/r2_owners.tsv are dropped): 43 - 5 = 38.
+    # MERGE S13DU: S13SIG4's three rows and S13STRM2's five are different rows: 43 - 5 - 3 = 35, DERIVED.
+    # 35 -> 26: MEASURED on the merged tree, from the block the generator wrote (74 missing or refused, 48 NO OWNER), after the owner lines
+    # of seven more refusals that are gone were dropped.
+    # 26 -> 24: MEASURED on the merged tree (52 refused and 20 missing, 48 NO OWNER): S_THREAD_LOCAL and assert_term's
+    # PL_CREATE_THREAD_LOCAL refusal went with their code.
+    # 24 -> 18: MEASURED on the merged tree (46 refused and 20 missing, 48 NO OWNER): the text encodings of PL_text_recode and
+    # text_error (five rows) and set_module's program_space (one) went with their code.
+    # 18 -> 17: MEASURED on the merged tree (41 refused and 19 missing, 43 NO OWNER): the refusal of set_module(program_space(N)) went with its code.
+    # 17 -> 14: MEASURED on the merged tree (38 refused and 19 missing, 43 NO OWNER): three TH1 refusals went with their code.
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
-        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 56
+        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 14
 end
 
 @testset "r2_status: the rendering (counts, per-file table, by-owner list, chart) from hand-built rows" begin

@@ -15,10 +15,12 @@ include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const LK = LogicKernel
 const _I16 = lk_term_type(Union{Int64, Float64, String})
 
-"A database and a local data of it."
+"A database and a local data of it, its canonical directory table empty."
 function _i16_dbs()
     gd = LK.PL_global_data{_I16}()
     ld = LK.PL_local_data{_I16}(gd)
+    # a booted database has entries already (initExpand, pl-os.c): the rows below start from `size == 0`
+    LK.cleanupExpand!(gd)
     return gd, ld
 end
 
@@ -163,9 +165,9 @@ end
         gd2, _ = _i16_dbs()
         @test LK.canonicaliseDir_sync(gd2, real) == real
         @test LK.canonicaliseDir_sync(gd2, link) == real
-        @test LK.canonicaliseDir_sync(gd2, link) == real            # the second time by lookup: the entry for link holds `real`
-        e = LK.lookupCanonicalDir(gd2, link)
-        @test e !== nothing && e.name == link && e.canonical == real
+        @test LK.canonicaliseDir_sync(gd2, link) == real            # the second time the same way
+        # found by id returns before createCanonicalDir (pl-os.c:1195-1200): no entry for the link
+        @test LK.lookupCanonicalDir(gd2, link) === nothing
         # ... and the other way round: the link is seen first
         gd3, _ = _i16_dbs()
         @test LK.canonicaliseDir_sync(gd3, link) == link

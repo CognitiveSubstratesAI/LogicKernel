@@ -388,38 +388,28 @@ end
     end
 end
 
-# A push of a flag F1b refuses by name reaches `set_flag_value` and ends in `NotPortedError` (design D4); swipl itself would carry the side effect out,
-# so these rows are the kernel's answer alone. The value is one swipl accepts, so the refusal is the answer, not a type error. After the refusal the
-# stack is as it was: the flag has no pushed value, a pop raises existence_error (the kernel's answer, upstream's code: the new frame is only linked after
-# `set_flag_value` succeeds).
-const _PF_REFUSED = [
-    ("encoding", "utf8")    # heartbeat left the list in S13EI; agc_margin left the list when the flag was ported (ATOMGC); var_tag left the list when the flag was ported (READOPTS/RDDICT): refusal-flip rule
-]
-
-@testset "push_prolog_flag of a flag refused by name raises NotPortedError (design D4)" begin
+# `encoding`, the last flag refused by name, is set since the encoding ports. swipl 10.1.20: the push sets `octet`, the pop
+# restores `utf8`, a second pop raises existence_error(pushed_flag, encoding).
+@testset "push_prolog_flag(encoding, _) and its pop, as in swipl" begin
     text = join(
         [
-        "r_$(f)(R) :- push_prolog_flag($f, $v), R = ok.\n" *
-        "p_$(f)(R) :- catch(pop_prolog_flag($f), error(E, _), R = E).\n"
-        for (f, v) in _PF_REFUSED
+        "r_encoding(R) :- push_prolog_flag(encoding, octet), current_prolog_flag(encoding, R).\n",
+        "p_encoding(R) :- pop_prolog_flag(encoding), current_prolog_flag(encoding, R).\n",
+        "q_encoding(R) :- catch(pop_prolog_flag(encoding), error(R, _), true).\n"
     ]
     )
-    path = joinpath(mktempdir(), "refused.pl")
+    path = joinpath(mktempdir(), "late.pl")
     write(path, text)
-    for (f, _) in _PF_REFUSED
-        gd = LK.PL_global_data{_PF}()
-        ld = LK.PL_local_data{_PF}(gd)
-        st, _ = LK.load_file!(gd, ld, path)
-        @test st === :ok
-        # UNVERIFIED on the kernel: gate decides (the refusal's class: the push reaches set_flag_value)
-        @test_throws LK.NotPortedError _pf_query(gd, ld, "r_$(f)")
-        # the flag was not left with a pushed value: pop raises existence_error(pushed_flag, F)
-        line = _pf_query(gd, ld, "p_$(f)")
-        @test occursin(
-            "c" * _pf_codes("existence_error") * "/2(a" * _pf_codes("pushed_flag") * ",a" *
-            _pf_codes(f) * ")",
-            line
-        )
-    end
-    @test length(_PF_REFUSED) >= 1
+    gd = LK.PL_global_data{_PF}()
+    ld = LK.PL_local_data{_PF}(gd)
+    st, _ = LK.load_file!(gd, ld, path)
+    @test st === :ok
+    answer(n, v) = "$n c" * _pf_codes(n) * "/1(a" * _pf_codes(v) * ")"
+    @test _pf_query(gd, ld, "r_encoding") == answer("r_encoding", "octet")
+    @test _pf_query(gd, ld, "p_encoding") == answer("p_encoding", "utf8")
+    @test occursin(
+        "c" * _pf_codes("existence_error") * "/2(a" * _pf_codes("pushed_flag") * ",a" *
+        _pf_codes("encoding") * ")",
+        _pf_query(gd, ld, "q_encoding")
+    )
 end

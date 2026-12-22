@@ -137,7 +137,8 @@ end
 
 @testset "dict_option and dict_options called directly (pl-option.c:175, :232)" begin
     _, ld = _od_engine()
-    values() = Union{Nothing, Bool, Int, Float64, _OD}[nothing for _ in _OD_SPECS]
+    values() =
+        Union{Nothing, Bool, Int, Float64, Vector{UInt8}, _OD}[nothing for _ in _OD_SPECS]
     ctx(vs, flags) =
         LK.DictOptCtx{_OD, typeof(_OD_SPECS)}(ld, _OD_SPECS, vs, "x_option", flags)
     # a known key: stored in the slot of its specification, 0 to go on

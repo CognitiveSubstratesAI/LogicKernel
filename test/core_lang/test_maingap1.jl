@@ -112,10 +112,12 @@ end
     @test k.values !== k2.values
 end
 
-# pl-atom.c static_assert(sizeof(reserved) + 5*sizeof(size_t) == 8*sizeof(void*)): PL_blob_t's foreign layout; here a type is (flags, name) and
+# pl-atom.c static_assert(sizeof(reserved) + 5*sizeof(size_t) == 8*sizeof(void*)): PL_blob_t's foreign layout; here a type is (flags, name, hooks) and
 # its five statistics are fields of the registration, 0 at the start.
 @testset "MAINGAP1 pl-atom.c static_assert: PL_blob_t and the statistics fields" begin
-    @test fieldnames(LK.PL_blob_t) == (:flags, :name)
+    # flags, name and the hooks, in the order of SWI-Prolog.h:813-820 (after `magic`)
+    @test fieldnames(LK.PL_blob_t) ==
+        (:flags, :name, :release, :compare, :write, :acquire, :save, :load)
     @test fieldnames(LK.blob_registration)[(end - 4):end] ==
         (:gc_margin, :unregistered, :non_garbage, :live, :space)
     atoms = LK.do_init_atoms!(LK.atoms_t())

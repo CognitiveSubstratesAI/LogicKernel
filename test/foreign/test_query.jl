@@ -58,7 +58,9 @@ function _ydb()
 end
 
 "Open a query of `p` on `args` (terms) under `flags`, in a new foreign frame: `(qid, first argument reference, fid)`."
-function _yopen(p::IxPred{_Y}, args::_Y...; flags=LK.PL_Q_NORMAL | LK.PL_Q_EXT_STATUS)
+function _yopen(
+    p::IxPred{_Y}, args::_Y...; flags=LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS
+)
     ld = p.db.ld
     fid = LK.PL_open_foreign_frame(ld)
     a = LK.PL_new_term_refs(ld, length(args))
@@ -392,7 +394,7 @@ end
     ix_assertz!(p, pq(lk_gnd(Q, Rational{BigInt}(2, 3)), lk_sym(Q, :b)))
     pc = LK.Code(p.def.impl_clauses.first_clause.clause, 1)
     @test LK.decode(pc) == LK.H_MPQ
-    @test LK.arg1Key(pc) == (false, LK.word(0))
+    @test LK.arg1Key(p.db.gd, pc) == (false, LK.word(0))
     ans = vm_call(p, pq(mk_var(Q, UInt64(1)), mk_var(Q, UInt64(2))))
     @test [lk_name(child(t, 3)) for (t, _) in ans] == [:a, :b]
     @test [lk_value(child(t, 2)) for (t, _) in ans] == [1//3, 2//3]

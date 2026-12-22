@@ -309,7 +309,8 @@ and the `user` module, whose procedure table holds the database's predicates. Fi
 upstream's, nesting flattened (`procedures.dirty` is `procedures_dirty`).
 """
 mutable struct PL_global_data{T}
-    _generation::gen_t                                          # generation of the database
+    @atomic _generation::gen_t                                  # generation of the database (`volatile gen_t`, pl-global.h:122:
+    # Julia has no volatile; @atomic, acquire loads and release stores)
     procedures_dirty::Dict{Definition{T}, dirty_def_info{T}}    # procedures.dirty
     clauses_cgc_active::Bool                                    # clauses.cgc_active: CGC running
     clauses_cgc_space_factor::Int                               # clauses.cgc_space_factor: clause GC space factor, `\$cgc_params/6` (pl-setup.c:180; default 8)
@@ -362,6 +363,8 @@ mutable struct PL_global_data{T}
     halt_cancelled::Int                                         # halt.cancelled: times a halt was cancelled (HALT1)
     halt_exit::Bool                                             # (HALT1: the seam where upstream calls `exit(status)`: true, the real exit)
     const halt_exited::Vector{Int}                              # (HALT1: with the seam off, the statuses `exit` was called with)
+    fli_fatal_active::Int                                       # pl-init.c vfatalError: `static int active` (:2311)
+    fli_sys_active::Int                                         # pl-init.c vsysError: `static int active` (:2245)
 
     const event_hook::event_hooks{T}                            # event.hook: the event lists (R2 EV1)
     const closure_refs::Vector{closure{T}}                      # (pl-wrap.c: the closure a closure blob names, by its number in the payload; TAB1-min)
@@ -751,7 +754,7 @@ end
 # PORT: pl-global.h gc as ld_gc
 # DIVERGES: `LD->gc` is `{inferences, status, [marked_attvars], active, stats}`; here also the three stacks' policies (the kernel's stacks are
 # not structs: `global_policy`, `trail_policy`, `local_policy`, `init_stack`/`gcPolicy` values, pl-setup.c:1584, :1690) and `sig_pending`, the
-# bitmask standing in for `LD->signal.pending` (no signal machinery here: `raiseSignal`, `pendingGcSignal`, src/pl-gc.jl). `marked_attvars`
+# bitmask that is `LD->signal.pending` (`raiseSignal`, src/pl-wam.jl; `pendingGcSignal`, src/pl-gc.jl). `marked_attvars`
 # (O_CALL_RESIDUE) is left to G1-3's mark phase.
 "The stack collector's state of one thread (pl-global.h `LD->gc`, G1-GC G1-1)."
 mutable struct ld_gc
@@ -762,7 +765,7 @@ mutable struct ld_gc
     global_policy::gc_stack_policy                              # ORIGINAL: `LD->stacks.global`'s policy
     trail_policy::gc_stack_policy                               # ORIGINAL: `LD->stacks.trail`'s policy
     local_policy::gc_stack_policy                               # ORIGINAL: `LD->stacks.local`'s policy
-    sig_pending::UInt64                                         # ORIGINAL: the pending virtual signals, bit `sig - SIG_PROLOG_OFFSET`
+    sig_pending::UInt64                                         # signal.pending: the pending signals, bit `SIGMASK_MASK(sig)` (one word)
     # ORIGINAL (ALLOC-FIX d, audit D-0971 (4)): the records of ONE collection, kept here and RESET at each use, so a
     # collection allocates nothing. Upstream keeps the counters in `LD->gc` (pl-gc.c:132-151 at the pin 18168e62:
     # `_total_marked`, `_needs_relocation`, `_local_marked`, `_trailcells_deleted`, `_relocation_*`, ...); `vm_state`,
@@ -1142,10 +1145,8 @@ end
 # (`cur_pred_enum`, `cur_enum`, pl-incl.jl). Since R2 O1B: `IO_output_stack` (`LD->IO.output_stack`: the output context stack
 # of `with_output_to/2` and `format/3`'s redirect, src/os/pl-file.jl).
 # Since R2 S2a: `prompt_current`, `prompt_first`, `prompt_first_used` (`LD->prompt`: prompt/2, prompt1/1; src/os/pl-file.jl).
-# Since R2 LB5b: `prompt_next` (`LD->prompt.next`). DIVERGES: only `set_stream/2`'s alias(user_input) sets it
-# (src/os/pl-file.jl); of upstream's readers `PL_write_prompt` (clears it once a prompt is written), `PL_prompt_next` and `resetProlog`
-# are ported since R2 TOP1, but `Sread_user`, `wrapIO` and `Sread_terminal` (pl-file.c, pl-os.c) are TOP1b's pieces E-G, which wait for the
-# audit's ruling on where the stream handle's local data lives. Removal condition: those pieces port the readers.
+# Since R2 LB5b: `prompt_next` (`LD->prompt.next`): set at start-up by `ResetTty` (pl-os.c, from `initIO`) and by the readers
+# `Sread_user` and `Sread_terminal` after a line, cleared by `PL_write_prompt`.
 # Since TAB1 TB0: `tabling` (`LD->tabling`, `ld_tabling` above: the private tabling state, the restraints, the freed objects), and
 # `table_flags_compile_threshold`, `table_flags_drop_intermediate` (`LD->table_flags`, nesting flattened), appended last.
 # Since R2 TOP1b A: `break_level` (`LD->break_level`, pl-setup.c:199: -1 outside a toplevel; `currentBreakLevel`, src/pl-pro.jl), appended last.
@@ -1190,7 +1191,7 @@ end
 # `thread_state`, src/pl-incl.jl). A new local data names the main thread's record, `gd.thread.infos[1]`, which `initPrologThreads!`
 # makes with the database; `alloc_thread` (src/pl-thread.jl) makes a record and a local data of its own. DIVERGES: every local data
 # made by `PL_local_data{T}(gd)` names the same record (upstream: one local data per thread), so two engines of one database are both
-# thread 1 until `alloc_thread` makes the second; nothing enforces one engine per record.
+# thread 1 until `alloc_thread` makes the second; the record names the first that `_set_main_engine!` (src/pl-thread.jl) enters.
 """
     PL_local_data{T}(gd)
 
@@ -1287,14 +1288,21 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     attvar_tail::Int                                            # attvar.tail: its tail
     attvar_attvars::Int                                         # attvar.attvars: the newest link cell (0: NULL)
     attvar_call_residue_vars_count::Int                         # attvar.call_residue_vars_count (AV9)
-    # DIVERGES: alerted is a plain Int32 in PL_local_data; upstream reads and writes it without a barrier from
-    # signal and notify paths; Julia needs no change in a single-OS-thread run; revisit in Phase 2 parallel
-    # execution (D-1421 (3)).
-    alerted::Int32                                              # alerted: ALERT_* (ALERT_WAKEUP, AV3; the two limit bits, P3)
+    @atomic alerted::Int32                                      # alerted: ALERT_* (ALERT_WAKEUP, AV3; the two limit bits, P3)
+    # (THR-LS1c) `@atomic` where upstream's is a plain `int` (pl-global.h:520) that `updateAlerted` and `raiseSignal` swap with
+    # COMPARE_AND_SWAP_INT: Julia swaps only a field declared `@atomic` (DIVERGES, forced). Every access names its order: `:monotonic`
+    # for upstream's plain reads and the owner's `|=`/`&= ~` (a load and a store, upstream's plain read-modify-write), the swap seq_cst.
     slow_unify::Bool                                            # slow_unify: do not use inline unification (updateAlerted; VMIC1)
     depth_info_limit::Int                                       # depth_info.limit (P3): DEPTH_NO_LIMIT when none
     depth_info_reached::Int                                     # depth_info.reached
     trace_yield_port::Int                                       # trace.yield.port: the port `debug_yield` yielded at (NO_PORT: 0)
+    trace_yield_resume_action::Int                              # trace.yield.resume_action: restart after a yield (PL_TRACE_ACTION_NONE: 0; S13YLD)
+    trace_yield_nodebug::Bool                                   # trace.yield.nodebug: leave debug mode at the resume
+    trace_yield_redo_is_jump::Bool                              # trace.yield.redo.is_jump
+    trace_yield_redo_chp::ClauseChoice{T}                       # trace.yield.redo.chp
+    trace_yield_exception_catchfr_ref::Int                      # trace.yield.exception.catchfr_ref (a frame's index, 0 = none)
+    trace_yield_exception_outofstack::Union{Nothing, Symbol}    # trace.yield.exception.outofstack
+    trace_yield_exception_start_tracer::Bool                    # trace.yield.exception.start_tracer
     inference_limit_limit::Int                                  # inference_limit.limit (LD, P3): INFERENCE_NO_LIMIT when none
     tmp_h::Int                                                  # tmp.h: the first of TMP_PTR_SIZE consecutive references
     tmp_top::Int                                                # tmp.top
@@ -1402,6 +1410,8 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     fli_unwind_hooks::Vector{Function}                          # fli (pl-fli.c:5451-5452): the PL_abort_hook() functions, oldest first (FLIGAP1; DIVERGES: a vector, not a linked list)
     clauses_erased_skipped::Int64                               # clauses.erased_skipped: # erased clauses skipped by a clause search (pl-global.h; S99-CGC)
     clauses_cgc_inferences::Int64                               # clauses.cgc_inferences: inferences at the last CGC consideration (pl-global.h; S99-CGC)
+    signal_current::Int                                         # signal.current: the signal a handler runs for, 0 = none (pl-global.h; S13SIG2: `dispatch_signal`)
+    signal_is_sync::Bool                                        # signal.is_sync: that signal is handled synchronously (pl-global.h; S13SIG2)
 end
 function PL_local_data{T}(gd::PL_global_data{T}) where {T}
     ld = _bare_local_data(gd)
@@ -1445,7 +1455,8 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
             Definition{T}(
                 UInt64(0), 0, ClauseList{T}(), UInt64(0), e, code[], ClauseRef{T}[],
                 PL_code_data(
-                    code[], code[], code[], code[], code[], code[], code[], code[], code[]
+                    code[], code[], code[], code[], code[], code[], code[], code[], code[],
+                    code[]
                 ), 0, 0,
                 0
             ),
@@ -1473,6 +1484,9 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         (gd.prolog_flag.mask & prologFlagMask(PLFLAG_VMI_BUILTIN)) == 0,
         DEPTH_NO_LIMIT, 0,                      # depth_info: limit (pl-setup.c: DEPTH_NO_LIMIT), reached
         0,                                      # trace.yield.port: NO_PORT
+        0, false,                               # trace.yield: resume_action (PL_TRACE_ACTION_NONE), nodebug
+        false, ClauseChoice{T}(nothing, word(0)),   # trace.yield.redo: is_jump, chp
+        0, nothing, false,                      # trace.yield.exception: catchfr_ref, outofstack, start_tracer
         INFERENCE_NO_LIMIT,                     # inference_limit.limit (pl-setup.c: INFERENCE_NO_LIMIT)
         0, 0, 0,                                # tmp: set by emptyStacks!
         false, false, 0,                        # exception.processing, in_hook, fr_rewritten
@@ -1568,7 +1582,9 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         0,                                      # _debugstatus.retryFrame: no frame to retry (TRACE1C; pl-global.c: zero)
         Function[],                             # fli (pl-fli.c:5451): no unwind hook (FLIGAP1)
         0,                                      # clauses.erased_skipped: no erased clause skipped yet (S99-CGC)
-        0                                       # clauses.cgc_inferences: no consideration yet (S99-CGC)
+        0,                                      # clauses.cgc_inferences: no consideration yet (S99-CGC)
+        0,                                      # signal.current: no signal is being handled (S13SIG2; pl-global.c: zero)
+        false                                   # signal.is_sync (S13SIG2; pl-global.c: zero)
     )
     allocStacks!(ld)                            # the initial local stack, its spare reserved
     emptyStacks!(ld)
@@ -1584,7 +1600,13 @@ end
 # and `sourceFile` (src/pl-incl.jl).
 function Base.show(io::IO, gd::PL_global_data{T}) where {T}
     print(io, "PL_global_data{", T, "}(modules=", length(gd.modules.modules))
-    print(io, ", files=", length(gd.files_array), ", generation=", gd._generation)
+    print(
+        io,
+        ", files=",
+        length(gd.files_array),
+        ", generation=",
+        (@atomic :acquire gd._generation)
+    )
     print(io, ", bootsession=", gd.bootsession, ")")
     return nothing
 end

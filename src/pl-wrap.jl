@@ -105,11 +105,14 @@ isCallWrapper(c::code)::Bool = c == S_CALLWRAPPER || c == S_TABLED
 
 # PORT: pl-wrap.c skipWrapperPrefix
 # DIVERGES: `codes` and the index of the first instruction (1-based) replace the program counter; the result is the index of
-# the first instruction that is no prefix.
+# the first instruction that is no prefix. `gd`, whose break table `fetchop` reads, is an argument; it is `nothing` where the caller
+# has no database (`freeCodesDefinition!` without one), and the word is then read plain.
 "The index in `codes` of the first instruction after the prefix `chainPredicateSupervisor` prepends (pl-wrap.c)."
-function skipWrapperPrefix(codes::Vector{code}, pc::Int=1)::Int
+function skipWrapperPrefix(
+    gd::Union{Nothing, PL_global_data}, codes::Vector{code}, pc::Int=1
+)::Int
     while true
-        op = codes[pc]                                          # fetchop(PC)
+        op = gd === nothing ? codes[pc] : fetchop(gd, codes, pc)    # fetchop(PC)
         if op == S_MQUAL || op == S_LMQUAL
             pc += 2                                             # stepPC(PC): the opcode and the argument offset
         elseif op == S_SSU_DET || op == S_DET
@@ -138,12 +141,12 @@ function resetWrappedSupervisor(
     gd::PL_global_data{T}, def0::Definition{T}, do_linger::Bool
 )::Nothing where {T}
     codes = def0.codes
-    cw = skipWrapperPrefix(codes)
+    cw = skipWrapperPrefix(gd, codes)
     c = nothing
     while isCallWrapper(codes[cw])
         c = closure_of_word(gd, codes[cw + 2])::closure{T}      # PL_blob_data(cw[2], NULL, NULL)
         codes = c.supervisor                                    # c->def.impl.wrapped.supervisor
-        cw = skipWrapperPrefix(codes)
+        cw = skipWrapperPrefix(gd, codes)
     end
     @assert c !== nothing                                       # assert(def != def0): def is the definition inside the closure
     c.supervisor = def0.code_data.virgin                        # def->impl.wrapped.supervisor = SUPERVISOR(virgin)
@@ -162,13 +165,13 @@ function find_wrapper(
 )::Union{Nothing, Tuple{Vector{code}, Vector{ClauseRef{T}}, Int}} where {T}
     codes = def.codes
     crefs = def.codes_crefs
-    i = skipWrapperPrefix(codes)
+    i = skipWrapperPrefix(gd, codes)
     while isCallWrapper(codes[i])
         codes[i + 3] == name && return (codes, crefs, i)        # codes[3] == (code)name
         c = closure_of_word(gd, codes[i + 2])::closure{T}       # PL_blob_data(codes[2], NULL, NULL)
         codes = c.supervisor                                    # c->def.impl.wrapped.supervisor
         crefs = c.supervisor_crefs
-        i = skipWrapperPrefix(codes)
+        i = skipWrapperPrefix(gd, codes)
     end
     return nothing
 end
@@ -184,12 +187,12 @@ function supervisor_crefs(
 )::Vector{ClauseRef{T}} where {T}
     codes === def.codes && return def.codes_crefs
     cur = def.codes
-    i = skipWrapperPrefix(cur)
+    i = skipWrapperPrefix(gd, cur)
     while isCallWrapper(cur[i])
         c = closure_of_word(gd, cur[i + 2])::closure{T}
         c.supervisor === codes && return c.supervisor_crefs
         cur = c.supervisor
-        i = skipWrapperPrefix(cur)
+        i = skipWrapperPrefix(gd, cur)
     end
     error(
         "supervisor_crefs: the running supervisor of ",
@@ -208,12 +211,12 @@ function innermost_supervisor(
 )::Tuple{Vector{code}, Vector{ClauseRef{T}}} where {T}
     codes = def.codes
     crefs = def.codes_crefs
-    i = skipWrapperPrefix(codes)
+    i = skipWrapperPrefix(gd, codes)
     while isCallWrapper(codes[i])
         c = closure_of_word(gd, codes[i + 2])::closure{T}
         codes = c.supervisor
         crefs = c.supervisor_crefs
-        i = skipWrapperPrefix(codes)
+        i = skipWrapperPrefix(gd, codes)
     end
     return codes, crefs
 end
@@ -371,7 +374,7 @@ function pl_unwrap_predicate2_va(
     holder = nothing                                            # Code *cp = &def->codes
     codes = def.codes
     crefs = def.codes_crefs
-    cw = skipWrapperPrefix(codes)
+    cw = skipWrapperPrefix(gd, codes)
     while isCallWrapper(codes[cw])
         cref = crefs[Int(codes[cw + 1])]                        # code2ptr(ClauseRef, cw[1])
         cl = cref.clause::Clause{T}
@@ -381,7 +384,7 @@ function pl_unwrap_predicate2_va(
             holder = c                                          # cp = &cls->def.impl.wrapped.supervisor
             codes = c.supervisor
             crefs = c.supervisor_crefs
-            cw = skipWrapperPrefix(codes)
+            cw = skipWrapperPrefix(gd, codes)
             continue
         end
 
@@ -416,7 +419,7 @@ function pl_wrapped_predicate2_va(
     def = proc.definition
     codes = def.codes
     crefs = def.codes_crefs
-    cw = skipWrapperPrefix(codes)
+    cw = skipWrapperPrefix(gd, codes)
 
     if isCallWrapper(codes[cw])
         tail = PL_copy_term_ref(ld, A2)
@@ -437,7 +440,7 @@ function pl_wrapped_predicate2_va(
 
             codes = c.supervisor                                # c->def.impl.wrapped.supervisor
             crefs = c.supervisor_crefs
-            cw = skipWrapperPrefix(codes)
+            cw = skipWrapperPrefix(gd, codes)
             isCallWrapper(codes[cw]) || return PL_unify_nil(ld, tail) ? FTRUE : FFALSE
         end
     end

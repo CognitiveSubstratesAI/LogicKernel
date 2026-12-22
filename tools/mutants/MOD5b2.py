@@ -157,9 +157,9 @@ MUTANTS = [
          new="    if false "),
     dict(id="MOD5b-M2 the abolish leaves the old definition shared once too often (KILL H3: ss.definition.shared == 1)", file="src/pl-proc.jl",
          targets=TS,
-         old="        proc.definition = ndef\n        resetProcedure!(gd, proc, true)\n        if unshareDefinition(def) == 0 "
+         old="        proc.definition = ndef\n        m.code_size += SIZEOF_DEFINITION                # ATOMIC_ADD(&module->code_size, sizeof(*ndef))\n        resetProcedure!(gd, proc, true)\n        if unshareDefinition(def) == 0 "
              "                 # odef: nothing shares the link's old definition any more\n            lingerDefinition(gd, def)\n        end\n",
-         new="        proc.definition = ndef\n        resetProcedure!(gd, proc, true)\n"),
+         new="        proc.definition = ndef\n        m.code_size += SIZEOF_DEFINITION                # ATOMIC_ADD(&module->code_size, sizeof(*ndef))\n        resetProcedure!(gd, proc, true)\n"),
     dict(id="MOD5b-M4 the fresh definition counts no sharer where upstream's newDefinition sets 1 (KILL H3: p5.definition.shared == 1)",
          file="src/pl-proc.jl", targets=TS,
          old="cd, 0, m.index, 1               # def->shared = 1",

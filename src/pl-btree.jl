@@ -42,12 +42,12 @@ function btree_find_node(
                    PL_unify_atom(ld, A5, mk_sym(T, :(=)))   # ATOM_equals
         end
 
-        smaller = d == CMP_LESS
-        argpos = fpos + 1 + Int(smaller ? lp : rp)          # n = &f->arguments[arg]
+        arg = d == CMP_LESS ? lp : rp                       # arg = (d == CMP_LESS ? lp : rp)
+        argpos = fpos + 1 + Int(arg)                        # n = &f->arguments[arg]
         nk, nw, _ = _deref_loc(ld, argpos)                  # deRef(n)
         if !(nk == DU_WORD && _is_gcompound(nw)) || ld.gstack[valPtr(nw)] != fd   # !isTerm(*n) || f->definition != fd
             return unify_ptrs_cells(ld, tloc, -(A4 + 1)) &&   # nomatch:
-                   PL_unify_atom(ld, A5, mk_sym(T, smaller ? :< : :>))   # ATOM_smaller : ATOM_larger
+                   PL_unify_atom(ld, A5, mk_sym(T, arg == lp ? :< : :>))   # ATOM_smaller : ATOM_larger (lp == rp: `<`)
         end
         fpos = valPtr(nw)                                   # f = valueTerm(*n)
         tloc = argpos                                       # t = n

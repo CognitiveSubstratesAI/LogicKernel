@@ -378,13 +378,18 @@ end
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════════
 # piece 2: the pseudo console, the process and the shell-failed error names
+# the HANDLE values and the attribute list the mocks of the Windows calls hand out
+_nt_h(n) = Ptr{Cvoid}(UInt(n))
+const _NT_LIST = Ptr{Cvoid}(UInt(0x31))
+const _NT_ATTRS = Ptr{Cvoid}(UInt(0x32))
+
 @testset "Swinpseudoconsole_attributes and Swinfree_pseudoconsole_attributes (pl-nt.c:540-566)" begin
     # UNVERIFIED on the kernel: gate decides
     mk(; malloc_ok=true, init_ok=true, update_ok=true) = begin
         L = Any[]
         w = (
             attribute_list_size=() -> (push!(L, :size); 64),
-            malloc=n -> (push!(L, (:malloc, n)); malloc_ok ? :list : nothing),
+            malloc=n -> (push!(L, (:malloc, n)); malloc_ok ? _NT_LIST : C_NULL),
             init_attribute_list=(l, n) -> (push!(L, (:init, l, n)); init_ok),
             update_pseudoconsole=(l, h) -> (push!(L, (:update, l, h)); update_ok),
             free=l -> push!(L, (:free, l)),
@@ -394,26 +399,26 @@ end
     end
     # all three succeed: the list, the size of the first call handed to malloc and init, nothing freed (:540-557)
     w, L = mk()
-    @test LK.Swinpseudoconsole_attributes(w, :hpc) === :list
-    @test L == Any[:size, (:malloc, 64), (:init, :list, 64), (:update, :list, :hpc)]
+    @test LK.Swinpseudoconsole_attributes(w, :hpc) === _NT_LIST
+    @test L == Any[:size, (:malloc, 64), (:init, _NT_LIST, 64), (:update, _NT_LIST, :hpc)]
     # malloc fails: nothing, init is not called
     w, L = mk(malloc_ok=false)
-    @test LK.Swinpseudoconsole_attributes(w, :hpc) === nothing
+    @test LK.Swinpseudoconsole_attributes(w, :hpc) == C_NULL
     @test L == Any[:size, (:malloc, 64)]
     # init fails: the list is freed, update is not called
     w, L = mk(init_ok=false)
-    @test LK.Swinpseudoconsole_attributes(w, :hpc) === nothing
-    @test L == Any[:size, (:malloc, 64), (:init, :list, 64), (:free, :list)]
+    @test LK.Swinpseudoconsole_attributes(w, :hpc) == C_NULL
+    @test L == Any[:size, (:malloc, 64), (:init, _NT_LIST, 64), (:free, _NT_LIST)]
     # update fails: the list is freed
     w, L = mk(update_ok=false)
-    @test LK.Swinpseudoconsole_attributes(w, :hpc) === nothing
-    @test L[end] == (:free, :list) && count(x -> x isa Tuple && x[1] == :free, L) == 1
+    @test LK.Swinpseudoconsole_attributes(w, :hpc) == C_NULL
+    @test L[end] == (:free, _NT_LIST) && count(x -> x isa Tuple && x[1] == :free, L) == 1
     # the free: no list is no call; a list is deleted, then freed (:560-566)
     w, L = mk()
-    @test LK.Swinfree_pseudoconsole_attributes(w, nothing) === nothing
+    @test LK.Swinfree_pseudoconsole_attributes(w, C_NULL) === nothing
     @test L == Any[]
-    @test LK.Swinfree_pseudoconsole_attributes(w, :list) === nothing
-    @test L == Any[(:delete, :list), (:free, :list)]
+    @test LK.Swinfree_pseudoconsole_attributes(w, _NT_LIST) === nothing
+    @test L == Any[(:delete, _NT_LIST), (:free, _NT_LIST)]
 end
 
 @testset "inheritable_stream_handle (pl-nt.c:569-580)" begin
@@ -427,24 +432,29 @@ end
         (w, L)
     end
     # no stream: nothing, no handle asked
-    w, L = mk(handle=5)
-    @test LK.inheritable_stream_handle(w, nothing) === nothing && L == Any[]
+    w, L = mk(handle=_nt_h(5))
+    @test LK.inheritable_stream_handle(w, nothing) == C_NULL && L == Any[]
     # no handle behind the stream
-    w, L = mk(handle=nothing)
-    @test LK.inheritable_stream_handle(w, :s) === nothing
+    w, L = mk(handle=C_NULL)
+    @test LK.inheritable_stream_handle(w, :s) == C_NULL
     @test L == Any[(:handle, :s)]
     # INVALID_HANDLE_VALUE (-1): nothing, the flag is not set
-    w, L = mk(handle=-1)
-    @test LK.inheritable_stream_handle(w, :s) === nothing
+    w, L = mk(handle=Ptr{Cvoid}(typemax(UInt)))
+    @test LK.inheritable_stream_handle(w, :s) == C_NULL
     @test !any(x -> x[1] == :set, L)
     # SetHandleInformation fails: nothing
-    w, L = mk(handle=5, set_ok=false)
-    @test LK.inheritable_stream_handle(w, :s) === nothing
-    @test L == Any[(:handle, :s), (:set, 5)]
+    w, L = mk(handle=_nt_h(5), set_ok=false)
+    @test LK.inheritable_stream_handle(w, :s) == C_NULL
+    @test L == Any[(:handle, :s), (:set, _nt_h(5))]
     # all well: the handle
-    w, L = mk(handle=5)
-    @test LK.inheritable_stream_handle(w, :s) == 5
+    w, L = mk(handle=_nt_h(5))
+    @test LK.inheritable_stream_handle(w, :s) == _nt_h(5)
 end
+
+# the entry points `GetProcAddress` answers
+const _NT_ADD = Ptr{Cvoid}(UInt(0x41))
+const _NT_REMOVE = Ptr{Cvoid}(UInt(0x42))
+const _NT_PROC = Ptr{Cvoid}(UInt(0x43))
 
 # a CreateProcessW stand-in's record: the command, the inherit flag, the creation flags and the members of the startup info
 _nt_snap(wcmd, inherit, flags, st) = (
@@ -491,7 +501,7 @@ end
 # the stand-ins of System_nt (a `NamedTuple` of closures) and its log
 function _nt_sys(;
     hpc=nothing, attrs_ok=true, console=false,
-    handles=Dict(:in => 11, :out => 12, :err => 13),
+    handles=Dict(:in => _nt_h(11), :out => _nt_h(12), :err => _nt_h(13)),
     create_ok=true, msg=[0], exit_code=3
 )
     L = Any[]
@@ -502,10 +512,10 @@ function _nt_sys(;
         swinrelease_pseudoconsole=s -> push!(L, (:release, s)),
         have_console=() -> (push!(L, :have_console); console),
         flush=s -> push!(L, (:flush, s)),
-        swinhandle=s -> (push!(L, (:handle, s)); get(handles, s, nothing)),
+        swinhandle=s -> (push!(L, (:handle, s)); get(handles, s, C_NULL)),
         set_handle_inherit=h -> (push!(L, (:inherit, h)); true),
         attribute_list_size=() -> 64,
-        malloc=n -> attrs_ok ? :attrs : nothing,
+        malloc=n -> attrs_ok ? _NT_ATTRS : C_NULL,
         free=l -> push!(L, (:free, l)),
         init_attribute_list=(l, n) -> true,
         update_pseudoconsole=(l, h) -> true,
@@ -535,7 +545,8 @@ _nt_create(L) = L[findfirst(x -> x isa Tuple && x[1] == :create, L)][2]
     @test LK.System_nt(w, "ls") == 3
     s = _nt_create(L)
     @test s.wcmd == UInt16[0x6c, 0x73, 0] && s.inherit === true && s.flags == 0x08000000
-    @test s.dwFlags == 0x100 && (s.hin, s.hout, s.herr) == (11, 12, 13) && s.cb == 68
+    @test s.dwFlags == 0x100 &&
+        (s.hin, s.hout, s.herr) == (_nt_h(11), _nt_h(12), _nt_h(13)) && s.cb == 68
     @test [x for x in L if !(x isa Tuple && x[1] in (:pty, :handle, :inherit, :create))] ==
         Any[
         :have_console,
@@ -568,21 +579,25 @@ _nt_create(L) = L[findfirst(x -> x isa Tuple && x[1] == :create, L)][2]
     @test LK.System_nt(w, "ls") == -1
     @test count(==(:pump), L) == 0
     # row 5: a handle that is missing: no inheritance, no flag, and the later streams are not asked
-    w, L = _nt_sys(handles=Dict(:in => 11, :err => 13))                 # no output handle
+    w, L = _nt_sys(handles=Dict(:in => _nt_h(11), :err => _nt_h(13)))                 # no output handle
     @test LK.System_nt(w, "ls") == 3
     s = _nt_create(L)
     @test s.inherit === false && s.dwFlags == 0
     @test [x for x in L if x isa Tuple && x[1] == :handle] ==
         Any[(:handle, :in), (:handle, :out)]
-    w, L = _nt_sys(handles=Dict(:out => 12, :err => 13))                # no input handle: neither of the others is asked
+    w, L = _nt_sys(handles=Dict(:out => _nt_h(12), :err => _nt_h(13)))                # no input handle: neither of the others is asked
     LK.System_nt(w, "ls")
     @test [x for x in L if x isa Tuple && x[1] == :handle] == Any[(:handle, :in)]
     @test _nt_create(L).inherit === false
-    w, L = _nt_sys(handles=Dict(:in => 11, :out => 12, :err => -1))     # an invalid error handle
+    w, L = _nt_sys(
+        handles=Dict(
+            :in => _nt_h(11), :out => _nt_h(12), :err => Ptr{Cvoid}(typemax(UInt))
+        )
+    )     # an invalid error handle
     LK.System_nt(w, "ls")
     @test _nt_create(L).inherit === false && _nt_create(L).dwFlags == 0
     @test [x for x in L if x isa Tuple && x[1] == :inherit] ==
-        Any[(:inherit, 11), (:inherit, 12)]
+        Any[(:inherit, _nt_h(11)), (:inherit, _nt_h(12))]
     # row 6: CreateProcessW fails: -1, the shell-failed error once with the command text and WinError(); no close, wait or ctrl
     w, L = _nt_sys(create_ok=false, console=true)
     @test LK.System_nt(w, "ls -l") == -1
@@ -594,13 +609,13 @@ _nt_create(L) = L[findfirst(x -> x isa Tuple && x[1] == :create, L)][2]
     w, L = _nt_sys(hpc=:hpc)
     @test LK.System_nt(w, "ls") == 3
     s = _nt_create(L)
-    @test s.attrs === :attrs && s.cb == 112 && s.flags == 0x80000 && s.inherit === true &&
+    @test s.attrs == _NT_ATTRS && s.cb == 112 && s.flags == 0x80000 && s.inherit === true &&
         s.dwFlags == 0
     ic = findfirst(x -> x isa Tuple && x[1] == :create, L)
     @test findfirst(==((:flush, :out)), L) < findfirst(==((:flush, :err)), L) < ic
     @test !any(x -> x == :have_console || (x isa Tuple && x[1] in (:handle, :ctrl)), L)
     # after the wait: the list is deleted and freed, then the pseudo console of the input is released
-    @test L[(end - 2):end] == Any[(:delete, :attrs), (:free, :attrs), (:release, :in)]
+    @test L[(end - 2):end] == Any[(:delete, _NT_ATTRS), (:free, _NT_ATTRS), (:release, :in)]
     # row 8: the attribute list cannot be made: the pseudo console is released once, before the process is made, and the handle
     # branch follows, with the console asked for (both answers)
     for con in (true, false)
@@ -617,7 +632,7 @@ _nt_create(L) = L[findfirst(x -> x isa Tuple && x[1] == :create, L)][2]
     # row 9: a pseudo console and CreateProcessW fails: -1, and the list is still deleted, freed and the console released
     w, L = _nt_sys(hpc=:hpc, create_ok=false)
     @test LK.System_nt(w, "ls") == -1
-    @test L[(end - 2):end] == Any[(:delete, :attrs), (:free, :attrs), (:release, :in)]
+    @test L[(end - 2):end] == Any[(:delete, _NT_ATTRS), (:free, _NT_ATTRS), (:release, :in)]
 end
 
 @testset "_utf16_code_points (the UTF-16 reader of PLAT4)" begin
@@ -825,7 +840,7 @@ end
     # LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR 0x100 | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS 0x1000 (pl-nt.c:844, 847)
     mk(found) = begin
         L = String[]
-        (n -> (push!(L, n); n in found ? (c -> true) : nothing), L)
+        (n -> (push!(L, n); n in found ? _NT_PROC : C_NULL), L)
     end
     st = LK.DlState()
     gp, L = mk(["AddDllDirectory", "RemoveDllDirectory"])
@@ -891,13 +906,14 @@ function _nt_dll_w(; dirw=d -> LK.utf8towcs_buffer(d), addf=:record, errno=2, an
         get_proc_address=n -> (
             push!(L, (:proc, n));
             if n == "AddDllDirectory"
-                af
+                _NT_ADD
             elseif n == "RemoveDllDirectory"
-                (c -> true)
+                _NT_REMOVE
             else
-                nothing
+                C_NULL
             end
         ),
+        add_dll_directory=(f, p) -> (@assert(f == _NT_ADD); af(p)),
         get_last_error=() -> errno,
         win_error_no=id -> (push!(L, (:errno_text, id)); "text$id")
     )
@@ -935,7 +951,7 @@ end
     @test !any(x -> x[1] == :proc, L)
     # AddDllDirectory is not in kernel32 (the flags are 0): false, no exception
     w = (
-        os_filename_w=d -> _nt_w(d), get_proc_address=n -> nothing,
+        os_filename_w=d -> _nt_w(d), get_proc_address=n -> C_NULL,
         get_last_error=_nt_never("get_last_error"),
         win_error_no=_nt_never("win_error_no")
     )
@@ -981,23 +997,26 @@ end
     # UNVERIFIED on the kernel: gate decides
     db = _RDB()
     ld = db.ld
-    mkst(f) = (st=LK.DlState(); st.f_RemoveDllDirectory=f; st)
+    mkst(p) = (st=LK.DlState(); st.f_RemoveDllDirectory=p; st)
+    # `RemoveDllDirectory` through the entry point the state holds; the stand-in answers `ok`
+    rm(ok) = (
+        win_error=() -> "the last error",
+        remove_dll_directory=(f, c) -> (@assert(f == _NT_REMOVE); push!(seen, c); ok)
+    )
     cookie() = (t=LK.PL_new_term_ref(ld); LK.PL_put_integer(ld, t, 4242); t)
     seen = Any[]
-    w = (win_error=() -> "the last error",)
-    @test LK.win_remove_dll_directory(
-        ld, mkst(c -> (push!(seen, c); true)), w, cookie()
-    ) === true
+    @test LK.win_remove_dll_directory(ld, mkst(_NT_REMOVE), rm(true), cookie()) === true
     @test seen == Any[4242]
     # RemoveDllDirectory fails: false and a system error with WinError()'s text
-    @test LK.win_remove_dll_directory(ld, mkst(c -> false), w, cookie()) === false
+    @test LK.win_remove_dll_directory(ld, mkst(_NT_REMOVE), rm(false), cookie()) === false
     b = _nt_ball(ld)
     @test b !== nothing && _nt_formal(b) == "system_error" && _nt_msg(b) == "the last error"
     # no entry point: false, no exception
-    @test LK.win_remove_dll_directory(ld, mkst(nothing), w, cookie()) === false
+    @test LK.win_remove_dll_directory(ld, mkst(C_NULL), rm(true), cookie()) === false
     @test _nt_ball(ld) === nothing
     # a cookie that is no integer: false and the type error of the conversion
-    @test LK.win_remove_dll_directory(ld, mkst(c -> true), w, _nt_atom(ld, "x")) === false
+    @test LK.win_remove_dll_directory(ld, mkst(_NT_REMOVE), rm(true), _nt_atom(ld, "x")) ===
+        false
     b = _nt_ball(ld)
     @test b !== nothing && _nt_formal(b) == "type_error(integer,x)"
 end
@@ -1033,7 +1052,7 @@ function _nt_dlopen_w(;
     L = Any[]
     w = (
         os_filename_w=d -> (push!(L, (:osw, d)); osw(d)),
-        get_proc_address=n -> (push!(L, (:proc, n)); flags_ok ? (c -> true) : nothing),
+        get_proc_address=n -> (push!(L, (:proc, n)); flags_ok ? _NT_PROC : C_NULL),
         load_library_ex=(p, f) ->
             (push!(L, (:load, copy(p), f)); loaded === :handle ? :hLib : nothing),
         win_error=() -> "the last error"

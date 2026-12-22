@@ -161,12 +161,11 @@ console_functions(;
 ) =
     console_functions(read, write, close, control, seek)
 
-abstract type ansi_handle end
-
+# `handle` is the `void *` of `IOSTREAM`; `S` is `ansi_stream`, which is declared after this struct and points back to it.
 "The stream pl-ntconsole.c wraps: the four fields of `IOSTREAM` it reads or writes, and what `PL_ttymode(s)` answers (`ttymode`)."
-mutable struct ansi_iostream
+mutable struct ansi_iostream{S}
     flags::UInt32
-    handle::Union{Nothing, Int, ansi_handle}
+    handle::Union{Nothing, Int, S}
     functions::console_functions
     encoding::IOENC
     ttymode::Int
@@ -174,16 +173,16 @@ end
 ansi_iostream(
     flags::UInt32; handle=nothing, functions=console_functions(), encoding=ENC_UNKNOWN,
     ttymode=0
-) = ansi_iostream(flags, handle, functions, encoding, ttymode)
+) = ansi_iostream{ansi_stream}(flags, handle, functions, encoding, ttymode)
 
 # ORIGINAL (PLAT3): the typedef `ansi_stream`
 # (the struct of pl-ntconsole.c:64-79; the C `memset(as, 0, ...)` of `wrap_console` is this constructor)
 "The state of one wrapped console stream (pl-ntconsole.c:64-79); `buffer` holds `ANSI_BUFFER_SIZE` units, `argv` `ANSI_MAX_ARGC` ints."
-mutable struct ansi_stream <: ansi_handle
+mutable struct ansi_stream
     magic::Int
     hConsole::UInt
-    pStream::ansi_iostream
-    saved_handle::Union{Nothing, Int, ansi_handle}
+    pStream::ansi_iostream{ansi_stream}
+    saved_handle::Union{Nothing, Int, ansi_stream}
     buffer::Vector{UInt16}
     buffered::Int
     argv::Vector{Int}
@@ -214,14 +213,14 @@ ansi_stream(s::ansi_iostream) =
 # ORIGINAL (PLAT3): the C statics and globals this file reads, as a caller-owned record
 # (the statics `con_functions` and `saved_functions` of pl-ntconsole.c:82-83 and the standard streams `PL_w32_wrap_ansi_console` reads)
 "The state of pl-ntconsole.c over the seam `api`: the two function tables, the three standard streams, `Suser_input`, and the flag `tty_control`."
-mutable struct console_state{A <: console_api}
+mutable struct console_state{A}
     api::A
     con_functions::console_functions            # static IOFUNCTIONS con_functions
     saved_functions::console_functions          # static IOFUNCTIONS *saved_functions
-    Sinput::ansi_iostream
-    Soutput::ansi_iostream
-    Serror::ansi_iostream
-    Suser_input::Union{Nothing, ansi_iostream}
+    Sinput::ansi_iostream{ansi_stream}
+    Soutput::ansi_iostream{ansi_stream}
+    Serror::ansi_iostream{ansi_stream}
+    Suser_input::Union{Nothing, ansi_iostream{ansi_stream}}
     tty_control::Bool                           # PL_set_prolog_flag("tty_control", PL_BOOL, true)
 end
 

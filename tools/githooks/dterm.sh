@@ -107,6 +107,9 @@ D0164_ALLOW=(
     '"Recursive cra''sh; omitting cra''sh report\\n\"'
     # src/swipl-ld.c:753, the usage text's line of the option -toplevel, without its indent and line end
     '-toplevel goal   (Prolog) abo''rt toplevel goal'
+    # 2026-12-22, src/os/pl-cstack.c:848 and :852 (sigCra''shHandler): the label it passes to save_backtrace and to
+    # printCra''shContext (src/os/pl-cstack.jl, the same two calls), with its quotes
+    '"cra''sh"'
 )
 
 # FAIL CLOSED (audit D-0652 item 1). A filter that emits nothing would pass every line to "no hit": a silent

@@ -13,8 +13,7 @@ include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _D = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 # frames as test_lb7_backtrace.jl's `_lbhand`: z (off the stack) <- fr1 (thra9p/0, a clause) <- fr2 (thra9p/0, no clause) <- frF (between/3, foreign)
-function _dbhand(::Type{T}) where {T}
-    gd = LK.PL_global_data{T}()
+function _dbhand(::Type{T}, gd=LK.PL_global_data{T}()) where {T}
     ld = LK.PL_local_data{T}(gd)
     ld.GD = gd
     user = LK.MODULE_user(gd)
@@ -53,7 +52,9 @@ end
 _dbtexts(ld, n0) = String[LK.sym_text(m[2]) for m in ld.messages[(n0 + 1):end]]
 
 @testset "DBG1 printMessagev collects PL_backtrace(5, 1) in the recursive-call branch (pl-error.c:1105-1113)" begin
-    gd, ld, cl, fdef, h = _dbhand(_D)
+    # an UNBOOTED database (`setupProlog`): a booted copy (`PL_global_data{T}()`) defines print_message/2, so printMessage would
+    # not take the fallback branch these rows follow (pl-error.c:1105-1113)
+    gd, ld, cl, fdef, h = _dbhand(_D, LK.setupProlog(_D))
     expected = LK.PL_backtrace_string(ld, 5, LK.PL_BT_SAFE)
     @test expected !== nothing && !isempty(expected)        # both sides non-empty: three frames, depth 5 reaches them all
     @test count(==('\n'), expected) == 3

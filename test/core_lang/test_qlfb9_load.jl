@@ -920,3 +920,52 @@ end
     LK.Sclose(w)
     @test bufp[][1:sizep[]] == vcat(hdr, wbar, wfoo, UInt8['X', 'T'])
 end
+
+# ── a clause with a dict in its code (pl-qlf.c:1578, 1726-1729; pl-dict.c resortDictsInClause) ────────────────────────────────────────
+
+"The dict `_{qdA: 10, qdZ: 20}` of the database `db` in a fresh term reference (`PL_put_dict` orders it by the database's atom words)."
+function _q9_dict(db)::Int
+    ld = db.ld
+    v = LK.PL_new_term_refs(ld, 2)
+    @test LK.PL_put_integer(ld, v, 10) && LK.PL_put_integer(ld, v + 1, 20)
+    t = LK.PL_new_term_ref(ld)
+    @test LK.PL_put_dict(ld, t, nothing, 2, _R[_q9_atom("qdA"), _q9_atom("qdZ")], v)
+    return t
+end
+
+@testset "qlfLoad: the dicts of a clause are re-sorted to the atom order of the loading database (resortDictsInClause)" begin
+    mktempdir() do d
+        path = joinpath(d, "md.qlf")
+        wdb = _RDB()
+        gd, ld = wdb.gd, wdb.ld
+        wa = LK._atom_word!(ld, _q9_atom("qdA"))                     # the saving order: qdA before qdZ
+        wz = LK._atom_word!(ld, _q9_atom("qdZ"))
+        @test wa < wz
+        m = LK.lookupModule(gd, _q9_atom("qmd"))
+        ld.modules_source = m.index
+        t = LK.PL_new_term_ref(ld)
+        LK.PL_put_atom(ld, t, _q9_atom(path))
+        st = LK.qlfOpen(ld, t)
+        @test st !== nothing
+        @test LK.qlfStartModule(ld, st, m)
+        h = LK.PL_new_term_ref(ld)
+        f = LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, _q9_atom("qdc")), 1)
+        @test LK.PL_cons_functor_v(ld, h, f, _q9_dict(wdb))
+        @test LK.addClauseWic(gd, ld, st, h, _q9_atom("/q9/qmd.pl"))
+        @test LK.qlfEndPart(st)
+        @test LK.qlfClose(ld, st)
+
+        rdb = _q9_db()
+        rz = LK._atom_word!(rdb.ld, _q9_atom("qdZ"))                 # the loading order: qdZ before qdA
+        ra = LK._atom_word!(rdb.ld, _q9_atom("qdA"))
+        @test rz < ra                                                # else the row proves nothing
+        rdb.ld.modules_source = rdb.user.index
+        ref = Ref{Union{Nothing, LK.module_t{_R}}}(nothing)
+        @test LK.qlfLoad(rdb.ld, _q9_reader(path), ref)
+        m2 = LK.lookupModule(rdb.gd, _q9_atom("qmd"))
+        proc = LK.lookupProcedure(_q9_atom("qdc"), 1, m2)
+        @test LK.PL_call_predicate(
+            rdb.gd, rdb.ld, nothing, LK.PL_Q_NORMAL, proc, _q9_dict(rdb)
+        )
+    end
+end

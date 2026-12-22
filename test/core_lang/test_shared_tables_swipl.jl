@@ -3,7 +3,8 @@
 #   * Oracle: each row `rN(R)` of `_SH_PROGRAM` has its answer in `_SH_ROWS`, printed by the pin's swipl (10.1.20, two identical runs); the kernel
 #     proves `rN(R), R == Answer`, and so does a live swipl when it is on PATH.
 #   * No oracle: st03 and st04 read the kernel's tables and its mutex; the expected values are from the C text.
-#   * st05: goals whose answer depends on what ran before, each in a fresh kernel (swipl, two runs: true); st06 reads the kernel's IDG nodes.
+#   * st05: goals whose answer depends on what ran before, each in a fresh kernel (swipl, two runs: true); st06 reads the kernel's IDG nodes; st07, st08 call the shared arms
+#     of `destroy_answer_trie`, `with_new_idg` and `idg_destroy` directly.
 #   * UNVERIFIED (nothing was compiled or run when these rows were written): every kernel answer; the gate decides.
 using Test, LogicKernel
 const LK = LogicKernel
@@ -257,5 +258,37 @@ end
     @test a.IDG === n                               # idg_reset: the node stays on the trie
     @test n.falsecount == 0 && n.answer_count == 0
     @test (a.flags & LK.TRIE_COMPLETE) == 0
+    @test a.tid == 0                                # abolish_shared_table takes the table and drops it
+    @test !islocked(gd.tabling_cvar.lock)
+end
+
+# No oracle: the kernel's own records; the expected values are from the C text (destroy_answer_trie :4472-4492; with_new_idg is
+# the kernel's mutex form of the compare-and-swap of idg_init_variant).
+@testset "st07: destroy_answer_trie resets a shared table and keeps it; its IDG node is made under the shared-table mutex, once" begin
+    gd, ld = _sh_load()
+    @test _sh_ask_deadline(gd, ld, "f1") == "true"
+    a = _sh_tables(gd)[1]
+    n = a.IDG
+    @test LK.with_new_idg(_ -> false, ld, a)        # it has a node: `make` is not run
+    @test a.IDG === n
+    @test _sh_waits(gd, () -> LK.with_new_idg(_ -> true, ld, a))
+    @test LK.destroy_answer_trie(ld, a)
+    @test any(x -> x === a, _sh_tables(gd))         # still in the shared variant table
+    @test (a.flags & LK.TRIE_COMPLETE) == 0
+    @test a.tid == 0
+    @test !islocked(gd.tabling_cvar.lock)
+end
+
+# No oracle: the kernel's own records; the expected values are from the C text (idg_destroy).
+@testset "st08: idg_destroy takes the node of a shared table out of the database's registry" begin
+    gd, ld = _sh_load()
+    @test _sh_ask_deadline(gd, ld, "f1") == "true"
+    a = _sh_tables(gd)[1]
+    n = a.IDG
+    i = n.registry_index
+    @test LK.idg_registry_get(gd.tabling_idg_registry, i) === n
+    a.IDG = nothing
+    LK.idg_destroy(ld, n)
+    @test LK.idg_registry_get(gd.tabling_idg_registry, i) !== n
     @test !islocked(gd.tabling_cvar.lock)
 end

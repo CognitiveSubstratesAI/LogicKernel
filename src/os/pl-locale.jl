@@ -469,7 +469,7 @@ function locale_decimal_point_property(
     ld::PL_local_data{T}, l::PL_locale_rec{T}, prop::term_t
 )::Bool where {T}
     isempty(l.decimal_point) && return false
-    return PL_unify_atom(ld, prop, mk_sym(T, Symbol(l.decimal_point)))      # PL_unify_wchars(prop, PL_ATOM, ...)
+    return PL_unify_atom(ld, prop, mk_sym(T, _sym_of_text(String(l.decimal_point))))      # PL_unify_wchars(prop, PL_ATOM, ...)
 end
 
 # PORT: pl-locale.c locale_thousands_sep_property
@@ -478,7 +478,7 @@ function locale_thousands_sep_property(
     ld::PL_local_data{T}, l::PL_locale_rec{T}, prop::term_t
 )::Bool where {T}
     isempty(l.thousands_sep) && return false
-    return PL_unify_atom(ld, prop, mk_sym(T, Symbol(l.thousands_sep)))
+    return PL_unify_atom(ld, prop, mk_sym(T, _sym_of_text(String(l.thousands_sep))))
 end
 
 # ORIGINAL: `s[i]` of a C string held as a vector ended by 0: the 0 past its end.
@@ -908,7 +908,7 @@ function pl_set_locale1_va(
     if l !== ol
         gd.locale.current = l                                   # already acquired
         ol === nothing || releaseLocale(ol)
-        snap = _locale_snapshot(l)
+        snap = _locale_snapshot(gd, l)
         for i in 1:5                                            # set locale of standard streams
             st = ld.IO_streams[i]
             st === nothing || Ssetlocale(st, snap)
@@ -931,11 +931,13 @@ end
 
 # ── the C interface ──────────────────────────────────────────────────────────────────────────────────
 
-# ORIGINAL: the three strings of the locale object `l`, the snapshot a stream holds (src/os/pl-stream.jl `PL_locale`); the
+# ORIGINAL: the three strings of the locale object `l` and its number, the snapshot a stream holds (src/os/pl-stream.jl `PL_locale`); the
 # grouping is copied, so a later edit of `l` does not reach it.
-"The `PL_locale` view of `l`: its decimal point, thousands separator and (a copy of) its grouping."
-function _locale_snapshot(l::PL_locale_rec{T})::PL_locale where {T}
-    return PL_locale(l.decimal_point, l.thousands_sep, copy(l.grouping))
+"The `PL_locale` view of `l`: its decimal point, thousands separator, (a copy of) its grouping and its number."
+function _locale_snapshot(gd::PL_global_data{T}, l::PL_locale_rec{T})::PL_locale where {T}
+    return PL_locale(
+        l.decimal_point, l.thousands_sep, copy(l.grouping), _locale_serial!(gd, l)
+    )
 end
 
 # PORT: pl-locale.c initStreamLocale
@@ -945,7 +947,7 @@ end
 function initStreamLocale(gd::PL_global_data{T}, s::IOSTREAM)::Bool where {T}
     l = gd.locale.current
     l === nothing && (l = gd.locale.default_locale)
-    l === nothing || Ssetlocale(s, _locale_snapshot(l))
+    l === nothing || Ssetlocale(s, _locale_snapshot(gd, l))
     return true
 end
 
@@ -959,7 +961,7 @@ function initDefaultsStreamsLocale(
     l = gd.locale.default_locale
     if l !== nothing
         for s in (sin, sout)
-            s.locale === nothing && Ssetlocale(s, _locale_snapshot(l))
+            s.locale === nothing && Ssetlocale(s, _locale_snapshot(gd, l))
         end
     end
     return nothing

@@ -175,9 +175,9 @@ function is_meta_call(ld::PL_local_data{T}, fr::Int)::Bool where {T}
             pcr === nothing && return false
             cl = pcr.clause
             cl === nothing && return false
-            pc = prevPC(cl, f.programPointer)           # prevPC(cl, fr->programPointer)
+            pc = prevPC(_query_gd(ld), cl, f.programPointer)           # prevPC(cl, fr->programPointer)
             if pc !== nothing
-                op = decode(pc)                         # fetchop(pc)
+                op = fetchop(_query_gd(ld), pc)                         # fetchop(pc)
                 if op == I_CALL1 || op == I_CALLATM || op == I_DEPARTATMV ||
                     op == I_CALLATMV || op == I_CALLM || op == I_CALLN
                     return true
@@ -1374,23 +1374,22 @@ _tty_or_nothing(s::Union{Nothing, IOSTREAM})::Union{Nothing, IOSTREAM} =
     (s !== nothing && (s.flags & SIO_ISATTY) != 0) ? s : nothing
 
 # PORT: pl-trace.c interruptHandler
-# DIVERGES: the engine is the argument (`GET_LD`) and `safe` is an argument too: upstream's first half decides it from `LD->signal.is_sync`, `PL_pending(sig)`
-# (`PL_clearsig`, else `PL_raise(sig)` and return: "Reposting as synchronous") and `LD->critical`, which belongs to the signal dispatch; the kernel's dispatch serves
-# the collector's virtual signals only (`_dispatch_gc_signal`), keeps no pending bit for SIGINT and installs no OS handler (`enable_debug_on_interrupt`),
-# so a caller decides `safe` (`PL_interrupt`: true, the synchronous path). `!GD->initialised` is not tested (the database exists with its engine), and
+# DIVERGES: the engine is the argument (`GET_LD`); the `__unix__` arm decides `safe`. The kernel installs no OS handler (`enable_debug_on_interrupt`).
+# `!GD->initialised` is not tested (the database exists with its engine), and
 # `!LD` (a thread with no engine) has no case. `Sdout` is `Suser_error`, `Sdin` is `Suser_input`; text goes through `PutString`. `unblockSignal(sig)`
 # (the OS signal mask) has no body: the kernel blocks none. `ResetTty` is src/os/pl-os.jl's, and `Sreset` is called on the terminals among the user streams (`_tty_or_nothing`). `PL_rethrow()` (a `longjmp` to `LD->exception.throw_environment`)
 # is not made: the exception of the unwinding call stays pending and the handler returns, as the `PL_throw` family of this kernel does. `getpid()` is `Libc.getpid()`.
 # `pl_break()` is `pl_break(gd, ld)` and `pl_trace()` is `pl_trace(ld)`. `save_backtrace`/`print_backtrace_named` are the fallbacks of src/os/pl-cstack.jl.
 # `#ifdef O_DEBUGGER` (the `g` and `t` keys) holds: the kernel has the debugger.
 """
-    interruptHandler(ld, sig, safe)
+    interruptHandler(ld, sig)
 
 Read keys from `user_input` and act on them until one ends the interrupt: `a` raises the unwind exception, `b` break, `c` continue, `e` / end of file exit,
-`g` the goals (`PL_backtrace(5, PL_BT_USER)`), `s` the C-stack, `p` the process id, `t` trace, `h` / `?` help (pl-trace.c). With `safe` false only `c`, `p`,
+`g` the goals (`PL_backtrace(5, PL_BT_USER)`), `s` the C-stack, `p` the process id, `t` trace, `h` / `?` help (pl-trace.c). A signal that is not handled synchronously is made pending
+and runs at the next safe point; when it is pending already the interrupt is forced, and only `c`, `p`,
 `s` and `e` are safe: `b` and `t` refuse.
 """
-function interruptHandler(ld::PL_local_data{T}, sig::Int, safe::Bool)::Nothing where {T}
+function interruptHandler(ld::PL_local_data{T}, sig::Int)::Nothing where {T}
     gd = _query_gd(ld)
     out = Suser_error(ld)::IOSTREAM                     # Sdout
     firsttime = true                                    # int first = true
@@ -1404,6 +1403,17 @@ function interruptHandler(ld::PL_local_data{T}, sig::Int, safe::Bool)::Nothing w
                 _message_term(ld, :thread_exit, _err_atom(ld, mk_sym(T, Symbol("true"))))
             )
         )
+            return nothing
+        end
+    end
+
+    safe = true
+    if !ld.signal_is_sync                               # if ( !LD->signal.is_sync )
+        if pendingGcSignal(ld, sig)                     # if ( PL_pending(sig) )
+            clearGcSignal!(ld, sig)                     # PL_clearsig(sig)
+            safe = false
+        else
+            PL_raise(ld, sig)                           # (reposting as synchronous)
             return nothing
         end
     end
@@ -1516,10 +1526,10 @@ function interruptHandler(ld::PL_local_data{T}, sig::Int, safe::Bool)::Nothing w
 end
 
 # PORT: pl-trace.c PL_interrupt
-# DIVERGES: the engine is the argument; the call is the synchronous one (`safe` true), see `interruptHandler`.
-"The interrupt entry (pl-trace.c `PL_interrupt`): run the interrupt handler for `sig` as a safe, synchronous signal."
+# DIVERGES: the engine is the argument.
+"The interrupt entry (pl-trace.c `PL_interrupt`): run the interrupt handler for `sig`."
 function PL_interrupt(ld::PL_local_data{T}, sig::Int)::Nothing where {T}
-    interruptHandler(ld, sig, true)
+    interruptHandler(ld, sig)
     return nothing
 end
 
@@ -2269,7 +2279,8 @@ function traceAction(
 end
 
 # Not in pl-trace.c: whether the atom `a` is the atom named `name` (the C compares with `ATOM_continue` and the like).
-(_trace_atom_is(a::T, name::Symbol)::Bool) where {T} =
+# `a` may be a leaf type of the implementation (alt: AltSym): the term type comes from the engine
+_trace_atom_is(ld::PL_local_data{T}, a, name::Symbol) where {T} =
     sym_key(a) == sym_key(mk_sym(T, name))
 
 # PORT: pl-trace.c process_trace_action
@@ -2295,41 +2306,41 @@ function process_trace_action(
     gd = _query_gd(ld)
     a = PL_get_atom(ld, action)
     if a !== nothing
-        if _trace_atom_is(a, :continue) || _trace_atom_is(a, :creep)
+        if _trace_atom_is(ld, a, :continue) || _trace_atom_is(ld, a, :creep)
             ld.debugstatus_tracing = true
             return PL_TRACE_ACTION_CONTINUE
-        elseif _trace_atom_is(a, :nodebug)
+        elseif _trace_atom_is(ld, a, :nodebug)
             nodebugp[] = true
             return PL_TRACE_ACTION_CONTINUE
-        elseif _trace_atom_is(a, :leap)
+        elseif _trace_atom_is(ld, a, :leap)
             tracemode(ld, false, nothing)
             return PL_TRACE_ACTION_CONTINUE
-        elseif _trace_atom_is(a, :fail)
+        elseif _trace_atom_is(ld, a, :fail)
             return PL_TRACE_ACTION_FAIL
-        elseif _trace_atom_is(a, :skip)
+        elseif _trace_atom_is(ld, a, :skip)
             if (port & (CALL_PORT | REDO_PORT)) != 0
                 ld.debugstatus_skiplevel = UInt(levelFrame(ld.frames[frame]))
                 ld.frames[frame].flags |= FR_SKIPPED            # set(frame, FR_SKIPPED)
             end
             return PL_TRACE_ACTION_CONTINUE
-        elseif _trace_atom_is(a, :up)
+        elseif _trace_atom_is(ld, a, :up)
             ld.debugstatus_skiplevel = UInt(levelFrame(ld.frames[frame])) - UInt(1)
             parent = ld.frames[frame].parent
             if parent != 0
                 ld.frames[parent].flags |= FR_SKIPPED           # set(frame->parent, FR_SKIPPED)
             end
             return PL_TRACE_ACTION_CONTINUE
-        elseif _trace_atom_is(a, :retry)
+        elseif _trace_atom_is(ld, a, :retry)
             ld.debugstatus_retryFrame = frame                   # debugstatus.retryFrame = consTermRef(frame)
             return PL_TRACE_ACTION_RETRY
-        elseif _trace_atom_is(a, :ignore)
+        elseif _trace_atom_is(ld, a, :ignore)
             return PL_TRACE_ACTION_IGNORE
-        elseif _trace_atom_is(a, Symbol("abort"))
+        elseif _trace_atom_is(ld, a, Symbol("abort"))
             if PL_exception(ld, 0) == 0
                 abortProlog(ld)
             end
             return PL_TRACE_ACTION_ABORT
-        elseif _trace_atom_is(a, :halt)
+        elseif _trace_atom_is(ld, a, :halt)
             return PL_TRACE_ACTION_HALT
         else
             PL_warningX(gd, ld, string("Unknown trace action: ", sym_text(a)))
@@ -2445,13 +2456,49 @@ function traceInterception(
     return rval
 end
 
+# PORT: pl-trace.c PL_set_trace_action
+# (pl-trace.c:2801-2817 at the pin 18168e629eab)
+# DIVERGES: the engine is the argument (`GET_LD`); `nodebug` is a `Ref{Bool}` as `process_trace_action` takes it.
+"""
+    PL_set_trace_action(ld, action) -> Bool
+
+Set what the debugger does when the query that returned `PL_S_YIELD_DEBUG` is resumed: `action` is a term as
+`user:prolog_trace_interception/4` answers. False if it is no action (pl-trace.c).
+"""
+function PL_set_trace_action(ld::PL_local_data{T}, action::term_t)::Bool where {T}
+    nodebug = Ref(false)
+    rc = process_trace_action(
+        ld, ld.environment_frame, ld.trace_yield_port, action, nodebug
+    )
+
+    if rc >= 0
+        clear_skip(ld, ld.trace_yield_port, ld.environment_frame, rc)
+        ld.trace_yield_resume_action = rc
+        ld.trace_yield_nodebug = nodebug[]
+        return true
+    end
+
+    return false                                    # But, what to do?
+end
+
+# PORT: pl-trace.c PL_get_trace_context
+# (pl-trace.c:2819-2827 at the pin 18168e629eab)
+# DIVERGES: the engine is the argument (`GET_LD`).
+"Make `msg` the term `frame(Frame, Choice, Port, PC)` of the port the current query yielded at for the debugger (pl-trace.c)."
+function PL_get_trace_context(ld::PL_local_data{T}, msg::term_t)::Bool where {T}
+    frame = ld.environment_frame                    # LocalFrame frame = LD->environment
+    pc = ld.queries[ld.query].registers_pc          # Code pc = LD->query->registers.pc
+
+    return put_frame_message(ld, msg, frame, ld.BFR, pc, ld.trace_yield_port)
+end
+
 # PORT: pl-trace.c tracePort
 # (swipl-devel af9e2e7e, src/pl-trace.c:482-598)
 # DIVERGES: the engine is the argument; `frame` and `bfr` are pool indices, `PC` a `Code` or `nothing`; `SAVE_PTRS()`/`RESTORE_PTRS()`
 # (term references to the frame and the choice point across calls that shift) are not needed. `Sdin` is `Suser_input`, `Sdout`
 # `Suser_error`; the line is read by `readLine` into a byte vector (`buf`), the single key by `getSingleChar` (their DIVERGES
-# are theirs: no terminal modes). The branch "We debug using yield" (`PL_Q_TRACE_WITH_YIELD`, `LD->trace.yield.resume_action`) is LEFT
-# (TRACE1D): the kernel declares no `PL_Q_TRACE_WITH_YIELD` and keeps no `resume_action`, so no query can take it. `DEBUG(MSG_TRACE_PORT, ..)`
+# are theirs: no terminal modes). The branch "We debug using yield" (S13YLD) asks for a current query first: a caller outside every
+# query has no `LD->query` here. `DEBUG(MSG_TRACE_PORT, ..)`
 # is left out. `classify_exception(LD->exception.pending)` is `ld.exception_pending`.
 """
     tracePort(ld, frame, bfr, port, PC) -> Int
@@ -2511,6 +2558,20 @@ function tracePort(
     # We are searching
     if keep_searching(ld, port, frame)
         return clear_skip(ld, port, frame, PL_TRACE_ACTION_CONTINUE)
+    end
+    # We debug using yield
+    if ld.query != 0 &&
+        (ld.queries[ld.query].flags & (PL_Q_TRACE_WITH_YIELD | PL_Q_ALLOW_YIELD)) ==
+        (PL_Q_TRACE_WITH_YIELD | PL_Q_ALLOW_YIELD) &&
+        (
+            port &
+            (CALL_PORT | EXIT_PORT | FAIL_PORT | REDO_PORT | EXCEPTION_PORT | UNIFY_PORT)
+        ) != 0
+        if ld.trace_yield_resume_action == PL_TRACE_ACTION_NONE
+            return PL_TRACE_ACTION_YIELD
+        else
+            return clear_skip(ld, port, frame, ld.trace_yield_resume_action)
+        end
     end
 
     wstate = saveWakeup(ld, false)
@@ -2572,10 +2633,10 @@ end
 
 # PORT: SWI-Prolog.h PL_BT_SAFE
 "`PL_backtrace`'s flag: do not try to print goals (SWI-Prolog.h:1386)."
-const PL_BT_SAFE = 0x1
+const PL_BT_SAFE = Int(0x1)
 # PORT: SWI-Prolog.h PL_BT_USER
 "`PL_backtrace`'s flag: only show user goals (SWI-Prolog.h:1387)."
-const PL_BT_USER = 0x2
+const PL_BT_USER = Int(0x2)
 
 # ORIGINAL (LB7): the cut a `snprintf` into a `char[len]` makes: at most `len - 1` bytes
 function _snprintf_cut(len::Int, s::String)::String

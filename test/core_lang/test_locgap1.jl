@@ -16,7 +16,7 @@
 #     tty, a stream that is no tty, a final newline, end of file (user_input and another standard input), a stream that is not
 #     the standard input, and the copy of `LD->read_source`.
 # NOT HERE: the `Sset_exception` arm (dispatch failure, unreachable: src/pl-fli.jl `PL_dispatch` is true for `PL_DISPATCH_WAIT`) and
-# `ResetTty`/`ResetStdin`, which install the function (no code yet).
+# `ResetTty`, which installs the function (test_refsm_tty_swipl.jl).
 # Mutation-tested by tools/mutants/LOCGAP1.py.
 # UNVERIFIED on the kernel: gate decides (nothing in this file was run when it was written).
 using Test, LogicKernel
@@ -170,7 +170,7 @@ end
     @test e[1] == "A=9" && e[3] == "C=3"
 end
 
-# a booted database whose user streams are `text` (input) and a buffer (output): `(gd, ld, ui, uo, outb)`
+# a booted database whose user streams are `text` (input) and a buffer (output), both marked as a terminal: `(gd, ld, ui, uo, outb)`
 function _lg_streams(text::String)
     db = _RDB()
     ld = db.ld
@@ -178,13 +178,17 @@ function _lg_streams(text::String)
     outb = IOBuffer()
     ui = LK.set_standard_stream!(ld, LK.SNO_USER_INPUT, IOBuffer(text))
     uo = LK.set_standard_stream!(ld, LK.SNO_USER_OUTPUT, outb)
+    # a stream over an IOBuffer is no tty (pl-stream.c:4556-4559 clears SIO_ISATTY when `!isatty(i)`): the cases of
+    # this testset are those of a terminal, so say so (STDIO's flags, pl-stream.c:4516, hold SIO_ISATTY)
+    ui.flags |= LK.SIO_ISATTY
+    uo.flags |= LK.SIO_ISATTY
     return db.gd, ld, ui, uo, outb
 end
 
 @testset "Sread_terminal (pl-os.c:2170-2210): the prompt arm, the flush arm, raw, no tty, newline, end of file" begin
     # UNVERIFIED on the kernel: gate decides
     mem = zeros(UInt8, 8)
-    # the premises: a standard stream of `set_standard_stream!` is a tty (SIO_STDIO), not raw, and a standard input
+    # the premises: `_lg_streams` gives a tty (SIO_ISATTY), not raw, and a standard input
     gd, ld, ui, uo, outb = _lg_streams("ab\n")
     @test (ui.flags & LK.SIO_ISATTY) != 0 && (ui.flags & LK.SIO_RAW) == 0 && LK.isSinput(ui)
     @test (uo.flags & LK.SIO_ISATTY) != 0

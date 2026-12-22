@@ -555,12 +555,12 @@ end
             @test executable == exe                                     # findExecutable(a path) then DeRefLink of a plain file
             @test h == home && gd.defaults_home == home
             @test gd.options.systemInitFile == "swipl"                  # defaultSystemInitFile of ".../bin/swipl"
-            # another program name: the letters and `-` of the base name
+            # another program name: the leading `isAlpha` bytes and `-` of the base name (pl-init.c:747; isAlpha takes digits, pl-ctype.h:77)
             exe2 = _i12_exe(joinpath(root, "bin", "my-prog2"), "x\n")
             gd, ld = _i12_dbs()
             executable, h = LK.initPaths(gd, ld, [exe2], _I12_KEY)
             @test executable == exe2 && h == home
-            @test gd.options.systemInitFile == "my-prog"
+            @test gd.options.systemInitFile == "my-prog2"
             # a bare program name is searched for in PATH
             gd, ld = _i12_dbs()
             withenv("PATH" => dirname(exe)) do
@@ -573,7 +573,7 @@ end
             gd, ld = _i12_dbs()
             executable, h = LK.initPaths(gd, ld, [link], _I12_KEY)
             @test executable == exe && h == home
-            @test gd.options.systemInitFile == "i"                      # the base name of the ARGUMENT, not the target ("i12link": letters stop at the digit)
+            @test gd.options.systemInitFile == "i12link"                # the base name of the ARGUMENT, not the target; digits stay (isAlpha)
             # a key no home holds: no home (the keyword given as nothing)
             gd, ld = _i12_dbs()
             executable, h = LK.initPaths(gd, ld, [exe], _I12_KEY * "q"; plhome=nothing)

@@ -36,8 +36,8 @@ MUTANTS = [
          old="Putc(prefix, options.out) || return false\n    options.out.lastc = EOF",
          new="Putc(prefix, options.out) || return false\n    nothing"),
     dict(id="WRITE2-PV2 PutVarPrefix: the open-token check is inverted (KILL group 1: PutVarPrefix `r[1]`)", file=P, targets=T,
-         old="PutOpenToken(prefix, options.out, options.flags) != 0 || return false",
-         new="PutOpenToken(prefix, options.out, options.flags) == 0 || return false"),
+         old="PutOpenToken(prefix, options.out, options.flags, prefix) != 0 || return false",
+         new="PutOpenToken(prefix, options.out, options.flags, prefix) == 0 || return false"),
     # --- PutWStringN ---
     dict(id="WRITE2-PW1 PutWStringN: one character too few (KILL group 1: PutWStringN rows 2, 4)", file=P, targets=T,
          old="while length > 0\n        length -= 1",

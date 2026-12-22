@@ -170,10 +170,12 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "message String with its byte length"
     ),
     "os/pl-cstack.jl ccall" => (
-        2,
+        9,
         "CSTACK1b: socketpair(2) (a2l_socketpair, the pair upstream's a2l_start talks to its addr2line server over; two fixed ints and a " *
         "2-element Cint vector it fills) and close(2) (_cstack_close_fd, the child's end of that pair after the spawn; a descriptor this " *
-        "file made itself, closed once), as pl-cstack.c calls them"
+        "file made itself, closed once), as pl-cstack.c calls them; alarm(2) in sigCrashHandler; CStackSize's getrlimit(2) (a 2-element " *
+        "UInt64 vector it fills), pthread_self, pthread_getattr_np, pthread_attr_getstack and pthread_attr_destroy (a 128 byte " *
+        "pthread_attr_t buffer, two Refs), destroyed only after a successful get; llvm.frameaddress, which reads no memory"
     ),
     "pl-fli.jl ccall" => (
         1,

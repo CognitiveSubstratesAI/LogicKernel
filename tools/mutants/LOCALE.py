@@ -46,7 +46,7 @@ MUTANTS = [
          new='    false && return false'),
     dict(id="LC-P4 locale_thousands_sep_property: reads the decimal_point (KILL t0)",
          file=P, targets=TS,
-         old='    return PL_unify_atom(ld, prop, mk_sym(T, Symbol(l.thousands_sep)))',
+         old='    return PL_unify_atom(ld, prop, mk_sym(T, _sym_of_text(String(l.thousands_sep))))',
          new='    return PL_unify_atom(ld, prop, mk_sym(T, Symbol(l.decimal_point)))'),
     dict(id="LC-P5 locale_grouping_property: an empty grouping is a property (KILL t10 the C locale)",
          file=P, targets=TS,
@@ -334,3 +334,5 @@ MUTANTS = [
          old='PL_extension(\n        "locale_property", 2, pl_locale_property2_va, PL_FA_NONDETERMINISTIC | PL_FA_VARARGS\n    ),',
          new='PL_extension(\n        "locale_property", 2, pl_locale_property2_va, PL_FA_VARARGS\n    ),'),
 ]
+# the baseline runs every file a mutant names (the target rule of tools/mutate_ci.py)
+TARGETS = list(dict.fromkeys(TARGETS + [_f for _m in MUTANTS for _f in _m.get("targets", [])]))

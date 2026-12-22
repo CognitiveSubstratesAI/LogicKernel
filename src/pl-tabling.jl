@@ -3550,10 +3550,18 @@ function tbl_release_node(gd::PL_global_data{T}, tr::trie{T}, nid::Int)::Nothing
 end
 
 # PORT: pl-tabling.c trie_ret_arity
-# DIVERGES: the `O_TRIE_ATTVAR` branch (an attributed variable counts with its attribute, two entries for one argument) is TR3's:
-# `vars` holds the positions of the variable cells and the arity is their number.
-"The arity of the `ret/N` term of the variables `vars` (pl-tabling.c `trie_ret_arity`)."
-trie_ret_arity(vars::Vector{Int})::Int = length(vars)
+# DIVERGES: `vars` holds global POSITIONS (upstream: `Word` pointers) and the local data is an argument (it holds the cells).
+"The arity of the `ret/N` term of the variables `vars`; an attributed variable's two entries count once (pl-tabling.c `trie_ret_arity`)."
+function trie_ret_arity(ld::PL_local_data{T}, vars::Vector{Int})::Int where {T}
+    arity, i = 0, 1
+    while i <= length(vars)
+        isAttVar(ld.gstack[vars[i]]) && (i += 1)        # skip attribute
+        arity += 1
+        i += 1
+    end
+
+    return arity
+end
 
 # PORT: pl-tabling.c ret_functor
 # DIVERGES: the cache `fast_ret_functor` of the functors `ret/N` (the `VAR_SKEL_FAST` branch) is left out: this looks the functor up
@@ -3566,20 +3574,24 @@ end
 
 # PORT: pl-tabling.c unify_trie_ret
 # DIVERGES: `vars` is the vector of global POSITIONS of the variable cells (upstream: `Word` pointers in a TmpBuffer); a cell
-# is an unbound variable here (a slot is never one), so each argument is a reference to it (`makeRefG`); no `GLOBAL_OVERFLOW`
+# is an unbound or attributed variable here (a slot is never one), so each argument is a reference to it (`makeRefG`); no
+# `GLOBAL_OVERFLOW`
 # (a global stack that cannot grow is a resource error elsewhere), so the result is a `Bool`. The compound is put in a fresh
 # term reference and unified with `ret` with `PL_unify` (upstream's `PL_unify_atomic` for a variable, `unify_ptrs` else).
 "Unify `ret` with `ret(V1, ..., Vn)`, the variables `vars` of the call variant (pl-tabling.c `unify_trie_ret`)."
 function unify_trie_ret(
     ld::PL_local_data{T}, ret::term_t, vars::Vector{Int}
 )::Bool where {T}
-    arity = trie_ret_arity(vars)
+    arity = trie_ret_arity(ld, vars)
     @assert arity > 0
     vf = ret_functor(ld, arity)
 
     p = _alloc_compound!(ld, vf, arity)
-    for (i, vp) in enumerate(vars)
-        ld.gstack[p + i] = makeRefG(vp)
+    i = 1
+    for n in 1:arity
+        vp = vars[i]
+        ld.gstack[p + n] = makeRefG(vp)
+        i += isAttVar(ld.gstack[vp]) ? 2 : 1            # skip attribute
     end
 
     w = PL_new_term_ref(ld)
@@ -8290,7 +8302,8 @@ end
 # PORT: pl-tabling.c idg_reader_registry
 # (pl-tabling.c:9214-9252 at 18168e629eab, the `O_PLMT` form)
 # DIVERGES: the result is a tuple (upstream: an out parameter); `acquire_ldata` is not needed, the collector keeps the local data; the
-# record of a thread without local data gives no registry, as upstream.
+# record of a thread without local data gives no registry, as upstream. The main thread's record holds none until `_set_main_engine!`, so
+# the data is read with `_thread_ld` (the caller is then that thread's engine).
 "Enter the reader section; the IDG registry of `thread`, or of the shared tables for `shared` (`nothing`: none), and true, or false after an error (pl-tabling.c)."
 function idg_reader_registry(
     ld::PL_local_data{T}, thread::term_t
@@ -8309,7 +8322,7 @@ function idg_reader_registry(
     PL_LOCK(gd, L_THREAD)
     try
         info = gd.thread.infos[tid]
-        data = info === nothing ? nothing : info.thread_data
+        data = info === nothing ? nothing : _thread_ld(ld, info)
         if data !== nothing
             reg = (data::PL_local_data{T}).tabling.idg_registry
         end
@@ -11871,7 +11884,7 @@ function pl_tbl_incomplete3_va(
     PL_LOCK(gd, L_THREAD)
     try
         info = gd.thread.infos[tid]
-        data = info === nothing ? nothing : info.thread_data
+        data = info === nothing ? nothing : _thread_ld(ld, info)
         if data !== nothing
             other = data::PL_local_data{T}
             tables = Int(other.tabling.incomplete_tables)

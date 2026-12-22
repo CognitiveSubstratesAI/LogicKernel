@@ -13,6 +13,11 @@ const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _TL = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
+# the conversion is libc's, under the process LC_CTYPE: the rows run in a UTF-8 locale, as swipl's did
+LK.ansi_locale_init()
+const _N2_LOCALE = first(LK._libc_setlocale(LK.LC_CTYPE, nothing))
+LK._libc_setlocale(LK.LC_CTYPE, "C.utf8")
+
 _n2_info() = LK.glob_info(String[], LK.initPattern(), 0, 0)
 _n2_ld() = LK.PL_local_data{_TL}(LK.PL_global_data{_TL}())
 _n2_codes(s::AbstractString) = Int[Int(c) for c in s]
@@ -100,3 +105,15 @@ end
         @test [basename(x) for x in r] == ["good.txt"]
     end
 end
+
+# pl-glob.c mb_add_path's ENC_ANSI text: in the C locale mbrtowc takes no byte above 127, so the name is not added
+@testset "NEXT2: mb_add_path in the C locale drops a non-ASCII name" begin
+    LK._libc_setlocale(LK.LC_CTYPE, "C")
+    info = _n2_info()
+    LK.mb_add_path("é.txt", info)
+    LK.mb_add_path("a.txt", info)
+    @test info.files == ["a.txt"] && info.fend == 1
+    LK._libc_setlocale(LK.LC_CTYPE, "C.utf8")
+end
+
+_N2_LOCALE === nothing || LK._libc_setlocale(LK.LC_CTYPE, _N2_LOCALE)

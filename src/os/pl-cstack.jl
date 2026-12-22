@@ -11,8 +11,8 @@
 #   - save_backtrace / btrace_destroy / print_c_backtrace / initBackTrace do nothing, as upstream's fallbacks do;
 #   - print_backtrace / print_backtrace_named print "C-stack dumps are not supported on this platform" (upstream's own text), collected
 #     on the local data's messages (`_qlf_Sdprintf!`) as the kernel's other `Sdprintf`s are, so the refusal is visible, never silent;
-#   - sigCrashHandler (fatal-signal handler: `signal(sig, SIG_DFL)`, `kill(getpid(), sig)`) and CStackSize (`getrlimit(RLIMIT_STACK)`,
-#     `pthread_getattr_np`) have no Julia equivalent: they raise a NotPortedError naming the reason (named refusal, step CSTACK1).
+#   - sigCrashHandler (the fatal-signal handler) is the `BTRACE_DONE` arm's: the report, the exit hooks, the end of the process;
+#   - CStackSize asks the C library for the C stack of this thread (`getrlimit(RLIMIT_STACK)`, `pthread_getattr_np`).
 # c_backtrace_clear/0 and c_backtrace_print/1 are registered only under `O_DEBUG && BTRACE_DONE` (BTRACE_PREDS) and
 # `BeginPredDefs(cbtrace)` is empty at the pin otherwise: a release build, which is what the oracle is, has neither predicate, so the
 # table `PL_predicates_from_cbtrace` (CSTACK1, below) is empty and holds neither.
@@ -66,31 +66,37 @@ function initBackTrace()::Nothing
 end
 
 # PORT: pl-cstack.c sigCrashHandler
-# DIVERGES: the handler resets the signal, prints "received fatal signal", runs the exit hooks and re-raises with `kill(getpid(), sig)`;
-# a Julia process has no such signal to deliver, so the call is a named refusal.
-"The fatal-signal handler: refused by name, the kernel installs no signal handlers (pl-cstack.c)."
-function sigCrashHandler(::Type{T}, sig::Int)::Nothing where {T}
-    throw(
-        NotPortedError{T}(
-            mk_sym(T, :sigCrashHandler),
-            "the fatal-signal handler of os/pl-cstack.c (C signals, `kill(getpid(), sig)`, the C stack): no Julia equivalent",
-            "CSTACK1"
-        )
-    )
-end
+# (swipl-devel 18168e629eab, src/os/pl-cstack.c:825-880: the `BTRACE_DONE` arm, which the oracle's build runs, not the fallback block
+# the rest of this file ports)
+# DIVERGES: (1) the database and the local data are arguments. (2) `signal(.., SIG_DFL)` has no twin: no OS handler is installed
+# (`prepareSignal!`). (3) `alarm(10)` is sent only where the process really ends next (`gd.halt_exit`). (4) `c_stack_low` has no twin.
+# (5) `kill(pid, sig)` is the seam `_halt_exit!` with `128+sig`, the status a shell reports for a process killed by `sig` (as
+# `terminate_handler`); the number printed is the process id, where a threaded build takes the thread id. Where the seam is off the call
+# returns.
+"The fatal-signal handler: report the signal and the context it came in, run the exit hooks with `128+sig`, then end the process as the signal would (pl-cstack.c)."
+function sigCrashHandler(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, sig::Int
+)::Nothing where {T}
+    @static if Sys.isunix()
+        gd.halt_exit && ccall(:alarm, Cuint, (Cuint,), 10)  # alarm(10): try to avoid deadlocks
+    end
 
-# PORT: pl-cstack.c CStackSize
-# DIVERGES: upstream reads the C stack's base and size (`getrlimit(RLIMIT_STACK)`, `pthread_getattr_np`) into a per-thread
-# `c_stack_info`; the kernel has no C stack to measure, so the call is a named refusal.
-"The C stack of this thread: refused by name, the kernel runs on no C stack it can measure (pl-cstack.c)."
-function CStackSize(ld::PL_local_data{T})::Nothing where {T}
-    throw(
-        NotPortedError{T}(
-            mk_sym(T, :CStackSize),
-            "the size and base of the C stack (`getrlimit(RLIMIT_STACK)`, `pthread_getattr_np`): no Julia equivalent",
-            "CSTACK1"
-        )
+    Sdprintf(
+        Serror(ld)::IOSTREAM, "\nERROR: Received fatal signal %d (%s)\n",
+        sig, signal_name(sig)
     )
+    save_backtrace("crash")
+    printCrashContext(gd, ld, "crash")
+
+    Sdprintf(Serror(ld)::IOSTREAM, "Running on_halt hooks with status %d\n", 128 + sig)
+    run_on_halt!(ld, gd.os_exit_hooks, 128 + sig)
+
+    Sdprintf(
+        Serror(ld)::IOSTREAM, "Killing %d with default signal handlers\n",
+        Int(Base.Libc.getpid())
+    )
+    _halt_exit!(gd, 128 + sig)                              # kill(pid, sig)
+    return nothing
 end
 
 # PORT: pl-cstack.c addr2line
@@ -320,6 +326,66 @@ function c_stack_base(cinfo::c_stack_info, local_addr::UInt64)::Nothing
         cinfo.base = top - cinfo.size
     end
     return nothing
+end
+
+const _RLIMIT_STACK = Cint(3)          # <sys/resource.h> RLIMIT_STACK (Linux, the BSDs)
+const _RLIM_INFINITY = typemax(UInt64)  # <sys/resource.h> RLIM_INFINITY (glibc, a 64-bit rlim_t)
+
+# PORT: pl-cstack.c CStackSize
+# DIVERGES: (1) `info->c_stack` is not a member of `PL_thread_info` (no OS thread identity is kept): the record is the task's, through
+# `thread_c_stack_info`, which is what upstream stores in that member. (2) `&cinfo`, the address of a local, is the frame address
+# (`llvm.frameaddress`). (3) `info->tid` does not exist: the other threads' arm asks `pthread_self()`, the OS thread the task runs on
+# now, so the figures are that thread's stack and not the task's own. The answer of a build without O_PLMT (NULL) has no arm: the
+# kernel is the threaded build.
+"The C stack of this thread (pl-cstack.c): `getrlimit(RLIMIT_STACK)` for thread 1, the pthread attributes for the others."
+function CStackSize(ld::PL_local_data{T})::c_stack_info where {T}
+    info = ld.thread_info
+    cinfo = thread_c_stack_info(nothing)
+    if !cinfo.initialised
+        cinfo = thread_c_stack_info(cinfo)
+        if cinfo.size != 0 && cinfo.base == 0
+            c_stack_base(cinfo, _cstack_local_address())
+        elseif info.pl_tid == 1
+            @static if !Sys.iswindows()                     # HAVE_GETRLIMIT
+                rlim = UInt64[0, 0]                         # struct rlimit {rlim_cur, rlim_max}
+                if ccall(:getrlimit, Cint, (Cint, Ptr{UInt64}), _RLIMIT_STACK, rlim) == 0 &&
+                    rlim[1] != _RLIM_INFINITY && rlim[1] != 0
+                    cinfo.size = rlim[1]
+                    c_stack_base(cinfo, _cstack_local_address())
+                end
+            end
+        else
+            @static if Sys.islinux()                        # HAVE_PTHREAD_GETATTR_NP
+                attr = zeros(UInt64, 16)                    # pthread_attr_t: 56 bytes (x86_64), 64 (aarch64)
+                self = ccall(:pthread_self, Culong, ())
+                if ccall(:pthread_getattr_np, Cint, (Culong, Ptr{UInt64}), self, attr) == 0
+                    base = Ref{UInt64}(0)
+                    size = Ref{Csize_t}(0)
+                    ccall(
+                        :pthread_attr_getstack,
+                        Cint,
+                        (Ptr{UInt64}, Ref{UInt64}, Ref{Csize_t}),
+                        attr,
+                        base,
+                        size
+                    )
+                    cinfo.base = base[]
+                    cinfo.size = UInt64(size[])
+                    ccall(:pthread_attr_destroy, Cint, (Ptr{UInt64},), attr)
+                end
+            end
+        end
+        cinfo.initialised = true
+    end
+    return cinfo
+end
+
+# ORIGINAL: stands for upstream's `(size_t)&cinfo`: an address on the C stack the caller runs on.
+"An address of the running C stack: the frame address."
+function _cstack_local_address()::UInt64
+    return UInt64(
+        UInt(ccall("llvm.frameaddress.p0", llvmcall, Ptr{Cvoid}, (Int32,), Int32(0)))
+    )
 end
 
 # PORT: pl-cstack.c add_str

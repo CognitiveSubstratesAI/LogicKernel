@@ -1116,8 +1116,10 @@ end
           )
 
     # without -f and -v the commands run (`true`) and nothing is shown
+    # -build-defaults takes PLBASE from the build (swipl-ld.c:1747-1748; the installed swipl-ld shows its home in
+    # `-D_SWIPL_HOME=`): without one the link line holds `-L(null)/lib/...`, which the shell refuses
     cd(LD1_WORK) do
-        st = ld1_state_new()
+        st = ld1_state_new(; cfg=LK.PlldConfig(plbase=LD1_B))
         @test LK.plld_main(
             st,
             [

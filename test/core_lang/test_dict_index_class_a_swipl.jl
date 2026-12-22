@@ -280,9 +280,9 @@ end
     end
     @test cl.first_clause === nothing && cl.last_clause === nothing
 
-    # a clause that is not in the list (upstream: assert(0)): an error, and the list is as it was
+    # a clause that is not in the list (pl-index.c:1188 `assert(0)`, ported as `@assert false`): an error, and the list is as it was
     cl = make(1:3)
-    @test_throws ErrorException LK.deleteClauseList!(cl, cls[4])
+    @test_throws AssertionError LK.deleteClauseList!(cl, cls[4])
     @test order(cl) == [1, 2, 3] && cl.number_of_clauses == 3
 
     # the erased-clause count is not touched

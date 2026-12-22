@@ -208,8 +208,8 @@ MUTANTS = [
          new="    return !printMessagev(ld, severity, msg)\n"),
     # ── pl-os.c ──
     dict(id="LR7-O1 OsError(errno) reads the next errno's text (KILL OR `OsError(2) == \"No such file or directory\"`)", file=PO, targets=OS,
-         old="OsError(errno::Int)::String = Base.Libc.strerror(errno)\n",
-         new="OsError(errno::Int)::String = Base.Libc.strerror(errno + 1)\n"),
+         old="OsError(errno::Integer)::String = Base.Libc.strerror(errno)\n",
+         new="OsError(errno::Integer)::String = Base.Libc.strerror(errno + 1)\n"),
     dict(id="LR7-O2 OsError() ignores the calling task's errno (KILL OR `errno(2); OsError() == \"No such file or directory\"`)", file=PO, targets=OS,
          old="OsError()::String = OsError(Int(Base.Libc.errno()))\n",
          new="OsError()::String = OsError(0)\n"),

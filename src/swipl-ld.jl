@@ -280,7 +280,7 @@ end
 # `int` flags the parser only sets to true or false are `Bool`; `verbose`, `fake` and `nolink` are incremented
 # (`verbose++`, `fake++`, `nolink++`) and stay `Int`. `io` is C's `stderr`. Each field's default is C's initialiser.
 "The state of one run of the driver: swipl-ld.c's file-scope variables."
-Base.@kwdef mutable struct PlldState{IOT <: IO}
+Base.@kwdef mutable struct PlldState{IOT}
     cfg::PlldConfig = PlldConfig()
     io::IOT = stderr
     tmpfiles::Vector{String} = String[]

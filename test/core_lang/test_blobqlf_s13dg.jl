@@ -115,6 +115,9 @@ function _dg_blobs(db)
     )
 end
 
+"The name of the atom `x`: its `length` bytes (`name` also holds the NUL padding of a text atom)."
+_dg_name(gd, x) = (at=LK.atomValue(gd.atoms, x); String(at.name[1:(at.length)]))
+
 const _DG_WIDE = "αβγ-wide-€"
 
 @testset "a module part with blobs in its clauses (swipl: two lines per blob, the file is written, the loaded atoms)" begin
@@ -201,7 +204,7 @@ end
         rst = _dg_rstate(_dg_head(type))
         x = LK.loadXR(ld, rst)
         @test LK.atomValue(gd.atoms, x).type === LK.text_atom
-        @test String(copy(LK.atomValue(gd.atoms, x).name)) == saved
+        @test _dg_name(gd, x) == saved
         @test String(sym_text(LK._atom_value(ld, x))) == saved
     end
 end
@@ -291,7 +294,7 @@ end
     type = _dg_type("s13dg_loads"; save=(ld_, w_, fd) -> true, load=load)
     _dg_blob(gd, type, "a")                              # registers the type by its name
     x = LK.loadXR(ld, _dg_rstate(_dg_head("s13dg_loads")))
-    @test String(copy(LK.atomValue(gd.atoms, x).name)) == "s13dg_loaded_only_here"
+    @test _dg_name(gd, x) == "s13dg_loaded_only_here"
     @test LK.atomSymbol(ld.atom_symbols, LK.indexAtom(x)) !== nothing
 end
 
@@ -353,5 +356,5 @@ end
     @test txt ==
         "ERROR: Cannot save reference to <zipper>(0x1a)\nBlob save hook for type zipper failed\n"
     x = LK.loadXR(ld, _dg_rstate(_dg_head("zipper")))
-    @test String(copy(LK.atomValue(gd.atoms, x).name)) == "<zipper>"
+    @test _dg_name(gd, x) == "<zipper>"
 end

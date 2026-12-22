@@ -72,3 +72,18 @@ t8(R) :- ls_pt(P),
     ls_with(P, ( open(F, write, S), format(S, '~:d ~2:f', [1234567, 1234567.5]), close(S), open(F, read, I), ls_codes(I, Cs), close(I), atom_codes(A0, Cs) )),
     delete_file(F),
     R = [A0].
+% open/4 locale(L) and set_stream/2 locale(L): the stream takes L while another locale is current; the errors of getLocaleEx
+ls_file(G, A) :- tmp_file(lsstream, F), call(G, F), open(F, read, I), ls_codes(I, Cs), close(I), delete_file(F), atom_codes(A, Cs).
+ls_w(Opts, F) :- open(F, write, S, Opts), format(S, '~:d', [1234567]), close(S).
+ls_s(L, F) :- open(F, write, S), format(S, '~:d;', [1234567]), set_stream(S, locale(L)), format(S, '~:d', [1234567]), close(S).
+t9(R) :- ls_base(B),
+    ls_with(B, ( locale_create(L, "C", [alias(lsx9), decimal_point(','), thousands_sep('.'), grouping([repeat(3)])]),
+                 ls_file(ls_w([locale(L)]), A0), ls_file(ls_w([locale(lsx9)]), A1), ls_file(ls_w([]), A2), ls_file(ls_s(lsx9), A3),
+                 locale_destroy(lsx9) )),
+    R = [A0, A1, A2, A3].
+ls_err(G, R) :- catch(( G -> R = true ; R = false ), error(E, _), R = E).
+t10(R) :- tmp_file(lsstream, F),
+    ls_err(open(F, write, _, [locale(lsx_no)]), R0), ls_err(open(F, write, _, [locale(1)]), R1),
+    ( exists_file(F) -> R2 = exists ; R2 = none ),
+    ls_err(set_stream(user_output, locale(lsx_no)), R3), ls_err(set_stream(user_output, locale(f(x))), R4),
+    R = [R0, R1, R2, R3, R4].

@@ -1,12 +1,11 @@
-# ORIGINAL: the part of src/os/pl-ctype.c that needs the FLI (the character-type predicates and the case/space predicates),
-# split from src/os/pl-ctype.jl, which is loaded before the FLI. The file name has no upstream path of its own (a port of
-# pl-ctype.c lives at src/os/pl-ctype.jl), so it is ORIGINAL; each function keeps its `# PORT: pl-ctype.c <name>` marker.
-# Copyright of the upstream code: Copyright (c)  2011-2026, University of Amsterdam, VU University Amsterdam,
-# SWI-Prolog Solutions b.v. (src/os/pl-ctype.c at 18168e629eab).
-# UPSTREAM-PARTS: swipl-devel src/os/pl-ctype.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/os/pl-ctype.c @ 18168e629eab
+# CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
+#
+# The part of src/os/pl-ctype.c that needs the FLI (the character-type predicates and the case/space predicates), split
+# from src/os/pl-ctype.jl, which is loaded before the FLI: a listed part of a split port (`SPLIT_PORTS`, tools/port_check.jl).
 #
 # CHARACTER TYPES AS PREDICATES (pl-ctype.c), CT1b: `char_type/2` and `code_type/2` and the class tests they run;
 # CT1c: `downcase_atom/2`, `upcase_atom/2`, `string_lower/2`, `string_upper/2`, `normalize_space/2` and the locale's
@@ -771,7 +770,7 @@ end
 # PORT: pl-ctype.c initEncoding
 # DIVERGES: `LD` is the calling task's engine (`GLOBAL_LD`); its `encoding` starts as `ENC_UTF8` (src/pl-global.jl: the
 # kernel's texts and streams are UTF-8, whatever the locale says), so `init_locale` runs only for an `ENC_UNKNOWN` cell.
-# A task with no engine gets `ENC_UTF8`, where upstream returns `ENC_ANSI`, which `open/4` here refuses.
+# A task with no engine gets `ENC_UTF8`, where upstream returns `ENC_ANSI` (the locale's; the kernel's texts are UTF-8).
 "The encoding of new text streams: `LD->encoding`, found by `init_locale` when it is not set (pl-ctype.c)."
 function initEncoding()::IOENC
     ld = GLOBAL_LD()

@@ -377,13 +377,15 @@ function next_clause_primary_index!(
 end
 
 # PORT: pl-index.c nextClauseFromList
+# `gd`, here and in the functions below, is the database whose break table `fetchop` reads (upstream's `GD`); it has no type
+# because this file loads before pl-global.jl, which defines `PL_global_data`.
 """
 The next clause from a list index: the clause list of the matching key — descending into a deeper
 index when the key is a functor — or, when no list has the key, the list of variable clauses
 (pl-index.c).
 """
 function nextClauseFromList!(
-    ci::ClauseIndex{T}, argv::A, ctx::index_context{T}
+    gd, ci::ClauseIndex{T}, argv::A, ctx::index_context{T}
 )::Union{Nothing, ClauseRef{T}} where {T, A}
     chp = ctx.chp::ClauseChoice{T}
     key = chp.key
@@ -396,7 +398,7 @@ function nextClauseFromList!(
                 ctx.position = Base.setindex(ctx.position, an % iarg_t, ctx.depth + 1)
                 ctx.depth += 1
                 ctx.position = Base.setindex(ctx.position, END_INDEX_POS, ctx.depth + 1)
-                return _descend_first_clause!(argv, an, cl, ctx)
+                return _descend_first_clause!(gd, argv, an, cl, ctx)
             end
             chp.key = 0                         # See (*)
             chp.cref = cl.first_clause
@@ -422,10 +424,10 @@ end
 # PORT: pl-index.c nextClauseFromBucket
 "The next clause from a bucket: a list index's lists, or a clause chain (pl-index.c)."
 function nextClauseFromBucket!(
-    ci::ClauseIndex{T}, argv::A, ctx::index_context{T}
+    gd, ci::ClauseIndex{T}, argv::A, ctx::index_context{T}
 )::Union{Nothing, ClauseRef{T}} where {T, A}
     if ci.is_list
-        return nextClauseFromList!(ci, argv, ctx)
+        return nextClauseFromList!(gd, ci, argv, ctx)
     end
     return next_clause_primary_index!(ctx)
 end
@@ -462,13 +464,14 @@ end
 # descent, a term's child as a term, went with `argv_term`, 2026-10-23.)
 "Search `cl` with the arguments of argument `an` (a compound) of `argv`: the deep index's descent."
 function _descend_first_clause!(
-    argv::Union{argv_frame, argv_cells}, an::Int, cl::ClauseList{T}, ctx::index_context{T}
+    gd, argv::Union{argv_frame, argv_cells}, an::Int, cl::ClauseList{T},
+    ctx::index_context{T}
 )::Union{Nothing, ClauseRef{T}} where {T}
     ld = argv.ld
     _, w, _ = _deref_loc(ld, _argv_loc(argv, an))
     q = valPtr(w)                                           # argv = argTermP(*argv, 0)
     return first_clause_guarded!(
-        argv_cells(ld, q), arityFunctor(ld.functors, ld.gstack[q]), cl, ctx
+        gd, argv_cells(ld, q), arityFunctor(ld.functors, ld.gstack[q]), cl, ctx
     )
 end
 
@@ -564,15 +567,15 @@ than `better_than` when given. Returns the index, `nothing` when no better index
 `CI_RETRY` (pl-index.c).
 """
 function createIndex!(
-    argv::A, argc::Int, clist::ClauseList{T}, better_than::Union{Nothing, ClauseIndex{T}},
-    ctx::index_context{T}
+    gd, argv::A, argc::Int, clist::ClauseList{T},
+    better_than::Union{Nothing, ClauseIndex{T}}, ctx::index_context{T}
 )::Union{Nothing, ClauseIndex{T}, ci_retry_t} where {T, A}
     hints = hash_hints()
-    if bestHash!(argv, argc, clist, better_than, hints, ctx)
-        ci = hashDefinition!(clist, hints, ctx)
+    if bestHash!(gd, argv, argc, clist, better_than, hints, ctx)
+        ci = hashDefinition!(gd, clist, hints, ctx)
         if ci !== nothing
             while ci.incomplete
-                wait_for_index!(ci, clist, ctx)
+                wait_for_index!(gd, ci, clist, ctx)
             end
             if ci.invalid
                 return CI_RETRY
@@ -590,7 +593,7 @@ Find the first clause of `clist` that may match the call `argv` (with `argc` arg
 in `ctx.chp` where the search resumes (pl-index.c).
 """
 function first_clause_guarded!(
-    argv::A, argc::Int, clist::ClauseList{T}, ctx::index_context{T}
+    gd, argv::A, argc::Int, clist::ClauseList{T}, ctx::index_context{T}
 )::Union{Nothing, ClauseRef{T}} where {T, A}
     chp = ctx.chp::ClauseChoice{T}
     cref::Union{Nothing, ClauseRef{T}} = nothing
@@ -636,7 +639,7 @@ function first_clause_guarded!(
                     consider_better_index(
                         best_index.speedup, clist.number_of_clauses, ctx.conf
                     )
-                    ci = createIndex!(argv, argc, clist, best_index, ctx)
+                    ci = createIndex!(gd, argv, argc, clist, best_index, ctx)
                     if ci !== nothing
                         if ci === CI_RETRY
                             @goto retry
@@ -648,7 +651,7 @@ function first_clause_guarded!(
                     end
                 end
                 if best_index.incomplete
-                    wait_for_index!(best_index, clist, ctx)
+                    wait_for_index!(gd, best_index, clist, ctx)
                     @goto retry
                 end
             end
@@ -658,7 +661,7 @@ function first_clause_guarded!(
                 return nothing
             end
             chp.cref = bkt.head
-            return nextClauseFromBucket!(best_index, argv, ctx)
+            return nextClauseFromBucket!(gd, best_index, argv, ctx)
         end
     end
     chp.key = pkey                      # existing_hash may have overwritten it
@@ -673,11 +676,11 @@ function first_clause_guarded!(
     if (ctx.predicate.flags & (P_DYNAMIC | P_MULTIFILE | P_THREAD_LOCAL | P_FOREIGN)) ==
        0 &&
         ctx.depth == 0
-        set_candidate_indexes!(ctx.predicate, clist, 10, true, ctx.conf)
+        set_candidate_indexes!(gd, ctx.predicate, clist, 10, true, ctx.conf)
         @goto retry
     end
     if !STATIC_RELOADING(ctx.reload_generation, ctx.predicate)
-        ci = createIndex!(argv, argc, clist, nothing, ctx)
+        ci = createIndex!(gd, argv, argc, clist, nothing, ctx)
         if ci !== nothing
             if ci === CI_RETRY
                 @goto retry
@@ -687,7 +690,7 @@ function first_clause_guarded!(
             @assert chp.key != 0
             hi = hashIndex(chp.key, ci.buckets)
             chp.cref = (ci.entries::Vector{ClauseBucket{T}})[hi + 1].head
-            return nextClauseFromBucket!(ci, argv, ctx)
+            return nextClauseFromBucket!(gd, ci, argv, ctx)
         end
     end
     if cref !== nothing                 # from primary-first fast-path fallthrough
@@ -747,7 +750,9 @@ function firstClause!(
         ld.transaction::ld_transaction{T}
     )
     try
-        return first_clause_guarded!(argv, def.arity, def.impl_clauses, ctx)
+        return first_clause_guarded!(
+            ld.GD::PL_global_data{T}, argv, def.arity, def.impl_clauses, ctx
+        )
     finally
         ctx.active = false
     end
@@ -950,7 +955,7 @@ newClauseListRef(::Type{T}, key::word) where {T} =
 # PORT: pl-index.c addToClauseList
 "Add `clause` with key `key` to the clause list of the list cell `cref` (pl-index.c)."
 function addToClauseList!(
-    cref::ClauseRef{T}, clause::Clause{T}, key::word, where_::Union{Int, ClauseRef{T}}
+    gd, cref::ClauseRef{T}, clause::Clause{T}, key::word, where_::Union{Int, ClauseRef{T}}
 )::Nothing where {T}
     def = clause.predicate
     cl = cref.clauses::ClauseList{T}
@@ -972,14 +977,14 @@ function addToClauseList!(
         cl.first_clause = cl.last_clause = cr
         cl.number_of_clauses = 1
     end
-    addClauseToListIndexes!(def, cl, clause, where_)
+    addClauseToListIndexes!(gd, def, cl, clause, where_)
     return nothing
 end
 
 # PORT: pl-index.c addClauseToListIndexes
 "Add `clause` to every realised index of `cl`, dropping an index that cannot take it (pl-index.c)."
 function addClauseToListIndexes!(
-    def::Definition{T}, cl::ClauseList{T}, clause::Clause{T},
+    gd, def::Definition{T}, cl::ClauseList{T}, clause::Clause{T},
     where_::Union{Int, ClauseRef{T}}
 )::Nothing where {T}
     cip = cl.clause_indexes
@@ -990,12 +995,12 @@ function addClauseToListIndexes!(
                 continue
             end
             while ci.incomplete
-                wait_for_index!(ci, cl, nothing)
+                wait_for_index!(gd, ci, cl, nothing)
             end
             if ci.invalid
                 continue
             end
-            if ci.size >= ci.resize_above || !addClauseToIndex!(ci, clause, where_)
+            if ci.size >= ci.resize_above || !addClauseToIndex!(gd, ci, clause, where_)
                 deleteIndexP!(def, cl, cip, i)
             end
         end
@@ -1074,7 +1079,7 @@ index a key denotes a clause list; a variable clause (key 0) goes into EVERY cla
 bucket, and a new clause list starts with the variable clauses already there.
 """
 function addClauseBucket!(
-    ch::ClauseBucket{T}, cl::Clause{T}, key::word, arg1key::word,
+    gd, ch::ClauseBucket{T}, cl::Clause{T}, key::word, arg1key::word,
     where_::Union{Int, ClauseRef{T}}, is_list::Bool
 )::Int where {T}
     local cr::ClauseRef{T}
@@ -1084,7 +1089,7 @@ function addClauseBucket!(
             cref = ch.head
             while cref !== nothing
                 if cref.key == key
-                    addToClauseList!(cref, cl, arg1key, where_)
+                    addToClauseList!(gd, cref, cl, arg1key, where_)
                     return 0
                 elseif cref.key == 0
                     vars = cref.clauses::ClauseList{T}
@@ -1097,7 +1102,7 @@ function addClauseBucket!(
                 if cref.key == 0
                     vars = cref.clauses::ClauseList{T}
                 end
-                addToClauseList!(cref, cl, arg1key, where_)
+                addToClauseList!(gd, cref, cl, arg1key, where_)
                 cref = cref.next
             end
             if vars !== nothing
@@ -1110,7 +1115,7 @@ function addClauseBucket!(
             vref = vars.first_clause
             while vref !== nothing
                 vcl = vref.clause::Clause{T}
-                addToClauseList!(cr, vcl, arg1key, CL_END)
+                addToClauseList!(gd, cr, vcl, arg1key, CL_END)
                 if (vcl.flags & CL_ERASED) != 0                         # or do not add?
                     crl.number_of_clauses -= 1
                     crl.erased_clauses += 1
@@ -1121,7 +1126,7 @@ function addClauseBucket!(
                 ch.dirty += 1
             end
         end
-        addToClauseList!(cr, cl, arg1key, where_)
+        addToClauseList!(gd, cr, cl, arg1key, where_)
     else
         cr = newClauseRef(cl, key)
         if ch.head === nothing
@@ -1216,7 +1221,7 @@ end
 # `cleanClauseIndex!`, `cleanClauseIndexes!` and their one caller `cleanDefinition!`).
 # Still without code (STRUCT-C, waiting): the other producers of `definition.lingering` here —
 # `setIndexes` (`unalloc_index_array`, :2137) and `replaceIndex` (`unalloc_ci`, :2172) — need the database (`linger_always!(gd, def, ...)`
-# reads `gd._generation` and `gd.halt_cleaning`); this file's functions take none (record workflows/absence_verified/lingering). The
+# reads `gd._generation` and `gd.halt_cleaning`); these two take none (record workflows/absence_verified/lingering). The
 # list and its consumer (`free_lingering!`, src/pl-alloc.jl; called by `cleanDefinition!`) are there for them.
 
 # PORT: pl-index.c gcClauseList
@@ -1515,7 +1520,7 @@ end
 # `*cip` would read a NULL array); `ci.size` is a `UInt32` taken down by the count of entries removed. A second thread and GC as in
 # `deleteClauseBucket!`.
 "Unlink clause `cl` of `def` from every index of the predicate, at once (pl-index.c)."
-function delClauseFromIndex!(def::Definition{T}, cl::Clause{T})::Nothing where {T}
+function delClauseFromIndex!(gd, def::Definition{T}, cl::Clause{T})::Nothing where {T}
     shrunkpow2!(def)
     cip = def.impl_clauses.clause_indexes
     if cip !== nothing
@@ -1524,7 +1529,7 @@ function delClauseFromIndex!(def::Definition{T}, cl::Clause{T})::Nothing where {
                 continue
             end
             entries = ci.entries::Vector{ClauseBucket{T}}
-            key, _ = indexKeyFromClause(ci, cl)
+            key, _ = indexKeyFromClause(gd, ci, cl)
             if key == 0                                     # a non-indexable field
                 for ch in entries
                     deleteClauseBucket!(ch, cl, key, ci.is_list)
@@ -1574,8 +1579,10 @@ end
 
 # PORT: pl-index.c deleteActiveClauseFromIndex
 "Mark the buckets that hold a retracted clause dirty, for clause GC (pl-index.c)."
-function deleteActiveClauseFromIndex!(ci::ClauseIndex{T}, cl::Clause{T})::Nothing where {T}
-    key, _ = indexKeyFromClause(ci, cl)
+function deleteActiveClauseFromIndex!(
+    gd, ci::ClauseIndex{T}, cl::Clause{T}
+)::Nothing where {T}
+    key, _ = indexKeyFromClause(gd, ci, cl)
     entries = ci.entries::Vector{ClauseBucket{T}}
     if key == 0                                     # not indexed
         for cb in entries
@@ -1611,7 +1618,7 @@ A clause of `def` was retracted: drop an index the predicate has shrunk below (a
 static predicate), or mark the clause dirty in it (pl-index.c).
 """
 function deleteActiveClauseFromIndexes!(
-    def::Definition{T}, cl::Clause{T}
+    gd, def::Definition{T}, cl::Clause{T}
 )::Nothing where {T}
     shrunkpow2!(def)
     cip = def.impl_clauses.clause_indexes
@@ -1622,7 +1629,7 @@ function deleteActiveClauseFromIndexes!(
                 continue
             end
             while ci.incomplete
-                wait_for_index!(ci, def.impl_clauses, nothing)
+                wait_for_index!(gd, ci, def.impl_clauses, nothing)
             end
             if ci.invalid
                 continue
@@ -1631,7 +1638,7 @@ function deleteActiveClauseFromIndexes!(
                 if def.impl_clauses.number_of_clauses < ci.resize_below
                     deleteIndexP!(def, def.impl_clauses, cip, i)
                 else
-                    deleteActiveClauseFromIndex!(ci, cl)
+                    deleteActiveClauseFromIndex!(gd, ci, cl)
                 end
             else
                 deleteIndexP!(def, def.impl_clauses, cip, i)
@@ -1646,25 +1653,27 @@ end
 # DIVERGES: returns the key with the code position of the indexed argument, where upstream writes
 # the position through `end` (left unset in the multi-argument case — it is never read there).
 "The key of clause `cl` for index `ci`, and the position of the indexed argument (pl-index.c)."
-function indexKeyFromClause(ci::ClauseIndex{T}, cl::Clause{T})::Tuple{word, Code} where {T}
+function indexKeyFromClause(
+    gd, ci::ClauseIndex{T}, cl::Clause{T}
+)::Tuple{word, Code} where {T}
     h_void = 0
-    PC, h_void = skipToTerm(cl, ci.position, h_void)
+    PC, h_void = skipToTerm(gd, cl, ci.position, h_void)
     if ci.args[2] == 0
         arg = Int(ci.args[1]) - 1
         if arg > 0
-            PC, h_void = skipArgs(PC, arg, h_void)
+            PC, h_void = skipArgs(gd, PC, arg, h_void)
         end
-        return (argKey(PC, 0), PC)
+        return (argKey(gd, PC, 0), PC)
     else
         key = (word(0), word(0), word(0), word(0))
         pcarg = 1
         harg = 0
         while harg < MAX_MULTI_INDEX && ci.args[harg + 1] != 0
             if Int(ci.args[harg + 1]) > pcarg
-                PC, h_void = skipArgs(PC, Int(ci.args[harg + 1]) - pcarg, h_void)
+                PC, h_void = skipArgs(gd, PC, Int(ci.args[harg + 1]) - pcarg, h_void)
             end
             pcarg = Int(ci.args[harg + 1])
-            k = argKey(PC, 0)
+            k = argKey(gd, PC, 0)
             if k == 0
                 return (word(0), PC)
             end
@@ -1681,31 +1690,31 @@ Add clause `cl` to index `ci`: a non-indexable clause (key 0) goes into every bu
 list index cannot take the clause (pl-index.c).
 """
 function addClauseToIndex!(
-    ci::ClauseIndex{T}, cl::Clause{T}, where_::Union{Int, ClauseRef{T}}
+    gd, ci::ClauseIndex{T}, cl::Clause{T}, where_::Union{Int, ClauseRef{T}}
 )::Bool where {T}
     ch = ci.entries
     arg1key = word(0)
     if ch === nothing
         return true
     end
-    key, pc = indexKeyFromClause(ci, cl)
+    key, pc = indexKeyFromClause(gd, ci, cl)
     if ci.is_list                       # find first argument key for term
         if key == 0
             return false
         end
         c = decode(pc)
         if c == H_FUNCTOR || c == H_LIST || c == H_RFUNCTOR || c == H_RLIST
-            pc = stepPC(pc)
-            arg1key = argKey(pc, 0)
+            pc = stepPC(gd, pc)
+            arg1key = argKey(gd, pc, 0)
         end
     end
     if key == 0                         # a non-indexable field
         for n in 1:ci.buckets
-            addClauseBucket!(ch[n], cl, key, arg1key, where_, ci.is_list)
+            addClauseBucket!(gd, ch[n], cl, key, arg1key, where_, ci.is_list)
         end
     else
         hi = hashIndex(key, ci.buckets)
-        ci.size += addClauseBucket!(ch[hi + 1], cl, key, arg1key, where_, ci.is_list)
+        ci.size += addClauseBucket!(gd, ch[hi + 1], cl, key, arg1key, where_, ci.is_list)
     end
     return true
 end
@@ -1713,9 +1722,9 @@ end
 # PORT: pl-index.c addClauseToIndexes
 "Add a newly asserted clause to the predicate's indexes — called only by `assertDefinition!`."
 function addClauseToIndexes!(
-    def::Definition{T}, clause::Clause{T}, where_::Union{Int, ClauseRef{T}}
+    gd, def::Definition{T}, clause::Clause{T}, where_::Union{Int, ClauseRef{T}}
 )::Bool where {T}
-    addClauseToListIndexes!(def, def.impl_clauses, clause, where_)
+    addClauseToListIndexes!(gd, def, def.impl_clauses, clause, where_)
     reconsider_index!(def)
     return true
 end
@@ -1725,10 +1734,10 @@ end
 # realises and fills an index nobody has started.
 "Realise and fill index `ci` if no one has yet (pl-index.c)."
 function wait_for_index!(
-    ci::ClauseIndex{T}, clist::ClauseList{T}, ctx::Union{Nothing, index_context{T}}
+    gd, ci::ClauseIndex{T}, clist::ClauseList{T}, ctx::Union{Nothing, index_context{T}}
 )::Nothing where {T}
     if ci.entries === nothing && ctx !== nothing && realize_clause_index!(ci)
-        if fill_clause_index!(ci, clist, ctx) === nothing
+        if fill_clause_index!(gd, ci, clist, ctx) === nothing
             ci.invalid = true
             return nothing
         end
@@ -1746,13 +1755,13 @@ end
 # PORT: pl-index.c fill_clause_index
 "Add every live clause of `clist` to the new index `ci` (pl-index.c)."
 function fill_clause_index!(
-    ci::ClauseIndex{T}, clist::ClauseList{T}, ctx::index_context{T}
+    gd, ci::ClauseIndex{T}, clist::ClauseList{T}, ctx::index_context{T}
 )::Union{Nothing, ClauseIndex{T}} where {T}
     cref = clist.first_clause
     while cref !== nothing
         cl = cref.clause::Clause{T}
         if (cl.flags & CL_ERASED) == 0
-            if !addClauseToIndex!(ci, cl, CL_END)
+            if !addClauseToIndex!(gd, ci, cl, CL_END)
                 ci.invalid = true
                 completed_index!(ci)
                 deleteIndex!(ctx.predicate, clist, ci)
@@ -1773,7 +1782,7 @@ end
 # PORT: pl-index.c hashDefinition
 "The index `hints` describe: an existing one with the same arguments, or a new filled one."
 function hashDefinition!(
-    clist::ClauseList{T}, hints::hash_hints, ctx::index_context{T}
+    gd, clist::ClauseList{T}, hints::hash_hints, ctx::index_context{T}
 )::Union{Nothing, ClauseIndex{T}} where {T}
     hints.args = canonicalHap(hints.args)
     cip = clist.clause_indexes
@@ -1789,7 +1798,7 @@ function hashDefinition!(
     end
     ci = newClauseIndexTable(hints, true, ctx)
     insertIndex!(ctx.predicate, clist, ci)
-    return fill_clause_index!(ci, clist, ctx)
+    return fill_clause_index!(gd, ci, clist, ctx)
 end
 
 # PORT: pl-index.c copyIndex
@@ -2483,18 +2492,18 @@ The code of the arguments of the compound at deep-index `position` in the head o
 the path meets something other than a compound, the code found there (pl-index.c).
 """
 function skipToTerm(
-    clause::Clause{T}, position::NTuple{MAXINDEXDEPTH + 1, iarg_t}, in_hvoid::Int
+    gd, clause::Clause{T}, position::NTuple{MAXINDEXDEPTH + 1, iarg_t}, in_hvoid::Int
 )::Tuple{Code{T}, Int} where {T}
     pc = Code(clause, 1)
     for k in 1:(MAXINDEXDEPTH + 1)
         an = Int(position[k])
         an == END_INDEX_POS && break
         if an > 0
-            pc, in_hvoid = skipArgs(pc, an, in_hvoid)
+            pc, in_hvoid = skipArgs(gd, pc, an, in_hvoid)
         end
         c = decode(pc)
         while c == I_CHP                                    # again:
-            pc = stepPC(pc)
+            pc = stepPC(gd, pc)
             c = decode(pc)
         end
         if c == H_LIST_FF                                   # FF1, FF2
@@ -2503,7 +2512,7 @@ function skipToTerm(
         if !(c == H_FUNCTOR || c == H_LIST || c == H_RFUNCTOR || c == H_RLIST)
             return (pc, in_hvoid)                           # default: return pc
         end
-        pc = stepPC(pc)
+        pc = stepPC(gd, pc)
     end
     return (pc, in_hvoid)
 end
@@ -2513,19 +2522,19 @@ end
 True if the compound at `pc` can be indexed: one of its arguments is not a variable. As we
 consider a compound indexable, we never go into nested compounds (pl-index.c).
 """
-function indexableCompound(pc::Code{T})::Bool where {T}
+function indexableCompound(gd, pc::Code{T})::Bool where {T}
     while true
         c = decode(pc)
         if c == H_LIST_FF
             return false
         elseif c == I_CHP
-            pc = stepPC(pc)
+            pc = stepPC(gd, pc)
         elseif c == H_FUNCTOR || c == H_RFUNCTOR || c == H_LIST || c == H_RLIST
-            pc = stepPC(pc)                                 # skip functor
+            pc = stepPC(gd, pc)                                 # skip functor
             while true
                 c2 = decode(pc)
                 if c2 == H_FIRSTVAR || c2 == H_VAR || c2 == H_VOID || c2 == H_VOID_N
-                    pc = stepPC(pc)                         # Try next argument
+                    pc = stepPC(gd, pc)                         # Try next argument
                 elseif c2 == H_POP
                     return false                            # End of argument list
                 else
@@ -2542,8 +2551,8 @@ end
 # PORT: pl-index.c assess_scan_clauses
 "Add the keys of every live clause of `clist` to the first `assess_count` assessments."
 function assess_scan_clauses!(
-    clist::ClauseList{T}, ac::Int, assessments::Vector{hash_assessment}, assess_count::Int,
-    ctx::index_context{T}
+    gd, clist::ClauseList{T}, ac::Int, assessments::Vector{hash_assessment},
+    assess_count::Int, ctx::index_context{T}
 )::Nothing where {T}
     ai = zeros(Bool, ac)
     # Find the arguments we must check. Assessments may be for multiple arguments.
@@ -2571,18 +2580,18 @@ function assess_scan_clauses!(
         if (cl.flags & CL_ERASED) == 0
             carg = 0
             h_void = 0
-            pc, h_void = skipToTerm(cl, ctx.position, h_void)
+            pc, h_void = skipToTerm(gd, cl, ctx.position, h_void)
             # fill keys[i] with the value of arg kp[i]
             for p in kp
                 if p > carg
-                    pc, h_void = skipArgs(pc, p - carg, h_void)
+                    pc, h_void = skipArgs(gd, pc, p - carg, h_void)
                 end
                 carg = p
-                keys[p + 1] = argKey(pc, 0)
+                keys[p + 1] = argKey(gd, pc, 0)
                 nvcomp[p + 1] = false
                 # see whether this a compound with nonvar args
                 if isFunctor(keys[p + 1])
-                    if indexableCompound(pc)
+                    if indexableCompound(gd, pc)
                         nvcomp[p + 1] = true
                     end
                 end
@@ -2645,9 +2654,9 @@ end
 # PORT: pl-index.c assess_candidate_indexes
 "Record each assessment of `aset` in `clist.args`: speedup, list, bucket count (pl-index.c)."
 function assess_candidate_indexes!(
-    ac::Int, clist::ClauseList{T}, aset::assessment_set, ctx::index_context{T}
+    gd, ac::Int, clist::ClauseList{T}, aset::assessment_set, ctx::index_context{T}
 )::Nothing where {T}
-    assess_scan_clauses!(clist, ac, aset.assessments, length(aset.assessments), ctx)
+    assess_scan_clauses!(gd, clist, ac, aset.assessments, length(aset.assessments), ctx)
     for a in aset.assessments
         ainfo = (clist.args::Vector{arg_info})[a.args[1]]
         if assess_remove_duplicates!(a, Int(clist.number_of_clauses), ctx.conf)
@@ -2715,7 +2724,7 @@ instantiated arguments not assessed before, pick the best single one, and try tw
 when it is poor. True with the result in `hints` (pl-index.c).
 """
 function bestHash!(
-    av::A, argc::Int, clist::ClauseList{T}, better_than::Union{Nothing, ClauseIndex{T}},
+    gd, av::A, argc::Int, clist::ClauseList{T}, better_than::Union{Nothing, ClauseIndex{T}},
     hints::hash_hints, ctx::index_context{T}
 )::Bool where {T, A}
     best = -1
@@ -2745,7 +2754,7 @@ function bestHash!(
         end
     end
     if !isempty(aset.assessments)       # Step 3: assess them
-        assess_candidate_indexes!(ac, clist, aset, ctx)
+        assess_candidate_indexes!(gd, ac, clist, aset, ctx)
     end
     # Step 4: find the best (single) arg
     for i in 1:ninstantiated
@@ -2760,7 +2769,7 @@ function bestHash!(
         if consider_better_index(best_speedup, clist.number_of_clauses, ctx.conf) &&
             ninstantiated > 1            # ... but not a real good one ...
             if find_multi_argument_hash!(
-                ac, clist, instantiated, ninstantiated, better_than, hints, ctx
+                gd, ac, clist, instantiated, ninstantiated, better_than, hints, ctx
             )
                 return true
             end
@@ -2780,7 +2789,7 @@ Try a two-argument index when every single-argument index is poor; true with the
 `hints` (pl-index.c). `instantiated` is sorted best-first in place.
 """
 function find_multi_argument_hash!(
-    ac::Int, clist::ClauseList{T}, instantiated::Vector{iarg_t}, ninstantiated::Int,
+    gd, ac::Int, clist::ClauseList{T}, instantiated::Vector{iarg_t}, ninstantiated::Int,
     better_than::Union{Nothing, ClauseIndex{T}}, hints::hash_hints, ctx::index_context{T}
 )::Bool where {T}
     sort_assessments!(clist, instantiated, ninstantiated)
@@ -2801,7 +2810,7 @@ function find_multi_argument_hash!(
                 alloc_assessment!(aset, ia)
             end
         end
-        assess_scan_clauses!(clist, ac, aset.assessments, length(aset.assessments), ctx)
+        assess_scan_clauses!(gd, clist, ac, aset.assessments, length(aset.assessments), ctx)
         nbest = best_assessment!(
             aset.assessments, length(aset.assessments), Int(clist.number_of_clauses),
             ctx.conf
@@ -2828,7 +2837,7 @@ cmp_assessment(a1::hash_assessment, a2::hash_assessment)::Int =
 # PORT: pl-index.c assess_all_arguments
 "Ensure `clist.args[a]` is assessed for every argument below `ac` but mode `-` ones."
 function assess_all_arguments!(
-    ac::Int, clist::ClauseList{T}, ctx::index_context{T}
+    gd, ac::Int, clist::ClauseList{T}, ctx::index_context{T}
 )::Nothing where {T}
     aset = init_assessment_set()
     for i in 0:(ac - 1)
@@ -2840,7 +2849,7 @@ function assess_all_arguments!(
             alloc_assessment!(aset, ((i + 1) % iarg_t, 0x00, 0x00, 0x00))
         end
     end
-    assess_candidate_indexes!(ac, clist, aset, ctx)
+    assess_candidate_indexes!(gd, ac, clist, aset, ctx)
     return nothing
 end
 
@@ -2903,12 +2912,14 @@ two-argument ones better than `MIN_SPEEDUP` times the arguments they combine, me
 (pl-index.c).
 """
 function candidate_indexes!(
-    ac::Int, clist::ClauseList{T}, hints::Vector{hash_hints}, max_hints::Int,
+    gd, ac::Int, clist::ClauseList{T}, hints::Vector{hash_hints}, max_hints::Int,
     ctx::index_context{T}
 )::Tuple{Bool, Int} where {T}
     nhints = 0
     # Assess all non-yet-assessed arguments
-    assess_all_arguments!(ac, clist, ctx)
+    assess_all_arguments!(gd, ac, clist, ctx)
+    # no argument: C reads clist->args[i] under i<ac only (a 0-ary predicate has no args)
+    ac == 0 && return (true, 0)
     # Sort by quality
     args = clist.args::Vector{arg_info}
     all_assessments = Vector{iarg_t}(undef, ac)
@@ -2971,7 +2982,7 @@ function candidate_indexes!(
                 alloc_assessment!(aset, ia)
             end
         end
-        assess_scan_clauses!(clist, ac, aset.assessments, length(aset.assessments), ctx)
+        assess_scan_clauses!(gd, clist, ac, aset.assessments, length(aset.assessments), ctx)
         for a in aset.assessments
             poor = false
             assess_remove_duplicates!(a, Int(clist.number_of_clauses), ctx.conf)
@@ -3077,14 +3088,15 @@ Set the candidate indexes of a static predicate: every meaningful index, NOT yet
 filled the first time a call can use it), and stop searching for others (pl-index.c).
 """
 function set_candidate_indexes!(
-    def::Definition{T}, clist::ClauseList{T}, max::Int, lock::Bool, conf::clause_index_conf
+    gd, def::Definition{T}, clist::ClauseList{T}, max::Int, lock::Bool,
+    conf::clause_index_conf
 )::Bool where {T}
     hints = [hash_hints() for _ in 1:max]
     ctx = index_context{T}(
         gen_t(0), def, nothing, 0, _TOP_POSITION, false, GEN_INVALID, nothing, conf
     )   # (no visibleClause test in candidate_indexes!)
     ac = def.arity > MAXINDEXARG ? MAXINDEXARG : def.arity
-    _, max = candidate_indexes!(ac, clist, hints, max, ctx)
+    _, max = candidate_indexes!(gd, ac, clist, hints, max, ctx)
     if max > 0
         cip = Vector{Union{Nothing, ClauseIndex{T}}}(undef, max)
         org = clist.clause_indexes
@@ -3119,14 +3131,14 @@ const PINDEX_MAYBEDEEP = -2
 
 # PORT: pl-index.c can_be_primary_index
 "Whether argument `arg0` (0-based) of the clauses of `clist` can serve as the primary index."
-function can_be_primary_index(clist::ClauseList{T}, arg0::Int)::Int where {T}
+function can_be_primary_index(gd, clist::ClauseList{T}, arg0::Int)::Int where {T}
     first = true
     key = word(0)
     cref = clist.first_clause
     while cref !== nothing
         cl = cref.clause::Clause{T}
         if (cl.flags & CL_ERASED) == 0
-            clkey = argKey(Code(cl, 1), arg0)
+            clkey = argKey(gd, Code(cl, 1), arg0)
             if first
                 first = false
                 key = clkey
@@ -3147,7 +3159,7 @@ end
 The argument to use as primary index (0-based), or `PINDEX_IMPOSSIBLE`, or `PINDEX_MAYBEDEEP` when
 some argument holds the same functor in every clause (pl-index.c).
 """
-function preferred_primary_index(def::Definition{T})::Int where {T}
+function preferred_primary_index(gd, def::Definition{T})::Int where {T}
     clist = def.impl_clauses
     rc = PINDEX_IMPOSSIBLE
     # is primary index ok?
@@ -3172,7 +3184,7 @@ function preferred_primary_index(def::Definition{T})::Int where {T}
     end
     for a in 0:(def.arity - 1)
         if a != Int(clist.primary_index) && !mode_arg_is_unbound(def, a)
-            c = can_be_primary_index(clist, a)
+            c = can_be_primary_index(gd, clist, a)
             if c == PINDEX_POSSIBLE
                 return a
             end
@@ -3186,13 +3198,13 @@ end
 
 # PORT: pl-index.c modify_primary_index_arg
 "Re-key the clauses of `def` on argument `an` (0-based) and make it the primary index."
-function modify_primary_index_arg!(def::Definition{T}, an::Int)::Nothing where {T}
+function modify_primary_index_arg!(gd, def::Definition{T}, an::Int)::Nothing where {T}
     clist = def.impl_clauses
     if Int(clist.primary_index) != an
         cref = clist.first_clause
         while cref !== nothing
             cl = cref.clause::Clause{T}
-            cref.key = argKey(Code(cl, 1), an)
+            cref.key = argKey(gd, Code(cl, 1), an)
             cref = cref.next
         end
         clist.primary_index = an % iarg_t
@@ -3208,7 +3220,7 @@ linear scan instead of a hash table (pl-index.c). Upstream calls it when it sets
 supervisor, before the first call. `rgen` is `LD->reload.generation` (`STATIC_RELOADING`), R2 LB6a.
 """
 function update_primary_index!(
-    def::Definition{T}, rgen::gen_t, conf::clause_index_conf
+    gd, def::Definition{T}, rgen::gen_t, conf::clause_index_conf
 )::Nothing where {T}
     clist = def.impl_clauses
     if clist.pindex_verified
@@ -3221,14 +3233,14 @@ function update_primary_index!(
             (def.flags & (P_DYNAMIC | P_MULTIFILE | P_THREAD_LOCAL | P_FOREIGN)) == 0 &&
             !STATIC_RELOADING(rgen, def)
             arg0 = Int(clist.primary_index)
-            argn = preferred_primary_index(def)
+            argn = preferred_primary_index(gd, def)
             if argn >= 0
                 if argn != arg0
-                    modify_primary_index_arg!(def, argn)
+                    modify_primary_index_arg!(gd, def, argn)
                 end
             else
                 if argn == PINDEX_MAYBEDEEP
-                    set_candidate_indexes!(def, clist, 10, false, conf)
+                    set_candidate_indexes!(gd, def, clist, 10, false, conf)
                 end
                 clist.unindexed = clist.clause_indexes === nothing
             end
@@ -3242,13 +3254,13 @@ end
 # DIVERGES (no upstream function): a caller outside any reload — the tests' database builders — has no database to read
 # `reload_generation` from; the value is GEN_INVALID.
 "`update_primary_index!` for a caller outside a reload (R2 LB6a)."
-update_primary_index!(def::Definition, conf::clause_index_conf) =
-    update_primary_index!(def, GEN_INVALID, conf)
+update_primary_index!(gd, def::Definition, conf::clause_index_conf) =
+    update_primary_index!(gd, def, GEN_INVALID, conf)
 
 # ── PREDICATE PROPERTY SUPPORT: `indexed(L)` ────────────────────────────────────────────────────
 """
 One element of `predicate_property(P, indexed(L))` — the keys of the dict upstream's
-`unify_clause_index` builds, but `size` (bytes of C structs, meaningless here).
+`unify_clause_index` builds (`size` is `sizeofClauseIndex`, upstream's byte count).
 """
 struct index_property
     arguments::Vector{Int}      # list of arguments hashed
@@ -3258,6 +3270,7 @@ struct index_property
     list::Bool                  # has sub indexes
     realised::Bool              # the index is realised
     collisions::Int             # buckets that represent multiple keys
+    size::Int                   # sizeofClauseIndex()
 end
 
 # `sizeof` of the structs `sizeofClauseIndex` adds up, on 64-bit Linux (LP64: pointer, `word`, `size_t` 8;
@@ -3285,8 +3298,7 @@ const SIZEOF_CREF_CLAUSE_BYTES = 24
 # PORT: pl-index.c sizeofClauseIndex
 # DIVERGES: the value is upstream's byte count on a 64-bit Linux build (the constants above), the
 # memory the C structures would take; the kernel's own structures are not that size. Upstream's callers
-# are `unify_clause_index` (the `size` key of the `indexed` property; `index_property` here carries no
-# such field) and `sizeofClauseIndexes`.
+# are `unify_clause_index` (the `size` key of the `indexed` property) and `sizeofClauseIndexes`.
 "The size in bytes of the clause index `ci` as upstream allocates it (pl-index.c `sizeofClauseIndex`)."
 function sizeofClauseIndex(ci::clause_index)::Int
     size = SIZEOF_CLAUSE_INDEX
@@ -3346,7 +3358,7 @@ function sizeofClauseIndexes(def::Definition{T})::Int where {T}
 end
 
 # PORT: pl-index.c unify_clause_index
-# DIVERGES: returns the dict's values as an `index_property` instead of unifying a Prolog dict.
+# DIVERGES: returns the dict's values as an `index_property`; `unify_index_property` (src/pl-dict.jl) makes the Prolog dict of it.
 "The `indexed` property entry of index `ci` (pl-index.c)."
 function unify_clause_index(ci::clause_index)::index_property
     arguments = Int[]
@@ -3361,7 +3373,7 @@ function unify_clause_index(ci::clause_index)::index_property
     end
     return index_property(
         arguments, position, Int(ci.buckets), ci.speedup, ci.is_list,
-        ci.entries !== nothing, collisionCount(ci)
+        ci.entries !== nothing, collisionCount(ci), sizeofClauseIndex(ci)
     )
 end
 

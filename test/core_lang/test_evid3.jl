@@ -187,7 +187,9 @@ end
     @test LK.code === LK.word
     @test sizeof(LK.code) == sizeof(LK.word) == 8
     # pl-atom.c static_assert(sizeof(reserved) + 5*sizeof(size_t) == 8*sizeof(void*)): the blob type is a Julia record, no layout
-    @test fieldnames(LK.PL_blob_t) == (:flags, :name, :release, :write, :save, :load)
+    # the order of SWI-Prolog.h:813-820 (after `magic`)
+    @test fieldnames(LK.PL_blob_t) ==
+        (:flags, :name, :release, :compare, :write, :acquire, :save, :load)
     # pl-alloc.c globalBlob: a string is a payload term, not header words on the global stack
     s = lk_gnd(_TL, "abcdefgh")
     @test kind(s) === GND && lk_value(s) == "abcdefgh"

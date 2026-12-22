@@ -44,6 +44,6 @@ MUTANTS = [
          new='        return true\n'),
     dict(id='TH1AA-M10 setThreadLocalDefinition! answers false for a new thread-local predicate (KILL tl01)',
          file=V, targets=TARGETS,
-         old='def, true)  # def->codes = SUPERVISOR(thread_local): reset to S_VIRGIN\n        return true\n',
-         new='def, true)  # def->codes = SUPERVISOR(thread_local): reset to S_VIRGIN\n        return false\n'),
+         old='        def.codes_crefs = ClauseRef{T}[]\n        return true\n',
+         new='        def.codes_crefs = ClauseRef{T}[]\n        return false\n'),
 ]

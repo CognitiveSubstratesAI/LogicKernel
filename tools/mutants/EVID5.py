@@ -1,6 +1,5 @@
 # ORIGINAL: EVID5's mutant list - a test tool with no twin in swipl-devel.
-# tools/mutants/EVID5.py - the mutation battery of the constructs EVID5's rows exercise for pl-stream.c S__wait (audit D-1443 (c), class
-# iv: BLOCKED, S__wait is still without code): the `timeout` arm of set_stream (src/os/pl-file.jl), `stream_timeout_prop`, the
+# tools/mutants/EVID5.py - the mutation battery of the constructs EVID5's rows exercise for pl-stream.c S__wait (audit D-1443 (c)): the `timeout` arm of set_stream (src/os/pl-file.jl), `stream_timeout_prop`, the
 # property table entry, and `SIO_TIMEOUT` (src/os/pl-stream.jl). They guard EXISTING code.
 # Format: tools/mutate_drive.py's: `id`, `file`, `old` (must occur EXACTLY once), `new`, `targets`, and `equivalent=` for a mutant no
 # test can tell from the original (none here). KILL names the rows expected to fail: nothing was compiled or run, the verdicts are the
@@ -19,12 +18,9 @@ MUTANTS = [
     dict(id="EVID5-M2 the timeout arm of set_stream is another name (KILL t1: timeout(infinite) no longer accepted)",
          file=F, targets=T, old="elseif aname === :timeout",
          new="elseif aname === :timeout_"),
-    dict(id="EVID5-M3 a finite timeout is accepted silently (KILL the four pins t3-t6: permission_error expected)",
-         file=F, targets=T, old="return _PL_permission_error(ld, :timeout, :stream, stream)",
-         new="return true"),
-    dict(id="EVID5-M4 the refusal names another type (KILL the four pins t3-t6: permission_error(timeout, stream))",
-         file=F, targets=T, old="_PL_permission_error(ld, :timeout, :stream, stream)",
-         new="_PL_permission_error(ld, :timeout, :file, stream)"),
+    dict(id="EVID5-M3 a finite timeout is refused (KILL t3-t6: swipl accepts it)",
+         file=F, targets=T, old="Sset_timeout(s, tmo) == 0 && return true",
+         new="Sset_timeout(s, tmo) != 0 && return true"),
     dict(id="EVID5-M5 the timeout property of a stream is not infinite (KILL t0, t1, t7)",
          file=F, targets=T, old="_unify_sym(ld, prop, :infinite)",
          new="_unify_sym(ld, prop, :never)"),

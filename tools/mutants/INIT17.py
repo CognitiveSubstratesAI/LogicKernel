@@ -4,7 +4,7 @@
 # Every `old` was checked (python3 -I text count) to occur EXACTLY once in its source file, ids unique, new != old, the TARGETS files present with @test.
 # The `old` strings are in the repo's formatted style BEFORE `tools/warm.sh fmt`: RE-FIT any that fmt rewraps.
 # TARGETS (audit D-0238): grep of src/, test/, tools/ for the function names of the step: only test/core_lang/test_init17_swipl.jl calls them
-# (src/pl-init.jl's vsysError does not call ResetTty yet; test_top1_prompt_swipl.jl names `ResetTty` in a comment only).
+# (test_lb7_swipl.jl reaches it through vsysError's interactive arm (S13START1); test_top1_prompt_swipl.jl names `ResetTty` in a comment only).
 # EQUIVALENT / UNOBSERVABLE (not listed, with the code reason):
 #   * save_ctty without `_c_isatty`: `ttyname_r` of a non-terminal fails (ENOTTY), so `ok` is false at the next line all the same.
 #   * save_ctty without `cs.fd >= 0`: `isatty(-1)` is false.

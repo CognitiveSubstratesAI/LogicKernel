@@ -20,4 +20,7 @@ MUTANTS = [
     dict(id='GBLOB-L1 the room ignores the blob cells: no stack_limit error for strings (aimed by the tover row)',
          file="src/pl-gc.jl",
          old='STACK_NALLOC_SLACK - 2 - ld.global_spare - ld.gblob\n', new='STACK_NALLOC_SLACK - 2 - ld.global_spare\n', targets=T),
+    dict(id='GBLOB-W1 the call-time check fires while a collection is pending (aimed by the tover row)', file="src/pl-wam.jl",
+         old='    if !pendingGcSignal(ld, SIG_GC)\n        if !hasStackSpace(ld, 0)', new='    if true\n        if !hasStackSpace(ld, 0)',
+         targets=T),
 ]

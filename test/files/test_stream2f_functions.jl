@@ -251,8 +251,19 @@ end
     @test_throws ArgumentError _s2f("%s", 1)
     @test_throws ArgumentError _s2f("%Ws", UInt8[0x41])
     @test_throws ArgumentError _s2f("%s", Int32[0x41])
-    @test_throws LK.NotPortedError _s2f("%#g", 1.0)
-    @test_throws LK.NotPortedError _s2f("%#G", 1.0)
+end
+
+@testset "Svfprintf: %#g keeps the trailing zeros and the decimal point" begin
+    # the answers are glibc's (/usr/bin/printf)
+    for (fm, v, want) in (
+        ("%#g", 1.0, "1.00000"), ("%#g", 0.0, "0.00000"), ("%#g", 100000.0, "100000."),
+        ("%#g", 1000000.0, "1.00000e+06"), ("%#.1g", 1.0, "1."), ("%#.1g", 1e10, "1.e+10"),
+        ("%#.3g", 100.0, "100."), ("%#G", 1e-10, "1.00000E-10"), ("%#.0g", 2.5, "2."),
+        ("%#g", 0.0001, "0.000100000"), ("%#g", Inf, "inf"), ("%#G", -Inf, "-INF")
+    )
+        @test _s2f(fm, v) == (ncodeunits(want), want)
+    end
+    @test _s2f("%g", 1.0) == (1, "1")
 end
 
 @testset "Svfprintf on an unbuffered stream: the temporary buffer of 256 bytes, removed again (pl-stream.c:2524, :2833)" begin

@@ -165,6 +165,7 @@ const SPLIT_PORTS = Dict{String, Tuple{Vararg{String}}}(
         "src/pl-gctrail.jl", "src/pl-gcwalk.jl"
     ),
     "swipl-devel src/defatom.c" => ("src/defatom-main.jl",),
+    "swipl-devel src/os/pl-ctype.c" => ("src/os/pl-ctype-pred.jl",),
     "swipl-devel src/pl-main.c" => ("src/pl-main-win.jl",)
 )
 

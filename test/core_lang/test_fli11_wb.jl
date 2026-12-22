@@ -34,9 +34,9 @@ end
     @test LK.PL_new_module(ld, _f11a("m11b")) !== m
     @test m !== LK.MODULE_user(gd)
     # the name of a module is the atom it was made by
-    @test lk_name(LK.PL_module_name(m)) == "m11a"
+    @test String(lk_name(LK.PL_module_name(m))) == "m11a"
     @test LK.sym_key(LK.PL_module_name(m)) == LK.sym_key(a)
-    @test lk_name(LK.PL_module_name(LK.MODULE_user(gd))) == "user"
+    @test String(lk_name(LK.PL_module_name(LK.MODULE_user(gd)))) == "user"
 end
 
 @testset "PL_pred (pl-fli.c:4734)" begin
@@ -47,7 +47,7 @@ end
     @test p === LK.lookupProcedure(_f11a("p11"), 2, m)                     # lookupProcedure(functor, module)
     @test LK.PL_pred(ld, f, m) === p                                        # the same predicate again
     info = LK.PL_predicate_info(gd, p)
-    @test lk_name(info[1]) == "p11" && info[2] == 2 && info[3] === m
+    @test String(lk_name(info[1])) == "p11" && info[2] == 2 && info[3] === m
     # another arity, another predicate; another module, another predicate
     @test LK.PL_pred(ld, _f11f(ld, "p11", 3), m) !== p
     @test LK.PL_pred(ld, f, LK.MODULE_user(gd)) !== p
@@ -70,7 +70,7 @@ end
     m = LK.PL_new_module(ld, _f11a("m11d"))
     @test p === LK.PL_pred(ld, _f11f(ld, "p11", 3), m)
     info = LK.PL_predicate_info(gd, p)
-    @test lk_name(info[1]) == "p11" && info[2] == 3 && info[3] === m
+    @test String(lk_name(info[1])) == "p11" && info[2] == 3 && info[3] === m
     @test LK.PL_predicate(ld, "p11", 3, "m11d") === p                       # found again
     @test LK.PL_predicate(ld, "p11", 3, "m11e") !== p
     @test LK.PL_predicate(ld, "p11", 2, "m11d") !== p
@@ -84,7 +84,9 @@ end
     @test LK.PL_predicate_info(gd, q)[3] === LK.PL_context(ld)
     @test q !== p
     # a character above ASCII
-    @test lk_name(LK.PL_predicate_info(gd, LK.PL_predicate(ld, "pé", 1, "m11d"))[1]) == "pé"
+    @test String(
+        lk_name(LK.PL_predicate_info(gd, LK.PL_predicate(ld, "pé", 1, "m11d"))[1])
+    ) == "pé"
     # an arity out of range, a name that is no UTF-8
     @test_throws ErrorException LK.PL_predicate(ld, "p11", -1, "m11d")
     @test_throws ErrorException LK.PL_predicate(ld, "p11", LK.MAXARITY + 1, "m11d")

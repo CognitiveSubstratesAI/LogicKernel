@@ -86,7 +86,10 @@ end
     _pv_add_int!(ld, ctx, 2)
     @test LK.unifyDiffList(ld, t, t + 1, ctx)
     @test ld.gTop == ctx.gstore             # the end of the list is the last cell kept
-    @test LK.isVar(ld.gstack[ctx.gstore])   # setVar: the open end of the list is a variable
+    # setVar: the open end of the list is a variable, the one Tail stands for. A term reference's variable is a global cell here, older
+    # than the list (PL_new_term_refs, DIVERGES), so the unification binds the end to it, where C binds the local reference to the end
+    k, _, v = LK._deref_loc(ld, ctx.gstore)
+    @test k == LK.DU_CELL && (k, v) == LK._deref_loc(ld, -(t + 2))[[1, 3]]
     # Tail is that variable: closing it with [] makes Head the list [1,2]
     @test LK.PL_unify_nil(ld, t + 1)
     @test lk_eq(lk_answer(ld, t), _pv_list(_PV, 1, 2))

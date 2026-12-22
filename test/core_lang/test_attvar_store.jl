@@ -204,7 +204,7 @@ end
         @test LK.unify_simple_cells(ld2, a1..., a2...) == LK.BOOLEX_TRUE
         @test ld2.gstack[av2] == LK.consInt(Int64(5))      # *av = *value
         @test ld2.gstack[LK._attvar_head_cell(ld2)] != 0   # wakeup(…) on the list
-        @test (ld2.alerted & LK.ALERT_WAKEUP) != 0
+        @test ((@atomic :monotonic ld2.alerted) & LK.ALERT_WAKEUP) != 0
     end
     # \=/2's quick test sends an attributed variable to the full check (pl-prims.c:468-469) — without it
     # `X \= 2` answered "cannot unify". Since AV3 the full check's unification is assignAttVar: X bound, a

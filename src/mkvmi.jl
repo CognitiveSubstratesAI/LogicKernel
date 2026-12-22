@@ -405,20 +405,10 @@ function _c_has_prefix(buf::Vector{UInt8}, lit::String)::Bool
     return true
 end
 
-# ORIGINAL (PLAT14): libc's `remove(path)`: `unlink` for a file, `rmdir` for a directory; 0, or -1 when it fails.
-"`remove(path)`: delete the file (or empty directory) `path`; 0, or -1 when that fails."
+# ORIGINAL (PLAT14): libc's `remove(path)`, called as is (mkvmi.c calls it); 0, or -1 when it fails.
+"`remove(path)`: libc's; 0, or -1 when it fails."
 function _c_remove(path::String)::Int
-    try
-        if isdir(path) && !islink(path)
-            Base.Filesystem.rmdir(path)
-        else
-            Base.Filesystem.unlink(path)
-        end
-    catch
-        return -1
-    end
-
-    return 0
+    return Int(ccall(:remove, Cint, (Cstring,), path))
 end
 
 # ORIGINAL (PLAT14): libc's `rename(from, to)`: replaces `to`; 0, or -1 when it fails.

@@ -367,12 +367,7 @@ end
 # ── the Prolog connection (pl-modul.c) ──────────────────────────────────────────────────────────
 
 # PORT: pl-modul.c set_module
-# DIVERGES: the database and the local data are arguments. `program_space(N)` with N > 0 raises
-# `NotPortedError`: `m->code_size` is added to by `'\$vm_assert'/3` only and never subtracted from
-# (see `module_t`; bench H1; D-0149 MQ3), so upstream's `limit < m->code_size` test
-# (pl-modul.c:708) and the limit itself could not be enforced — a limit is never stored silently.
-# `program_space(0)` (no limit) is stored, as upstream (`code_limit` 0).
-# Refused by design, no step ports it (docs/r2_owners.tsv); the pin's tests need no `program_space`.
+# DIVERGES: the database and the local data are arguments.
 """
     set_module(gd, ld, m, prop) -> Bool
 
@@ -423,12 +418,14 @@ function set_module(
         elseif sym_key(pname) == sym_key(mk_sym(T, :program_space))
             limit = PL_get_size_ex(ld, arg)
             limit === nothing && return false
-            limit != 0 && throw(
-                NotPortedError{T}(
-                    m.atom,
-                    "set_module(program_space(N)): the module's code accounting", "R2"
+            if limit != 0 && limit % UInt < m.code_size % UInt    # limit && limit < m->code_size (size_t)
+                ex = PL_new_term_ref(ld)
+                PL_put_atom(ld, ex, m.atom)
+                return PL_error(
+                    ld, "", 0, "Used exceeds limit", ERR_PERMISSION,
+                    mk_sym(T, :limit), mk_sym(T, :program_space), ex
                 )
-            )
+            end
             m.code_limit = limit
             return true
         else
@@ -1562,13 +1559,10 @@ function pl_declare_module6_va(
     return declareModule(gd, ld, mname, cname, sname, sf, line_no, rdef) ? FTRUE : FFALSE
 end
 
-# ORIGINAL (MOD1; D-0149 MQ3): the kernel's own count of the bytes a module's clauses take, for
-# `'$module_property'(M, program_size(S))` — upstream's `m->code_size`, which the kernel does not
-# maintain (`'\$vm_assert'/3` alone adds to it, see `module_t`; assert and retract are the hot
-# path, bench H1). A clause is its code words and its header (`sizeofClause`)
-# and its clause reference (`SIZEOF_CREF_CLAUSE`), 8 bytes a word, as `compileClause` counts a clause
-# (pl-comp.c:2192-2202); the predicates are the module's own and not foreign; a clause that is erased no longer
-# counts, as upstream subtracts its size when it is retracted (pl-proc.c:1691), not when it is collected.
+# ORIGINAL (MOD1; D-0149 MQ3): the bytes the live clauses of the predicates module `m` defines take, for `sizeof_module` alone
+# (`'$module_property'(M, program_size(S))` reads `m.code_size`, as upstream). A clause is its code words and its header
+# (`sizeofClause`) and its clause reference (`SIZEOF_CREF_CLAUSE`), 8 bytes a word; the predicates are the module's own and
+# not foreign.
 "The bytes the clauses of the predicates module `m` defines take (kernel; see above)."
 function module_code_size(m::module_t{T})::Int where {T}
     bytes = 0
@@ -1599,10 +1593,9 @@ end
 
 # PORT: pl-modul.c $module_property as pl_module_property2_va
 # (PRED_IMPL("$module_property", 2, module_property, 0))
-# DIVERGES: `size(_)` and `program_size(_)` answer the kernel's own count (`sizeof_module`,
-# `module_code_size`), not upstream's, which depends on the machine (D-0149 MQ3); `exports(L)` lists the
-# public table in the order added. `program_space(_)` fails without a limit, as upstream, and the kernel
-# stores none (`set_module/1`). `file(_)` is the module's source file's name.
+# DIVERGES: `size(_)` answers the kernel's own count (`sizeof_module`), not upstream's, which depends on
+# the machine (D-0149 MQ3); `exports(L)` lists the public table in the order added. `program_size(_)` is
+# `m.code_size`, and `program_space(_)` the limit `set_module/1` stored (fails without one), as upstream. `file(_)` is the module's source file's name.
 "`'\$module_property'(+Module, ?Property)`: a property of an existing module, deterministically (pl-modul.c)."
 function pl_module_property2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -1635,7 +1628,7 @@ function pl_module_property2_va(
     elseif sym_key(pname) == sym_key(mk_sym(T, :size))
         return PL_unify_int64(ld, a, sizeof_module(m)) ? FTRUE : FFALSE
     elseif sym_key(pname) == sym_key(mk_sym(T, :program_size))
-        return PL_unify_int64(ld, a, module_code_size(m)) ? FTRUE : FFALSE
+        return PL_unify_int64(ld, a, m.code_size) ? FTRUE : FFALSE
     elseif sym_key(pname) == sym_key(mk_sym(T, :last_modified_generation))
         return PL_unify_int64(ld, a, Int(m.last_modified)) ? FTRUE : FFALSE
     elseif sym_key(pname) == sym_key(mk_sym(T, :program_space))

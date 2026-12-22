@@ -259,7 +259,8 @@ end
         # a blob of no known stream, and a blob whose stream is still referenced: nothing closed
         @test LK.release_stream_ref(ld, LK.stream_ref(0, 0))
         @test LK.release_stream_ref(ld, LK.stream_ref(99999, 0))
-        LK.Sacquire(s)
+        # the blob `PL_unify_stream` made holds one reference already (os/pl-file.c:739 `acquire_stream_ref`)
+        @test s.references == 1
         LK.Sacquire(s)
         @test LK.release_stream_ref(ld, ref)
         @test s.references == 1

@@ -45,6 +45,19 @@ function _ss_ball(ld)::String
     return s
 end
 
+"Whether the pending exception is `error(domain_error(file_stream, <a blob>), _)`, and clear it: a memory stream has no alias, so
+the culprit is the stream blob, which the canonical writer of this file's rows cannot write (a blob has no name)."
+function _ss_file_stream_ball(ld)::Bool
+    ex = LK.PL_exception(ld, 0)
+    ex == 0 && return false
+    ball = lk_answer(ld, ex)
+    LK.PL_clear_exception(ld)
+    formal = child(ball, 2)
+    return lk_name(child(ball, 1)) === :error &&
+           lk_name(child(formal, 1)) === :domain_error &&
+           lk_name(child(formal, 2)) === :file_stream && LK.is_blob(child(formal, 3))
+end
+
 "A recorder for the dup2 seam: `(log, dup2)`; the calls are `(old, new)` pairs and none touches a descriptor."
 function _ss_recorder()
     log = Tuple{Int, Int}[]
@@ -131,7 +144,7 @@ end
         @test LK.PL_unify_stream(ld, t + pos - 1, s)
         log, rec = _ss_recorder()
         @test LK._set_system_IO(ld, t, t + 1, t + 2, rec) === false
-        @test occursin("domain_error(file_stream,", _ss_ball(ld))
+        @test _ss_file_stream_ball(ld)                        # pl-file.c:6215-6223
         @test isempty(log)
     end
     # an unknown stream is the lookup's error: false, existence_error, no dup2

@@ -145,7 +145,7 @@ run(N) :- atom_concat(t, N, Name), G =.. [Name, R], format("~w ", [Name]),
     end
 end
 
-# `iri_hook` before the `$iri` handler exists is upstream's sysError; IRI_OPEN is the other site's (left refused): white-box rows on the function
+# the operations other than IRI_OPEN (its rows: test_iri_open_swipl.jl): white-box rows on the function
 @testset "iri_hook: the operations the callers use answer a value or nothing" begin
     gd = LK.PL_global_data{_IT}()
     ld = LK.PL_local_data{_IT}(gd)
@@ -158,6 +158,6 @@ end
     @test LK.iri_hook(ld, "foo://x/yes", LK.IRI_ACCESS, LK.ACCESS_READ) === true
     @test LK.iri_hook(ld, "foo://x/no", LK.IRI_ACCESS, LK.ACCESS_READ) === false
     @test LK.iri_hook(ld, "foo://fail", LK.IRI_TIME) === nothing
-    @test_throws ErrorException LK.iri_hook(ld, "foo://x", LK.IRI_OPEN)
+    @test_throws ErrorException LK.iri_hook(ld, "foo://x", 7)      # upstream: default: assert(0)
     @test ld.lTop == l0                                         # every call closed its foreign frame, also the one that raised
 end

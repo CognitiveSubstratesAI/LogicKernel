@@ -1207,6 +1207,9 @@ function zip_open_archive(
 )::Union{Nothing, zipper{PL_local_data{T}}} where {T}
     r = nothing
     if (flags & RC_RDONLY) != 0
+        # DIVERGES: C's successful `open`/`fstat`/`mmap`/`close` and minizip's reads of memory leave `errno` alone; the Julia
+        # runtime between them may not. openResourceDB reads it ("not a ZIP file" when 0), so it is put back.
+        err = Libc.errno()
         mf = map_file(file)
         if mf !== nothing
             r = zip_open_archive_mem(ld, _zip_mapped_bytes(mf), flags)
@@ -1214,6 +1217,7 @@ function zip_open_archive(
                 r.mapped_file = mf
             else
                 unmap_file(mf)
+                Libc.errno(err)
             end
         end
     else

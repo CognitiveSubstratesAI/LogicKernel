@@ -14,8 +14,8 @@
 # atom_concat/3 (src/pl-prims.jl); since TEXTGAP1 also `PL_promote_text`, `PL_demote_text` and
 # `textToString`; since LEFTROWS20 `PL_unify_text_units` and `PL_text_unit_offset`; since OS2
 # `utf16_text_length` and `wctobuffer`. No code yet: the rest of pl-text.c (`PL_text_recode` is in
-# src/pl-string.jl; `PL_save_text`, `PL_from_stack_text`, `PL_free_text`: Julia's GC owns the bytes;
-# the encodings other than ISO Latin-1, UTF-8 and `ENC_WCHAR`).
+# src/pl-string.jl; `PL_save_text`, `PL_from_stack_text`, `PL_free_text`: Julia's GC owns the bytes).
+# `ENC_ANSI` texts are read and written through the process locale (`_ansi_code_points`, `wctobuffer`).
 
 # `PL_chars_t` (pl-text.h) is defined in src/pl-fli.jl, the first file in the include order whose signatures name it.
 
@@ -234,30 +234,46 @@ end
 "`PL_canonicalise_text`'s error: a code point that is not Unicode (pl-text.h)."
 const ERR_TEXT_INVALID_CODE_POINT = -5
 
+# PORT: pl-text.h ERR_TEXT_ILLEGAL_UTF8
+"A result of `PL_canonicalise_text`'s group: the bytes are not UTF-8 (pl-text.h)."
+const ERR_TEXT_ILLEGAL_UTF8 = -1
+
+# PORT: pl-text.h ERR_TEXT_ILLEGAL_MULTIBYTE_SEQUENCE
+"`PL_canonicalise_text`'s error: bytes that are no character of the locale (pl-text.h)."
+const ERR_TEXT_ILLEGAL_MULTIBYTE_SEQUENCE = -3
+
+# ORIGINAL (S13MB1): the `mbrtowc` loop that the `ENC_ANSI` cases of pl-text.c (`PL_canonicalise_text`, `PL_text_recode`,
+# `unify_text`) each write out; the bytes are fed one by one, the state keeping a partial sequence. `nothing` for upstream's
+# error: `mbrtowc` gives -1 or 0 (a NUL byte), or the text ends inside a sequence.
+"The wide characters of the first `n` bytes of `s` in the process locale, or `nothing` for an illegal sequence or a NUL."
+function _ansi_code_points(s::Vector{UInt8}, n::Int)::Union{Nothing, Vector{Int}}
+    ansi_locale_init()
+    mbs = zeros(UInt8, MBSTATE_BYTES)                       # memset(&mbs, 0, sizeof(mbs))
+    cps = Int[]
+    partial = false
+    for i in 1:n
+        rc, wc = ansi_mbrtowc(s[i], mbs)
+        (rc == -1 || rc == 0) && return nothing
+        partial = rc == -2
+        partial || push!(cps, wc)
+    end
+    return partial ? nothing : cps
+end
+
 # PORT: pl-text.c PL_promote_text
 # DIVERGES: no storage classes (`PL_CHARS_MALLOC`, `PL_CHARS_LOCAL`, the stack buffer): the promoted text is
 # a new byte vector of native 4-byte `pl_wchar_t`s whatever the storage, the three upstream branches agree on
-# the result. An `ENC_UTF8` text is promoted from its code points and gets its `length` in characters (its
-# `length` is bytes after `PL_text_recode`, characters from `PL_get_text`); upstream assumes an 8-bit text.
-# Like upstream, `canonical` is left as it is. No code yet for `ENC_UTF16LE`/`BE` and `ENC_ANSI` (no
-# caller): refused by name.
-"Promote an 8-bit `text` (ISO Latin-1, ASCII, octets or UTF-8) to `ENC_WCHAR` in place (pl-text.c); true."
+# the result. Every text that is not wide is widened byte by byte, as upstream. The bytes are the first
+# `length` of the vector, except for an `ENC_UTF8` text, where they are the whole vector and `length` becomes
+# their count: the kernel's `length` of such a text may hold characters (see `PL_chars_t`), upstream's holds
+# bytes. Like upstream, `canonical` is left as it is.
+"Widen a `text` that is not `ENC_WCHAR` to `ENC_WCHAR` in place, byte by byte (pl-text.c); true."
 function PL_promote_text(text::PL_chars_t)::Bool
     if text.encoding !== ENC_WCHAR
-        cps = if text.encoding === ENC_UTF8
-            _text_code_points(text)
-        elseif text.encoding === ENC_ISO_LATIN_1 || text.encoding === ENC_OCTET ||
-            text.encoding === ENC_ASCII
-            Int[Int(c) for c in view(text.text, 1:text.length)]
-        else
-            throw(
-                NotPortedError{Nothing}(
-                    nothing, "PL_promote_text of $(text.encoding)", "no caller"
-                )
-            )
-        end
-        text.text = Vector{UInt8}(reinterpret(UInt8, UInt32.(cps)))
-        text.length = length(cps)
+        n = text.encoding === ENC_UTF8 ? length(text.text) : text.length
+        units = UInt32[UInt32(c) for c in view(text.text, 1:n)]
+        text.text = Vector{UInt8}(reinterpret(UInt8, units))
+        text.length = n
         text.encoding = ENC_WCHAR
     end
     return true
@@ -265,17 +281,13 @@ end
 
 # PORT: pl-text.c PL_demote_text
 # DIVERGES: the form without `flags` (the one `PL_canonicalise_text` calls, `flags` 0): false with `text`
-# untouched at the first code point above 0xff, no error raised; no storage classes (the result is a new
-# byte vector, whatever the storage). `canonical` is set only on success, as upstream. No code yet for a
-# text that is not `ENC_ISO_LATIN_1` or `ENC_WCHAR` (upstream reads it as wide): refused by name.
+# untouched at the first unit above 0xff, no error raised; no storage classes (the result is a new byte
+# vector, whatever the storage). `canonical` is set only on success, as upstream. Every text that is not
+# `ENC_ISO_LATIN_1` is read as wide, as upstream; where its vector holds fewer than `length` units upstream
+# reads past the buffer, here a `BoundsError`.
 "Demote the `ENC_WCHAR` `text` to ISO Latin-1 in place; false if a code point is above 0xff (pl-text.c)."
 function PL_demote_text(text::PL_chars_t)::Bool
     if text.encoding !== ENC_ISO_LATIN_1
-        text.encoding === ENC_WCHAR || throw(
-            NotPortedError{Nothing}(
-                nothing, "PL_demote_text of $(text.encoding)", "no caller"
-            )
-        )
         b = Vector{UInt8}(undef, text.length)
         for i in 0:(text.length - 1)
             c = _wchar_at(text, i)
@@ -304,7 +316,7 @@ end
 # PORT: pl-text.c PL_canonicalise_text
 # DIVERGES: an `ENC_WCHAR` text is its code points as native 4-byte `pl_wchar_t`s in `text.text`,
 # as upstream's buffer is; the demotion of an all-Latin-1 wide text is `PL_demote_text(text)`.
-# No code yet for `ENC_ANSI` and `ENC_ASCII` (upstream asserts on the second): refused by name.
+# `default: assert(0)` (`ENC_ASCII`, `ENC_UNKNOWN`) is an `error`; `ENC_UTF16LE`/`BE` decode through `utf16_to_text`.
 """
     PL_canonicalise_text(text) -> true or ERR_TEXT_*
 
@@ -356,6 +368,18 @@ function PL_canonicalise_text(text::PL_chars_t)::Int
                 end
                 text.canonical = true
             end
+        elseif enc === ENC_ANSI
+            r_ansi = _ansi_code_points(text.text, text.length)
+            r_ansi === nothing && return ERR_TEXT_ILLEGAL_MULTIBYTE_SEQUENCE
+            if any(>(0xff), r_ansi)                         # wide
+                text.text = Vector{UInt8}(reinterpret(UInt8, UInt32.(r_ansi)))
+                text.encoding = ENC_WCHAR
+            else
+                text.text = UInt8.(r_ansi)
+                text.encoding = ENC_ISO_LATIN_1
+            end
+            text.length = length(r_ansi)
+            text.canonical = true
         elseif enc === ENC_UTF16LE || enc === ENC_UTF16BE
             # `text.length` is in bytes; `utf16_to_text` (src/pl-string.jl) decodes; its `length` counts units, the
             # canonical text's is the code points (a pair is one)
@@ -366,11 +390,7 @@ function PL_canonicalise_text(text::PL_chars_t)::Int
             text.length = r.encoding === ENC_WCHAR ? length(r.text) ÷ 4 : length(r.text)
             text.canonical = true
         else
-            throw(
-                NotPortedError{Nothing}(
-                    nothing, "PL_canonicalise_text of $enc", "no caller"
-                )
-            )
+            error("PL_canonicalise_text: unknown encoding")     # default: assert(0)
         end
     end
     return 1                                            # true
@@ -569,20 +589,20 @@ function PL_concat_text(text::Vector{PL_chars_t})::PL_chars_t
 end
 
 # PORT: pl-text.c text_error
-# DIVERGES: `PL_canonicalise_text` gives only `ERR_TEXT_INVALID_CODE_POINT` (src/os/pl-text.jl): the other
-# codes (illegal UTF-8, UTF-16, multibyte sequences) are refused by name.
+# DIVERGES: no `text` argument (upstream ignores it); `default: assert(0)` is an `error`.
 "Raise the error for `PL_canonicalise_text`'s result `rc`; false (pl-text.c)."
 function text_error(ld::PL_local_data{T}, rc::Int)::Bool where {T}
+    rc == ERR_TEXT_ILLEGAL_UTF8 &&
+        return PL_syntax_error(ld, "illegal_utf8_sequence", nothing)
+    rc == ERR_TEXT_ILLEGAL_UTF16 &&
+        return PL_syntax_error(ld, "illegal_utf16_sequence", nothing)
+    rc == ERR_TEXT_ILLEGAL_MULTIBYTE_SEQUENCE &&
+        return PL_syntax_error(ld, "illegal_multibyte_sequence", nothing)
+    rc == ERR_TEXT_INCOMPLETE_MULTIBYTE_SEQUENCE &&
+        return PL_syntax_error(ld, "incomplete_multibyte_sequence", nothing)
     rc == ERR_TEXT_INVALID_CODE_POINT &&
         return PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :code_point))   # PL_representation_error("code_point")
-    (rc == ERR_TEXT_ILLEGAL_UTF16 || rc == ERR_TEXT_INCOMPLETE_MULTIBYTE_SEQUENCE) &&
-        return string_bytes_text_error(ld, rc)          # the two UTF-16 codes (src/pl-string.jl)
-    throw(
-        NotPortedError{Nothing}(
-            nothing, "text_error of $rc",
-            "no caller (PL_canonicalise_text gives no such error)"
-        )
-    )
+    return error("text_error: unknown code $rc")                # default: assert(0)
 end
 
 # PORT: pl-text.c PL_canonicalise_text_ex
@@ -607,41 +627,68 @@ function textToString(ld::PL_local_data{T}, text::PL_chars_t)::Union{Nothing, T}
     return nothing
 end
 
+# ORIGINAL (S13MB1): the recoding of pl-text.c `PL_mb_text` without its error: the two methods below raise or not.
+"Recode `text` to `target` (UTF-8 or the locale's multibyte) in place; the first character it cannot hold, else -1."
+function _mb_text_recode(text::PL_chars_t, target::IOENC)::Int
+    text.encoding === target && return -1
+    cps = _text_code_points(text)
+    b = UInt8[]
+    if target === ENC_UTF8
+        for c in cps
+            utf8tobuffer(c, b)                              # utf8tobuffer(*s, b)
+        end
+    else
+        mbs = zeros(UInt8, MBSTATE_BYTES)                   # memset(&mbs, 0, sizeof(mbs))
+        for c in cps
+            wctobuffer(c, mbs, b) || return c               # norep = c; goto rep_error
+        end
+        wctobuffer(0, mbs, b)                               # the shift sequence and the NUL
+        pop!(b)                                             # sizeOfBuffer(b)-1
+    end
+    text.length = length(b)                                 # sizeOfBuffer(b)-1: the bytes
+    text.text = b
+    text.encoding = target
+    text.canonical = false
+    return -1
+end
+
 # PORT: pl-text.c PL_mb_text
-# DIVERGES: only `REP_UTF8` (the one caller is `x_chars`); an `ENC_UTF8` text is the kernel's own
-# (`PL_get_text`) and is left as it is, its `length` in characters. No code yet: `REP_MB` and ISO Latin-1
-# targets (`wctobuffer`; the ISO Latin-1 target is now `PL_demote_text(ld, text, flags)`, to be wired when
-# a caller exists), refused by name.
-"Recode the canonical `text` as UTF-8, its `length` then its bytes (pl-text.c `PL_mb_text`, `REP_UTF8`)."
+# DIVERGES: the form without an engine, for the callers whose flags cannot make it fail: no error is raised, so
+# `CVT_EXCEPTION` is not looked at, and the ISO Latin-1 target (`PL_demote_text`) is in the method below only. An
+# `ENC_UTF8` text is the kernel's own (`PL_get_text`) and is left as it is for `REP_UTF8`, its `length` in characters.
+"Recode the canonical `text` as `REP_UTF8` or `REP_MB` name it, its `length` then its bytes; false if it cannot (pl-text.c)."
 function PL_mb_text(text::PL_chars_t, flags::UInt32)::Bool
-    (flags & REP_UTF8) != 0 || throw(
+    (flags & (REP_UTF8 | REP_MB)) != 0 || throw(
         NotPortedError{Nothing}(
-            nothing, "PL_mb_text to a target other than REP_UTF8", "no caller"
+            nothing, "PL_mb_text to ISO Latin-1 without an engine", "no caller"
         )
     )
-    if text.encoding !== ENC_UTF8
-        b = UInt8[]
-        if text.encoding === ENC_ISO_LATIN_1
-            for c in text.text
-                utf8tobuffer(Int(c), b)                     # utf8tobuffer(*s, b)
-            end
-        elseif text.encoding === ENC_WCHAR
-            for i in 0:(text.length - 1)
-                utf8tobuffer(_wchar_at(text, i), b)         # get_wchar(), utf8tobuffer(c, b)
-            end
-        else
-            throw(
-                NotPortedError{Nothing}(
-                    nothing, "PL_mb_text of $(text.encoding)", "no caller"
-                )
-            )
-        end
-        text.length = length(b)                             # sizeOfBuffer(b)-1: the bytes
-        text.text = b
-        text.encoding = ENC_UTF8
-        text.canonical = false
+    target = (flags & REP_UTF8) != 0 ? ENC_UTF8 : ENC_ANSI
+    return _mb_text_recode(text, target) < 0
+end
+
+# PORT: pl-text.c PL_mb_text
+# DIVERGES: the form with the engine: the ISO Latin-1 target demotes the canonical text (`PL_demote_text`; an `ENC_UTF8`
+# text of the kernel is canonicalised first), and the representation errors are raised here.
+"Recode `text` to the target `flags` names (`REP_UTF8`, `REP_MB`, else ISO Latin-1); false if it cannot (pl-text.c)."
+function PL_mb_text(ld::PL_local_data{T}, text::PL_chars_t, flags::UInt32)::Bool where {T}
+    if (flags & (REP_UTF8 | REP_MB)) == 0                   # target == ENC_ISO_LATIN_1
+        text.encoding === ENC_ISO_LATIN_1 && return true
+        PL_canonicalise_text_ex(ld, text) || return false
+        text.encoding === ENC_ISO_LATIN_1 && return true
+        return PL_demote_text(ld, text, flags)
     end
-    return true
+    target = (flags & REP_UTF8) != 0 ? ENC_UTF8 : ENC_ANSI
+    norep = _mb_text_recode(text, target)
+    norep < 0 && return true
+    if (flags & CVT_EXCEPTION) != 0                         # rep_error:
+        msg = string(
+            "Cannot represent char U", string(norep; base=16, pad=4),
+            " using current locale encoding"
+        )
+        return PL_error(ld, "", 0, msg, ERR_REPRESENTATION, mk_sym(T, :encoding))
+    end
+    return false
 end
 
 # ORIGINAL (T1): the characters of `text` as a Julia `String` — the bytes the term interface holds an atom or
@@ -651,20 +698,8 @@ function _text_string(text::PL_chars_t)::String
     text.encoding === ENC_UTF8 && return String(copy(text.text))
     b = UInt8[]
     sizehint!(b, text.length)
-    if text.encoding === ENC_ISO_LATIN_1
-        for c in text.text
-            utf8_put_char(b, Int(c))
-        end
-    elseif text.encoding === ENC_WCHAR
-        for i in 0:(text.length - 1)
-            utf8_put_char(b, _wchar_at(text, i))
-        end
-    else
-        throw(
-            NotPortedError{Nothing}(
-                nothing, "the string of a text in $(text.encoding)", "no caller"
-            )
-        )
+    for c in _text_code_points(text)
+        utf8_put_char(b, c)
     end
     return String(b)
 end
@@ -674,7 +709,8 @@ end
 function _text_code_points(text::PL_chars_t)::Vector{Int}
     cps = Int[]
     sizehint!(cps, text.length)
-    if text.encoding === ENC_ISO_LATIN_1
+    if text.encoding === ENC_ISO_LATIN_1 || text.encoding === ENC_OCTET ||
+        text.encoding === ENC_ASCII                         # one byte a character
         for c in text.text
             push!(cps, Int(c))
         end
@@ -690,26 +726,26 @@ function _text_code_points(text::PL_chars_t)::Vector{Int}
             push!(cps, chr)
         end
     else
-        throw(
-            NotPortedError{Nothing}(
-                nothing, "the code points of a text in $(text.encoding)", "no caller"
-            )
-        )
+        # `ENC_UTF16LE`/`BE` and `ENC_ANSI` (`ENC_UNKNOWN`: its `assert(0)`): a copy, canonicalised
+        t = PL_chars_t(copy(text.text), text.length, text.encoding, false)
+        PL_canonicalise_text(t) == 1 ||
+            error("_text_code_points: a $(text.encoding) text that cannot be canonicalised")
+        return _text_code_points(t)
     end
     return cps
 end
 
-# PORT: pl-text.c PL_unify_text
-# DIVERGES: (upstream: PL_unify_text → unify_text) an atom is the term interface's symbol of the text (`textToAtom`), a string its grounded value
+# PORT: pl-text.c unify_text
+# DIVERGES: an atom is the term interface's symbol of the text (`textToAtom`), a string its grounded value
 # (`textToString`); a list is made cell by cell with `PL_unify_list` on a fresh reference and unified with
 # `term` at the end (upstream lays the cells out with `INIT_SEQ_STRING`/`EXTEND_SEQ_*` and unifies `l` with
 # `term` in `CLOSE_SEQ_STRING`: the same list, the same unification); `PL_STRING` and `PL_ATOM` canonicalise
-# `text` in place, as upstream. NOT PORTED: `ENC_ANSI` texts (no producer).
+# `text` in place, as upstream. An `ENC_ANSI` text made a list is decoded here, its error `representation_error(encoding)`.
 """
 Unify `term` with `text` made a `type`: `PL_ATOM`, `PL_STRING`, `PL_CODE_LIST` or `PL_CHAR_LIST` (pl-text.c). For
 a list, `tail` (a term reference, 0: none) is left holding the list's unbound end instead of `[]`.
 """
-function PL_unify_text(
+function unify_text(
     ld::PL_local_data{T}, term::term_t, tail::term_t, text::PL_chars_t, type::Int
 )::Bool where {T}
     if type == PL_ATOM
@@ -728,7 +764,15 @@ function PL_unify_text(
                 return PL_unify_nil(ld, term)
             end
         else
-            cps = _text_code_points(text)
+            cps = if text.encoding === ENC_ANSI
+                _ansi_code_points(text.text, text.length)
+            else
+                _text_code_points(text)
+            end
+            cps === nothing && return PL_error(
+                ld, "", 0, "cannot represent text in current locale",
+                ERR_REPRESENTATION, mk_sym(T, :encoding)
+            )
             l = PL_new_term_ref(ld)
             l == 0 && return false
             head = PL_new_term_ref(ld)
@@ -750,8 +794,17 @@ function PL_unify_text(
             return rc
         end
     else
-        error("PL_unify_text: unknown type $type")                  # assert(0)
+        error("unify_text: unknown type $type")                     # assert(0)
     end
+end
+
+# PORT: pl-text.c PL_unify_text
+# DIVERGES: no `PL_STRINGS_MARK`/`PL_STRINGS_RELEASE` around `unify_text`: there are no buffer rings.
+"Unify `term` with `text` made a `type`, as `unify_text` does (pl-text.c)."
+function PL_unify_text(
+    ld::PL_local_data{T}, term::term_t, tail::term_t, text::PL_chars_t, type::Int
+)::Bool where {T}
+    return unify_text(ld, term, tail, text, type)
 end
 
 # PORT: pl-text.c unify_text_between
@@ -847,13 +900,16 @@ function utf16_text_length(text::PL_chars_t)::Int
 end
 
 # PORT: pl-text.c wctobuffer
-# DIVERGES: `wcrtomb()` is the UTF-8 encoder of the locale the kernel runs in (its texts are UTF-8: no `mbstate_t`, UTF-8 holds
-# no shift state); a surrogate and a code point above 0x10FFFF cannot be represented, as glibc's UTF-8 locales answer
-# `EILSEQ` for them. `buf` is a `Vector{UInt8}` for upstream's `Buffer`; the NUL (`c == 0`) appends one zero byte, as `wcrtomb` does.
-"Append the multibyte form of the wide character `c` to `buf`; false (and nothing appended) when it cannot be represented (pl-text.c)."
-function wctobuffer(c::Int, buf::Vector{UInt8})::Bool
-    (c < 0 || (c >= 0xD800 && c <= 0xDFFF) || c > 0x10FFFF) && return false   # (size_t)-1
-    utf8_put_char(buf, c)                                                    # addBuffer(buf, b[i], char)
+# DIVERGES: `mbs` is the `mbstate_t`'s bytes; the locale is taken from the environment first (`ansi_locale_init`).
+"Append the multibyte sequence of `c` in the process locale to `buf`; false if it cannot be represented (pl-text.c)."
+function wctobuffer(c::Int, mbs::Vector{UInt8}, buf::Vector{UInt8})::Bool
+    ansi_locale_init()
+    b = zeros(UInt8, PL_MB_LEN_MAX)
+    n = ansi_wcrtomb(c, mbs, b)
+    n < 0 && return false                                   # cannot represent
+    for i in 1:n
+        push!(buf, b[i])
+    end
     return true
 end
 
@@ -902,8 +958,8 @@ end
 
 # The buffer and byte-order helpers of pl-text.c, as small functions of their own (the callers inline them).
 # The C `Buffer` is a `Vector{UInt8}` (the bytes `addBuffer(b, x, char)` appends), a C output `char *` too.
-# STILL WITHOUT CODE here (checked at cdef44bd6): `utf16_text_length` (compiled only under `SIZEOF_WCHAR_T == 2`, Windows; the kernel's `ENC_WCHAR` is
-# 4-byte), `wctobuffer` (`wcrtomb` in the process locale: `PL_mb_text` has no `REP_MB` arm).
+# STILL WITHOUT CODE here: `utf16_text_length` (compiled only under `SIZEOF_WCHAR_T == 2`, Windows; the kernel's `ENC_WCHAR` is
+# 4-byte).
 
 # PORT: pl-text.c bufsize_text
 "The size in bytes of `len` characters of `text`'s encoding: one byte a unit, four for `ENC_WCHAR` (pl-text.c)."

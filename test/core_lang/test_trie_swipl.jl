@@ -170,19 +170,17 @@ function _tr_life_rows(::Type{T}) where {T}
     # trie_ensure_nodes: true for a trie with its nodes (the restore of a discarded one runs its clause: test_tabling_answers_swipl.jl
     # reads the answers of completed tables, whose nodes tabling discards)
     @test LK.trie_ensure_nodes(gd, LK.PL_local_data{T}(gd), tr4)
-    # a node of a variant trie reaches tbl_release_node (TB1: release_variant_table_node): no value, nothing to release; a value that
-    # is no trie pointer (a symbol: the shared tables) is refused by name (owner TH1)
+    # a node of a variant trie reaches tbl_release_node (TB1: release_variant_table_node): no value, nothing to release; a symbol value
+    # names the answer trie of a shared table (value_trie), which is reset and unlinked from the node (pl-tabling.c:2679-2690)
     tr5, ids = _tr_fan(T, 1)
     tr5.flags = LK.TRIE_ISVARIANT
     @test LK.release_node(gd, tr5, ids[1]) === nothing
-    tr5.nodes[ids[1]].value = UInt64(4)
-    err = try
-        LK.release_node(gd, tr5, ids[1])
-        nothing
-    catch e
-        e
-    end
-    @test err isa LK.NotPortedError && err.step == "TH1"
+    atrie = LK.trie_create(T)
+    atrie.variant = ids[1]
+    atrie.flags |= LK.TRIE_COMPLETE
+    tr5.nodes[ids[1]].value = LK.trie_symbol(gd, atrie)
+    @test LK.release_node(gd, tr5, ids[1]) === nothing
+    @test atrie.variant == 0 && (atrie.flags & LK.TRIE_COMPLETE) == 0
     tr5.nodes[ids[1]].value = UInt64(0)
     # an answer trie (TRIE_ISTABLE): a node with TN_DELAYINFO releases its delay information (TB4: release_answer_node, pl-tabling.c:2511);
     # a node without the flag releases nothing

@@ -321,7 +321,9 @@ end
 function current_prolog_flag(
     gd::PL_global_data{T}, name::AbstractString
 )::Union{Nothing, prolog_flag{T}} where {T}
-    return lookupFlag(gd, _atom_word!(gd.atoms, gd.atom_symbols, mk_sym(T, Symbol(name))))
+    return lookupFlag(
+        gd, _atom_word!(gd.atoms, gd.atom_symbols, mk_sym(T, _sym_of_text(String(name))))
+    )
 end
 
 # ORIGINAL (design D2): upstream's `deleteHTableWP(GD->prolog_flag.table, k)` of a popped `FF_PUSH_ABSENT` frame
@@ -341,7 +343,7 @@ function _prolog_flag_slot!(
     gd::PL_global_data{T}, name::AbstractString, flags::UInt32
 )::Tuple{Union{Nothing, prolog_flag{T}}, Bool} where {T}
     tab = gd.prolog_flag
-    an = mk_sym(T, Symbol(name))
+    an = mk_sym(T, _sym_of_text(String(name)))
     w = _atom_word!(gd.atoms, gd.atom_symbols, an)
     i = get(tab.slot, w, 0)
     if i != 0
@@ -443,7 +445,7 @@ function setPrologFlag(
     (flags & FT_MASK) == FT_ATOM || error("setPrologFlag($name): not an atom type")
     f, _ = _prolog_flag_slot!(gd, name, flags)
     f === nothing && return nothing
-    f.a = mk_sym(T, Symbol(val))
+    f.a = mk_sym(T, _sym_of_text(String(val)))
     return nothing
 end
 
@@ -2579,10 +2581,11 @@ end
 # own, which this function drops.
 "Define the Prolog flags of the database `gd` at their defaults (pl-prologflag.c `initPrologFlags`, and the flags of the files it calls)."
 function initPrologFlags!(gd::PL_global_data{T})::Nothing where {T}
-    # the bits pl-os.c (:164-167) and pl-init.c (:1001, :1512) set before initPrologFlags
+    # the bits pl-os.c (:164-167) and pl-init.c (:998, :1001, :1512) set before initPrologFlags
     gd.prolog_flag.mask |=
         prologFlagMask(PLFLAG_FILE_CASE) | prologFlagMask(PLFLAG_FILE_CASE_PRESERVING) |
-        prologFlagMask(PLFLAG_DEBUGINFO) | prologFlagMask(PLFLAG_SIGNALS)
+        prologFlagMask(PLFLAG_DEBUGINFO) | prologFlagMask(PLFLAG_SIGNALS) |
+        prologFlagMask(PLFLAG_TTY_CONTROL)              # systemDefaults.notty is false
 
     initClauseIndexing!(gd)                             # pl-setup.c:123
 
@@ -2720,7 +2723,10 @@ function initPrologFlags!(gd::PL_global_data{T})::Nothing where {T}
     setPrologFlag(gd, "xdg", FT_BOOL | FF_READONLY, true, 0)
     setPrologFlag(gd, "encoding", FT_ATOM, "utf8")
     setPrologFlag(gd, "epilog", FT_BOOL, false, PLFLAG_EPILOG)
-    setPrologFlag(gd, "tty_control", FT_BOOL, false, PLFLAG_TTY_CONTROL)
+    setPrologFlag(
+        gd, "tty_control", FT_BOOL,
+        (gd.prolog_flag.mask & prologFlagMask(PLFLAG_TTY_CONTROL)) != 0, PLFLAG_TTY_CONTROL
+    )
     setPrologFlag(
         gd, "signals", FT_BOOL | FF_READONLY,
         (gd.prolog_flag.mask & prologFlagMask(PLFLAG_SIGNALS)) != 0, PLFLAG_SIGNALS

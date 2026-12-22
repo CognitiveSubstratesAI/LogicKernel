@@ -199,12 +199,19 @@ function Pause(t::Float64)::Bool
 end
 
 # PORT: pl-os.c prog_shell
-# DIVERGES: `ld` is an argument and the flag is read from the database (`_query_gd`); the text of the atom is its
-# `String` (`PL_get_chars(…, CVT_ATOM|REP_MB)`, UTF-8). `POSIX_SHELL` is `/bin/sh` (the flag's default, src/os/pl-prologflag.jl).
+# DIVERGES: `ld` is an argument and the flag is read from the database (`_query_gd`); the locale's bytes are returned in a
+# `String`. `POSIX_SHELL` is `/bin/sh` (the flag's default, src/os/pl-prologflag.jl).
 "The shell `System` runs a command with: the flag `posix_shell`, else `/bin/sh` (pl-os.c)."
 function prog_shell(ld::PL_local_data{T})::String where {T}
     a = PL_current_prolog_flag(_query_gd(ld), mk_sym(T, :posix_shell), :atom)
-    return a === nothing ? "/bin/sh" : sym_text(a)
+    if a !== nothing
+        t = PL_new_term_ref(ld)
+        if t != 0 && PL_put_atom(ld, t, a)
+            s = PL_get_chars(ld, t, UInt32(CVT_ATOM | REP_MB))
+            s === nothing || return String(copy(s))
+        end
+    end
+    return "/bin/sh"                                    # POSIX_SHELL
 end
 
 # PORT: pl-os.c System
@@ -796,7 +803,7 @@ function expandVars(ld::PL_local_data{T}, pattern::String)::Union{Nothing, Strin
             if dir === nothing                                  # !(pwent = getpwnam(user))
                 if truePrologFlag(ld, PLFLAG_FILEERRORS)
                     name = PL_new_term_ref(ld)
-                    PL_put_atom(ld, name, mk_sym(T, Symbol(user)))
+                    PL_put_atom(ld, name, mk_sym(T, _sym_of_text(String(user))))
                     PL_error(ld, ERR_EXISTENCE, mk_sym(T, :user), name)
                 end
                 return nothing
@@ -825,7 +832,7 @@ function expandVars(ld::PL_local_data{T}, pattern::String)::Union{Nothing, Strin
                 if value === nothing
                     if truePrologFlag(ld, PLFLAG_FILEERRORS)
                         name = PL_new_term_ref(ld)
-                        PL_put_atom(ld, name, mk_sym(T, Symbol(var)))
+                        PL_put_atom(ld, name, mk_sym(T, _sym_of_text(String(var))))
                         PL_error(ld, ERR_EXISTENCE, mk_sym(T, :variable), name)
                     end
                     return nothing
@@ -992,8 +999,8 @@ function Sset_ttymode(s::IOSTREAM, mode::Int)::Nothing
 end
 
 # PORT: pl-os.c Sread_terminal
-# DIVERGES: the read function of the terminal streams, called by `S_read` on none yet (`ResetTty` does not install it: the
-# standard streams run over Julia's IO and carry no installed function set): the stream `s` is what upstream's `handle`
+# DIVERGES: the read function of the terminal streams (`ResetTty` installs it; `S_read` reaches it through `Sread_user`'s
+# entry, src/os/pl-file.jl): the stream `s` is what upstream's `handle`
 # identifies (`Sinput->handle == handle` is `isSinput(s)`), the original read `GD->os.org_terminal.read` is the stream's own
 # function set (`S_read_wrapped`), the output stream tested for a tty and flushed is `user_output` (`Soutput` and
 # `Suser_output` are one object upstream), `LD->read_source` is saved and restored as a copy. `Sset_exception` has no code
@@ -1088,7 +1095,7 @@ end
 function verify_tmp_dir(ld::PL_local_data{T}, tmpdir::String)::Bool where {T}
     ExistsDirectory(tmpdir) && return true
     msg = _message_term(
-        ld, :invalid_tmp_dir, _err_atom(ld, mk_sym(T, Symbol(tmpdir))),
+        ld, :invalid_tmp_dir, _err_atom(ld, mk_sym(T, _sym_of_text(String(tmpdir)))),
         _err_atom(ld, mk_sym(T, Symbol("no such directory")))
     )
     printMessage(ld, :warning, msg)                 # (to prevent ignoring return value warning)
@@ -1224,7 +1231,7 @@ end
 # DIVERGES: `errno` is an argument (the zero-argument method reads Julia's `Libc.errno()`, the calling task's); the text is a
 # `String`, where upstream returns a `char *` into `strerror`'s buffer.
 "The text of the OS error `errno` (pl-os.c: `strerror(errno)`)."
-OsError(errno::Int)::String = Base.Libc.strerror(errno)
+OsError(errno::Integer)::String = Base.Libc.strerror(errno)
 OsError()::String = OsError(Int(Base.Libc.errno()))
 
 # PORT: pl-os.c CpuCount
@@ -1258,7 +1265,8 @@ FreeMemory()::Int = -1
 # PORT: pl-os.c ResetStdin
 # DIVERGES: the process's `Sinput` is not kept apart from `user_input` by the kernel (a host rebinds the slot), so the typed-ahead text is dropped from
 # `user_input` only where it is a terminal (`SIO_ISATTY`): a stream of a host or a test that holds the text to be read is left alone.
-# `GD->os.org_terminal = *Sinput->functions` (the terminal read function `Sread_terminal` wraps) is not made: the kernel keeps no such function table.
+# `GD->os.org_terminal = *Sinput->functions` (the terminal read function `Sread_terminal` wraps) is not made: a stream keeps
+# its own function set beside `iofunctions`, and `Sread_terminal` reads through it (`S_read_wrapped`).
 "Drop the text typed ahead on the terminal: empty the buffer of `user_input` when it is a terminal (pl-os.c)."
 function ResetStdin(ld::PL_local_data)::Nothing
     s = Suser_input(ld)
@@ -1269,10 +1277,23 @@ function ResetStdin(ld::PL_local_data)::Nothing
 end
 
 # PORT: pl-os.c ResetTty
-# DIVERGES: see `ResetStdin`; the swap of the standard streams' function table to `GD->os.iofunctions` (`Sread_terminal`) is not made.
-"Prepare the terminal for a read of the user: drop typed-ahead input and ask for the prompt (pl-os.c)."
-function ResetTty(ld::PL_local_data)::Nothing
+# DIVERGES: see `ResetStdin`. `Sinput`, `Soutput` and `Serror` are arguments, by default the streams in the slots of `ld`
+# (`initIO` passes them: its slots are not filled yet). The function block is per local data, as the streams are, not per
+# process: it is made where the input stream has none, so a stream a host put in a slot (`set_standard_stream!`) gets one
+# at the next call, where upstream's `Sinput` is one object for good.
+"Prepare the terminal for a read of the user: drop typed-ahead input, read the standard streams with `Sread_terminal`, ask for the prompt (pl-os.c)."
+function ResetTty(
+    ld::PL_local_data, sin::Union{Nothing, IOSTREAM}=Suser_input(ld),
+    sout::Union{Nothing, IOSTREAM}=Suser_output(ld),
+    serr::Union{Nothing, IOSTREAM}=Suser_error(ld)
+)::Nothing
     ResetStdin(ld)
+    if sin !== nothing && sin.iofunctions === nothing   # !GD->os.iofunctions.read
+        io = wrappedIO(LDTable([ld]), 1, false, UInt32(0))
+        sin.iofunctions = io                            # Sinput->functions = &GD->os.iofunctions
+        sout === nothing || (sout.iofunctions = io)     # Soutput->functions
+        serr === nothing || (serr.iofunctions = io)     # Serror->functions
+    end
     ld.prompt_next = true                               # LD->prompt.next = true
     return nothing
 end

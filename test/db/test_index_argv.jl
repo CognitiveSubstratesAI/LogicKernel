@@ -22,7 +22,7 @@ function _a_pred()
         ix_assertz!(p, mk_expr(_A, _A[_as(:p), _ag(i), _as(:a)]))
     end
     LK.reconsiderIndexes!(p.def)
-    LK.update_primary_index!(p.def, p.db.gd.clause_index)
+    LK.update_primary_index!(p.db.gd, p.def, p.db.gd.clause_index)
     p.virgin = false
     return p
 end

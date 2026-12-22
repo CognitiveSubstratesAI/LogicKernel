@@ -133,6 +133,15 @@ end
 "A control argument: `FRG_FIRST_CALL`, or `FRG_REDO` with the integer a `PL_retry(n)` gave."
 _cc_ctl(ctl::Int, n::Int=0) = LK.foreign_context{_RH}(ctl, UInt(n), nothing)
 
+# `current_char_conversion/2` answers one-character atoms (pl-read.c: `PL_unify_char(.., PL_CHAR)`; swipl
+# 10.1.20 answers `current_char_conversion(a, X)` with `X = a`): the character code of such an atom.
+_cc_char(ld, t) = LK.PL_is_atom(ld, t) ? LK.PL_get_char(ld, t, false) : nothing
+function _cc_atom(ld, c::Int)::Int
+    t = _cc_ref(ld, nothing)
+    LK.PL_unify_char(ld, t, c, :char) || error("no atom for $c")
+    return t
+end
+
 @testset "initCharConversion: the identity on -1 .. 255 (slot c + 2), the table of a new database" begin
     tbl = LK.initCharConversion(fill(-7, 257))
     @test length(tbl) == 257
@@ -159,15 +168,18 @@ end
         ld, _cc_ref(ld, Int('a')), out, _cc_ctl(LK.FRG_FIRST_CALL)
     )
     @test r == LK.FTRUE                                         # a bound In: deterministic
-    @test LK.PL_get_integer(ld, out) == Int('b')
+    @test _cc_char(ld, out) == Int('b')
     out = _cc_ref(ld, nothing)
     @test LK.pl_current_char_conversion(
         ld, _cc_ref(ld, Int('z')), out, _cc_ctl(LK.FRG_FIRST_CALL)
     ) == LK.FTRUE
-    @test LK.PL_get_integer(ld, out) == Int('z')                # untouched: the identity
+    @test _cc_char(ld, out) == Int('z')                # untouched: the identity
     @test LK.pl_current_char_conversion(                        # a bound Out that differs fails
-        ld, _cc_ref(ld, Int('a')), _cc_ref(ld, Int('a')), _cc_ctl(LK.FRG_FIRST_CALL)
+        ld, _cc_ref(ld, Int('a')), _cc_atom(ld, Int('a')), _cc_ctl(LK.FRG_FIRST_CALL)
     ) == LK.FFALSE
+    @test LK.pl_current_char_conversion(                        # and one that agrees succeeds
+        ld, _cc_ref(ld, Int('a')), _cc_atom(ld, Int('b')), _cc_ctl(LK.FRG_FIRST_CALL)
+    ) == LK.FTRUE
 end
 
 @testset "char_conversion/2: a code above 255 is ignored; a conversion may map to any code" begin
@@ -184,7 +196,7 @@ end
     @test LK.pl_current_char_conversion(
         ld, _cc_ref(ld, 300), out, _cc_ctl(LK.FRG_FIRST_CALL)
     ) == LK.FTRUE                                               # beyond the table: itself
-    @test LK.PL_get_integer(ld, out) == 300
+    @test _cc_char(ld, out) == 300
 end
 
 @testset "current_char_conversion/2 enumerates 0 .. 255 with the next character as its context" begin
@@ -197,7 +209,7 @@ end
         r = LK.pl_current_char_conversion(ld, tin, tout, ctl)
         r == LK.FFALSE && break
         @test (r & LK.FRG_REDO_MASK) == LK.REDO_INT             # PL_retry(ctx + 1)
-        push!(seen, (LK.PL_get_integer(ld, tin), LK.PL_get_integer(ld, tout)))
+        push!(seen, (_cc_char(ld, tin), _cc_char(ld, tout)))
         ctl = _cc_ctl(LK.FRG_REDO, Int(r >> LK.FRG_REDO_BITS))
     end
     @test length(seen) == 256
@@ -223,7 +235,7 @@ end
         (LK.f_is_upper, LK.PL_CTYPE_UPPER)
     )
     @test length(classes) == 13
-    for (f, mask) in classes, c in vcat(0:127, (233, 945, 8232, 12288, 66560))
+    for (f, mask) in classes, c in vcat(0:127, [233, 945, 8232, 12288, 66560])
         @test f(c) === ((Int(LK.PL_ctype_flags(c)) & Int(mask)) != 0)
     end
     # the values themselves, not only the formula
@@ -239,5 +251,7 @@ end
 end
 
 @testset "mkctype: a class test carries its docstring" begin
-    @test occursin("Unicode alphabetic", string(Base.Docs.doc(LK.f_is_alpha)))
+    # the module's own doc table: `Base.Docs.doc` answers from it only when the REPL is loaded
+    docs = Base.Docs.meta(LK)[Base.Docs.Binding(LK, :f_is_alpha)]
+    @test any(d -> occursin("Unicode alphabetic", join(d.text)), values(docs.docs))
 end

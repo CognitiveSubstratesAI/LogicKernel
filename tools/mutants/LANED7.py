@@ -103,11 +103,8 @@ MUTANTS = [
          old='            PL_error(ld, ERR_TYPE, mk_sym(T, :atom), a)\n            return nothing\n        end\n        s, errno = Sopen_pipe',
          new='            return nothing\n        end\n        s, errno = Sopen_pipe'),
     dict(id="LD7-31 open/4: a failed pipe open raises nothing (KILL: d327)", file=F, targets=TL,
-         old='        s, errno = Sopen_pipe(text_string(txt), String(how))\n        if s === nothing\n            PL_error(\n                ld, "", 0, Base.Libc.strerror(errno), ERR_FILE_OPERATION, mk_sym(T, :open),\n                mk_sym(T, :source_sink), file, errno\n            )\n',
-         new='        s, errno = Sopen_pipe(text_string(txt), String(how))\n        if s === nothing\n'),
-    dict(id="LD7-32 open/4: the lock option is ignored (KILL: the lock refusal testset)", file=F, targets=TL,
-         old='        throw(\n            NotPortedError{T}(\n                lock, "open/4\'s lock(Lock) option (advisory file locks)", "no flock"\n            )\n        )\n',
-         new=''),
+         old='        s, errno = Sopen_pipe(String(copy(cmd)), String(how))\n        if s === nothing\n            PL_error(\n                ld, "", 0, Base.Libc.strerror(errno), ERR_FILE_OPERATION, mk_sym(T, :open),\n                mk_sym(T, :source_sink), file, errno\n            )\n',
+         new='        s, errno = Sopen_pipe(String(copy(cmd)), String(how))\n        if s === nothing\n'),
     dict(id="LD7-33 open/4: an unknown lock is not a domain error (KILL: d342, d343)", file=F, targets=TL,
          old='            PL_error(ld, ERR_DOMAIN, mk_sym(T, :lock), l)\n            return nothing\n',
          new='            return nothing\n'),
@@ -121,3 +118,5 @@ MUTANTS = [
          old='                isfile(stat(h.io))                          # S_ISREG(fstat(fd))\n',
          new='                false\n'),
 ]
+# the baseline runs every file a mutant names (the target rule of tools/mutate_ci.py)
+TARGETS = list(dict.fromkeys(TARGETS + [_f for _m in MUTANTS for _f in _m.get("targets", [])]))

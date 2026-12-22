@@ -220,9 +220,9 @@ function _run_lost(gd, ld, n::Int)::Bool
     args = LK.PL_new_term_refs(ld, max(arity, 1))
     arity == 1 && LK.putSlotValue!(ld, args + 1, _rg(n))
     qid = LK.PL_open_query(
-        gd, ld, nothing, LK.PL_Q_NORMAL | LK.PL_Q_EXT_STATUS, proc, args
+        gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS, proc, args
     )
-    ld.alerted = Int32(0)
+    @atomic ld.alerted = Int32(0)
     rc = LK.PL_next_solution(gd, ld, qid)
     LK.PL_close_query(ld, qid)
     LK.PL_discard_foreign_frame(ld, fid)
@@ -311,9 +311,9 @@ end
     @test LK.INFERENCE_SAFEPOINT_MASK == 0x3fff
     # a collection is requested and the alert bit is lost (another thread's read-modify-write): the safepoint puts it back
     LK.raiseSignal(ld, LK.SIG_GC)
-    ld.alerted = Int32(0)
+    @atomic ld.alerted = Int32(0)
     LK.inference_safepoint(ld)
-    @test (ld.alerted & LK.ALERT_SIGNAL) != 0
+    @test ((@atomic ld.alerted) & LK.ALERT_SIGNAL) != 0
     LK.clearGcSignal!(ld, LK.SIG_GC)
     @test !LK.is_signalled(ld)
     # a signal queued for main, its bit lost, a loop of 30000 calls from inference 0 crosses 2^14 once: the poll serves it

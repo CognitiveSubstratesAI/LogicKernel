@@ -185,7 +185,7 @@ function _zt_put_call(gd, ld, proc, args::Vector{_ZT})::Int
     for (i, x) in enumerate(args)
         LK.putSlotValue!(ld, a + i, x, vm)
     end
-    qid = LK.PL_open_query(gd, ld, nothing, LK.PL_Q_NORMAL, proc, a)
+    qid = LK.PL_open_query(gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION, proc, a)
     rc = LK.PL_next_solution(gd, ld, qid)
     LK.PL_close_query(ld, qid)
     LK.PL_discard_foreign_frame(ld, fid)

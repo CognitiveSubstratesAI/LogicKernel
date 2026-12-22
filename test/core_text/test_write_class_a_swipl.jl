@@ -58,8 +58,8 @@ _wa_list(xs::_WA...) = foldr(
     end
 
     @testset "PutVarPrefix: the prefix character, then no space after it" begin
-        # Expected by hand from pl-write.c:811-820 (swipl's `var_prefix` is a module flag the kernel does not port, so
-        # `out_var_prefix` is 0 and the prefix written is the character 0, as the C does for a module whose prefix is 0).
+        # Expected by hand from pl-write.c PutVarPrefix: in module `user` `var_prefix` is 0 (unset), so the prefix
+        # written is the character 0, as the C does (its callers test the prefix first).
         r, txt = _wa_write() do s
             o = _wa_options(s)
             ok = LK.PutVarPrefix(o)
@@ -382,4 +382,74 @@ _wa_atom_text(bytes::AbstractVector, len::Int, enc::LK.IOENC) =
             s -> LK.writeReleasedBlob(_wa_sym("foo"), _wa_options(s))
         )
     end
+end
+
+_wa_app(f, args::_WA...) = mk_expr(_WA, _WA[_wa_sym(f), args...])
+_wa_var(n) = _wa_app("\$VAR", n)
+
+# The term of the swipl script: `X = f('Abc','aB',?,'ABC'('X'),'_a','?x','?A','$VAR'(1),'$VAR'('N'),'$VAR'('?y'),
+# '$VAR'('_Z'),?(a,x),'A b')`
+function _wa_vp_term()
+    return _wa_app(
+        "f", _wa_sym("Abc"), _wa_sym("aB"), _wa_sym("?"), _wa_app("ABC", _wa_sym("X")),
+        _wa_sym("_a"),
+        _wa_sym("?x"), _wa_sym("?A"), _wa_var(lk_gnd(_WA, 1)), _wa_var(_wa_sym("N")),
+        _wa_var(_wa_sym("?y")),
+        _wa_var(_wa_sym("_Z")), _wa_app("?", _wa_sym("a"), _wa_sym("x")), _wa_sym("A b")
+    )
+end
+
+"`x` written with `flags` in module `m` (`write_term/2`'s `module` option)."
+function _wa_write_in(x::_WA, m, flags::Int)::String
+    t = _wa_ref(x)
+    _, txt = _wa_write() do s
+        o = _wa_options(s)
+        o.flags = flags
+        o.m = m
+        LK.writeTopTerm(t, 1200, o)
+    end
+    return txt
+end
+
+# Expected values: swipl 9/10 with `set_prolog_flag(var_prefix, P)` in `user`, `write/1`, `writeq/1`, and
+# `write_term(X, [quoted(true), numbervars(true), module(system)])`.
+@testset "S13VP1: the write module's var_prefix" begin
+    user = LK.MODULE_user(_WA_GD)
+    system = LK.MODULE_system(_WA_GD)
+    quoted = LK.PL_WRT_QUOTED | LK.PL_WRT_NUMBERVARS
+    x = _wa_vp_term()
+    try
+        user.var_prefix = Int('?')
+        @test _wa_write_in(x, user, LK.PL_WRT_NUMBERVARS) ==
+            "f(Abc,aB,?,ABC(X),_a,?x,?A,?B,?N,?y,?_Z,?(a,x),A b)"
+        @test _wa_write_in(x, user, quoted) ==
+            "f(Abc,aB,?,ABC(X),_a,'?x','?A',?B,?N,?y,?_Z,?(a,x),'A b')"
+        @test _wa_write_in(x, system, quoted) ==
+            "f('Abc',aB,?,'ABC'('X'),'_a','?x','?A',B,N,?y,_Z,?(a,x),'A b')"
+        # an unbound variable gets the prefix before its `_123`
+        @test startswith(_wa_write_in(lk_var(_WA, UInt64(7)), user, quoted), "?_")
+        @test startswith(_wa_write_in(lk_var(_WA, UInt64(7)), system, quoted), "_")
+
+        user.var_prefix = Int('_')
+        @test _wa_write_in(x, user, quoted) ==
+            "f(Abc,aB,?,ABC(X),'_a','?x','?A',_B,_N,?y,_Z,?(a,x),'A b')"
+        @test !startswith(_wa_write_in(lk_var(_WA, UInt64(7)), user, quoted), "__")
+
+        # `$needs_quotes('Abc')` asks module `user`
+        a = _wa_ref(_wa_sym("Abc"))
+        @test !LK.needs_quotes(_WA_LD, a)
+        user.var_prefix = 0
+        @test LK.needs_quotes(_WA_LD, a)
+    finally
+        user.var_prefix = 0
+    end
+
+    # pl-write.c needSpace: avoid `?(a,x)` -> `a?x`
+    r, _ = _wa_write() do s
+        s.lastc = Int('?')
+        with = LK.needSpace(Int('a'), s, 0, Int('?'))
+        s.lastc = Int('?')
+        (with, LK.needSpace(Int('a'), s, 0))
+    end
+    @test r == (true, false)
 end

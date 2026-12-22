@@ -40,7 +40,7 @@ end
 "The keys the compiler gives the arguments of the clause head `h` in `db` (`argKey` of its code, 0-based)."
 function _iw_argkeys(db, h::_R)::Vector{LK.word}
     cl = _radd!(db, h)
-    return [LK.argKey(LK.Code(cl, 1), i) for i in 0:(nchildren(h) - 2)]
+    return [LK.argKey(db.gd, LK.Code(cl, 1), i) for i in 0:(nchildren(h) - 2)]
 end
 
 const _IW_VALUES = _R[

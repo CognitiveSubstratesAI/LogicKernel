@@ -630,3 +630,38 @@ const _TV_P7_PINNED = [
         @test _tv_swipl_lines(f, ["t_$id" for (id, _) in _TV_P7_CASES]) == _TV_P7_PINNED
     end
 end
+
+# S13VP1, pl-tabling.c trie_ret_arity / unify_trie_ret: the two entries of an attributed variable are ONE argument of `ret/N`. The
+# expected lines are swipl's for the same goals (`:- table tv_p/1.`): `ret/1` of an attributed variable, then `same` three times.
+const _TV_ATTVAR = raw"""
+tv_p(_).
+:- '$set_predicate_attribute'(tv_p(_), tabled, true).
+tv_av1(R) :-
+    put_attr(V, a, foo), '$tbl_variant_table'(0, user:tv_p(V), _, _, S, _),
+    S =.. [N|As], length(As, L), As = [A|_], ( A == V -> R = same(N, L) ; R = diff ).
+tv_av2(R) :-
+    put_attr(V, a, f(W, Y)), '$tbl_variant_table'(0, user:tv_p(V), _, _, ret(A, B, C), _),
+    ( A-B-C == V-W-Y -> R = same ; R = diff ).
+tv_av3(R) :-
+    put_attr(V, a, foo), '$tbl_variant_table'(0, user:tv_p(f(V, Z, V)), _, _, ret(A, B), _),
+    ( A-B == V-Z -> R = same ; R = diff ).
+tv_av4(R) :-
+    put_attr(V, a, foo), '$tbl_variant_table'(0, user:tv_p(f(Z, V)), _, _, ret(A, B), _),
+    ( A-B == Z-V -> R = same ; R = diff ).
+"""
+
+@testset "S13VP1: an attributed variable is one argument of the return term" begin
+    f = joinpath(mktempdir(), "tabling_attvar.pl")
+    write(f, _TV_ATTVAR)
+    gd = LK.PL_global_data{_TV}()
+    ld = LK.PL_local_data{_TV}(gd)
+    st, _ = LK.load_file!(gd, ld, f)
+    @test st === :ok
+    same(p) = "$p $(_tv_enc(mk_expr(_TV, _TV[_tvs(p), _tvs("same")])))"
+    ret1 = mk_expr(_TV, _TV[_tvs("same"), _tvs("ret"), lk_gnd(_TV, 1)])
+    @test _tv_ask(gd, ld, "tv_av1") ==
+        "tv_av1 " * _tv_enc(mk_expr(_TV, _TV[_tvs("tv_av1"), ret1]))
+    for p in ("tv_av2", "tv_av3", "tv_av4")
+        @test _tv_ask(gd, ld, p) == same(p)
+    end
+end

@@ -228,7 +228,7 @@ end
     kl, ld = kernel_run(_TL, _CV_PL, ["tcs"])
     @test kl == ["ok", "tcs c" * _codes("tcs") * "/1(i1)"]
     @test ld.coverage.active == 1 && ld.coverage.data !== nothing
-    @test (ld.alerted & LK.ALERT_COVERAGE) != 0
+    @test ((@atomic ld.alerted) & LK.ALERT_COVERAGE) != 0
 end
 
 # a call site's pc offset outside 0..2^32-2 has no table key here (src/pl-incl.jl): a named refusal, swipl accepts it

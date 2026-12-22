@@ -144,10 +144,10 @@ MUTANTS = [
     # file_name_to_atom
     dict(id="LEFTROWS11-F1 file_name_to_atom decodes the name as ISO Latin-1 (KILL `file_name_to_atom`, the \"é.pl\" row)",
          file=F, targets=TARGETS,
-         old="    text = PL_chars_t(fn, length(String(copy(fn))), ENC_UTF8, false)",
+         old="    text = PL_chars_t(fn, length(fn), enc, false)",
          new="    text = PL_chars_t(fn, length(fn), ENC_ISO_LATIN_1, false)"),
-    dict(id="LEFTROWS11-F2 file_name_to_atom counts bytes for the length of a UTF-8 text (KILL `file_name_to_atom`, the \"é.pl\" row)",
+    dict(id="LEFTROWS11-F2 file_name_to_atom counts characters for the length of a multibyte text (KILL `file_name_to_atom`, the \"é.pl\" row)",
          file=F, targets=TARGETS,
-         old="    text = PL_chars_t(fn, length(String(copy(fn))), ENC_UTF8, false)",
-         new="    text = PL_chars_t(fn, length(fn), ENC_UTF8, false)"),
+         old="    text = PL_chars_t(fn, length(fn), enc, false)",
+         new="    text = PL_chars_t(fn, length(String(copy(fn))), enc, false)"),
 ]

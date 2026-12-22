@@ -70,7 +70,7 @@ function _s22_add_answer!(ld, atrie, with_arg::Bool)
     fid = LK.PL_open_foreign_frame(ld)
     k = LK.PL_new_term_ref(ld)
     v = with_arg ? mk_expr(_S22, _S22[_s22s("ret"), lk_gnd(_S22, 7)]) : _s22s("ret")
-    LK.putSlotValue!(ld, k, v, LK.PutVarMap())
+    LK.putSlotValue!(ld, k + 1, v, LK.PutVarMap())       # the slot of term reference k (slot i holds reference i - 1)
     rc, nid = LK.trie_lookup_abstract(ld, atrie, 0, -(k + 1), true, nothing, nothing)
     @assert rc == 1
     LK.PL_close_foreign_frame(ld, fid)

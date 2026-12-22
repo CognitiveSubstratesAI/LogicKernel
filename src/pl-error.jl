@@ -68,6 +68,7 @@
     ERR_INCOMPARABLE                # Word, Word (CHEAPROWS4: the flag incomparable=error)
     ERR_AR_TRIPWIRE                 # atom_t tripwire, Number value (AR1-D: check_mpq, gmp_too_big)
     ERR_NOT_IMPLEMENTED_PROC        # const char *name, int arity (pl-util.c notImplemented)
+    ERR_SIGNALLED                   # int sig, char *name (S13SIG2: dispatch_signal)
 end
 
 # The head of upstream's `PL_error`: nothing if an exception is pending ("do not overrule older
@@ -189,6 +190,27 @@ function PL_shell_signalled_error(
         ld, formal, _err_functor(ld, :shell, 2), s, _err_atom(ld, mk_sym(T, Symbol(cmd)))
     )
     return _PL_error_close!(ld, caller, fid, except, formal, swi, "shell", 2, "")
+end
+
+# A METHOD of `PL_error` (its port and marker are below): the `ERR_SIGNALLED` branch, pl-error.c:734-744 at the pin 18168e629eab.
+"""
+    PL_error(ld, pred, arity, msg, ERR_SIGNALLED, sig, signame) -> false
+
+Raise `error(signal(SigName, Sig), context(Pred/Arity, Msg))`: signal `sig` arrived and its handler is `throw` (pl-error.c).
+"""
+function PL_error(
+    ld::PL_local_data{T}, pred::String, arity::Int, msg::String, id::PL_error_code,
+    sig::Int, signame::String
+)::Bool where {T}
+    h = _PL_error_open(ld)
+    h === nothing && return false
+    caller, fid, except, formal, swi = h
+    @assert id == ERR_SIGNALLED
+    PL_cons_functor(
+        ld, formal, _err_functor(ld, :signal, 2),
+        _err_atom(ld, mk_sym(T, Symbol(signame))), _err_int(ld, sig)
+    )
+    return _PL_error_close!(ld, caller, fid, except, formal, swi, pred, arity, msg)
 end
 
 # ORIGINAL (f3b-4): upstream's predefined `FUNCTOR_<name><arity>` — the functor word of `name/arity`.

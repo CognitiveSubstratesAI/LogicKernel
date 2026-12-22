@@ -243,8 +243,8 @@ MUTANTS = [
       "                    makeMoreStackSpace(ld, rc, ALLOW_SHIFT) && continue   #",
       "                    false && continue   #", G1D4_TARGETS),
     m("G1D4-wam-raise-instead-of-grow", W,
-      "    if !hasStackSpace(ld, 0) && !ensureGlobalSpace(ld, 0)  # (1)",
-      "    if !hasStackSpace(ld, 0) && !raiseStackOverflow(ld, GLOBAL_OVERFLOW)  # (1)", G1D4_TARGETS),
+      "        if !hasStackSpace(ld, 0) && !ensureGlobalSpace(ld, 0)  # (1)",
+      "        if !hasStackSpace(ld, 0) && !raiseStackOverflow(ld, GLOBAL_OVERFLOW)  # (1)", G1D4_TARGETS),
     # growStacks_tight! (shiftTightStacks after a collection)
     m("G1D-tight-no-request", D,
       "    growStacks!(ld, l)                              # rc = growStacks(l, g, t);\n",

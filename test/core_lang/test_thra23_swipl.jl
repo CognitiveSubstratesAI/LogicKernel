@@ -174,7 +174,8 @@ end
     gd.bootsession = false
     # the saved reference reads back as the atom `<saved-thread-handle>`, no blob, no handle
     a = LK.load_thread(ld, nothing)
-    @test String(copy(LK.atomValue(gd.atoms, a).name)) == "<saved-thread-handle>"
+    x = LK.atomValue(gd.atoms, a)                               # name: `length` bytes, then the text blob's NUL padding
+    @test x.name[1:x.length] == codeunits("<saved-thread-handle>")   # PL_new_atom (pl-thread.c load_thread)
     @test a == LK.load_thread(ld, nothing)
     @test LK.atomValue(gd.atoms, a).type === LK.text_atom
 end

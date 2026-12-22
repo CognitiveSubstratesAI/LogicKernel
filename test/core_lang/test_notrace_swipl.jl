@@ -352,6 +352,26 @@ _nt_decode(l::AbstractString) = join(
     @test LK.SKIP_REDO_IN_SKIP == typemax(UInt) - 1
 end
 
+@testset "'\$notrace'/2 and '\$restore_trace'/2 recompute ld.alerted (pl-pro.c:342, :384)" begin
+    f, names = _nt_file()
+    _, gd, ld = _nt_kernel(_NT, f, names)
+    ctx = LK.foreign_context{_NT}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    fid = LK.PL_open_foreign_frame(ld)
+    ld.debugstatus_debugging = true
+    LK.updateAlerted(ld)
+    @test (@atomic ld.alerted) & LK.ALERT_DEBUG != 0                  # the row is not vacuous
+    av = LK.PL_new_term_refs(ld, 2)
+    @test LK.pl_notrace2_va(ld, av, 2, ctx) == LK.FTRUE
+    @test !ld.debugstatus_debugging
+    @test (@atomic ld.alerted) & LK.ALERT_DEBUG == 0
+    @test LK.pl_restore_trace2_va(ld, av, 2, ctx) == LK.FTRUE
+    @test ld.debugstatus_debugging
+    @test (@atomic ld.alerted) & LK.ALERT_DEBUG != 0
+    ld.debugstatus_debugging = false
+    LK.updateAlerted(ld)
+    LK.PL_close_foreign_frame(ld, fid)
+end
+
 @testset "the NT rows are not vacuous" begin
     @test length(_NT_PINNED) == length(_NT_CASES) + 1
     @test _NT_PINNED[1] == "ok"

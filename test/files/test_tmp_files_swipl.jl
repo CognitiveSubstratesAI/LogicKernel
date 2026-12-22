@@ -348,3 +348,27 @@ end
         LK.Sclose(s2)
     end
 end
+
+# LK-ONLY (pl-files.c tmp_file, tmp_file_stream): the base and the extension are read as ISO Latin-1. swipl 10.1.20
+# (C.UTF-8): é gives a name holding U+00E9, U+0101 raises representation_error(encoding). (The bytes on disk differ: see
+# the DIVERGES in src/os/pl-files.jl.)
+@testset "tmp files: the base and the extension are ISO Latin-1" begin
+    LK.ansi_locale_init()                               # before the row's locale: the first use sets it from the environment
+    old, _ = LK._libc_setlocale(LK.LC_CTYPE, nothing)
+    LK._libc_setlocale(LK.LC_CTYPE, "C.UTF-8")          # é has no bytes in a "C" locale
+    mktempdir() do dir
+        f = joinpath(dir, "enc.pl")
+        write(
+            f,
+            "t1(R) :- tmp_file('é', F), ( sub_atom(F, _, _, _, 'swipl_é_') -> R = yes ; R = F ).\n" *
+            "t2(R) :- '$tmp_file_stream'('é', utf8, F, S), close(S), ( sub_atom(F, _, 2, 0, '.é') -> R = yes ; R = F ), delete_file(F).\n" *
+            "t3(R) :- catch(tmp_file('\\x101\\', _), error(R, _), true).\n" *
+            "t4(R) :- catch('$tmp_file_stream'('\\x101\\', utf8, _, _), error(R, _), true).\n"
+        )
+        out, _, _ = kernel_lines(f, ["t1", "t2", "t3", "t4"])
+        yes(n) = "$n c$(_codes(n))/1(a$(_codes("yes")))"
+        rep(n) = "$n c$(_codes(n))/1(c$(_codes("representation_error"))/1(a$(_codes("encoding"))))"
+        @test out == ["ok", yes("t1"), yes("t2"), rep("t3"), rep("t4")]
+    end
+    old === nothing || LK._libc_setlocale(LK.LC_CTYPE, old)
+end

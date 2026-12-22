@@ -107,16 +107,18 @@ end
 # `ground(f(_))` false, `compare(O, f(a), f(b))` is `<`, recorded from the installed swipl 2026-12-12), else the C text at the pin (the
 # visited stack and the mark phases of pl-prims.c:121-170 and :860-880), which no Prolog predicate shows.
 @testset "PL_is_acyclic answers the term reference's verdict and leaves no mark (pl-prims.c PL_is_acyclic)" begin
+    # `_ac_engine` fills slot `t + i`, the cell `-(t + i)`; its term reference is `t + i - 1`, as
+    # valTermRef(r) is `-(r + 1)` here (pl-prims.c PL_is_acyclic, PL_is_ground take term references)
     X = _rv(1)
     ld, t = _ac_engine(_R[_rs("a"), _rf("f", _rs("a")), X, _rf("f", X)])
     @test LK.do_unify_cells(ld, -(t + 3), -(t + 4)) == LK.BOOLEX_TRUE      # X = f(X)
-    @test LK.PL_is_acyclic(ld, t + 1)                                       # an atom
-    @test LK.PL_is_acyclic(ld, t + 2)
-    @test !LK.PL_is_acyclic(ld, t + 3)                                      # the cyclic term, as `cyclic_term/1` sees it
-    @test !LK.PL_is_acyclic(ld, t + 4)
+    @test LK.PL_is_acyclic(ld, t + 1 - 1)                                       # an atom
+    @test LK.PL_is_acyclic(ld, t + 2 - 1)
+    @test !LK.PL_is_acyclic(ld, t + 3 - 1)                                      # the cyclic term, as `cyclic_term/1` sees it
+    @test !LK.PL_is_acyclic(ld, t + 4 - 1)
     @test _ac_marks(ld) == 0
     for i in 1:4
-        @test LK.PL_is_acyclic(ld, t + i) == LK.is_acyclic_cells(ld, -(t + i))
+        @test LK.PL_is_acyclic(ld, t + i - 1) == LK.is_acyclic_cells(ld, -(t + i))
     end
 end
 
@@ -127,15 +129,15 @@ end
             _rf("d", s, s, _rf("e", s, _rv(2))),
             _rints(1:100), _rv(3)]
     )
-    @test LK.PL_is_ground(ld, t + 1)                                        # an atom
-    @test LK.PL_is_ground(ld, t + 2)                                        # swipl: ground(f(a,b))
-    @test !LK.PL_is_ground(ld, t + 3)                                       # swipl: \+ ground(f(_))
-    @test !LK.PL_is_ground(ld, t + 4)                                       # a variable under a shared sub-term
-    @test LK.PL_is_ground(ld, t + 5)
-    @test !LK.PL_is_ground(ld, t + 6)                                       # a bare variable
+    @test LK.PL_is_ground(ld, t + 1 - 1)                                        # an atom
+    @test LK.PL_is_ground(ld, t + 2 - 1)                                        # swipl: ground(f(a,b))
+    @test !LK.PL_is_ground(ld, t + 3 - 1)                                       # swipl: \+ ground(f(_))
+    @test !LK.PL_is_ground(ld, t + 4 - 1)                                       # a variable under a shared sub-term
+    @test LK.PL_is_ground(ld, t + 5 - 1)
+    @test !LK.PL_is_ground(ld, t + 6 - 1)                                       # a bare variable
     @test isempty(ld.cycle_vstack)
     for i in 1:6
-        @test LK.PL_is_ground(ld, t + i) == (LK.ground_cells(ld, -(t + i)) == 0)
+        @test LK.PL_is_ground(ld, t + i - 1) == (LK.ground_cells(ld, -(t + i)) == 0)
     end
     # ph_ground_cells marks and unmarks the same functors: none is left marked
     @test !any(

@@ -47,3 +47,5 @@ MUTANTS = [
          old='    acquireLocale(l)\n',
          new=''),
 ]
+# the baseline runs every file a mutant names (the target rule of tools/mutate_ci.py)
+TARGETS = list(dict.fromkeys(TARGETS + [_f for _m in MUTANTS for _f in _m.get("targets", [])]))

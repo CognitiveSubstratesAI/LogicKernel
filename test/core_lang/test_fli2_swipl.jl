@@ -25,6 +25,7 @@ function _f2_engine()
     return gd, ld
 end
 
+# every error these rows ask for is `PL_api_error` (pl-init.c `vsysError("API", …)`): the text after its prefix
 "The message of the Julia `error` `f` raises, or `nothing` when it returns."
 function _f2_err(f)
     try
@@ -32,9 +33,19 @@ function _f2_err(f)
         return nothing
     catch e
         e isa ErrorException || rethrow()
-        return e.msg
+        api = "ERROR: API error: "
+        return if startswith(e.msg, api)
+            String(chopprefix(e.msg, api))
+        else
+            "not an API error: $(e.msg)"
+        end
     end
 end
+
+# the three messages of `valid_term_t` (pl-fli.c), for the handle `t`
+_f2_range(t) = "invalid term_t $t (out of range)"
+_f2_freed(t) = "invalid term_t $t (freed)"
+_f2_noframe(t) = "invalid term_t $t (not in any foreign frame)"
 
 "A frame at `base` running the foreign predicate `name/arity` of the system module."
 function _f2_frame(gd, ld, name::String, arity::Int, base::Int)
@@ -77,17 +88,17 @@ end
     _F2_ON(ld)
     @test LK.valid_term_t(ld, t) === nothing
     @test LK.valid_user_term_t(ld, t) === nothing
-    @test _f2_err(() -> LK.valid_term_t(ld, -1)) == "illegal term_t -1 (out of range)"
-    @test _f2_err(() -> LK.valid_user_term_t(ld, -1)) == "illegal term_t -1 (out of range)"
+    @test _f2_err(() -> LK.valid_term_t(ld, -1)) == _f2_range(-1)
+    @test _f2_err(() -> LK.valid_user_term_t(ld, -1)) == _f2_range(-1)
     p = ld.lTop                                                 # above the frame's last reference: in no frame
     @test _f2_err(() -> LK.valid_term_t(ld, p)) ==
-        "illegal term_t $(p) (not in any foreign frame)"
+        _f2_noframe(p)
     @test _f2_err(() -> LK.valid_user_term_t(ld, p)) ==
-        "illegal term_t $(p) (not in any foreign frame)"
+        _f2_noframe(p)
     saved = ld.slots[t + 1]
     ld.slots[t + 1] = LK.builtin_atom("term_t_free")
-    @test _f2_err(() -> LK.valid_term_t(ld, t)) == "illegal term_t $(t) (freed)"
-    @test _f2_err(() -> LK.valid_user_term_t(ld, t)) == "illegal term_t $(t) (freed)"
+    @test _f2_err(() -> LK.valid_term_t(ld, t)) == _f2_freed(t)
+    @test _f2_err(() -> LK.valid_user_term_t(ld, t)) == _f2_freed(t)
     # the gate closed: the same bad handles pass unchecked, no error whatever the handle is
     _F2_OFF(ld)
     for bad in (-1, p, t, ld.lMax + 7)
@@ -103,7 +114,7 @@ end
     _F2_ON(ld)
     @test LK.valid_term_t(ld, a0) === nothing
     @test _f2_err(() -> LK.valid_user_term_t(ld, a0)) ==
-        "illegal term_t $(a0) (not in any foreign frame)"
+        _f2_noframe(a0)
     _F2_OFF(ld)
     @test LK.valid_user_term_t(ld, a0) === nothing
     ld.environment_frame = 0

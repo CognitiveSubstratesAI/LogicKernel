@@ -55,16 +55,5 @@ MUTANTS = [
     dict(id="LD8-15 Sgetcode: wchar_t reads the high byte first (KILL: d358)", file=G, targets=TL,
          old="    return Int(reinterpret(Int32, chr)[1])\n",
          new="    return Int(reinterpret(Int32, reverse(chr))[1])\n"),
-    dict(id="LD8-16 openStream: encoding(utf16be) is refused again (KILL: d351, d229)", file=("src/os/pl-file.jl"), targets=TL,
-         old="    if enc == ENC_ANSI                  # DIVERGES: the locale's multibyte conversion has no code (named refusal)\n",
-         new="    if enc == ENC_ANSI || enc == ENC_UTF16BE                  # DIVERGES: the locale's multibyte conversion has no code (named refusal)\n"),
-    dict(id="LD8-17 openStream: encoding(text) is accepted (KILL: the named-refusal testset)", file=("src/os/pl-file.jl"), targets=TL,
-         old="    if enc == ENC_ANSI                  # DIVERGES: the locale's multibyte conversion has no code (named refusal)\n",
-         new="    if false                  # DIVERGES: the locale's multibyte conversion has no code (named refusal)\n"),
-    dict(id="LD8-18 put_code: ENC_ANSI is written as UTF-8 instead of refused (KILL: the named-refusal testset)", file=G, targets=TL,
-         old='    elseif enc == ENC_UNKNOWN\n        return -1\n    else\n        throw(\n            NotPortedError{Nothing}(\n                nothing, "put_code: encoding $enc"',
-         new='    elseif enc == ENC_UNKNOWN\n        return -1\n    elseif false\n        throw(\n            NotPortedError{Nothing}(\n                nothing, "put_code: encoding $enc"'),
-    dict(id="LD8-19 Sgetcode: ENC_ANSI reads as UTF-8 instead of refused (KILL: the named-refusal testset, set_stream encoding(text))", file=G, targets=TL,
-         old='        else\n            throw(\n                NotPortedError{Nothing}(\n                    nothing, "Sgetcode: encoding $enc"',
-         new='        elseif false\n            throw(\n                NotPortedError{Nothing}(\n                    nothing, "Sgetcode: encoding $enc"'),
+    # LD8-16, LD8-17, LD8-19 retired (S13STRM3): the ENC_ANSI refusals they mutated are gone; S13STRM1.py's ANSIR rows cover the read side
 ]

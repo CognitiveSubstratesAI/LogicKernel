@@ -2296,18 +2296,16 @@ end
 # ── the tokeniser (pl-read.c) ───────────────────────────────────────────────────────────────────
 
 # The atom whose text is `str` (upstream's `textToAtom`). An atom is a Julia `Symbol` in the term
-# interface, which cannot hold the character 0; upstream's atoms can (`'a\0\b'` reads as
-# `[97,0,98]` in swipl 10.1.16): refused explicitly here, never misread.
+# interface, which cannot hold the character 0; upstream's atoms can (`'a\0\b'` reads as `[97,0,98]`
+# in swipl 10.1.20): the character 0 is written `C0 80` in the `Symbol` (NUL-ATOM-1) and decoded by
+# `sym_text` / `sym_first_byte`, so the atom reads back as its text. This is the funnel of every
+# text-to-atom conversion.
 function _atom_from_text(::Type{T}, str::String)::T where {T}
-    # DIVERGES (settled, user 2026-10-10: keep refusing): upstream's atoms hold the character 0,
-    # the kernel's do not; the point to revisit is phase 2's atom table.
-    occursin('\0', str) && throw(
-        NotPortedError{Nothing}(
-            nothing, "an atom containing the character 0 (a Symbol cannot hold it)",
-            "the term interface"
-        )
-    )
-    return mk_sym(T, Symbol(str))
+    # DIVERGES (representation, Julia forces it: `Symbol("a\0b")` throws): the `Symbol` carries the
+    # character 0 as `C0 80` (term_interface.jl `_sym_encode_text`); invisible at Prolog level, row
+    # test/core_text/test_atom_nul_swipl.jl. The path to close: a term type whose atom value is not a
+    # `Symbol` (phase 2).
+    return mk_sym(T, _sym_of_text(str))
 end
 
 # The atom whose text is the `len` UTF-8 bytes at index `s` of `b` (upstream's `textToAtom`).
@@ -3591,7 +3589,8 @@ function is_name_token(token::token{T}, must_be_op::Bool, rd::read_data{T})::Int
     if t == TK_NAME
         return 1
     elseif t == TK_QNAME
-        return unquoted_atom(_token_atom(token)) ? 0 : 1    # GD->options.traditional: off
+        # GD->options.traditional: off; `unquoted_atom` reads module `user`'s var_prefix, not the read module's
+        return unquoted_atom(_token_atom(token), MODULE_user(rd.gd).var_prefix) ? 0 : 1
     elseif t == TK_FUNCTOR || t == TK_DICT
         return must_be_op ? 1 : 0
     elseif t == TK_PUNCTUATION
@@ -5412,7 +5411,7 @@ function read_clause(
             rd.subtpos = something(vals[3], 0)::Int
             vals[4] === nothing || (process_comment = vals[4]::Bool)
             opt_comments = something(vals[5], 0)::Int
-            vals[6] === nothing || (syntax_errors = Symbol(sym_text(vals[6]::T)))
+            vals[6] === nothing || (syntax_errors = _sym_of_text(sym_text(vals[6]::T)))
             opt_unicode_atoms = vals[7]
             opt_blobs = vals[8]
             varprefix = something(vals[9], 0)::Int
@@ -5667,7 +5666,7 @@ function read_term_from_stream(
     varprefix = something(vals[7], 0)::Int
     dq = vals[8]
     mname = vals[9]
-    vals[10] === nothing || (rd.on_error = Symbol(sym_text(vals[10]::T)))
+    vals[10] === nothing || (rd.on_error = _sym_of_text(sym_text(vals[10]::T)))
     bq = vals[11]
     tcomments = something(vals[12], 0)::Int
     qq = something(vals[13], 0)::Int
@@ -5770,8 +5769,7 @@ end
 
 # PORT: pl-read.c PL_put_term_from_chars
 # DIVERGES: the text is a byte vector (`len` -1: all of it, a count above its length is cut to it); `PL_put_number`
-# is `_PL_put_number` (the same for this kernel, pl-fli.jl); `REP_MB` reads UTF-8 (the locale is taken to be UTF-8, the
-# stream layer refuses `ENC_ANSI`); the number shortcut reads a copy of the text with an EOS added.
+# is `_PL_put_number` (the same for this kernel, pl-fli.jl); the number shortcut reads a copy of the text with an EOS added.
 """
 Put the term the text `s` (`len` bytes, encoding by `flags`: `REP_UTF8`, `REP_MB`, else ISO Latin-1) reads as into `t`
 (pl-read.c). A number is taken without the reader. On a syntax error the exception goes to `t`
@@ -5800,8 +5798,11 @@ function PL_put_term_from_chars(
 
     stream = Sopen_string(ld, UInt8[view(s, 1:len);], len, "r")
     stream === nothing && return false
-    enc = (flags & (REP_UTF8 | REP_MB)) != 0 ? ENC_UTF8 : ENC_ISO_LATIN_1
-    stream.encoding = enc
+    stream.encoding = if (flags & REP_UTF8) != 0
+        ENC_UTF8
+    else
+        ((flags & REP_MB) != 0 ? ENC_ANSI : ENC_ISO_LATIN_1)
+    end
     oldsrc = ld.read_source
 
     rd = init_read_data(gd, ld, stream)

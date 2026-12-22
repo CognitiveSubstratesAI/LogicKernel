@@ -5,11 +5,8 @@
 # call sites; never a pc: the kernel's offsets index the clause's code, swipl's the byte layout, cov1_design.md Q2). The kernel's lines are
 # compared with swipl's, from the .out (swipl 10.1.20's own, printed by the driver below) when it exists and ALWAYS with a live swipl run when
 # `swipl` is on PATH.
-# MEASURE ON THE LANE (the .out was not written: nothing was run when this file was): with swipl on PATH,
+# The .out is swipl 10.1.20's own (the driver below, run 2026-12-22; the kernel's lines are never the source). To write it again:
 #     LOGICKERNEL_MEASURE_COV_OUT=1 tools/warm.sh file test/core_lang/test_coverage_run_swipl.jl reference
-# writes test/core_lang/test_coverage_run_swipl.out from swipl's own run (the driver below; the kernel's lines are never the source), and the
-# test then compares both. Commit the .out after reading it (every row has a line; an `exception` or `undefined` line is a defect in the row).
-# UNTESTED when written: nothing compiled.
 using Test, LogicKernel
 const LK = LogicKernel
 
@@ -161,7 +158,7 @@ end
             i <= length(expected) && @test (i, kl[i]) == (i, expected[i])
         end
     else
-        @test isfile(_RUN_OUT)                                      # MEASURE ON THE LANE (the header): the .out is absent
+        @test isfile(_RUN_OUT)                                      # the header says how to write it
     end
     if swipl === nothing
         @info "COV1 DIFFERENTIAL NOT RUN LIVE: `swipl` is not on PATH here (the .out was checked). It runs in tools/run_tests.sh and CI."

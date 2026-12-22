@@ -568,30 +568,25 @@ end
     end
 end
 
-# the flags refused BY NAME (design D4; `var_tag` is set since READ-OPTIONS-1: test_read_dict_swipl.jl runs the directive; `table_monotonic`, `table_space`, `table_compile_threshold` and `table_drop_intermediate` are set since TAB1 TB0: test_tabling_state_swipl.jl; `max_integer_size` is set since AR1-D (checked on the result of an arithmetic function: test_arith_limits_swipl.jl), `max_answers_for_subgoal`, `max_table_subgoal_size`, `max_incomplete_subgoals` and `max_scc_subgoals` are set since TAB1 TB8: test_tabling_sdg_swipl.jl; `agc_margin` is set since ATOMGC: test_agc_margin_swipl.jl; `stack_limit` is set since R2 F1b: test_q10_swipl.jl sl01-sl19; `debug` and `debugger_show_context` are accepted since R2 F1c: test_debug_flag_swipl.jl): the flag is DEFINED at upstream's default and setting it raises `NotPortedError` naming the
-# side effect that lives in a file not yet ported; a value the flag accepts is given, so the refusal is the answer, not a type error
-# Values swipl 10.1.19 accepts for the flag (probed); the kernel checks oneof and read-only BEFORE it refuses, so a
-# value outside the flag's domain would end in a different error. `file_name_case_handling` is READ-ONLY (swipl and the
-# kernel answer permission_error(modify, flag, file_name_case_handling)): it has no row here.
-const _SF_REFUSED = [
-    ("encoding", "utf8"), ("unicode_atoms", "error")   # tty_control, debug_on_interrupt and heartbeat are set since S13EI: below
-]
+# The last two flags refused by name (15 at a7d89b0b) are set since the encoding ports: the values are swipl 10.1.20's
+# (`set_prolog_flag(encoding,octet)` / `(unicode_atoms,error)`, then `current_prolog_flag/2` answers the value set).
+const _SF_LATE = [("encoding", "octet"), ("unicode_atoms", "error")]
 
-@testset "the flags refused by name raise NotPortedError (design D4)" begin
+@testset "encoding and unicode_atoms are set, as in swipl" begin
     text = join([
-        "r_$(f)(R) :- set_prolog_flag($f, $v), R = ok.\n" for (f, v) in _SF_REFUSED
+        "r_$(f)(R) :- set_prolog_flag($f, $v), current_prolog_flag($f, R).\n" for
+        (f, v) in _SF_LATE
     ])
-    path = joinpath(mktempdir(), "refused.pl")
+    path = joinpath(mktempdir(), "late.pl")
     write(path, text)
-    for (f, _) in _SF_REFUSED
+    for (f, v) in _SF_LATE
         gd = LK.PL_global_data{_SF}()
         ld = LK.PL_local_data{_SF}(gd)
         st, _ = LK.load_file!(gd, ld, path)
         @test st === :ok
-        # UNVERIFIED on the kernel: gate decides (the refusal's class for `threads`)
-        @test_throws LK.NotPortedError _sf_query(gd, ld, "r_$(f)")
+        @test _sf_query(gd, ld, "r_$(f)") ==
+            "r_$(f) c" * _sf_codes("r_$(f)") * "/1(a" * _sf_codes(v) * ")"
     end
-    @test length(_SF_REFUSED) >= 2                # 15 at a7d89b0b; the rest are set since (S13EI: tty_control, debug_on_interrupt, heartbeat)
 end
 
 # KNOWN DIFFERENCE BY DESIGN (D1, the no-threads build; checklist: R2's threads): `threads` is read-only in the kernel (upstream's `#else` of
@@ -687,8 +682,9 @@ end
     @test int.handler == LK.SIGH_TERMINATE
 end
 
-@testset "tty_control: set both ways (no terminal here)" begin
+@testset "tty_control: set both ways (the first value: whether the standard streams are a terminal)" begin
     gd, ld = _sf_effects()
+    at_start = string(Base.stdin isa Base.TTY && Base.stdout isa Base.TTY)
     _sf_answer(
         gd,
         ld,
@@ -696,7 +692,7 @@ end
         _sf_c(
             "[|]",
             [
-                _sf_a("false"),
+                _sf_a(at_start),
                 _sf_c("[|]", [_sf_a("false"), _sf_c("[|]", [_sf_a("true"), "nil"])])
             ]
         )

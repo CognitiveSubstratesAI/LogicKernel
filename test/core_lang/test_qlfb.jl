@@ -792,10 +792,10 @@ end
     # the same text again: the same word
     s = _qb_in(_qx_bytes(w -> LK.qlfPutString("hello", LK.STR_NOLEN, w)))
     @test LK.getAtom(ld, s, nothing) == w
-    # a text with the character 0 is an atom of the table with no symbol (`AtomNotRepresentableError` to a reader)
+    # a text with the character 0 is an atom like any other: its symbol is recorded, the 0 escaped (NUL-ATOM-1)
     z = _qb_in(_qx_bytes(w -> LK.qlfPutString(UInt8[0x61, 0x00, 0x62], UInt(3), w)))
     wz = LK.getAtom(ld, z, nothing)
-    @test LK.atomSymbol(ld.atom_symbols, LK.indexAtom(wz)) === nothing
+    @test _qx_text(ld, wz) == "a\0b"
     @test wz == LK.lookupAtom(ld.atoms, UInt8[0x61, 0x00, 0x62], 3)
     # the empty atom
     e = _qb_in(_qx_bytes(w -> LK.qlfPutString("", LK.STR_NOLEN, w)))
@@ -1727,9 +1727,9 @@ end
         (145, :A_FUNC), (191, :B_THROW), (195, :I_CALLM), (232, :T_CHECKWAKEUP))
         @test N[i + 1] === n
     end
-    # the nine the kernel has no entry for, and no more
+    # the eight the kernel has no entry for, and no more
     @test Set(N[i] for i in 1:233 if LK._PIN_KERNEL_OPS[i] < 0) == Set(LK._PIN_NO_KERNEL)
-    @test length(LK._PIN_NO_KERNEL) == 9 && count(<(0), LK._PIN_KERNEL_OPS) == 9
+    @test length(LK._PIN_NO_KERNEL) == 7 && count(<(0), LK._PIN_KERNEL_OPS) == 7
     for i in 0:232
         k = LK._pin_kernel_op(i)
         if N[i + 1] in LK._PIN_NO_KERNEL
@@ -1740,15 +1740,15 @@ end
     end
     # every kernel instruction is one a state file can name
     @test Set(ci.name for ci in LK._CODE_TABLE) ⊆ Set(N)
-    @test length(LK._CODE_TABLE) == 224
+    @test length(LK._CODE_TABLE) == 226
     # the kernel's opcodes of a few (the kernel's own numbers differ from the pin's: I_ENTER is 59 in the pin)
     @test LK._pin_kernel_op(2) == LK.H_ATOM && LK._pin_kernel_op(66) == LK.I_EXITFACT &&
         LK._pin_kernel_op(65) == LK.I_EXIT
     @test LK._pin_kernel_op(61) == LK.I_CALL && LK._pin_kernel_op(195) == LK.I_CALLM &&
         LK._pin_kernel_op(145) == LK.A_FUNC
-    @test LK._pin_kernel_op(0) === nothing && LK._pin_kernel_op(191) === nothing
-    @test LK._pin_kernel_index(:I_NOP) == 1 && LK._pin_kernel_index(:H_ATOM) == 2 &&
-        LK._pin_kernel_index(:D_BREAK) == 0
+    @test LK._pin_kernel_op(0) == LK.D_BREAK && LK._pin_kernel_op(191) === nothing
+    @test LK._pin_kernel_index(:I_NOP) == 2 && LK._pin_kernel_index(:H_ATOM) == 3 &&
+        LK._pin_kernel_index(:D_BREAK) == 1 && LK._pin_kernel_index(:B_THROW) == 0
     # the refused: the trie instructions and the supervisors' wrappers
     @test all(
         LK._pin_refused,
@@ -1858,7 +1858,7 @@ end
     r, b, st, db = _q6_run(:I_NOP, UInt8[])
     LK._qlf_instruction!(db.ld, st, b, _q6_op(:I_ENTER))
     @test b.lstate.soi == 1 && b.codes == [LK.I_NOP, LK.I_ENTER]
-    # an op from I_HIGHEST up, D_BREAK (the pin has it, the kernel not) and B_THROW: fatalError
+    # an op from I_HIGHEST up and B_THROW (the pin has it, the kernel not): fatalError
     db = _RDB_unbooted()
     msg(op) = _qx_msg(
         () -> LK._qlf_instruction!(
@@ -1871,7 +1871,6 @@ end
     @test LK._PIN_I_HIGHEST == 233
     @test occursin("Illegal op-code (233) at ", msg(233))
     @test occursin("Illegal op-code (400) at ", msg(400))
-    @test occursin("Illegal op-code (0, D_BREAK)", msg(0))
     @test occursin("Illegal op-code (191, B_THROW)", msg(_q6_op(:B_THROW)))
 end
 
@@ -2023,10 +2022,11 @@ end
     LK._qlf_instruction!(ld, st, b, _q6_op(:B_FUNCTOR))
     @test isempty(b.literals) && LK.functor_literal(b.codes[2]) == 0 &&
         LK.functor_arity(b.codes[2]) == 3
-    # a dict functor is refused while the clause is kept (resortDictsInClause has no code yet), read as any other when it is skipped
-    @test_throws LK.NotPortedError{_R} _q6_run(:H_FUNCTOR, _q5_dictfunc(3); db=db)
-    r, b, = _q6_run(:H_FUNCTOR, _q5_dictfunc(3); db=db, skip=true)
-    @test LK.functor_arity(b.codes[2]) == 3
+    # a dict functor is counted, kept or skipped (has_dicts: loadPredicate then calls resortDictsInClause)
+    for skip in (false, true)
+        r, b, = _q6_run(:H_FUNCTOR, _q5_dictfunc(3); db=db, skip=skip)
+        @test LK.functor_arity(b.codes[2]) == 3 && b.has_dicts == 1
+    end
     # an arithmetic function: the index in ar_funcdefs (0-based); A_FUNC has the arity as its second operand
     r, b, = _q6_run(:A_FUNC2, _q5_func("+", 2); db=db)
     @test b.codes ==

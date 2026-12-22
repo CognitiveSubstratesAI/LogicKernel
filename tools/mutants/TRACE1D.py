@@ -5,7 +5,6 @@
 # Verdicts: written by the battery, not yet run. Each `old` was counted in its source at wip/lb7-s13 (a text count with python3 -I, each 1);
 # RE-FIT any that `tools/warm.sh fmt` rewraps. The comment above each row names the test row that kills it. TARGETS (audit D-0238): the TRACE1D test file,
 # which has a row for each mutant; no other test file runs the interrupt handler or the two terminal resets (the VM callers of tracePort are TRACE1C's, not these).
-# One row is declared EQUIVALENT (the signal number 3 of pl_prolog_interrupt0_va, with the code reason at its row).
 # NOT mutated, because no row of the test file reaches the mutated code ("no row reaches it"), or because the mutant would read for ever from a spent stream:
 #   * interruptHandler: the safe form of the key b (`pl_break`: it opens a toplevel); the key 0x04 member (`c == 4`); the functor names of the thread-exit term
 #     (the exit-request rows read no message); the failure branches of the two `printMessage` calls and the one of the key t (`PL_clear_exception`: the collecting
@@ -121,15 +120,14 @@ MUTANTS = [
     dict(id='TRACE1D-50 interruptHandler: the unknown-option text', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1d.jl'], old='PutString("Unknown option (h for help)\\n", out)', new='PutString("Unknown option\\n", out)'),
     # kills: testset 'unsafe: e, end of file and the key a' and 'safe': PL_exception != 0 after a
     dict(id='TRACE1D-51 interruptHandler: the unwind is not raised', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1d.jl'], old='            abortProlog(ld)                             # (PL_rethrow()', new='            nothing                                     # (PL_rethrow()'),
-    # kills: testset 'PL_interrupt and prolog_interrupt/0': txt == "" and 8 messages
-    dict(id='TRACE1D-52 PL_interrupt: the handler runs unsafe', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1d.jl'], old='    interruptHandler(ld, sig, true)\n    return nothing', new='    interruptHandler(ld, sig, false)\n    return nothing'),
+    # kills: testset 'PL_interrupt and prolog_interrupt/0': the unsafe prompt
+    dict(id='TRACE1D-52 interruptHandler: a forced interrupt is safe', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1d.jl'], old='            safe = false\n', new=''),
     # kills: testset 'PL_interrupt and prolog_interrupt/0': r[] == FTRUE
     dict(id='TRACE1D-53 pl_prolog_interrupt0_va: the answer is inverted', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1d.jl'], old='PL_exception(ld, 0) == 0 ? FTRUE : FFALSE', new='PL_exception(ld, 0) != 0 ? FTRUE : FFALSE'),
     # kills: testset 'PL_interrupt and prolog_interrupt/0': the a row (r[] == FFALSE)
     dict(id='TRACE1D-54 pl_prolog_interrupt0_va: the handler is not run', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1d.jl'], old='    PL_interrupt(ld, 2)\n    return PL_exception(ld, 0) == 0', new='    return PL_exception(ld, 0) == 0'),
-    # kills: no row (EQUIVALENT)
-    dict(id='TRACE1D-55 pl_prolog_interrupt0_va: the signal number is 3', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1d.jl'], old='    PL_interrupt(ld, 2)\n    return PL_exception(ld, 0) == 0', new='    PL_interrupt(ld, 3)\n    return PL_exception(ld, 0) == 0',
-         equivalent='src/pl-trace.jl:1375-1482 interruptHandler: the argument `sig` is never read in the body (only `safe`, `ld`, `gd` are), so the number passed to PL_interrupt cannot reach a result'),
+    # kills: testset 'PL_interrupt and prolog_interrupt/0': pendingSignal(ld, 2) == 1
+    dict(id='TRACE1D-55 pl_prolog_interrupt0_va: the signal number is 3', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1d.jl'], old='    PL_interrupt(ld, 2)\n    return PL_exception(ld, 0) == 0', new='    PL_interrupt(ld, 3)\n    return PL_exception(ld, 0) == 0'),
     # kills: testset 'ResetStdin and ResetTty': the plain-stream row (bufp/limitp as they were)
     dict(id='TRACE1D-56 ResetStdin: a stream that is not a terminal is emptied', file='src/os/pl-os.jl', targets=['test/core_lang/test_trace1d.jl'], old='if s !== nothing && (s.flags & SIO_ISATTY) != 0\n        s.bufp = s.limitp = s.buffer', new='if s !== nothing && (s.flags & SIO_ISATTY) == 0\n        s.bufp = s.limitp = s.buffer'),
     # kills: testset 'ResetStdin and ResetTty': the terminal row (bufp == limitp)
@@ -137,7 +135,7 @@ MUTANTS = [
     # kills: testset 'ResetStdin and ResetTty': @test !ld.prompt_next after ResetStdin
     dict(id='TRACE1D-58 ResetStdin: asks for the prompt as well', file='src/os/pl-os.jl', targets=['test/core_lang/test_trace1d.jl'], old='    end\n    return nothing\nend\n\n# PORT: pl-os.c ResetTty', new='    end\n    ld.prompt_next = true\n    return nothing\nend\n\n# PORT: pl-os.c ResetTty'),
     # kills: testset 'ResetStdin and ResetTty': the ResetTty pass of the terminal row
-    dict(id='TRACE1D-59 ResetTty: the typed-ahead text is kept', file='src/os/pl-os.jl', targets=['test/core_lang/test_trace1d.jl'], old='    ResetStdin(ld)\n    ld.prompt_next = true', new='    ld.prompt_next = true'),
+    dict(id='TRACE1D-59 ResetTty: the typed-ahead text is kept', file='src/os/pl-os.jl', targets=['test/core_lang/test_trace1d.jl'], old='    ResetStdin(ld)\n    if sin !== nothing', new='    if sin !== nothing'),
     # kills: testset 'ResetStdin and ResetTty': @test ld.prompt_next
     dict(id='TRACE1D-60 ResetTty: the prompt is not asked for', file='src/os/pl-os.jl', targets=['test/core_lang/test_trace1d.jl'], old='ld.prompt_next = true                               # LD->prompt.next = true', new='ld.prompt_next = false                              # LD->prompt.next = true'),
 ]

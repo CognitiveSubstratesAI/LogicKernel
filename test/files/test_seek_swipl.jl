@@ -1,7 +1,6 @@
 # ORIGINAL: a differential of seek/4, set_stream_position/2 and set_end_of_stream/1 (os/pl-file.c) against swipl at the pin
 # test/files/test_seek_swipl.jl — test_seek_swipl.pl holds the rows, each a predicate `tN(R)`; the kernel consults it and
-# enumerates every solution of every tN/1, and its lines are compared with test_seek_swipl.out (two rows pin the
-# kernel's refusal instead, `_SEEK_REFUSED`; t21 and t22, get_code/2 of a UTF-16BE stream, are compared since STREAM2-C). The .out is swipl 10.1.20's own
+# enumerates every solution of every tN/1, and its lines are compared with test_seek_swipl.out (t21 and t22, get_code/2 of a UTF-16BE stream, are compared since STREAM2-C). The .out is swipl 10.1.20's own
 # (18168e62: two byte-identical runs from fresh directories). When `swipl` is on PATH the .out is checked against a live
 # run as well. The driver and the row runner are those of test_lb2b_swipl.jl. Below the differential: what a Prolog
 # program cannot see (pl-stream.c: the stream's fields, errno, the buffer), and the streams a program cannot make here.
@@ -151,32 +150,6 @@ function _seek_swipl_lines(path::String, names::Vector{String})::Vector{String}
     return String.(split(chomp(out), '\n'; keepempty=false))
 end
 
-# KNOWN DIFFERENCE, pinned (checklist item: docs/architecture.md, the SEEK block, "Known-difference checklist item
-# (SEEK rows)"): the kernel refuses these two rows by name (t21 and t22, which read a UTF-16BE stream, are compared
-# since STREAM2-C: Sgetcode has the UTF-16 codec). Each pin is the row and the `(what, step)` of the
-# NotPortedError it raises; the culprit is `nothing`. swipl's answer to each row is its line of the .out, which the live
-# run below still checks.
-const _SEEK_NUL = (
-    "an atom containing the character 0 (a Symbol cannot hold it)", "the term interface"
-)
-const _SEEK_REFUSED = [
-    # swipl: 4-'ab\0\0c'                                  (the file's text, with the character 0, as an atom)
-    ("t35", _SEEK_NUL),
-    # swipl: 'ab\0\0'                                     (the file's text, with the character 0, as an atom)
-    ("t90", _SEEK_NUL)
-]
-
-# the NotPortedError the row `name`/1 raises, as `(culprit, what, step)`, in a database of its own; a row that raises
-# none gives its lines, and any other exception is thrown
-function _seek_refusal(path::String, name::String)
-    try
-        return _seek_kernel_lines(path, [name])
-    catch e
-        e isa LK.NotPortedError || rethrow()
-        return (e.culprit, e.what, e.step)
-    end
-end
-
 @testset "SEEK: seek/4, set_stream_position/2, set_end_of_stream/1 == swipl's answers (the .out)" begin
     @test filesize(_SEEK_PL) > 0
     names = _seek_names()
@@ -193,20 +166,11 @@ end
         @test (w, has(w) >= 1) == (w, true)
     end
 
-    refused = first.(_SEEK_REFUSED)
-    @test length(unique(refused)) == 2 && all(n -> n in names, refused)
-    compared = filter(n -> !(n in refused), names)
-    @test length(compared) == 97
-    @test all(n -> n in compared, ("t21", "t22"))              # the UTF-16BE rows are compared
-    keep = vcat(1, [i + 1 for i in eachindex(names) if !(names[i] in refused)])
-    kl = _seek_in_fixture_dir(_ -> _seek_kernel_lines(_SEEK_PL, compared))
-    @test length(kl) == length(keep)
+    @test all(n -> n in names, ("t21", "t22", "t35", "t90"))   # the UTF-16BE rows and the character-0 rows are compared
+    kl = _seek_in_fixture_dir(_ -> _seek_kernel_lines(_SEEK_PL, names))
+    @test length(kl) == length(expected)
     for i in eachindex(kl)
-        @test (keep[i], kl[i]) == (keep[i], expected[keep[i]])
-    end
-    for (n, (what, step)) in _SEEK_REFUSED
-        got = _seek_in_fixture_dir(_ -> _seek_refusal(_SEEK_PL, n))
-        @test (n, got) == (n, (nothing, what, step))
+        @test (i, kl[i]) == (i, expected[i])
     end
 
     swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")

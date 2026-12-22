@@ -59,8 +59,8 @@ MUTANTS = [
     # read from term reference 0 — every catch still "works".
     # ── b_throw_unwind / b_throw_resume ──
     dict(id="MK7 b_throw_unwind does not stop at the catcher", file=W,
-         old='''    while FR != 0 && (bt_catchfr == 0 || ld.frames[FR].base > ld.frames[bt_catchfr].base)''',
-         new='''    while FR != 0 && (true || ld.frames[FR].base > ld.frames[bt_catchfr].base)'''),
+         old='''    while FR != 0 && (bt_catchfr == 0 || ld.frames[FR].base > ld.frames[bt_catchfr].base)\n        ld.environment_frame = FR''',
+         new='''    while FR != 0 && (true || ld.frames[FR].base > ld.frames[bt_catchfr].base)\n        ld.environment_frame = FR'''),
     dict(id="MK8 b_throw_resume does not unify the catcher again", file=W,
          old='''        PL_unify(ld, argFrameP(br_base, 1), ld.exception_term)      # re-unify''',
          new='''        nothing'''),                        # kill: t1 (E unbound)
@@ -80,13 +80,13 @@ MUTANTS = [
     # SURVIVED: every recover goal was a FOREIGN predicate, whose success clears a pending exception)
     # ── I_EXITCATCH, deep_backtrack ──
     dict(id="MK12 I_EXITCATCH leaves its CHP_CATCH on the chain (the last answer not deterministic)", file=W,
-         old='''        ld.BFR = ld.choices[iec_b].parent
-        ld.choices[iec_b].unlinked = true''',
-         new='''        ld.choices[iec_b].unlinked = true'''),
+         old='''            ld.BFR = ld.choices[iec_b].parent       # BFR = bfr->parent
+            ld.choices[iec_b].unlinked = true''',
+         new='''            ld.choices[iec_b].unlinked = true'''),
     dict(id="MK13 I_EXITCATCH does not mark the record unlinked (the pool check)", file=W,
-         old='''        ld.BFR = ld.choices[iec_b].parent
-        ld.choices[iec_b].unlinked = true''',
-         new='''        ld.BFR = ld.choices[iec_b].parent''',
+         old='''            ld.BFR = ld.choices[iec_b].parent       # BFR = bfr->parent
+            ld.choices[iec_b].unlinked = true''',
+         new='''            ld.BFR = ld.choices[iec_b].parent       # BFR = bfr->parent''',
          # SURVIVED the battery of 2026-10-13; recorded equivalent:
          equivalent="src/pl-wam.jl:5206 (I_EXITCATCH): the record is taken out of the chain only when it is the newest choice point, and catch/3's one clause is `I_ENTER I_CATCH I_EXITCATCH I_EXIT`: the next instruction is the frame's deterministic exit, whose lowerLTop!(frame base) drops the record (it lies at argFrameP(FR, 3)). No instruction and no answer comes between, so nothing can read the mark; it is kept for the pools' invariant (a record off the chain is marked)."),
     dict(id="MK14 deep_backtrack has no CHP_CATCH case", file=W,
@@ -139,11 +139,21 @@ MUTANTS = [
          new='''    nothing
 '''),
     dict(id="MD8 a guarded frame left by failure is not reported", file=W,
-         old='''            frameFailed(ld, FR)''',
-         new='''            nothing'''),
+         old='''     # NULL is below every choice
+        leaveFrame(ld, FR)                          # LEAVE_FAILED_FRAME(FR)
+        if (ld.frames[FR].flags & (FR_WATCHED | FR_SSU_DET | FR_DET | FR_DETGUARD)) != 0
+            @SAVE_REGISTERS(QID)
+            frameFailed(ld, FR)''',
+         new='''     # NULL is below every choice
+        leaveFrame(ld, FR)                          # LEAVE_FAILED_FRAME(FR)
+        if (ld.frames[FR].flags & (FR_WATCHED | FR_SSU_DET | FR_DET | FR_DETGUARD)) != 0
+            @SAVE_REGISTERS(QID)
+            nothing'''),
     dict(id="MD9 S_STATIC pushes no CHP_DEBUG for a guarded frame no clause matches", file=W,
-         old='''            newChoice(ld, CHP_DEBUG, FR)            # (`debugstatus.debugging` is read only in S_TABLED: no debugger CHP_DEBUG branches)''',
-         new='''            nothing'''),             # kill: `warning` — t21(c) reports twice
+         old='''            (ld.frames[FR].flags & (FR_SSU_DET | FR_DET | FR_DETGUARD)) != 0
+            newChoice(ld, CHP_DEBUG, FR)''',
+         new='''            (ld.frames[FR].flags & (FR_SSU_DET | FR_DET | FR_DETGUARD)) != 0
+            nothing'''),             # kill: `warning` — t21(c) reports twice
     dict(id="MD10 backtracking into a guarded frame's CHP_DEBUG reports nothing", file=W,
          old='''            db_rc = ssu_or_det_failed(ld, FR)''',
          new='''            db_rc = true'''),         # kill: `warning` — t21(c) reports twice
@@ -168,10 +178,10 @@ MUTANTS = [
          new='''        if false
             gd = _query_gd(ld)'''),
     dict(id="MD14 det_goal_error ignores `silent`", file=C,
-         old='''    pc_det = start_of_cdet(cl, pc_error)
+         old='''    pc_det = start_of_cdet(_query_gd(ld), cl, pc_error)
     a = determinism_error_flag(ld)                  # PL_current_prolog_flag(ATOM_determinism_error, PL_ATOM, &a)
     a === :silent && return true''',
-         new='''    pc_det = start_of_cdet(cl, pc_error)
+         new='''    pc_det = start_of_cdet(_query_gd(ld), cl, pc_error)
     a = determinism_error_flag(ld)                  # PL_current_prolog_flag(ATOM_determinism_error, PL_ATOM, &a)'''),
     dict(id="MD15 det_goal_error decompiles a failed goal over stale frame cells", file=C,
          old='''        clearUninitialisedVarsFrame(ld, fr, cl.codes, pc_det)''',

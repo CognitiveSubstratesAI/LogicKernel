@@ -48,7 +48,7 @@ CD_END = "    w.set_current_directory(buf[(_xos_win_prefix_length(buf) + 1):end]
 GE_MAIN = "        valp = _xos_wcsbytes(val)                           # return sometimes holds 0-bytes\n\n        buf = wcstoutf8(st, valp, buflen)\n        if buf !== nothing\n            return (length(_xos_cstrbytes(buf)), buf)\n        else\n            return (wcutf8len(valp), UInt8[])\n        end\n"
 SE_TAIL = "    rc && return 0\n\n    return -1 "
 UE_BODY = "    if w.set_environment_variable(nm, nothing) ||\n        w.get_last_error() == XOS_ERROR_ENVVAR_NOT_FOUND\n        return 0\n    end\n\n    return -1 "
-AL = "    if !st.applink_done\n        mod = get_module_handle(\"ssl4pl\")\n        mod !== nothing && (st.f = get_proc_address(mod, \"OPENSSL_Applink\"))\n        if mod === nothing || st.f === nothing\n"
+AL = "    if !st.applink_done\n        mod = get_module_handle(\"ssl4pl\")\n        mod !== nothing && (st.f = get_proc_address(mod, \"OPENSSL_Applink\"))\n        if mod === nothing || st.f == C_NULL\n"
 
 PIECE4 = [
     # ---- _xos_open, _xos_fopen ------------------------------------------------------------------------------------------------
@@ -102,16 +102,16 @@ PIECE4 = [
     s("PLAT5-access-wok-tests-read (KILL _xos_access: the read-only check is for W_OK)", "    if (mode & XOS_W_OK) != 0\n        if _xos_crt(st, w.waccess(buf, XOS_W_OK)) < 0       # read-only bit set\n", "(mode & XOS_W_OK)", "(mode & XOS_R_OK)"),
     s("PLAT5-access-wok-refusal-0 (KILL _xos_access: the refusal is -1)", "            return finish(-1)\n", "finish(-1)", "finish(0)"),
     s("PLAT5-access-no-token-error-eq (KILL _xos_access: only ERROR_NO_TOKEN tries the process token)", "        w.get_last_error() != XOS_ERROR_NO_TOKEN && return simple()\n", "!=", "=="),
-    s("PLAT5-access-process-token-ignored (KILL _xos_access: no process token is simple)", "        token[] === nothing && return simple()\n", "token[] === nothing && return simple()", "nothing"),
-    s("PLAT5-access-dup-ignored (KILL _xos_access: a failed duplicate is simple)", "    imp_token[] === nothing && return simple()\n", "imp_token[] === nothing && return simple()", "nothing"),
+    s("PLAT5-access-process-token-ignored (KILL _xos_access: no process token is simple)", "        token[] == C_NULL && return simple()\n", "token[] == C_NULL && return simple()", "nothing"),
+    s("PLAT5-access-dup-ignored (KILL _xos_access: a failed duplicate is simple)", "    imp_token[] == C_NULL && return simple()\n", "imp_token[] == C_NULL && return simple()", "nothing"),
     s("PLAT5-access-read-bit-write (KILL _xos_access: R_OK is GENERIC_READ)", "    (mode & XOS_R_OK) != 0 && (desired_access |= XOS_GENERIC_READ)\n", "XOS_GENERIC_READ", "XOS_GENERIC_WRITE"),
     s("PLAT5-access-write-bit-exec (KILL _xos_access: W_OK is GENERIC_WRITE)", "    (mode & XOS_W_OK) != 0 && (desired_access |= XOS_GENERIC_WRITE)\n", "XOS_GENERIC_WRITE", "XOS_GENERIC_EXECUTE"),
     s("PLAT5-access-exec-bit-read (KILL _xos_access: X_OK is GENERIC_EXECUTE)", "    (mode & XOS_X_OK) != 0 && (desired_access |= XOS_GENERIC_EXECUTE)\n", "XOS_GENERIC_EXECUTE", "XOS_GENERIC_READ"),
     s("PLAT5-access-unmapped-mask (KILL _xos_access: MapGenericMask)", "    desired_access = w.map_generic_mask(desired_access)\n", "w.map_generic_mask(desired_access)", "desired_access"),
     s("PLAT5-access-check-ignored (KILL _xos_access: a failed AccessCheck is simple)", "    access_status === nothing && return simple()\n", "access_status === nothing && return simple()", "nothing"),
     s("PLAT5-access-status-inverted (KILL _xos_access: a granted access is 0)", "    return finish(access_status ? 0 : -1)\n", "? 0 : -1", "? -1 : 0"),
-    s("PLAT5-access-no-close-imp (KILL _xos_access: `out:` closes imp_token)", "        imp_token[] !== nothing && w.close_handle(imp_token[])\n", "imp_token[] !== nothing && w.close_handle(imp_token[])", "nothing"),
-    s("PLAT5-access-no-close-token (KILL _xos_access: `out:` closes token)", "        token[] !== nothing && w.close_handle(token[])\n", "token[] !== nothing && w.close_handle(token[])", "nothing"),
+    s("PLAT5-access-no-close-imp (KILL _xos_access: `out:` closes imp_token)", "        imp_token[] != C_NULL && w.close_handle(imp_token[])\n", "imp_token[] != C_NULL && w.close_handle(imp_token[])", "nothing"),
+    s("PLAT5-access-no-close-token (KILL _xos_access: `out:` closes token)", "        token[] != C_NULL && w.close_handle(token[])\n", "token[] != C_NULL && w.close_handle(token[])", "nothing"),
     s("PLAT5-access-simple-no-finish (KILL _xos_access: `simple:` goes through `out:`)", "        return finish(_xos_crt(st, w.waccess(buf, mode)))\n", "finish(_xos_crt(st, w.waccess(buf, mode)))", "_xos_crt(st, w.waccess(buf, mode))"),
     # ---- _xos_remove ----------------------------------------------------------------------------------------------------------
     s("PLAT5-remove-first-inverted (KILL _xos_remove: a successful _wremove is 0)", "    if _xos_crt(st, w.wremove(buf)) == 0\n", "== 0", "!= 0"),
@@ -154,15 +154,15 @@ PIECE4 = [
     s("PLAT5-opendir-access-pattern (KILL xos_opendir: the access test is of the directory, not the pattern)", OD_FIND, "buf[1:len], XOS_R_OK", "pattern, XOS_R_OK"),
     s("PLAT5-opendir-unreadable-stream (KILL xos_opendir: NULL for an unreadable directory)", OD_FIND, "            xos_closedir(w, dp)\n            return nothing\n", "            xos_closedir(w, dp)\n            return dp\n"),
     s("PLAT5-opendir-no-data (KILL xos_opendir: the first entry is the find data)", OD_FIND, "        dp.data = r[2]\n", ""),
-    s("PLAT5-opendir-handle-reset", "        dp.handle = nothing\n\n        if _xos_crt", "        dp.handle = nothing\n\n", "",
-      equivalent="src/os/windows/uxnt.jl:117 (XosDir()) starts with `handle = nothing`, so the assignment in xos_opendir (line 1357) writes what is there"),
+    s("PLAT5-opendir-handle-reset", "        dp.handle = XOS_INVALID_HANDLE_VALUE\n\n        if _xos_crt", "        dp.handle = XOS_INVALID_HANDLE_VALUE\n\n", "",
+      equivalent="src/os/windows/uxnt.jl:117 (XosDir()) starts with `handle = XOS_INVALID_HANDLE_VALUE`, so the assignment in xos_opendir (line 1357) writes what is there"),
     s("PLAT5-opendir-first-reset", "    dp.first = true\n    r = w.find_first_file_ex(pattern)\n", "    dp.first = true\n", "",
       equivalent="src/os/windows/uxnt.jl:117 (XosDir()) starts with `first = true`, and nothing between the constructor and xos_opendir line 1354 reads it"),
-    s("PLAT5-closedir-find-close-always (KILL xos_closedir: FindClose only for a real handle)", "        if dp.handle !== nothing\n            w.find_close(dp.handle)\n", "dp.handle !== nothing", "true"),
+    s("PLAT5-closedir-find-close-always (KILL xos_closedir: FindClose only for a real handle)", "        if dp.handle != XOS_INVALID_HANDLE_VALUE\n            w.find_close(dp.handle)\n", "dp.handle != XOS_INVALID_HANDLE_VALUE", "true"),
     s("PLAT5-closedir-no-find-close (KILL xos_closedir: FindClose)", "            w.find_close(dp.handle)\n", "w.find_close(dp.handle)", "nothing"),
     s("PLAT5-closedir-stream-minus (KILL xos_closedir: a closed stream is 0)", "        return 0\n    end\n\n    return -1\nend\n\n# PORT: uxnt.c readdir", "        return 0\n", "        return -1\n"),
     s("PLAT5-readdir-first-kept (KILL xos_readdir: the first call clears `first`)", "        dp.first = false\n", "dp.first = false", "nothing"),
-    s("PLAT5-readdir-no-handle-check (KILL xos_readdir: a stream without a handle is NULL)", "        dp.handle === nothing && return nothing\n", "dp.handle === nothing && return nothing", "nothing"),
+    s("PLAT5-readdir-no-handle-check (KILL xos_readdir: a stream without a handle is NULL)", "        dp.handle == XOS_INVALID_HANDLE_VALUE && return nothing\n", "dp.handle == XOS_INVALID_HANDLE_VALUE && return nothing", "nothing"),
     s("PLAT5-readdir-next-ignored (KILL xos_readdir: FindNextFile failing is NULL)", "        nxt === nothing && return nothing\n", "nxt === nothing && return nothing", "nothing"),
     s("PLAT5-readdir-data-kept (KILL xos_readdir: the next name replaces the data)", "        dp.data = nxt\n", "dp.data = nxt", "nothing"),
     s("PLAT5-readdir-dirent-1024 (KILL xos_readdir: d_name holds DIRENT_MAX+1 bytes)", "    r = wcstoutf8(st, dp.data, XOS_DIRENT_MAX + 1)\n", "XOS_DIRENT_MAX + 1", "XOS_DIRENT_MAX"),
@@ -200,10 +200,10 @@ PIECE4 = [
     s("PLAT5-applink-always-lookup (KILL OPENSSL_Applink: looked up once)", AL, "!st.applink_done", "true"),
     s("PLAT5-applink-done-not-set (KILL OPENSSL_Applink: a failed lookup is remembered)", "        st.applink_done = true\n", "st.applink_done = true", "nothing"),
     s("PLAT5-applink-proc-without-module (KILL OPENSSL_Applink: GetProcAddress needs the module)", AL, "mod !== nothing && (", "("),
-    s("PLAT5-applink-report-and (KILL OPENSSL_Applink: a module without the function is reported)", AL, "mod === nothing || st.f === nothing", "mod === nothing && st.f === nothing"),
+    s("PLAT5-applink-report-and (KILL OPENSSL_Applink: a module without the function is reported)", AL, "mod === nothing || st.f == C_NULL", "mod === nothing && st.f == C_NULL"),
     s("PLAT5-applink-module-name (KILL OPENSSL_Applink: the module is ssl4pl)", AL, "\"ssl4pl\"", "\"ssl\""),
     s("PLAT5-applink-proc-name (KILL OPENSSL_Applink: the function is OPENSSL_Applink)", AL, "get_proc_address(mod, \"OPENSSL_Applink\")", "get_proc_address(mod, \"Applink\")"),
-    s("PLAT5-applink-no-chain (KILL OPENSSL_Applink: the found function is called)", "    st.f !== nothing && return st.f()\n", "return st.f()", "return nothing"),
+    s("PLAT5-applink-no-chain (KILL OPENSSL_Applink: the found function is called)", "    st.f != C_NULL && return call_applink(st.f)\n", "return call_applink(st.f)", "return nothing"),
 ]
 
 

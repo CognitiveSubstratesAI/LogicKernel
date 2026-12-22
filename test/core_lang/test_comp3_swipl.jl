@@ -184,7 +184,7 @@ end
     @test walk[end][2] == "I_EXITFACT"
     start = LK.Code(cl, 1)
     io = IOBuffer()
-    @test LK.vm_list(io, start, nothing) === nothing
+    @test LK.vm_list(gd, io, start, nothing) === nothing
     expected = join([
         rpad(string(pc - 1), 3) * " " * lowercase(n) * "\n" for (pc, n) in walk
     ])   # C: "%-3zd %s\n", the offset from the start
@@ -193,10 +193,10 @@ end
     # an end position: only the instructions before it
     stop = LK.Code(cl, walk[2][1])
     io = IOBuffer()
-    LK.vm_list(io, start, stop)
+    LK.vm_list(gd, io, start, stop)
     @test String(take!(io)) == rpad("0", 3) * " " * lowercase(walk[1][2]) * "\n"
     io = IOBuffer()
-    LK.vm_list(io, start, start)                                       # an empty range lists nothing
+    LK.vm_list(gd, io, start, start)                                       # an empty range lists nothing
     @test String(take!(io)) == ""
     # stepDynPC: the position of the operands (the opcode's slot + 1) goes past them
     for (pc, _) in walk
@@ -216,20 +216,20 @@ end
     # a fact, and a rule compiled into its own module: the predicate's module
     cl1 = _clause(gd, ld, _c(:comp3_c1, _v()))
     @test (cl1.flags & LK.CL_BODY_CONTEXT) == 0
-    @test LK.clauseBodyContext(cl1) == user.index
+    @test LK.clauseBodyContext(gd, cl1) == user.index
     cl2 = _clause(gd, ld, _c(:comp3_c2, _sym(:x)), _sym(:comp3_g))
     @test (cl2.flags & LK.CL_BODY_CONTEXT) == 0
-    @test LK.clauseBodyContext(cl2) == user.index
+    @test LK.clauseBodyContext(gd, cl2) == user.index
     # a rule of a predicate of `user` compiled in module `qm`: the body runs in `qm` (I_CONTEXT's operand)
     cl3 = _clause(gd, ld, _c(:comp3_c3, _sym(:x)), _sym(:comp3_g); m=qm)
     @test (cl3.flags & LK.CL_BODY_CONTEXT) != 0
     @test LK.I_CONTEXT in [LK.decode(LK.Code(cl3, pc)) for (pc, _) in _walk(cl3)]
-    @test LK.clauseBodyContext(cl3) == qm.index
-    @test LK.clauseBodyContext(cl3) != cl3.predicate.module_   # not the predicate's module
+    @test LK.clauseBodyContext(gd, cl3) == qm.index
+    @test LK.clauseBodyContext(gd, cl3) != cl3.predicate.module_   # not the predicate's module
     # a rule of a predicate of `qm`, compiled in `qm`: no context word, the predicate's module (not `user`)
     cl4 = _clause(gd, ld, _c(:comp3_c4, _sym(:x)), _sym(:comp3_g); m=qm, pm=qm)
     @test (cl4.flags & LK.CL_BODY_CONTEXT) == 0
-    @test LK.clauseBodyContext(cl4) == qm.index
+    @test LK.clauseBodyContext(gd, cl4) == qm.index
 end
 
 @testset "COMP3 c06: wouldBindToDefinition" begin
@@ -365,10 +365,29 @@ end
     @test !LK.PL_assert(gd, ld, _ref(ld, lk_gnd(_P, 1)), 0, LK.PL_ASSERTZ)
     # the flag constants of the header (SWI-Prolog.h:483-486)
     @test (LK.PL_ASSERTZ, LK.PL_ASSERTA) == (0x0000, 0x0001)
-    # PL_CREATE_THREAD_LOCAL on a new predicate is refused by name (TH1), as in assert_term!
-    @test_throws LK.NotPortedError LK.PL_assert(
-        gd, ld, _ref(ld, _c(:comp3_pt, _sym(:a))), 0, LK.PL_CREATE_THREAD_LOCAL
-    )
+    # PL_CREATE_THREAD_LOCAL (pl-comp.c:4918-4919; by hand from the C, no Prolog predicate passes the flag): a new predicate becomes
+    # thread-local and the clause goes to the calling thread's instance, not to the shared definition
+    tl(x::Symbol) = _ref(ld, _c(:comp3_pt, _sym(x)))
+    @test LK.PL_assert(gd, ld, tl(:a), 0, LK.PL_CREATE_THREAD_LOCAL)
+    dt = LK.lookupProcedure(_sym(:comp3_pt), 1, user).definition
+    tlflags = LK.P_DYNAMIC | LK.P_TRANSACT | LK.P_VOLATILE | LK.P_THREAD_LOCAL
+    @test (dt.flags & tlflags) == tlflags
+    @test dt.impl_clauses.first_clause === nothing
+    inst = LK.getLocalProcDefinition(gd, ld, dt)
+    @test inst !== dt && (inst.flags & LK.P_LOCALISED) != 0
+    @test inst.impl_clauses.number_of_clauses == 1
+    # the predicate is defined now: the same flag adds to the same instance
+    @test LK.PL_assert(gd, ld, tl(:b), 0, LK.PL_CREATE_THREAD_LOCAL)
+    @test LK.getLocalProcDefinition(gd, ld, dt) === inst &&
+        inst.impl_clauses.number_of_clauses == 2
+    # a predicate that is defined keeps its attributes: `flags && !isDefinedProcedure(proc)` (a fresh database: no error is pending)
+    gd2, ld2 = _db()
+    pd(x::Symbol) = _ref(ld2, _c(:comp3_pd, _sym(x)))
+    @test LK.PL_assert(gd2, ld2, pd(:a), 0, LK.PL_ASSERTZ)
+    @test LK.PL_assert(gd2, ld2, pd(:b), 0, LK.PL_CREATE_THREAD_LOCAL)
+    @test LK.PL_exception(ld2, 0) == 0
+    dd = LK.lookupProcedure(_sym(:comp3_pd), 1, LK.MODULE_user(gd2)).definition
+    @test (dd.flags & LK.P_THREAD_LOCAL) == 0 && dd.impl_clauses.number_of_clauses == 2
 end
 
 @testset "COMP3 c11: not_breakable (pl-comp.c:8621)" begin

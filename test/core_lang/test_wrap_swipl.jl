@@ -392,7 +392,7 @@ end
 
 # the closure of the wrapper at the head of `codes`
 function _wb_closure(gd::LK.PL_global_data{T}, codes::Vector{LK.code}) where {T}
-    i = LK.skipWrapperPrefix(codes)
+    i = LK.skipWrapperPrefix(nothing, codes)
     @assert LK.isCallWrapper(codes[i])
     return LK.closure_of_word(gd, codes[i + 2])::LK.closure{T}
 end
@@ -409,7 +409,7 @@ _COPIES_OK &&
         @testset "a wrapped single-clause predicate" begin
             @test ok(_ea("ok"), "wb_r1")
             d = _wb_def(gd, "wb_p")
-            i = LK.skipWrapperPrefix(d.codes)
+            i = LK.skipWrapperPrefix(nothing, d.codes)
             @test d.codes[i] == LK.S_CALLWRAPPER
             c = _wb_closure(gd, d.codes)
             @test c.predicate === d
@@ -543,7 +543,7 @@ _COPIES_OK &&
     proc = LK.isCurrentProcedure(sym_key(lk_sym(_WT, :between)), 3, LK.MODULE_system(gd))
     @test proc !== nothing
     d = proc.definition
-    @test LK.isCallWrapper(d.codes[LK.skipWrapperPrefix(d.codes)])          # wrapped: its supervisor is the wrapper's
+    @test LK.isCallWrapper(d.codes[LK.skipWrapperPrefix(nothing, d.codes)])  # wrapped: its supervisor is the wrapper's
     # BOUND (WRAP1-M15b: the CI time limit): a closure's copy without a number is an undefined predicate that resolves, on a call,
     # to the wrapped predicate itself (`autoImport`), whose wrapper calls the closure again until the stack overflows. The query
     # opens only when the closure's copy is defined; else this row fails at once.

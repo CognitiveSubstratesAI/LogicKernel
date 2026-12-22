@@ -294,12 +294,12 @@ const _BT_POS = _bt_pos(1, 2, 3)
         a = _bt_args(ld, _bt_int(ld, 5), tree, 1 << 32)
         @test LK.pl_btree_find_node5_va(ld, a, 5, ctx) == LK.FFALSE
         @test _bt_formal(ld) == ("representation_error", "uint")
-        # the type error comes before any key is looked at: an unbound Tree is no term either
+        # the Tree check comes before any key is looked at: an unbound Tree is no term either
         a = _bt_args(ld, _bt_int(ld, 5), _bt_atom(ld, :e), _BT_POS)
         v = LK.PL_new_term_refs(ld, 1)
         @test LK.PL_put_variable(ld, v)
         @test LK.PL_put_term(ld, a + 1, v)
         @test LK.pl_btree_find_node5_va(ld, a, 5, ctx) == LK.FFALSE
-        @test _bt_formal(ld) == ("type_error", "btree")
+        @test _bt_formal(ld) == ("instantiation_error", "")   # ERR_TYPE of a variable (pl-error.c:176); swipl the same
     end
 end

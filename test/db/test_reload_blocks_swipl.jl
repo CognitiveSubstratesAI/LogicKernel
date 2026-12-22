@@ -344,7 +344,7 @@ end
     q = _rb_cur(db, :q, 1)
     def = q.definition
     LK.reconsiderIndexes!(def)
-    LK.update_primary_index!(def, gd.clause_index)
+    LK.update_primary_index!(gd, def, gd.clause_index)
     goal = _rb_expr(_RB, :q, lk_var(_RB, UInt64(1)))
     gen = LK.global_generation(gd)
     # the control: the same search with no reload meets the three clauses

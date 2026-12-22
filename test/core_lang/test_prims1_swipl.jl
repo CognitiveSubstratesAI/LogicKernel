@@ -20,7 +20,8 @@ const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 include(joinpath(@__DIR__, "..", "core_lang", "rules_common.jl"))
 
-"An engine with the values of `vs` put (one variable map); `(ld, t)` (reference `i` is slot `t + i`)."
+"An engine with the values of `vs` put (one variable map); `(ld, t)`. Value `i` is in slot `t + i`: the location `-(t + i)`,
+the term reference `t + i - 1` (`valTermRef(t)` is slot `t + 1`, pl-fli.c)."
 function _p1_engine(vs::Vector{_R})
     db = _rdb(Tuple{_R, Union{Nothing, _R}}[])
     ld = db.ld
@@ -56,16 +57,16 @@ _p1_heights(ld) = (ld.gTop, ld.lTop, length(ld.trail), ld.aTop)
     )
     want = (true, true, false, false, true, true, false, false)
     for (i, w) in enumerate(want)
-        @test LK.PL_is_ground(ld, t + i) == w
-        @test LK.PL_is_ground(ld, t + i) == (LK.ground_cells(ld, -(t + i + 1)) == 0)
+        @test LK.PL_is_ground(ld, t + i - 1) == w
+        @test LK.PL_is_ground(ld, t + i - 1) == (LK.ground_cells(ld, -(t + i)) == 0)
         @test _p1_clean(ld)
     end
     # a cyclic term is ground when it holds no variable (pl-prims.c:897 reads `ground(...) == NULL`)
     ld, t = _p1_engine(_R[_rv(1), _rf("f", _rv(1)), _rv(2), _rf("f", _rv(2), _rv(3))])
     @test LK.do_unify_cells(ld, -(t + 1), -(t + 2)) == LK.BOOLEX_TRUE
     @test LK.do_unify_cells(ld, -(t + 3), -(t + 4)) == LK.BOOLEX_TRUE
-    @test LK.PL_is_ground(ld, t + 1)
-    @test !LK.PL_is_ground(ld, t + 3)
+    @test LK.PL_is_ground(ld, t + 0)
+    @test !LK.PL_is_ground(ld, t + 2)
     @test _p1_clean(ld)
 end
 
@@ -76,16 +77,16 @@ end
             _rv(7), _rv(1), _rf("f", _rv(1)), _rv(2), _rcons(_rs("a"), _rv(2))]
     )
     for i in 1:5
-        @test LK.PL_is_acyclic(ld, t + i)
+        @test LK.PL_is_acyclic(ld, t + i - 1)
         @test _p1_clean(ld)
     end
     @test LK.do_unify_cells(ld, -(t + 6), -(t + 7)) == LK.BOOLEX_TRUE
     @test LK.do_unify_cells(ld, -(t + 8), -(t + 9)) == LK.BOOLEX_TRUE
-    @test !LK.PL_is_acyclic(ld, t + 6)                      # X = f(X)
-    @test !LK.PL_is_acyclic(ld, t + 8)                      # L = [a|L]
-    @test !LK.PL_is_acyclic(ld, t + 9)
+    @test !LK.PL_is_acyclic(ld, t + 5)                      # X = f(X)
+    @test !LK.PL_is_acyclic(ld, t + 7)                      # L = [a|L]
+    @test !LK.PL_is_acyclic(ld, t + 8)
     for i in 1:9
-        @test LK.PL_is_acyclic(ld, t + i) == LK.is_acyclic_cells(ld, -(t + i + 1))
+        @test LK.PL_is_acyclic(ld, t + i - 1) == LK.is_acyclic_cells(ld, -(t + i))
     end
     @test _p1_clean(ld)
 end
@@ -130,7 +131,7 @@ end
     @test _p1_heights(ld) == h0
     @test isempty(ld.cycle_vstack) && isempty(ld.cycle_cells)
     # MUST-FAIL ARM: a function that does work does not answer `nothing`
-    @test LK.PL_is_ground(ld, t + 1) !== nothing
+    @test LK.PL_is_ground(ld, t + 0) !== nothing
 end
 
 "The code points of a buffer in `enc`: its bytes (ISO Latin-1) or its native 4-byte words."

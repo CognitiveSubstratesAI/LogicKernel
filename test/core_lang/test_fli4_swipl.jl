@@ -6,7 +6,7 @@
 # run 2026-12-11 through python ctypes, every `restype` set to c_bool). A stub is its LD form once the gate has run, so each row
 # asks two things: the stub returns what its LD form returns on the same handle, and the value is the one swipl answered. A bad
 # handle ends the process through `PL_api_error` in swipl; the kernel raises a Julia `error` with the finished message
-# (`_api_error`), and the rows read the message ("illegal term_t N (out of range|freed|not in any foreign frame)"; FLI2's, FLI3's
+# (`_api_error`), and the rows read the message (the three texts of `valid_term_t`; FLI2's, FLI3's
 # and NEXT10's rows hold the wording of each check). The attribute handle of `PL_get_attr` is read through the LD form only: its
 # layout is the kernel's (a reference to the attribute cell), swipl's is the `att/3` term.
 using Test, LogicKernel
@@ -25,6 +25,7 @@ function _f4_engine()
     return gd, ld
 end
 
+# every error these rows ask for is `PL_api_error` (pl-init.c `vsysError("API", …)`): the text after its prefix
 "The message of the Julia `error` `f` raises, or `nothing` when it returns."
 function _f4_err(f)
     try
@@ -32,9 +33,19 @@ function _f4_err(f)
         return nothing
     catch e
         e isa ErrorException || rethrow()
-        return e.msg
+        api = "ERROR: API error: "
+        return if startswith(e.msg, api)
+            String(chopprefix(e.msg, api))
+        else
+            "not an API error: $(e.msg)"
+        end
     end
 end
+
+# the three messages of `valid_term_t` (pl-fli.c), for the handle `t`
+_f4_range(t) = "invalid term_t $t (out of range)"
+_f4_freed(t) = "invalid term_t $t (freed)"
+_f4_noframe(t) = "invalid term_t $t (not in any foreign frame)"
 
 "A frame at `base` running the foreign predicate `name/arity` of the system module."
 function _f4_frame(gd, ld, name::String, arity::Int, base::Int)
@@ -237,15 +248,15 @@ end
     end
     # the order of the checks: l (a term reference), then h and t (the user's); the message names the first bad one
     @test _f4_err(() -> LK.PL_get_list_api(ld, -1, -2, -3)) ==
-        "illegal term_t -1 (out of range)"
+        _f4_range(-1)
     @test _f4_err(() -> LK.PL_get_list_api(ld, h_la, -2, -3)) ==
-        "illegal term_t -2 (out of range)"
+        _f4_range(-2)
     @test _f4_err(() -> LK.PL_get_list_api(ld, h_la, hh, -3)) ==
-        "illegal term_t -3 (out of range)"
+        _f4_range(-3)
     @test _f4_err(() -> LK.PL_get_list_api(ld, -1, hh, tt)) ==
-        "illegal term_t -1 (out of range)"
+        _f4_range(-1)
     @test _f4_err(() -> LK.PL_get_list_api(ld, h_la, -2, tt)) ==
-        "illegal term_t -2 (out of range)"
+        _f4_range(-2)
     # a freed l, h or t: bad with the gate open, used as it is with the gate closed
     top = ld.lTop
     h2 = _f4_atom(ld, "x")
@@ -254,11 +265,11 @@ end
     LK.PL_free_term_ref(ld, h2)                              # below the top: freed, its slot holds term_t_free
     LK.PL_free_term_ref(ld, t2)
     @test _f4_err(() -> LK.PL_get_list_api(ld, l2, h2, tt)) ==
-        "illegal term_t $(h2) (freed)"
+        _f4_freed(h2)
     @test _f4_err(() -> LK.PL_get_list_api(ld, l2, hh, t2)) ==
-        "illegal term_t $(t2) (freed)"
+        _f4_freed(t2)
     @test _f4_err(() -> LK.PL_get_list_api(ld, h2, hh, tt)) ==
-        "illegal term_t $(h2) (freed)"
+        _f4_freed(h2)
     _F4_OFF(ld)
     @test LK.PL_get_list_api(ld, l2, h2, t2) === true
     @test lk_eq(LK.PL_get_atom(ld, h2), _f4a("a"))
@@ -281,17 +292,17 @@ end
     @test ld.slots[al2 + 1] == ld.slots[al + 1]              # a failed call leaves `a` as it was
     # the order of the checks: t (a term reference), then a (the user's)
     @test _f4_err(() -> LK.PL_get_attr_api(ld, -1, -2)) ==
-        "illegal term_t -1 (out of range)"
+        _f4_range(-1)
     @test _f4_err(() -> LK.PL_get_attr_api(ld, h_av, -2)) ==
-        "illegal term_t -2 (out of range)"
+        _f4_range(-2)
     @test _f4_err(() -> LK.PL_get_attr_api(ld, -1, al)) ==
-        "illegal term_t -1 (out of range)"
+        _f4_range(-1)
     # a freed `a` is bad as a user handle; with the gate closed the attribute is put into it
     t2 = _f4_atom(ld, "gone")
     t3 = _f4_atom(ld, "keep")
     LK.PL_free_term_ref(ld, t2)                              # below the top: freed
-    @test _f4_err(() -> LK.PL_get_attr_api(ld, h_av, t2)) == "illegal term_t $(t2) (freed)"
-    @test _f4_err(() -> LK.PL_get_attr_api(ld, t2, al)) == "illegal term_t $(t2) (freed)"
+    @test _f4_err(() -> LK.PL_get_attr_api(ld, h_av, t2)) == _f4_freed(t2)
+    @test _f4_err(() -> LK.PL_get_attr_api(ld, t2, al)) == _f4_freed(t2)
     _F4_OFF(ld)
     @test LK.PL_get_attr_api(ld, h_av, t2) === true
     @test ld.slots[t2 + 1] == ld.slots[al + 1]
@@ -309,9 +320,9 @@ end
     top0 = ld.lTop
     _F4_ON(ld)
     for (name, f) in _F4_ONE
-        @test _f4_err(() -> f(ld, -1)) == "illegal term_t -1 (out of range)"
-        @test _f4_err(() -> f(ld, t + 1)) == "illegal term_t $(t + 1) (freed)"
-        @test _f4_err(() -> f(ld, p)) == "illegal term_t $(p) (not in any foreign frame)"
+        @test _f4_err(() -> f(ld, -1)) == _f4_range(-1)
+        @test _f4_err(() -> f(ld, t + 1)) == _f4_freed(t + 1)
+        @test _f4_err(() -> f(ld, p)) == _f4_noframe(p)
         @test ld.lTop == top0                                # a bad handle edits nothing
     end
     # the good handles pass the gate
@@ -351,12 +362,12 @@ end
     # PL_get_attr and PL_get_list check `t` and `l` as plain handles and `a`, `h`, `t` as the user's: an argument is none of those
     @test LK.PL_get_attr_api(ld, a0, t) === false
     @test _f4_err(() -> LK.PL_get_attr_api(ld, t, a0)) ==
-        "illegal term_t $(a0) (not in any foreign frame)"
+        _f4_noframe(a0)
     @test LK.PL_get_list_api(ld, a0, t, t + 1) === false     # `l` as the argument passes the plain check
     @test _f4_err(() -> LK.PL_get_list_api(ld, h, a0, t + 1)) ==
-        "illegal term_t $(a0) (not in any foreign frame)"
+        _f4_noframe(a0)
     @test _f4_err(() -> LK.PL_get_list_api(ld, h, t, a0)) ==
-        "illegal term_t $(a0) (not in any foreign frame)"
+        _f4_noframe(a0)
     ld.environment_frame = 0
     ld.nframes = 0
 end

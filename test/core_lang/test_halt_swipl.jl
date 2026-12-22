@@ -35,7 +35,7 @@ function _hrun(db::_RDB, goal::_R; except_halt::Bool=true)::Tuple{Int, String}
     for i in 1:n
         LK.putSlotValue!(ld, args + i, child(goal, i + 1), pvm)
     end
-    flags = LK.PL_Q_NORMAL | LK.PL_Q_EXT_STATUS
+    flags = LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS
     except_halt && (flags |= LK.PL_Q_EXCEPT_HALT)
     qid = LK.PL_open_query(gd, ld, nothing, flags, _rproc(db, goal), args)
     rc = Int(LK.PL_next_solution(gd, ld, qid))

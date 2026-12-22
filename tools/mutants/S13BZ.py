@@ -53,3 +53,5 @@ MUTANTS += [
     m("S13BZ-13 resetProfiler: the choice points are not walked (KILL TAIL4 rows)",
       CLEAR, CLEAR.replace("ld.BFR", "0"), P, TP),
 ]
+# the baseline runs every file a mutant names (the target rule of tools/mutate_ci.py)
+TARGETS = list(dict.fromkeys(TARGETS + [_f for _m in MUTANTS for _f in _m.get("targets", [])]))

@@ -2,7 +2,7 @@
 # Mutation battery of the shared tables' path of pl-tabling.c at 18168e629eab in src/pl-tabling.jl and src/pl-trie.jl: get_answer_table (the scope, the
 # pool, install_shared_table), complete_answer_clause and tbl_complete_answer_clause (the arm `shared`), and the shared-table mutex around the
 # reads of the shared variant table. claim_answer_table's own rows are TABGAP1-CL1..CL7. Run once, in CI.
-# NOT RUN: every KILL is an EXPECTATION read off test/core_lang/test_shared_tables_swipl.jl (st01..st05), none observed.
+# NOT RUN: every KILL is an EXPECTATION read off test/core_lang/test_shared_tables_swipl.jl (st01..st08), none observed.
 # TARGETS (audit D-0238): the mutated lines act only for a table or predicate that is shared, so the targets are the files that make one (a
 # program `as shared`, or a trie given TRIE_ISSHARED by hand).
 # No mutant here can loop; a row that would wait for ever for a thread ends in the file's 60 s deadline.
@@ -34,6 +34,10 @@ MUTANTS = [
          file=TAB, targets=TARGETS,
          old="    symb = trie_symbol(gd, atrie)\n    atrie.flags |= TRIE_ISSHARED\n",
          new="    symb = trie_symbol(gd, atrie)\n"),
+    dict(id="SHTAB-IN2 trie_symbol does not record the blob term of a new symbol (KILL st02: AtomNotRepresentableError on the shared table's node value)",
+         file="src/pl-trie.jl", targets=TARGETS,
+         old="    _blob_term!(gd.atoms, gd.atom_symbols, T, w)        # once per trie: every holder of the word can read it as a term\n",
+         new=""),
     dict(id="SHTAB-CC1 complete_answer_clause hands out a table another thread owns (KILL st03: 0 while `tid` is set)",
          file=TAB, targets=TARGETS,
          old="            (atrie.tid != 0 || table_needs_work(atrie)) && return word(0)\n",
@@ -74,4 +78,32 @@ MUTANTS = [
          file=TAB, targets=TARGETS,
          old="        idg_reader_enter()\n        return true, gd.tabling_idg_registry\n",
          new="        idg_reader_enter()\n        return true, ld.tabling.idg_registry\n"),
+    dict(id="SHTAB-AB1 reset_shared_answer_table leaves the table complete (KILL st06: TRIE_COMPLETE)",
+         file=TAB, targets=TARGETS,
+         old="    atrie.flags &= ~TRIE_COMPLETE\n    reset_answer_table_idg(ld, atrie, 0)\n",
+         new="    reset_answer_table_idg(ld, atrie, 0)\n"),
+    dict(id="SHTAB-AB2 reset_shared_answer_table leaves the IDG node as it was (KILL st06: falsecount stays 2)",
+         file=TAB, targets=TARGETS,
+         old="    atrie.flags &= ~TRIE_COMPLETE\n    reset_answer_table_idg(ld, atrie, 0)\n",
+         new="    atrie.flags &= ~TRIE_COMPLETE\n"),
+    dict(id="SHTAB-AB3 abolish_shared_table keeps a table nobody owned (KILL st06: `a.tid == 0`)",
+         file=TAB, targets=TARGETS,
+         old="            reset_shared_answer_table(ld, atrie)\n            drop_trie(atrie)\n        elseif atrie.tid == mytid",
+         new="            reset_shared_answer_table(ld, atrie)\n        elseif atrie.tid == mytid"),
+    dict(id="SHTAB-DA1 destroy_answer_trie deletes a shared table from the variant table (KILL st07)",
+         file=TAB, targets=TARGETS,
+         old="            if (atrie.flags & TRIE_ISSHARED) != 0\n                COMPLETE_WORKLIST(ld, atrie) do         # lock might be overkill\n",
+         new="            if false\n                COMPLETE_WORKLIST(ld, atrie) do         # lock might be overkill\n"),
+    dict(id="SHTAB-NW1 with_new_idg makes a second node for a shared table that has one (KILL st07: false for `_ -> false`)",
+         file=TAB, targets=TARGETS,
+         old="        return atrie.IDG !== nothing || make(atrie)\n",
+         new="        return make(atrie)\n"),
+    dict(id="SHTAB-NW2 with_new_idg takes no mutex for a shared table (KILL st07: the call does not wait)",
+         file=TAB, targets=TARGETS,
+         old="    (atrie.flags & TRIE_ISSHARED) != 0 || return make(atrie)\n",
+         new="    return make(atrie)\n"),
+    dict(id="SHTAB-DS1 idg_destroy leaves the node of a shared table in the database's registry (KILL st08)",
+         file=TAB, targets=TARGETS,
+         old="        try\n            idg_registry_delete(reg, node.registry_index)\n        finally\n",
+         new="        try\n            nothing\n        finally\n"),
 ]

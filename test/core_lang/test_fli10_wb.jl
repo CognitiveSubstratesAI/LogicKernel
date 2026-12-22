@@ -77,7 +77,7 @@ function _f10_cmp(ld, name::String, putters)
 end
 
 "The name of the atom `a` (a symbol or its text)."
-_f10n(a) = lk_name(a)
+_f10n(a) = String(lk_name(a))
 
 const _F10_U = LK.REP_UTF8
 const _F10_B = collect(codeunits("abc"))
@@ -104,10 +104,9 @@ const _F10_B = collect(codeunits("abc"))
     @test r !== nothing && r[1] == UInt8[0xc3, 0xa9] && r[2] == 2
     # no text, no answer
     @test LK.get_value_text(ld, _f10_var(ld), LK.CVT_ATOM, _F10_U) === nothing
-    # a target PL_mb_text does not recode to is refused by name
-    @test_throws LK.NotPortedError LK.get_value_text(
-        ld, _f10_atom(ld, "abc"), LK.CVT_ATOM, UInt32(0)
-    )
+    # neither REP_UTF8 nor REP_MB: the target is ISO Latin-1
+    r = LK.get_value_text(ld, _f10_atom(ld, "é"), LK.CVT_ATOM, UInt32(0))
+    @test r !== nothing && r[1] == UInt8[0xe9] && r[2] == 1
 end
 
 "The compound f10(7, abc, \"hi\", 2.5, _, g(1), [], [1]) and the big integer 2^64-1 as references."
@@ -295,7 +294,7 @@ end
 @testset "PL_atom_chars, PL_atom_nchars, PL_atom_wchars (pl-fli.c)" begin
     _, ld = _f10_engine()
     a = _f10a("abc")
-    @test LK.PL_atom_chars(ld, a) == _F10_B
+    @test LK.PL_atom_chars(ld, a) == UInt8[_F10_B; 0x00]             # `return stringAtom(a)`: the 0-terminated C string
     r = LK.PL_atom_nchars(ld, a)
     @test r !== nothing && r[1] == 3 && r[2][1:3] == _F10_B
     r = LK.PL_atom_wchars(ld, a)
@@ -338,7 +337,7 @@ end
     # arity 0 is a functor (the table has name/0)
     z = LK.PL_new_functor_sz(ld, _f10a("f10zero"), 0)
     @test LK.PL_functor_arity_sz(ld, z) == 0
-    @test lk_name(LK.PL_functor_name(ld, z)) == "f10zero"
+    @test _f10n(LK.PL_functor_name(ld, z)) == "f10zero"
     z0 = LK.PL_new_functor(ld, _f10a("f10z0"), 0)                   # arity 0 is no fatal error
     @test LK.PL_functor_arity_sz(ld, z0) == 0
     # a negative int arity is a fatal error
@@ -347,7 +346,7 @@ end
     t = LK.PL_new_term_refs(ld, 1)
     @test LK.PL_put_functor(ld, t, LK.lookupFunctorDef(ld.functors, aw, 5))
     r = LK.PL_get_functor(ld, t)
-    @test r !== nothing && r[2] == 5 && lk_name(r[1]) == "f10new"
+    @test r !== nothing && r[2] == 5 && _f10n(r[1]) == "f10new"
 end
 
 @testset "PL_term_type (pl-fli.c)" begin

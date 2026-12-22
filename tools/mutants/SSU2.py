@@ -54,7 +54,7 @@ MUTANTS = [
          new="    if false\n"),
     # ── pl-vmi.c I_SSU_COMMIT's commit ──
     dict(id="SSU2-P1 I_SSU_COMMIT does not pop the choice point (KILL d01, d02, D2 wb)", file=W, targets=TS,
-         old="    ld.BFR = ld.choices[ssc_ch].parent              # BFR = BFR->parent\n    lowerLTop!(ld, ssc_base)                        # lTop = (LocalFrame)BFR\n",
+         old="        ld.BFR = ld.choices[ssc_ch].parent          # BFR = BFR->parent\n        lowerLTop!(ld, ssc_base)                    # lTop = (LocalFrame)BFR\n",
          new="    nothing\n"),
     dict(id="SSU2-P2 I_SSU_COMMIT does not clear FR_SSU_DET: a failing body raises (KILL s15, s16)", file=W, targets=TS,
          old="    ld.frames[FR].flags &= ~FR_SSU_DET              # clearLocal(FR, FR_SSU_DET)\n",

@@ -38,7 +38,7 @@ function _bg_bag(::Type{T}, n::Int; suspended::Bool=false) where {T}
 end
 
 "The page-rounded usable size `tmp_nalloc(req)` gives above the threshold, from the C formula."
-_bg_big(req::Int) = cld(req + 16, Int(Sys.pagesize())) * Int(Sys.pagesize()) - 16
+_bg_big(req::Int) = cld(req + 16, Int(Sys.PAGESIZE)) * Int(Sys.PAGESIZE) - 16
 
 @testset "pl-bag.c init_mem_pool: one chunk, the pool's own, empty" begin
     mp = LK.mem_pool()
@@ -132,7 +132,7 @@ end
     c5 = LK.alloc_mem_pool(mp, 32000).chunk             # 4000*2^4 + 24 = 64024: over the threshold, page-rounded
     @test mp.chunk_count == 5
     @test c5.size == _bg_big(64024) - 24 && length(c5.data) == c5.size
-    @test Sys.pagesize() != 4096 || c5.size == 65496
+    @test Sys.PAGESIZE != 4096 || c5.size == 65496
     @test c5.prev === c4
     @test mp.chunks === c5
 end
@@ -143,7 +143,7 @@ end
     @test mp.chunk_count == 2                           # the count is raised all the same
     @test p.chunk === mp.chunks && p.offset == 0
     @test p.chunk.size == _bg_big(100000 + 24) - 24
-    @test Sys.pagesize() != 4096 || p.chunk.size == 102360
+    @test Sys.PAGESIZE != 4096 || p.chunk.size == 102360
     @test length(p.chunk.data) == p.chunk.size
     @test p.chunk.used == 100000                        # ROUNDUP(100000, 8)
     @test mp.first.used == 0 && p.chunk.prev === mp.first
@@ -164,11 +164,11 @@ end
     mp = _bg_pool()
     p = LK.alloc_mem_pool(mp, 32740)                    # 32764: over the threshold less the header, under the threshold
     @test p.chunk.size == _bg_big(32764) - 24
-    @test Sys.pagesize() != 4096 || p.chunk.size == 36824
+    @test Sys.PAGESIZE != 4096 || p.chunk.size == 36824
     mp = _bg_pool()
     p = LK.alloc_mem_pool(mp, 40928)                    # 40952: the header carries it over a page boundary
     @test p.chunk.size == _bg_big(40952) - 24
-    @test Sys.pagesize() != 4096 || p.chunk.size == 45016
+    @test Sys.PAGESIZE != 4096 || p.chunk.size == 45016
     # a block over the first chunk but within the next one
     mp = _bg_pool()
     p = LK.alloc_mem_pool(mp, 3000)

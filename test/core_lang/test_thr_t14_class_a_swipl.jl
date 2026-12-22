@@ -372,20 +372,22 @@ end
     v = def.local_
     @test v !== nothing &&
         lk_eq(_ldefs(ld, _rf("t14m", _vv())), _pairs(("main", 1), ("t14w1", 1)))
-    @test LK.destroyLocalDefinitions(gd, def) === nothing
+    @test LK.destroyLocalDefinitions(gd, ld, def) === nothing
     @test def.local_ === nothing
     @test all(b -> (@atomic b.v) === nothing, v.blocks)                             # free_ldef_vector dropped every block
     @test LK.getProcDefinitionForThread(def, me) === nothing &&
         LK.getProcDefinitionForThread(def, i1.pl_tid) === nothing
     @test t1.thread_local_definitions.definition === nothing                        # unregistered in the chain of a thread that has local data
-    @test ld.thread_local_definitions.definition === def                            # note: thread 1 has no `thread_data` (pl-thread.jl initPrologThreads): its cell stays
+    # the record of thread 1 holds no `thread_data` here (no `_set_main_engine!`): the caller is that thread, so its cell is found too
+    @test gd.thread.infos[1].thread_data === nothing
+    @test ld.thread_local_definitions.definition === nothing
     @test LK.cleanupLocalDefinitions(gd, ld) === nothing &&
-        ld.thread_local_definitions === nothing   # and is skipped there, the vector being gone
+        ld.thread_local_definitions === nothing   # the cleared cell is skipped
     @test _ncl(d0) == 0 && _ncl(d1) == 0                                          # destroyLocalDefinition emptied both
     # no vector left: the predicate is destroyed, and `getLocalProcDefinition` is not asked of it (upstream's test is the flag alone, pl-wam.h; the
     # thread-local flag stays, so the call would reach `localDefinition` with no vector, as a C dereference of NULL)
     @test lk_eq(_ldefs(ld, _rf("t14m", _vv())), _rnil())
-    @test LK.destroyLocalDefinitions(gd, def) === nothing && def.local_ === nothing  # a second call: nothing to do
+    @test LK.destroyLocalDefinitions(gd, ld, def) === nothing && def.local_ === nothing  # a second call: nothing to do
     # the thread that held an instance ends: its chain holds a cleared cell and is dropped
     @test _release(ld, "t14w1") && _ended(i1) && t1.thread_local_definitions === nothing
     # a thread that has ended before the destroy: no chain to unregister from
@@ -396,7 +398,7 @@ end
     tid2 = i2.pl_tid
     @test _release(ld, "t14w2") && _ended(i2)
     @test LK.getProcDefinitionForThread(pr2.definition, tid2) === nothing
-    @test LK.destroyLocalDefinitions(gd, pr2.definition) === nothing &&
+    @test LK.destroyLocalDefinitions(gd, ld, pr2.definition) === nothing &&
         pr2.definition.local_ === nothing
 end
 

@@ -82,7 +82,10 @@ function _a3_release_value_rows(::Type{T}) where {T}
     ts, _ = _a3_fan(T, 2)
     ts.symbol = UInt64(5)
     host = LK.trie_create(T)
-    host.registry = LK.trie{T}[tv, ts]
+    reg = LK.trie_table{LK.trie{T}}()                   # the registry is the database's trie table, not a vector
+    push!(reg, tv)
+    push!(reg, ts)
+    host.registry = reg
     # release_value's TriePtr branch (pl-trie.c:2662): the node value names a registry slot
     LK.release_value(gd, host, (UInt64(1) << 3) | LK.TRIE_PTR_TAG)
     @test tv.magic == LK.TRIE_CMAGIC && tv.node_count == 1

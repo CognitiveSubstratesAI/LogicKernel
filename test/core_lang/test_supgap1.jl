@@ -274,8 +274,8 @@ end
     gd, ld, st = _sg_load(_sg_file())
     cd = _sg_def(gd, "sg_three").code_data
     for f in (
-        :exit, :virgin, :undef, :dynamic, :incr_dynamic, :multifile, :staticp, :wrapper,
-        :trie_gen
+        :exit, :virgin, :undef, :dynamic, :incr_dynamic, :thread_local, :multifile,
+        :staticp, :wrapper, :trie_gen
     )
         @test LK.sizeof_supervisor(cd, getfield(cd, f)) == 0
     end
@@ -295,12 +295,13 @@ end
 @testset "supervisorLength: the vector's length for an own block, the walk to I_EXIT for a shared one (pl-supervisor.c)" begin
     gd, ld, st = _sg_load(_sg_file())
     cd = _sg_def(gd, "sg_three").code_data
-    @test LK.supervisorLength(cd, cd.exit) == 1                  # [I_EXIT, I_EXIT]: the first I_EXIT is word 1
-    @test LK.supervisorLength(cd, cd.staticp) == 2               # [S_STATIC, I_EXIT]
-    @test LK.supervisorLength(cd, copy(cd.staticp)) == 2         # a copy is not shared: its vector's length
-    @test LK.supervisorLength(cd, LK.code[LK.S_TRUSTME, LK.code(1)]) == 2
-    @test LK.supervisorLength(cd, LK.code[LK.S_LIST, LK.code(0), LK.code(1), LK.code(2)]) ==
-        4
+    @test LK.supervisorLength(gd, cd, cd.exit) == 1  # [I_EXIT, I_EXIT]: the first I_EXIT is word 1
+    @test LK.supervisorLength(gd, cd, cd.staticp) == 2               # [S_STATIC, I_EXIT]
+    @test LK.supervisorLength(gd, cd, copy(cd.staticp)) == 2  # a copy is not shared: its vector's length
+    @test LK.supervisorLength(gd, cd, LK.code[LK.S_TRUSTME, LK.code(1)]) == 2
+    @test LK.supervisorLength(
+        gd, cd, LK.code[LK.S_LIST, LK.code(0), LK.code(1), LK.code(2)]
+    ) == 4
 end
 
 @testset "cleanup_bags: drops the thread's findall bags (pl-bag.c)" begin
@@ -376,7 +377,7 @@ sg_wrap(ok) :- wrap_predicate(sg_w(_), n1, W, W).
     # setSupervisor! ran: the virgin block never equals the wrapper, so reconsiderIndexes! cleared the decisions (pl-supervisor.c setSupervisor)
     @test d.impl_clauses.jiti_tried == 0 && !d.impl_clauses.fixed_indexes
     @test d.codes !== d.code_data.virgin && d.codes !== plain
-    i = LK.skipWrapperPrefix(d.codes)
+    i = LK.skipWrapperPrefix(nothing, d.codes)
     @test LK.isCallWrapper(d.codes[i])
     @test length(d.codes) == 4 && length(d.codes_crefs) == 1              # allocCodes(4), the wrapper clause
     # the wrapper supervisor is a block of its own: 4 words, 32 bytes, counted by sizeof_predicate

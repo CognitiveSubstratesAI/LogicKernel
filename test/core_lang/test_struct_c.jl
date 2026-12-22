@@ -39,7 +39,7 @@ _sc_gens(def) = [c.generation for c in _sc_cells(def)]
 
 "Linger ONE object (a fresh `UInt64[g]`) on `def` in generation `g`, kind `k`."
 function _sc_linger!(gd, def, g::Integer, k::Int=LK.LINGER_UNALLOC_CI)
-    gd._generation = UInt64(g)
+    @atomic gd._generation = UInt64(g)
     LK.linger_always!(gd, def, k, UInt64[g])         # UInt64: g may be GEN_MAX, above typemax(Int)
     return nothing
 end
@@ -64,7 +64,7 @@ end
     gd, def = _sc_def("sc_la")
     obj1 = Int[1]
     obj2 = Int[2]
-    gd._generation = UInt64(7)
+    @atomic gd._generation = UInt64(7)
     LK.linger_always!(gd, def, LK.LINGER_UNALLOC_CI, obj1)
     @test length(_sc_cells(def)) == 1
     c1 = def.lingering
@@ -78,7 +78,7 @@ end
     @test def.lingering.next === c1
     @test def.lingering.unalloc == LK.LINGER_UNALLOC_INDEX_ARRAY
     @test def.lingering.object == objectid(obj2)
-    gd._generation = UInt64(9)
+    @atomic gd._generation = UInt64(9)
     LK.linger_always!(gd, def, LK.LINGER_FREE_CODES_PTR, obj1)
     @test _sc_gens(def) == [9, 7, 7]
     @test [c.unalloc for c in _sc_cells(def)] ==
@@ -92,7 +92,7 @@ end
 
 @testset "linger_always!: `GD->halt.cleaning == CLN_DATA` lingers nothing" begin
     gd, def = _sc_def("sc_cln")
-    gd._generation = UInt64(4)
+    @atomic gd._generation = UInt64(4)
     gd.halt_cleaning = LK.CLN_DATA
     LK.linger_always!(gd, def, LK.LINGER_UNALLOC_CI, Int[1])     # else (*unalloc)(object)
     @test def.lingering === nothing
@@ -193,7 +193,7 @@ end
 
 @testset "freeSupervisor, freeCodesDefinition!: a block another thread may run lingers" begin
     gd, def = _sc_def("sc_fs")
-    gd._generation = UInt64(6)
+    @atomic gd._generation = UInt64(6)
     codes = LK.code[LK.I_EXIT]                          # not one of the database's shared blocks
     LK.freeSupervisor(gd, def, def.code_data.virgin, true)      # size == 0: built-in
     @test def.lingering === nothing
@@ -232,7 +232,7 @@ end
     # a definition whose supervisor is a block of its own (not one of the database's shared ones): the supervisor `createSupervisor`
     # builds for a predicate without clauses differs from it, so it is replaced and `freeSupervisor(def, old, true)` lingers it
     gd, def = _sc_def("sc_sd")
-    gd._generation = UInt64(3)
+    @atomic gd._generation = UInt64(3)
     old = LK.code[LK.I_EXIT]
     def.codes = old
     @test LK.setDefaultSupervisor(gd, def)

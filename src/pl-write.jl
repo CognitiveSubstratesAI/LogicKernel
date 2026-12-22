@@ -244,17 +244,20 @@ end
 
 # PORT: pl-write.c atomType
 # DIVERGES: the single-byte atom's text (`sym_text`), the stream and the flags of the write options
-# (`nothing` and 0 for upstream's NULL options); no `var_prefix` (the module flag is not ported,
-# so it is off) and `dot_in_atom` off (SWI-7's default); `[]` is a reserved symbol (`ATOM_nil`,
+# (`nothing` and 0 for upstream's NULL options) and the module's `var_prefix` (0 by default;
+# upstream's NULL options mean module `user`); `dot_in_atom` off (SWI-7's default); `[]` is a reserved symbol (`ATOM_nil`,
 # written by `writeReservedSymbol`), so only `{}` is `AT_SPECIAL` by its text. Every character,
 # the first included, goes to `code_requires_quoted` as an unsigned value (upstream defect, fixed
 # in 765ef01: `quote_non_ascii(true)` left Latin-1 atoms unquoted).
 "How the single-byte atom with text `name` must be written to `fd` with `flags` (pl-write.c `AT_*`)."
-function atomType(name::String, fd::Union{Nothing, IOSTREAM}, flags::Int)::Int
+function atomType(
+    name::String, fd::Union{Nothing, IOSTREAM}, flags::Int, var_prefix::Int=0
+)::Int
     n = length(name)
     n == 0 && return AT_QUOTE
     c0 = Int(name[1])
-    if f_is_prolog_atom_start(c0)
+    if f_is_prolog_atom_start(c0) ||
+        (var_prefix != 0 && f_is_prolog_var_start(c0) && c0 != var_prefix)
         code_requires_quoted(c0, fd, flags) && return AT_QUOTE
         k = nextind(name, 1)
         left = n - 1
@@ -287,7 +290,7 @@ function atomType(name::String, fd::Union{Nothing, IOSTREAM}, flags::Int)::Int
 end
 
 "`atomType` with upstream's NULL options: no stream, no flags (as `unquoted_atom` asks)."
-atomType(name::String)::Int = atomType(name, nothing, 0)
+atomType(name::String, var_prefix::Int=0)::Int = atomType(name, nothing, 0, var_prefix)
 
 # PORT: pl-write.c unquoted_text
 # DIVERGES: the text is a String, its characters taken in turn (`text_next_char`); `dot_in_atom`
@@ -329,13 +332,14 @@ unquoted_atomW(name::String, fd::Union{Nothing, IOSTREAM}, flags::Int)::Bool =
 # PORT: pl-write.c unquoted_atom
 # DIVERGES: an atom is a wide (`isUCSAtom`) one when its text has a character above 0xFF, where
 # upstream asks the atom's storage — which upstream chooses by the same rule; a reserved symbol
-# (`[]`) is not a text atom (`PL_BLOB_TEXT`).
+# (`[]`) is not a text atom (`PL_BLOB_TEXT`). `var_prefix` is module `user`'s, which the caller
+# passes (upstream's `atomType(a, NULL)` reads the global module).
 "May the text atom `a` be written without quotes (pl-write.c)?"
-function unquoted_atom(a::T)::Bool where {T}
+function unquoted_atom(a::T, var_prefix::Int=0)::Bool where {T}
     (is_reserved_symbol(a) || is_blob(a)) && return false
     name = sym_text(a)
     _is_ucs_text(name) && return unquoted_atomW(name, nothing, 0)
-    return atomType(name) != AT_QUOTE
+    return atomType(name, var_prefix) != AT_QUOTE
 end
 
 # PORT: pl-write.c atomIsVarName
@@ -544,15 +548,15 @@ _ison(options::write_options, mask::Int)::Bool = (options.flags & mask) != 0
 _is_text_atom_key(a::T, k::UInt64) where {T} = kind(a) === SYM && sym_key(a) == k
 
 # PORT: pl-write.c out_var_prefix
-# DIVERGES: always 0 — the module's `var_prefix` flag is not ported (no `var_prefix/1`).
+# DIVERGES: no NULL module: the options always carry one (`write_options` sets `user`).
 "The var_prefix character of the write's module, 0 for none (pl-write.c)."
-out_var_prefix(options::write_options)::Int = 0
+out_var_prefix(options::write_options)::Int = options.m.var_prefix
 
 # ── primitive writes (pl-write.c) ───────────────────────────────────────────────────────────────
-# The token layer takes the stream and the flags of the write options, where upstream takes the
-# options: what it reads of them (`out`, `flags`, and the module's `var_prefix`, which is not
-# ported). Upstream's own callers that pass options with only a stream (`{.out = s}`:
-# `separate_number`, `writeReservedSymbol`) pass flags 0.
+# The token layer takes the stream, the flags and the var_prefix of the write options, where
+# upstream takes the options: what it reads of them (`out`, `flags` and the module's `var_prefix`).
+# Upstream's own callers that pass options with only a stream (`{.out = s}`: `separate_number`,
+# `writeReservedSymbol`) pass flags 0 and no prefix (0, the default).
 
 # PORT: pl-write.c TRUE_WITH_SPACE
 "OK, and a space was emitted before the token (pl-write.c)."
@@ -615,7 +619,7 @@ end
 
 # PORT: pl-write.c needSpace
 "Must a space go between the last character written to `s` and `c` to keep them two tokens (pl-write.c)?"
-function needSpace(c::Int, s::IOSTREAM, flags::Int)::Bool
+function needSpace(c::Int, s::IOSTREAM, flags::Int, prefix::Int=0)::Bool
     if c == EOF
         s.lastc = EOF
         return false
@@ -634,7 +638,9 @@ function needSpace(c::Int, s::IOSTREAM, flags::Int)::Bool
 
     s.lastc &= Int(~UInt32(C_MASK))
 
-    # prefix = out_var_prefix(options): always 0, so `?(a,x) -> a?x` cannot arise
+    if prefix != 0 && s.lastc == prefix && f_is_prolog_identifier_continue(c)    # avoid ?(a,x) -> a?x
+        return true
+    end
 
     lastc = s.lastc
     if (f_is_prolog_identifier_continue(lastc) && f_is_prolog_identifier_continue(c)) ||
@@ -650,8 +656,8 @@ end
 
 # PORT: pl-write.c PutOpenToken
 "Write a space if `c` would join the last token written to `s`: 0 (error), 1, or `TRUE_WITH_SPACE` (pl-write.c)."
-function PutOpenToken(c::Int, s::IOSTREAM, flags::Int)::Int
-    if needSpace(c, s, flags)
+function PutOpenToken(c::Int, s::IOSTREAM, flags::Int, prefix::Int=0)::Int
+    if needSpace(c, s, flags, prefix)
         Putc(Int(' '), s) || return 0
         return TRUE_WITH_SPACE
     end
@@ -660,9 +666,9 @@ end
 
 # PORT: pl-write.c PutToken
 "Write the token `str` (ASCII) to `s`, a space before it where needed: 0, 1, or `TRUE_WITH_SPACE` (pl-write.c)."
-function PutToken(str::String, s::IOSTREAM, flags::Int)::Int
+function PutToken(str::String, s::IOSTREAM, flags::Int, prefix::Int=0)::Int
     if !isempty(str)
-        rc = PutOpenToken(Int(codeunit(str, 1)), s, flags)
+        rc = PutOpenToken(Int(codeunit(str, 1)), s, flags, prefix)
         rc == 0 && return 0
         PutString(str, s) || return 0
         return rc
@@ -720,13 +726,11 @@ function PutTokenN(bytes::Vector{UInt8}, s::IOSTREAM, flags::Int)::Int
 end
 
 # PORT: pl-write.c PutVarPrefix
-# DIVERGES: `out_var_prefix` is always 0 here (see there), so no caller reaches it yet; called with that 0 it writes the
-# character 0, as upstream does for a module whose `var_prefix` is 0 (its callers test the prefix first).
 "Write the var_prefix character of the output module before a variable name that does not start with it (pl-write.c)."
 function PutVarPrefix(options::write_options)::Bool
     prefix = out_var_prefix(options)
 
-    PutOpenToken(prefix, options.out, options.flags) != 0 || return false
+    PutOpenToken(prefix, options.out, options.flags, prefix) != 0 || return false
     Putc(prefix, options.out) || return false
     options.out.lastc = EOF                     # no space after the prefix
 
@@ -734,7 +738,6 @@ function PutVarPrefix(options::write_options)::Bool
 end
 
 # PORT: pl-write.c PutVarName
-# DIVERGES: `out_var_prefix` is always 0 here, so `PutVarPrefix` is never reached from it.
 "Write the name of an unbound variable, `_123` (pl-write.c)."
 function PutVarName(name::String, options::write_options)::Bool
     prefix = out_var_prefix(options)
@@ -743,7 +746,7 @@ function PutVarName(name::String, options::write_options)::Bool
         PutVarPrefix(options) || return false
     end
 
-    return PutToken(name, options.out, options.flags) != 0
+    return PutToken(name, options.out, options.flags, out_var_prefix(options)) != 0
 end
 
 # PORT: pl-write.c PutElipsis
@@ -753,14 +756,14 @@ function PutElipsis(first::Bool, options::write_options)::Bool
     out = options.out
     if Scanrepresent(Int(0x2026), out) == 0
         if first
-            rc = PutOpenToken(Int(0x2026), out, options.flags)
+            rc = PutOpenToken(Int(0x2026), out, options.flags, out_var_prefix(options))
             rc == 0 && return false
         end
         Sputcode(Int(0x2026), out) == -1 && return false
         return rc != 0
     else
         if first
-            rc = PutOpenToken(Int('.'), out, options.flags)
+            rc = PutOpenToken(Int('.'), out, options.flags, out_var_prefix(options))
             rc == 0 && return false
         end
         PutString("...", out) || return false
@@ -946,13 +949,13 @@ function writeText(txt::String, wide::Bool, qc::Int, options::write_options)::In
             if qc == 0 && _ison(options, PL_WRT_QUOTED)
                 quoted_ellipsis = true
                 qc = Int('\'')
-                rc = PutOpenToken(qc, out, options.flags)
+                rc = PutOpenToken(qc, out, options.flags, out_var_prefix(options))
                 (rc != 0 && Putc(qc, out)) || return 0
             end
 
             if pl > 0
                 if qc == 0
-                    rc = PutOpenToken(first, out, options.flags)
+                    rc = PutOpenToken(first, out, options.flags, out_var_prefix(options))
                     rc == 0 && return 0
                 end
                 write_chars(cs, 1, pl, qc, options) || return 0
@@ -970,7 +973,7 @@ function writeText(txt::String, wide::Bool, qc::Int, options::write_options)::In
     end
 
     if qc == 0
-        rc = PutOpenToken(first, out, options.flags)
+        rc = PutOpenToken(first, out, options.flags, out_var_prefix(options))
         rc == 0 && return 0
     end
     for ch in txt
@@ -1016,7 +1019,7 @@ function writeUCSAtom(name::String, options::write_options)::Bool
         (!unquoted_atomW(name, options.out, options.flags) || atom_has_combining(name))
         qc = Int('\'')
 
-        return PutOpenToken(qc, options.out, options.flags) != 0 &&
+        return PutOpenToken(qc, options.out, options.flags, out_var_prefix(options)) != 0 &&
                Putc(qc, options.out) &&
                writeText(name, true, qc, options) != 0 &&
                Putc(qc, options.out)
@@ -1195,14 +1198,14 @@ function writeAtom(a::T, options::write_options{T})::Int where {T}
     end
 
     if _ison(options, PL_WRT_QUOTED)
-        t = atomType(text, options.out, options.flags)
+        t = atomType(text, options.out, options.flags, out_var_prefix(options))
         # `atom_has_combining`: a single-byte atom has no combining character
         if t == AT_LOWER || t == AT_SYMBOL || t == AT_SOLO || t == AT_SPECIAL
             return writeText(text, false, 0, options)
         else                                        # AT_QUOTE, AT_FULLSTOP
             qc = Int('\'')
 
-            rc = PutOpenToken(qc, options.out, options.flags)
+            rc = PutOpenToken(qc, options.out, options.flags, out_var_prefix(options))
             (
                 rc != 0 && Putc(qc, options.out) &&
                 writeText(text, false, qc, options) != 0 &&
@@ -1351,7 +1354,7 @@ function writeString(t::term_t, options::write_options{T})::Bool where {T}
     if _ison(options, PL_WRT_QUOTED)
         qc = _ison(options, PL_WRT_BACKQUOTED_STRING) ? Int('`') : Int('"')
 
-        return PutOpenToken(qc, options.out, options.flags) != 0 &&
+        return PutOpenToken(qc, options.out, options.flags, out_var_prefix(options)) != 0 &&
                Putc(qc, options.out) &&
                writeText(txt, wide, qc, options) != 0 &&
                Putc(qc, options.out)
@@ -1381,7 +1384,7 @@ end
 function writeMPZ(mpz::Integer, options::write_options)::Bool
     buf = mpz_get_str_ex(10, mpz)
     buf === nothing && return false
-    return PutToken(buf, options.out, options.flags) != 0
+    return PutToken(buf, options.out, options.flags, out_var_prefix(options)) != 0
 end
 
 # PORT: pl-write.c separate_number
@@ -1614,7 +1617,7 @@ end
 # DIVERGES: on the WORDS (L1d step 7b): the functor cell's position compared with the frame's mark
 # as `fr->mark.globaltop >= f` — upstream's `fr->mark.globaltop > f` on addresses (an exclusive top)
 # is ours on positions (gTop is the LAST used cell, inclusive); the argument's value read on its
-# word (an atom's symbol, a value's term: no export). No var_prefix (`out_var_prefix` is 0). The
+# word (an atom's symbol, a value's term: no export). The
 # atom `quoted(false)` writes is written with the write's options, its flag cleared and restored,
 # where upstream writes it with a copy (`o2`) — so `truncated` is restored too.
 "Write `'\$VAR'(N)` term reference `t` holds as a variable name: 1 (written), 0 (not such a term), -1 (error) (pl-write.c)."
@@ -1651,7 +1654,12 @@ function writeNumberVar(t::term_t, options::write_options{T})::Int where {T}
             j == 0 ? string(Char(i + Int('A'))) : string(Char(i + Int('A'))) * string(j)
         end
 
-        return PutToken(buf, options.out, options.flags) != 0 ? 1 : -1
+        out_var_prefix(options) != 0 && !PutVarPrefix(options) && return -1
+        return if PutToken(buf, options.out, options.flags, out_var_prefix(options)) != 0
+            1
+        else
+            -1
+        end
     end
 
     if isTextAtom(p)
@@ -1663,6 +1671,10 @@ function writeNumberVar(t::term_t, options::write_options{T})::Int where {T}
         if plain || (prefix != 0 && std)
             flags, truncated = options.flags, options.truncated
             options.flags &= ~PL_WRT_QUOTED
+            if !plain && !PutVarPrefix(options)
+                options.flags = flags
+                return -1
+            end
             rc = writeAtom(p, options)
             options.flags, options.truncated = flags, truncated
 
@@ -1834,7 +1846,7 @@ function writeDotListHead(
 
     PL_get_list(options.ld, l, head, l)
     if _ison(options, PL_WRT_DOTLISTS)
-        PutToken(".", options.out, options.flags) != 0 || return 0
+        PutToken(".", options.out, options.flags, out_var_prefix(options)) != 0 || return 0
     else
         writeAtom(mk_sym(T, Symbol("[|]")), options) != 0 || return 0   # ATOM_dot
     end
@@ -1928,7 +1940,7 @@ function writeDotHeadDone(
     f.parens += 1
 
     if PL_get_nil(ld, l)
-        PutToken("[]", options.out, options.flags) != 0 || return 0
+        PutToken("[]", options.out, options.flags, out_var_prefix(options)) != 0 || return 0
 
         return writeCloseParens(options, f) ? 1 : 0
     end
@@ -2053,7 +2065,7 @@ function writeInfixOp(options::write_options{T}, f::wframe{T}, sub::wsub)::Int w
         elseif _is_text_atom_key(f.functor, options.k_bar)
             PutBar(options) || return 0
         elseif _is_text_atom_key(f.functor, options.k_fdot)
-            PutToken(".", out, options.flags) != 0 || return 0
+            PutToken(".", out, options.flags, out_var_prefix(options)) != 0 || return 0
         elseif _is_text_atom_key(f.functor, options.k_divide) &&
             _ison(options, PL_WRT_RAT_NATURAL) &&
             PL_is_integer(ld, f.arg) &&
@@ -2151,7 +2163,8 @@ function writeTerm2(
     if !_ison(options, PL_WRT_BRACETERMS) && _is_text_atom_key(functor, options.k_curl) &&
         arity == 1
         arg = PL_new_term_ref(ld)
-        if arg != 0 && _PL_get_arg(ld, 1, t, arg) && PutToken("{", out, options.flags) != 0
+        if arg != 0 && _PL_get_arg(ld, 1, t, arg) &&
+            PutToken("{", out, options.flags, out_var_prefix(options)) != 0
             return sub_term(f, WF_BRACE, sub, arg, 1200, W_TOP)
         end
 
@@ -2164,7 +2177,8 @@ function writeTerm2(
         if found
             arg = PL_new_term_ref(ld)
             if arg != 0 && _PL_get_arg(ld, 1, t, arg) &&
-                PutOpenToken(bopen, out, options.flags) != 0 && Putc(bopen, out)
+                PutOpenToken(bopen, out, options.flags, out_var_prefix(options)) != 0 &&
+                Putc(bopen, out)
                 f.bclose = bclose
 
                 return sub_term(f, WF_BRACKET, sub, arg, 1200, W_TOP)
@@ -2284,7 +2298,7 @@ function writeTermResume(
         return writeDictKey(options, f, sub)
     end
     if k == WF_DICT_KEY
-        PutToken(":", out, options.flags) != 0 || return 0
+        PutToken(":", out, options.flags, out_var_prefix(options)) != 0 || return 0
 
         return sub_term(f, WF_DICT_VALUE, sub, f.dict_av + 1, 999, W_VALUE)
     end
@@ -2354,7 +2368,7 @@ function writeTerm(
     options.depth += 1
     if options.depth > options.max_depth && options.max_depth != 0
         options.truncated = true
-        PutOpenToken(Int('.'), options.out, options.flags)
+        PutOpenToken(Int('.'), options.out, options.flags, out_var_prefix(options))
         rc = PutElipsis(true, options) ? 1 : 0
     else
         options.fbase = base + sp + 1               # a nested writeTerm stacks above this level
@@ -2519,7 +2533,7 @@ function PL_write_term(
         end
     end
 
-    PutOpenToken(EOF, s, options.flags)             # reset this
+    PutOpenToken(EOF, s, options.flags, out_var_prefix(options))             # reset this
     rc = writeTopTerm(term, precedence, options)
     if rc && (flags & PL_WRT_NEWLINE) != 0
         rc = Putc(Int('\n'), s)
@@ -2717,7 +2731,7 @@ function pl_write_term3(
     attr = vals[19]
     priority = something(vals[20], 1200)::Int
     partial = something(vals[21], false)::Bool
-    spacing = vals[22] === nothing ? :standard : Symbol(sym_text(vals[22]::T))
+    spacing = vals[22] === nothing ? :standard : _sym_of_text(sym_text(vals[22]::T))
     blobs = vals[23]
     cycles = something(vals[24], true)::Bool
     varnames = something(vals[25], 0)::Int
@@ -2824,7 +2838,7 @@ function pl_write_term3(
         options.write_options = pg_options
         options.prec_opt = pg_prec
 
-        partial || PutOpenToken(EOF, s, options.flags) # reset this
+        partial || PutOpenToken(EOF, s, options.flags, out_var_prefix(options)) # reset this
         if (options.flags & PL_WRT_QUOTED) != 0 && (s.flags & (SIO_REPPL | SIO_REPPLU)) == 0
             flag = truePrologFlag(ld, PLFLAG_CHARESCAPE_UNICODE) ? SIO_REPPLU : SIO_REPPL
             s.flags |= flag
@@ -2835,7 +2849,9 @@ function pl_write_term3(
         end
 
         if rc && fullstop
-            rc = PutToken(".", s, options.flags) != 0 && Putc(nl ? Int('\n') : Int(' '), s)
+            rc =
+                PutToken(".", s, options.flags, out_var_prefix(options)) != 0 &&
+                Putc(nl ? Int('\n') : Int(' '), s)
         elseif nl
             rc = Putc(Int('\n'), s)
         end
@@ -2891,7 +2907,7 @@ function do_write2(
         (options.m.flags & BQ_STRING) != 0 && (options.flags |= PL_WRT_BACKQUOTED_STRING)
         (options.m.flags & RAT_NATURAL) != 0 && (options.flags |= PL_WRT_RAT_NATURAL)
 
-        PutOpenToken(EOF, s, options.flags)          # reset this
+        PutOpenToken(EOF, s, options.flags, out_var_prefix(options))          # reset this
         rc = writeTopTerm(term, 1200, options)
         if rc && (flags & PL_WRT_NEWLINE) != 0
             rc = Putc(Int('\n'), s)
@@ -3179,7 +3195,7 @@ end
 function needs_quotes(ld::PL_local_data{T}, A1::term_t)::Bool where {T}
     a = PL_get_atom_ex(ld, A1)
     a === nothing && return false
-    return !unquoted_atom(a)
+    return !unquoted_atom(a, MODULE_user(_query_gd(ld)).var_prefix)
 end
 
 # PORT: pl-write.c $needs_quotes as pl_needs_quotes1_va

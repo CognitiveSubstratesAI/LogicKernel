@@ -13,8 +13,7 @@
 # NOT MUTATED: the conditions of the loops (`while (l = _fgets(fd, 1024))`, `_fgets(fd, 256)`, the `%s`/`%[^"]`/`%d` scanners, the
 # `for i in 1:st.vmi_count` of the header writer); the `PATH_MAX` cut of the path (no row passes a path of 4096 bytes: the cut is
 # pinned on `_snprintf_trunc` alone); `tmp = "vmi.tmp"` (only a read-only directory could see it, and a privileged user writes there);
-# the default `_mkvmi_err` stream (the test calls it with an empty text); the `isdir` and `islink` test of `_c_remove` (no row has a
-# symbolic link). The rows that only a read-only directory can kill (PLAT8B-M17, PLAT8B-DM34) survive when the battery runs as root.
+# the default `_mkvmi_err` stream (the test calls it with an empty text); (`_c_remove` is libc's `remove`). The rows that only a read-only directory can kill (PLAT8B-M17, PLAT8B-DM34) survive when the battery runs as root.
 T = ["test/core_lang/test_plat8b.jl", "test/compile/test_mkvmi.jl"]
 TARGETS = T
 MK = "src/mkvmi.jl"
@@ -258,11 +257,11 @@ MUTANTS = [
       "        if buf[k] != c\n            return false", "        if buf[k] != c\n            return true"),
     k("PLAT8B-H5 a text that matches is no prefix (KILL helpers: _c_has_prefix(VMI()",
       "    return true\nend\n\n# ORIGINAL (PLAT14): libc's `remove", "    return false\nend\n\n# ORIGINAL (PLAT14): libc's `remove"),
-    k("PLAT8B-H6 remove of a directory is an unlink (KILL helpers: _c_remove(d) of an empty directory)",
-      "Base.Filesystem.rmdir(path)", "Base.Filesystem.unlink(path)"),
+    k("PLAT8B-H6 remove succeeds without removing (KILL helpers: !isfile(f) after _c_remove(f))",
+      "return Int(ccall(:remove, Cint, (Cstring,), path))", "return 0"),
     k("PLAT8B-H7 a failed remove is 0 (KILL helpers: _c_remove(f) == -1)",
-      "        return -1\n    end\n\n    return 0\nend\n\n# ORIGINAL (PLAT14): libc's `rename",
-      "        return 0\n    end\n\n    return 0\nend\n\n# ORIGINAL (PLAT14): libc's `rename"),
+      "return Int(ccall(:remove, Cint, (Cstring,), path))",
+      "return (ccall(:remove, Cint, (Cstring,), path); 0)"),
     k("PLAT8B-H8 rename moves the other way (KILL helpers: _c_rename(a, b) leaves A in b)",
       "Base.Filesystem.rename(from, to)", "Base.Filesystem.rename(to, from)"),
     k("PLAT8B-H9 a failed rename is 0 (KILL helpers: _c_rename(a, c) == -1)",

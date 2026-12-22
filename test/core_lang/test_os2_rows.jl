@@ -121,15 +121,23 @@ _o2_utf16(units::Vector{UInt16}) =
 end
 
 @testset "pl-text.c wctobuffer" begin
-    b = UInt8[]
-    @test LK.wctobuffer(Int('a'), b) && b == UInt8[0x61]
-    @test LK.wctobuffer(Int(0xe9), b) && b == UInt8[0x61, 0xc3, 0xa9]    # appends: two bytes
-    @test LK.wctobuffer(Int(0x20ac), b) && b[4:end] == UInt8[0xe2, 0x82, 0xac]
-    @test LK.wctobuffer(Int(0x1F600), b) && b[7:end] == UInt8[0xf0, 0x9f, 0x98, 0x80]
-    n = length(b)
-    @test !LK.wctobuffer(Int(0xD800), b) && length(b) == n               # a surrogate cannot be represented
-    @test !LK.wctobuffer(Int(0x110000), b) && length(b) == n
-    @test !LK.wctobuffer(-1, b) && length(b) == n
-    z = UInt8[]
-    @test LK.wctobuffer(0, z) && z == UInt8[0x00]                   # wcrtomb(0) stores the NUL
+    old, _ = LK._libc_setlocale(LK.LC_CTYPE, nothing)
+    try
+        LK.ansi_locale_init()                               # before the row's locale: the first use sets it from the environment
+        LK._libc_setlocale(LK.LC_CTYPE, "C.utf8")
+        b = UInt8[]
+        st = zeros(UInt8, LK.MBSTATE_BYTES)
+        @test LK.wctobuffer(Int('a'), st, b) && b == UInt8[0x61]
+        @test LK.wctobuffer(Int(0xe9), st, b) && b == UInt8[0x61, 0xc3, 0xa9]    # appends: two bytes
+        @test LK.wctobuffer(Int(0x20ac), st, b) && b[4:end] == UInt8[0xe2, 0x82, 0xac]
+        @test LK.wctobuffer(Int(0x1F600), st, b) &&
+            b[7:end] == UInt8[0xf0, 0x9f, 0x98, 0x80]
+        n = length(b)
+        @test !LK.wctobuffer(Int(0xD800), st, b) && length(b) == n               # a surrogate cannot be represented
+        @test !LK.wctobuffer(-1, st, b) && length(b) == n
+        z = UInt8[]
+        @test LK.wctobuffer(0, zeros(UInt8, LK.MBSTATE_BYTES), z) && z == UInt8[0x00]   # wcrtomb(0) stores the NUL
+    finally
+        old === nothing || LK._libc_setlocale(LK.LC_CTYPE, old)
+    end
 end

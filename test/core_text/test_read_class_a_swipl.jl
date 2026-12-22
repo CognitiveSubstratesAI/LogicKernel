@@ -103,7 +103,14 @@ end
     p1 = LK.ptr_to_location(1, rd).position
     p5 = LK.ptr_to_location(5, rd).position
     @test p5.charno > p1.charno
-    @test p5.lineno == p1.lineno + 1             # index 5 is past the newline at index 4
+    # pl-read.c:1080 `while( (s = utf8_get_uchar(s, &c)) < here )` tests the position AFTER the character, so the
+    # character just before `here` is not counted: the newline at index 4 counts from index 6 on, not at 5
+    @test p5.charno == p1.charno + 3
+    @test p5.lineno == p1.lineno
+    p6 = LK.ptr_to_location(6, rd).position
+    @test p6.charno == p1.charno + 4
+    @test p6.lineno == p1.lineno + 1
+    @test p6.linepos == 0                        # pl-read.c:1085 `ll = s+1`, one past the newline's end
     # and a syntax error built by makeErrorTerm carries that location (its last child)
     rd.token_start = 5
     err = LK.makeErrorTerm("illegal_number", nothing, nothing, rd)

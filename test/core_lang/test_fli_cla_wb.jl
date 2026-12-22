@@ -349,8 +349,8 @@ end
     # one atom per text: the same index as the atom the symbol makes
     a = LK.PL_new_atom_nchars(ld, 3, s)
     @test LK.PL_atom_index(ld, a) == LK.PL_atom_index(ld, _cfa("abc"))
-    # DIVERGES (declared): a NUL byte is refused (a Symbol cannot hold the character 0); swipl makes the atom
-    @test_throws LK.NotPortedError LK.PL_new_atom_nchars(ld, 3, UInt8[0x61, 0x00, 0x62])
+    # a NUL byte is a character of the atom, as swipl (NUL-ATOM-1)
+    @test sym_text(LK.PL_new_atom_nchars(ld, 3, UInt8[0x61, 0x00, 0x62])) == "a\0b"
 end
 
 @testset "PL_new_blob (pl-fli.c:726)" begin
@@ -1018,7 +1018,8 @@ end
 
 @testset "PL_atom_chars/nchars/wchars/mbchars (pl-fli.c:1054-1100, 2096)" begin
     _, ld, _ = _cf_engine()
-    wa(x) = LK._atom_word!(ld, _cfa(x))
+    # an atom is its symbol term here (`PL_atom_chars(ld, a::T)`)
+    wa = _cfa
     narrow, wide = wa("at6"), wa("aĀ")
     # PL_atom_chars: the name's bytes
     @test LK.PL_atom_chars(ld, narrow)[1:3] == _cf_b("at6")
@@ -1030,14 +1031,13 @@ end
     @test e !== nothing && e[1] == 2 && e[2][1:2] == UInt8[0x61, 0xE9]
     # a blob (not a ucs_atom) answers too, with its data
     b = LK.PL_new_blob(ld, UInt8[1, 2, 3], 3, LK.PL_blob_t(LK.PL_BLOB_UNIQUE, "at6_blob"))
-    bw = LK.blob_handle(b)
-    nb = LK.PL_atom_nchars(ld, bw)
+    nb = LK.PL_atom_nchars(ld, b)
     @test nb !== nothing && nb[1] == 3 && nb[2][1:3] == UInt8[1, 2, 3]
     # PL_atom_wchars: the code points of a wide atom; a text atom's bytes widened; NULL for a blob
     @test LK.PL_atom_wchars(ld, wide) == (2, UInt32[0x61, 0x100])
     @test LK.PL_atom_wchars(ld, narrow) == (3, UInt32[0x61, 0x74, 0x36])
     @test LK.PL_atom_wchars(ld, wa("aé")) == (2, UInt32[0x61, 0xE9])
-    @test LK.PL_atom_wchars(ld, bw) === nothing
+    @test LK.PL_atom_wchars(ld, b) === nothing
     # PL_atom_mbchars (REP_UTF8): the UTF-8 bytes, their count; an atom without text is false
     u = LK.PL_atom_mbchars(ld, narrow, LK.REP_UTF8)
     @test u !== nothing && u[1] == 3 && u[2][1:3] == _cf_b("at6")
@@ -1045,29 +1045,30 @@ end
     @test m !== nothing && m[1] == 3 && m[2][1:3] == UInt8[0x61, 0xC3, 0xA9]
     mw = LK.PL_atom_mbchars(ld, wide, LK.REP_UTF8)
     @test mw !== nothing && mw[1] == 3 && mw[2][1:3] == UInt8[0x61, 0xC4, 0x80]
-    @test LK.PL_atom_mbchars(ld, bw, LK.REP_UTF8) === nothing
+    @test LK.PL_atom_mbchars(ld, b, LK.REP_UTF8) === nothing
     @test LK.PL_exception(ld, 0) == 0
     # CVT_EXCEPTION: type_error(atom, Blob)
-    @test LK.PL_atom_mbchars(ld, bw, LK.REP_UTF8 | LK.CVT_EXCEPTION) === nothing
+    @test LK.PL_atom_mbchars(ld, b, LK.REP_UTF8 | LK.CVT_EXCEPTION) === nothing
     @test _cf_formal(ld)[1:2] == ("type_error", "atom")
-    # DIVERGES (declared): only REP_UTF8 is a target of PL_mb_text
-    @test_throws LK.NotPortedError LK.PL_atom_mbchars(ld, narrow, UInt32(0))
+    # neither REP_UTF8 nor REP_MB: the target is ISO Latin-1 (pl-text.c PL_mb_text)
+    l1 = LK.PL_atom_mbchars(ld, wa("aé"), UInt32(0))
+    @test l1 !== nothing && l1[1] == 2 && l1[2][1:2] == UInt8[0x61, 0xE9]
 end
 
 @testset "_PL_get_atomic (pl-fli.c:4392)" begin
     _, ld, _ = _cf_engine()
     a = LK._PL_get_atomic(ld, _cf_atom(ld, "ga6"))
-    @test a !== nothing && lk_name(a) == :ga6
-    @test LK._PL_get_atomic(ld, _cf_int(ld, 5)) == lk_gnd(_CF, 5)
-    @test LK._PL_get_atomic(ld, _cf_float(ld, 1.5)) == lk_gnd(_CF, 1.5)
+    @test a == LK._atom_word!(ld, _cfa("ga6"))              # `return valHandle(t)`: the word, not the value
+    @test LK._PL_get_atomic(ld, _cf_int(ld, 5)) == LK.consInt(Int64(5))
+    @test LK._value_term(ld, LK._PL_get_atomic(ld, _cf_float(ld, 1.5))) == lk_gnd(_CF, 1.5)
     s = LK.PL_new_term_refs(ld, 1)
     @test LK.PL_put_string_chars(ld, s, _cf_b("ga6 s"))
-    @test LK._PL_get_atomic(ld, s) == lk_gnd(_CF, "ga6 s")
-    # the atomic term unifies with the reference it was read from (PL_unify_atomic's argument)
-    @test LK.PL_unify_atomic(ld, s, LK._PL_get_atomic(ld, s))
-    # a variable and a compound hold no atomic term here (DIVERGES: upstream returns the raw word)
-    @test LK._PL_get_atomic(ld, _cf_var(ld)) === nothing
+    @test LK._value_term(ld, LK._PL_get_atomic(ld, s)) == lk_gnd(_CF, "ga6 s")
+    # the atomic term unifies with the reference it was read from (`PL_unify_atomic` takes the term)
+    @test LK.PL_unify_atomic(ld, s, lk_gnd(_CF, "ga6 s"))
+    # DIVERGES (declared): 0 for an unbound variable; a compound gives its word, as upstream
+    @test LK._PL_get_atomic(ld, _cf_var(ld)) == 0
     t = LK.PL_new_term_refs(ld, 1)
     @test LK.PL_cons_functor(ld, t, _cf_fd(ld, "ga6_f", 1), _cf_int(ld, 1))
-    @test LK._PL_get_atomic(ld, t) === nothing
+    @test LK._is_gcompound(LK._PL_get_atomic(ld, t))
 end

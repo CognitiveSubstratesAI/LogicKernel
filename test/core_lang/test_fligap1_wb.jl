@@ -225,14 +225,16 @@ end
     @test LK.PL_blob_data(ld.atoms, w)[2] == 4
     # a release hook but no PL_BLOB_NOCOPY: the hook is not asked
     plain = LK.PL_blob_t(
-        LK.PL_BLOB_UNIQUE, "f2_plainrel", rel_true, nothing, nothing, nothing
+        LK.PL_BLOB_UNIQUE, "f2_plainrel", rel_true, nothing, nothing, nothing, nothing,
+        nothing
     )
     b = LK.PL_new_blob(ld, data, 4, plain)
     @test !LK.PL_free_blob(ld, LK.blob_handle(b))
     @test isempty(calls)
     # a hook that refuses: false, the hook was called with the atom's word, the data stay
     refusing = LK.PL_blob_t(
-        LK.PL_BLOB_NOCOPY, "f2_refuse", rel_false, nothing, nothing, nothing
+        LK.PL_BLOB_NOCOPY, "f2_refuse", rel_false, nothing, nothing, nothing, nothing,
+        nothing
     )
     b = LK.PL_new_blob(ld, data, 4, refusing)
     w = LK.blob_handle(b)
@@ -245,7 +247,8 @@ end
     # a hook that releases: true, the length is 0, the name is NULL (the empty vector here), the type's space shrinks by the length
     empty!(calls)
     releasing = LK.PL_blob_t(
-        LK.PL_BLOB_NOCOPY, "f2_release", rel_true, nothing, nothing, nothing
+        LK.PL_BLOB_NOCOPY, "f2_release", rel_true, nothing, nothing, nothing, nothing,
+        nothing
     )
     b = LK.PL_new_blob(ld, data, 4, releasing)
     w = LK.blob_handle(b)

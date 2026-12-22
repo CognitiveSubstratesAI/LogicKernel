@@ -8,7 +8,7 @@
 # TS is the live differential and the white-box testsets (test/core_lang/test_module_swipl.jl), TP the unit file of
 # the module path (test/core_lang/test_module_path.jl).
 # EQUIVALENT, with the reason: MOD1-S15 (the last super tested by the loop or by the recursion gives one truth value);
-# MOD1-P17 (the only limit that reaches the store is 0, which `code_limit` already is); MOD1-B4 (a foreign
+# MOD1-B4 (a foreign
 # definition has no clauses to count).
 # BOOT-SAFE (5b257b3's battery, run 40212283129): T1, T3 and T4 first broke EVERY module, `system` and `user` included;
 # the precompile workload (src/precompile_workload.jl) builds a database while a fresh CI process precompiles, so the
@@ -192,14 +192,9 @@ MUTANTS = [
     dict(id="MOD1-P15 an unknown class is a property error", file=M, targets=TS,
          old='''                return PL_error(ld, ERR_DOMAIN, mk_sym(T, :module_class), arg)''',
          new='''                return PL_error(ld, ERR_DOMAIN, mk_sym(T, :module_property), arg)'''),
-    dict(id="MOD1-P16 program_space(N) is stored for N > 0", file=M, targets=TS,
-         old='''            limit != 0 && throw(''',
-         new='''            false && throw('''),
     dict(id="MOD1-P17 program_space(N) does not store N = 0", file=M, targets=TS,
          old='''            m.code_limit = limit''',
-         new='''            nothing''',
-         equivalent="src/pl-modul.jl set_module: only the limit 0 reaches this store (a limit above 0 raises NotPortedError "
-                    "above it), and code_limit is 0 already"),
+         new='''            nothing'''),
     dict(id="MOD1-P18 an unknown property is a type error", file=M, targets=TS,
          old='''            return PL_error(ld, ERR_DOMAIN, mk_sym(T, :module_property), prop)''',
          new='''            return PL_error(ld, ERR_TYPE, mk_sym(T, :module_property), prop)'''),

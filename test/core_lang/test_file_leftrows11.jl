@@ -282,7 +282,9 @@ end
 
     # load_stream_ref: the atom <saved-stream-ref>
     a = LK.load_stream_ref(ld, LK.Sopen_string(UInt8[], 0, "r"))
-    @test String(copy(LK.atomValue(gd.atoms, a).name)) == "<saved-stream-ref>"
+    # pl-atom.c: the record's name carries the NUL padding of a text atom after its `length` bytes
+    v = LK.atomValue(gd.atoms, a)
+    @test v.length == 18 && String(v.name[1:(v.length)]) == "<saved-stream-ref>"
 end
 
 # Hand-written from pl-file.c acquire_stream_ref/release_stream_ref: the counts are C state, which swipl cannot be asked.
@@ -325,14 +327,16 @@ end
     @test LK.PL_exception(ld, 0) == 0
 end
 
-@testset "file_name_to_atom (pl-file.c:4135): the filename bytes as UTF-8 text" begin
+@testset "file_name_to_atom (pl-file.c): the filename bytes in the REP_FN encoding" begin
     gd, ld = _lr_engine()
     w = LK.file_name_to_atom(ld, Vector{UInt8}(codeunits("a/b.pl")))
     @test w == LK.file_name_to_atom(ld, Vector{UInt8}(codeunits("a/b.pl")))     # one atom per text
     @test w != LK.file_name_to_atom(ld, Vector{UInt8}(codeunits("a/c.pl")))
     # the same text as the atom the term layer makes
     @test w == LK._atom_word!(ld, lk_sym(_LR, Symbol("a/b.pl")))
-    # a multibyte name is decoded (REP_FN is UTF-8), the same atom as the text "é.pl"
+    # SWI-Prolog.h: REP_FN is REP_MB, the locale's multibyte, but on Windows REP_UTF8
+    @test LK.REP_FN == (Sys.iswindows() ? LK.REP_UTF8 : LK.REP_MB)
+    # a multibyte name is decoded (the tests run in a UTF-8 locale), the same atom as the text "é.pl"
     @test LK.file_name_to_atom(ld, Vector{UInt8}(codeunits("é.pl"))) ==
         LK._atom_word!(ld, lk_sym(_LR, Symbol("é.pl")))
     @test LK.file_name_to_atom(ld, UInt8[]) == LK._atom_word!(ld, lk_sym(_LR, Symbol("")))

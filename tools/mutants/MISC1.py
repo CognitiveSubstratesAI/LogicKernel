@@ -141,3 +141,5 @@ MUTANTS = [
       "function maybe_free_functor_tables(functors::functors_t)::Nothing\n    return nothing\n",
       "function maybe_free_functor_tables(functors::functors_t)::Nothing\n    functors.highest = 0\n    return nothing\n", TF),
 ]
+# the baseline runs every file a mutant names (the target rule of tools/mutate_ci.py)
+TARGETS = list(dict.fromkeys(TARGETS + [_f for _m in MUTANTS for _f in _m.get("targets", [])]))

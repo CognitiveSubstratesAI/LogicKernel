@@ -24,8 +24,8 @@ T = [
 # TARGETS widened (FLI-S06B, D-0238): every test file that names a mutated function after the merge of the FLI lanes.
 TARGETS = T                                    # the baseline's (mutate_ci.py plan reads TARGETS)
 MUTANTS = [
-    dict(id='FLI9-GN1 PL_get_nchars: the text is not recoded to UTF-8 (KILL the é row and the refused-target row)', file='src/pl-fli.jl', targets=T,
-         old='    PL_mb_text(txt, flags) || return nothing                # PL_mb_text(&text, flags)\n    return (length(txt.text), txt.text)',
+    dict(id='FLI9-GN1 PL_get_nchars: the text is not recoded to UTF-8 (KILL the é rows)', file='src/pl-fli.jl', targets=T,
+         old='    PL_mb_text(ld, txt, flags) || return nothing            # PL_mb_text(&text, flags)\n    return (length(txt.text), txt.text)',
          new='    return (length(txt.text), txt.text)'),
     dict(id='FLI9-GN2 PL_get_nchars: the length is one too many (KILL the length rows)', file='src/pl-fli.jl', targets=T,
          old='return (length(txt.text), txt.text)',

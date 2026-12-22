@@ -92,7 +92,8 @@ const _G_REQ = Dict{String, Vector{Symbol}}(
     "g28" => [:select_dict3],
     "g29" => [:del_dict4],
     "g30" => [:copy_keys_dict],
-    "g31" => [:sort_list]                                   # msort/2: the sorted list's room
+    "g31" => [:sort_list],                                  # msort/2: the sorted list's room
+    "g32" => [:callBreakHook]                               # S13BRK7: prolog:break_hook/7 called at a break-point
 )
 
 # ── the table and the code, each through ONE extractor ──────────────────────────────────────────
@@ -322,7 +323,7 @@ end
     names = _g_names()
     expected = String.(readlines(_G_OUT))
     table = Set(Symbol(first(s)) for s in doc_sites(read(_G_DOC, String)))
-    @test length(names) == 31 && Set(keys(_G_REQ)) == Set(names)
+    @test length(names) == 32 && Set(keys(_G_REQ)) == Set(names)
     @test length(expected) == length(names) + 1 && expected[1] == "ok"
     @test all(i -> startswith(expected[i + 1], names[i] * " "), eachindex(names))
     @test !any(l -> occursin(r"export-error|undefined| exception$", l), expected)

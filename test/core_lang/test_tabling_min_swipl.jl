@@ -485,7 +485,7 @@ function _tm_def(gd, name::String, arity::Int=1)
 end
 
 "Whether `def`'s supervisor is a wrapper: the first instruction after the prefix is a wrapper opcode."
-_tm_wrapped(def) = LK.isCallWrapper(def.codes[LK.skipWrapperPrefix(def.codes)])
+_tm_wrapped(def) = LK.isCallWrapper(def.codes[LK.skipWrapperPrefix(nothing, def.codes)])
 
 "Call `name/1` of the user module once with a fresh variable; `(PL_next_solution's result, the Julia exception the run loop raised)`: `(-1, e)` on an exception."
 function _tm_call_result(gd, ld, name::String)
@@ -494,7 +494,7 @@ function _tm_call_result(gd, ld, name::String)
     fid = LK.PL_open_foreign_frame(ld)
     a = LK.PL_new_term_refs(ld, 1)
     LK.putSlotValue!(ld, a + 1, mk_var(_TM, LK.fresh_var_keys!(1)), LK.PutVarMap())
-    qid = LK.PL_open_query(gd, ld, nothing, LK.PL_Q_NORMAL, proc, a)
+    qid = LK.PL_open_query(gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION, proc, a)
     rc, err = try
         (LK.PL_next_solution(gd, ld, qid), nothing)
     catch e
@@ -521,7 +521,7 @@ _tm_call_error(gd, ld, name::String) = _tm_call_result(gd, ld, name)[2]
     @testset "wrapper supervisors (LK-only white-box)" begin
         # T4: '$c_wrap_predicate' installed a wrapper that names its closure; the closure wraps the definition itself
         d01 = _tm_def(gd, "tm_w01")
-        i = LK.skipWrapperPrefix(d01.codes)
+        i = LK.skipWrapperPrefix(nothing, d01.codes)
         @test d01.codes[i] == LK.S_CALLWRAPPER
         c = LK.closure_of_word(gd, d01.codes[i + 2])
         @test c !== nothing
@@ -530,13 +530,13 @@ _tm_call_error(gd, ld, name::String) = _tm_call_result(gd, ld, name)[2]
         @test length(d01.codes_crefs) >= 1
         # wrapper_vmi: the `table` wrapper of a variant tabled predicate is S_TABLED, every other wrapper S_CALLWRAPPER
         d05 = _tm_def(gd, "tm_c05")
-        @test d05.codes[LK.skipWrapperPrefix(d05.codes)] == LK.S_TABLED
+        @test d05.codes[LK.skipWrapperPrefix(nothing, d05.codes)] == LK.S_TABLED
         d01c = _tm_def(gd, "tm_c01")
-        @test d01c.codes[LK.skipWrapperPrefix(d01c.codes)] == LK.S_CALLWRAPPER
+        @test d01c.codes[LK.skipWrapperPrefix(nothing, d01c.codes)] == LK.S_CALLWRAPPER
         # T5: the clauses added after the wrap (tmc01) left the wrapper in place and reset the wrapped supervisor
         # (this row FAILS without the wrapper branch of freeCodesDefinition!: the supervisor would be the virgin one)
         @test _tm_wrapped(d01c)
-        ic = LK.skipWrapperPrefix(d01c.codes)
+        ic = LK.skipWrapperPrefix(nothing, d01c.codes)
         cc = LK.closure_of_word(gd, d01c.codes[ic + 2])::LK.closure
         @test cc.supervisor === d01c.code_data.virgin
         @test isempty(cc.supervisor_crefs)
@@ -560,13 +560,13 @@ _tm_call_error(gd, ld, name::String) = _tm_call_result(gd, ld, name)[2]
         # T5: a predicate that RAN before it was wrapped (tmc07) has its wrapped supervisor reset by the clause add
         d06 = _tm_def(gd, "tm_c06")
         c06 = LK.closure_of_word(
-            gd, d06.codes[LK.skipWrapperPrefix(d06.codes) + 2]
+            gd, d06.codes[LK.skipWrapperPrefix(nothing, d06.codes) + 2]
         )::LK.closure
         @test c06.supervisor === d06.code_data.virgin
         @test isempty(c06.supervisor_crefs)                       # the reset also drops the side table of the old supervisor
         # T4: the second wrap of a name (tmw05) installs the NEW wrapper clause in the side table, the old one is gone
         d05w = _tm_def(gd, "tm_w05")
-        j = LK.skipWrapperPrefix(d05w.codes)
+        j = LK.skipWrapperPrefix(nothing, d05w.codes)
         wd = _tm_def(gd, "\$wrap\$tm_w05")
         @test d05w.codes_crefs[Int(d05w.codes[j + 1])].clause ===
             wd.impl_clauses.last_clause.clause   # the newest clause
@@ -575,15 +575,17 @@ _tm_call_error(gd, ld, name::String) = _tm_call_result(gd, ld, name)[2]
 
     @testset "skipWrapperPrefix and isCallWrapper (LK-only)" begin
         c(x...) = LK.code[x...]
-        @test LK.skipWrapperPrefix(c(LK.S_CALLWRAPPER, 1, 0, 0)) == 1
-        @test LK.skipWrapperPrefix(c(LK.S_MQUAL, 7, LK.S_TABLED, 1, 0, 0)) == 3
-        @test LK.skipWrapperPrefix(c(LK.S_LMQUAL, 7, LK.S_TABLED, 1, 0, 0)) == 3
-        @test LK.skipWrapperPrefix(c(LK.S_SSU_DET, LK.S_CALLWRAPPER, 1, 0, 0)) == 2
+        @test LK.skipWrapperPrefix(nothing, c(LK.S_CALLWRAPPER, 1, 0, 0)) == 1
+        @test LK.skipWrapperPrefix(nothing, c(LK.S_MQUAL, 7, LK.S_TABLED, 1, 0, 0)) == 3
+        @test LK.skipWrapperPrefix(nothing, c(LK.S_LMQUAL, 7, LK.S_TABLED, 1, 0, 0)) == 3
+        @test LK.skipWrapperPrefix(nothing, c(LK.S_SSU_DET, LK.S_CALLWRAPPER, 1, 0, 0)) == 2
         @test LK.skipWrapperPrefix(
-            c(LK.S_MQUAL, 7, LK.S_SSU_DET, LK.S_CALLWRAPPER, 1, 0, 0)
+            nothing, c(LK.S_MQUAL, 7, LK.S_SSU_DET, LK.S_CALLWRAPPER, 1, 0, 0)
         ) == 4
-        @test LK.skipWrapperPrefix(c(LK.S_MQUAL, 7, LK.S_VIRGIN)) == 3
-        @test LK.skipWrapperPrefix(c(LK.S_MQUAL, 7, LK.S_CALLWRAPPER, 1, 0, 0), 3) == 3
+        @test LK.skipWrapperPrefix(nothing, c(LK.S_MQUAL, 7, LK.S_VIRGIN)) == 3
+        @test LK.skipWrapperPrefix(
+            nothing, c(LK.S_MQUAL, 7, LK.S_CALLWRAPPER, 1, 0, 0), 3
+        ) == 3
         @test LK.isCallWrapper(LK.S_CALLWRAPPER)
         @test LK.isCallWrapper(LK.S_TABLED)
         @test !LK.isCallWrapper(LK.S_VIRGIN)
@@ -594,10 +596,11 @@ _tm_call_error(gd, ld, name::String) = _tm_call_result(gd, ld, name)[2]
     # T3: the three opcodes, the shared `wrapper` block and the run loop's named refusals (swipl keeps all of it in C: LK-only).
     # UNVERIFIED on the kernel (nothing was compiled when these rows were written): the gate decides.
     @testset "wrapper opcodes and the wrapper block (T3, LK-only)" begin
-        # pl-vmi.c order: I_YIELD (2410), I_CUTCHP (2935), S_INCR_DYNAMIC (3522, TB6), S_WRAP (3560), S_CALLWRAPPER (3624), S_TABLED (3644); after B_ARG_VF
+        # pl-vmi.c order: I_YIELD (2410), I_CUTCHP (2935), S_THREAD_LOCAL (3499), S_INCR_DYNAMIC (3522, TB6), S_WRAP (3560), S_CALLWRAPPER (3624), S_TABLED (3644); after B_ARG_VF
         @test LK.I_YIELD == LK.B_ARG_VF + 1
         @test LK.I_CUTCHP == LK.I_YIELD + 1
-        @test LK.S_INCR_DYNAMIC == LK.I_CUTCHP + 1
+        @test LK.S_THREAD_LOCAL == LK.I_CUTCHP + 1
+        @test LK.S_INCR_DYNAMIC == LK.S_THREAD_LOCAL + 1
         @test LK.S_WRAP == LK.S_INCR_DYNAMIC + 1
         @test LK.S_CALLWRAPPER == LK.S_WRAP + 1
         @test LK.S_TABLED == LK.S_CALLWRAPPER + 1
@@ -614,7 +617,7 @@ _tm_call_error(gd, ld, name::String) = _tm_call_result(gd, ld, name)[2]
         end
         # every operand word the wrapper supervisors write is counted: a decoder that steps `1 + arguments` lands after them
         d01 = _tm_def(gd, "tm_w01")
-        wi = LK.skipWrapperPrefix(d01.codes)
+        wi = LK.skipWrapperPrefix(nothing, d01.codes)
         @test wi + 1 + LK.codeTable(d01.codes[wi]).arguments == length(d01.codes) + 1
         # the shared block (pl-supervisor.c MAKE_SV1(wrapper, S_WRAP)) is the closure copy's supervisor and is known by identity
         cd = d01.code_data

@@ -93,7 +93,7 @@ MUTANTS = [
          new='            (m.index != sdef.module_)\n'),
     # ── pl-comp.c decompile, decompileBody ──
     dict(id="MOD3a-K1 decompile skips I_CONTEXT handling (KILL b24, b25, b44)", file=C, targets=DEC,
-         old="    clause.codes[pc] == I_CONTEXT || return pc\n",
+         old="    fetchop(_query_gd(ld), clause.codes, pc) == I_CONTEXT || return pc\n",
          new="    return pc\n"),
     dict(id="MOD3a-K2 I_CALLM/I_DEPARTM decompile without `Module:` (KILL b21, b22, b26, b29)", file=C, targets=DEC,
          old="            build_term!(di, mk_sym(T, :(:)), 2)                 # BUILD_TERM(FUNCTOR_colon2)\n",

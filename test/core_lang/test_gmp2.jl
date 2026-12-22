@@ -9,7 +9,7 @@
 #   * cleanup on a never-initialised database: the flag is false before and after (the C's `if` is not taken), and the start that follows registers
 #     the license once (the probe's two lines);
 #   * the sequence initGMP! / cleanupGMP! / initGMP!: the flag reads true, false, true (the C sets it before the call and clears it in the cleanup);
-#   * the license after a cleanup: the entry registered before it stays (the cleanup retracts nothing), and the initGMP! after it registers a second
+#   * the license after a cleanup: the pair kept before it stays (the cleanup drops nothing), and the initGMP! after it keeps a second
 #     one (the start's own call is that second registration when the flag was cleared; when it is set, the start adds none);
 #   * the double cleanup: the second one finds the flag false and leaves everything as the first did;
 #   * a started database: its flag is true after the start and false after `cleanupGMP!`.
@@ -82,19 +82,25 @@ end
 @testset "cleanupGMP (pl-gmp.c:1216-1219): the flag over initGMP! / cleanupGMP! / initGMP!" begin
     flags = Bool[]
     clauses = Int[]
+    pending = Int[]
     out, gd = _g2_run() do gd, ld
         LK.initGMP!(gd, ld)                              # :1179 sets the flag, then the license
         push!(flags, gd.gmp_initialised)
         push!(clauses, _g2_licensed_clauses(gd))
+        push!(pending, length(gd.foreign_pre_registered_licenses))
         LK.cleanupGMP!(gd)                               # :1218 clears the flag
         push!(flags, gd.gmp_initialised)
         push!(clauses, _g2_licensed_clauses(gd))
+        push!(pending, length(gd.foreign_pre_registered_licenses))
         LK.initGMP!(gd, ld)                              # the flag is false again: runs again
         push!(flags, gd.gmp_initialised)
         push!(clauses, _g2_licensed_clauses(gd))
+        push!(pending, length(gd.foreign_pre_registered_licenses))
     end
     @test flags == [true, false, true]
-    @test clauses == [1, 1, 2]                           # the cleanup retracts nothing; the second initGMP! asserts a second clause
+    # before the start PL_license only keeps the pair (pl-fli.c:6134-6140); registerForeignLicenses asserts them after GD->initialised (pl-init.c:1667-1668)
+    @test clauses == [0, 0, 0]
+    @test pending == [1, 1, 2]                           # the cleanup drops nothing; the second initGMP! keeps a second pair
     # the flag is true when the start comes: its own initGMP! adds nothing; two entries in all
     @test out == _G2_TWICE_OUT
     @test gd.gmp_initialised === true
@@ -122,7 +128,7 @@ end
         push!(flags, gd.gmp_initialised)
         LK.cleanupGMP!(gd)
         push!(flags, gd.gmp_initialised)
-        push!(flags, _g2_licensed_clauses(gd) == 1)      # three cleanups, one entry still there
+        push!(flags, length(gd.foreign_pre_registered_licenses) == 1) # three cleanups, one pair still kept (pl-fli.c:6134-6140)
     end
     @test flags == [false, false, false, true]
     @test out == _G2_TWICE_OUT                           # the start registers the second entry

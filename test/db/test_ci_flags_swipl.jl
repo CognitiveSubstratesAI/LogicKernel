@@ -3,7 +3,7 @@
 # test/db/test_ci_flags_swipl.jl — the answers and errors of set_prolog_flag/2 and current_prolog_flag/2 on the five flags, as a PROGRAM consulted by
 # the kernel's loader with cases `t_<id>(R)` run IN ORDER in one database, each wrapped in `catch(Goal, error(E, _), R = raised(E))`.
 #   * Every answer line is swipl's, PINNED; with `swipl` on PATH the live answers are compared with the pins too.
-#   * The effect on index creation is LK-ONLY: `predicate_property(P, indexed(L))` is refused by the kernel (PR1b); the testset reads the
+#   * The effect on index creation is LK-ONLY: the testset does not read `predicate_property(P, indexed(L))`: it reads the
 #     clause list and states what swipl reports for the same program.
 using Test, LogicKernel
 const LK = LogicKernel

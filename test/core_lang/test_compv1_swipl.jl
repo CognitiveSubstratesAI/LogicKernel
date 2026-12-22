@@ -548,7 +548,8 @@ end
     before = m.code_size
     st, ans = kcall(gd, ld, "\$vm_assert", args)
     @test st === :true
-    @test m.code_size - before == LK.sizeofClause(3) + LK.SIZEOF_CREF_CLAUSE   # ATOMIC_ADD(&m->code_size, clsize)
+    @test m.code_size - before ==
+        LK.SIZEOF_PROC + 8 * (LK.sizeofClause(3) + LK.SIZEOF_CREF_CLAUSE)   # bytes
     # at the limit: resource_error(program_space), nothing asserted, the size as before
     m.code_limit = 1
     before = m.code_size
@@ -561,10 +562,11 @@ end
     @test st === :exception
     @test occursin(_codes("resource_error"), enc(ans[1])) &&
         occursin(_codes("program_space"), enc(ans[1]))
-    @test m.code_size == before
+    @test m.code_size == before + LK.SIZEOF_PROC           # the procedure is made before the clause is refused
     @test isempty(_chain(gd, "pcl"))
     # a limit with room for the clause does not refuse it
-    m.code_limit = m.code_size + LK.sizeofClause(3) + LK.SIZEOF_CREF_CLAUSE
+    m.code_limit =
+        m.code_size + LK.SIZEOF_PROC + 8 * (LK.sizeofClause(3) + LK.SIZEOF_CREF_CLAUSE)
     args3 = _TL[
         _tpi("pcm", 1), _tlist(_tf("h_atom", _tls("a")), _tls("i_exitfact")),
         mk_var(_TL, LK.fresh_var_keys!(1))
@@ -578,7 +580,8 @@ end
     # lookup_vmi: the opcode of the table name, the atom of the lower-case name; unknown names and upper-case spellings give nothing
     @test LK.lookup_vmi(_TL, _tls("b_unify_vc")) == LK.B_UNIFY_VC
     @test LK.lookup_vmi(_TL, _tls("h_atom")) == LK.H_ATOM
-    @test LK.lookup_vmi(_TL, _tls("i_nop")) == LK.I_NOP                   # the first entry (`for(i=0; ...)`)
+    @test LK.lookup_vmi(_TL, _tls("i_nop")) == LK.I_NOP
+    @test LK.lookup_vmi(_TL, _tls("d_break")) == LK.D_BREAK == LK.code(0)  # the first entry (`for(i=0; ...)`)
     @test LK.lookup_vmi(_TL, _tls("i_exitfact")) == LK.I_EXITFACT
     @test LK.lookup_vmi(_TL, _tls("no_such_vmi")) === nothing
     @test LK.lookup_vmi(_TL, _tls("H_ATOM")) === nothing
@@ -643,15 +646,16 @@ end
     # the list stops after the first exit instruction when no end is given: `0   h_atom` (offset padded to 3, a space, the name), operand skipped
     codes = c(LK.H_ATOM, nop, LK.I_EXITFACT, LK.H_NIL)
     start = LK.Code{_TL}(codes, _TL[], 1)
-    @test out(io -> LK.vm_list(io, start, nothing)) == "0   h_atom\n2   i_exitfact\n"
+    @test out(io -> LK.vm_list(_GD, io, start, nothing)) == "0   h_atom\n2   i_exitfact\n"
     # with an end the list runs to it, over the exit instruction
-    @test out(io -> LK.vm_list(io, start, LK.Code{_TL}(codes, _TL[], 5))) ==
+    @test out(io -> LK.vm_list(_GD, io, start, LK.Code{_TL}(codes, _TL[], 5))) ==
         "0   h_atom\n2   i_exitfact\n3   h_nil\n"
-    @test out(io -> LK.vm_list(io, start, LK.Code{_TL}(codes, _TL[], 3))) == "0   h_atom\n"
-    @test out(io -> LK.vm_list(io, start, start)) == ""
+    @test out(io -> LK.vm_list(_GD, io, start, LK.Code{_TL}(codes, _TL[], 3))) ==
+        "0   h_atom\n"
+    @test out(io -> LK.vm_list(_GD, io, start, start)) == ""
     # offsets count from `start`
     s3 = LK.Code{_TL}(codes, _TL[], 3)
-    @test out(io -> LK.vm_list(io, s3, nothing)) == "0   i_exitfact\n"
+    @test out(io -> LK.vm_list(_GD, io, s3, nothing)) == "0   i_exitfact\n"
     # every exit instruction stops the list, the others do not
     for op in (
         LK.I_EXIT, LK.I_EXITFACT, LK.I_EXITCATCH, LK.I_EXITRESET, LK.I_EXITQUERY,
@@ -660,11 +664,13 @@ end
         ci = LK.codeTable(op)
         cs = vcat(LK.code[op], fill(nop, ci.arguments), LK.code[LK.H_NIL])
         nm = lowercase(String(ci.name))
-        @test out(io -> LK.vm_list(io, LK.Code{_TL}(cs, _TL[], 1), nothing)) == "0   $nm\n"
+        @test out(io -> LK.vm_list(_GD, io, LK.Code{_TL}(cs, _TL[], 1), nothing)) ==
+            "0   $nm\n"
         @test occursin(
             "h_nil",
             out(
                 io -> LK.vm_list(
+                    _GD,
                     io,
                     LK.Code{_TL}(cs, _TL[], 1),
                     LK.Code{_TL}(cs, _TL[], length(cs) + 1)
@@ -677,13 +683,13 @@ end
         cs = vcat(LK.code[op], fill(nop, ci.arguments), LK.code[LK.I_EXIT])
         @test occursin(
             "i_exit",
-            out(io -> LK.vm_list(io, LK.Code{_TL}(cs, _TL[], 1), nothing))
+            out(io -> LK.vm_list(_GD, io, LK.Code{_TL}(cs, _TL[], 1), nothing))
         )
     end
     # the offset column is `%-3zd`: two digits get one pad space, three none
     big = vcat(fill(LK.I_NOP, 100), LK.code[LK.I_EXITFACT])
     lines = split(
-        out(io -> LK.vm_list(io, LK.Code{_TL}(big, _TL[], 1), nothing)),
+        out(io -> LK.vm_list(_GD, io, LK.Code{_TL}(big, _TL[], 1), nothing)),
         '\n';
         keepempty=false
     )
@@ -692,10 +698,10 @@ end
         lines[101] == "100 i_exitfact"
     # the listing of an assembled clause (pw1): the names of its instructions
     cl = only(_chain(_GD, "pw1"))
-    @test out(io -> LK.vm_list(io, LK.Code(cl, 1), nothing)) ==
+    @test out(io -> LK.vm_list(_GD, io, LK.Code(cl, 1), nothing)) ==
         "0   h_atom\n2   i_exitfact\n"
     cl = only(_chain(_GD, "pw3"))
-    @test out(io -> LK.vm_list(io, LK.Code(cl, 1), nothing)) ==
+    @test out(io -> LK.vm_list(_GD, io, LK.Code(cl, 1), nothing)) ==
         "0   i_enter\n1   c_ifthen\n3   i_exit\n"
 end
 

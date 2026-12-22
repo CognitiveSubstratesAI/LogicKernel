@@ -82,10 +82,10 @@ end
 # DIVERGES: `values` is the vector `PL_scan_options` returns (one slot per specification, `nothing` for an option the dict does
 # not give) where upstream's `optvalue *values` holds the caller's pointers; the local data `ld` is a field (upstream's `DECL_LD`).
 "The closure `dict_options` gives `dict_option` (pl-option.c `dictopt_ctx`): the specifications, the values, the option type's name, the flags."
-struct DictOptCtx{T, S <: Tuple{Vararg{PL_option_t}}}
+struct DictOptCtx{T, S}
     ld::PL_local_data{T}
     specs::S
-    values::Vector{Union{Nothing, Bool, Int, Float64, T}}
+    values::Vector{Union{Nothing, Bool, Int, Float64, Vector{UInt8}, T}}
     opttype::String
     flags::Int
 end
@@ -133,7 +133,7 @@ end
 "Process the options of the dict the term reference `dict` holds into `values`; false with an error raised (pl-option.c)."
 function dict_options(
     ld::PL_local_data{T}, dict::term_t, flags::Int, opttype::String, specs::S,
-    values::Vector{Union{Nothing, Bool, Int, Float64, T}}
+    values::Vector{Union{Nothing, Bool, Int, Float64, Vector{UInt8}, T}}
 )::Bool where {T, S <: Tuple{Vararg{PL_option_t}}}
     ctx = DictOptCtx{T, S}(ld, specs, values, opttype, flags)
 

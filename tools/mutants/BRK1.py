@@ -41,9 +41,9 @@ MUTANTS = [
          new="true && rc"),
     # ── replacedBreakUnlocked (pl-comp.c:9105) ──
     dict(id="BRK1-G1 replacedBreakUnlocked takes a break-point of another clause at the same position (KILL break c07: cf's I_EXITFACT, not ca's saved I_CALL)", file=C,
-         old="        if bp.clause.codes === PC.codes && bp.offset + 1 == PC.pc\n",
-         new="        if bp.offset + 1 == PC.pc\n"),
+         old="            if bp.clause.codes === codes && bp.offset + 1 == pc\n",
+         new="            if bp.offset + 1 == pc\n"),
     dict(id="BRK1-G2 replacedBreakUnlocked compares the offset with the position, not the position minus one (KILL break c07)", file=C,
-         old="        if bp.clause.codes === PC.codes && bp.offset + 1 == PC.pc\n",
-         new="        if bp.clause.codes === PC.codes && bp.offset == PC.pc\n"),
+         old="            if bp.clause.codes === codes && bp.offset + 1 == pc\n",
+         new="            if bp.clause.codes === codes && bp.offset == pc\n"),
 ]

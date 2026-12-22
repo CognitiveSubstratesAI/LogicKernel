@@ -170,7 +170,7 @@ end
 # and the `static int done` of `dde_init_constants`)
 # DIVERGES: caller-owned state, not module-level state (tools/lint_globals.jl); 0 is the NULL handle, `nothing` the cleared functor.
 "The state of pl-dde.c: the conversation tables, the module and functors, the DDEML instance, the lock `L_DDE` and the seam `api`."
-mutable struct dde_state{T, A <: dde_api}
+mutable struct dde_state{T, A}
     api::A
     conv_handle::Vector{UInt}                       # HCONV conv_handle[MAX_CONVERSATIONS]
     server_handle::Vector{UInt}                     # HCONV server_handle[MAX_CONVERSATIONS]

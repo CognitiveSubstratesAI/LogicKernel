@@ -1,11 +1,10 @@
 # ORIGINAL: S13DT (audit D-1619) — `statistics(erased_clauses, E)` after a retracted clause
-# and two clause GCs: a KNOWN DIFFERENCE from swipl. swipl 10.1.20 (the pin) counts the
-# retracted clause after both collections: [1,1,1] against the settled count, after the
-# retract and after each collection. The kernel is pinned at [1,0,0]: the first collection
-# reclaims it. The cause in upstream's C is not traced; the kernel has no clause reference
-# counts and no lingering clause references (`release_clause`, `lingerClauseRef`,
-# `gcClauseRefs`, pl-proc.c). The swipl row is asked of swipl again when it is on PATH. NOT
-# RUN on the kernel when written (edit-only): its expectation is UNVERIFIED.
+# and two clause GCs. swipl 10.1.20 (the pin) counts the retracted clause after both
+# collections: [1,1,1] against the settled count, after the retract and after each
+# collection: a clause erased in the current generation is not garbage (pl-proc.c
+# ddi_is_garbage: `cl->generation.erased >= start`), and neither collection moves the
+# generation on. The kernel answers the same. The swipl row is asked of swipl again when it
+# is on PATH.
 using Test, LogicKernel
 const LK = LogicKernel
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
@@ -28,7 +27,7 @@ t(R) :-
     R = d(D1, D2, D3).
 """
 
-@testset "S13DT: a retracted clause after two clause GCs (DIVERGES from swipl)" begin
+@testset "S13DT: a retracted clause after two clause GCs" begin
     mktempdir() do dir
         f = joinpath(dir, "erased.pl")
         write(f, _EC_PL)
@@ -44,7 +43,7 @@ t(R) :-
             push!(got, Int[Int(lk_value(LK.child(r, i))) for i in 2:4])
         end
         # swipl 10.1.20 answers [1, 1, 1]
-        @test got == [[1, 0, 0]]
+        @test got == [[1, 1, 1]]
         if _EC_SWIPL === nothing
             @test_skip "swipl not on PATH"
         else

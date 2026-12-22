@@ -83,7 +83,7 @@ end
 # PORT: pl-gc.c walk_and_mark as walk_and_mark_gc
 # DIVERGES: `pc` and the result are the INDEX of an opcode in `codes` (the operand `PC[k]` is
 # `codes[pc + 1 + k]`), as `walk_and_mark` of pl-gc.jl; the instructions are those the kernel declares
-# (`H_SMALLINTW` and `D_BREAK` have no counterpart: the kernel declares neither; `A_VAR`, `A_VAR0`-`A_VAR2`
+# (`H_SMALLINTW` is not declared here; upstream's `case D_BREAK` is `fetchop`; `A_VAR`, `A_VAR0`-`A_VAR2`
 # and `A_FIRSTVAR_IS` are declared since AR1 and have their arms, shared with the `B_*` ones as in the C;
 # the pin's walk names no `A_MPZ`/`A_MPQ`), a literal operand is the table's `arguments`
 # (`code_get_indirect` is not needed), and the `assert`s on `adepth` at `B_UNIFY_EXIT`/`I_ENTER`/
@@ -101,9 +101,10 @@ function walk_and_mark_gc(
     ld::PL_local_data{T}, st::gc_mark_counts, ws::gc_walk_state, codes::Vector{code},
     pc::Int, end_op::code
 )::Int where {T}
+    gd = _query_gd(ld)
     alt_mode = (ws.flags & GCM_ALTCLAUSE) != 0
     while true
-        op = codes[pc]
+        op = fetchop(gd, codes, pc)
         op == end_op && return pc                   # if ( op == end ) { PC--; return PC; }
         if op == H_STRING || op == H_MPZ || op == H_MPQ
             mark_argp_gc(ld, st, ws)                # only skip the size of the string + header

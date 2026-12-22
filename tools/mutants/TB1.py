@@ -153,8 +153,8 @@ MUTANTS = [
          new="    return true\n"),
     dict(id="TB1-T3 unify_trie_ret puts the FIRST variable in every argument (KILL TV the DEFKILL3 testset, a call tv_p(X, Y): the two arguments of `ret(V1, V2)` are distinct variables (pl-tabling.c:2984; kernel pl-tabling.jl:3311-3313))",
          file=TAB, targets=[TV],
-         old="        ld.gstack[p + i] = makeRefG(vp)\n",
-         new="        ld.gstack[p + i] = makeRefG(vars[1])\n"),
+         old="        ld.gstack[p + n] = makeRefG(vp)\n",
+         new="        ld.gstack[p + n] = makeRefG(vars[1])\n"),
     # ── the status family (pl-tabling.c unify_fresh, complete_or_invalid_status, unify_table_status, table_status) ──
     dict(id="TB1-F1 unify_fresh (non-create) unifies `complete` (KILL tvs08: the status of the variant table is `fresh`; tvs08 is the row that reaches unify_fresh)",
          file=TAB, targets=[TV],

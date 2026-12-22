@@ -18,14 +18,14 @@ INIT = "src/pl-init.jl"
 MUTANTS = [
     # zip_open_archive
     dict(id="ZIP1I-1 zip_open_archive: the read-only test is inverted (KILL rt: a reader is a writer and truncates the archive; zom is not reached)", file=P, targets=T,
-         old="    if (flags & RC_RDONLY) != 0\n        mf = map_file(file)",
-         new="    if (flags & RC_RDONLY) == 0\n        mf = map_file(file)"),
+         old="    if (flags & RC_RDONLY) != 0\n        # DIVERGES: C's successful",
+         new="    if (flags & RC_RDONLY) == 0\n        # DIVERGES: C's successful"),
     dict(id="ZIP1I-2 zip_open_archive: a mapped file is not kept in the zipper (KILL rt: r.mapped_file, the mapping that outlives the close)", file=P, targets=T,
          old="                r.mapped_file = mf\n",
          new="                r.mapped_file = nothing\n"),
     dict(id="ZIP1I-3 zip_open_archive: the mapping of an archive minizip refuses is not released (KILL rt: /proc/self/maps names the garbage file)", file=P, targets=T,
-         old="            else\n                unmap_file(mf)\n            end",
-         new="            else\n                nothing\n            end"),
+         old="            else\n                unmap_file(mf)\n                Libc.errno(err)",
+         new="            else\n                nothing\n                Libc.errno(err)"),
     dict(id="ZIP1I-4 zip_open_archive: the path is not kept (KILL rt: r.path == tmp)", file=P, targets=T,
          old="        r.path = file                           # r->path = strdup(file)",
          new="        r.path = nothing                        # r->path = strdup(file)"),

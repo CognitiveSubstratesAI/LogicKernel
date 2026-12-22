@@ -139,7 +139,8 @@ end
     @test txt == "ERROR: Cannot save reference to <clause>(0x11)\n"
 
     a = LK.load_clause_ref(ld, LK.Sopen_string(UInt8[], 0, "r"))
-    @test String(copy(LK.atomValue(gd.atoms, a).name)) == "<saved-clause-ref>"
+    at = LK.atomValue(gd.atoms, a)                             # `name` holds the NUL padding of a text atom: `length` bytes
+    @test String(at.name[1:(at.length)]) == "<saved-clause-ref>"
     @test LK.atomValue(gd.atoms, a).type === LK.text_atom
 end
 
@@ -186,7 +187,8 @@ end
     @test txt == "ERROR: Cannot save reference to <undo>(0x11)\n"
 
     a = LK.load_undo_ref(ld, LK.Sopen_string(UInt8[], 0, "r"))
-    @test String(copy(LK.atomValue(gd.atoms, a).name)) == "<saved-undo-ref>"
+    at = LK.atomValue(gd.atoms, a)                             # `name` holds the NUL padding of a text atom: `length` bytes
+    @test String(at.name[1:(at.length)]) == "<saved-undo-ref>"
     @test LK.atomValue(gd.atoms, a).type === LK.text_atom
 
     # acquire_undo_blob (pl-undo.c:78): an empty body; the table is untouched
@@ -230,7 +232,8 @@ end
 
     # load_closure: the atom <saved-closure>
     a = LK.load_closure(ld, LK.Sopen_string(UInt8[], 0, "r"))
-    @test String(copy(LK.atomValue(gd.atoms, a).name)) == "<saved-closure>"
+    at = LK.atomValue(gd.atoms, a)                             # `name` holds the NUL padding of a text atom: `length` bytes
+    @test String(at.name[1:(at.length)]) == "<saved-closure>"
     @test LK.atomValue(gd.atoms, a).type === LK.text_atom
 
     # release_closure: freeCodesDefinition(def, false) on the closure's copy: its supervisor is the shared virgin one afterwards;
@@ -288,7 +291,7 @@ end
 @testset "the slots of the stream, thread, message_queue, trie and zipper blobs, and the load slots" begin
     gd, ld = _bh_engine()
     fd() = LK.Sopen_string(UInt8[], 0, "r")
-    name(a) = String(copy(LK.atomValue(gd.atoms, a).name))
+    name(a) = (at=LK.atomValue(gd.atoms, a); String(at.name[1:(at.length)]))   # without the NUL padding
 
     # every load slot gives a text atom (the C's atom_t)
     for (b, text) in (

@@ -36,7 +36,9 @@
 # NOT PORTED (read at the pin 18168e62, LEFTROWS14c): `print_key` and `print_keys` are inside `#if 0 /* debugging help */` (:2124-2149:
 # nothing is compiled upstream); `release_chunk_keys`, `freeZombieTrieChunks` are the atom-GC half of the chunk life (above);
 # `grow_codes`, `start_trie_code` and `clean_trie_compile_state` are the buffer half of the two-pass compile (see `trie_compile_state`:
-# one pass into growing vectors, so there is no code buffer to grow, start or free).
+# one pass into growing vectors, so there is no code buffer to grow, start or free);
+# `move_buffer` (:4048) moves the three `TmpBuffer`s of a `trie_gen_state` to the heap copy made at the first retry: here the state is
+# a record of `ld.trie_gens` from the first call (`alloc_foreign_state!`, `trie_gen_raw`) and its buffers are Vectors, so nothing moves.
 # Refused by name: O_PLMT regions (owner TH1). TAB1 batch 3 ported `trie_discard_nodes` (tabling calls it on every completed table) and with it
 # `trie_restore_nodes` (`get_trie_nodes` restores a discarded trie by running its clause). The compiled clause is TR4's
 # (`compile_trie`, `trie_discard_clause`, the database an argument of every function that can discard it).
@@ -232,7 +234,7 @@ function trie_discard_clause(gd::PL_global_data{T}, tr::trie{T})::Nothing where 
         if gd.halt_cleaning == CLN_NORMAL                       # otherwise reclaims clause
             if cref !== nothing                                 # ClauseRef cref = clause_clref(dbref)
                 cl = cref.clause::Clause{T}                     # cref->value.clause
-                set_trie_clause_general_undefined(cl)           # TBD: only if undefined
+                set_trie_clause_general_undefined(gd, cl)           # TBD: only if undefined
                 retractClauseDefinition!(gd, cl.predicate::Definition{T}, cl, false)
             end
         end
@@ -243,15 +245,15 @@ end
 # PORT: pl-trie.c trie_clause_refers_to_nodes
 # (pl-trie.c:352-368 at the pin.)
 "Whether the clause of `tr` refers to its nodes: a `T_DELAY` with a node operand (pl-trie.c)."
-function trie_clause_refers_to_nodes(tr::trie{T})::Bool where {T}
+function trie_clause_refers_to_nodes(gd::PL_global_data{T}, tr::trie{T})::Bool where {T}
     cref = tr.clause_cref                                       # ClauseRef cref = clause_clref(trie->clause)
     if cref !== nothing
         cl = cref.clause::Clause{T}
         PC = Code(cl, 1)
         ep = length(cl.codes)
         while PC.pc <= ep
-            decode(PC) == T_DELAY && cl.codes[PC.pc + 1] != code(0) && return true   # PC[1]
-            PC = stepPC(PC)
+            fetchop(gd, PC) == T_DELAY && cl.codes[PC.pc + 1] != code(0) && return true   # PC[1]
+            PC = stepPC(gd, PC)
         end
     end
     return false
@@ -262,7 +264,7 @@ end
 "Discard the nodes of a compiled trie, whose clause holds all its keys (pl-trie.c)."
 function trie_discard_nodes(gd::PL_global_data{T}, tr::trie{T})::Nothing where {T}
     tr.flags &= ~TRIE_DISCARDABLE
-    trie_clause_refers_to_nodes(tr) && return nothing
+    trie_clause_refers_to_nodes(gd, tr) && return nothing
     trie_clear_nodes(gd, tr)
     tr.flags |= TRIE_DISCARDED
     return nothing
@@ -1813,13 +1815,16 @@ end
 
 # PORT: pl-trie.c trie_symbol
 # DIVERGES: the database is an argument; the trie gets its number in `gd.tries` with its first symbol; the result is the atom
-# WORD (`unify_trie` makes the blob term of it).
+# WORD (`unify_trie` makes the blob term of it). The blob term is recorded in `gd.atom_symbols` with the first symbol: the
+# callers put the raw word in term slots, the global stack and node values, and `_atom_value` reads it back from the record
+# (the payload of a trie blob holds zero bytes, so it cannot be made from the atom's text).
 "The atom (handle) of `tr`, created on first use (pl-trie.c)."
 function trie_symbol(gd::PL_global_data{T}, tr::trie{T})::word where {T}
     tr.symbol != 0 && return tr.symbol
     bytes = _trie_bytes(trie_serial!(gd, tr))   # a table's trie is registered without a symbol first (TB1)
     w, _ = lookupBlob(gd.atoms, bytes, length(bytes), trie_blob)
     tr.symbol = w
+    _blob_term!(gd.atoms, gd.atom_symbols, T, w)        # once per trie: every holder of the word can read it as a term
     return w
 end
 
@@ -4023,12 +4028,14 @@ end
 
 # PORT: pl-trie.c set_trie_clause_general_undefined
 "Clear the node operand of every T_DELAY of the trie clause `cl` (pl-trie.c `set_trie_clause_general_undefined`)."
-function set_trie_clause_general_undefined(cl::Clause{T})::Nothing where {T}
+function set_trie_clause_general_undefined(
+    gd::PL_global_data{T}, cl::Clause{T}
+)::Nothing where {T}
     PC = Code(cl, 1)
     ep = length(cl.codes)
     while PC.pc <= ep
-        decode(PC) == T_DELAY && (cl.codes[PC.pc + 1] = code(0))   # PC[1] = ptr2code(NULL)
-        PC = stepPC(PC)
+        fetchop(gd, PC) == T_DELAY && (cl.codes[PC.pc + 1] = code(0))   # PC[1] = ptr2code(NULL)
+        PC = stepPC(gd, PC)
     end
     return nothing
 end

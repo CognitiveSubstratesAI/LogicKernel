@@ -99,7 +99,7 @@ function _formal(ld)::Union{Nothing, Vector{String}}
 end
 
 _pending(ld, sig) = LK.pendingGcSignal(ld, sig)
-_alerted(ld) = (ld.alerted & LK.ALERT_SIGNAL) != 0
+_alerted(ld) = ((@atomic ld.alerted) & LK.ALERT_SIGNAL) != 0
 
 @testset "THR-A19 r01: CpuCount and cgc_stats (pl-os.c:381-390, pl-incl.h:1585-1590)" begin
     n = LK.CpuCount()

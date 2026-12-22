@@ -45,3 +45,5 @@ MUTANTS = [
          file=S, targets=T_TIMEOUT,
          old="        filter.timeout = parent.timeout\n", new=""),
 ]
+# the baseline runs every file a mutant names (the target rule of tools/mutate_ci.py)
+TARGETS = list(dict.fromkeys([_f for _m in MUTANTS for _f in _m.get("targets", [])]))

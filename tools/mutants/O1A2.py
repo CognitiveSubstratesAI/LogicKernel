@@ -553,7 +553,7 @@ end
     m("O1A-J3 the double path gives ~E a lowercase exponent for finite numbers (KILL f34)",
       r'''expch = UInt8(upper ? 'E' : 'e')''', r'''expch = UInt8('e')'''),
     m("O1A-J4 the double path's ~g keeps trailing zeros of the exponent form (KILL f32)",
-      r'''        occursin('.', mant) && (mant = String(rstrip(rstrip(mant, '0'), '.')))
+      r'''        !alt && occursin('.', mant) && (mant = String(rstrip(rstrip(mant, '0'), '.')))
 ''', r'''        nothing
 '''),
     m("O1A-J5 the double path's ~g switches to the exponent form from exponent -5 down only (KILL f32)",

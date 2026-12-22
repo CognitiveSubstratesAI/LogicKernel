@@ -56,7 +56,8 @@ function _bl_ask(db::_RDB, name::String, args::_R...)
         LK.putSlotValue!(ld, refs + i, args[i], pvm)
     end
     qid = LK.PL_open_query(
-        gd, ld, nothing, LK.PL_Q_NORMAL | LK.PL_Q_EXT_STATUS, _rproc(db, goal), refs
+        gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS, _rproc(db, goal),
+        refs
     )
     rc = LK.PL_next_solution(gd, ld, qid)
     out = if rc == LK.PL_S_TRUE || rc == LK.PL_S_LAST

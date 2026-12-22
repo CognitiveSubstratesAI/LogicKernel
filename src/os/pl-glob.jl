@@ -273,13 +273,13 @@ function wildcard_match(
         case_sensitive = vals[1] !== false
     end
     case_sensitive || (mflags |= M_IGNCASE)
-    ptxt = PL_get_text(ld, pattern, CVT_ALL | CVT_EXCEPTION)
-    ptxt === nothing && return false
-    stxt = PL_get_text(ld, string, CVT_ALL | CVT_EXCEPTION)
-    stxt === nothing && return false
-    buf = compilePattern(ld, _glob_codes(text_string(ptxt)), mflags)
+    p = PL_get_chars(ld, pattern, UInt32(CVT_ALL | REP_UTF8 | CVT_EXCEPTION))
+    p === nothing && return false
+    s = PL_get_chars(ld, string, UInt32(CVT_ALL | REP_UTF8 | CVT_EXCEPTION))
+    s === nothing && return false
+    buf = compilePattern(ld, _glob_codes(String(p)), mflags)
     buf === nothing && return false
-    return matchPattern(_glob_codes(text_string(stxt)), buf, mflags)
+    return matchPattern(_glob_codes(String(s)), buf, mflags)
 end
 
 # PORT: pl-glob.c wildcard_match as pl_wildcard_match2_va
@@ -325,10 +325,23 @@ function un_escape(b::Vector{UInt8}, from::Int, to::Int)::String
     return String(out)
 end
 
+# ORIGINAL (S13ENC2): the conversion upstream writes out where a UTF-8 name goes to the system (`PL_canonicalise_text`,
+# then `PL_mb_text(&txt, REP_FN)`), answering the converted bytes as a `String`.
+"The UTF-8 name `name` in the encoding `REP_FN` names, or `nothing` if the locale cannot hold it."
+function _fn_string(name::String)::Union{Nothing, String}
+    txt = PL_chars_t(Vector{UInt8}(codeunits(name)), ncodeunits(name), ENC_UTF8, false)
+    (PL_canonicalise_text(txt) == 1 && PL_mb_text(txt, UInt32(REP_FN))) || return nothing
+    return String(copy(txt.text))
+end
+
 # PORT: pl-glob.c utf8_exists_file
-# DIVERGES: the names are UTF-8 `String`s, which is `REP_FN` in a UTF-8 locale: no conversion.
-"Does the file `name` exist (pl-glob.c)."
-utf8_exists_file(name::String)::Bool = AccessFile(name, ACCESS_EXIST)
+# DIVERGES: the converted name is a `String` holding the bytes. No `PL_STRINGS_MARK`/`RELEASE` and `PL_free_text` (Julia's
+# GC owns the bytes); the Unix branch only.
+"Does the file `name`, a UTF-8 name, exist (pl-glob.c)."
+function utf8_exists_file(name::String)::Bool
+    fn = _fn_string(name)
+    return fn !== nothing && AccessFile(fn, ACCESS_EXIST)
+end
 
 # PORT: pl-glob.c glob_info
 # DIVERGES: the `files` buffer (indices into `strings`) and the `strings` buffer are ONE vector of `String`s, so
@@ -343,16 +356,12 @@ mutable struct glob_info
 end
 
 # PORT: pl-glob.c mb_add_path
-# DIVERGES: `path` is a `String` whose bytes are in the locale's multibyte encoding (`ENC_ANSI` upstream). The locale is
-# UTF-8, so the text is built as an `ENC_UTF8` `PL_chars_t` (`PL_canonicalise_text` has no code yet for `ENC_ANSI`),
-# after an `isvalid` check in the place of the `mbrtowc` conversion of upstream's `ENC_ANSI` case. A name that does not
-# pass it, or does not convert, is dropped here. `PL_STRINGS_MARK`/`RELEASE` and `PL_free_text` need no code here
-# (Julia's GC owns the bytes). On Windows upstream calls `utf8_add_path` (its `readdir` emits UTF-8): this is the
-# `#ifndef __WINDOWS__` branch only.
+# DIVERGES: `path` is a `String` holding the bytes of the name; the converted text is added as a UTF-8 `String`. A name the
+# locale cannot convert is dropped. `PL_STRINGS_MARK`/`RELEASE` and `PL_free_text` need no code here (Julia's GC owns the
+# bytes). On Windows upstream calls `utf8_add_path` (its `readdir` emits UTF-8): this is the `#ifndef __WINDOWS__` branch only.
 "Add the name `path`, a readdir name in the locale's multibyte encoding, to the names of `info`, as UTF-8 (pl-glob.c)."
 function mb_add_path(path::String, info::glob_info)::Nothing
-    isvalid(path) || return nothing                             # not valid in the locale: dropped
-    txt = PL_chars_t(Vector{UInt8}(codeunits(path)), ncodeunits(path), ENC_UTF8, false)
+    txt = PL_chars_t(Vector{UInt8}(codeunits(path)), ncodeunits(path), ENC_ANSI, false)
     PL_canonicalise_text(txt) == 1 || return nothing            # txt.encoding = ENC_ANSI
     PL_mb_text(txt, REP_UTF8) || return nothing
     utf8_add_path(String(copy(txt.text)), info)                 # addMultipleBuffer(strings), addBuffer(files), end++
@@ -387,11 +396,13 @@ end
 # PORT: pl-glob.c utf8_opendir
 # DIVERGES: `opendir` and the `readdir` loop are one call: returns the names of the directory `name`, `.` and `..`
 # first (libuv leaves them out; the result of `expand` is sorted after, so only the set matters), or `nothing`
-# when it cannot be opened; the names are UTF-8, which is `REP_FN` in a UTF-8 locale: no conversion.
-"The entries of the directory `name`, or `nothing` if it cannot be opened (pl-glob.c)."
+# when it cannot be opened; `name` is UTF-8 and is converted to `REP_FN` for the call, the Unix branch only.
+"The entries of the directory `name`, a UTF-8 name, or `nothing` if it cannot be opened (pl-glob.c)."
 function utf8_opendir(name::String)::Union{Nothing, Vector{String}}
+    fn = _fn_string(name)
+    fn === nothing && return nothing
     try
-        return vcat([".", ".."], readdir(name; sort=false))
+        return vcat([".", ".."], readdir(fn; sort=false))
     catch e
         e isa Base.IOError || rethrow()
         return nothing
@@ -538,9 +549,9 @@ end
 function pl_expand_file_name2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    txt = PL_get_text(ld, PL__t0, CVT_ALL | CVT_EXCEPTION)
-    txt === nothing && return FFALSE
-    s = text_string(txt)
+    bytes = PL_get_chars(ld, PL__t0, UInt32(CVT_ALL | REP_UTF8 | CVT_EXCEPTION))
+    bytes === nothing && return FFALSE
+    s = String(copy(bytes))
     if ncodeunits(s) > PATH_MAX - 1
         PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :max_path_length))
         return FFALSE
@@ -553,7 +564,8 @@ function pl_expand_file_name2_va(
     head = PL_new_term_ref(ld)
     for e in sort_expand(ld, found)
         PL_unify_list(ld, l, head, l) || return FFALSE
-        _unify_atom_chars(ld, head, e) || return FFALSE
+        PL_unify_chars(ld, head, PL_ATOM | Int(REP_UTF8), -1, codeunits(e)) ||
+            return FFALSE
     end
     return PL_unify_nil(ld, l) ? FTRUE : FFALSE
 end

@@ -101,8 +101,9 @@ SPEC=(
     'printCra''shContext_running'
     '"Recursive cra''sh; omitting cra''sh report\\n\"'
     '-toplevel goal   (Prolog) abo''rt toplevel goal'
+    '"cra''sh"'
 )
-SPEC_N=48
+SPEC_N=49
 if [ "${#D0164_ALLOW[@]}" = "${#SPEC[@]}" ] && [ "${#SPEC[@]}" = "$SPEC_N" ] && [ "${D0164_ALLOW[*]}" = "${SPEC[*]}" ]; then
     ok "the allowlist is the reviewed list of D-0650 item 1 and its later rulings ($SPEC_N tokens, in order)"
 else bad "the allowlist differs from the reviewed list" "has ${#D0164_ALLOW[@]}: ${D0164_ALLOW[*]}"; fi
@@ -472,6 +473,16 @@ refused "D1620-v5: the usage line of another option" "-toplevel goal   (Prolog) 
 refused "D1620-v6: the usage line's description alone" "(Prolog) $ABO toplevel goal"
 refused "D1620-j1: the field name in joined pieces" 's = "printCra" * "shContext_running"'
 refused "D1620-j2: the usage line in joined pieces" 's = "-toplevel goal   (Prolog) ab" * "ort toplevel goal"'
+
+# --- 2026-12-22, by the rule of D-1620: the label of sigCra''shHandler's two calls (rows "LABEL-*") ---------------
+t="${SPEC[48]}"
+allowed "LABEL-t: the plain allowlisted token passes: $t" "    save_backtrace($t)"
+allowed "LABEL-u: the second call as the port has it" "    printCra""shContext(gd, ld, $t)"
+refused "LABEL-v1: the word without its quotes" "    save_backtrace($CRA)"
+refused "LABEL-v2: a longer word in the quotes" "    save_backtrace(\"${CRA}ed\")"
+refused "LABEL-v3: the word beside another one in the quotes" "    save_backtrace(\"$CRA report\")"
+refused "LABEL-v4: the listed label beside an unlisted word" "    save_backtrace($t)  # after a $CRA"
+refused "LABEL-j1: the label in joined pieces" 's = "cra" * "sh"'
 
 # d0164_added: the two exempt paths are exempt from the joined rule only, by exact path
 mkdiff() { printf 'diff --git a/%s b/%s\n--- a/%s\n+++ b/%s\n@@ -0,0 +1 @@\n' "$1" "$1" "$1" "$1"; shift; printf '+%s\n' "$@"; }

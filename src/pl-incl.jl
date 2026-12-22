@@ -933,6 +933,7 @@ struct PL_code_data
     undef::Vector{code}         # S_UNDEF
     dynamic::Vector{code}       # S_DYNAMIC
     incr_dynamic::Vector{code}  # S_INCR_DYNAMIC (TAB1 TB6)
+    thread_local::Vector{code}  # S_THREAD_LOCAL (S13BRK2)
     multifile::Vector{code}     # S_MULTIFILE
     staticp::Vector{code}       # S_STATIC
     wrapper::Vector{code}       # S_WRAP: the supervisor of a closure's copy of a wrapped predicate (TAB1-min)
@@ -1223,14 +1224,9 @@ end
 # DEFINITION's own `lingering` list is another member, ported since STRUCT-C (see `definition`).
 # Still without code: `mutex`
 # (no module lock), `hook` (`O_PROLOG_HOOK`). `code_size` and
-# `code_limit` are not maintained (assert and retract are the hot path, bench H1). Only
-# `'\$vm_assert'/3` (pl_vm_assert3_va) checks `code_limit` and adds the clause's size to
-# `code_size`, counted in code positions where upstream counts bytes. `compileClause`,
-# a new procedure, lingering, retract, the clause garbage collector and local
-# definitions neither check, add nor subtract, so `code_size` is no module's size:
-# `'\$module_property'/2` computes `module_code_size` (src/pl-modul.jl) instead. `code_limit`
-# stays 0 (`set_module(program_space(N))` refuses N > 0: D-0149 MQ3), so that check never
-# fails. Named `module_t` (SWI-Prolog.h's own name for a module): `module` is a Julia keyword
+# `code_limit` are in bytes, as upstream: procedures, definitions and clauses are added and subtracted at upstream's sites
+# (a clause loaded from a QLF state is not added, as upstream). THREAD: plain adds where upstream's are atomic.
+# Named `module_t` (SWI-Prolog.h's own name for a module): `module` is a Julia keyword
 # and `Module` Core's.
 "A module (pl-incl.h `struct module`): its name, class, file, procedures, exports, supers and flags."
 mutable struct module_t{T}
@@ -2255,7 +2251,6 @@ const WAKEUP_STATE_SKIP_EXCEPTION = UInt32(0x4)
 const WAKEUP_KEEP_URGENT_EXCEPTION = UInt32(0x8)
 
 # PORT: pl-incl.h ALERT_SIGNAL
-# DIVERGES: the pending signals are the collector's two virtual ones (`ld.gc.sig_pending`, src/pl-gc.jl; G1-C, dispatcher decision 1).
 "Alert bit: a signal is pending (pl-incl.h `ALERT_SIGNAL`)."
 const ALERT_SIGNAL = Int32(0x001)
 
@@ -2264,11 +2259,15 @@ const ALERT_SIGNAL = Int32(0x001)
 const ALERT_PROFILE = Int32(0x004)
 
 # PORT: pl-incl.h ALERT_WAKEUP
-# no code yet: the other `ALERT_*` bits (the debugger, buffered output, exit requests, coverage, …) — nothing here
+# no code yet: the other `ALERT_*` bits (exit requests, …) — nothing here
 # sets them; `LD->alerted` carries the signal and the wakeup bits (G1-C), since TX1e the undo bit, since P3 the two limit bits and
 # since VMID1 the profile bit.
 "Alert bit: the wakeup list is not empty (pl-incl.h `ALERT_WAKEUP`)."
 const ALERT_WAKEUP = Int32(0x040)
+
+# PORT: pl-incl.h ALERT_BUFFER
+"Alert bit: foreign string buffers are on the stack (pl-incl.h `ALERT_BUFFER`)."
+const ALERT_BUFFER = Int32(0x100)
 
 # PORT: pl-incl.h ALERT_UNDO
 "Alert bit: undo goals are scheduled (pl-incl.h `ALERT_UNDO`)."
@@ -2487,8 +2486,8 @@ foreign_state_pool{S}() where {S} = foreign_state_pool{S}(S[], Int[], 0)
 # (`next_environment` is a local-stack top, as upstream's: `I_DEPART` stores `lTop` there; 0 = NULL),
 # `exception` a term reference, `foreign_frame` a foreign-frame handle. `aSave` is the argument
 # stack's height. `registers.pc`
-# is a `Code`. `yield.term` is `yield_term`, a term reference (0 = none; an engine's I_YIELD sets it,
-# TH1; the foreign-yield sentinels `YIELD_TERM_FOREIGN` and `YIELD_TERM_DEBUG` are constants of src/pl-wam.jl) and
+# is a `Code`. `yield.term` is `yield_term`, a term reference (0 = none; an engine's I_YIELD sets it
+# (S13YLD); the foreign-yield sentinels `YIELD_TERM_FOREIGN` and `YIELD_TERM_DEBUG` are constants of src/pl-wam.jl) and
 # `yield.wstate` is `yield_wstate` (SMALLGAP5, the debugger's yield). Not kept, but counted in `SIZEOF_QUERYFRAME`: the depth limit
 # (`O_LIMIT_DEPTH`; no depth limit), `qid` (the query is identified by its position,
 # decision 1).
@@ -4151,7 +4150,7 @@ const GC_STAT_WINDOW_SIZE = 3
 const SIG_PROLOG_OFFSET = 32
 
 # PORT: pl-incl.h SIG_GC
-# DIVERGES: the kernel's signals are the collector's virtual ones: the number names a bit of `ld_gc.sig_pending`
+# DIVERGES: the number names a bit of `ld_gc.sig_pending`
 # (`raiseSignal`, `pendingGcSignal`, src/pl-gc.jl), served by `handleSignals` (src/pl-setup.jl; G1-C). `VSIG_GC` is 1 (the enum order is ATOM_GC, GC, THREAD_SIGNAL, CLAUSE_GC, then the unwind and halt signals, TUNE_GC).
 "The virtual signal asking the run loop to collect (`SIG_PROLOG_OFFSET + VSIG_GC`, pl-incl.h)."
 const SIG_GC = SIG_PROLOG_OFFSET + 1
@@ -4354,8 +4353,8 @@ end
 # `has_tid`, `is_engine`, `stack_limit`, `status`, `thread_data`, `class`, `alias`. (1) `alias` is kept on the record: upstream keeps it on the
 # `thread_handle` blob (`th->alias`), which the thread table of this port does not make yet; `class` is a Symbol (upstream: an
 # atom). (2) `thread_data` is the thread's local data (`AbstractLocalData`, defined before this file) or `nothing`: the record of the
-# main thread is part of the database and is copied with it, so it holds no local data (`ld.thread_info` names the record, the
-# local data is an argument everywhere). (3) Left to later steps, with the rows that read them: `c_stack*`,
+# main thread is made with the database, before an engine exists, and `_set_main_engine!` (src/pl-thread.jl) enters the engine; a
+# copy of the database holds none (`Base.deepcopy_internal`, src/gd_template.jl). (3) Left to later steps, with the rows that read them: `c_stack*`,
 # `table_space`, `cancel`, `module`, `goal`, `next_free` (the free list of local data is `thread_state.ld_free_list`, THR-A17).
 # Since THR-A17: the members of the lock-free `access` block that the `*_in_use` functions of pl-thread.c read: `access_kvs`,
 # `access_atom_table`, `access_atom_bucket`, `access_predicate`, `access_functor_table` (`access.ldata` is `thread_data`, THR-A15).

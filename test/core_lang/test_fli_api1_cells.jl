@@ -186,8 +186,20 @@ end
     @test LK.PL_put_atom(ld, t, a) && lk_name(LK.PL_get_atom(ld, t)) === :hello
 end
 
+# f() with the C library's LC_CTYPE set to `loc`, restored after.
+function _fa_with_ctype(f, loc::String)
+    old, _ = LK._libc_setlocale(LK.LC_CTYPE, nothing)
+    try
+        LK.ansi_locale_init()                               # before the row's locale: the first use sets it from the environment
+        LK._libc_setlocale(LK.LC_CTYPE, loc)
+        f()
+    finally
+        old === nothing || LK._libc_setlocale(LK.LC_CTYPE, old)
+    end
+end
+
 # LK-ONLY (pl-fli.c:703-722): PL_new_atom_mbchars reads len bytes (len -1: strlen) as UTF-8 with REP_UTF8, else as ISO
-# Latin-1 (:712-713); REP_MB would be ENC_ANSI, unwritten (refused by name). textToAtom canonicalises, so the UTF-8
+# Latin-1 (:712-713); REP_MB is ENC_ANSI, the process locale's multibyte (an illegal sequence or a NUL: 0, no error). textToAtom canonicalises, so the UTF-8
 # text of U+00E9 is the atom of the byte 0xe9, and a text with a code point past 0xff is a wide atom.
 # A NUL in the text is the kernel's refusal (a symbol cannot hold it), raised before the atom is made.
 @testset "LK-ONLY: PL_new_atom_mbchars (pl-fli.c:703)" begin
@@ -203,13 +215,21 @@ end
     @test lk_name(LK.PL_new_atom_mbchars(ld, u8, 2, Vector{UInt8}("abc"))) === :ab        # len bytes
     @test lk_name(LK.PL_new_atom_mbchars(ld, u8, -1, UInt8[0x61, 0x62, 0x00, 0x63])) === :ab    # len == (size_t)-1: strlen
     @test lk_name(LK.PL_new_atom_mbchars(ld, 0, 0, UInt8[])) === Symbol("")
-    @test_throws LK.AtomNotRepresentableError LK.PL_new_atom_mbchars(
-        ld, u8, 3, UInt8[0x61, 0x00, 0x62]
-    )
-    @test_throws LK.AtomNotRepresentableError LK.PL_new_atom_mbchars(ld, 0, 1, UInt8[0])
-    @test_throws LK.NotPortedError LK.PL_new_atom_mbchars(
-        ld, Int(LK.REP_MB), 1, UInt8[0x61]
-    )
+    @test sym_text(LK.PL_new_atom_mbchars(ld, u8, 3, UInt8[0x61, 0x00, 0x62])) == "a\0b"   # NUL-ATOM-1
+    @test sym_text(LK.PL_new_atom_mbchars(ld, 0, 1, UInt8[0])) == "\0"
+    _fa_with_ctype("C.utf8") do
+        @test lk_name(LK.PL_new_atom_mbchars(ld, Int(LK.REP_MB), 2, UInt8[0xc3, 0xa9])) ===
+            Symbol("é")
+        @test LK.PL_new_atom_mbchars(ld, Int(LK.REP_MB), 1, UInt8[0xc3]) === nothing   # ends inside a sequence
+        @test LK.PL_new_atom_mbchars(ld, Int(LK.REP_MB), 3, UInt8[0x61, 0x00, 0x62]) ===
+            nothing
+        a = LK.PL_chars_t(UInt8[0xc3, 0xa9], 2, LK.ENC_ANSI, false)          # é fits Latin-1: not a wide text
+        @test LK.PL_canonicalise_text(a) == 1
+        @test a.encoding === LK.ENC_ISO_LATIN_1 && a.text == UInt8[0xe9] && a.length == 1
+        r = LK.PL_chars_t(UInt8[0xc3, 0xa9], 2, LK.ENC_ANSI, true)           # PL_text_recode of an ENC_ANSI source
+        @test LK.PL_text_recode(ld, r, LK.ENC_UTF8)
+        @test r.encoding === LK.ENC_UTF8 && r.text == UInt8[0xc3, 0xa9]
+    end
     # REP_UTF8 wins where both are asked (:712)
     @test lk_name(LK.PL_new_atom_mbchars(ld, u8 | Int(LK.REP_MB), 2, UInt8[0xc3, 0xa9])) ===
         Symbol("é")
@@ -281,7 +301,8 @@ end
 
 # LK-ONLY (pl-fli.c:2075-2102): PL_atom_mbchars recodes the atom's text (REP_UTF8) and answers the bytes and their count;
 # for an atom that is no text it is false, with type_error(atom, A) raised where CVT_EXCEPTION is set (:2081-2086).
-# A target other than REP_UTF8 is refused by name (PL_mb_text: REP_MB and Latin-1 targets are unwritten).
+# A target without REP_UTF8 or REP_MB is ISO Latin-1 (PL_demote_text); REP_MB is the locale's multibyte; a character the
+# target cannot hold is false, with representation_error(encoding) where CVT_EXCEPTION is set.
 @testset "LK-ONLY: PL_atom_mbchars (pl-fli.c:2075)" begin
     ld, t = _fa_engine(_R[_rv(1)])
     u8 = LK.REP_UTF8
@@ -291,7 +312,19 @@ end
     @test LK.PL_atom_mbchars(ld, _rs(""), u8) == (0, UInt8[])
     @test LK.PL_atom_mbchars(ld, _rnil(), u8) === nothing
     @test ld.exception_term == 0                                             # no CVT_EXCEPTION: no exception
-    @test_throws LK.NotPortedError LK.PL_atom_mbchars(ld, _rs("abc"), UInt32(0))
+    @test LK.PL_atom_mbchars(ld, _rs("abc"), UInt32(0)) == (3, Vector{UInt8}("abc"))
+    @test LK.PL_atom_mbchars(ld, _rs("é"), UInt32(0)) == (1, UInt8[0xe9])    # the Latin-1 byte
+    @test LK.PL_atom_mbchars(ld, _rs("€"), UInt32(0)) === nothing
+    _fa_with_ctype("C.utf8") do
+        @test LK.PL_atom_mbchars(ld, _rs("é"), LK.REP_MB) == (2, UInt8[0xc3, 0xa9])
+    end
+    _fa_with_ctype("C") do
+        ld3, _ = _fa_engine(_R[_rv(1)])
+        @test LK.PL_atom_mbchars(ld3, _rs("é"), LK.REP_MB) === nothing
+        @test ld3.exception_term == 0                                        # no CVT_EXCEPTION: no exception
+        @test LK.PL_atom_mbchars(ld3, _rs("é"), LK.REP_MB | LK.CVT_EXCEPTION) === nothing
+        @test ld3.exception_term != 0                                        # representation_error(encoding)
+    end
     ld2, _ = _fa_engine(_R[_rv(1)])
     @test LK.PL_atom_mbchars(ld2, _rnil(), u8 | LK.CVT_EXCEPTION) === nothing
     @test ld2.exception_term != 0                                            # type_error(atom, [])
@@ -426,7 +459,7 @@ _fa_chars(ld, t) = _fa_list(ld, t, (ld, h) -> lk_name(LK.PL_get_atom(ld, h)))
 _fa_atom(ld, t) = lk_name(LK.PL_get_atom(ld, t))
 
 # LK-ONLY (pl-fli.c:3063-3088): PL_put_atom_chars puts the atom of the bytes before the first 0 (ISO Latin-1); PL_put_atom_nchars
-# the atom of `len` bytes. DIVERGES (forced): -1 is strlen; a 0 byte inside the text raises AtomNotRepresentableError.
+# the atom of `len` bytes: -1 is strlen; a 0 byte inside `len` is a character of the atom.
 @testset "LK-ONLY: PL_put_atom_chars and PL_put_atom_nchars (pl-fli.c:3063, :3076)" begin
     ld, t = _fa_engine(_R[_rv(1), _rv(2), _rv(3), _rv(4), _rv(5)])
     @test LK.PL_put_atom_chars(ld, t, _fa_b("abc"))
@@ -443,9 +476,8 @@ _fa_atom(ld, t) = lk_name(LK.PL_get_atom(ld, t))
     @test _fa_atom(ld, t) === :ab
     @test LK.PL_put_atom_nchars(ld, t, 3, _fa_b("€")) &&
         _fa_atom(ld, t) === Symbol("â\u0082¬")
-    @test_throws LK.AtomNotRepresentableError LK.PL_put_atom_nchars(
-        ld, t, 3, UInt8[0x61, 0x00, 0x63]
-    )
+    @test LK.PL_put_atom_nchars(ld, t, 3, UInt8[0x61, 0x00, 0x63]) &&
+        _fa_atom(ld, t) === LK._sym_of_text("a\0c")
 end
 
 # LK-ONLY (pl-fli.c:3092-3118): PL_put_string_chars puts the string of the bytes before the first 0, PL_put_string_nchars
@@ -469,7 +501,7 @@ end
 end
 
 # LK-ONLY (pl-fli.c:3122-3161): PL_put_chars puts the text as the type in the flags says (PL_ATOM, PL_STRING, PL_CODE_LIST,
-# PL_CHAR_LIST) read in the representation they say (ISO Latin-1, REP_UTF8); -1 is strlen (:3129); REP_MB is refused by name.
+# PL_CHAR_LIST) read in the representation they say (ISO Latin-1, REP_UTF8, REP_MB); -1 is strlen (:3129).
 @testset "LK-ONLY: PL_put_chars (pl-fli.c:3122)" begin
     ld, t = _fa_engine(_R[_rv(1), _rv(2), _rv(3), _rv(4)])
     euro = _fa_b("€")                                                             # e2 82 ac
@@ -496,9 +528,12 @@ end
     @test _fa_atom(ld, t) === :ab
     @test LK.PL_put_chars(ld, t, LK.PL_STRING, -1, UInt8[0x61, 0x62, 0x00, 0x63])
     @test _fa_text(ld, t) == "ab"
-    @test_throws LK.NotPortedError LK.PL_put_chars(
-        ld, t, Int(LK.PL_ATOM | LK.REP_MB), 3, _fa_b("abc")
-    )
+    @test LK.PL_put_chars(ld, t, Int(LK.PL_ATOM | LK.REP_MB), 3, _fa_b("abc"))
+    @test _fa_atom(ld, t) === :abc
+    _fa_with_ctype("C.utf8") do
+        @test LK.PL_put_chars(ld, t, Int(LK.PL_ATOM | LK.REP_MB), 2, UInt8[0xc3, 0xa9])
+        @test _fa_atom(ld, t) === Symbol("é")
+    end
     @test _fa_msg(() -> LK.PL_put_chars(ld, t, 0, 3, _fa_b("abc"))) ==
         "PL_put_chars: unknown type 0"
 end
@@ -751,7 +786,7 @@ end
 
 # LK-ONLY (pl-fli.c:2184-2209): PL_get_nchars reads the text the CVT_* flags allow (PL_get_text), recoded as REP_UTF8 asks
 # (PL_mb_text), as their count and bytes (the kept body answers (length, bytes)); PL_get_chars the bytes. A flag that does not allow the term's type gives
-# nothing; CVT_EXCEPTION raises. REP_ISO_LATIN_1 and REP_MB targets are refused by name (PL_mb_text's).
+# nothing; CVT_EXCEPTION raises. No REP_UTF8 and no REP_MB is the ISO Latin-1 target.
 @testset "LK-ONLY: PL_get_nchars and PL_get_chars (pl-fli.c:2184, :2207)" begin
     ld, t = _fa_engine(_R[_rv(1), _rs("€"), _rv(3), _rv(4), _rv(5), _fa_k(42)])
     u8 = LK.CVT_ATOM | LK.CVT_STRING | LK.CVT_LIST | LK.REP_UTF8
@@ -771,8 +806,12 @@ end
     @test LK.PL_get_nchars(ld, t + 5, LK.CVT_INTEGER | LK.REP_UTF8) == (2, _fa_b("42"))
     @test LK.PL_get_nchars(ld, t + 5, u8) === nothing
     @test ld.exception_term == 0
-    @test_throws LK.NotPortedError LK.PL_get_nchars(ld, t, LK.CVT_ATOM)           # REP_ISO_LATIN_1: PL_mb_text refuses
-    @test_throws LK.NotPortedError LK.PL_get_chars(ld, t, LK.CVT_ATOM | LK.REP_MB)
+    @test LK.PL_get_nchars(ld, t, LK.CVT_ATOM) == (3, _fa_b("abc"))               # REP_ISO_LATIN_1
+    @test LK.PL_get_nchars(ld, t + 2, LK.CVT_ATOM) == (1, UInt8[0xe9])
+    @test LK.PL_get_chars(ld, t, LK.CVT_ATOM | LK.REP_MB) == _fa_b("abc")
+    _fa_with_ctype("C.utf8") do
+        @test LK.PL_get_chars(ld, t + 2, LK.CVT_ATOM | LK.REP_MB) == UInt8[0xc3, 0xa9]
+    end
     r, e = _fa_err(
         _fa_k(7),
         (ld, t) -> LK.PL_get_nchars(ld, t, LK.CVT_ATOM | LK.CVT_EXCEPTION | LK.REP_UTF8)
@@ -975,12 +1014,12 @@ end
     @test LK.get_value_text(ld, t + 3, LK.CVT_ATOM | LK.CVT_STRING | LK.CVT_INTEGER, u8) ===
         nothing   # a compound
     @test LK.get_value_text(ld, t + 4, LK.CVT_ATOM, u8) == (UInt8[0xc3, 0xa9], 2)
-    @test_throws LK.NotPortedError LK.get_value_text(ld, t, LK.CVT_ATOM, UInt32(0))   # PL_mb_text: only REP_UTF8
+    @test LK.get_value_text(ld, t + 4, LK.CVT_ATOM, UInt32(0)) == (UInt8[0xe9], 1)   # no REP_*: Latin-1
 end
 
 # LK-ONLY (pl-fli.c:2213-2236): PL_get_text_as_atom is the atom itself for an atom (whatever the flags), else the atom of the
 # text the flags allow — one text, one atom, a wide one above 0xff — and nothing for a variable, a compound or a type the
-# flags do not allow. DIVERGES (forced): a text with the character 0 raises AtomNotRepresentableError.
+# flags do not allow; a text with the character 0 is an atom like any other.
 @testset "LK-ONLY: PL_get_text_as_atom (pl-fli.c:2213)" begin
     ld, t = _fa_engine(
         _R[
@@ -1013,15 +1052,7 @@ end
         LK.isUCSAtom(LK.atomValue(ld.atoms, LK._atom_word!(ld, w)))
     @test lk_name(LK.PL_get_text_as_atom(ld, t + 7, LK.CVT_LIST)) === :hi    # a code list
     @test LK.PL_get_text_as_atom(ld, t + 7, LK.CVT_STRING) === nothing
-    @test_throws LK.AtomNotRepresentableError LK.PL_get_text_as_atom(
-        ld, t + 8, LK.CVT_STRING
-    )   # a\0b
-    ex = try
-        LK.PL_get_text_as_atom(ld, t + 8, LK.CVT_STRING)
-    catch e
-        e
-    end
-    @test ex isa LK.AtomNotRepresentableError && ex.codes == UInt32[0x61, 0x00, 0x62]
+    @test sym_text(LK.PL_get_text_as_atom(ld, t + 8, LK.CVT_STRING)) == "a\0b"   # NUL-ATOM-1
 end
 
 # ── group F (pl-fli.c): PL_get_module, _PL_get_atomic, _PL_put_atomic, put_xpce_ref_arg, PL_term_type, PL_unify_output,
@@ -1165,7 +1196,7 @@ _fa_ints(ld, t) = _fa_codes(ld, t)
 end
 
 # LK-ONLY (pl-fli.c:4065-4140): the text tags — UTF-8 atom and string, UTF-8 with a length (atom, code list, string), wide
-# characters with a length (atom, code list, string); the multibyte tags reach the refusal of PL_unify_chars (REP_MB).
+# characters with a length (atom, code list, string); the multibyte tags are PL_unify_chars with REP_MB.
 @testset "LK-ONLY: PL_unify_term, text tags (pl-fli.c:4065)" begin
     if !(isdefined(LK, :PL_unify_chars) && isdefined(LK, :PL_unify_wchars))
         # the text tags call PL_unify_chars and PL_unify_wchars, which this branch SKIPS (wip/clib-uri, wip/clib1 define
@@ -1191,9 +1222,16 @@ end
             _fa_codes(ld, t + 6) == [0x61, 0x20ac, 0x62]
         @test U(gd, ld, t + 7, LK.PL_NWSTRING, -1, w) && LK.PL_is_string(ld, t + 7) &&
             _fa_text(ld, t + 7) == "a€b"
-        @test_throws LK.NotPortedError U(gd, ld, t + 8, LK.PL_MBCHARS, _fa_b("abc"))
-        @test_throws LK.NotPortedError U(gd, ld, t + 9, LK.PL_MBCODES, _fa_b("abc"))
-        @test_throws LK.NotPortedError U(gd, ld, t + 10, LK.PL_MBSTRING, _fa_b("abc"))
+        @test U(gd, ld, t + 8, LK.PL_MBCHARS, _fa_b("abc")) &&
+            _fa_atom(ld, t + 8) === :abc
+        @test U(gd, ld, t + 9, LK.PL_MBCODES, _fa_b("abc")) &&
+            _fa_codes(ld, t + 9) == [97, 98, 99]
+        @test U(gd, ld, t + 10, LK.PL_MBSTRING, _fa_b("abc")) &&
+            LK.PL_is_string(ld, t + 10) && _fa_text(ld, t + 10) == "abc"
+        _fa_with_ctype("C") do                              # REP_MB: the bytes of é are no character of the C locale
+            v = LK.PL_new_term_ref(ld)
+            @test !U(gd, ld, v, LK.PL_MBCHARS, e) && LK.PL_is_variable(ld, v)
+        end
     end
 end
 
@@ -1392,12 +1430,9 @@ end
     @test _fa_atom(ld, t + 2) === :abc
     LK.PL_put_blob(ld, t + 3, UInt8[0xe9], 1, LK.text_atom)
     @test _fa_atom(ld, t + 3) === Symbol("é")
-    @test_throws LK.AtomNotRepresentableError LK.PL_put_blob(
-        ld, t + 4, UInt8[0x61, 0, 0x62], 3, LK.text_atom
-    )
-    @test_throws LK.AtomNotRepresentableError LK.PL_unify_blob(
-        ld, t + 4, UInt8[0x61, 0, 0x62], 3, LK.text_atom
-    )
+    @test LK.PL_put_blob(ld, t + 4, UInt8[0x61, 0, 0x62], 3, LK.text_atom) === true   # a new atom
+    @test _fa_atom(ld, t + 4) === LK._sym_of_text("a\0b")
+    @test LK.PL_unify_blob(ld, t + 4, UInt8[0x61, 0, 0x62], 3, LK.text_atom)
     LK.PL_put_blob(ld, t + 4, UInt8[0x61, 0, 0x62], 1, LK.text_atom)                 # the 0 is past `len`
     @test _fa_atom(ld, t + 4) === :a
 end
@@ -1549,14 +1584,14 @@ end
         text
     )
     @test gd.halt_exited == [134]
-    @test LK._FLI_FATAL_ACTIVE[] == 0
+    @test gd.fli_fatal_active == 0
     gd2, ld2 = _fa_db()
     gd2.halt_exit = false
-    LK._FLI_FATAL_ACTIVE[] = 1
+    gd2.fli_fatal_active = 1
     rc, text = _fa_uerr(ld2, () -> LK.PL_fatal_error(gd2, ld2, "again"))
     @test text == ""
     @test gd2.halt_exited == [134]
-    @test LK._FLI_FATAL_ACTIVE[] == 0
+    @test gd2.fli_fatal_active == 0
 end
 
 # group K (FLI-API16): SP_set_state, SP_get_state, PL_action, PL_query, PL_version_info (pl-fli.c) ──────────────────────────
@@ -1673,7 +1708,7 @@ end
     @test Q(LK.PL_QUERY_GETC) === -1
     # no arm above is the default arm: no system error was reported, the seam recorded no exit
     @test isempty(gd.halt_exited)
-    @test LK._FLI_SYS_ACTIVE[] == 0
+    @test gd.fli_sys_active == 0
 end
 
 # LK-ONLY (pl-fli.c:6093, pl-init.c:2241-2284): an unknown query is sysError("PL_query: Illegal query: %d"): "ERROR: system error: " and the
@@ -1684,12 +1719,12 @@ end
     @test _fa_uerr(ld, () -> LK.PL_query(gd, ld, 99)) ==
         (0, "\nERROR: system error: PL_query: Illegal query: 99\n")
     @test gd.halt_exited == [134]
-    @test LK._FLI_SYS_ACTIVE[] == 0
+    @test gd.fli_sys_active == 0
     gd2, ld2 = _fa_hdb()
-    LK._FLI_SYS_ACTIVE[] = 1
+    gd2.fli_sys_active = 1
     @test _fa_uerr(ld2, () -> LK.PL_query(gd2, ld2, 99)) == (0, "")
     @test gd2.halt_exited == [134]
-    @test LK._FLI_SYS_ACTIVE[] == 0
+    @test gd2.fli_sys_active == 0
 end
 
 # LK-ONLY (pl-fli.c:5935-6039, PL_ACTION_TRACE/DEBUG :5942-5947): TRACE is pl_trace(): trace and debug mode on; DEBUG is debug mode only.
@@ -1703,23 +1738,25 @@ end
 end
 
 # LK-ONLY (pl-fli.c:5948-5972): BACKTRACE while booting prints "\n[Cannot print stack while initialising]\n" to user_error and is false;
-# outside the boot the backtrace is PL_backtrace, DBG1's (NotPortedError).
+# likewise before initialisation and during a collection; otherwise it is PL_backtrace(depth, 0).
 @testset "LK-ONLY: PL_action BACKTRACE (pl-fli.c:5948)" begin
     gd, ld = _fa_hdb()
+    gd.initialised = true
+    bt() = LK.PL_action(gd, ld, LK.PL_ACTION_BACKTRACE, 5)
+    initialising = (false, "\n[Cannot print stack while initialising]\n")
     gd.bootsession = true
-    @test _fa_uerr(ld, () -> LK.PL_action(gd, ld, LK.PL_ACTION_BACKTRACE, 5)) ==
-        (false, "\n[Cannot print stack while initialising]\n")
+    @test _fa_uerr(ld, bt) == initialising
     gd.bootsession = false
-    @test_throws LK.NotPortedError LK.PL_action(gd, ld, LK.PL_ACTION_BACKTRACE, 5)
-    # the refusal names the call with the depth the caller passed (PL_backtrace(a, 0), pl-fli.c:5966)
-    ex = try
-        LK.PL_action(gd, ld, LK.PL_ACTION_BACKTRACE, 5)
-        nothing
-    catch e
-        e
-    end
-    @test ex isa LK.NotPortedError && occursin("PL_backtrace(5, 0)", ex.what)
-    @test isempty(gd.halt_exited)
+    gd.initialised = false
+    @test _fa_uerr(ld, bt) == initialising
+    gd.initialised = true
+    ld.gc.status.active = true
+    ld.gc.stats.totals.collections = 3
+    @test _fa_uerr(ld, bt) ==
+        (false, "\n[Cannot print stack while in 3-th garbage collection]\n")
+    ld.gc.status.active = false
+    # outside those, PL_backtrace(a, 0); with no Prolog frame pl-trace.c writes "No stack??"
+    @test _fa_uerr(ld, bt) == (true, "No stack??\n")
 end
 
 # LK-ONLY (pl-fli.c:5973-5975, pl-pro.c:285): BREAK is pl_break(): the answer of the nested `$query_loop` goal in `system` (a fact: true, fail: false).
@@ -1810,7 +1847,7 @@ end
         @test _fa_uerr(ld, () -> LK.PL_action(gd, ld, act)) ==
             (false, "\nERROR: system error: PL_action(): Illegal action: $act\n")
         @test gd.halt_exited == [134]
-        @test LK._FLI_SYS_ACTIVE[] == 0
+        @test gd.fli_sys_active == 0
     end
 end
 
@@ -1822,14 +1859,14 @@ end
     @test rc === false
     @test text == "\nERROR: system error: x\n"
     @test gd.halt_exited == [134]
-    @test LK._FLI_SYS_ACTIVE[] == 0
+    @test gd.fli_sys_active == 0
     gd2, ld2 = _fa_hdb()
-    LK._FLI_SYS_ACTIVE[] = 1
+    gd2.fli_sys_active = 1
     rc2, text2 = _fa_uerr(ld2, () -> LK._fli_sys_error(gd2, ld2, "x"))
     @test rc2 === false
     @test text2 == ""
     @test gd2.halt_exited == [134]
-    @test LK._FLI_SYS_ACTIVE[] == 0
+    @test gd2.fli_sys_active == 0
 end
 
 # LK-ONLY (pl-fli.c:5976-5981): HALT is PL_halt(a) and false: with the seam off the clean-up runs on this engine, the seam records the status,
@@ -2444,4 +2481,85 @@ end
     @test LK.PL_unify_pointer(ld, t + 4, 77) && LK.PL_unify_int64_ex(ld, t + 4, 77)
     @test LK.PL_functor_arity(ld, fk) == 2 && lk_name(LK.PL_functor_name(ld, fk)) === :k
     @test _fa_counts(ld) == c0
+end
+
+# LK-ONLY (pl-files.c:440, get_file_name): a file name is read and unified as `REP_FN` (the locale's multibyte on Unix).
+# swipl under LC_ALL=C: exists_file of an atom holding U+00E9 raises representation_error(encoding); under C.UTF-8 it works.
+# A caller naming a `REP_*` flag gets ISO Latin-1 (upstream's `chflags` then has no `REP_*`), so U+0101 raises there.
+# LK-ONLY (pl-glob.c:404-405): wildcard_match reads both texts as REP_UTF8, so wide text matches. swipl 10.1.20: all true.
+@testset "LK-ONLY: wildcard_match takes wide texts" begin
+    for (p, s) in (("a*", "a\u101"), ("é?", "é\u101"), ("é*", "éx"))
+        ld, t = _fa_engine(_R[lk_sym(_R, Symbol(p)), lk_sym(_R, Symbol(s))])
+        @test LK.wildcard_match(ld, t, t + 1, nothing)
+    end
+end
+
+# LK-ONLY (pl-qlf.c:3346, :4710): qlfError's file is unified as REP_FN, compileFile's path as REP_MB.
+@testset "LK-ONLY: pl-qlf.c takes its file names as REP_FN / REP_MB" begin
+    _fa_with_ctype("C") do
+        ld, _ = _fa_engine(_R[_rv(1)])
+        st = LK.wic_state{_R}()
+        st.wicFile = "é"
+        @test !LK.qlfError(ld, st, "bad")
+        @test ld.exception_term == 0                    # the && chain stops at PL_unify_chars
+        gd = LK.PL_global_data{_R}()
+        ld2 = LK.PL_local_data{_R}(gd)
+        LK.PL_open_foreign_frame(ld2)
+        @test_throws ErrorException("[FATAL ERROR: Could not unify path]") LK.compileFile(
+            gd, ld2, nothing, "é"
+        )
+    end
+end
+
+@testset "LK-ONLY: file names are REP_FN (pl-files.c get_file_name)" begin
+    e_acute = lk_sym(_R, Symbol("é"))
+    _fa_with_ctype("C") do
+        ld, t = _fa_engine(_R[e_acute])
+        @test LK.get_file_name(ld, t, Int(LK.PL_FILE_NOERRORS)) === nothing
+        @test ld.exception_term == 0
+        @test LK.get_file_name(ld, t, 0) === nothing
+        @test ld.exception_term != 0
+        env = lk_sym(_R, Symbol("é"))
+        ld3, a = _fa_engine(_R[env])                    # pl-sys.c: CVT_ALL|REP_FN|CVT_EXCEPTION
+        @test LK._sys_chars(ld3, a) === nothing
+        @test ld3.exception_term != 0
+        @test LK._fn_string("é") === nothing && LK._fn_string("a") == "a"
+        mktempdir() do d                                # pl-glob.c utf8_exists_file, utf8_opendir: REP_FN fails
+            mkdir(joinpath(d, "é"))
+            @test !LK.utf8_exists_file(joinpath(d, "é"))
+            @test LK.utf8_opendir(joinpath(d, "é")) === nothing
+        end
+    end
+    mktempdir() do d
+        mkdir(joinpath(d, "é"))
+        _fa_with_ctype("C.utf8") do
+            ld4, a = _fa_engine(_R[lk_sym(_R, Symbol("é"))])
+            @test LK._sys_chars(ld4, a) == "é" && LK._fn_string("é") == "é"
+            @test LK.utf8_exists_file(joinpath(d, "é"))
+            @test LK.utf8_opendir(joinpath(d, "é")) == [".", ".."]
+        end
+    end
+    _fa_with_ctype("C.utf8") do
+        ld, t = _fa_engine(_R[e_acute])
+        @test LK.get_file_name(ld, t, 0) == "é"
+        v = LK.PL_new_term_ref(ld)
+        @test LK._unify_atom_chars(ld, v, "é")
+        @test lk_name(LK.PL_get_atom(ld, v)) === Symbol("é")
+        @test codeunits(something(LK.get_file_name(ld, t, Int(LK.REP_UTF8)))) == UInt8[0xe9]
+        ld2, w = _fa_engine(_R[lk_sym(_R, Symbol("ā"))])
+        @test LK.get_file_name(ld2, w, Int(LK.REP_UTF8)) === nothing
+        @test ld2.exception_term != 0
+    end
+end
+
+# LK-ONLY (pl-prims.c:6394, `$cmd_option_val`): a string option is unified with `PL_ATOM|REP_FN`, so under C.UTF-8 the UTF-8
+# bytes of U+00E9 are the atom of that one character.
+@testset "LK-ONLY: \$cmd_option_val reads its value as REP_FN (pl-prims.c)" begin
+    _fa_with_ctype("C.utf8") do
+        ld, t = _fa_engine(_R[lk_sym(_R, Symbol("home")), _rv(1)])
+        LK._query_gd(ld).defaults_home = "é"
+        ctx = LK.foreign_context{_R}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+        @test LK.pl_cmd_option_val2_va(ld, t, 2, ctx) == LK.FTRUE
+        @test lk_name(LK.PL_get_atom(ld, t + 1)) === Symbol("é")
+    end
 end

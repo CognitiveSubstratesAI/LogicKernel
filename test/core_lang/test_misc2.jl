@@ -321,7 +321,9 @@ end
     @test !isempty(b0) && sum(length, values(b0)) + length(w0) == 120   # every value is in exactly one place
     @test LK.rehash_indirect_table(tab) === nothing
     @test Dict(k => v for (k, v) in tab.buckets) == b0                  # a rehash of a table in order alters nothing
-    @test tab.wild == w0 && tab.values == vs0
+    @test tab.wild == w0
+    # the values are the same objects (`==` on a vector of terms is refused by a term type that compares only through the interface)
+    @test length(tab.values) == length(vs0) && all(splat(===), zip(tab.values, vs0))
     # a table whose buckets were lost is found again by it, with the same handles
     empty!(tab.buckets)
     empty!(tab.wild)

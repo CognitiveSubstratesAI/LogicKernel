@@ -6,7 +6,7 @@
 # python ctypes, every `restype` set to c_bool). A stub is its LD form once the gate has run, so each row asks two things: the
 # stub returns what its LD form returns on the same handle, and the value is the one swipl answered. A bad handle ends the
 # process through `PL_api_error` in swipl; the kernel raises a Julia `error` with the finished message (`_api_error`), and the
-# rows read the message ("illegal term_t N (out of range|freed|not in any foreign frame)", FLI2's and NEXT10's rows hold the
+# rows read the message (the three texts of `valid_term_t`, FLI2's and NEXT10's rows hold the
 # wording of each check). Where a row differs from swipl on purpose the kernel's answer is pinned and swipl's written beside it.
 using Test, LogicKernel
 const LK = LogicKernel
@@ -24,6 +24,7 @@ function _f3_engine()
     return gd, ld
 end
 
+# every error these rows ask for is `PL_api_error` (pl-fli.c `api_error`, pl-init.c `vsysError("API", …)`): the text after its prefix
 "The message of the Julia `error` `f` raises, or `nothing` when it returns."
 function _f3_err(f)
     try
@@ -31,9 +32,19 @@ function _f3_err(f)
         return nothing
     catch e
         e isa ErrorException || rethrow()
-        return e.msg
+        api = "ERROR: API error: "
+        return if startswith(e.msg, api)
+            String(chopprefix(e.msg, api))
+        else
+            "not an API error: $(e.msg)"
+        end
     end
 end
+
+# the three messages of `valid_term_t` (pl-fli.c), for the handle `t`
+_f3_range(t) = "invalid term_t $t (out of range)"
+_f3_freed(t) = "invalid term_t $t (freed)"
+_f3_noframe(t) = "invalid term_t $t (not in any foreign frame)"
 
 "A frame at `base` running the foreign predicate `name/arity` of the system module."
 function _f3_frame(gd, ld, name::String, arity::Int, base::Int)
@@ -266,9 +277,9 @@ end
     top0 = ld.lTop
     _F3_ON(ld)
     for (name, f) in _F3_ONE
-        @test _f3_err(() -> f(ld, -1)) == "illegal term_t -1 (out of range)"
-        @test _f3_err(() -> f(ld, t + 1)) == "illegal term_t $(t + 1) (freed)"
-        @test _f3_err(() -> f(ld, p)) == "illegal term_t $(p) (not in any foreign frame)"
+        @test _f3_err(() -> f(ld, -1)) == _f3_range(-1)
+        @test _f3_err(() -> f(ld, t + 1)) == _f3_freed(t + 1)
+        @test _f3_err(() -> f(ld, p)) == _f3_noframe(p)
         @test ld.lTop == top0                            # a bad handle edits nothing
     end
     # the good handles pass the gate (each result is the LD form's, the getters rows above)
@@ -321,11 +332,11 @@ end
     @test f.size == s0 - 1
     @test f.no_free_before == t - base
     # a freed handle is bad (checked as a user handle: a freed one first), and a failed call leaves the frame as it was
-    @test _f3_err(() -> LK.PL_free_term_ref_api(ld, t)) == "illegal term_t $(t) (freed)"
+    @test _f3_err(() -> LK.PL_free_term_ref_api(ld, t)) == _f3_freed(t)
     @test _f3_err(() -> LK.PL_free_term_ref_api(ld, -1)) ==
-        "illegal term_t -1 (out of range)"
+        _f3_range(-1)
     @test _f3_err(() -> LK.PL_free_term_ref_api(ld, ld.lTop)) ==
-        "illegal term_t $(ld.lTop) (not in any foreign frame)"
+        _f3_noframe(ld.lTop)
     @test ld.lTop == t + 2 && f.size == s0 - 1 && f.no_free_before == t - base
     # the gate closed: a freed middle handle is freed again with no check
     _F3_OFF(ld)
@@ -378,14 +389,14 @@ end
     @test f.size == s0 + 1
     @test lk_eq(LK.PL_get_atom(ld, c), _f3a("rs1"))
     @test _f3_err(() -> LK.PL_copy_term_ref_api(ld, -1)) ==
-        "illegal term_t -1 (out of range)"
+        _f3_range(-1)
     @test ld.lTop == top0 + 1
     # reset: lTop is the handle afterwards, the size follows; a bad one leaves both
     @test LK.PL_reset_term_refs_api(ld, t + 2) === nothing
     @test ld.lTop == t + 2
     @test f.size == t + 2 - base
     @test _f3_err(() -> LK.PL_reset_term_refs_api(ld, -1)) ==
-        "illegal term_t -1 (out of range)"
+        _f3_range(-1)
     @test ld.lTop == t + 2 && f.size == t + 2 - base
     # the gate closed: the LD form's own work with no check
     _F3_OFF(ld)
@@ -450,20 +461,20 @@ end
     # the order of the checks: h first, then fd; a bad h with a good fd says h, a good h with a bad fd says fd, both bad says h
     atomword = LK._atom_word!(ld, _f3a("cx"))
     @test _f3_err(() -> LK.PL_cons_functor_api(ld, -1, fd1, x)) ==
-        "illegal term_t -1 (out of range)"
+        _f3_range(-1)
     @test _f3_err(() -> LK.PL_cons_functor_api(ld, h, atomword, x)) ==
         "invalid functor_t $(atomword) (bad tag)"
     @test _f3_err(() -> LK.PL_cons_functor_api(ld, -1, atomword, x)) ==
-        "illegal term_t -1 (out of range)"
+        _f3_range(-1)
     p = ld.lTop
     @test _f3_err(() -> LK.PL_cons_functor_api(ld, p, atomword, x)) ==
-        "illegal term_t $(p) (not in any foreign frame)"
+        _f3_noframe(p)
     # the gate closed: a freed h is built into without a check
     LK.PL_free_term_ref(ld, x)                           # y and h lie above x: x becomes a freed middle handle
     fh = x
     @test ld.slots[fh + 1] == LK.builtin_atom("term_t_free")
     @test _f3_err(() -> LK.PL_cons_functor_api(ld, fh, fd1, y)) ==
-        "illegal term_t $(fh) (freed)"
+        _f3_freed(fh)
     _F3_OFF(ld)
     @test LK.PL_cons_functor_api(ld, fh, fd1, y) === true
     @test _f3_na(ld, fh) == ("g", 1)
@@ -485,19 +496,19 @@ end
     @test lk_eq(LK.PL_get_atom(ld, t2), LK.mk_nil(_F3))
     # the order of the checks: l, then head, then tail; the message names the first bad one
     @test _f3_err(() -> LK.PL_cons_list_api(ld, -1, -2, -3)) ==
-        "illegal term_t -1 (out of range)"
+        _f3_range(-1)
     @test _f3_err(() -> LK.PL_cons_list_api(ld, l, -2, -3)) ==
-        "illegal term_t -2 (out of range)"
+        _f3_range(-2)
     @test _f3_err(() -> LK.PL_cons_list_api(ld, l, hd, -3)) ==
-        "illegal term_t -3 (out of range)"
+        _f3_range(-3)
     @test _f3_err(() -> LK.PL_cons_list_api(ld, -1, hd, tl)) ==
-        "illegal term_t -1 (out of range)"
+        _f3_range(-1)
     @test _f3_err(() -> LK.PL_cons_list_api(ld, l, -2, tl)) ==
-        "illegal term_t -2 (out of range)"
+        _f3_range(-2)
     # a freed head is bad with the gate open and used as it is with the gate closed
     LK.PL_free_term_ref(ld, hd)                          # hd is below tl: a freed middle handle
     @test _f3_err(() -> LK.PL_cons_list_api(ld, l, hd, tl)) ==
-        "illegal term_t $(hd) (freed)"
+        _f3_freed(hd)
     _F3_OFF(ld)
     @test LK.PL_cons_list_api(ld, l, hd, tl) === true
     @test _f3_na(ld, l) == ("[|]", 2)
@@ -508,8 +519,14 @@ end
     t = LK.PL_new_term_refs(ld, 2)
     LK.PL_put_atom(ld, t, _f3a("ax"))
     LK.PL_put_atom(ld, t + 1, _f3a("ay"))
+    # pl-fli.c `in_foreign_argv` walks the parent frames until one is below the reference (`if ( (Word)fr < p ) break`,
+    # pl-incl.h parentFrame): the fake frame needs a parent below `t`, one with no predicate
+    pfr = LK.pushFrame!(ld, t - 1)
+    ld.frames[pfr].predicate = nothing
+    ld.frames[pfr].parent = 0
     b = ld.lTop
     fr = _f3_frame(gd, ld, "f3_fa", 2, b)
+    ld.frames[fr].parent = pfr
     ld.environment_frame = fr
     a0 = LK.argFrameP(b, 0)
     @test a0 > ld.lTop
@@ -528,7 +545,7 @@ end
     @test LK.PL_get_integer_api(ld, a0) == 5
     # PL_free_term_ref checks a USER handle: the argument is none
     @test _f3_err(() -> LK.PL_free_term_ref_api(ld, a0)) ==
-        "illegal term_t $(a0) (not in any foreign frame)"
+        _f3_noframe(a0)
     # PL_reset_term_refs checks a plain handle: the argument passes, and the LD form then refuses a position above lTop
     @test_throws AssertionError LK.PL_reset_term_refs_api(ld, a0)
     # PL_copy_term_ref checks a plain handle

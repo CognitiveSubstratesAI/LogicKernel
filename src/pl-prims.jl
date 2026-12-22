@@ -91,11 +91,47 @@ _sign(x::Integer)::Int =
     compareAtoms(a::Symbol, b::Symbol) -> Int
 
 Atoms by their text: byte-wise, then shorter first (pl-prims.c `compareAtoms`, the text-blob
-branch). `Base.cmp` on two `Symbol`s is `strcmp`, which is exactly that order for text without NUL
-— and a Julia `Symbol` cannot contain NUL, so an upstream atom with an embedded NUL (test_bips.pl
-`zero_codes`) has no counterpart in the reference type.
+branch). The order of the two names' bytes is that order for text without NUL (`Base.cmp` on two
+`Symbol`s is `strcmp`). An atom whose text holds the character 0 is stored with `C0 80` in its
+`Symbol` (NUL-ATOM-1, term_interface.jl), and the byte `C0` is not in valid UTF-8 text, so the byte
+order is wrong only where the first differing byte of the two names is `C0`: there the two
+characters are decoded (`_compare_nul_atoms`: the character 0 is below every other character,
+above the end of the text), so the order is the text's, as upstream's `memcmp` of the bytes then
+the lengths (test_bips.pl `zero_codes`). The form is the audit's (D-1200 (2)): find the FIRST
+DIFFERING BYTE, and only when either differing byte is `C0` decode; else the byte order stands, so
+text without the character 0 costs one extra byte test. (The audit's second case, an equal prefix
+that ends inside a `C0 80` pair, cannot differ at the next byte: both names hold `80` after a `C0`.)
+Allocation-free: the names are read in place (`jl_symbol_name`, NUL-terminated), no `String` is built.
+A bench against the plain `strcmp` is owed.
 """
-compareAtoms(a::Symbol, b::Symbol)::Int = a === b ? CMP_EQUAL : _sign(cmp(a, b))
+function compareAtoms(a::Symbol, b::Symbol)::Int
+    a === b && return CMP_EQUAL
+    pa = Base.unsafe_convert(Ptr{UInt8}, a)
+    pb = Base.unsafe_convert(Ptr{UInt8}, b)
+    GC.@preserve a b begin
+        i = 1
+        while true                                      # the first differing byte; the names end in a 0 byte
+            x = unsafe_load(pa, i)
+            y = unsafe_load(pb, i)
+            if x !== y
+                (x === 0xc0 || y === 0xc0) && return _compare_nul_atoms(x, y)
+                return x < y ? CMP_LESS : CMP_GREATER   # a name's terminator (0) is below every byte
+            end
+            x === 0x00 && return CMP_EQUAL
+            i += 1
+        end
+    end
+end
+
+# The decode path of `compareAtoms`: the first differing bytes `x`, `y` of two names, one of them `C0` (the first byte of a
+# `C0 80` pair, the character 0). The character at that place is read from its first byte: `C0` is the character 0, the
+# terminator (0) is the end of the text, below the character 0, any other byte is a character above it (x != y and one is `C0`, so xv != yv; UTF-8's lead-byte
+# order is the code point order, the equal prefix ends on a character boundary).
+function _compare_nul_atoms(x::UInt8, y::UInt8)::Int
+    xv = x === 0xc0 ? 0 : (x === 0x00 ? -1 : Int(x))
+    yv = y === 0xc0 ? 0 : (y === 0x00 ? -1 : Int(y))
+    return xv < yv ? CMP_LESS : CMP_GREATER
+end
 
 # The whole of pl-prims.c `compareAtoms`, for an implementation's `atomic_compare` (Q1, 2026-10-03):
 # an atom is its name and whether it is a reserved symbol — the two blob types a kernel term can
@@ -3084,10 +3120,10 @@ end
 # (PRED_IMPL("collation_key", 2, collation_key, 0))
 # DIVERGES: the locale is libc's current `LC_COLLATE` (`setlocale/3` sets it; the kernel's locale handling is owner CT1);
 # the text is `PL_get_text`'s code points in a NUL-ended `Vector{Cwchar_t}` (`PL_get_wchars`), and a NUL in it ends the
-# string for `wcsxfrm` as in C; the key is built as UTF-8 bytes (`PL_unify_wchars(A2, PL_STRING, …)`); a `wcsxfrm` return
-# of `(size_t)-1` (a text the locale cannot transform) fails where upstream's loop would grow its buffer without end; a key
-# character that is no code point (`VALID_CODE_POINT`: a weight of a locale's collation table) is refused by name,
-# `NotPortedError`, owner CT1. The buffer grows as upstream's: 256, then n+1, then doubled (see (*) in pl-prims.c).
+# string for `wcsxfrm` as in C; a `wcsxfrm` return of `(size_t)-1` (a text the locale cannot transform) fails where
+# upstream's loop would grow its buffer without end. A key holding a weight that is no code point (a locale's collation table
+# has such) is `representation_error(code_point)`, raised by `PL_unify_wchars`, as upstream's. The buffer grows as
+# upstream's: 256, then n+1, then doubled (see (*) in pl-prims.c).
 "`collation_key(+Atom, -Key)` (pl-prims.c): `Key` is a string that sorts as `Atom` does in the collation locale (`wcsxfrm`)."
 function pl_collation_key2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -3106,19 +3142,8 @@ function pl_collation_key2_va(
         nraw == typemax(Csize_t) && return FFALSE       # (size_t)-1: see DIVERGES
         n = Int(nraw)
         if n < buflen
-            b = UInt8[]
-            for i in 1:n
-                c = Int(o[i])
-                VALID_CODE_POINT(c) || throw(
-                    NotPortedError{Nothing}(
-                        nothing, "collation_key/2 with a key that is no code point",
-                        "owner CT1: the locale step"
-                    )
-                )
-                utf8_put_char(b, c)
-            end
-            key = PL_chars_t(b, n, ENC_UTF8, false)
-            return PL_unify_text(ld, A2, 0, key, PL_STRING) ? FTRUE : FFALSE
+            rc = PL_unify_wchars(ld, A2, PL_STRING, n, reinterpret(UInt32, o))
+            return rc ? FTRUE : FFALSE
         end
         if inbuf                                        # o == buf: see (*)
             buflen = n + 1
@@ -5037,7 +5062,7 @@ end
 
 # PORT: pl-prims.c swi_statistics
 # DIVERGES: the key is its Symbol; the number is written to `v` and the result is 1, or -1 for an unknown key
-# (upstream's `succeed` and -1). `c_stack` is 0 (`CStackSize()` has no answer for a Julia task), `atom_space`
+# (upstream's `succeed` and -1). `c_stack` is `CStackSize(ld).size` (the OS thread's, see src/os/pl-cstack.jl), `atom_space`
 # is `atom_space(ld.atoms)` (the C layout's byte count over this table's atoms, MEMORY-DIVERGES, see src/pl-atom.jl: not
 # swipl's number) and `functor_space` is `functor_space` of the functor table, `threads` 1 and `threads_created` 1 (the
 # one thread; upstream's O_PLMT counters give the same at startup), `engines` and `engines_created` the engine counters (S02-ENG: the
@@ -5087,8 +5112,8 @@ function swi_statistics(ld::PL_local_data{T}, key::Symbol, v::number)::Int where
         v.i = _size_stack(ld, :global)
     elseif key === :globalused
         v.i = _used_stack(ld, :global)
-    elseif key === :c_stack
-        v.i = 0
+    elseif key === :c_stack                     # c_stack
+        v.i = Int64(CStackSize(ld).size)        # cinfo ? cinfo->size : 0 (never NULL here)
     elseif key === :atoms                       # atoms
         v.i = ld.atoms.statistics_atoms
     elseif key === :atom_space
@@ -5189,7 +5214,7 @@ function pl_statistics_ld(
 )::Bool where {T}
     a = PL_get_atom_ex(ld, k)
     a === nothing && return false
-    key = Symbol(sym_text(a))
+    key = _sym_of_text(sym_text(a))
 
     if !PL_is_list(ld, value)
         result = number()
@@ -5227,7 +5252,7 @@ function pl_statistics2_va(
     A1, A2 = PL__t0, PL__t0 + 1
     a = PL_get_atom(ld, A1)
     if a !== nothing
-        k = Symbol(sym_text(a))
+        k = _sym_of_text(sym_text(a))
         st = ld.statistics
         k === :process_cputime && (st.process_cputime = CpuTime(CPU_USER))
         if k === :cputime || k === :runtime
@@ -5412,7 +5437,7 @@ _optdef_get(gd::PL_global_data, field::Symbol) =
 
 # PORT: pl-prims.c cmd_option_val as pl_cmd_option_val2_va
 # (PRED_IMPL("$cmd_option_val", 2, cmd_option_val, 0), pl-prims.c:6394-6444 at the pin)
-# DIVERGES: the option text is `String`; an atom is made with `mk_sym` (`PL_unify_chars(PL_ATOM|REP_FN)`).
+# DIVERGES: the option text is a `String` holding the bytes (`PL_unify_chars(PL_ATOM|REP_FN)` reads them).
 """
     '\$cmd_option_val'(+Key, -Value)
 
@@ -5437,14 +5462,22 @@ function pl_cmd_option_val2_va(
                 return PL_unify_int64(ld, val, v::Int) ? FTRUE : FFALSE
             elseif type == CMDOPT_STRING
                 v === nothing && return FFALSE          # if ( *sp ) ... return false
-                return PL_unify_atom(ld, val, mk_sym(T, Symbol(v::String))) ? FTRUE : FFALSE
+                return if PL_unify_chars(
+                    ld, val, PL_ATOM | Int(REP_FN), -1, codeunits(v::String)
+                )
+                    FTRUE
+                else
+                    FFALSE
+                end
             else                                        # CMDOPT_LIST
                 tail = PL_copy_term_ref(ld, val)
                 head = PL_new_term_ref(ld)
                 for item in v::Vector{String}
                     (
                         PL_unify_list(ld, tail, head, tail) &&
-                        PL_unify_atom(ld, head, mk_sym(T, Symbol(item)))
+                        PL_unify_chars(
+                            ld, head, PL_ATOM | Int(REP_FN), -1, codeunits(item)
+                        )
                     ) || return FFALSE
                 end
                 return PL_unify_nil(ld, tail) ? FTRUE : FFALSE

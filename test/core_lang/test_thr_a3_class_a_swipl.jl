@@ -522,7 +522,8 @@ end
     # set apart so that each term of the sum is told from the others
     want(l) =
         sizeof(LK.PL_thread_info{_P}) + sizeof(LK.PL_local_data{_P}) +
-        8 * length(l.gstack) + 8 * l.lMax + 8 * length(l.trail) +
+        # sizeStackP = max - base (pl-incl.h:2605): the global stack's room holds the blobs', the spares are added apart
+        8 * (LK._globalMax(l) + l.gblob) + 8 * l.lMax + 8 * LK._trailMax(l) +
         8 * l.global_spare + 8 * l.local_spare + 8 * l.trail_spare +
         (
             if LK._thread_queue(l) === nothing

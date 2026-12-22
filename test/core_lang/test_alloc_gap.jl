@@ -127,15 +127,16 @@ end
         g0 = ld.gTop
         w, pc2 = LK.globalIndirectFromCode(ld, PCc, PCl, pc)
         @test pc2 == pc + 1                                 # *PC = retval.code: the position after the operand
+        g1 = ld.gTop                                        # read before the term reference, whose variable is a global cell here
         r = LK.PL_new_term_ref(ld)
         ld.slots[r + 1] = w
         @test gnd_equal(lk_answer(ld, r), lit)              # the word reads back as the literal
         if pc == 3
             @test LK.isTaggedIntW(w)                        # a small integer: its tagged word ...
-            @test ld.gTop == g0                             # ... and no box
+            @test g1 == g0                                  # ... and no box
         else
             @test !LK.isTaggedIntW(w)
-            @test ld.gTop > g0                              # an indirect: a box on the global stack
+            @test g1 > g0                                   # an indirect: a box on the global stack
         end
     end
 end

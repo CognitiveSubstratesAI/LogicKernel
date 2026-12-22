@@ -271,6 +271,44 @@ end
     @test ld.nfliframes == n0                                   # emptyStacks!: the base frame only
 end
 
+@testset "abortProlog and raise_halt_exception switch the tracer off (pl-pro.c:582-647)" begin
+    db, bufs, (_, uo, _) = _tp_db()
+    ld = db.ld
+    # pl_notrace() comes before the test whether a query handles the ball: the trace mode goes, the debug mode stays
+    ld.debugstatus_tracing = true
+    ld.debugstatus_debugging = true
+    @test !LK.raise_halt_exception(ld, 3, false)
+    @test !ld.debugstatus_tracing
+    @test ld.debugstatus_debugging
+    # abortProlog: tracemode(false), debugmode(false), Sreset()
+    ld.debugstatus_tracing = true
+    LK.Sputcode(Int('x'), uo)
+    @test uo.bufp > uo.buffer                               # the row is not vacuous: output is pending
+    @test !LK.abortProlog(ld)
+    @test !ld.debugstatus_tracing
+    @test !ld.debugstatus_debugging
+    @test uo.bufp == uo.buffer                              # discarded, unwritten
+    @test position(bufs[2]) == 0
+    LK.PL_clear_exception(ld)
+end
+
+@testset "the string buffers of a frame are released at its exit and on backtracking into it (pl-vmi.c)" begin
+    db, _, _ = _tp_db()
+    ld = db.ld
+    _tp_sys!(db, :tp_sb_exit)
+    _tp_sys!(db, :tp_sb_back, _rs(:fail))
+    _tp_sys!(db, :tp_sb_back, _rs(:fail))
+    for (name, answers) in ((:tp_sb_exit, false), (:tp_sb_back, true))
+        LK.findBuffer(ld.fli, LK.BUF_STACK, typemax(Int))       # a frame above every frame of the query
+        LK.updateAlerted(ld)
+        @test (@atomic ld.alerted) & LK.ALERT_BUFFER != 0
+        @test ld.fli.string_buffers.top == 1                    # the row is not vacuous
+        @test isempty(_rcall(db, _rs(name))) == answers
+        @test ld.fli.string_buffers.top == 0
+        @test (@atomic ld.alerted) & LK.ALERT_BUFFER == 0
+    end
+end
+
 @testset "halt_from_exception and restore_after_exception (pl-pro.c:100-145)" begin
     db, _, _ = _tp_db()
     gd, ld = db.gd, db.ld

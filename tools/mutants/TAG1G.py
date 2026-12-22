@@ -119,6 +119,6 @@ MUTANTS = [
       BC, '"-O arithmetic row: $(_BC_ARITH_O[k][1])";\n                edge=lk_range_edge_in_band(ours[k]) || lk_range_edge_in_band(theirs[k])',
       '"-O arithmetic row: $(_BC_ARITH_O[k][1])";\n                edge=false', targets=[BC, CT]),
     m("TAG1G-K9 test_body_code_swipl.jl: no is/2 cell row is an edge row (KILL its own `ours[k] == theirs[k]`: a_mpz against a_integer)",
-      BC, '"is/2 cell row: $shape";\n                    edge=lk_range_edge_in_band(ours[k]) || lk_range_edge_in_band(theirs[k])',
+      BC, '"is/2 cell row: $shape";\n                    edge=lk_range_edge_in_band(mine) || lk_range_edge_in_band(theirs[k])',
       '"is/2 cell row: $shape";\n                    edge=false', targets=[BC, CT]),
 ]

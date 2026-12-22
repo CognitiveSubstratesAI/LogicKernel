@@ -8,8 +8,8 @@
 #   * Dicts are built by dict_create/3 only and never appear in an answer: a row observes one through `dpairs/2` (get_dict/3 findall, msort).
 #   * $btree_find_node/5 rows dr51-dr99 keep every position INSIDE the node (kp, lp, rp < arity): a position past the compound is a
 #     DIVERGES (src/pl-btree.jl: refused with a type error, bounds checking), so no swipl pin holds; the LK-ONLY rows lkb1-lkb3 name it.
-#   * LK-ONLY rows (not comparable with swipl): the REFUSED owner rows (malloc_property/1,
-#     wait_for_input/3) — what they are and which step refused them; the $btree_find_node/5 position rows lkb1-lkb3; see the last testsets.
+#   * LK-ONLY rows (not comparable with swipl): malloc_property/1 refused and
+#     wait_for_input/3 ported; the $btree_find_node/5 position rows lkb1-lkb3; see the last testsets.
 # dr01-dr19: b_set_dict/3
 # dr20-dr36: nb_set_dict/3
 # dr37-dr50: nb_link_dict/3
@@ -587,39 +587,25 @@ end
     @test occursin("c[45]/2(a[62],", _DR_PINNED[1 + 55])
 end
 
-# LK-ONLY rows (nothing to compare with swipl): the owner rows docs/r2_owners.tsv carries for the predicates the kernel REFUSES,
-# each with what it is and the step that refused it. swipl DEFINES the first two and wait_for_input/3 (and has no malloc_property/1
-# unless it runs on tcmalloc), so no pin could hold: the rows check the refusal is on the books and the kernel does not define them.
-const _DR_REFUSED = [
-    # (name, arity, what, step)
-    (
-        "malloc_property",
-        1,
-        "registered only on a tcmalloc process (pl-alloc.c:1782)",
-        "REFUSED (no tcmalloc)"
-    ),
-    (
-        "wait_for_input",
-        3,
-        "polls OS descriptors of streams (pl-file.c:2752): a kernel stream has none",
-        "REFUSED (no descriptors)"
-    )
-]
-
-@testset "LK-ONLY: the REFUSED owner rows are on the books and the kernel does not define the predicates" begin
-    owners = Dict{String, String}()
+# LK-ONLY rows (nothing to compare with swipl): pl-alloc.c registers malloc_property/1 only on a tcmalloc process (`initTCMalloc`,
+# pl-alloc.c:1782), so the kernel does not define it (src/pl-alloc.jl, the refusal family; a call's error is test_allocgap2.jl ag5).
+# docs/r2_owners.tsv carries no line for it: tools/r2_status.jl makes a row only of a predicate that a boot or loaded library file
+# calls, and a line that names no row is R2-OWNER-STALE. wait_for_input/3 is ported (pl-file.c:2752, the HAVE_POLL branch).
+@testset "LK-ONLY: malloc_property/1 is not defined; wait_for_input/3 is" begin
+    owners = String[]
     for l in eachline(joinpath(@__DIR__, "..", "..", "docs", "r2_owners.tsv"))
         (isempty(l) || startswith(l, '#')) && continue
-        cols = split(l, '\t')
-        length(cols) >= 2 && (owners[String(cols[1])] = String(cols[2]))
+        push!(owners, String(first(split(l, '\t'))))
     end
+    @test !isempty(owners)
+    @test !("pred:malloc_property/1" in owners) && !("pred:wait_for_input/3" in owners)
     gd = LK.PL_global_data{_DR}()
-    for (name, arity, what, step) in _DR_REFUSED
-        @test !isempty(what) && !isempty(step)
-        @test get(owners, "pred:$name/$arity", "") == "REFUSED"
-        proc = LK.isCurrentProcedure(sym_key(_drs(name)), arity, LK.MODULE_user(gd))
+    for mod in (LK.MODULE_user(gd), LK.MODULE_system(gd))
+        proc = LK.isCurrentProcedure(sym_key(_drs("malloc_property")), 1, mod)
         @test proc === nothing || !LK.isDefinedProcedure(gd, proc)
     end
+    proc = LK.isCurrentProcedure(sym_key(_drs("wait_for_input")), 3, LK.MODULE_system(gd))
+    @test proc !== nothing && LK.isDefinedProcedure(gd, proc)
 end
 
 # LK-ONLY rows lkb1-lkb3 (nothing to compare with swipl): a position PAST the compound. The tree n(1,e,e) has arity 3, so an argument

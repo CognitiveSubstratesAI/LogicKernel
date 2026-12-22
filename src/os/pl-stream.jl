@@ -22,8 +22,8 @@
 # the function sets, and `handle` their record, where upstream holds function pointers and a
 # `void *`; the open set (`Sfilterfunctions`, STREAMX) takes its callbacks from an `AbstractSfilter` in `filter`, and
 # `Sset_filter` links a filter to the stream it filters (`upstream`, `downstream`). No code yet: locks and threads,
-# `tee`,
-# locales, ENC_ANSI (refused where a stream would use it; the UTF-16 and
+# 
+# locales, (the ENC_ANSI, UTF-16 and
 # ENC_WCHAR codecs are ported, and open/4 accepts them), the EINTR call sites of `Sset_exception` (the kernel has no signals; the recorded exception itself is ported), the close hooks' one user (pl-file.c's `freeStream`, the one
 # hook upstream registers, is called by the kernel's closers instead: src/os/pl-file.jl; `Sclosehook` and `run_close_hooks` are ported). Formatted output (`Svfprintf`, `Sfprintf` and the other
 # functions of pl-stream.c's PRINTF section) is ported as of STREAM2-F, over a typed argument vector (`SvaArg`). Since R2's S1: the stream's `context` (an index into the
@@ -347,6 +347,9 @@ end
 # function block but `user_read`: whether the replacement of `read` is `Sread_user` (the one use, set_prolog_IO/3; the
 # `write` replacement is never given). `wrapped_stream` is the stream whose `wrapped` this is (S_read and S_close
 # have it). `ld` is the number of the registered local data (see `AbstractLocalData`), `table` the database's.
+# The record with `user_read` false is also the port of `GD->os.iofunctions`, the block pl-os.c `ResetTty` gives the standard
+# streams (`IOSTREAM.iofunctions`): its read is `Sread_terminal` for the engine that called `ResetTty`, held in a table of
+# its own (no entry of `gd.ld_table`: the streams are that engine's and are not closed).
 "What `wrapIO` records about a stream it wrapped (pl-file.c `wrappedIO`)."
 mutable struct wrappedIO
     table::LDTable                      # PL_global_data.ld_table: where `ld` is looked up
@@ -368,18 +371,26 @@ abstract type AbstractStreamException end
 abstract type AbstractCloseClosure end
 
 # PORT: pl-locale.h PL_locale as PL_locale
-# DIVERGES: a locale is its three strings (upstream's has more fields and a reference count). `grouping` is
+# DIVERGES: a stream's locale is its three strings and the number of the locale object (`serial`, the index in
+# `gd.locale.refs`; 0 for a locale without object), from which `stream_property/2` finds the object. `grouping` is
 # upstream's `char*`: the group sizes, ended by 0 (`CHAR_MAX`: no more groups), `nothing` for NULL. It is the
 # snapshot of a locale object (`PL_locale_rec`, src/pl-global.jl, defined after the stream and parametric) that a
 # stream holds: upstream's stream shares the object, so `setlocale/3`'s `update_locale` of the default locale
-# does not reach a stream made before it (path to close: make `PL_locale_rec` non-parametric and define it
+# does not reach the strings of a stream made before it (path to close: make `PL_locale_rec` non-parametric and define it
 # before `IOSTREAM`). The row of test/core_text/test_locale_stream_swipl.* pins the difference.
 "The part of a `PL_locale` that format/2 reads: decimal point, thousands separator, grouping (pl-locale.h)."
 struct PL_locale
     decimal_point::Union{Nothing, String}
     thousands_sep::Union{Nothing, String}
     grouping::Union{Nothing, Vector{Int}}
+    serial::Int
 end
+
+# ORIGINAL: a locale with no object behind it (format/2's own locales): serial 0.
+PL_locale(
+    decimal_point::Union{Nothing, String}, thousands_sep::Union{Nothing, String},
+    grouping::Union{Nothing, Vector{Int}}
+) = PL_locale(decimal_point, thousands_sep, grouping, 0)
 
 # PORT: SWI-Stream.h io_stream as IOSTREAM
 # DIVERGES: see the file's header — the buffer pointers are indices into `mem`, `functions` names a
@@ -426,12 +437,15 @@ mutable struct IOSTREAM
     locks::Int                          # lock count (`S__lock`)
     ld::Union{Nothing, AbstractLocalData}  # the engine that registered the stream (`getStreamContext`), for the close hook `freeStream`
     locale::Union{Nothing, PL_locale}   # the stream's locale (`s->locale`; `nothing`: NULL), a snapshot, see PL_locale
+    mbstate::Union{Nothing, Vector{UInt8}}  # ENC_ANSI conversion state (`s->mbstate`; `nothing`: NULL), the bytes of a `mbstate_t`
+    tee::Union{Nothing, IOSTREAM}      # the stream that gets a copy of what `Sputcode`/`Sgetcode` move (`s->tee`; protocol/1)
+    iofunctions::Union{Nothing, wrappedIO}  # `GD->os.iofunctions` where the stream's `functions` is that block (pl-os.c ResetTty): its read is `Sread_terminal`
     IOSTREAM() = new(
         UInt8[], 0, 0, 0, 0, EOF, 0, 0, UInt32(0), IOPOS(), nothing, nothing,
         Smemfunctions,
         ENC_UNKNOWN, 0, SIO_NL_POSIX, 0, nothing, S_UATOMS_ACCEPT, 0, false, nothing,
         -1, nothing, nothing, Int32(0), nothing, nothing, nothing, -1, nothing, 0,
-        nothing, nothing
+        nothing, nothing, nothing, nothing, nothing
     )
 end
 
@@ -442,7 +456,8 @@ end
 "Read up to `size` bytes into `mem` at `from`: the count, 0 at end of file, -1 on error."
 function S_read(s::IOSTREAM, mem::Vector{UInt8}, from::Int, size::Int)::Int
     w = s.wrapped
-    if w !== nothing && w.user_read
+    (w !== nothing && w.user_read) || (w = s.iofunctions)   # else the terminal's read (pl-os.c ResetTty)
+    if w !== nothing
         return Sread_user(w.table[w.ld], s, w, mem, from, size)::Int   # (the barrier: src/os/pl-file.jl `Sread_user`)
     end
     return S_read_wrapped(s, mem, from, size)
@@ -557,9 +572,13 @@ function S__setbuf(s::IOSTREAM, buffer::Union{Nothing, Vector{UInt8}}, size::Int
     if (s.flags & SIO_INPUT) != 0
         buffered = s.limitp - s.bufp
         copy = buffered < size ? buffered : size
-        # upstream seeks back over what does not fit (`size < buffered`); a buffer is only ever
-        # set here on a stream that has none, so nothing is buffered
-        @assert size >= buffered
+        if size < buffered                              # seek back over what does not fit
+            newpos, errnum = S_seek64(s, Int64(size - buffered), SIO_SEEK_CUR)
+            if newpos == -1 && (newflags & SIO_USERBUF) == 0
+                S__seterror(s, errnum)
+                return -1
+            end
+        end
         copy > 0 && copyto!(newmem, newbuf, s.mem, s.bufp, copy)
         S__removebuf(s)
         s.mem = newmem
@@ -1081,7 +1100,7 @@ end
 
 # PORT: pl-stream.c Sfileno
 # DIVERGES: the cached `fileno` is set by `Snew` of a filter stream only (`S__fileno`); the standard streams' 0, 1, 2 are
-# `_std_fileno`'s (src/os/pl-file.jl, FILENO1), a file stream has none.
+# `_std_fileno`'s (src/os/pl-file.jl, FILENO1); `Sfdopen` sets its descriptor; another file stream has none.
 "The cached file number of `s`: >= 0, or -1 (pl-stream.c)."
 function Sfileno(s::IOSTREAM)::Int
     s.magic != SIO_MAGIC && return -1           # errno = EINVAL
@@ -1133,9 +1152,56 @@ function put_utf16(c::Int, s::IOSTREAM, be::Bool)::Int
     return 0
 end
 
+# PORT: pl-utf8.h PL_MB_LEN_MAX
+"The longest multibyte sequence of a character (pl-utf8.h `PL_MB_LEN_MAX`)."
+const PL_MB_LEN_MAX = 16
+
+# ORIGINAL (PORT-F3): the size of the zeroed byte vector that stands for a C `mbstate_t`.
+# DIVERGES: Julia does not know `sizeof(mbstate_t)` (8 bytes on glibc); the vector is 64 bytes, so a larger libc type fits.
+"The bytes reserved for a `mbstate_t` (opaque to Julia)."
+const MBSTATE_BYTES = 64
+
+# ORIGINAL (PORT-F3): whether the process LC_CTYPE was taken from the environment, once.
+# Whether `ansi_locale_init` has run (the process locale is shared by every kernel instance).
+const _ANSI_LOCALE_READY = Ref(false)
+
+# ORIGINAL (PORT-F3): the counterpart of pl-ctype.c `init_locale`'s `setlocale(LC_CTYPE, "")`, run at the first ENC_ANSI use.
+# DIVERGES: upstream calls `init_locale()` at start-up, which also sets LC_TIME and LC_COLLATE; this kernel does not call it
+# at boot (a text stream is UTF-8, src/os/pl-ctype-pred.jl `init_locale`), so the first ENC_ANSI conversion takes LC_CTYPE
+# from the environment, once, and leaves LC_TIME and LC_COLLATE alone (path to close: call `init_locale()` at boot once the
+# collation and time users are measured against it).
+"Take the process LC_CTYPE from the environment, once, before the first ENC_ANSI conversion."
+function ansi_locale_init()::Nothing
+    if !_ANSI_LOCALE_READY[]
+        _ANSI_LOCALE_READY[] = true
+        _libc_setlocale(LC_CTYPE, "")
+    end
+    return nothing
+end
+
+# ORIGINAL (PORT-F3): libc's `wcrtomb(b, (wchar_t)c, state)` through `ccall`; `wchar_t` is a 32-bit int on Linux.
+"The bytes of the multibyte sequence of `c` under the process LC_CTYPE, written to `b`: their count, or -1 (`(size_t)-1`)."
+function ansi_wcrtomb(c::Int, state::Vector{UInt8}, b::Vector{UInt8})::Int
+    n = ccall(
+        (:wcrtomb, LIBC), Csize_t, (Ptr{UInt8}, Cint, Ptr{UInt8}), b, c % Cint, state
+    )
+    return n == typemax(Csize_t) ? -1 : Int(n)
+end
+
+# ORIGINAL (PORT-F3): libc's `mbrtowc(&wc, b, 1, state)` of one byte through `ccall`.
+"`mbrtowc` of the one byte `b`: its result (-1: `(size_t)-1`, -2: incomplete) and the wide character (when the result is 0 or 1)."
+function ansi_mbrtowc(b::UInt8, state::Vector{UInt8})::Tuple{Int, Int}
+    wc = Ref{Cwchar_t}(0)
+    rc = ccall(
+        (:mbrtowc, LIBC), Csize_t, (Ptr{Cwchar_t}, Ptr{UInt8}, Csize_t, Ptr{UInt8}),
+        wc, Ref(b), Csize_t(1), state
+    )
+    return (rc % Int, Int(wc[]))
+end
+
 # PORT: pl-stream.c put_code
-# DIVERGES: ENC_ANSI is refused (wcrtomb and the multibyte state need a locale design); ENC_WCHAR is the four-byte
-# `wchar_t` of Linux, written in the host's order (upstream's `SIZEOF_WCHAR_T == 4` branch).
+# DIVERGES: ENC_WCHAR is `sizeof(wchar_t) == 4` native (little endian) bytes; ENC_ANSI converts through libc's `wcrtomb`
+# under the process LC_CTYPE (`ansi_locale_init`), the `mbstate_t` a byte vector in the stream (`mbstate`), freed by the GC.
 "Write character `c` to `s` in its encoding: `c`, or -1 on error (pl-stream.c)."
 function put_code(c::Int, s::IOSTREAM)::Int
     IS_UTF16_SURROGATE(c) && return reperror(c, s)
@@ -1151,6 +1217,22 @@ function put_code(c::Int, s::IOSTREAM)::Int
             reperror(c, s) < 0 && return -1
         else
             put_byte(c, s) < 0 && return -1
+        end
+    elseif enc == ENC_ANSI
+        ansi_locale_init()
+        st = s.mbstate
+        if st === nothing
+            st = zeros(UInt8, MBSTATE_BYTES)
+            s.mbstate = st
+        end
+        b = zeros(UInt8, PL_MB_LEN_MAX)
+        n = ansi_wcrtomb(c, st, b)
+        if n < 0
+            reperror(c, s) < 0 && return -1
+        else
+            for i in 1:n
+                put_byte(Int(b[i]), s) < 0 && return -1
+            end
         end
     elseif enc == ENC_UTF8
         if c < 128
@@ -1170,15 +1252,8 @@ function put_code(c::Int, s::IOSTREAM)::Int
         for b in reinterpret(UInt8, [c % Int32])        # pl_wchar_t chr = c; its bytes in memory order
             put_byte(Int(b), s) < 0 && return -1
         end
-    elseif enc == ENC_UNKNOWN
+    else                                        # ENC_UNKNOWN: every other IOENC is handled above
         return -1
-    else
-        throw(
-            NotPortedError{Nothing}(
-                nothing, "put_code: encoding $enc",
-                "ENC_ANSI is refused (needs a locale design)"
-            )
-        )
     end
     s.lastc = c
     if c == Int('\n') && (s.flags & SIO_LBUF) != 0
@@ -1188,10 +1263,11 @@ function put_code(c::Int, s::IOSTREAM)::Int
 end
 
 # PORT: pl-stream.c Sputcode
-# DIVERGES: no `tee`.
 "Write character `c` to `s`, a newline as `\\r\\n` in DOS mode: `c`, or -1 on error (pl-stream.c)."
 function Sputcode(c::Int, s::IOSTREAM)::Int
     c < 0 && return reperror(c, s)
+    t = s.tee
+    t !== nothing && t.magic == SIO_MAGIC && Sputcode(c, t)
     if c == Int('\n') && (s.flags & SIO_TEXT) != 0 && s.newline == SIO_NL_DOS &&
         s.lastc != Int('\r')
         put_code(Int('\r'), s) < 0 && return -1
@@ -1200,6 +1276,8 @@ function Sputcode(c::Int, s::IOSTREAM)::Int
 end
 
 # PORT: pl-stream.c Scanrepresent
+# DIVERGES: ENC_ANSI asks libc's `wcrtomb` under the process LC_CTYPE (`ansi_locale_init`); upstream's `assert(0)` for
+# ENC_UNKNOWN is a -1.
 "0 if `s`'s encoding can represent `c`, else -1 (pl-stream.c)."
 function Scanrepresent(c::Int, s::IOSTREAM)::Int
     enc = s.encoding
@@ -1209,14 +1287,14 @@ function Scanrepresent(c::Int, s::IOSTREAM)::Int
         return c < 0x7f ? 0 : -1
     elseif enc == ENC_UTF16BE || enc == ENC_UTF16LE
         return IS_UTF16_SURROGATE(c) ? -1 : 0      # SIZEOF_WCHAR_T > 2
+    elseif enc == ENC_ANSI
+        ansi_locale_init()
+        n = ansi_wcrtomb(c, zeros(UInt8, MBSTATE_BYTES), zeros(UInt8, PL_MB_LEN_MAX))
+        return n >= 0 ? 0 : -1
     elseif enc == ENC_WCHAR || enc == ENC_UTF8
         return 0
     end
-    throw(
-        NotPortedError{Nothing}(
-            nothing, "Scanrepresent: encoding $enc", "UTF-8 only (R1, user 2026-10-07)"
-        )
-    )
+    return -1                                   # ENC_UNKNOWN (upstream: `assert(0)`)
 end
 
 # ORIGINAL: the `case ENC_WCHAR:` arm of pl-stream.c Sgetcode as a function of its own, so that `c` is assigned on every path
@@ -1238,9 +1316,33 @@ function get_wchar_code(s::IOSTREAM)::Int
     return Int(reinterpret(Int32, chr)[1])
 end
 
+# ORIGINAL (PORT-F3): the `case ENC_ANSI:` block of pl-stream.c `Sgetcode`: bytes are fed one by one to `mbrtowc`, which keeps
+# the partial sequence in the stream's `mbstate`; `mberr:` answers the replacement character.
+"The next character of an ENC_ANSI stream: -1 at end of file (also inside a sequence), U+FFFD for a bad sequence."
+function get_ansi_code(s::IOSTREAM)::Int
+    ansi_locale_init()
+    st = s.mbstate
+    if st === nothing
+        st = zeros(UInt8, MBSTATE_BYTES)
+        s.mbstate = st
+    end
+    while true
+        c = get_byte(s)
+        # upstream's `n` is never counted up, so EOF inside a sequence is the end of file too (no "EOF in multibyte Sequence")
+        c == EOF && return c
+        rc, wc = ansi_mbrtowc(c % UInt8, st)
+        (rc == 1 || rc == 0) && return wc
+        if rc == -1
+            Sseterr(s, SIO_WARN, "Illegal multibyte Sequence")
+            break                                       # goto mberr
+        end                                             # else -2: incomplete
+    end
+    return UTF8_MALFORMED_REPLACEMENT
+end
+
 # PORT: pl-stream.c Sgetcode
-# DIVERGES: ENC_ANSI is refused (mbrtowc and the multibyte state need a locale design); ENC_WCHAR is the four-byte
-# `wchar_t` of Linux, read in the host's order (upstream's `SIZEOF_WCHAR_T == 4` branch); no `tee`.
+# DIVERGES: ENC_ANSI asks libc's `mbrtowc` under the process LC_CTYPE (`ansi_locale_init`); ENC_WCHAR is `sizeof(wchar_t) == 4`
+# native (little endian) bytes; upstream's `assert(0)` for another encoding is an `error`.
 "The next character of `s` in its encoding, or -1 at end of file (pl-stream.c)."
 function Sgetcode(s::IOSTREAM)::Int
     while true                                  # retry:
@@ -1288,13 +1390,10 @@ function Sgetcode(s::IOSTREAM)::Int
             c = get_utf16(s, false)
         elseif enc == ENC_WCHAR
             c = get_wchar_code(s)
+        elseif enc == ENC_ANSI
+            c = get_ansi_code(s)
         else
-            throw(
-                NotPortedError{Nothing}(
-                    nothing, "Sgetcode: encoding $enc",
-                    "ENC_ANSI is refused (needs a locale design)"
-                )
-            )
+            error("Sgetcode: unknown encoding $enc")    # assert(0)
         end
         # out:
         if c == Int('\r') && (s.flags & SIO_TEXT) != 0
@@ -1305,6 +1404,8 @@ function Sgetcode(s::IOSTREAM)::Int
                 continue
             end
         end
+        t = s.tee
+        t !== nothing && t.magic == SIO_MAGIC && c != -1 && Sputcode(c, t)
         return S__updatefilepos(s, c)
     end
 end
@@ -2527,6 +2628,49 @@ const ENOENT = 2
 const EINVAL = 22
 const EPERM = 1
 
+# PORT: SWI-Stream.h SIO_ADVLOCK
+"The file is locked with an advisory lock (SWI-Stream.h): set by `Sopen_file`'s lock option; closing the descriptor releases the lock."
+const SIO_ADVLOCK = UInt32(1) << 25
+
+# DIVERGES: `fcntl(2)`'s commands and lock types are Linux's (asm-generic, 64-bit: `F_RDLCK` 0, `F_WRLCK` 1, `F_SETLK` 6,
+# `F_SETLKW` 7), where upstream uses the C library's names; `_fcntl_locks_available` says whether this build can issue them.
+# Upstream's other branches of `Sopen_file` (`!FCNTL_LOCKS`: `LockFileEx` on Windows, else EINVAL) are left out: a build
+# that is not 64-bit little-endian Linux takes the final EINVAL branch. Path to close: the Windows branch.
+# (a comment, not a docstring, for each constant)
+const F_RDLCK = 0
+const F_WRLCK = 1
+const F_SETLK = 6
+const F_SETLKW = 7
+
+# ORIGINAL: the C's `FCNTL_LOCKS` (a configure test): 64-bit little-endian Linux, where `struct flock` is `short l_type,
+# short l_whence, off_t l_start, off_t l_len, pid_t l_pid` in four 64-bit words, as `_fcntl_lock_file` writes it.
+"True where `Sopen_file`'s lock option can use `fcntl` record locks (the C's `FCNTL_LOCKS`)."
+function _fcntl_locks_available()::Bool
+    return Sys.islinux() && Sys.WORD_SIZE == 64 && ENDIAN_BOM == 0x04030201
+end
+
+# PORT: pl-stream.c Sopen_file as _fcntl_lock_file
+# DIVERGES: the `FCNTL_LOCKS` block of `Sopen_file`: the `struct flock` is zeroed (`memset`, so `l_whence` is `SEEK_SET`,
+# 0, and the range the whole file), `l_type` `F_RDLCK` for a read lock and `F_WRLCK` for a write lock, then
+# `fcntl(fd, wait ? F_SETLKW : F_SETLK, &buf)`, retried on EINTR without `PL_handle_signals` (`Sopen_file` has no local
+# data here, and no OS signal handler is installed: as `S__wait`). Returns 0, or the errno of the failed call. The call
+# is `gc_safe`: `F_SETLKW` blocks, and the other threads' garbage collector does not wait for it.
+"Lock the whole file on `io`'s descriptor, a write lock if `wrlock`, waiting for it if `wait`: 0, or the errno (pl-stream.c)."
+function _fcntl_lock_file(io::IOStream, wrlock::Bool, wait::Bool)::Int
+    buf = zeros(Int64, 4)                                   # memset(&buf, 0, sizeof(buf))
+    buf[1] = wrlock ? F_WRLCK : F_RDLCK                     # l_type, the low 16 bits of word 1
+    cmd = Cint(wait ? F_SETLKW : F_SETLK)
+    fd = Base.cconvert(Cint, Base.fd(io))
+    while true
+        rc = GC.@preserve buf @ccall gc_safe = true fcntl(
+            fd::Cint, cmd::Cint; pointer(buf)::Ptr{Int64}
+        )::Cint
+        rc == 0 && return 0
+        err = Int(Base.Libc.errno())
+        err == Base.Libc.EINTR || return err
+    end
+end
+
 "The process's file creation mask (`umask(2)`, read by setting it and putting it back)."
 function _current_umask()::Int
     old = ccall(:umask, Cuint, (Cuint,), 0o022)
@@ -2573,15 +2717,18 @@ end
 # DIVERGES: returns `(stream, errno)` — the stream, or `nothing` and the errno that upstream leaves
 # in `errno`; the file is Julia's (`open`, an `IOStream`), so a failure's errno is what Julia's
 # `SystemError` carries; a new file gets `mode` less the umask by a `chmod` after the open, and
-# upstream's advisory locks (`l`, `L`: `fcntl`) are refused as upstream's own no-locking branch
-# does (EINVAL). `how`: `r`, `w`, `a` or `u`, then `b` (binary), `r` (no position), `m` and three
-# octal digits (the mode of a new file).
+# upstream's advisory locks (`l`, `L`) are `fcntl` record locks through `_fcntl_lock_file` where
+# `_fcntl_locks_available`, else the C's final no-locking branch (the file is closed again, EINVAL). `how`: `r`, `w`, `a`
+# or `u`, then `b` (binary), `r` (no position), `l` or `L` and `r` or `w` (a read or write lock; `L`: fail instead of
+# waiting), `m` and three octal digits (the mode of a new file).
 "Open the file `path` as `how` says: the stream and 0, or `nothing` and the errno (pl-stream.c)."
 function Sopen_file(path::String, how::String)::Tuple{Union{Nothing, IOSTREAM}, Int}
     isempty(how) && return (nothing, EINVAL)
     op = how[1]
     flags = SIO_FILE | SIO_TEXT | SIO_RECORDPOS | SIO_FBUF
     enc = ENC_UNKNOWN
+    lock = 0                                                # lnone = 0, lread = 1, lwrite = 2
+    wait = true
     mode = Int(0o666)
     i = 2
     while i <= lastindex(how)
@@ -2591,12 +2738,23 @@ function Sopen_file(path::String, how::String)::Tuple{Union{Nothing, IOSTREAM}, 
             enc = ENC_OCTET
         elseif c == 'r'                                     # no record
             flags &= ~SIO_RECORDPOS
+        elseif c == 'l' || c == 'L'                         # lock r: read, w: write
+            c == 'L' && (wait = false)
+            i += 1
+            lc = i <= lastindex(how) ? how[i] : '\0'
+            if lc == 'r'
+                lock = 1
+            elseif lc == 'w'
+                lock = 2
+            else
+                return (nothing, EINVAL)
+            end
         elseif c == 'm'
             (i + 3 <= lastindex(how) && all(d -> '0' <= d <= '7', how[(i + 1):(i + 3)])) ||
                 return (nothing, EINVAL)
             mode = parse(Int, how[(i + 1):(i + 3)]; base=8)
             i += 3
-        else                                                # 'l', 'L' (locks: none) and the rest
+        else
             return (nothing, EINVAL)
         end
         i += 1
@@ -2616,8 +2774,21 @@ function Sopen_file(path::String, how::String)::Tuple{Union{Nothing, IOSTREAM}, 
 
     io = _open_julia_file(path, op, mode)
     io isa Int && return (nothing, io)
+    if lock != 0
+        err = EINVAL                                        # no locking here: close and EINVAL
+        _fcntl_locks_available() && (err = _fcntl_lock_file(io, lock == 2, wait))
+        if err != 0
+            try
+                close(io)
+            catch e
+                e isa Union{SystemError, Base.IOError} || rethrow()
+            end
+            return (nothing, err)
+        end
+    end
     s = Snew(Sjulia_io(io, true), flags, Siofunctions)
     enc != ENC_UNKNOWN && (s.encoding = enc)
+    lock != 0 && (s.flags |= SIO_ADVLOCK)
     return (s, 0)
 end
 
@@ -2644,7 +2815,9 @@ function Sfdopen(fd::Int, type::String)::Tuple{Union{Nothing, IOSTREAM}, Int}
         return (nothing, EINVAL)
     end
     (length(type) < 2 || type[2] != 'b') && (flags |= SIO_TEXT)
-    return (Snew(Sjulia_io(Base.fdio("<fd $fd>", fd, true), true), flags, Siofunctions), 0)
+    s = Snew(Sjulia_io(Base.fdio("<fd $fd>", fd, true), true), flags, Siofunctions)
+    s.fileno = fd                               # upstream's SIO_FILE handle is the descriptor (`S__fileno`)
+    return (s, 0)
 end
 
 # ── STREAM2: the memory file's remaining functions (pl-stream.c) ────────────────────────────────
@@ -3065,17 +3238,11 @@ function Scontrol_file(h::Sjulia_io, action::Int, arg::Base.RefValue{Int64})::In
     end
 end
 
-# ORIGINAL: the `iri_hook` Sopen_iri_or_file calls where no hook was given: pl-file.c's `iri_hook` calls the Prolog
-# `$iri`:iri_hook/4 of init.pl, which the kernel serves for the pl-files.c sites (src/os/pl-files.jl `iri_hook`); here an IRI is still refused by name.
-function _sopen_iri_refused(path::String, mname::Symbol)::Nothing
-    throw(NotPortedError{String}(path, "Sopen_iri_or_file: an IRI ($mname)", "LB4"))
-end
-
 # PORT: pl-stream.c Sopen_iri_or_file
 # DIVERGES: returns `(stream, errno)` as `Sopen_file` does; `iri_hook` is the function `(path, mname)` that opens the IRI
 # `path` for `mname` (`:read` or `:write`) and answers the stream or `nothing` (upstream's hook answers false, `errno` is
-# then left as 0 here); it is called through `Base.invokelatest` (a function of any type), and the one `Sopen_iri_or_file(path, how)`
-# passes refuses an IRI with a `NotPortedError`.
+# then left as 0 here); it is called through `Base.invokelatest` (a function of any type). The form `Sopen_iri_or_file(ld, path,
+# how)` (src/os/pl-files.jl, where `PL_local_data` is known) is upstream's own: it passes `iri_hook(path, IRI_OPEN, mname, 0, &s)` of the engine `ld` (upstream: `GET_LD`).
 "Open `path` as `how` says: through `iri_hook` if it is an IRI, else `Sopen_file`; the stream and 0, or `nothing` and the errno (pl-stream.c)."
 function Sopen_iri_or_file(
     path::String, how::String, iri_hook::Function
@@ -3098,8 +3265,6 @@ function Sopen_iri_or_file(
     end
     return Sopen_file(path, how)
 end
-Sopen_iri_or_file(path::String, how::String)::Tuple{Union{Nothing, IOSTREAM}, Int} =
-    Sopen_iri_or_file(path, how, _sopen_iri_refused)
 
 # ── STREAM2-F: formatted output (pl-stream.c, section PRINTF) ───────────────────────────────────
 # DIVERGES, the whole section: C's variable argument list (`...`, `va_list`) is a `Vector{SvaArg}` consumed from the front
@@ -3108,8 +3273,7 @@ Sopen_iri_or_file(path::String, how::String)::Tuple{Union{Nothing, IOSTREAM}, In
 # to its first 0 byte (or its end), or a `String` (its UTF-8 bytes). `char` is signed as on x86-64: a format byte >= 0x80
 # reaches `Sputcode` negative and the call fails with -1 (upstream does the same; a non-ASCII literal belongs in a `%Us` argument).
 # The `SLOCK`/`SUNLOCK` macros are empty (no stream mutex). The process-global `Soutput` and `Serror` are the arguments
-# `soutput` and `serror` (see `Sgets`). No code yet: `Svfscanf` (`#if 0`), `%#g` (the `#` flag of
-# `g` keeps trailing zeros: a named refusal). `%As` is pl-write.c's `writeAtomText` (src/pl-write.jl).
+# `soutput` and `serror` (see `Sgets`). No code yet: `Svfscanf` (`#if 0`). `%As` is pl-write.c's `writeAtomText` (src/pl-write.jl).
 
 # ORIGINAL: pl-stream.c's `va_arg` kinds as the arguments of the Julia functions: an integer (`Int64`, or `UInt64` for a
 # pointer or a `size_t`), a `double`, a `char *` (`nothing` is NULL; a `String` or the bytes of a C string), a `wchar_t *` (`Vector{Int32}`).
@@ -3246,20 +3410,13 @@ function _svf_int(conv::Int, islong::Int, modified::Bool, v::Int64)::Vector{UInt
 end
 
 # ORIGINAL: the `SNPRINTF3`/`SNPRINTF4` of the floating point conversions of Svfprintf (`%f %e %E %g %G`): `pl-fmt.jl`'s
-# `_fmt_c_printf_float` (C's `snprintf` of one `double`); `modified` (`%#f`, `%#e`) keeps the decimal point of a zero
-# precision, `%#g` is refused.
+# `_fmt_c_printf_float` (C's `snprintf` of one `double`); `modified` (the `#` flag) keeps the decimal point, and `%#g`
+# its trailing zeros.
 function _svf_float(
     conv::Int, modified::Bool, has_prec::Bool, prec::Int, v::Float64
 )::Vector{UInt8}
-    if modified && (conv == Int('g') || conv == Int('G'))
-        throw(
-            NotPortedError{Nothing}(
-                nothing, "Svfprintf: %#g", "STREAM2-F: the # flag of g keeps trailing zeros"
-            )
-        )
-    end
     p = has_prec && prec >= 0 ? prec : 6
-    str = _fmt_c_printf_float(v, conv, p)
+    str = _fmt_c_printf_float(v, conv, p, modified)
     if modified && isfinite(v) && !occursin('.', str)
         ei = findfirst(c -> c == 'e' || c == 'E', str)
         str = ei === nothing ? str * "." : str[1:(ei - 1)] * "." * str[ei:end]
@@ -3273,7 +3430,7 @@ end
 # conversion (`%c` is UTF-8, numbers ANSI), the field of `%s` a decoded vector; the width of a right aligned field is
 # what upstream counts (`%c`: the UTF-8 bytes; `%s`: bytes for ANSI, characters for UTF-8, elements for WCHAR; `%Ls`: upstream
 # asserts, as the `@assert` here). Upstream's `fs_malloced` (a field larger than 100 bytes) has no code here. `%As` is
-# `writeAtomText` (src/pl-write.jl; its precision is in elements, `%WAs` takes a `Vector{Int32}`); `%#g` throws a `NotPortedError`.
+# `writeAtomText` (src/pl-write.jl; its precision is in elements, `%WAs` takes a `Vector{Int32}`).
 # As upstream, an error leaves the stream's temporary buffer in place.
 "Write the format `fm` with the arguments `args` to `s`: the number of characters written, or -1 on error (pl-stream.c)."
 function Svfprintf(s::IOSTREAM, fm::Vector{UInt8}, args::Vector{SvaArg})::Int

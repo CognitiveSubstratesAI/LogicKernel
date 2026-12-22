@@ -7,7 +7,7 @@
 # through python ctypes, every `restype` set to c_bool). A stub is its LD form once the gate has run, so each row asks two things:
 # the stub returns what its LD form returns on the same handle, and the value is the one swipl answered. A bad handle ends the
 # process through `PL_api_error` in swipl; the kernel raises a Julia `error` with the finished message (`_api_error`), and the rows
-# read the message ("illegal term_t N (out of range|freed|not in any foreign frame)", "invalid atom_t N (bad tag|out of range)";
+# read the message (the three texts of `valid_term_t`, "invalid atom_t N (bad tag|out of range)";
 # FLI2's, FLI3's and NEXT10's rows hold the wording of each check). The functor word `f` of `PL_is_functor` is NOT checked by
 # upstream's stub (pl-fli.c:2937): a word that is no functor answers false here (the guard of `PL_is_functor_api`); swipl's own
 # answer for such a word was not asked (it compares the word with the functor word of the term, so false as well).
@@ -27,6 +27,7 @@ function _f5_engine()
     return gd, ld
 end
 
+# every error these rows ask for is `PL_api_error` (pl-init.c `vsysError("API", …)`): the text after its prefix
 "The message of the Julia `error` `f` raises, or `nothing` when it returns."
 function _f5_err(f)
     try
@@ -34,9 +35,19 @@ function _f5_err(f)
         return nothing
     catch e
         e isa ErrorException || rethrow()
-        return e.msg
+        api = "ERROR: API error: "
+        return if startswith(e.msg, api)
+            String(chopprefix(e.msg, api))
+        else
+            "not an API error: $(e.msg)"
+        end
     end
 end
+
+# the three messages of `valid_term_t` (pl-fli.c), for the handle `t`
+_f5_range(t) = "invalid term_t $t (out of range)"
+_f5_freed(t) = "invalid term_t $t (freed)"
+_f5_noframe(t) = "invalid term_t $t (not in any foreign frame)"
 
 "A frame at `base` running the foreign predicate `name/arity` of the system module."
 function _f5_frame(gd, ld, name::String, arity::Int, base::Int)
@@ -201,9 +212,9 @@ end
     @test LK.indexFunctor(fbig) > ld.functors.highest
     # the order: `t` is checked, `f` is not, with the gate open
     @test _f5_err(() -> LK.PL_is_functor_api(ld, -1, f2)) ==
-        "illegal term_t -1 (out of range)"
+        _f5_range(-1)
     @test _f5_err(() -> LK.PL_is_functor_api(ld, -1, fbig)) ==
-        "illegal term_t -1 (out of range)"
+        _f5_range(-1)
     @test _f5_err(() -> LK.PL_is_functor_api(ld, h_f, fbig)) === nothing
     # the gate closed: a freed handle is read as its slot holds (the atom term_t_free), with no error
     _F5_OFF(ld)
@@ -235,11 +246,11 @@ end
     LK.PL_free_term_ref(ld, t3 + 1)                          # a middle handle: freed
     p = ld.lTop
     @test _f5_err(() -> LK.PL_put_variable_api(ld, -1)) ==
-        "illegal term_t -1 (out of range)"
+        _f5_range(-1)
     @test _f5_err(() -> LK.PL_put_variable_api(ld, t3 + 1)) ==
-        "illegal term_t $(t3 + 1) (freed)"
+        _f5_freed(t3 + 1)
     @test _f5_err(() -> LK.PL_put_variable_api(ld, p)) ==
-        "illegal term_t $(p) (not in any foreign frame)"
+        _f5_noframe(p)
     @test LK.PL_is_atom(ld, t3 + 2)                          # a refused call edits nothing
     # the gate closed: no check, the freed handle is written
     _F5_OFF(ld)
@@ -262,20 +273,20 @@ end
     badw = UInt64(0)                                         # tag of a variable: no atom
     outw = LK.MK_ATOM(UInt64(ld.atoms.highest + 100))        # an atom tag with an index beyond the table
     @test _f5_err(() -> LK.PL_put_atom_api(ld, -1, w_zz)) ==
-        "illegal term_t -1 (out of range)"
+        _f5_range(-1)
     @test _f5_err(() -> LK.PL_put_atom_api(ld, t, badw)) ==
         "invalid atom_t $(badw) (bad tag)"
     @test _f5_err(() -> LK.PL_put_atom_api(ld, t, outw)) ==
         "invalid atom_t $(outw) (out of range)"
     @test _f5_err(() -> LK.PL_put_atom_api(ld, -1, badw)) ==
-        "illegal term_t -1 (out of range)"
+        _f5_range(-1)
     @test lk_eq(LK.PL_get_atom(ld, t), _f5a("zz"))           # a refused call edits nothing
     # a freed handle is refused as the user's handle
     t3 = LK.PL_new_term_refs(ld, 2)
     LK.PL_put_atom(ld, t3, _f5a("p1"))
     LK.PL_put_atom(ld, t3 + 1, _f5a("p2"))
     LK.PL_free_term_ref(ld, t3)                              # below the top: freed
-    @test _f5_err(() -> LK.PL_put_atom_api(ld, t3, w_zz)) == "illegal term_t $(t3) (freed)"
+    @test _f5_err(() -> LK.PL_put_atom_api(ld, t3, w_zz)) == _f5_freed(t3)
     # the gate closed: no check at all, the word is stored as it is (the last row: the slot is restored after)
     _F5_OFF(ld)
     @test LK.PL_put_atom_api(ld, t3, w_zz) === true
@@ -306,9 +317,9 @@ end
     LK.PL_free_term_ref(ld, t3 + 1)
     p = ld.lTop
     for f in (LK.PL_put_int64_api, LK.PL_put_integer_api)
-        @test _f5_err(() -> f(ld, -1, 5)) == "illegal term_t -1 (out of range)"
-        @test _f5_err(() -> f(ld, t3 + 1, 5)) == "illegal term_t $(t3 + 1) (freed)"
-        @test _f5_err(() -> f(ld, p, 5)) == "illegal term_t $(p) (not in any foreign frame)"
+        @test _f5_err(() -> f(ld, -1, 5)) == _f5_range(-1)
+        @test _f5_err(() -> f(ld, t3 + 1, 5)) == _f5_freed(t3 + 1)
+        @test _f5_err(() -> f(ld, p, 5)) == _f5_noframe(p)
         @test lk_eq(LK.PL_get_atom(ld, t3 + 2), _f5a("p3"))   # a refused call edits nothing
     end
     # the gate closed: the freed handle takes the integer
@@ -347,17 +358,17 @@ end
     # the checks, in upstream's order: t1 (the user's handle), then t2 (a term reference)
     h = rows[1][2]
     @test _f5_err(() -> LK.PL_put_term_api(ld, -1, -2)) ==
-        "illegal term_t -1 (out of range)"
-    @test _f5_err(() -> LK.PL_put_term_api(ld, h, -2)) == "illegal term_t -2 (out of range)"
-    @test _f5_err(() -> LK.PL_put_term_api(ld, -1, h)) == "illegal term_t -1 (out of range)"
+        _f5_range(-1)
+    @test _f5_err(() -> LK.PL_put_term_api(ld, h, -2)) == _f5_range(-2)
+    @test _f5_err(() -> LK.PL_put_term_api(ld, -1, h)) == _f5_range(-1)
     # a freed t1 or t2: refused with the gate open, used as it is with the gate closed
     t2 = LK.PL_new_term_refs(ld, 2)
     LK.PL_put_atom(ld, t2, _f5a("gone"))
     LK.PL_put_atom(ld, t2 + 1, _f5a("keep"))
     LK.PL_free_term_ref(ld, t2)                              # below the top: freed
-    @test _f5_err(() -> LK.PL_put_term_api(ld, t2, h)) == "illegal term_t $(t2) (freed)"
+    @test _f5_err(() -> LK.PL_put_term_api(ld, t2, h)) == _f5_freed(t2)
     @test _f5_err(() -> LK.PL_put_term_api(ld, t2 + 1, t2)) ==
-        "illegal term_t $(t2) (freed)"
+        _f5_freed(t2)
     @test lk_eq(LK.PL_get_atom(ld, t2 + 1), _f5a("keep"))     # a refused call edits nothing
     _F5_OFF(ld)
     @test LK.PL_put_term_api(ld, t2, h) === true
@@ -379,10 +390,10 @@ end
     top0 = ld.lTop
     _F5_ON(ld)
     for (name, f) in _F5_ONE
-        @test _f5_err(() -> f(ld, -1, x, fd)) == "illegal term_t -1 (out of range)"
-        @test _f5_err(() -> f(ld, t + 1, x, fd)) == "illegal term_t $(t + 1) (freed)"
+        @test _f5_err(() -> f(ld, -1, x, fd)) == _f5_range(-1)
+        @test _f5_err(() -> f(ld, t + 1, x, fd)) == _f5_freed(t + 1)
         @test _f5_err(() -> f(ld, p, x, fd)) ==
-            "illegal term_t $(p) (not in any foreign frame)"
+            _f5_noframe(p)
         @test ld.lTop == top0                                # a bad handle edits nothing
     end
     # the good handles pass the gate
@@ -421,11 +432,11 @@ end
     @test LK.PL_is_functor_api(ld, a0, fd) === false
     # PL_put_variable, PL_put_atom (its `t`) and PL_put_term (its `t1`) check the user's handle: an argument is none
     @test _f5_err(() -> LK.PL_put_variable_api(ld, a0)) ==
-        "illegal term_t $(a0) (not in any foreign frame)"
+        _f5_noframe(a0)
     @test _f5_err(() -> LK.PL_put_atom_api(ld, a0, w_ab)) ==
-        "illegal term_t $(a0) (not in any foreign frame)"
+        _f5_noframe(a0)
     @test _f5_err(() -> LK.PL_put_term_api(ld, a0, t)) ==
-        "illegal term_t $(a0) (not in any foreign frame)"
+        _f5_noframe(a0)
     # PL_put_int64 and PL_put_integer check a plain handle (upstream's valid_term_t): an argument is written
     @test LK.PL_put_int64_api(ld, a0, 7) === true
     @test LK.PL_get_int64(ld, a0) == 7

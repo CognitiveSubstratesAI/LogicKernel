@@ -279,6 +279,6 @@ MUTANTS = [
          new="(Culong, Ptr{UInt8}), self, UInt8[0x00]) == 0"),
     dict(id="A7-M66 set_os_thread_name: the atom's name is not used (KILL thread-name testset)",
          file=TH, targets=TARGETS,
-         old="    return set_os_thread_name_from_charp(sym_text(alias))",
+         old="    return set_os_thread_name_from_charp(String(text.text))",
          new="    return set_os_thread_name_from_charp(\"lk\")"),
 ]

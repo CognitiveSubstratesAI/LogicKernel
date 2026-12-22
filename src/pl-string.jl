@@ -825,8 +825,7 @@ end
 unit_length(enc::IOENC)::Int = enc === ENC_WCHAR ? 4 : 1
 
 # PORT: pl-text.h ERR_TEXT_ILLEGAL_UTF16
-# DIVERGES: `PL_canonicalise_text` of src/os/pl-text.jl gives only `ERR_TEXT_INVALID_CODE_POINT`; these two come
-# from the UTF-16 decode below (`utf16_to_text`).
+# (`PL_canonicalise_text`'s two UTF-16 results, given by the decode below, `utf16_to_text`; `text_error` raises them)
 "`utf16_to_text`'s error: a lead surrogate without its trail (pl-text.h)."
 const ERR_TEXT_ILLEGAL_UTF16 = -2
 # PORT: pl-text.h ERR_TEXT_INCOMPLETE_MULTIBYTE_SEQUENCE
@@ -852,8 +851,8 @@ end
 
 # PORT: pl-text.c PL_canonicalise_text as utf16_to_text
 # (the ENC_UTF16LE and ENC_UTF16BE case)
-# DIVERGES: src/os/pl-text.jl's `PL_canonicalise_text` refuses the two encodings by name, so the decode is here
-# and returns the text, or the error code; the byte order is read explicitly where upstream flips the bytes
+# DIVERGES: the decode `PL_canonicalise_text` (src/os/pl-text.jl) calls, a function of its own: it returns the
+# text, or the error code; the byte order is read explicitly where upstream flips the bytes
 # (`flip_shorts`) to the native order. The wide branch is upstream's as it stands (pl-text.c, `if ( wide )`): a
 # lead surrogate is replaced by the pair's code point and the loop steps ONE unit, so the trail is copied as a
 # character too, and `length` is the number of units. The result is not canonical: the trail is then refused
@@ -922,17 +921,6 @@ function PL_syntax_error(ld::PL_local_data{T}, msg::String, ::Nothing)::Bool whe
     return PL_raise_exception(ld, ex)
 end
 
-# PORT: pl-text.c text_error as string_bytes_text_error
-# (the two UTF-16 codes)
-"Raise the error for the code `rc` of `utf16_to_text` or of `PL_canonicalise_text`; false (pl-text.c)."
-function string_bytes_text_error(ld::PL_local_data{T}, rc::Int)::Bool where {T}
-    rc == ERR_TEXT_ILLEGAL_UTF16 &&
-        return PL_syntax_error(ld, "illegal_utf16_sequence", nothing)
-    rc == ERR_TEXT_INCOMPLETE_MULTIBYTE_SEQUENCE &&
-        return PL_syntax_error(ld, "incomplete_multibyte_sequence", nothing)
-    return text_error(ld, rc)
-end
-
 # ORIGINAL (T2): upstream's `PL_encoding_to_atom` (NOT PORTED in src/os/pl-file.jl) as the first name of
 # `encoding_names` that has `enc`.
 "The name of the encoding `enc` (pl-file.c `PL_encoding_to_atom`'s atom text)."
@@ -951,26 +939,36 @@ function text_representation_error(ld::PL_local_data{T}, enc::IOENC)::Bool where
 end
 
 # PORT: pl-text.c PL_text_recode
-# DIVERGES: the encodings `string_bytes/3` reaches: the target is `ENC_UTF8`, `ENC_ISO_LATIN_1`, `ENC_OCTET`,
-# `ENC_ASCII`, `ENC_UTF16LE` or `ENC_UTF16BE` and `text` is canonical (the caller canonicalises it; upstream's
-# `PL_get_text` gives canonical texts, the kernel's does not, see `PL_chars_t`). The bytes go into `text.text`
+# DIVERGES: `text` is canonical where upstream asserts it (the caller canonicalises it; upstream's `PL_get_text` gives
+# canonical texts, the kernel's does not, see `PL_chars_t`); `default: assert(0)` is an `error`. The bytes go into `text.text`
 # (a Julia vector: no buffers), the `length` is in bytes for UTF-8 and UTF-16, in characters for the others.
-# NOT PORTED: the `ENC_ANSI` source and target (the locale; `string_bytes/3` refuses it by name first).
 "Recode the canonical `text` to `encoding` in place; false after the error (pl-text.c)."
 function PL_text_recode(
     ld::PL_local_data{T}, text::PL_chars_t, encoding::IOENC
 )::Bool where {T}
     text.encoding === encoding && return true
     if encoding === ENC_UTF8
-        if text.encoding === ENC_ISO_LATIN_1
+        text.encoding in (ENC_ASCII, ENC_ISO_LATIN_1, ENC_WCHAR, ENC_ANSI) ||
+            error("PL_text_recode: $(text.encoding) to ENC_UTF8")       # default: assert(0)
+        if text.encoding === ENC_ASCII
+            text.encoding = ENC_UTF8
+            text.canonical = false
+            return true
+        elseif text.encoding === ENC_ISO_LATIN_1
             if !any(c -> c & 0x80 != 0, text.text)           # ASCII; nothing to do
                 text.encoding = ENC_UTF8
                 text.canonical = false
                 return true
             end
         end
+        cps = if text.encoding === ENC_ANSI
+            _ansi_code_points(text.text, text.length)
+        else
+            _text_code_points(text)
+        end
+        cps === nothing && return false                     # encoding error
         b = UInt8[]
-        for c in _text_code_points(text)
+        for c in cps
             utf8_put_char(b, c)
         end
         text.text = b
@@ -981,6 +979,8 @@ function PL_text_recode(
     elseif encoding === ENC_ISO_LATIN_1 || encoding === ENC_OCTET || encoding === ENC_ASCII
         @assert text.canonical "PL_text_recode: a text that is not canonical"
         text.encoding === ENC_WCHAR && return text_representation_error(ld, encoding)
+        text.encoding === ENC_ISO_LATIN_1 ||
+            error("PL_text_recode: $(text.encoding) to $encoding")      # default: assert(0)
         if encoding === ENC_ASCII
             for c in text.text
                 c >= 128 && return text_representation_error(ld, encoding)
@@ -991,6 +991,8 @@ function PL_text_recode(
         return true
     elseif encoding === ENC_UTF16LE || encoding === ENC_UTF16BE
         @assert text.canonical "PL_text_recode: a text that is not canonical"
+        text.encoding === ENC_ISO_LATIN_1 || text.encoding === ENC_WCHAR ||
+            error("PL_text_recode: $(text.encoding) to $encoding")      # default: assert(0)
         b = UInt8[]
         for c in _text_code_points(text)
             units = c > 0xffff ? utf16_encode(c) : (c,)
@@ -1007,13 +1009,11 @@ function PL_text_recode(
         text.encoding = encoding
         text.canonical = false
         return true
+    elseif encoding === ENC_ANSI
+        @assert text.canonical "PL_text_recode: a text that is not canonical"
+        return PL_mb_text(ld, text, REP_MB)                 # no CVT_EXCEPTION: fails silently
     end
-    throw(
-        NotPortedError{Nothing}(
-            nothing, "PL_text_recode to $encoding",
-            "the locale (ENC_ANSI) is refused by name"
-        )
-    )
+    return error("PL_text_recode: to $encoding")                    # default: assert(0)
 end
 
 # PORT: pl-string.c string_bytes as pl_string_bytes3_va
@@ -1021,9 +1021,9 @@ end
 # DIVERGES: `PL_get_nchars(A2, …, CVT_LIST|REP_ISO_LATIN_1|CVT_EXCEPTION)` is `PL_get_text` plus the refusal
 # of a wide text, `representation_error(encoding)` for ISO Latin-1 as upstream's `PL_mb_text`; the byte list is
 # a canonical ISO Latin-1 text. `PL_unify_chars(A2, PL_CODE_LIST|REP_ISO_LATIN_1, …)` is `PL_unify_text` of
-# that text. NOT PORTED: the encoding `text` (`ENC_ANSI`, the locale) is refused by name, `NotPortedError`.
-# Decoding with `ascii` ends in `PL_canonicalise_text` of `ENC_ASCII`, refused by name there (swipl 10.1.19
-# fails an assertion at that line).
+# that text. The encoding `text` (`ENC_ANSI`) goes through the locale: a character it cannot hold fails the encoding.
+# Decoding with `ascii` ends in `PL_canonicalise_text` of `ENC_ASCII`, which that function does not take: an `error`
+# (its last arm, pl-text.c).
 """
 `string_bytes/3` (pl-string.c): `A2` is the list of bytes of the text `A1` in the encoding `A3`, or `A1` the
 string the bytes `A2` hold in that encoding.
@@ -1039,11 +1039,6 @@ function pl_string_bytes3_va(
     if enc === ENC_UNKNOWN || enc === ENC_WCHAR
         return PL_domain_error(ld, "encoding", A3) ? FTRUE : FFALSE
     end
-    enc === ENC_ANSI && throw(
-        NotPortedError{T}(
-            ename, "string_bytes/3 with the encoding text", "ENC_ANSI is the locale"
-        )
-    )
 
     t = PL_get_text(
         ld, A1, CVT_ATOM | CVT_STRING | CVT_LIST | CVT_EXCEPTION | CVT_VARNOFAIL
@@ -1077,7 +1072,7 @@ function pl_string_bytes3_va(
     txt = PL_chars_t(bytes.text[1:len], len ÷ unit_length(enc), enc, false)
     if enc === ENC_UTF16LE || enc === ENC_UTF16BE
         r = utf16_to_text(txt)
-        r isa Int && return string_bytes_text_error(ld, r) ? FTRUE : FFALSE
+        r isa Int && return text_error(ld, r) ? FTRUE : FFALSE
         txt = r
     end
     return PL_unify_text(ld, A1, 0, txt, PL_STRING) ? FTRUE : FFALSE

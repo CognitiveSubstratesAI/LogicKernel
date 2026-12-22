@@ -60,11 +60,14 @@ end
     ld.stacks_limit = lim1
     # the limit refuses: `ensureGlobalSpace(0)` raises the overflow, nothing is trailed (the third cell is not on the trail)
     c3 = _w1_cell!(ld)
-    lim0 = ld.stacks_limit
+    # room is the MODELLED size (`_globalMax`, the pin's hasGlobalSpace): a limit of 0 alone refuses only a growth, so the
+    # model is put below `gTop` as well
+    lim0, size0 = ld.stacks_limit, ld.global_size
     ld.stacks_limit = 0
+    ld.global_size = ld.gTop - LK.STACK_NALLOC_SLACK
     @test LK.grow_trail_ptr(ld, c3) === false
     @test length(ld.trail) == n0 + 3
     @test ld.exception_term != 0                                # the pending resource error
-    ld.stacks_limit = lim0
+    ld.stacks_limit, ld.global_size = lim0, size0
     LK.PL_clear_exception(ld)
 end

@@ -125,11 +125,12 @@ t35(R) :- ans(A-B-C, ( reset(evid2_p(X), Ball, Cont), A = Ball, call(Cont), B = 
         reset(evid2_p(Y), Ball2, Cont2), ( Cont2 == 0 -> C = done ; call(Cont2), C = Y-Ball2 ) ), R).
 evid2_p(X) :- shift(ball(1)), X = after_shift.
 % os/pl-glob.c: a file name with a non-ASCII character in a pattern's expansion
+% (the paths are built with atomic_list_concat/2: directory_file_path/3 is library(filesex), which the kernel does not load)
 t36(R) :- ans(L, ( tmp_file(evid2, Dir), make_directory(Dir),
-        forall(member(N, ['é.evid2', 'z.evid2', '✓.evid2']), ( directory_file_path(Dir, N, P), open(P, write, S), close(S) )),
-        directory_file_path(Dir, '*.evid2', Pat), expand_file_name(Pat, Fs0), findall(B, ( member(F, Fs0), file_base_name(F, B) ), Bs),
+        forall(member(N, ['é.evid2', 'z.evid2', '✓.evid2']), ( atomic_list_concat([Dir, '/', N], P), open(P, write, S), close(S) )),
+        atomic_list_concat([Dir, '/*.evid2'], Pat), expand_file_name(Pat, Fs0), findall(B, ( member(F, Fs0), file_base_name(F, B) ), Bs),
         msort(Bs, L),
-        forall(member(N, ['é.evid2', 'z.evid2', '✓.evid2']), ( directory_file_path(Dir, N, P), delete_file(P) )), delete_directory(Dir) ), R).
+        forall(member(N, ['é.evid2', 'z.evid2', '✓.evid2']), ( atomic_list_concat([Dir, '/', N], P), delete_file(P) )), delete_directory(Dir) ), R).
 % pl-rec.c: the atoms of a recorded term stay across an atom GC
 t37(R) :- ans(X-Y, ( atom_concat(evid2_rec_, 77, A), recorda(evid2_key, f(A, "s", [A, b], 1.5), Ref), garbage_collect_atoms,
         recorded(evid2_key, X, Ref), erase(Ref), garbage_collect_atoms, X = f(A2, _, _, _), atom_concat(evid2_rec_, 77, Y0), Y = A2-Y0 ), R).

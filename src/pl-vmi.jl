@@ -13,7 +13,7 @@
 # query's `I_EXITQUERY`. Each carries upstream's `VMI(name, flags, argc, argtypes)`: its flags
 # (`VIF_LCO`, `VIF_BREAK`) and its operand kinds (`CA1_*`). The BODIES are in `PL_next_solution`'s run
 # loop (src/pl-wam.jl), as upstream `#include`s pl-vmi.c inside it. Upstream numbers instructions by
-# their order in pl-vmi.c; these numbers keep that order up to `I_TCALL` (`B_VAR0 + index` needs the
+# their order in pl-vmi.c; these numbers keep that order from `D_BREAK` (0, as upstream's) up to `I_TCALL` (`B_VAR0 + index` needs the
 # three consecutive) and then append, in the order the steps declared them: `I_CUT` (V2), then V4a's,
 # then V5a2's deterministic foreign calls (`I_FCALLDET0 + arity` needs the eleven consecutive), then
 # V6b's type tests (`I_VAR` … `I_CALLABLE`, in pl-vmi.c's order), then V8's `A_ADD_FC`, then V9a's
@@ -33,15 +33,15 @@
 # calls (`I_DEPARTATM`, `I_CALLATM`, `I_DEPARTATMV`, `I_CALLATMV`, in pl-vmi.c's order), then ARGINL's
 # inline `arg/3` (`B_ARG_CF`, `B_ARG_VF`, in pl-vmi.c's order), then TAB1-min's wrapper supervisors and
 # LB4 b2's continuation and engine instructions, numbered together in pl-vmi.c's order (audit D-0407
-# item 3): `I_YIELD` (pl-vmi.c:2410), `I_CUTCHP` (:2935), `S_INCR_DYNAMIC` (:3522, TB6: the
+# item 3): `I_YIELD` (pl-vmi.c:2410), `I_CUTCHP` (:2935), `S_THREAD_LOCAL` (:3499, S13BRK2), `S_INCR_DYNAMIC` (:3522, TB6: the
 # eight after it renumbered by one), `S_WRAP` (:3560), `S_CALLWRAPPER` (:3624),
 # `S_TABLED` (:3644), AR1 (d)'s arithmetic instructions (`A_ENTER` (:3797) ... `A_FIRSTVAR_IS` (:4352), 25 of the 26
 # the pin has besides `A_ADD_FC`, which is earlier in the table; `A_INTEGERW` is the exception, see NOT EMITTED),
 # `I_RESET` (:5754), `I_EXITRESET` (:5801), `I_CALLCONT` (:5839), `I_SHIFT` (:5874),
 # `I_SHIFTCP` (:5908), the tail from `B_ARG_CF` (:1537) on ascending in the table; the whole table is not
 # in pl-vmi.c's order, earlier steps grouped their instructions by landing, and the row of
-# test_cont_boot_swipl.jl compares that tail. `I_CUTCHP` runs (b2); CONT1 runs the other six, except
-# the engine branch of `I_YIELD` (TH1), which is refused by name; the tabled branches of `I_RESET` /
+# test_cont_boot_swipl.jl compares that tail. `I_CUTCHP` runs (b2); CONT1 runs the other six, and
+# S13YLD the engine branch of `I_YIELD`; the tabled branches of `I_RESET` /
 # `I_EXITRESET` run since TB2c (pl-vmi.c:5768, :5812 at the pin).
 #
 # NOT EMITTED, so not declared: H_SMALLINTW/B_SMALLINTW/L_SMALLINTW/A_INTEGERW (only where a code word is
@@ -151,594 +151,601 @@ const VIF_BREAK = UInt8(0x01)
 const VIF_LCO = UInt8(0x02)
 
 # ── the instructions, in pl-vmi.c's order ───────────────────────────────────────────────────────
+# PORT: pl-vmi.c D_BREAK
+# (pl-vmi.c:280 at the pin 18168e629eab: `VMI(D_BREAK, 0, 0, ())`, the first of the file, so instruction 0)
+"The instruction `setBreak` puts in the place of the one a break-point stops at (pl-vmi.c `D_BREAK`)."
+const D_BREAK = code(0)
 # PORT: pl-vmi.c I_NOP
 "No operation (pl-vmi.c)."
-const I_NOP = code(0)
+const I_NOP = code(1)
 # PORT: pl-vmi.c H_ATOM
 "Head: unify the argument with an atom; operand: the atom's literal (pl-vmi.c)."
-const H_ATOM = code(1)
+const H_ATOM = code(2)
 # PORT: pl-vmi.c H_SMALLINT
 "Head: unify with a TAGGED integer; operand: its literal (pl-vmi.c)."
-const H_SMALLINT = code(2)
+const H_SMALLINT = code(3)
 # PORT: pl-vmi.c H_NIL
 "Head: unify the argument with SWI-7's `[]`, the reserved symbol; no operand (pl-vmi.c)."
-const H_NIL = code(3)
+const H_NIL = code(4)
 # PORT: pl-vmi.c H_FLOAT
 "Head: unify with a float; operand: its literal (pl-vmi.c)."
-const H_FLOAT = code(4)
+const H_FLOAT = code(5)
 # PORT: pl-vmi.c H_MPZ
 "Head: unify with an integer that is not tagged; operand: its literal (pl-vmi.c)."
-const H_MPZ = code(5)
+const H_MPZ = code(6)
 # PORT: pl-vmi.c H_MPQ
 "Head: unify with a rational that is not an integer; operand: its literal (pl-vmi.c)."
-const H_MPQ = code(6)
+const H_MPQ = code(7)
 # PORT: pl-vmi.c H_STRING
 "Head: unify with a string; operand: its literal (pl-vmi.c)."
-const H_STRING = code(7)
+const H_STRING = code(8)
 # PORT: pl-vmi.c H_VOID
 "Head: skip an argument that is a singleton variable (pl-vmi.c)."
-const H_VOID = code(8)
+const H_VOID = code(9)
 # PORT: pl-vmi.c H_VOID_N
 "Head: skip that many void arguments; operand: the count (pl-vmi.c)."
-const H_VOID_N = code(9)
+const H_VOID_N = code(10)
 # PORT: pl-vmi.c H_VAR
 "Head: unify the argument with a variable seen before; operand: its frame slot (pl-vmi.c)."
-const H_VAR = code(10)
+const H_VAR = code(11)
 # PORT: pl-vmi.c H_FIRSTVAR
 "Head: the first occurrence of a variable inside a compound; operand: its slot (pl-vmi.c)."
-const H_FIRSTVAR = code(11)
+const H_FIRSTVAR = code(12)
 # PORT: pl-vmi.c H_FUNCTOR
 "Head: unify with a compound and enter its arguments; operand: the functor (pl-vmi.c)."
-const H_FUNCTOR = code(12)
+const H_FUNCTOR = code(13)
 # PORT: pl-vmi.c H_RFUNCTOR
 "Head: as `H_FUNCTOR`, for the LAST argument of a compound — no `H_POP` of its own (pl-vmi.c)."
-const H_RFUNCTOR = code(13)
+const H_RFUNCTOR = code(14)
 # PORT: pl-vmi.c H_LIST
 "Head: as `H_FUNCTOR` for a list cell `'[|]'/2` (`FUNCTOR_dot2`); no operand (pl-vmi.c)."
-const H_LIST = code(14)
+const H_LIST = code(15)
 # PORT: pl-vmi.c H_RLIST
 "Head: as `H_RFUNCTOR` for a list cell `'[|]'/2`; no operand (pl-vmi.c)."
-const H_RLIST = code(15)
+const H_RLIST = code(16)
 # PORT: pl-vmi.c H_POP
 "Head: leave the arguments of a compound (pl-vmi.c)."
-const H_POP = code(16)
+const H_POP = code(17)
 # PORT: pl-vmi.c H_LIST_FF
 "Head: a list cell `[X|Y]` of two first-occurrence variables; operands: their two slots (pl-vmi.c)."
-const H_LIST_FF = code(17)
+const H_LIST_FF = code(18)
 # PORT: pl-vmi.c B_ATOM
 "Body: put an atom in the next argument; operand: its literal (pl-vmi.c)."
-const B_ATOM = code(18)
+const B_ATOM = code(19)
 # PORT: pl-vmi.c B_SMALLINT
 "Body: put a TAGGED integer; operand: its literal (pl-vmi.c)."
-const B_SMALLINT = code(19)
+const B_SMALLINT = code(20)
 # PORT: pl-vmi.c B_NIL
 "Body: put SWI-7's `[]`; no operand (pl-vmi.c)."
-const B_NIL = code(20)
+const B_NIL = code(21)
 # PORT: pl-vmi.c B_FLOAT
 "Body: put a float; operand: its literal (pl-vmi.c)."
-const B_FLOAT = code(21)
+const B_FLOAT = code(22)
 # PORT: pl-vmi.c B_MPZ
 "Body: put an integer that is not tagged; operand: its literal (pl-vmi.c)."
-const B_MPZ = code(22)
+const B_MPZ = code(23)
 # PORT: pl-vmi.c B_MPQ
 "Body: put a rational that is not an integer; operand: its literal (pl-vmi.c)."
-const B_MPQ = code(23)
+const B_MPQ = code(24)
 # PORT: pl-vmi.c B_STRING
 "Body: put a string; operand: its literal (pl-vmi.c)."
-const B_STRING = code(24)
+const B_STRING = code(25)
 # PORT: pl-vmi.c B_ARGVAR
 "Body: a variable seen before, as an argument of a compound; operand: its slot (pl-vmi.c)."
-const B_ARGVAR = code(25)
+const B_ARGVAR = code(26)
 # PORT: pl-vmi.c B_VAR0
 "Body: put the variable in slot 0 (pl-vmi.c)."
-const B_VAR0 = code(26)
+const B_VAR0 = code(27)
 # PORT: pl-vmi.c B_VAR1
 "Body: put the variable in slot 1 (pl-vmi.c)."
-const B_VAR1 = code(27)
+const B_VAR1 = code(28)
 # PORT: pl-vmi.c B_VAR2
 "Body: put the variable in slot 2 (pl-vmi.c)."
-const B_VAR2 = code(28)
+const B_VAR2 = code(29)
 # PORT: pl-vmi.c B_VAR
 "Body: put a variable seen before; operand: its slot (pl-vmi.c)."
-const B_VAR = code(29)
+const B_VAR = code(30)
 # PORT: pl-vmi.c B_ARGFIRSTVAR
 "Body: the first occurrence of a variable inside a compound; operand: its slot (pl-vmi.c)."
-const B_ARGFIRSTVAR = code(30)
+const B_ARGFIRSTVAR = code(31)
 # PORT: pl-vmi.c B_FIRSTVAR
 "Body: the first occurrence of a variable as an argument; operand: its slot (pl-vmi.c)."
-const B_FIRSTVAR = code(31)
+const B_FIRSTVAR = code(32)
 # PORT: pl-vmi.c B_VOID
 "Body: put a fresh variable used nowhere else (pl-vmi.c)."
-const B_VOID = code(32)
+const B_VOID = code(33)
 # PORT: pl-vmi.c B_FUNCTOR
 "Body: build a compound and enter its arguments; operand: the functor (pl-vmi.c)."
-const B_FUNCTOR = code(33)
+const B_FUNCTOR = code(34)
 # PORT: pl-vmi.c B_RFUNCTOR
 "Body: as `B_FUNCTOR`, for the LAST argument of a compound — no `B_POP` of its own (pl-vmi.c)."
-const B_RFUNCTOR = code(34)
+const B_RFUNCTOR = code(35)
 # PORT: pl-vmi.c B_LIST
 "Body: as `B_FUNCTOR` for a list cell `'[|]'/2`; no operand (pl-vmi.c)."
-const B_LIST = code(35)
+const B_LIST = code(36)
 # PORT: pl-vmi.c B_RLIST
 "Body: as `B_RFUNCTOR` for a list cell `'[|]'/2`; no operand (pl-vmi.c)."
-const B_RLIST = code(36)
+const B_RLIST = code(37)
 # PORT: pl-vmi.c B_POP
 "Body: leave the arguments of a compound (pl-vmi.c)."
-const B_POP = code(37)
+const B_POP = code(38)
 # PORT: pl-vmi.c I_CHP
 "Create a choice point for an SSU clause (pl-vmi.c)."
-const I_CHP = code(38)
+const I_CHP = code(39)
 # PORT: pl-vmi.c I_ENTER
 "End of the head of a rule: enter the body (pl-vmi.c)."
-const I_ENTER = code(39)
+const I_ENTER = code(40)
 # PORT: pl-vmi.c I_CALL
 "Call a procedure; operand: its procedure (pl-vmi.c)."
-const I_CALL = code(40)
+const I_CALL = code(41)
 # PORT: pl-vmi.c I_DEPART
 "Call a procedure as the LAST goal (pl-vmi.c); operand: its procedure."
-const I_DEPART = code(41)
+const I_DEPART = code(42)
 # PORT: pl-vmi.c I_EXIT
 "End of a rule (pl-vmi.c)."
-const I_EXIT = code(42)
+const I_EXIT = code(43)
 # PORT: pl-vmi.c I_EXITFACT
 "End of a fact (pl-vmi.c)."
-const I_EXITFACT = code(43)
+const I_EXITFACT = code(44)
 # PORT: pl-vmi.c L_NOLCO
 "Last call: unless the frame can be reused, skip the `L_*` block; operand: its size in code words (pl-vmi.c)."
-const L_NOLCO = code(44)
+const L_NOLCO = code(45)
 # PORT: pl-vmi.c L_VAR
 "Last call: copy a variable into an argument slot of the frame; operands: the slot, the variable's slot (pl-vmi.c)."
-const L_VAR = code(45)
+const L_VAR = code(46)
 # PORT: pl-vmi.c L_VOID
 "Last call: a fresh variable into an argument slot; operand: the slot (pl-vmi.c)."
-const L_VOID = code(46)
+const L_VOID = code(47)
 # PORT: pl-vmi.c L_ATOM
 "Last call: an atom into an argument slot; operands: the slot, its literal (pl-vmi.c)."
-const L_ATOM = code(47)
+const L_ATOM = code(48)
 # PORT: pl-vmi.c L_NIL
 "Last call: `[]` into an argument slot; operand: the slot (pl-vmi.c)."
-const L_NIL = code(48)
+const L_NIL = code(49)
 # PORT: pl-vmi.c L_SMALLINT
 "Last call: a tagged integer into an argument slot; operands: the slot, its literal (pl-vmi.c)."
-const L_SMALLINT = code(49)
+const L_SMALLINT = code(50)
 # PORT: pl-vmi.c I_LCALL
 "Last call reusing the frame; operand: the procedure (pl-vmi.c)."
-const I_LCALL = code(50)
+const I_LCALL = code(51)
 # PORT: pl-vmi.c I_TCALL
 "Last call of the clause's own predicate, reusing the frame (pl-vmi.c)."
-const I_TCALL = code(51)
+const I_TCALL = code(52)
 # PORT: pl-vmi.c I_CUT
 "Cut: discard the choice points created since the clause was entered (pl-vmi.c)."
-const I_CUT = code(52)
+const I_CUT = code(53)
 # PORT: pl-vmi.c I_EXITQUERY
 "The one instruction of the top clause: return an answer from `PL_next_solution` (pl-vmi.c)."
-const I_EXITQUERY = code(53)
+const I_EXITQUERY = code(54)
 # PORT: pl-vmi.c S_VIRGIN
 "Supervisor: install the predicate's real supervisor and run it (pl-vmi.c)."
-const S_VIRGIN = code(54)
+const S_VIRGIN = code(55)
 # PORT: pl-vmi.c S_UNDEF
 "Supervisor of a predicate with no clauses: the unknown-procedure path (pl-vmi.c; executed in V5)."
-const S_UNDEF = code(55)
+const S_UNDEF = code(56)
 # PORT: pl-vmi.c S_STATIC
 "Supervisor: select the first matching clause through the index, leaving a choice point (pl-vmi.c)."
-const S_STATIC = code(56)
+const S_STATIC = code(57)
 # PORT: pl-vmi.c S_DYNAMIC
 "Supervisor of a dynamic predicate: `S_STATIC` (pl-vmi.c)."
-const S_DYNAMIC = code(57)
+const S_DYNAMIC = code(58)
 # PORT: pl-vmi.c S_MULTIFILE
 "Supervisor of a multifile predicate: `S_STATIC` (pl-vmi.c)."
-const S_MULTIFILE = code(58)
+const S_MULTIFILE = code(59)
 # PORT: pl-vmi.c S_TRUSTME
 "Supervisor of a predicate with one clause: run it; operand: the clause reference (pl-vmi.c)."
-const S_TRUSTME = code(59)
+const S_TRUSTME = code(60)
 # PORT: pl-vmi.c S_LIST
 "Supervisor of a `[]`/`[_|_]` pair: run the clause the argument selects; operands: the argument, the two clause references (pl-vmi.c)."
-const S_LIST = code(60)
+const S_LIST = code(61)
 # PORT: pl-vmi.c I_FCALLDETVA
 "Call a deterministic foreign predicate with the `t0, ac, ctx` convention; operand: its index (pl-vmi.c)."
-const I_FCALLDETVA = code(61)
+const I_FCALLDETVA = code(62)
 # PORT: pl-vmi.c I_FCALLDET0
 "Call a deterministic foreign predicate of 0 arguments, `a1, a2, …` convention; operand: its index (pl-vmi.c)."
-const I_FCALLDET0 = code(62)
+const I_FCALLDET0 = code(63)
 # PORT: pl-vmi.c I_FCALLDET1
 "Call a deterministic foreign predicate of 1 argument, `a1, a2, …` convention; operand: its index (pl-vmi.c)."
-const I_FCALLDET1 = code(63)
+const I_FCALLDET1 = code(64)
 # PORT: pl-vmi.c I_FCALLDET2
 "Call a deterministic foreign predicate of 2 arguments, `a1, a2, …` convention; operand: its index (pl-vmi.c)."
-const I_FCALLDET2 = code(64)
+const I_FCALLDET2 = code(65)
 # PORT: pl-vmi.c I_FCALLDET3
 "Call a deterministic foreign predicate of 3 arguments, `a1, a2, …` convention; operand: its index (pl-vmi.c)."
-const I_FCALLDET3 = code(65)
+const I_FCALLDET3 = code(66)
 # PORT: pl-vmi.c I_FCALLDET4
 "Call a deterministic foreign predicate of 4 arguments, `a1, a2, …` convention; operand: its index (pl-vmi.c)."
-const I_FCALLDET4 = code(66)
+const I_FCALLDET4 = code(67)
 # PORT: pl-vmi.c I_FCALLDET5
 "Call a deterministic foreign predicate of 5 arguments, `a1, a2, …` convention; operand: its index (pl-vmi.c)."
-const I_FCALLDET5 = code(67)
+const I_FCALLDET5 = code(68)
 # PORT: pl-vmi.c I_FCALLDET6
 "Call a deterministic foreign predicate of 6 arguments, `a1, a2, …` convention; operand: its index (pl-vmi.c)."
-const I_FCALLDET6 = code(68)
+const I_FCALLDET6 = code(69)
 # PORT: pl-vmi.c I_FCALLDET7
 "Call a deterministic foreign predicate of 7 arguments, `a1, a2, …` convention; operand: its index (pl-vmi.c)."
-const I_FCALLDET7 = code(69)
+const I_FCALLDET7 = code(70)
 # PORT: pl-vmi.c I_FCALLDET8
 "Call a deterministic foreign predicate of 8 arguments, `a1, a2, …` convention; operand: its index (pl-vmi.c)."
-const I_FCALLDET8 = code(70)
+const I_FCALLDET8 = code(71)
 # PORT: pl-vmi.c I_FCALLDET9
 "Call a deterministic foreign predicate of 9 arguments, `a1, a2, …` convention; operand: its index (pl-vmi.c)."
-const I_FCALLDET9 = code(71)
+const I_FCALLDET9 = code(72)
 # PORT: pl-vmi.c I_FCALLDET10
 "Call a deterministic foreign predicate of 10 arguments, `a1, a2, …` convention; operand: its index (pl-vmi.c)."
-const I_FCALLDET10 = code(72)
+const I_FCALLDET10 = code(73)
 # PORT: pl-vmi.c I_FEXITDET
 "After a deterministic foreign call — never executed: the calls jump to its helper (pl-vmi.c)."
-const I_FEXITDET = code(73)
+const I_FEXITDET = code(74)
 # PORT: pl-vmi.c I_VAR
 "`var/1` inline: continue if the variable at the operand's offset is an unbound variable, else fail (pl-vmi.c)."
-const I_VAR = code(74)
+const I_VAR = code(75)
 # PORT: pl-vmi.c I_NONVAR
 "`nonvar/1` inline: continue if the variable at the operand's offset is not an unbound variable, else fail (pl-vmi.c)."
-const I_NONVAR = code(75)
+const I_NONVAR = code(76)
 # PORT: pl-vmi.c I_INTEGER
 "`integer/1` inline: continue if the variable at the operand's offset is an integer, else fail (pl-vmi.c)."
-const I_INTEGER = code(76)
+const I_INTEGER = code(77)
 # PORT: pl-vmi.c I_RATIONAL
 "`rational/1` inline: continue if the variable at the operand's offset is a rational number, else fail (pl-vmi.c)."
-const I_RATIONAL = code(77)
+const I_RATIONAL = code(78)
 # PORT: pl-vmi.c I_FLOAT
 "`float/1` inline: continue if the variable at the operand's offset is a float, else fail (pl-vmi.c)."
-const I_FLOAT = code(78)
+const I_FLOAT = code(79)
 # PORT: pl-vmi.c I_NUMBER
 "`number/1` inline: continue if the variable at the operand's offset is a number, else fail (pl-vmi.c)."
-const I_NUMBER = code(79)
+const I_NUMBER = code(80)
 # PORT: pl-vmi.c I_ATOMIC
 "`atomic/1` inline: continue if the variable at the operand's offset is atomic, else fail (pl-vmi.c)."
-const I_ATOMIC = code(80)
+const I_ATOMIC = code(81)
 # PORT: pl-vmi.c I_ATOM
 "`atom/1` inline: continue if the variable at the operand's offset is a text atom, else fail (pl-vmi.c)."
-const I_ATOM = code(81)
+const I_ATOM = code(82)
 # PORT: pl-vmi.c I_STRING
 "`string/1` inline: continue if the variable at the operand's offset is a string, else fail (pl-vmi.c)."
-const I_STRING = code(82)
+const I_STRING = code(83)
 # PORT: pl-vmi.c I_COMPOUND
 "`compound/1` inline: continue if the variable at the operand's offset is a compound, else fail (pl-vmi.c)."
-const I_COMPOUND = code(83)
+const I_COMPOUND = code(84)
 # PORT: pl-vmi.c I_CALLABLE
 "`callable/1` inline: continue if the variable at the operand's offset is callable, else fail (pl-vmi.c)."
-const I_CALLABLE = code(84)
+const I_CALLABLE = code(85)
 # PORT: pl-vmi.c A_ADD_FC
 "`NewVar is Var + Int` inline: the first operand's slot gets the second's value plus the literal (pl-vmi.c)."
-const A_ADD_FC = code(85)
+const A_ADD_FC = code(86)
 # PORT: pl-vmi.c B_UNIFY_FIRSTVAR
 "`Var = Term` in a body, `Var` a first occurrence: the body code that follows builds `Term` into it (pl-vmi.c)."
-const B_UNIFY_FIRSTVAR = code(86)
+const B_UNIFY_FIRSTVAR = code(87)
 # PORT: pl-vmi.c B_UNIFY_VAR
 "`Var = Term` in a body: the head code that follows unifies `Term` with the variable (pl-vmi.c)."
-const B_UNIFY_VAR = code(87)
+const B_UNIFY_VAR = code(88)
 # PORT: pl-vmi.c B_UNIFY_EXIT
 "The end of a body `Var = Term` (pl-vmi.c)."
-const B_UNIFY_EXIT = code(88)
+const B_UNIFY_EXIT = code(89)
 # PORT: pl-vmi.c B_UNIFY_FF
 "`Var1 = Var2` in a body, both first occurrences: one fresh variable in both (pl-vmi.c)."
-const B_UNIFY_FF = code(89)
+const B_UNIFY_FF = code(90)
 # PORT: pl-vmi.c B_UNIFY_VF
 "`Var1 = Var2`, the second a first occurrence: `B_UNIFY_FV` with the operands swapped (pl-vmi.c)."
-const B_UNIFY_VF = code(90)
+const B_UNIFY_VF = code(91)
 # PORT: pl-vmi.c B_UNIFY_FV
 "`Var1 = Var2`, the first a first occurrence: it gets the second's value (pl-vmi.c)."
-const B_UNIFY_FV = code(91)
+const B_UNIFY_FV = code(92)
 # PORT: pl-vmi.c B_UNIFY_VV
 "`Var1 = Var2` in a body, neither a first occurrence: unify them (pl-vmi.c)."
-const B_UNIFY_VV = code(92)
+const B_UNIFY_VV = code(93)
 # PORT: pl-vmi.c B_UNIFY_FC
 "`Var = Const`, `Var` a first occurrence: it gets the constant (pl-vmi.c)."
-const B_UNIFY_FC = code(93)
+const B_UNIFY_FC = code(94)
 # PORT: pl-vmi.c B_UNIFY_VC
 "`Var = Const` in a body: unify the variable with the constant (pl-vmi.c)."
-const B_UNIFY_VC = code(94)
+const B_UNIFY_VC = code(95)
 # PORT: pl-vmi.c B_EQ_VV
 "`Var1 == Var2` inline (pl-vmi.c)."
-const B_EQ_VV = code(95)
+const B_EQ_VV = code(96)
 # PORT: pl-vmi.c B_EQ_VC
 "`Var == Const` inline (pl-vmi.c)."
-const B_EQ_VC = code(96)
+const B_EQ_VC = code(97)
 # PORT: pl-vmi.c B_NEQ_VV
 "`Var1 \\== Var2` inline (pl-vmi.c)."
-const B_NEQ_VV = code(97)
+const B_NEQ_VV = code(98)
 # PORT: pl-vmi.c B_NEQ_VC
 "`Var \\== Const` inline (pl-vmi.c)."
-const B_NEQ_VC = code(98)
+const B_NEQ_VC = code(99)
 # PORT: pl-vmi.c C_VAR
 "Make the operand's slot a fresh variable (pl-vmi.c)."
-const C_VAR = code(99)
+const C_VAR = code(100)
 # PORT: pl-vmi.c I_FAIL
 "`fail/0` inline (pl-vmi.c)."
-const I_FAIL = code(100)
+const I_FAIL = code(101)
 # PORT: pl-vmi.c I_TRUE
 "`true/0` inline (pl-vmi.c)."
-const I_TRUE = code(101)
+const I_TRUE = code(102)
 # PORT: pl-vmi.c C_JMP
 "Skip the operand's count of code words (pl-vmi.c)."
-const C_JMP = code(102)
+const C_JMP = code(103)
 # PORT: pl-vmi.c C_OR
 "Create a choice point in the clause: on backtracking, continue the operand's count further on (pl-vmi.c)."
-const C_OR = code(103)
+const C_OR = code(104)
 # PORT: pl-vmi.c C_VAR_N
 "Make the second operand's count of slots, from the first operand's, fresh variables (pl-vmi.c)."
-const C_VAR_N = code(104)
+const C_VAR_N = code(105)
 # PORT: pl-vmi.c C_IFTHENELSE
 "`(A -> B ; C)`: keep the current choice point in the operand's slot, then as `C_OR` (pl-vmi.c)."
-const C_IFTHENELSE = code(105)
+const C_IFTHENELSE = code(106)
 # PORT: pl-vmi.c C_IFTHEN
 "`(A -> B)`: keep the current choice point in the operand's slot (pl-vmi.c)."
-const C_IFTHEN = code(106)
+const C_IFTHEN = code(107)
 # PORT: pl-vmi.c C_CUT
 "Commit a condition: discard the choice points made since the one the operand's slot keeps (pl-vmi.c)."
-const C_CUT = code(107)
+const C_CUT = code(108)
 # PORT: pl-vmi.c C_FASTCOND
 "`C_IFTHENELSE` for a condition of tests only: no choice point, a failing test jumps to the else branch (pl-vmi.c)."
-const C_FASTCOND = code(108)
+const C_FASTCOND = code(109)
 # PORT: pl-vmi.c C_FASTCUT
 "Commit a fast condition: nothing to do unless it was turned into a normal one (pl-vmi.c)."
-const C_FASTCUT = code(109)
+const C_FASTCUT = code(110)
 # PORT: pl-vmi.c C_END
 "The end of `(A -> B)`, for the decompiler (pl-vmi.c)."
-const C_END = code(110)
+const C_END = code(111)
 # PORT: pl-vmi.c C_LCUT
 "A `!` in the condition of `(A -> B ; C)`: cut the choice points made since the mark, not the mark (pl-vmi.c)."
-const C_LCUT = code(111)
+const C_LCUT = code(112)
 # PORT: pl-vmi.c C_LCUTIFTHEN
 "A `!` in the condition of `(A -> B)` (pl-vmi.c)."
-const C_LCUTIFTHEN = code(112)
+const C_LCUTIFTHEN = code(113)
 # PORT: pl-vmi.c C_NOT
 "`\\+ A`: as `C_IFTHENELSE`, under a name of its own for the decompiler (pl-vmi.c)."
-const C_NOT = code(113)
+const C_NOT = code(114)
 # PORT: pl-vmi.c C_FAIL
 "Fail: what `\\+ A` does once A succeeded and its choice points are cut (pl-vmi.c)."
-const C_FAIL = code(114)
+const C_FAIL = code(115)
 # PORT: pl-vmi.c C_SOFTIF
 "`(A *-> B ; C)`: as `C_OR`, keeping the choice point it makes in the operand's slot (pl-vmi.c)."
-const C_SOFTIF = code(115)
+const C_SOFTIF = code(116)
 # PORT: pl-vmi.c C_SOFTCUT
 "Commit `(A *-> B ; C)` to A's answers: take the condition's own choice point out of the chain, once (pl-vmi.c)."
-const C_SOFTCUT = code(116)
+const C_SOFTCUT = code(117)
 # PORT: pl-vmi.c C_SOFTIFTHEN
 "`(A *-> B)`: as `C_IFTHEN` (pl-vmi.c)."
-const C_SOFTIFTHEN = code(117)
+const C_SOFTIFTHEN = code(118)
 # PORT: pl-vmi.c C_SCUT
 "The end of the condition of `(A *-> B)`: nothing to do (pl-vmi.c)."
-const C_SCUT = code(118)
+const C_SCUT = code(119)
 # PORT: pl-vmi.c C_LSCUT
 "A `!` in the condition of `(A *-> B ; C)` (pl-vmi.c)."
-const C_LSCUT = code(119)
+const C_LSCUT = code(120)
 # PORT: pl-vmi.c I_CALL1
 "Call the goal in the new frame's first argument: a variable goal, or `call/1` (pl-vmi.c)."
-const I_CALL1 = code(120)
+const I_CALL1 = code(121)
 # PORT: pl-vmi.c I_CALLN
 "`call(Goal, A1, …)`: the operand is the count of extra arguments (pl-vmi.c)."
-const I_CALLN = code(121)
+const I_CALLN = code(122)
 # PORT: pl-vmi.c I_CATCH
 "`catch/3`'s call of its goal, under a `CHP_CATCH` choice point (pl-vmi.c)."
-const I_CATCH = code(122)
+const I_CATCH = code(123)
 # PORT: pl-vmi.c I_EXITCATCH
 "`catch/3`'s exit: drop its `CHP_CATCH` if the goal left no choice point (pl-vmi.c)."
-const I_EXITCATCH = code(123)
+const I_EXITCATCH = code(124)
 # PORT: pl-vmi.c I_DET
 "`\$/0`: cut, and the clause must then succeed without a choice point (pl-vmi.c)."
-const I_DET = code(124)
+const I_DET = code(125)
 # PORT: pl-vmi.c C_DET
 "`\$(Goal)`: start a block that must succeed without a choice point; as `C_NOT` (pl-vmi.c)."
-const C_DET = code(125)
+const C_DET = code(126)
 # PORT: pl-vmi.c C_DETTRUE
 "`\$(Goal)` after `Goal`: a choice point left is a determinism error (pl-vmi.c)."
-const C_DETTRUE = code(126)
+const C_DETTRUE = code(127)
 # PORT: pl-vmi.c C_DETFALSE
 "`\$(Goal)` when `Goal` failed: a determinism error (pl-vmi.c)."
-const C_DETFALSE = code(127)
+const C_DETFALSE = code(128)
 # PORT: pl-vmi.c I_CALLCLEANUP
 "The cleanup family's call of its goal, under a `CHP_CATCH` choice point; the frame gets `FR_CLEANUP` (pl-vmi.c)."
-const I_CALLCLEANUP = code(128)
+const I_CALLCLEANUP = code(129)
 # PORT: pl-vmi.c I_EXITCLEANUP
 "The cleanup family's exit: run the cleanup handler if the goal left no choice point (pl-vmi.c)."
-const I_EXITCLEANUP = code(129)
+const I_EXITCLEANUP = code(130)
 # PORT: pl-vmi.c I_FOPENNDET
 "A non-deterministic foreign call's first word: the first-call context, then `foreign_redo` (pl-vmi.c)."
-const I_FOPENNDET = code(130)
+const I_FOPENNDET = code(131)
 # PORT: pl-vmi.c I_FCALLNDETVA
 "Call a non-deterministic foreign predicate with the `t0, ac, ctx` convention; operand: its index (pl-vmi.c)."
-const I_FCALLNDETVA = code(131)
+const I_FCALLNDETVA = code(132)
 # PORT: pl-vmi.c I_FCALLNDET0
 "Call a non-deterministic foreign predicate of 0 arguments, `a1, a2, …` convention; operand: its index (pl-vmi.c)."
-const I_FCALLNDET0 = code(132)
+const I_FCALLNDET0 = code(133)
 # PORT: pl-vmi.c I_FCALLNDET1
 "As `I_FCALLNDET0`, 1 argument (pl-vmi.c)."
-const I_FCALLNDET1 = code(133)
+const I_FCALLNDET1 = code(134)
 # PORT: pl-vmi.c I_FCALLNDET2
 "As `I_FCALLNDET0`, 2 arguments (pl-vmi.c)."
-const I_FCALLNDET2 = code(134)
+const I_FCALLNDET2 = code(135)
 # PORT: pl-vmi.c I_FCALLNDET3
 "As `I_FCALLNDET0`, 3 arguments (pl-vmi.c)."
-const I_FCALLNDET3 = code(135)
+const I_FCALLNDET3 = code(136)
 # PORT: pl-vmi.c I_FCALLNDET4
 "As `I_FCALLNDET0`, 4 arguments (pl-vmi.c)."
-const I_FCALLNDET4 = code(136)
+const I_FCALLNDET4 = code(137)
 # PORT: pl-vmi.c I_FCALLNDET5
 "As `I_FCALLNDET0`, 5 arguments (pl-vmi.c)."
-const I_FCALLNDET5 = code(137)
+const I_FCALLNDET5 = code(138)
 # PORT: pl-vmi.c I_FCALLNDET6
 "As `I_FCALLNDET0`, 6 arguments (pl-vmi.c)."
-const I_FCALLNDET6 = code(138)
+const I_FCALLNDET6 = code(139)
 # PORT: pl-vmi.c I_FCALLNDET7
 "As `I_FCALLNDET0`, 7 arguments (pl-vmi.c)."
-const I_FCALLNDET7 = code(139)
+const I_FCALLNDET7 = code(140)
 # PORT: pl-vmi.c I_FCALLNDET8
 "As `I_FCALLNDET0`, 8 arguments (pl-vmi.c)."
-const I_FCALLNDET8 = code(140)
+const I_FCALLNDET8 = code(141)
 # PORT: pl-vmi.c I_FCALLNDET9
 "As `I_FCALLNDET0`, 9 arguments (pl-vmi.c)."
-const I_FCALLNDET9 = code(141)
+const I_FCALLNDET9 = code(142)
 # PORT: pl-vmi.c I_FCALLNDET10
 "As `I_FCALLNDET0`, 10 arguments (pl-vmi.c)."
-const I_FCALLNDET10 = code(142)
+const I_FCALLNDET10 = code(143)
 # PORT: pl-vmi.c I_FEXITNDET
 "A non-deterministic foreign call's exit: done, failed, or a retry context kept with its choice point (pl-vmi.c)."
-const I_FEXITNDET = code(143)
+const I_FEXITNDET = code(144)
 # PORT: pl-vmi.c I_FREDO
 "Where a non-deterministic foreign call's choice point resumes: the redo context, then the call again (pl-vmi.c)."
-const I_FREDO = code(144)
+const I_FREDO = code(145)
 # PORT: pl-vmi.c I_SSU_CHOICE
 "End of the head of a `Head ?=> Body` clause: fail it if the head bound the goal, else enter the body (pl-vmi.c; executed in SSU2)."
-const I_SSU_CHOICE = code(145)
+const I_SSU_CHOICE = code(146)
 # PORT: pl-vmi.c I_SSU_COMMIT
 "End of the head of a `Head => Body` clause: fail it if the head bound the goal, else commit to it and enter the body (pl-vmi.c; executed in SSU2)."
-const I_SSU_COMMIT = code(146)
+const I_SSU_COMMIT = code(147)
 # PORT: pl-vmi.c S_SSU_DET
 "Supervisor prefix of an SSU predicate (`P_SSU_DET`): mark the frame `FR_SSU_DET` (pl-vmi.c; executed in SSU2)."
-const S_SSU_DET = code(147)
+const S_SSU_DET = code(148)
 # PORT: pl-vmi.c S_DET
 "Supervisor prefix of a `det/1` predicate (`P_DET`): mark the frame `FR_DET` (pl-vmi.c; SSU1b)."
-const S_DET = code(148)
+const S_DET = code(149)
 # PORT: pl-vmi.c I_CONTEXT
 "After `I_ENTER`: a clause whose body module is not its predicate's sets the frame's context to it unless the predicate is transparent; operand: the module (pl-vmi.c; MOD3a)."
-const I_CONTEXT = code(149)
+const I_CONTEXT = code(150)
 # PORT: pl-vmi.c I_CALLM
 "Call a procedure of another module than the clause's (`M:Goal` in a body); operands: the module, the procedure (pl-vmi.c; MOD3a)."
-const I_CALLM = code(150)
+const I_CALLM = code(151)
 # PORT: pl-vmi.c I_DEPARTM
 "`I_CALLM` as the clause's last call: the frame takes the module as its context and departs, unless a choice point or `last_call` forbids it (pl-vmi.c; MOD3a)."
-const I_DEPARTM = code(151)
+const I_DEPARTM = code(152)
 # PORT: pl-vmi.c S_MQUAL
 "Supervisor of a transparent `meta_predicate`: qualify the argument in the operand's slot with the frame's context module (pl-vmi.c; MOD4)."
-const S_MQUAL = code(152)
+const S_MQUAL = code(153)
 # PORT: pl-vmi.c S_LMQUAL
 "The last `S_MQUAL` of a supervisor: qualify the argument, then set the frame's context to its predicate's module (pl-vmi.c; MOD4)."
-const S_LMQUAL = code(153)
+const S_LMQUAL = code(154)
 # PORT: pl-vmi.c I_DEPARTATM
 "`I_CALLATM` as the clause's last call: skip the `:`-qualifier operand and continue as `I_DEPARTM` (pl-vmi.c; MOD3b)."
-const I_DEPARTATM = code(154)
+const I_DEPARTATM = code(155)
 # PORT: pl-vmi.c I_CALLATM
 "Call a procedure with a fixed context module (`Goal@Module` in a body); operands: the procedure-module (for the decompiler, 0 = the clause's), the context module, the procedure (pl-vmi.c; MOD3b)."
-const I_CALLATM = code(155)
+const I_CALLATM = code(156)
 # PORT: pl-vmi.c I_DEPARTATMV
 "`I_CALLATMV` as the clause's last call: the frame takes the module in the variable as its context and departs, unless a choice point or `last_call` forbids it (pl-vmi.c; MOD3b)."
-const I_DEPARTATMV = code(156)
+const I_DEPARTATMV = code(157)
 # PORT: pl-vmi.c I_CALLATMV
 "Call a procedure with the context module in a variable (`Goal@M` in a body); operands: the procedure-module, the variable, the procedure (pl-vmi.c; MOD3b)."
-const I_CALLATMV = code(157)
+const I_CALLATMV = code(158)
 # PORT: pl-vmi.c B_ARG_CF
 "`arg(Int, Var, FirstVar)` inline in a body: operands the integer, the compound's variable, the first variable (pl-vmi.c)."
-const B_ARG_CF = code(158)
+const B_ARG_CF = code(159)
 # PORT: pl-vmi.c B_ARG_VF
 "`arg(Var, Var, FirstVar)` inline in a body: operands the index variable, the compound's variable, the first variable (pl-vmi.c)."
-const B_ARG_VF = code(159)
+const B_ARG_VF = code(160)
 # PORT: pl-vmi.c I_YIELD
-"`'\$yield'`: yield control from this engine (pl-vmi.c; `'\$engine_yield'/2`'s body). Compiled since LB4 b2; run: CONT1."
-const I_YIELD = code(160)
+"`'\$yield'`: yield control from this engine (pl-vmi.c; `'\$engine_yield'/2`'s body). Compiled since LB4 b2; run: CONT1, in an engine S13YLD."
+const I_YIELD = code(161)
 # PORT: pl-vmi.c I_CUTCHP
 "`'\$cut'`: cut every choice point after the one in the frame's first argument (pl-vmi.c; `prolog_cut_to/1`'s body)."
-const I_CUTCHP = code(161)
+const I_CUTCHP = code(162)
+# PORT: pl-vmi.c S_THREAD_LOCAL
+"Supervisor of a thread-local predicate: continue in the calling thread's own definition of it (pl-vmi.c:3499-3508 at 18168e629eab)."
+const S_THREAD_LOCAL = code(163)
 # PORT: pl-vmi.c S_INCR_DYNAMIC
 "Supervisor of an incremental dynamic predicate: add the IDG edge from the current table to the call's dynamic table, then `S_STATIC` (pl-vmi.c:3522-3553 at 18168e629eab; TAB1 TB6)."
-const S_INCR_DYNAMIC = code(162)
+const S_INCR_DYNAMIC = code(164)
 # PORT: pl-vmi.c S_WRAP
 "Supervisor of a closure's copy of a wrapped predicate: continue in the wrapped predicate's own supervisor (pl-vmi.c; TAB1-min declares it, WRAP1 ports the body)."
-const S_WRAP = code(163)
+const S_WRAP = code(165)
 # PORT: pl-vmi.c S_CALLWRAPPER
 "Supervisor of a wrapped predicate: run the wrapper clause the operand names (pl-vmi.c); operands: the clause reference, the closure atom, the wrapper's name (TAB1-min declares it, WRAP1 ports the body)."
-const S_CALLWRAPPER = code(164)
+const S_CALLWRAPPER = code(166)
 # PORT: pl-vmi.c S_TABLED
 "Supervisor of the `table` wrapper of a variant tabled predicate: the answer trie of a complete table, else `S_CALLWRAPPER`; the operands are `S_CALLWRAPPER`'s (pl-vmi.c; TAB1-min declares it, the body is refused until TAB1)."
-const S_TABLED = code(165)
+const S_TABLED = code(167)
 # PORT: pl-vmi.c A_ENTER
 "Enter arithmetic mode (pl-vmi.c); body: arithmetic-c."
-const A_ENTER = code(166)
+const A_ENTER = code(168)
 # PORT: pl-vmi.c A_INTEGER
 "Push the operand (a signed code) as an integer on the arithmetic stack (pl-vmi.c)."
-const A_INTEGER = code(167)
+const A_INTEGER = code(169)
 # PORT: pl-vmi.c A_MPZ
 "Push an integer that is not tagged on the arithmetic stack; operand: its literal (pl-vmi.c)."
-const A_MPZ = code(168)
+const A_MPZ = code(170)
 # PORT: pl-vmi.c A_MPQ
 "Push a rational that is not an integer on the arithmetic stack; operand: its literal (pl-vmi.c)."
-const A_MPQ = code(169)
+const A_MPQ = code(171)
 # PORT: pl-vmi.c A_DOUBLE
 "Push a float on the arithmetic stack; operand: its literal (pl-vmi.c)."
-const A_DOUBLE = code(170)
+const A_DOUBLE = code(172)
 # PORT: pl-vmi.c A_VAR
 "Push the value of the variable at the operand's slot on the arithmetic stack, evaluating it (pl-vmi.c)."
-const A_VAR = code(171)
+const A_VAR = code(173)
 # PORT: pl-vmi.c A_VAR0
 "`A_VAR` of slot 0 (pl-vmi.c)."
-const A_VAR0 = code(172)
+const A_VAR0 = code(174)
 # PORT: pl-vmi.c A_VAR1
 "`A_VAR` of slot 1 (pl-vmi.c)."
-const A_VAR1 = code(173)
+const A_VAR1 = code(175)
 # PORT: pl-vmi.c A_VAR2
 "`A_VAR` of slot 2 (pl-vmi.c)."
-const A_VAR2 = code(174)
+const A_VAR2 = code(176)
 # PORT: pl-vmi.c A_FUNC0
 "Run the operand's arithmetic function of no arguments (pl-vmi.c)."
-const A_FUNC0 = code(175)
+const A_FUNC0 = code(177)
 # PORT: pl-vmi.c A_FUNC1
 "Run the operand's arithmetic function on the top number (pl-vmi.c)."
-const A_FUNC1 = code(176)
+const A_FUNC1 = code(178)
 # PORT: pl-vmi.c A_FUNC2
 "Run the operand's arithmetic function on the top two numbers (pl-vmi.c)."
-const A_FUNC2 = code(177)
+const A_FUNC2 = code(179)
 # PORT: pl-vmi.c A_FUNC
 "Run the first operand's arithmetic function on the top (second operand) numbers (pl-vmi.c)."
-const A_FUNC = code(178)
+const A_FUNC = code(180)
 # PORT: pl-vmi.c A_ROUNDTOWARDS_A
 "Push the rounding mode found, set the operand's mode (`roundtoward/2` with an atom mode, pl-vmi.c)."
-const A_ROUNDTOWARDS_A = code(179)
+const A_ROUNDTOWARDS_A = code(181)
 # PORT: pl-vmi.c A_ROUNDTOWARDS_V
 "Push the rounding mode found, set the mode the operand's variable holds (`roundtoward/2`, pl-vmi.c)."
-const A_ROUNDTOWARDS_V = code(180)
+const A_ROUNDTOWARDS_V = code(182)
 # PORT: pl-vmi.c A_ADD
 "`A_FUNC2` of `+/2`: add the top two numbers (pl-vmi.c)."
-const A_ADD = code(181)
+const A_ADD = code(183)
 # PORT: pl-vmi.c A_MUL
 "`A_FUNC2` of `*/2`: multiply the top two numbers (pl-vmi.c)."
-const A_MUL = code(182)
+const A_MUL = code(184)
 # PORT: pl-vmi.c A_LT
 "`A < B` on the top two numbers (pl-vmi.c)."
-const A_LT = code(183)
+const A_LT = code(185)
 # PORT: pl-vmi.c A_LE
 "`A =< B` on the top two numbers (pl-vmi.c)."
-const A_LE = code(184)
+const A_LE = code(186)
 # PORT: pl-vmi.c A_GT
 "`A > B` on the top two numbers (pl-vmi.c)."
-const A_GT = code(185)
+const A_GT = code(187)
 # PORT: pl-vmi.c A_GE
 "`A >= B` on the top two numbers (pl-vmi.c)."
-const A_GE = code(186)
+const A_GE = code(188)
 # PORT: pl-vmi.c A_EQ
 "`A =:= B` on the top two numbers (pl-vmi.c)."
-const A_EQ = code(187)
+const A_EQ = code(189)
 # PORT: pl-vmi.c A_NE
 "`A =\\= B` on the top two numbers (pl-vmi.c)."
-const A_NE = code(188)
+const A_NE = code(190)
 # PORT: pl-vmi.c A_IS
 "`A is B`: unify the argument pushed (body mode) with the number on top (pl-vmi.c)."
-const A_IS = code(189)
+const A_IS = code(191)
 # PORT: pl-vmi.c A_FIRSTVAR_IS
 "`A is B`, `A` a first occurrence: the slot gets the number on top (pl-vmi.c)."
-const A_FIRSTVAR_IS = code(190)
+const A_FIRSTVAR_IS = code(192)
 # PORT: pl-vmi.c I_RESET
 "`'\$reset'`, first half: start the goal of `reset/3` (or `'\$tbl_reset'/6`) under a reset marker (pl-vmi.c). Compiled since LB4 b2; run: CONT1."
-const I_RESET = code(191)
+const I_RESET = code(193)
 # PORT: pl-vmi.c I_EXITRESET
 "`'\$reset'`, second half: the goal of `reset/3` exited, the continuation is 0 (pl-vmi.c). Compiled since LB4 b2; run: CONT1."
-const I_EXITRESET = code(192)
+const I_EXITRESET = code(194)
 # PORT: pl-vmi.c I_CALLCONT
 "`'\$call_continuation'(Cont)` on a variable already seen: call a continuation (pl-vmi.c). Compiled since LB4 b2; run: CONT1."
-const I_CALLCONT = code(193)
+const I_CALLCONT = code(195)
 # PORT: pl-vmi.c I_SHIFT
 "`'\$shift'(Ball)` on a variable already seen: shift to the nearest reset (pl-vmi.c). Compiled since LB4 b2; run: CONT1."
-const I_SHIFT = code(194)
+const I_SHIFT = code(196)
 # PORT: pl-vmi.c I_SHIFTCP
 "`'\$shift_for_copy'(Ball)` on a variable already seen: `I_SHIFT` for a copied continuation (pl-vmi.c). Compiled since LB4 b2; run: CONT1."
-const I_SHIFTCP = code(195)
+const I_SHIFTCP = code(197)
 # TR4 (compiled tries): `S_TRIE_GEN` (pl-vmi.c:5937) and the `T_*` family (pl-vmi.c:6134-6660) in pl-vmi.c's order. `T_SMALLINTW`/
 # `T_TRY_SMALLINTW` are not declared, as `H_SMALLINTW` (`CODES_PER_WORD == 1`: compile_trie never emits them, pl-trie.c:4645).
 # OPERANDS (DIVERGES): `T_FUNCTOR`'s is the functor word and `T_ATOM`'s the atom word, as upstream's (a trie clause is never
@@ -748,88 +755,88 @@ const I_SHIFTCP = code(195)
 # a `T_TRY_*`'s first operand is the else offset, as upstream's (`CA1_JUMP`, filled by `fixup_else`).
 # PORT: pl-vmi.c S_TRIE_GEN
 "Supervisor of `trie_gen_compiled/2,3`: compile the trie in the first argument on demand and run its clause in the same frame (pl-vmi.c; TR4)."
-const S_TRIE_GEN = code(196)
+const S_TRIE_GEN = code(198)
 # PORT: pl-vmi.c T_TRIE_GEN2
 "First instruction of a compiled trie of `trie_gen_compiled/2`: set up the trie state of the frame (pl-vmi.c; TR4)."
-const T_TRIE_GEN2 = code(197)
+const T_TRIE_GEN2 = code(199)
 # PORT: pl-vmi.c T_TRIE_GEN3
 "First instruction of a compiled trie of `trie_gen_compiled/3`: set up the trie state of the frame (pl-vmi.c; TR4)."
-const T_TRIE_GEN3 = code(198)
+const T_TRIE_GEN3 = code(200)
 # PORT: pl-vmi.c T_VALUE
 "Continue with the value of a compiled trie map: unwind the argument stack, the term is argument 2 (pl-vmi.c; TR4)."
-const T_VALUE = code(199)
+const T_VALUE = code(201)
 # PORT: pl-vmi.c T_DELAY
 "Push the condition of a conditional answer of a compiled trie on the delay list; operand the node handle (pl-vmi.c; TR4 declares it, the body is TB4's)."
-const T_DELAY = code(200)
+const T_DELAY = code(202)
 # PORT: pl-vmi.c T_TRY_FUNCTOR
 "`T_FUNCTOR` with an alternative: a CHP_JUMP choice point to the else operand (pl-vmi.c; TR4)."
-const T_TRY_FUNCTOR = code(201)
+const T_TRY_FUNCTOR = code(203)
 # PORT: pl-vmi.c T_FUNCTOR
 "Unify the current trie position with a compound of the functor operand and descend into it (pl-vmi.c; TR4)."
-const T_FUNCTOR = code(202)
+const T_FUNCTOR = code(204)
 # PORT: pl-vmi.c T_POP
 "Leave the current compound of a compiled trie (pl-vmi.c; TR4)."
-const T_POP = code(203)
+const T_POP = code(205)
 # PORT: pl-vmi.c T_POPN
 "Leave N compounds of a compiled trie (pl-vmi.c; TR4)."
-const T_POPN = code(204)
+const T_POPN = code(206)
 # PORT: pl-vmi.c T_TRY_VAR
 "`T_VAR` with an alternative (pl-vmi.c; TR4)."
-const T_TRY_VAR = code(205)
+const T_TRY_VAR = code(207)
 # PORT: pl-vmi.c T_VAR
 "Unify the current trie position with trie variable N (pl-vmi.c; TR4)."
-const T_VAR = code(206)
+const T_VAR = code(208)
 # PORT: pl-vmi.c T_TRY_ATTVARA
 "`T_ATTVARA` with an alternative (pl-vmi.c; TR4)."
-const T_TRY_ATTVARA = code(207)
+const T_TRY_ATTVARA = code(209)
 # PORT: pl-vmi.c T_ATTVARA
 "Start attributed trie variable N: create it on its first occurrence and descend into its attributes (pl-vmi.c; TR4)."
-const T_ATTVARA = code(208)
+const T_ATTVARA = code(210)
 # PORT: pl-vmi.c T_TRY_ATTVARZ
 "`T_ATTVARZ` with an alternative (pl-vmi.c; TR4)."
-const T_TRY_ATTVARZ = code(209)
+const T_TRY_ATTVARZ = code(211)
 # PORT: pl-vmi.c T_ATTVARZ
 "End attributed trie variable N: bind the position it stands for (pl-vmi.c `t_attvarz`, istable false; TR4)."
-const T_ATTVARZ = code(210)
+const T_ATTVARZ = code(212)
 # PORT: pl-vmi.c T_TRY_ATTVARZT
 "`T_ATTVARZT` with an alternative (pl-vmi.c; TR4)."
-const T_TRY_ATTVARZT = code(211)
+const T_TRY_ATTVARZT = code(213)
 # PORT: pl-vmi.c T_ATTVARZT
 "`T_ATTVARZ` for a table's trie: a trailed assignment instead of `assignAttVar` (pl-vmi.c `t_attvarz`, istable true; TR4)."
-const T_ATTVARZT = code(212)
+const T_ATTVARZT = code(214)
 # PORT: pl-vmi.c T_TRY_FLOAT
 "`T_FLOAT` with an alternative (pl-vmi.c; TR4)."
-const T_TRY_FLOAT = code(213)
+const T_TRY_FLOAT = code(215)
 # PORT: pl-vmi.c T_FLOAT
 "Unify the current trie position with the float of the literal operand (pl-vmi.c; TR4)."
-const T_FLOAT = code(214)
+const T_FLOAT = code(216)
 # PORT: pl-vmi.c T_TRY_MPZ
 "`T_MPZ` with an alternative (pl-vmi.c; TR4)."
-const T_TRY_MPZ = code(215)
+const T_TRY_MPZ = code(217)
 # PORT: pl-vmi.c T_MPZ
 "Unify the current trie position with the big integer (or other indirect) of the literal operand (pl-vmi.c; TR4)."
-const T_MPZ = code(216)
+const T_MPZ = code(218)
 # PORT: pl-vmi.c T_TRY_STRING
 "`T_STRING` with an alternative (pl-vmi.c; TR4)."
-const T_TRY_STRING = code(217)
+const T_TRY_STRING = code(219)
 # PORT: pl-vmi.c T_STRING
 "Unify the current trie position with the string of the literal operand (pl-vmi.c; TR4)."
-const T_STRING = code(218)
+const T_STRING = code(220)
 # PORT: pl-vmi.c T_TRY_ATOM
 "`T_ATOM` with an alternative (pl-vmi.c; TR4)."
-const T_TRY_ATOM = code(219)
+const T_TRY_ATOM = code(221)
 # PORT: pl-vmi.c T_ATOM
 "Unify the current trie position with the atom word operand (pl-vmi.c `t_const`; TR4)."
-const T_ATOM = code(220)
+const T_ATOM = code(222)
 # PORT: pl-vmi.c T_TRY_SMALLINT
 "`T_SMALLINT` with an alternative (pl-vmi.c; TR4)."
-const T_TRY_SMALLINT = code(221)
+const T_TRY_SMALLINT = code(223)
 # PORT: pl-vmi.c T_SMALLINT
 "Unify the current trie position with the tagged integer operand (pl-vmi.c `t_const`; TR4)."
-const T_SMALLINT = code(222)
+const T_SMALLINT = code(224)
 # PORT: pl-vmi.c T_CHECKWAKEUP
 "Run the wakeup goals of a compiled trie's answer before `I_EXIT` (pl-vmi.c; TR4)."
-const T_CHECKWAKEUP = code(223)
+const T_CHECKWAKEUP = code(225)
 
 # PORT: pl-incl.h code_info
 # DIVERGES: `arguments` counts the kernel's operand WORDS — a literal is one (see above), where
@@ -847,6 +854,7 @@ end
 # the table `codeTable` reads, indexed by opcode + 1 (pl-codetable.c's array) — a comment, not a
 # docstring, as for every module-level constant the global-state lint reads
 const _CODE_TABLE = (
+    code_info(:D_BREAK, 0x00, 0, (0x00, 0x00, 0x00, 0x00)),
     code_info(:I_NOP, 0x00, 0, (0x00, 0x00, 0x00, 0x00)),
     code_info(:H_ATOM, 0x00, 1, (CA1_DATA, 0x00, 0x00, 0x00)),
     code_info(:H_SMALLINT, 0x00, 1, (CA1_INTEGER, 0x00, 0x00, 0x00)),
@@ -1009,6 +1017,7 @@ const _CODE_TABLE = (
     code_info(:B_ARG_VF, VIF_BREAK, 3, (CA1_VAR, CA1_VAR, CA1_FVAR, 0x00)),
     code_info(:I_YIELD, VIF_BREAK, 0, (0x00, 0x00, 0x00, 0x00)),
     code_info(:I_CUTCHP, 0x00, 0, (0x00, 0x00, 0x00, 0x00)),
+    code_info(:S_THREAD_LOCAL, 0x00, 0, (0x00, 0x00, 0x00, 0x00)),
     code_info(:S_INCR_DYNAMIC, 0x00, 0, (0x00, 0x00, 0x00, 0x00)),
     code_info(:S_WRAP, 0x00, 0, (0x00, 0x00, 0x00, 0x00)),
     code_info(:S_CALLWRAPPER, 0x00, 3, (CA1_CLAUSEREF, CA1_DATA, CA1_DATA, 0x00)),

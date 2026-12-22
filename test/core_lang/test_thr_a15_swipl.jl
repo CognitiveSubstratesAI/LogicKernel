@@ -123,7 +123,7 @@ end
     seen = Any[]
     LK.forThreadLocalDataUnsuspended(ld, _collect!, seen)
     @test length(seen) == 1 && seen[1] === i3.thread_data
-    # the caller is thread 2: it is not visited, the main record holds no local data
+    # the caller is thread 2: it is not visited, and no engine is entered in the main record
     i2.status = LK.PL_THREAD_RUNNING
     ld2 = i2.thread_data
     ld2.GD = gd
@@ -277,7 +277,9 @@ end
     gd.bootsession = false
     # the saved reference reads back as the atom `<saved-message-queue-ref>`
     a = LK.load_message_queue(ld, nothing)
-    @test String(copy(LK.atomValue(gd.atoms, a).name)) == "<saved-message-queue-ref>"
+    # pl-atom.c: the record's name carries the NUL padding of a text atom after its `length` bytes
+    v = LK.atomValue(gd.atoms, a)
+    @test v.length == 25 && String(v.name[1:(v.length)]) == "<saved-message-queue-ref>"
     @test a == LK.load_message_queue(ld, nothing)
     @test LK.atomValue(gd.atoms, a).type === LK.text_atom                # a text atom, no blob
 end

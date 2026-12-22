@@ -84,7 +84,7 @@ MUTANTS = [
       VM, WAM),
     # ---- the signals (pl-fli.c PL_raise, pl-setup.c handleSignals / PL_handle_signals / gc_handler / dispatch_signal)
     m("G1C-S1 raiseSignal sets no ALERT_SIGNAL (KILL W S: alerted & ALERT_SIGNAL after the raise)",
-      "        ld.alerted |= ALERT_SIGNAL                               # ... alerted|ALERT_SIGNAL\n", "",
+      "        while true                                               # do { alerted = ld->alerted; }\n            alerted = @atomic :monotonic ld.alerted\n            # while ( !COMPARE_AND_SWAP_INT(&ld->alerted, alerted, alerted|ALERT_SIGNAL) )\n            (@atomicreplace ld.alerted alerted => alerted | ALERT_SIGNAL).success && break\n        end\n", "",
       SIG, WAM),
     m("G1C-S2 handleSignals serves a signal while an exception is pending (KILL W S: -1 and the signal kept)",
       "    ld.exception_term != 0 && return -1             # if ( exception_term ) return -1;\n", "",
@@ -98,8 +98,8 @@ MUTANTS = [
     m("G1C-S5 gc_handler does not collect (KILL W S: collections c0 + 1)",
       "    garbageCollect(ld, 0; vmi_state_of=get_vmi_state)\n", "",
       SIG, SET),
-    m("G1C-S6 dispatch sends SIG_GC nowhere (KILL W S: handleSignals throws for SIG_GC)",
-      "    if sig == SIG_GC\n        gc_handler(ld, sig)\n", "    if sig == SIG_TUNE_GC\n        gc_handler(ld, sig)\n",
+    m("G1C-S6 dispatch sends SIG_GC nowhere (KILL W S: collections c0 + 1)",
+      "    if handler == SIGH_GC\n        gc_handler(ld, sig)\n", "    if handler == SIGH_NONE\n        gc_handler(ld, sig)\n",
       SIG, SET),
     # ---- the exception points (pl-wam.c:1966-1977, :1990-1999)
     m("G1C-X1 resumeAfterException keeps the gced_sizes of an out-of-stack stack (KILL W X: both 0 after :global)",
@@ -148,7 +148,7 @@ MUTANTS = [
       "        if false",
       VMSIG, WAM),
     m("G1C-A2 I_FREDO serves no signal (KILL W A: the a_btw row raised before the redo of between/3 keeps SIG_GC pending, no collection)",
-      "    if ld.alerted != 0 && is_signalled(ld)",
+      "    if (@atomic :monotonic ld.alerted) != 0 && is_signalled(ld)",
       "    if false",
       VMSIG, WAM),
     m("G1C-A3 deep_backtrack's clause retry serves no signal (KILL W A: the a_wrap row raised before the retry keeps SIG_GC pending)",

@@ -214,13 +214,13 @@ end
 # DIVERGES: `PC` is a `Code` (the clause's code and the index of an instruction). The `for( ; ; PC =
 # stepPC(PC) )` has no second round: every case returns or jumps, so its step is left out.
 "Whether the code from `PC` is `I_EXIT` or `I_EXITFACT`, after any `C_JMP` (pl-cont.c): the continuation is empty."
-function is_last_call(PC::Code{T})::Bool where {T}
+function is_last_call(gd::PL_global_data{T}, PC::Code{T})::Bool where {T}
     codes = PC.codes
     i = PC.pc
-    c = codes[i]                                                # fetchop(PC)
+    c = fetchop(gd, codes, i)                                                # fetchop(PC)
     while c == C_JMP                                            # again: … PC += (int)PC[1]+2
         i += Int(codes[i + 1]) + 2
-        c = codes[i]
+        c = fetchop(gd, codes, i)
     end
     return c == I_EXIT || c == I_EXITFACT
 end
@@ -260,7 +260,7 @@ function put_continuation(
     while fr != resetfr                                         # for( depth=0; fr != resetfr; … )
         f = ld.frames[fr]
 
-        if !is_last_call(pc)
+        if !is_last_call(gd, pc)
             env_f = env3_predicate(gd, ld, f.predicate::Definition{T})
             if env_f != word(0)                                 # (env_f=env3_predicate(fr->predicate))
                 arity = arityFunctor(ld.functors, env_f)

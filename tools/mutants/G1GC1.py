@@ -122,8 +122,8 @@ MUTANTS = [
       "function unblockGC(ld::PL_local_data, flags::Int)::Nothing\n    if (flags & ALLOW_GC) != 0", TG),
     m("G1GC1-B3", "ld.shift_status.blocked += 1", "ld.shift_status.blocked += 2", TG),
     m("G1GC1-B4", "ld.gc.status.blocked -= 1", "ld.gc.status.blocked -= 0", TG),
-    m("G1GC1-G1", "ld.gc.sig_pending |= UInt64(1) << (sig - SIG_PROLOG_OFFSET)", "ld.gc.sig_pending |= UInt64(1) << (sig - SIG_PROLOG_OFFSET + 1)", TG, "src/pl-wam.jl"),
-    m("G1GC1-G2", "ld.gc.sig_pending &= ~(UInt64(1) << (sig - SIG_PROLOG_OFFSET))", "ld.gc.sig_pending &= (UInt64(1) << (sig - SIG_PROLOG_OFFSET))", TG),
+    m("G1GC1-G1", "ld.gc.sig_pending |= SIGMASK_MASK(sig)", "ld.gc.sig_pending |= SIGMASK_MASK(sig) << 1", TG, "src/pl-wam.jl"),
+    m("G1GC1-G2", "ld.gc.sig_pending &= ~SIGMASK_MASK(sig)", "ld.gc.sig_pending &= SIGMASK_MASK(sig)", TG),
 
     # ---- the wiring of statistics/2 and qp_statistics (GS, SYS)
     m("G1GC1-W1", "(st.user_cputime - ld.gc.stats.totals.time) * 1000.0", "st.user_cputime * 1000.0", TW, P),

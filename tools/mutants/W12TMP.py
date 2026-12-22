@@ -105,8 +105,8 @@ MUTANTS = [
          new="    if c == 'r'\n        flags |= SIO_OUTPUT\n"),
     # ── pl-files.c tmp_file/2, $tmp_file_stream/4, delete_file/1 ──
     dict(id="W12TMP-F1 tmp_file/2 creates the file (KILL t1: the file is not created by tmp_file/2)", file=F, targets=TD,
-         old="TemporaryFile(ld, text_string(txt), \"\", false)",
-         new="TemporaryFile(ld, text_string(txt), \"\", true)"),
+         old="TemporaryFile(ld, String(map(Char, n)), \"\", false)",
+         new="TemporaryFile(ld, String(map(Char, n)), \"\", true)"),
     dict(id="W12TMP-F2 $tmp_file_stream/4 does not create the file (KILL t20: the file exists after the call)", file=F, targets=TD,
          old="TemporaryFile(ld, \"\", ext, true)",
          new="TemporaryFile(ld, \"\", ext, false)"),

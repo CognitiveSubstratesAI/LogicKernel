@@ -13,8 +13,7 @@
 #     without a byte order mark are opened with the options the rows list and read through the kernel's
 #     own `Sgetcode` on the stream the blob names; swipl's driver prints the same codes with get_code/2;
 #     the encoding and the BOM flag are compared too;
-#   * WHITE-BOX: the refusals by name (pipe, lock, locale, unicode_atoms, an encoding the stream layer
-#     lacks, a newline mode swipl answers unstably), the blob form on a term type with a
+#   * WHITE-BOX: the refusals by name (unicode_atoms, a newline mode swipl answers unstably), a pipe, the blob form on a term type with a
 #     small payload (a blob is an atom: no payload needed), the stream table's accounting, the blob's
 #     identity (a unique atom per stream), and `PL_get_file_name`.
 using Test, LogicKernel
@@ -691,29 +690,12 @@ end
 end
 
 # ---- WHITE-BOX: what has no swipl row, each with its reason
-@testset "refusals by name: pipes, locks, locales, unicode_atoms and encodings the kernel lacks" begin
+@testset "a pipe opens and creates no file" begin
     gd = LK.PL_global_data{_TL}()
     ld = LK.PL_local_data{_TL}(gd)
     dir = mktempdir()
     try
-        f = _tls(joinpath(dir, "f1"))
         v() = mk_var(_TL, LK.fresh_var_keys!(1))
-        function opts(text::String)
-            st, a = kcall(gd, ld, "term_to_atom", _TL[v(), lk_gnd(_TL, text)])
-            @assert st === :true
-            return a[1]
-        end
-        # swipl opens these (a lock, a locale, `text`); the kernel refuses them BY NAME, before it opens a
-        # file (nothing is created). utf16le and wchar_t are ported (ENC1), a pipe is `Sopen_pipe` (lane D)
-        for (mode, o) in (
-            (:write, "[lock(write)]"), (:write, "[lock(shared)]"),
-            (:write, "[locale(foo)]"),
-            (:write, "[encoding(text)]")
-        )
-            ldx = LK.PL_local_data{_TL}(gd)             # a refusal leaves its query open: a local data each
-            st, _ = kcall(gd, ldx, "open", _TL[f, _tls(mode), v(), opts(o)])
-            @test (o, st) == (o, :notported)
-        end
         pipe = mk_expr(_TL, _TL[_tls(:pipe), lk_gnd(_TL, "true")])
         st, _ = kcall(gd, LK.PL_local_data{_TL}(gd), "open", _TL[pipe, _tls(:read), v()])
         @test st === :true                              # Sopen_pipe: `/bin/sh -c true`

@@ -531,12 +531,13 @@ has to initialise to variables (pl-gc.c): what reads the frame meanwhile — the
 function clearUninitialisedVarsFrame(
     ld::PL_local_data{T}, fr::Int, codes::Vector{code}, pc::Int
 )::Nothing where {T}
+    gd = _query_gd(ld)
     base = ld.frames[fr].base
     while true
-        c = codes[pc]
+        c = fetchop(gd, codes, pc)
         while c == C_JMP || c == L_NOLCO                        # jumps
             pc += Int(codes[pc + 1]) + 2
-            c = codes[pc]
+            c = fetchop(gd, codes, pc)
         end
         if c == I_EXIT || c == I_EXITFACT || c == I_EXITCATCH || c == I_EXITRESET ||
             c == I_EXITQUERY ||
@@ -625,13 +626,13 @@ end
 # PORT: pl-gc.c walk_and_mark
 # DIVERGES: `pc` and the result are the INDEX of an opcode in `codes`, not a pointer past it, so an
 # operand `PC[k]` is `codes[pc + 1 + k]`; the instructions are those the kernel declares, a literal
-# operand is one word (`code_get_indirect`'s block is the table's `arguments`), and `D_BREAK`
-# (`replacedBreak`) is left out (the debugger is deferred). Left to the stack collector: `mark_argp`,
+# operand is one word (`code_get_indirect`'s block is the table's `arguments`), and `case D_BREAK`
+# (`replacedBreak`) is `fetchop`. Left to the stack collector: `mark_argp`,
 # `adepth`, `GCM_ALTCLAUSE` (so the control constructs are always walked) and `I_FREDO`'s
 # `mark_arguments`. A variable operand of `I_RATIONAL` is not marked, as upstream's list of the type
 # tests has no `I_RATIONAL` (10.1.19).
 """
-    walk_and_mark(state, codes, pc, end_op) -> Int
+    walk_and_mark(gd, state, codes, pc, end_op) -> Int
 
 Walk the byte code of a clause from the instruction at `codes[pc]` to the first instruction `end_op`
 (or the end of the code list), marking the variables read (`state.active`) and cleared (`state.clear`)
@@ -639,9 +640,11 @@ on the way, and return the index of the instruction it stopped at (pl-gc.c). The
 control constructs are walked one after the other: `mark_frame_var` after a `clear` of the same
 variable in an earlier instruction of the SAME path does not mark it.
 """
-function walk_and_mark(state::walk_state, codes::Vector{code}, pc::Int, end_op::code)::Int
+function walk_and_mark(
+    gd::PL_global_data{T}, state::walk_state, codes::Vector{code}, pc::Int, end_op::code
+)::Int where {T}
     while true
-        op = codes[pc]
+        op = fetchop(gd, codes, pc)
         op == end_op && return pc                   # if ( op == end ) { PC--; return PC; }
         if op == I_EXITQUERY || op == I_EXITFACT || op == I_FCALLDETVA ||
             op == I_FEXITDET ||
@@ -652,25 +655,25 @@ function walk_and_mark(state::walk_state, codes::Vector{code}, pc::Int, end_op::
             continue
         elseif op == C_OR
             alt = pc + Int(codes[pc + 1]) + 2       # Code alt = PC+PC[0]+1
-            walk_and_mark(state, codes, pc + 2, C_JMP)  # PC++; walk_and_mark(state, PC, C_JMP)
+            walk_and_mark(gd, state, codes, pc + 2, C_JMP)  # PC++; walk_and_mark(state, PC, C_JMP)
             pc = alt
             continue
         elseif op == C_NOT || op == C_DET
             alt = pc + Int(codes[pc + 2]) + 3       # Code alt = PC+PC[1]+2
             ec = op == C_NOT ? C_CUT : C_DETTRUE
             clear_choice_mark(state, codes[pc + 1])
-            walk_and_mark(state, codes, pc + 3, ec) # PC += 2: skip the two arguments
+            walk_and_mark(gd, state, codes, pc + 3, ec) # PC += 2: skip the two arguments
             pc = alt
             continue
         elseif op == C_SOFTIF || op == C_IFTHENELSE || op == C_FASTCOND
             alt = pc + Int(codes[pc + 2]) + 3
             clear_choice_mark(state, codes[pc + 1])
-            walk_and_mark(state, codes, pc + 3, C_JMP)  # skip the 'MARK' variable and jmp
+            walk_and_mark(gd, state, codes, pc + 3, C_JMP)  # skip the 'MARK' variable and jmp
             pc = alt
             continue
         elseif op == C_IFTHEN || op == C_SOFTIFTHEN
             clear_choice_mark(state, codes[pc + 1])
-            pc = walk_and_mark(state, codes, pc + 2, C_END) + 1     # PC++: skip C_END
+            pc = walk_and_mark(gd, state, codes, pc + 2, C_END) + 1     # PC++: skip C_END
             continue
         elseif op == C_CUT || op == C_LSCUT || op == C_LCUT || op == C_SOFTCUT ||
             op == C_LCUTIFTHEN || op == C_FASTCUT || op == C_DETTRUE
@@ -757,7 +760,7 @@ function mark_active_environment(
     state = walk_state(
         (ld.frames[fr].predicate::Definition{T}).arity, active, falses(length(active))
     )
-    walk_and_mark(state, codes, pc, I_EXIT)
+    walk_and_mark(_query_gd(ld), state, codes, pc, I_EXIT)
     return nothing
 end
 
@@ -1508,15 +1511,16 @@ end
 
 # PORT: pl-fli.h PL_pending as pendingGcSignal
 # DIVERGES: see `raiseSignal`.
-"Is the virtual signal `sig` pending (pl-fli.h `PL_pending`)?"
+"Is the signal `sig` pending (pl-fli.h `PL_pending`)?"
 pendingGcSignal(ld::PL_local_data, sig::Int)::Bool =
-    (ld.gc.sig_pending & (UInt64(1) << (sig - SIG_PROLOG_OFFSET))) != 0
+    (ld.gc.sig_pending & SIGMASK_MASK(sig)) != 0
 
 # PORT: pl-fli.c PL_clearsig as clearGcSignal!
-# DIVERGES: see `raiseSignal`. True, as upstream's for a valid signal.
-"Clear the virtual signal `sig` and recompute `alerted` (pl-fli.c `PL_clearsig`)."
+# DIVERGES: see `raiseSignal`; `HAS_LD` always holds.
+"Clear the signal `sig` and recompute `alerted`; false for an invalid signal number (pl-fli.c `PL_clearsig`)."
 function clearGcSignal!(ld::PL_local_data, sig::Int)::Bool
-    ld.gc.sig_pending &= ~(UInt64(1) << (sig - SIG_PROLOG_OFFSET))  # WSIGMASK_CLEAR(LD->signal.pending, sig)
+    IS_VALID_SIGNAL(sig) || return false                            # if ( IS_VALID_SIGNAL(sig) && HAS_LD )
+    ld.gc.sig_pending &= ~SIGMASK_MASK(sig)                         # WSIGMASK_CLEAR(LD->signal.pending, sig)
     updateAlerted(ld)                                               # updateAlerted(LD)
     return true
 end
