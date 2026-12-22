@@ -392,6 +392,70 @@ end
     LK.PL_close_foreign_frame(ld, fid)
 end
 
+# S13AT: '$rc_handle'/1 (pl-zip.c 1179-1195) with a resource database: `PL_set_resource_db_mem` makes the archive of the test (one entry, as swipl's boot archive
+# has) the database. The rows ka0-ka11 of the .pl, every expected value swipl 10.1.20's own (queried): the handle is a zipper blob and the same one on a second
+# call, a bound argument that is no such blob fails, and the rows that move a zipper move a clone of the database.
+@testset "ZIP1: '\$rc_handle'/1 answers the zipper of the resource database (kernel rows ka)" begin
+    names = _zp_names("ka")
+    @test names == ["ka$i" for i in 0:11]
+    bytes = _zp_memzip(["a.txt" => "AB"])
+    kl, ld = kernel_run(
+        _TL, _ZP_PL, names, (gd, ld) -> @test LK.PL_set_resource_db_mem(ld, bytes, length(bytes))
+    )
+    @test kl == [
+        "ok",
+        _row("ka0", _a("yes")),
+        _row("ka1", _a("same")),
+        _row("ka2", _a("yes")),
+        _row("ka3", _a("failed")),
+        _row("ka4", _a("failed")),
+        _row("ka5", _a("locked")),
+        _row("ka6", _a("distinct")),
+        _row("ka7", _a("info6")),
+        _row("ka8", _a("failed")),
+        _row("ka9", _a("moved")),
+        _row("ka10", _a("failed")),
+        _row("ka11", _a("yes"))
+    ]
+    # the database zipper itself was never moved: idle, no owner, the lock of ka5 released; the handle is kept as the atom of its blob
+    gd = LK._query_gd(ld)
+    db = gd.resources_DB
+    @test db isa LK.zipper
+    @test db.state == LK.ZIP_IDLE
+    @test db.owner == 0 && db.lock_count == 0
+    @test gd.resources_handle !== nothing
+    @test db.serial == 1                        # the first zipper of the run
+    # the database and nine clones (ka2, ka6 twice, ka7, ka8, ka9, ka10, ka11 twice), every one a memory zipper
+    @test length(gd.zippers) == 10
+    @test all(z -> z.input_type == LK.ZIP_MEMORY && z.reader !== nothing, gd.zippers)
+end
+
+# '$rc_handle'/1 with a database that has no handle yet: a bound argument that is no zipper fails and keeps the handle unset; a variable then gets the blob
+@testset "ZIP1: '\$rc_handle'/1 stores the handle at the first successful unify only" begin
+    bytes = _zp_memzip(["a.txt" => "AB"])
+    gd = LK.PL_global_data{_TL}()
+    ld = LK.PL_local_data{_TL}(gd)
+    ctx = LK.foreign_context{_TL}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    fid = LK.PL_open_foreign_frame(ld)
+    @test LK.pl_rc_handle1_va(ld, LK.PL_new_term_refs(ld, 1), 1, ctx) == LK.FFALSE     # no database
+    @test gd.resources_handle === nothing
+    @test LK.PL_set_resource_db_mem(ld, bytes, length(bytes))
+    t = LK.PL_new_term_refs(ld, 1)
+    LK.PL_put_atom(ld, t, mk_sym(_TL, :foo))
+    @test LK.pl_rc_handle1_va(ld, t, 1, ctx) == LK.FFALSE                          # an atom is no zipper
+    @test gd.resources_handle === nothing
+    t1 = LK.PL_new_term_refs(ld, 1)
+    @test LK.pl_rc_handle1_va(ld, t1, 1, ctx) == LK.FTRUE
+    h = gd.resources_handle
+    @test h !== nothing
+    @test LK.get_zipper(ld, t1) === gd.resources_DB
+    t2 = LK.PL_new_term_refs(ld, 1)
+    @test LK.pl_rc_handle1_va(ld, t2, 1, ctx) == LK.FTRUE                          # the stored atom
+    @test gd.resources_handle === h
+    @test LK.get_zipper(ld, t2) === gd.resources_DB
+    LK.PL_close_foreign_frame(ld, fid)
+end
+
 # S13AL: zip_close_/2 on a real zipper (pl-zip.c 676-698): the comment check, the ZIP_CLOSE acquire, close_zipper (the rows kc0-kc9 of the .pl)
 @testset "ZIP1: zip_close_/2 closes a zipper (kernel-only rows kc)" begin
     names = _zp_names("kc")

@@ -4,7 +4,7 @@
 % test/core_lang/test_zip1_swipl.pl - ZIP1's rows. Each `tN(R)` is one row; test_zip1_swipl.out holds swipl 10.1.20's answers (`ok`, then
 % one line per row: its name and every solution), as the test's driver prints them. An error is caught inside the row and answered as
 % err(Formal), a failure as the atom `failed`. A stream (a blob whose address changes from run to run) in an error's culprit is written
-% as blob(Type). The rows `kN`, `kwN`, `kiN`, `knN` (kernel-only) and `krN` (the named refusals) have no line in the .out.
+% as blob(Type). The rows `kN`, `kwN`, `kiN`, `knN` and `kaN` (kernel-only) have no line in the .out.
 
 err(G, R) :- catch(( G -> R = true ; R = failed ), error(E, _), ( norm(E, E1), R = err(E1) )).
 
@@ -393,3 +393,20 @@ ki16(R) :- rzip3(F, In, Z),
 % an extra field that is not well formed (id and size, then data; here three bytes and a comment after them: the size read is past the field): minizip refuses the
 % entry, the call fails (swipl 10.1.20 answers failed; the same extra with no comment is read, but its text is no pinned answer)
 ki17(R) :- rhz(F, [97, 46, 116, 120, 116], [97, 98, 99], [100, 101], In, Z), err(zip_file_info_(Z, _, _), R0), close(In), delete_file(F), R = R0.
+
+% kernel and swipl (S13AT): '$rc_handle'/1 with a resource database. swipl 10.1.20 opens its boot archive as the database (one entry, `$prolog/state.qlf`); the kernel
+% has none until the test sets one up (PL_set_resource_db_mem over an archive of ONE entry, the setup of the testset "'$rc_handle'/1 answers the zipper of the
+% resource database" of test_zip1_swipl.jl). The rows ka0-ka11 give the same answer in both (queried in swipl, a fresh process per row). Every row that moves a zipper
+% moves a CLONE: the database zipper stays idle. NOT a row: zip_close_/2 of a clone (swipl warns and falls into the debugger at the end of stdin).
+ka0(R) :- '$rc_handle'(H), ( blob(H, zipper) -> R = yes ; R = no ).
+ka1(R) :- '$rc_handle'(H1), '$rc_handle'(H2), ( H1 == H2 -> R = same ; R = differ ).
+ka2(R) :- '$rc_handle'(H), zip_clone(H, C), ( C \== H, blob(C, zipper) -> R = yes ; R = no ).
+ka3(R) :- err('$rc_handle'(foo), R).
+ka4(R) :- err('$rc_handle'(1), R).
+ka5(R) :- '$rc_handle'(H), zip_lock(H), zip_unlock(H), R = locked.
+ka6(R) :- '$rc_handle'(H), zip_clone(H, C1), zip_clone(H, C2), ( C1 \== C2 -> R = distinct ; R = same ).
+ka7(R) :- '$rc_handle'(H), zip_clone(H, C), zipper_goto(C, first), zip_file_info_(C, _, I), ( I = info(_, _, _, _, _, _) -> R = info6 ; R = other ).
+ka8(R) :- '$rc_handle'(H), zip_clone(H, C), err(zipper_goto(C, file('no/such/entry')), R).
+ka9(R) :- '$rc_handle'(H), zip_clone(H, C), zipper_goto(C, first), zipper_goto(C, first), R = moved.
+ka10(R) :- '$rc_handle'(H), zip_clone(H, C), zipper_goto(C, first), err(zipper_goto(C, next), R).
+ka11(R) :- '$rc_handle'(H), zip_clone(H, C), zip_clone(C, D), ( blob(D, zipper), D \== C -> R = yes ; R = no ).
