@@ -194,11 +194,47 @@ end
         "[FATAL ERROR: Executable path name too long]"
 end
 
-@testset "PL_set_resource_db_mem (pl-init.c:1687): zip_open_archive_mem is refused by name" begin
+# the bytes of an archive with one stored entry ("a" holding "AB"): a local header, the central directory and the end record (no CRC: opening reads the
+# directory only; the entry is not read back here)
+function _l16_zip1()::Vector{UInt8}
+    le(v, n) = UInt8[(v >> (8 * i)) & 0xff for i in 0:(n - 1)]
+    loc = vcat(
+        UInt8[0x50, 0x4b, 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 0xcf, 0x50, 0, 0, 0, 0],
+        le(2, 4), le(2, 4), le(1, 2), UInt8[0, 0], UInt8[0x61], UInt8[0x41, 0x42]
+    )
+    cdir = vcat(
+        UInt8[0x50, 0x4b, 1, 2, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0xcf, 0x50, 0, 0, 0, 0],
+        le(2, 4), le(2, 4), le(1, 2), UInt8[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        le(0, 4), UInt8[0x61]
+    )
+    return vcat(
+        loc, cdir, UInt8[0x50, 0x4b, 5, 6, 0, 0, 0, 0], le(1, 2), le(1, 2),
+        le(length(cdir), 4), le(length(loc), 4), UInt8[0, 0]
+    )
+end
+
+# S13AT: PL_set_resource_db_mem (pl-init.c:1687-1694) sets `GD->resources.DB` to `zip_open_archive_mem(data, size, RC_RDONLY)` and answers whether it is non-NULL
+@testset "PL_set_resource_db_mem (pl-init.c:1687): the archive in memory becomes the resource database" begin
     gd = LK.PL_global_data{_L16}()
     ld = LK.PL_local_data{_L16}(gd)
-    # the only effect is `zip_open_archive_mem(data, size, RC_RDONLY)`, a named refusal (ZIP1) in this kernel: it raises whatever the bytes are
-    @test_throws LK.NotPortedError LK.PL_set_resource_db_mem(ld, UInt8[1, 2, 3], 3)
-    @test_throws LK.NotPortedError LK.PL_set_resource_db_mem(ld, UInt8[1, 2, 3], 0)
-    @test_throws LK.NotPortedError LK.PL_set_resource_db_mem(ld, UInt8[], 0)
+    @test gd.resources_DB === nothing
+    # bytes that are no archive: false, and the database stays NULL
+    @test LK.PL_set_resource_db_mem(ld, UInt8[1, 2, 3], 3) == false
+    @test gd.resources_DB === nothing
+    @test LK.PL_set_resource_db_mem(ld, UInt8[], 0) == false
+    @test gd.resources_DB === nothing
+    # a good archive: true, the database is a memory zipper with a reader
+    bytes = _l16_zip1()
+    @test LK.PL_set_resource_db_mem(ld, bytes, length(bytes)) == true
+    z = gd.resources_DB
+    @test z isa LK.zipper
+    @test z.input_type == LK.ZIP_MEMORY
+    @test z.reader !== nothing
+    @test z.writer === nothing
+    # only the first `size` bytes are the archive: the same bytes with a tail are an archive too, a cut one (the end record lost) is not, and the failed call
+    # sets the database back to NULL (the field is assigned the open's answer)
+    @test LK.PL_set_resource_db_mem(ld, vcat(bytes, UInt8[0, 0, 0]), length(bytes)) == true
+    @test gd.resources_DB isa LK.zipper
+    @test LK.PL_set_resource_db_mem(ld, bytes, length(bytes) - 22) == false
+    @test gd.resources_DB === nothing
 end

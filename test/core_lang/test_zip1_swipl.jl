@@ -4,9 +4,9 @@
 # enumerates every solution of every row, and its lines are compared with test_zip1_swipl.out — swipl 10.1.20's own (the pin's), printed by the
 # driver below. When `swipl` is on PATH the .out is checked against a live run as well. The rows tN hand a term that is no zipper, or a bad
 # option list or stream, to the predicates: the answers are the pin's for such arguments. KERNEL-ONLY testsets: the rows `kN` ('$rc_handle'/1 fails
-# here, the pin succeeds), the rows `kwN` (zip_open_stream/3 on an output stream makes a zipper), the rows `kiN` (zip_file_info_/3) and `knN` (zip_clone/2) and the Julia-level calls
-# of the entry points of the resource database end in the named refusal (NotPortedError, step ZIP1), checked with the refusal's culprit and text. UNTESTED when written: nothing compiled
-# (lane F, pl-zip).
+# here, the pin succeeds), the rows `kwN` (zip_open_stream/3 on an output stream makes a zipper), the rows `kiN` (zip_file_info_/3), `knN` (zip_clone/2) and
+# `kaN` ('$rc_handle'/1 with a database set up by the test), and the Julia-level calls of the entry points of the resource database (zip_open_archive,
+# zip_open_archive_mem, SopenZIP: a write and a read-back round trip). UNTESTED when written: nothing compiled (lane F, pl-zip).
 using Test, LogicKernel
 const LK = LogicKernel
 
@@ -196,10 +196,6 @@ _row(name, sols...) = name * join(" " .* [_c(name, s) for s in sols])
     kl, ld = kernel_run(_TL, _ZP_PL, names)
     @test kl == ["ok", _row("k0", _a("failed")), _row("k1", _a("no"))]
 end
-
-# `r` is a refusal of `culprit` at step ZIP1 whose text starts with `prefix`
-_zp_is(r, culprit, prefix) =
-    r !== nothing && r[1] == culprit && startswith(r[2], prefix) && r[3] == "ZIP1"
 
 # S13Y: zip_open_stream/3 on an output stream makes a zipper writer (zipOpen2_64 over the stream, pl-zip.c 585-630): the call succeeds and the
 # answer is a blob of type zipper, as the pin's (the comment at the rows kw0-kw2 in test_zip1_swipl.pl)
@@ -670,27 +666,7 @@ end
     @test LK._zip_cstr(b) === b                  # no NUL: the vector itself
 end
 
-# the three refusals that are Julia functions (their callers: the resource database of
-# pl-init.c, pl-load.c)
-@testset "ZIP1: zip_open_archive, zip_open_archive_mem and SopenZIP are refused" begin
-    gd = LK.PL_global_data{_TL}()
-    ld = LK.PL_local_data{_TL}(gd)
-    function refused(f)
-        try
-            f()
-        catch e
-            e isa LK.NotPortedError || rethrow()
-            return (sym_text(e.culprit), e.what, e.step)
-        end
-        return nothing
-    end
-    r = refused(() -> LK.zip_open_archive(ld, "x.zip", LK.RC_RDONLY))
-    @test _zp_is(r, "zip_open_archive", "zip_open_archive: unzOpen2_64")
-    r = refused(() -> LK.zip_open_archive_mem(ld, UInt8[0x50, 0x4b], LK.RC_RDONLY))
-    @test _zp_is(r, "zip_open_archive_mem", "zip_open_archive_mem: unzOpen2_64")
-    r = refused(() -> LK.SopenZIP(ld, LK.zipper(), "entry", LK.RC_RDONLY))
-    @test _zp_is(r, "SopenZIP", "SopenZIP: a stream on a zip entry")
-end
+# S13AT: the Julia-level testsets of zip_open_archive, zip_open_archive_mem and SopenZIP follow the last kernel-row testset below.
 
 # get_zipper: no term is a zipper; rc_strerror and the RC_* flags of pl-zip.h
 @testset "ZIP1: get_zipper; rc_strerror; the RC_* flags; the tables of registration, options" begin
