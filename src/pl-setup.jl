@@ -463,6 +463,8 @@ end
 # the engine's. `(*sh->handler)(sig)` is `_run_signal_handler` on the handler's token. `exit(4)` is the seam `_halt_exit!`, and
 # `sysError`/`fatalError` end the process through the same seam: where it is off (`gd.halt_exit` false) they return, and the signal is
 # dropped. `PL_open_query` answering 0 (no room) is tested. `O_THROW` is not defined upstream either (`PL_rethrow`).
+# The signal's Prolog handler is run through `Base.invokelatest`, an inference barrier: a signal can be handled from any function
+# that polls, and without the barrier each of them is one inference cycle with the run loop, whose edges Julia compares pairwise.
 "Handle signal `sig`, `sync` when at a safe point: run its Prolog handler, raise it as an error, or run its handler function, in a frame of its own (pl-setup.c)."
 function dispatch_signal(ld::PL_local_data{T}, sig::Int, sync::Bool)::Nothing where {T}
     gd = _query_gd(ld)
@@ -520,7 +522,7 @@ function dispatch_signal(ld::PL_local_data{T}, sig::Int, sync::Bool)::Nothing wh
         PL_put_atom_chars(ld, sigterm, codeunits(signal_name(sig)))
         qid = PL_open_query(gd, ld, nothing, PL_Q_PASS_EXCEPTION, predicate, sigterm)
         if qid != 0
-            PL_next_solution(gd, ld, qid)           # cannot ignore return
+            Base.invokelatest(PL_next_solution, gd, ld, qid)::Int   # cannot ignore return
             PL_cut_query(ld, qid)
         end
         ld.depth_info_limit = olimit

@@ -22,7 +22,7 @@ MUTANTS = [
          old='        PL_put_atom_chars(ld, sigterm, codeunits(signal_name(sig)))\n',
          new=''),
     dict(id="S13SIG2-D2 the handler of a predicate is not run (KILL `h`, `t`)", file=PS, targets=TARGETS,
-         old='            PL_next_solution(gd, ld, qid)           # cannot ignore return\n',
+         old='            Base.invokelatest(PL_next_solution, gd, ld, qid)::Int   # cannot ignore return\n',
          new=''),
     dict(id="S13SIG2-D3 PLSIG_THROW is not looked at (KILL `e`)", file=PS, targets=TARGETS,
          old='    elseif (sh.flags & PLSIG_THROW) != 0\n        predname',
