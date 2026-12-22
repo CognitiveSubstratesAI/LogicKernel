@@ -24,6 +24,7 @@
 #   * `'$rc_handle'/1` is the exception, see DIVERGES 3 (`zipper_open_new_file_in_zip/4` is written since S13AM).
 # (S13 pick: `zown`, `zdisown`, `zlock`, `zunlock`, `valid_transitions`, `zacquire`, `zrelease`, `close_zipper`, `release_zipper`, `zget_time` and
 # `zip_close_archive` are written below, over the zipper of 12 fields; `Sread_zip_entry`, `Swrite_zip_entry`, `Sclose_zip_entry` and `Scontrol_zip_entry` are the methods of `ZipEntry <: AbstractSfilter`, S13-ZIP2, over the stream layer of S05.)
+# S13AQ: `zip_clone/2` is the body of pl-zip.c 640-672 (the reader and ZIP_MEMORY test, a copy of the zipper with its own reader from `unzClone`, no mapping).
 # S13AQ: `zip_file_info_/3` is the body of pl-zip.c 1143-1175 (`get_zipper`, the reader, `unzGetCurrentFileInfo64`, `unzGetOffset64`, `zget_time`, the `info/6` term).
 # S13AO: `zip_lock/1` and `zip_unlock/1` are the bodies of pl-zip.c 706-726 (`get_zipper`, then `zlock` or `zunlock`).
 # S13AO: `zipper_open_current/3` is the body of pl-zip.c 1060-1138 (the option checks, `zacquire(ZIP_READ_ENTRY)`, `unzOpenCurrentFile`, the `ZipEntry` stream, the BOM).
@@ -638,18 +639,30 @@ function pl_zip_open_stream3_va(
 end
 
 # PORT: pl-zip.c zip_clone as pl_zip_clone2_va
-# (PRED_IMPL("zip_clone", 2, zip_clone, 0))
+# (PRED_IMPL("zip_clone", 2, zip_clone, 0), pl-zip.c 640-672 at the pin)
+# DIVERGES: 1b, 23 (`*clone = *z` is the 12-field constructor over the fields of `z`: the blob word and the registry number are 0, so `unify_zipper`
+# gives the clone its own; `owner` and `lock_count` 0; `strdup(path)` is the same immutable `String`; `malloc` failing, `PL_resource_error("memory")`,
+# has no twin; `simpleMutexInit(&z->lock)` has none either). `unzClone` answers `nothing` (NULL) when the entry reader is open or the source has no
+# clone function: the clone then has no reader, as upstream's.
 "`zip_clone(+Zipper, -Clone)`: a second reader of a memory-mapped archive (pl-zip.c)."
 function pl_zip_clone2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    z = get_zipper(ld, PL__t0)
-    z === nothing && return FFALSE
-    throw(
-        NotPortedError{T}(
-            mk_sym(T, :zip_clone), "unzClone of a zipper's reader (pl-zip.c:667)", "ZIP1"
-        )
+    A1 = PL__t0
+    A2 = PL__t0 + 1
+    z = get_zipper(ld, A1)
+    z === nothing && return FFALSE                      # if ( get_zipper(A1, &z) )
+    if z.reader === nothing || z.input_type != ZIP_MEMORY
+        return PL_permission_error(ld, "clone", "zipper", A1) ? FTRUE : FFALSE
+    end
+    # *clone = *z; clone->symbol = 0; clone->owner = 0; clone->lock_count = 0; (the number 0 too: the blob is its own)
+    clone = typeof(z)(
+        z.path, UInt64(0), 0, z.writer, z.reader, z.input, z.input_type, z.state, z.flags,
+        0, 0, z.mapped_file
     )
+    clone.reader = unzClone(clone.reader)               # clone->reader = unzClone(clone->reader)
+    clone.mapped_file = nothing                         # clone->mapped_file = NULL: I'm just a clone
+    return unify_zipper(ld, A2, clone) ? FTRUE : FFALSE
 end
 
 # PORT: pl-zip.c zip_close as pl_zip_close2_va
