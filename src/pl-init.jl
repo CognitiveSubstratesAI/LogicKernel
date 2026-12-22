@@ -11,7 +11,7 @@
 # from R2 LB7, the command line and the start-up of the Prolog part: `parseCommandLineOptions` and its helpers,
 # `usage`, `defaultSystemInitFile`, the option records' defaults (`initDefaultOptions`) and the tail of
 # `PL_initialise` that runs `'$initialise'` (`PL_initialise!`; the database it starts is the booted template's copy).
-# LEFT OUT: `script_argv`, the saved states and the resource database, `findHome`/`initPaths` apart from the system
+# LEFT OUT: `script_argv`, the saved states and the use of the resource database (`openResourceDB` is written, S13AU, and called by nothing), `findHome`/`initPaths` apart from the system
 # init file name, `giveVersionInfo`, `run_on_halt` and the foreign hook lists (`PL_on_halt`, `PL_exit_hook`: the
 # kernel has none), `qlfCleanup`, `cleanupSignals` and the memory reclaim of
 # `cleanupProlog` (the host process's memory is the host's).

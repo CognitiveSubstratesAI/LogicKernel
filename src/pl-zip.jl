@@ -58,7 +58,8 @@
 #      (src/os/pl-option.jl); the entry is opened by `zipOpenNewFileInZip4_64` and the stream is a `ZipEntry` filter (DIVERGES 31).
 #   3. `'$rc_handle'/1`: `GD->resources.DB` (`gd.resources_DB`, S13AS) is the resource database; the kernel sets it only through
 #      `PL_set_resource_db_mem` (pl-init.c 1687) and opens none at boot (pl-init.c 1515-1520 open the executable's own zip; the kernel has
-#      no boot archive), so the predicate fails until a database is set. `PL_register_atom(GD->resources.handle)` is omitted (no atom GC, 30).
+#      no boot archive: `openResourceDB` (pl-init.c 1351, written in S13AU, called by nothing) would find `<home>/boot.prc`, and the home tree has none),
+#      so the predicate fails until a database is set. `PL_register_atom(GD->resources.handle)` is omitted (no atom GC, 30).
 #   4. NO LOCKS: `SIO_OUTPUT` is read from the stream's flags without `PL_get_stream`'s lock; a stream found by
 #      `term_stream_handle` has none to release (`PL_release_stream` calls of the error exits are no twin).
 #   5. THE MINIZIP CALLBACKS: C's `voidpf opaque` of a file function is always NULL here (`Nothing`); `uLong` and `ZPOS64_T` are

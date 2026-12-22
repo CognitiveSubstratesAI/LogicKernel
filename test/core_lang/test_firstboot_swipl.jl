@@ -171,6 +171,11 @@ const _FB_KERNEL_CONFIG_KEYS = String[k for k in _FB_CONFIG_KEYS if k != "PLSOPA
     # (boot/toplevel.pl 1139-1143) prints goal_failed and halts with status 1: a plain return of st == 1, no Julia exception. No NotPortedError is
     # raised before it. If '$rc_handle'/1 answered, the next refusals are zipper_goto/2 (pl-zip.c:989) in copy_resource/3 (qsave.pl 570), then
     # zipper_open_current/3 (pl-zip.c:1118, S13Y 4d), all step "ZIP1"; after those save_program calls '$open_wic'/2 (written, pl-qlf.jl).
+    # S13AU: the zipper predicates on the path (zip_open_stream, zipper_open_new_file_in_zip, zip_lock, zipper_goto, zipper_open_current, zip_file_info_,
+    # `$rc_handle`) all have code now. `$rc_handle` fails because `gd.resources_DB` is nothing (pl-zip.c:1180-1195: `GD->resources.DB` is NULL):
+    # swipl's PL_initialise opens it at pl-init.c:1515-1520 (the executable) or :1566 (openResourceDB, `<prefix>/swipl.prc` or `<home>/boot.prc`, the file
+    # the boot is loaded from) and the kernel boots from the template's copy (PL_initialise_tail! DIVERGES 1), with no boot archive in its home tree.
+    # openResourceDB is written (src/pl-init.jl) and called by nothing. The faithful next step needs a boot archive (what `swipl -b` writes) in the home tree.
     # THE ROW IS NOT MEASURED (nothing was run): it accepts either outcome, (a) a plain return with st != 0, or (b) a NotPortedError with its
     # `step` and `what` set, so that a run names the real next call (print `err.culprit`, `err.what`, `err.step`, or the status and the stderr lines).
     # When pieces 4c-4d and qsave run, replace it by the swipl answer (st == 0, o == "", w == []).
