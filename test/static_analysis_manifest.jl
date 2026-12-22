@@ -2530,6 +2530,8 @@ function _manifest_index(T)
         (LK.bind_attvar_const, Tuple{LD, Int, UInt64}, false),
         (LK.restore_wakeup, Tuple{LD, Int}, true),
         (LK.updateAlerted, Tuple{LD}, true),
+        (LK.findBuffer, Tuple{LD, Int}, false),                  # BUF1/S13ALBUF: sets ALERT_BUFFER
+        (LK.buffer_string, Tuple{LD, Vector{UInt8}, Int}, false),
         (LK.foreignWakeup, Tuple{LD, Int}, false),               # AV4: runs '$wakeup'/1 in a query of its own
         # AV2 — the attribute store (src/pl-attvar.jl): the C functions, the FLI and the predicates
         (LK._functor_att3, Tuple{LD}, false),
@@ -5222,7 +5224,6 @@ function _manifest_index(T)
         (LK.empty_variant_table, Tuple{LD, LK.trie{T}, Bool}, false),
         (LK.clear_variant_table, Tuple{LD}, false),
         (LK.clear_shared_variant_table, Tuple{LD}, false),
-        (LK.reset_shared_table, Tuple{LD}, false),
         (LK.shared_variant_table_create, Tuple{GD, LD}, false),
         (LK.set_shared_start_node, Tuple{LD, LK.trie{T}, Int, Int}, false),
         # TAB1 W2: pl-tabling.c save_tabling_status / restore_tabling_status (pl_break1, table_answer_event)
@@ -6889,8 +6890,8 @@ _manifest_unas1_plain() = (
 )
 
 # LANE F — pl-prof.c (src/pl-prof.jl): the profiler's call tree, its readers and the '$prof_*' predicates (the structs are in
-# src/pl-incl.jl). `startProfiler`, `activateProfiler`, `stopProfiler` (active), `'$prof_exact_ok'/1` and `'$prof_clock_cost'/1`
-# are named refusals (PROF1): their entries only check that they infer. Checked for every payload type; `ld_profile_clock`, once.
+# src/pl-incl.jl), the clocks, the sampling timer, start and stop, and the profile types. Checked for every payload type; what takes
+# no term type (the constructors, the timer and semaphore calls, `ld_profile_clock`), once.
 _manifest_prof(T) = begin
     LD = LK.PL_local_data{T}
     GD = LK.PL_global_data{T}
@@ -6899,8 +6900,10 @@ _manifest_prof(T) = begin
     SUM = LK.node_sum{T}
     REF = LK.prof_ref{T}
     (
-        (LK._prof_refuse, Tuple{LD, Symbol, String}, false),
-        (LK.new_call_node!, Tuple{LD, Union{Nothing, DEF}, Int}, false),
+        (LK.PL_not_implemented_feature, Tuple{LD, String, String}, false),
+        (LK._setitimer, Tuple{LD, Int, Int}, false),
+        (LK._drain_ticks, Tuple{LD}, false),
+        (LK.new_call_node!, Tuple{LD, Union{Nothing, DEF, Ptr{Cvoid}}, Int}, false),
         (LK.prof_node_at, Tuple{LD, Int}, false),
         (LK.get_prof_status, Tuple{LD, Int}, false),
         (LK.prof_status_atom, Tuple{Type{T}, Int}, false),
@@ -6909,13 +6912,25 @@ _manifest_prof(T) = begin
         (LK.identify_def, Tuple{GD, LD, Int, DEF}, false),
         (LK.unify_node_id, Tuple{GD, LD, Int, NODE}, false),
         (LK.node_redos, Tuple{NODE}, false),
-        (LK.add_parent_ref!, Tuple{SUM, NODE, Int, Union{Nothing, DEF}, Int, Int}, false),
+        (
+            LK.add_parent_ref!,
+            Tuple{SUM, NODE, Int, Union{Nothing, DEF, Ptr{Cvoid}}, Int, Int},
+            false
+        ),
+        (LK._prof_ref_kind, Tuple{NODE}, false),
+        (
+            LK._prof_type_unify,
+            Tuple{GD, LD, Int, Union{Nothing, DEF, Ptr{Cvoid}}, Int},
+            false
+        ),
         (LK.add_recursive_ref!, Tuple{SUM, Int, Int}, false),
         (LK.add_sibling_ref!, Tuple{SUM, NODE, Int}, false),
-        (LK.sumProfile, Tuple{LD, NODE, DEF, SUM, Int}, false),
+        (LK.sumProfile, Tuple{LD, NODE, Union{DEF, Ptr{Cvoid}}, SUM, Int}, false),
         (LK.unify_relatives, Tuple{GD, LD, Int, Vector{REF}}, false),
         (LK.get_def, Tuple{GD, LD, Int}, false),
         (LK.get_handle, Tuple{GD, LD, Int}, false),
+        (LK.prof_release_def, Tuple{GD, LD, DEF}, false),
+        (LK.free_relatives, Tuple{Vector{REF}}, false),
         (LK.collectSiblingsNode, Tuple{LD, NODE}, false),
         (LK.collectSiblingsTime, Tuple{LD}, false),
         (LK.freeProfileNode, Tuple{LD, Int}, false),
@@ -6925,15 +6940,15 @@ _manifest_prof(T) = begin
         (LK.startProfiler, Tuple{LD, Int}, false),
         (LK.resetProfiler, Tuple{LD}, false),
         (LK.profile!, Tuple{LD, Int}, false),
-        (LK.call_node{T}, Tuple{Union{Nothing, DEF}, Int}, false),
+        (LK.call_node{T}, Tuple{Union{Nothing, DEF, Ptr{Cvoid}}, Int}, false),
         (LK.node_sum{T}, Tuple{}, false),
         (
             LK.prof_ref{T},
-            Tuple{Int, Union{Nothing, DEF}, Int, Int, Int, Int, Int, Int, Int},
+            Tuple{Int, Union{Nothing, DEF, Ptr{Cvoid}}, Int, Int, Int, Int, Int, Int, Int},
             false
         ),
         (LK.ld_profile{T}, Tuple{}, false),
-        # the second half of pl-prof.c: the clocks (named refusals), the charge functions and the tree builders
+        # the second half of pl-prof.c: the clocks, the charge functions and the tree builders
         (LK.prof_clock, Tuple{LD}, false),
         (LK.prof_mono_ns, Tuple{LD}, false),
         (LK.prof_thread_cpu_ns, Tuple{LD}, false),
@@ -6949,16 +6964,16 @@ _manifest_prof(T) = begin
         (LK.prof_accounting_begin, Tuple{LD}, false),
         (LK.prof_accounting_end, Tuple{LD}, false),
         (LK.prof_convert_clock, Tuple{LD}, false),
-        (LK.prof_call, Tuple{LD, Union{Nothing, DEF}, Int}, false),
+        (LK.prof_call, Tuple{LD, Union{Nothing, DEF, Ptr{Cvoid}}, Int}, false),
         (LK.profCall, Tuple{LD, DEF}, false),
         (LK.profResumeParent, Tuple{LD, Int}, false),
         (LK.profExit, Tuple{LD, Int}, false),
         (LK.profFail, Tuple{LD, Int}, false),
         (LK.lookback, Tuple{LD, Int, Int}, false),
         (LK.profFailToCP, Tuple{LD, Int, Int}, false),
-        (LK.profSetHandle, Tuple{NODE, Union{Nothing, DEF}}, false),
-        (LK.PL_register_profile_type, Tuple{LD, String}, false),
-        (LK.PL_prof_call, Tuple{LD, Int, Int}, false),
+        (LK.profSetHandle, Tuple{NODE, Union{Nothing, DEF, Ptr{Cvoid}}}, false),
+        (LK.PL_register_profile_type, Tuple{LD, LK.PL_prof_type_t}, false),
+        (LK.PL_prof_call, Tuple{LD, Ptr{Cvoid}, LK.PL_prof_type_t}, false),
         (LK.PL_prof_exit, Tuple{LD, Int}, false),
         [
             (f, Tuple{LD, Int, Int, LK.control_t{T}}, false) for f in (
@@ -6973,7 +6988,15 @@ _manifest_prof(T) = begin
 end
 _manifest_prof_plain() = (
     (LK.ld_profile_clock, Tuple{}, false),
-    (LK._llround, Tuple{Float64}, false)
+    (LK._llround, Tuple{Float64}, false),
+    (LK.gd_profile, Tuple{}, false),
+    (LK.prof_statics, Tuple{}, false),
+    (LK.new_prof_types, Tuple{}, false),
+    (LK.PL_prof_type_t, Tuple{Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}}, false),
+    (LK._timer_delete, Tuple{Ptr{Cvoid}}, false),
+    (LK._sem_trywait, Tuple{Ptr{Cvoid}}, false),
+    # `_cpuid` exists on x86_64 alone
+    (Sys.ARCH === :x86_64 ? ((LK._cpuid, Tuple{UInt32}, false),) : ())...
 )
 
 # LB15: pl-alloc.c alloc_lazy_zeroed / free_lazy_zeroed (af9e2e7e): bytes, no term type
@@ -8930,7 +8953,11 @@ function _manifest_s16(::Type{T}) where {T}
         (LK.write_undo_ref, Tuple{LD, LK.IOSTREAM, LK.word, Int}, false),
         (LK.save_undo_ref, Tuple{LD, LK.word, LK.IOSTREAM}, false),
         (LK.save_closure, Tuple{LD, LK.word, LK.IOSTREAM}, false),
-        (LK.write_closure, Tuple{LD, LK.IOSTREAM, LK.word, Int}, false)
+        (LK.write_closure, Tuple{LD, LK.IOSTREAM, LK.word, Int}, false),
+        # rows that name the term type: they stood in the type-free tuple below, where `T` is not defined
+        (LK.Sopen_iri_or_file, Tuple{LD, String, String}, false),         # pl-stream.c
+        (LK.PL_mb_text, Tuple{LD, LK.PL_chars_t, UInt32}, false),         # pl-text.c
+        (LK.walk_and_mark, Tuple{GD, LK.walk_state, Vector{LK.code}, Int, LK.code}, false)
     )
 end
 
@@ -9009,7 +9036,6 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.qlf_mpq_load, Tuple{LK.IOSTREAM}, false),
     (LK._pin_kernel_index, Tuple{Symbol}, false),
     (LK._pin_kernel_op, Tuple{Int}, false),
-    (LK._pin_refused, Tuple{Symbol}, false),
     (LK.resolve_rlabel, Tuple{LK.vm_rlabel_state, UInt32, Vector{LK.code}}, false),
     (LK._qlf_string_operand, Tuple{LK.IOSTREAM}, false),
     # QLFB8a — pl-qlf.c: the pin's numbers of the kernel's instructions, the string operand writer
@@ -9455,7 +9481,6 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.Sgcclose, Tuple{LK.IOSTREAM, Int64}, false),
     (LK.unallocStream, Tuple{LK.IOSTREAM}, false),
     (LK.unallocStream, Tuple{LK.IOSTREAM, IOBuffer}, false),
-    (LK.Sopen_iri_or_file, Tuple{LK.PL_local_data{T}, String, String}, false),
     # STREAM2-F (pl-stream.c PRINTF section): Svfprintf and its wrappers, over the typed argument vector `SvaArg`
     (LK.Svfprintf, Tuple{LK.IOSTREAM, Vector{UInt8}, Vector{LK.SvaArg}}, false),
     (LK.Svfprintf, Tuple{LK.IOSTREAM, String, Vector{LK.SvaArg}}, false),
@@ -9986,7 +10011,6 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.PL_from_stack_text, Tuple{LK.PL_chars_t, Int}, false),                 # LEFTROWS20
     (LK.PL_concat_text, Tuple{Vector{LK.PL_chars_t}}, false),
     (LK.PL_mb_text, Tuple{LK.PL_chars_t, UInt32}, false),
-    (LK.PL_mb_text, Tuple{LK.PL_local_data{T}, LK.PL_chars_t, UInt32}, false),
     (LK.bufsize_text, Tuple{LK.PL_chars_t, Int}, false),
     (LK.globalSpaceRequirement, Tuple{LK.PL_chars_t}, false),
     (LK.ui64toa, Tuple{UInt64, Vector{UInt8}, Int}, false),
@@ -10647,8 +10671,6 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.allocStringBuffer, Tuple{LK.string_stack}, false),
     (LK.currentBuffer, Tuple{LK.string_stack}, false),
     (LK.popStringBuffer, Tuple{LK.string_stack}, false),
-    (LK.findBuffer, Tuple{LK.fli_buffers, Int, Int}, false),
-    (LK.buffer_string, Tuple{LK.fli_buffers, Vector{UInt8}, Int, Int}, false),
     (LK.unfindBuffer, Tuple{LK.fli_buffers, LK.Buffer, Int}, false),
     (LK.PL_mark_string_buffers, Tuple{LK.fli_buffers}, true),
     (LK.PL_release_string_buffers_from_mark, Tuple{LK.fli_buffers, Int}, false),
@@ -10787,11 +10809,6 @@ const _DISPATCH_MANIFEST_TUPLE = (
     # CONT1: the walker's entries that name no term type (listed once, not once per type); the four leaves only
     # read the code and write bits of a BitVector, so they are held allocation-free
     (LK.walk_state, Tuple{Int, BitVector, BitVector}, false),     # the struct's constructor
-    (
-        LK.walk_and_mark,
-        Tuple{LK.PL_global_data{T}, LK.walk_state, Vector{LK.code}, Int, LK.code},
-        false
-    ),
     (LK.mark_frame_var, Tuple{LK.walk_state, LK.code}, true),
     (LK.clear_frame_var, Tuple{LK.walk_state, LK.code}, true),
     (LK.clear_choice_mark, Tuple{LK.walk_state, LK.code}, true),

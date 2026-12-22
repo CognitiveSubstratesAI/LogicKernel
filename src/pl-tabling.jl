@@ -3433,15 +3433,18 @@ const RAT_BULK = Int(0x2)
 # (`reset_answer_table_worklist`, `reset_answer_table_idg`, `reset_answer_table_tracked`), and the refusals below guard the chain for any other path.
 # THE ANSWERS ARE IDENTICAL: the refusals inside the chain are unreachable from any user-visible path today, because every way into the
 # chain with a variant table runs the arms first (each function the arms call is ported; the calls are at):
-#   * `destroy_answer_trie`      src/pl-tabling.jl:3780-3783 (worklist, IDG, tracked; then `trie_delete`),
-#   * `abolish_table`            src/pl-tabling.jl:9817-9820 (the same three, then `trie_delete`; its WL_DYNAMIC branch goes through `delete_dynamic_table`),
-#   * `reset_table_bulk`         src/pl-tabling.jl:9899-9902 (the three arms, then this function with `RAT_CLEANUP | RAT_BULK`),
-#   * `delete_dynamic_table`     src/pl-tabling.jl:3829-3830 (the IDG arm only, then `trie_delete`: its table's worklist is the sentinel
+#   * `trie_delete/3`, `trie_lookup_delete/3`, `trie_destroy/1` of a variant table (`'\$tbl_variant_table'/1` gives it to a program):
+#     `reset_variant_node` (src/pl-trie.jl, S13REFU),
+#   * `clear_shared_variant_table`: `reset_variant_node`,
+#   * `destroy_answer_trie`      src/pl-tabling.jl:4147-4149 (worklist, IDG, tracked; then `trie_delete`),
+#   * `abolish_table`            src/pl-tabling.jl:10686-10688 (the same three, then `trie_delete`; its WL_DYNAMIC branch goes through `delete_dynamic_table`),
+#   * `reset_table_bulk`         src/pl-tabling.jl:10890-10892 (the three arms, then this function with `RAT_CLEANUP | RAT_BULK`),
+#   * `delete_dynamic_table`     src/pl-tabling.jl:4196 (the IDG arm only, then `trie_delete`: its table's worklist is the sentinel
 #     `WL_DYNAMIC`, an `Int`, and a pseudo table is never given an answer, so never tracked),
-#   * `drop_intermediate_tables` src/pl-tabling.jl:10465 (`trie_delete` of a `droppable_table`, whose one call, src/pl-tabling.jl:2394, is guarded by
+#   * `drop_intermediate_tables` src/pl-tabling.jl:11556 (`trie_delete` of a `droppable_table`, whose one call, src/pl-tabling.jl:2529, is guarded by
 #     `leader.IDG === nothing`, pl-tabling.c:6495-6497, so the table has no monotonic dependency: the tracked flag is set only by `tt_add_answer`,
 #     whose one caller is `'\$tbl_monotonic_add_answer'/2`; a worklist is gone after completion),
-#   * `empty_variant_table`      src/pl-tabling.jl:9972-10003, its one call src/pl-tabling.jl:10028 (`clear_variant_table`): the bulk branch goes through
+#   * `empty_variant_table`      src/pl-tabling.jl:10963, its one call src/pl-tabling.jl:11012 (`clear_variant_table`): the bulk branch goes through
 #     `reset_table_bulk` (above); the other branch is reached with `delays_done` false (the call needs `references == 0` after the decrement,
 #     `readers` needs more than one before it) and so with no values, which releases no answer table.
 # TWO STRUCTURAL DIFFERENCES, in words: (1) ORDER: the arms run before `trie_delete` starts, so before the variant table's node is
@@ -3474,20 +3477,24 @@ function reset_answer_table(
     # table, else idg_destroy_private under RAT_BULK, idg_destroy otherwise); the guard that keeps `droppable_table` off a table with a
     # node is pl-tabling.c:6495-6497 (`!leader->data.IDG`).
     # THE INVARIANT: every caller that can hold an answer table with an IDG node clears it through `reset_answer_table_idg` first:
-    #   * `destroy_answer_trie`  src/pl-tabling.jl:3781 (then `trie_delete`),
-    #   * `delete_dynamic_table` src/pl-tabling.jl:3829 (then `trie_delete`),
-    #   * `abolish_table`        src/pl-tabling.jl:9818 (then `trie_delete`; its WL_DYNAMIC branch goes through `delete_dynamic_table`),
-    #   * `reset_table_bulk`     src/pl-tabling.jl:9900 (then this function, with `RAT_CLEANUP | RAT_BULK`);
-    # `drop_intermediate_tables` (src/pl-tabling.jl:10465) cannot meet a node: its tables come from `droppable_table`, whose one call
-    # (src/pl-tabling.jl:2393-2394) is guarded by `leader.IDG === nothing`, as the C is at :6495-6497.
+    #   * `destroy_answer_trie`  src/pl-tabling.jl:4148 (then `trie_delete`),
+    #   * `delete_dynamic_table` src/pl-tabling.jl:4196 (then `trie_delete`),
+    #   * `abolish_table`        src/pl-tabling.jl:10687 (then `trie_delete`; its WL_DYNAMIC branch goes through `delete_dynamic_table`),
+    #   * `reset_table_bulk`     src/pl-tabling.jl:10891 (then this function, with `RAT_CLEANUP | RAT_BULK`);
+    # `drop_intermediate_tables` (src/pl-tabling.jl:11556) cannot meet a node: its tables come from `droppable_table`, whose one call
+    # (src/pl-tabling.jl:2525-2529) is guarded by `leader.IDG === nothing`, as the C is at :6495-6497.
+    # The node of a SHARED table stays on its trie when the caller runs `idg_reset` (:2660-2661), so it is here again; upstream calls
+    # `idg_reset` a second time, which changes nothing, and the chain has no engine to call it: it passes (S13REFU).
     # A future caller that skips the clear fails here, loudly: the test `reset_answer_table's IDG arm ...` of
     # test/core_lang/test_tabling_abolish_swipl.jl pins the refusal and each caller above (tools/mutants/TB6R.py, TB6R-INV1).
-    atrie.IDG === nothing || tbl_refuse(
-        T,
-        :reset_answer_table,
-        "reset_answer_table: an IDG node (idg_reset, idg_destroy)",
-        "TB6"
-    )
+    atrie.IDG === nothing ||
+        ((atrie.flags & TRIE_ISSHARED) != 0 && gd.halt_cleaning != CLN_DATA) ||
+        tbl_refuse(
+            T,
+            :reset_answer_table,
+            "reset_answer_table: an IDG node (idg_reset, idg_destroy)",
+            "TB6"
+        )
 
     (atrie.flags & TRIE_ISTRACKED) != 0 && tbl_refuse(
         T,
@@ -11017,7 +11024,7 @@ end
 # PORT: pl-tabling.c clear_variant_table as clear_shared_variant_table
 # DIVERGES: `clear_variant_table(NULL, &GD->tabling.variant_table, &GD->tabling.start_nodes)`: `ld` is the engine that clears (upstream
 # passes NULL and the reset arms take the current `LD`). The values are taken and each table reset by the arms that need the engine
-# (`reset_answer_table_worklist`, `_idg`, `_tracked`) before `trie_empty`, whose release chain carries only the database.
+# (`reset_variant_node`) before `trie_empty`, whose release chain carries only the database.
 "Destroy all tables of the shared variant table and its start node cache (pl-tabling.c)."
 function clear_shared_variant_table(ld::PL_local_data{T})::Nothing where {T}
     gd = _query_gd(ld)
@@ -11030,7 +11037,7 @@ function clear_shared_variant_table(ld::PL_local_data{T})::Nothing where {T}
         map_trie_node(vtrie, 1, destroy_delay_info_table(gd))              # (*): here in both cases, before the arms below
         vtrie.references -= 1
         if vtrie.references == 0
-            map_trie_node(vtrie, 1, reset_shared_table(ld))
+            map_trie_node(vtrie, 1, reset_variant_tables(ld))
             trie_empty(gd, vtrie)
         end
         # else the last reader empties it (`trie_clean`)
@@ -11041,20 +11048,30 @@ function clear_shared_variant_table(ld::PL_local_data{T})::Nothing where {T}
     return nothing
 end
 
-# ORIGINAL (S13EH): the `map_trie_node` callback of `clear_shared_variant_table`: the arms of `reset_answer_table` that need the engine.
-"The callback that runs the worklist, IDG and tracked arms of `reset_answer_table` for each table of the shared variant table."
-function reset_shared_table(ld::PL_local_data{T}) where {T}
-    return function (tr, nid)
-        v = tr.nodes[nid].value
-        if v != 0
-            atrie = value_trie(_query_gd(ld), v)
-            reset_answer_table_worklist(ld, atrie, RAT_CLEANUP)
-            reset_answer_table_idg(ld, atrie, RAT_CLEANUP)
-            reset_answer_table_tracked(ld, atrie)
-        end
-
-        return nothing
+# ORIGINAL (S13EH, S13REFU): the arms of `reset_answer_table` that need the engine, for one node of a variant table, with the flags of
+# `release_variant_table_node` (pl-tabling.c:2685-2686 at the pin). Every way into the release chain of a variant table node that holds
+# `ld` runs this first.
+"Run the worklist, IDG and tracked arms of `reset_answer_table` for the table of node `nid` of the variant table `vtrie`."
+function reset_variant_node(
+    ld::PL_local_data{T}, vtrie::trie{T}, nid::Int
+)::Nothing where {T}
+    (vtrie.flags & TRIE_ISVARIANT) == 0 && return nothing
+    v = vtrie.nodes[nid].value
+    if v != 0
+        atrie = value_trie(_query_gd(ld), v)
+        flags = vtrie.magic == TRIE_CMAGIC ? RAT_CLEANUP : 0
+        reset_answer_table_worklist(ld, atrie, flags)
+        reset_answer_table_idg(ld, atrie, flags)
+        reset_answer_table_tracked(ld, atrie)
     end
+
+    return nothing
+end
+
+# ORIGINAL (S13EH): the `map_trie_node` callback that runs `reset_variant_node` for every table of a variant table.
+"The callback that runs the engine arms of `reset_answer_table` for each table of a variant table."
+function reset_variant_tables(ld::PL_local_data{T}) where {T}
+    return (tr, nid) -> reset_variant_node(ld, tr, nid)
 end
 
 # PORT: pl-tabling.c clearThreadTablingData

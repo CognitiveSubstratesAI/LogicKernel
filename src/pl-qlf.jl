@@ -2773,21 +2773,14 @@ function _pin_kernel_op(op::Integer)::Union{Nothing, code}
     return k < 0 ? nothing : code(k)
 end
 
-# ORIGINAL (QLFB6b): whether the pin's instruction `name` is one this loader refuses with NotPortedError: the trie instructions (`T_*`, whose CA1_DATA
-# and CA1_TRIE_NODE operands name objects of a trie) and `S_CALLWRAPPER`, `S_TABLED` (the CA1_DATA operands of a supervisor's wrapper), as the
-# the kernel's operands for them (a trie's atom, functor and node words; a wrapper's data) are not a clause's to load. `S_TRIE_GEN` has no operand: not refused here.
-function _pin_refused(name::Symbol)::Bool
-    return name === :S_CALLWRAPPER || name === :S_TABLED || startswith(String(name), "T_")
-end
-
 # ── the clause code of a state file (pl-qlf.c:1424-1745): the operand builders ───────────────────────────────────────────────────
 # DIVERGES (audit D-0408 item 2, with the instruction numbers above): the operands are the KERNEL's, by what its compiler emits (pl-comp.jl), not
 # upstream's code words. A literal operand (atom, float, big number, string, a functor's name) is the index of the literal in the clause's literal
 # table; a call's procedure the index in `clause.procedures`; a module the module's index (0: none); a small integer the tagged word (`consInt`), an
-# integer outside the tagged range `H_MPZ`/`B_MPZ` with a literal; a functor `functor_operand`; an atom `atom_operand`; an arithmetic function
+# integer outside the tagged range `H_MPZ`/`B_MPZ` with a literal; a functor `functor_operand`; an atom (`H_ATOM`, `B_ATOM`, `L_ATOM`, `T_ATOM`, `T_TRY_ATOM`) `atom_operand`; an arithmetic function
 # `indexArithFunction` (0-based); a jump its label until `resolve_rlabel` turns it into a distance in the kernel's words. `CA1_FOREIGN`,
-# `CA1_CLAUSEREF` and `CA1_TRIE_NODE` operands, and a `CA1_WORD` (the kernel has none), are `fatalError` as upstream's default case; the trie
-# instructions (`T_*`) and `S_CALLWRAPPER`/`S_TABLED` are refused with `NotPortedError` (`_pin_refused`). The three constants below are upstream's.
+# `CA1_CLAUSEREF` and `CA1_TRIE_NODE` operands, and a `CA1_WORD` (the kernel has none), are `fatalError` as upstream's default case (so
+# `S_CALLWRAPPER`, `S_TABLED` and `T_DELAY` fail there; the other trie instructions go by their operand kinds). The three constants below are upstream's.
 
 # PORT: pl-qlf.c V_LABEL
 "The pseudo opcode of a label in the code of a state file (pl-qlf.c)."
@@ -2937,7 +2930,8 @@ function _qlf_operand!(
         isatom = isAtomW(w)
         push!(b.literals, isatom ? _atom_value(ld, w) : _value_term(ld, w))
         lit = code(length(b.literals))
-        if name === :H_ATOM || name === :B_ATOM || name === :L_ATOM
+        if name === :H_ATOM || name === :B_ATOM || name === :L_ATOM ||
+            name === :T_ATOM || name === :T_TRY_ATOM
             push!(b.codes, atom_operand(lit, isatom ? w : word(0)))
         else
             push!(b.codes, lit)
@@ -2964,6 +2958,10 @@ function _qlf_operand!(
     elseif kind == CA1_INTEGER
         v = qlfGetInt64(fd)
         if name === :L_SMALLINT
+            # No file our kernel writes reaches the guard: an L_SMALLINT operand is `consInt` of a tagged-range value
+            # (pl-comp.jl `_gnd_code` picks `B_SMALLINT` for that range only, `lco!` copies its word).
+            # DIVERGES: the file holds `valInt` of the operand where the C writes the raw word (pl-qlf.c:3012-3013):
+            # the tag bits differ (8 here, 7 at the pin), so the value is written and `consInt` rebuilds the word.
             _holds_payload(T, Int64) && PLMINTAGGEDINT <= v <= PLMAXTAGGEDINT ||
                 throw(
                     NotPortedError{T}(
@@ -3036,14 +3034,6 @@ function _qlf_instruction!(
     kop === nothing && error(
         "Illegal op-code ($op, $name) at $(Stell64(fd)): the kernel has no such instruction"
     )
-    _pin_refused(name) && throw(
-        NotPortedError{T}(
-            mk_sym(T, name),
-            "loading the VM instruction $name of a state file",
-            "QLFB6c"
-        )
-    )
-
     if name === :H_SMALLINT || name === :B_SMALLINT
         _qlf_put_integer!(b, name, qlfGetInt64(fd))
         return false
@@ -4362,9 +4352,9 @@ end
 # and by `loadPredicate`. The saver names each instruction by the pin's number (`_KERNEL_PIN_OPS`, the inverse of `_PIN_KERNEL_OPS`) and writes each
 # operand from the kernel's word as `_qlf_operand!` reads it back: a literal operand is the literal's word (`_word_of!`) for `CA1_DATA`, the float,
 # string or GMP number of the literal for `CA1_FLOAT`/`CA1_STRING`/`CA1_MPZ`/`CA1_MPQ`; a call's procedure, a module and a functor are the XR entries of
-# `clause.procedures[i]`, `gd.modules[i]` and `functor_operand_word`; a jump is the label of its target (`push_wlabel`). The same refusals as the loader:
-# a kernel instruction with no number in the pin (`_KERNEL_PIN_OPS` -1), the trie instructions and `S_CALLWRAPPER`/`S_TABLED` (`_pin_refused`) are
-# `NotPortedError`; a `CA1_WORD`, `CA1_FOREIGN`, `CA1_CLAUSEREF` or `CA1_TRIE_NODE` operand is an `error` (upstream's `fatalError` default case).
+# `clause.procedures[i]`, `gd.modules[i]` and `functor_operand_word`; a jump is the label of its target (`push_wlabel`). As the loader:
+# a kernel instruction with no number in the pin (`_KERNEL_PIN_OPS` -1) is an `error`, and so is a `CA1_WORD`, `CA1_FOREIGN`, `CA1_CLAUSEREF`
+# or `CA1_TRIE_NODE` operand (upstream's `fatalError` default case).
 
 # ORIGINAL (QLFB8a): the pin's number (0-based, `_PIN_VMI_NAMES`) of the instruction `name`, -1 if the pin has none.
 "The number the pin's state file gives the instruction `name` (0-based, pl-vmi.c order), -1 for an instruction the pin has none of."
@@ -4429,7 +4419,7 @@ end
 # (upstream's `si`), `w` the operand word, `nargs` the instruction's word count after the opcode (`stepPC(si) = si + 1 + arguments`). `CA1_PROC` and
 # `CA1_LPROC` take the procedure at the 1-based index `w` of `clause.procedures`; `CA1_LPROC` writes the functor of its definition; `CA1_MODULE` the module at
 # index `w` of the database's module table (0: NULL); `CA1_FUNC` the functor word the packed operand holds (`functor_operand_word`); `CA1_AFUNC` the functor
-# of the 0-based arithmetic function `w` (`functorArithFunction`); `CA1_DATA` the XR word of the literal (an atom word for `H_ATOM`, `B_ATOM`, `L_ATOM`:
+# of the 0-based arithmetic function `w` (`functorArithFunction`); `CA1_DATA` the XR word of the literal (an atom word for `H_ATOM`, `B_ATOM`, `L_ATOM`, `T_ATOM`, `T_TRY_ATOM`:
 # the literal of the packed operand), a literal that is neither atom nor value (an opaque `NUM_OTHER`) is an `error` from `saveXR`; `CA1_JUMP` the label
 # of the target position `pc + 1 + nargs + w` (the loader's `resolve_rlabel` distance); `CA1_INTEGER` the 64-bit integer (`L_SMALLINT`: the tagged word's
 # value); `CA1_VAR`/`CA1_FVAR`/`CA1_CHP` the slot number (`VARNUM`, upstream's `VAR_OFFSET`); the GMP numbers via `put_mpz_size`/`put_mpz_bits`.
@@ -4461,11 +4451,15 @@ function _qlf_save_operand!(
             lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, aname)), aarity)
         )
     elseif kind == CA1_DATA
-        lit = if (name === :H_ATOM || name === :B_ATOM || name === :L_ATOM)
-            atom_literal(w)
-        else
-            Int(w)
-        end
+        lit =
+            if (
+                name === :H_ATOM || name === :B_ATOM || name === :L_ATOM ||
+                name === :T_ATOM || name === :T_TRY_ATOM
+            )
+                atom_literal(w)
+            else
+                Int(w)
+            end
         saveXR(ld, state, _word_of!(ld, clause.literals[lit]))
     elseif kind == CA1_JUMP
         lbl = push_wlabel(lstate, pc + 1 + nargs + Int(reinterpret(Int64, w)))
@@ -4531,11 +4525,6 @@ function _qlf_save_instruction!(
         return pc + 1 + nargs
     end
 
-    _pin_refused(name) && throw(
-        NotPortedError{T}(
-            mk_sym(T, name), "saving the VM instruction $name to a state file", "QLFB8a"
-        )
-    )
     num = _kernel_pin_op(kop)
     num >= 0 ||
         error("the kernel's instruction $name has no number in the state file of the pin")

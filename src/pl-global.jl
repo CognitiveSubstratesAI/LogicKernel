@@ -297,6 +297,17 @@ end
 "No saved state, not modified, no descriptor, not warned."
 TtyGlobals() = TtyGlobals(ttybuf(), false, -1, false)
 
+# PORT: pl-global.h profile as gd_profile
+# (`struct { struct PL_local_data *thread; } profile`; with pl-prof.c's file static `types`, the kernel having no module-level state)
+# DIVERGES (representation only): `thread` is held as the `AbstractLocalData` of the thread (`PL_local_data` is defined after this record;
+# the reader, src/pl-prof.jl, asserts the concrete type).
+"Which thread is being profiled, and the registered profile types (pl-global.h `GD->profile`)."
+mutable struct gd_profile
+    thread::Union{Nothing, AbstractLocalData}                   # Thread being profiled
+    const types::Vector{Union{Nothing, PL_prof_type_t}}         # (pl-prof.c `types[MAX_PROF_TYPES]`)
+end
+gd_profile() = gd_profile(nothing, new_prof_types())
+
 # PORT: pl-global.h PL_global_data
 """
     PL_global_data{T}()
@@ -442,6 +453,7 @@ mutable struct PL_global_data{T}
     const clause_index::clause_index_conf                       # clause_index: the ci_* parameters (pl-global.h:420-425)
     const os_tty::TtyGlobals                                    # (pl-file.c `ttytab`, `ttymodified`, `ttyfileno`; pl-os.c SetTtyState's `MTOK_warned`; S13EI)
     procedures_heartbeat0::Procedure{T}                         # procedures.heartbeat0: prolog:heartbeat/0 (S13EI)
+    const profile::gd_profile                                   # profile: the thread being profiled (pl-global.h; S13PROF1)
 end
 # DIVERGES: `atoms` is upstream's `GD->atoms` as a struct of its own (src/pl-atom.jl), one table per
 # database, built first as upstream's `initAtoms` runs first; `functors` likewise `GD->functors` with

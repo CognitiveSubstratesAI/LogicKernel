@@ -3331,9 +3331,8 @@ ld_coverage{T}() where {T} =
 # DIVERGES (representation, for the whole block): a `call_node *` is an `Int` index into `ld.profile.node_table` (0: NULL), the
 # `PL_POINTER` a node is handed to Prolog as (`'$prof_node'(Ptr)`); a freed node leaves `nothing` in its slot, so a stale pointer
 # is a `type_error(profile_node, _)` where upstream reads freed memory. The counters (`uint64_t`) are `Int`: a nanosecond count
-# of a profiled run does not reach 2^63. The one profile type is the default one (`prof_default_type`: a `Definition` handle), so
-# a node's `type` is its index in the type table (`PROF_TYPE_DEFAULT`); `PL_register_profile_type` (foreign types hold C function
-# pointers) is a named refusal in src/pl-prof.jl.
+# of a profiled run does not reach 2^63. A `PL_prof_type_t *` is an index into the database's type table `gd.profile.types` (0: NULL),
+# and a node's handle (`void *`) is a `Definition` for the default type (`PROF_TYPE_DEFAULT`) and a C pointer for a foreign one.
 const PROF_INACTIVE = 0         # prof_status: Profiler is inactive
 const PROF_CPU = 1              # Profile CPU time
 const PROF_WALL = 2             # Profile wall time
@@ -3356,7 +3355,7 @@ PROF_IS_EXACT(m::Int)::Bool = m == PROF_WALL_EXACT || m == PROF_CPU_EXACT
 mutable struct call_node{T}
     magic::Int                                  # PROFNODE_MAGIC
     parent::Int
-    handle::Union{Nothing, Definition{T}}       # handle to procedure-id
+    handle::Union{Nothing, Definition{T}, Ptr{Cvoid}}       # handle to procedure-id
     type::Int
     calls::Int                                  # Calls from the parent
     fails::Int                                  # fails back to choicepoint
@@ -3370,8 +3369,36 @@ mutable struct call_node{T}
     next::Int                                   # next in siblings chain
     siblings::Int                               # my offspring
 end
-call_node{T}(handle::Union{Nothing, Definition{T}}, type::Int) where {T} =
+call_node{T}(handle::Union{Nothing, Definition{T}, Ptr{Cvoid}}, type::Int) where {T} =
     call_node{T}(PROFNODE_MAGIC, 0, handle, type, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0)
+
+# PORT: SWI-Prolog.h PL_prof_type_t
+# DIVERGES (representation): the four functions are C function pointers (`Ptr{Cvoid}`, `C_NULL` for none), as `OnHalt` (src/pl-global.jl).
+# `builtin` marks the default type, whose functions are the Julia ones of src/pl-prof.jl; the reserved `dummy` words are left out.
+"A profile type: how the handles of its nodes are written, read, activated and released (SWI-Prolog.h)."
+mutable struct PL_prof_type_t
+    const unify::Ptr{Cvoid}                     # bool (*)(term_t t, void *handle): implementation --> Prolog
+    const get::Ptr{Cvoid}                       # bool (*)(term_t t, void **handle): Prolog --> implementation
+    const activate::Ptr{Cvoid}                  # void (*)(bool active): (de)activate
+    const release::Ptr{Cvoid}                   # void (*)(void *handle): release handle
+    const builtin::Bool                         # prof_default_type
+    magic::Int                                  # PROFTYPE_MAGIC once registered
+end
+PL_prof_type_t(
+    unify::Ptr{Cvoid}, get::Ptr{Cvoid}, activate::Ptr{Cvoid}, release::Ptr{Cvoid}
+) = PL_prof_type_t(unify, get, activate, release, false, 0)
+
+# PORT: pl-prof.c types as new_prof_types
+# DIVERGES: the static array is a field of the database (`gd.profile.types`); this makes its first value. A type `PL_prof_call` is given
+# without a registration has a place after the `MAX_PROF_TYPES` slots, which the loops over the registered types do not visit.
+"The table of profile types: `MAX_PROF_TYPES` slots, the default type in the first (pl-prof.c)."
+function new_prof_types()::Vector{Union{Nothing, PL_prof_type_t}}
+    types = Vector{Union{Nothing, PL_prof_type_t}}(nothing, MAX_PROF_TYPES)
+    types[PROF_TYPE_DEFAULT] = PL_prof_type_t(      # prof_default_type
+        C_NULL, C_NULL, C_NULL, C_NULL, true, PROFTYPE_MAGIC
+    )
+    return types
+end
 
 # PORT: pl-global.h clock as ld_profile_clock
 "The `PROF_*_EXACT` clock of a thread's profile (pl-global.h `LD->profile.clock`)."
@@ -3389,6 +3416,22 @@ mutable struct ld_profile_clock
     win_nodes::Int                              # nodes charged in this window
 end
 ld_profile_clock() = ld_profile_clock(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+
+# ORIGINAL: the function and file statics of pl-prof.c's clocks and timer (`tsc_ok` :106, `ok` and `msg` of `precise_thread_cpu_clock` :298,
+# `cost` of `prof_clock_cost_ns` :357, `per_ns` of `prof_clock_per_ns` :385, `itimer` :752), kept per engine: the kernel has no module-level
+# state, so every engine measures its clocks once. `timerid` and `sem` belong to the timer's delivery (src/pl-prof.jl `startProfiler`).
+"The statics of pl-prof.c (the measured properties of the clocks, and the interval timer), one record per engine."
+mutable struct prof_statics
+    tsc_ok::Int                                 # has the CPU an invariant TSC? -1: unknown
+    cpu_ok::Int                                 # is the thread CPU clock precise? -1: unknown (`ok`)
+    cpu_msg::String                             # what the probe of that clock found (`msg`)
+    cost::Float64                               # nsec of one prof_clock(); negative: unknown
+    per_ns::Float64                             # prof_clock() units per nsec; 0.0: unknown
+    itimer::Int                                 # ITIMER_* that is armed; -1: none
+    timerid::Ptr{Cvoid}                         # the `timer_t` of the armed timer
+    sem::Ptr{Cvoid}                             # the `sem_t` its expiries are posted to; NULL: not made yet
+end
+prof_statics() = prof_statics(-1, -1, "", -1.0, 0.0, -1, C_NULL, C_NULL)
 
 # PORT: pl-global.h profile as ld_profile
 "The profiler fields of a thread's local data (pl-global.h `LD->profile`; the field order is upstream's)."
@@ -3410,11 +3453,12 @@ mutable struct ld_profile{T}
     time::Float64                               # recorded CPU time
     clock::ld_profile_clock                     # PROF_*_EXACT clock
     node_table::Vector{Union{Nothing, call_node{T}}}   # the nodes a pointer indexes (ORIGINAL: `malloc`'d memory upstream)
+    const statics::prof_statics                 # (ORIGINAL: pl-prof.c's static variables)
 end
 ld_profile{T}() where {T} = ld_profile{T}(
     false, false, PROF_INACTIVE, PROF_INACTIVE, PROFC_FALSE, 0, 0, 0, 0, 0, 0, 0, 0,
     0.0, 0.0,
-    ld_profile_clock(), Union{Nothing, call_node{T}}[]
+    ld_profile_clock(), Union{Nothing, call_node{T}}[], prof_statics()
 )
 
 # ── pl-allocpool.h and the table state of pl-tabling.h (TAB1 TB0) ───────────────────────────────────

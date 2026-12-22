@@ -289,16 +289,17 @@ function popStringBuffer(stack::string_stack)::Int
 end
 
 # PORT: pl-buffer.c findBuffer
-# DIVERGES: the buffer stores are `fb` and the frame reference `frame` (`consTermRef(environment_frame)`, 0 for no frame) are
-# arguments; `LD->alerted |= ALERT_BUFFER` is left out (this function has no local data; `updateAlerted` sets the bit from the
-# string stack's depth, src/pl-wam.jl, and no engine code takes a `BUF_STACK` buffer yet), and the
+# DIVERGES: `ld` is upstream's `LD` (annotated with the abstract type, `PL_local_data` being defined after this file); the
 # `DEBUG(MSG_STRING_BUFFER)` message is not written.
 "A buffer for text: a new entry of the string stack for `BUF_STACK`, else the discardable buffer, emptied (pl-buffer.c `findBuffer`)."
-function findBuffer(fb::fli_buffers, flags::Int, frame::Int)::Buffer
+function findBuffer(ld::AbstractLocalData, flags::Int)::Buffer
+    fb = ld.fli
     if (flags & BUF_STACK) != 0
         sb = allocStringBuffer(fb.string_buffers)
-        sb.frame = frame
+        # sb->frame = environment_frame ? consTermRef(environment_frame) : 0x0;
+        sb.frame = ld.environment_frame != 0 ? ld.frames[ld.environment_frame].base : 0
         b = sb.buf
+        @atomic ld.alerted |= ALERT_BUFFER                  # LD->alerted |= ALERT_BUFFER
     else
         b = fb.discardable
         if isNullBuffer(b)
@@ -314,8 +315,8 @@ end
 # DIVERGES: `s` is the bytes of the C string without its NUL (upstream: `strlen(s)`), the result is the buffer `b`, whose
 # `baseBuffer(b, char)` is upstream's returned pointer: `b.data[1:b.top]` is the string with its NUL.
 "Copy the C string `s` and its NUL into a buffer from `findBuffer`; the buffer (pl-buffer.c `buffer_string`)."
-function buffer_string(fb::fli_buffers, s::Vector{UInt8}, flags::Int, frame::Int)::Buffer
-    b = findBuffer(fb, flags, frame)
+function buffer_string(ld::AbstractLocalData, s::Vector{UInt8}, flags::Int)::Buffer
+    b = findBuffer(ld, flags)
     addMultipleBuffer!(b, push!(copy(s), 0x00))
     return b
 end

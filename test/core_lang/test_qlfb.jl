@@ -1749,20 +1749,22 @@ end
     @test LK._pin_kernel_op(0) == LK.D_BREAK && LK._pin_kernel_op(191) === nothing
     @test LK._pin_kernel_index(:I_NOP) == 2 && LK._pin_kernel_index(:H_ATOM) == 3 &&
         LK._pin_kernel_index(:D_BREAK) == 1 && LK._pin_kernel_index(:B_THROW) == 0
-    # the refused: the trie instructions and the supervisors' wrappers
+    # the trie instructions and the supervisors' wrappers have a kernel opcode, and the saver a pin number for it
     @test all(
-        LK._pin_refused,
         (
-            :T_ATOM,
-            :T_TRY_ATOM,
-            :T_FUNCTOR,
-            :T_DELAY,
-            :T_CHECKWAKEUP,
-            :S_CALLWRAPPER,
-            :S_TABLED
-        )
+        :T_ATOM,
+        :T_TRY_ATOM,
+        :T_FUNCTOR,
+        :T_DELAY,
+        :T_POP,
+        :T_CHECKWAKEUP,
+        :S_CALLWRAPPER,
+        :S_TABLED
     )
-    @test !any(LK._pin_refused, (:S_TRIE_GEN, :S_TRUSTME, :H_ATOM, :I_CALL, :B_THROW))
+    ) do n
+        i = LK._pin_kernel_index(n)
+        i > 0 && LK._KERNEL_PIN_OPS[i] == _q6_op(n)
+    end
 end
 
 # QLFB6b — resolve_rlabel (pl-qlf.c:1360-1405). Offsets are the C's 0-based entry counts; the value written is `&base[state->soi] - stepPC(&base[top->soi])`,
@@ -2095,7 +2097,7 @@ end
     @test !b.body_context
 end
 
-@testset "_qlf_operand! / _qlf_instruction! (pl-qlf.c:1693): the operands upstream's loader refuses, and the ones this one does" begin
+@testset "_qlf_operand! / _qlf_instruction! (pl-qlf.c:1693): the operands upstream's loader has no case for, and the trie instructions" begin
     db = _RDB_unbooted()
     ld = db.ld
     # CA1_FOREIGN and CA1_CLAUSEREF: the C's `fatalError("No support for VM argtype ...")`
@@ -2125,22 +2127,24 @@ end
                 ld, st, LK.qlf_clause_code(db.user, false), :X, LK.CA1_WORD, 1
             )
         ))
-    # the trie instructions and the supervisors' data are refused with NotPortedError before an operand is read, nothing added
-    for name in (
-        :T_ATOM,
-        :T_TRY_ATOM,
-        :T_FUNCTOR,
-        :T_DELAY,
-        :T_CHECKWAKEUP,
-        :S_CALLWRAPPER,
-        :S_TABLED
-    )
-        b = LK.qlf_clause_code(db.user, false)
-        st = _qx_state(UInt8[])
-        @test_throws LK.NotPortedError{_R} LK._qlf_instruction!(ld, st, b, _q6_op(name))
-        @test isempty(b.codes) && LK.Stell64(st.wicFd) == 0
+    # S_CALLWRAPPER and S_TABLED: their first operand is a CA1_CLAUSEREF, the C's `fatalError`; T_DELAY's is a CA1_TRIE_NODE
+    for (name, kind) in ((:S_CALLWRAPPER, 16), (:S_TABLED, 16), (:T_DELAY, 19))
+        @test occursin(
+            "No support for VM argtype $kind (arg 0 of $name)",
+            _qx_msg(() -> _q6_run(name, UInt8[]; db=db))
+        )
     end
-    # S_TRIE_GEN has no operand and is not refused
+    # the other trie instructions load by their operand kinds: T_ATOM's CA1_DATA is packed as H_ATOM's
+    foo = _q5_atom("qfoo")
+    r, b, = _q6_run(:T_ATOM, _qx_atom("qfoo"); db=db)
+    @test !r && b.codes == [LK.T_ATOM, LK.atom_operand(LK.code(1), LK._atom_word!(ld, foo))]
+    @test b.literals == [foo]
+    r, b, = _q6_run(:T_TRY_ATOM, vcat(_q5_u32(9), _qx_atom("qfoo")); db=db)
+    @test b.codes ==
+        [LK.T_TRY_ATOM, LK.code(9), LK.atom_operand(LK.code(1), LK._atom_word!(ld, foo))]
+    r, b, = _q6_run(:T_POP, UInt8[]; db=db)
+    @test !r && b.codes == [LK.T_POP]
+    # S_TRIE_GEN has no operand
     r, b, = _q6_run(:S_TRIE_GEN, UInt8[]; db=db)
     @test b.codes == [LK.S_TRIE_GEN]
 end
@@ -2305,9 +2309,24 @@ end
     @test owner.current_procedure ===
         LK.isCurrentProcedure(LK.sym_key(_q5_atom("qlpf")), 0, db.user)   # csf->current_procedure = proc
 
-    # refusals and errors: a T_* instruction, a dict functor (unless skipped), the end of the file inside the record
-    st = _qx_state(rec("qlpg", 0, cls(1, nul, nul, 0, 0, 0, ins(:T_ATOM))))
-    @test_throws LK.NotPortedError{_R} LK.loadPredicate(ld, st, false)
+    # a clause with trie instructions loads (pl-qlf.c:1583-1610, by operand kind)
+    st = _qx_state(
+        rec(
+            "qlpg",
+            0,
+            cls(
+                1, nul, nul, 0, 0, 0,
+                ins(:I_ENTER), ins(:T_ATOM), _qx_atom("qfoo"), ins(:T_POP), ins(:I_EXIT)
+            )
+        )
+    )
+    @test LK.loadPredicate(ld, st, false)
+    foo = _q5_atom("qfoo")
+    @test first_clause(defof("qlpg", 0)).codes == [
+        LK.I_ENTER, LK.T_ATOM, LK.atom_operand(LK.code(1), LK._atom_word!(ld, foo)),
+        LK.T_POP, LK.I_EXIT
+    ]
+    # refusals and errors: a dict functor (unless skipped), the end of the file inside the record
     bytes = rec(
         "qlph",
         0,

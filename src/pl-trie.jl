@@ -2467,6 +2467,8 @@ function pl_trie_destroy1_va(
     tr = get_trie(gd, ld, PL__t0)
     tr === nothing && return FFALSE
     tr.magic = TRIE_CMAGIC
+    # DIVERGES (representation, see `reset_answer_table`): the engine arms of a variant table run here, before the release chain
+    (tr.flags & TRIE_ISVARIANT) != 0 && map_trie_node(tr, 1, reset_variant_tables(ld))
     trie_empty(gd, tr)
     return FTRUE
 end
@@ -2551,6 +2553,7 @@ function pl_trie_delete3_va(
     if rc == 1
         v = tr.nodes[nid].value
         if v != 0 && unify_value(ld, tr, A3, v)
+            reset_variant_node(ld, tr, nid)     # DIVERGES (representation): the engine arms of the release chain, see `reset_answer_table`
             trie_delete(gd, tr, nid, true)
             return FTRUE
         end
@@ -3545,6 +3548,7 @@ function pl_trie_lookup_delete3_va(
     if rc == 1
         rc, node = trie_lookup(ld, tr, root, -(A3 + 1), false, nothing)
         if rc == 1
+            reset_variant_node(ld, tr, node)    # DIVERGES (representation): see `reset_answer_table`
             trie_delete(gd, tr, node, true)
             return FTRUE
         end

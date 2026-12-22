@@ -363,6 +363,14 @@ function shiftTightStacks!(ld::PL_local_data{T})::boolex_t where {T}
     return BOOLEX_TRUE
 end
 
+# ORIGINAL: upstream keeps the procedure in `GD->procedures.dgarbage_collect1` (pl-proc.c `initProcedures`). The kernel's database has no
+# such field, so the collector looks it up, and only while the profiler is active.
+"The procedure `system:'\$garbage_collect'/1`, the node the profiler charges a garbage collection to."
+_dgarbage_collect1(ld::PL_local_data{T}) where {T} =
+    lookupProcedure(
+        mk_sym(T, Symbol("\$garbage_collect")), 1, MODULE_system(_query_gd(ld))
+    )
+
 # PORT: pl-gc.c garbageCollect
 # DIVERGES: (1) the VM state comes from `gc_get_vmi_state` and the callback `vmi_state_of` (G1-2b): a query inside the
 # VM without the callback DECLINES (`BOOLEX_FALSE`) before anything is touched, no statistics record is written;
@@ -418,6 +426,11 @@ function garbageCollect(
         ld.mark_bar = ld.gTop                       # otherwise we cannot relocate
     end
 
+    prof_node = 0                                   # #ifdef O_PROFILE (pl-gc.c:4459-4462)
+    if ld.profile.active != PROF_INACTIVE
+        prof_node = profCall(ld, _dgarbage_collect1(ld).definition)
+    end
+
     try
         st = ld.gc.mark_counts                      # needs_relocation = 0, total_marked = 0, ... (LD->gc; ALLOC-FIX d)
         st.total_marked = 0
@@ -452,6 +465,11 @@ function garbageCollect(
         if !no_mark_bar && ld.mark_bar > ld.gTop    # DIVERGES (5): assert(LD->mark_bar <= gTop)
             ld.mark_bar = ld.gTop
         end
+
+        if prof_node != 0 && ld.profile.active != PROF_INACTIVE     # #ifdef O_PROFILE (pl-gc.c:4532-4535)
+            profExit(ld, prof_node)
+        end
+
         gc_restore_vmi_state(ld, vm)                # restore_vmi_state(&state)
     finally
         if no_mark_bar

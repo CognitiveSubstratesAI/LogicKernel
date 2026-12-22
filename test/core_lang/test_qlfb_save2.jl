@@ -374,7 +374,7 @@ end
     end
 end
 
-@testset "saveWicClause: I_CONTEXT (CA1_MODULE), refused instructions, operand kinds with no writer, a clause that ends inside an instruction" begin
+@testset "saveWicClause: I_CONTEXT (CA1_MODULE), operand kinds with no writer, a clause that ends inside an instruction" begin
     db = _RDB()
     ld = db.ld
     fact(name) = _radd!(db, _rf(name, _rs("a")), nothing)
@@ -403,18 +403,17 @@ end
         i -> bytes[i:(i + length(nullctx) - 1)] == nullctx,
         1:(length(bytes) - length(nullctx) + 1)
     )
-    # a trie instruction and the wrapper supervisors: NotPortedError, as the loader's (the operand words are zero; nothing is written after the refusal)
-    for name in (:T_ATOM, :T_FUNCTOR, :S_CALLWRAPPER, :S_TABLED)
+    # the wrapper supervisors and T_DELAY: an operand with no writer (CA1_CLAUSEREF, CA1_TRIE_NODE), the C's `fatalError`
+    for name in (:S_CALLWRAPPER, :S_TABLED, :T_DELAY)
         kop = LK.code(findfirst(e -> e.name === name, LK._CODE_TABLE) - 1)            # the opcode is the table index minus one
         cl = fact("qs3")
         pushfirst!(cl.codes, kop, fill(LK.code(0), LK.codeTable(kop).arguments)...)
-        @test_throws LK.NotPortedError{_R} _s8_run(st -> LK.saveWicClause(ld, st, cl))
+        @test_throws ErrorException _s8_run(st -> LK.saveWicClause(ld, st, cl))
     end
     # an operand kind the loader cannot read either (CA1_WORD, CA1_FOREIGN, CA1_CLAUSEREF, CA1_TRIE_NODE): an `error` naming the instruction
     bad = findfirst(1:length(LK._CODE_TABLE)) do i
         e = LK._CODE_TABLE[i]
         any(k -> k in (LK.CA1_WORD, LK.CA1_FOREIGN, LK.CA1_CLAUSEREF), e.argtype) &&
-            !LK._pin_refused(e.name) &&
             LK._KERNEL_PIN_OPS[i] >= 0 && e.name !== :H_SMALLINT &&
             e.name !== :B_SMALLINT && e.name !== :A_INTEGER
     end

@@ -12,6 +12,8 @@
 # Widened by QLFB11 (D-0238): since QLFB11 `ld.qlf_write_state` is a state, so qlfClose gives it back to the parent and test_qlfb9_load.jl (the predicates
 # that open and close a state, and the writers run on it) reaches qlfOpen/qlfClose/qlfStartModule/qlfStartFile/qlfEndPart as well; test_qlfb_save.jl
 # runs the XR writers (putAtom, saveXR, saveXRProc) that saveWicClause and openPredicateWic call.
+# REMOVED (S13REFV): QLFB8-I7: their code (`_pin_refused` and its throws) is gone; the operand-kind arms that
+# replaced it are mutated in S13REFU.py.
 TARGETS = [
     "test/core_lang/test_qlfb_save2.jl",
     "test/core_lang/test_qlfb.jl",
@@ -82,16 +84,16 @@ MUTANTS = [
          new='(aname, aarity) = functorArithFunction(Int(w) + 1)'),
     dict(id='QLFB8-O8 CA1_DATA takes H_ATOM literal operands for plain indexes (KILL `saveWicClause round trip: head arguments (H_ATOM)`)',
          file=Q, targets=TARGETS,
-         old='lit = if (name === :H_ATOM || name === :B_ATOM || name === :L_ATOM)',
-         new='lit = if (name === :B_ATOM || name === :L_ATOM)'),
+         old="lit =\n            if (\n                name === :H_ATOM || name === :B_ATOM || name === :L_ATOM ||",
+         new="lit =\n            if (\n                name === :B_ATOM || name === :L_ATOM ||"),
     dict(id='QLFB8-O9 CA1_DATA takes B_ATOM literal operands for plain indexes (KILL `saveWicClause round trip: body arguments and calls (B_ATOM)`)',
          file=Q, targets=TARGETS,
-         old='lit = if (name === :H_ATOM || name === :B_ATOM || name === :L_ATOM)',
-         new='lit = if (name === :H_ATOM || name === :L_ATOM)'),
+         old="lit =\n            if (\n                name === :H_ATOM || name === :B_ATOM || name === :L_ATOM ||",
+         new="lit =\n            if (\n                name === :H_ATOM || name === :L_ATOM ||"),
     dict(id='QLFB8-O10 CA1_DATA swaps the literal choice (KILL `saveWicClause round trip: head arguments (H_ATOM)`)',
          file=Q, targets=TARGETS,
-         old='        lit = if (name === :H_ATOM || name === :B_ATOM || name === :L_ATOM)\n            atom_literal(w)\n        else\n            Int(w)',
-         new='        lit = if (name === :H_ATOM || name === :B_ATOM || name === :L_ATOM)\n            Int(w)\n        else\n            atom_literal(w)'),
+         old="        lit =\n            if (\n                name === :H_ATOM || name === :B_ATOM || name === :L_ATOM ||\n                name === :T_ATOM || name === :T_TRY_ATOM\n            )\n                atom_literal(w)\n            else\n                Int(w)",
+         new="        lit =\n            if (\n                name === :H_ATOM || name === :B_ATOM || name === :L_ATOM ||\n                name === :T_ATOM || name === :T_TRY_ATOM\n            )\n            Int(w)\n        else\n            atom_literal(w)"),
     dict(id='QLFB8-O11 CA1_JUMP computes the target one word short (KILL `saveWicClause round trip: jumps and labels`)',
          file=Q, targets=TARGETS,
          old='push_wlabel(lstate, pc + 1 + nargs + Int(reinterpret(Int64, w)))',
@@ -152,10 +154,6 @@ MUTANTS = [
          file=Q, targets=TARGETS,
          old='qlfPutInt64(reinterpret(Int64, clause.codes[pc + 1]), fd)\n        return',
          new='qlfPutInt64(valInt(clause.codes[pc + 1]), fd)\n        return'),
-    dict(id='QLFB8-I7 the trie instructions and wrapper supervisors are written (KILL `saveWicClause: refused instructions`)',
-         file=Q, targets=TARGETS,
-         old='    _pin_refused(name) && throw(\n        NotPortedError{T}(\n            mk_sym(T, name), "saving',
-         new='    false && throw(\n        NotPortedError{T}(\n            mk_sym(T, name), "saving'),
     dict(id="QLFB8-I8 the pin's number is written one too high (KILL `saveWicClause round trip`)",
          file=Q, targets=TARGETS,
          old='qlfPutUInt32(UInt32(num), fd)                               # qlfPutUInt32(op, fd)',

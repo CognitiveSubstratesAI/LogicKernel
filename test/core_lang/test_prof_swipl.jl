@@ -3,10 +3,10 @@
 # test/core_lang/test_prof_swipl.jl — through a PROGRAM: test_prof_swipl.pl holds the rows, each a predicate `tN(R)`; the kernel consults it and
 # enumerates every solution of every row, and its lines are compared with test_prof_swipl.out — swipl 10.1.20's own (the pin's), printed by the
 # driver below. When `swipl` is on PATH the .out is checked against a live run as well. The rows are STATE ONLY (a state that never profiled: the
-# status atoms, the argument checks, the statistics, the node and procedure lookups of an empty tree, reset_profiler): collecting needs signals
-# and clocks, a named refusal in the kernel (step PROF1), so a row never starts the profiler. KERNEL-ONLY testsets: the rows `kN` read a
-# hand-built call tree (nodes added with `new_call_node!`), the rows `krN` end in the named refusal, and `node_redos`' clamp is checked on
-# nodes. UNTESTED when written: nothing compiled (lane F, pl-prof).
+# status atoms, the argument checks, the statistics, the node and procedure lookups of an empty tree, reset_profiler), so a .out row never
+# starts the profiler. KERNEL-ONLY testsets: the rows `kN` read a hand-built call tree (nodes added with `new_call_node!`), the rows `krN`
+# start the profiler and read the clocks (their answers are swipl 10.1.20's, asked and written here by hand: they depend on the machine's
+# clock, so they are not in the .out), and `node_redos`' clamp is checked on nodes. Timing rows assert lower bounds only.
 using Test, LogicKernel
 const LK = LogicKernel
 
@@ -43,7 +43,7 @@ end
 const _PF_PL = joinpath(@__DIR__, "test_prof_swipl.pl")
 const _PF_OUT = joinpath(@__DIR__, "test_prof_swipl.out")
 
-# the rows' names, in the order of the program (`t` for the swipl rows, `k` for the kernel-only tree rows, `kr` for the refusals)
+# the rows' names, in the order of the program (`t` for the swipl rows, `k` for the kernel-only tree rows, `kr` for the collection rows)
 _pf_names(prefix::String) =
     unique([
         String(m[1]) for
@@ -268,21 +268,77 @@ end
     @test kl == exp
 end
 
-# the collection is a named refusal (swipl starts its profiler there): what ran before the refusal stays
-@testset "PROF: starting the profiler and reading the exact clock are refused by name" begin
-    for row in ("kr0", "kr1", "kr2", "kr3", "kr4", "kr5")
-        kl, ld = kernel_run(_TL, _PF_PL, [row])
-        @test kl == ["ok", "$row notported"]
-        @test ld.profile.active == LK.PROF_INACTIVE
+# the rows that start the profiler or read its clocks; each answer is swipl 10.1.20's. The profiler is stopped after each row.
+@testset "PROF: starting the profiler and reading the exact clock answer as swipl" begin
+    run1(row) = kernel_run(_TL, _PF_PL, [row])
+    function stopped(f, row)
+        kl, ld = run1(row)
+        try
+            @test kl[1] == "ok" && length(kl) == 2
+            f(kl[2], ld)
+        finally
+            LK.stopProfiler(ld)
+        end
+        @test ld.profile.active == LK.PROF_INACTIVE && ld.profile.statics.itimer == -1
+        @test ld.GD.profile.thread === nothing
     end
-    # profiler/2 without '$profile'/4 gives the sample period its default before the refusal
-    kl, ld = kernel_run(_TL, _PF_PL, ["kr0"])
-    @test ld.profile.sample_period == LK.DEFAULT_SAMPLE_PERIOD
+    precise = LK.precise_thread_cpu_clock(run1("t0")[2])[1]
+
+    # profiler/2 answers the old state and leaves the profiler on; without '$profile'/4 the sample period gets its default
+    stopped("kr0") do line, ld
+        @test line == _row("kr0", _a("false"))
+        @test ld.profile.active == LK.PROF_CPU &&
+            ld.profile.statics.itimer == LK.ITIMER_PROF
+        @test ld.profile.sample_period == LK.DEFAULT_SAMPLE_PERIOD
+    end
+    # '$prof_exact_ok'(cputime) fails on a machine whose clock is too dear; the thread CPU clock is asked for the atom `cpu` only
+    # (pl-prof.c:912-913)
+    stopped("kr1") do line, ld
+        ok = LK.prof_clock_cost_ns(ld) <= LK.PROF_EXACT_MAX_CLOCK_NS
+        @test line == (ok ? _row("kr1", _a("x")) : "kr1")
+    end
+    stopped("kr2") do line, ld
+        head = "kr2 " * chop(_c("kr2", "f"))                    # up to the float's digits
+        @test startswith(line, head) && endswith(line, ")")
+        @test parse(Float64, chop(line; head=length(head), tail=1)) > 0.0
+    end
     # '$profile'/4 sets its options and resets the data before it starts: rate 100 is a 10000 usec period, ports `false`
-    kl, ld = kernel_run(_TL, _PF_PL, ["kr3"])
-    @test ld.profile.sample_period == 10000 && ld.profile.ports_control == LK.PROFC_FALSE
-    kl, ld = kernel_run(_TL, _PF_PL, ["kr5"])
-    @test ld.profile.sample_period == 250000 && ld.profile.ports_control == LK.PROFC_TRUE
+    stopped("kr3") do line, ld
+        @test line == _row("kr3", _a("x"))
+        @test ld.profile.sample_period == 10000 &&
+            ld.profile.ports_control == LK.PROFC_FALSE
+        @test ld.profile.mode == LK.PROF_CPU
+    end
+    if precise      # PROF_CPU_EXACT needs a precise thread CPU clock: skipped where this machine has none
+        stopped("kr4") do line, ld
+            @test line == _row("kr4", _a("false"))
+            @test ld.profile.active == LK.PROF_CPU_EXACT &&
+                ld.profile.mode == LK.PROF_CPU_EXACT
+        end
+    end
+    stopped("kr5") do line, ld
+        @test line == _row("kr5", _a("x"))
+        @test ld.profile.sample_period == 250000 &&
+            ld.profile.ports_control == LK.PROFC_TRUE
+        @test ld.profile.mode == LK.PROF_WALL
+    end
+    # a second mode while the thread is profiled
+    stopped("kr6") do line, ld
+        @test line == _row(
+            "kr6",
+            _c("err", _c("permission_error", _a("profile"), _a("thread"), _a("main")))
+        )
+    end
+    # a period of 1 second or more: setitimer refuses it, and the profiler is off again
+    for (row, period) in (("kr7", 2000000), ("kr8", 1000000))
+        kl, ld = run1(row)
+        @test kl == ["ok", _row(row, _c("err", _a("system_error")))]
+        @test ld.profile.active == LK.PROF_INACTIVE && ld.profile.statics.itimer == -1
+        @test ld.GD.profile.thread === nothing
+        @test ld.profile.sample_period == period &&
+            ld.profile.ports_control == LK.PROFC_CLASSIC
+        @test ld.profile.mode == LK.PROF_CPU
+    end
 end
 
 # a node's redos are its exits and fails beyond its calls (a call still running counts none)
@@ -452,32 +508,33 @@ end
     @test n.handle === pg
 end
 
-@testset "PROF: the exact modes run up to the clock and are refused there, by name" begin
+@testset "PROF: the exact modes charge the clock at the ports; a sampled mode counts no sample there" begin
     for mode in (LK.PROF_WALL_EXACT, LK.PROF_CPU_EXACT)
         gd, ld, pf, pg = _pf_env(_TL, LK.PROFC_TRUE)
-        ld.profile.active = mode
-        @test_throws LK.NotPortedError LK.profCall(ld, pf)
-        @test ld.profile.samples == 1 && ld.profile.nodes == 0               # the sample was counted, the clock refused first
-        @test_throws LK.NotPortedError LK.prof_accounting_end(ld)
-        @test_throws LK.NotPortedError LK.prof_charge(ld, 0, true)
+        mode == LK.PROF_CPU_EXACT && !LK.precise_thread_cpu_clock(ld)[1] && continue    # no precise thread CPU clock here
+        try
+            @test LK.activateProfiler(ld, mode)
+            @test LK.profCall(ld, pf) == 1
+            @test ld.profile.samples == 1 && ld.profile.nodes == 1
+            t0 = LK.prof_mono_ns(ld)
+            while LK.prof_mono_ns(ld) - t0 < 2_000_000
+            end
+            LK.prof_accounting_begin(ld)                        # charges the 2 ms to node 1
+            LK.prof_accounting_end(ld)
+            @test ld.profile.samples == 2
+        finally
+            LK.stopProfiler(ld)
+        end
+        @test ld.profile.active == LK.PROF_INACTIVE && ld.profile.time > 0.0
+        ticks = LK.prof_node_at(ld, 1).ticks
+        @test ld.profile.ticks >= 0 && ticks >= 0
+        if mode == LK.PROF_WALL_EXACT
+            @test ticks >= 1_000_000 && ld.profile.ticks >= ticks
+        end
     end
     gd, ld, pf, pg = _pf_env(_TL, LK.PROFC_TRUE)
     ld.profile.active = LK.PROF_CPU
     @test LK.profCall(ld, pf) == 1 && ld.profile.samples == 0                    # a sampled mode never reads the clock here
-    for f in (
-        LK.prof_clock,
-        LK.prof_mono_ns,
-        LK.prof_thread_cpu_ns,
-        LK.prof_clock_per_ns,
-        LK.thread_prof_ticks,
-        LK.prof_convert_clock
-    )
-        @test_throws LK.NotPortedError f(ld)
-    end
-    @test_throws LK.NotPortedError LK.prof_close_window(ld, 0, nothing, 0)
-    @test_throws LK.NotPortedError LK.PL_register_profile_type(ld, "x")
-    @test_throws LK.NotPortedError LK.PL_prof_call(ld, 0, 0)
-    @test_throws LK.NotPortedError LK.PL_prof_exit(ld, 0)
     @test LK._llround(2.5) == 3 && LK._llround(-2.5) == -3 && LK._llround(2.4) == 2 &&
         LK._llround(0.5) == 1
 end

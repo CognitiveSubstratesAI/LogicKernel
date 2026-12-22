@@ -21,6 +21,19 @@ function _stderr_of(f)
     return text
 end
 
+"A new thread's local data (no frame, no buffers) and its buffer stores."
+function _buf_ld()
+    ld = _RDB_unbooted().ld
+    return (ld, ld.fli)
+end
+
+"A stacked buffer whose entry is stamped with the frame reference `fr` (`findBuffer` itself reads the running frame)."
+function _stack_at!(ld, fr::Int)
+    b = LK.findBuffer(ld, LK.BUF_STACK)
+    LK.currentBuffer(ld.fli.string_buffers).frame = fr
+    return b
+end
+
 "The pages-rounded size `tmp_nalloc` gives for a request of at least MMAP_THRESHOLD - SA_OFFSET bytes."
 _mapped(req) = cld(req + 16, Sys.PAGESIZE) * Sys.PAGESIZE - 16
 
@@ -279,29 +292,29 @@ end
 end
 
 @testset "findBuffer, buffer_string, unfindBuffer (pl-buffer.c:215-275)" begin
-    fb = LK.newFliBuffers()
+    ld, fb = _buf_ld()
     @test LK.isNullBuffer(fb.discardable) && length(fb.discardable.static_buffer) == 8
     # BUF_DISCARDABLE: the one buffer, initBuffer'd the first time, then emptied
-    b = LK.findBuffer(fb, LK.BUF_DISCARDABLE, 0)
+    b = LK.findBuffer(ld, LK.BUF_DISCARDABLE)
     @test b === fb.discardable && LK.isStaticBuffer(b) && length(b.data) == 8 && b.top == 0
     @test fb.string_buffers.top == 0
     b.top = 5
-    @test LK.findBuffer(fb, LK.BUF_DISCARDABLE, 0) === b
+    @test LK.findBuffer(ld, LK.BUF_DISCARDABLE) === b
     @test b.top == 0 && LK.isStaticBuffer(b)
     # a block of 4096 or more is released when emptied, a smaller one is kept
     LK.growBuffer!(b, 5000)                         # 512 -> 8192
     @test length(b.data) == 8192
-    LK.findBuffer(fb, LK.BUF_DISCARDABLE, 0)
+    LK.findBuffer(ld, LK.BUF_DISCARDABLE)
     @test LK.isStaticBuffer(b) && length(b.data) == 8
     LK.growBuffer!(b, 600)                          # 512 -> 1024
     b.top = 3
-    LK.findBuffer(fb, LK.BUF_DISCARDABLE, 0)
+    LK.findBuffer(ld, LK.BUF_DISCARDABLE)
     @test !LK.isStaticBuffer(b) && length(b.data) == 1024 && b.top == 0
     # BUF_STACK: a new entry of the string stack, stamped with the frame
-    s1 = LK.findBuffer(fb, LK.BUF_STACK, 100)
+    s1 = LK.findBuffer(ld, LK.BUF_STACK)
     @test fb.string_buffers.top == 1 && LK.currentBuffer(fb.string_buffers).buf === s1
-    @test LK.currentBuffer(fb.string_buffers).frame == 100
-    s2 = LK.findBuffer(fb, LK.BUF_STACK | 0x1, 0)   # other flag bits do not matter
+    @test LK.currentBuffer(fb.string_buffers).frame == 0    # no environment frame
+    s2 = LK.findBuffer(ld, LK.BUF_STACK | 0x1)   # other flag bits do not matter
     @test fb.string_buffers.top == 2 && s2 !== s1 && s2 !== fb.discardable
     @test LK.currentBuffer(fb.string_buffers).frame == 0
     # unfindBuffer: the top buffer is popped, another is refused with a message, a discardable is not handled
@@ -322,32 +335,32 @@ end
     end
     @test out == "OOPS: unfindBuffer(): not top buffer\n" && fb.string_buffers.top == 0
     # buffer_string: the bytes and a NUL, in the stack's buffer or the discardable one
-    fb = LK.newFliBuffers()
-    bs = LK.buffer_string(fb, Vector{UInt8}("hello"), LK.BUF_STACK, 7)
+    ld, fb = _buf_ld()
+    bs = LK.buffer_string(ld, Vector{UInt8}("hello"), LK.BUF_STACK)
     @test bs.top == 6 && bs.data[1:bs.top] == UInt8[0x68, 0x65, 0x6c, 0x6c, 0x6f, 0x00]
     @test LK.currentBuffer(fb.string_buffers).buf === bs &&
-        LK.currentBuffer(fb.string_buffers).frame == 7
-    bd = LK.buffer_string(fb, Vector{UInt8}("abc"), LK.BUF_DISCARDABLE, 0)
+        LK.currentBuffer(fb.string_buffers).frame == 0
+    bd = LK.buffer_string(ld, Vector{UInt8}("abc"), LK.BUF_DISCARDABLE)
     @test bd === fb.discardable && bd.top == 4 &&
         bd.data[1:4] == UInt8[0x61, 0x62, 0x63, 0x00]
     @test fb.string_buffers.top == 1
     long = fill(0x78, 600)
-    bl = LK.buffer_string(fb, long, LK.BUF_STACK, 0)        # more than the 512 byte entry holds
+    bl = LK.buffer_string(ld, long, LK.BUF_STACK)        # more than the 512 byte entry holds
     @test bl.top == 601 && bl.data[1:600] == long && bl.data[601] == 0x00 &&
         length(bl.data) == 1024
-    bz = LK.buffer_string(fb, UInt8[], LK.BUF_DISCARDABLE, 0)
+    bz = LK.buffer_string(ld, UInt8[], LK.BUF_DISCARDABLE)
     @test bz.top == 1 && bz.data[1] == 0x00
 end
 
 @testset "mark / release (pl-buffer.c:278-309)" begin
-    fb = LK.newFliBuffers()
+    ld, fb = _buf_ld()
     @test LK.PL_mark_string_buffers(fb) == 0
-    LK.findBuffer(fb, LK.BUF_STACK, 0)
-    LK.findBuffer(fb, LK.BUF_STACK, 0)
+    LK.findBuffer(ld, LK.BUF_STACK)
+    LK.findBuffer(ld, LK.BUF_STACK)
     mark = LK.PL_mark_string_buffers(fb)
     @test mark == 2
     for _ in 1:5
-        LK.findBuffer(fb, LK.BUF_STACK, 0)
+        LK.findBuffer(ld, LK.BUF_STACK)
     end
     @test fb.string_buffers.top == 7
     LK.PL_release_string_buffers_from_mark(fb, mark)
@@ -357,9 +370,9 @@ end
     LK.PL_release_string_buffers_from_mark(fb, 0)
     @test fb.string_buffers.top == 0
     # release_string_buffers_from_frame: every entry taken at or above the frame, from the top, until one below it
-    fb = LK.newFliBuffers()
+    ld, fb = _buf_ld()
     for fr in (10, 20, 30)
-        LK.findBuffer(fb, LK.BUF_STACK, fr)
+        _stack_at!(ld, fr)
     end
     LK.release_string_buffers_from_frame(fb, 31)    # nothing at or above 31
     @test fb.string_buffers.top == 3
@@ -372,7 +385,7 @@ end
     LK.release_string_buffers_from_frame(fb, 0)     # an empty stack: nothing
     @test fb.string_buffers.top == 0
     # an entry taken at frame 0 (no environment frame) goes only for an offset of 0
-    LK.findBuffer(fb, LK.BUF_STACK, 0)
+    LK.findBuffer(ld, LK.BUF_STACK)
     LK.release_string_buffers_from_frame(fb, 1)
     @test fb.string_buffers.top == 1
 end

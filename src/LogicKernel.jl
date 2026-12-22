@@ -50,7 +50,7 @@ include("pl-flag.jl")          # swipl-devel src/pl-flag.c — get_flag/2, set_f
 include("pl-termhash.jl")      # swipl-devel src/pl-termhash.c — term_hash, variant_sha1/hash
 include("pl-bisim.jl")         # swipl-devel src/pl-bisim.c — term_factorized, term_minimal, term_automaton (lane F)
 include("pl-coverage.jl")      # swipl-devel src/pl-coverage.c — the '$cov_*' predicates (lane F)
-include("pl-prof.jl")          # swipl-devel src/pl-prof.c — the profiler's call tree and '$prof_*' predicates (lane F; collection refuses by name, PROF1)
+include("pl-prof.jl")          # swipl-devel src/pl-prof.c — the profiler: call tree, clocks, sampling, '$prof_*' predicates
 include("pl-thread.jl")        # swipl-devel src/pl-thread.c — predicate references
 include("pl-gc.jl")            # swipl-devel src/pl-gc.c — generations in use, for clause GC; growing the local stack
 include("pl-gcmark.jl")        # swipl-devel src/pl-gc.c — the mark phase (G1-3a: mark_variable, the term-reference roots)

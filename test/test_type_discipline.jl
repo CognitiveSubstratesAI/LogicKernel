@@ -190,6 +190,15 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "PL_exit_hook (a Julia callable would need an abstractly typed field); it is handed one Cint (the status) and the " *
         "opaque `void *` the registrant gave, and returns a Cint; the pointer is only ever the one `register_halt` stored"
     ),
+    "pl-prof.jl ccall" => (
+        12,
+        "S13PROF1 (pl-prof.c). The functions of a foreign profile type (SWI-Prolog.h PL_prof_type_t), C function pointers a host or a C " *
+        "extension registered, called as upstream calls them: `unify`, `get`, `release` (only when not NULL) and `activate`. " *
+        "The clocks: clock_gettime(2) into a `Ref` of two Int64, LLVM's readcyclecounter (__rdtsc) and libjulia's jl_cpuid into a " *
+        "`Ref` of four Int32. The sampling timer: sem_init on the engine's `Libc.malloc`ed sem_t, timer_create with a `Ref` " *
+        "sigevent whose function is libc's sem_post, timer_settime with a `Ref` itimerspec, timer_delete and sem_trywait; the " *
+        "return codes of timer_create and timer_settime are checked"
+    ),
     "pl-sys.jl ccall" => (
         2,
         "_libc_setlocale (CT1a): the C library's setlocale(3) for setlocale/3, as pl-ctype.c calls it, once " *
@@ -440,16 +449,16 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         bad = abstract_fields_beyond(LogicKernel)
         isempty(bad) || foreach(b -> println(stderr, "  ", b), bad)
         @test isempty(bad)
-        # both sides non-empty, through the one extractor: the tree has exactly the eleven listed fields
+        # both sides non-empty, through the one extractor: the tree has exactly the twelve listed fields
         found = nonconcrete_fields(LogicKernel)
-        @test length(found) == 11
+        @test length(found) == 12
         @test sort!([first(split(f, "::")) for f in found]) ==
             sort!(collect(keys(ABSTRACT_FIELD_ALLOWED)))
         @test sort!(collect(keys(ABSTRACT_FIELD_ALLOWED))) == [
             "IOSTREAM.ld", "PL_blob_t.load", "PL_blob_t.release", "PL_blob_t.save",
             "PL_blob_t.write",
             "PL_global_data.resources_DB", "PL_local_data.thread_messages",
-            "PL_thread_info.thread_data",
+            "PL_thread_info.thread_data", "gd_profile.thread",
             "thread_dcell.ld", "thread_state.gced_threads", "thread_state.main_messages"
         ]
         @test all(

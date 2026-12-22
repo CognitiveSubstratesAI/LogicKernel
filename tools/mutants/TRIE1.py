@@ -294,7 +294,7 @@ MUTANTS = [
     m("TR1-K3 trie_term/2: a destroyed trie is not refused by its magic (KILL TP:472 kd10, a KNOWN DIFFERENCE row: a trie_gen choice point holds the trie open (references 1, the arena is not emptied) while trie_destroy runs, the handle still names a node: the original raises existence_error(trie_node, H), X unbound; the mutant answers f(a); swipl's debug build asserts at pl-trie.c:2193)",
       "tr === nothing || tr.magic != TRIE_MAGIC || ", "tr === nothing || "),
     m("TR1-V16 trie_destroy/1 does not mark (KILL TP:211 t4: the second destroy raises existence_error; TP t3)",
-      "    tr.magic = TRIE_CMAGIC\n    trie_empty(gd, tr)\n    return FTRUE\n", "    trie_empty(gd, tr)\n    return FTRUE\n"),
+      "    tr.magic = TRIE_CMAGIC\n    # DIVERGES (representation, see", "    # DIVERGES (representation, see"),
     m("TR1-V17 trie_destroy (the function) does not mark (KILL TW:1224 and TW life rows tr2.magic == TRIE_CMAGIC)",
       "    tr.magic = TRIE_CMAGIC\n    trie_empty(gd, tr)\n    free_lingering_blocks(tr)\n", "    trie_empty(gd, tr)\n    free_lingering_blocks(tr)\n"),
     m("TR1-V18 is_trie/1: a destroyed trie is a trie (KILL TP:208, t3 `no`)",

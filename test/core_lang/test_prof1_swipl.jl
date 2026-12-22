@@ -9,11 +9,12 @@
 # test/core_lang/test_prof1_swipl.jl — on every term type:
 #   * `profile!`: a tick is counted as a sample and added to the total; it goes to the current node, or to the accounting when that is
 #     on, and to no node when there is no current node;
-#   * `sig_profile`: nothing happens while the profiler is inactive (either signal number); in every active mode it reads the
-#     profiled thread's clock FIRST, so it is the named refusal `thread_prof_ticks` (PROF1) and no sample is counted;
-#   * the chain around it: `stopProfiler` (inactive: true; active: the refusal that names `setitimer`), `startProfiler` (the sample
-#     period default before the refusal, not for the exact modes, a preset period kept), `activateProfiler` (the refusal, the status
-#     unchanged), `resetProfiler` (every counter and the tree cleared).
+#   * `sig_profile`: nothing happens while the profiler is inactive (either signal number); in every active mode it is one sample of
+#     the time since the last tick, by the clock of the mode, and 0 when that clock went backwards;
+#   * the chain around it: `activateProfiler` sets and clears the profiled thread, the status and `ALERT_PROFILE`; `startProfiler`
+#     (the sample period default, not for the exact modes, a preset period kept, the armed timer); `stopProfiler` (inactive: true;
+#     another engine of the same global data stops the profiled one), `resetProfiler` (stops first; every counter and the tree
+#     cleared).
 # Mutation-tested by tools/mutants/PROF1B.py.
 # UNVERIFIED on the kernel: gate decides (nothing in this file was run when it was written).
 using Test, LogicKernel
@@ -23,32 +24,10 @@ const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _P1 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
-"A fresh local data and the profiler fields' state."
+"A fresh local data of a fresh global data."
 _p1ld() = LK.PL_local_data{_P1}(LK.PL_global_data{_P1}())
 
-"`(culprit, step)` of the named refusal `f()` raises, or `nothing` when it returns."
-function _p1refused(f)::Union{Nothing, Tuple{String, String}}
-    try
-        f()
-    catch e
-        e isa LK.NotPortedError || rethrow()
-        return (sym_text(e.culprit), e.step)
-    end
-    return nothing
-end
-
-"The `what` text of the refusal `f()` raises, or `nothing`."
-function _p1what(f)::Union{Nothing, String}
-    try
-        f()
-    catch e
-        e isa LK.NotPortedError || rethrow()
-        return e.what
-    end
-    return nothing
-end
-
-"The profiler's counters a tick or a refusal could change: samples, ticks, accounting ticks, nodes, current, the first node's ticks."
+"The profiler's counters a tick could change: samples, ticks, accounting ticks, nodes, current, the first node's ticks."
 function _p1state(ld)
     n = LK.prof_node_at(ld, 1)
     return (
@@ -111,66 +90,112 @@ end
     @test _p1state(ld) == before && ld.profile.active == LK.PROF_INACTIVE
 end
 
-@testset "PROF1: sig_profile reads the profiled thread's clock first: refused by name in every active mode" begin
+@testset "PROF1: sig_profile is one sample of the time since the last tick, by the mode's clock" begin
     for mode in _P1_MODES, sig in (_P1_SIGPROF, _P1_SIGALRM)
         ld = _p1ld()
         a = LK.new_call_node!(ld, nothing, LK.PROF_TYPE_DEFAULT)
         ld.profile.current = a
         ld.profile.active = mode
-        before = _p1state(ld)
-        @test _p1refused(() -> LK.sig_profile(ld, sig)) == ("thread_prof_ticks", "PROF1")
-        # the refusal came before `profile`: not one sample, tick or node charge was counted
-        @test _p1state(ld) == before == (0, 0, 0, 1, a, 0)
+        cpu = LK.PROF_IS_CPU(mode)
+        ld.profile.time_at_start = cpu ? LK.ThreadCPUTime(LK.CPU_USER) : LK.WallTime()
+        ld.profile.time_at_last_tick = 0
+        t0 = LK.prof_mono_ns(ld)
+        while LK.prof_mono_ns(ld) - t0 < 2_000_000
+        end
+        @test LK.sig_profile(ld, sig) === nothing
+        first = ld.profile.ticks
+        @test first >= (cpu ? 0 : 1_000_000)
+        @test _p1state(ld) == (1, first, 0, 1, a, first)
+        @test ld.profile.time_at_last_tick == first
+        # the second tick gets only what passed since the first
+        LK.sig_profile(ld, sig)
+        @test ld.profile.samples == 2 && ld.profile.ticks >= first
+        @test ld.profile.ticks == ld.profile.time_at_last_tick
+        # a clock that went backwards: a sample of 0 nsec, the last tick is kept
+        ticks = ld.profile.ticks
+        ld.profile.time_at_last_tick = typemax(Int)
+        LK.sig_profile(ld, sig)
+        @test ld.profile.samples == 3 && ld.profile.ticks == ticks
+        @test ld.profile.time_at_last_tick == typemax(Int)
         @test ld.profile.active == mode
     end
-    # the clock itself is the refusal (the callee of the tick), with its own text
-    ld = _p1ld()
-    @test _p1refused(() -> LK.thread_prof_ticks(ld)) == ("thread_prof_ticks", "PROF1")
-    @test occursin("clock", something(_p1what(() -> LK.thread_prof_ticks(ld)), ""))
 end
 
-@testset "PROF1: stopProfiler: true when inactive, the refusal that names setitimer when active" begin
+@testset "PROF1: activateProfiler sets and clears the profiled thread, the status and ALERT_PROFILE" begin
+    for how in _P1_MODES
+        ld = _p1ld()
+        how == LK.PROF_CPU_EXACT && !LK.precise_thread_cpu_clock(ld)[1] && continue    # no precise thread CPU clock here
+        @test ld.GD.profile.thread === nothing
+        @test (@atomic ld.alerted) & LK.ALERT_PROFILE == 0
+        @test LK.activateProfiler(ld, how)
+        @test ld.profile.active == how && ld.profile.mode == how
+        @test ld.GD.profile.thread === ld
+        @test (@atomic ld.alerted) & LK.ALERT_PROFILE != 0
+        @test ld.profile.statics.itimer == -1                   # startProfiler arms the timer
+        @test LK.activateProfiler(ld, LK.PROF_INACTIVE)
+        @test ld.profile.active == LK.PROF_INACTIVE && ld.profile.mode == how
+        @test ld.GD.profile.thread === nothing
+        @test (@atomic ld.alerted) & LK.ALERT_PROFILE == 0
+    end
+end
+
+@testset "PROF1: stopProfiler: true when inactive, and it stops what startProfiler started" begin
     ld = _p1ld()
     ld.profile.samples = 4
     @test LK.stopProfiler(ld) === true
     @test ld.profile.samples == 4 && ld.profile.active == LK.PROF_INACTIVE
-    for mode in _P1_MODES
+    for how in _P1_MODES
         ld = _p1ld()
-        ld.profile.active = mode
-        @test _p1refused(() -> LK.stopProfiler(ld)) == ("stopProfiler", "PROF1")
-        @test occursin("setitimer", something(_p1what(() -> LK.stopProfiler(ld)), ""))
-        @test ld.profile.active == mode
+        how == LK.PROF_CPU_EXACT && !LK.precise_thread_cpu_clock(ld)[1] && continue    # no precise thread CPU clock here
+        other = LK.PL_local_data{_P1}(ld.GD)
+        for stopper in (ld, other)                              # any engine of the global data stops the profiled one
+            try
+                @test LK.startProfiler(ld, how)
+                @test ld.profile.active == how && ld.GD.profile.thread === ld
+                @test (@atomic ld.alerted) & LK.ALERT_PROFILE != 0
+                timer = if how == LK.PROF_CPU
+                    LK.ITIMER_PROF
+                elseif how == LK.PROF_WALL
+                    LK.ITIMER_REAL
+                else
+                    -1
+                end
+                @test ld.profile.statics.itimer == timer
+            finally
+                @test LK.stopProfiler(stopper) === true
+            end
+            @test ld.profile.active == LK.PROF_INACTIVE && ld.GD.profile.thread === nothing
+            @test (@atomic ld.alerted) & LK.ALERT_PROFILE == 0
+            @test ld.profile.statics.itimer == -1
+            @test other.profile.active == LK.PROF_INACTIVE
+        end
     end
 end
 
-@testset "PROF1: startProfiler: the sample period default comes before the refusal, and not for the exact modes" begin
+@testset "PROF1: startProfiler: the sample period default, not for the exact modes, a preset period kept" begin
     for how in (LK.PROF_CPU, LK.PROF_WALL)
-        ld = _p1ld()
-        @test ld.profile.sample_period == 0
-        @test _p1refused(() -> LK.startProfiler(ld, how)) == ("startProfiler", "PROF1")
-        @test ld.profile.sample_period == LK.DEFAULT_SAMPLE_PERIOD &&
-            ld.profile.active == LK.PROF_INACTIVE
-        # a period set by '$profile'/4 is kept
-        ld = _p1ld()
-        ld.profile.sample_period = 1234
-        @test _p1refused(() -> LK.startProfiler(ld, how)) == ("startProfiler", "PROF1")
-        @test ld.profile.sample_period == 1234
+        for (preset, period) in ((0, LK.DEFAULT_SAMPLE_PERIOD), (1234, 1234))  # 1234: set by '$profile'/4
+            ld = _p1ld()
+            ld.profile.sample_period = preset
+            try
+                @test LK.startProfiler(ld, how)
+                @test ld.profile.sample_period == period
+            finally
+                LK.stopProfiler(ld)
+            end
+        end
     end
     for how in (LK.PROF_WALL_EXACT, LK.PROF_CPU_EXACT)
         ld = _p1ld()
-        @test _p1refused(() -> LK.startProfiler(ld, how)) == ("startProfiler", "PROF1")
-        @test ld.profile.sample_period == 0 && ld.profile.active == LK.PROF_INACTIVE
+        how == LK.PROF_CPU_EXACT && !LK.precise_thread_cpu_clock(ld)[1] && continue    # no precise thread CPU clock here
+        try
+            @test LK.startProfiler(ld, how)
+            @test ld.profile.sample_period == 0 && ld.profile.statics.itimer == -1
+        finally
+            LK.stopProfiler(ld)
+        end
     end
     @test LK.DEFAULT_SAMPLE_PERIOD == 5000
-end
-
-@testset "PROF1: activateProfiler is refused by name and leaves the status alone" begin
-    for how in (LK.PROF_INACTIVE, _P1_MODES...)
-        ld = _p1ld()
-        @test _p1refused(() -> LK.activateProfiler(ld, how)) ==
-            ("activateProfiler", "PROF1")
-        @test ld.profile.active == LK.PROF_INACTIVE && ld.profile.mode == LK.PROF_INACTIVE
-    end
 end
 
 @testset "PROF1: resetProfiler clears the tree and every counter" begin
@@ -194,10 +219,16 @@ end
         ld.profile.accounting_ticks == 0
     @test ld.profile.time == 0.0 && ld.profile.mode == LK.PROF_INACTIVE &&
         !ld.profile.accounting
-    # an active profiler is stopped first: here that is the refusal, and nothing is cleared
+    # an active profiler is stopped first
     ld = _p1ld()
-    ld.profile.samples = 9
-    ld.profile.active = LK.PROF_CPU
-    @test _p1refused(() -> LK.resetProfiler(ld)) == ("stopProfiler", "PROF1")
-    @test ld.profile.samples == 9
+    try
+        @test LK.startProfiler(ld, LK.PROF_WALL)
+        ld.profile.samples = 9
+        @test LK.resetProfiler(ld) === true
+        @test ld.profile.active == LK.PROF_INACTIVE && ld.GD.profile.thread === nothing
+        @test ld.profile.statics.itimer == -1
+        @test ld.profile.samples == 0 && ld.profile.time == 0.0
+    finally
+        LK.stopProfiler(ld)
+    end
 end

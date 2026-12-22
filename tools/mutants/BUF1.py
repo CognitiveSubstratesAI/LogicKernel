@@ -78,8 +78,6 @@ MUTANTS = [
       "    if stack.top != 0\n        return _string_stack_entry", "    if stack.top != 1\n        return _string_stack_entry"),
     m("BUF1-F1 findBuffer: BUF_STACK is not read (KILL findBuffer: BUF_STACK takes an entry, BUF_DISCARDABLE the one buffer)", BUF,
       "    if (flags & BUF_STACK) != 0\n        sb = allocStringBuffer", "    if (flags & BUF_STACK) == 0\n        sb = allocStringBuffer"),
-    m("BUF1-F2 findBuffer: the entry is not stamped with its frame (KILL findBuffer: frame == 100; mark / release: the frames 10, 20, 30)", BUF,
-      "        sb.frame = frame\n", "        sb.frame = 0\n"),
     m("BUF1-F3 findBuffer: a discardable buffer with a NULL base is emptied, not initialised (KILL findBuffer: the first call leaves the static array)", BUF,
       "        if isNullBuffer(b)\n            initBuffer!(b)", "        if isStaticBuffer(b)\n            initBuffer!(b)"),
     m("BUF1-F4 findBuffer: the discardable buffer keeps blocks up to four times the limit (KILL findBuffer: a block of 8192 is released when emptied)", BUF,

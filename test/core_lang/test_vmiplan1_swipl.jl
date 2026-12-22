@@ -643,9 +643,9 @@ end
 
 # ---- piece D (VMID1/VMID2: the VM charges the profiler's call tree). The program is evidence/VMID2/prog.pl: nine runs of small goals under
 # `'$profile'(Goal, cputime, Ports, 1000.0)` (`vp_run/2` of the driver), each followed by the call tree's rows (`'$prof_procedure_data'/8` over
-# the program's predicates: Calls, Redos, Exits, and the callers and callees' per-edge counts, ticks dropped: sampling). The kernel cannot start
-# the profiler (no clock, no signals: `activateProfiler` is a named refusal), so the harness does what `'$profile'/4` and `activateProfiler` do
-# up to the start (ports_control, resetProfiler, `active`, updateAlerted, sum_ok) and calls the goal; the VM's alert bit does the rest.
+# the program's predicates: Calls, Redos, Exits, and the callers and callees' per-edge counts, ticks dropped: sampling). The harness does not start
+# the profiler's timer: it does what `'$profile'/4` and `activateProfiler` do up to the start (ports_control, resetProfiler, `active`,
+# updateAlerted, sum_ok) and calls the goal; the VM's alert bit does the rest.
 const _VP_PROGRAM = raw"""
 :- set_prolog_flag(determinism_error, silent).
 :- det(p_dd/1).

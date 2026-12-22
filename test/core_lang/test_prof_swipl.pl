@@ -1,6 +1,6 @@
 % ORIGINAL: the rows of test/core_lang/test_prof_swipl.jl (its predicates are pl-prof.c's: profiler/2, '$profile'/4, '$prof_statistics'/8,
-% '$prof_node'/8, '$prof_sibling_of'/2, '$prof_procedure_data'/8, reset_profiler/0; '$prof_exact_ok'/1 and '$prof_clock_cost'/1 and a
-% successful start are named refusals in the kernel and have no row in the .out).
+% '$prof_node'/8, '$prof_sibling_of'/2, '$prof_procedure_data'/8, reset_profiler/0; '$prof_exact_ok'/1, '$prof_clock_cost'/1 and a
+% successful start depend on the machine's clock: rows `krN`, kernel-only, no row in the .out).
 % test/core_lang/test_prof_swipl.pl - PROF's rows. Each `tN(R)` is one row on a state that never profiled; test_prof_swipl.out holds
 % swipl 10.1.20's answers (`ok`, then one line per row: its name and every solution), as the test's driver prints them. An error is
 % caught inside the row and answered as err(Formal); a failure is answered as the atom `failed`.
@@ -57,7 +57,7 @@ t33(R) :- err('$profile'(true, cputime, _, 100), R).
 t34(R) :- err('$profile'(true, cputime, false, foo), R).
 t35(R) :- err('$profile'(true, cputime, false, _), R).
 
-% '$prof_exact_ok'/1: the atom check comes first (what follows reads the clock: a named refusal in the kernel)
+% '$prof_exact_ok'/1: the atom check comes first (what follows reads the clock: rows kr1, kr2)
 t36(R) :- err('$prof_exact_ok'(1), R).
 t37(R) :- err('$prof_exact_ok'(_), R).
 
@@ -84,10 +84,13 @@ k10(R) :- reset_profiler, '$prof_statistics'(S, T, A, _, N, _, _, _), R = r(S, T
 k11(R) :- err('$prof_node'('$prof_node'(1), _, _, _, _, _, _, _), R).
 k12(R) :- err('$prof_sibling_of'(_, -), R).
 
-% kernel-only: the collection is a named refusal (each row ends in NotPortedError, step PROF1)
+% kernel-only: the collection (the expected answers in test_prof_swipl.jl are swipl 10.1.20's)
 kr0(R) :- profiler(R, true).
 kr1(R) :- '$prof_exact_ok'(cputime), R = x.
 kr2(R) :- '$prof_clock_cost'(R).
 kr3(R) :- '$profile'(true, cputime, false, 100), R = x.
 kr4(R) :- profiler(R, exact_cputime).
 kr5(R) :- '$profile'(true, walltime, true, 4), R = x.
+kr6(R) :- profiler(_, cputime), err(profiler(_, walltime), R).
+kr7(R) :- err('$profile'(true, cputime, classic, 0.5), R).
+kr8(R) :- err('$profile'(true, cputime, classic, 1), R).

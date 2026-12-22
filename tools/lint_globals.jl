@@ -91,10 +91,6 @@ const LINT_ALLOWLIST = (
         "address of the read data on the C stack, unique among live reads by construction; an integer id must be made " *
         "unique across the read data of every engine, since the table `_QQ_LIVE` is shared; same kind as " *
         "`_KERNEL_VAR_COUNTER`. A counter carries no behaviour between callers.",
-    "LogicKernel._PROF_ITIMER" =>
-        "pl-prof.c's file static `static int itimer = -1` (pl-prof.c:726), one per process upstream too: it is " *
-        "in neither `LD` nor `GD`. The `ITIMER_*` `startProfiler` armed; no function of the kernel writes it " *
-        "(`startProfiler` refuses), and the one test that sets it restores -1 (test/core_lang/test_prof1_tail.jl).",
     "LogicKernel._sp_encoding" =>
         "pl-fli.c's process-wide `sp_encoding` (src/pl-fli.jl), in neither `LD` nor `GD` upstream: the encoding of " *
         "the SICStus-compatible `PL_cvt_*` functions, written by `PL_cvt_set_encoding` alone; the test that " *

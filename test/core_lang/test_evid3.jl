@@ -213,8 +213,8 @@ end
 end
 
 # white box, pl-prof.c free_relatives: a `prof_ref` chain is a Vector in a `node_sum` made per call (src/pl-prof.jl:243, :450), so the
-# chain that '$prof_procedure_data'/8 builds is dropped with the call and a second call starts from an empty sum. The profiler cannot
-# start here (named refusal, src/pl-prof.jl:12-17), so the tree is built by hand (`new_call_node!`, as test_prof_swipl.jl). The tree:
+# chain that '$prof_procedure_data'/8 builds is dropped with the call and a second call starts from an empty sum. The counts must be
+# exact, so no run collects them: the tree is built by hand (`new_call_node!`, as test_prof_swipl.jl). The tree:
 # pf/1 (3 calls, 2 fails, 2 exits, 5 ticks, 2 recursive calls) is the root and has the children pg/1 (1 call, 7 ticks), ph/1 (2 calls,
 # 3 ticks) and pg/1 again (4 calls, 1 tick): the chains are built in that order and read last added first (pl-prof.c
 # add_parent_ref, add_recursive_ref, add_sibling_ref: `r->next = callers; callers = r`), the second pg/1 joining the first one's reference.

@@ -2,6 +2,8 @@
 # tools/mutants/QLFB6.py: rows QLFB6* of the pl-qlf.c load side (the big-integer loaders, the pin's op map, resolve_rlabel, the operand builders,
 # loadPredicate), split out of QLFB.py when that list passed 256 rows (tools/mutate_ci.py MATRIX_MAX). Same TARGETS as QLFB.py; every `old` is counted
 # once on the tree of the stack branch wip/s04-qlf. Run ONCE, in CI (.github/workflows/mutation.yml). Verdicts: none yet.
+# REMOVED (S13REFV): QLFB6b-M4, QLFB6b-M5, QLFB6c-A18: their code (`_pin_refused` and its throws) is gone; the operand-kind arms that
+# replaced it are mutated in S13REFU.py.
 TARGETS = [
     "test/core_lang/test_qlfb.jl",
     "test/files/test_qlf_swipl.jl",
@@ -48,14 +50,6 @@ MUTANTS = [
          file=Q, targets=TARGETS,
          old='        _CODE_TABLE[i].name === name && return i\n',
          new='        _CODE_TABLE[i].name === name && return i - 1\n'),
-    dict(id='QLFB6b-M4 _pin_refused lets S_TABLED through (KILL `_pin_refused`)',
-         file=Q, targets=TARGETS,
-         old='    return name === :S_CALLWRAPPER || name === :S_TABLED || startswith(String(name), "T_")\n',
-         new='    return name === :S_CALLWRAPPER || startswith(String(name), "T_")\n'),
-    dict(id='QLFB6b-M5 _pin_refused tests the prefix S_T where the trie instructions start T_ (KILL `_pin_refused`)',
-         file=Q, targets=TARGETS,
-         old='    return name === :S_CALLWRAPPER || name === :S_TABLED || startswith(String(name), "T_")\n',
-         new='    return name === :S_CALLWRAPPER || name === :S_TABLED || startswith(String(name), "S_T")\n'),
     dict(id='QLFB6b-R1 resolve_rlabel measures from the start of the jumping instruction, not its end (KILL `resolve_rlabel`)',
          file=Q, targets=TARGETS,
          old='            pc = e.soi + 1 + codeTable(base[e.soi + 1]).arguments       # pc = stepPC(&base[top->soi])\n',
@@ -148,10 +142,6 @@ MUTANTS = [
          file=Q, targets=TARGETS,
          old='op >= _PIN_I_HIGHEST && error(',
          new='op > _PIN_I_HIGHEST && error('),
-    dict(id='QLFB6c-A18 _qlf_instruction! does not refuse the T_* instructions (KILL `_qlf_instruction!`)',
-         file=Q, targets=TARGETS,
-         old='    _pin_refused(name) && throw(\n        NotPortedError{T}(\n            mk_sym(T, name),\n            "loading',
-         new='    false && throw(\n        NotPortedError{T}(\n            mk_sym(T, name),\n            "loading'),
     dict(id='QLFB6c-A19 _qlf_instruction! sets the instruction start one word late (KILL `_qlf_instruction!`)',
          file=Q, targets=TARGETS,
          old='    b.lstate.soi = length(b.codes)                              #',

@@ -977,7 +977,7 @@ fixed it or a public issue exists.
 | `src/os/pl-tai.jl` | since TAI1 (R2): `stamp_date_time/3`, `date_time_stamp/2`, `format_time/3,4`, on the libtai pieces of src/os/pl-libtai.jl; the host parts through libc | `src/os/pl-tai.c`, `src/os/pl-os.c` |
 | `src/pl-bisim.jl` | since R2 lane F: the smallest graph denoting the same tree as a term: `term_factorized/3,4`, `term_minimal/2`, `term_automaton/2`, `automaton_minimal/2,3`, `'$term_canonical_form'/2` | `src/pl-bisim.c`, `src/pl-bisim.h` |
 | `src/pl-coverage.jl` | since R2 lane F: the data layer of the coverage collection (`'$cov_data'/3`, `'$cov_add'/3` and four more predicates) | `src/pl-coverage.c`, `src/pl-coverage.h` |
-| `src/pl-prof.jl` | since PROF1 (R2): the profiler's data layer (the call tree and the predicates that read or reset it); the collection itself is a named refusal | `src/pl-prof.c`, `src/pl-prof.h` |
+| `src/pl-prof.jl` | since PROF1 (R2): the profiler: the call tree and the predicates that read or reset it; since S13PROF1 the collection too (the hooks at the VM's ports, the clocks, the sampling timer, start and stop, the foreign profile types) | `src/pl-prof.c`, `src/pl-prof.h` |
 | `src/pl-zip.jl` | since ZIP1 (R2): the zip archive predicates, the zipper (its locks and states, the entry streams, the blob of the archive, the mapping of a file) over the minizip files of src/minizip | `src/pl-zip.c`, `src/pl-zip.h` |
 | `src/minizip/ioapi.jl` | since ZIP1 (R2): minizip's file function tables (`zlib_filefunc64_def`, `zlib_filefunc64_32_def`) and the three sources the zip port opens through them (a file, a Prolog stream, a memory region) | `src/minizip/ioapi.c`, `src/minizip/ioapi.h` |
 | `src/minizip/unzip.jl` | since ZIP1 (R2): minizip's reader as far as pl-zip.c reaches it: `unzOpen2_64`, `unzClone`, `unzClose`, the walk over the central directory, the entry info, `unzOpenCurrentFile3`, `unzReadCurrentFile`, `unzCloseCurrentFile` | `src/minizip/unzip.c`, `src/minizip/unzip.h` |
@@ -1561,14 +1561,19 @@ graph LR
     pl_prof --> pl_incl
     pl_prof --> SWI_Prolog
     pl_prof --> pl_global
+    pl_prof --> pl_modul
     pl_prof --> pl_prims
     pl_prof --> pl_comp
+    pl_prof --> pl_thread
     pl_prof --> pl_gcwalk
     pl_prof --> pl_wam
     pl_prof --> pl_fli
     pl_prof --> pl_error
+    pl_prof --> os_pl_os
+    pl_prof --> pl_setup
     pl_prof --> pl_proc
     pl_prof --> pl_pro
+    pl_prof --> pl_init
     pl_prof --> pl_tabling
     pl_prof --> pl_trie
     pl_thread --> term_interface
@@ -1585,6 +1590,7 @@ graph LR
     pl_thread --> pl_prims
     pl_thread --> pl_comp
     pl_thread --> pl_rec
+    pl_thread --> pl_prof
     pl_thread --> pl_gc
     pl_thread --> pl_alloc
     pl_thread --> pl_wam
@@ -1693,11 +1699,13 @@ graph LR
     pl_gccompact --> pl_trie
     pl_gccompact --> pl_dde
     pl_gccompact --> pl_read
+    pl_gcdriver --> term_interface
     pl_gcdriver --> default_term
     pl_gcdriver --> pl_incl
     pl_gcdriver --> pl_vmi
     pl_gcdriver --> pl_global
     pl_gcdriver --> pl_comp
+    pl_gcdriver --> pl_prof
     pl_gcdriver --> pl_gc
     pl_gcdriver --> pl_gcmark
     pl_gcdriver --> pl_gcwalk
@@ -1707,6 +1715,7 @@ graph LR
     pl_gcdriver --> pl_wam
     pl_gcdriver --> os_pl_prologflag
     pl_gcdriver --> pl_setup
+    pl_gcdriver --> pl_proc
     pl_cont --> term_interface
     pl_cont --> default_term
     pl_cont --> pl_incl
@@ -2383,6 +2392,7 @@ graph LR
     pl_init --> pl_global
     pl_init --> pl_prims
     pl_init --> pl_comp
+    pl_init --> pl_prof
     pl_init --> pl_thread
     pl_init --> pl_wam
     pl_init --> pl_fli
@@ -3243,10 +3253,10 @@ or **platform** (a Windows or macOS definition, or one its owner line refuses as
 | category | done | refused | missing | platform | NO OWNER |
 |---|---:|---:|---:|---:|---:|
 | predicates (C-defined, reached by the boot) | 421 | 0 | 1 | 3 | 1 |
-| refusal sites | 0 | 38 | 0 | 0 | 24 |
+| refusal sites | 0 | 35 | 0 | 0 | 24 |
 | Prolog flags | 71 | 0 | 18 | 0 | 18 |
 | VM instructions | 233 | 0 | 0 | 0 | 0 |
-| **total** | 725 | 38 | 19 | 3 | 43 |
+| **total** | 725 | 35 | 19 | 3 | 43 |
 
 #### The boot and library files
 
@@ -3290,9 +3300,8 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | owner | rows | missing | refused | which (first 8) |
 |---|---:|---:|---:|---|
 | REFUSED | 5 | 0 | 5 | `refusal a coverage call site at pc offset $offse…`, `refusal PL_register_atom (pl-atom.c:1591)`, `refusal PL_unregister_atom (pl-atom.c:1751)`, `refusal _PL_debug_register_atom (pl-atom.c:1071)`, `refusal _PL_debug_unregister_atom (pl-atom.c:109…` |
-| LB3 | 3 | 0 | 3 | `refusal loading the VM instruction $name of a st…`, `refusal an L_SMALLINT of an integer outside the …`, `refusal saving the VM instruction $name to a sta…` |
 | CONT1 | 1 | 0 | 1 | `refusal backtracking into a $(db_c.type) choice …` |
-| PROF1 | 1 | 0 | 1 | `refusal what` |
+| LB3 | 1 | 0 | 1 | `refusal an L_SMALLINT of an integer outside the …` |
 | TAB1 | 1 | 0 | 1 | `refusal the VM instruction $(codeTable(thiscode)…` |
 | TB5-TB9 | 1 | 0 | 1 | `refusal what` |
 | WR2 | 1 | 0 | 1 | `refusal writing a grounded value SWI has no type…` |
@@ -3307,7 +3316,7 @@ xychart-beta
     x-axis ["predicates", "refusal sites", "flags", "VM instructions"]
     y-axis "rows" 0 --> 50
     bar [1, 0, 18, 0]
-    line [0, 38, 0, 0]
+    line [0, 35, 0, 0]
 ```
 
 <!-- END GENERATED R2 status -->

@@ -646,9 +646,11 @@ end
     # text_error (five rows) and set_module's program_space (one) went with their code.
     # 18 -> 17: MEASURED on the merged tree (41 refused and 19 missing, 43 NO OWNER): the refusal of set_module(program_space(N)) went with its code.
     # 17 -> 14: MEASURED on the merged tree (38 refused and 19 missing, 43 NO OWNER): three TH1 refusals went with their code.
+    # 14 -> 13 (S13PROFV, 2026-12-22): DERIVED, not measured: `_prof_refuse` (src/pl-prof.jl) went with its last caller, and its owner
+    # line of docs/r2_owners.tsv with it.
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
-        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 14
+        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 13
 end
 
 @testset "r2_status: the rendering (counts, per-file table, by-owner list, chart) from hand-built rows" begin

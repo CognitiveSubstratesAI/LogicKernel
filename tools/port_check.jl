@@ -868,7 +868,7 @@ _wrapped(gen::AbstractString, b, e) = _section(string(b, "\n", gen, "\n", e), b,
 
 """
 The functions of the kernel that refuse: a function whose body, on every path that does not fail, raises `NotPortedError` or
-calls a function that does (`_qlf_refused`, `_prof_refuse`, a `throw(NotPortedError…)` after the argument checks). The least
+calls a function that does (`_qlf_refused`, a `throw(NotPortedError…)` after the argument checks). The least
 fixpoint over the `FnFacts` of all `files`; a name counts as refusing when ANY of its definitions does (a doubt is not credited).
 """
 function refusing_functions(files::Vector{SourceFile})::Set{String}

@@ -1322,7 +1322,8 @@ function setupProlog(::Type{T})::PL_global_data{T} where {T}
         trie_stripes(),                         # tries.stripes: 256 unlocked mutexes, as initTries (pl-trie.c:5228-5229; IDG1)
         clause_index_conf(),                    # clause_index: initPrologFlags! -> initClauseIndexing! (pl-setup.c:123)
         TtyGlobals(),                           # os_tty: nothing saved, not modified, no descriptor (S13EI)
-        dc_proc                                 # procedures_heartbeat0: set by initBuildIns!
+        dc_proc,                                # procedures_heartbeat0: set by initBuildIns!
+        gd_profile()                            # profile: no thread is profiled (S13PROF1)
     )
     initPrologThreads!(gd)                      # pl-init.c:1606 and pl-thread.c initPrologThreads: thread 1, alias `main` (before any engine is made for `gd`)
     initPrologFlags!(gd)                        # setup:136 (src/os/pl-prologflag.jl): before the built-ins (:158), whose boot clauses read the mask

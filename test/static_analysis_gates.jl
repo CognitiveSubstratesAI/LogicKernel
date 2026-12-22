@@ -175,6 +175,11 @@ end
 # forward reference); each read of such a field in src/ is narrowed (typeassert, `isa`, a test against `nothing`) before use.
 # `ANY_ALLOWED` stays empty: this is a separate table, and no field may be typed `Any`.
 const ABSTRACT_FIELD_ALLOWED = Dict{String, Tuple{String, String}}(
+    "gd_profile.thread" => (
+        "Union{Nothing, AbstractLocalData}",
+        "cycle PL_local_data{T}.gd -> PL_global_data{T}.profile -> gd_profile -> thread -> PL_local_data{T}: PL_local_data is " *
+        "defined after PL_global_data, which holds the record; the reader, src/pl-prof.jl, asserts the concrete type"
+    ),
     "IOSTREAM.ld" => (
         "Union{Nothing, AbstractLocalData}",
         "cycle PL_local_data{T}.IO_streams -> IOSTREAM -> ld -> PL_local_data{T}: AbstractLocalData is defined in src/os/pl-stream.jl before IOSTREAM and PL_local_data after it; DIVERGES: upstream's freeStream reaches LD through the thread-local GLOBAL_LD, the close hook here through this field (nothing: no engine registered the stream)"

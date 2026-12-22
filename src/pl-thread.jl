@@ -3899,8 +3899,9 @@ function cleanupThreads!(gd::PL_global_data)::Nothing
 end
 
 # PORT: pl-thread.c PL_cleanup_fork
-# DIVERGES: `will_exec = true` is under `O_ATFORK`, which no build defines; `stopItimer()` is under `O_PROFILE`, undefined in the pinned
-# build; `resetSignalMask()` clears the process signal mask with `sigprocmask`, and a Julia task holds no signal mask of its own to clear.
+# DIVERGES: `will_exec = true` is under `O_ATFORK`, which no build defines; `stopItimer()` (under `O_PROFILE`, which the pin's build has)
+# is not called: an interval timer made with `setitimer` survives an exec, and the profiler's timer here is a POSIX per-process timer
+# (`timer_create`), which an exec deletes; `resetSignalMask()` clears the process signal mask with `sigprocmask`, and a Julia task holds no signal mask of its own to clear.
 "Remove the traces of Prolog that must not leak into a process that is about to exec (pl-thread.c): nothing to remove here."
 function PL_cleanup_fork()::Nothing
     return nothing
@@ -5671,7 +5672,7 @@ end
 # by `thread_create/3` and not applied (`set_affinity`, `pthread_attr_setstacksize` are not applied to a Julia task). Daemons and CI run
 # with `-t >= 4`. A later change to an adopted pthread is behind `start_thread` only. Left out of the block, with what each waits for: the thread
 # events (`PLEV_THREAD_START`, `PLEV_THREAD_EXIT`, `PLEV_THIS_THREAD_EXIT`, the `at_exit` hook: the kernel's event table has no thread
-# events, src/pl-event.jl), `releaseReservedAtoms` (atom GC), `freeStacks`, the profiler,
+# events, src/pl-event.jl), `releaseReservedAtoms` (atom GC), `freeStacks`,
 # `blockSignal`, `set_os_thread_name`, `update_debug_mode_from_class`, and the creator link (`creator`, `creator_seq_id`,
 # `joined_by_creator`: the members of the thread's local data are THR-T9's).
 
@@ -6388,6 +6389,10 @@ function freePrologThread!(gd::PL_global_data{T}, ld::PL_local_data{T})::Nothing
 
     info.in_exit_hooks = true                           # callEventHook(PLEV_THIS_THREAD_EXIT / PLEV_THREAD_EXIT): none in the kernel
     info.in_exit_hooks = false
+
+    if ld.profile.active != PROF_INACTIVE               # #ifdef O_PROFILE (pl-thread.c:783-790; no `after_fork` here)
+        stopProfiler(ld)
+    end
 
     cleanupLocalDefinitions(gd, ld)                     # cleanupLocalDefinitions(ld) (THR-T14)
     freeThreadSignals(ld)                               # freeThreadSignals(ld)

@@ -299,7 +299,8 @@ end
     _tp_sys!(db, :tp_sb_back, _rs(:fail))
     _tp_sys!(db, :tp_sb_back, _rs(:fail))
     for (name, answers) in ((:tp_sb_exit, false), (:tp_sb_back, true))
-        LK.findBuffer(ld.fli, LK.BUF_STACK, typemax(Int))       # a frame above every frame of the query
+        LK.findBuffer(ld, LK.BUF_STACK)
+        LK.currentBuffer(ld.fli.string_buffers).frame = typemax(Int)   # a frame above every frame of the query
         LK.updateAlerted(ld)
         @test (@atomic ld.alerted) & LK.ALERT_BUFFER != 0
         @test ld.fli.string_buffers.top == 1                    # the row is not vacuous

@@ -5,7 +5,7 @@
 # COPYRIGHT: VU University Amsterdam
 # COPYRIGHT: CWI, Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
-# PIN1 ledger (V10.1.20): re-cite only, no code change (cbf4e189..18168e62 compared, D-0447 Q1) — pl-init.c: c9196b38 stopProfiler, owner PROF1 (docs/architecture.md, deferred owners).
+# PIN1 ledger (V10.1.20): re-cite only, no code change (cbf4e189..18168e62 compared, D-0447 Q1) — pl-init.c: c9196b38 stopProfiler, ported in `PL_cleanup` (S13PROF1).
 # PORTED FROM pl-init.c: `PL_cleanup`, the clean-up `halt/1` ends with (HALT1), in a reduced form (below);
 # `warning` and `vwarning`, the report of a C warning through print_message/2; and,
 # from R2 LB7, the command line and the start-up of the Prolog part: `parseCommandLineOptions` and its helpers,
@@ -74,6 +74,9 @@ function PL_cleanup(gd::PL_global_data{T}, ld::PL_local_data{T}, status::Int)::I
             return PL_CLEANUP_CANCELED
         end
     end
+
+    stopProfiler(ld)                                    # #ifdef O_PROFILE: don't do profiling anymore (pl-init.c:1984-1987)
+    resetProfiler(ld)
 
     gd.halt_cleaning = CLN_IO
     for s in (Suser_output(ld), Suser_error(ld))        # dieIO(): standard I/O is only flushed

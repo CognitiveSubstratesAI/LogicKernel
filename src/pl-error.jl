@@ -172,6 +172,23 @@ function PL_not_implemented_proc(
     return _PL_error_close!(ld, caller, fid, except, formal, swi, "", 0, "")
 end
 
+# PORT: pl-error.c PL_error as PL_not_implemented_feature
+# (the `ERR_NOT_IMPLEMENTED` branch, pl-error.c:663-671 at the pin 18168e62; raised by `activateProfiler`, pl-prof.c)
+# DIVERGES: a function of its own, not a `PL_error` code, as `PL_not_implemented_proc` above.
+"Raise `error(not_implemented(feature, What), context(…, Msg))` (pl-error.c `ERR_NOT_IMPLEMENTED`); `false`."
+function PL_not_implemented_feature(
+    ld::PL_local_data{T}, msg::String, what::String
+)::Bool where {T}
+    h = _PL_error_open(ld)
+    h === nothing && return false
+    caller, fid, except, formal, swi = h
+    PL_cons_functor(                                # PL_FUNCTOR, FUNCTOR_not_implemented2, PL_ATOM, ATOM_feature, PL_CHARS, what
+        ld, formal, _err_functor(ld, :not_implemented, 2),
+        _err_atom(ld, mk_sym(T, :feature)), _err_atom(ld, mk_sym(T, Symbol(what)))
+    )
+    return _PL_error_close!(ld, caller, fid, except, formal, swi, "", 0, msg)
+end
+
 # PORT: pl-error.c PL_error as PL_shell_signalled_error
 # (the `ERR_SHELL_SIGNALLED` branch, pl-error.c:723-733; raised by `System`, pl-os.c, for shell/2)
 # DIVERGES: a function of its own, not a `PL_error` code (`ERR_SHELL_SIGNALLED` is not in the enum: one caller, `System`),
