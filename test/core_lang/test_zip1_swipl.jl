@@ -259,7 +259,9 @@ end
         _row("ki13", _c("r", _a("\u00e4.txt"), "i5")),
         _row("ki14", _c("r", _a("yes"), "i36")),
         _row("ki15", _c("r", "i1", "i1")),
-        _row("ki16", _c("r", (_a(x) for x in ("no", "no", "no", "no", "no", "no", "yes"))...)),
+        _row(
+            "ki16", _c("r", (_a(x) for x in ("no", "no", "no", "no", "no", "no", "yes"))...)
+        ),
         _row("ki17", _a("failed"))
     ]
 end
@@ -377,9 +379,9 @@ end
     @test _zp_cur_name(z.reader) == "a.txt"
     # a zipper that is no memory zipper, or has no reader, is not cloned (the permission error is raised)
     for (kind, reader) in (
-            (LK.ZIP_FILE, LK.unzOpen2_64(LK.ZMemStream(bytes), LK.ZMemSource())),
-            (LK.ZIP_MEMORY, nothing)
-        )
+        (LK.ZIP_FILE, LK.unzOpen2_64(LK.ZMemStream(bytes), LK.ZMemSource())),
+        (LK.ZIP_MEMORY, nothing)
+    )
         y = LK.zipper{LK.PL_local_data{_TL}}("y", UInt64(0), 0)
         y.input_type = kind
         y.reader = reader
