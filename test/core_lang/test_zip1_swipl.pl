@@ -1,10 +1,10 @@
 % ORIGINAL: the rows of test/core_lang/test_zip1_swipl.jl (its predicates are pl-zip.c's: zip_open_stream/3, zip_clone/2, zip_close_/2,
 % zip_lock/1, zip_unlock/1, zipper_goto/2, zipper_open_current/3, zip_file_info_/3; the rows tN hand a term that is no zipper, or a bad option
-% list, to a predicate: the answers are the pin's for such arguments; the kernel-only rows kw and kz make a zipper with zip_open_stream/3).
+% list, to a predicate: the answers are the pin's for such arguments; the kernel-only rows kw, ki and kn make a zipper with zip_open_stream/3).
 % test/core_lang/test_zip1_swipl.pl - ZIP1's rows. Each `tN(R)` is one row; test_zip1_swipl.out holds swipl 10.1.20's answers (`ok`, then
 % one line per row: its name and every solution), as the test's driver prints them. An error is caught inside the row and answered as
 % err(Formal), a failure as the atom `failed`. A stream (a blob whose address changes from run to run) in an error's culprit is written
-% as blob(Type). The rows `kN`, `kwN`, `kzN` (kernel-only) and `krN` (the named refusals) have no line in the .out.
+% as blob(Type). The rows `kN`, `kwN`, `kiN`, `knN` (kernel-only) and `krN` (the named refusals) have no line in the .out.
 
 err(G, R) :- catch(( G -> R = true ; R = failed ), error(E, _), ( norm(E, E1), R = err(E1) )).
 
@@ -116,13 +116,11 @@ k1(R) :- ( '$rc_handle'(_) -> R = yes ; R = no ).
 kw0(R) :- current_output(S), zip_open_stream(S, Z, []), ( blob(Z, zipper) -> R = yes ; R = no ).
 kw1(R) :- current_output(S), zip_open_stream(S, Z, [close_parent(false)]), ( blob(Z, zipper) -> R = yes ; R = no ).
 kw2(R) :- current_output(S), zip_open_stream(S, Z, [close_parent(true)]), ( blob(Z, zipper) -> R = yes ; R = no ).
-% kernel-only (S13AA): a REAL zipper (the writer of zip_open_stream on the current output) handed to each predicate whose body is still a named refusal
-% (NotPortedError, step ZIP1; swipl runs the call): the rows end in the refusal of the predicate, whose culprit and whole text the testset checks.
-kz0(R) :- current_output(S), zip_open_stream(S, Z, []), zip_clone(Z, _), R = x.
+% (kz0, zip_clone/2 on a real zipper, is gone: the body of pl-zip.c 640-672 is written, its rows are kn0-kn3 below, S13AR)
 % (kz1, zip_close_/2 on a real zipper, is gone: the body of pl-zip.c is written, its rows are kc0-kc9 below, S13AL)
 % (kz2 and kz3, zip_lock/1 and zip_unlock/1 on a real zipper, are gone: the bodies of pl-zip.c are written, their rows are kl0-kl8 below, S13AO)
 % (kz4, zipper_goto/2 on a real zipper, is gone: the body of pl-zip.c is written, its rows are kg0-kg19 below, S13AO)
-kz5(R) :- current_output(S), zip_open_stream(S, Z, []), zip_file_info_(Z, _, _), R = x.
+% (kz5, zip_file_info_/3 on a real zipper, is gone: the body of pl-zip.c 1143-1175 is written, its rows are ki0-ki15 below, S13AR)
 % (kz6, zipper_open_current/3 on a real zipper, is gone: the body of pl-zip.c is written, its rows are ko0-ko16 below, S13AO)
 % kernel-only (S13AM): zipper_open_new_file_in_zip/4 (pl-zip.c 889-945 at the pin, the body is written; kr3-kr6 of S13AA, the refusal rows, are replaced by ke0-ke7).
 % Every expected value is swipl 10.1.20's own (queried: the goals are the rows' texts). The order of the C: the options (type errors of the list and of
@@ -322,3 +320,67 @@ ko15(R) :- rzip2(F, In, Z), zipper_goto(Z, first), zipper_open_current(Z, S, [en
     ( stream_property(S, encoding(E)) -> true ; E = none ), ( stream_property(S, type(Ty)) -> true ; Ty = none ), close(S), close(In), delete_file(F), R = r(E, Ty).
 % the zipper is not a zipper / the type is bad (before the zipper is read, as in the rows t48-t70)
 ko16(R) :- rzip2(F, In, Z), zipper_goto(Z, first), err(zipper_open_current(Z, _, [type(bar)]), R0), close(In), delete_file(F), R = R0.
+% kernel-only (S13AR): zip_file_info_/3 (pl-zip.c 1143-1175 at the pin) on the reader zipper of an archive of three entries written by the entry streams:
+% a.txt (stored, AB, time 1700000000, comment "hello", extra "xyz"), b.txt (level 9, 50 bytes of 66, time 1800000000, comment "h\u00e9llo") and c.txt (zip64, one
+% byte, the time of the write). Every expected value is swipl 10.1.20's own (queried: the rows' goals). The answer is info(CSize, USize, Extra, Comment, Time,
+% Offset) of the CURRENT entry (the first when no zipper_goto came before; the last one after a `next` past the end); the offset is the position of the entry's
+% header in the central directory (the rows give it minus the directory's own offset, `cdir/2`); the writer's extra field does not reach the central directory (the
+% extra is ''); a zipper with no reader is the warning `Not open for reading` and a failure; the zipper is NOT acquired (no state move). NOT pinned: an extra
+% field with no NUL, a comment or an extra field of 1024 bytes or more, a name of PATH_MAX or more.
+mkzip3(F) :- tmp_file(zip, F), open(F, write, S, [type(binary)]), zip_open_stream(S, Z, [close_parent(true)]),
+    zipper_open_new_file_in_zip(Z, 'a.txt', E1, [method(store), time(1700000000), extra("xyz"), comment("hello")]), put_byte(E1, 65), put_byte(E1, 66), close(E1),
+    zipper_open_new_file_in_zip(Z, 'b.txt', E2, [level(9), time(1800000000), comment("h\u00e9llo")]), forall(between(1, 50, _), put_byte(E2, 66)), close(E2),
+    zipper_open_new_file_in_zip(Z, 'c.txt', E3, [zip64(true)]), put_byte(E3, 67), close(E3),
+    zip_close_(Z, c).
+rzip3(F, In, Z) :- mkzip3(F), open(F, read, In, [type(binary)]), zip_open_stream(In, Z, []).
+% the info of the current entry as i(Name, CSize, USize, Extra, Comment, Time, OffsetFromTheDirectory); Time is a, b (the two given) or other (a float either way)
+fi(F, Z, i(N, C, U, X, Cm, Tm, Od)) :- zip_file_info_(Z, N, info(C, U, X, Cm, T, O)), cdir(F, CD), Od is O - CD,
+    ( T =:= 1700000000 -> Tm = a ; T =:= 1800000000 -> Tm = b ; Tm = other ).
+% a one-entry archive written byte by byte (stored, DOS date 2020-06-15, time 0; the local header 30+name, the central header 46+name+extra+comment, the end
+% record 22): hz(File, NameCodes, ExtraCodes, CommentCodes, DataCodes). The extra field must be well formed (id 2 bytes, size 2 bytes, data).
+le(0, _, []) :- !.
+le(N, V, [B|T]) :- B is V /\ 255, V1 is V >> 8, N1 is N - 1, le(N1, V1, T).
+hz(F, Name, Extra, Comment, Data) :-
+    length(Name, NL), length(Extra, XL), length(Comment, CL), length(Data, DL),
+    le(2, NL, NLb), le(2, XL, XLb), le(2, CL, CLb), le(4, DL, DLb), CdOff is 30 + NL + DL, CdSize is 46 + NL + XL + CL, le(4, CdOff, CdOffb), le(4, CdSize, CdSizeb),
+    append([[0x50, 0x4b, 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 0xCF, 0x50, 0, 0, 0, 0], DLb, DLb, NLb, [0, 0], Name, Data,
+            [0x50, 0x4b, 1, 2, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0xCF, 0x50, 0, 0, 0, 0], DLb, DLb, NLb, XLb, CLb, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], Name, Extra, Comment,
+            [0x50, 0x4b, 5, 6, 0, 0, 0, 0, 1, 0, 1, 0], CdSizeb, CdOffb, [0, 0]], All),
+    open(F, write, S, [type(binary)]), forall(member(B, All), put_byte(S, B)), close(S).
+rhz(F, Name, Extra, Comment, In, Z) :- tmp_file(zip, F), hz(F, Name, Extra, Comment, [65]), open(F, read, In, [type(binary)]), zip_open_stream(In, Z, []).
+ki0(R) :- open_null_stream(S), zip_open_stream(S, Z, []), err(zip_file_info_(Z, _, _), R0), close(S), R = R0.
+ki1(R) :- rzip3(F, In, Z), fi(F, Z, R0), close(In), delete_file(F), R = R0.
+ki2(R) :- rzip3(F, In, Z), zipper_goto(Z, first), zipper_goto(Z, next), fi(F, Z, R0), close(In), delete_file(F), R = R0.
+ki3(R) :- rzip3(F, In, Z), zipper_goto(Z, first), fi(F, Z, A), zipper_goto(Z, next), fi(F, Z, B), zipper_goto(Z, next), fi(F, Z, C), close(In), delete_file(F), R = l(A, B, C).
+% past the end the info is still the last entry's (zipper_goto fails; the zipper is not acquired)
+ki4(R) :- rzip3(F, In, Z), zipper_goto(Z, first), zipper_goto(Z, next), zipper_goto(Z, next), \+ zipper_goto(Z, next), fi(F, Z, R0), close(In), delete_file(F), R = R0.
+ki5(R) :- rzip3(F, In, Z), zip_close_(Z, c), err(zip_file_info_(Z, _, _), R0), close(In), delete_file(F), R = R0.
+% the name: bound and equal, bound and different, a string (a different type)
+ki6(R) :- rzip3(F, In, Z), ( zip_file_info_(Z, 'a.txt', _) -> A = yes ; A = no ), ( zip_file_info_(Z, 'b.txt', _) -> B = yes ; B = no ),
+    ( zip_file_info_(Z, "a.txt", _) -> C = yes ; C = no ), close(In), delete_file(F), R = r(A, B, C).
+% the info term partly bound: the sizes of a.txt (2, 2), the compressed size of c.txt (3: it is not the current entry)
+ki7(R) :- rzip3(F, In, Z), ( zip_file_info_(Z, _, info(2, 2, _, _, _, _)) -> A = yes ; A = no ), ( zip_file_info_(Z, _, info(3, _, _, _, _, _)) -> B = yes ; B = no ),
+    close(In), delete_file(F), R = r(A, B).
+% an entry open: the info is the open entry's; the zipper is still owned, so a second open is permission_error
+ki8(R) :- rzip3(F, In, Z), zipper_goto(Z, first), zipper_open_current(Z, S, [type(binary)]), fi(F, Z, I), err(zipper_open_current(Z, _, []), E), close(S), close(In), delete_file(F), R = r(I, E).
+% no zacquire: after the info a zipper_open_current with no zipper_goto is still permission_error
+ki9(R) :- rzip3(F, In, Z), fi(F, Z, _), err(zipper_open_current(Z, _, []), R0), close(In), delete_file(F), R = R0.
+% the types of the six answers: the name and extra atoms, the comment a string, the time a float, the sizes and the offset integers
+ki10(R) :- rzip3(F, In, Z), zip_file_info_(Z, N, info(C, U, X, Cm, T, O)), close(In), delete_file(F),
+    ( atom(N), atom(X), string(Cm), float(T), integer(C), integer(U), integer(O) -> R = yes ; R = no ).
+% a hand-made archive: the extra field is read up to its first NUL, the comment is a string, the name is UTF-8
+ki11(R) :- rhz(F, [97, 46, 116, 120, 116], [97, 98, 1, 0, 65], [99, 109], In, Z), zip_file_info_(Z, _, info(_, _, X, Cm, _, _)), close(In), delete_file(F), R = r(X, Cm).
+ki12(R) :- rhz(F, [97, 46, 116, 120, 116], [195, 169, 2, 0, 66, 66], [], In, Z), zip_file_info_(Z, _, info(_, _, X, _, _, _)), close(In), delete_file(F), R = X.
+ki13(R) :- rhz(F, [195, 164, 46, 116, 120, 116], [], [], In, Z), zip_file_info_(Z, N, _), atom_length(N, L), close(In), delete_file(F), R = r(N, L).
+% the DOS date 2020-06-15 00:00:00 is read in the local zone; the offset is the directory's (30 + name + data)
+ki14(R) :- rhz(F, [97, 46, 116, 120, 116], [], [], In, Z), zip_file_info_(Z, _, info(_, _, _, _, T, O)), close(In), delete_file(F),
+    stamp_date_time(T, D, local), ( D = date(2020, 6, 15, 0, 0, 0.0, _, _, _) -> A = yes ; A = no ), R = r(A, O).
+% the sizes of the hand-made entry (one stored byte) and a two-field extra
+ki15(R) :- rhz(F, [97, 46, 116, 120, 116], [97, 98, 1, 0, 65], [99, 109], In, Z), zip_file_info_(Z, _, info(C, U, _, _, _, _)), close(In), delete_file(F), R = r(C, U).
+% kernel-only (S13AR): zip_clone/2 (pl-zip.c 640-672 at the pin): only a ZIP_MEMORY zipper with a reader is cloned; every zipper a Prolog goal can make (a writer, a reader
+% over a stream, a closed one) is permission_error(clone, zipper, Z). The success path has no Prolog goal here (swipl: `'$rc_handle'(H), zip_clone(H, C)`): the
+% testset "zip_clone/2 clones a memory zipper" of test_zip1_swipl.jl builds the zipper by hand.
+kn0(R) :- open_null_stream(S), zip_open_stream(S, Z, []), err(zip_clone(Z, _), R0), close(S), R = R0.
+kn1(R) :- rzip3(F, In, Z), err(zip_clone(Z, _), R0), close(In), delete_file(F), R = R0.
+kn2(R) :- rzip3(F, In, Z), zip_close_(Z, c), err(zip_clone(Z, _), R0), close(In), delete_file(F), R = R0.
+kn3(R) :- rzip3(F, In, Z), zipper_goto(Z, first), err(zip_clone(Z, _), R0), close(In), delete_file(F), R = R0.

@@ -4,8 +4,8 @@
 # enumerates every solution of every row, and its lines are compared with test_zip1_swipl.out — swipl 10.1.20's own (the pin's), printed by the
 # driver below. When `swipl` is on PATH the .out is checked against a live run as well. The rows tN hand a term that is no zipper, or a bad
 # option list or stream, to the predicates: the answers are the pin's for such arguments. KERNEL-ONLY testsets: the rows `kN` ('$rc_handle'/1 fails
-# here, the pin succeeds), the rows `kwN` (zip_open_stream/3 on an output stream makes a zipper), the rows `krN` and `kzN` and the Julia-level calls
-# end in the named refusal (NotPortedError, step ZIP1), checked with the refusal's culprit and text. UNTESTED when written: nothing compiled
+# here, the pin succeeds), the rows `kwN` (zip_open_stream/3 on an output stream makes a zipper), the rows `kiN` (zip_file_info_/3) and `knN` (zip_clone/2) and the Julia-level calls
+# of the entry points of the resource database end in the named refusal (NotPortedError, step ZIP1), checked with the refusal's culprit and text. UNTESTED when written: nothing compiled
 # (lane F, pl-zip).
 using Test, LogicKernel
 const LK = LogicKernel
@@ -197,35 +197,9 @@ _row(name, sols...) = name * join(" " .* [_c(name, s) for s in sols])
     @test kl == ["ok", _row("k0", _a("failed")), _row("k1", _a("no"))]
 end
 
-# what a refusal row raises: (culprit text, what, step), or nothing without a NotPortedError
-function refusal_of(::Type{T}, row::String) where {T}
-    gd = LK.PL_global_data{T}()
-    ld = LK.PL_local_data{T}(gd)
-    st, _ = LK.load_file!(gd, ld, _ZP_PL)
-    @assert st === :ok
-    proc = LK.isCurrentProcedure(sym_key(_tls(T, row)), 1, LK.MODULE_user(gd))
-    a = LK.PL_new_term_refs(ld, 1)
-    LK.putSlotValue!(ld, a + 1, mk_var(T, LK.fresh_var_keys!(1)), LK.PutVarMap())
-    qid = LK.PL_open_query(
-        gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS, proc, a
-    )
-    try
-        LK.PL_next_solution(gd, ld, qid)
-    catch e
-        e isa LK.NotPortedError || rethrow()
-        return (sym_text(e.culprit), e.what, e.step)
-    end
-    return nothing
-end
-
 # `r` is a refusal of `culprit` at step ZIP1 whose text starts with `prefix`
 _zp_is(r, culprit, prefix) =
     r !== nothing && r[1] == culprit && startswith(r[2], prefix) && r[3] == "ZIP1"
-
-# the same with the WHOLE text: `text` is the refusal's complete wording (the kernel's own: swipl has no such text, it raises
-# type_error(zipper, foo) for a non-zipper and goes on to write an entry for a real zipper)
-_zp_is_full(r, culprit, text) =
-    r !== nothing && r[1] == culprit && r[2] == text && r[3] == "ZIP1"
 
 # S13Y: zip_open_stream/3 on an output stream makes a zipper writer (zipOpen2_64 over the stream, pl-zip.c 585-630): the call succeeds and the
 # answer is a blob of type zipper, as the pin's (the comment at the rows kw0-kw2 in test_zip1_swipl.pl)
@@ -254,21 +228,170 @@ end
     end
 end
 
-# S13AA: a real zipper reaches the refusal of each predicate whose body is still without code: the culprit and the whole text (the kz rows of the .pl)
-@testset "ZIP1: a zipper handed to zip_clone, zip_file_info_ is refused" begin
-    @test _zp_names("kz") == ["kz$i" for i in (0, 5)]   # kz1 (zip_close_/2): rows kc0-kc9; kz2, kz3 (zip_lock/1, zip_unlock/1): rows kl0-kl8; kz4 (zipper_goto/2): rows kg0-kg19; kz6 (zipper_open_current/3): rows ko0-ko16
-    texts = (
-        ("kz0", "zip_clone", "unzClone of a zipper's reader (pl-zip.c:667)"),
-        (
-            "kz5", "zip_file_info_",
-            "unzGetCurrentFileInfo64 of a zipper (pl-zip.c:1158)"
-        )
+# S13AR: zip_file_info_/3 (pl-zip.c 1143-1175) on the reader zipper of an archive of three entries: the rows ki0-ki15 of the .pl, every expected value swipl
+# 10.1.20's own (queried). The info is info(CSize, USize, Extra, Comment, Time, Offset) of the current entry; the time is a float (the rows answer which of the two
+# given times it is, or `other`), the offset is the entry's place in the central directory minus the directory's own offset (0, 56, 113). UNVERIFIED by a run when
+# written: the compressed sizes of b.txt (6) and c.txt (3) are zlib's (the kernel's deflate against it), the first thing to read if the testset fails (ki1-ki4, ki7).
+@testset "ZIP1: zip_file_info_/3 answers the current entry of a reader zipper (kernel-only rows ki)" begin
+    names = _zp_names("ki")
+    @test names == ["ki$i" for i in 0:15]
+    kl, ld = kernel_run(_TL, _ZP_PL, names)
+    err(e...) = _c("err", e...)
+    pe = err(
+        _c("permission_error", _a("open_current"), _a("zipper"), _c("blob", _a("zipper")))
     )
-    for (row, culprit, text) in texts
+    info(n, cs, us, x, cm, tm, od) =
+        _c("i", _a(n), "i$cs", "i$us", _a(x), "s" * _codes(cm), _a(tm), "i$od")
+    ia = info("a.txt", 2, 2, "", "hello", "a", 0)
+    ib = info("b.txt", 6, 50, "", "h\u00e9llo", "b", 56)
+    ic = info("c.txt", 3, 1, "", "", "other", 113)
+    @test kl == [
+        "ok",
+        _row("ki0", _a("failed")),
+        _row("ki1", ia),
+        _row("ki2", ib),
+        _row("ki3", _c("l", ia, ib, ic)),
+        _row("ki4", ic),
+        _row("ki5", _a("failed")),
+        _row("ki6", _c("r", _a("yes"), _a("no"), _a("no"))),
+        _row("ki7", _c("r", _a("yes"), _a("no"))),
+        _row("ki8", _c("r", ia, pe)),
+        _row("ki9", pe),
+        _row("ki10", _a("yes")),
+        _row("ki11", _c("r", _a("ab\u0001"), "s" * _codes("cm"))),
+        _row("ki12", _a("\u00e9\u0002")),
+        _row("ki13", _c("r", _a("\u00e4.txt"), "i5")),
+        _row("ki14", _c("r", _a("yes"), "i36")),
+        _row("ki15", _c("r", "i1", "i1"))
+    ]
+end
+
+# S13AR: zip_file_info_/3 does not move the zipper (pl-zip.c 1143-1175 has no zacquire): after rows that call it the reader zipper (the second zipper of a row:
+# the first is the writer that made the archive) is still ZIP_IDLE with no owner (ki1, ki9), ZIP_SCAN after a zipper_goto (ki2), ZIP_IDLE after a `next` past the end (ki4)
+@testset "ZIP1: zip_file_info_/3 leaves the state and the owner of the zipper alone" begin
+    for (row, state) in (
+        ("ki1", LK.ZIP_IDLE), ("ki9", LK.ZIP_IDLE), ("ki2", LK.ZIP_SCAN),
+        ("ki4", LK.ZIP_IDLE)
+    )
         kl, ld = kernel_run(_TL, _ZP_PL, [row])
-        @test kl == ["ok", "$row notported"]
-        @test _zp_is_full(refusal_of(_TL, row), culprit, text)
+        zs = LK._query_gd(ld).zippers
+        @test length(zs) == 2
+        @test (row, zs[2].state) == (row, state)
+        @test (row, zs[2].lock_count) == (row, 0)
+        @test (row, zs[2].reader !== nothing) == (row, true)
     end
+end
+
+# S13AR: zip_clone/2 (pl-zip.c 640-672): every zipper a Prolog goal makes (a writer, a reader over a stream, a closed one, one at an entry) is
+# permission_error(clone, zipper, Z): the rows kn0-kn3 of the .pl, swipl 10.1.20's own (queried)
+@testset "ZIP1: zip_clone/2 refuses a zipper that is not a memory zipper with a reader (kernel-only rows kn)" begin
+    names = _zp_names("kn")
+    @test names == ["kn$i" for i in 0:3]
+    kl, ld = kernel_run(_TL, _ZP_PL, names)
+    pe = _c(
+        "err", _c("permission_error", _a("clone"), _a("zipper"), _c("blob", _a("zipper")))
+    )
+    @test kl == ["ok", (_row(n, pe) for n in names)...]
+end
+
+# the bytes of an archive of stored entries, [name => data, ...]: the local headers, the central directory and the end record (no CRC: the reader of
+# the directory does not check it)
+function _zp_memzip(entries)::Vector{UInt8}
+    le(v, n) = UInt8[(v >> (8 * i)) & 0xff for i in 0:(n - 1)]
+    out = UInt8[]
+    cdir = UInt8[]
+    for (name, data) in entries
+        nb = Vector{UInt8}(codeunits(name))
+        db = Vector{UInt8}(codeunits(data))
+        off = length(out)
+        append!(
+            out, UInt8[0x50, 0x4b, 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 0xcf, 0x50, 0, 0, 0, 0],
+            le(length(db), 4), le(length(db), 4), le(length(nb), 2), UInt8[0, 0], nb, db
+        )
+        append!(
+            cdir,
+            UInt8[0x50, 0x4b, 1, 2, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0xcf, 0x50, 0, 0, 0, 0],
+            le(length(db), 4), le(length(db), 4), le(length(nb), 2),
+            UInt8[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], le(off, 4), nb
+        )
+    end
+    return vcat(
+        out, cdir,
+        UInt8[0x50, 0x4b, 5, 6, 0, 0, 0, 0],
+        le(length(entries), 2), le(length(entries), 2),
+        le(length(cdir), 4), le(length(out), 4), UInt8[0, 0]
+    )
+end
+
+# the name of the entry a reader is at, by minizip's own call
+function _zp_cur_name(u)::String
+    info = LK.unz_file_info64()
+    fname = zeros(UInt8, 256)
+    extra = zeros(UInt8, 1025)
+    comment = zeros(UInt8, 1025)
+    @test LK.unzGetCurrentFileInfo64(
+        u, info, fname, UInt(255), extra, UInt(1024), comment, UInt(1024)
+    ) == LK.UNZ_OK
+    return String(fname[1:(findfirst(==(0x00), fname) - 1)])
+end
+
+# S13AR: the success path of zip_clone/2 (pl-zip.c 640-672) needs a ZIP_MEMORY zipper, which no Prolog goal makes here (swipl: `'$rc_handle'(H), zip_clone(H, C)`
+# succeeds with a distinct zipper blob): the zipper is built by hand over the bytes of an archive. The clone copies the fields (`*clone = *z`), gets its own blob and
+# number, no owner, no locks, no mapped file, and its OWN reader (unzClone): a `next` on the clone leaves the entry of the original alone.
+@testset "ZIP1: zip_clone/2 clones a memory zipper (hand-built ZIP_MEMORY zipper)" begin
+    bytes = _zp_memzip(["a.txt" => "AB", "b.txt" => "CDE", "c.txt" => "F"])
+    gd = LK.PL_global_data{_TL}()
+    ld = LK.PL_local_data{_TL}(gd)
+    ctx = LK.foreign_context{_TL}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    fid = LK.PL_open_foreign_frame(ld)
+    z = LK.zipper{LK.PL_local_data{_TL}}("mem", UInt64(0), 0)
+    z.reader = LK.unzOpen2_64(LK.ZMemStream(bytes), LK.ZMemSource())
+    @test z.reader !== nothing
+    z.input = LK.ZMemStream(bytes)
+    z.input_type = LK.ZIP_MEMORY
+    z.state = LK.ZIP_SCAN
+    z.flags = LK.ZIP_RELEASE_ON_CLOSE
+    z.owner = 7
+    z.lock_count = 2
+    z.mapped_file = LK.mapped_file(Ptr{UInt8}(0), Ptr{UInt8}(0))
+    a = LK.PL_new_term_refs(ld, 2)
+    @test LK.unify_zipper(ld, a, z)
+    @test z.serial == 1
+    @test LK.pl_zip_clone2_va(ld, a, 2, ctx) == LK.FTRUE
+    c = LK.get_zipper(ld, a + 1)
+    @test c !== nothing && c !== z
+    @test c.serial == 2 && c.serial != z.serial     # its own blob
+    @test gd.zippers == LK.AbstractZipper[z, c]
+    @test c.reader !== nothing && c.reader !== z.reader
+    @test c.path == "mem" && c.writer === nothing
+    @test c.input === z.input && c.input_type == LK.ZIP_MEMORY
+    @test c.state == LK.ZIP_SCAN && c.flags == LK.ZIP_RELEASE_ON_CLOSE   # copied
+    @test c.owner == 0 && c.lock_count == 0                             # reset
+    @test c.mapped_file === nothing                                     # I'm just a clone
+    @test z.owner == 7 && z.lock_count == 2 && z.mapped_file !== nothing    # the original is as it was
+    @test _zp_cur_name(z.reader) == "a.txt" && _zp_cur_name(c.reader) == "a.txt"
+    # `next` on the clone moves the clone's reader only
+    b = LK.PL_new_term_refs(ld, 2)
+    @test LK.unify_zipper(ld, b, c)
+    LK.PL_put_atom(ld, b + 1, mk_sym(_TL, :next))
+    @test LK.pl_zipper_goto2_va(ld, b, 2, ctx) == LK.FTRUE
+    @test _zp_cur_name(c.reader) == "b.txt"
+    @test _zp_cur_name(z.reader) == "a.txt"
+    # a zipper that is no memory zipper, or has no reader, is not cloned (the permission error is raised)
+    for (kind, reader) in (
+            (LK.ZIP_FILE, LK.unzOpen2_64(LK.ZMemStream(bytes), LK.ZMemSource())),
+            (LK.ZIP_MEMORY, nothing)
+        )
+        y = LK.zipper{LK.PL_local_data{_TL}}("y", UInt64(0), 0)
+        y.input_type = kind
+        y.reader = reader
+        d = LK.PL_new_term_refs(ld, 2)
+        @test LK.unify_zipper(ld, d, y)
+        @test LK.pl_zip_clone2_va(ld, d, 2, ctx) == LK.FFALSE
+        @test LK.PL_exception(ld, 0) != 0
+        LK.PL_clear_exception(ld)
+    end
+    LK.PL_close_foreign_frame(ld, fid)
 end
 
 # S13AL: zip_close_/2 on a real zipper (pl-zip.c 676-698): the comment check, the ZIP_CLOSE acquire, close_zipper (the rows kc0-kc9 of the .pl)

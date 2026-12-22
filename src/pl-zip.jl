@@ -53,7 +53,7 @@
 #   1. THE ZIPPER BLOB NAMES A SLOT: `zipper` is a Julia struct and the blob's payload is its number in `gd.zippers` (upstream: a pointer to
 #      `struct zipper`), so `get_zipper` finds a zipper by `zipper_of_word`. `zip_open_stream/3` makes zippers (a writer or a reader over a Prolog
 #      stream, S13Y); `zip_open_archive`, `zip_open_archive_mem` (a file, a memory region) still end in the named refusal where upstream's
-#      first minizip call stands, and so does the code after a successful `get_zipper` where it needs a part of minizip still without code.
+#      first minizip call stands (since S13AQ no predicate stops after a successful `get_zipper`).
 #   2. (retired, S13AM) `zipper_open_new_file_in_zip/4` is the body of pl-zip.c 889-945: `PL_scan_options` reads `OPT_STRING` since this piece
 #      (src/os/pl-option.jl); the entry is opened by `zipOpenNewFileInZip4_64` and the stream is a `ZipEntry` filter (DIVERGES 31).
 #   3. `'$rc_handle'/1`: `GD->resources.DB` is the resource database opened at boot from the executable's zip
