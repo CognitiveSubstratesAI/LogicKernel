@@ -12,7 +12,7 @@
 # NOTHING WAS RUN when the list was written (edit-only step): the verdicts come from the battery.
 T = ["test/core_lang/test_allocgap2.jl"]
 AL = "src/pl-alloc.jl"
-T_OOC = T + ["test/test_alloc_gap.jl"]   # S07 (D-0238): the PL_malloc family of ALLOCGAP1 calls outOfCore too
+T_OOC = T + ["test/core_lang/test_alloc_gap.jl"]   # S07 (D-0238): the PL_malloc family of ALLOCGAP1 calls outOfCore too
 TARGETS = T_OOC   # the baseline must run every file a row names (mutate_ci refuses otherwise)
 MUTANTS = [
     dict(id='ALLOCGAP2-O1 outOfCore: the message prefix altered (aimed by the prefix rows)', file=AL,

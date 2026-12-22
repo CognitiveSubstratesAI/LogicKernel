@@ -3,7 +3,7 @@
 # At the pin the six allocators are `malloc` with `outOfCore()` on NULL (pl-alloc.h:42-49: no Boehm collector), `PL_realloc` is `realloc`
 # and `PL_free` is `free`; the kernel's `outOfCore` answer is `ErrorException` (DIVERGES, audit D-1160 (3)). The expected behaviour
 # of the C functions is libc's (malloc/realloc/free contract), so the rows are WHITE-BOX on the block the functions answer.
-# test/test_alloc_gap.jl — on every term type:
+# test/core_lang/test_alloc_gap.jl — on every term type:
 #   * each of the six allocators: a non-NULL block, writable and readable over its whole `size`, freed with `PL_free`;
 #   * an impossible size (`typemax(Int)`) throws `ErrorException` for each of the six and for `PL_realloc` (the `outOfCore` path), and the
 #     heap stays usable (a later `PL_malloc` answers a block; a block a failed `PL_realloc` was given is still intact);
@@ -19,8 +19,8 @@ using Test, LogicKernel
 const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
-include(joinpath(@__DIR__, "term_under_test.jl"))
-include(joinpath(@__DIR__, "core_lang", "rules_common.jl"))
+include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "rules_common.jl"))
 
 const _AG_ALLOCATORS = (
     :PL_malloc => LK.PL_malloc,

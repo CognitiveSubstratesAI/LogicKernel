@@ -2,7 +2,7 @@
 # `globalIndirectFromCode` of swipl-devel 18168e629eab).
 # tools/mutants/ALLOCGAP1.py — the mutation battery of ALLOCGAP1, run ONCE, in CI (.github/workflows/mutation.yml). The format is
 # tools/mutate_drive.py's: `id`, `file`, `old` (must occur EXACTLY once), `new`, optional `equivalent` and `targets`.
-# TARGETS (D-0238): test/test_alloc_gap.jl only. The code has NO caller in src/ at this base (the B_*/H_* labels of src/pl-wam.jl read `PCl[PCc[PC]]`
+# TARGETS (D-0238): test/core_lang/test_alloc_gap.jl only. The code has NO caller in src/ at this base (the B_*/H_* labels of src/pl-wam.jl read `PCl[PCc[PC]]`
 # themselves and no kernel function takes a C pointer), so no older test file reaches `globalIndirectFromCode`, the six allocators, `PL_realloc` or
 # `PL_free`; `_word_of!` and `_vword!`, which F3/F4 reach through it, are mutated only at their call site here, not in their own definitions.
 # Each `old` is a whole function of src/pl-alloc.jl, counted EXACTLY once (python3 -I, src.count(old) == 1) when the list was written; every row
@@ -11,7 +11,7 @@
 # 2^40), B* the NULL test flipped (the usable-block rows), C* a NULL block returned (the OOM rows), D* PL_realloc's three lines, E1 PL_free dropped
 # (EQUIVALENT: not observable), F* the position after the operand, the operand read, the word, the box of a small integer.
 # NOTHING WAS RUN when the list was written (edit-only step): the verdicts come from the battery.
-T = ["test/test_alloc_gap.jl"]
+T = ["test/core_lang/test_alloc_gap.jl"]
 AL = "src/pl-alloc.jl"
 TARGETS = T
 MUTANTS = [

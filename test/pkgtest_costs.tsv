@@ -404,7 +404,7 @@ foreign/test_query_out_of_memory.jl	98.4
 foreign/test_readme_example.jl	0.4
 foreign/test_typetests_swipl.jl	85.0
 rational/test_ieee754.jl	1.7
-test_alloc_gap.jl	2.0
+core_lang/test_alloc_gap.jl	2.0
 test_check_bounds.jl	0.1
 test_commit_msg_hook.jl	1.9
 test_fuzz_shapes.jl	2.4
