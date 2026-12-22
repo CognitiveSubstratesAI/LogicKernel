@@ -310,7 +310,7 @@ how many of the upstream file's functions are ported.
 | swipl-devel `src/pl-wrap.h` | code | `18168e629eab` | `src/pl-incl.jl` | 1 | 0 |
 | swipl-devel `src/pl-wrap.h` | code | `18168e629eab` | `src/pl-wrap.jl` | 1 | 1 |
 | swipl-devel `src/pl-write.c` | code | `18168e629eab` | `src/pl-write.jl` | 132 | 55 |
-| swipl-devel `src/pl-zip.c` | code | `18168e629eab` | `src/pl-zip.jl` | 67 | 45 |
+| swipl-devel `src/pl-zip.c` | code | `18168e629eab` | `src/pl-zip.jl` | 67 | 46 |
 | swipl-devel `src/pl-zip.h` | code | `18168e629eab` | `src/pl-zip.jl` | 10 | 1 |
 | swipl-devel `tests/core_lang/test_bips.pl` | code | `18168e629eab` | `test/core_lang/test_bips.jl` | 10 | 1 |
 | swipl-devel `tests/core_lang/test_exception.pl` | code | `18168e629eab` | `test/core_lang/test_exception.jl` | 4 | 0 |
@@ -488,7 +488,7 @@ checkout is pulled.
 | swipl-devel `src/pl-wrap.c` | `18168e629eab` | 17 | 21 | 17 | src/pl-wrap.jl |
 | swipl-devel `src/pl-wrap.h` | `18168e629eab` | 0 | 0 | 0 | src/pl-incl.jl, src/pl-wrap.jl |
 | swipl-devel `src/pl-write.c` | `18168e629eab` | 94 | 111 | 49 | src/pl-write.jl |
-| swipl-devel `src/pl-zip.c` | `18168e629eab` | 55 | 58 | 39 | src/pl-zip.jl |
+| swipl-devel `src/pl-zip.c` | `18168e629eab` | 56 | 58 | 40 | src/pl-zip.jl |
 | swipl-devel `src/pl-zip.h` | `18168e629eab` | 0 | 1 | 0 | src/pl-zip.jl |
 | swipl-devel `tests/core_lang/test_bips.pl` | `18168e629eab` | 0 | 7 | 0 | test/core_lang/test_bips.jl |
 | swipl-devel `tests/core_lang/test_exception.pl` | `18168e629eab` | 0 | 3 | 0 | test/core_lang/test_exception.jl |
@@ -505,7 +505,7 @@ checkout is pulled.
 | swipl-devel `tests/db/test_db.pl` | `18168e629eab` | 2 | 10 | 0 | test/db/test_db.jl |
 | swipl-devel `tests/db/test_jit.pl` | `18168e629eab` | 16 | 21 | 0 | test/db/test_jit.jl |
 | swipl-devel `tests/rational/test_ieee754.pl` | `18168e629eab` | 0 | 15 | 0 | test/rational/test_ieee754.jl |
-| **total** | | **4473** | **5694** | **2893** | |
+| **total** | | **4474** | **5694** | **2894** | |
 <!-- END GENERATED coverage -->
 
 ### Not ported: unreachable upstream
