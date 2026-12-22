@@ -255,14 +255,10 @@ end
 end
 
 # S13AA: a real zipper reaches the refusal of each predicate whose body is still without code: the culprit and the whole text (the kz rows of the .pl)
-@testset "ZIP1: a zipper handed to zip_clone, zipper_goto, zip_file_info_, zipper_open_current is refused" begin
-    @test _zp_names("kz") == ["kz$i" for i in (0, 4, 5, 6)]   # kz1 (zip_close_/2): rows kc0-kc9; kz2, kz3 (zip_lock/1, zip_unlock/1): rows kl0-kl8
+@testset "ZIP1: a zipper handed to zip_clone, zip_file_info_, zipper_open_current is refused" begin
+    @test _zp_names("kz") == ["kz$i" for i in (0, 5, 6)]   # kz1 (zip_close_/2): rows kc0-kc9; kz2, kz3 (zip_lock/1, zip_unlock/1): rows kl0-kl8; kz4 (zipper_goto/2): rows kg0-kg19
     texts = (
         ("kz0", "zip_clone", "unzClone of a zipper's reader (pl-zip.c:667)"),
-        (
-            "kz4", "zipper_goto",
-            "unzGoToFirstFile, unzGoToNextFile, unzLocateFile (pl-zip.c:989)"
-        ),
         (
             "kz5", "zip_file_info_",
             "unzGetCurrentFileInfo64 of a zipper (pl-zip.c:1158)"
@@ -371,6 +367,57 @@ end
     kl, ld = kernel_run(_TL, _ZP_PL, ["kl4"])         # an entry owns the zipper with no lock; the refused unlock leaves it so
     z = LK._query_gd(ld).zippers[1]
     @test z.lock_count == 0
+end
+
+# S13AO: zipper_goto/2 on a reader zipper over an input stream that holds an archive of three entries (pl-zip.c 972-1043): the rows kg0-kg19 of the .pl, every
+# expected value swipl 10.1.20's own (queried). The archive is written by the kernel's own entry streams (UNVERIFIED by a run: if the testset fails, read
+# kg1 first: it needs the reader over an input stream to find three entries)
+@testset "ZIP1: zipper_goto/2 walks the entries of a reader zipper (kernel-only rows kg)" begin
+    names = _zp_names("kg")
+    @test names == ["kg$i" for i in 0:19]
+    kl, ld = kernel_run(_TL, _ZP_PL, names)
+    r(xs...) = _c("r", (_a(x) for x in xs)...)
+    err(e...) = _c("err", e...)
+    @test kl == [
+        "ok",
+        _row("kg0", _a("failed")),
+        _row("kg1", r("yes", "yes", "yes", "no")),
+        _row("kg2", r("no", "yes")),
+        _row("kg3", err(_c("domain_error", _a("zipper_goto"), _a("bar")))),
+        _row("kg4", _a("true")),
+        _row("kg5", _a("true")),
+        _row("kg6", _a("failed")),
+        _row("kg7", err(_c("type_error", _a("string"), _c("f", _a("x"))))),
+        _row("kg8", err(_a("instantiation_error"))),
+        _row("kg9", err(_c("type_error", _a("zipper_goto"), _c("f", _a("x"))))),
+        _row("kg10", err(_c("type_error", _a("zipper_goto"), "i1"))),
+        _row("kg11", err(_a("instantiation_error"))),
+        _row("kg12", err(_c("existence_error", _a("zip_entry"), "i0"))),
+        _row("kg13", err(_c("type_error", _a("integer"), _a("foo")))),
+        _row("kg14", err(_a("instantiation_error"))),
+        _row("kg15", r("yes", "yes", "yes")),
+        _row("kg16", _a("yes")),
+        _row("kg17", _a("failed")),
+        _row("kg18", _a("true")),
+        _row("kg19", _c("ex", _a("zip_entry"), "i0"))
+    ]
+end
+
+# S13AO: what zipper_goto/2 leaves in the zipper (the reader is the second zipper of a row: the first is the writer that made the archive): ZIP_SCAN after a
+# found entry, a domain error and a refused name (the acquire ran, nothing released it); ZIP_IDLE after the end of the list, an unknown name, a refused
+# offset and the type error of a term that is no `first`/`next`/`file`/`offset`
+@testset "ZIP1: zipper_goto/2 leaves the zipper in ZIP_SCAN, or releases it" begin
+    for (row, state) in (
+        ("kg4", LK.ZIP_SCAN), ("kg3", LK.ZIP_SCAN), ("kg7", LK.ZIP_SCAN),
+        ("kg1", LK.ZIP_IDLE), ("kg6", LK.ZIP_IDLE), ("kg12", LK.ZIP_IDLE),
+        ("kg9", LK.ZIP_IDLE), ("kg10", LK.ZIP_IDLE), ("kg19", LK.ZIP_IDLE)
+    )
+        kl, ld = kernel_run(_TL, _ZP_PL, [row])
+        zs = LK._query_gd(ld).zippers
+        @test length(zs) == 2
+        @test zs[2].reader !== nothing
+        @test (row, zs[2].state) == (row, state)
+    end
 end
 
 # S13AM: zipper_open_new_file_in_zip/4 is the body of pl-zip.c 889-945 (the rows ke0-ke25 of the .pl; every expected value but ke24's is swipl 10.1.20's own,

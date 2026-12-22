@@ -121,7 +121,7 @@ kw2(R) :- current_output(S), zip_open_stream(S, Z, [close_parent(true)]), ( blob
 kz0(R) :- current_output(S), zip_open_stream(S, Z, []), zip_clone(Z, _), R = x.
 % (kz1, zip_close_/2 on a real zipper, is gone: the body of pl-zip.c is written, its rows are kc0-kc9 below, S13AL)
 % (kz2 and kz3, zip_lock/1 and zip_unlock/1 on a real zipper, are gone: the bodies of pl-zip.c are written, their rows are kl0-kl8 below, S13AO)
-kz4(R) :- current_output(S), zip_open_stream(S, Z, []), zipper_goto(Z, first), R = x.
+% (kz4, zipper_goto/2 on a real zipper, is gone: the body of pl-zip.c is written, its rows are kg0-kg19 below, S13AO)
 kz5(R) :- current_output(S), zip_open_stream(S, Z, []), zip_file_info_(Z, _, _), R = x.
 kz6(R) :- current_output(S), zip_open_stream(S, Z, []), zipper_open_current(Z, _, []), R = x.
 % kernel-only (S13AM): zipper_open_new_file_in_zip/4 (pl-zip.c 889-945 at the pin, the body is written; kr3-kr6 of S13AA, the refusal rows, are replaced by ke0-ke7).
@@ -238,3 +238,46 @@ kl6(R) :- open_null_stream(S), zip_open_stream(S, Z, []), zip_lock(Z), zip_close
 kl7(R) :- open_null_stream(S), zip_open_stream(S, Z, []), zip_lock(Z), zip_lock(Z), zip_unlock(Z), R = held, close(S).
 kl8(R) :- open_null_stream(S), zip_open_stream(S, Z, []), zipper_open_new_file_in_zip(Z, 'a.txt', E, []), zip_lock(Z),
     err(zip_close_(Z, c), R0), close(E), close(S), R = R0.
+% kernel-only (S13AO): zipper_goto/2 (pl-zip.c 972-1043 at the pin) on a READER zipper over an input stream that holds an archive of three entries, a.txt
+% (stored, 2 bytes), b.txt and c.txt (deflated, 1 byte each), written by the entry streams above. Every expected value is swipl 10.1.20's own (queried).
+% The order of the C: get_zipper, then `Not open for reading` (a warning and a failure) for a zipper with no reader, then the state (ZIP_SCAN), then the
+% atom (first, next, else domain_error(zipper_goto, A2)), file(Name) (the name as a string, unzLocateFile, an unknown name fails and RELEASES the zipper),
+% offset(Pos) (unzSetOffset64; a refused offset releases the zipper and is existence_error(zip_entry, Pos)), else type_error(zipper_goto, A2).
+mkzip(F) :- tmp_file(zip, F), open(F, write, S, [type(binary)]), zip_open_stream(S, Z, [close_parent(true)]),
+    zipper_open_new_file_in_zip(Z, 'a.txt', E1, [method(store)]), put_byte(E1, 65), put_byte(E1, 66), close(E1),
+    zipper_open_new_file_in_zip(Z, 'b.txt', E2, []), put_byte(E2, 66), close(E2),
+    zipper_open_new_file_in_zip(Z, 'c.txt', E3, []), put_byte(E3, 67), close(E3),
+    zip_close_(Z, c).
+rzip(F, In, Z) :- mkzip(F), open(F, read, In, [type(binary)]), zip_open_stream(In, Z, []).
+% the offset of the central directory, read from the end record (the last 22 bytes of an archive with no comment)
+cdir(F, O) :- open(F, read, In, [type(binary)]), read_stream_to_codes(In, L), close(In), length(L, N), P is N - 22 + 16, u32(L, P, O).
+kg0(R) :- open_null_stream(S), zip_open_stream(S, Z, []), err(zipper_goto(Z, first), R0), close(S), R = R0.
+kg1(R) :- rzip(F, In, Z), ( zipper_goto(Z, first) -> A = yes ; A = no ), ( zipper_goto(Z, next) -> B = yes ; B = no ),
+    ( zipper_goto(Z, next) -> C = yes ; C = no ), ( zipper_goto(Z, next) -> D = yes ; D = no ), close(In), delete_file(F), R = r(A, B, C, D).
+% past the end the zipper is released: a further `next` has no current file and fails; `first` starts again
+kg2(R) :- rzip(F, In, Z), zipper_goto(Z, first), zipper_goto(Z, next), zipper_goto(Z, next), \+ zipper_goto(Z, next),
+    ( zipper_goto(Z, next) -> A = yes ; A = no ), ( zipper_goto(Z, first) -> B = yes ; B = no ), close(In), delete_file(F), R = r(A, B).
+kg3(R) :- rzip(F, In, Z), err(zipper_goto(Z, bar), R0), close(In), delete_file(F), R = R0.
+kg4(R) :- rzip(F, In, Z), err(zipper_goto(Z, file('b.txt')), R0), close(In), delete_file(F), R = R0.
+kg5(R) :- rzip(F, In, Z), err(zipper_goto(Z, file("c.txt")), R0), close(In), delete_file(F), R = R0.
+kg6(R) :- rzip(F, In, Z), err(zipper_goto(Z, file('nosuch.txt')), R0), close(In), delete_file(F), R = R0.
+kg7(R) :- rzip(F, In, Z), err(zipper_goto(Z, file(f(x))), R0), close(In), delete_file(F), R = R0.
+kg8(R) :- rzip(F, In, Z), err(zipper_goto(Z, file(_)), R0), close(In), delete_file(F), R = R0.
+kg9(R) :- rzip(F, In, Z), err(zipper_goto(Z, f(x)), R0), close(In), delete_file(F), R = R0.
+kg10(R) :- rzip(F, In, Z), err(zipper_goto(Z, 1), R0), close(In), delete_file(F), R = R0.
+kg11(R) :- rzip(F, In, Z), err(zipper_goto(Z, _), R0), close(In), delete_file(F), R = R0.
+kg12(R) :- rzip(F, In, Z), err(zipper_goto(Z, offset(0)), R0), close(In), delete_file(F), R = R0.
+kg13(R) :- rzip(F, In, Z), err(zipper_goto(Z, offset(foo)), R0), close(In), delete_file(F), R = R0.
+kg14(R) :- rzip(F, In, Z), err(zipper_goto(Z, offset(_)), R0), close(In), delete_file(F), R = R0.
+% a good offset: the central directory's first entry, the second (51 = 46 + the 5 bytes of the name), then `next` once (the third entry). A `next` after
+% an offset(Pos) on the LAST entry is not a row: swipl 10.1.20 ends the process there (its unzSetOffset64 sets num_file to the entry count), the kernel's
+% answer is an `error` (the assert(0) of the C), so neither is pinned.
+kg15(R) :- rzip(F, In, Z), cdir(F, O), O2 is O + 51, ( zipper_goto(Z, offset(O)) -> A = yes ; A = no ), ( zipper_goto(Z, offset(O2)) -> B = yes ; B = no ),
+    ( zipper_goto(Z, next) -> C = yes ; C = no ), close(In), delete_file(F), R = r(A, B, C).
+% a refused name: the type error is raised AFTER the zipper moved to ZIP_SCAN; the call that follows is a SCAN to SCAN move
+kg16(R) :- rzip(F, In, Z), catch(zipper_goto(Z, file(f(x))), error(_, _), true), ( zipper_goto(Z, first) -> A = yes ; A = no ), close(In), delete_file(F), R = A.
+% the state: a closed zipper has no reader (close_zipper dropped it): the warning and a failure
+kg17(R) :- rzip(F, In, Z), zip_close_(Z, c), err(zipper_goto(Z, first), R0), close(In), delete_file(F), R = R0.
+% an unknown file releases the zipper (zrelease: state ZIP_IDLE), a found one leaves it in ZIP_SCAN; a refused offset releases it too
+kg18(R) :- rzip(F, In, Z), \+ zipper_goto(Z, file('nosuch.txt')), err(zipper_goto(Z, first), R0), close(In), delete_file(F), R = R0.
+kg19(R) :- rzip(F, In, Z), catch(zipper_goto(Z, offset(0)), error(existence_error(T, V), _), R0 = ex(T, V)), close(In), delete_file(F), R = R0.

@@ -25,6 +25,7 @@
 # (S13 pick: `zown`, `zdisown`, `zlock`, `zunlock`, `valid_transitions`, `zacquire`, `zrelease`, `close_zipper`, `release_zipper`, `zget_time` and
 # `zip_close_archive` are written below, over the zipper of 12 fields; `Sread_zip_entry`, `Swrite_zip_entry`, `Sclose_zip_entry` and `Scontrol_zip_entry` are the methods of `ZipEntry <: AbstractSfilter`, S13-ZIP2, over the stream layer of S05.)
 # S13AO: `zip_lock/1` and `zip_unlock/1` are the bodies of pl-zip.c 706-726 (`get_zipper`, then `zlock` or `zunlock`).
+# S13AO: `zipper_goto/2` is the body of pl-zip.c 972-1043 (`first`, `next`, `file(Name)`, `offset(Pos)` over `unzGoToFirstFile`, `unzGoToNextFile`, `unzLocateFile`, `unzSetOffset64`).
 # S13AM: `zipper_open_new_file_in_zip/4` is the body of pl-zip.c 889-945 (options, level and method checks, `zacquire`, `zipOpenNewFileInZip4_64`, the `ZipEntry` stream).
 # S13AL: `zip_close_/2` is the body of pl-zip.c (the comment checked, `zacquire(z, ZIP_CLOSE)`, `close_zipper`); its two minizip calls (`zipClose`, `unzClose`) are written.
 # Left out as unreachable without a zipper (pl-zip.c line numbers at the pin): the locking and state machine
@@ -783,20 +784,67 @@ function pl_zipper_open_new_file_in_zip4_va(
 end
 
 # PORT: pl-zip.c zipper_goto as pl_zipper_goto2_va
-# (PRED_IMPL("zipper_goto", 2, zipper_goto, 0))
+# (PRED_IMPL("zipper_goto", 2, zipper_goto, 0), pl-zip.c 972-1043 at the pin)
+# DIVERGES: 23 (the lock); the `assert(0)` of an unexpected minizip result is an `error` after the `Sdprintf` line (`print(stderr, ...)`, 32); a name is
+# read as bytes and cut at its first NUL (`_zip_cstr`, as `char *`); `UNZ_OK` and `UNZ_END_OF_LIST_OF_FILE` are the only results of `unzLocateFile` the C
+# lets pass, a name of 256 bytes or more gives `UNZ_PARAMERROR` and so the `assert(0)`; the offset is `PL_get_int64_ex` reinterpreted as `ZPOS64_T`.
 "`zipper_goto(+Zipper, +File)`: make `first`, `next`, `file(Name)` or `offset(Pos)` the current entry (pl-zip.c)."
 function pl_zipper_goto2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    z = get_zipper(ld, PL__t0)
-    z === nothing && return FFALSE
-    throw(
-        NotPortedError{T}(
-            mk_sym(T, :zipper_goto),
-            "unzGoToFirstFile, unzGoToNextFile, unzLocateFile (pl-zip.c:989)",
-            "ZIP1"
-        )
-    )
+    A1 = PL__t0
+    A2 = PL__t0 + 1
+    z = get_zipper(ld, A1)
+    z === nothing && return FFALSE                      # if ( get_zipper(A1, &z) )
+    if z.reader === nothing                             #   if ( !z->reader )
+        PL_warningX(_query_gd(ld), ld, "Not open for reading")  # return PL_warning("Not open for reading")
+        return FFALSE
+    end
+    ok, _ = zacquire(ld, z, ZIP_SCAN, "goto")           #   if ( !zacquire(z, ZIP_SCAN, NULL, "goto") ) return false
+    ok || return FFALSE
+    a = PL_get_atom(ld, A2)
+    if a !== nothing                                    #   if ( PL_get_atom(A2, &a) )
+        if _sym_is(a, :first)
+            rc = unzGoToFirstFile(z.reader)
+        elseif _sym_is(a, :next)
+            rc = unzGoToNextFile(z.reader)
+        else
+            return PL_domain_error(ld, "zipper_goto", A2) ? FTRUE : FFALSE
+        end
+        rc == UNZ_OK && return FTRUE
+        if rc == UNZ_END_OF_LIST_OF_FILE
+            zrelease(z)
+            return FFALSE
+        end
+        print(stderr, "zipper_goto/2: rc=", rc, " (", _sym_is(a, :first) ? "first" : "next", ")\n")
+        error("zipper_goto/2: unexpected minizip result")    # assert(0)
+    elseif PL_is_functor(ld, A2, mk_sym(T, :file), 1)   #   else if ( PL_is_functor(A2, FUNCTOR_file1) )
+        arg = PL_new_term_ref(ld)
+        _PL_get_arg(ld, 1, A2, arg) || return FFALSE
+        fname = PL_cvt_i_string(ld, arg)                # PL_get_chars(arg, &fname, CVT_ATOM|CVT_STRING|CVT_EXCEPTION|REP_UTF8)
+        fname === nothing && return FFALSE
+        name = _zip_cstr(fname)
+        rc = unzLocateFile(z.reader, name, 1)           # unzLocateFile(z->reader, fname, true)
+        rc == UNZ_OK && return FTRUE
+        if rc == UNZ_END_OF_LIST_OF_FILE
+            zrelease(z)
+            return FFALSE
+        end
+        print(stderr, "zipper_goto/2: rc=", rc, " file(", String(copy(name)), ")\n")
+        error("zipper_goto/2: unexpected minizip result")    # assert(0)
+    elseif PL_is_functor(ld, A2, mk_sym(T, :offset), 1) #   else if ( PL_is_functor(A2, FUNCTOR_offset1) )
+        arg = PL_new_term_ref(ld)
+        _PL_get_arg(ld, 1, A2, arg) || return FFALSE
+        offset = PL_get_int64_ex(ld, arg)
+        offset === nothing && return FFALSE
+        if unzSetOffset64(z.reader, reinterpret(UInt64, Int64(offset))) == UNZ_OK
+            return FTRUE
+        end
+        zrelease(z)                                     # default: zrelease(z); return PL_existence_error("zip_entry", arg)
+        return PL_existence_error(ld, "zip_entry", arg) ? FTRUE : FFALSE
+    end
+    zrelease(z)                                         #   else { zrelease(z); return PL_type_error("zipper_goto", A2) }
+    return PL_type_error(ld, "zipper_goto", A2) ? FTRUE : FFALSE
 end
 
 # PORT: pl-zip.c zipopen3_options
