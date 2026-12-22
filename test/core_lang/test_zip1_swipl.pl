@@ -209,16 +209,18 @@ kc5(R) :- open_null_stream(S), zip_open_stream(S, Z, []), zip_close_(Z, c),
 kc6(R) :- open_null_stream(S), zip_open_stream(S, Z, []),
     catch(zip_close_(Z, f(x)), error(type_error(_, _), _), true), zip_close_(Z, c), close(S), R = closed.
 % close_parent(true): the close closes the stream; the default and close_parent(false) leave it open.
-% KNOWN DIFFERENCE (kc7): swipl 10.1.20 answers `closed` (is_stream/1 fails on the closed stream). The kernel answers ex(stream): close_zipper
-% closes the parent with the raw Sclose, and the kernel's closers (pl-file.jl) clear the stream's registration only AFTER Sclose, so is_stream/1
-% raises existence_error(stream, _). The row reports the error as ex(Type) so the answer is pinned; the fix is the close hook of pl-file.c in
-% the raw Sclose (checklist item in evidence/S13AL/handoff.md).
+% kc7 (S13AY): swipl 10.1.20 answers `closed` (is_stream/1 fails on the closed stream). close_zipper closes the parent with the raw Sclose, which
+% runs the close hook of pl-file.c (freeStream) that deletes the stream's registration; the kernel registers that hook in initIO (S13AY, audit D-1612).
+% Before it the kernel raised existence_error(stream, _) here, and the row reported it as ex(Type).
 kc7(R) :- open_null_stream(S), zip_open_stream(S, Z, [close_parent(true)]), zip_close_(Z, c),
     catch(( is_stream(S) -> R = open ; R = closed ), error(existence_error(Ty, _), _), R = ex(Ty)).
 kc8(R) :- open_null_stream(S), zip_open_stream(S, Z, [close_parent(false)]), zip_close_(Z, c),
     ( is_stream(S) -> R = open ; R = closed ), ( is_stream(S) -> close(S) ; true ).
 % minizip's end record of an archive without entries: 22 bytes reach the stream (zipClose of close_zipper)
 kc9(R) :- open_null_stream(S), zip_open_stream(S, Z, []), zip_close_(Z, c), byte_count(S, B), close(S), R = B.
+% kc10 (S13AY, the guard of kc7, both sides): the parent IS a stream before zip_close_/2 and is none after it; swipl 10.1.20 answers r(open, closed)
+kc10(R) :- open_null_stream(S), zip_open_stream(S, Z, [close_parent(true)]), ( is_stream(S) -> B = open ; B = closed ),
+    zip_close_(Z, c), ( is_stream(S) -> A = open ; A = closed ), R = r(B, A).
 % kernel-only (S13AO): zip_lock/1 and zip_unlock/1 on a REAL zipper (pl-zip.c 706-726 at the pin: zlock counts the locks of the calling thread, zunlock
 % releases one and raises permission_error(unlock, zipper, Z) when the caller holds none). EVERY expected value is swipl 10.1.20's own (queried: the rows'
 % bodies, one by one). zacquire takes the ownership without a lock (an open entry owns the zipper with lock_count 0), so an unlock while an entry is open

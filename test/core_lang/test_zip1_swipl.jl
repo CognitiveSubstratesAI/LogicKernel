@@ -459,10 +459,10 @@ end
     LK.PL_close_foreign_frame(ld, fid)
 end
 
-# S13AL: zip_close_/2 on a real zipper (pl-zip.c 676-698): the comment check, the ZIP_CLOSE acquire, close_zipper (the rows kc0-kc9 of the .pl)
+# S13AL: zip_close_/2 on a real zipper (pl-zip.c 676-698): the comment check, the ZIP_CLOSE acquire, close_zipper (the rows kc0-kc10 of the .pl)
 @testset "ZIP1: zip_close_/2 closes a zipper (kernel-only rows kc)" begin
     names = _zp_names("kc")
-    @test names == ["kc$i" for i in 0:9]
+    @test names == ["kc$i" for i in 0:10]
     kl, ld = kernel_run(_TL, _ZP_PL, names)
     te(t, v) = _c("te", _a(t), v)
     @test kl == [
@@ -474,10 +474,36 @@ end
         _row("kc4", te("string", "i42")),
         _row("kc5", _c("pe", _a("close"), _a("zipper"))),
         _row("kc6", _a("closed")),
-        _row("kc7", _c("ex", _a("stream"))),    # KNOWN DIFFERENCE: swipl answers closed (see the .pl)
+        _row("kc7", _a("closed")),              # S13AY: the close hook of pl-file.c ran in Sclose (swipl 10.1.20: closed)
         _row("kc8", _a("open")),
-        _row("kc9", "i22")
+        _row("kc9", "i22"),
+        _row("kc10", _c("r", _a("open"), _a("closed")))     # swipl 10.1.20: r(open, closed), both sides
     ]
+end
+
+# S13AY (audit D-1612 option A): the close hook of pl-file.c. A stream the engine registered (`getStreamContext(ld, s)`) holds the engine;
+# `Sclose` runs `freeStream` through the hook registered by initIO, which forgets the stream and the engine; a stream registered by the
+# database alone (`ld === nothing`) has nothing to run: its entry stays (the C with a NULL hook target).
+@testset "ZIP1: the close hook (initIO) runs freeStream in a raw Sclose, once per process" begin
+    gd = LK.PL_global_data{_TL}()
+    ld = LK.PL_local_data{_TL}(gd)
+    ld2 = LK.PL_local_data{_TL}(LK.PL_global_data{_TL}())             # a second initIO: still one hook
+    @test count(h -> h === LK._freeStream_hook, LK.close_hooks) == 1
+    mk() = LK.Snew(nothing, LK.SIO_NBUF | LK.SIO_OUTPUT | LK.SIO_TEXT, LK.Snullfunctions)
+    s = mk()
+    @test s.ld === nothing && s.context == 0
+    ctx = LK.getStreamContext(ld, s)
+    @test ctx != 0 && s.ld === ld && gd.stream_table[ctx] === s
+    @test LK.getStreamContext(ld2, s) == ctx && s.ld === ld          # registered once: the first engine stays
+    @test LK.Sclose(s) == 0
+    @test gd.stream_table[ctx] === nothing && s.ld === nothing       # the hook forgot it, inside Sclose
+    t = mk()                                                         # the database alone: no engine, no hook target
+    ctx2 = LK.getStreamContext(gd, t)
+    @test ctx2 != 0 && t.ld === nothing
+    @test LK.Sclose(t) == 0
+    @test gd.stream_table[ctx2] === t
+    u = mk()                                                         # a stream no engine knows
+    @test LK.Sclose(u) == 0 && u.ld === nothing && u.context == 0
 end
 
 # S13AL: a zipper whose entry is open (ZIP_READ_ENTRY) is closed LATER (the delay of pl-zip.c 690-692: `Sclose_zip_entry` closes it); an idle one is
