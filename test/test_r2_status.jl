@@ -113,7 +113,7 @@ end
         rels = [f.rel for f in files]
         @test rels[1:2] == ["boot/init.pl", "boot/load.pl"]
         @test rels[3:6] == ["boot/a.pl", "boot/b.pl", "boot/t.pl", "boot/c.pl"]
-        @test [f.loaded for f in files[3:6]] == [true, true, false, true]      # threads is false in the kernel
+        @test [f.loaded for f in files[3:6]] == [true, true, true, true]       # threads is true in the kernel
         @test files[5].cond == "current_prolog_flag(threads,true)"
         libs = [f.rel for f in files if f.kind == "library"]
         @test "library/debug.pl" in libs && "library/lists.pl" in libs &&
@@ -123,8 +123,8 @@ end
             ":- use_module(library(dcg/high_order)).\n:- autoload(library(lists), [append/3]).\nx :- y.\n"
         ) ==
             ["dcg/high_order", "lists"]
-        @test r2_eval_cond("current_prolog_flag(threads, true)") === false
-        @test r2_eval_cond("current_prolog_flag(threads, false)") === true
+        @test r2_eval_cond("current_prolog_flag(threads, true)") === true
+        @test r2_eval_cond("current_prolog_flag(threads, false)") === false
         @test r2_eval_cond("current_prolog_flag(windows, true)") === nothing
     end
 end
@@ -167,7 +167,7 @@ end
         scan = r2_boot_scan(base, files)
         @test !isempty(scan.refs) && !isempty(scan.defined)                                # both sides non-empty
         @test "my_helper/1" in scan.defined && !("t_pred/0" in keys(scan.refs))
-        @test !haskey(scan.refs, "thread_create/3")                                        # threads.pl is skipped
+        @test haskey(scan.refs, "thread_create/2")                                         # t.pl is consulted (threads)
         rows = r2_pred_rows(scan.refs, up, reg, scan.defined)
         st = Dict(r.label => r.status for r in rows)
         @test st["exists_file/1"] == "done"
@@ -182,7 +182,7 @@ end
         ft = r2_file_table(files, rows)
         a = ft[findfirst(t -> t.rel == "boot/a.pl", ft)]
         @test a.done == 0 && a.nmissing == 2 && a.platform == 1                            # thread_self, time_file / win_only
-        @test ft[findfirst(t -> t.rel == "boot/t.pl", ft)].loaded == false
+        @test ft[findfirst(t -> t.rel == "boot/t.pl", ft)].loaded == true
 
         # MUTATION: registering time_file/2 moves exactly that row from missing to done
         rows2 = r2_pred_rows(scan.refs, up, union(reg, Set(["time_file/2"])), scan.defined)
@@ -313,7 +313,7 @@ end
             "library/debug.pl"
         ]
     )
-    @test files[findfirst(f -> f.rel == "boot/threads.pl", files)].loaded == false
+    @test files[findfirst(f -> f.rel == "boot/threads.pl", files)].loaded == true
     @test all(f -> f.exists, filter(f -> f.kind == "boot", files))
     scan = r2_boot_scan(root, files)
     reg = r2_registered(values(r2_kernel_texts(root)))
@@ -648,9 +648,12 @@ end
     # 17 -> 14: MEASURED on the merged tree (38 refused and 19 missing, 43 NO OWNER): three TH1 refusals went with their code.
     # 14 -> 13 (S13PROFV, 2026-12-22): DERIVED, not measured: `_prof_refuse` (src/pl-prof.jl) went with its last caller, and its owner
     # line of docs/r2_owners.tsv with it.
+    # 13 -> 11 (S13SUSPB, 2026-12-22): DERIVED, not measured: S13REFV removed two of LB3's three state-file refusals (loading and
+    # saving a VM instruction by name); left: 4 atom-registration rows and the coverage row (REFUSED), one each of LB3, CONT1, TAB1,
+    # TB5-TB9, WR2 and WRAP1.
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
-        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 13
+        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 11
 end
 
 @testset "r2_status: the rendering (counts, per-file table, by-owner list, chart) from hand-built rows" begin

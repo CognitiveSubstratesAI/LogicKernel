@@ -1771,3 +1771,52 @@ end
     @test startswith(out, "\nERROR: system error: during boot\n") &&
         gd4.halt_exited == [134]
 end
+
+# `--no-threads` through PL_initialise (pl-init.c:1167-1168, :1609; pl-prologflag.c:2616-2623; thread_create's refusal, pl-thread.c).
+# swipl 10.1.20 answers these three rows `yes`, `yes`, `yes` with `--no-threads` and `no`, `no`, `yes` with `--threads`.
+const _LB7_NT_PROG = """
+t_nt1(R) :- ( current_prolog_flag(threads, false), current_prolog_flag(gc_thread, false) -> R = yes ; R = no ).
+t_nt2(R) :- ( catch(thread_create(true, _, []), error(permission_error(create, thread, Cu), context(system:thread_create/3, M)), true), Cu == true, M == 'threading disabled' -> R = yes ; R = no ).
+t_nt3(R) :- set_prolog_flag(gc_thread, true), ( current_prolog_flag(gc_thread, true) -> A = yes ; A = no ), set_prolog_flag(gc_thread, false), R = A.
+"""
+
+@testset "--no-threads: the flags, the mask bit and thread_create (pl-init.c:1609)" begin
+    mktempdir() do dir
+        f = joinpath(dir, "prog_nt.pl")
+        write(f, _LB7_NT_PROG)
+        want(name, ans) =
+            "$name " *
+            _lb7_enc(
+                mk_expr(_LB7, _LB7[lk_sym(_LB7, Symbol(name)), lk_sym(_LB7, Symbol(ans))])
+            )
+        for (opt, answers, on) in (
+            ("--no-threads", ("yes", "yes", "yes"), false),
+            ("--threads", ("no", "no", "yes"), true)
+        )
+            gd = LK.PL_global_data{_LB7}()
+            gd.halt_exit = false
+            ld = LK.PL_local_data{_LB7}(gd)
+            for sno in (LK.SNO_USER_INPUT, LK.SNO_USER_OUTPUT, LK.SNO_USER_ERROR)
+                LK.set_standard_stream!(ld, sno, IOBuffer())
+            end
+            @test LK.PL_initialise!(
+                gd, ld, String["swipl", "-f", "none", "-F", "none", opt, "-t", "halt"]
+            )
+            @test gd.thread_enabled == on
+            @test LK.truePrologFlag(ld, LK.PLFLAG_GCTHREAD) == on
+            st, _ = LK.load_file!(gd, ld, f)
+            @test st === :ok
+            for (name, ans) in zip(("t_nt1", "t_nt2", "t_nt3"), answers)
+                @test _lb7_query(_LB7, gd, ld, name) == want(name, ans)
+            end
+        end
+        swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
+        if swipl !== nothing
+            goal = "consult('$f'), t_nt1(A), t_nt2(B), t_nt3(C), writeq(A-B-C), halt"
+            for (opt, line) in (("--no-threads", "yes-yes-yes"), ("--threads", "no-no-yes"))
+                cmd = `$swipl $opt -q -f none -F none -g $goal -t "halt(1)"`
+                @test readchomp(pipeline(cmd; stdin=devnull)) == line
+            end
+        end
+    end
+end

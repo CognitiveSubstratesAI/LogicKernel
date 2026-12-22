@@ -23,7 +23,8 @@
 #
 # DIVERGES (file-wide):
 #   1. KEYS AND OBJECTS: see src/pl-incl.jl (the serial and offset key, the object vector the table's values index).
-#      A pc offset outside 0..2^32-2 has no key: it is a `NotPortedError` (a real clause's code is far smaller).
+#      An offset is read back as upstream's address arithmetic gives it (`_cov_pc_offset`, wrapping at 2^61); the
+#      offset that reaches upstream's clause record (-8) is a call site of its own here.
 #   2. MEMORY: no `malloc`/`PL_free`, no atom reference counts (`PL_unregister_atom`: no atom GC, src/pl-dbref.jl),
 #      no atomic increments (one engine: a plain `+=`; `COMPARE_AND_SWAP_PTR` is a plain store).
 #   3. THREADS: `share_coverage_data` keeps the reference count; no thread copies it (src/pl-thread.jl has no thread start).
@@ -41,7 +42,9 @@ free_cov_symbol(name::UInt64, value::UInt64)::Nothing = nothing
 "A new, empty coverage record: a table of 1024 buckets, one reference, tracking child threads (pl-coverage.c)."
 function newCoverageData(::Type{T})::coverage{T} where {T}
     t = newHTable(1024, nothing, free_cov_symbol)        # t->free_symbol = free_cov_symbol
-    return coverage{T}(t, cov_obj{T}[], 1, COV_TRACK_THREADS)
+    return coverage{T}(
+        t, Dict{Tuple{Int, Int}, UInt64}(), cov_obj{T}[], 1, COV_TRACK_THREADS
+    )
 end
 
 # PORT: pl-coverage.c share_coverage_data
@@ -69,6 +72,30 @@ end
 "The table key of the clause with number `serial`, or of its call site at `offset` (src/pl-incl.jl, the key's layout)."
 _cov_key(serial::Int, offset::Int)::UInt64 = (UInt64(serial) << 32) | UInt64(offset)
 
+# ORIGINAL: upstream's site is the address `cl->codes+pc_offset` (`sizeof(code)` is 8): the pointer arithmetic wraps, and
+# the offset read back is `pc - cl->codes`, so offsets that differ by 2^61 are one site.
+"The offset upstream reads back for the call site `offset` (pl-coverage.c: `(cl->codes+offset) - cl->codes`)."
+_cov_pc_offset(offset::Int)::Int = (offset << 3) >> 3
+
+# ORIGINAL: whether a call-site offset fits the low half of a key (`COV_KEY_CLAUSE` is the clause site's).
+"Whether `_cov_key` holds the call-site offset `offset`."
+_cov_near(offset::Int)::Bool = 0 <= offset < COV_KEY_CLAUSE
+
+# ORIGINAL: the key to look a call site up with; 2^63 alone is never stored, so an unnumbered site is not found.
+"The table key of the call site `offset` of the clause `serial`, for a lookup (nothing is numbered)."
+function _cov_site_key(cov::coverage, serial::Int, offset::Int)::UInt64
+    _cov_near(offset) && return _cov_key(serial, offset)
+    return get(cov.far_keys, (serial, offset), UInt64(1) << 63)
+end
+
+# ORIGINAL: the key to add a call site under; an offset outside the low half is numbered in `cov.far_keys`.
+"The table key of the call site `offset` of the clause `serial`, numbered if it has none."
+function _cov_new_site_key(cov::coverage, serial::Int, offset::Int)::UInt64
+    _cov_near(offset) && return _cov_key(serial, offset)
+    n = length(cov.far_keys) + 1
+    return get!(cov.far_keys, (serial, offset), (UInt64(1) << 63) | UInt64(n))
+end
+
 # PORT: pl-coverage.c pc_call_site
 # DIVERGES: file-wide 1 and 2; the pc is an `offset` into `cl`'s code, the database `gd` an argument. Another engine
 # that adds the same key first (`obj2 != obj`) cannot exist here: the branch is kept, the object is dropped.
@@ -77,20 +104,12 @@ function pc_call_site(
     gd::PL_global_data{T}, cov::coverage{T}, cl::Clause{T}, offset::Int
 )::cov_obj{T} where {T}
     cref = lookup_clref(gd, cl)                         # lookup_clref(cl): the clause gets its number here
-    if offset < 0 || offset >= COV_KEY_CLAUSE
-        throw(
-            NotPortedError{T}(
-                cref,
-                "a coverage call site at pc offset $offset (outside 0..2^32-2)",
-                "COV1"
-            )
-        )
-    end
     serial = gd.clause_serials[cl]
-    key = _cov_key(serial, offset)
+    pc = _cov_pc_offset(offset)
+    key = _cov_new_site_key(cov, serial, pc)
     v = lookupHTable(cov.table, key)                    # lookupHTablePP(cov->table, pc)
     if v == NULL_VALUE
-        push!(cov.objs, cov_obj{T}(COV_PC, cref, serial, offset, 0, 0))
+        push!(cov.objs, cov_obj{T}(COV_PC, cref, serial, pc, 0, 0))
         mine = UInt64(length(cov.objs))
         v2 = addHTable(cov.table, key, mine)            # cov_obj *obj2 = addHTablePP(cov->table, pc, obj)
         if v2 != mine
@@ -374,8 +393,10 @@ function pl_cov_data3_va(
             end
 
             if cl !== nothing && pc_offset != -1
-                (pc_offset < 0 || pc_offset >= COV_KEY_CLAUSE) && return FFALSE   # no such key (file-wide 1)
-                v = lookupHTable(cov.table, _cov_key(gd.clause_serials[cl], pc_offset))
+                pc_site = _cov_pc_offset(pc_offset)    # Code pc = cl->codes+pc_offset
+                v = lookupHTable(
+                    cov.table, _cov_site_key(cov, gd.clause_serials[cl], pc_site)
+                )
                 v == NULL_VALUE && return FFALSE
                 obj = cov.objs[Int(v)]
                 return if (

@@ -1608,25 +1608,38 @@ end
 
 # ORIGINAL: the fields of `bs_graph` upstream cuts from `g->pool` (setup_graph, pl-bisim.c:853-873) and from `g->pool2` (the three
 # numbering arrays of canonicalise, :1287-1289).
-const _BS_POOL_FIELDS = (
-    :arg, :pred, :pred_pos, :pred_at, :class, :order, :at, :class_start, :class_len, :head,
-    :next, :touch, :scratch, :grp, :grp_next, :marked, :pos_head, :pos_next, :queue, :child,
-    :queued
-)
-const _BS_POOL2_FIELDS = (:canon, :vnum, :lnum)
-
 # PORT: pl-bisim.c free_graph
 # DIVERGES: "freeing" an array is giving the field an empty one (Julia's GC frees the old); `g.node` is the caller's (as upstream:
 # `free_graph` does not free `node`).
 "Drop the arrays `g` owns: the pooled ones, the ones sized after refining, `uses` and `leafp` (pl-bisim.c)."
 function free_graph(g::bs_graph)::Nothing
-    for f in _BS_POOL_FIELDS                        # tmp_free(g->pool)
-        setfield!(g, f, similar(getfield(g, f), 0))
-    end
+    # tmp_free(g->pool)
+    g.arg = Int[]
+    g.pred = Int[]
+    g.pred_pos = Int[]
+    g.pred_at = Int[]
+    g.class = Int[]
+    g.order = Int[]
+    g.at = Int[]
+    g.class_start = Int[]
+    g.class_len = Int[]
+    g.head = Int[]
+    g.next = Int[]
+    g.touch = Int[]
+    g.scratch = Int[]
+    g.grp = Int[]
+    g.grp_next = Int[]
+    g.marked = Int[]
+    g.pos_head = Int[]
+    g.pos_next = Int[]
+    g.queue = Int[]
+    g.child = Int[]
+    g.queued = Bool[]
 
-    for f in _BS_POOL2_FIELDS                       # tmp_free(g->pool2)
-        setfield!(g, f, similar(getfield(g, f), 0))
-    end
+    # tmp_free(g->pool2)
+    g.canon = Int[]
+    g.vnum = Int[]
+    g.lnum = Int[]
 
     g.uses = Int[]                                  # tmp_free(g->uses)
     g.leafp = Int[]                                 # tmp_free(g->leafp)

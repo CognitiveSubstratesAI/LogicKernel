@@ -1154,6 +1154,12 @@ function writeAtom(a::T, options::write_options{T})::Int where {T}
             ok = write_trie_ref(options.ld, options.out, blob_handle(a), options.flags)
             return ok && Sferror(options.out) == 0 ? 1 : 0
         end
+        if hook isa typeof(write_memfile_symbol)    # packages/clib/memfile.jl (S13CMEMF)
+            ok = write_memfile_symbol(
+                options.ld, options.out, blob_handle(a), options.flags
+            )
+            return ok && Sferror(options.out) == 0 ? 1 : 0
+        end
         if hook isa typeof(write_closure)
             ok = write_closure(options.ld, options.out, blob_handle(a), options.flags)
             return ok && Sferror(options.out) == 0 ? 1 : 0

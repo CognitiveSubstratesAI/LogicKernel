@@ -1504,9 +1504,9 @@ function pl_dcheck_stacks1_va(
 end
 
 # ── the stack collector's statistics and scheduler (G1-GC, piece G1-1; pl-gc.c:524-703, :3834-3909, :4592-4606) ──
-# DIVERGES (D8, audit D-0634): the pinned build answers `current_prolog_flag(gc_thread, true)` (its collector thread, O_PLMT); the flag is read-only
-# `false` here (src/os/pl-prologflag.jl) and `enterGC`/`leaveGC` (pl-gc.c, O_PLMT only: they hold `LD->gc.active` against a thread suspended by the
-# collector thread) are no-ops here (src/pl-gcdriver.jl, MARK1): one thread, nothing to hold. Everything below stays ZERO until `garbageCollect` (src/pl-gcdriver.jl) calls
+# DIVERGES (D8, audit D-0634): the pinned build collects atoms and clauses in its collector thread (flag `gc_thread`, O_PLMT); the kernel makes no
+# such thread (the flag is true, src/os/pl-prologflag.jl; `GCthread`, src/pl-thread.jl), and `enterGC`/`leaveGC` (pl-gc.c, O_PLMT only: they hold
+# `LD->gc.active` against a thread suspended by the collector thread) are no-ops here (src/pl-gcdriver.jl, MARK1). Everything below stays ZERO until `garbageCollect` (src/pl-gcdriver.jl) calls
 # `gc_stat_start!` and `gc_stat_end!` around a collection.
 
 # PORT: pl-fli.h PL_pending as pendingGcSignal

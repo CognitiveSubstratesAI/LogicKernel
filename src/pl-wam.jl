@@ -294,8 +294,11 @@ const INFERENCE_SAFEPOINT_MASK = 0x3fff     # 2^14 - 1
 "The cold arm of the inference counter's test: a Julia safepoint (only with more than one Julia thread) and the re-arm of `ALERT_SIGNAL` for a pending signal (THR-T11)."
 @noinline function inference_safepoint(ld::PL_local_data)::Nothing
     Threads.nthreads() > 1 && GC.safepoint()
+    # DIVERGES (S13CTIME): the alarm scheduler is a task, not a thread of the system: it needs a free Julia thread
+    (@atomic :monotonic _query_gd(ld).time_schedule.scheduler_running) && yield()
     is_signalled(ld) &&
         (@atomic :monotonic ld.alerted = (@atomic :monotonic ld.alerted) | ALERT_SIGNAL)
+    os_signals_turn!(ld, false)                     # S13SIGOS: a running engine sees the OS signals here
     return nothing
 end
 
@@ -6110,9 +6113,10 @@ function PL_next_solution_guarded(
     @goto T_ATOM
 
     # PORT: pl-vmi.c T_ATOM
-    # DIVERGES: the operand is the atom WORD (as upstream's); no atom GC, so no `pushVolatileAtom`.
+    # DIVERGES: the operand is the atom WORD (as upstream's) in a compiled trie, the packed literal operand in a clause of
+    # `'\$vm_assert'/3` or of a state file (`_trie_const_word`); no atom GC, so no `pushVolatileAtom`.
     @label T_ATOM
-    tk_c = word(PCc[PC])                            # atom_t c = code2atom(*PC++)
+    tk_c = _trie_const_word(ld, PCc[PC], PCl)       # atom_t c = code2atom(*PC++)
     PC += 1
     @goto t_const                                   # VMH_GOTO(t_const, c)
 
@@ -8813,7 +8817,7 @@ function PL_next_solution_guarded(
         ld.exception_term = 0
         @goto depart_or_retry_continue
     end
-    println(stderr, "[Could not find retry-point]") # Sdprintf(...)
+    println(_std_io(Base.stderr, 2), "[Could not find retry-point]") # Sdprintf(...)
     @SAVE_REGISTERS(QID)
     abortProlog(ld)                                 # What else?
     @LOAD_REGISTERS(QID)

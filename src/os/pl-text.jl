@@ -653,16 +653,25 @@ function _mb_text_recode(text::PL_chars_t, target::IOENC)::Int
 end
 
 # PORT: pl-text.c PL_mb_text
-# DIVERGES: the form without an engine, for the callers whose flags cannot make it fail: no error is raised, so
-# `CVT_EXCEPTION` is not looked at, and the ISO Latin-1 target (`PL_demote_text`) is in the method below only. An
-# `ENC_UTF8` text is the kernel's own (`PL_get_text`) and is left as it is for `REP_UTF8`, its `length` in characters.
-"Recode the canonical `text` as `REP_UTF8` or `REP_MB` name it, its `length` then its bytes; false if it cannot (pl-text.c)."
+# DIVERGES: the form without an engine: no error can be raised, so where upstream raises under `CVT_EXCEPTION` the
+# ISO Latin-1 target is `NotPortedError` (the method below has the engine); the UTF-8 and multibyte targets answer
+# false there (no caller passes `CVT_EXCEPTION`). An `ENC_UTF8` text is the kernel's own (`PL_get_text`): left as it
+# is for `REP_UTF8`, its `length` in characters, and canonicalised first for ISO Latin-1.
+"Recode the canonical `text` as `flags` names it (`REP_UTF8`, `REP_MB`, else ISO Latin-1); false if it cannot (pl-text.c)."
 function PL_mb_text(text::PL_chars_t, flags::UInt32)::Bool
-    (flags & (REP_UTF8 | REP_MB)) != 0 || throw(
-        NotPortedError{Nothing}(
-            nothing, "PL_mb_text to ISO Latin-1 without an engine", "no caller"
+    if (flags & (REP_UTF8 | REP_MB)) == 0                   # target == ENC_ISO_LATIN_1
+        text.encoding === ENC_ISO_LATIN_1 && return true
+        if PL_canonicalise_text(text) == 1
+            text.encoding === ENC_ISO_LATIN_1 && return true
+            PL_demote_text(text) && return true             # return PL_demote_text(text, flags)
+            (flags & CVT_EXCEPTION) == 0 && return false
+        end
+        throw(
+            NotPortedError{Nothing}(
+                nothing, "raising the error of PL_mb_text without an engine", "no caller"
+            )
         )
-    )
+    end
     target = (flags & REP_UTF8) != 0 ? ENC_UTF8 : ENC_ANSI
     return _mb_text_recode(text, target) < 0
 end

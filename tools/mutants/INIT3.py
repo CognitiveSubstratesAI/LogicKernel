@@ -27,7 +27,7 @@ def m(id, old, new, targets=T1, file=INIT):
 MUTANTS = [
     # ---- setTraditional! and the --traditional option ----
     m("INIT3-S1 setTraditional! writes false (KILL 'setTraditional!': traditional === true; 'through parseCommandLineOptions')",
-      "    gd.options.traditional = true\n    if gd.atoms.initialised", "    gd.options.traditional = false\n    if gd.atoms.initialised", T2),
+      "    gd.options.traditional = true\n    return true", "    gd.options.traditional = false\n    return true", T2),
     m("INIT3-S2 setTraditional! refuses where the table is absent (KILL 'setTraditional!': the first answer true)",
       "    if gd.atoms.initialised ", "    if !gd.atoms.initialised ", T2),
     m("INIT3-S3 setTraditional! never refuses (KILL 'setTraditional!': NotPortedError)",
@@ -35,8 +35,8 @@ MUTANTS = [
     m("INIT3-S4 setTraditional! answers false (KILL 'setTraditional!': === true)",
       "    return true\nend\n\n# PORT: pl-init.c memarea_limit", "    return false\nend\n\n# PORT: pl-init.c memarea_limit", T2),
     m("INIT3-S5 setTraditional!'s refusal names another step (KILL 'setTraditional!': step)",
-      'SWI-7 only",\n                "R2 LB7"\n            )\n        )\n    end\n    return true',
-      'SWI-7 only",\n                "R2 LB8"\n            )\n        )\n    end\n    return true', T2),
+      'SWI-7 only",\n                "R2 LB7"\n            )\n        )\n    end\n    gd.options.traditional = true',
+      'SWI-7 only",\n                "R2 LB8"\n            )\n        )\n    end\n    gd.options.traditional = true', T2),
     m("INIT3-P1 the option does not call setTraditional! (KILL 'through parseCommandLineOptions': traditional === true)",
       "        setTraditional!(gd) ", "        nothing ", T2),
     m("INIT3-P2 the option is refused only where the table exists (KILL 'through parseCommandLineOptions': the table-absent row)",

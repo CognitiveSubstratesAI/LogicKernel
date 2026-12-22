@@ -90,6 +90,26 @@ end
     LK.PL_clear_exception(ld)
 end
 
+# pl-setup.c:600-613: the context of the exception names the predicate of the environment frame, `context(Name/Arity, _)`
+@testset "S13JT2: PLSIG_THROW inside a predicate names it in the context" begin
+    db, gd, ld = _sg_db()
+    _sg_set!(db, nothing, LK.PLSIG_THROW | LK.PLSIG_SYNC)
+    env, pred = ld.environment_frame, ld.frames[1].predicate
+    ld.frames[1].predicate = _rproc(db, _rf("sg_t", _rv(1))).definition   # a frame record no query owns
+    ld.environment_frame = 1
+    LK.dispatch_signal(ld, _USR1, true)
+    ld.environment_frame, ld.frames[1].predicate = env, pred
+    ex = LK.PL_exception(ld, 0)
+    @test ex != 0
+    if ex != 0
+        context = LK.PL_new_term_ref(ld)
+        at = LK.PL_new_term_ref(ld)
+        @test LK._PL_get_arg(ld, 2, ex, context) && LK._PL_get_arg(ld, 1, context, at)
+        @test lk_eq(lk_answer(ld, at), _rf("/", _rs("sg_t"), _rg(1)))
+    end
+    LK.PL_clear_exception(ld)
+end
+
 @testset "S13SIG2 c: inside a critical region a signal is raised again, not handled" begin
     db, gd, ld = _sg_db()
     c0 = Int(ld.gc.stats.totals.collections)

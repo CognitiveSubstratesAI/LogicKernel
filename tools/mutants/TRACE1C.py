@@ -187,15 +187,16 @@ MUTANTS = [
     # kills: testset 'process_trace_action': pta(:retry) (RETRY)
     dict(id='TRACE1C-81 process_trace_action retry: answers CONTINUE', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1c.jl'], old='return PL_TRACE_ACTION_RETRY\n        elseif _trace_atom_is(ld, a, :ignore)', new='return PL_TRACE_ACTION_CONTINUE\n        elseif _trace_atom_is(ld, a, :ignore)'),
     # kills: testset 'process_trace_action': pta(:bogus) (CONTINUE)
+    dict(id='S13JT2-TR1 process_trace_action: skip(Frame) is unknown', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1c.jl'], old='_trace_atom_is(ld, name, :skip)', new='false'),
     dict(id='TRACE1C-82 process_trace_action: an unknown atom answers FAIL', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1c.jl'], old='sym_text(a)))\n            return PL_TRACE_ACTION_CONTINUE', new='sym_text(a)))\n            return PL_TRACE_ACTION_FAIL'),
     # kills: testset 'process_trace_action': retry(none)
     dict(id='TRACE1C-83 process_trace_action: a term of arity 2 is an action', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1c.jl'], old='na[2] == 1', new='na[2] == 2'),
     # kills: testset 'process_trace_action': retry(none) (retryFrame == fr1)
     dict(id='TRACE1C-84 process_trace_action: the frame none is a good frame', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1c.jl'], old='ok = ok && fr1 != 0', new='ok = ok'),
     # kills: testset 'process_trace_action': retry(none) (retryFrame == fr1)
-    dict(id='TRACE1C-85 process_trace_action: a bad frame is frame 0', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1c.jl'], old='            fr = frame\n        end\n\n        if _trace_atom_is(name, :retry)', new='            fr = 0\n        end\n\n        if _trace_atom_is(name, :retry)'),
+    dict(id='TRACE1C-85 process_trace_action: a bad frame is frame 0', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1c.jl'], old='            fr = frame\n        end\n\n        if _trace_atom_is(ld, name, :retry)', new='            fr = 0\n        end\n\n        if _trace_atom_is(ld, name, :retry)'),
     # kills: testset 'process_trace_action': retry(none) (RETRY)
-    dict(id='TRACE1C-86 process_trace_action: retry(Frame) is read as skip(Frame)', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1c.jl'], old='        if _trace_atom_is(name, :retry)\n            ld.debugstatus_retryFrame = fr', new='        if _trace_atom_is(name, :skip)\n            ld.debugstatus_retryFrame = fr'),
+    dict(id='TRACE1C-86 process_trace_action: retry(Frame) is read as skip(Frame)', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1c.jl'], old='        if _trace_atom_is(ld, name, :retry)\n            ld.debugstatus_retryFrame = fr', new='        if _trace_atom_is(ld, name, :skip)\n            ld.debugstatus_retryFrame = fr'),
     # kills: testset 'process_trace_action': retry(none) (retryFrame == fr1)
     dict(id='TRACE1C-87 process_trace_action: retry(Frame) does not record the frame', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1c.jl'], old='            ld.debugstatus_retryFrame = fr                      # debugstatus.retryFrame = consTermRef(fr)\n', new='            nothing\n'),
     # kills: testset 'traceInterception': the first @test (-1)

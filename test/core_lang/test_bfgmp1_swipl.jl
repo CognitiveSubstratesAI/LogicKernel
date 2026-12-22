@@ -306,10 +306,10 @@ end
 
         x = Rational{BigInt}(sa * _rbig(s, ba), _rbig(s, bb) + 1)
         y = Rational{BigInt}(sb * _rbig(s, ba), _rbig(s, bb) + 1)
-        @test sign(LK.mpq_cmp(x, y)) == cmp(x, y)    # GMP gives the sign of the difference, not -1/0/1
+        @test sign(LK.mpq_cmp(x, y)) == sign(cmp(x, y))    # GMP gives the sign of the difference, not -1/0/1
         @test LK.mpq_cmp(x, x) == 0
         z = sb * _rbig(s, ba)
-        @test sign(LK.mpq_cmp_z(x, z)) == cmp(x, z)
+        @test sign(LK.mpq_cmp_z(x, z)) == sign(cmp(x, z))
     end
 end
 

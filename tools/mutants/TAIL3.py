@@ -87,9 +87,9 @@ MUTANTS = [
       equivalent="src/pl-ext.jl cleanupExtensions: `next = c.next` is read first and the body only sets `c.module_` and `c.extensions`, so `c.next` still equals `next`"),
     # MpAllocWrapper
     b("TAIL3-wrapper-no-default-realloc (KILL my_bf_realloc: the wrapper starts with default_realloc)",
-      "new(default_realloc, default_free, bf_context_t())", "new(nothing, default_free, bf_context_t())"),
+      "MpAllocWrapper() = MpAllocWrapper(default_realloc, default_free)", "MpAllocWrapper() = MpAllocWrapper(nothing, default_free)"),
     b("TAIL3-wrapper-no-default-free (KILL my_bf_realloc: the wrapper starts with default_free)",
-      "new(default_realloc, default_free, bf_context_t())", "new(default_realloc, nothing, bf_context_t())"),
+      "MpAllocWrapper() = MpAllocWrapper(default_realloc, default_free)", "MpAllocWrapper() = MpAllocWrapper(default_realloc, nothing)"),
     # my_bf_realloc
     b("TAIL3-realloc-old-size-is-size (KILL my_bf_realloc: the old size passed is 0)",
       "return f(ptr, 0, size)::Ptr{Cvoid}", "return f(ptr, size, size)::Ptr{Cvoid}"),
@@ -122,11 +122,11 @@ MUTANTS = [
     b("TAIL3-ctx-init-opaque-kept (KILL initBF: the opaque pointer is set)",
       "    s.realloc_opaque = realloc_opaque\n", "    s.realloc_opaque = Ptr{Cvoid}(UInt(1))\n"),
     b("TAIL3-initbf-realloc-size-plus-one (KILL initBF: the hook passes the size)",
-      "(opaque, ptr, size) -> my_bf_realloc(w, opaque, ptr, size),", "(opaque, ptr, size) -> my_bf_realloc(w, opaque, ptr, size + 1),"),
+      "    my_bf_realloc(h.w, opaque, ptr, size)\n", "    my_bf_realloc(h.w, opaque, ptr, size + 1)\n"),
     b("TAIL3-initbf-free-size-0 (KILL initBF: the hook passes the size)",
-      "(opaque, ptr, size) -> my_bf_free(w, opaque, ptr, size),", "(opaque, ptr, size) -> my_bf_free(w, opaque, ptr, 0),"),
+      "    my_bf_free(h.w, opaque, ptr, size)\n", "    my_bf_free(h.w, opaque, ptr, 0)\n"),
     b("TAIL3-initbf-opaque-not-null (KILL initBF: NULL is the opaque pointer)",
-      "        Ptr{Cvoid}(C_NULL)\n    )\n    return nothing", "        Ptr{Cvoid}(UInt(7))\n    )\n    return nothing"),
+      "BfFreeHook{W}(w), Ptr{Cvoid}(C_NULL)", "BfFreeHook{W}(w), Ptr{Cvoid}(UInt(7))"),
     # bf_not_implemented
     b("TAIL3-notimpl-text-lowercase (KILL bf_not_implemented: the message)",
       'print(io, "LibBF: Not implemented: ", msg, "\\n")', 'print(io, "LibBF: not implemented: ", msg, "\\n")'),

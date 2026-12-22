@@ -129,6 +129,8 @@ const _ROWS = [
         @test _dg(NaN, 0, 0)[1:2] == ("NaN", 9999)
         @test _dg(-NaN, 3, 4)[1:2] == ("NaN", 9999)
         @test _dg(0.5, 3, -1)[1:2] == ("", 1)                  # fcvt style: no digits at all
+        # ilim == 0 on an exact half, past the quick path: the tie takes no digits (format("~0f", [0.5]) is "0" in swipl)
+        @test _dg(0.5, 3, 0)[1:2] == ("", 0)
         @test _dg(5.0, 3, -1)[1:2] == ("", 1)                  # 5 is not above 5: `u <= 5*ds` is no_digits
         @test _dg(6.0, 3, -1)[1:2] == ("1", 2)                 # above 5 of 10: one_digit
     end

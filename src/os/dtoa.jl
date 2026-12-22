@@ -1188,9 +1188,9 @@ function dtoa(dd::Float64, mode::Int, ndigits::Int)::Tuple{Vector{UInt8}, Int, I
         end
     end
     if ilim <= 0 && (mode == 3 || mode == 5)
-        if ilim < 0 || cmp_Bigint(b, (S = multadd(S, 5, 0))) <= 0
-            @goto no_digits                     # no digits, fcvt style
-        end
+        ilim < 0 && @goto no_digits             # no digits, fcvt style
+        S = multadd(S, 5, 0)
+        cmp_Bigint(b, S) <= 0 && @goto no_digits
         @goto one_digit
     end
     if leftright != 0

@@ -12,7 +12,7 @@
 # `usage`, `defaultSystemInitFile`, the option records' defaults (`initDefaultOptions`) and the tail of
 # `PL_initialise` that runs `'$initialise'` (`PL_initialise!`; the database it starts is the booted template's copy).
 # LEFT OUT: `script_argv`, the saved states and the use of the resource database (`openResourceDB` is written, INIT3, and called by nothing),
-# `qlfCleanup`, `cleanupSignals` and the memory reclaim of
+# `qlfCleanup` and the memory reclaim of
 # `cleanupProlog` (the host process's memory is the host's).
 # SURGE-S3 (class A, edit-only): `find_longopt`, `is_boot_session`, `remove_trailing_whitespace`, `match_abi_version` (with the
 # `BAD_HOME_*` answers), `is_hash_bang_file`, `replace_extension`, `getVarFromStream`, `PL_is_initialised`. Still to port: `abi_version`
@@ -32,14 +32,15 @@ const MAX_HALT_CANCELLED = 10
 # the query `system:'$run_at_halt'/0` opened with `PL_Q_NORMAL|PL_Q_EXCEPT_HALT`, run once and cut, and run only
 # where the loader has defined it; the toplevel step ports `query_loop`. A raised exception is cleared and
 # does not cancel the halt (the hooks `'$call_at_halt'/2` runs catch their own). (2) Left out: the debug-mode
-# switch, `emptyStacks` on an overflow, `exitPrologThreads` (one thread), `qlfCleanup`, `unload_all_foreign_libraries`,
-# `cleanupSignals` and the reclaim of memory (`reclaim_memory`: `PL_halt` passes
+# switch, `emptyStacks` on an overflow, the warning of a failed `exitPrologThreads` (no memory is reclaimed), `qlfCleanup`, `unload_all_foreign_libraries`,
+# `cleanupSignals` for the handler records (`closeOSSignals!` puts the OS actions back) and the reclaim of memory (`reclaim_memory`: `PL_halt` passes
 # `PL_CLEANUP_NO_RECLAIM_MEMORY`). (3) `dieIO` is the flush of the standard output and error streams. (4) The
 # stages `CLN_PROLOG`, `CLN_FOREIGN`, `CLN_IO`, `CLN_SHARED` and `CLN_DATA` are passed in upstream's order and the
 # state stays `CLN_DATA` on return, as upstream (the process ends); `PL_halt` returns it to `CLN_NORMAL` where the
 # seam `gd.halt_exit` (src/pl-global.jl) is off, so a test that embeds the kernel can halt again. (5) INIT3: the foreign hooks
 # (`run_on_halt(&GD->os.on_halt_list, rval)`) run as upstream's, after the Prolog hooks; as the hooks of `$run_at_halt`, they run whether or not
-# `GD->initialised` (the kernel's database is always booted).
+# `GD->initialised` (the kernel's database is always booted). (6) library(time)'s `cleanup`, which `install_time`
+# registers with `PL_on_halt` upstream (a C pointer here), is called directly, before the registered hooks.
 """
     PL_cleanup(gd, ld, status) -> Int
 
@@ -67,6 +68,7 @@ function PL_cleanup(gd::PL_global_data{T}, ld::PL_local_data{T}, status::Int)::I
     end
 
     gd.halt_cleaning = CLN_FOREIGN
+    cleanup(gd, ld)                                 # packages/clib/time.c: its `PL_on_halt(cleanup, NULL)`
     if !run_on_halt!(ld, gd.os_on_halt_list, rval) && (status & PL_CLEANUP_NO_CANCEL) == 0
         gd.halt_cancelled += 1
         if gd.halt_cancelled < MAX_HALT_CANCELLED       # if ( ++GD->halt.cancelled < MAX_HALT_CANCELLED )
@@ -77,6 +79,7 @@ function PL_cleanup(gd::PL_global_data{T}, ld::PL_local_data{T}, status::Int)::I
 
     stopProfiler(ld)                                    # #ifdef O_PROFILE: don't do profiling anymore (pl-init.c:1984-1987)
     resetProfiler(ld)
+    exitPrologThreads!(gd, ld)                      # #ifdef O_PLMT: exitPrologThreads()
 
     gd.halt_cleaning = CLN_IO
     for s in (Suser_output(ld), Suser_error(ld))        # dieIO(): standard I/O is only flushed
@@ -84,7 +87,8 @@ function PL_cleanup(gd::PL_global_data{T}, ld::PL_local_data{T}, status::Int)::I
     end
 
     gd.halt_cleaning = CLN_SHARED                       # (unload_all_foreign_libraries: none)
-    gd.halt_cleaning = CLN_DATA                         # (cleanupSignals: none)
+    gd.halt_cleaning = CLN_DATA                         # cleanupSignals(): the records stay
+    closeOSSignals!(gd)
 
     RemoveTemporaryFiles(gd)                            # RemoveTemporaryFiles(): the files `tmp_file/2` and `\$tmp_file_stream/4` made
     cleanupTerm(gd)                                 # pl-init.c:2036 cleanupTerm()
@@ -216,7 +220,7 @@ function vwarning(
             end
             PutString("\n", err)
             Sflush(err)
-            Pause(0.2)
+            Pause(ld, 0.2)
         end
     end
 
@@ -663,18 +667,18 @@ end
 
 # PORT: pl-init.c setTraditional
 # (swipl-devel 18168e629eab, src/pl-init.c:1095-1103)
-# DIVERGES: (1) `GD` is the argument. (2) `resetListAtoms` (pl-atom.c: the list constructor back to `'.'`, `[]` a text atom) is not on this line, and the
-# kernel is SWI-7 only (src/pl-atom.jl and src/pl-ressymbol.jl fix `[|]` and the reserved `[]`): where the atom table exists (`GD->atoms.table != NULL`,
-# here `gd.atoms.initialised`) the call is a `NotPortedError` by name (step `R2 LB7`, the refusal `--traditional` raised before this port), raised after
-# the flag write as upstream orders them. With no table only the flag is set and the answer is true; `_parse_long_option!` refuses either way.
+# DIVERGES: (1) `GD` is the argument. (2) `resetListAtoms` is not run: the list constructor `'[|]'` and `[]` are fixed at compile time in this
+# kernel (`LIST_CONS_NAME`, `mk_nil`), so renaming the table's two atoms would leave the lists as they are. Where the atom table exists
+# (`GD->atoms.table != NULL`, here `gd.atoms.initialised`) the call is a `NotPortedError` by name (step `R2 LB7`). (3) That refusal is raised
+# BEFORE the flag write (upstream writes first): a refused call must leave the database as it was, since the flag has readers (module
+# flags, operators, the reader, the Prolog flags). With no table the flag is set and the answer is true.
 """
     setTraditional!(gd) -> Bool
 
-Set `GD->options.traditional` (`--traditional`: no version 7 extensions) and, where the atom table exists, rewrite the list atoms for it
-(`resetListAtoms`: a named refusal here). True (pl-init.c).
+Set `GD->options.traditional` (`--traditional`: no version 7 extensions) and return true (pl-init.c). Where the atom table exists,
+upstream also rewrites the list atoms (`resetListAtoms`): a named refusal here, the flag left unwritten.
 """
 function setTraditional!(gd::PL_global_data{T})::Bool where {T}
-    gd.options.traditional = true
     if gd.atoms.initialised                            # GD->atoms.table
         throw(
             NotPortedError{T}(
@@ -684,6 +688,7 @@ function setTraditional!(gd::PL_global_data{T})::Bool where {T}
             )
         )
     end
+    gd.options.traditional = true
     return true
 end
 
@@ -897,7 +902,7 @@ function _parse_long_option!(
     end
     is_longopt(s, "home") !== nothing && return 0        # already handled
     if is_longopt(s, "traditional") !== nothing
-        setTraditional!(gd)                              # raises where the atom table exists; with none it answers true and the refusal below stands
+        setTraditional!(gd)                              # raises where the atom table exists; with none it sets the flag and the refusal below stands
         throw(
             NotPortedError{T}(
                 mk_sym(T, :traditional),
@@ -2038,8 +2043,8 @@ end
 # (`--debug`, `--signals`, `--debug-on-interrupt`, `-O`) go to the database's mask too (`setPrologFlag` writes the database's; the local
 # data keeps its own copy).
 # DIVERGES: (1) `verbose` is written only for `-q` (`FF_KEEP`: upstream keeps a value `-Dverbose=...` set earlier; the early defines
-# are not applied here). (2) `threads` is not written (read-only `false`, the single-thread configuration) and `xpce` and
-# `shared_table_space` are not defined (those flags exist in upstream's threaded configuration only). (3) The stack limit goes to the
+# are not applied here). (2) `threads` and `gc_thread` are written as the `O_PLMT` branch writes them (pl-prologflag.c:2616-2623); `xpce`
+# and `shared_table_space` are not defined (those flags exist in upstream's threaded configuration only). (3) The stack limit goes to the
 # local data in words (`ld.stacks_limit`, upstream's `LD->stacks.limit` is bytes). (4) `os_argv` is the whole command line, `argv` the
 # arguments the parser left (the program name is dropped: pl-init.c:1537).
 """
@@ -2047,7 +2052,7 @@ end
 
 Write the command-line options (`gd.options`, `gd.cmdline`) into the Prolog flags and the masks they feed: `optimise`,
 `generate_debug_info`, `debug_on_interrupt`, `signals`, `validate_api` (flags and mask bits), `verbose` (for `-q`), `on_error`, `on_warning`,
-`packs`, `table_space`, `stack_limit`, `os_argv` and `argv`.
+`packs`, `table_space`, `stack_limit`, `threads`, `gc_thread` (flag and mask bit), `os_argv` and `argv`.
 """
 function apply_options_to_flags!(
     gd::PL_global_data{T}, ld::PL_local_data{T}
@@ -2072,6 +2077,10 @@ function apply_options_to_flags!(
     end
 
     setPrologFlag(gd, "table_space", FT_INTEGER, o.tableSpace)                    # :2582
+    setPrologFlag(gd, "threads", FT_BOOL, !o.nothreads, 0)                        # :2616
+    gcthread = !o.nothreads && truePrologFlag(ld, PLFLAG_GCTHREAD)                # :2621-2623
+    setPrologFlag(gd, "gc_thread", FT_BOOL, gcthread, PLFLAG_GCTHREAD)
+    gcthread || clearPrologFlagMask!(ld, PLFLAG_GCTHREAD)
     setPrologFlag(gd, "stack_limit", FT_INTEGER, o.stackLimit)
     ld.stacks_limit = o.stackLimit ÷ 8                                            # initPrologStacks(GD->options.stackLimit)
     o.on_error === nothing || setPrologFlag(gd, "on_error", FT_ATOM, o.on_error::String)       # :2640
@@ -2101,7 +2110,8 @@ end
 # recorded BEFORE the call does not silence it: the count, not `isempty`). (4) `query_loop(goal, false)` is upstream's own path (`prologToplevel`, pl-pro.c:663-676, its `loop == false`
 # branch: `$initialise` is neither `$query_loop` nor `$toplevel`, so `break_level` is not touched); owner TOP1b only for what the kernel's
 # reduced `query_loop` leaves out of it (audit D-0416 item 4). (5) `initialiseForeign` runs the `PL_initialise_hook` functions (src/pl-fli.jl; none unless one was
-# registered); the resource database flag and `enableThreads` have nothing to do (no resource database, one thread). `registerForeignLicenses`
+# registered); the resource database flag has nothing to do (no resource database); `enableThreads` (:1609) is called by `PL_initialise!`
+# after `apply_options_to_flags!`, before the tail. `registerForeignLicenses`
 # replays the licenses a host registered before initialising, then `initGMP!` (src/pl-gmp.jl) registers the only license of the
 # kernel's own: upstream's `initGMP` (setupProlog) parks that pair on `pre_registered`, so its replay is here.
 """
@@ -2142,10 +2152,11 @@ end
 
 `PL_initialise(argc, argv)` on the database `gd` with local data `ld`: `argv[1]` is the program name. Reads the options
 (`parseCommandLineOptions`; an error writes the usage text to `user_error` and answers false), feeds the flags
-(`apply_options_to_flags!`) and runs `'\$initialise'` (`PL_initialise_tail!`) (pl-init.c).
+(`apply_options_to_flags!`), installs the OS signal handlers where `os_signals` asks for them (`main` does) and runs `'\$initialise'` (`PL_initialise_tail!`) (pl-init.c).
 """
 function PL_initialise!(
-    gd::PL_global_data{T}, ld::PL_local_data{T}, argv::AbstractVector{<:AbstractString}
+    gd::PL_global_data{T}, ld::PL_local_data{T}, argv::AbstractVector{<:AbstractString};
+    os_signals::Bool=false
 )::Bool where {T}
     gd.initialised && return true                                   # :1488
     _set_main_engine!(gd, ld)                                       # initPrologThreads: the record of thread 1 holds the main engine
@@ -2163,12 +2174,15 @@ function PL_initialise!(
         return false
     end
     cmd.appl_argv = argvleft                                        # :1591-1592
+    setupGNUEmacsInferiorMode(gd, ld)                              # :1603 (flag emacs_inferior_process; under Emacs no tty control)
     # upstream's initIO (setupProlog) runs after the options: `--tty` on no terminal ends false (pl-file.c initIO)
     sin, sout = Suser_input(ld)::IOSTREAM, Suser_output(ld)::IOSTREAM
     if (sin.flags & SIO_ISATTY) == 0 || (sout.flags & SIO_ISATTY) == 0
         PL_set_prolog_flag(gd, ld, "tty_control", false)
     end
     apply_options_to_flags!(gd, ld)
+    os_signals && initOSSignals!(gd, ld)                            # setupProlog: initSignals, the OS half (S13SIGOS)
+    enableThreads(ld, !o.nothreads)                                 # :1609, after setupProlog; the answer is not read
     return PL_initialise_tail!(gd, ld)
 end
 

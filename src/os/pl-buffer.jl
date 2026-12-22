@@ -247,7 +247,10 @@ function allocStringBuffer(stack::string_stack)::string_buffer
         initBuffer!(b.buf)
     end
     if stack.top == stack.tripwire
-        print(stderr, "String stack reached tripwire at ", stack.tripwire, ".  C-Stack:\n")
+        print(
+            _std_io(Base.stderr, 2),
+            "String stack reached tripwire at ", stack.tripwire, ".  C-Stack:\n"
+        )
         print_c_backtrace("stacked strings")
     end
     return b
@@ -331,7 +334,7 @@ function unfindBuffer(fb::fli_buffers, b::Buffer, flags::Int)::Bool
         if sb !== nothing && b === sb.buf
             popStringBuffer(fb.string_buffers)
         else
-            print(stderr, "OOPS: unfindBuffer(): not top buffer\n")
+            print(_std_io(Base.stderr, 2), "OOPS: unfindBuffer(): not top buffer\n")
         end
         return true
     end

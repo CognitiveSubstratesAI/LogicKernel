@@ -1005,6 +1005,8 @@ function _manifest_index(T)
         (LK.PL_thread_attach_engine, Tuple{LD, LK.PL_thread_attr}, false),
         (LK.PL_thread_attach_engine, Tuple{LD}, false),
         (LK.PL_thread_destroy_engine, Tuple{}, false),
+        (LK.free_prolog_thread, Tuple{LD}, false),
+        (LK.ThreadCPUTime, Tuple{GD, LK.PL_thread_info{T}, Int}, false),
         # THR-T4 — the queue table and the lookup of a queue (src/pl-thread.jl)
         (LK.queue_of_blob, Tuple{GD, T}, false),
         (LK.unify_queue, Tuple{LD, Int, LK.message_queue{T}}, false),
@@ -1253,9 +1255,9 @@ function _manifest_index(T)
         (LK.free_prolog_thread, Tuple{GD, LD}, false),
         (LK.reinit_threads_after_fork, Tuple{GD}, false),
         (LK.GCmain, Tuple{GD}, false),
-        (LK.close_procps_entry, Tuple{GD}, false),
+        (LK.close_procps_entry, Tuple{LK.procps_entry}, false),
         (LK.reclaim_procps_entry, Tuple{GD}, false),
-        (LK.open_procps_entry, Tuple{GD, Int}, false),
+        (LK.open_procps_entry, Tuple{LK.procps_entry, Int}, false),
         (LK.get_procps_entry, Tuple{GD, Int}, false),
         (LK.SyncUserCPU, Tuple{GD, Int}, false),
         (LK.SyncSystemCPU, Tuple{GD, Int}, false),
@@ -1411,6 +1413,7 @@ function _manifest_index(T)
         # pl-supervisor.jl)
         (LK.isCurrentModule, Tuple{MT, T}, false),
         (LK._lookupModule!, Tuple{MT, LK.PL_code_data, T}, false),
+        (LK._lookupModule!, Tuple{MT, LK.PL_code_data, T, Bool}, false),    # S13TRAD
         (LK.initModules!, Tuple{MT, LK.PL_code_data}, false),    # LEFTROWS3
         # MOD1 — the module table, the super modules, set_module/1, '$module_property'/2 (src/pl-modul.jl)
         (LK.module_table{T}, Tuple{}, false), (Base.size, Tuple{MT}, false),
@@ -2079,7 +2082,7 @@ function _manifest_index(T)
             LK.dict_options,
             Tuple{
                 LD, Int, Int, String, typeof(LK.write_term_options),
-                Vector{Union{Nothing, Bool, Int, Float64, T}}
+                Vector{Union{Nothing, Bool, Int, Float64, Vector{UInt8}, T}}
             },
             false
         ),
@@ -2912,15 +2915,13 @@ function _manifest_index(T)
         (LK.PL_unify_output, Tuple{LD, Int, Int}, false),
         (LK.PL_unify_termv, Tuple{GD, LD, Int, Vector{Any}}, false),
         # FLI-API group G (pl-fli.c): blobs
-        (LK._fli_blob_check, Tuple{LK.PL_blob_t, Vector{UInt8}, Int}, false),
+        (LK._fli_ucs_canonical, Tuple{Vector{UInt8}, Int}, false),
         (LK._fli_blob_symbol!, Tuple{LD, UInt64}, false),
         (LK.PL_get_blob, Tuple{LD, Int}, false),
         # FLI-API group I (pl-fli.c): throwing, warnings and fatal errors
         (LK.PL_throw, Tuple{LD, Int}, false),
         (LK.PL_rethrow, Tuple{LD}, false),
         (LK._fli_stream_text, Tuple{Union{Nothing, LK.IOSTREAM}, String}, false),
-        (LK._fli_warning_message, Tuple{GD, LD, String}, false),
-        (LK._fli_vwarning, Tuple{GD, LD, String}, false),
         (LK.PL_warning, Tuple{GD, LD, String}, false),
         (LK._fli_vfatal_error, Tuple{GD, LD, String}, false),
         (LK.PL_fatal_error, Tuple{GD, LD, String}, false),
@@ -6133,7 +6134,8 @@ _manifest_tr4(T) = begin
         (LK._vmi_t_attvarz!, Tuple{LD, Int, Int, Bool}, false),
         (LK._vmi_t_float!, Tuple{LD, Int, Vector{C}, Vector{T}, Int}, false),
         (LK._vmi_t_string!, Tuple{LD, Int, Vector{C}, Vector{T}, Int}, false),
-        (LK._vmi_t_const!, Tuple{LD, Int, W}, false)
+        (LK._vmi_t_const!, Tuple{LD, Int, W}, false),
+        (LK._trie_const_word, Tuple{LD, W, Vector{T}}, false)    # S13COVK
     )
 end
 
@@ -6837,6 +6839,8 @@ _manifest_coverage(T) = begin
         (LK.newCoverageData, Tuple{Type{T}}, false),
         (LK.share_coverage_data, Tuple{Union{Nothing, COV}}, false),
         (LK.unshare_coverage_data, Tuple{COV}, false),
+        (LK._cov_site_key, Tuple{COV, Int, Int}, false),
+        (LK._cov_new_site_key, Tuple{COV, Int, Int}, false),
         (LK.pc_call_site, Tuple{GD, COV, LK.Clause{T}, Int}, false),
         (LK.clause_site, Tuple{GD, Union{Nothing, COV}, LK.Clause{T}}, false),
         (LK.unify_cov, Tuple{GD, LD, Int, OBJ}, false),
@@ -6865,6 +6869,8 @@ end
 _manifest_coverage_plain() = (
     (LK.free_cov_symbol, Tuple{UInt64, UInt64}, false),
     (LK._cov_key, Tuple{Int, Int}, false),
+    (LK._cov_pc_offset, Tuple{Int}, false),                  # S13COVK
+    (LK._cov_near, Tuple{Int}, false),
     (LK.save_cov_state, Tuple{Int}, false),                  # UNAS1 (pl-coverage.c save_state)
     (LK.bump, Tuple{Union{Nothing, LK.cov_obj}, Int}, false)
 )
@@ -7010,23 +7016,49 @@ _manifest_lb15_plain() = (
 _manifest_zip(T) = begin
     LD = LK.PL_local_data{T}
     GD = LK.PL_global_data{T}
+    Z = LK.zipper{LD}       # concrete roots: an abstract `zipper` is a run-time dispatch at every reader/writer call
+    E = LK.ZipEntry{LD}
     (
         (LK.get_zipper, Tuple{LD, Int}, false),
         (LK.zipper_of_word, Tuple{GD, UInt64}, false),
         # ZIPB: the blob of the archive (the hooks with the zipper as argument, `unify_zipper` with its registry)
-        (LK.unify_zipper, Tuple{GD, LD, Int, LK.zipper, Vector{LK.zipper}}, false),
-        (LK.unify_zipper, Tuple{LD, Int, LK.zipper}, false),
-        (LK.zown, Tuple{LD, LK.zipper}, false),
-        (LK.zlock, Tuple{LD, LK.zipper}, false),
-        (LK.zunlock, Tuple{LD, LK.zipper}, false),
-        (LK.zacquire, Tuple{LD, LK.zipper, Int, String}, false),
+        (LK.unify_zipper, Tuple{GD, LD, Int, Z, Vector{LK.zipper}}, false),
+        (LK.unify_zipper, Tuple{LD, Int, Z}, false),
+        # S13JT1: the functions of a zipper without a database argument, at the database's zipper type
+        (LK.zdisown, Tuple{Z}, false),
+        (LK.zrelease, Tuple{Z}, false),
+        (LK.close_zipper, Tuple{Z}, false),
+        (LK.release_zipper, Tuple{Z}, false),
+        (LK.zip_close_archive, Tuple{Z}, false),
+        (LK.zipper_file, Tuple{Z}, false),
+        (LK.write_zipper, Tuple{LK.IOSTREAM, Z, Int}, false),
+        (LK.acquire_zipper, Tuple{Z, UInt64}, false),
+        (LK._zipper_pointer, Tuple{Z}, false),
+        # the entry streams: the methods of `ZipEntry <: AbstractSfilter` (S13-ZIP2)
+        (LK.Sfilter_read, Tuple{E, Vector{UInt8}, Int, Int}, false),
+        (LK.Sfilter_write, Tuple{E, Vector{UInt8}, Int, Int}, false),
+        (LK.Sfilter_close, Tuple{E}, false),
+        (LK.Sfilter_control, Tuple{E, Int, Base.RefValue{Int64}}, false),
+        # S13BD: the writer barrier (src/pl-zip.jl): the function, the zipper and the 18 arguments after the archive of zipOpenNewFileInZip4_64
+        (
+            LK._zip_on_writer,
+            Tuple{
+                typeof(LK.zipOpenNewFileInZip4_64), Z,
+                Tuple{_zip_open_new_args(Nothing).parameters[2:end]...}
+            },
+            false
+        ),
+        (LK.zown, Tuple{LD, Z}, false),
+        (LK.zlock, Tuple{LD, Z}, false),
+        (LK.zunlock, Tuple{LD, Z}, false),
+        (LK.zacquire, Tuple{LD, Z, Int, String}, false),
         (LK._zip_permission_error, Tuple{LD, String, Int}, false),
-        (LK.save_zipper, Tuple{GD, LD, LK.zipper, LK.IOSTREAM}, false),
+        (LK.save_zipper, Tuple{GD, LD, Z, LK.IOSTREAM}, false),
         (LK.save_zipper, Tuple{LD, UInt64, LK.IOSTREAM}, false),
         (LK.load_zipper, Tuple{LD, LK.IOSTREAM}, false),
         (LK.zip_open_archive, Tuple{LD, String, Int}, false),
         (LK.zip_open_archive_mem, Tuple{LD, Vector{UInt8}, Int}, false),
-        (LK.SopenZIP, Tuple{LD, LK.zipper, String, Int}, false),
+        (LK.SopenZIP, Tuple{LD, Z, String, Int}, false),
         (LK.zclose_stream, Tuple{LD, Nothing, LK.IOSTREAM}, false),
         # S13AQ helper: the info/6 unifier of zip_file_info_/3
         (
@@ -7051,16 +7083,6 @@ _manifest_zip_plain() = (
     # S13AM/S13AS helpers without a payload type: the NUL-terminated copy of a byte string, the bytes of a mapped file
     (LK._zip_cstr, Tuple{Vector{UInt8}}, false),
     (LK._zip_mapped_bytes, Tuple{LK.mapped_file}, false),
-    # S13BD: the writer barrier (src/pl-zip.jl): the function, the zipper and the 18 arguments after the archive of zipOpenNewFileInZip4_64
-    (
-        LK._zip_on_writer,
-        Tuple{
-            typeof(LK.zipOpenNewFileInZip4_64),
-            LK.zipper,
-            Tuple{_zip_open_new_args(Nothing).parameters[2:end]...}
-        },
-        false
-    ),
     # the same barrier for a writer already read from its zipper (close_zipper, Sfilter_close)
     (
         LK._zip_on_member,
@@ -7070,6 +7092,15 @@ _manifest_zip_plain() = (
     (
         LK._zip_on_member,
         Tuple{typeof(LK.zipCloseFileInZip), LK._ZIP_WRITER_FILE, Tuple{}},
+        false
+    ),
+    # S13JT3: the same barrier for the reader of a zipper
+    (
+        LK._zip_on_reader,
+        Tuple{
+            typeof(LK.unzGetCurrentFileInfo64), LK._ZIP_READER_FILE,
+            Tuple{LK.unz_file_info64, Nothing, UInt, Nothing, UInt, Nothing, UInt}
+        },
         false
     ),
     # S13G: the methods check named NOT IN THE MANIFEST (evidence/S13G/manifest_missing.txt): the copies of the minizip
@@ -7111,23 +7142,9 @@ _manifest_zip_plain() = (
     (LK.zopen64_stream, Tuple{Nothing, LK.IOSTREAM, Int}, false),
     # the date of an entry, the path of a zipper
     (LK.zset_time, Tuple{LK.zip_fileinfo, Float64}, false),
-    (LK.zdisown, Tuple{LK.zipper}, false),
-    (LK.zrelease, Tuple{LK.zipper}, false),
-    (LK.close_zipper, Tuple{LK.zipper}, false),
-    (LK.release_zipper, Tuple{LK.zipper}, false),
     (LK.zget_time, Tuple{LK.unz_file_info64}, false),
-    (LK.zip_close_archive, Tuple{LK.zipper}, false),
-    # the entry streams: the methods of `ZipEntry <: AbstractSfilter` (S13-ZIP2)
-    (LK.Sfilter_read, Tuple{LK.ZipEntry, Vector{UInt8}, Int, Int}, false),
-    (LK.Sfilter_write, Tuple{LK.ZipEntry, Vector{UInt8}, Int, Int}, false),
-    (LK.Sfilter_close, Tuple{LK.ZipEntry}, false),
-    (LK.Sfilter_control, Tuple{LK.ZipEntry, Int, Base.RefValue{Int64}}, false),
-    (LK.zipper_file, Tuple{LK.zipper}, false),
     # ZIPB: the blob of the archive
-    (LK.write_zipper, Tuple{LK.IOSTREAM, LK.zipper, Int}, false),
-    (LK.acquire_zipper, Tuple{LK.zipper, UInt64}, false),
     (LK._zipper_bytes, Tuple{Int}, false),
-    (LK._zipper_pointer, Tuple{LK.zipper}, false),
     # ZIP1-MAP: the mapping of pl-zip.c (`map_file`, `unmap_file` and libc's five calls); no term type, once. They allocate (`stat`'s status).
     (LK.map_file, Tuple{String}, false),
     (LK.map_file, Tuple{String, typeof(LK.MAPFILE_LIBC)}, false),
@@ -7153,6 +7170,285 @@ _manifest_filesex(T) = begin
         (LK.close_list, Tuple{LD, Int}, false),
         (LK.get_time_option, Tuple{LD, Int, Symbol, Int}, false),
         (LK.install_files, Tuple{GD, LD, MOD}, false),
+        # S13CUID — library(uid) (packages/clib/uid.jl)
+        (LK.install_uid, Tuple{GD, LD, MOD}, false),
+        (LK.uid_error, Tuple{LD, Int, String, String, Int}, false),
+        (LK._uid_get_int_ex, Tuple{LD, Int}, false),
+        (LK._uid_unify_id, Tuple{LD, Int, UInt32}, false),
+        (LK._uid_unify_arg_chars, Tuple{LD, Int, Int, Ptr{UInt8}}, false),
+        (LK._uid_unify_arg_id, Tuple{LD, Int, Int, UInt32}, false),
+        [
+            (f, Tuple{LD, Int, Int, LK.control_t{T}}, false) for f in (
+                LK.pl_getuid1_va, LK.pl_geteuid1_va, LK.pl_getgid1_va,
+                LK.pl_getegid1_va, LK.pl_getgroups1_va, LK.pl_user_info2_va,
+                LK.pl_group_info2_va, LK.pl_setuid1_va, LK.pl_setgid1_va,
+                LK.pl_seteuid1_va, LK.pl_setegid1_va, LK.pl_initgroups2_va,
+                LK.pl_setgroups1_va
+            )
+        ]...,
+        # S13CUNIX — library(unix) (packages/clib/unix.jl)
+        (LK.install_unix, Tuple{GD, LD, MOD}, false),
+        # S13CURI — library(uri) (packages/clib/uri.jl)
+        (LK.install_uri, Tuple{GD, LD, MOD}, false),
+        (LK.get_text_arg, Tuple{LD, Int, Int, UInt32}, false),
+        (LK.unify_range, Tuple{LD, Int, LK.uri_range}, false),
+        (LK.unify_decoded_atom, Tuple{LD, Int, LK.uri_range, UInt16}, false),
+        (LK.unify_query_string_components, Tuple{LD, Int, Vector{UInt32}}, false),
+        (LK.add_query_and_fragment, Tuple{LD, Int, LK.charbuf}, false),
+        (LK.add_encoded_term_charbuf, Tuple{LD, LK.charbuf, Int, Bool, UInt16}, false),
+        (LK.unify_uri_authority_components, Tuple{LD, Int, Vector{UInt32}}, false),
+        (LK._uri_unify_buf, Tuple{LD, Int, LK.charbuf}, false),
+        (LK._uri_functor, Tuple{LD, Symbol, Int}, false),
+        (LK.normalized, Tuple{LD, Int, Int, Bool, Bool}, false),
+        (LK.base_ranges, Tuple{LD, Int}, false),
+        (LK.resolve, Tuple{LD, Int, Int, Int, Bool, Bool, Bool}, false),
+        (LK.resolve_guarded, Tuple{LD, Int, Int, Int, Bool, Bool, Bool}, false),
+        [
+            (f, Tuple{LD, Int, Int, LK.control_t{T}}, false) for f in (
+                LK.uri_components2_va, LK.uri_is_global1_va, LK.uri_normalized2_va,
+                LK.iri_normalized2_va, LK.uri_normalized_iri2_va, LK.uri_resolve3_va,
+                LK.uri_normalized3_va, LK.iri_normalized3_va, LK.uri_normalized_iri3_va,
+                LK.uri_query_components2_va, LK.uri_authority_components2_va,
+                LK.uri_encoded3_va, LK.uri_iri2_va
+            )
+        ]...,
+        # S13CHASH — library(md5) (packages/clib/md5.jl)
+        (LK.install_md54pl, Tuple{GD, LD, MOD}, false),
+        # S13CCRY — library(crypt) (packages/clib/crypt.jl)
+        (LK.install_crypt, Tuple{GD, LD, MOD}, false),
+        (LK.system_crypt, Tuple{LD, Vector{UInt8}, Vector{UInt8}}, false),
+        (LK.pl_crypt2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        # S13CCRY — library(hash_stream) (packages/clib/hash_stream.jl)
+        (LK.install_hashstream, Tuple{GD, LD, MOD}, false),
+        (LK.hash_unify_digest, Tuple{LD, Int, Vector{UInt8}, Int}, false),
+        (LK.get_hash_algorithm, Tuple{LD, Int}, false),
+        (
+            LK.hash_open_filter,
+            Tuple{LD, Int, LK.hash_context{LK.md5_state_t}, LK.IOSTREAM},
+            false
+        ),
+        (LK.pl_stream_hash_open3_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_stream_hash2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.md5_options, Tuple{LD, Int}, false),
+        (LK.md5_unify_digest, Tuple{LD, Int, Vector{UInt8}}, false),
+        (LK.pl_md5_hash3_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        # S13CSHA — library(sha) (packages/clib/sha.jl)
+        (LK.install_sha4pl, Tuple{GD, LD, MOD}, false),
+        (LK.sha_options, Tuple{LD, Int}, false),
+        (LK.pl_sha_hash3_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_sha_new_ctx2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_sha_hash_ctx4_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_hmac_sha4_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_error, Tuple{LD, Int, Int, String}, false),
+        # S13CPSTR — library(prolog_stream) (packages/clib/prolog_stream.jl)
+        (LK.install_prolog_stream, Tuple{GD, LD, MOD}, false),
+        (LK.alloc_stream_context, Tuple{GD, LD, MOD}, false),
+        (LK.free_stream_context, Tuple{LK.stream_context{T}}, false),
+        (LK.FUNCTOR_stream_write2, Tuple{LD}, false),
+        (LK.FUNCTOR_stream_read2, Tuple{LD}, false),
+        (LK.FUNCTOR_stream_close1, Tuple{LD}, false),
+        (LK.stream_handler_failed, Tuple{LK.stream_context{T}, String}, false),
+        (LK.Sfilter_read, Tuple{LK.stream_context{T}, Vector{UInt8}, Int, Int}, false),
+        (LK.Sfilter_write, Tuple{LK.stream_context{T}, Vector{UInt8}, Int, Int}, false),
+        (LK.Sfilter_control, Tuple{LK.stream_context{T}, Int, Nothing}, false),
+        (LK.Sfilter_close, Tuple{LK.stream_context{T}}, false),
+        (LK.Sfilter_seek_slots, Tuple{LK.stream_context{T}}, false),
+        (LK.Sfilter_seek64, Tuple{LK.stream_context{T}, Int64, Int}, false),
+        (LK.pl_open_prolog_stream4_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        # S13CREAD — library(readutil) (packages/clib/readutil.jl)
+        (LK.install_readutil, Tuple{GD, LD, MOD}, false),
+        (LK.read_line_to_codes2, Tuple{LD, Int, Int}, false),
+        (LK.read_line_to_codes3, Tuple{LD, Int, Int, Int}, false),
+        (LK.read_stream_to_codes2, Tuple{LD, Int, Int}, false),
+        (LK.read_stream_to_codes3, Tuple{LD, Int, Int, Int}, false),
+        [
+            (f, Tuple{LD, Int, Int, LK.control_t{T}}, false) for f in (
+                LK.pl_read_line_to_codes3_va, LK.pl_read_line_to_codes2_va,
+                LK.pl_read_stream_to_codes3_va, LK.pl_read_stream_to_codes2_va
+            )
+        ]...,
+        # S13CSTRI — library(streaminfo) (packages/clib/streaminfo.jl)
+        (LK.install_streaminfo, Tuple{GD, LD, MOD}, false),
+        (LK.pl_stream_info2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        # S13CSTRI — library(uuid) (packages/clib/uuid.jl)
+        (LK.install_uuid, Tuple{GD, LD, MOD}, false),
+        (LK.pl_uuid2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK._uuid_warning, Tuple{LD, String, Cint}, false),
+        (LK.pl_error, Tuple{LD, Int, Int, Int, String}, false),
+        (LK._clib_raise, Tuple{LD, Int, Int, Int, Int, String, Int, String}, false),
+        (LK.name_to_stream, Tuple{LD, String}, false),
+        (LK.flush_stream, Tuple{LD, String}, false),
+        (LK.get_stream_no, Tuple{LD, Int}, false),
+        (LK._unify_status, Tuple{LD, Int, Symbol, Int}, false),
+        # S13CSCHD — library(sched) (packages/clib/sched.jl)
+        (LK.install_sched, Tuple{GD, LD, MOD}, false),
+        (LK.get_which, Tuple{LD, Int}, false),
+        # S13CMEMF — library(memory_file) (packages/clib/memfile.jl)
+        (LK.install_memfile, Tuple{GD, LD, MOD}, false),
+        (LK.write_memfile_symbol, Tuple{LD, LK.IOSTREAM, LK.word, Int}, false),
+        (LK.mf_get_encoding, Tuple{LD, Int}, false),
+        (LK.unify_memfile, Tuple{LD, Int, LK.clib_memfile}, false),
+        (LK.get_memfile, Tuple{LD, Int}, false),
+        (LK.open_memory_file4, Tuple{LD, Int, Int, Int, Int}, false),
+        (LK.size_memory_file, Tuple{LD, Int, Int, Int}, false),
+        (LK.mf_to_text, Tuple{LD, Int, LK.clib_memfile, Int, Int, Int, Int, Int}, false),
+        (LK.mf_skip, Tuple{LD, LK.clib_memfile, LK.IOENC, Int, Int}, false),
+        (LK.skip_lines, Tuple{LD, LK.clib_memfile, Int, Int}, false),
+        (LK._memfile_data, Tuple{LD, LK.clib_memfile}, false),
+        [
+            (f, Tuple{LD, Int, Int, LK.control_t{T}}, false) for f in (
+                LK.pl_fork_1_va, LK.pl_exec1_va, LK.pl_wait2_va, LK.pl_kill2_va,
+                LK.pl_pipe2_va, LK.pl_dup2_va, LK.pl_environ1_va, LK.pl_detach_IO1_va,
+                LK.pl_prctl1_va, LK.pl_sysconf1_va
+            )
+        ]...,
+        # S13CPROC — library(process) (packages/clib/process.jl)
+        (LK.install_process, Tuple{GD, LD, MOD}, false),
+        (LK.fire_and_forget, Tuple{LK.p_options{T}}, false),
+        (LK.get_echars_arg_ex, Tuple{LD, Int, Int, Int}, false),
+        (LK.parse_environment, Tuple{LD, Int, LK.p_options{T}, Bool}, false),
+        (LK._proc_atom_is, Tuple{T, Symbol}, false),
+        (LK.get_type, Tuple{LD, Int}, false),
+        (LK.get_encoding, Tuple{LD, Int}, false),
+        (LK._process_fileno, Tuple{LD, LK.IOSTREAM}, false),
+        (LK.get_stream, Tuple{LD, Int, LK.p_options{T}, LK.p_stream, Int}, false),
+        (
+            LK.PL_scan_options,
+            Tuple{LD, Int, Int, String, typeof(LK.process_options)},
+            false
+        ),
+        (
+            LK.PL_scan_options,
+            Tuple{LD, Int, Int, String, typeof(LK.process_wait_options)},
+            false
+        ),
+        (LK.parse_options, Tuple{LD, Int, LK.p_options{T}}, false),
+        (LK.get_exe, Tuple{LD, Int, LK.p_options{T}}, false),
+        (LK.process_fd, Tuple{LK.Sprocess_pipe{T}}, false),
+        (LK.Sfilter_read, Tuple{LK.Sprocess_pipe{T}, Vector{UInt8}, Int, Int}, false),
+        (LK.Sfilter_write, Tuple{LK.Sprocess_pipe{T}, Vector{UInt8}, Int, Int}, false),
+        (LK.Sfilter_close, Tuple{LK.Sprocess_pipe{T}}, false),
+        (LK.Sfilter_control, Tuple{LK.Sprocess_pipe{T}, Int, Base.RefValue{Int}}, false),
+        (
+            LK.open_process_pipe,
+            Tuple{LD, LK.process_context{T}, LK.p_options{T}, Int, Int},
+            false
+        ),
+        (LK.create_pipes, Tuple{LD, LK.p_options{T}}, false),
+        (LK.unify_exit_status, Tuple{LD, Int, Int}, false),
+        (LK._waitpid_error, Tuple{LD, Cint, Int}, false),
+        (LK.wait_for_pid, Tuple{LD, Cint, Int, Bool, Float64}, false),
+        (LK.wait_success, Tuple{LD, T, Cint}, false),
+        (LK.wait_for_process, Tuple{LD, LK.process_context{T}}, false),
+        (LK.p_fdopen, Tuple{LK.p_options{T}, Int, Int, String}, false),
+        (LK._own_stderr, Tuple{LD, LK.p_options{T}}, false),
+        (LK.process_parent_side, Tuple{LD, LK.p_options{T}, Cint}, false),
+        (LK.child_stdin_fd, Tuple{LK.p_options{T}}, false),
+        (LK.needs_ctty, Tuple{LK.p_options{T}}, false),
+        (LK.do_create_process, Tuple{LD, LK.p_options{T}}, false),
+        (LK.get_pid, Tuple{LD, Int}, false),
+        (LK.process_kill_posix, Tuple{LD, Int, Cint, Int}, false),
+        [
+            (f, Tuple{LD, Int, Int, LK.control_t{T}}, false) for f in (
+                LK.pl_process_create2_va, LK.pl_process_wait3_va,
+                LK.pl_process_kill2_va, LK.pl_process_group_kill2_va,
+                LK.pl_process_set_method1_va
+            )
+        ]...,
+        # S13CCGI — library(cgi) (packages/clib/form.jl, cgi.jl)
+        (LK.install_cgi, Tuple{GD, LD, MOD}, false),
+        (LK.pl_error, Tuple{LD, Int, String, Int, String}, false),
+        (LK.pl_cgi_get_form1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.add_to_form, Tuple{LD, Vector{UInt8}, Vector{UInt8}, Int}, false),
+        (
+            LK.mp_add_to_form,
+            Tuple{LD, Vector{UInt8}, Vector{UInt8}, Union{Nothing, UnitRange{Int}}, Int},
+            false
+        ),
+        (LK.unify_number, Tuple{LD, Int, Vector{UInt8}}, false),
+        (LK.get_raw_form_data, Tuple{LD, Int}, false),
+        (LK._form_no_data, Tuple{LD, Int}, false),
+        (
+            LK.break_form_argument,
+            Tuple{LD, Vector{UInt8}, typeof(LK.add_to_form), Int},
+            false
+        ),
+        (
+            LK.break_multipart,
+            Tuple{LD, Vector{UInt8}, Int, Vector{UInt8}, typeof(LK.mp_add_to_form), Int},
+            false
+        ),
+        # S13CRLIM — library(rlimit) (packages/clib/rlimit.jl)
+        (LK.install_rlimit, Tuple{GD, LD, MOD}, false),
+        (LK.pl_error, Tuple{LD, Int, Int, String}, false),
+        (LK.pl_rlimit3_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        # S13CRLIM — library(syslog) (packages/clib/syslog.jl)
+        (LK.install_syslog, Tuple{GD, LD, MOD}, false),
+        (LK.get_option, Tuple{LD, Int}, false),
+        (LK.get_facility, Tuple{LD, Int}, false),
+        (LK.get_priority, Tuple{LD, Int}, false),
+        [
+            (f, Tuple{LD, Int, Int, LK.control_t{T}}, false) for f in
+            (LK.pl_openlog3_va, LK.pl_syslog2_va, LK.pl_closelog0_va)
+        ]...,
+        # S13CRLIM — library(mallocinfo) (packages/clib/mallocinfo.jl)
+        (LK.install_mallocinfo, Tuple{GD, LD, MOD}, false),
+        (LK.addNameInteger, Tuple{LD, Int, String, Int}, false),
+        [
+            (f, Tuple{LD, Int, Int, LK.control_t{T}}, false) for f in
+            (LK.pl_malinfo1_va, LK.pl_malloc_info1_va)
+        ]...,
+        (
+            LK._activate_extension,
+            Tuple{GD, LD, MOD, String, typeof(LK.static_extensions)},
+            false
+        ),
+        # S13CSOCK — library(socket) (packages/clib/nonblockio.jl, socket.jl)
+        (LK.install_socket, Tuple{GD, LD, MOD}, false),
+        (LK.nbio_error, Tuple{LD, Int}, false),
+        (LK.nbio_socket, Tuple{LD, Cint, Cint, Cint}, false),
+        (LK.nbio_closesocket, Tuple{LD, LK.plsocket}, false),
+        (LK.nbio_setopt_int, Tuple{LD, LK.plsocket, Cint, Cint, Cint}, false),
+        (LK.nbio_bind, Tuple{LD, LK.plsocket, Vector{UInt8}}, false),
+        (LK.nbio_connect, Tuple{LD, LK.plsocket, Vector{UInt8}}, false),
+        (LK.nbio_accept, Tuple{LD, LK.plsocket, Vector{UInt8}}, false),
+        (LK.nbio_listen, Tuple{LD, LK.plsocket, Int}, false),
+        (LK.nbio_read, Tuple{LD, LK.plsocket, Vector{UInt8}, Int, Int}, false),
+        (LK.nbio_write, Tuple{LD, LK.plsocket, Vector{UInt8}, Int, Int}, false),
+        (LK.nbio_get_port, Tuple{LD, Int}, false),
+        (LK.nbio_get_sockaddr, Tuple{LD, LK.plsocket, Int, Vector{UInt8}, Nothing}, false),
+        (
+            LK.nbio_get_sockaddr,
+            Tuple{LD, LK.plsocket, Int, Vector{UInt8}, Base.RefValue{Int}},
+            false
+        ),
+        (LK.nbio_get_ip4, Tuple{LD, Int, Vector{UInt8}, Bool}, false),
+        (LK.nbio_unify_ip4, Tuple{LD, Int, UInt32}, false),
+        (LK.compare_socket_symbols, Tuple{LD, LK.word, LK.word}, false),
+        (LK.write_socket_symbol, Tuple{LD, LK.IOSTREAM, LK.word, Int}, false),
+        (LK.tcp_unify_socket, Tuple{LD, Int, LK.plsocket}, false),
+        (LK.tcp_get_socket, Tuple{LD, Int}, false),
+        (LK.get_socket_from_stream, Tuple{LD, Int}, false),
+        (LK.create_socket, Tuple{LD, Cint, Cint, Int}, false),
+        (LK._atom_domain_error, Tuple{LD, String, T}, false),
+        (LK.Sfilter_read, Tuple{LK.tcp_readFunctions{T}, Vector{UInt8}, Int, Int}, false),
+        (LK.Sfilter_write, Tuple{LK.tcp_writeFunctions{T}, Vector{UInt8}, Int, Int}, false),
+        (LK.Sfilter_close, Tuple{LK.tcp_readFunctions{T}}, false),
+        (LK.Sfilter_close, Tuple{LK.tcp_writeFunctions{T}}, false),
+        (
+            LK.Sfilter_control,
+            Tuple{LK.tcp_readFunctions{T}, Int, Base.RefValue{Int64}},
+            false
+        ),
+        [
+            (f, Tuple{LD, Int, Int, LK.control_t{T}}, false) for f in (
+                LK.pl_setopt2_va, LK.pl_getopt2_va, LK.pl_open_socket3_va,
+                LK.pl_listen2_va,
+                LK.pl_close_socket1_va, LK.socket_create2_va, LK.tcp_socket1_va,
+                LK.pl_connect2_va,
+                LK.pl_bind2_va, LK.pl_accept3_va
+            )
+        ]...,
         (LK.notify_registered_foreign, Tuple{GD, LD, T, Int, MOD}, false),
         (LK.bindForeign!, Tuple{GD, LD, MOD, String, Int, Int, UInt8}, false),
         (LK.activate_static_extension, Tuple{GD, LD, MOD, String}, false),
@@ -7179,16 +7475,252 @@ _manifest_filesex(T) = begin
         ]...
     )
 end
+# S13CTIME — library(time)'s foreign half (packages/clib/time.jl, time_types.jl) and the three `pl_error` ids it adds.
+_manifest_s13ctime(T) = begin
+    GD = LK.PL_global_data{T}
+    LD = LK.PL_local_data{T}
+    MOD = LK.module_t{T}
+    EV = LK.clib_event{T}
+    S = LK.clib_schedule{T}
+    (
+        (LK.allocEvent, Tuple{LD, Int}, false),
+        (LK.insertEvent, Tuple{S, EV}, false),
+        (LK.unlinkEvent, Tuple{S, EV}, false),
+        (LK.freeEvent, Tuple{S, EV}, false),
+        (LK.cleanupHandler, Tuple{GD}, false),
+        (LK.installHandler, Tuple{GD, LD}, false),
+        (LK.cleanup, Tuple{GD, LD}, false),
+        (LK.cleanup_thread, Tuple{GD, LD, Nothing}, false),
+        (LK.nextEvent, Tuple{S}, false),
+        (LK.alarm_loop, Tuple{LD, S}, false),
+        (LK.Pause, Tuple{LD, Float64}, false),
+        (LK.Pause, Tuple{Nothing, Float64}, false),
+        (LK.on_alarm, Tuple{GD, LD, Int}, false),
+        (LK.installEvent, Tuple{LD, EV}, false),
+        (LK.uninstallEvent, Tuple{S, EV}, false),
+        (LK.removeEvent, Tuple{S, EV}, false),
+        (LK.alarm_error, Tuple{LD, Int, Int}, false),
+        (LK.get_timer, Tuple{LD, Int}, false),
+        (LK.existence_error_removed, Tuple{LD, Int}, false),
+        (LK.alarm4_gen, Tuple{LD, Bool, Int, Int, Int, Int}, false),
+        (LK.unify_event_goal, Tuple{LD, Int, EV}, false),
+        (LK.install_time, Tuple{GD, LD, MOD}, false),
+        (LK.release_alarm_symbol, Tuple{LD, LK.word}, false),
+        (LK.compare_alarm_symbols, Tuple{LD, LK.word, LK.word}, false),
+        (LK.write_alarm_symbol, Tuple{LD, LK.IOSTREAM, LK.word, Int}, false),
+        (LK._alarm_serial, Tuple{GD, LK.word}, false),
+        (LK.pl_error, Tuple{LD, Int, String, String, Int}, false),
+        (LK.pl_error, Tuple{LD, Int, String, Int, String, String}, false),
+        [
+            (f, Tuple{LD, Int, Int, LK.control_t{T}}, false) for f in (
+                LK.pl_alarm_at4_va, LK.pl_alarm4_va, LK.pl_alarm_at3_va,
+                LK.pl_alarm3_va,
+                LK.pl_install_alarm1_va, LK.pl_install_alarm2_va,
+                LK.pl_uninstall_alarm1_va,
+                LK.pl_remove_alarm1_va, LK.pl_current_alarms5_va, LK.pl_time_debug1_va
+            )
+        ]...
+    )
+end
+_manifest_s13ctime_plain() = (
+    (LK._time_now_us, Tuple{}, false),
+    (LK._time_us, Tuple{Float64}, false),
+    (LK._alarm_timedwait, Tuple{Threads.Condition, Float64}, false)
+)
 _manifest_filesex_plain() = (
+    # S13CURI — library(uri) (packages/clib/uri.jl)
+    (LK.set_flags, Tuple{Vector{UInt16}, String, UInt16}, false),
+    (LK.fill_flags, Tuple{}, false),
+    (LK.no_escape, Tuple{Int, UInt16}, false),
+    (LK.iri_no_escape, Tuple{Int, UInt16}, false),
+    (LK._uri_at, Tuple{Vector{UInt32}, Int}, false),
+    (LK.hex, Tuple{Vector{UInt32}, Int, Int}, false),
+    (LK.get_encoded_utf8_cont_1, Tuple{Vector{UInt32}, Int}, false),
+    (LK.get_encoded_utf8_cont, Tuple{Vector{UInt32}, Int, Int, Int}, false),
+    (LK.get_encoded_utf8, Tuple{Vector{UInt32}, Int}, false),
+    (LK._uri_norange, Tuple{}, false),
+    (LK.init_charbuf, Tuple{}, false),
+    (LK.init_charbuf_at_size, Tuple{Int}, false),
+    (LK.add_charbuf, Tuple{LK.charbuf, Int}, false),
+    (LK.hexdigit, Tuple{Int}, false),
+    (LK.add_encoded_charbuf, Tuple{LK.charbuf, Int, UInt16}, false),
+    (LK.iri_add_encoded_charbuf, Tuple{LK.charbuf, Int, UInt16}, false),
+    (LK.add_nchars_charbuf, Tuple{LK.charbuf, Int, Vector{UInt32}, Int}, false),
+    (LK.range_has_escape, Tuple{LK.uri_range, UInt16}, false),
+    (LK.range_is_unreserved, Tuple{LK.uri_range, Bool, UInt16}, false),
+    (LK.add_verb_range_charbuf, Tuple{LK.charbuf, LK.uri_range}, false),
+    (LK.add_decoded_range_charbuf, Tuple{LK.charbuf, LK.uri_range, UInt16}, false),
+    (LK.add_normalized_range_charbuf, Tuple{LK.charbuf, LK.uri_range, Bool, UInt16}, false),
+    (LK.add_range_charbuf, Tuple{LK.charbuf, LK.uri_range, Bool, Bool, UInt16}, false),
+    (LK.add_lwr_range_charbuf, Tuple{LK.charbuf, LK.uri_range, Bool, Bool, UInt16}, false),
+    (LK._uri_noranges, Tuple{}, false),
+    (LK.skip_not, Tuple{Vector{UInt32}, Int, Int, String}, false),
+    (LK.parse_uri, Tuple{Vector{UInt32}}, false),
+    (
+        LK.normalize_query_and_fragment,
+        Tuple{LK.charbuf, LK.uri_component_ranges, Bool, Bool},
+        false
+    ),
+    (
+        LK.normalize_in_charbuf,
+        Tuple{LK.charbuf, LK.uri_component_ranges, Bool, Bool},
+        false
+    ),
+    (LK.ranges_in_charbuf, Tuple{LK.charbuf, LK.uri_component_ranges}, false),
+    (LK.remove_last_segment, Tuple{Vector{UInt32}, Int, Int}, false),
+    (LK.uri_fetch, Tuple{Vector{UInt32}, Int, Int, Int}, false),
+    (LK.removed_dot_segments, Tuple{Int, Vector{UInt32}, Int}, false),
     (LK._file_statx, Tuple{String}, false),
     (LK._c_long, Tuple{Float64}, false),
     (LK._c_time, Tuple{}, false),
+    # S13CUID — library(uid) (packages/clib/uid.jl)
+    (LK._uid_bytes, Tuple{Ptr{UInt8}}, false),
+    # S13CUNIX — library(unix) (packages/clib/unix.jl)
+    (LK._wifexited, Tuple{Int}, false),
+    (LK._wifsignaled, Tuple{Int}, false),
+    (LK._wifstopped, Tuple{Int}, false),
+    (LK._clib_cstr, Tuple{Vector{UInt8}}, false),           # S13CRLIM
+    (LK.close_underlying_fd, Tuple{Union{Nothing, LK.IOSTREAM}}, false),
+    (LK.detach_process, Tuple{}, false),
+    # S13CHASH — md5.c (packages/clib/md5.jl)
+    (LK.md5_process, Tuple{LK.md5_state_t, Vector{UInt8}, Int}, false),
+    (LK.md5_init, Tuple{LK.md5_state_t}, false),
+    (LK.md5_append, Tuple{LK.md5_state_t, Vector{UInt8}, Int}, false),
+    (LK.md5_finish, Tuple{LK.md5_state_t}, false),
+    # S13CSHA — sha1/sha1.c, sha2.c, hmac.c (packages/clib/sha.jl)
+    (LK.sha_word32, Tuple{Vector{UInt8}, Int}, false),
+    (LK.sha_word64, Tuple{Vector{UInt8}, Int}, false),
+    (LK.sha1_compile, Tuple{LK.clib_sha1_ctx}, false),
+    (LK.sha1_begin, Tuple{LK.clib_sha1_ctx}, false),
+    (LK.sha1_hash, Tuple{Vector{UInt8}, Int, LK.clib_sha1_ctx}, false),
+    (LK.sha1_end, Tuple{LK.clib_sha1_ctx}, false),
+    (LK.sha1, Tuple{Vector{UInt8}, Int}, false),
+    (LK.sha256_compile, Tuple{LK.sha256_ctx}, false),
+    (LK.sha256_hash, Tuple{Vector{UInt8}, Int, LK.sha256_ctx}, false),
+    (LK.sha_end1, Tuple{LK.sha256_ctx, Int}, false),
+    (LK.sha224_begin, Tuple{LK.sha256_ctx}, false),
+    (LK.sha224_end, Tuple{LK.sha256_ctx}, false),
+    (LK.sha256_begin, Tuple{LK.sha256_ctx}, false),
+    (LK.sha256_end, Tuple{LK.sha256_ctx}, false),
+    (LK.sha512_compile, Tuple{LK.sha512_ctx}, false),
+    (LK.sha512_hash, Tuple{Vector{UInt8}, Int, LK.sha512_ctx}, false),
+    (LK.sha_end2, Tuple{LK.sha512_ctx, Int}, false),
+    (LK.sha384_begin, Tuple{LK.sha512_ctx}, false),
+    (LK.sha384_end, Tuple{LK.sha512_ctx}, false),
+    (LK.sha512_begin, Tuple{LK.sha512_ctx}, false),
+    (LK.sha512_end, Tuple{LK.sha512_ctx}, false),
+    (LK.sha2_begin, Tuple{Int, LK.sha2_ctx}, false),
+    (LK.sha2_hash, Tuple{Vector{UInt8}, Int, LK.sha2_ctx}, false),
+    (LK.sha2_end, Tuple{LK.sha2_ctx}, false),
+    (LK.sha2, Tuple{Int, Vector{UInt8}, Int}, false),
+    (LK.hmac_sha_start, Tuple{LK.clib_sha1_ctx}, false),
+    (LK.hmac_sha_update, Tuple{Vector{UInt8}, Int, LK.clib_sha1_ctx}, false),
+    (LK.hmac_sha_finish, Tuple{LK.clib_sha1_ctx}, false),
+    (LK.hmac_sha_begin, Tuple{LK.hmac_ctx{LK.clib_sha1_ctx}}, false),
+    (LK.hmac_sha_key, Tuple{Vector{UInt8}, Int, LK.hmac_ctx{LK.clib_sha1_ctx}}, false),
+    (LK.hmac_sha_data, Tuple{Vector{UInt8}, Int, LK.hmac_ctx{LK.clib_sha1_ctx}}, false),
+    (LK.hmac_sha_end, Tuple{Int, LK.hmac_ctx{LK.clib_sha1_ctx}}, false),
+    (
+        LK.hmac_sha,
+        Tuple{LK.clib_sha1_ctx, Vector{UInt8}, Int, Vector{UInt8}, Int, Int},
+        false
+    ),
+    (LK.hmac_sha_start, Tuple{LK.sha256_ctx}, false),
+    (LK.hmac_sha_update, Tuple{Vector{UInt8}, Int, LK.sha256_ctx}, false),
+    (LK.hmac_sha_finish, Tuple{LK.sha256_ctx}, false),
+    (LK.hmac_sha_begin, Tuple{LK.hmac_ctx{LK.sha256_ctx}}, false),
+    (LK.hmac_sha_key, Tuple{Vector{UInt8}, Int, LK.hmac_ctx{LK.sha256_ctx}}, false),
+    (LK.hmac_sha_data, Tuple{Vector{UInt8}, Int, LK.hmac_ctx{LK.sha256_ctx}}, false),
+    (LK.hmac_sha_end, Tuple{Int, LK.hmac_ctx{LK.sha256_ctx}}, false),
+    (LK.hmac_sha, Tuple{LK.sha256_ctx, Vector{UInt8}, Int, Vector{UInt8}, Int, Int}, false),
+    (LK.sha_context_bytes, Tuple{LK.sha4pl_context}, false),
+    (LK.sha_context_of, Tuple{Vector{UInt8}}, false),
+    (LK.to64, Tuple{Vector{UInt8}, UInt32, Int}, false),
+    (LK.md5_crypt, Tuple{Vector{UInt8}, Vector{UInt8}}, false),
+    (LK.crypt_cstring, Tuple{Vector{UInt8}}, false),
+    (
+        LK.alloc_hash_context,
+        Tuple{LK.IOSTREAM, Bool, LK.hash_algorithm, Int, LK.md5_state_t},
+        false
+    ),
+    (LK.free_hash_context, Tuple{LK.hash_context{LK.md5_state_t}}, false),
+    (LK.hash_append, Tuple{LK.hash_context{LK.md5_state_t}, Vector{UInt8}, Int}, false),
+    (LK.hash_finish, Tuple{LK.hash_context{LK.md5_state_t}, Vector{UInt8}}, false),
+    (LK.hash_digest_size, Tuple{LK.hash_algorithm}, false),
+    (
+        LK.Sfilter_read,
+        Tuple{LK.hash_context{LK.md5_state_t}, Vector{UInt8}, Int, Int},
+        false
+    ),
+    (
+        LK.Sfilter_write,
+        Tuple{LK.hash_context{LK.md5_state_t}, Vector{UInt8}, Int, Int},
+        false
+    ),
+    (LK.Sfilter_close, Tuple{LK.hash_context{LK.md5_state_t}}, false),
+    (Base.Enums._enum_hash, Tuple{LK.hash_algorithm, UInt64}, false),
+    (LK.Sfilter_read, Tuple{LK.unix_dummy, Vector{UInt8}, Int, Int}, false),
+    (LK.Sfilter_write, Tuple{LK.unix_dummy, Vector{UInt8}, Int, Int}, false),
+    (LK.Sfilter_close, Tuple{LK.unix_dummy}, false),
+    # S13CPROC — library(process) (packages/clib/process.jl)
+    (LK.p_stream, Tuple{}, false),
+    (LK._env_name_length, Tuple{Vector{UInt8}}, false),
+    (LK.already_in_env, Tuple{Vector{Vector{UInt8}}, Int, Vector{UInt8}}, false),
+    (LK._process_environ, Tuple{}, false),
+    (LK._waitpid, Tuple{Cint, Cint}, false),
+    (LK.close_ok, Tuple{Cint}, false),
+    (LK._spawn_stream!, Tuple{Vector{UInt64}, LK.p_stream, Int}, false),
+    (LK._cstrings, Tuple{Vector{Vector{UInt8}}}, false),
+    (LK._reap_detached, Tuple{}, false),
+    # S13CMEMF — the stream functions of a memory file
+    (LK.Sfilter_read, Tuple{LK.clib_memfile, Vector{UInt8}, Int, Int}, false),
+    (LK.Sfilter_write, Tuple{LK.clib_memfile, Vector{UInt8}, Int, Int}, false),
+    (LK.Sfilter_close, Tuple{LK.clib_memfile}, false),
+    (LK.seek64_memfile, Tuple{LK.clib_memfile, Int64, Int}, false),
+    # S13CSTRI — library(streaminfo) (packages/clib/streaminfo.jl)
+    (LK.print_byte, Tuple{LK.IOSTREAM, Int}, false),
+    (LK.print_buffer, Tuple{LK.IOSTREAM, LK.IOSTREAM, Int, Int}, false),
+    # S13CSTRI — library(uuid) (packages/clib/uuid.jl)
+    (LK._uuid_create, Tuple{}, false),
+    (LK._uuid_export, Tuple{Ptr{Cvoid}, Cint, Int}, false),
+    (LK.Sfilter_seek_slots, Tuple{LK.clib_memfile}, false),
+    (LK.Sfilter_seek64, Tuple{LK.clib_memfile, Int64, Int}, false),
+    # S13CSOCK — library(socket) (packages/clib/nonblockio.jl)
+    (LK.allocSocket, Tuple{Cint, Cint}, false),
+    (LK.freeSocket, Tuple{LK.plsocket}, false),
+    (LK.closeSocket, Tuple{LK.plsocket}, false),
+    (LK.need_retry, Tuple{Int}, false),
+    (LK.wait_socket, Tuple{LK.plsocket}, false),
+    (LK.nbio_setopt_stream, Tuple{LK.plsocket, LK.IOSTREAM, Bool}, false),
+    (LK.nbio_get_flags, Tuple{LK.plsocket}, false),
+    (LK.nbio_close_input, Tuple{LK.plsocket}, false),
+    (LK.nbio_close_output, Tuple{LK.plsocket}, false),
+    (LK.is_nbio_socket, Tuple{LK.plsocket}, false),
+    (LK.nbio_domain, Tuple{LK.plsocket}, false),
+    (LK._store_ip4!, Tuple{Vector{UInt8}, UInt32}, false),
+    (LK._socket_id, Tuple{Vector{UInt8}}, false),
     (LK._extension_sigs, Tuple{typeof(LK.PL_predicates_from_load)}, false),
     # LOADGAP1 — dlopen(3) and friends (src/pl-load.jl)
     (LK.PL_dlopen, Tuple{String, Int}, false),
     (LK.PL_dlerror, Tuple{}, false),
     (LK.PL_dlsym, Tuple{Ptr{Cvoid}, String}, false),
-    (LK.PL_dlclose, Tuple{Ptr{Cvoid}}, false)
+    (LK.PL_dlclose, Tuple{Ptr{Cvoid}}, false),
+    # S13CCGI — library(cgi): the byte helpers of packages/clib/form.jl and cgi.jl
+    (LK.isnumber, Tuple{Vector{UInt8}}, false),
+    (LK._form_at, Tuple{Vector{UInt8}, Int}, false),
+    (LK._form_strchr, Tuple{Vector{UInt8}, Int, UInt8}, false),
+    (LK._form_starts, Tuple{Vector{UInt8}, Int, Vector{UInt8}}, false),
+    (LK.dehex, Tuple{UInt8}, false),
+    (LK.isalnum_c, Tuple{UInt8}, false),
+    (LK.form_argument_decode, Tuple{Vector{UInt8}, Int, Int}, false),
+    (LK.find_boundary, Tuple{Vector{UInt8}, Int, Int, Vector{UInt8}}, false),
+    (
+        LK.attribute_of_multipart_header,
+        Tuple{Vector{UInt8}, Vector{UInt8}, Int, Int},
+        false
+    ),
+    (LK.looking_at_blank_lines, Tuple{Vector{UInt8}, Int, Int}, false),
+    (LK.next_line, Tuple{Vector{UInt8}, Int}, false)
 )
 
 # ZIP1-1 — the minizip hand port (src/minizip/ioapi.jl, src/minizip/unzip.jl): the IO layer and the reader's first part. One entry set per source type
@@ -7520,7 +8052,7 @@ end
 
 # the same, on plain values: one entry each
 const _MANIFEST_LB2B_FREE = (
-    (LK._passwd_dir_offset, Tuple{Bool, Int}, false),
+    (LK._passwd_dir_offset, Tuple{Bool, Bool, Int}, false),
     (LK._getpwnam_dir, Tuple{String, Int}, false),
     (LK.file_name_is_iri, Tuple{String}, false), (LK.statfunc, Tuple{String}, false),
     (LK.LastModifiedFile, Tuple{String}, false), (LK.SizeFile, Tuple{String}, false),
@@ -7897,6 +8429,10 @@ const _MANIFEST_MISC3_FREE = (
 )
 
 # TAIL3: the pl-ext.c extensions chain (src/pl-ext.jl). Allocating by nature: they copy strings and tables.
+# pl-bf.c's wrapper with its two defaults (`alloc_wrapper`): the concrete types the hook rows are written over.
+const _BF_W = LK.MpAllocWrapper{typeof(LK.default_realloc), typeof(LK.default_free)}
+const _BF_CTX = typeof(LK.MpAllocWrapper().bf_context)
+_manifest_call_hook(h, args...) = h(args...)
 const _MANIFEST_TAIL3_FREE = (
     (LK.dupStr, Tuple{String}, false),
     (LK.dupStr, Tuple{Nothing}, false),
@@ -7913,18 +8449,32 @@ const _MANIFEST_TAIL3_FREE = (
     ),
     (LK.cleanupExtensions, Tuple{LK.ExtensionChain}, false),
     # pl-bf.c (src/pl-bf.jl); default_realloc/default_free are MISC3's rows
-    (LK.bf_context_t, Tuple{}, false),
+    (_BF_CTX, Tuple{}, false),
     (LK.MpAllocWrapper, Tuple{}, false),
+    (
+        LK.MpAllocWrapper,
+        Tuple{typeof(LK.default_realloc), typeof(LK.default_free)},
+        false
+    ),
+    (LK.BfReallocHook{_BF_W}, Tuple{_BF_W}, false),
+    (LK.BfFreeHook{_BF_W}, Tuple{_BF_W}, false),
     (
         LK.bf_context_init!,
         Tuple{
-            LK.bf_context_t, typeof(LK.default_realloc), typeof(LK.default_free), Ptr{Cvoid}
+            _BF_CTX, LK.BfReallocHook{_BF_W}, LK.BfFreeHook{_BF_W},
+            Ptr{Cvoid}
         },
         false
     ),
-    (LK.my_bf_realloc, Tuple{LK.MpAllocWrapper, Ptr{Cvoid}, Ptr{Cvoid}, Int}, false),
-    (LK.my_bf_free, Tuple{LK.MpAllocWrapper, Ptr{Cvoid}, Ptr{Cvoid}, Int}, false),
-    (LK.initBF, Tuple{LK.MpAllocWrapper}, false),
+    (
+        _manifest_call_hook,
+        Tuple{LK.BfReallocHook{_BF_W}, Ptr{Cvoid}, Ptr{Cvoid}, Int},
+        false
+    ),
+    (_manifest_call_hook, Tuple{LK.BfFreeHook{_BF_W}, Ptr{Cvoid}, Ptr{Cvoid}, Int}, false),
+    (LK.my_bf_realloc, Tuple{_BF_W, Ptr{Cvoid}, Ptr{Cvoid}, Int}, false),
+    (LK.my_bf_free, Tuple{_BF_W, Ptr{Cvoid}, Ptr{Cvoid}, Int}, false),
+    (LK.initBF, Tuple{_BF_W}, false),
     (LK.bf_not_implemented, Tuple{IOBuffer, String}, false),
     (LK.bf_not_implemented, Tuple{String}, false)
 )
@@ -8361,7 +8911,7 @@ _manifest_g1gc5(::Type{T}) where {T} = (
 # THR: the `free_symbol` hook of the queue table (src/pl-incl.jl struct; call method in src/pl-thread.jl) is a callable
 # struct: as `gc_trail_chain` below, a manifest entry cannot name an instance, so the call method is analysed through this named function, and its
 # coverage is a DISPATCH_EXEMPT row (the instance, `which`).
-_manifest_call_hook(h, args...) = h(args...)
+# (`_manifest_call_hook` is defined above `_MANIFEST_TAIL3_FREE`, the first rows that use it.)
 # G1-6a/6b: the compaction of the collector (src/pl-gccompact.jl); every entry AllocCheck-false (they build vectors and error messages).
 # `gc_trail_chain` is a callable struct: its call method is reached through an INSTANCE, and `compact_trail` with it is its own specialisation.
 # A manifest entry's first element is a `Function` or a `Type` (`ManifestEntry`), never an instance: the call method is analysed
@@ -8759,7 +9309,7 @@ _manifest_fligap1(::Type{T}) where {T} = (
     # FLIGAP2: PL_free_blob and the dispatch hook with its poll (pl-fli.c)
     (LK.blob_name_is_null, Tuple{LK.PL_blob_t, Int, Vector{UInt8}}, false),
     (LK.PL_free_blob, Tuple{LK.PL_local_data{T}, UInt64}, false),
-    (LK.PL_dispatch_hook, Tuple{LK.PL_global_data{T}, Function}, false),
+    (LK.PL_dispatch_hook, Tuple{LK.PL_global_data{T}, Ptr{Cvoid}}, false),
     (LK.input_on_stream, Tuple{LK.PL_local_data{T}, LK.IOSTREAM}, false),
     (
         LK.PL_dispatch,
@@ -9194,6 +9744,10 @@ const _DISPATCH_MANIFEST_TUPLE = (
     _manifest_filesex(_M2)...,
     _manifest_filesex(_M3)...,
     _manifest_filesex_plain()...,
+    _manifest_s13ctime(_M1)...,
+    _manifest_s13ctime(_M2)...,
+    _manifest_s13ctime(_M3)...,
+    _manifest_s13ctime_plain()...,
     _manifest_zlib_plain()...,
     _manifest_minizip(_M1)...,
     _manifest_minizip(_M2)...,
@@ -9331,6 +9885,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.functor_literal, Tuple{UInt64}, true), (LK.functor_arity, Tuple{UInt64}, true),
     (LK.atom_operand, Tuple{UInt64, UInt64}, false),
     (LK.atom_literal, Tuple{UInt64}, true), (LK.atom_operand_word, Tuple{UInt64}, true),
+    (LK._trie_atom_word, Tuple{UInt64}, true),
     (LK.VAROFFSET, Tuple{Int}, true), (LK.VARNUM, Tuple{UInt64}, true),
     (LK.sizeofClause, Tuple{Int}, true),
     (LK.must_copy_attvar, Tuple{UInt64, Int, Int}, true),   # AV6: no T in its signature — once, not per term type
@@ -9560,6 +10115,8 @@ const _DISPATCH_MANIFEST_TUPLE = (
     # SEEK — the seek layer (pl-stream.c)
     (LK.Sunit_size, Tuple{LK.IOSTREAM}, false),
     (LK.S_has_seek, Tuple{LK.IOSTREAM}, false),
+    (LK.S_has_seek_member, Tuple{LK.IOSTREAM}, false),
+    (LK.S_has_seek_builtin, Tuple{LK.IOSTREAM}, false),
     (LK.Sseek_julia_io, Tuple{LK.Sjulia_io, Int64, Int64}, false),
     (LK.S_seek64, Tuple{LK.IOSTREAM, Int64, Int64}, false),
     (LK.S__seek_update, Tuple{LK.IOSTREAM, Int64}, false),
@@ -9583,6 +10140,8 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.Sread_filter, Tuple{LK.IOSTREAM, Vector{UInt8}, Int64, Int64}, false),
     (LK.Swrite_filter, Tuple{LK.IOSTREAM, Vector{UInt8}, Int64, Int64}, false),
     (LK.Sclose_filter, Tuple{LK.IOSTREAM}, false),
+    (LK.Sseek_filter, Tuple{LK.IOSTREAM, Int64, Int}, false),
+    (LK.Sseek_slots_filter, Tuple{LK.IOSTREAM}, false),
     (LK.S_control, Tuple{LK.IOSTREAM, Int64, Nothing}, false),
     (LK.S_control, Tuple{LK.IOSTREAM, Int64, Base.RefValue{Int64}}, false),
     # STREAM1 — pl-stream.c: STRYLOCK, unallocStream, Sclosehook, run_close_hooks, Scleanup
@@ -9724,7 +10283,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.timespec_cmp, Tuple{Float64, Float64}, false),
     (LK.timespec_msecs, Tuple{Float64}, false),
     (LK.timespec_add_double, Tuple{Float64, Float64}, false),
-    (LK.Pause, Tuple{Float64}, false), (LK.RemoveFile, Tuple{String}, false),
+    (LK.RemoveFile, Tuple{String}, false),
     (LK.text_string, Tuple{LK.PL_chars_t}, false), (LK.ld_statistics, Tuple{}, false),
     (LK._errno_msg, Tuple{String, Int}, false),
     # TH1-B — the lock table's own functions (src/pl-thread.jl) and the copy of a mutex (src/pl-incl.jl); no term type
@@ -10291,6 +10850,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.copy_fd, Tuple{LK.PlldState{IOBuffer}, Cint, Cint}, false),
     (LK._plld_fd, Tuple{Base.Filesystem.File}, false),
     (LK._plld_open, Tuple{String, Int, Int}, false),
+    (LK._plld_remove, Tuple{String}, false),
     (LK.createOutput, Tuple{LK.PlldState{IOBuffer}}, false),
     (LK.catchSignals, Tuple{LK.PlldState{IOBuffer}}, false),
     (LK.plld_main, Tuple{LK.PlldState{IOBuffer}, Vector{String}}, false),
@@ -11037,6 +11597,18 @@ const JET_DISPATCH_ALLOWED = [
         callee=LK.Sfilter_control,
         argtypes=Tuple{LK.AbstractSfilter, Int, Any},
         reason="pl-stream.c Ssetenc, Sflush, S__seterror, Ssize: (*s->functions->control)(s->handle, op, arg), an indirect call per control action of a filter stream, same as upstream (STREAMX)"
+    ),
+    (
+        caller=LK.Sseek_filter,
+        callee=LK.Sfilter_seek64,
+        argtypes=Tuple{LK.AbstractSfilter, Int64, Int},
+        reason="pl-stream.c Sseek64, Stell64: (*s->functions->seek64)(s->handle, pos, whence), one indirect call per seek of a filter stream, same as upstream (STREAMX)"
+    ),
+    (
+        caller=LK.Sseek_slots_filter,
+        callee=LK.Sfilter_seek_slots,
+        argtypes=Tuple{LK.AbstractSfilter},
+        reason="pl-stream.c Sseek64, Stell64: the tests of s->functions->seek and ->seek64, a load from the set, same as upstream (STREAMX)"
     )
 ]
 
@@ -11047,7 +11619,7 @@ const JET_DISPATCH_FAMILY = [
     (LK.S_close, Tuple{LK.IOSTREAM}, 1),
     (LK.S_read_wrapped, Tuple{LK.IOSTREAM, Vector{UInt8}, Int, Int}, 1),
     (LK.S_close_wrapped, Tuple{LK.IOSTREAM}, 1),
-    (LK.S_seek64, Tuple{LK.IOSTREAM, Int64, Int}, 0),
+    (LK.S_seek64, Tuple{LK.IOSTREAM, Int64, Int}, 1),
     (LK.Swrite_stderr, Tuple{LK.IOSTREAM, Vector{UInt8}, Int, Int}, 0),
     # STREAMX (pending Shivaji's word, Q2): the barrier functions hold one allowed dispatch each, and the callers reach it:
     # the counts below are what the structure predicts (MEASURE ON THE LANE with `_sa_opt_reports`; `S_read` has its own
@@ -11056,7 +11628,12 @@ const JET_DISPATCH_FAMILY = [
     (LK.Sread_filter, Tuple{LK.IOSTREAM, Vector{UInt8}, Int64, Int64}, 1),
     (LK.Swrite_filter, Tuple{LK.IOSTREAM, Vector{UInt8}, Int64, Int64}, 1),
     (LK.Sclose_filter, Tuple{LK.IOSTREAM}, 1),
-    (LK.S_control, Tuple{LK.IOSTREAM, Int64, Nothing}, 1)
+    (LK.S_control, Tuple{LK.IOSTREAM, Int64, Nothing}, 1),
+    # S13FSEEK: the seek barriers; `S_has_seek` and `S_has_seek_member` reach the slots' one.
+    (LK.Sseek_filter, Tuple{LK.IOSTREAM, Int64, Int}, 1),
+    (LK.Sseek_slots_filter, Tuple{LK.IOSTREAM}, 1),
+    (LK.S_has_seek, Tuple{LK.IOSTREAM}, 1),
+    (LK.S_has_seek_member, Tuple{LK.IOSTREAM}, 1)
 ]
 
 # `is_ground(t)` with an untyped argument is the interface's FALLBACK for implementations without a
@@ -11246,6 +11823,12 @@ const DISPATCH_EXEMPT = (
         (LK.Sfilter_close, Tuple{LK.AbstractSfilter}) => "STREAMX: the default of a filter's close callback (the record's methods are a package's, an open set); the dispatch to them is Sclose_filter, which is checked"
     ),
     (
+        (LK.Sfilter_seek64, Tuple{LK.AbstractSfilter, Int64, Int}) => "STREAMX: the default of a filter's seek callback (the record's methods are a package's, an open set); the dispatch to them is Sseek_filter, on the allowlist"
+    ),
+    (
+        (LK.Sfilter_seek_slots, Tuple{LK.AbstractSfilter}) => "STREAMX: the default of a filter's seek slots (both NULL); the dispatch to the records' methods is Sseek_slots_filter, on the allowlist"
+    ),
+    (
         (LK.Sfilter_control, Tuple{LK.AbstractSfilter, Int, Any}) => "STREAMX: the default of a filter's control callback (the record's methods are a package's, an open set); the dispatch to them is S_control, which is checked"
     ),
     (
@@ -11307,6 +11890,18 @@ const DISPATCH_EXEMPT = (
             LK.MutexFreeHook{_M2}(Union{Nothing, LK.AbstractUserMutex}[]),
             Tuple{UInt64, UInt64}
         ) => "THR: the call method of the callable struct MutexFreeHook (src/pl-mutex.jl); a manifest entry cannot name an instance, so it is analysed through the entry of _manifest_call_hook"
+    ),
+    (
+        (
+            LK.BfReallocHook(LK.MpAllocWrapper()),
+            Tuple{Ptr{Cvoid}, Ptr{Cvoid}, Int}
+        ) => "S13FTYP: the call method of the callable struct BfReallocHook (src/pl-bf.jl); a manifest entry cannot name an instance, so it is analysed through the entry of _manifest_call_hook"
+    ),
+    (
+        (
+            LK.BfFreeHook(LK.MpAllocWrapper()),
+            Tuple{Ptr{Cvoid}, Ptr{Cvoid}, Int}
+        ) => "S13FTYP: the call method of the callable struct BfFreeHook (src/pl-bf.jl); a manifest entry cannot name an instance, so it is analysed through the entry of _manifest_call_hook"
     ),
     (
         (

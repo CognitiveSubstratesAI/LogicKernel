@@ -163,4 +163,6 @@ MUTANTS = [
     m("DG1-K1 ACQUIRE_DTOA_LOCK: answers 0 where the type is Nothing", "function ACQUIRE_DTOA_LOCK(n::Int)::Nothing\n    return nothing", "function ACQUIRE_DTOA_LOCK(n::Int)::Nothing\n    return 0"),
     m("DG1-K2 FREE_DTOA_LOCK: answers 0 where the type is Nothing", "function FREE_DTOA_LOCK(n::Int)::Nothing\n    return nothing", "function FREE_DTOA_LOCK(n::Int)::Nothing\n    return 0"),
     m("DG1-X1 Exp_mask: the infinity mask is 0x7fe00000", "const Exp_mask = 0x7ff00000", "const Exp_mask = 0x7fe00000"),
+    dict(id="S13JT2-DT1 dtoa: ilim == 0 on the tie takes one digit (aimed by _dg(0.5, 3, 0))", file=F, targets=TARGETS,
+         old="cmp_Bigint(b, S) <= 0 && @goto no_digits", new="cmp_Bigint(b, S) < 0 && @goto no_digits"),
 ]

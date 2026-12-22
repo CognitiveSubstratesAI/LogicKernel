@@ -371,12 +371,10 @@ end
 # the template keeps nothing of it. H11 asserts the boot left the stacks exactly as upstream's boot leaves them
 # (`compileFile_leaves`, plus the one trail entry the call of `'$load_additional_boot_files'` keeps): no other frame or
 # term reference made by the boot survives it.
-# DIVERGES: `threads` is false (src/os/pl-prologflag.jl, read-only), upstream's own single-thread build
-# (`MULTI_THREADED=OFF`: os/pl-prologflag.c:2620-2622, CMakeLists.txt:92), where the oracle is a threaded build: the
-# `:- if(current_prolog_flag(threads, true))` sections of the boot (init.pl:2557, 2720, 2735, 2754-2785, 982,
-# toplevel.pl:560: `$mt_load_file`, with_mutex, message queues, thread_statistics) compile their single-thread
-# branches. A scope decision about the build configuration, audit D-0354 item 3; the rows about those paths are pinned
-# as DIVERGES. The build's `-O` (pl-init.c:1280, `GD->cmdline.optimise`) is not applied: `optimise` stays false during
+# `threads` is true during the boot, as in the oracle's threaded build (src/os/pl-prologflag.jl), so the
+# `:- if(current_prolog_flag(threads, true))` sections of the boot (init.pl, load.pl:78, toplevel.pl:560) compile their
+# threaded branches. They are chosen at LOAD: a database keeps them whatever the flag is set to later, as a saved state.
+# The build's `-O` (pl-init.c:1280, `GD->cmdline.optimise`) is not applied: `optimise` stays false during
 # the boot (handoff flag F3). The `HOME` the boot reads is the `home` flag's tree (tools/build_home.jl builds it).
 """
     boot_global_data(T) -> PL_global_data{T}
@@ -395,6 +393,7 @@ function boot_global_data(::Type{T})::PL_global_data{T} where {T}
     )
     ld = PL_local_data{T}(gd)
     argv = [initpl]
+    setupGNUEmacsInferiorMode(gd, ld)                             # pl-init.c:1603, before setupProlog: the `-b` session's
     empty_at = boot_stacks(ld)                                    # H11: as emptyStacks! left them
     boot_from_source!(gd, ld, argv) ||
         error("boot_global_data: the boot compilation of $initpl failed")

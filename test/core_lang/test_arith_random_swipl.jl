@@ -168,7 +168,20 @@ end
         @info "AR1 DIFFERENTIAL NOT RUN LIVE: `swipl` is not on PATH here (the .out was checked). It runs in tools/run_tests.sh and CI."
     else
         sw = swipl_lines(_AP_PL, names)
-        @test sw == expected                                       # the .out is swipl's, still
+        # TAG1G (audit D-1501 item 2; guard comes out in the pin-move step): t132, t134, t138 and t141 use integers between the
+        # two tagged edges. The .out holds af9e2e7e's answers (+-2^55, a big integer there); swipl 10.1.20 (+-2^56) draws other
+        # numbers for t132/t134 and answers `type_error(state, 72057594037927935)` / `type_error(state, -72057594037927936)` for
+        # t138/t141. The four rows are left out of both sides while the live range is not the branch's; every other is compared.
+        edge = ("t132", "t134", "t138", "t141")
+        if lk_range_edge_skip(
+            @__FILE__, "t132, t134, t138 and t141: integers between 2^55 and 2^56"
+        )
+            @test length(lk_range_edge_drop_rows(expected, edge)) == length(expected) - 4
+            @test lk_range_edge_drop_rows(sw, edge) ==
+                lk_range_edge_drop_rows(expected, edge)
+        else
+            @test sw == expected                                   # the .out is swipl's, still
+        end
     end
 end
 

@@ -544,17 +544,17 @@ const operators = (
 
 # PORT: pl-op.c initOperators as initOperators!
 # DIVERGES: the database `gd` is an argument; the definitions are forced, so they need no local
-# data. The table is the system module's, created with it (src/pl-modul.jl). `GD->options.traditional`
-# is off: SWI-7 syntax.
+# data. The table is the system module's, created with it (src/pl-modul.jl).
 "Define SWI-Prolog's default operators in the `system` module of the database `gd` (pl-op.c)."
 function initOperators!(gd::PL_global_data{T})::Nothing where {T}
     sys = MODULE_system(gd)
     for (name, type, priority) in operators
         defOperator!(gd, nothing, sys, mk_sym(T, Symbol(name)), type, Int16(priority), true)
     end
-    # !GD->options.traditional
-    defOperator!(gd, nothing, sys, mk_sym(T, Symbol(".")), OP_YFX, Int16(100), true)
-    defOperator!(gd, nothing, sys, mk_sym(T, Symbol(":=")), OP_XFX, Int16(800), true)
+    if !gd.options.traditional
+        defOperator!(gd, nothing, sys, mk_sym(T, Symbol(".")), OP_YFX, Int16(100), true)
+        defOperator!(gd, nothing, sys, mk_sym(T, Symbol(":=")), OP_XFX, Int16(800), true)
+    end
     return nothing
 end
 

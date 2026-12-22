@@ -73,8 +73,8 @@ MUTANTS = [
          new="    nothing\n"),
     dict(id="SFILT1-B4 Sclose_filter of a stream with no record answers -1 instead of 0 (KILL f12)",
          file=S, targets=TS,
-         old="    f === nothing && return 0\n",
-         new="    f === nothing && return -1\n"),
+         old="    f === nothing && return 0\n    return Sfilter_close(f[])::Int\n",
+         new="    f === nothing && return -1\n    return Sfilter_close(f[])::Int\n"),
     dict(id="SFILT1-B5 Sread_filter of a stream with no record answers 0 (end of file) instead of -1 (KILL f12)",
          file=S, targets=TS,
          old="function Sread_filter(s::IOSTREAM, mem::Vector{UInt8}, from::Int, size::Int)::Int\n    f = s.filter\n    f === nothing && return -1\n",
@@ -138,7 +138,7 @@ MUTANTS = [
     # ── EQUIVALENT ──
     dict(id="SFILT1-Q1 S_control tests the function set before the filter: with the test removed the answer is the same (EQUIVALENT)",
          file=S, targets=TS,
-         old="function S_control(s::IOSTREAM, op::Int, @nospecialize(arg))::Int\n    if s.functions == Sfilterfunctions\n",
-         new="function S_control(s::IOSTREAM, op::Int, @nospecialize(arg))::Int\n    if true\n",
+         old="function S_control(\n    s::IOSTREAM, op::Int, @nospecialize(arg)\n)::Int\n    if s.functions == Sfilterfunctions\n",
+         new="function S_control(\n    s::IOSTREAM, op::Int, @nospecialize(arg)\n)::Int\n    if true\n",
          equivalent="src/os/pl-stream.jl, S_control: `s.filter` is set only by Snew(::AbstractSfilter, ...), which asserts the function set is Sfilterfunctions, so a stream whose set is not Sfilterfunctions has `filter === nothing` and the next line returns SCONTROL_NONE as the removed test would. Read, not run."),
 ]

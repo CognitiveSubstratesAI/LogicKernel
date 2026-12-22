@@ -93,7 +93,7 @@ MUTANTS = [
     dict(id="A15-M27 the message struct counts 16 bytes (KILL r06)", file=TH, targets=TARGETS,
          old="size += 32 ", new="size += 16 "),
     dict(id="A15-M28 the queue size leaves the records out (KILL r06)", file=TH, targets=TARGETS,
-         old="msgp.message === nothing || (size += _record_size(msgp.message))", new="msgp.message === nothing || (size += 0)"),
+         old="message === nothing || (size += _record_size(message))", new="message === nothing || (size += 0)"),
     dict(id="A15-M29 the queue size stops after the first message (KILL r06)", file=TH, targets=TARGETS,
          old="            msgp = msgp.next\n        end\n    finally\n        unlock(queue.gc_mutex)",
          new="            msgp = nothing\n        end\n    finally\n        unlock(queue.gc_mutex)"),

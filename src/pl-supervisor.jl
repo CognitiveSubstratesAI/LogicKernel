@@ -119,8 +119,9 @@ end
 # PORT: pl-supervisor.c freeCodesDefinition as freeCodesDefinition!
 # DIVERGES: the side table is left as it is: `S_VIRGIN` has no operand to read it. The WRAPPER branch needs the closure a
 # wrapper supervisor names, which is found in the database's table (`gd.closure_refs`): the method with `gd` is the whole
-# function, and the method without `gd` raises a named error for a wrapped predicate (the callers without a database are
-# `setDynamicDefinition!`, `resetProcedure!`; threading `gd` through them is TAB1's).
+# function, and the method without `gd` raises a named error for a wrapped predicate. It is reached only through the
+# database-less methods of `setDynamicDefinition!` and `resetProcedure!` (src/pl-proc.jl), which no call in `src/` uses
+# (S13TRIET); tests call them.
 "Reset `def`'s supervisor to the shared `S_VIRGIN`; a wrapped predicate keeps its wrapper and resets the wrapped supervisor (pl-supervisor.c `freeCodesDefinition`)."
 function freeCodesDefinition!(
     gd::PL_global_data{T}, def::Definition{T}, do_linger::Bool

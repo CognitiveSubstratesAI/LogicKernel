@@ -27,6 +27,9 @@ r2([L1,L2,L3]) :- findall(X, s(X), L1), del(s), findall(X, s(X), L2), assertz(sd
 % the whole variant table is destroyed
 r3(done) :- findall(X, p(X), _), '$tbl_variant_table'(V), !, trie_destroy(V).
 fs :- s(_), !.
+% s13triet01: `trie_lookup_delete/3` on a variant table node (swipl at the pin has no such predicate: hand-built node, see the testset)
+lfill :- findall(X, p(X), L), L == [1].
+lafter :- findall(X, p(X), L1), L1 == [1], assertz(d(3)), findall(X, p(X), L2), L2 == [1,3].
 """
 
 const _S13_ROWS = [("r1", "[[1],[1],[1,3]]"), ("r2", "[[1],[1],[1,3]]"), ("r3", "done")]
@@ -157,4 +160,42 @@ end
     end
     @test b.codes == cl.codes
     @test b.literals == [foo, bar]
+end
+
+# trie_lookup_delete/3 (pl-trie.c :4425-4452, `#if O_NESTED_TRIES`: not compiled at the pin, so swipl cannot be asked) takes the node of
+# `Value` below the node of `Index`. A variant key is one whole term and has no child, so the test moves the table of `user:p(_)` to a child
+# `k` below that node: then `Index` is `user:p(_)` and `Value` is `k`. After the delete the table is made again and follows the database,
+# as s13r01's r1 pins for `trie_delete/3`.
+@testset "s13triet01: trie_lookup_delete/3 of a variant table node runs the engine arms" begin
+    gd, ld = _s13_load()
+    @test _s13_ask(gd, ld, "lfill") == "true"
+    vt = LK.variant_table(ld, false)
+    fid = LK.PL_open_foreign_frame(ld)
+    a = LK.PL_new_term_refs(ld, 3)
+    @test LK.unify_trie(gd, ld, a, vt)
+    @test LK.PL_chars_to_term(ld, Vector{UInt8}("user:p(_)"), a + 1)
+    @test LK.PL_chars_to_term(ld, Vector{UInt8}("k"), a + 2)
+    rc, n = LK.trie_lookup(ld, vt, 0, -(a + 1 + 1), false, nothing)
+    @test rc == 1
+    v = vt.nodes[n].value
+    @test v != 0
+    atrie = LK.value_trie(gd, v)
+    @test atrie.IDG !== nothing
+    @test atrie.variant == n
+    rc, m = LK.trie_lookup(ld, vt, n, -(a + 2 + 1), true, nothing)
+    @test rc == 1
+    bits = LK.TN_PRIMARY | LK.TN_SECONDARY
+    vt.nodes[m].value = v
+    vt.nodes[m].flags |= vt.nodes[n].flags & bits
+    vt.nodes[n].value = 0
+    vt.nodes[n].flags &= ~bits
+    atrie.variant = m
+    ctx = LK.foreign_context{_S13}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    @test LK.pl_trie_lookup_delete3_va(ld, a, 3, ctx) == LK.FTRUE
+    @test ld.exception_term == 0
+    @test atrie.IDG === nothing
+    @test atrie.variant == 0
+    @test LK.trie_lookup(ld, vt, 0, -(a + 1 + 1), false, nothing)[1] != 1
+    LK.PL_close_foreign_frame(ld, fid)
+    @test _s13_ask(gd, ld, "lafter") == "true"
 end

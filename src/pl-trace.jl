@@ -2361,10 +2361,10 @@ function process_trace_action(
             fr = frame
         end
 
-        if _trace_atom_is(name, :retry)
+        if _trace_atom_is(ld, name, :retry)
             ld.debugstatus_retryFrame = fr                      # debugstatus.retryFrame = consTermRef(fr)
             return PL_TRACE_ACTION_RETRY
-        elseif _trace_atom_is(name, :skip)
+        elseif _trace_atom_is(ld, name, :skip)
             ld.debugstatus_skiplevel = UInt(levelFrame(ld.frames[fr]))
             ld.frames[fr].flags |= FR_SKIPPED                   # set(fr, FR_SKIPPED)
             return PL_TRACE_ACTION_CONTINUE

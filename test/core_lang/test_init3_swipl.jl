@@ -72,7 +72,8 @@ const _I3_HOME = "/opt/swi/home"
 const _I3_BOOT = "/opt/swi/home/boot.prc"
 const _I3_RDONLY = 1                                    # RC_RDONLY (pl-zip.h)
 
-# pl-init.c:1095-1103 setTraditional: the flag is written first; the atom table, where it exists, makes `resetListAtoms` run (a named refusal here)
+# pl-init.c:1095-1103 setTraditional: the atom table, where it exists, makes `resetListAtoms` run. Here that is a named refusal, raised before the
+# flag write (DIVERGES: upstream writes first): a refused call leaves the database as it was.
 @testset "setTraditional!" begin
     gd, _ = _i3_dbs()
     atoms = gd.atoms
@@ -90,13 +91,13 @@ const _I3_RDONLY = 1                                    # RC_RDONLY (pl-zip.h)
         @test e.step == "R2 LB7"
         @test LK.sym_text(e.culprit) == "traditional"
         @test occursin("resetListAtoms", e.what) && occursin("SWI-7 only", e.what)
-        @test gd.options.traditional === true           # written before the call
+        @test gd.options.traditional === false          # refused: nothing written
     finally
         atoms.initialised = was
     end
 end
 
-# pl-init.c:1194-1195: `--traditional` calls setTraditional(); the kernel refuses it either way (SWI-7 only), the flag is left written as upstream leaves it
+# pl-init.c:1194-1195: `--traditional` calls setTraditional(); the kernel refuses it either way (SWI-7 only), the flag written only with no atom table
 @testset "--traditional through parseCommandLineOptions" begin
     for initialised in (true, false)
         gd, ld = _i3_dbs()
@@ -111,7 +112,7 @@ end
             )
             @test e isa LK.NotPortedError
             @test e.step == "R2 LB7" && occursin("SWI-7 only", e.what)
-            @test gd.options.traditional === true
+            @test gd.options.traditional === !initialised
         finally
             gd.atoms.initialised = was
         end

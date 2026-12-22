@@ -95,7 +95,7 @@ end
 # ORIGINAL (PLAT8): `fprintf(stderr, "%s", text)`.
 "Write `text` to the standard error."
 function _wrapgcc_err(text::String)::Nothing
-    print(stderr, text)
+    print(_std_io(Base.stderr, 2), text)
 
     return nothing
 end

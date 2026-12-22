@@ -46,7 +46,7 @@ function main(
         PL_set_prolog_flag(gd, ld, "epilog", true)
     end
 
-    ok = PL_initialise!(gd, ld, argv)
+    ok = PL_initialise!(gd, ld, argv; os_signals=true)
     _main_ended(gd) && return gd.halt_exited[1]
 
     if !ok

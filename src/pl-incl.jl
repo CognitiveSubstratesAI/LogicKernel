@@ -3261,7 +3261,11 @@ end
 # `Clause` pointer (a clause) to a malloc'ed `cov_obj`. Here the key is the clause SERIAL (`gd.clause_serials[clause]`,
 # the number `lookup_clref` gives a clause on its first reference, src/pl-dbref.jl) in the high 32 bits and the pc OFFSET
 # into the clause's code in the low 32 bits (`COV_KEY_CLAUSE` (0xFFFFFFFF) for a clause site), and the value is the 1-based
-# index of the `cov_obj` in `coverage.objs`, which owns the objects. A table's enumeration order is its bucket order as
+# index of the `cov_obj` in `coverage.objs`, which owns the objects. A call site whose offset does not fit the low half
+# (only `'$cov_add'` can name one) has a synthetic key with the top bit set, numbered in `coverage.far_keys` (no key is
+# ever decoded: the object holds the clause and the offset). One further difference: upstream's table is one address space,
+# so the offset that reaches the clause record itself (-8 at the pin's 64-bit layout) is the same entry as the clause
+# site; here they are two entries. A table's enumeration order is its bucket order as
 # upstream's, over keys of another kind (upstream's are addresses: the order is not a kernel-independent fact either way).
 
 # PORT: pl-coverage.c cov_obj_type as COV_ANY
@@ -3298,6 +3302,7 @@ end
 "The coverage data of a thread (pl-coverage.h `struct coverage`): sites to counters."
 mutable struct coverage{T}
     table::CovTable                 # call-sites --> data
+    far_keys::Dict{Tuple{Int, Int}, UInt64}   # (serial, offset) -> key, for offsets the low half cannot hold
     objs::Vector{cov_obj{T}}        # the objects the table's values index
     references::Int                 # # threads using this
     flags::Int                      # COV_*
@@ -4324,7 +4329,7 @@ const L_GENERATION = 29
 # database its own unlocked mutex of the same name and the counters at 0: a lock object is never shared between two databases.
 "A counted mutex (pl-mutex.h `struct counting_mutex`): the lock, its name, how often it was taken, how many holds are open and how often taking it collided."
 mutable struct counting_mutex
-    const mutex::ReentrantLock                          # mutex itself
+    mutex::ReentrantLock                                # mutex itself (made anew by `reinit_threads_after_fork`)
     const name::String                                  # name of the mutex
     count::UInt64                                       # # times locked
     lock_count::UInt32                                  # # holds open (upstream's comment reads "times unlocked")
@@ -4340,6 +4345,20 @@ function Base.deepcopy_internal(cm::counting_mutex, stay::IdDict)
     stay[cm] = y
     return y
 end
+
+# PORT: pl-thread.c procps_entry
+"One cached /proc entry of the thread CPU times (pl-thread.c): the thread id (0: free), the descriptor, where the numbers start, the uses."
+mutable struct procps_entry
+    tid::Int                                            # tid: process id
+    fd::Int                                             # fd: file descriptor
+    offset::Int                                         # offset: start of numbers
+    usecoount::Int                                      # usecoount
+end
+procps_entry() = procps_entry(0, 0, 0, 0)
+
+# PORT: pl-thread.c CACHED_PROCPS_ENTRIES
+"The number of cached /proc entries (pl-thread.c: 5)."
+const CACHED_PROCPS_ENTRIES = 5
 
 # PORT: pl-global.h TRIE_STRIPES
 "The number of write-lock stripes of the concurrent tries and the IDG sets (pl-global.h:50 at the pin: 256)."

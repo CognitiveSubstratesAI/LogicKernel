@@ -86,8 +86,8 @@
 #      it; its `if ( z == GD->resources.DB ) GD->resources.DB = NULL` has no twin (the hook has no database argument).
 #   30. `PL_register_atom(z->symbol)` of the delayed close in `zip_close_/2` and `Sclose_zip_entry` is omitted (no atom GC).
 #   31. ONE ENTRY STREAM TYPE. upstream's two `IOFUNCTIONS` tables, `Szipfunctions` and `Szipfunctions_repositioning`, differ only in
-#      `Sseek_zip_entry`, which always fails (`errno = ESPIPE`, -1); the stream layer's filter has no seek slot (src/os/pl-stream.jl
-#      `AbstractSfilter`), so both are `ZipEntry` and `Sseek_zip_entry` stays the plain function below it. The `reposition(true)`
+#      `Sseek_zip_entry`, which always fails (`errno = ESPIPE`, -1); both are `ZipEntry`, which has no seek slot
+#      (`Sfilter_seek_slots` 0, the non-repositioning table's), and `Sseek_zip_entry` stays the plain function below it. The `reposition(true)`
 #      buffer sizing is the caller's (`SopenZIP`, a named refusal).
 #   32. The `SIO_GETSIZE` answer is written through the `Ref{Int64}` the stream layer passes (upstream: `int64_t *`); `Sdprintf("Failed to get
 #      size\n")` is `print(stderr, ...)`. The buffers the entry functions get are the array and an index (src/os/pl-stream.jl), so a read goes
@@ -414,12 +414,14 @@ end
 # `gd.zippers` (`unify_zipper` below puts a zipper there when it gives it its first number), 0 or a number past the table (a blob made by the 5-argument
 # `unify_zipper` over a registry of the caller's) names none.
 "The zipper the blob atom word `w` names, or `nothing` when `w` is no zipper blob or its number is in no `gd.zippers` slot."
-function zipper_of_word(gd::PL_global_data{T}, w::word)::Union{Nothing, zipper} where {T}
+function zipper_of_word(
+    gd::PL_global_data{T}, w::word
+)::Union{Nothing, zipper{PL_local_data{T}}} where {T}
     at = atomValue(gd.atoms, w)
     at.type === zipper_blob || return nothing
     serial = reinterpret(Int64, at.name[1:8])[1]
     (1 <= serial <= length(gd.zippers)) || return nothing
-    return gd.zippers[Int(serial)]::zipper
+    return gd.zippers[Int(serial)]::zipper{PL_local_data{T}}
 end
 
 # PORT: pl-zip.c get_zipper
@@ -427,7 +429,9 @@ end
 # number in the blob's payload (`zipper_of_word`: `gd.zippers`), where upstream's payload is its address. A term that is no zipper blob, or a zipper
 # blob no `gd.zippers` slot holds, raises `type_error(zipper, T)` (upstream: `PL_get_blob` fails or `type != &zipper_blob`).
 "The zipper the term `t` names, or `nothing` with `type_error(zipper, T)` raised (pl-zip.c)."
-function get_zipper(ld::PL_local_data{T}, t::term_t)::Union{Nothing, zipper} where {T}
+function get_zipper(
+    ld::PL_local_data{T}, t::term_t
+)::Union{Nothing, zipper{PL_local_data{T}}} where {T}
     a = PL_get_atom(ld, t)                      # PL_get_blob(t, &p, &len, &type)
     if a !== nothing && is_blob(a)
         z = zipper_of_word(_query_gd(ld), blob_handle(a))
@@ -762,6 +766,25 @@ function _zip_on_member(f::F, w, args::A) where {F, A <: Tuple}
     return f(nothing, args...)
 end
 
+# ORIGINAL (S13JT3): Julia-only dispatch glue, no C twin: `_zip_on_member` for the `reader` of a zipper, for the same reason (the pairing of the table of
+# one source with the handle of another, that `report_package` of JET reports for `unzGetCurrentFileInfo64`).
+"The member types of the `reader` of a zipper: over a file (this one), over a Prolog stream (`_ZIP_READER_STREAM`), over memory (`_ZIP_READER_MEM`)."
+const _ZIP_READER_FILE = unz64_s{IOSTREAM, ZFileSource}
+const _ZIP_READER_STREAM = unz64_s{IOSTREAM, <:ZStreamSource}
+const _ZIP_READER_MEM = unz64_s{ZMemStream, ZMemSource}
+
+"Call `f(r, args...)` (`args` a tuple) with `r` a reader already read from its zipper, one concrete member type per call; the result of `f`."
+function _zip_on_reader(f::F, r, args::A) where {F, A <: Tuple}
+    if r isa _ZIP_READER_FILE
+        return f(r, args...)
+    elseif r isa _ZIP_READER_STREAM
+        return f(r, args...)
+    elseif r isa _ZIP_READER_MEM
+        return f(r, args...)
+    end
+    return f(nothing, args...)
+end
+
 # PORT: pl-zip.c zipper_open_new_file_in_zip as pl_zipper_open_new_file_in_zip4_va
 # (PRED_IMPL("zipper_open_new_file_in_zip", 4, zipper_open_new_file_in_zip, 0), pl-zip.c 889-945 at the pin)
 # DIVERGES: 18, 31, 32 (the options come back as values of `PL_scan_options`, `extra` and `comment` as byte vectors read up to a NUL; `time(NULL)` is
@@ -862,7 +885,7 @@ function pl_zipper_goto2_va(
             return FFALSE
         end
         print(
-            stderr,
+            _std_io(Base.stderr, 2),
             "zipper_goto/2: rc=",
             rc,
             " (",
@@ -882,7 +905,10 @@ function pl_zipper_goto2_va(
             zrelease(z)
             return FFALSE
         end
-        print(stderr, "zipper_goto/2: rc=", rc, " file(", String(copy(name)), ")\n")
+        print(
+            _std_io(Base.stderr, 2),
+            "zipper_goto/2: rc=", rc, " file(", String(copy(name)), ")\n"
+        )
         error("zipper_goto/2: unexpected minizip result")    # assert(0)
     elseif PL_is_functor(ld, A2, mk_sym(T, :offset), 1) #   else if ( PL_is_functor(A2, FUNCTOR_offset1) )
         arg = PL_new_term_ref(ld)
@@ -953,8 +979,9 @@ function pl_zipper_open_current3_va(
     release && (z.flags |= ZIP_RELEASE_ON_CLOSE)        # if ( release ) set(z, ZIP_RELEASE_ON_CLOSE)
     if reposition
         info = unz_file_info64()
-        if unzGetCurrentFileInfo64(
-            z.reader, info, nothing, UInt(0), nothing, UInt(0), nothing, UInt(0)
+        if _zip_on_reader(
+            unzGetCurrentFileInfo64, z.reader,
+            (info, nothing, UInt(0), nothing, UInt(0), nothing, UInt(0))
         ) == UNZ_OK
             size = Int(reinterpret(Int64, info.uncompressed_size))
         end
@@ -1024,8 +1051,9 @@ function pl_zip_file_info3_va(
     fname = zeros(UInt8, PATH_MAX + 1)                  # char fname[PATH_MAX]
     extra = zeros(UInt8, 1024 + 1)                      # char extra[1024]
     comment = zeros(UInt8, 1024 + 1)                    # char comment[1024]; extra[0] = comment[0] = EOS
-    if unzGetCurrentFileInfo64(
-        z.reader, info, fname, UInt(PATH_MAX), extra, UInt(1024), comment, UInt(1024)
+    if _zip_on_reader(
+        unzGetCurrentFileInfo64, z.reader,
+        (info, fname, UInt(PATH_MAX), extra, UInt(1024), comment, UInt(1024))
     ) == UNZ_OK
         offset = unzGetOffset64(z.reader)               # ZPOS64_T offset = unzGetOffset64(z->reader)
         named = PL_unify_chars(ld, A2, PL_ATOM | Int(REP_UTF8), -1, _zip_cstr(fname))
@@ -1052,7 +1080,7 @@ function pl_rc_handle1_va(
     h = gd.resources_handle
     if h === nothing                            # if ( !GD->resources.handle )
         db = gd.resources_DB
-        if db !== nothing && unify_zipper(ld, A1, db::zipper)
+        if db !== nothing && unify_zipper(ld, A1, db::zipper{PL_local_data{T}})
             a = PL_get_atom(ld, A1)             # PL_get_atom(A1, &GD->resources.handle)
             if a !== nothing
                 gd.resources_handle = a         # (PL_register_atom(GD->resources.handle): no atom GC)
@@ -1375,13 +1403,14 @@ function Sfilter_control(e::ZipEntry, op::Int, arg)::Int
         r = e.z.reader
         if r !== nothing
             info = unz_file_info64()
-            if unzGetCurrentFileInfo64(
-                r, info, nothing, UInt(0), nothing, UInt(0), nothing, UInt(0)
+            if _zip_on_reader(
+                unzGetCurrentFileInfo64, r,
+                (info, nothing, UInt(0), nothing, UInt(0), nothing, UInt(0))
             ) == UNZ_OK
                 arg[] = reinterpret(Int64, info.uncompressed_size)
                 return 0
             end
-            print(stderr, "Failed to get size\n")
+            print(_std_io(Base.stderr, 2), "Failed to get size\n")
         end
         return -1
     elseif op == SIO_FLUSHOUTPUT || op == SIO_SETENCODING

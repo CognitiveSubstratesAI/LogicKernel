@@ -91,7 +91,7 @@ function pl_sleep1_va(
         yield()
         return FTRUE
     end
-    return Pause(t) ? FTRUE : FFALSE
+    return Pause(ld, t) ? FTRUE : FFALSE
 end
 
 # PORT: pl-sys.c shell as pl_shell2_va

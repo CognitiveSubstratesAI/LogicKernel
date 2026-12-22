@@ -102,8 +102,20 @@ SPEC=(
     '"Recursive cra''sh; omitting cra''sh report\\n\"'
     '-toplevel goal   (Prolog) abo''rt toplevel goal'
     '"cra''sh"'
+    'CH_EX_SEG''MENT'
+    'ESC_SEG''MENT'
+    'remove_last_seg''ment'
+    'removed_dot_seg''ments'
+    'mk_sym(T, :seg''ment)'
+    '6.2.2.3. Path Seg''ment Normalization'
+    '`seg''ment`.  Besides  alphanumerical'
+    '$ seg''ment :'
+    "enc(seg""ment, 'a/b@c:d', B)"
+    'size of data-seg''ment (bytes)'
+    'throw/1  to  abo''rt some'
+    ':econnabo''rted'
 )
-SPEC_N=49
+SPEC_N=61
 if [ "${#D0164_ALLOW[@]}" = "${#SPEC[@]}" ] && [ "${#SPEC[@]}" = "$SPEC_N" ] && [ "${D0164_ALLOW[*]}" = "${SPEC[*]}" ]; then
     ok "the allowlist is the reviewed list of D-0650 item 1 and its later rulings ($SPEC_N tokens, in order)"
 else bad "the allowlist differs from the reviewed list" "has ${#D0164_ALLOW[@]}: ${D0164_ALLOW[*]}"; fi
@@ -483,6 +495,24 @@ refused "LABEL-v2: a longer word in the quotes" "    save_backtrace(\"${CRA}ed\"
 refused "LABEL-v3: the word beside another one in the quotes" "    save_backtrace(\"$CRA report\")"
 refused "LABEL-v4: the listed label beside an unlisted word" "    save_backtrace($t)  # after a $CRA"
 refused "LABEL-j1: the label in joined pieces" 's = "cra" * "sh"'
+
+# --- 2026-12-23, by the rule of D-1620: names and comments of packages/clib (rows "CLIB-*") ----------------------
+SEGM="seg""ment"
+for i in $(seq 49 60); do
+    t="${SPEC[$i]}"
+    allowed "CLIB-t$i: the plain allowlisted token passes: $t" "  x $t "
+    refused "CLIB-g$i: the token glued into a longer name: $t" "  my${t}Longer"
+done
+refused "CLIB-v1: the word alone" "the last $SEGM of the path"
+refused "CLIB-v2: a near-miss function name" "remove_first_$SEGM(s, 0, 1)"
+refused "CLIB-v3: another atom call of the word" "mk_sym(T, :${SEGM}s)"
+refused "CLIB-v4: the atom without its call" "x = :$SEGM"
+refused "CLIB-v5: another resource comment" "size of code-$SEGM (bytes)"
+refused "CLIB-v6: another sentence of the time comment" "throw/1 to $ABO all"
+refused "CLIB-v7: another errno name" ":conn${ABO}ed"
+refused "CLIB-v8: a listed name beside an unlisted word" "remove_last_$SEGM(s, 0, 1)  # the $SEGM"
+refused "CLIB-v9: the same call with other arguments" "enc($SEGM, 'x', B)"
+refused "CLIB-j1: a listed name in joined pieces" 's = "remove_last_seg" * "ment"'
 
 # d0164_added: the two exempt paths are exempt from the joined rule only, by exact path
 mkdiff() { printf 'diff --git a/%s b/%s\n--- a/%s\n+++ b/%s\n@@ -0,0 +1 @@\n' "$1" "$1" "$1" "$1"; shift; printf '+%s\n' "$@"; }

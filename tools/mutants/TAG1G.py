@@ -1,12 +1,12 @@
 # ORIGINAL: TAG1G's mutant list; the mutated code is the range-edge guard of the test tree (test/term_under_test.jl, audit D-1501 item 2) and its seven call sites.
 # tools/mutants/TAG1G.py — the mutation battery of TAG1G: the helpers `lk_range_name`, `lk_range_edge_reason`, `lk_range_edge_skip`, `lk_range_edge_in_band`,
 # `lk_range_edge_drop_rows` at the end of test/term_under_test.jl, the pin table of test/core_lang/test_tagged_range_guard_count.jl (CT), and the guard call of
-# each of the 7 live-swipl differentials (a guard that never skips must fail ITS file at the old pin: swipl 10.1.20 answers +-2^56, the pins expect +-2^55).
+# each of the 8 live-swipl differentials (a guard that never skips must fail ITS file at the old pin: swipl 10.1.20 answers +-2^56, the pins expect +-2^55).
 # Written with no Julia run (edit-only step): the kills below are read off the rows, the CI battery is the verdict.
 # Run ONCE, in CI (.github/workflows/mutation.yml; locally: tools/mutate.sh run). Format: tools/mutate_drive.py's (as TRIEBUF1.py): `id`, `file`,
 # `old` (must occur EXACTLY once), `new`, optional `equivalent` and `targets`.
 # Each id names its KILL: CT = test/core_lang/test_tagged_range_guard_count.jl (the first testset is pure: reason text, skip, name, band, drop; the second reads the pin
-# table; the third scans the 7 files; the fourth counts the skips against the live swipl); the guarded file itself for the K rows (its own differential, live swipl).
+# table; the third scans the 8 files; the fourth counts the skips against the live swipl); the guarded file itself for the K rows (its own differential, live swipl).
 # TARGETS (audit D-0238): the helper block is included by all 8 files, so the H rows list all 8; a K row lists the file it mutates and CT.
 # No row is declared equivalent. Not listed on purpose: the live reads (`lk_swipl_tagged_range`, the live `lk_range_edge_reason()`); a mutant there gives the same
 # answer at the old pin (every guard skips either way) and is read only by CT's fourth testset at the new pin, when the guards come out with the pin move.
@@ -20,7 +20,8 @@ NV = "test/core_lang/test_numbervars_cells.jl"
 PS = "test/compile/test_portable_smallint_swipl.jl"
 RD = "test/core_lang/test_read_dict_swipl.jl"
 RC = "test/db/test_record_swipl.jl"
-TARGETS = [CT, BC, FL, HC, NV, PS, RD, RC]
+AR = "test/core_lang/test_arith_random_swipl.jl"
+TARGETS = [CT, AR, BC, FL, HC, NV, PS, RD, RC]
 U = "test/term_under_test.jl"
 ALL = TARGETS
 
@@ -68,7 +69,7 @@ MUTANTS = [
       U, "    row in rows || push!(rows, String(row))\n", "    push!(rows, String(row))\n"),
     m("TAG1G-S7 lk_range_edge_skip: the row is not recorded (KILL CT: the keys of the record, the row lists)",
       U, "    row in rows || push!(rows, String(row))\n", "    row in rows || push!(rows, \"\")\n"),
-    m("TAG1G-S8 lk_range_edge_skip (no reason given): never asks the live swipl (KILL CT fourth testset: 0 files skip, 7 expected at the old pin; needs swipl on PATH)",
+    m("TAG1G-S8 lk_range_edge_skip (no reason given): never asks the live swipl (KILL CT fourth testset: 0 files skip, 8 expected at the old pin; needs swipl on PATH)",
       U, "lk_range_edge_skip(file, row, edge ? lk_range_edge_reason() : nothing; edge)",
       "lk_range_edge_skip(file, row, nothing; edge)"),
     # ---- lk_range_edge_in_band (pure form)
@@ -92,7 +93,7 @@ MUTANTS = [
     m("TAG1G-D2 lk_range_edge_drop_rows: drops nothing (KILL CT: the dropped rows are gone; the guarded files' two sides)",
       U, 'if !any(id -> startswith(l, string(id, " ")), ids)', 'if !any(id -> false, ids)'),
     # ---- the pin table of CT
-    m("TAG1G-P1 CT _tg_expected: the old pin expects one file fewer (KILL CT second testset: `== 7`)",
+    m("TAG1G-P1 CT _tg_expected: the old pin expects one file fewer (KILL CT second testset: `== 8`)",
       CT, "startswith(commit, _TG_OLD_PIN) && return length(_TG_GUARDED)",
       "startswith(commit, _TG_OLD_PIN) && return length(_TG_GUARDED) - 1", targets=[CT]),
     m("TAG1G-P2 CT _tg_expected: the new pin expects one skipped file (KILL CT second testset: `== 0`)",
@@ -121,4 +122,6 @@ MUTANTS = [
     m("TAG1G-K9 test_body_code_swipl.jl: no is/2 cell row is an edge row (KILL its own `ours[k] == theirs[k]`: a_mpz against a_integer)",
       BC, '"is/2 cell row: $shape";\n                    edge=lk_range_edge_in_band(mine) || lk_range_edge_in_band(theirs[k])',
       '"is/2 cell row: $shape";\n                    edge=false', targets=[BC, CT]),
+    m("TAG1G-K10 test_arith_random_swipl.jl: the guard never skips (KILL its own `sw == expected`: t132, t134, t138 and t141 differ)",
+      AR, 'if lk_range_edge_skip(\n            @__FILE__, "t132, t134', 'if false && lk_range_edge_skip(\n            @__FILE__, "t132, t134', targets=[AR, CT]),
 ]

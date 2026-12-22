@@ -111,8 +111,8 @@ MUTANTS = [
          new=""),
     # readutil's fallback: link_foreign/0 asserts its Prolog definitions only when the activation raises
     dict(id="FSX-L3 any extension name activates: readutil takes no fallback", file=L, targets=LOAD,
-         old="            return true\n        end\n    end\n    return false\nend\n",
-         new="            return true\n        end\n    end\n    return true\nend\n"),
+         old="    isempty(table) && return false\n",
+         new="    isempty(table) && return true\n"),
     dict(id="FSX-L4 a string names no extension", file=L, targets=LOAD,
          old="    txt = PL_get_text(ld, A1, CVT_ATOM | CVT_STRING | CVT_EXCEPTION)\n",
          new="    txt = PL_get_text(ld, A1, CVT_ATOM | CVT_EXCEPTION)\n"),

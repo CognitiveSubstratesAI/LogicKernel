@@ -75,7 +75,7 @@ MUTANTS = [
     m("SEEK-spending-zero (KILL Spending)", S,
       "    s.bufp < s.limitp && return s.limitp - s.bufp\n    pending = Ref(0)\n    S_control(s, SIO_GETPENDING, pending) == 0 && return pending[]\n    return 0", "    return 0"),
     m("SEEK-repos-no-permission (KILL t85)", F,
-      "if s.position === nothing || !S_has_seek(s)", "if !S_has_seek(s)"),
+      "if s.position === nothing || !S_has_seek_member(s)", "if !S_has_seek_member(s)"),
     m("SEEK-pos-no-byteno-check (KILL t78)", F,
       "if charno === nothing || lineno === nothing || linepos === nothing ||\n        byteno === nothing",
       "if charno === nothing || lineno === nothing || linepos === nothing"),

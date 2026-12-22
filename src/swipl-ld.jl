@@ -215,6 +215,18 @@ function quoted_name(name::String)::String
     return String(to)
 end
 
+# ORIGINAL (S13CCENT): `remove(3) == 0`, through `Base.Filesystem.rm` (unlink(2), or rmdir(2) for a directory).
+"`remove(3)` of `path`: true when it was removed, false when the system refused."
+function _plld_remove(path::String)::Bool
+    try
+        Base.Filesystem.rm(path)
+    catch e
+        e isa Base.IOError || rethrow()
+        return false
+    end
+    return true
+end
+
 # PORT: swipl-ld.c removeTempFiles
 """
     removeTempFiles(tmpfiles, verbose, io) -> Nothing
@@ -224,7 +236,7 @@ With `verbose`, each removal is reported on `io` as a tab, `rm `, the file name 
 """
 function removeTempFiles(tmpfiles::Vector{String}, verbose::Bool, io::IO)::Nothing
     for file in tmpfiles
-        if ccall((:remove, LIBC), Cint, (Cstring,), file) == 0
+        if _plld_remove(file)
             if verbose
                 print(io, "\trm ", file, "\n")
             end
@@ -1343,9 +1355,10 @@ function createSavedState(st::PlldState)::Nothing
     print(buf, put_pl_option("toplevel", st.pltoplevel::String))
     print(buf, ',')
     print(buf, put_pl_option("init_file", st.plinitfile::String))
-    if st.plclass !== nothing
+    plclass = st.plclass
+    if plclass !== nothing
         print(buf, ',')
-        print(buf, put_pl_option("class", st.plclass))
+        print(buf, put_pl_option("class", plclass))
     end
     print(buf, "])")
 
@@ -1436,7 +1449,10 @@ function saveExportLib(st::PlldState)::Nothing
     end
 
     if st.fake == 0
-        if ccall((:rename, LIBC), Cint, (Cstring, Cstring), ilib, olib) != 0
+        try
+            Base.Filesystem.rename(ilib, olib)          # rename(2)
+        catch e
+            e isa Base.IOError || rethrow()
             plld_error(
                 st, true, PLLD_ERRMSG_ERROR,
                 string(
@@ -1445,7 +1461,7 @@ function saveExportLib(st::PlldState)::Nothing
                     " to ",
                     olib,
                     ": ",
-                    oserror(Int(Libc.errno()))
+                    oserror(Int(-e.code))
                 )
             )
         end
@@ -1486,16 +1502,19 @@ function createOutput(st::PlldState)::Nothing
         end
         ofile = r
         ofd = _plld_fd(ofile)
-        if ccall((:lseek, LIBC), Int64, (Cint, Int64, Cint), ofd, 0, 2) == -1
+        try
+            Base.seekend(ofile)                         # lseek(ofd, 0, SEEK_END)
+        catch e
+            e isa SystemError || rethrow()
             plld_error(
                 st, true, PLLD_ERRMSG_ERROR,
-                string("Could not seek to end of ", out, ": ", oserror(Int(Libc.errno())))
+                string("Could not seek to end of ", out, ": ", oserror(Int(e.errnum)))
             )
         end
         r = _plld_open(pltmp, Base.Filesystem.JL_O_RDONLY, 0)
         if r isa Int
             close(ofile)
-            ccall((:remove, LIBC), Cint, (Cstring,), out)
+            _plld_remove(out)
             plld_error(
                 st,
                 true,

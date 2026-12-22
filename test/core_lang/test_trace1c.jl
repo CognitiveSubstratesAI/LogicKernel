@@ -269,6 +269,14 @@ end
     @test P.process_trace_action(ld, h.fr1, P.CALL_PORT, t, Ref(false)) ==
         P.PL_TRACE_ACTION_RETRY
     @test ld.debugstatus_retryFrame == h.fr1
+    # skip(none): the same warning, then the frame itself is skipped
+    ld.debugstatus_skiplevel = P.SKIP_VERY_DEEP
+    ld.frames[h.fr1].flags &= ~P.FR_SKIPPED
+    @test P.PL_chars_to_term(ld, Vector{UInt8}(codeunits("skip(none)")), t)
+    @test P.process_trace_action(ld, h.fr1, P.CALL_PORT, t, Ref(false)) ==
+        P.PL_TRACE_ACTION_CONTINUE
+    @test ld.debugstatus_skiplevel == 1 && ld.frames[h.fr1].flags & P.FR_SKIPPED != 0
+    ld.frames[h.fr1].flags &= ~P.FR_SKIPPED
 end
 
 @testset "TRACE1C traceInterception (pl-trace.c:1604-1685)" begin

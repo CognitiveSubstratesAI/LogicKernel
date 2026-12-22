@@ -2779,7 +2779,7 @@ end
 
 # PORT: pl-file.c getRepositionableStream
 # DIVERGES: returns the stream or `nothing` (upstream: `bool` and `IOSTREAM **sp`); "has a `seek` function" is
-# `S_has_seek` (a function set is a name, not a table of pointers); no lock to release.
+# `S_has_seek_member` (a function set is a name, not a table of pointers); no lock to release.
 "The stream `stream` names (an atom), if it records a position and can seek, else `permission_error(reposition, stream, S)`."
 function getRepositionableStream(
     ld::PL_local_data{T}, stream::term_t
@@ -2791,7 +2791,7 @@ function getRepositionableStream(
     end
     s = get_stream_handle(ld, a, SH_ERRORS)
     s === nothing && return nothing
-    if s.position === nothing || !S_has_seek(s)
+    if s.position === nothing || !S_has_seek_member(s)
         _PL_permission_error(ld, :reposition, :stream, stream)
         return nothing
     end
@@ -4052,7 +4052,8 @@ function stream_eof_action_prop(ld::PL_local_data, s::IOSTREAM, prop::term_t)::B
 end
 
 # PORT: pl-file.c stream_reposition_prop
-# DIVERGES: the stream layer has no `seek`/`control` function pair and no file descriptor to `fstat`. The pin's `Scontrol_memfile`
+# DIVERGES: the stream layer has no `seek`/`control` pointers to test here and no file descriptor to `fstat` (a filter stream,
+# whose `Sfileno` is -1, is `false`: no filter of this kernel answers `SIO_GETREPOSITION`). The pin's `Scontrol_memfile`
 # answers `SIO_GETREPOSITION` true: a memory stream (`open_string/2`, `with_output_to/2`: `Smemfunctions`) is `reposition(true)`, as
 # the pin says (rows d173-d175 seek in one). A stream over a file (a Julia `IOStream`) stands in for "has a seek function and
 # `S_ISREG(fstat(fd))`": `isfile(stat(io))`, so `/dev/null` is false as upstream's. The null stream (`Snullfunctions`: the kernel's

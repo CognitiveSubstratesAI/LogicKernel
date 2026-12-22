@@ -1304,7 +1304,7 @@ end
 # (pl-fli.c:3674-3706 at the pin)
 # DIVERGES: `s` is a byte vector (upstream's `const char *`), `len == -1` is `(size_t)-1`: all of `s`. `flags` is the type
 # (`PL_ATOM`, `PL_STRING`, `PL_CODE_LIST`, `PL_CHAR_LIST`) or-ed with `REP_UTF8` or `REP_MB` (`ENC_ANSI`), else ISO Latin-1.
-# NOT PORTED: `PL_DIFF_LIST` (no constant, no caller: `tail` is 0); no `PL_free_text` (Julia's GC owns the bytes), no `valid_term_t`.
+# NOT PORTED: no `PL_free_text` (Julia's GC owns the bytes), no `valid_term_t`.
 "Unify the term `t` references with the text `s` (`len` bytes) made the type `flags` names (pl-fli.c)."
 function PL_unify_chars(
     ld::PL_local_data{T}, t::term_t, flags::Int, len::Int, s::AbstractVector{UInt8}
@@ -1317,7 +1317,12 @@ function PL_unify_chars(
     end
     text = PL_chars_t(Vector{UInt8}(s[1:len]), len, enc, false)    # text.length = len; text.canonical = false
     flags &= ~Int(REP_UTF8 | REP_MB)                        # flags &= ~(REP_UTF8|REP_MB|REP_ISO_LATIN_1)
-    return PL_unify_text(ld, t, 0, text, flags)             # tail = 0
+    tail = 0
+    if (flags & PL_DIFF_LIST) != 0                          # if ( (flags & PL_DIFF_LIST) )
+        tail = t + 1
+        flags &= ~PL_DIFF_LIST
+    end
+    return PL_unify_text(ld, t, tail, text, flags)
 end
 
 # PORT: pl-fli.c PL_cvt_o_string
@@ -4143,30 +4148,57 @@ function PL_unify_atom_nchars(
 end
 
 # PORT: pl-fli.c PL_new_blob
-# DIVERGES: returns the blob's term (`_blob_term!`: the atom word is its handle) where upstream returns the atom
-# word; the type must be a non-text blob type: a `PL_BLOB_TEXT` type other than `text_atom` is `NotPortedError`
-# (a text atom is a symbol of its text, `PL_new_atom_nchars`'s), `text_atom` itself is `PL_new_atom_nchars`.
+# DIVERGES: returns the blob's term where upstream returns the atom word. A text atom is a symbol of its text and a
+# reserved symbol a reserved symbol of its name, so a `PL_BLOB_TEXT` or `reserved_symbol` blob is returned only where
+# that symbol leads back to the same atom: `text_atom` is `PL_new_atom_nchars`; `ucs_atom` where the payload is the
+# one `textToAtom` makes (`_fli_ucs_canonical`: upstream's `lookupBlob` also makes a second atom, distinct from the
+# canonical one, of any other payload); `reserved_symbol` where the name is ASCII (`_atom_word!` makes a reserved
+# symbol's bytes from its UTF-8 text). Every other case, a user text type included, is `NotPortedError`.
 # NOT PORTED: `if ( !GD->initialised ) initAtoms()` (as `PL_new_atom_nchars`).
 "The atom of blob type `type` whose data are the first `len` bytes of `blob`, created if new (pl-fli.c)."
 function PL_new_blob(
     ld::PL_local_data{T}, blob::AbstractVector{UInt8}, len::Int, type::PL_blob_t
 )::T where {T}
-    if type.flags & PL_BLOB_TEXT != 0
+    if type === reserved_symbol
+        all(<(0x80), view(blob, 1:len)) || throw(
+            NotPortedError{Nothing}(
+                nothing, "PL_new_blob of a reserved symbol with a byte above 127",
+                "the term interface"
+            )
+        )
+    elseif type.flags & PL_BLOB_TEXT != 0
         (type.flags == text_atom.flags && type.name == text_atom.name) &&
             return PL_new_atom_nchars(ld, len, blob)
-        throw(
+        type === ucs_atom || throw(
             NotPortedError{Nothing}(
                 nothing, "PL_new_blob of the text blob type `$(type.name)`",
                 "the term interface"
             )
         )
+        _fli_ucs_canonical(blob, len) || throw(
+            NotPortedError{Nothing}(
+                nothing,
+                "PL_new_blob of a `ucs_text` atom that is not the atom of its text",
+                "the term interface"
+            )
+        )
     end
     w, _ = lookupBlob(ld.atoms, blob, len, type, ld)        # lookupBlob(blob, len, type, &new)
-    return _blob_term!(ld.atoms, ld.atom_symbols, T, w)
+    return _fli_blob_symbol!(ld, w)
+end
+
+# ORIGINAL (S13FBLOB): whether the `len` bytes of `blob` are the payload of the `ucs_text` atom `textToAtom` makes of
+# their text: whole `pl_wchar_t`s, Unicode scalar values, at least one above 255.
+"Whether the atom `ucs_atom` makes of these bytes is the atom of their text (ORIGINAL)."
+function _fli_ucs_canonical(blob::AbstractVector{UInt8}, len::Int)::Bool
+    len % sizeof(UInt32) == 0 || return false
+    codes = reinterpret(UInt32, Vector{UInt8}(view(blob, 1:len)))
+    all(c -> c < 0xd800 || 0xdfff < c <= 0x10ffff, codes) || return false
+    return any(>(0x000000ff), codes)
 end
 
 # PORT: pl-fli.c PL_unify_blob
-# DIVERGES: as `PL_new_blob` (the blob is its term, a text type other than `text_atom` is refused by name); no
+# DIVERGES: as `PL_new_blob` (the blob is its term, and the same payloads are refused by name); no
 # `PL_unregister_atom(a)` (atom GC family); `valid_term_t` is a debug check.
 "Unify the term `t` references with the atom of blob type `type` whose data are the first `len` bytes of `blob` (pl-fli.c)."
 function PL_unify_blob(
@@ -4598,36 +4630,9 @@ PL_unify_term(gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t, args...) w
 
 # ── FLI-API group G (pl-fli.c): blobs ─────────────────────────────────────────────────────────────
 
-# ORIGINAL (FLI-API): what `PL_unify_blob` and `PL_put_blob` check before `lookupBlob`, for the blob types a
-# term of the interface can name. The text blob type `text_atom` (an ISO Latin-1 text atom) is a plain text atom,
-# any byte of its payload a character. Any other type with
-# `PL_BLOB_TEXT` (a user type whose text is not the kernel's, `ucs_atom` included) and `reserved_symbol` (made by
-# its own constructor, `mk_reserved_symbol`) are refused by name, owner FLI1.
-"Refuse the blob types the interface cannot give a symbol (ORIGINAL)."
-function _fli_blob_check(type::PL_blob_t, blob::AbstractVector{UInt8}, len::Int)::Nothing
-    if type === reserved_symbol
-        throw(
-            NotPortedError{Nothing}(
-                nothing, "a blob of the type reserved_symbol",
-                "FLI1: a reserved symbol is made by mk_reserved_symbol"
-            )
-        )
-    end
-    if (type.flags & PL_BLOB_TEXT) != 0
-        if type !== text_atom
-            throw(
-                NotPortedError{Nothing}(
-                    nothing, "a blob of the text type $(type.name)",
-                    "FLI1: only the text atom of ISO Latin-1 has a symbol"
-                )
-            )
-        end
-    end
-    return nothing
-end
-
 # ORIGINAL (FLI-API): the interface symbol of the blob atom `w`: the one the database's store holds, else a text
-# atom's symbol (made of its characters, as `_record_atom_symbol!` makes it), else the blob term of the atom
+# atom's symbol (made of its characters, as `_record_atom_symbol!` makes it), else a reserved symbol of its name, else
+# the blob term of the atom
 # (`_blob_term!`: the handle is the word, the rank the type's registration rank).
 "The interface symbol of the atom word `w` of a blob type, recorded in `ld.atom_symbols` where it is new."
 function _fli_blob_symbol!(ld::PL_local_data{T}, w::word)::T where {T}
@@ -4636,6 +4641,11 @@ function _fli_blob_symbol!(ld::PL_local_data{T}, w::word)::T where {T}
     x = atomValue(ld.atoms, w)
     if (x.type.flags & PL_BLOB_TEXT) != 0
         return _record_atom_symbol!(ld, w, get_atom_ptr_text(x)::PL_chars_t)
+    end
+    if x.type === reserved_symbol
+        r = mk_reserved_symbol(T, _sym_of_text(String(x.name[1:(x.length)])))
+        setAtomSymbol!(ld.atom_symbols, indexAtom(w), r)
+        return r
     end
     return _blob_term!(ld.atoms, ld.atom_symbols, T, w)
 end
@@ -4664,80 +4674,6 @@ function _fli_stream_text(s::Union{Nothing, IOSTREAM}, text::AbstractString)::No
         Sputcode(Int(c), s)
     end
     return nothing
-end
-
-# ORIGINAL (FLI-API15): the print_message/2 branch of `vwarning` (pl-init.c:2358-2394): the message split at each newline into
-# a list of strings, `error` and `message_lines(Lines)` as the arguments. False where upstream takes `goto nospace`.
-function _fli_warning_message(
-    gd::PL_global_data{T}, ld::PL_local_data{T}, msg::AbstractString
-)::Bool where {T}
-    cid = PL_open_foreign_frame(ld)
-    cid == 0 && return false                                # if ( !(cid = PL_open_foreign_frame()) ) goto nospace
-    av = PL_new_term_refs(ld, 2)
-    tail = PL_copy_term_ref(ld, av + 1)
-    head = PL_new_term_ref(ld)
-    bytes = codeunits(msg)
-    pos = 1
-    while true
-        eol = findnext(==(0x0a), bytes, pos)                # strchr(s, '\n')
-        if eol !== nothing
-            if !PL_unify_list(ld, tail, head, tail) ||
-                !PL_unify_string_nchars(ld, head, eol - pos, view(bytes, pos:(eol - 1)))
-                PL_discard_foreign_frame(ld, cid)           # nospace: if ( cid ) PL_discard_foreign_frame(cid)
-                return false
-            end
-            pos = eol + 1
-        else
-            if pos <= length(bytes)                         # if ( *s )
-                if !PL_unify_list(ld, tail, head, tail) ||
-                    !PL_unify_string_chars(ld, head, view(bytes, pos:length(bytes)))
-                    PL_discard_foreign_frame(ld, cid)
-                    return false
-                end
-            end
-            if !PL_unify_nil(ld, tail)
-                PL_discard_foreign_frame(ld, cid)
-                return false
-            end
-            break
-        end
-    end
-    if !PL_cons_functor(
-        ld, av + 1, PL_new_functor(ld, mk_sym(T, :message_lines), 1), av + 1
-    )
-        PL_discard_foreign_frame(ld, cid)
-        return false
-    end
-    PL_put_atom(ld, av, mk_sym(T, :error))                  # PL_put_atom(av, ATOM_error)
-    PL_call_predicate(gd, ld, nothing, PL_Q_NODEBUG, gd.procedures_print_message2, av)
-    PL_discard_foreign_frame(ld, cid)
-    return true
-end
-
-# ORIGINAL (FLI-API15): pl-init.c `vwarning` (:2348), the function `PL_warning` calls, written here with it.
-# DIVERGES: (a) the message is the formatted text (`Svsnprintf(message, LINESIZ, fm, args)` is the caller's, not cut at
-# LINESIZ), and the `fm[0] != '$'` test reads the text; (b) `GD->initialised` is a field this kernel lacks: `print_message/2`
-# being defined (`isDefinedProcedure`) stands for it, as `printMessage` does; (c) the `pl_trace()` that `debug_on_error` asks for
-# after the message (the interactive debugger) is left to DBG1; (d) `Suser_error` is `nothing` where the host set no stream:
-# then the fallback text has nowhere to go and is dropped.
-# (e) when building the line list fails midway the fallback prints the whole text, upstream's the text from the line it
-# stopped at (`s` is advanced as the lines are taken); the case needs a full global stack and is not distinguished here.
-function _fli_vwarning(
-    gd::PL_global_data{T}, ld::PL_local_data{T}, msg::AbstractString
-)::Bool where {T}
-    toldString(ld)                                          # play safe
-    if truePrologFlag(ld, PLFLAG_REPORT_ERROR)
-        done = false
-        if !gd.bootsession && isDefinedProcedure(gd, gd.procedures_print_message2) &&
-            !ld.outofstack && !startswith(msg, "\$")
-            done = _fli_warning_message(gd, ld, msg)
-        end
-        if !done                                            # nospace:
-            _fli_stream_text(Suser_error(ld), "ERROR: " * msg * "\n")
-            Pause(0.2)
-        end
-    end
-    return false
 end
 
 # ORIGINAL (FLI-API15): pl-init.c `vfatalError` (:2305), the function `PL_fatal_error` calls, written here with it.
@@ -4790,22 +4726,35 @@ function haltProlog(
 end
 
 # PORT: pl-fli.c PL_halt
-# DIVERGES (HALT1, for the audit): (a) upstream's `exit(status)` is `_halt_exit!(gd, status)`, the seam
+# DIVERGES (HALT1, for the audit): upstream's `exit(status)` is `_halt_exit!(gd, status)`, the seam
 # `gd.halt_exit` (src/pl-global.jl; true, the real `exit`); where the seam is off — a test that embeds the kernel —
 # the halt state is reset (`CLN_NORMAL`, as after a cancel) and `PL_halt` returns false, where upstream never
-# returns. (b) One thread: the `O_PLMT` branch that forwards the halt to the main thread (`GD->halt.thread != 1`,
-# `PL_thread_raise`, `Pause(halt_grace_time())`) is never taken; `halt_thread` is 1. The database and local data
-# are arguments. Returns true where the halt was cancelled (`halt/1` then succeeds), false otherwise.
+# returns. The database and local data are arguments. Returns true where the halt was cancelled (`halt/1` then
+# succeeds), false otherwise.
 """
     PL_halt(gd, ld, status) -> Bool
 
 Halt the system with `status` (its low 16 bits the exit status; `PL_HALT_WITH_EXCEPTION` and `PL_CLEANUP_NO_CANCEL`
-are flags): raise `unwind(halt(Status))` where the running query handles it (and return false, the exception
-pending); else clean up and end the process through `gd.halt_exit`. True where a hook cancelled the halt (pl-fli.c).
+are flags). From a thread other than 1: signal thread 1 (`SIG_PLHALT`) and wait `halt_grace_time`; where that wait is
+interrupted by the halt signal, return false, else clean up and end the process from here. On thread 1: raise
+`unwind(halt(Status))` where the running query handles it (and return false, the exception pending); else clean up
+and end the process through `gd.halt_exit`. True where a hook cancelled the halt (pl-fli.c).
 """
 function PL_halt(gd::PL_global_data{T}, ld::PL_local_data{T}, status::Int)::Bool where {T}
     gd.halt_status = status
-    gd.halt_thread = 1                                  # PL_thread_self(): the one thread
+    gd.halt_thread = PL_thread_self(ld)
+
+    if gd.halt_thread != 1                              # #ifdef O_PLMT
+        PL_thread_raise(ld, 1, SIG_PLHALT)
+        if Pause(ld, halt_grace_time(gd, ld))
+            haltProlog(gd, ld, status)                  # Main thread does not acknowledge
+            _halt_exit!(gd, status)                     # exit(status)
+            gd.halt_cleaning = CLN_NORMAL               # the seam returned
+            gd.halt_status = 0
+            gd.halt_thread = 0
+        end                                             # else: we are signalled, so all done
+        return false
+    end
 
     if (status & PL_HALT_WITH_EXCEPTION) != 0 && raise_halt_exception(ld, status, false)
         return false
@@ -4813,7 +4762,7 @@ function PL_halt(gd::PL_global_data{T}, ld::PL_local_data{T}, status::Int)::Bool
 
     if haltProlog(gd, ld, status)
         _halt_exit!(gd, status)                         # exit(status)
-        gd.halt_cleaning = CLN_NORMAL                   # the seam returned (DIVERGES (a))
+        gd.halt_cleaning = CLN_NORMAL                   # the seam returned (DIVERGES)
         gd.halt_status = 0
         gd.halt_thread = 0
         return false
@@ -4904,12 +4853,11 @@ function PL_prompt_string(
 end
 
 # PORT: pl-fli.c PL_dispatch_hook
-# DIVERGES: the hook is `gd.foreign_dispatch_events` (`GD->foreign.dispatch_events`), `nothing` for NULL: a Julia function of the
-# input stream, its answer ignored (upstream's `int (*)(IOSTREAM *)`, whose result `PL_dispatch` does not read).
-"Install `hook` as the event dispatcher `PL_dispatch` calls while waiting for input, `nothing` removes it; the previous one (pl-fli.c)."
-function PL_dispatch_hook(
-    gd::PL_global_data{T}, hook::Union{Nothing, Function}
-)::Union{Nothing, Function} where {T}
+# DIVERGES: the database is an argument (`GD`). The hook is `gd.foreign_dispatch_events` (`GD->foreign.dispatch_events`), a C
+# function pointer `int (*)(IOSTREAM *)` (a `@cfunction` over `Ref{IOSTREAM}`, or one of a C extension), `C_NULL` for NULL; its
+# answer is not read, as upstream's `PL_dispatch` does not read it.
+"Install `hook` as the event dispatcher `PL_dispatch` calls while waiting for input, `C_NULL` removes it; the previous one (pl-fli.c)."
+function PL_dispatch_hook(gd::PL_global_data{T}, hook::Ptr{Cvoid})::Ptr{Cvoid} where {T}
     old = gd.foreign_dispatch_events                        # PL_dispatch_hook_t old = GD->foreign.dispatch_events
     gd.foreign_dispatch_events = hook                       # GD->foreign.dispatch_events = hook
     return old
@@ -4925,7 +4873,7 @@ PL_dispatch(in::IOSTREAM, wait::Int)::Bool = wait != PL_DISPATCH_INSTALLED
 
 # (the hook form of `PL_dispatch`, pl-fli.c:5739-5764 at the pin 18168e629eab)
 # DIVERGES: the database and the local data are arguments (`GD`, `GET_LD`); the hook is `gd.foreign_dispatch_events`, called through
-# `Base.invokelatest` (the callee is unknown at compile time, as upstream's indirect call); `PL_thread_self() <= 1` is `PL_thread_self(ld)`
+# `ccall` with the stream object as the `IOSTREAM *`; `PL_thread_self() <= 1` is `PL_thread_self(ld)`
 # (the main thread's id is 1); `PL_exception(0)` is `PL_exception(ld, 0)`, a term reference or 0.
 """
 Dispatch events while waiting for input on `in` (pl-fli.c): `PL_DISPATCH_INSTALLED` answers whether a hook is installed;
@@ -4936,17 +4884,17 @@ function PL_dispatch(
     gd::PL_global_data{T}, ld::PL_local_data{T}, in::IOSTREAM, wait::Int
 )::Bool where {T}
     hook = gd.foreign_dispatch_events
-    wait == PL_DISPATCH_INSTALLED && return hook !== nothing    # return GD->foreign.dispatch_events ? true : false
+    wait == PL_DISPATCH_INSTALLED && return hook != C_NULL      # return GD->foreign.dispatch_events ? true : false
 
-    if hook !== nothing && PL_thread_self(ld) <= 1              # GD->foreign.dispatch_events && PL_thread_self() <= 1
+    if hook != C_NULL && PL_thread_self(ld) <= 1                # GD->foreign.dispatch_events && PL_thread_self() <= 1
         if wait == PL_DISPATCH_WAIT
             while !input_on_stream(ld, in)                      # while( !input_on_stream(in) )
                 PL_handle_signals(ld) < 0 && return false       # if ( PL_handle_signals() < 0 ) return false
-                Base.invokelatest(hook, in)                     # (*GD->foreign.dispatch_events)(in)
+                ccall(hook, Cint, (Ref{IOSTREAM},), in)         # (*GD->foreign.dispatch_events)(in)
                 PL_exception(ld, 0) != 0 && return false        # if ( PL_exception(0) ) return false
             end
         else
-            Base.invokelatest(hook, in)                         # (*GD->foreign.dispatch_events)(in)
+            ccall(hook, Cint, (Ref{IOSTREAM},), in)             # (*GD->foreign.dispatch_events)(in)
             if PL_handle_signals(ld) < 0 || PL_exception(ld, 0) != 0
                 return false
             end
@@ -5569,8 +5517,8 @@ end
 # DIVERGES: (a) the database, the local data and the varargs are arguments (`args...`: the one `int` or `char *` an action
 # takes); the text of WRITE is a `String`. (b) PL_ACTION_BACKTRACE: `Serror` is `Suser_error(ld)`. (c) PL_ACTION_GUIAPP:
 # `GD->os.gui_app` is Win32's and has no field: accepted, true.
-# (d) PL_ACTION_TRADITIONAL: `NotPortedError` (the kernel is SWI-7 only, owner R2 LB7, as the `--traditional` option,
-# src/pl-init.jl). (e) PL_GMP_SET_ALLOC_FUNCTIONS: `GD->gmp.initialised` is always true once a database exists (`initGMP` runs
+# (d) PL_ACTION_TRADITIONAL is `setTraditional!` (src/pl-init.jl), which refuses: the atom table exists (owner R2 LB7).
+# (e) PL_GMP_SET_ALLOC_FUNCTIONS: `GD->gmp.initialised` is always true once a database exists (`initGMP` runs
 # in `setupProlog`, pl-setup.c:166): false, as upstream's else-branch. (f) PL_ACTION_ATTACH_CONSOLE is `attachConsole()`
 # (pl-thread.c:7027, the O_PLMT build the pin is) written in place. (g) The default arm is `_fli_sys_error`; where the seam
 # returns, the answer is false.
@@ -5614,13 +5562,7 @@ function PL_action(
     elseif action == PL_ACTION_GUIAPP
         nothing                                             # GD->os.gui_app = guiapp (no field)
     elseif action == PL_ACTION_TRADITIONAL
-        throw(
-            NotPortedError{Nothing}(
-                nothing,
-                "PL_action(PL_ACTION_TRADITIONAL): setTraditional, resetListAtoms: the kernel is SWI-7 only",
-                "R2 LB7"
-            )
-        )
+        setTraditional!(gd)                                 # setTraditional() (refuses: the atom table exists)
     elseif action == PL_ACTION_WRITE
         rval = _fli_sfputs(Scurout(ld), args[1]) == 0       # rval = Sfputs(s, Scurout) == 0
     elseif action == PL_ACTION_FLUSH
@@ -6014,7 +5956,8 @@ function PL_is_functor_api(ld::PL_local_data{T}, t::term_t, f::word)::Bool where
     idx = MSB(index)
     blk = idx + 1 <= length(functors.array) ? functors.array[idx + 1] : nothing
     i = index - (1 << idx) + 1
-    (blk !== nothing && i <= length(blk)) || return false
+    blk === nothing && return false
+    i <= length(blk) || return false
     fd = blk[i]
     (fd !== nothing && FUNCTOR_IS_VALID(fd.flags)) || return false
     return PL_is_functor(ld, t, PL_functor_name(ld, f), PL_functor_arity_sz(ld, f))    # hasFunctor(w, f)

@@ -110,6 +110,31 @@ D0164_ALLOW=(
     # 2026-12-22, src/os/pl-cstack.c:848 and :852 (sigCra''shHandler): the label it passes to save_backtrace and to
     # printCra''shContext (src/os/pl-cstack.jl, the same two calls), with its quotes
     '"cra''sh"'
+    # 2026-12-23, by the rule of D-1620, read at clib 1bf95202fc6b (the pin of 18168e629eab). Exact texts only.
+    # packages/clib/uri.c:101, the macro of the characters allowed in a path part
+    'CH_EX_SEG''MENT'
+    # packages/clib/uri.c:77, the macro of the escape set
+    'ESC_SEG''MENT'
+    # packages/clib/uri.c:1543, the function's name
+    'remove_last_seg''ment'
+    # packages/clib/uri.c:1559, the function's name
+    'removed_dot_seg''ments'
+    # packages/clib/uri.c:63 and :1029, the atom ATOM_seg''ment as the port spells it
+    'mk_sym(T, :seg''ment)'
+    # packages/clib/uri.pl:174 and :182, upstream's comment (the title of RFC 3986 6.2.2.3)
+    '6.2.2.3. Path Seg''ment Normalization'
+    # packages/clib/uri.pl:298, upstream's comment of uri_encoded/3
+    '`seg''ment`.  Besides  alphanumerical'
+    # packages/clib/uri.pl:306, the same comment
+    '$ seg''ment :'
+    # packages/clib/uri.pl:298, the component name as the test calls uri_encoded/3 with it (test/library/test_s13curi_swipl.pl, row t43)
+    "enc(seg""ment, 'a/b@c:d', B)"
+    # packages/clib/rlimit.pl:45, upstream's comment of rlimit/4
+    'size of data-seg''ment (bytes)'
+    # packages/clib/time.pl:84, upstream's comment of call_with_time_limit/2
+    'throw/1  to  abo''rt some'
+    # packages/clib/esymbols.ic:497, the errno name in the port's table (packages/clib/nonblockio.jl)
+    ':econnabo''rted'
 )
 
 # FAIL CLOSED (audit D-0652 item 1). A filter that emits nothing would pass every line to "no hit": a silent

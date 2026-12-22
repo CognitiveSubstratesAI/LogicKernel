@@ -5064,10 +5064,10 @@ end
 # DIVERGES: the key is its Symbol; the number is written to `v` and the result is 1, or -1 for an unknown key
 # (upstream's `succeed` and -1). `c_stack` is `CStackSize(ld).size` (the OS thread's, see src/os/pl-cstack.jl), `atom_space`
 # is `atom_space(ld.atoms)` (the C layout's byte count over this table's atoms, MEMORY-DIVERGES, see src/pl-atom.jl: not
-# swipl's number) and `functor_space` is `functor_space` of the functor table, `threads` 1 and `threads_created` 1 (the
-# one thread; upstream's O_PLMT counters give the same at startup), `engines` and `engines_created` the engine counters (S02-ENG: the
+# swipl's number) and `functor_space` is `functor_space` of the functor table, `threads`, `threads_created` and `threads_peak`
+# are upstream's O_PLMT counters (1, 1 and 0 before a thread is made), `engines` and `engines_created` the engine counters (S02-ENG: the
 # thread state's `engines_created` less `engines_finished`, and `engines_created`),
-# `thread_cputime` 0.0, `threads_peak` 0; `indexes_created` and `indexes_destroyed` 0 (not counted); `warnings` and
+# `thread_cputime` 0.0; `indexes_created` and `indexes_destroyed` 0 (not counted); `warnings` and
 # `errors` are upstream's, the database's `statistics_warnings` and `statistics_errors`; `table_space_used` is the size of `ld.tabling.node_pool` (0 without one, since TAB1 TB0: the pool is charged by
 # the trie nodes, TR1); `shared_table_space_used` 0 (upstream reads the shared node pool's size and
 # 0 without one: tables and their pools are TAB1's, and no table exists here); `erased_clauses` and `erased_clause_space`
@@ -5095,7 +5095,8 @@ function swi_statistics(ld::PL_local_data{T}, key::Symbol, v::number)::Int where
         v.type = V_FLOAT
         v.f = st.process_cputime                # GD->statistics.user_cputime
     elseif key === :self_inferences || key === :inferences     # inferences
-        v.i = st.inferences                     # (+ SUBTHREAD_INFERENCES())
+        v.i = st.inferences                     # self_inferences; inferences adds SUBTHREAD_INFERENCES()
+        key === :inferences && (v.i += ld.child_inferences)
     elseif key === :stack
         v.i = _size_stack(ld, :global) + _size_stack(ld, :local) + _size_stack(ld, :trail)
     elseif key === :stack_limit
@@ -5164,7 +5165,6 @@ function swi_statistics(ld::PL_local_data{T}, key::Symbol, v::number)::Int where
         v.i = ld.shift_status.trail_shifts
     elseif key === :agc ||
         key === :agc_gained || key === :cgc || key === :cgc_gained ||
-        key === :threads_peak ||
         key === :shared_table_space_used ||
         key === :indexes_created || key === :indexes_destroyed
         v.i = 0
@@ -5186,8 +5186,16 @@ function swi_statistics(ld::PL_local_data{T}, key::Symbol, v::number)::Int where
         v.i = _query_gd(ld).statistics_errors
     elseif key === :heapused                    # heap usage
         v.i = programSpace(ld)
-    elseif key === :threads || key === :threads_created
-        v.i = 1
+    elseif key === :threads                     # #ifdef O_PLMT (pl-prims.c:6241-6245): engines are not threads
+        gd = _query_gd(ld)
+        v.i =
+            gd.statistics_threads_created - gd.thread.engines_created -
+            gd.statistics_threads_finished + gd.thread.engines_finished
+    elseif key === :threads_created             # pl-prims.c:6249-6251
+        gd = _query_gd(ld)
+        v.i = gd.statistics_threads_created - gd.thread.engines_created
+    elseif key === :threads_peak                # GD->thread.peak_id (pl-prims.c:6257-6258)
+        v.i = _query_gd(ld).thread.peak_id
     else
         return -1                               # unknown key
     end

@@ -478,13 +478,15 @@ end
     # member's analysis are counted with the allowlist NOT applied: S_read has exactly the one allowed report, its
     # neighbours none, so a second dispatch in the family (a second call of Sread_user included) fails here.
     _sa_part("jet_allowlist") &&
-        @testset "JET allowlist: one site, S_read -> Sread_user; S_write, S_close, S_read_wrapped, S_close_wrapped, S_seek64, Swrite_stderr at 0" begin
-            # STREAMX (pending Shivaji's word, Q2): the first entry is S_read -> Sread_user, the four after it are the filter
+        @testset "JET allowlist: one site, S_read -> Sread_user; S_write, S_close, S_read_wrapped, S_close_wrapped, Swrite_stderr, S_seek64 and the seek barriers" begin
+            # STREAMX (pending Shivaji's word, Q2): the first entry is S_read -> Sread_user, the six after it are the filter
             # streams' callbacks, each in its own barrier function
-            @test length(JET_DISPATCH_ALLOWED) == 5
+            @test length(JET_DISPATCH_ALLOWED) == 7
             @test [(a.caller, a.callee) for a in JET_DISPATCH_ALLOWED[2:end]] == [
                 (LK.Sread_filter, LK.Sfilter_read), (LK.Swrite_filter, LK.Sfilter_write),
-                (LK.Sclose_filter, LK.Sfilter_close), (LK.S_control, LK.Sfilter_control)
+                (LK.Sclose_filter, LK.Sfilter_close), (LK.S_control, LK.Sfilter_control),
+                (LK.Sseek_filter, LK.Sfilter_seek64),
+                (LK.Sseek_slots_filter, LK.Sfilter_seek_slots)
             ]
             for a in JET_DISPATCH_ALLOWED[2:end]
                 @test occursin("same as upstream", a.reason) &&
@@ -508,7 +510,11 @@ end
                 LK.Sread_filter,
                 LK.Swrite_filter,
                 LK.Sclose_filter,
-                LK.S_control
+                LK.S_control,
+                LK.Sseek_filter,
+                LK.Sseek_slots_filter,
+                LK.S_has_seek,
+                LK.S_has_seek_member
             ]
             )
             for (f, tt, expected) in JET_DISPATCH_FAMILY

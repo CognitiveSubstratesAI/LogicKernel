@@ -294,29 +294,40 @@ end
 _f2_write_byte(wfd) =
     ccall(:write, Cssize_t, (Cint, Ptr{UInt8}, Csize_t), wfd, UInt8[0x61], 1)
 
+# the hooks are C functions `int (*)(IOSTREAM *)`; each runs the Julia body the testset sets
+const _F2_HOOK_BODY = Ref{Any}(identity)
+const _F2_HOOK_SEEN = Any[]
+_f2_hook_run(s::LK.IOSTREAM)::Cint = (_F2_HOOK_BODY[](s); Cint(1))
+_f2_hook_seen(s::LK.IOSTREAM)::Cint = (push!(_F2_HOOK_SEEN, s); Cint(0))
+_f2_run_ptr() = @cfunction(_f2_hook_run, Cint, (Ref{LK.IOSTREAM},))
+_f2_seen_ptr() = @cfunction(_f2_hook_seen, Cint, (Ref{LK.IOSTREAM},))
+"Install the C hook that runs `body` on the stream."
+_f2_install(gd, body) = (_F2_HOOK_BODY[]=body; LK.PL_dispatch_hook(gd, _f2_run_ptr()))
+
 @testset "PL_dispatch_hook, PL_dispatch with a hook (pl-fli.c:5665, :5739)" begin
     gd, ld = _f2_engine()
     in = LK.Suser_input(ld)
-    seen = Any[]
-    hook(s) = (push!(seen, s); nothing)
-    @test LK.PL_dispatch_hook(gd, hook) === nothing       # the old hook: NULL
-    @test LK.PL_dispatch_hook(gd, hook) === hook          # the old hook is returned
+    seen = _F2_HOOK_SEEN
+    empty!(seen)
+    hook = _f2_seen_ptr()
+    @test LK.PL_dispatch_hook(gd, hook) == C_NULL         # the old hook: NULL
+    @test LK.PL_dispatch_hook(gd, hook) == hook           # the old hook is returned
     @test LK.PL_dispatch(gd, ld, in, LK.PL_DISPATCH_INSTALLED)
     # PL_DISPATCH_NOWAIT: the hook once, with the stream
     @test LK.PL_dispatch(gd, ld, in, LK.PL_DISPATCH_NOWAIT)
     @test length(seen) == 1 && seen[1] === in
     # no hook: INSTALLED false, every other mode true at once with no call
-    @test LK.PL_dispatch_hook(gd, nothing) === hook
+    @test LK.PL_dispatch_hook(gd, C_NULL) == hook
     empty!(seen)
     @test !LK.PL_dispatch(gd, ld, in, LK.PL_DISPATCH_INSTALLED)
     @test LK.PL_dispatch(gd, ld, in, LK.PL_DISPATCH_NOWAIT)
     @test LK.PL_dispatch(gd, ld, in, LK.PL_DISPATCH_WAIT)
     @test isempty(seen)
     # a hook that leaves an exception: false (NOWAIT), as `PL_exception(0)` is true after it
-    LK.PL_dispatch_hook(gd, s -> LK.PL_raise_exception(ld, _f2_atom(ld, "f2_boom")))
+    _f2_install(gd, s -> LK.PL_raise_exception(ld, _f2_atom(ld, "f2_boom")))
     @test !LK.PL_dispatch(gd, ld, in, LK.PL_DISPATCH_NOWAIT)
     LK.PL_clear_exception(ld)
-    @test LK.PL_dispatch_hook(gd, nothing) isa Function
+    @test LK.PL_dispatch_hook(gd, C_NULL) == _f2_run_ptr()
 end
 
 @testset "input_on_stream, PL_dispatch(PL_DISPATCH_WAIT) (pl-fli.c:5687, :5739)" begin
@@ -337,7 +348,7 @@ end
     # WAIT: the hook is called until input arrives; this one writes the byte on its second call
     n = Ref(0)
     _f2_with_stdin_pipe() do wfd
-        LK.PL_dispatch_hook(gd, function (s)
+        _f2_install(gd, function (s)
             n[] += 1
             s === in || error("the hook got another stream")
             n[] == 2 && _f2_write_byte(wfd)
@@ -348,7 +359,7 @@ end
     @test n[] == 2
     # WAIT with an exception left by the hook: false at once (the loop stops "rather than dispatch on")
     _f2_with_stdin_pipe() do wfd
-        LK.PL_dispatch_hook(gd, s -> LK.PL_raise_exception(ld, _f2_atom(ld, "f2_boom2")))
+        _f2_install(gd, s -> LK.PL_raise_exception(ld, _f2_atom(ld, "f2_boom2")))
         @test !LK.PL_dispatch(gd, ld, in, LK.PL_DISPATCH_WAIT)
     end
     LK.PL_clear_exception(ld)

@@ -246,6 +246,15 @@ const _CASES = [
     ),
     ("x44", raw"assertz(d(a), Ref), ex('$vm_assert'(Ref, [a_integer(a)], _), R)"),
     ("x46", raw"assertz(d(a), Ref), ex('$vm_assert'(Ref, [b_unify_vc(0, \"s\")], _), R)"),
+    # S13COVK: a trie instruction in a user clause reads the packed operand of `'$vm_assert'/3` (an atom, a small integer)
+    (
+        "ta1",
+        raw"functor(H, tga, 10), assertz(H, R0), '$vm_assert'(R0, [t_trie_gen2, t_atom(a), i_exitfact], _), tga(z, K, _, _, _, _, _, _, _, _), ( tga(z, b, _, _, _, _, _, _, _, _) -> N = yes ; N = no ), R = K-N"
+    ),
+    (
+        "ta2",
+        raw"functor(H, tgi, 10), assertz(H, R0), '$vm_assert'(R0, [t_trie_gen2, t_atom(-5), i_exitfact], _), tgi(z, K, _, _, _, _, _, _, _, _), ( tgi(z, -5, _, _, _, _, _, _, _, _) -> N = yes ; N = no ), R = K-N"
+    ),
     ("z01", raw"'$vm_assert'(paz/1, [h_atom(a), i_exitfact], Ref), blob(Ref, T), R = T")
 ]
 
@@ -384,9 +393,9 @@ const _GD = LK.PL_global_data{_TL}()
 const _LD = LK.PL_local_data{_TL}(_GD)
 const _KL = kernel_lines(_PATH, _NAMES; gd=_GD, ld=_LD)
 
-"The clauses of the predicate `name/1` of module user, in chain order."
-function _chain(gd, name::String)
-    proc = LK.isCurrentProcedure(sym_key(_tls(name)), 1, LK.MODULE_user(gd))
+"The clauses of the predicate `name/arity` of module user, in chain order."
+function _chain(gd, name::String, arity::Int=1)
+    proc = LK.isCurrentProcedure(sym_key(_tls(name)), arity, LK.MODULE_user(gd))
     proc === nothing && return Any[]
     out = Any[]
     cr = proc.definition.impl_clauses.first_clause
@@ -482,7 +491,7 @@ end
 
 @testset "the instructions of a clause the kernel assembled (pl-comp.c vm_compile_instruction)" begin
     gd = _GD
-    only1(name) = only(_chain(gd, name))
+    only1(name, arity=1) = only(_chain(gd, name, arity))
     # pw1: [h_atom(a), i_exitfact] on a/1: i_exitfact sets UNIT_CLAUSE; no variable operand, so both counts are the arity
     cl = only1("pw1")
     @test length(cl.codes) == 3
@@ -505,7 +514,8 @@ end
     cl = only1("pw4")
     @test cl.codes[3] == LK.VAROFFSET(2) && cl.variables == 3 && cl.prolog_vars == 3
     @test LK.decode(LK.stepPC(LK.Code(cl, 1))) == LK.B_UNIFY_VC
-    @test sym_key(cl.literals[LK.atom_literal(cl.codes[4])]) == sym_key(_tls("a"))
+    # (`B_UNIFY_VC` names its literal by the plain index; the packed `atom_operand` is `H_ATOM`'s and `B_ATOM`'s)
+    @test sym_key(cl.literals[Int(cl.codes[4])]) == sym_key(_tls("a"))
     # pw5: no operand at all, no unit clause
     cl = only1("pw5")
     @test length(cl.codes) == 2 && cl.flags & LK.UNIT_CLAUSE == 0 && cl.variables == 1
@@ -516,16 +526,16 @@ end
     @test only1("pa24").codes[2] == LK.consInt(Int64(7))
     @test only1("pa25").codes[2] == LK.consInt(Int64(-7))
     # pa2: [h_smallint(3), h_float(1.5), i_exitfact] on a/2: the float is a literal
-    cl = only1("pa2")
+    cl = only1("pa2", 2)
     @test any(l -> kind(l) === GND && lk_value(l) === 1.5, cl.literals)
     @test cl.variables == 2
     # pa3: [h_functor(f/2), ...]: the functor operand holds the arity
     @test LK.functor_arity(only1("pa3").codes[2]) == 2
     # pa5: i_call(true/0): one procedure, true/0
-    cl = only1("pa5")
+    cl = only1("pa5", 0)
     @test length(cl.procedures) == 1 && cl.procedures[1].definition.arity == 0
     # pa16: [i_enter, i_callm(user, true/0), i_exit]: the module operand is the module's index, then the procedure
-    cl = only1("pa16")
+    cl = only1("pa16", 0)
     @test cl.codes[3] == LK.code(LK.MODULE_user(gd).index) && length(cl.procedures) == 1
     # a clause reference replaced in place carries the source line and file of the original (w06: src/1, line `_SRC_LINE`; w07: static st/1)
     z = _h_atom_clause(gd, "src", "z")
@@ -560,8 +570,8 @@ end
     st, ans = kcall(gd, ld, "\$vm_assert", args2)
     m.code_limit = 0
     @test st === :exception
-    @test occursin(_codes("resource_error"), enc(ans[1])) &&
-        occursin(_codes("program_space"), enc(ans[1]))
+    @test occursin(_codes("resource_error"), enc(ans[1]))
+    @test occursin(_codes("program_space"), enc(ans[1]))
     @test m.code_size == before + LK.SIZEOF_PROC           # the procedure is made before the clause is refused
     @test isempty(_chain(gd, "pcl"))
     # a limit with room for the clause does not refuse it
@@ -709,7 +719,7 @@ end
     src = read(joinpath(@__DIR__, "..", "..", "src", "pl-comp.jl"), String)
     for nm in (
         "ca1_name", "fill_ca1_info", "lookup_vmi", "vm_compile_instruction", "vm_compile",
-        "vm_assert as pl_vm_assert3_va", "stepDynPC", "vm_list"
+        "\$vm_assert as pl_vm_assert3_va", "stepDynPC", "vm_list"
     )
         @test occursin("# PORT: pl-comp.c $nm\n", src)
     end

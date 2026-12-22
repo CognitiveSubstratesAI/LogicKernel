@@ -1023,6 +1023,7 @@ graph LR
     os_pl_string["os/pl-string.jl"]
     os_pl_stream["os/pl-stream.jl"]
     pl_incl["pl-incl.jl"]
+    ___packages_clib_time_types["../packages/clib/time_types.jl"]
     SWI_Prolog["SWI-Prolog.jl"]
     pl_atom["pl-atom.jl"]
     pl_termwalk["pl-termwalk.jl"]
@@ -1122,6 +1123,29 @@ graph LR
     os_windows_uxnt["os/windows/uxnt.jl"]
     ___packages_clib_error["../packages/clib/error.jl"]
     ___packages_clib_files["../packages/clib/files.jl"]
+    ___packages_clib_form["../packages/clib/form.jl"]
+    ___packages_clib_cgi["../packages/clib/cgi.jl"]
+    ___packages_clib_unix["../packages/clib/unix.jl"]
+    ___packages_clib_time["../packages/clib/time.jl"]
+    ___packages_clib_uri["../packages/clib/uri.jl"]
+    ___packages_clib_md5["../packages/clib/md5.jl"]
+    ___packages_clib_sha["../packages/clib/sha.jl"]
+    ___packages_clib_md5passwd["../packages/clib/md5passwd.jl"]
+    ___packages_clib_crypt["../packages/clib/crypt.jl"]
+    ___packages_clib_hash_stream["../packages/clib/hash_stream.jl"]
+    ___packages_clib_process["../packages/clib/process.jl"]
+    ___packages_clib_uid["../packages/clib/uid.jl"]
+    ___packages_clib_readutil["../packages/clib/readutil.jl"]
+    ___packages_clib_memfile["../packages/clib/memfile.jl"]
+    ___packages_clib_prolog_stream["../packages/clib/prolog_stream.jl"]
+    ___packages_clib_rlimit["../packages/clib/rlimit.jl"]
+    ___packages_clib_syslog["../packages/clib/syslog.jl"]
+    ___packages_clib_mallocinfo["../packages/clib/mallocinfo.jl"]
+    ___packages_clib_streaminfo["../packages/clib/streaminfo.jl"]
+    ___packages_clib_uuid["../packages/clib/uuid.jl"]
+    ___packages_clib_sched["../packages/clib/sched.jl"]
+    ___packages_clib_nonblockio["../packages/clib/nonblockio.jl"]
+    ___packages_clib_socket["../packages/clib/socket.jl"]
     pl_load["pl-load.jl"]
     zlib4pl["zlib4pl.jl"]
     minizip_ioapi["minizip/ioapi.jl"]
@@ -1193,10 +1217,17 @@ graph LR
     os_pl_stream --> pl_string
     os_pl_stream --> os_pl_fmt
     os_pl_stream --> os_pl_ctype_pred
+    os_pl_stream --> ___packages_clib_unix
+    os_pl_stream --> ___packages_clib_hash_stream
+    os_pl_stream --> ___packages_clib_process
+    os_pl_stream --> ___packages_clib_memfile
+    os_pl_stream --> ___packages_clib_prolog_stream
+    os_pl_stream --> ___packages_clib_socket
     os_pl_stream --> minizip_unzip
     os_pl_stream --> pl_zip
     pl_incl --> term_interface
     pl_incl --> default_term
+    pl_incl --> ___packages_clib_time_types
     pl_incl --> pl_atom
     pl_incl --> pl_global
     pl_incl --> pl_inline
@@ -1211,7 +1242,13 @@ graph LR
     pl_incl --> pl_trie
     pl_incl --> pl_op
     pl_incl --> pl_read
+    pl_incl --> ___packages_clib_time
     pl_incl --> gd_template
+    ___packages_clib_time_types --> pl_incl
+    ___packages_clib_time_types --> pl_tabling
+    ___packages_clib_time_types --> pl_trie
+    ___packages_clib_time_types --> pl_read
+    ___packages_clib_time_types --> gd_template
     SWI_Prolog --> pl_incl
     pl_atom --> term_interface
     pl_atom --> default_term
@@ -1224,7 +1261,10 @@ graph LR
     pl_atom --> pl_prims
     pl_atom --> pl_ressymbol
     pl_atom --> pl_fli
+    pl_atom --> pl_arith
+    pl_atom --> os_pl_text
     pl_atom --> pl_tabling
+    pl_atom --> ___packages_clib_uri
     pl_termwalk --> term_interface
     pl_termwalk --> default_term
     pl_termwalk --> pl_incl
@@ -1271,11 +1311,13 @@ graph LR
     os_pl_buffer --> pl_arith
     os_pl_buffer --> os_pl_text
     os_pl_buffer --> os_pl_cstack
+    os_pl_buffer --> os_pl_file
     os_pl_buffer --> minizip_unzip
     pl_global --> term_interface
     pl_global --> default_term
     pl_global --> os_pl_stream
     pl_global --> pl_incl
+    pl_global --> ___packages_clib_time_types
     pl_global --> SWI_Prolog
     pl_global --> pl_atom
     pl_global --> pl_termwalk
@@ -1517,6 +1559,7 @@ graph LR
     pl_termhash --> pl_trie
     pl_termhash --> pl_dde
     pl_termhash --> pl_read
+    pl_termhash --> ___packages_clib_sha
     pl_termhash --> minizip_unzip
     pl_bisim --> term_interface
     pl_bisim --> default_term
@@ -1997,6 +2040,7 @@ graph LR
     os_pl_prologflag --> pl_prims
     os_pl_prologflag --> pl_comp
     os_pl_prologflag --> pl_variant
+    os_pl_prologflag --> pl_thread
     os_pl_prologflag --> pl_wam
     os_pl_prologflag --> pl_fli
     os_pl_prologflag --> pl_error
@@ -2056,6 +2100,7 @@ graph LR
     os_pl_os --> SWI_Prolog
     os_pl_os --> pl_atom
     os_pl_os --> pl_global
+    os_pl_os --> pl_inline
     os_pl_os --> pl_comp
     os_pl_os --> pl_thread
     os_pl_os --> pl_fli
@@ -2065,6 +2110,7 @@ graph LR
     os_pl_os --> os_pl_text
     os_pl_os --> os_pl_files
     os_pl_os --> os_pl_file
+    os_pl_os --> pl_setup
     os_pl_os --> pl_init
     os_pl_os --> pl_tabling
     os_pl_os --> pl_trie
@@ -2136,6 +2182,7 @@ graph LR
     os_pl_table --> pl_tabling
     os_pl_table --> pl_read
     os_pl_table --> pl_qlf
+    os_pl_table --> ___packages_clib_time
     os_pl_file --> term_interface
     os_pl_file --> default_term
     os_pl_file --> os_pl_utf8
@@ -2176,6 +2223,7 @@ graph LR
     pl_setup --> default_term
     pl_setup --> os_pl_stream
     pl_setup --> pl_incl
+    pl_setup --> ___packages_clib_time_types
     pl_setup --> SWI_Prolog
     pl_setup --> pl_atom
     pl_setup --> pl_funct
@@ -2215,6 +2263,7 @@ graph LR
     pl_setup --> pl_read
     pl_setup --> pl_qlf
     pl_setup --> os_pl_locale
+    pl_setup --> ___packages_clib_time
     pl_setup --> pl_zip
     pl_setup --> pl_ext
     pl_proc --> term_interface
@@ -2405,6 +2454,7 @@ graph LR
     pl_init --> os_pl_files
     pl_init --> os_pl_cstack
     pl_init --> os_pl_file
+    pl_init --> pl_setup
     pl_init --> pl_proc
     pl_init --> pl_trace
     pl_init --> pl_pro
@@ -2414,6 +2464,8 @@ graph LR
     pl_init --> pl_qlf
     pl_init --> pl_term
     pl_init --> pl_nt
+    pl_init --> ___packages_clib_time
+    pl_init --> ___packages_clib_sha
     pl_init --> minizip_unzip
     pl_init --> pl_zip
     pl_bf --> pl_incl
@@ -2428,6 +2480,7 @@ graph LR
     pl_event --> pl_prims
     pl_event --> pl_comp
     pl_event --> pl_copyterm
+    pl_event --> pl_thread
     pl_event --> pl_wam
     pl_event --> pl_fli
     pl_event --> pl_attvar
@@ -2534,6 +2587,7 @@ graph LR
     pl_list --> pl_fli
     pl_list --> pl_error
     pl_list --> pl_arith
+    pl_list --> pl_dict
     pl_list --> pl_tabling
     pl_list --> pl_trie
     pl_list --> pl_dde
@@ -2717,6 +2771,7 @@ graph LR
     pl_write --> pl_string
     pl_write --> os_pl_fmt
     pl_write --> os_pl_locale
+    pl_write --> ___packages_clib_memfile
     os_dtoa --> default_term
     os_dtoa --> os_pl_utf8
     pl_sys --> term_interface
@@ -2808,6 +2863,7 @@ graph LR
     pl_read --> pl_dde
     pl_read --> pl_string
     pl_read --> os_pl_tai
+    pl_read --> ___packages_clib_uri
     pl_read --> minizip_unzip
     pl_qlf --> term_interface
     pl_qlf --> default_term
@@ -2848,6 +2904,7 @@ graph LR
     pl_qlf --> pl_trie
     pl_qlf --> pl_dde
     pl_qlf --> pl_read
+    pl_qlf --> ___packages_clib_uri
     pl_qlf --> minizip_unzip
     pl_qlf --> gd_template
     pl_string --> term_interface
@@ -3047,6 +3104,363 @@ graph LR
     ___packages_clib_files --> os_pl_files
     ___packages_clib_files --> ___packages_clib_error
     ___packages_clib_files --> pl_ext
+    ___packages_clib_form --> term_interface
+    ___packages_clib_form --> default_term
+    ___packages_clib_form --> pl_incl
+    ___packages_clib_form --> SWI_Prolog
+    ___packages_clib_form --> pl_global
+    ___packages_clib_form --> pl_fli
+    ___packages_clib_form --> pl_error
+    ___packages_clib_form --> pl_arith
+    ___packages_clib_form --> os_pl_os
+    ___packages_clib_form --> pl_tabling
+    ___packages_clib_form --> pl_trie
+    ___packages_clib_form --> pl_dde
+    ___packages_clib_form --> pl_read
+    ___packages_clib_form --> pl_string
+    ___packages_clib_form --> ___packages_clib_error
+    ___packages_clib_cgi --> default_term
+    ___packages_clib_cgi --> pl_incl
+    ___packages_clib_cgi --> SWI_Prolog
+    ___packages_clib_cgi --> pl_global
+    ___packages_clib_cgi --> pl_fli
+    ___packages_clib_cgi --> os_pl_os
+    ___packages_clib_cgi --> pl_read
+    ___packages_clib_cgi --> ___packages_clib_form
+    ___packages_clib_cgi --> pl_ext
+    ___packages_clib_unix --> term_interface
+    ___packages_clib_unix --> default_term
+    ___packages_clib_unix --> os_pl_stream
+    ___packages_clib_unix --> pl_incl
+    ___packages_clib_unix --> SWI_Prolog
+    ___packages_clib_unix --> pl_global
+    ___packages_clib_unix --> pl_comp
+    ___packages_clib_unix --> pl_fli
+    ___packages_clib_unix --> pl_error
+    ___packages_clib_unix --> os_pl_os
+    ___packages_clib_unix --> os_pl_file
+    ___packages_clib_unix --> pl_setup
+    ___packages_clib_unix --> pl_tabling
+    ___packages_clib_unix --> pl_trie
+    ___packages_clib_unix --> pl_dde
+    ___packages_clib_unix --> pl_read
+    ___packages_clib_unix --> pl_string
+    ___packages_clib_unix --> ___packages_clib_error
+    ___packages_clib_unix --> ___packages_clib_hash_stream
+    ___packages_clib_unix --> ___packages_clib_process
+    ___packages_clib_unix --> ___packages_clib_memfile
+    ___packages_clib_unix --> ___packages_clib_prolog_stream
+    ___packages_clib_unix --> ___packages_clib_socket
+    ___packages_clib_unix --> minizip_unzip
+    ___packages_clib_unix --> pl_zip
+    ___packages_clib_unix --> pl_ext
+    ___packages_clib_time --> term_interface
+    ___packages_clib_time --> default_term
+    ___packages_clib_time --> os_pl_stream
+    ___packages_clib_time --> pl_incl
+    ___packages_clib_time --> ___packages_clib_time_types
+    ___packages_clib_time --> SWI_Prolog
+    ___packages_clib_time --> pl_global
+    ___packages_clib_time --> pl_comp
+    ___packages_clib_time --> pl_thread
+    ___packages_clib_time --> pl_wam
+    ___packages_clib_time --> pl_fli
+    ___packages_clib_time --> pl_error
+    ___packages_clib_time --> pl_arith
+    ___packages_clib_time --> os_pl_option
+    ___packages_clib_time --> pl_setup
+    ___packages_clib_time --> pl_tabling
+    ___packages_clib_time --> pl_trie
+    ___packages_clib_time --> pl_read
+    ___packages_clib_time --> ___packages_clib_error
+    ___packages_clib_time --> pl_ext
+    ___packages_clib_uri --> term_interface
+    ___packages_clib_uri --> default_term
+    ___packages_clib_uri --> os_pl_utf8
+    ___packages_clib_uri --> pl_incl
+    ___packages_clib_uri --> SWI_Prolog
+    ___packages_clib_uri --> pl_global
+    ___packages_clib_uri --> pl_cont
+    ___packages_clib_uri --> pl_fli
+    ___packages_clib_uri --> pl_error
+    ___packages_clib_uri --> pl_arith
+    ___packages_clib_uri --> pl_tabling
+    ___packages_clib_uri --> pl_trie
+    ___packages_clib_uri --> pl_dde
+    ___packages_clib_uri --> pl_read
+    ___packages_clib_uri --> pl_string
+    ___packages_clib_uri --> pl_ext
+    ___packages_clib_md5 --> term_interface
+    ___packages_clib_md5 --> default_term
+    ___packages_clib_md5 --> pl_incl
+    ___packages_clib_md5 --> SWI_Prolog
+    ___packages_clib_md5 --> pl_global
+    ___packages_clib_md5 --> pl_fli
+    ___packages_clib_md5 --> pl_error
+    ___packages_clib_md5 --> os_pl_option
+    ___packages_clib_md5 --> pl_ext
+    ___packages_clib_sha --> term_interface
+    ___packages_clib_sha --> default_term
+    ___packages_clib_sha --> pl_incl
+    ___packages_clib_sha --> SWI_Prolog
+    ___packages_clib_sha --> pl_global
+    ___packages_clib_sha --> pl_fli
+    ___packages_clib_sha --> pl_error
+    ___packages_clib_sha --> os_pl_option
+    ___packages_clib_sha --> pl_tabling
+    ___packages_clib_sha --> pl_trie
+    ___packages_clib_sha --> pl_dde
+    ___packages_clib_sha --> pl_read
+    ___packages_clib_sha --> ___packages_clib_error
+    ___packages_clib_sha --> minizip_unzip
+    ___packages_clib_sha --> pl_ext
+    ___packages_clib_md5passwd --> default_term
+    ___packages_clib_md5passwd --> pl_incl
+    ___packages_clib_md5passwd --> ___packages_clib_md5
+    ___packages_clib_crypt --> term_interface
+    ___packages_clib_crypt --> default_term
+    ___packages_clib_crypt --> os_pl_stream
+    ___packages_clib_crypt --> pl_incl
+    ___packages_clib_crypt --> SWI_Prolog
+    ___packages_clib_crypt --> pl_global
+    ___packages_clib_crypt --> pl_comp
+    ___packages_clib_crypt --> pl_fli
+    ___packages_clib_crypt --> pl_error
+    ___packages_clib_crypt --> os_pl_file
+    ___packages_clib_crypt --> pl_nt
+    ___packages_clib_crypt --> ___packages_clib_error
+    ___packages_clib_crypt --> ___packages_clib_md5passwd
+    ___packages_clib_crypt --> pl_load
+    ___packages_clib_crypt --> minizip_unzip
+    ___packages_clib_crypt --> pl_ext
+    ___packages_clib_hash_stream --> term_interface
+    ___packages_clib_hash_stream --> default_term
+    ___packages_clib_hash_stream --> os_pl_stream
+    ___packages_clib_hash_stream --> pl_incl
+    ___packages_clib_hash_stream --> SWI_Prolog
+    ___packages_clib_hash_stream --> pl_global
+    ___packages_clib_hash_stream --> pl_fli
+    ___packages_clib_hash_stream --> pl_error
+    ___packages_clib_hash_stream --> os_pl_option
+    ___packages_clib_hash_stream --> os_pl_file
+    ___packages_clib_hash_stream --> pl_string
+    ___packages_clib_hash_stream --> ___packages_clib_unix
+    ___packages_clib_hash_stream --> ___packages_clib_md5
+    ___packages_clib_hash_stream --> ___packages_clib_sha
+    ___packages_clib_hash_stream --> ___packages_clib_process
+    ___packages_clib_hash_stream --> ___packages_clib_memfile
+    ___packages_clib_hash_stream --> ___packages_clib_prolog_stream
+    ___packages_clib_hash_stream --> ___packages_clib_socket
+    ___packages_clib_hash_stream --> pl_zip
+    ___packages_clib_hash_stream --> pl_ext
+    ___packages_clib_process --> term_interface
+    ___packages_clib_process --> default_term
+    ___packages_clib_process --> os_pl_stream
+    ___packages_clib_process --> pl_incl
+    ___packages_clib_process --> SWI_Prolog
+    ___packages_clib_process --> pl_global
+    ___packages_clib_process --> pl_comp
+    ___packages_clib_process --> pl_fli
+    ___packages_clib_process --> pl_error
+    ___packages_clib_process --> pl_arith
+    ___packages_clib_process --> os_pl_option
+    ___packages_clib_process --> os_pl_text
+    ___packages_clib_process --> os_pl_os
+    ___packages_clib_process --> os_pl_file
+    ___packages_clib_process --> pl_setup
+    ___packages_clib_process --> pl_tabling
+    ___packages_clib_process --> pl_trie
+    ___packages_clib_process --> pl_dde
+    ___packages_clib_process --> pl_read
+    ___packages_clib_process --> pl_string
+    ___packages_clib_process --> ___packages_clib_error
+    ___packages_clib_process --> ___packages_clib_unix
+    ___packages_clib_process --> ___packages_clib_hash_stream
+    ___packages_clib_process --> ___packages_clib_memfile
+    ___packages_clib_process --> ___packages_clib_prolog_stream
+    ___packages_clib_process --> ___packages_clib_socket
+    ___packages_clib_process --> minizip_unzip
+    ___packages_clib_process --> pl_zip
+    ___packages_clib_process --> pl_ext
+    ___packages_clib_uid --> term_interface
+    ___packages_clib_uid --> default_term
+    ___packages_clib_uid --> os_pl_stream
+    ___packages_clib_uid --> pl_incl
+    ___packages_clib_uid --> SWI_Prolog
+    ___packages_clib_uid --> pl_global
+    ___packages_clib_uid --> pl_fli
+    ___packages_clib_uid --> pl_error
+    ___packages_clib_uid --> os_pl_os
+    ___packages_clib_uid --> pl_setup
+    ___packages_clib_uid --> ___packages_clib_unix
+    ___packages_clib_uid --> minizip_unzip
+    ___packages_clib_uid --> pl_ext
+    ___packages_clib_readutil --> term_interface
+    ___packages_clib_readutil --> default_term
+    ___packages_clib_readutil --> os_pl_utf8
+    ___packages_clib_readutil --> os_pl_stream
+    ___packages_clib_readutil --> pl_incl
+    ___packages_clib_readutil --> SWI_Prolog
+    ___packages_clib_readutil --> pl_global
+    ___packages_clib_readutil --> pl_wam
+    ___packages_clib_readutil --> pl_fli
+    ___packages_clib_readutil --> os_pl_file
+    ___packages_clib_readutil --> pl_string
+    ___packages_clib_readutil --> pl_ext
+    ___packages_clib_memfile --> term_interface
+    ___packages_clib_memfile --> default_term
+    ___packages_clib_memfile --> os_pl_stream
+    ___packages_clib_memfile --> pl_incl
+    ___packages_clib_memfile --> SWI_Prolog
+    ___packages_clib_memfile --> pl_atom
+    ___packages_clib_memfile --> pl_global
+    ___packages_clib_memfile --> pl_comp
+    ___packages_clib_memfile --> pl_wam
+    ___packages_clib_memfile --> pl_fli
+    ___packages_clib_memfile --> pl_error
+    ___packages_clib_memfile --> pl_idgset
+    ___packages_clib_memfile --> pl_arith
+    ___packages_clib_memfile --> os_pl_option
+    ___packages_clib_memfile --> os_pl_file
+    ___packages_clib_memfile --> pl_read
+    ___packages_clib_memfile --> ___packages_clib_error
+    ___packages_clib_memfile --> ___packages_clib_unix
+    ___packages_clib_memfile --> ___packages_clib_hash_stream
+    ___packages_clib_memfile --> ___packages_clib_process
+    ___packages_clib_memfile --> ___packages_clib_prolog_stream
+    ___packages_clib_memfile --> ___packages_clib_socket
+    ___packages_clib_memfile --> pl_zip
+    ___packages_clib_memfile --> pl_ext
+    ___packages_clib_prolog_stream --> term_interface
+    ___packages_clib_prolog_stream --> default_term
+    ___packages_clib_prolog_stream --> os_pl_ctype
+    ___packages_clib_prolog_stream --> os_pl_stream
+    ___packages_clib_prolog_stream --> pl_incl
+    ___packages_clib_prolog_stream --> SWI_Prolog
+    ___packages_clib_prolog_stream --> pl_global
+    ___packages_clib_prolog_stream --> pl_comp
+    ___packages_clib_prolog_stream --> pl_wam
+    ___packages_clib_prolog_stream --> pl_fli
+    ___packages_clib_prolog_stream --> pl_error
+    ___packages_clib_prolog_stream --> os_pl_file
+    ___packages_clib_prolog_stream --> os_pl_ctype_pred
+    ___packages_clib_prolog_stream --> os_pl_locale
+    ___packages_clib_prolog_stream --> ___packages_clib_unix
+    ___packages_clib_prolog_stream --> ___packages_clib_hash_stream
+    ___packages_clib_prolog_stream --> ___packages_clib_process
+    ___packages_clib_prolog_stream --> ___packages_clib_memfile
+    ___packages_clib_prolog_stream --> ___packages_clib_socket
+    ___packages_clib_prolog_stream --> pl_zip
+    ___packages_clib_prolog_stream --> pl_ext
+    ___packages_clib_rlimit --> default_term
+    ___packages_clib_rlimit --> pl_incl
+    ___packages_clib_rlimit --> SWI_Prolog
+    ___packages_clib_rlimit --> pl_global
+    ___packages_clib_rlimit --> pl_fli
+    ___packages_clib_rlimit --> os_pl_os
+    ___packages_clib_rlimit --> ___packages_clib_error
+    ___packages_clib_rlimit --> pl_ext
+    ___packages_clib_syslog --> default_term
+    ___packages_clib_syslog --> pl_incl
+    ___packages_clib_syslog --> SWI_Prolog
+    ___packages_clib_syslog --> pl_global
+    ___packages_clib_syslog --> pl_fli
+    ___packages_clib_syslog --> pl_error
+    ___packages_clib_syslog --> os_pl_os
+    ___packages_clib_syslog --> ___packages_clib_rlimit
+    ___packages_clib_syslog --> pl_ext
+    ___packages_clib_mallocinfo --> term_interface
+    ___packages_clib_mallocinfo --> default_term
+    ___packages_clib_mallocinfo --> pl_incl
+    ___packages_clib_mallocinfo --> SWI_Prolog
+    ___packages_clib_mallocinfo --> pl_global
+    ___packages_clib_mallocinfo --> pl_comp
+    ___packages_clib_mallocinfo --> pl_fli
+    ___packages_clib_mallocinfo --> os_pl_os
+    ___packages_clib_mallocinfo --> ___packages_clib_error
+    ___packages_clib_mallocinfo --> minizip_unzip
+    ___packages_clib_mallocinfo --> pl_ext
+    ___packages_clib_streaminfo --> default_term
+    ___packages_clib_streaminfo --> os_pl_stream
+    ___packages_clib_streaminfo --> pl_incl
+    ___packages_clib_streaminfo --> SWI_Prolog
+    ___packages_clib_streaminfo --> pl_global
+    ___packages_clib_streaminfo --> pl_fli
+    ___packages_clib_streaminfo --> os_pl_file
+    ___packages_clib_streaminfo --> pl_tabling
+    ___packages_clib_streaminfo --> pl_trie
+    ___packages_clib_streaminfo --> pl_dde
+    ___packages_clib_streaminfo --> pl_read
+    ___packages_clib_streaminfo --> pl_string
+    ___packages_clib_streaminfo --> ___packages_clib_error
+    ___packages_clib_streaminfo --> pl_ext
+    ___packages_clib_uuid --> term_interface
+    ___packages_clib_uuid --> default_term
+    ___packages_clib_uuid --> pl_incl
+    ___packages_clib_uuid --> SWI_Prolog
+    ___packages_clib_uuid --> pl_atom
+    ___packages_clib_uuid --> pl_global
+    ___packages_clib_uuid --> pl_comp
+    ___packages_clib_uuid --> pl_fli
+    ___packages_clib_uuid --> pl_error
+    ___packages_clib_uuid --> os_pl_option
+    ___packages_clib_uuid --> pl_init
+    ___packages_clib_uuid --> pl_read
+    ___packages_clib_uuid --> pl_ext
+    ___packages_clib_sched --> term_interface
+    ___packages_clib_sched --> default_term
+    ___packages_clib_sched --> os_pl_stream
+    ___packages_clib_sched --> pl_incl
+    ___packages_clib_sched --> SWI_Prolog
+    ___packages_clib_sched --> pl_global
+    ___packages_clib_sched --> pl_fli
+    ___packages_clib_sched --> pl_error
+    ___packages_clib_sched --> os_pl_os
+    ___packages_clib_sched --> ___packages_clib_error
+    ___packages_clib_sched --> pl_ext
+    ___packages_clib_nonblockio --> term_interface
+    ___packages_clib_nonblockio --> default_term
+    ___packages_clib_nonblockio --> os_pl_stream
+    ___packages_clib_nonblockio --> pl_incl
+    ___packages_clib_nonblockio --> SWI_Prolog
+    ___packages_clib_nonblockio --> pl_global
+    ___packages_clib_nonblockio --> pl_comp
+    ___packages_clib_nonblockio --> pl_fli
+    ___packages_clib_nonblockio --> pl_error
+    ___packages_clib_nonblockio --> pl_arith
+    ___packages_clib_nonblockio --> os_pl_text
+    ___packages_clib_nonblockio --> pl_setup
+    ___packages_clib_nonblockio --> pl_read
+    ___packages_clib_nonblockio --> minizip_unzip
+    ___packages_clib_socket --> term_interface
+    ___packages_clib_socket --> default_term
+    ___packages_clib_socket --> os_pl_stream
+    ___packages_clib_socket --> pl_incl
+    ___packages_clib_socket --> SWI_Prolog
+    ___packages_clib_socket --> pl_atom
+    ___packages_clib_socket --> pl_global
+    ___packages_clib_socket --> pl_comp
+    ___packages_clib_socket --> pl_wam
+    ___packages_clib_socket --> pl_fli
+    ___packages_clib_socket --> pl_error
+    ___packages_clib_socket --> os_pl_option
+    ___packages_clib_socket --> os_pl_files
+    ___packages_clib_socket --> os_pl_file
+    ___packages_clib_socket --> pl_dict
+    ___packages_clib_socket --> pl_tabling
+    ___packages_clib_socket --> pl_trie
+    ___packages_clib_socket --> pl_dde
+    ___packages_clib_socket --> pl_read
+    ___packages_clib_socket --> pl_string
+    ___packages_clib_socket --> ___packages_clib_unix
+    ___packages_clib_socket --> ___packages_clib_hash_stream
+    ___packages_clib_socket --> ___packages_clib_process
+    ___packages_clib_socket --> ___packages_clib_memfile
+    ___packages_clib_socket --> ___packages_clib_prolog_stream
+    ___packages_clib_socket --> ___packages_clib_nonblockio
+    ___packages_clib_socket --> minizip_unzip
+    ___packages_clib_socket --> pl_zip
+    ___packages_clib_socket --> pl_ext
     pl_load --> term_interface
     pl_load --> default_term
     pl_load --> pl_incl
@@ -3064,6 +3478,26 @@ graph LR
     pl_load --> pl_read
     pl_load --> pl_nt
     pl_load --> ___packages_clib_files
+    pl_load --> ___packages_clib_cgi
+    pl_load --> ___packages_clib_unix
+    pl_load --> ___packages_clib_time
+    pl_load --> ___packages_clib_uri
+    pl_load --> ___packages_clib_md5
+    pl_load --> ___packages_clib_sha
+    pl_load --> ___packages_clib_crypt
+    pl_load --> ___packages_clib_hash_stream
+    pl_load --> ___packages_clib_process
+    pl_load --> ___packages_clib_uid
+    pl_load --> ___packages_clib_readutil
+    pl_load --> ___packages_clib_memfile
+    pl_load --> ___packages_clib_prolog_stream
+    pl_load --> ___packages_clib_rlimit
+    pl_load --> ___packages_clib_syslog
+    pl_load --> ___packages_clib_mallocinfo
+    pl_load --> ___packages_clib_streaminfo
+    pl_load --> ___packages_clib_uuid
+    pl_load --> ___packages_clib_sched
+    pl_load --> ___packages_clib_socket
     zlib4pl --> default_term
     minizip_ioapi --> default_term
     minizip_ioapi --> os_pl_stream
@@ -3107,6 +3541,12 @@ graph LR
     pl_zip --> pl_read
     pl_zip --> pl_string
     pl_zip --> os_pl_tai
+    pl_zip --> ___packages_clib_unix
+    pl_zip --> ___packages_clib_hash_stream
+    pl_zip --> ___packages_clib_process
+    pl_zip --> ___packages_clib_memfile
+    pl_zip --> ___packages_clib_prolog_stream
+    pl_zip --> ___packages_clib_socket
     pl_zip --> zlib4pl
     pl_zip --> minizip_ioapi
     pl_zip --> minizip_unzip
@@ -3122,6 +3562,7 @@ graph LR
     swipl_ld --> minizip_unzip
     wrap_gcc --> default_term
     wrap_gcc --> pl_incl
+    wrap_gcc --> os_pl_file
     mkvmi --> default_term
     mkvmi --> pl_hash
     mkvmi --> os_pl_string
@@ -3202,10 +3643,31 @@ graph LR
     pl_ext --> os_pl_locale
     pl_ext --> pl_term
     pl_ext --> ___packages_clib_files
+    pl_ext --> ___packages_clib_cgi
+    pl_ext --> ___packages_clib_unix
+    pl_ext --> ___packages_clib_time
+    pl_ext --> ___packages_clib_uri
+    pl_ext --> ___packages_clib_md5
+    pl_ext --> ___packages_clib_sha
+    pl_ext --> ___packages_clib_crypt
+    pl_ext --> ___packages_clib_hash_stream
+    pl_ext --> ___packages_clib_process
+    pl_ext --> ___packages_clib_uid
+    pl_ext --> ___packages_clib_readutil
+    pl_ext --> ___packages_clib_memfile
+    pl_ext --> ___packages_clib_prolog_stream
+    pl_ext --> ___packages_clib_rlimit
+    pl_ext --> ___packages_clib_syslog
+    pl_ext --> ___packages_clib_mallocinfo
+    pl_ext --> ___packages_clib_streaminfo
+    pl_ext --> ___packages_clib_uuid
+    pl_ext --> ___packages_clib_sched
+    pl_ext --> ___packages_clib_socket
     pl_ext --> pl_load
     pl_ext --> pl_zip
     gd_template --> default_term
     gd_template --> pl_incl
+    gd_template --> ___packages_clib_time_types
     gd_template --> pl_global
     gd_template --> pl_arith
     gd_template --> os_pl_text
@@ -3253,10 +3715,10 @@ or **platform** (a Windows or macOS definition, or one its owner line refuses as
 | category | done | refused | missing | platform | NO OWNER |
 |---|---:|---:|---:|---:|---:|
 | predicates (C-defined, reached by the boot) | 421 | 0 | 1 | 3 | 1 |
-| refusal sites | 0 | 35 | 0 | 0 | 24 |
+| refusal sites | 0 | 25 | 0 | 0 | 15 |
 | Prolog flags | 71 | 0 | 18 | 0 | 18 |
 | VM instructions | 233 | 0 | 0 | 0 | 0 |
-| **total** | 725 | 35 | 19 | 3 | 43 |
+| **total** | 725 | 25 | 19 | 3 | 34 |
 
 #### The boot and library files
 
@@ -3288,7 +3750,7 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | `boot/engines.pl` | loaded | 10 | 0 | 0 |
 | `boot/tabling.pl` | loaded | 139 | 0 | 0 |
 | `boot/topvars.pl` | loaded | 37 | 0 | 0 |
-| `boot/threads.pl` | skipped (conditional) | 0 | 0 | 0 |
+| `boot/threads.pl` | loaded | 0 | 0 | 0 |
 | `library/debug.pl` | loaded | 25 | 0 | 0 |
 | `library/lists.pl` | loaded | 18 | 0 | 0 |
 | `library/prolog_stack.pl` | loaded | 39 | 0 | 0 |
@@ -3299,14 +3761,14 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 
 | owner | rows | missing | refused | which (first 8) |
 |---|---:|---:|---:|---|
-| REFUSED | 5 | 0 | 5 | `refusal a coverage call site at pc offset $offse…`, `refusal PL_register_atom (pl-atom.c:1591)`, `refusal PL_unregister_atom (pl-atom.c:1751)`, `refusal _PL_debug_register_atom (pl-atom.c:1071)`, `refusal _PL_debug_unregister_atom (pl-atom.c:109…` |
+| REFUSED | 4 | 0 | 4 | `refusal PL_register_atom (pl-atom.c:1591)`, `refusal PL_unregister_atom (pl-atom.c:1751)`, `refusal _PL_debug_register_atom (pl-atom.c:1071)`, `refusal _PL_debug_unregister_atom (pl-atom.c:109…` |
 | CONT1 | 1 | 0 | 1 | `refusal backtracking into a $(db_c.type) choice …` |
 | LB3 | 1 | 0 | 1 | `refusal an L_SMALLINT of an integer outside the …` |
 | TAB1 | 1 | 0 | 1 | `refusal the VM instruction $(codeTable(thiscode)…` |
 | TB5-TB9 | 1 | 0 | 1 | `refusal what` |
 | WR2 | 1 | 0 | 1 | `refusal writing a grounded value SWI has no type…` |
 | WRAP1 | 1 | 0 | 1 | `refusal freeCodesDefinition! of a wrapped predic…` |
-| NO OWNER | 43 | 19 | 24 | `apple_current_locale_identifier/1`, `flag app_name`, `flag apple`, `flag apple_universal_binary`, `flag associated_file`, `flag bundle`, `flag color_term`, `flag emscripten`, … +35 |
+| NO OWNER | 34 | 19 | 15 | `apple_current_locale_identifier/1`, `flag app_name`, `flag apple`, `flag apple_universal_binary`, `flag associated_file`, `flag bundle`, `flag color_term`, `flag emscripten`, … +26 |
 
 #### Missing and refused per category
 
@@ -3316,7 +3778,7 @@ xychart-beta
     x-axis ["predicates", "refusal sites", "flags", "VM instructions"]
     y-axis "rows" 0 --> 50
     bar [1, 0, 18, 0]
-    line [0, 35, 0, 0]
+    line [0, 25, 0, 0]
 ```
 
 <!-- END GENERATED R2 status -->

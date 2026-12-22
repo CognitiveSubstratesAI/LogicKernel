@@ -1093,9 +1093,9 @@ function pl_file_name_extension3_va(
     bb === nothing && return FFALSE
     eb = PL_get_chars(ld, ext, UInt32(CVT_ALL | REP_FN | CVT_EXCEPTION))
     eb === nothing && return FFALSE
-    b = String(copy(bb))
-    e = String(copy(eb))
-    startswith(e, '.') && (e = e[2:end])                # +Base, +Extension, -Full
+    b = String(copy(bb))::String
+    dotted = String(copy(eb))::String
+    e = startswith(dotted, '.') ? dotted[2:end] : dotted    # +Base, +Extension, -Full
     (has_extension(ld, b, e) || isempty(e)) &&
         return PL_unify(ld, base, full) ? FTRUE : FFALSE
     if ncodeunits(b) + 1 + ncodeunits(e) + 1 > PATH_MAX

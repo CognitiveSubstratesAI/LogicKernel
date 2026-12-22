@@ -5395,14 +5395,17 @@ end
 # ── '$xr_member'/2 (pl-comp.c, the debugger's reading of a clause's operands; before the registration table that names it) ──
 # THE OPERAND OF A `CA1_DATA` KIND (DIVERGES): upstream's operand IS the word (`code2word(PC[an])`); here it is the literal
 # of the clause's table that `H_ATOM`, `B_ATOM` and `L_ATOM`'s second operand name (`atom_operand`), or the plain literal index
-# of `B_UNIFY_FC`, `B_UNIFY_VC`, `B_EQ_VC` and `B_NEQ_VC`'s second operand (`addLiteral!`). The other instructions with a
-# `CA1_DATA` operand (the supervisors' `S_CALLWRAPPER`, `S_TABLED`, the trie-index `T_ATOM`, `T_TRY_ATOM`) are never in a user clause
-# and give `nothing`; so does a literal that is no atomic term (a compound literal has no `PL_unify_atomic`).
+# of `B_UNIFY_FC`, `B_UNIFY_VC`, `B_EQ_VC` and `B_NEQ_VC`'s second operand (`addLiteral!`). `T_ATOM` and `T_TRY_ATOM`
+# are in a user clause when `'\$vm_assert'/3` or a state file put them there, with the packed operand of `H_ATOM`; a
+# compiled trie holds the atom word itself, which names no literal and gives `nothing`. The other instructions with a
+# `CA1_DATA` operand (the supervisors' `S_CALLWRAPPER`, `S_TABLED`) are never in a user clause and give `nothing`; so does
+# a literal that is no atomic term (a compound literal has no `PL_unify_atomic`).
 "The atomic literal the `CA1_DATA` operand `an` (1-based) of the instruction `op` at `PC` names, or `nothing` (pl-comp.c `\$xr_member`)."
 function _xr_data_literal(PC::Code{T}, op::code, an::Int)::Union{Nothing, T} where {T}
     x = PC.codes[PC.pc + an]
     lit::Union{Nothing, T} = nothing
-    if op == H_ATOM || op == B_ATOM || (op == L_ATOM && an == 2)
+    if op == H_ATOM || op == B_ATOM || (op == L_ATOM && an == 2) ||
+        ((op == T_ATOM || op == T_TRY_ATOM) && (x >> 32) != 0)  # `an` is the data operand: 1, or 2 after the jump
         lit = PC.literals[atom_literal(x)]
     elseif (op == B_UNIFY_FC || op == B_UNIFY_VC || op == B_EQ_VC || op == B_NEQ_VC) &&
         an == 2
@@ -7457,6 +7460,24 @@ function prevPC(
 end
 
 # ── the atoms a clause's code names (pl-comp.c ATOM-GC) ─────────────────────────────────────────
+# ORIGINAL (S13TRIET): the two forms of a `T_ATOM` / `T_TRY_ATOM` operand (upstream has one, the atom word).
+# DIVERGES: the form is told by the high half: a packed operand holds its literal index (1 or more) there, an atom word
+# nothing while the atom's index is below 2^(32 - LMASK_BITS) = 2^24.
+"The atom word the operand `op` of `T_ATOM` / `T_TRY_ATOM` holds, raw or packed (`atom_operand`); 0: an opaque literal."
+@inline function _trie_atom_word(op::code)::word
+    return (op >> 32) == 0 ? word(op) : atom_operand_word(op)
+end
+
+# ORIGINAL (S13COVK): the word `T_ATOM` matches (upstream's operand is it). `'\$vm_assert'/3` also takes a small integer
+# there (pl-comp.c `isConst`), which has no atom word: its word is the literal's, as `consInt`.
+"The constant word the operand `op` of `T_ATOM` / `T_TRY_ATOM` stands for, `lits` the clause's literal table."
+@inline function _trie_const_word(
+    ld::PL_local_data{T}, op::code, lits::Vector{T}
+)::word where {T}
+    w = _trie_atom_word(op)
+    return w != 0 ? w : _word_of!(ld, lits[atom_literal(op)])
+end
+
 # PORT: pl-comp.c forAtomsInCodes
 # DIVERGES: upstream's `(size, PC, func, ctx)` is `(func, gd, PC, size)`: `ctx` is whatever `func` closes over,
 # `func(a)::Bool` replaces `int func(atom_t, void*)`, and `a` is the atom WORD (`code2atom`), upstream's `atom_t`.
@@ -7464,8 +7485,9 @@ end
 # (`atom_operand`, L1b C6b) whose atom word is `atom_operand_word` (0: an opaque literal of a grounded value SWI has
 # no type for, no atom, so `func` is not called); `B_EQ_VC`/`B_UNIFY_FC`/`B_UNIFY_VC` hold the INDEX of a literal in
 # the clause's table where upstream's `PC[2]` is the constant word, so the test `isAtom(w)` is "the literal is a
-# symbol" and its word is looked up in the atom table (`_atom_word!`). `T_ATOM` and `T_TRY_ATOM` operands ARE the
-# atom word, as upstream's (pl-vmi.jl). No `#ifdef O_ATOMGC` guard: nothing in the kernel frees an atom, so the only
+# symbol" and its word is looked up in the atom table (`_atom_word!`). A `T_ATOM` or `T_TRY_ATOM` operand is the
+# atom word in a compiled trie (as upstream's, pl-vmi.jl) and the packed operand in a clause of `'\$vm_assert'/3` or of a
+# state file: `_trie_atom_word` reads both. No `#ifdef O_ATOMGC` guard: nothing in the kernel frees an atom, so the only
 # readers are the tests until a clause registers its atoms (pl-proc.c `register_atom_clause` and `unregister_atom_clause`,
 # pl-trie.c `register_trie_clause_atom`, the callbacks upstream passes as `func`: no code yet, nothing to count while no atom is freed).
 # `make_atom_reachable` and `make_atoms_reachable`, upstream's third callback of `forAtomsInCodes` and its caller (compiled only
@@ -7495,9 +7517,15 @@ function forAtomsInCodes(
                 return false
             end
         elseif c == T_ATOM                                      # compiled tries own their atoms
-            func(word(PC.codes[PC.pc + 1])) || return false
+            w = _trie_atom_word(PC.codes[PC.pc + 1])
+            if w != 0 && !func(w)
+                return false
+            end
         elseif c == T_TRY_ATOM
-            func(word(PC.codes[PC.pc + 2])) || return false     # PC[1] is the else offset
+            w = _trie_atom_word(PC.codes[PC.pc + 2])            # PC[1] is the else offset
+            if w != 0 && !func(w)
+                return false
+            end
         end
 
         PC = stepPC(gd, PC)

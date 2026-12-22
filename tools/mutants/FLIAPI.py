@@ -37,9 +37,9 @@
 # compareUCSAtom, is_text_value, get_value_text, PL_get_text_as_atom.
 # NOT LISTED: the canonicalisation and textToAtom failure branches of PL_get_text_as_atom (PL_get_text never
 # gives an invalid code point), the blob type's register call is D28 (a candidate equivalent).
-# GROUP I (ids TW1-TW31): PL_throw, PL_rethrow, PL_warning (with _fli_vwarning, _fli_stream_text, _fli_warning_message),
+# GROUP I (ids TW1-TW31): PL_throw, PL_rethrow, PL_warning (with vwarning of pl-init.jl, _fli_stream_text),
 # PL_fatal_error (with _fli_vfatal_error), the unknown-tag warning of PL_unify_termv. NOT LISTED: the content that
-# _fli_warning_message hands to print_message/2 (message_lines, the severity, the split at newlines: no row reads what the
+# vwarning hands to print_message/2 (message_lines, the severity, the split at newlines: no row reads what the
 # Prolog printer prints), the `nothing` user_error of _fli_stream_text (no row has an engine without one), PL_unify_termv's
 # debug-on-error trace left to DBG1.
 # GROUP K (ids K1-K189; FLI-API16): SP_set_state, SP_get_state (no candidate: a bare return), _fli_sys_error (with `gd.fli_sys_active`),
@@ -76,6 +76,7 @@ TC = TS + [                                                  # codeToAtom is als
 ]
 TARGETS = list(dict.fromkeys(TS + TU + TC))      # the baseline's targets (mutate_ci.py plan reads TARGETS): every file a row lists
 F = "src/pl-fli.jl"
+I = "src/pl-init.jl"   # vwarning (PL_warning calls it)
 MUTANTS = [
     dict(id="FLIAPI-B1 PL_put_bool puts the opposite atom (aimed by PL_put_bool)", file=F, targets=TS,
          old="PL_put_atom(ld, t, mk_sym(T, val ? Symbol(\"true\") : Symbol(\"false\")))",
@@ -401,18 +402,6 @@ MUTANTS = [
     # GROUP G (ids BL1-BL24): PL_unify_blob, PL_put_blob, PL_get_blob, PL_blob_data and their helpers _fli_blob_check,
     # _fli_blob_symbol!. TARGETS TS only: foreign code calls the new functions, the kernel does not. BL7 is a candidate equivalent:
     # the symbol made again for a known atom is the same one; it needs the widened run and the audit's ruling.
-    dict(id='FLIAPI-BL1 _fli_blob_check lets reserved_symbol through (aimed by the refusals row: reserved_symbol)', file=F, targets=TS,
-         old='    if type === reserved_symbol\n',
-         new='    if false\n'),
-    dict(id='FLIAPI-BL2 _fli_blob_check lets a text type of its own through (aimed by the refusals rows: fa_text, ucs_text)', file=F, targets=TS,
-         old='        if type !== text_atom\n',
-         new='        if false\n'),
-    dict(id='FLIAPI-BL5 _fli_blob_check checks the non-text types (aimed by PL_put_blob and PL_unify_blob rows of a non-text type)', file=F, targets=TS,
-         old='    if (type.flags & PL_BLOB_TEXT) != 0\n        if type !== text_atom\n',
-         new='    if (type.flags & PL_BLOB_TEXT) == 0\n        if type !== text_atom\n'),
-    dict(id='FLIAPI-BL6 _fli_blob_check refuses the text blob type itself (aimed by the text blob rows)', file=F, targets=TS,
-         old='        if type !== text_atom\n',
-         new='        if type !== ucs_atom\n'),
     dict(id="FLIAPI-BL7 _fli_blob_symbol! ignores the store's symbol (aimed by none: candidate equivalent: the symbol made again is the same one; needs the widened run and the audit's ruling)", file=F, targets=TS,
          old='    v === nothing || return v\n    x = atomValue(ld.atoms, w)\n',
          new='    v === nothing || (v = nothing)\n    x = atomValue(ld.atoms, w)\n'),
@@ -437,41 +426,37 @@ MUTANTS = [
     dict(id='FLIAPI-TW6 PL_throw/PL_warning/PL_fatal_error mutant (aimed by PL_warning: the result false)', file=F, targets=TS,
          old='    return false\nend\n\n# PORT: pl-fli.c PL_warning\n',
          new='    return true\nend\n\n# PORT: pl-fli.c PL_warning\n'),
-    dict(id='FLIAPI-TW7 PL_throw/PL_warning/PL_fatal_error mutant (aimed by PL_warning: the report_error flag off prints nothing)', file=F, targets=TS,
-         old='    if truePrologFlag(ld, PLFLAG_REPORT_ERROR)\n        done = false\n',
-         new='    if true\n        done = false\n'),
-    dict(id='FLIAPI-TW8 PL_throw/PL_warning/PL_fatal_error mutant (aimed by PL_warning: the dollar-sign message printed to user_error)', file=F, targets=TS,
-         old='&& !startswith(msg, "\\$")',
-         new=''),
-    dict(id='FLIAPI-TW9 PL_throw/PL_warning/PL_fatal_error mutant (aimed by PL_warning: the out-of-stack message printed to user_error)', file=F, targets=TS,
-         old='!ld.outofstack &&',
-         new=''),
-    dict(id='FLIAPI-TW10 PL_throw/PL_warning/PL_fatal_error mutant (aimed by PL_warning: the ERROR prefix)', file=F, targets=TS,
-         old='"ERROR: " * msg * "\\n")',
-         new='"WARNING: " * msg * "\\n")'),
-    dict(id='FLIAPI-TW11 PL_throw/PL_warning/PL_fatal_error mutant (aimed by PL_warning: the closing newline)', file=F, targets=TS,
-         old='"ERROR: " * msg * "\\n")',
-         new='"ERROR: " * msg)'),
-    dict(id='FLIAPI-TW12 PL_throw/PL_warning/PL_fatal_error mutant (aimed by PL_warning: the text rows (the fallback branch))', file=F, targets=TS,
-         old='        if !done                                            # nospace:\n',
-         new='        if false                                            # nospace:\n'),
+    dict(id='FLIAPI-TW7 PL_throw/PL_warning/PL_fatal_error mutant (aimed by PL_warning: the report_error flag off prints nothing)', file=I, targets=TS,
+         old='    if truePrologFlag(ld, PLFLAG_REPORT_ERROR)\n        cid = 0\n',
+         new='    if true\n        cid = 0\n'),
+    dict(id='FLIAPI-TW8 PL_throw/PL_warning/PL_fatal_error mutant (aimed by PL_warning: the dollar-sign message printed to user_error)', file=I, targets=TS,
+         old="!startswith(message, '$')                   # explicit",
+         new='true                                        # explicit'),
+    dict(id='FLIAPI-TW9 PL_throw/PL_warning/PL_fatal_error mutant (aimed by PL_warning: the out-of-stack message printed to user_error)', file=I, targets=TS,
+         old='ld.outofstack === nothing &&                # cannot call Prolog',
+         new='true &&                                     # cannot call Prolog'),
+    dict(id='FLIAPI-TW10 PL_throw/PL_warning/PL_fatal_error mutant (aimed by PL_warning: the ERROR prefix)', file=I, targets=TS,
+         old='            PutString("ERROR: ", err)\n',
+         new='            PutString("WARNING: ", err)\n'),
+    dict(id='FLIAPI-TW11 PL_throw/PL_warning/PL_fatal_error mutant (aimed by PL_warning: the closing newline)', file=I, targets=TS,
+         old='            PutString("\\n", err)\n            Sflush(err)\n            Pause(ld, 0.2)\n        end\n    end',
+         new='            Sflush(err)\n            Pause(ld, 0.2)\n        end\n    end'),
+    dict(id='FLIAPI-TW12 PL_throw/PL_warning/PL_fatal_error mutant (aimed by PL_warning: the text rows (the fallback branch))', file=I, targets=TS,
+         old='        if !called                                      # nospace:\n',
+         new='        if false                                        # nospace:\n'),
     # candidate equivalent: the test database is booted, so gd.bootsession is false on every row; needs the widened run and the audit's ruling
-    dict(id='FLIAPI-TW13 PL_throw/PL_warning/PL_fatal_error mutant (aimed by none: the test database is booted, its bootsession false)', file=F, targets=TS,
-         old='if !gd.bootsession && isDefinedProcedure',
-         new='if isDefinedProcedure'),
-    # candidate equivalent: print_message/2 is defined in the booted test database on every row; needs the widened run and the audit's ruling
-    dict(id='FLIAPI-TW14 PL_throw/PL_warning/PL_fatal_error mutant (aimed by none: print_message/2 is defined in the booted test database)', file=F, targets=TS,
-         old="isDefinedProcedure(gd, gd.procedures_print_message2) &&\n            !ld.outofstack",
-         new="!ld.outofstack"),
+    dict(id='FLIAPI-TW13 PL_throw/PL_warning/PL_fatal_error mutant (aimed by none: the test database is booted, its bootsession false)', file=I, targets=TS,
+         old='        if !gd.bootsession &&\n            ld.outofstack === nothing',
+         new='        if ld.outofstack === nothing'),
     dict(id='FLIAPI-TW15 PL_throw/PL_warning/PL_fatal_error mutant (aimed by PL_unify_term unknown tag: the text row)', file=F, targets=TS,
          old='            PL_warning(gd, ld, "Format error in PL_unify_term()")\n',
          new='            nothing\n'),
     dict(id='FLIAPI-TW16 PL_throw/PL_warning/PL_fatal_error mutant (aimed by PL_unify_term unknown tag: the text row)', file=F, targets=TS,
          old='PL_warning(gd, ld, "Format error in PL_unify_term()")',
          new='PL_warning(gd, ld, "Format error")'),
-    dict(id='FLIAPI-TW17 PL_throw/PL_warning/PL_fatal_error mutant (aimed by PL_warning: the term references after a message through print_message/2)', file=F, targets=TS,
-         old='    PL_call_predicate(gd, ld, nothing, PL_Q_NODEBUG, gd.procedures_print_message2, av)\n    PL_discard_foreign_frame(ld, cid)\n    return true\n',
-         new='    PL_call_predicate(gd, ld, nothing, PL_Q_NODEBUG, gd.procedures_print_message2, av)\n    return true\n'),
+    dict(id='FLIAPI-TW17 PL_throw/PL_warning/PL_fatal_error mutant (aimed by PL_warning: the term references after a message through print_message/2)', file=I, targets=TS,
+         old='                    PL_discard_foreign_frame(ld, cid)\n                    called = true\n',
+         new='                    called = true\n'),
     dict(id='FLIAPI-TW18 PL_throw/PL_warning/PL_fatal_error mutant (aimed by PL_warning: the text rows (every code point written))', file=F, targets=TS,
          old='    for c in text\n        Sputcode(Int(c), s)\n',
          new='    for c in first(text, 1)\n        Sputcode(Int(c), s)\n'),
@@ -506,12 +491,12 @@ MUTANTS = [
          old='        gd.fli_fatal_active = 0\n        return nothing\n',
          new='        return nothing\n'),
     # candidate equivalent: no row times the pause; needs the widened run and the audit's ruling
-    dict(id='FLIAPI-TW29 PL_throw/PL_warning/PL_fatal_error mutant (aimed by none: the pause after the fallback text is not timed)', file=F, targets=TS,
-         old='            Pause(0.2)\n',
+    dict(id='FLIAPI-TW29 PL_throw/PL_warning/PL_fatal_error mutant (aimed by none: the pause after the fallback text is not timed)', file=I, targets=TS,
+         old='            Pause(ld, 0.2)\n',
          new='            nothing\n'),
     # candidate equivalent: no row has a string redirect active; needs the widened run and the audit's ruling
-    dict(id='FLIAPI-TW30 PL_throw/PL_warning/PL_fatal_error mutant (aimed by none: no row redirects the current output to a string)', file=F, targets=TS,
-         old='    toldString(ld)                                          # play safe\n',
+    dict(id='FLIAPI-TW30 PL_throw/PL_warning/PL_fatal_error mutant (aimed by none: no row redirects the current output to a string)', file=I, targets=TS,
+         old='    toldString(ld)                                      # play safe\n',
          new=''),
     # candidate equivalent: the memory stream is read after Sclose; needs the widened run and the audit's ruling
     dict(id='FLIAPI-TW31 PL_throw/PL_warning/PL_fatal_error mutant (aimed by none: the report is read after Sclose, which flushes)', file=F, targets=TS,

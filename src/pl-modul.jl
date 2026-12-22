@@ -204,22 +204,24 @@ end
 # DIVERGES: the table (`modules`) and the database's supervisors (`cd`) are arguments: the database's
 # global data is being built when its two modules are created. The new module goes at the end of the
 # table's vector, its index its place, and into the name index. NOT PORTED: a module's mutex (no
-# threads), `GD->statistics.modules`, `PL_register_atom(name)` (no atom GC). The syntax flags are
-# SWI-7's (`GD->options.traditional` is false: no `--traditional`).
+# threads), `GD->statistics.modules`, `PL_register_atom(name)` (no atom GC). `GD->options.traditional`
+# is the last argument (false for the two modules made while the database is being built).
 """
-    _lookupModule!(modules, cd, name) -> module_t
+    _lookupModule!(modules, cd, name, traditional = false) -> module_t
 
 The module named `name` in `modules`, created and added if there is none (pl-modul.c): `system` is a
 system module whose `unknown` flag is `error`; `user`'s super module is `system`; a name starting with
 `\$` makes a system-class module under `system`; any other a user-class module under `user`.
 """
 function _lookupModule!(
-    modules::module_table{T}, cd::PL_code_data, name::T
+    modules::module_table{T}, cd::PL_code_data, name::T, traditional::Bool=false
 )::module_t{T} where {T}
     m0 = isCurrentModule(modules, name)             # lookupHTableWP(GD->tables.modules, name)
     m0 === nothing || return m0
     flags = M_CHARESCAPE                            # set(m, M_CHARESCAPE)
-    flags |= DBLQ_STRING | BQ_CODES | O_RATIONAL_SYNTAX     # !GD->options.traditional
+    if !traditional                                 # !GD->options.traditional
+        flags |= DBLQ_STRING | BQ_CODES | O_RATIONAL_SYNTAX
+    end
     class = mk_sym(T, :user)                        # m->class = ATOM_user
     super = nothing
     if sym_key(name) == sym_key(mk_sym(T, :user))
@@ -256,7 +258,7 @@ end
 # PORT: pl-modul.c lookupModule
 "The module named `name` of the database `gd`, created if there is none (pl-modul.c)."
 lookupModule(gd::PL_global_data{T}, name::T) where {T} =
-    _lookupModule!(gd.modules, gd.code_data, name)
+    _lookupModule!(gd.modules, gd.code_data, name, gd.options.traditional)
 
 # PORT: pl-modul.c initModules as initModules!
 # DIVERGES: the table (`modules`) and the supervisors (`cd`) are arguments, and the two modules are returned (`GD->modules.system`,

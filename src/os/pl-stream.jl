@@ -292,6 +292,16 @@ Sjulia_io(io::Union{IOStream, IOBuffer, Base.TTY, Base.PipeEndpoint}, close_io::
 "The record of a stream over the functions `Sfilterfunctions`: a filter (zlib, hash) or a stream the caller supplies the functions of."
 abstract type AbstractSfilter end
 
+# ORIGINAL: the record of a filter is an open set (each package adds its own), as upstream calls these through function
+# pointers. `@max_methods 1` keeps the call on an `AbstractSfilter` one dynamic call: inference does not walk into the
+# methods of one record type with its engine type left free.
+Base.Experimental.@max_methods 1 function Sfilter_read end
+Base.Experimental.@max_methods 1 function Sfilter_write end
+Base.Experimental.@max_methods 1 function Sfilter_close end
+Base.Experimental.@max_methods 1 function Sfilter_control end
+Base.Experimental.@max_methods 1 function Sfilter_seek_slots end
+Base.Experimental.@max_methods 1 function Sfilter_seek64 end
+
 # PORT: SWI-Stream.h Sread_function as Sfilter_read
 # (the default: a filter without a read function is never read)
 "Read up to `size` bytes into `mem` at `from`: the count, 0 at end of file, -1 on error. Default -1."
@@ -310,6 +320,25 @@ Sfilter_close(::AbstractSfilter)::Int = 0
 # The default of `Scontrol_function` (SWI-Stream.h; the marker is on `S_control` below): a NULL `control`.
 "Control the filter (`op` is one of the `SIO_*` actions): 0 if handled, -1 if not; `SCONTROL_NONE` (the default) is a NULL `control`."
 Sfilter_control(::AbstractSfilter, ::Int, _)::Int = SCONTROL_NONE
+
+# ORIGINAL (S13FSEEK): upstream tests the two function pointers `seek` and `seek64` of a set each by itself; a filter says here
+# which of them it has. A filter that has either defines `Sfilter_seek64`.
+"The bit of `Sfilter_seek_slots` that says the functions have `seek`."
+const SSLOT_SEEK = 1
+"The bit of `Sfilter_seek_slots` that says the functions have `seek64`."
+const SSLOT_SEEK64 = 2
+
+# ORIGINAL (S13FSEEK): `functions->seek != NULL` and `functions->seek64 != NULL` (see above).
+"Which seek functions the filter has: `SSLOT_SEEK`, `SSLOT_SEEK64`, both, or 0 (the default: both NULL)."
+Sfilter_seek_slots(::AbstractSfilter)::Int = 0
+
+# PORT: SWI-Stream.h Sseek64_function as Sfilter_seek64
+# (one method stands for both slots: `long` is `int64_t` here, so `seek` and `seek64` take the same position.
+# The default is a filter with neither)
+# DIVERGES: upstream's function returns the position and leaves the reason of a failure in the global `errno`; here
+# both are returned.
+"Seek the filter to `pos` as `whence` (`SIO_SEEK_*`) says: the new position and 0, or -1 and the errno. Default -1 and ESPIPE."
+Sfilter_seek64(::AbstractSfilter, ::Int64, ::Int)::Tuple{Int64, Int} = (Int64(-1), ESPIPE)
 
 # ORIGINAL (R2 TOP1b E): the thread-local `LD` of upstream (pl-global.h `LD`/`GLOBAL_LD`) is found by thread; the kernel has
 # one thread and `PL_local_data{T}` is defined AFTER this file (it holds `IOSTREAM`s), so a stream names its local
@@ -535,11 +564,29 @@ function Sclose_filter(s::IOSTREAM)::Int
     return Sfilter_close(f[])::Int
 end
 
+"Seek through the filter functions of `s` (`Sfilterfunctions`): the new position and 0, or -1 and the errno."
+function Sseek_filter(s::IOSTREAM, pos::Int64, whence::Int)::Tuple{Int64, Int}
+    f = s.filter
+    f === nothing && return (Int64(-1), ESPIPE)
+    return Sfilter_seek64(f[], pos, whence)::Tuple{Int64, Int}
+end
+
+# ORIGINAL (S13FSEEK): the barrier of the pointer tests, as the four above are of the calls.
+"The seek slots of the filter functions of `s` (`Sfilterfunctions`): see `Sfilter_seek_slots`."
+function Sseek_slots_filter(s::IOSTREAM)::Int
+    f = s.filter
+    f === nothing && return 0
+    return Sfilter_seek_slots(f[])::Int
+end
+
 # PORT: SWI-Stream.h Scontrol_function as S_control
 # DIVERGES: upstream tests the function pointer at each call (`if (s->functions->control)`) and calls it with `s->handle`;
 # here one function does both: `SCONTROL_NONE` says there is no control function (every set but a filter that defines one).
+# `@nospecializeinfer`: the call is the one indirect call for every type of `arg`, as upstream's takes a `void *`.
 "Call the control function of `s`'s function set with `op` (an `SIO_*` action) and `arg`: its result, or `SCONTROL_NONE`."
-function S_control(s::IOSTREAM, op::Int, @nospecialize(arg))::Int
+Base.@nospecializeinfer function S_control(
+    s::IOSTREAM, op::Int, @nospecialize(arg)
+)::Int
     if s.functions == Sfilterfunctions
         f = s.filter
         f === nothing || return Sfilter_control(f[], op, arg)::Int
@@ -1886,15 +1933,32 @@ function Sunit_size(s::IOSTREAM)::Int
     return 1
 end
 
-# ORIGINAL: upstream tests the function pointers `seek` and `seek64`. The memory functions and a Julia IO have one
+# ORIGINAL: upstream tests the function pointers `seek` and `seek64`: `S_has_seek` is "either of them", `S_has_seek_member`
+# is `seek` alone (pl-file.c getRepositionableStream and `Ssize` ask only for that one). The sets of this file that seek have
+# both; a filter says which it has (`Sfilter_seek_slots`). The memory functions and a Julia IO have one
 # (upstream's `Sfilefunctions` and `Sttyfunctions` seek with `lseek`, which fails with ESPIPE on a pipe or a
 # terminal); the string and stderr functions have none; `nullFunctions` has one (`Sseek_null`).
 # PORT: pl-stream.c Spipefunctions as S_has_seek
 # (`{Sread_pipe, Swrite_pipe, (Sseek_function)0, Sclose_pipe, Scontrol_pipe}`, pl-stream.c:4028-4034): a
 # `popen` stream (`Sjulia_io.proc`) has no seek function, so `Stell64` answers -1 EINVAL where it records no position, `Sseek64` skips
 # its buffer shortcut, and pl-file.c getRepositionableStream refuses it (rows d321, d341 of test_lane_d_swipl.jl).
-"Whether the stream's function set can seek."
+"Whether the stream's function set can seek: it has `seek` or `seek64`."
 function S_has_seek(s::IOSTREAM)::Bool
+    s.functions == Sfilterfunctions && return Sseek_slots_filter(s) != 0
+    return S_has_seek_builtin(s)
+end
+
+# ORIGINAL (S13FSEEK): `s->functions->seek != NULL` (see `S_has_seek`).
+"Whether the stream's function set has `seek` (a set with `seek64` alone answers false)."
+function S_has_seek_member(s::IOSTREAM)::Bool
+    s.functions == Sfilterfunctions &&
+        return (Sseek_slots_filter(s) & SSLOT_SEEK) != 0
+    return S_has_seek_builtin(s)
+end
+
+# ORIGINAL (S13FSEEK): the sets of the closed enum, whose two seek pointers are NULL together or neither.
+"Whether one of the kernel's own function sets can seek."
+function S_has_seek_builtin(s::IOSTREAM)::Bool
     s.functions == Smemfunctions && return true
     s.functions == Snullfunctions && return true
     h = s.handle
@@ -1970,6 +2034,7 @@ function S_seek64(s::IOSTREAM, pos::Int64, whence::Int)::Tuple{Int64, Int}
         r = Sseek_null(pos, whence)
         return (r, r < 0 ? EINVAL : 0)
     end
+    s.functions == Sfilterfunctions && return Sseek_filter(s, pos, whence)
     return (Int64(-1), ESPIPE)
 end
 
@@ -2101,7 +2166,7 @@ function Ssize(s::IOSTREAM)::Int64
         size = Ref(Int64(0))
         first(Scontrol_memfile(h, SIO_GETSIZE, size)) == 0 && return size[]
     end
-    if S_has_seek(s)
+    if S_has_seek_member(s)                             # `if ( s->functions->seek )`
         here = Stell64(s)
         local enddata::Int64
         if Sseek64(s, Int64(0), SIO_SEEK_END) == 0

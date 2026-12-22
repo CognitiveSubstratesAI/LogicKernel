@@ -131,8 +131,8 @@ MUTANTS = [
          new="    if fd === nothing\n        PL_error(ld, ERR_TYPE, mk_sym(T, :callabl), pred)\n        return FFALSE\n    end\n    m = gd.modules[mi]\n"),
     # ── $xr_member/2 (COMP3C) and not_breakable ──
     dict(id="COMP3-XR1 $xr_member answers no B_ATOM operand (KILL c12)", file=C,
-         old='    if op == H_ATOM || op == B_ATOM || (op == L_ATOM && an == 2)\n',
-         new='    if op == H_ATOM || (op == L_ATOM && an == 2)\n'),
+         old='    if op == H_ATOM || op == B_ATOM || (op == L_ATOM && an == 2) ||\n',
+         new='    if op == H_ATOM || (op == L_ATOM && an == 2) ||\n'),
     dict(id="COMP3-XR2 $xr_member does not reset the operand count per instruction (KILL c12)", file=C,
          old='            pc += 1 + info.arguments                        # PC = stepPC(PC)\n            an = 0\n',
          new='            pc += 1 + info.arguments                        # PC = stepPC(PC)\n'),

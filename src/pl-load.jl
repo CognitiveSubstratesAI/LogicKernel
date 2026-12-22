@@ -22,11 +22,35 @@
 # arguments; the context module is the module `PL_register_foreign` finds in the running frame). Left to LOADER1: the `USE_DLOPEN_SELF`
 # variant.
 
+# ORIGINAL (S13CTIME): the static extensions before `unix`, one line each: every clib library adds its own.
+"The static extensions before `unix`."
+const _static_before_unix = (
+    ("sched", install_sched),
+    ("files", install_files),
+    ("time", install_time),
+    ("uri", install_uri),
+    ("md54pl", install_md54pl),
+    ("sha4pl", install_sha4pl),
+    ("crypt", install_crypt),
+    ("hashstream", install_hashstream),
+    ("process", install_process),
+    ("uid", install_uid),
+    ("readutil", install_readutil),
+    ("memfile", install_memfile),
+    ("cgi", install_cgi),
+    ("prolog_stream", install_prolog_stream),
+    ("rlimit", install_rlimit),
+    ("syslog", install_syslog),
+    ("mallocinfo", install_mallocinfo),
+    ("streaminfo", install_streaminfo),
+    ("uuid", install_uuid),
+    ("socket", install_socket)
+)
 # PORT: pl-load.c static_extensions
 # (upstream's initialisers come from static_packages.h)
-# DIVERGES: a tuple of `name => install function`, the extensions this kernel carries: packages/clib's files.
+# DIVERGES: a tuple of `name => install function`, the extensions this kernel carries (packages/clib).
 "The static extensions: the name `use_foreign_library(foreign(Name))` asks for, and its install function."
-const static_extensions = (("files", install_files),)
+const static_extensions = (_static_before_unix..., ("unix", install_unix))
 
 # PORT: pl-load.c activate_static_extension
 # DIVERGES: the install function gets the database, the engine and the context module (see the file header).
@@ -34,13 +58,22 @@ const static_extensions = (("files", install_files),)
 function activate_static_extension(
     gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}, ename::String
 )::Bool where {T}
-    for (name, install) in static_extensions
-        if ename == name
-            install(gd, ld, m)
-            return true
-        end
+    return _activate_extension(gd, ld, m, ename, static_extensions)
+end
+
+# ORIGINAL: the loop of pl-load.c's `activate_static_extension`, by recursion on the tuple's tail: each step has
+# the concrete type of its install function (a loop over more entries than Julia splits calls dynamically).
+"Call the install function of the entry of `table` named `ename`; false when none is."
+function _activate_extension(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}, ename::String, table::Tuple
+)::Bool where {T}
+    isempty(table) && return false
+    name, install = first(table)
+    if ename == name
+        install(gd, ld, m)
+        return true
     end
-    return false
+    return _activate_extension(gd, ld, m, ename, Base.tail(table))
 end
 
 # PORT: pl-load.c $activate_static_extension as pl_activate_static_extension1_va
@@ -233,8 +266,9 @@ function open_shared_object(
 
     afile = PL_get_atom_ex(ld, file)
     afile === nothing && return false
-    fn = PL_get_file_name(ld, file, 0)
-    fn === nothing && return false
+    name = PL_get_file_name(ld, file, 0)
+    name === nothing && return false
+    fn = name::String
     dlhandle = PL_dlopen(fn, Int(dlflags))
     if dlhandle == C_NULL
         load || return false

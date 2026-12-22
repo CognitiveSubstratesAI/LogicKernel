@@ -9,8 +9,7 @@
 # merge sort (`nat_sort`), ported line for line: it takes the runs the list already has, so a
 # sorted list costs one pass, and it is stable, which keysort/2 requires.
 #
-# LEFT OUT: dicts (`extract_key`'s `dict_lookup_ptr`: a compound is never a dict, so an
-# atom key on one is `type_error(dict, …)`); `CMP_ERROR` and `CMP_INCOMPARABLE` from a comparison (the kernel's
+# LEFT OUT: `CMP_ERROR` and `CMP_INCOMPARABLE` from a comparison (the kernel's
 # standard order raises neither: src/pl-prims.jl `compare_std_cells`).
 
 # PORT: pl-list.c is_list as pl_is_list1_va
@@ -289,8 +288,8 @@ end
 # (the non-pair path)
 # DIVERGES: on the cells: `p1` and the result are DEREFERENCED global positions; `argv` is a `Vector` of keys (an `Int`:
 # the argument's number; an atom: a dict key — upstream's tagged-integer and atom WORDS, which an integer is not in
-# every term type); the error cases leave their error raised and return `nothing`. NOT PORTED: dicts (`termIsDict`/`dict_lookup_ptr`): an atom key on a compound is
-# `type_error(dict, …)`, as for a compound that is no dict.
+# every term type); the error cases leave their error raised and return `nothing`. A dict's key word is made from the
+# entry at the lookup (`consInt`, `_atom_word!`), where upstream's `argv` holds the words already.
 "The position of the key of the item at `p1`: the argument path `argv` followed (pl-list.c `extract_key`)."
 function extract_key_cells(
     ld::PL_local_data{T}, p1::Int, argv::Vector{Union{Int, T}}
@@ -299,6 +298,25 @@ function extract_key_cells(
         k, w, _ = _deref_loc(ld, p1)
         expected = "compound"
         if k == DU_WORD && _is_gcompound(w)
+            if is_dict_term(ld, k, w)                   # termIsDict(*p1)
+                kw = key isa Int ? consInt(key) : _atom_word!(ld, key)
+                vp = dict_lookup_ptr(ld, w, kw)
+                if vp !== nothing
+                    _, _, p1 = _deref_loc(ld, vp[1])
+                    continue
+                end
+                err_t = PL_new_term_ref(ld)             # err_exists: existence = ATOM_key
+                ld.slots[err_t + 1] = makeRefG(p1)
+                ant = PL_new_term_ref(ld)
+                if key isa Int
+                    PL_put_integer(ld, ant, key)
+                else
+                    PL_put_atom(ld, ant, key)
+                end
+                PL_existence_error3(ld, mk_sym(T, :key), ant, err_t)
+                PL_reset_term_refs(ld, err_t)
+                return nothing
+            end
             if key isa Int                              # isInteger(argv[0])
                 arity = arityFunctor(ld.functors, ld.gstack[valPtr(w)])
                 an = key

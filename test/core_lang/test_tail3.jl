@@ -117,19 +117,21 @@ end
     @test !(chain.head in cells)
 end
 
+_t3_realloc(calls) =
+    (ptr, old, new) -> (push!(calls, (ptr, old, new)); Ptr{Cvoid}(UInt(0x1234)))
+_t3_free(frees) = (ptr, size) -> (push!(frees, (ptr, size)); nothing)
+
 @testset "my_bf_realloc / my_bf_free (pl-bf.c:55-68): through alloc_wrapper's functions, else realloc/free" begin
     # UNVERIFIED on the kernel: gate decides
-    w = LK.MpAllocWrapper()
-    @test w.realloc_func === LK.default_realloc && w.free_func === LK.default_free      # `alloc_wrapper = { default_realloc, default_free }`
+    w0 = LK.MpAllocWrapper()
+    @test w0.realloc_func === LK.default_realloc && w0.free_func === LK.default_free    # `alloc_wrapper = { default_realloc, default_free }`
     # a set function: called with (ptr, 0, size): the OLD size is 0, `opaque` is not used
     calls = Tuple{Ptr{Cvoid}, Int, Int}[]
-    w.realloc_func =
-        (ptr, old, new) -> (push!(calls, (ptr, old, new)); Ptr{Cvoid}(UInt(0x1234)))
+    frees = Tuple{Ptr{Cvoid}, Int}[]
+    w = LK.MpAllocWrapper(_t3_realloc(calls), _t3_free(frees))
     r = LK.my_bf_realloc(w, Ptr{Cvoid}(UInt(0x77)), Ptr{Cvoid}(UInt(0x10)), 24)
     @test r == Ptr{Cvoid}(UInt(0x1234))
     @test calls == [(Ptr{Cvoid}(UInt(0x10)), 0, 24)]
-    frees = Tuple{Ptr{Cvoid}, Int}[]
-    w.free_func = (ptr, size) -> (push!(frees, (ptr, size)); nothing)
     @test LK.my_bf_free(w, Ptr{Cvoid}(UInt(0x77)), Ptr{Cvoid}(UInt(0x20)), 48) === nothing
     @test frees == [(Ptr{Cvoid}(UInt(0x20)), 48)]
     @test length(calls) == 1                                                             # free did not call the realloc function
@@ -163,25 +165,29 @@ end
         ctx.realloc_opaque == C_NULL   # `memset(s, 0, ...)` state
     ctx.realloc_opaque = Ptr{Cvoid}(UInt(0x5))                                           # a stale opaque: bf_context_init resets it to NULL
     @test LK.initBF(w) === nothing
-    @test ctx.realloc_func isa Function && ctx.free_func isa Function
+    @test ctx.realloc_func isa LK.BfReallocHook && ctx.free_func isa LK.BfFreeHook
     @test ctx.realloc_opaque == C_NULL
+    # the hook is `my_bf_realloc(opaque, ptr, size)`: the wrapper's function is read when it is called
     calls = Tuple{Ptr{Cvoid}, Int, Int}[]
     frees = Tuple{Ptr{Cvoid}, Int}[]
-    w.realloc_func =
-        (ptr, old, new) -> (push!(calls, (ptr, old, new)); Ptr{Cvoid}(UInt(0xbeef)))
-    w.free_func = (ptr, size) -> (push!(frees, (ptr, size)); nothing)
-    # the hook is `my_bf_realloc(opaque, ptr, size)`: the wrapper's function is read when it is called
-    @test ctx.realloc_func(ctx.realloc_opaque, Ptr{Cvoid}(UInt(0x30)), 32) ==
-        Ptr{Cvoid}(UInt(0xbeef))
+    wc = LK.MpAllocWrapper(
+        _t3_realloc(Tuple{Ptr{Cvoid}, Int, Int}[]), _t3_free(Tuple{Ptr{Cvoid}, Int}[])
+    )
+    @test LK.initBF(wc) === nothing
+    cc = wc.bf_context
+    wc.realloc_func = _t3_realloc(calls)                                                 # set AFTER initBF
+    wc.free_func = _t3_free(frees)
+    @test cc.realloc_func(cc.realloc_opaque, Ptr{Cvoid}(UInt(0x30)), 32) ==
+        Ptr{Cvoid}(UInt(0x1234))
     @test calls == [(Ptr{Cvoid}(UInt(0x30)), 0, 32)]
-    ctx.free_func(ctx.realloc_opaque, Ptr{Cvoid}(UInt(0x40)), 64)
+    @test cc.free_func(cc.realloc_opaque, Ptr{Cvoid}(UInt(0x40)), 64) === nothing
     @test frees == [(Ptr{Cvoid}(UInt(0x40)), 64)]
     # unset in the wrapper afterwards: the same hooks fall back to realloc/free
-    w.realloc_func = nothing
-    w.free_func = nothing
-    p = ctx.realloc_func(ctx.realloc_opaque, Ptr{Cvoid}(C_NULL), 32)
+    wc.realloc_func = nothing
+    wc.free_func = nothing
+    p = cc.realloc_func(cc.realloc_opaque, Ptr{Cvoid}(C_NULL), 32)
     @test p != C_NULL
-    ctx.free_func(ctx.realloc_opaque, p, 32)
+    cc.free_func(cc.realloc_opaque, p, 32)
     @test length(calls) == 1 && length(frees) == 1
     # two wrappers do not share state (upstream's single global is the caller-owned record here)
     wb = LK.MpAllocWrapper()

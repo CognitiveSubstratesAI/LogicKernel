@@ -290,8 +290,8 @@ const _R2FileCounts = @NamedTuple{
     rel::String, loaded::Bool, exists::Bool, done::Int, nmissing::Int, platform::Int
 }
 
-"What the kernel's flags say about the conditions of load.pl (os/pl-prologflag.jl: `threads` is false in the kernel)."
-const R2_KERNEL_FLAGS = Dict("threads" => "false")
+"What the kernel's flags say about the conditions of load.pl (os/pl-prologflag.jl: `threads` is true in the kernel)."
+const R2_KERNEL_FLAGS = Dict("threads" => "true")
 
 "`true`/`false` for a `current_prolog_flag(F, V)` condition on a flag in `R2_KERNEL_FLAGS`; `nothing` when undecided."
 function r2_eval_cond(cond::AbstractString)::Union{Bool, Nothing}

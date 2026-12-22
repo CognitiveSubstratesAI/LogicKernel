@@ -185,17 +185,65 @@ function setEntry(e::EnvironArray, i::Int, name::String, value::String)::Nothing
 end
 
 # PORT: pl-os.c Pause
-# DIVERGES: Julia's `sleep` (a timer on the scheduler, so other tasks run meanwhile and the resolution
-# is the millisecond) where upstream calls `nanosleep` and handles `EINTR` (`PL_handle_signals`: no
-# signals here). `nanosleep` fails with `EINVAL` for a time it cannot represent — a NaN, an infinity, or
-# 2^63 seconds and more — and upstream then returns true at once, which is kept; a negative time
+# DIVERGES: `nanosleep` ended by `EINTR` is a wait on a `Threads.Condition` published as the thread's alert channel
+# (`ALERT_LOCK_CV`, as `thread_wait_signal`): `alertThread` (`PL_thread_raise`) notifies it, and a `Timer` does at the
+# end of the time; other tasks run meanwhile and the resolution is the millisecond. A signal already pending is handled
+# before the first wait; one that `PL_handle_signals` leaves pending does not end the wait again. `ld` is `nothing` for a
+# caller without an engine (no signals are handled). `nanosleep` fails with `EINVAL` for a time it cannot represent — a
+# NaN, an infinity, or 2^63 seconds and more — and upstream then returns true at once, which is kept; a negative time
 # succeeds without waiting.
-"Suspend execution `t` seconds (pl-os.c `Pause`); true."
-function Pause(t::Float64)::Bool
+"""
+Suspend execution `t` seconds, running the signals of `ld` that arrive meanwhile; false when one of them raised an
+exception, else true (pl-os.c `Pause`).
+"""
+function Pause(ld::Union{Nothing, PL_local_data}, t::Float64)::Bool
     t < 0.0 && return true
     t < 9.223372036854775807e18 || return true                  # NaN, ±Inf, too big: EINVAL
-    sleep(min(t, 1.0e15))
-    return true
+    if ld === nothing
+        sleep(min(t, 1.0e15))
+        return true
+    end
+    gd = _query_gd(ld)
+    deadline = time_ns() / 1.0e9 + min(t, 1.0e15)
+    held = false                                    # a signal is pending that PL_handle_signals did not take
+    while true
+        left = deadline - time_ns() / 1.0e9
+        left > 0.0 || return true
+        cond = Threads.Condition()
+        lock(cond)
+        try
+            PL_LOCK(gd, L_ALERT)
+            ld.thread_alert_cond = cond
+            ld.thread_alert_type = ALERT_LOCK_CV
+            PL_UNLOCK(gd, L_ALERT)
+            Threads.atomic_fence()                  # (the type is visible before the mask is read)
+            if held || !is_signalled(ld)
+                timer = Timer(left) do _
+                    lock(cond)
+                    try
+                        notify(cond)
+                    finally
+                        unlock(cond)
+                    end
+                end
+                try
+                    wait(cond)
+                finally
+                    close(timer)
+                end
+            end
+        finally
+            PL_LOCK(gd, L_ALERT)
+            ld.thread_alert_type = 0
+            ld.thread_alert_cond = nothing
+            PL_UNLOCK(gd, L_ALERT)
+            unlock(cond)
+        end
+        if is_signalled(ld)
+            PL_handle_signals(ld) < 0 && return false   # EINTR
+        end
+        held = is_signalled(ld)
+    end
 end
 
 # PORT: pl-os.c prog_shell
@@ -744,10 +792,19 @@ function takeWord(
     return (String(b[start:(i - 1)]), i)
 end
 
-# ORIGINAL: the byte offset of `pw_dir` in `struct passwd`, known only where the layout is: Linux 64-bit (name 0, passwd 8, uid 16, gid 20,
-# gecos 24, dir 32, shell 40), `nothing` elsewhere, never a guessed offset (Julia's Base.Libc has no passwd struct).
-function _passwd_dir_offset(islinux::Bool, wordsize::Int)::Union{Nothing, Int}
-    return (islinux && wordsize == 64) ? 32 : nothing
+# ORIGINAL: the byte offset of `pw_dir` in `struct passwd`, known only where the layout is read off the platform's
+# <pwd.h> (Julia's Base.Libc has no passwd struct), `nothing` elsewhere, never a guessed offset.
+# Linux, glibc `pwd/pwd.h` (musl's `include/pwd.h` declares the same fields): pw_name, pw_passwd, pw_uid, pw_gid,
+#   pw_gecos, pw_dir, pw_shell, the ids 4 bytes: 64-bit 0, 8, 16, 20, 24, 32; 32-bit 0, 4, 8, 12, 16, 20.
+# macOS 64-bit, Apple Libc `include/pwd.h`: pw_name, pw_passwd, pw_uid, pw_gid, pw_change (`__darwin_time_t`,
+#   8 bytes), pw_class, pw_gecos, pw_dir, pw_shell, pw_expire: 0, 8, 16, 20, 24, 32, 40, 48.
+function _passwd_dir_offset(
+    islinux::Bool, isapple::Bool, wordsize::Int
+)::Union{Nothing, Int}
+    islinux && wordsize == 64 && return 32
+    islinux && wordsize == 32 && return 20
+    isapple && wordsize == 64 && return 48
+    return nothing
 end
 
 # The `~fred` branch of expandVars (marker below): `getpwnam(user)`, then `pwent->pw_dir`, pl-os.c:1582-1598.
@@ -765,8 +822,8 @@ end
 # DIVERGES: `ld` is an argument and the result a `String`, or `nothing` after raising the error; the `~` of the
 # user's own home reads `HOME` each time (upstream caches it in `GD->os.myhome`, and `~user`'s directory in
 # `GD->os.fred`/`fredshome`: not cached here, each `~user` asks getpwnam(3) again); `~user` reads pw_dir at a byte offset
-# of `struct passwd` that is known on Linux 64-bit only (`_passwd_dir_offset`), and is refused by name (NotPortedError)
-# on any other platform; a user that does not exist raises `existence_error(user, Name)` when `fileerrors` is set.
+# of `struct passwd` that is known on Linux and on 64-bit macOS (`_passwd_dir_offset`), and is refused by name
+# (NotPortedError) on any other platform; a user that does not exist raises `existence_error(user, Name)` when `fileerrors` is set.
 """
     expandVars(ld, pattern) -> String or nothing
 
@@ -790,12 +847,12 @@ function expandVars(ld::PL_local_data{T}, pattern::String)::Union{Nothing, Strin
             home = getenv3("HOME")
             value = (home !== nothing && PrologPath(home) !== nothing) ? home : "/"
         else                                                    # ~fred
-            off = _passwd_dir_offset(Sys.islinux(), Sys.WORD_SIZE)
+            off = _passwd_dir_offset(Sys.islinux(), Sys.isapple(), Sys.WORD_SIZE)
             off === nothing &&
                 throw(
                     NotPortedError{T}(
                         mk_sym(T, :user),
-                        "expandVars: ~user (getpwnam) off Linux 64-bit",
+                        "expandVars: ~user (getpwnam) off Linux and macOS",
                         "R2"
                     )
                 )
@@ -1043,7 +1100,7 @@ function Sread_terminal(
         if rc == 0                                      # end-of-file
             ui = Suser_input(ld)
             if s === ui
-                Sclearerr(ui)
+                Sclearerr(s)
                 ld.prompt_next = true
             end
         elseif rc > 0 && mem[from + rc - 1] == UInt8('\n')

@@ -2464,7 +2464,7 @@ end
 
 # PORT: pl-atom.c considerAGCType
 # DIVERGES: the type is its registration `reg`; the answer is whether upstream signals the atom-GC thread
-# (`signalGCThread(SIG_ATOM_GC)`): the kernel has no such thread (flag `gc_thread` is false), so the caller decides. The
+# (`signalGCThread(SIG_ATOM_GC)`): the kernel has no such thread, so the caller decides. The
 # `DEBUG(MSG_AGC_CONSIDER, ...)` message is left out.
 """
 Does a type with its own `gc_margin` ask for an atom GC (pl-atom.c)? The AGC margin is not 0, the type's `gc_margin` is not 0 and its
@@ -3651,6 +3651,7 @@ function dbgAtomName(a::atom, write)::Tuple{Vector{UInt8}, Union{Nothing, Char}}
         bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
         sizep = Ref(0)
         fd = Sopenmem(bufp, sizep, "w")
+        fd === nothing && error("dbgAtomName: Sopenmem")
         write(fd, a.atom, 0)
         Sclose(fd)
         b = bufp[]

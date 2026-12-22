@@ -121,5 +121,6 @@ MUTANTS = [
     m("PLAT8-P5 the rename reports success when it fails (KILL the failure path)",
       "            return Libc.strerror(-e.code)\n", "            return nothing\n"),
     m("PLAT8-P6 the error text goes to the standard output (KILL the stream)",
-      "    print(stderr, text)\n", "    print(stdout, text)\n"),
+      "    print(_std_io(Base.stderr, 2), text)\n",
+      "    print(_std_io(Base.stdout, 1), text)\n"),
 ]

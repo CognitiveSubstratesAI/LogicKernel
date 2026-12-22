@@ -39,9 +39,7 @@ end
 
 # PORT: pl-global.h hook as event_hooks
 # DIVERGES: GD's `event.hook` struct as a mutable struct of its own (a list is created at its first listener, as
-# `get_event_list` does); the thread events' fields `onthreadstart`/`onthreadexit` (pl-global.h:307-310) and the LD's
-# (`event_hook_onthreadexit`, pl-global.h:705-707) are inside `#ifdef O_ENGINES` upstream: the kernel is ENGINES=OFF (TH1a, D-0716),
-# so they stay as fields that are never set (see the table in src/pl-event.jl).
+# `get_event_list` does).
 "The event lists of the database (pl-global.h `GD->event.hook`): `nothing` until a first listener (NULL)."
 mutable struct event_hooks{T}
     onabort::Union{Nothing, event_list{T, definition{T}}}           # the `abort` event's listeners
@@ -115,6 +113,24 @@ Base.@kwdef mutable struct pl_cmdline_t
     optimise::Bool = false                       # optimise: -O
 end
 
+# ORIGINAL (S13SIGOS): the state of the installed OS signal handlers, shared by every record of one handler table. Upstream needs none:
+# its handler is `pl_signal_handler` and the old one is `saved_handler`. The design is at `set_sighandler` in src/pl-setup.jl.
+"The installed OS signal handlers of a process: the libuv handles, the saved actions and the signals that arrived."
+mutable struct os_signals_t
+    @atomic arrived::UInt64             # bit sig-1: the signal arrived and is not yet raised in an engine
+    @atomic unblock::UInt64             # bit sig-1: the signal is to be unblocked in thread 1
+    unblocked::UInt64                   # bit sig-1: thread 1 had it blocked and it is unblocked now (thread 1 only)
+    last_turn::UInt64                   # `time_ns()` of the last turn of the event loop taken by a running engine
+    @atomic open::Bool                  # false after `closeOSSignals!`: the waiting task ends
+    const wake::Threads.Event           # set by the libuv callback: a signal arrived
+    const handles::Vector{Ptr{Cvoid}}   # per signal: its `uv_signal_t`, C_NULL for none
+    const saved::Vector{Vector{UInt8}}  # per signal: the `struct sigaction` before ours, empty for none
+end
+os_signals_t() = os_signals_t(
+    UInt64(0), UInt64(0), UInt64(0), UInt64(0), true, Threads.Event(true),
+    fill(C_NULL, 64), [UInt8[] for _ in 1:64]
+)
+
 # PORT: pl-incl.h sig_handler
 # DIVERGES: `handler` is a TOKEN naming a handler function (the `SIGH_*` constants of src/pl-setup.jl; 0: none), where
 # upstream holds a C function pointer: the kernel installs no OS handler and calls no C function, the token is what
@@ -126,8 +142,9 @@ mutable struct sig_handler{T}
     handler::Int                        # handler_t handler: a handler token (0: none)
     predicate::Union{Nothing, Procedure{T}}   # predicate_t predicate: the Prolog handler
     flags::Int                          # unsigned int flags: PLSIG_*
+    os::Union{Nothing, os_signals_t}    # Julia-only: the process's OS handlers (`initOSSignals!`), `nothing`: none is installed
 end
-sig_handler{T}() where {T} = sig_handler{T}(0, 0, nothing, 0)
+sig_handler{T}() where {T} = sig_handler{T}(0, 0, nothing, 0, nothing)
 
 # PORT: pl-incl.h Stack as stack_params_t
 # DIVERGES (representation, owner TH1): upstream keeps these per stack in `LD->stacks.<stack>`; the kernel has one engine, so ONE
@@ -274,7 +291,7 @@ struct Termios
     c_ospeed::UInt32
 end
 "The all-zero `Termios` (`memset(tio, 0, sizeof(*tio))`)."
-Termios() = Termios(0, 0, 0, 0, 0, ntuple(_ -> 0x00, 32), 0, 0)
+Termios() = Termios(0, 0, 0, 0, 0, ntuple(_ -> 0x00, Val(32)), 0, 0)
 
 # PORT: pl-os.h ttybuf
 # DIVERGES: `state` is the saved settings as a value, `nothing` for upstream's NULL pointer.
@@ -417,11 +434,15 @@ mutable struct PL_global_data{T}
     thread_enabled::Bool                                        # thread.enabled: PL_LOCK takes a mutex only while true (pl-global.h; pl-thread.c enableThreads; TH1-B)
     statistics_threads_created::Int                             # statistics.threads_created: starts at 1, the main thread (pl-thread.c:952; TH1-B)
     statistics_threads_finished::Int                            # statistics.threads_finished: starts at 0 (pl-thread.c:953; TH1-B)
+    const procps_entries::Vector{procps_entry}                  # (pl-thread.c static `procps_entries`: the /proc CPU-time cache)
+    sem_synctime::Int                                           # (pl-thread.c static `sem_synctime`: the posts `Sync*CPU` made)
+    will_exec::Bool                                             # (pl-thread.c static `will_exec`: the process will exec soon; O_ATFORK)
     const mutexes::Vector{counting_mutex}                       # _PL_mutexes[]: the L_* lock table, indexed by id + 1 (pl-thread.c:302; DIVERGES, TH1-B: one table per database)
     const thread::thread_state{T}                               # thread: the thread table: the records by id, the id counters, the alias table (pl-global.h; THR-T2)
     const comp_breakpoints::Vector{break_point{T}}              # comp.breakpoints: the break-points `$break_at/3` set, in the order set (pl-global.h; COMP4; DIVERGES: a vector, not a hash table)
     zip_serial::Int                                             # ORIGINAL: the last number a zipper blob got in `unify_zipper(ld, t, z)` (0: none); upstream's payload is the zipper's address, unique in the database's blobs
     const zippers::Vector{AbstractZipper}                       # ORIGINAL: the zippers by number (`zip_serial` of each), the payload of a `<zipper>` blob: `get_zipper` finds a zipper by it (pl-zip.c `get_zipper`, ZIP1)
+    const memory_files::Vector{AbstractSfilter}                 # ORIGINAL (S13CMEMF): the memory files by number, the payload of a `<memory_file>` blob (packages/clib/memfile.c `malloc`s them)
     resources_DB::Union{Nothing, AbstractZipper}                # resources.DB: the program resource database, a zipper (pl-global.h:111; nothing = NULL; S13AS)
     resources_handle::Union{Nothing, T}                         # resources.handle: the symbol for DB, `$rc_handle/1` (pl-global.h:112; nothing = 0; S13AS)
     tabling_waiting::Vector{Union{Nothing, trie{T}}}            # tabling.waiting: thread id -> the shared table it waits for (index = tid; empty: upstream's NULL; DIVERGES, TABWAIT1)
@@ -435,7 +456,7 @@ mutable struct PL_global_data{T}
     gmp_initialised::Bool                                       # gmp.initialised: `initGMP` ran (pl-global.h; GMPLIC1: the once-flag of its `PL_license`)
     const dl::dl_state{T}                                       # (pl-load.c's static `dl_plid`, `dl_head`/`dl_tail` and `blocked_unload_shared_objects`' `vg`: the shared objects open; LOADGAP1)
     const foreign_initialise_hooks::Vector{Function}            # foreign.initialise_head: the PL_initialise_hook() functions, oldest first (FLIGAP1; DIVERGES: a vector, not a linked list)
-    foreign_dispatch_events::Union{Nothing, Function}           # foreign.dispatch_events: the PL_dispatch_hook() function, nothing for NULL (FLIGAP2)
+    foreign_dispatch_events::Ptr{Cvoid}                         # foreign.dispatch_events: the PL_dispatch_hook() function, `int (*)(IOSTREAM *)`, C_NULL for NULL (FLIGAP2)
     clauses_erased_size_last::Int                               # clauses.erased_size_last: the erased clauses' size after the last CGC (pl-global.h; S99-CGC: considerClauseGC)
     vsysError_active::Int                                       # (pl-init.c vsysError's `static int active`: the errors being reported, 0 at start; INIT2)
     vfatalError_active::Int                                     # (pl-init.c vfatalError's `static int active`; INIT2)
@@ -454,6 +475,7 @@ mutable struct PL_global_data{T}
     const os_tty::TtyGlobals                                    # (pl-file.c `ttytab`, `ttymodified`, `ttyfileno`; pl-os.c SetTtyState's `MTOK_warned`; S13EI)
     procedures_heartbeat0::Procedure{T}                         # procedures.heartbeat0: prolog:heartbeat/0 (S13EI)
     const profile::gd_profile                                   # profile: the thread being profiled (pl-global.h; S13PROF1)
+    const time_schedule::clib_schedule{T}                        # (time.c static `the_schedule` and its lock: library(time); S13CTIME)
 end
 # DIVERGES: `atoms` is upstream's `GD->atoms` as a struct of its own (src/pl-atom.jl), one table per
 # database, built first as upstream's `initAtoms` runs first; `functors` likewise `GD->functors` with
@@ -1424,6 +1446,8 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     clauses_cgc_inferences::Int64                               # clauses.cgc_inferences: inferences at the last CGC consideration (pl-global.h; S99-CGC)
     signal_current::Int                                         # signal.current: the signal a handler runs for, 0 = none (pl-global.h; S13SIG2: `dispatch_signal`)
     signal_is_sync::Bool                                        # signal.is_sync: that signal is handled synchronously (pl-global.h; S13SIG2)
+    thread_creator::Union{Nothing, PL_thread_info{T}}           # thread.creator: the record of the thread that made this one (S13THX)
+    child_inferences::Int64                                     # thread.child_inferences: inferences of joined children (S13THX)
 end
 function PL_local_data{T}(gd::PL_global_data{T}) where {T}
     ld = _bare_local_data(gd)
@@ -1596,7 +1620,9 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         0,                                      # clauses.erased_skipped: no erased clause skipped yet (S99-CGC)
         0,                                      # clauses.cgc_inferences: no consideration yet (S99-CGC)
         0,                                      # signal.current: no signal is being handled (S13SIG2; pl-global.c: zero)
-        false                                   # signal.is_sync (S13SIG2; pl-global.c: zero)
+        false,                                  # signal.is_sync (S13SIG2; pl-global.c: zero)
+        nothing,                                # thread.creator: none (S13THX)
+        0                                       # thread.child_inferences: no joined child (S13THX)
     )
     allocStacks!(ld)                            # the initial local stack, its spare reserved
     emptyStacks!(ld)

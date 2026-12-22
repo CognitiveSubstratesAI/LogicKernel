@@ -58,7 +58,7 @@ INC = "src/pl-incl.jl"
 GL = "src/pl-global.jl"
 PRIMS = "src/pl-prims.jl"
 SPACE = ('        elseif name == "table_space"\n'
-         "            # DIVERGES: `i > SIZE_MAX` cannot happen for an `Int64`; `shared_table_space` is TH1's (the kernel has no such flag).\n"
+         "            # DIVERGES: `i > SIZE_MAX` cannot happen for an `Int64`.\n"
          "            if i < 0\n")
 MUTANTS = [
     # ── pl-allocpool.jl: alloc_from_pool / free_to_pool / free_alloc_pool (pl-allocpool.c:41-93) ──

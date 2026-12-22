@@ -3,7 +3,7 @@
 # test/core_lang/test_coverage_swipl.jl — through a PROGRAM: test_coverage_swipl.pl holds the rows, each a predicate `tN(R)` or `wN(R)`;
 # the kernel consults it and enumerates every solution of every row, and its lines are compared with test_coverage_swipl.out — swipl
 # 10.1.20's own (the pin's), printed by the driver below. When `swipl` is on PATH the .out is checked against a live run as well.
-# Pass 1 (rows t0-t40) runs on a clean state: the inactive answers, the order of '$cov_add'/3's checks, clause and call sites read back
+# Pass 1 (rows t0-t52) runs on a clean state: the inactive answers, the order of '$cov_add'/3's checks, clause and call sites read back
 # by the ground lookup and the enumeration, the type and clause restrictions of a pattern, the reset. Pass 2 (rows w0-w7) runs with the
 # collection ACTIVE TWICE: swipl's driver starts it twice, the kernel's `setup` sets `ld.coverage.active = 2`; the rows are cumulative
 # ('$cov_stop'/1's nesting, the permission error of '$cov_reset'/0 while active). `'$cov_start'/1` is ported since COV1 (the collection is
@@ -231,10 +231,9 @@ end
     @test ((@atomic ld.alerted) & LK.ALERT_COVERAGE) != 0
 end
 
-# a call site's pc offset outside 0..2^32-2 has no table key here (src/pl-incl.jl): a named refusal, swipl accepts it
-@testset "COVERAGE: a pc offset outside the key is refused by name" begin
-    for row in ("tcp", "tcq")
-        kl, ld = kernel_run(_TL, _CV_PL, [row])
-        @test kl == ["ok", "$row notported"]
-    end
+# one address space in swipl: the offset -8 is the clause record's own entry there (`tcp(R)` answers [1-2] in swipl 10.1.20);
+# here the call site and the clause site are two entries
+@testset "COVERAGE: the call site at offset -8 is not the clause site" begin
+    kl, ld = kernel_run(_TL, _CV_PL, ["tcp"])
+    @test kl == ["ok", "tcp c" * _codes("tcp") * "/1(nil)"]
 end

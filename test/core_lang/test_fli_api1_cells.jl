@@ -1437,8 +1437,9 @@ end
     @test _fa_atom(ld, t + 4) === :a
 end
 
-# LK-ONLY: the blob types the interface cannot give a symbol are refused by name before lookupBlob (owner FLI1): a text type
-# of its own, the wide text type, reserved_symbol; no atom is made.
+# LK-ONLY: a blob no symbol leads back to is refused by name before lookupBlob: a text type of its own, and a wide text
+# atom of Latin-1 code points (upstream's is distinct from the text atom); no atom is made. (The `ucs_text` and
+# `reserved_symbol` blobs that are made: test/foreign/test_s13fblob_swipl.jl.)
 @testset "LK-ONLY: PL_put_blob and PL_unify_blob refusals (pl-fli.c:4375, :4389)" begin
     ld, t = _fa_engine(_R[_rv(1)])
     h = ld.atoms.highest
@@ -1449,7 +1450,7 @@ end
     catch err
         err
     end
-    @test e isa LK.NotPortedError && occursin("FLI1", e.step) && occursin("fa_text", e.what)
+    @test e isa LK.NotPortedError && occursin("fa_text", e.what)
     @test ld.atoms.highest == h
     e = try
         LK.PL_unify_blob(ld, t, UInt8[0x61, 0, 0, 0], 4, LK.ucs_atom)
@@ -1457,17 +1458,7 @@ end
     catch err
         err
     end
-    @test e isa LK.NotPortedError && occursin("FLI1", e.step) &&
-        occursin("ucs_text", e.what)
-    @test ld.atoms.highest == h
-    e = try
-        LK.PL_put_blob(ld, t, UInt8[0x5b, 0x5d], 2, LK.reserved_symbol)
-        nothing
-    catch err
-        err
-    end
-    @test e isa LK.NotPortedError && occursin("FLI1", e.step) &&
-        occursin("reserved_symbol", e.what)
+    @test e isa LK.NotPortedError && occursin("ucs_text", e.what)
     @test ld.atoms.highest == h
 end
 
@@ -1513,11 +1504,11 @@ end
 
 "`f()` with the local stack marked out of stack (the print_message/2 call of `vwarning` is skipped)."
 function _fa_outofstack(ld, f)
-    ld.outofstack = true
+    ld.outofstack = :local
     try
         return f()
     finally
-        ld.outofstack = false
+        ld.outofstack = nothing
     end
 end
 

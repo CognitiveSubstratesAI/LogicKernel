@@ -370,7 +370,7 @@ end
 
 # PORT: pl-setup.c terminate_handler
 # (swipl-devel 18168e629eab, src/pl-setup.c:727-759; registered by `terminate_on_signal` for SIGTERM, SIGABRT and SIGQUIT)
-# DIVERGES: `signal(sig, SIG_DFL)` has no twin (no OS handler is installed, `prepareSignal!`); `kill(getpid(), sig)` is the seam `_halt_exit!` with
+# DIVERGES: `signal(sig, SIG_DFL)` and `kill(getpid(), sig)` are made where the OS handlers are installed (`initOSSignals!`); elsewhere the kill is the seam `_halt_exit!` with
 # `128+sig` (the status a shell reports for a process killed by `sig`), as `abort_sig` does where the C ends the process. The hooks run through `run_on_halt!`,
 # which empties the list first, with `128+sig`.
 "The handler of `SIGTERM`, `SIGABRT` and `SIGQUIT`: run the exit hooks (`PL_exit_hook`) with `128+sig`, then end the process as the signal would (pl-setup.c)."
@@ -378,6 +378,10 @@ function terminate_handler(
     gd::PL_global_data{T}, ld::PL_local_data{T}, sig::Int
 )::Nothing where {T}
     run_on_halt!(ld, gd.os_exit_hooks, 128 + sig)
+    os = gd.signals_handlers[SIGNAL_INDEX(sig)].os
+    if os !== nothing && gd.halt_exit && set_sighandler(os, sig, OSIG_DFL)  # signal(sig, SIG_DFL)
+        ccall(:kill, Cint, (Cint, Cint), Libc.getpid(), sig)            # does not return on thread 1
+    end
     _halt_exit!(gd, 128 + sig)                          # kill(getpid(), sig)
     return nothing
 end
@@ -529,7 +533,7 @@ function dispatch_signal(ld::PL_local_data{T}, sig::Int, sync::Bool)::Nothing wh
         arity = 0
         if ld.environment_frame != 0
             def = ld.frames[ld.environment_frame].predicate::Definition{T}
-            predname = String(sym_text(def.functor_name))   # stringAtom(environment_frame->predicate->functor->name)
+            predname = String(sym_text(def.name))           # stringAtom(environment_frame->predicate->functor->name)
             arity = Int(def.arity)
         end
 
@@ -589,6 +593,8 @@ function _run_signal_handler(
         gc_tune_handler(ld, sig)
     elseif handler == SIGH_THREAD_SIGNAL
         executeThreadSignals(ld, sig)
+    elseif handler == SIGH_ALARM
+        on_alarm(gd, ld, sig)
     elseif handler == SIGH_AGC
         agc_handler(ld, sig, AGC_wanted(gd.atoms))
     elseif handler == SIGH_CGC
@@ -694,7 +700,7 @@ end
 #     { dispatch_signal(sig, false);
 #     }
 # )
-# DIVERGES: no OS handler is installed (`prepareSignal!`), so nothing calls it from `sigaction`; it is the ASYNCHRONOUS entry of
+# DIVERGES: the OS handler is libuv's (`set_sighandler`) and raises the signal, so nothing calls this from `sigaction`; it is the ASYNCHRONOUS entry of
 # `dispatch_signal`, taking the database (`GD`) and the engine (`GET_LD`) as arguments.
 "The OS-signal entry of the kernel: dispatch `sig` as asynchronous, raising a `PLSIG_SYNC` signal pending (pl-setup.c `pl_signal_handler`)."
 function pl_signal_handler!(
@@ -863,8 +869,10 @@ const SIGH_ABORT = 10
 const SIGH_HALT = 11
 "The handler function `executeThreadSignals` (pl-thread.c: `SIG_THREAD_SIGNAL`)."
 const SIGH_THREAD_SIGNAL = 12
+# ORIGINAL (S13CTIME): the token of `on_alarm` (packages/clib/time.c), a handler function a foreign library installs.
+const SIGH_ALARM = 13
 "The highest handler token."
-const SIGH_MAX = 12
+const SIGH_MAX = 13
 
 # PORT: pl-setup.c signames as SIGNAMES_VIRTUAL
 # DIVERGES: the entries of the `signames` table that follow the OS signals (`prolog:atom_gc` …), here a table of their own; the
@@ -961,11 +969,245 @@ IS_VSIG(sig::Int)::Bool = sig >= SIG_PROLOG_OFFSET
 SIGMASK_MASK(sig::Int)::UInt64 =
     IS_VALID_SIGNAL(sig) ? UInt64(1) << (sig - MINSIGNAL) : UInt64(0)
 
+# ----- S13SIGOS: the OS signal handlers -----
+# DIVERGES (S13SIGOS, for the whole block): upstream's `sigaction` handler runs `dispatch_signal` inside the interrupted code. A Julia
+# function cannot run there (it may hit a safepoint, or interrupt the collector), so the handler is libuv's own C handler of a
+# `uv_signal_t`, whose callback runs in a turn of Julia's event loop and only notes the signal; the kernel then raises it with
+# `raiseSignal`, so every OS signal is served as a SYNCHRONOUS one, at the next call port.
+#   Measured with Julia 1.13.4 (probes without the package):
+#   - SIGINT, SIGTERM, SIGQUIT and SIGUSR1 are blocked in every thread and taken by the listener thread's `sigwait`
+#     (src/signals-unix.c, `sigwait_sigs`): with a handle alone, `kill(getpid(), SIGTERM)` ends Julia. With the signal
+#     unblocked in thread 1 the kernel of the OS hands it to that thread's handler: 3000 of 3000 arrived, for 15 also from another
+#     process while Julia slept. `signalfd` and a `sigwait` of ours would compete with the listener for the same pending signal.
+#   - a busy loop without a turn of the event loop never sees the signal, with one or two Julia threads: a running engine takes a
+#     turn itself, in `inference_safepoint` (at most every 10 ms: a turn costs about 20 us) and after `kill/2`.
+#   What differs: a long foreign call is not interrupted, and a read or a sleep that waits is not ended by the signal
+#   (upstream's EINTR): a Prolog handler runs when the wait is over. `terminate_handler` runs during a wait.
+
+# Signals whose handler stays Julia's: 4 SIGILL, 5 SIGTRAP, 7 SIGBUS, 8 SIGFPE, 11 (`SIG_MEMFAULT`), 31 SIGSYS (its own error reports) and 12
+# SIGUSR2 (its threads signal each other with it).
+const OS_SIGNALS_LEFT = (4, 5, 7, 8, 11, 12, 31)
+const OS_SIGNAL_TURN_NS = UInt64(10_000_000)            # a running engine's turns of the event loop: at most one per 10 ms
+
+# the actions `set_sighandler` takes: SIG_DFL, SIG_IGN, `pl_signal_handler`, and the action saved before ours
+const OSIG_DFL = 0
+const OSIG_IGN = 1
+const OSIG_PL = 2
+const OSIG_SAVED = 3
+
+"The size of a `uv_signal_t` (libuv's handle type 16): the pointer to the `os_signals_t` is stored behind it."
+_os_signal_size()::Int = Int(ccall(:uv_handle_size, Csize_t, (Cint,), 16))
+
+"The libuv callback of an OS signal: note `sig` as arrived and wake the waiting task; runs in a turn of the event loop."
+function _os_signal_cb(handle::Ptr{Cvoid}, sig::Cint)::Cvoid
+    p = unsafe_load(Ptr{Ptr{Cvoid}}(handle + _os_signal_size()))
+    os = unsafe_pointer_to_objref(p)::os_signals_t
+    @atomic os.arrived |= UInt64(1) << (sig - 1)
+    notify(os.wake)
+    return nothing
+end
+
+"Block (`how` 0) or unblock (`how` 1) `sig` in the calling thread; whether it was blocked before."
+function _os_sigmask(how::Int, sig::Int)::Bool
+    set, old = zeros(UInt8, 128), zeros(UInt8, 128)     # sigset_t
+    ccall(:sigemptyset, Cint, (Ptr{UInt8},), set)
+    ccall(:sigaddset, Cint, (Ptr{UInt8}, Cint), set, sig)
+    ccall(:pthread_sigmask, Cint, (Cint, Ptr{UInt8}, Ptr{UInt8}), how, set, old)
+    return ccall(:sigismember, Cint, (Ptr{UInt8}, Cint), old, sig) == 1
+end
+
+"Give thread 1 the signal mask `os.unblock` asks for; from another thread, wake the task of thread 1 that does it."
+function _os_mask_sync!(os::os_signals_t)::Nothing
+    if Threads.threadid() != 1
+        notify(os.wake)
+        return nothing
+    end
+    want = @atomic os.unblock
+    for sig in 1:31
+        bit = UInt64(1) << (sig - 1)
+        if (want & bit) != 0 && (os.unblocked & bit) == 0
+            _os_sigmask(1, sig) && (os.unblocked |= bit)
+        elseif (want & bit) == 0 && (os.unblocked & bit) != 0
+            _os_sigmask(0, sig)
+            os.unblocked &= ~bit
+        end
+    end
+    return nothing
+end
+
+"Stop and free the libuv handle of `sig`; the action of the signal is then `SIG_DFL`."
+function _os_handle_close!(os::os_signals_t, sig::Int)::Nothing
+    h = os.handles[sig]
+    h == C_NULL && return nothing
+    os.handles[sig] = C_NULL
+    Base.iolock_begin()
+    ccall(:uv_close, Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}), h, cglobal(:free))
+    Base.iolock_end()
+    return nothing
+end
+
+# PORT: pl-setup.c set_sighandler
+# (swipl-devel 18168e629eab, src/pl-setup.c:642-672)
+# DIVERGES: see the block above. `func` is an action (`OSIG_*`); the old action is kept in `os.saved` at the first change, where upstream
+# returns it for `saved_handler`. A signal of `OS_SIGNALS_LEFT` is left alone, and SIGCHLD (17) is never ignored nor
+# restored by `sigaction`: libuv's own child watcher shares it.
+"Set the OS action of signal `sig` to `func` (pl-setup.c `set_sighandler`); false where the OS or Julia keeps it."
+function set_sighandler(os::os_signals_t, sig::Int, func::Int)::Bool
+    sig in OS_SIGNALS_LEFT && return false
+    bit = UInt64(1) << (sig - 1)
+    if func == OSIG_SAVED && isempty(os.saved[sig])
+        return false                                    # never changed
+    elseif isempty(os.saved[sig])
+        old = zeros(UInt8, 256)                         # struct sigaction old
+        ccall(:sigaction, Cint, (Cint, Ptr{Cvoid}, Ptr{UInt8}), sig, C_NULL, old) == 0 ||
+            return false
+        os.saved[sig] = old
+    end
+
+    if func == OSIG_PL
+        os.handles[sig] != C_NULL && return true
+        size = _os_signal_size()
+        h = Libc.malloc(size + sizeof(Ptr{Cvoid}))
+        unsafe_store!(Ptr{Ptr{Cvoid}}(h), C_NULL)       # handle->data: no Julia object, so the exit of Julia only closes it
+        unsafe_store!(Ptr{Ptr{Cvoid}}(h + size), pointer_from_objref(os))
+        cb = @cfunction(_os_signal_cb, Cvoid, (Ptr{Cvoid}, Cint))
+        Base.iolock_begin()
+        ccall(:uv_signal_init, Cint, (Ptr{Cvoid}, Ptr{Cvoid}), Base.eventloop(), h)
+        rc = ccall(:uv_signal_start, Cint, (Ptr{Cvoid}, Ptr{Cvoid}, Cint), h, cb, sig)
+        # referenced: with no live handle a waiting Julia thread sleeps outside the event loop and misses the signal
+        Base.iolock_end()
+        os.handles[sig] = h
+        if rc != 0                                      # SIGKILL, SIGSTOP: as a failing sigaction()
+            _os_handle_close!(os, sig)
+            os.saved[sig] = UInt8[]
+            return false
+        end
+        @atomic os.unblock |= bit
+        _os_mask_sync!(os)
+        return true
+    end
+
+    @atomic os.unblock &= ~bit                          # blocked while the action changes
+    _os_mask_sync!(os)
+    _os_handle_close!(os, sig)
+    if func == OSIG_SAVED
+        old = os.saved[sig]
+        sig == 17 ||
+            ccall(:sigaction, Cint, (Cint, Ptr{UInt8}, Ptr{Cvoid}), sig, old, C_NULL)
+        os.saved[sig] = UInt8[]
+        return true
+    end
+    sig == 17 && return false
+    ccall(:signal, Ptr{Cvoid}, (Cint, Ptr{Cvoid}), sig, Ptr{Cvoid}(func))   # SIG_DFL 0, SIG_IGN 1
+    @atomic os.unblock |= bit
+    _os_mask_sync!(os)
+    return true
+end
+
+# DIVERGES: SIGINT stays Julia's (its InterruptException) while its handler is `PL_interrupt`; it is installed when a program sets
+# another handler (`on_signal(int, _, H)`).
+"Make the OS action of `sig` what its record `sh` says; nothing where no OS handlers are installed (`sh.os`)."
+function _os_signal_sync!(sh::sig_handler, sig::Int)::Nothing
+    os = sh.os
+    (os === nothing || IS_VSIG(sig)) && return nothing
+    if (sh.flags & PLSIG_IGNORED) != 0
+        set_sighandler(os, sig, OSIG_IGN)
+    elseif (sh.flags & PLSIG_PREPARED) != 0 && !(sig == 2 && sh.handler == SIGH_INTERRUPT)
+        set_sighandler(os, sig, OSIG_PL)
+    else
+        set_sighandler(os, sig, OSIG_SAVED)
+    end
+    return nothing
+end
+
+"Raise the arrived OS signals in the engine `ld`; with `waiting`, `terminate_handler` runs at once (the engine is in a wait)."
+function _os_signals_raise!(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, os::os_signals_t, waiting::Bool
+)::Nothing where {T}
+    (@atomic os.arrived) == 0 && return nothing
+    bits = @atomicswap os.arrived = UInt64(0)
+    for sig in 1:31
+        (bits & (UInt64(1) << (sig - 1))) == 0 && continue
+        sh = gd.signals_handlers[SIGNAL_INDEX(sig)]
+        (sh.flags & PLSIG_PREPARED) == 0 && continue    # the handler was removed meanwhile
+        if waiting && sh.handler == SIGH_TERMINATE && ld.critical == 0
+            terminate_handler(gd, ld, sig)
+        else
+            raiseSignal(ld, sig)
+        end
+    end
+    return nothing
+end
+
+# DIVERGES: the turn is taken only on Julia thread 1 and raises in the engine that takes it: with threads, a busy engine raises the
+# signal when it is the one that runs on Julia thread 1, whichever Prolog thread that is (upstream: the kernel of the OS picks the
+# thread whose handler runs). While only engines on other Julia threads are busy, the signal waits.
+"A running engine's turn of the event loop, on thread 1: the OS signals that came are raised in `ld`; `force`: also within 10 ms of the last."
+function os_signals_turn!(ld::PL_local_data{T}, force::Bool)::Nothing where {T}
+    gd = ld.GD
+    gd === nothing && return nothing                    # an engine without a database: no handler table
+    os = gd.signals_handlers[1].os
+    (os === nothing || Threads.threadid() != 1) && return nothing
+    now = time_ns()
+    if force || now - os.last_turn >= OS_SIGNAL_TURN_NS
+        os.last_turn = now
+        _os_mask_sync!(os)
+        ccall(:jl_process_events, Cint, ())
+    end
+    _os_signals_raise!(gd, ld, os, false)
+    return nothing
+end
+
+"The task that serves the OS signals while the engine `ld` waits; it stays on thread 1 and ends with `closeOSSignals!`."
+function _os_signals_wait(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, os::os_signals_t
+)::Nothing where {T}
+    while true
+        wait(os.wake)
+        (@atomic os.open) || return nothing
+        _os_mask_sync!(os)
+        _os_signals_raise!(gd, ld, os, true)
+    end
+end
+
+# DIVERGES: the second half of `initSignals`: the table is made with the database, before the options are read, so the OS part runs
+# when the `signals` flag is known. Only `main` asks for it, for a kernel that may end its process (`gd.halt_exit`): a kernel that is
+# embedded or tested leaves every signal, Ctrl-C included, to Julia. Outside thread 1 nothing is installed.
+"Install the OS handlers of the prepared signals when the `signals` flag is on; whether they are installed."
+function initOSSignals!(gd::PL_global_data{T}, ld::PL_local_data{T})::Bool where {T}
+    truePrologFlag(ld, PLFLAG_SIGNALS) || return false  # if ( truePrologFlag(PLFLAG_SIGNALS) )
+    (gd.halt_exit && Threads.threadid() == 1) || return false
+    gd.signals_handlers[1].os === nothing || return true
+    os = os_signals_t()
+    for sh in gd.signals_handlers
+        sh.os = os
+    end
+    for sig in 1:31
+        sh = gd.signals_handlers[SIGNAL_INDEX(sig)]
+        (sh.flags & PLSIG_STATEFLAGS) != 0 && _os_signal_sync!(sh, sig)
+    end
+    @async _os_signals_wait(gd, ld, os)
+    return true
+end
+
+"Put back every OS action and mask that was there before `initOSSignals!` (the OS half of pl-setup.c `cleanupSignals`); the records stay."
+function closeOSSignals!(gd::PL_global_data)::Nothing
+    os = gd.signals_handlers[1].os
+    os === nothing && return nothing
+    for sig in 1:31
+        set_sighandler(os, sig, OSIG_SAVED)
+    end
+    for sh in gd.signals_handlers
+        sh.os = nothing
+    end
+    @atomic os.open = false
+    notify(os.wake)
+    return nothing
+end
+
 # PORT: pl-setup.c prepareSignal
-# DIVERGES (the actual OS installation is unwritten by design): upstream's `set_sighandler(sig, …)` installs `pl_signal_handler`
-# (or `SIG_IGN`) with `sigaction()` for an OS signal and remembers the previous OS handler in `saved_handler`. The kernel
-# installs no OS handler and no signal is ever delivered to a Prolog handler: the record is the Prolog-visible state
-# (what `$on_signal/4` reports and sets), `saved_handler` stays 0.
+# DIVERGES: the OS handler is set by `_os_signal_sync!`, only where the OS handlers are installed (`initOSSignals!`); the old OS action is
+# kept in `sh.os` and the token `saved_handler` stays 0.
 "Prepare signal `sig` with the `PLSIG_*` flags `plsig_flags`: record its state (pl-setup.c); the handler record."
 function prepareSignal!(
     handlers::Vector{sig_handler{T}}, sig::Int, plsig_flags::Int
@@ -979,6 +1221,7 @@ function prepareSignal!(
     if current_state != desired_state
         sh.flags = 0                                    # clearFlags(sh)
         sh.flags |= desired_state | plsig_flags         # set(sh, desired_state|plsig_flags)
+        _os_signal_sync!(sh, sig)                       # if ( !IS_VSIG(sig) ) set_sighandler(sig, ...)
     else
         sh.flags = (sh.flags & ~PLSIG_USERFLAGS) | plsig_flags
     end
@@ -987,7 +1230,7 @@ function prepareSignal!(
 end
 
 # PORT: pl-setup.c unprepareSignal
-# DIVERGES: as `prepareSignal!`: no OS handler to restore.
+# DIVERGES: as `prepareSignal!`: the OS action to restore is in `sh.os`.
 "Return signal `sig` to its default state (pl-setup.c)."
 function unprepareSignal!(handlers::Vector{sig_handler{T}}, sig::Int)::Nothing where {T}
     sh = handlers[SIGNAL_INDEX(sig)]
@@ -997,6 +1240,7 @@ function unprepareSignal!(handlers::Vector{sig_handler{T}}, sig::Int)::Nothing w
         sh.handler = SIGH_NONE
         sh.predicate = nothing
         sh.saved_handler = SIGH_NONE
+        _os_signal_sync!(sh, sig)                       # set_sighandler(sig, sh->saved_handler): the flags are 0
     end
 
     return nothing
@@ -1103,7 +1347,7 @@ end
 # (true): `initTerminationSignals`, `initBackTrace` (os/pl-cstack.c), the signals with a flag in `signames`, `hupHandler`, the
 # alert signal (`SIG_ALERT` is SIGUSR2 with threads; the kernel has one thread, `sig_alert` is kept as upstream's default), and
 # the Prolog signals. `initAltSignalStack` (an alternate signal stack installed through `sigaction`, outside the table) has no twin. The handlers
-# are tokens (`sig_handler`); no OS handler is installed (`prepareSignal!`).
+# are tokens (`sig_handler`); the OS handlers follow in `initOSSignals!`, when the options are read.
 "The handler records of a new database: `GD->signals.handlers` after `initSignals` (pl-setup.c)."
 function initSignals!(::Type{T})::Vector{sig_handler{T}} where {T}
     handlers = [sig_handler{T}() for _ in 1:NUM_SIGNALS]
@@ -1287,11 +1531,15 @@ function setupProlog(::Type{T})::PL_global_data{T} where {T}
         true,                                   # thread_enabled: enableThreads(!GD->options.nothreads), pl-init.c:1609 (TH1-B)
         1,                                      # statistics_threads_created: the main thread, pl-thread.c:952 (TH1-B)
         0,                                      # statistics_threads_finished: pl-thread.c:953 (TH1-B)
+        [procps_entry() for _ in 1:CACHED_PROCPS_ENTRIES],   # procps_entries: all free (pl-thread.c)
+        0,                                      # sem_synctime: no post
+        false,                                  # will_exec
         new_PL_mutexes(),                       # mutexes: the L_* table, unlocked (TH1-B)
         thread_state{T}(),                      # thread: the thread table, the main thread made by `initPrologThreads!` below (THR-T2)
         break_point{T}[],                       # comp_breakpoints: no break-point set (COMP4)
         0,                                      # zip_serial: no zipper has a blob yet (src/pl-zip.jl)
         AbstractZipper[],                       # zippers: none yet (src/pl-zip.jl)
+        AbstractSfilter[],                      # memory_files: none yet (packages/clib/memfile.jl)
         nothing,                                # resources_DB: no resource database (pl-global.h resources.DB = NULL; S13AS)
         nothing,                                # resources_handle: no symbol for it yet (S13AS)
         Union{Nothing, trie{T}}[],              # tabling_waiting (TABWAIT1)
@@ -1305,7 +1553,7 @@ function setupProlog(::Type{T})::PL_global_data{T} where {T}
         false,                                  # gmp_initialised: `initGMP!` has not run (GMPLIC1)
         dl_state{T}(),                          # dl: no shared object open (pl-load.c `dl_plid` 0, `dl_head` NULL; LOADGAP1)
         Function[],                             # foreign_initialise_hooks: none (`GD->foreign.initialise_head` NULL; FLIGAP1)
-        nothing,                                # foreign_dispatch_events: none (`GD->foreign.dispatch_events` NULL; FLIGAP2)
+        Ptr{Cvoid}(C_NULL),                     # foreign_dispatch_events: none (`GD->foreign.dispatch_events` NULL; FLIGAP2)
         0,                                      # clauses.erased_size_last: no CGC has run (S99-CGC)
         0,                                      # vsysError_active: pl-init.c's `static int active = 0` (INIT2)
         0,                                      # vfatalError_active: likewise (INIT2)
@@ -1323,7 +1571,8 @@ function setupProlog(::Type{T})::PL_global_data{T} where {T}
         clause_index_conf(),                    # clause_index: initPrologFlags! -> initClauseIndexing! (pl-setup.c:123)
         TtyGlobals(),                           # os_tty: nothing saved, not modified, no descriptor (S13EI)
         dc_proc,                                # procedures_heartbeat0: set by initBuildIns!
-        gd_profile()                            # profile: no thread is profiled (S13PROF1)
+        gd_profile(),                           # profile: no thread is profiled (S13PROF1)
+        clib_schedule{T}()                      # time.c: no alarm, no scheduler (S13CTIME)
     )
     initPrologThreads!(gd)                      # pl-init.c:1606 and pl-thread.c initPrologThreads: thread 1, alias `main` (before any engine is made for `gd`)
     initPrologFlags!(gd)                        # setup:136 (src/os/pl-prologflag.jl): before the built-ins (:158), whose boot clauses read the mask
@@ -1356,7 +1605,7 @@ end
 
 # PORT: pl-setup.c $on_signal as pl_on_signal4_va
 # (PRED_IMPL("$on_signal", 4, on_signal, 0), pl-setup.c:1366-1477 at the pin)
-# DIVERGES (TH1): no OS handler is installed and no signal is delivered (`prepareSignal!`: the handler table records the Prolog-visible
+# DIVERGES (TH1): an OS handler is installed only by `main` (`initOSSignals!`, S13SIGOS; the handler table records the Prolog-visible
 # state). A handler FUNCTION is an integer: `'$foreign_function'(F)` with `F` in `0:SIGH_MAX` is one of the kernel's handler tokens (`SIGH_*`,
 # src/pl-setup.jl), a larger one the address of a C function, stored as upstream stores the pointer. `PL_compare` returns only -1/0/1
 # here: upstream's `CMP_ERROR` (a comparison that raised) has no twin, so that test is left out.
@@ -1444,10 +1693,12 @@ function pl_on_signal4_va(
             sh = prepareSignal!(handlers, sign, PLSIG_THROW | PLSIG_SYNC)
             sh.handler = SIGH_NONE
             sh.predicate = nothing
+            _os_signal_sync!(sh, sign)                          # SIGINT is Julia's until here
         elseif key == sym_key(mk_sym(T, :debug))
             sh = prepareSignal!(handlers, sign, 0)
             sh.handler = SIGH_INTERRUPT
             sh.predicate = nothing
+            _os_signal_sync!(sh, sign)                          # SIGINT goes back to Julia
         else
             m = get_module_setup(gd, ld, mnew)                      # if ( !get_module(mnew, &m) ) return false;
             m === nothing && return FFALSE
@@ -1456,6 +1707,7 @@ function pl_on_signal4_va(
             sh = prepareSignal!(handlers, sign, PLSIG_SYNC)
             sh.handler = SIGH_NONE
             sh.predicate = pred
+            _os_signal_sync!(sh, sign)                          # SIGINT is Julia's until here
         end
     elseif PL_is_functor(ld, new, mk_sym(T, Symbol("\$foreign_function")), 1)
         p = new_term_ref(ld)
@@ -1466,6 +1718,7 @@ function pl_on_signal4_va(
             sh = prepareSignal!(handlers, sign, 0)
             sh.handler = f
             sh.predicate = nothing
+            _os_signal_sync!(sh, sign)                          # SIGINT is Julia's until here
             return FTRUE
         end
 
@@ -1698,7 +1951,7 @@ const PL_predicates_from_setup = (
 )
 
 # ----- INIT18: the OS signal mask and `set_sighandler` (pl-setup.c:642-670, 973-1084) -----
-# ORIGINAL (INIT18): not wired. The kernel installs no OS handler and blocks no signal (`prepareSignal!`): these are the C functions, each making the
+# ORIGINAL (INIT18): not wired. The kernel blocks no signal (`set_sighandler` only unblocks some): these are the C functions, each making the
 # libc call upstream makes, on records of the glibc layout (Linux, x86_64 and aarch64), so a later piece (the thread start, the collector's
 # `blockSignals`) can call them. Linux numbers, as `SIGNAMES`.
 "`SIG_BLOCK` (Linux)."

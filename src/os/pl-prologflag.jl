@@ -32,29 +32,29 @@
 # test/core_lang/test_prolog_flag_swipl.jl names every flag swipl has and the kernel has not, with its
 # family): the C toolchain and shared objects (`c_cc`, `c_cxx`, `c_libs`, `c_libplso`, `c_ldflags`,
 # `c_cflags`, `open_shared_object`, `shared_object_search_path`,
-# `build_type`, `cmake_build_type`), pipes (`pipe`),
-# threads and engines (`engines`, `system_thread_id`, `shared_table_space`), and every flag that Prolog code of
+# `build_type`, `cmake_build_type`),
+# and every flag that Prolog code of
 # boot/ and library/ creates (`create_prolog_flag/3`, R2 F1b).
 #
 # A BUILD-FEATURE FLAG answers as upstream's build WITHOUT that feature (audit D-0151 item 6), at the pin
 # (pl-prologflag.c): `open_shared_object`, `shared_object_extension`, `shared_object_search_path` and the
-# `c_*` flags are inside `#ifdef O_DYNAMIC_EXTENSIONS` (:2593-2606, no `#else`); `pipe` inside
-# `#ifdef HAVE_POPEN` (:2608-2610, no `#else`); `shared_table_space` (:2589-2591), `system_thread_id` and
-# the threaded `threads`/`gc_thread` (:2611-2619) inside `#ifdef O_PLMT`, whose `#else` (:2620-2622) defines
-# `threads` and `gc_thread` read-only false; `engines` in that `#else` only `#ifdef O_ENGINES` (:2623-2625).
-# All are therefore undefined, except those two. Since R2 F1c (audit D-0370 item 5) `shared_object_extension`, `libswipl` and `version_git`
+# `c_*` flags are inside `#ifdef O_DYNAMIC_EXTENSIONS` (:2593-2606, no `#else`);
+# `shared_table_space` (:2589-2591) and `system_thread_id` are inside `#ifdef O_PLMT` and DEFINED: the kernel has
+# upstream's O_PLMT code (thread_create/3, the shared tables), so `threads` (= !nothreads, writable) and `gc_thread`
+# (= !nothreads && PLFLAG_GCTHREAD) are set as that branch sets them (:2616-2623). `pipe` (`#ifdef HAVE_POPEN`, :2608-2610) is defined true: the
+# kernel has `Sopen_pipe` (pl-stream.jl). Since R2 F1c (audit D-0370 item 5) `shared_object_extension`, `libswipl` and `version_git`
 # are DEFINED, as upstream sets them (the boot reads them: boot/init.pl:1406, boot/messages.pl:1275): the rest of the `O_DYNAMIC_EXTENSIONS`
 # block waits for F8. Upstream's C leaves `xref` to the loader: `$set_no_xref` (boot/init.pl:3062-3067) creates it by
 # `set_prolog_flag(xref, false)` (`user_flags` silent), and the kernel does the same: the flag appears when the loader first runs it. `home` is DEFINED (the kernel's own value, :2548-2549).
-# The kernel is the cmake build MULTI_THREADED=OFF, ENGINES=OFF (CMakeLists.txt:91-97, ENGINES default ON): `O_ENGINES`
-# is set by the ENGINES option alone (cmake/Config.cmake:441-443; pl-incl.h:92 only adds it with O_PLMT), and a build with
-# ENGINES=ON but no threads would define `engines` true (:2623-2625). The kernel has no engines, so it is the OFF build.
+# The kernel is the cmake build MULTI_THREADED=OFF, ENGINES=ON (CMakeLists.txt:91-97): the engine predicates are ported
+# (src/pl-thread.jl), so `engines` is defined true, as the `#ifdef O_ENGINES` of the `#else` does (:2623-2625).
 # `compiled_at` is DEFINED, though the C toolchain is not the kernel's: its `__DATE__`/`__TIME__` branch (:2785-2787) has
 # no feature test. `abi_version` is DEFINED by every upstream build (`setABIVersionPrologFlag`, :2956-2963, called
 # unconditionally from pl-setup.c:178) but its value is a dict (`abi{...}`, `PL_put_dict`), which the kernel has not:
 # it stays undefined, a pending difference (not a build family) until dicts are ported. `resource_database`
-# (pl-init.c:1611), `emacs_inferior_process` (pl-init.c:857) and `malloc` (pl-alloc.c:1777, :1827) are set outside this
-# file, unconditionally or by the allocator found, and wait for those files.
+# (pl-init.c:1611) waits for the resource database (`openResourceDB` is written and called by nothing), `malloc` (pl-alloc.c:1777,
+# :1827) names the C allocator found, and the kernel allocates through Julia. `emacs_inferior_process` (pl-init.c:857) is defined by
+# `setupGNUEmacsInferiorMode` (src/pl-init.jl).
 #
 # DIVERGES (file-wide): the per-module flags are read from the module record. `var_prefix` is the module's
 # (`module_t.var_prefix`, MOD1: the character, 0 for none), as upstream's `m->var_prefix`; the write side
@@ -619,6 +619,8 @@ function unify_prolog_flag_value(
         u == UNKNOWN_WARNING && return PL_unify_atom(ld, val, mk_sym(T, :warning))
         u == UNKNOWN_FAIL && return PL_unify_atom(ld, val, mk_sym(T, :fail))
         return false
+    elseif name == "system_thread_id"           # pl-prologflag.c:2110-2111 `system_thread_id(NULL)`
+        return PL_unify_integer(ld, val, system_thread_id(ld))
     elseif name == "debug"
         return PL_unify_bool_ex(ld, val, ld.debugstatus_debugging)
     elseif name == "debugger_show_context"
@@ -1577,8 +1579,8 @@ end
 # `Suser_input(ld)`, `ttytab` and `ttymodified` are the record `gd.os_tty`, `LD->fli.string_buffers` is `ld.fli.string_buffers`.
 # Since R2 F1c `debug` and `debugger_show_context` are accepted: `debug` calls `debugmode` and `tracemode` (src/pl-trace.jl) and
 # `rval` is their answer, as upstream's (pl-prologflag.c:1317-1326); the value goes to the table as upstream does, the mask bit only if `rval`.
-# `threads` has no branch: it is read-only in the kernel's no-threads build (design D1; upstream's `O_PLMT` branch is not
-# built), so `check_flag_write_access` answers permission_error first. `string_stack_tripwire` is no flag of swipl's
+# `threads` calls `enableThreads` (upstream's `O_PLMT` branch); on its permission error the value is not changed.
+# `string_stack_tripwire` is no flag of swipl's
 # boot (swipl 10.1.19 creates it on the first `set_prolog_flag`); its branch is reached when it is set a second time.
 # `setVarPrefix` answers the atom the flag then holds (`true` is `_`) in place of writing it through `a`. The mask
 # bit is the LOCAL data's (`setPrologFlagMask`). `on_error` and `on_warning` are checked and stored (their action
@@ -1597,7 +1599,11 @@ function set_flag_value(
         val === nothing && return false
 
         # deal with side-effects
-        if name == "character_escapes"
+        if name == "threads"                        # `#ifdef O_PLMT` (pl-prologflag.c, ATOM_threads)
+            if val != gd.thread_enabled
+                enableThreads(ld, val) || return false      # do not change value
+            end
+        elseif name == "character_escapes"
             if val
                 m.flags |= M_CHARESCAPE
             else
@@ -1719,7 +1725,7 @@ function set_flag_value(
             end
             gd.atoms.margin = Int(i)
         elseif name == "table_space"
-            # DIVERGES: `i > SIZE_MAX` cannot happen for an `Int64`; `shared_table_space` is TH1's (the kernel has no such flag).
+            # DIVERGES: `i > SIZE_MAX` cannot happen for an `Int64`.
             if i < 0
                 PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :size_t))
                 return false
@@ -1728,6 +1734,26 @@ function set_flag_value(
                 ld.tabling.node_pool = new_alloc_pool("private_table_space", Int(i))
             else
                 ld.tabling.node_pool.limit = Int(i)
+            end
+        elseif name == "shared_table_space"         # `#ifdef O_PLMT` (pl-prologflag.c:1454-1463)
+            if i < 0
+                PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :size_t))
+                return false
+            end
+            # DIVERGES: upstream installs the new pool by compare-and-swap; here the pool is made under the
+            # condition variable's lock, where `tbl_variant_table` makes it (pl-tabling.jl).
+            lock(gd.tabling_cvar)
+            try
+                pool = gd.tabling_node_pool
+                if pool === nothing
+                    gd.tabling_node_pool = new_alloc_pool(
+                        "shared_table_space", Int(i), ReentrantLock()
+                    )
+                else
+                    pool.limit = Int(i)
+                end
+            finally
+                unlock(gd.tabling_cvar)
             end
         elseif name == "table_compile_threshold"
             if i < 0
@@ -2574,8 +2600,8 @@ end
 # calls of pl-setup.c (`initClauseIndexing`, `initPrologFlags`, `initTabling`, `initArith`) is kept inside
 # this function, so the constructor of the database makes one call, before `initBuildIns!` (pl-setup.c:136
 # comes before :158). The command-line options are their defaults, with `-q` absent (`verbose` is `normal`),
-# and `GD->options.traditional` false. NOT DEFINED, as the file header says: the build's configuration flags,
-# `pipe`, `engines`, `system_thread_id`, `shared_table_space`; the Windows, macOS, Android, conda, WASM
+# and `GD->options.traditional` read from `gd`. NOT DEFINED, as the file header says: the build's configuration flags,
+# `system_thread_id`, `shared_table_space`; the Windows, macOS, Android, conda, WASM
 # and runtime-only flags; `xpce` (no `--xpce`); `asan`; `abi_version`; `cmake_build_type`. `PL_set_prolog_flag`'s
 # `cpu_count` (setOSPrologFlags, pl-os.c) is a plain definition here. Records are made in a local data of its
 # own, which this function drops.
@@ -2585,7 +2611,8 @@ function initPrologFlags!(gd::PL_global_data{T})::Nothing where {T}
     gd.prolog_flag.mask |=
         prologFlagMask(PLFLAG_FILE_CASE) | prologFlagMask(PLFLAG_FILE_CASE_PRESERVING) |
         prologFlagMask(PLFLAG_DEBUGINFO) | prologFlagMask(PLFLAG_SIGNALS) |
-        prologFlagMask(PLFLAG_TTY_CONTROL)              # systemDefaults.notty is false
+        prologFlagMask(PLFLAG_TTY_CONTROL) |            # systemDefaults.notty is false
+        prologFlagMask(PLFLAG_GCTHREAD)                 # pl-init.c:1002
 
     initClauseIndexing!(gd)                             # pl-setup.c:123
 
@@ -2637,13 +2664,24 @@ function initPrologFlags!(gd::PL_global_data{T})::Nothing where {T}
     setPrologFlag(gd, "table_space", FT_INTEGER, 1 << 30)
     setPrologFlag(gd, "table_compile_threshold", FT_INTEGER, 32)
     setPrologFlag(gd, "table_drop_intermediate", FT_INTEGER, 0)
+    setPrologFlag(gd, "shared_table_space", FT_INTEGER, gd.options.sharedTableSpace)   # `#ifdef O_PLMT` (:2589-2591)
     setPrologFlag(gd, "stack_limit", FT_INTEGER, STACK_LIMIT_DEFAULT * 8)
     # Port of pl-prologflag.c initPrologFlags :2595. DIVERGES: the first flag of the `O_DYNAMIC_EXTENSIONS` block only (:2593-2606; `open_shared_object`,
     # `shared_object_search_path` and the `c_*` flags wait for F8): boot/init.pl:1406 reads this one for `prolog_file_type(Ext, executable)`.
     setPrologFlag(gd, "shared_object_extension", FT_ATOM | FF_READONLY, SO_EXT)
     setPrologFlag(gd, "address_bits", FT_INTEGER | FF_READONLY, 64)
-    setPrologFlag(gd, "threads", FT_BOOL | FF_READONLY, false, 0)
-    setPrologFlag(gd, "gc_thread", FT_BOOL | FF_READONLY, false, PLFLAG_GCTHREAD)
+    setPrologFlag(gd, "pipe", FT_BOOL, true, 0)        # `#ifdef HAVE_POPEN`: open(pipe(Command), Mode, S) is `Sopen_pipe` (pl-stream.jl)
+    setPrologFlag(gd, "threads", FT_BOOL, !gd.options.nothreads, 0)   # `#ifdef O_PLMT` (pl-prologflag.c:2616)
+    setPrologFlag(gd, "engines", FT_BOOL, true, 0)      # the `#else` of `O_PLMT`: `#ifdef O_ENGINES` (:2623-2625)
+    setPrologFlag(gd, "system_thread_id", FT_INTEGER | FF_READONLY, 0)   # `#ifdef O_PLMT` (:2620); read per thread
+    # pl-prologflag.c:2621-2623. The collector thread itself (`GCmain`) is not made: `GCthread` takes upstream's
+    # `pthread_create` failure path, so `signalGCThread` raises the signal in the calling engine (src/pl-thread.jl).
+    setPrologFlag(
+        gd, "gc_thread", FT_BOOL,
+        !gd.options.nothreads &&
+            (gd.prolog_flag.mask & prologFlagMask(PLFLAG_GCTHREAD)) != 0,
+        PLFLAG_GCTHREAD
+    )
     setPrologFlag(gd, "debug_on_error", FT_BOOL, true, PLFLAG_DEBUG_ON_ERROR)
     setPrologFlag(gd, "report_error", FT_BOOL, true, PLFLAG_REPORT_ERROR)
     setPrologFlag(gd, "on_error", FT_ATOM, "print")
@@ -2690,11 +2728,17 @@ function initPrologFlags!(gd::PL_global_data{T})::Nothing where {T}
     # bit only carries the flag's value. (owner: FLI, PIN1 red list)
     setPrologFlag(gd, "validate_api", FT_BOOL, !gd.cmdline.optimise, PLFLAG_VALIDATE_API)
     setPrologFlag(gd, "access_level", FT_ATOM, "user")
-    setPrologFlag(gd, "double_quotes", FT_ATOM, "string")
-    setPrologFlag(gd, "back_quotes", FT_ATOM, "codes")
+    setPrologFlag(
+        gd, "double_quotes", FT_ATOM, gd.options.traditional ? "codes" : "string"
+    )
+    setPrologFlag(
+        gd, "back_quotes", FT_ATOM, gd.options.traditional ? "symbol_char" : "codes"
+    )
     setPrologFlag(gd, "var_tag", FT_ATOM, "dict")
     setPrologFlag(gd, "portable_vmi", FT_BOOL, true, PLFLAG_PORTABLE_VMI)
-    setPrologFlag(gd, "traditional", FT_BOOL | FF_READONLY, false, 0)
+    setPrologFlag(
+        gd, "traditional", FT_BOOL | FF_READONLY, gd.options.traditional, 0
+    )
     setPrologFlag(gd, "unknown", FT_ATOM, "error")
     setPrologFlag(gd, "unknown_option", FT_ATOM, "ignore")
     setPrologFlag(gd, "debug", FT_BOOL, false, 0)

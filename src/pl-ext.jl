@@ -177,13 +177,64 @@ const _FOREIGN_VA = (
     PL_predicates_from_gc...,
     PL_predicates_from_flag...,
     PL_predicates_from_load...,
-    clib_files_extension...
+    clib_files_extension...,
+    clib_unix_extension...,
+    clib_time_extension...,
+    clib_uri_extension...,
+    clib_md5_extension...,
+    clib_sha_extension...,
+    clib_crypt_extension...,
+    clib_hashstream_extension...,
+    clib_process_extension...,
+    clib_uid_extension...,
+    clib_readutil_extension...,
+    clib_memfile_extension...,
+    clib_cgi_extension...,
+    clib_prolog_stream_extension...,
+    clib_rlimit_extension...,
+    clib_syslog_extension...,
+    clib_mallocinfo_extension...,
+    clib_streaminfo_extension...,
+    clib_uuid_extension...,
+    clib_sched_extension...,
+    clib_socket_extension...
 )
 # FILESEX-1: the static extensions' tables (src/pl-load.jl) sit in `_FOREIGN_VA` AFTER the built-ins and are
-# not in `_PRED_TABLES`: `initBuildIns!` does not register them; `install_files` binds them on demand, entry `k` at
-# dispatch index `_EXT_FILES_FIRST + k`. `_N_BUILTIN_VA` is the number of built-in entries.
-const _N_BUILTIN_VA = length(_FOREIGN_VA) - length(clib_files_extension)
+# not in `_PRED_TABLES`: `initBuildIns!` does not register them; an install function binds its table on demand, entry `k`
+# at dispatch index `_EXT_<NAME>_FIRST + k`. `_N_BUILTIN_VA` is the number of built-in entries.
+const _N_BUILTIN_VA =
+    length(_FOREIGN_VA) - length(clib_files_extension) - length(clib_unix_extension) -
+    length(clib_time_extension) - length(clib_uri_extension) -
+    length(clib_md5_extension) - length(clib_sha_extension) -
+    length(clib_crypt_extension) - length(clib_hashstream_extension) -
+    length(clib_process_extension) - length(clib_uid_extension) -
+    length(clib_readutil_extension) - length(clib_memfile_extension) -
+    length(clib_cgi_extension) - length(clib_prolog_stream_extension) -
+    length(clib_rlimit_extension) - length(clib_syslog_extension) -
+    length(clib_mallocinfo_extension) - length(clib_streaminfo_extension) -
+    length(clib_uuid_extension) - length(clib_sched_extension) -
+    length(clib_socket_extension)
 const _EXT_FILES_FIRST = _N_BUILTIN_VA
+const _EXT_UNIX_FIRST = _EXT_FILES_FIRST + length(clib_files_extension)
+const _EXT_TIME_FIRST = _EXT_UNIX_FIRST + length(clib_unix_extension)
+const _EXT_URI_FIRST = _EXT_TIME_FIRST + length(clib_time_extension)
+const _EXT_MD5_FIRST = _EXT_URI_FIRST + length(clib_uri_extension)
+const _EXT_SHA_FIRST = _EXT_MD5_FIRST + length(clib_md5_extension)
+const _EXT_CRYPT_FIRST = _EXT_SHA_FIRST + length(clib_sha_extension)
+const _EXT_HASHSTREAM_FIRST = _EXT_CRYPT_FIRST + length(clib_crypt_extension)
+const _EXT_PROCESS_FIRST = _EXT_HASHSTREAM_FIRST + length(clib_hashstream_extension)
+const _EXT_UID_FIRST = _EXT_PROCESS_FIRST + length(clib_process_extension)
+const _EXT_READUTIL_FIRST = _EXT_UID_FIRST + length(clib_uid_extension)
+const _EXT_MEMFILE_FIRST = _EXT_READUTIL_FIRST + length(clib_readutil_extension)
+const _EXT_CGI_FIRST = _EXT_MEMFILE_FIRST + length(clib_memfile_extension)
+const _EXT_PROLOG_STREAM_FIRST = _EXT_CGI_FIRST + length(clib_cgi_extension)
+const _EXT_RLIMIT_FIRST = _EXT_PROLOG_STREAM_FIRST + length(clib_prolog_stream_extension)
+const _EXT_SYSLOG_FIRST = _EXT_RLIMIT_FIRST + length(clib_rlimit_extension)
+const _EXT_MALLOCINFO_FIRST = _EXT_SYSLOG_FIRST + length(clib_syslog_extension)
+const _EXT_STREAMINFO_FIRST = _EXT_MALLOCINFO_FIRST + length(clib_mallocinfo_extension)
+const _EXT_UUID_FIRST = _EXT_STREAMINFO_FIRST + length(clib_streaminfo_extension)
+const _EXT_SCHED_FIRST = _EXT_UUID_FIRST + length(clib_uuid_extension)
+const _EXT_SOCKET_FIRST = _EXT_SCHED_FIRST + length(clib_sched_extension)
 const _FOREIGN_DET = foreigns
 
 "A registration table's entries as `(name, arity, flags)` — what `registerBuiltins!` reads of them."
@@ -407,7 +458,7 @@ function setBuiltinPredicateProperties!(gd::PL_global_data{T})::Nothing where {T
     # `:- dynamic user:exception/3` (boot/init.pl:945), here before init.pl is loaded: pl-gvar.c's
     # auto_define_gvar calls the hook through `PL_call_predicate` (G1, design D8; the repeat in init.pl is harmless)
     exception3 = lookupProcedure(mk_sym(T, :exception), 3, MODULE_user(gd))
-    setDynamicDefinition!(exception3.definition, true)
+    setDynamicDefinition!(gd, exception3.definition, true)
     # PL_meta_predicate(PL_predicate(Name, Arity, "system"), Spec) (pl-ext.c:391-421 at the pin; the
     # `P_TRANSPARENT` half since MOD2, `P_META` and the masks since MOD4), in upstream's order. DIVERGES:
     # only the predicates the kernel defines — `PL_predicate` would create the others (an entry whose

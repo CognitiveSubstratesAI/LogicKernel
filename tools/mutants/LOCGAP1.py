@@ -69,7 +69,7 @@ ST_READ = "        rc = S_read_wrapped(s, mem, from, size)         # (*GD->os.or
 ST_READ_ELSE = "        rc = S_read_wrapped(s, mem, from, size)\n    end\n\n    return rc\n"
 ST_EOF_IF = "        if rc == 0                                      # end-of-file\n"
 ST_SAME = "            if s === ui\n"
-ST_CLEAR = "                Sclearerr(ui)\n                ld.prompt_next = true\n"
+ST_CLEAR = "                Sclearerr(s)\n                ld.prompt_next = true\n"
 ST_NL = "        elseif rc > 0 && mem[from + rc - 1] == UInt8('\\n')\n            ld.prompt_next = true\n        end\n"
 ST_RESTORE = "        ld.read_source = oldsrc\n    else\n"
 ST_COPY = "        IOPOS(oldpos.byteno, oldpos.charno, oldpos.lineno, oldpos.linepos, oldpos.esc_state)\n"
@@ -246,9 +246,9 @@ MUTANTS = [
     o("LOCGAP1-term-eof-error-kept (KILL Sread_terminal: Sclearerr(Suser_input))",
       ST_CLEAR, "                ld.prompt_next = true\n"),
     o("LOCGAP1-term-eof-no-rearm (KILL Sread_terminal: prompt.next set at end of file)",
-      ST_CLEAR, "                Sclearerr(ui)\n"),
+      ST_CLEAR, "                Sclearerr(s)\n"),
     o("LOCGAP1-term-eof-rearm-false (KILL Sread_terminal: prompt.next set at end of file)",
-      ST_CLEAR, "                Sclearerr(ui)\n                ld.prompt_next = false\n"),
+      ST_CLEAR, "                Sclearerr(s)\n                ld.prompt_next = false\n"),
     o("LOCGAP1-term-newline-no-rearm (KILL Sread_terminal: a final newline arms the prompt)",
       ST_NL, ST_NL.replace("            ld.prompt_next = true\n", "            nothing\n")),
     o("LOCGAP1-term-newline-rearm-false (KILL Sread_terminal: a final newline arms the prompt)",

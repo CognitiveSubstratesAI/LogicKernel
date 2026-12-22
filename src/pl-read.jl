@@ -3589,8 +3589,13 @@ function is_name_token(token::token{T}, must_be_op::Bool, rd::read_data{T})::Int
     if t == TK_NAME
         return 1
     elseif t == TK_QNAME
-        # GD->options.traditional: off; `unquoted_atom` reads module `user`'s var_prefix, not the read module's
-        return unquoted_atom(_token_atom(token), MODULE_user(rd.gd).var_prefix) ? 0 : 1
+        # `unquoted_atom` reads module `user`'s var_prefix, not the read module's
+        return if rd.gd.options.traditional ||
+            !unquoted_atom(_token_atom(token), MODULE_user(rd.gd).var_prefix)
+            1
+        else
+            0
+        end
     elseif t == TK_FUNCTOR || t == TK_DICT
         return must_be_op ? 1 : 0
     elseif t == TK_PUNCTUATION

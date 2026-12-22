@@ -219,6 +219,23 @@ end
         @test got == [wa, wb, wc]
         @test !(else_off in got)
     end
+    @testset "H4b: the packed operand of '\$vm_assert'/3 and of state files reads as the atom word" begin
+        lits = _FT[_fs("a"), _fs("b"), _fg(1)]
+        code = UInt64[
+            LK.T_TRY_ATOM, 0x0dead, LK.atom_operand(UInt64(1), wa),
+            LK.T_ATOM, LK.atom_operand(UInt64(2), wb),
+            LK.T_ATOM, LK.atom_operand(UInt64(3), UInt64(0))     # an opaque literal: no atom
+        ]
+        r, got = _fvisit(_hb(code, lits), 7)
+        @test r === true
+        @test got == [wa, wb]
+        # '$xr_member'/2 reads the literal of a packed operand (swipl lists s13foo for t_atom(s13foo)); a raw word names none
+        @test LK._xr_data_literal(_hb(code, lits), LK.T_TRY_ATOM, 2) == _fs("a")
+        @test LK._xr_data_literal(_hb(UInt64[LK.T_ATOM, code[5]], lits), LK.T_ATOM, 1) ==
+            _fs("b")
+        @test LK._xr_data_literal(_hb(UInt64[LK.T_ATOM, wa], lits), LK.T_ATOM, 1) ===
+            nothing
+    end
     @testset "H5: stop at the first false, at each of the four return points" begin
         lits = _FT[_fs("a")]
         shapes = (
