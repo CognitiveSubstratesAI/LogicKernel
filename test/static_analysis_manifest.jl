@@ -6538,6 +6538,8 @@ _manifest_lb7(T) = begin
         (LK.findRelHome, Tuple{LD, Union{Nothing, String}, String}, false),     # LEFTROWS16
         (LK.loadStateOptions, Tuple{GD, LD, LK.IOSTREAM}, false),               # LEFTROWS16
         (LK.PL_set_resource_db_mem, Tuple{LD, Vector{UInt8}, Int}, false),      # LEFTROWS16
+        (LK.replace_extension, Tuple{String, String}, false),                   # S13AU
+        (LK.openResourceDB, Tuple{LD, Bool, String}, false),                    # S13AU
         (LK.PL_winitialise!, Tuple{GD, LD, Vector{Vector{Int32}}}, false),
         (LK.pl_run_state1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.pl_usage0_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),

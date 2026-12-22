@@ -1095,6 +1095,73 @@ function PL_set_resource_db_mem(
     return gd.resources_DB !== nothing
 end
 
+# PORT: pl-init.c replace_extension
+# (swipl-devel 18168e62, src/pl-init.c:1323-1339)
+# DIVERGES (TYPE): `path` is a string and the answer is the new string (C edits the buffer in place).
+"""
+    replace_extension(path, ext) -> String
+
+`path` with the text after the last `.` of its last component replaced by `ext`; when that component has no `.`, `.ext` is appended (pl-init.c).
+"""
+function replace_extension(path::String, ext::String)::String
+    b = codeunits(path)
+    s = length(b) + 1                                        # char *s = path + strlen(path)
+    while s > 1                                              # for( ; s > path; s-- )
+        if b[s - 1] == UInt8('.')
+            return string(String(b[1:(s - 1)]), ext)         # strcpy(s, ext)
+        end
+        b[s - 1] == UInt8('/') && break
+        s -= 1
+    end
+    return string(path, ".", ext)                            # *s++ = '.'; strcpy(s, ext)
+end
+
+# PORT: pl-init.c SWIPL_BOOT_BASE
+"The base name of the boot archive in the home directory (pl-init.c `SWIPL_BOOT_BASE`, normally delivered through config.h)."
+const SWIPL_BOOT_BASE = "boot.prc"
+
+# PORT: pl-init.c openResourceDB
+# (swipl-devel 18168e62, src/pl-init.c:1351-1394)
+# DIVERGES: `GD->paths.executable` is the argument `executable` (the kernel has no `GD->paths`; its flag `executable` is the Julia binary); `GD->options.bootFrom` is
+# `gd.options.bootFrom`, `systemDefaults.home` is `gd.defaults_home`; `fatalError` is a Julia `error` and `errno ? OsError() : "not a ZIP file"` is always "not a ZIP file"
+# (`zip_open_archive` does not keep an errno); the C buffers `tmp`/`plp` of PATH_MAX bytes are strings whose lengths are tested as C does; NOT CALLED by the kernel's
+# boot (pl-init.c:1566 sits in `PL_initialise`, whose database here is the booted template's copy, DIVERGES 1 of `PL_initialise_tail!`).
+"""
+    openResourceDB(ld, is_hash_bang, executable) -> zipper or nothing
+
+Find the resource database (pl-init.c): the file `-x` names (unless the program is a `#!` script; an error when it cannot be opened), else
+`<executable>.prc`, else `swipl.prc` in the directory of the executable, else `boot.prc` in the home directory. `nothing` (NULL) when none opens.
+"""
+function openResourceDB(
+    ld::PL_local_data{T}, is_hash_bang::Bool, executable::String
+)::Union{Nothing, zipper{PL_local_data{T}}} where {T}
+    gd = _query_gd(ld)
+    bootFrom = gd.options.bootFrom
+    if !is_hash_bang && bootFrom !== nothing                  # -x file
+        rc = zip_open_archive(ld, bootFrom, RC_RDONLY)
+        rc === nothing && fatalError(string("Could not open resource database \"", bootFrom, "\": not a ZIP file"))
+        return rc
+    end
+
+    tmp = replace_extension(executable, "prc")                # strcpy(tmp, GD->paths.executable); replace_extension(tmp, "prc")
+    rc = zip_open_archive(ld, tmp, RC_RDONLY)
+    rc === nothing || return rc
+    exe = PrologPath(tmp)
+    exedir = exe === nothing ? nothing : DirName(exe)
+    if exedir !== nothing && ncodeunits(exedir) + ncodeunits("/swipl.prc") + 1 < PATH_MAX
+        rc = zip_open_archive(ld, string(exedir, "/swipl.prc"), RC_RDONLY)
+        rc === nothing || return rc
+    end
+
+    home = gd.defaults_home
+    if home !== nothing
+        if ncodeunits(home) + 1 + ncodeunits(SWIPL_BOOT_BASE) < PATH_MAX
+            return zip_open_archive(ld, string(home, "/", SWIPL_BOOT_BASE), RC_RDONLY)
+        end                                                   # else errno = ENAMETOOLONG
+    end
+    return nothing
+end
+
 # PORT: pl-init.c run_state as pl_run_state1_va
 # (PRED_IMPL("$run_state", 1, run_state, 0), pl-init.c:2417-2442 at the pin)
 # DIVERGES: NOT in `PL_predicates_from_init` yet: registering it moves the boot-image pin (`_BI_KERNEL_MISSING_FOREIGN`), which a later step
