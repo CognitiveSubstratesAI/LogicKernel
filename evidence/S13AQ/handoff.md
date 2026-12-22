@@ -71,3 +71,19 @@ the clone body builds `typeof(z)(...)` with 12 positional fields (a JET row may 
 
 ## Per-file runs owed (all three term types), then the gates
 test/core_lang/test_zip1_swipl.jl (after the row edits), test_zip1.jl, test_zipb_blob.jl, test_firstboot_swipl.jl, test/test_type_discipline.jl, `tools/pkgtest_way.sh` on test_zip1_swipl.jl; fmt; check.
+
+## S13AR: done / NOT RUN (edit-only, branch wip/s13ar over 677b577ee)
+Commits: 4941f8e75 TEST (kz0, kz5 and the "is refused" testset replaced by ki0-ki15, kn0-kn3, the hand-built ZIP_MEMORY clone testset; DIVERGES 1 of the src/pl-zip.jl header edited),
+2f9605d59 TEST (ki16, ki17), 2403a4103 ADDED tools/mutants/ZIP1H.py (54 rows, one marked equivalent), 249563b41 CLEANUP (ZIP1.py: 4 rows dropped; ZIP1G-10, ZIP1G-19: old text made unique).
+DONE: rows ki0-ki17 and kn0-kn3 in test_zip1_swipl.pl (every expected value queried from swipl 10.1.20 with the .pl's own rows loaded; list answers avoided: l/3 and r/N compounds, atoms for the
+extra and name); the .jl expectations (counts checked with python3 -I: 18 ki, 4 kn, names lists in the testsets); `refusal_of` and `_zp_is_full` dropped (their only user was the kz testset), `_zp_is` stays
+(the three Julia-level refusals at the end of the file); a state testset for zip_file_info_/3 (no zacquire: ki1, ki9 idle, ki2 scan, ki4 idle); the .jl-only clone testset (`_zp_memzip` builds a
+3-entry stored archive; the clone is checked field by field, its blob and number, owner 0, lock_count 0, mapped_file nothing, own reader: `next` on the clone leaves z at a.txt; a ZIP_FILE zipper and a
+ZIP_MEMORY zipper with no reader are refused with the exception pending).
+Counts of `old` per row over every tools/mutants/ZIP1*.py: first 885 rows, 6 not exactly once; last 881 rows, all exactly once.
+NOT RUN: Julia, warm.sh, fmt, check, the per-file runs, the Pkg.test-way run, the mutants. Owed (all three term types): test_zip1_swipl.jl, test_zip1.jl, test_zipb_blob.jl, test_firstboot_swipl.jl,
+test/test_type_discipline.jl, tools/pkgtest_way.sh on test_zip1_swipl.jl; fmt; check; the manifest rows for `_unify_zip_info6`.
+FIRST THINGS TO READ if a testset fails: the compressed sizes of b.txt (6) and c.txt (3) in ki2-ki4/ki7/ki16 (the kernel's deflate against zlib's); ki14 (`stamp_date_time` of the DOS date, local zone);
+ki17 (the kernel's minizip must refuse the extra field whose size reads into the comment); the 12-field `typeof(z)(...)` constructor of the clone; `LK.PL_exception(ld, 0)` in the clone testset
+(qid 0, as test_arith_limits_swipl.jl uses it); `_zp_cur_name` passes a 0-length-safe buffer set to unzGetCurrentFileInfo64.
+Doubts: the writer-less rows (ki0, ki5) print the warning on stderr in swipl and in the kernel (not compared). ki2 uses `first` then `next` (a `next` alone is not a row).
