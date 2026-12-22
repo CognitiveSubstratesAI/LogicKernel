@@ -279,6 +279,12 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "tested by map_file before any read), close, and munmap (given only the start and length of a mapping " *
         "map_file made); each returns an int or a pointer, none writes through an argument"
     ),
+    "pl-zip.jl unsafe_wrap" => (
+        1,
+        "S13AS, `_zip_mapped_bytes`: a vector over the mapping zip_open_archive made with map_file (start, and a length " *
+        "stop - start from the same mapped_file record), read only until unmap_file; no write goes through it, and the " *
+        "mapping is not freed by Julia"
+    ),
     "zlib4pl.jl ccall" => (
         11,
         "libz (Zlib_jll) as zlib4pl.c calls it: zlibVersion, inflateInit_, inflateInit2_, inflateGetHeader, " *
@@ -346,14 +352,14 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         bad = abstract_fields_beyond(LogicKernel)
         isempty(bad) || foreach(b -> println(stderr, "  ", b), bad)
         @test isempty(bad)
-        # both sides non-empty, through the one extractor: the tree has exactly the nine listed fields
+        # both sides non-empty, through the one extractor: the tree has exactly the ten listed fields
         found = nonconcrete_fields(LogicKernel)
-        @test length(found) == 9
+        @test length(found) == 10
         @test sort!([first(split(f, "::")) for f in found]) ==
             sort!(collect(keys(ABSTRACT_FIELD_ALLOWED)))
         @test sort!(collect(keys(ABSTRACT_FIELD_ALLOWED))) == [
             "PL_blob_t.load", "PL_blob_t.release", "PL_blob_t.save", "PL_blob_t.write",
-            "PL_local_data.thread_messages", "PL_thread_info.thread_data",
+            "PL_global_data.resources_DB", "PL_local_data.thread_messages", "PL_thread_info.thread_data",
             "thread_dcell.ld", "thread_state.gced_threads", "thread_state.main_messages"
         ]
         @test all(

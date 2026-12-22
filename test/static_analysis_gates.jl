@@ -195,6 +195,10 @@ const ABSTRACT_FIELD_ALLOWED = Dict{String, Tuple{String, String}}(
         "Union{Nothing, AbstractThreadHandle}",
         "forward reference: thread_handle{T} is defined in pl-thread.jl, after PL_global_data{T}.thread -> thread_state which holds it"
     ),
+    "PL_global_data.resources_DB" => (
+        "Union{Nothing, AbstractZipper}",
+        "forward reference: zipper{LD} is defined in pl-zip.jl, after PL_global_data{T} (pl-global.jl) which holds it as resources.DB; nothing is upstream's NULL, and a reader narrows it with a test against `nothing`"
+    ),
     "PL_blob_t.release" => (
         "Union{Nothing, Function}",
         "a hook the caller of PL_register_blob_type supplies: every Julia function has its own type, so no concrete type fits; nothing is upstream's NULL slot, and a reader narrows it with `isa` before the call"
