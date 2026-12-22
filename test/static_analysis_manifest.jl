@@ -6088,6 +6088,7 @@ _manifest_zip(T) = begin
     GD = LK.PL_global_data{T}
     (
         (LK.get_zipper, Tuple{LD, Int}, false),
+        (LK.zipper_of_word, Tuple{GD, UInt64}, false),
         # ZIPB: the blob of the archive (the hooks with the zipper as argument, `unify_zipper` with its registry)
         (LK.unify_zipper, Tuple{GD, LD, Int, LK.zipper, Vector{LK.zipper}}, false),
         (LK.unify_zipper, Tuple{LD, Int, LK.zipper}, false),
@@ -7669,6 +7670,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.Sfpasteof, Tuple{LK.IOSTREAM}, true),
     (LK.Sgetc, Tuple{LK.IOSTREAM}, false),
     (LK.Sgetcode, Tuple{LK.IOSTREAM}, false),
+    (LK.get_wchar_code, Tuple{LK.IOSTREAM}, false),
     (LK.SkipAtomIdCont, Tuple{Vector{UInt8}, Int64}, true),
     (LK.SkipVarIdCont, Tuple{Vector{UInt8}, Int64}, true),
     (LK.Snew, Tuple{LK.memfile, UInt32, LK.IOFUNCTIONS}, false),
