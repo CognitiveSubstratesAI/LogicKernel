@@ -2397,6 +2397,7 @@ function _manifest_index(T)
             (f, Tuple{LD, Int, Int, LK.foreign_context{T}}, false) for
             f in (LK.pl_get_flag2_va, LK.pl_set_flag2_va)
         ]...,
+        (LK.pl_current_flag, Tuple{LD, Int, LK.foreign_context{T}}, false),    # S13AZ: current_flag/1 (an FRG entry: arguments, then the context)
         # AV9 — call_residue_vars/2's C half (src/pl-attvar.jl, src/pl-wam.jl)
         (LK.trail_new_attvar, Tuple{LD, Int}, false),
         (LK.get_value, Tuple{LD, Int}, false),

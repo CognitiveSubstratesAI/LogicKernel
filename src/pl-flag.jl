@@ -9,8 +9,8 @@
 # the key's word to a `struct flag`, here `gd.flags_table` (src/pl-global.jl) of `flag{T}` (src/pl-incl.jl).
 #
 # NOT PORTED: `initFlags` and `cleanupFlags` (the table is made empty by the database's constructor, src/pl-setup.jl, and
-# dies with it), `freeFlagSymbol` and `freeFlagValue` (`PL_unregister_atom` of an atom value: the kernel has no atom GC),
-# `pl_current_flag` (`current_flag/1`, a `FRG` entry of pl-ext.c: not wanted yet).
+# dies with it), `freeFlagSymbol` and `freeFlagValue` (`PL_unregister_atom` of an atom value: the kernel has no atom GC);
+# `current_flag/1` is ported below (`pl_current_flag`, a `FRG` entry of pl-ext.c:173, registered in `foreigns` of src/pl-ext.jl).
 # DIVERGES (file-wide): the `PL_LOCK(L_FLAG)` pairs are left out (the kernel runs one thread); no `PL_register_atom`
 # (no atom GC).
 # Source at af9e2e7e (swipl 10.1.21 development) differs in two places, neither ported: `lookupFlag` also makes a
@@ -29,6 +29,7 @@ function lookupFlagEntry(gd::PL_global_data{T}, key::word)::flag{T} where {T}
     of === nothing || return of
     f = flag{T}(key, FLG_INTEGER, mk_sym(T, :none), Int64(0), 0.0)  # f->key = key; type = FLG_INTEGER; value.i = 0
     gd.flags_table[key] = f                             # addHTableWP(GD->flags.table, key, f)
+    push!(gd.flags_order, key)                          # (the order `current_flag/1` enumerates)
     return f
 end
 
@@ -109,6 +110,43 @@ function _set_flag_number(
         end                                             # V_MPQ and default: goto type_error
     end
     return PL_error(ld, "flag", 3, "", ERR_TYPE, mk_sym(T, :flag_value), value)  # type_error:
+end
+
+# PORT: pl-flag.c pl_current_flag
+# (FRG("current_flag", 1, pl_current_flag, NDET), pl-ext.c:173: a `foreigns[]` entry, not a `PRED_IMPL`; registered in `foreigns`
+# of src/pl-ext.jl, between garbage_collect_clauses/0 and read/2, at upstream's place)
+# DIVERGES: the enumeration state is the next index in `gd.flags_order` (the keys in the order their flags were made), handed
+# back as an integer (`PL_retry`, upstream: a `TableEnum`, `ForeignRedoPtr`), so a cut has nothing to free; upstream walks
+# the hash table in its own order, so the order of the answers differs and a flag made between two answers is visited when
+# the enumeration reaches it. `PL_FA_NONDETERMINISTIC` is the whole flag set (no `PL_FA_VARARGS`: an FRG entry takes the
+# arguments, then the context). As in the C there is no foreign frame: an unbound `k` takes `unifyKey` always.
+"`current_flag(?Key)`: `Key` is a key of the flag table, the keys enumerated when it is unbound (pl-flag.c)."
+function pl_current_flag(
+    ld::PL_local_data{T}, k::term_t, ctx::control_t{T}
+)::foreign_t where {T}
+    ctl = PL_foreign_control(ctx)
+    if ctl == FRG_CUTTED                                # e = ForeignContextPtr(h); freeTableEnum(e); return true
+        return FTRUE
+    end
+    gd = _query_gd(ld)
+    e = 1
+    if ctl == FRG_FIRST_CALL
+        if !PL_is_variable(ld, k)                       # if ( PL_is_variable(k) ) e = newTableEnumWP(GD->flags.table)
+            key = getKeyEx(ld, k)
+            (key !== nothing && haskey(gd.flags_table, key)) && return FTRUE   # lookupHTableWP(GD->flags.table, key)
+            return FFALSE
+        end
+    else                                                # FRG_REDO: e = ForeignContextPtr(h)
+        e = PL_foreign_context(ctx)
+    end
+
+    while e <= length(gd.flags_order)                   # while( advanceTableEnum(e, NULL, &v) )
+        f = gd.flags_table[gd.flags_order[e]]
+        e += 1
+        unifyKey(ld, k, f.key) || continue              # if ( !unifyKey(k, f->key) ) continue
+        return PL_retry(e)                              # ForeignRedoPtr(e)
+    end
+    return FFALSE                                       # freeTableEnum(e); return false
 end
 
 # PORT: pl-flag.c BeginPredDefs as PL_predicates_from_flag

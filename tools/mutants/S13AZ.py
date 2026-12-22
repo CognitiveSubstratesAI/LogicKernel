@@ -1,0 +1,70 @@
+# ORIGINAL: S13AZ's mutant list: no swipl-devel counterpart.
+# tools/mutants/S13AZ.py: the mutation battery of current_flag/1 (pl_current_flag in src/pl-flag.jl, ported from pl-flag.c:212-246, registered in
+# `foreigns` of src/pl-ext.jl at pl-ext.c:173) and of `gd.flags_order`, the creation order it enumerates.
+# Run ONCE, in CI. Format: tools/mutate_drive.py's (as S13AX.py): `id`, `file`, `old` (must occur EXACTLY once), `new`, optional `equivalent` and `targets`.
+# Each id names the row of test/db/test_flag_swipl.jl that kills it (KILL): fg21-fg26, fg32-fg34 against the pin's swipl, and the testset
+# "LK-ONLY: current_flag/1 enumerates the flag table in the order the flags were made". Verdicts: written by the battery, not yet run (NOT RUN).
+# TARGETS (audit D-0238): the mutated code is pl_current_flag and the `push!` onto `flags_order` in lookupFlagEntry; the only test file that calls
+# current_flag/1 is test_flag_swipl.jl (searched over test/ at the writing), and get_flag/set_flag callers elsewhere only make flags, which that file
+# reads back: so TARGETS is that file.
+TARGETS = ["test/db/test_flag_swipl.jl"]
+P = "src/pl-flag.jl"
+MUTANTS = [
+    dict(id="S13AZ-1 current_flag: an unbound key takes the bound-key path (KILL fg21, fg23, fg25, fg26, fg32, w_all)",
+         file=P, targets=TARGETS,
+         old="        if !PL_is_variable(ld, k) ",
+         new="        if PL_is_variable(ld, k) "),
+    dict(id="S13AZ-2 current_flag: a bound key that is not a flag succeeds (KILL fg22: `\\+ current_flag(fge_none)`, fg34, w_none)",
+         file=P, targets=TARGETS,
+         old="(key !== nothing && haskey(gd.flags_table, key)) && return FTRUE",
+         new="(key !== nothing) && return FTRUE"),
+    dict(id="S13AZ-3 current_flag: a bound key makes the flag (lookupFlagEntry instead of the lookup) (KILL fg22: the findall of fge_none, w_none: the table size)",
+         file=P, targets=TARGETS,
+         old="haskey(gd.flags_table, key)) && return FTRUE",
+         new="lookupFlagEntry(gd, key) !== nothing) && return FTRUE"),
+    dict(id="S13AZ-4 current_flag: a bound key that is a flag fails (KILL fg22: `current_flag(fge_c)`, fg26, fg34, w_some)",
+         file=P, targets=TARGETS,
+         old="&& return FTRUE   # lookupHTableWP(GD->flags.table, key)\n",
+         new="&& return FFALSE   # lookupHTableWP(GD->flags.table, key)\n"),
+    dict(id="S13AZ-5 current_flag: a bound key that is not a flag answers true at the end of the branch (KILL fg22, fg34, w_none)",
+         file=P, targets=TARGETS,
+         old="            return FFALSE\n        end\n    else ",
+         new="            return FTRUE\n        end\n    else "),
+    dict(id="S13AZ-6 current_flag: a redo restarts one flag further (KILL fg21 and w_all: a flag is missed on every second answer)",
+         file=P, targets=TARGETS,
+         old="        e = PL_foreign_context(ctx)\n",
+         new="        e = PL_foreign_context(ctx) + 1\n"),
+    dict(id="S13AZ-7 current_flag: the retry context skips a flag (KILL fg21, w_all: the count; w_ord)",
+         file=P, targets=TARGETS,
+         old="        return PL_retry(e) ",
+         new="        return PL_retry(e + 1) "),
+    dict(id="S13AZ-8 current_flag: the last flag is not visited (KILL w_all: the count, w_last, fg23: fge_d2 is the last flag made at its row)",
+         file=P, targets=TARGETS,
+         old="    while e <= length(gd.flags_order) ",
+         new="    while e < length(gd.flags_order) "),
+    dict(id="S13AZ-9 current_flag: a key is never unified, so an unbound key stays unbound (KILL fg23, fg25, fg26, w_ord)",
+         file=P, targets=TARGETS,
+         old="        unifyKey(ld, k, f.key) || continue ",
+         new="        true || continue "),
+    dict(id="S13AZ-10 current_flag: the enumeration starts at the second flag (KILL w_all: the count, w_ord when the table was empty)",
+         file=P, targets=TARGETS,
+         old="    e = 1\n    if ctl == FRG_FIRST_CALL",
+         new="    e = 2\n    if ctl == FRG_FIRST_CALL"),
+    dict(id="S13AZ-11 lookupFlagEntry: a new flag is not entered in the order (KILL w_all: the count, the length of flags_order, w_ord)",
+         file=P, targets=TARGETS,
+         old="    push!(gd.flags_order, key) ",
+         new="    nothing "),
+    dict(id="S13AZ-12 current_flag: a cut answers false (equivalent: the result of the FRG_CUTTED call is discarded)",
+         file=P, targets=TARGETS,
+         old="    if ctl == FRG_CUTTED                                # e = ForeignContextPtr(h); freeTableEnum(e); return true\n        return FTRUE",
+         new="    if ctl == FRG_CUTTED                                # e = ForeignContextPtr(h); freeTableEnum(e); return true\n        return FFALSE",
+         equivalent="the caller of the FRG_CUTTED call (src/pl-wam.jl:1593, `_fcall_ndet(func, ld, 0, context)`) does not read its value (pl-wam.c CALL_FCUTTED likewise), so FTRUE and FFALSE leave the same state"),
+    dict(id="S13AZ-13 current_flag: the predicate is not registered (KILL every current_flag row: the existence of the system predicate)",
+         file="src/pl-ext.jl", targets=TARGETS,
+         old="    PL_extension(\"current_flag\", 1, pl_current_flag, PL_FA_NONDETERMINISTIC),       # S13AZ (pl-ext.c:173; pl-flag.c)\n",
+         new=""),
+    dict(id="S13AZ-14 current_flag: registered deterministic (KILL fg21: the second answer is never asked, the findall has one answer; fg23)",
+         file="src/pl-ext.jl", targets=TARGETS,
+         old="pl_current_flag, PL_FA_NONDETERMINISTIC)",
+         new="pl_current_flag, 0x00)"),
+]
