@@ -264,7 +264,7 @@ end
         garbage = joinpath(d, "garbage.prc")
         write(garbage, UInt8[1, 2, 3, 4])
         opened = []                                                       # the zippers to close at the end
-        function find(; hb = false)
+        function find(; hb=false)
             z = LK.openResourceDB(ld, hb, exe)
             z === nothing || push!(opened, z)
             return z
@@ -304,7 +304,7 @@ end
         @test occursin(garbage, err.msg)
         @test occursin("not a ZIP file", err.msg)
         # a `#!` script ignores -x (`!is_hash_bang && GD->options.bootFrom`)
-        @test LK.zipper_file(find(hb = true)) == string(bin, "/foo.prc")
+        @test LK.zipper_file(find(hb=true)) == string(bin, "/foo.prc")
         gd.options.bootFrom = nothing
         for z in opened
             LK.zip_close_archive(z)

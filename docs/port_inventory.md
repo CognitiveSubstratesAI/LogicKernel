@@ -226,7 +226,7 @@ how many of the upstream file's functions are ported.
 | swipl-devel `src/pl-index.c` | code | `18168e629eab` | `src/pl-proc.jl` | 5 | 4 |
 | swipl-devel `src/pl-indirect.c` | code | `18168e629eab` | `src/pl-trie.jl` | 5 | 4 |
 | swipl-devel `src/pl-indirect.h` | code | `18168e629eab` | `src/pl-incl.jl` | 1 | 0 |
-| swipl-devel `src/pl-init.c` | code | `18168e629eab` | `src/pl-init.jl` | 50 | 26 |
+| swipl-devel `src/pl-init.c` | code | `18168e629eab` | `src/pl-init.jl` | 53 | 27 |
 | swipl-devel `src/pl-init.h` | code | `18168e629eab` | `src/pl-global.jl` | 1 | 0 |
 | swipl-devel `src/pl-inline.h` | code | `18168e629eab` | `src/pl-arith.jl` | 1 | 0 |
 | swipl-devel `src/pl-inline.h` | code | `18168e629eab` | `src/pl-gmp.jl` | 1 | 0 |
@@ -434,7 +434,7 @@ checkout is pulled.
 | swipl-devel `src/pl-index.c` | `18168e629eab` | 104 | 124 | 41 | src/os/pl-prologflag.jl, src/pl-index.jl, src/pl-proc.jl |
 | swipl-devel `src/pl-indirect.c` | `18168e629eab` | 5 | 12 | 4 | src/pl-trie.jl |
 | swipl-devel `src/pl-indirect.h` | `18168e629eab` | 0 | 0 | 0 | src/pl-incl.jl |
-| swipl-devel `src/pl-init.c` | `18168e629eab` | 38 | 68 | 23 | src/pl-init.jl |
+| swipl-devel `src/pl-init.c` | `18168e629eab` | 40 | 68 | 24 | src/pl-init.jl |
 | swipl-devel `src/pl-init.h` | `18168e629eab` | 0 | 0 | 0 | src/pl-global.jl |
 | swipl-devel `src/pl-inline.h` | `18168e629eab` | 20 | 50 | 15 | src/pl-arith.jl, src/pl-gmp.jl, src/pl-inline.jl |
 | swipl-devel `src/pl-list.c` | `18168e629eab` | 13 | 13 | 9 | src/pl-list.jl |
@@ -505,7 +505,7 @@ checkout is pulled.
 | swipl-devel `tests/db/test_db.pl` | `18168e629eab` | 2 | 10 | 0 | test/db/test_db.jl |
 | swipl-devel `tests/db/test_jit.pl` | `18168e629eab` | 16 | 21 | 0 | test/db/test_jit.jl |
 | swipl-devel `tests/rational/test_ieee754.pl` | `18168e629eab` | 0 | 15 | 0 | test/rational/test_ieee754.jl |
-| **total** | | **4476** | **5694** | **2900** | |
+| **total** | | **4478** | **5694** | **2901** | |
 <!-- END GENERATED coverage -->
 
 ### Not ported: unreachable upstream

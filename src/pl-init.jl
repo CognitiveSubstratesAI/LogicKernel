@@ -1139,7 +1139,9 @@ function openResourceDB(
     bootFrom = gd.options.bootFrom
     if !is_hash_bang && bootFrom !== nothing                  # -x file
         rc = zip_open_archive(ld, bootFrom, RC_RDONLY)
-        rc === nothing && fatalError(string("Could not open resource database \"", bootFrom, "\": not a ZIP file"))
+        rc === nothing && fatalError(
+            string("Could not open resource database \"", bootFrom, "\": not a ZIP file")
+        )
         return rc
     end
 
