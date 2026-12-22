@@ -103,12 +103,27 @@ const _FG_CASES = [
     ("fg18", raw"set_flag(fg_k18, 9223372036854775807), get_flag(fg_k18, R)"),
     ("fg19", raw"set_flag(fg_k19, -9223372036854775808), get_flag(fg_k19, R)"),
     ("fg20", raw"set_flag(fg_k20, []), get_flag(fg_k20, R)"),
-    ("fg21", raw"set_flag(fge_a, 1), get_flag(fge_b, _), findall(K, (current_flag(K), atom(K), sub_atom(K, 0, _, _, fge_)), L0), msort(L0, [A, B]), R = A-B"),
-    ("fg22", raw"set_flag(fge_c, 1), current_flag(fge_c), \+ current_flag(fge_none), findall(K, (current_flag(K), K == fge_none), L), R = L"),
-    ("fg23", raw"set_flag(fge_d1, 1), set_flag(fge_d2, 2), current_flag(K), K == fge_d2, R = K"),
+    (
+        "fg21",
+        raw"set_flag(fge_a, 1), get_flag(fge_b, _), findall(K, (current_flag(K), atom(K), sub_atom(K, 0, _, _, fge_)), L0), msort(L0, [A, B]), R = A-B"
+    ),
+    (
+        "fg22",
+        raw"set_flag(fge_c, 1), current_flag(fge_c), \+ current_flag(fge_none), findall(K, (current_flag(K), K == fge_none), L), R = L"
+    ),
+    (
+        "fg23",
+        raw"set_flag(fge_d1, 1), set_flag(fge_d2, 2), current_flag(K), K == fge_d2, R = K"
+    ),
     ("fg24", raw"current_flag(1.5)"),
-    ("fg25", raw"set_flag(fge_g(a, b), 1), current_flag(K), compound(K), functor(K, fge_g, 2), R = K"),
-    ("fg26", raw"set_flag(7, a), current_flag(7), current_flag(K), integer(K), K == 7, R = K"),
+    (
+        "fg25",
+        raw"set_flag(fge_g(a, b), 1), current_flag(K), compound(K), functor(K, fge_g, 2), R = K"
+    ),
+    (
+        "fg26",
+        raw"set_flag(7, a), current_flag(7), current_flag(K), integer(K), K == 7, R = K"
+    ),
     (
         "fg27",
         raw"set_flag(fg_k27, 1), set_flag(fg_k27, 2.0), set_flag(fg_k27, b), get_flag(fg_k27, R)"
@@ -119,7 +134,10 @@ const _FG_CASES = [
     ("fg31", raw"set_flag(fg_k31, -72057594037927937)"),
     ("fg32", raw"once(current_flag(_)), R = ok"),
     ("fg33", raw"""current_flag("str")"""),
-    ("fg34", raw"set_flag(fge_h(a), 1), current_flag(fge_h(b)), \+ current_flag(fge_h(a, b)), R = ok")
+    (
+        "fg34",
+        raw"set_flag(fge_h(a), 1), current_flag(fge_h(b)), \+ current_flag(fge_h(a, b)), R = ok"
+    )
 ]
 
 # the answers the pin's swipl gives: the driver's first line, then one line per case
@@ -328,8 +346,10 @@ end
     @test length(gd.flags_order) == length(gd.flags_table)
     @test endswith(_fg_query(gd, ld, "w_all"), "(i$(n0 + 4))")
     # the four, in the order they were made; the last answer is the last flag
-    ord = "c" * _fg_codes("o") * "/4(a" * _fg_codes("fgz_a") * ",a" * _fg_codes("fgz_b") * ",c" *
-          _fg_codes("fgz_c") * "/1(V0),i5))"
+    ord =
+        "c" * _fg_codes("o") * "/4(a" * _fg_codes("fgz_a") * ",a" * _fg_codes("fgz_b") *
+        ",c" *
+        _fg_codes("fgz_c") * "/1(V0),i5))"
     @test endswith(_fg_query(gd, ld, "w_ord"), ord)
     @test endswith(_fg_query(gd, ld, "w_last"), "(i5)")
     @test endswith(_fg_query(gd, ld, "w_some"), ok)

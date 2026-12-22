@@ -38,10 +38,14 @@ end
 # as the entry ends, so that a job cut at its time limit still says how far it came and which entries took the time.
 const _SA_SLOW_S = 20.0
 "Print entry `i` of gate `gate` (`f` on `tt`) with its seconds since `t0`, if it was slow."
-function _sa_slow(gate::String, i::Int, @nospecialize(f), @nospecialize(tt), t0::UInt64)::Nothing
+function _sa_slow(
+    gate::String, i::Int, @nospecialize(f), @nospecialize(tt), t0::UInt64
+)::Nothing
     s = (time_ns() - t0) / 1.0e9
     s < _SA_SLOW_S && return nothing
-    println(stderr, "  [sa-entry] ", gate, " ", i, "  ", round(s; digits=1), " s  ", f, " ", tt)
+    println(
+        stderr, "  [sa-entry] ", gate, " ", i, "  ", round(s; digits=1), " s  ", f, " ", tt
+    )
     flush(stderr)
     return nothing
 end
