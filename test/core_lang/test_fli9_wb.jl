@@ -7,7 +7,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the FLI rides the term layer: src/pl-fli.jl, src/pl-inline.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _F9 = lk_term_type(Union{Int64, Float64, String})
+const _F9 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _f9a(x::String) = lk_sym(_F9, Symbol(x))
 
 "A fresh engine without a boot and its database, a foreign frame open."
@@ -80,8 +80,10 @@ const _F9_UTF8 = LK.REP_UTF8
     # the empty atom: length 0
     r = LK.PL_get_nchars(ld, _f9_atom(ld, ""), LK.CVT_ATOM | _F9_UTF8)
     @test r !== nothing && r[1] == 0 && isempty(r[2])
-    # a target PL_mb_text does not recode to is refused by name
-    @test_throws LK.NotPortedError LK.PL_get_nchars(ld, _f9_atom(ld, "a"), LK.CVT_ATOM)
+    # no REP_* flag: the target is ISO Latin-1, one byte a character; a character above 0xff has no such text
+    r = LK.PL_get_nchars(ld, _f9_atom(ld, "é"), LK.CVT_ATOM)
+    @test r !== nothing && r[1] == 1 && r[2] == UInt8[0xe9]
+    @test LK.PL_get_nchars(ld, _f9_atom(ld, "\u0101"), LK.CVT_ATOM) === nothing
     # PL_get_chars: the bytes only
     @test LK.PL_get_chars(ld, _f9_atom(ld, "abc"), LK.CVT_ATOM | _F9_UTF8) ==
         collect(codeunits("abc"))
@@ -94,23 +96,23 @@ end
     _, ld = _f9_engine()
     # an atom is the answer whatever the flags (isAtom(w))
     a = LK.PL_get_text_as_atom(ld, _f9_atom(ld, "abc"), UInt32(0))
-    @test a !== nothing && lk_name(a) == "abc"
+    @test a !== nothing && String(lk_name(a)) == "abc"
     t = LK.PL_new_term_refs(ld, 1)
     @test LK.PL_put_nil(ld, t)                                              # the non-text atom []
     a = LK.PL_get_text_as_atom(ld, t, UInt32(0))
     @test a !== nothing && LK.PL_get_nil(ld, t)
     # a string becomes the atom of its text, and that is the atom a put of the same text gives
     a = LK.PL_get_text_as_atom(ld, _f9_str(ld, "xyz"), LK.CVT_STRING)
-    @test a !== nothing && lk_name(a) == "xyz"
+    @test a !== nothing && String(lk_name(a)) == "xyz"
     @test LK.sym_key(a) == LK.sym_key(_f9a("xyz"))
     # an integer as text, as the flags allow it
     a = LK.PL_get_text_as_atom(ld, _f9_int(ld, 42), LK.CVT_INTEGER)
-    @test a !== nothing && lk_name(a) == "42"
+    @test a !== nothing && String(lk_name(a)) == "42"
     @test LK.PL_get_text_as_atom(ld, _f9_int(ld, 42), LK.CVT_STRING) === nothing
     @test LK.PL_get_text_as_atom(ld, _f9_str(ld, "xyz"), LK.CVT_ATOM) === nothing
     # a character above ASCII
     a = LK.PL_get_text_as_atom(ld, _f9_str(ld, "é"), LK.CVT_STRING)
-    @test a !== nothing && lk_name(a) == "é"
+    @test a !== nothing && String(lk_name(a)) == "é"
     # no text: a variable, a compound
     @test LK.PL_get_text_as_atom(ld, _f9_var(ld), LK.CVT_ALL) === nothing
     @test LK.PL_get_text_as_atom(
@@ -160,7 +162,7 @@ end
     t = _f9_compound(ld, "f9c", 3)
     for get in (LK.PL_get_compound_name_arity_sz, LK.PL_get_compound_name_arity)
         r = get(ld, t)
-        @test r !== nothing && lk_name(r[1]) == "f9c" && r[2] == 3
+        @test r !== nothing && String(lk_name(r[1])) == "f9c" && r[2] == 3
         # an atom is no compound (PL_get_name_arity reads it as name/0)
         @test get(ld, _f9_atom(ld, "f9c")) === nothing
         @test get(ld, _f9_int(ld, 3)) === nothing

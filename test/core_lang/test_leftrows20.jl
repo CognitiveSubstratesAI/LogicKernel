@@ -24,7 +24,7 @@ _l20_lat(s::AbstractString; canonical::Bool=true) =
     LK.PL_chars_t(UInt8[UInt8(c) for c in s], length(s), LK.ENC_ISO_LATIN_1, canonical)
 
 "An `ENC_WCHAR` text of the code points `cps`: native 4-byte units."
-_l20_wide(cps::Vector{Int}; canonical::Bool=false) =
+_l20_wide(cps::Vector{<:Integer}; canonical::Bool=false) =
     LK.PL_chars_t(
         Vector{UInt8}(reinterpret(UInt8, UInt32.(cps))), length(cps), LK.ENC_WCHAR,
         canonical

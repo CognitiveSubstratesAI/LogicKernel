@@ -8,8 +8,10 @@
 # The server's bookkeeping (slots, `next`, owner, stop, restart) is derived by hand from the C (pl-cstack.c:1373-1440).
 # UNTESTED on the kernel: written without a compile, the gate decides.
 # TERM TYPES PER CHUNK: REFERENCE — no function here takes or builds a term; it runs once for each of the three types in CI and at milestones.
-using Test, LogicKernel, Libdl
+using Test, LogicKernel
 const LK = LogicKernel
+# the test project does not list the standard library Libdl
+const Libdl = Base.Libc.Libdl
 
 # the object file and the offset of libc's `abs` (what `dladdr` gives upstream's `addr2line`); nothing on a platform without addr2line(1)
 function _abs_of_libc()

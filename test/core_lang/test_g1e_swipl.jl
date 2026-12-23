@@ -84,7 +84,8 @@ end
 @testset "G1-E w6: _dict_overflow" begin
     ld = _ge_ld()
     room = LK._globalMax(ld) - ld.gTop
-    @test !LK._dict_overflow(ld, room, true)
+    # the vector may be shorter than the modelled size: room in both (hasStackSpace)
+    @test !LK._dict_overflow(ld, min(room, length(ld.gstack) - ld.gTop), true)
     @test LK._dict_overflow(ld, room + 1, true)
     @test !LK._dict_overflow(ld, room + 1, false)
     ld.gc_force = true

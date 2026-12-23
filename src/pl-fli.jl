@@ -1778,8 +1778,8 @@ end
 # (pl-fli.c:2184 at the pin)
 # DIVERGES: returns `(length, text)`, or `nothing`, where upstream writes `*length` and `*s`; the text is UTF-8 bytes, without a
 # terminating NUL, and `length` their count (an `ENC_UTF8` text of `PL_get_text` counts its own `length` in characters, so the
-# byte count is read from the vector). `PL_mb_text` recodes only to `REP_UTF8`: another target in `flags` throws
-# `NotPortedError` (refused by name, as `PL_mb_text`'s). No `PL_save_text` and no `PL_STRINGS_MARK_IF_MALLOC` (Julia's GC owns
+# byte count is read from the vector). The target is the one `flags` names (`REP_UTF8`, `REP_MB`,
+# else ISO Latin-1). No `PL_save_text` and no `PL_STRINGS_MARK_IF_MALLOC` (Julia's GC owns
 # the bytes); `valid_term_t` is a debug check.
 "The `(length, bytes)` of the text term reference `l` holds, as `flags` (`CVT_*`, with `REP_UTF8`) allow it, or `nothing` (pl-fli.c)."
 function PL_get_nchars(

@@ -8,7 +8,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the FLI rides the term layer: src/pl-fli.jl, src/pl-inline.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _F7 = lk_term_type(Union{Int64, Float64, String})
+const _F7 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _f7a(x::String) = lk_sym(_F7, Symbol(x))
 
 "A fresh engine without a boot and its database, a foreign frame open."

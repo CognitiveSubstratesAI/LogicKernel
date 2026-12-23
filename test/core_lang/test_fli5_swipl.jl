@@ -194,7 +194,8 @@ end
     fd_new = _f5_fd(ld, "newest_f5", 2)
     h_new = LK.PL_new_term_refs(ld, 1)
     LK.PL_cons_functor(ld, h_new, fd_new, h_a, h_b)
-    @test LK.indexFunctor(fd_new) == ld.functors.highest
+    # `highest` is the highest index + 1
+    @test LK.indexFunctor(fd_new) == ld.functors.highest - 1
     @test LK.PL_is_functor_api(ld, h_new, fd_new) === true
     # a word that is no functor answers false (upstream compares the word and does not check it): the atom word of `f`, the
     # word 0, f/2's own index and arity bits under an atom's tag, a functor tag with index 0, and one with an index beyond the
@@ -402,11 +403,12 @@ end
     end
     # the gate closed: a freed handle is no error (the slot holds the atom term_t_free, a text atom)
     _F5_OFF(ld)
+    @test LK.PL_is_atomic_api(ld, t + 1) === LK.PL_is_atomic(ld, t + 1)
+    @test LK.PL_is_number_api(ld, t + 1) === false
+    # the put functions of the list write into the slot, so they come last
     for (name, f) in _F5_ONE
         @test _f5_err(() -> f(ld, t + 1, x, fd)) === nothing
     end
-    @test LK.PL_is_atomic_api(ld, t + 1) === LK.PL_is_atomic(ld, t + 1)
-    @test LK.PL_is_number_api(ld, t + 1) === false
 end
 
 @testset "FLI5 a foreign predicate's argument is a term_t, no user term_t" begin

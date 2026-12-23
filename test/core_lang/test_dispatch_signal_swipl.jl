@@ -148,7 +148,8 @@ end
     db, gd, ld = _sg_db()
     _sg_set!(db, "sg_h", LK.PLSIG_SYNC)
     LK.dispatch_signal(ld, _USR1, false)
-    @test LK.pendingSignal(ld, _USR1) == 1 && !_sg_ran(gd, ld)
+    # only the bit is read here: a goal called to look at the handler's result would handle the signal first
+    @test LK.pendingSignal(ld, _USR1) == 1 && LK.is_signalled(ld)
     @test LK.handleSignals(ld) == 1
     @test LK.pendingSignal(ld, _USR1) == 0 && !LK.is_signalled(ld)
     @test _sg_ran(gd, ld)
