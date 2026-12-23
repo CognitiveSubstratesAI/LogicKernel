@@ -2,6 +2,7 @@
 # S13FBLOB: `PL_new_blob`/`PL_put_blob`/`PL_unify_blob` of the `ucs_text` and `reserved_symbol` types (pl-fli.c
 # `PL_new_blob` is `lookupBlob(blob, len, type, &new)`) and `PL_mb_text` without an engine (pl-text.c). swipl has no
 # predicate that makes a blob of a given type or recodes a text, so the expected values are written from the C at the pin.
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 using Test, LogicKernel
 const LK = LogicKernel
 

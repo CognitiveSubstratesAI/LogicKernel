@@ -1,6 +1,7 @@
 # ORIGINAL: a differential of the `pipe` flag and open(pipe(Command), Mode, S) against swipl at the pin
 # UPTD: the `pipe` flag (pl-prologflag.c `#ifdef HAVE_POPEN`) and what it promises, `open(pipe(Command), Mode, S)`
 # (tests/files/test_pipe.pl at the pin). A program is consulted by the kernel and by swipl; each `t_<id>/1` answers an atom.
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 
 using Test, LogicKernel
 const LK = LogicKernel

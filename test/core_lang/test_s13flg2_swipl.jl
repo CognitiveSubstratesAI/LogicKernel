@@ -1,6 +1,7 @@
 # ORIGINAL: LK-ONLY — S13FLG2: the flags `engines` (pl-prologflag.c:2623-2625) and `emacs_inferior_process` (pl-init.c:838-862), and the
 # flags boot/toplevel.pl creates inside '$initialise' (set_toplevel :547, init_debug_flags :549) on a PL_initialise!d database.
 # Both sides run one program; swipl is asked for every expected value.
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 using Test, LogicKernel
 const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))

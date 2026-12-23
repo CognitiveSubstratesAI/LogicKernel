@@ -260,7 +260,6 @@ _manifest_per_type(T) = (
     ),
     (LK.acquire_clause_blob, Tuple{LK.Clause{T}, UInt64}, false),
     (LK.acquire_record, Tuple{LK.recordRef{T, LK.recordList{T}}, UInt64}, false),
-    (LK.acquire_undo_blob, Tuple{Nothing, UInt64}, false),
     (LK.acquire_closure, Tuple{LK.closure{T}, UInt64}, false),
     (LK.acquire_stream_ref, Tuple{LK.PL_local_data{T}, UInt64}, false),
     (LK.acquire_locale_ref, Tuple{LK.PL_locale_rec{T}, UInt64}, false),
@@ -400,14 +399,12 @@ _manifest_per_type(T) = (
     (LK.growStacks!, Tuple{LK.PL_local_data{T}, Int}, false),
     # G1-D: the stack shifter's sizes (pl-gc.c nextStackSize … grow_stacks); the arithmetic allocates nothing, the
     # shift itself grows the local stack's record pools
-    (LK.nextStackSizeAbove, Tuple{Int}, true),
     (LK.nextStackSize, Tuple{LK.PL_local_data{T}, Symbol, Int}, true),
     (LK.new_stack_size, Tuple{LK.PL_local_data{T}, Symbol, Int}, true),
     (LK.needStack, Tuple{LK.PL_local_data{T}, Symbol}, true),
     (LK._sizeStackP, Tuple{LK.PL_local_data{T}, Symbol}, true),
     (LK._usedStackP, Tuple{LK.PL_local_data{T}, Symbol}, true),
     (LK._stack_reserve, Tuple{LK.PL_local_data{T}, Symbol}, true),
-    (LK._request_bytes, Tuple{Int}, true),
     (LK._globalMax, Tuple{LK.PL_local_data{T}}, true),
     (LK._trailMax, Tuple{LK.PL_local_data{T}}, true),
     (LK.grow_stacks!, Tuple{LK.PL_local_data{T}, Int, Int, Int}, false),
@@ -6164,8 +6161,6 @@ _manifest_tb6(T) = begin
         (LK.append, Tuple{BLK, IN}, false),
         (LK.grow_block, Tuple{LD, BLK, PL}, false),
         (LK.lock_set, Tuple{LD, SET, LING}, false),
-        (LK.unlock_set, Tuple{ReentrantLock}, false),
-        (LK.unlock_set, Tuple{Nothing}, false),
         (LK.idg_set_add, Tuple{LD, SET, IN, LING, PL}, false),
         (LK.idg_set_delete, Tuple{LD, SET, IN, LING, PL}, false),
         (LK.idg_set_contains, Tuple{SET, IN}, false),
@@ -6321,7 +6316,6 @@ _manifest_tb7(T) = begin
         (LK.mdep_hash, Tuple{LD, Int}, false),
         (LK.new_mdep, Tuple{LD, Int, IN}, false),
         (LK.find_dep, Tuple{LD, Union{IN, MD}, Int}, false),
-        (LK.dep_free_queue, Tuple{Vector{Int}}, false),
         (LK.free_mdep, Tuple{LD, MD}, false),
         # the mono index of a source node
         (LK.mono_index_key, Tuple{LD, IN, Int, Int}, false),
@@ -6470,7 +6464,6 @@ _manifest_tx1(T) = begin
         (LK.free_undo_data, Tuple{LD}, false),
         (LK.undo_blob_record, Tuple{GD, UInt64}, false),
         (LK.release_undo_blob, Tuple{GD, UInt64}, false),
-        (LK.acquire_undo_blob, Tuple{UInt64}, false),
         (LK._undo_serial, Tuple{GD, UInt64}, false),  # LEFTROWS17
         (LK.write_undo_ref, Tuple{LK.IOSTREAM, GD, UInt64, Int}, false),  # LEFTROWS17
         (LK.save_undo_ref, Tuple{GD, LD, UInt64}, false),  # LEFTROWS17
@@ -7380,7 +7373,6 @@ _manifest_filesex(T) = begin
         ),
         # S13CRLIM — library(rlimit) (packages/clib/rlimit.jl)
         (LK.install_rlimit, Tuple{GD, LD, MOD}, false),
-        (LK.pl_error, Tuple{LD, Int, Int, String}, false),
         (LK.pl_rlimit3_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         # S13CRLIM — library(syslog) (packages/clib/syslog.jl)
         (LK.install_syslog, Tuple{GD, LD, MOD}, false),
@@ -7494,7 +7486,6 @@ _manifest_s13ctime(T) = begin
         (LK.nextEvent, Tuple{S}, false),
         (LK.alarm_loop, Tuple{LD, S}, false),
         (LK.Pause, Tuple{LD, Float64}, false),
-        (LK.Pause, Tuple{Nothing, Float64}, false),
         (LK.on_alarm, Tuple{GD, LD, Int}, false),
         (LK.installEvent, Tuple{LD, EV}, false),
         (LK.uninstallEvent, Tuple{S, EV}, false),
@@ -8170,10 +8161,6 @@ _manifest_gmpgap1(::Type{T}) where {T} = (
     (LK.initGMP!, Tuple{LK.PL_global_data{T}, LK.PL_local_data{T}}, false),      # GMPLIC1
     (LK.cleanupGMP!, Tuple{LK.PL_global_data{T}}, false)                         # GMP2
 )
-const _MANIFEST_GMPGAP1_FREE = (
-    (LK.skipMPZOnCharp, Tuple{Vector{UInt8}, Int}, false),
-    (LK.skipMPQOnCharp, Tuple{Vector{UInt8}, Int}, false)
-)
 # INIT5 — the signal handlers of pl-setup.c (src/pl-setup.jl): the handlers take the databases, the table functions the
 # handler table (so every payload type); `is_fatal_signal` is independent of it, below.
 _manifest_init5(T) = begin
@@ -8306,8 +8293,7 @@ _manifest_init17(T) = begin
         (LK.ResetTty, Tuple{LD, LK.IOSTREAM}, false),
         (LK.SetTtyState, Tuple{GD, LD, LK.TtyGlobals, Int, LK.Termios}, false),
         (LK.PushTty, Tuple{GD, LD, LK.IOSTREAM, LK.ttybuf, Int}, false),
-        (LK.PopTty, Tuple{GD, LD, LK.IOSTREAM, LK.ttybuf, Bool}, false),
-        (LK._c_cfmakeraw, Tuple{Base.RefValue{LK.Termios}}, false)
+        (LK.PopTty, Tuple{GD, LD, LK.IOSTREAM, LK.ttybuf, Bool}, false)
     )
 end
 
@@ -8487,10 +8473,7 @@ _manifest_maingap1(T) = (
 )
 const _MANIFEST_MAINGAP1_FREE = (
     (LK.force_malloc_dependency, Tuple{}, false),
-    (LK.__asan_default_options, Tuple{}, false),
-    (LK.atom_generator_create_key, Tuple{}, false),
-    (LK.atom_generator_getspecific, Tuple{LK.atom_generator_key}, false),
-    (LK.atom_generator_setspecific!, Tuple{LK.atom_generator_key, Int}, false)
+    (LK.__asan_default_options, Tuple{}, false)
 )
 
 # PLAT20 — pl-main.c's Windows names (src/pl-main-win.jl): the state of the console part and the `PHANDLER_ROUTINE` callable. The functions
@@ -9527,7 +9510,21 @@ const _MANIFEST_S16_FREE = (
     (LK.gettid, Tuple{}, false)
 )
 
+# Rows of the per-type tables above whose argument types name no term type: listed once here, a per-type table would repeat them.
+const _MANIFEST_ONCE_FREE = (
+    (LK.acquire_undo_blob, Tuple{Nothing, UInt64}, false),
+    (LK.acquire_undo_blob, Tuple{UInt64}, false),
+    (LK.nextStackSizeAbove, Tuple{Int}, true),
+    (LK._request_bytes, Tuple{Int}, true),
+    (LK.unlock_set, Tuple{ReentrantLock}, false),
+    (LK.unlock_set, Tuple{Nothing}, false),
+    (LK.dep_free_queue, Tuple{Vector{Int}}, false),
+    (LK.Pause, Tuple{Nothing, Float64}, false),
+    (LK._c_cfmakeraw, Tuple{Base.RefValue{LK.Termios}}, false)
+)
+
 const _DISPATCH_MANIFEST_TUPLE = (
+    _MANIFEST_ONCE_FREE...,
     _manifest_per_type(_M1)...,
     _manifest_per_type(_M2)...,
     _manifest_per_type(_M3)...,
@@ -9763,7 +9760,6 @@ const _DISPATCH_MANIFEST_TUPLE = (
     _manifest_gmpgap1(_M1)...,
     _manifest_gmpgap1(_M2)...,
     _manifest_gmpgap1(_M3)...,
-    _MANIFEST_GMPGAP1_FREE...,
     _manifest_g1gc1(_M1)...,
     _manifest_g1gc1(_M2)...,
     _manifest_g1gc1(_M3)...,
