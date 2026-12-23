@@ -1,0 +1,116 @@
+# DRAFT, NOT RUN, NOT REGISTERED (suffix .draft). Destination: test/core_lang/test_compplan1_swipl.jl (move it there when the first port piece is coded).
+# ORIGINAL: COMPPLAN1 rows for the observable names of src/pl-comp.c at swipl-devel 18168e629eab: clauseBodyContext, '$vm_assert'/3 (vm_compile),
+# the instruction merges, checkCodeTable, stepPC, forAtomsInClause. Plan: evidence/COMPPLAN1/plan.md. EVERY expected value below is swipl's own
+# answer (probes: evidence/COMPPLAN1/probe_body_context.pl, probe_vm_assert.pl, probe_merge_atoms.pl, run 2026-12-11).
+using Test, LogicKernel
+
+const LK = LogicKernel
+
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
+include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+const _TL = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}, Bool})
+_tls(x) = lk_sym(_TL, Symbol(x))
+_f(name, args...) = mk_expr(_TL, _TL[_tls(name), args...])
+_v() = mk_var(_TL, LK.fresh_var_keys!(1))
+# HELPERS TO COPY, not to redefine: `kcall(gd, ld, name, args)` from test/db/test_nth_clause_swipl.jl:506 (calls a system predicate, returns (status, answers))
+# and `attr(ref, name[, value])` from the same file (a `'$get_clause_attribute'/3` call). A shared lib is the better home once two files use them.
+
+# ---- clauseBodyContext rows. (id, assert goal as (module-to-call-in or "user", clause term), expected module, expected body text of clause/3 as swipl prints it)
+# swipl: `assertz(Clause, R), clause_property(R, module(M)), clause(H, B, R)`.
+const _BC = [
+    # id    called in  clause                                   module   clause/3 body
+    ("bc01", "user", "(m2:i(1) :- m3:foo)", "user", "user:m3:foo"),   # a rule asserted from user into m2: the body context is user
+    ("bc02", "user", "m2:(i(2) :- foo)", "m2", "m2:foo"),            # the whole clause qualified: context m2
+    ("bc03", "user", "m2:k(1)", "m2", "true"),                       # a fact: the predicate's module
+    ("bc04", "user", "(m2:i(4) :- foo)", "user", "user:foo"),
+    ("bc05", "m2", "(j(1) :- bar)", "m2", "bar"),                    # predicate module == context, not multifile: no I_CONTEXT, plain body
+    ("bc06", "user", "(m2:j(2) :- m2:bar)", "user", "user:m2:bar"),
+    ("bc07", "user", "(m2:j(3) :- user:bar)", "user", "user:bar"),
+    ("bc08", "user", "(mm:p(1) :- true)", "mm", "true"),             # multifile mm:p/1, a unit clause
+    ("bc09", "user", "(mm:p(2) :- foo)", "user", "user:foo"),        # multifile: always a context
+    ("bc10", "mm", "(p(3) :- foo)", "mm", "mm:foo"),
+    ("bc11", "user", "(m5:p5(1) :- m5:z)", "user", "user:m5:z"),     # first rule from user sets P_MFCONTEXT on m5:p5/1 ...
+    ("bc12", "m5", "(p5(2) :- z)", "m5", "m5:z"),                    # ... so the next rule, from m5, is a context clause too: m5:z, module m5
+]
+# Declarations the rows assume: `:- dynamic m2:i/1, m2:k/1, m2:j/1.`, `:- multifile mm:p/1. :- dynamic mm:p/1.`; run the rows in this order (bc11 then bc12 share p5/1).
+@testset "clauseBodyContext: clause_property module(M) and the decompiled body" begin
+    gd = LK.PL_global_data{_TL}()
+    ld = LK.PL_local_data{_TL}(gd)
+    @test_skip "enable after COMPPLAN1-P1: for each row, assert in the named module with kcall(\"assertz\"), read attr(ref, \"module\") and clause/3's body; compare with the table"
+    @test length(_BC) == 12 && allunique(first.(_BC))
+    # white-box, once the port exists: CL_BODY_CONTEXT clause -> the module index of its first I_CONTEXT; a clause without the flag -> the predicate's module
+    # @test LK.clauseBodyContext(clause_with_flag) == m.index ; @test LK.clauseBodyContext(plain_clause) == clause.predicate.module_
+    # an I_CONTEXT-less clause that carries the flag is the C's assert(0): the port raises `error` (no row; a guard row would need hand-built code)
+end
+
+# ---- '$vm_assert'(+Ref, :Code, -NewRef) rows (needs '$fetch_vm'/4 and lookup_vmi of the d387/port-i1 piece). Each: the code list, then the list of
+# instructions swipl's '$fetch_vm' returns for the new clause (probe_merge_atoms.pl r1-r7, probe_vm_assert.pl r3-r19). The first argument is the reference of a
+# fresh `foo(dummy)`; the NAME/ARITY form is not used (swipl leaves a pending type_error there).
+const _VA = [
+    ("va01", "[h_atom(zzz), i_exitfact]", "[h_atom(zzz),i_exitfact]", "foo(zzz)"),
+    ("va02", "[h_var(0), i_exitfact]", "[h_var(0),i_exitfact]", "foo(_)"),
+    ("va03", "[h_smallint(42), i_exitfact]", "[h_smallint(42),i_exitfact]", "foo(42)"),
+    ("va04", "[h_string(\"abc\"), i_exitfact]", "[h_string(\"abc\"),i_exitfact]", "foo(\"abc\")"),
+    ("va05", "[h_float(1.5), i_exitfact]", "[h_float(1.5),i_exitfact]", "foo(1.5)"),
+    ("va06", "[h_functor(f/2), h_var(0), h_var(1), h_pop, i_exitfact]", "[h_functor(f/2),h_var(0),h_var(1),h_pop,i_exitfact]", "foo(f(_,_))"),
+]
+# errors: (id, code, swipl's error term without context)
+const _VAE = [
+    ("va10", "[no_such_vmi(1)]", "existence_error(vmi,no_such_vmi(1))"),
+    ("va11", "[i_exitfact|x]", "type_error(list,x)"),
+    ("va12", "[h_var(a), i_exitfact]", "type_error(integer,a)"),
+    ("va13", "\"x\"", "type_error(list,\"x\")"),
+    ("va14", "[123]", "type_error(vmi,123)"),
+    ("va15", "[h_atom(1.5), i_exitfact]", "type_error(atomic,1.5)"),
+    ("va16", "[h_integer(42), i_exitfact]", "existence_error(vmi,h_integer(42))"),    # `h_integer` is no instruction name
+]
+# replacement semantics: after `assertz(foo(dummy), R0), assertz(foo(second))`, `'$vm_assert'(R0, [h_atom(replaced), i_exitfact], R2)` gives
+# foo(replaced), foo(second) in that order (the new clause takes the old one's place); the old clause is gone; R2 \== R0 (swipl: `newref`).
+# va20 (known difference, NOT compared): `clause_property(R, size(S))` is 88 for [h_atom(aa), i_exitfact] in swipl; the kernel's size differs by DIVERGES.
+@testset "'\$vm_assert'/3 (vm_compile): swipl's instruction lists and errors" begin
+    @test_skip "enable after COMPPLAN1-P3 (needs pl_vm_assert3_va)"
+    @test allunique(first.(_VA)) && allunique(first.(_VAE))
+end
+
+# ---- instruction merges seen through '$vm_assert' (Output_0 merges each instruction with the one before, initVMIMerge c:1876-1888).
+# (id, code, '$fetch_vm' list) — swipl: probe_merge_atoms.pl r1-r7.
+const _MG = [
+    ("mg01", "[h_void, h_void, h_void, i_exitfact]", "[i_exitfact]"),                                    # voids before I_EXITFACT vanish
+    ("mg02", "[h_void, h_void, h_atom(a), h_void, h_void, h_void, i_exitfact]", "[h_void_n(2),h_atom(a),i_exitfact]"),
+    ("mg03", "[h_functor(f/3), h_void, h_void, h_void, h_pop, i_exitfact]", "[h_functor(f/3),h_pop,i_exitfact]"),   # voids before H_POP vanish
+    ("mg04", "[h_functor(f/3), h_atom(x), h_void, h_pop, i_exitfact]", "[h_functor(f/3),h_atom(x),h_pop,i_exitfact]"),
+    ("mg05", "[h_void, i_exitfact]", "[i_exitfact]"),
+    ("mg06", "[h_void, h_void, i_enter, i_exit]", "[i_enter,i_exit]"),                                    # voids before I_ENTER vanish
+    ("mg07", "[h_void, h_atom(q), h_void, h_void, h_void, h_var(0), h_void, h_void, i_exitfact]", "[h_void,h_atom(q),h_void_n(3),h_var(0),i_exitfact]"),
+]
+# CAUTION: mg rows must keep the number of head instructions equal to the predicate's arity (foo/1 has 1 argument slot per head instruction group);
+# the rows above are what swipl accepted, but a clause/3 on code with more head arguments than the arity ends swipl's process on an assertion (never run `clause/3` on
+# mg02, mg07 or any row whose h_* count exceeds the arity: read the code with '$fetch_vm' only, as the probe does).
+@testset "initVMIMerge: the merge table and its effect on assembled code" begin
+    # mg00, white-box, no oracle needed: upstream's merge_def has 6 rows for H_VOID and for H_VOID_N, none for any other instruction (c:1876-1888)
+    @test length(LK.initVMIMerge(LK.H_VOID)) == 6
+    @test length(LK.initVMIMerge(LK.H_VOID_N)) == 6
+    @test all(c -> LK.initVMIMerge(c) === nothing, (LK.H_POP, LK.I_ENTER, LK.I_EXITFACT, LK.H_ATOM))
+    @test_skip "mg01-mg07 after COMPPLAN1-P3"
+end
+
+# ---- checkCodeTable analogue (c:77): ct01 every row's constant is its index, ct02 the table is non-empty and its names are distinct.
+@testset "checkCodeTable: the code table agrees with the instruction constants" begin
+    tbl = LK._CODE_TABLE
+    @test length(tbl) > 100                                              # non-empty guard (the kernel declares a subset of swipl's I_HIGHEST)
+    @test allunique([r.name for r in tbl])
+    @test all(i -> getfield(LK, tbl[i].name) == LK.code(i - 1), 1:length(tbl))
+end
+
+# ---- stepPC (c:4822 stepDynPC, replaced by "every operand is one word"): sp01 walking a clause with a string, a float, an mpz and an mpq literal ends exactly at the end.
+# Build with kcall("assertz", ...) a clause `s("abc", 1.5, 100000000000000000000, 1r3)` (the literals are in the clause's literal table) and read its `codes`:
+@testset "stepPC: no dynamic operand block" begin
+    @test_skip "sp01: pc = 1; while pc <= length(codes); pc = LK.stepPC(Code(clause, pc)).pc; end; @test pc == length(codes) + 1 (every stop a declared instruction)"
+end
+
+# ---- forAtomsInClause oracle (c:4770), after the AGC family: the atoms of `p(a,B) :- q(B,c), B = d, B == e, f(g,B)` in code order are [a, c, d, e, g]
+# (swipl's '$fetch_vm' dump: h_atom(a), b_atom(c), b_unify_vc(1,d), b_eq_vc(1,e), b_atom(g); `l_atom(0,g)` is NOT visited by the C's switch).
+# fa01: that list; fa02: a callback that returns false at the second atom stops the walk with false; fa03: a fact `p(x,y)` yields [x, y].
+@testset "forAtomsInClause" begin
+    @test_skip "fa01-fa03 after the AGC family"
+end

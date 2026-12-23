@@ -1,0 +1,12 @@
+t1(w(foo(x))) det
+end
+t2(error(type_error(a,b),rewritten)) det
+end
+t3(error(resource_error(memory),c)) det
+end
+t4(error(resource_error(_),rewritten)) det
+end
+exception(w(foo(x))) det
+end
+t6(w(foo(x))) det
+end

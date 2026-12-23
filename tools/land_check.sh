@@ -159,7 +159,7 @@ step_git() {
     . tools/githooks/dterm.sh
     d="$(git diff "$base" "$sha")"
     m="$(git log --format='%H %B' "$base..$sha")"
-    dh="$(printf '%s\n' "$d" | grep -E '^\+[^+]' | d0164_filter | grep -iE "$TERMS164")"
+    dh="$(printf '%s\n' "$d" | d0164_added | d0164_filter | grep -iE "$TERMS164")"
     mh="$(printf '%s\n' "$m" | d0164_filter | grep -iE "$TERMS164")"
     if [ -n "$dh$mh" ]; then
         row d0164 FAIL "the term grep hits: $(printf '%s' "$dh$mh" | head -c 200)"

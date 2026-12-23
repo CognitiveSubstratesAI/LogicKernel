@@ -249,3 +249,8 @@ Gate additions (on top of the earlier lists):
   (iii) PL_put_dict: `_PL_get_arg` / `PL_get_name_arity` on a dict, Mark/Undo!/DiscardMark pairing, the duplicate-key row; (iv) the `$candidate_indexes` rows (`_lr_cand` term references, dict layout
   dict(Tag, V1, K1, ...), Float32 speedups at atol 1e-4); (v) the manifest AllocCheck booleans of both lanes (15 new rows, all `false` guesses).
 Daemons: this agent started and used no daemon and no Julia process.
+
+## Second pass (agent stackall2): lanes added after the first final state above
+### Lane 1b: wip/lane-claB2 (tip 0f23c05e6) — 2 commits replayed (e49ce4154, 0f23c05e6), 0 skipped, no conflict
+Files: evidence/CLAB2/state.md, tools/mutants/CLAB2.py, tools/mutants/LandA2.py, test/core_lang/test_fli_cla_wb.jl, test_lb7_swipl.jl. Checks (block-opener delta, diff --check,
+no markers, no duplicate definition/PORT/manifest row/testset): clean. The two test files are edited: all three term types at the gate.
