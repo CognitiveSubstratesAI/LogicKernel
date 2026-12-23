@@ -2288,17 +2288,19 @@ function alert_handler(handlers::Vector{sig_handler{T}}, sig::Int)::Int where {T
 end
 
 # PORT: pl-setup.c freePrologLocalData
-# (pl-setup.c:1770-1838 at the pin; in upstream's order the calls with a twin are `free_coverage_data` (O_COVERAGE), `free_undo_data` and `cleanAbortHooks`)
+# (pl-setup.c:1770-1838 at the pin; in upstream's order the calls with a twin are `free_coverage_data` (O_COVERAGE), `free_undo_data`, `cleanAbortHooks`,
+# `unreferenceStandardStreams` and `clearThreadTablingData(ld, true)`; the caller is `freePrologThread!`)
 # DIVERGES: the local data's own memory is Julia's, so these stay with it or with their owners: `discardBuffer`/`discardStringStack` of the foreign
 # interface, `freeVarDefs`, the `nb_` variable table (`destroyHTable`), `cleanup_bags`, the cycle stacks, `freeArithLocalData`, the
 # prolog-flag table and `free_predicate_references`/`destroy_event_list`/`free_thread_wait` (`O_PLMT`: thread exit, TH1), the locale, the
-# QLF string buffer, the node pool, the alternate signal stack and `btrace_destroy`; `unreferenceStandardStreams` belongs to the streams'
-# owner (pl-file.c), and `clearThreadTablingData(ld, true)` drops the thread's tables, which only the thread's exit may do (TH1): calling
-# it on a live engine would lose them. `free_coverage_data` runs for every local data; it ends the collection first, as upstream's order.
-"Release what the local data of a finished thread holds that has an owner here: the coverage data, the scheduled undo goals and the reset hooks (pl-setup.c)."
-function freePrologLocalData!(ld::PL_local_data)::Nothing
+# QLF string buffer, the node pool, the alternate signal stack and `btrace_destroy`. `clearThreadTablingData(ld, true)` drops the thread's tables, so
+# only a finished thread may call this. `free_coverage_data` runs for every local data; it ends the collection first, as upstream's order.
+"Release what the local data of a finished thread holds that has an owner here: the thread's tables, the coverage data, the scheduled undo goals, the reset hooks and the references to its standard streams (pl-setup.c)."
+function freePrologLocalData!(ld::PL_local_data{T})::Nothing where {T}
+    clearThreadTablingData(ld, true)                        # clearThreadTablingData(ld, true)
     free_coverage_data(ld)                                  # free_coverage_data(ld)
     free_undo_data(ld)                                      # free_undo_data(ld)
     cleanAbortHooks(ld)                                     # cleanAbortHooks(ld)
+    unreferenceStandardStreams(ld)                          # unreferenceStandardStreams(ld)
     return nothing
 end

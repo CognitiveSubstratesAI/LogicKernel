@@ -421,6 +421,16 @@ PL_locale(
     grouping::Union{Nothing, Vector{Int}}
 ) = PL_locale(decimal_point, thousands_sep, grouping, 0)
 
+# PORT: pl-mutex.h recursiveMutex
+# DIVERGES: the pthread mutex is a `ReentrantLock`, already recursive: the `RECURSIVE_MUTEXES` form of the struct (the lock alone, no
+# `owner` or `count`). The lock is not constant: `recursiveMutexInit` makes a new one. Declared here, before `IOSTREAM` (the
+# field `mutex`); its operations are in src/pl-thread.jl.
+"A recursive mutex (pl-mutex.h `recursiveMutex`): the lock."
+mutable struct recursiveMutex
+    lock::ReentrantLock
+end
+recursiveMutex() = recursiveMutex(ReentrantLock())
+
 # PORT: SWI-Stream.h io_stream as IOSTREAM
 # DIVERGES: see the file's header — the buffer pointers are indices into `mem`, `functions` names a
 # function set (`filter` holds the callbacks of `Sfilterfunctions`, where upstream's `functions` and `handle` are
@@ -469,12 +479,13 @@ mutable struct IOSTREAM
     mbstate::Union{Nothing, Vector{UInt8}}  # ENC_ANSI conversion state (`s->mbstate`; `nothing`: NULL), the bytes of a `mbstate_t`
     tee::Union{Nothing, IOSTREAM}      # the stream that gets a copy of what `Sputcode`/`Sgetcode` move (`s->tee`; protocol/1)
     iofunctions::Union{Nothing, wrappedIO}  # `GD->os.iofunctions` where the stream's `functions` is that block (pl-os.c ResetTty): its read is `Sread_terminal`
+    mutex::Union{Nothing, recursiveMutex}   # the stream's lock (`s->mutex`; `nothing`: NULL, a stream made with SIO_NOMUTEX)
     IOSTREAM() = new(
         UInt8[], 0, 0, 0, 0, EOF, 0, 0, UInt32(0), IOPOS(), nothing, nothing,
         Smemfunctions,
         ENC_UNKNOWN, 0, SIO_NL_POSIX, 0, nothing, S_UATOMS_ACCEPT, 0, false, nothing,
         -1, nothing, nothing, Int32(0), nothing, nothing, nothing, -1, nothing, 0,
-        nothing, nothing, nothing, nothing, nothing
+        nothing, nothing, nothing, nothing, nothing, nothing
     )
 end
 
@@ -759,6 +770,7 @@ end
 "Write out `s`'s buffer: the bytes written, or -1 on error (pl-stream.c)."
 function S__flushbuf(s::IOSTREAM)::Int
     s.magic != SIO_MAGIC && return -1
+    SLOCK(s)
     from = s.buffer
     to = s.bufp
     while from < to
@@ -770,6 +782,7 @@ function S__flushbuf(s::IOSTREAM)::Int
             from += n
         elseif n < 0                        # error
             S__seterror(s, 0)
+            SUNLOCK(s)
             return -1
         else                                # wrote nothing?
             break
@@ -784,6 +797,7 @@ function S__flushbuf(s::IOSTREAM)::Int
         copyto!(s.mem, s.buffer, s.mem, from, left)
         s.bufp = s.buffer + left
     end
+    SUNLOCK(s)
     return rc
 end
 
@@ -1607,13 +1621,28 @@ function Sflush(s::IOSTREAM)::Int
     return 0
 end
 
-# PORT: pl-stream.c Sunlock
-# DIVERGES: no locks and no temporary buffer (`S__lock` gives an unbuffered output stream one for the time of
-# the lock): this is the step of the last release only, which writes out an unbuffered output stream's bytes.
-# The kernel writes them one by one to the handle (`S__flushbufc`), and a Julia IO holds them in its own buffer
-# until `Sflush_julia_io` writes them out here; a failure is the stream's error (`S__seterror`) and -1.
-"Release `s`: an unbuffered output stream is written out; 0, or -1 if that failed (pl-stream.c)."
-function Sunlock(s::IOSTREAM)::Int
+# PORT: pl-stream.c SLOCK
+"Lock the mutex of `s`, when it has one (pl-stream.c)."
+function SLOCK(s::IOSTREAM)::Nothing
+    m = s.mutex
+    m === nothing || recursiveMutexLock(m)
+    return nothing
+end
+
+# PORT: pl-stream.c SUNLOCK
+"Release one level of the mutex of `s`, when it has one (pl-stream.c)."
+function SUNLOCK(s::IOSTREAM)::Nothing
+    m = s.mutex
+    m === nothing || recursiveMutexUnlock(m)
+    return nothing
+end
+
+# ORIGINAL: the write-out step of `Sunlock`, for the callers that hold no lock (the port's `getStream` takes none, so
+# `releaseStream` must release none).
+# The kernel writes an unbuffered stream's bytes one by one to the handle (`S__flushbufc`), and a Julia IO holds them in its
+# own buffer until `Sflush_julia_io` writes them out here; a failure is the stream's error (`S__seterror`) and -1.
+"Write out an unbuffered output stream: 0, or -1 if that failed."
+function S__writeout(s::IOSTREAM)::Int
     rval = 0
     if (s.flags & (SIO_NBUF | SIO_OUTPUT)) == (SIO_NBUF | SIO_OUTPUT)
         rval = S__removebuf(s)
@@ -1626,10 +1655,23 @@ function Sunlock(s::IOSTREAM)::Int
     return rval
 end
 
+# PORT: pl-stream.c Sunlock
+"Release `s`, locked by `Slock` or `StryLock`; the last release writes out an unbuffered output stream: 0, or -1 (pl-stream.c)."
+function Sunlock(s::IOSTREAM)::Int
+    rval = 0
+    @assert s.locks > 0 "Sunlock of a stream that is not locked"
+    s.locks -= 1
+    s.locks == 0 && (rval = S__writeout(s))
+    unalloc = Sunreference(s) == 0 && s.erased
+    SUNLOCK(s)
+    unalloc && unallocStream(s)
+    return rval
+end
+
 # ── creating and closing ────────────────────────────────────────────────────────────────────────
 
 # PORT: pl-stream.c Snew
-# DIVERGES: no mutex, no file number; no `initStreamLocale` (it needs the engine: the stream's creators with an engine at hand call it, src/os/pl-locale.jl).
+# DIVERGES: no file number; no `initStreamLocale` (it needs the engine: the stream's creators with an engine at hand call it, src/os/pl-locale.jl).
 "A new stream over `handle` with `functions`, its flags `flags` (pl-stream.c)."
 function Snew(
     handle::Union{Nothing, memfile, IOSTREAM, Sjulia_io}, flags::UInt32,
@@ -1649,6 +1691,7 @@ function Snew(
         s.encoding = ENC_OCTET
     end
     (flags & SIO_RECORDPOS) != 0 && (s.position = s.posbuf)
+    (flags & SIO_NOMUTEX) == 0 && (s.mutex = recursiveMutex())
     return s
 end
 
@@ -1752,7 +1795,7 @@ function Sset_filter(parent::IOSTREAM, filter::Union{Nothing, IOSTREAM})::Int
 end
 
 # PORT: pl-stream.c S__close
-# DIVERGES: no locks, no filter lock (`SIO_CLOSE_TRYLOCK` and `SIO_CLOSE_FORCE` are taken and ignored); `SIO_CLOSE_GC` only decides in
+# DIVERGES: no `errno` (`EDEADLK`); `SIO_CLOSE_GC` only decides in
 # upstream whether a failure is reported (`reportStreamError`), which the closers of src/os/pl-file.jl do, not this
 # function, so it changes nothing here; no locale to release, no `mbstate`; the stream is marked closed, and `erased`
 # when a reference is held (`unallocStream` is not called: the hook of pl-file.c, `freeStream`, runs in `run_close_hooks` as
@@ -1764,26 +1807,48 @@ function S__close(s::IOSTREAM, flags::Int)::Int
     (s.flags & SIO_CLOSING) != 0 && return rval # recursive
     if s.upstream !== nothing                   # a filter sits on this stream: it closes it
         Sseterr(s, SIO_FERR, "Locked by upstream filter")
-        Sunlock(s)
+        S__writeout(s)                          # Sunlock(s) of the caller's getStream, which takes no lock here
         return -1
     end
+
+    if (flags & (SIO_CLOSE_TRYLOCK | SIO_CLOSE_FORCE)) != 0
+        if !STRYLOCK(s)
+            (flags & SIO_CLOSE_FORCE) != 0 || return -1         # errno = EDEADLK
+            s.mutex = nothing
+        end
+    else
+        SLOCK(s)
+    end
+
     s.flags |= SIO_CLOSING
     rval = S__removebuf(s)
     if S_close(s) < 0
         S__seterror(s, 0)
         rval = -1
     end
+    while s.locks > 0                           # remove buffer-locks
+        rc = Sunlock(s)
+        rval == 0 && (rval = rc)
+    end
     run_close_hooks(s)                          # deletes Prolog registration
     s.magic = SIO_CMAGIC
-    s.message = nothing
-    s.references == 0 || (s.erased = true)      # else unallocStream(): Julia's GC frees it
+    SUNLOCK(s)
+
+    # `free(s->message)` is the collector's: the closer reads the message after this return (`reportStreamError`)
+    if s.references == 0
+        s.mutex = nothing                       # unallocStream(s): Julia's GC frees the rest
+    else
+        s.erased = true
+    end
     return rval
 end
 
 # PORT: pl-stream.c STRYLOCK
-# DIVERGES: the `#else` arm of upstream's `O_PLMT` switch, `(true)`: a stream has no mutex here (see `S__lock`), so the lock is always taken.
-"Try to lock `s`: true when the lock is taken (pl-stream.c)."
-STRYLOCK(s::IOSTREAM)::Bool = true
+"Try to lock the mutex of `s`: false when another task holds it, true when it is taken or `s` has none (pl-stream.c)."
+function STRYLOCK(s::IOSTREAM)::Bool
+    m = s.mutex
+    return !(m !== nothing && recursiveMutexTryLock(m) == EBUSY)
+end
 
 # ── close hooks (pl-stream.c) ───────────────────────────────────────────────────────────────────
 
@@ -1805,14 +1870,16 @@ Sclose(s::IOSTREAM)::Int = S__close(s, 0)
 Sgcclose(s::IOSTREAM, flags::Int)::Int = S__close(s, SIO_CLOSE_GC | flags)
 
 # PORT: pl-stream.c S__lock
-# DIVERGES: no mutex (`SUNLOCK` is empty); `Sunlock` is the release-time step of the kernel and does not count
-# `locks` down, so a caller that locks writes the unbuffered stream out by calling `Sunlock` as before.
-"Count a lock on `s`; an unbuffered output stream gets a `TMPBUFSIZE` buffer at the first: 0, or -1 for an erased stream or no buffer (pl-stream.c)."
+"Count a lock on `s`, whose mutex the caller holds; an unbuffered output stream gets a `TMPBUFSIZE` buffer at the first: 0, or -1 (the mutex released) for an erased stream or no buffer (pl-stream.c)."
 function S__lock(s::IOSTREAM)::Int
-    s.erased && return -1
+    if s.erased
+        SUNLOCK(s)
+        return -1
+    end
     if s.locks == 0
         if (s.flags & (SIO_NBUF | SIO_OUTPUT)) == (SIO_NBUF | SIO_OUTPUT) &&
             S__setbuf(s, nothing, TMPBUFSIZE) == -1
+            SUNLOCK(s)
             return -1
         end
     end
@@ -1822,25 +1889,28 @@ function S__lock(s::IOSTREAM)::Int
 end
 
 # PORT: pl-stream.c Slock
-# DIVERGES: no mutex: upstream's `SLOCK(s)` locks the stream's recursive mutex when it has one (only in a threaded build), so
-# this is `S__lock`; a second thread that used the stream would find it unlocked (owner TH1, the thread data model).
 "Lock `s`: 0, or -1 if it is erased or an unbuffered output stream gets no temporary buffer (pl-stream.c)."
-Slock(s::IOSTREAM)::Int = S__lock(s)
+function Slock(s::IOSTREAM)::Int
+    SLOCK(s)
+    return S__lock(s)
+end
 
 # PORT: pl-stream.c StryLock
-# DIVERGES: no mutex: `STRYLOCK(s)` is `(true)` as in a build without threads (it cannot be busy), so this is `S__lock`;
-# upstream answers -1 for a stream whose mutex `recursiveMutexTryLock` finds busy (owner TH1).
 "Lock `s` if it is free: 0, or -1 if it is held, erased or gets no temporary buffer (pl-stream.c)."
-StryLock(s::IOSTREAM)::Int = S__lock(s)
+function StryLock(s::IOSTREAM)::Int
+    STRYLOCK(s) || return -1
+    return S__lock(s)
+end
 
 # PORT: pl-stream.c unallocStream
-# DIVERGES: nothing is freed (Julia's GC owns the stream, there is no mutex, no pending exception): the result says
+# DIVERGES: nothing is freed (Julia's GC owns the stream and its mutex, which is dropped; no pending exception): the result says
 # whether upstream would have freed it (not a `SIO_STATIC` stream); the warning that the stream still has a Prolog
 # `context` is written to `err` (upstream: `Sdprintf`, to `Serror`).
 "Release `s` after its close: `true` unless it is a static stream; a stream still held by Prolog is warned of (pl-stream.c)."
 function unallocStream(
     s::IOSTREAM, err::Union{IOStream, IOBuffer, Base.TTY, Base.PipeEndpoint}
 )::Bool
+    s.mutex = nothing                           # recursiveMutexDelete(s->mutex); PL_free(s->mutex)
     s.context != 0 && print(err, "WARNING: unallocStream(): stream has context??\n")
     return (s.flags & SIO_STATIC) == 0
 end
@@ -1870,11 +1940,18 @@ function Srelease(s::IOSTREAM)::Bool
 end
 
 # PORT: pl-stream.c Sshare
-# DIVERGES: the kernel is built MULTI_THREADED=OFF (TH1a, D-0716): upstream's body is under `#ifdef O_PLMT` and creates the
-# stream's mutex; a `IOSTREAM` here has none, so there is nothing to create and the answer is upstream's 0. Under a second
-# thread: no second thread runs kernel code (TH1 owns it); under GC: nothing is allocated.
-"Prepare `s` for access from several threads: 0 (pl-stream.c); no mutex in this build, so nothing to do."
-Sshare(s::IOSTREAM)::Int = 0
+"Give `s`, made without a mutex (`SIO_NOMUTEX`), one, held as often as `s` is locked, so that several threads may use it: 0 (pl-stream.c)."
+function Sshare(s::IOSTREAM)::Int
+    if s.mutex === nothing
+        m = recursiveMutex()
+        for _ in 1:(s.locks)
+            recursiveMutexLock(m)
+        end
+        s.mutex = m
+        s.flags &= ~SIO_NOMUTEX
+    end
+    return 0
+end
 
 # ── string I/O (pl-stream.c) ────────────────────────────────────────────────────────────────────
 
@@ -3506,6 +3583,7 @@ function Svfprintf(s::IOSTREAM, fm::Vector{UInt8}, args::Vector{SvaArg})::Int
     ai = 1
     tmpbuf = false
 
+    SLOCK(s)
     if s.buffer == 0 && (s.flags & SIO_NBUF) != 0
         S__setbuf(s, Vector{UInt8}(undef, TMPBUFSIZE), TMPBUFSIZE)
         tmpbuf = true
@@ -3518,7 +3596,7 @@ function Svfprintf(s::IOSTREAM, fm::Vector{UInt8}, args::Vector{SvaArg})::Int
             i += 1
             if i <= n && fm[i] == UInt8('%')
                 printed += 1
-                Sputcode(Int('%'), s) < 0 && return -1
+                Sputcode(Int('%'), s) < 0 && return (SUNLOCK(s); -1)
                 i += 1
                 continue
             end
@@ -3623,7 +3701,7 @@ function Svfprintf(s::IOSTREAM, fm::Vector{UInt8}, args::Vector{SvaArg})::Int
                     alen = arg2
                 end
                 an = writeAtomText(s, atext, alen, enc)
-                an < 0 && return -1
+                an < 0 && return (SUNLOCK(s); -1)
                 printed += an
                 i += 2
                 continue
@@ -3690,12 +3768,12 @@ function Svfprintf(s::IOSTREAM, fm::Vector{UInt8}, args::Vector{SvaArg})::Int
                 if align == _SVF_A_LEFT
                     for ch in chars
                         printed += 1
-                        Sputcode(ch, s) < 0 && return -1
+                        Sputcode(ch, s) < 0 && return (SUNLOCK(s); -1)
                     end
                     w = length(chars)
                     while w < arg1
                         printed += 1
-                        Sputcode(pad, s) < 0 && return -1
+                        Sputcode(pad, s) < 0 && return (SUNLOCK(s); -1)
                         w += 1
                     end
                 else
@@ -3705,36 +3783,37 @@ function Svfprintf(s::IOSTREAM, fm::Vector{UInt8}, args::Vector{SvaArg})::Int
                         w = arg1 - fw
                         while w > 0
                             printed += 1
-                            Sputcode(pad, s) < 0 && return -1
+                            Sputcode(pad, s) < 0 && return (SUNLOCK(s); -1)
                             w -= 1
                         end
                     end
                     for ch in chars
                         printed += 1
-                        Sputcode(ch, s) < 0 && return -1
+                        Sputcode(ch, s) < 0 && return (SUNLOCK(s); -1)
                     end
                 end
             else
                 for ch in chars
                     printed += 1
-                    Sputcode(ch, s) < 0 && return -1
+                    Sputcode(ch, s) < 0 && return (SUNLOCK(s); -1)
                 end
             end
             i += 1
         elseif c0 == Int('\\') && i < n
             printed += 1
-            Sputcode(Int(fm[i + 1] % Int8), s) < 0 && return -1
+            Sputcode(Int(fm[i + 1] % Int8), s) < 0 && return (SUNLOCK(s); -1)
             i += 2
         else
             printed += 1
-            Sputcode(Int(fm[i] % Int8), s) < 0 && return -1
+            Sputcode(Int(fm[i] % Int8), s) < 0 && return (SUNLOCK(s); -1)
             i += 1
         end
     end
 
     if tmpbuf
-        S__removebuf(s) < 0 && return -1
+        S__removebuf(s) < 0 && return (SUNLOCK(s); -1)
     end
+    SUNLOCK(s)
     return printed
 end
 Svfprintf(s::IOSTREAM, fm::String, args::Vector{SvaArg})::Int =
@@ -3822,12 +3901,13 @@ function SsnprintfX(
 end
 
 # PORT: pl-stream.c Svdprintf
-# DIVERGES: the process-global `Serror` is the argument `serror` (see `Sgets`); `Slock` is not ported (no locks): the
-# `Sunlock` at the end is the step of the last release (an unbuffered output stream's bytes are written out); the Windows debugger output is not.
+# DIVERGES: the process-global `Serror` is the argument `serror` (see `Sgets`); `Sunlock` at the
+# end writes out an unbuffered output stream's bytes; the Windows debugger output is not.
 "Write the format `fm` with `args` to `serror` and flush it: the characters written, or -1 (pl-stream.c)."
 function Svdprintf(
     serror::IOSTREAM, fm::Union{String, Vector{UInt8}}, args::Vector{SvaArg}
 )::Int
+    Slock(serror) < 0 && return -1
     rval = Svfprintf(serror, fm, args)
     Sflush(serror) != 0 && (rval = -1)
     Sunlock(serror)

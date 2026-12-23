@@ -19,10 +19,6 @@
 #   * non-vacuity: both sides over 1000 rows, the common rows over 1000, the module sets equal and over 20.
 # DIVERGES (each with its upstream line; the rows below rewrite the ORACLE's row to what upstream's own build with that
 # configuration answers, so the kernel is compared with that):
-#   * `threads` is false in the kernel (audit D-0354 item 3: upstream's MULTI_THREADED=OFF build,
-#     pl-prologflag.c:2620-2622; src/os/pl-prologflag.jl:1722): init.pl:2557-2564, 2720-2741, 2754-2785 and
-#     toplevel.pl:560-582 compile their single-thread branches, and load.pl:78-80 does not consult boot/threads.pl
-#     (FLAG F6: the same ruling, the audit's nod);
 #   * `open_shared_object` is undefined in the kernel (audit D-0151 item 6: a build without O_DYNAMIC_EXTENSIONS,
 #     pl-prologflag.c:2593-2606; src/os/pl-prologflag.jl:34-36): syspred.pl:485-493 and 497-548 are skipped, so
 #     unload_file_/1 keeps one clause (FLAG F8: the boot-file consequence of D-0151). The `elif` of :549-589 is taken
@@ -120,16 +116,6 @@ end
 
 # ---- the oracle's rows rewritten to the kernel's configuration (the DIVERGES of the header; `nothing` = undefined there)
 const _BI_T1_CONFIG = Dict{_BiKey, Union{Nothing, Int}}(
-    # threads false (D-0354 item 3)
-    ("system", "\$error_count", 2) => 1,                # init.pl:2557-2564: the thread_statistics clause is skipped
-    ("system", "\$mt_load_file", 4) => 2,               # init.pl:2720-2741: the queue clause skipped, the else one taken
-    ("system", "\$mt_start_load", 3) => nothing,        # init.pl:2754-2785: the block is skipped whole
-    ("system", "\$mt_do_load", 5) => nothing,
-    ("system", "\$mt_end_load", 1) => nothing,
-    ("\$toplevel", "main_thread_init", 0) => 1,         # toplevel.pl:560-582: the else clause only
-    # a dynamic fact per file load_files/2 loads (init.pl:3204-3225 `'$assert_load_context_module'`; init.pl itself is
-    # compiled by compileFile, not load_files): swipl's 24 include boot/threads.pl, which load.pl:78-80 leaves out (FLAG F6)
-    ("system", "\$load_context_module", 3) => 23,
     # open_shared_object undefined (D-0151 item 6; FLAG F8)
     ("\$syspreds", "unload_file_", 1) => 1,             # syspred.pl:485-493: the shlib clause is skipped
     ("\$syspreds", "use_foreign_library", 2) => nothing,     # syspred.pl:497-548 only
@@ -149,9 +135,6 @@ const _BI_CONFIG_ONLY = String[
 # T3: (file => the change of its number_of_clauses in the kernel's configuration, `nothing` = not loaded): the static
 # clauses of the rows above, by file (dynamic facts asserted at run time are no clause of a file)
 const _BI_T3_CONFIG = Dict{String, Union{Nothing, Int}}(
-    "threads.pl" => nothing,       # load.pl:78-80 (FLAG F6)
-    "init.pl" => -11,              # '$error_count' -1, '$mt_load_file' -1, '$mt_start_load'/'$mt_do_load'/'$mt_end_load' -9
-    "toplevel.pl" => -1,           # main_thread_init -1
     "syspred.pl" => -2             # unload_file_ -1; :497-548 skipped -5 (use_foreign_library/1,2, _noi, ensure_shlib/0 x2); :549-589 +4
 )
 # The oracle's row of '$directive_mode_store'/1 (1 clause) is read INSIDE the driver's directive (init.pl:1741-1743);
@@ -322,16 +305,9 @@ const _BI_KERNEL_COLUMNS = String[
 # S13VV (2026-12-22): CI MEASURED 47 on gate/s13vv ceca1e3ce, before the registrations above; the pin is the list of names now, so a miss prints which.
 const _BI_KERNEL_MISSING_FOREIGN = String[]
 const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, the kernel has
-# T3, `(row, kernel, swipl)`: load.pl's clause count only (22 vs 23): swipl's 23 count the `'$load_context_module'/3` fact of
-# threads.pl, which load.pl:78-80 does not consult in the single-thread configuration (FLAG F6); the T3 config rows leave
-# load.pl's count as swipl's (T1's `'$load_context_module'/3` row carries the same rewrite, 23).
-const _BI_KERNEL_T3_DIFFER = [
-    (
-    2,
-    ("load.pl", "system", 1, 22, "false", "true", String[]),
-    ("load.pl", "system", 1, 23, "false", "true", String[])
-)
-]
+# T3, `(row, kernel, swipl)`: none. The threads flag is true unless `--no-threads`, so the boot compiles the threaded
+# branches and consults boot/threads.pl as swipl's does.
+const _BI_KERNEL_T3_DIFFER = Tuple{Int, Any, Any}[]
 
 "The oracle's T1/T3 with the configuration rows applied."
 function _bi_oracle()
@@ -416,15 +392,15 @@ end
 @testset "T3: the boot image's source files == swipl's boot (config rows applied)" begin
     _, o3 = _bi_oracle()
     _, k3, _ = _bi_kernel(LK.PL_global_data{_BI}())
-    @test length(o3) == 24 && length(k3) > 20             # non-vacuity: 25 boot files in swipl, threads.pl left out
+    @test length(o3) == 25 && length(k3) > 20             # non-vacuity: 25 boot files in swipl
     @test all(r -> r[3] == 1 && r[6] == "true", o3)       # from source: loaded once, from_state (pl-srcfile.c:310)
     # THE GUARD: order, type, load_count, clauses, reloading, from_state, modules (verified on the kernel at the LB4 b2 gate, 2026-11-04).
     n = max(length(k3), length(o3))
     get3(v, i) = i <= length(v) ? v[i] : nothing
     d3 = [(i, get3(k3, i), get3(o3, i)) for i in 1:n if get3(k3, i) != get3(o3, i)]
     d3 == _BI_KERNEL_T3_DIFFER || println(stderr, "  PIN (T3): ", repr(d3))   # printed whole, to paste
-    @test !isempty(_BI_KERNEL_T3_DIFFER) && d3 == _BI_KERNEL_T3_DIFFER
-    # the files, in order: the same 24 on both sides (threads.pl left out of the oracle by the config rows)
+    @test d3 == _BI_KERNEL_T3_DIFFER
+    # the files, in order: the same 25 on both sides
     @test [r[1] for r in k3] == [r[1] for r in o3]
 end
 

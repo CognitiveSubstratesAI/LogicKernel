@@ -272,7 +272,10 @@ function pl_stream_hash2_va(
 
     f = s.filter
     ctx = s.functions == Sfilterfunctions && f !== nothing ? f[] : nothing
-    if !(ctx isa hash_context)                              # s->functions != &hash_functions
+    if !(
+        ctx isa hash_context{md5_state_t} || ctx isa hash_context{clib_sha1_ctx} ||
+        ctx isa hash_context{sha2_ctx}
+    )                                                       # s->functions != &hash_functions
         PL_release_stream(ld, s)
         PL_domain_error(ld, "hash_stream", stream)
         return FFALSE

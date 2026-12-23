@@ -136,7 +136,7 @@ end
     @test e.locks == 0 && e.references == 0
 end
 
-@testset "Slock and StryLock: S__lock without a mutex" begin
+@testset "Slock and StryLock: the lock count of S__lock" begin
     for lockf in (LK.Slock, LK.StryLock)
         s = LK.Snew(nothing, LK.SIO_NBUF | LK.SIO_OUTPUT, LK.Smemfunctions)
         @test lockf(s) == 0

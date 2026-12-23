@@ -613,7 +613,15 @@ end
     kl, _, ld = _pr_kernel(f, names)
     @test length(kl) == length(_PR_PINNED)
     @test LK.live_states(ld) == 0                  # no enumeration state of a cut `once/1` is left (pr60, pr109, pr110); UNVERIFIED on the kernel
-    for (k, p) in zip(kl, _PR_PINNED)
+    # Known difference, the hash table of t_pr128 only: hashIndex follows the sync target (af9e2e7e pl-index.c:188, commit bb4ccf71: the
+    # mask bits of a key are dropped first), so 32 buckets hold what swipl 10.1.20 spreads over 64; the size follows (test_index_preds_swipl.jl).
+    want = map(_PR_PINNED) do p
+        startswith(p, "t_pr128 ") || return p
+        q = replace(p, "],i64)" => "],i32)", "],i2576)" => "],i1552)")
+        @test q != p
+        return q
+    end
+    for (k, p) in zip(kl, want)
         k == p || println(stderr, "  ours  ", k, "\n  swipl ", p)
         @test k == p
     end

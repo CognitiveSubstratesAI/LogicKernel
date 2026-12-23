@@ -42,7 +42,7 @@ include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 
     @testset "I_NOP keeps its opcode and its table row" begin
         @test LK.I_NOP isa LK.code
-        @test LK.I_NOP == LK.code(0)
+        @test LK.I_NOP == LK.code(1)            # the second VMI() of pl-vmi.c, after D_BREAK
         ci = LK.codeTable(LK.I_NOP)
         @test ci.name === :I_NOP
         @test ci.arguments == 0

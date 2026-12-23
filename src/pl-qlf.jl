@@ -395,8 +395,11 @@ function boot_global_data(::Type{T})::PL_global_data{T} where {T}
     argv = [initpl]
     setupGNUEmacsInferiorMode(gd, ld)                             # pl-init.c:1603, before setupProlog: the `-b` session's
     empty_at = boot_stacks(ld)                                    # H11: as emptyStacks! left them
+    # the build's `-q` (src/CMakeLists.txt:359): `'$boot_message'/2` prints nothing while the files are compiled
+    setPrologFlag(gd, "verbose", FT_ATOM, "silent")
     boot_from_source!(gd, ld, argv) ||
         error("boot_global_data: the boot compilation of $initpl failed")
+    setPrologFlag(gd, "verbose", FT_ATOM, "normal")              # the run's `-q` sets it again (pl-init.c:2706)
     after = boot_stacks(ld)
     # H11: compileFile's leftovers per file, then the one entry the '$load_additional_boot_files' call keeps (measured)
     left = compileFile_leaves(empty_at, length(argv)) .+ (0, 1, 0, 0)

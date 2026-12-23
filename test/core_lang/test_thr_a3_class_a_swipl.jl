@@ -847,8 +847,8 @@ end
     # `alloc_thread` makes a bare local data: no standard streams, where a thread of swipl has them from `copy_local_data`
     # (`copyStandardStreams`, pl-file.c:371-392, without PL_THREAD_CUR_STREAMS: streams 0..SNO_USER_ERROR shared with the
     # creator, then Scurin = Suser_input and Scurout = Suser_output). `printMessagev` reads `Suser_error` of the engine it
-    # runs in (pl-error.c printMessagev), which `$debug_thread_class` does for each running thread of the class. The port of
-    # `copyStandardStreams` is the file step's (src/pl-thread.jl, `copy_local_data!`): the row does what it would.
+    # runs in (pl-error.c printMessagev), which `$debug_thread_class` does for each running thread of the class. The row
+    # does what `copy_local_data!` (src/pl-thread.jl) does.
     for s in (LK.SNO_USER_INPUT, LK.SNO_USER_OUTPUT, LK.SNO_USER_ERROR)
         i2.thread_data.IO_streams[s + 1] = ld.IO_streams[s + 1]
     end

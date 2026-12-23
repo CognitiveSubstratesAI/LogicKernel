@@ -108,7 +108,7 @@ MUTANTS = [
     dict(id="A20-M39 deleteSimpleMutex: the chain is left alone (KILL r04)", file=TH, targets=TARGETS,
          old="                deleteat!(chain, i)                 # m->next->prev", new="                nothing                             # m->next->prev"),
     dict(id="A20-M40 freeSimpleMutex: the mutex is not taken off the chain (KILL r04)", file=TH, targets=TARGETS,
-         old="    deleteSimpleMutex(gd, m)\n    return nothing\nend\n\n# PORT: pl-mutex.h recursiveMutex", new="    nothing\n    return nothing\nend\n\n# PORT: pl-mutex.h recursiveMutex"),
+         old="    deleteSimpleMutex(gd, m)\n    return nothing\nend\n\n# DIVERGES: Linux's values", new="    nothing\n    return nothing\nend\n\n# DIVERGES: Linux's values"),
     dict(id="A20-M41 deleteSimpleMutex: the comparison is `==` (EQUIVALENT)", file=TH, targets=TARGETS,
          old="            if chain[i] === m\n", new="            if chain[i] == m\n",
          equivalent="`counting_mutex` defines no `==` (src/pl-incl.jl:3866-3882 has the constructor and `deepcopy_internal` only), so `==` on two of them is the default `===` (pl-thread.jl, deleteSimpleMutex)"),

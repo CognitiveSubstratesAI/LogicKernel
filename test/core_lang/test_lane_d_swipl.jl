@@ -1690,7 +1690,7 @@ end
 
 # open/4's lock(Lock) option: pl-file.c:4290-4310 (the `l`/`L` + `r`/`w` letters of `how`), pl-stream.c Sopen_file's fcntl(F_SETLK[W]). The kernel
 # has no fcntl locks (Sopen_file answers EINVAL for `l`/`L`), the option is a named refusal after its domain check (rows d342, d343).
-# Slock/Sunlock/StryLock/Sshare (pl-stream.c:345-395, thread mutex and the `locks` count) have no twin: one thread, DIVERGES comments say so.
+# Slock/Sunlock/StryLock/Sshare (pl-stream.c:345-418, the stream's mutex and the `locks` count): test_s13smux_swipl.jl.
 @testset "named refusals: open/4's lock(Lock) option (pl-file.c:4290-4310)" begin
     @test _ld_refuses("open('/dev/null', read, _, [lock(read)])")
     @test _ld_refuses("open('/dev/null', read, _, [lock(shared)])")

@@ -176,7 +176,9 @@ end
     r = LK.PL_get_compound_name_arity(ld, l)
     @test r !== nothing && r[2] == 2
     # the name and the arity are PL_get_name_arity's
-    @test LK.PL_get_compound_name_arity(ld, t) == LK.PL_get_name_arity(ld, t)
+    a = LK.PL_get_compound_name_arity(ld, t)                  # no `==` on terms: the second term type refuses it
+    b = LK.PL_get_name_arity(ld, t)
+    @test (String(lk_name(a[1])), a[2]) == (String(lk_name(b[1])), b[2])
     # a zero-arity compound's functor is an atom (put as the name): no compound
     z = _f9_compound(ld, "f9z", 0)
     @test LK.PL_get_compound_name_arity_sz(ld, z) === nothing

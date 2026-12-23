@@ -2,6 +2,15 @@
 % swipl: run(File) writes the log to File. The log: row(Id), then one line per result of engine_next/2 or engine_post/3:
 % the(Term), no, or raised(Ball) with the context of error/2 left out and the handle of a gone engine left out.
 
+% library(lists)'s two, defined here: the kernel's database of this test has no library to autoload from.
+member(X, [Y|Ys]) :- member_(Ys, X, Y).
+
+member_(_, X, X).
+member_([Y|Ys], X, _) :- member_(Ys, X, Y).
+
+numlist(H, H, [H]) :- !.
+numlist(L, H, [L|T]) :- L < H, L1 is L+1, numlist(L1, H, T).
+
 n(E, R) :-
     (   catch(engine_next(E, X), B, true)
     ->  answer(B, X, R)

@@ -43,6 +43,17 @@ c(11, R) :- run(log(goal), [at_exit((log(a), log(b)))], R).
 c(12, R) :- run(log(goal), [at_exit(throw(oops))], R).
 c(13, R) :- prolog_listen(thread_start, sf), run(log(goal), [], R), prolog_unlisten(thread_start, sf).
 c(14, R) :- prolog_listen(thread_start, st), run(log(goal), [], R), prolog_unlisten(thread_start, st).
+% the standard streams of a new thread and a new engine (pl-file.c copyStandardStreams)
+user_std(A, S) :- stream_property(S, alias(A)), !.
+same(A, B, R) :- ( A == B -> R = same ; R = other ).
+c(15, R) :- with_output_to(atom(R), (thread_create(write(x), Id), thread_join(Id))).
+c(16, R) :- user_std(user_error, U), engine_create(S, user_std(user_error, S), E), engine_next(E, S),
+    engine_destroy(E), same(S, U, R).
+c(17, R1-R2) :- user_std(user_output, U), with_output_to(atom(_), (current_output(M),
+    engine_create(O, current_output(O), E), engine_next(E, O), engine_destroy(E))), same(O, U, R1), same(O, M, R2).
+c(18, R) :- user_std(user_error, U), thread_self(Me),
+    thread_create((user_std(user_error, S), thread_send_message(Me, s(S))), Id), thread_join(Id),
+    thread_get_message(s(S1)), same(S1, U, R).
 want(1, r(true, [goal, at_exit])).
 want(2, r(true, [start(self), goal, at_exit, exit(self)])).
 want(3, r(true, [goal, this, at_exit])).
@@ -57,11 +68,15 @@ want(11, r(true, [goal, a, b])).
 want(12, r(true, [goal])).
 want(13, r(true, [goal])).
 want(14, r(false, [])).
+want(15, x).
+want(16, same).
+want(17, same-other).
+want(18, same).
 chk(N, Out) :- ( catch(c(N, R), error(E, _), R = raised(E)) -> true ; R = false ),
     want(N, W), ( R == W -> Out = ok ; Out = got(R) ).
 """
 
-const _TX_N = 14
+const _TX_N = 18
 
 function _tx_file(extra::String)::String
     f = joinpath(mktempdir(), "s13thx.pl")

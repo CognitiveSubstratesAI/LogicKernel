@@ -280,7 +280,7 @@ function pl_open_prolog_stream4_va(
     s.newline = SIO_NL_POSIX
 
     PL_unify_stream(ld, stream, s) && return FTRUE
-    Sclose(s)
+    Sclose(s) < 0 && reportStreamError(ld, s)        # S__close: reportStreamError(s); raises the recorded exception
     PL_uninstantiation_error(ld, stream)
     return FFALSE
 end

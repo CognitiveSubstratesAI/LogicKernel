@@ -138,4 +138,5 @@ function bf_not_implemented(io::IO, msg::String)::Nothing
     print(io, "LibBF: Not implemented: ", msg, "\n")
     return nothing
 end
-bf_not_implemented(msg::String)::Nothing = bf_not_implemented(stderr, msg)
+bf_not_implemented(msg::String)::Nothing =
+    bf_not_implemented(_std_io(Base.stderr, 2), msg)

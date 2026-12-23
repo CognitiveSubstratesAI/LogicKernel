@@ -751,11 +751,11 @@ const _ZIP_WRITER_STREAM = zip64_internal{IOSTREAM, <:ZStreamSource}
 const _ZIP_WRITER_MEM = zip64_internal{ZMemStream, ZMemSource}
 
 "Call `f(w, args...)` (`args` a tuple) with `w` the writer of the zipper `z`, one concrete member type per call (`nothing` when `z` has no writer); the result of `f`."
-_zip_on_writer(f::F, z::zipper, args::A) where {F, A <: Tuple} =
+@inline _zip_on_writer(f::F, z::zipper, args::A) where {F, A <: Tuple} =
     _zip_on_member(f, z.writer, args)
 
 "`_zip_on_writer` for a writer `w` already read from its zipper (`close_zipper` clears the field first)."
-function _zip_on_member(f::F, w, args::A) where {F, A <: Tuple}
+@inline function _zip_on_member(f::F, w, args::A) where {F, A <: Tuple}
     if w isa _ZIP_WRITER_FILE
         return f(w, args...)
     elseif w isa _ZIP_WRITER_STREAM

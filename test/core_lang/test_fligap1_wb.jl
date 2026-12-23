@@ -301,8 +301,14 @@ _f2_hook_run(s::LK.IOSTREAM)::Cint = (_F2_HOOK_BODY[](s); Cint(1))
 _f2_hook_seen(s::LK.IOSTREAM)::Cint = (push!(_F2_HOOK_SEEN, s); Cint(0))
 _f2_run_ptr() = @cfunction(_f2_hook_run, Cint, (Ref{LK.IOSTREAM},))
 _f2_seen_ptr() = @cfunction(_f2_hook_seen, Cint, (Ref{LK.IOSTREAM},))
+# the pointer `_f2_install` installed: two `@cfunction` calls of one function need not give one address
+const _F2_RUN_PTR = Ref{Ptr{Cvoid}}(C_NULL)
 "Install the C hook that runs `body` on the stream."
-_f2_install(gd, body) = (_F2_HOOK_BODY[]=body; LK.PL_dispatch_hook(gd, _f2_run_ptr()))
+function _f2_install(gd, body)
+    _F2_HOOK_BODY[] = body
+    _F2_RUN_PTR[] = _f2_run_ptr()
+    return LK.PL_dispatch_hook(gd, _F2_RUN_PTR[])
+end
 
 @testset "PL_dispatch_hook, PL_dispatch with a hook (pl-fli.c:5665, :5739)" begin
     gd, ld = _f2_engine()
@@ -327,7 +333,7 @@ _f2_install(gd, body) = (_F2_HOOK_BODY[]=body; LK.PL_dispatch_hook(gd, _f2_run_p
     _f2_install(gd, s -> LK.PL_raise_exception(ld, _f2_atom(ld, "f2_boom")))
     @test !LK.PL_dispatch(gd, ld, in, LK.PL_DISPATCH_NOWAIT)
     LK.PL_clear_exception(ld)
-    @test LK.PL_dispatch_hook(gd, C_NULL) == _f2_run_ptr()
+    @test LK.PL_dispatch_hook(gd, C_NULL) == _F2_RUN_PTR[]
 end
 
 @testset "input_on_stream, PL_dispatch(PL_DISPATCH_WAIT) (pl-fli.c:5687, :5739)" begin

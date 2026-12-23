@@ -140,7 +140,7 @@ end
     values() =
         Union{Nothing, Bool, Int, Float64, Vector{UInt8}, _OD}[nothing for _ in _OD_SPECS]
     ctx(vs, flags) =
-        LK.DictOptCtx{_OD, typeof(_OD_SPECS)}(ld, _OD_SPECS, vs, "x_option", flags)
+        LK.DictOptCtx{_OD}(ld, collect(_OD_SPECS), vs, "x_option", flags)
     # a known key: stored in the slot of its specification, 0 to go on
     vs = values()
     k = LK.PL_new_term_ref(ld)
@@ -175,11 +175,11 @@ end
     # dict_options: true on a good dict (the Bool of `_PL_for_dict(...) == 0`), false on a bad one
     vs = values()
     d = _od_dict(ld, [("s", 8)])
-    @test LK.dict_options(ld, d, LK.OPT_UNKNOWN_IGNORE, "x_option", _OD_SPECS, vs)
+    @test LK.dict_options(ld, d, LK.OPT_UNKNOWN_IGNORE, "x_option", collect(_OD_SPECS), vs)
     @test vs[1] === 8
     vs = values()
     d = _od_dict(ld, [("s", "oops")])
-    @test !LK.dict_options(ld, d, LK.OPT_UNKNOWN_IGNORE, "x_option", _OD_SPECS, vs)
+    @test !LK.dict_options(ld, d, LK.OPT_UNKNOWN_IGNORE, "x_option", collect(_OD_SPECS), vs)
     @test vs[1] === nothing
     @test _od_formal(ld) !== nothing
 end

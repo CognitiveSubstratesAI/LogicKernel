@@ -206,7 +206,8 @@ end
 # PORT: pl-stream.c SinitStreams as _std_stream
 # DIVERGES: one stream at a time and per local data (`initIO`), not the loop over the process's `S__iob` once (`S__initialised`):
 # `SIO_ISATTY` stays only on a terminal (upstream also swaps `Sttyfunctions` for `Sfilefunctions`: one function set here); the
-# encoding is `Snew`'s (`initEncoding` of the engine `ld` at each call, not once); no mutex.
+# encoding is `Snew`'s (`initEncoding` of the engine `ld` at each call, not once);
+# the mutex is `Snew`'s (`SIO_STDIO` has no `SIO_NOMUTEX`).
 # A standard stream over `io` with `flags` (pl-stream.c `S__iob0`): `SIO_ISATTY` only on a terminal.
 function _std_stream(
     ld::PL_local_data, io::Union{IOStream, IOBuffer, Base.TTY, Base.PipeEndpoint},
@@ -277,6 +278,7 @@ function initIO(ld::PL_local_data)::Nothing
     ld.IO_streams[SNO_CURRENT_INPUT + 1] = sin      # Scurin       = Sinput
     ld.IO_streams[SNO_CURRENT_OUTPUT + 1] = sout    # Scurout      = Soutput
     ld.IO_streams[SNO_PROTOCOL + 1] = nothing       # Sprotocol    = NULL
+    referenceStandardStreams(ld)
     getStreamContext(ld, sin)                       # add for enumeration
     getStreamContext(ld, sout)
     getStreamContext(ld, serr)
@@ -312,10 +314,10 @@ function set_standard_stream!(
     s.position = s.posbuf
     old = ld.IO_streams[which + 1]
     old === nothing || (old.flags & SIO_OUTPUT) == 0 || Sflush(old)
-    ld.IO_streams[which + 1] = s
+    setStandardStream(ld, which, s)
     cur = which == SNO_USER_INPUT ? SNO_CURRENT_INPUT : SNO_CURRENT_OUTPUT
     if which != SNO_USER_ERROR && ld.IO_streams[cur + 1] === old
-        ld.IO_streams[cur + 1] = s
+        setStandardStream(ld, cur, s)
     end
     return s
 end
@@ -771,15 +773,15 @@ function reportStreamError(ld::PL_local_data{T}, s::IOSTREAM)::Bool where {T}
 end
 
 # PORT: pl-file.c releaseStream
-# DIVERGES: no locks: `Sunlock` is the release-time step only (the write-out of an unbuffered output stream).
+# DIVERGES: `getStream` takes no lock, so no `Sunlock`: the release-time step only (`S__writeout`).
 "Release `s`: false if that failed, as `Sunlock` (pl-file.c)."
 function releaseStream(s::IOSTREAM)::Bool
-    s.magic == SIO_MAGIC && return Sunlock(s) == 0
+    s.magic == SIO_MAGIC && return S__writeout(s) == 0
     return true
 end
 
 # PORT: pl-file.c tryGetStream
-# DIVERGES: no lock: `StryLock(s) == 0` always holds, so the second `SIO_CMAGIC` test (a close by another thread
+# DIVERGES: no lock, as `getStream` (`releaseStream` releases none), so the second `SIO_CMAGIC` test (a close by another thread
 # between the magic test and the lock) cannot be true and is left out; `s` may be `nothing` (upstream: NULL).
 "The stream `s` if it is open, else `nothing`; upstream locks it without waiting (pl-file.c)."
 function tryGetStream(s::Union{Nothing, IOSTREAM})::Union{Nothing, IOSTREAM}
@@ -1267,7 +1269,7 @@ function restoreStandardStream(ld::PL_local_data, i::Int)::Union{Nothing, IOSTRE
         nothing
     end
     s !== nothing && (s.position = s.posbuf)
-    ld.IO_streams[i + 1] = s
+    setStandardStream(ld, i, s)
     return s
 end
 
@@ -1278,14 +1280,14 @@ const SNO_MAX = 5
 # PORT: pl-file.c shareStandardStream
 # DIVERGES: upstream's fall-back for a stream that cannot be shared is the process's `Sinput`, `Soutput` or `Serror`; the
 # kernel has no process-wide standard streams (each local data opens its own, `initIO`), so `ldold` supplies them: its
-# `user_input`, `user_output` and `user_error`. `s->mutex` is absent from `IOSTREAM` here (MULTI_THREADED=OFF, TH1a), so `!s->mutex`
-# always holds and `Sshare(s) == 0` is the answer of upstream's owner branch. Under a second thread: the owner's streams are shared
-# as they are, a foreign caller gets the user streams of `ldold`, as upstream's process streams; under GC: nothing is allocated.
+# `user_input`, `user_output` and `user_error`. `s->mutex` is absent from `IOSTREAM` here: `!s->mutex` is
+# `SIO_NOMUTEX`, the flag `Snew` makes no mutex for and `Sshare` clears. A foreign caller gets the user streams of `ldold` for a
+# stream without one, as upstream's process streams; under GC: nothing is allocated.
 "The stream a new thread gets for standard stream number `i` of `ldold`, whose stream is `s`; `owner`: the caller is the thread of `ldold` (pl-file.c)."
 function shareStandardStream(
     ldold::PL_local_data, s::Union{Nothing, IOSTREAM}, i::Int, owner::Bool
 )::Union{Nothing, IOSTREAM}
-    if s !== nothing && !(owner && Sshare(s) == 0)      # && !s->mutex: no mutex field
+    if s !== nothing && s.mutex === nothing && !(owner && Sshare(s) == 0)  # s && !s->mutex && ...
         if i == SNO_USER_INPUT || i == SNO_CURRENT_INPUT
             return Suser_input(ldold)                   # Sinput
         elseif i == SNO_USER_OUTPUT || i == SNO_CURRENT_OUTPUT
@@ -1351,11 +1353,11 @@ function freeStream(ld::PL_local_data, s::IOSTREAM)::Nothing
     for i in 0:SNO_PROTOCOL                         # if we are a standard stream
         if ld.IO_streams[i + 1] === s               # reassociate with standard I/O
             if i == SNO_CURRENT_INPUT
-                ld.IO_streams[i + 1] = Suser_input(ld)
+                setStandardStream(ld, i, Suser_input(ld))
             elseif i == SNO_CURRENT_OUTPUT
-                ld.IO_streams[i + 1] = Suser_output(ld)
+                setStandardStream(ld, i, Suser_output(ld))
             elseif i == SNO_PROTOCOL
-                ld.IO_streams[i + 1] = nothing
+                setStandardStream(ld, i, nothing)
             else
                 restoreStandardStream(ld, i)
             end

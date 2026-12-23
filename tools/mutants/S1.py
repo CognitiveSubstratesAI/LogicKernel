@@ -37,7 +37,7 @@ MUTANTS = [
          old='''    delete!(gd.stream_filenames, s)                 # ctx->filename''',
          new='''    nothing                                         # ctx->filename'''),
     dict(id="S1-4 a closed current output is not put back", file=F, targets=T,
-         old='''                ld.IO_streams[i + 1] = Suser_output(ld)
+         old='''                setStandardStream(ld, i, Suser_output(ld))
 ''',
          new='''                nothing
 '''),
@@ -233,8 +233,8 @@ MUTANTS = [
          old='''            open(path; write=true, create=true, append=true)''',
          new='''            open(path; write=true, create=true)'''),
     dict(id="S1-47 a held reference does not erase a closed stream", file=S, targets=T,
-         old='''    s.references == 0 || (s.erased = true)      # else unallocStream(): Julia's GC frees it''',
-         new='''    nothing                                     # else unallocStream(): Julia's GC frees it''',
+         old='''        s.erased = true\n    end\n''',
+         new='''        nothing\n    end\n''',
          equivalent="`erased` is read only by get_stream_handle, whose stream comes from the table, and freeStream has cleared "
                     "the table entry of a closed stream (src/os/pl-file.jl:692; read at :310): its blob names no stream either way"),
     dict(id="S1-48 aliasStream takes no reference", file=F, targets=T,

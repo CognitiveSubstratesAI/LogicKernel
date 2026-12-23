@@ -2,7 +2,7 @@
 # tools/mutants/SETUP1.py — the mutation battery of SETUP1, run ONCE, in CI (.github/workflows/mutation.yml). Format: tools/mutate_drive.py's (as INIT3.py).
 # NOTHING here has run on the kernel: each KILL names the testset of test/core_lang/test_setup1_swipl.jl EXPECTED to kill the mutant (state: evidence/SETUP1/handoff.md).
 # Every `old` was checked (python3 -I text count, mutchk.py) to occur EXACTLY once in its source file, ids unique, new != old, the TARGETS files present with @test.
-# TARGETS (audit D-0238): the three functions are new and have no caller in src/ or test/ but test_setup1_swipl.jl (grep of src/, test/, tools/ for
+# TARGETS (audit D-0238): since S13FR3 `freePrologThread!` calls freePrologLocalData! (tools/mutants/S13FR3.py has its mutants); otherwise no caller but test_setup1_swipl.jl (grep of src/, test/, tools/ for
 # initPrologLocalData!, alert_handler, freePrologLocalData!: the definitions, the manifest rows and this test).
 # None of these can stall: no loop is made unbounded, no wait is added.
 # EQUIVALENT / UNOBSERVABLE (not listed, with the code reason):

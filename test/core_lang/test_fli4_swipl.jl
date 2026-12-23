@@ -346,6 +346,9 @@ end
     h = _f4_list1(ld, t)                                     # the handles the rows need, made before the frame
     b = ld.lTop
     fr = _f4_frame(gd, ld, "f4_fa", 2, b)
+    # a frame without parent is a query's top frame (pl-inline.h `parentFrame`): the walk of `in_foreign_argv` ends there
+    q = LK.pushQuery!(ld, b - LK.QF_TOP_FRAME)
+    ld.queries[q].saved_environment = 0
     ld.environment_frame = fr
     a0 = LK.argFrameP(b, 0)
     @test a0 > ld.lTop
@@ -369,5 +372,6 @@ end
     @test _f4_err(() -> LK.PL_get_list_api(ld, h, t, a0)) ==
         _f4_noframe(a0)
     ld.environment_frame = 0
+    ld.nqueries -= 1                                        # the query of the fixture
     ld.nframes = 0
 end

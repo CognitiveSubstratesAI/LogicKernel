@@ -384,17 +384,30 @@ end
     @test LK.makeMoreStackSpace(ld, LK.GLOBAL_OVERFLOW, LK.ALLOW_GC)
     @test Int(ld.gc.stats.totals.collections) == c0 + 1
     @test ld.exception_term == 0 && ld.outofstack === nothing
-    # ALLOW_SHIFT only, GLOBAL_OVERFLOW: no collection, nothing grows (the global stack's limit), the overflow is raised
+    # ALLOW_SHIFT only, GLOBAL_OVERFLOW: no collection, the global stack grows (growStacks(0, 1, 0): nextStackSize is always above the
+    # present size), true
     gd = LK.PL_global_data{_GP}()
     ld = LK.PL_local_data{_GP}(gd)
+    ld.statistics.inferences = ld.gc.inferences + 1
+    c0 = Int(ld.gc.stats.totals.collections)
+    before = LK._sizeStackP(ld, :global)
+    @test LK.makeMoreStackSpace(ld, LK.GLOBAL_OVERFLOW, LK.ALLOW_SHIFT)
+    @test LK._sizeStackP(ld, :global) > before
+    @test Int(ld.gc.stats.totals.collections) == c0
+    @test ld.exception_term == 0 && ld.outofstack === nothing
+    # the same with shifting blocked (LD->shift_status.blocked: grow_stacks answers false): the overflow is raised
+    gd = LK.PL_global_data{_GP}()
+    ld = LK.PL_local_data{_GP}(gd)
+    ld.shift_status.blocked = 1
     ld.statistics.inferences = ld.gc.inferences + 1
     c0 = Int(ld.gc.stats.totals.collections)
     @test !LK.makeMoreStackSpace(ld, LK.GLOBAL_OVERFLOW, LK.ALLOW_SHIFT)
     @test Int(ld.gc.stats.totals.collections) == c0
     @test ld.exception_term != 0 && ld.outofstack === :global && ld.exception_processing
-    # ALLOW_GC but no inference since the last collection: no collection; nothing grows: raised
+    # ALLOW_GC but no inference since the last collection: no collection; shifting blocked, nothing grows: raised
     gd = LK.PL_global_data{_GP}()
     ld = LK.PL_local_data{_GP}(gd)
+    ld.shift_status.blocked = 1
     ld.gc.inferences = ld.statistics.inferences
     c0 = Int(ld.gc.stats.totals.collections)
     @test !LK.makeMoreStackSpace(ld, LK.GLOBAL_OVERFLOW, LK.ALLOW_GC)
@@ -421,10 +434,10 @@ end
     @test ld.exception_term == 0
 end
 
-# G1C-K1: copy_term/2's retry. The garbage (4000 unbound cells nothing refers to) lies BELOW the term; the limit is set so that the copy
-# fits the stacks only once the garbage is collected: the first `do_copy_term_cells` pass runs out (rc < 0), the frame is discarded, and
+# G1C-K1: copy_term/2's retry. The garbage (4000 unbound cells nothing refers to) lies BELOW the term; the sizes are chosen so that the
+# copy fits the global stack's size only once the garbage is collected: the first `do_copy_term_cells` pass runs out (rc < 0), the frame is discarded, and
 # `makeMoreStackSpace(GLOBAL_OVERFLOW, ALLOW_SHIFT | ALLOW_GC)` collects (an inference since the last collection) and the copy runs again
-# (pl-copyterm.c:847). Without ALLOW_GC the overflow is raised and the copy fails.
+# (pl-copyterm.c:847). With no inference since the last collection nothing is collected: the stack grows, and the copy runs again.
 function _k1_build(m::Int, garbage::Int)
     gd = LK.PL_global_data{_GP}()
     ld = LK.PL_local_data{_GP}(gd)
@@ -447,18 +460,21 @@ function _k1_build(m::Int, garbage::Int)
     return ld, from, to
 end
 
-@testset "G1C-K1: copy_term_refs collects and retries when the copy overflows the limit with garbage below" begin
+@testset "G1C-K1: copy_term_refs collects and retries when the copy overflows the global stack with garbage below" begin
     opts = LK.cp_options(LK.COPY_SHARE | LK.COPY_ATTRS)
-    margin = 2000
-    ld1, from1, to1 = _k1_build(3000, 4000)                           # unlimited: the copy's cost
+    ld1, from1, to1 = _k1_build(1000, 4000)                           # the copy's cost, on a stack that grows:
+    ld1.statistics.inferences = ld1.gc.inferences                     # no inference since the last collection
     g0 = ld1.gTop
+    c1 = Int(ld1.gc.stats.totals.collections)
+    size1 = LK._sizeStackP(ld1, :global)
     @test LK.copy_term_refs(ld1, from1, to1, opts)
+    @test Int(ld1.gc.stats.totals.collections) == c1 && LK._sizeStackP(ld1, :global) > size1
     cost = ld1.gTop - g0
-    @test cost > 4 * margin                                           # the entry check (`+ 1`) is far from the limit
-    ld, from, to = _k1_build(3000, 4000)                              # the same state
-    ld.stacks_limit = LK._stacks_in_use(ld, 0) + cost - margin        # the copy overflows; with the garbage gone it fits
-    @test LK._stacks_in_use(ld, 1) <= ld.stacks_limit                 # the entry's ensureGlobalSpace passes: no collection there
-    @test LK._stacks_in_use(ld, cost) > ld.stacks_limit
+    @test cost > 3000                                                 # g/1000 and 1000 f/1
+    ld, from, to = _k1_build(1000, 4000)                              # the same state
+    @test ld.gTop + 1 <= LK._globalMax(ld)                            # the entry's ensureGlobalSpace passes: no collection there
+    @test ld.gTop + cost > LK._globalMax(ld)                          # the copy overflows
+    @test ld.gTop - 4000 + cost <= LK._globalMax(ld)                  # with the garbage gone it fits
     c0 = Int(ld.gc.stats.totals.collections)
     @test LK.copy_term_refs(ld, from, to, opts)                       # the retry's collection made room: true
     @test Int(ld.gc.stats.totals.collections) == c0 + 1               # makeMoreStackSpace's collection, once

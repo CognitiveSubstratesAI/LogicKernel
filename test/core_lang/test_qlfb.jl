@@ -1716,6 +1716,8 @@ end
 
 # QLFB6b — the instruction numbers of a state file: the pin's 233 VMI lines (src/pl-vmi.c at 18168e62, in file order, from 0) against the kernel's table.
 # The positions below were counted on `git show 18168e62:src/pl-vmi.c | grep '^VMI('`.
+_q6_op(name::Symbol) = UInt32(findfirst(==(name), LK._PIN_VMI_NAMES) - 1)       # the pin's number of an instruction, from 0
+
 @testset "the pin's instruction numbers (pl-vmi.c at 18168e62) map by name to the kernel's opcodes" begin
     N = LK._PIN_VMI_NAMES
     @test length(N) == 233 && length(unique(N)) == 233
@@ -1828,7 +1830,6 @@ end
 
 # QLFB6c, piece A — the operands of a clause's code (pl-qlf.c:1460-1693): each kind's builder and each refusal. The streams are built by hand
 # (the operand bytes of the kind, as the C text reads them); the expected code words are the kernel's compiler's (pl-comp.jl), a comment per row.
-_q6_op(name::Symbol) = UInt32(findfirst(==(name), LK._PIN_VMI_NAMES) - 1)       # the pin's number of an instruction, from 0
 _q6_mpz(n::Integer, bytes...) = vcat(_q5_i64(n), UInt8[bytes...])
 _q6_str(l, marker::Char, bytes::Vector{UInt8}) = vcat(_q5_i64(l), _qx_code(marker), bytes)
 
@@ -2138,7 +2139,7 @@ end
     foo = _q5_atom("qfoo")
     r, b, = _q6_run(:T_ATOM, _qx_atom("qfoo"); db=db)
     @test !r && b.codes == [LK.T_ATOM, LK.atom_operand(LK.code(1), LK._atom_word!(ld, foo))]
-    @test b.literals == [foo]
+    @test _q5_same(b.literals, [foo])                  # no `==` on terms: the second term type refuses it
     r, b, = _q6_run(:T_TRY_ATOM, vcat(_q5_u32(9), _qx_atom("qfoo")); db=db)
     @test b.codes ==
         [LK.T_TRY_ATOM, LK.code(9), LK.atom_operand(LK.code(1), LK._atom_word!(ld, foo))]
@@ -2326,15 +2327,23 @@ end
         LK.I_ENTER, LK.T_ATOM, LK.atom_operand(LK.code(1), LK._atom_word!(ld, foo)),
         LK.T_POP, LK.I_EXIT
     ]
-    # refusals and errors: a dict functor (unless skipped), the end of the file inside the record
+    # a dict in a clause (pl-qlf.c:1640-1697 and its `resortDictsInClause`): skipped, it asserts nothing; kept, the clause is there
     bytes = rec(
         "qlph",
         0,
-        cls(1, nul, nul, 0, 0, 0, ins(:H_FUNCTOR), _q5_dictfunc(3), ins(:I_EXITFACT))
+        cls(
+            1, nul, nul, 0, 0, 0,
+            ins(:H_FUNCTOR), _q5_dictfunc(3), ins(:H_VOID), ins(:H_SMALLINT), _q5_i64(1),
+            ins(:H_ATOM), _qx_atom("ka"), ins(:H_POP), ins(:I_EXITFACT)
+        )
     )
-    @test_throws LK.NotPortedError{_R} LK.loadPredicate(ld, _qx_state(bytes), false)
     @test LK.loadPredicate(ld, _qx_state(bytes), true)
     @test defof("qlph", 0).impl_clauses.first_clause === nothing
+    @test LK.loadPredicate(ld, _qx_state(bytes), false)
+    loaded = first_clause(defof("qlph", 0)).codes
+    @test length(loaded) == 9 && loaded[1] == LK.H_FUNCTOR && loaded[3] == LK.H_VOID &&
+        loaded[end] == LK.I_EXITFACT
+    # errors: the end of the file inside the record
     @test occursin(
         "QLF format error",
         _qx_msg(

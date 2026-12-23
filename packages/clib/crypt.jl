@@ -76,7 +76,7 @@ function pl_crypt2_va(
             return FFALSE
         end
         salt = e[1:min(2, length(e))]
-        s2 = lock(() -> system_crypt(ld, pw, salt), crypt_mutex)
+        s2 = @lock crypt_mutex system_crypt(ld, pw, salt)
         return s2 !== nothing && s2 == e ? FTRUE : FFALSE
     end
 
@@ -111,7 +111,7 @@ function pl_crypt2_va(
     end
     salt = crypt_cstring(salt)
 
-    s2 = lock(crypt_mutex) do
+    s2 = @lock crypt_mutex begin              # no closure: `salt` and `slen` are assigned more than once
         if slen > 2 && length(salt) >= 3 && view(salt, 1:3) == md5magic
             md5_crypt(pw, salt)
         else

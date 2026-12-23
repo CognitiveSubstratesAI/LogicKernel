@@ -26,9 +26,9 @@ def m(id, old, new, targets=T, file=ST):
 MUTANTS = [
     # ---- STRYLOCK ----
     m("STREAM1-L1 STRYLOCK refuses (KILL 'STRYLOCK': === true)",
-      "STRYLOCK(s::IOSTREAM)::Bool = true", "STRYLOCK(s::IOSTREAM)::Bool = false"),
+      "    return !(m !== nothing && recursiveMutexTryLock(m) == EBUSY)\n", "    return false\n"),
     m("STREAM1-L2 STRYLOCK looks at the stream (KILL 'STRYLOCK': a closed stream)",
-      "STRYLOCK(s::IOSTREAM)::Bool = true", "STRYLOCK(s::IOSTREAM)::Bool = s.magic == SIO_MAGIC"),
+      "    return !(m !== nothing && recursiveMutexTryLock(m) == EBUSY)\n", "    return s.magic == SIO_MAGIC\n"),
     # ---- unallocStream ----
     m("STREAM1-U1 unallocStream warns for a stream without context (KILL 'unallocStream': isempty(take!(io)))",
       "    s.context != 0 && print(err, ", "    s.context == 0 && print(err, "),

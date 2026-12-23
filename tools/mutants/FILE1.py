@@ -41,11 +41,11 @@ MUTANTS = [
       "    term_stream_handle(ld, t, SH_ALIAS | SH_NOPAIR)"),
     # shareStandardStream / copyStandardStreams
     m("FI5 shareStandardStream: the owner no longer keeps its stream (KILL: testset 'shareStandardStream')", F,
-      "    if s !== nothing && !(owner && Sshare(s) == 0)      # && !s->mutex: no mutex field",
-      "    if s !== nothing && (owner && Sshare(s) == 0)      # && !s->mutex: no mutex field"),
+      "    if s !== nothing && s.mutex === nothing && !(owner && Sshare(s) == 0)  # s && !s->mutex && ...",
+      "    if s !== nothing && s.mutex === nothing && (owner && Sshare(s) == 0)"),
     m("FI6 shareStandardStream: a foreign caller keeps the stream (KILL: testset 'shareStandardStream')", F,
-      "    if s !== nothing && !(owner && Sshare(s) == 0)      # && !s->mutex: no mutex field",
-      "    if s !== nothing && !(Sshare(s) == 0)      # && !s->mutex: no mutex field"),
+      "    if s !== nothing && s.mutex === nothing && !(owner && Sshare(s) == 0)  # s && !s->mutex && ...",
+      "    if s !== nothing && s.mutex === nothing && !(Sshare(s) == 0)"),
     m("FI7 shareStandardStream: user_input of the thread for user_output (KILL: testset 'shareStandardStream')", F,
       "            return Suser_output(ldold)                  # Soutput",
       "            return Suser_input(ldold)                   # Soutput"),
@@ -71,9 +71,9 @@ MUTANTS = [
       "        s !== nothing && Sacquire(s)\n        ldnew.IO_streams[i + 1] = s\n",
       "        ldnew.IO_streams[i + 1] = s\n"),
     # Sshare and Sgcclose
-    m("FI15 Sshare answers 1 (KILL: testset 'Sshare is 0 without a mutex')", S,
-      "Sshare(s::IOSTREAM)::Int = 0", "Sshare(s::IOSTREAM)::Int = 1"),
-    m("FI16 Sgcclose does not close (KILL: testset 'Sshare is 0 without a mutex, Sgcclose closes')", S,
+    m("FI15 Sshare answers 1 (KILL: testset 'Sshare is 0 and clears SIO_NOMUTEX')", S,
+      "    s.flags &= ~SIO_NOMUTEX\n    end\n    return 0\n", "    s.flags &= ~SIO_NOMUTEX\n    end\n    return 1\n"),
+    m("FI16 Sgcclose does not close (KILL: testset 'Sshare is 0 and clears SIO_NOMUTEX, Sgcclose closes')", S,
       "Sgcclose(s::IOSTREAM, flags::Int)::Int = S__close(s, SIO_CLOSE_GC | flags)", "Sgcclose(s::IOSTREAM, flags::Int)::Int = 0"),
     # gc_close_stream / release_stream_ref / _stream_ref_text
     m("FI17 gc_close_stream closes without the flag (KILL: testset '_stream_ref_text, release_stream_ref, gc_close_stream')", F,

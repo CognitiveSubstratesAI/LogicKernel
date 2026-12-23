@@ -273,7 +273,7 @@ end
     gd, ld = _gd_ld()
     # the mutexes a booted database already holds (counted, not assumed): every count below is relative to them
     base_alias = length(_all(ld, _MPROP, _vv(), _rf("alias", _vv())))
-    base_status = length(_all(ld, _MPROP, _vv(), _vv()))
+    base_status = length(_all(ld, _MPROP, _vv(), _rf("status", _vv())))
     for n in ("t13x", "t13y")
         @test _run(gd, ld, _rf("mutex_create", _rs(n)))
     end
@@ -290,7 +290,7 @@ end
     res = _all(ld, _MPROP, _vv(), _rf("status", _rf("locked", _vv(), _vv())))
     @test length(res) == 1 && lk_eq(res[1][1], _rs("t13y"))
     res = _all(ld, _MPROP, _vv(), _vv())
-    @test length(res) == 2 * base_status + 5          # t13x, t13y: two properties each; the anonymous one: one
+    @test length(res) == base_alias + base_status + 5          # t13x, t13y: two properties each; the anonymous one: one
     @test count(r -> lk_eq(r[1], _rs("t13x")), res) == 2 &&
         count(r -> lk_eq(r[1], anon), res) == 1
     @test _run(gd, ld, _rf("mutex_destroy", _rs("t13x")))

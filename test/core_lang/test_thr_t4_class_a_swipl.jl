@@ -73,7 +73,10 @@ end
 @testset "THR-T4 r01: a named queue (pl-thread.c:5566-5618)" begin
     gd, ld = _gd_ld()
     ts = gd.thread
-    @test ts.queue_table === nothing && isempty(ts.queue_refs)     # made at the first queue
+    # the boot files' load made and destroyed queues (boot/init.pl '$mt_start_load'/3): their numbers stay used, as upstream frees an
+    # anonymous queue with its blob only (release_message_queue, pl-thread.c:5747)
+    n0 = length(ts.queue_refs)
+    @test all(r -> r === nothing || r.destroyed, ts.queue_refs)
     t = _ref_atom(ld, :a)
     q = LK.unlocked_message_queue_create(ld, t, 0)
     @test q isa LK.message_queue{_P}
@@ -81,19 +84,21 @@ end
     @test q.initialized && !q.destroyed && !q.anonymous && q.type == LK.QTYPE_QUEUE
     @test q.max_size == 0 && q.drain_var === nothing
     @test LK.sym_key(q.id) == _key(:a)
-    @test length(ts.queue_refs) == 1 && ts.queue_refs[1] === q
-    @test LK.lookupHTable(ts.queue_table, _key(:a)) == 1             # the queue's number
+    @test length(ts.queue_refs) == n0 + 1 && ts.queue_refs[n0 + 1] === q
+    @test LK.lookupHTable(ts.queue_table, _key(:a)) == n0 + 1             # the queue's number
     @test LK.PL_exception(ld, 0) == 0
     # a bounded queue
     q2 = LK.unlocked_message_queue_create(ld, _ref_atom(ld, :b), 3)
     @test q2 !== q && q2.max_size == 3 && q2.drain_var isa Threads.Condition
-    @test LK.lookupHTable(ts.queue_table, _key(:b)) == 2 && ts.queue_refs[2] === q2
+    @test LK.lookupHTable(ts.queue_table, _key(:b)) == n0 + 2 &&
+        ts.queue_refs[n0 + 2] === q2
     @test LK.lookupHTable(ts.queue_table, _key(:nosuch)) == 0
 end
 
 @testset "THR-T4 r02: an anonymous queue and unify_queue (pl-thread.c:5551-5556, 5598-5612)" begin
     gd, ld = _gd_ld()
     ts = gd.thread
+    n0 = length(ts.queue_refs)
     t = _ref_var(ld)
     q = LK.unlocked_message_queue_create(ld, t, 0)
     @test q !== nothing && q.anonymous && q.type == LK.QTYPE_QUEUE
@@ -101,7 +106,7 @@ end
     a = LK.PL_get_atom(ld, t)                                        # the variable was unified with the id (unify_queue)
     @test a !== nothing && LK.sym_key(a) == LK.sym_key(q.id::_P)
     @test LK.queue_of_blob(gd, a) === q
-    @test LK.lookupHTable(ts.queue_table, LK.sym_key(a)) == 1
+    @test LK.lookupHTable(ts.queue_table, LK.sym_key(a)) == n0 + 1
     @test LK.unify_queue(ld, _ref_var(ld), q)
     @test !LK.unify_queue(ld, _ref_atom(ld, :other), q)              # the id is a blob, not that atom
     @test LK.unify_queue(ld, t, q)                                   # the same blob
@@ -266,6 +271,7 @@ end
 @testset "THR-T4 r08: the free_symbol hook (pl-thread.c:5558-5565, 5577-5578)" begin
     gd, ld = _gd_ld()
     ts = gd.thread
+    n0 = length(ts.queue_refs)
     q1 = LK.unlocked_message_queue_create(ld, _ref_atom(ld, :a), 0)
     q2 = LK.unlocked_message_queue_create(ld, _ref_var(ld), 2)
     @test q1.initialized && q2.initialized && q2.drain_var isa Threads.Condition
@@ -276,9 +282,9 @@ end
     @test q1.size == 1
     LK.destroyHTable(ts.queue_table)                                 # runs free_symbol on every entry
     @test !q1.initialized && !q2.initialized                         # free_queue_symbol: destroy_message_queue
-    @test ts.queue_refs[1] === nothing && ts.queue_refs[2] === nothing
+    @test ts.queue_refs[n0 + 1] === nothing && ts.queue_refs[n0 + 2] === nothing
     # a second database has a table of its own
     gd2, ld2 = _gd_ld()
-    @test gd2.thread.queue_table === nothing && isempty(gd2.thread.queue_refs)
+    @test gd2.thread.queue_refs !== ts.queue_refs
     @test LK.unlocked_message_queue_create(ld2, _ref_atom(ld2, :a), 0) !== nothing   # `a` is free there
 end

@@ -81,10 +81,12 @@ end
 # PORT: pl-option.c dictopt_ctx as DictOptCtx
 # DIVERGES: `values` is the vector `PL_scan_options` returns (one slot per specification, `nothing` for an option the dict does
 # not give) where upstream's `optvalue *values` holds the caller's pointers; the local data `ld` is a field (upstream's `DECL_LD`).
+# `specs` is a vector, upstream's `const PL_option_t *specs`, and not the caller's tuple: the message of an unknown option runs the engine,
+# which scans other option tables, so a type that held the table's length would nest in itself and inference would widen `T` with it.
 "The closure `dict_options` gives `dict_option` (pl-option.c `dictopt_ctx`): the specifications, the values, the option type's name, the flags."
-struct DictOptCtx{T, S}
+struct DictOptCtx{T}
     ld::PL_local_data{T}
-    specs::S
+    specs::Vector{PL_option_t}
     values::Vector{Union{Nothing, Bool, Int, Float64, Vector{UInt8}, T}}
     opttype::String
     flags::Int
@@ -96,8 +98,8 @@ end
 # through the pointer `values[n]`).
 "Store the option of one pair of an options dict: `0` to go on, `-1` with an error raised or after a failed message (pl-option.c)."
 function dict_option(
-    key::term_t, value::term_t, ctx::DictOptCtx{T, S}, last::Bool
-)::Int where {T, S}
+    key::term_t, value::term_t, ctx::DictOptCtx{T}, last::Bool
+)::Int where {T}
     ld = ctx.ld
     name = PL_get_atom_ex(ld, key)
     name === nothing && return -1
@@ -129,13 +131,14 @@ function dict_option(
 end
 
 # PORT: pl-option.c dict_options
-# DIVERGES: `values` is the vector `PL_scan_options` returns (see `DictOptCtx`), `specs` a tuple.
+# DIVERGES: `values` is the vector `PL_scan_options` returns (see `DictOptCtx`).
 "Process the options of the dict the term reference `dict` holds into `values`; false with an error raised (pl-option.c)."
 function dict_options(
-    ld::PL_local_data{T}, dict::term_t, flags::Int, opttype::String, specs::S,
+    ld::PL_local_data{T}, dict::term_t, flags::Int, opttype::String,
+    specs::Vector{PL_option_t},
     values::Vector{Union{Nothing, Bool, Int, Float64, Vector{UInt8}, T}}
-)::Bool where {T, S <: Tuple{Vararg{PL_option_t}}}
-    ctx = DictOptCtx{T, S}(ld, specs, values, opttype, flags)
+)::Bool where {T}
+    ctx = DictOptCtx{T}(ld, specs, values, opttype, flags)
 
     return pl_for_dict(ld, dict, dict_option, ctx, 0) == 0
 end
@@ -170,7 +173,8 @@ function PL_scan_options(
     length(specs) > MAXOPTIONS && error("PL_scan_options(): too many options")   # fatalError
 
     if PL_is_dict(ld, options)
-        return dict_options(ld, options, flags, opttype, specs, values) ? values : nothing
+        table = collect(PL_option_t, specs)
+        return dict_options(ld, options, flags, opttype, table, values) ? values : nothing
     end
 
     list = PL_copy_term_ref(ld, options)

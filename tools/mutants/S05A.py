@@ -14,11 +14,11 @@ def m(i, file, old, new, targets=T):
 
 MUTANTS = [
     m("S05A-lock-noop (KILL Slock and StryLock: the lock count and the temporary buffer)", S,
-      "Slock(s::IOSTREAM)::Int = S__lock(s)", "Slock(s::IOSTREAM)::Int = 0"),
+      "    SLOCK(s)\n    return S__lock(s)\n", "    SLOCK(s)\n    return 0\n"),
     m("S05A-trylock-noop (KILL Slock and StryLock: the lock count and the temporary buffer)", S,
-      "StryLock(s::IOSTREAM)::Int = S__lock(s)", "StryLock(s::IOSTREAM)::Int = 0"),
+      "    STRYLOCK(s) || return -1\n    return S__lock(s)\n", "    STRYLOCK(s) || return -1\n    return 0\n"),
     m("S05A-lock-erased-ok (KILL Slock and StryLock: an erased stream answers -1)", S,
-      "Slock(s::IOSTREAM)::Int = S__lock(s)", "Slock(s::IOSTREAM)::Int = (S__lock(s); 0)"),
+      "    SLOCK(s)\n    return S__lock(s)\n", "    SLOCK(s)\n    S__lock(s)\n    return 0\n"),
     m("S05A-trylock-erased-ok (KILL Slock and StryLock: an erased stream answers -1)", S,
-      "StryLock(s::IOSTREAM)::Int = S__lock(s)", "StryLock(s::IOSTREAM)::Int = (S__lock(s); 0)"),
+      "    STRYLOCK(s) || return -1\n    return S__lock(s)\n", "    STRYLOCK(s) || return -1\n    S__lock(s)\n    return 0\n"),
 ]

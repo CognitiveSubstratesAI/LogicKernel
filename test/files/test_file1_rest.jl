@@ -147,15 +147,20 @@ end
     end
 end
 
-# shareStandardStream (pl-file.c:351-368) and copyStandardStreams (pl-file.c:371-395), read off the C. The kernel has no stream mutex (Sshare is
-# 0 for every stream), so the OWNER branch shares a stream as it is and a FOREIGN caller (`owner` false) gets the process's Sinput, Soutput,
-# Serror, which the port reads off `ldold`'s user streams (the DIVERGES); no swipl differential: a C-internal function no goal calls.
+# shareStandardStream (pl-file.c:351-368) and copyStandardStreams (pl-file.c:371-395), read off the C. A stream made with
+# SIO_NOMUTEX (Sopenmem, with_output_to/2) has no mutex: the OWNER shares it (Sshare) and a FOREIGN caller (`owner` false) gets the process's
+# Sinput, Soutput, Serror for it; every other stream is shared by both. The port reads the process's streams off `ldold`'s user streams (the DIVERGES); no swipl differential: a C-internal function no goal calls.
 @testset "FILE1: shareStandardStream (pl-file.c:351): owner keeps the stream, a foreign caller gets the user streams" begin
     gd = LK.PL_global_data{_TL}()
     ld = LK.PL_local_data{_TL}(gd)
     dir = mktempdir()
     try
         f, _ = LK.Sopen_file(joinpath(dir, "x"), "w")
+        for i in (LK.SNO_USER_INPUT, LK.SNO_CURRENT_OUTPUT, LK.SNO_PROTOCOL)        # a file has a mutex: any caller shares it
+            @test LK.shareStandardStream(ld, f, i, false) === f
+        end
+        f.flags |= LK.SIO_NOMUTEX                        # as Sopenmem makes a stream
+        f.mutex = nothing
         for i in (
             LK.SNO_USER_INPUT,
             LK.SNO_USER_OUTPUT,
@@ -164,8 +169,13 @@ end
             LK.SNO_CURRENT_OUTPUT,
             LK.SNO_PROTOCOL
         )
+            f.flags |= LK.SIO_NOMUTEX
+            f.mutex = nothing
             @test LK.shareStandardStream(ld, f, i, true) === f
+            @test (f.flags & LK.SIO_NOMUTEX) == 0        # Sshare made it a shared stream
         end
+        f.flags |= LK.SIO_NOMUTEX
+        f.mutex = nothing
         @test LK.shareStandardStream(ld, f, LK.SNO_USER_INPUT, false) === LK.Suser_input(ld)
         @test LK.shareStandardStream(ld, f, LK.SNO_CURRENT_INPUT, false) ===
             LK.Suser_input(ld)
@@ -213,7 +223,8 @@ end
         @test ldcur.IO_streams[LK.SNO_PROTOCOL + 1] === f
         @test ldcur.IO_streams[LK.SNO_CURRENT_INPUT + 1] === sin
         @test f.references == rf + 2
-        # a caller that is not the owner of `ldold`: the file cannot be shared, the process's streams stand in (the protocol: NULL)
+        # a caller that is not the owner of `ldold`: a stream without a mutex cannot be shared, the process's streams stand in (the protocol: NULL)
+        f.flags |= LK.SIO_NOMUTEX
         ldnon = LK.PL_local_data{_TL}(gd)
         LK.copyStandardStreams(ldnew, ldnon, ld, Int(LK.PL_THREAD_CUR_STREAMS))
         @test ldnon.IO_streams[LK.SNO_CURRENT_OUTPUT + 1] === sout
@@ -227,11 +238,13 @@ end
     end
 end
 
-@testset "FILE1: Sshare is 0 without a mutex, Sgcclose closes (pl-stream.c)" begin
+@testset "FILE1: Sshare is 0 and clears SIO_NOMUTEX, Sgcclose closes (pl-stream.c)" begin
     dir = mktempdir()
     try
         f, _ = LK.Sopen_file(joinpath(dir, "x"), "w")
-        @test LK.Sshare(f) == 0
+        f.flags |= LK.SIO_NOMUTEX
+        f.mutex = nothing
+        @test LK.Sshare(f) == 0 && (f.flags & LK.SIO_NOMUTEX) == 0
         @test LK.Sgcclose(f, LK.SIO_CLOSE_TRYLOCK) == 0
         @test f.magic != LK.SIO_MAGIC
         @test LK.Sgcclose(f, LK.SIO_CLOSE_TRYLOCK) == -1     # already closed: S__close's first test

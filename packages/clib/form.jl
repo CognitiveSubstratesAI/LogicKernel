@@ -304,7 +304,7 @@ function get_raw_form_data(
                 continue
             end
             e = done == 0 ? 0 : Int(Libc.errno())
-            e == EINTR && continue
+            e == Libc.EINTR && continue
             if e == EAGAIN
                 pfd = Int32[0, 1]                               # struct pollfd { 0, POLLIN, 0 }
                 ccall((:poll, LIBC), Cint, (Ptr{Int32}, Culong, Cint), pfd, 1, -1)  # poll(&pfd, 1, -1)

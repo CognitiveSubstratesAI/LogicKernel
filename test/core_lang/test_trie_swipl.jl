@@ -1926,11 +1926,8 @@ function _tr_hook_rows(::Type{T}) where {T}
     LK.clearPrologFlagMask!(ld, LK.PLFLAG_REPORT_ERROR)
     @test LK.save_trie(gd, ld, w) === false && tr.magic == LK.TRIE_MAGIC
     # load_trie: the atom `<saved-trie-ref>`
-    @test String(
-        copy(
-            LK.atomValue(gd.atoms, LK.load_trie(ld, LK.Sopen_string(UInt8[], 0, "r"))).name
-        )
-    ) == "<saved-trie-ref>"
+    saved = LK.atomValue(gd.atoms, LK.load_trie(ld, LK.Sopen_string(UInt8[], 0, "r")))
+    @test String(saved.name[1:(saved.length)]) == "<saved-trie-ref>"   # the name is NUL-padded past its length
     # unify_node_id: the handle of node 5, once; another handle does not unify with it
     ref = LK.PL_new_term_ref(ld)
     @test LK.unify_node_id(ld, ref, tr, 5, nothing) === true

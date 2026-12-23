@@ -24,14 +24,14 @@ _sb_wide(codes...) = Vector{UInt8}(reinterpret(UInt8, UInt32[codes...]))
     @test LK.PL_put_blob(ld, t, bytes, 8, LK.ucs_atom) === true
     @test LK.PL_put_blob(ld, t + 1, bytes, 8, LK.ucs_atom) === false
     a = LK.PL_get_atom(ld, t)
-    @test a == _rs("\u03b1b")
+    @test lk_eq(a, _rs("\u03b1b"))
     @test !LK.is_blob(a) && !LK.is_reserved_symbol(a)
     @test LK._atom_word!(ld, a) == LK.lookupUCSAtom(ld.atoms, UInt32[0x3b1, 0x62])
-    @test LK.PL_new_blob(ld, bytes, 8, LK.ucs_atom) == a
+    @test lk_eq(LK.PL_new_blob(ld, bytes, 8, LK.ucs_atom), a)
     @test LK.PL_unify_blob(ld, t + 2, bytes, 8, LK.ucs_atom)
-    @test LK.PL_get_atom(ld, t + 2) == a
+    @test lk_eq(LK.PL_get_atom(ld, t + 2), a)
     # `len` cuts the payload
-    @test LK.PL_new_blob(ld, _sb_wide(0x3b1, 0x62, 0x63), 8, LK.ucs_atom) == a
+    @test lk_eq(LK.PL_new_blob(ld, _sb_wide(0x3b1, 0x62, 0x63), 8, LK.ucs_atom), a)
 end
 
 @testset "PL_new_blob of ucs_atom: a payload whose atom is not the text's is refused" begin
@@ -43,7 +43,7 @@ end
     @test_throws LK.NotPortedError new(_sb_wide(0x3b1, 0x62), 6)       # not whole wchar_t's
     @test_throws LK.NotPortedError new(_sb_wide(0xd800), 4)            # a surrogate
     @test_throws LK.NotPortedError new(_sb_wide(0x110000), 4)
-    @test new(_sb_wide(0x100), 4) == _rs("\u100")
+    @test lk_eq(new(_sb_wide(0x100), 4), _rs("\u100"))
     @test_throws LK.NotPortedError LK.PL_new_blob(
         ld, UInt8[0x61], 1, LK.PL_blob_t(LK.PL_BLOB_UNIQUE | LK.PL_BLOB_TEXT, "sb_text")
     )
@@ -53,15 +53,15 @@ end
     ld, t = _sb_engine(3)
     r = LK.PL_new_blob(ld, Vector{UInt8}("[]"), 2, LK.reserved_symbol)
     @test LK.is_reserved_symbol(r)
-    @test r == LK.mk_reserved_symbol(_R, Symbol("[]"))
-    @test r != _rs("[]")
+    @test lk_eq(r, LK.mk_reserved_symbol(_R, Symbol("[]")))
+    @test !lk_eq(r, _rs("[]"))
     name = Vector{UInt8}("sb_reserved_tail")
     @test LK.PL_put_blob(ld, t, name, 11, LK.reserved_symbol) === true
     @test LK.PL_put_blob(ld, t + 1, name, 11, LK.reserved_symbol) === false
     a = LK.PL_get_atom(ld, t)
     @test LK.is_reserved_symbol(a) && LK.sym_text(a) == "sb_reserved"
     @test LK.PL_unify_blob(ld, t + 2, name, 11, LK.reserved_symbol)
-    @test LK.PL_get_atom(ld, t + 2) == a
+    @test lk_eq(LK.PL_get_atom(ld, t + 2), a)
     @test LK._atom_word!(ld.atoms, ld.atom_symbols, a) ==
         LK.new_reserved_symbol(ld.atoms, 11, name)
     @test_throws LK.NotPortedError LK.PL_new_blob(ld, UInt8[0xe9], 1, LK.reserved_symbol)

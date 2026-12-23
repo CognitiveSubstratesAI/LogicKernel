@@ -775,20 +775,26 @@ end
 # (`debugging`, `tracing`, `skiplevel`, `showContext`, `leashing`, `visible`, `styleCheck`; `suspendTrace` and `retryFrame` are 0 in a new local data, as upstream sets them after the copy), the Prolog flags
 # `mask`, `occurs_check`, `access_level`, `unknown_option`, `arith.rat`, `gmp.max_integer_size` and `arith.f.flags`. The thread's own message queue is made last since THR-T8
 # (`init_message_queue(&ldnew->thread.messages, attr->max_queue_size)`). The locale is the database's (`gd.locale.current`), so there is none
-# to acquire. NOT COPIED, left to the file step: the standard streams (`copyStandardStreams` over `shareStandardStream` / `Sacquire`,
-# pl-file.c:371), the flag table (`copyHTableWP`), the tabling pool and restraint, `table_flags`,
+# to acquire. The standard streams are `copyStandardStreams`' (pl-file.c). `caller` is upstream's `LD`: the slot's local data, except in thread_create/3, which has its
+# engine as an argument (the main thread's need not be in the slot).
+# NOT COPIED: the flag table (`copyHTableWP`), the tabling pool and restraint, `table_flags`,
 # `prolog_flag.incomparable_error`, the string-buffer tripwire and the predicate references: none of
 # these has a member of the local data yet. The first lines (`if ( !LD ) TLD_set_LD(ldnew)`) write the slot as upstream.
 "Copy the settings a new thread inherits from `ldold` into `ldnew` (pl-thread.c)."
 function copy_local_data!(
-    ldnew::PL_local_data{T}, ldold::PL_local_data{T}, attr::PL_thread_attr
+    ldnew::PL_local_data{T}, ldold::PL_local_data{T}, attr::PL_thread_attr,
+    caller::Union{Nothing, PL_local_data{T}}=GET_LD(_query_gd(ldold))
 )::Nothing where {T}
     gd = _query_gd(ldold)
-    GET_LD(gd) === nothing && TLD_set_LD(ldnew)     # if ( !LD ) TLD_set_LD(ldnew);
+    if caller === nothing                           # if ( !LD ) TLD_set_LD(ldnew);
+        TLD_set_LD(ldnew)
+        caller = ldnew
+    end
     ldnew.prompt_current = ldold.prompt_current     # ldnew->prompt = ldold->prompt;
     ldnew.prompt_first = ldold.prompt_first
     ldnew.prompt_first_used = ldold.prompt_first_used
     ldnew.prompt_next = ldold.prompt_next
+    copyStandardStreams(caller, ldnew, ldold, attr.flags)   # copyStandardStreams(ldnew, ldold, attr->flags);
     ldnew.modules_source = ldold.modules_source     # ldnew->modules = ldold->modules;
     ldnew.modules_typein = ldold.modules_typein
     ldnew.encoding = ldold.encoding                 # ldnew->encoding = ldold->encoding;
@@ -828,8 +834,7 @@ end
 # no local data, and the database is `ldmain`'s. (2) `errno` is not set: the refusals (`EINVAL`, `EPERM`, `ENOMEM`) answer -1 only.
 # (3) `alloc_thread` cannot fail (the table grows). (4) `info->cancel`, `info->goal` and `info->module` have no field in `PL_thread_info`
 # yet; `attr.table_space` and `attr.max_queue_size` are not kept. (5) NOT CALLED, blocked on a `GD->procedures` slot for `$thread_init/0`
-# (a struct change) and the boot text: `PL_call_predicate(MODULE_system, PL_Q_NORMAL, PROCEDURE_dthread_init0, 0)`. (6) the new
-# local data has no standard streams until `copyStandardStreams` is ported (see `copy_local_data!`). (7) the exception the alias test raises
+# (a struct change) and the boot text: `PL_call_predicate(MODULE_system, PL_Q_NORMAL, PROCEDURE_dthread_init0, 0)`. (6) the exception the alias test raises
 # stays on the new local data, which is freed. The slot is written by `copy_local_data!` and `initialise_thread`, as upstream.
 """
     PL_thread_attach_engine(ldmain, attr=nothing) -> Int
@@ -4228,15 +4233,6 @@ function freeSimpleMutex(gd::PL_global_data, m::counting_mutex)::Nothing
     return nothing
 end
 
-# PORT: pl-mutex.h recursiveMutex
-# DIVERGES: the pthread mutex is a `ReentrantLock`, already recursive: the `RECURSIVE_MUTEXES` form of the struct (the lock alone, no
-# `owner` or `count`). The lock is not constant: `recursiveMutexInit` makes a new one.
-"A recursive mutex (pl-mutex.h `recursiveMutex`): the lock."
-mutable struct recursiveMutex
-    lock::ReentrantLock
-end
-recursiveMutex() = recursiveMutex(ReentrantLock())
-
 # DIVERGES: Linux's values (errno.h), as `EINVAL` of src/os/pl-stream.jl and `EPERM` of src/pl-error.jl; `PTHREAD_MUTEX_RECURSIVE` is
 # glibc's `PTHREAD_MUTEX_RECURSIVE_NP` (pthread.h).
 const EBUSY = 16
@@ -6493,7 +6489,7 @@ end
 # (pl-thread.c:723-868 at the pin)
 # DIVERGES: a function of the database `gd` and the thread's local data `ld`; `threads_ready` is the main thread's record being in
 # the table. An acknowledged cancel only frees the record: there is no `pthread_detach` and no `sem_post` (`exitPrologThreads!` polls).
-# `releaseReservedAtoms`, `freeStacks` and `freePrologLocalData` have nothing to release (the GC). The
+# `releaseReservedAtoms` and `freeStacks` have nothing to release (the GC). The
 # CPU time kept in the record is its OS thread's (`ThreadCPUTime` of a record); `GD->statistics.thread_cputime` and `child_cputime` are not kept. `acquire_ldata`
 # of the creator is the record holding local data, and `creator_seq_id` is not kept: a record's id is never reused. The hooks' warning
 # goes to `user_error` (no `Serror` stream). The user mutexes the thread holds stay locked by it, as at the pin (no
@@ -6546,6 +6542,7 @@ function freePrologThread!(
     end
 
     cleanupLocalDefinitions(gd, ld)                     # cleanupLocalDefinitions(ld) (THR-T14)
+    freePrologLocalData!(ld)                            # freePrologLocalData(ld)
     freeThreadSignals(ld)                               # freeThreadSignals(ld)
     info.statistics.cputime = info.is_engine ? 0.0 : ThreadCPUTime(gd, info, CPU_USER)
     info.statistics.inferences = UInt64(ld.statistics.inferences)
@@ -6756,7 +6753,7 @@ function pl_thread_create3_va(
     else
         MODULE_user(gd).index    # PL_context()
     end    # PL_context()
-    copy_local_data!(ldnew, ldold, attr)
+    copy_local_data!(ldnew, ldold, attr, ld)
     ldnew.thread_creator = ldold.thread_info            # creator (creator_seq_id: ids are not reused)
     ldnew.child_inferences = 0                          # ldnew->thread.child_inferences = 0 (pl-thread.c:2327)
     if at_exit !== nothing                              # register_event_hook(&ldnew->event.hook.onthreadexit, ...)

@@ -327,6 +327,7 @@ end
     ts = gd.thread
     i2 = LK.alloc_thread(gd)
     i3 = LK.alloc_thread(gd)
+    n0 = length(ts.queue_refs)                       # the queues of the boot files' load, destroyed
     q = LK.unlocked_message_queue_create(ld, _ref_atom(ld, :qa), 0)
     @test q isa LK.message_queue{_P} && ts.queue_table !== nothing
     @test !isempty(ts.thread_table) && length(ts.infos) == 3
@@ -336,7 +337,7 @@ end
     @test LK.cleanupThreads!(gd) === nothing
     # the queue table is gone and its queues are destroyed (the free_symbol hook ran)
     @test ts.queue_table === nothing
-    @test !q.initialized && ts.queue_refs[1] === nothing
+    @test !q.initialized && ts.queue_refs[n0 + 1] === nothing
     # the alias table is empty, and no thread record is left; slot 1 reads "not ready"
     @test isempty(ts.thread_table)
     @test length(ts.infos) == 1 && ts.infos[1] === nothing
@@ -352,6 +353,7 @@ end
     @test ts.thread_table[LK.sym_key(_sym(:main))] == 1
     # a database with no queue table: nothing to destroy
     gd2, _ = _gd_ld()
+    @test LK.cleanupThreads!(gd2) === nothing        # the table the boot files' load made
     @test gd2.thread.queue_table === nothing
     @test LK.cleanupThreads!(gd2) === nothing
     @test gd2.thread.queue_table === nothing && gd2.thread.infos[1] === nothing

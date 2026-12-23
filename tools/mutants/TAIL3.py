@@ -135,5 +135,5 @@ MUTANTS = [
     b("TAIL3-notimpl-drops-msg (KILL bf_not_implemented: the argument)",
       'print(io, "LibBF: Not implemented: ", msg, "\\n")', 'print(io, "LibBF: Not implemented: ", "\\n")'),
     b("TAIL3-notimpl-stdout (KILL bf_not_implemented: the one-argument method writes to stderr)",
-      "bf_not_implemented(stderr, msg)", "bf_not_implemented(stdout, msg)"),
+      "bf_not_implemented(_std_io(Base.stderr, 2), msg)", "bf_not_implemented(_std_io(Base.stdout, 1), msg)"),
 ]

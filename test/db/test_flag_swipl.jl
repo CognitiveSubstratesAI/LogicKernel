@@ -372,12 +372,13 @@ end
     st, _ = LK.load_file!(gd, ld, path)
     @test st === :ok
     n_of(line) = parse(Int, match(r"i(\d+)\)$", line).captures[1])
+    ok = "(" * _fg_enc(_fgs("ok")) * ")"                          # the answer R = ok, as `_fg_enc` writes atoms
     n0 = length(gd.flags_table)                                     # the flags the boot left (if any)
     @test n_of(_fg_query(gd, ld, "c_all")) == n0
-    @test endswith(_fg_query(gd, ld, "c_set"), "ok)")
+    @test endswith(_fg_query(gd, ld, "c_set"), ok)
     @test length(gd.flags_table) == n0 + 3
     @test n_of(_fg_query(gd, ld, "c_all")) == n0 + 3                # every redo reaches the next flag, once
-    @test endswith(_fg_query(gd, ld, "c_one"), "ok)")               # a cut after the first answer: FRG_CUTTED frees nothing
+    @test endswith(_fg_query(gd, ld, "c_one"), ok)               # a cut after the first answer: FRG_CUTTED frees nothing
     # freeFlagValue gives back nothing the kernel holds: the flag is as it was, atom flag included
     fa = first(
         f for f in values(gd.flags_table) if
@@ -393,7 +394,7 @@ end
     @test isempty(gd.flags_table)
     @test n_of(_fg_query(gd, ld, "c_all")) == 0
     @test _fg_query(gd, ld, "c_one") == "c_one"                     # no flag: current_flag/1 fails, no answer
-    @test endswith(_fg_query(gd, ld, "c_set"), "ok)")
+    @test endswith(_fg_query(gd, ld, "c_set"), ok)
     @test length(gd.flags_table) == 3
     @test LK.initFlags(gd) === nothing
     @test isempty(gd.flags_table)

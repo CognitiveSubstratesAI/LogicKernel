@@ -203,6 +203,36 @@ end
     end
 end
 
+@testset "THR-T3 r06b: an attached engine shares the standard streams (pl-file.c copyStandardStreams, unreferenceStandardStreams)" begin
+    _clean() do
+        gd, ld = _gd_ld()
+        sin, sout, serr = LK.Suser_input(ld), LK.Suser_output(ld), LK.Suser_error(ld)
+        refs() = (sin.references, sout.references, serr.references)
+        r0 = refs()
+        @test r0 == (2, 2, 1)                                       # initIO: referenceStandardStreams(LD)
+        f, _ = LK.Sopen_file(tempname(), "w")
+        ld.IO_streams[LK.SNO_CURRENT_OUTPUT + 1] = f
+        # no PL_THREAD_CUR_STREAMS: the current streams are the user streams, not the creator's current ones
+        @test LK.PL_thread_attach_engine(ld) == 2
+        n = LK.GLOBAL_LD()
+        @test LK.Suser_input(n) === sin && LK.Suser_output(n) === sout &&
+            LK.Suser_error(n) === serr
+        @test LK.Scurin(n) === sin && LK.Scurout(n) === sout
+        @test refs() == r0 .+ (2, 2, 1)
+        @test LK.PL_thread_destroy_engine()                         # freePrologLocalData: unreferenceStandardStreams
+        @test refs() == r0
+        # with it: the creator's current output
+        @test LK.PL_thread_attach_engine(
+            ld, LK.PL_thread_attr(flags=LK.PL_THREAD_CUR_STREAMS)
+        ) == 3
+        @test LK.Scurout(LK.GLOBAL_LD()) === f && f.references == 1
+        @test LK.PL_thread_destroy_engine()
+        @test refs() == r0 && f.references == 0
+        ld.IO_streams[LK.SNO_CURRENT_OUTPUT + 1] = sout
+        LK.Sclose(f)
+    end
+end
+
 @testset "THR-T3 r07: PL_set_engine (pl-thread.c:7074-7127)" begin
     _clean() do
         gd, ld = _gd_ld()

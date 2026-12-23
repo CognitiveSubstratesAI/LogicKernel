@@ -11075,14 +11075,17 @@ function reset_variant_tables(ld::PL_local_data{T}) where {T}
 end
 
 # PORT: pl-tabling.c clearThreadTablingData
-# DIVERGES: `exit` is kept for the callers (no thread exit in the kernel); `idg_release_registry(ld)` is TB6's.
-"Reset the components, the worklists and the tables of this thread (pl-tabling.c)."
+# DIVERGES: the local data is always an argument.
+"Reset the components, the worklists and the tables of this thread; on `exit` release its IDG registry too (pl-tabling.c)."
 function clearThreadTablingData(ld::PL_local_data{T}, exit::Bool)::Nothing where {T}
     c = ld.tabling.component
     reset_global_worklist(ld, c)
     reset_newly_created_worklists(ld, c, Int(WLFS_KEEP_COMPLETE))
     clear_variant_table(ld)
     free_tbl_free_objects(ld, exit)
+    if exit
+        idg_release_registry(ld)
+    end
 
     return nothing
 end

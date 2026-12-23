@@ -97,7 +97,10 @@ end
     LK.PL_abort_hook(ld, () -> nothing)
     LK.PL_abort_hook(ld, () -> nothing)
     @test length(ld.fli_unwind_hooks) == 2                      # non-vacuity
+    serr = LK.Suser_error(ld)
+    refs = serr.references
     @test LK.freePrologLocalData!(ld) === nothing
+    @test serr.references == refs - 1                           # unreferenceStandardStreams(ld)
     @test ld.coverage.active == 0                               # free_coverage_data(ld)
     @test ld.coverage.data === nothing
     @test isempty(ld.undo_scheduled)                            # free_undo_data(ld)

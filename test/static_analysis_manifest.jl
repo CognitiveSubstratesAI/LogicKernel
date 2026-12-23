@@ -999,6 +999,7 @@ function _manifest_index(T)
         (LK._PL_reset_engine, Tuple{LD}, false),
         (LK.initialise_thread, Tuple{LK.PL_thread_info{T}}, false),
         (LK.copy_local_data!, Tuple{LD, LD, LK.PL_thread_attr}, false),
+        (LK.copy_local_data!, Tuple{LD, LD, LK.PL_thread_attr, LD}, false),
         (LK.PL_thread_attach_engine, Tuple{LD, LK.PL_thread_attr}, false),
         (LK.PL_thread_attach_engine, Tuple{LD}, false),
         (LK.PL_thread_destroy_engine, Tuple{}, false),
@@ -2069,16 +2070,16 @@ function _manifest_index(T)
             false
         ),
         (LK.get_optval, Tuple{LD, LK.PL_option_t, Int64}, false),
-        # SMALL5 — option dicts (src/os/pl-option.jl): the callback `dict_option` and its closure `DictOptCtx`, over one specification table
+        # SMALL5 — option dicts (src/os/pl-option.jl): the callback `dict_option` and its closure `DictOptCtx`
         (
             LK.dict_option,
-            Tuple{Int, Int, LK.DictOptCtx{T, typeof(LK.write_term_options)}, Bool},
+            Tuple{Int, Int, LK.DictOptCtx{T}, Bool},
             false
         ),
         (
             LK.dict_options,
             Tuple{
-                LD, Int, Int, String, typeof(LK.write_term_options),
+                LD, Int, Int, String, Vector{LK.PL_option_t},
                 Vector{Union{Nothing, Bool, Int, Float64, Vector{UInt8}, T}}
             },
             false
@@ -2087,7 +2088,7 @@ function _manifest_index(T)
             LK.pl_for_dict,
             Tuple{
                 LD, Int, typeof(LK.dict_option),
-                LK.DictOptCtx{T, typeof(LK.write_term_options)}, Int
+                LK.DictOptCtx{T}, Int
             },
             false
         ),
@@ -10119,7 +10120,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.Sreference, Tuple{LK.IOSTREAM}, false),
     (LK.Sunreference, Tuple{LK.IOSTREAM}, false),
     (LK.Sacquire, Tuple{LK.IOSTREAM}, false), (LK.Srelease, Tuple{LK.IOSTREAM}, false),
-    (LK.Sshare, Tuple{LK.IOSTREAM}, true),
+    (LK.Sshare, Tuple{LK.IOSTREAM}, false),     # makes the stream's mutex
     (LK.Ssize, Tuple{LK.IOSTREAM}, false),
     # STREAMX: the filter streams (pl-stream.c Sset_filter, the open function set); the callbacks' defaults are exempt
     (LK.S__fileno, Tuple{LK.IOSTREAM}, false),
@@ -10135,7 +10136,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.S_control, Tuple{LK.IOSTREAM, Int64, Nothing}, false),
     (LK.S_control, Tuple{LK.IOSTREAM, Int64, Base.RefValue{Int64}}, false),
     # STREAM1 — pl-stream.c: STRYLOCK, unallocStream, Sclosehook, run_close_hooks, Scleanup
-    (LK.STRYLOCK, Tuple{LK.IOSTREAM}, true),
+    (LK.STRYLOCK, Tuple{LK.IOSTREAM}, false),
     (LK.Sclosehook, Tuple{typeof(_manifest_sink)}, false),
     (LK.Scleanup, Tuple{}, false),
     (LK.ScheckBOM, Tuple{LK.IOSTREAM}, false), (LK.SwriteBOM, Tuple{LK.IOSTREAM}, false),
@@ -10200,6 +10201,9 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.S__lock, Tuple{LK.IOSTREAM}, false),
     (LK.Slock, Tuple{LK.IOSTREAM}, false),
     (LK.StryLock, Tuple{LK.IOSTREAM}, false),
+    (LK.SLOCK, Tuple{LK.IOSTREAM}, false),
+    (LK.SUNLOCK, Tuple{LK.IOSTREAM}, false),
+    (LK.S__writeout, Tuple{LK.IOSTREAM}, false),
     (LK.Sseterr, Tuple{LK.IOSTREAM, UInt32, Nothing}, false),
     (LK.Sseterr, Tuple{LK.IOSTREAM, UInt32, String}, false),
     (LK.Sungetc, Tuple{Int64, LK.IOSTREAM}, false),
@@ -11610,7 +11614,7 @@ const JET_DISPATCH_FAMILY = [
     (LK.S_read_wrapped, Tuple{LK.IOSTREAM, Vector{UInt8}, Int, Int}, 1),
     (LK.S_close_wrapped, Tuple{LK.IOSTREAM}, 1),
     (LK.S_seek64, Tuple{LK.IOSTREAM, Int64, Int}, 1),
-    (LK.Swrite_stderr, Tuple{LK.IOSTREAM, Vector{UInt8}, Int, Int}, 0),
+    (LK.Swrite_stderr, Tuple{LK.IOSTREAM, Vector{UInt8}, Int, Int}, 1),
     # STREAMX (pending Shivaji's word, Q2): the barrier functions hold one allowed dispatch each, and the callers reach it:
     # the counts below are what the structure predicts (MEASURE ON THE LANE with `_sa_opt_reports`; `S_read` has its own
     # Sread_user and, through S_read_wrapped, the Sread_filter one; a JET analysis sees the dispatch only while the
@@ -11838,9 +11842,6 @@ const DISPATCH_EXEMPT = (
     ),
     (
         (LK.var"@SAVE_REGISTERS", Tuple{LineNumberNode, Module, Any}) => "a macro (pl-wam.c SAVE_REGISTERS): it builds Exprs at load time; its expansion runs in PL_next_solution_guarded, which is checked, and its work is _save_registers!, which is checked"
-    ),
-    (
-        (LK.var"@mkctype", Tuple{LineNumberNode, Module, Any}) => "a macro (pl-ctype.c mkctype, READ2): it builds Exprs at load time; its expansion is the thirteen f_is_* class tests, which are checked"
     ),
     (
         (LK.var"@LOAD_REGISTERS", Tuple{LineNumberNode, Module, Any}) => "a macro (pl-wam.c LOAD_REGISTERS): it builds Exprs at load time; its expansion runs in PL_next_solution_guarded, which is checked, and its work is _load_registers!, which is checked"
