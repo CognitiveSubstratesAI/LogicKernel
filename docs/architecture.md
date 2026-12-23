@@ -1861,6 +1861,7 @@ graph LR
     os_pl_prologflag --> pl_gmp
     os_pl_prologflag --> pl_arith
     os_pl_prologflag --> os_pl_option
+    os_pl_prologflag --> pl_version
     os_pl_prologflag --> os_pl_text
     os_pl_prologflag --> os_pl_os
     os_pl_prologflag --> os_pl_file

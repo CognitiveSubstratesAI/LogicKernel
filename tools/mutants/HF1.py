@@ -318,7 +318,7 @@ MUTANTS = [
     dict(id="F1C-E4 version_git names another commit count of the same release (KILL white-box: the exact value of r_git)", file=P, targets=TF,
          old="const GIT_VERSION = \"10.1.20-1-g18168e62\"\n",
          new="const GIT_VERSION = \"10.1.20-2-g18168e62\"\n"),
-    dict(id="F1C-E5 version_git is writable (KILL db18, db32)", file=P, targets=TF,
+    dict(id="F1C-E5 version_git is writable (KILL db18, db32)", file="src/pl-version.jl", targets=TF,
          old="setPrologFlag(gd, \"version_git\", FT_ATOM | FF_READONLY, GIT_VERSION)",
          new="setPrologFlag(gd, \"version_git\", FT_ATOM, GIT_VERSION)"),
     dict(id="F1C-E6 libswipl does not end in the shared-object extension (KILL db19)", file=P, targets=TF,

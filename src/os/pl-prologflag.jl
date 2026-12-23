@@ -2320,10 +2320,7 @@ function initPrologFlags!(gd::PL_global_data{T})::Nothing where {T}
         )
         setPrologFlag(gd, ld, "version_data", FT_TERM | FF_READONLY, t)
     end
-    # Port of pl-version.c setGITVersion (:41-48), called at the end of the version flags (pl-prologflag.c:2930). DIVERGES: `GIT_VERSION` is
-    # cmake/GitVersion.cmake's `git describe --match "V*"` of the pin with the `V` cut, as a build of the pin gets it: `V10.1.20-1-g18168e62`.
-    # `cmake_build_type` (:46) is the build's own and stays deferred.
-    setPrologFlag(gd, "version_git", FT_ATOM | FF_READONLY, GIT_VERSION)
+    setGITVersion(gd)                                   # the end of the version flags (pl-prologflag.c:2930)
     _set_argv_prolog_flag!(gd, ld, "os_argv", ["swipl"])
     _set_argv_prolog_flag!(gd, ld, "argv", ["swipl"])
 
