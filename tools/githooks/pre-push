@@ -141,7 +141,7 @@ _ci_terms_check() {
         echo "pre-push: REFUSED — cannot list refs/remotes/$remote_name/main..${sha:0:7} for the D-0164 term grep: $m" >&2
         return 1
     }
-    dh="$(printf '%s\n' "$d" | grep -E '^\+[^+]' | d0164_filter | grep -iE "$TERMS164")"
+    dh="$(printf '%s\n' "$d" | d0164_added | d0164_filter | grep -iE "$TERMS164")"
     mh="$(printf '%s\n' "$m" | d0164_filter | grep -iE "$TERMS164")"
     [ -z "$dh" ] && [ -z "$mh" ] && return 0
     echo "pre-push: REFUSED — D-0164: ${sha:0:7} adds a term that names an upstream failure in public text (added line or commit message); reword:" >&2

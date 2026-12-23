@@ -1,0 +1,7 @@
+ZIP-S13B: structs and types added by the minizip/zlib layers (no existing struct altered; the tree's `zipper` is untouched in this piece)
+src/minizip/ioapi.jl : ZMemStream (mutable: data, start, stop, here), abstract ZipSource{H}, ZFileSource, ZStreamSource{LD}, ZMemSource, ZFilefunc64_32{H,S}
+src/minizip/unzip.jl : tm_unz, unz_global_info64, unz_file_info64, unz_file_info64_internal, file_in_zip64_read_info_s{H,S}, unz64_s{H,S}   (all mutable)
+src/minizip/zip.jl   : linkedlist_datablock_internal, linkedlist_data, curfile64_info, zip64_internal{H,S}   (all mutable)
+src/pl-zlib.jl       : no Julia struct (z_stream and gz_header are calloc'ed records with typed offset accessors)
+Dropped as duplicates of the tree (pl-zip.jl, included first): tm_zip, zip_fileinfo (zip.jl), consts ZLIB_FILEFUNC_MODE_READ/WRITE/CREATE (ioapi.jl).
+New dependency: Zlib_jll (Project.toml [deps] and [compat], test/test_package.jl allowlist, README), authority D-1002 as cited in the commit.

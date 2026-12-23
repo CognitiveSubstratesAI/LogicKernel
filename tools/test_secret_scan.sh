@@ -24,12 +24,14 @@ ok() {   # ok NAME WANT GOT
     if [ "$2" = "$3" ]; then pass=$((pass + 1)); echo "  ok   $1"
     else fail=$((fail + 1)); echo "  FAIL $1: got '$(scrub "$3")', want '$2'"; fi
 }
+# A here-string, not a pipe: with pipefail, `grep -q` ends at its first match and the writer of a long text then fails
+# (SIGPIPE), so a match read as "no match" here and, worse, as "ok" in hasnt.
 has() {   # has NAME TEXT PATTERN — TEXT is non-empty and matches the ERE
-    if [ -n "$2" ] && printf '%s\n' "$2" | grep -qE -- "$3"; then pass=$((pass + 1)); echo "  ok   $1"
+    if [ -n "$2" ] && grep -qE -- "$3" <<<"$2"; then pass=$((pass + 1)); echo "  ok   $1"
     else fail=$((fail + 1)); echo "  FAIL $1: no match for /$3/ in: $(scrub "$(printf '%s' "$2" | head -c 300 | tr '\n' '|')")"; fi
 }
 hasnt() {   # hasnt NAME TEXT PATTERN — TEXT is non-empty and does NOT match
-    if [ -n "$2" ] && ! printf '%s\n' "$2" | grep -qE -- "$3"; then pass=$((pass + 1)); echo "  ok   $1"
+    if [ -n "$2" ] && ! grep -qE -- "$3" <<<"$2"; then pass=$((pass + 1)); echo "  ok   $1"
     else fail=$((fail + 1)); echo "  FAIL $1: unexpected /$3/ (or empty) in: $(scrub "$(printf '%s' "$2" | head -c 300 | tr '\n' '|')")"; fi
 }
 rnd() {   # rnd CHARSET LENGTH — LENGTH random characters of CHARSET

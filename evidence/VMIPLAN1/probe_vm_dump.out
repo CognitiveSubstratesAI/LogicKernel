@@ -1,0 +1,18 @@
+r1
+p1(_7416):-throw(_7416)
+[i_enter,l_nolco(2),i_lcall(throw/1),b_var0,i_depart(throw/1),i_exit]
+r2
+p2(_7416):-'$throw'(_7416)
+[i_enter,l_nolco(2),i_lcall('$throw'/1),b_var0,i_depart('$throw'/1),i_exit]
+r3
+p3(_7416):-_7416==a,nonvar(_7416),true,(fail;true)
+[i_enter,b_eq_vc(0,a),i_nonvar(0),i_true,c_or(3),i_fail,c_jmp(1),i_true,i_exit]
+r4
+p4(_7416):-_7416==a->true;true
+[i_enter,c_fastcond(1,8),b_eq_vc(0,a),c_fastcut(1),i_true,c_jmp(1),i_true,i_exit]
+r5
+p5(_7416):-arg(1,_7416,_7424)
+[i_enter,b_smallint(1),b_var0,b_void,i_depart(arg/3),i_exit]
+r6
+p6(_7416,_7418):-_7416==_7418,var(_7416),_7418 is _7416+1
+[i_enter,b_eq_vv(0,1),i_var(0),b_var1,b_functor((+)/2),b_argvar(0),b_smallint(1),b_pop,i_depart((is)/2),i_exit]

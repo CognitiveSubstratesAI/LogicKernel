@@ -1,0 +1,45 @@
+## answer: continue
+act(continue)-t_cm-succeeded-ran([tmarker(1),after])-hook_at([3])-debug_flag(false)
+act(continue)-t_vars-succeeded-ran([after_var])-hook_at([1])-debug_flag(false)
+rc=0
+## answer: call(assertz(ran(replaced)))
+act(call(assertz(ran(replaced))))-t_cm-succeeded-ran([replaced,after])-hook_at([3])-debug_flag(false)
+act(call(assertz(ran(replaced))))-t_vars-succeeded-ran([replaced,after_var])-hook_at([1])-debug_flag(false)
+rc=0
+## answer: call(fail)
+act(call(fail))-t_cm-failed-ran([])-hook_at([3])-debug_flag(false)
+act(call(fail))-t_vars-failed-ran([])-hook_at([1])-debug_flag(false)
+rc=0
+## answer: fail
+act(fail)-t_cm-succeeded-ran([tmarker(1),after])-hook_at([3])-debug_flag(false)
+act(fail)-t_vars-succeeded-ran([after_var])-hook_at([1])-debug_flag(false)
+rc=0
+## answer: throw
+caught(hook_ball)
+act(throw)-t_cm-succeeded-ran([])-hook_at([3])-debug_flag(false)
+caught(hook_ball)
+act(throw)-t_vars-succeeded-ran([])-hook_at([1])-debug_flag(false)
+rc=0
+## answer: bogus
+ERROR: [Thread main] prolog:break_hook/7: invalid action
+   Call: (34) t:marker(1) ? EOF: exit (status 4)
+rc=4
+## answer: unbound
+ERROR: [Thread main] prolog:break_hook/7: invalid action
+   Call: (34) t:marker(1) ? EOF: exit (status 4)
+rc=4
+## answer: 42
+ERROR: [Thread main] prolog:break_hook/7: invalid action
+   Call: (34) t:marker(1) ? EOF: exit (status 4)
+rc=4
+## answer: call(1,2)
+ERROR: [Thread main] prolog:break_hook/7: invalid action
+   Call: (34) t:marker(1) ? EOF: exit (status 4)
+rc=4
+## answer: debug
+act(debug)-t_cm-succeeded-ran([tmarker(1),after])-hook_at([3])-debug_flag(true)
+act(debug)-t_vars-succeeded-ran([after_var])-hook_at([1])-debug_flag(true)
+rc=0
+## answer: trace
+   Call: (34) t:marker(1) ? EOF: exit (status 4)
+rc=4

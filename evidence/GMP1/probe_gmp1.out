@@ -1,0 +1,8 @@
+ok
+t_bigshift t_bigshift(stack)
+t_bigpowtoo t_bigpowtoo(stack)
+t_bigpow t_bigpow(22443616)
+t_bigbig t_bigbig(883496652)
+t_biggrow t_biggrow([|](783922,[|](400381,[|](277227,[|](823040,[|](646522,[|](271551,[])))))))
+t_bigraise t_bigraise(r(evaluable,/(a,0),22443616))
+t_bigmany t_bigmany(r(300,149485,565))
