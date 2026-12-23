@@ -1146,6 +1146,23 @@ graph LR
     ___packages_clib_sched["../packages/clib/sched.jl"]
     ___packages_clib_nonblockio["../packages/clib/nonblockio.jl"]
     ___packages_clib_socket["../packages/clib/socket.jl"]
+    ___packages_sgml_sgmldefs["../packages/sgml/sgmldefs.jl"]
+    ___packages_sgml_utf8["../packages/sgml/utf8.jl"]
+    ___packages_sgml_util["../packages/sgml/util.jl"]
+    ___packages_sgml_model_h["../packages/sgml/model_h.jl"]
+    ___packages_sgml_dtd["../packages/sgml/dtd.jl"]
+    ___packages_sgml_charmap["../packages/sgml/charmap.jl"]
+    ___packages_sgml_model["../packages/sgml/model.jl"]
+    ___packages_sgml_xmlns_h["../packages/sgml/xmlns_h.jl"]
+    ___packages_sgml_parser_h["../packages/sgml/parser_h.jl"]
+    ___packages_sgml_xmlns["../packages/sgml/xmlns.jl"]
+    ___packages_sgml_xml_unicode["../packages/sgml/xml_unicode.jl"]
+    ___packages_sgml_error["../packages/sgml/error.jl"]
+    ___packages_sgml_quote["../packages/sgml/quote.jl"]
+    ___packages_sgml_catalog["../packages/sgml/catalog.jl"]
+    ___packages_sgml_parser["../packages/sgml/parser.jl"]
+    ___packages_sgml_xsd["../packages/sgml/xsd.jl"]
+    ___packages_sgml_sgml2pl["../packages/sgml/sgml2pl.jl"]
     pl_load["pl-load.jl"]
     zlib4pl["zlib4pl.jl"]
     minizip_ioapi["minizip/ioapi.jl"]
@@ -1223,6 +1240,7 @@ graph LR
     os_pl_stream --> ___packages_clib_memfile
     os_pl_stream --> ___packages_clib_prolog_stream
     os_pl_stream --> ___packages_clib_socket
+    os_pl_stream --> ___packages_sgml_sgml2pl
     os_pl_stream --> minizip_unzip
     os_pl_stream --> pl_zip
     pl_incl --> term_interface
@@ -1243,6 +1261,7 @@ graph LR
     pl_incl --> pl_op
     pl_incl --> pl_read
     pl_incl --> ___packages_clib_time
+    pl_incl --> ___packages_sgml_model
     pl_incl --> gd_template
     ___packages_clib_time_types --> pl_incl
     ___packages_clib_time_types --> pl_tabling
@@ -1296,6 +1315,7 @@ graph LR
     pl_index --> pl_dde
     pl_index --> pl_read
     pl_index --> pl_qlf
+    pl_index --> ___packages_sgml_sgml2pl
     pl_funct --> term_interface
     pl_funct --> default_term
     pl_funct --> pl_incl
@@ -1357,6 +1377,8 @@ graph LR
     pl_modul --> pl_srcfile
     pl_modul --> pl_init
     pl_modul --> pl_tabling
+    pl_modul --> ___packages_sgml_parser
+    pl_modul --> ___packages_sgml_sgml2pl
     pl_modul --> minizip_unzip
     pl_inline --> term_interface
     pl_inline --> default_term
@@ -1412,6 +1434,7 @@ graph LR
     pl_prims --> pl_tabling
     pl_prims --> pl_read
     pl_prims --> pl_string
+    pl_prims --> ___packages_sgml_sgml2pl
     pl_prims --> minizip_unzip
     pl_ressymbol --> term_interface
     pl_ressymbol --> default_term
@@ -1465,6 +1488,7 @@ graph LR
     pl_comp --> pl_tabling
     pl_comp --> pl_read
     pl_comp --> pl_string
+    pl_comp --> ___packages_sgml_sgml2pl
     pl_comp --> minizip_unzip
     pl_variant --> term_interface
     pl_variant --> default_term
@@ -1560,6 +1584,7 @@ graph LR
     pl_termhash --> pl_dde
     pl_termhash --> pl_read
     pl_termhash --> ___packages_clib_sha
+    pl_termhash --> ___packages_sgml_sgml2pl
     pl_termhash --> minizip_unzip
     pl_bisim --> term_interface
     pl_bisim --> default_term
@@ -1581,6 +1606,7 @@ graph LR
     pl_bisim --> pl_trie
     pl_bisim --> pl_dde
     pl_bisim --> pl_read
+    pl_bisim --> ___packages_sgml_sgml2pl
     pl_coverage --> term_interface
     pl_coverage --> default_term
     pl_coverage --> pl_incl
@@ -1619,6 +1645,7 @@ graph LR
     pl_prof --> pl_init
     pl_prof --> pl_tabling
     pl_prof --> pl_trie
+    pl_prof --> ___packages_sgml_sgml2pl
     pl_thread --> term_interface
     pl_thread --> default_term
     pl_thread --> os_pl_stream
@@ -1661,6 +1688,7 @@ graph LR
     pl_thread --> pl_write
     pl_thread --> pl_read
     pl_thread --> pl_qlf
+    pl_thread --> ___packages_sgml_sgml2pl
     pl_gc --> term_interface
     pl_gc --> default_term
     pl_gc --> pl_incl
@@ -1781,6 +1809,7 @@ graph LR
     pl_cont --> pl_proc
     pl_cont --> pl_trace
     pl_cont --> pl_qlf
+    pl_cont --> ___packages_sgml_sgml2pl
     pl_alloc --> term_interface
     pl_alloc --> default_term
     pl_alloc --> os_pl_utf8
@@ -1850,6 +1879,8 @@ graph LR
     pl_wam --> pl_write
     pl_wam --> pl_read
     pl_wam --> pl_qlf
+    pl_wam --> ___packages_sgml_parser
+    pl_wam --> ___packages_sgml_sgml2pl
     pl_wam --> pl_ext
     pl_fli --> term_interface
     pl_fli --> default_term
@@ -1896,6 +1927,7 @@ graph LR
     pl_fli --> pl_qlf
     pl_fli --> pl_string
     pl_fli --> os_pl_ctype_pred
+    pl_fli --> ___packages_sgml_sgml2pl
     pl_fli --> minizip_unzip
     pl_fli --> pl_ext
     pl_attvar --> term_interface
@@ -1938,6 +1970,7 @@ graph LR
     pl_error --> pl_read
     pl_error --> pl_qlf
     pl_error --> pl_string
+    pl_error --> ___packages_sgml_parser
     pl_allocpool --> pl_incl
     pl_allocpool --> pl_global
     pl_allocpool --> pl_error
@@ -2006,6 +2039,8 @@ graph LR
     pl_arith --> os_pl_text
     pl_arith --> os_pl_os
     pl_arith --> pl_read
+    pl_arith --> ___packages_sgml_parser
+    pl_arith --> ___packages_sgml_sgml2pl
     os_pl_codelist --> term_interface
     os_pl_codelist --> default_term
     os_pl_codelist --> os_pl_utf8
@@ -2029,6 +2064,7 @@ graph LR
     os_pl_option --> pl_init
     os_pl_option --> pl_dict
     os_pl_option --> pl_string
+    os_pl_option --> ___packages_sgml_sgml2pl
     os_pl_prologflag --> term_interface
     os_pl_prologflag --> default_term
     os_pl_prologflag --> os_pl_stream
@@ -2063,6 +2099,7 @@ graph LR
     os_pl_prologflag --> pl_write
     os_pl_prologflag --> pl_read
     os_pl_prologflag --> pl_string
+    os_pl_prologflag --> ___packages_sgml_sgml2pl
     os_pl_prologflag --> minizip_unzip
     pl_version --> pl_incl
     pl_version --> pl_global
@@ -2118,6 +2155,7 @@ graph LR
     os_pl_os --> pl_dde
     os_pl_os --> pl_read
     os_pl_os --> pl_nt
+    os_pl_os --> ___packages_sgml_sgml2pl
     os_pl_os --> minizip_unzip
     os_pl_files --> term_interface
     os_pl_files --> default_term
@@ -2140,6 +2178,7 @@ graph LR
     os_pl_files --> os_pl_file
     os_pl_files --> pl_proc
     os_pl_files --> pl_string
+    os_pl_files --> ___packages_sgml_model
     os_pl_files --> minizip_unzip
     os_pl_glob --> term_interface
     os_pl_glob --> default_term
@@ -2159,6 +2198,7 @@ graph LR
     os_pl_glob --> pl_dde
     os_pl_glob --> pl_read
     os_pl_glob --> pl_string
+    os_pl_glob --> ___packages_sgml_parser
     os_pl_glob --> minizip_unzip
     os_pl_cstack --> default_term
     os_pl_cstack --> os_pl_stream
@@ -2172,6 +2212,7 @@ graph LR
     os_pl_cstack --> pl_dde
     os_pl_cstack --> pl_read
     os_pl_cstack --> pl_qlf
+    os_pl_cstack --> ___packages_sgml_sgml2pl
     pl_assert --> pl_global
     pl_assert --> os_pl_cstack
     pl_assert --> pl_qlf
@@ -2303,6 +2344,8 @@ graph LR
     pl_proc --> pl_trie
     pl_proc --> pl_read
     pl_proc --> pl_qlf
+    pl_proc --> ___packages_sgml_parser
+    pl_proc --> ___packages_sgml_sgml2pl
     pl_proc --> minizip_unzip
     pl_srcfile --> term_interface
     pl_srcfile --> default_term
@@ -2325,12 +2368,14 @@ graph LR
     pl_srcfile --> pl_tabling
     pl_srcfile --> pl_qlf
     pl_srcfile --> os_pl_tai
+    pl_srcfile --> ___packages_sgml_sgml2pl
     pl_srcfile --> minizip_unzip
     pl_main --> pl_global
     pl_main --> pl_fli
     pl_main --> os_pl_prologflag
     pl_main --> pl_pro
     pl_main --> pl_init
+    pl_main --> ___packages_sgml_sgml2pl
     pl_main_win --> default_term
     pl_main_win --> pl_global
     pl_main_win --> pl_fli
@@ -2338,6 +2383,7 @@ graph LR
     pl_main_win --> pl_main
     pl_main_win --> pl_pro
     pl_main_win --> pl_init
+    pl_main_win --> ___packages_sgml_sgml2pl
     pl_supervisor --> default_term
     pl_supervisor --> pl_incl
     pl_supervisor --> pl_vmi
@@ -2395,6 +2441,7 @@ graph LR
     pl_trace --> pl_write
     pl_trace --> pl_dde
     pl_trace --> pl_read
+    pl_trace --> ___packages_sgml_sgml2pl
     pl_trace --> minizip_unzip
     pl_util --> pl_global
     pl_util --> pl_error
@@ -2422,6 +2469,7 @@ graph LR
     pl_pro --> pl_tabling
     pl_pro --> pl_write
     pl_pro --> pl_string
+    pl_pro --> ___packages_sgml_sgml2pl
     pl_debug --> term_interface
     pl_debug --> default_term
     pl_debug --> pl_incl
@@ -2467,6 +2515,8 @@ graph LR
     pl_init --> pl_nt
     pl_init --> ___packages_clib_time
     pl_init --> ___packages_clib_sha
+    pl_init --> ___packages_sgml_model
+    pl_init --> ___packages_sgml_sgml2pl
     pl_init --> minizip_unzip
     pl_init --> pl_zip
     pl_bf --> pl_incl
@@ -2491,6 +2541,7 @@ graph LR
     pl_event --> pl_proc
     pl_event --> pl_trace
     pl_event --> pl_tabling
+    pl_event --> ___packages_sgml_sgml2pl
     pl_event --> minizip_unzip
     pl_transaction --> term_interface
     pl_transaction --> default_term
@@ -2509,6 +2560,7 @@ graph LR
     pl_transaction --> pl_pro
     pl_transaction --> pl_event
     pl_transaction --> pl_tabling
+    pl_transaction --> ___packages_sgml_sgml2pl
     pl_undo --> term_interface
     pl_undo --> default_term
     pl_undo --> os_pl_stream
@@ -2615,6 +2667,7 @@ graph LR
     pl_dict --> pl_trie
     pl_dict --> pl_dde
     pl_dict --> pl_read
+    pl_dict --> ___packages_sgml_sgml2pl
     pl_dict --> minizip_unzip
     pl_btree --> term_interface
     pl_btree --> default_term
@@ -2666,6 +2719,9 @@ graph LR
     pl_tabling --> pl_dde
     pl_tabling --> pl_read
     pl_tabling --> pl_qlf
+    pl_tabling --> ___packages_sgml_model
+    pl_tabling --> ___packages_sgml_parser
+    pl_tabling --> ___packages_sgml_sgml2pl
     pl_wrap --> term_interface
     pl_wrap --> default_term
     pl_wrap --> os_pl_stream
@@ -2687,6 +2743,7 @@ graph LR
     pl_wrap --> pl_proc
     pl_wrap --> pl_supervisor
     pl_wrap --> pl_tabling
+    pl_wrap --> ___packages_sgml_sgml2pl
     pl_trie --> term_interface
     pl_trie --> default_term
     pl_trie --> os_pl_stream
@@ -2734,6 +2791,7 @@ graph LR
     pl_op --> pl_arith
     pl_op --> os_pl_text
     pl_op --> pl_tabling
+    pl_op --> ___packages_sgml_sgml2pl
     pl_write --> term_interface
     pl_write --> default_term
     pl_write --> os_pl_utf8
@@ -2773,6 +2831,7 @@ graph LR
     pl_write --> os_pl_fmt
     pl_write --> os_pl_locale
     pl_write --> ___packages_clib_memfile
+    pl_write --> ___packages_sgml_sgml2pl
     os_dtoa --> default_term
     os_dtoa --> os_pl_utf8
     pl_sys --> term_interface
@@ -2865,6 +2924,7 @@ graph LR
     pl_read --> pl_string
     pl_read --> os_pl_tai
     pl_read --> ___packages_clib_uri
+    pl_read --> ___packages_sgml_sgml2pl
     pl_read --> minizip_unzip
     pl_qlf --> term_interface
     pl_qlf --> default_term
@@ -2906,6 +2966,7 @@ graph LR
     pl_qlf --> pl_dde
     pl_qlf --> pl_read
     pl_qlf --> ___packages_clib_uri
+    pl_qlf --> ___packages_sgml_sgml2pl
     pl_qlf --> minizip_unzip
     pl_qlf --> gd_template
     pl_string --> term_interface
@@ -2928,6 +2989,7 @@ graph LR
     pl_string --> pl_trie
     pl_string --> pl_dde
     pl_string --> pl_read
+    pl_string --> ___packages_sgml_sgml2pl
     pl_string --> minizip_unzip
     os_pl_fmt --> term_interface
     os_pl_fmt --> default_term
@@ -2954,6 +3016,7 @@ graph LR
     os_pl_fmt --> pl_dde
     os_pl_fmt --> pl_read
     os_pl_fmt --> pl_string
+    os_pl_fmt --> ___packages_sgml_sgml2pl
     pl_dwim --> term_interface
     pl_dwim --> default_term
     pl_dwim --> os_pl_ctype
@@ -2965,6 +3028,7 @@ graph LR
     pl_dwim --> os_pl_text
     pl_dwim --> pl_proc
     pl_dwim --> pl_tabling
+    pl_dwim --> ___packages_sgml_sgml2pl
     os_pl_ctype_pred --> term_interface
     os_pl_ctype_pred --> default_term
     os_pl_ctype_pred --> os_pl_utf8
@@ -2989,6 +3053,7 @@ graph LR
     os_pl_ctype_pred --> pl_dde
     os_pl_ctype_pred --> pl_read
     os_pl_ctype_pred --> pl_string
+    os_pl_ctype_pred --> ___packages_sgml_sgml2pl
     os_pl_libtai --> default_term
     os_pl_tai --> term_interface
     os_pl_tai --> default_term
@@ -3031,6 +3096,7 @@ graph LR
     os_pl_locale --> pl_srcfile
     os_pl_locale --> pl_read
     os_pl_locale --> os_pl_tai
+    os_pl_locale --> ___packages_sgml_sgml2pl
     os_pl_locale --> minizip_unzip
     pl_term --> term_interface
     pl_term --> default_term
@@ -3049,6 +3115,7 @@ graph LR
     pl_term --> pl_trie
     pl_term --> pl_dde
     pl_term --> pl_read
+    pl_term --> ___packages_sgml_sgml2pl
     pl_nt --> term_interface
     pl_nt --> default_term
     pl_nt --> pl_incl
@@ -3069,6 +3136,7 @@ graph LR
     pl_nt --> pl_ntconsole
     pl_nt --> pl_read
     pl_nt --> pl_string
+    pl_nt --> ___packages_sgml_parser
     pl_nt --> pl_load
     os_windows_uxnt --> default_term
     os_windows_uxnt --> os_pl_utf8
@@ -3083,6 +3151,9 @@ graph LR
     os_windows_uxnt --> pl_dde
     os_windows_uxnt --> pl_read
     os_windows_uxnt --> pl_string
+    os_windows_uxnt --> ___packages_sgml_util
+    os_windows_uxnt --> ___packages_sgml_parser
+    os_windows_uxnt --> ___packages_sgml_sgml2pl
     os_windows_uxnt --> minizip_unzip
     ___packages_clib_error --> term_interface
     ___packages_clib_error --> default_term
@@ -3104,6 +3175,7 @@ graph LR
     ___packages_clib_files --> os_pl_os
     ___packages_clib_files --> os_pl_files
     ___packages_clib_files --> ___packages_clib_error
+    ___packages_clib_files --> ___packages_sgml_model
     ___packages_clib_files --> pl_ext
     ___packages_clib_form --> term_interface
     ___packages_clib_form --> default_term
@@ -3120,6 +3192,7 @@ graph LR
     ___packages_clib_form --> pl_read
     ___packages_clib_form --> pl_string
     ___packages_clib_form --> ___packages_clib_error
+    ___packages_clib_form --> ___packages_sgml_sgml2pl
     ___packages_clib_cgi --> default_term
     ___packages_clib_cgi --> pl_incl
     ___packages_clib_cgi --> SWI_Prolog
@@ -3152,6 +3225,7 @@ graph LR
     ___packages_clib_unix --> ___packages_clib_memfile
     ___packages_clib_unix --> ___packages_clib_prolog_stream
     ___packages_clib_unix --> ___packages_clib_socket
+    ___packages_clib_unix --> ___packages_sgml_sgml2pl
     ___packages_clib_unix --> minizip_unzip
     ___packages_clib_unix --> pl_zip
     ___packages_clib_unix --> pl_ext
@@ -3174,6 +3248,7 @@ graph LR
     ___packages_clib_time --> pl_trie
     ___packages_clib_time --> pl_read
     ___packages_clib_time --> ___packages_clib_error
+    ___packages_clib_time --> ___packages_sgml_sgml2pl
     ___packages_clib_time --> pl_ext
     ___packages_clib_uri --> term_interface
     ___packages_clib_uri --> default_term
@@ -3252,6 +3327,7 @@ graph LR
     ___packages_clib_hash_stream --> ___packages_clib_memfile
     ___packages_clib_hash_stream --> ___packages_clib_prolog_stream
     ___packages_clib_hash_stream --> ___packages_clib_socket
+    ___packages_clib_hash_stream --> ___packages_sgml_sgml2pl
     ___packages_clib_hash_stream --> pl_zip
     ___packages_clib_hash_stream --> pl_ext
     ___packages_clib_process --> term_interface
@@ -3280,6 +3356,7 @@ graph LR
     ___packages_clib_process --> ___packages_clib_memfile
     ___packages_clib_process --> ___packages_clib_prolog_stream
     ___packages_clib_process --> ___packages_clib_socket
+    ___packages_clib_process --> ___packages_sgml_sgml2pl
     ___packages_clib_process --> minizip_unzip
     ___packages_clib_process --> pl_zip
     ___packages_clib_process --> pl_ext
@@ -3294,6 +3371,7 @@ graph LR
     ___packages_clib_uid --> os_pl_os
     ___packages_clib_uid --> pl_setup
     ___packages_clib_uid --> ___packages_clib_unix
+    ___packages_clib_uid --> ___packages_sgml_sgml2pl
     ___packages_clib_uid --> minizip_unzip
     ___packages_clib_uid --> pl_ext
     ___packages_clib_readutil --> term_interface
@@ -3330,6 +3408,7 @@ graph LR
     ___packages_clib_memfile --> ___packages_clib_process
     ___packages_clib_memfile --> ___packages_clib_prolog_stream
     ___packages_clib_memfile --> ___packages_clib_socket
+    ___packages_clib_memfile --> ___packages_sgml_sgml2pl
     ___packages_clib_memfile --> pl_zip
     ___packages_clib_memfile --> pl_ext
     ___packages_clib_prolog_stream --> term_interface
@@ -3351,6 +3430,7 @@ graph LR
     ___packages_clib_prolog_stream --> ___packages_clib_process
     ___packages_clib_prolog_stream --> ___packages_clib_memfile
     ___packages_clib_prolog_stream --> ___packages_clib_socket
+    ___packages_clib_prolog_stream --> ___packages_sgml_sgml2pl
     ___packages_clib_prolog_stream --> pl_zip
     ___packages_clib_prolog_stream --> pl_ext
     ___packages_clib_rlimit --> default_term
@@ -3459,9 +3539,174 @@ graph LR
     ___packages_clib_socket --> ___packages_clib_memfile
     ___packages_clib_socket --> ___packages_clib_prolog_stream
     ___packages_clib_socket --> ___packages_clib_nonblockio
+    ___packages_clib_socket --> ___packages_sgml_sgml2pl
     ___packages_clib_socket --> minizip_unzip
     ___packages_clib_socket --> pl_zip
     ___packages_clib_socket --> pl_ext
+    ___packages_sgml_utf8 --> default_term
+    ___packages_sgml_utf8 --> pl_incl
+    ___packages_sgml_utf8 --> pl_tabling
+    ___packages_sgml_utf8 --> pl_trie
+    ___packages_sgml_utf8 --> pl_dde
+    ___packages_sgml_utf8 --> pl_read
+    ___packages_sgml_util --> default_term
+    ___packages_sgml_util --> pl_incl
+    ___packages_sgml_util --> pl_cont
+    ___packages_sgml_util --> pl_tabling
+    ___packages_sgml_util --> pl_trie
+    ___packages_sgml_util --> pl_dde
+    ___packages_sgml_util --> pl_read
+    ___packages_sgml_util --> ___packages_sgml_sgmldefs
+    ___packages_sgml_util --> ___packages_sgml_utf8
+    ___packages_sgml_util --> ___packages_sgml_sgml2pl
+    ___packages_sgml_model_h --> pl_tabling
+    ___packages_sgml_model_h --> ___packages_sgml_dtd
+    ___packages_sgml_dtd --> default_term
+    ___packages_sgml_dtd --> pl_incl
+    ___packages_sgml_dtd --> pl_tabling
+    ___packages_sgml_dtd --> ___packages_sgml_sgmldefs
+    ___packages_sgml_dtd --> ___packages_sgml_model_h
+    ___packages_sgml_dtd --> ___packages_sgml_parser
+    ___packages_sgml_charmap --> ___packages_sgml_sgmldefs
+    ___packages_sgml_charmap --> ___packages_sgml_dtd
+    ___packages_sgml_model --> default_term
+    ___packages_sgml_model --> pl_incl
+    ___packages_sgml_model --> pl_prims
+    ___packages_sgml_model --> pl_tabling
+    ___packages_sgml_model --> ___packages_sgml_model_h
+    ___packages_sgml_model --> ___packages_sgml_dtd
+    ___packages_sgml_xmlns_h --> pl_tabling
+    ___packages_sgml_xmlns_h --> ___packages_sgml_dtd
+    ___packages_sgml_parser_h --> pl_incl
+    ___packages_sgml_parser_h --> pl_global
+    ___packages_sgml_parser_h --> ___packages_sgml_sgmldefs
+    ___packages_sgml_parser_h --> ___packages_sgml_util
+    ___packages_sgml_parser_h --> ___packages_sgml_dtd
+    ___packages_sgml_parser_h --> ___packages_sgml_xmlns_h
+    ___packages_sgml_parser_h --> ___packages_sgml_sgml2pl
+    ___packages_sgml_xmlns --> default_term
+    ___packages_sgml_xmlns --> pl_incl
+    ___packages_sgml_xmlns --> pl_tabling
+    ___packages_sgml_xmlns --> ___packages_sgml_sgmldefs
+    ___packages_sgml_xmlns --> ___packages_sgml_util
+    ___packages_sgml_xmlns --> ___packages_sgml_dtd
+    ___packages_sgml_xmlns --> ___packages_sgml_xmlns_h
+    ___packages_sgml_xmlns --> ___packages_sgml_parser_h
+    ___packages_sgml_xmlns --> ___packages_sgml_catalog
+    ___packages_sgml_xmlns --> ___packages_sgml_parser
+    ___packages_sgml_xmlns --> ___packages_sgml_sgml2pl
+    ___packages_sgml_error --> term_interface
+    ___packages_sgml_error --> default_term
+    ___packages_sgml_error --> SWI_Prolog
+    ___packages_sgml_error --> pl_global
+    ___packages_sgml_error --> pl_wam
+    ___packages_sgml_error --> pl_fli
+    ___packages_sgml_error --> pl_error
+    ___packages_sgml_error --> ___packages_clib_error
+    ___packages_sgml_quote --> term_interface
+    ___packages_sgml_quote --> default_term
+    ___packages_sgml_quote --> pl_incl
+    ___packages_sgml_quote --> SWI_Prolog
+    ___packages_sgml_quote --> pl_global
+    ___packages_sgml_quote --> pl_fli
+    ___packages_sgml_quote --> pl_error
+    ___packages_sgml_quote --> ___packages_sgml_dtd
+    ___packages_sgml_quote --> ___packages_sgml_charmap
+    ___packages_sgml_quote --> ___packages_sgml_xml_unicode
+    ___packages_sgml_quote --> ___packages_sgml_error
+    ___packages_sgml_catalog --> term_interface
+    ___packages_sgml_catalog --> default_term
+    ___packages_sgml_catalog --> pl_incl
+    ___packages_sgml_catalog --> pl_arith
+    ___packages_sgml_catalog --> os_pl_text
+    ___packages_sgml_catalog --> pl_tabling
+    ___packages_sgml_catalog --> ___packages_sgml_sgmldefs
+    ___packages_sgml_catalog --> ___packages_sgml_util
+    ___packages_sgml_catalog --> ___packages_sgml_dtd
+    ___packages_sgml_catalog --> ___packages_sgml_parser
+    ___packages_sgml_parser --> default_term
+    ___packages_sgml_parser --> os_pl_utf8
+    ___packages_sgml_parser --> pl_incl
+    ___packages_sgml_parser --> pl_global
+    ___packages_sgml_parser --> pl_comp
+    ___packages_sgml_parser --> pl_arith
+    ___packages_sgml_parser --> os_pl_text
+    ___packages_sgml_parser --> pl_tabling
+    ___packages_sgml_parser --> pl_trie
+    ___packages_sgml_parser --> pl_dde
+    ___packages_sgml_parser --> pl_read
+    ___packages_sgml_parser --> ___packages_clib_uri
+    ___packages_sgml_parser --> ___packages_sgml_sgmldefs
+    ___packages_sgml_parser --> ___packages_sgml_util
+    ___packages_sgml_parser --> ___packages_sgml_dtd
+    ___packages_sgml_parser --> ___packages_sgml_charmap
+    ___packages_sgml_parser --> ___packages_sgml_model
+    ___packages_sgml_parser --> ___packages_sgml_xmlns_h
+    ___packages_sgml_parser --> ___packages_sgml_parser_h
+    ___packages_sgml_parser --> ___packages_sgml_xmlns
+    ___packages_sgml_parser --> ___packages_sgml_xml_unicode
+    ___packages_sgml_parser --> ___packages_sgml_catalog
+    ___packages_sgml_parser --> ___packages_sgml_sgml2pl
+    ___packages_sgml_xsd --> term_interface
+    ___packages_sgml_xsd --> default_term
+    ___packages_sgml_xsd --> pl_incl
+    ___packages_sgml_xsd --> SWI_Prolog
+    ___packages_sgml_xsd --> pl_global
+    ___packages_sgml_xsd --> pl_fli
+    ___packages_sgml_xsd --> pl_error
+    ___packages_sgml_xsd --> pl_arith
+    ___packages_sgml_xsd --> os_pl_text
+    ___packages_sgml_xsd --> pl_tabling
+    ___packages_sgml_xsd --> pl_trie
+    ___packages_sgml_xsd --> pl_dde
+    ___packages_sgml_xsd --> pl_read
+    ___packages_sgml_xsd --> pl_string
+    ___packages_sgml_xsd --> ___packages_sgml_sgml2pl
+    ___packages_sgml_xsd --> minizip_unzip
+    ___packages_sgml_sgml2pl --> term_interface
+    ___packages_sgml_sgml2pl --> default_term
+    ___packages_sgml_sgml2pl --> os_pl_stream
+    ___packages_sgml_sgml2pl --> pl_incl
+    ___packages_sgml_sgml2pl --> SWI_Prolog
+    ___packages_sgml_sgml2pl --> pl_atom
+    ___packages_sgml_sgml2pl --> pl_global
+    ___packages_sgml_sgml2pl --> pl_comp
+    ___packages_sgml_sgml2pl --> pl_cont
+    ___packages_sgml_sgml2pl --> pl_wam
+    ___packages_sgml_sgml2pl --> pl_fli
+    ___packages_sgml_sgml2pl --> pl_error
+    ___packages_sgml_sgml2pl --> pl_arith
+    ___packages_sgml_sgml2pl --> os_pl_option
+    ___packages_sgml_sgml2pl --> os_pl_text
+    ___packages_sgml_sgml2pl --> os_pl_os
+    ___packages_sgml_sgml2pl --> os_pl_file
+    ___packages_sgml_sgml2pl --> pl_setup
+    ___packages_sgml_sgml2pl --> pl_tabling
+    ___packages_sgml_sgml2pl --> pl_trie
+    ___packages_sgml_sgml2pl --> pl_dde
+    ___packages_sgml_sgml2pl --> pl_read
+    ___packages_sgml_sgml2pl --> pl_string
+    ___packages_sgml_sgml2pl --> ___packages_clib_error
+    ___packages_sgml_sgml2pl --> ___packages_clib_unix
+    ___packages_sgml_sgml2pl --> ___packages_clib_hash_stream
+    ___packages_sgml_sgml2pl --> ___packages_clib_process
+    ___packages_sgml_sgml2pl --> ___packages_clib_memfile
+    ___packages_sgml_sgml2pl --> ___packages_clib_prolog_stream
+    ___packages_sgml_sgml2pl --> ___packages_clib_socket
+    ___packages_sgml_sgml2pl --> ___packages_sgml_sgmldefs
+    ___packages_sgml_sgml2pl --> ___packages_sgml_util
+    ___packages_sgml_sgml2pl --> ___packages_sgml_dtd
+    ___packages_sgml_sgml2pl --> ___packages_sgml_model
+    ___packages_sgml_sgml2pl --> ___packages_sgml_xmlns_h
+    ___packages_sgml_sgml2pl --> ___packages_sgml_parser_h
+    ___packages_sgml_sgml2pl --> ___packages_sgml_xmlns
+    ___packages_sgml_sgml2pl --> ___packages_sgml_error
+    ___packages_sgml_sgml2pl --> ___packages_sgml_quote
+    ___packages_sgml_sgml2pl --> ___packages_sgml_catalog
+    ___packages_sgml_sgml2pl --> ___packages_sgml_parser
+    ___packages_sgml_sgml2pl --> ___packages_sgml_xsd
+    ___packages_sgml_sgml2pl --> pl_zip
+    ___packages_sgml_sgml2pl --> pl_ext
     pl_load --> term_interface
     pl_load --> default_term
     pl_load --> pl_incl
@@ -3499,6 +3744,7 @@ graph LR
     pl_load --> ___packages_clib_uuid
     pl_load --> ___packages_clib_sched
     pl_load --> ___packages_clib_socket
+    pl_load --> ___packages_sgml_sgml2pl
     zlib4pl --> default_term
     minizip_ioapi --> default_term
     minizip_ioapi --> os_pl_stream
@@ -3548,6 +3794,7 @@ graph LR
     pl_zip --> ___packages_clib_memfile
     pl_zip --> ___packages_clib_prolog_stream
     pl_zip --> ___packages_clib_socket
+    pl_zip --> ___packages_sgml_sgml2pl
     pl_zip --> zlib4pl
     pl_zip --> minizip_ioapi
     pl_zip --> minizip_unzip
@@ -3664,6 +3911,9 @@ graph LR
     pl_ext --> ___packages_clib_uuid
     pl_ext --> ___packages_clib_sched
     pl_ext --> ___packages_clib_socket
+    pl_ext --> ___packages_sgml_quote
+    pl_ext --> ___packages_sgml_xsd
+    pl_ext --> ___packages_sgml_sgml2pl
     pl_ext --> pl_load
     pl_ext --> pl_zip
     gd_template --> default_term

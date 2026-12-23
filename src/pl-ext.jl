@@ -197,7 +197,10 @@ const _FOREIGN_VA = (
     clib_streaminfo_extension...,
     clib_uuid_extension...,
     clib_sched_extension...,
-    clib_socket_extension...
+    clib_socket_extension...,
+    sgml2pl_extension...,
+    sgml_quote_extension...,
+    sgml_xsd_extension...
 )
 # FILESEX-1: the static extensions' tables (src/pl-load.jl) sit in `_FOREIGN_VA` AFTER the built-ins and are
 # not in `_PRED_TABLES`: `initBuildIns!` does not register them; an install function binds its table on demand, entry `k`
@@ -213,7 +216,9 @@ const _N_BUILTIN_VA =
     length(clib_rlimit_extension) - length(clib_syslog_extension) -
     length(clib_mallocinfo_extension) - length(clib_streaminfo_extension) -
     length(clib_uuid_extension) - length(clib_sched_extension) -
-    length(clib_socket_extension)
+    length(clib_socket_extension) -
+    length(sgml2pl_extension) -
+    length(sgml_quote_extension) - length(sgml_xsd_extension)
 const _EXT_FILES_FIRST = _N_BUILTIN_VA
 const _EXT_UNIX_FIRST = _EXT_FILES_FIRST + length(clib_files_extension)
 const _EXT_TIME_FIRST = _EXT_UNIX_FIRST + length(clib_unix_extension)
@@ -235,6 +240,7 @@ const _EXT_STREAMINFO_FIRST = _EXT_MALLOCINFO_FIRST + length(clib_mallocinfo_ext
 const _EXT_UUID_FIRST = _EXT_STREAMINFO_FIRST + length(clib_streaminfo_extension)
 const _EXT_SCHED_FIRST = _EXT_UUID_FIRST + length(clib_uuid_extension)
 const _EXT_SOCKET_FIRST = _EXT_SCHED_FIRST + length(clib_sched_extension)
+const _EXT_SGML2PL_FIRST = _EXT_SOCKET_FIRST + length(clib_socket_extension)
 const _FOREIGN_DET = foreigns
 
 "A registration table's entries as `(name, arity, flags)` — what `registerBuiltins!` reads of them."

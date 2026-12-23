@@ -114,8 +114,9 @@ SPEC=(
     'size of data-seg''ment (bytes)'
     'throw/1  to  abo''rt some'
     ':econnabo''rted'
+    'onabo''rt CDATA #IMPLIED'
 )
-SPEC_N=61
+SPEC_N=62
 if [ "${#D0164_ALLOW[@]}" = "${#SPEC[@]}" ] && [ "${#SPEC[@]}" = "$SPEC_N" ] && [ "${D0164_ALLOW[*]}" = "${SPEC[*]}" ]; then
     ok "the allowlist is the reviewed list of D-0650 item 1 and its later rulings ($SPEC_N tokens, in order)"
 else bad "the allowlist differs from the reviewed list" "has ${#D0164_ALLOW[@]}: ${D0164_ALLOW[*]}"; fi
@@ -513,6 +514,11 @@ refused "CLIB-v7: another errno name" ":conn${ABO}ed"
 refused "CLIB-v8: a listed name beside an unlisted word" "remove_last_$SEGM(s, 0, 1)  # the $SEGM"
 refused "CLIB-v9: the same call with other arguments" "enc($SEGM, 'x', B)"
 refused "CLIB-j1: a listed name in joined pieces" 's = "remove_last_seg" * "ment"'
+# the same rule, packages/sgml (rows "SGML-*")
+allowed "SGML-t61: the plain allowlisted token passes: ${SPEC[61]}" "    ${SPEC[61]}"
+refused "SGML-g61: the token glued into a longer name" "my${SPEC[61]}Longer x$ABO"
+refused "SGML-v1: the attribute with another default" "    on$ABO CDATA #REQUIRED"
+refused "SGML-v2: the attribute name alone" "on$ABO"
 
 # d0164_added: the two exempt paths are exempt from the joined rule only, by exact path
 mkdiff() { printf 'diff --git a/%s b/%s\n--- a/%s\n+++ b/%s\n@@ -0,0 +1 @@\n' "$1" "$1" "$1" "$1"; shift; printf '+%s\n' "$@"; }

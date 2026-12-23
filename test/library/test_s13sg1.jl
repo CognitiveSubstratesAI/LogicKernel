@@ -1,0 +1,265 @@
+# ORIGINAL: S13SG1 — the records, character maps, content-model engine and name space lookup of packages/sgml;
+# upstream tests them only through the parser (packages/sgml/test_sgml.pl), which is a later step.
+# test/library/test_s13sg1.jl. Expected values are read from the C at 8161f403ecdb; the line numbers are theirs.
+using Test, LogicKernel
+const LK = LogicKernel
+
+_sg_text(s::String) = LK.ichar[UInt32(c) for c in s]
+
+function _sg_element(name::String)
+    e = LK.dtd_element()
+    sym = LK.dtd_symbol()
+    sym.name = _sg_text(name)
+    sym.element = e
+    e.name = sym
+    return e
+end
+
+function _sg_leaf(e::LK.dtd_element, card::Int=LK.MC_ONE)
+    m = LK.dtd_model()
+    m.type = LK.MT_ELEMENT
+    m.cardinality = card
+    m.content_element = e
+    return m
+end
+
+function _sg_group(type::Int, card::Int, members::LK.dtd_model...)
+    m = LK.dtd_model()
+    m.type = type
+    m.cardinality = card
+    for i in 1:(length(members) - 1)
+        members[i].next = members[i + 1]
+    end
+    m.content_group = members[1]
+    return m
+end
+
+function _sg_define!(e::LK.dtd_element, content::Union{Nothing, LK.dtd_model};
+    type::Int=LK.C_PCDATA, omit_open::Bool=false)
+    def = LK.dtd_edef()
+    def.type = type
+    def.content = content
+    def.omit_open = omit_open
+    e.structure = def
+    return e
+end
+
+# an element `p` with the content `m`: (initial state, final state)
+function _sg_engine(m::LK.dtd_model)
+    p = _sg_define!(_sg_element("p"), m)
+    s0 = LK.make_state_engine(p)
+    return s0, p.structure.final_state
+end
+
+_sg_step(s, e) = LK.make_dtd_transition(s, e)
+
+function _sg_allowed(s)
+    allow = LK.dtd_element[]
+    n = LK.state_allows_for(s, allow)
+    @test n == length(allow)
+    return allow
+end
+
+@testset "S13SG1 sgml records and state engine" begin
+    a, b, c = _sg_element("a"), _sg_element("b"), _sg_element("c")
+
+    @testset "a,b (model.c 374-383)" begin
+        p = _sg_define!(
+            _sg_element("p"), _sg_group(LK.MT_SEQ, LK.MC_ONE, _sg_leaf(a), _sg_leaf(b))
+        )
+        s0 = LK.make_state_engine(p)
+        final = p.structure.final_state
+        @test LK.make_state_engine(p) === s0                    # 442-460: made once
+        @test _sg_step(s0, b) === nothing
+        s1 = _sg_step(s0, a)
+        @test s1 !== nothing
+        @test _sg_step(s1, a) === nothing
+        @test _sg_step(s1, b) === final
+        @test !LK.same_state(final, s0)
+        @test !LK.same_state(final, s1)
+        @test LK.same_state(final, final)
+    end
+
+    @testset "cardinalities (model.c 420-436)" begin
+        s0, final = _sg_engine(_sg_leaf(a, LK.MC_ONE))
+        @test _sg_step(s0, a) === final
+        @test !LK.same_state(final, s0)
+        s0, final = _sg_engine(_sg_leaf(a, LK.MC_OPT))
+        @test _sg_step(s0, a) === final
+        @test LK.same_state(final, s0)
+        @test _sg_step(final, a) === nothing
+        s0, final = _sg_engine(_sg_leaf(a, LK.MC_REP))
+        @test _sg_step(s0, a) === s0
+        @test LK.same_state(final, s0)
+        s0, final = _sg_engine(_sg_leaf(a, LK.MC_PLUS))
+        @test !LK.same_state(final, s0)
+        @test _sg_step(s0, a) === final
+        @test _sg_step(final, a) === final
+    end
+
+    @testset "(a|b)* and the order of the allowed elements (model.c 297-305, 398-403)" begin
+        s0, final = _sg_engine(_sg_group(LK.MT_OR, LK.MC_REP, _sg_leaf(a), _sg_leaf(b)))
+        @test _sg_step(s0, a) === s0
+        @test _sg_step(s0, b) === s0
+        @test _sg_step(s0, c) === nothing
+        @test LK.same_state(final, s0)
+        @test _sg_allowed(s0) == [b, a]                         # link() puts the newest transition first
+        @test _sg_allowed(nothing) == LK.dtd_element[]          # 231-232
+        s0, final = _sg_engine(_sg_group(LK.MT_OR, LK.MC_ONE, _sg_leaf(a), _sg_leaf(a)))
+        @test _sg_allowed(s0) == [a]                            # 212-217: an element once
+    end
+
+    @testset "a&b&c is expanded when read (model.c 323-355, 385-396)" begin
+        s0, final = _sg_engine(
+            _sg_group(LK.MT_AND, LK.MC_ONE, _sg_leaf(a), _sg_leaf(b), _sg_leaf(c))
+        )
+        @test s0.transitions === nothing
+        @test s0.expander !== nothing
+        @test _sg_allowed(s0) == [c, b, a]
+        for (x, y, z) in ((a, b, c), (a, c, b), (b, a, c), (b, c, a), (c, a, b), (c, b, a))
+            s1 = _sg_step(s0, x)
+            @test _sg_step(s1, x) === nothing
+            s2 = _sg_step(s1, y)
+            @test _sg_step(s2, x) === nothing
+            @test _sg_step(s2, y) === nothing
+            @test !LK.same_state(final, s2)
+            @test _sg_step(s2, z) === final
+        end
+    end
+
+    @testset "character data (model.c 415-419, 452-457)" begin
+        m = LK.dtd_model()
+        m.type = LK.MT_PCDATA
+        s0, final = _sg_engine(m)
+        @test _sg_step(s0, LK.CDATA_ELEMENT) === s0
+        @test LK.same_state(final, s0)
+        for type in (LK.C_CDATA, LK.C_RCDATA)
+            e = _sg_define!(_sg_element("x"), nothing; type=type)
+            s = LK.make_state_engine(e)
+            @test _sg_step(s, LK.CDATA_ELEMENT) === s
+            @test LK.same_state(e.structure.final_state, s)
+            @test _sg_step(s, a) === nothing
+        end
+        @test LK.make_state_engine(
+            _sg_define!(_sg_element("x"), nothing; type=LK.C_EMPTY)
+        ) === nothing
+        @test LK.make_state_engine(_sg_element("x")) === nothing
+        @test _sg_step(nothing, a) === nothing                  # 160-161
+    end
+
+    @testset "omitted tags (model.c 236-283)" begin
+        span = _sg_element("span")
+        div = _sg_define!(_sg_element("div"), _sg_leaf(span); omit_open=true)
+        body = _sg_define!(_sg_element("body"), _sg_leaf(div); omit_open=true)
+        s0, _ = _sg_engine(_sg_leaf(body))
+        path = LK.dtd_element[a]
+        @test LK.find_omitted_path(s0, body, path) == 0
+        @test isempty(path)
+        @test LK.find_omitted_path(s0, div, path) == 1
+        @test path == [body]
+        @test LK.find_omitted_path(s0, span, path) == 2
+        @test path == [body, div]
+        @test LK.find_omitted_path(s0, c, path) == -1
+        @test LK.find_omitted_path(nothing, c, path) == -1
+        body.structure.omit_open = false                        # 251
+        @test LK.find_omitted_path(s0, span, path) == -1
+        # over an equivalence link (261-270): x may be left out, `live` may be omitted
+        live = _sg_define!(_sg_element("live"), _sg_leaf(c); omit_open=true)
+        s0, _ = _sg_engine(
+            _sg_group(LK.MT_SEQ, LK.MC_ONE, _sg_leaf(b, LK.MC_OPT), _sg_leaf(live))
+        )
+        @test LK.find_omitted_path(s0, c, path) == 1
+        @test path == [live]
+        # a dead end (the newest transition, tried first) is taken off the path again (254-256)
+        dead = _sg_define!(_sg_element("dead"), _sg_leaf(a); omit_open=true)
+        s0, _ = _sg_engine(
+            _sg_group(LK.MT_OR, LK.MC_ONE, _sg_leaf(live),
+                _sg_group(LK.MT_SEQ, LK.MC_ONE, _sg_leaf(dead), _sg_leaf(b)))
+        )
+        @test LK.find_omitted_path(s0, c, path) == 1
+        @test path == [live]
+        # Known difference: an omissible element without an engine leads nowhere
+        hr = _sg_define!(_sg_element("hr"), nothing; type=LK.C_EMPTY, omit_open=true)
+        s0, _ = _sg_engine(_sg_leaf(hr))
+        @test LK.find_omitted_path(s0, c, path) == -1
+    end
+
+    @testset "character classes (charmap.c 40-74)" begin
+        cls = LK.new_charclass().class
+        of(c) = cls[Int(c) + 1]
+        @test length(cls) == 256
+        for (chars, mask) in (("azAZ", LK.sgml_CH_LCLETTER), ("09", LK.sgml_CH_DIGIT),
+            (".-", LK.sgml_CH_CNM),
+            (":_", LK.sgml_CH_CNMSTRT), (" \t", LK.sgml_CH_WHITE), ("\r", LK.sgml_CH_RE),
+            ("\n", LK.sgml_CH_RS), ("`{@[/;", 0x00))
+            for ch in chars
+                @test of(ch) == mask
+            end
+        end
+        @test of(183) == LK.sgml_CH_CNM
+        for code in (192, 214, 216, 246, 248, 255)
+            @test of(code) == LK.sgml_CH_CNMSTRT
+        end
+        for code in (0, 191, 215, 247)
+            @test of(code) == 0x00
+        end
+    end
+
+    @testset "character functions (charmap.c 77-113)" begin
+        want = ['<', '>', '<', '/', '=', ':', '"', '\'', '%', '&', ';', '<', '!', '>', '<',
+            '?', '>', '(', ')',
+            ',', '&', '|', '?', '+', '[', ']', '*', '\n', '\r', '-', '\0']   # CF_NG is left 0 by sgml_calloc
+        @test LK.new_charfunc().func == UInt32.(want)
+        @test (LK.CF_STAGO, LK.CF_NS, LK.CF_NG, LK.CF_ENDTABLE) == (0, 5, 30, 31)     # dtd.h
+    end
+
+    @testset "dialects (dtd.h)" begin
+        ds = (
+            LK.DL_SGML,
+            LK.DL_HTML,
+            LK.DL_HTML5,
+            LK.DL_XHTML,
+            LK.DL_XHTML5,
+            LK.DL_XML,
+            LK.DL_XMLNS
+        )
+        @test map(LK.IS_SGML_DIALECT, ds) == (true, true, true, false, false, false, false)
+        @test map(LK.IS_HTML_DIALECT, ds) == (false, true, true, true, true, false, false)
+        @test map(LK.IS_HTML5_DIALECT, ds) ==
+            (false, false, true, false, true, false, false)
+        @test map(LK.IS_XML_DIALECT, ds) == (false, false, false, true, true, true, true)
+    end
+
+    @testset "name spaces (xmlns.c 80-110)" begin
+        function ns(name)
+            x = LK.xmlns()
+            x.name = name
+            return x
+        end
+        s1, s2 = LK.dtd_symbol(), LK.dtd_symbol()
+        p = LK.dtd_parser{Nothing}()
+        @test !p.on_begin_element && !p.on_xmlns                # Known difference: flags for the callbacks
+        @test LK.xmlns_find(p, s1) === nothing
+        outer, inner, parsers, dflt = ns(s1), ns(s1), ns(s2), ns(nothing)
+        parsers.next = dflt
+        p.xmlns = parsers
+        parent, child = LK.sgml_environment(), LK.sgml_environment()
+        child.parent = parent
+        parent.xmlns = outer
+        p.environments = child
+        @test LK.xmlns_find(p, s1) === outer
+        child.xmlns = inner
+        @test LK.xmlns_find(p, s1) === inner
+        @test LK.xmlns_find(p, s2) === parsers
+        @test LK.xmlns_find(p, nothing) === dflt
+        colon = UInt32(':')
+        local_of(s) =
+            (r=LK.isxmlns(_sg_text(s), colon); r === nothing ? nothing : collect(r))
+        @test local_of("xmlns") == UInt32[]
+        @test local_of("xmlns:ab") == _sg_text("ab")
+        @test local_of("xmlns:") == UInt32[]
+        @test local_of("xmlnsab") === nothing
+        @test local_of("xml") === nothing
+        @test local_of("ymlns") === nothing
+    end
+end

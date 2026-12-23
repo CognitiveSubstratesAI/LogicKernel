@@ -2,3 +2,6 @@
 vendor/** -text -whitespace linguist-vendored
 # the vendored clib library files (packages/clib/*.pl) are byte-identical copies of the pin's; the Julia ports beside them (*.jl) are ours
 packages/clib/*.pl -text -whitespace linguist-vendored
+# the vendored sgml library files and DTD folder (packages/sgml) are byte-identical copies of the pin's
+packages/sgml/*.pl -text -whitespace linguist-vendored
+packages/sgml/DTD/* -text -whitespace linguist-vendored

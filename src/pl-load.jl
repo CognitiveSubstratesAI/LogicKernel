@@ -44,7 +44,8 @@ const _static_before_unix = (
     ("mallocinfo", install_mallocinfo),
     ("streaminfo", install_streaminfo),
     ("uuid", install_uuid),
-    ("socket", install_socket)
+    ("socket", install_socket),
+    ("sgml2pl", install_sgml2pl)
 )
 # PORT: pl-load.c static_extensions
 # (upstream's initialisers come from static_packages.h)

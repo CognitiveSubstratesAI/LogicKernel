@@ -135,6 +135,8 @@ D0164_ALLOW=(
     'throw/1  to  abo''rt some'
     # packages/clib/esymbols.ic:497, the errno name in the port's table (packages/clib/nonblockio.jl)
     ':econnabo''rted'
+    # packages/sgml/DTD/HTML5.dtd:46, the attribute name in upstream's vendored DTD (copied byte for byte)
+    'onabo''rt CDATA #IMPLIED'
 )
 
 # FAIL CLOSED (audit D-0652 item 1). A filter that emits nothing would pass every line to "no hit": a silent

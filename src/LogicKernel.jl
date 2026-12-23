@@ -152,6 +152,24 @@ include("../packages/clib/uuid.jl")   # swipl-devel packages/clib/uuid.c — oss
 include("../packages/clib/sched.jl")   # swipl-devel packages/clib/sched.c — library(sched) (S13CSCHD)
 include("../packages/clib/nonblockio.jl")   # swipl-devel packages/clib/nonblockio.c — the TCP/IPv4 calls (S13CSOCK)
 include("../packages/clib/socket.jl")   # swipl-devel packages/clib/socket.c, sockcommon.c — the foreign half of library(socket), TCP/IPv4 (S13CSOCK)
+# swipl-devel packages/sgml: the SGML/XML library (S13SG1, S13SG2)
+include("../packages/sgml/sgmldefs.jl")   # packages/sgml/sgmldefs.h — ichar and the limits
+include("../packages/sgml/utf8.jl")   # packages/sgml/utf8.c, utf8.h
+include("../packages/sgml/util.jl")   # packages/sgml/util.c, util.h
+include("../packages/sgml/model_h.jl")   # packages/sgml/model.h, the records of model.c
+include("../packages/sgml/dtd.jl")   # packages/sgml/dtd.h — the constants and records of a DTD
+include("../packages/sgml/charmap.jl")   # packages/sgml/charmap.c
+include("../packages/sgml/model.jl")   # packages/sgml/model.c, model.h — the content-model state engine
+include("../packages/sgml/xmlns_h.jl")   # packages/sgml/xmlns.h — a name space binding
+include("../packages/sgml/parser_h.jl")   # packages/sgml/parser.h — the parser records
+include("../packages/sgml/xmlns.jl")   # packages/sgml/xmlns.c — xmlns_find, xmlns_free
+include("../packages/sgml/xml_unicode.jl")   # packages/sgml/xml_unicode.c (generated)
+include("../packages/sgml/error.jl")   # packages/sgml/error.c — sgml2pl_error, ERR_TYPE and ERR_DOMAIN only
+include("../packages/sgml/quote.jl")   # packages/sgml/quote.c
+include("../packages/sgml/catalog.jl")   # packages/sgml/catalog.c, catalog.h
+include("../packages/sgml/parser.jl")   # packages/sgml/parser.c — the SGML/XML parser (S13SPJ)
+include("../packages/sgml/xsd.jl")   # packages/sgml/xsd.c — xsd_number_string/2, xsd_time_string/3 (S13SG3)
+include("../packages/sgml/sgml2pl.jl")   # packages/sgml/sgml2pl.c — install_sgml2pl (before pl-load.jl)
 include("pl-load.jl")          # swipl-devel src/pl-load.c — '$activate_static_extension'/1 and bindForeign (FILESEX-1)
 include("zlib4pl.jl")          # packages/zlib/zlib4pl.c — the carrier binding: the typed ccall wrappers of libz (Zlib_jll), the z_stream/gz_header records (ZLIB1 piece Z1; reusable by the zip port; no UPSTREAM header: packages/zlib is a gitlink)
 include("minizip/ioapi.jl")    # swipl-devel src/minizip/ioapi.c, ioapi.h and the three archive sources of src/pl-zip.c — the IO layer of the minizip hand port (ZIP1-1)

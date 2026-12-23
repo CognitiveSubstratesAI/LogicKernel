@@ -1,7 +1,7 @@
 # ORIGINAL: the kernel's home tree (R2 LB4 chunk a, design evidence/r2/design/loader_boot.md LD6) — no swipl-devel counterpart; the shape is cmake/InstallSource.cmake:8-25.
 # test/test_home_tree.jl — tools/build_home.jl builds the tree of relative links the `home` flag names: home/boot/<f>.pl and
-# home/library/<path> link each vendored file (vendor/swipl-devel), home/library/ext/plunit links packages/plunit and home/library/ext/clib links packages/clib. Rows: every link
-# is relative and resolves to its vendored file; the set of links is EXACTLY the vendored files plus ext/plunit and ext/clib (one extractor for the
+# home/library/<path> link each vendored file (vendor/swipl-devel), home/library/ext/plunit links packages/plunit and home/library/ext/clib links packages/clib and home/library/ext/sgml links packages/sgml. Rows: every link
+# is relative and resolves to its vendored file; the set of links is EXACTLY the vendored files plus ext/plunit, ext/clib and ext/sgml (one extractor for the
 # wanted set and the found set, both non-empty); a stale tree is repaired (a link with another target, a link nothing wants, a
 # missing link, an ext/plunit link with another target, an empty directory left behind) and a second build changes nothing; a real file in
 # the tree is an error and is not deleted.
@@ -40,6 +40,7 @@ function _ht_wanted()::Vector{String}
     end
     push!(want, joinpath("library", "ext", "plunit"))
     push!(want, joinpath("library", "ext", "clib"))
+    push!(want, joinpath("library", "ext", "sgml"))
     return sort!(want)
 end
 
@@ -47,11 +48,11 @@ mktempdir() do tmp
     home = joinpath(tmp, "home")
     want = _ht_wanted()
 
-    @testset "the home tree: relative links, one per vendored file, ext/plunit, ext/clib" begin
+    @testset "the home tree: relative links, one per vendored file, ext/plunit, ext/clib, ext/sgml" begin
         @test build_home(home) == home
         links = _ht_links(home)
-        # NON-VACUITY: 26 boot files + 210 library files + 5 INDEX.pl + ext/plunit + ext/clib
-        @test length(want) == 26 + 210 + 5 + 2
+        # NON-VACUITY: 26 boot files + 210 library files + 5 INDEX.pl + ext/plunit + ext/clib + ext/sgml
+        @test length(want) == 26 + 210 + 5 + 3
         @test !isempty(links)
         @test sort!(collect(keys(links))) == want       # nothing missing, nothing extra
         for (rel, text) in links
@@ -63,6 +64,9 @@ mktempdir() do tmp
             elseif rel == joinpath("library", "ext", "clib")
                 @test isdir(target)
                 @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "clib"))
+            elseif rel == joinpath("library", "ext", "sgml")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "sgml"))
             else
                 @test isfile(target)                    # the link resolves
                 @test realpath(target) == realpath(joinpath(_HT_VENDOR, rel))
@@ -75,6 +79,8 @@ mktempdir() do tmp
         @test isfile(joinpath(home, "library", "dcg", "basics.pl"))
         @test isfile(joinpath(home, "library", "ext", "plunit", "plunit.pl"))
         @test isfile(joinpath(home, "library", "ext", "clib", "filesex.pl"))
+        @test isfile(joinpath(home, "library", "ext", "sgml", "xpath.pl"))
+        @test isfile(joinpath(home, "library", "ext", "sgml", "DTD", "HTML5.dtd"))
         # the content read through the tree is the vendored file's
         @test read(joinpath(home, "boot", "init.pl")) ==
             read(joinpath(_HT_VENDOR, "boot", "init.pl"))
