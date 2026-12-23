@@ -1,0 +1,13 @@
+mul 1008
+sub1 1016
+add1 1016
+shr1 1016
+shr63 1016
+shr64 1008
+shr65 1008
+shr128 1008
+neg 1008
+shl1_A 1008
+sub1_small 1008
+a64sub 1016
+sub_big_small 1016

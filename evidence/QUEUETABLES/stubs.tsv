@@ -1,0 +1,17 @@
+# QUEUETABLES (b): the 14 refusal stubs (NotPortedError) on origin/main 6ef6720485fd: they do NOT count as done (D-1311 (1b)); they stay LEFT in the queue.
+# Style of docs/r2_owners.tsv (D-0453): key<TAB>owner step<TAB>note. Columns here: key | owner | note | C file | queue name | Julia place file:line (the marker line; the refusal is in that function).
+# Owner: the QLF rows -> LB3 (docs/r2_owners.tsv:75 `kfile:pl-qlf.jl LB3`; the QLF-1 reader/writer state, per the CLAQLF lane); the zip rows -> ZIP1 (docs/r2_owners.tsv:132-145).
+pred:$close_wic/0	LB3	whole body is `_qlf_refused` (NotPortedError by name, pl-qlf.jl:552-560); needs the QLF reader/writer (wic_state, XR tables)	src/pl-qlf.c	$close_wic	src/pl-qlf.jl:651
+pred:$file_hash/2	LB3	whole body is `_qlf_refused` (NotPortedError by name, pl-qlf.jl:552-560); needs the QLF reader/writer (wic_state, XR tables)	src/pl-qlf.c	$file_hash	src/pl-qlf.jl:587
+pred:$map_id/2	LB3	whole body is `_qlf_refused` (NotPortedError by name, pl-qlf.jl:552-560); needs the QLF reader/writer (wic_state, XR tables)	src/pl-qlf.c	$map_id	src/pl-qlf.jl:659
+pred:$open_wic/2	LB3	whole body is `_qlf_refused` (NotPortedError by name, pl-qlf.jl:552-560); needs the QLF reader/writer (wic_state, XR tables)	src/pl-qlf.c	$open_wic	src/pl-qlf.jl:643
+pred:$qlf_close/0	LB3	whole body is `_qlf_refused` (NotPortedError by name, pl-qlf.jl:552-560); needs the QLF reader/writer (wic_state, XR tables)	src/pl-qlf.c	$qlf_close	src/pl-qlf.jl:635
+pred:$qlf_is_compatible/1	LB3	whole body is `_qlf_refused` (NotPortedError by name, pl-qlf.jl:552-560); needs the QLF reader/writer (wic_state, XR tables)	src/pl-qlf.c	$qlf_is_compatible	src/pl-qlf.jl:571
+pred:$qlf_load/2	LB3	whole body is `_qlf_refused` (NotPortedError by name, pl-qlf.jl:552-560); needs the QLF reader/writer (wic_state, XR tables)	src/pl-qlf.c	$qlf_load	src/pl-qlf.jl:603
+pred:$qlf_module/2	LB3	whole body is `_qlf_refused` (NotPortedError by name, pl-qlf.jl:552-560); needs the QLF reader/writer (wic_state, XR tables)	src/pl-qlf.c	$qlf_module	src/pl-qlf.jl:595
+pred:$qlf_open/1	LB3	whole body is `_qlf_refused` (NotPortedError by name, pl-qlf.jl:552-560); needs the QLF reader/writer (wic_state, XR tables)	src/pl-qlf.c	$qlf_open	src/pl-qlf.jl:627
+pred:$qlf_sources/2	LB3	whole body is `_qlf_refused` (NotPortedError by name, pl-qlf.jl:552-560); needs the QLF reader/writer (wic_state, XR tables)	src/pl-qlf.c	$qlf_sources	src/pl-qlf.jl:579
+pred:$qlf_versions/6	LB3	whole body is `_qlf_refused` (NotPortedError by name, pl-qlf.jl:552-560); needs the QLF reader/writer (wic_state, XR tables)	src/pl-qlf.c	$qlf_versions	src/pl-qlf.jl:563
+pred:$unmap_id/1	LB3	whole body is `_qlf_refused` (NotPortedError by name, pl-qlf.jl:552-560); needs the QLF reader/writer (wic_state, XR tables)	src/pl-qlf.c	$unmap_id	src/pl-qlf.jl:667
+pred:zip_close_/2	ZIP1	argument checks, then NotPortedError at the first minizip call (pl-zip.jl); needs the zip reader/writer	src/pl-zip.c	zip_close_	src/pl-zip.jl:132
+pred:zip_file_info_/3	ZIP1	argument checks, then NotPortedError at the first minizip call (pl-zip.jl); needs the zip reader/writer	src/pl-zip.c	zip_file_info_	src/pl-zip.jl:257

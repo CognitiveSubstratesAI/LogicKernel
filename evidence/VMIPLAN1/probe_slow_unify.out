@@ -1,0 +1,6 @@
+baseline 1
+debug-minus-normal 1 t_unify(a,a)
+debug-minus-normal 1 t_unify(a,a)
+debug-minus-normal 2 t_unify2(a,a)
+debug-minus-normal 1 t_eqvv(a,a)
+debug-minus-normal 0 t_true

@@ -1,0 +1,41 @@
+default true
+baseline delta of call(true): 1
+delta 2 t_eq_vv(a,a)
+delta 2 t_eq_vc(a)
+delta 2 t_neq_vv(a,b)
+delta 2 t_neq_vc(b)
+delta 2 t_var(_5522)
+delta 2 t_nonvar(a)
+delta 2 t_int(1)
+delta 2 t_rational(1)
+delta 2 t_float(1.5)
+delta 2 t_number(1)
+delta 2 t_atomic(a)
+delta 2 t_atom(a)
+delta 2 t_string("s")
+delta 2 t_compound(f(x))
+delta 2 t_callable(a)
+delta 1 t_true
+delta 4 t_fail
+delta 3 t_cond(a)
+delta 4 t_cond(b)
+delta 1 t_unify(a,a)
+delta 1 t_cut(1)
+delta 1 t_user
+delta 2 to_isadd(1,2)
+delta 2 to_isadd2(1,3)
+delta 1 to_cmp(1,2)
+delta 2 to_arg(f(1),1)
+delta 2 to_arg2(f(1,2),2)
+result ex(error(type_error(evaluable,a/0),context(system:(is)/2,_248))) | ex(error(type_error(evaluable,a/0),context(system:(is)/2,_386))) t_arith_err(a)
+result ex(error(type_error(evaluable,a/0),context(system:(<)/2,_518))) | ex(error(type_error(evaluable,a/0),context(system:(<)/2,_650))) t_cmp_err(a)
+result true | true t_eq_cyc
+result false | false t_nonvar(_84)
+result false | false t_var(a)
+result false | false t_neq_vv(a,a)
+result false | false t_eq_vc(b)
+result ex(error(type_error(evaluable,a/0),context(to_isadd/2,_778))) | ex(error(type_error(evaluable,a/0),context(system:(is)/2,_912))) to_isadd(a,_128)
+result ex(error(type_error(compound,a),context(arg/3,_1030))) | ex(error(type_error(compound,a),context(arg/3,_1142))) to_arg(a,_140)
+result false | false t_unify(a,b)
+after debug/0 false
+after nodebug/0 true

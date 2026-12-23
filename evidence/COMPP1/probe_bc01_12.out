@@ -1,0 +1,12 @@
+bc01-user-(user:m3:foo)
+bc02-m2-(m2:foo)
+bc03-m2-true
+bc04-user-(user:foo)
+bc05-m2-bar
+bc06-user-(user:m2:bar)
+bc07-user-(user:bar)
+bc08-mm-true
+bc09-user-(user:foo)
+bc10-mm-(mm:foo)
+bc11-user-(user:m5:z)
+bc12-m5-(m5:z)

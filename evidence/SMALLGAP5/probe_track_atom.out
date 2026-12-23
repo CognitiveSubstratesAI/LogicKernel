@@ -1,0 +1,3 @@
+track_atom_current=no
+track_atom_defined=no
+track_atom_call=existence_error(procedure,'$track_atom'/2)

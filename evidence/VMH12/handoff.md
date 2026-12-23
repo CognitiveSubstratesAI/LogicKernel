@@ -1,0 +1,42 @@
+# VMH12 handoff (edit-only: no Julia run, nothing pushed; audit D-1567 item 1)
+
+Worktree ~/code/lk-lane-rg2, branch wip/trackatom-1 (on 42778bddc). Upstream is the pin 18168e629eab (10.1.20): every upstream line
+below is read with `git show 18168e629eab:src/pl-vmi.c` (the checkout in ~/dev-zone/swipl-devel sits on a later commit, its line
+numbers are NOT the pin's). Source: evidence/VMH1/handoff.md (the 12 names), evidence/SMALLGAP5/handoff.md (the VMH row :27, the
+"no caller" line :19).
+
+Result: no helper of the 12 is class (b). One is (a) (already marked, in another file). Eleven are (c). No src/ file is touched, no code written.
+
+| name | class | upstream (pin) | Julia | action |
+|---|---|---|---|---|
+| bvar_globalise | (a) | pl-vmi.c:1125 (helper), called :1119 from `bvar_cont` | src/pl-vmi.jl:1130 (marker, a function `bvar_globalise(voffset)` that writes nothing), test/core_lang/test_vmiplan2_swipl.jl:36, manifest row test/static_analysis_manifest.jl:7013; the run loop's `bvar_cont` label src/pl-wam.jl:4982-4994 says why (no variable lives in a frame slot) | none: the marker exists under its name, in src/pl-vmi.jl and not in src/pl-wam.jl, which is why the VMH1 grep of pl-wam.jl missed it. No second marker added in pl-wam.jl (it would be a duplicate of :1130) |
+| retry | (c) | pl-vmi.c:386-436 (`#if O_DEBUGGER` :385-437), reads `debugstatus.retryFrame`, `findStartChoice`, `discardChoicesAfter(.., FINISH_EXTERNAL_EXCEPT_UNDO)`, then `VMH_GOTO(depart_or_retry_continue)` :426; its only entry is the macro `TRACE_RETRY` = `VMH_GOTO(retry)` (pl-wam.c:2538), used at pl-vmi.c:2307 (I_EXITFACT) and :7067, :7078, :7099, :7121, :7160, :7197 (the debug continuations), all after `tracePort()` answered `PL_TRACE_ACTION_RETRY` | no label. Pieces it reads exist: `findStartChoice` src/pl-wam.jl:861-867 (its header says the callers come with the debugger step), `FINISH_EXTERNAL_EXCEPT_UNDO` :930, `dbg_discardChoicesAfter` :3619, `debugstatus.retryFrame` is not a field (src/pl-trace.jl:933-941, src/pl-thread.jl:764). `tracePort` has no code (grep over src/: only the comment src/pl-wam.jl:7147) | record only. Rests on SMALLGAP5 handoff :19 ("the debugger's yield helpers ... have no code yet") and on the fact that no kernel path returns `PL_TRACE_ACTION_RETRY` |
+| i_exit_alerted | (c) | pl-vmi.c:2185-2206, entered from I_EXIT :2178-2179 when `LD->alerted != 0`; three branches: `ALERT_BUFFER` (:2186-2189, `release_string_buffers_from_frame`), `Coverage(FR, EXIT_PORT)` (:2190), `debugstatus.debugging` (:2193-2201 inside `#if O_DEBUGGER` :2192-2202, `tracePort` then `VMH_GOTO(debug_exit_continue)`); otherwise `VMH_GOTO(exit_continue)` | I_EXIT src/pl-wam.jl:6832-6836 goes straight to `exit_continue` (its DIVERGES names the helper). `updateAlerted` src/pl-wam.jl:213-235 carries no debug, buffer or coverage bit (its "no code yet" line). Branch 1: the kernel has no `fli.string_buffers` (`BUF_STACK` is nothing, src/pl-read.jl:5376; same DIVERGES for b_failed at src/pl-wam.jl:8632). Branch 2: a named refusal, src/pl-coverage.jl:14-17 (`'$cov_start'/1` raises, `active` stays 0). Branch 3: the debugger | record only. Every other `alerted` bit (signal, wakeup, undo, limits, profile) reaches `exit_continue` through this helper without a statement, so the straight jump is the same for them. The debug branch rests on SMALLGAP5 :19; on `debug_exit_continue` below |
+| foreign_resume | (c) | pl-vmi.c:4582-4602 (`PC -= 3`, finds `FFR_ID`, sets `FNDET_CONTEXT.control = FRG_RESUME`); sole entry pl-wam.c:3876-3883 (resume of a query whose `yield.term == YIELD_TERM_FOREIGN`), set by pl-vmi.c:4742-4750 (I_FEXITNDET, `rc` has `YIELD_PTR`), which a foreign predicate produces with `PL_yield_address()` (pl-fli.c:4849 `_PL_yield_address`, SWI-Prolog.h:344); the only caller of the macro in the pin is src/wasm/pl-wasm.c:95 (a WASM build) | no label. `YIELD_TERM_FOREIGN` src/pl-wam.jl:562-564 (a constant, no reader); I_FEXITNDET asserts there is no yield: src/pl-wam.jl:8443; `discardForeignFrame` asserts too: :1578; `FRG_RESUME`/`YIELD_PTR` constants src/pl-incl.jl:2281-2311; there is no `PL_yield_address`/`_PL_yield_address` function in src/ (grep) | record only. Not reachable by a Prolog program on this kernel: its foreign predicates are Julia functions and none yields. Rests on SMALLGAP5 :19 (the resume branch, pl-wam.c:3884, has no code) and on the assert at :8443 (a named refusal there) |
+| b_throw_unwind_debug | (c) | pl-vmi.c:5113-5211, entered from b_throw_debug :5102-5103 when `debugstatus.debugging`, and from debug_resume :7247-7248; walks the frames, calls `tracePort(FR, ch, EXCEPTION_PORT, PC)` (:5161), `debug_yield(EXCEPTION_PORT)` (:5180), `dbg_except_*` and `dbg_except_start_tracer` (:5196) | `b_throw_debug` src/pl-wam.jl:8845-8851 jumps to `b_throw_unwind` without the `debugging` test (its DIVERGES says so; the two GC points are named there). `dbg_except_unwind_ltop` :1801, `dbg_except_discard_frame` :3613, `dbg_except_start_tracer` :3588-3593 and `debug_yield` :569-584 are written, none has a caller | record only. Rests on SMALLGAP5 :19. Open question for a probe: with `debug/0` on and no spy point the helper's one output is the `tracePort` call, which needs a trace or spy; nothing a probe can read without the tracer |
+| debug_call_continue | (c) | pl-vmi.c:7057-7073; entered :2046 (`depart_alerted`, `tracePort(.., CALL_PORT)` :2024-2048) and from debug_resume :7229 | none; `tracePort` has no code; `debug_yield` src/pl-wam.jl:576 has no caller (its comment :574) | record only (SMALLGAP5 :19) |
+| debug_exit_continue | (c) | pl-vmi.c:7075-7094; entered :2200 (i_exit_alerted) and :7231 | none. Note its non-tracer effect: `BFR->type == CHP_DEBUG && BFR->frame == FR` drops that choice (:7090-7091); the kernel creates no `CHP_DEBUG` for a debugged call (src/pl-wam.jl:8021, :6008, :6140 say so) | record only (SMALLGAP5 :19) |
+| debug_unify_continue | (c) | pl-vmi.c:7096-7111; entered :1814 (`i_enter_alerted`, :1806-1816) and :7237 | none | record only (SMALLGAP5 :19) |
+| debug_redo_continue | (c) | pl-vmi.c:7113-7152; entered :6903, :6965 and :7235 | none | record only (SMALLGAP5 :19) |
+| debug_cut_call_continue | (c) | pl-vmi.c:7154-7192; entered :2668 (`I_CUT`, `tracePort(.., CUT_CALL_PORT)`) and :7239 | none | record only (SMALLGAP5 :19) |
+| debug_cut_exit_continue | (c) | pl-vmi.c:7194-7214; entered :7190 and :7241 | none | record only (SMALLGAP5 :19) |
+| debug_resume | (c) | pl-vmi.c:7216-7256; sole entry pl-wam.c:3884-3895 (resume of a query whose `yield.term == YIELD_TERM_DEBUG`) | none: the resume branch of `PL_next_solution` has no code (src/pl-wam.jl:3628, the comment of `is_yieled_exception`); `YIELD_TERM_DEBUG` :565-567; `trace_yield_port` src/pl-global.jl:976 | record only (SMALLGAP5 :19) |
+
+## Why the six `debug_*_continue` and `debug_resume` stay uncoded
+All seven sit after `tracePort()` (pl-trace.c), which has no Julia code (`grep tracePort src/` finds one comment, src/pl-wam.jl:7147),
+and the one status that leads to `debug_yield` is `PL_TRACE_ACTION_YIELD`, which only `tracePort` returns when the query was opened with
+`PL_Q_TRACE_WITH_YIELD|PL_Q_ALLOW_YIELD` (pl-trace.c:538 at the pin). The kernel's one `PL_Q_ALLOW_YIELD` query is the engine
+interactor (src/pl-thread.jl:4964, pl-thread.c:4160), which yields through `I_YIELD`, not through the debugger. Per the brief, no code is
+written before a Release-oracle probe shows the helper reached.
+
+## What a probe would have to show (for the next agent, only if the debugger step is taken up)
+- `retry`, the `debug_*_continue` group, `debug_resume`, `b_throw_unwind_debug`: a swipl run under `debug` plus a spy point or the
+  `prolog_trace_interception/4` hook (library hook, set from a script) that answers `retry`, `fail`, `ignore`. The first
+  two need `tracePort` (pl-trace.c), which is the debugger step's own port, not a helper.
+- `i_exit_alerted` with `ALERT_DEBUG`: the only effect without a tracer is `debug_exit_continue`'s `CHP_DEBUG` pop; it can be seen only if the
+  kernel first creates `CHP_DEBUG` at call (pl-vmi.c:6140 area).
+
+## Unrun
+Nothing run: no Julia, no `tools/warm.sh check` (src/ not touched), no swipl probe. The claims "no function `tracePort`/`PL_yield_address`"
+are greps over src/ at 42778bddc. The "O_DEBUGGER" guard of `retry` and `b_throw_unwind_debug` is read at pl-vmi.c:385-437 and :5213 of the pin (`#if` :5063); a Release
+build of 10.1.20 defines O_DEBUGGER (not measured here).
