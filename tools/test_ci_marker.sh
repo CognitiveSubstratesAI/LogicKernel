@@ -389,7 +389,7 @@ check() {
 # the definition itself: both sides non-empty
 nci="$(grep -c '^CI	.*	success$' "$TSV")"; nsk="$(grep -c '^CI	.*	skipped$' "$TSV")"; nev="$(grep -c "^$EV	" "$TSV")"
 nu="$(grep -v '^#' "$TSV" | cut -f1,2 | sort | uniq -d | wc -l)"
-{ [ "$nci" = 15 ] && [ "$nsk" = 13 ] && [ "$nev" = 28 ] && [ "$nu" = 0 ]; } && ok "ci_marker_jobs.tsv: CI 15 executed + 13 skipped-by-design, Evidence 28, no duplicate (workflow, job) row" || bad "tsv counts $nci/$nsk/$nev dup $nu"
+{ [ "$nci" = 21 ] && [ "$nsk" = 13 ] && [ "$nev" = 34 ] && [ "$nu" = 0 ]; } && ok "ci_marker_jobs.tsv: CI 21 executed + 13 skipped-by-design, Evidence 34, no duplicate (workflow, job) row" || bad "tsv counts $nci/$nsk/$nev dup $nu"
 
 # the verdict rows (real tool)
 check "all green, --dry-run: verdict OK, nothing written (a fake lib under HOME is never sourced)" ok clean 0 no dry "verdict OK for ${C2:0:12}" --dry-run
@@ -404,7 +404,7 @@ check "one failed Evidence job: refused, no marker" "fail|$EV|static analysis 7/
 check "a required job missing: refused" "drop|CI|Tooling · fast" clean 1 no stub "Tooling · fast: job missing"
 check "a job NAMED ONE CHARACTER DIFFERENTLY from the tsv: refused (unlisted, fail closed)" "rename|$EV|static analysis 7/18" clean 1 no stub "static analysis 7/1X: a job tools/ci_marker_jobs.tsv does not list"
 check "...and the tsv's own name is reported missing" "rename|$EV|static analysis 7/18" clean 1 no stub "static analysis 7/18: job missing"
-check "a job that must succeed was skipped: refused" "skip|$EV|reference · files 1/2" clean 1 no stub "skipped, expected success"
+check "a job that must succeed was skipped: refused" "skip|$EV|reference · files 1/4" clean 1 no stub "skipped, expected success"
 check "a by-design skip that RAN: refused (the table says skipped)" "succeed|CI|Static analysis 1/9" clean 1 no stub "Static analysis 1/9: success, expected skipped"
 check "a job the file does not list: refused (fail closed)" "extra|CI|Brand new job" clean 1 no stub "does not list"
 check "CI green but no Evidence run yet: PENDING (exit 3), no marker (N7: the run may not have registered yet)" "norun|$EV" clean 3 no stub "no run at this SHA yet"
@@ -561,7 +561,7 @@ SCEN=(
     "fail|$EV|static analysis 7/18@clean@1@no@stub@static analysis 7/18: failure"
     "drop|CI|Tooling · fast@clean@1@no@stub@job missing"
     "rename|$EV|static analysis 7/18@clean@1@no@stub@does not list"
-    "skip|$EV|reference · files 1/2@clean@1@no@stub@skipped, expected success"
+    "skip|$EV|reference · files 1/4@clean@1@no@stub@skipped, expected success"
     "succeed|CI|Static analysis 1/9@clean@1@no@stub@expected skipped"
     "extra|CI|Brand new job@clean@1@no@stub@does not list"
     "norun|$EV@clean@3@no@stub@no run at this SHA yet"

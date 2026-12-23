@@ -3459,6 +3459,48 @@ MUTANTS = [
         @test occursin(raw"LOGICKERNEL_TERM_ONLY: ${{ matrix.term }}", ci)
         @test occursin("LOGICKERNEL_REQUIRE_SWIPL: '1'", ci)
     end
+    # THE FILE GROUPS, ONE EXTRACTOR PER WORKFLOW (audit D-1636): a gather that reads 3 of 6 groups is green and wrong.
+    # Every place of a workflow that states the group count must state the same one, and the job list tools/ci_marker.sh
+    # reads (tools/ci_marker_jobs.tsv) must name exactly the groups 1..N of it.
+    @testset "the file group counts agree: CI.yml 6, evidence.yml FILE_GROUPS 4" begin
+        ci = read(joinpath(_GS_ROOT, ".github", "workflows", "CI.yml"), String)
+        ev = read(joinpath(_GS_ROOT, ".github", "workflows", "evidence.yml"), String)
+        tsv = read(joinpath(_GS_ROOT, "tools", "ci_marker_jobs.tsv"), String)
+        ints(re, text) = [parse(Int, m.captures[1]) for m in eachmatch(re, text)]
+        lists(text) = [
+            parse.(Int, split(m.captures[1], ", ")) for
+            m in eachmatch(r"\bgroup: \[([0-9, ]+)\]", text)
+        ]
+        nci = 6
+        in_ci(re) = ints(re, ci)
+        @test in_ci(
+            r"name: Julia \$\{\{ matrix\.version \}\} · files \$\{\{ matrix\.group \}\}/(\d+)\n"
+        ) == [nci]
+        @test in_ci(r"LOGICKERNEL_FILE_GROUP: \$\{\{ matrix\.group \}\}/(\d+)\n") == [nci]
+        @test lists(ci) == [collect(1:nci)]
+        @test in_ci(r"evidence_ci\.py pkgtest pkgtest-out \"\$VERSION\" (\d+)\n") == [nci]
+        @test in_ci(r"\[ \"\$n\" -eq (\d+) \]") == [nci]
+        @test in_ci(r"\$n of (\d+) groups' lcov") == [nci]
+        nev = ints(r"FILE_GROUPS: '(\d+)'", ev)
+        @test nev == [4]
+        @test ints(
+            r"name: \$\{\{ matrix\.term \}\} · files \$\{\{ matrix\.group \}\}/(\d+)\n", ev
+        ) == nev
+        @test ints(r"LOGICKERNEL_FILE_GROUP: \$\{\{ matrix\.group \}\}/(\d+) ", ev) == nev
+        @test lists(ev) == [collect(1:only(nev))]
+        rows = [split(l, '\t') for l in split(tsv, '\n') if occursin(" · files ", l)]
+        for (job, n) in (
+            ("Julia min", nci),
+            ("Julia 1", nci),
+            ("reference", only(nev)),
+            ("alt", only(nev)),
+            ("alt_interned", only(nev))
+        )
+            names = [r[2] for r in rows if startswith(r[2], job * " · files ")]
+            @test names == ["$job · files $k/$n" for k in 1:n]
+        end
+        @test length(rows) == 2 * nci + 3 * only(nev)
+    end
     # THE RUNNER IMAGE IS PINNED (CI.yml's note above `jobs:`): no job, no matrix entry on a moving
     # `-latest` image; the oracle's cache key names the image. The scan must see every `runs-on`.
     @testset "the CI runner images are pinned, never -latest" begin
