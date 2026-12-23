@@ -1,0 +1,14 @@
+COMP-S03B: fields and structs added by stack S03 (wip/s03-comp-wam) over main 202366c80 (a struct addition restarts the daemon at gating)
+Method: struct blocks of src/*.jl parsed at 202366c80 and at HEAD (script in the handoff), 23 changed src files; fields compared by text.
+Fields on existing structs:
+- PL_global_data{T} (src/pl-global.jl): procedures_is2, procedures_strict_equal2, procedures_not_strict_equal2 :: Procedure{T}, inserted after procedures_arg3 (VMIA1; set by initBuildIns!, `dc_proc` placeholders in the constructor call of src/pl-setup.jl); const comp_breakpoints::Vector{break_point{T}}, appended LAST (COMP4; constructor argument `break_point{T}[]` at the end).
+- PL_local_data{T} (src/pl-global.jl; the positional constructor `_bare_local_data` edited in step): prolog_flag_incomparable_error::Bool after prolog_flag_occurs_check (CHEAPROWS4, default false); slow_unify::Bool after alerted (VMIC1, value computed from the flag mask); trace_yield_port::Int after depth_info_reached (SMALLGAP5, 0); exception_in_hook::Bool and exception_fr_rewritten::Int after exception_processing (WAMGAP2: false, 0).
+- localFrame{T} (src/pl-incl.jl): prof_node::Int before fctx (VMID1; pool constructor in src/pl-gc.jl _grow_pool! passes 0).
+- choice{T} (src/pl-incl.jl): prof_node::Int after frame (VMID1; pool constructor in src/pl-gc.jl passes 0).
+- queryFrame{T} (src/pl-incl.jl): data::Vector{Any}, yield_wstate::wakeup_state, yield_term::Int, appended after fndet_context (WAMGAP1: data; SMALLGAP5: yield_*); constructor in src/pl-gc.jl _grow_pool! gets Any[nothing for _ in 1:PL_MAX_QUERY_DATA], wakeup_state(0, UInt8(0), UInt32(0)), 0.
+New structs:
+- break_point{T} (src/pl-incl.jl, COMP4): clause::Clause{T}, offset::Int, saved_instruction::code (pl-comp.c break_point).
+- pl_sigaction_t{T} (src/pl-setup.jl, COMP7 / PL_sigaction): sa_cfunction::Int, sa_predicate::Union{Nothing,Procedure{T}}, sa_flags::Int (mutable; zero-argument constructor).
+New constants that size or tag a struct field (no struct): PL_MAX_QUERY_DATA = 2 (src/SWI-Prolog.jl); YIELD_TERM_FOREIGN, YIELD_TERM_DEBUG (src/pl-wam.jl); HAS_BREAKPOINTS, ALERT_PROFILE (src/pl-incl.jl).
+New @enum: none. Removed structs or fields: none.
+Boot image / unit costs: a struct change in PL_global_data, PL_local_data, localFrame, choice, queryFrame alters every boot image layout: regenerate at gating.

@@ -10,8 +10,8 @@
 # are not here: nothing TR1 registers enumerates (trie_gen/2,3 are TR2's).
 # NAMED KNOWN DIFFERENCES (kernel-only testsets at the end; the checklist items are in the testsets' text):
 #   KD-1 a bad node handle: `trie_term(foo, _)` is type_error(address, foo) in both (PL_get_pointer_ex; the handle is an integer here);
-#        an integer naming no node is an existence_error(trie_node, H) here, undefined behaviour
-#        in swipl (a fault on 0, a read of freed memory on a destroyed trie) — those rows have NO swipl answer.
+#        an integer naming no node is an existence_error(trie_node, H) here: no oracle row for this case; the exact
+#        current answer is pinned.
 #   (KD-2, an attributed variable in a key, is gone: TR3 ports it, O_TRIE_ATTVAR is defined at the pin (pl-incl.h:256); rows t71-t73 and
 #        t77-t86 are compared with swipl's answers.)
 # The kill rows are `@test`s INSIDE testsets (a top-level failing `@test` gives no verdict in CI mode).
@@ -459,16 +459,12 @@ kd10(R) :- trie_new(T), trie_insert(T, f(a), v, H), trie_insert(T, f(b), w), tri
     @test row("kd3") == _er("kd3", _ec("type_error", _ea("address"), _ec("f", _ea("x"))))
     @test row("kd4") == _er("kd4", _ec("type_error", _ea("address"), _ea("a")))
     @test row("kd5") == _er("kd5", _ea("instantiation_error"))
-    # an integer that names no live node: swipl dereferences it (a fault on 0, a read of freed memory after trie_destroy/1): NO swipl
-    # answer. The kernel: existence_error(trie_node, <the handle>).
+    # KNOWN DIFFERENCE (KD-1): no oracle row for this case; the exact current answer is pinned: existence_error(trie_node, <the handle>).
     @test row("kd6") == _er("kd6", _ea("existence_error"))
     @test row("kd7") == _er("kd7", _ea("existence_error"))
     @test row("kd8") == _er("kd8", _ea("existence_error"))
     @test row("kd9") == _er("kd9", _ea("existence_error"))
-    # KNOWN DIFFERENCE (TR1-K3): the handle of a trie destroyed while a trie_gen choice point is OPEN (the trie holds a reference, so its arena is not
-    # emptied: the node is still there). swipl 10.1.20 (debug build, real run) has NO answer: `unify_trie_term` ASSERTS `trie_ptr->magic == TRIE_MAGIC`
-    # (pl-trie.c:2193) and the process is killed (a release build reads a destroyed trie). The kernel refuses by the magic test of pl_trie_term2_va
-    # (its own DIVERGES, src/pl-trie.jl:2422-2426): existence_error(trie_node, H) and X stays unbound. Without the magic test the node would answer f(a).
+    # KNOWN DIFFERENCE (TR1-K3): no oracle row for this case; the exact current answer is pinned.
     @test row("kd10") == _er("kd10", _el([_ea("existence_error"), _ea("unbound")]))
 end
 

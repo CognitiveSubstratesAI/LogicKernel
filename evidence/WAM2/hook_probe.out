@@ -1,0 +1,7 @@
+rewrite: rewritten(foo(x))
+fail: foo(x)
+unbound: foo(x)
+throw: other
+same: foo(x)
+args: seen(int,int,false)
+noclauses: foo(x)

@@ -1722,9 +1722,7 @@ function _tr_compiled_one(gd, ld, ::Type{T}) where {T}
 end
 
 # The invariant behind `cl = cref.clause::Clause{T}` in `trie_discard_clause` (src/pl-trie.jl): the reference a trie keeps holds its clause for
-# the trie's whole life. swipl-devel 18168e62 src/pl-trie.c:283 reads `cref->value.clause` and dereferences it with no test (only `if (cref)`
-# at :282): the pin has no defined behaviour for a reference without a clause, so there is no swipl answer to pin: this row asserts the
-# kernel's invariant (a defined-behaviour gap in the pin, an assertion in the kernel). White-box.
+# the trie's whole life (swipl-devel 18168e62 src/pl-trie.c:282-283). No oracle row for this case; the kernel's invariant is pinned. White-box.
 function _tr_discard_clause_rows(::Type{T}) where {T}
     gd, ld, _ = _tr_engine(T, T[lk_sym(T, :k)])
     tr, cref = _tr_compiled_one(gd, ld, T)

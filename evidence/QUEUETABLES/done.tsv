@@ -1,0 +1,22 @@
+# QUEUETABLES (a): the 130 rows of the live queue that already exist on origin/main 6ef6720485fd (D-1311 (1a)). Rebuilt D-1311 (1) QUEUE-REBASE against the live workflows/LK_PORT_NAME_MAP.tsv: the 30 rows (16 pl-prims.c, 14 pl-tabling.c) that the name map bridges (counted ported by the queue itself, so no longer queued) came out of the original 160. Built from evidence/QUEUEFIX (measure.py: marker/registration lookup per row), every file:line re-checked against origin/main by git grep -n / git show (UNVERIFIED = not confirmed).
+# status: DONE counts as done; DONE-PARTIAL = real body, one branch refuses (counts as done, flagged); STUB-LEFT = refusal stub, does NOT count (listed again in stubs.tsv).
+# REMOVED 47 rows the queue no longer lists (all 47 functions exist in the pin's C; none renamed). A done row is for a QUEUED function only.
+#   20 rows ($-predicates, $length, \\=@=; pl-files 4, pl-attvar 4, pl-bag 4, pl-coverage 4, pl-list, pl-srcfile, pl-undo, pl-variant): counted on origin/main by the
+#     counter itself, the marker naming the PRED_IMPL C function.
+#   27 rows (25 of os/pl-ctype.c, pl-text.c unify_text, pl-init.c warning): counted on wip/s13r5b and wip/s13r6 (a readable UPSTREAM: header; direct markers).
+C file	C function (queue name)	marker C name(s)	Julia place file:line	marker (the line read at that place)	status
+src/pl-qlf.c	$close_wic	close_wic	src/pl-qlf.jl:651	# PORT: pl-qlf.c close_wic as pl_close_wic0_va	STUB-LEFT
+src/pl-qlf.c	$file_hash	file_hash	src/pl-qlf.jl:587	# PORT: pl-qlf.c file_hash as pl_file_hash2_va	STUB-LEFT
+src/pl-qlf.c	$map_id	map_id	src/pl-qlf.jl:659	# PORT: pl-qlf.c map_id as pl_map_id2_va	STUB-LEFT
+src/pl-qlf.c	$open_wic	open_wic	src/pl-qlf.jl:643	# PORT: pl-qlf.c open_wic as pl_open_wic2_va	STUB-LEFT
+src/pl-qlf.c	$qlf_close	qlf_close	src/pl-qlf.jl:635	# PORT: pl-qlf.c qlf_close as pl_qlf_close0_va	STUB-LEFT
+src/pl-qlf.c	$qlf_is_compatible	qlf_is_compatible	src/pl-qlf.jl:571	# PORT: pl-qlf.c qlf_is_compatible as pl_qlf_is_compatible1_va	STUB-LEFT
+src/pl-qlf.c	$qlf_load	qlf_load	src/pl-qlf.jl:603	# PORT: pl-qlf.c qlf_load as pl_qlf_load2_va	STUB-LEFT
+src/pl-qlf.c	$qlf_module	qlf_module	src/pl-qlf.jl:595	# PORT: pl-qlf.c qlf_module as pl_qlf_module2_va	STUB-LEFT
+src/pl-qlf.c	$qlf_open	qlf_open	src/pl-qlf.jl:627	# PORT: pl-qlf.c qlf_open as pl_qlf_open1_va	STUB-LEFT
+src/pl-qlf.c	$qlf_sources	qlf_sources	src/pl-qlf.jl:579	# PORT: pl-qlf.c qlf_sources as pl_qlf_sources2_va	STUB-LEFT
+src/pl-qlf.c	$qlf_versions	qlf_versions	src/pl-qlf.jl:563	# PORT: pl-qlf.c qlf_versions as pl_qlf_versions6_va	STUB-LEFT
+src/pl-qlf.c	$unmap_id	unmap_id	src/pl-qlf.jl:667	# PORT: pl-qlf.c unmap_id as pl_unmap_id1_va	STUB-LEFT
+src/pl-zip.c	zip_close_	zip_close	src/pl-zip.jl:132	# PORT: pl-zip.c zip_close as pl_zip_close2_va	STUB-LEFT
+src/pl-zip.c	zip_file_info_	zip_file_info	src/pl-zip.jl:257	# PORT: pl-zip.c zip_file_info as pl_zip_file_info3_va	STUB-LEFT
+src/pl-wam.c	__do_undo	Undo	src/pl-inline.jl:1175	# PORT: pl-incl.h Undo	DONE	proof (D-1621 3): owner Undo! at src/pl-inline.jl:1185; its DIVERGES at :1176-1177 names pl-wam.c's `__do_undo`, whose body it is

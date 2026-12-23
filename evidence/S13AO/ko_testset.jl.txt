@@ -1,0 +1,47 @@
+# To insert into test/core_lang/test_zip1_swipl.jl BEFORE the line "# S13AM: zipper_open_new_file_in_zip/4 is the body of pl-zip.c 889-945 (the rows ke0-ke25",
+# and in the "refused" testset (name: "a zipper handed to zip_clone, zipper_goto ..." as edited by 3585a7158) drop the kz6 tuple and the trailing comma of the kz5 tuple,
+# `@test _zp_names("kz") == ["kz$i" for i in (0, 5)]`, testset name "... zip_clone, zip_file_info_ is refused".
+
+# S13AO: zipper_open_current/3 on the reader zipper of an archive of five entries (pl-zip.c 1060-1138): the rows ko0-ko16 of the .pl, every expected value swipl
+# 10.1.20's own (queried). UNVERIFIED by a run: the kernel's reader (inflate of a deflated entry, the stored entry, the 5000-byte entries over two reads
+# of the entry buffer, the BOM) is the first thing to read if the testset fails (ko8-ko13)
+@testset "ZIP1: zipper_open_current/3 opens an entry stream on the current entry (kernel-only rows ko)" begin
+    names = _zp_names("ko")
+    @test names == ["ko$i" for i in 0:16]
+    kl, ld = kernel_run(_TL, _ZP_PL, names)
+    err(e...) = _c("err", e...)
+    pe = err(_c("permission_error", _a("open_current"), _a("zipper"), _c("blob", _a("zipper"))))
+    @test kl == [
+        "ok",
+        _row("ko0", _a("AB")),
+        _row("ko1", _a("C")),
+        _row("ko2", _a("AB")),
+        _row("ko3", pe),
+        _row("ko4", pe),
+        _row("ko5", pe),
+        _row("ko6", _c("r", _a("AB"), _a("C"), _a("AB"))),
+        _row("ko7", _a("failed")),
+        _row("ko8", _a("AB")),
+        _row("ko9", _a("\uFEFFAB")),
+        _row("ko10", _a("\u00ef\u00bb\u00bfAB")),
+        _row("ko11", _a("same")),
+        _row("ko12", _a("same")),
+        _row("ko13", _a("same")),
+        _row("ko14", _c("r", _a("read"), _a("octet"))),
+        _row("ko15", _c("r", _a("iso_latin_1"), _a("text"))),
+        _row("ko16", err(_c("domain_error", _a("stream_option"), _c("type", _a("bar")))))
+    ]
+end
+
+# S13AO: after ko6 (open, close, goto, open, close ...) the reader zipper (the second zipper of the row) is ZIP_IDLE with no owner and the flag
+# ZIP_RELEASE_ON_CLOSE set; a writer zipper (ko7) never got the flag
+@testset "ZIP1: zipper_open_current/3 sets ZIP_RELEASE_ON_CLOSE; a closed entry releases the zipper" begin
+    kl, ld = kernel_run(_TL, _ZP_PL, ["ko6"])
+    z = LK._query_gd(ld).zippers[2]
+    @test z.state == LK.ZIP_IDLE
+    @test z.owner == 0
+    @test (z.flags & LK.ZIP_RELEASE_ON_CLOSE) != 0
+    kl, ld = kernel_run(_TL, _ZP_PL, ["ko7"])
+    z = LK._query_gd(ld).zippers[1]
+    @test (z.flags & LK.ZIP_RELEASE_ON_CLOSE) == 0
+end

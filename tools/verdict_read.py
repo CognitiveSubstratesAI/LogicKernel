@@ -730,11 +730,13 @@ def landing_checks(root, sha, base, release=None):
             out.append(("src diff", True, "NON-EMPTY, released by src-diff %s; %s" % (digest, shown)))
     rc, diff = git(root, "diff", "%s..%s" % (base, sha))
     _, msgs = git(root, "log", "--format=%B", "%s..%s" % (base, sha))
-    added = "\n".join(ln[1:] for ln in diff.splitlines() if ln.startswith("+") and not ln.startswith("+++"))
     dterm = os.path.join(root, "tools", "githooks", "dterm.sh")
     if not os.path.isfile(dterm):
         out.append(("D-0164 term grep", False, "tools/githooks/dterm.sh cannot be read here: the grep did not run"))
     else:
+        # the added lines first (dterm.sh tags its two exempt files there), then they and the messages are filtered
+        added = subprocess.run(["bash", "-c", '. "$1"; d0164_added', "bash", dterm], input=diff, capture_output=True,
+                               text=True, errors="replace").stdout
         script = '. "$1"; d0164_filter | grep -iE "$TERMS164"'
         r = subprocess.run(["bash", "-c", script, "bash", dterm], input=added + "\n" + msgs, capture_output=True,
                            text=True, errors="replace")

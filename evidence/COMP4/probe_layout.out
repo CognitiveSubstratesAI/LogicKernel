@@ -1,0 +1,33 @@
+ca(_3122)
+----------------------------------------
+clause 1 (<clause>(0x57a88ac7cc40)):
+----------------------------------------
+       0 i_enter
+       1 b_var0
+       2 i_call(cb/1)
+       4 l_nolco('L1')
+       6 i_lcall(cc/0)
+L1:    8 i_depart(cc/0)
+      10 i_exit
+cu(_60)
+----------------------------------------
+clause 1 (<clause>(0x57a88ad3a620)):
+----------------------------------------
+       0 i_enter
+       1 b_unify_var(0)
+       3 h_functor(f/1)
+       5 h_firstvar(1)
+       7 h_pop
+       8 b_unify_exit
+       9 l_nolco('L1')
+      11 l_var(0,1)
+      14 i_lcall(cb/1)
+L1:   16 b_var1
+      17 i_depart(cb/1)
+      19 i_exit
+cf(a)
+----------------------------------------
+clause 1 (<clause>(0x57a88ad3a730)):
+----------------------------------------
+       0 h_atom(a)
+       2 i_exitfact
