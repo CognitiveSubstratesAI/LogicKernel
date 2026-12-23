@@ -966,6 +966,24 @@ fixed it or a public issue exists.
 | `src/pl-coverage.jl` | since R2 lane F: the data layer of the coverage collection (`'$cov_data'/3`, `'$cov_add'/3` and four more predicates) | `src/pl-coverage.c`, `src/pl-coverage.h` |
 | `src/pl-prof.jl` | since PROF1 (R2): the profiler's data layer (the call tree and the predicates that read or reset it); the collection itself is a named refusal | `src/pl-prof.c`, `src/pl-prof.h` |
 | `src/pl-zip.jl` | since ZIP1 (R2): the zip archive predicates as far as the kernel can follow them; the zipper itself is a named refusal | `src/pl-zip.c`, `src/pl-zip.h` |
+| `src/defatom.jl` | the comparison of defatom.c, `cmp_file`; the atom tables themselves are written by tools/gen_atoms.jl | `src/defatom.c` |
+| `src/defatom-main.jl` | PLAT14: `update_file` and `main` of the atom-table generator defatom.c, a build tool | `src/defatom.c` |
+| `src/minizip/ioapi.jl` | since ZIP1 (R2): minizip's file function tables (`zlib_filefunc64_def`, `zlib_filefunc64_32_def`) and the three sources the zip port opens through them (a file, a Prolog stream, a memory region) | `src/minizip/ioapi.c`, `src/minizip/ioapi.h` |
+| `src/minizip/unzip.jl` | since ZIP1 (R2): minizip's reader as far as pl-zip.c reaches it: `unzOpen2_64`, `unzClone`, `unzClose`, the walk over the central directory, the entry info, `unzOpenCurrentFile3`, `unzReadCurrentFile`, `unzCloseCurrentFile` | `src/minizip/unzip.c`, `src/minizip/unzip.h` |
+| `src/minizip/zip.jl` | since ZIP1 (R2): minizip's writer as far as pl-zip.c reaches it: `zipOpen2_64`, `zipOpenNewFileInZip4_64`, `zipWriteInFileInZip`, `zipCloseFileInZip*`, `zipClose` and the end records | `src/minizip/zip.c`, `src/minizip/zip.h` |
+| `src/mkvmi.jl` | TOOLS2: the build tool that reads pl-vmi.c and writes the VMI table's header and metadata files | `src/mkvmi.c` |
+| `src/os/dtoa.jl` | DTOAGAP1: David M. Gay's dtoa.c as SWI-Prolog compiles it: the bigint arithmetic and the conversions between text and doubles | `src/os/dtoa.c`, `src/os/pl-dtoa.c` |
+| `src/os/windows/uxnt.jl` | PLAT5: the Unix-on-NT layer (uxnt.c, utf8.c, ssl_applink.c), every Win32 or CRT call an injected callable | `src/os/windows/uxnt.c`, `src/os/windows/utf8.c`, `src/os/windows/ssl_applink.c`, `src/os/windows/uxnt.h`, `src/os/windows/utf8.h`, `src/os/windows/dirent.h`, `src/os/pl-prologflag.c` |
+| `src/pl-assert.jl` | UNAS1: the handler of a failed C `assert()`: file, line, function and assertion, the backtrace and context report, then the halt seam | `src/pl-assert.c` |
+| `src/pl-bf.jl` | the allocation hooks of pl-bf.c: the default functions, the `alloc_wrapper` record and the two wrappers; the kernel has no libbf | `src/pl-bf.c` |
+| `src/pl-btree.jl` | since DICT-REC, `'$btree_find_node'/5` (pl-btree.c): the search library(assoc) runs on its AVL trees, `Pos = 256*256*KeyPos + 256*LeftPos + RightPos`; the one divergence: a position one past the last argument is a type error. | `src/pl-btree.c` |
+| `src/pl-dde.jl` | PLAT1: the Windows DDE client and server of `library(dde)`, the DDEML calls a seam | `src/pl-dde.c`, `src/pl-error.c` |
+| `src/pl-rsort.jl` | `sort_r!` — the reentrant sort of `compar(a, b, arg)` (stable; one of the orders `qsort_r` may produce for elements that compare equal) | `src/pl-rsort.c` , `src/pl-rsort.h` |
+| `src/pl-termset.jl` | term sets (SURGE-S8): a set of term references ordered by the address of their cell, an AA tree (`skew`, `split` as `termset_split`) over chunks of 256 nodes: `new_term_set`, `term_set_insert`, `term_set_contains`, `term_set_destroy` | `src/pl-termset.c`, `src/pl-termset.h` |
+| `src/pl-version.jl` | `setGITVersion`: the read-only flags `version_git` and `cmake_build_type` | `src/pl-version.c`, `src/pl-version.h` |
+| `src/swipl-ld.jl` | TOOLS2: the linker driver `swipl-ld`: its options, paths, quoting and the compile and link steps | `src/swipl-ld.c` |
+| `src/wrap-gcc.jl` | PLAT8: the compiler wrapper of the profile-guided build | `src/wrap-gcc.c` |
+| `src/zlib4pl.jl` | since ZLIB1 (R2) (ORIGINAL): the carrier binding of packages/zlib/zlib4pl.c: the typed `ccall` wrappers of libz (Zlib_jll), the `z_stream` and `gz_header` records; the zip port's deflate and inflate run through it | — |
 
 ## Code graph — src/, generated (M1)
 
@@ -981,6 +999,7 @@ graph LR
     term_interface["term_interface.jl"]
     default_term["default_term.jl"]
     pl_hash["pl-hash.jl"]
+    defatom["defatom.jl"]
     os_pl_utf8["os/pl-utf8.jl"]
     pl_umap["pl-umap.jl"]
     os_pl_ctype["os/pl-ctype.jl"]
@@ -1000,6 +1019,7 @@ graph LR
     pl_ressymbol["pl-ressymbol.jl"]
     pl_comp["pl-comp.jl"]
     pl_variant["pl-variant.jl"]
+    pl_termset["pl-termset.jl"]
     pl_copyterm["pl-copyterm.jl"]
     pl_rec["pl-rec.jl"]
     pl_flag["pl-flag.jl"]
@@ -1020,6 +1040,7 @@ graph LR
     pl_wam["pl-wam.jl"]
     pl_fli["pl-fli.jl"]
     pl_attvar["pl-attvar.jl"]
+    pl_rsort["pl-rsort.jl"]
     pl_error["pl-error.jl"]
     pl_allocpool["pl-allocpool.jl"]
     pl_idgset["pl-idgset.jl"]
@@ -1029,14 +1050,20 @@ graph LR
     os_pl_codelist["os/pl-codelist.jl"]
     os_pl_option["os/pl-option.jl"]
     os_pl_prologflag["os/pl-prologflag.jl"]
+    pl_version["pl-version.jl"]
     os_pl_text["os/pl-text.jl"]
     os_pl_os["os/pl-os.jl"]
     os_pl_files["os/pl-files.jl"]
     os_pl_glob["os/pl-glob.jl"]
     os_pl_cstack["os/pl-cstack.jl"]
+    pl_assert["pl-assert.jl"]
     os_pl_table["os/pl-table.jl"]
     os_pl_file["os/pl-file.jl"]
     pl_zip["pl-zip.jl"]
+    swipl_ld["swipl-ld.jl"]
+    wrap_gcc["wrap-gcc.jl"]
+    mkvmi["mkvmi.jl"]
+    defatom_main["defatom-main.jl"]
     pl_setup["pl-setup.jl"]
     pl_proc["pl-proc.jl"]
     pl_srcfile["pl-srcfile.jl"]
@@ -1044,6 +1071,7 @@ graph LR
     pl_trace["pl-trace.jl"]
     pl_pro["pl-pro.jl"]
     pl_init["pl-init.jl"]
+    pl_bf["pl-bf.jl"]
     pl_event["pl-event.jl"]
     pl_transaction["pl-transaction.jl"]
     pl_undo["pl-undo.jl"]
@@ -1052,12 +1080,15 @@ graph LR
     pl_gvar["pl-gvar.jl"]
     pl_list["pl-list.jl"]
     pl_dict["pl-dict.jl"]
+    pl_btree["pl-btree.jl"]
     pl_tabling["pl-tabling.jl"]
     pl_wrap["pl-wrap.jl"]
     pl_trie["pl-trie.jl"]
     pl_op["pl-op.jl"]
     pl_write["pl-write.jl"]
+    os_dtoa["os/dtoa.jl"]
     pl_sys["pl-sys.jl"]
+    pl_dde["pl-dde.jl"]
     pl_read["pl-read.jl"]
     pl_qlf["pl-qlf.jl"]
     pl_string["pl-string.jl"]
@@ -1067,9 +1098,14 @@ graph LR
     os_pl_libtai["os/pl-libtai.jl"]
     os_pl_tai["os/pl-tai.jl"]
     os_pl_locale["os/pl-locale.jl"]
+    os_windows_uxnt["os/windows/uxnt.jl"]
     ___packages_clib_error["../packages/clib/error.jl"]
     ___packages_clib_files["../packages/clib/files.jl"]
     pl_load["pl-load.jl"]
+    zlib4pl["zlib4pl.jl"]
+    minizip_ioapi["minizip/ioapi.jl"]
+    minizip_unzip["minizip/unzip.jl"]
+    minizip_zip["minizip/zip.jl"]
     pl_ext["pl-ext.jl"]
     gd_template["gd_template.jl"]
     boot_image["boot_image.jl"]
@@ -1082,10 +1118,12 @@ graph LR
     default_term --> pl_ressymbol
     default_term --> pl_gmp
     pl_hash --> default_term
+    defatom --> default_term
     os_pl_utf8 --> default_term
     os_pl_utf8 --> pl_incl
     os_pl_utf8 --> pl_tabling
     os_pl_utf8 --> pl_trie
+    os_pl_utf8 --> pl_dde
     os_pl_utf8 --> pl_read
     pl_umap --> default_term
     pl_umap --> pl_incl
@@ -1096,6 +1134,8 @@ graph LR
     os_pl_string --> os_pl_utf8
     os_pl_string --> os_pl_ctype
     os_pl_string --> pl_prims
+    os_pl_string --> mkvmi
+    os_pl_string --> minizip_unzip
     os_pl_stream --> default_term
     os_pl_stream --> os_pl_utf8
     os_pl_stream --> pl_incl
@@ -1104,6 +1144,7 @@ graph LR
     os_pl_stream --> pl_arith
     os_pl_stream --> os_pl_file
     os_pl_stream --> pl_read
+    os_pl_stream --> minizip_unzip
     pl_incl --> term_interface
     pl_incl --> default_term
     pl_incl --> pl_atom
@@ -1154,6 +1195,7 @@ graph LR
     pl_index --> pl_transaction
     pl_index --> pl_tabling
     pl_index --> pl_trie
+    pl_index --> pl_dde
     pl_index --> pl_read
     pl_funct --> term_interface
     pl_funct --> default_term
@@ -1202,6 +1244,7 @@ graph LR
     pl_modul --> pl_srcfile
     pl_modul --> pl_init
     pl_modul --> pl_tabling
+    pl_modul --> minizip_unzip
     pl_inline --> term_interface
     pl_inline --> default_term
     pl_inline --> pl_incl
@@ -1254,6 +1297,7 @@ graph LR
     pl_prims --> pl_tabling
     pl_prims --> pl_read
     pl_prims --> pl_string
+    pl_prims --> minizip_unzip
     pl_ressymbol --> term_interface
     pl_ressymbol --> default_term
     pl_ressymbol --> os_pl_stream
@@ -1298,6 +1342,7 @@ graph LR
     pl_comp --> pl_gvar
     pl_comp --> pl_tabling
     pl_comp --> pl_read
+    pl_comp --> minizip_unzip
     pl_variant --> term_interface
     pl_variant --> default_term
     pl_variant --> pl_incl
@@ -1307,6 +1352,9 @@ graph LR
     pl_variant --> pl_prims
     pl_variant --> pl_comp
     pl_variant --> pl_wam
+    pl_termset --> default_term
+    pl_termset --> SWI_Prolog
+    pl_termset --> pl_tabling
     pl_copyterm --> term_interface
     pl_copyterm --> default_term
     pl_copyterm --> pl_incl
@@ -1324,6 +1372,7 @@ graph LR
     pl_copyterm --> pl_fli
     pl_copyterm --> pl_attvar
     pl_copyterm --> pl_error
+    pl_copyterm --> minizip_unzip
     pl_rec --> term_interface
     pl_rec --> default_term
     pl_rec --> os_pl_stream
@@ -1353,8 +1402,10 @@ graph LR
     pl_rec --> pl_dict
     pl_rec --> pl_tabling
     pl_rec --> pl_trie
+    pl_rec --> pl_dde
     pl_rec --> pl_read
     pl_rec --> pl_string
+    pl_rec --> minizip_unzip
     pl_flag --> term_interface
     pl_flag --> default_term
     pl_flag --> pl_incl
@@ -1383,7 +1434,9 @@ graph LR
     pl_termhash --> pl_error
     pl_termhash --> pl_tabling
     pl_termhash --> pl_trie
+    pl_termhash --> pl_dde
     pl_termhash --> pl_read
+    pl_termhash --> minizip_unzip
     pl_bisim --> term_interface
     pl_bisim --> default_term
     pl_bisim --> pl_incl
@@ -1401,6 +1454,7 @@ graph LR
     pl_bisim --> os_pl_text
     pl_bisim --> pl_tabling
     pl_bisim --> pl_trie
+    pl_bisim --> pl_dde
     pl_bisim --> pl_read
     pl_coverage --> term_interface
     pl_coverage --> default_term
@@ -1522,6 +1576,7 @@ graph LR
     pl_gctrail --> os_pl_text
     pl_gctrail --> pl_tabling
     pl_gctrail --> pl_trie
+    pl_gctrail --> pl_dde
     pl_gctrail --> pl_read
     pl_gcsweep --> default_term
     pl_gcsweep --> pl_incl
@@ -1545,6 +1600,7 @@ graph LR
     pl_gccompact --> os_pl_text
     pl_gccompact --> pl_tabling
     pl_gccompact --> pl_trie
+    pl_gccompact --> pl_dde
     pl_gccompact --> pl_read
     pl_gcdriver --> default_term
     pl_gcdriver --> pl_incl
@@ -1673,6 +1729,7 @@ graph LR
     pl_fli --> pl_tabling
     pl_fli --> pl_trie
     pl_fli --> pl_write
+    pl_fli --> pl_dde
     pl_fli --> pl_read
     pl_fli --> pl_string
     pl_attvar --> term_interface
@@ -1744,6 +1801,7 @@ graph LR
     pl_gmp --> pl_attvar
     pl_gmp --> pl_error
     pl_gmp --> pl_arith
+    pl_gmp --> minizip_unzip
     pl_arith --> term_interface
     pl_arith --> default_term
     pl_arith --> pl_incl
@@ -1815,6 +1873,10 @@ graph LR
     os_pl_prologflag --> pl_write
     os_pl_prologflag --> pl_read
     os_pl_prologflag --> pl_string
+    os_pl_prologflag --> minizip_unzip
+    pl_version --> pl_incl
+    pl_version --> pl_global
+    pl_version --> os_pl_prologflag
     os_pl_text --> term_interface
     os_pl_text --> default_term
     os_pl_text --> os_pl_utf8
@@ -1835,6 +1897,7 @@ graph LR
     os_pl_text --> pl_setup
     os_pl_text --> pl_write
     os_pl_text --> pl_read
+    os_pl_text --> minizip_unzip
     os_pl_os --> term_interface
     os_pl_os --> default_term
     os_pl_os --> pl_hash
@@ -1853,7 +1916,9 @@ graph LR
     os_pl_os --> pl_init
     os_pl_os --> pl_tabling
     os_pl_os --> pl_trie
+    os_pl_os --> pl_dde
     os_pl_os --> pl_read
+    os_pl_os --> minizip_unzip
     os_pl_files --> term_interface
     os_pl_files --> default_term
     os_pl_files --> os_pl_stream
@@ -1869,6 +1934,7 @@ graph LR
     os_pl_files --> os_pl_text
     os_pl_files --> os_pl_os
     os_pl_files --> os_pl_file
+    os_pl_files --> minizip_unzip
     os_pl_glob --> term_interface
     os_pl_glob --> default_term
     os_pl_glob --> pl_incl
@@ -1883,6 +1949,7 @@ graph LR
     os_pl_glob --> os_pl_files
     os_pl_glob --> pl_tabling
     os_pl_glob --> pl_trie
+    os_pl_glob --> pl_dde
     os_pl_glob --> pl_read
     os_pl_glob --> pl_string
     os_pl_cstack --> term_interface
@@ -1890,6 +1957,9 @@ graph LR
     os_pl_cstack --> pl_global
     os_pl_cstack --> pl_comp
     os_pl_cstack --> pl_qlf
+    pl_assert --> pl_global
+    pl_assert --> os_pl_cstack
+    pl_assert --> pl_qlf
     os_pl_table --> default_term
     os_pl_table --> pl_incl
     os_pl_table --> pl_funct
@@ -1924,8 +1994,11 @@ graph LR
     os_pl_file --> pl_tabling
     os_pl_file --> pl_trie
     os_pl_file --> pl_write
+    os_pl_file --> os_dtoa
+    os_pl_file --> pl_dde
     os_pl_file --> pl_read
     os_pl_file --> pl_string
+    os_pl_file --> minizip_unzip
     pl_zip --> term_interface
     pl_zip --> default_term
     pl_zip --> os_pl_stream
@@ -1938,6 +2011,35 @@ graph LR
     pl_zip --> pl_error
     pl_zip --> os_pl_option
     pl_zip --> os_pl_file
+    swipl_ld --> default_term
+    swipl_ld --> pl_incl
+    swipl_ld --> os_pl_os
+    swipl_ld --> os_pl_files
+    swipl_ld --> pl_tabling
+    swipl_ld --> pl_trie
+    swipl_ld --> pl_dde
+    swipl_ld --> pl_read
+    swipl_ld --> minizip_unzip
+    wrap_gcc --> default_term
+    wrap_gcc --> pl_incl
+    wrap_gcc --> os_pl_file
+    mkvmi --> default_term
+    mkvmi --> pl_hash
+    mkvmi --> os_pl_string
+    mkvmi --> pl_incl
+    mkvmi --> pl_comp
+    mkvmi --> os_pl_files
+    mkvmi --> pl_tabling
+    mkvmi --> pl_trie
+    mkvmi --> pl_dde
+    mkvmi --> pl_read
+    defatom_main --> default_term
+    defatom_main --> defatom
+    defatom_main --> pl_atom
+    defatom_main --> os_pl_files
+    defatom_main --> mkvmi
+    defatom_main --> pl_read
+    defatom_main --> minizip_unzip
     pl_setup --> term_interface
     pl_setup --> default_term
     pl_setup --> os_pl_stream
@@ -2026,6 +2128,7 @@ graph LR
     pl_srcfile --> pl_tabling
     pl_srcfile --> pl_qlf
     pl_srcfile --> os_pl_tai
+    pl_srcfile --> minizip_unzip
     pl_supervisor --> default_term
     pl_supervisor --> pl_incl
     pl_supervisor --> pl_vmi
@@ -2117,6 +2220,8 @@ graph LR
     pl_init --> pl_write
     pl_init --> pl_read
     pl_init --> pl_qlf
+    pl_bf --> pl_incl
+    pl_bf --> os_pl_file
     pl_event --> term_interface
     pl_event --> default_term
     pl_event --> pl_incl
@@ -2137,6 +2242,7 @@ graph LR
     pl_event --> pl_proc
     pl_event --> pl_trace
     pl_event --> pl_tabling
+    pl_event --> minizip_unzip
     pl_transaction --> term_interface
     pl_transaction --> default_term
     pl_transaction --> pl_incl
@@ -2212,6 +2318,7 @@ graph LR
     pl_gvar --> pl_proc
     pl_gvar --> pl_tabling
     pl_gvar --> pl_read
+    pl_gvar --> minizip_unzip
     pl_list --> term_interface
     pl_list --> default_term
     pl_list --> pl_incl
@@ -2227,6 +2334,7 @@ graph LR
     pl_list --> pl_arith
     pl_list --> pl_tabling
     pl_list --> pl_trie
+    pl_list --> pl_dde
     pl_list --> pl_read
     pl_dict --> term_interface
     pl_dict --> default_term
@@ -2244,7 +2352,18 @@ graph LR
     pl_dict --> pl_error
     pl_dict --> pl_tabling
     pl_dict --> pl_trie
+    pl_dict --> pl_dde
     pl_dict --> pl_read
+    pl_dict --> minizip_unzip
+    pl_btree --> term_interface
+    pl_btree --> default_term
+    pl_btree --> pl_incl
+    pl_btree --> SWI_Prolog
+    pl_btree --> pl_global
+    pl_btree --> pl_inline
+    pl_btree --> pl_prims
+    pl_btree --> pl_fli
+    pl_btree --> pl_error
     pl_tabling --> term_interface
     pl_tabling --> default_term
     pl_tabling --> pl_incl
@@ -2279,6 +2398,8 @@ graph LR
     pl_tabling --> pl_transaction
     pl_tabling --> pl_wrap
     pl_tabling --> pl_trie
+    pl_tabling --> os_dtoa
+    pl_tabling --> pl_dde
     pl_tabling --> pl_read
     pl_tabling --> pl_qlf
     pl_wrap --> term_interface
@@ -2327,6 +2448,7 @@ graph LR
     pl_trie --> os_pl_file
     pl_trie --> pl_proc
     pl_trie --> pl_tabling
+    pl_trie --> pl_dde
     pl_trie --> pl_read
     pl_op --> term_interface
     pl_op --> default_term
@@ -2371,9 +2493,12 @@ graph LR
     pl_write --> pl_wrap
     pl_write --> pl_trie
     pl_write --> pl_op
+    pl_write --> pl_dde
     pl_write --> pl_read
     pl_write --> pl_string
     pl_write --> os_pl_fmt
+    os_dtoa --> default_term
+    os_dtoa --> os_pl_utf8
     pl_sys --> term_interface
     pl_sys --> default_term
     pl_sys --> os_pl_ctype
@@ -2388,6 +2513,22 @@ graph LR
     pl_sys --> os_pl_text
     pl_sys --> os_pl_os
     pl_sys --> os_pl_locale
+    pl_dde --> term_interface
+    pl_dde --> default_term
+    pl_dde --> pl_incl
+    pl_dde --> SWI_Prolog
+    pl_dde --> pl_global
+    pl_dde --> pl_modul
+    pl_dde --> pl_comp
+    pl_dde --> pl_wam
+    pl_dde --> pl_fli
+    pl_dde --> pl_error
+    pl_dde --> pl_arith
+    pl_dde --> os_pl_text
+    pl_dde --> pl_proc
+    pl_dde --> pl_tabling
+    pl_dde --> pl_trie
+    pl_dde --> pl_read
     pl_read --> term_interface
     pl_read --> default_term
     pl_read --> pl_hash
@@ -2425,8 +2566,10 @@ graph LR
     pl_read --> pl_trie
     pl_read --> pl_op
     pl_read --> pl_write
+    pl_read --> pl_dde
     pl_read --> pl_string
     pl_read --> os_pl_tai
+    pl_read --> minizip_unzip
     pl_qlf --> term_interface
     pl_qlf --> default_term
     pl_qlf --> os_pl_stream
@@ -2461,7 +2604,9 @@ graph LR
     pl_qlf --> pl_dict
     pl_qlf --> pl_tabling
     pl_qlf --> pl_trie
+    pl_qlf --> pl_dde
     pl_qlf --> pl_read
+    pl_qlf --> minizip_unzip
     pl_qlf --> gd_template
     pl_string --> term_interface
     pl_string --> default_term
@@ -2481,7 +2626,9 @@ graph LR
     pl_string --> os_pl_file
     pl_string --> pl_tabling
     pl_string --> pl_trie
+    pl_string --> pl_dde
     pl_string --> pl_read
+    pl_string --> minizip_unzip
     os_pl_fmt --> term_interface
     os_pl_fmt --> default_term
     os_pl_fmt --> os_pl_utf8
@@ -2504,6 +2651,7 @@ graph LR
     os_pl_fmt --> pl_tabling
     os_pl_fmt --> pl_trie
     os_pl_fmt --> pl_write
+    os_pl_fmt --> pl_dde
     os_pl_fmt --> pl_read
     os_pl_fmt --> pl_string
     pl_dwim --> term_interface
@@ -2536,6 +2684,7 @@ graph LR
     os_pl_ctype_pred --> pl_tabling
     os_pl_ctype_pred --> pl_trie
     os_pl_ctype_pred --> pl_sys
+    os_pl_ctype_pred --> pl_dde
     os_pl_ctype_pred --> pl_read
     os_pl_ctype_pred --> pl_string
     os_pl_libtai --> default_term
@@ -2555,9 +2704,11 @@ graph LR
     os_pl_tai --> pl_tabling
     os_pl_tai --> pl_trie
     os_pl_tai --> pl_write
+    os_pl_tai --> pl_dde
     os_pl_tai --> pl_read
     os_pl_tai --> os_pl_fmt
     os_pl_tai --> os_pl_libtai
+    os_pl_tai --> minizip_unzip
     os_pl_locale --> term_interface
     os_pl_locale --> default_term
     os_pl_locale --> os_pl_ctype
@@ -2575,6 +2726,21 @@ graph LR
     os_pl_locale --> pl_srcfile
     os_pl_locale --> pl_read
     os_pl_locale --> os_pl_tai
+    os_pl_locale --> minizip_unzip
+    os_windows_uxnt --> default_term
+    os_windows_uxnt --> os_pl_utf8
+    os_windows_uxnt --> pl_incl
+    os_windows_uxnt --> SWI_Prolog
+    os_windows_uxnt --> pl_global
+    os_windows_uxnt --> pl_error
+    os_windows_uxnt --> pl_arith
+    os_windows_uxnt --> os_pl_text
+    os_windows_uxnt --> pl_tabling
+    os_windows_uxnt --> pl_trie
+    os_windows_uxnt --> pl_dde
+    os_windows_uxnt --> pl_read
+    os_windows_uxnt --> pl_string
+    os_windows_uxnt --> minizip_unzip
     ___packages_clib_error --> term_interface
     ___packages_clib_error --> default_term
     ___packages_clib_error --> SWI_Prolog
@@ -2605,6 +2771,26 @@ graph LR
     pl_load --> pl_error
     pl_load --> os_pl_text
     pl_load --> ___packages_clib_files
+    zlib4pl --> default_term
+    minizip_ioapi --> default_term
+    minizip_ioapi --> os_pl_stream
+    minizip_ioapi --> pl_incl
+    minizip_ioapi --> pl_error
+    minizip_ioapi --> os_pl_files
+    minizip_ioapi --> pl_trie
+    minizip_ioapi --> pl_string
+    minizip_unzip --> default_term
+    minizip_unzip --> pl_incl
+    minizip_unzip --> pl_init
+    minizip_unzip --> pl_read
+    minizip_unzip --> zlib4pl
+    minizip_unzip --> minizip_ioapi
+    minizip_zip --> default_term
+    minizip_zip --> pl_incl
+    minizip_zip --> pl_idgset
+    minizip_zip --> zlib4pl
+    minizip_zip --> minizip_ioapi
+    minizip_zip --> minizip_unzip
     pl_ext --> term_interface
     pl_ext --> default_term
     pl_ext --> pl_incl
@@ -2672,6 +2858,7 @@ graph LR
     gd_template --> os_pl_text
     gd_template --> pl_proc
     gd_template --> pl_qlf
+    gd_template --> minizip_unzip
     boot_image --> term_interface
     boot_image --> default_term
     boot_image --> pl_incl
@@ -2713,10 +2900,10 @@ or **platform** (a Windows or macOS definition, or one its owner line refuses as
 | category | done | refused | missing | platform | NO OWNER |
 |---|---:|---:|---:|---:|---:|
 | predicates (C-defined, reached by the boot) | 404 | 0 | 18 | 3 | 1 |
-| refusal sites | 0 | 88 | 0 | 0 | 19 |
+| refusal sites | 0 | 89 | 0 | 0 | 20 |
 | Prolog flags | 66 | 10 | 20 | 0 | 30 |
 | VM instructions | 224 | 0 | 9 | 0 | 0 |
-| **total** | 694 | 98 | 47 | 3 | 50 |
+| **total** | 694 | 99 | 47 | 3 | 51 |
 
 #### The boot and library files
 
@@ -2783,7 +2970,7 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | TB5-TB9 | 1 | 0 | 1 | `refusal what` |
 | WR2 | 1 | 0 | 1 | `refusal writing a grounded value SWI has no type…` |
 | WRAP1 | 1 | 0 | 1 | `refusal freeCodesDefinition! of a wrapped predic…` |
-| NO OWNER | 50 | 21 | 29 | `apple_current_locale_identifier/1`, `flag ci_set_flag (pl-index.c)`, `flag agc_margin`, `flag app_name`, `flag apple`, `flag apple_universal_binary`, `flag argv`, `flag associated_file`, … +42 |
+| NO OWNER | 51 | 21 | 30 | `apple_current_locale_identifier/1`, `flag ci_set_flag (pl-index.c)`, `flag agc_margin`, `flag app_name`, `flag apple`, `flag apple_universal_binary`, `flag argv`, `flag associated_file`, … +43 |
 
 #### Missing and refused per category
 
@@ -2793,7 +2980,7 @@ xychart-beta
     x-axis ["predicates", "refusal sites", "flags", "VM instructions"]
     y-axis "rows" 0 --> 100
     bar [18, 0, 20, 9]
-    line [0, 88, 10, 0]
+    line [0, 89, 10, 0]
 ```
 
 <!-- END GENERATED R2 status -->

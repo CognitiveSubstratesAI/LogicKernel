@@ -1060,10 +1060,14 @@ end
             # a listed part under the wrong upstream is refused (the listing is per upstream path)
             _pc_write(root, "src/pl-gcdriver.jl", hdr("pl-attvar.c"))
             @test _pc_pm(port_check(root; upstream_dirs=dirs)) == ["pl-gcdriver.jl"]
-            # (c) a listed part that is no kernel file: the table's six parts all exist in this tree, so nothing dangles
-            @test isempty(split_parts_dangling(root))
+            # (c) a listed part that is no kernel file: pl-gc.c's six parts all exist in this tree, so nothing dangles
+            # (the row of pl-gc.c alone: the fixture tree holds no part of the table's other upstream files)
+            gcrow = Dict(
+                "swipl-devel src/pl-gc.c" => SPLIT_PORTS["swipl-devel src/pl-gc.c"]
+            )
+            @test isempty(split_parts_dangling(root; table=gcrow))
             rm(joinpath(root, "src", "pl-gcmark.jl"))
-            @test split_parts_dangling(root) ==
+            @test split_parts_dangling(root; table=gcrow) ==
                 ["swipl-devel src/pl-gc.c -> src/pl-gcmark.jl"]
             @test split_parts_dangling(
                 root; table=Dict("swipl-devel src/pl-gc.c" => ("src/pl-gcdriver.jl",))
