@@ -1,0 +1,49 @@
+list	workflow	job	files	predicted_table_s	estimated_job_s	limit_s	margin_pct
+M	CI	Julia min · files 1/6	1	1410	1582	4500	65
+M	CI	Julia 1 · files 1/6	1	1410	2179	4500	52
+M	CI	Julia min · files 2/6	81	1057	1712	4500	62
+M	CI	Julia 1 · files 2/6	81	1057	2361	4500	48
+M	CI	Julia min · files 3/6	81	1057	1429	4500	68
+M	CI	Julia 1 · files 3/6	81	1057	1965	4500	56
+M	CI	Julia min · files 4/6	82	1057	1429	4500	68
+M	CI	Julia 1 · files 4/6	82	1057	1965	4500	56
+M	CI	Julia min · files 5/6	82	1057	1579	4500	65
+M	CI	Julia 1 · files 5/6	82	1057	2175	4500	52
+M	CI	Julia min · files 6/6	83	1057	1723	4500	62
+M	CI	Julia 1 · files 6/6	83	1057	2376	4500	47
+M	Evidence	reference · files 1/4	102	302	683	5400	87
+M	Evidence	alt · files 1/4	102	283	659	5400	88
+M	Evidence	alt_interned · files 1/4	102	283	659	5400	88
+M	Evidence	reference · files 2/4	102	324	710	5400	87
+M	Evidence	alt · files 2/4	102	273	646	5400	88
+M	Evidence	alt_interned · files 2/4	102	273	646	5400	88
+M	Evidence	reference · files 3/4	103	303	684	5400	87
+M	Evidence	alt · files 3/4	103	283	658	5400	88
+M	Evidence	alt_interned · files 3/4	103	283	658	5400	88
+M	Evidence	reference · files 4/4	103	295	674	5400	88
+M	Evidence	alt · files 4/4	103	287	664	5400	88
+M	Evidence	alt_interned · files 4/4	103	287	664	5400	88
+gate/s13r5c	CI	Julia min · files 1/6	93	1744	2248	4500	50
+gate/s13r5c	CI	Julia 1 · files 1/6	93	1744	3112	4500	31
+gate/s13r5c	CI	Julia min · files 2/6	113	1744	2299	4500	49
+gate/s13r5c	CI	Julia 1 · files 2/6	113	1744	3183	4500	29
+gate/s13r5c	CI	Julia min · files 3/6	115	1743	2196	4500	51
+gate/s13r5c	CI	Julia 1 · files 3/6	115	1743	3038	4500	32
+gate/s13r5c	CI	Julia min · files 4/6	116	1744	2299	4500	49
+gate/s13r5c	CI	Julia 1 · files 4/6	116	1744	3183	4500	29
+gate/s13r5c	CI	Julia min · files 5/6	115	1743	2488	4500	45
+gate/s13r5c	CI	Julia 1 · files 5/6	115	1743	3448	4500	23
+gate/s13r5c	CI	Julia min · files 6/6	116	1744	2593	4500	42
+gate/s13r5c	CI	Julia 1 · files 6/6	116	1744	3594	4500	20
+gate/s13r5c	Evidence	reference · files 1/4	166	1207	1830	5400	66
+gate/s13r5c	Evidence	alt · files 1/4	166	1067	1652	5400	69
+gate/s13r5c	Evidence	alt_interned · files 1/4	166	1067	1652	5400	69
+gate/s13r5c	Evidence	reference · files 2/4	166	1261	1898	5400	65
+gate/s13r5c	Evidence	alt · files 2/4	166	1040	1618	5400	70
+gate/s13r5c	Evidence	alt_interned · files 2/4	166	1040	1618	5400	70
+gate/s13r5c	Evidence	reference · files 3/4	168	1136	1740	5400	68
+gate/s13r5c	Evidence	alt · files 3/4	168	1102	1697	5400	69
+gate/s13r5c	Evidence	alt_interned · files 3/4	168	1102	1697	5400	69
+gate/s13r5c	Evidence	reference · files 4/4	168	1133	1735	5400	68
+gate/s13r5c	Evidence	alt · files 4/4	168	1104	1699	5400	69
+gate/s13r5c	Evidence	alt_interned · files 4/4	168	1104	1699	5400	69

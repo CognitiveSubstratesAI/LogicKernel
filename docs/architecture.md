@@ -60,14 +60,14 @@ machine can do nothing else meanwhile. So the gate for `main` is CI's:
 2. **Push the commit as `gate/<name>`.** There `.github/workflows/evidence.yml` runs the whole suite
    with every gate required, SHARDED (D-0059, 2026-10-20; test/ci_slices.jl): per term type
    (`LOGICKERNEL_TERM_ONLY`; the files that are not term-generic go with the reference type; each job
-   asserts the OTHER types built no compound) in 2 FILE GROUPS (`LOGICKERNEL_FILE_GROUP`, balanced by
+   asserts the OTHER types built no compound) in 4 FILE GROUPS (`LOGICKERNEL_FILE_GROUP`, balanced by
    test/unit_costs.tsv), and the static analysis in 18 SHARDS of its own (`LOGICKERNEL_SA_SHARD`: a weighted cycle
    of the manifest entries, `LK_SA_ENTRY_WEIGHTS[18]` in test/ci_slices.jl, derived from the measured shard times of run
    50815366652, audit D-1323 and D-1599; Aqua and the other one-off gates one per shard in the first nine; CI.yml's own
    analysis shards stay nine, its table `[9]`). `tools/evidence_ci.py`
    gathers: one job per type under the type's name, and the Verdict table — every unit run exactly once
    by a job of its own type, the shards' counts summing to the manifest's with none at zero; a dropped
-   job turns it red. CI.yml's `test` (Pkg.test, likewise in 3 file groups, gathered under the name
+   job turns it red. CI.yml's `test` (Pkg.test, likewise in 6 file groups, gathered under the name
    `Julia <version> - <os>` with the coverage ratchet on the merged lcov) and `format` jobs run on the
    gate branch too; its `analysis` job (the same suite in ONE job, unsliced — the cross-check that a
    slice hides no order dependence) is skipped there and still runs on `main`.

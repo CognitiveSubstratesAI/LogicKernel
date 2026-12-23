@@ -34,12 +34,12 @@ permissions:
   actions: write          # julia-actions/cache deletes old caches (its README)
 
 env:
-  FILE_GROUPS: '2'
+  FILE_GROUPS: '4'
   SA_SHARDS: '18'
 
 jobs:
   evidence:
-    name: ${{ matrix.term }} · files ${{ matrix.group }}/2
+    name: ${{ matrix.term }} · files ${{ matrix.group }}/4
     runs-on: ubuntu-24.04   # pinned: CI.yml's note above `jobs:`
     # a job-level block REPLACES the workflow's: every scope listed (id-token for Codecov's OIDC)
     permissions:
@@ -51,13 +51,13 @@ jobs:
       fail-fast: false
       matrix:
         term: [reference, alt, alt_interned]
-        group: [1, 2]
+        group: [1, 2, 3, 4]
     env:
       JULIA_NUM_THREADS: '4'
       LOGICKERNEL_REQUIRE_TOOLS: '1'
       LOGICKERNEL_REQUIRE_SWIPL: '1'
       LOGICKERNEL_TERM_ONLY: ${{ matrix.term }}
-      LOGICKERNEL_FILE_GROUP: ${{ matrix.group }}/2    # /FILE_GROUPS (a job's env has no `env` context)
+      LOGICKERNEL_FILE_GROUP: ${{ matrix.group }}/4    # /FILE_GROUPS (a job's env has no `env` context)
       LOGICKERNEL_UNITS_OUT: ${{ github.workspace }}/evidence-out/units_${{ matrix.term }}_g${{ matrix.group }}.tsv
       LOGICKERNEL_UPSTREAM_SWIPL_DEVEL: ${{ github.workspace }}/.upstream/swipl-devel
     steps:

@@ -27,13 +27,13 @@ permissions:
 # new glibc, so a new libm) would change both under an unchanged commit. Moving to a newer image is a
 # deliberate step with its own differential run. The same pin in evidence.yml and mutation.yml.
 jobs:
-  # SHARDED (D-0059, 2026-10-20; test/ci_slices.jl): each version's Pkg.test runs as 3 FILE GROUPS,
+  # SHARDED (D-0059, 2026-10-20; test/ci_slices.jl): each version's Pkg.test runs as 6 FILE GROUPS,
   # one job each (every term type in each; the static analysis in none — Pkg.test has no tools, it
   # runs in evidence.yml's shards). The gather `pkgtest` below carries the old name, `Julia <version> -
   # <os>` (main's ruleset requires those checks by name): every group green, every unit run exactly
   # once (tools/evidence_ci.py pkgtest), and the coverage ratchet on the groups' merged lcov.
   test:
-    name: Julia ${{ matrix.version }} · files ${{ matrix.group }}/3
+    name: Julia ${{ matrix.version }} · files ${{ matrix.group }}/6
     runs-on: ${{ matrix.os }}
     # 75, not 60 (audit D-1178 item 1, CI-SHARD-1): `Julia min · files 1/3` took 47.6 min at df646ebf and was cancelled at the
     # 60-min limit at 2af1d73b (run 46728841108: the same file, test_g1c_wiring_swipl.jl, ran 641 s per term type on that
@@ -52,7 +52,7 @@ jobs:
       LOGICKERNEL_REQUIRE_CHECK_BOUNDS: '1'
       # test/runtests.jl writes JUnit XML here for Codecov Test Analytics (test/junit_report.jl)
       LOGICKERNEL_JUNIT: ${{ github.workspace }}/junit.xml
-      LOGICKERNEL_FILE_GROUP: ${{ matrix.group }}/3
+      LOGICKERNEL_FILE_GROUP: ${{ matrix.group }}/6
       LOGICKERNEL_UNITS_OUT: ${{ github.workspace }}/pkgtest-out/units_julia-${{ matrix.version }}_g${{ matrix.group }}.tsv
       # the groups are balanced by Pkg.test's OWN costs (measured under coverage; tools/pkgtest_costs.py
       # refreshes test/pkgtest_costs.tsv from the pkgtest gather's `unit-costs` notice), not Evidence's
@@ -80,7 +80,7 @@ jobs:
           - ubuntu-24.04   # pinned, not -latest: see the note above `jobs:`
         arch:
           - x64
-        group: [1, 2, 3]          # 1..3, all of them: the gather expects every group
+        group: [1, 2, 3, 4, 5, 6]  # 1..6, all of them: the gather expects every group
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       # THE UPSTREAM CHECKOUT (user, 2026-10-14): swipl-devel at the pinned commit, its submodules
@@ -236,7 +236,7 @@ jobs:
       - name: Every group green, every unit run exactly once
         env:
           VERSION: ${{ matrix.version }}
-        run: python3 tools/evidence_ci.py pkgtest pkgtest-out "$VERSION" 3
+        run: python3 tools/evidence_ci.py pkgtest pkgtest-out "$VERSION" 6
       # NO src/ FILE AT 0% (user, 2026-10-14): the known ones are listed, and the list only shrinks
       # (tools/coverage_zero.py; its own tests run in the `tooling` job). Once per run, on the
       # groups' lcov TOGETHER (a file one group never loads is covered by another's).
@@ -244,7 +244,7 @@ jobs:
         if: matrix.version == '1'
         run: |
           n=$(ls pkgtest-out/lcov_g*.info | wc -l)
-          [ "$n" -eq 3 ] || { echo "::error::$n of 3 groups' lcov — the ratchet needs all of them"; exit 1; }
+          [ "$n" -eq 6 ] || { echo "::error::$n of 6 groups' lcov — the ratchet needs all of them"; exit 1; }
           cat pkgtest-out/lcov_g*.info > lcov-all.info
           python3 tools/coverage_zero.py lcov-all.info tools/coverage_zero_known.txt
 
