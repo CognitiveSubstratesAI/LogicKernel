@@ -161,7 +161,8 @@ const SPLIT_PORTS = Dict{String, Tuple{Vararg{String}}}(
         "src/pl-gccompact.jl", "src/pl-gcdriver.jl", "src/pl-gcmark.jl",
         "src/pl-gcsweep.jl",
         "src/pl-gctrail.jl", "src/pl-gcwalk.jl"
-    )
+    ),
+    "swipl-devel src/defatom.c" => ("src/defatom-main.jl",)
 )
 
 "Whether kernel file `rel` may hold a port of `repo`/`path`: its mirrored path, or a listed part of a split port."
