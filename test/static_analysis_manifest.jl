@@ -3806,9 +3806,11 @@ function _manifest_index(T)
                 LK.pl_b_set_dict3_va, LK.pl_nb_set_dict3_va, LK.pl_nb_link_dict3_va,
                 LK.pl_dict_pairs3_va, LK.pl_del_dict4_va, LK.pl_unify_left_dict2_va,
                 LK.pl_punify_dict2_va, LK.pl_dict_same_keys2_va, LK.pl_get_dict_kv4_va,
-                LK.pl_get_dict_kv6_va, LK.pl_get_dict_kv8_va
+                LK.pl_get_dict_kv6_va, LK.pl_get_dict_kv8_va, LK.pl_btree_find_node5_va
             )
         ]...,
+        # DICT-REC — src/pl-btree.jl's btree_find_node
+        (LK.btree_find_node, Tuple{LD, Int, Int, Int, Int, Int}, false),
         # RDDICT — the reader's dict branch (src/pl-read.jl), dict_order_term_refs (src/pl-dict.jl) and the
         # var_tag flag helpers (src/os/pl-prologflag.jl)
         (LK.is_key_token, Tuple{LK.token{T}, LK.read_data{T}}, false),
@@ -6735,7 +6737,633 @@ _manifest_g1gc3b(::Type{T}) where {T} = (
     (LK._userpred, Tuple{T}, true)   # pl-proc.c resetProcedure's `userpred` (the name's first byte, in place)
 )
 
+# The rows of the leaf files of the second landing slice (audit D-1636 item 2), copied from the manifest of 47ae9b26a.
+_smallgap3_cmp(a::Int, b::Int, arg::Int)::Int = (a - b) * arg
+const _BF_W = LK.MpAllocWrapper{typeof(LK.default_realloc), typeof(LK.default_free)}
+const _BF_CTX = typeof(LK.MpAllocWrapper().bf_context)
+const _MANIFEST_SLICE2_FREE = (
+    (LK.sort_r!, Tuple{Vector{Int}, typeof(_smallgap3_cmp), Int}, false),
+    (LK.nested_cmp, Tuple{typeof(_smallgap3_cmp), Int, Int, Int}, false),
+    (_BF_CTX, Tuple{}, false),
+    (LK.MpAllocWrapper, Tuple{}, false),
+    (
+        LK.MpAllocWrapper,
+        Tuple{typeof(LK.default_realloc), typeof(LK.default_free)},
+        false
+    ),
+    (LK.BfReallocHook{_BF_W}, Tuple{_BF_W}, false),
+    (LK.BfFreeHook{_BF_W}, Tuple{_BF_W}, false),
+    (
+        LK.bf_context_init!,
+        Tuple{
+            _BF_CTX, LK.BfReallocHook{_BF_W}, LK.BfFreeHook{_BF_W},
+            Ptr{Cvoid}
+        },
+        false
+    ),
+    (
+        _manifest_call_hook,
+        Tuple{LK.BfReallocHook{_BF_W}, Ptr{Cvoid}, Ptr{Cvoid}, Int},
+        false
+    ),
+    (_manifest_call_hook, Tuple{LK.BfFreeHook{_BF_W}, Ptr{Cvoid}, Ptr{Cvoid}, Int}, false),
+    (LK.my_bf_realloc, Tuple{_BF_W, Ptr{Cvoid}, Ptr{Cvoid}, Int}, false),
+    (LK.my_bf_free, Tuple{_BF_W, Ptr{Cvoid}, Ptr{Cvoid}, Int}, false),
+    (LK.initBF, Tuple{_BF_W}, false),
+    (LK.bf_not_implemented, Tuple{IOBuffer, String}, false),
+    (LK.bf_not_implemented, Tuple{String}, false),
+    (LK.default_realloc, Tuple{Ptr{Cvoid}, Int, Int}, false),             # pl-bf.c,
+    (LK.default_free, Tuple{Ptr{Cvoid}, Int}, false),
+    (LK.ACQUIRE_DTOA_LOCK, Tuple{Int}, true),
+    (LK.Balloc, Tuple{Int}, false),
+    (LK.Bcopy, Tuple{LK.Bigint, LK.Bigint}, true),
+    (LK.Bfree, Tuple{LK.Bigint}, true),
+    (LK._dtoa_double, Tuple{UInt32, UInt32}, true),
+    (LK.FREE_DTOA_LOCK, Tuple{Int}, true),
+    (Core.kwcall, Tuple{NamedTuple{(), Tuple{}}, Type{LK.PlldState{IO}}}, false),
+    (LK.pow5mult, Tuple{LK.Bigint, Int}, false),
+    (LK.quorem, Tuple{LK.Bigint, LK.Bigint}, false),
+    (LK.rshift, Tuple{LK.Bigint, Int}, false),
+    (LK.rv_alloc, Tuple{Int}, false),
+    (LK.nrv_alloc, Tuple{Base.CodeUnits{UInt8, String}, Int}, false),
+    (LK._fgets1024, Tuple{IOStream}, false),
+    (LK._cstring, Tuple{Vector{UInt8}}, false),
+    (LK.cmp_file, Tuple{String, String}, false),
+    (LK.sort_r_arg_swap, Tuple{LK.sort_r_data{Int, typeof(+)}, Int, Int}, false),
+    # PLAT5 — os/windows/uxnt.jl (uxnt.c, utf8.c): the pure conversions and the state-only calls (no term type; the Win32-seam ones are DISPATCH_EXEMPT)
+    (LK._xos_b, Tuple{Vector{UInt8}, Int}, false),
+    (LK._xos_w, Tuple{Vector{UInt16}, Int}, false),
+    (LK._xos_u16, Tuple{String}, false),
+    (LK._xos_cstrbytes, Tuple{Vector{UInt8}}, false),
+    (LK._xos_wcsbytes, Tuple{Vector{UInt16}}, false),
+    (LK._xos_towlower, Tuple{Int}, false),
+    (LK._xos_wcsicmp, Tuple{Vector{UInt16}, Vector{UInt16}}, false),
+    (LK._xos_crt, Tuple{LK.XosState, Tuple{Int, Int}}, false),
+    (LK._xos_put_wchar!, Tuple{Vector{UInt16}, Int}, false),
+    (LK._xos_get_wchar, Tuple{Vector{UInt16}, Int}, false),
+    (LK._xos_fits_utf8, Tuple{Int, Int, Int}, false),
+    (LK._xos_cont, Tuple{Vector{UInt8}, Int, Int}, false),
+    (LK._xos_val, Tuple{Vector{UInt8}, Int, Int, Int}, false),
+    (LK._xos_issep, Tuple{Int}, false),
+    (LK._xos_wprefix, Tuple{Vector{UInt16}, String}, false),
+    (LK._xos_gfpn_rc, Tuple{Int, Int}, false),
+    (LK._xos_utf8_get_char, Tuple{Vector{UInt8}, Int}, false),
+    (LK._xos_utf8_put_char, Tuple{Vector{UInt8}, Int}, false),
+    (LK._xos_errno, Tuple{LK.XosState}, false),
+    (LK.set_posix_error, Tuple{LK.XosState, Int}, false),
+    (LK.wcstoutf8, Tuple{LK.XosState, Vector{UInt16}, Int}, false),
+    (LK.wcutf8len, Tuple{Vector{UInt16}}, false),
+    (LK._xos_utf8towcs, Tuple{LK.XosState, Vector{UInt8}, Int}, false),
+    (LK.utf8_wcslen, Tuple{Vector{UInt8}, Int}, false),
+    (LK.is_unc_char, Tuple{Int}, false),
+    (LK.is_unc_path, Tuple{Vector{UInt8}}, false),
+    (LK._xos_win_prefix_length, Tuple{Vector{UInt16}}, false),
+    (LK.is_reserved_name, Tuple{Vector{UInt16}}, false),
+    (LK.remove_win_prefix, Tuple{Vector{UInt16}}, false),
+    (LK._xos_os_filename, Tuple{LK.XosState, Vector{UInt8}, Int}, false),
+    (LK._xos_canonical_filenameW, Tuple{LK.XosState, Vector{UInt16}, Int}, false),
+    (LK._xos_canonical_filename, Tuple{LK.XosState, Vector{UInt8}, Int}, false),
+    (LK._xos_is_absolute_filename, Tuple{Vector{UInt8}}, false),
+    (LK.is_dot_component, Tuple{Vector{UInt16}, Int, Int}, false),
+    (LK.last_component, Tuple{Vector{UInt16}}, false),
+    (LK.wcs_downcase, Tuple{LK.XosState, Vector{UInt16}, Int}, false),
+    (LK.dircache_hash, Tuple{Vector{UInt16}}, false),
+    (LK.dircache_get, Tuple{LK.XosState, Vector{UInt16}, Int}, false),
+    (LK.dircache_put, Tuple{LK.XosState, Vector{UInt16}, Vector{UInt16}}, false),
+    (LK.dircache_del, Tuple{LK.XosState, Vector{UInt16}}, false),
+    (LK.delete_trailing_slash, Tuple{Vector{UInt16}}, false),
+    (LK._xos_limited_os_filename, Tuple{LK.XosState, Vector{UInt8}, Int}, false),
+    (LK._xos_set_win_file_access_check, Tuple{LK.XosState, Int}, false),
+    (LK._xos_get_win_file_access_check, Tuple{LK.XosState}, false),
+    # TOOLS2 — swipl-ld.c's string, path and quoting helpers (src/swipl-ld.jl; no term type)
+    (LK.oserror, Tuple{Int}, false),
+    (LK.xfree, Tuple{Vector{UInt8}}, false),
+    (LK.file_name_extension, Tuple{String}, false),
+    (LK.replaceExtension, Tuple{String, String}, false),
+    (LK.shell_quote, Tuple{String, Bool}, false),
+    (LK.os_path, Tuple{String}, false),
+    (LK.quoted_name, Tuple{String}, false),
+    (LK.removeTempFiles, Tuple{Vector{String}, Bool, IOBuffer}, false),
+    # LD1 — the driver of swipl-ld.c (src/swipl-ld.jl): the state, the option parser, the command lines and main
+    (Core.kwcall, Tuple{NamedTuple{(), Tuple{}}, Type{LK.PlldConfig}}, false),
+    (Core.kwcall, Tuple{NamedTuple{(), Tuple{}}, Type{LK.PlldState}}, false),
+    (LK._plld_cs, Tuple{Nothing}, false),
+    (LK._plld_cs, Tuple{String}, false),
+    (LK._plld_clip, Tuple{String, Int}, false),
+    (LK._plld_isspace, Tuple{UInt8}, false),
+    (LK.removeTempFiles, Tuple{LK.PlldState{IOBuffer}}, false),
+    (LK.plld_error, Tuple{LK.PlldState{IOBuffer}, Bool, String, String}, false),
+    (LK.plld_error, Tuple{LK.PlldState{IOBuffer}, Bool, Nothing, String}, false),
+    (LK.exportlibdirs, Tuple{LK.PlldState{IOBuffer}}, false),
+    (LK.saveExportLib, Tuple{LK.PlldState{IOBuffer}}, false),
+    (LK.caught_signal, Tuple{LK.PlldState{IOBuffer}, Int}, false),
+    (LK._plld_cstr, Tuple{LK.PlldState{IOBuffer}, Union{Nothing, String}}, false),
+    (LK.plld_xmalloc, Tuple{LK.PlldState{IOBuffer}, Int}, false),
+    (LK.plld_xrealloc, Tuple{LK.PlldState{IOBuffer}, Nothing, Int}, false),
+    (LK.plld_xrealloc, Tuple{LK.PlldState{IOBuffer}, Vector{UInt8}, Int}, false),
+    (LK.plld_strdup, Tuple{String}, false),
+    (LK.plld_strndup, Tuple{String, Int}, false),
+    (LK.plld_strndup, Tuple{SubString{String}, Int}, false),
+    (LK.appendArgList, Tuple{Vector{String}, String}, false),
+    (LK.prependArgList, Tuple{Vector{String}, String}, false),
+    (LK.concatArgList, Tuple{Vector{String}, String, Vector{String}}, false),
+    (LK.breakargs, Tuple{String}, false),
+    (LK.addOptionString, Tuple{LK.PlldState{IOBuffer}, String}, false),
+    (LK.appendOptions, Tuple{Vector{String}, String}, false),
+    (LK.ensureOption, Tuple{Vector{String}, String}, false),
+    (LK.copyArgList, Tuple{Vector{String}}, false),
+    (LK.freeArgList, Tuple{Vector{String}}, false),
+    (LK.dispatchFile, Tuple{LK.PlldState{IOBuffer}, String}, false),
+    (LK.plld_usage, Tuple{LK.PlldState{IOBuffer}}, false),
+    (LK.parseOptions, Tuple{LK.PlldState{IOBuffer}, Vector{String}}, false),
+    (LK.defaultProgram, Tuple{Nothing, String}, false),
+    (LK.defaultProgram, Tuple{String, String}, false),
+    (LK.defaultPath, Tuple{Nothing, String}, false),
+    (LK.defaultPath, Tuple{String, String}, false),
+    (LK.tmpPath, Tuple{Nothing, String}, false),
+    (LK.tmpPath, Tuple{String, String}, false),
+    (LK.setLibDir, Tuple{LK.PlldState{IOBuffer}, String}, false),
+    (LK.fillDefaultOptions, Tuple{LK.PlldState{IOBuffer}}, false),
+    (LK._plld_scan_variable, Tuple{String}, false),
+    (LK._plld_unquote_value, Tuple{String}, false),
+    (LK.getPrologOptions, Tuple{LK.PlldState{IOBuffer}}, false),
+    (LK._plld_system, Tuple{LK.PlldState{IOBuffer}, String}, false),
+    (LK.callprog, Tuple{LK.PlldState{IOBuffer}, String, Vector{String}}, false),
+    (
+        LK.plld_compileFile,
+        Tuple{LK.PlldState{IOBuffer}, String, Vector{String}, String},
+        false
+    ),
+    (LK.compileObjectFiles, Tuple{LK.PlldState{IOBuffer}}, false),
+    (LK.linkBaseExecutable, Tuple{LK.PlldState{IOBuffer}}, false),
+    (LK.linkSharedObject, Tuple{LK.PlldState{IOBuffer}}, false),
+    (LK.put_pl_option, Tuple{String, String}, false),
+    (LK.createSavedState, Tuple{LK.PlldState{IOBuffer}}, false),
+    (LK.copy_fd, Tuple{LK.PlldState{IOBuffer}, Cint, Cint}, false),
+    (LK._plld_fd, Tuple{Base.Filesystem.File}, false),
+    (LK._plld_open, Tuple{String, Int, Int}, false),
+    (LK._plld_remove, Tuple{String}, false),
+    (LK.createOutput, Tuple{LK.PlldState{IOBuffer}}, false),
+    (LK.catchSignals, Tuple{LK.PlldState{IOBuffer}}, false),
+    (LK.plld_main, Tuple{LK.PlldState{IOBuffer}, Vector{String}}, false),
+    # TOOLS2 — mkvmi.c's string and file helpers (src/mkvmi.jl; C strings as NUL-terminated byte vectors, no term type)
+    (LK.add_synopsis!, Tuple{LK.mkvmi_synopsis, Vector{UInt8}, Int, Int}, false),
+    (LK.skip_ws, Tuple{Vector{UInt8}, Union{Nothing, Int}}, false),
+    (LK.skip_id, Tuple{Vector{UInt8}, Union{Nothing, Int}, Bool}, false),
+    (LK.skip_flags, Tuple{Vector{UInt8}, Union{Nothing, Int}}, false),
+    (LK.skip_over, Tuple{Vector{UInt8}, Union{Nothing, Int}, UInt8}, false),
+    (LK.my_strndup, Tuple{Vector{UInt8}, Int, Int}, false),
+    (LK.mystrlwr, Tuple{Vector{UInt8}, Vector{UInt8}, Int}, false),
+    (LK.mkvmi_cmp_file, Tuple{String, String}, false),
+    (LK._strncpy!, Tuple{Vector{UInt8}, Int, Vector{UInt8}, Int, Int}, false),
+    (LK._c_tolower, Tuple{UInt8}, false),
+    (LK._fopen_r, Tuple{String}, false),
+    (LK._fgets, Tuple{IOStream, Int}, false),
+    (LK._c_streq, Tuple{Vector{UInt8}, Vector{UInt8}}, false),
+    # PLAT14 — mkvmi.c's table reader, header writer, update_file and main (src/mkvmi.jl; err and exit_fn are the defaults)
+    (
+        LK.load_vmis,
+        Tuple{LK.mkvmi_state, String, typeof(LK._mkvmi_err), typeof(LK._mkvmi_exit)},
+        false
+    ),
+    (
+        LK.mkvmi_update_file,
+        Tuple{LK.mkvmi_state, String, String, typeof(LK._mkvmi_err)},
+        false
+    ),
+    (LK.emit_vmi_hdr, Tuple{LK.mkvmi_state, String, typeof(LK._mkvmi_err)}, false),
+    (
+        LK.mkvmi_main,
+        Tuple{Vector{String}, typeof(LK._mkvmi_err), typeof(LK._mkvmi_exit)},
+        false
+    ),
+    (LK.mkvmi_main, Tuple{Vector{String}}, false),
+    (LK._cs_text, Tuple{Vector{UInt8}}, false),
+    (LK._c_has_prefix, Tuple{Vector{UInt8}, String}, false),
+    (LK._c_remove, Tuple{String}, false),
+    (LK._c_rename, Tuple{String, String}, false),
+    (LK._snprintf_trunc, Tuple{String, Int}, false),
+    (LK._mkvmi_err, Tuple{String}, false),
+    (LK._mkvmi_exit, Tuple{Int}, false),
+    # PLAT14 — defatom.c's update_file and main (src/defatom-main.jl; the comparison is defatom.c's cmp_file here)
+    (
+        LK.defatom_update_file,
+        Tuple{Bool, String, String, typeof(LK.cmp_file), typeof(LK._mkvmi_err)},
+        false
+    ),
+    (
+        LK.defatom_main,
+        Tuple{Vector{String}, typeof(LK._mkvmi_err), typeof(LK.cmp_file)},
+        false
+    ),
+    (LK.defatom_main, Tuple{Vector{String}}, false),
+    (LK._c_isspace, Tuple{UInt8}, false),
+    (LK._sscanf_word, Tuple{Vector{UInt8}, Int}, false),
+    (LK._sscanf_atom, Tuple{Vector{UInt8}}, false),
+    (LK._sscanf_functor, Tuple{Vector{UInt8}}, false),
+    (LK._ljust12, Tuple{String}, false),
+    # SURGE-S8: pl-termset.c (src/pl-termset.jl), term-type independent: the AA tree of term references
+    (LK.TermNode, Tuple{}, false),
+    (LK.TermNodeChunk, Tuple{Nothing}, false),
+    (LK.term_set, Tuple{}, false),
+    (LK.keyval, Tuple{Int64}, true),
+    (LK.alloc_node, Tuple{LK.term_set, Int64}, false),
+    (LK.skew, Tuple{Union{Nothing, LK.TermNode}}, false),
+    (LK.termset_split, Tuple{Union{Nothing, LK.TermNode}}, false),
+    (LK.insert_node, Tuple{LK.term_set, Union{Nothing, LK.TermNode}, Int64}, false),
+    (LK.contains_node, Tuple{Union{Nothing, LK.TermNode}, Int64}, false),
+    (LK.new_term_set, Tuple{LK.term_set}, false),
+    (LK.term_set_destroy, Tuple{LK.term_set}, false),
+    (LK.term_set_insert, Tuple{LK.term_set, Int64}, false),
+    (LK.term_set_contains, Tuple{LK.term_set, Int64}, false),
+    # PLAT8 — wrap-gcc.c's main and its process-call helpers (src/wrap-gcc.jl; file names and wait statuses, no term type)
+    (LK.wrapgcc_main, Tuple{Vector{String}}, false),
+    (
+        LK.wrapgcc_main,
+        Tuple{
+            Vector{String},
+            typeof(LK._wrapgcc_spawn_wait),
+            typeof(LK._wrapgcc_rename),
+            typeof(LK._wrapgcc_kill_self),
+            typeof(LK._wrapgcc_err)
+        },
+        false
+    ),
+    (LK._wrapgcc_spawn_wait, Tuple{Vector{String}}, false),
+    (LK._wrapgcc_rename, Tuple{String, String}, false),
+    (LK._wrapgcc_kill_self, Tuple{Int}, false),
+    (LK._wrapgcc_err, Tuple{String}, false),
+    (LK._wait_wifexited, Tuple{Int}, false),
+    (LK._wait_wexitstatus, Tuple{Int}, false),
+    (LK._wait_wifsignaled, Tuple{Int}, false),
+    (LK._wait_wtermsig, Tuple{Int}, false)
+)
+
+_zip_open_new_args(Z) = Tuple{
+    Z,
+    Union{Nothing, Vector{UInt8}},
+    Union{Nothing, LK.zip_fileinfo},
+    Union{Nothing, Vector{UInt8}},
+    UInt,
+    Union{Nothing, Vector{UInt8}},
+    UInt,
+    Union{Nothing, Vector{UInt8}},
+    Cint,
+    Cint,
+    Cint,
+    Cint,
+    Cint,
+    Cint,
+    Union{Nothing, Vector{UInt8}},
+    UInt,
+    UInt,
+    UInt,
+    Cint
+}
+# S13LEAF2 builders: the rows of the slice taken from the builders of 47ae9b26a (_MANIFEST_ONCE_FREE: wip/s13-r5d2), the slice's names only.
+_manifest_dde(T) = begin
+    LD = LK.PL_local_data{T}
+    API = LK.dde_refusal_api{T}
+    ST = LK.dde_state{T, API}
+    (
+        (LK.dde_state, Tuple{Type{T}, API}, false),
+        (LK._dde_refuse, Tuple{API, String}, false),
+        (LK.DdeGetLastError, Tuple{API, UInt32}, false),
+        (LK.DdeQueryStringW, Tuple{API, UInt32, UInt, Int}, false),
+        (LK.DdeCreateStringHandleW, Tuple{API, UInt32, Vector{UInt16}}, false),
+        (LK.DdeFreeStringHandle, Tuple{API, UInt32, UInt}, false),
+        (LK.DdeGetData, Tuple{API, UInt, Int}, false),
+        (LK.DdeInitializeW, Tuple{API, UInt32}, false),
+        (LK.DdeUninitialize, Tuple{API, UInt32}, false),
+        (LK.DdeNameService, Tuple{API, UInt32, UInt, Int}, false),
+        (LK.DdeConnect, Tuple{API, UInt32, UInt, UInt}, false),
+        (LK.DdeDisconnect, Tuple{API, UInt}, false),
+        (
+            LK.DdeClientTransaction,
+            Tuple{
+                API,
+                Union{Nothing, UInt, Vector{UInt16}},
+                Int,
+                UInt,
+                UInt,
+                Int,
+                Int,
+                Int
+            },
+            false
+        ),
+        (LK.DdeAccessData, Tuple{API, UInt}, false),
+        (LK.DdeUnaccessData, Tuple{API, UInt}, false),
+        (LK.DdeCreateDataHandle, Tuple{API, UInt32, Vector{UInt16}, Int, UInt, Int}, false),
+        (LK.DdeFreeDataHandle, Tuple{API, UInt}, false),
+        (LK.WinError, Tuple{API}, false),
+        (LK.PL_dde_op_error, Tuple{LD, String, String}, false),
+        (LK.dde_error_message, Tuple{ST, Int}, false),
+        (LK.dde_warning, Tuple{LD, ST, String}, false),
+        (LK.unify_hsz, Tuple{LD, ST, UInt32, Int, UInt}, false),
+        (LK.unify_hdata, Tuple{LD, ST, Int, UInt}, false),
+        (LK.get_hsz, Tuple{LD, ST, UInt32, Int}, false),
+        (LK.allocServerHandle, Tuple{LD, ST, UInt}, false),
+        (LK.findServerHandle, Tuple{ST, UInt}, false),
+        (LK._dde_pred, Tuple{ST, Union{Nothing, Tuple{T, Int}}}, false),
+        (
+            LK.DdeCallback,
+            Tuple{LD, ST, Int, Int, UInt, UInt, UInt, UInt, UInt, UInt},
+            false
+        ),
+        (LK.dde_init_constants, Tuple{LD, ST}, false),
+        (LK.dde_uninitialise, Tuple{ST}, false),
+        (LK.dde_initialise, Tuple{LD, ST}, false),
+        (LK.get_conv_handle, Tuple{LD, ST, Int}, false),
+        (LK.dde_register_service, Tuple{LD, ST, Int}, false),
+        (LK.open_dde_conversation, Tuple{LD, ST, Int}, false),
+        (LK.close_dde_conversation, Tuple{LD, ST, Int}, false),
+        (LK.dde_request, Tuple{LD, ST, Int}, false),
+        (LK.dde_execute, Tuple{LD, ST, Int}, false),
+        (LK.dde_poke, Tuple{LD, ST, Int}, false)
+    )
+end
+
+_manifest_dde_plain() = (
+    (LK._dde_utf16, Tuple{Vector{UInt32}}, false),
+    (LK._dde_wchars, Tuple{Vector{UInt16}, Int}, false),
+    (LK._dde_units, Tuple{Vector{UInt8}, Int}, false),
+    (LK._dde_unitslen, Tuple{Vector{UInt16}}, false)
+)
+
+_manifest_zlib_plain() = (
+    # ZLIB1 piece Z1 — the typed ccall wrappers of libz (Zlib_jll, D-1002) and the z_stream/gz_header records (src/zlib4pl.jl); no allocation claim
+    (LK.z_stream_alloc, Tuple{}, false),
+    (LK.z_stream_free, Tuple{Ptr{Cvoid}}, false),
+    (LK.gz_header_alloc, Tuple{}, false),
+    (LK.gz_header_free, Tuple{Ptr{Cvoid}}, false),
+    (LK.z_stream_next_in, Tuple{Ptr{Cvoid}}, false),
+    (LK.z_stream_set_next_in!, Tuple{Ptr{Cvoid}, Ptr{UInt8}}, false),
+    (LK.z_stream_avail_in, Tuple{Ptr{Cvoid}}, false),
+    (LK.z_stream_set_avail_in!, Tuple{Ptr{Cvoid}, UInt32}, false),
+    (LK.z_stream_total_in, Tuple{Ptr{Cvoid}}, false),
+    (LK.z_stream_next_out, Tuple{Ptr{Cvoid}}, false),
+    (LK.z_stream_set_next_out!, Tuple{Ptr{Cvoid}, Ptr{UInt8}}, false),
+    (LK.z_stream_avail_out, Tuple{Ptr{Cvoid}}, false),
+    (LK.z_stream_set_avail_out!, Tuple{Ptr{Cvoid}, UInt32}, false),
+    (LK.z_stream_total_out, Tuple{Ptr{Cvoid}}, false),
+    (LK.z_stream_adler, Tuple{Ptr{Cvoid}}, false),
+    (LK.z_stream_msg, Tuple{Ptr{Cvoid}}, false),
+    (LK.gz_header_done, Tuple{Ptr{Cvoid}}, false),
+    (LK.gz_header_os, Tuple{Ptr{Cvoid}}, false),
+    (LK.gz_header_xflags, Tuple{Ptr{Cvoid}}, false),
+    (LK.gz_header_time, Tuple{Ptr{Cvoid}}, false),
+    (LK.zlib_version, Tuple{}, false),
+    (LK.zlib_inflate_init!, Tuple{Ptr{Cvoid}}, false),
+    (LK.zlib_inflate_init2!, Tuple{Ptr{Cvoid}, Cint}, false),
+    (LK.zlib_inflate_get_header!, Tuple{Ptr{Cvoid}, Ptr{Cvoid}}, false),
+    (LK.zlib_inflate!, Tuple{Ptr{Cvoid}, Cint}, false),
+    (LK.zlib_inflate_end!, Tuple{Ptr{Cvoid}}, false),
+    (LK.zlib_deflate_init!, Tuple{Ptr{Cvoid}, Cint}, false),
+    (LK.zlib_deflate_init2!, Tuple{Ptr{Cvoid}, Cint, Cint, Cint, Cint, Cint}, false),
+    (LK.zlib_deflate!, Tuple{Ptr{Cvoid}, Cint}, false),
+    (LK.zlib_deflate_end!, Tuple{Ptr{Cvoid}}, false)
+)
+
+_manifest_minizip_for(S, H, P) = begin
+    FF, U = LK.ZFilefunc64_32{H, S}, LK.unz64_s{H, S}
+    Z = LK.zip64_internal{H, S}
+    BV = Vector{UInt8}
+    OB = Union{Nothing, Vector{UInt8}}
+    OR = Union{Nothing, Base.RefValue{Cint}}
+    OGC = Union{Nothing, Base.RefValue{Union{Nothing, Vector{UInt8}}}}
+    (
+        (LK.zio_open, Tuple{S, P, Int}, false),
+        (LK.zio_read, Tuple{S, H, BV, UInt}, false),
+        (LK.zio_write, Tuple{S, H, BV, UInt}, false),
+        (LK.zio_tell, Tuple{S, H}, false),
+        (LK.zio_seek, Tuple{S, H, UInt64, Int}, false),
+        (LK.zio_close, Tuple{S, H}, false),
+        (LK.zio_error, Tuple{S, H}, false),
+        (LK.zio_has_clone, Tuple{S}, false),
+        (LK.zio_clone, Tuple{S, H}, false),
+        (LK.ZREAD64, Tuple{FF, H, BV, Int}, false),
+        (LK.ZWRITE64, Tuple{FF, H, BV, Int}, false),
+        (LK.ZCLOSE64, Tuple{FF, H}, false),
+        (LK.ZERROR64, Tuple{FF, H}, false),
+        (LK.ZCLONE64, Tuple{FF, H}, false),
+        (LK.call_zopen64, Tuple{FF, P, Int}, false),
+        (LK.call_zseek64, Tuple{FF, H, UInt64, Int}, false),
+        (LK.call_ztell64, Tuple{FF, H}, false),
+        (LK.ZOPEN64, Tuple{FF, P, Int}, false),
+        (LK.ZTELL64, Tuple{FF, H}, false),
+        (LK.ZSEEK64, Tuple{FF, H, Int, Int}, false),
+        (LK.unz64local_getShort, Tuple{FF, H}, false),
+        (LK.unz64local_getLong, Tuple{FF, H}, false),
+        (LK.unz64local_getLong64, Tuple{FF, H}, false),
+        (LK.unz64local_SearchCentralDir, Tuple{FF, H}, false),
+        (LK.unz64local_SearchCentralDir64, Tuple{FF, H}, false),
+        (LK.unzOpenInternal, Tuple{P, FF, Cint}, false),
+        (LK.unzOpen2_64, Tuple{P, S}, false),
+        (LK._unz64_copy, Tuple{U}, false),
+        (LK.unzClone, Tuple{U}, false),
+        (LK.unzClose, Tuple{U}, false),
+        (LK.unzGoToFirstFile, Tuple{U}, false),
+        (
+            LK.unz64local_GetCurrentFileInfoInternal,
+            Tuple{
+                U,
+                LK.unz_file_info64,
+                LK.unz_file_info64_internal,
+                OB,
+                UInt,
+                OB,
+                UInt,
+                OB,
+                UInt
+            },
+            false
+        ),
+        (
+            LK.unzGetCurrentFileInfo64,
+            Tuple{U, LK.unz_file_info64, OB, UInt, OB, UInt, OB, UInt},
+            false
+        ),
+        (
+            LK.unzGetCurrentFileInfo64,
+            Tuple{U, Nothing, BV, UInt, Nothing, UInt, Nothing, UInt},
+            false
+        ),
+        (LK.unzGoToNextFile, Tuple{U}, false),
+        (LK.unzLocateFile, Tuple{U, BV, Int}, false),
+        (LK.unzCloseCurrentFile, Tuple{U}, false),
+        (LK.unz64local_CheckCurrentFileCoherencyHeader, Tuple{U}, false),
+        (LK.unzOpenCurrentFile3, Tuple{U, OR, OR, Cint, OB}, false),
+        (LK.unzOpenCurrentFile, Tuple{U}, false),
+        (LK.unzReadCurrentFile, Tuple{U, BV, UInt}, false),
+        (LK.unzGetOffset64, Tuple{U}, false),
+        (LK.unzSetOffset64, Tuple{U, UInt64}, false),
+        (LK.zip64local_putValue, Tuple{FF, H, UInt64, Int}, false),
+        (LK.zipOpen3, Tuple{P, Cint, OGC, FF}, false),
+        (LK.zipOpen2_64, Tuple{P, Cint, OGC, S}, false),
+        (LK.Write_LocalFileHeader, Tuple{Z, BV, UInt, OB}, false),
+        (LK.zipOpenNewFileInZip4_64, _zip_open_new_args(Z), false),
+        (LK.zip64FlushWriteBuffer, Tuple{Z}, false),
+        (LK.zipWriteInFileInZip, Tuple{Z, BV, UInt}, false),
+        (LK.zipCloseFileInZipRaw64, Tuple{Z, UInt64, UInt}, false),
+        (LK.zipCloseFileInZipRaw, Tuple{Z, UInt, UInt}, false),
+        (LK.zipCloseFileInZip, Tuple{Z}, false),
+        (LK.Write_Zip64EndOfCentralDirectoryLocator, Tuple{Z, UInt64}, false),
+        (LK.Write_Zip64EndOfCentralDirectoryRecord, Tuple{Z, UInt, UInt64}, false),
+        (LK.Write_EndOfCentralDirectoryRecord, Tuple{Z, UInt, UInt64}, false),
+        (LK.Write_GlobalComment, Tuple{Z, OB}, false),
+        (LK.zipClose, Tuple{Z, OB}, false)
+    )
+end
+
+_manifest_minizip(T) =
+    _manifest_minizip_for(LK.ZStreamSource{LK.PL_local_data{T}}, LK.IOSTREAM, LK.IOSTREAM)
+
+_manifest_minizip_plain() = (
+    _manifest_minizip_for(LK.ZFileSource, LK.IOSTREAM, String)...,
+    _manifest_minizip_for(LK.ZMemSource, LK.ZMemStream, LK.ZMemStream)...,
+    (LK.zlib_crc32, Tuple{UInt, Ptr{UInt8}, UInt32}, false),
+    (LK.zip64local_putValue_inmemory, Tuple{Vector{UInt8}, Int, UInt64, Int}, false),
+    (LK.zip64local_TmzDateToDosDate, Tuple{LK.tm_zip}, false),
+    (LK.allocate_new_datablock, Tuple{}, false),
+    (LK.init_linkedlist, Tuple{LK.linkedlist_data}, false),
+    (LK.add_data_in_datablock, Tuple{LK.linkedlist_data, Vector{UInt8}, UInt}, false),
+    (LK.add_data_in_datablock, Tuple{Nothing, Vector{UInt8}, UInt}, false),
+    (LK.zipOpenNewFileInZip4_64, _zip_open_new_args(Nothing), false),
+    (LK.zipWriteInFileInZip, Tuple{Nothing, Vector{UInt8}, UInt}, false),
+    (LK.zipCloseFileInZipRaw64, Tuple{Nothing, UInt64, UInt}, false),
+    (LK.zipCloseFileInZipRaw, Tuple{Nothing, UInt, UInt}, false),
+    (LK.zipCloseFileInZip, Tuple{Nothing}, false),
+    (LK.free_linkedlist, Tuple{LK.linkedlist_data}, false),
+    (LK.zipClose, Tuple{Nothing, Union{Nothing, Vector{UInt8}}}, false),
+    (LK.unzClone, Tuple{Nothing}, false),
+    (LK.unzClose, Tuple{Nothing}, false),
+    (LK.unzGoToFirstFile, Tuple{Nothing}, false),
+    (LK.unzGoToNextFile, Tuple{Nothing}, false),
+    (LK.unzCloseCurrentFile, Tuple{Nothing}, false),
+    (LK.unzOpenCurrentFile, Tuple{Nothing}, false),
+    (LK.unzReadCurrentFile, Tuple{Nothing, Vector{UInt8}, UInt}, false),
+    (LK.unzGetOffset64, Tuple{Nothing}, false),
+    (LK.unzSetOffset64, Tuple{Nothing, UInt64}, false),
+    (LK.unzOpenCurrentFile3, Tuple{Nothing, Nothing, Nothing, Cint, Nothing}, false),
+    (LK.unzLocateFile, Tuple{Nothing, Vector{UInt8}, Int}, false),
+    (
+        LK.unzGetCurrentFileInfo64,
+        Tuple{
+            Nothing,
+            Nothing,
+            Nothing,
+            UInt,
+            Nothing,
+            UInt,
+            Nothing,
+            UInt
+        },
+        false
+    ),
+    (LK.unz64local_DosDateToTmuDate, Tuple{UInt, LK.tm_unz}, false),
+    (LK.strcmpcasenosensitive_internal, Tuple{Vector{UInt8}, Vector{UInt8}}, false),
+    (LK.unzStringFileNameCompare, Tuple{Vector{UInt8}, Vector{UInt8}, Int}, false)
+)
+
+_manifest_plat6(T) = begin
+    LD = LK.PL_local_data{T}
+    (
+        (LK.set_win_file_access_check, Tuple{LD, LK.XosState, Int64}, false),
+    )
+end
+
+_manifest_plat6_plain() = (
+    (LK.get_win_file_access_check, Tuple{LK.XosState}, false),
+)
+
+_manifest_unas1(T) = (
+    (
+    LK.__assert_fail,
+    Tuple{
+        LK.PL_global_data{T}, LK.PL_local_data{T}, String, String, UInt32, String,
+        typeof(LK.print_backtrace_named)
+    },
+    false
+),
+)
+
+_manifest_zip_plain_s13() = (
+    # S13G: the methods check named NOT IN THE MANIFEST (evidence/S13G/manifest_missing.txt): the copies of the minizip
+    # info records, the info-record assign, the internal current-file-info reader and the zlib version pointer
+    (copy, Tuple{LK.tm_unz}, false),
+    (copy, Tuple{LK.unz_global_info64}, false),
+    (copy, Tuple{LK.unz_file_info64}, false),
+    (copy, Tuple{LK.unz_file_info64_internal}, false),
+    (LK._assign_file_info!, Tuple{LK.unz_file_info64, LK.unz_file_info64}, false),
+    (LK._zlib_version_ptr, Tuple{}, false),
+    (
+        LK.unz64local_GetCurrentFileInfoInternal,
+        Tuple{
+            Nothing, Union{Nothing, LK.unz_file_info64},
+            Union{Nothing, LK.unz_file_info64_internal}, Union{Nothing, Vector{UInt8}},
+            UInt64,
+            Union{Nothing, Vector{UInt8}}, UInt64, Union{Nothing, Vector{UInt8}}, UInt64
+        },
+        false
+    )
+)
+
+_manifest_lb2b_s13(T) = begin
+    LD = LK.PL_local_data{T}
+    GD = LK.PL_global_data{T}
+    (
+        (LK.setGITVersion, Tuple{LK.PL_global_data{T}}, false),
+    )
+end
+
+const _MANIFEST_ONCE_FREE = (
+    # S13R5F3: the functions without a term type the coverage check named
+    (LK.hexdig_init, Tuple{}, false),
+    (LK.hi0bits, Tuple{UInt32}, false),
+    (LK.lo0bits, Tuple{UInt32}, false),
+    (LK.lshift, Tuple{LK.Bigint, Int}, false),
+    (LK.htinit, Tuple{Vector{UInt8}, Base.CodeUnits{UInt8, String}, Int}, false),
+    (LK.any_on, Tuple{LK.Bigint, Int}, false),
+    (LK.increment, Tuple{LK.Bigint}, false),
+    (LK.dshift, Tuple{LK.Bigint, Int}, false),
+    (LK.gethex, Tuple{Vector{UInt8}, Int, Int, Int}, false),
+    (LK._gethex_digit, Tuple{Vector{UInt8}, Vector{UInt8}, Int}, false),
+    (LK._word0, Tuple{Float64}, false),
+    (LK._word1, Tuple{Float64}, false),
+    (LK.multadd, Tuple{LK.Bigint, Int, Int}, false),
+    (LK.i2b, Tuple{Int}, false),
+    (LK.mult, Tuple{LK.Bigint, LK.Bigint}, false),
+    (LK.cmp_Bigint, Tuple{LK.Bigint, LK.Bigint}, false),
+    (LK.diff_Bigint, Tuple{LK.Bigint, LK.Bigint}, false),
+    (LK.d2b, Tuple{Float64}, false),
+    (LK.freedtoa, Tuple{Vector{UInt8}}, false),
+    (LK.dtoa, Tuple{Float64, Int, Int}, false)
+)
+
 const _DISPATCH_MANIFEST_TUPLE = (
+    _manifest_dde(_M1)...,
+    _manifest_dde(_M2)...,
+    _manifest_dde(_M3)...,
+    _manifest_dde_plain()...,
+    _manifest_zlib_plain()...,
+    _manifest_minizip(_M1)...,
+    _manifest_minizip(_M2)...,
+    _manifest_minizip(_M3)...,
+    _manifest_minizip_plain()...,
+    _manifest_plat6(_M1)...,
+    _manifest_plat6(_M2)...,
+    _manifest_plat6(_M3)...,
+    _manifest_plat6_plain()...,
+    _manifest_unas1(_M1)...,
+    _manifest_unas1(_M2)...,
+    _manifest_unas1(_M3)...,
+    _manifest_zip_plain_s13()...,
+    _manifest_lb2b_s13(_M1)...,
+    _manifest_lb2b_s13(_M2)...,
+    _manifest_lb2b_s13(_M3)...,
+    _MANIFEST_ONCE_FREE...,
+    _MANIFEST_SLICE2_FREE...,
     _manifest_per_type(_M1)...,
     _manifest_per_type(_M2)...,
     _manifest_per_type(_M3)...,
@@ -8291,6 +8919,132 @@ const SPAN_CALLEE_EXEMPT = [
 ]
 
 const DISPATCH_EXEMPT = (
+    (
+        (
+            LK.BfReallocHook(LK.MpAllocWrapper()),
+            Tuple{Ptr{Cvoid}, Ptr{Cvoid}, Int}
+        ) => "S13FTYP: the call method of the callable struct BfReallocHook (src/pl-bf.jl); a manifest entry cannot name an instance, so it is analysed through the entry of _manifest_call_hook"
+    ),
+    (
+        (
+            LK.BfFreeHook(LK.MpAllocWrapper()),
+            Tuple{Ptr{Cvoid}, Ptr{Cvoid}, Int}
+        ) => "S13FTYP: the call method of the callable struct BfFreeHook (src/pl-bf.jl); a manifest entry cannot name an instance, so it is analysed through the entry of _manifest_call_hook"
+    ),
+    (
+        (LK.existsAndWriteableDir, Tuple{NamedTuple, Vector{UInt16}}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK._xos_home, Tuple{LK.XosState, NamedTuple}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK._xos_os_filenameW, Tuple{LK.XosState, NamedTuple, Vector{UInt8}, Int}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK.resolve_component, Tuple{LK.XosState, NamedTuple, Vector{UInt16}, Int, Int}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK.walk_components, Tuple{LK.XosState, NamedTuple, Vector{UInt16}, Int}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK.dir_case_current, Tuple{NamedTuple, Vector{UInt16}}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK.resolve_dir, Tuple{LK.XosState, NamedTuple, Vector{UInt16}, Int}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK._xos_long_file_nameW, Tuple{LK.XosState, NamedTuple, Vector{UInt16}, Int}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK._xos_case_canonical_filename, Tuple{LK.XosState, NamedTuple, Vector{UInt8}, Int}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK._xos_long_file_name_toA, Tuple{LK.XosState, NamedTuple, Vector{UInt16}, Int}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK._xos_long_file_name, Tuple{LK.XosState, NamedTuple, Vector{UInt8}, Int}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK._xos_absolute_filename, Tuple{LK.XosState, NamedTuple, Vector{UInt8}, Int}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK.compare_file_identifiers, Tuple{NamedTuple, Vector{UInt16}, Vector{UInt16}}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK._xos_same_file, Tuple{LK.XosState, NamedTuple, Vector{UInt8}, Vector{UInt8}}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK._xos_open, Tuple{LK.XosState, NamedTuple, Vector{UInt8}, Int, Int}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK._xos_fopen, Tuple{LK.XosState, NamedTuple, Vector{UInt8}, Vector{UInt8}}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK.exists_file_or_dir, Tuple{NamedTuple, Vector{UInt16}, Int}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK._xos_access_out, Tuple{NamedTuple, Ref{Ptr{Cvoid}}, Ref{Ptr{Cvoid}}, Int}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK._xos_access_simple, Tuple{LK.XosState, NamedTuple, Vector{UInt16}, Int, Ref{Ptr{Cvoid}}, Ref{Ptr{Cvoid}}}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK._xos_access, Tuple{LK.XosState, NamedTuple, Vector{UInt8}, Int}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK._xos_access_dir, Tuple{LK.XosState, NamedTuple, Vector{UInt8}, Int}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK._xos_chmod, Tuple{LK.XosState, NamedTuple, Vector{UInt8}, Int}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK._xos_remove, Tuple{LK.XosState, NamedTuple, Vector{UInt8}}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK._xos_rename, Tuple{LK.XosState, NamedTuple, Vector{UInt8}, Vector{UInt8}}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK._xos_file_size, Tuple{LK.XosState, NamedTuple, Vector{UInt8}}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK._xos_get_file_time, Tuple{LK.XosState, NamedTuple, Vector{UInt8}, Int}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK._xos_exists, Tuple{LK.XosState, NamedTuple, Vector{UInt8}, Int}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK.xos_opendir, Tuple{LK.XosState, NamedTuple, Vector{UInt8}}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK.xos_closedir, Tuple{NamedTuple, Union{Nothing, LK.XosDir}}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK.xos_readdir, Tuple{LK.XosState, NamedTuple, LK.XosDir}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK._xos_chdir, Tuple{LK.XosState, NamedTuple, Vector{UInt8}}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK._xos_mkdir, Tuple{LK.XosState, NamedTuple, Vector{UInt8}, Int}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK._xos_rmdir, Tuple{LK.XosState, NamedTuple, Vector{UInt8}}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK._xos_getcwd, Tuple{LK.XosState, NamedTuple, Int}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK._xos_getenv, Tuple{LK.XosState, NamedTuple, Vector{UInt8}, Int}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK._xos_setenv, Tuple{LK.XosState, NamedTuple, Vector{UInt8}, Vector{UInt8}, Int}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK._xos_unsetenv, Tuple{LK.XosState, NamedTuple, Vector{UInt8}}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK.OPENSSL_Applink, Tuple{LK.ApplinkState, Function, Function, Function, Function}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
     (
         (is_ground, Tuple{Int}) => "interface fallback; Term overrides it, and its body is_ground_walk is checked"
     ),
