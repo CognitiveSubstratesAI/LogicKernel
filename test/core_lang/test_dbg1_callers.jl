@@ -26,7 +26,7 @@ function _dbhand(::Type{T}, gd=LK.PL_global_data{T}(); query::Bool=false) where 
     cref = LK.ClauseRef{T}(nothing, LK.word(0), cl, nothing)
     if query
         ptrue = LK.isCurrentProcedure(
-            LK.sym_key(LK.mk_sym(T, :true)), 0, LK.MODULE_system(gd)
+            LK.sym_key(LK.mk_sym(T, Symbol("true"))), 0, LK.MODULE_system(gd)
         )
         LK.PL_open_query(gd, ld, nothing, LK.PL_Q_NORMAL, ptrue, 0)
         z = ld.environment_frame
