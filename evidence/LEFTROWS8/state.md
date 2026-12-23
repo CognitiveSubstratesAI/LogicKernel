@@ -118,7 +118,8 @@ ported, marked, or in the skip list below.
   Gate agent: `PL_free_term_ref` writes `word(builtin_atom("term_t_free"))` into the slot; `no_free_before` uses -1 for (size_t)-1 (pl-wam.jl:546);
   `in_foreign_frame` treats a position as a slot index (`base + SIZEOF_FLIFRAME` is the first reference, as `PL_new_term_refs` hands out `lTop`).
   The testset relies on `PL_close_foreign_frame` leaving `lTop` at the inner frame's base (pl-wam.jl:598) so `in_foreign_frame(ld, ld.lTop) == 0`.
-- No marker added for logic under another name: capability_search (the hook-list spellings) has zero hits; `_PL_get_arg` and `bindConsVal`
+- No marker added for logic under another name: capability_search (the hook-list spellings) found nothing when written (CORRECTED 2026-12-22: `PL_abort_hook` is in src/pl-fli.jl:5401); `_PL_get_arg` and `bindConsVal`
+- No marker added for logic under another name: capability_search (three spellings of the hook's name) found nothing when written (CORRECTED 2026-12-22: `PL_abort_hook` is in src/pl-fli.jl:5401); `_PL_get_arg` and `bindConsVal`
   stay as decided in the first piece (same Julia functions as `_PL_get_arg_sz`, `_cell_link!`), `linkVal`/`linkValG`/`linkValNoG`/`globalizeTermRef`/`bArgVar`
   likewise VM internals (slots, `_slot_link!`/`_slot_from_cell!`), see pl-fli.jl comments.
 - SKIPPED, reasons:
@@ -126,6 +127,8 @@ ported, marked, or in the skip list below.
   * `PL_abort_hook`, `PL_abort_unhook`, `cleanAbortHooks`, `resetForeign`, `PL_initialise_hook`, `cleanupInitialiseHooks`, `initialiseForeign`: lists of C function
     pointers hung on `LD->fli._abort_head` / `GD->foreign.initialise_head`; neither field exists in `PL_local_data`/`PL_global_data` (grep: no field of that name without the leading underscore),
     nothing calls them (resetForeign is the process-reset path of pl-pro.c, initialiseForeign the PL_initialise tail) and the sibling `PL_dispatch_hook` is documented
+    pointers hung on `LD->fli._abort_head` / `GD->foreign.initialise_head`; neither field exists in `PL_local_data`/`PL_global_data` (grep: no such field),
+    nothing calls them (resetForeign is the path of pl-pro.c after an `unwind(abort)`, initialiseForeign the PL_initialise tail) and the sibling `PL_dispatch_hook` is documented
     NOT PORTED (pl-fli.jl:2698) as the embedding step's. Adding a field to the LD/GD structs restarts the warm daemon and is not edit-only work: FLI1 / embedding.
   * `PL_register_foreign*`, `PL_register_extensions*`, `PL_load_extensions`, `register_foreignv`, `bindExtensions`, `initForeign` (`initUCSAtoms` — the kernel's
     UCS atoms are `lookupUCSAtom`, no init): foreign-extension registration, FLI1 (per the brief).
@@ -136,5 +139,6 @@ ported, marked, or in the skip list below.
   * `_PL_yield_address`: TH1 (as piece 3). `PL_cvt_i_ulong`/`ullong`: still wait for `PL_get_uint64_ex` (not in this base: grep finds no definition).
 - Blocked: nothing. Hooks: no block. The absence-claim hook was not hit.
 - Questions: 1. Add LD/GD fields for the reset/initialise hook lists (Vector{Function}) as a small FLI1 piece? Recommend: yes, with PL_dispatch_hook, in FLI1.
+- Questions: 1. Add LD/GD fields for the `PL_abort_hook` and initialise hook lists (Vector{Function}) as a small FLI1 piece? Recommend: yes, with PL_dispatch_hook, in FLI1.
   2. Stack with leftrows7 so ulong/ullong can land (dispatcher's order).
 - Daemon: none used (edit-only). Gate agent list as in piece 3, plus the new testsets (`PL_new_nil_ref, in_foreign_frame, PL_free_term_ref`, `resolveModule`).

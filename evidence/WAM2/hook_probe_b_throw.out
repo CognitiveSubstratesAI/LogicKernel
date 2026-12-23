@@ -1,0 +1,10 @@
+wrap throw(foo(x)): w(foo(x)) seen [foo(x)]
+wrap throw(error(type_error(a,b),c)): error(type_error(a,b),rewritten) seen [error(type_error(a,b),c)]
+wrap throw(error(resource_error(memory),c)): error(resource_error(memory),c) seen []
+wrap throw(error(resource_error(_3274),c)): error(resource_error(_3338),rewritten) seen [error(resource_error(_3388),c)]
+inner throw(foo(x)): w(foo(x)) seen [foo(x)]
+unwind: seen_before
+seen []
+ERROR: [Thread main] Prolog initialisation failed:
+ERROR: [Thread main] Unknown "unwind" exception: x
+ERROR: [Thread main] Unhandled exception: Unknown "unwind" exception: x

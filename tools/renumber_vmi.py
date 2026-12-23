@@ -7,7 +7,7 @@
 #   python3 -I tools/renumber_vmi.py --root DIR # a tree other than the repository this script lives in (tools/test_renumber_vmi.sh)
 #
 # THE RULE (audit D-0644 item 1): the order of `_CODE_TABLE` follows pl-vmi.c's VMI order at the pin (index 0 = the
-# first row, `I_NOP`); the number of an opcode is its row index; this script derives the numbers and the check that
+# first row, `D_BREAK`); the number of an opcode is its row index; this script derives the numbers and the check that
 # `_CODE_TABLE` order == number stays the guard. A merge in the engine-core slot is therefore never resolved hunk by hunk
 # on the numbers: the merged TABLE is put into pl-vmi.c's order (rows by hand), then this script runs over it.
 #   * wip/ar1 renumbers A_* 164..188, I_RESET..I_SHIFTCP 189..193, TR4's S_TRIE_GEN..T_CHECKWAKEUP 194..221;

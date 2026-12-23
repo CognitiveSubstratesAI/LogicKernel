@@ -1,0 +1,24 @@
+b5 up=[924] down=[181]
+ff up=[376] down=[255]
+41 up=[65] down=[97]
+e9 up=[201] down=[233]
+c9 up=[201] down=[233]
+61 up=[65] down=[97]
+149 up=[329] down=[329]
+1c5 up=[452] down=[454]
+3a3 up=[931] down=[963]
+130 up=[304] down=[105]
+131 up=[73] down=[305]
+df up=[223] down=[223]
+3c2 up=[931] down=[962]
+mix up [924,65,376,66]
+mix down [181,97,255,98]
+str up [924,88]
+empty ''
+unicode_atoms accept
+setlocale type_error(atom,12)
+setlocale type_error(atom,f(x))
+setlocale type_error(atom,"s")
+char_type type_error(character,ab)
+char_type type_error(character,1.5)
+upcase out type_error(atom,f(x))

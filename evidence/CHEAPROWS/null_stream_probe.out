@@ -1,0 +1,15 @@
+Warning: /home/shivaji1012/code/lk-lane-cheaprows/evidence/CHEAPROWS/null_stream_probe.pl:13:
+Warning:    Singleton variables: [R]
+n01(2)
+n02([2,1])
+n03([2,2])
+n04(5)
+n05(domain_error(position,0))
+n06(4)
+n07(flushed)
+n08(stream)
+n09([false,write,text])
+n10([read,stream])
+n11(5)
+n12(distinct)
+f01

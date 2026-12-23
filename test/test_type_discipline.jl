@@ -55,6 +55,70 @@ good4(v::Vector{T}, a::T)::T where {T} = mk_expr(T, T[a])
 # reason)`. A new one fails the rule until it is listed here with a measured reason; a listed one
 # that is gone fails it too — so the list cannot go stale.
 const _TD_UNCHECKED_ALLOWED = Dict(
+    "swipl-ld.jl ccall" => (
+        7,
+        "swipl-ld.c's file helpers, the libc calls upstream makes: remove (two sites), read into an 8192-byte vector and write " *
+        "of the count read, rename, lseek and fchmod; paths are Cstrings, the rest integers, and the results are tested, " *
+        "except that of the remove of a failed output"
+    ),
+    "wrap-gcc.jl ccall" => (
+        1,
+        "wrap-gcc.c main: kill(getpid(), sig), as upstream re-raises the child's signal; two integers in, a Cint out"
+    ),
+    "minizip/unzip.jl unsafe_load" => (
+        1,
+        "unzReadCurrentFile's stored (method 0) branch, unzip.c's byte-copy loop: reads `uDoCopy` bytes from the " *
+        "`next_in` of the entry's z_stream, with uDoCopy = min(avail_in, avail_out) taken one line before, so it " *
+        "stays inside the compressed-data buffer `read_buffer` that avail_in counts"
+    ),
+    "minizip/unzip.jl unsafe_store!" => (
+        9,
+        "unzip.c's z_stream stores through the offsets of src/zlib4pl.jl: the five fields zeroed at the " *
+        "inflater's start (total_out, zalloc, zfree, opaque, next_in), avail_in zeroed twice, and in the " *
+        "stored-data copy loop the write of `uDoCopy` bytes into `next_out` (uDoCopy <= avail_out) and " *
+        "total_out; the record is the 112-byte block z_stream_alloc made, every offset below its size"
+    ),
+    "minizip/zip.jl unsafe_load" => (
+        2,
+        "zip.c's stored-data branch of zipWriteInFileInZip copies `copy_this` (<= avail_in and <= avail_out) " *
+        "bytes out of `next_in`, and the DATA_TYPE read of the ASCII test is one Cint of the z_stream " *
+        "block z_stream_alloc made (offset Z_STREAM_OFF_DATA_TYPE, below its size)"
+    ),
+    "minizip/zip.jl unsafe_store!" => (
+        10,
+        "zip.c's z_stream stores through the offsets of src/zlib4pl.jl: total_in, total_out and data_type " *
+        "set at the deflater's start, zalloc, zfree and opaque nulled, total_in zeroed again, and in the " *
+        "stored-data copy loop the write of `copy_this` bytes into `next_out` (copy_this <= avail_out) and " *
+        "the two totals; the record is the block z_stream_alloc made, every offset below its size"
+    ),
+    "zlib4pl.jl ccall" => (
+        11,
+        "libz (Zlib_jll) as zlib4pl.c calls it: zlibVersion, inflateInit_, inflateInit2_, inflateGetHeader, " *
+        "inflate, inflateEnd, deflateInit_, deflateInit2_, deflate, deflateEnd and crc32; each is handed a " *
+        "pointer to a z_stream block z_stream_alloc made (zeroed, the 112 bytes of sizeof(z_stream)) or a " *
+        "byte buffer and the count the caller checked, and the version/size pair libz verifies itself"
+    ),
+    "zlib4pl.jl unsafe_load" => (
+        12,
+        "the z_stream and gz_header field readers (next_in, avail_in, total_in, next_out, avail_out, total_out, " *
+        "adler, msg; done, os, xflags, time): one aligned field at a fixed offset of a block z_stream_alloc " *
+        "or gz_header_alloc made (offsets below sizeof), as zlib4pl.c reads the C struct's members"
+    ),
+    "zlib4pl.jl unsafe_store!" => (
+        4,
+        "the z_stream field writers (next_in, avail_in, next_out, avail_out): one aligned field at a fixed " *
+        "offset of a block z_stream_alloc made (offsets below sizeof(z_stream)), as zlib4pl.c's sync_stream " *
+        "and zread/zwrite store the C struct's members"
+    ),
+    "zlib4pl.jl unsafe_string" => (
+        2,
+        "z_stream_msg copies zlib's NUL-terminated error message, only when the `msg` pointer is not NULL, " *
+        "and zlib_version copies the NUL-terminated static string zlibVersion() answers; both at once"
+    ),
+    "mkvmi.jl ccall" => (
+        1,
+        "remove_file (mkvmi.c): remove(3), as upstream calls it, handed the path as a Cstring and returning a Cint"
+    ),
     "pl-termhash.jl @inbounds" => (
         1,
         "sha1_hf!: the SHA-1 message schedule; `w` is the 16-word `wbuf` and every index is " *
