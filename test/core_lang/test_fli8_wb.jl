@@ -9,7 +9,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the FLI rides the term layer: src/pl-fli.jl, src/pl-inline.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _F8 = lk_term_type(Union{Int64, Float64, String})
+const _F8 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _f8a(x::String) = lk_sym(_F8, Symbol(x))
 
 "A fresh engine without a boot and its database, a foreign frame open."
@@ -509,10 +509,16 @@ end
     @test LK.PL_unify_list_nchars(ld, t, 0, _F8_ABC)
     @test !LK.PL_unify_list_nchars(ld, t, 1, _F8_ABC)
     @test !LK.PL_unify_list_nchars(ld, _f8_atom(ld, "a"), 1, _F8_ABC)
-    # a NUL byte is no atom: refused by name
+    # a NUL byte is the atom of code 0 (pl-fli.c:3648, codeToAtom): it is not `b`, and unbound cells take it
     l = _f8_var(ld)
     @test LK.PL_put_list_nchars(ld, l, 2, _F8_ABC)
-    @test_throws LK.NotPortedError LK.PL_unify_list_nchars(ld, l, 2, UInt8[0x61, 0x00])
+    @test !LK.PL_unify_list_nchars(ld, l, 2, UInt8[0x61, 0x00])
+    l = _f8_var(ld)
+    @test LK.PL_put_list(ld, l)
+    @test LK.PL_unify_list_nchars(ld, l, 2, UInt8[0x61, 0x00])
+    @test LK.PL_unify_list_nchars(ld, l, 2, UInt8[0x61, 0x00])
+    @test !LK.PL_unify_list_nchars(ld, l, 2, _F8_ABC)
+    @test LK.PL_exception(ld, 0) == 0
     # chars: strlen, the bytes up to the first NUL
     v = _f8_var(ld)
     @test LK.PL_unify_list_chars(ld, v, UInt8[0x61, 0x62, 0x00, 0x63])

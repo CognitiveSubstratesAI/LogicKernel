@@ -1404,6 +1404,7 @@ function setupProlog(::Type{T})::PL_global_data{T} where {T}
     dc_proc = Procedure{T}(dc_def, UInt32(0), UInt32(0))
     top_clause, top_cref = initVM(dc_proc)
     system.procedures[(sym_key(dc), 0)] = dc_proc
+    system.code_size += SIZEOF_PROC     # upstream makes it with lookupProcedure (pl-ext.c:375 LOOKUPPROC, pl-proc.c:152)
     atoms = do_init_atoms!(atoms_t())          # initAtoms (setup: before everything here)
     # MUTEX3: upstream's do_init_atoms (pl-atom.c:2070) calls initPrologThreads first, which runs initMutexes -> initMutexRef (pl-thread.c:1050,
     # pl-mutex.c:749): the mutex type is the FIRST non-text blob type, before initDBRef (setup:146). Here the database `gd` that
@@ -1418,6 +1419,14 @@ function setupProlog(::Type{T})::PL_global_data{T} where {T}
     syms = atom_symbols{T}()                   # (the atoms' symbols: filled as words are made)
     registerBuiltinAtomSymbols!(atoms, syms)   # (the built-in atoms' symbols: upstream's a->name, pl-atom.c:1977)
     functors = initFunctors!(functors_t())     # initFunctors (after the atoms, as upstream's)
+    # initForeign (setup:120): the blob type `ucs_text`, so a database that made no wide atom yet can read one from a .qlf file (pl-qlf.c
+    # getBlobType). Upstream's initForeign reaches initAtoms through PL_new_atom, so the type comes after reserved_symbol and before record.
+    initForeign(atoms)
+    setAtomSymbol!(
+        syms,
+        indexAtom(_blob_registration(atoms, ucs_atom).atom_name),
+        mk_sym(T, :ucs_text)
+    )   # the symbol of the atom initForeign made (as the built-ins')
     initDBRef!(atoms)                          # initDBRef (setup:146): the clause blob type (D1)
     initTries!(atoms)                          # initTries (setup:149): the trie blob type (TAB1 TR1)
     initZip!(atoms)                            # initZip (setup:150): the zipper blob type (MUTEX4); makes the atom `zipper`, as PL_new_atom does

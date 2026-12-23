@@ -661,6 +661,18 @@ end
 # ORIGINAL: the errors a write to, or a read from, a server whose process died can raise (upstream reads `errno`/`ferror`/`feof`).
 _cstack_a2l_io_error(e)::Bool = e isa Base.IOError || e isa EOFError || e isa ArgumentError
 
+# ORIGINAL: `ferror(s->in) || feof(s->in)`: `eof` of a socket reads, and a peer that died with the request unread resets the connection, which
+# raises (ECONNRESET) where the C stream has its error flag set.
+"True when the connection `inp` is at its end or broken."
+function _cstack_a2l_eof(inp::IO)::Bool
+    try
+        return eof(inp)
+    catch e
+        _cstack_a2l_io_error(e) || rethrow()
+        return true
+    end
+end
+
 # PORT: pl-cstack.c a2l_query
 # DIVERGES: `send(MSG_NOSIGNAL)` in a loop over short writes (and `EINTR`) is one `write`: libuv ignores SIGPIPE and raises an error on a
 # dead peer, which is the `-1`; the description is returned with the code.
@@ -681,12 +693,12 @@ function a2l_query(s::a2l_server, offset::UInt64, size::Int)::Tuple{Int, String}
         read_addr2line(inp, size)
     catch e
         _cstack_a2l_io_error(e) || rethrow()
-        (false, "")
+        return (-1, "")                       # ferror(s->in)
     end
     if ok
         return (1, desc)
     end
-    return (eof(inp) ? -1 : 0, "")
+    return (_cstack_a2l_eof(inp) ? -1 : 0, "")
 end
 
 # PORT: pl-cstack.c addr2line_server

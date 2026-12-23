@@ -62,7 +62,7 @@ MUTANTS = [
          old="_zip_cstr(vals[1]::Vector{UInt8})",
          new="nothing"),
     dict(id="ZIP1F-16 the extra length is 0 while the field is passed: minizip writes none of it (KILL ke20, ke21, ke25)", file=P, targets=T,
-         old="extralen = extra === nothing ? 0 : length(extra)",
+         old="extralen = length(extra)",
          new="extralen = 0"),
     dict(id="ZIP1F-17 the comment is not passed: comment(\"hi\") and comment(hello) write no comment (KILL ke17, ke20, ke21, ke25: K2 is 0)", file=P, targets=T,
          old="_zip_cstr(vals[2]::Vector{UInt8})",

@@ -22,6 +22,11 @@ function to64(s::Vector{UInt8}, v::UInt32, n::Int)::Nothing
     return nothing
 end
 
+# ORIGINAL (S13R5): the expression `(final[a]<<16) | (final[b]<<8) | final[c]` that `md5_crypt` writes out five times.
+"The three bytes `a`, `b`, `c` (counted from 0) of the digest `final` as one number."
+md5_word(final::Vector{UInt8}, a::Int, b::Int, c::Int)::UInt32 =
+    (UInt32(final[a + 1]) << 16) | (UInt32(final[b + 1]) << 8) | UInt32(final[c + 1])
+
 # PORT: md5passwd.c md5_crypt
 "The `\$1\$` hash of the password `pw` with the salt `salt` (md5passwd.c)."
 function md5_crypt(pw::Vector{UInt8}, salt::Vector{UInt8})::Vector{UInt8}
@@ -86,13 +91,11 @@ function md5_crypt(pw::Vector{UInt8}, salt::Vector{UInt8})::Vector{UInt8}
         final = md5_finish(ctx1)
     end
 
-    word(a::Int, b::Int, c::Int) =
-        (UInt32(final[a + 1]) << 16) | (UInt32(final[b + 1]) << 8) | UInt32(final[c + 1])
-    to64(passwd, word(0, 6, 12), 4)
-    to64(passwd, word(1, 7, 13), 4)
-    to64(passwd, word(2, 8, 14), 4)
-    to64(passwd, word(3, 9, 15), 4)
-    to64(passwd, word(4, 10, 5), 4)
+    to64(passwd, md5_word(final, 0, 6, 12), 4)
+    to64(passwd, md5_word(final, 1, 7, 13), 4)
+    to64(passwd, md5_word(final, 2, 8, 14), 4)
+    to64(passwd, md5_word(final, 3, 9, 15), 4)
+    to64(passwd, md5_word(final, 4, 10, 5), 4)
     to64(passwd, UInt32(final[12]), 2)
 
     fill!(final, 0x00)                  # don't leave anything around in vm they could use

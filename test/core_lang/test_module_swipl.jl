@@ -414,13 +414,20 @@ const _SYNTAX = LK.M_CHARESCAPE | LK.DBLQ_STRING | LK.BQ_CODES | LK.O_RATIONAL_S
     @test lk_eq(sys.class, _tls(:system)) && lk_eq(user.class, _tls(:user))
     @test lk_eq(d.class, _tls(:system)) && lk_eq(a.class, _tls(:user))
     for m in (sys, user, d, a)
-        @test m.file == 0 && m.line_no == 0 && m.code_size == 0 && m.code_limit == 0
+        @test m.file == 0 && m.line_no == 0 && m.code_limit == 0
+        # code_size counts the procedures setup made in the module: lookupProcedure adds SIZEOF_PROC
+        # (pl-proc.c:152), `$c_call_prolog` included (pl-ext.c:375); no clause has been added yet
+        @test m.code_size ==
+            LK.SIZEOF_PROC *
+              count(p -> p.definition.module_ == m.index, values(m.procedures); init=0)
         @test m.var_prefix == 0 && m.references == 0
         # before the boot no module has had a clause added (setLastModifiedPredicate!): initBuildIns! asserts none
         # (WHEN2 removed library/when.pl's stand-in, which had asserted into `system`)
         @test m.last_modified == 0
         @test isempty(m.public_) && isempty(m.public_order)
     end
+    @test sys.code_size > 0 && haskey(sys.procedures, (sym_key(_tls("\$c_call_prolog")), 0))
+    @test d.code_size == 0 && a.code_size == 0                     # just created: no procedure
     @test LK.getUnknownModule(gd, a) == LK.UNKNOWN_ERROR           # inherited: a → user → system
     @test LK.inheritUnknown(gd, a) == LK.UNKNOWN_ERROR
     # a name's identity is its sym_key: `[]` (reserved) and '[]' (text) are two modules, as swipl's s09/s10 rows show

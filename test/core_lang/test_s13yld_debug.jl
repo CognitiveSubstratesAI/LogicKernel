@@ -111,7 +111,7 @@ const _YD_CASES = [
         ]
     ),
     ("t_go", 1, "fail", [
-        raw"call t_top/1 fail",
+        raw"call t_top/1 <action>",
         raw"false"
     ]),
     (

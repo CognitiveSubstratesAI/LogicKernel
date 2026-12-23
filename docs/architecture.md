@@ -1943,6 +1943,7 @@ graph LR
     pl_allocpool --> pl_error
     pl_segstack --> default_term
     pl_segstack --> pl_incl
+    pl_segstack --> pl_alloc
     pl_segstack --> pl_arith
     pl_segstack --> os_pl_text
     pl_segstack --> pl_tabling

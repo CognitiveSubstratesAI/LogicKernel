@@ -29,6 +29,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+const _R_PAYLOAD = Union{Int64, Float64, String, BigInt, Rational{BigInt}}   # the BigInt rows (PL_cvt_i_*, PL_term_type)
 include(joinpath(@__DIR__, "..", "core_lang", "rules_common.jl"))
 
 _fa_k(i) = _rg(Int64(i))
@@ -122,7 +123,7 @@ end
     @test LK.PL_is_atom(ld, t + 1) && lk_name(LK.PL_get_atom(ld, t + 1)) === :g
     # a list cell
     @test LK.PL_put_list(ld, t + 2)
-    @test LK.PL_is_pair(ld, t + 2) && !LK.PL_is_list(ld, t + 2)   # a partial list: the tail is unbound
+    @test LK.PL_is_pair(ld, t + 2) && LK.PL_is_list(ld, t + 2)    # isList || isNil (pl-fli.c:2953): the tail is not read
     h, tl = LK.PL_new_term_ref(ld), LK.PL_new_term_ref(ld)
     @test LK.PL_get_list(ld, t + 2, h, tl)
     @test LK.PL_is_variable(ld, h) && LK.PL_is_variable(ld, tl)
@@ -253,7 +254,7 @@ end
     @test lk_name(LK.PL_functor_name(ld, f0)) === :k && LK.PL_functor_arity_sz(ld, f0) == 0
     @test LK.PL_functor_arity(ld, _fa_functor(ld, "k", 0)) == 0
     @test LK.PL_functor_arity(ld, ld.functor_dot2) == 2
-    @test_throws ErrorException("Arity out of range: -1") LK.PL_new_functor(
+    @test_throws ErrorException("[FATAL ERROR: Arity out of range: -1]") LK.PL_new_functor(
         ld, _rs("f"), -1
     )
     # a functor from PL_new_functor builds the term PL_put_functor puts (the functor word of the same name and arity)
@@ -268,13 +269,15 @@ end
 @testset "LK-ONLY: PL_atom_chars, PL_atom_nchars and PL_atom_wchars (pl-fli.c:1033-1081)" begin
     ld, t = _fa_engine(_R[_rv(1)])
     abc, e, euro, empty, nil = _rs("abc"), _rs("é"), _rs("€"), _rs(""), _rnil()
-    @test LK.PL_atom_chars(ld, abc) == Vector{UInt8}("abc")
-    @test LK.PL_atom_nchars(ld, abc) == (3, Vector{UInt8}("abc"))           # the kept bodies answer (length, bytes)
+    # the vector is the record's `a->name`: the text and its NUL padding (lookupBlob, pl-atom.c:988-992; one byte for a
+    # narrow text, sizeof(pl_wchar_t) for a wide one), which `len` does not count
+    @test LK.PL_atom_chars(ld, abc) == UInt8[0x61, 0x62, 0x63, 0x00]
+    @test LK.PL_atom_nchars(ld, abc) == (3, UInt8[0x61, 0x62, 0x63, 0x00])  # the kept bodies answer (length, bytes)
     @test LK.PL_atom_wchars(ld, abc) == (3, UInt32[0x61, 0x62, 0x63])        # (length, chars), no terminating 0
-    @test LK.PL_atom_chars(ld, e) == UInt8[0xe9]                            # ISO Latin-1, one byte
-    @test LK.PL_atom_nchars(ld, e) == (1, UInt8[0xe9])
+    @test LK.PL_atom_chars(ld, e) == UInt8[0xe9, 0x00]                      # ISO Latin-1, one byte
+    @test LK.PL_atom_nchars(ld, e) == (1, UInt8[0xe9, 0x00])
     @test LK.PL_atom_wchars(ld, e) == (1, UInt32[0xe9])
-    @test LK.PL_atom_chars(ld, euro) == collect(reinterpret(UInt8, UInt32[0x20ac]))   # wide: the wchar_t bytes
+    @test LK.PL_atom_chars(ld, euro) == collect(reinterpret(UInt8, UInt32[0x20ac, 0]))  # wide: the wchar_t bytes
     @test LK.PL_atom_nchars(ld, euro) === nothing                           # type == &ucs_atom
     @test LK.PL_atom_wchars(ld, euro) == (1, UInt32[0x20ac])                # length in wchars
     @test LK.PL_atom_chars(ld, empty) == UInt8[]
@@ -290,12 +293,12 @@ end
     ld, t = _fa_engine(
         _R[_rs("abc"), _fa_k(5), _rv(1), _rnil(), _rf("f", _rs("a")), _rs("€"), _rs("")]
     )
-    @test LK.PL_get_atom_chars(ld, t) == Vector{UInt8}("abc")
+    @test LK.PL_get_atom_chars(ld, t) == UInt8[0x61, 0x62, 0x63, 0x00]     # `a->name`, NUL-padded (pl-atom.c:992)
     @test LK.PL_get_atom_chars(ld, t + 1) === nothing
     @test LK.PL_get_atom_chars(ld, t + 2) === nothing
     @test LK.PL_get_atom_chars(ld, t + 3) === nothing
     @test LK.PL_get_atom_chars(ld, t + 4) === nothing
-    @test LK.PL_get_atom_chars(ld, t + 5) == collect(reinterpret(UInt8, UInt32[0x20ac]))
+    @test LK.PL_get_atom_chars(ld, t + 5) == collect(reinterpret(UInt8, UInt32[0x20ac, 0]))
     @test LK.PL_get_atom_chars(ld, t + 6) == UInt8[]
 end
 
@@ -496,8 +499,10 @@ end
     @test _fa_text(ld, t) == "a\0b"
     @test LK.PL_put_string_nchars(ld, t, 0, _fa_b("abcd"))
     @test LK.PL_is_string(ld, t) && _fa_text(ld, t) == ""
-    @test LK.PL_put_string_nchars(ld, t, -1, UInt8[0x61, 0x00, 0x62])             # -1: strlen
-    @test _fa_text(ld, t) == "a"
+    # (size_t)-1: upstream hands `len` to globalString (pl-fli.c:3110; pl-alloc.c:893), which takes no strlen; here the
+    # whole vector (src/pl-fli.jl `_latin1_string`)
+    @test LK.PL_put_string_nchars(ld, t, -1, UInt8[0x61, 0x00, 0x62])
+    @test _fa_text(ld, t) == "a\0b"
 end
 
 # LK-ONLY (pl-fli.c:3122-3161): PL_put_chars puts the text as the type in the flags says (PL_ATOM, PL_STRING, PL_CODE_LIST,
@@ -883,11 +888,11 @@ end
 @testset "LK-ONLY: uncachedCodeToAtom, codeToAtom and cleanupCodeToAtom (pl-fli.c:3532, :3552, :3584)" begin
     @test lk_name(LK.uncachedCodeToAtom(_R, 97)) === :a
     @test lk_name(LK.uncachedCodeToAtom(_R, 233)) === Symbol("é")
-    @test lk_name(LK.uncachedCodeToAtom(_R, 0x20ac)) === Symbol("€")
-    @test lk_name(LK.uncachedCodeToAtom(_R, 0x1f600)) === Symbol("😀")              # past the BMP
+    @test lk_name(LK.uncachedCodeToAtom(_R, Int(0x20ac))) === Symbol("€")
+    @test lk_name(LK.uncachedCodeToAtom(_R, Int(0x1f600))) === Symbol("😀")              # past the BMP
     @test lk_name(LK.codeToAtom(_R, 97)) === :a &&
-        lk_name(LK.codeToAtom(_R, 0x20ac)) === Symbol("€")
-    @test lk_name(LK.codeToAtom(_R, 0x1f600)) === Symbol("😀")
+        lk_name(LK.codeToAtom(_R, Int(0x20ac))) === Symbol("€")
+    @test lk_name(LK.codeToAtom(_R, Int(0x1f600))) === Symbol("😀")
     @test lk_name(LK.codeToAtom(_R, -1)) === :end_of_file
     @test LK.cleanupCodeToAtom() === nothing
     @test lk_name(LK.codeToAtom(_R, 98)) === :b                                   # still the same atom after the cleanup
@@ -970,7 +975,9 @@ function _fa_ucs_out(gd, ld, name::String, flags::Int)
 end
 
 # LK-ONLY (pl-fli.c:809-814): blob_write_usc_atom is writeUCSAtom with 1 for success and -1 for failure. The texts are those of
-# swipl 10.1.20: write/1 gives a€, writeq/1 gives 'a€', '€a' and 'ab c€'; a stream that cannot be written to is the failure.
+# swipl 10.1.20: write/1 gives a€, writeq/1 gives 'a€', '€a' and 'ab c€'. A stream opened for input only is still written to
+# (pl-stream.c:616-639: `S__flushbufc` allocates a write buffer), so it answers 1; the failure is a write the stream refuses
+# (an unbuffered stream on /dev/full).
 @testset "LK-ONLY: blob_write_usc_atom (pl-fli.c:809)" begin
     gd, ld = _fa_db()
     @test _fa_ucs_out(gd, ld, "a€", 0) == (1, "a€")
@@ -979,7 +986,12 @@ end
     @test _fa_ucs_out(gd, ld, "ab c€", LK.PL_WRT_QUOTED) == (1, "'ab c€'")
     s = LK.Sopenmem(Ref{Union{Nothing, Vector{UInt8}}}(UInt8[0x61]), Ref(1), "r")     # an input stream
     s.encoding = LK.ENC_UTF8
-    @test LK.blob_write_usc_atom("a€", LK.write_options(gd, ld, s)) == -1
+    @test LK.blob_write_usc_atom("a€", LK.write_options(gd, ld, s)) == 1
+    full, _ = LK.Sopen_file("/dev/full", "w")
+    full.flags |= LK.SIO_NBUF                                            # unbuffered: the first byte is refused
+    full.encoding = LK.ENC_UTF8
+    @test LK.blob_write_usc_atom("a€", LK.write_options(gd, ld, full)) == -1
+    LK.Sclose(full)
 end
 
 # LK-ONLY (pl-fli.c:1721-1733): is_text_value is true for a string, for an atom where CVT_ATOM is set, and for an integer or a
@@ -1038,7 +1050,8 @@ end
     @test LK.PL_put_string_nchars(ld, t + 8, 3, UInt8[0x61, 0x00, 0x62])
     f0 = UInt32(0)
     @test lk_name(LK.PL_get_text_as_atom(ld, t, f0)) === :abc                # an atom: itself, no flag needed
-    @test LK.PL_get_text_as_atom(ld, t + 6, f0) == LK.PL_get_atom(ld, t + 6)  # [] too
+    nil = LK.PL_get_text_as_atom(ld, t + 6, f0)                              # [] too (`==` on terms throws on some types)
+    @test LK.is_nil(nil) && LK.compareStandard(nil, LK.PL_get_atom(ld, t + 6), true) == 0
     @test lk_name(LK.PL_get_text_as_atom(ld, t + 1, LK.CVT_STRING)) === :xyz
     @test LK.PL_get_text_as_atom(ld, t + 1, LK.CVT_ATOM) === nothing         # a string, CVT_STRING not set
     @test lk_name(LK.PL_get_text_as_atom(ld, t + 1, LK.CVT_STRING)) ===
@@ -1126,7 +1139,9 @@ end
 @testset "LK-ONLY: PL_term_type (pl-fli.c:4539)" begin
     ld, t = _fa_engine(
         _R[_rv(1), _rs("abc"), _rnil(), _fa_k(5), _rg(2.5), _rg("s"), _rf("f", _rs("a")),
-            _rlist(_fa_k(1)), _rf("dict", _rs("t"), _fa_k(1), _rs("k")), _rg(big(2)^70)]
+            _rlist(_fa_k(1)),
+            mk_expr(_R, _R[LK.mk_reserved_symbol(_R, :dict), _rs("t"), _fa_k(1), _rs("k")]),   # C: fd->name == ATOM_dict (pl-fli.c:4562)
+            _rg(big(2)^70)]
     )
     @test LK.PL_term_type(ld, t) == LK.PL_VARIABLE == 1
     @test LK.PL_term_type(ld, t + 1) == LK.PL_ATOM == 2
@@ -1177,8 +1192,8 @@ _fa_ints(ld, t) = _fa_codes(ld, t)
     U = LK.PL_unify_term
     @test U(gd, ld, t, LK.PL_VARIABLE) && LK.PL_is_variable(ld, t)
     @test U(gd, ld, t + 1, LK.PL_ATOM, _rs("a")) && _fa_atom(ld, t + 1) === :a
-    @test U(gd, ld, t + 2, LK.PL_BOOL, 7) && _fa_atom(ld, t + 2) === :true
-    @test U(gd, ld, t + 3, LK.PL_BOOL, 0) && _fa_atom(ld, t + 3) === :false
+    @test U(gd, ld, t + 2, LK.PL_BOOL, 7) && _fa_atom(ld, t + 2) === Symbol("true")
+    @test U(gd, ld, t + 3, LK.PL_BOOL, 0) && _fa_atom(ld, t + 3) === Symbol("false")
     @test U(gd, ld, t + 4, LK.PL_LIST, 7, LK.PL_SHORT, 1, LK.PL_INT, 2, LK.PL_LONG, 3,
         LK.PL_INTEGER, 4,
         LK.PL_INT64, 5, LK.PL_INTPTR, 6, LK.PL_SWORD, 7) && _fa_ints(ld, t + 4) == [1, 2, 3, 4, 5, 6, 7]
@@ -1650,7 +1665,7 @@ end
 end
 
 # LK-ONLY (pl-fli.c:6167-6178): PL_version_info answers the five numbers; the VM and built-in signatures are hashes of upstream's
-# tables (NotPortedError, owner FLI1); any other selector 0. swipl: flag version 100120, `--abi-version` swipl-abi-2-68-af434211-e5ee110c.
+# tables (NotPortedError, owner FLI1); any other selector 0; C returns `unsigned int` (pl-fli.c:6166). swipl: flag version 100120, `--abi-version` swipl-abi-2-68-af434211-e5ee110c.
 @testset "LK-ONLY: PL_version_info (pl-fli.c:6167)" begin
     V = LK.PL_version_info
     @test V(LK.PL_VERSION_SYSTEM) === UInt32(100120)
@@ -1666,7 +1681,7 @@ end
 end
 
 # LK-ONLY (pl-fli.c:6046-6098): PL_query, arm by arm. swipl: max_tagged_integer 72057594037927935, min_tagged_integer
-# -72057594037927936, version 100120, encoding utf8. The USER_CPU row is a sandwich (the clock moves between two reads).
+# -72057594037927936 (10.1.20 has LMASK_BITS 7; the kernel has 8, swipl-devel bb4ccf71, src/pl-incl.jl), version 100120, encoding utf8. The USER_CPU row is a sandwich (the clock moves between two reads).
 @testset "LK-ONLY: PL_query (pl-fli.c:6046)" begin
     gd, ld = _fa_hdb()
     ld.IO_streams[LK.SNO_USER_INPUT + 1] = nothing                                   # no user_input unless a row sets one
@@ -1676,8 +1691,8 @@ end
     @test_throws LK.NotPortedError Q(LK.PL_QUERY_ARGV)
     @test Q(LK.PL_QUERY_MAX_INTEGER) === 0
     @test Q(LK.PL_QUERY_MIN_INTEGER) === 0
-    @test Q(LK.PL_QUERY_MAX_TAGGED_INT) === 72057594037927935
-    @test Q(LK.PL_QUERY_MIN_TAGGED_INT) === -72057594037927936
+    @test Q(LK.PL_QUERY_MAX_TAGGED_INT) === 36028797018963967
+    @test Q(LK.PL_QUERY_MIN_TAGGED_INT) === -36028797018963968
     @test Q(LK.PL_QUERY_VERSION) === 100120
     @test Q(LK.PL_QUERY_ENCODING) === Int(LK.ENC_UTF8)
     a = trunc(Int, LK.CpuTime(LK.CPU_USER) * 1000.0)
@@ -1746,8 +1761,9 @@ end
     @test _fa_uerr(ld, bt) ==
         (false, "\n[Cannot print stack while in 3-th garbage collection]\n")
     ld.gc.status.active = false
-    # outside those, PL_backtrace(a, 0); with no Prolog frame pl-trace.c writes "No stack??"
-    @test _fa_uerr(ld, bt) == (true, "No stack??\n")
+    # outside those, PL_backtrace(a, 0); PL_get_context answers true with no Prolog frame (pl-trace.c:1671-1689), so
+    # `_PL_backtrace` walks no frame and writes nothing
+    @test _fa_uerr(ld, bt) == (true, "")
 end
 
 # LK-ONLY (pl-fli.c:5973-5975, pl-pro.c:285): BREAK is pl_break(): the answer of the nested `$query_loop` goal in `system` (a fact: true, fail: false).

@@ -13,8 +13,8 @@
 # UNREACHABLE / EQUIVALENT / TEST GAPS:
 #  - PL_blob_data's ATOM_TYPE_INVALID branch (src/pl-fli.jl): FLI7-BD4 is EQUIVALENT for the tests: no test can make an atom record
 #    without a type (a reserved-but-unused record).
-#  - blob_write_usc_atom's -1 (a failed write) needs a stream that refuses a write: no row builds one, so `return rc ? 1 : -1` -> `return 1`
-#    SURVIVES (not listed as a mutant: a TEST GAP). FLI7-WU1 (the answer inverted) is killed by the 1 rows.
+#  - blob_write_usc_atom's -1 (a failed write): test_fli_api1_cells.jl's /dev/full row (FLI7-WU2). FLI7-WU1 (the answer
+#    inverted) is killed by the 1 rows.
 #  - PL_unify_output's attributed-variable case (k1 == DU_ATTVAR) is made by no row: a mutant dropping it would survive (not listed).
 #  - PL_warning has no row in test_fli7_wb.jl (it prints through the boot's print_message/2; test_fli_cla_wb.jl's PL_warningX covers it):
 #    no mutant of it here.
@@ -137,6 +137,9 @@ MUTANTS = [
     dict(id='FLI7-WU1 blob_write_usc_atom: the answer is inverted (KILL `== 1` rows)', file='src/pl-write.jl', targets=T,
          old='return rc ? 1 : -1 ',
          new='return rc ? -1 : 1 '),
+    dict(id='FLI7-WU2 blob_write_usc_atom: a refused write answers 1 (KILL the /dev/full row)', file='src/pl-write.jl', targets=T,
+         old='return rc ? 1 : -1 ',
+         new='return 1 '),
     dict(id='FLI7-TV1 is_text_value: a string is not text (KILL the PL_STRING rows)', file='src/pl-fli.jl', targets=T,
          old='if type == PL_STRING\n        return true',
          new='if type == PL_STRING\n        return false'),

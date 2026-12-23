@@ -5,7 +5,8 @@
 #     test_read_stream_swipl.jl: every answer line is swipl's, PINNED — swipl 10.1.20, LC_ALL=C, two byte-identical runs of the generator —
 #     and with `swipl` on PATH the live answers are compared with the pins too):
 #       - program A: no hook, no syntax defined. The `quasi_quotations(Q)` option collects `quasi_quotation(Syntax, Codes, VarNames, Result)`
-#         (rows qo01-qo25); without the option every text is a syntax error, `unknown_quasi_quotation_syntax` first (qs01-qs14);
+#         (rows qo01-qo25); without the option every text is a syntax error, `unknown_quasi_quotation_syntax` first (qs01-qs14); unterminated
+#         quotations (qs15-qs20) and a text opened by `[ |` (qs21);
 #         `$qq_open/2`'s argument errors (qe01-qe07).
 #       - program B: syntaxes up/4, cs/4, pos/4, vv/4 ... declared with `'$set_predicate_attribute'(…, quasi_quotation_syntax, true)` and a
 #         `system:'$parse_quasi_quotations'/2` written as library(quasi_quotations) does (the kernel loads no library from its boot):
@@ -382,6 +383,41 @@ const _QQ_CASES_A = [
         raw"""qq_str('{|x||y}', S), read_term(S, T, []), R = T"""
     ),
     (
+        "qs15",
+        'b',
+        raw"""read_term_from_atom('{|up||text', T, []), R = T"""
+    ),
+    (
+        "qs16",
+        'b',
+        raw"""read_term_from_atom('{|up||text|', T, [quasi_quotations(Q)]), R = T-Q"""
+    ),
+    (
+        "qs17",
+        'b',
+        raw"""read_term_from_atom('{|up||', T, [quasi_quotations(Q)]), R = T-Q"""
+    ),
+    (
+        "qs18",
+        'b',
+        raw"""qq_str('{|up||text', S), read_term(S, T, [quasi_quotations(Q)]), R = T-Q"""
+    ),
+    (
+        "qs19",
+        'b',
+        raw"""read_term_from_atom('{|x[|abc', T, [quasi_quotations(Q)]), R = T-Q"""
+    ),
+    (
+        "qs20",
+        'b',
+        raw"""read_term_from_atom('{|x[|', T, [quasi_quotations(Q)]), R = T-Q"""
+    ),
+    (
+        "qs21",
+        'b',
+        raw"""read_term_from_atom('{|x [ |abc|}', T, [quasi_quotations(Q)]), R = T-Q"""
+    ),
+    (
         "qe01",
         'f',
         raw"""'$qq_open'(a, S), R = S"""
@@ -615,6 +651,13 @@ const _QQ_PIN_A = [
     "t_qs12 c[116,95,113,115,49,50]/1(c[114,97,105,115,101,100]/1(c[101,114,114,111,114]/2(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(c[117,110,107,110,111,119,110,95,113,117,97,115,105,95,113,117,111,116,97,116,105,111,110,95,115,121,110,116,97,120]/2(a[120],a[117,115,101,114])),c[115,116,114,105,110,103]/2(s[123,124,120,124,124,123,124,121,124,124,122,124,125,124,125,32,46,32],i2))))",
     "t_qs13 c[116,95,113,115,49,51]/1(c[114,97,105,115,101,100]/1(c[101,114,114,111,114]/2(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(c[117,110,107,110,111,119,110,95,113,117,97,115,105,95,113,117,111,116,97,116,105,111,110,95,115,121,110,116,97,120]/2(a[120],a[117,115,101,114])),c[115,116,114,101,97,109]/4(stream,i1,i3,i2))))",
     "t_qs14 c[116,95,113,115,49,52]/1(c[114,97,105,115,101,100]/1(c[101,114,114,111,114]/2(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(a[101,110,100,95,111,102,95,102,105,108,101,95,105,110,95,113,117,97,115,105,95,113,117,111,116,97,116,105,111,110]),c[115,116,114,101,97,109]/4(stream,i1,i7,i6))))",
+    "t_qs15 c[116,95,113,115,49,53]/1(c[114,97,105,115,101,100]/1(c[101,114,114,111,114]/2(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(a[101,110,100,95,111,102,95,102,105,108,101,95,105,110,95,113,117,97,115,105,95,113,117,111,116,97,116,105,111,110]),c[115,116,114,105,110,103]/2(s[123,124,117,112,124,124,116,101,120,116],i9))))",
+    "t_qs16 c[116,95,113,115,49,54]/1(c[114,97,105,115,101,100]/1(c[101,114,114,111,114]/2(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(a[101,110,100,95,111,102,95,102,105,108,101,95,105,110,95,113,117,97,115,105,95,113,117,111,116,97,116,105,111,110]),c[115,116,114,105,110,103]/2(s[123,124,117,112,124,124,116,101,120,116,124],i10))))",
+    "t_qs17 c[116,95,113,115,49,55]/1(c[114,97,105,115,101,100]/1(c[101,114,114,111,114]/2(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(a[101,110,100,95,111,102,95,102,105,108,101,95,105,110,95,113,117,97,115,105,95,113,117,111,116,97,116,105,111,110]),c[115,116,114,105,110,103]/2(s[123,124,117,112,124,124],i5))))",
+    "t_qs18 c[116,95,113,115,49,56]/1(c[114,97,105,115,101,100]/1(c[101,114,114,111,114]/2(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(a[101,110,100,95,111,102,95,102,105,108,101,95,105,110,95,113,117,97,115,105,95,113,117,111,116,97,116,105,111,110]),c[115,116,114,101,97,109]/4(stream,i1,i10,i9))))",
+    "t_qs19 c[116,95,113,115,49,57]/1(c[114,97,105,115,101,100]/1(c[101,114,114,111,114]/2(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(a[101,110,100,95,111,102,95,102,105,108,101,95,105,110,95,113,117,97,115,105,95,113,117,111,116,97,116,105,111,110]),c[115,116,114,105,110,103]/2(s[123,124,120,91,124,97,98,99,32,46,32],i2))))",
+    "t_qs20 c[116,95,113,115,50,48]/1(c[114,97,105,115,101,100]/1(c[101,114,114,111,114]/2(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(a[101,110,100,95,111,102,95,102,105,108,101,95,105,110,95,113,117,97,115,105,95,113,117,111,116,97,116,105,111,110]),c[115,116,114,105,110,103]/2(s[123,124,120,91,124,32,46,32],i2))))",
+    "t_qs21 c[116,95,113,115,50,49]/1(c[45]/2(V0,c[91,124,93]/2(c[113,117,97,115,105,95,113,117,111,116,97,116,105,111,110]/4(a[120],c[91,124,93]/2(i97,c[91,124,93]/2(i98,c[91,124,93]/2(i99,nil))),nil,V0),nil)))",
     "t_qe01 c[116,95,113,101,48,49]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[114,101,97,100,95,99,111,110,116,101,120,116],a[97])))",
     "t_qe02 c[116,95,113,101,48,50]/1(c[114,97,105,115,101,100]/1(a[105,110,115,116,97,110,116,105,97,116,105,111,110,95,101,114,114,111,114]))",
     "t_qe03 c[116,95,113,101,48,51]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[114,101,97,100,95,99,111,110,116,101,120,116],c[36,113,117,97,115,105,95,113,117,111,116,97,116,105,111,110]/2(i1,i2))))",
@@ -766,6 +809,30 @@ end
             "qs14"
         ]
     )
+end
+
+# The raw reader triggers only on `||` (src/pl-read.jl `raw_read2`); the tokenizer also gives the bar token for `[|`, so the
+# parser's own end-of-text branch (`get_quasi_quotation`) is reached by qs19 and qs20 and by no `||` text.
+@testset "unterminated quasi quotation: end_of_file_in_quasi_quotation from the raw reader and from the parser" begin
+    _qq_check(:a, ["qs15", "qs16", "qs17", "qs18", "qs19", "qs20", "qs21"])
+    # the raw reader alone, on the text after the second `|` of `||`: no parser runs
+    for (text, ends) in (("text", false), ("text|", false), ("", false), ("text|}", true))
+        gd = LK.PL_global_data{_QQ}()
+        ld = LK.PL_local_data{_QQ}(gd)
+        bytes = Vector{UInt8}(codeunits(text))
+        s = LK.Sopen_string(bytes, length(bytes), "r")
+        s.encoding = LK.ENC_UTF8
+        rd = LK.init_read_data(gd, ld, s)
+        LK.clearBuffer(rd)
+        @test LK.raw_read_quasi_quotation(Int('|'), rd) == ends
+        @test rd.has_exception == !ends
+        if !ends
+            ex = lk_answer(ld, rd.exception)
+            @test string(lk_name(child(child(ex, 2), 2))) ==
+                "end_of_file_in_quasi_quotation"
+        end
+        LK.Sclose(s)
+    end
 end
 
 @testset "\$qq_open/2: a term that is no read context, an address that is no address" begin

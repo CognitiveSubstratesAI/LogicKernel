@@ -12,7 +12,7 @@ F = "src/pl-fli.jl"
 MUTANTS = [
     dict(id='S13THX2-1 the last close of an engine does not free the thread',
          file=TH, targets=TARGETS,
-         old='            invoke(free_prolog_thread, Tuple{PL_local_data}, ld)    # free_prolog_thread(LD)\n',
+         old='            Base.invokelatest(free_prolog_thread, ld)               # free_prolog_thread(LD)\n',
          new='            nothing\n'),
     dict(id='S13THX2-2 an acknowledged cancel does not free the record',
          file=TH, targets=TARGETS,

@@ -504,7 +504,7 @@ end
 
 # PORT: pl-fli.c PL_put_atom_nchars
 # DIVERGES: as `PL_put_atom_chars`; the `len` bytes are those of the vector. Upstream looks the atom up with `len` BEFORE it
-# turns a `(size_t)-1` into `strlen(s)` (the adjustment is dead code); here `len == -1` is all of `s`, as `PL_new_atom_nchars`'s.
+# turns a `(size_t)-1` into `strlen(s)` (the adjustment is dead code); here `len == -1` is `strlen`, as `PL_new_atom_nchars`'s.
 "Make term reference `t` hold the atom of the first `len` bytes of `s` (pl-fli.c)."
 function PL_put_atom_nchars(
     ld::PL_local_data{T}, t::term_t, len::Int, s::AbstractVector{UInt8}
@@ -536,7 +536,7 @@ function PL_put_string_nchars(
 end
 
 # PORT: pl-fli.c PL_put_chars
-# DIVERGES: as `PL_unify_chars` (`s` a byte vector, `len == -1` all of it, `flags` the type or-ed with `REP_UTF8`, else ISO
+# DIVERGES: as `PL_unify_chars` (`s` a byte vector, `len == -1` its `strlen`, `flags` the type or-ed with `REP_UTF8`, else ISO
 # Latin-1; `REP_MB` without `REP_UTF8` is `ENC_ANSI`, the locale's multibyte); an atom is the term type's symbol of the text (`textToAtom`), a string its grounded
 # value (`textToString`); the list types are `PL_unify_text` on a fresh variable; a type other than the four is `assert(0)`.
 # No `PL_unregister_atom(w)` and no `PL_free_text` (Julia's GC owns the bytes); `valid_user_term_t` is a debug check.
@@ -544,7 +544,7 @@ end
 function PL_put_chars(
     ld::PL_local_data{T}, t::term_t, flags::Int, len::Int, s::AbstractVector{UInt8}
 )::Bool where {T}
-    len == -1 && (len = length(s))                          # if ( len == (size_t)-1 ) len = strlen(s)
+    len == -1 && (len = _c_strlen(s))                       # if ( len == (size_t)-1 ) len = strlen(s)
     enc = if (flags & Int(REP_UTF8)) != 0                   # text.encoding = REP_UTF8, REP_MB or Latin-1
         ENC_UTF8
     else
@@ -1302,14 +1302,14 @@ end
 
 # PORT: pl-fli.c PL_unify_chars
 # (pl-fli.c:3674-3706 at the pin)
-# DIVERGES: `s` is a byte vector (upstream's `const char *`), `len == -1` is `(size_t)-1`: all of `s`. `flags` is the type
+# DIVERGES: `s` is a byte vector (upstream's `const char *`), `len == -1` is `(size_t)-1` (`strlen`). `flags` is the type
 # (`PL_ATOM`, `PL_STRING`, `PL_CODE_LIST`, `PL_CHAR_LIST`) or-ed with `REP_UTF8` or `REP_MB` (`ENC_ANSI`), else ISO Latin-1.
 # NOT PORTED: no `PL_free_text` (Julia's GC owns the bytes), no `valid_term_t`.
 "Unify the term `t` references with the text `s` (`len` bytes) made the type `flags` names (pl-fli.c)."
 function PL_unify_chars(
     ld::PL_local_data{T}, t::term_t, flags::Int, len::Int, s::AbstractVector{UInt8}
 )::Bool where {T}
-    len == -1 && (len = length(s))                          # if ( len == (size_t)-1 ) len = strlen(s)
+    len == -1 && (len = _c_strlen(s))                       # if ( len == (size_t)-1 ) len = strlen(s)
     enc = if (flags & Int(REP_UTF8)) != 0                   # text.encoding = REP_UTF8, REP_MB or Latin-1
         ENC_UTF8
     else
@@ -1940,8 +1940,7 @@ const pl_value_t{T} = Tuple{
 # PORT: pl-fli.c get_value_text
 # (pl-fli.c:1739 at the pin)
 # DIVERGES: returns `(bytes, length)`, or `nothing` where upstream returns false, where upstream writes `v->value.s` and
-# `v->length`; `length` is the byte count (as `PL_get_nchars`'s); `PL_mb_text` recodes only to `REP_UTF8` (another target
-# throws `NotPortedError`); no `PL_save_text` (Julia's GC owns the bytes).
+# `v->length`; `length` is the byte count (as `PL_get_nchars`'s); no `PL_save_text` (Julia's GC owns the bytes).
 "The `(bytes, length)` of the text term reference `tmp` holds as `(flags & ~CVT_MASK) | cvt` allow it, or `nothing` (pl-fli.c)."
 function get_value_text(
     ld::PL_local_data{T}, tmp::term_t, cvt::UInt32, flags::UInt32
@@ -2176,11 +2175,11 @@ end
 # PORT: pl-fli.c PL_atom_mbchars
 # (pl-fli.c:2075 at the pin)
 # DIVERGES: returns `(length, bytes)`, or `nothing` where upstream returns false, where upstream writes `*len` and `*s`; the atom
-# is its symbol `a` (its word in the table by `_atom_word!`); the bytes are UTF-8, as `PL_get_nchars`'s (`PL_mb_text` recodes only to
-# `REP_UTF8`: another target throws `NotPortedError`); `length` is their count. A non-text atom raises `type_error(atom, A)`
+# is its symbol `a` (its word in the table by `_atom_word!`); the bytes are in the encoding `flags` name (`PL_mb_text`: UTF-8,
+# the locale's, else ISO Latin-1); `length` is their count. A non-text atom raises `type_error(atom, A)`
 # under `CVT_EXCEPTION`. No `PL_save_text` and no `PL_STRINGS_MARK_IF_MALLOC` (Julia's GC owns the bytes); `valid_atom_t` is a
 # debug check.
-"The `(length, bytes)` of the text of the atom `a`, recoded as `flags` (`REP_UTF8`) ask; `nothing` for a non-text atom (pl-fli.c)."
+"The `(length, bytes)` of the text of the atom `a`, recoded as `flags` (`REP_UTF8`, `REP_MB`, else ISO Latin-1) ask; `nothing` for a non-text atom (pl-fli.c)."
 function PL_atom_mbchars(
     ld::PL_local_data{T}, a::T, flags::UInt32
 )::Union{Nothing, Tuple{Int, Vector{UInt8}}} where {T}
@@ -4082,14 +4081,14 @@ end
 
 # PORT: pl-fli.c PL_new_atom_nchars
 # DIVERGES: the `len` ISO Latin-1 bytes of `s` become the text of a symbol (upstream: `lookupAtom(s, len)`, which
-# `_atom_word!` makes of the symbol; the atom is entered in the table); `len == -1` is upstream's `(size_t)-1`: the
-# whole of `s` (upstream: `strlen`). NOT PORTED: `if ( !GD->initialised ) initAtoms()` (the table of an engine is
+# `_atom_word!` makes of the symbol; the atom is entered in the table); `len == -1` is upstream's `(size_t)-1`
+# (`strlen`: `s` is read up to its first NUL). NOT PORTED: `if ( !GD->initialised ) initAtoms()` (the table of an engine is
 # initialised when its database is built, src/pl-setup.jl); a NUL byte is a character of the atom (`_atom_from_text`).
-"The atom whose text is the first `len` bytes of `s`, ISO Latin-1; `len == -1` the whole of `s` (pl-fli.c)."
+"The atom whose text is the first `len` bytes of `s`, ISO Latin-1; `len == -1` its `strlen` (pl-fli.c)."
 function PL_new_atom_nchars(
     ld::PL_local_data{T}, len::Int, s::AbstractVector{UInt8}
 )::T where {T}
-    len == -1 && (len = length(s))                          # if ( len == (size_t)-1 ) len = strlen(s)
+    len == -1 && (len = _c_strlen(s))                       # if ( len == (size_t)-1 ) len = strlen(s)
     a = _atom_from_text(T, String(Char[Char(s[i]) for i in 1:len]))
     _atom_word!(ld, a)                                      # lookupAtom(s, len): the atom is in the table
     return a
@@ -4138,7 +4137,7 @@ function PL_unify_atom_chars(
 end
 
 # PORT: pl-fli.c PL_unify_atom_nchars
-# DIVERGES: the `len` bytes are those of the vector (`PL_new_atom_nchars`'s, where `len == -1` is the whole of it); no
+# DIVERGES: the `len` bytes are those of the vector (`PL_new_atom_nchars`'s, where `len == -1` is `strlen`); no
 # `PL_unregister_atom(a)` (as `PL_unify_atom_chars`).
 "Unify the term `t` references with the atom of the first `len` bytes of `chars` (pl-fli.c)."
 function PL_unify_atom_nchars(
@@ -4468,6 +4467,31 @@ mutable struct _unify_work
     arg::Int
 end
 
+# ORIGINAL (S13R5): Julia-only glue, no C twin: `va_arg` of the argument list of `PL_unify_termv`. The list holds values of any type; each helper
+# narrows one to the closed set of types the callers pass, so the call it is handed to has a concrete method.
+"The next argument read as C's `int`, `int64_t` or `intptr_t`."
+function _va_int(@nospecialize(x))::Int
+    x isa Int && return x
+    x isa UInt && return Int(x)
+    x isa Int32 && return Int(x)
+    x isa UInt32 && return Int(x)
+    x isa UInt8 && return Int(x)
+    x isa Bool && return Int(x)
+    throw(ArgumentError("PL_unify_termv: an integer argument expected"))
+end
+
+"The next argument read as a pointer, as `pointerToInt` gives it: one above `typemax(Int)` wraps."
+_va_pointer(@nospecialize(x))::Int = x isa UInt ? x % Int : _va_int(x)
+
+"The next argument read as C's `double`."
+_va_float(@nospecialize(x))::Float64 = x isa Float64 ? x : Float64(_va_int(x))
+
+"The next argument read as `const char *`: a byte vector or the code units of a string."
+function _va_chars(@nospecialize(x))::Union{Vector{UInt8}, Base.CodeUnits{UInt8, String}}
+    x isa Vector{UInt8} && return x
+    return x::Base.CodeUnits{UInt8, String}
+end
+
 # PORT: pl-fli.c PL_unify_termv
 # DIVERGES: the argument list is a vector (or the tuple of a variadic call) holding each tag and its values in order (`va_arg`): atoms as the
 # interface symbol, texts as byte vectors (`PL_NWCHARS`: `UInt32` code points), pointers `UInt`, floats
@@ -4490,39 +4514,39 @@ function PL_unify_termv(
     ai = 0
     ok = true
     while true                                              # cont:
-        op = Int(args[ai += 1]::Integer)                    # switch((op=va_arg(args, int)))
+        op = _va_int(args[ai += 1])                    # switch((op=va_arg(args, int)))
         rval = true
         if op == PL_VARIABLE                                # rval = true
         elseif op == PL_ATOM
             rval = PL_unify_atom(ld, t, args[ai += 1]::T)
         elseif op == PL_BOOL
             v = args[ai += 1]
-            b = v isa Bool ? v : v != 0                     # v ? ATOM_true : ATOM_false
+            b = v isa Bool ? v : _va_int(v) != 0                     # v ? ATOM_true : ATOM_false
             rval = PL_unify_atom(ld, t, mk_sym(T, b ? Symbol("true") : Symbol("false")))
         elseif op == PL_SHORT || op == PL_INT || op == PL_INTEGER || op == PL_LONG
-            rval = PL_unify_integer(ld, t, Int(args[ai += 1]::Integer))
+            rval = PL_unify_integer(ld, t, _va_int(args[ai += 1]))
         elseif op == PL_INT64 || op == PL_INTPTR || op == PL_SWORD
-            rval = PL_unify_int64(ld, t, Int(args[ai += 1]::Integer))
+            rval = PL_unify_int64(ld, t, _va_int(args[ai += 1]))
         elseif op == PL_POINTER
-            rval = PL_unify_pointer(ld, t, (args[ai += 1]::Integer) % Int)   # (int64_t)pointerToInt(ptr): a pointer above typemax(Int) wraps
+            rval = PL_unify_pointer(ld, t, _va_pointer(args[ai += 1]))   # (int64_t)pointerToInt(ptr): a pointer above typemax(Int) wraps
         elseif op == PL_FLOAT || op == PL_DOUBLE
-            rval = PL_unify_float(ld, t, Float64(args[ai += 1]::Real))
+            rval = PL_unify_float(ld, t, _va_float(args[ai += 1]))
         elseif op == PL_STRING
-            rval = PL_unify_string_chars(ld, t, args[ai += 1]::AbstractVector{UInt8})
+            rval = PL_unify_string_chars(ld, t, _va_chars(args[ai += 1]))
         elseif op == PL_TERM
             rval = PL_unify(ld, t, args[ai += 1]::term_t)
         elseif op == PL_CHARS
-            rval = PL_unify_atom_chars(ld, t, args[ai += 1]::AbstractVector{UInt8})
+            rval = PL_unify_atom_chars(ld, t, _va_chars(args[ai += 1]))
         elseif op == PL_NCHARS
-            len = Int(args[ai += 1]::Integer)
-            rval = PL_unify_atom_nchars(ld, t, len, args[ai += 1]::AbstractVector{UInt8})
+            len = _va_int(args[ai += 1])
+            rval = PL_unify_atom_nchars(ld, t, len, _va_chars(args[ai += 1]))
         elseif op == PL_UTF8_CHARS || op == PL_UTF8_STRING
             rval = PL_unify_chars(                          # PL_unify_text(t, 0, &txt, PL_STRING or PL_ATOM)
                 ld, t, (op == PL_UTF8_STRING ? PL_STRING : PL_ATOM) | Int(REP_UTF8), -1,
-                args[ai += 1]::AbstractVector{UInt8}
+                _va_chars(args[ai += 1])
             )
         elseif op == PL_NUTF8_CHARS || op == PL_NUTF8_CODES || op == PL_NUTF8_STRING
-            len = Int(args[ai += 1]::Integer)
+            len = _va_int(args[ai += 1])
             ty = if op == PL_NUTF8_CHARS
                 PL_ATOM
             elseif op == PL_NUTF8_CODES
@@ -4531,10 +4555,10 @@ function PL_unify_termv(
                 PL_STRING
             end
             rval = PL_unify_chars(
-                ld, t, ty | Int(REP_UTF8), len, args[ai += 1]::AbstractVector{UInt8}
+                ld, t, ty | Int(REP_UTF8), len, _va_chars(args[ai += 1])
             )
         elseif op == PL_NWCHARS || op == PL_NWCODES || op == PL_NWSTRING
-            len = Int(args[ai += 1]::Integer)
+            len = _va_int(args[ai += 1])
             ty = if op == PL_NWCHARS
                 PL_ATOM
             elseif op == PL_NWCODES
@@ -4542,7 +4566,7 @@ function PL_unify_termv(
             else
                 PL_STRING
             end
-            rval = PL_unify_wchars(ld, t, ty, len, args[ai += 1]::AbstractVector{UInt32})
+            rval = PL_unify_wchars(ld, t, ty, len, args[ai += 1]::Vector{UInt32})
         elseif op == PL_MBCHARS || op == PL_MBCODES || op == PL_MBSTRING
             ty = if op == PL_MBCHARS
                 PL_ATOM
@@ -4552,12 +4576,12 @@ function PL_unify_termv(
                 PL_STRING
             end
             rval = PL_unify_chars(
-                ld, t, ty | Int(REP_MB), -1, args[ai += 1]::AbstractVector{UInt8}
+                ld, t, ty | Int(REP_MB), -1, _va_chars(args[ai += 1])
             )
         elseif op == PL_FUNCTOR_CHARS || op == PL_FUNCTOR
             if op == PL_FUNCTOR_CHARS
-                a = PL_new_atom(ld, args[ai += 1]::AbstractVector{UInt8})   # atom_t a = PL_new_atom(s)
-                arity = Int(args[ai += 1]::Integer)         # arity = va_arg(args, int)
+                a = PL_new_atom(ld, _va_chars(args[ai += 1]))   # atom_t a = PL_new_atom(s)
+                arity = _va_int(args[ai += 1])         # arity = va_arg(args, int)
                 ft = PL_new_functor(ld, a, arity)           # ft = PL_new_functor(a, arity)
                 name = _atom_value(ld, nameFunctor(ld.functors, ft))
             else
@@ -4575,7 +4599,7 @@ function PL_unify_termv(
         elseif op == PL_LIST
             c = PL_copy_term_ref(ld, t)
             c == 0 && return false
-            push!(agenda, _unify_work(true, c, Int(args[ai += 1]::Integer), 0))
+            push!(agenda, _unify_work(true, c, _va_int(args[ai += 1]), 0))
         elseif op == _PL_PREDICATE_INDICATOR
             proc = args[ai += 1]::Procedure{T}
             rval = unify_definition(
@@ -4777,9 +4801,10 @@ end
 # PORT: pl-fli.c PL_version_info
 # DIVERGES: `PL_VERSION_VM` (the signature of the virtual machine's instruction table, `VM_SIGNATURE`: a generated hash) and
 # `PL_VERSION_BUILT_IN` (`GD->foreign.signature`, the hash of the built-in predicate table) have no value here and are the
-# named refusals, as `--abi_version` (`giveVersionInfo`); `PLVERSION` is src/os/pl-prologflag.jl's. The answer is an `Int`.
+# named refusals, as `--abi_version` (`giveVersionInfo`); `PLVERSION` is src/os/pl-prologflag.jl's. The answer is a `UInt32`, as
+# C's `unsigned int`.
 "The version number `which` (`PL_VERSION_*`) names: the system, the foreign interface, the record, the QLF formats; 0 for another (pl-fli.c)."
-function PL_version_info(which::Int)::Int
+function PL_version_info(which::Int)::UInt32
     which == PL_VERSION_SYSTEM && return PLVERSION              # return PLVERSION
     which == PL_VERSION_FLI && return PL_FLI_VERSION            # return PL_FLI_VERSION
     which == PL_VERSION_REC && return PL_REC_VERSION            # return PL_REC_VERSION
@@ -5448,8 +5473,8 @@ end
 
 # ── INIT (pl-fli.c; FLIGAP1) ──
 # PORT: pl-fli.c initForeign
-# DIVERGES: the atom table is an argument (see `initUCSAtoms`). Nothing calls it: `lookupBlob` finds a blob type by its own record
-# and `PL_register_blob_type` of a registered type answers the registration it has, so the call is idempotent.
+# DIVERGES: the atom table is an argument (see `initUCSAtoms`). `setupProlog` calls it once the built-in atoms exist (pl-setup.c:120);
+# `PL_register_blob_type` of a registered type answers the registration it has, so a second call changes nothing.
 "Initialise the foreign interface: register the wide-text atom blob type (pl-fli.c)."
 function initForeign(atoms::atoms_t)::Nothing
     initUCSAtoms(atoms)                                     # initUCSAtoms()

@@ -666,21 +666,26 @@ end
 
 function _ip_file(cases, path::String)::Tuple{String, Vector{String}}
     names = ["t_$(id)" for (id, _) in cases]
-    text =
-        _IP_PROGRAM * join([
-            "t_$(id)(R) :- catch(($(replace(_ip_lines_of(_IP_PROGRAM, g), "@FILE@" => path))), error(SsuE, _), R = raised(SsuE)).\n"
-            for (id, g) in cases
-        ])
-    write(path, text)
+    write(path, _IP_PROGRAM * _ip_clauses(cases, path))
     return path, names
 end
 
+"The clauses `t_<id>(R)` of `cases`; `@FILE@` in a goal is `path`."
+function _ip_clauses(cases, path::String)::String
+    return join([
+        "t_$(id)(R) :- catch(($(replace(_ip_lines_of(_IP_PROGRAM, g), "@FILE@" => path))), error(SsuE, _), R = raised(SsuE)).\n"
+        for (id, g) in cases
+    ])
+end
+
 "The kernel's lines for `names` after consulting `path`, as the driver writes swipl's."
-function _ip_kernel(path::String, names::Vector{String})
+function _ip_kernel(path::String, konly::String, names::Vector{String})
     gd = LK.PL_global_data{_IP}()
     ld = LK.PL_local_data{_IP}(gd)
     st, ball = LK.load_file!(gd, ld, path)
     out = [st === :ok ? "ok" : "exc " * _ip_enc(ball::_IP)]
+    st2, _ = LK.load_file!(gd, ld, konly)
+    st2 === :ok || error("the kernel-only rows did not load")
     for name in names
         proc = LK.isCurrentProcedure(sym_key(_ips(name)), 1, LK.MODULE_user(gd))
         if proc === nothing || !LK.isDefinedProcedure(gd, proc)
@@ -717,13 +722,49 @@ function _ip_kernel(path::String, names::Vector{String})
     return out
 end
 
+# Known difference: the bucket counts of these rows. hashIndex follows the sync target, which drops the mask bits of a key first
+# (af9e2e7e pl-index.c:188 `key >>= CELL_VAL_SHIFT`, commit bb4ccf71); swipl 10.1.20 does not, so perfect_size sees other
+# collisions. The table holds our exact `ln_buckets` values in the order of the row; every other part of the row is
+# compared with swipl's. The rows go when the pins come from a swipl with that commit (ipc20, ipc21 and ipsc23 index
+# atoms, so their values also depend on the atom numbers).
+const _IP_TARGET_HASH = Dict{String, Vector{Int}}(
+    "t_ipc01" => [1],                  # swipl 10.1.20: 2
+    "t_ipc02" => [1],                  # swipl 10.1.20: 2
+    "t_ipc17" => [5, 3, 3],            # swipl 10.1.20: 5, 2, 2
+    "t_ipc19" => [5, 3],               # swipl 10.1.20: 5, 2
+    "t_ipc20" => [5, 0],               # swipl 10.1.20: 4, 0
+    "t_ipc21" => [5],                  # swipl 10.1.20: 4
+    "t_ipc22" => [5, 3, 3],            # swipl 10.1.20: 5, 2, 2
+    "t_ipc23" => [5, 3, 3],            # swipl 10.1.20: 5, 2, 2
+    "t_ipsc19" => [5, 3, 3],           # swipl 10.1.20: 5, 2, 2
+    "t_ipsc23" => [5, 0]              # swipl 10.1.20: 4, 0
+)
+"The pinned line `p`, with our `ln_buckets` values where `_IP_TARGET_HASH` has the row."
+function _ip_target_hash(p::String)::String
+    v = get(_IP_TARGET_HASH, String(first(split(p, ' '))), nothing)
+    v === nothing && return p
+    head = "a[" * join(Int.(codeunits("ln_buckets")), ",") * "],i"
+    parts = split(p, head)
+    length(parts) == length(v) + 1 ||
+        error("$(length(parts) - 1) ln_buckets in a row of $(length(v))")
+    return parts[1] *
+           join(head * string(n) * lstrip(isdigit, q) for (n, q) in zip(v, parts[2:end]))
+end
+
 @testset "the index and source-file wrappers as swipl's (ipc, ipsc, ipss, ipfl, ipdf_, ipcf, iprs, ippd)" begin
-    path, names = _ip_file(
-        vcat(_IP_CASES, _IP_KONLY), joinpath(mktempdir(), "indexpreds.pl")
-    )
-    kl = _ip_kernel(path, names)
+    # The kernel-only rows are a second file: appended to the program they would be its last clauses, and
+    # ipcf20 ('$clause_from_source' at a line past the end answers the LAST clause of the file, pl-srcfile.c)
+    # would name t_ipk09 where the pinned file, without them, ends at t_ipss16.
+    dir = mktempdir()
+    path, names = _ip_file(_IP_CASES, joinpath(dir, "indexpreds.pl"))
+    konly = joinpath(dir, "indexpreds_konly.pl")
+    write(konly, _ip_clauses(_IP_KONLY, konly))
+    kl = _ip_kernel(path, konly, vcat(names, ["t_$(id)" for (id, _) in _IP_KONLY]))
     @test length(kl) == length(_IP_PINNED) + length(_IP_KONLY)
-    for (k, p) in zip(kl, _IP_PINNED)
+    @test keys(_IP_TARGET_HASH) ⊆ Set(String(first(split(p, ' '))) for p in _IP_PINNED)
+    for (k, pin) in zip(kl, _IP_PINNED)
+        p = _ip_target_hash(pin)
+        haskey(_IP_TARGET_HASH, String(first(split(pin, ' ')))) && @test p != pin     # a row that agrees leaves the table
         k == p || println(stderr, "  ours  ", k, "\n  swipl ", p)
         @test k == p
     end

@@ -1337,12 +1337,14 @@ end
 # DIVERGES: see `ResetStdin`. `Sinput`, `Soutput` and `Serror` are arguments, by default the streams in the slots of `ld`
 # (`initIO` passes them: its slots are not filled yet). The function block is per local data, as the streams are, not per
 # process: it is made where the input stream has none, so a stream a host put in a slot (`set_standard_stream!`) gets one
-# at the next call, where upstream's `Sinput` is one object for good.
+# at the next call, where upstream's `Sinput` is one object for good. `@nospecialize`: three unions are eight combinations, more than
+# inference splits, so the call with the defaults was a runtime dispatch (JET).
 "Prepare the terminal for a read of the user: drop typed-ahead input, read the standard streams with `Sread_terminal`, ask for the prompt (pl-os.c)."
 function ResetTty(
-    ld::PL_local_data, sin::Union{Nothing, IOSTREAM}=Suser_input(ld),
-    sout::Union{Nothing, IOSTREAM}=Suser_output(ld),
-    serr::Union{Nothing, IOSTREAM}=Suser_error(ld)
+    ld::PL_local_data,
+    @nospecialize(sin::Union{Nothing, IOSTREAM}=Suser_input(ld)),
+    @nospecialize(sout::Union{Nothing, IOSTREAM}=Suser_output(ld)),
+    @nospecialize(serr::Union{Nothing, IOSTREAM}=Suser_error(ld))
 )::Nothing
     ResetStdin(ld)
     if sin !== nothing && sin.iofunctions === nothing   # !GD->os.iofunctions.read

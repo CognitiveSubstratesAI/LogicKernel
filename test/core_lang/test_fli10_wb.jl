@@ -190,8 +190,9 @@ end
     ) === nothing
     @test LK.PL_exception(ld, 0) != 0
     LK.PL_clear_exception(ld)
-    # an unconvertible text target throws by name
-    @test_throws LK.NotPortedError LK.PL_get_arg_values(ld, t, 3, 1, UInt32(0))
+    # no REP_ flag: the target is ISO Latin-1 (pl-text.c PL_mb_text), which "hi" fits
+    @test LK.PL_get_arg_values(ld, t, 3, 1, UInt32(0)) ==
+        [(LK.PL_STRING, collect(codeunits("hi")), 2)]
     # a failed read, and a good one, leave no term reference behind
     before = LK.PL_new_term_ref(ld)
     LK.PL_get_arg_values(ld, b, 1, 1, _F10_U)
@@ -278,7 +279,11 @@ end
     @test r !== nothing && r[1] == 2 && r[2] == UInt8[0xc3, 0xa9]           # the length is the byte count
     r = LK.PL_atom_mbchars(ld, _f10a(""), _F10_U)
     @test r !== nothing && r[1] == 0 && isempty(r[2])
-    @test_throws LK.NotPortedError LK.PL_atom_mbchars(ld, _f10a("abc"), UInt32(0))
+    # no REP_ flag: ISO Latin-1 (pl-fli.c:2091, PL_mb_text); U+0100 does not fit, and without CVT_EXCEPTION no error
+    r = LK.PL_atom_mbchars(ld, _f10a("é"), UInt32(0))
+    @test r !== nothing && r[1] == 1 && r[2] == UInt8[0xe9]
+    @test LK.PL_atom_mbchars(ld, _f10a("\u100"), UInt32(0)) === nothing
+    @test LK.PL_exception(ld, 0) == 0
     # the atom of `[]` is no text atom: nothing; an error raised only under CVT_EXCEPTION
     nl = _f10_nil(ld)
     na = LK.PL_get_atom(ld, nl)

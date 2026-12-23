@@ -90,10 +90,9 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "GC.@preserve: term_hash hashes an atom's text without building the String of sym_text (no allocation)"
     ),
     "pl-termhash.jl ccall" => (
-        2,
+        1,
         "_sym_text_murmur: strlen of that Symbol's NUL-terminated name, the length every later read is bounded by " *
-        "(`_byte_at`); it is handed the pointer of a Symbol that GC.@preserve holds, and returns a size_t" *
-        ". _sym_text_murmur: memchr(3) for the byte C0 over the same preserved name, bounded by that strlen"
+        "(`_byte_at`); it is handed the pointer of a Symbol that GC.@preserve holds, and returns a size_t"
     ),
     "pl-termhash.jl unsafe_load" => (
         1,

@@ -20,7 +20,7 @@ MUTANTS = [
     dict(id="CR-M2 one round less", file=P, targets=T,
          old='for i in 0:999\n', new='for i in 0:998\n'),
     dict(id="CR-M3 the hash's last group swaps bytes", file=P, targets=T,
-         old='word(4, 10, 5)', new='word(4, 5, 10)'),
+         old='md5_word(final, 4, 10, 5)', new='md5_word(final, 4, 5, 10)'),
     dict(id="CR-M4 the long password is not repeated", file=P, targets=T,
          old='        pl -= 16\n', new='        break\n'),
     dict(id="CR-C1 any $1$ password verifies", file=C, targets=T,

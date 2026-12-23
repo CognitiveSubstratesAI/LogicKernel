@@ -24,4 +24,8 @@ MUTANTS = [
          file=B, targets=TARGETS,
          old="    b = findBuffer(ld, flags)\n",
          new="    b = findBuffer(ld, 0)\n"),
+    dict(id="S13ALBUF-5 the end of a query does not compute the alert bits again (KILL: bit set after the query)",
+         file="src/pl-wam.jl", targets=TARGETS,
+         old="# LD->depth_info.reached = qf->saved_depth_reached\n    end\n    updateAlerted(ld)\n",
+         new="# LD->depth_info.reached = qf->saved_depth_reached\n    end\n"),
 ]

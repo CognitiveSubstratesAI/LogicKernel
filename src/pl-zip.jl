@@ -787,7 +787,8 @@ end
 
 # PORT: pl-zip.c zipper_open_new_file_in_zip as pl_zipper_open_new_file_in_zip4_va
 # (PRED_IMPL("zipper_open_new_file_in_zip", 4, zipper_open_new_file_in_zip, 0), pl-zip.c 889-945 at the pin)
-# DIVERGES: 18, 31, 32 (the options come back as values of `PL_scan_options`, `extra` and `comment` as byte vectors read up to a NUL; `time(NULL)` is
+# DIVERGES: 18, 31, 32 (the options come back as values of `PL_scan_options`, `extra` and `comment` as byte vectors read up to a NUL,
+# an empty one for the NULL of an option not given (minizip writes the same entry for both); `time(NULL)` is
 # `floor(time())`; the entry stream is `Snew(ZipEntry(z), SIO_OUTPUT, Sfilterfunctions)`); upstream's `-MAX_WBITS` and `VERSIONMADEBY` (0) are the
 # arguments as written; an entry that minizip refuses (`rc != 0`) or a stream `Snew` cannot make leaves the zipper in `ZIP_WRITE_ENTRY` and fails,
 # as upstream does.
@@ -802,13 +803,13 @@ function pl_zipper_open_new_file_in_zip4_va(
     ftime = Float64(floor(Int64, time()))               # double ftime = (double)time(NULL)
     vals = PL_scan_options(ld, A4, 0, "zip_options", zip_new_file_options)
     vals === nothing && return FFALSE
-    extra = vals[1] isa Vector{UInt8} ? _zip_cstr(vals[1]::Vector{UInt8}) : nothing
-    comment = vals[2] isa Vector{UInt8} ? _zip_cstr(vals[2]::Vector{UInt8}) : nothing
+    extra = vals[1] isa Vector{UInt8} ? _zip_cstr(vals[1]::Vector{UInt8}) : UInt8[]
+    comment = vals[2] isa Vector{UInt8} ? _zip_cstr(vals[2]::Vector{UInt8}) : UInt8[]
     vals[3] isa Float64 && (ftime = vals[3]::Float64)
     method = vals[4] isa T ? vals[4]::T : mk_sym(T, :deflated)
     level = vals[5] isa Int ? (vals[5]::Int) : 6
     zip64 = vals[6] isa Bool ? (vals[6]::Bool) : false
-    extralen = extra === nothing ? 0 : length(extra)    # extralen = strlen(extra)
+    extralen = length(extra)    # extralen = strlen(extra)
 
     if level < 1 || level > 9
         ex = PL_new_term_ref(ld)

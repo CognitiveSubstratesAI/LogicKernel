@@ -174,7 +174,7 @@ _cv_count(lines, word) = sum(l -> length(findall(_codes(word), l)), lines; init=
     names = vcat(names1, names2)
     expected = String.(readlines(_CV_OUT))
     # not a vacuous agreement: the .out has `ok` and a line per row, and the rows' own evidence is in it
-    @test names1 == ["t$i" for i in 0:40] && names2 == ["w$i" for i in 0:7]
+    @test names1 == ["t$i" for i in 0:52] && names2 == ["w$i" for i in 0:7]
     @test length(expected) == length(names) + 1 && expected[1] == "ok"
     @test all(i -> startswith(expected[i + 1], names[i] * " "), eachindex(names))
     body = expected[2:end]

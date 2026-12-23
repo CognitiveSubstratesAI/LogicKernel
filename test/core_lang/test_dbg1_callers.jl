@@ -13,7 +13,10 @@ include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _D = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 # frames as test_lb7_backtrace.jl's `_lbhand`: z (off the stack) <- fr1 (thra9p/0, a clause) <- fr2 (thra9p/0, no clause) <- frF (between/3, foreign)
-function _dbhand(::Type{T}, gd=LK.PL_global_data{T}()) where {T}
+# `query=true`: z is the environment frame of an open `true/0` query, so the walk ends at a query's top frame. Printing goals
+# needs it: `existingFrame` (pl-wam.c) accepts a frame only when its parent chain reaches such a frame, each frame on the way
+# passing `isFrame`, and `prolog_frame_attribute/3` goes through it.
+function _dbhand(::Type{T}, gd=LK.PL_global_data{T}(); query::Bool=false) where {T}
     ld = LK.PL_local_data{T}(gd)
     ld.GD = gd
     user = LK.MODULE_user(gd)
@@ -21,31 +24,50 @@ function _dbhand(::Type{T}, gd=LK.PL_global_data{T}()) where {T}
     proc = LK.lookupProcedure(head, 0, user)
     cl = LK.compileClause(gd, ld, head, nothing, proc, user)
     cref = LK.ClauseRef{T}(nothing, LK.word(0), cl, nothing)
-    z = LK.pushFrame!(ld, ld.lTop)
-    ld.frames[z].predicate = cl.predicate
-    ld.frames[z].parent = 0
-    ld.frames[z].level = UInt32(0)
-    ld.lTop = LK.argFrameP(ld.frames[z].base, 0)
-    function push(pred, clause, parent, level, nargs)
-        fr = LK.pushFrame!(ld, ld.lTop)
-        ld.frames[fr].predicate = pred
-        ld.frames[fr].clause = clause
-        ld.frames[fr].parent = parent
-        ld.frames[fr].level = UInt32(level)
-        ld.lTop = LK.argFrameP(ld.frames[fr].base, nargs)
-        return fr
+    if query
+        ptrue = LK.isCurrentProcedure(
+            LK.sym_key(LK.mk_sym(T, :true)), 0, LK.MODULE_system(gd)
+        )
+        LK.PL_open_query(gd, ld, nothing, LK.PL_Q_NORMAL, ptrue, 0)
+        z = ld.environment_frame
+    else
+        z = LK.pushFrame!(ld, ld.lTop)
+        ld.frames[z].predicate = cl.predicate
+        ld.frames[z].parent = 0
+        ld.frames[z].level = UInt32(0)
+        ld.lTop = LK.argFrameP(ld.frames[z].base, 0)
     end
+    push(pred, clause, parent, level, nargs) =
+        _dbframe!(ld, pred, clause, parent, level, nargs)
     fr1 = push(cl.predicate, cref, z, 1, Int(cl.variables))
     fr2 = push(cl.predicate, nothing, fr1, 2, 0)
     fdef =
         LK.isCurrentProcedure(LK.sym_key(LK.mk_sym(T, :between)), 3, LK.MODULE_system(gd)).definition
     frF = push(fdef, nothing, fr2, 3, 3)
-    ld.frames[z].base = 1 << 60
+    query || (ld.frames[z].base = 1 << 60)     # off the stack: `PL_step_context` stops there
     LK.PL_open_foreign_frame(ld)
     ld.frames[frF].programPointer = LK.Code(cl, 4)
     ld.frames[fr2].programPointer = LK.Code(cl, 3)
     ld.environment_frame = frF
     return gd, ld, cl, fdef, (; z, fr1, fr2, frF)
+end
+
+# one hand-made frame at `lTop`: the flags of its parent (the magic `isFrame` reads, when the parent is a real frame) and
+# `nargs` argument cells holding an atom
+function _dbframe!(ld::LK.PL_local_data{T}, pred, clause, parent, level, nargs) where {T}
+    fr = LK.pushFrame!(ld, ld.lTop)
+    f = ld.frames[fr]
+    LK.setNextFrameFlags(f, ld.frames[parent])
+    f.predicate = pred
+    f.clause = clause
+    f.parent = parent
+    f.level = UInt32(level)
+    arg = LK._atom_word!(ld, LK.mk_sym(T, :dbg1arg))
+    for i in 0:(nargs - 1)
+        ld.slots[LK.argFrameP(f.base, i) + 1] = arg
+    end
+    ld.lTop = LK.argFrameP(f.base, nargs)
+    return fr
 end
 
 # the texts collected on `ld.messages` after the first `n0`
@@ -56,8 +78,12 @@ _dbtexts(ld, n0) = String[LK.sym_text(m[2]) for m in ld.messages[(n0 + 1):end]]
     # not take the fallback branch these rows follow (pl-error.c:1105-1113)
     gd, ld, cl, fdef, h = _dbhand(_D, LK.setupProlog(_D))
     expected = LK.PL_backtrace_string(ld, 5, LK.PL_BT_SAFE)
-    @test expected !== nothing && !isempty(expected)        # both sides non-empty: three frames, depth 5 reaches them all
-    @test count(==('\n'), expected) == 3
+    @test expected !== nothing && !isempty(expected)        # both sides non-empty
+    # depth 5 over three frames on the stack: the walk ends at z, which lies above `lTop`. `PL_step_context` returns false
+    # without moving (pl-trace.c:1698-1699) and the loop `while(depth > 0 && ctx.fr)` of `_PL_backtrace` ignores that, so
+    # z's line, the invalid reference, takes the two remaining places
+    @test count(==('\n'), expected) == 5
+    @test endswith(expected, "  <invalid frame reference $(h.z)>\n"^2)
     t = LK.PL_new_term_ref(ld)
     LK.PL_put_atom(ld, t, LK.mk_sym(_D, :dbg1msg))
     # a bare database has no print_message/2: the else branch, in_print_message 1 <= OK_RECURSIVE * 2
@@ -185,17 +211,16 @@ function _dbg1_report(gd, ld)
 end
 
 @testset "DBG1 printCrashContext (pl-init.c:2151-2230)" begin
-    gd, ld, cl, fdef, h = _dbhand(_D)
+    gd, ld, cl, fdef, h = _dbhand(_D; query=true)      # the with-arguments section prints goals
     ld.statistics.inferences = 1234
     # twelve more frames above frF, alternating two predicates (no run of one predicate), so the depth 10 of the report is reached
     for lvl in 1:12
-        fr = LK.pushFrame!(ld, ld.lTop)
-        ld.frames[fr].predicate = isodd(lvl) ? cl.predicate : fdef
-        ld.frames[fr].parent = ld.environment_frame
-        ld.frames[fr].level = UInt32(3 + lvl)
-        ld.lTop = LK.argFrameP(ld.frames[fr].base, isodd(lvl) ? 0 : 3)
-        ld.environment_frame = fr
+        ld.environment_frame = _dbframe!(
+            ld, isodd(lvl) ? cl.predicate : fdef, nothing, ld.environment_frame, 3 + lvl,
+            isodd(lvl) ? 0 : 3
+        )
     end
+    LK.PL_open_foreign_frame(ld)        # the term references `writeFrameGoal` makes lie above the last frame
     safe = LK.PL_backtrace_string(ld, 10, LK.PL_BT_SAFE)
     full = LK.PL_backtrace_string(ld, 10, 0)
     @test !isempty(safe) && !isempty(full)

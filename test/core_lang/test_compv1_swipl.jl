@@ -558,9 +558,11 @@ end
     before = m.code_size
     st, ans = kcall(gd, ld, "\$vm_assert", args)
     @test st === :true
+    ref = ans[3]                                           # the clause reference of pcs/1
     @test m.code_size - before ==
         LK.SIZEOF_PROC + 8 * (LK.sizeofClause(3) + LK.SIZEOF_CREF_CLAUSE)   # bytes
-    # at the limit: resource_error(program_space), nothing asserted, the size as before
+    # at the limit: nothing asserted. With a predicate indicator the answer is not the resource error: PL_get_clref has
+    # already raised type_error(db_reference) (pl-dbref.c:274) and PL_error does not overrule it (pl-error.c:119); as swipl
     m.code_limit = 1
     before = m.code_size
     args2 = _TL[
@@ -570,10 +572,24 @@ end
     st, ans = kcall(gd, ld, "\$vm_assert", args2)
     m.code_limit = 0
     @test st === :exception
-    @test occursin(_codes("resource_error"), enc(ans[1]))
-    @test occursin(_codes("program_space"), enc(ans[1]))
+    @test occursin(_codes("type_error"), enc(ans[1]))
+    @test occursin(_codes("db_reference"), enc(ans[1]))
+    @test !occursin(_codes("resource_error"), enc(ans[1]))
     @test m.code_size == before + LK.SIZEOF_PROC           # the procedure is made before the clause is refused
     @test isempty(_chain(gd, "pcl"))
+    # with a clause reference no older exception is pending: resource_error(program_space), the size and the chain as before
+    m.code_limit = 1
+    before = m.code_size
+    args4 = _TL[
+        ref, _tlist(_tf("h_atom", _tls("a")), _tls("i_exitfact")),
+        mk_var(_TL, LK.fresh_var_keys!(1))
+    ]
+    st, ans = kcall(gd, ld, "\$vm_assert", args4)
+    m.code_limit = 0
+    @test st === :exception
+    @test occursin(_codes("resource_error"), enc(ans[1]))
+    @test occursin(_codes("program_space"), enc(ans[1]))
+    @test m.code_size == before && length(_chain(gd, "pcs")) == 1
     # a limit with room for the clause does not refuse it
     m.code_limit =
         m.code_size + LK.SIZEOF_PROC + 8 * (LK.sizeofClause(3) + LK.SIZEOF_CREF_CLAUSE)

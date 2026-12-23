@@ -113,7 +113,7 @@ function fill_flags()::NTuple{128, UInt16}
     set_flags(flags, "/?@", CH_EX_QF)
     set_flags(flags, "+-.", CH_EX_SCHEME)
     set_flags(flags, "/:?#&=", CH_URL)
-    return NTuple{128, UInt16}(flags)
+    return ntuple(i -> flags[i], Val(128))
 end
 
 # PORT: uri.c charflags

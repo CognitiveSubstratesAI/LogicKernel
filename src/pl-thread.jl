@@ -742,7 +742,7 @@ function _PL_reset_engine(
 end
 
 # ORIGINAL: the engine in hand (`current`, `me`, `e`) is `Union{Nothing, AbstractLocalData}`, its term type is not known where it is put back: `invoke` names the one method of
-# `PL_set_engine`, so the call is no runtime dispatch (JET); the same form `PL_thread_destroy_engine` uses for `free_prolog_thread`. `PL_set_engine(e, NULL)`.
+# `PL_set_engine`, so the call is no runtime dispatch (JET). `PL_set_engine(e, NULL)`.
 # `@nospecialize(e)`: a helper whose declared parameter is a Union holding an abstract type is not specialised, so its call sites stayed runtime dispatch
 # (JET, measured 2026-12-18 with `report_opt` on a probe: helper with the Union 1 report, `@nospecialize` helper 0, `invoke` written at the site 0).
 "Attach the calling task to the engine `e`, whose term type is not known (`PL_set_engine(e, NULL)`); answers `(code, old)` as `PL_set_engine` does."
@@ -918,7 +918,8 @@ end
 
 # PORT: pl-thread.c PL_thread_destroy_engine
 # DIVERGES: a record that holds no local data (the main thread's before `_set_main_engine!`; upstream's always holds some) is not freed:
-# only the slot is cleared.
+# only the slot is cleared. `free_prolog_thread` is called through `Base.invokelatest`, an inference barrier: a call on the abstract
+# engine makes inference go through all it reaches (the listeners, so the whole engine) with the term type free (JET, measured 2026-12-23).
 "Leave the engine the calling task is attached to: its open count falls, and at 0 the thread is freed (`free_prolog_thread`) and the slot cleared; false when attached to none (pl-thread.c)."
 function PL_thread_destroy_engine()::Bool
     ld = GLOBAL_LD()                                # GET_LD
@@ -927,8 +928,8 @@ function PL_thread_destroy_engine()::Bool
     info.open_count -= 1                            # if ( --LD->thread.info->open_count == 0 )
     if info.open_count == 0
         info.has_tid = false
-        if info.thread_data !== nothing              # the engine's term type is not known here: `invoke` names the one method
-            invoke(free_prolog_thread, Tuple{PL_local_data}, ld)    # free_prolog_thread(LD)
+        if info.thread_data !== nothing              # the engine's term type is not known here: see DIVERGES
+            Base.invokelatest(free_prolog_thread, ld)               # free_prolog_thread(LD)
         end
         TLD_set_LD(nothing)                         # TLD_set_LD(NULL)
     end
@@ -2809,7 +2810,8 @@ function thread_engine_property(
 end
 
 # PORT: pl-thread.c thread_thread_property
-# DIVERGES: `symbol_alias` of the running thread's symbol is read from its handle (`symbol_alias` here takes the record).
+# DIVERGES: `symbol_alias` of the running thread's symbol reads its handle, then the handle's record (`symbol_alias` here takes the
+# record): the port's aliases live on the record, a handle gets its copy only when its engine ends.
 "`thread_property(Thread, thread(Thread))`: the thread an engine runs in; fails for a thread that is no engine (pl-thread.c)."
 function thread_thread_property(
     ld::PL_local_data{T}, info::PL_thread_info{T}, prop::term_t
@@ -2822,6 +2824,9 @@ function thread_thread_property(
         if thread !== nothing                       # if ( th->interactor.thread )
             h = symbol_thread_handle(gd, thread::T)
             alias = h === nothing ? nothing : h.alias       # symbol_alias(th->interactor.thread)
+            if alias === nothing && h !== nothing && h.info !== nothing
+                alias = symbol_alias(h.info::PL_thread_info{T})
+            end
             return PL_unify_atom(ld, prop, alias === nothing ? thread::T : alias::T)
         end
     end

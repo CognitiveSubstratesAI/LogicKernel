@@ -91,7 +91,31 @@ end
 "One line for a JET report: its kind, the call and the method that holds it."
 function _sa_describe(r)::String
     site = isempty(r.vst) ? "?" : string(r.vst[end].linfo)
-    return string(nameof(typeof(r)), " ", r.sig.tt, " in ", site)
+    return string(nameof(typeof(r)), " ", r.sig.tt, " in ", site, _sa_loose_from(r))
+end
+
+"Whether `t` is a type with a free parameter, or a union that holds one."
+_sa_loose(@nospecialize t)::Bool =
+    t isa UnionAll || (t isa Union && (_sa_loose(t.a) || _sa_loose(t.b)))
+
+"""
+Where the JET report `r` loses a type parameter: the first frame of its stack called with an argument type that has a free
+one (`_sa_loose`) and the frame that calls it, with file and line; empty when no frame is. The report itself names only the
+deepest frame, which can be far below the call that is to be repaired.
+"""
+function _sa_loose_from(r)::String
+    for (k, fr) in enumerate(r.vst)
+        sig = fr.linfo.specTypes
+        loose = sig isa UnionAll || (sig isa DataType && any(_sa_loose, sig.parameters))
+        loose || continue
+        k == 1 && return " [free type parameter in the entry itself]"
+        up = r.vst[k - 1]
+        return string(
+            " [free type parameter from ", up.linfo.def.name, " at ",
+            basename(string(up.file)), ":", up.line, ", calling ", fr.linfo.def.name, "]"
+        )
+    end
+    return ""
 end
 
 # Positive and negative controls: each gate must FAIL on a planted defect before its verdict on
@@ -188,12 +212,18 @@ end
         for (i, (f, tt, _)) in enumerate(_SA_DISPATCH)
             lk_in_sa_slice(i, _SA_SHARD) || continue
             t0 = time_ns()
-            bad = filter(r -> !_sa_dispatch_allowed(r), _sa_opt_reports(f, tt))
+            bad = try
+                filter(r -> !_sa_dispatch_allowed(r), _sa_opt_reports(f, tt))
+            catch e                                 # JET throws for a row that names not exactly one method
+                println(stderr, "  no analysis: ", f, tt, " — ", sprint(showerror, e))
+                nothing
+            end
             _sa_slow("dispatch", i, f, tt, t0)
-            isempty(bad) || foreach(
-                r -> println(stderr, "  runtime dispatch: ", f, tt, " — ", _sa_describe(r)), bad
+            foreach(
+                r -> println(stderr, "  runtime dispatch: ", f, tt, " — ", _sa_describe(r)),
+                something(bad, ())
             )
-            @test isempty(bad)
+            @test bad !== nothing && isempty(bad)
             n += 1
         end
         _SA_RAN["dispatch"] = n

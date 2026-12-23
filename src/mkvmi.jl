@@ -436,7 +436,7 @@ end
 # ORIGINAL (PLAT14): the default `err` of `load_vmis`, `mkvmi_update_file` and `mkvmi_main`: `fprintf(stderr, ...)`.
 "The default `err`: print `text` to `stderr` (mkvmi.c's `fprintf(stderr, ...)`)."
 function _mkvmi_err(text::String)::Nothing
-    print(stderr, text)
+    write(Core.stderr, text)                # `stderr` is an untyped global: a write on it is a runtime dispatch (JET)
 
     return nothing
 end

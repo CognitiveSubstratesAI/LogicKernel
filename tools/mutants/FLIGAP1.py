@@ -19,7 +19,7 @@
 #     aa67 `blob_released(1)`): a survivor means the program's rows did not run through the mutated function.
 # NOT COVERED BY ANY ROW (and by no test either: they need a running foreign predicate, an open query or a boot): in_foreign_argv, in_query_arguments,
 # the PL_FA_META branch of register_foreignv, the system-predicate refusal of PL_register_foreign, the `initialiseForeign` call in PL_initialise_tail!
-# (src/pl-init.jl), initForeign, input_on_stream's `_std_fileno` argument, PL_dispatch on a non-main thread.
+# (src/pl-init.jl), input_on_stream's `_std_fileno` argument, PL_dispatch on a non-main thread.
 # TARGETS (audit D-0238): every test file that runs the mutated code. The new functions have one kernel caller each at most: the blob rows share
 # PL_blob_data/PL_get_blob/PL_new_blob with test_fli7_wb.jl and blob_released/1 with test_atom_api_swipl.jl; the registration rows share
 # bindForeign!/bindExtensions with test_fli7_wb.jl (the predicate registration) and PL_pred/PL_predicate with test_fli11_wb.jl; the 2-argument

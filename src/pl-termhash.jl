@@ -196,7 +196,7 @@ end
 """
 The MurmurHash2 from `seed` of the text bytes swipl stores (`_atom_text_bytes`) for the atom `p`, built without
 the bytes: the reference type reads the interned name in place (`sym_text` builds a `String`, as `sym_first_byte`
-documents), every other type through `sym_text`. A name that escapes the character 0 takes the `sym_text` path.
+documents), every other type through `sym_text`. The escape of the character 0 (`C0 80`) is decoded as the text is read.
 """
 function _sym_text_murmur(p, seed::UInt32)::UInt32
     if p isa Term
@@ -204,9 +204,8 @@ function _sym_text_murmur(p, seed::UInt32)::UInt32
         GC.@preserve s begin
             q = Base.unsafe_convert(Ptr{UInt8}, s)
             n = Int(ccall(:strlen, Csize_t, (Ptr{UInt8},), q))
-            # a name holding the byte C0 escapes the character 0 (NUL-ATOM-1): hash the decoded text, below
-            ccall(:memchr, Ptr{UInt8}, (Ptr{UInt8}, Cint, Csize_t), q, 0xc0, n) == C_NULL &&
-                return _text_murmur(q, n, seed)
+            # a name that escapes the character 0 as C0 80 (NUL-ATOM-1): `_utf8_next` decodes the pair to 0
+            return _text_murmur(q, n, seed)
         end
     end
     t = sym_text(p)

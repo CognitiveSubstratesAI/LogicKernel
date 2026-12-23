@@ -56,8 +56,10 @@ end
     # ISO Latin-1: the byte 0xE9 is the character é
     @test lk_name(LK.PL_new_atom(ld, UInt8[0x61, 0xE9])) == Symbol("aé")
     # one atom per text: the atom `PL_new_atom_nchars` makes of the same bytes
-    @test LK.PL_new_atom(ld, collect(codeunits("abc"))) ==
+    @test lk_eq(
+        LK.PL_new_atom(ld, collect(codeunits("abc"))),
         LK.PL_new_atom_nchars(ld, 3, collect(codeunits("abc")))
+    )
 end
 
 @testset "uncachedCodeToAtom (pl-fli.c:3570)" begin
@@ -69,7 +71,7 @@ end
     @test lk_name(LK.uncachedCodeToAtom(_F7, 128512)) == Symbol("😀")
     # the same atom as codeToAtom's cached one, for every range
     for c in (97, 255, 256, 8364)
-        @test LK.uncachedCodeToAtom(_F7, c) == LK.codeToAtom(_F7, c)
+        @test lk_eq(LK.uncachedCodeToAtom(_F7, c), LK.codeToAtom(_F7, c))
     end
 end
 
@@ -99,7 +101,7 @@ end
     # an unbound variable gets the atom
     v = _f7_var(ld)
     @test LK.PL_unify_atom_chars(ld, v, abc)
-    @test LK.PL_get_atom(ld, v) == _f7a("abc")
+    @test lk_eq(LK.PL_get_atom(ld, v), _f7a("abc"))
     # an atom of the same text unifies, another does not
     @test LK.PL_unify_atom_chars(ld, _f7_atom(ld, "abc"), abc)
     @test !LK.PL_unify_atom_chars(ld, _f7_atom(ld, "abd"), abc)
@@ -111,7 +113,7 @@ end
     @test !LK.PL_unify_atom_nchars(ld, _f7_atom(ld, "abc"), 2, abc)
     v = _f7_var(ld)
     @test LK.PL_unify_atom_nchars(ld, v, 0, abc)
-    @test LK.PL_get_atom(ld, v) == _f7a("")
+    @test lk_eq(LK.PL_get_atom(ld, v), _f7a(""))
     v = _f7_var(ld)
     @test LK.PL_unify_atom_nchars(ld, v, 3, UInt8[0x61, 0xE9, 0x63])
     @test lk_name(LK.PL_get_atom(ld, v)) == Symbol("aéc")
@@ -227,7 +229,7 @@ end
     # arity 0: setHandle(t, nameFunctor(f)): the atom itself
     t = _f7_int(ld, 9)
     @test LK.PL_put_functor(ld, t, fd("f7c", 0))
-    @test LK.PL_get_atom(ld, t) == _f7a("f7c")
+    @test lk_eq(LK.PL_get_atom(ld, t), _f7a("f7c"))
     # arity 2: a compound of the functor whose arguments are fresh, distinct variables
     t = LK.PL_new_term_refs(ld, 3)
     @test LK.PL_put_functor(ld, t, fd("f7f", 2))
@@ -253,7 +255,7 @@ end
     # _PL_put_atomic: an atom is put as PL_put_atom does, another atomic term as a float is laid
     t = LK.PL_new_term_refs(ld, 1)
     @test LK._PL_put_atomic(ld, t, _f7a("f7atom")) === nothing
-    @test LK.PL_get_atom(ld, t) == _f7a("f7atom")
+    @test lk_eq(LK.PL_get_atom(ld, t), _f7a("f7atom"))
     @test LK._PL_put_atomic(ld, t, LK.mk_gnd(_F7, 2.5)) === nothing
     @test LK.PL_get_float(ld, t) == 2.5
     @test LK.PL_get_atom(ld, t) === nothing
@@ -316,7 +318,7 @@ end
     # the text type text_atom is PL_new_atom_nchars's: the atom of the bytes
     v = _f7_var(ld)
     @test LK.PL_unify_blob(ld, v, collect(codeunits("abc")), 3, LK.text_atom)
-    @test LK.PL_get_atom(ld, v) == _f7a("abc")
+    @test lk_eq(LK.PL_get_atom(ld, v), _f7a("abc"))
     # any other PL_BLOB_TEXT type is refused by name
     tty = LK.PL_blob_t(LK.PL_BLOB_UNIQUE | LK.PL_BLOB_TEXT, "f7_text")
     @test_throws LK.NotPortedError LK.PL_unify_blob(ld, _f7_var(ld), UInt8[0x61], 1, tty)
@@ -398,7 +400,7 @@ end
     @test LK._PL_unregister_keys(ld, 2, keys) === nothing        # len smaller than the vector
     @test LK.PL_exception(ld, 0) == 0
     # the keys stay valid atoms
-    @test LK.PL_get_atom(ld, _f7_atom(ld, "k1")) == _f7a("k1")
+    @test lk_eq(LK.PL_get_atom(ld, _f7_atom(ld, "k1")), _f7a("k1"))
 end
 
 @testset "PL_unify_output (pl-fli.c:4601)" begin
@@ -406,7 +408,7 @@ end
     # an unbound t1 with an atom: the binding, no unification
     v = _f7_var(ld)
     @test LK.PL_unify_output(ld, v, _f7_atom(ld, "f7o"))
-    @test LK.PL_get_atom(ld, v) == _f7a("f7o")
+    @test lk_eq(LK.PL_get_atom(ld, v), _f7a("f7o"))
     # with a compound
     c = LK.PL_new_term_refs(ld, 1)
     @test LK.PL_put_functor(
@@ -434,7 +436,7 @@ end
     # a bound t1 with an unbound t2: t2 is bound (PL_unify, not the first-argument rule)
     w = _f7_var(ld)
     @test LK.PL_unify_output(ld, _f7_atom(ld, "f7r"), w)
-    @test LK.PL_get_atom(ld, w) == _f7a("f7r")
+    @test lk_eq(LK.PL_get_atom(ld, w), _f7a("f7r"))
     # (an attributed t1 takes the first branch of the C test: no attributed variable is built here)
 end
 

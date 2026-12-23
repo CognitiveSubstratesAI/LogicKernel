@@ -962,9 +962,10 @@ const MMAP_THRESHOLD = 32768
 const SA_OFFSET = 16
 
 # PORT: pl-alloc.c pgsize
-# DIVERGES: `Sys.PAGESIZE` is the value Julia read at start from the same call (`sysconf(_SC_PAGESIZE)`), so there is no `static` cache.
+# DIVERGES: `jl_getpagesize` is the runtime's `sysconf(_SC_PAGESIZE)`; there is no `static` cache (`Sys.PAGESIZE` is an untyped global: reading
+# it allocates).
 "The size of a page of memory in bytes (pl-alloc.c `pgsize`)."
-pgsize()::Int = Int(Sys.PAGESIZE)
+pgsize()::Int = Int(ccall(:jl_getpagesize, Clong, ()))
 
 # PORT: pl-alloc.c roundpgsize
 # DIVERGES: sizes are `Int` (upstream `size_t`): a size past 2^63 - pgsize is not supported.
@@ -1198,7 +1199,7 @@ const _TMP_SA_OFFSET = 16
 const _TMP_PROT_READ_WRITE = Cint(3)
 const _TMP_MAP_PRIVATE_ANONYMOUS = Cint(Sys.isapple() ? 0x1002 : 0x22)
 "The page size of the OS in bytes (`sysconf(_SC_PAGESIZE)`)."
-_tmp_pgsize()::Int = Int(ccall(:jl_getpagesize, Clong, ()))
+_tmp_pgsize()::Int = pgsize()
 "`sz` rounded up to a whole number of pages (pl-alloc.c `roundpgsize`)."
 _tmp_roundpgsize(sz::Int)::Int = cld(sz, _tmp_pgsize()) * _tmp_pgsize()
 _tmp_size_ptr(reg::Ptr{Cvoid}) = Ptr{UInt}(reg)

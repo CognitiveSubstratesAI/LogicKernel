@@ -68,7 +68,8 @@ end
     @test _ab_bit(ld) != 0
     @test _ab_query(db, :ab_fact, () -> nothing)
     @test ld.fli.string_buffers.top == 1                    # below every frame of the query
-    @test _ab_bit(ld) == 0                                  # the exit cleared the bit all the same
+    # the exit cleared the bit, then the query's end computes it again from the stack (pl-wam.c:3166, :244)
+    @test _ab_bit(ld) != 0
 end
 
 @testset "backtracking into a frame releases its buffers (pl-vmi.c b_failed)" begin

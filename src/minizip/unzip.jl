@@ -509,18 +509,20 @@ end
 # unzip.c (801-1034): get info about the current file in the zipfile, with internal only info.
 # The three optional buffers (`nothing` is NULL) are byte vectors at least as long as their size argument, except that a name or a comment that
 # fits gets its NUL at index `size + 1` (the C's `*(szFileName+size_filename)='\0'`).
-# DIVERGES: 2. 5. 6. 7. 8. 9.
+# DIVERGES: 2. 5. 6. 7. 8. 9. The buffers are `@nospecialize`: the caller hands on three unions, eight combinations for one body.
 unz64local_GetCurrentFileInfoInternal(
     ::Nothing, ::Union{Nothing, unz_file_info64},
-    ::Union{Nothing, unz_file_info64_internal}, ::Union{Nothing, Vector{UInt8}}, ::UInt,
-    ::Union{Nothing, Vector{UInt8}}, ::UInt, ::Union{Nothing, Vector{UInt8}}, ::UInt
+    ::Union{Nothing, unz_file_info64_internal},
+    @nospecialize(szFileName::Union{Nothing, Vector{UInt8}}), ::UInt,
+    @nospecialize(extraField::Union{Nothing, Vector{UInt8}}), ::UInt,
+    @nospecialize(szComment::Union{Nothing, Vector{UInt8}}), ::UInt
 )::Cint = UNZ_PARAMERROR  # file==NULL
 function unz64local_GetCurrentFileInfoInternal(
     s::unz64_s{H, S}, pfile_info::Union{Nothing, unz_file_info64},
     pfile_info_internal::Union{Nothing, unz_file_info64_internal},
-    szFileName::Union{Nothing, Vector{UInt8}}, fileNameBufferSize::UInt,
-    extraField::Union{Nothing, Vector{UInt8}}, extraFieldBufferSize::UInt,
-    szComment::Union{Nothing, Vector{UInt8}}, commentBufferSize::UInt
+    @nospecialize(szFileName::Union{Nothing, Vector{UInt8}}), fileNameBufferSize::UInt,
+    @nospecialize(extraField::Union{Nothing, Vector{UInt8}}), extraFieldBufferSize::UInt,
+    @nospecialize(szComment::Union{Nothing, Vector{UInt8}}), commentBufferSize::UInt
 )::Cint where {H, S}
     file_info = unz_file_info64()
     file_info_internal = unz_file_info64_internal()

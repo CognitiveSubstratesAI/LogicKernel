@@ -3581,10 +3581,7 @@ function _manifest_index(T)
         (LK.alias_locale, Tuple{LK.PL_global_data{T}, LD, LK.PL_locale_rec{T}, T}, false),
         (LK._locale_blob_ref, Tuple{LK.PL_global_data{T}, T}, false),
         # SMALLGAP1: the four hooks of the locale blob (pl-locale.c)
-        (LK.write_locale_ref, Tuple{LK.PL_global_data{T}, T}, false),
         (LK.release_locale_ref, Tuple{LK.PL_global_data{T}, T}, false),
-        (LK.save_locale_ref, Tuple{LK.PL_global_data{T}, LK.PL_local_data{T}, T}, false),
-        (LK.load_locale_ref, Tuple{LK.PL_local_data{T}}, false),
         (LK._locale_serial!, Tuple{LK.PL_global_data{T}, LK.PL_locale_rec{T}}, false),
         (
             LK.unifyLocale,
@@ -3689,8 +3686,8 @@ function _manifest_index(T)
         (LK.pl_nth_clause3_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),   # LB2
         (LK.pl_break_pc3_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),   # CHEAPROWS row 4
         (LK.pl_clause_term_position3_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),   # PORT-I1
-        (LK.find_code1, Tuple{LK.Code{T}, UInt64, UInt64}, false),   # PORT-I1
-        (LK.find_if_then_end, Tuple{LK.Code{T}}, false),   # PORT-I1
+        (LK.find_code1, Tuple{LK.PL_global_data{T}, LK.Code{T}, UInt64, UInt64}, false),   # PORT-I1
+        (LK.find_if_then_end, Tuple{LK.PL_global_data{T}, LK.Code{T}}, false),   # PORT-I1
         (LK.add_node, Tuple{LD, Int, Int}, false),   # PORT-I1
         (LK.add_1_if_not_at_end, Tuple{LD, LK.Code{T}, Int, Int}, false),   # PORT-I1
         (LK.lookup_vmi, Tuple{Type{T}, T}, false),   # PORT-I1
@@ -3989,7 +3986,6 @@ function _manifest_index(T)
         # `$check_procedure`/1, `$check_definition`/1 (pl-proc.jl); addr2line (pl-cstack.jl)
         (LK.activePredicate, Tuple{Vector{D}, D}, false),
         (LK.activePredicate, Tuple{Nothing, D}, false),
-        (LK.importDefinitionModule, Tuple{GD, LD, MOD, D, UInt32}, false),
         (LK.pl_addr2line2_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),
         (LK.checkDefinition, Tuple{D}, false),
         (LK.pl_check_procedure, Tuple{LD, Int}, false),
@@ -5247,8 +5243,6 @@ function _manifest_index(T)
         (LK.propagateAutoload, Tuple{GD, LD, Int}, false),
         # CHEAPROWS3 — the theme flag (pl-prologflag.c setTheme, lock_shared_value, unlock_shared_value)
         (LK.setTheme, Tuple{GD, LD, LK.prolog_flag{T}, T}, false),
-        (LK.lock_shared_value, Tuple{LK.prolog_flag{T}}, false),
-        (LK.unlock_shared_value, Tuple{LK.prolog_flag{T}}, false),
         (LK.PL_set_prolog_flag, Tuple{GD, LD, String, Bool}, false),
         # TOP1 — resetProlog, restore_after_exception, halt_from_exception, query_loop (pl-pro.c); resetTracer,
         # enable_debug_on_interrupt (pl-trace.c); validUserStreams, PrologPrompt, PL_write_prompt (pl-file.c);
@@ -5925,7 +5919,7 @@ _manifest_tr1(T) = begin
         (LK.clean_trie_compile_state, Tuple{LK.trie_compile_state{T}}, false),
         # TR1 A2b: the indirect table, the lookup, the flat lookup and insert, the walk and the statistics
         (LK.new_indirect_table, Tuple{Type{T}}, false),
-        (LK.rehash_indirect_table, Tuple{LK.indirect_table{T}}, true),   # MISC2
+        (LK.rehash_indirect_table, Tuple{LK.indirect_table{T}}, false),   # MISC2; false: it builds the new buckets
         (LK.destroy_indirect_table, Tuple{TR}, false),
         (LK.indirect_tagex, Tuple{T}, false),
         (LK.intern_indirect, Tuple{LK.indirect_table{T}, T, Bool}, false),
@@ -6847,7 +6841,11 @@ _manifest_coverage(T) = begin
         (LK.record_coverage, Tuple{GD, LD, Int, Int}, false),
         (LK.Coverage, Tuple{GD, LD, Int, Int}, false),
         (LK.cov_obj{T}, Tuple{Int, T, Int, Int, Int, Int}, false),
-        (LK.coverage{T}, Tuple{LK.CovTable, Vector{OBJ}, Int, Int}, false),
+        (
+            LK.coverage{T},
+            Tuple{LK.CovTable, Dict{Tuple{Int, Int}, UInt64}, Vector{OBJ}, Int, Int},
+            false
+        ),
         (LK.cov_data_state{T}, Tuple{}, false),
         (LK.ld_coverage{T}, Tuple{}, false),
         [
@@ -7350,7 +7348,6 @@ _manifest_filesex(T) = begin
         ]...,
         # S13CCGI — library(cgi) (packages/clib/form.jl, cgi.jl)
         (LK.install_cgi, Tuple{GD, LD, MOD}, false),
-        (LK.pl_error, Tuple{LD, Int, String, Int, String}, false),
         (LK.pl_cgi_get_form1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.add_to_form, Tuple{LD, Vector{UInt8}, Vector{UInt8}, Int}, false),
         (
@@ -8113,7 +8110,6 @@ _manifest_lb7(T) = begin
         (LK.findRelHome, Tuple{LD, Union{Nothing, String}, String}, false),     # LEFTROWS16
         (LK.loadStateOptions, Tuple{GD, LD, LK.IOSTREAM}, false),               # LEFTROWS16
         (LK.PL_set_resource_db_mem, Tuple{LD, Vector{UInt8}, Int}, false),      # LEFTROWS16
-        (LK.openResourceDB, Tuple{LD, Bool, String}, false),                    # S13AU
         (LK.PL_winitialise!, Tuple{GD, LD, Vector{Vector{Int32}}}, false),
         (LK.pl_run_state1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.pl_usage0_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
@@ -8201,7 +8197,6 @@ _manifest_init12(T) = begin
         (LK.initOs, Tuple{GD, LD}, false),
         (LK.print_abi_version, Tuple{LD, String}, false),
         (LK.giveVersionInfo, Tuple{LD, String, String}, false),
-        (LK.check_home, Tuple{LD, String, String}, false),
         (LK.searchHome, Tuple{GD, LD, String, Bool, String}, false),
         (LK.searchHome, Tuple{GD, LD, Nothing, Bool, String}, false),
         (
@@ -8298,7 +8293,6 @@ _manifest_init17(T) = begin
 end
 
 const _MANIFEST_INIT17_FREE = (
-    (LK.ResetStdin, Tuple{LK.IOSTREAM}, false),
     (LK.GetTtyState, Tuple{Int, Base.RefValue{LK.Termios}}, false),
     (LK.adopt_ctty, Tuple{}, false),
     (LK.dup_cloexec, Tuple{Int}, false),
@@ -9828,7 +9822,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.cmp_file, Tuple{String, String}, false),
     (LK.sort_r_arg_swap, Tuple{LK.sort_r_data{Int, typeof(+)}, Int, Int}, false),
     (LK.MurmurHashWord, Tuple{UInt64, UInt32}, true),    # LEFTROWS17
-    (LK.predicate_signature, Tuple{String, Int, UInt64}, true),    # LEFTROWS17
+    (LK.predicate_signature, Tuple{String, Int, UInt64}, false),    # LEFTROWS17; false: a new String
     # SHA-1 and the incremental MurmurHash (src/pl-termhash.jl)
     (LK.sha1_ctx, Tuple{}, false), (LK.rotl32, Tuple{UInt32, Int}, true),
     (LK.rotr32, Tuple{UInt32, Int}, true), (LK.bswap_32, Tuple{UInt32}, true),
@@ -10658,7 +10652,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.ff_decimal, Tuple{Int64}, true),
     (LK.fxdigit, Tuple{Int64}, true),
     (LK.rxdigit, Tuple{Int64}, true),
-    (LK.initUnicodeAtoms, Tuple{}, true),                     # CTYPE1
+    (LK.initUnicodeAtoms, Tuple{}, false),                     # CTYPE1; false: the engine type is not known, so its field is read boxed
     (LK._ct_test, Tuple{Int64, Int64}, true),
     (LK._ct_reverse, Tuple{Int64, Int64}, true),
     (LK.advanceGen, Tuple{LK.generator}, false),

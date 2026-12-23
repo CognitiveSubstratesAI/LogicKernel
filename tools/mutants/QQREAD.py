@@ -13,7 +13,9 @@
 # reads `read_term_from_atom` with `quasi_quotations(_)`, a path through the option code (gate, 2026-12-10).
 # FORMER LIKELY SURVIVORS, rows added (audit D-1349 4a): QQ-G1 is killed by qo21, qo22 (option) and qh23, qh24 (hook): a `}` inside the text
 #   without a `|` before it; QQ-P1 by qo23 (`quasi_quotations([A|foo])`) and qo24 (`[A,B]`): the list's tail is no `[]`, the read fails.
-# EQUIVALENT, declared: QQ-E1 (the magic test), QQ-G9 (the text's length argument), QQ-R10 and QQ-G12 (the EOF branch of get_quasi_quotation is unreachable). KILLED by a kernel-only row (D-0238, 2026-12-10):
+# EQUIVALENT, declared: QQ-E1 (the magic test), QQ-G9 (the text's length argument). QQ-R10 and QQ-G12 were declared too, on "the EOF branch of
+# get_quasi_quotation is unreachable": FALSE (the tokenizer gives the bar token for `[|`, which the raw reader does not scan), so qs19, qs20 kill them.
+# KILLED by a kernel-only row (D-0238, 2026-12-10):
 #   QQ-E2 by qk03 (both handles of a two-quotation read are dead after it), QQ-O3 by qk04 (a forged length that reaches the buffer's end).
 QQ = "test/core_text/test_quasi_quotation_swipl.jl"
 TARGETS = [
@@ -37,6 +39,9 @@ def m(id, old, new, file=R, equivalent=None, targets=None, **extra):
 
 
 MUTANTS = [
+    # ── pl-read.c raw_read_quasi_quotation ──
+    m("QQ-RR1 raw_read_quasi_quotation: the end of the text ends the quotation (KILL the unterminated testset: its direct row, qs15)",
+      'return rawSyntaxError("end_of_file_in_quasi_quotation", rd)', "return true"),
     # ── pl-read.c read_qq_start ──
     m("QQ-S1 read_qq_start: the syntax is requested up to nothing, not the `|` (KILL qo, qs, qh rows)",
       '    # push type\n    req.stop = "|"\n', '    # push type\n    req.stop = ""\n'),
@@ -77,10 +82,8 @@ MUTANTS = [
       "PL_unify_list(ld, rd.qq_tail, t, rd.qq_tail) && PL_unify(ld, t, av)", "PL_unify_list(ld, rd.qq_tail, t, rd.qq_tail) && true"),
     m("QQ-R9 read_qq_resume: the syntax check's answer is dropped (KILL qs rows: unknown and invalid syntax)",
       "is_quasi_quotation_syntax(av, rd) || return 0\n", "is_quasi_quotation_syntax(av, rd)\n"),
-    m("QQ-R10 read_qq_resume: the text's answer is dropped (KILL qs rows: end of file in the quotation)",
-      "get_quasi_quotation(av + 1, rd) || return 0\n", "get_quasi_quotation(av + 1, rd)\n",
-      equivalent="get_quasi_quotation returns false only at its EOF branch (src/pl-read.jl:4239), or from PL_unify_text/_unify_position! into the FRESH term `av + 1`, which cannot fail; the EOF branch is unreachable: "
-                 "src/pl-read.jl:4239 is the only way `get_quasi_quotation` ends in `end_of_file_in_quasi_quotation`: its scan (:4218-4234) runs from `rd.here` (the text after `||`) over `rd.end_` for a `}` preceded by `|`. The raw reader has already scanned the SAME text for the SAME terminator: `raw_read2` (:1062-1066) calls `raw_read_quasi_quotation` (:668-677) at EVERY `||` outside a quoted item or comment while PLFLAG_QUASI_QUOTES is true, and that function either stores the first `}` preceded by `|` (the test :672, over the text after the second `|`) or fails the whole read with `end_of_file_in_quasi_quotation` (:676) before the parser runs (rows qs05, qs11, qs14 get their error there); so when the parser reaches a `||` the buffer holds a `|}` after it, at the same first position the scan finds, and `rd.end_` (the end of the raw buffer) is behind it. Supplementary, UNTARGETED (about 4 in 100 strings hold a quotation) run: 12000 random token strings (`{|`, `|}`, `||`, quotes, comments, \\0') read with and without `quasi_quotations(_)`, the EOF branch replaced by a Julia throw: no row reached it (evidence/QQKILL/fuzz_eof.txt; two `jlerr` rows are an unrelated NotPortedError of a 0 character). RE-OPEN IF the parser can call get_quasi_quotation at a `||` the raw reader did not scan, or `rd.end_` can end before the raw buffer does"),
+    m("QQ-R10 read_qq_resume: the text's answer is dropped (KILL qs19: the read goes on and names another error)",
+      "get_quasi_quotation(av + 1, rd) || return 0\n", "get_quasi_quotation(av + 1, rd)\n"),
     # ── pl-read.c get_quasi_quotation ──
     m("QQ-G1 get_quasi_quotation: any `}` ends the text (KILL qo21, qo22, qh23, qh24: a `}` inside the text)",
       "        if _byte(b, i) == Int('}') && _byte(b, i - 1) == Int('|')\n", "        if _byte(b, i) == Int('}')\n"),
@@ -101,18 +104,16 @@ MUTANTS = [
       "length(String(copy(bytes))), ENC_UTF8, false)", "length(String(copy(bytes))), ENC_ISO_LATIN_1, false)"),
     m("QQ-G9 get_quasi_quotation: the text's length counts bytes (EQUIVALENT: PL_unify_text of a code list reads the length only against 0)",
       "length(String(copy(bytes))), ENC_UTF8, false)", "length(bytes), ENC_UTF8, false)",
-      equivalent="src/os/pl-text.jl:639 (PL_unify_text, PL_CODE_LIST): the only decision on `text.length` is `text.length == 0`; `_text_code_points` "
-                 "(pl-text.jl:590-606) reads it only as a `sizehint!` and decodes the ENC_UTF8 bytes whatever it says; `length(bytes) == 0` iff `length(String(copy(bytes))) == 0` "
-                 "(every byte, valid or not, is at least one character), so the empty text and every other text give the same list. RE-OPEN IF "
-                 "PL_unify_text reads the length of an ENC_UTF8 text, or the text is canonicalised first with a length that is kept. A multi-byte UTF-8 row exists and does not kill it (qo03: \u00e9 and the euro sign, 2 and 3 bytes), as the analysis says"),
+      equivalent="src/pl-read.jl:4581 builds the text (ENC_UTF8) for PL_unify_text (src/os/pl-text.jl:813), which is `unify_text` (:757); for PL_CODE_LIST its only "
+                 "decision on `text.length` is `== 0` (:768), and `_text_code_points` (:718) reads it only as a `sizehint!` (:720) and decodes the bytes whatever it says "
+                 "(:729-735); `length(bytes) == 0` iff `length(String(copy(bytes))) == 0`. A multi-byte UTF-8 row (qo03) does not kill it, as this says. "
+                 "RE-OPEN IF PL_unify_text reads the length of an ENC_UTF8 text for anything but the empty test"),
     m("QQ-G10 get_quasi_quotation: the handle's start is one past (KILL qh rows, qk02)",
       "(_qq_register!(rd), start - rd.base, bar - start), ()", "(_qq_register!(rd), start - rd.base + 1, bar - start), ()"),
     m("QQ-G11 get_quasi_quotation: the handle's length is one past (KILL qh rows, qk02)",
       "(_qq_register!(rd), start - rd.base, bar - start), ()", "(_qq_register!(rd), start - rd.base, bar - start + 1), ()"),
-    m("QQ-G12 get_quasi_quotation: the unterminated text names another error (KILL qs rows)",
-      'errorWarning("end_of_file_in_quasi_quotation", nothing, rd)', 'errorWarning("end_of_file_in_quasi_quotatio", nothing, rd)',
-      equivalent="the line mutated is the EOF branch itself (pl-read.jl:4239): "
-                 "src/pl-read.jl:4239 is the only way `get_quasi_quotation` ends in `end_of_file_in_quasi_quotation`: its scan (:4218-4234) runs from `rd.here` (the text after `||`) over `rd.end_` for a `}` preceded by `|`. The raw reader has already scanned the SAME text for the SAME terminator: `raw_read2` (:1062-1066) calls `raw_read_quasi_quotation` (:668-677) at EVERY `||` outside a quoted item or comment while PLFLAG_QUASI_QUOTES is true, and that function either stores the first `}` preceded by `|` (the test :672, over the text after the second `|`) or fails the whole read with `end_of_file_in_quasi_quotation` (:676) before the parser runs (rows qs05, qs11, qs14 get their error there); so when the parser reaches a `||` the buffer holds a `|}` after it, at the same first position the scan finds, and `rd.end_` (the end of the raw buffer) is behind it. Supplementary, UNTARGETED (about 4 in 100 strings hold a quotation) run: 12000 random token strings (`{|`, `|}`, `||`, quotes, comments, \\0') read with and without `quasi_quotations(_)`, the EOF branch replaced by a Julia throw: no row reached it (evidence/QQKILL/fuzz_eof.txt; two `jlerr` rows are an unrelated NotPortedError of a 0 character). RE-OPEN IF the parser can call get_quasi_quotation at a `||` the raw reader did not scan, or `rd.end_` can end before the raw buffer does"),
+    m("QQ-G12 get_quasi_quotation: the unterminated text names another error (KILL qs19, qs20: `[|` reaches the parser's end of text)",
+      'errorWarning("end_of_file_in_quasi_quotation", nothing, rd)', 'errorWarning("end_of_file_in_quasi_quotatio", nothing, rd)'),
     # ── pl-read.c is_quasi_quotation_syntax ──
     m("QQ-Y1 is_quasi_quotation_syntax: the option does not accept every syntax (KILL qo rows: x/4 is no syntax in program A)",
       "        if rd.quasi_quotations != 0\n            return true\n        else\n",
@@ -189,10 +190,10 @@ MUTANTS = [
       "            _PL_get_arg(ld, 3, A1, arg)\n            start = PL_get_size_ex(ld, arg)\n"),
     m("QQ-E1 `$qq_open`: the magic test is dropped (EQUIVALENT: every read data has the magic)",
       "            if rd !== nothing && rd.magic == RD_MAGIC\n", "            if rd !== nothing\n",
-      equivalent="src/pl-read.jl:2496-2497: the only constructor of `read_data` stores `RD_MAGIC` in `magic` (:354, a const) and no statement assigns the field "
-                 "(`\\.magic *=` finds none in pl-read.jl); the only reader is the mutated test :5555, in `$qq_open`, the only caller of `_qq_lookup` (:4175), "
-                 "which returns only what `_QQ_LIVE[rd.qq_id] = rd` (:4167) stored; so the test is always true. Upstream's test (pl-read.c:2458) guards a dangling "
-                 "pointer, the integer handle of the table cannot dangle. RE-OPEN IF a second constructor, a write of `magic` or a second reader of the table appears"),
+      equivalent="src/pl-read.jl:2695-2696: the only constructor of `read_data` stores `RD_MAGIC` (:405, a const) in `magic` (:422) and no statement in src assigns that "
+                 "field of a read data; its only reader is the mutated test (:6147, in `$qq_open`, the only caller of `_qq_lookup` :6146), and `_qq_lookup` (:4528) returns only what "
+                 "`_QQ_LIVE[rd.qq_id] = rd` (:4520) stored; so the test is always true. Upstream's test (pl-read.c:2459) guards a dangling pointer, the integer handle of the "
+                 "table cannot dangle. RE-OPEN IF a second constructor or an assignment to `magic` appears"),
     m("QQ-X1 registration: `$qq_open` is registered with arity 3 (KILL test_boot_image's PIN line, qe, qh rows)",
       'PL_extension("\\$qq_open", 2, pl_qq_open2_va, PL_FA_VARARGS)', 'PL_extension("\\$qq_open", 3, pl_qq_open2_va, PL_FA_VARARGS)'),
 ]

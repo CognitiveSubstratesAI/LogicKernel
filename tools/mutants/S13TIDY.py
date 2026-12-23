@@ -36,4 +36,6 @@ MUTANTS = [
          old="        if thread !== nothing                       # if ( th->interactor.thread )", new="        if false"),
     dict(id="S13TIDY-T2 the thread's alias is not read (KILL r01b: main)", file="src/pl-thread.jl", targets=TS,
          old="PL_unify_atom(ld, prop, alias === nothing ? thread::T : alias::T)", new="PL_unify_atom(ld, prop, thread::T)"),
+    dict(id="S13TIDY-T3 the alias on the record of the running thread is not read (KILL r01b: main)", file="src/pl-thread.jl", targets=TS,
+         old="                alias = symbol_alias(h.info::PL_thread_info{T})\n", new="                alias = nothing\n"),
 ]

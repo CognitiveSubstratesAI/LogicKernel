@@ -209,6 +209,22 @@ end
     end
 end
 
+@testset "a database that made no wide atom knows the type ucs_text (initForeign, pl-setup.c:120) and reads one" begin
+    for db in (_RDB_unbooted(), _RDB())
+        gd, ld = db.gd, db.ld
+        reg = LK.PL_find_blob_type(gd.atoms, "ucs_text")
+        @test reg !== nothing && reg.type === LK.ucs_atom
+        # swipl: blob_type_property(ucs_text, rank(2)), padding(4)
+        @test reg !== nothing && (reg.rank, reg.padding) == (2, 4)
+        @test reg !== nothing &&
+            String(sym_text(LK._atom_value(ld, reg.atom_name))) == "ucs_text"
+    end
+    gd = LK.setupProlog(_R)
+    pos(t) = findfirst(r -> r.type === t, gd.atoms.types)
+    # swipl lists the types as text, reserved_symbol, ucs_text, record
+    @test pos(LK.reserved_symbol) < pos(LK.ucs_atom) < pos(LK.record_blob)
+end
+
 @testset "a wide-character atom: saveUCSAtom and loadUCSAtom through the slots of ucs_atom (pl-fli.c:950-975)" begin
     db = _RDB()
     gd, ld = db.gd, db.ld
