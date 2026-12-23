@@ -978,6 +978,9 @@ fixed it or a public issue exists.
 | `src/pl-bf.jl` | the allocation hooks of pl-bf.c: the default functions, the `alloc_wrapper` record and the two wrappers; the kernel has no libbf | `src/pl-bf.c` |
 | `src/pl-btree.jl` | since DICT-REC, `'$btree_find_node'/5` (pl-btree.c): the search library(assoc) runs on its AVL trees, `Pos = 256*256*KeyPos + 256*LeftPos + RightPos`; the one divergence: a position one past the last argument is a type error. | `src/pl-btree.c` |
 | `src/pl-dde.jl` | PLAT1: the Windows DDE client and server of `library(dde)`, the DDEML calls a seam | `src/pl-dde.c`, `src/pl-error.c` |
+| `src/pl-main-win.jl` | PLAT20: the Windows names of pl-main.c (`consoleHandlerRoutine`, `claim_control_c`, `wmain`), the Win32 calls a seam | `src/pl-main.c` |
+| `src/pl-main.jl` | MISC3, MAINGAP1: `main`, `force_malloc_dependency`, `__asan_default_options` | `src/pl-main.c` |
+| `src/pl-segstack.jl` | SEGGAP1: the chunked stack as a model of the memory; no kernel code calls it, its tests drive it | `src/pl-segstack.c`, `src/pl-segstack.h` |
 | `src/pl-rsort.jl` | `sort_r!` — the reentrant sort of `compar(a, b, arg)` (stable; one of the orders `qsort_r` may produce for elements that compare equal) | `src/pl-rsort.c` , `src/pl-rsort.h` |
 | `src/pl-termset.jl` | term sets (SURGE-S8): a set of term references ordered by the address of their cell, an AA tree (`skew`, `split` as `termset_split`) over chunks of 256 nodes: `new_term_set`, `term_set_insert`, `term_set_contains`, `term_set_destroy` | `src/pl-termset.c`, `src/pl-termset.h` |
 | `src/pl-version.jl` | `setGITVersion`: the read-only flags `version_git` and `cmake_build_type` | `src/pl-version.c`, `src/pl-version.h` |
@@ -1006,7 +1009,9 @@ graph LR
     os_pl_string["os/pl-string.jl"]
     os_pl_stream["os/pl-stream.jl"]
     pl_incl["pl-incl.jl"]
+    ___packages_clib_time_types["../packages/clib/time_types.jl"]
     SWI_Prolog["SWI-Prolog.jl"]
+    ___packages_ltx2htm_tex_types["../packages/ltx2htm/tex_types.jl"]
     pl_atom["pl-atom.jl"]
     pl_termwalk["pl-termwalk.jl"]
     pl_vmi["pl-vmi.jl"]
@@ -1044,6 +1049,7 @@ graph LR
     pl_error["pl-error.jl"]
     pl_allocpool["pl-allocpool.jl"]
     pl_idgset["pl-idgset.jl"]
+    pl_segstack["pl-segstack.jl"]
     pl_dbref["pl-dbref.jl"]
     pl_gmp["pl-gmp.jl"]
     pl_arith["pl-arith.jl"]
@@ -1106,6 +1112,49 @@ graph LR
     minizip_ioapi["minizip/ioapi.jl"]
     minizip_unzip["minizip/unzip.jl"]
     minizip_zip["minizip/zip.jl"]
+    ___packages_nlp_snowball_runtime["../packages/nlp/snowball_runtime.jl"]
+    ___packages_nlp_stemmer_stem_UTF_8_danish["../packages/nlp/stemmer/stem_UTF_8_danish.jl"]
+    ___packages_nlp_stemmer_stem_UTF_8_dutch["../packages/nlp/stemmer/stem_UTF_8_dutch.jl"]
+    ___packages_nlp_stemmer_stem_UTF_8_english["../packages/nlp/stemmer/stem_UTF_8_english.jl"]
+    ___packages_nlp_stemmer_stem_UTF_8_finnish["../packages/nlp/stemmer/stem_UTF_8_finnish.jl"]
+    ___packages_nlp_stemmer_stem_UTF_8_french["../packages/nlp/stemmer/stem_UTF_8_french.jl"]
+    ___packages_nlp_stemmer_stem_UTF_8_german["../packages/nlp/stemmer/stem_UTF_8_german.jl"]
+    ___packages_nlp_stemmer_stem_UTF_8_hungarian["../packages/nlp/stemmer/stem_UTF_8_hungarian.jl"]
+    ___packages_nlp_stemmer_stem_UTF_8_italian["../packages/nlp/stemmer/stem_UTF_8_italian.jl"]
+    ___packages_nlp_stemmer_stem_UTF_8_norwegian["../packages/nlp/stemmer/stem_UTF_8_norwegian.jl"]
+    ___packages_nlp_stemmer_stem_UTF_8_porter["../packages/nlp/stemmer/stem_UTF_8_porter.jl"]
+    ___packages_nlp_stemmer_stem_UTF_8_portuguese["../packages/nlp/stemmer/stem_UTF_8_portuguese.jl"]
+    ___packages_nlp_stemmer_stem_UTF_8_romanian["../packages/nlp/stemmer/stem_UTF_8_romanian.jl"]
+    ___packages_nlp_stemmer_stem_UTF_8_russian["../packages/nlp/stemmer/stem_UTF_8_russian.jl"]
+    ___packages_nlp_stemmer_stem_UTF_8_spanish["../packages/nlp/stemmer/stem_UTF_8_spanish.jl"]
+    ___packages_nlp_stemmer_stem_UTF_8_swedish["../packages/nlp/stemmer/stem_UTF_8_swedish.jl"]
+    ___packages_nlp_stemmer_stem_UTF_8_turkish["../packages/nlp/stemmer/stem_UTF_8_turkish.jl"]
+    ___packages_nlp_stemmer_modules_utf8["../packages/nlp/stemmer/modules_utf8.jl"]
+    ___packages_nlp_libstemmer["../packages/nlp/libstemmer.jl"]
+    ___packages_nlp_isub["../packages/nlp/isub.jl"]
+    ___packages_sgml_sgmldefs["../packages/sgml/sgmldefs.jl"]
+    ___packages_sgml_utf8["../packages/sgml/utf8.jl"]
+    ___packages_sgml_util["../packages/sgml/util.jl"]
+    ___packages_sgml_model_h["../packages/sgml/model_h.jl"]
+    ___packages_sgml_dtd["../packages/sgml/dtd.jl"]
+    ___packages_sgml_charmap["../packages/sgml/charmap.jl"]
+    ___packages_sgml_model["../packages/sgml/model.jl"]
+    ___packages_sgml_xmlns_h["../packages/sgml/xmlns_h.jl"]
+    ___packages_sgml_parser_h["../packages/sgml/parser_h.jl"]
+    ___packages_ssl_crypt_blowfish["../packages/ssl/crypt_blowfish.jl"]
+    ___packages_semweb_murmur["../packages/semweb/murmur.jl"]
+    ___packages_semweb_hash["../packages/semweb/hash.jl"]
+    ___packages_sgml_xml_unicode["../packages/sgml/xml_unicode.jl"]
+    ___packages_semweb_turtle_chars["../packages/semweb/turtle_chars.jl"]
+    ___packages_semweb_unicode_map["../packages/semweb/unicode_map.jl"]
+    pl_main["pl-main.jl"]
+    pl_main_win["pl-main-win.jl"]
+    ___packages_utf8proc_uniname_types["../packages/utf8proc/uniname_types.jl"]
+    ___packages_utf8proc_uniname["../packages/utf8proc/uniname.jl"]
+    ___packages_table_table_types["../packages/table/table_types.jl"]
+    ___packages_pcre_pcre4pl_types["../packages/pcre/pcre4pl_types.jl"]
+    ___packages_bdb_bdb4pl_types["../packages/bdb/bdb4pl_types.jl"]
+    ___packages_jpl_jpl_types["../packages/jpl/jpl_types.jl"]
     pl_ext["pl-ext.jl"]
     gd_template["gd_template.jl"]
     boot_image["boot_image.jl"]
@@ -1147,6 +1196,8 @@ graph LR
     os_pl_stream --> minizip_unzip
     pl_incl --> term_interface
     pl_incl --> default_term
+    pl_incl --> ___packages_clib_time_types
+    pl_incl --> ___packages_ltx2htm_tex_types
     pl_incl --> pl_atom
     pl_incl --> pl_global
     pl_incl --> pl_inline
@@ -1160,7 +1211,14 @@ graph LR
     pl_incl --> pl_wrap
     pl_incl --> pl_trie
     pl_incl --> pl_op
+    pl_incl --> ___packages_nlp_stemmer_modules_utf8
+    pl_incl --> ___packages_sgml_model
+    ___packages_clib_time_types --> pl_incl
+    ___packages_clib_time_types --> pl_tabling
+    ___packages_clib_time_types --> pl_trie
     SWI_Prolog --> pl_incl
+    ___packages_ltx2htm_tex_types --> SWI_Prolog
+    ___packages_ltx2htm_tex_types --> pl_tabling
     pl_atom --> term_interface
     pl_atom --> default_term
     pl_atom --> pl_hash
@@ -1181,6 +1239,7 @@ graph LR
     pl_index --> default_term
     pl_index --> pl_hash
     pl_index --> pl_incl
+    pl_index --> ___packages_ltx2htm_tex_types
     pl_index --> pl_vmi
     pl_index --> pl_global
     pl_index --> pl_inline
@@ -1209,6 +1268,7 @@ graph LR
     pl_global --> default_term
     pl_global --> os_pl_stream
     pl_global --> pl_incl
+    pl_global --> ___packages_ltx2htm_tex_types
     pl_global --> pl_atom
     pl_global --> pl_termwalk
     pl_global --> pl_index
@@ -1223,6 +1283,7 @@ graph LR
     pl_global --> pl_setup
     pl_global --> pl_transaction
     pl_global --> pl_tabling
+    pl_global --> ___packages_nlp_stemmer_modules_utf8
     pl_global --> gd_template
     pl_modul --> term_interface
     pl_modul --> default_term
@@ -1245,6 +1306,7 @@ graph LR
     pl_modul --> pl_init
     pl_modul --> pl_tabling
     pl_modul --> minizip_unzip
+    pl_modul --> ___packages_nlp_stemmer_modules_utf8
     pl_inline --> term_interface
     pl_inline --> default_term
     pl_inline --> pl_incl
@@ -1298,6 +1360,7 @@ graph LR
     pl_prims --> pl_read
     pl_prims --> pl_string
     pl_prims --> minizip_unzip
+    pl_prims --> ___packages_nlp_stemmer_modules_utf8
     pl_ressymbol --> term_interface
     pl_ressymbol --> default_term
     pl_ressymbol --> os_pl_stream
@@ -1343,6 +1406,7 @@ graph LR
     pl_comp --> pl_tabling
     pl_comp --> pl_read
     pl_comp --> minizip_unzip
+    pl_comp --> ___packages_nlp_stemmer_modules_utf8
     pl_variant --> term_interface
     pl_variant --> default_term
     pl_variant --> pl_incl
@@ -1460,6 +1524,7 @@ graph LR
     pl_coverage --> default_term
     pl_coverage --> pl_incl
     pl_coverage --> SWI_Prolog
+    pl_coverage --> ___packages_ltx2htm_tex_types
     pl_coverage --> pl_global
     pl_coverage --> pl_prims
     pl_coverage --> pl_comp
@@ -1471,10 +1536,12 @@ graph LR
     pl_coverage --> os_pl_prologflag
     pl_coverage --> os_pl_table
     pl_coverage --> pl_string
+    pl_coverage --> pl_main
     pl_prof --> term_interface
     pl_prof --> default_term
     pl_prof --> pl_incl
     pl_prof --> SWI_Prolog
+    pl_prof --> ___packages_ltx2htm_tex_types
     pl_prof --> pl_global
     pl_prof --> pl_prims
     pl_prof --> pl_comp
@@ -1523,10 +1590,13 @@ graph LR
     pl_thread --> pl_write
     pl_thread --> pl_read
     pl_thread --> pl_qlf
+    pl_thread --> ___packages_nlp_stemmer_modules_utf8
+    pl_thread --> pl_main
     pl_gc --> term_interface
     pl_gc --> default_term
     pl_gc --> pl_incl
     pl_gc --> SWI_Prolog
+    pl_gc --> ___packages_ltx2htm_tex_types
     pl_gc --> pl_vmi
     pl_gc --> pl_global
     pl_gc --> pl_inline
@@ -1604,6 +1674,7 @@ graph LR
     pl_gccompact --> pl_read
     pl_gcdriver --> default_term
     pl_gcdriver --> pl_incl
+    pl_gcdriver --> ___packages_ltx2htm_tex_types
     pl_gcdriver --> pl_vmi
     pl_gcdriver --> pl_global
     pl_gcdriver --> pl_gc
@@ -1619,6 +1690,7 @@ graph LR
     pl_cont --> default_term
     pl_cont --> pl_incl
     pl_cont --> SWI_Prolog
+    pl_cont --> ___packages_ltx2htm_tex_types
     pl_cont --> pl_atom
     pl_cont --> pl_vmi
     pl_cont --> pl_funct
@@ -1636,6 +1708,7 @@ graph LR
     pl_cont --> os_pl_prologflag
     pl_cont --> pl_proc
     pl_cont --> pl_qlf
+    pl_cont --> ___packages_nlp_stemmer_modules_utf8
     pl_alloc --> term_interface
     pl_alloc --> default_term
     pl_alloc --> pl_incl
@@ -1655,6 +1728,7 @@ graph LR
     pl_alloc --> pl_setup
     pl_alloc --> pl_pro
     pl_alloc --> pl_dict
+    pl_alloc --> ___packages_nlp_stemmer_modules_utf8
     pl_wam --> term_interface
     pl_wam --> default_term
     pl_wam --> pl_incl
@@ -1693,6 +1767,7 @@ graph LR
     pl_wam --> pl_trie
     pl_wam --> pl_write
     pl_wam --> pl_read
+    pl_wam --> ___packages_nlp_stemmer_modules_utf8
     pl_wam --> pl_ext
     pl_fli --> term_interface
     pl_fli --> default_term
@@ -1732,6 +1807,7 @@ graph LR
     pl_fli --> pl_dde
     pl_fli --> pl_read
     pl_fli --> pl_string
+    pl_fli --> ___packages_nlp_stemmer_modules_utf8
     pl_attvar --> term_interface
     pl_attvar --> default_term
     pl_attvar --> pl_incl
@@ -1747,6 +1823,7 @@ graph LR
     pl_attvar --> pl_fli
     pl_attvar --> pl_error
     pl_attvar --> pl_tabling
+    pl_attvar --> ___packages_nlp_stemmer_modules_utf8
     pl_error --> term_interface
     pl_error --> default_term
     pl_error --> os_pl_stream
@@ -1780,6 +1857,11 @@ graph LR
     pl_idgset --> pl_allocpool
     pl_idgset --> pl_arith
     pl_idgset --> pl_trie
+    pl_segstack --> default_term
+    pl_segstack --> pl_incl
+    pl_segstack --> pl_arith
+    pl_segstack --> os_pl_text
+    pl_segstack --> pl_tabling
     pl_dbref --> term_interface
     pl_dbref --> default_term
     pl_dbref --> pl_incl
@@ -1875,6 +1957,7 @@ graph LR
     os_pl_prologflag --> pl_read
     os_pl_prologflag --> pl_string
     os_pl_prologflag --> minizip_unzip
+    os_pl_prologflag --> ___packages_nlp_stemmer_modules_utf8
     pl_version --> pl_incl
     pl_version --> pl_global
     pl_version --> os_pl_prologflag
@@ -1936,6 +2019,7 @@ graph LR
     os_pl_files --> os_pl_os
     os_pl_files --> os_pl_file
     os_pl_files --> minizip_unzip
+    os_pl_files --> ___packages_sgml_model
     os_pl_glob --> term_interface
     os_pl_glob --> default_term
     os_pl_glob --> pl_incl
@@ -1974,6 +2058,7 @@ graph LR
     os_pl_file --> os_pl_stream
     os_pl_file --> pl_incl
     os_pl_file --> SWI_Prolog
+    os_pl_file --> ___packages_ltx2htm_tex_types
     os_pl_file --> pl_atom
     os_pl_file --> pl_global
     os_pl_file --> pl_modul
@@ -2076,6 +2161,7 @@ graph LR
     pl_setup --> pl_trie
     pl_setup --> pl_op
     pl_setup --> os_pl_locale
+    pl_setup --> ___packages_nlp_stemmer_modules_utf8
     pl_setup --> pl_ext
     pl_proc --> term_interface
     pl_proc --> default_term
@@ -2109,6 +2195,7 @@ graph LR
     pl_proc --> pl_trie
     pl_proc --> pl_read
     pl_proc --> pl_qlf
+    pl_proc --> ___packages_nlp_stemmer_modules_utf8
     pl_srcfile --> term_interface
     pl_srcfile --> default_term
     pl_srcfile --> pl_incl
@@ -2130,6 +2217,7 @@ graph LR
     pl_srcfile --> pl_qlf
     pl_srcfile --> os_pl_tai
     pl_srcfile --> minizip_unzip
+    pl_srcfile --> ___packages_nlp_stemmer_modules_utf8
     pl_supervisor --> default_term
     pl_supervisor --> pl_incl
     pl_supervisor --> pl_vmi
@@ -2170,6 +2258,7 @@ graph LR
     pl_trace --> os_pl_file
     pl_trace --> pl_proc
     pl_trace --> pl_write
+    pl_trace --> ___packages_nlp_stemmer_modules_utf8
     pl_pro --> term_interface
     pl_pro --> default_term
     pl_pro --> os_pl_stream
@@ -2194,6 +2283,7 @@ graph LR
     pl_pro --> pl_tabling
     pl_pro --> pl_write
     pl_pro --> pl_string
+    pl_pro --> ___packages_nlp_stemmer_modules_utf8
     pl_init --> term_interface
     pl_init --> default_term
     pl_init --> os_pl_utf8
@@ -2221,6 +2311,7 @@ graph LR
     pl_init --> pl_write
     pl_init --> pl_read
     pl_init --> pl_qlf
+    pl_init --> ___packages_sgml_model
     pl_bf --> pl_incl
     pl_bf --> os_pl_file
     pl_event --> term_interface
@@ -2244,6 +2335,7 @@ graph LR
     pl_event --> pl_trace
     pl_event --> pl_tabling
     pl_event --> minizip_unzip
+    pl_event --> ___packages_nlp_stemmer_modules_utf8
     pl_transaction --> term_interface
     pl_transaction --> default_term
     pl_transaction --> pl_incl
@@ -2369,6 +2461,7 @@ graph LR
     pl_tabling --> default_term
     pl_tabling --> pl_incl
     pl_tabling --> SWI_Prolog
+    pl_tabling --> ___packages_ltx2htm_tex_types
     pl_tabling --> pl_atom
     pl_tabling --> pl_vmi
     pl_tabling --> pl_index
@@ -2403,6 +2496,9 @@ graph LR
     pl_tabling --> pl_dde
     pl_tabling --> pl_read
     pl_tabling --> pl_qlf
+    pl_tabling --> ___packages_nlp_stemmer_modules_utf8
+    pl_tabling --> ___packages_sgml_model
+    pl_tabling --> pl_main
     pl_wrap --> term_interface
     pl_wrap --> default_term
     pl_wrap --> pl_incl
@@ -2422,6 +2518,7 @@ graph LR
     pl_wrap --> pl_proc
     pl_wrap --> pl_supervisor
     pl_wrap --> pl_tabling
+    pl_wrap --> ___packages_nlp_stemmer_modules_utf8
     pl_trie --> term_interface
     pl_trie --> default_term
     pl_trie --> pl_incl
@@ -2451,6 +2548,7 @@ graph LR
     pl_trie --> pl_tabling
     pl_trie --> pl_dde
     pl_trie --> pl_read
+    pl_trie --> ___packages_nlp_stemmer_modules_utf8
     pl_op --> term_interface
     pl_op --> default_term
     pl_op --> pl_incl
@@ -2466,6 +2564,7 @@ graph LR
     pl_op --> pl_arith
     pl_op --> os_pl_text
     pl_op --> pl_tabling
+    pl_op --> ___packages_nlp_stemmer_modules_utf8
     pl_write --> term_interface
     pl_write --> default_term
     pl_write --> os_pl_ctype
@@ -2498,6 +2597,7 @@ graph LR
     pl_write --> pl_read
     pl_write --> pl_string
     pl_write --> os_pl_fmt
+    pl_write --> ___packages_nlp_stemmer_modules_utf8
     os_dtoa --> default_term
     os_dtoa --> os_pl_utf8
     pl_sys --> term_interface
@@ -2540,6 +2640,7 @@ graph LR
     pl_read --> os_pl_stream
     pl_read --> pl_incl
     pl_read --> SWI_Prolog
+    pl_read --> ___packages_ltx2htm_tex_types
     pl_read --> pl_atom
     pl_read --> pl_index
     pl_read --> pl_funct
@@ -2571,6 +2672,7 @@ graph LR
     pl_read --> pl_string
     pl_read --> os_pl_tai
     pl_read --> minizip_unzip
+    pl_read --> ___packages_nlp_stemmer_modules_utf8
     pl_qlf --> term_interface
     pl_qlf --> default_term
     pl_qlf --> os_pl_stream
@@ -2608,6 +2710,7 @@ graph LR
     pl_qlf --> pl_dde
     pl_qlf --> pl_read
     pl_qlf --> minizip_unzip
+    pl_qlf --> ___packages_nlp_stemmer_modules_utf8
     pl_qlf --> gd_template
     pl_string --> term_interface
     pl_string --> default_term
@@ -2615,6 +2718,7 @@ graph LR
     pl_string --> os_pl_stream
     pl_string --> pl_incl
     pl_string --> SWI_Prolog
+    pl_string --> ___packages_ltx2htm_tex_types
     pl_string --> pl_atom
     pl_string --> pl_global
     pl_string --> pl_prims
@@ -2666,6 +2770,7 @@ graph LR
     pl_dwim --> os_pl_text
     pl_dwim --> pl_proc
     pl_dwim --> pl_tabling
+    pl_dwim --> ___packages_nlp_stemmer_modules_utf8
     os_pl_ctype_pred --> term_interface
     os_pl_ctype_pred --> default_term
     os_pl_ctype_pred --> os_pl_utf8
@@ -2742,6 +2847,7 @@ graph LR
     os_windows_uxnt --> pl_read
     os_windows_uxnt --> pl_string
     os_windows_uxnt --> minizip_unzip
+    os_windows_uxnt --> ___packages_sgml_util
     ___packages_clib_error --> term_interface
     ___packages_clib_error --> default_term
     ___packages_clib_error --> SWI_Prolog
@@ -2761,6 +2867,7 @@ graph LR
     ___packages_clib_files --> os_pl_os
     ___packages_clib_files --> os_pl_files
     ___packages_clib_files --> ___packages_clib_error
+    ___packages_clib_files --> ___packages_sgml_model
     ___packages_clib_files --> pl_ext
     pl_load --> term_interface
     pl_load --> default_term
@@ -2772,6 +2879,7 @@ graph LR
     pl_load --> pl_error
     pl_load --> os_pl_text
     pl_load --> ___packages_clib_files
+    pl_load --> ___packages_nlp_stemmer_modules_utf8
     zlib4pl --> default_term
     minizip_ioapi --> default_term
     minizip_ioapi --> os_pl_stream
@@ -2792,6 +2900,394 @@ graph LR
     minizip_zip --> zlib4pl
     minizip_zip --> minizip_ioapi
     minizip_zip --> minizip_unzip
+    ___packages_nlp_snowball_runtime --> default_term
+    ___packages_nlp_snowball_runtime --> pl_incl
+    ___packages_nlp_stemmer_stem_UTF_8_danish --> default_term
+    ___packages_nlp_stemmer_stem_UTF_8_danish --> os_dtoa
+    ___packages_nlp_stemmer_stem_UTF_8_danish --> ___packages_nlp_snowball_runtime
+    ___packages_nlp_stemmer_stem_UTF_8_danish --> ___packages_nlp_stemmer_stem_UTF_8_dutch
+    ___packages_nlp_stemmer_stem_UTF_8_danish --> ___packages_nlp_stemmer_stem_UTF_8_english
+    ___packages_nlp_stemmer_stem_UTF_8_danish --> ___packages_nlp_stemmer_stem_UTF_8_finnish
+    ___packages_nlp_stemmer_stem_UTF_8_danish --> ___packages_nlp_stemmer_stem_UTF_8_french
+    ___packages_nlp_stemmer_stem_UTF_8_danish --> ___packages_nlp_stemmer_stem_UTF_8_german
+    ___packages_nlp_stemmer_stem_UTF_8_danish --> ___packages_nlp_stemmer_stem_UTF_8_hungarian
+    ___packages_nlp_stemmer_stem_UTF_8_danish --> ___packages_nlp_stemmer_stem_UTF_8_italian
+    ___packages_nlp_stemmer_stem_UTF_8_danish --> ___packages_nlp_stemmer_stem_UTF_8_norwegian
+    ___packages_nlp_stemmer_stem_UTF_8_danish --> ___packages_nlp_stemmer_stem_UTF_8_porter
+    ___packages_nlp_stemmer_stem_UTF_8_danish --> ___packages_nlp_stemmer_stem_UTF_8_portuguese
+    ___packages_nlp_stemmer_stem_UTF_8_danish --> ___packages_nlp_stemmer_stem_UTF_8_romanian
+    ___packages_nlp_stemmer_stem_UTF_8_danish --> ___packages_nlp_stemmer_stem_UTF_8_russian
+    ___packages_nlp_stemmer_stem_UTF_8_danish --> ___packages_nlp_stemmer_stem_UTF_8_spanish
+    ___packages_nlp_stemmer_stem_UTF_8_danish --> ___packages_nlp_stemmer_stem_UTF_8_swedish
+    ___packages_nlp_stemmer_stem_UTF_8_danish --> ___packages_nlp_stemmer_stem_UTF_8_turkish
+    ___packages_nlp_stemmer_stem_UTF_8_dutch --> default_term
+    ___packages_nlp_stemmer_stem_UTF_8_dutch --> os_dtoa
+    ___packages_nlp_stemmer_stem_UTF_8_dutch --> ___packages_nlp_snowball_runtime
+    ___packages_nlp_stemmer_stem_UTF_8_dutch --> ___packages_nlp_stemmer_stem_UTF_8_danish
+    ___packages_nlp_stemmer_stem_UTF_8_dutch --> ___packages_nlp_stemmer_stem_UTF_8_english
+    ___packages_nlp_stemmer_stem_UTF_8_dutch --> ___packages_nlp_stemmer_stem_UTF_8_finnish
+    ___packages_nlp_stemmer_stem_UTF_8_dutch --> ___packages_nlp_stemmer_stem_UTF_8_french
+    ___packages_nlp_stemmer_stem_UTF_8_dutch --> ___packages_nlp_stemmer_stem_UTF_8_german
+    ___packages_nlp_stemmer_stem_UTF_8_dutch --> ___packages_nlp_stemmer_stem_UTF_8_hungarian
+    ___packages_nlp_stemmer_stem_UTF_8_dutch --> ___packages_nlp_stemmer_stem_UTF_8_italian
+    ___packages_nlp_stemmer_stem_UTF_8_dutch --> ___packages_nlp_stemmer_stem_UTF_8_norwegian
+    ___packages_nlp_stemmer_stem_UTF_8_dutch --> ___packages_nlp_stemmer_stem_UTF_8_porter
+    ___packages_nlp_stemmer_stem_UTF_8_dutch --> ___packages_nlp_stemmer_stem_UTF_8_portuguese
+    ___packages_nlp_stemmer_stem_UTF_8_dutch --> ___packages_nlp_stemmer_stem_UTF_8_romanian
+    ___packages_nlp_stemmer_stem_UTF_8_dutch --> ___packages_nlp_stemmer_stem_UTF_8_russian
+    ___packages_nlp_stemmer_stem_UTF_8_dutch --> ___packages_nlp_stemmer_stem_UTF_8_spanish
+    ___packages_nlp_stemmer_stem_UTF_8_dutch --> ___packages_nlp_stemmer_stem_UTF_8_swedish
+    ___packages_nlp_stemmer_stem_UTF_8_dutch --> ___packages_nlp_stemmer_stem_UTF_8_turkish
+    ___packages_nlp_stemmer_stem_UTF_8_english --> default_term
+    ___packages_nlp_stemmer_stem_UTF_8_english --> os_dtoa
+    ___packages_nlp_stemmer_stem_UTF_8_english --> ___packages_nlp_snowball_runtime
+    ___packages_nlp_stemmer_stem_UTF_8_english --> ___packages_nlp_stemmer_stem_UTF_8_danish
+    ___packages_nlp_stemmer_stem_UTF_8_english --> ___packages_nlp_stemmer_stem_UTF_8_dutch
+    ___packages_nlp_stemmer_stem_UTF_8_english --> ___packages_nlp_stemmer_stem_UTF_8_finnish
+    ___packages_nlp_stemmer_stem_UTF_8_english --> ___packages_nlp_stemmer_stem_UTF_8_french
+    ___packages_nlp_stemmer_stem_UTF_8_english --> ___packages_nlp_stemmer_stem_UTF_8_german
+    ___packages_nlp_stemmer_stem_UTF_8_english --> ___packages_nlp_stemmer_stem_UTF_8_hungarian
+    ___packages_nlp_stemmer_stem_UTF_8_english --> ___packages_nlp_stemmer_stem_UTF_8_italian
+    ___packages_nlp_stemmer_stem_UTF_8_english --> ___packages_nlp_stemmer_stem_UTF_8_norwegian
+    ___packages_nlp_stemmer_stem_UTF_8_english --> ___packages_nlp_stemmer_stem_UTF_8_porter
+    ___packages_nlp_stemmer_stem_UTF_8_english --> ___packages_nlp_stemmer_stem_UTF_8_portuguese
+    ___packages_nlp_stemmer_stem_UTF_8_english --> ___packages_nlp_stemmer_stem_UTF_8_romanian
+    ___packages_nlp_stemmer_stem_UTF_8_english --> ___packages_nlp_stemmer_stem_UTF_8_russian
+    ___packages_nlp_stemmer_stem_UTF_8_english --> ___packages_nlp_stemmer_stem_UTF_8_spanish
+    ___packages_nlp_stemmer_stem_UTF_8_english --> ___packages_nlp_stemmer_stem_UTF_8_swedish
+    ___packages_nlp_stemmer_stem_UTF_8_english --> ___packages_nlp_stemmer_stem_UTF_8_turkish
+    ___packages_nlp_stemmer_stem_UTF_8_finnish --> default_term
+    ___packages_nlp_stemmer_stem_UTF_8_finnish --> os_dtoa
+    ___packages_nlp_stemmer_stem_UTF_8_finnish --> ___packages_nlp_snowball_runtime
+    ___packages_nlp_stemmer_stem_UTF_8_finnish --> ___packages_nlp_stemmer_stem_UTF_8_danish
+    ___packages_nlp_stemmer_stem_UTF_8_finnish --> ___packages_nlp_stemmer_stem_UTF_8_dutch
+    ___packages_nlp_stemmer_stem_UTF_8_finnish --> ___packages_nlp_stemmer_stem_UTF_8_english
+    ___packages_nlp_stemmer_stem_UTF_8_finnish --> ___packages_nlp_stemmer_stem_UTF_8_french
+    ___packages_nlp_stemmer_stem_UTF_8_finnish --> ___packages_nlp_stemmer_stem_UTF_8_german
+    ___packages_nlp_stemmer_stem_UTF_8_finnish --> ___packages_nlp_stemmer_stem_UTF_8_hungarian
+    ___packages_nlp_stemmer_stem_UTF_8_finnish --> ___packages_nlp_stemmer_stem_UTF_8_italian
+    ___packages_nlp_stemmer_stem_UTF_8_finnish --> ___packages_nlp_stemmer_stem_UTF_8_norwegian
+    ___packages_nlp_stemmer_stem_UTF_8_finnish --> ___packages_nlp_stemmer_stem_UTF_8_porter
+    ___packages_nlp_stemmer_stem_UTF_8_finnish --> ___packages_nlp_stemmer_stem_UTF_8_portuguese
+    ___packages_nlp_stemmer_stem_UTF_8_finnish --> ___packages_nlp_stemmer_stem_UTF_8_romanian
+    ___packages_nlp_stemmer_stem_UTF_8_finnish --> ___packages_nlp_stemmer_stem_UTF_8_russian
+    ___packages_nlp_stemmer_stem_UTF_8_finnish --> ___packages_nlp_stemmer_stem_UTF_8_spanish
+    ___packages_nlp_stemmer_stem_UTF_8_finnish --> ___packages_nlp_stemmer_stem_UTF_8_swedish
+    ___packages_nlp_stemmer_stem_UTF_8_finnish --> ___packages_nlp_stemmer_stem_UTF_8_turkish
+    ___packages_nlp_stemmer_stem_UTF_8_french --> default_term
+    ___packages_nlp_stemmer_stem_UTF_8_french --> os_dtoa
+    ___packages_nlp_stemmer_stem_UTF_8_french --> ___packages_nlp_snowball_runtime
+    ___packages_nlp_stemmer_stem_UTF_8_french --> ___packages_nlp_stemmer_stem_UTF_8_danish
+    ___packages_nlp_stemmer_stem_UTF_8_french --> ___packages_nlp_stemmer_stem_UTF_8_dutch
+    ___packages_nlp_stemmer_stem_UTF_8_french --> ___packages_nlp_stemmer_stem_UTF_8_english
+    ___packages_nlp_stemmer_stem_UTF_8_french --> ___packages_nlp_stemmer_stem_UTF_8_finnish
+    ___packages_nlp_stemmer_stem_UTF_8_french --> ___packages_nlp_stemmer_stem_UTF_8_german
+    ___packages_nlp_stemmer_stem_UTF_8_french --> ___packages_nlp_stemmer_stem_UTF_8_hungarian
+    ___packages_nlp_stemmer_stem_UTF_8_french --> ___packages_nlp_stemmer_stem_UTF_8_italian
+    ___packages_nlp_stemmer_stem_UTF_8_french --> ___packages_nlp_stemmer_stem_UTF_8_norwegian
+    ___packages_nlp_stemmer_stem_UTF_8_french --> ___packages_nlp_stemmer_stem_UTF_8_porter
+    ___packages_nlp_stemmer_stem_UTF_8_french --> ___packages_nlp_stemmer_stem_UTF_8_portuguese
+    ___packages_nlp_stemmer_stem_UTF_8_french --> ___packages_nlp_stemmer_stem_UTF_8_romanian
+    ___packages_nlp_stemmer_stem_UTF_8_french --> ___packages_nlp_stemmer_stem_UTF_8_russian
+    ___packages_nlp_stemmer_stem_UTF_8_french --> ___packages_nlp_stemmer_stem_UTF_8_spanish
+    ___packages_nlp_stemmer_stem_UTF_8_french --> ___packages_nlp_stemmer_stem_UTF_8_swedish
+    ___packages_nlp_stemmer_stem_UTF_8_french --> ___packages_nlp_stemmer_stem_UTF_8_turkish
+    ___packages_nlp_stemmer_stem_UTF_8_german --> default_term
+    ___packages_nlp_stemmer_stem_UTF_8_german --> os_dtoa
+    ___packages_nlp_stemmer_stem_UTF_8_german --> ___packages_nlp_snowball_runtime
+    ___packages_nlp_stemmer_stem_UTF_8_german --> ___packages_nlp_stemmer_stem_UTF_8_danish
+    ___packages_nlp_stemmer_stem_UTF_8_german --> ___packages_nlp_stemmer_stem_UTF_8_dutch
+    ___packages_nlp_stemmer_stem_UTF_8_german --> ___packages_nlp_stemmer_stem_UTF_8_english
+    ___packages_nlp_stemmer_stem_UTF_8_german --> ___packages_nlp_stemmer_stem_UTF_8_finnish
+    ___packages_nlp_stemmer_stem_UTF_8_german --> ___packages_nlp_stemmer_stem_UTF_8_french
+    ___packages_nlp_stemmer_stem_UTF_8_german --> ___packages_nlp_stemmer_stem_UTF_8_hungarian
+    ___packages_nlp_stemmer_stem_UTF_8_german --> ___packages_nlp_stemmer_stem_UTF_8_italian
+    ___packages_nlp_stemmer_stem_UTF_8_german --> ___packages_nlp_stemmer_stem_UTF_8_norwegian
+    ___packages_nlp_stemmer_stem_UTF_8_german --> ___packages_nlp_stemmer_stem_UTF_8_porter
+    ___packages_nlp_stemmer_stem_UTF_8_german --> ___packages_nlp_stemmer_stem_UTF_8_portuguese
+    ___packages_nlp_stemmer_stem_UTF_8_german --> ___packages_nlp_stemmer_stem_UTF_8_romanian
+    ___packages_nlp_stemmer_stem_UTF_8_german --> ___packages_nlp_stemmer_stem_UTF_8_russian
+    ___packages_nlp_stemmer_stem_UTF_8_german --> ___packages_nlp_stemmer_stem_UTF_8_spanish
+    ___packages_nlp_stemmer_stem_UTF_8_german --> ___packages_nlp_stemmer_stem_UTF_8_swedish
+    ___packages_nlp_stemmer_stem_UTF_8_german --> ___packages_nlp_stemmer_stem_UTF_8_turkish
+    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> default_term
+    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> os_dtoa
+    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> ___packages_nlp_snowball_runtime
+    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> ___packages_nlp_stemmer_stem_UTF_8_danish
+    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> ___packages_nlp_stemmer_stem_UTF_8_dutch
+    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> ___packages_nlp_stemmer_stem_UTF_8_english
+    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> ___packages_nlp_stemmer_stem_UTF_8_finnish
+    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> ___packages_nlp_stemmer_stem_UTF_8_french
+    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> ___packages_nlp_stemmer_stem_UTF_8_german
+    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> ___packages_nlp_stemmer_stem_UTF_8_italian
+    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> ___packages_nlp_stemmer_stem_UTF_8_norwegian
+    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> ___packages_nlp_stemmer_stem_UTF_8_porter
+    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> ___packages_nlp_stemmer_stem_UTF_8_portuguese
+    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> ___packages_nlp_stemmer_stem_UTF_8_romanian
+    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> ___packages_nlp_stemmer_stem_UTF_8_russian
+    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> ___packages_nlp_stemmer_stem_UTF_8_spanish
+    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> ___packages_nlp_stemmer_stem_UTF_8_swedish
+    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> ___packages_nlp_stemmer_stem_UTF_8_turkish
+    ___packages_nlp_stemmer_stem_UTF_8_italian --> default_term
+    ___packages_nlp_stemmer_stem_UTF_8_italian --> os_dtoa
+    ___packages_nlp_stemmer_stem_UTF_8_italian --> ___packages_nlp_snowball_runtime
+    ___packages_nlp_stemmer_stem_UTF_8_italian --> ___packages_nlp_stemmer_stem_UTF_8_danish
+    ___packages_nlp_stemmer_stem_UTF_8_italian --> ___packages_nlp_stemmer_stem_UTF_8_dutch
+    ___packages_nlp_stemmer_stem_UTF_8_italian --> ___packages_nlp_stemmer_stem_UTF_8_english
+    ___packages_nlp_stemmer_stem_UTF_8_italian --> ___packages_nlp_stemmer_stem_UTF_8_finnish
+    ___packages_nlp_stemmer_stem_UTF_8_italian --> ___packages_nlp_stemmer_stem_UTF_8_french
+    ___packages_nlp_stemmer_stem_UTF_8_italian --> ___packages_nlp_stemmer_stem_UTF_8_german
+    ___packages_nlp_stemmer_stem_UTF_8_italian --> ___packages_nlp_stemmer_stem_UTF_8_hungarian
+    ___packages_nlp_stemmer_stem_UTF_8_italian --> ___packages_nlp_stemmer_stem_UTF_8_norwegian
+    ___packages_nlp_stemmer_stem_UTF_8_italian --> ___packages_nlp_stemmer_stem_UTF_8_porter
+    ___packages_nlp_stemmer_stem_UTF_8_italian --> ___packages_nlp_stemmer_stem_UTF_8_portuguese
+    ___packages_nlp_stemmer_stem_UTF_8_italian --> ___packages_nlp_stemmer_stem_UTF_8_romanian
+    ___packages_nlp_stemmer_stem_UTF_8_italian --> ___packages_nlp_stemmer_stem_UTF_8_russian
+    ___packages_nlp_stemmer_stem_UTF_8_italian --> ___packages_nlp_stemmer_stem_UTF_8_spanish
+    ___packages_nlp_stemmer_stem_UTF_8_italian --> ___packages_nlp_stemmer_stem_UTF_8_swedish
+    ___packages_nlp_stemmer_stem_UTF_8_italian --> ___packages_nlp_stemmer_stem_UTF_8_turkish
+    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> default_term
+    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> os_dtoa
+    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> ___packages_nlp_snowball_runtime
+    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> ___packages_nlp_stemmer_stem_UTF_8_danish
+    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> ___packages_nlp_stemmer_stem_UTF_8_dutch
+    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> ___packages_nlp_stemmer_stem_UTF_8_english
+    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> ___packages_nlp_stemmer_stem_UTF_8_finnish
+    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> ___packages_nlp_stemmer_stem_UTF_8_french
+    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> ___packages_nlp_stemmer_stem_UTF_8_german
+    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> ___packages_nlp_stemmer_stem_UTF_8_hungarian
+    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> ___packages_nlp_stemmer_stem_UTF_8_italian
+    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> ___packages_nlp_stemmer_stem_UTF_8_porter
+    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> ___packages_nlp_stemmer_stem_UTF_8_portuguese
+    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> ___packages_nlp_stemmer_stem_UTF_8_romanian
+    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> ___packages_nlp_stemmer_stem_UTF_8_russian
+    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> ___packages_nlp_stemmer_stem_UTF_8_spanish
+    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> ___packages_nlp_stemmer_stem_UTF_8_swedish
+    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> ___packages_nlp_stemmer_stem_UTF_8_turkish
+    ___packages_nlp_stemmer_stem_UTF_8_porter --> default_term
+    ___packages_nlp_stemmer_stem_UTF_8_porter --> os_dtoa
+    ___packages_nlp_stemmer_stem_UTF_8_porter --> ___packages_nlp_snowball_runtime
+    ___packages_nlp_stemmer_stem_UTF_8_porter --> ___packages_nlp_stemmer_stem_UTF_8_danish
+    ___packages_nlp_stemmer_stem_UTF_8_porter --> ___packages_nlp_stemmer_stem_UTF_8_dutch
+    ___packages_nlp_stemmer_stem_UTF_8_porter --> ___packages_nlp_stemmer_stem_UTF_8_english
+    ___packages_nlp_stemmer_stem_UTF_8_porter --> ___packages_nlp_stemmer_stem_UTF_8_finnish
+    ___packages_nlp_stemmer_stem_UTF_8_porter --> ___packages_nlp_stemmer_stem_UTF_8_french
+    ___packages_nlp_stemmer_stem_UTF_8_porter --> ___packages_nlp_stemmer_stem_UTF_8_german
+    ___packages_nlp_stemmer_stem_UTF_8_porter --> ___packages_nlp_stemmer_stem_UTF_8_hungarian
+    ___packages_nlp_stemmer_stem_UTF_8_porter --> ___packages_nlp_stemmer_stem_UTF_8_italian
+    ___packages_nlp_stemmer_stem_UTF_8_porter --> ___packages_nlp_stemmer_stem_UTF_8_norwegian
+    ___packages_nlp_stemmer_stem_UTF_8_porter --> ___packages_nlp_stemmer_stem_UTF_8_portuguese
+    ___packages_nlp_stemmer_stem_UTF_8_porter --> ___packages_nlp_stemmer_stem_UTF_8_romanian
+    ___packages_nlp_stemmer_stem_UTF_8_porter --> ___packages_nlp_stemmer_stem_UTF_8_russian
+    ___packages_nlp_stemmer_stem_UTF_8_porter --> ___packages_nlp_stemmer_stem_UTF_8_spanish
+    ___packages_nlp_stemmer_stem_UTF_8_porter --> ___packages_nlp_stemmer_stem_UTF_8_swedish
+    ___packages_nlp_stemmer_stem_UTF_8_porter --> ___packages_nlp_stemmer_stem_UTF_8_turkish
+    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> default_term
+    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> os_dtoa
+    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> ___packages_nlp_snowball_runtime
+    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> ___packages_nlp_stemmer_stem_UTF_8_danish
+    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> ___packages_nlp_stemmer_stem_UTF_8_dutch
+    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> ___packages_nlp_stemmer_stem_UTF_8_english
+    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> ___packages_nlp_stemmer_stem_UTF_8_finnish
+    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> ___packages_nlp_stemmer_stem_UTF_8_french
+    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> ___packages_nlp_stemmer_stem_UTF_8_german
+    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> ___packages_nlp_stemmer_stem_UTF_8_hungarian
+    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> ___packages_nlp_stemmer_stem_UTF_8_italian
+    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> ___packages_nlp_stemmer_stem_UTF_8_norwegian
+    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> ___packages_nlp_stemmer_stem_UTF_8_porter
+    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> ___packages_nlp_stemmer_stem_UTF_8_romanian
+    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> ___packages_nlp_stemmer_stem_UTF_8_russian
+    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> ___packages_nlp_stemmer_stem_UTF_8_spanish
+    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> ___packages_nlp_stemmer_stem_UTF_8_swedish
+    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> ___packages_nlp_stemmer_stem_UTF_8_turkish
+    ___packages_nlp_stemmer_stem_UTF_8_romanian --> default_term
+    ___packages_nlp_stemmer_stem_UTF_8_romanian --> os_dtoa
+    ___packages_nlp_stemmer_stem_UTF_8_romanian --> ___packages_nlp_snowball_runtime
+    ___packages_nlp_stemmer_stem_UTF_8_romanian --> ___packages_nlp_stemmer_stem_UTF_8_danish
+    ___packages_nlp_stemmer_stem_UTF_8_romanian --> ___packages_nlp_stemmer_stem_UTF_8_dutch
+    ___packages_nlp_stemmer_stem_UTF_8_romanian --> ___packages_nlp_stemmer_stem_UTF_8_english
+    ___packages_nlp_stemmer_stem_UTF_8_romanian --> ___packages_nlp_stemmer_stem_UTF_8_finnish
+    ___packages_nlp_stemmer_stem_UTF_8_romanian --> ___packages_nlp_stemmer_stem_UTF_8_french
+    ___packages_nlp_stemmer_stem_UTF_8_romanian --> ___packages_nlp_stemmer_stem_UTF_8_german
+    ___packages_nlp_stemmer_stem_UTF_8_romanian --> ___packages_nlp_stemmer_stem_UTF_8_hungarian
+    ___packages_nlp_stemmer_stem_UTF_8_romanian --> ___packages_nlp_stemmer_stem_UTF_8_italian
+    ___packages_nlp_stemmer_stem_UTF_8_romanian --> ___packages_nlp_stemmer_stem_UTF_8_norwegian
+    ___packages_nlp_stemmer_stem_UTF_8_romanian --> ___packages_nlp_stemmer_stem_UTF_8_porter
+    ___packages_nlp_stemmer_stem_UTF_8_romanian --> ___packages_nlp_stemmer_stem_UTF_8_portuguese
+    ___packages_nlp_stemmer_stem_UTF_8_romanian --> ___packages_nlp_stemmer_stem_UTF_8_russian
+    ___packages_nlp_stemmer_stem_UTF_8_romanian --> ___packages_nlp_stemmer_stem_UTF_8_spanish
+    ___packages_nlp_stemmer_stem_UTF_8_romanian --> ___packages_nlp_stemmer_stem_UTF_8_swedish
+    ___packages_nlp_stemmer_stem_UTF_8_romanian --> ___packages_nlp_stemmer_stem_UTF_8_turkish
+    ___packages_nlp_stemmer_stem_UTF_8_russian --> default_term
+    ___packages_nlp_stemmer_stem_UTF_8_russian --> os_dtoa
+    ___packages_nlp_stemmer_stem_UTF_8_russian --> ___packages_nlp_snowball_runtime
+    ___packages_nlp_stemmer_stem_UTF_8_russian --> ___packages_nlp_stemmer_stem_UTF_8_danish
+    ___packages_nlp_stemmer_stem_UTF_8_russian --> ___packages_nlp_stemmer_stem_UTF_8_dutch
+    ___packages_nlp_stemmer_stem_UTF_8_russian --> ___packages_nlp_stemmer_stem_UTF_8_english
+    ___packages_nlp_stemmer_stem_UTF_8_russian --> ___packages_nlp_stemmer_stem_UTF_8_finnish
+    ___packages_nlp_stemmer_stem_UTF_8_russian --> ___packages_nlp_stemmer_stem_UTF_8_french
+    ___packages_nlp_stemmer_stem_UTF_8_russian --> ___packages_nlp_stemmer_stem_UTF_8_german
+    ___packages_nlp_stemmer_stem_UTF_8_russian --> ___packages_nlp_stemmer_stem_UTF_8_hungarian
+    ___packages_nlp_stemmer_stem_UTF_8_russian --> ___packages_nlp_stemmer_stem_UTF_8_italian
+    ___packages_nlp_stemmer_stem_UTF_8_russian --> ___packages_nlp_stemmer_stem_UTF_8_norwegian
+    ___packages_nlp_stemmer_stem_UTF_8_russian --> ___packages_nlp_stemmer_stem_UTF_8_porter
+    ___packages_nlp_stemmer_stem_UTF_8_russian --> ___packages_nlp_stemmer_stem_UTF_8_portuguese
+    ___packages_nlp_stemmer_stem_UTF_8_russian --> ___packages_nlp_stemmer_stem_UTF_8_romanian
+    ___packages_nlp_stemmer_stem_UTF_8_russian --> ___packages_nlp_stemmer_stem_UTF_8_spanish
+    ___packages_nlp_stemmer_stem_UTF_8_russian --> ___packages_nlp_stemmer_stem_UTF_8_swedish
+    ___packages_nlp_stemmer_stem_UTF_8_russian --> ___packages_nlp_stemmer_stem_UTF_8_turkish
+    ___packages_nlp_stemmer_stem_UTF_8_spanish --> default_term
+    ___packages_nlp_stemmer_stem_UTF_8_spanish --> os_dtoa
+    ___packages_nlp_stemmer_stem_UTF_8_spanish --> ___packages_nlp_snowball_runtime
+    ___packages_nlp_stemmer_stem_UTF_8_spanish --> ___packages_nlp_stemmer_stem_UTF_8_danish
+    ___packages_nlp_stemmer_stem_UTF_8_spanish --> ___packages_nlp_stemmer_stem_UTF_8_dutch
+    ___packages_nlp_stemmer_stem_UTF_8_spanish --> ___packages_nlp_stemmer_stem_UTF_8_english
+    ___packages_nlp_stemmer_stem_UTF_8_spanish --> ___packages_nlp_stemmer_stem_UTF_8_finnish
+    ___packages_nlp_stemmer_stem_UTF_8_spanish --> ___packages_nlp_stemmer_stem_UTF_8_french
+    ___packages_nlp_stemmer_stem_UTF_8_spanish --> ___packages_nlp_stemmer_stem_UTF_8_german
+    ___packages_nlp_stemmer_stem_UTF_8_spanish --> ___packages_nlp_stemmer_stem_UTF_8_hungarian
+    ___packages_nlp_stemmer_stem_UTF_8_spanish --> ___packages_nlp_stemmer_stem_UTF_8_italian
+    ___packages_nlp_stemmer_stem_UTF_8_spanish --> ___packages_nlp_stemmer_stem_UTF_8_norwegian
+    ___packages_nlp_stemmer_stem_UTF_8_spanish --> ___packages_nlp_stemmer_stem_UTF_8_porter
+    ___packages_nlp_stemmer_stem_UTF_8_spanish --> ___packages_nlp_stemmer_stem_UTF_8_portuguese
+    ___packages_nlp_stemmer_stem_UTF_8_spanish --> ___packages_nlp_stemmer_stem_UTF_8_romanian
+    ___packages_nlp_stemmer_stem_UTF_8_spanish --> ___packages_nlp_stemmer_stem_UTF_8_russian
+    ___packages_nlp_stemmer_stem_UTF_8_spanish --> ___packages_nlp_stemmer_stem_UTF_8_swedish
+    ___packages_nlp_stemmer_stem_UTF_8_spanish --> ___packages_nlp_stemmer_stem_UTF_8_turkish
+    ___packages_nlp_stemmer_stem_UTF_8_swedish --> default_term
+    ___packages_nlp_stemmer_stem_UTF_8_swedish --> os_dtoa
+    ___packages_nlp_stemmer_stem_UTF_8_swedish --> ___packages_nlp_snowball_runtime
+    ___packages_nlp_stemmer_stem_UTF_8_swedish --> ___packages_nlp_stemmer_stem_UTF_8_danish
+    ___packages_nlp_stemmer_stem_UTF_8_swedish --> ___packages_nlp_stemmer_stem_UTF_8_dutch
+    ___packages_nlp_stemmer_stem_UTF_8_swedish --> ___packages_nlp_stemmer_stem_UTF_8_english
+    ___packages_nlp_stemmer_stem_UTF_8_swedish --> ___packages_nlp_stemmer_stem_UTF_8_finnish
+    ___packages_nlp_stemmer_stem_UTF_8_swedish --> ___packages_nlp_stemmer_stem_UTF_8_french
+    ___packages_nlp_stemmer_stem_UTF_8_swedish --> ___packages_nlp_stemmer_stem_UTF_8_german
+    ___packages_nlp_stemmer_stem_UTF_8_swedish --> ___packages_nlp_stemmer_stem_UTF_8_hungarian
+    ___packages_nlp_stemmer_stem_UTF_8_swedish --> ___packages_nlp_stemmer_stem_UTF_8_italian
+    ___packages_nlp_stemmer_stem_UTF_8_swedish --> ___packages_nlp_stemmer_stem_UTF_8_norwegian
+    ___packages_nlp_stemmer_stem_UTF_8_swedish --> ___packages_nlp_stemmer_stem_UTF_8_porter
+    ___packages_nlp_stemmer_stem_UTF_8_swedish --> ___packages_nlp_stemmer_stem_UTF_8_portuguese
+    ___packages_nlp_stemmer_stem_UTF_8_swedish --> ___packages_nlp_stemmer_stem_UTF_8_romanian
+    ___packages_nlp_stemmer_stem_UTF_8_swedish --> ___packages_nlp_stemmer_stem_UTF_8_russian
+    ___packages_nlp_stemmer_stem_UTF_8_swedish --> ___packages_nlp_stemmer_stem_UTF_8_spanish
+    ___packages_nlp_stemmer_stem_UTF_8_swedish --> ___packages_nlp_stemmer_stem_UTF_8_turkish
+    ___packages_nlp_stemmer_stem_UTF_8_turkish --> default_term
+    ___packages_nlp_stemmer_stem_UTF_8_turkish --> os_dtoa
+    ___packages_nlp_stemmer_stem_UTF_8_turkish --> ___packages_nlp_snowball_runtime
+    ___packages_nlp_stemmer_stem_UTF_8_turkish --> ___packages_nlp_stemmer_stem_UTF_8_danish
+    ___packages_nlp_stemmer_stem_UTF_8_turkish --> ___packages_nlp_stemmer_stem_UTF_8_dutch
+    ___packages_nlp_stemmer_stem_UTF_8_turkish --> ___packages_nlp_stemmer_stem_UTF_8_english
+    ___packages_nlp_stemmer_stem_UTF_8_turkish --> ___packages_nlp_stemmer_stem_UTF_8_finnish
+    ___packages_nlp_stemmer_stem_UTF_8_turkish --> ___packages_nlp_stemmer_stem_UTF_8_french
+    ___packages_nlp_stemmer_stem_UTF_8_turkish --> ___packages_nlp_stemmer_stem_UTF_8_german
+    ___packages_nlp_stemmer_stem_UTF_8_turkish --> ___packages_nlp_stemmer_stem_UTF_8_hungarian
+    ___packages_nlp_stemmer_stem_UTF_8_turkish --> ___packages_nlp_stemmer_stem_UTF_8_italian
+    ___packages_nlp_stemmer_stem_UTF_8_turkish --> ___packages_nlp_stemmer_stem_UTF_8_norwegian
+    ___packages_nlp_stemmer_stem_UTF_8_turkish --> ___packages_nlp_stemmer_stem_UTF_8_porter
+    ___packages_nlp_stemmer_stem_UTF_8_turkish --> ___packages_nlp_stemmer_stem_UTF_8_portuguese
+    ___packages_nlp_stemmer_stem_UTF_8_turkish --> ___packages_nlp_stemmer_stem_UTF_8_romanian
+    ___packages_nlp_stemmer_stem_UTF_8_turkish --> ___packages_nlp_stemmer_stem_UTF_8_russian
+    ___packages_nlp_stemmer_stem_UTF_8_turkish --> ___packages_nlp_stemmer_stem_UTF_8_spanish
+    ___packages_nlp_stemmer_stem_UTF_8_turkish --> ___packages_nlp_stemmer_stem_UTF_8_swedish
+    ___packages_nlp_stemmer_modules_utf8 --> default_term
+    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_snowball_runtime
+    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_stemmer_stem_UTF_8_danish
+    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_stemmer_stem_UTF_8_dutch
+    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_stemmer_stem_UTF_8_english
+    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_stemmer_stem_UTF_8_finnish
+    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_stemmer_stem_UTF_8_french
+    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_stemmer_stem_UTF_8_german
+    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_stemmer_stem_UTF_8_hungarian
+    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_stemmer_stem_UTF_8_italian
+    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_stemmer_stem_UTF_8_norwegian
+    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_stemmer_stem_UTF_8_porter
+    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_stemmer_stem_UTF_8_portuguese
+    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_stemmer_stem_UTF_8_romanian
+    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_stemmer_stem_UTF_8_russian
+    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_stemmer_stem_UTF_8_spanish
+    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_stemmer_stem_UTF_8_swedish
+    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_stemmer_stem_UTF_8_turkish
+    ___packages_nlp_libstemmer --> default_term
+    ___packages_nlp_libstemmer --> pl_incl
+    ___packages_nlp_libstemmer --> os_dtoa
+    ___packages_nlp_libstemmer --> ___packages_nlp_snowball_runtime
+    ___packages_nlp_libstemmer --> ___packages_nlp_stemmer_modules_utf8
+    ___packages_nlp_isub --> default_term
+    ___packages_nlp_isub --> minizip_unzip
+    ___packages_sgml_utf8 --> default_term
+    ___packages_sgml_utf8 --> pl_tabling
+    ___packages_sgml_utf8 --> pl_trie
+    ___packages_sgml_utf8 --> pl_dde
+    ___packages_sgml_utf8 --> pl_read
+    ___packages_sgml_util --> default_term
+    ___packages_sgml_util --> pl_incl
+    ___packages_sgml_util --> pl_cont
+    ___packages_sgml_util --> pl_tabling
+    ___packages_sgml_util --> pl_trie
+    ___packages_sgml_util --> pl_dde
+    ___packages_sgml_util --> pl_read
+    ___packages_sgml_util --> ___packages_sgml_sgmldefs
+    ___packages_sgml_util --> ___packages_sgml_utf8
+    ___packages_sgml_model_h --> pl_tabling
+    ___packages_sgml_model_h --> ___packages_sgml_dtd
+    ___packages_sgml_dtd --> default_term
+    ___packages_sgml_dtd --> pl_incl
+    ___packages_sgml_dtd --> pl_tabling
+    ___packages_sgml_dtd --> ___packages_sgml_sgmldefs
+    ___packages_sgml_dtd --> ___packages_sgml_model_h
+    ___packages_sgml_charmap --> ___packages_sgml_sgmldefs
+    ___packages_sgml_charmap --> ___packages_sgml_dtd
+    ___packages_sgml_model --> default_term
+    ___packages_sgml_model --> pl_tabling
+    ___packages_sgml_model --> ___packages_sgml_model_h
+    ___packages_sgml_model --> ___packages_sgml_dtd
+    ___packages_sgml_xmlns_h --> pl_tabling
+    ___packages_sgml_xmlns_h --> ___packages_sgml_dtd
+    ___packages_sgml_parser_h --> pl_incl
+    ___packages_sgml_parser_h --> pl_global
+    ___packages_sgml_parser_h --> ___packages_sgml_sgmldefs
+    ___packages_sgml_parser_h --> ___packages_sgml_util
+    ___packages_sgml_parser_h --> ___packages_sgml_dtd
+    ___packages_sgml_parser_h --> ___packages_sgml_xmlns_h
+    ___packages_ssl_crypt_blowfish --> default_term
+    ___packages_ssl_crypt_blowfish --> pl_incl
+    ___packages_ssl_crypt_blowfish --> ___packages_ltx2htm_tex_types
+    ___packages_ssl_crypt_blowfish --> pl_arith
+    ___packages_semweb_murmur --> pl_hash
+    ___packages_semweb_murmur --> pl_incl
+    ___packages_semweb_hash --> default_term
+    ___packages_semweb_hash --> pl_hash
+    ___packages_semweb_hash --> pl_incl
+    ___packages_semweb_hash --> pl_tabling
+    ___packages_semweb_hash --> ___packages_semweb_murmur
+    ___packages_semweb_turtle_chars --> default_term
+    ___packages_semweb_unicode_map --> pl_incl
+    pl_main --> pl_global
+    pl_main --> pl_fli
+    pl_main --> os_pl_prologflag
+    pl_main --> pl_pro
+    pl_main --> pl_init
+    pl_main_win --> default_term
+    pl_main_win --> pl_global
+    pl_main_win --> pl_fli
+    pl_main_win --> os_pl_prologflag
+    pl_main_win --> pl_pro
+    pl_main_win --> pl_init
+    pl_main_win --> pl_main
+    ___packages_utf8proc_uniname --> term_interface
+    ___packages_utf8proc_uniname --> default_term
+    ___packages_utf8proc_uniname --> pl_cont
+    ___packages_utf8proc_uniname --> pl_arith
+    ___packages_utf8proc_uniname --> os_pl_text
+    ___packages_utf8proc_uniname --> pl_trie
+    ___packages_utf8proc_uniname --> ___packages_utf8proc_uniname_types
+    ___packages_table_table_types --> pl_incl
+    ___packages_pcre_pcre4pl_types --> pl_incl
+    ___packages_bdb_bdb4pl_types --> pl_incl
+    ___packages_jpl_jpl_types --> default_term
+    ___packages_jpl_jpl_types --> pl_incl
+    ___packages_jpl_jpl_types --> pl_tabling
     pl_ext --> term_interface
     pl_ext --> default_term
     pl_ext --> pl_incl
@@ -2854,12 +3350,14 @@ graph LR
     pl_ext --> pl_load
     gd_template --> default_term
     gd_template --> pl_incl
+    gd_template --> ___packages_clib_time_types
     gd_template --> pl_global
     gd_template --> pl_arith
     gd_template --> os_pl_text
     gd_template --> pl_proc
     gd_template --> pl_qlf
     gd_template --> minizip_unzip
+    gd_template --> ___packages_nlp_stemmer_modules_utf8
     boot_image --> term_interface
     boot_image --> default_term
     boot_image --> pl_incl
@@ -2867,6 +3365,7 @@ graph LR
     boot_image --> pl_global
     boot_image --> pl_proc
     boot_image --> pl_srcfile
+    boot_image --> ___packages_nlp_stemmer_modules_utf8
     precompile_workload --> term_interface
     precompile_workload --> default_term
     precompile_workload --> pl_incl

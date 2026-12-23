@@ -998,8 +998,10 @@ end
         for (k, ps) in SPLIT_PORTS
             @test length(split(k, " ")) == 2
             for p in ps
-                @test !occursin(r"[*?\[\]{}]", p) && startswith(p, "src/") &&
-                    endswith(p, ".jl")
+                @test !occursin(r"[*?\[\]{}]", p) && endswith(p, ".jl")
+                # a part lies where its upstream lies: src/ for src/, packages/<p>/ for that package
+                top = match(r"^\S+ (packages/[^/]+/|src/)", k)
+                @test top !== nothing && startswith(p, top[1])
             end
         end
         @test port_path_ok("src/pl-gc.jl", "swipl-devel", "src/pl-gc.c")           # the mirrored path stays right

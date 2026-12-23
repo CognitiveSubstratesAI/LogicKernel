@@ -233,6 +233,18 @@ _ended(info)::Bool =
     timedwait(() -> istaskdone(info.task::Task), 120.0) === :ok &&
     !istaskfailed(info.task::Task)
 
+"""
+Wait until every thread but the main one is gone (a detached thread is still ending when the row that created it answers, and takes
+L_THREAD on its way out: freePrologThread, free_thread_info). A record still in the table: wait for its task. A record already taken
+out: `free_thread_info` did that under L_THREAD and takes the lock no more afterwards, so wait for the release. Both waits are bounded:
+a lock left held answers false.
+"""
+function _all_ended(gd)::Bool
+    left = [i for i in copy(gd.thread.infos) if i !== nothing && i.task !== nothing]
+    return all(_ended, left) &&
+           timedwait(() -> !LK.holdsLock(gd, LK.L_THREAD), 60.0) === :ok
+end
+
 @testset "THR-B1 b1-b4: a joined thread answers true, false, exception(x), exited(foo) (pl-thread.c:2147-2174, 2698-2765)" begin
     gd, ld = _gd_ld()
     for n in ("b1", "b2", "b3", "b4")
@@ -248,6 +260,7 @@ end
     gd, ld = _gd_ld()
     @test _holds(gd, ld, "b5")
     @test _holds(gd, ld, "b6")
+    @test _all_ended(gd)                                   # b6's detached thread got its `go` and is ending
     @test !LK.holdsLock(gd, LK.L_THREAD)
     # the same two refusals called straight: the message is the C string, the context names thread_join/2
     ok, t0 = _call(ld, _JOIN, _rs("main"), _ref_var(ld))
@@ -303,6 +316,7 @@ end
     # the signal of b15 was served at the poll inside the row: nothing is pending afterwards, its effect is there
     @test LK.PL_handle_signals(ld) == 0
     @test _holds(gd, ld, "b15_later")
+    @test _all_ended(gd)                                   # b10's detached thread may still be ending
     @test !LK.holdsLock(gd, LK.L_THREAD)
 end
 
