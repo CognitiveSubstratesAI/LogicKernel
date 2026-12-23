@@ -1,3 +1,4 @@
+# ORIGINAL: white-box rows of the stream mutex (pl-stream.c, at 18168e629eab); no goal calls these C functions
 # The mutex of a stream (pl-stream.c at swipl-devel 18168e62: SLOCK/SUNLOCK/STRYLOCK 146-153, S__lock..Sunlock 322-390,
 # Sshare 398-418, unallocStream 2224, S__close 2258-2330, Snew 3552-3560). No swipl differential: C functions no goal calls; the
 # expected values are read off the C. Not covered: the Prolog stream predicates, whose `getStream` takes no lock here.

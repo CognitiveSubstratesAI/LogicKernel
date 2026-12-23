@@ -1158,6 +1158,28 @@ function exists_file_or_dir(w::NamedTuple, path::Vector{UInt16}, flags::Int)::In
     return 0
 end
 
+# ORIGINAL: the labels `out:` and `simple:` of uxnt.c `_xos_access`, which its error paths jump to.
+"Close the two token handles that are open and answer `retval` (`out:` of uxnt.c `_xos_access`)."
+function _xos_access_out(
+    w::NamedTuple, token::Ref{Ptr{Cvoid}}, imp_token::Ref{Ptr{Cvoid}}, retval::Int
+)::Int
+    imp_token[] != C_NULL && w.close_handle(imp_token[])
+    token[] != C_NULL && w.close_handle(token[])
+    return retval
+end
+
+"The answer of `_waccess`, then `out:` (`simple:` of uxnt.c `_xos_access`)."
+function _xos_access_simple(
+    st::XosState,
+    w::NamedTuple,
+    buf::Vector{UInt16},
+    mode::Int,
+    token::Ref{Ptr{Cvoid}},
+    imp_token::Ref{Ptr{Cvoid}}
+)::Int
+    return _xos_access_out(w, token, imp_token, _xos_crt(st, w.waccess(buf, mode)))
+end
+
 # PORT: uxnt.c _xos_access
 # DIVERGES: the seams are `w.waccess(buf, mode)` and `w.wopen(buf, flags, 0)` answering `(rc, errno)`, `w.close_fd(fd)`,
 # `w.get_file_attributes`, `w.get_file_security(buf, size)` (`(ok, size needed)`), `w.get_last_error()`, `w.open_thread_token()`
@@ -1178,7 +1200,7 @@ function _xos_access(st::XosState, w::NamedTuple, path::Vector{UInt8}, mode::Int
             return _xos_crt(st, w.waccess(buf, mode))
         end
 
-        rmode = mode                                        # the C changes `mode`; the closures below keep the original
+        rmode = mode                                        # the C changes `mode`; the code below keeps the original
         if (rmode & XOS_X_OK) != 0
             rmode |= XOS_R_OK
         end
@@ -1199,48 +1221,41 @@ function _xos_access(st::XosState, w::NamedTuple, path::Vector{UInt8}, mode::Int
         return -1
     end
 
-    # `token` and `imp_token` are reassigned below and read by the two closures: boxes of their own (`Ref`), not captured bindings.
+    # `token` and `imp_token` are reassigned below and read at both labels: boxes of their own (`Ref`).
     token = Ref{Ptr{Cvoid}}(C_NULL)                      # HANDLE token = 0, imp_token = 0;
     imp_token = Ref{Ptr{Cvoid}}(C_NULL)
-    function finish(retval::Int)::Int                    # out:
-        imp_token[] != C_NULL && w.close_handle(imp_token[])
-        token[] != C_NULL && w.close_handle(token[])
-        return retval
-    end
-    function simple()::Int                               # simple:
-        return finish(_xos_crt(st, w.waccess(buf, mode)))
-    end
 
     ok, sd_size = w.get_file_security(buf, 512)
     if !ok
         err = w.get_last_error()
         if err == XOS_ERROR_INVALID_FUNCTION
-            return simple()
+            return _xos_access_simple(st, w, buf, mode, token, imp_token)
         elseif err != XOS_ERROR_INSUFFICIENT_BUFFER
             st.errno = XOS_ENOENT
             return -1
         end
 
         ok, _ = w.get_file_security(buf, sd_size)
-        ok || return simple()
+        ok || return _xos_access_simple(st, w, buf, mode, token, imp_token)
     end
 
     if (mode & XOS_W_OK) != 0
         if _xos_crt(st, w.waccess(buf, XOS_W_OK)) < 0       # read-only bit set
-            return finish(-1)
+            return _xos_access_out(w, token, imp_token, -1)
         end
     end
 
     token[] = w.open_thread_token()
     if token[] == C_NULL
-        w.get_last_error() != XOS_ERROR_NO_TOKEN && return simple()
+        w.get_last_error() != XOS_ERROR_NO_TOKEN &&
+            return _xos_access_simple(st, w, buf, mode, token, imp_token)
 
         token[] = w.open_process_token()
-        token[] == C_NULL && return simple()
+        token[] == C_NULL && return _xos_access_simple(st, w, buf, mode, token, imp_token)
     end
 
     imp_token[] = w.duplicate_token(token[])
-    imp_token[] == C_NULL && return simple()
+    imp_token[] == C_NULL && return _xos_access_simple(st, w, buf, mode, token, imp_token)
 
     desired_access = UInt32(0)
     (mode & XOS_R_OK) != 0 && (desired_access |= XOS_GENERIC_READ)
@@ -1250,9 +1265,10 @@ function _xos_access(st::XosState, w::NamedTuple, path::Vector{UInt8}, mode::Int
     desired_access = w.map_generic_mask(desired_access)
 
     access_status = w.access_check(imp_token[], desired_access)
-    access_status === nothing && return simple()
+    access_status === nothing &&
+        return _xos_access_simple(st, w, buf, mode, token, imp_token)
 
-    return finish(access_status ? 0 : -1)
+    return _xos_access_out(w, token, imp_token, access_status ? 0 : -1)
 end
 
 # PORT: uxnt.c _xos_access_dir

@@ -1005,13 +1005,15 @@ function pl_memory_file_substring_5_va(
     size = get_size_mf(ld, mf, mf.encoding)
     size === nothing && return false
 
-    text(from, n) = mf_to_text(ld, handle, mf, from, n, string, 0, Int(PL_STRING))
     if b != MEMFILE_NOSIZE && l != MEMFILE_NOSIZE
-        return text(b, l) && PL_unify_int64(ld, after, size - (b + l))
+        return mf_to_text(ld, handle, mf, b, l, string, 0, Int(PL_STRING)) &&
+               PL_unify_int64(ld, after, size - (b + l))
     elseif b != MEMFILE_NOSIZE && a != MEMFILE_NOSIZE
-        return text(b, size - (b + a)) && PL_unify_int64(ld, len, size - (b + a))
+        return mf_to_text(ld, handle, mf, b, size - (b + a), string, 0, Int(PL_STRING)) &&
+               PL_unify_int64(ld, len, size - (b + a))
     elseif l != MEMFILE_NOSIZE && a != MEMFILE_NOSIZE
-        return text(size - (l + a), l) && PL_unify_int64(ld, before, size - (l + a))
+        return mf_to_text(ld, handle, mf, size - (l + a), l, string, 0, Int(PL_STRING)) &&
+               PL_unify_int64(ld, before, size - (l + a))
     end
     return PL_instantiation_error(ld, b != MEMFILE_NOSIZE ? before : len)
 end

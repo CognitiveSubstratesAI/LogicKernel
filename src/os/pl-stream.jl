@@ -3,6 +3,7 @@
 # UPSTREAM: swipl-devel src/os/pl-file.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/os/pl-utf8.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/os/pl-locale.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-mutex.h @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

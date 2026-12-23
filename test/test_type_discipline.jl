@@ -292,7 +292,7 @@ const _TD_UNCHECKED_ALLOWED = Dict(
     ),
     "pl-alloc.jl ccall" => (
         4,
-        "pl-alloc.c's temporary memory: the page size (jl_getpagesize, for upstream's sysconf(_SC_PAGESIZE)), mmap in " *
+        "pl-alloc.c's temporary memory: the page size (sysconf(_SC_PAGESIZE), as upstream), mmap in " *
         "tmp_malloc (NULL address, a size rounded to pages; MAP_FAILED tested before any write) and munmap in " *
         "tmp_realloc (the whole pages past the new size) and tmp_free (the start and the size the header holds)"
     ),

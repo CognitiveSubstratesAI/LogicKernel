@@ -9505,6 +9505,209 @@ const _MANIFEST_S16_FREE = (
     (LK.gettid, Tuple{}, false)
 )
 
+# S13MROW: rows for the methods the S13JET5 run reported as having none. The callables below
+# are concrete stand-ins for the callback arguments of the methods that take one.
+_manifest_s13mrow_code()::Nothing = nothing
+_manifest_s13mrow_make(atrie)::Bool = true
+_manifest_s13mrow_iri(path::String, mname::Symbol)::Nothing = nothing
+
+function _manifest_s13mrow(::Type{T}) where {T}
+    GD, LD = LK.PL_global_data{T}, LK.PL_local_data{T}
+    return (
+        (LK._clauses_dirty, Tuple{GD}, false),
+        (
+            LK.COMPLETE_WORKLIST,
+            Tuple{typeof(_manifest_s13mrow_code), LD, LK.trie{T}},
+            false
+        ),
+        (LK._dgarbage_collect1, Tuple{LD}, false),
+        (LK._fli_get_uint64_ex, Tuple{LD, Int}, false),
+        (LK._locale_word_serial, Tuple{LD, LK.word}, false),
+        (LK._memfile_of_bytes, Tuple{GD, Vector{UInt8}}, false),
+        (LK.PL_action, Tuple{GD, LD, Int, Int}, false),
+        (LK.pl_gethostname1_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),
+        (LK.pl_getpriority3_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),
+        (LK.PL_get_trace_context, Tuple{LD, Int}, false),
+        (LK.pl_host_address3_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),
+        (
+            Core.kwcall,
+            Tuple{
+                NamedTuple{(:os_signals,), Tuple{Bool}},
+                typeof(LK.PL_initialise!),
+                GD,
+                LD,
+                Vector{String}
+            },
+            false
+        ),
+        (LK.pl_insert_memory_file_3_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),
+        (
+            LK.pl_memory_file_line_position_4_va,
+            Tuple{LD, Int, Int, LK.foreign_context{T}},
+            false
+        ),
+        (
+            LK.pl_memory_file_substring_5_va,
+            Tuple{LD, Int, Int, LK.foreign_context{T}},
+            false
+        ),
+        (LK.pl_memory_file_to_atom_2_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),
+        (LK.pl_memory_file_to_atom_3_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),
+        (
+            LK.pl_memory_file_to_codes_2_va,
+            Tuple{LD, Int, Int, LK.foreign_context{T}},
+            false
+        ),
+        (
+            LK.pl_memory_file_to_codes_3_va,
+            Tuple{LD, Int, Int, LK.foreign_context{T}},
+            false
+        ),
+        (
+            LK.pl_memory_file_to_string_2_va,
+            Tuple{LD, Int, Int, LK.foreign_context{T}},
+            false
+        ),
+        (
+            LK.pl_memory_file_to_string_3_va,
+            Tuple{LD, Int, Int, LK.foreign_context{T}},
+            false
+        ),
+        (LK.pl_new_memory_file_1_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),
+        (LK.pl_open_memory_file_3_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),
+        (LK.pl_open_memory_file_4_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),
+        (
+            LK.PL_register_foreign_in_module,
+            Tuple{GD, LD, String, String, Int, Int, UInt8},
+            false
+        ),
+        (LK.PL_register_foreign, Tuple{GD, LD, String, Int, Int, UInt8}, false),
+        (LK.pl_setpriority3_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),
+        (LK.PL_set_trace_action, Tuple{LD, Int}, false),
+        (LK.pl_size_memory_file_2_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),
+        (LK.pl_size_memory_file_3_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),
+        (LK.PL_unify_term, Tuple{GD, LD, Int, Int, Int}, false),
+        (
+            LK.pl_utf8_position_memory_file_3_va,
+            Tuple{LD, Int, Int, LK.foreign_context{T}},
+            false
+        ),
+        (
+            Core.kwcall,
+            Tuple{
+                NamedTuple{(:addr2line,), Tuple{typeof(LK._cstack_no_addr2line)}},
+                typeof(LK.print_trace),
+                LD,
+                LK.btrace,
+                Int
+            },
+            false
+        ),
+        (LK.put_socket_domain, Tuple{LD, Int, Cint}, false),
+        (LK.put_socket_type, Tuple{LD, Int, Cint}, false),
+        (LK.replacedBreak, Tuple{GD, Vector{LK.code}, Int}, false),
+        (LK.replacedBreakUnlocked, Tuple{GD, Vector{LK.code}, Int}, false),
+        (LK.reserve_indirect, Tuple{LK.indirect_table{T}, T}, false),
+        (LK.ResetTty, Tuple{LD, LK.IOSTREAM, LK.IOSTREAM}, false),
+        (LK.ResetTty, Tuple{LD, LK.IOSTREAM, LK.IOSTREAM, LK.IOSTREAM}, false),
+        (LK.reset_variant_node, Tuple{LD, LK.trie{T}, Int}, false),
+        (LK.reset_variant_tables, Tuple{LD}, false),
+        (LK.resortDictsInClause, Tuple{LD, LK.Clause{T}}, false),
+        (LK.resortDictsInCodes, Tuple{LD, LK.Code{T}, LK.Code{T}}, false),
+        (
+            LK.setSupervisor!,
+            Tuple{LK.Definition{T}, Vector{LK.code}, Vector{LK.ClauseRef{T}}},
+            false
+        ),
+        (LK.setTimeEventAbs, Tuple{LK.clib_event{T}, Float64}, false),
+        (LK.setTimeEvent, Tuple{LK.clib_event{T}, Float64}, false),
+        (LK.stepPC, Tuple{GD, LK.Code{T}}, false),
+        (LK.stepPC_unlocked, Tuple{GD, LK.Code{T}}, false),
+        (LK.udp_receive4_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),
+        (LK.udp_send4_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),
+        (LK.udp_socket1_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),
+        (LK.unify_address, Tuple{LD, Int, Vector{UInt8}}, false),
+        (LK.unify_text, Tuple{LD, Int, Int, LK.PL_chars_t, Int}, false),
+        (LK.unix_domain_socket1_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),
+        (LK.unquoted_atom, Tuple{T, Int}, false),
+        (LK.vwarning, Tuple{GD, LD, String}, false),
+        (LK.with_new_idg, Tuple{typeof(_manifest_s13mrow_make), LD, LK.trie{T}}, false),
+        (LK.writeBlob, Tuple{UInt64, LK.write_options{T}}, false),
+        (LK.write_wchars, Tuple{Vector{Char}, Int, Int, Int, LK.write_options{T}}, false)
+    )
+end
+
+const _MANIFEST_S13MROW_FREE = (
+    (LK.ACQUIRE_DTOA_LOCK, Tuple{Int}, true),
+    (LK._bag_atom_gc_refused, Tuple{String}, false),
+    (LK.Balloc, Tuple{Int}, false),
+    (LK.Bcopy, Tuple{LK.Bigint, LK.Bigint}, true),
+    (LK.Bfree, Tuple{LK.Bigint}, true),
+    (LK._c_bytes, Tuple{Ptr{UInt8}}, false),
+    (LK._c_close, Tuple{Int}, false),
+    (LK._c_dup2, Tuple{Int, Int}, false),
+    (LK._c_fcntl, Tuple{Int, Cint, Int}, false),
+    (LK._c_getsid, Tuple{Int}, false),
+    (LK._c_ioctl, Tuple{Int, Culong, Int}, false),
+    (LK._c_isatty, Tuple{Int}, false),
+    (LK._c_open, Tuple{String, Cint}, false),
+    (LK._c_random, Tuple{}, true),
+    (LK._c_setsid, Tuple{}, true),
+    (
+        LK._c_sigaction,
+        Tuple{Int, Base.RefValue{LK.SigAction}, Base.RefValue{LK.SigAction}},
+        false
+    ),
+    (LK._c_sigaddset, Tuple{Base.RefValue{LK.SigSet}, Int}, false),
+    (LK._c_sigdelset, Tuple{Base.RefValue{LK.SigSet}, Int}, false),
+    (LK._c_sigemptyset, Tuple{Base.RefValue{LK.SigSet}}, true),
+    (LK._c_sigfillset, Tuple{Base.RefValue{LK.SigSet}}, true),
+    (LK._c_sigismember, Tuple{Base.RefValue{LK.SigSet}, Int}, false),
+    (
+        LK._c_sigprocmask,
+        Tuple{Cint, Base.RefValue{LK.SigSet}, Base.RefValue{LK.SigSet}},
+        false
+    ),
+    (LK._cstack_a2l_eof, Tuple{IOBuffer}, false),
+    (LK._c_tcgetattr, Tuple{Int, Base.RefValue{LK.Termios}}, false),
+    (LK._c_tcgetsid, Tuple{Int}, false),
+    (LK._c_tcsetattr, Tuple{Int, Base.RefValue{LK.Termios}}, false),
+    (LK._c_ttyname_r, Tuple{Int, Vector{UInt8}}, false),
+    (LK._dtoa_double, Tuple{UInt32, UInt32}, true),
+    (LK._fli_chars_text, Tuple{Int, Int, Vector{UInt8}}, false),
+    (LK._fmt_c_printf_float, Tuple{Float64, Int, Int, Bool}, false),
+    (LK._fn_string, Tuple{String}, false),
+    (LK.FREE_DTOA_LOCK, Tuple{Int}, true),
+    (LK._mf_skip_utf8_out, Tuple{LK.clib_memfile, Int, Int}, true),
+    (LK._new_clib_memfile, Tuple{}, false),
+    (LK._os_handle_close!, Tuple{LK.os_signals_t, Int}, false),
+    (LK._os_mask_sync!, Tuple{LK.os_signals_t}, false),
+    (LK._os_sigmask, Tuple{Int, Int}, false),
+    (LK._os_signal_cb, Tuple{Ptr{Cvoid}, Cint}, false),
+    (LK._os_signal_size, Tuple{}, false),
+    (LK._os_signal_sync!, Tuple{LK.sig_handler, Int}, false),
+    (Core.kwcall, Tuple{NamedTuple{(), Tuple{}}, Type{LK.PlldState{IO}}}, false),
+    (LK.pool_alloc, Tuple{LK.bs_pool, Int, Int}, true),
+    (LK.pool_create, Tuple{LK.bs_pool}, false),
+    (LK.pow5mult, Tuple{LK.Bigint, Int}, false),
+    (LK.PutOpenToken, Tuple{Int, LK.IOSTREAM, Int, Int}, false),
+    (LK.PutToken, Tuple{String, LK.IOSTREAM, Int, Int}, false),
+    (LK.quorem, Tuple{LK.Bigint, LK.Bigint}, false),
+    (LK.rshift, Tuple{LK.Bigint, Int}, false),
+    (LK.rv_alloc, Tuple{Int}, false),
+    (LK.set_sighandler, Tuple{LK.os_signals_t, Int, Int}, false),
+    (
+        LK.Sfilter_control,
+        Tuple{LK.hash_context{LK.md5_state_t}, Int, Base.RefValue{Int}},
+        false
+    ),
+    (LK.sizeof_sockaddr_domain, Tuple{Cint}, true),
+    (LK.sizeof_supervisor, Tuple{LK.PL_code_data, Vector{LK.code}}, false),
+    (LK.Sopen_iri_or_file, Tuple{String, String, typeof(_manifest_s13mrow_iri)}, false),
+    (LK.var_name_ptr, Tuple{Int}, false),
+    (LK.write_memfile, Tuple{LK.clib_memfile, Vector{UInt8}, Int, Int}, false)
+)
+
 # Rows of the per-type tables above whose argument types name no term type: listed once here, a per-type table would repeat them.
 const _MANIFEST_ONCE_FREE = (
     (LK.acquire_undo_blob, Tuple{Nothing, UInt64}, false),
@@ -11500,7 +11703,11 @@ const _DISPATCH_MANIFEST_TUPLE = (
     _manifest_s16(_M1)...,
     _manifest_s16(_M2)...,
     _manifest_s16(_M3)...,
-    _MANIFEST_S16_FREE...
+    _MANIFEST_S16_FREE...,
+    _manifest_s13mrow(_M1)...,
+    _manifest_s13mrow(_M2)...,
+    _manifest_s13mrow(_M3)...,
+    _MANIFEST_S13MROW_FREE...
 )
 
 """
@@ -12060,6 +12267,12 @@ const DISPATCH_EXEMPT = (
         (LK.exists_file_or_dir, Tuple{NamedTuple, Vector{UInt16}, Int}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
     ),
     (
+        (LK._xos_access_out, Tuple{NamedTuple, Ref{Ptr{Cvoid}}, Ref{Ptr{Cvoid}}, Int}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
+        (LK._xos_access_simple, Tuple{LK.XosState, NamedTuple, Vector{UInt16}, Int, Ref{Ptr{Cvoid}}, Ref{Ptr{Cvoid}}}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
+    ),
+    (
         (LK._xos_access, Tuple{LK.XosState, NamedTuple, Vector{UInt8}, Int}) => "PLAT5: the Win32 or CRT call is an injected callable (a field of the NamedTuple, or a Function argument) whose type is the caller's; the logic is tested in test_plat5.jl"
     ),
     (
@@ -12139,5 +12352,30 @@ const DISPATCH_EXEMPT = (
             LK.console_ctrl_handler(NamedTuple(), LK.console_ctrl_state()),
             Tuple{Int}
         ) => "PLAT20: the call method of the callable struct console_ctrl_handler (src/pl-main-win.jl); a manifest entry cannot name an instance, and the seam's callable type is the caller's"
+    ),
+    (
+        (
+            Core.kwcall,
+            Tuple{
+                NamedTuple{(:msys2,), Tuple{Bool}},
+                typeof(LK.setOSPrologFlags_nt),
+                Function,
+                Function
+            }
+        ) => "PLAT2/PLAT4: the Win32 call is an injected callable whose type is the caller's; the logic is tested in test_plat2.jl"
+    ),
+    (
+        (
+            Core.kwcall,
+            Tuple{
+                NamedTuple{(:epilog,), Tuple{Bool}},
+                typeof(LK.wmain),
+                NamedTuple,
+                LK.console_ctrl_state,
+                LK.PL_global_data{_M2},
+                LK.PL_local_data{_M2},
+                Vector{Vector{UInt16}}
+            }
+        ) => "PLAT20: the Win32 calls are injected callables whose types are the caller's; the logic is tested in test_plat20.jl"
     )
 )

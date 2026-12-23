@@ -962,10 +962,9 @@ const MMAP_THRESHOLD = 32768
 const SA_OFFSET = 16
 
 # PORT: pl-alloc.c pgsize
-# DIVERGES: `jl_getpagesize` is the runtime's `sysconf(_SC_PAGESIZE)`; there is no `static` cache (`Sys.PAGESIZE` is an untyped global: reading
-# it allocates).
+# DIVERGES: there is no `static` cache: every call asks `sysconf` (`Sys.PAGESIZE` is an untyped global: reading it allocates).
 "The size of a page of memory in bytes (pl-alloc.c `pgsize`)."
-pgsize()::Int = Int(ccall(:jl_getpagesize, Clong, ()))
+pgsize()::Int = Int(ccall(:sysconf, Clong, (Cint,), Cint(Sys.isapple() ? 29 : 30)))   # _SC_PAGESIZE
 
 # PORT: pl-alloc.c roundpgsize
 # DIVERGES: sizes are `Int` (upstream `size_t`): a size past 2^63 - pgsize is not supported.
