@@ -72,6 +72,12 @@ _julia_pin_apply() {
     return 0
 }
 
+# _analysis_env_dir VERSION — the analysis tools' own environment for that Julia (tools/ci_analysis_tools.sh installs
+# it, tools/warm.sh puts it on the daemon's load path). LOGICKERNEL_ANALYSIS_ENV=<dir> replaces it (tests).
+_analysis_env_dir() {
+    printf '%s' "${LOGICKERNEL_ANALYSIS_ENV:-$HOME/.julia/environments/lk-analysis-$1}"
+}
+
 # _julia_pid_version PID — the version of the juliaup install a running process was started from
 # (/proc/PID/exe), for a daemon that predates the version record; empty when unknown
 _julia_pid_version() {

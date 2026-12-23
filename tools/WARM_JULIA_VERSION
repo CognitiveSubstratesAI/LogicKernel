@@ -1,1 +1,1 @@
-1.13.4   # the Julia every local LogicKernel path runs (tools/lib_julia.sh); moved from 1.13.3 on 2026-11-30 (Shivaji's planned move), as CI's '1.13' resolves to 1.13.4
+1.13.5   # the Julia every local LogicKernel path runs (tools/lib_julia.sh); moved from 1.13.4 on 22 Dec 2026 (audit D-1617), as CI's '1.13' resolves to 1.13.5

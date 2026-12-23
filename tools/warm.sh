@@ -366,6 +366,17 @@ _start() {
     for _uv in $(compgen -e | grep '^LOGICKERNEL_UPSTREAM_' || :); do
         copy_env+=(-E "$_uv=${!_uv}")
     done
+    # THE ANALYSIS TOOLS' OWN ENVIRONMENT (tools/ci_analysis_tools.sh), when it is installed: ahead of the shared one on
+    # the daemon's load path, so JET/Aqua/AllocCheck load at CI's revisions. Fixed for the daemon's life, so it is
+    # RECORDED here and `static` reports what this daemon was started with.
+    local analysis_env
+    analysis_env="$(_analysis_env_dir "$(_julia_version_of)")"
+    if [ -f "$analysis_env/Project.toml" ] && [ -f "$analysis_env/Manifest.toml" ]; then
+        copy_env+=(-E "JULIA_LOAD_PATH=@:$analysis_env:@v#.#:@stdlib")
+    else
+        analysis_env=""
+    fi
+    printf '%s\n' "$analysis_env" > "$DIR/analysis_env"
     # shellcheck disable=SC2086                          # $slice: empty without user systemd
     systemd-run --user --unit="$UNIT" --collect --quiet $slice -p MemoryMax="${LOGICKERNEL_TEST_MEM_MAX:-8G}" \
         -p MemorySwapMax=0 --working-directory="$ROOT" -E "PATH=$PATH" "${copy_env[@]}" \
@@ -1566,6 +1577,8 @@ case "$cmd" in
     static)
         # the static-analysis gate (JET, Aqua, AllocCheck) on the reference type, WARM — what the notes
         # called `warm.sh file test/test_static_analysis.jl reference` (like `file`: the daemon must run)
+        _st_env="$(cat "$DIR/analysis_env" 2> /dev/null)"
+        echo "static: analysis tools from ${_st_env:-the default environment (this daemon was started without an lk-analysis environment)}"
         _file test/test_static_analysis.jl reference
         ;;
     check)

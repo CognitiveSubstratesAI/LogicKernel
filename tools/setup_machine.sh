@@ -12,8 +12,8 @@
 #   1. system packages (apt): a C/C++ toolchain, cmake, ninja, GMP and zlib headers, git, curl, python3 — the
 #      oracle's build and the tooling's scripts. Needs root or sudo; on a machine without apt, install the same by hand.
 #   2. Julia 1.13 through juliaup (the channel CI's setup-julia uses): https://install.julialang.org.
-#   3. the global Julia environment, as CI installs it: JET, LoweredCodeUtils and Aqua from master (they release
-#      together), AllocCheck, JuliaFormatter 2.14.0 (the version CI pins), Revise (the warm daemon loads it).
+#   3. the global Julia environment, as CI installs it: the analysis tools at the revisions of CI.yml
+#      (tools/ci_analysis_tools.sh --print reads them), JuliaFormatter 2.14.0 (the version CI pins), Revise (the warm daemon).
 #   4. the project: `Pkg.instantiate()` in the checkout.
 #   5. the oracle: swipl at the pin (tools/SWIPL_VERSION), built by tools/build_oracle.sh into $LK_ORACLE_PREFIX
 #      (default ~/swipl-oracle) and checked to BE that build; put $LK_ORACLE_PREFIX/bin on PATH (printed at the end).
@@ -79,7 +79,7 @@ no_systemd() { ! command -v systemctl > /dev/null 2>&1 || ! [ -d /run/systemd/sy
 STEPS=(
     "system packages|have_apt_pkgs|apt-get install ${APT_BASE[*]} (+ ${APT_BUILD[*]} while the oracle is to be built)"
     "Julia 1.13 (juliaup)|have_julia|curl -fsSL https://install.julialang.org | sh -s -- --yes --default-channel 1.13"
-    "global Julia tools|have_global_tools|Pkg.add JET, LoweredCodeUtils, Aqua (master), AllocCheck, JuliaFormatter 2.14.0, Revise"
+    "global Julia tools|have_global_tools|the analysis tools (CI.yml's revisions), Pkg.add JuliaFormatter 2.14.0, Revise"
     "the project|have_project|julia --project=. -e 'using Pkg; Pkg.instantiate()'"
 )
 [ "$want_oracle" = 1 ] && STEPS+=("the oracle (swipl at the pin)|have_oracle|tools/build_oracle.sh $ORACLE")
@@ -92,11 +92,7 @@ run_step() {   # run_step NAME
         "Julia 1.13 (juliaup)")
             curl -fsSL https://install.julialang.org | sh -s -- --yes --default-channel 1.13 ;;
         "global Julia tools")
-            julia -e 'using Pkg; Pkg.add([
-                PackageSpec(url="https://github.com/JuliaDebug/LoweredCodeUtils.jl", rev="master"),
-                PackageSpec(url="https://github.com/aviatesk/JET.jl", rev="master"),
-                PackageSpec(url="https://github.com/JuliaTesting/Aqua.jl", rev="master"),
-                PackageSpec(name="AllocCheck"),
+            prog="$("$ROOT/tools/ci_analysis_tools.sh" --print)" && julia -e "$prog" && julia -e 'using Pkg; Pkg.add([
                 PackageSpec(name="JuliaFormatter", version="2.14.0"),
                 PackageSpec(name="Revise")])' ;;
         "the project")
