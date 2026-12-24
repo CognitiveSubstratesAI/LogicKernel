@@ -12,7 +12,9 @@ const _TT = lk_term_type(Union{Int64, Float64, String, BigInt})
 
 "The reference count of the atom of the word `w`."
 _tk_refs(gd, w) =
-    Int(LK.ATOM_REF_COUNT((@atomic LK.fetchAtomArray(gd.atoms, LK.indexAtom(w)).references)))
+    Int(
+        LK.ATOM_REF_COUNT((@atomic LK.fetchAtomArray(gd.atoms, LK.indexAtom(w)).references))
+    )
 
 function _tk_new(::Type{T}) where {T}
     gd = LK.PL_global_data{T}()

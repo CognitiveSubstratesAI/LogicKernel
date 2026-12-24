@@ -1077,7 +1077,9 @@ end
 function PL_qlf_put_atom(ld::PL_local_data{T}, a::T, s::IOSTREAM)::Bool where {T}
     state = ld.qlf_write_state
     if state === nothing || s !== state.wicFd
-        fatalError_noreturn(ld, "PL_qlf_put_atom() can only be used from a blob save function")
+        fatalError_noreturn(
+            ld, "PL_qlf_put_atom() can only be used from a blob save function"
+        )
     end
     putAtom(ld, state, _atom_word!(ld, a))
     return true

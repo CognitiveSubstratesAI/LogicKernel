@@ -6,7 +6,7 @@
 #
 # S13RDF20: of rdf_db.c the search, the update and retract predicates, and the monitors.
 
-                 #=******************************
+#=******************************
                  *             MONITOR          *
                  ******************************=#
 
@@ -29,11 +29,11 @@ function do_broadcast(
 
                 av = PL_new_term_refs(ld, 2)
                 if av != 0 &&
-                        PL_put_atom(ld, av + 0, mk_sym(T, :error)) &&
-                        PL_put_term(ld, av + 1, ex)
+                    PL_put_atom(ld, av + 0, mk_sym(T, :error)) &&
+                    PL_put_term(ld, av + 1, ex)
                     PL_call_predicate(
                         gd, ld, nothing, PL_Q_NORMAL,
-                        PL_predicate(ld, "print_message", 2, "user"), av,
+                        PL_predicate(ld, "print_message", 2, "user"), av
                     )
                 end
                 return false
@@ -61,7 +61,7 @@ function rdf_broadcast(
     db::rdf_db,
     id::broadcast_id,
     a1::Union{Nothing, triple, literal, graph, term_t},
-    a2::Union{Nothing, triple, term_t},
+    a2::Union{Nothing, triple, term_t}
 )::Bool where {T}
     rc = true
 
@@ -76,11 +76,11 @@ function rdf_broadcast(
             t = a1::triple
             tmp = PL_new_term_refs(ld, 4)
             if tmp == 0 ||
-                    !PL_put_atom_api(ld, tmp + 0, ID_ATOM(t.subject_id)) ||
-                    !PL_put_atom_api(ld, tmp + 1, (t.predicate_r::predicate).name) ||
-                    !unify_object(ld, tmp + 2, t) ||
-                    !unify_graph(ld, tmp + 3, t) ||
-                    !PL_cons_functor_v(ld, term, funct, tmp)
+                !PL_put_atom_api(ld, tmp + 0, ID_ATOM(t.subject_id)) ||
+                !PL_put_atom_api(ld, tmp + 1, (t.predicate_r::predicate).name) ||
+                !unify_object(ld, tmp + 2, t) ||
+                !unify_graph(ld, tmp + 3, t) ||
+                !PL_cons_functor_v(ld, term, funct, tmp)
                 return false
             end
         elseif id == EV_UPDATE
@@ -89,10 +89,10 @@ function rdf_broadcast(
             tmp = PL_new_term_refs(ld, 5)
             a = tmp == 0 ? term_t(0) : PL_new_term_ref(ld)
             if tmp == 0 || a == 0 ||
-                    !PL_put_atom_api(ld, tmp + 0, ID_ATOM(t.subject_id)) ||
-                    !PL_put_atom_api(ld, tmp + 1, (t.predicate_r::predicate).name) ||
-                    !unify_object(ld, tmp + 2, t) ||
-                    !unify_graph(ld, tmp + 3, t)
+                !PL_put_atom_api(ld, tmp + 0, ID_ATOM(t.subject_id)) ||
+                !PL_put_atom_api(ld, tmp + 1, (t.predicate_r::predicate).name) ||
+                !unify_object(ld, tmp + 2, t) ||
+                !unify_graph(ld, tmp + 3, t)
                 return false
             end
 
@@ -113,8 +113,8 @@ function rdf_broadcast(
             end
 
             if !ok ||
-                    !PL_cons_functor_v(ld, tmp + 4, action, a) ||
-                    !PL_cons_functor_v(ld, term, _nt_functor(ld, :update, 5), tmp)
+                !PL_cons_functor_v(ld, tmp + 4, action, a) ||
+                !PL_cons_functor_v(ld, term, _nt_functor(ld, :update, 5), tmp)
                 return false
             end
         elseif id == EV_NEW_LITERAL || id == EV_OLD_LITERAL
@@ -122,8 +122,8 @@ function rdf_broadcast(
             funct = _nt_functor(ld, id == EV_NEW_LITERAL ? :new_literal : :old_literal, 1)
             tmp = PL_new_term_refs(ld, 1)
             if tmp == 0 ||
-                    !unify_literal(ld, tmp, lit) ||
-                    !PL_cons_functor_v(ld, term, funct, tmp)
+                !unify_literal(ld, tmp, lit) ||
+                !PL_cons_functor_v(ld, term, funct, tmp)
                 return false
             end
         elseif id == EV_LOAD || id == EV_TRANSACTION
@@ -132,9 +132,9 @@ function rdf_broadcast(
             funct = _nt_functor(ld, id == EV_LOAD ? :load : :transaction, 2)
             tmp = PL_new_term_refs(ld, 2)
             if tmp == 0 ||
-                    !PL_put_term(ld, tmp + 0, be) ||
-                    !PL_put_term(ld, tmp + 1, ctx) ||
-                    !PL_cons_functor_v(ld, term, funct, tmp)
+                !PL_put_term(ld, tmp + 0, be) ||
+                !PL_put_term(ld, tmp + 1, ctx) ||
+                !PL_cons_functor_v(ld, term, funct, tmp)
                 return false
             end
         elseif id == EV_RESET
@@ -143,8 +143,8 @@ function rdf_broadcast(
             g = a1::graph
             tmp = PL_new_term_refs(ld, 1)
             if tmp == 0 ||
-                    !PL_put_atom_api(ld, tmp, g.name) ||
-                    !PL_cons_functor_v(ld, term, _nt_functor(ld, :create_graph, 1), tmp)
+                !PL_put_atom_api(ld, tmp, g.name) ||
+                !PL_cons_functor_v(ld, term, _nt_functor(ld, :create_graph, 1), tmp)
                 return false
             end
         else
@@ -211,7 +211,7 @@ function rdf_monitor(
     return FTRUE
 end
 
-                 #=******************************
+#=******************************
                  *      UPDATE AND RETRACT      *
                  ******************************=#
 
@@ -234,7 +234,8 @@ function update_triple(
     object_resource = t.object_resource
     line = t.line
 
-    PL_get_arg(ld, 1, action, a) || return (PL_type_error(ld, "rdf_action", action), nothing)
+    PL_get_arg(ld, 1, action, a) ||
+        return (PL_type_error(ld, "rdf_action", action), nothing)
 
     if PL_is_functor(ld, action, mk_sym(T, :subject), 1)
         s = PL_get_atom_ex(ld, a)
@@ -308,7 +309,7 @@ end
 "Update the triples that match `subject`, `predicate`, `object` and `src` by `action` (rdf_db.c)."
 function _rdf_update5(
     ld::PL_local_data{T}, subject::term_t, predicate_::term_t, object::term_t,
-    src::term_t, action::term_t,
+    src::term_t, action::term_t
 )::foreign_t where {T}
     indexed = BY_SPO
     db = rdf_current_db(ld)
@@ -319,7 +320,7 @@ function _rdf_update5(
     t = triple()
 
     if !get_src(ld, src, t) ||
-            !get_triple(ld, db, subject, predicate_, object, t, q)
+        !get_triple(ld, db, subject, predicate_, object, t, q)
         close_query(ld, db, q)
         return FFALSE
     end

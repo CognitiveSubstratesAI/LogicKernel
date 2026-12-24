@@ -69,24 +69,42 @@ end
 
 # ORIGINAL: the `CAT(n)`, `BIDI(n)`, ... macros: a map from the names in the order of their codes, starting at `first`.
 "The `pmap` entries of `names`, coded from `first` up."
-_pmaps(first::Int, names::NTuple{N, String}) where {N} = ntuple(i -> pmap(first + i - 1, names[i]), Val(N))
+_pmaps(first::Int, names::NTuple{N, String}) where {N} =
+    ntuple(i -> pmap(first + i - 1, names[i]), Val(N))
 
 # PORT: unicode4pl.c category_map
-const category_map = _pmaps(1, (
-    "LU", "LL", "LT", "LM", "LO", "MN", "MC", "ME", "ND", "NL", "NO", "PC", "PD", "PS", "PE", "PI", "PF", "PO", "SM", "SC", "SK",
-    "SO", "ZS", "ZL", "ZP", "CC", "CF", "CS", "CO"))
+const category_map = _pmaps(
+    1,
+    (
+        "LU", "LL", "LT", "LM", "LO", "MN", "MC", "ME", "ND", "NL", "NO", "PC", "PD", "PS",
+        "PE", "PI", "PF", "PO", "SM", "SC", "SK",
+        "SO", "ZS", "ZL", "ZP", "CC", "CF", "CS", "CO")
+)
 # `CAT(CN)` is last in the list and has code 0
 # PORT: unicode4pl.c bidi_map
-const bidi_map = _pmaps(1, (
-    "L", "LRE", "LRO", "R", "AL", "RLE", "RLO", "PDF", "EN", "ES", "ET", "AN", "CS", "NSM", "BN", "B", "S", "WS", "ON"))
+const bidi_map = _pmaps(
+    1,
+    (
+        "L", "LRE", "LRO", "R", "AL", "RLE", "RLO", "PDF", "EN", "ES", "ET", "AN", "CS",
+        "NSM", "BN", "B", "S", "WS", "ON")
+)
 # PORT: unicode4pl.c decomp_map
-const decomp_map = _pmaps(1, (
-    "FONT", "NOBREAK", "INITIAL", "MEDIAL", "FINAL", "ISOLATED", "CIRCLE", "SUPER", "SUB", "VERTICAL", "WIDE", "NARROW", "SMALL",
-    "SQUARE", "FRACTION", "COMPAT"))
+const decomp_map = _pmaps(
+    1,
+    (
+        "FONT", "NOBREAK", "INITIAL", "MEDIAL", "FINAL", "ISOLATED", "CIRCLE", "SUPER",
+        "SUB", "VERTICAL", "WIDE", "NARROW", "SMALL",
+        "SQUARE", "FRACTION", "COMPAT")
+)
 # PORT: unicode4pl.c boundclass_map
-const boundclass_map = _pmaps(0, (
-    "START", "OTHER", "CR", "LF", "CONTROL", "EXTEND", "L", "V", "T", "LV", "LVT", "REGIONAL_INDICATOR", "SPACINGMARK", "PREPEND",
-    "ZWJ", "E_BASE", "E_MODIFIER", "GLUE_AFTER_ZWJ", "E_BASE_GAZ", "EXTENDED_PICTOGRAPHIC", "E_ZWG"))
+const boundclass_map = _pmaps(
+    0,
+    (
+        "START", "OTHER", "CR", "LF", "CONTROL", "EXTEND", "L", "V", "T", "LV", "LVT",
+        "REGIONAL_INDICATOR", "SPACINGMARK", "PREPEND",
+        "ZWJ", "E_BASE", "E_MODIFIER", "GLUE_AFTER_ZWJ", "E_BASE_GAZ",
+        "EXTENDED_PICTOGRAPHIC", "E_ZWG")
+)
 # PORT: unicode4pl.c indic_conjunct_break_map
 const indic_conjunct_break_map = _pmaps(0, ("NONE", "LINKER", "CONSONANT", "EXTEND"))
 
@@ -202,17 +220,23 @@ end
 
 # PORT: unicode4pl.c map_options
 const map_options = (
-    PL_option_t(:stable, OPT_BOOL), PL_option_t(:compat, OPT_BOOL), PL_option_t(:compose, OPT_BOOL),
-    PL_option_t(:decompose, OPT_BOOL), PL_option_t(:ignore, OPT_BOOL), PL_option_t(:rejectna, OPT_BOOL),
-    PL_option_t(:nlf2ls, OPT_BOOL), PL_option_t(:nlf2ps, OPT_BOOL), PL_option_t(:nlf2lf, OPT_BOOL),
-    PL_option_t(:stripcc, OPT_BOOL), PL_option_t(:casefold, OPT_BOOL), PL_option_t(:charbound, OPT_BOOL),
+    PL_option_t(:stable, OPT_BOOL), PL_option_t(:compat, OPT_BOOL),
+    PL_option_t(:compose, OPT_BOOL),
+    PL_option_t(:decompose, OPT_BOOL), PL_option_t(:ignore, OPT_BOOL),
+    PL_option_t(:rejectna, OPT_BOOL),
+    PL_option_t(:nlf2ls, OPT_BOOL), PL_option_t(:nlf2ps, OPT_BOOL),
+    PL_option_t(:nlf2lf, OPT_BOOL),
+    PL_option_t(:stripcc, OPT_BOOL), PL_option_t(:casefold, OPT_BOOL),
+    PL_option_t(:charbound, OPT_BOOL),
     PL_option_t(:lump, OPT_BOOL), PL_option_t(:stripmark, OPT_BOOL)
 )
 
 # ORIGINAL: the bit of each entry of `map_options`, in its order (the `if ( stable ) m |= UTF8PROC_STABLE;` chain).
 const map_option_bits = (
-    UTF8PROC_STABLE, UTF8PROC_COMPAT, UTF8PROC_COMPOSE, UTF8PROC_DECOMPOSE, UTF8PROC_IGNORE, UTF8PROC_REJECTNA,
-    UTF8PROC_NLF2LS, UTF8PROC_NLF2PS, UTF8PROC_NLF2LF, UTF8PROC_STRIPCC, UTF8PROC_CASEFOLD, UTF8PROC_CHARBOUND,
+    UTF8PROC_STABLE, UTF8PROC_COMPAT, UTF8PROC_COMPOSE, UTF8PROC_DECOMPOSE, UTF8PROC_IGNORE,
+    UTF8PROC_REJECTNA,
+    UTF8PROC_NLF2LS, UTF8PROC_NLF2PS, UTF8PROC_NLF2LF, UTF8PROC_STRIPCC, UTF8PROC_CASEFOLD,
+    UTF8PROC_CHARBOUND,
     UTF8PROC_LUMP, UTF8PROC_STRIPMARK
 )
 
@@ -238,7 +262,15 @@ end
 function _utf8proc_map(utf8::Vector{UInt8}, mask::Int)::Tuple{Int, Vector{UInt8}}
     src = push!(copy(utf8), 0x00)          # NUL terminated, for the NULLTERM bit of an integer mask
     dst = Ref{Ptr{UInt8}}(C_NULL)
-    n = ccall(:utf8proc_map, Cssize_t, (Ptr{UInt8}, Cssize_t, Ref{Ptr{UInt8}}, Cint), src, length(utf8), dst, mask % Cint)
+    n = ccall(
+        :utf8proc_map,
+        Cssize_t,
+        (Ptr{UInt8}, Cssize_t, Ref{Ptr{UInt8}}, Cint),
+        src,
+        length(utf8),
+        dst,
+        mask % Cint
+    )
     out = UInt8[]
     if dst[] != C_NULL
         n > 0 && (out = copy(unsafe_wrap(Array, dst[], n)))
@@ -259,7 +291,9 @@ function pl_unicode_map3_va(
 
     mask = get_map_mask(ld, options)
     mask === nothing && return FFALSE
-    r = PL_get_nchars(ld, inp, UInt32(CVT_ATOM | CVT_STRING | CVT_LIST | CVT_EXCEPTION | REP_UTF8))
+    r = PL_get_nchars(
+        ld, inp, UInt32(CVT_ATOM | CVT_STRING | CVT_LIST | CVT_EXCEPTION | REP_UTF8)
+    )
     r === nothing && return FFALSE
     len_in = r[1]
     utf8_in = r[2][1:len_in]
@@ -317,16 +351,28 @@ function text_to_graphemes(
 
     while s < len
         r = GC.@preserve utf8 ccall(
-            :utf8proc_iterate, Cssize_t, (Ptr{UInt8}, Cssize_t, Ref{Int32}), pointer(utf8) + s, len - s, cp)
+            :utf8proc_iterate, Cssize_t, (Ptr{UInt8}, Cssize_t, Ref{Int32}),
+            pointer(utf8) + s, len - s, cp)
         if r < 0
             PL_domain_error(ld, "utf8_string", graphemes)
             return false
         end
 
-        if !first && ccall(:utf8proc_grapheme_break_stateful, Bool, (Int32, Int32, Ref{Int32}), prev_cp, cp[], state)
+        if !first && ccall(
+            :utf8proc_grapheme_break_stateful,
+            Bool,
+            (Int32, Int32, Ref{Int32}),
+            prev_cp,
+            cp[],
+            state
+        )
             clen = s - cluster_start
-            (PL_unify_list(ld, tail, head, tail) &&
-                PL_unify_chars(ld, head, out_type | Int(REP_UTF8), clen, utf8[(cluster_start + 1):s])) || return false
+            (
+                PL_unify_list(ld, tail, head, tail) &&
+                PL_unify_chars(
+                    ld, head, out_type | Int(REP_UTF8), clen, utf8[(cluster_start + 1):s]
+                )
+            ) || return false
             cluster_start = s
         end
 
@@ -337,8 +383,12 @@ function text_to_graphemes(
 
     if cluster_start < len
         clen = len - cluster_start
-        (PL_unify_list(ld, tail, head, tail) &&
-            PL_unify_chars(ld, head, out_type | Int(REP_UTF8), clen, utf8[(cluster_start + 1):len])) || return false
+        (
+            PL_unify_list(ld, tail, head, tail) &&
+            PL_unify_chars(
+                ld, head, out_type | Int(REP_UTF8), clen, utf8[(cluster_start + 1):len]
+            )
+        ) || return false
     end
 
     return PL_unify_nil(ld, tail)
@@ -356,7 +406,9 @@ function graphemes_to_text(
     rc = true
 
     while rc && PL_get_list(ld, tail, head, tail)
-        r = PL_get_nchars(ld, head, UInt32(CVT_ATOM | CVT_STRING | CVT_LIST | REP_UTF8 | CVT_EXCEPTION))
+        r = PL_get_nchars(
+            ld, head, UInt32(CVT_ATOM | CVT_STRING | CVT_LIST | REP_UTF8 | CVT_EXCEPTION)
+        )
         if r === nothing
             rc = false
             break
@@ -448,7 +500,9 @@ const unicode4pl_extension = (
     PL_extension("atom_graphemes", 2, pl_atom_graphemes2_va, PL_FA_VARARGS),
     PL_extension("string_graphemes", 2, pl_string_graphemes2_va, PL_FA_VARARGS),
     PL_extension("unicode_version", 1, pl_unicode_version1_va, PL_FA_VARARGS),
-    PL_extension("unicode_codepoint_valid", 1, pl_unicode_codepoint_valid1_va, PL_FA_VARARGS)
+    PL_extension(
+        "unicode_codepoint_valid", 1, pl_unicode_codepoint_valid1_va, PL_FA_VARARGS
+    )
 )
 
 # PORT: unicode4pl.c install_unicode4pl
@@ -460,7 +514,9 @@ function install_unicode4pl(
     gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
 )::Nothing where {T}
     for (k, e) in enumerate(unicode4pl_extension)
-        bindForeign!(gd, ld, m, e.predicate_name, e.arity, _EXT_UNICODE4PL_FIRST + k, e.flags)
+        bindForeign!(
+            gd, ld, m, e.predicate_name, e.arity, _EXT_UNICODE4PL_FIRST + k, e.flags
+        )
     end
     PL_atom_normalize_hook(gd, ld, _normalize_hook)
     return nothing

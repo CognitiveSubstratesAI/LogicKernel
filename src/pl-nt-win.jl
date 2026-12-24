@@ -74,14 +74,14 @@ _nt_reg_value(type::Int, data::Vector{UInt8}, len::Int)::Union{Int, Vector{UInt1
     # ORIGINAL (S13WIN1): the calls of the registry functions of src/pl-nt.jl.
     "The Win32 calls of `reg_open_key`, `win_registry_get_value` and `getDefaultsFromRegistry` (pl-nt.c)."
     const NT_REGISTRY = (
-        open_key = (key, name) -> win32_reg_open_key_w(_nt_hkey(key), _win32_w(name)),
-        create_key = (key, name) -> win32_reg_create_key_w(_nt_hkey(key), _win32_w(name)),
-        close_key = key -> win32_reg_close_key(_nt_hkey(key)),
-        reg_query_value = (key, name, maxlen) -> begin
+        open_key=(key, name) -> win32_reg_open_key_w(_nt_hkey(key), _win32_w(name)),
+        create_key=(key, name) -> win32_reg_create_key_w(_nt_hkey(key), _win32_w(name)),
+        close_key=key -> win32_reg_close_key(_nt_hkey(key)),
+        reg_query_value=(key, name, maxlen) -> begin
             r = win32_reg_query_value_w(_nt_hkey(key), name, maxlen)
             r === nothing ? nothing : (r[1], _nt_reg_value(r[1], r[2], r[3]), r[3])
         end,
-        query_value = (key, name, len) -> begin
+        query_value=(key, name, len) -> begin
             rval, type, data, n = win32_reg_query_value_a(
                 _nt_hkey(key), Vector{UInt8}(codeunits(name)), len
             )
@@ -92,24 +92,24 @@ _nt_reg_value(type::Int, data::Vector{UInt8}, len::Int)::Union{Int, Vector{UInt1
     # ORIGINAL (S13WIN1): the calls of `findExecutable` and `findModulePath`.
     "The Win32 calls that find a module of the process (pl-nt.c)."
     const NT_MODULES = (
-        get_module_handle = win32_get_module_handle,
-        get_module_file_name = win32_get_module_file_name,
-        long_file_name = nt_long_file_name,
-        prolog_path = PrologPath_xos
+        get_module_handle=win32_get_module_handle,
+        get_module_file_name=win32_get_module_file_name,
+        long_file_name=nt_long_file_name,
+        prolog_path=PrologPath_xos
     )
 
     # ORIGINAL (S13WIN1): the calls of `Pause_nt`. Without an engine `PL_exception(0)` and `PL_handle_signals()` answer 0 upstream.
     "The Win32 calls of `Pause` for the engine `ld`, or for a thread without one (pl-nt.c)."
     nt_pause_win32(ld::Union{Nothing, PL_local_data}) = (
-        switch_to_thread = win32_switch_to_thread,
-        create_waitable_timer = win32_create_waitable_timer,
-        set_waitable_timer = win32_set_waitable_timer,
-        msg_wait = win32_msg_wait,
-        pump_messages = () ->
+        switch_to_thread=win32_switch_to_thread,
+        create_waitable_timer=win32_create_waitable_timer,
+        set_waitable_timer=win32_set_waitable_timer,
+        msg_wait=win32_msg_wait,
+        pump_messages=() ->
             win32_pump_messages(() -> ld !== nothing && PL_exception(ld, 0) != 0),
-        close_handle = win32_close_handle,
-        sleep_ms = win32_sleep_ms,
-        handle_signals = () -> ld === nothing ? 0 : PL_handle_signals(ld)
+        close_handle=win32_close_handle,
+        sleep_ms=win32_sleep_ms,
+        handle_signals=() -> ld === nothing ? 0 : PL_handle_signals(ld)
     )
 
     # PORT: pl-nt.c have_console
@@ -123,74 +123,75 @@ _nt_reg_value(type::Int, data::Vector{UInt8}, len::Int)::Union{Int, Vector{UInt1
     # ORIGINAL (S13WIN1): the calls of process creation (`win_exec`, `System`, `Swinpseudoconsole_attributes`).
     "The Win32 calls that start a process for the engine `ld` (pl-nt.c)."
     nt_process_win32(ld::PL_local_data) = (
-        user_input = Suser_input(ld),
-        user_output = Suser_output(ld),
-        user_error = Suser_error(ld),
-        swinhandle = Swinhandle,
-        swinpseudoconsole = s -> begin
+        user_input=Suser_input(ld),
+        user_output=Suser_output(ld),
+        user_error=Suser_error(ld),
+        swinhandle=Swinhandle,
+        swinpseudoconsole=s -> begin
             hpc = Swinpseudoconsole(s)
             hpc == C_NULL ? nothing : hpc
         end,
-        swinrelease_pseudoconsole = Swinrelease_pseudoconsole,
-        have_console = have_console,
-        flush = s -> s === nothing ? 0 : Sflush(s),
-        set_handle_inherit = h -> win32_set_handle_information(
+        swinrelease_pseudoconsole=Swinrelease_pseudoconsole,
+        have_console=have_console,
+        flush=s -> s === nothing ? 0 : Sflush(s),
+        set_handle_inherit=h -> win32_set_handle_information(
             h, WIN32_HANDLE_FLAG_INHERIT, WIN32_HANDLE_FLAG_INHERIT
         ),
-        attribute_list_size = win32_attribute_list_size,
-        malloc = PL_malloc,
-        free = PL_free,
-        init_attribute_list = win32_init_attribute_list,
-        update_pseudoconsole = win32_update_pseudoconsole,
-        delete_attribute_list = win32_delete_attribute_list,
-        sizeof_startupinfo = WIN32_SIZEOF_STARTUPINFOW,
-        sizeof_startupinfoex = WIN32_SIZEOF_STARTUPINFOEXW,
-        create_process = win32_create_process,
-        close_handle = win32_close_handle,
-        set_console_ctrl_handler = add -> win32_set_console_ctrl_handler(C_NULL, add),
-        msg_wait = win32_msg_wait,
-        pump_messages = () -> win32_pump_messages(() -> false),     # `System` has no exception test in its loop
-        get_exit_code = win32_get_exit_code,
-        win_error = WinError,
-        shell_failed = (command, msg) -> _shell_failed_text(ld, command, msg)
+        attribute_list_size=win32_attribute_list_size,
+        malloc=PL_malloc,
+        free=PL_free,
+        init_attribute_list=win32_init_attribute_list,
+        update_pseudoconsole=win32_update_pseudoconsole,
+        delete_attribute_list=win32_delete_attribute_list,
+        sizeof_startupinfo=WIN32_SIZEOF_STARTUPINFOW,
+        sizeof_startupinfoex=WIN32_SIZEOF_STARTUPINFOEXW,
+        create_process=win32_create_process,
+        close_handle=win32_close_handle,
+        set_console_ctrl_handler=add -> win32_set_console_ctrl_handler(C_NULL, add),
+        msg_wait=win32_msg_wait,
+        pump_messages=() -> win32_pump_messages(() -> false),     # `System` has no exception test in its loop
+        get_exit_code=win32_get_exit_code,
+        win_error=WinError,
+        shell_failed=(command, msg) -> _shell_failed_text(ld, command, msg)
     )
 
     # ORIGINAL (S13WIN1): the callables of the predicates and of `PlMessage`; `PL_current_prolog_flag(ATOM_hwnd, PL_INTEGER, &hwndi)`.
     "The Win32 calls of pl-nt.c for the engine `ld`: every field src/pl-nt.jl reads from its `w`."
     function nt_win32(ld::PL_local_data{T}) where {T}
-        hwnd_flag = () -> begin
-            v = PL_current_prolog_flag(_query_gd(ld), mk_sym(T, :hwnd), :integer)
-            v isa Int64 ? Int(v) : nothing
-        end
+        hwnd_flag =
+            () -> begin
+                v = PL_current_prolog_flag(_query_gd(ld), mk_sym(T, :hwnd), :integer)
+                v isa Int64 ? Int(v) : nothing
+            end
         return merge(
             nt_pause_win32(ld),
             NT_MODULES,
             NT_REGISTRY,
             nt_process_win32(ld),
             (
-                get_std_handle = () -> begin
+                get_std_handle=() -> begin
                     h = win32_get_std_handle(WIN32_STD_OUTPUT_HANDLE)
                     h == NT_INVALID_HANDLE_VALUE ? nothing : h
                 end,
-                get_console_mode = h -> win32_get_console_mode(h) !== nothing,
-                write_error = text -> Sfputs(text, Serror(ld)),
-                hwnd_flag = hwnd_flag,
-                message_box = win32_message_box,
-                shell_execute = win32_shell_execute,
-                os_filename_w = nt_os_filename_w,
-                get_proc_address = nt_kernel32_address,
-                add_dll_directory = win32_add_dll_directory,
-                remove_dll_directory = win32_remove_dll_directory,
-                load_library_ex = win32_load_library_ex,
-                get_last_error = win32_get_last_error,
-                win_error_no = id -> WinErrorNo(NT_LANG, nt_format_message, id),
-                get_current_process = win32_get_current_process,
-                enum_process_modules = win32_enum_process_modules,
-                get_module_file_name_w = win32_get_module_file_name,
-                canonical_filename = nt_canonical_filename,
-                get_special_folder_path = win32_get_special_folder_path,
-                ui_languages_size = win32_ui_languages_size,
-                ui_languages = win32_ui_languages
+                get_console_mode=h -> win32_get_console_mode(h) !== nothing,
+                write_error=text -> Sfputs(text, Serror(ld)),
+                hwnd_flag=hwnd_flag,
+                message_box=win32_message_box,
+                shell_execute=win32_shell_execute,
+                os_filename_w=nt_os_filename_w,
+                get_proc_address=nt_kernel32_address,
+                add_dll_directory=win32_add_dll_directory,
+                remove_dll_directory=win32_remove_dll_directory,
+                load_library_ex=win32_load_library_ex,
+                get_last_error=win32_get_last_error,
+                win_error_no=id -> WinErrorNo(NT_LANG, nt_format_message, id),
+                get_current_process=win32_get_current_process,
+                enum_process_modules=win32_enum_process_modules,
+                get_module_file_name_w=win32_get_module_file_name,
+                canonical_filename=nt_canonical_filename,
+                get_special_folder_path=win32_get_special_folder_path,
+                ui_languages_size=win32_ui_languages_size,
+                ui_languages=win32_ui_languages
             )
         )
     end
@@ -217,7 +218,8 @@ _nt_reg_value(type::Int, data::Vector{UInt8}, len::Int)::Union{Int, Vector{UInt1
     PlMessage(ld::PL_local_data, msg::String)::Nothing = PlMessage(false, nt_win32(ld), msg)
 
     "Sleep `t` seconds, the messages of the thread served (pl-nt.c)."
-    Pause_nt(ld::Union{Nothing, PL_local_data}, t::Float64)::Bool = Pause_nt(nt_pause_win32(ld), t)
+    Pause_nt(ld::Union{Nothing, PL_local_data}, t::Float64)::Bool =
+        Pause_nt(nt_pause_win32(ld), t)
 
     "Set the size of the open file `fileno`: `(0, 0)`, or -1 and the error number (pl-nt.c)."
     ftruncate_nt(fileno::Int, length::Int)::Tuple{Int, Int} =
@@ -236,10 +238,12 @@ _nt_reg_value(type::Int, data::Vector{UInt8}, len::Int)::Union{Int, Vector{UInt1
         findExecutable(NT_MODULES, module_)
 
     "The Prolog path of the loaded module `module_` (pl-nt.c)."
-    findModulePath(module_::String)::Union{Nothing, String} = findModulePath(NT_MODULES, module_)
+    findModulePath(module_::String)::Union{Nothing, String} =
+        findModulePath(NT_MODULES, module_)
 
     "Run `command` and wait for it: its exit code, -1 when it cannot be started (pl-nt.c)."
-    System_nt(ld::PL_local_data, command::String)::Int = System_nt(nt_process_win32(ld), command)
+    System_nt(ld::PL_local_data, command::String)::Int =
+        System_nt(nt_process_win32(ld), command)
 
     "Read the stack defaults of the registry into `defaults` (pl-nt.c)."
     getDefaultsFromRegistry(defaults::SystemDefaults)::Nothing =
@@ -248,20 +252,20 @@ _nt_reg_value(type::Int, data::Vector{UInt8}, len::Int)::Union{Int, Vector{UInt1
     "The version of Wine the process runs under, or `nothing` (pl-nt.c)."
     PL_w32_running_under_wine()::Union{Nothing, String} = PL_w32_running_under_wine(
         (
-            get_module_handle = win32_get_module_handle,
-            get_proc_address = (hmod, name) -> begin
-                p = nt_proc_address(hmod, name)
-                p === nothing ? nothing : () -> unsafe_string(ccall(p, Cstring, ()))
-            end
-        )
+        get_module_handle=win32_get_module_handle,
+        get_proc_address=(hmod, name) -> begin
+            p = nt_proc_address(hmod, name)
+            p === nothing ? nothing : () -> unsafe_string(ccall(p, Cstring, ()))
+        end
+    )
     )
 
     # ORIGINAL (S13WIN1): the calls of `PL_dlopen`.
     const NT_DLOPEN = (
-        os_filename_w = nt_os_filename_w,
-        get_proc_address = nt_kernel32_address,
-        load_library_ex = win32_load_library_ex,
-        win_error = WinError
+        os_filename_w=nt_os_filename_w,
+        get_proc_address=nt_kernel32_address,
+        load_library_ex=win32_load_library_ex,
+        win_error=WinError
     )
 
     "Load the library `file` (pl-nt.c)."
@@ -307,7 +311,7 @@ _nt_reg_value(type::Int, data::Vector{UInt8}, len::Int)::Union{Int, Vector{UInt1
     function pl_win_folder2_va(
         ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
     )::foreign_t where {T}
-        w = (get_special_folder_path = win32_get_special_folder_path, win_error = WinError)
+        w = (get_special_folder_path=win32_get_special_folder_path, win_error=WinError)
         call = PL_foreign_control(PL__ctx)
         state = call == FRG_REDO ? PL_foreign_context(PL__ctx) : 0
         return win_folder(ld, w, PL__t0, PL__t0 + 1, call, state)
@@ -339,7 +343,7 @@ _nt_reg_value(type::Int, data::Vector{UInt8}, len::Int)::Union{Int, Vector{UInt1
     function pl_win_get_user_preferred_ui_languages2_va(
         ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
     )::foreign_t where {T}
-        w = (ui_languages_size = win32_ui_languages_size, ui_languages = win32_ui_languages)
+        w = (ui_languages_size=win32_ui_languages_size, ui_languages=win32_ui_languages)
         rc = win_get_user_preferred_ui_languages(ld, w, PL__t0, PL__t0 + 1)
         return rc ? FTRUE : FFALSE
     end
@@ -357,11 +361,15 @@ _nt_reg_value(type::Int, data::Vector{UInt8}, len::Int)::Union{Int, Vector{UInt1
     const PL_predicates_from_win = (
         PL_extension("win_shell", 2, pl_win_shell2_va, PL_FA_VARARGS),
         PL_extension("win_shell", 3, pl_win_shell3_va, PL_FA_VARARGS),
-        PL_extension("win_registry_get_value", 3, pl_win_registry_get_value3_va, PL_FA_VARARGS),
+        PL_extension(
+            "win_registry_get_value", 3, pl_win_registry_get_value3_va, PL_FA_VARARGS
+        ),
         PL_extension(
             "win_folder", 2, pl_win_folder2_va, PL_FA_NONDETERMINISTIC | PL_FA_VARARGS
         ),
-        PL_extension("win_add_dll_directory", 2, pl_win_add_dll_directory2_va, PL_FA_VARARGS),
+        PL_extension(
+            "win_add_dll_directory", 2, pl_win_add_dll_directory2_va, PL_FA_VARARGS
+        ),
         PL_extension(
             "win_remove_dll_directory", 1, pl_win_remove_dll_directory1_va, PL_FA_VARARGS
         ),

@@ -28,7 +28,7 @@ const _S5B_ROWS = [
     "certificate" => "<ssl_certificate>(0xX)",
     "ssl" => "<ssl_context>(0xX)",
     "python" => "<py>(0xX,object)",
-    "yaml_emitter" => "<yaml_emitter>(0xX)",
+    "yaml_emitter" => "<yaml_emitter>(0xX)"
 ]
 
 function _s5b_shape(name::String, text::String)::String
@@ -60,13 +60,19 @@ function _s5b_engine()
     return ld
 end
 
-@testset "print/1 of a package's blob: $name [$(nameof(_S5B))]" for (name, want) in _S5B_ROWS
+@testset "print/1 of a package's blob: $name [$(nameof(_S5B))]" for (name, want) in
+                                                                    _S5B_ROWS
+
     ld = _s5b_engine()
     cd(mktempdir()) do
         name == "certificate" && _s5b_certificate()
         goal = LK.mk_expr(
             _S5B,
-            _S5B[lk_sym(_S5B, :s13swp5_row), lk_sym(_S5B, Symbol(name)), lk_var(_S5B, UInt64(1))],
+            _S5B[
+                lk_sym(_S5B, :s13swp5_row),
+                lk_sym(_S5B, Symbol(name)),
+                lk_var(_S5B, UInt64(1))
+            ]
         )
         got = _s5b_answers(ld, goal, 3)
         @test map(t -> _s5b_shape(name, t), got) == [want]
@@ -75,7 +81,9 @@ end
 
 # blobs that no Prolog predicate can make without a JVM or the TIPC module: made through the foreign interface
 @testset "print/1 of a $name blob [$(nameof(_S5B))]" for (name, type) in
-    ["jref" => LK.jref_blob, "tipc_socket" => LK.tipc_blob]
+                                                         [
+    "jref" => LK.jref_blob, "tipc_socket" => LK.tipc_blob
+]
 
     ld = _s5b_engine()
     LK.PL_open_foreign_frame(ld)

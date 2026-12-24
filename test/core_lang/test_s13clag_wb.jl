@@ -27,7 +27,8 @@ _cg_word(gd, name::String) =
 
 "The reference count of the atom of word `w`, without the mark."
 _cg_refs(gd, w) =
-    (@atomic LK.fetchAtomArray(gd.atoms, LK.indexAtom(w)).references) & ~LK.ATOM_MARKED_REFERENCE
+    (@atomic LK.fetchAtomArray(gd.atoms, LK.indexAtom(w)).references) &
+    ~LK.ATOM_MARKED_REFERENCE
 
 _cg_def(gd, name::Symbol) =
     LK.isCurrentProcedure(sym_key(lk_sym(_CG, name)), 1, LK.MODULE_user(gd)).definition
@@ -126,7 +127,7 @@ end
     @test _cg_refs(gd, w) == 1
     @atomic ld.atoms_unregistering = 0
     @test LK.assertDefinition!(gd, ld, _cg_def(gd, :s13clag_ss), cl, LK.CL_END) ===
-          nothing
+        nothing
     @test _cg_refs(gd, w) == 0
     @test (@atomic ld.atoms_unregistering) == w
 end
@@ -142,8 +143,11 @@ const _CG_TL = ":- thread_local s13clag_tl/1.\n:- assertz(s13clag_tl(s13clag_th)
         w = _cg_word(gd, "s13clag_th")
         @test _cg_refs(gd, w) == 1
         @atomic ld.atoms_unregistering = 0
-        with_ld ? LK.destroyLocalDefinition(gd, def, tid, ld) :
-        LK.destroyLocalDefinition(gd, def, tid)
+        if with_ld
+            LK.destroyLocalDefinition(gd, def, tid, ld)
+        else
+            LK.destroyLocalDefinition(gd, def, tid)
+        end
         @test _cg_refs(gd, w) == 0
         @test (@atomic ld.atoms_unregistering) == (with_ld ? w : 0)
     end
@@ -157,8 +161,11 @@ end
         w = _cg_word(gd, "s13clag_th")
         @test _cg_refs(gd, w) == 1
         @atomic ld.atoms_unregistering = 0
-        running ? LK.destroyLocalDefinitions(gd, ld, def) :
-        LK.cleanupLocalDefinitions(gd, ld)
+        if running
+            LK.destroyLocalDefinitions(gd, ld, def)
+        else
+            LK.cleanupLocalDefinitions(gd, ld)
+        end
         @test _cg_refs(gd, w) == 0
         @test (@atomic ld.atoms_unregistering) == (running ? w : 0)
     end

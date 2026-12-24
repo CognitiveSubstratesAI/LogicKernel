@@ -64,7 +64,8 @@ function _dead_info!(gd)
 end
 
 "Wait until the task that frees the handles of ended threads has none left."
-_handles_done(gd) = timedwait(() -> !gd.thread.thread_gc_running, 30.0; pollint=0.01) === :ok
+_handles_done(gd) =
+    timedwait(() -> !gd.thread.thread_gc_running, 30.0; pollint=0.01) === :ok
 
 _slot(gd, h) = gd.thread.handles[h.serial]
 
@@ -142,7 +143,8 @@ end
         @test h.info === nothing && _refs(ld, w) == 0
         # the thread is gone: its blob names none
         @test LK.get_thread(ld, t0 + 1, false) === nothing
-        @test LK.get_message_queue_unlocked(ld, t0 + 1) === nothing && LK.PL_exception(ld, 0) != 0
+        @test LK.get_message_queue_unlocked(ld, t0 + 1) === nothing &&
+            LK.PL_exception(ld, 0) != 0
         LK.PL_clear_exception(ld)
     end
 end
@@ -150,14 +152,17 @@ end
 @testset "a detached thread keeps the first reference of its handle until it ends (pl-thread.c:2487, :2816)" begin
     _with() do gd, ld
         ok, t0 = _call(ld, LK.pl_thread_create3_va,
-            _rf("thread_get_message", _rs("go")), _rv(1), _rlist(_rf("detached", _rs("true"))))
+            _rf("thread_get_message", _rs("go")), _rv(1),
+            _rlist(_rf("detached", _rs("true"))))
         @test ok
         info = gd.thread.infos[gd.thread.highest_id]
         w = info.symbol
         @test w != 0 && _refs(ld, w) == 1
         # a message goes to the thread its blob names
         @test LK.get_message_queue_unlocked(ld, t0 + 1) === info.thread_data.thread_messages
-        ok, _ = _call(ld, LK.pl_thread_send_message2_va, LK.PL_get_atom(ld, t0 + 1), _rs("go"))
+        ok, _ = _call(
+            ld, LK.pl_thread_send_message2_va, LK.PL_get_atom(ld, t0 + 1), _rs("go")
+        )
         @test ok
         wait(info.task)
         @test info.status == LK.PL_THREAD_UNUSED && _refs(ld, w) == 0
@@ -190,7 +195,8 @@ end
         @test _refs(ld, w) == 1                         # the alias's
         _collect!(gd, ld)
         @test _alive(ld, w) && _slot(gd, th) === th
-        @test th.info !== nothing && th.interactor_query != 0 && (@atomic gd.thread.engines_finished) == n
+        @test th.info !== nothing && th.interactor_query != 0 &&
+            (@atomic gd.thread.engines_finished) == n
 
         ok, _ = _call(ld, LK.pl_engine_destroy1_va, _rs("zz_tb3"))
         @test ok

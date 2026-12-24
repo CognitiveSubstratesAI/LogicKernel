@@ -189,7 +189,9 @@ const _G_VERDICT = r"\b(SAFE-REGISTERS|SAFE|NEEDS-ROOT|NEEDS-REFACTOR|NOT-A-SAFE
     @test count(l -> occursin("| **OPEN** |", l), rows) == 0
     # every site of the code carries a SAFE verdict in the table, or an OPEN one (its name is in an `ALLOW_GC passed` action)
     for (name, _) in ds
-        @test any(l -> occursin("`$name`", l) && occursin(r"SAFE|\| \*\*OPEN\*\* \|", l), rows)
+        @test any(
+            l -> occursin("`$name`", l) && occursin(r"SAFE|\| \*\*OPEN\*\* \|", l), rows
+        )
     end
 end
 
@@ -469,7 +471,8 @@ end
 # LK-ONLY: `PL_put_list_ncodes` and `PL_put_list_nchars` are called by foreign code only
 @testset "S13DIVSTR8: PL_put_list_ncodes and PL_put_list_nchars collect at their room and keep what references hold" begin
     for (name, put) in (
-        (:PL_put_list_ncodes, LK.PL_put_list_ncodes), (:PL_put_list_nchars, LK.PL_put_list_nchars)
+        (:PL_put_list_ncodes, LK.PL_put_list_ncodes),
+        (:PL_put_list_nchars, LK.PL_put_list_nchars)
     )
         gd = LK.PL_global_data{_GP}()
         ld = LK.PL_local_data{_GP}(gd)

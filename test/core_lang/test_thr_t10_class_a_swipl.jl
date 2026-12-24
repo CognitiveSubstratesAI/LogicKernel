@@ -195,7 +195,8 @@ end
     LK.updateAlerted(ld)
     # a signal number for a name that is no thread: true with the error raised, as swipl 10.1.20 (its caller drops the error)
     ok, _ = _call(ld, _SIGNAL, _rs("nosuch"), _rg(10))
-    @test ok && _formal(ld) == ["existence_error", "thread", "nosuch"] && !LK.is_signalled(ld)
+    @test ok && _formal(ld) == ["existence_error", "thread", "nosuch"] &&
+        !LK.is_signalled(ld)
     # a thread that has ended is not alive: existence_error, nothing queued
     ok, _ = _call(ld, _CREATE3, _rs("true"), _ref_var(ld), _opts(_rf("alias", _rs("e1"))))
     @test ok
@@ -204,7 +205,8 @@ end
     ok, _ = _call(ld, _SIGNAL, _rs("e1"), _rs("true"))
     @test !ok && _formal(ld) == ["existence_error", "thread", "e1"]
     ok, _ = _call(ld, _SIGNAL, _rs("e1"), _rg(10))               # a signal number: true, the error raised (swipl 10.1.20)
-    @test ok && _formal(ld) == ["existence_error", "thread", "e1"] && !LK.holdsLock(gd, LK.L_THREAD)
+    @test ok && _formal(ld) == ["existence_error", "thread", "e1"] &&
+        !LK.holdsLock(gd, LK.L_THREAD)
     @test info.thread_data === nothing                           # free_prolog_thread: an ended thread has no local data, so nothing is queued
     ok, _ = _call(ld, _JOIN, _rs("e1"), _ref_var(ld))
     @test ok && !LK.holdsLock(gd, LK.L_THREAD)

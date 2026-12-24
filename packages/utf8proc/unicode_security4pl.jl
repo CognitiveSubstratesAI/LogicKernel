@@ -96,24 +96,36 @@ function _uts39_load(bytes::Vector{UInt8})::uts39_data_t
     version = _uts39_string(io)
     nscripts = Int(_uts39_u32(io))
     words = Int(_uts39_u32(io))
-    (nscripts == UTS39_SCRIPT_COUNT && words == UTS39_SCRIPT_BITSET_WORDS && version == UTS39_UNICODE_VERSION) ||
+    (
+        nscripts == UTS39_SCRIPT_COUNT && words == UTS39_SCRIPT_BITSET_WORDS &&
+        version == UTS39_UNICODE_VERSION
+    ) ||
         error("uts39_data.bin: not the data of the constants of unicode_security4pl.jl")
     short = String[_uts39_string(io) for _ in 1:nscripts]
     long = String[_uts39_string(io) for _ in 1:nscripts]
-    ranges() = uts39_range_t[uts39_range_t(_uts39_u32(io), _uts39_u16(io), _uts39_u16(io)) for _ in 1:_uts39_u32(io)]
+    ranges() = uts39_range_t[
+        uts39_range_t(_uts39_u32(io), _uts39_u16(io), _uts39_u16(io)) for
+        _ in 1:_uts39_u32(io)
+    ]
     script_ranges = ranges()
-    scx_sets = uts39_bitset[(_uts39_u64(io), _uts39_u64(io), _uts39_u64(io)) for _ in 1:_uts39_u32(io)]
+    scx_sets = uts39_bitset[
+        (_uts39_u64(io), _uts39_u64(io), _uts39_u64(io)) for _ in 1:_uts39_u32(io)
+    ]
     scx_ranges = ranges()
     idstatus_ranges = ranges()
     idtype_ranges = ranges()
     entries = uts39_skeleton_entry_t[
-        uts39_skeleton_entry_t(_uts39_u32(io), _uts39_u32(io), _uts39_u16(io)) for _ in 1:_uts39_u32(io)
+        uts39_skeleton_entry_t(_uts39_u32(io), _uts39_u32(io), _uts39_u16(io)) for
+        _ in 1:_uts39_u32(io)
     ]
     chars = UInt32[_uts39_u32(io) for _ in 1:_uts39_u32(io)]
-    intentional = uts39_pair_t[uts39_pair_t(_uts39_u32(io), _uts39_u32(io)) for _ in 1:_uts39_u32(io)]
+    intentional = uts39_pair_t[
+        uts39_pair_t(_uts39_u32(io), _uts39_u32(io)) for _ in 1:_uts39_u32(io)
+    ]
     eof(io) || error("uts39_data.bin: trailing bytes")
     return uts39_data_t(
-        version, short, long, script_ranges, scx_sets, scx_ranges, idstatus_ranges, idtype_ranges, entries, chars, intentional
+        version, short, long, script_ranges, scx_sets, scx_ranges, idstatus_ranges,
+        idtype_ranges, entries, chars, intentional
     )
 end
 
@@ -146,7 +158,8 @@ end
 # PORT: unicode_security4pl.c idtype_short_names
 # In the order of the `UTS39_IDTYPE_*` ids.
 const idtype_short_names = (
-    "Default_Ignorable", "Deprecated", "Exclusion", "Inclusion", "Limited_Use", "Not_NFKC", "Not_XID", "Obsolete",
+    "Default_Ignorable", "Deprecated", "Exclusion", "Inclusion", "Limited_Use", "Not_NFKC",
+    "Not_XID", "Obsolete",
     "Recommended", "Technical", "Uncommon_Use"
 )
 
@@ -234,7 +247,10 @@ bs_zero()::uts39_bitset = (UInt64(0), UInt64(0), UInt64(0))
 "`b` with the script `bit` (unicode_security4pl.c)."
 function bs_set(b::uts39_bitset, bit::Int)::uts39_bitset
     w = (bit >> 6) + 1
-    return ntuple(i -> i == w ? b[i] | (UInt64(1) << (bit & 63)) : b[i], Val(UTS39_SCRIPT_BITSET_WORDS))
+    return ntuple(
+        i -> i == w ? b[i] | (UInt64(1) << (bit & 63)) : b[i],
+        Val(UTS39_SCRIPT_BITSET_WORDS)
+    )
 end
 
 # PORT: unicode_security4pl.c bs_get
@@ -322,12 +338,17 @@ end
 # PORT: unicode_security4pl.c unify_script_set
 # DIVERGES: (1), (3).
 "Unify `list` with the list of the atoms of the scripts in `b` (unicode_security4pl.c)."
-function unify_script_set(ld::PL_local_data{T}, list::term_t, b::uts39_bitset)::Bool where {T}
+function unify_script_set(
+    ld::PL_local_data{T}, list::term_t, b::uts39_bitset
+)::Bool where {T}
     tail = PL_copy_term_ref(ld, list)
     head = PL_new_term_ref(ld)
     for i in 0:(UTS39_SCRIPT_COUNT - 1)
         if bs_get(b, i)
-            (PL_unify_list(ld, tail, head, tail) && PL_unify_atom(ld, head, mk_sym(T, Symbol(script_long_atom(i))))) ||
+            (
+                PL_unify_list(ld, tail, head, tail) &&
+                PL_unify_atom(ld, head, mk_sym(T, Symbol(script_long_atom(i))))
+            ) ||
                 return false
         end
     end
@@ -349,7 +370,11 @@ function pl_unicode_script2_va(
     (cp < 0 || cp > 0x10FFFF) && return FFALSE
     sid = range_lookup(_UTS39.script_ranges, UInt32(cp))
     sid < 0 && return FFALSE
-    return PL_unify_atom(ld, PL__t0 + 1, mk_sym(T, Symbol(script_long_atom(sid)))) ? FTRUE : FFALSE
+    return if PL_unify_atom(ld, PL__t0 + 1, mk_sym(T, Symbol(script_long_atom(sid))))
+        FTRUE
+    else
+        FFALSE
+    end
 end
 
 # PORT: unicode_security4pl.c pl_unicode_script_extensions as pl_unicode_script_extensions2_va
@@ -401,7 +426,8 @@ function pl_unicode_identifier_type2_va(
     for i in 0:(UTS39_IDTYPE_COUNT - 1)
         if (bits & (1 << i)) != 0
             name = mk_sym(T, Symbol(idtype_lc_atom(idtype_short_names[i + 1])))
-            (PL_unify_list(ld, tail, head, tail) && PL_unify_atom(ld, head, name)) || return FFALSE
+            (PL_unify_list(ld, tail, head, tail) && PL_unify_atom(ld, head, name)) ||
+                return FFALSE
         end
     end
     return PL_unify_nil(ld, tail) ? FTRUE : FFALSE
@@ -424,7 +450,8 @@ end
 function _utf8proc_iterate(s::Vector{UInt8}, i::Int)::Tuple{Int, Int32}
     cp = Ref{Int32}(0)
     r = GC.@preserve s ccall(
-        :utf8proc_iterate, Cssize_t, (Ptr{UInt8}, Cssize_t, Ref{Int32}), pointer(s, i), length(s) - i + 1, cp
+        :utf8proc_iterate, Cssize_t, (Ptr{UInt8}, Cssize_t, Ref{Int32}), pointer(s, i),
+        length(s) - i + 1, cp
     )
     return (Int(r), cp[])
 end
@@ -432,7 +459,9 @@ end
 # PORT: unicode_security4pl.c substitute_skeleton
 # DIVERGES: (5).
 "Each code point of `s` replaced by its skeleton mapping, or `nothing` on error (unicode_security4pl.c)."
-function substitute_skeleton(s::Vector{UInt8}, ignore_intentional::Bool)::Union{Nothing, Vector{UInt8}}
+function substitute_skeleton(
+    s::Vector{UInt8}, ignore_intentional::Bool
+)::Union{Nothing, Vector{UInt8}}
     out = UInt8[]
     chars = _UTS39.skeleton_chars
     enc = Vector{UInt8}(undef, 4)
@@ -445,7 +474,10 @@ function substitute_skeleton(s::Vector{UInt8}, ignore_intentional::Bool)::Union{
         off, tn = 0, 0                      # tn == 0: keep the original
         if m !== nothing
             toff, tlen = m
-            if !(ignore_intentional && tlen == 1 && intentional_lookup(reinterpret(UInt32, cp), chars[toff + 1]))
+            if !(
+                ignore_intentional && tlen == 1 &&
+                intentional_lookup(reinterpret(UInt32, cp), chars[toff + 1])
+            )
                 off, tn = toff, tlen        # else: an intentional confusable, not substituted
             end
         end
@@ -475,7 +507,9 @@ end
 # PORT: unicode_security4pl.c get_options_ignore_intentional
 # DIVERGES: (1), (3); returns the flag, or `nothing` with the error raised.
 "The `ignore_intentional/1` option of the list `opts` (unicode_security4pl.c)."
-function get_options_ignore_intentional(ld::PL_local_data{T}, opts::term_t)::Union{Nothing, Bool} where {T}
+function get_options_ignore_intentional(
+    ld::PL_local_data{T}, opts::term_t
+)::Union{Nothing, Bool} where {T}
     flag = false
     if PL_skip_list(ld, opts)[1] != PL_LIST
         PL_type_error(ld, "list", opts)
@@ -485,7 +519,8 @@ function get_options_ignore_intentional(ld::PL_local_data{T}, opts::term_t)::Uni
     head = PL_new_term_ref(ld)
     while PL_get_list(ld, tail, head, tail)
         na = PL_get_name_arity(ld, head)
-        if na !== nothing && na[2] == 1 && sym_key(na[1]) == sym_key(mk_sym(T, Symbol("ignore_intentional")))
+        if na !== nothing && na[2] == 1 &&
+            sym_key(na[1]) == sym_key(mk_sym(T, Symbol("ignore_intentional")))
             arg = PL_new_term_ref(ld)
             _PL_get_arg(ld, 1, head, arg)
             v = PL_get_atom_ex(ld, arg)
@@ -505,8 +540,12 @@ end
 
 # ORIGINAL: the `PL_get_nchars(t, ..., CVT_ATOM|CVT_STRING|CVT_LIST|CVT_EXCEPTION|REP_UTF8)` every text predicate starts with.
 "The UTF-8 text of `t`, or `nothing` with the error raised."
-function _uts39_get_text(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Vector{UInt8}} where {T}
-    r = PL_get_nchars(ld, t, UInt32(CVT_ATOM | CVT_STRING | CVT_LIST | CVT_EXCEPTION | REP_UTF8))
+function _uts39_get_text(
+    ld::PL_local_data{T}, t::term_t
+)::Union{Nothing, Vector{UInt8}} where {T}
+    r = PL_get_nchars(
+        ld, t, UInt32(CVT_ATOM | CVT_STRING | CVT_LIST | CVT_EXCEPTION | REP_UTF8)
+    )
     r === nothing && return nothing
     return r[2][1:r[1]]
 end
@@ -524,7 +563,11 @@ function pl_unicode_skeleton2_va(
         PL_resource_error(ld, "memory")
         return FFALSE
     end
-    return PL_unify_chars(ld, PL__t0 + 1, Int(PL_ATOM | REP_UTF8), length(sk), sk) ? FTRUE : FFALSE
+    return if PL_unify_chars(ld, PL__t0 + 1, Int(PL_ATOM | REP_UTF8), length(sk), sk)
+        FTRUE
+    else
+        FFALSE
+    end
 end
 
 # PORT: unicode_security4pl.c skeleton_for_term
@@ -664,7 +707,8 @@ function classify_text(text::Vector{UInt8})::Union{Nothing, String}
 
         bits = range_lookup(_UTS39.idtype_ranges, c)
         bits < 0 && (bits = 0)
-        (bits == 0 || (bits & ~allowed_types) != 0) && (all_recommended_or_inclusion = false)
+        (bits == 0 || (bits & ~allowed_types) != 0) &&
+            (all_recommended_or_inclusion = false)
 
         scx = scx_of(c)
         if !bs_get(scx, UTS39_SC_Zyyy) && !bs_get(scx, UTS39_SC_Zinh)
@@ -689,8 +733,10 @@ function classify_text(text::Vector{UInt8})::Union{Nothing, String}
         covers_profile(text, profile_pair(sc_Latn, sc_Jpan)) && return "highly_restrictive"
         covers_profile(text, profile_pair(sc_Latn, sc_Kore)) && return "highly_restrictive"
 
-        covers_profile(text, profile_pair(sc_Latn, sc_Cyrl)) && return "moderately_restrictive"
-        covers_profile(text, profile_pair(sc_Latn, sc_Grek)) && return "moderately_restrictive"
+        covers_profile(text, profile_pair(sc_Latn, sc_Cyrl)) &&
+            return "moderately_restrictive"
+        covers_profile(text, profile_pair(sc_Latn, sc_Grek)) &&
+            return "moderately_restrictive"
     end
 
     all_recommended_or_inclusion && return "minimally_restrictive"
@@ -721,14 +767,24 @@ end
 # ORIGINAL: the `PL_register_foreign` calls of `install_unicode_security4pl`, as a table.
 const unicode_security4pl_extension = (
     PL_extension("unicode_script", 2, pl_unicode_script2_va, PL_FA_VARARGS),
-    PL_extension("unicode_script_extensions", 2, pl_unicode_script_extensions2_va, PL_FA_VARARGS),
-    PL_extension("unicode_identifier_status", 2, pl_unicode_identifier_status2_va, PL_FA_VARARGS),
-    PL_extension("unicode_identifier_type", 2, pl_unicode_identifier_type2_va, PL_FA_VARARGS),
+    PL_extension(
+        "unicode_script_extensions", 2, pl_unicode_script_extensions2_va, PL_FA_VARARGS
+    ),
+    PL_extension(
+        "unicode_identifier_status", 2, pl_unicode_identifier_status2_va, PL_FA_VARARGS
+    ),
+    PL_extension(
+        "unicode_identifier_type", 2, pl_unicode_identifier_type2_va, PL_FA_VARARGS
+    ),
     PL_extension("unicode_skeleton", 2, pl_unicode_skeleton2_va, PL_FA_VARARGS),
     PL_extension("unicode_confusable", 2, pl_unicode_confusable2_va, PL_FA_VARARGS),
     PL_extension("unicode_confusable", 3, pl_unicode_confusable3_va, PL_FA_VARARGS),
-    PL_extension("unicode_resolved_scripts", 2, pl_unicode_resolved_scripts2_va, PL_FA_VARARGS),
-    PL_extension("unicode_restriction_level", 2, pl_unicode_restriction_level2_va, PL_FA_VARARGS)
+    PL_extension(
+        "unicode_resolved_scripts", 2, pl_unicode_resolved_scripts2_va, PL_FA_VARARGS
+    ),
+    PL_extension(
+        "unicode_restriction_level", 2, pl_unicode_restriction_level2_va, PL_FA_VARARGS
+    )
 )
 
 # PORT: unicode_security4pl.c install_unicode_security4pl
@@ -738,7 +794,15 @@ function install_unicode_security4pl(
     gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
 )::Nothing where {T}
     for (k, e) in enumerate(unicode_security4pl_extension)
-        bindForeign!(gd, ld, m, e.predicate_name, e.arity, _EXT_UNICODE_SECURITY4PL_FIRST + k, e.flags)
+        bindForeign!(
+            gd,
+            ld,
+            m,
+            e.predicate_name,
+            e.arity,
+            _EXT_UNICODE_SECURITY4PL_FIRST + k,
+            e.flags
+        )
     end
     return nothing
 end

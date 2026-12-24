@@ -30,7 +30,9 @@ function _ttls_rows(::Type{T}, path::String, names::Vector{String}) where {T}
 end
 
 @testset "turtle.c and ntriples.c against swipl" begin
-    lines = split(read(joinpath(@__DIR__, "test_s13ttl_swipl.out"), String), '\n'; keepempty=false)
+    lines = split(
+        read(joinpath(@__DIR__, "test_s13ttl_swipl.out"), String), '\n'; keepempty=false
+    )
     rows = [String.(split(line, '\t'; limit=2)) for line in lines]
     @test length(rows) == 55
     got = _ttls_rows(_TTLS, joinpath(@__DIR__, "test_s13ttl_swipl.pl"), first.(rows))

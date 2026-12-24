@@ -14,7 +14,9 @@ function jpl_test_jdk(who::String)::String
 end
 
 "Compile every `.java` file below `sources` into the folder `classes`, with `classpath` for what they import."
-function _jpl_javac(home::String, sources::String, classes::String, classpath::String)::Nothing
+function _jpl_javac(
+    home::String, sources::String, classes::String, classpath::String
+)::Nothing
     javac = joinpath(home, "bin", "javac")
     isfile(javac) || error("jpl_test_classes: no bin/javac in the JDK")
     files = String[]

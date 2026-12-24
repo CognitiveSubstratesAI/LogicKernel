@@ -306,7 +306,8 @@ function lookup_clref(gd::PL_global_data{T}, clause::Clause{T})::T where {T}
         serial = _clause_serial!(gd, clause)
         bytes = _clref_bytes(serial)
         w, _ = lookupBlob(gd.atoms, bytes, length(bytes), clause_blob, clause)
-        gd.clause_refs[serial] === clause && return _blob_term!(gd.atoms, gd.atom_symbols, T, w)
+        gd.clause_refs[serial] === clause &&
+            return _blob_term!(gd.atoms, gd.atom_symbols, T, w)
         PL_unregister_atom(gd.atoms, w)                         # the number was released meanwhile
     end
 end
