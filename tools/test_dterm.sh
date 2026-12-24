@@ -21,7 +21,8 @@
 # term here; they were the rows "gap-*" that passed before).
 #
 # (9) UPSTREAM'S OWN FILES (audit D-1671 item 3; rows "UP-*"): a file is exempt only when its path and its git blob id are one
-# entry of tools/package_blobs.txt, and only while that list is the reviewed one and the pin's.
+# entry of tools/package_blobs.txt, and only while that list is the reviewed one and the pin's. A file that lies at another path
+# here than upstream's is exempt by its own row, at that path only (audit D-1674 item 1; rows "UP-m*", "UP-n*").
 #
 # SEAM: LOGICKERNEL_DTERM_TOOLS=<a copy of tools/> (githooks/dterm.sh, githooks/pre-push, prepush.sh are read from
 # it): the mutation proof runs this very file against hand-broken copies (evidence/HOOKTERM1/mutation_proof.sh).
@@ -557,11 +558,12 @@ upcommit() {
     while [ $# -gt 0 ]; do mkdir -p "$UPR/$(dirname "$1")"; cp "$2" "$UPR/$1"; upg add -- "$1"; shift 2; done
     upg commit -q -m files
 }
-uphits() { D0164_LIST="${L:-$UPL/good}"; D0164_PIN="$UPL/PINFILE"; D0164_LIST_SHA256="${H:-$(upsha "$D0164_LIST" 2> /dev/null)}"; d0164_added 2> /dev/null | d0164_filter | grep -iE "$TERMS164"; }
+# REAL=1: the list, its pin and its SHA-256 are those of the tools/ under test, not the fixture's
+uphits() { [ -n "${REAL:-}" ] || { D0164_LIST="${L:-$UPL/good}"; D0164_PIN="$UPL/PINFILE"; D0164_LIST_SHA256="${H:-$(upsha "$D0164_LIST" 2> /dev/null)}"; }; d0164_added 2> /dev/null | d0164_filter | grep -iE "$TERMS164"; }
 updiff() { upg diff "${@:---full-index}" "$UPBASE" HEAD; }
 up_refused() { if (updiff | uphits) > /dev/null; then ok "$1"; else bad "$1: NOT refused"; fi; }
 up_passes() {  # the raw added lines must hold a term, or the row proves nothing
-    if ! updiff | grep '^+' | grep -qiE "$TERMS164"; then bad "$1: the row is vacuous"
+    if ! updiff | grep '^+' | grep -iE "$TERMS164" > /dev/null; then bad "$1: the row is vacuous"  # no -q: under pipefail a large diff would fail
     elif h="$(updiff | uphits)"; then bad "$1" "still a hit: $h"; else ok "$1"; fi
 }
 upcommit "$A" "$UPL/a"
@@ -583,7 +585,27 @@ sed '1s/upstream/Upstream/' "$UPL/a" > "$UPL/a1"
 upcommit "$A" "$UPL/a1"; up_refused "UP-b1: a copy of an allowed file with one byte changed"
 upcommit packages/p/c.pl "$UPL/a"; up_refused "UP-b2: an allowed blob at a path that is not listed"
 upcommit "$B" "$UPL/a"; up_refused "UP-b3: an allowed blob at another entry's path"
-upcommit "$M" "$UPL/m"; up_refused "UP-b4: a listed file that lies at another path here than upstream's"
+upcommit "$M" "$UPL/m"; up_passes "UP-b4: a listed file that lies at another path here than upstream's passes at that path"
+# a row with a second path: (blob id, path here) and nothing else (audit D-1674 item 1)
+upcommit packages/p/here/other.pl "$UPL/m"; up_refused "UP-m2: the blob of a moved row at a path that is not listed"
+upcommit packages/p/m.pl "$UPL/m"; up_refused "UP-m3: the blob of a moved row at upstream's path of that row"
+uplist both "$PINX" "$(printf '100644 blob %s\t%s' "$BM" packages/p/m.pl)"
+upcommit packages/p/m.pl "$UPL/m" "$M" "$UPL/m"; L="$UPL/both" up_passes "UP-m3b: upstream's path passes when it has a row of its own, beside the moved one"
+sed '1s/upstream/Upstream/' "$UPL/m" > "$UPL/m1"
+upcommit "$M" "$UPL/m1"; up_refused "UP-m4: a moved file with one byte changed"
+# a second path that is malformed or named twice: the list gives no exemption at all, so not to its good row for $A either
+upcommit "$A" "$UPL/a"
+upbad() {  # upbad ROW-NAME EXTRA-LINE
+    uplist bad2 "$PINX" "$2"; L="$UPL/bad2" up_refused "$1"
+}
+upbad "UP-m5a: a list whose second path lies outside packages/" "$(printf '100644 blob %s\t%s\t%s' "$BB" packages/p/u.pl src/x.jl)"
+upbad "UP-m5b: a list whose second path is empty" "$(printf '100644 blob %s\t%s\t' "$BB" packages/p/u.pl)"
+upbad "UP-m5c: a list with a line of two second paths" "$(printf '100644 blob %s\t%s\t%s\t%s' "$BB" packages/p/u.pl packages/p/v.pl packages/p/w.pl)"
+upbad "UP-m5d: a list with two rows of the same second path" "$(printf '100644 blob %s\t%s\t%s' "$BB" packages/p/u.pl "$M")"
+upbad "UP-m5e: a list whose second path another row holds" "$(printf '100644 blob %s\t%s\t%s' "$BB" packages/p/u.pl "$A")"
+upbad "UP-m5f: a list whose first path is a moved row's second path" "$(printf '100644 blob %s\t%s' "$BB" "$M")"
+uplist ctl "$PINX" "$(printf '100644 blob %s\t%s\t%s' "$BB" packages/p/u.pl packages/p/v.pl)"
+L="$UPL/ctl" up_passes "UP-m5g: with a well-formed second path in that place the good row counts (the control of UP-m5a..f)"
 upcommit "x/$A" "$UPL/a"; up_refused "UP-b5: an allowed blob below a longer path that ends in a listed one"
 upcommit "$A" "$UPL/a" packages/p/z.pl "$UPL/a1"; up_refused "UP-b6: the exemption ends with its file"
 upcommit "$A" "$UPL/a" "$B" "$UPL/b"; up_passes "UP-a2: two allowed files pass"
@@ -607,9 +629,20 @@ if { printf 'diff --cc %s\nindex %s..%s\n--- a/%s\n+++ b/%s\n@@ -0,0 +1 @@\n+the
 # the reader itself: a diff that never reaches the awk refuses
 o="$(updiff | (cat() { return 1; }; d0164_added 2> /dev/null))"
 case "$o" in *"filter unavailable"*) ok "UP-f1: a diff that cannot be read refuses";; *) bad "UP-f1: a diff that cannot be read passes";; esac
+# the two moved files of the real list (audit D-1674 item 1), read with the real list; the files are this repository's
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+for pair in packages/pengines/http/web/js/pengines.js:packages/pengines/web/js/pengines.js packages/swipy/janus.pl:packages/swipy/janus/janus.pl; do
+    here="${pair%:*}"; theirs="${pair#*:}"; n="${here##*/}"
+    upcommit "$here" "$REPO/$here"; REAL=1 up_passes "UP-n1: $n is let through at its path here"
+    upcommit "${here%/*}/copy-$n" "$REPO/$here"; REAL=1 up_refused "UP-n2: $n's blob at another path"
+    upcommit "$theirs" "$REPO/$here"; REAL=1 up_refused "UP-n3: $n's blob at upstream's path, which has no row of its own"
+    sed '1s/./#/' "$REPO/$here" > "$UPL/n1"
+    [ "$(cmp -l "$REPO/$here" "$UPL/n1" | wc -l)" = 1 ] && ok "UP-n4a: the changed $n differs in exactly one byte" || bad "UP-n4a: the changed $n does not differ in one byte"
+    upcommit "$here" "$UPL/n1"; REAL=1 up_refused "UP-n4: $n with one byte changed"
+done
 # the real list, in the tools/ under test: it is the reviewed one, and it is upstream's tree
 n="$(d0164_upstream 2> /dev/null | wc -l)"
-[ "$n" -gt 0 ] && [ "$n" = "$(awk -F'\t' '!/^#/ && NF == 2' "$TOOLS/package_blobs.txt" | wc -l)" ] && ok "UP-t1: tools/package_blobs.txt is the reviewed list ($n entries)" || bad "UP-t1: tools/package_blobs.txt gives $n entries"
+[ "$n" -gt 0 ] && [ "$n" = "$(grep -vc '^#' "$TOOLS/package_blobs.txt")" ] && ok "UP-t1: tools/package_blobs.txt is the reviewed list ($n entries)" || bad "UP-t1: tools/package_blobs.txt gives $n entries"
 for f in "githooks/pre-push" "prepush.sh" "land_check.sh" "verdict_read.py"; do
     [ "$(grep -cE 'diff(", "| )--full-index' "$TOOLS/$f")" = 1 ] && ok "UP-t2: $f gives the scan full blob ids" || bad "UP-t2: $f does not give the scan full blob ids"
 done

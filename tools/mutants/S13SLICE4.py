@@ -1,6 +1,7 @@
 # ORIGINAL: S13SLICE4 (audit D-1671 item 3) — no swipl-devel counterpart.
 # tools/mutants/S13SLICE4.py — the mutation list of the rule for upstream's own files in tools/githooks/dterm.sh: a file is not read
-# for the D-0164 terms only when its path and its git blob id are one entry of tools/package_blobs.txt. Mirrors DTERM3.py.
+# for the D-0164 terms only when its path here and its git blob id are one entry of tools/package_blobs.txt; a row with a second
+# path gives its entry to that path only (audit D-1674 item 1). Mirrors DTERM3.py.
 #
 # Run in CI by tools/mutate_ci.py. Each entry is a dict: `id`, `file`, `old` (occurs EXACTLY once), `new`, `targets`, with a
 # `(KILL ...)` clause naming the row of tools/test_dterm.sh that kills the mutant. TARGETS name every test that runs dterm.sh or a
@@ -13,6 +14,7 @@ T = TARGETS
 D = "tools/githooks/dterm.sh"
 L = "tools/package_blobs.txt"
 MATCH = 'listed = (plain && blob != "" && substr($0, 1, 6) == "+++ b/" && ((blob "\\t" substr($0, 7)) in own))'
+EMIT = 'out[++k] = substr($0, 13, 40) "\\t" here'
 ZLIB = "100644 blob c68ca82d01e600f7b06ef2ee67b246bf2468538c\tpackages/zlib/zlib.pl\n"
 
 MUTANTS = [
@@ -38,8 +40,8 @@ MUTANTS = [
          old=" || here in seen) { bad = 1; exit }", new=") { bad = 1; exit }"),
     dict(id="SL11 a path outside packages/ is accepted (KILL: row 'UP-l7')", file=D, targets=T,
          old='if (index(f[2], "packages/") != 1 || index(here, "packages/") != 1 || here in seen)', new="if (here in seen)"),
-    dict(id="SL12 a file that lies at another path here is exempt (KILL: row 'UP-b4')", file=D, targets=T,
-         old="if (n == 2) out[++k]", new="out[++k]"),
+    dict(id="SL12 a row with a second path gives nothing (KILL: rows 'UP-b4', 'UP-n1')", file=D, targets=T,
+         old=EMIT, new="if (n == 2) " + EMIT),
     dict(id="SL13 a diff that cannot be read passes (KILL: row 'UP-f1')", file=D, targets=T,
          old='LC_ALL=C awk "$D0164_ADDED_AWK"\n    st="${PIPESTATUS[*]}"\n    [ "$st" = "0 0" ]',
          new='LC_ALL=C awk "$D0164_ADDED_AWK"\n    st="${PIPESTATUS[*]}"\n    [ -n "$st" ]'),
@@ -59,4 +61,14 @@ MUTANTS = [
          targets=T, old=":- module(zlib,", new=":- module(Zlib,"),
     dict(id="SL21 the list drops packages/zlib/zlib.pl (KILL: row 'UP-t1'; test_vendored_packages.jl: the present set, and the submodules)",
          file=L, targets=T, old=ZLIB, new=""),
+    dict(id="SL22 a moved row exempts upstream's path as well (KILL: rows 'UP-m3', 'UP-n3')", file=D, targets=T,
+         old=EMIT, new=EMIT + '; if (n == 3) out[++k] = substr($0, 13, 40) "\\t" f[2]'),
+    dict(id="SL23 a moved row exempts upstream's path, not the path here (KILL: rows 'UP-b4', 'UP-m3', 'UP-n1', 'UP-n3')", file=D,
+         targets=T, old=EMIT, new='out[++k] = substr($0, 13, 40) "\\t" f[2]'),
+    dict(id="SL24 the second path may lie outside packages/ (KILL: rows 'UP-m5a', 'UP-m5b')", file=D, targets=T,
+         old=' || index(here, "packages/") != 1', new=""),
+    dict(id="SL25 the second path is not held as taken (KILL: row 'UP-m5d')", file=D, targets=T,
+         old="seen[here] = 1", new="seen[f[2]] = 1"),
+    dict(id="SL26 a line with two second paths is accepted (KILL: row 'UP-m5c')", file=D, targets=T,
+         old="n > 3 ||", new="n > 4 ||"),
 ]

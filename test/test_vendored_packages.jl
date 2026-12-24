@@ -79,6 +79,13 @@ end
     for (r, g) in zip(rows, got)
         @test (r[4], g) == (r[4], r[2])                 # a missing file gives "" and fails here too
     end
+    # a row with a second path: the file lies at that path here (its blob is checked above, its upstream path below);
+    # tools/githooks/dterm.sh exempts it there and nowhere else (audit D-1674 item 1)
+    moved = Set((r[3], r[4]) for r in rows if r[3] != r[4])
+    @test (
+        "packages/pengines/web/js/pengines.js", "packages/pengines/http/web/js/pengines.js"
+    ) in moved
+    @test ("packages/swipy/janus/janus.pl", "packages/swipy/janus.pl") in moved
     listed = String[r[4] for r in rows]
     @test isempty(intersect(listed, _VK_OURS))
     @test _vk_present() == sort!(vcat(listed, _VK_OURS))   # nothing added, nothing missing

@@ -4,7 +4,7 @@
 # list, tools/plunit_blobs.txt) that is a byte-identical copy of a file of the pinned upstream tree, as `git ls-tree -r` lists it there.
 #
 #   tools/vendor_packages.sh manifest < ROWS    print the list for ROWS, one per line: `<upstream path>`, or `<upstream path><TAB><path here>`
-#                                               for a file that lies at another path here (such a row gives no exemption from any scan)
+#                                               for a file that lies at another path here (dterm.sh then exempts it at that path only)
 #   tools/vendor_packages.sh check              the committed list, line for line, is what upstream's tree gives for its own rows
 #                                               (exit 0 equal, 1 it differs, 3 no upstream checkout: nothing was compared)
 #

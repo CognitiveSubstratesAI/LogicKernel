@@ -190,18 +190,20 @@ d0164_join() {
 
 # UPSTREAM'S OWN FILES (audit D-1671 item 3). A file copied from the pinned upstream tree may hold the terms: its text is
 # upstream's, public there. It is let through only when its path here AND its git blob id are one entry of the list
-# tools/package_blobs.txt (`git ls-tree -r` lines of the pinned tree: blob id and upstream's path). The scan reads the list
+# tools/package_blobs.txt (`git ls-tree -r` lines of the pinned tree: blob id and upstream's path, and the path here when it
+# is another one). The scan reads the list
 # itself, nothing in the file or its name counts, and one changed byte is another blob id. The list is used only when
 #   - its SHA-256 is D0164_LIST_SHA256 (a change of the list is a reviewed change to THIS file, as a token is),
 #   - its first line names the commit tools/SWIPL_VERSION pins (a new pin needs a new list), and
 #   - every line is well formed and lies under packages/, no path comes twice;
 # otherwise no file is exempt and every added line is read. That the list IS upstream's tree is proved where there is an
 # upstream checkout: tools/vendor_packages.sh check (run by tools/test_dterm.sh) and test/test_vendored_packages.jl.
-# A list line with a second path (a file that lies at another path here) gives no exemption: the paths are not equal.
+# A list line with a second path (audit D-1674 item 1) is a file that lies at another path here: its entry is (blob id, the
+# second path). That row gives nothing to any other path, upstream's path on the same line included.
 D0164_LIST="$(cd "${BASH_SOURCE[0]%/*}" 2> /dev/null && pwd)/../package_blobs.txt"
 D0164_PIN="${D0164_LIST%/*}/SWIPL_VERSION"
-D0164_LIST_SHA256='f63906fee76a2c16ba7933aea0a233eff3e216fef8af172e9543774bb8a2531d'
-# stdin: the list; stdout: `<blob id><TAB><path>` of each entry, only when the whole list is well formed
+D0164_LIST_SHA256='065098a35bf835fb34ffe33e524247209b0a7a1eee22c4220ec5ce81fa32fa4e'
+# stdin: the list; stdout: `<blob id><TAB><path here>` of each entry, only when the whole list is well formed
 D0164_LIST_AWK='
 NR == 1 { if (index($0, "# SWI-Prolog/swipl-devel " pin " ") != 1) { bad = 1; exit }; next }
 /^#/ { next }
@@ -211,7 +213,7 @@ NR == 1 { if (index($0, "# SWI-Prolog/swipl-devel " pin " ") != 1) { bad = 1; ex
     here = f[n]
     if (index(f[2], "packages/") != 1 || index(here, "packages/") != 1 || here in seen) { bad = 1; exit }
     seen[here] = 1
-    if (n == 2) out[++k] = substr($0, 13, 40) "\t" here
+    out[++k] = substr($0, 13, 40) "\t" here
 }
 END { if (bad || !k) exit 1; for (i = 1; i <= k; i++) print out[i] }'
 # d0164_upstream — print the entries, or nothing, a reason on stderr and status 1
@@ -250,7 +252,7 @@ D0164_ADDED_AWK='
 hunk && /^\+/ && !listed { print (exempt ? "\035" : "") $0 }
 END {
     if (!started) exit 1
-    if (skipped) print "dterm: " skipped " file(s) not read: each is upstream\047s own blob at its own path (tools/package_blobs.txt)" > "/dev/stderr"
+    if (skipped) print "dterm: " skipped " file(s) not read: each is upstream\047s own blob at its listed path (tools/package_blobs.txt)" > "/dev/stderr"
 }'
 d0164_added() {
     local own st
