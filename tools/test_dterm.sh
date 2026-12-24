@@ -20,6 +20,9 @@
 # D-0652 item 1 (Q4): TERMS164 is D-0164's six terms plus five more words (rows "P4-*", assembled from pieces like every
 # term here; they were the rows "gap-*" that passed before).
 #
+# (9) UPSTREAM'S OWN FILES (audit D-1671 item 3; rows "UP-*"): a file is exempt only when its path and its git blob id are one
+# entry of tools/package_blobs.txt, and only while that list is the reviewed one and the pin's.
+#
 # SEAM: LOGICKERNEL_DTERM_TOOLS=<a copy of tools/> (githooks/dterm.sh, githooks/pre-push, prepush.sh are read from
 # it): the mutation proof runs this very file against hand-broken copies (evidence/HOOKTERM1/mutation_proof.sh).
 # The strong terms below are assembled from pieces so that this file does not match the grep it tests.
@@ -528,6 +531,93 @@ done
 mkdiff src/a.jl "++ b/tools/test_dterm.sh" "$JOINED" | dhits > /dev/null && ok "D1616-x4: an added line that looks like a header exempts nothing" || bad "D1616-x4: a content line spoofs the exempt path"
 { mkdiff tools/test_dterm.sh "x"; mkdiff src/a.jl "$JOINED"; } | dhits > /dev/null && ok "D1616-x5: the exemption ends with its file" || bad "D1616-x5: the exemption leaks into the next file"
 mkdiff src/a.jl "++x the $ABO" | dhits > /dev/null && ok "D1616-x6: an added line that starts with a plus is read" || bad "D1616-x6: an added line that starts with a plus is skipped"
+
+# --- D-1671 item 3 (2026-12-24): a file that is upstream's own, by path AND blob id (rows "UP-*") ------------------------
+# A scratch repository with real files, read with the call sites' own `git diff --full-index`; the list is a fixture (the
+# real one is checked below), its SHA-256 and the pin are set as dterm.sh sets them.
+UPR="$SCRATCH/up"; UPL="$SCRATCH/uplist"; mkdir -p "$UPR" "$UPL"
+upg() { git -C "$UPR" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+PINX=1111111111111111111111111111111111111111
+upg init -q . && upg commit -q --allow-empty -m base
+UPBASE="$(upg rev-parse HEAD)"
+UPTEXT="% upstream's comment: the $ABO of a goal
+w :- x('ab' 'ort').
+y."
+A=packages/p/a.pl; B=packages/p/b.pl; M=packages/p/here/m.pl
+printf '%s\n' "$UPTEXT" > "$UPL/a"; printf '%s\n%% b\n' "$UPTEXT" > "$UPL/b"; printf '%s\n%% m\n' "$UPTEXT" > "$UPL/m"
+BA="$(git hash-object --no-filters "$UPL/a")"; BB="$(git hash-object --no-filters "$UPL/b")"; BM="$(git hash-object --no-filters "$UPL/m")"
+uplist() {  # uplist NAME [HEADER-COMMIT [EXTRA-LINE]] — a well-formed list with an optional extra line
+    { echo "# SWI-Prolog/swipl-devel ${2:-$PINX} — fixture"; printf '100644 blob %s\t%s\n' "$BA" "$A" "$BB" "$B"; printf '100644 blob %s\t%s\t%s\n' "$BM" packages/p/m.pl "$M"; [ -z "${3:-}" ] || printf '%s\n' "$3"; } > "$UPL/$1"
+}
+upsha() { sha256sum < "$1" | cut -d' ' -f1; }
+uplist good; echo "commit: $PINX" > "$UPL/PINFILE"
+# upcommit PATH FILE [PATH FILE]... — one commit on UPBASE that adds the files
+upcommit() {
+    upg checkout -q --detach "$UPBASE"
+    while [ $# -gt 0 ]; do mkdir -p "$UPR/$(dirname "$1")"; cp "$2" "$UPR/$1"; upg add -- "$1"; shift 2; done
+    upg commit -q -m files
+}
+uphits() { D0164_LIST="${L:-$UPL/good}"; D0164_PIN="$UPL/PINFILE"; D0164_LIST_SHA256="${H:-$(upsha "$D0164_LIST" 2> /dev/null)}"; d0164_added 2> /dev/null | d0164_filter | grep -iE "$TERMS164"; }
+updiff() { upg diff "${@:---full-index}" "$UPBASE" HEAD; }
+up_refused() { if (updiff | uphits) > /dev/null; then ok "$1"; else bad "$1: NOT refused"; fi; }
+up_passes() {  # the raw added lines must hold a term, or the row proves nothing
+    if ! updiff | grep '^+' | grep -qiE "$TERMS164"; then bad "$1: the row is vacuous"
+    elif h="$(updiff | uphits)"; then bad "$1" "still a hit: $h"; else ok "$1"; fi
+}
+upcommit "$A" "$UPL/a"
+up_passes "UP-a1: an allowed file passes (its path and its blob id are one entry)"
+L="$UPL/none" H="$(upsha "$UPL/good")" up_refused "UP-l1: the same file with the list missing"
+mkdir -p "$UPL/dir"; L="$UPL/dir" H="$(upsha "$UPL/good")" up_refused "UP-l2: with a list that cannot be read"
+{ cat "$UPL/good"; echo "# x"; } > "$UPL/grown"; L="$UPL/grown" H="$(upsha "$UPL/good")" up_refused "UP-l3: with a list that is not the reviewed one (SHA-256)"
+L="$UPL/grown" up_passes "UP-l3b: the same list under its own SHA-256 (the row above is the SHA-256)"
+uplist otherpin 2222222222222222222222222222222222222222; L="$UPL/otherpin" up_refused "UP-l4: with a list of another commit than the pin"
+uplist junk "$PINX" "packages/p/c.pl"; L="$UPL/junk" up_refused "UP-l5: with a list that holds a malformed line"
+uplist twice "$PINX" "$(printf '100644 blob %s\t%s' "$BB" "$A")"; L="$UPL/twice" up_refused "UP-l6: with a list that names a path twice"
+uplist outside "$PINX" "$(printf '100644 blob %s\t%s' "$BB" src/x.jl)"; L="$UPL/outside" up_refused "UP-l7: with a list that names a path outside packages/"
+: > "$UPL/empty"; L="$UPL/empty" up_refused "UP-l8: with an empty list"
+if (updiff --abbrev=12 | uphits) > /dev/null; then ok "UP-d1: an abbreviated blob id matches nothing"; else bad "UP-d1: an abbreviated blob id is matched"; fi
+o="$(updiff | (PATH="$BIN_REAL"; D0164_LIST="$UPL/good" D0164_PIN="$UPL/PINFILE" D0164_LIST_SHA256="$(PATH=/usr/bin:/bin upsha "$UPL/good")"; d0164_added 2> /dev/null | d0164_filter | grep -iE "$TERMS164"))"
+[ -n "$o" ] && ok "UP-l9: without sha256sum the list is not used" || bad "UP-l9: the list is used unchecked"
+sed '1s/upstream/Upstream/' "$UPL/a" > "$UPL/a1"
+[ "$(cmp -l "$UPL/a" "$UPL/a1" | wc -l)" = 1 ] && ok "UP-b0: the changed copy differs in exactly one byte" || bad "UP-b0: the changed copy does not differ in one byte"
+upcommit "$A" "$UPL/a1"; up_refused "UP-b1: a copy of an allowed file with one byte changed"
+upcommit packages/p/c.pl "$UPL/a"; up_refused "UP-b2: an allowed blob at a path that is not listed"
+upcommit "$B" "$UPL/a"; up_refused "UP-b3: an allowed blob at another entry's path"
+upcommit "$M" "$UPL/m"; up_refused "UP-b4: a listed file that lies at another path here than upstream's"
+upcommit "x/$A" "$UPL/a"; up_refused "UP-b5: an allowed blob below a longer path that ends in a listed one"
+upcommit "$A" "$UPL/a" packages/p/z.pl "$UPL/a1"; up_refused "UP-b6: the exemption ends with its file"
+upcommit "$A" "$UPL/a" "$B" "$UPL/b"; up_passes "UP-a2: two allowed files pass"
+{ echo "++ b/packages/p/s.pl"; echo "the $ABO"; } > "$UPL/spoof"
+uplist sp "$PINX" "$(printf '100644 blob %s\t%s' "$(git hash-object --no-filters "$UPL/spoof")" packages/p/s.pl)"
+upcommit packages/p/s.pl "$UPL/spoof"; L="$UPL/sp" up_passes "UP-b7a: a file that quotes its own listed path passes at that path"
+upcommit packages/p/other.pl "$UPL/spoof"; L="$UPL/sp" up_refused "UP-b7: at another path, the content that looks like the header of its listed path exempts nothing"
+printf 'f(x) = x\n' > "$UPL/plain"; upcommit src/f.jl "$UPL/plain"
+if (updiff | uphits) > /dev/null; then bad "UP-c1: a file with no hit is refused"; else ok "UP-c1: a file with no hit passes"; fi
+# a rename onto the listed path: the diff has rename lines, and the new side is the allowed blob
+UPOLD="$UPBASE"; for i in 1 2 3 4 5 6 7 8 9; do echo "line $i of a long file"; done > "$UPL/long"; { cat "$UPL/long"; printf '%s\n' "$UPTEXT"; } > "$UPL/longb"
+upcommit packages/p/old.pl "$UPL/long"; UPBASE="$(upg rev-parse HEAD)"
+upg mv packages/p/old.pl packages/p/r.pl; cp "$UPL/longb" "$UPR/packages/p/r.pl"; upg add -A; upg commit -q -m renamed
+uplist ren "$PINX" "$(printf '100644 blob %s\t%s' "$(git hash-object --no-filters "$UPL/longb")" packages/p/r.pl)"
+updiff --full-index -M | grep -q '^rename to' && ok "UP-r0: the fixture is a rename" || bad "UP-r0: the fixture is no rename"
+if (updiff --full-index -M | L="$UPL/ren" uphits) > /dev/null; then ok "UP-r1: a renamed file is read, although path and blob id are listed"; else bad "UP-r1: a renamed file is not read"; fi
+UPBASE="$UPOLD"
+# a section that says binary is never matched (the text after it is hand-made: git prints no hunk there)
+if { printf 'diff --git a/%s b/%s\nindex %s..%s 100644\nBinary files a/x and b/x differ\n+++ b/%s\n@@ -0,0 +1 @@\n+the %s\n' "$A" "$A" "$BB" "$BA" "$A" "$ABO"; } | uphits > /dev/null; then ok "UP-r2: a binary section is not matched"; else bad "UP-r2: a binary section is matched"; fi
+if { printf 'diff --cc %s\nindex %s..%s\n--- a/%s\n+++ b/%s\n@@ -0,0 +1 @@\n+the %s\n' "$A" "$BB" "$BA" "$A" "$A" "$ABO"; } | uphits > /dev/null; then ok "UP-r3: a combined diff is not matched"; else bad "UP-r3: a combined diff is matched"; fi
+# the reader itself: a diff that never reaches the awk refuses
+o="$(updiff | (cat() { return 1; }; d0164_added 2> /dev/null))"
+case "$o" in *"filter unavailable"*) ok "UP-f1: a diff that cannot be read refuses";; *) bad "UP-f1: a diff that cannot be read passes";; esac
+# the real list, in the tools/ under test: it is the reviewed one, and it is upstream's tree
+n="$(d0164_upstream 2> /dev/null | wc -l)"
+[ "$n" -gt 0 ] && [ "$n" = "$(awk -F'\t' '!/^#/ && NF == 2' "$TOOLS/package_blobs.txt" | wc -l)" ] && ok "UP-t1: tools/package_blobs.txt is the reviewed list ($n entries)" || bad "UP-t1: tools/package_blobs.txt gives $n entries"
+for f in "githooks/pre-push" "prepush.sh" "land_check.sh" "verdict_read.py"; do
+    [ "$(grep -cE 'diff(", "| )--full-index' "$TOOLS/$f")" = 1 ] && ok "UP-t2: $f gives the scan full blob ids" || bad "UP-t2: $f does not give the scan full blob ids"
+done
+if [ -n "${LOGICKERNEL_UPSTREAM_SWIPL_DEVEL:-}" ] || [ -e "$HOME/dev-zone/swipl-devel/.git" ]; then
+    o="$("$TOOLS/vendor_packages.sh" check 2>&1)" && ok "UP-t3: $o" || bad "UP-t3: the list is not upstream's tree" "$o"
+else
+    echo "  NOTE no swipl-devel checkout: the list was NOT compared with upstream's tree here (test/test_vendored_packages.jl does it in CI)"
+fi
 
 echo "test_dterm: $pass ok, $fail failed"
 [ "$fail" = 0 ] && [ "$pass" -gt 0 ]

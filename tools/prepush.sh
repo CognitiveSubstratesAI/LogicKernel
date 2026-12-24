@@ -120,7 +120,7 @@ step 6 "D-0164 term grep (diff $BASE..HEAD and the commit messages)"
 [ -f "$DTERM" ] || fail "D-0164 term grep" "$DTERM (the D-0164 terms and allowlist) is missing: the term grep cannot run"
 # shellcheck source=/dev/null
 . "$DTERM"
-git diff "$BASE..HEAD" | d0164_added | d0164_filter | grep -iE "$TERMS164" > "$L/d0164_diff.txt"
+git diff --full-index "$BASE..HEAD" | d0164_added | d0164_filter | grep -iE "$TERMS164" > "$L/d0164_diff.txt"
 git log "$BASE..HEAD" --format='%H %B' | d0164_filter | grep -iE "$TERMS164" > "$L/d0164_msg.txt"
 if [ -s "$L/d0164_diff.txt" ] || [ -s "$L/d0164_msg.txt" ]; then
     fail "D-0164 term grep" "D-0164: no upstream failure details in public text; reword:" \

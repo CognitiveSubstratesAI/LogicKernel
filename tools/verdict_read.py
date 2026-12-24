@@ -728,7 +728,7 @@ def landing_checks(root, sha, base, release=None):
             out.append(("src diff", False, "NON-EMPTY, the release names src-diff %s, the numstat hashes to another; %s" % (good[0], shown)))
         else:
             out.append(("src diff", True, "NON-EMPTY, released by src-diff %s; %s" % (digest, shown)))
-    rc, diff = git(root, "diff", "%s..%s" % (base, sha))
+    rc, diff = git(root, "diff", "--full-index", "%s..%s" % (base, sha))
     _, msgs = git(root, "log", "--format=%B", "%s..%s" % (base, sha))
     dterm = os.path.join(root, "tools", "githooks", "dterm.sh")
     if not os.path.isfile(dterm):

@@ -133,7 +133,7 @@ _ci_terms_check() {
         echo "pre-push: REFUSED — $top/tools/githooks/dterm.sh (the D-0164 terms and allowlist) is missing: the term grep cannot run" >&2
         return 1
     }
-    d="$(git -C "$top" diff "refs/remotes/$remote_name/main..$sha" 2>&1)" || {
+    d="$(git -C "$top" diff --full-index "refs/remotes/$remote_name/main..$sha" 2>&1)" || {
         echo "pre-push: REFUSED — cannot diff refs/remotes/$remote_name/main..${sha:0:7} for the D-0164 term grep: $d" >&2
         return 1
     }

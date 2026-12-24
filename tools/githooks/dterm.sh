@@ -6,7 +6,8 @@
 #   D0164_ALLOW   the EXACT-TOKEN ALLOWLIST: upstream identifiers and two phrases that contain a strong term
 #                 only as a substring of an ordinary name/word. Reviewed once (D-0650 item 1); adding a token is a
 #                 reviewed change to THIS file, with a row in tools/test_dterm.sh.
-#   d0164_added   a `git diff` on stdin -> its added lines (see at the function).
+#   d0164_added   a `git diff --full-index` on stdin -> its added lines (see at the function), without those of a file that
+#                 is upstream's own: its path AND its git blob id are an entry of tools/package_blobs.txt (audit D-1671 item 3).
 #   d0164_filter  stdin -> stdout, line for line (plus one marker line per joined spelling, D-1616): every occurrence of an allowlisted token is deleted when it is a
 #                 WHOLE token — the character before it and the character after it are not [A-Za-z0-9_] (or the
 #                 line begins/ends there). A token with an identifier character glued to it (a longer name that
@@ -187,18 +188,76 @@ d0164_join() {
     LC_ALL=C awk -v terms="$TERMS164" -v mark="$D0164_JOINED_MARK" "$D0164_JOIN_AWK"
 }
 
-# d0164_added — stdin: a `git diff`; stdout: its added lines (every `+` line inside a hunk). The callers feed this to
+# UPSTREAM'S OWN FILES (audit D-1671 item 3). A file copied from the pinned upstream tree may hold the terms: its text is
+# upstream's, public there. It is let through only when its path here AND its git blob id are one entry of the list
+# tools/package_blobs.txt (`git ls-tree -r` lines of the pinned tree: blob id and upstream's path). The scan reads the list
+# itself, nothing in the file or its name counts, and one changed byte is another blob id. The list is used only when
+#   - its SHA-256 is D0164_LIST_SHA256 (a change of the list is a reviewed change to THIS file, as a token is),
+#   - its first line names the commit tools/SWIPL_VERSION pins (a new pin needs a new list), and
+#   - every line is well formed and lies under packages/, no path comes twice;
+# otherwise no file is exempt and every added line is read. That the list IS upstream's tree is proved where there is an
+# upstream checkout: tools/vendor_packages.sh check (run by tools/test_dterm.sh) and test/test_vendored_packages.jl.
+# A list line with a second path (a file that lies at another path here) gives no exemption: the paths are not equal.
+D0164_LIST="$(cd "${BASH_SOURCE[0]%/*}" 2> /dev/null && pwd)/../package_blobs.txt"
+D0164_PIN="${D0164_LIST%/*}/SWIPL_VERSION"
+D0164_LIST_SHA256='a3558fabc9ace88ce65e1d66122c2c0b64eb4bffe5f921e9991beca5ca22d791'
+# stdin: the list; stdout: `<blob id><TAB><path>` of each entry, only when the whole list is well formed
+D0164_LIST_AWK='
+NR == 1 { if (index($0, "# SWI-Prolog/swipl-devel " pin " ") != 1) { bad = 1; exit }; next }
+/^#/ { next }
+{
+    n = split($0, f, "\t")
+    if (n < 2 || n > 3 || !match($0, /^100(644|755) blob [0-9a-f]+\t/) || RLENGTH != 53) { bad = 1; exit }
+    here = f[n]
+    if (index(f[2], "packages/") != 1 || index(here, "packages/") != 1 || here in seen) { bad = 1; exit }
+    seen[here] = 1
+    if (n == 2) out[++k] = substr($0, 13, 40) "\t" here
+}
+END { if (bad || !k) exit 1; for (i = 1; i <= k; i++) print out[i] }'
+# d0164_upstream — print the entries, or nothing, a reason on stderr and status 1
+d0164_upstream() {
+    local text sum pin
+    text="$(cat "$D0164_LIST" 2> /dev/null)" && [ -n "$text" ] &&
+        sum="$(printf '%s\n' "$text" | sha256sum 2> /dev/null)" && [ "${sum%% *}" = "$D0164_LIST_SHA256" ] &&
+        pin="$(sed -n 's/^commit: \([0-9a-f]*\)$/\1/p' "$D0164_PIN" 2> /dev/null)" && [ "${#pin}" = 40 ] &&
+        printf '%s\n' "$text" | LC_ALL=C awk -v pin="$pin" "$D0164_LIST_AWK" && return 0
+    echo "dterm: tools/package_blobs.txt is missing, unreadable, not the reviewed list or not the pin's: no file counts as upstream's copy" >&2
+    return 1
+}
+
+# d0164_added — stdin: a `git diff --full-index`; stdout: its added lines (every `+` line inside a hunk). The callers feed this to
 # d0164_filter. EXEMPT from the joined-pieces rule, by exact path and nothing wider: tools/githooks/dterm.sh and
 # tools/test_dterm.sh, which are assembled from pieces on purpose so that they do not match their own grep. Their
 # added lines are still grepped for the plain terms: they are only tagged with \035, which d0164_join reads.
+# A file of the list above is skipped when the diff says so with certainty: a `diff --git` section whose `index` line
+# carries the FULL new blob id (the callers pass --full-index) and whose `+++ b/<path>` is that entry's path. A rename, a
+# copy, a rewrite, a binary section, a quoted path or an abbreviated id is never matched, so its added lines are read.
+# The number of skipped files goes to stderr.
 # A failing awk yields the sentinel (a broken or missing awk also fails the probe of d0164_filter).
+# awk's input is the entries, one line \034, then the diff.
 D0164_ADDED_AWK='
-/^diff --/ { hunk = 0; exempt = 0; next }
-!hunk && /^\+\+\+ / { exempt = ($0 == "+++ b/tools/githooks/dterm.sh" || $0 == "+++ b/tools/test_dterm.sh"); next }
+!started { if ($0 == "\034") started = 1; else own[$0] = 1; next }
+/^diff --/ { hunk = 0; exempt = 0; listed = 0; blob = ""; plain = ($0 ~ /^diff --git /); next }
+!hunk && /^index / { n = split($2, id, /\.\./); blob = (n == 2 && length(id[2]) == 40) ? id[2] : ""; next }
+!hunk && /^(similarity |dissimilarity |rename |copy |Binary files |GIT binary patch)/ { plain = 0; next }
+!hunk && /^\+\+\+ / {
+    exempt = ($0 == "+++ b/tools/githooks/dterm.sh" || $0 == "+++ b/tools/test_dterm.sh")
+    listed = (plain && blob != "" && substr($0, 1, 6) == "+++ b/" && ((blob "\t" substr($0, 7)) in own))
+    skipped += listed
+    next
+}
 /^@@/ { hunk = 1; next }
-hunk && /^\+/ { print (exempt ? "\035" : "") $0 }'
+hunk && /^\+/ && !listed { print (exempt ? "\035" : "") $0 }
+END {
+    if (!started) exit 1
+    if (skipped) print "dterm: " skipped " file(s) not read: each is upstream\047s own blob at its own path (tools/package_blobs.txt)" > "/dev/stderr"
+}'
 d0164_added() {
-    LC_ALL=C awk "$D0164_ADDED_AWK" || printf '%s\n' "$D0164_SENTINEL"
+    local own st
+    own="$(d0164_upstream)" || own=""
+    { [ -z "$own" ] || printf '%s\n' "$own"; printf '\034\n'; cat; } | LC_ALL=C awk "$D0164_ADDED_AWK"
+    st="${PIPESTATUS[*]}"
+    [ "$st" = "0 0" ] || printf '%s\n' "$D0164_SENTINEL"
 }
 
 # d0164_prog — print the sed program for D0164_ALLOW (nothing, and a non-zero status, when sed fails)

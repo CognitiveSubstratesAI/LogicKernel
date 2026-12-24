@@ -157,7 +157,7 @@ step_git() {
     if [ ! -f tools/githooks/dterm.sh ]; then row d0164 FAIL "tools/githooks/dterm.sh is not in the trusted tree"; return 0; fi
     # shellcheck source=tools/githooks/dterm.sh
     . tools/githooks/dterm.sh
-    d="$(git diff "$base" "$sha")"
+    d="$(git diff --full-index "$base" "$sha")"
     m="$(git log --format='%H %B' "$base..$sha")"
     dh="$(printf '%s\n' "$d" | d0164_added | d0164_filter | grep -iE "$TERMS164")"
     mh="$(printf '%s\n' "$m" | d0164_filter | grep -iE "$TERMS164")"
