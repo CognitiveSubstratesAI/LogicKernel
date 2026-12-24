@@ -493,7 +493,8 @@ function _tr_chunk_rows(::Type{T}) where {T}
     # the ninth starts the first chunk: 1024 bytes, (1024 - 72) / 40 = 23 nodes
     n9 = LK.new_trie_node(tr, _tk(9))
     c = tr.chunks
-    @test c !== nothing && c.bytes == 1024 && c.size == 23 && (@atomic c.used) == 1 && c.live == 1 &&
+    @test c !== nothing && c.bytes == 1024 && c.size == 23 && (@atomic c.used) == 1 &&
+        c.live == 1 &&
         c.next === nothing
     @test c.free == 0 && c.nfree == 0 && c.sweep_at == 1024 && c.flags == 0
     @test (tr.nodes[n9].flags & LK.TN_CHUNKED) != 0 && tr.nodes[n9].chunk === c &&

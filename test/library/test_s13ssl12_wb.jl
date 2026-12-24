@@ -97,7 +97,8 @@ function _ssl12_etc(dir::String)
         ((1, "server", "Server", "apenoot1"), (2, "client", "Client", "apenoot2"))
         key, cert = f(who * "/" * who * "-key.pem"), f(who * "/" * who * "-cert.pem")
         csr = joinpath(dir, who * ".csr")
-        subject = base * "/L=Amsterdam/O=Diff Automatisering/OU=" * unit *
+        subject =
+            base * "/L=Amsterdam/O=Diff Automatisering/OU=" * unit *
             "/CN=J. van der Steen/emailAddress=J.van.der.Steen@diff.nl"
         _ssl12_openssl(
             "req", "-new", "-newkey", "rsa:2048", "-passout", "pass:" * pw,

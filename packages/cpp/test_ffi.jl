@@ -248,7 +248,7 @@ function pl_query_rc_status_str4_va(
     end
     return _ffi_rc(
         PL_unify_bool(ld, t0 + 2, rc_bool) &&
-        PL_unify_string_chars(ld, t0 + 3, codeunits(status_str))
+            PL_unify_string_chars(ld, t0 + 3, codeunits(status_str))
     )
 end
 
@@ -324,8 +324,10 @@ function pl_ffi_get_environ1_va(
     tail = PL_copy_term_ref(ld, t0)
     item = PL_new_term_ref(ld)
     for e in test_ffi_environ
-        (PL_unify_list(ld, tail, item, tail) &&
-         PL_unify_atom_chars(ld, item, codeunits(e))) || return FFALSE
+        (
+            PL_unify_list(ld, tail, item, tail) &&
+            PL_unify_atom_chars(ld, item, codeunits(e))
+        ) || return FFALSE
     end
     return _ffi_rc(PL_unify_nil(ld, tail))
 end
@@ -339,8 +341,10 @@ function pl_ffi_get_environ2_va(
     l = PL_new_term_ref(ld)
     PL_put_nil(ld, l)
     for n in length(test_ffi_environ):-1:1
-        (PL_put_atom_chars(ld, item, codeunits(test_ffi_environ[n])) &&
-         PL_cons_list(ld, l, item, l)) || return FFALSE
+        (
+            PL_put_atom_chars(ld, item, codeunits(test_ffi_environ[n])) &&
+            PL_cons_list(ld, l, item, l)
+        ) || return FFALSE
     end
     return _ffi_rc(PL_unify(ld, l, t0))
 end
@@ -548,7 +552,13 @@ function unify_arg_value(
     elseif type == PL_FLOAT
         return PL_unify_term(gd, ld, t, PL_FUNCTOR_CHARS, "float", 1, PL_FLOAT, value)
     elseif type == PL_TERM || type == PL_LIST_PAIR || type == PL_DICT
-        kind = type == PL_TERM ? "term" : type == PL_LIST_PAIR ? "list_pair" : "dict"
+        kind = if type == PL_TERM
+            "term"
+        elseif type == PL_LIST_PAIR
+            "list_pair"
+        else
+            "dict"
+        end
         fname, arity = value::Tuple{T, Int}
         return PL_unify_term(
             gd, ld, t, PL_FUNCTOR_CHARS, kind, 2, PL_ATOM, fname, PL_INT64, arity

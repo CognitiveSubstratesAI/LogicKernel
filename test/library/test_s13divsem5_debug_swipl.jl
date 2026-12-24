@@ -100,6 +100,6 @@ end
     @test length(map.freed) == 2
     LK.am_exit_scan(ld, map)
     @test _ds5_text(ld, err) ==
-          "Destroying node with key = b\nDestroying node with key = a\n"
+        "Destroying node with key = b\nDestroying node with key = a\n"
     @test isempty(map.freed) && map.active == 0
 end

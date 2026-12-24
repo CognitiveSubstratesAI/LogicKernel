@@ -44,7 +44,8 @@ const _DT_GOAL = """
 @testset "set_thread(Id, debug_mode(true)): the caller's stacks shift at once, the owner's at its next check, no third's (pl-thread.c:3083)" begin
     # swipl 10.1.20's line
     expected = "r(owner(d(0,0,0),d(1,1,1),true),third(d(0,0,0),false),main(1,false))"
-    _R_SWIPL && @test _rswipl([], []; main_text="main :- $(_DT_GOAL), write(R), nl.") == [expected]
+    _R_SWIPL &&
+        @test _rswipl([], []; main_text="main :- $(_DT_GOAL), write(R), nl.") == [expected]
     gd, ld = _dt_new()
     try
         t = LK.PL_new_term_refs(ld, 3)                          # Goal-R
@@ -76,7 +77,8 @@ end
             @test !ld.queries[q1].debugSave && !ld.queries[q2].debugSave
             @test LK.debugmode(ld, true, nothing, flags, caller)
             on = flags == LK.DBG_ALL
-            @test ld.debugstatus_debugging && ld.queries[q2].debugSave == on && ld.queries[q1].debugSave == on
+            @test ld.debugstatus_debugging && ld.queries[q2].debugSave == on &&
+                ld.queries[q1].debugSave == on
             LK.PL_cut_query(ld, inner)
             LK.PL_close_foreign_frame(ld, fid)
             LK.PL_cut_query(ld, outer)

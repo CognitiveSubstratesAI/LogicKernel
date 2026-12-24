@@ -449,11 +449,17 @@ function pl_tipc_setopt2_va(
                 elseif _sym_is(val, :critical)
                     3
                 else
-                    return PL_domain_error(ld, "low, medium, high, or critical", a1) ?
-                           FTRUE : FFALSE
+                    return if PL_domain_error(ld, "low, medium, high, or critical", a1)
+                        FTRUE
+                    else
+                        FFALSE
+                    end
                 end
-                return tipc_setopt(ld, socket, NB_TIPC_IMPORTANCE, ival) == 0 ?
-                       FTRUE : FFALSE
+                return if tipc_setopt(ld, socket, NB_TIPC_IMPORTANCE, ival) == 0
+                    FTRUE
+                else
+                    FFALSE
+                end
             end
         end
 
@@ -482,8 +488,11 @@ function pl_tipc_setopt2_va(
                     return PL_domain_error(ld, "timeout", a1) ? FTRUE : FFALSE
                 end
                 ims = unsafe_trunc(Cint, ms)
-                return tipc_setopt(ld, socket, NB_TIPC_CONN_TIMEOUT, Int(ims)) == 0 ?
-                       FTRUE : FFALSE
+                return if tipc_setopt(ld, socket, NB_TIPC_CONN_TIMEOUT, Int(ims)) == 0
+                    FTRUE
+                else
+                    FFALSE
+                end
             end
         end
 
@@ -692,8 +701,11 @@ function tipc_socket2_va(
     elseif _sym_is(a, :stream)
         SOCK_STREAM
     else
-        return PL_domain_error(ld, "rdm, dgram, seqpacket, or stream", opt) ?
-               FTRUE : FFALSE
+        return if PL_domain_error(ld, "rdm, dgram, seqpacket, or stream", opt)
+            FTRUE
+        else
+            FFALSE
+        end
     end
     return create_tipc_socket(ld, PL__t0, type) ? FTRUE : FFALSE
 end
@@ -770,8 +782,11 @@ function pl_tipc_bind3_va(
         elseif _sym_is(val, :all) && _sym_is(a, :no_scope)
             addrlen = 0
         else
-            return pl_error(ld, CLIB_ERR_DOMAIN, a1, "node, cluster, or zone") ?
-                   FTRUE : FFALSE
+            return if pl_error(ld, CLIB_ERR_DOMAIN, a1, "node, cluster, or zone")
+                FTRUE
+            else
+                FFALSE
+            end
         end
 
         scope = _sym_is(a, :scope) ? ival : -ival

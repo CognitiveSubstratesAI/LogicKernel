@@ -826,7 +826,9 @@ function term_to_fastheap(
         end
     end
 
-    return fastheap_term{T}(length(data) + length(values), length(data), flags, data, values)
+    return fastheap_term{T}(
+        length(data) + length(values), length(data), flags, data, values
+    )
 end
 
 # PORT: pl-copyterm.c free_fastheap
@@ -856,7 +858,8 @@ end
 function put_fastheap(
     ld::PL_local_data{T}, fht::fastheap_term{T}, t::term_t
 )::Bool where {T}
-    ensureGlobalSpace(ld, fht.data_len, ALLOW_GC | ALLOW_SHIFT, :put_fastheap) || return false   # G1-GC safe point: put_fastheap
+    ensureGlobalSpace(ld, fht.data_len, ALLOW_GC | ALLOW_SHIFT, :put_fastheap) ||
+        return false   # G1-GC safe point: put_fastheap
 
     o = allocGlobalCells!(ld, fht.term_len)                 # o = gTop
     e = o + fht.term_len

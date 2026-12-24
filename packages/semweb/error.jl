@@ -45,7 +45,8 @@ function cached_expansion(caches::prefix_caches, alias::word, loc::word)::word
     for c in caches.cache
         gen0 = @atomic c.generation
         uri = @atomic c.uri
-        if (@atomic c.loc) == loc && (@atomic c.alias) == alias && gen0 == (@atomic c.generation)
+        if (@atomic c.loc) == loc && (@atomic c.alias) == alias &&
+            gen0 == (@atomic c.generation)
             return uri
         end
     end
@@ -123,7 +124,9 @@ end
 # PORT: error.h get_bool_arg_ex
 # DIVERGES: returns the Boolean, or `nothing` where C returns false, where C writes `*val`.
 "The Boolean argument `a` of `t`; raises a type error if there is none (error.h)."
-function get_bool_arg_ex(ld::PL_local_data{T}, a::Int, t::term_t)::Union{Nothing, Bool} where {T}
+function get_bool_arg_ex(
+    ld::PL_local_data{T}, a::Int, t::term_t
+)::Union{Nothing, Bool} where {T}
     arg = PL_new_term_ref(ld)
     if !PL_get_arg(ld, a, t, arg)
         PL_type_error(ld, "compound", t)

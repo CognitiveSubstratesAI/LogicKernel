@@ -115,7 +115,10 @@ end
 @testset "S13TAB5: the variant of a shared table in the dependency graph (pl-tabling.c sdg_unify_table)" begin
     gd, ld, _ = _t5_world()
     f = joinpath(mktempdir(), "s13tab5_sdg.pl")
-    write(f, ":- table t5s/1 as shared.\n:- table t5l/1.\nt5s(1).\nt5l(1).\n:- t5s(_), t5l(_).\n")
+    write(
+        f,
+        ":- table t5s/1 as shared.\n:- table t5l/1.\nt5s(1).\nt5l(1).\n:- t5s(_), t5l(_).\n"
+    )
     st, _ = LK.load_file!(gd, ld, f)
     @test st === :ok
     defs = [

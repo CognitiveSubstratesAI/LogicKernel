@@ -59,7 +59,7 @@ function pk_run_test_file(
     plunit::Bool=true,
     also::Union{Nothing, Symbol}=nothing,
     units::Vector{Symbol}=Symbol[],
-    sockets::Bool=false,
+    sockets::Bool=false
 ) where {T}
     dir = joinpath(_PK_PACKAGES, pkg)
     path = joinpath(dir, file)

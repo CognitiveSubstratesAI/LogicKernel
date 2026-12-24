@@ -179,9 +179,12 @@ end
     @test 0 < n < all_
     @test !any(dynamic, 1:n)
     @test all(dynamic, (n + 1):all_)
-    ci = only(code_typed(
-        P._fcall_va, Tuple{Int, P.PL_local_data{_TE}, Int, Int, P.foreign_context{_TE}}; optimize=true
-    ))[1]
+    ci = only(
+        code_typed(
+            P._fcall_va, Tuple{Int, P.PL_local_data{_TE}, Int, Int, P.foreign_context{_TE}};
+            optimize=true
+        )
+    )[1]
     callees = Set{Symbol}()
     for st in ci.code
         st isa Expr && st.head === :invoke || continue

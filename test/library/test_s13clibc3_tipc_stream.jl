@@ -119,7 +119,9 @@ end
     @test LK.nbio_recvfrom(ld, s, zeros(UInt8, 8), from, len; flags=LK.MSG_DONTWAIT) == -1
     @test Libc.errno() == Libc.EAGAIN && LK.PL_exception(ld, 0) == 0     # the caller raises
     opts = h + 2                                            # [nonblock(true)]
-    @test LK.PL_put_term_from_chars(ld, opts, LK.REP_UTF8, 16, codeunits("[nonblock(true)]"))
+    @test LK.PL_put_term_from_chars(
+        ld, opts, LK.REP_UTF8, 16, codeunits("[nonblock(true)]")
+    )
     @test LK.PL_put_variable(ld, h + 1)
     a = LK.PL_new_term_refs(ld, 4)
     @test LK.PL_put_term(ld, a, h) && LK.PL_put_term(ld, a + 3, opts)
@@ -155,7 +157,8 @@ end
     @test _c3_error(ld) == ("socket_error", "enotsock")
     LK.PL_put_atom(ld, h + 1, LK.mk_sym(_C3T, :data))
     @test LK.PL_unify_term(
-        gd, ld, h + 2, LK.PL_FUNCTOR_CHARS, codeunits("port_id"), 2, LK.PL_INTEGER, 1, LK.PL_INTEGER, 2
+        gd, ld, h + 2, LK.PL_FUNCTOR_CHARS, codeunits("port_id"), 2, LK.PL_INTEGER, 1,
+        LK.PL_INTEGER, 2
     )
     @test LK.pl_tipc_send4_va(ld, h, 4, _c3_ctx()) == LK.FFALSE
     @test _c3_error(ld) == ("socket_error", "enotsock")

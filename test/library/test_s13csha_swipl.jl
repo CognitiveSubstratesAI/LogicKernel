@@ -100,15 +100,15 @@ end
     abc = Vector{UInt8}("abcdef")
     for (f, len, want) in (
         (LK.sha224, 28,
-         "23097d223405d8228642a477bda255b32aadbce4bda0b3f7e36c9da7"),
+            "23097d223405d8228642a477bda255b32aadbce4bda0b3f7e36c9da7"),
         (LK.sha256, 32,
-         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"),
         (LK.sha384, 48,
-         "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed" *
-         "8086072ba1e7cc2358baeca134c825a7"),
+            "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed" *
+            "8086072ba1e7cc2358baeca134c825a7"),
         (LK.sha512, 64,
-         "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a" *
-         "2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f")
+            "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a" *
+            "2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f")
     )
         got = f(abc, 3)
         @test length(got) == len && bytes2hex(got) == want
@@ -132,13 +132,14 @@ end
         @test bytes2hex(key) == want
     end
     @test bytes2hex(LK.derive_key(LK.clib_sha1_ctx, pwd, 8, raeburn, 21, 2, 50)) ==
-          "01dbee7f4a9e243e988b62c73cda935da05378b93244ec8f48a99e61ad799d86" *
+        "01dbee7f4a9e243e988b62c73cda935da05378b93244ec8f48a99e61ad799d86" *
           "4dc72e21cc9d691eb39f30ffb788a613443c"
     long = fill(UInt8('p'), 70)
     @test bytes2hex(
         LK.derive_key(LK.sha256_ctx, long, 70, Vector{UInt8}("salt"), 4, 3, 40)
-    ) == "96a1c57e266dc48cc008d5927daad2fc4daf6905e2a9365c04efaed5164f52f1" *
-         "b7be92b9d0edf9cd"
+    ) ==
+        "96a1c57e266dc48cc008d5927daad2fc4daf6905e2a9365c04efaed5164f52f1" *
+          "b7be92b9d0edf9cd"
 end
 
 # sha4pl.c and hash_stream.c each have an enum with these names: two sets of constants here.
