@@ -26,8 +26,9 @@
 #   3. SORTS. `qsort`/`sort_r` become `sort!` (stable here, where upstream's order among equal keys is whatever
 #      qsort leaves): the class numbering within one functor differs, the partition and the canonical result
 #      do not (see canonicalise).
-#   4. COMPARISON. `compareStandard` raises nothing in this kernel (src/pl-prims.jl), so `leaf_order.failed`
-#      is kept for the shape and never set.
+#   4. COMPARISON. `compareStandard_cells` answers `CMP_ERROR` only for two incomparable compounds (flag
+#      `incomparable` at `error`, src/pl-prims.jl); a leaf is never a compound, so `leaf_order.failed` is set only
+#      by the port of upstream's `default:` arm of `cmp_leaf`, which no input of the kernel reaches.
 
 "The largest value an edge (upstream's `int`) holds: pl-bisim.c compares sizes with `INT_MAX`."
 const BS_INT_MAX = 2147483647
@@ -136,7 +137,7 @@ end
 # ── LEAF NUMBERING ──────────────────────────────────────────────────────────────────────────────
 
 # PORT: pl-bisim.c leaf_order
-# DIVERGES: no `ld` field (the callers pass it); `failed` is never set (see the file header, 4).
+# DIVERGES: no `ld` field (the callers pass it); `failed` is set by `cmp_leaf`'s `CMP_ERROR` arm only (see the file header, 4).
 "The comparison's context (pl-bisim.c `leaf_order`): takes note if the comparison gave up."
 mutable struct leaf_order
     failed::Bool
@@ -147,8 +148,7 @@ end
     a < b ? CMP_LESS : (a > b ? CMP_GREATER : CMP_EQUAL)
 
 # PORT: pl-bisim.c cmp_leaf
-# DIVERGES: `a`, `b` are locations of the leaf cells; the standard order is `compareStandard_cells`, which cannot
-# fail (no CMP_ERROR case).
+# DIVERGES: `a`, `b` are locations of the leaf cells; the standard order is `compareStandard_cells`.
 "Order two leaves: variables first, by address, then by `compareStandard` (pl-bisim.c)."
 function cmp_leaf(ld::PL_local_data{T}, ctx::leaf_order, a::Int, b::Int)::Int where {T}
     wa, wb = ld.gstack[a], ld.gstack[b]
@@ -157,7 +157,12 @@ function cmp_leaf(ld::PL_local_data{T}, ctx::leaf_order, a::Int, b::Int)::Int wh
     va != vb && return va ? CMP_LESS : CMP_GREATER
     va && return _bs_scalar_cmp(a, b)                       # a variable is its own address
     wa == wb && return CMP_EQUAL                            # same word: certainly ==
-    return compareStandard_cells(ld, a, b, false)
+    rc = compareStandard_cells(ld, a, b, false)
+    rc == CMPEX_LESS && return CMP_LESS
+    rc == CMPEX_GREATER && return CMP_GREATER
+    rc == CMPEX_EQUAL && return CMP_EQUAL
+    ctx.failed = true                                       # CMP_ERROR: exception pending
+    return _bs_scalar_cmp(a, b)                             # keep sort_r() well behaved
 end
 
 # PORT: pl-bisim.c cmp_leaf_r
@@ -1269,20 +1274,14 @@ end
 
 # ── PREDICATES ──────────────────────────────────────────────────────────────────────────────────
 
-# ORIGINAL: upstream's `for(;;) { ...; if ( gTop + need > gMax ) rc = GLOBAL_OVERFLOW; ...; makeMoreStackSpace }`
-# retry loop, reduced: the global stack grows on demand, so the request is checked against the limit
-# (`ensureGlobalSpace`, which raises the overflow) and granted at once; the graph's locations stay valid. Returns the
-# position of the `need` cells, 0 with an exception raised.
-"`need` fresh global cells for a result, or 0 after raising the overflow."
-function _bs_alloc(ld::PL_local_data, need::Int)::Int
-    ensureGlobalSpace(ld, need) || return 0
-    base = allocGlobalNoShift(ld, need)
-    if base == 0
-        raiseStackOverflow(ld, GLOBAL_OVERFLOW)
-        return 0
-    end
-    return base
-end
+# The six `for(;;)` loops below are upstream's (pl-bisim.c:1647, :1714, :1983, :2099, :2163,
+# :2322 at 18168e62): the graph is made, the cells of the result are asked for
+# (`gTop + need > gMax`: `allocGlobalNoShift` answers 0), and when they do not fit the graph
+# is dropped, `makeMoreStackSpace(rc, ALLOW_GC|ALLOW_SHIFT)` makes room and the graph is made
+# again from the term references, as the collection may have moved the cells. DIVERGES: `need`
+# is allocated before the cells are written (upstream: `gTop += need` after); no
+# MEMORY_OVERFLOW (the graph is Julia vectors), so no ERR_NOMEM arm; the graph and its buffer
+# have nothing to free.
 
 # ORIGINAL: `FUNCTOR_isovar1`, `FUNCTOR_automaton1`, ATOM_map functors, looked up per call.
 @inline function _bs_functor(ld::PL_local_data{T}, name::Symbol, arity::Int)::word where {T}
@@ -1295,13 +1294,19 @@ function pl_term_minimal2_va(
 )::foreign_t where {T}
     A1, A2 = PL__t0, PL__t0 + 1
     result = PL_new_term_ref(ld)
-    b = bs_node[]
-    g = bs_graph()
-    term_quotient(ld, -(A1 + 1), g, b, word(0), true) || return FFALSE
-    g.nodes == 0 && return PL_unify(ld, A2, A1) ? FTRUE : FFALSE    # nothing to share
-    base = _bs_alloc(ld, minimal_size(ld, g))
-    base == 0 && return FFALSE
-    ld.slots[result + 1] = build_minimal(ld, g, base)               # *valTermRef(result) = w
+    while true                                                      # for(;;)
+        b = bs_node[]
+        g = bs_graph()
+        term_quotient(ld, -(A1 + 1), g, b, word(0), true) || return FFALSE
+        g.nodes == 0 && return PL_unify(ld, A2, A1) ? FTRUE : FFALSE    # nothing to share
+        base = allocGlobalNoShift(ld, minimal_size(ld, g))
+        if base != 0
+            ld.slots[result + 1] = build_minimal(ld, g, base)       # *valTermRef(result) = w
+            break
+        end
+        # term_minimal/2: rc = GLOBAL_OVERFLOW
+        makeMoreStackSpace(ld, GLOBAL_OVERFLOW, ALLOW_GC | ALLOW_SHIFT) || return FFALSE
+    end
     return PL_unify(ld, A2, result) ? FTRUE : FFALSE
 end
 
@@ -1311,15 +1316,23 @@ function term_canonical_form(
     ld::PL_local_data{T}, t::term_t, form::term_t
 )::Tuple{Bool, Bool} where {T}
     result = PL_new_term_ref(ld)
-    b = bs_node[]
-    g = bs_graph()
-    term_quotient(ld, -(t + 1), g, b, word(0), true) || return (false, false)
-    attvars = g.attvars
-    g.nodes == 0 && return (PL_unify(ld, form, t), attvars)         # no cells: the term is its own form
-    canonicalise(ld, g)
-    base = _bs_alloc(ld, canonical_size(ld, g))
-    base == 0 && return (false, attvars)
-    ld.slots[result + 1] = build_canonical(ld, g, base)
+    attvars = false                                                 # *attvars = false
+    while true                                                      # for(;;)
+        b = bs_node[]
+        g = bs_graph()
+        term_quotient(ld, -(t + 1), g, b, word(0), true) || return (false, attvars)
+        attvars = g.attvars
+        g.nodes == 0 && return (PL_unify(ld, form, t), attvars)     # no cells: the term is its own form
+        canonicalise(ld, g)
+        base = allocGlobalNoShift(ld, canonical_size(ld, g))
+        if base != 0
+            ld.slots[result + 1] = build_canonical(ld, g, base)
+            break
+        end
+        # term_canonical_form: rc = GLOBAL_OVERFLOW
+        makeMoreStackSpace(ld, GLOBAL_OVERFLOW, ALLOW_GC | ALLOW_SHIFT) ||
+            return (false, attvars)
+    end
     return (PL_unify(ld, form, result), attvars)
 end
 
@@ -1338,19 +1351,25 @@ function do_term_factorized(
 )::Bool where {T}
     skel = PL_new_term_ref(ld)
     subst = PL_new_term_ref(ld)
-    b = bs_node[]
-    g = bs_graph()
-    term_quotient(ld, -(t + 1), g, b, opaque, minimal) || return false
-    if g.nodes == 0                                         # no cells: nothing to factor out
-        return PL_unify(ld, skeleton, t) && PL_unify_nil(ld, substitution)
+    while true                                              # for(;;)
+        b = bs_node[]
+        g = bs_graph()
+        term_quotient(ld, -(t + 1), g, b, opaque, minimal) || return false
+        if g.nodes == 0                                     # no cells: nothing to factor out
+            return PL_unify(ld, skeleton, t) && PL_unify_nil(ld, substitution)
+        end
+        canonicalise(ld, g)
+        name_classes(ld, g)
+        base = allocGlobalNoShift(ld, factorized_size(ld, g))
+        if base != 0
+            s, e = build_factorized(ld, g, base)
+            ld.slots[skel + 1] = s
+            ld.slots[subst + 1] = e
+            break
+        end
+        # do_term_factorized: rc = GLOBAL_OVERFLOW
+        makeMoreStackSpace(ld, GLOBAL_OVERFLOW, ALLOW_GC | ALLOW_SHIFT) || return false
     end
-    canonicalise(ld, g)
-    name_classes(ld, g)
-    base = _bs_alloc(ld, factorized_size(ld, g))
-    base == 0 && return false
-    s, e = build_factorized(ld, g, base)
-    ld.slots[skel + 1] = s
-    ld.slots[subst + 1] = e
     return PL_unify(ld, skeleton, skel) && PL_unify(ld, substitution, subst)
 end
 
@@ -1389,37 +1408,49 @@ end
 # PORT: pl-bisim.c term_to_automaton
 function term_to_automaton(ld::PL_local_data{T}, Tt::term_t, A::term_t)::Bool where {T}
     result = PL_new_term_ref(ld)
-    b = bs_node[]
-    g = bs_graph()
-    term_quotient(ld, -(Tt + 1), g, b, word(0), false) || return false
-    if g.nodes == 0                                         # a leaf: one state, holding it
-        f = PL_new_term_ref(ld)                             # PL_unify_term(A, PL_FUNCTOR, FUNCTOR_automaton1, PL_TERM, T)
-        PL_cons_functor(ld, f, _bs_functor(ld, :automaton, 1), Tt)
-        return PL_unify(ld, A, f)
+    while true                                              # for(;;)
+        b = bs_node[]
+        g = bs_graph()
+        term_quotient(ld, -(Tt + 1), g, b, word(0), false) || return false
+        if g.nodes == 0                                     # a leaf: one state, holding it
+            f = PL_new_term_ref(ld)                         # PL_unify_term(A, PL_FUNCTOR, FUNCTOR_automaton1, PL_TERM, T)
+            PL_cons_functor(ld, f, _bs_functor(ld, :automaton, 1), Tt)
+            return PL_unify(ld, A, f)
+        end
+        canonicalise(ld, g)
+        base = allocGlobalNoShift(ld, automaton_size(ld, g))
+        if base != 0
+            ld.slots[result + 1] = build_automaton_result(ld, g, base)
+            break
+        end
+        # term_to_automaton: rc = GLOBAL_OVERFLOW
+        makeMoreStackSpace(ld, GLOBAL_OVERFLOW, ALLOW_GC | ALLOW_SHIFT) || return false
     end
-    canonicalise(ld, g)
-    base = _bs_alloc(ld, automaton_size(ld, g))
-    base == 0 && return false
-    ld.slots[result + 1] = build_automaton_result(ld, g, base)
     return PL_unify(ld, A, result)
 end
 
 # PORT: pl-bisim.c automaton_to_term
 function automaton_to_term(ld::PL_local_data{T}, A::term_t, Tt::term_t)::Bool where {T}
     result = PL_new_term_ref(ld)
-    f = get_automaton(ld, A)
-    f === nothing && return false
-    b = bs_node[]
-    g = bs_graph()
-    aut = bs_automaton()
-    automaton_quotient(ld, f, g, b, aut, false) || return false
-    aut.error == AUT_OK || return automaton_error(ld, A, aut)
-    if aut.state[1] < 0                                     # the start state is a sink
-        ld.slots[result + 1] = _bs_leaf_word(ld, g.leafp[-aut.state[1]])
-    else
-        base = _bs_alloc(ld, minimal_size(ld, g))
-        base == 0 && return false
-        ld.slots[result + 1] = build_minimal(ld, g, base)
+    while true                                              # for(;;)
+        f = get_automaton(ld, A)                            # read again after a collection
+        f === nothing && return false
+        b = bs_node[]
+        g = bs_graph()
+        aut = bs_automaton()
+        automaton_quotient(ld, f, g, b, aut, false) || return false
+        aut.error == AUT_OK || return automaton_error(ld, A, aut)
+        if aut.state[1] < 0                                 # the start state is a sink
+            ld.slots[result + 1] = _bs_leaf_word(ld, g.leafp[-aut.state[1]])
+            break
+        end
+        base = allocGlobalNoShift(ld, minimal_size(ld, g))
+        if base != 0
+            ld.slots[result + 1] = build_minimal(ld, g, base)
+            break
+        end
+        # automaton_to_term: rc = GLOBAL_OVERFLOW
+        makeMoreStackSpace(ld, GLOBAL_OVERFLOW, ALLOW_GC | ALLOW_SHIFT) || return false
     end
     return PL_unify(ld, Tt, result)
 end
@@ -1487,20 +1518,27 @@ function do_automaton_minimal(
 )::Bool where {T}
     rmin = PL_new_term_ref(ld)
     rmap = Map === nothing ? 0 : PL_new_term_ref(ld)
-    f = get_automaton(ld, A)
-    f === nothing && return false
-    b = bs_node[]
-    g = bs_graph()
-    aut = bs_automaton()
-    automaton_quotient(ld, f, g, b, aut, true) || return false
-    aut.error == AUT_OK || return automaton_error(ld, A, aut)
-    sink = aut.state[1] < 0
-    sink || canonicalise(ld, g)
-    base = _bs_alloc(ld, minimal_automaton_size(ld, g, aut, sink, Map !== nothing))
-    base == 0 && return false
-    m, mp = build_minimal_automaton(ld, g, aut, sink, base, Map !== nothing)
-    ld.slots[rmin + 1] = m
-    Map === nothing || (ld.slots[rmap + 1] = mp)
+    while true                                              # for(;;)
+        f = get_automaton(ld, A)                            # read again after a collection
+        f === nothing && return false
+        b = bs_node[]
+        g = bs_graph()
+        aut = bs_automaton()
+        automaton_quotient(ld, f, g, b, aut, true) || return false
+        aut.error == AUT_OK || return automaton_error(ld, A, aut)
+        sink = aut.state[1] < 0
+        sink || canonicalise(ld, g)
+        need = minimal_automaton_size(ld, g, aut, sink, Map !== nothing)
+        base = allocGlobalNoShift(ld, need)
+        if base != 0
+            m, mp = build_minimal_automaton(ld, g, aut, sink, base, Map !== nothing)
+            ld.slots[rmin + 1] = m
+            Map === nothing || (ld.slots[rmap + 1] = mp)
+            break
+        end
+        # do_automaton_minimal: rc = GLOBAL_OVERFLOW
+        makeMoreStackSpace(ld, GLOBAL_OVERFLOW, ALLOW_GC | ALLOW_SHIFT) || return false
+    end
     return PL_unify(ld, Min, rmin) && (Map === nothing || PL_unify(ld, Map, rmap))
 end
 
@@ -1527,3 +1565,92 @@ const PL_predicates_from_bisim = (
     PL_extension("automaton_minimal", 2, pl_automaton_minimal2_va, PL_FA_VARARGS),
     PL_extension("automaton_minimal", 3, pl_automaton_minimal3_va, PL_FA_VARARGS)
 )
+
+# ── THE ARRAY POOL AND WHAT FREES THE ARRAYS (BAGGAP1; pl-bisim.c at 18168e62) ─────────────────────────────────────────────
+# Upstream cuts the graph's arrays from ONE block (`bs_pool`): `pool_alloc` only counts while there is no block, `pool_create`
+# allocates the counted bytes, and `free_graph`/`free_automaton` give the blocks back. The kernel's arrays are Vectors of their own
+# (file header, 2): none of these is called by `setup_graph`; they are the same code for a caller that wants the pool, the arrays
+# of a finished graph dropped by `free_graph`, and a state array dropped by `free_automaton`.
+
+# PORT: pl-bisim.c bs_pool
+# DIVERGES: `base` is a byte vector (upstream: `char *`, NULL while counting: `nothing`).
+"The pool the arrays of a graph are cut from (pl-bisim.c `bs_pool`): the block, `nothing` while counting, and the bytes handed out."
+mutable struct bs_pool
+    base::Union{Nothing, Vector{UInt8}}
+    used::Int
+end
+
+# ORIGINAL: upstream's `bs_pool pool = {0}`.
+"A pool with no block, counting from 0 (pl-bisim.c `bs_pool pool = {0}`)."
+bs_pool() = bs_pool(nothing, 0)
+
+# PORT: pl-bisim.c pool_alloc
+# DIVERGES: the result is the 0-BASED BYTE OFFSET of the piece in `base` (upstream: `base+at`), `nothing` while there is no block
+# (NULL). Every piece is a multiple of `sizeof(double)` (8) bytes.
+"Hand out `n` elements of `esize` bytes from `p`, or only count them while `p` has no block (pl-bisim.c)."
+function pool_alloc(p::bs_pool, n::Int, esize::Int)::Union{Nothing, Int}
+    at = p.used
+
+    p.used += ((n * esize) + sizeof(Float64) - 1) & ~(sizeof(Float64) - 1)
+
+    return p.base !== nothing ? at : nothing
+end
+
+# PORT: pl-bisim.c pool_create
+# DIVERGES: `tmp_malloc` has no refusal here (Julia raises `OutOfMemoryError`), so the result is always true.
+"Allocate the block the counting pass asked for and start handing out from its first byte (pl-bisim.c)."
+function pool_create(p::bs_pool)::Bool
+    p.base = Vector{UInt8}(undef, p.used)           # p->base = tmp_malloc(p->used)
+    p.used = 0
+
+    return true
+end
+
+# ORIGINAL: the fields of `bs_graph` upstream cuts from `g->pool` (setup_graph, pl-bisim.c:853-873) and from `g->pool2` (the three
+# numbering arrays of canonicalise, :1287-1289).
+# PORT: pl-bisim.c free_graph
+# DIVERGES: "freeing" an array is giving the field an empty one (Julia's GC frees the old); `g.node` is the caller's (as upstream:
+# `free_graph` does not free `node`).
+"Drop the arrays `g` owns: the pooled ones, the ones sized after refining, `uses` and `leafp` (pl-bisim.c)."
+function free_graph(g::bs_graph)::Nothing
+    # tmp_free(g->pool)
+    g.arg = Int[]
+    g.pred = Int[]
+    g.pred_pos = Int[]
+    g.pred_at = Int[]
+    g.class = Int[]
+    g.order = Int[]
+    g.at = Int[]
+    g.class_start = Int[]
+    g.class_len = Int[]
+    g.head = Int[]
+    g.next = Int[]
+    g.touch = Int[]
+    g.scratch = Int[]
+    g.grp = Int[]
+    g.grp_next = Int[]
+    g.marked = Int[]
+    g.pos_head = Int[]
+    g.pos_next = Int[]
+    g.queue = Int[]
+    g.child = Int[]
+    g.queued = Bool[]
+
+    # tmp_free(g->pool2)
+    g.canon = Int[]
+    g.vnum = Int[]
+    g.lnum = Int[]
+
+    g.uses = Int[]                                  # tmp_free(g->uses)
+    g.leafp = Int[]                                 # tmp_free(g->leafp)
+
+    return nothing
+end
+
+# PORT: pl-bisim.c free_automaton
+"Drop the state array of `aut` (pl-bisim.c)."
+function free_automaton(aut::bs_automaton)::Nothing
+    aut.state = Int[]                               # tmp_free(aut->state)
+
+    return nothing
+end

@@ -12,22 +12,21 @@
 # and after the next backtrack (`deep_backtrack`, pl-vmi.c:6850), which runs `'$syspreds':'$run_undo'/1` on the goals.
 #
 # NOT PORTED, each to its owner (docs/architecture.md TX1):
-#   * `write_undo_ref`, `save_undo_ref`, `load_undo_ref`: `PL_blob_t` has no hooks (src/pl-dbref.jl header); the blob is
-#     written `<undo>(0x…)`, like every blob (upstream: `<undo>(%p)` of the record), and a saved state cannot hold one (no QLF
-#     state of a goal).
-#   * `acquire_undo_blob` (empty upstream).
+#   * `undo_blob` installs `write` (the blob is written `<undo>(0x<number>)`, upstream `<undo>(%p)` of the record)
+#     and `save`; nothing calls `save` or `load_undo_ref`, and a saved state cannot hold one (no QLF state of a goal).
 #   * a raising undo goal: `'$run_undo'/1` (boot/syspred.pl) calls `'$urgent_exception'/3` for it, ported in R2 (src/pl-prims.jl `pl_urgent_exception3_va`).
 
 # allow-new-artifact: a port of src/pl-undo.c, read with git show at the pin 18168e629eab (the reference corpus is the pin)
 
-# PORT: pl-undo.c undo_blob
-# DIVERGES: no `release`, `write`, `acquire`, `save` or `load` slots (`PL_blob_t` has none): see the file header.
-# Synced to cf6960c2: the target's type is `PL_BLOB_NOCOPY|PL_BLOB_LOCAL` (was `PL_BLOB_UNIQUE`): the blob's data is the record itself,
-# not a copy of its pointer, and the blob belongs to the thread (it is on the thread's undo list, its goal runs there). Every
-# `'$undo'/1` call records its own goal, so each call makes its own blob under either flag set; here the payload is the record's
-# number in `gd.undo_refs`, one per call, and the kernel is single-threaded: the flag change is a representation matter only.
-"The blob type of an undo goal (pl-undo.c `undo_blob`): unique by payload, non-text, named `undo`."
-const undo_blob = PL_blob_t(PL_BLOB_UNIQUE, "undo")
+# PORT: pl-undo.c acquire_undo_blob
+# DIVERGES: the slot's form takes `data` too (see `PL_blob_t`). Its body is empty upstream.
+"The `acquire` hook of the undo blob type: a new undo blob needs no set-up (pl-undo.c `acquire_undo_blob`; empty)."
+function acquire_undo_blob(aref::UInt64)::Nothing
+    return nothing
+end
+
+"The `acquire` slot of `undo_blob`."
+acquire_undo_blob(data, aref::UInt64) = acquire_undo_blob(aref)
 
 # PORT: pl-undo.c init_undo_list
 # (pl-undo.c:41-52: a global cell holding `[]`, the list's cell, a term reference to it; pl-setup.c:1557 "must be first. See __do_undo()")
@@ -59,17 +58,92 @@ function undo_blob_record(gd::PL_global_data{T}, aref::word)::record{T} where {T
     at = atomValue(gd.atoms, aref)
     @assert at.type === undo_blob "undo_blob_record: not an undo blob"
     serial = reinterpret(Int64, at.name[1:8])[1]
-    return gd.undo_refs[Int(serial)]
+    return gd.undo_refs[Int(serial)]::record{T}
 end
 
 # PORT: pl-undo.c release_undo_blob
-# DIVERGES: no caller (no atom GC); the atom is the argument; the record is freed by Julia's GC (`PL_erase` does nothing).
+# (pl-undo.c:78-85 at the pin; the `release` slot of `undo_blob`)
+# DIVERGES: the local data is an argument; the record's memory is Julia's GC's: its slot of `gd.undo_refs` is emptied, its number is not given
+# out again. Its only caller is the atom GC (`_agc_may_free`): the owners of the atom are the undo list (a global cell, marked) and the
+# schedule (`push_undo` counts a reference).
 # Synced to cf6960c2: the target reads the blob data as the `record_t` (was a pointer to it); see `undo_blob_record`.
 "An undo blob is released: erase its record (pl-undo.c)."
-function release_undo_blob(gd::PL_global_data{T}, aref::word)::Bool where {T}
-    PL_erase(undo_blob_record(gd, aref))            # PL_erase(r)
+function release_undo_blob(ld::PL_local_data{T}, aref::word)::Bool where {T}
+    gd = _query_gd(ld)
+    PL_erase(ld, undo_blob_record(gd, aref))            # PL_erase(r)
+    gd.undo_refs[_undo_serial(gd, aref)] = nothing
     return true
 end
+
+# ORIGINAL: the number the undo blob atom word `aref` has in `gd.undo_refs` (the `%p` of upstream's record pointer `r`).
+"The record's number in `gd.undo_refs` that the undo blob atom word `aref` carries."
+function _undo_serial(gd::PL_global_data, aref::word)::Int
+    at = atomValue(gd.atoms, aref)
+    @assert at.type === undo_blob "_undo_serial: not an undo blob"
+    return Int(reinterpret(Int64, at.name[1:8])[1])
+end
+
+# PORT: pl-undo.c write_undo_ref
+# DIVERGES: the
+# `%p` of the record is its number in `gd.undo_refs`, in hex with `0x`; `s` is the output stream (`Sfprintf` is `Sfputs`); `flags` is
+# unused, as upstream.
+"Write the undo blob `aref` as `<undo>(0x…)` to `s` (pl-undo.c `write_undo_ref`); true."
+function write_undo_ref(
+    s::IOSTREAM, gd::PL_global_data, aref::word, flags::Int
+)::Bool
+    Sfputs("<undo>(0x" * string(_undo_serial(gd, aref); base=16) * ")", s)  # Sfprintf(s, "<undo>(%p)", r)
+    return true
+end
+
+# PORT: pl-undo.c save_undo_ref
+# DIVERGES: no caller of the `save` slot (no saved states of blobs); `fd` is unused and left out, as upstream; `%p` as `write_undo_ref`.
+"Refuse to save the undo blob `aref`: a warning, and false (pl-undo.c `save_undo_ref`)."
+function save_undo_ref(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, aref::word
+)::Bool where {T}
+    return PL_warningX(
+        gd, ld,
+        "Cannot save reference to <undo>(0x" * string(_undo_serial(gd, aref); base=16) *
+        ")"
+    )
+end
+
+# PORT: pl-undo.c load_undo_ref
+# DIVERGES: the local data is an argument (`PL_new_atom` needs the table); `fd` is not read. No qlf reader calls the slot yet.
+"The atom a loaded undo blob becomes: `<saved-undo-ref>` (pl-undo.c `load_undo_ref`)."
+function load_undo_ref(ld::PL_local_data, fd::IOSTREAM)::word
+    return lookupAtom(_query_gd(ld).atoms, Vector{UInt8}(codeunits("<saved-undo-ref>")))   # PL_new_atom
+end
+
+# ORIGINAL: the hooks above in the form of the `write` and `save` slots of `PL_blob_t`: upstream's C functions have that
+# signature themselves.
+"The `write` slot of `undo_blob`: `write_undo_ref` of the atom word `aref`."
+function write_undo_ref(ld::PL_local_data, out::IOSTREAM, aref::word, flags::Int)::Bool
+    return write_undo_ref(out, _query_gd(ld), aref, flags)
+end
+
+"The `save` slot of `undo_blob`: `save_undo_ref` of the atom word `aref`."
+function save_undo_ref(ld::PL_local_data, aref::word, fd::IOSTREAM)::Bool
+    return save_undo_ref(_query_gd(ld), ld, aref)
+end
+
+# PORT: pl-undo.c undo_blob
+# (pl-undo.c:104-114 at the pin)
+# Synced to cf6960c2: the target's type is `PL_BLOB_NOCOPY|PL_BLOB_LOCAL` (was `PL_BLOB_UNIQUE`): the blob's data is the record itself,
+# not a copy of its pointer, and the blob belongs to the thread (it is on the thread's undo list, its goal runs there). Every
+# `'$undo'/1` call records its own goal, so each call makes its own blob under either flag set; here the payload is the record's
+# number in `gd.undo_refs`, one per call, and the kernel is single-threaded: the flag edit is a representation matter only.
+"The blob type of an undo goal (pl-undo.c `undo_blob`): unique by payload, non-text, named `undo`."
+const undo_blob = PL_blob_t(
+    PL_BLOB_UNIQUE,
+    "undo",
+    release_undo_blob,
+    nothing,
+    write_undo_ref,
+    acquire_undo_blob,
+    save_undo_ref,
+    load_undo_ref
+)
 
 # PORT: pl-undo.c initUndo
 # DIVERGES: the database's atom table is the argument; the type's name atom is made by `PL_register_blob_type`. Called where
@@ -89,9 +163,8 @@ function save_undo(
     gd::PL_global_data{T}, ld::PL_local_data{T}, goal::term_t
 )::word where {T}
     r = PL_record(ld, goal)                         # record_t r = PL_record(goal)
-    push!(gd.undo_refs, r)
-    bytes = _undo_bytes(length(gd.undo_refs))
-    w, _ = lookupBlob(gd.atoms, bytes, length(bytes), undo_blob)   # lookupBlob(&r, sizeof(r), &undo_blob, &new)
+    bytes = _undo_bytes(registry_add!(gd.undo_refs, r))     # its own number: other threads add too
+    w, _ = lookupBlob(gd.atoms, bytes, length(bytes), undo_blob, nothing, ld)   # lookupBlob(&r, sizeof(r), &undo_blob, &new)
     _blob_term!(gd.atoms, gd.atom_symbols, T, w)
     return w
 end
@@ -105,13 +178,12 @@ function put_undo(
     return PL_recorded(ld, undo_blob_record(gd, u), t)  # PL_recorded(*ref, t)
 end
 
-# PORT: pl-undo.c undo as pl_undo1_va
+# PORT: pl-undo.c $undo as pl_undo1_va
 # (PRED_IMPL("$undo", 1, undo, 0), pl-undo.c:133-157)
 # DIVERGES: the room for the three cells and the saved old value of the trailed assignment is ensured first (`ensureGlobalSpace`;
 # `allocGlobal` and `TrailAssignment` do it upstream); `*ul` after `deRef` is the cell itself (the list's cell is never a reference).
-# Synced to cf6960c2: the target calls `PL_unregister_atom(u)` once the atom is on the undo list (the list's reference
-# is the only one kept) and on the failing arm (`allocGlobal` failed); atoms are never collected here and carry no reference count,
-# so the answer of `'$undo'/1` and the list it builds are the target's.
+# Synced to cf6960c2: the target calls `PL_unregister_atom(u)` (the reference of `lookupBlob`) once the atom is on the undo list, which
+# marks it, and on the failing arm (`allocGlobal` failed); the pin keeps that reference, so no undo blob is ever released there.
 "`'\$undo'(:Goal)`: run `Goal` when the binding state in which this call succeeded is undone, i.e. on backtracking (pl-undo.c)."
 function pl_undo1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -130,8 +202,10 @@ function pl_undo1_va(
             ld.gstack[p + 2] = ld.gstack[ul]        # p[2] = *ul
             TrailAssignment!(ld, ul)                # TrailAssignment(ul)
             ld.gstack[ul] = consPtr(p, TAG_COMPOUND | STG_GLOBAL)   # *ul = consCompound(p)
+            PL_unregister_atom(ld.atoms, u, ld)     # PL_unregister_atom(u): the undo list refers to it
             return FTRUE
         else
+            PL_unregister_atom(ld.atoms, u, ld)     # PL_unregister_atom(u)
             return FFALSE
         end
     else
@@ -146,10 +220,9 @@ function pl_undo1_va(
 end
 
 # PORT: pl-undo.c push_undo
-# DIVERGES: `p` is a global position; the schedule is `ld.undo_scheduled` (a Vector of atom words: no `PL_register_atom`, no atom GC);
-# `updateAlerted` is called without the `ALERT_UNDO` test only to set the bit.
+# DIVERGES: `p` is a global position; the schedule is `ld.undo_scheduled` (a Vector of atom words); `updateAlerted` is called without the `ALERT_UNDO` test only to set the bit.
 # Synced to cf6960c2: the target registers the scheduled atom with `registerAtomLocally(u)` (the buffer belongs to this thread; was
-# `PL_register_atom`): atom reference counting is a matter of the atom GC, which this kernel has not.
+# `PL_register_atom`); the call is `PL_register_atom` here, the pin's.
 "Schedule the undo goals of the list in the cell at `p`, which is being undone, when its head is an undo blob (pl-undo.c)."
 function push_undo(ld::PL_local_data, p::Int)::Nothing
     p, w = deRefM(ld, p)                            # deRef(p)
@@ -158,8 +231,9 @@ function push_undo(ld::PL_local_data, p::Int)::Nothing
         if ld.gstack[f] == ld.functor_dot2          # if ( f->definition == FUNCTOR_dot2 )
             a = ld.gstack[f + 1]                    # word w = f->arguments[0]
             isAtomW(a) || return nothing            # if ( !isAtom(w) ) return
-            push!(ld.undo_scheduled, a)             # PL_register_atom(u); addBuffer(LD->undo.scheduled, u, atom_t)
-            if (ld.alerted & ALERT_UNDO) == 0       # if ( !(LD->alerted&ALERT_UNDO) )
+            PL_register_atom(ld.atoms, a)           # PL_register_atom(u)
+            push!(ld.undo_scheduled, a)             # addBuffer(LD->undo.scheduled, u, atom_t)
+            if ((@atomic :monotonic ld.alerted) & ALERT_UNDO) == 0   # if ( !(LD->alerted&ALERT_UNDO) )
                 updateAlerted(ld)
             end
         end
@@ -187,7 +261,10 @@ function put_scheduled_undo(
                 return false
             end
         end
-        empty!(sched)                               # PL_unregister_atom(); emptyBuffer(…, 1024)
+        for i in length(sched):-1:1                 # for(; top0 > top; ) { atom_t u = *--top0;
+            PL_unregister_atom(ld.atoms, sched[i], ld)  # PL_unregister_atom(u)
+        end
+        empty!(sched)                               # emptyBuffer(LD->undo.scheduled, 1024)
     end
 
     return true

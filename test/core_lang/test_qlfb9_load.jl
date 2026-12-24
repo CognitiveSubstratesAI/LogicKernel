@@ -11,6 +11,7 @@ using Test, LogicKernel
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const LK = LogicKernel
+include(joinpath(@__DIR__, "..", "fatal_seam.jl"))      # `fatal_text`: the process end, behind the halt seam
 include(joinpath(@__DIR__, "rules_common.jl"))        # `_R`, `_rs`, `_rg`, `_rv`, `_rf`, `_RDB`, `_rcall`, `_rconj`
 
 # ── helpers (the QLFB8 ones of test_qlfb_save2.jl, renamed: a test file is its own module) ───────────────────────────────────────────
@@ -173,7 +174,7 @@ end
         rdb = _q9_db()
         rdb.ld.modules_source = rdb.user.index
         st = _q9_reader(path)
-        @test LK.setFileNameStream(rdb.gd, st.wicFd, _q9_atom(path))
+        @test LK.setFileNameStream(rdb.ld, rdb.gd, st.wicFd, _q9_atom(path))
         ref = Ref{Union{Nothing, LK.module_t{_R}}}(nothing)
         @test LK.qlfLoad(rdb.ld, st, ref)
         @test st.wicFile == path                                     # `store_string(PL_mb_text(file))`
@@ -185,7 +186,7 @@ end
         rdb2 = _q9_db()
         rdb2.ld.modules_source = rdb2.user.index
         st2 = _q9_reader(path2)
-        @test LK.setFileNameStream(rdb2.gd, st2.wicFd, _q9_atom(path2))
+        @test LK.setFileNameStream(rdb2.ld, rdb2.gd, st2.wicFd, _q9_atom(path2))
         ref2 = Ref{Union{Nothing, LK.module_t{_R}}}(nothing)
         @test LK.qlfLoad(rdb2.ld, st2, ref2)
         @test st2.wicFile == path2
@@ -436,7 +437,7 @@ end
             rdb = _q9_db()
             rdb.ld.modules_source = rdb.user.index
             st = _q9_reader(path)
-            @test LK.setFileNameStream(rdb.gd, st.wicFd, _q9_atom(repeat("a", len)))
+            @test LK.setFileNameStream(rdb.ld, rdb.gd, st.wicFd, _q9_atom(repeat("a", len)))
             ref = Ref{Union{Nothing, LK.module_t{_R}}}(nothing)
             @test LK.qlfLoad(rdb.ld, st, ref) === false
             raised && @test LK.PL_exception(rdb.ld, 0) != 0
@@ -606,7 +607,7 @@ end
     @test bytes[1:(length(pre) + 1)] == vcat(pre, UInt8['X']) &&
         bytes[length(pre) + 2] == UInt8('D')
     # the `Nothing` method stays
-    @test LK.addDirectiveWic(nothing, dt) === true
+    @test LK.addDirectiveWic(ld, nothing, dt) === true
 end
 
 @testset "importWic (pl-qlf.c:3256-3272): the open predicate closed, `I`, the procedure, the strength's flag; an unknown strength is an assertion" begin
@@ -639,14 +640,24 @@ end
     )
 end
 
-# ── the predicates with no state: `$qlf_current_source/1`, `$qlf_dependency/1`; the two refused by name ───────────────────────────────
+# ── the predicates with no state, then with a state opened by `$qlf_open/1` and `$open_wic/2` (QLFB11) ──────────────────────────────
 
-@testset "\$qlf_current_source/1 and \$qlf_dependency/1 take their NULL-state branch (they fail); \$qlf_open/1 and \$open_wic/2 raise NotPortedError by name" begin
+"Call the predicate `f` with the arguments `args` on consecutive term references."
+function _q9_pred(f, ld, ctx, args::_R...)
+    x = LK.PL_new_term_refs(ld, max(length(args), 1))
+    for (i, t) in enumerate(args)
+        LK.putSlotValue!(ld, x + i, t, LK.PutVarMap())          # the slot of the reference `x + i - 1` is `x + i`
+    end
+    return f(ld, x, length(args), ctx)
+end
+
+@testset "\$qlf_current_source/1 and \$qlf_dependency/1 take their NULL-state branch (they fail); the other write-side predicates answer as upstream with no state" begin
     db = _RDB()
     ld = db.ld
     ctx = LK.foreign_context{_R}(LK.FRG_FIRST_CALL, UInt(0), nothing)
     a = LK.PL_new_term_refs(ld, 2)
     LK.PL_put_variable(ld, a)
+    @test ld.qlf_write_state === nothing
     @test LK.pl_qlf_current_source1_va(ld, a, 1, ctx) == LK.FFALSE
     @test LK.PL_exception(ld, 0) == 0
     # $qlf_dependency: the atom is checked (`PL_get_atom_ex`), then the predicate fails; a variable is an instantiation_error
@@ -661,19 +672,354 @@ end
     @test LK.pl_qlf_dependency1_va(ld, a, 1, ctx) == LK.FFALSE
     @test LK.PL_exception(ld, 0) != 0
     LK.PL_clear_exception(ld)
-    # the two refused by name: the indicator is in the message
-    e1 = try
-        LK.pl_qlf_open1_va(ld, a, 1, ctx)
-        nothing
-    catch e
-        e
+    # the NULL branch of the others: true (`$qlf_end_part`, `$qlf_start_file`, `$unmap_id`), `$map_id` a permission error, `$qlf_include` false
+    @test _q9_pred(LK.pl_qlf_end_part0_va, ld, ctx) == LK.FTRUE
+    @test _q9_pred(LK.pl_qlf_start_file1_va, ld, ctx, _rs(:nofile)) == LK.FTRUE
+    @test _q9_pred(LK.pl_unmap_id1_va, ld, ctx, _rs(:foo)) == LK.FTRUE
+    @test _q9_pred(LK.pl_map_id2_va, ld, ctx, _rs(:foo), _rs(:bar)) == LK.FFALSE
+    @test LK.PL_exception(ld, 0) != 0
+    LK.PL_clear_exception(ld)
+    @test _q9_pred(
+        LK.pl_qlf_include5_va, ld, ctx, _rs(:o), _rs(:p), _rg(3), _rs(:f), _rg(1.5)
+    ) == LK.FFALSE
+    @test LK.PL_exception(ld, 0) == 0
+end
+
+"The bytes `writeWicHeader` writes on a fresh state (what `\$open_wic/2` writes first)."
+function _q9_header(ld)
+    r = _q9_fd() do w
+        st = LK.wic_state{_R}()
+        st.wicFd = w
+        LK.writeWicHeader(ld, st)
     end
-    @test e1 isa LK.NotPortedError{_R} && occursin("qlf_open/1", sprint(showerror, e1))
-    e2 = try
-        LK.pl_open_wic2_va(ld, a, 2, ctx)
-        nothing
-    catch e
-        e
+    return r[2]
+end
+
+@testset "\$qlf_open/1, \$qlf_close/0, \$open_wic/2, \$close_wic/0 open, nest and close the state being written; PL_qlf_put_atom writes through it" begin
+    db = _RDB()
+    ld = db.ld
+    ctx = LK.foreign_context{_R}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    mktempdir() do d
+        # no state open: `$qlf_close` is true, `$close_wic` false
+        @test ld.qlf_write_state === nothing
+        @test _q9_pred(LK.pl_qlf_close0_va, ld, ctx) == LK.FTRUE
+        @test _q9_pred(LK.pl_close_wic0_va, ld, ctx) == LK.FFALSE
+        # `$qlf_open` makes the state the one being written; a second open nests under it
+        path1 = joinpath(d, "o1.qlf")
+        path2 = joinpath(d, "o2.qlf")
+        @test _q9_pred(LK.pl_qlf_open1_va, ld, ctx, _q9_atom(path1)) == LK.FTRUE
+        st1 = ld.qlf_write_state
+        @test st1 isa LK.wic_state{_R}
+        @test st1.wicFile == path1 && st1.parent === nothing
+        @test _q9_pred(LK.pl_qlf_open1_va, ld, ctx, _q9_atom(path2)) == LK.FTRUE
+        st2 = ld.qlf_write_state
+        @test st2 !== st1 && st2.wicFile == path2 && st2.parent === st1
+        # each close restores the parent
+        @test _q9_pred(LK.pl_qlf_close0_va, ld, ctx) == LK.FTRUE
+        @test ld.qlf_write_state === st1
+        @test _q9_pred(LK.pl_qlf_close0_va, ld, ctx) == LK.FTRUE
+        @test ld.qlf_write_state === nothing
+        magic = collect(codeunits(LK.qlfMagic))
+        for pth in (path1, path2)
+            b = read(pth)
+            @test length(b) > length(magic) && b[1:length(magic)] == magic
+        end
+        # a file that cannot be opened: false, the state being written is unchanged
+        @test _q9_pred(
+            LK.pl_qlf_open1_va, ld, ctx, _q9_atom(joinpath(d, "nodir", "x.qlf"))
+        ) ==
+            LK.FFALSE
+        @test ld.qlf_write_state === nothing
+        LK.PL_clear_exception(ld)
     end
-    @test e2 isa LK.NotPortedError{_R} && occursin("open_wic/2", sprint(showerror, e2))
+
+    # `$open_wic(Stream, Options)`: the header, the option `obfuscate(Bool)`, the parent link; `$close_wic` writes `X`, `T`
+    function open_mem()
+        bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
+        sizep = Ref(0)
+        return (LK.Sopenmem(bufp, sizep, "w"), bufp, sizep)
+    end
+    function stream_term(w)
+        x = LK.PL_new_term_refs(ld, 2)
+        @test LK.unify_stream_ref(ld, x, w)
+        return x
+    end
+    hdr = _q9_header(ld)
+    @test length(hdr) > 0
+    for (opts, ob) in ((_rnil(), 0), (_rlist(_rf("obfuscate", _rs(:true))), 1))
+        w, bufp, sizep = open_mem()
+        sterm = stream_term(w)
+        LK.putSlotValue!(ld, sterm + 2, opts, LK.PutVarMap())
+        @test LK.pl_open_wic2_va(ld, sterm, 2, ctx) == LK.FTRUE
+        st = ld.qlf_write_state
+        @test st isa LK.wic_state{_R} && st.parent === nothing && st.obfuscate == ob
+        @test _q9_pred(LK.pl_close_wic0_va, ld, ctx) == LK.FTRUE
+        @test ld.qlf_write_state === nothing
+        LK.Sclose(w)
+        @test bufp[][1:sizep[]] == vcat(hdr, UInt8['X', 'T'])
+    end
+    # nested: the second state's parent is the first, and `$close_wic` restores it
+    w1, _, _ = open_mem()
+    w2, _, _ = open_mem()
+    t1 = stream_term(w1)
+    LK.putSlotValue!(ld, t1 + 2, _rnil(), LK.PutVarMap())
+    @test LK.pl_open_wic2_va(ld, t1, 2, ctx) == LK.FTRUE
+    s1 = ld.qlf_write_state
+    t2 = stream_term(w2)
+    LK.putSlotValue!(ld, t2 + 2, _rnil(), LK.PutVarMap())
+    @test LK.pl_open_wic2_va(ld, t2, 2, ctx) == LK.FTRUE
+    s2 = ld.qlf_write_state
+    @test s2.parent === s1
+    # `PL_qlf_put_atom` writes `XR_ATOM` and the text through the state's stream, and raises for another stream
+    foo = _q9_atom("foo")
+    @test LK.PL_qlf_put_atom(ld, foo, w2)
+    @test fatal_text(() -> LK.PL_qlf_put_atom(ld, foo, w1), ld) ==
+        "PL_qlf_put_atom() can only be used from a blob save function"
+    @test _q9_pred(LK.pl_close_wic0_va, ld, ctx) == LK.FTRUE
+    @test ld.qlf_write_state === s1
+    @test _q9_pred(LK.pl_close_wic0_va, ld, ctx) == LK.FTRUE
+    @test ld.qlf_write_state === nothing
+    LK.Sclose(w1)
+    LK.Sclose(w2)
+    # no state: `PL_qlf_put_atom` raises
+    @test fatal_text(() -> LK.PL_qlf_put_atom(ld, foo, w2), ld) ==
+        "PL_qlf_put_atom() can only be used from a blob save function"
+end
+
+@testset "the write-side predicates write into the state a \$open_wic opened: the bytes are those of the writers they call, in upstream's order" begin
+    db = _RDB()
+    ld = db.ld
+    gd = db.gd
+    ld.modules_source = db.user.index
+    ctx = LK.foreign_context{_R}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    file = _q9_atom("/q9/shell.pl")
+    inc = _q9_atom("/q9/shell_inc.pl")
+    sf = LK.lookupSourceFile(gd, file, true)
+    proc = LK.lookupProcedure(_q9_atom("qshell9"), 2, db.user)
+    dirterm = _q9_put(ld, _rf(":", _rs(:system), _rs(:true)))
+
+    # the predicates, on a state opened by `$open_wic`
+    bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
+    sizep = Ref(0)
+    w = LK.Sopenmem(bufp, sizep, "w")
+    x = LK.PL_new_term_refs(ld, 2)
+    @test LK.unify_stream_ref(ld, x, w)
+    LK.putSlotValue!(ld, x + 2, _rnil(), LK.PutVarMap())
+    @test LK.pl_open_wic2_va(ld, x, 2, ctx) == LK.FTRUE
+    @test _q9_pred(LK.pl_qlf_start_module1_va, ld, ctx, _rs(:user)) == LK.FTRUE
+    @test _q9_pred(LK.pl_qlf_start_sub_module1_va, ld, ctx, _rs(:user)) == LK.FTRUE
+    @test _q9_pred(LK.pl_qlf_start_file1_va, ld, ctx, _rs(:"/q9/shell.pl")) == LK.FTRUE
+    @test ld.qlf_write_state.currentSource === sf
+    # `$qlf_current_source(-File)` unifies the name of the source being written
+    out = LK.PL_new_term_ref(ld)
+    @test LK.pl_qlf_current_source1_va(ld, out, 1, ctx) == LK.FTRUE
+    @test _q9_text(LK.PL_get_atom(ld, out)) == "/q9/shell.pl"
+    @test _q9_pred(
+        LK.pl_qlf_include5_va, ld, ctx, _rs(:"/q9/shell.pl"), _rs(:"/q9/shell.pl"), _rg(7),
+        _rs(:"/q9/shell_inc.pl"), _rg(1.5)
+    ) == LK.FTRUE
+    # `$qlf_include` checks its arguments in order and writes nothing for a bad one: the owner is no atom (an exception), the time is no float
+    @test _q9_pred(
+        LK.pl_qlf_include5_va, ld, ctx, _rg(3), _rs(:p), _rg(7), _rs(:f), _rg(1.5)
+    ) == LK.FFALSE
+    @test LK.PL_exception(ld, 0) != 0
+    LK.PL_clear_exception(ld)
+    @test _q9_pred(
+        LK.pl_qlf_include5_va, ld, ctx, _rs(:o), _rs(:p), _rg(7), _rs(:f), _rs(:notatime)
+    ) == LK.FFALSE
+    LK.PL_clear_exception(ld)
+    @test _q9_pred(LK.pl_qlf_dependency1_va, ld, ctx, _rs(:"/q9/shell_inc.pl")) == LK.FTRUE
+    @test _q9_pred(LK.pl_qlf_end_part0_va, ld, ctx) == LK.FTRUE
+    @test _q9_pred(
+        LK.pl_import_wic3_va, ld, ctx, _rs(:user), _rf("/", _rs(:qshell9), _rg(2)),
+        _rs(:weak)
+    ) == LK.FTRUE
+    @test _q9_pred(LK.pl_add_directive_wic1_va, ld, ctx, _rs(:true)) == LK.FTRUE
+    # `$add_directive_wic` of a non-callable: a type error, false
+    @test _q9_pred(LK.pl_add_directive_wic1_va, ld, ctx, _rg(3)) == LK.FFALSE
+    @test LK.PL_exception(ld, 0) != 0
+    LK.PL_clear_exception(ld)
+    @test _q9_pred(LK.pl_close_wic0_va, ld, ctx) == LK.FTRUE
+    LK.Sclose(w)
+    actual = bufp[][1:sizep[]]
+
+    # the writers they call, in the same order, on a fresh state
+    hdr = _q9_header(ld)
+    expected_r = _q9_fd() do w2
+        st = LK.wic_state{_R}()
+        st.wicFd = w2
+        LK.writeWicHeader(ld, st)
+        LK.qlfStartModule(ld, st, db.user)
+        LK.qlfStartSubModule(ld, st, db.user)
+        LK.qlfStartFile(st, sf)
+        LK.sourceMark(st)
+        LK.Sputc(Int('L'), w2)
+        LK.qlfSaveFileName(st, inc)
+        LK.qlfSaveFileHash(st, inc)
+        LK.qlfSaveFileName(st, file)
+        LK.qlfSaveFileName(st, file)
+        LK.qlfPutInt64(Int64(7), w2)
+        LK.qlfPutDouble(1.5, w2)
+        LK.sourceMark(st)
+        LK.Sputc(Int('D'), w2)
+        LK.qlfSaveFileName(st, inc)
+        LK.qlfSaveFileHash(st, inc)
+        LK.qlfEndPart(st)
+        LK.importWic(ld, st, proc, _q9_atom("weak"))
+        LK.addDirectiveWic(ld, st, dirterm)
+        LK.writeWicTrailer(ld, st)
+    end
+    expected = expected_r[2]
+    @test length(actual) > length(hdr) && actual[1:length(hdr)] == hdr
+    @test actual == expected
+end
+
+@testset "\$map_id/2 and \$unmap_id/1 map the atoms and functors the state writes; a mapping of another kind or a second target is a permission error" begin
+    db = _RDB()
+    ld = db.ld
+    ctx = LK.foreign_context{_R}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
+    sizep = Ref(0)
+    w = LK.Sopenmem(bufp, sizep, "w")
+    x = LK.PL_new_term_refs(ld, 2)
+    @test LK.unify_stream_ref(ld, x, w)
+    LK.putSlotValue!(ld, x + 2, _rnil(), LK.PutVarMap())
+    @test LK.pl_open_wic2_va(ld, x, 2, ctx) == LK.FTRUE
+    st = ld.qlf_write_state
+    @test st.idMap === nothing
+    hdr = _q9_header(ld)
+    plain(a) = _q9_run(st -> LK.putAtom(ld, st, LK._atom_word!(ld, a)))[2]
+    foo, bar = _q9_atom("foo"), _q9_atom("bar")
+    wfoo, wbar = plain(foo), plain(bar)
+    @test wfoo != wbar && length(wfoo) > 0
+    # an atom maps to an atom; the writer then writes the target
+    @test _q9_pred(LK.pl_map_id2_va, ld, ctx, _rs(:foo), _rs(:bar)) == LK.FTRUE
+    @test st.idMap !== nothing
+    @test LK.PL_qlf_put_atom(ld, foo, w)                        # written as `bar`
+    # the same mapping again is true; another target is a permission error; an atom to a compound is one too
+    @test _q9_pred(LK.pl_map_id2_va, ld, ctx, _rs(:foo), _rs(:bar)) == LK.FTRUE
+    @test _q9_pred(LK.pl_map_id2_va, ld, ctx, _rs(:foo), _rs(:baz)) == LK.FFALSE
+    @test LK.PL_exception(ld, 0) != 0
+    LK.PL_clear_exception(ld)
+    @test _q9_pred(LK.pl_map_id2_va, ld, ctx, _rs(:foo), _rf("g", _rg(1))) == LK.FFALSE
+    @test LK.PL_exception(ld, 0) != 0
+    LK.PL_clear_exception(ld)
+    # the kinds are compared before the table is read: an atom with no mapping to a compound is refused too
+    @test _q9_pred(LK.pl_map_id2_va, ld, ctx, _rs(:qux), _rf("g", _rg(1))) == LK.FFALSE
+    @test LK.PL_exception(ld, 0) != 0
+    LK.PL_clear_exception(ld)
+    # a number is no identifier: a type error
+    @test _q9_pred(LK.pl_map_id2_va, ld, ctx, _rg(3), _rs(:bar)) == LK.FFALSE
+    @test LK.PL_exception(ld, 0) != 0
+    LK.PL_clear_exception(ld)
+    # a compound maps to a compound (the functors)
+    @test _q9_pred(LK.pl_map_id2_va, ld, ctx, _rf("f", _rg(1)), _rf("h", _rg(1))) ==
+        LK.FTRUE
+    # `$unmap_id` removes the mapping
+    @test _q9_pred(LK.pl_unmap_id1_va, ld, ctx, _rs(:foo)) == LK.FTRUE
+    @test LK.PL_qlf_put_atom(ld, foo, w)                        # written as `foo`
+    @test _q9_pred(LK.pl_map_id2_va, ld, ctx, _rs(:foo), _rs(:baz)) == LK.FTRUE
+    @test _q9_pred(LK.pl_close_wic0_va, ld, ctx) == LK.FTRUE
+    LK.Sclose(w)
+    @test bufp[][1:sizep[]] == vcat(hdr, wbar, wfoo, UInt8['X', 'T'])
+end
+
+# ── a clause with a dict in its code (pl-qlf.c:1578, 1726-1729; pl-dict.c resortDictsInClause) ────────────────────────────────────────
+
+"The dict `_{qdA: 10, qdZ: 20}` of the database `db` in a fresh term reference (`PL_put_dict` orders it by the database's atom words)."
+function _q9_dict(db)::Int
+    ld = db.ld
+    v = LK.PL_new_term_refs(ld, 2)
+    @test LK.PL_put_integer(ld, v, 10) && LK.PL_put_integer(ld, v + 1, 20)
+    t = LK.PL_new_term_ref(ld)
+    @test LK.PL_put_dict(ld, t, nothing, 2, _R[_q9_atom("qdA"), _q9_atom("qdZ")], v)
+    return t
+end
+
+@testset "qlfLoad: the dicts of a clause are re-sorted to the atom order of the loading database (resortDictsInClause)" begin
+    mktempdir() do d
+        path = joinpath(d, "md.qlf")
+        wdb = _RDB()
+        gd, ld = wdb.gd, wdb.ld
+        wa = LK._atom_word!(ld, _q9_atom("qdA"))                     # the saving order: qdA before qdZ
+        wz = LK._atom_word!(ld, _q9_atom("qdZ"))
+        @test wa < wz
+        m = LK.lookupModule(gd, _q9_atom("qmd"))
+        ld.modules_source = m.index
+        t = LK.PL_new_term_ref(ld)
+        LK.PL_put_atom(ld, t, _q9_atom(path))
+        st = LK.qlfOpen(ld, t)
+        @test st !== nothing
+        @test LK.qlfStartModule(ld, st, m)
+        h = LK.PL_new_term_ref(ld)
+        f = LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, _q9_atom("qdc")), 1)
+        @test LK.PL_cons_functor_v(ld, h, f, _q9_dict(wdb))
+        @test LK.addClauseWic(gd, ld, st, h, _q9_atom("/q9/qmd.pl"))
+        @test LK.qlfEndPart(st)
+        @test LK.qlfClose(ld, st)
+
+        rdb = _q9_db()
+        rz = LK._atom_word!(rdb.ld, _q9_atom("qdZ"))                 # the loading order: qdZ before qdA
+        ra = LK._atom_word!(rdb.ld, _q9_atom("qdA"))
+        @test rz < ra                                                # else the row proves nothing
+        rdb.ld.modules_source = rdb.user.index
+        ref = Ref{Union{Nothing, LK.module_t{_R}}}(nothing)
+        @test LK.qlfLoad(rdb.ld, _q9_reader(path), ref)
+        m2 = LK.lookupModule(rdb.gd, _q9_atom("qmd"))
+        proc = LK.lookupProcedure(_q9_atom("qdc"), 1, m2)
+        @test LK.PL_call_predicate(
+            rdb.gd, rdb.ld, nothing, LK.PL_Q_NORMAL, proc, _q9_dict(rdb)
+        )
+    end
+end
+
+# ── S13CLITT (LB12 LEFT "PL_register_atom ... CA1_DATA", written now that the atom GC exists) ──
+# pl-qlf.c:1583-1586 at the pin: a loaded clause registers the atom of each `CA1_DATA` operand, and `popXrIdTable` (:361-389) gives the XR
+# table's own reference back (:372, :383); what stays is the clause's, which `freeClause` gives back. No swipl ORACLE: no portable goal
+# answers an atom's reference count.
+
+"The reference count of the atom `name` in `gd`, without the mark; the lookup's own reference is given back."
+function _q9_refs(gd, name::String)
+    w = LK._uncounted_atom_word!(gd.atoms, gd.atom_symbols, _q9_atom(name))
+    return (@atomic LK.fetchAtomArray(gd.atoms, LK.indexAtom(w)).references) &
+           ~LK.ATOM_MARKED_REFERENCE
+end
+
+@testset "qlfLoad: a loaded clause holds one reference of its atom, and gives it back when it is dropped" begin
+    mktempdir() do d
+        path = joinpath(d, "qa9.qlf")
+        wdb = _RDB()
+        gd, ld = wdb.gd, wdb.ld
+        m = LK.lookupModule(gd, _q9_atom("qa9mod"))
+        sf = LK.lookupSourceFile(gd, _q9_atom("/q9/qa9.pl"), true)
+        sf.isfile = true
+        sf.system = false
+        sf.mtime = 2.5
+        m.file = sf.index
+        m.line_no = 1
+        ld.modules_source = m.index
+        t = LK.PL_new_term_ref(ld)
+        LK.PL_put_atom(ld, t, _q9_atom(path))
+        st = LK.qlfOpen(ld, t)
+        @test st !== nothing
+        @test LK.qlfStartModule(ld, st, m)
+        clause = _q9_put(ld, _rf("qa9", _rs("s13_qa")))
+        @test LK.addClauseWic(gd, ld, st, clause, _q9_atom("/q9/qa9.pl"))
+        @test LK.qlfEndPart(st)
+        @test LK.qlfClose(ld, st)
+        ld.modules_source = wdb.user.index
+
+        rdb = _q9_db()
+        rdb.ld.modules_source = rdb.user.index
+        rst = _q9_reader(path)
+        ref = Ref{Union{Nothing, LK.module_t{_R}}}(nothing)
+        @test LK.qlfLoad(rdb.ld, rst, ref)
+        @test _q9_refs(rdb.gd, "s13_qa") == 1
+
+        gone = _rf("abolish", _rf(":", _rs("qa9mod"), _rf("/", _rs("qa9"), _rg(1))))
+        @test length(_rcall(rdb, gone)) == 1
+        @atomic rdb.gd._generation += 1
+        @test LK.pl_garbage_collect_clauses!(rdb.gd, rdb.ld)
+        @test _q9_refs(rdb.gd, "s13_qa") == 0
+    end
 end

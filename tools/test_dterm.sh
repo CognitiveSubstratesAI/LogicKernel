@@ -117,8 +117,17 @@ SPEC=(
     'size of data-seg''ment (bytes)'
     'throw/1  to  abo''rt some'
     ':econnabo''rted'
+    'abo''rt_transaction'
+    'Java_org_jpl7_fli_Prolog_action_1abo''rt'
+    '"action_abo''rt"'
+    '_sym_is(w, :seg''ment)'
+    '"WARNING: mapped exception to abo''rt due to stack overflow\n"'
+    '"Cannot wrap abo''rt exception\n"'
+    'PLEV_ABO''RT'
+    'test_seg''ment_messages'
+    'seg''ment_to_template/2'
 )
-SPEC_N=61
+SPEC_N=70
 if [ "${#D0164_ALLOW[@]}" = "${#SPEC[@]}" ] && [ "${#SPEC[@]}" = "$SPEC_N" ] && [ "${D0164_ALLOW[*]}" = "${SPEC[*]}" ]; then
     ok "the allowlist is the reviewed list of D-0650 item 1 and its later rulings ($SPEC_N tokens, in order)"
 else bad "the allowlist differs from the reviewed list" "has ${#D0164_ALLOW[@]}: ${D0164_ALLOW[*]}"; fi
@@ -516,6 +525,27 @@ refused "CLIB-v7: another errno name" ":conn${ABO}ed"
 refused "CLIB-v8: a listed name beside an unlisted word" "remove_last_$SEGM(s, 0, 1)  # the $SEGM"
 refused "CLIB-v9: the same call with other arguments" "enc($SEGM, 'x', B)"
 refused "CLIB-j1: a listed name in joined pieces" 's = "remove_last_seg" * "ment"'
+# --- 2026-12-24, the owner's word: nine fixed upstream names outside upstream's own files (rows "NINE-*") ----------------
+for i in $(seq 61 69); do
+    t="${SPEC[$i]}"
+    allowed "NINE-t$i: the plain allowlisted text passes: $t" "  x $t "
+    refused "NINE-g$i: the text glued into a longer name: $t" "  my${t}Longer"
+    refused "NINE-w$i: the text beside an unlisted word: $t" "  x $t  # the $ABO of a $SEGM"
+done
+refused "NINE-v1: the function name without its second half" "${ABO}_txn(db)"
+refused "NINE-v2: another native of the same class" "Java_org_jpl7_fli_Prolog_$ABO"
+refused "NINE-v3: the native's name without its quotes" "action_$ABO"
+refused "NINE-v4: a longer name in the quotes" "\"action_${ABO}ed\""
+refused "NINE-v5: the comparison with another variable" "_sym_is(x, :$SEGM)"
+refused "NINE-v6: the comparison with another atom" "_sym_is(w, :${SEGM}s)"
+refused "NINE-v7: another warning of that function" "\"WARNING: $ABO due to stack overflow\\n\""
+refused "NINE-v8: the warning's words without their literal" "mapped exception to $ABO due to stack overflow"
+refused "NINE-v9: another fatal message" "\"Cannot wrap $ABO\\n\""
+refused "NINE-v10: another event constant" "PLEV_${ABO}ED"
+refused "NINE-v11: another test predicate" "test_${SEGM}_message"
+refused "NINE-v12: the predicate with another arity" "${SEGM}_to_template/3"
+refused "NINE-v13: the words alone" "the $ABO, the $SEGM"
+refused "NINE-j1: a listed name in joined pieces" 's = "abo" * "rt_transaction"'
 
 # d0164_added: the two exempt paths are exempt from the joined rule only, by exact path
 mkdiff() { printf 'diff --git a/%s b/%s\n--- a/%s\n+++ b/%s\n@@ -0,0 +1 @@\n' "$1" "$1" "$1" "$1"; shift; printf '+%s\n' "$@"; }

@@ -20,8 +20,8 @@
 #     names compared together; an instantiated position that does not unify fails the read.
 #   * read_clause/3's ERRORS: a stream that is no atom, not a stream, an output stream, an options
 #     list that is no list — the whole ball, as swipl raises it.
-#   * The refused construct (a quasi-quotation: R1's decision) stays NotPortedError and is left out by
-#     name; a dict is read since RDDICT (its positions: test_read_dict_swipl.jl); nothing else may be refused.
+#   * A quasi-quotation is read since QQREAD (its positions: test_quasi_quotation_swipl.jl), a dict since RDDICT
+#     (its positions: test_read_dict_swipl.jl); nothing may be refused.
 using Test, LogicKernel, Random
 const LK = LogicKernel
 
@@ -236,7 +236,7 @@ function _rp_compare(labels, ours::Vector{String}, theirs::Vector{String}; label
     return bad
 end
 
-# R1's decision: a quasi-quotation is refused, never misread — left out by name. No text here holds one;
+# R1 refused a quasi-quotation (read since QQREAD, test_quasi_quotation_swipl.jl); the set stays empty. No text here holds one;
 # a dict is read since RDDICT (`-{a}` is in test_read_term_swipl.jl), and `{a||b}` (a quasi-quotation) is swipl's syntax error
 # `end_of_file_in_quasi_quotation` without the quasi_quotations option, which the kernel raises
 # too: compared (first run, 2026-10-25). Any NOTPORTED row therefore fails the test.
@@ -486,18 +486,25 @@ end
     )
 end
 
-@testset "the refusals that stay: unicode_atoms (read_clause/3), quasi_quotations (read_term_from_atom/3)" begin
+@testset "unicode_atoms(nfc) (read_clause/3) reads (ENC1); quasi_quotations(Q) (read_term_from_atom/3) is read: T = a, Q = []" begin
     db = _rp_db()
     # comments(C) and var_prefix are honoured since RD2a (test_read_comments_swipl.jl)
+    # A KNOWN DIFFERENCE, pinned (the kernel's NFC normaliser is Julia's `Unicode.normalize`, always present): swipl 10.1.20
+    # raises existence_error(source_sink, library(unicode)) here, the library being absent from this swipl; the kernel reads `a`.
     LK.set_standard_stream!(db[2], LK.SNO_USER_INPUT, IOBuffer("a."))
-    rc, _ = _rp_call(
+    rc, ans = _rp_call(
         db, "read_clause",
         _RP[_rps("user_input"), _rp_var(), _rp_opts([("unicode_atoms", Symbol("nfc"))])]
     )
-    @test rc === :notported
-    rc, _ = _rp_call(
+    @test rc === :solved
+    # compared through the encoding: `==` THROWS on AltTerm by design (test/core_lang/alt_term.jl:32)
+    @test _rp_enc(ans[2]) == _rp_enc(_rps("a"))
+    rc, ans = _rp_call(
         db, "read_term_from_atom",
         _RP[_rps("a"), _rp_var(), _rp_opts([("quasi_quotations", nothing)])]
     )
-    @test rc === :notported
+    @test rc === :solved
+    rc === :solved || return nothing
+    @test lk_eq(ans[2], _rps("a"))
+    @test lk_eq(child(_rp_nth(ans[3], 1), 2), mk_nil(_RP))
 end

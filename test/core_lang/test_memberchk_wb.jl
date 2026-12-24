@@ -7,6 +7,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — the built-in rides the term layer through the FLI (unify, get, lists)
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "overflow_ctx_common.jl"))
 # the default payload: the rows need atoms and lists only, and the reference type is then the precompiled DefaultTerm
 const _MW = lk_term_type(Union{Int64, Float64, String})
 _mwa(x::String) = lk_sym(_MW, Symbol(x))
@@ -86,4 +87,161 @@ end
     @test LK.PL_is_variable(ld, t)
     @test LK.PL_unify_nil(ld, t)
     @test LK.PL_get_nil(ld, whole)
+end
+
+"A new term reference holding `n` atoms `a` and then the atom `last`, a proper list."
+function _mw_long(ld, n::Int, last::String)
+    l = _mw_list(ld, [last])
+    a = _mw_atom(ld, "a")
+    ok = true
+    for _ in 1:n
+        ok &= LK.PL_cons_list(ld, l, a, l)
+    end
+    @test ok
+    return l
+end
+
+@testset "'\$memberchk'/3 handles the pending signals at every 10000th cell" begin
+    # (pl-list.c:122: `if ( ++done % 10000 == 0 ) { if ( PL_handle_signals() < 0 ) return false; ... }`)
+    # nothing pending: the walk goes on past the 10000th cell (swipl: numlist(1,10001,L), memberchk(10001,L) is true)
+    ld = _mw_engine()
+    rc, t = _mw_call(ld, "b", _mw_long(ld, 10000, "b"), LK.PL_new_term_refs(ld, 1))
+    @test rc == LK.FTRUE
+    @test LK.PL_get_nil(ld, t)
+
+    # SIG_GC pending: served inside the walk, which then goes on (its handler collects: the walk's terms are in references)
+    ld = _mw_engine()
+    l = _mw_long(ld, 10000, "b")
+    c0 = Int(ld.gc.stats.totals.collections)
+    @test LK.raiseSignal(ld, LK.SIG_GC)
+    rc, t = _mw_call(ld, "b", l, LK.PL_new_term_refs(ld, 1))
+    @test rc == LK.FTRUE
+    @test LK.PL_get_nil(ld, t)
+    @test !LK.pendingGcSignal(ld, LK.SIG_GC)
+    @test Int(ld.gc.stats.totals.collections) == c0 + 1
+    @test LK.lengthList(ld, l, false) == 10001
+
+    # a match at the 9999th cell: the signal is still pending
+    ld = _mw_engine()
+    l = _mw_long(ld, 9998, "b")
+    @test LK.raiseSignal(ld, LK.SIG_GC)
+    rc, _ = _mw_call(ld, "b", l, LK.PL_new_term_refs(ld, 1))
+    @test rc == LK.FTRUE
+    @test LK.pendingGcSignal(ld, LK.SIG_GC)
+
+    # an exception (`handleSignals`: `if ( exception_term ) return -1`) ends the walk before the match behind it
+    ld = _mw_engine()
+    l = _mw_long(ld, 10000, "b")
+    a = LK.PL_new_term_refs(ld, 3)
+    @test LK.PL_unify(ld, a, _mw_atom(ld, "b")) && LK.PL_unify(ld, a + 1, l)
+    @test !LK.PL_error(ld, "", 0, "", LK.ERR_TYPE, _mwa("list"), a)
+    @test LK.raiseSignal(ld, LK.SIG_GC)
+    ctx = LK.foreign_context{_MW}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    @test LK.pl_memberchk3_va(ld, a, 3, ctx) == LK.FFALSE
+    @test ld.exception_term != 0
+    @test LK.PL_is_variable(ld, a + 2)
+end
+
+@testset "'\$length'/2: a length no stack holds is the global stack's overflow" begin
+    # swipl 10.1.20, `catch('\$length'(_, N), error(E, _), true)`: E = resource_error(stack) for each of these
+    for n in (1000000000, 3074457345618258602, 3074457345618258603, 4611686018427387904, typemax(Int64))
+        ld = _mw_engine()
+        a = LK.PL_new_term_refs(ld, 2)
+        @test LK.PL_unify_integer(ld, a + 1, n)
+        ctx = LK.foreign_context{_MW}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+        @test LK.pl_dlength2_va(ld, a, 2, ctx) == LK.FFALSE
+        @test ld.exception_term != 0
+        @test ld.exception_term != 0 && ovf_ball(_MW, lk_answer(ld, ld.exception_term)) !== nothing
+        @test LK.PL_is_variable(ld, a)
+    end
+end
+
+# The rows below are the C text's (pl-prims.c at the pin): no Prolog goal shows at which cell a signal is handled.
+_mw_ctx() = LK.foreign_context{_MW}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+_mw_pending(ld) = LK.pendingGcSignal(ld, LK.SIG_GC)
+
+@testset "'\$seek_list'/4 handles the pending signals where the count left is a multiple of 1024" begin
+    # (pl-prims.c:3022: `if ( size%1024 == 0 && PL_handle_signals() < 0 ) return false;`)
+    for (count, len, served, rest) in ((3, 10, true, 7), (2000, 3000, true, 1000), (1000, 5, false, 0), (1030, 6, true, 0))
+        ld = _mw_engine()
+        a = LK.PL_new_term_refs(ld, 4)
+        @test LK.PL_unify_integer(ld, a, count) && LK.PL_unify(ld, a + 1, _mw_long(ld, len - 1, "b"))
+        @test LK.raiseSignal(ld, LK.SIG_GC)
+        @test LK.pl_seek_list4_va(ld, a, 4, _mw_ctx()) == LK.FTRUE
+        @test _mw_pending(ld) == !served
+        @test LK.lengthList(ld, a + 3, false) == rest
+        @test LK.PL_get_integer(ld, a + 2) == max(count - len, 0)
+    end
+    # an exception ends it
+    ld = _mw_engine()
+    a = LK.PL_new_term_refs(ld, 4)
+    @test LK.PL_unify_integer(ld, a, 3) && LK.PL_unify(ld, a + 1, _mw_long(ld, 9, "b"))
+    @test !LK.PL_error(ld, "", 0, "", LK.ERR_TYPE, _mwa("list"), a + 1)
+    @test LK.raiseSignal(ld, LK.SIG_GC)
+    @test LK.pl_seek_list4_va(ld, a, 4, _mw_ctx()) == LK.FFALSE
+    @test LK.PL_is_variable(ld, a + 3)
+end
+
+"The list of the unbound variable `v`, `n` atoms and the variables `v`, `w`, `v` as a term reference: `n + 4` compounds."
+function _mw_vars(ld, n::Int)
+    v = LK.PL_new_term_refs(ld, 2)
+    l = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_unify_nil(ld, l)
+    @test LK.PL_cons_list(ld, l, v, l) && LK.PL_cons_list(ld, l, v + 1, l) && LK.PL_cons_list(ld, l, v, l)
+    a = _mw_atom(ld, "a")
+    @test all(LK.PL_cons_list(ld, l, a, l) for _ in 1:n) && LK.PL_cons_list(ld, l, v, l)
+    return l
+end
+
+@testset "term_variables handles the signals pending at its 32768th compound and walks again" begin
+    for flags in (0, LK.TV_SINGLETON, LK.TV_SHARED)
+        want = flags == 0 ? 2 : 1                           # v and w; w once; v more than once
+        for (n, served) in ((40000, true), (100, false))    # `(++progress % 32768) == 0 && is_signalled()`
+            ld = _mw_engine()
+            l = _mw_vars(ld, n)
+            @test LK.raiseSignal(ld, LK.SIG_GC)
+            out = LK.PL_new_term_refs(ld, 1)
+            @test LK.term_variables(ld, l, out, 0, flags)
+            @test LK.lengthList(ld, out, false) == want
+            if flags == 0                                   # the references of the walk that stopped are gone
+                h = LK.PL_new_term_refs(ld, 3)
+                @test LK.PL_get_list(ld, out, h, h + 2) && LK.PL_get_list(ld, h + 2, h + 1, h + 2)
+                @test !LK.PL_same_term(ld, h, h + 1)
+            end
+            @test _mw_pending(ld) == !served
+            @test isempty(ld.cycle_vstack)                  # no mark is left
+        end
+        # a critical region: `is_signalled() && !LD->critical` is false, the walk goes on
+        ld = _mw_engine()
+        l = _mw_vars(ld, 40000)
+        @test LK.raiseSignal(ld, LK.SIG_GC)
+        out = LK.PL_new_term_refs(ld, 1)
+        LK.startCritical(ld)
+        @test LK.term_variables(ld, l, out, 0, flags)
+        @test LK.lengthList(ld, out, false) == want && _mw_pending(ld)
+        # an exception: no answer
+        ld = _mw_engine()
+        l = _mw_vars(ld, 40000)
+        out = LK.PL_new_term_refs(ld, 1)
+        @test !LK.PL_error(ld, "", 0, "", LK.ERR_TYPE, _mwa("list"), out)
+        @test LK.raiseSignal(ld, LK.SIG_GC)
+        @test !LK.term_variables(ld, l, out, 0, flags)
+        @test LK.PL_is_variable(ld, out) && isempty(ld.cycle_vstack)
+    end
+end
+
+@testset "numberVars handles the signals pending at the 32768th compound of a singletons walk only" begin
+    for (n, singletons, served) in ((40000, 1, true), (100, 1, false), (40000, 0, false))
+        ld = _mw_engine()
+        l = _mw_vars(ld, n)
+        opts = LK.nv_options{_MW}(_mwa("\$VAR"), 0, LK.AV_SKIP, singletons, false)
+        @test LK.raiseSignal(ld, LK.SIG_GC)
+        @test LK.numberVars(ld, l, opts, 0) == (singletons == 1 ? 1 : 2)    # v is numbered, w is '_'; else both are
+        @test _mw_pending(ld) == !served
+    end
+    ld = _mw_engine()
+    l = _mw_vars(ld, 40000)
+    @test !LK.PL_error(ld, "", 0, "", LK.ERR_TYPE, _mwa("list"), l)
+    @test LK.raiseSignal(ld, LK.SIG_GC)
+    @test LK.numberVars(ld, l, LK.nv_options{_MW}(_mwa("\$VAR"), 0, LK.AV_SKIP, 1, false), 0) == LK.NV_ERROR
 end

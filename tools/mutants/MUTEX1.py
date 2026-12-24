@@ -70,17 +70,31 @@ RL_SELF = "            if m.owner == PL_thread_self(ld)\n                sys_mut
 RL_INIT = "        if m.initialized\n            m.initialized = false                           # pthread_mutex_destroy(&m->mutex)\n        end\n        unalloc_mutex(gd, m)\n    end\n\n    return true\nend\n"
 SV_WARN = '    return warning(\n        gd, ld, "Cannot save reference to <mutex>(" * _mutexref_ptr(serial) * ")"\n    )   # PL_warning(...)\n'
 LD_NEW = '    return lookupAtom(_query_gd(ld).atoms, Vector{UInt8}(codeunits("<saved-mutex-ref>")))   # PL_new_atom("<saved-mutex-ref>")\n'
-BLOB = '    PL_BLOB_UNIQUE, "mutex", release_mutexref, write_mutexref, save_mutexref, load_mutexref\n'
+# one slot per line: flags, name, release, compare, write, acquire, save, load
+BLOB = (
+    '    PL_BLOB_UNIQUE,\n    "mutex",\n    release_mutexref,\n    nothing,\n'
+    '    write_mutexref,\n    nothing,\n    save_mutexref,\n    load_mutexref\n'
+)
 REGISTER = '    PL_register_blob_type(atoms, mutex_blob, builtin_atom("mutex"))   # mutex_blob.atom_name = ATOM_mutex; PL_register_blob_type(&mutex_blob)\n'
 INIT_CALL = "    initMutexRef(gd.atoms)                              # initMutexRef()\n"
 
 # the sites (pl-write.jl)
-WA_HOOK = "        hook = atomValue(options.gd.atoms, blob_handle(a)).type.write\n"
-WA_IF = "        if hook isa typeof(write_mutexref)\n"
-WA_RET = "            return if (\n                write_mutexref(options.ld, options.out, blob_handle(a), options.flags) &&\n                Sferror(options.out) == 0\n            )\n                1\n            else\n                0\n            end\n"
+WA_HOOK = "    return type.write\n"
+WA_IF = "        if hook !== nothing                         # atom->type->write\n"
+WA_CALL = "Base.invokelatest(hook, options.ld, options.out, aref, options.flags)::Bool\n"
+WA_RET = "            return rc && Sferror(options.out) == 0 ? 1 : 0\n"
 
 # the sites (SWI-Prolog.jl)
-BT_CTOR = 'PL_blob_t(flags::UInt32, name::String) =\n    PL_blob_t(flags, name, nothing, nothing, nothing, nothing)\n'
+def _bt(release="nothing", write="nothing", save="nothing", load="nothing"):
+    """The two-argument constructor's text: release, compare, write, acquire, save, load."""
+    return (
+        "PL_blob_t(flags::UInt32, name::String) =\n    PL_blob_t(flags, name, "
+        + ", ".join([release, "nothing", write, "nothing", save, load])
+        + ")\n"
+    )
+
+
+BT_CTOR = _bt()
 
 MUTANTS = [
     # --- write_mutexref and its text
@@ -173,7 +187,10 @@ MUTANTS = [
     rg("MUTEX1-blob-name (KILL r01, r02: the type is named mutex)",
        BLOB, BLOB.replace('"mutex"', '"mutex_"')),
     rg("MUTEX1-blob-write-save-swapped (KILL r01, r03: the slots)",
-       BLOB, BLOB.replace("write_mutexref, save_mutexref", "save_mutexref, write_mutexref")),
+       BLOB, BLOB.replace(
+           "write_mutexref,\n    nothing,\n    save_mutexref,",
+           "save_mutexref,\n    nothing,\n    write_mutexref,",
+       )),
     rg("MUTEX1-blob-release-slot-empty (KILL r01: the release slot)",
        BLOB, BLOB.replace("release_mutexref,", "nothing,")),
     rg("MUTEX1-blob-write-slot-empty (KILL r01, r03, r04: the write slot)",
@@ -189,34 +206,33 @@ MUTANTS = [
     rg("MUTEX1-init-call-dropped (KILL r02: initMutexes registers the type)",
        INIT_CALL, "    nothing\n"),
     # --- writeAtom's call of the hook
-    wr("MUTEX1-writeatom-hook-never (KILL r04: the mutex is written by its hook, not by the default branch)",
+    wr("MUTEX1-writeatom-hook-never (KILL r04: the mutex is written by its hook, not by writeBlob)",
        WA_IF, "        if false\n"),
-    wr("MUTEX1-writeatom-hook-negated (KILL r04: the mutex is written by its hook, the other blobs by theirs)",
-       WA_IF, "        if !(hook isa typeof(write_mutexref))\n"),
-    wr("MUTEX1-writeatom-hook-always (KILL r04: a type without the mutex's hook is not given to it)",
+    wr("MUTEX1-writeatom-hook-negated (KILL r04: a hook is called, a type without one is written by writeBlob)",
+       WA_IF, "        if hook === nothing\n"),
+    wr("MUTEX1-writeatom-hook-always (KILL r04: a type without a hook has none to call)",
        WA_IF, "        if true\n"),
     wr("MUTEX1-writeatom-hook-type-slot (KILL r04: the `write` slot is read)",
-       WA_HOOK, WA_HOOK.replace(".type.write", ".type.save")),
+       WA_HOOK, WA_HOOK.replace("type.write", "type.save")),
     wr("MUTEX1-writeatom-ferror-dropped (KILL r04: a stream in error makes writeAtom answer 0)",
        WA_RET, WA_RET.replace("Sferror(options.out) == 0", "true")),
     wr("MUTEX1-writeatom-ferror-negated (KILL r04: the stream's error decides)",
        WA_RET, WA_RET.replace("Sferror(options.out) == 0", "Sferror(options.out) != 0")),
     wr("MUTEX1-writeatom-or (KILL r04: the hook AND the stream)",
-       WA_RET, WA_RET.replace("options.flags) &&", "options.flags) ||")),
+       WA_RET, WA_RET.replace("rc && Sferror", "rc || Sferror")),
     wr("MUTEX1-writeatom-result-swapped (KILL r04: 1 for success)",
-       WA_RET, WA_RET.replace("                1\n            else\n                0\n", "                0\n            else\n                1\n")),
-    wr("MUTEX1-writeatom-flags-zero (equivalent: write_mutexref ignores its flags)",
-       WA_RET, WA_RET.replace("blob_handle(a), options.flags)", "blob_handle(a), 0)"),
-       equivalent="src/pl-mutex.jl:72-76 (write_mutexref): the body never reads `flags`, as the C `(void)flags` (pl-mutex.c:64)"),
+       WA_RET, WA_RET.replace("? 1 : 0", "? 0 : 1")),
+    wr("MUTEX1-writeatom-flags-zero (KILL r04: the hook gets the write's flags)",
+       WA_CALL, WA_CALL.replace("options.flags", "0")),
     # --- the PL_blob_t constructor
     bl("MUTEX1-blobt-release-set (KILL r01: a type made by the constructor has no release hook)",
-       BT_CTOR, BT_CTOR.replace("PL_blob_t(flags, name, nothing,", "PL_blob_t(flags, name, identity,")),
+       BT_CTOR, _bt(release="identity")),
     bl("MUTEX1-blobt-write-set (KILL r01, r04: a type made by the constructor has no write hook)",
-       BT_CTOR, BT_CTOR.replace("nothing, nothing, nothing, nothing)", "nothing, identity, nothing, nothing)")),
+       BT_CTOR, _bt(write="identity")),
     bl("MUTEX1-blobt-save-set (KILL r01: a type made by the constructor has no save hook)",
-       BT_CTOR, BT_CTOR.replace("nothing, nothing, nothing, nothing)", "nothing, nothing, identity, nothing)")),
+       BT_CTOR, _bt(save="identity")),
     bl("MUTEX1-blobt-load-set (KILL r01: a type made by the constructor has no load hook)",
-       BT_CTOR, BT_CTOR.replace("nothing, nothing, nothing, nothing)", "nothing, nothing, nothing, identity)")),
+       BT_CTOR, _bt(load="identity")),
 ]
 
 # ---- THREAD7 (audit D-0238 re-check): test files that run the mutated code and were not in the lists above. Each row below

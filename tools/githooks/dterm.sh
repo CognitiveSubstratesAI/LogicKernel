@@ -136,6 +136,26 @@ D0164_ALLOW=(
     'throw/1  to  abo''rt some'
     # packages/clib/esymbols.ic:497, the errno name in the port's table (packages/clib/nonblockio.jl)
     ':econnabo''rted'
+    # 2026-12-24, the owner's typed word for these nine (the rule of D-1620): fixed upstream names, read at the pin, each with its upstream file and
+    # line. Whole texts only: tools/test_dterm.sh refuses the word anywhere else and every near miss (rows "NINE-*").
+    # packages/bdb/bdb4pl.c:926, the function's name (packages/bdb 94ebd05997e4)
+    'abo''rt_transaction'
+    # packages/jpl/src/main/c/jpl.c:3596, the native's name (packages/jpl f225c2a78bc6)
+    'Java_org_jpl7_fli_Prolog_action_1abo''rt'
+    # the same native's Java name, as RegisterNatives takes it (packages/jpl/jpl_fli.jl), with its quotes
+    '"action_abo''rt"'
+    # packages/clib/uri.c:1029, the comparison with that atom as the port writes it
+    '_sym_is(w, :seg''ment)'
+    # src/pl-fli.c:4941, the whole literal
+    '"WARNING: mapped exception to abo''rt due to stack overflow\n"'
+    # src/pl-vmi.c:5276, the whole literal
+    '"Cannot wrap abo''rt exception\n"'
+    # src/pl-event.h:42, the enumeration constant
+    'PLEV_ABO''RT'
+    # packages/protobufs/bootstrap/tests.pl:18, the predicate that the test calls (packages/protobufs 534af356789f)
+    'test_seg''ment_messages'
+    # packages/protobufs/demo/vector_demo.pl:386, the predicate in swipl's own listing of the file (test/library/test_s13protoex_swipl.out, row r01)
+    'seg''ment_to_template/2'
 )
 
 # FAIL CLOSED (audit D-0652 item 1). A filter that emits nothing would pass every line to "no hit": a silent

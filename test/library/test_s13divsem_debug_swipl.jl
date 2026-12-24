@@ -1,0 +1,77 @@
+# ORIGINAL: a differential of the debug support of library(semweb/rdf_db): rdf_debug/1 with the messages of its
+# levels, rdf_print_predicate_cloud/2, rdf_checks_literal_references/1, rdf_lookup_resource/1.
+# test/library/test_s13divsem_debug_swipl.jl — one program (test_s13divsem_debug_swipl.pl) whose rows write to the
+# error stream; the kernel's lines are compared with test_s13divsem_debug_swipl.err, written by swipl 10.1.12
+# (/usr/local/bin/swipl; its Prolog files of packages/semweb are byte-identical to the pin's). An address or a hash
+# value (a hexadecimal number of five digits or more) is `0x?` on both sides.
+# NOT RUN on the kernel when written (edit-only, S13DIVSEM): every expectation on the kernel is UNVERIFIED.
+
+using Test, LogicKernel
+const LK = LogicKernel
+
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
+include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+const _DSD = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
+
+const _DSD_PL = joinpath(@__DIR__, "test_s13divsem_debug_swipl.pl")
+const _DSD_ERR = joinpath(@__DIR__, "test_s13divsem_debug_swipl.err")
+
+"An engine with the program loaded, and the buffer behind its error stream."
+function _dsd_load(::Type{T}) where {T}
+    gd = LK.PL_global_data{T}()
+    ld = LK.PL_local_data{T}(gd)
+    st, ball = LK.load_file!(gd, ld, _DSD_PL)
+    @test st === :ok && ball === nothing
+    err = IOBuffer()
+    s = LK.set_standard_stream!(ld, LK.SNO_USER_ERROR, err)
+    s isa LK.IOSTREAM && (s.encoding = LK.ENC_UTF8)
+    return ld, err
+end
+
+"The goal `user:Name`."
+_dsd_goal(::Type{T}, name::Symbol) where {T} =
+    LK.mk_expr(T, T[lk_sym(T, Symbol(":")), lk_sym(T, :user), lk_sym(T, name)])
+
+"The text with addresses and hash values blanked, as lines."
+_dsd_lines(text::String)::Vector{String} =
+    split(replace(text, r"0x[0-9a-f]{5,}" => "0x?"), '\n')
+
+@testset "S13DIVSEM: the messages of the RDF database's debug support against swipl" begin
+    ld, err = _dsd_load(_DSD)
+    n = 0
+    for _ in LK.query_answers(ld, _dsd_goal(_DSD, :main))
+        n += 1
+    end
+    @test n == 1
+    LK.Sflush(ld.IO_streams[LK.SNO_USER_ERROR + 1]::LK.IOSTREAM)
+    got = _dsd_lines(String(take!(err)))
+    want = _dsd_lines(read(_DSD_ERR, String))
+    @test length(want) > 100
+    for i in 1:max(length(got), length(want))
+        g, w = get(got, i, "(none)"), get(want, i, "(none)")
+        g == w || println(stderr, "  line ", i, " kernel: ", g, "\n  want: ", w)
+    end
+    @test got == want
+end
+
+# `print_triple_hash` is called by nothing (in C too). An argument that is no predicate raises: C goes on with a
+# record it did not fill (DIVERGES in packages/semweb/debug.jl). One that is no object raises in both.
+@testset "S13DIVSEM: the hash printer and the errors of the arguments" begin
+    ld, err = _dsd_load(_DSD)
+    db = LK.rdf_current_db(ld)
+    for g in (:cloud_type_error, :refs_type_error)
+        n = 0
+        for _ in LK.query_answers(ld, _dsd_goal(_DSD, g))
+            n += 1
+        end
+        @test n == 1
+    end
+    for _ in LK.query_answers(ld, _dsd_goal(_DSD, :two_triples))
+    end
+    take!(err)
+    LK.print_triple_hash(ld, db, LK.index_col[LK.BY_S + 1], 0)
+    LK.Sflush(ld.IO_streams[LK.SNO_USER_ERROR + 1]::LK.IOSTREAM)
+    text = String(take!(err))
+    @test occursin("<h1 hp h2>", text) && occursin("<h1 hp h3>", text)
+    @test occursin(r"^\d+: c=2; d=1\n\t"m, text)
+end

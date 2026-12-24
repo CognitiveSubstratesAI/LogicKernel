@@ -11,8 +11,8 @@
 #     whose ANSWERS alone exceed the limit (audit D-0032);
 #   * a term laid out by a clause body itself, no call in between (B_RLIST: upstream's `ENSURE_GLOBAL_SPACE`, D-0032):
 #     the error raised there, inside the catch/3 — a check at the next call alone would raise it outside. G1-FIX-8: the
-#     `tinline` row does NOT reach B_RLIST any more, in either system: swipl raises already INSIDE length/2 (its stack shows
-#     `'$length'(_,42000)`), and the kernel, since the collector is live (chunk 8), raises nothing: a KNOWN DIFFERENCE (below);
+#     `tinline` row does NOT reach B_RLIST any more: swipl raises already INSIDE length/2 (its stack shows `'$length'(_,42000)`),
+#     and since G1-D (the limit arithmetic of pl-gc.c `grow_stacks`, src/pl-gc.jl) the kernel does too: a plain agreement row;
 #   * the context pinned: a `stack_overflow` dict, the seven keys of a context raised in a query and
 #     `stack_limit` in KiB, and the optional key `stack`, as swipl's;
 #   * white-box: after the raise is caught `gTop` is back below the limit; the boundary of `ensureGlobalSpace` exact;
@@ -28,7 +28,7 @@ include(joinpath(@__DIR__, "overflow_ctx_common.jl"))
 "1 MiB in words: swipl's `stack_limit` of 1048576 bytes."
 const _SL_LIMIT = 1_048_576 ÷ 8
 
-"A list of 2500 atoms, written out: laid out by the clause body itself (B_RLIST), no call in between (the `tinline` row never reaches it: see `_SL_KNOWN_DIFF`)."
+"A list of 2500 atoms, written out: laid out by the clause body itself (B_RLIST), no call in between (the `tinline` row never reaches it: length/2 overflows first)."
 const _SL_INLINE = "[" * join(fill("a", 2500), ",") * "]"
 
 const _SL_PROG = """
@@ -69,35 +69,24 @@ const _SL_GOALS = (
     "tint_ok"
 )
 
+"A database holding `_SL_PROG`, its limit `_SL_LIMIT`."
 """
-KNOWN DIFFERENCE (G1-FIX-8, audit D-0969 (2) option (b); owner G1-D): `tinline` (`length(L, 42000)`, then `X = [a x 2500]`).
-  swipl 10.1.20:  `tinline(resource_error(stack)) det` — raised INSIDE `'\$length'(_,42000)`, not at the list.
-  kernel (this pin): `tinline(none) det` — `length(_, 42000)` = 126000 words fits (4884 in use after a collection + 126000 <= 131072), the inline
-  list then reaches the ALLOW_GC site, the collector frees `L` (dead: the rest of `tinl` never names it) and nothing overflows.
-BOTH numbers, measured (largest N for `length(_, N)` under 1 MiB after a collection): swipl 26658 (79974 words, 61 % of the limit), kernel 42028 (126084 words, 96 %).
-CAUSE: swipl's `grow_stacks` keeps a quarter free (pl-gc.c:5369-5402, GLOBAL_TRAIL_RATIO 6, `nextStackSize` :5271-5290 at the pin 18168e62); the kernel's limit is
-use + spares <= limit (src/pl-gc.jl:146-162, the KEPT G1-C5 DIVERGES; src/pl-alloc.jl `hasStackSpace` / `ensureGlobalSpace`).
-THIS PIN DOES NOT CLOSE THE LIMIT ARITHMETIC: the rows of test_stack_overflow_swipl.jl, test_local_stack.jl and the q10 stack-limit rows agree with swipl only
-where they were measured to; no other length is claimed to overflow at the same N in both systems.
-CHECKLIST (G1-D, evidence/R2/l1c_checklist.md row 4): port upstream's limit arithmetic (grow_stacks, GLOBAL_TRAIL_RATIO, nextStackSize), delete this table and
-its guard; the row must then answer swipl's line. `_SL_SWIPL` stays swipl's (the live check compares it to swipl); only the kernel comparison reads `_SL_KNOWN_DIFF`.
+Exactly `k` global cells of modelled room (`_globalMax(ld) - gTop`, pl-alloc.c `hasGlobalSpace`), and a limit every growth is over: one cell
+more needs `grow_stacks`, which refuses (pl-gc.c:5369-5416 at 18168e62, `need > limit`). Since G1-D/E the limit is checked at growth, against the
+stacks' sizes, not at each allocation. The room is padded away with cells nothing refers to; `gc` false (the default) sets the flag `gc` off, so
+no collection takes them back.
 """
-const _SL_KNOWN_DIFF = Dict{String, String}("tinline" => "tinline(none) det")
-
-"swipl's answers for the known-difference rows (the live differential compares them with swipl's own)."
-const _SL_SWIPL = Dict{String, String}("tinline" => "tinline(resource_error(stack)) det")
-
-"`lines` (an answer list of `_rlines`: one line per goal, then `end`) with every known-difference goal's line replaced by `table[goal]`."
-function _sl_swap(lines::Vector{String}, table::Dict{String, String})::Vector{String}
-    out = copy(lines)
-    for (g, _) in table
-        i = findfirst(l -> startswith(l, g * "("), out)
-        i === nothing || (out[i] = table[g])
+function _sl_room!(ld, k::Int; gc::Bool=false)::Nothing
+    gc || (ld.prolog_flag_mask &= ~LK.prologFlagMask(LK.PLFLAG_GC))
+    if LK._globalMax(ld) - ld.gTop < k
+        @assert LK.growStacks(ld, 0, k, 0) == LK.BOOLEX_TRUE
     end
-    return out
+    LK.allocGlobalCells!(ld, LK._globalMax(ld) - ld.gTop - k)
+    ld.stacks_limit = ld.gTop
+    @assert LK._globalMax(ld) - ld.gTop == k
+    return nothing
 end
 
-"A database holding `_SL_PROG`, its limit `_SL_LIMIT`."
 function _sl_db()::_RDB
     db = _RDB()
     f = joinpath(mktempdir(), "sl.pl")
@@ -116,8 +105,10 @@ end
     over = "exception(resource_error(stack)) det"
     @test count(==(over), ours) == 10                      # every *_big, tbag_list, tbag_ans_last, tcopy_nop
     @test "tbag_ans(-(resource_error(stack),1000)) det" in ours   # D-0032: the answers alone; the handler ran
-    @test _SL_KNOWN_DIFF["tinline"] in ours                # KNOWN DIFFERENCE (G1-FIX-8, see `_SL_KNOWN_DIFF`): the kernel raises nothing, swipl does
-    @test !(_SL_SWIPL["tinline"] in ours)
+    # G1-FIX-8, closed by G1-D: `length(_, 42000)` is 126000 words; upstream's `grow_stacks` keeps a quarter of the limit free and charges
+    # the trail a sixth of the global need (pl-gc.c:5369-5402, GLOBAL_TRAIL_RATIO), so its limit arm refuses above about 26658 cells
+    # (swipl measured; 42028 under the kernel's old use + spares <= limit model). Raised inside length/2 and caught there: not a line `over`.
+    @test "tinline(resource_error(stack)) det" in ours
     @test "thandler(-(resource_error(stack),1000)) det" in ours
     @test "tcopy_in(resource_error(stack)) det" in ours     # f1b: raised INSIDE copy_term, caught there
     if _R_SWIPL
@@ -125,24 +116,11 @@ end
             Tuple{_R, Union{Nothing, _R}}[], goals;
             extra=":- set_prolog_flag(stack_limit, 1048576).\n" * _SL_PROG
         )
-        ours_sw = _sl_swap(ours, _SL_SWIPL)                 # the known-difference rows read as swipl's pin, then compared with swipl live
-        @test ours_sw == theirs
-        ours_sw == theirs || @info "stack-limit differential" ours theirs
+        @test ours == theirs
+        ours == theirs || @info "stack-limit differential" ours theirs
     elseif _R_SWIPL_REQUIRED
         @test false
     end
-end
-
-@testset "the known-difference table (no swipl needed): every key is a goal, the kernel's line differs from swipl's" begin
-    @test Set(keys(_SL_KNOWN_DIFF)) == Set(keys(_SL_SWIPL)) && !isempty(_SL_KNOWN_DIFF)
-    for (g, line) in _SL_KNOWN_DIFF
-        @test g in _SL_GOALS
-        @test startswith(line, g * "(") && startswith(_SL_SWIPL[g], g * "(")
-        @test line != _SL_SWIPL[g]                          # equal to swipl's: not a difference, delete the entry
-    end
-    # must-fail: a swapped answer list is not the kernel's
-    @test _sl_swap(["x det", "tinline(none) det", "end"], _SL_SWIPL) ==
-        ["x det", "tinline(resource_error(stack)) det", "end"]
 end
 
 "The one argument of `name/1` at its first answer, which leaves no choice point, exported."
@@ -151,7 +129,9 @@ function _sl_first_arg(db::_RDB, name::String)::_R
     proc = LK.lookupProcedure(_rs(name), 1, db.user)
     fid = LK.PL_open_foreign_frame(ld)
     a = LK.PL_new_term_refs(ld, 1)
-    qid = LK.PL_open_query(gd, ld, nothing, LK.PL_Q_NORMAL | LK.PL_Q_EXT_STATUS, proc, a)
+    qid = LK.PL_open_query(
+        gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS, proc, a
+    )
     @test LK.PL_next_solution(gd, ld, qid) == LK.PL_S_LAST
     r = lk_answer(ld, a)
     LK.PL_close_query(ld, qid)
@@ -184,8 +164,9 @@ end
     @test ld.gTop <= ld.stacks_limit && !ld.exception_processing &&
         ld.outofstack === nothing
     LK.PL_open_foreign_frame(ld)
-    room = ld.stacks_limit - LK._stacks_in_use(ld, 0)   # (D-0036: the three stacks)
-    @test LK.ensureGlobalSpace(ld, room)                   # exactly at the limit: room
+    room = LK._globalMax(ld) - ld.gTop - LK.BIND_GLOBAL_SPACE   # the modelled size's room (pl-incl.h hasGlobalSpace)
+    ld.stacks_limit = ld.gTop                           # every growth is over the limit (pl-gc.c:5369-5416)
+    @test LK.ensureGlobalSpace(ld, room)                   # exactly at the room: no growth asked for
     @test !ld.exception_processing
     @test !LK.ensureGlobalSpace(ld, room + 1)              # one cell over: the overflow
     @test ld.exception_processing && ld.outofstack === :global
@@ -206,9 +187,11 @@ function _sl_head_call(db::_RDB, goal::Symbol, n::Int, room::Int)
     fid = LK.PL_open_foreign_frame(ld)
     a = LK.PL_new_term_refs(ld, n)
     lim = ld.stacks_limit
-    ld.stacks_limit = LK._stacks_in_use(ld, 0) + room   # (D-0036: the three stacks)
+    _sl_room!(ld, room)
     g0 = ld.gTop
-    qid = LK.PL_open_query(gd, ld, nothing, LK.PL_Q_NORMAL | LK.PL_Q_EXT_STATUS, proc, a)
+    qid = LK.PL_open_query(
+        gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS, proc, a
+    )
     rc = LK.PL_next_solution(gd, ld, qid)
     used = ld.gTop - g0
     LK.PL_close_query(ld, qid)
@@ -223,7 +206,8 @@ end
     write(f, "hr([a]).\nhf(f(a, b)).\nhff([X|Y], X, Y).\n")
     @test LK.load_file!(db.gd, db.ld, f)[1] === :ok
     for (g, n) in ((:hr, 1), (:hf, 1), (:hff, 3))
-        @test _sl_head_call(db, g, n, 3) == (LK.PL_S_LAST, 3)       # room for its 3 cells
+        # room for its 3 cells and the 7 `hasStackSpace` keeps free
+        @test _sl_head_call(db, g, n, 3 + LK.BIND_GLOBAL_SPACE) == (LK.PL_S_LAST, 3)
         # one cell short: raised, the head lays nothing — the cells used are the ball's own: 44 + n here. Five
         # for `error(resource_error(stack), Ctx)` (error/2 is 3, resource_error/1 is 2, f3b-1) and 16 for
         # Ctx, raised in a query: the dict's functor, its tag and eight pairs (2 + 2*8); then the `stack` key's
@@ -231,7 +215,8 @@ end
         # `frame/3` of 4 and `Module:Goal` of 3, and for the goal's n unbound arguments n + 1 more). The
         # cells are the kernel's own layout.
         # allow-docstring-interp: line 45's `$(_SL_INLINE)` is a Prolog source string built on purpose, not a docstring
-        @test _sl_head_call(db, g, n, 2) == (LK.PL_S_EXCEPTION, 44 + n)
+        @test _sl_head_call(db, g, n, 2 + LK.BIND_GLOBAL_SPACE) ==
+            (LK.PL_S_EXCEPTION, 44 + n)
     end
 end
 
@@ -249,10 +234,10 @@ end
     @test used ==
         (ld.lMax + ld.local_spare) + (ld.gTop + ld.global_spare) +
           (length(ld.trail) + ld.trail_spare)
-    ld.stacks_limit = used + 10
-    @test LK.ensureGlobalSpace(ld, 10)                 # the three stacks exactly at the limit
+    _sl_room!(ld, 10)
+    @test LK.ensureGlobalSpace(ld, 10 - LK.BIND_GLOBAL_SPACE)  # the modelled room exactly
     @test !ld.exception_processing
-    @test !LK.ensureGlobalSpace(ld, 11)                # one cell over the SUM (the global alone: far below)
+    @test !LK.ensureGlobalSpace(ld, 11 - LK.BIND_GLOBAL_SPACE) # one cell over: the growth is over the limit
     r = lk_answer(ld, ld.exception_bin)
     @test ovf_is_noframe_ball(r, ld)
 
@@ -261,7 +246,7 @@ end
     LK.PL_open_foreign_frame(ld2)
     LK.allocGlobalCells!(ld2, 50_000)                  # a global stack well above the local stack's size
     size0 = ld2.lMax + ld2.local_spare
-    want = ld2.lTop + size0 + ld2.local_def_spare      # growStacks!: the request and the spare above it
+    want = ld2.lTop + size0 + ld2.local_def_spare      # growStacks: the request and the spare above it
     ld2.stacks_limit = want + ld2.gTop + length(ld2.trail) - 1   # the local stack's share: 1 short
     @test want <= ld2.stacks_limit                     # (alone it would fit: the old check let it grow)
     @test !LK.ensureLocalSpace(ld2, size0)
@@ -335,8 +320,7 @@ end
         g0 = ld.gTop
         probe = LK.PL_new_term_ref(ld)
         refcells = ld.gTop - g0
-        g0 = ld.gTop
-        ld.stacks_limit = LK._stacks_in_use(ld, 0) + refcells + 5 * 2001 + 5 * 3 + extra
+        _sl_room!(ld, refcells + 5 * 2001 + 5 * 3 + LK.BIND_GLOBAL_SPACE + extra)
         g1 = ld.gTop
         rc = LK.pl_collect_findall_bag2_va(ld, a, 2, _sl_ctx())
         if extra < 0
@@ -376,8 +360,8 @@ end
         end
         ld.slots[t + 1] = LK.consPtr(p, LK.TAG_COMPOUND | LK.STG_GLOBAL)
         c = LK.PL_new_term_ref(ld)
+        _sl_room!(ld, 1 + 30 - room_less)                   # dest + 10 cells × 3
         g0 = ld.gTop
-        ld.stacks_limit = LK._stacks_in_use(ld, 0) + 1 + 30 - room_less   # dest + 10 cells × 3
         ok = LK.copy_term_refs(
             ld, t, c, LK.cp_options(share ? LK.COPY_SHARE | LK.COPY_ATTRS : LK.COPY_ATTRS)
         )
@@ -418,7 +402,7 @@ end
         ld.slots[t + 1] = LK.consPtr(p, LK.TAG_COMPOUND | LK.STG_GLOBAL)
         c = LK.PL_new_term_ref(ld)
         g0 = ld.gTop
-        ld.stacks_limit = LK._stacks_in_use(ld, 0) + 1 + 30 - 1   # one cell fewer than the copy needs
+        _sl_room!(ld, 1 + 30 - 1; gc=true)                  # one cell fewer than the copy needs
         c0 = ld.gc.stats.totals.collections
         ok = LK.copy_term_refs(
             ld, t, c, LK.cp_options(share ? LK.COPY_SHARE | LK.COPY_ATTRS : LK.COPY_ATTRS)
@@ -441,17 +425,19 @@ end
         (ld.lMax + ld.local_spare) + (ld.gTop + 7 + 512) + (length(ld.trail) + 256)
     LK.PL_open_foreign_frame(ld)
     # a raise with room to spare: the spares stay (room >= def_spare)
-    room = ld.stacks_limit - LK._stacks_in_use(ld, 0)
-    @test room > 1000 && !LK.ensureGlobalSpace(ld, room + 1)
+    room = LK._globalMax(ld) - ld.gTop
+    @test room > 1000 && !LK.ensureGlobalSpace(ld, ld.stacks_limit)   # a request no redistribution holds
     @test ld.global_spare == 512 && ld.trail_spare == 256
     LK.PL_clear_exception(ld)
     # a raise 10 cells from the limit: both released, and reserved again by the clear (trimStacks)
-    ld.stacks_limit = LK._stacks_in_use(ld, 0) + 10
-    @test !LK.ensureGlobalSpace(ld, 11)
+    limit = ld.stacks_limit
+    _sl_room!(ld, 10)
+    @test !LK.ensureGlobalSpace(ld, 11 - LK.BIND_GLOBAL_SPACE)
     # the global spare released (room 10 < 512); the trail's then has 522 words of room (>= 256): kept
     @test ld.global_spare == 0 && ld.trail_spare == 256 && ld.exception_processing
+    ld.stacks_limit = limit                             # the trim's sizes are within the limit again
     LK.PL_clear_exception(ld)
-    # 503 = 10 + 512 - 19: the limit is 10 cells above the use, the released global spare gives 512 more, and
+    # 503 = 10 + 512 - 19: the modelled room is 10 cells, the released global spare gives 512 more, and
     # the overflow ball takes 19 cells (14 for the context dict, 5 for error/2), the kernel's own cells. DERIVED
     # FROM C, with no swipl query: pl-setup.c trim_stack at the pin (18168e62, :1666) reserves again
     # min(room, def_spare - spare) when the room is above 0. swipl cannot report this value, internal state:
@@ -459,13 +445,13 @@ end
     # `def_spare`, the size asked for, not the stack's current `spare`
     @test ld.global_spare == 503 && ld.trail_spare == 256 && !ld.exception_processing
     # upstream's trim_stack: a reserve the room cannot hold is kept WHOLE (`room > 0 && room < reduce`) —
-    # room 100 takes 100, no room (past the limit) takes the whole spare back (D-0049: as upstream)
+    # room 100 takes 100, no room (past the modelled size) takes the whole spare back (D-0049: as upstream)
     ld.global_spare = 0
-    ld.stacks_limit = LK._stacks_in_use(ld, 0) + 100
+    _sl_room!(ld, 100)
     LK.trim_stack_global!(ld)
     @test ld.global_spare == 100
     ld.global_spare = 0
-    ld.stacks_limit = LK._stacks_in_use(ld, 0) - 100
+    LK.allocGlobalCells!(ld, LK._globalMax(ld) - ld.gTop + 100)   # past the modelled size: no room
     LK.trim_stack_global!(ld)
     @test ld.global_spare == 512
 end
@@ -493,6 +479,17 @@ function _sl_ball(ld, name, n)
     return t
 end
 _sl_bin(ld, bin) = _rcanonical(lk_answer(ld, bin))
+"`copy_exception!(ld, ex, bin)` with a memory stream for the error stream: its answer and what it wrote (upstream's `Sdprintf`)."
+function _sl_copy(ld, ex, bin)
+    out = IOBuffer()
+    old = ld.IO_streams[LK.SNO_USER_ERROR + 1]
+    s = LK._std_stream(ld, out, LK.SIO_OUTPUT)
+    ld.IO_streams[LK.SNO_USER_ERROR + 1] = s
+    rc = LK.copy_exception!(ld, ex, bin)
+    LK.Sflush(s)
+    ld.IO_streams[LK.SNO_USER_ERROR + 1] = old
+    return rc, String(take!(out))
+end
 
 @testset "f1b: copy_exception!'s fallbacks — the context dropped, the global overflow, abort" begin
     # the copy fits: the ball itself
@@ -500,23 +497,25 @@ _sl_bin(ld, bin) = _rcanonical(lk_answer(ld, bin))
     ld = db.ld
     LK.PL_open_foreign_frame(ld)
     ex, bin = _sl_ball(ld, "error", 3), LK.PL_new_term_ref(ld)
-    @test LK.copy_exception!(ld, ex, bin) &&
+    @test _sl_copy(ld, ex, bin) == (true, "") &&
         _sl_bin(ld, bin) == "error(a,[_,_,_])"
     # (1) error(F, Big) that does not fit: error(F, _)
     db = _sl_db()
     ld = db.ld
     LK.PL_open_foreign_frame(ld)
     ex, bin = _sl_ball(ld, "error", 100), LK.PL_new_term_ref(ld)
-    ld.stacks_limit = LK._stacks_in_use(ld, 0) + 10
-    @test LK.copy_exception!(ld, ex, bin) && _sl_bin(ld, bin) == "error(a,_)" &&
-        ld.exception_processing
+    _sl_room!(ld, 10)
+    @test _sl_copy(ld, ex, bin) ==
+        (true, "WARNING: Removed error context due to stack overflow\n")
+    @test _sl_bin(ld, bin) == "error(a,_)" && ld.exception_processing
     # (2) a ball that is no error/2: error(resource_error(stack), global) in the spare (2 cells of it)
     db = _sl_db()
     ld = db.ld
     LK.PL_open_foreign_frame(ld)
     ex, bin = _sl_ball(ld, "big", 100), LK.PL_new_term_ref(ld)
-    ld.stacks_limit = LK._stacks_in_use(ld, 0) + 3
-    @test LK.copy_exception!(ld, ex, bin)
+    _sl_room!(ld, 3)
+    @test _sl_copy(ld, ex, bin) ==
+        (true, "WARNING: cannot raise exception; raising global overflow\n")
     @test _sl_bin(ld, bin) == "error(resource_error(stack),global)" &&
         ld.global_spare == 512 - 2
     # (3) no spare left: abort
@@ -525,28 +524,28 @@ _sl_bin(ld, bin) = _rcanonical(lk_answer(ld, bin))
     LK.PL_open_foreign_frame(ld)
     ex, bin = _sl_ball(ld, "big", 100), LK.PL_new_term_ref(ld)
     ld.global_spare = 0
-    ld.stacks_limit = LK._stacks_in_use(ld, 0) + 3
+    _sl_room!(ld, 3)
+    @test _sl_copy(ld, ex, bin) ==
+        (true, "WARNING: mapped exception to abort due to stack overflow\n")
+    @test _sl_bin(ld, bin) == "abort"
+    # an engine whose error stream is closed prints nothing
+    ld.IO_streams[LK.SNO_USER_ERROR + 1] = nothing
     @test LK.copy_exception!(ld, ex, bin) && _sl_bin(ld, bin) == "abort"
 end
 
-# ── KNOWN DIFFERENCE, pinned white-box (audit D-0033/D-0034; L1 checklist, group (D) beside the term-reference
-# cell): a void argument passed on is a GLOBAL cell here — a slot is never an unbound variable (L1c) — where
-# swipl's L_VOID sets a LOCAL frame cell. So a long deterministic recursion passing `_` lays one global cell
-# per call and meets the limit:
-#   kernel:       tlv(resource_error(stack))
-#   swipl 10.1.18: tlv(ok)   (stack_limit 1048576, probed 2026-10-19)
-# It goes when the boundary falls (f3/G1: the global stack collected, or a slot that can be unbound).
+# ── a void argument passed on is an unbound frame slot (S13LV5, pl-vmi.c L_VOID), so a long deterministic recursion
+# passing `_` lays no global cell and stays within the limit: tlv(ok), as swipl (stack_limit 1048576).
 const _SL_LV = """
 lv(0, _) :- !.
 lv(N, _) :- N1 is N - 1, lv(N1, _).
 tlv(R) :- catch(lv(200000, _), error(E, _), true), ( var(E) -> R = ok ; R = E ).
 """
-@testset "KNOWN DIFFERENCE (D-0034): void arguments are global cells — a long recursion meets the limit" begin
+@testset "void arguments are frame slots: a long recursion stays within the limit (D-0034, S13LV5)" begin
     db = _RDB()
     f = joinpath(mktempdir(), "lv.pl")
     write(f, _SL_LV)
     st, _ = LK.load_file!(db.gd, db.ld, f)
     @assert st === :ok
     db.ld.stacks_limit = _SL_LIMIT
-    @test _rlines(db, _R[_rf("tlv", _rv(60))]) == ["tlv(resource_error(stack)) det", "end"]
+    @test _rlines(db, _R[_rf("tlv", _rv(60))]) == ["tlv(ok) det", "end"]
 end

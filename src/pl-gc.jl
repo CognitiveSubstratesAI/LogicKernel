@@ -2,6 +2,7 @@
 # UPSTREAM: swipl-devel src/pl-gc.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-fli.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-fli.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-incl.h @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -12,9 +13,16 @@
 # generations the predicates are being executed in, for clause GC, growing the local stack, and
 # (since V9f) `clearUninitialisedVarsFrame`. Since G1 the stack collector itself is the kernel's too: this file keeps the
 # statistics and the scheduler (`gc_stat_start!`, `gc_stat_end!`, `considerGarbageCollect`), the safe-point hook (`considerGC`), the
-# virtual signals (`raiseGcSignal!`) and `makeMoreStackSpace`; the mark phase is src/pl-gcmark.jl and src/pl-gcwalk.jl, the trail and
+# virtual signals (`raiseSignal`) and `makeMoreStackSpace`; the mark phase is src/pl-gcmark.jl and src/pl-gcwalk.jl, the trail and
 # the sweep src/pl-gctrail.jl and src/pl-gcsweep.jl, the compaction src/pl-gccompact.jl, the driver `garbageCollect` and the VM state
-# src/pl-gcdriver.jl. Stack SHIFTING is `growStacks!` here and `shiftTightStacks!` in the driver (the stacks are Julia vectors, no `update_pointers`).
+# src/pl-gcdriver.jl. Stack SHIFTING is `growStacks` here and `shiftTightStacks!` in the driver (the stacks are Julia vectors, no `update_pointers`).
+# NOT PORTED, the B rows of the port queue (read at the pin 18168e62, LEFTROWS14c; the stacks are Julia vectors, positions are offsets):
+#   * debug builds only: `$check_stacks/1`, `check_mark` and `check_new_arguments` (the `O_DEBUG || O_MAINTENANCE` block, :3912-4303;
+#     `checkStacks` is the one note on it, below), `do_check_relocation`, `do_relocated_cell` and `printNotRelocated` (`#if O_DEBUG`, :390-520,
+#     the `DEBUGGING(CHK_SECURE)` bookkeeping of `check_table`): none exists in the release build.
+#   * pointer relocation of a stack shift: `update_gpointer`, `update_lgpointer`, `update_global`, `update_gvars`, `update_new_arguments` and the
+#     other `update_*`: nothing moves when a stack grows here (see `grow_stacks!`), so no pointer is updated.
+#   * `push_marked`: the push on `LD->cycle.vstack`, a local `Vector{Int}` in `mergeTrailedAssignments` (src/pl-gcwalk.jl, its DIVERGES).
 
 # PORT: pl-gc.c is_pointer_like
 # DIVERGES: upstream's argument is a `void *` and the test is on its address: not NULL and aligned to the pointer size (a word that is
@@ -34,27 +42,63 @@ function is_pointer_like(ptr::Int)::Bool
 end
 is_pointer_like(ptr::Union{Nothing, Definition})::Bool = ptr !== nothing
 
+# ORIGINAL: upstream's plain store of a frame's generation and its re-check of the global one may pass each other in the processor
+# (x86 and ARM let a load overtake an earlier store), so a clause GC could read the frame before the store arrives while the owner
+# read the generation before the GC's start. A full barrier in every call would close it at a cost to the call; the kernel's
+# `membarrier(2)` puts the barrier into every running thread of this process from the collector's side only. Where the system has none
+# (another system, a refused call) nothing is done and the window is upstream's.
+"Run a full memory barrier on every running thread of the process (Linux `membarrier(2)`, private expedited); whether it was done."
+function _membarrier()::Bool
+    @static if Sys.islinux() && Sys.ARCH in (:x86_64, :aarch64)
+        nr = Clong(Sys.ARCH === :x86_64 ? 324 : 283)                # __NR_membarrier
+        # MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED (1<<4), then MEMBARRIER_CMD_PRIVATE_EXPEDITED (1<<3)
+        ccall((:syscall, LIBC), Clong, (Clong, Clong, Clong, Clong), nr, 16, 0, 0) == 0 ||
+            return false
+        return ccall((:syscall, LIBC), Clong, (Clong, Clong, Clong, Clong), nr, 8, 0, 0) == 0
+    else
+        return false
+    end
+end
+
 # PORT: pl-gc.c markPredicatesInEnvironments
 # DIVERGES: walks the live FRAME RECORDS where upstream scans every word of the local stack below
-# `lTop` for a frame (`isFrame`) — the records are the frames. No transactions, so no transaction
-# start to record; the `erased_skipped` statistic is not kept. Then, as upstream, the predicates
+# `lTop` for a frame (`isFrame`) — the records are the frames. The one record above `lTop` (the frame a call is filling, src/pl-wam.jl
+# `pushFrame!`) is marked too: its generation may be set before `lTop` is raised over it. `ld` may be another, RUNNING engine, read in
+# place as upstream's: its `scan_lock` is held (`forThreadLocalDataUnsuspended`), so the vector does not grow; a frame pushed or
+# given a new generation after the marking started runs at the start generation or later (`setGenerationFrame`, `_membarrier`).
+# `tr_starts` (upstream's `ctx`, `nothing` where the caller has none) gets the generation of a running transaction (pl-gc.c:5903). `erased_skipped` is `ld.clauses_erased_skipped`, counted by `visibleClauseCNT` (S99-CGC; not by the clause index's forms). Then, as upstream, the predicates
 # referenced explicitly (`markAccessedPredicates`): clause/2 and retract/1 (foreign predicates since
 # NF2, and their sinks) reference theirs with `pushPredicateAccessObj!`. The test of the frame's predicate is upstream's
 # `is_pointer_like(def) && lookupHTablePP(...)`, `is_pointer_like` above (a Julia reference has no alignment: only the NULL arm remains).
 "Record the generations every predicate is being run or accessed in, for clause GC (pl-gc.c)."
 function markPredicatesInEnvironments!(
-    ld::PL_local_data{T}, gd::PL_global_data{T}
+    ld::PL_local_data{T}, gd::PL_global_data{T},
+    tr_starts::Union{Nothing, Vector{gen_t}}=nothing
 )::Nothing where {T}
-    lend = ld.lTop                                  # see (*): frames are never written above lTop
+    gen_start = ld.transaction.gen_start
+    if gen_start != 0                               # if ( ld->transaction.gen_start )
+        PL_LOCK(gd, L_TABLE)
+        try
+            for ddi in values(gd.procedures_dirty)
+                ddi_add_access_gen!(ddi, gen_start)
+            end
+        finally
+            PL_UNLOCK(gd, L_TABLE)
+        end
+        tr_starts === nothing || push!(tr_starts, ld.transaction.generation)    # addBuffer(tr_starts, ...)
+    end
+
     for i in 1:ld.nframes
         fr = ld.frames[i]
-        if fr.base < lend && isFrame(fr)
+        if isFrame(fr)
             def = fr.predicate
+            PL_LOCK(gd, L_TABLE)                        # the dirty table is a Dict (`unregisterDirtyDefinition!`)
             ddi = if is_pointer_like(def)
                 get(gd.procedures_dirty, def::Definition{T}, nothing)
             else
                 nothing
             end
+            PL_UNLOCK(gd, L_TABLE)
             if ddi !== nothing
                 gen = generationFrame(fr)
                 ddi_add_access_gen!(ddi, gen)
@@ -62,58 +106,71 @@ function markPredicatesInEnvironments!(
         end
     end
 
+    ld.clauses_erased_skipped = 0                   # ld->clauses.erased_skipped = 0
     markAccessedPredicates!(ld, gd)
     return nothing
 end
 
 # PORT: pl-gc.c makeMoreStackSpace
-# (pl-gc.c:4622-4672 at 18168e62, G1-C4: the collection and the growth of upstream, replacing the raise-only body of L1f f1b)
-# DIVERGES: the kernel's `boolex_t` has no `TRAIL_OVERFLOW` and no `MEMORY_OVERFLOW` (the trail grows on demand: never full; no
-# memory overflow code), so their arms are the `default` one. The stack `s` is the local stack's or the global stack's spare
-# (`enableSpareStack!` / `enableSpareStack_global!`, src/pl-alloc.jl). `garbageCollect(gc_reason)` is the driver's (src/pl-gcdriver.jl),
-# its `boolex_t` read as the C reads it, true when non-zero; `vmi_state_of` as `considerGC`'s. `growStacks(l, g, t)`: the local stack's
-# is `growStacks!(ld, 1)`, its size `lMax + local_spare` before and after; the global stack grows on demand (`_growGlobalStack!`), so
-# a GLOBAL_OVERFLOW here was refused for the LIMIT, which growing cannot pass: the size does not change and the overflow is raised,
-# as upstream's (*) case. `growStacks!` returns nothing, so upstream's `rc < 0` arm (`raiseStackOverflow(rc)`) cannot arise.
+# DIVERGES: `Stack s` is a name; `garbageCollect`'s `boolex_t` is read as the C reads it, true when non-zero, and `vmi_state_of` is `considerGC`'s. The
+# request is one position where upstream's is one byte (see `growStacks`). `MEMORY_OVERFLOW` is Julia's `OutOfMemoryError` (`raiseStackOverflow`).
 "Make room after `overflow`: the spare while an exception is processed, a collection, a larger stack; else raise it and return false (pl-gc.c `makeMoreStackSpace`)."
 function makeMoreStackSpace(ld::PL_local_data, overflow::boolex_t, flags::Int)::Bool
+    s = :local
     gc_reason = 0                                   # unsigned int gc_reason = 0;
-    if overflow == LOCAL_OVERFLOW                   # case LOCAL_OVERFLOW:  s = &LD->stacks.local
-    elseif overflow == GLOBAL_OVERFLOW              # case GLOBAL_OVERFLOW: s = &LD->stacks.global
+
+    if overflow == LOCAL_OVERFLOW                   # switch(overflow)
+        s = :local
+    elseif overflow == GLOBAL_OVERFLOW
+        s = :global
         gc_reason = Int(GC_GLOBAL_OVERFLOW)
+    elseif overflow == TRAIL_OVERFLOW
+        s = :trail
+        gc_reason = Int(GC_TRAIL_OVERFLOW)
     else                                            # default: assert(0); return false;
         @assert false "makeMoreStackSpace: $(overflow)"
         return false
     end
 
-    if ld.exception_processing &&                   # if ( LD->exception.processing && s && enableSpareStack(s, true) )
-        (
-        if overflow == LOCAL_OVERFLOW
-            enableSpareStack!(ld, true)
-        else
-            enableSpareStack_global!(ld, true)
-        end
-    )
+    if ld.exception_processing && _enableSpareStack!(ld, s, true)
         return true
     end
 
-    if ld.gc.inferences != ld.statistics.inferences &&   # LD->gc.inferences != LD->statistics.inferences
+    if ld.gc.inferences != ld.statistics.inferences &&
         (flags & ALLOW_GC) != 0 &&
         gc_reason != 0 &&
-        garbageCollect(ld, gc_reason; vmi_state_of=get_vmi_state) != BOOLEX_FALSE   # garbageCollect(gc_reason)
+        garbageCollect(ld, gc_reason; vmi_state_of=get_vmi_state) != BOOLEX_FALSE
         return true
     end
 
     if (flags & (ALLOW_SHIFT | ALLOW_GC)) != 0
-        if overflow == LOCAL_OVERFLOW               # l = 1
-            oldsize = ld.lMax + ld.local_spare      # oldsize = sizeStackP(s)
-            growStacks!(ld, 1)                      # if ( (rc = growStacks(l, g, t)) == true )
-            newsize = ld.lMax + ld.local_spare
-            newsize > oldsize && return true        # if ( newsize > oldsize ) return rc;  (See (*))
-        end                                         # GLOBAL_OVERFLOW (g = 1): nothing grows (see above)
+        l = overflow == LOCAL_OVERFLOW ? 1 : 0      # switch(overflow)
+        g = overflow == GLOBAL_OVERFLOW ? 1 : 0
+        t = overflow == TRAIL_OVERFLOW ? 1 : 0
+
+        oldsize = _size_stack(ld, s)                # sizeStackP(s)
+
+        rc = growStacks(ld, l, g, t)
+        if rc == BOOLEX_TRUE
+            newsize = _size_stack(ld, s)            # sizeStackP(s)
+
+            if newsize > oldsize                    # See (*) upstream
+                return true
+            end
+        elseif Int(rc) < 0
+            return raiseStackOverflow(ld, rc)
+        end
     end
 
     return raiseStackOverflow(ld, overflow)
+end
+
+# ORIGINAL: `enableSpareStack(s, always)` for a stack given by its name (src/pl-alloc.jl has one function per stack).
+"Release the spare of the stack `which`; whether it did (pl-alloc.c `enableSpareStack`)."
+function _enableSpareStack!(ld::PL_local_data, which::Symbol, always::Bool)::Bool
+    which === :local && return enableSpareStack!(ld, always)
+    which === :global && return enableSpareStack_global!(ld, always)
+    return enableSpareStack_trail!(ld, always)
 end
 
 # ── the stack collector's safe-point hook (G1-GC, piece G1-2; docs/g1gc_safe_points.md) ─────────────
@@ -133,109 +190,447 @@ function considerGC(ld::PL_local_data, flags::Int, reason::Integer, site::Symbol
     return garbageCollect(ld, Int(reason); vmi_state_of=get_vmi_state) == BOOLEX_TRUE   # garbageCollect(reason): the GC_* constants are unsigned hex literals, `Int` here
 end
 
-# PORT: pl-gc.c growStacks as growStacks!
-# DIVERGES: grows the local stack only — there is no global, trail or argument stack of fixed
-# size — and moves nothing: positions are offsets and records are indices, so upstream's work here,
-# shifting the stacks and relocating every pointer into them, does not exist. The size doubles until
-# the request fits with the spare above it (`include_spare_stack`), within what `stacks_limit` leaves
-# after the global stack and the trail (`tsize + gsize + lsize`, since L1f f2: audit D-0036); while an
-# exception is processed the limit is raised to the need plus 1 MiB (`grow_stacks`' error condition,
-# in positions; since V5d). Past the limit nothing grows, and the caller's re-check reports the
-# overflow, as upstream's does when `grow_stacks` refuses. After growing, the spare is reserved again
-# at the top (`reenable_spare_stack`: the room is at least the spare, so `trim_stack`).
-# DIVERGES (G1-C5: pl-gc.c:5319-5323 `needStack` and its use in `grow_stacks`, :5369-5416 at 18168e62; KEPT, reviewed): upstream's need of
-# a stack is `usedStackP(s) + s->min_free + s->def_spare`, read only once the three new sizes pass `stacks.limit`. `grow_stacks` sums it
-# over the local stack, the global stack and the trail (each plus its request; outside an exception the trail's plus `uglobal /
-# GLOBAL_TRAIL_RATIO`), raises the TOTAL limit to that sum plus 1 MiB while an exception is processed, and then DISTRIBUTES the limit over
-# the three in proportion (`f = limit/need`, each rounded to 4096) when more than a quarter of it is left (`minav`, 0 in the error
-# condition); else STACK_OVERFLOW. Here the local stack alone has a size, so there is one size to set and nothing to distribute: its need
-# is `want` = `lTop + l + local_def_spare`, the global stack and the trail enter the limit at their use plus their current spares (as
-# `_stacks_in_use`, src/pl-alloc.jl), and the 1 MiB goes to the local stack's need. `min_free` (the local one is `LOCAL_MARGIN`,
-# pl-setup.c:1638) stays out of `want`: upstream adds it as slack on top of requests that already hold `LOCAL_MARGIN` (pl-vmi.c:160/169/
-# 3456/6740; "another s->min_free to give some freedom", pl-gc.c:5266-5267), in `nextStackSize` (`sizeStackP + minfree + min_free +
-# def_spare`, :5279) as in `needStack`, and the kernel's growth, doubling from the current size, aims at the request and the spare only.
-# Adding it to the limit arm alone would make the doubling and the limit disagree; adding it to both is a port of `nextStackSize`, which
-# moves the overflow points test_stack_limit.jl and test_stack_overflow_swipl.jl pin: left to the stack shifter (G1-D). In the error
-# condition the caps part by how much of the 1 MiB (131 072 positions) the local stack may take: upstream's takes its share (`ulocal * f`),
-# the global stack and the trail the rest; here the local stack may take it whole, while the global stack and the trail are held by no
-# limit during exception processing (`hasStackSpace` / `ensureGlobalSpace`, src/pl-alloc.jl:577/594). Kept: the split exists only where
-# upstream sizes three stacks at once, which this kernel's on-demand global stack and trail leave to the local stack alone.
-# The row it names: r(a) of test/core_lang/test_stack_overflow_swipl.jl, where the optional key of the overflow context is `stack` in the
-# kernel and `non_terminating` in swipl 10.1.20 (`push_overflow_context` picks the key from the local room at the overflow). A known
-# difference for that row alone (audit D-1172 (3)); its closer is G1-D, the sharing of `nextStackSize` and `grow_stacks` (checklist
-# item in docs/architecture.md).
-# DIVERGES (G1, audit D-0966 (2): the shift counters, pl-gc.c:5419-5421, :5472, :5496-5499 at 18168e62): `shift_status.local_shifts`
-# ticks when the local stack's size changes here or in `growStacks_trim!`; `global_shifts` in `_growGlobalStack!` (src/pl-alloc.jl)
-# past the initial size, `trail_shifts` in `_growTrail!` (src/pl-inline.jl, a modelled trail size). The counts follow the kernel's
-# own sizes: upstream also grows the global stack and the trail when a collection leaves them tight (`tight()`, GLOBAL_TRAIL_RATIO)
-# and shrinks them on `trim_stacks`, which ticks all three; here only the local stack shrinks. `shift_status.time` and
-# `shift_status.inferences` (pl-gc.c:5426, :5540-5541) are not kept: nothing reads them.
-"Grow the local stack so `l` more positions fit above `lTop` (pl-gc.c `growStacks`)."
-function growStacks!(ld::PL_local_data{T}, l::Int)::Nothing where {T}
-    need = ld.lTop + l
-    need <= ld.lMax && return nothing
-    want = need + ld.local_def_spare                # include_spare_stack: the spare on top
-    oldsize = ld.lMax + ld.local_spare              # lsize: sizeStack(local) (pl-gc.c:5419 at 18168e62)
-    size = max(oldsize, 1)
-    while size < want
-        size *= 2
+# ── the stack shifter's sizes (G1-D: pl-gc.c:5211-5416 at 18168e62) ─────────────────────────────────────────────────
+# Units: upstream's sizes are BYTES, the kernel's are POSITIONS (words); `grow_stacks!`'s limit arm computes in bytes so its rounding
+# (`uglobal/GLOBAL_TRAIL_RATIO`, `ROUND(…, 4096)`, the double `f`) is upstream's to the byte. The three stacks, as `grow_stacks` sees them
+# (inside `growStacks`, after `include_spare_stack` and `gBase--; gMax++; tMax++`, pl-gc.c:5629-5631):
+#   local:  size `lMax + local_spare`, used `lTop`;
+#   global: size `global_size + STACK_NALLOC_SLACK` (the allocation: `stack_nrealloc` adds the slack), used `gTop + 1` (the MARK_MASK word
+#           below `gBase`, pl-setup.c:1504 `*gBase++ = MARK_MASK`);
+#   trail:  size `trail_size + STACK_NALLOC_SLACK`, used `length(ld.trail)`.
+
+# PORT: pl-incl.h GROW_TRIM
+# DIVERGES: a request is a count of positions (an `Int`), so upstream's `((size_t)-1)` is -1; in `grow_stacks!`'s byte arithmetic it is
+# the byte count -1 again (upstream's unsigned wrap of `needStack(s) + GROW_TRIM`).
+"The request that shrinks a stack to the size nearest above its use (pl-incl.h `GROW_TRIM`, `(size_t)-1`)."
+const GROW_TRIM = -1
+
+# PORT: pl-incl.h GLOBAL_TRAIL_RATIO
+"The share of the global stack's need `grow_stacks` charges to the trail as well (pl-incl.h:2672 `GLOBAL_TRAIL_RATIO`)."
+const GLOBAL_TRAIL_RATIO = 6
+
+# ORIGINAL (G1-D; plan question 1 of evidence/GCPLAN1/plan.md, derived from the C at 18168e62): the room upstream's allocator adds to a
+# stack it allocates, in positions. `stack_nalloc`/`stack_nrealloc` are `tmp_nalloc`/`tmp_nrealloc` (pl-alloc.c:1589-1596), whose mmap
+# branch (pl-alloc.c:1320-1339, `MMAP_STACK`: every POSIX build) returns `roundpgsize(req + SA_OFFSET) - SA_OFFSET`: for a page-multiple
+# request (every size `grow_stacks` asks for: a power of two of at least SMALLSTACK, or `ROUND(…, 4096)`) that is `req + 4096 - 16`
+# (page 4096, `SA_OFFSET` = `offsetof(map_region, data)` = 16). The global stack takes it (`gsize = stack_nrealloc(gb, lsize+gsize) - lsize`,
+# pl-gc.c:5489; `iglobal = stack_nalloc(iglobal+ilocal) - ilocal`, pl-setup.c:1610), the trail too (`tsize = stack_nrealloc(tb, tsize)`,
+# pl-gc.c:5470; pl-setup.c:1608), the local stack not (it lies in the global stack's block). With `init_stack`'s spares and
+# `initPrologStacks`' `gBase++; gMax--; tMax--` (pl-setup.c:1504-1506) this gives the three offsets swipl's `statistics/2` shows
+# (evidence/GCPLAN1/plan.md section 6): local `2^k - (512*8 + LOCAL_MARGIN)` = `2^k - 12424`; global `2^k + 4080 - 4096 - 16` =
+# `2^k - 32`; trail `2^k + 4080 - 2048 - 8` = `2^k + 2024`. A page other than 4096 bytes updates it (upstream's too).
+"The words upstream's stack allocator adds to a page-multiple stack request (pl-alloc.c `tmp_nalloc`: page 4096, header 16 bytes)."
+const STACK_NALLOC_SLACK = (4096 - 16) ÷ 8
+
+# setup:1589 `s->min_free = 256*sizeof(word)` (the local stack's is `LOCAL_MARGIN`, pl-setup.c:1638).
+"The `min_free` a stack starts with, in positions (pl-setup.c `init_stack`)."
+const STACK_MIN_FREE = 256
+
+# ORIGINAL (G1-D): the stacks' `sizeStackP`, `usedStackP` and `min_free`/`def_spare` as `grow_stacks` reads them (see the head of this section).
+"The size of the stack `which` (`:local`, `:global`, `:trail`) as `grow_stacks` sees it, in positions (pl-incl.h `sizeStackP`)."
+function _sizeStackP(ld::PL_local_data, which::Symbol)::Int
+    which === :local && return ld.lMax + ld.local_spare
+    which === :global && return ld.global_size + STACK_NALLOC_SLACK
+    return ld.trail_size + STACK_NALLOC_SLACK
+end
+"The positions in use on the stack `which` as `grow_stacks` sees it (pl-incl.h `usedStackP`)."
+function _usedStackP(ld::PL_local_data, which::Symbol)::Int
+    which === :local && return ld.lTop
+    which === :global && return ld.gTop + 1 + ld.gblob     # the blobs upstream lays below gTop
+    return length(ld.trail)
+end
+"`s->min_free` of the stack `which`, in positions."
+function _min_free(ld::PL_local_data, which::Symbol)::Int
+    which === :local && return ld.gc.local_policy.min_free
+    which === :global && return ld.gc.global_policy.min_free
+    return ld.gc.trail_policy.min_free
+end
+"`s->def_spare` of the stack `which`, in positions."
+function _def_spare(ld::PL_local_data, which::Symbol)::Int
+    which === :local && return ld.local_def_spare
+    which === :global && return ld.global_def_spare
+    return ld.trail_def_spare
+end
+"`s->def_spare - s->spare` of the stack `which`, in positions."
+function _spare_gap(ld::PL_local_data, which::Symbol)::Int
+    which === :local && return ld.local_def_spare - ld.local_spare
+    which === :global && return ld.global_def_spare - ld.global_spare
+    return ld.trail_def_spare - ld.trail_spare
+end
+"`roomStackP(s)` of the stack `which`, in positions."
+function _roomStackP(ld::PL_local_data, which::Symbol)::Int
+    which === :local && return ld.lMax - ld.lTop
+    which === :global && return _globalMax(ld) - ld.gTop
+    return _trailMax(ld) - length(ld.trail)
+end
+"`s->min_free + s->def_spare` of the stack `which`, in positions."
+_stack_reserve(ld::PL_local_data, which::Symbol)::Int =
+    _min_free(ld, which) + _def_spare(ld, which)
+
+# PORT: pl-gc.c nextStackSizeAbove
+# (pl-gc.c:5221-5262 at 18168e62; the `SWIPL_STACK_INCREMENT` branch is `O_DEBUG` + `CHK_SECURE`, a release build has none)
+# DIVERGES: in positions: `2 << MSB(n)` of a word count is the byte count's divided by 8, and `SMALLSTACK` (32 K bytes) is 4096 positions.
+"The next stack size above `n` positions: a power of two, at least SMALLSTACK (pl-gc.c `nextStackSizeAbove`)."
+function nextStackSizeAbove(n::Int)::Int
+    size = 2 << MSB64(Int64(n))                     # size = (size_t)2 << MSB(n);
+    if size < SMALLSTACK ÷ 8                        # if ( size < SMALLSTACK )
+        size = SMALLSTACK ÷ 8                       #   size = SMALLSTACK;
     end
-    limit =
-        ld.stacks_limit -                       # one limit over the three stacks (L1f f2), with
-        (ld.gTop + ld.global_spare + length(ld.trail) + ld.trail_spare)   # their spares (f1b)
-    if size > limit && ld.exception_processing      # in error condition: raising limit with 1Mb
-        limit = max(limit, want + EMERGENCY_LIMIT)
-    end
-    size = min(size, limit)
-    size < want && return nothing
-    _resize_local!(ld, size)
-    ld.lMax = size                                  # include_spare_stack: max += spare
-    ld.local_spare = 0
-    size != oldsize && (ld.shift_status.local_shifts += 1)   # l = (sizeStack(local) != lsize); if ( l ) LD->shift_status.local_shifts++ (pl-gc.c:5419, :5498-5499 at 18168e62)
-    trim_stack!(ld)                                 # reenable_spare_stack
-    return nothing
+    return size
 end
 
-# PORT: pl-gc.c growStacks as growStacks_trim!
-# DIVERGES (since L1f f1b, audit D-0049): upstream's GROW_TRIM request (trimStacks(resize), after an overflow) alone.
-# The global stack and the trail are sized by their use here, so only their spares take part — included
-# (`include_spare_stack`: the spare released) and re-reserved (`reenable_spare_stack`: `trim_stack`). The local
-# stack shrinks to `nextStackSize(s, GROW_TRIM)`: the next size above its use, `min_free` (LOCAL_MARGIN) and
-# its spare, as a power of two of at least SMALLSTACK (4096 positions, LOCAL_INITIAL), never above its size;
-# its cells are kept (`_resize_local!` frees nothing) — `lMax` and the spare are its size in the limit. A local
-# stack with less room than its spare is GROWN by it instead (`include_spare_stack`'s request), `growStacks!`.
-"Shrink the stacks to their use after an overflow, their spares reserved again (pl-gc.c `growStacks(GROW_TRIM, …)`)."
-function growStacks_trim!(ld::PL_local_data)::Nothing
-    ld.global_spare = 0                             # include_spare_stack(global)
-    ld.trail_spare = 0                              # include_spare_stack(trail)
-    size = ld.lMax + ld.local_spare                 # include_spare_stack(local): max += spare
-    ld.lMax = size
-    ld.local_spare = 0
-    if size - ld.lTop < ld.local_def_spare          # roomStackP(s) < s->def_spare: request = def_spare
-        growStacks!(ld, ld.local_def_spare)
+# PORT: pl-gc.c nextStackSize
+# (pl-gc.c:5271-5290 at 18168e62)
+# DIVERGES: the stack is named (`which`), its fields are the kernel's (`_sizeStackP`, `_usedStackP`, `_stack_reserve`), in positions.
+"The next size of the stack `which` that leaves `minfree` positions free, or its trimmed size for `GROW_TRIM` (pl-gc.c `nextStackSize`)."
+function nextStackSize(ld::PL_local_data, which::Symbol, minfree::Int)::Int
+    if minfree == GROW_TRIM
+        size = nextStackSizeAbove(_usedStackP(ld, which) + _stack_reserve(ld, which))   # usedStackP(s) + s->min_free + s->def_spare
+        if size > _sizeStackP(ld, which)
+            size = _sizeStackP(ld, which)
+        end
     else
-        n = ld.lTop + LOCAL_MARGIN + ld.local_def_spare     # usedStackP(s) + s->min_free + s->def_spare
-        new = max(2 << MSB64(Int64(n)), LOCAL_INITIAL)      # nextStackSizeAbove(n): SMALLSTACK at least
-        new = min(new, size)                        # never above the stack's size
-        new != size && (ld.shift_status.local_shifts += 1)   # GROW_TRIM goes through grow_stacks: l = (sizeStack(local) != lsize); local_shifts++ (pl-gc.c:5419, :5498-5499 at 18168e62)
-        ld.lMax = new
+        needed = _sizeStackP(ld, which) + minfree + _stack_reserve(ld, which)   # sizeStackP(s) + minfree + s->min_free + s->def_spare
+        over = _usedStackP(ld, which) - _sizeStackP(ld, which)
+        if over > 0                                 # if ( s->top > s->max )
+            needed += over                          #   needed += (char*)s->top - (char*)s->max;
+        end
+        size = nextStackSizeAbove(needed)
     end
-    trim_stack_trail!(ld)                           # reenable_spare_stack(trail)
-    trim_stack_global!(ld)                          # … (global)
-    trim_stack!(ld)                                 # … (local)
+    return size
+end
+
+# PORT: pl-gc.c new_stack_size
+# (pl-gc.c:5304-5318 at 18168e62)
+# DIVERGES: returns `(newsize, requested)` for `rc` and `*newsize`; upstream's `s->overflow_id` (when `nextStackSize` answers 0) cannot
+# arise: the size is at least SMALLSTACK.
+"The new size of the stack `which` for `request` (0: as before) and whether one was asked for (pl-gc.c `new_stack_size`)."
+function new_stack_size(ld::PL_local_data, which::Symbol, request::Int)::Tuple{Int, Bool}
+    if request != 0
+        return (nextStackSize(ld, which, request), true)
+    end
+    return (_sizeStackP(ld, which), false)          # *newsize = sizeStackP(s); return false;
+end
+
+# PORT: pl-gc.c needStack
+# (pl-gc.c:5321-5324 at 18168e62)
+"What the stack `which` needs: its use, `min_free` and `def_spare`, in positions (pl-gc.c `needStack`)."
+needStack(ld::PL_local_data, which::Symbol)::Int =
+    _usedStackP(ld, which) + _stack_reserve(ld, which)
+
+"A request of `r` positions in bytes, `GROW_TRIM` as upstream's unsigned -1 adds it."
+_request_bytes(r::Int)::Int = r == GROW_TRIM ? -1 : 8 * r
+
+# ORIGINAL: `s->base` as `PrintStackParms` shows it. The global stack and the trail are the vectors `ld.gstack` and `ld.trail`; the word below `gBase`
+# (`MARK_MASK`) is not stored, its address is. The local stack is not one block here (cells and record pools): it is shown where upstream has it, right
+# behind the global stack.
+"The address of the first word of the stack `which` (pl-incl.h `struct stack`, field `base`)."
+function _stackBase(ld::PL_local_data, which::Symbol)::UInt64
+    which === :trail && return UInt64(pointer(ld.trail))
+    gb = UInt64(pointer(ld.gstack)) - sizeof(word)
+    which === :global && return gb
+    return gb + UInt64(8 * _sizeStackP(ld, :global))
+end
+
+# PORT: pl-gc.c PrintStackParms
+# DIVERGES: the stack is named, its fields are `_stackBase`, `_sizeStackP` and `_usedStackP`; `max` is the modelled one (see the head of this section);
+# `newsize` is in bytes.
+"Write one line on the stack `which`: its range, size and use, and the range and size it gets (pl-gc.c `PrintStackParms`)."
+function PrintStackParms(
+    ld::PL_local_data, which::Symbol, newbase::UInt64, newsize::Int
+)::Nothing
+    serror = Serror(ld)::IOSTREAM
+    base = _stackBase(ld, which)
+    osize = 8 * _sizeStackP(ld, which)              # diffPointers(s->max, s->base)
+    oused = 8 * _usedStackP(ld, which)              # diffPointers(s->top, s->base)
+    max = base + UInt64(osize)
+    newmax = newbase + UInt64(newsize)
+    ofill = (oused * 100.0) / Float64(osize)
+
+    Sdprintf(
+        serror, "%-6s: %p...%p [%zd] (%f%%) --> ",
+        String(which), base, max, osize, ofill
+    )
+    if base == newbase && max == newmax
+        Sdprintf(serror, "(no change)\n")
+    else
+        perc = (newsize * 100.0) / Float64(osize)
+        Sdprintf(serror, "%p...%p [%zd] (%f%%)\n", newbase, newmax, newsize, perc)
+    end
     return nothing
 end
 
-# gc:5384 the room an exception being processed may take past the limit: 1 MiB, in positions.
-"How far past `stacks_limit` the local stack grows while an exception is processed (pl-gc.c)."
+# PORT: pl-gc.c grow_stacks as grow_stacks!
+# (pl-gc.c:5345-5575 at 18168e62)
+# DIVERGES: the sizes are set, nothing is moved: positions are offsets and records are indices, so `get_vmi_state`, `update_stacks` and
+# `restore_vmi_state` have no work. The local stack's cells and record pools grow to its new size (`_resize_local!`, which frees nothing); the global
+# stack's and the trail's sizes are the modelled `global_size` / `trail_size` (their vectors grow on demand). `unblockGC`, `unblockSignals` and
+# `leaveGC` are `finally`s (a Julia exception must not leave them out).
+"Set the three stacks' sizes for the requests `l`, `g`, `t` (positions, 0 or `GROW_TRIM`) within `stacks_limit`: `BOOLEX_TRUE`, `BOOLEX_FALSE` when blocked, or an overflow code (pl-gc.c `grow_stacks`)."
+function grow_stacks!(ld::PL_local_data{T}, l::Int, g::Int, t::Int)::boolex_t where {T}
+    if l == 0 && g == 0 && t == 0                   # if ( !(l || g || t) )
+        return BOOLEX_TRUE                          #   return true;  /* not a real request */
+    end
+    ld.shift_status.blocked != 0 && return BOOLEX_FALSE    # if ( LD->shift_status.blocked ) return false;
+
+    tsize, _ = new_stack_size(ld, :trail, t)
+    gsize, _ = new_stack_size(ld, :global, g)
+    lsize, _ = new_stack_size(ld, :local, l)
+    if tsize + gsize + lsize > ld.stacks_limit      # if ( tsize + gsize + lsize > LD->stacks.limit )
+        ulocal = 8 * needStack(ld, :local) + _request_bytes(l)      # needStack(local) + l  (bytes from here on)
+        uglobal = 8 * needStack(ld, :global) + _request_bytes(g)    # needStack(global) + g
+        utrail = 8 * needStack(ld, :trail) + _request_bytes(t)      # needStack(trail) + t
+        need = ulocal + utrail + uglobal
+        limit = 8 * ld.stacks_limit                 # size_t limit = LD->stacks.limit;
+        minav = limit ÷ 4                           # size_t minav = limit/4;
+
+        if ld.in_print_message != 0 || ld.exception_processing     # if ( LD->in_print_message || LD->exception.processing )
+            if limit < need + 8 * EMERGENCY_LIMIT   # if ( limit < need + 1024*1024 )  raising limit with 1Mb
+                limit = need + 8 * EMERGENCY_LIMIT  #   limit = need + 1024*1024;
+            end
+            minav = 0
+        else
+            utrail += uglobal ÷ GLOBAL_TRAIL_RATIO  # utrail += uglobal/GLOBAL_TRAIL_RATIO;
+            need = ulocal + utrail + uglobal
+        end
+
+        if limit > need && limit - need > minav     # if ( limit > need && (space=limit-need) > minav )
+            f = Float64(limit) / Float64(need)      # double f = (double)limit/(double)need;
+            gsize_b = trunc(Int, Float64(uglobal) * f)
+            tsize_b = trunc(Int, Float64(utrail) * f)
+            lsize_b = trunc(Int, Float64(ulocal) * f)
+            gsize = ((gsize_b + 4095) & ~4095) ÷ 8   # ROUND(gsize, 4096)
+            tsize = ((tsize_b + 4095) & ~4095) ÷ 8   # ROUND(tsize, 4096)
+            lsize = ((lsize_b + 4095) & ~4095) ÷ 8   # ROUND(lsize, 4096)
+        else
+            return STACK_OVERFLOW
+        end
+    end
+
+    lchanged = _sizeStackP(ld, :local) != lsize     # l = (sizeStack(local) != lsize);
+    gchanged = _sizeStackP(ld, :global) != gsize    # g = (sizeStack(global) != gsize);
+    tchanged = _sizeStackP(ld, :trail) != tsize     # t = (sizeStack(trail) != tsize);
+    (lchanged || gchanged || tchanged) || return BOOLEX_TRUE
+
+    ld.shift_status.inferences = ld.statistics.inferences
+    mask = Ref(SigSet())
+    enterGC(ld)                                     # atom-gc synchronisation
+    try
+        blockSignals(mask)
+        try
+            blockGC(ld, 0)                          # avoid recursion due to
+            try
+                clearGcSignal!(ld, SIG_GC)          # PL_clearsig(SIG_GC)
+                return _shift_stacks!(
+                    ld, lchanged ? lsize : -1, gchanged ? gsize : -1, tchanged ? tsize : -1
+                )
+            finally
+                unblockGC(ld, 0)
+            end
+        finally
+            unblockSignals(mask)
+        end
+    finally
+        leaveGC(ld)
+    end
+end
+
+# ORIGINAL: the part of upstream's `grow_stacks` between `PL_clearsig(SIG_GC)` and `restore_vmi_state` (pl-gc.c:5434-5558), a function so that what
+# follows it is a `finally`. DIVERGES: a new size is the model's plus the slack of `stack_nrealloc` (`STACK_NALLOC_SLACK`), except the local stack's.
+# The newline after `...` goes to the standard output, as upstream's `Sputchar`.
+"Give the local, the global and the trail stack their new sizes, -1 for one that keeps its own; the engine's `scan_lock` is held. `BOOLEX_TRUE` or the overflow code of the stack Julia had no memory for."
+function _shift_stacks!(ld::PL_local_data, lsize::Int, gsize::Int, tsize::Int)::boolex_t
+    fatal = BOOLEX_TRUE                             # Stack fatal = NULL;
+    l = lsize >= 0
+    g = gsize >= 0
+    t = tsize >= 0
+    lwords = l ? lsize : _sizeStackP(ld, :local)
+    gwords = g ? gsize + STACK_NALLOC_SLACK : _sizeStackP(ld, :global)
+    twords = t ? tsize + STACK_NALLOC_SLACK : _sizeStackP(ld, :trail)
+
+    time0 = ThreadCPUTime(CPU_USER)
+    verbose = truePrologFlag(ld, PLFLAG_TRACE_GC)
+
+    if verbose
+        serror = Serror(ld)::IOSTREAM
+        tid = PL_thread_self(ld)
+        pos = serror.position
+
+        prefix = pos !== nothing && pos.linepos > 0 ? "\n% " : "% "
+
+        if tid != 1
+            Sdprintf(
+                serror, "%s[%d] SHIFT: l:g:t = %zd:%zd:%zd ...", prefix, tid, Int(l), Int(g), Int(t)
+            )
+        else
+            Sdprintf(serror, "%sSHIFT: l:g:t = %zd:%zd:%zd ...", prefix, Int(l), Int(g), Int(t))
+        end
+    end
+
+    if t                                            # tsize = stack_nrealloc(tb, tsize)
+        ld.shift_status.trail_shifts += 1
+    end
+
+    if g || l
+        if !l || _realloc_local!(ld, lsize)         # if ( (nw = stack_realloc(gb, lsize + gsize)) )
+            g && (ld.shift_status.global_shifts += 1)
+            l && (ld.shift_status.local_shifts += 1)
+        else                                        # realloc failed; restore
+            fatal = g ? GLOBAL_OVERFLOW : LOCAL_OVERFLOW
+            g = l = false
+            gwords = _sizeStackP(ld, :global)
+            lwords = _sizeStackP(ld, :local)
+        end
+    end
+
+    if verbose
+        gb = _stackBase(ld, :global)
+        Sputc(Int('\n'), Soutput(ld)::IOSTREAM)     # Sputchar('\n')
+        PrintStackParms(ld, :global, gb, 8 * gwords)
+        PrintStackParms(ld, :local, gb + UInt64(8 * gwords), 8 * lwords)
+        PrintStackParms(ld, :trail, _stackBase(ld, :trail), 8 * twords)
+    end
+
+    if l
+        ld.lMax = lsize - ld.local_spare            # LD->stacks.local.max (the spare is `growStacks`' business: 0 here)
+    end
+    if g
+        ld.global_size = gsize                      # LD->stacks.global.max
+    end
+    if t
+        ld.trail_size = tsize                       # LD->stacks.trail.max
+    end
+
+    time = ThreadCPUTime(CPU_USER) - time0
+    ld.shift_status.time += time
+    if verbose
+        Sdprintf(
+            Serror(ld)::IOSTREAM, "l+g+t = %zd+%zd+%zd (%.3f sec)\n",
+            8 * lwords, 8 * gwords, 8 * twords, time
+        )
+    end
+
+    return fatal
+end
+
+# ORIGINAL: `stack_realloc` of `grow_stacks` for the local stack, the one whose memory is taken when its size is set: Julia's `OutOfMemoryError` is
+# upstream's NULL. What was grown before the error stays grown (`_resize_local_entered!` goes on from there).
+"Give the local stack's vectors `size` positions; false when there is no memory for them."
+function _realloc_local!(ld::PL_local_data, size::Int)::Bool
+    try
+        _resize_local!(ld, size)
+    catch e
+        e isa OutOfMemoryError || rethrow()
+        return false
+    end
+    return true
+end
+
+# PORT: pl-gc.c include_spare_stack
+# DIVERGES: the stack is named; the new request is the result (upstream writes it through `size_t *request`), in positions.
+"Add the spare of the stack `which` to its size, and what the spare lacks to a positive `request`; the new request (pl-gc.c `include_spare_stack`)."
+function include_spare_stack(ld::PL_local_data, which::Symbol, request::Int)::Int
+    if request != 0                                 # if ( *request )
+        if request != GROW_TRIM
+            request += _spare_gap(ld, which)        #   *request += s->def_spare - s->spare;
+        elseif _roomStackP(ld, which) < _def_spare(ld, which)
+            request = _def_spare(ld, which)
+        end
+    end
+
+    if which === :local                             # if ( s->spare )
+        ld.lMax += ld.local_spare                   #   s->max = addPointer(s->max, s->spare);
+        ld.local_spare = 0                          #   s->spare = 0;
+    elseif which === :global
+        ld.global_spare = 0                         # `_globalMax` counts the spare out
+    else
+        ld.trail_spare = 0
+    end
+    return request
+end
+
+# PORT: pl-gc.c reenable_spare_stack
+# DIVERGES: the stack is named. The comparison is the C's, unsigned: a stack past its size (an unchecked allocation) passes it.
+"Reserve the spare of the stack `which` again if it has the room, or `rc` says it did not get its size (pl-gc.c `reenable_spare_stack`)."
+function reenable_spare_stack(ld::PL_local_data, which::Symbol, rc::boolex_t)::Nothing
+    room = _roomStackP(ld, which)
+    if room >= _def_spare(ld, which) || room < 0 || rc != BOOLEX_TRUE
+        if which === :local                         # trim_stack(s)
+            trim_stack!(ld)
+        elseif which === :global
+            trim_stack_global!(ld)
+        else
+            trim_stack_trail!(ld)
+        end
+    else
+        Sdprintf(
+            Serror(ld)::IOSTREAM, "Could not reenable %s-stack\n", String(which)
+        )
+    end
+    return nothing
+end
+
+# PORT: pl-gc.c growStacks
+# DIVERGES: the requests are in positions: `GROW_TIGHT` and the 1 of `makeMoreStackSpace` are one position where upstream's are one byte, and the two
+# `nextStackSizeAbove` answers differ only when the need plus one position is a power of two. `gBase--; gMax++; tMax++` is in `_sizeStackP`. The loop
+# over the trail that points an address outside the stacks at `LD->trim.dummy` has no work: an address is a position, and no vector gets shorter.
+# A global stack that the kernel's unchecked allocations (`allocGlobalCells!`) have put past its size is asked to grow too: upstream has none.
+"Give the stacks new sizes for the requests `l`, `g`, `t` (positions, 0, `GROW_TIGHT` or `GROW_TRIM`), their spares taken in and reserved again; `grow_stacks!`' answer (pl-gc.c `growStacks`)."
+function growStacks(ld::PL_local_data{T}, l::Int, g::Int, t::Int)::boolex_t where {T}
+    save_backtrace("SHIFT")
+
+    if g == 0 && _roomStackP(ld, :global) < 0
+        g = 1
+    end
+    l = include_spare_stack(ld, :local, l)
+    g = include_spare_stack(ld, :global, g)
+    t = include_spare_stack(ld, :trail, t)
+
+    rc = grow_stacks!(ld, l, g, t)
+
+    reenable_spare_stack(ld, :trail, rc)
+    reenable_spare_stack(ld, :global, rc)
+    reenable_spare_stack(ld, :local, rc)
+
+    clear_unused_stack(ld)
+
+    return rc
+end
+
+# ORIGINAL (G1-D): upstream's `gMax - gBase` and `tMax - tBase` (`sizeStack(global)`, `sizeStack(trail)`) for the modelled sizes: the
+# allocation (`_sizeStackP`) less the reserved spare and the words `initPrologStacks` keeps below `gBase` and above `gMax`/`tMax`.
+# DIVERGES: the blob cells (`ld.gblob`, `globalBlob`) take their room here: they are no positions of the vector, so the highest
+# position is lowered by them, and every room test `gTop + n <= _globalMax(ld)` counts them.
+"The highest global position the modelled size allows (upstream's `gMax`, relative to `gBase`), in positions."
+_globalMax(ld::PL_local_data)::Int =
+    ld.global_size + STACK_NALLOC_SLACK - 2 - ld.global_spare - ld.gblob
+"The trail entries the modelled size allows (upstream's `tMax`, relative to `tBase`)."
+_trailMax(ld::PL_local_data)::Int = ld.trail_size + STACK_NALLOC_SLACK - 1 - ld.trail_spare
+
+# gc:5384 the room `grow_stacks!` adds above the need while an exception is processed or a message printed: 1 MiB, in positions.
+"The room above the need `grow_stacks!` allows past `stacks_limit` while an exception is processed (pl-gc.c `limit = need + 1024*1024`)."
 const EMERGENCY_LIMIT = (1024 * 1024) ÷ 8
 
+# ORIGINAL: the local stack's part of the `realloc` in `grow_stacks` (pl-gc.c:5476-5528); `init_stack!` comes here directly. An atom GC of
+# another thread reads `slots`, a clause GC `frames`: they are replaced under the engine's `scan_lock` (`slot_values` with them).
 "Make the cells and the record pools of the local stack hold `size` positions."
 function _resize_local!(ld::PL_local_data{T}, size::Int)::Nothing where {T}
+    enterGC(ld)
+    try
+        _resize_local_entered!(ld, size)
+    finally
+        leaveGC(ld)
+    end
+    return nothing
+end
+
+# ORIGINAL: see `_resize_local!`.
+"`_resize_local!` with the engine's `scan_lock` held."
+function _resize_local_entered!(ld::PL_local_data{T}, size::Int)::Nothing where {T}
     n = length(ld.slots)
-    if n < size                                     # never read before they are written: the
-        resize!(ld.slots, size)                     # words start as 0, which the readers refuse
-        resize!(ld.slot_values, size)
+    if n < size                                     # a new word starts as 0, an unbound
+        resize!(ld.slot_values, size)               # variable, as a slot `setVar` made
+        resize!(ld.slots, size)                     # last: its length says how far both are grown
         fill!(view(ld.slots, (n + 1):size), word(0))
     end
     _grow_pool!(ld, ld.frames, cld(size, SIZEOF_LOCALFRAME))
@@ -254,7 +649,7 @@ function _grow_pool!(
         push!(
             pool,
             localFrame{T}(
-                0, ld.null_code, 0, nothing, nothing, 0, gen_t(0), 0x0, 0x0, UInt(0)
+                0, ld.null_code, 0, nothing, nothing, 0, gen_t(0), 0x0, 0x0, 0, UInt(0)
             )
         )
     end
@@ -267,7 +662,7 @@ function _grow_pool!(
         push!(
             pool,
             choice{T}(
-                0, CHP_JUMP, 0, mark(0, 0, 0), 0, ClauseChoice{T}(nothing, word(0)), 0,
+                0, CHP_JUMP, 0, mark(0, 0, 0), 0, 0, ClauseChoice{T}(nothing, word(0)), 0,
                 word(0), false
             )
         )
@@ -290,7 +685,10 @@ function _grow_pool!(
                 0, UInt(0), 0, argp_t{T}(ARGP_SLOT, 0, ld.placeholder), ld.null_code, 0, 0,
                 0, 0,
                 UInt32(0), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                foreign_context{T}(FRG_FIRST_CALL, UInt(0), nothing)
+                false, UInt64(0),
+                foreign_context{T}(FRG_FIRST_CALL, UInt(0), nothing),
+                fill(Ptr{Cvoid}(0), PL_MAX_QUERY_DATA),
+                wakeup_state(0, UInt8(0), UInt32(0))
             )
         )
     end
@@ -298,14 +696,13 @@ function _grow_pool!(
 end
 
 # PORT: pl-gc.c growLocalSpace
-# DIVERGES: `n` is in positions, where upstream's is in bytes; the spare is enabled while an
-# exception is processed (since V5d), not while GC runs (`blockGC` holds the collector off there instead).
+# DIVERGES: `n` is in positions, where upstream's is in bytes.
 "Make room for `n` positions above `lTop`, growing the stack if `flags` allows (pl-gc.c)."
 function growLocalSpace(ld::PL_local_data{T}, n::Int, flags::Int)::boolex_t where {T}
     if ld.lTop + n <= ld.lMax                   # addPointer(lTop, bytes) <= (void*)lMax
         return BOOLEX_TRUE
     end
-    if ld.exception_processing                  # || LD->gc.status.active
+    if ld.exception_processing || ld.gc.status.active
         enableSpareStack!(ld, true)
         if ld.lTop + n <= ld.lMax
             return BOOLEX_TRUE
@@ -314,7 +711,7 @@ function growLocalSpace(ld::PL_local_data{T}, n::Int, flags::Int)::boolex_t wher
     if flags == 0
         @goto nospace
     end
-    growStacks!(ld, n)
+    growStacks(ld, n, 0, 0)
     if ld.lTop + n <= ld.lMax
         return BOOLEX_TRUE
     end
@@ -337,14 +734,13 @@ end
 
 "Make the cell at offset `n` of the frame at `base` a variable (`setVar(varFrame(fr, n))`)."
 function _setVar!(ld::PL_local_data{T}, base::Int, n::Int)::Nothing where {T}
-    _slot_new_var!(ld, varFrameP(base, n) + 1)
+    ld.slots[varFrameP(base, n) + 1] = word(0)
     return nothing
 end
 
 # PORT: pl-gc.c clearUninitialisedVarsFrame
-# DIVERGES: `PC` is the clause's code and an index into it; a cell is set to a FRESH variable, where
-# upstream's `setVar` makes the cell itself the variable (decision 2). The instructions walked are
-# the ones the kernel declares — not `I_FEXITNDET`, `I_FREDO` (`I_EXITRESET` since LB4 b2, `A_FIRSTVAR_IS` since AR1 (d)).
+# DIVERGES: `PC` is the clause's code and an index into it. The instructions walked are
+# the ones the kernel declares; an index of 0 is upstream's NULL.
 """
     clearUninitialisedVarsFrame(ld, fr, codes, pc)
 
@@ -355,16 +751,19 @@ has to initialise to variables (pl-gc.c): what reads the frame meanwhile — the
 function clearUninitialisedVarsFrame(
     ld::PL_local_data{T}, fr::Int, codes::Vector{code}, pc::Int
 )::Nothing where {T}
+    pc == 0 && return nothing                                   # if ( PC != NULL )
+    gd = _query_gd(ld)
     base = ld.frames[fr].base
     while true
-        c = codes[pc]
+        c = fetchop(gd, codes, pc)
         while c == C_JMP || c == L_NOLCO                        # jumps
             pc += Int(codes[pc + 1]) + 2
-            c = codes[pc]
+            c = fetchop(gd, codes, pc)
         end
         if c == I_EXIT || c == I_EXITFACT || c == I_EXITCATCH || c == I_EXITRESET ||
             c == I_EXITQUERY ||
-            c == I_FEXITDET || c == I_FCALLDETVA || c == S_TRUSTME || c == S_LIST
+            c == I_FEXITDET || c == I_FEXITNDET || c == I_FCALLDETVA || c == I_FREDO ||
+            c == S_TRUSTME || c == S_LIST
             return nothing                                      # terminate code list
         elseif c == H_FIRSTVAR || c == B_FIRSTVAR || c == B_ARGFIRSTVAR ||
             c == B_UNIFY_FIRSTVAR || c == C_VAR || c == A_FIRSTVAR_IS   # Firstvar assignments
@@ -402,8 +801,7 @@ end
 # PORT: pl-gc.c walk_state
 # DIVERGES: only what the ACTIVE walk (`GCM_ACTIVE|GCM_CLEAR|GCM_CHOICE`, `mark_active_environment`)
 # reads: the stack collector's fields (`envtop`, `unmarked`, `ARGP`, `adepth`, `MARK_ALT_CLAUSES`'s
-# `GCM_ALTCLAUSE` and `mark_argp`) belong to the stack garbage collection the kernel does not have
-# (above). `c0`, the start of the code list, is read by upstream's debug output only. The walk is on
+# `GCM_ALTCLAUSE` and `mark_argp`) are those of the collector's own walk (src/pl-gcwalk.jl). `c0`, the start of the code list, is read by upstream's debug output only. The walk is on
 # an INDEX into the clause's code (the opcode's position, as `clearUninitialisedVarsFrame`), and
 # `arity` is `state->frame->predicate->functor->arity`. The flag word is not carried: the active walk always
 # sets `GCM_ACTIVE|GCM_CLEAR|GCM_CHOICE`.
@@ -449,13 +847,13 @@ end
 # PORT: pl-gc.c walk_and_mark
 # DIVERGES: `pc` and the result are the INDEX of an opcode in `codes`, not a pointer past it, so an
 # operand `PC[k]` is `codes[pc + 1 + k]`; the instructions are those the kernel declares, a literal
-# operand is one word (`code_get_indirect`'s block is the table's `arguments`), and `D_BREAK`
-# (`replacedBreak`) is left out (the debugger is deferred). Left to the stack collector: `mark_argp`,
+# operand is one word (`code_get_indirect`'s block is the table's `arguments`), and `case D_BREAK`
+# (`replacedBreak`) is `fetchop`. Left to the stack collector: `mark_argp`,
 # `adepth`, `GCM_ALTCLAUSE` (so the control constructs are always walked) and `I_FREDO`'s
 # `mark_arguments`. A variable operand of `I_RATIONAL` is not marked, as upstream's list of the type
 # tests has no `I_RATIONAL` (10.1.19).
 """
-    walk_and_mark(state, codes, pc, end_op) -> Int
+    walk_and_mark(gd, state, codes, pc, end_op) -> Int
 
 Walk the byte code of a clause from the instruction at `codes[pc]` to the first instruction `end_op`
 (or the end of the code list), marking the variables read (`state.active`) and cleared (`state.clear`)
@@ -463,9 +861,11 @@ on the way, and return the index of the instruction it stopped at (pl-gc.c). The
 control constructs are walked one after the other: `mark_frame_var` after a `clear` of the same
 variable in an earlier instruction of the SAME path does not mark it.
 """
-function walk_and_mark(state::walk_state, codes::Vector{code}, pc::Int, end_op::code)::Int
+function walk_and_mark(
+    gd::PL_global_data{T}, state::walk_state, codes::Vector{code}, pc::Int, end_op::code
+)::Int where {T}
     while true
-        op = codes[pc]
+        op = fetchop(gd, codes, pc)
         op == end_op && return pc                   # if ( op == end ) { PC--; return PC; }
         if op == I_EXITQUERY || op == I_EXITFACT || op == I_FCALLDETVA ||
             op == I_FEXITDET ||
@@ -476,25 +876,25 @@ function walk_and_mark(state::walk_state, codes::Vector{code}, pc::Int, end_op::
             continue
         elseif op == C_OR
             alt = pc + Int(codes[pc + 1]) + 2       # Code alt = PC+PC[0]+1
-            walk_and_mark(state, codes, pc + 2, C_JMP)  # PC++; walk_and_mark(state, PC, C_JMP)
+            walk_and_mark(gd, state, codes, pc + 2, C_JMP)  # PC++; walk_and_mark(state, PC, C_JMP)
             pc = alt
             continue
         elseif op == C_NOT || op == C_DET
             alt = pc + Int(codes[pc + 2]) + 3       # Code alt = PC+PC[1]+2
             ec = op == C_NOT ? C_CUT : C_DETTRUE
             clear_choice_mark(state, codes[pc + 1])
-            walk_and_mark(state, codes, pc + 3, ec) # PC += 2: skip the two arguments
+            walk_and_mark(gd, state, codes, pc + 3, ec) # PC += 2: skip the two arguments
             pc = alt
             continue
         elseif op == C_SOFTIF || op == C_IFTHENELSE || op == C_FASTCOND
             alt = pc + Int(codes[pc + 2]) + 3
             clear_choice_mark(state, codes[pc + 1])
-            walk_and_mark(state, codes, pc + 3, C_JMP)  # skip the 'MARK' variable and jmp
+            walk_and_mark(gd, state, codes, pc + 3, C_JMP)  # skip the 'MARK' variable and jmp
             pc = alt
             continue
         elseif op == C_IFTHEN || op == C_SOFTIFTHEN
             clear_choice_mark(state, codes[pc + 1])
-            pc = walk_and_mark(state, codes, pc + 2, C_END) + 1     # PC++: skip C_END
+            pc = walk_and_mark(gd, state, codes, pc + 2, C_END) + 1     # PC++: skip C_END
             continue
         elseif op == C_CUT || op == C_LSCUT || op == C_LCUT || op == C_SOFTCUT ||
             op == C_LCUTIFTHEN || op == C_FASTCUT || op == C_DETTRUE
@@ -581,7 +981,7 @@ function mark_active_environment(
     state = walk_state(
         (ld.frames[fr].predicate::Definition{T}).arity, active, falses(length(active))
     )
-    walk_and_mark(state, codes, pc, I_EXIT)
+    walk_and_mark(_query_gd(ld), state, codes, pc, I_EXIT)
     return nothing
 end
 
@@ -864,7 +1264,8 @@ function _check_ref_chains!(r::stack_report, ld::PL_local_data)::Nothing
     return nothing
 end
 
-# ORIGINAL: the value table's boxes: one per entry, ascending, each the entry's own word.
+# ORIGINAL: the value table's boxes: one per entry, ascending, each the entry's own word. An entry is a grounded value: the atom GC does
+# not read the table (src/pl-gcdriver.jl), so a blob there would be missed.
 function _check_vbox!(r::stack_report, ld::PL_local_data)::Nothing
     nv = length(ld.vtable)
     if length(ld.vbox) != nv
@@ -880,6 +1281,8 @@ function _check_vbox!(r::stack_report, ld::PL_local_data)::Nothing
     for i in 1:nv
         b = ld.vbox[i]
         r.cells += 1
+        kind(ld.vtable[i]) === GND ||
+            _viol!(r, "vtable", string("vtable[", i, "] is no grounded value"))
         b == 0 && continue                      # a tombstone: the box is dead, the collection left its entry (gc_tombstone_boxes!)
         if b < 1 || b > gtop || b > length(ld.gstack)
             _viol!(r, "vbox", string("vbox[", i, "] = ", b, " outside 1..", gtop))
@@ -907,7 +1310,7 @@ function _check_vbox!(r::stack_report, ld::PL_local_data)::Nothing
     return nothing
 end
 
-# ORIGINAL: the trail: address entries name cells of the global stack, a value entry follows an
+# ORIGINAL: the trail: address entries name cells of the global stack or slots of the local one, a value entry follows an
 # address entry and names the saved old value above it (`TrailAssignment!`).
 function _check_trail!(r::stack_report, ld::PL_local_data)::Nothing
     gtop = ld.gTop
@@ -945,7 +1348,7 @@ function _check_trail!(r::stack_report, ld::PL_local_data)::Nothing
                         gtop
                     )
                 )
-            elseif i > 1 && !isTrailVal(tr[i - 1]) && p <= _trail_pos(tr[i - 1])
+            elseif i > 1 && !isTrailVal(tr[i - 1]) && p <= _trail_loc(tr[i - 1])
                 _viol!(
                     r, "trail",
                     string("trail[", i, "] = ", _hexw(e), ": saved value at ", p,
@@ -953,6 +1356,17 @@ function _check_trail!(r::stack_report, ld::PL_local_data)::Nothing
                 )
             end
         else
+            if _trail_stack(e) == TRAIL_LOCAL       # a slot; it may lie above lTop: its frame has left
+                p = _trail_pos(e)
+                if p < 1 || p > length(ld.slots)
+                    _viol!(
+                        r, "trail",
+                        string("trail[", i, "] = ", _hexw(e), ": slot ", p, " outside 1..",
+                            length(ld.slots))
+                    )
+                end
+                continue
+            end
             if _trail_stack(e) != TRAIL_GLOBAL
                 _viol!(
                     r,
@@ -1231,12 +1645,22 @@ function _check_local_records!(
     return nothing
 end
 
+# ORIGINAL: the side values of the local stack's cells: grounded values, as the value table's (`_check_vbox!`).
+function _check_side_values!(r::stack_report, ld::PL_local_data)::Nothing
+    for i in 1:min(ld.lTop, length(ld.slots))
+        ld.slots[i] == SLOT_VALUE && kind(ld.slot_values[i]) !== GND &&
+            _viol!(r, "side-value", string("slot_values[", i, "] is no grounded value"))
+    end
+    return nothing
+end
+
 # ORIGINAL: every check, into a report.
 function _check_stacks(ld::PL_local_data, allow_marks::Bool)::stack_report
     r = stack_report()
     _check_global_cells!(r, ld, allow_marks)
     _check_ref_chains!(r, ld)
     _check_vbox!(r, ld)
+    _check_side_values!(r, ld)
     _check_trail!(r, ld)
     _check_attvar_chain!(r, ld)
     _check_local_records!(r, ld)
@@ -1291,34 +1715,57 @@ function PL_check_stacks(ld::PL_local_data)::Bool
     return false
 end
 
-# ── the stack collector's statistics and scheduler (G1-GC, piece G1-1; pl-gc.c:524-703, :3834-3909, :4592-4606) ──
-# DIVERGES (D8, audit D-0634): the pinned build answers `current_prolog_flag(gc_thread, true)` (its collector thread, O_PLMT); the flag is read-only
-# `false` here (src/os/pl-prologflag.jl) and `enterGC`/`leaveGC` (pl-gc.c, O_PLMT only: they hold `LD->gc.active` against a thread suspended by the
-# collector thread) have no body here: one thread, nothing to hold. Everything below stays ZERO until `garbageCollect` (src/pl-gcdriver.jl) calls
-# `gc_stat_start!` and `gc_stat_end!` around a collection.
-
-# PORT: pl-fli.c PL_raise as raiseGcSignal!
-# DIVERGES: the pending virtual signals are the bits of `ld.gc.sig_pending` (bit `sig - SIG_PROLOG_OFFSET`), and only the two collector
-# signals (`SIG_GC`, `SIG_TUNE_GC`) are ever raised; `PL_raise` is `raiseSignal(LD, sig)` (pl-wam.c:258-273), whose `WSIGMASK_SET` is the bit
-# and whose compare-and-swap loop sets `ALERT_SIGNAL` in `alerted` (G1-C; one engine per thread: a plain or). True, as upstream's.
-"Raise the virtual signal `sig` (`SIG_GC` or `SIG_TUNE_GC`): its bit of `ld.gc.sig_pending` and `ALERT_SIGNAL` (pl-fli.c `PL_raise`, pl-wam.c `raiseSignal`)."
-function raiseGcSignal!(ld::PL_local_data, sig::Int)::Bool
-    ld.gc.sig_pending |= UInt64(1) << (sig - SIG_PROLOG_OFFSET)  # WSIGMASK_SET(ld->signal.pending, sig)
-    ld.alerted |= ALERT_SIGNAL                                  # ... alerted|ALERT_SIGNAL
-    return true
+# PORT: pl-gc.c $check_stacks as pl_dcheck_stacks1_va
+# (PRED_IMPL("$check_stacks", 1, check_stacks, 0), pl-gc.c:4288-4301 at the pin, inside the `O_DEBUG`/`O_MAINTENANCE` block that holds `checkStacks`;
+# `'$check_stacks'(+Label)`: an atom is printed as `[thread N] Checking stacks [Label] ...` before the check and ` (done)` after it; it always succeeds:
+#     { char *s = NULL;
+#       if ( PL_get_atom_chars(A1, &s) )
+#         Sdprintf("[thread %d] Checking stacks [%s] ...", PL_thread_self(), s);
+#       checkStacks(NULL);
+#       if ( s )
+#         Sdprintf(" (done)\n");
+#       succeed;
+#     }
+# )
+# DIVERGES: the pinned release build leaves this predicate out of `BeginPredDefs(gc)` (the `O_DEBUG || O_MAINTENANCE` line of pl-gc.c:5937-5939), so it is
+# NOT in `PL_predicates_from_gc` and swipl 10.1.20 raises `existence_error(procedure, '$check_stacks'/1)`: a host that calls the function directly gets it.
+# `checkStacks(NULL)` is `check_stacks!` (its DIVERGES); a broken invariant is a thrown `StackInvariantError`, where upstream's `assert` stops
+# the process. `Sdprintf` writes to the engine's `user_error` (`_init_Serror!`); `PL_get_atom_chars` takes a
+# text atom: a reserved symbol (`[]`) and a blob give no label, as upstream's.
+"`'\$check_stacks'(+Label)`: check the stacks (`check_stacks!`), printing the label of an atom argument around the check (pl-gc.c); not registered, a release build has none."
+function pl_dcheck_stacks1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1 = PL__t0
+    a = PL_get_atom(ld, A1)                                 # PL_get_atom_chars(A1, &s)
+    label = nothing                                         # char *s = NULL
+    if a !== nothing && !is_reserved_symbol(a) && !is_blob(a)
+        label = sym_text(a)
+        _init_Serror!(ld, string("[thread ", PL_thread_self(ld), "] Checking stacks [", label, "] ..."))
+    end
+    check_stacks!(ld)                                       # checkStacks(NULL)
+    label === nothing || _init_Serror!(ld, " (done)\n")     # if ( s ) Sdprintf(" (done)\n")
+    return FTRUE
 end
 
+# ── the stack collector's statistics and scheduler (G1-GC, piece G1-1; pl-gc.c:524-703, :3834-3909, :4592-4606) ──
+# DIVERGES (D8, audit D-0634): the pinned build collects atoms and clauses in its collector thread (flag `gc_thread`, O_PLMT), and so does the
+# kernel (`GCthread`, `GCmain`, src/pl-thread.jl; not with one Julia thread), and `enterGC`/`leaveGC`
+# (src/pl-gcdriver.jl) hold the engine's `scan_lock` against its scans. Everything below stays ZERO until `garbageCollect` (src/pl-gcdriver.jl) calls
+# `gc_stat_start!` and `gc_stat_end!` around a collection.
+
 # PORT: pl-fli.h PL_pending as pendingGcSignal
-# DIVERGES: see `raiseGcSignal!`.
-"Is the virtual signal `sig` pending (pl-fli.h `PL_pending`)?"
+# DIVERGES: see `raiseSignal`.
+"Is the signal `sig` pending (pl-fli.h `PL_pending`)?"
 pendingGcSignal(ld::PL_local_data, sig::Int)::Bool =
-    (ld.gc.sig_pending & (UInt64(1) << (sig - SIG_PROLOG_OFFSET))) != 0
+    ((@atomic :monotonic ld.gc.sig_pending) & SIGMASK_MASK(sig)) != 0
 
 # PORT: pl-fli.c PL_clearsig as clearGcSignal!
-# DIVERGES: see `raiseGcSignal!`. True, as upstream's for a valid signal.
-"Clear the virtual signal `sig` and recompute `alerted` (pl-fli.c `PL_clearsig`)."
+# DIVERGES: see `raiseSignal`; `HAS_LD` always holds.
+"Clear the signal `sig` and recompute `alerted`; false for an invalid signal number (pl-fli.c `PL_clearsig`)."
 function clearGcSignal!(ld::PL_local_data, sig::Int)::Bool
-    ld.gc.sig_pending &= ~(UInt64(1) << (sig - SIG_PROLOG_OFFSET))  # WSIGMASK_CLEAR(LD->signal.pending, sig)
+    IS_VALID_SIGNAL(sig) || return false                            # if ( IS_VALID_SIGNAL(sig) && HAS_LD )
+    @atomic ld.gc.sig_pending &= ~SIGMASK_MASK(sig)                 # WSIGMASK_CLEAR(LD->signal.pending, sig)
     updateAlerted(ld)                                               # updateAlerted(LD)
     return true
 end
@@ -1400,7 +1847,7 @@ end
 
 # PORT: pl-gc.c gc_stat_end as gc_stat_end!
 # DIVERGES: `LD->stacks.global.gced_size` and `.trail.gced_size` are `ld.gc.global_policy.gced_size` and `ld.gc.trail_policy.gced_size`; `PL_raise(SIG_TUNE_GC)`
-# is `raiseGcSignal!` (a pending bit: the handler, `gc_tune_handler` pl-setup.c:838, is src/pl-setup.jl's, run by `handleSignals`).
+# is `raiseSignal` (a pending bit: the handler, `gc_tune_handler` pl-setup.c:838, is src/pl-setup.jl's, run by `handleSignals`).
 "End the statistics of a collection: the sizes after, the time it took, the totals; asks for `prolog:tune_gc/3` above 20% (pl-gc.c `gc_stat_end`)."
 function gc_stat_end!(ld::PL_local_data, stats::gc_stats)::gc_stat
     this = stats.last[stats.last_index + 1]
@@ -1421,7 +1868,7 @@ function gc_stat_end!(ld::PL_local_data, stats::gc_stats)::gc_stat
     stats.totals.collections += 1
 
     if gc_percentage(this) > 0.2
-        raiseGcSignal!(ld, SIG_TUNE_GC)
+        raiseSignal(ld, SIG_TUNE_GC)
     end
 
     return this
@@ -1443,8 +1890,7 @@ function gc_avg(stats::gc_stats)::Float64
 end
 
 # PORT: pl-gc.c unify_gc_reason
-# DIVERGES: `PL_unify_term(t, PL_FUNCTOR, FUNCTOR_gc6, PL_INT ...)` (not ported) is `PL_unify_functor` and one `PL_unify_arg` per integer, through a scratch
-# reference. The shift of `ur` is upstream's 36 although `GC_USER` is bit 40: copied as is (pl-gc.c:696).
+# The shift of `ur` is upstream's 36, `GC_USER` is bit 40: copied as is (pl-gc.c:696).
 "Unify `t` with `gc(GlobalOverflow, GlobalRequest, TrailOverflow, TrailRequest, Exception, User)`, the bytes of the reason of `stat` (pl-gc.c `unify_gc_reason`)."
 function unify_gc_reason(ld::PL_local_data{T}, t::term_t, stat::gc_stat)::Bool where {T}
     r = stat.reason
@@ -1455,20 +1901,14 @@ function unify_gc_reason(ld::PL_local_data{T}, t::term_t, stat::gc_stat)::Bool w
     ex = Int((r >> 32) & 0xff)
     ur = Int((r >> 36) & 0xff)
 
-    PL_unify_functor(ld, t, mk_sym(T, :gc), 6) || return false
-    tmp = PL_new_term_ref(ld)
-    PL_put_int64(ld, tmp, go) && PL_unify_arg(ld, 1, t, tmp) || return false
-    PL_put_int64(ld, tmp, gr) && PL_unify_arg(ld, 2, t, tmp) || return false
-    PL_put_int64(ld, tmp, to) && PL_unify_arg(ld, 3, t, tmp) || return false
-    PL_put_int64(ld, tmp, tr) && PL_unify_arg(ld, 4, t, tmp) || return false
-    PL_put_int64(ld, tmp, ex) && PL_unify_arg(ld, 5, t, tmp) || return false
-    PL_put_int64(ld, tmp, ur) && PL_unify_arg(ld, 6, t, tmp) || return false
-    return true
+    return PL_unify_term(
+        _query_gd(ld), ld, t, PL_FUNCTOR, _err_functor(ld, :gc, 6),
+        PL_INT, go, PL_INT, gr, PL_INT, to, PL_INT, tr, PL_INT, ex, PL_INT, ur
+    )
 end
 
 # PORT: pl-gc.c unify_gc_stats
-# DIVERGES: `PL_unify_term` (not ported): `gc_stats/8` is `PL_unify_functor` and one `PL_unify_arg` per argument through a scratch reference; the ring `index` is
-# 0-based as upstream's and `stats` a vector indexed `index + 1`.
+# DIVERGES: the ring `index` is 0-based as upstream's, `stats` a vector indexed `index + 1`.
 "Unify `t` with the list of the `gc_stats(Reason, GlobalBefore, GlobalAfter, TrailBefore, TrailAfter, Local, GcTime, GcPercentage)` of the entries of the ring `stats` that hold a collection, newest first (pl-gc.c `unify_gc_stats`)."
 function unify_gc_stats(
     ld::PL_local_data{T}, t::term_t, stats::Vector{gc_stat}, index::Int
@@ -1476,7 +1916,6 @@ function unify_gc_stats(
     tail = PL_copy_term_ref(ld, t)
     head = PL_new_term_ref(ld)
     rt = PL_new_term_ref(ld)
-    tmp = PL_new_term_ref(ld)
 
     for i in 1:GC_STAT_WINDOW_SIZE
         index = STAT_PREV_INDEX(index)
@@ -1486,22 +1925,14 @@ function unify_gc_stats(
             PL_unify_list(ld, tail, head, tail) || return false
             PL_put_variable(ld, rt) || return false
             unify_gc_reason(ld, rt, this) || return false
-            PL_unify_functor(ld, head, mk_sym(T, :gc_stats), 8) || return false
-            PL_unify_arg(ld, 1, head, rt) || return false
-            PL_put_int64(ld, tmp, this.global_before) && PL_unify_arg(ld, 2, head, tmp) ||
-                return false
-            PL_put_int64(ld, tmp, this.global_after) && PL_unify_arg(ld, 3, head, tmp) ||
-                return false
-            PL_put_int64(ld, tmp, this.trail_before) && PL_unify_arg(ld, 4, head, tmp) ||
-                return false
-            PL_put_int64(ld, tmp, this.trail_after) && PL_unify_arg(ld, 5, head, tmp) ||
-                return false
-            PL_put_int64(ld, tmp, this.local_used) && PL_unify_arg(ld, 6, head, tmp) ||
-                return false
-            PL_put_float(ld, tmp, this.gc_time) && PL_unify_arg(ld, 7, head, tmp) ||
-                return false
-            PL_put_float(ld, tmp, gc_percentage(this)) && PL_unify_arg(ld, 8, head, tmp) ||
-                return false
+            PL_unify_term(
+                _query_gd(ld), ld, head, PL_FUNCTOR, _err_functor(ld, :gc_stats, 8),
+                PL_TERM, rt,
+                PL_INTPTR, this.global_before, PL_INTPTR, this.global_after,
+                PL_INTPTR, this.trail_before, PL_INTPTR, this.trail_after,
+                PL_INTPTR, this.local_used,
+                PL_FLOAT, this.gc_time, PL_FLOAT, gc_percentage(this)
+            ) || return false
         end
     end
 
@@ -1540,10 +1971,14 @@ const PL_predicates_from_gc = (
     PL_extension("\$gc_statistics", 5, pl_dgc_statistics5_va, PL_FA_VARARGS),
 )
 
+# ORIGINAL: `sizeStackP(&GD->combined_stack)`. `setupProlog` sets the name, gc and overflow_id of this record (pl-setup.c:127-129), not its base and max.
+"The size in bytes of upstream's record for the combined stack, as `considerGarbageCollect` reads it."
+const COMBINED_STACK_SIZE = 0
+
 # PORT: pl-gc.c considerGarbageCollect
 # DIVERGES: `Stack s` is `:global`, `:trail`, `:local` or `:combined` (`nothing` = NULL: the global and the trail, as `&GD->combined_stack`); the stacks are not
-# structs: sizes are `_used_stack` (bytes), the combined stack's size is `8 * ld.stacks_limit` (what `_room_stack` uses), and `gc`, `small`, `factor`,
-# `gced_size` are `ld.gc.global_policy` etc. `PL_raise(SIG_GC)` is `raiseGcSignal!` (a pending bit). The `DEBUG(MSG_GC_SCHEDULE, ...)` output is left out.
+# structs: sizes are `_used_stack` (bytes), the combined stack's size is `COMBINED_STACK_SIZE`, and `gc`, `small`, `factor`,
+# `gced_size` are `ld.gc.global_policy` etc. `PL_raise(SIG_GC)` is `raiseSignal` (a pending bit). The `DEBUG(MSG_GC_SCHEDULE, ...)` output is left out.
 # The (*) of upstream: while no inference ran since the last collection (`LD->gc.inferences`) nothing is requested, and the stack's `gced_size` follows its use.
 "Is a stack collection due (pl-gc.c `considerGarbageCollect`)? If so the request is recorded and `SIG_GC` raised; true when `SIG_GC` is pending."
 function considerGarbageCollect(ld::PL_local_data, s::Union{Nothing, Symbol}=nothing)::Bool
@@ -1563,15 +1998,15 @@ function considerGarbageCollect(ld::PL_local_data, s::Union{Nothing, Symbol}=not
                 ld.gc.local_policy
             end
             if pol.gc
-                used = _used_stack(ld, s)                       # amount in actual use
-                limit = 8 * ld.stacks_limit - _used_stack(ld, :local)
-                space = limit > used ? limit - used : 0
-                low = _used_stack(ld, :local) + pol.small
+                used = UInt(_used_stack(ld, s))                 # size_t: amount in actual use
+                limit = UInt(COMBINED_STACK_SIZE) - UInt(_used_stack(ld, :local))
+                space = limit > used ? limit - used : UInt(0)
+                low = UInt(_used_stack(ld, :local) + pol.small)
 
                 if s === :global
-                    low += _used_stack(ld, :trail)
+                    low += UInt(_used_stack(ld, :trail))
                 else
-                    low += _used_stack(ld, :global) ÷ 8
+                    low += UInt(_used_stack(ld, :global)) ÷ 8
                 end
 
                 if ld.gc.inferences == ld.statistics.inferences && !ld.exception_processing
@@ -1591,7 +2026,7 @@ function considerGarbageCollect(ld::PL_local_data, s::Union{Nothing, Symbol}=not
                     s === :global ? GC_GLOBAL_REQUEST : GC_TRAIL_REQUEST
                 )
 
-                return raiseGcSignal!(ld, SIG_GC)
+                return raiseSignal(ld, SIG_GC)
             end
         end
     end
@@ -1602,7 +2037,7 @@ end
 # PORT: pl-gc.c call_tune_gc_hook
 # DIVERGES: the database is the running query's (`_query_gd`); `PROCEDURE_tune_gc3` is its `procedures_tune_gc3`, made by initBuildIns!
 # (`PL_predicate("tune_gc", 3, "prolog")`, pl-ext.c:385-386 at the pin; ALLOC-FIX f). The caller, `gc_tune_handler` (pl-setup.c:838-840, on `SIG_TUNE_GC`), is src/pl-setup.jl's; `gc_stat_end!` raises
-# `SIG_TUNE_GC` (`raiseGcSignal!`) when a collection took more than 20% and `handleSignals` runs the handler at the next safe point.
+# `SIG_TUNE_GC` (`raiseSignal`) when a collection took more than 20% and `handleSignals` runs the handler at the next safe point.
 "Call `prolog:tune_gc(+GcTime, +LastFraction, +AggregatedFraction)` if the program defines it (pl-gc.c `call_tune_gc_hook`)."
 function call_tune_gc_hook(ld::PL_local_data{T})::Nothing where {T}
     gd = _query_gd(ld)

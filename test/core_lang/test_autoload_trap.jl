@@ -33,6 +33,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "..", "fatal_seam.jl"))
 include(joinpath(@__DIR__, "rules_common.jl"))
 
 _at_user(x) = _rf(":", _rs(:user), _rs(x))
@@ -182,7 +183,7 @@ end
         LK.Sflush(LK.Suser_error(ld))
         return String(take!(err))
     end
-    n0 = gd.statistics_errors
+    n0 = @atomic gd.statistics_errors
     # the text is split at the newlines: an empty line is kept, the empty text after the last newline is not a line
     @test !LK.warning(gd, ld, "a\n\nb\n")
     @test _at_errors(db) == [(:error, "message_lines([\"a\",\"\",\"b\"])")]
@@ -210,11 +211,12 @@ end
     _rcall(db, _rf("set_prolog_flag", _rs(:report_error), _rs(Symbol("false"))))
     @test !LK.truePrologFlag(ld, LK.PLFLAG_REPORT_ERROR)
     @test !LK.warning(gd, ld, "off\n")
+    @test !LK.vwarning(gd, ld, "off")                            # `warning` is its varargs wrapper (pl-init.c:2131)
     @test !LK.warning(gd, ld, "\$off")
     @test written() == ""
     @test isempty(_at_errors(db))
     # the collector succeeds, so no message above was printed or counted
-    @test gd.statistics_errors == n0
+    @test (@atomic gd.statistics_errors) == n0
 end
 
 @testset "the hook makes the module link a super's definition: the refreshed definition is returned" begin
@@ -316,14 +318,9 @@ end
     LK.setPrologFlagMask!(db.ld, LK.PLFLAG_AUTOLOAD)
     db.gd.bootsession = true
     def2 = _at_proc(db, :fl).definition
-    err = try
-        LK.trapUndefined(db.gd, db.ld, def2)
-        nothing
-    catch e
-        e
-    end
-    @test err isa ErrorException
-    @test occursin("fl/0", err.msg)
+    text = system_text(() -> LK.trapUndefined(db.gd, db.ld, def2), db.ld)
+    @test startswith(text, "system error: Undefined predicate: ")
+    @test endswith(text, "fl/0")
     db.gd.bootsession = false
     @test _at_called(db) == String[]
 end

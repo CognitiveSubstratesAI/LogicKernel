@@ -71,7 +71,7 @@ segStackHasSpace(stack::segstack, size::Int)::Bool =
 # (src/pl-alloc.jl): this is that function until it lands, then `pushSegStack_` calls it.
 function _chunk_nalloc(req::Int)::Int
     req < 32768 - 16 && return req
-    pg = Int(Sys.PAGESIZE)
+    pg = pgsize()
     return div(req + 16 + pg - 1, pg) * pg - 16
 end
 

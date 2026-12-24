@@ -1,7 +1,7 @@
 # UPSTREAM: swipl-devel packages/clib/files.c @ ed3593ebb246
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2002-2012, University of Amsterdam
-# COPYRIGHT: VU University Amsterdam
+# COPYRIGHT: Vu University Amsterdam
 #
 # FILESEX-1 (packages/clib/files.c): the foreign half of library(filesex): set_time_file/3, link_file/3,
 # file_mode_/2 and chmod_/2, registered by `install_files` when `use_foreign_library(foreign(files))` runs
@@ -35,7 +35,7 @@ const _STATX_ATIME = 64
 const _STATX_CTIME = 96
 const _STATX_MTIME = 112
 
-# PORT: files.c statfunc
+# PORT: files.c statfunc as _file_statx
 # DIVERGES: (3) `statx(2)`, following symbolic links as `stat(2)` does; returns `(st_mode, st_atime,
 # st_mtime, st_ctime)`, or the `errno` of the failure as an `Int`.
 "The mode and the access, modification and status-change times of `name` (seconds), or the `errno` of the failure."
@@ -271,7 +271,7 @@ function pl_link_file3_va(
     return FTRUE
 end
 
-# PORT: files.c install_files
+# PORT: files.c install_files as clib_files_extension
 # (the registration table, in upstream's order: set_time_file/3, link_file/3, file_mode_/2, chmod_/2)
 # DIVERGES: (2) varargs; (5) a table of the static-extension route: its entries sit in `_FOREIGN_VA` after the
 # built-ins (src/pl-ext.jl), not in `_PRED_TABLES`, so `initBuildIns!` does not register them.
