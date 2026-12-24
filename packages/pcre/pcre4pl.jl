@@ -1513,7 +1513,7 @@ function re_put_capval(
         return PL_put_chars(ld, t, Int(REP_UTF8) | PL_STRING, len, s)
     elseif ctype == CAP_INTEGER || ctype == CAP_FLOAT || ctype == CAP_NUMBER ||
         ctype == CAP_TERM
-        return PL_put_term_from_chars(ld, t, REP_UTF8, s, len)
+        return PL_put_term_from_chars(ld, t, REP_UTF8, len, s)
     elseif ctype == CAP_RANGE
         av = PL_new_term_refs(ld, 2)
         cs = re_bytep_to_charp(subject, Int(cstart))
@@ -1720,8 +1720,9 @@ function re_portray_(
         print(io, sep[], "{", Int(re.capture_size))
         for i in 0:Int(re.capture_size)
             cn = re.capture_names[i + 1]
-            if cn.name !== nothing
-                name = re_atom_chars(cn.name)
+            cname = cn.name
+            if cname !== nothing
+                name = re_atom_chars(cname)
                 print(io, sep2, i, ":", name, ":", re_cap_type_str(cn.type))
                 sep2 = " "
             else

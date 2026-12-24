@@ -811,7 +811,7 @@ function recover_ec(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Ptr{Cvoid}}
             )
             if ctx != C_NULL
                 selection = privkey != C_NULL ? EVP_PKEY_KEYPAIR : EVP_PKEY_PUBLIC_KEY
-                key = EVP_PKEY_fromdata_(ctx, selection, params)
+                key = EVP_PKEY_fromdata_(ctx, Int(selection), params)
             end
         end
     end
@@ -882,7 +882,7 @@ function recover_rsa_params(
         ccall((:EVP_PKEY_CTX_free, libcrypto), Cvoid, (Ptr{Cvoid},), ctx)
         return nothing
     end
-    key = EVP_PKEY_fromdata_(ctx, EVP_PKEY_KEYPAIR, params)
+    key = EVP_PKEY_fromdata_(ctx, Int(EVP_PKEY_KEYPAIR), params)
     key == C_NULL && raise_ssl_error(ld, ERR_get_error())
     ccall((:EVP_PKEY_CTX_free, libcrypto), Cvoid, (Ptr{Cvoid},), ctx)
     ccall((:OSSL_PARAM_free, libcrypto), Cvoid, (Ptr{Cvoid},), params)
@@ -1714,7 +1714,7 @@ function ERR_print_errors_fp()::Nothing
         (:ERR_print_errors_cb, libcrypto), Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}), line,
         pointer_from_objref(lines)
     )
-    isempty(lines) || write(stderr, lines)
+    isempty(lines) || write(_std_io(Base.stderr, 2), lines)
     return nothing
 end
 

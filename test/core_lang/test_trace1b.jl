@@ -49,6 +49,7 @@ end
 # a frame of the predicate `name/length(args)` in module user, its arguments the terms the texts read as (an atom, a compound, a variable)
 function _tbframe!(ld, name::Symbol, args::Vector{String}, ::Type{T}) where {T}
     refs = Int[]
+    LK.PL_open_foreign_frame(ld)                            # the handles are above the frame of the call before (pl-fli.c:240)
     for a in args
         t = LK.PL_new_term_ref(ld)
         @assert LK.PL_chars_to_term(ld, Vector{UInt8}(codeunits(a)), t)

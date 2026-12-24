@@ -948,9 +948,17 @@ end
 # writes it through a pointer); `nothing` when there is no such flag or it has another type. The `:term`
 # form is the method with a term reference, which it makes hold the term and returns whether it did.
 "The value of the flag `name` if it has the type `type`, else `nothing` (pl-prologflag.c)."
-function PL_current_prolog_flag(
-    gd::PL_global_data{T}, name::T, type::Symbol,
-    ld::Union{Nothing, PL_local_data{T}}=_flag_ld(gd)
+PL_current_prolog_flag(gd::PL_global_data{T}, name::T, type::Symbol) where {T} =
+    _prolog_flag_value(gd, name, type, _flag_ld(gd))
+PL_current_prolog_flag(
+    gd::PL_global_data{T}, name::T, type::Symbol, ld::Union{Nothing, PL_local_data{T}}
+) where {T} = _prolog_flag_value(gd, name, type, ld)
+
+# ORIGINAL (S13JETPKG): the body of the two methods above under a name of its own: called with an engine whose type is not known, the
+# four arguments could also mean the method with a term reference.
+"The value of the flag `name` as the engine `ld` sees it, if it has the type `type`, else `nothing`."
+function _prolog_flag_value(
+    gd::PL_global_data{T}, name::T, type::Symbol, ld::Union{Nothing, PL_local_data{T}}
 ) where {T}
     f = lookupFlag(gd, _uncounted_atom_word!(gd.atoms, gd.atom_symbols, name), ld)
     f === nothing && return nothing

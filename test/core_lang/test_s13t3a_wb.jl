@@ -310,7 +310,7 @@ end
         @test all(i -> got[1][i] == got[2][i], shared)
         word(i) = i % 3 == 1 ? got[2][i] : got[1][i]
         made = [LK.atomValue(atoms, word(i)) for i in 1:n]
-        @test all(i -> String(copy(made[i].name)) == names[i], 1:n)
+        @test all(i -> String(made[i].name[1:(made[i].length)]) == names[i], 1:n)
         @test all(i -> _t3a_count(made[i]) == (i % 3 == 0 ? 2 : 1), 1:n)
         @test (@atomic atoms.statistics_atoms) == before + n
         @test _t3a_buckets(atoms) == 4 * LK.ATOMHASHSIZE

@@ -75,6 +75,7 @@ function _dw_failing_print!(gd, ld)
     body = LK.mk_expr(_DW, _DW[LK.mk_sym(_DW, :throw), LK.mk_sym(_DW, :low)])
     cl = LK.compileClause(gd, ld, head, body, pr, LK.MODULE_system(gd))
     LK.assertDefinition!(gd, pr.definition, cl, LK.CL_END)
+    fid = LK.PL_open_foreign_frame(ld)              # a handle is in a frame (pl-fli.c:240 check_term_t)
     ex = LK.PL_new_term_ref(ld)
     ball = LK.mk_expr(
         _DW,
@@ -82,6 +83,7 @@ function _dw_failing_print!(gd, ld)
     )
     LK.putSlotValue!(ld, ex + 1, ball, LK.PutVarMap())
     LK.PL_raise_exception(ld, ex)
+    LK.PL_close_foreign_frame(ld, fid)
     return nothing
 end
 

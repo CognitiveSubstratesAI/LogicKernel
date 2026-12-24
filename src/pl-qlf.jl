@@ -440,7 +440,9 @@ function boot_global_data(::Type{T}, traditional::Bool=false)::PL_global_data{T}
             "boot_global_data: the boot left its stacks at $after, not $left (from $empty_at, H11)"
         )
     drop_boot_std_streams!(gd, ld)                                # the template keeps no stream of the dropped ld
+    replay_boot_imports!(gd, ld)                                  # the imports the state's loader makes in `system`
     drop_boot_autoimports!(gd)                                    # nor a run-time autoImport link (src/gd_template.jl)
+    drop_boot_queues!(gd, ld)                                     # nor a message queue of the boot's loads
     releaseReservedAtoms(ld)                                      # the boot's engine ends here, as in free_prolog_thread
     traditional && _traditional_syntax!(gd)                       # the boot files are SWI-7 text, as in upstream's build
     return gd
@@ -467,6 +469,67 @@ function drop_boot_std_streams!(
         end
     end
     return nothing
+end
+
+# ORIGINAL: the boot files import into `user` in one place, `user:topvars` (boot/load.pl:75). A started swipl has those imports in
+# `system`, not in `user`: the state's 'I' record names no module, and loadImport (pl-qlf.c:1771-1779) imports into
+# `LD->modules.source`, which is `system` while the state is loaded. The other boot modules find the predicates there
+# (boot/toplevel.pl:2415 calls `'$replace_toplevel_vars'/4` in `'$toplevel'`). The template is made without a state, so the move is made
+# here. An imported procedure that was made before its import was counted in the module's size (pl-proc.c:104, pl-modul.c:1720).
+"""
+    replay_boot_imports!(gd, ld) -> Int
+
+Move the imports the boot files made into `user` to `system`, where the loader of a saved state makes them (pl-qlf.c `loadImport`); the
+number moved. Called by `boot_global_data` before the template is kept.
+"""
+function replay_boot_imports!(gd::PL_global_data{T}, ld::PL_local_data{T})::Int where {T}
+    user = MODULE_user(gd)
+    n = 0
+    for (k, p) in collect(user.procedures)
+        def = p.definition
+        (def.module_ == user.index || p.flags == 0) && continue
+        importDefinitionModule(gd, ld, MODULE_system(gd), def, Int(p.flags & PROC_WEAK)) ||
+            error("replay_boot_imports!: an import of the boot files failed")
+        delete!(user.procedures, k)
+        (p.flags & PROC_IMPORTED) != 0 && (user.code_size -= SIZEOF_PROC)
+        unshareDefinition(def)
+        n += 1
+    end
+    return n
+end
+
+# ORIGINAL: `'$mt_start_load'` (boot/init.pl:2763-2766) makes a message queue for every file it loads and `'$mt_end_load'` destroys it. The
+# saved state a started swipl loads carries none of it: no queue, no erased `'$loading_file'/3` clause that names one, no atom of one
+# (swipl 10.1.20: `message_queue_property/2` has no answer in a session that loaded no file). The template is the boot session itself,
+# so the erased clauses and the atoms nothing uses (4085 of 7904) are collected and the registry of the queues starts anew: a queue is named by its
+# number there, and an atom of a boot queue, freed later, would destroy the queue that has its number then. The counts of the
+# collection are the boot session's; those of the clause GC are reset at the copy (src/gd_template.jl).
+"""
+    drop_boot_queues!(gd, ld) -> Int
+
+Forget the message queues the boot made and destroyed, with the erased clauses and the atoms that named them; their number.
+Called by `boot_global_data` before the template is kept.
+"""
+function drop_boot_queues!(gd::PL_global_data{T}, ld::PL_local_data{T})::Int where {T}
+    ts = gd.thread
+    for q in ts.queue_refs
+        q === nothing || (q::message_queue{T}).destroyed ||
+            error("drop_boot_queues!: a message queue of the boot was not destroyed")
+    end
+    emptyStacks!(ld)                                              # the boot's engine ends: no frame of it holds a clause
+    pl_garbage_collect_clauses!(gd, ld)
+    freeStacks!(ld)                                               # nor a word above the top an atom (markAtomsOnLocalStack)
+    @atomic ld.atoms_unregistering = UInt64(0)                    # the boot's engine unregisters no more: its last atom is not kept
+    pl_garbage_collect_atoms(gd, ld)                              # release_message_queue_ref: PL_free(queue)
+    all(isnothing, ts.queue_refs) ||
+        error("drop_boot_queues!: an atom of a boot queue is still used")
+    gd.atoms.gc = 0                                               # statistics(agc)
+    gd.atoms.collected = 0                                        # statistics(agc_gained)
+    gd.atoms.gc_time = 0.0                                        # statistics(agc_time)
+    n = length(ts.queue_refs)
+    empty!(ts.queue_refs)
+    ts.queue_table = nothing                                      # made at the first queue
+    return n
 end
 
 # ORIGINAL (loader_boot.md H11): the one reader of the four positions H11 compares, used on both sides.
@@ -2278,15 +2341,16 @@ end
 
 # ORIGINAL (QLFB): the symbol of the text atom of `w` for the engine's database, as `_atom_word!` records it: every atom word that is read
 # back as a term (`_atom_value`) has one. `getAtom` makes its atom in the table (`lookupAtom`), not through a symbol; a text with the
-# character 0 is escaped in the symbol (`_sym_of_text`), and only text atoms are recorded here.
-"Record the symbol of the text atom `w`, whose text is the ISO Latin-1 bytes `bytes`, unless it has one."
+# character 0 is escaped in the symbol (`_sym_of_text`), and only text atoms are recorded here. The `load` hook of the wide atoms
+# (`loadUCSAtom`) makes its atom in the table too: `getBlob` records it with its code points.
+"Record the symbol of the text atom `w`, whose text is the characters `codes` (ISO Latin-1 bytes or code points), unless it has one."
 function _qlf_record_atom!(
-    ld::PL_local_data{T}, w::UInt64, bytes::Vector{UInt8}
+    ld::PL_local_data{T}, w::UInt64, codes::Union{Vector{UInt8}, Vector{UInt32}}
 )::Nothing where {T}
     i = indexAtom(w)
     atomSymbol(ld.atom_symbols, i) === nothing || return nothing
     setAtomSymbol!(
-        ld.atom_symbols, i, mk_sym(T, _sym_of_text(String(Char[Char(b) for b in bytes])))
+        ld.atom_symbols, i, mk_sym(T, _sym_of_text(String(Char[Char(c) for c in codes])))
     )
     return nothing
 end
@@ -2348,7 +2412,7 @@ end
 # (pl-qlf.c:890-907)
 # DIVERGES: `ld` is an argument; the `load` hook takes it first and is called through `Base.invokelatest` (a function held in a field);
 # a NULL type is a Julia `error`; `read_state` is reset by a `finally`, as a Julia `error` of the hook can be caught (upstream's ends the process).
-# A hook's plain text atom gets its symbol recorded here, as `getAtom`'s does (`_qlf_record_atom!`).
+# A hook's text atom, plain or wide, gets its symbol recorded here, as `getAtom`'s does (`_qlf_record_atom!`).
 "Read a blob (an atom of a type other than plain text) from the state file: its type entry, then its data, by the type's `load` hook when it has one (pl-qlf.c)."
 function getBlob(ld::PL_local_data, state::wic_state)::UInt64
     type = _xr_word2ptr(PL_blob_t, state, loadXR(ld, state))
@@ -2364,7 +2428,13 @@ function getBlob(ld::PL_local_data, state::wic_state)::UInt64
             ld.qlf_read_state = nothing
         end
         atom = atomValue(ld.atoms, a)
-        atom.type == text_atom && _qlf_record_atom!(ld, a, atom.name[1:(atom.length)])
+        if atom.type == text_atom
+            _qlf_record_atom!(ld, a, atom.name[1:(atom.length)])
+        elseif atom.type == ucs_atom
+            _qlf_record_atom!(
+                ld, a, Vector{UInt32}(reinterpret(UInt32, atom.name[1:(atom.length)]))
+            )
+        end
         return a
     else
         return getAtom(ld, fd, type::PL_blob_t)

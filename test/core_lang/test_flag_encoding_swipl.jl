@@ -171,7 +171,10 @@ end
             r = LK.Sopen_text(ld, chars, "r")
             @test r.encoding === LK.ENC_UTF8                    # the text's
             @test r.unicode_atoms === LK.S_UATOMS_REJECT
-            @test takes_ld(LK.set_standard_stream!(ld, LK.SNO_USER_OUTPUT, IOBuffer()))
+            # a standard stream is a record of S__iob0: SinitStreams gives it the encoding only, `unicode_atoms` stays 0
+            o = LK.set_standard_stream!(ld, LK.SNO_USER_OUTPUT, IOBuffer())
+            @test o.encoding === LK.ENC_ISO_LATIN_1
+            @test o.unicode_atoms === LK.S_UATOMS_ACCEPT
             t = LK.PL_new_term_ref(ld)
             bytes = Vector{UInt8}(codeunits("h\u00e9llo"))
             @test !LK.PL_put_term_from_chars(ld, t, LK.REP_UTF8, -1, bytes)

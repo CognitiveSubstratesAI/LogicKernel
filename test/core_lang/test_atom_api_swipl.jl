@@ -658,8 +658,9 @@ end
             pre * " x", pre * "-", pre * "_X", "aa_qzx_cm", "Aa_qzx_cmp", "aa_qzx_cmq", n79,
             n80
         ]
+        # registered: the completion offers an atom something references (pl-atom.c:2368 global_atom: ATOM_REF_COUNT != 0)
         for n in names
-            LK._atom_word!(ld, _aas(T, n))
+            LK.PL_register_atom(ld, _aas(T, n))
         end
         # an atom made on bytes has no symbol yet: extend_alternatives finds it and the predicate lists it, as swipl lists every atom
         wns = LK.lookupAtom(atoms, _aa_bytes(pre * "_nosym"))
@@ -693,12 +694,16 @@ end
         @test LK.pl_atom_completions2_va(ld, t2, 2, ctx) == LK.FFALSE
         # a prefix with no completion gives []
         t3 = LK.PL_new_term_refs(ld, 2)
-        # the prefix is a STRING: swipl's `global_atom` drops an atom nothing references, so a fresh atom made to be the prefix is not offered
-        # (oracle: `'$atom_completions'(aa_qzx_nosuchprefix, L)` gives []); here nothing unregisters an atom (src/pl-fli.jl DIVERGES), so the
-        # prefix as an atom would complete to itself: a string creates no atom (PL_get_text takes it, as swipl's does)
+        # a STRING prefix makes no atom (PL_get_text takes it)
         LK.putSlotValue!(ld, t3 + 1, lk_gnd(T, "aa_qzx_nosuchprefix"))
         @test LK.pl_atom_completions2_va(ld, t3, 2, ctx) == LK.FTRUE
         @test _aa_texts(ld, t3 + 1) == String[]
+        # an ATOM nothing references is not offered, the prefix itself included (global_atom; swipl:
+        # `'$atom_completions'(aa_qzx_nosuchprefix, L)` gives [])
+        t3a = LK.PL_new_term_refs(ld, 2)
+        @test LK.PL_put_atom(ld, t3a, _aas(T, "aa_qzx_nosuchprefix"))
+        @test LK.pl_atom_completions2_va(ld, t3a, 2, ctx) == LK.FTRUE
+        @test _aa_texts(ld, t3a + 1) == String[]
         # ... and its unify_nil is checked: a bound non-list second argument fails
         t3b = LK.PL_new_term_refs(ld, 2)
         @test LK.PL_put_atom(ld, t3b, _aas(T, "aa_qzx_nosuchprefix"))
@@ -714,7 +719,7 @@ end
     @testset "ALT_MAX: the first 256 atoms of the table, sorted" begin
         @test LK.ALT_MAX == 256
         for i in 0:299
-            LK._atom_word!(ld, _aas(T, "aa_qzx_cap_" * lpad(i, 3, '0')))
+            LK.PL_register_atom(ld, _aas(T, "aa_qzx_cap_" * lpad(i, 3, '0')))    # (global_atom, as above)
         end
         t = LK.PL_new_term_refs(ld, 2)
         @test LK.PL_put_atom(ld, t, _aas(T, "aa_qzx_cap_"))

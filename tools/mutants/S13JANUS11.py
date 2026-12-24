@@ -16,7 +16,7 @@ MUTANTS = [
          old="return pop!(gd.janus_records, Int(v), nothing)",
          new="return get(gd.janus_records, Int(v), nothing)"),
     dict(id="JANUS11-3 a missing record unifies", file=I, targets=[W],
-         old="rc = tmp != 0 && rec !== nothing && PL_recorded(ld, rec, tmp) &&\n            PL_unify(ld, t, tmp)",
+         old='rc =\n            tmp != 0 && rec !== nothing && PL_recorded(ld, rec, tmp) &&\n            PL_unify(ld, t, tmp)',
          new="rc = tmp != 0 && (rec === nothing || PL_recorded(ld, rec, tmp)) &&\n            PL_unify(ld, t, tmp)"),
     dict(id="JANUS11-4 the other thread resumes the saved state", file=I, targets=[W],
          old="use_gil = self != py_thread[] || Threads.threadid() != py_os_thread[]",

@@ -37,6 +37,6 @@ MUTANTS = [
          old="    PL_LOCK(gd, L_MODULE)\n    try\n        clearSupersModule_no_lock(m)\n    finally\n        PL_UNLOCK(gd, L_MODULE)\n    end\n",
          new="    clearSupersModule_no_lock(m)\n"),
     dict(id="S13SUPERS-8 a copy of a module shares its supers", file=I, targets=TARGETS,
-         old="isbits(x) || (x = Base.deepcopy_internal(x, stay))\n        ccall",
-         new="isbits(x) || x isa Vector{Int} || (x = Base.deepcopy_internal(x, stay))\n        ccall"),
+         old="isbits(x) || (x = Base.invokelatest(Base.deepcopy_internal, x, stay))\n        ccall",
+         new="isbits(x) || x isa Vector{Int} || (x = Base.invokelatest(Base.deepcopy_internal, x, stay))\n        ccall"),
 ]

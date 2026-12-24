@@ -235,9 +235,15 @@ function PL_error(
 end
 
 # ORIGINAL (f3b-4): upstream's predefined `FUNCTOR_<name><arity>` — the functor word of `name/arity`.
+# `@constprop :none`: an atom lookup can raise an error, whose term is made with this function again. Inference tries a call with
+# constant arguments once more with their values; inside that cycle the attempt meets the lookup it started from and is given up ("failed to
+# optimize due to recursion", JET). The values decide no branch and no type here, so there is nothing to win by the attempt.
 "The functor word of `name/arity` (upstream's `FUNCTOR_…` constants)."
-@inline _err_functor(ld::PL_local_data{T}, name::Symbol, arity::Int) where {T} =
-    lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, name)), arity)
+Base.@constprop :none @inline function _err_functor(
+    ld::PL_local_data{T}, name::Symbol, arity::Int
+)::word where {T}
+    return lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, name)), arity)
+end
 
 # ORIGINAL (f3b-4): `PL_unify_term`'s `PL_ATOM, a` argument — a new term reference holding the atom.
 "A new term reference holding the atom `a` (a `PL_unify_term` argument)."
@@ -1387,8 +1393,7 @@ const OK_RECURSIVE = 10
 # `printMessage` below)
 # DIVERGES: the message is upstream's `va_list` as the tuple `PL_unify_termv` takes, or a term reference holding it, laid out on
 # the cells by the caller (f3b-4; upstream's `PL_TERM, msg`): `av+1` is unified with it. The
-# severity is the atom of the Symbol. `fatalError` (upstream ends the process) is a Julia `error` naming
-# upstream's message. `Sdprintf` to `Serror` and `PL_write_term(Serror, …)` in the fallback branches are
+# severity is the atom of the Symbol. `Sdprintf` to `Serror` and `PL_write_term(Serror, …)` in the fallback branches are
 # COLLECTED on the local data's `messages` (`_qlf_Sdprintf!`, `_qlf_pl_write!`, src/pl-qlf.jl: the text,
 # then the message term), as the boot loop's diagnostics are; `PL_backtrace(5, 1)` is `PL_backtrace_string(ld, 5, PL_BT_SAFE)`
 # (DBG1: the frames' text, which upstream writes to `Serror`), collected the same way (nothing when `Sopenmem` fails).

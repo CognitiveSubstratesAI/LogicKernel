@@ -60,7 +60,7 @@ function _jpl_native(f::F, onerror::R)::R where {F, R}
         # A dynamic call: `ldmain` has no term type here, and a direct call would make inference go through the kernel without it.
         return Base.invokelatest(_jpl_call, f, ldmain)::R
     catch err
-        showerror(Core.stderr, err)
+        Base.invokelatest(showerror, Core.stderr, err)
         println(Core.stderr)
         return onerror
     end
@@ -165,7 +165,9 @@ const jpl_key_exiting = Threads.Atomic{Bool}(false)
 
 # PORT: jpl.c java_thread_done
 # DIVERGES: `Sdprintf` is `Core.println` to `io`, which a finalizer may call.
-function java_thread_done(e::Union{Nothing, AbstractLocalData}, io::IO=Core.stderr)::Nothing
+function java_thread_done(
+    @nospecialize(e::Union{Nothing, AbstractLocalData}), io::IO=Core.stderr
+)::Nothing
     if e !== nothing
         Core.println(
             io,

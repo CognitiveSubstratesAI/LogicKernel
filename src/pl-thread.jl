@@ -174,7 +174,7 @@ function ThreadCPUTime(which::Int)::Float64
 end
 
 # PORT: pl-thread.c initPrologThreads
-# (pl-thread.c:990-1050 at the pin; the alias `main` is `PL_initialise`'s `aliasThread(PL_thread_self(), ATOM_thread, ATOM_main)`, pl-init.c:1606)
+# (pl-thread.c:990-1061 at the pin; the alias `main` is `PL_initialise`'s `aliasThread(PL_thread_self(), ATOM_thread, ATOM_main)`, pl-init.c:1606)
 # DIVERGES: a function of the database (upstream: the global GD and the static `PL_local_data`). The record of thread 1 is made with
 # the database, before an engine exists: its local data is entered later (`_set_main_engine!`); `ld.thread_info` names the record. Since THR-T8 the
 # message queue of the thread is made here and kept in `gd.thread.main_messages` (`PL_local_data.thread.messages` of upstream's main thread; the
@@ -208,6 +208,7 @@ function initPrologThreads!(gd::PL_global_data{T})::Nothing where {T}
     init_message_queue!(mq, 0)                      # init_message_queue(&PL_local_data.thread.messages, 0) (THR-T8; see `_thread_queue`)
     ts.main_messages = mq
     initMutexes(gd)                                 # initMutexes() (THR-T12)
+    link_mutexes(gd)                                # link_mutexes(): the L_* table is the chain (pl-thread.c:1051)
     initMessageQueues(gd.atoms)                     # initMessageQueues() (MUTEX4)
     PL_UNLOCK(gd, L_THREAD)
     return nothing
@@ -800,6 +801,7 @@ function _callback_ld(
     info = gd.thread.infos[1]
     (info === nothing || ld.thread_info === info) && return ld
     main = info.thread_data
+    main === nothing && return ld
     return main isa PL_local_data{T} ? main : ld
 end
 
@@ -4558,11 +4560,11 @@ end
 # `markAtomsRecord` of theirs; without the argument nothing is marked.
 "Hand the record of every message of `queue`, head first, to `mark` (pl-thread.c; `mark` stands for `markAtomsRecord`)."
 function markAtomsMessageQueue(
-    queue::message_queue, mark::F=_mark_record_nothing
-)::Nothing where {F}
+    queue::message_queue{T}, mark::F=_mark_record_nothing
+)::Nothing where {T, F}
     msg = queue.head
     while msg !== nothing
-        mark(msg.message)                           # markAtomsRecord(msg->message)
+        mark(msg.message::record{T})                # markAtomsRecord(msg->message): a message in the queue has its record
         msg = msg.next
     end
     return nothing

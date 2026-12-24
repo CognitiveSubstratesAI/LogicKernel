@@ -1613,14 +1613,15 @@ module_t{T}(
 )
 
 # ORIGINAL (S13SUPERS): `deepcopy` of a module (`copy_global_data`). Base's own method reads every field with a plain `getfield`,
-# which names no order for the `@atomic` field `supers`; this is that method with the order named.
+# which names no order for the `@atomic` field `supers`; this is that method with the order named. The copy of a field is a dynamic
+# call: a direct one is on the union of the field types, and inference goes from there through every type of the database.
 function Base.deepcopy_internal(m::module_t{T}, stay::IdDict) where {T}
     haskey(stay, m) && return stay[m]::module_t{T}
     y = ccall(:jl_new_struct_uninit, Any, (Any,), module_t{T})::module_t{T}
     stay[m] = y                                         # first: a procedure may lead back to its module
     for i in 1:fieldcount(module_t{T})
         x = Base.isfieldatomic(module_t{T}, i) ? getfield(m, i, :acquire) : getfield(m, i)
-        isbits(x) || (x = Base.deepcopy_internal(x, stay))
+        isbits(x) || (x = Base.invokelatest(Base.deepcopy_internal, x, stay))
         ccall(:jl_set_nth_field, Cvoid, (Any, Csize_t, Any), y, i - 1, x)
     end
 
@@ -2357,7 +2358,7 @@ function Base.deepcopy_internal(c::trie_node_chunk, stay::IdDict)
     return stay[c]::trie_node_chunk
 end
 
-# PORT: pl-global.h trie_chunks
+# PORT: pl-global.h trie_chunks as trie_chunk_list
 # DIVERGES (representation only): a struct of its own, a field of `PL_global_data`; the mutex is a `ReentrantLock`, and a copy of the
 # database gets an unlocked one of its own (as `trie_stripes`).
 "The node chunks of all tries, for the atom-GC (pl-global.h `trie_chunks`)."
@@ -5205,9 +5206,9 @@ const MutexTable{T} = Table{Nothing, MutexFreeHook{T}}
 # `GC_starting` is made under `gc_mutex`.
 # Since S13GCT4: `index_mutex` and `index_cond` (`GD->thread.index.mutex`, `.cond`, pl-global.h: the wait for a clause index another thread
 # fills, pl-index.c). DIVERGES (representation only): fields here as `gc_mutex` and `gc_cond`, the condition over the mutex.
-# Since THR-A20: `mutexes` (`GD->thread.mutexes`, the chain of the counted mutexes `initSimpleMutex` links, newest first). DIVERGES
-# (representation only): a `Vector` where upstream chains `counting_mutex.next`/`prev` (as `ld_free_list` above); the L_* table is
-# `PL_global_data.mutexes`, a different thing.
+# Since THR-A20: `mutexes` (`GD->thread.mutexes`, the chain of the counted mutexes `initSimpleMutex` links, newest first; `link_mutexes` starts it with the L_* table). DIVERGES
+# (representation only): a `Vector` where upstream chains `counting_mutex.next`/`prev` (as `ld_free_list` above); the L_* table itself is
+# `PL_global_data.mutexes`.
 # Since THR-A23: `handles` (the `thread_handle` records, by number: the 8 payload bytes of a thread blob; upstream: the pointer),
 # `gced_threads` (the static `gced_threads`, the handles chained by `next_free` for `thread_gc_loop`), `thread_gc_running` (the static
 # `thread_gc_running`) and `gced_lock`. DIVERGES (representation only): the compare-and-swap on `gced_threads` is made under `gced_lock`;

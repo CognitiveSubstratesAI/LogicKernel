@@ -46,7 +46,8 @@ _g3_rec(ld, w) = LK.fetchAtomArray(ld.atoms, LK.indexAtom(w))
 
 function _g3_alive(ld, w::UInt64, name::String)::Bool
     a = _g3_rec(ld, w)
-    return LK.ATOM_IS_VALID(@atomic a.references) && String(copy(a.name)) == name
+    LK.ATOM_IS_VALID(@atomic a.references) || return false
+    return String(a.name[1:(a.length)]) == name             # without the padding of lookupBlob
 end
 
 "Put `w` on the global stack of `e`; the cell."

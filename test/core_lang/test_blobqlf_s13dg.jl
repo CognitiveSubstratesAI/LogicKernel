@@ -242,6 +242,18 @@ end
     _, bytes = _dg_fd(s -> LK.saveXR(ld, _dg_wstate(s), w))
     @test bytes == vcat(_dg_head("ucs_text"), want)
     @test LK.loadXR(ld, _dg_rstate(bytes)) == w
+
+    # a database that has not made the atom: the atom read has its symbol, as a plain text atom read has (`_qlf_record_atom!`)
+    for text in (_DG_WIDE, "\U1f600", "€\0b")
+        w = LK._atom_word!(ld, LK.mk_sym(_R, LK._sym_of_text(text)))
+        @test LK.atomValue(gd.atoms, w).type === LK.ucs_atom
+        _, bytes = _dg_fd(s -> LK.saveXR(ld, _dg_wstate(s), w))
+        other = _RDB()
+        x = LK.loadXR(other.ld, _dg_rstate(bytes))
+        @test LK.atomValue(other.gd.atoms, x).type === LK.ucs_atom
+        @test sym_text(LK._atom_value(other.ld, x)) == text
+        @test LK._atom_word!(other.ld, LK.mk_sym(_R, LK._sym_of_text(text))) == x
+    end
 end
 
 "A blob type of a test's own."

@@ -402,12 +402,14 @@ end
         db.gd, ld, nothing, LK.PL_Q_NORMAL, _rproc(db, _rs("true")), args
     )
     q = ld.queries[LK.QueryFromQid(ld, qid)]
+    fid2 = LK.PL_open_foreign_frame(ld)                     # a handle is in a frame (pl-fli.c:240 check_term_t)
     t = LK.PL_new_term_ref(ld)
     @test LK.PL_put_choice(ld, t, 0) === true
     @test lk_eq(lk_answer(ld, t), _rs("none"))
     @test q.choice != 0
     @test LK.PL_put_choice(ld, t, q.choice) === true
     @test lk_eq(lk_answer(ld, t), _rg(ld.choices[q.choice].base))
+    LK.PL_close_foreign_frame(ld, fid2)
     LK.PL_close_query(ld, qid)
     LK.PL_discard_foreign_frame(ld, fid)
 

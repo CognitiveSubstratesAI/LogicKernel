@@ -96,7 +96,7 @@ MUTANTS = [
     m("30 PL_is_blob answers text for a user's type (KILL: sb_text)", F,
       "    is_text_blob(a) && return String(atomValue(ld.atoms, w).type.name)      # *type = atomValue(w)->type\n", ""),
     m("31 a text blob is a blob (KILL: isTextAtom, sym_text)", "src/default_term.jl",
-      "        SYM, true, false, false, false, (handle << _BLOB_HANDLE_SHIFT) | _TEXT_BLOB_TAG, name,",
+      '        SYM, true, false, false, false, (handle << _BLOB_HANDLE_SHIFT) | _TEXT_BLOB_TAG,\n        name,',
       "        SYM, true, false, false, true, (handle << _BLOB_HANDLE_SHIFT) | _TEXT_BLOB_TAG, name,"),
     # S13DIVFLI3: the interface's own rows (test_term_interface.jl)
     m("32 is_text_blob answers for a variable's key too (KILL: mk_var(T, 4), mk_var(T, 12))", "src/default_term.jl",
@@ -106,7 +106,7 @@ MUTANTS = [
       "    handle < _BLOB_MAX_HANDLE ||\n        throw(ArgumentError(\"mk_text_blob:",
       "    handle <= _BLOB_MAX_HANDLE ||\n        throw(ArgumentError(\"mk_text_blob:"),
     m("34 text_blob_handle answers for a blob (KILL: ArgumentError text_blob_handle(b))", "src/default_term.jl",
-      "    is_text_blob(t) ? t.key >> _BLOB_HANDLE_SHIFT", "    has_blob_handle(t) ? t.key >> _BLOB_HANDLE_SHIFT"),
+      '    if is_text_blob(t)\n        t.key >> _BLOB_HANDLE_SHIFT', '    if has_blob_handle(t)\n        t.key >> _BLOB_HANDLE_SHIFT'),
     m("35 has_blob_handle holds of a blob only (KILL: hh(t))", "src/term_interface.jl",
       "has_blob_handle(t)::Bool = is_blob(t) || is_text_blob(t)\n", "has_blob_handle(t)::Bool = is_blob(t)\n"),
     m("36 a compound headed by a user's text atom '[|]' is a list cell (KILL: _is_pair)", "src/pl-global.jl",

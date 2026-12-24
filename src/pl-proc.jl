@@ -3,6 +3,7 @@
 # UPSTREAM: swipl-devel src/pl-util.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-index.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-tabling.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-incl.h @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -696,9 +697,8 @@ end
 # DIVERGES: the code after `retry:` is a `while true` loop (Julia has no `goto`): `goto retry` is the next round, `goto error` a
 # `break`. The module and the functor of `def` are fixed through the retries, as upstream's `module` and `functor`.
 # The autoloader branch is `test_autoload_loop` and `autoLoader` above.
-# DIVERGES (representation only, as the other fatal errors of the kernel: sysError ends the process, the kernel raises a
-# Julia error naming the predicate; audit D-0387 item 3, Q3): an undefined predicate during `gd.bootsession` is upstream's
-# `sysError("Undefined predicate: ...")` (pl-proc.c:3051-3053, swipl-devel cbf4e189; :3027 skips the autoloader in the boot session).
+# An undefined predicate during `gd.bootsession` is `sysError("Undefined predicate: ...")` (pl-proc.c:3051-3053, swipl-devel cbf4e189; :3027 skips the
+# autoloader in the boot session).
 """
     trapUndefined(gd, ld, def) -> Definition
 
@@ -1653,6 +1653,62 @@ function _cgc_message_done(
            printMessage(ld, :informational, msg)
 end
 
+# ORIGINAL (S13JETPKG): the run of `pl_garbage_collect_clauses` between the claim of `cgc_active` and the label `out:`, a function of its own.
+"The body of `pl_garbage_collect_clauses!`: false when a message or a listener raised."
+function _cgc_run!(gd::PL_global_data{T}, ld::PL_local_data{T})::Bool where {T}
+    removed = 0
+    erased_pending = gd.clauses_erased_size
+    t0 = ThreadCPUTime(CPU_USER)
+    start_gen = global_generation(gd)
+    verbose = truePrologFlag(ld, PLFLAG_TRACE_GC) && ld.in_print_message == 0
+    tr_starts = gen_t[]                             # initBuffer(&tr_starts)
+
+    if verbose && !_cgc_message_start(ld)
+        return false                                # goto out: the caller clears cgc_active
+    end
+
+    PL_LOCK(gd, L_TABLE)
+    try
+        for ddi in values(gd.procedures_dirty)
+            ddi_reset!(ddi)                         # see (*)
+        end
+    finally
+        PL_UNLOCK(gd, L_TABLE)
+    end
+    gd.thread_enabled && _membarrier()              # the running engines' stores arrive before they are read
+    markPredicatesInEnvironments!(ld, gd, tr_starts)
+    forThreadLocalDataUnsuspended(
+        ld, (e, starts) -> markPredicatesInEnvironments!(e, gd, starts), tr_starts
+    )
+    markPredicatesHostEngines(gd, ld, tr_starts)    # DIVERGES: the engines no thread record names (see there)
+    rcp = Ref(true)                                 # `&rc` of cleanDefinition()
+    PL_LOCK(gd, L_TABLE)
+    dirty = try
+        collect(gd.procedures_dirty)                # maybeUnregister… deletes entries
+    finally
+        PL_UNLOCK(gd, L_TABLE)
+    end
+    for (def, ddi) in dirty
+        if (def.flags & P_FOREIGN) == 0 && def.impl_clauses.erased_clauses > 0
+            removed += cleanDefinition!(gd, ld, def, ddi, start_gen, tr_starts, rcp)
+        end
+        maybeUnregisterDirtyDefinition!(gd, def, ld)
+    end
+    rc = rcp[]
+    gd.clauses_cgc_count += 1                       # GD->clauses.cgc_count++
+    gd.clauses_cgc_reclaimed += removed             # cgc_reclaimed += removed
+    gct = ThreadCPUTime(CPU_USER) - t0
+    gd.clauses_cgc_time += gct                      # cgc_time += (gct=ThreadCPUTime(CPU_USER) - t0)
+    gd.clauses_erased_size_last = gd.clauses_erased_size     # GD->clauses.erased_size_last = GD->clauses.erased_size
+    if verbose
+        rc = _cgc_message_done(
+            ld, removed, erased_pending - gd.clauses_erased_size,
+            gd.clauses_erased_size, gct
+        )
+    end
+    return rc
+end
+
 # PORT: pl-proc.c pl_garbage_collect_clauses
 # (pl-proc.c:2684-2778 at the pin) The label `out:`, where upstream clears `cgc_active`, is a `finally` (DIVERGES, forced: a Julia
 # exception in the run would leave it true, and no clause GC would ever run again).
@@ -1677,57 +1733,8 @@ function pl_garbage_collect_clauses!(
     PL_UNLOCK(gd, L_TABLE)
     if ndirty > 0 &&
         (@atomicreplace gd.clauses_cgc_active false => true).success    # COMPARE_AND_SWAP_INT(&…cgc_active, false, true)
-        try
-            removed = 0
-            erased_pending = gd.clauses_erased_size
-            t0 = ThreadCPUTime(CPU_USER)
-            start_gen = global_generation(gd)
-            verbose = truePrologFlag(ld, PLFLAG_TRACE_GC) && ld.in_print_message == 0
-            tr_starts = gen_t[]                             # initBuffer(&tr_starts)
-
-            if verbose && !_cgc_message_start(ld)
-                return false                                # goto out: `finally` clears cgc_active
-            end
-
-            PL_LOCK(gd, L_TABLE)
-            try
-                for ddi in values(gd.procedures_dirty)
-                    ddi_reset!(ddi)                         # see (*)
-                end
-            finally
-                PL_UNLOCK(gd, L_TABLE)
-            end
-            gd.thread_enabled && _membarrier()              # the running engines' stores arrive before they are read
-            markPredicatesInEnvironments!(ld, gd, tr_starts)
-            forThreadLocalDataUnsuspended(
-                ld, (e, starts) -> markPredicatesInEnvironments!(e, gd, starts), tr_starts
-            )
-            markPredicatesHostEngines(gd, ld, tr_starts)    # DIVERGES: the engines no thread record names (see there)
-            rcp = Ref(true)                                 # `&rc` of cleanDefinition()
-            PL_LOCK(gd, L_TABLE)
-            dirty = try
-                collect(gd.procedures_dirty)                # maybeUnregister… deletes entries
-            finally
-                PL_UNLOCK(gd, L_TABLE)
-            end
-            for (def, ddi) in dirty
-                if (def.flags & P_FOREIGN) == 0 && def.impl_clauses.erased_clauses > 0
-                    removed += cleanDefinition!(gd, ld, def, ddi, start_gen, tr_starts, rcp)
-                end
-                maybeUnregisterDirtyDefinition!(gd, def, ld)
-            end
-            rc = rcp[]
-            gd.clauses_cgc_count += 1                       # GD->clauses.cgc_count++
-            gd.clauses_cgc_reclaimed += removed             # cgc_reclaimed += removed
-            gct = ThreadCPUTime(CPU_USER) - t0
-            gd.clauses_cgc_time += gct                      # cgc_time += (gct=ThreadCPUTime(CPU_USER) - t0)
-            gd.clauses_erased_size_last = gd.clauses_erased_size     # GD->clauses.erased_size_last = GD->clauses.erased_size
-            if verbose
-                rc = _cgc_message_done(
-                    ld, removed, erased_pending - gd.clauses_erased_size,
-                    gd.clauses_erased_size, gct
-                )
-            end
+        rc = try
+            _cgc_run!(gd, ld)
         finally                                         # out: every way out of the run, as upstream
             @atomic gd.clauses_cgc_active = false
         end

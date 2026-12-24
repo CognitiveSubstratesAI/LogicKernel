@@ -1,5 +1,6 @@
 # UPSTREAM: swipl-devel packages/tipc/tipc.c @ aade2981e622
 # UPSTREAM: swipl-devel packages/clib/sockcommon.c @ 1bf95202fc6b
+# UPSTREAM: swipl-devel packages/clib/clib.h @ 1bf95202fc6b
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2009-2026, Jeffrey Rosenwald
 #

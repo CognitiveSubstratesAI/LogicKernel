@@ -320,6 +320,13 @@ sgml_on_pi(::sgml_program, p::dtd_parser{sgml_program}, pi_::ichars)::Bool = on_
 # PORT: sgml.c set_functions as sgml_on_error
 sgml_on_error(::sgml_program, p::dtd_parser{sgml_program}, error_::dtd_error) =
     on_error(p, error_)
+# DIVERGES: `set_functions` leaves `on_decl` and `on_xmlns` NULL, so neither is called for this client; the parser's calls are
+# compiled for it all the same and need a method.
+# PORT: sgml.c set_functions as sgml_on_decl
+sgml_on_decl(::sgml_program, p::dtd_parser{sgml_program}, decl::ichars)::Bool = true
+# PORT: sgml.c set_functions as sgml_on_xmlns
+sgml_on_xmlns(::sgml_program, p::dtd_parser{sgml_program}, ns::Union{Nothing, dtd_symbol},
+    url::dtd_symbol)::Bool = true
 
 # DIVERGES: the string is Julia's (already decoded); for an empty one the C reports `mbstowcs` and exits, we
 # return `nothing` and the caller returns 1.

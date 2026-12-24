@@ -57,7 +57,7 @@ function _br_undo_clear!(ld)
     return nothing
 end
 
-"Call `'$undo'(Goal)` for the atom named `name`; the word of that atom, which only the record holds."
+"Call `'\$undo'(Goal)` for the atom named `name`; the word of that atom, which only the record holds."
 function _br_undo!(ld, name::String)::UInt64
     s = lk_sym(_BRT, Symbol(name))
     fid = LK.PL_open_foreign_frame(ld)
@@ -130,8 +130,9 @@ _br_drop!(ld, t) = LK.PL_put_atom(ld, t, lk_sym(_BRT, Symbol("[]")))
     @test _br_alive(ld, wh, LK.zipper_blob) && LK.get_zipper(ld, ts[2]) === held &&
         held.path == "q"
     n = Z("n", UInt64(0), 0)                            # a new zipper gets a new blob and a new number
-    @test LK.unify_zipper(ld, ts[1], n)
-    @test n.serial == 4 && LK.get_zipper(ld, ts[1]) === n
+    t = LK.PL_new_term_ref(ld)
+    @test LK.unify_zipper(ld, t, n)
+    @test n.serial == 4 && LK.get_zipper(ld, t) === n
 end
 
 @testset "zipper: a blob over another registry does not close the zipper of the same number" begin
@@ -269,20 +270,22 @@ end
 
 @testset "clause: it goes with its blob, the clause stays in its predicate (pl-dbref.c:65-76)" begin
     gd, ld = _br_new()
+    n0 = length(gd.clause_refs)                         # the numbers the start of the database took
     c1, w1, t1 = _br_clause(gd, ld, 1)
     c2, w2, _ = _br_clause(gd, ld, 2)
-    @test _br_refs(ld, w1) == 0 && gd.clause_refs == [c1, c2]
+    @test _br_refs(ld, w1) == 0 && length(gd.clause_refs) == n0 + 2
+    @test gd.clause_refs[n0 + 1] === c1 && gd.clause_refs[n0 + 2] === c2
     _br_collect!(gd, ld)                                # held by their term references
     @test _br_alive(ld, w1, LK.clause_blob) && _br_alive(ld, w2, LK.clause_blob)
     _br_drop!(ld, t1)
     _br_collect!(gd, ld)
-    @test !_br_alive(ld, w1, LK.clause_blob) && gd.clause_refs[1] === nothing
+    @test !_br_alive(ld, w1, LK.clause_blob) && gd.clause_refs[n0 + 1] === nothing
     @test !haskey(gd.clause_serials, c1) && (c1.flags & LK.DBREF_CLAUSE) == 0
     @test c1.predicate.impl_clauses.first_clause.clause === c1
-    @test _br_alive(ld, w2, LK.clause_blob) && gd.clause_serials[c2] == 2
+    @test _br_alive(ld, w2, LK.clause_blob) && gd.clause_serials[c2] == n0 + 2
     t = LK.PL_new_term_ref(ld)
     @test LK.PL_unify_clref(gd, ld, t, c1)              # a new blob gets a new number
-    @test gd.clause_serials[c1] == 3 && LK.PL_get_clref(gd, ld, t) == (1, c1)
+    @test gd.clause_serials[c1] == n0 + 3 && LK.PL_get_clref(gd, ld, t) == (1, c1)
     @test (c1.flags & LK.DBREF_CLAUSE) != 0
 end
 
@@ -302,12 +305,13 @@ end
     gd, ld = _br_new()
     @test gd.clause_refs isa LK.module_blocks && gd.record_refs isa LK.module_blocks
     @test gd.closure_refs isa LK.module_blocks
+    n0 = length(gd.clause_refs)                         # the numbers the start of the database took
     c1, w1, t1 = _br_clause(gd, ld, 1)
-    @test _br_waits(() -> LK._clause_serial!(gd, c1), gd.clause_refs.lock) == (true, 1)
-    @test _br_waits(() -> LK.clause_serial(gd, c1), gd.clause_refs.lock) == (true, 1)
-    gd.clause_refs[1] = nothing                         # a release between the number and its atom
-    @test LK._clause_serial!(gd, c1) == 2 && gd.clause_refs[2] === c1
-    @test LK._clause_serial!(gd, c1) == 2 && length(gd.clause_refs) == 2
+    @test _br_waits(() -> LK._clause_serial!(gd, c1), gd.clause_refs.lock) == (true, n0 + 1)
+    @test _br_waits(() -> LK.clause_serial(gd, c1), gd.clause_refs.lock) == (true, n0 + 1)
+    gd.clause_refs[n0 + 1] = nothing                         # a release between the number and its atom
+    @test LK._clause_serial!(gd, c1) == n0 + 2 && gd.clause_refs[n0 + 2] === c1
+    @test LK._clause_serial!(gd, c1) == n0 + 2 && length(gd.clause_refs) == n0 + 2
 
     k = LK._atom_word!(ld, lk_sym(_BRT, :s13blobrel_key))
     v, t = LK.PL_new_term_ref(ld), LK.PL_new_term_ref(ld)
@@ -365,7 +369,8 @@ end
 "A key atom of a trie's node: the word of the new atom `name`, registered once."
 function _br_key(ld, name::String)::UInt64
     w = LK._atom_word!(ld, LK.PL_new_atom(ld, Vector{UInt8}(codeunits(name))))
-    @test LK.indexAtom(w) >= ld.atoms.builtin
+    LK.PL_register_atom(ld.atoms, w)                    # the word of an engine's cache holds no reference
+    @test LK.indexAtom(w) >= ld.atoms.builtin && _br_refs(ld, w) == 1
     return w
 end
 
@@ -424,6 +429,7 @@ end
 
     table = LK.trie_create(_BRT)                        # an answer table's struct is freed through `free_trie_struct`
     m = LK.trie_serial!(gd, table)
+    table.registry = gd.tries                           # as the maker of an answer table sets it (pl-tabling.jl, `get_answer_table`)
     LK.free_trie_struct(table, table.alloc_pool)
     @test LK.trie_entry(gd.tries, m) === nothing
 end

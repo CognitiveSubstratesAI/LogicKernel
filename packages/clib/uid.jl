@@ -172,10 +172,10 @@ function pl_user_info2_va(
                 ccall(
                     (:getpwuid_r, LIBC), Cint,
                     (Cuint, Ref{clib_passwd}, Ptr{UInt8}, Csize_t, Ref{Ptr{clib_passwd}}),
-                    Cint(uid) % Cuint, pwd, pointer(buf), length(buf), pwdp
+                    Cint(uid::Int) % Cuint, pwd, pointer(buf), length(buf), pwdp
                 )
             else
-                nul = push!(copy(name), 0x00)
+                nul = push!(copy(name::Vector{UInt8}), 0x00)
                 # getpwnam_r(name, &pwd, buf, sizeof(buf), &pwdp)
                 ccall(
                     (:getpwnam_r, LIBC), Cint,
@@ -245,10 +245,10 @@ function pl_group_info2_va(
                 ccall(
                     (:getgrgid_r, LIBC), Cint,
                     (Cuint, Ref{clib_group}, Ptr{UInt8}, Csize_t, Ref{Ptr{clib_group}}),
-                    Cint(gid) % Cuint, grp, pointer(buf), length(buf), pgrp
+                    Cint(gid::Int) % Cuint, grp, pointer(buf), length(buf), pgrp
                 )
             else
-                nul = push!(copy(name), 0x00)
+                nul = push!(copy(name::Vector{UInt8}), 0x00)
                 # getgrnam_r(name, &grp, buf, sizeof(buf), &pgrp)
                 ccall(
                     (:getgrnam_r, LIBC), Cint,

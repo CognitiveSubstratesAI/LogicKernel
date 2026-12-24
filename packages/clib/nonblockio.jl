@@ -101,7 +101,7 @@ function _nbio_dprintf(
     ld::Union{Nothing, PL_local_data}, level::Int, fm::String, args::SvaArg...
 )::Nothing
     (ld === nothing || NBIO_DEBUGGING[] < level) && return nothing
-    Sdprintf(Serror(ld), fm, args...)
+    Sdprintf(Serror(ld)::IOSTREAM, fm, args...)
     return nothing
 end
 
@@ -556,7 +556,8 @@ function nbio_accept(
         PL_handle_signals(ld) < 0 && return nothing
         fd = master.socket
         NBIO_DEBUGGING[] >= 3 && Sdprintf(
-            Serror(ld), "[%d] calling accept(%d)\n", PL_thread_self(ld), Int(fd)
+            Serror(ld)::IOSTREAM, "[%d] calling accept(%d)\n", PL_thread_self(ld),
+            Int(fd)
         )
         # accept(master->socket, addr, addrlen)
         slave = @ccall gc_safe = true accept(
@@ -564,7 +565,8 @@ function nbio_accept(
         )::Cint
         err = Int(Libc.errno())
         NBIO_DEBUGGING[] >= 3 && Sdprintf(
-            Serror(ld), "[%d] accept(%d) --> %d\n", PL_thread_self(ld), Int(fd),
+            Serror(ld)::IOSTREAM, "[%d] accept(%d) --> %d\n", PL_thread_self(ld),
+            Int(fd),
             Int(slave)
         )
         if slave == -1

@@ -630,7 +630,8 @@ function create_pipes(ld::PL_local_data{T}, info::p_options{T})::Bool where {T}
                 err = Libc.errno()
                 if err != Libc.EMFILE
                     Sdprintf(
-                        Serror(ld), "pipe(): unexpected error: %s\n", Libc.strerror(err)
+                        Serror(ld)::IOSTREAM, "pipe(): unexpected error: %s\n",
+                        Libc.strerror(err)
                     )
                 end
                 return PL_resource_error(ld, "open_files")

@@ -9,6 +9,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — src/pl-wam.jl, src/pl-thread.jl, src/pl-trace.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "..", "fatal_seam.jl"))
 const _ER = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 function _er_engine()
@@ -70,7 +71,7 @@ end
     gd, ld = _er_engine()
     other = _er_other(gd)
     LK.PL_open_foreign_frame(other)
-    # the printing engine is seen by its recursion counter: at this depth `printMessage` ends in an error
+    # the printing engine is seen by its recursion counter: at this depth `printMessage` ends the process (pl-error.c)
     other.in_print_message = 3 * LK.OK_RECURSIVE
     old = Ref(true)
     @test LK.debugmode(other, true, old, UInt32(0), ld)     # another thread's engine: the mode is set, nothing is printed
@@ -79,21 +80,23 @@ end
     # validUserStreams: without three good user streams nothing is printed and the answer is false
     fill!(other.IO_streams, nothing)
     @test !LK.debugmode(other, false, nothing, UInt32(0)) && !other.debugstatus_debugging
-    @test LK.debugmode(other, true, nothing, UInt32(0), ld)
-    s = LK.Sopenmem(Ref{Union{Nothing, Vector{UInt8}}}(nothing), Ref(0), "w")
-    for i in (LK.SNO_USER_INPUT, LK.SNO_USER_OUTPUT, LK.SNO_USER_ERROR)
-        other.IO_streams[i + 1] = s
-    end
-    @test_throws ErrorException LK.debugmode(other, false, nothing, UInt32(0))      # its own engine: printed
-    @test !other.debugstatus_debugging
 
     # the class of another thread: set_thread_class and update_debug_mode_from_class name the calling engine
-    other.in_print_message = 3 * LK.OK_RECURSIVE
     gd.thread.debug_classes[:er_class] = true
     @test LK.set_thread_class(ld, other.thread_info, :er_class)
     @test other.debugstatus_debugging && !ld.debugstatus_debugging
     gd.thread.debug_classes[:er_class] = false
     @test LK.update_debug_mode_from_class(other, old, ld) && old[]
+    @test !other.debugstatus_debugging
+
+    # its own engine, with three good streams: printed (last: the process would end here)
+    @test LK.debugmode(other, true, nothing, UInt32(0), ld)
+    s = LK.Sopenmem(Ref{Union{Nothing, Vector{UInt8}}}(nothing), Ref(0), "w")
+    for i in (LK.SNO_USER_INPUT, LK.SNO_USER_OUTPUT, LK.SNO_USER_ERROR)
+        other.IO_streams[i + 1] = s
+    end
+    @test fatal_text(() -> LK.debugmode(other, false, nothing, UInt32(0)), other) ==
+        "printMessage(): recursive call\n"
     @test !other.debugstatus_debugging
 end
 

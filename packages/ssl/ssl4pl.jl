@@ -386,7 +386,7 @@ end
 
 # PORT: ssl4pl.c hash_X509_digest_wrapper
 function hash_X509_digest_wrapper(
-    data::Ptr{Cvoid}, type::Ptr{Cvoid}, md::Vector{UInt8}, l::Ref{Cuint}
+    data::Ptr{Cvoid}, type::Ptr{Cvoid}, md::Vector{UInt8}, l::Base.RefValue{Cuint}
 )::Cint
     return ccall(
         (:X509_digest, libcrypto), Cint,
@@ -396,7 +396,7 @@ end
 
 # PORT: ssl4pl.c hash_X509_crl_digest_wrapper
 function hash_X509_crl_digest_wrapper(
-    data::Ptr{Cvoid}, type::Ptr{Cvoid}, md::Vector{UInt8}, l::Ref{Cuint}
+    data::Ptr{Cvoid}, type::Ptr{Cvoid}, md::Vector{UInt8}, l::Base.RefValue{Cuint}
 )::Cint
     return ccall(
         (:X509_CRL_digest, libcrypto), Cint,
@@ -492,7 +492,7 @@ function BIO_reset(b::Ptr{Cvoid})::Int
         )
     )
 end
-function BIO_get_mem_data(b::Ptr{Cvoid}, p::Ref{Ptr{UInt8}})::Int
+function BIO_get_mem_data(b::Ptr{Cvoid}, p::Base.RefValue{Ptr{UInt8}})::Int
     return Int(
         ccall(
             (:BIO_ctrl, libcrypto),
@@ -728,7 +728,9 @@ function unify_raw_public_key(
 end
 
 # ORIGINAL: `EVP_PKEY_get_raw_private_key`; the error queue is cleared where there is no private key.
-function get_raw_private_key!(key::Ptr{Cvoid}, out::Vector{UInt8}, len::Ref{Csize_t})::Bool
+function get_raw_private_key!(
+    key::Ptr{Cvoid}, out::Vector{UInt8}, len::Base.RefValue{Csize_t}
+)::Bool
     ok =
         ccall(
             (:EVP_PKEY_get_raw_private_key, libcrypto), Cint,
@@ -924,7 +926,7 @@ end
 # DIVERGES: the message comes formatted (no varargs `Svfprintf`) and goes to Julia's
 # `stderr`, as `ssl_deb`'s does.
 "Print `msg`, whatever the debug level (cryptolib.c)."
-ssl_err(msg::String)::Nothing = print(stderr, msg)
+ssl_err(msg::String)::Nothing = print(_std_io(Base.stderr, 2), msg)
 
 # PORT: cryptolib.c read_method_init
 # DIVERGES: returns the method where the C stores it in a static; NULL where libcrypto
@@ -1815,7 +1817,7 @@ end
 # DIVERGES: (5): the blob's hold on the configuration is dropped.
 "The `release` hook."
 function release_ssl(ld::PL_local_data{T}, aref::word)::Bool where {T}
-    conf = symbol_ssl(PL_blob_data(ld, aref)[1]::Vector{UInt8})
+    conf = symbol_ssl(PL_blob_data(ld, aref)[1]::Vector{UInt8})::PL_SSL{T}
     ssl_exit(conf) # conf is freed by an internal call from OpenSSL via ssl_config_free()
     ssl_unroot!(conf)
     return true
@@ -2185,7 +2187,7 @@ end
 # PORT: ssl4pl.c ssl_free
 # DIVERGES: (3), (5). Where the C frees a string or the structure, the field or the hold is dropped.
 "Free the resources of the state and configuration of `config`."
-function ssl_free(config::Union{Nothing, PL_SSL{T}})::Nothing where {T}
+function ssl_free(config::Union{Nothing, PL_SSL})::Nothing
     if config !== nothing
         config.magic == SSL_CONFIG_MAGIC ||
             error("assertion failed: config->magic == SSL_CONFIG_MAGIC")
@@ -2271,7 +2273,8 @@ function ssl_config_free(
             Base.invokelatest(ssl_free, unsafe_pointer_to_objref(pl_ssl)::PL_SSL)::Nothing
         end
     catch e
-        ssl_deb(0, "ssl_config_free: $(sprint(showerror, e))\n")
+        text = Base.invokelatest(sprint, showerror, e)::String
+        ssl_deb(0, "ssl_config_free: $text\n")
     end
     return nothing
 end
@@ -2390,7 +2393,8 @@ function ssl_cb_cert_verify(preverify_ok::Cint, ctx::Ptr{Cvoid})::Cint
         )
         return preverify_ok
     catch e
-        ssl_deb(0, "ssl_cb_cert_verify: $(sprint(showerror, e))\n")
+        text = Base.invokelatest(sprint, showerror, e)::String
+        ssl_deb(0, "ssl_cb_cert_verify: $text\n")
         return Cint(0)
     end
 end
@@ -2427,6 +2431,7 @@ function ssl_verify_report(
         end
 
         if config.cb_cert_verify.goal !== nothing
+            ld === nothing && return Cint(0)
             ld isa PL_local_data{T} || return Cint(0)
             preverify_ok = Cint(
                 pl_cert_verify_hook(
@@ -2467,7 +2472,8 @@ function ssl_cb_pem_passwd(
             ssl_pem_passwd_fill, GLOBAL_LD(), config, buf, Int(size)
         )::Cint
     catch e
-        ssl_deb(0, "ssl_cb_pem_passwd: $(sprint(showerror, e))\n")
+        text = Base.invokelatest(sprint, showerror, e)::String
+        ssl_deb(0, "ssl_cb_pem_passwd: $text\n")
         return Cint(0)
     end
 end
@@ -2480,7 +2486,7 @@ function ssl_pem_passwd_fill(
     len = 0
 
     if config.cb_pem_passwd.goal !== nothing
-        if ld isa PL_local_data{T}
+        if ld !== nothing && ld isa PL_local_data{T}
             passwd = pl_pem_passwd_hook(ld, config, size)
         end
     elseif config.password !== nothing
@@ -2511,7 +2517,8 @@ function ssl_cb_sni(s::Ptr{Cvoid}, ad::Ptr{Cint}, arg::Ptr{Cvoid})::Cint
         # A dynamic call: the callback does not know the term type of `config`, and a direct call would make inference go through the kernel without it.
         return Base.invokelatest(ssl_sni_select, GLOBAL_LD(), config, s)::Cint
     catch e
-        ssl_deb(0, "ssl_cb_sni: $(sprint(showerror, e))\n")
+        text = Base.invokelatest(sprint, showerror, e)::String
+        ssl_deb(0, "ssl_cb_sni: $text\n")
         return SSL_TLSEXT_ERR_NOACK
     end
 end
@@ -2526,7 +2533,7 @@ function ssl_sni_select(
         (:SSL_get_servername, libssl), Ptr{UInt8}, (Ptr{Cvoid}, Cint), s,
         TLSEXT_NAMETYPE_host_name
     )
-    if servername != C_NULL && ld isa PL_local_data{T}
+    if servername != C_NULL && ld !== nothing && ld isa PL_local_data{T}
         new_config = pl_sni_hook(
             ld, config, Vector{UInt8}(codeunits(unsafe_string(servername)))
         )
@@ -2610,7 +2617,7 @@ function ERR_print_errors_pl()::Nothing
         1024
     )
     n = findfirst(iszero, errmsg)
-    println(stderr, String(errmsg[1:(n === nothing ? 1024 : n - 1)]))
+    println(_std_io(Base.stderr, 2), String(errmsg[1:(n === nothing ? 1024 : n - 1)]))
     return nothing
 end
 

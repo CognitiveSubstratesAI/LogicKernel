@@ -285,6 +285,12 @@ end
     r, exited, o, _, _ = _p20_run(["-g", goal, "-t", "halt"])
     @test r == 0
     @test o == "2\n"
+    # PLAT20-wmain-init-truncates-wide-chars: the count alone does not see it (two units cut to two bytes are still two characters);
+    # the codes do. pl-init.c:1418-1450 writes each `wchar_t` of 0x7f and above with `utf8_put_char`, so the codes are U+20AC and
+    # U+00E9 = [8364,233]; the mutant passes the low byte of each unit, and 8364 (low byte 0xAC) does not come back.
+    r, exited, o, _, _ = _p20_run(["-g", "atom_codes('€é', L), write(L), nl", "-t", "halt"])
+    @test r == 0
+    @test o == "[8364,233]\n"
     # a vector of 16-bit units written out by hand for ASCII words (the code of each character), `swipl -f none -F none -t halt`
     gd = LK.PL_global_data{_P20}()
     gd.halt_exit = false

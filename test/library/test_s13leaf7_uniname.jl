@@ -52,3 +52,9 @@ end
     @test count > 100_000
     @test euro == 1 && han == 1
 end
+
+# UNI-u32 (`<< 7` for `<< 8`): the reader of the little-endian 32-bit numbers of `uniname_data.bin`, on four bytes that all differ
+# (the second byte is what the mutant shifts wrong: it gives 0x04030101).
+@testset "uniname: the little-endian 32-bit reader" begin
+    @test LK._uniname_u32(UInt8[0x01, 0x02, 0x03, 0x04], 1) == 0x04030201
+end

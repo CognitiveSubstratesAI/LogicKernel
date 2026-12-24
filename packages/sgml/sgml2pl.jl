@@ -1531,7 +1531,8 @@ function put_element_name(
 
     if d.dialect == DL_XMLNS
         @assert (p.environments::sgml_environment).element === e
-        _, loc, url, prefix = xmlns_resolve_element(p)
+        _, localname, url, prefix = xmlns_resolve_element(p)
+        loc = localname::ichars                 # set: the environment is there
 
         if url !== nothing
             if d.keep_prefix

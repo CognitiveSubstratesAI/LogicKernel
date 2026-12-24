@@ -131,3 +131,9 @@ MUTANTS = [
       "        return validUserStreams(ld) && printMessage(        # PL_FUNCTOR_CHARS, \"debug_mode\"",
       "        return printMessage(        # PL_FUNCTOR_CHARS, \"debug_mode\"", file=T, targets=["test/core_lang/test_s13engr_wb.jl"]),
 ]
+
+# Every file a mutant above names is run by the baseline (the target rule of tools/mutate_ci.py).
+TARGETS = TARGETS + [
+    "test/core_lang/test_s13divgc_thr_swipl.jl",
+    "test/core_lang/test_s13engr_wb.jl",
+]

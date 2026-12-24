@@ -718,9 +718,7 @@ end
 
 # PORT: odbc.c clone_nulldef
 "One more reference to `nd` (odbc.c)."
-function clone_nulldef(
-    nd::Union{Nothing, odbc_nulldef{T}}
-)::Union{Nothing, odbc_nulldef{T}} where {T}
+function clone_nulldef(nd::N)::N where {N <: Union{Nothing, odbc_nulldef}}
     nd === nothing || (nd.references += 1)
     return nd
 end
@@ -907,9 +905,7 @@ end
 
 # PORT: odbc.c clone_findall
 "Another reference to the program `in` (odbc.c)."
-function clone_findall(
-    in::Union{Nothing, odbc_findall{T}}
-)::Union{Nothing, odbc_findall{T}} where {T}
+function clone_findall(in::F)::F where {F <: Union{Nothing, odbc_findall}}
     in === nothing || (in.references += 1)
     return in
 end
@@ -1351,7 +1347,7 @@ function pl_odbc_connect(
     (user_o, password_o, alias_o, driver_string_o, mars_o, pool_mode_o,
         odbc_version_o, open_o, silent_o, encoding_o, auto_commit, null_o,
         access_mode, cursor_type, wide_column_threshold) = ntuple(
-        i -> (v=values[i]; v === nothing ? 0 : v::Int), 15
+        i -> (x=values[i]; x === nothing ? 0 : x::Int), 15
     )
 
     if user_o != 0

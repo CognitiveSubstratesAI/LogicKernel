@@ -1,6 +1,7 @@
 # UPSTREAM: swipl-devel src/os/pl-text.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/os/pl-text.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-atom.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/SWI-Prolog.h @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -800,10 +801,11 @@ function PL_mb_text(text::PL_chars_t, flags::UInt32)::Bool
     return _mb_text_recode(text, target) < 0
 end
 
-# ORIGINAL: the function barrier between the task's engine slot (of no one term type) and `PL_mb_text` with the engine.
+# ORIGINAL: the function barrier between the task's engine slot (of no one term type) and `PL_mb_text` with the engine. One compiled body for
+# every engine (`@nospecialize`), so that the call of the barrier itself is no runtime dispatch.
 "`PL_mb_text(ld, text, flags)` for the engine `ld` read from the calling task's slot."
 @noinline function _mb_text_engine(
-    ld::AbstractLocalData, text::PL_chars_t, flags::UInt32
+    @nospecialize(ld::AbstractLocalData), text::PL_chars_t, flags::UInt32
 )::Bool
     # A dynamic call: a direct one makes inference go through the kernel without the term type.
     return Base.invokelatest(PL_mb_text, ld, text, flags)::Bool
@@ -905,7 +907,7 @@ function unify_text(
         a === nothing && return false                               # text_error() raised
         return PL_unify_atom(ld, term, a)
     elseif type == PL_STRING
-        rc = PL_canonicalise_text(text)
+        rc = PL_canonicalise_text(text, ld)
         rc == 1 || return text_error(ld, rc)
         w = textToString(ld, text)                                  # canonicalises again: a UTF-16 text is checked here
         w === nothing && return false                               # text_error() raised

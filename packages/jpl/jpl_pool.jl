@@ -119,7 +119,7 @@ function Java_org_jpl7_fli_Prolog_attach_1pool_1engine(
         jpl.jEngineT_c
     )
     if rval != C_NULL
-        setPointerValue(jpl, env, rval, _jpl_handle(e))
+        setPointerValue(jpl, env, rval, Base.invokelatest(_jpl_handle, e)::Int)
         return rval
     end
 

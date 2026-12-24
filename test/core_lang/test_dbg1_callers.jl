@@ -265,9 +265,11 @@ end
     ld.gc.inferences = 66
     n2 = length(ld.messages)
     out = withenv(() -> _dbg1_report(gd, ld), "SWIPL_DEBUG_GC_STACK" => "1")
+    # print_backtrace_named is an Sdprintf of the fallback (pl-cstack.c:946-950): its line stands in the report after each of the two
+    nostack = "os/pl-cstack.c:949 C-stack dumps are not supported on this platform\n"
     @test occursin(
-        "Last stack shift at 55 inferences\nLast garbage collect at 66 inferences\n" *
-        without,
+        "Last stack shift at 55 inferences\n" * nostack *
+        "Last garbage collect at 66 inferences\n" * nostack * without,
         out
     )
     @test length(ld.messages) == n2 + 3

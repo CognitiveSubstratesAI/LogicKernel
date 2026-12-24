@@ -39,10 +39,11 @@ end
         ((false, "string", "codes"), (true, "codes", "symbol_char"))
         gd, _ = _st_dbs(traditional)
         LK.initPrologFlags!(gd)
-        @test _st_flag(gd, "double_quotes") == _st_sym(dq)
-        @test _st_flag(gd, "back_quotes") == _st_sym(bq)
+        # (`lk_eq`: the alternative term types have no `==`)
+        @test lk_eq(_st_flag(gd, "double_quotes"), _st_sym(dq))
+        @test lk_eq(_st_flag(gd, "back_quotes"), _st_sym(bq))
         f = LK.current_prolog_flag(gd, "traditional")
-        @test f !== nothing && (f.a == _st_sym("true")) === traditional
+        @test f !== nothing && lk_eq(f.a, _st_sym("true")) === traditional
     end
 end
 
@@ -78,9 +79,10 @@ end
 @testset "a quoted atom as an operator (is_name_token)" begin
     plus = mk_expr(_ST, _ST[_st_sym("+"), _st_sym("a"), _st_sym("b")])
     gd, ld = _st_dbs(false)
-    @test _st_read(ld, "a '+' b") != plus
+    @test _st_read(ld, "a '+' b") === nothing           # a syntax error, as swipl's
     gd, ld = _st_dbs(true)
-    @test _st_read(ld, "a '+' b") == plus
+    r = _st_read(ld, "a '+' b")
+    @test r !== nothing && lk_eq(r, plus)
 end
 
 @testset "PL_action(PL_ACTION_TRADITIONAL) is setTraditional()" begin

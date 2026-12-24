@@ -544,9 +544,9 @@ end
     @test LK.PL_put_atom_chars(ld, t, _cf_b("same"))
     @test LK.PL_unify(ld, t, _cf_atom(ld, "same"))
     @test LK.PL_is_atom(ld, t)
-    # DIVERGES (declared): a NUL byte inside the first len bytes is refused
-    # (PL_new_atom_nchars)
-    @test_throws LK.NotPortedError LK.PL_put_atom_nchars(ld, t, 3, UInt8[0x61, 0x00, 0x62])
+    # a NUL byte inside the first len bytes is a character of the atom (lookupAtom(s, len))
+    @test LK.PL_put_atom_nchars(ld, t, 3, UInt8[0x61, 0x00, 0x62])
+    @test LK.sym_text(LK.PL_get_atom(ld, t)) == "a\0b"
 end
 
 @testset "PL_put_string_(n)chars (pl-fli.c:3121-3150)" begin
@@ -612,8 +612,9 @@ end
     @test _cf_list(ld, t) == [:a]
     @test LK.PL_put_list_nchars(ld, t, 2, UInt8[0x61, 0xE9])
     @test _cf_list(ld, t) == [:a, Symbol("é")]
-    # DIVERGES (declared): the atom of the code 0 is refused (codeToAtom)
-    @test_throws LK.NotPortedError LK.PL_put_list_nchars(ld, t, 2, UInt8[0x61, 0x00])
+    # the code 0 has its atom too (codeToAtom; swipl: char_code(C, 0) succeeds)
+    @test LK.PL_put_list_nchars(ld, t, 2, UInt8[0x61, 0x00])
+    @test _cf_list(ld, t) == [:a, LK._sym_of_text("\0")]
     # the list is a list: it is a pair and unifies with a list built by PL_cons_list_v
     @test LK.PL_put_list_codes(ld, t, _cf_b("ab"))
     @test LK.PL_is_pair(ld, t)
@@ -871,8 +872,13 @@ end
     # upstream tests only `fd->name == ATOM_dict`: dict/3 (key-value pairs plus the tag)
     # is a PL_DICT
     tag, one, key = _cf_atom(ld, "tag"), _cf_int(ld, 1), _cf_atom(ld, "k")
-    @test LK.PL_cons_functor(ld, t, _cf_fd(ld, "dict", 3), tag, one, key)
+    @test LK.PL_cons_functor(
+        ld, t, LK.lookupFunctorDef(ld.functors, LK.ATOM_dict, 3), tag, one, key
+    )
     @test LK.PL_term_type(ld, t) == LK.PL_DICT
+    # ATOM_dict is the reserved symbol C'dict', not the text atom dict (swipl: compound_name_arity(_{a:1}, N, _), N \== dict)
+    @test LK.PL_cons_functor(ld, t, _cf_fd(ld, "dict", 3), tag, one, key)
+    @test LK.PL_term_type(ld, t) == LK.PL_TERM
     # a compound named by another atom with the same arity is not
     @test LK.PL_cons_functor(ld, t, _cf_fd(ld, "pn5_d", 3), tag, one, key)
     @test LK.PL_term_type(ld, t) == LK.PL_TERM
@@ -1060,10 +1066,13 @@ end
     a = LK._PL_get_atomic(ld, _cf_atom(ld, "ga6"))
     @test a == LK._atom_word!(ld, _cfa("ga6"))              # `return valHandle(t)`: the word, not the value
     @test LK._PL_get_atomic(ld, _cf_int(ld, 5)) == LK.consInt(Int64(5))
-    @test LK._value_term(ld, LK._PL_get_atomic(ld, _cf_float(ld, 1.5))) == lk_gnd(_CF, 1.5)
+    # (`lk_eq`: the alternative term types have no `==`)
+    @test lk_eq(
+        LK._value_term(ld, LK._PL_get_atomic(ld, _cf_float(ld, 1.5))), lk_gnd(_CF, 1.5)
+    )
     s = LK.PL_new_term_refs(ld, 1)
     @test LK.PL_put_string_chars(ld, s, _cf_b("ga6 s"))
-    @test LK._value_term(ld, LK._PL_get_atomic(ld, s)) == lk_gnd(_CF, "ga6 s")
+    @test lk_eq(LK._value_term(ld, LK._PL_get_atomic(ld, s)), lk_gnd(_CF, "ga6 s"))
     # the atomic term unifies with the reference it was read from (`PL_unify_atomic` takes the term)
     @test LK.PL_unify_atomic(ld, s, lk_gnd(_CF, "ga6 s"))
     # DIVERGES (declared): 0 for an unbound variable; a compound gives its word, as upstream

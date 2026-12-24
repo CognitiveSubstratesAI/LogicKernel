@@ -539,7 +539,7 @@ function _sweep_guard(f::F, env::emacs_env_t)::emacs_value where {F}
     try
         return f()::emacs_value
     catch err
-        ethrow(env, sprint(showerror, err))
+        ethrow(env, Base.invokelatest(sprint, showerror, err)::String)
         return C_NULL
     end
 end

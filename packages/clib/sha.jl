@@ -721,8 +721,8 @@ hmac_output_size(::clib_sha1_ctx)::Int = 20
 hmac_output_size(::sha256_ctx)::Int = 32
 
 # ORIGINAL (S13DIVCLIB4): pwd2key.c's `memcpy(to, from, sizeof(hmac_ctx))`.
-"Make `to` a copy of the HMAC state `from`."
-function _hmac_copy!(to::hmac_ctx{C}, from::hmac_ctx{C})::Nothing where {C}
+"Make `to` a copy of the HMAC state `from`, which is of the same hash."
+function _hmac_copy!(to::hmac_ctx, from::hmac_ctx)::Nothing
     copyto!(to.key, from.key)
     to.klen = from.klen
     to.ctx.count = from.ctx.count

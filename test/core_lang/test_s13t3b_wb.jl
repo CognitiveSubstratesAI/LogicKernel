@@ -150,7 +150,9 @@ end
             false
         )
         w, new = _t3b_look(atoms, s, reader)
-        @test new && LK.atomValue(atoms, w).name == _t3b_bytes("lk_t3b_new")
+        @test new
+        a = LK.atomValue(atoms, w)
+        @test a.name[1:(a.length)] == _t3b_bytes("lk_t3b_new")        # without the padding of lookupBlob
         # without local data no table is named, so the old one is dropped at once; the atom stays for the reader count
         @test seen[] == (0, named)
         @test !_t3b_free(gbg)

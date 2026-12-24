@@ -5,7 +5,7 @@
 using Test
 using LogicKernel
 const LK = LogicKernel
-# TERM TYPES PER CHUNK: ALL
+# TERM TYPES PER CHUNK: ALL — src/pl-copyterm.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _DPWT = lk_term_type(Union{Int64, Float64, String, BigInt})
 

@@ -12,13 +12,14 @@ include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _TT = lk_term_type(Union{Int64, Float64, String, BigInt})
 
 _tb_ap(ld, w) = LK.fetchAtomArray(ld.atoms, LK.indexAtom(w))
-"The references of the atom of the word `w`, without the mark."
-_tb_refs(ld, w) = (@atomic _tb_ap(ld, w).references) & ~LK.ATOM_MARKED_REFERENCE
+"The references of the atom of the word `w`, without the flags of the word."
+_tb_refs(ld, w) = LK.ATOM_REF_COUNT(@atomic _tb_ap(ld, w).references)
 
 "The word of a new atom named `name`, registered once."
 function _tb_atom(ld::LK.PL_local_data{T}, name::String) where {T}
     a = LK.PL_new_atom(ld, Vector{UInt8}(codeunits(name)))
     w = LK._atom_word!(ld, a)
+    LK.PL_register_atom(ld.atoms, w)                    # the word of an engine's cache holds no reference
     @test LK.indexAtom(w) >= ld.atoms.builtin
     return w
 end

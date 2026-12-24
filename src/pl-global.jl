@@ -1809,6 +1809,11 @@ const GLOBAL_INITIAL = 8192
 "The entries of a new trail (pl-setup.c `allocStacks`'s `itrail`): the modelled `trail_size` starts here (G1)."
 const TRAIL_INITIAL = 4096
 
+# ORIGINAL: the sum of the three sizes above. `allocStacks` makes them whatever the limit is (pl-setup.c:1597-1639), and only a growth looks
+# at the limit (pl-gc.c `grow_stacks`), so a thread with a smaller `stack_limit` runs in them.
+"The words the three stacks of a new thread hold, which no `stack_limit` takes away (pl-setup.c `allocStacks`)."
+const STACKS_INITIAL = LOCAL_INITIAL + GLOBAL_INITIAL + TRAIL_INITIAL
+
 # The `stack_limit` flag's default, 1 GiB (swipl 10.1.16: `1073741824`), here in positions.
 "The default `stacks_limit`, in positions: `stack_limit`'s default of 1 GiB, in words."
 const STACK_LIMIT_DEFAULT = (1 << 30) ÷ 8

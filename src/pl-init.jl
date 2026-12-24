@@ -133,7 +133,7 @@ function PL_cleanup(gd::PL_global_data{T}, ld::PL_local_data{T}, status::Int)::I
 
         db = gd.resources_DB
         if ends && db !== nothing                           # if ( GD->resources.DB )
-            db isa zipper && zip_close_archive(db)
+            db isa zipper && zip_close_archive(db::zipper{PL_local_data{T}})
             gd.resources_DB = nothing
         end
     finally

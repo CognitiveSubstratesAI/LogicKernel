@@ -1,6 +1,7 @@
 # UPSTREAM: swipl-devel src/pl-modul.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-incl.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-util.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/os/pl-table.h @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -502,9 +503,10 @@ function pl_set_module1_va(
     try
         m = if mname != 0                                # _lookupModule(mname) : MODULE_parse
             _lookupModule!(
-            gd.modules, gd.code_data, _atom_value(ld, mname), gd.options.traditional,
-            gd.atoms, gd.atom_symbols
-        )
+                gd.modules, gd.code_data, _atom_value(ld, mname),
+                gd.options.traditional,
+                gd.atoms, gd.atom_symbols
+            )
         else
             gd.modules[MODULE_parse(ld)]
         end

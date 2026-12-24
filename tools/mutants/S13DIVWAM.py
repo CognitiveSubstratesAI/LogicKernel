@@ -50,9 +50,7 @@ MUTANTS = [
          new="        return false\n"),
     dict(id="S13DIVWAM-13 the unprintable exception is written unquoted (KILL: error('S13 a',b))",
          file=W, targets=[WB],
-         old="""                            _query_gd(ld), ld, Suser_error(ld)::IOSTREAM, ld.exception_term, 1200,
-                            PL_WRT_QUOTED | PL_WRT_NEWLINE
-""", new="""                            _query_gd(ld), ld, Suser_error(ld)::IOSTREAM, ld.exception_term, 1200,
+         old='                            _query_gd(ld), ld, Suser_error(ld)::IOSTREAM, ld.exception_term,\n                            1200,\n                            PL_WRT_QUOTED | PL_WRT_NEWLINE\n', new="""                            _query_gd(ld), ld, Suser_error(ld)::IOSTREAM, ld.exception_term, 1200,
                             PL_WRT_NEWLINE
 """),
     dict(id="S13DIVWAM-14 the tracer starts without a line when the message raised (KILL: Failed to print exception message)",
@@ -76,4 +74,10 @@ MUTANTS = [
     dict(id="S13DIVWAM-12 the combined stack comes back as the trail (KILL: the name after the code)",
          file="src/pl-incl.jl", targets=[WB],
          old="    code == 0x04 && return :stack\n", new="    code == 0x04 && return :trail\n"),
+]
+
+# Every file a mutant above names is run by the baseline (the target rule of tools/mutate_ci.py).
+TARGETS = TARGETS + [
+    "test/core_lang/test_cleanup_swipl.jl",
+    "test/core_lang/test_attvar_wakeup.jl",
 ]

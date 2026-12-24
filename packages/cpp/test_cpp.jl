@@ -2,7 +2,7 @@
 # UPSTREAM: swipl-devel packages/cpp/SWI-cpp2.h @ 362e083c11f7
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2022-2024, SWI-Prolog Solutions b.v.
-# COPYRIGHT: Copyright (c)  2000-2024, University of Amsterdam, VU University Amsterdam, SWI-Prolog Solutions b.v.
+# Also (SWI-cpp2.h): Copyright (c)  2000-2024, University of Amsterdam, VU University Amsterdam, SWI-Prolog Solutions b.v.
 # The foreign predicates of packages-cpp's test_cpp.cpp in Julia, over SWI-cpp2.jl, so that packages/cpp/test_cpp.pl runs.
 # Upstream builds test_cpp as a test-only plugin; here it is a static extension (src/pl-load.jl), as test_ffi is.
 # A body has the name the C++ macro gives it, `pl_<name>__<arity>`; it takes the argument vector and gives a `Bool` or a

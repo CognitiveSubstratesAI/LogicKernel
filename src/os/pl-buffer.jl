@@ -20,7 +20,7 @@
 #   5. a string's text is in the global stack: without `BUF_ALLOW_STACK` it is moved out of it before a collection can move it.
 # The callers of `PL_get_text`, `PL_mb_text` and `PL_get_nchars` here keep the `Vector{UInt8}` of the text, some after the frame or the
 # mark has ended, as Julia's collector keeps it alive.
-# DIVERGES: so 1, 2 and 5 cannot end a text's life: an entry taken by the text functions of src/os/pl-text.jl holds no bytes (they are
+# A forced difference: so 1, 2 and 5 cannot end a text's life: an entry taken by the text functions of src/os/pl-text.jl holds no bytes (they are
 # the `PL_chars_t`'s vector) and a popped entry leaves the text readable. The rest is observable and is upstream's: which conversions
 # take an entry, the frame it belongs to, when it goes, the depth and its tripwire, and 4.
 # MEMORY/THREAD: no raw memory; a `fli_buffers` belongs to one thread, as `LD->fli` does.

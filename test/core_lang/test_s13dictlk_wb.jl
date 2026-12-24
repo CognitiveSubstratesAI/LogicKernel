@@ -56,9 +56,11 @@ end
     _dk_holding(() -> LK.aliasStream(ld, gd, s, a), gd, LK.L_FILE)
     t = LK.PL_new_term_ref(ld)
     @test _dk_takes(() -> (@test LK.PL_unify_stream_or_alias(ld, t, s)), gd, LK.L_FILE) == 1
-    @test LK.PL_get_atom(ld, t) == a
+    @test lk_eq(LK.PL_get_atom(ld, t), a)                   # the other term types have no `==`
     @test _dk_takes(() -> (@test LK.stream_alias_prop(ld, s, t)), gd, LK.L_FILE) == 1
-    @test _dk_takes(() -> (@test LK._stream_or_alias_term(ld, s) == a), gd, LK.L_FILE) == 1
+    @test _dk_takes(
+        () -> (@test lk_eq(LK._stream_or_alias_term(ld, s), a)), gd, LK.L_FILE
+    ) == 1
     @test !LK.holdsLock(gd, LK.L_FILE)
 end
 
@@ -67,8 +69,8 @@ end
     s = _dk_stream()
     a = LK.mk_sym(_DKT, :dk_file)
     @test _dk_takes(() -> LK.setFileNameStream(ld, gd, s, a), gd, LK.L_FILE) == 1
-    @test _dk_takes(() -> (@test LK.fileNameStream(gd, s) == a), gd, LK.L_FILE) == 1
-    held() = @test LK.fileNameStream(gd, s) == a
+    @test _dk_takes(() -> (@test lk_eq(LK.fileNameStream(gd, s), a)), gd, LK.L_FILE) == 1
+    held() = @test lk_eq(LK.fileNameStream(gd, s), a)
     @test _dk_takes(() -> _dk_holding(held, gd, LK.L_FILE), gd, LK.L_FILE) == 1
     @test !LK.holdsLock(gd, LK.L_FILE)
 end
