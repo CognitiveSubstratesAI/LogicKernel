@@ -245,6 +245,8 @@ how many of the upstream file's functions are ported.
 | swipl-devel `src/pl-inline.h` | code | `18168e629eab` | `src/pl-inline.jl` | 20 | 17 |
 | swipl-devel `src/pl-list.c` | code | `18168e629eab` | `src/pl-list.jl` | 18 | 10 |
 | swipl-devel `src/pl-load.c` | code | `18168e629eab` | `src/pl-load.jl` | 5 | 4 |
+| swipl-devel `src/pl-main.c` | code | `18168e629eab` | `src/pl-main-win.jl` | 3 | 3 |
+| swipl-devel `src/pl-main.c` | code | `18168e629eab` | `src/pl-main.jl` | 3 | 3 |
 | swipl-devel `src/pl-modul.c` | code | `18168e629eab` | `src/pl-modul.jl` | 68 | 48 |
 | swipl-devel `src/pl-mutex.c` | code | `18168e629eab` | `src/pl-mutex.jl` | 42 | 27 |
 | swipl-devel `src/pl-mutex.h` | code | `18168e629eab` | `src/pl-incl.jl` | 1 | 0 |
@@ -272,6 +274,8 @@ how many of the upstream file's functions are ported.
 | swipl-devel `src/pl-ressymbol.c` | code | `18168e629eab` | `src/pl-ressymbol.jl` | 11 | 9 |
 | swipl-devel `src/pl-rsort.c` | code | `18168e629eab` | `src/pl-rsort.jl` | 4 | 4 |
 | swipl-devel `src/pl-rsort.h` | code | `18168e629eab` | `src/pl-rsort.jl` | 0 | 0 |
+| swipl-devel `src/pl-segstack.c` | code | `18168e629eab` | `src/pl-segstack.jl` | 10 | 10 |
+| swipl-devel `src/pl-segstack.h` | code | `18168e629eab` | `src/pl-segstack.jl` | 14 | 6 |
 | swipl-devel `src/pl-setup.c` | code | `18168e629eab` | `src/pl-setup.jl` | 41 | 24 |
 | swipl-devel `src/pl-srcfile.c` | code | `18168e629eab` | `src/pl-srcfile.jl` | 64 | 50 |
 | swipl-devel `src/pl-string.c` | code | `18168e629eab` | `src/pl-string.jl` | 16 | 10 |
@@ -470,6 +474,7 @@ checkout is pulled.
 | swipl-devel `src/pl-inline.h` | `18168e629eab` | 20 | 50 | 15 | src/pl-arith.jl, src/pl-gmp.jl, src/pl-inline.jl |
 | swipl-devel `src/pl-list.c` | `18168e629eab` | 13 | 13 | 9 | src/pl-list.jl |
 | swipl-devel `src/pl-load.c` | `18168e629eab` | 4 | 15 | 3 | src/pl-load.jl |
+| swipl-devel `src/pl-main.c` | `18168e629eab` | 6 | 7 | 6 | src/pl-main-win.jl, src/pl-main.jl |
 | swipl-devel `src/pl-modul.c` | `18168e629eab` | 65 | 69 | 48 | src/pl-modul.jl |
 | swipl-devel `src/pl-mutex.c` | `18168e629eab` | 31 | 31 | 25 | src/pl-mutex.jl |
 | swipl-devel `src/pl-mutex.h` | `18168e629eab` | 0 | 0 | 0 | src/pl-incl.jl, src/pl-thread.jl |
@@ -489,6 +494,8 @@ checkout is pulled.
 | swipl-devel `src/pl-ressymbol.c` | `18168e629eab` | 7 | 7 | 6 | src/pl-ressymbol.jl |
 | swipl-devel `src/pl-rsort.c` | `18168e629eab` | 3 | 3 | 3 | src/pl-rsort.jl |
 | swipl-devel `src/pl-rsort.h` | `18168e629eab` | 0 | 1 | 0 | src/pl-rsort.jl |
+| swipl-devel `src/pl-segstack.c` | `18168e629eab` | 10 | 10 | 10 | src/pl-segstack.jl |
+| swipl-devel `src/pl-segstack.h` | `18168e629eab` | 7 | 7 | 2 | src/pl-segstack.jl |
 | swipl-devel `src/pl-setup.c` | `18168e629eab` | 32 | 59 | 22 | src/pl-setup.jl |
 | swipl-devel `src/pl-srcfile.c` | `18168e629eab` | 62 | 74 | 49 | src/pl-srcfile.jl |
 | swipl-devel `src/pl-string.c` | `18168e629eab` | 15 | 18 | 9 | src/pl-string.jl |
@@ -542,7 +549,7 @@ checkout is pulled.
 | swipl-devel `tests/db/test_db.pl` | `18168e629eab` | 2 | 10 | 0 | test/db/test_db.jl |
 | swipl-devel `tests/db/test_jit.pl` | `18168e629eab` | 16 | 21 | 0 | test/db/test_jit.jl |
 | swipl-devel `tests/rational/test_ieee754.pl` | `18168e629eab` | 0 | 15 | 0 | test/rational/test_ieee754.jl |
-| **total** | | **4420** | **5882** | **2831** | |
+| **total** | | **4443** | **5906** | **2849** | |
 <!-- END GENERATED coverage -->
 
 ### Not ported: unreachable upstream

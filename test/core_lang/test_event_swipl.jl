@@ -83,7 +83,10 @@ function _ev_swipl_lines(path::String, names::Vector{String})::Vector{String}
         f = joinpath(d, "drv.pl")
         write(
             f,
-            _EV_DRIVER * ":- initialization((fz_run('$path', [" * join(names, ",") *
+            # no gc thread: garbage_collect_clauses/0 (rows ev1g..) collects nothing while that thread is collecting
+            # (pl-proc.c pl_garbage_collect_clauses, `cgc_active`), and then the row's erase event is not there yet
+            ":- set_prolog_gc_thread(false).\n" * _EV_DRIVER *
+            ":- initialization((fz_run('$path', [" * join(names, ",") *
             "]), halt)).\n"
         )
         read(

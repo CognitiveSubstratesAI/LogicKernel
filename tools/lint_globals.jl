@@ -19,6 +19,13 @@
 #   * compiler-generated `#…` bindings whose value is a Function or a Type (closures, and the
 #     temporaries a docstring macro leaves behind). A `#…` binding holding anything else is flagged.
 #
+# ONE RULE FOR GENERATED TABLES (`LINT_TABLE_DIRS`). The stemmers' tables are upstream's
+# `static const` C arrays: a Julia `const Vector`, which nothing in the language freezes. A binding
+# that holds a `Vector` passes when its name is declared as a table (`const name = UInt8[` or
+# `SN_among[`) in a file of one of these directories AND no source file under `LINT_WRITER_DIRS`
+# writes that name: indexed assignment, broadcast assignment, or a `!` call with it as first
+# argument. The limit: a write through another name (an alias) is not seen.
+#
 # THE ALLOWLIST is `LINT_ALLOWLIST` below: `"Module.name" => "reason"` pairs. An empty reason is an
 # error, and an entry that matches no binding is a violation — a stale entry would otherwise
 # pre-approve whatever later takes that name.
@@ -49,8 +56,60 @@ const LINT_ALLOWLIST = (
         "`(delay_info*)0x1` (pl-tabling.c DL_UNDEFINED), a pointer value that is only COMPARED, never dereferenced or " *
         "written; no function writes a field of it (checked: no assignment to DL_UNDEFINED_INFO or its fields), so it " *
         "carries no state between callers. Proposed by the dispatcher 2026-11-12 (gate 2 of batch 3), pending the " *
-        "audit's ruling (A-0437)."
+        "audit's ruling (A-0437).",
+    "LogicKernel.SN_NULL" =>
+        "utilities.c's NULL buffer of the stemmers (packages/nlp/snowball_runtime.jl): compared by identity " *
+        "and never written (`slice_to`/`assign_to` take a new buffer instead of resizing it), so it " *
+        "carries no state between callers."
 )
+
+"""Directories, relative to the repository, whose never-written `const` tables are allowed."""
+const LINT_TABLE_DIRS = ("packages/nlp/stemmer",)
+
+"""Directories, relative to the repository, searched for a write of such a table."""
+const LINT_WRITER_DIRS = ("src", "packages", "ext")
+
+const _LINT_DECLARED = r"^const[ \t]+([A-Za-z_]\w*)[ \t]*=[ \t]*(?:UInt8|SN_among)\["m
+
+# `name[…] =` (one level of nested brackets), `name .=`, `bang!(name, …)`; `+=` and the like too.
+const _LINT_WRITES = (
+    r"([A-Za-z_]\w*)\[(?:[^\[\]\n]|\[[^\[\]\n]*\])*\][ \t]*(?:[-+*/|&^÷%⊻]|<<|>>)?=(?!=)",
+    r"([A-Za-z_]\w*)[ \t]*\.(?:[-+*/|&^÷%⊻])?=(?!=)",
+    r"[A-Za-z_]\w*!\(\s*([A-Za-z_]\w*)(?=\s*[,)])"
+)
+
+function _lint_julia_files(root::AbstractString, dirs)::Vector{String}
+    files = String[]
+    for d in dirs
+        isdir(joinpath(root, d)) || continue
+        for (at, _, names_) in walkdir(joinpath(root, d)), f in names_
+            endswith(f, ".jl") && push!(files, joinpath(at, f))
+        end
+    end
+    return files
+end
+
+"""
+    lint_never_written(root; table_dirs, writer_dirs) -> Set{String}
+
+The names of the tables declared under `table_dirs` that no file under `writer_dirs` writes.
+"""
+function lint_never_written(root::AbstractString; table_dirs=LINT_TABLE_DIRS,
+    writer_dirs=LINT_WRITER_DIRS)::Set{String}
+    tables = Set{String}()
+    for f in _lint_julia_files(root, table_dirs),
+        m in eachmatch(_LINT_DECLARED, read(f, String))
+
+        push!(tables, String(m[1]))
+    end
+    for f in _lint_julia_files(root, writer_dirs)
+        text = read(f, String)
+        for re in _LINT_WRITES, m in eachmatch(re, text)
+            delete!(tables, String(m[1]))
+        end
+    end
+    return tables
+end
 
 """
     _lint_frozen(v, depth = 0) -> Bool
@@ -83,13 +142,15 @@ _lint_generated(n::Symbol, v)::Bool =
     )
 
 """
-    lint_globals(m::Module; allow = LINT_ALLOWLIST) -> (; violations::Vector{String}, inspected::Int)
+    lint_globals(m::Module; allow = LINT_ALLOWLIST, tables = lint_never_written(repository))
+        -> (; violations::Vector{String}, inspected::Int)
 
 Every module-level binding of `m` and its submodules that is not `const` or whose value is not
-frozen, minus the allowlist. `inspected` counts the bindings examined, so a caller can assert the
+frozen, minus the allowlist and the never-written `tables`. `inspected` counts the bindings examined, so a caller can assert the
 scan saw something — an empty violation list from a scan of nothing proves nothing.
 """
-function lint_globals(m::Module; allow=LINT_ALLOWLIST)
+function lint_globals(m::Module; allow=LINT_ALLOWLIST,
+    tables::Set{String}=lint_never_written(dirname(@__DIR__)))
     allowed = Dict{String, String}()
     for (k, why) in allow
         isempty(strip(why)) && error("lint_globals: allowlist entry `$k` has no reason")
@@ -97,7 +158,7 @@ function lint_globals(m::Module; allow=LINT_ALLOWLIST)
     end
     used = Set{String}()
     violations = String[]
-    inspected = _lint_scan!(violations, used, m, allowed, Set{Module}())
+    inspected = _lint_scan!(violations, used, m, allowed, tables, Set{Module}())
     for k in sort!(collect(keys(allowed)))
         k in used || push!(violations, "$k: STALE allowlist entry — no such binding")
     end
@@ -105,7 +166,7 @@ function lint_globals(m::Module; allow=LINT_ALLOWLIST)
 end
 
 function _lint_scan!(out::Vector{String}, used::Set{String}, m::Module,
-    allowed::Dict{String, String}, seen::Set{Module})::Int
+    allowed::Dict{String, String}, tables::Set{String}, seen::Set{Module})::Int
     m in seen && return 0
     push!(seen, m)
     inspected = 0
@@ -124,10 +185,11 @@ function _lint_scan!(out::Vector{String}, used::Set{String}, m::Module,
         v = getfield(m, n)
         if v isa Module
             v !== m && parentmodule(v) === m &&
-                (inspected += _lint_scan!(out, used, v, allowed, seen))
+                (inspected += _lint_scan!(out, used, v, allowed, tables, seen))
             continue
         end
         _lint_generated(n, v) && continue
+        isconst(m, n) && v isa Vector && String(n) in tables && continue
         bad = if !isconst(m, n)
             "non-const global (a $(typeof(v)))"
         elseif !_lint_frozen(v)

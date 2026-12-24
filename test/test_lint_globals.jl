@@ -48,6 +48,15 @@ const DOCUMENTED = 3
 const DOC_MUT = Int[]
 end
 
+module TableFixture
+const t_s_0 = UInt8['a']                  # declared in the table directory, never written
+const t_s_1 = UInt8['b']                  # declared there, written by index
+const t_s_2 = UInt8['c']                  # declared there, written by a `!` call
+const t_s_3 = UInt8['d']                  # declared there, written by broadcast
+const t_other = UInt8['e']                # never written, but declared elsewhere
+const t_dict = Dict{Int, Int}()           # named like a table, not a Vector
+end
+
 const EXPECTED = Set([
     "LintFixture.D",
     "LintFixture.S",
@@ -85,6 +94,55 @@ _lint_names(vs) = Set(first(split(v, ": ")) for v in vs)
     @testset "fixture: without the allowlist the allowed binding IS reported" begin
         r = lint_globals(LintFixture; allow=())
         @test "LintFixture.ALLOWED" in _lint_names(r.violations)
+    end
+
+    @testset "tables: never written is allowed, a written table is refused" begin
+        mktempdir() do root
+            mkpath(joinpath(root, "tables"))
+            mkpath(joinpath(root, "code"))
+            write(joinpath(root, "tables", "t.jl"),
+                join(
+                    (
+                        "const $n = UInt8['a']\n" for n in
+                        ("t_s_0", "t_s_1", "t_s_2", "t_s_3", "t_dict")
+                    ), ""))
+            write(
+                joinpath(root, "code", "w.jl"),
+                """
+f() = (t_s_1[1] = 0x00; push!(t_s_2, 0x00); t_s_3 .= 0x00)
+g(z) = t_s_0[1] == z || copyto!(z, t_s_0)
+"""
+            )
+            tables = lint_never_written(root; table_dirs=("tables",),
+                writer_dirs=("tables", "code"))
+            @test tables == Set(["t_s_0", "t_dict"])
+            r = lint_globals(TableFixture; allow=(), tables)
+            @test _lint_names(r.violations) == Set(
+                "TableFixture." * n for
+                n in ("t_s_1", "t_s_2", "t_s_3", "t_other", "t_dict")
+            )
+        end
+    end
+
+    @testset "tables: the stemmers' tables are found and unchanged by stemming" begin
+        tables = lint_never_written(dirname(@__DIR__))
+        @test length(tables) > 2000
+        held = [n for n in sort!(collect(tables)) if isdefined(LogicKernel, Symbol(n))]
+        @test held == sort!(collect(tables))
+        bytes(t::Vector{UInt8}) = copy(t)
+        bytes(t::Vector) = [(a.s_size, copy(a.s), a.substring_i, a.result) for a in t]
+        snapshot() = [bytes(getfield(LogicKernel, Symbol(n))) for n in held]
+        before = snapshot()
+        for id in eachindex(LogicKernel.algorithm_names)
+            z = LogicKernel.sn_module_create(id)
+            for w in ("connections", "nationalization", "happiness", "flies")
+                b = Vector{UInt8}(w)
+                LogicKernel.SN_set_current(z, length(b), b)
+                LogicKernel.sn_module_stem(id, z)
+            end
+        end
+        @test snapshot() == before
+        @test isempty(LogicKernel.SN_NULL)
     end
 
     @testset "allowlist: a stale entry is a violation, an empty reason an error" begin

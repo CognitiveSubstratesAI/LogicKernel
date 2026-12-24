@@ -162,7 +162,75 @@ const SPLIT_PORTS = Dict{String, Tuple{Vararg{String}}}(
         "src/pl-gcsweep.jl",
         "src/pl-gctrail.jl", "src/pl-gcwalk.jl"
     ),
-    "swipl-devel src/defatom.c" => ("src/defatom-main.jl",)
+    "swipl-devel src/defatom.c" => ("src/defatom-main.jl",),
+    "swipl-devel src/pl-main.c" => ("src/pl-main-win.jl",),
+    "swipl-devel packages/bdb/bdb4pl.h" => ("packages/bdb/bdb4pl_types.jl",),
+    "swipl-devel packages/clib/time.c" => ("packages/clib/time_types.jl",),
+    "swipl-devel packages/jpl/src/main/c/jpl.c" => ("packages/jpl/jpl_types.jl",),
+    "swipl-devel packages/ltx2htm/tex.c" => ("packages/ltx2htm/tex_types.jl",),
+    "swipl-devel packages/nlp/libstemmer_c/libstemmer/libstemmer_utf8.c" => (
+        "packages/nlp/libstemmer.jl",
+    ),
+    "swipl-devel packages/nlp/libstemmer_c/libstemmer/modules_utf8.h" => (
+        "packages/nlp/stemmer/modules_utf8.jl",
+    ),
+    "swipl-devel packages/nlp/libstemmer_c/runtime/api.c" => (
+        "packages/nlp/snowball_runtime.jl",
+    ),
+    "swipl-devel packages/nlp/libstemmer_c/src_c/stem_UTF_8_danish.c" => (
+        "packages/nlp/stemmer/stem_UTF_8_danish.jl",
+    ),
+    "swipl-devel packages/nlp/libstemmer_c/src_c/stem_UTF_8_dutch.c" => (
+        "packages/nlp/stemmer/stem_UTF_8_dutch.jl",
+    ),
+    "swipl-devel packages/nlp/libstemmer_c/src_c/stem_UTF_8_english.c" => (
+        "packages/nlp/stemmer/stem_UTF_8_english.jl",
+    ),
+    "swipl-devel packages/nlp/libstemmer_c/src_c/stem_UTF_8_finnish.c" => (
+        "packages/nlp/stemmer/stem_UTF_8_finnish.jl",
+    ),
+    "swipl-devel packages/nlp/libstemmer_c/src_c/stem_UTF_8_french.c" => (
+        "packages/nlp/stemmer/stem_UTF_8_french.jl",
+    ),
+    "swipl-devel packages/nlp/libstemmer_c/src_c/stem_UTF_8_german.c" => (
+        "packages/nlp/stemmer/stem_UTF_8_german.jl",
+    ),
+    "swipl-devel packages/nlp/libstemmer_c/src_c/stem_UTF_8_hungarian.c" => (
+        "packages/nlp/stemmer/stem_UTF_8_hungarian.jl",
+    ),
+    "swipl-devel packages/nlp/libstemmer_c/src_c/stem_UTF_8_italian.c" => (
+        "packages/nlp/stemmer/stem_UTF_8_italian.jl",
+    ),
+    "swipl-devel packages/nlp/libstemmer_c/src_c/stem_UTF_8_norwegian.c" => (
+        "packages/nlp/stemmer/stem_UTF_8_norwegian.jl",
+    ),
+    "swipl-devel packages/nlp/libstemmer_c/src_c/stem_UTF_8_porter.c" => (
+        "packages/nlp/stemmer/stem_UTF_8_porter.jl",
+    ),
+    "swipl-devel packages/nlp/libstemmer_c/src_c/stem_UTF_8_portuguese.c" => (
+        "packages/nlp/stemmer/stem_UTF_8_portuguese.jl",
+    ),
+    "swipl-devel packages/nlp/libstemmer_c/src_c/stem_UTF_8_romanian.c" => (
+        "packages/nlp/stemmer/stem_UTF_8_romanian.jl",
+    ),
+    "swipl-devel packages/nlp/libstemmer_c/src_c/stem_UTF_8_russian.c" => (
+        "packages/nlp/stemmer/stem_UTF_8_russian.jl",
+    ),
+    "swipl-devel packages/nlp/libstemmer_c/src_c/stem_UTF_8_spanish.c" => (
+        "packages/nlp/stemmer/stem_UTF_8_spanish.jl",
+    ),
+    "swipl-devel packages/nlp/libstemmer_c/src_c/stem_UTF_8_swedish.c" => (
+        "packages/nlp/stemmer/stem_UTF_8_swedish.jl",
+    ),
+    "swipl-devel packages/nlp/libstemmer_c/src_c/stem_UTF_8_turkish.c" => (
+        "packages/nlp/stemmer/stem_UTF_8_turkish.jl",
+    ),
+    "swipl-devel packages/pcre/pcre4pl.c" => ("packages/pcre/pcre4pl_types.jl",),
+    "swipl-devel packages/sgml/model.h" => ("packages/sgml/model_h.jl",),
+    "swipl-devel packages/sgml/parser.h" => ("packages/sgml/parser_h.jl",),
+    "swipl-devel packages/sgml/xmlns.h" => ("packages/sgml/xmlns_h.jl",),
+    "swipl-devel packages/table/order.c" => ("packages/table/table_types.jl",),
+    "swipl-devel packages/utf8proc/uniname.h" => ("packages/utf8proc/uniname_types.jl",)
 )
 
 "Whether kernel file `rel` may hold a port of `repo`/`path`: its mirrored path, or a listed part of a split port."
