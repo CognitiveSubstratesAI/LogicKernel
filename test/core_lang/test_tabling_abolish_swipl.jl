@@ -706,38 +706,47 @@ end
     @test variants.value_count == 0
 end
 
-# TB5-A9 (LK-only row; a KNOWN DIFFERENCE, docs/architecture.md section TAB1 TB5, item "A shared table"): swipl 10.1.20 abolishes a shared
-# table. Probed (`:- table sp/1 as shared.`, `forall(sp(_), true)`): the table is in `'$tbl_global_variant_table'/1` (status `complete`);
-# `'$tbl_destroy_table'(T)` answers true and the table stays in the global variant table with status `fresh`; `abolish_shared_tables`,
-# `abolish_all_tables` and `abolish_private_tables` leave it so. The kernel has no shared tables (owner TH1): a table whose trie carries
-# `TRIE_ISSHARED` is refused BY NAME, and the refusal that raises is `get_trie_from_node`'s (src/pl-tabling.jl), which `abolish_table` calls
-# first: it reads the same flag of the same trie, so the `abolish_table` refusal that stands behind it ("abolish_table: a shared table
-# (take_trie, drop_trie)", TB5-A9) is never reached. The row pins the exact refusal that raises today and that nothing was touched.
-@testset "abolish_table of a shared table is refused by name, nothing is touched (TB5-A9 known difference, white-box)" begin
+# TB5-A9: `abolish_table` of a shared table (pl-tabling.c:4627-4650). swipl 10.1.20 (`:- table sp/1 as shared.`, `forall(sp(_), true)`,
+# `'$tbl_destroy_table'(T)`): true, and the table stays in the global variant table with status `fresh`. This row is white-box, a private table given
+# `TRIE_ISSHARED` by hand, and written from the C text; test_shared_tables_swipl.jl has the rows with a program. No owner: made fresh. Owned by
+# another thread: only scheduled. Owned by this thread and complete: made fresh and given up. NOT RUN when written.
+@testset "abolish_table of a shared table makes it fresh, or schedules it for its owner; no node is deleted (TB5-A9, white-box)" begin
     gd, ld, st = _ab_load(_AB_COMMON * _AB_KERNEL, _AB_CASES[1:1], true)
     @test st == "ok"
     atries = _ab_tables!(gd, ld)
     variants = gd.tries[ld.tabling.variant_table]
     a = atries[1]
+    me = LK.PL_thread_self(ld)
     a.flags |= LK.TRIE_ISSHARED
-    e = try
-        LK.abolish_table(ld, a)
-        nothing
-    catch ex
-        ex
-    end
+    @test LK.get_trie_from_node(ld, a) === nothing              # no shared variant table yet
+    @test LK.abolish_table(ld, a)                               # so there is nothing to reset
+    @test (a.flags & LK.TRIE_COMPLETE) != 0
+    sv = LK.variant_table(ld, true)
+    @test LK.get_trie_from_node(ld, a) === sv && sv !== variants
+
+    a.tid = me + 1                                              # another thread owns it
+    @test LK.abolish_table(ld, a)
+    @test (a.flags & LK.TRIE_ABOLISH_ON_COMPLETE) != 0 && (a.flags & LK.TRIE_COMPLETE) != 0
+    @test a.tid == me + 1
+    a.flags &= ~LK.TRIE_ABOLISH_ON_COMPLETE
+
+    a.tid = me                                                  # this thread owns it
+    @test LK.abolish_table(ld, a)
+    @test a.tid == 0 && (a.flags & LK.TRIE_COMPLETE) == 0 && a.value_count == 0
+
+    a.flags |= LK.TRIE_COMPLETE                                 # nobody owns it
+    @test LK.abolish_table(ld, a)
+    @test a.tid == 0 && (a.flags & LK.TRIE_COMPLETE) == 0
+    @test !islocked(gd.tabling_cvar.lock)
+    @test variants.value_count == 3 && a.variant != 0           # its node stays
+
     a.flags &= ~LK.TRIE_ISSHARED
-    @test e isa LK.NotPortedError
-    @test e.what == "get_trie_from_node: the node of a shared variant table"
-    @test e.step == "TH1"
-    @test variants.value_count == 3 && a.variant != 0           # the refusal came before any deletion
-    @test all(t -> (t.flags & LK.TRIE_ISSHARED) == 0, atries)    # the row restored the flag
-    @test LK.abolish_table(ld, a)                                # the same table, flag clear: abolished as before
+    @test LK.abolish_table(ld, a)                               # the same table, flag clear: its node is deleted
     @test variants.value_count == 2
 end
 
-# TB5-U1, TB5-U5 (the call sites pl-srcfile.c:1476 `unloadFile` and :1544 `endReconsult` do not exist before LB6b: REACH, measured and by
-# grep: no src function calls `untable_from_clause` or `untable_definition_clauses`; the only test-tree mentions before this testset are the
+# TB5-U1, TB5-U5 (the call sites pl-srcfile.c:1476 `unloadFile` and :1544 `endReconsult` did not exist before the S09 stack wrote them: REACH, measured on main and by
+# grep: no src function called `untable_from_clause` or `untable_definition_clauses`; the only test-tree mentions before this testset are the
 # static-analysis manifest's two signatures, so THIS testset is the one place that reaches them). The rows call the kernel functions directly.
 # The event rows (ab_t*, "all" / "arity1" / "erased") are swipl's: the same text `v1` is consulted by swipl 10.1.20 and reloaded without its
 # `'$tabled'/2` clauses (a reload deletes them, pl-srcfile.c delete_pending_clauses, which calls `untable_from_clause`), a listener
@@ -746,9 +755,9 @@ end
 # none (deleting the `'$tabled'/1` clause sends nothing), `erased` = user:ab_t1/1,user:ab_t3/1 (a clause retracted before the reload is skipped:
 # pl-srcfile.c `isoff(cl, CL_ERASED)`). The failing-hook row U1 is LK-ONLY: pl-tabling.c:12919 answers a failed event with `fatalError`
 # (the process ends), which Prolog cannot observe; on swipl the reload delays the events and a raising hook surfaces as ITS exception out of
-# `consult/1` (probed: `caught boom`), and `unload_file/1` of the same file sends no event at all. The kernel's `error("Failed to register
-# untable event")` is the divergence named in the DIVERGES line of `untable_from_clause`; a hook that merely FAILS sends no error (probed:
-# swipl's reload answers normally), which the control row pins.
+# `consult/1` (probed: `caught boom`), and `unload_file/1` of the same file sends no event at all. In a test the process end is the seam
+# `_halt_exit!`, which records the status 134 and returns; a hook that merely FAILS sends no error (probed: swipl's reload answers
+# normally), which the control row pins.
 const _AB_UNT_V1 = raw"""
 :- dynamic '$tabled'/2.
 :- dynamic '$tabled'/1.
@@ -875,25 +884,32 @@ end
     @test LK.untable_definition_clauses(gd, ld, tabled2) === nothing
     @test seen() == expect(_AB_UNT_PINS["erased"])
 
-    # U1 (LK-only): a listener that RAISES makes untable_from_clause raise the kernel's error; no listener, a listener that fails: no error
+    # U1 (LK-only): no listener, a listener that fails: no error; a listener that RAISES makes untable_from_clause report the fatal error
+    # and end the process (last: nothing runs after it)
     cl = first(clauses(tabled2))
-    for (mode, raises) in (("throw", true), ("fail", false), ("none", false))
+    gd.halt_exit = false
+    buf = IOBuffer()
+    LK.set_standard_stream!(ld, LK.SNO_USER_ERROR, buf)
+    for (mode, ends) in (("fail", false), ("none", false), ("throw", true))
         clear()
         @test startswith(_ab_ask(gd, ld, "ab_use_" * mode), "ab_use_" * mode)
-        err = try
-            LK.untable_from_clause(gd, ld, cl)
-            nothing
-        catch ex
-            ex
-        end
-        LK.PL_clear_exception(ld)
-        if raises
-            @test err isa ErrorException
-            @test err.msg == "Failed to register untable event"
+        take!(buf)
+        if ends                                                 # upstream does not return from fatalError
+            @test_throws LK.ProcessEnded LK.untable_from_clause(gd, ld, cl)
         else
-            @test err === nothing
+            @test LK.untable_from_clause(gd, ld, cl) === nothing
         end
-        @test seen() == expect("none")
+        out = String(take!(buf))
+        LK.PL_clear_exception(ld)
+        if ends
+            @test startswith(out, "[FATAL ERROR: at ")
+            @test occursin("\n\tFailed to register untable event\n]\n", out)
+            @test gd.halt_exited == [134]
+        else
+            @test !occursin("FATAL ERROR", out)
+            @test isempty(gd.halt_exited)
+            @test seen() == expect("none")
+        end
     end
 end
 

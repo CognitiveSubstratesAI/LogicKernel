@@ -87,6 +87,38 @@ end
     @test LK.htable_cas_new_kvs(c1, a1) && c1.next === a1                        # one that has none takes the new one
 end
 
+@testset "pl-table.h: pointerHashValue shifts by the literal PTR_HASH_SHIFT 7, not by LMASK_BITS (TAG1 C8)" begin
+    # EVERY NUMBER BELOW IS DERIVED BY python3 FROM THE C TEXT of os/pl-table.h at 18168e629eab (line 333-337), no oracle and not from the Julia:
+    #   ((p >> 7) ^ (p >> 12) ^ p) & (size - 1)
+    # Each key is >= 128, where the shift of 8 (LMASK_BITS since TAG1 C1) gives another bucket: the shift-8 buckets are in the last column of
+    # the comment, so a row that reads the other shift fails.   key: (size 16, size 64)   shift-8 answers
+    @test LK.PTR_HASH_SHIFT == 7
+    for (p, b16, b64) in (
+        (128, 1, 1),         # shift 8: 0, 0
+        (256, 2, 2),         # shift 8: 1, 1
+        (384, 3, 3),         # shift 8: 1, 1
+        (640, 5, 5),         # shift 8: 2, 2
+        (300, 14, 46),       # shift 8: 13, 45
+        (1000, 15, 47),      # shift 8: 11, 43
+        (4096, 1, 33),       # shift 8: 0, 16
+        (4660, 1, 17),       # shift 8: 6, 38
+        (5000, 14, 46),      # shift 8: 11, 27
+        (65666, 3, 19)      # shift 8: 10, 10
+    )
+        @test LK.pointerHashValue(UInt64(p), 16) == b16
+        @test LK.pointerHashValue(UInt64(p), 64) == b64
+    end
+    @test LK.pointerHashValue(UInt64(127), 16) == 127 & 15    # a key below 128 is its own bucket under either shift
+    # The enumeration order of a table keyed by such words is its bucket order: insertion 4096, 1000, 300, 4660 into a 16-bucket table
+    # (python3 simulation of the reprobe: stride 1, wrapping): 4096 -> 1, 4660 wants 1 and takes 2, 300 -> 14, 1000 -> 15.
+    # With the shift of 8 the order would be 4096 (0), 4660 (6), 1000 (11), 300 (13).
+    ht = LK.newHTable(16)
+    for k in (4096, 1000, 300, 4660)
+        LK.updateHTable(ht, UInt64(k), UInt64(k + 1))
+    end
+    @test _ht_entries(ht) == [(UInt64(k), UInt64(k + 1)) for k in (4096, 4660, 300, 1000)]
+end
+
 @testset "pl-table.c: a resize moves every entry into a map four times as long" begin
     ht = LK.newHTable(4)
     for k in UInt64(1):UInt64(4)

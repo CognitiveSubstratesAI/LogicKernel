@@ -7,12 +7,11 @@
 # What the kernel takes from SWI-Prolog's public C interface header (SWI-Prolog.h): the flags a
 # query is opened with and the codes `PL_next_solution` returns (decision 1); since V5a2 the types
 # and the registration record of the foreign interface (decision 5). Not ported: the flags
-# of the parts decision 1 leaves out — `PL_Q_TRACE_WITH_YIELD` — and the yield
-# codes `PL_S_YIELD_DEBUG`, `PL_S_YIELD`. `PL_Q_EXCEPT_THREAD_EXIT` is declared since THREAD-EXIT, for
-# thread_exit/1's test; no query of the kernel opens with it (`start_thread` is not ported).
-# Since HALT1: `PL_Q_EXCEPT_HALT` and the halt flags `PL_CLEANUP_*`,
-# `PL_HALT_WITH_EXCEPTION`. `PL_Q_ALLOW_YIELD` is declared (since CONT1) for `I_YIELD`'s test; no query opens
-# with it until the engines (TH1).
+# of the parts decision 1 leaves out. The yield codes: `PL_S_YIELD_DEBUG` since SMALLGAP5, `PL_S_YIELD` since S13DIVWAM
+# (`PL_Q_TRACE_WITH_YIELD` since S13YLD). `PL_Q_EXCEPT_THREAD_EXIT` is declared since THREAD-EXIT;
+# `start_thread` opens its goal with it (src/pl-thread.jl). Since HALT1: `PL_Q_EXCEPT_HALT` and the halt flags
+# `PL_CLEANUP_*`, `PL_HALT_WITH_EXCEPTION`. `PL_Q_ALLOW_YIELD` is declared since CONT1; `\$engine_create/3` opens
+# the engine's query with it (`I_YIELD`, src/pl-wam.jl).
 # Since PIN1 (V10.1.20) the header also declares `PL_get_arg_values()` and `PL_get_list_slice()`: refused by name,
 # neither is registered; the deferred step FLI1 owns them (docs/architecture.md, PIN1 step C).
 
@@ -37,9 +36,15 @@ const PL_Q_EXT_STATUS = UInt32(0x0040)
 # PORT: SWI-Prolog.h PL_Q_EXCEPT_HALT
 "Query flag: the query handles `unwind(halt(Status))` (SWI-Prolog.h; HALT1)."
 const PL_Q_EXCEPT_HALT = UInt32(0x0080)
+# PORT: SWI-Prolog.h PL_MAX_QUERY_DATA
+"Number of user-data slots of a query, offsets `0 … PL_MAX_QUERY_DATA-1` (SWI-Prolog.h `PL_set_query_data`)."
+const PL_MAX_QUERY_DATA = 2
 # PORT: SWI-Prolog.h PL_Q_ALLOW_YIELD
-"Query flag: support `I_YIELD` (SWI-Prolog.h); set by the engines only (TH1)."
+"Query flag: support `I_YIELD` (SWI-Prolog.h); set by the engines."
 const PL_Q_ALLOW_YIELD = UInt32(0x0020)
+# PORT: SWI-Prolog.h PL_Q_TRACE_WITH_YIELD
+"Query flag: yield for the debugger's actions (SWI-Prolog.h); acts together with `PL_Q_ALLOW_YIELD` (`tracePort`)."
+const PL_Q_TRACE_WITH_YIELD = UInt32(0x0100)
 # PORT: SWI-Prolog.h PL_Q_DETERMINISTIC
 "Query flag, the engine's own: the call was deterministic (SWI-Prolog.h)."
 const PL_Q_DETERMINISTIC = UInt32(0x1000)
@@ -65,6 +70,9 @@ const PL_CLEANUP_CANCELED = 0
 # PORT: SWI-Prolog.h PL_CLEANUP_SUCCESS
 "`PL_cleanup` result: the cleanup is done (SWI-Prolog.h; HALT1)."
 const PL_CLEANUP_SUCCESS = 1
+# PORT: SWI-Prolog.h PL_CLEANUP_FAILED
+"`PL_cleanup` result: the memory was asked for and not freed, a thread did not stop (SWI-Prolog.h)."
+const PL_CLEANUP_FAILED = -1
 # PORT: SWI-Prolog.h PL_CLEANUP_RECURSIVE
 "`PL_cleanup` result: a cleanup is already running (SWI-Prolog.h; HALT1)."
 const PL_CLEANUP_RECURSIVE = -2
@@ -84,6 +92,12 @@ const PL_S_TRUE = 1
 # PORT: SWI-Prolog.h PL_S_LAST
 "The query succeeded without a choice point (SWI-Prolog.h)."
 const PL_S_LAST = 2
+# PORT: SWI-Prolog.h PL_S_YIELD_DEBUG
+"`PL_next_solution` returned to yield on behalf of the debugger (SWI-Prolog.h; `debug_yield`, src/pl-wam.jl)."
+const PL_S_YIELD_DEBUG = 254
+# PORT: SWI-Prolog.h PL_S_YIELD
+"`PL_next_solution` returned because a foreign predicate yielded (SWI-Prolog.h: \"Foreign yield\"; `PL_yield_address`)."
+const PL_S_YIELD = 255
 
 # ── the foreign interface (decision 5; V5a2) ─────────────────────────────────────────────────────
 # PORT: SWI-Prolog.h term_t
@@ -173,6 +187,81 @@ const REP_UTF8 = 0x00100000
 # PORT: SWI-Prolog.h REP_MB
 "Text conversion: the text is in the locale's multibyte encoding (SWI-Prolog.h)."
 const REP_MB = 0x00200000
+# PORT: SWI-Prolog.h PL_DIFF_LIST
+"Text type flag: the list is a difference list, its tail left in the next term reference (SWI-Prolog.h)."
+const PL_DIFF_LIST = 0x01000000
+# PORT: SWI-Prolog.h PL_FUNCTOR
+"Term type: a functor, its arguments follow (SWI-Prolog.h)."
+const PL_FUNCTOR = 11
+# PORT: SWI-Prolog.h PL_CHARS
+"Term type: atom text (SWI-Prolog.h)."
+const PL_CHARS = 13
+# PORT: SWI-Prolog.h PL_POINTER
+"Term type: a pointer (SWI-Prolog.h)."
+const PL_POINTER = 14
+# PORT: SWI-Prolog.h PL_BOOL
+"Term type: a Boolean (SWI-Prolog.h)."
+const PL_BOOL = 17
+# PORT: SWI-Prolog.h PL_FUNCTOR_CHARS
+"Term type: a functor by name and arity (SWI-Prolog.h)."
+const PL_FUNCTOR_CHARS = 18
+# PORT: SWI-Prolog.h PL_SHORT
+"Term type: a short (SWI-Prolog.h)."
+const PL_SHORT = 20
+# PORT: SWI-Prolog.h PL_INT
+"Term type: an int (SWI-Prolog.h)."
+const PL_INT = 21
+# PORT: SWI-Prolog.h PL_LONG
+"Term type: a long (SWI-Prolog.h)."
+const PL_LONG = 22
+# PORT: SWI-Prolog.h PL_DOUBLE
+"Term type: a double (SWI-Prolog.h)."
+const PL_DOUBLE = 23
+# PORT: SWI-Prolog.h PL_NCHARS
+"Term type: atom text with its length (SWI-Prolog.h)."
+const PL_NCHARS = 24
+# PORT: SWI-Prolog.h PL_UTF8_CHARS
+"Term type: atom text in UTF-8 (SWI-Prolog.h)."
+const PL_UTF8_CHARS = 25
+# PORT: SWI-Prolog.h PL_UTF8_STRING
+"Term type: string text in UTF-8 (SWI-Prolog.h)."
+const PL_UTF8_STRING = 26
+# PORT: SWI-Prolog.h PL_NUTF8_CHARS
+"Term type: atom text in UTF-8 with its length (SWI-Prolog.h)."
+const PL_NUTF8_CHARS = 28
+# PORT: SWI-Prolog.h PL_NUTF8_CODES
+"Term type: code list text in UTF-8 with its length (SWI-Prolog.h)."
+const PL_NUTF8_CODES = 29
+# PORT: SWI-Prolog.h PL_NUTF8_STRING
+"Term type: string text in UTF-8 with its length (SWI-Prolog.h)."
+const PL_NUTF8_STRING = 30
+# PORT: SWI-Prolog.h PL_NWCHARS
+"Term type: atom text of wide characters with its length (SWI-Prolog.h)."
+const PL_NWCHARS = 31
+# PORT: SWI-Prolog.h PL_NWCODES
+"Term type: code list of wide characters with its length (SWI-Prolog.h)."
+const PL_NWCODES = 32
+# PORT: SWI-Prolog.h PL_NWSTRING
+"Term type: string of wide characters with its length (SWI-Prolog.h)."
+const PL_NWSTRING = 33
+# PORT: SWI-Prolog.h PL_MBCHARS
+"Term type: atom text in the locale's multibyte encoding (SWI-Prolog.h)."
+const PL_MBCHARS = 34
+# PORT: SWI-Prolog.h PL_MBCODES
+"Term type: code list in the multibyte encoding (SWI-Prolog.h)."
+const PL_MBCODES = 35
+# PORT: SWI-Prolog.h PL_MBSTRING
+"Term type: string in the multibyte encoding (SWI-Prolog.h)."
+const PL_MBSTRING = 36
+# PORT: SWI-Prolog.h PL_INTPTR
+"Term type: an intptr_t (SWI-Prolog.h)."
+const PL_INTPTR = 37
+# PORT: SWI-Prolog.h PL_SWORD
+"Term type: a signed word (internal) (SWI-Prolog.h)."
+const PL_SWORD = 45
+# PORT: SWI-Prolog.h _PL_PREDICATE_INDICATOR
+"Term type: a predicate as `Name/Arity` (a Procedure follows) (SWI-Prolog.h)."
+const _PL_PREDICATE_INDICATOR = 19
 # PORT: SWI-Prolog.h CVT_ATOM
 "Text conversion: an atom (SWI-Prolog.h)."
 const CVT_ATOM = 0x00000001
@@ -215,6 +304,9 @@ const CVT_ALL = CVT_ATOMIC | CVT_LIST
 # PORT: SWI-Prolog.h CVT_XINTEGER
 "Text conversion: an integer, in hexadecimal (SWI-Prolog.h)."
 const CVT_XINTEGER = 0x00000400 | CVT_INTEGER
+# PORT: SWI-Prolog.h CVT_MASK
+"Text conversion: the bits of the flags that say which terms are text (SWI-Prolog.h)."
+const CVT_MASK = 0x00000fff
 # PORT: SWI-Prolog.h CVT_EXCEPTION
 "Text conversion: raise an error where the conversion fails (SWI-Prolog.h)."
 const CVT_EXCEPTION = 0x00001000
@@ -462,32 +554,67 @@ const PL_BLOB_NOCOPY = UInt32(0x04)
 const PL_BLOB_WCHAR = UInt32(0x08)
 
 # PORT: SWI-Prolog.h PL_blob_t
-# DIVERGES: the type's identity (its flags and its name) and four of its hooks, an immutable value: what
+# DIVERGES: the type's identity (its flags and its name) and six of its hooks, an immutable value: what
 # `PL_register_blob_type` writes into upstream's struct (`registered`, `rank`, `padding`,
 # `atom_name`, `next`) is kept per database (`blob_registration`, src/pl-atom.jl), as the kernel
-# keeps no mutable state at module level. The hooks are Julia functions taking the local data first
-# (upstream's `GET_LD` finds it in the thread): `release(ld, aref)::Bool`, `write(ld, out, aref, flags)::Bool`,
-# `save(ld, aref, fd)::Bool` and `load(ld, fd)::atom`, `nothing` where upstream's slot is NULL (the order of
-# upstream's struct: release, compare, write, acquire, save, load, write_ex). A caller of a hook
-# is the code that runs where upstream's does: `write` is called by `writeAtom` (src/pl-write.jl, by an `isa` test of the hook
-# it knows: a call of a function held in a field is a runtime dispatch, which the JET gate refuses); `release` by the atom
-# garbage collector (the kernel has none, so a caller of `release` exists only in a test); `save` and `load` by the
-# qlf writer and reader (no caller yet). NO CODE YET: `magic` (a Julia type is its check) and the slots `compare`,
-# `acquire` and `write_ex` (each comes with its first reader: the comparison of blobs, `lookupBlob`'s acquire,
-# `writeUCSAtom`).
-"A blob type (SWI-Prolog.h `PL_blob_t`): its flags (`PL_BLOB_*`), its name and the hooks `release`, `write`, `save` and `load`."
+# keeps no mutable state at module level. The hooks are Julia functions, `nothing` where upstream's slot is NULL,
+# in the order of upstream's struct: `release(ld, aref)::Bool`, `compare(ld, a, b)::Int`, `write(ld, out, aref, flags)::Bool`,
+# `acquire(data, aref)`, `save(ld, aref, fd)::Bool` and `load(ld, fd)::atom`. All but `acquire` take the local data first
+# (upstream's `GET_LD` finds it in the thread). `acquire` takes what upstream's hook reads with `PL_blob_data`: the payload here
+# is a number in a table the atom table does not hold, so `lookupBlob`'s caller passes the object (`data`; `nothing`: the hook
+# gets the atom's bytes). A caller of a hook
+# is the code that runs where upstream's does: `compare` by `compareAtoms` (on cells, src/pl-prims.jl), `acquire` by
+# `lookupBlob` for a new atom, `write` by `writeAtom` and `scanLiveBlobs` (src/pl-write.jl), through
+# `Base.invokelatest` (a call of a function held in a field is a runtime dispatch, which the JET gate refuses); `release` by the atom garbage collector
+# (`_agc_may_free`) and `PL_free_blob` (src/pl-fli.jl), through `Base.invokelatest`; `save` and `load` by the qlf writer
+# (`putAtom`) and reader (`getBlob`, src/pl-qlf.jl), through `Base.invokelatest`. Without code: `magic` (a Julia type is its check) and the slot `write_ex` (its first reader is `writeUCSAtom`).
+"A blob type (SWI-Prolog.h `PL_blob_t`): its flags (`PL_BLOB_*`), its name and the hooks `release`, `compare`, `write`, `acquire`, `save` and `load`."
 struct PL_blob_t
     flags::UInt32                   # PL_BLOB_*
     name::String                    # name of the type
     release::Union{Nothing, Function}   # release(ld, aref)::Bool: the atom is reclaimed
+    compare::Union{Nothing, Function}   # compare(ld, a, b)::Int: standard order of two blobs of the type
     write::Union{Nothing, Function}     # write(ld, out, aref, flags)::Bool: write the blob to `out`
+    acquire::Union{Nothing, Function}   # acquire(data, aref): a new blob atom was made
     save::Union{Nothing, Function}      # save(ld, aref, fd)::Bool: save the blob to the qlf stream `fd`
     load::Union{Nothing, Function}      # load(ld, fd)::atom: load a blob from the qlf stream `fd`
 end
 
 "A blob type of `flags` and `name` with no hooks (the C initialiser's `NULL` slots)."
 PL_blob_t(flags::UInt32, name::String) =
-    PL_blob_t(flags, name, nothing, nothing, nothing, nothing)
+    PL_blob_t(flags, name, nothing, nothing, nothing, nothing, nothing, nothing)
+
+# PORT: SWI-Prolog.h PL_FLI_VERSION
+"The version of the `PL_*()` functions (SWI-Prolog.h)."
+const PL_FLI_VERSION = 2
+# PORT: SWI-Prolog.h PL_QLF_LOADVERSION
+"The oldest QLF format version that loads (SWI-Prolog.h)."
+const PL_QLF_LOADVERSION = 68
+# PORT: SWI-Prolog.h PL_QLF_VERSION
+"The QLF format version that is saved (SWI-Prolog.h)."
+const PL_QLF_VERSION = 72
+
+# PORT: SWI-Prolog.h PL_VERSION_SYSTEM
+"`PL_version_info` selector: the Prolog version (SWI-Prolog.h)."
+const PL_VERSION_SYSTEM = 1
+# PORT: SWI-Prolog.h PL_VERSION_FLI
+"`PL_version_info` selector: the `PL_*` compatibility version (SWI-Prolog.h)."
+const PL_VERSION_FLI = 2
+# PORT: SWI-Prolog.h PL_VERSION_REC
+"`PL_version_info` selector: the `PL_record_external()` compatibility version (SWI-Prolog.h)."
+const PL_VERSION_REC = 3
+# PORT: SWI-Prolog.h PL_VERSION_QLF
+"`PL_version_info` selector: the saved QLF format version (SWI-Prolog.h)."
+const PL_VERSION_QLF = 4
+# PORT: SWI-Prolog.h PL_VERSION_QLF_LOAD
+"`PL_version_info` selector: the minimum loadable QLF format version (SWI-Prolog.h)."
+const PL_VERSION_QLF_LOAD = 5
+# PORT: SWI-Prolog.h PL_VERSION_VM
+"`PL_version_info` selector: the VM signature (SWI-Prolog.h)."
+const PL_VERSION_VM = 6
+# PORT: SWI-Prolog.h PL_VERSION_BUILT_IN
+"`PL_version_info` selector: the built-in predicate signature (SWI-Prolog.h)."
+const PL_VERSION_BUILT_IN = 7
 
 # PORT: SWI-Prolog.h PL_FILE_ABSOLUTE
 "`PL_get_file_name` flag: return the absolute path (SWI-Prolog.h)."
@@ -559,14 +686,15 @@ const PL_THREAD_CUR_STREAMS = 0x04
 
 # PORT: SWI-Prolog.h PL_thread_attr_t as PL_thread_attr
 # DIVERGES: a mutable record with keyword defaults (upstream: a C struct a caller zeroes). `alias` and `thread_class` are Julia strings
-# (`char *`). The members `cancel` (a function pointer), `reserved` and the thread record's use of them are left out: the record
-# `PL_thread_info` has no `cancel` yet (a row of the thread-exit step).
+# (`char *`). `cancel` is a Julia function called as `cancel(gd, id)` that answers a `PL_THREAD_CANCEL_*` integer (upstream: `rc_cancel (*cancel)(int id)`,
+# the database implicit). The member `reserved` is left out.
 "The attributes a thread is attached or created with (SWI-Prolog.h `PL_thread_attr_t`)."
 Base.@kwdef mutable struct PL_thread_attr
     stack_limit::Int = 0                                # stack_limit: total stack limit in bytes (0: the default)
     table_space::Int = 0                                # table_space: total tabling space limit in bytes
     alias::Union{Nothing, String} = nothing             # alias: alias name
     flags::Int = 0                                      # flags: PL_THREAD_* flags
+    cancel::Union{Nothing, Function} = nothing          # cancel: cancel function
     max_queue_size::Int = 0                             # max_queue_size: max size of the associated queue
     thread_class::Union{Nothing, String} = nothing      # thread_class: thread class
 end
@@ -596,3 +724,76 @@ const PL_ENGINE_INVAL = 2
 # PORT: SWI-Prolog.h PL_ENGINE_INUSE
 "`PL_set_engine` result: the engine is in use (SWI-Prolog.h)."
 const PL_ENGINE_INUSE = 3
+# FLI-API16 (pl-fli.c PL_action, PL_query, PL_version_info): the action, query and version selectors (SWI-Prolog.h:1333-1393, 18168e629eab)
+# PORT: SWI-Prolog.h PL_ACTION_TRACE
+"`PL_action`: switch to trace mode (SWI-Prolog.h)."
+const PL_ACTION_TRACE = 1
+# PORT: SWI-Prolog.h PL_ACTION_DEBUG
+"`PL_action`: switch to debug mode (SWI-Prolog.h)."
+const PL_ACTION_DEBUG = 2
+# PORT: SWI-Prolog.h PL_ACTION_BACKTRACE
+"`PL_action`: show a backtrace (stack dump) (SWI-Prolog.h)."
+const PL_ACTION_BACKTRACE = 3
+# PORT: SWI-Prolog.h PL_ACTION_BREAK
+"`PL_action`: create a break environment (SWI-Prolog.h)."
+const PL_ACTION_BREAK = 4
+# PORT: SWI-Prolog.h PL_ACTION_HALT
+"`PL_action`: halt Prolog execution (SWI-Prolog.h)."
+const PL_ACTION_HALT = 5
+# PORT: SWI-Prolog.h PL_ACTION_ABORT
+"`PL_action`: raise `unwind(abort)` (SWI-Prolog.h:1338)."
+const PL_ACTION_ABORT = 6
+# PORT: SWI-Prolog.h PL_ACTION_WRITE
+"`PL_action`: write via the Prolog i/o buffer (SWI-Prolog.h)."
+const PL_ACTION_WRITE = 8
+# PORT: SWI-Prolog.h PL_ACTION_FLUSH
+"`PL_action`: flush the Prolog i/o buffer (SWI-Prolog.h)."
+const PL_ACTION_FLUSH = 9
+# PORT: SWI-Prolog.h PL_ACTION_GUIAPP
+"`PL_action`: Win32: set when this is a gui (SWI-Prolog.h)."
+const PL_ACTION_GUIAPP = 10
+# PORT: SWI-Prolog.h PL_ACTION_ATTACH_CONSOLE
+"`PL_action`: MT: attach a console (SWI-Prolog.h)."
+const PL_ACTION_ATTACH_CONSOLE = 11
+# PORT: SWI-Prolog.h PL_GMP_SET_ALLOC_FUNCTIONS
+"`PL_action`: GMP: leave the allocation functions as they are (SWI-Prolog.h)."
+const PL_GMP_SET_ALLOC_FUNCTIONS = 12
+# PORT: SWI-Prolog.h PL_ACTION_TRADITIONAL
+"`PL_action`: set --traditional (SWI-Prolog.h)."
+const PL_ACTION_TRADITIONAL = 13
+# PORT: SWI-Prolog.h PL_QUERY_ARGC
+"`PL_query`: main()'s argc (SWI-Prolog.h)."
+const PL_QUERY_ARGC = 1
+# PORT: SWI-Prolog.h PL_QUERY_ARGV
+"`PL_query`: main()'s argv (SWI-Prolog.h)."
+const PL_QUERY_ARGV = 2
+# PORT: SWI-Prolog.h PL_QUERY_GETC
+"`PL_query`: read a character from the terminal (SWI-Prolog.h)."
+const PL_QUERY_GETC = 5
+# PORT: SWI-Prolog.h PL_QUERY_MAX_INTEGER
+"`PL_query`: the largest integer (SWI-Prolog.h)."
+const PL_QUERY_MAX_INTEGER = 6
+# PORT: SWI-Prolog.h PL_QUERY_MIN_INTEGER
+"`PL_query`: the smallest integer (SWI-Prolog.h)."
+const PL_QUERY_MIN_INTEGER = 7
+# PORT: SWI-Prolog.h PL_QUERY_MAX_TAGGED_INT
+"`PL_query`: the largest tagged integer (SWI-Prolog.h)."
+const PL_QUERY_MAX_TAGGED_INT = 8
+# PORT: SWI-Prolog.h PL_QUERY_MIN_TAGGED_INT
+"`PL_query`: the smallest tagged integer (SWI-Prolog.h)."
+const PL_QUERY_MIN_TAGGED_INT = 9
+# PORT: SWI-Prolog.h PL_QUERY_VERSION
+"`PL_query`: the version, 207006 = 2.7.6 (SWI-Prolog.h)."
+const PL_QUERY_VERSION = 10
+# PORT: SWI-Prolog.h PL_QUERY_MAX_THREADS
+"`PL_query`: the maximum thread count (SWI-Prolog.h)."
+const PL_QUERY_MAX_THREADS = 11
+# PORT: SWI-Prolog.h PL_QUERY_ENCODING
+"`PL_query`: the I/O encoding (SWI-Prolog.h)."
+const PL_QUERY_ENCODING = 12
+# PORT: SWI-Prolog.h PL_QUERY_USER_CPU
+"`PL_query`: the user CPU time in milliseconds (SWI-Prolog.h)."
+const PL_QUERY_USER_CPU = 13
+# PORT: SWI-Prolog.h PL_QUERY_HALTING
+"`PL_query`: true if the system is in PL_cleanup() (SWI-Prolog.h)."
+const PL_QUERY_HALTING = 14

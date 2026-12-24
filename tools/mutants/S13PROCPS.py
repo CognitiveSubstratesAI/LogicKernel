@@ -1,0 +1,43 @@
+# ORIGINAL: the mutant list of S13PROCPS (the /proc CPU-time cache, Sync*CPU, free_prolog_thread, reinit_threads_after_fork) — LK-ONLY.
+# tools/mutants/S13PROCPS.py — run in CI. Format: tools/mutate_drive.py's `id`, `file`, `old` (exactly once), `new`.
+TARGETS = [
+    'test/core_lang/test_s13procps_swipl.jl',
+    'test/core_lang/test_thr_t9_class_a_swipl.jl',
+    'test/core_lang/test_thread_exit_swipl.jl',
+]
+T = "src/pl-thread.jl"
+MUTANTS = [
+    dict(id='PP-1 a free entry is closed too', file=T,
+         old='    if e.tid != 0\n        _c_close(e.fd)', new='    if true\n        _c_close(e.fd)'),
+    dict(id='PP-2 the use count survives a close', file=T,
+         old='        e.offset = 0\n        e.usecoount = 0\n', new='        e.offset = 0\n'),
+    dict(id='PP-3 the last of the least used is reclaimed', file=T,
+         old='if e.usecoount < lowc', new='if e.usecoount <= lowc'),
+    dict(id='PP-4 the use counts are not reset', file=T,
+         old='    for e in entries\n        e.usecoount = 0\n    end\n', new=''),
+    dict(id='PP-5 the offset is one short', file=T,
+         old='e.offset = (bp - 1) + 4', new='e.offset = (bp - 1) + 3'),
+    dict(id='PP-6 an opened entry starts unused', file=T,
+         old='                e.usecoount = 1\n', new='                e.usecoount = 0\n'),
+    dict(id='PP-7 a hit is not counted', file=T,
+         old='            e.usecoount += 1\n', new=''),
+    dict(id='PP-8 the whole buffer is read', file=T,
+         old='length(buffer) - 1\n    )\n)', new='length(buffer)\n    )\n)'),
+    dict(id='PP-9 the handler posts when called directly', file=T,
+         old='sig != 0 && (gd.sem_synctime += 1)', new='(gd.sem_synctime += 1)'),
+    dict(id='PP-10 after a fork the thread is counted finished', file=T,
+         old='    if !after_fork\n        PL_LOCK(gd, L_THREAD)\n        gd.statistics',
+         new='    if true\n        PL_LOCK(gd, L_THREAD)\n        gd.statistics'),
+    dict(id='PP-11 after a fork the record stays joinable', file=T,
+         old='info.detached = true                            # cleanup', new='nothing                                         # cleanup'),
+    dict(id='PP-12 reinit ignores will_exec', file=T,
+         old='if gd.will_exec ||', new='if false ||'),
+    dict(id='PP-13 the collision count is kept', file=T,
+         old='        m.collisions = 0\n    end\n\n    ts = gd.thread', new='    end\n\n    ts = gd.thread'),
+    dict(id='PP-14 the old slot keeps the forking record', file=T,
+         old='        ts.infos[info.pl_tid] = nothing             # info->status', new='        nothing                                     # info->status'),
+    dict(id='PP-15 the other threads are not freed', file=T,
+         old='                freePrologThread!(gd, data::PL_local_data{T}, true)\n', new=''),
+    dict(id='PP-16 the created count is not reset', file=T,
+         old='    gd.statistics_threads_created = 1\n', new=''),
+]

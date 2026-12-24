@@ -99,7 +99,7 @@ function _formal(ld)::Union{Nothing, Vector{String}}
 end
 
 _pending(ld, sig) = LK.pendingGcSignal(ld, sig)
-_alerted(ld) = (ld.alerted & LK.ALERT_SIGNAL) != 0
+_alerted(ld) = ((@atomic ld.alerted) & LK.ALERT_SIGNAL) != 0
 
 @testset "THR-A19 r01: CpuCount and cgc_stats (pl-os.c:381-390, pl-incl.h:1585-1590)" begin
     n = LK.CpuCount()
@@ -151,9 +151,10 @@ end
     gd4.thread.gc_id = 2
     @test LK.signalGCThread(ld4, LK.SIG_ATOM_GC) === true
     @test gd4.thread.gc_requests == 0 && _pending(ld4, LK.SIG_ATOM_GC)
-    # the flag on and no collector thread: GCthread() makes none (`pthread_create` is the failing branch), so the signal is raised here;
+    # the flag on and no collector thread: the one GCthread() starts fails to attach (threads are off), so the signal is raised here;
     # a signal that is no collector request is raised as well (the request word is not consulted when tid <= 0)
     gd5, ld5 = _gd_ld()
+    gd5.thread_enabled = false
     LK.setPrologFlagMask!(ld5, LK.PLFLAG_GCTHREAD)
     @test LK.signalGCThread(ld5, LK.SIG_ATOM_GC) === true
     @test gd5.thread.gc_initialized && gd5.thread.gc_requests == 0
@@ -169,10 +170,10 @@ end
     for sig in (LK.SIG_ATOM_GC, LK.SIG_CLAUSE_GC, LK.SIG_PLABORT, LK.SIG_GC)
         @test LK.isSignalledGCThread(ld, sig) === false
     end
-    LK.raiseGcSignal!(ld, LK.SIG_PLABORT)
+    LK.raiseSignal(ld, LK.SIG_PLABORT)
     @test LK.isSignalledGCThread(ld, LK.SIG_PLABORT) === true
     @test LK.isSignalledGCThread(ld, LK.SIG_ATOM_GC) === false
-    LK.raiseGcSignal!(ld, LK.SIG_GC)
+    LK.raiseSignal(ld, LK.SIG_GC)
     @test LK.isSignalledGCThread(ld, LK.SIG_GC) === true
     # a request word that is set does not count while no collector thread runs
     gd.thread.gc_requests = 7
@@ -185,7 +186,7 @@ end
     t2.gc_id = 2
     @test LK.gc_running(gd2) == 2
     @test LK.isSignalledGCThread(ld2, LK.SIG_ATOM_GC) === false
-    LK.raiseGcSignal!(ld2, LK.SIG_ATOM_GC)
+    LK.raiseSignal(ld2, LK.SIG_ATOM_GC)
     @test LK.isSignalledGCThread(ld2, LK.SIG_ATOM_GC) === false       # pending here, not requested
     t2.gc_requests = LK.GCREQUEST_CGC
     @test LK.isSignalledGCThread(ld2, LK.SIG_CLAUSE_GC) === true
@@ -232,6 +233,8 @@ end
     i2 = LK.alloc_thread(gd)
     i3 = LK.alloc_thread(gd)
     i4 = LK.alloc_thread(gd)
+    @atomic i2.thread_data.magic = LK.LD_MAGIC  # started: `initialise_thread`
+    @atomic i3.thread_data.magic = LK.LD_MAGIC
     i2.thread_data.lTop = 5
     i3.thread_data.lTop = 0
     i4.thread_data = nothing
@@ -257,12 +260,25 @@ end
     s = LK.cgc_stats()
     @test LK.cgc_thread_stats(ld, s) === true
     @test (s.threads, s.local_size) == (2, 64)
+    # erased_skipped: the sum of `clauses_erased_skipped` over the threads with a non-empty local stack (pl-thread.c:8372, inside `ltop > lbase`)
+    ld.clauses_erased_skipped = 5
+    i2.thread_data.clauses_erased_skipped = 7
+    s = LK.cgc_stats()
+    @test LK.cgc_thread_stats(ld, s) === true
+    @test s.erased_skipped == 12
+    i2.thread_data.lTop = 0                     # an empty stack: its count is not added
+    s = LK.cgc_stats()
+    @test LK.cgc_thread_stats(ld, s) === true
+    @test s.erased_skipped == 5
+    i2.thread_data.lTop = 5
+    i2.thread_data.clauses_erased_skipped = 0
+    ld.clauses_erased_skipped = 0
     # clause GC active: false, after the first thread's contribution (the test is at the end of each turn)
-    gd.clauses_cgc_active = true
+    @atomic gd.clauses_cgc_active = true
     s = LK.cgc_stats()
     @test LK.cgc_thread_stats(ld, s) === false
     @test (s.threads, s.local_size) == (1, 24)
-    gd.clauses_cgc_active = false
+    @atomic gd.clauses_cgc_active = false
     # a database with no thread beyond the main one and an empty stack
     gd2, ld2 = _gd_ld()
     ld2.lTop = 0

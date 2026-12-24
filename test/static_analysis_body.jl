@@ -34,6 +34,21 @@ function _sa_mark(name::String)::Nothing
     _SA_OPEN[] = (name, t)
     return nothing
 end
+# THE SLOW ENTRIES: one line per manifest entry whose analysis took `_SA_SLOW_S` seconds or more, written and flushed
+# as the entry ends, so that a job cut at its time limit still says how far it came and which entries took the time.
+const _SA_SLOW_S = 20.0
+"Print entry `i` of gate `gate` (`f` on `tt`) with its seconds since `t0`, if it was slow."
+function _sa_slow(
+    gate::String, i::Int, @nospecialize(f), @nospecialize(tt), t0::UInt64
+)::Nothing
+    s = (time_ns() - t0) / 1.0e9
+    s < _SA_SLOW_S && return nothing
+    println(
+        stderr, "  [sa-entry] ", gate, " ", i, "  ", round(s; digits=1), " s  ", f, " ", tt
+    )
+    flush(stderr)
+    return nothing
+end
 "Whether one-off gate `part` runs in this shard (and the record that it did)."
 function _sa_part(part::String)::Bool
     j = findfirst(==(part), _SA_PARTS)
@@ -76,7 +91,31 @@ end
 "One line for a JET report: its kind, the call and the method that holds it."
 function _sa_describe(r)::String
     site = isempty(r.vst) ? "?" : string(r.vst[end].linfo)
-    return string(nameof(typeof(r)), " ", r.sig.tt, " in ", site)
+    return string(nameof(typeof(r)), " ", r.sig.tt, " in ", site, _sa_loose_from(r))
+end
+
+"Whether `t` is a type with a free parameter, or a union that holds one."
+_sa_loose(@nospecialize t)::Bool =
+    t isa UnionAll || (t isa Union && (_sa_loose(t.a) || _sa_loose(t.b)))
+
+"""
+Where the JET report `r` loses a type parameter: the first frame of its stack called with an argument type that has a free
+one (`_sa_loose`) and the frame that calls it, with file and line; empty when no frame is. The report itself names only the
+deepest frame, which can be far below the call that is to be repaired.
+"""
+function _sa_loose_from(r)::String
+    for (k, fr) in enumerate(r.vst)
+        sig = fr.linfo.specTypes
+        loose = sig isa UnionAll || (sig isa DataType && any(_sa_loose, sig.parameters))
+        loose || continue
+        k == 1 && return " [free type parameter in the entry itself]"
+        up = r.vst[k - 1]
+        return string(
+            " [free type parameter from ", up.linfo.def.name, " at ",
+            basename(string(up.file)), ":", up.line, ", calling ", fr.linfo.def.name, "]"
+        )
+    end
+    return ""
 end
 
 # Positive and negative controls: each gate must FAIL on a planted defect before its verdict on
@@ -172,11 +211,19 @@ end
         n = 0
         for (i, (f, tt, _)) in enumerate(_SA_DISPATCH)
             lk_in_sa_slice(i, _SA_SHARD) || continue
-            bad = filter(r -> !_sa_dispatch_allowed(r), _sa_opt_reports(f, tt))
-            isempty(bad) || foreach(
-                r -> println(stderr, "  runtime dispatch: ", f, tt, " — ", _sa_describe(r)), bad
+            t0 = time_ns()
+            bad = try
+                filter(r -> !_sa_dispatch_allowed(r), _sa_opt_reports(f, tt))
+            catch e                                 # JET throws for a row that names not exactly one method
+                println(stderr, "  no analysis: ", f, tt, " — ", sprint(showerror, e))
+                nothing
+            end
+            _sa_slow("dispatch", i, f, tt, t0)
+            foreach(
+                r -> println(stderr, "  runtime dispatch: ", f, tt, " — ", _sa_describe(r)),
+                something(bad, ())
             )
-            @test isempty(bad)
+            @test bad !== nothing && isempty(bad)
             n += 1
         end
         _SA_RAN["dispatch"] = n
@@ -186,9 +233,15 @@ end
 
     _sa_part("dispatch_claims") && @testset "the dispatch check's skips lose nothing" begin
         @test length(DISPATCH_MANIFEST) == length(unique(DISPATCH_MANIFEST))   # no duplicate entries
-        # the dedup's claim, both halves: each skipped entry and its caller are manifest entries, the caller
-        # itself analysed; and the caller REACHES it — query_answers' body calls PL_next_solution, which
-        # calls PL_next_solution_guarded (their lowered code), so the skip loses no coverage
+        # the dedup's claim: each skipped entry and its caller are manifest entries, the caller itself analysed. The run loop
+        # is NOT skipped: PL_next_solution calls it through an inference barrier, so it must be an analysed entry on every type
+        for T in (_M1, _M2, _M3)
+            loop = (
+                LK.PL_next_solution_guarded,
+                Tuple{LK.PL_global_data{T}, LK.PL_local_data{T}, Int, Bool}
+            )
+            @test count(e -> (e[1], e[2]) == loop, _SA_DISPATCH) == 1
+        end
         calls(f, tt, name) = any(
             x -> x isa GlobalRef && x.name === name, first(code_lowered(f, tt)).code
         )
@@ -213,6 +266,16 @@ end
         @test calls(
             LK.PL_next_solution,
             Tuple{LK.PL_global_data{LK.DefaultTerm}, LK.PL_local_data{LK.DefaultTerm}, Int},
+            :_next_solution_barrier
+        )
+        @test calls(
+            LK._next_solution_barrier,
+            Tuple{
+                LK.PL_global_data{LK.DefaultTerm},
+                LK.PL_local_data{LK.DefaultTerm},
+                Int,
+                Bool
+            },
             :PL_next_solution_guarded
         )
     end
@@ -236,7 +299,9 @@ end
         for (i, (f, tt, _)) in enumerate(_SA_NOALLOC)
             lk_in_sa_slice(i, _SA_SHARD) || continue
             n += 1
+            t0 = time_ns()
             allocs = check_allocs(f, tt)
+            _sa_slow("alloc", i, f, tt, t0)
             isempty(allocs) || println(stderr, "  allocates: ", f, tt, " — ", first(allocs))
             @test isempty(allocs)
         end
@@ -302,7 +367,7 @@ end
     # from the source's `@label`s; (2) every function they call is an allocation-free manifest entry,
     # AllocChecked one by one above — sites in callees shared by several labels are reported as
     # "multiple call sites" and cannot be attributed to a label. Fresh variables and building
-    # compounds allocate by nature, so `B_FIRSTVAR`, `B_VOID`, `L_VOID` and the builders are not
+    # compounds allocate by nature, so `B_FIRSTVAR` and the builders are not
     # in the path; growth (`growLocalSpace`) is reached through shared callees only. (2) was a LIST,
     # not the callees the spans really call: since D-0142 (3) the call-site pass reads them from the
     # optimized code (`span_callees`) and AllocChecks each, minus `SPAN_CALLEE_EXEMPT`.
@@ -453,9 +518,21 @@ end
     # member's analysis are counted with the allowlist NOT applied: S_read has exactly the one allowed report, its
     # neighbours none, so a second dispatch in the family (a second call of Sread_user included) fails here.
     _sa_part("jet_allowlist") &&
-        @testset "JET allowlist: one site, S_read -> Sread_user; S_write, S_close, S_read_wrapped, S_close_wrapped, S_seek64, Swrite_stderr at 0" begin
-            @test length(JET_DISPATCH_ALLOWED) == 1
-            for a in JET_DISPATCH_ALLOWED
+        @testset "JET allowlist: one site, S_read -> Sread_user; S_write, S_close, S_read_wrapped, S_close_wrapped, Swrite_stderr, S_seek64 and the seek barriers" begin
+            # STREAMX (pending Shivaji's word, Q2): the first entry is S_read -> Sread_user, the six after it are the filter
+            # streams' callbacks, each in its own barrier function
+            @test length(JET_DISPATCH_ALLOWED) == 7
+            @test [(a.caller, a.callee) for a in JET_DISPATCH_ALLOWED[2:end]] == [
+                (LK.Sread_filter, LK.Sfilter_read), (LK.Swrite_filter, LK.Sfilter_write),
+                (LK.Sclose_filter, LK.Sfilter_close), (LK.S_control, LK.Sfilter_control),
+                (LK.Sseek_filter, LK.Sfilter_seek64),
+                (LK.Sseek_slots_filter, LK.Sfilter_seek_slots)
+            ]
+            for a in JET_DISPATCH_ALLOWED[2:end]
+                @test occursin("same as upstream", a.reason) &&
+                    occursin("STREAMX", a.reason)
+            end
+            for a in JET_DISPATCH_ALLOWED[1:1]
                 @test a.caller === LK.S_read && a.callee === LK.Sread_user
                 @test a.argtypes.parameters[1] == Union{Nothing, LK.AbstractLocalData}
                 @test occursin("pl-file.c:5987-5997", a.reason) &&
@@ -469,7 +546,15 @@ end
                 LK.S_read_wrapped,
                 LK.S_close_wrapped,
                 LK.S_seek64,
-                LK.Swrite_stderr
+                LK.Swrite_stderr,
+                LK.Sread_filter,
+                LK.Swrite_filter,
+                LK.Sclose_filter,
+                LK.S_control,
+                LK.Sseek_filter,
+                LK.Sseek_slots_filter,
+                LK.S_has_seek,
+                LK.S_has_seek_member
             ]
             )
             for (f, tt, expected) in JET_DISPATCH_FAMILY
@@ -485,11 +570,13 @@ end
             (f, tt, _) = first(JET_DISPATCH_FAMILY)
             rs = _sa_opt_reports(f, tt)
             a = first(JET_DISPATCH_ALLOWED)
-            @test length(rs) == 1 && _sa_dispatch_allowed(only(rs))
-            @test !_sa_dispatch_allowed(only(rs), [merge(a, (; caller=LK.S_write))])
-            @test !_sa_dispatch_allowed(only(rs), [merge(a, (; callee=LK.S_read_wrapped))])
+            # S_read holds the Sread_user report and, through S_read_wrapped, the Sread_filter one (STREAMX): `r1` is the first
+            @test length(rs) == 2 && all(_sa_dispatch_allowed, rs)
+            r1 = only(filter(r -> _sa_dispatch_allowed(r, [a]), rs))
+            @test !_sa_dispatch_allowed(r1, [merge(a, (; caller=LK.S_write))])
+            @test !_sa_dispatch_allowed(r1, [merge(a, (; callee=LK.S_read_wrapped))])
             @test !_sa_dispatch_allowed(
-                only(rs),
+                r1,
                 [
                     merge(
                         a,
@@ -513,11 +600,11 @@ end
             # default skips the frames that cannot be compiled but not the inlineable ones (WR2's tree: 44 reports under
             # `query_answers`, all in that subtree); with the skip off, `S_read`'s analysis still holds the one allowed report.
             rs = _sa_opt_reports(f, tt; skip_noncompileable_calls=false)
-            length(rs) == 1 ||
+            length(rs) == 2 ||
                 foreach(
                     r -> println(stderr, "  S_read, every frame: ", _sa_describe(r)), rs
                 )
-            @test length(rs) == 1 && _sa_dispatch_allowed(only(rs))
+            @test length(rs) == 2 && all(_sa_dispatch_allowed, rs)
             # what the barrier hides is checked on each concrete term type: `Sread_user` is a dispatch entry per type
             for T in (_M1, _M2, _M3)
                 tt_T = Tuple{

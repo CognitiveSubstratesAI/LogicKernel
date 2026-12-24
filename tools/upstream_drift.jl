@@ -33,19 +33,22 @@ function upstream_drift(
     root = abspath(pkgroot)
     rows = DriftRow[]
     for f in port_check(root; upstream_dirs=upstream_dirs).files, u in f.upstreams
-        dir = get(upstream_dirs, u.repo, "")
-        isdir(joinpath(dir, ".git")) || continue
+        # a file of packages/<p>/ is the submodule's, whose `.git` is a file and which may lack a listed commit
+        dir, _, inside = upstream_location(upstream_dirs, Dict{String, String}(), u)
+        package = inside != u.path
+        (package ? ispath : isdir)(joinpath(dir, ".git")) || continue
+        package && !_git_ok(dir, "cat-file", "-e", u.commit * "^{commit}") && continue
         log = read(
             pipeline(
-                `git -C $dir log "--format=%h %ad %s" --date=short $(u.commit)..HEAD -- $(u.path)`;
+                `git -C $dir log "--format=%h %ad %s" --date=short $(u.commit)..HEAD -- $inside`;
                 stderr=devnull), String)
         since = filter(!isempty, split(log, '\n'))
-        text = if _git_ok(dir, "cat-file", "-e", "HEAD:" * u.path)
-            _git_show(dir, "HEAD:" * u.path)
+        text = if _git_ok(dir, "cat-file", "-e", "HEAD:" * inside)
+            _git_show(dir, "HEAD:" * inside)
         else
             ""
         end
-        un = upstream_names(u.path, text)
+        un = upstream_names(inside, text)
         mine = sort!(
             unique!([m.name for m in f.markers if m.upstream_base == basename(u.path)])
         )

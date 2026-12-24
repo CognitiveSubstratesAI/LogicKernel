@@ -15,7 +15,33 @@
 # PORT: pl-allocpool.c new_alloc_pool
 # DIVERGES: see the file header; `limit` is an `Int` (`(size_t)`), the caller has range-checked it.
 "A new pool with `limit` bytes (pl-allocpool.c)."
-new_alloc_pool(name::String, limit::Int)::alloc_pool = alloc_pool(name, limit)
+function new_alloc_pool(
+    name::String, limit::Int, lock::Union{Nothing, ReentrantLock}=nothing
+)::alloc_pool
+    return alloc_pool(name, limit, lock)
+end
+
+# ORIGINAL: the addition to `size` of `alloc_from_pool` and `free_to_pool` (upstream: an atomic one).
+"Add `bytes` (negative: give back) to `pool.size` unless a charge exceeds the limit; false then."
+function pool_add!(pool::alloc_pool, bytes::Int)::Bool
+    (bytes < 0 || pool.size + bytes <= pool.limit) || return false
+    pool.size += bytes
+
+    return true
+end
+
+# ORIGINAL: `pool_add!` under the lock of a pool that threads share.
+"As `pool_add!`, under `pool.lock` when the pool has one."
+function pool_charge!(pool::alloc_pool, bytes::Int)::Bool
+    lk = pool.lock
+    lk === nothing && return pool_add!(pool, bytes)
+    lock(lk)
+    try
+        return pool_add!(pool, bytes)
+    finally
+        unlock(lk)
+    end
+end
 
 # PORT: pl-allocpool.c free_alloc_pool
 # DIVERGES: see the file header; upstream frees the struct when the pool holds nothing, here Julia's collector does.
@@ -33,9 +59,7 @@ function alloc_from_pool(
     ld::PL_local_data{T}, pool::Union{Nothing, alloc_pool}, bytes::Int
 )::Bool where {T}
     if pool !== nothing
-        if pool.size + bytes <= pool.limit
-            pool.size += bytes
-        else
+        if !pool_charge!(pool, bytes)
             PL_resource_error(ld, pool.name)
             return false
         end
@@ -51,7 +75,7 @@ end
 function free_to_pool(pool::Union{Nothing, alloc_pool}, bytes::Int)::Nothing
     if pool !== nothing
         @assert bytes <= pool.size
-        pool.size -= bytes
+        pool_charge!(pool, -bytes)
     end
 
     return nothing

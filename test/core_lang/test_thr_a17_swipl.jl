@@ -43,22 +43,22 @@ _fl(gd) = gd.thread.ld_free_list
     i2 = LK.alloc_thread(gd)
     for info in (main, i2)
         @test info.access_kvs === nothing && info.access_predicate === nothing
-        @test info.access_atom_table == UInt64(0) && info.access_atom_bucket == UInt64(0)
+        @test (@atomic info.access_atom_table) == UInt64(0) && (@atomic info.access_atom_bucket) == UInt64(0)
         @test info.access_functor_table == UInt64(0)
     end
     # the members are set in place, a record at a time
     kvs = _kvs()
     i2.access_kvs = kvs
-    i2.access_atom_table = UInt64(5)
-    i2.access_atom_bucket = UInt64(6)
+    @atomic i2.access_atom_table = UInt64(5)
+    @atomic i2.access_atom_bucket = UInt64(6)
     i2.access_functor_table = UInt64(7)
-    @test i2.access_kvs === kvs && i2.access_atom_table == UInt64(5)
-    @test i2.access_atom_bucket == UInt64(6) && i2.access_functor_table == UInt64(7)
-    @test main.access_kvs === nothing && main.access_atom_table == UInt64(0)
+    @test i2.access_kvs === kvs && (@atomic i2.access_atom_table) == UInt64(5)
+    @test (@atomic i2.access_atom_bucket) == UInt64(6) && i2.access_functor_table == UInt64(7)
+    @test main.access_kvs === nothing && (@atomic main.access_atom_table) == UInt64(0)
     # `_access_word` is the identity of an object: the same object, the same word; two objects, two words
-    t1 = gd.atoms.table
+    t1 = @atomic gd.atoms.table
     @test LK._access_word(t1) == LK._access_word(t1) && LK._access_word(t1) != UInt64(0)
-    t2 = LK.atom_table(0, Union{Nothing, LK.atom}[])
+    t2 = LK.atom_table(0)
     @test LK._access_word(t1) != LK._access_word(t2)
 end
 
@@ -145,33 +145,33 @@ end
 
 @testset "THR-A17 r05: pl_atom_table_in_use and pl_atom_bucket_in_use (pl-thread.c:8468-8501)" begin
     gd, ld = _gd_ld()
-    tbl = gd.atoms.table
-    other = LK.atom_table(0, Union{Nothing, LK.atom}[])
+    tbl = @atomic gd.atoms.table
+    other = LK.atom_table(0)
     @test !LK.pl_atom_table_in_use(gd, tbl) && !LK.pl_atom_table_in_use(gd, other)
     i2 = LK.alloc_thread(gd)
     i3 = LK.alloc_thread(gd)
-    i3.access_atom_table = LK._access_word(tbl)
+    @atomic i3.access_atom_table = LK._access_word(tbl)
     @test LK.pl_atom_table_in_use(gd, tbl)
     @test !LK.pl_atom_table_in_use(gd, other)
-    i2.access_atom_table = LK._access_word(other)
+    @atomic i2.access_atom_table = LK._access_word(other)
     @test LK.pl_atom_table_in_use(gd, other) && LK.pl_atom_table_in_use(gd, tbl)
-    gd.thread.infos[1].access_atom_table = LK._access_word(tbl)
+    @atomic gd.thread.infos[1].access_atom_table = LK._access_word(tbl)
     LK.free_thread_info(gd, i3)
     @test LK.pl_atom_table_in_use(gd, tbl)               # the main thread's record
-    gd.thread.infos[1].access_atom_table = UInt64(0)
+    @atomic gd.thread.infos[1].access_atom_table = UInt64(0)
     @test !LK.pl_atom_table_in_use(gd, tbl)
     # buckets
     @test !LK.pl_atom_bucket_in_use(gd, UInt64(11))
-    i2.access_atom_bucket = UInt64(11)
+    @atomic i2.access_atom_bucket = UInt64(11)
     @test LK.pl_atom_bucket_in_use(gd, UInt64(11))
     @test !LK.pl_atom_bucket_in_use(gd, UInt64(12))
     i4 = LK.alloc_thread(gd)
-    i4.access_atom_bucket = UInt64(12)
+    @atomic i4.access_atom_bucket = UInt64(12)
     @test LK.pl_atom_bucket_in_use(gd, UInt64(12)) &&
         LK.pl_atom_bucket_in_use(gd, UInt64(11))
     LK.free_thread_info(gd, i4)
     @test !LK.pl_atom_bucket_in_use(gd, UInt64(12))
-    gd.thread.infos[1].access_atom_bucket = UInt64(13)
+    @atomic gd.thread.infos[1].access_atom_bucket = UInt64(13)
     @test LK.pl_atom_bucket_in_use(gd, UInt64(13))       # thread 1 is scanned
 end
 
@@ -180,12 +180,12 @@ end
     @test LK.pl_atom_buckets_in_use(gd) == UInt64[]
     infos = [LK.alloc_thread(gd) for _ in 1:4]
     # in thread order; a record without a bucket (0) adds none
-    infos[1].access_atom_bucket = UInt64(30)            # thread 2
-    infos[3].access_atom_bucket = UInt64(10)            # thread 4
+    @atomic infos[1].access_atom_bucket = UInt64(30)            # thread 2
+    @atomic infos[3].access_atom_bucket = UInt64(10)            # thread 4
     @test LK.pl_atom_buckets_in_use(gd) == UInt64[30, 10]
-    gd.thread.infos[1].access_atom_bucket = UInt64(20)  # thread 1
+    @atomic gd.thread.infos[1].access_atom_bucket = UInt64(20)  # thread 1
     @test LK.pl_atom_buckets_in_use(gd) == UInt64[20, 30, 10]
-    infos[4].access_atom_bucket = UInt64(40)            # thread 5
+    @atomic infos[4].access_atom_bucket = UInt64(40)            # thread 5
     @test LK.pl_atom_buckets_in_use(gd) == UInt64[20, 30, 10, 40]
     # a freed record adds none
     LK.free_thread_info(gd, infos[1])
@@ -194,7 +194,7 @@ end
     gd2, _ = _gd_ld()
     many = [LK.alloc_thread(gd2) for _ in 1:40]
     for (k, info) in enumerate(many)
-        info.access_atom_bucket = UInt64(100 + k)
+        @atomic info.access_atom_bucket = UInt64(100 + k)
     end
     r = LK.pl_atom_buckets_in_use(gd2)
     @test length(r) == 40 && r[1] == UInt64(101) && r[40] == UInt64(140)

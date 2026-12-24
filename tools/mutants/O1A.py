@@ -17,7 +17,7 @@
 #   * formatInteger's fraction padding of a bignum with fewer digits than `div` (`UInt8('0')`): upstream reads before its buffer,
 #     swipl's answer varies between runs (`~25d` of 2^64), so no row.
 #   * outtext's Latin-1 branch (`outstring`) with rubber pending and a byte above 0x7f: upstream stores the raw byte and emit_rubber
-#     decodes it as UTF-8 (audit flag (e)); no row pins the answer.
+#     decodes it as UTF-8 (audit flag (e)): S13WRITE5-F4.
 #   * groupDigits, countGroups, ths_to_utf8: reached only with a stream locale that has grouping (`~:f`); the kernel has none (D9),
 #     the K rows pin the C-locale answer; the functions are dead for every row.
 #   * formatFloat's final `if locale !== nothing` (src/os/pl-fmt.jl, the tail of formatFloat): the locale is always prolog_locale on
@@ -199,21 +199,15 @@ end
       r'''PL_get_text(ld, argv, CVT_ATOM | CVT_LIST | CVT_STRING)''', r'''PL_get_text(ld, argv, CVT_ATOM | CVT_LIST)''', TA),
     m("O1A-D6 ~s takes no atom (KILL e09)",
       r'''PL_get_text(ld, argv, CVT_ATOM | CVT_LIST | CVT_STRING)''', r'''PL_get_text(ld, argv, CVT_LIST | CVT_STRING)''', TA),
-    m("O1A-D7 ~Ns does not cut a Latin-1 text to N characters (KILL f79)",
-      r'''                    elseif arg < tlen
-                        tlen = arg
-                        txt =''', r'''                    elseif false
-                        tlen = arg
-                        txt ='''),
-    m("O1A-D8 ~Ns does not cut a wide text to N characters (KILL f80)",
-      r'''                    elseif arg < tlen
-                        tlen = arg
-                    end''', r'''                    elseif false
-                        tlen = arg
-                    end'''),
+    m("O1A-D8 ~Ns does not cut the text to N characters (KILL f79, f80)",
+      r'''                elseif arg < tlen
+                    tlen = arg
+                end''', r'''                elseif false
+                    tlen = arg
+                end'''),
     m("O1A-D9 ~Ns does not pad a short text (KILL f79, f80)",
-      r'''                npad = arg - tlen
-''', r'''                npad = 0
+      r'''                npad = reinterpret(UInt64, arg - tlen)  # size_t i = arg-txt.length: unsigned, so `~-1s` pads on
+''', r'''                npad = UInt64(0)
 '''),
     m("O1A-D10 ~i does not consume its argument (KILL f06)",
       r'''            elseif c == Int('i')                # ignore
@@ -553,7 +547,7 @@ end
     m("O1A-J3 the double path gives ~E a lowercase exponent for finite numbers (KILL f34)",
       r'''expch = UInt8(upper ? 'E' : 'e')''', r'''expch = UInt8('e')'''),
     m("O1A-J4 the double path's ~g keeps trailing zeros of the exponent form (KILL f32)",
-      r'''        occursin('.', mant) && (mant = String(rstrip(rstrip(mant, '0'), '.')))
+      r'''        !alt && occursin('.', mant) && (mant = String(rstrip(rstrip(mant, '0'), '.')))
 ''', r'''        nothing
 '''),
     m("O1A-J5 the double path's ~g switches to the exponent form from exponent -5 down only (KILL f32)",

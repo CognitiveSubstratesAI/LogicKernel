@@ -16,10 +16,10 @@ WRT = "src/pl-write.jl"
 MUTANTS = [
     dict(id="FC1 two unbound cells ordered against their positions", file=PRM,
          targets=["test/core_lang/test_compare_cells.jl"],
-         old='''        return p1 < p2 ? CMP_LESS : CMP_GREATER              # SCALAR_TO_CMP(p1, p2)''',
-         new='''        return p1 > p2 ? CMP_LESS : CMP_GREATER'''),
+         old='''        return _loc_before(p1, p2) ? CMP_LESS : CMP_GREATER  # SCALAR_TO_CMP(p1, p2)''',
+         new='''        return _loc_before(p2, p1) ? CMP_LESS : CMP_GREATER'''),
     dict(id="FC2 a variable's name counted from position 0, not from the stack base", file=WRT,
          targets=["test/core_lang/test_var_identity.jl"],
-         old='''    k == DU_CELL && return "_" * string((p - 1) * 2)        # iref = ((Word)p - (Word)gBase)*2''',
-         new='''    k == DU_CELL && return "_" * string(p * 2)'''),
+         old='''        (p - 1) * 2                                         # iref = ((Word)p - (Word)gBase)*2''',
+         new='''        p * 2'''),
 ]

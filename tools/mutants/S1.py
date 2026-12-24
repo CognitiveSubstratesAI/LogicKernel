@@ -26,7 +26,7 @@ P = "src/os/pl-files.jl"
 MUTANTS = [
     # ---- the stream table and the aliases
     dict(id="S1-1 freeStream keeps the stream's aliases", file=F, targets=T,
-         old='''    unaliasStream(gd, s, nothing)
+         old='''    unaliasStream(ld, gd, s, nothing)
 ''',
          new='''    nothing
 '''),
@@ -34,18 +34,21 @@ MUTANTS = [
          old='''        gd.stream_table[s.context] = nothing        # deleteHTablePP(streamContext, s)''',
          new='''        nothing                                     # deleteHTablePP(streamContext, s)'''),
     dict(id="S1-3 freeStream keeps the stream's file name", file=F, targets=T,
-         old='''    delete!(gd.stream_filenames, s)                 # ctx->filename''',
-         new='''    nothing                                         # ctx->filename'''),
+         old='''            PL_unregister_atom(ld, name)
+            delete!(gd.stream_filenames, s)
+''',
+         new='''            PL_unregister_atom(ld, name)
+'''),
     dict(id="S1-4 a closed current output is not put back", file=F, targets=T,
-         old='''                ld.IO_streams[i + 1] = Suser_output(ld)
+         old='''                setStandardStream(ld, i, Suser_output(ld))
 ''',
          new='''                nothing
 '''),
     dict(id="S1-5 freeStream keeps the alias names", file=F, targets=T,
-         old='''        delete!(gd.stream_alias_names, s.context)
-''',
-         new='''        nothing
-'''),
+         old='''            delete!(gd.stream_alias_names, s.context)
+            delete!(gd.stream_context_flags, s.context)''',
+         new='''            nothing
+            delete!(gd.stream_context_flags, s.context)'''),
     dict(id="S1-6 a blob's read and write fields are swapped", file=F, targets=T,
          old='''    ref = (s.flags & SIO_INPUT) != 0 ? stream_ref(ctx, 0) : stream_ref(0, ctx)''',
          new='''    ref = (s.flags & SIO_INPUT) != 0 ? stream_ref(0, ctx) : stream_ref(ctx, 0)'''),
@@ -53,7 +56,7 @@ MUTANTS = [
          old='''    gd.stream_aliases[sym_key(name)] = s            # addNewHTableWP(streamAliases, name, s)''',
          new='''    nothing                                         # addNewHTableWP(streamAliases, name, s)'''),
     dict(id="S1-8 aliasStream keeps the alias of its previous holder", file=F, targets=T,
-         old='''    sp === nothing || unaliasStream(gd, sp, name)   # ensure name is free (error?)''',
+         old='''    sp === nothing || unaliasStream(ld, gd, sp, name)   # ensure name is free (error?)''',
          new='''    nothing                                         # ensure name is free (error?)''',
          equivalent="openStream refuses an alias that is in a table (permission_error(open, source_sink, alias(A))) before it "
                     "opens the file, so aliasStream never meets a holder (src/os/pl-file.jl:1023 openStream; pl-file.c:4358 at cbf4e189). "
@@ -67,14 +70,14 @@ MUTANTS = [
     dict(id="S1-10 close/1 closes a standard stream", file=F, targets=T,
          old='''    elseif isSoutputOrSerror(s)
         Sflush(s) < 0 && return streamStatus(ld, s)
-        return true
+        return releaseStream(s)
     end''',
          new='''    elseif false
         return true
     end'''),
     dict(id="S1-11 close(S, [force(true)]) does not close", file=F, targets=T,
          old='''            Sflush(s)
-            Sclose(s)
+            Sclose(s, ld) < 0 && PL_clear_exception(ld)
             freeStream(ld, s)
 ''',
          new='''            Sflush(s)
@@ -102,17 +105,15 @@ MUTANTS = [
     # ---- the handle lookup
     dict(id="S1-17 a blob's mode is not checked", file=F, targets=T,
          old='''        check_stream_mode(ld, a, s, flags) || return nothing
-        s.magic == SIO_MAGIC && return s            # getStream(s)''',
-         new='''        s.magic == SIO_MAGIC && return s            # getStream(s)'''),
+        if (flags & SH_UNLOCKED) != 0''',
+         new='''        if (flags & SH_UNLOCKED) != 0'''),
     dict(id="S1-18 the user aliases are not looked up", file=F, targets=T,
          old='''            stream = get(gd.stream_aliases, sym_key(a), nothing)''',
          new='''            stream = nothing'''),
     dict(id="S1-19 an alias's mode is not checked", file=F, targets=T,
-         old='''            if stream !== nothing && stream.magic == SIO_MAGIC
-                check_stream_mode(ld, a, stream, flags) || return nothing
-                return stream''',
-         new='''            if stream !== nothing && stream.magic == SIO_MAGIC
-                return stream'''),
+         old='''                if locked !== nothing
+                    check_stream_mode(ld, a, locked, flags) || return nothing''',
+         new='''                if locked !== nothing'''),
     dict(id="S1-20 a stream of no table entry is not a missing stream", file=F, targets=T,
          old='''        if s === nothing || s.erased                # if ( s->erased ) goto noent
             (flags & SH_ERRORS) != 0 && symbol_no_stream(ld, a)
@@ -141,13 +142,11 @@ MUTANTS = [
          new='''    elseif _sym_is(mname, :update)
         push!(how, 'w')'''),
     dict(id="S1-25 a standard alias may be reused", file=F, targets=T,
-         old='''        standardStreamIndexFromName(ld, alias) >= 0 ||
-''',
-         new=''''''),
+         old='''(standardStreamIndexFromName(ld, alias) >= 0 || aliased)''',
+         new='''(aliased)'''),
     dict(id="S1-26 a user alias may be reused", file=F, targets=T,
-         old='''        standardStreamIndexFromName(ld, alias) >= 0 ||
-        haskey(gd.stream_aliases, sym_key(alias))''',
-         new='''        standardStreamIndexFromName(ld, alias) >= 0'''),
+         old='''(standardStreamIndexFromName(ld, alias) >= 0 || aliased)''',
+         new='''(standardStreamIndexFromName(ld, alias) >= 0)'''),
     dict(id="S1-27 an input stream does not check for a BOM by default", file=F, targets=T,
          old='''    bom == -1 && (bom = _sym_is(mname, :read) ? 1 : 0)''',
          new='''    bom == -1 && (bom = 0)'''),
@@ -227,35 +226,40 @@ MUTANTS = [
         end
         return -1'''),
     dict(id="S1-45 update mode truncates", file=S, targets=T,
-         old='''create=true, truncate=false)''',
-         new='''create=true, truncate=true)'''),
+         old='''    elseif op == 'u'
+        oflags |= Base.Filesystem.JL_O_WRONLY | Base.Filesystem.JL_O_CREAT
+''',
+         new='''    elseif op == 'u'
+        oflags |= Base.Filesystem.JL_O_WRONLY | Base.Filesystem.JL_O_CREAT | Base.Filesystem.JL_O_TRUNC
+'''),
     dict(id="S1-46 append mode does not append", file=S, targets=T,
-         old='''            open(path; write=true, create=true, append=true)''',
-         new='''            open(path; write=true, create=true)'''),
+         old='''            Base.Filesystem.JL_O_APPEND\n''',
+         new='''            0\n'''),
     dict(id="S1-47 a held reference does not erase a closed stream", file=S, targets=T,
-         old='''    s.references == 0 || (s.erased = true)      # else unallocStream(): Julia's GC frees it''',
-         new='''    nothing                                     # else unallocStream(): Julia's GC frees it''',
+         old='''        s.erased = true\n    end\n''',
+         new='''        nothing\n    end\n''',
          equivalent="`erased` is read only by get_stream_handle, whose stream comes from the table, and freeStream has cleared "
                     "the table entry of a closed stream (src/os/pl-file.jl:692; read at :310): its blob names no stream either way"),
     dict(id="S1-48 aliasStream takes no reference", file=F, targets=T,
          old='''    Sacquire(s)
-    push!(get!(Vector{T}, gd.stream_alias_names, ctx), name)''',
-         new='''    push!(get!(Vector{T}, gd.stream_alias_names, ctx), name)''',
+    names = get!(Vector{T}, gd.stream_alias_names, ctx)''',
+         new='''    names = get!(Vector{T}, gd.stream_alias_names, ctx)''',
          equivalent="as S1-47: the reference decides only `erased`, which nothing reads once the table entry is gone"),
     dict(id="S1-49 a new file keeps the default mode", file=S, targets=T,
-         old='''    if op != 'r' && !existed && mode != 0o666           # the mode of a file this call created''',
-         new='''    if false                                            # the mode of a file this call created'''),
-    dict(id="S1-50 the umask is not applied to the mode", file=S, targets=T,
-         old='''            chmod(path, mode & ~_current_umask())''',
-         new='''            chmod(path, mode)'''),
+         old='''open(path::Cstring, oflags::Cint; mode::Cuint)::Cint''',
+         new='''open(path::Cstring, oflags::Cint; 0o666::Cuint)::Cint'''),
     dict(id="S1-51 the mode of m is ignored", file=S, targets=T,
-         old='''            mode = parse(Int, how[(i + 1):(i + 3)]; base=8)''',
-         new='''            mode = 0o666'''),
+         old='''            mode = m\n''',
+         new='''            mode = 0o600\n'''),
     dict(id="S1-52 an unknown how-letter is accepted", file=S, targets=T,
-         old='''        else                                                # 'l', 'L' (locks: none) and the rest
-            return (nothing, EINVAL)''',
-         new='''        else                                                # 'l', 'L' (locks: none) and the rest
-            nothing'''),
+         old='''        else
+            return (nothing, EINVAL)
+        end
+        i += 1''',
+         new='''        else
+            nothing
+        end
+        i += 1'''),
     # ---- the errors
     dict(id="S1-53 EACCES is an existence error", file=E, targets=T,
          old='''    if errno == EAGAIN || errno == EACCES || errno == EPERM || errno == EROFS ||''',
@@ -286,6 +290,6 @@ MUTANTS = [
          old='''    return stream_ref(Int(v[1]), Int(v[2]))''',
          new='''    return stream_ref(0, Int(v[2]))'''),
     dict(id="S1-65 a file name is not given to the stream", file=F, targets=T,
-         old='''    setFileNameStream(gd, s, mk_sym(T, Symbol(path)))''',
-         new='''    nothing'''),
+         old='''        setFileNameStream_unlocked(ld, gd, s, fname)''',
+         new='''        nothing'''),
 ]

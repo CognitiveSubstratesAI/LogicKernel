@@ -1,0 +1,73 @@
+== del_atom
+Destroying node with key = key
+-- true
+== del_int
+Destroying node with key = -42
+-- true
+== del_last_value
+Destroying node with key = k
+-- true
+== del_none
+-- true
+== destroy
+Destroying node with key = 1
+Destroying node with key = 3
+Destroying node with key = a
+Destroying node with key = b
+-- true
+== reset
+Destroying node with key = 3
+Destroying node with key = b
+-- true
+== words_insert
+Atom key --> 0x3b3
+Atom val --> 0x334f
+0x334f --> val
+0x3b3 --> key
+-- true
+== words_insert_int
+-- true
+== words_same_value
+Atom key --> 0x3b3
+Atom val --> 0x334f
+0x3b3 --> key
+-- true
+== words_new_value
+Atom key --> 0x3b3
+Atom val2 --> 0x3357
+0x3b3 --> key
+0x3357 --> val2
+-- true
+== words_find
+Atom key --> 0x3b3
+0x3b3 --> key
+Found atom-set of size 1
+0x334f --> val
+[val]
+-- true
+== words_delete
+Atom key --> 0x3b3
+0x3b3 --> key
+0x3b3 --> key
+Destroying node with key = key
+0x3b3 --> key
+0x334f --> val
+-- true
+== words_delete_value
+Atom key --> 0x3b3
+Atom val --> 0x334f
+0x3b3 --> key
+0x334f --> val
+0x3b3 --> key
+0x3b3 --> key
+0x3b3 --> key
+0x3b3 --> key
+Destroying node with key = key
+0x3b3 --> key
+-- true
+== words_destroy
+0x3b3 --> key
+Destroying node with key = key
+0x3b3 --> key
+0x334f --> val
+-- true

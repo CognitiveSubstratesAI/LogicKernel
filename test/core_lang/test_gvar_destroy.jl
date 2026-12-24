@@ -11,15 +11,19 @@ include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _GD = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 _gdnew() = (gd=LK.PL_global_data{_GD}(); (gd, LK.PL_local_data{_GD}(gd)))
+_gdrefs(ld, w) = Int(LK.ATOM_REF_COUNT(@atomic LK.atomValue(ld.atoms, w).references))
 
 @testset "pl-gvar.c: free_nb_linkval_value! counts down a value on the global stack only" begin
     gd, ld = _gdnew()
     onglobal = LK.makeRefG(3)                                       # a word of the global stack
-    atomw = LK._atom_word!(ld, LK.mk_sym(_GD, :gvd_atom))           # an atom word: nothing to count (C: PL_unregister_atom)
+    atomw = LK._atom_word!(ld, LK.mk_sym(_GD, :gvd_atom))           # an atom word: C: PL_unregister_atom
     @test LK._gvar_on_global(onglobal) && !LK._gvar_on_global(atomw)
     ld.gvar_grefs = 2
+    n = _gdrefs(ld, atomw)
+    LK.PL_register_atom(ld.atoms, atomw)                            # the reference the variable holds (gvar_setval)
+    @test _gdrefs(ld, atomw) == n + 1
     @test LK.free_nb_linkval_value!(ld, atomw) === nothing
-    @test ld.gvar_grefs == 2
+    @test _gdrefs(ld, atomw) == n && ld.gvar_grefs == 2
     @test LK.free_nb_linkval_value!(ld, onglobal) === nothing       # else if ( isGlobalPtr(value) ) LD->gvar.grefs--
     @test ld.gvar_grefs == 1
 end
@@ -28,19 +32,27 @@ end
     gd, ld = _gdnew()
     name = LK._atom_word!(ld, LK.mk_sym(_GD, :gvd_name))
     ld.gvar_grefs = 1
+    n = _gdrefs(ld, name)
+    for _ in 1:3                                                    # one per release below (new_gvar!'s)
+        LK.PL_register_atom(ld.atoms, name)
+    end
     @test LK.free_nb_linkval_symbol!(ld, name, LK.makeRefG(5)) === nothing
+    @test _gdrefs(ld, name) == n + 2
     @test ld.gvar_grefs == 0
     @test LK.free_nb_linkval_name!(ld, name) === nothing
-    @test LK.free_nb_linkval_symbol!(ld, name, LK._gvar_no_value(ld)) === nothing   # an atom value: no count
-    @test ld.gvar_grefs == 0
+    @test _gdrefs(ld, name) == n + 1
+    @test LK.free_nb_linkval_symbol!(ld, name, LK._gvar_no_value(ld)) === nothing   # an atom value: no grefs
+    @test _gdrefs(ld, name) == n && ld.gvar_grefs == 0
 end
 
 @testset "pl-gvar.c: destroyGlobalVars! empties the table, grefs and the frozen bar" begin
     gd, ld = _gdnew()
     n1 = LK._atom_word!(ld, LK.mk_sym(_GD, :gvd_a))
     n2 = LK._atom_word!(ld, LK.mk_sym(_GD, :gvd_b))
+    c1, c2 = _gdrefs(ld, n1), _gdrefs(ld, n2)
     LK.new_gvar!(ld, n1, LK._gvar_no_value(ld))
     LK.new_gvar!(ld, n2, LK.makeRefG(7))
+    @test _gdrefs(ld, n1) == c1 + 1 && _gdrefs(ld, n2) == c2 + 1
     ld.gvar_grefs = 1
     ld.frozen_bar = 4
     @test LK.lookup_gvar(ld, n1) != 0 && !isempty(ld.gvar_nb_vars)
@@ -49,6 +61,7 @@ end
     @test LK.lookup_gvar(ld, n1) == 0 && LK.lookup_gvar(ld, n2) == 0
     @test ld.gvar_grefs == 0
     @test ld.frozen_bar == 0
+    @test _gdrefs(ld, n1) == c1 && _gdrefs(ld, n2) == c2           # free_nb_linkval_symbol per entry
     @test LK.destroyGlobalVars!(ld) === nothing                     # idempotent on an empty table
     @test ld.gvar_grefs == 0 && ld.frozen_bar == 0
     # a variable made again works as on a fresh engine
@@ -72,4 +85,23 @@ end
     @test ld.gvar_grefs == 0
     @test LK.pl_nb_delete1_va(ld, t, 1, ctx) == LK.FTRUE            # the value is no_value now: nothing more to count down
     @test ld.gvar_grefs == 0
+end
+
+# ATOM_no_value is the reserved symbol (pl-ressymbol.c), never the text atom of that name: `b_setval(v, X)` on a new variable releases the
+# old value, which for a counted atom would take a reference nobody has. NOT RUN when written.
+@testset "pl-gvar.c: ATOM_no_value is the built-in reserved symbol, not the text atom no_value" begin
+    gd, ld = _gdnew()
+    ctx = LK.foreign_context{_GD}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    text = LK._atom_word!(ld, LK.mk_sym(_GD, :no_value))
+    @test LK._gvar_no_value(ld) == LK.builtin_atom("no_value")
+    @test LK._gvar_no_value(ld) != text
+    @test LK.indexAtom(LK._gvar_no_value(ld)) < ld.atoms.builtin <= LK.indexAtom(text)
+    c = _gdrefs(ld, text)
+    t = LK.PL_new_term_refs(ld, 2)
+    for (i, set) in enumerate((LK.pl_b_setval2_va, LK.pl_nb_setval2_va))
+        LK.putSlotValue!(ld, t + 1, LK.mk_sym(_GD, Symbol("gvd_new", i)))
+        LK.putSlotValue!(ld, t + 2, LK.mk_sym(_GD, :gvd_v))
+        @test set(ld, t, 2, ctx) == LK.FTRUE
+    end
+    @test _gdrefs(ld, text) == c                                    # no reference of the text atom was taken or given back
 end

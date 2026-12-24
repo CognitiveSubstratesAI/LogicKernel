@@ -25,8 +25,8 @@
 # AV8 when/2's C half (`$eval_when_condition/2`, `$suspend/3`). Since AV9 call_residue_vars/2's C half:
 # `trail_new_attvar`, `get_value`, `deRefM`, `has_attributes_after`, `scan_trail`,
 # `$attvars_after_choicepoint/2`, `$call_residue_vars_start/0`, `$call_residue_vars_end/0`
-# (call_residue_vars/2 itself is a boot stand-in, src/pl-ext.jl). NOT PORTED: `on_attvar_chain` (a
-# CHK_SECURE check only) and `wakeup_state_exception`.
+# (call_residue_vars/2 itself is a boot stand-in, src/pl-ext.jl). Since SMALLGAP3 `on_attvar_chain` (the check the
+# CHK_SECURE asserts and `checkData` make) and `wakeup_state_exception` (the saved ball, for the yield test of pl-wam.c).
 
 # PORT: pl-attvar.c saveWakeup
 # DIVERGES: returns the state, or `nothing` for upstream's false (no space for the foreign frame). The
@@ -89,6 +89,28 @@ function restore_wakeup(ld::PL_local_data{T}, p::Int)::Nothing where {T}
     return nothing
 end
 
+# PORT: pl-attvar.c wakeup_state_exception
+# DIVERGES: `ld` is an argument; the saved ball is the term reference at the position above the frame's header (`(Word)(fr+1)`, as
+# `restoreWakeup` reads it), so `consTermRef(p)` is `p` itself and `classify_exception_p(p)` is `classify_exception(ld, p)`; the frame is
+# found by its handle (`fliFrameOfFid`).
+"The term reference of the exception `saveWakeup` set aside in `state`, 0 if none, or a more urgent one is pending now (pl-attvar.c)."
+function wakeup_state_exception(ld::PL_local_data{T}, state::wakeup_state)::Int where {T}
+    if state.fid != 0 && (state.flags & WAKEUP_STATE_EXCEPTION) != 0    # state->fid && ison(state, WAKEUP_STATE_EXCEPTION)
+        fr = fliFrameOfFid(ld, state.fid)                               # FliFrame fr = (FliFrame) valTermRef(state->fid)
+        @assert fr != 0 "wakeup_state_exception(): illegal frame: $(state.fid)"
+        p = ld.fliframes[fr].base + SIZEOF_FLIFRAME                     # Word p = (Word)(fr+1)
+
+        if (state.flags & WAKEUP_KEEP_URGENT_EXCEPTION) != 0 &&
+            classify_exception(ld, p) < classify_exception(ld, ld.exception_term)
+            return 0
+        end
+
+        return p                                                        # consTermRef(p)
+    end
+
+    return 0
+end
+
 # PORT: pl-attvar.c restoreWakeup
 # DIVERGES: the saved ball is read at the position above the frame's header (`(Word)(fr+1)`), the
 # frame found by its handle; that position is a term reference, so its class is
@@ -134,35 +156,49 @@ end
 
 # PORT: pl-attvar.h varBindConst as _bind_const!
 # DIVERGES: positions, 1-based, and `gTop` the last cell in use, so upstream's `p < mark_bar` is
-# `p <= mark_bar` (as `Trail!`); only global cells (a frame slot is never bound: no unbound slot).
-"Bind the unbound cell at global position `p` to word `c`, trailed below `mark_bar` (pl-attvar.h)."
+# `p <= mark_bar` (as `Trail!`). `p` is a signed location (S13LV1): a slot (`p < 0`) is ALWAYS trailed, upstream's
+# `p >= lBase`, and as `mark_bar` is never negative the one compare `p <= mark_bar` is both of upstream's; which stack
+# is asked only behind it. Also pl-inline.h `Trail(p, v)`.
+"Bind the unbound variable at location `p` to word `c`, trailed below `mark_bar` and in a slot (pl-attvar.h)."
 @inline function _bind_const!(ld::PL_local_data, p::Int, c::word)::Nothing
-    ld.gstack[p] = c                                # *p = (c)
-    p <= ld.mark_bar && _trail_push!(ld, _trail_addr(p, TRAIL_GLOBAL))  # trail_ptr(p)
+    if p > ld.mark_bar                              # a global cell younger than the bar
+        ld.gstack[p] = c                            # *p = (c)
+    elseif p > 0
+        ld.gstack[p] = c
+        _trail_push!(ld, _trail_addr(p, TRAIL_GLOBAL))  # p < LD->mark_bar: trail_ptr(p)
+    else
+        _bind_slot!(ld, p, c)                       # p >= lBase
+    end
+    return nothing
+end
+
+# ORIGINAL (S13LV1): `varBindConst`'s arm for a local cell, out of line: nothing in a hot loop takes it yet.
+"Bind the unbound slot at location `p` (`-i`) to word `c`, always trailed (pl-attvar.h `varBindConst`, `p >= lBase`)."
+@noinline function _bind_slot!(ld::PL_local_data, p::Int, c::word)::Nothing
+    ld.slots[-p] = c                                # *p = (c)
+    _trail_push!(ld, _trail_addr(-p, TRAIL_LOCAL))  # trail_ptr(p)
     return nothing
 end
 
 # PORT: pl-attvar.h bindConst
-# DIVERGES: on a global POSITION (as `_bind_const!`); returns nothing, where upstream returns
-# `bind_attvar_const`'s false when the global stack cannot grow (no limit on that path here, as
-# `_bind_const!`). Its callers since AV1: the `bindConst` sites whose test admits an attributed variable
+# DIVERGES: on a signed location (as `_bind_const!`; an attributed variable is always a global cell). As upstream it returns
+# `bind_attvar_const`'s answer, false after an overflow error; `varBindConst` cannot fail. Its callers since AV1: the `bindConst` sites whose test admits an attributed variable
 # (`canBind`) — H_RFUNCTOR, H_RLIST, H_LIST_FF (src/pl-wam.jl), `h_const` (`_unify_const_loc`,
 # `_h_const_cell!`) and `PL_unify_atomic`; since AV1b (audit D-0150 item 1) `PL_unify_list`,
 # `PL_unify_functor`, `PL_unify_compound`, `unify_int64_ex` (src/pl-fli.jl), `PL_unify_number`'s `canBind`
 # branch (src/pl-gmp.jl) and compare/3's order (src/pl-prims.jl). The other `bindConst` sites still call
 # `_bind_const!` behind an `isVar`-only test until the step that gives them their attributed-variable
 # branch (the census, evidence/av/av1_census.tsv). Since AV3 an attributed variable is bound by
-# `bind_attvar_const` (its false, the global overflow, is raised by `ensureGlobalSpace` and not read
-# here, as the unbound branch's); until AV3 it was refused (a `NotPortedError` naming AV3, D-0150
+# `bind_attvar_const` (its overflow error is raised by `ensureGlobalSpace`); until AV3 it was refused (a `NotPortedError` naming AV3, D-0150
 # item 3).
-"Bind the cell at global position `p` — unbound, or an attributed variable — to word `c` (pl-attvar.h)."
-@inline function bindConst(ld::PL_local_data, p::Int, c::word, flags::Int=0)::Nothing
-    if isVar(ld.gstack[p])                          # if ( isVar(*p) )
+"Bind the variable at location `p` — unbound, or an attributed variable — to word `c` (pl-attvar.h)."
+@inline function bindConst(ld::PL_local_data, p::Int, c::word, flags::Int=0)::Bool
+    if isVar(_loc_word(ld, p))                      # if ( isVar(*p) )
         _bind_const!(ld, p, c)                      #   return varBindConst(p, c);
     else
-        bind_attvar_const(ld, p, c, flags)          # else return bind_attvar_const(p, c);
+        return bind_attvar_const(ld, p, c, flags)   # else return bind_attvar_const(p, c);
     end
-    return nothing
+    return true
 end
 
 # ── the binding (AV3): assignment and the wakeup list ───────────────────────────────────────────
@@ -211,9 +247,28 @@ function registerWakeup(ld::PL_local_data{T}, name::Int, vw::word)::Nothing wher
         ld.gstack[h] = consPtr(wake, TAG_COMPOUND | STG_GLOBAL)  # *head = consPtr(wake, …)
         TrailAssignment!(ld, tail)                          #   TrailAssignment(tail)
         ld.gstack[tail] = makeRefG(wake + 3)                #   *tail = makeRefG(wake+3)
-        ld.alerted |= ALERT_WAKEUP                          #   LD->alerted |= ALERT_WAKEUP
+        @atomic :monotonic ld.alerted = (@atomic :monotonic ld.alerted) | ALERT_WAKEUP   #   LD->alerted |= ALERT_WAKEUP
     end
     return nothing
+end
+
+# PORT: pl-attvar.c on_attvar_chain
+# DIVERGES: `ld` is an argument and `avp` a position on the global stack; the `DEBUG(0, Sdprintf("%s: not on attvar chain\n", …))` print before
+# the `false` is not carried (a debug topic's output).
+"Is the attributed variable at global position `avp` on the chain of the attributed variables created since `call_residue_vars/2` (pl-attvar.c)?"
+function on_attvar_chain(ld::PL_local_data{T}, avp::Int)::Bool where {T}
+    p = ld.attvar_attvars                                   # p = LD->attvar.attvars
+    while p != 0                                            # for( ; p; p = next)
+        avp0 = p + 1                                        #   Word avp0 = p+1
+        lw = ld.gstack[p]
+        next = isRef(lw) ? unRef(lw) : 0                    #   next = isRef(*p) ? unRef(*p) : NULL
+        @assert next < p "on_attvar_chain: the chain does not descend at $p"    # assert(next < p)
+
+        avp0 == avp && return true                          #   if ( avp0 == avp ) return true
+        p = next
+    end
+
+    return false
 end
 
 # PORT: pl-attvar.c assignAttVar
@@ -290,12 +345,14 @@ end
 # ORIGINAL (AV2): upstream's `linkValI(p)` for a DEREFERENCED location `(k, w, p)` (`_deref_loc`), as
 # `_slot_link_loc!` (src/pl-fli.jl) stores one into a slot: the WORD a global cell stores — a cell that
 # `needsRef` (unbound, or an attributed variable) gives its reference `makeRefG(p)`, any other word
-# itself, a slot's side word its value's own word (`_value_word!`, f3-1).
+# itself, a slot's side word its value's own word (`_value_word!`, f3-1). A variable in a slot (`p < 0`) is
+# globalised first, as pl-fli.c linkValG (S13LV1): the word must not name a slot.
 "The word a global cell stores for the dereferenced location `(k, w, p)` (pl-inline.h `linkValI`)."
 @inline function _link_val_loc!(
     ld::PL_local_data, (k, w, p)::Tuple{UInt8, word, Int}
 )::word
-    (k == DU_CELL || k == DU_ATTVAR) && return makeRefG(p)  # needsRef(w): makeRefG(p)
+    (k == DU_CELL || k == DU_ATTVAR) &&                     # needsRef(w): makeRefG(p)
+        return makeRefG(p > 0 ? p : globaliseVar!(ld, -p))  # p > lBase: a new global cell
     return _value_word!(ld, w)                              # else w
 end
 
@@ -352,9 +409,9 @@ end
 # PORT: pl-attvar.c make_new_attvar
 # DIVERGES: positions; the two cells from `allocGlobalCells!` (`gTop += 2`, contiguous with the link
 # cell), allocated BEFORE they are written (the allocator clears them); no `gMax`/`tMax` assert (the
-# stacks grow on demand); `Trail(p, makeRefG(gp))` is `_bind_const!` (`p` an unbound global cell: the
-# slot rule). Since AV9 `trail_new_attvar` before it, as upstream's.
-"Turn the unbound global cell `p` into a reference to a new attributed variable with no attributes (pl-attvar.c)."
+# stacks grow on demand); `Trail(p, makeRefG(gp))` is `_bind_const!` (`p` a location: an unbound
+# global cell or slot). Since AV9 `trail_new_attvar` before it, as upstream's.
+"Turn the unbound variable at location `p` into a reference to a new attributed variable with no attributes (pl-attvar.c)."
 function make_new_attvar(ld::PL_local_data, p::Int)::Nothing
     gp = link_attvar(ld)                                    # gp = link_attvar()
     allocGlobalCells!(ld, 2)                                # gTop += 2
@@ -370,7 +427,7 @@ end
 # `Word`, dereferenced by put_attr/3), so `linkValI(value)` is `_link_val_loc!`; the six cells from
 # `allocGlobalCells!` (`gTop += 6`), allocated before they are written; no `gMax`/`tMax` assert;
 # `Trail(p, …)` is `_bind_const!`; `trail_new_attvar` before it (AV9), as upstream's.
-"Turn the unbound global cell `p` into a reference to a new attributed variable whose one attribute is `name` = `value` (pl-attvar.c)."
+"Turn the unbound variable at location `p` into a reference to a new attributed variable whose one attribute is `name` = `value` (pl-attvar.c)."
 function put_new_attvar(
     ld::PL_local_data{T}, p::Int, name::word, value::Tuple{UInt8, word, Int}
 )::Nothing where {T}
@@ -568,10 +625,9 @@ function pl_get_attr3_va(
 end
 
 # PORT: pl-attvar.c put_attr as pl_put_attr3_va
-# DIVERGES: `ensureGlobalSpace(1, ALLOW_GC)` is the kernel's limit check (src/pl-alloc.jl: no
-# `BIND_GLOBAL_SPACE` margin, the stacks grow on demand). Upstream's `isVar(*vp) && vp >= lBase` branch
-# (a value variable on the local stack, globalized with `LTrail`) cannot arise: no unbound variable lives
-# on the local stack here (the slot rule, src/pl-prims.jl), so the value is a global cell already.
+# DIVERGES: `ensureGlobalSpace(1, ALLOW_GC)` is the kernel's (src/pl-alloc.jl). Upstream's `isVar(*vp) && vp >= lBase` branch
+# (a value variable on the local stack, globalized with `LTrail`) is `globaliseVar!` (S13LV3), before `av` is
+# dereferenced, as upstream's order: the value's cell lies below the attributed variable's cells.
 "put_attr/3 (pl-attvar.c): `+Var, +Name, +Value` — set attribute `Name`, making `Var` attributed."
 function pl_put_attr3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -584,6 +640,9 @@ function pl_put_attr3_va(
     name = _atom_word!(ld, a)
 
     vp = _deref_loc(ld, -(A3 + 1))                          # vp = valTermRef(A3); deRef(vp)
+    if vp[1] == DU_CELL && vp[3] < 0                        # if ( isVar(*vp) && vp >= (Word)lBase )
+        vp = (DU_CELL, word(0), globaliseVar!(ld, -vp[3]))  #   LTrail(vp); *vp = makeRefG(p); vp = p
+    end
 
     k, _, av = _deref_loc(ld, -(A1 + 1))                    # av = valTermRef(A1); deRef(av)
 
@@ -676,12 +735,12 @@ end
 
 # PORT: pl-attvar.c attv_unify as pl_attv_unify2_va
 # DIVERGES: at the pin cbf4e189 plus upstream's fix d4621369 (the marker line is port_check's strict form).
-# `ensureStackSpace(0, 0)` is `ensureGlobalSpace(ld, 0)` (one limit over the three stacks, src/pl-alloc.jl); `linkValG` is `linkValI` here (`_link_val_loc!`): no unbound variable lives on the
-# local stack (the slot rule), so there is nothing to globalize. `PL_unify` of a plain variable with an
+# `ensureStackSpace(0, 0)` is `ensureGlobalSpace(ld, 0)` (one limit over the three stacks, src/pl-alloc.jl); `linkValG` is `_link_val_loc!`, which gives a variable in a
+# slot a global cell (S13LV1). `PL_unify` of a plain variable with an
 # attributed one reaches `unify_simple_cells`, whose attributed-variable branches bind with a wakeup
 # (`assignAttVar`, AV3). Upstream d4621369 ("'$attv_unify'(X,X) on an attributed variable created a
 # self-reference"): `v == av` returns true before the link, and the link word `w` is computed BEFORE `av` is
-# dereferenced again (`linkValG` "may shift the stacks"). Here `_link_val_loc!` only reads cells and may add a
+# dereferenced again (`linkValG` "may shift the stacks"). Here `_link_val_loc!` may add a global cell or a
 # value-table entry (`_side_value_word!`, src/pl-inline.jl): global-stack positions are indices, so `av`
 # cannot be invalidated; the re-dereference is kept in upstream's order all the same.
 "`\$attv_unify/2` (pl-attvar.c): bind an attributed variable to a value WITHOUT a wakeup; otherwise plain unification."
@@ -950,7 +1009,7 @@ function pl_dsuspend3_va(
         ld.gstack[t + 1] = _atom_word!(
             ld, gd.modules[contextModule(gd, ld, ld.environment_frame)].atom
         )
-        ld.gstack[t + 2] = _link_val_loc!(ld, g)            # t[2] = linkValNoG(g)
+        ld.gstack[t + 2] = linkValNoG(ld, -(A3 + 1))        # t[2] = linkValNoG(g): a local variable is the word 0
         g = (DU_WORD, consPtr(t, TAG_COMPOUND | STG_GLOBAL), 0)
     end
 
@@ -988,8 +1047,8 @@ end
 # saw, so upstream's `p >= ch->mark.globaltop` (at or above the first free cell then) is
 # `p > ch.mark.globaltop`; a mark's `trailtop` is the trail's length then, so the entries above it
 # are `trailtop+1:length(ld.trail)`. THE MARK (representation question, answered AS IS): upstream's
-# MARK_MASK, bit 5 of the assigned cell's word — free in every word here (src/pl-prims.jl, "THE
-# BITS"; `isRef`/`isAttVar`/`isTermW` read the tag bits 0-2, `unRef`/`valPtr` the payload from bit 7),
+# MARK_MASK, bit 6 of the assigned cell's word — free in every word here (src/pl-prims.jl, "THE
+# BITS"; `isRef`/`isAttVar`/`isTermW` read the tag bits 0-2, `unRef`/`valPtr` the payload from bit 8),
 # and `TrailAssignment!` asserts it clear, which `scan_trail(ld, ch, false)` restores before the
 # predicate returns, as upstream's. No side set.
 
@@ -1045,8 +1104,7 @@ function has_attributes_after(ld::PL_local_data{T}, av::Int, ch::Int)::Bool wher
 end
 
 # PORT: pl-attvar.c scan_trail
-# DIVERGES: `ch` a choice index; trail indices (see the section header); every assignment here is of a
-# global cell (`TrailAssignment!`), so `*te->address` is `ld.gstack[_trail_pos(…)]`.
+# DIVERGES: `ch` a choice index; trail indices (see the section header); `te->address` is a signed location (`_trail_loc`, S13LV3).
 "Set (`set`) or clear MARK_MASK on every cell a trailed assignment since choice point `ch` changed (pl-attvar.c)."
 function scan_trail(ld::PL_local_data, ch::Int, set::Bool)::Nothing
     base = ld.choices[ch].mark.trailtop                     # base = ch->mark.trailtop
@@ -1054,11 +1112,11 @@ function scan_trail(ld::PL_local_data, ch::Int, set::Bool)::Nothing
     while te > base                                         # te >= base
         if isTrailVal(ld.trail[te])                         # if ( isTrailVal(te->address) )
             te -= 1                                         #   te--
-            p = _trail_pos(ld.trail[te])
+            p = _trail_loc(ld.trail[te])
             if set
-                ld.gstack[p] |= MARK_MASK                   #   *te->address |= MARK_MASK
+                _loc_store!(ld, p, _loc_word(ld, p) | MARK_MASK)    #   *te->address |= MARK_MASK
             else
-                ld.gstack[p] &= ~MARK_MASK                  #   *te->address &= ~MARK_MASK
+                _loc_store!(ld, p, _loc_word(ld, p) & ~MARK_MASK)   #   *te->address &= ~MARK_MASK
             end
         end
         te -= 1                                             # te--
