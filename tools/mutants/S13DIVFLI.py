@@ -157,3 +157,8 @@ MUTANTS += [
     m("print-args-dropped (KILL PL_print_message builds the message from its arguments)",
       " : PL_unify_termv(gd, ld, av + 1, msg)\n", " : true\n", file="src/pl-error.jl"),
 ]
+
+# Every file a mutant above names is run by the baseline (the target rule of tools/mutate_ci.py).
+TARGETS = TARGETS + [
+    "test/core_lang/test_stack_limit.jl",
+]

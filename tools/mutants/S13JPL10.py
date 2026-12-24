@@ -9,7 +9,7 @@ MUTANTS = [
     dict(id="JPL10-1 an object gets a new number each time", file=R, targets=T,
          old="        i === nothing || return i\n", new=""),
     dict(id="JPL10-2 number 0 is looked up", file=R, targets=T,
-         old="return 1 <= h <= length", new="return 0 <= h <= length"),
+         old='return if 1 <= h <= length', new='return if 0 <= h <= length'),
     dict(id="JPL10-3 an exception reaches the caller", file=R, targets=T,
          old="        println(Core.stderr)\n        return onerror\n",
          new="        println(Core.stderr)\n        rethrow()\n"),

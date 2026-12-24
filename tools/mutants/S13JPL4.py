@@ -16,7 +16,7 @@ MUTANTS = [
     dict(id="JPL4-4 a negative length is taken", file=B, targets=T,
          old='(len !== nothing && len >= 0) || return FFALSE', new='len !== nothing || return FFALSE'),
     dict(id="JPL4-5 REF and above allocate", file=B, targets=T,
-         old='|| xc == JNI_XPUT_JVALUE) || return FFALSE', new='|| xc >= JNI_XPUT_REF) || return FFALSE'),
+         old='|| xc == JNI_XPUT_JVALUE) ||\n        return FFALSE', new='|| xc >= JNI_XPUT_REF) || return FFALSE'),
     dict(id="JPL4-6 the index is one low", file=B, targets=T,
          old='j = i + 1\n', new='j = i\n'),
     dict(id="JPL4-7 the first byte is skipped", file=B, targets=T,

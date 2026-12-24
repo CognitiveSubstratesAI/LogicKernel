@@ -411,14 +411,7 @@ MUTANTS = [
              'counting_mutex(sym_text(atom))')),
     dict(id='S13MODLK-21 lookupModule takes no L_MODULE', file='src/pl-modul.jl', targets=T,
          old=(
-             '    PL_LOCK(gd, L_MODULE)                               # pl-modul.c:142-144\n'
-             '    try\n'
-             '        return _lookupModule!(\n'
-             '            gd.modules, gd.code_data, name, gd.options.traditional, gd.atoms, gd.atom_symbols\n'
-             '        )\n'
-             '    finally\n'
-             '        PL_UNLOCK(gd, L_MODULE)\n'
-             '    end\n'),
+             '    PL_LOCK(gd, L_MODULE)                               # pl-modul.c:142-144\n    try\n        return _lookupModule!(\n            gd.modules, gd.code_data, name, gd.options.traditional, gd.atoms,\n            gd.atom_symbols\n        )\n    finally\n        PL_UNLOCK(gd, L_MODULE)\n    end\n'),
          new=(
              '    try\n'
              '        return _lookupModule!(\n'

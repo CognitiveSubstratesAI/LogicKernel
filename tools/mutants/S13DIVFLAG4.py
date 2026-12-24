@@ -48,7 +48,7 @@ MUTANTS = [
     m("S13DF4-S3 output and error are exchanged (KILL row 8)",
       "RawFD(fds[2]), RawFD(fds[3])]", "RawFD(fds[3]), RawFD(fds[2])]", file=O),
     m("S13DF4-S4 PROLOGCHILD is not set (KILL row 7)",
-      '"PROLOGCHILD" => "yes")', '"PROLOGCHILD" => "")', file=O),
+      '"PROLOGCHILD" => "yes"\n    )', '"PROLOGCHILD" => "")', file=O),
     m("S13DF4-T1 the terminal's read calls no hook (KILL: calls == 1)",
       "        if !PL_dispatch(gd, ld, s, PL_DISPATCH_WAIT) ", "        if !PL_dispatch(s, PL_DISPATCH_WAIT) ", [F, W], O),
     m("S13DF4-T2 the exception stays pending (KILL: PL_exception == 0)",

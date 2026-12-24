@@ -4,6 +4,7 @@
 # swipl cannot answer for a C static or for a JNI call.
 using Test, LogicKernel
 
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _JIK = LogicKernel
 

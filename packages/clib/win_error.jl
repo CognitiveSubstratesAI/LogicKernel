@@ -7,7 +7,7 @@
 # so nothing calls `win_error` yet. NOT RUN: no Windows build was at hand.
 # `win_init_errors` only makes two functor handles; a functor is made here where it is used.
 
-@static if Sys.iswindows()
+if Sys.iswindows()
     # PORT: win_error.c WinError as clib_WinError
     # DIVERGES: the name is taken by pl-nt.c's (src/pl-nt.jl). Upstream keeps the language that gave a message in a static for the next call; here
     # every call asks in English (`MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_UK)`) and then in the neutral language.

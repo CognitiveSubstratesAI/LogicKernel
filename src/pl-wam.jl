@@ -6017,14 +6017,14 @@ function PL_next_solution_guarded(
     @goto next_instruction
 
     # PORT: pl-vmi.c H_SMALLINTW
-    # PORT: pl-vmi.c B_SMALLINTW
-    # PORT: pl-vmi.c L_SMALLINTW
-    # PORT: pl-vmi.c A_INTEGERW
     # (pl-vmi.c:487, 962, 2537, 3818 at the pin 18168e629eab; S13DIVWAM) Each is `assert(0)` where `CODES_PER_WORD` is 1.
     # DIVERGES: one label body for the four.
     @label H_SMALLINTW
+    # PORT: pl-vmi.c B_SMALLINTW
     @label B_SMALLINTW
+    # PORT: pl-vmi.c L_SMALLINTW
     @label L_SMALLINTW
+    # PORT: pl-vmi.c A_INTEGERW
     @label A_INTEGERW
     @assert false "an integer in its own words: CODES_PER_WORD is 1"
     @goto next_instruction

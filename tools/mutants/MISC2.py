@@ -113,3 +113,8 @@ MUTANTS = [
     m("MISC3-K6 clause_garbage_collection's second value is the count (aimed by T t_cgc_count: Re == G1)", S,
       "        v[2] = gd.clauses_cgc_reclaimed\n", "        v[2] = gd.clauses_cgc_count\n", GC_TARGETS),
 ]
+
+# Every file a mutant above names is run by the baseline (the target rule of tools/mutate_ci.py).
+TARGETS = TARGETS + [
+    "test/core_lang/test_s13blobrel_wb.jl",
+]

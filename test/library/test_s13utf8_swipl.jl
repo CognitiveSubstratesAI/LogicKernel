@@ -4,6 +4,7 @@
 # (test_s13utf8_swipl.pl: rows t(Name, Line), each row printing its own answer) and compares the kernel's lines with
 # test_s13utf8_swipl.out. The last testset pins the two answers that have no row from swipl (packages/utf8proc/unicode4pl.jl).
 
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _S13U8 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 

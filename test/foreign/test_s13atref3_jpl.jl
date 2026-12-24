@@ -1,4 +1,4 @@
-# ORIGINAL (S13ATREF3): white-box: the atom references of JPL (jpl.c 975-1000, 4110-4125, 4540-4552); no swipl-devel
+# ORIGINAL: (S13ATREF3) white-box: the atom references of JPL (jpl.c 975-1000, 4110-4125, 4540-4552); no swipl-devel
 # counterpart (test_jpl.pl needs a JVM). No JVM: the `JNIEnv` is a table of Julia functions, as in test_s13jpl10_wb.jl.
 # Expected values, read off jpl.c: a Java String unified with a term leaves no reference of its own; an `atom_t` of
 # Prolog.new_atom holds one reference, which Prolog.unregister_atom drops.
@@ -6,6 +6,7 @@
 using Test, LogicKernel
 const LK = LogicKernel
 
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _A3J = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 

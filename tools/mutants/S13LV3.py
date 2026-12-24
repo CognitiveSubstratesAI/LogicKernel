@@ -86,6 +86,6 @@ MUTANTS = [
     dict(id="S13LV3-P8 unifiable's occurs check refuses an attributed variable", file=PR, targets=T,
          old="    @assert k == DU_CELL || k == DU_ATTVAR          # PL_is_variable(t1)",
          new="    @assert k == DU_CELL          # PL_is_variable(t1)"),
-    dict(id="S13LV3-C1 mark_vars takes a slot for a global position", file="src/pl-copyterm.jl", targets=T,
+    dict(id="S13LV3-C1b mark_vars takes a slot for a global position", file="src/pl-copyterm.jl", targets=T,
          old="        elseif k == DU_CELL && p > 0      ", new="        elseif k == DU_CELL      "),
 ]

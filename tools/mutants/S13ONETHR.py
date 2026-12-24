@@ -42,3 +42,11 @@ MUTANTS = [
     m('OT-S1 setRandom adds 1 whatever the thread is (KILL: the draws of thread 5)', OS,
       '    seed += PL_thread_self() % UInt32', '    seed += UInt32(1)', [TB]),
 ]
+
+# Every file a mutant above names is run by the baseline (the target rule of tools/mutate_ci.py).
+TARGETS = TARGETS + [
+    "test/files/test_tmp_files_swipl.jl",
+    "test/core_lang/test_proc6_swipl.jl",
+    "test/core_lang/test_struct_d.jl",
+    "test/core_lang/test_s13defld_wb.jl",
+]

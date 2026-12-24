@@ -4,6 +4,7 @@
 # calls). test_s13usec_swipl.jl runs one program (test_s13usec_swipl.pl: rows t(Name, Line), each row printing its own
 # answer) and compares the kernel's lines with test_s13usec_swipl.out. The second testset checks the vendored tables.
 
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _S13SC = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 

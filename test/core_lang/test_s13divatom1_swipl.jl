@@ -10,7 +10,7 @@
 using Test, LogicKernel
 const LK = LogicKernel
 
-# TERM TYPES PER CHUNK: ALL — the walk puts atoms into terms through PL_unify_atom
+# TERM TYPES PER CHUNK: ALL — the walk puts atoms into terms through PL_unify_atom, src/pl-atom.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _DA = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 

@@ -1263,3 +1263,85 @@ end
     @test LK.OPENSSL_Applink(st, gmh, gpa, call, dbg) === nothing
     @test msgs == ["Could not find OPENSSL_Applink() in ssl4pl.dll\n"]
 end
+
+# Rows added for the mutants of tools/mutants/PLAT5.py that survived the rows above (S13KILL1); the expected values are the C at the
+# pin as the port reads it, by hand. The id before each block is the mutant it kills.
+@testset "uxnt.c/utf8.c: errno of the CRT, the units and sizes at their bounds" begin
+    st = LK.XosState()
+    w = _x_w(get_full_path_name=_x_bs, waccess=(p, m) -> (-1, 13), wrmdir=p -> (-1, 41))
+    # PLAT5-accessdir-no-errno, PLAT5-rmdir-no-errno: `_waccess`/`_wrmdir` set errno; the mutants answer the code and leave it 0
+    @test LK._xos_access_dir(st, w, _x_u8("C:/d"), 6) == -1
+    @test st.errno == 13
+    @test LK._xos_rmdir(st, w, _x_u8("C:/d")) == -1
+    @test st.errno == 41
+    # PLAT5-cstrbytes-cut: `strlen` does not count the 0 (the mutant keeps it)
+    @test LK._xos_cstrbytes(UInt8[0x61, 0x00, 0x62]) == UInt8[0x61]
+    # PLAT5-wcsicmp-sign: `_wcsicmp` is negative when the first string is the lesser one
+    @test LK._xos_wcsicmp(_x_u16("a"), _x_u16("B")) == -1
+    @test LK._xos_wcsicmp(_x_u16("B"), _x_u16("a")) == 1
+    # PLAT5-utf8get-cont-mask: utf8.c's CONT is `(c&0xc0) == 0x80`: a second lead byte is no continuation, so the first byte is its
+    # own value and the decoder moves ONE byte; the mutant takes both bytes (3, 0xc3)
+    @test LK._xos_utf8_get_char(UInt8[0xc3, 0xc3], 1) == (2, 0xc3)
+    # PLAT5-wchar-put-bound, PLAT5-utf8towcs-pair, PLAT5-wcslen-pair: U+FFFF is ONE unit (`chr <= 0xffff`)
+    ffff = UInt8[0xef, 0xbf, 0xbf]
+    @test LK._xos_utf8towcs(st, ffff, 10) == UInt16[0xffff]
+    @test LK._xos_utf8towcs(st, ffff, 2) == UInt16[0xffff]          # 1 unit and the 0 fit in 2
+    @test LK.utf8_wcslen(ffff, 3) == 1
+    # PLAT5-osfilename-relative-unc: a full name with ONE leading backslash is no UNC name: it gets `\\?\` as a whole
+    w1 = _x_w(get_full_path_name=p -> _x_u16("\\x"))
+    @test LK._xos_os_filenameW(st, w1, _x_u8("x"), 100) == _x_u16("\\\\?\\\\x")
+    # PLAT5-canonical-len-ignored: `_xos_canonical_filename` passes ITS `len` on: 10 units do not fit 10 (6 are kept free)
+    st.errno = 0
+    @test LK._xos_canonical_filename(st, _x_u8("abcdefghij"), 10) === nothing
+    @test st.errno == 38
+end
+
+@testset "uxnt.c: the case walk and its cache at their bounds" begin
+    tbl = Dict{String, String}(
+        "c:\\windows" => "Windows",
+        "c:\\windows\\notepad.exe" => "NOTEPAD.EXE",
+        "\\x" => "X"
+    )
+    seen = String[]
+    ff(p) = (
+        push!(seen, _x_s16(p));
+        v=get(tbl, replace(lowercase(_x_s16(p)), '/' => '\\'), nothing);
+        v === nothing ? nothing : _x_u16(v)
+    )
+    w = _x_w(find_first_file=ff)
+    st = LK.XosState()
+    # PLAT5-walk-limit: walk_components' `e = len-1`: 10 units do not fit 10, also for a component that is not found (a found one
+    # is refused by resolve_component too, so only a missing one tells the two limits apart)
+    @test LK.walk_components(st, w, _x_u16("c:\\abcdefg"), 10) == (nothing, true)
+    @test st.errno == 38
+    # PLAT5-longname-dirlen: a directory of one unit (`base - file > 1` fails) is walked, not resolved through the cache
+    st = LK.XosState()
+    @test LK._xos_long_file_nameW(st, w, _x_u16("\\x"), 100) == _x_u16("\\X")
+    @test all(isnothing, st.dircache_key)
+    # PLAT5-longname-room: `clen + 1 + blen >= len` (10 + 1 + 6 = 17) with a base that is not found, which resolve_component keeps
+    st = LK.XosState()
+    @test LK._xos_long_file_nameW(st, w, _x_u16("c:\\windows\\nofile"), 17) === nothing
+    @test st.errno == 38
+    # PLAT5-casecanon-slash: '/' is made '\' before the walk, so FindFirstFile never sees a '/'
+    st = LK.XosState()
+    empty!(seen)
+    @test LK._xos_case_canonical_filename(st, w, _x_u8("c:/windows/notepad.exe"), 100) !==
+        nothing
+    @test !isempty(seen) && !any(occursin('/'), seen)
+    # PLAT5-casecanon-len, PLAT5-longname-len: the caller's `len` reaches the last conversion
+    st = LK.XosState()
+    @test LK._xos_case_canonical_filename(st, w, _x_u8("c:/windows/notepad.exe"), 10) ===
+        nothing
+    @test st.errno == 38
+    st.errno = 0
+    @test LK._xos_long_file_name(st, w, _x_u8("c:\\windows\\notepad.exe"), 22) === nothing
+    @test st.errno == 38
+    # PLAT5-resolvedir-stale-del: a cached directory that FindFirstFile no longer finds is deleted from the cache; the walk that
+    # follows is incomplete and caches nothing, so no entry is left
+    st = LK.XosState()
+    @test LK.resolve_dir(st, w, _x_u16("c:\\windows"), 100) == _x_u16("c:\\Windows")
+    @test !all(isnothing, st.dircache_key)
+    delete!(tbl, "c:\\windows")
+    @test LK.resolve_dir(st, w, _x_u16("c:\\windows"), 100) == _x_u16("c:\\windows")
+    @test all(isnothing, st.dircache_key)
+end

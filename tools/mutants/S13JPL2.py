@@ -34,5 +34,5 @@ function jni_term_to_jobject(
     dict(id="JPL2-8 the boolean is inverted", file=R, targets=T,
          old='codeunits(jb != 0 ? "true" : "false")', new='codeunits(jb != 0 ? "false" : "true")'),
     dict(id="JPL2-9 null unifies as true", file=R, targets=T,
-         old='PL_CHARS, codeunits("null")', new='PL_CHARS, codeunits("true")'),
+         old='PL_CHARS,\n            codeunits("null")', new='PL_CHARS, codeunits("true")'),
 ]

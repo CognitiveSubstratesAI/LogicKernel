@@ -1,3 +1,4 @@
+# ORIGINAL: a test of this kernel's own, no swipl-devel counterpart.
 # PL_write_term (pl-write.c), with_tty_raw/1 and getSingleChar (pl-file.c) lock their stream and give the lock back on every path:
 # success, failure, an exception inside, a stream in error, a closed stream, a stream the caller already holds.
 # TERM TYPES PER CHUNK: REFERENCE — the lock is the stream layer's, over no term; every type in CI and at milestones

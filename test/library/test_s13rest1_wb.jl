@@ -1,4 +1,4 @@
-# ORIGINAL (S13REST1): the small functions of the packages' C files that had no function of their own here: the text buffers of quote.c,
+# ORIGINAL: (S13REST1) the small functions of the packages' C files that had no function of their own here: the text buffers of quote.c,
 # redis4pl.c, json.c, ntriples.c and turtle.c, process.c's environment buffer and stack check, time.c's set of threads, nonblockio.c's
 # start and end. White box: they are static functions, no predicate shows one alone. NOT RUN when written (edit-only step).
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones

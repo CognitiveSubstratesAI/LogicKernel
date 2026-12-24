@@ -146,7 +146,8 @@ PIECE4 = [
     s("PLAT5-time-wt-always (KILL _xos_get_file_time: a GetFileTime failure is the error exit)", "        if wt !== nothing\n            t = Float64", "wt !== nothing", "true"),
     # ---- xos_opendir, xos_closedir, xos_readdir -------------------------------------------------------------------------------
     s("PLAT5-opendir-full-length (KILL xos_opendir: PATH_MAX-2 leaves room for the star)", OD_HEAD, "XOS_PATH_MAX - 2", "XOS_PATH_MAX"),
-    s("PLAT5-opendir-no-errno (KILL xos_opendir: ENAMETOOLONG)", OD_HEAD, "        st.errno = XOS_ENAMETOOLONG\n", ""),
+    s("PLAT5-opendir-no-errno (KILL xos_opendir: ENAMETOOLONG)", OD_HEAD, "        st.errno = XOS_ENAMETOOLONG\n", "",
+      equivalent="src/os/windows/uxnt.jl:381 and :582: every `nothing` of `_xos_os_filenameW` already leaves errno = ENAMETOOLONG"),
     s("PLAT5-opendir-backslash-kept (KILL xos_opendir: the trailing backslash is not doubled)", "        len -= 1\n    end\n    pattern", "len -= 1", "len -= 0"),
     s("PLAT5-opendir-pattern-star-only (KILL xos_opendir: the pattern is dir\\*)", "    pattern = vcat(buf[1:len], _xos_u16(\"\\\\*\"))\n", "\"\\\\*\"", "\"*\""),
     s("PLAT5-opendir-access-inverted (KILL xos_opendir: an unreadable directory is NULL)", OD_FIND, "XOS_R_OK)) != 0", "XOS_R_OK)) == 0"),
@@ -277,7 +278,8 @@ PIECE123 = [
       equivalent="src/os/windows/uxnt.jl:502: for n = 0 the call is `deleteat!(s, 1:0)`, which deletes nothing, so the guard cannot change `s`"),
     s("PLAT5-gfpn-fit (KILL _xos_gfpn_rc: a name that fills the buffer needs one more unit)", "n < size ? n : n + 1", "n < size", "n <= size"),
     s("PLAT5-osfilename-reserved (KILL _xos_os_filenameW: a reserved device name is unchanged)", "    is_reserved_name(buf) && return buf\n", "is_reserved_name(buf) && return buf", "nothing"),
-    s("PLAT5-osfilename-unc-fit (KILL _xos_os_filenameW: the UNC name fits when rc <= len)", UNCF, "rc <= len", "rc < len"),
+    s("PLAT5-osfilename-unc-fit (KILL _xos_os_filenameW: the UNC name fits when rc <= len)", UNCF, "rc <= len", "rc < len",
+      equivalent="src/os/windows/uxnt.jl:530: `_xos_gfpn_rc(n, len)` is `n < len` or `n + 1 > len`, never `len`, so `<=` is `<`"),
     s("PLAT5-osfilename-unc-third (KILL _xos_os_filenameW: the UNC name goes on from its third unit)", UNCR, "to[3:end]", "to[2:end]"),
     s("PLAT5-osfilename-unc-sep (KILL _xos_os_filenameW: the UNC prefix and a backslash)", UNCR, "0x005c", "0x002f"),
     s("PLAT5-osfilename-rc-positive (KILL _xos_os_filenameW: GetFullPathNameW answering 0 is ENAMETOOLONG)", "        if rc > 0 && rc < XOS_PATH_MAX\n", "rc > 0", "rc >= 0"),
@@ -312,7 +314,8 @@ PIECE123 = [
     s("PLAT5-hash-factor (KILL dircache_hash: h*31)", "        h = h * UInt32(31) + UInt32(c)\n", "31", "33"),
     s("PLAT5-hash-mask (KILL dircache_hash: the slot is masked to DIRCACHE_SIZE)", "    return Int(h & UInt32(XOS_DIRCACHE_SIZE - 1))\n", "- 1", "- 2"),
     s("PLAT5-cacheget-key (KILL dircache_get: the slot answers only for its own key)", "_xos_wcsbytes(ck) == _xos_wcsbytes(key) &&\n            length(_xos_wcsbytes(cv)) < len\n", "_xos_wcsbytes(ck) == _xos_wcsbytes(key) &&\n            ", ""),
-    s("PLAT5-cacheget-empty (KILL dircache_get: an empty slot is a miss)", "        if ck !== nothing && cv !== nothing && _xos_wcsbytes(ck)", "ck !== nothing && ", ""),
+    s("PLAT5-cacheget-empty (KILL dircache_get: an empty slot is a miss)", "        if ck !== nothing && cv !== nothing && _xos_wcsbytes(ck)", "ck !== nothing && ", "",
+      equivalent="src/os/windows/uxnt.jl:861-883: `dircache_put` and `dircache_del` set or clear key and value of a slot together, under the lock"),
     s("PLAT5-cacheput-value (KILL dircache_put: the value is stored in the value slot)", "        st.dircache_value[k] = nvalue\n", "nvalue", "nkey"),
     s("PLAT5-cachedel-key-check (KILL dircache_del: only the slot of the key is emptied)", "        if ck !== nothing && _xos_wcsbytes(ck) == _xos_wcsbytes(key)\n            st.dircache_key[k] = nothing\n", " && _xos_wcsbytes(ck) == _xos_wcsbytes(key)", ""),
     s("PLAT5-casecurrent-root (KILL dir_case_current: a root cannot change case)", "    base === nothing && return true  ", "return true", "return false"),
@@ -346,7 +349,8 @@ PIECE123 = [
     s("PLAT5-errno-field (KILL _xos_errno: the state's errno)", "_xos_errno(st::XosState)::Int = st.errno", "st.errno", "0"),
     s("PLAT5-wprefix-mismatch (KILL _xos_wprefix: a differing unit is no prefix)", "        _xos_w(s, k) == Int(prefix[k]) || return false\n", "|| return false", "|| return true"),
     s("PLAT5-wchar-put-bound (KILL _xos_put_wchar!: 0xffff is one unit)", "    if chr <= 0xffff\n        push!(out, chr % UInt16)\n", "<= 0xffff", "< 0xffff"),
-    s("PLAT5-utf8get-val-mask (KILL _xos_val and _xos_utf8_get_char: six bits of a continuation)", "(_xos_b(b, i + k) & 0x3f) << s", "0x3f", "0x7f"),
+    s("PLAT5-utf8get-val-mask (KILL _xos_val and _xos_utf8_get_char: six bits of a continuation)", "(_xos_b(b, i + k) & 0x3f) << s", "0x3f", "0x7f",
+      equivalent="src/os/windows/uxnt.jl:200-203: `_xos_val` runs only on bytes `_xos_cont` accepted (10xxxxxx), whose bit 6 is 0, so 0x7f masks as 0x3f"),
 ]
 
 MUTANTS = PIECE4 + PIECE123

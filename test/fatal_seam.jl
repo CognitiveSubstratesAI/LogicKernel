@@ -1,4 +1,4 @@
-# ORIGINAL (S13FATAL1): a test tool with no swipl-devel counterpart: what the kernel reports when it ends the process through
+# ORIGINAL: (S13FATAL1) a test tool with no swipl-devel counterpart: what the kernel reports when it ends the process through
 # pl-init.c's fatalError, read behind the halt seam (`gd.halt_exit = false`), so that the test run goes on.
 # Include it after term_under_test.jl, with `const LK = LogicKernel` defined.
 
