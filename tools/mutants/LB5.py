@@ -9,7 +9,7 @@
 # RE-FIT any that fmt rewraps (mutate_drive.py refuses a string that does not occur exactly once). Every `old` was checked to
 # occur exactly once in the source at wip/lb5 (a text count, no Julia).
 # NOT EQUIVALENT (re-read at gate 2af1d73b, equiv_read2.md): LB5-X1, LB5-X2: write_size's `clearPrologFlagMask!(ld, PLFLAG_ISO)`
-#   (src/pl-write.jl:2594) and the restore `ld.prolog_flag_mask = oldmask` (:2597). The first version of this list called them
+#   (src/pl-write.jl, in `write_size`) and the restore `ld.prolog_flag_mask = oldmask`. The first version of this list called them
 #   equivalent because PL_scan_options' bare-atom test (src/os/pl-option.jl:120) is the only reader on the path; that is true
 #   (the scan at :2583 runs before the clear and refuses a bare atom under iso either way) but not the whole path: write_size's
 #   write calls USER CODE (portray/1 via callPortray, portray_attvar), which runs with the writer's mask and reads the ISO bit
@@ -89,8 +89,8 @@ MUTANTS = [
          new="    n = (s.position::IOPOS).lineno\n"),
     dict(id="LB5-C3 getStreamWithPosition takes SH_ALIAS (PL_get_stream passes flags 0): a non-atom is domain_error(stream_or_alias, X) (KILL lb109, lb110)",
          file=F, targets=POS,
-         old="stream, SH_ERRORS)\n    s === nothing && return nothing\n    if s.position",
-         new="stream, SH_ERRORS | SH_ALIAS)\n    s === nothing && return nothing\n    if s.position"),
+         old='    s = PL_get_stream(ld, stream, UInt32(0))\n',
+         new='    s = term_stream_handle(ld, stream, SH_ERRORS | SH_NOPAIR | SH_ALIAS)\n'),
     # ── pl-file.c tab ──
     dict(id="LB5-D1 tab writes one space too many: `count >= 0` (KILL lb022-lb024, lb029, lb030, lb032, lb035)",
          file=F, targets=PF,
@@ -118,25 +118,25 @@ MUTANTS = [
          new="                if true\n"),
     # ── pl-write.c write_size ──
     dict(id="LB5-H1 write_size: the empty text has height 1 (KILL lb077, lb078)", file=W, targets=LB5T,
-         old="    height = (width > 0 || pos.lineno > 0) ? pos.lineno + 1 : 0\n",
-         new="    height = pos.lineno + 1\n"),
+         old="    height = (lss.width > 0 || lss.position.lineno > 0) ? lss.position.lineno + 1 : 0\n    if rc",
+         new="    height = lss.position.lineno + 1\n    if rc"),
     dict(id="LB5-H2 write_size: a width equal to max_width fails (KILL lb080, lb092)", file=W, targets=LB5T,
-         old="    (width > max_width || height > max_height) && return false\n",
-         new="    (width >= max_width || height > max_height) && return false\n"),
+         old="    if rc && lss.width <= lss.max_width && height <= lss.max_height\n",
+         new="    if rc && lss.width < lss.max_width && height <= lss.max_height\n"),
     dict(id="LB5-H3 write_size: the width is the last line's, not the widest (KILL lb107)", file=W, targets=LB5T,
-         old="            pos.linepos > width && (width = pos.linepos)\n",
-         new="            width = pos.linepos\n"),
-    dict(id="LB5-H4 write_size leaves the memory stream as the current output (KILL lb094)", file=W, targets=LB5T,
-         old="        toldString(ld)\n",
-         new="        nothing\n"),
+         old="        if lss.position.linepos > lss.width\n            lss.width",
+         new="        if true\n            lss.width"),
+    dict(id="LB5-H4 write_size leaves its stream as the current output (KILL lb094)", file=W, targets=LB5T,
+         old="        popOutputContext(ld)\n        ld.prolog_flag_mask = oldmask\n",
+         new="        ld.prolog_flag_mask = oldmask\n"),
     dict(id="LB5-X1 write_size keeps the ISO flag set while writing: the portray hook's 4/2 is 2.0, width 3 not 1 (KILL lb111; lb113 is its control)",
          file=W, targets=LB5T,
-         old="        clearPrologFlagMask!(ld, PLFLAG_ISO)\n",
-         new="        nothing\n"),
+         old="    clearPrologFlagMask!(ld, PLFLAG_ISO)\n    pushOutputContext(ld, s)\n",
+         new="    pushOutputContext(ld, s)\n"),
     dict(id="LB5-X2 write_size does not restore the flag mask: after it, under iso, atom_length(123, _) answers 3 and 4/2 is 2 (KILL lb112)",
          file=W, targets=LB5T,
-         old="        ld.prolog_flag_mask = oldmask\n",
-         new="        nothing\n"),
+         old="        ld.prolog_flag_mask = oldmask\n        Sclose(s, ld)\n",
+         new="        Sclose(s, ld)\n"),
     # ── pl-option.c get_optval OPT_INT64 ──
     dict(id="LB5-I1 OPT_INT64 reads every limit as 0 (KILL lb080, lb082, lb092, lb093)",
          file=O, targets=LB5T,

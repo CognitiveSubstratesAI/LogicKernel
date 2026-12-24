@@ -13,7 +13,7 @@
 #   * the declines (blocked, the `gc` flag off, a query inside the VM without G1-2b's `vmi_state_of` callback) answer `BOOLEX_FALSE` and leave every word
 #     and the statistics ring as they were; with a callback a live query collects and its answers stay those of a run without a collection;
 #   * `gc_force` (FAKE_GC's model) at the audited safe points of a small program: the answers are the same with and without it;
-#   * `gcEnsureSpace`, `tight`, `growStacks_tight!`, `shiftTightStacks!`, `clear_unused_stack` and the VM state, by the numbers of their upstream formulas;
+#   * `gcEnsureSpace`, `tight`, `shiftTightStacks!`, `clear_unused_stack` and the VM state, by the numbers of their upstream formulas;
 #   * a corrupted engine (an environment frame no query owns) MUST make the driver throw, and the engine stays unblocked.
 # No row consults swipl, so no testset can run without an assertion.
 using Test, LogicKernel
@@ -187,7 +187,7 @@ end
     ld, t, n0, dead_cells = _gd_heap()
     key = _gd_atom(ld, "gd_var")
     ld.gvar_nb_vars[key] = ld.slots[t + 2] & LK.VALUE_MASK       # the value of the second root is also a global variable's value
-    @test LK.gc_count_gvar_refs(ld) == 1
+    ld.gvar_grefs = 1                                            # as nb_setval/2 counts it
     before = _gd_views(ld, t, 2)
     gv0 = _gd_word(ld, ld.gvar_nb_vars[key], Dict{Int, Int}(), 0)
     @test gv0[1] === :cmp && _gd_nodes(gv0) >= 5
@@ -390,8 +390,8 @@ end
 
 @testset "signals and counters: SIG_GC is cleared, SIG_TUNE_GC kept, gc.inferences is the inference count" begin
     ld, t, n0, dead_cells = _gd_heap()
-    LK.raiseGcSignal!(ld, LK.SIG_GC)
-    LK.raiseGcSignal!(ld, LK.SIG_TUNE_GC)
+    LK.raiseSignal(ld, LK.SIG_GC)
+    LK.raiseSignal(ld, LK.SIG_TUNE_GC)
     @test LK.pendingGcSignal(ld, LK.SIG_GC) && LK.pendingGcSignal(ld, LK.SIG_TUNE_GC)
     ld.statistics.inferences = 424242
     ld.gc.inferences = 0
@@ -402,7 +402,7 @@ end
     # a collection that declines clears nothing
     ld2, t2, _, _ = _gd_heap()
     ld2.gc.status.blocked = 1
-    LK.raiseGcSignal!(ld2, LK.SIG_GC)
+    LK.raiseSignal(ld2, LK.SIG_GC)
     ld2.gc.inferences = 7
     ld2.statistics.inferences = 99
     @test LK.garbageCollect(ld2, _GD_GC) == LK.BOOLEX_FALSE
@@ -566,19 +566,19 @@ end
 
 # G1GC2-E5 (tools/mutants/G1GC2.py): `ensureGlobalSpace` reads `fits` AGAIN after a collection that ran (pl-gc.c:4714-4719, `hasGlobalSpace(n)` after `considerGC`).
 # The engine has no query, so `registers_fr == 0`: the foreign safe point of functor/3, =../2 and '$length'/2 (the driver's else arm), where the real collector runs.
-# The limit is set one word under what the request needs NOW, so the call fits only if the collection really freed room: the answer `true`, the statistics record,
+# `hasGlobalSpace_(n)` is `gTop + n <= gMax` (pl-incl.h:2662-2668), the stack limit is read only when the stack must grow (pl-gc.c `grow_stacks`). The request is one cell
+# more than the room under the modelled size and the limit refuses every growth, so the call fits only if the collection really freed room: the answer `true`, the statistics record,
 # the moved `gTop` and the independent reader's views are the observables; the control (a limit nothing could meet) answers false from the SAME code path.
 @testset "ensureGlobalSpace at a foreign safe point: a collection that gains room lets the call through the limit (G1GC2-E5)" begin
-    n = 4
     ld, t, n0, dead_cells = _gd_heap()
     before = _gd_views(ld, t, 2)
     @test length(dead_cells) >= 10 && !isempty(before) &&
         all(v -> _gd_nodes(v) >= 7, before)
     @test ld.query == 0                                          # no query: registers_fr is not even read, the else arm of get_vmi_state
-    use0 = LK._stacks_in_use(ld, n)
     gtop0 = ld.gTop
-    ld.stacks_limit = use0 - 1                                   # the request does not fit as the stacks are
-    @test !(LK._stacks_in_use(ld, n) <= ld.stacks_limit) && !ld.exception_processing
+    n = LK._globalMax(ld) - ld.gTop + 1                          # one cell more than the room: the request does not fit as the stacks are
+    ld.stacks_limit = 1                                          # no growth is within the limit
+    @test ld.gTop + n > LK._globalMax(ld) && !ld.exception_processing
     ld.gc_force = true
     st = ld.gc.stats
     i0, c0 = st.last_index, st.totals.collections
@@ -588,19 +588,19 @@ end
     rec = LK.last_gc_stats(st)
     @test rec.global_before > 0 && rec.global_after < rec.global_before
     @test ld.gTop <= gtop0 - length(dead_cells)                  # the dead term's cells are gone: the room that was gained
-    @test LK._stacks_in_use(ld, n) <= ld.stacks_limit            # fits now ...
+    @test ld.gTop + n <= LK._globalMax(ld)                       # fits now ...
     @test r === true                                             # ... and the re-check says so (the mutant keeps the stale `fits` and raises)
     @test !ld.exception_processing && ld.outofstack === nothing
     @test !isempty(_gd_views(ld, t, 2)) && _gd_views(ld, t, 2) == before
 
     # the control: the SAME call with a limit no collection could meet collects, still does not fit, and raises the overflow
     ld2, t2, _, dead2 = _gd_heap()
-    floor_use = LK._stacks_in_use(ld2, 0) - ld2.gTop - 1         # under the stacks even with an empty global stack
-    ld2.stacks_limit = floor_use
+    n2 = LK._globalMax(ld2) + 1                                  # over the room even with an empty global stack
+    ld2.stacks_limit = 1
     ld2.gc_force = true
     st2 = ld2.gc.stats
     c2 = st2.totals.collections
-    r2 = LK.ensureGlobalSpace(ld2, n, LK.ALLOW_GC, :probe_nogain)
+    r2 = LK.ensureGlobalSpace(ld2, n2, LK.ALLOW_GC, :probe_nogain)
     @test ld2.gc_safe_hits == [:probe_nogain] && st2.totals.collections == c2 + 1
     @test r2 === false && ld2.outofstack === :global && ld2.exception_processing
 end
@@ -635,15 +635,20 @@ end
     ld.lTop = lt0
 end
 
-@testset "gc_count_gvar_refs counts the global-stack values of the nb_ variables only" begin
+@testset "gvars_to_term_refs: one reference for each value on the global stack, as many as gvar_grefs" begin
     ld, t, n0, dead_cells = _gd_heap()
-    @test LK.gc_count_gvar_refs(ld) == 0
-    ld.gvar_nb_vars[_gd_atom(ld, "gd_v1")] = ld.slots[t + 1] & LK.VALUE_MASK     # a compound (or a reference to one)
-    @test LK.gc_count_gvar_refs(ld) == 1
-    ld.gvar_nb_vars[_gd_atom(ld, "gd_v2")] = _gd_atom(ld, "plain")              # an atom: not a global value
-    @test LK.gc_count_gvar_refs(ld) == 1
-    ld.gvar_nb_vars[_gd_atom(ld, "gd_v3")] = ld.slots[t + 2] & LK.VALUE_MASK
-    @test LK.gc_count_gvar_refs(ld) == 2
+    v = _gd_atom(ld, "gd_v1")
+    ld.gvar_nb_vars[v] = w = ld.slots[t + 1] & LK.VALUE_MASK                    # a compound (or a reference to one)
+    ld.gvar_nb_vars[_gd_atom(ld, "gd_v2")] = _gd_atom(ld, "plain")              # an atom: not on the global stack
+    for grefs in (0, 1)                                                         # 0: the table is not looked at
+        ld.gvar_grefs = grefs
+        fid, sb = LK.gvars_to_term_refs(ld)
+        @test ld.fliframes[ld.fli_context].size == grefs
+        LK.term_refs_to_gvars(ld, fid, sb)
+        @test ld.gvar_nb_vars[v] == w
+    end
+    ld.gvar_grefs = 2                                                           # assert(LD->gvar.grefs == found)
+    @test_throws ErrorException LK.gvars_to_term_refs(ld)
 end
 
 @testset "gcEnsureSpace: the terms of lneeded, the spare arm, the growing arm, the overflow" begin
@@ -655,16 +660,12 @@ end
     vm = LK.gc_get_vmi_state(ld, 0, nothing)
     @test LK.gcEnsureSpace(ld, vm) == LK.BOOLEX_TRUE
     @test (ld.lMax, ld.local_spare) == (lm0, sp0)
-    # the global variables: SIZEOF_FLIFRAME + n + 2, n the larger of the hint and the real count; exact fit uses nothing, one more uses the spare
-    for (hint, real) in ((5, 0), (0, 1), (3, 1))
-        n = max(hint, real)
-        need = LK.SIZEOF_FLIFRAME + n + 2
+    # the global variables: SIZEOF_FLIFRAME + gvar_grefs; exact fit uses nothing, one more uses the spare
+    for n in (5, 1)
+        need = LK.SIZEOF_FLIFRAME + n
         for (extra, spare_used) in ((0, false), (1, true))
             ld = scratch()
-            ld.gvar_grefs = hint
-            for i in 1:real
-                ld.gvar_nb_vars[_gd_atom(ld, "gd_k$i")] = LK.makeRefG(1)          # a global reference value
-            end
+            ld.gvar_grefs = n
             lm0, sp0 = ld.lMax, ld.local_spare
             ld.lTop = lm0 - need + extra
             vm = LK.gc_get_vmi_state(ld, 0, nothing)
@@ -708,63 +709,79 @@ end
     @test LK.gcEnsureSpace(ld, vm) == LK.LOCAL_OVERFLOW
 end
 
-@testset "tight, growStacks_tight!, shiftTightStacks!: the formula of pl-gc.c tight() in positions" begin
+@testset "tight, shiftTightStacks!: the formula of pl-gc.c tight()" begin
     scratch() = _rdb(Tuple{_R, Union{Nothing, _R}}[]).ld
+    sizes(ld) = (ld.lMax + ld.local_spare, ld.global_size, ld.trail_size)
     ld = scratch()
     @test LK.tight(ld, :local) == 0 && LK.tight(ld, :global) == 0 &&
         LK.tight(ld, :trail) == 0
     @test LK.GROW_TIGHT != 0
-    size = ld.lMax + ld.local_spare
+    # the local stack, small: a third of its size is below LOCAL_MARGIN (min_free), which decides; the size is without the spare
     gap = ld.local_def_spare - ld.local_spare
-    mr = max(size ÷ 3, LK.LOCAL_MARGIN)
-    @test mr == size ÷ 3 > 0
-    # the boundary: room == min_room + gap is not tight, one less is
-    ld.lTop = ld.lMax - (mr + gap)
+    @test ld.lMax ÷ 3 < LK.LOCAL_MARGIN
+    ld.lTop = ld.lMax - (LK.LOCAL_MARGIN + gap)
     @test LK.tight(ld, :local) == 0
     ld.lTop += 1
     @test LK.tight(ld, :local) == LK.GROW_TIGHT
-    # the global stack and the trail are never tight
-    @test LK.tight(ld, :global) == 0 && LK.tight(ld, :trail) == 0
     # the spare gap moves the boundary
     ld = scratch()
     ld.local_spare = ld.local_def_spare - 7
-    size = ld.lMax + ld.local_spare
-    mr = max(size ÷ 3, LK.LOCAL_MARGIN)
-    ld.lTop = ld.lMax - (mr + 7)
+    ld.lTop = ld.lMax - (LK.LOCAL_MARGIN + 7)
     @test LK.tight(ld, :local) == 0
     ld.lTop += 1
     @test LK.tight(ld, :local) == LK.GROW_TIGHT
-    # the floor: a small stack's third is below LOCAL_MARGIN, which then decides
+    # grown: a third of the size, in bytes as upstream's
     ld = scratch()
-    ld.lMax = 300
-    ld.local_spare = 0
-    ld.local_def_spare = 0
-    ld.lTop = 0
-    @test 300 ÷ 3 < LK.LOCAL_MARGIN
-    @test LK.tight(ld, :local) == LK.GROW_TIGHT                   # room 300 < LOCAL_MARGIN
-    # not tight: growStacks_tight! and shiftTightStacks! change nothing
+    @test LK.growStacks(ld, 100_000, 0, 0) == LK.BOOLEX_TRUE
+    room = cld((8 * ld.lMax) ÷ 3, 8)
+    @test room > LK.LOCAL_MARGIN && ld.local_spare == ld.local_def_spare
+    ld.lTop = ld.lMax - room
+    @test LK.tight(ld, :local) == 0
+    ld.lTop += 1
+    @test LK.tight(ld, :local) == LK.GROW_TIGHT
+    # the global stack: a third of its size
     ld = scratch()
-    lm0, sp0 = ld.lMax, ld.local_spare
-    @test LK.growStacks_tight!(ld, 0) == LK.BOOLEX_TRUE
+    room = cld((8 * LK._globalMax(ld)) ÷ 3, 8)
+    LK.allocGlobalCells!(ld, LK._globalMax(ld) - room - ld.gTop)
+    @test LK.tight(ld, :global) == 0
+    LK.allocGlobalCells!(ld, 1)
+    @test LK.tight(ld, :global) == LK.GROW_TIGHT && LK.tight(ld, :trail) == 0
+    before = sizes(ld)
     @test LK.shiftTightStacks!(ld) == LK.BOOLEX_TRUE
-    @test (ld.lMax, ld.local_spare) == (lm0, sp0)
+    @test sizes(ld) == (before[1], 2 * before[2], before[3])      # that stack alone
+    # the trail: a third of its size and a sixth of the global stack's (GLOBAL_TRAIL_RATIO), so a large global stack makes an empty trail tight
+    @test LK.tight(ld, :trail) == 0
+    @test LK.growStacks(ld, 0, LK.GROW_TIGHT, 0) == LK.BOOLEX_TRUE
+    @test isempty(ld.trail) ||
+        8 * length(ld.trail) < (8 * LK._trailMax(ld)) ÷ 3
+    @test (8 * LK._trailMax(ld)) ÷ 3 < 8 * LK._trailMax(ld) <
+        (8 * LK._trailMax(ld)) ÷ 3 + (8 * LK._globalMax(ld)) ÷ 6
+    @test LK.tight(ld, :trail) == LK.GROW_TIGHT && LK.tight(ld, :global) == 0
+    before = sizes(ld)
+    @test LK.shiftTightStacks!(ld) == LK.BOOLEX_TRUE
+    @test sizes(ld) == (before[1], before[2], 2 * before[3])
+    # nothing tight: nothing changes
+    ld = scratch()
+    before = sizes(ld)
+    @test LK.shiftTightStacks!(ld) == LK.BOOLEX_TRUE
+    @test sizes(ld) == before
     # tight: the stack grows to the next size
     ld = scratch()
-    lm0, sp0 = ld.lMax, ld.local_spare
-    before = lm0 + sp0
-    ld.lTop = lm0 - 10
+    before = sizes(ld)
+    ld.lTop = ld.lMax - 10
     @test LK.tight(ld, :local) == LK.GROW_TIGHT
     @test LK.shiftTightStacks!(ld) == LK.BOOLEX_TRUE
-    @test ld.lMax + ld.local_spare == 2 * before
+    @test sizes(ld) == (2 * before[1], before[2], before[3])
     @test LK.tight(ld, :local) == 0                              # no longer tight
-    # tight and the limit refuses: the overflow code, nothing grown
+    # tight and the limit refuses: the overflow code of the limit, nothing grown, the spare still reserved
     ld = scratch()
-    lm0, sp0 = ld.lMax, ld.local_spare
-    ld.lTop = lm0 - 10
+    before = sizes(ld)
+    spares = (ld.local_spare, ld.global_spare, ld.trail_spare)
+    ld.lTop = ld.lMax - 10
     ld.stacks_limit = 1
-    @test LK.shiftTightStacks!(ld) == LK.LOCAL_OVERFLOW
-    @test ld.lMax + ld.local_spare == lm0 + sp0
-    @test LK.growStacks_tight!(ld, LK.GROW_TIGHT) == LK.LOCAL_OVERFLOW
+    @test LK.shiftTightStacks!(ld) == LK.STACK_OVERFLOW
+    @test sizes(ld) == before
+    @test (ld.local_spare, ld.global_spare, ld.trail_spare) == spares
 end
 
 @testset "a corrupted engine MUST make the driver throw, and the flags are put back" begin

@@ -11,7 +11,8 @@ using Test
 
 const _VK_ROOT = joinpath(@__DIR__, "..")
 # files under packages/ that are neither Julia nor on the list: two tables tools/gen_*.py write, and filesex.pl, which is not the pin's
-# blob but the one of a later commit of packages-clib
+# blob 03b29b0fcf936c3584734f77efdf6cb95d5f941b (packages-clib 1bf95202fc6b) but the sync target's, 9d5f97c9833ac8804e316bfcd0f84fa4446b5788
+# (packages-clib 5b42736): a named difference that ends with the move of the pin
 const _VK_OURS = [
     "packages/clib/filesex.pl",
     "packages/semweb/unicode_map.txt",

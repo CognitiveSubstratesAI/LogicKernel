@@ -13,8 +13,7 @@
 #     without a byte order mark are opened with the options the rows list and read through the kernel's
 #     own `Sgetcode` on the stream the blob names; swipl's driver prints the same codes with get_code/2;
 #     the encoding and the BOM flag are compared too;
-#   * WHITE-BOX: the refusals by name (pipe, lock, locale, unicode_atoms, an encoding the stream layer
-#     lacks, a newline mode swipl answers unstably), the blob form on a term type with a
+#   * WHITE-BOX: the refusals by name (unicode_atoms, a newline mode swipl answers unstably), a pipe, the blob form on a term type with a
 #     small payload (a blob is an atom: no payload needed), the stream table's accounting, the blob's
 #     identity (a unique atom per stream), and `PL_get_file_name`.
 using Test, LogicKernel
@@ -691,33 +690,15 @@ end
 end
 
 # ---- WHITE-BOX: what has no swipl row, each with its reason
-@testset "refusals by name: pipes, locks, locales, unicode_atoms and encodings the kernel lacks" begin
+@testset "a pipe opens and creates no file" begin
     gd = LK.PL_global_data{_TL}()
     ld = LK.PL_local_data{_TL}(gd)
     dir = mktempdir()
     try
-        f = _tls(joinpath(dir, "f1"))
         v() = mk_var(_TL, LK.fresh_var_keys!(1))
-        function opts(text::String)
-            st, a = kcall(gd, ld, "term_to_atom", _TL[v(), lk_gnd(_TL, text)])
-            @assert st === :true
-            return a[1]
-        end
-        # swipl opens these (a pipe, a lock, a locale, utf16le, `text`); the kernel
-        # refuses them BY NAME, before it opens a file (nothing is created)
-        for (mode, o) in (
-            (:write, "[lock(write)]"), (:write, "[lock(shared)]"),
-            (:write, "[locale(foo)]"),
-            (:write, "[unicode_atoms(nfc)]"), (:write, "[encoding(utf16le)]"),
-            (:write, "[encoding(text)]"), (:write, "[encoding(wchar_t)]")
-        )
-            ldx = LK.PL_local_data{_TL}(gd)             # a refusal leaves its query open: a local data each
-            st, _ = kcall(gd, ldx, "open", _TL[f, _tls(mode), v(), opts(o)])
-            @test (o, st) == (o, :notported)
-        end
         pipe = mk_expr(_TL, _TL[_tls(:pipe), lk_gnd(_TL, "true")])
         st, _ = kcall(gd, LK.PL_local_data{_TL}(gd), "open", _TL[pipe, _tls(:read), v()])
-        @test st === :notported
+        @test st === :true                              # Sopen_pipe: `/bin/sh -c true`
         @test !ispath(joinpath(dir, "f1"))
     finally
         rm(dir; recursive=true, force=true)
@@ -896,14 +877,49 @@ end
         )
         @test chomp(sw) == "instantiation_error"
     end
-    # the one flag LB2b still refuses by name: PL_FILE_SEARCH (0x04) calls system:absolute_file_name/3 (pl-files.c:446);
-    # OWNER LB4 (src/os/pl-files.jl get_file_name). PL_FILE_EXIST/READ/WRITE/EXECUTE/OSPATH/ABSOLUTE/NOERRORS are ported.
-    fid = LK.PL_open_foreign_frame(ld)
-    @test_throws LK.NotPortedError LK.PL_get_file_name(
-        ld, LK.PL_new_term_ref(ld), Int(LK.PL_FILE_SEARCH)
-    )
-    ld.exception_term != 0 && LK.PL_clear_exception(ld)
-    LK.PL_close_foreign_frame(ld, fid)
+    # PL_FILE_SEARCH (0x04), R2 LB4: get_file_name calls system:absolute_file_name/3 with the options access(exist|read|write|execute)
+    # the flags name (pl-files.c:446-480 at the pin) and returns the name it answers; PL_FILE_NOERRORS makes the call catch its
+    # exception. A name outside a query needs `ld.GD`, which PL_open_query sets: the test sets it, the built-ins have it.
+    # The expected values are the pinned swipl's (absolute_file_name/3, probed: exist, read, execute, [] and the unbound term).
+    ld.GD = gd
+    function search_of(x::_TL, flags::Int)
+        fid = LK.PL_open_foreign_frame(ld)
+        t = LK.PL_new_term_refs(ld, 1)
+        LK.putSlotValue!(ld, t + 1, x, LK.PutVarMap())
+        r = LK.PL_get_file_name(ld, t, flags | Int(LK.PL_FILE_SEARCH))
+        ball = ld.exception_term != 0 ? enc(lk_answer(ld, LK.PL_exception(ld, 0))) : nothing
+        ld.exception_term != 0 && LK.PL_clear_exception(ld)
+        LK.PL_close_foreign_frame(ld, fid)
+        return r, ball
+    end
+    EXIST, READ, EXEC, NOERR = Int(LK.PL_FILE_EXIST), Int(LK.PL_FILE_READ),
+    Int(LK.PL_FILE_EXECUTE), Int(LK.PL_FILE_NOERRORS)
+    @test search_of(_tls("/etc/passwd"), EXIST) == ("/etc/passwd", nothing)
+    @test search_of(_tls("/etc/passwd"), READ) == ("/etc/passwd", nothing)
+    @test search_of(_tls("/etc/passwd"), EXIST | READ) == ("/etc/passwd", nothing)
+    @test search_of(_tls("/bin/sh"), EXEC) == ("/bin/sh", nothing)
+    @test search_of(lk_gnd(_TL, "/etc/passwd"), EXIST) == ("/etc/passwd", nothing)   # a string name
+    @test search_of(_tls("/etc/../etc/passwd"), 0) == ("/etc/passwd", nothing)       # no access(_) option: the absolute name
+    r, ball = search_of(_tls("/nonexistent_lk_x"), EXIST)
+    @test r === nothing && ball !== nothing
+    @test occursin(_codes("existence_error"), ball) && occursin(_codes("source_sink"), ball)
+    @test occursin(_codes("/nonexistent_lk_x"), ball)
+    @test search_of(_tls("/nonexistent_lk_x"), EXIST | NOERR) == (nothing, nothing)   # PL_Q_CATCH_EXCEPTION
+    r, ball = search_of(mk_var(_TL, LK.fresh_var_keys!(1)), 0)
+    @test r === nothing && ball !== nothing && occursin(_codes("instantiation_error"), ball)
+    if _swipl() !== nothing
+        swp(g) = chomp(
+            read(
+                pipeline(`$(_swipl()) -q -g "$g" -t halt`; stderr=devnull), String
+            )
+        )
+        @test swp(
+            "catch(absolute_file_name('/nonexistent_lk_x',_,[access(exist)]),error(F,_),true), print(F), nl"
+        ) ==
+            "existence_error(source_sink,'/nonexistent_lk_x')"
+        @test swp("absolute_file_name('/etc/../etc/passwd',N,[]), print(N), nl") ==
+            "'/etc/passwd'"
+    end
 end
 
 @testset "Sopen_file's how string: the letters it knows, EINVAL for the rest" begin
@@ -918,7 +934,10 @@ end
         s, errno = LK.Sopen_file(p, "wm644")
         @test s isa LK.IOSTREAM && errno == 0
         LK.Sclose(s)
-        @test filemode(p) & 0o777 == (0o644 & ~LK._current_umask())
+        # get_mode (pl-stream.c) reads the first digit three times: 666, less the umask as open(2) takes it off
+        mask = ccall(:umask, Cuint, (Cuint,), 0o022)
+        ccall(:umask, Cuint, (Cuint,), mask)
+        @test filemode(p) & 0o777 == (0o666 & ~mask)
         s, errno = LK.Sopen_file(p, "rb")
         @test s isa LK.IOSTREAM && (s.flags & LK.SIO_TEXT) == 0 &&
             s.encoding == LK.ENC_OCTET
@@ -1104,7 +1123,11 @@ end
         @test s.handle isa LK.Sjulia_io && s.handle.io isa IOStream &&
             s.handle.io.name == "<fd 2>"
         @test (s.flags & LK.SIO_ISATTY) == 0 && (s.flags & LK.SIO_NBUF) != 0
-        # a standard stream put back after its stream was closed (restoreStandardStream) is file descriptor 2 too
+        # restoreStandardStream (pl-file.c:404) puts back the process's own stream, `Serror`
+        LK.setStandardStream(ld2, LK.SNO_USER_ERROR, LK.Suser_output(ld2))
+        @test LK.restoreStandardStream(ld2, LK.SNO_USER_ERROR) === s && LK.Suser_error(ld2) === s
+        # one that a host closed is made again, over file descriptor 2 too
+        LK.Sclose(s, ld2)
         r = LK.restoreStandardStream(ld2, LK.SNO_USER_ERROR)
         @test r isa LK.IOSTREAM && r === LK.Suser_error(ld2) && r !== s
         @test r.handle.io isa IOStream && r.handle.io.name == "<fd 2>"
@@ -1259,8 +1282,7 @@ end
         @test st === :true
         @test s.magic != LK.SIO_MAGIC                               # really closed (S1: kept open)
         fresh = LK.Suser_input(ld)
-        @test fresh isa LK.IOSTREAM && fresh !== s && fresh.magic == LK.SIO_MAGIC &&
-            LK.isSinput(fresh)
+        @test fresh === orig && fresh.magic == LK.SIO_MAGIC && LK.isSinput(fresh)    # freeStream: `new = Sinput`
         # and the stream that was put back is a standard stream again: closing it is a no-op
         st, _ = kcall(gd, ld, "close", _TL[_tls(:user_input)])
         @test st === :true && LK.Suser_input(ld) === fresh && fresh.magic == LK.SIO_MAGIC
@@ -1414,13 +1436,13 @@ end
         end
         @test length(distinct) == 3 && std[LK.SNO_PROTOCOL + 1] === nothing
         @test any(x -> count(y -> y === x, std) == 2, distinct)       # user_input is also current_input
-        refs0 = [x.references for x in distinct]
+        refs0 = [x.references[] for x in distinct]
         @test LK.referenceStandardStreams(ld) === nothing
         for (x, r0) in zip(distinct, refs0)
-            @test x.references == r0 + count(y -> y === x, std)
+            @test x.references[] == r0 + count(y -> y === x, std)
         end
         @test LK.unreferenceStandardStreams(ld) === nothing
-        @test [x.references for x in distinct] == refs0
+        @test [x.references[] for x in distinct] == refs0
 
         # PL_current_input / PL_current_output: Scurin / Scurout when open; NULL when unset or closed
         @test LK.PL_current_input(ld) === LK.Scurin(ld) === LK.Suser_input(ld)
@@ -1525,16 +1547,18 @@ end
         # setFileNameStream_unlocked: the name, forgotten by nothing or '' (NULL_ATOM / ATOM_); setFileNameStream is it plus true
         s2, _ = LK.Sopen_file(joinpath(dir, "g"), "w")
         @test LK.fileNameStream(gd, s2) === nothing
-        @test LK.setFileNameStream_unlocked(gd, s2, _tls(:abc)) === nothing
+        LK.PL_register_atom(ld, _tls(:abc))                       # `_unlocked`: the caller has registered the name
+        @test LK.setFileNameStream_unlocked(ld, gd, s2, _tls(:abc)) === nothing
         @test lk_eq(LK.fileNameStream(gd, s2), _tls(:abc))
-        @test LK.setFileNameStream_unlocked(gd, s2, _tls("")) === nothing
+        @test LK.setFileNameStream_unlocked(ld, gd, s2, _tls("")) === nothing
         @test LK.fileNameStream(gd, s2) === nothing
-        LK.setFileNameStream_unlocked(gd, s2, _tls(:abc))
-        @test LK.setFileNameStream_unlocked(gd, s2, nothing) === nothing
+        LK.PL_register_atom(ld, _tls(:abc))
+        LK.setFileNameStream_unlocked(ld, gd, s2, _tls(:abc))
+        @test LK.setFileNameStream_unlocked(ld, gd, s2, nothing) === nothing
         @test LK.fileNameStream(gd, s2) === nothing
-        @test LK.setFileNameStream(gd, s2, _tls(:def)) === true
+        @test LK.setFileNameStream(ld, gd, s2, _tls(:def)) === true
         @test lk_eq(LK.fileNameStream(gd, s2), _tls(:def))
-        @test LK.setFileNameStream(gd, s2, nothing) === true &&
+        @test LK.setFileNameStream(ld, gd, s2, nothing) === true &&
             LK.fileNameStream(gd, s2) === nothing
         LK.Sclose(s2)
     finally

@@ -1,5 +1,5 @@
 # ORIGINAL: G1 (audit D-0966 (2), option (b)) — the stack shifter's counters tick where the stacks grow: test/core_lang/test_shift_counters_swipl.jl
-# allow-new-artifact: G1 kill rows of the shift counters (src/pl-gc.jl growStacks!/growStacks_trim!, src/pl-alloc.jl _growGlobalStack!, src/pl-inline.jl
+# allow-new-artifact: G1 kill rows of the shift counters (src/pl-gc.jl grow_stacks!/_shift_stacks!, src/pl-inline.jl
 # _trail_push!/_growTrail!), after test/core_lang/test_gc_stats_swipl.jl; upstream pl-gc.c grow_stacks :5419-5421, :5472, :5496-5499 at 18168e62.
 #   * DIFFERENTIAL against swipl at the pin: sc1 reads the three counters on a FRESH engine ([0,0,0], the FIRST row); sc2 a deep recursion
 #     (local_shifts), sc3 a long list (global_shifts), sc4 20000 trailed bindings under a choice point (trail_shifts), sc5 trim_stacks after a deep

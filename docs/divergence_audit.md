@@ -109,12 +109,9 @@ A marker's reason rots when the code around it moves on.
      saying what a collision costs.
    * **Recommend (a).** It is small, it is pinned by a test that feeds the colliding hash, and it
      makes the identity exact as upstream's handles are.
-2. **S33, the predicate-access stack's depth limit.**
-   * Upstream raises `representation_error(predicate references)` past 2^20 − 1000 nested
-     references and returns NULL to callers that handle it; the kernel's stack grows without limit.
-   * (a) Port it with its callers' NULL handling. (b) Leave it NOT PORTED, as the comment now says.
-   * **Recommend (b) until clause enumeration moves onto the VM (V9)**, where the callers change
-     anyway.
+2. **S33, the predicate-access stack's depth limit. DONE (S13DIVTHR4).**
+   * `pushPredicateAccessObj!` raises `representation_error('predicate references')` from 2^20 − 1000
+     references on, as upstream, and its callers fail with the error pending.
 3. **A staleness check in port_check.**
    * Four stale markers in 40 suggest about 30 in the population.
    * The check: a `# DIVERGES` or `# NOT PORTED` comment that names a plan step (`V5`, `V9`, `R1`,
@@ -220,3 +217,41 @@ Also noted, and left as is: S21, upstream's database starts at generation 1 and 
 data, and clause GC marks the frames of the one it is given (now in the comment). S34, the dispatch
 index qualified by its table would mirror upstream's function test more closely; the name test is
 equivalent today.
+
+## Known differences of the atom collector (S13G1A, 2026-12-23)
+
+`pl_garbage_collect_atoms` (`src/pl-fli.jl`) differs from upstream at 18168e62 in the rows below. Each names
+the step that removes it and the test that pins the kernel's answer.
+
+| difference | upstream | the kernel | removed by | pinned in |
+|---|---|---|---|---|
+| Blobs that are no text (`_agc_may_free`) | freed when nothing refers to them; the type's `release` is called first and may refuse | the same for every kernel type | B1 | `test/core_lang/test_s13b1d_wb.jl`, `test/core_lang/test_s13b1a_wb.jl` |
+| Other threads (`markAtomsCreatedThreads`) | their stacks are marked while they run; a thread that is created and not running is passed over | the same, and more is kept: the queue of a created thread is marked, and a message queued while a collection runs | S13GCLIFT2 | `test/core_lang/test_s13t1_wb.jl`, `test/core_lang/test_s13g1a_wb.jl`, `test/core_lang/test_s13b1a_wb.jl` |
+| A second local data the host made with `PL_local_data{T}(gd)` (`markAtomsHostEngines`) | none: a thread has one local data, `PL_create_engine` makes a record for another | it shares the main thread's record; every such engine that still exists is marked (`gd.thread.host_engines`, held weakly; its standard streams keep a constructor-made engine alive). While two of them run with one record, the sweep frees no slot: the atoms stay in `invalid_atoms` for a later collection | none (forced by the constructor) | `test/core_lang/test_s13gclift3_wb.jl`, `test/core_lang/test_s13g1a_wb.jl` |
+| The default margin (`do_init_atoms!`) | 10000: a collection starts by itself | 0: only `garbage_collect_atoms/0` collects | S13G1B | `test/core_lang/test_s13g1a_wb.jl` |
+
+## packages/libedit: the system library in place of the bundled fork (S13EDIT4)
+
+Upstream builds its bundled libedit fork unless `SYSTEM_LIBEDIT` is set; this port calls the system `libedit.so.2`
+(`packages/libedit/libedit4pl.jl`). Six operations of the fork are not in it. Each row says what the C uses it for.
+
+| Operation | Use in libedit4pl.c | Here |
+|---|---|---|
+| EL_WORDCHARS | `el_set(In, wordchars(Text))`: the characters that make up a word | the call fails with no message, as upstream's `SYSTEM_LIBEDIT` build |
+| EL_ATTRS | `el_set(In, attrs(Off, On))`: the terminal attributes of the prompt | as EL_WORDCHARS |
+| EL_ERASELINE | the wrapped output write takes the input line off the screen first | no Prolog request reaches it: output is written where the caret is and the line returns at the next key, as in upstream's `SYSTEM_LIBEDIT` build |
+| EL_WCWIDTH | `el_wrap/5` gives libedit the column width function (`PL_wcwidth`, or the Epilog measure) | no Prolog request reaches it: libedit's own widths are used |
+| EL_GETSZFN | Windows only: the terminal size function for an Epilog window | not reachable: the `__WINDOWS__` branches are not ported |
+| EL_GETHANDLE | Windows only: the console handles | not reachable: on POSIX the C uses EL_GETFP, which the system library has |
+
+## Package rows (audit D-1633 items 2 and 3)
+
+| Item | Upstream | Here |
+|---|---|---|
+| packages/chr `chr_support.c` | neither compiles nor loads it: `packages/chr/CMakeLists.txt` builds no object of it, and the `load_foreign_library(chr_support)` line of `chr_hashtable_store.pl` is commented out | the C is ported (`packages/chr/chr_support.jl`) and stays, so the port covers the package's C file; no `static_extensions` row, so `use_foreign_library(foreign(chr_support))` finds no library and the directive succeeds, as in swipl. The raised term is swipl's, `error(shared_object(open, Message), context(system:open_shared_object/3, _))` (audit D-1637; before it, `existence_error(foreign_extension, chr_support)`, which is gone for every library no static extension names). Pinned by `t_no_such_library` and `t_directive_succeeds` in `test/library/test_s13chr_support.pl`; `install_chr_support` binds it for a caller in Julia |
+| packages/libedit `el_sighandler`, `prepare_signals`, `restore_signals` | the handler is installed with `sigaction` and runs inside the interrupted code; SIGUSR2 is the default `el_signals[0]` | libuv handles take the signals and `el_sighandler` runs at the read loop's next turn (up to `EL_WAIT_SLICE`, 100 ms, later). A signal Julia keeps gets no handler: SIGUSR2, so the default `alert_signo` installs none. An old action that is a function is not called: the signal is sent again after `restore_signals`. A forced difference: a Julia function cannot be that handler. Pinned by `test/library/test_s13edsig_wb.jl` and `test/library/test_s13edit3_wb.jl` |
+| packages/cpp | a C++ header interface to the foreign language interface: `SWI-cpp.h`, `SWI-cpp2.h`, `SWI-cpp2.cpp`, `SWI-cpp2-plx.h` and `SWI-cpp2-atommap.h` are installed for C++ code to build foreign predicates with (documented in `pl2cpp.plx`; `likes.cpp` is the example, `test_cpp.pl` and `test_ffi.pl` the tests of the headers) | not ported, a forced difference: a C++ header interface has no meaning for a Julia kernel. Nothing here replaces it: there is no C++ interface to the kernel, and the headers' tests have no counterpart |
+| packages/semweb `rdf_db.c` `rdf_print_predicate_cloud`: a first argument that names no predicate | the result -1 of `get_existing_predicate` counts as true, so the function goes on with a predicate that was not filled | the pending error is raised: there is no unfilled pointer to go on with. Pinned by the second test set of `test/library/test_s13divsem_debug_swipl.jl` |
+| packages/ssl `test_ssl.pl`: three test keys | the file holds an EC private key and an Ed25519 private and public key as text (`ec_private_key_pem/1`, `ed25519_private_key_pem/1`, `ed25519_public_key_pem/1`) | the text is removed; the three predicates read `ec.key`, `ed25519.key` and `ed25519.pub` from the directory named by `LK_SSL_TEST_KEYS`, which the driver `test/library/ssl_test_keys.jl` makes with the openssl program in a temporary directory removed afterwards (no openssl: it fails, naming the program). The certificate files of the other units are made the same way, by a port of `mkcerts.pl.in` and the steps of upstream's `etc/README`, in a temporary directory with copies of `test_ssl.pl` and `https.pl`: no certificate or key file is committed. Pinned by `test/library/test_s13plt_ssl.jl` |
+| packages/jpl `jpl.c` `predspecs`, `install`: how Java reaches the natives | the JVM finds each native as an exported symbol of libjpl, which `Prolog.java` loads by name | jpl.c is ported into Julia: RegisterNatives with `@cfunction` entries in place of exported symbols. Pin: `test/foreign/test_s13jplp12_jpl.jl` (Java calls `get_syntax` and `thread_self`; mutant JPLP12-1 drops one registration) |
+| packages/jpl `jpl.pl` `load_foreign_library(foreign(libjpl))` | `dlopen`s libjpl and runs its install function | there is no libjpl: `open_shared_object` answers the name "libjpl" with an entry for the ported code, whose install function `call_shared_object_function/2` runs; `Prolog.java`'s own load is given the libjvm already loaded (`JPL.setNativeLibraryPath`). Pin: the same file |

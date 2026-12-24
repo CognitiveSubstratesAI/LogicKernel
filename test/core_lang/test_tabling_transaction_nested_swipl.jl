@@ -412,7 +412,8 @@ function _tn_abolish_obs()::Vector{String}
     push!(obs, "setup=$(_tn_do(gd, ld, "tn_setup"))")
     cand = [
         t for
-        t in gd.tries if t.IDG !== nothing && t.variant != 0 && !LK._wl_is(t, LK.WL_DYNAMIC)
+        t in (LK.trie_entry(gd.tries, i) for i in eachindex(gd.tries)) if
+        t !== nothing && t.IDG !== nothing && t.variant != 0 && !LK._wl_is(t, LK.WL_DYNAMIC)
     ]
     push!(obs, "tables=$(length(cand))")
     if length(cand) == 1

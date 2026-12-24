@@ -1,15 +1,23 @@
-# ORIGINAL: MAINGAP1 — rows of pl-main.c `main`, `force_malloc_dependency` and `__asan_default_options` (src/pl-main.jl), against swipl 10.1.20
-# where it can be queried.
+# ORIGINAL: MAINGAP1 — rows of pl-main.c `main` (src/pl-main.jl), pl-atom.c `atom_generator_create_key` (src/pl-atom.jl) and the declared-equivalent
+# rows of pl-atom.c `static_assert` and `track_atom` and pl-wam.c `API_STUB`, against swipl 10.1.20 where it can be queried.
 # test/core_lang/test_maingap1.jl — NOT RUN when written (edit-only lane):
 #   * `main`: the oracle rows of evidence/MAINGAP1/main_rows.out (swipl 10.1.20, `swipl -f none -F none <args>`, LC_ALL=C: exit status and the standard
 #     output of the `-g` goal); the kernel's `main(gd, ld, argv)` runs with `gd.halt_exit = false` (the seam: statuses are recorded in
 #     `gd.halt_exited`, not the process ended) and must answer the same status and print the same output; a failing option parse halts with 1 and
 #     answers 1; `epilog = true` sets the `epilog` flag (pl-main.c: `PL_set_prolog_flag("epilog", PL_BOOL, true)`, SWIPL_EPILOG builds), swipl
 #     itself has none (`n`).
+#   * `atom_generator_create_key`: the semantics of `pthread_key_create`/`pthread_setspecific`/`pthread_getspecific` (a static C key; swipl cannot be
+#     queried): a fresh key reads 0, a set value is read back, two keys are independent, the values are kept per thread id.
+#   * `static_assert` (pl-atom.c:233): the layout of `PL_blob_t` it guards is a C layout with nothing to guard in Julia; the rows show the type is `(flags, name)` and
+#     that registering it alters neither the type value nor the five statistics' initial 0.
+#   * `track_atom` (pl-atom.c:1108, O_DEBUG_ATOMGC only): the kernel's atom registration table has no `$track_atom/2`; swipl 10.1.20 has none either
+#     (evidence/MAINGAP1/probe_track_atom.out: `track_atom_defined=no`, `raised($track_atom/2)`).
+#   * `API_STUB` (pl-wam.c:366): the wrapper it generates for `PL_open_foreign_frame` — the API call opens a frame and closing it gives back the
+#     local stack.
 using Test, LogicKernel
 const LK = LogicKernel
 
-# TERM TYPES PER CHUNK: ALL — the term layer: src/pl-main.jl (main) over the engine
+# TERM TYPES PER CHUNK: ALL — the term layer: src/pl-main.jl (main) over the engine, src/pl-atom.jl (the key and the blob registration)
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _MG = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
@@ -82,6 +90,63 @@ end
     @test r == 0
     r, exited, o = _mg_run(["-g", goal, "-t", "halt"]; epilog=false)
     @test o == "n\n"
+end
+
+# pl-atom.c atom_generator_create_key: pthread_key_create(&key, NULL); the values are per thread (pthread_setspecific/getspecific; 0 = NULL).
+@testset "MAINGAP1 pl-atom.c atom_generator_create_key" begin
+    k = LK.atom_generator_create_key()
+    @test k isa LK.atom_generator_key
+    @test isempty(k.values)
+    @test LK.atom_generator_getspecific(k) == 0
+    LK.atom_generator_setspecific!(k, 42)
+    @test LK.atom_generator_getspecific(k) == 42
+    @test collect(keys(k.values)) == [Threads.threadid()]
+    LK.atom_generator_setspecific!(k, 7)                        # a second set replaces
+    @test LK.atom_generator_getspecific(k) == 7
+    @test length(k.values) == 1
+    k2 = LK.atom_generator_create_key()                         # two keys are independent
+    @test LK.atom_generator_getspecific(k2) == 0
+    LK.atom_generator_setspecific!(k2, 9)
+    @test LK.atom_generator_getspecific(k) == 7
+    @test LK.atom_generator_getspecific(k2) == 9
+    @test k.values !== k2.values
+end
+
+# pl-atom.c static_assert(sizeof(reserved) + 5*sizeof(size_t) == 8*sizeof(void*)): PL_blob_t's foreign layout; here a type is (flags, name, hooks) and
+# its five statistics are fields of the registration, 0 at the start.
+@testset "MAINGAP1 pl-atom.c static_assert: PL_blob_t and the statistics fields" begin
+    # flags, name and the hooks, in the order of SWI-Prolog.h:813-820 (after `magic`)
+    @test fieldnames(LK.PL_blob_t) ==
+        (:flags, :name, :release, :compare, :write, :acquire, :save, :load)
+    @test fieldnames(LK.blob_registration)[(end - 4):end] ==
+        (:gc_margin, :unregistered, :non_garbage, :live, :space)
+    atoms = LK.do_init_atoms!(LK.atoms_t())
+    ty = LK.PL_blob_t(LK.PL_BLOB_UNIQUE | LK.PL_BLOB_NOCOPY, "maingap1_blob")
+    reg = LK.PL_register_blob_type(atoms, ty)
+    @test reg.type === ty
+    @test (reg.type.flags, reg.type.name) ==
+        (LK.PL_BLOB_UNIQUE | LK.PL_BLOB_NOCOPY, "maingap1_blob")
+    @test (reg.gc_margin, (@atomic reg.unregistered), reg.non_garbage, (@atomic reg.live), (@atomic reg.space)) ==
+        (0, 0, 0, 0, 0)
+end
+
+# pl-atom.c track_atom: PRED_IMPL("track_atom", 2, ...) under O_DEBUG_ATOMGC; swipl 10.1.20 (release): current_predicate('$track_atom'/2) fails
+# and calling it raises existence_error(procedure, '$track_atom'/2).
+@testset "MAINGAP1 pl-atom.c track_atom: no \$track_atom/2 in the atom table" begin
+    @test !isempty(LK.PL_predicates_from_atom)
+    @test any(e -> e.predicate_name == "current_atom", LK.PL_predicates_from_atom)
+    @test !any(e -> occursin("track_atom", e.predicate_name), LK.PL_predicates_from_atom)
+end
+
+# pl-wam.c API_STUB: the API call PL_open_foreign_frame() (the DECL_LD-less wrapper) opens a frame; PL_close_foreign_frame() gives the local stack back.
+@testset "MAINGAP1 pl-wam.c API_STUB: PL_open_foreign_frame and PL_close_foreign_frame ($(LK_TERM_IMPL))" begin
+    ld = LK.PL_local_data{_MG}(LK.PL_global_data{_MG}())
+    l0 = ld.lTop
+    fid = LK.PL_open_foreign_frame(ld)
+    @test fid != 0
+    @test ld.lTop != l0
+    LK.PL_close_foreign_frame(ld, fid)
+    @test ld.lTop == l0
 end
 
 # pl-main.c force_malloc_dependency (`_PL_tc_malloc_base = malloc(1)`: a non-NULL pointer, never freed upstream) and __asan_default_options.

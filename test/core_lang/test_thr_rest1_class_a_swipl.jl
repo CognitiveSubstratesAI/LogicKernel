@@ -67,11 +67,15 @@ _ended(info)::Bool =
     timedwait(() -> istaskdone(info.task::Task), 120.0) === :ok &&
     !istaskfailed(info.task::Task)
 
+# the id `alloc_thread` hands out next: the slot freed last, else the next one never used
+_next_tid(gd)::Int =
+    isempty(gd.thread.free) ? gd.thread.highest_allocated + 1 : last(gd.thread.free)
 function _spawn(gd, ld, goal::_R, alias::String, opts::_R...)
+    tid = _next_tid(gd)
     ok, _ = _call(ld, LK.pl_thread_create3_va, goal, LK.PL_new_term_ref(ld),
         _rlist(_rf("alias", _rs(alias)), opts...))
     @assert ok
-    return gd.thread.infos[gd.thread.highest_allocated]
+    return gd.thread.infos[tid]
 end
 _send(gd, ld, to::String, msg::String) =
     _ok(gd, ld, _rf("thread_send_message", _rs(to), _rs(msg)))
@@ -83,11 +87,11 @@ _worker(tag::String, before::_R...) = _rconj(before...,
     _rf("thread_send_message", _rs("main"), _rs(tag * "_ready")),
     _rf("thread_get_message", _rs(tag * "_go")))
 _main(gd) = gd.thread.infos[1]
-# A worker's local data (`alloc_thread` + `copy_local_data!`) has no standard streams: a thread of swipl has them from `copy_local_data`
+# A worker's local data (`alloc_thread`) has no standard streams: a thread of swipl has them from `copy_local_data`
 # (`copyStandardStreams`, pl-file.c:371-392, without PL_THREAD_CUR_STREAMS: streams 0..SNO_USER_ERROR shared with the creator, then
 # Scurin = Suser_input and Scurout = Suser_output). `printMessagev` reads `Suser_error` of the engine it runs in (pl-error.c), which
-# set_thread(debug_mode) and `$debug_thread_class` do for a running thread. The port of `copyStandardStreams` is the file step's
-# (src/pl-thread.jl, `copy_local_data!`): the helper does what it would, for the worker `wld` of the creator `ld`.
+# set_thread(debug_mode) and `$debug_thread_class` do for a running thread. A worker
+# made with `alloc_thread` alone has none: the helper does what `copy_local_data!` does, for the worker `wld` of the creator `ld`.
 function _copy_standard_streams!(wld, ld)
     for s in (LK.SNO_USER_INPUT, LK.SNO_USER_OUTPUT, LK.SNO_USER_ERROR)
         wld.IO_streams[s + 1] = ld.IO_streams[s + 1]
@@ -202,6 +206,25 @@ end
         _rf("domain_error", _rs("statistics_key"), _rs("foo"))
     )
     @test _err(gd, ld, ts(_rs("r03w"), _vv(), _vv()), inst)
+    # swipl: the system time of a thread is [0,0] (NO_THREAD_SYSTEM_TIME), also another thread's
+    for t in ("main", "r03w")
+        @test _ok(gd, ld, ts(_rs(t), _rs("system_time"), _rlist(_rg(0), _rg(0))))
+    end
+    # swipl: an error printed by the thread counts for it, not for main (pl-thread.c:7444-7449); not the count of statistics/2
+    info.thread_data.statistics.errors = 3
+    info.thread_data.statistics.warnings = 5
+    @test _ok(gd, ld, ts(_rs("r03w"), _rs("errors"), _rg(3)))
+    @test _ok(gd, ld, ts(_rs("r03w"), _rs("warnings"), _rg(5)))
+    @test _ok(gd, ld, ts(_rs("main"), _rs("errors"), _rg(ld.statistics.errors)))
+    # swipl: a blob is an atom and no key: domain_error(statistics_key,<stream>(..)); no lock stays held
+    blob = LK._blob_term!(gd.atoms, gd.atom_symbols, _R, info.symbol)
+    @test _err(gd, ld, ts(_rs("main"), blob, _vv()), _rf("domain_error", _rs("statistics_key"), blob))
+    @test _err(gd, ld, ts(_rs("r03w"), blob, _vv()), _rf("domain_error", _rs("statistics_key"), blob))
+    @test !LK.holdsLock(gd, LK.L_THREAD)
+    # an engine that is on no thread has no user time (pl-thread.c:7520: has_tid)
+    info.has_tid = false
+    @test _ok(gd, ld, ts(_rs("r03w"), _rs("cputime"), _rg(0.0)))
+    info.has_tid = true
     @test _send(gd, ld, "r03w", "r03_go")
     @test _ended(info)
     # swipl: ended, not joined -> permission_error(statistics,thread,Id); joined -> existence_error(thread,Id)
@@ -215,7 +238,6 @@ end
         ts(_rs("r03w"), _rs("errors"), _vv()),
         _rf("existence_error", _rs("thread"), _rs("r03w"))
     )
-    # NOT tested (named refusal, NotPortedError): thread_statistics of the MAIN thread asked from another thread (swipl answers).
 end
 
 @testset "THR-REST1 r04: set_thread/2 (swipl 10.1.20 errors; the record's state hand-written: thread_property/2 and the flag `debug` are not in the kernel)" begin
@@ -420,7 +442,7 @@ end
     @test _ok(gd, ld, cnt(head, _rs("r06w"), N), _rf("==", N, _rg(3)))
     @test _fails(gd, ld, cnt(head, _rs("r06w"), _rg(2)))
     @test _fails(gd, ld, cnt(head, _rs("r06w"), _rs("a")))
-    # swipl: size an integer > 0 (upstream's test: > 100*24 for 100 clauses; the kernel's sizeof_predicate is its own count: only > 0)
+    # swipl: size an integer > 0 (upstream's test: > 100*24 for 100 clauses)
     B = _vv()
     @test _ok(gd, ld, siz(head, _rs("r06w"), B), _rf("integer", B), _rf(">", B, _rg(0)))
     B = _vv()
@@ -525,14 +547,14 @@ end
     end
     # a Prolog signal (hand-written: swipl cannot raise one from Prolog): returned as its name, its bit cleared. Raised on the calling engine and
     # the foreign function called DIRECTLY: no Prolog step can dispatch it first
-    @test LK.raiseGcSignal!(ld, LK.SIG_CLAUSE_GC)
+    @test LK.raiseSignal(ld, LK.SIG_CLAUSE_GC)
     ok, t0 = _call(ld, LK.pl_thread_sigwait1_va, _vv())
     @test ok && lk_eq(lk_answer(ld, t0), _rs("prolog:clause_gc"))
     @test !LK.pendingGcSignal(ld, LK.SIG_CLAUSE_GC)
     LK.updateAlerted(ld)
     # two pending: the lower number first (the loop walks the bits upwards), the other stays
-    @test LK.raiseGcSignal!(ld, LK.SIG_CLAUSE_GC)
-    @test LK.raiseGcSignal!(ld, LK.SIG_ATOM_GC)
+    @test LK.raiseSignal(ld, LK.SIG_CLAUSE_GC)
+    @test LK.raiseSignal(ld, LK.SIG_ATOM_GC)
     ok, t0 = _call(ld, LK.pl_thread_sigwait1_va, _vv())
     @test ok && lk_eq(lk_answer(ld, t0), _rs("prolog:atom_gc"))
     @test LK.pendingGcSignal(ld, LK.SIG_CLAUSE_GC) &&
@@ -608,6 +630,8 @@ end
     i2 = LK.alloc_thread(gd)
     i3 = LK.alloc_thread(gd)
     @test isempty(visit())                       # reserved records and the caller are passed over
+    @atomic i2.thread_data.magic = LK.LD_MAGIC   # started: `initialise_thread`
+    @atomic i3.thread_data.magic = LK.LD_MAGIC
     # `info->status == PL_THREAD_RUNNING || info->in_exit_hooks`: a running thread that is not in its exit hooks is visited (TR1-M22 asks only the second)
     i2.status = LK.PL_THREAD_RUNNING
     seen = visit()
@@ -653,13 +677,14 @@ end
     gd, ld = _gd_ld()
     # swipl 10.1.20 (queried 2026-12-20): a thread created without alias runs set_thread(self, alias(zzz)); is_thread(zzz) is true, the thread is
     # reached by that alias, and joins with `true`. TR1-S3 answers true without entering the alias
+    tid = _next_tid(gd)
     ok, _ = _call(ld, LK.pl_thread_create3_va,
         _rconj(_rf("set_thread", _rs("self"), _rf("alias", _rs("r14a"))),
             _rf("thread_send_message", _rs("main"), _rs("r14_ready")),
             _rf("thread_get_message", _rs("r14_go"))),
         LK.PL_new_term_ref(ld), _rnil())
     @test ok
-    info = gd.thread.infos[gd.thread.highest_allocated]
+    info = gd.thread.infos[tid]
     @test _getmsg(gd, ld, "r14_ready")
     @test _ok(gd, ld, _rf("is_thread", _rs("r14a")))
     @test _ok(gd, ld, _rf("is_thread", _rg(info.pl_tid)))

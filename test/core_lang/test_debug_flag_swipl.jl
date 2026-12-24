@@ -444,6 +444,10 @@ _db_atom_list_enc(xs::Vector{String})::String =
     # `tracemode(true)` is reached by no flag path (the flag `debug` only turns tracing off): the direct calls. It switches the debug mode on too.
     trace_msgs() = msgs_with(_db_codes("trace_mode"))
     t0 = length(trace_msgs())
+    # No port is visible while tracing is on: `debug_msgs`/`trace_msgs` run goals, and a goal traced at a visible, leashed port asks for a
+    # command (end of file on the standard input then ends the process with status 4, in swipl as here).
+    visible = ld.debugstatus_visible
+    ld.debugstatus_visible = 0
     old = Ref(true)
     @test LK.tracemode(ld, true, old)
     @test old[] == false                                # the old trace mode
@@ -480,6 +484,7 @@ _db_atom_list_enc(xs::Vector{String})::String =
     _db_query(gd, ld, "r_off")
     @test !ld.debugstatus_tracing
     @test !ld.debugstatus_debugging
+    ld.debugstatus_visible = visible
     @test length(trace_msgs()) == t0 + 2
     @test occursin("a" * _db_codes("false"), msg_text(last(trace_msgs())))
     @test ld.debugstatus_skiplevel == typemax(UInt)     # nothing lowers it
@@ -547,10 +552,14 @@ end
     @test _db_query(gd, ld, "rh_off_again") ==
         row("rh_off_again", "succeeded", "none", "none", "false")
     # tracing on (hook not armed), then the flag false: `tracemode(false)` fails first and `debugmode(false)` is not reached: the flag stays true
+    # (no port is visible meanwhile, for the reason given above; swipl 10.1.20 after `visible(-all), trace` gives this row's answer)
     @test LK.tracemode(ld, true, nothing)
     @test ld.debugstatus_tracing && ld.debugstatus_debugging
+    visible = ld.debugstatus_visible
+    ld.debugstatus_visible = 0
     @test _db_query(gd, ld, "rh_off") ==
         row("rh_off", "caught", "trace_mode", "false", "true")
+    ld.debugstatus_visible = visible
     @test ld.debugstatus_debugging
     @test !ld.debugstatus_tracing
     @test _db_query(gd, ld, "rh_clean") ==

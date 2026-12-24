@@ -60,14 +60,14 @@ machine can do nothing else meanwhile. So the gate for `main` is CI's:
 2. **Push the commit as `gate/<name>`.** There `.github/workflows/evidence.yml` runs the whole suite
    with every gate required, SHARDED (D-0059, 2026-10-20; test/ci_slices.jl): per term type
    (`LOGICKERNEL_TERM_ONLY`; the files that are not term-generic go with the reference type; each job
-   asserts the OTHER types built no compound) in 4 FILE GROUPS (`LOGICKERNEL_FILE_GROUP`, balanced by
+   asserts the OTHER types built no compound) in 2 FILE GROUPS (`LOGICKERNEL_FILE_GROUP`, balanced by
    test/unit_costs.tsv), and the static analysis in 18 SHARDS of its own (`LOGICKERNEL_SA_SHARD`: a weighted cycle
    of the manifest entries, `LK_SA_ENTRY_WEIGHTS[18]` in test/ci_slices.jl, derived from the measured shard times of run
    50815366652, audit D-1323 and D-1599; Aqua and the other one-off gates one per shard in the first nine; CI.yml's own
    analysis shards stay nine, its table `[9]`). `tools/evidence_ci.py`
    gathers: one job per type under the type's name, and the Verdict table — every unit run exactly once
    by a job of its own type, the shards' counts summing to the manifest's with none at zero; a dropped
-   job turns it red. CI.yml's `test` (Pkg.test, likewise in 6 file groups, gathered under the name
+   job turns it red. CI.yml's `test` (Pkg.test, likewise in 3 file groups, gathered under the name
    `Julia <version> - <os>` with the coverage ratchet on the merged lcov) and `format` jobs run on the
    gate branch too; its `analysis` job (the same suite in ONE job, unsliced — the cross-check that a
    slice hides no order dependence) is skipped there and still runs on `main`.
@@ -564,7 +564,8 @@ ported files' headers to either.
     differential compares every predicate in full (its carve-out for predicates with an
     `H_VOID_N` is removed). The canonical differential's two named exclusions STAY, measured
     (50 balls a run are still named and counted): a ball holding a cut UTF-8 sequence (not
-    compared; register Q1) and a string holding the character 0 (the term interface's gap).
+    compared; register Q1) and a string holding the character 0 (the term interface's gap, closed
+    since by NUL-ATOM-1).
 * **The 2026-10-13 mini-sync: `ac807ba8` → `8609e216`** (10.1.18; 26 upstream commits, 10 of them
   in `src/` or `boot/`; the pin was frozen at upstream's head when the sync started). ONE commit
   here, so no `sync-from:` line and no expected-mismatch list were needed: the pin, the oracle,
@@ -579,7 +580,7 @@ ported files' headers to either.
     `wchar_t` unit — different only where `wchar_t` is 16 bits; the kernel walks a `String` by
     code point), `os/pl-text.c` (`266a7c07`: `PL_unify_text_units`, `PL_text_unit_offset`,
     `text_next_code`, `text_prev_code`, `text_chr` — none ported), `pl-proc.c` (`78073eae`:
-    `reconsultFinalizePredicate` — the reload path, refused by name until R2, where the fix and
+    `reconsultFinalizePredicate` — the reload path, ported in src/pl-proc.jl, where the fix and
     upstream's `tests/unprotected/reload/del_clause_indexed.pl` go with it), `SWI-Prolog.h`
     (`b7c0c6b6`: `PLVERSION` 100118 — the kernel has no version constant and no `version` flag;
     the pin file carries the version. R2 adds the `version` and `version_data` flags).
@@ -621,7 +622,7 @@ ported files' headers to either.
     * `ace539d7` (Q13, `pl-write.c writeAttVar`, `writing_attvar`) — **ported:** an attributed variable met while its own
       attributes are written is written as its name.
   * `1412ce49` (Q8, `pl-prologflag.c pl_prolog_flag5`) — **ported (Q8 mirror):** an explicit `local` scope without a
-    thread-local flag table fails before the enumerator is made; the kernel has no such table, so `local` always fails
+    thread-local flag table fails before the enumerator is made (the table itself: S13DIVFLAG, "F2" below)
     (the state is freed). No answer changes (the old walk of the global table could not unify the scope `global` with the
     named `local` either); upstream has no unit for it, swipl 10.1.19 gives no answer; the row is the `local` query of
     test/core_lang/test_prolog_flag_swipl.jl, mutants tools/mutants/Q8.py.
@@ -786,7 +787,7 @@ fixed it or a public issue exists.
 |---|---|---|
 | `src/LogicKernel.jl` | the module entry file: the include order (the code graph below follows it) and the exports (ORIGINAL) | — |
 | `src/term_interface.jl` | the term interface (ORIGINAL — settled 2026-10-02; `term_type` added 2026-10-03, found by the second implementation; `sym_text`, an atom's text, added in R1a, as decided since Q-AR7; `sym_first_byte`, its first byte in place, 2026-10-24, D-0140) | — |
-| `src/pl-prims.jl` | the standard order of terms: `compareStandard` for values, and on the cells (`compareStandard_cells`, `compare_descend_cells`, `is_acyclic_cells`; the term chain under bindings went in L1f f3); UNIFICATION — on the cells (`do_unify_cells`), the `occurs_check` flag's three modes, `=`, `\=`, `unify_with_occurs_check/2`, `?=`, `unifiable/3` (answers are read off the cells by `export_cells`, src/pl-comp.jl, since L1f f3); since V6b1 the type checks (`var/1` … `callable/1`) and `\==/2`; since V5d `throw/1`; since R1c `atom_number/2` (a float's text since R1e's floats); since R1e's write/1 family `skip_list` and `lengthList`; since R1e's canonical `numberVars`, `do_number_vars` (`nv_options`); since L1c sub-commit 4 UNIFICATION ON THE CELLS — `do_unify_cells` (pl-prims.c `do_unify` on locations: a global position or a slot; `_deref_loc`, `unify_simple_cells`, the cycle links on the functor cells `_link_cells!`/`_exit_cycles!`, Q2's head pair in `_push_compound_pair!`, the boundary to terms `_loc_term`), `raw_unify_cells`, `unify_ptrs_cells` — the hot callers `H_VAR`, `B_UNIFY_VV` and `PL_unify`; since group F (D-0123) FACTORIZE on the cells — `scan_shared`, `unscan_shared`, `reverse_factor_pointers`, `link_shared`, `restore_shared_functors`, `PL_factorize_term` — and `PL_var_occurs_in`, the cyclic write's; since T1 (R2) atom_length/2, name/2, atom_codes/2, atom_chars/2, number_codes/2, number_chars/2, number_string/2, char_code/2, atom_concat/3, atomic_concat/3 (`text_length`, `x_chars`, `concat`); since Y1 statistics/2 (`pl_statistics2_va`, `swi_statistics`, `qp_statistics`, `programSpace`) | `src/pl-prims.c`, `src/pl-incl.h`, `src/pl-prims.h` |
+| `src/pl-prims.jl` | the standard order of terms: `compareStandard` for values, and on the cells (`compareStandard_cells`, `compare_descend_cells`, `is_acyclic_cells`; the term chain under bindings went in L1f f3); UNIFICATION — on the cells (`do_unify_cells`), the `occurs_check` flag's three modes, `=`, `\=`, `unify_with_occurs_check/2`, `?=`, `unifiable/3` (answers are read off the cells by `export_cells`, src/pl-comp.jl, since L1f f3); since V6b1 the type checks (`var/1` … `callable/1`) and `\==/2`; since V5d `throw/1`; since R1c `atom_number/2` (a float's text since R1e's floats); since R1e's write/1 family `skip_list` and `lengthList`; since R1e's canonical `numberVars`, `do_number_vars` (`nv_options`); since L1c sub-commit 4 UNIFICATION ON THE CELLS — `do_unify_cells` (pl-prims.c `do_unify` on locations: a global position or a slot; `_deref_loc`, `unify_simple_cells`, the cycle links on the functor cells `_link_cells!`/`_exit_cycles!`, Q2's head pair in `_push_compound_pair!`, the boundary to terms `_loc_term`), `raw_unify_cells`, `unify_ptrs_cells` — the hot callers `H_VAR`, `B_UNIFY_VV` and `PL_unify`; since group F (D-0123) FACTORIZE on the cells — `scan_shared`, `unscan_shared`, `reverse_factor_pointers`, `link_shared`, `restore_shared_functors`, `PL_factorize_term` — and `PL_var_occurs_in`, the cyclic write's; since T1 (R2) atom_length/2, name/2, atom_codes/2, atom_chars/2, number_codes/2, number_chars/2, number_string/2, char_code/2, atom_concat/3, atomic_concat/3 (`text_length`, `x_chars`, `concat`); since Y1 statistics/2 (`pl_statistics2_va`, `swi_statistics`, `qp_statistics`, `programSpace`) | `src/pl-prims.c`, `src/pl-incl.h`, `src/pl-prims.h`, `src/pl-termwalk.c` |
 | `src/default_term.jl` | `Term{G}`, the reference implementation (ORIGINAL) | — |
 | `test/core_lang/test_bips.jl` | SWI's own `ground/1`, `compare/3`, `==/2` tests | `tests/core_lang/test_bips.pl` |
 | `test/core_lang/test_compare_swipl.jl` | live differential: `compare/3` on every pair vs `swipl` | — |
@@ -796,14 +797,15 @@ fixed it or a public issue exists.
 | `bench/programs/{derive,nreverse,qsort,poly_10}.jl` | the STANDALONE CONSUMER: four of SWI's benchmark programs written on `DefaultTerm` with exported names only, beside the verbatim `.pl` files | swipl-bench `programs/*.pl` |
 | `test/test_standalone_consumer.jl` | runs them: only exported names (checked by parsing), independent oracles, and identical `write_canonical` output to swipl running the upstream programs | — |
 | `src/pl-index.jl` | just-in-time clause indexing, function by function: lookup, index creation, assessment, candidate indexes, the primary index, deep (list) indexes, the `indexed` property | `src/pl-index.c` |
-| `src/pl-incl.jl` | the structs the clause store and its indexes are built from (`clause`, `clause_ref`, `clause_index`, `clause_list`, `definition`, …), the predicate table's (`procedure`, `module` as `module_t`) and the word layout of keys; THE LOCAL STACK's layout (V3): positions and upstream's struct widths, `VAROFFSET`, the frame, choice-point and foreign-frame records, the frame flags and their macros; V4a's query frame (`queryFrame`, upstream's 47 words), the argument-pointer value `argp_t`, the argument-stack entry and the builder frame, a definition's supervisor and the database's shared supervisor blocks (`PL_code_data`); V5b's exception classes (`except_class`); V6b1's type tests on a term (pl-data.h: `canBind`, `isTextAtom`, `isInteger`, …), and V6b2's `isAtom` and `isTaggedInt`; R1b's operator types and kinds (`OP_FX` … `OP_YFX`, `OP_PREFIX`, `OP_INFIX`, `OP_POSTFIX`, `OP_MAXPRIORITY`) and a module's operator table; R1c's module syntax flags (`M_CHARESCAPE`, `DBLQ_*`, `BQ_*`, `RAT_*`, `M_RDSTRING_TERM`) and `strnumstat`; R1d's text conversion results (`CVT_status`, `CVT_result`); R1f's source-file record (`sourceFile`), a clause's `line_no`/`source_no`/`owner_no`, a procedure's `source_no`, the style-check and predicate-attribute flags; since V9g-b a recorded term (`record`: the term itself, its cyclic references beside it) and the bag of a findall/3 in progress (`findall_bag`, pl-bag.c's — the local data holds the bags, so the struct is declared here); since L1b stage C1 the WORDS of the stacks (pl-data.h): every tag and storage bit, `tag`, `storage`, `valInt`/`valUInt`, `isIndirect`, the type tests on a word (other methods of the term-level tests' functions), `consInt`/`consUInt`, the indirect headers (`mkIndHdr`, `wsizeofInd`, `padHdr`, `mkBlobHdr`) and pl-gmp.h's size words (`mpz_size_stack`, `mpq_size_stack`, `mpz_stack_size`); since NF1 a frame's redo context (`fctx`), the redo tags (pl-builtin.h) and the state pool, with between/3's state (`between_state`, pl-arith.c's); since NF2 retract/1's context (`retract_context`, pl-proc.c's); since NF3 the state of current_op/3 and `$local_op/3` (`op_enum`, pl-op.c's); since R2 F1a the Prolog-flag table's types and the mask's bits (`prolog_flag`, `oneof_t`, `FT_*`, `FF_*`, `PLFLAG_*`, `prolog_flag_enum`, `prolog_flag_table`); since TAB1 TB0 the allocation pool (`alloc_pool`) and the table state of pl-tabling.h/.c (`cluster`, `worklist`, `worklist_set`, `component_set`, `tbl_component`, `tbl_status`, `suspension`, the `sindex_*` structs, `delay`, `delay_set`, `delay_info`, `delay_usage`, the `CLUSTER_*`, `SCC_*`, `*_MAGIC` and `TF_MONOTONIC_LAZY` constants as `Int`s) ; since R2 stack 1 the structs of pl-table.h (`symbol`, `KVS`, `Table`, `TableEnum`), pl-coverage.c's site records (`cov_obj`, `cov_data_state`, `ld_coverage`) and pl-prof.c's call tree (`call_node`, `ld_profile`, `ld_profile_clock`) | `src/pl-incl.h`, `src/pl-data.h`, `src/pl-global.h`, `src/pl-builtin.h`, `src/SWI-Prolog.h`, `src/pl-bag.c`, `src/pl-gmp.h`, `src/pl-arith.c`, `src/pl-proc.c`, `src/pl-op.c`, `src/os/pl-prologflag.h`, `src/os/pl-prologflag.c`, `src/pl-rec.h`, `src/pl-rec.c`, `src/pl-flag.c`, `src/pl-event.h`, `src/pl-event.c`, `src/pl-copyterm.h`, `src/pl-gvar.c`, `src/pl-tabling.h`, `src/pl-tabling.c`, `src/pl-allocpool.h`, `src/pl-wrap.h`, `src/pl-trie.c`, `src/pl-trie.h`, `src/pl-indirect.h`, `src/pl-transaction.h`, `src/pl-transaction.c`, `src/pl-thread.h`, `src/pl-idgset.h`, `src/os/pl-table.h`, `src/pl-coverage.h`, `src/pl-coverage.c`, `src/pl-prof.c`, `src/pl-mutex.h`, `src/pl-thread.c` |
+| `test/core_lang/test_index_preds_swipl.jl` | live differential (WRAPPERS-4): 200 rows against swipl at the pin for `$candidate_indexes`, `$set_candidate_indexes`, `$set_source_files`, `$clause_from_source`, `$flush_predicate`, `$flushed_predicate`, `redefine_system_predicate` and `$predefine_foreign`, plus 9 kernel-only rows for foreign predicates | — |
+| `src/pl-incl.jl` | the structs the clause store and its indexes are built from (`clause`, `clause_ref`, `clause_index`, `clause_list`, `definition`, …), the predicate table's (`procedure`, `module` as `module_t`) and the word layout of keys; THE LOCAL STACK's layout (V3): positions and upstream's struct widths, `VAROFFSET`, the frame, choice-point and foreign-frame records, the frame flags and their macros; V4a's query frame (`queryFrame`, upstream's 47 words), the argument-pointer value `argp_t`, the argument-stack entry and the builder frame, a definition's supervisor and the database's shared supervisor blocks (`PL_code_data`); V5b's exception classes (`except_class`); V6b1's type tests on a term (pl-data.h: `canBind`, `isTextAtom`, `isInteger`, …), and V6b2's `isAtom` and `isTaggedInt`; R1b's operator types and kinds (`OP_FX` … `OP_YFX`, `OP_PREFIX`, `OP_INFIX`, `OP_POSTFIX`, `OP_MAXPRIORITY`) and a module's operator table; R1c's module syntax flags (`M_CHARESCAPE`, `DBLQ_*`, `BQ_*`, `RAT_*`, `M_RDSTRING_TERM`) and `strnumstat`; R1d's text conversion results (`CVT_status`, `CVT_result`); R1f's source-file record (`sourceFile`), a clause's `line_no`/`source_no`/`owner_no`, a procedure's `source_no`, the style-check and predicate-attribute flags; since V9g-b a recorded term (`record`: the term itself, its cyclic references beside it) and the bag of a findall/3 in progress (`findall_bag`, pl-bag.c's — the local data holds the bags, so the struct is declared here); since L1b stage C1 the WORDS of the stacks (pl-data.h): every tag and storage bit, `tag`, `storage`, `valInt`/`valUInt`, `isIndirect`, the type tests on a word (other methods of the term-level tests' functions), `consInt`/`consUInt`, the indirect headers (`mkIndHdr`, `wsizeofInd`, `padHdr`, `mkBlobHdr`) and pl-gmp.h's size words (`mpz_size_stack`, `mpq_size_stack`, `mpz_stack_size`); since NF1 a frame's redo context (`fctx`), the redo tags (pl-builtin.h) and the state pool, with between/3's state (`between_state`, pl-arith.c's); since NF2 retract/1's context (`retract_context`, pl-proc.c's); since NF3 the state of current_op/3 and `$local_op/3` (`op_enum`, pl-op.c's); since R2 F1a the Prolog-flag table's types and the mask's bits (`prolog_flag`, `oneof_t`, `FT_*`, `FF_*`, `PLFLAG_*`, `prolog_flag_enum`, `prolog_flag_table`); since TAB1 TB0 the allocation pool (`alloc_pool`) and the table state of pl-tabling.h/.c (`cluster`, `worklist`, `worklist_set`, `component_set`, `tbl_component`, `tbl_status`, `suspension`, the `sindex_*` structs, `delay`, `delay_set`, `delay_info`, `delay_usage`, the `CLUSTER_*`, `SCC_*`, `*_MAGIC` and `TF_MONOTONIC_LAZY` constants as `Int`s) ; since R2 stack 1 the structs of pl-table.h (`symbol`, `KVS`, `Table`, `TableEnum`), pl-coverage.c's site records (`cov_obj`, `cov_data_state`, `ld_coverage`) and pl-prof.c's call tree (`call_node`, `ld_profile`, `ld_profile_clock`) | `src/pl-incl.h`, `src/pl-data.h`, `src/pl-global.h`, `src/pl-builtin.h`, `src/SWI-Prolog.h`, `src/pl-bag.c`, `src/pl-gmp.h`, `src/pl-arith.c`, `src/pl-proc.c`, `src/pl-comp.c`, `src/pl-op.c`, `src/os/pl-prologflag.h`, `src/os/pl-prologflag.c`, `src/pl-rec.h`, `src/pl-rec.c`, `src/pl-flag.c`, `src/pl-event.h`, `src/pl-event.c`, `src/pl-copyterm.h`, `src/pl-gvar.c`, `src/pl-tabling.h`, `src/pl-tabling.c`, `src/pl-allocpool.h`, `src/pl-wrap.h`, `src/pl-trie.c`, `src/pl-trie.h`, `src/pl-indirect.h`, `src/pl-transaction.h`, `src/pl-transaction.c`, `src/pl-thread.h`, `src/pl-idgset.h`, `src/os/pl-table.h`, `src/pl-coverage.h`, `src/pl-coverage.c`, `src/pl-prof.c`, `src/pl-mutex.h`, `src/pl-thread.c`, `src/pl-alloc.h` |
 | `src/pl-comp.jl` | the head side of the clause compiler — the variable analysis of head AND body (control constructs, the branches of `;`, the goal of `\+`; V1), `compileArgument`, the `H_VOID_N` merging, the clause's literal table (V1 L2) — the head decompiler (`decompileHead`, `decompile_head`), and the code readers the index uses (`skipArgs`, `argKey`); the body compiler (V2: `compileBody`, `compileSubClause`, the LCO block), since V6b1 the type tests compiled as upstream decides (`compileTypeTest`, `compileBodyVar1`/`NonVar1`, `always`) under the compiling thread's flags (`ld`); since V6c2 `is/2` and the comparisons (the ARITH_F branch, `compileSimpleAddition`, which emits `A_ADD_FC` since V8); since V6b2 the other goals compiled inline (`compileBodyUnify`, `compileBodyEQ`/`NEQ`, `compileBodyArg3`, `compileBodyCallContinuation`, `compileBodyShift`, `is_portable_constant`): since V9a the unification family emits (`skippedVar`, and `always` under `optimise`), the rest refused until V9; since V9b the unifications moved into the head (`optimise_unify`: `annotate_unification`, `argMoveUnify`, `isUnifiedArg`, `CL_HEAD_TERMS`); since V9c its errors raised with `PL_error`, and assert/1, assertz/1, asserta/1 (`assert_term!`, `get_head_and_body_clause`, `is_neck`, `PL_predicates_from_comp`); since V5c `unify_definition` (a definition's reference, module-qualified); since R1f the consult path of `assert_term!` (a clause's file, line and owner; `overruleImportedProcedure`, `redefineProcedure`) and `record_clause`, `'$record_clause'/3`; since V9d (`;`) `compileBody!`'s frames for a disjunction with the variable tables it balances (`setVars`, `balanceVars`, `c_var`, `orVars`, `copyVarTable`), and the BODY DECOMPILER (`decompile!`, `decompileBody!`, `decompileBodyNoShift!`, `build_term!`) with clause/2 over rule bodies (`pl_clause!` with a body); since V9d (`->`) the conditionals' frames, `allocChoiceVar!` and `try_fast_condition!`, (`\+`) the negation's frame, and the decompiler's moved unifications (`mark_bvar_access`, `moved_unifications!`); since D1 clause/3, `'$clause'/4` and `'$rule'/3` (`clause_ndet`'s `ref`/`bindings`, its by-reference branch, `decompile_bindings!`, `unify_definition`'s bound-head branch) and assert/2, assertz/2, asserta/2 with the Ref of `'$record_clause'/4` | `src/pl-comp.c`, `src/pl-comp.h`, `src/pl-incl.h` |
-| `src/pl-atom.jl` | since L1b stage A, the ATOM TABLE (pl-atom.c), one per database (`atoms_t`, `GD->atoms`): `struct atom`, the blocks (`allocateAtomBlock`, `fetchAtomArray`), `reserveAtom`, `same_name`, `lookupBlob`, `lookupAtom`, `rehashAtoms`, `registerBuiltinAtoms`, `lockAtoms`, `do_init_atoms!`, blob registration per database (`PL_register_blob_type`, `blob_registration`); the built-in atoms GENERATED from src/ATOMS at the pin by tools/gen_atoms.jl (1048, the empty atom first); with `ucs_atom`/`lookupUCSAtom` (pl-fli.jl), `PL_canonicalise_text`/`textToAtom` (os/pl-text.jl) and `initReservedSymbols!` (pl-ressymbol.jl). Nothing reads it yet but its tests: stage C's words do. AGC NOT PORTED (with pl-gc.c) | `src/pl-atom.c`, `src/ATOMS`, `src/pl-incl.h` |
+| `src/pl-atom.jl` | since L1b stage A, the ATOM TABLE (pl-atom.c), one per database (`atoms_t`, `GD->atoms`): `struct atom`, the blocks (`allocateAtomBlock`, `fetchAtomArray`), `reserveAtom`, `same_name`, `lookupBlob`, `lookupAtom`, `rehashAtoms`, `registerBuiltinAtoms`, `lockAtoms`, `do_init_atoms!`, blob registration per database (`PL_register_blob_type`, `blob_registration`); the built-in atoms GENERATED from src/ATOMS at the pin by tools/gen_atoms.jl (1048, the empty atom first); with `ucs_atom`/`lookupUCSAtom` (pl-fli.jl), `PL_canonicalise_text`/`textToAtom` (os/pl-text.jl) and `initReservedSymbols!` (pl-ressymbol.jl). Stage C's words read it. The atom GC's sweep on the table alone is at the end of the file (`collectAtoms`, `markAtom`, `invalidateAtom`, `destroyAtom`, `unregister_atom`, `AGC_wanted`, `considerAGC` over `atoms_t.non_garbage`, `cleanupAtoms`, the dead blobs `deadBlobType`/`newDeadBlob`); `collectAtoms` has no caller, and the GC step proper (pl-gc.c, the marking from the stacks) has no code yet | `src/pl-atom.c`, `src/ATOMS`, `src/pl-incl.h` |
 | `src/pl-funct.jl` | the control functors (`registerControlFunctors`, upstream's `CONTROL_F` set) and the names compileSubClause treats specially (`SubClauseNames`: `true`, `call`, the goals compiled inline, each O_COMPILE_IS functor by name since V6b2), registered once per database into the global data, which the clause compiler reads them from; since L1b stage B, the FUNCTOR TABLE (pl-funct.c), one per database (`functors_t`, `GD->functors`): `functorDef`, the blocks (`allocateFunctorBlock`, `fetchFunctorArray`), `registerFunctor`, `lookupFunctorDef`, `isCurrentFunctor`, `rehashFunctors` (with os/pl-table.h's `pointerHashValue`), `registerBuiltinFunctors` over the 333 built-ins GENERATED from src/ATOMS at the pin by tools/gen_atoms.jl (index 1 first), `initFunctors!`, which sets `CONTROL_F`/`ARITH_F` on the table's definitions; pl-data.h's `indexFunctor`, `valueFunctor`, `arityFunctor` (arity 31 and up from the table), `isAtomFunctor`, `nameFunctor` (pl-incl.jl). Nothing reads the table yet but its tests: the compiler keeps `ControlFunctors`/`_arith_functors` until stage C's words | `src/pl-funct.c`, `src/ATOMS`, `src/pl-incl.h`, `src/os/pl-table.h` |
 | `src/pl-vmi.jl` | the VM instructions clauses compile to — head, body, calls, the LCO block — with upstream's flags (`VIF_*`) and operand kinds (`CA1_*`), in pl-vmi.c's order (declarations only) | `src/pl-vmi.c`, `src/pl-incl.h`, `src/pl-codetable.c` |
 | `src/pl-proc.jl` | the clause database: predicates (`lookupProcedure` in the user module's procedure table, `isCurrentProcedure`, `isDefinedProcedure`, `setDynamicDefinition!`; since V9c `assert_term`'s checks `get_head_functor`, `checkModifySystemProc`, `isStaticSystemProcedure`, and `assertProcedure!`); since V5c `autoImport` and `trapUndefined` (a call from `user` reaches a `system` built-in), assert with generations, retract (the logical update view), clause garbage collection, `retract/1`, `retractall/1`; since R1f `overruleImportedProcedure`, `redefineProcedure` (the `discontiguous` and `redefined_procedure` warnings), `lookupProcedureToDefine`, `get_procedure` (`GP_DEFINE`), `'$set_predicate_attribute'/3` with `attribute_mask` and `setAttrDefinition`, registered as `PL_predicates_from_proc`; the text of a predicate in a message, `predicateName` (pl-util.c:137, with `isUserSystemPredicate` inlined) as `_autoload_predicate_name` | `src/pl-proc.c`, `src/pl-proc.h`, `src/pl-util.c`, `src/pl-index.c`, `src/pl-tabling.c` |
-| `src/pl-srcfile.jl` | source files (R1f): the record of each consulted file (`lookupSourceFile`, numbered as upstream), the procedures it defines (`addProcedureSourceFile`), a clause added on its behalf (`assertProcedureSource`), `startConsult`/`endConsult`, `setAttrProcedureSource` — a FIRST load (a reconsult refused) | `src/pl-srcfile.c` |
-| `src/pl-global.jl` | the database state — upstream's GD and LD, as values the caller passes; GD holds the control functors the clause compiler reads and, since V5c, the module table (`system`, `user`), LD the bindings, the trail, the `occurs_check` flag and the local stack (its cells, record pools and registers), since V9c the running query's database (`GD`, which a built-in reads), and since V5d the local stack's spare, `exception.processing`, `outofstack` and the unusable mark; since R1c `source_location`; since R1f the source files (`files.table`, `files.array`), the streams' file names, `LD->read_source`, the style checks, `modules.source`, the messages `printMessage` collects; since R1e's write/1 family the standard streams (`IO.streams`), `stream_type_check`, the numbervars frame, and the flags `unknown_option`, `write_attributes`, `character_escapes_unicode`; since L1d 8a the `=@=` walk's side vector, node buffer and agenda (`vt_node`, `vt_pairs`: pl-variant.c's `node`, `argPairs`); since Y1 the LD statistics (`ld_statistics`: inferences, the cputime/walltime bases) | `src/pl-global.h`, `src/pl-incl.h`, `src/pl-init.h`, `src/os/pl-locale.h`, `src/pl-variant.c`, `src/os/pl-file.c`, `src/pl-gc.c`, `src/os/pl-os.c` |
+| `src/pl-srcfile.jl` | source files (R1f): the record of each consulted file (`lookupSourceFile`, numbered as upstream), the procedures it defines (`addProcedureSourceFile`), a clause added on its behalf (`assertProcedureSource`), `startConsult`/`endConsult`, `setAttrProcedureSource`; since the S09 stack (PROC-SRCFILE) a second consult starts a reload: `startConsult` calls `startReconsultFile`, `endConsult` calls `endReconsult`, and `unloadFile`, `registerReloadModule`, `delete_old_predicates` and `fix_module` carry it out | `src/pl-srcfile.c` |
+| `src/pl-global.jl` | the database state — upstream's GD and LD, as values the caller passes; GD holds the control functors the clause compiler reads and, since V5c, the module table (`system`, `user`), LD the bindings, the trail, the `occurs_check` flag and the local stack (its cells, record pools and registers), since V9c the running query's database (`GD`, which a built-in reads), and since V5d the local stack's spare, `exception.processing`, `outofstack` and the unusable mark; since R1c `source_location`; since R1f the source files (`files.table`, `files.array`), the streams' file names, `LD->read_source`, the style checks, `modules.source`, the messages `printMessage` collects; since R1e's write/1 family the standard streams (`IO.streams`), `stream_type_check`, the numbervars frame, and the flags `unknown_option`, `write_attributes`, `character_escapes_unicode`; since L1d 8a the `=@=` walk's side vector, node buffer and agenda (`vt_node`, `vt_pairs`: pl-variant.c's `node`, `argPairs`); since Y1 the LD statistics (`ld_statistics`: inferences, the cputime/walltime bases) | `src/pl-global.h`, `src/pl-incl.h`, `src/pl-init.h`, `src/os/pl-locale.h`, `src/pl-variant.c`, `src/os/pl-file.c`, `src/pl-gc.c`, `src/pl-qlf.c`, `src/os/pl-os.c`, `src/os/pl-os.h`, `src/pl-term.c`, `src/pl-load.c`, `src/pl-fli.c`, `src/pl-trace.c` |
 | `src/pl-inline.jl` | clause visibility, the database generation, key cleaning; the binding primitives `deRef`, `linkValI`, `Trail!`, `Mark`, `DiscardMark`, `NoMark`, `Undo!` (kept at or above the frozen ball's cells: `freezeGlobal!`, L1e e5a); `hasLocalSpace` | `src/pl-inline.h`, `src/pl-incl.h`, `src/pl-data.h`, `src/pl-gvar.c` |
 | `src/pl-thread.jl`, `src/pl-gc.jl` | the predicate references an enumeration registers, so clause GC keeps what it can still see; since THR-QTS the timespec helpers of the queue code (a timespec is a Float64 of seconds) and the queue message (`thread_message`, `create_thread_message`, `free_thread_message!`); the message queue as upstream has it (`message_queue`: a linked list of `thread_message`s, `head` to `tail`, with `size`, `max_size`, `sequence_next`, the waiting counts, a `ReentrantLock` and two `Threads.Condition`s; `init_message_queue!`, `queue_message!`, `wait_queue_message`, `get_message!` — it unlinks the matching node wherever it is —, `destroy_message_queue!`, `free_queue_symbol`, and over the conditions `cv_timedwait` with a `Timer`, `dispatch_cond_wait`, `cv_signal`, `cv_broadcast`; `is_signalled_unblocked` and the alert record are stubs until the thread core); growing the local stack (`growLocalSpace`, `growStacks`, `ensureLocalSpace` — the only allocating path; since V5d with the spare on top, and the limit stretched by 1 MiB while an exception is processed) | `src/pl-thread.c`, `src/pl-thread.h`, `src/pl-gc.c`, `src/pl-gc.h`, `src/pl-fli.c`, `src/pl-fli.h`, `src/pl-builtin.h` , `src/pl-mutex.h`, `src/pl-incl.h`, `src/SWI-Prolog.h` |
 | `src/pl-gcmark.jl` | G1 (the stack garbage collector, in pieces): the MARK phase's cell-bit helpers, `mark_variable` (pointer reversal), the term-reference roots and the per-frame marking helpers; cells are addressed by an Int (global position, or a negated local slot index); it moves and frees nothing | `src/pl-gc.c`, `src/pl-data.h`, `src/pl-incl.h`, `src/pl-fli.c` |
@@ -812,21 +814,28 @@ fixed it or a public issue exists.
 | `src/pl-gcsweep.jl` | G1: the sweep and the relocation chains it threads — every referrer of a marked global cell (a term reference, a frame slot, a trail entry, the global top of a mark) into the chain of the cell it references (`into_relocation_chain`, `update_relocation_chain`, `sweep_mark`, `sweep_frozen_bar`); it moves and frees nothing (pl-gc.c) | `src/pl-gc.c` |
 | `src/pl-gccompact.jl` | G1: the compaction — `compact_global`, `downskip_combine_garbage`, `collect_phase`, the `unsweep_*` family and the passes that join the trail half to the sweep, pl-gc.c | `src/pl-gc.c` |
 | `src/pl-gcdriver.jl` | G1: the driver — `garbageCollect`, the space check before it (`gcEnsureSpace`), the VM state at the safe point (`get_vmi_state`, `restore_vmi_state`) and the tightness check after it (`tight`, `shiftTightStacks`, `clear_unused_stack`); it owns no phase of its own (pl-gc.c) | `src/pl-gc.c`, `src/pl-incl.h` |
-| `src/pl-alloc.jl` | raising a local-stack overflow — since V5d as upstream's `error(resource_error(stack), Ctx)` (`raiseStackOverflow`, `outOfStack!`; Ctx a `stack_overflow` dict for both stacks, built by `push_overflow_context` with the counts of `env_frames` and `choice_points`: the fixed keys and, with an environment frame, one of `cycle`, `non_terminating` or `stack`, the goals of `push_goal`), the spare enabled (`enableSpareStack!`), a second overflow before recovery marking the local data unusable; growing the argument stack; the global stack's limit (`ensureGlobalSpace` — L1f f2); `thread_idle/2` and `trim_heap/0` (Q10, `PL_predicates_from_alloc`) | `src/pl-alloc.c`, `src/pl-gc.h`, `src/pl-incl.h` |
+| `src/pl-alloc.jl` | raising a local-stack overflow — since V5d as upstream's `error(resource_error(stack), Ctx)` (`raiseStackOverflow`, `outOfStack!`; Ctx a `stack_overflow` dict for both stacks, built by `push_overflow_context` with the counts of `env_frames` and `choice_points`: the fixed keys and, with an environment frame, one of `cycle`, `non_terminating` or `stack`, the goals of `push_goal`), the spare enabled (`enableSpareStack!`), a second overflow before recovery marking the local data unusable; growing the argument stack; the global stack's limit (`ensureGlobalSpace` — L1f f2); `thread_idle/2` and `trim_heap/0` (Q10, `PL_predicates_from_alloc`) | `src/pl-alloc.c`, `src/pl-gc.h`, `src/pl-incl.h`, `src/pl-gc.c`, `src/pl-atom.c`, `src/pl-alloc.h` |
 | `src/pl-wam.jl` | the local stack's operations (V3): `newChoice`, `copyFrameArguments`, the foreign frames; the record discipline — pushing a record (upstream's casts of a position), dropping the records above a lowered `lTop`; THE RUN LOOP (V4a): `PL_next_solution_guarded`, one function holding pl-vmi.c's head, exit and supervisor instructions and its backtracking and throw paths as labels, inside one `try` (`PL_next_solution`); the query API (`PL_open_query`, `PL_next_solution`, `PL_cut_query`, `PL_close_query`, `PL_exception`, `PL_current_query`); RULES (V4b): the calls and last calls (`I_ENTER`, `I_CALL`, `normal_call`, `I_DEPART`, the `L_*` block, `I_LCALL`, `I_TCALL`) and the body arguments (`B_*`, through the head's builder); since V5b the undefined procedure (`S_UNDEF`); since V6a the cut (`I_CUT`); since V6b1 the type tests (`I_VAR` … `I_CALLABLE`, `TYPE_TEST`); since V8 `A_ADD_FC`; since V9a the inline unification family (`B_UNIFY_*`, `unify_var_cont`, `debug_equals2`, `B_EQ_*`, `B_NEQ_*`, `C_VAR`, `I_TRUE`, `I_FAIL`); since V5d `b_throw`'s emergency space and `resumeAfterException` giving the spare back, and `PL_open_query` refusing an unusable local data; since V5c `getProcDefinedDefinition` where upstream calls it (`PL_open_query`, `I_LCALL`, `S_VIRGIN`); since V9d (`;`) `C_OR`, `C_JMP`, `C_VAR_N` and backtracking into a `CHP_JUMP` choice point (`shallow_backtrack`, `deep_backtrack`); since V9d (`->`) `C_IFTHENELSE`, `C_IFTHEN`, `C_CUT` (`c_cut`, `in_continuation`), `C_FASTCOND`/`C_FASTCUT` (`FASTCOND_FAILED`), `C_END`, (`\+`) `C_NOT`, `C_FAIL`, and (the local cut) `C_LCUT`, `C_LCUTIFTHEN`; since L1c compounds BUILT IN PLACE on the global stack (`B_RFUNCTOR`/`H_RFUNCTOR`/`H_LIST_FF` as pl-vmi.c's, `ARGP_GLOBAL`), read mode and the argument moves on words, `S_LIST` on words (sub-commit 2), the transitional term boundary (`_compound_term` the counted cold export with its identity memo, `_compound_word!` the counted cold import), and the ORIGINAL Julia-facing `query_answers(db, goal; limit=nothing)` with `PrologException` (stable from v0.1.0-pre.1: signature, return shape, the exception; exported) | `src/pl-wam.c`, `src/pl-vmi.c`, `src/pl-incl.h`, `src/pl-gc.c` , `src/pl-wam.h` |
-| `src/pl-fli.jl` | term references: positions on the local stack inside the innermost foreign frame (`PL_new_term_refs`, `PL_new_term_ref` — the unchecked LD forms, as pl-fli.c:450-508 — `PL_reset_term_refs`, `PL_copy_term_ref`, `PL_put_term`); since ENG3 the foreign-environment check (pl-fli.c:535-550 at cbf4e189) is in the API stubs `PL_new_term_ref_api`, `PL_new_term_refs_api`, which src/pl-wam.jl `query_answers` calls; `PL_raise_exception`, with upstream's class rule since V5b (`classify_exception`, `classify_exception_p`; `error(resource_error(_), _)` is the resource class since upstream's `85d0cc2`); since V5a2 the subset built-ins use (`PL_unify`, `PL_unify_atomic`/`_atom`/`_integer`, `PL_is_variable`, `PL_put_intptr`, `PL_compare`, `PL_clear_exception`, `PL_clear_foreign_exception`); since V6b1 the type tests on a term reference (`PL_is_integer` … `PL_is_callable`, `isCallable`); since V5d the ball copied with its cycles kept as untrailed bindings (`copy_exception!`), and `has_emergency_space`; since V5c `PL_strip_module_ex`; since R1a `charCode`; since R1b `PL_get_atom`, `PL_get_integer`, `PL_get_list`, `PL_get_nil`, `PL_is_list`, `PL_strip_module`; since R1e's write/1 family `atom_to_bool`, `PL_get_stdbool`, `PL_get_bool`, `PL_get_name_arity`, `_PL_get_arg`, `PL_is_functor`; since T1 `codeToAtom`; since Y1 `PL_get_float`, `PL_get_float_ex`; since FILESEX-1 `bindForeign` and `notify_registered_foreign`, reached from a static extension's install function (src/pl-load.jl) | `src/pl-fli.c`, `src/pl-fli.h`, `src/pl-atom.c`, `src/pl-incl.h`, `src/os/pl-file.c` |
+| `src/pl-fli.jl` | term references: positions on the local stack inside the innermost foreign frame (`PL_new_term_refs`, `PL_new_term_ref` — the unchecked LD forms, as pl-fli.c:450-508 — `PL_reset_term_refs`, `PL_copy_term_ref`, `PL_put_term`); since ENG3 the foreign-environment check (pl-fli.c:535-550 at cbf4e189) is in the API stubs `PL_new_term_ref_api`, `PL_new_term_refs_api`, which src/pl-wam.jl `query_answers` calls; `PL_raise_exception`, with upstream's class rule since V5b (`classify_exception`, `classify_exception_p`; `error(resource_error(_), _)` is the resource class since upstream's `85d0cc2`); since V5a2 the subset built-ins use (`PL_unify`, `PL_unify_atomic`/`_atom`/`_integer`, `PL_is_variable`, `PL_put_intptr`, `PL_compare`, `PL_clear_exception`, `PL_clear_foreign_exception`); since V6b1 the type tests on a term reference (`PL_is_integer` … `PL_is_callable`, `isCallable`); since V5d the ball copied with its cycles kept as untrailed bindings (`copy_exception!`), and `has_emergency_space`; since V5c `PL_strip_module_ex`; since R1a `charCode`; since R1b `PL_get_atom`, `PL_get_integer`, `PL_get_list`, `PL_get_nil`, `PL_is_list`, `PL_strip_module`; since R1e's write/1 family `atom_to_bool`, `PL_get_stdbool`, `PL_get_bool`, `PL_get_name_arity`, `_PL_get_arg`, `PL_is_functor`; since T1 `codeToAtom`; since Y1 `PL_get_float`, `PL_get_float_ex`; since FILESEX-1 `bindForeign` and `notify_registered_foreign`, reached from a static extension's install function (src/pl-load.jl) | `src/pl-fli.c`, `src/pl-fli.h`, `src/pl-incl.h`, `src/pl-atom.c`, `src/os/pl-file.c`, `src/SWI-Prolog.h`, `src/os/pl-text.h` |
 | `src/SWI-Prolog.jl` | the query API's flags (`PL_Q_*`) and return codes (`PL_S_*`); the foreign interface's types (`term_t`, `fid_t`, `foreign_t`), registration flags (`PL_FA_*`) and record (`PL_extension`); since R1c `PL_CTYPE_SPACE`; since R1d the text conversion flags (`CVT_*`), the text types `PL_ATOM`, `PL_STRING`, and since R1e every write flag (`PL_WRT_*`, as `Int`); since R1e's write/1 family the option types (`OPT_*`) and `PL_option_t` | `src/SWI-Prolog.h` |
 | `src/pl-supervisor.jl` | supervisors: the code a call enters first — `S_VIRGIN` installing `S_UNDEF`, `S_DYNAMIC`, `S_MULTIFILE`, `S_TRUSTME`, `S_LIST` or `S_STATIC` (`createSupervisor`, `setDefaultSupervisor`), reset when the clauses change (`freeCodesDefinition!`); since V5c `createUndefSupervisor` | `src/pl-supervisor.c` |
 | `src/pl-error.jl` | building and raising an ISO error term for the running predicate (`PL_error`, one typed method per code family: instantiation, type, domain and occurs-check errors, since V5b the undefined procedure's existence error with its caller, since V6c1 arithmetic's (`ERR_NOT_EVALUABLE`, the evaluation errors) with upstream's `pred`, `arity`, `msg`, since V8 `ERR_AR_TYPE`, and since V9c `ERR_REPRESENTATION`, `ERR_MODIFY_STATIC_PROC` and `rewrite_callable`, since R1b `ERR_PERMISSION`; `PL_type_error`, `PL_domain_error`; since R1b `PL_get_atom_ex`, `PL_get_integer_ex`, `PL_get_list_ex`, `PL_get_nil_ex`); since R1f `ERR_PERMISSION_PROC` and `printMessage` (the message collected, not printed: print_message/2 is R2's); since R1e's write/1 family `ERR_EXISTENCE`, `ERR_STREAM_OP`, `PL_get_stdbool_ex`, `PL_get_bool_ex`, `PL_unify_bool_ex`; since T1 `ERR_SYNTAX`; since Y1 `ERR_FILE_OPERATION`, `ERR_SYSCALL` (with `errno`) | `src/pl-error.c`, `src/pl-error.h` |
 | `src/pl-ext.jl` | registering the built-ins in the `system` module (`initBuildIns!`, `registerBuiltins!`, `builtin_pred_flags`; pl-ext.c's FRG table `foreigns`) and their DISPATCH: sorted branch trees over the tables by call shape (`_fcall_va`, `_fcall_det`; decision 5, measured against a typed function pointer); the tables in `initBuildIns`' order (arith, comp, prims, variant, trace, read — since R1d — proc — since R1f — write — since R1e's write/1 family — op); pl-ext.c's own FRG table, since R1e's write/1 family with write/1,2, writeq/1,2, writeln/1,2, print/1,2 | `src/pl-ext.c` |
 | `src/pl-attvar.jl` | `saveWakeup`, `restoreWakeup`, `restore_exception` — the pending exception set aside while `findCatcher` unifies the ball with the catchers (since V9f); `varBindConst` (L1c: the VM's `bindConst` of a global cell); `bindConst` (AV1: its attributed-variable branch is refused, a `NotPortedError` naming AV3, until AV3); since AV2 the attribute STORE — `PL_get_attr`, `link_attvar`, `make_new_attvar`, `put_new_attvar`, `find_attr`, `put_att_value`, `put_attr`, `get_attr`, `del_attr` and attvar/1, put_attr/3, get_attr/3, del_attr/2, del_attrs/1, get_attrs/2, put_attrs/2, `$attv_unify/2` (`PL_predicates_from_attvar`; `PL_is_attvar` in src/pl-fli.jl); binding and waking them is AV3's — AV1 ported their word layer (`DU_ATTVAR`/`DREF_ATTVAR`, `linkValI` by `needsRef`, the index key, the chain: `register_attvar` in src/pl-inline.jl, `reclaim_attvars` in src/pl-wam.jl) | `src/pl-attvar.c`, `src/pl-attvar.h` |
+| `src/pl-rsort.jl` | `sort_r!` — the reentrant sort of `compar(a, b, arg)` (stable; one of the orders `qsort_r` may produce for elements that compare equal) | `src/pl-rsort.c` , `src/pl-rsort.h` |
 | `src/pl-string.jl` | the string predicates (since T2, R2): atom_string/2, string_codes/2, string_chars/2, text_to_string/2, string_length/2, string_concat/3, sub_string/5 (`sub_text`, shared with sub_atom/5), string_code/3, get_string_code/3, split_string/4, string_bytes/3, read_string/3,5, open_string/2 (`PL_predicates_from_strings`, src/pl-ext.jl); the UTF-16 decode and `PL_text_recode` of string_bytes/3 are local to this file | `src/pl-string.c`, `src/pl-prims.c`, `src/pl-privitf.c`, `src/pl-error.c`, `src/os/pl-text.c`, `src/os/pl-text.h`, `src/os/pl-utf8.h`, `src/os/pl-file.c` |
 | `src/pl-pro.jl` | `callProlog` — a goal called from foreign code, in a query of its own — and `sig_atomic/1`, through which the cleanup family runs its Setup goal (since V9g); since HALT1 also `raise_halt_exception` (the `unwind(halt(Status))` ball) and the other entries of the HALT1 block; since TOP1b also `prologToplevel`, `pl_break1`, `pl_break` (`break/0`), `currentBreakLevel` and `PL_toplevel` (`pl-fli.c`); the metacut is left out | `src/pl-pro.c`, `src/pl-fli.c`, `src/pl-funct.c` |
 | `src/pl-mutex.jl` | since BOOTPRED, `with_mutex/2` (`pl_with_mutex`) in the form pl-mutex.c has for a build without threads: `once/1` through `callProlog`, the mutex argument not examined (swipl 10.1.19 examines it); since the S02 THREAD stack the mutex table, the `mutex_*` predicates and the blob callbacks are written (the stack's own rows hold them) | `src/pl-mutex.c` , `src/pl-thread.h` |
 | `src/pl-init.jl` | since HALT1, `PL_cleanup`, the clean-up `halt/1` ends with, in a reduced form (`exit_status` flag, `'$run_at_halt'/0` as one query, flush of the standard streams; the command line, the saved states and the foreign hook lists are left out), `_query_run_at_halt`, `MAX_HALT_CANCELLED`; `PL_halt`, `haltProlog` and `PL_abort_process` stay in `src/pl-fli.jl` (pl-fli.c), `signal_index` and `PL_get_signum_ex` in `src/pl-setup.jl`, `halt/1` in `src/pl-prims.jl`; see the HALT1 block | `src/pl-init.c` |
-| `src/pl-load.jl` | since FILESEX-1, the static-extension route of pl-load.c only (`activate_static_extension`, `'$activate_static_extension'/1`, the table `static_extensions`): how `use_foreign_library/1` reaches a library whose foreign half is ported to Julia (packages/clib/files.jl), the binding of its predicates being `bindForeign` in src/pl-fli.jl; the shared-object loader of pl-load.c is not ported | `src/pl-load.c` |
-| `src/pl-qlf.jl` | since LB3 (R2), the boot loop of pl-qlf.c with no state file (LD2): `compileFile` (see the file, read terms, `:- if`/`else`/`endif`, directives, clauses), `compileFileList`, `boot_from_source!` (pl-init.c's `bootsession` branch), `directiveClause`, `update_conditional_compilation`, the 8 write-side shells and the 14 predicates refused by name (`PL_predicates_from_wic`, src/pl-ext.jl) | `src/pl-qlf.c`, `src/SWI-Prolog.h`, `src/pl-vmi.h`, `src/pl-fli.c` |
-| `src/pl-dict.jl` | since BOOTPRED, dicts as pl-dict.c lays them out (`dict`/(2N+1), tag then value/key pairs sorted by the key word): `is_dict/1,2`, `dict_create/3`, `put_dict/3,4`, `select_dict/3`, `get_dict/3,5`, `dict_pairs/3`, `del_dict/4`, `:</2`, `>:</2`, `dict_same_keys/2`, `$get_dict_ex/3`, `$get_dict_kv/4,6,8` (`PL_predicates_from_dict`) with `dict_lookup_ptr`, `dict_order`, `dict_order_term_refs`, `PL_get_dict_ex`, `pl_for_dict` and their helpers; the reader reads dict syntax since RDDICT (src/pl-read.jl), the writer's dict arm, `is_most_general_dict/1`, the public `PL_for_dict`, `b_set_dict/3`, `nb_set_dict/3`, `nb_link_dict/3` and the functional notation's `./3` wait for their steps | `src/pl-dict.c`, `src/pl-dict.h`, `src/SWI-Prolog.h`, `src/pl-fli.c` |
+| `src/pl-init.jl` (SURGE-S3) | the class-A helpers `find_longopt`, `is_boot_session`, `remove_trailing_whitespace`, `match_abi_version` (with the `BAD_HOME_*` answers), `is_hash_bang_file`, `replace_extension`, `getVarFromStream` and `PL_is_initialised` (`GD->initialised` is `gd.cmdline.initialised`); `abi_version` and `PL_set_resource_db_mem` wait for the foreign and VM signatures and a zip reader | `src/pl-init.c` |
+| `src/pl-init.jl` (INIT2) | the class-A functions of pl-init.c that need no new field: `opt_append`, `setStringP`, `cleanupOptListP`, `cleanupPaths!`, `initDefaults!` (`PLARCH`), `loadStateOptions`, `emacs_module_init`, `setupGNUEmacsInferiorMode`, `version`, `arch`, `warn_bad_home`, `run_on_halt!` (`OnHalt`), `abort_sig`, `set_cleanup_timeout`, `$run_state/1` (`PL_predicates_from_init` has two entries), the home search `findHomeFromEnvironment`, `findHomeFromExecutable`, `findRelHome`, `findHomeFromFramework` (answers `nothing`); `abi_version`, `initPaths` and the resource database wait for fields and callees named in evidence/INIT1/state.md | `src/pl-init.c` |
+| `src/pl-init.jl` (INIT2b) | the error family `printCrashContext`, `vfatalError`, `vsysError`, `sysError`, `fatalError`, `PL_system_error`, `PL_api_error` (the message is the caller's finished string; the three `static` variables are the database's fields `vsysError_active`, `vfatalError_active`, `printCrashContext_running`), `fatalNoResources` (without the verbose `searchHome`) and `setEarlyDefines` (with `setFileNameCaseHandlingName` of src/os/pl-prologflag.jl); `register_halt`, `PL_on_halt`, `PL_exit_hook` (INIT3: a foreign `halt_function` is a C function pointer, `Ptr{Cvoid}` from `@cfunction`, called by `run_on_halt!` through `ccall`: DIVERGES, representation only, the allowlist row `pl-init.jl ccall`; the lists are `gd.os_on_halt_list` and `gd.os_exit_hooks`) | `src/pl-init.c` |
+| `src/pl-setup.jl` (INIT5) | the other signal functions of pl-setup.c: `is_fatal_signal` (`SIGFPE`, `SIGSEGV`, `SIGBUS`, `SIGILL`, `SIGSYS`), the handlers `abort_handler`, `halt_handler`, `hupHandler`, `terminate_handler`, `cgc_handler`, `terminate_on_signal!`, `initTerminationSignals!` (called by `initSignals!`), `cleanupSignals!`, `resetSignals`; also there: `alert_handler`, the signal-mask functions (`allSignalMask`, `listBlocked`, `blockSignals`, `unblockSignals`, `blockSignal`, `unblockSignal`), `emptyStack`, `gcPolicy`; left out: `agc_handler` (the atom GC it calls), `initAltSignalStack` | `src/pl-setup.c`, `src/pl-incl.h`, `src/SWI-Prolog.h` |
+| `src/pl-fli.jl` (INIT7) | the hook lists and the license registry of pl-fli.c: `PL_abort_hook`, `PL_abort_unhook`, `cleanAbortHooks`, `resetForeign` (a local-data field `fli_reset_hooks`), `PL_initialise_hook`, `initialiseForeign`, `cleanupInitialiseHooks` (a database field `foreign_initialise_hooks`), `PL_license` (calls `system:license/2` once `gd.cmdline.initialised`, else keeps the pair in `foreign_pre_registered_licenses`), `registerForeignLicenses`; the function pointers are `Ptr{Cvoid}` called with `ccall` (a host's `@cfunction`; allowlist row `pl-fli.jl ccall`); `PL_initialise_tail!` calls none of them; left out: `check_*`/`in_foreign_*` (`O_VALIDATE_API`), `register_foreignv`/`PL_register_extensions*`/`PL_load_extensions`/`bindExtensions` (need pl-ext.c's `rememberExtensions`), `initForeign` (`initUCSAtoms`), `lookupLocalUCSAtom`, `_PL_yield_address`, `cleanupProlog` | `src/pl-fli.c`, `src/pl-fli.h`, `src/pl-incl.h`, `src/pl-atom.c`, `src/os/pl-file.c`, `src/SWI-Prolog.h`, `src/os/pl-text.h` |
+| `src/pl-load.jl` | since FILESEX-1, the static-extension route of pl-load.c only (`activate_static_extension`, `'$activate_static_extension'/1`, the table `static_extensions`): how `use_foreign_library/1` reaches a library whose foreign half is ported to Julia (packages/clib/files.jl), the binding of its predicates being `bindForeign` in src/pl-fli.jl; the shared-object loader of pl-load.c is not ported | `src/pl-load.c`, `src/pl-error.c` |
+| `src/pl-qlf.jl` | since LB3 (R2), the boot loop of pl-qlf.c, with no state file for the template (LD2) and with one when `compileFileList` gets a stream (S13DIVQLF): `compileFile` (see the file, read terms, `:- if`/`else`/`endif`, directives, clauses), `compileFileList`, `boot_from_source!` (pl-init.c's `bootsession` branch), `directiveClause`, `update_conditional_compilation`, the 8 write-side shells and the 14 predicates refused by name (`PL_predicates_from_wic`, src/pl-ext.jl) | `src/pl-qlf.c`, `src/SWI-Prolog.h`, `src/pl-vmi.h`, `src/pl-fli.c` |
+| `src/pl-dict.jl` | since BOOTPRED, dicts as pl-dict.c lays them out (`dict`/(2N+1), tag then value/key pairs sorted by the key word): `is_dict/1,2`, `dict_create/3`, `put_dict/3,4`, `select_dict/3`, `get_dict/3,5`, `dict_pairs/3`, `del_dict/4`, `:</2`, `>:</2`, `dict_same_keys/2`, `$get_dict_ex/3`, `$get_dict_kv/4,6,8` (`PL_predicates_from_dict`) with `dict_lookup_ptr`, `dict_order`, `dict_order_term_refs`, `PL_get_dict_ex`, `pl_for_dict` and their helpers; the reader reads dict syntax since RDDICT (src/pl-read.jl), the writer's dict arm, `is_most_general_dict/1`, the public `PL_for_dict`, `b_set_dict/3`, `nb_set_dict/3`, `nb_link_dict/3` and the functional notation's `./3` wait for their steps | `src/pl-dict.c`, `src/pl-dict.h`, `src/SWI-Prolog.h`, `src/pl-fli.c`, `src/pl-index.c` |
+| `src/pl-btree.jl` | since DICT-REC, `'$btree_find_node'/5` (pl-btree.c): the search library(assoc) runs on its AVL trees, `Pos = 256*256*KeyPos + 256*LeftPos + RightPos`; the one divergence: a position one past the last argument is a type error. | `src/pl-btree.c` |
 | `src/pl-rec.jl` | recorded terms (since V9g-b): `compileTermToHeap` — a term taken off the stacks, as a copy whose cyclic references are kept beside it instead of in the binding store — and `copyRecordToGlobal`, which puts it back with fresh variables whose standard order is the order of upstream's cells; `erase/1` and `instance/2` (with `fixup_ssu`) of a clause reference (since D1); the recorded database (`recorda/3`, `recorded/3`, `erase/1` and `instance/2` of a record) is not ported | `src/pl-rec.c` |
 | `src/pl-dbref.jl` | since R2 D1, database references: the clause blob type (`clause_blob`, registered by the database, `initDBRef!`), `lookup_clref`, `clause_clref`, `PL_unify_clref`, `PL_put_clref`, `PL_is_dbref`, `PL_get_dbref`, `PL_get_clref`, `acquire_clause_blob`/`release_clause_blob` (the `DBREF_CLAUSE` mark); the payload is the clause's number in `gd.clause_refs` (upstream: the pointer); the record blob is D2's | `src/pl-dbref.c`, `src/pl-dbref.h` |
 | `src/pl-rec.jl` | recorded terms (since V9g-b): `compileTermToHeap` — a term taken off the stacks, as a copy whose cyclic references are kept beside it instead of in the binding store — and `copyRecordToGlobal`, which puts it back with fresh variables whose standard order is the order of upstream's cells; `erase/1` and `instance/2` (with `fixup_ssu`) of a clause reference (since D1); since D2 the recorded database (`recorda/2,3`, `recordz/2,3`, `recorded/2,3`, `current_key/1`, the record branches of `erase/1` and `instance/2`: lists, keys, the `recorded` state, section D2 below) | `src/pl-rec.c` |
@@ -834,30 +843,31 @@ fixed it or a public issue exists.
 | `src/pl-bag.jl` | the bags of findall/3 (since V9g-b): `'$new_findall_bag'/0`, `'$add_findall_bag'/1,2`, `'$collect_findall_bag'/2`, `'$destroy_findall_bag'/0` — the innermost bag of the thread is implicit, the answers are records, and the last answer is put back first; `'$suspend_findall_bag'/0` (findnsols/4,5: a nondeterministic foreign predicate) is not ported | `src/pl-bag.c` |
 | `src/pl-gvar.jl` | global variables (since R2 G1): `b_setval/2`, `b_getval/2`, `nb_setval/2`, `nb_linkval/2`, `nb_getval/2`, `nb_current/2`, `nb_delete/1`, `auto_define_gvar` over `user:exception/3` (section G1 below) | `src/pl-gvar.c` |
 | `src/pl-list.jl` | lists (since V9g-b): `is_list/1`, `'$length'/2`, and `sort/2`, `msort/2`, `keysort/2` over `nat_sort` — Richard O'Keefe's bottom-up natural merge sort, ported line for line over records that are indices into three vectors; `sort/4` and `'$memberchk'/3` are not ported | `src/pl-list.c` |
-| `src/pl-trace.jl` | `prolog_current_frame/1` and `prolog_current_choice/1` (`PL_unify_frame`, `PL_unify_choice`) — the positions V3's oracle compares; since R2 F1c `debugmode`, `tracemode` (the debug flag) | `src/pl-trace.c`, `src/pl-trace.h` |
-| `src/pl-gmp.jl` | the number core of arithmetic (V6c1): a term read as a `number` and written back (`get_rational`, `put_number`, `PL_unify_number`), the promotions, `cmpNumbers`, the doubles of a big integer or a rational (`mpz_to_double`, `mpz_fdiv`); since V8 the largest big integer (`maxBigIntSize`, `MPZ_MAX_BYTES`); since R1c `clearNumber`, and a stored NaN is the canonical `1.5NaN` (upstream's `put_double`) | `src/pl-gmp.c`, `src/pl-gmp.h`, `src/pl-inline.h` |
+| `src/pl-trace.jl` | `prolog_current_frame/1` and `prolog_current_choice/1` (`PL_unify_frame`, `PL_unify_choice`) — the positions V3's oracle compares; since R2 F1c `debugmode`, `tracemode` (the debug flag) | `src/pl-trace.c`, `src/pl-trace.h`, `src/pl-incl.h`, `src/pl-thread.h`, `src/SWI-Prolog.h` |
+| `src/pl-util.jl` | `isUserSystemPredicate` (a locked predicate that `user` also has) and `notImplemented` (`not_implemented(procedure, Name/Arity)`, the `ERR_NOT_IMPLEMENTED_PROC` code of pl-error.jl); `clauseNo` and `setInteger` are on the PROC-TRACE line | `src/pl-util.c` |
+| `src/pl-gmp.jl` | the number core of arithmetic (V6c1): a term read as a `number` and written back (`get_rational`, `put_number`, `PL_unify_number`), the promotions, `cmpNumbers`, the doubles of a big integer or a rational (`mpz_to_double`, `mpz_fdiv`); since V8 the largest big integer (`maxBigIntSize`, `MPZ_MAX_BYTES`); since R1c `clearNumber`, and a stored NaN is the canonical `1.5NaN` (upstream's `put_double`) | `src/pl-gmp.c`, `src/pl-gmp.h`, `src/pl-inline.h`, `src/pl-comp.h`, `src/libbf/bf_gmp.c` |
 | `src/pl-arith.jl` | evaluation (`valueExpression`, `evalExpression`), the functions ported (`+`, `-`, `*`, unary `-`/`+`), `check_float`, `compareNumbers`, and the built-ins `is/2`, `</2`, `>/2`, `=</2`, `>=/2`, `=\=/2`, `=:=/2` (V6c1); since V8 `>>` and `<<` (`ar_shift`), `A_ADD_FC`'s `ar_add_si`, and the integer size checks (`int_bits_ok`, `check_int_bits`); since R1a `[Atom]` (`arithChar` through `charCode`); since R1c `ar_rdiv_mpz` (a rational read) and `PL_nan`; since arith-a and arith-b the functions of arith_funcs_design.md §2 (`ar_pow`, the libm functions, `pi`/`e`/`cputime`/`random`) | `src/pl-arith.c`, `src/pl-arith.h`, `src/pl-incl.h`, `src/pl-inline.h`, `src/os/pl-os.c`, `src/pl-gmp.c` |
 | `src/pl-modul.jl` | the module table (`module_table`, a vector with a name index) and any module of it, created on its first name — `system`, `user`, `$`-modules, classes, flags, the super modules (`_lookupModule!`, `lookupModule`, `isCurrentModule`, `setSuperModule` and its helpers; since V5c, MOD1) — stripping `Module:` (`stripModuleName`, `stripModule`), and what a call of an undefined predicate reads: the `unknown` flag, inherited through the supers (`getUnknownModule`, `inheritUnknown`); since R1c the syntax flags a module is created with (SWI-7's); since MOD1 `set_module/1`, `'$module_property'/2`, `'$current_source_module'/1`, `'$current_typein_module'/1` and their setters, `add_import_module/3`, `delete_import_module/2`, `ReadingSource`, `MODULE_parse` | `src/pl-modul.c`, `src/pl-incl.h`, `src/pl-util.c` |
 | `src/pl-op.jl` | the operator tables (since R1b): each module's table, `system`'s holding SWI's defaults (`initOperators!`), defining an operator (`defOperator!`, `op/3`) and looking one up through the supers (`currentOperator`, `priorityOperator`); what `current_op/3` enumerates (`scanVisibleOperators!`); since NF3 `current_op/3` and `'$local_op'/3` themselves, upstream's non-deterministic foreign predicates (`current_op_ndet`, `get_op_module`, their states a pool of the local data) | `src/pl-op.c` |
-| `src/pl-write.jl` | the writer: since R1c the NaN helpers the reader needs (`NaN_value`, `make_nan`: `1.5NaN`); since R1d the quoting rules the parser asks of a quoted name (`unquoted_atom`); since R1e's core the WRITER — the quoting rules with write options (`atomType`, `unquoted_text`, `bracketPairAtom`, …), the token layer (`needSpace`, `PutOpenToken`, `PutToken`, `putQuoted`), atoms, strings, integers, rationals and `'$VAR'`, `writeTerm2`'s state machine over an explicit stack (operators, block operators, lists and the dotted notation, `{}`, bracket pairs), `writeTopTerm` (a cyclic term refused; since group F, D-0123, written `@(Template, Substitutions)`) and `PL_write_term`; since group F `callPortray` calls user:portray/1 and write_term's `portray_goal`; since AV10 `writeAttVar`'s `attributes(portray)` calls `'$attvar':portray_attvar/1`; since R1e's floats `format_float` (Ryu's digits in pl-write.c's layout), `format_special_float`, `writeNaN`, `writeINF`; since R1e's write/1 family nl/0,1, write_term/2,3 (`pl_write_term3`, `bind_varnames`), write/writeq/writeln/print /1,2 (`do_write2`), since R1e's canonical write_canonical/1,2 | `src/pl-write.c`, `src/pl-incl.h` |
+| `src/pl-write.jl` | the writer: since R1c the NaN helpers the reader needs (`NaN_value`, `make_nan`: `1.5NaN`); since R1d the quoting rules the parser asks of a quoted name (`unquoted_atom`); since R1e's core the WRITER — the quoting rules with write options (`atomType`, `unquoted_text`, `bracketPairAtom`, …), the token layer (`needSpace`, `PutOpenToken`, `PutToken`, `putQuoted`), atoms, strings, integers, rationals and `'$VAR'`, `writeTerm2`'s state machine over an explicit stack (operators, block operators, lists and the dotted notation, `{}`, bracket pairs), `writeTopTerm` (a cyclic term refused; since group F, D-0123, written `@(Template, Substitutions)`) and `PL_write_term`; since group F `callPortray` calls user:portray/1 and write_term's `portray_goal`; since AV10 `writeAttVar`'s `attributes(portray)` calls `'$attvar':portray_attvar/1`; since R1e's floats `format_float` (Ryu's digits in pl-write.c's layout), `format_special_float`, `writeNaN`, `writeINF`; since R1e's write/1 family nl/0,1, write_term/2,3 (`pl_write_term3`, `bind_varnames`), write/writeq/writeln/print /1,2 (`do_write2`), since R1e's canonical write_canonical/1,2 | `src/pl-write.c`, `src/pl-incl.h`, `src/os/pl-utf8.h`, `src/pl-fli.c`, `src/pl-atom.c` |
 | `src/pl-read.jl` | the reader (R1); since R1c its SCANNER: the Unicode classifiers over the map (`PlBlankW`, `PlIdContW`, …), the read buffer, `raw_read` (one term's text from a stream: comments dropped, positions kept, quoted items as written, the full stop), syntax errors with their location (`string(Text, CharNo)`, `file(…)`), numbers (`str_number`: every base syntax, digit groups, `1r3`, floats with `Inf`/`NaN`, other scripts' digits), escapes and quoted text (`escape_char`, `get_string`), the variable table (`lookupVariable`), the tokeniser (`get_token`); since R1d the PARSER — the term stack and `readValHandle` (the variables' order is swipl's), the operator queues and their resolution (`isOp`, `modify_op`, `can_reduce`, `must_reduce`, `reduce_op`, `build_op_term` with block operators), `complex_term`'s state machine, the list, bracket and compound readers, `read_term` — and `atom_to_term/3`, `term_to_atom/2`, `term_string/2` (both directions since R1e: the write through `PL_write_term`); since R1f `read_clause` (the consult's read: singletons reported, a syntax error reported and the next clause read), `check_singletons` and its kin, `reportReadError`, `LD->read_source`; since R1e's canonical `read_term_from_stream` with `read_term_options` (read_term_from_atom/3), `bind_variables`, `check_singletons`' list | `src/pl-read.c` |
 | `src/pl-umap.jl` | the Unicode map (since R1c): the syntax category and display width of every code point (`uflags_map`), its POSIX class (`uctype_map`, `ctype_to_flags`), the decimal digit runs, the paired brackets and quotes — data GENERATED from pl-umap.c by `tools/gen_umap.jl`, byte for byte — and their lookups (`uflagsRaw`, `uctypeRaw`, `pl_pair_lookup`) | `src/pl-umap.c`, `src/Unicode/prolog_syntax_map.pl` |
 | `src/os/pl-utf8.jl` | UTF-8 over a byte buffer (since R1c): decoding (`utf8_get_char`, `_PL__utf8_code_point`), encoding (`utf8_put_char`), skipping | `src/os/pl-utf8.c`, `src/os/pl-utf8.h` |
 | `src/os/pl-ctype.jl` | the ASCII character types (since R1c): `_PL_char_types` and the `is*` macros (`toLower`, `makeLower` since DWIM1); `isBlankW` through the Unicode classes | `src/os/pl-ctype.c`, `src/os/pl-ctype.h` |
 | `src/os/pl-string.jl` | `digitValue` (since R1c), a digit's value in a base | `src/os/pl-string.c` |
-| `src/os/pl-stream.jl` | the IOSTREAM subset (since R1c; user, 2026-10-07): a stream with upstream's buffer discipline (the undo area, `S__fillbuf`, `S__flushbuf`), characters in its encoding (`Sgetcode`, `Speekcode`, `Sputcode`, `Sungetc`), the position record (`IOPOS`, `Supdatepos` with ANSI escapes and wide characters), the error flags, memory streams (`Sopenmem`), string streams (`Sopen_string`) and a Julia IO (`Sopen_julia_io`: a file or a buffer, since R1e's write/1 family a terminal or a pipe; a failing IO is a write error); since TOP1b E the record of a wrapped stream (`wrappedIO`, `pl-file.c`) | `src/os/pl-stream.c`, `src/os/SWI-Stream.h`, `src/os/pl-file.c` |
+| `src/os/pl-stream.jl` | the IOSTREAM subset (since R1c; user, 2026-10-07): a stream with upstream's buffer discipline (the undo area, `S__fillbuf`, `S__flushbuf`), characters in its encoding (`Sgetcode`, `Speekcode`, `Sputcode`, `Sungetc`), the position record (`IOPOS`, `Supdatepos` with ANSI escapes and wide characters), the error flags, memory streams (`Sopenmem`), string streams (`Sopen_string`) and a Julia IO (`Sopen_julia_io`: a file or a buffer, since R1e's write/1 family a terminal or a pipe; a failing IO is a write error); since TOP1b E the record of a wrapped stream (`wrappedIO`, `pl-file.c`) | `src/os/pl-stream.c`, `src/os/SWI-Stream.h`, `src/os/pl-file.c`, `src/os/pl-utf8.h`, `src/os/pl-locale.h`, `src/pl-mutex.h` |
 | `src/os/pl-text.jl` | the text a term holds (since R1d): `PL_get_text` — an atom, a string, an integer or a rational, a code or character list, since R1e's floats a float (`format_float`) — with its errors, and a stream reading it (`Sopen_text`); `PL_chars_t`; since T1 unify with a text, compare, concatenate (`PL_unify_text`, `PL_unify_text_range`, `PL_cmp_text`, `PL_concat_text`, `PL_mb_text`), `CVT_VARNOFAIL`; DIVERGES, pl-text.c: a text from an atom or a string is UTF-8 and canonicalised by its consumer; since CLAATOM `is_identifier_text` (pl-atom.c, placed here because `PL_chars_t` is defined here) | `src/os/pl-text.c`, `src/os/pl-text.h`, `src/pl-atom.c` |
-| `src/os/pl-file.jl` | the file an open stream reads (R1f): `fileNameStream`, `setFileNameStream` — pl-file.c's stream context, the part the loader needs; since R1e's write/1 family THE STANDARD STREAMS — `initIO` over stdin/stdout/stderr (decision 2a), the host's `set_standard_stream!`, an output stream by alias (`getOutputStream`, `get_stream_handle`, `check_stream_mode`, `checkStreamType`) with upstream's errors, `streamStatus` and `reportStreamError`; since MOD2 a standard stream over the OS file descriptor when Julia's stdX is none the stream layer holds (`_std_io`, pl-stream.c `S__iob0`) | `src/os/pl-file.c`, `src/os/pl-file.h`, `src/pl-global.h`, `src/os/pl-stream.c`, `src/pl-incl.h`, `src/pl-privitf.c`, `src/os/pl-prologflag.c` |
+| `src/os/pl-file.jl` | the file an open stream reads (R1f): `fileNameStream`, `setFileNameStream` — pl-file.c's stream context, the part the loader needs; since R1e's write/1 family THE STANDARD STREAMS — `initIO` over stdin/stdout/stderr (decision 2a), the host's `set_standard_stream!`, an output stream by alias (`getOutputStream`, `get_stream_handle`, `check_stream_mode`, `checkStreamType`) with upstream's errors, `streamStatus` and `reportStreamError`; since MOD2 a standard stream over the OS file descriptor when Julia's stdX is none the stream layer holds (`_std_io`, pl-stream.c `S__iob0`) | `src/os/pl-file.c`, `src/os/pl-file.h`, `src/pl-global.h`, `src/os/pl-stream.c`, `src/pl-incl.h`, `src/pl-privitf.c`, `src/os/pl-prologflag.c`, `src/os/SWI-Stream.h`, `src/SWI-Prolog.h` |
 | `src/os/pl-fmt.jl` | formatted output (since R2 O1A): `format/1,2,3`, `format_predicate/2`, `current_format_predicate/2` — `do_format` and the column machinery (`format_state`, the pending fill points), `formatInteger` and `formatFloat` (section O1A below) | `src/os/pl-fmt.c`, `src/os/pl-fmt.h` |
 | `src/os/pl-option.jl` | option lists (since R1e's write/1 family): `PL_scan_options` over `PL_option_t` tables — `Name(V)`, `Name = V`, a bare Boolean `Name`; unknown options ignored, warned about or an error, as the `unknown_option` flag says; `get_optval` | `src/os/pl-option.c`, `src/os/pl-option.h` |
-| `src/os/pl-prologflag.jl` | Prolog flags: `setBackQuotes`, `setDoubleQuotes`; since R2 F1a the flag table (`setPrologFlag`, `initPrologFlags!` with the flags of `initArith`, `initClauseIndexing` and tabling), the mask of the fast Boolean flags (`truePrologFlag`), `current_prolog_flag/2` and `'$current_prolog_flag'/5`, `PL_current_prolog_flag`, `PL_get_prolog_flag` | `src/os/pl-prologflag.c`, `src/os/pl-prologflag.h`, `src/pl-fli.c`, `src/pl-incl.h`, `src/pl-read.c`, `src/pl-tabling.c`, `src/pl-index.c` |
+| `src/os/pl-prologflag.jl` | Prolog flags: `setBackQuotes`, `setDoubleQuotes`; since R2 F1a the flag table (`setPrologFlag`, `initPrologFlags!` with the flags of `initArith`, `initClauseIndexing` and tabling), the mask of the fast Boolean flags (`truePrologFlag`), `current_prolog_flag/2` and `'$current_prolog_flag'/5`, `PL_current_prolog_flag`, `PL_get_prolog_flag` | `src/os/pl-prologflag.c`, `src/os/pl-prologflag.h`, `src/pl-atom.c`, `src/pl-fli.c`, `src/pl-incl.h`, `src/pl-read.c`, `src/pl-tabling.c`, `src/pl-index.c` |
 | `src/os/pl-codelist.jl` | the text of a code list or a character list (since R1d): `codes_or_chars_to_buffer`, with its partial, wide and non-code results | `src/os/pl-codelist.c` |
 | `src/os/pl-os.jl` | the operating-system layer (Y1): `CpuTime` (moved from src/pl-arith.jl), `WallTime`, `getenv3`, `Setenv`, `Unsetenv`, `Pause`, `CPU_USER`/`CPU_SYSTEM`, the Linux `CLOCK_*` ids; the C library by `ccall` (`clock_gettime`, `setenv`, `unsetenv`) | `src/os/pl-os.c`, `src/os/pl-os.h` |
-| `src/os/pl-files.jl` | file names and deleting a file (Y1): `get_file_name`, `PL_get_file_name`, `RemoveFile` (`remove(3)` by `ccall`), delete_file/1 (`PL_predicates_from_files`) | `src/os/pl-files.c`, `src/os/pl-files.h`, `src/os/pl-file.c` |
+| `src/os/pl-files.jl` | file names and deleting a file (Y1): `get_file_name`, `PL_get_file_name`, `RemoveFile` (`remove(3)` by `ccall`), delete_file/1 (`PL_predicates_from_files`) | `src/os/pl-files.c`, `src/os/pl-files.h`, `src/os/pl-file.c`, `src/os/pl-file.h` |
 | `src/os/pl-glob.jl` | wildcards and file-name expansion (LB2b): `compilePattern`, `matchPattern`, wildcard_match/2,3, `expand`, expand_file_name/2, directory_files/2 (`PL_predicates_from_glob`) | `src/os/pl-glob.c` |
 | `src/pl-sys.jl` | the system built-ins (Y1): getenv/2, setenv/2, unsetenv/1, get_time/1, sleep/1, shell/2 (Q10; `System`, src/os/pl-os.jl) (`PL_predicates_from_system`); setlocale/3 (CT1a, `PL_predicates_from_ctype`) | `src/pl-sys.c`, `src/os/pl-ctype.c` |
 | `src/pl-dwim.jl` | since DWIM1 (R2), pl-dwim.c's two foreign predicates: `dwim_match/3` (`pl_dwim_match`, pl-ext.c:155) and `'$dwim_predicate'/2` (`pl_dwim_predicate`, NDET, pl-ext.c:156) over `dwimMatch` and its rules (`oneTypo`, `twoTransposed`, `oneInserted`, `differentSeparated`, `subWord`, `subwordsTransposed`) on NUL-terminated byte vectors (the C strings); the text of an argument is `PL_get_chars(CVT_ALL)` as ISO Latin-1 (`_dwim_chars`: a character above 0xFF fails silently), the name of an atom `stringAtom` (`_dwim_stringAtom`: a wide atom is read as UTF-32LE bytes up to the first NUL, as swipl's rows show); `dwim_match/2` is Prolog (boot/syspred.pl) | `src/pl-dwim.c` |
-| `src/pl-setup.jl` | `emptyStacks`: a new local data's stacks, with one foreign frame at the base; since V5d `allocStacks`/`init_stack` (the local stack's spare reserved above `max`) and `trim_stack`/`trimStacks` (the spare given back after an exception); the signal tables (`sig_handler`, `initSignals!`, `prepareSignal!`) and the stack parameters (`initStackParams`) of the database, `$on_signal/4`, `$set_prolog_stack/4` and `trim_stacks/0` (Q10, `PL_predicates_from_setup`; no OS signal is installed or delivered) | `src/pl-setup.c`, `src/pl-incl.h`, `src/SWI-Prolog.h` |
+| `src/pl-setup.jl` | `emptyStacks`: a new local data's stacks, with one foreign frame at the base; since V5d `allocStacks`/`init_stack` (the local stack's spare reserved above `max`) and `trim_stack`/`trimStacks` (the spare given back after an exception); the signal tables (`sig_handler`, `initSignals!`, `prepareSignal!`) of the database, the stack parameters of an engine (`_init_stack_params!`), `$on_signal/4`, `$set_prolog_stack/4` and `trim_stacks/0` (Q10, `PL_predicates_from_setup`; no OS signal is installed or delivered) | `src/pl-setup.c`, `src/pl-incl.h`, `src/SWI-Prolog.h` |
 | `test/core_lang/test_rules_swipl.jl` | V4b's gate: nreverse and an execution differential over random rule clauses identical to swipl (answers and determinism), the body family covered; a call failing before its frame is filled; positions after deterministic exits (MQ6) pinned and live, with the record pools held to the live records; flatness of the last-call optimisation (and its absence growing the stack); open/next/close cycles at their baseline; warm, calls and exits allocate nothing | — |
 | `test/foreign/test_builtins_swipl.jl` | V5a2's gate: the built-ins' registration; the first users as queries against a live swipl (600 random goals × 3 `occurs_check` modes), from clause bodies, and the position built-ins pinned to libswipl | — |
 | `test/core_lang/test_arith_swipl.jl` | V6c1's gate: SWI's test_arith.pl units for what is ported; the error order and terms; a bound `is/2`; the rounding to double; a live differential of 600 `is/2` goals and 300 comparisons; the interims (Q-AR1, Q-AR7) and, since V5d, Q-AR8's real cyclic culprit; the kernel-only terms | — |
@@ -871,7 +881,8 @@ fixed it or a public issue exists.
 | `test/db/test_index_argv.jl` | a bound argument narrows the index through both argument views (frame and term), dereferenced | — |
 | `test/core_lang/test_local_stack.jl` | V3's tests: positions identical to swipl's (frame and choice-point placement, pinned and live), the record discipline, foreign frames and term references, growth, and that the primitives allocate nothing warm | — |
 | `src/pl-hash.jl` | MurmurHash2, for multi-argument keys and the term hashes | `src/pl-hash.c`, `src/pl-hash.h` |
-| `src/pl-variant.jl` | `=@=` (`is_variant_ptr`): the argument agenda and the two-way variable correspondence; under bindings (`ld`, V5a1) upstream's node numbering — `var_id`, `term_id`, `Root`, `isomorphic` | `src/pl-variant.c` |
+| `src/pl-variant.jl` | `=@=` (`is_variant_ptr`): the argument agenda and the two-way variable correspondence; under bindings (`ld`, V5a1) upstream's node numbering — `var_id`, `term_id`, `Root`, `isomorphic`; `init_agenda`, `univ` and `reset_terms` are named functions (SURGE-S8) | `src/pl-variant.c` |
+| `src/pl-termset.jl` | term sets (SURGE-S8): a set of term references ordered by the address of their cell, an AA tree (`skew`, `split` as `termset_split`) over chunks of 256 nodes: `new_term_set`, `term_set_insert`, `term_set_contains`, `term_set_destroy` | `src/pl-termset.c`, `src/pl-termset.h` |
 | `src/pl-copyterm.jl` | `copy_term/2`, `copy_term_nat/2`, `duplicate_term/2` (attribute-free): one bottom-up walk over values with an explicit work stack — variables renamed consistently, a compound with no variable below SHARED (`copy_term`) or rebuilt (`duplicate_term`), a cyclic term (through the binding store) copied as a fresh variable bound to the copy | `src/pl-copyterm.c` |
 | `src/pl-ressymbol.jl` | reserved symbols (SWI-7's `[]`): `isReservedSymbol`, `compareReservedSymbol`, their rank, `ATOM_nil`'s index key; the reserved set and what is not ported; and Q2's reserved functor `$expr/n` (literal 0 in `H_FUNCTOR`'s operand since V1 L2, DIVERGES) | `src/pl-ressymbol.c` |
 | `test/db/test_procedures.jl` | V1's predicate table: one procedure per functor and database, `[]` apart from `'[]'`, `:- dynamic`, defined = a `PROC_DEFINED` flag or a clause visible now | — |
@@ -893,18 +904,19 @@ fixed it or a public issue exists.
 | `test/core_lang/test_occurs_check.jl` | SWI's own occurs-check units in all three modes but the attributed-variable ones | `tests/core_lang/test_occurs_check.pl` |
 | `test/core_lang/test_module_path.jl` | V5c's units: the module table (`system`, `user` and its super, other names refused until R2), a definition's module index, `autoImport` and `trapUndefined`, `unify_definition`'s qualification, `PL_strip_module_ex` | — |
 | `test/core_lang/test_op_swipl.jl` | R1b's gate: the operators visible from `user` as a set against swipl's `current_op/3` (boot's `$` the one difference), `currentOperator` and `priorityOperator` by kind, `op/3`'s outcomes and errors identical to swipl's, and a cancelled kind hiding `system`'s | — |
-| `test/core_lang/test_read_swipl.jl` | R1c's reader gate: `atom_number/2` on every number syntax and generated texts, `raw_read` against `'$raw_read'/2`, raw syntax errors and their `string(Text, CharNo)` against `term_to_atom/2`, escapes, and the tokens (`[]` vs `'[]'`, `{}`, strings, `0'c`, `1r3`); `const_nan` is `str_number`'s `1.5NaN`; an atom holding character 0 refused | — |
+| `test/core_lang/test_read_swipl.jl` | R1c's reader gate: `atom_number/2` on every number syntax and generated texts, `raw_read` against `'$raw_read'/2`, raw syntax errors and their `string(Text, CharNo)` against `term_to_atom/2`, escapes, and the tokens (`[]` vs `'[]'`, `{}`, strings, `0'c`, `1r3`); `const_nan` is `str_number`'s `1.5NaN`; an atom holding the character 0 | — |
 | `test/files/test_stream_swipl.jl` | R1c's stream gate: memory and string streams round trip, peek and push-back, a Julia IO; the position record (character, line, line position, byte) against swipl's `stream_position_data/3` on `open_string/2` | — |
 | `test/files/test_load_swipl.jl` | R1f's loader gate: 13 case files consulted by the kernel and by swipl — the message TERMS (`message_hook/3`; the compiler's warnings among them since R1g), the load's status, every solution of the case's predicates and their dynamic flag; the bench programs' answers; a loaded predicate's source record; the refusals | — |
 | `test/db/test_clause_ref_swipl.jl` | R2 D1's gate: `assert/2`, `asserta/2`, `assertz/2`, `erase/1` and the Ref of `'$record_clause'/4` as program rows against swipl 10.1.19 (the assert2 unit of `test_dbref.pl` included), and white-box testsets of the clause blobs | — |
 | `test/db/test_record_swipl.jl` | R2 D2's gate: `recorda/2,3`, `recordz/2,3`, `recorded/2,3`, `current_key/1` and the record branches of `erase/1` and `instance/2` as program rows r01-r101 against swipl 10.1.19 (two byte-identical pins), and white-box testsets of the record blob, the lists, the key words and the references of a list | — |
-| `test/core_text/test_roundtrip_swipl.jl` | R1f's round trip, both directions (kernel writes → swipl reads, swipl writes → kernel reads) over R1d's and R1e's hand corpora, the four bench programs' clauses and 2,000 random terms; upstream #11, #12 and texts holding the character 0 excluded by name and counted (an excluded defect must still fail); floats round-trip since R1e's floats (the exclusion lifted), and 22 floats in operator contexts | — |
+| `test/core_text/test_roundtrip_swipl.jl` | R1f's round trip, both directions (kernel writes → swipl reads, swipl writes → kernel reads) over R1d's and R1e's hand corpora, the four bench programs' clauses and 2,000 random terms; nothing excluded but the texts a side cannot read (texts holding the character 0 round-trip since NUL-ATOM-1); floats round-trip since R1e's floats (the exclusion lifted), and 22 floats in operator contexts | — |
+| `test/core_text/test_atom_nul_swipl.jl` | NUL-ATOM-1: atoms whose text holds the character 0 through a program (test_atom_nul_swipl.pl) against swipl's answers (the .out): making and taking apart, writeq and read-back, format, the standard order, term_hash/2, first-argument clause selection; and the `C0 80` escape of the interface `Symbol` itself | — |
 | `test/core_text/test_float_write_swipl.jl` | R1e's float gate: `format_float` against swipl's write/1 on 500,943 floats (400,000 random bit patterns, 100,000 random short decimals, the edge cases); ±Inf and NaN read and written (a NaN term is canonical); the kernel reads its own text back bit for bit; the callers | — |
 | `test/core_text/test_write_family_swipl.jl` | R1e's write/1 family gate: 250 corpus terms and 1,000 random terms, each written by 40 calls (write/1,2, writeq/1,2, print/1,2, writeln/1,2, write_term/2 with 30 option lists, write_term/3), and 91 hand goals (every stream error, every option error, `variable_names`, max_depth/max_text/truncated, fullstop, nl/0,1) — each compared with swipl on user_output, user_error and the verdict; since group F (D-0123) 20 print/1 goals with a user portray/1, each on a database of its own; a standard alias with no stream pinned (internal record #13); portray_goal refused until group F (D-0123), then 20 goals and 6 error goals compared with swipl; the host's streams, a write error, the variable_names bindings undone | — |
-| `test/core_text/test_canonical_readatom_swipl.jl` | R1e's last gate: write_canonical/1,2 on 400 corpus lines + 1,000 random terms, literally as swipl (variables numbered both sides) and read back; read_term_from_atom/3 on every corpus text × 15 option lists (term, options after, verdict, messages) and 49 hand goals; the refusals; two named exclusions (a cut-UTF-8 ball, a NUL string) | — |
+| `test/core_text/test_canonical_readatom_swipl.jl` | R1e's last gate: write_canonical/1,2 on 400 corpus lines + 1,000 random terms, literally as swipl (variables numbered both sides) and read back; read_term_from_atom/3 on every corpus text × 15 option lists (term, options after, verdict, messages) and 49 hand goals; the refusals; no named exclusion | — |
 | `test/core_text/text_corpora_testlib.jl` | the reader's and the writer's hand corpora and the random-term generator, shared by their differentials and the round trip (R1f) | — |
 | `test/core_text/test_read_term_swipl.jl` | R1d's parser gate: `term_to_atom/2` against swipl on 270 hand texts, 2,624 random token-soup texts (whole error balls, positions included), 1,500 random operator terms written by swipl's writeq/1, and user operators (infix-and-postfix, prefix-and-infix, block operators as postfix and prefix) — each term exact with its variables' order; the text a term holds and its errors; atom_to_term/3's bindings; the refusals (dicts, quasi-quotations); a float's text read back (since R1e's floats); `$` not an operator (pinned); `unquoted_atom` | — |
-| `test/core_text/test_write_swipl.jl` | R1e's writer gate: every term written five ways (term_to_atom/2, term_string/2, writeq/1's, print/1's and write/1's flags) against swipl on 252 hand texts, 3,000 random terms and user operators (postfix, prefix-and-infix, block operators as postfix, prefix and infix); twelve write_term flag sets against `write_term/2` on the corpus and 1,000 random terms; the variable naming; upstream's units for its fixes of #11 and #12 pinned; the refusals (a cyclic term and a cyclic ball, an atom with the character 0); portray/1 defined, called and compared with swipl since group F (D-0123); `$expr`; 100,000-deep terms; its hand corpus and random terms live in text_corpora_testlib.jl since R1f | — |
+| `test/core_text/test_write_swipl.jl` | R1e's writer gate: every term written five ways (term_to_atom/2, term_string/2, writeq/1's, print/1's and write/1's flags) against swipl on 252 hand texts, 3,000 random terms and user operators (postfix, prefix-and-infix, block operators as postfix, prefix and infix); twelve write_term flag sets against `write_term/2` on the corpus and 1,000 random terms; the variable naming; upstream's units for its fixes of #11 and #12 pinned; the refusals (a cyclic term and a cyclic ball); portray/1 defined, called and compared with swipl since group F (D-0123); `$expr`; 100,000-deep terms; its hand corpus and random terms live in text_corpora_testlib.jl since R1f | — |
 | `test/core_text/test_syntax.jl` | SWI's `syntax` and `iso_op_table_6` units (R1d): operators, quoting and escapes, bases, the blob notation's errors | `tests/core_text/test_syntax.pl` |
 | `test/core_text/test_read.jl` | SWI's `read_op` (block operators), `read_numbers` and `read_deep` units (R1d): terms nested 20,000 deep | `tests/core_text/test_read.pl` |
 | `test/core_text/test_op.jl` | SWI's `op_syntax` units (R1d) over 84 user operators | `tests/core_text/test_op.pl` |
@@ -915,6 +927,7 @@ fixed it or a public issue exists.
 | `test/rational/test_ieee754.jl` | SWI's identity and standard-order assertions on IEEE floats (`0.0 \== -0.0`, `nan == nan`, the order of NaN, ±Inf, ±0.0) | `tests/rational/test_ieee754.pl` |
 | `test/core_lang/test_bindings.jl` | the trail on the cells (`Mark`/`Undo!`, marks nest, a failed unification's partial bindings undone); the keyed store's testsets went in L1f f3 | — |
 | `test/core_lang/test_unify_swipl.jl` | live differential: `=/2` on 1500 hard random pairs in each `occurs_check` mode, outcomes and bindings identical to swipl's | — |
+| `src/pl-term.jl` | `tty_size/2` (the `ioctl(TIOCGWINSZ)` of the user's input descriptor, `system_error` when it is not a terminal), and `tty_get_capability/3`, `tty_goto/2`, `tty_put/2` with upstream's argument checks and error terms: their terminal-library calls (tgetent, tgetnum, tgetflag, tgetstr, tgoto, tputs) are refused by name, owner TTY2 | `src/pl-term.c` |
 | `src/pl-termhash.jl` | `term_hash/2`, `variant_sha1/2`, `variant_hash/2`; Gladman's SHA-1 and the incremental MurmurHash — atoms hash by `sym_hash` and grounded values by `gnd_key`, so the digests are reproducible across processes but are not SWI's values | `src/pl-termhash.c`, `src/pl-termhash.h` |
 | `test/core_lang/test_term.jl` | SWI's own `variant` (`=@=`) tests, the rational-tree ones on the cells and (AV5, UNRUN when written) the two attvar ones | `tests/core_lang/test_term.pl` |
 | `test/core_lang/test_hash.jl` | SWI's own `variant_sha1`, `variant_hash`, `term_hash2` tests (term_hash's pinned values as the properties they stand for) | `tests/core_lang/test_hash.pl` |
@@ -944,49 +957,50 @@ fixed it or a public issue exists.
 | `tools/evidence_ci.py` | the gather of a run spread over jobs: Evidence's Verdict table and per-type gathers, the static analysis's shards (their counts summing to the manifest's, each non-zero, every one-off gate run once), CI.yml's Pkg.test groups; every unit run exactly once by a job of its type — planted cases in test/test_gate_split.jl | — |
 | `tools/mutate_suite.sh` | the whole suite as ONE mutation target (`sh:tools/mutate_suite.sh`), on the reference type, as Evidence's slices run in parallel processes (2 file groups + 2 static-analysis shards, 3 at a time); exit 1 when a slice failed a test | — |
 | `docs/release-notes/v0.1.0-pre.1.md` | the release notes of v0.1.0-pre.1, byte for byte the annotated tag's message (SHA-256 b50689ee…0f4bd) | — |
-| `src/pl-event.jl` | EV1 (R2): the event lists of pl-event.c over the 9-row `PL_events` table (`event_type`, `event_location`; a list is a vector, the `fastheap_term` of a closure is its record): registration (`prolog_listen/2,3`: `as(first|last)`, `name(Name)`, an event name or a predicate indicator, module-qualified callable closures), `prolog_unlisten/2`, `destroy_event_list!`, and the calling side (`callEventHook`, `PL_call_event_hook(_va)`, `call_event_list`, `predicate_update_event`, `retractall_event`, `table_answer_event`, `delayEvent(s)`, `sendDelayedEvents`); table `PL_predicates_from_event` (src/pl-ext.jl). Wired raise sites: assert, retract, retractall `start`/`end`, the erase of a record, the clause GC's erase, the destroy of a pristine abolish; the rest is deferred (section EV1) | `src/pl-event.c`, `src/pl-event.h` |
+| `src/pl-event.jl` | EV1 (R2): the event lists of pl-event.c over the 9-row `PL_events` table (`event_type`, `event_location`; a list is a vector, a closure is a `fastheap_term`): registration (`prolog_listen/2,3`: `as(first|last)`, `name(Name)`, an event name or a predicate indicator, module-qualified callable closures), `prolog_unlisten/2`, `destroy_event_list!`, and the calling side (`callEventHook`, `PL_call_event_hook(_va)`, `call_event_list`, `predicate_update_event`, `retractall_event`, `table_answer_event`, `delayEvent(s)`, `sendDelayedEvents`); table `PL_predicates_from_event` (src/pl-ext.jl). Wired raise sites: assert, retract, retractall `start`/`end`, the erase of a record, the clause GC's erase, the destroy of a pristine abolish; the rest is deferred (section EV1) | `src/pl-event.c`, `src/pl-event.h` |
 | `src/pl-flag.jl` | FL1 (replayed): pl-flag.c whole, the flags of `get_flag/2` and `set_flag/2`: `lookupFlagEntry` over the table `GD->flags.table` (`flags_table`; the `flag` struct and its `FLG_ATOM`/`FLG_INTEGER`/`FLG_FLOAT` kinds in src/pl-incl.jl), `pl_get_flag2_va`, `pl_set_flag2_va`, `_set_flag_number` | `src/pl-flag.c` |
 | `src/pl-allocpool.jl` | TAB1 TB0 (R2): pl-allocpool.c whole, the counted allocation pool behind the flag `table_space`: `new_alloc_pool`, `free_alloc_pool`, `alloc_from_pool` (charges `bytes`, `resource_error(Name)` past the limit), `free_to_pool`; the struct `alloc_pool` is in src/pl-incl.jl; counts only, Julia's collector frees (section TAB1 TB0) | `src/pl-allocpool.c` |
-| `src/pl-tabling.jl` | TAB1-min (R2): the load-time slice of pl-tabling.c that boot/tabling.pl's `:- table` expansion asks for: `'$tbl_trienode'/1`, `'$tbl_is_trienode'/1` (the reserved symbol `trienode`), the tabling properties of a predicate (`table_props`, `definition.tabling`: `tbl_get_predicate_attribute`, `tbl_set_predicate_attribute`, `tbl_set_incremental_predicate`, `tbl_reset_tabling_attributes!`) behind the `tabled`, `tabled_variant`, `incremental`, `monotonic`, `tshared`, `opaque`, `lazy`, `abstract`, `subgoal_abstract`, `answer_abstract` and `max_answers` keys of `'$set_predicate_attribute'/3` and `'$get_predicate_attribute'/3`; table `PL_predicates_from_tabling` (src/pl-ext.jl). The tries, worklists and `start_tabling/3` are TAB1 (section TAB1-min) Since TAB1 TB0 the constants and sentinels of pl-tabling.c (`WL_*`, `WLFS_*`, `DV_DELETED`, `DL_UNDEFINED`, `CAND_*`, `TBL_FREE_*`), the freed-object lists (`tbl_alloc`, `tbl_free`, `free_tbl_free_objects`), `initTabling!` (the restraints) and `setMonotonicMode` (section TAB1 TB0); since TAB1 TB5 the abolish and reclaim of the tables (`abolish_table`, `clear_variant_table`, `clearThreadTablingData`, `untable_from_clause`, `$tbl_destroy_table/1`, `$tbl_abolish_local_tables/0`; section TAB1 TB5); since TAB1 TB8 the restraint flags (`tbl_get_restraint_flag`, `tbl_set_restraint_flag`, `set_restraint`, `set_restraint_action`, `unify_restraint`), the tripwires (`tbl_pred_tripwire`, `tbl_wl_tripwire`, `tripwire_incomplete_subgoals`, `tripwire_scc_subgoals`), the answer restraints (`generalise_answer_substitution`, `add_answer_count_restraint`, `add_radial_restraint`), `droppable_table`, `children_of_component`, `drop_intermediate_tables`, `$tbl_sdg/3` and `$tbl_incomplete/3` (section TAB1 TB8). Since TAB1 TB1 the start-node cache, the pointers to tries, `variant_table`, the answer table (`get_answer_table`, `reset_answer_table`), the status family and the 13 `$tbl_*` predicates over them (section TAB1 TB1) | `src/pl-tabling.c`, `src/pl-trie.c`, `src/pl-trie.h`, `src/pl-vmi.c` |
+| `src/pl-tabling.jl` | TAB1-min (R2): the load-time slice of pl-tabling.c that boot/tabling.pl's `:- table` expansion asks for: `'$tbl_trienode'/1`, `'$tbl_is_trienode'/1` (the reserved symbol `trienode`), the tabling properties of a predicate (`table_props`, `definition.tabling`: `tbl_get_predicate_attribute`, `tbl_set_predicate_attribute`, `tbl_set_incremental_predicate`, `tbl_reset_tabling_attributes!`) behind the `tabled`, `tabled_variant`, `incremental`, `monotonic`, `tshared`, `opaque`, `lazy`, `abstract`, `subgoal_abstract`, `answer_abstract` and `max_answers` keys of `'$set_predicate_attribute'/3` and `'$get_predicate_attribute'/3`; table `PL_predicates_from_tabling` (src/pl-ext.jl). The tries, worklists and `start_tabling/3` are TAB1 (section TAB1-min) Since TAB1 TB0 the constants and sentinels of pl-tabling.c (`WL_*`, `WLFS_*`, `DV_DELETED`, `DL_UNDEFINED`, `CAND_*`, `TBL_FREE_*`), the freed-object lists (`tbl_alloc`, `tbl_free`, `free_tbl_free_objects`), `initTabling!` (the restraints) and `setMonotonicMode` (section TAB1 TB0); since TAB1 TB5 the abolish and reclaim of the tables (`abolish_table`, `clear_variant_table`, `clearThreadTablingData`, `untable_from_clause`, `$tbl_destroy_table/1`, `$tbl_abolish_local_tables/0`; section TAB1 TB5); since TAB1 TB8 the restraint flags (`tbl_get_restraint_flag`, `tbl_set_restraint_flag`, `set_restraint`, `set_restraint_action`, `unify_restraint`), the tripwires (`tbl_pred_tripwire`, `tbl_wl_tripwire`, `tripwire_incomplete_subgoals`, `tripwire_scc_subgoals`), the answer restraints (`generalise_answer_substitution`, `add_answer_count_restraint`, `add_radial_restraint`), `droppable_table`, `children_of_component`, `drop_intermediate_tables`, `$tbl_sdg/3` and `$tbl_incomplete/3` (section TAB1 TB8). Since TAB1 TB1 the start-node cache, the pointers to tries, `variant_table`, the answer table (`get_answer_table`, `reset_answer_table`), the status family and the 13 `$tbl_*` predicates over them (section TAB1 TB1). SURGE S22 added the O_DEBUG prints (`print_worklist`, `print_dl_dependency`, `print_delay`, `print_answer`, `print_answer_table`, `put_delay_info`): each collects one message on the local data, no caller yet | `src/pl-tabling.c`, `src/pl-trie.c`, `src/pl-trie.h`, `src/pl-vmi.c` |
 | `src/pl-idgset.jl` | TAB1 TB6 (R2): pl-idgset.c whole, the edge sets of the nodes of the incremental dependency graph and the registry of a thread's IDG nodes: the set's blocks and their index (`new_block`, `grow_block`, `retire_block`, `index_insert`, `find_pos`), `idg_set_add`, `idg_set_delete`, `idg_set_contains`, `idg_set_size`, `idg_set_sizeof`, `idg_set_clear`, the enumeration (`idg_set_next`), the deferred free (`idg_free_or_defer`) and the registry (`idg_registry_new`, `idg_registry_add`, `idg_registry_delete`, `idg_registry_get`, `idg_registry_release_n`, `idg_registry_sizeof`); the structs (`idg_set`, `idg_set_block`, `idg_set_enum`, `idg_registry`) are in src/pl-incl.jl; single-thread build, blocks charged to the allocation pool (section TAB1 TB6) | `src/pl-idgset.c`, `src/pl-idgset.h` |
 | `src/pl-wrap.jl` | TAB1-min (R2): pl-wrap.c's closure blob (`closure_blob`, a record in `gd.closure_refs`), `'$c_wrap_predicate'/5` installing a wrapper supervisor (`S_CALLWRAPPER` or `S_TABLED` over the predicate's own supervisor), `find_wrapper`, `assert_wrapper`, `unify_wrapped`, `wrapper_vmi`, `skipWrapperPrefix`, `isCallWrapper`, `resetWrappedSupervisor` (called by `freeCodesDefinition!`, src/pl-supervisor.jl); table `PL_predicates_from_wrap`. `wrapped_predicate/2`, `unwrap_predicate/2`, `$wrapped_implementation/3` and `$closure_predicate/2` are left to WRAP1 (section TAB1-min) | `src/pl-wrap.c`, `src/pl-wrap.h` |
-| `src/pl-trie.jl` | TAB1 TR1 (part A): pl-trie.c's trie as arenas of records (`trie{T}`, `trie_node`, `trie_children_block`, `trie_node_chunk` in src/pl-incl.jl): `trie_create`, `trie_destroy`, `trie_empty`, `trie_empty_take`, `trie_clean`, the children and blocks (`get_child`, `next_child!`, `add_child`, `delete_child`, `compact_children`), node allocation in both modes (individual nodes under TRIE_CONCURRENT, chunks otherwise), `clear_node`, `prune_node`, `prune_trie`, `insert_child`, `follow_node`, the indirect table (pl-indirect.c: `intern_indirect`, `trie_intern_indirect`), the lookups `trie_lookup_abstract`, `trie_lookup_flat`, `trie_insert_flat`, `is_ground_trie_node`, `map_trie_node`, `stat_trie`, `trie_table_size`, and the trie blob (`trie_blob`, `initTries!`, `trie_symbol`, `symbol_trie`, `get_trie`, `trie_error`). The PRED_IMPLs and the value helpers are part B; the DIVERGES are in section TAB1 TR1 | `src/pl-trie.c`, `src/pl-trie.h`, `src/pl-indirect.c`, `src/pl-tabling.c`, `src/os/pl-table.h` |
+| `src/pl-trie.jl` | TAB1 TR1 (part A): pl-trie.c's trie as arenas of records (`trie{T}`, `trie_node`, `trie_children_block`, `trie_node_chunk` in src/pl-incl.jl): `trie_create`, `trie_destroy`, `trie_empty`, `trie_empty_take`, `trie_clean`, the children and blocks (`get_child`, `next_child!`, `add_child`, `delete_child`, `compact_children`), node allocation in both modes (individual nodes under TRIE_CONCURRENT, chunks otherwise), `clear_node`, `prune_node`, `prune_trie`, `insert_child`, `follow_node`, the indirect table (pl-indirect.c: `intern_indirect`, `trie_intern_indirect`), the lookups `trie_lookup_abstract`, `trie_lookup_flat`, `trie_insert_flat`, `is_ground_trie_node`, `map_trie_node`, `stat_trie`, `trie_table_size`, and the trie blob (`trie_blob`, `initTries!`, `trie_symbol`, `symbol_trie`, `get_trie`, `trie_error`). The PRED_IMPLs and the value helpers are part B; the DIVERGES are in section TAB1 TR1. SURGE-S24 added `write_trie_ref` (the trie blob's text, called from `writeAtom`) and the three `#if O_NESTED_TRIES` functions `pl_trie_insert_insert3_va`, `pl_trie_lookup_gen3_va`, `pl_trie_lookup_delete3_va` (not registered, as at the pin) | `src/pl-trie.c`, `src/pl-trie.h`, `src/pl-indirect.c`, `src/pl-tabling.c`, `src/os/pl-table.h` |
 | `src/pl-transaction.jl` | TX1 (R2): the transaction state's operations of pl-transaction.c: retract and assert inside a transaction, visibility, the last-modified table, commit, discard, the merge of a nested transaction's tables, the list of updates (TX1a), and the Prolog connection `$transaction/2,3`, `$snapshot/1`, `transaction_updates/1` (TX1b); the data structures (`tr_stack`, `ld_transaction`, the `TR_*` flags, the `GEN_*` marks) are in src/pl-incl.jl; the tables' share of a transaction is left to TAB1 TB9 (section TX1) | `src/pl-transaction.c` |
 | `src/pl-undo.jl` | TX1e (R2): pl-undo.c's `undo/1`: `'$undo'(Goal)` records the goal in a blob of type `undo` and conses it on the list in the first global cell, a trailed assignment; when backtracking resets that cell the goals on the list are scheduled and run at the next predicate call and after the next backtrack (section TX1) | `src/pl-undo.c`, `src/pl-undo.h` |
 | `src/gd_template.jl` | LB4 b1 (R2): the template database (ORIGINAL): `copy_global_data`, generated field by field from `PL_global_data` (the stream tables an empty copy of the same shape, every other field one deep copy that keeps the identities inside the database), the per-process, per-term-type registry (`gd_template`, `PL_global_data_from_template`, `reset_gd_templates!`, `gd_template_built`); no constructor calls it until b2 | — |
 | `src/boot_image.jl` | LB4 b1-3 (R2): the readers of a booted database for the boot check, read from the definition tables and `files_array` (no syspred.pl): `boot_image_predicates` (T1: module, name, arity, defined, dynamic, foreign, number_of_clauses, locked, iso, transparent, meta, public, exported) and `boot_image_source_files` (T3: the `$time_source_file/3` order and the `$source_file_property/3` columns) | — |
 | `src/pl-cont.jl` | since CONT1 (R2), delimited continuations at run time: `findReset`, `put_environment`, `put_continuation` and `shift` (what `shift/1` and `shift_for_copy/1` collect from the frames between the shifting frame and its `reset/3`), `push_continuation` (the frame `call_continuation/1` makes again); the VMI bodies `I_RESET`, `I_EXITRESET`, `I_CALLCONT`, `I_SHIFT`, `I_SHIFTCP`, `I_YIELD` are in src/pl-wam.jl, the liveness walk `walk_and_mark` in src/pl-gc.jl; the tabled branches are TAB1's | `src/pl-cont.c` |
-| `src/os/pl-cstack.jl` | since CSTACK (R2), C-stack backtraces: the pin's fallback block only (`save_backtrace`, `print_backtrace`, `sigCrashHandler`, `CStackSize`), the unwinding itself a named refusal | `src/os/pl-cstack.c` |
-| `src/os/pl-ctype-pred.jl` | since CT1b/CT1c (R2) (ORIGINAL): the part of pl-ctype.c that needs the FLI, split from src/os/pl-ctype.jl: `char_type/2`, `code_type/2`, `downcase_atom/2`, `upcase_atom/2`, `string_lower/2`, `string_upper/2`, `normalize_space/2`, the locale's encoding; each function keeps its `# PORT: pl-ctype.c` marker | — |
+| `src/os/pl-cstack.jl` | since CSTACK (R2), C-stack backtraces: the pin's fallback block only (`save_backtrace`, `print_backtrace`, `CStackSize`), the unwinding itself a named refusal; `sigCrashHandler` is the `BTRACE_DONE` arm's (report, exit hooks, end of the process) | `src/os/pl-cstack.c` |
+| `src/os/pl-ctype-pred.jl` | since CT1b/CT1c (R2) (ORIGINAL): the part of pl-ctype.c that needs the FLI, split from src/os/pl-ctype.jl: `char_type/2`, `code_type/2`, `downcase_atom/2`, `upcase_atom/2`, `string_lower/2`, `string_upper/2`, `normalize_space/2`, the locale's encoding; each function keeps its `# PORT: pl-ctype.c` marker | `src/os/pl-ctype.c` |
 | `src/os/pl-libtai.jl` | since TAI1 (R2) (ORIGINAL): the libtai pieces pl-tai.c needs (`caldate_mjd`, `caldate_frommjd`, `caltime_tai`, `caltime_utc`, the leap-second table), in one file; each function keeps its `# PORT: <libtai file>` marker | — |
 | `src/os/pl-locale.jl` | since CT1 LOCALE (R2): the locale object, the table of aliased locales, the system default and current locale, `locale_property/2`, `locale_create/3`, `locale_destroy/1`, `set_locale/1`, `current_locale/1` | `src/os/pl-locale.c`, `src/pl-thread.h`, `src/pl-thread.c` |
 | `src/os/pl-table.jl` | since R2 lane F: upstream's hash tables, word to word (`Table`, `KVS`, enumerators, `PL_HT_*`); the structs are in src/pl-incl.jl | `src/os/pl-table.c`, `src/os/pl-table.h`, `src/SWI-Prolog.h` |
 | `src/os/pl-tai.jl` | since TAI1 (R2): `stamp_date_time/3`, `date_time_stamp/2`, `format_time/3,4`, on the libtai pieces of src/os/pl-libtai.jl; the host parts through libc | `src/os/pl-tai.c`, `src/os/pl-os.c` |
 | `src/pl-bisim.jl` | since R2 lane F: the smallest graph denoting the same tree as a term: `term_factorized/3,4`, `term_minimal/2`, `term_automaton/2`, `automaton_minimal/2,3`, `'$term_canonical_form'/2` | `src/pl-bisim.c`, `src/pl-bisim.h` |
 | `src/pl-coverage.jl` | since R2 lane F: the data layer of the coverage collection (`'$cov_data'/3`, `'$cov_add'/3` and four more predicates) | `src/pl-coverage.c`, `src/pl-coverage.h` |
-| `src/pl-prof.jl` | since PROF1 (R2): the profiler's data layer (the call tree and the predicates that read or reset it); the collection itself is a named refusal | `src/pl-prof.c`, `src/pl-prof.h` |
-| `src/pl-zip.jl` | since ZIP1 (R2): the zip archive predicates as far as the kernel can follow them; the zipper itself is a named refusal | `src/pl-zip.c`, `src/pl-zip.h` |
-| `src/defatom.jl` | the comparison of defatom.c, `cmp_file`; the atom tables themselves are written by tools/gen_atoms.jl | `src/defatom.c` |
-| `src/defatom-main.jl` | PLAT14: `update_file` and `main` of the atom-table generator defatom.c, a build tool | `src/defatom.c` |
+| `src/pl-prof.jl` | since PROF1 (R2): the profiler: the call tree and the predicates that read or reset it; since S13PROF1 the collection too (the hooks at the VM's ports, the clocks, the sampling timer, start and stop, the foreign profile types) | `src/pl-prof.c`, `src/pl-prof.h` |
+| `src/pl-zip.jl` | since ZIP1 (R2): the zip archive predicates, the zipper (its locks and states, the entry streams, the blob of the archive, the mapping of a file) over the minizip files of src/minizip | `src/pl-zip.c`, `src/pl-zip.h` |
 | `src/minizip/ioapi.jl` | since ZIP1 (R2): minizip's file function tables (`zlib_filefunc64_def`, `zlib_filefunc64_32_def`) and the three sources the zip port opens through them (a file, a Prolog stream, a memory region) | `src/minizip/ioapi.c`, `src/minizip/ioapi.h` |
 | `src/minizip/unzip.jl` | since ZIP1 (R2): minizip's reader as far as pl-zip.c reaches it: `unzOpen2_64`, `unzClone`, `unzClose`, the walk over the central directory, the entry info, `unzOpenCurrentFile3`, `unzReadCurrentFile`, `unzCloseCurrentFile` | `src/minizip/unzip.c`, `src/minizip/unzip.h` |
 | `src/minizip/zip.jl` | since ZIP1 (R2): minizip's writer as far as pl-zip.c reaches it: `zipOpen2_64`, `zipOpenNewFileInZip4_64`, `zipWriteInFileInZip`, `zipCloseFileInZip*`, `zipClose` and the end records | `src/minizip/zip.c`, `src/minizip/zip.h` |
+| `src/zlib4pl.jl` | since ZLIB1 (R2) (ORIGINAL): the carrier binding of packages/zlib/zlib4pl.c: the typed `ccall` wrappers of libz (Zlib_jll), the `z_stream` and `gz_header` records; the zip port's deflate and inflate run through it | — |
+| `src/defatom-main.jl` | PLAT14: `update_file` and `main` of the atom-table generator defatom.c, a build tool | `src/defatom.c` |
 | `src/mkvmi.jl` | TOOLS2: the build tool that reads pl-vmi.c and writes the VMI table's header and metadata files | `src/mkvmi.c` |
+| `src/pl-main-win.jl` | PLAT20: the Windows names of pl-main.c (`consoleHandlerRoutine`, `claim_control_c`, `wmain`), the Win32 calls a seam | `src/pl-main.c` |
+| `src/pl-main.jl` | MISC3, MAINGAP1: `main`, `force_malloc_dependency`, `__asan_default_options` | `src/pl-main.c` |
+| `src/swipl-ld.jl` | TOOLS2: the linker driver `swipl-ld`: its options, paths, quoting and the compile and link steps | `src/swipl-ld.c` |
+| `src/wrap-gcc.jl` | PLAT8: the compiler wrapper of the profile-guided build | `src/wrap-gcc.c` |
+| `src/defatom.jl` | the comparison of defatom.c, `cmp_file`; the atom tables themselves are written by tools/gen_atoms.jl | `src/defatom.c` |
 | `src/os/dtoa.jl` | DTOAGAP1: David M. Gay's dtoa.c as SWI-Prolog compiles it: the bigint arithmetic and the conversions between text and doubles | `src/os/dtoa.c`, `src/os/pl-dtoa.c` |
+| `src/os/pl-buffer.jl` | BUF1: the growable byte buffer (`Buffer`) and the stack of string buffers that `PL_get_chars(..., BUF_STACK)` hands its strings out of | `src/os/pl-buffer.c`, `src/os/pl-buffer.h` |
 | `src/os/windows/uxnt.jl` | PLAT5: the Unix-on-NT layer (uxnt.c, utf8.c, ssl_applink.c), every Win32 or CRT call an injected callable | `src/os/windows/uxnt.c`, `src/os/windows/utf8.c`, `src/os/windows/ssl_applink.c`, `src/os/windows/uxnt.h`, `src/os/windows/utf8.h`, `src/os/windows/dirent.h`, `src/os/pl-prologflag.c` |
 | `src/pl-assert.jl` | UNAS1: the handler of a failed C `assert()`: file, line, function and assertion, the backtrace and context report, then the halt seam | `src/pl-assert.c` |
 | `src/pl-bf.jl` | the allocation hooks of pl-bf.c: the default functions, the `alloc_wrapper` record and the two wrappers; the kernel has no libbf | `src/pl-bf.c` |
-| `src/pl-btree.jl` | since DICT-REC, `'$btree_find_node'/5` (pl-btree.c): the search library(assoc) runs on its AVL trees, `Pos = 256*256*KeyPos + 256*LeftPos + RightPos`; the one divergence: a position one past the last argument is a type error. | `src/pl-btree.c` |
 | `src/pl-dde.jl` | PLAT1: the Windows DDE client and server of `library(dde)`, the DDEML calls a seam | `src/pl-dde.c`, `src/pl-error.c` |
-| `src/pl-main-win.jl` | PLAT20: the Windows names of pl-main.c (`consoleHandlerRoutine`, `claim_control_c`, `wmain`), the Win32 calls a seam | `src/pl-main.c` |
-| `src/pl-main.jl` | MISC3, MAINGAP1: `main`, `force_malloc_dependency`, `__asan_default_options` | `src/pl-main.c` |
+| `src/pl-debug.jl` | the debug topics: their table, the look-up and switching of a topic or level, `prolog_debug/1`, `prolog_nodebug/1` | `src/pl-debug.c`, `src/pl-debug.h` |
+| `src/pl-nt.jl` | PLAT2: the MS-Windows platform layer, every Win32 call an injected callable | `src/pl-nt.c`, `src/os/windows/uxnt.h`, `src/SWI-Prolog.h` |
+| `src/pl-ntconsole.jl` | PLAT3: the Windows console: the ANSI-escape state machine, the output buffer, the console stream functions and the wrapping of the standard streams | `src/pl-ntconsole.c` |
 | `src/pl-segstack.jl` | SEGGAP1: the chunked stack as a model of the memory; no kernel code calls it, its tests drive it | `src/pl-segstack.c`, `src/pl-segstack.h` |
-| `src/pl-rsort.jl` | `sort_r!` — the reentrant sort of `compar(a, b, arg)` (stable; one of the orders `qsort_r` may produce for elements that compare equal) | `src/pl-rsort.c` , `src/pl-rsort.h` |
-| `src/pl-termset.jl` | term sets (SURGE-S8): a set of term references ordered by the address of their cell, an AA tree (`skew`, `split` as `termset_split`) over chunks of 256 nodes: `new_term_set`, `term_set_insert`, `term_set_contains`, `term_set_destroy` | `src/pl-termset.c`, `src/pl-termset.h` |
 | `src/pl-version.jl` | `setGITVersion`: the read-only flags `version_git` and `cmake_build_type` | `src/pl-version.c`, `src/pl-version.h` |
-| `src/swipl-ld.jl` | TOOLS2: the linker driver `swipl-ld`: its options, paths, quoting and the compile and link steps | `src/swipl-ld.c` |
-| `src/wrap-gcc.jl` | PLAT8: the compiler wrapper of the profile-guided build | `src/wrap-gcc.c` |
-| `src/zlib4pl.jl` | since ZLIB1 (R2) (ORIGINAL): the carrier binding of packages/zlib/zlib4pl.c: the typed `ccall` wrappers of libz (Zlib_jll), the `z_stream` and `gz_header` records; the zip port's deflate and inflate run through it | — |
 
 ## Code graph — src/, generated (M1)
 
@@ -1011,12 +1025,12 @@ graph LR
     pl_incl["pl-incl.jl"]
     ___packages_clib_time_types["../packages/clib/time_types.jl"]
     SWI_Prolog["SWI-Prolog.jl"]
-    ___packages_ltx2htm_tex_types["../packages/ltx2htm/tex_types.jl"]
     pl_atom["pl-atom.jl"]
     pl_termwalk["pl-termwalk.jl"]
     pl_vmi["pl-vmi.jl"]
     pl_index["pl-index.jl"]
     pl_funct["pl-funct.jl"]
+    os_pl_buffer["os/pl-buffer.jl"]
     pl_global["pl-global.jl"]
     pl_modul["pl-modul.jl"]
     pl_inline["pl-inline.jl"]
@@ -1048,8 +1062,8 @@ graph LR
     pl_rsort["pl-rsort.jl"]
     pl_error["pl-error.jl"]
     pl_allocpool["pl-allocpool.jl"]
-    pl_idgset["pl-idgset.jl"]
     pl_segstack["pl-segstack.jl"]
+    pl_idgset["pl-idgset.jl"]
     pl_dbref["pl-dbref.jl"]
     pl_gmp["pl-gmp.jl"]
     pl_arith["pl-arith.jl"]
@@ -1065,17 +1079,16 @@ graph LR
     pl_assert["pl-assert.jl"]
     os_pl_table["os/pl-table.jl"]
     os_pl_file["os/pl-file.jl"]
-    pl_zip["pl-zip.jl"]
-    swipl_ld["swipl-ld.jl"]
-    wrap_gcc["wrap-gcc.jl"]
-    mkvmi["mkvmi.jl"]
-    defatom_main["defatom-main.jl"]
     pl_setup["pl-setup.jl"]
     pl_proc["pl-proc.jl"]
     pl_srcfile["pl-srcfile.jl"]
+    pl_main["pl-main.jl"]
+    pl_main_win["pl-main-win.jl"]
     pl_supervisor["pl-supervisor.jl"]
     pl_trace["pl-trace.jl"]
+    pl_util["pl-util.jl"]
     pl_pro["pl-pro.jl"]
+    pl_debug["pl-debug.jl"]
     pl_init["pl-init.jl"]
     pl_bf["pl-bf.jl"]
     pl_event["pl-event.jl"]
@@ -1095,6 +1108,7 @@ graph LR
     os_dtoa["os/dtoa.jl"]
     pl_sys["pl-sys.jl"]
     pl_dde["pl-dde.jl"]
+    pl_ntconsole["pl-ntconsole.jl"]
     pl_read["pl-read.jl"]
     pl_qlf["pl-qlf.jl"]
     pl_string["pl-string.jl"]
@@ -1104,62 +1118,54 @@ graph LR
     os_pl_libtai["os/pl-libtai.jl"]
     os_pl_tai["os/pl-tai.jl"]
     os_pl_locale["os/pl-locale.jl"]
+    pl_term["pl-term.jl"]
+    pl_nt["pl-nt.jl"]
     os_windows_uxnt["os/windows/uxnt.jl"]
     ___packages_clib_error["../packages/clib/error.jl"]
     ___packages_clib_files["../packages/clib/files.jl"]
+    ___packages_clib_form["../packages/clib/form.jl"]
+    ___packages_clib_cgi["../packages/clib/cgi.jl"]
+    ___packages_clib_unix["../packages/clib/unix.jl"]
+    ___packages_clib_time["../packages/clib/time.jl"]
+    ___packages_clib_uri["../packages/clib/uri.jl"]
+    ___packages_clib_md5["../packages/clib/md5.jl"]
+    ___packages_clib_sha["../packages/clib/sha.jl"]
+    ___packages_clib_md5passwd["../packages/clib/md5passwd.jl"]
+    ___packages_clib_crypt["../packages/clib/crypt.jl"]
+    ___packages_clib_hash_stream["../packages/clib/hash_stream.jl"]
+    ___packages_clib_process["../packages/clib/process.jl"]
+    ___packages_clib_uid["../packages/clib/uid.jl"]
+    ___packages_clib_readutil["../packages/clib/readutil.jl"]
+    ___packages_clib_memfile["../packages/clib/memfile.jl"]
+    ___packages_clib_prolog_stream["../packages/clib/prolog_stream.jl"]
+    ___packages_clib_rlimit["../packages/clib/rlimit.jl"]
+    ___packages_clib_syslog["../packages/clib/syslog.jl"]
+    ___packages_clib_mallocinfo["../packages/clib/mallocinfo.jl"]
+    ___packages_clib_streaminfo["../packages/clib/streaminfo.jl"]
+    ___packages_clib_uuid["../packages/clib/uuid.jl"]
+    ___packages_clib_sched["../packages/clib/sched.jl"]
+    ___packages_clib_nonblockio["../packages/clib/nonblockio.jl"]
+    ___packages_clib_socket["../packages/clib/socket.jl"]
     pl_load["pl-load.jl"]
     zlib4pl["zlib4pl.jl"]
     minizip_ioapi["minizip/ioapi.jl"]
     minizip_unzip["minizip/unzip.jl"]
     minizip_zip["minizip/zip.jl"]
-    ___packages_nlp_snowball_runtime["../packages/nlp/snowball_runtime.jl"]
-    ___packages_nlp_stemmer_stem_UTF_8_danish["../packages/nlp/stemmer/stem_UTF_8_danish.jl"]
-    ___packages_nlp_stemmer_stem_UTF_8_dutch["../packages/nlp/stemmer/stem_UTF_8_dutch.jl"]
-    ___packages_nlp_stemmer_stem_UTF_8_english["../packages/nlp/stemmer/stem_UTF_8_english.jl"]
-    ___packages_nlp_stemmer_stem_UTF_8_finnish["../packages/nlp/stemmer/stem_UTF_8_finnish.jl"]
-    ___packages_nlp_stemmer_stem_UTF_8_french["../packages/nlp/stemmer/stem_UTF_8_french.jl"]
-    ___packages_nlp_stemmer_stem_UTF_8_german["../packages/nlp/stemmer/stem_UTF_8_german.jl"]
-    ___packages_nlp_stemmer_stem_UTF_8_hungarian["../packages/nlp/stemmer/stem_UTF_8_hungarian.jl"]
-    ___packages_nlp_stemmer_stem_UTF_8_italian["../packages/nlp/stemmer/stem_UTF_8_italian.jl"]
-    ___packages_nlp_stemmer_stem_UTF_8_norwegian["../packages/nlp/stemmer/stem_UTF_8_norwegian.jl"]
-    ___packages_nlp_stemmer_stem_UTF_8_porter["../packages/nlp/stemmer/stem_UTF_8_porter.jl"]
-    ___packages_nlp_stemmer_stem_UTF_8_portuguese["../packages/nlp/stemmer/stem_UTF_8_portuguese.jl"]
-    ___packages_nlp_stemmer_stem_UTF_8_romanian["../packages/nlp/stemmer/stem_UTF_8_romanian.jl"]
-    ___packages_nlp_stemmer_stem_UTF_8_russian["../packages/nlp/stemmer/stem_UTF_8_russian.jl"]
-    ___packages_nlp_stemmer_stem_UTF_8_spanish["../packages/nlp/stemmer/stem_UTF_8_spanish.jl"]
-    ___packages_nlp_stemmer_stem_UTF_8_swedish["../packages/nlp/stemmer/stem_UTF_8_swedish.jl"]
-    ___packages_nlp_stemmer_stem_UTF_8_turkish["../packages/nlp/stemmer/stem_UTF_8_turkish.jl"]
-    ___packages_nlp_stemmer_modules_utf8["../packages/nlp/stemmer/modules_utf8.jl"]
-    ___packages_nlp_libstemmer["../packages/nlp/libstemmer.jl"]
-    ___packages_nlp_isub["../packages/nlp/isub.jl"]
-    ___packages_sgml_sgmldefs["../packages/sgml/sgmldefs.jl"]
-    ___packages_sgml_utf8["../packages/sgml/utf8.jl"]
-    ___packages_sgml_util["../packages/sgml/util.jl"]
-    ___packages_sgml_model_h["../packages/sgml/model_h.jl"]
-    ___packages_sgml_dtd["../packages/sgml/dtd.jl"]
-    ___packages_sgml_charmap["../packages/sgml/charmap.jl"]
-    ___packages_sgml_model["../packages/sgml/model.jl"]
-    ___packages_sgml_xmlns_h["../packages/sgml/xmlns_h.jl"]
-    ___packages_sgml_parser_h["../packages/sgml/parser_h.jl"]
-    ___packages_ssl_crypt_blowfish["../packages/ssl/crypt_blowfish.jl"]
-    ___packages_semweb_murmur["../packages/semweb/murmur.jl"]
-    ___packages_semweb_hash["../packages/semweb/hash.jl"]
-    ___packages_sgml_xml_unicode["../packages/sgml/xml_unicode.jl"]
-    ___packages_semweb_turtle_chars["../packages/semweb/turtle_chars.jl"]
-    ___packages_semweb_unicode_map["../packages/semweb/unicode_map.jl"]
-    pl_main["pl-main.jl"]
-    pl_main_win["pl-main-win.jl"]
-    ___packages_utf8proc_uniname_types["../packages/utf8proc/uniname_types.jl"]
-    ___packages_utf8proc_uniname["../packages/utf8proc/uniname.jl"]
-    ___packages_table_table_types["../packages/table/table_types.jl"]
-    ___packages_pcre_pcre4pl_types["../packages/pcre/pcre4pl_types.jl"]
-    ___packages_bdb_bdb4pl_types["../packages/bdb/bdb4pl_types.jl"]
-    ___packages_jpl_jpl_types["../packages/jpl/jpl_types.jl"]
+    pl_zip["pl-zip.jl"]
+    swipl_ld["swipl-ld.jl"]
+    wrap_gcc["wrap-gcc.jl"]
+    mkvmi["mkvmi.jl"]
+    defatom_main["defatom-main.jl"]
     pl_ext["pl-ext.jl"]
     gd_template["gd_template.jl"]
     boot_image["boot_image.jl"]
     precompile_workload["precompile_workload.jl"]
     term_interface --> default_term
+    term_interface --> pl_incl
+    term_interface --> pl_tabling
+    term_interface --> pl_trie
+    term_interface --> pl_dde
+    term_interface --> pl_read
     default_term --> term_interface
     default_term --> pl_incl
     default_term --> pl_global
@@ -1168,6 +1174,7 @@ graph LR
     default_term --> pl_gmp
     pl_hash --> default_term
     defatom --> default_term
+    defatom --> pl_incl
     os_pl_utf8 --> default_term
     os_pl_utf8 --> pl_incl
     os_pl_utf8 --> pl_tabling
@@ -1177,27 +1184,51 @@ graph LR
     pl_umap --> default_term
     pl_umap --> pl_incl
     os_pl_ctype --> default_term
+    os_pl_ctype --> os_pl_stream
     os_pl_ctype --> SWI_Prolog
+    os_pl_ctype --> pl_global
+    os_pl_ctype --> pl_thread
     os_pl_ctype --> pl_read
+    os_pl_ctype --> os_pl_ctype_pred
     os_pl_string --> default_term
     os_pl_string --> os_pl_utf8
     os_pl_string --> os_pl_ctype
     os_pl_string --> pl_prims
-    os_pl_string --> mkvmi
     os_pl_string --> minizip_unzip
+    os_pl_string --> mkvmi
     os_pl_stream --> default_term
     os_pl_stream --> os_pl_utf8
+    os_pl_stream --> os_pl_ctype
     os_pl_stream --> pl_incl
-    os_pl_stream --> pl_comp
+    os_pl_stream --> pl_global
+    os_pl_stream --> pl_thread
+    os_pl_stream --> pl_fli
     os_pl_stream --> pl_idgset
     os_pl_stream --> pl_arith
+    os_pl_stream --> os_pl_text
+    os_pl_stream --> os_pl_os
+    os_pl_stream --> os_pl_files
     os_pl_stream --> os_pl_file
+    os_pl_stream --> pl_tabling
+    os_pl_stream --> pl_trie
+    os_pl_stream --> pl_write
+    os_pl_stream --> pl_sys
+    os_pl_stream --> pl_dde
     os_pl_stream --> pl_read
+    os_pl_stream --> pl_string
+    os_pl_stream --> os_pl_fmt
+    os_pl_stream --> os_pl_ctype_pred
+    os_pl_stream --> ___packages_clib_unix
+    os_pl_stream --> ___packages_clib_hash_stream
+    os_pl_stream --> ___packages_clib_process
+    os_pl_stream --> ___packages_clib_memfile
+    os_pl_stream --> ___packages_clib_prolog_stream
+    os_pl_stream --> ___packages_clib_socket
     os_pl_stream --> minizip_unzip
+    os_pl_stream --> pl_zip
     pl_incl --> term_interface
     pl_incl --> default_term
     pl_incl --> ___packages_clib_time_types
-    pl_incl --> ___packages_ltx2htm_tex_types
     pl_incl --> pl_atom
     pl_incl --> pl_global
     pl_incl --> pl_inline
@@ -1211,22 +1242,30 @@ graph LR
     pl_incl --> pl_wrap
     pl_incl --> pl_trie
     pl_incl --> pl_op
-    pl_incl --> ___packages_nlp_stemmer_modules_utf8
-    pl_incl --> ___packages_sgml_model
+    pl_incl --> pl_read
+    pl_incl --> ___packages_clib_time
+    pl_incl --> gd_template
     ___packages_clib_time_types --> pl_incl
     ___packages_clib_time_types --> pl_tabling
     ___packages_clib_time_types --> pl_trie
+    ___packages_clib_time_types --> pl_read
+    ___packages_clib_time_types --> gd_template
     SWI_Prolog --> pl_incl
-    ___packages_ltx2htm_tex_types --> SWI_Prolog
-    ___packages_ltx2htm_tex_types --> pl_tabling
     pl_atom --> term_interface
     pl_atom --> default_term
     pl_atom --> pl_hash
+    pl_atom --> os_pl_utf8
+    pl_atom --> os_pl_stream
     pl_atom --> pl_incl
     pl_atom --> SWI_Prolog
     pl_atom --> pl_inline
+    pl_atom --> pl_prims
     pl_atom --> pl_ressymbol
+    pl_atom --> pl_fli
+    pl_atom --> pl_arith
+    pl_atom --> os_pl_text
     pl_atom --> pl_tabling
+    pl_atom --> ___packages_clib_uri
     pl_termwalk --> term_interface
     pl_termwalk --> default_term
     pl_termwalk --> pl_incl
@@ -1239,7 +1278,6 @@ graph LR
     pl_index --> default_term
     pl_index --> pl_hash
     pl_index --> pl_incl
-    pl_index --> ___packages_ltx2htm_tex_types
     pl_index --> pl_vmi
     pl_index --> pl_global
     pl_index --> pl_inline
@@ -1247,15 +1285,18 @@ graph LR
     pl_index --> pl_ressymbol
     pl_index --> pl_comp
     pl_index --> pl_cont
+    pl_index --> pl_alloc
     pl_index --> pl_wam
     pl_index --> pl_arith
     pl_index --> os_pl_text
     pl_index --> pl_proc
     pl_index --> pl_transaction
+    pl_index --> pl_dict
     pl_index --> pl_tabling
     pl_index --> pl_trie
     pl_index --> pl_dde
     pl_index --> pl_read
+    pl_index --> pl_qlf
     pl_funct --> term_interface
     pl_funct --> default_term
     pl_funct --> pl_incl
@@ -1264,15 +1305,26 @@ graph LR
     pl_funct --> pl_comp
     pl_funct --> pl_tabling
     pl_funct --> pl_read
+    os_pl_buffer --> default_term
+    os_pl_buffer --> pl_incl
+    os_pl_buffer --> pl_inline
+    os_pl_buffer --> pl_alloc
+    os_pl_buffer --> pl_arith
+    os_pl_buffer --> os_pl_text
+    os_pl_buffer --> os_pl_cstack
+    os_pl_buffer --> os_pl_file
+    os_pl_buffer --> minizip_unzip
     pl_global --> term_interface
     pl_global --> default_term
     pl_global --> os_pl_stream
     pl_global --> pl_incl
-    pl_global --> ___packages_ltx2htm_tex_types
+    pl_global --> ___packages_clib_time_types
+    pl_global --> SWI_Prolog
     pl_global --> pl_atom
     pl_global --> pl_termwalk
     pl_global --> pl_index
     pl_global --> pl_funct
+    pl_global --> os_pl_buffer
     pl_global --> pl_inline
     pl_global --> pl_comp
     pl_global --> pl_gcwalk
@@ -1281,9 +1333,10 @@ graph LR
     pl_global --> os_pl_os
     pl_global --> os_pl_file
     pl_global --> pl_setup
+    pl_global --> pl_trace
     pl_global --> pl_transaction
     pl_global --> pl_tabling
-    pl_global --> ___packages_nlp_stemmer_modules_utf8
+    pl_global --> pl_read
     pl_global --> gd_template
     pl_modul --> term_interface
     pl_modul --> default_term
@@ -1306,7 +1359,6 @@ graph LR
     pl_modul --> pl_init
     pl_modul --> pl_tabling
     pl_modul --> minizip_unzip
-    pl_modul --> ___packages_nlp_stemmer_modules_utf8
     pl_inline --> term_interface
     pl_inline --> default_term
     pl_inline --> pl_incl
@@ -1314,6 +1366,7 @@ graph LR
     pl_inline --> pl_funct
     pl_inline --> pl_global
     pl_inline --> pl_ressymbol
+    pl_inline --> pl_thread
     pl_inline --> pl_alloc
     pl_inline --> pl_wam
     pl_inline --> pl_fli
@@ -1353,6 +1406,7 @@ graph LR
     pl_prims --> os_pl_prologflag
     pl_prims --> os_pl_text
     pl_prims --> os_pl_os
+    pl_prims --> os_pl_cstack
     pl_prims --> os_pl_file
     pl_prims --> pl_setup
     pl_prims --> pl_proc
@@ -1360,16 +1414,21 @@ graph LR
     pl_prims --> pl_read
     pl_prims --> pl_string
     pl_prims --> minizip_unzip
-    pl_prims --> ___packages_nlp_stemmer_modules_utf8
     pl_ressymbol --> term_interface
     pl_ressymbol --> default_term
     pl_ressymbol --> os_pl_stream
     pl_ressymbol --> pl_incl
     pl_ressymbol --> SWI_Prolog
     pl_ressymbol --> pl_atom
+    pl_ressymbol --> pl_global
+    pl_ressymbol --> pl_inline
     pl_ressymbol --> pl_prims
     pl_ressymbol --> os_pl_text
+    pl_ressymbol --> pl_tabling
+    pl_ressymbol --> pl_trie
     pl_ressymbol --> pl_write
+    pl_ressymbol --> pl_dde
+    pl_ressymbol --> pl_read
     pl_comp --> term_interface
     pl_comp --> default_term
     pl_comp --> pl_incl
@@ -1402,11 +1461,12 @@ graph LR
     pl_comp --> pl_srcfile
     pl_comp --> pl_supervisor
     pl_comp --> pl_init
+    pl_comp --> pl_event
     pl_comp --> pl_gvar
     pl_comp --> pl_tabling
     pl_comp --> pl_read
+    pl_comp --> pl_string
     pl_comp --> minizip_unzip
-    pl_comp --> ___packages_nlp_stemmer_modules_utf8
     pl_variant --> term_interface
     pl_variant --> default_term
     pl_variant --> pl_incl
@@ -1500,6 +1560,7 @@ graph LR
     pl_termhash --> pl_trie
     pl_termhash --> pl_dde
     pl_termhash --> pl_read
+    pl_termhash --> ___packages_clib_sha
     pl_termhash --> minizip_unzip
     pl_bisim --> term_interface
     pl_bisim --> default_term
@@ -1510,6 +1571,7 @@ graph LR
     pl_bisim --> pl_global
     pl_bisim --> pl_inline
     pl_bisim --> pl_prims
+    pl_bisim --> pl_gc
     pl_bisim --> pl_alloc
     pl_bisim --> pl_fli
     pl_bisim --> pl_error
@@ -1524,7 +1586,6 @@ graph LR
     pl_coverage --> default_term
     pl_coverage --> pl_incl
     pl_coverage --> SWI_Prolog
-    pl_coverage --> ___packages_ltx2htm_tex_types
     pl_coverage --> pl_global
     pl_coverage --> pl_prims
     pl_coverage --> pl_comp
@@ -1533,22 +1594,30 @@ graph LR
     pl_coverage --> pl_fli
     pl_coverage --> pl_error
     pl_coverage --> pl_dbref
+    pl_coverage --> pl_arith
     pl_coverage --> os_pl_prologflag
+    pl_coverage --> os_pl_text
     pl_coverage --> os_pl_table
-    pl_coverage --> pl_string
     pl_coverage --> pl_main
+    pl_coverage --> pl_string
     pl_prof --> term_interface
     pl_prof --> default_term
     pl_prof --> pl_incl
     pl_prof --> SWI_Prolog
-    pl_prof --> ___packages_ltx2htm_tex_types
     pl_prof --> pl_global
+    pl_prof --> pl_modul
     pl_prof --> pl_prims
     pl_prof --> pl_comp
+    pl_prof --> pl_thread
+    pl_prof --> pl_gcwalk
+    pl_prof --> pl_wam
     pl_prof --> pl_fli
     pl_prof --> pl_error
+    pl_prof --> os_pl_os
+    pl_prof --> pl_setup
     pl_prof --> pl_proc
     pl_prof --> pl_pro
+    pl_prof --> pl_init
     pl_prof --> pl_tabling
     pl_prof --> pl_trie
     pl_thread --> term_interface
@@ -1565,6 +1634,7 @@ graph LR
     pl_thread --> pl_prims
     pl_thread --> pl_comp
     pl_thread --> pl_rec
+    pl_thread --> pl_prof
     pl_thread --> pl_gc
     pl_thread --> pl_alloc
     pl_thread --> pl_wam
@@ -1575,10 +1645,12 @@ graph LR
     pl_thread --> os_pl_prologflag
     pl_thread --> os_pl_text
     pl_thread --> os_pl_os
+    pl_thread --> os_pl_cstack
     pl_thread --> os_pl_table
     pl_thread --> os_pl_file
     pl_thread --> pl_setup
     pl_thread --> pl_proc
+    pl_thread --> pl_main
     pl_thread --> pl_supervisor
     pl_thread --> pl_trace
     pl_thread --> pl_pro
@@ -1590,13 +1662,10 @@ graph LR
     pl_thread --> pl_write
     pl_thread --> pl_read
     pl_thread --> pl_qlf
-    pl_thread --> ___packages_nlp_stemmer_modules_utf8
-    pl_thread --> pl_main
     pl_gc --> term_interface
     pl_gc --> default_term
     pl_gc --> pl_incl
     pl_gc --> SWI_Prolog
-    pl_gc --> ___packages_ltx2htm_tex_types
     pl_gc --> pl_vmi
     pl_gc --> pl_global
     pl_gc --> pl_inline
@@ -1614,6 +1683,7 @@ graph LR
     pl_gc --> os_pl_os
     pl_gc --> pl_setup
     pl_gc --> pl_proc
+    pl_gc --> pl_init
     pl_gcmark --> default_term
     pl_gcmark --> pl_incl
     pl_gcmark --> pl_global
@@ -1632,6 +1702,7 @@ graph LR
     pl_gcwalk --> pl_inline
     pl_gcwalk --> pl_comp
     pl_gcwalk --> pl_gcmark
+    pl_gcwalk --> pl_gcdriver
     pl_gcwalk --> pl_wam
     pl_gcwalk --> pl_arith
     pl_gcwalk --> os_pl_text
@@ -1652,9 +1723,9 @@ graph LR
     pl_gcsweep --> pl_incl
     pl_gcsweep --> pl_global
     pl_gcsweep --> pl_inline
-    pl_gcsweep --> pl_comp
     pl_gcsweep --> pl_gcmark
     pl_gcsweep --> pl_gcwalk
+    pl_gcsweep --> pl_gcdriver
     pl_gcsweep --> pl_wam
     pl_gcsweep --> pl_arith
     pl_gcsweep --> os_pl_text
@@ -1672,11 +1743,13 @@ graph LR
     pl_gccompact --> pl_trie
     pl_gccompact --> pl_dde
     pl_gccompact --> pl_read
+    pl_gcdriver --> term_interface
     pl_gcdriver --> default_term
     pl_gcdriver --> pl_incl
-    pl_gcdriver --> ___packages_ltx2htm_tex_types
     pl_gcdriver --> pl_vmi
     pl_gcdriver --> pl_global
+    pl_gcdriver --> pl_comp
+    pl_gcdriver --> pl_prof
     pl_gcdriver --> pl_gc
     pl_gcdriver --> pl_gcmark
     pl_gcdriver --> pl_gcwalk
@@ -1686,11 +1759,11 @@ graph LR
     pl_gcdriver --> pl_wam
     pl_gcdriver --> os_pl_prologflag
     pl_gcdriver --> pl_setup
+    pl_gcdriver --> pl_proc
     pl_cont --> term_interface
     pl_cont --> default_term
     pl_cont --> pl_incl
     pl_cont --> SWI_Prolog
-    pl_cont --> ___packages_ltx2htm_tex_types
     pl_cont --> pl_atom
     pl_cont --> pl_vmi
     pl_cont --> pl_funct
@@ -1707,10 +1780,11 @@ graph LR
     pl_cont --> pl_dbref
     pl_cont --> os_pl_prologflag
     pl_cont --> pl_proc
+    pl_cont --> pl_trace
     pl_cont --> pl_qlf
-    pl_cont --> ___packages_nlp_stemmer_modules_utf8
     pl_alloc --> term_interface
     pl_alloc --> default_term
+    pl_alloc --> os_pl_utf8
     pl_alloc --> pl_incl
     pl_alloc --> SWI_Prolog
     pl_alloc --> pl_atom
@@ -1725,10 +1799,13 @@ graph LR
     pl_alloc --> pl_error
     pl_alloc --> pl_arith
     pl_alloc --> os_pl_text
+    pl_alloc --> os_pl_os
     pl_alloc --> pl_setup
     pl_alloc --> pl_pro
+    pl_alloc --> pl_init
     pl_alloc --> pl_dict
-    pl_alloc --> ___packages_nlp_stemmer_modules_utf8
+    pl_alloc --> pl_tabling
+    pl_alloc --> minizip_unzip
     pl_wam --> term_interface
     pl_wam --> default_term
     pl_wam --> pl_incl
@@ -1737,13 +1814,17 @@ graph LR
     pl_wam --> pl_vmi
     pl_wam --> pl_index
     pl_wam --> pl_funct
+    pl_wam --> os_pl_buffer
     pl_wam --> pl_global
     pl_wam --> pl_modul
     pl_wam --> pl_inline
     pl_wam --> pl_prims
     pl_wam --> pl_comp
+    pl_wam --> pl_coverage
+    pl_wam --> pl_prof
     pl_wam --> pl_thread
     pl_wam --> pl_gc
+    pl_wam --> pl_gcwalk
     pl_wam --> pl_gcdriver
     pl_wam --> pl_cont
     pl_wam --> pl_alloc
@@ -1755,10 +1836,12 @@ graph LR
     pl_wam --> pl_arith
     pl_wam --> os_pl_prologflag
     pl_wam --> os_pl_text
+    pl_wam --> os_pl_file
     pl_wam --> pl_setup
     pl_wam --> pl_proc
     pl_wam --> pl_supervisor
     pl_wam --> pl_trace
+    pl_wam --> pl_pro
     pl_wam --> pl_init
     pl_wam --> pl_event
     pl_wam --> pl_undo
@@ -1767,11 +1850,12 @@ graph LR
     pl_wam --> pl_trie
     pl_wam --> pl_write
     pl_wam --> pl_read
-    pl_wam --> ___packages_nlp_stemmer_modules_utf8
+    pl_wam --> pl_qlf
     pl_wam --> pl_ext
     pl_fli --> term_interface
     pl_fli --> default_term
     pl_fli --> os_pl_utf8
+    pl_fli --> os_pl_string
     pl_fli --> os_pl_stream
     pl_fli --> pl_incl
     pl_fli --> SWI_Prolog
@@ -1781,9 +1865,11 @@ graph LR
     pl_fli --> pl_modul
     pl_fli --> pl_inline
     pl_fli --> pl_prims
+    pl_fli --> pl_ressymbol
     pl_fli --> pl_comp
     pl_fli --> pl_copyterm
     pl_fli --> pl_rec
+    pl_fli --> pl_thread
     pl_fli --> pl_gc
     pl_fli --> pl_alloc
     pl_fli --> pl_wam
@@ -1796,8 +1882,10 @@ graph LR
     pl_fli --> os_pl_text
     pl_fli --> os_pl_os
     pl_fli --> os_pl_file
+    pl_fli --> pl_setup
     pl_fli --> pl_proc
     pl_fli --> pl_supervisor
+    pl_fli --> pl_trace
     pl_fli --> pl_pro
     pl_fli --> pl_init
     pl_fli --> pl_dict
@@ -1806,8 +1894,11 @@ graph LR
     pl_fli --> pl_write
     pl_fli --> pl_dde
     pl_fli --> pl_read
+    pl_fli --> pl_qlf
     pl_fli --> pl_string
-    pl_fli --> ___packages_nlp_stemmer_modules_utf8
+    pl_fli --> os_pl_ctype_pred
+    pl_fli --> minizip_unzip
+    pl_fli --> pl_ext
     pl_attvar --> term_interface
     pl_attvar --> default_term
     pl_attvar --> pl_incl
@@ -1823,7 +1914,6 @@ graph LR
     pl_attvar --> pl_fli
     pl_attvar --> pl_error
     pl_attvar --> pl_tabling
-    pl_attvar --> ___packages_nlp_stemmer_modules_utf8
     pl_error --> term_interface
     pl_error --> default_term
     pl_error --> os_pl_stream
@@ -1844,6 +1934,7 @@ graph LR
     pl_error --> os_pl_text
     pl_error --> os_pl_file
     pl_error --> pl_proc
+    pl_error --> pl_trace
     pl_error --> pl_init
     pl_error --> pl_read
     pl_error --> pl_qlf
@@ -1851,38 +1942,53 @@ graph LR
     pl_allocpool --> pl_incl
     pl_allocpool --> pl_global
     pl_allocpool --> pl_error
-    pl_idgset --> default_term
-    pl_idgset --> pl_incl
-    pl_idgset --> pl_global
-    pl_idgset --> pl_allocpool
-    pl_idgset --> pl_arith
-    pl_idgset --> pl_trie
     pl_segstack --> default_term
     pl_segstack --> pl_incl
+    pl_segstack --> pl_alloc
     pl_segstack --> pl_arith
     pl_segstack --> os_pl_text
     pl_segstack --> pl_tabling
+    pl_idgset --> default_term
+    pl_idgset --> pl_incl
+    pl_idgset --> pl_global
+    pl_idgset --> pl_comp
+    pl_idgset --> pl_allocpool
+    pl_idgset --> pl_arith
+    pl_idgset --> pl_trie
     pl_dbref --> term_interface
     pl_dbref --> default_term
+    pl_dbref --> os_pl_stream
     pl_dbref --> pl_incl
     pl_dbref --> SWI_Prolog
     pl_dbref --> pl_atom
     pl_dbref --> pl_global
     pl_dbref --> pl_inline
+    pl_dbref --> pl_comp
     pl_dbref --> pl_rec
     pl_dbref --> pl_fli
     pl_dbref --> pl_error
+    pl_dbref --> pl_tabling
+    pl_dbref --> pl_trie
+    pl_dbref --> pl_dde
+    pl_dbref --> pl_read
     pl_gmp --> term_interface
     pl_gmp --> default_term
+    pl_gmp --> pl_hash
     pl_gmp --> pl_incl
     pl_gmp --> SWI_Prolog
     pl_gmp --> pl_global
     pl_gmp --> pl_inline
     pl_gmp --> pl_prims
+    pl_gmp --> pl_alloc
     pl_gmp --> pl_fli
     pl_gmp --> pl_attvar
     pl_gmp --> pl_error
     pl_gmp --> pl_arith
+    pl_gmp --> os_pl_text
+    pl_gmp --> pl_tabling
+    pl_gmp --> pl_trie
+    pl_gmp --> pl_dde
+    pl_gmp --> pl_read
     pl_gmp --> minizip_unzip
     pl_arith --> term_interface
     pl_arith --> default_term
@@ -1892,7 +1998,6 @@ graph LR
     pl_arith --> pl_global
     pl_arith --> pl_inline
     pl_arith --> pl_prims
-    pl_arith --> pl_comp
     pl_arith --> pl_cont
     pl_arith --> pl_alloc
     pl_arith --> pl_fli
@@ -1901,6 +2006,7 @@ graph LR
     pl_arith --> os_pl_prologflag
     pl_arith --> os_pl_text
     pl_arith --> os_pl_os
+    pl_arith --> pl_read
     os_pl_codelist --> term_interface
     os_pl_codelist --> default_term
     os_pl_codelist --> os_pl_utf8
@@ -1922,6 +2028,7 @@ graph LR
     os_pl_option --> os_pl_prologflag
     os_pl_option --> os_pl_text
     os_pl_option --> pl_init
+    os_pl_option --> pl_dict
     os_pl_option --> pl_string
     os_pl_prologflag --> term_interface
     os_pl_prologflag --> default_term
@@ -1929,13 +2036,13 @@ graph LR
     os_pl_prologflag --> pl_incl
     os_pl_prologflag --> SWI_Prolog
     os_pl_prologflag --> pl_atom
-    os_pl_prologflag --> pl_index
     os_pl_prologflag --> pl_global
     os_pl_prologflag --> pl_modul
     os_pl_prologflag --> pl_inline
     os_pl_prologflag --> pl_prims
     os_pl_prologflag --> pl_comp
     os_pl_prologflag --> pl_variant
+    os_pl_prologflag --> pl_thread
     os_pl_prologflag --> pl_wam
     os_pl_prologflag --> pl_fli
     os_pl_prologflag --> pl_error
@@ -1943,21 +2050,21 @@ graph LR
     os_pl_prologflag --> pl_gmp
     os_pl_prologflag --> pl_arith
     os_pl_prologflag --> os_pl_option
-    os_pl_prologflag --> pl_version
     os_pl_prologflag --> os_pl_text
     os_pl_prologflag --> os_pl_os
+    os_pl_prologflag --> os_pl_files
     os_pl_prologflag --> os_pl_file
     os_pl_prologflag --> pl_setup
     os_pl_prologflag --> pl_proc
     os_pl_prologflag --> pl_trace
     os_pl_prologflag --> pl_pro
     os_pl_prologflag --> pl_init
+    os_pl_prologflag --> pl_dict
     os_pl_prologflag --> pl_tabling
     os_pl_prologflag --> pl_write
     os_pl_prologflag --> pl_read
     os_pl_prologflag --> pl_string
     os_pl_prologflag --> minizip_unzip
-    os_pl_prologflag --> ___packages_nlp_stemmer_modules_utf8
     pl_version --> pl_incl
     pl_version --> pl_global
     pl_version --> os_pl_prologflag
@@ -1979,8 +2086,12 @@ graph LR
     os_pl_text --> pl_arith
     os_pl_text --> os_pl_codelist
     os_pl_text --> pl_setup
+    os_pl_text --> pl_tabling
+    os_pl_text --> pl_trie
     os_pl_text --> pl_write
+    os_pl_text --> pl_dde
     os_pl_text --> pl_read
+    os_pl_text --> pl_string
     os_pl_text --> minizip_unzip
     os_pl_os --> term_interface
     os_pl_os --> default_term
@@ -1988,38 +2099,49 @@ graph LR
     os_pl_os --> os_pl_ctype
     os_pl_os --> os_pl_stream
     os_pl_os --> pl_incl
+    os_pl_os --> SWI_Prolog
     os_pl_os --> pl_atom
     os_pl_os --> pl_global
+    os_pl_os --> pl_inline
     os_pl_os --> pl_comp
     os_pl_os --> pl_thread
     os_pl_os --> pl_fli
     os_pl_os --> pl_error
+    os_pl_os --> pl_arith
     os_pl_os --> os_pl_prologflag
+    os_pl_os --> os_pl_text
     os_pl_os --> os_pl_files
     os_pl_os --> os_pl_file
+    os_pl_os --> pl_setup
     os_pl_os --> pl_init
     os_pl_os --> pl_tabling
     os_pl_os --> pl_trie
     os_pl_os --> pl_dde
     os_pl_os --> pl_read
+    os_pl_os --> pl_nt
     os_pl_os --> minizip_unzip
     os_pl_files --> term_interface
     os_pl_files --> default_term
+    os_pl_files --> os_pl_utf8
     os_pl_files --> os_pl_stream
     os_pl_files --> pl_incl
     os_pl_files --> SWI_Prolog
     os_pl_files --> pl_atom
     os_pl_files --> pl_global
+    os_pl_files --> pl_modul
     os_pl_files --> pl_comp
+    os_pl_files --> pl_wam
     os_pl_files --> pl_fli
     os_pl_files --> pl_error
     os_pl_files --> pl_idgset
+    os_pl_files --> pl_arith
     os_pl_files --> os_pl_prologflag
     os_pl_files --> os_pl_text
     os_pl_files --> os_pl_os
     os_pl_files --> os_pl_file
+    os_pl_files --> pl_proc
+    os_pl_files --> pl_string
     os_pl_files --> minizip_unzip
-    os_pl_files --> ___packages_sgml_model
     os_pl_glob --> term_interface
     os_pl_glob --> default_term
     os_pl_glob --> pl_incl
@@ -2032,15 +2154,24 @@ graph LR
     os_pl_glob --> os_pl_text
     os_pl_glob --> os_pl_os
     os_pl_glob --> os_pl_files
+    os_pl_glob --> os_pl_file
     os_pl_glob --> pl_tabling
     os_pl_glob --> pl_trie
     os_pl_glob --> pl_dde
     os_pl_glob --> pl_read
     os_pl_glob --> pl_string
-    os_pl_cstack --> term_interface
+    os_pl_glob --> minizip_unzip
     os_pl_cstack --> default_term
+    os_pl_cstack --> os_pl_stream
+    os_pl_cstack --> pl_incl
     os_pl_cstack --> pl_global
-    os_pl_cstack --> pl_comp
+    os_pl_cstack --> os_pl_file
+    os_pl_cstack --> pl_setup
+    os_pl_cstack --> pl_init
+    os_pl_cstack --> pl_tabling
+    os_pl_cstack --> pl_trie
+    os_pl_cstack --> pl_dde
+    os_pl_cstack --> pl_read
     os_pl_cstack --> pl_qlf
     pl_assert --> pl_global
     pl_assert --> os_pl_cstack
@@ -2051,14 +2182,16 @@ graph LR
     os_pl_table --> pl_global
     os_pl_table --> os_pl_cstack
     os_pl_table --> pl_tabling
+    os_pl_table --> pl_read
     os_pl_table --> pl_qlf
+    os_pl_table --> ___packages_clib_time
     os_pl_file --> term_interface
     os_pl_file --> default_term
+    os_pl_file --> os_pl_utf8
     os_pl_file --> os_pl_ctype
     os_pl_file --> os_pl_stream
     os_pl_file --> pl_incl
     os_pl_file --> SWI_Prolog
-    os_pl_file --> ___packages_ltx2htm_tex_types
     os_pl_file --> pl_atom
     os_pl_file --> pl_global
     os_pl_file --> pl_modul
@@ -2075,6 +2208,8 @@ graph LR
     os_pl_file --> os_pl_text
     os_pl_file --> os_pl_os
     os_pl_file --> os_pl_files
+    os_pl_file --> pl_setup
+    os_pl_file --> pl_trace
     os_pl_file --> pl_pro
     os_pl_file --> pl_init
     os_pl_file --> pl_tabling
@@ -2084,90 +2219,61 @@ graph LR
     os_pl_file --> pl_dde
     os_pl_file --> pl_read
     os_pl_file --> pl_string
+    os_pl_file --> os_pl_locale
     os_pl_file --> minizip_unzip
-    pl_zip --> term_interface
-    pl_zip --> default_term
-    pl_zip --> os_pl_stream
-    pl_zip --> pl_incl
-    pl_zip --> SWI_Prolog
-    pl_zip --> pl_atom
-    pl_zip --> pl_global
-    pl_zip --> pl_comp
-    pl_zip --> pl_fli
-    pl_zip --> pl_error
-    pl_zip --> os_pl_option
-    pl_zip --> os_pl_file
-    swipl_ld --> default_term
-    swipl_ld --> pl_incl
-    swipl_ld --> os_pl_os
-    swipl_ld --> os_pl_files
-    swipl_ld --> pl_tabling
-    swipl_ld --> pl_trie
-    swipl_ld --> pl_dde
-    swipl_ld --> pl_read
-    swipl_ld --> minizip_unzip
-    wrap_gcc --> default_term
-    wrap_gcc --> pl_incl
-    wrap_gcc --> os_pl_file
-    mkvmi --> default_term
-    mkvmi --> pl_hash
-    mkvmi --> os_pl_string
-    mkvmi --> pl_incl
-    mkvmi --> pl_comp
-    mkvmi --> os_pl_files
-    mkvmi --> pl_tabling
-    mkvmi --> pl_trie
-    mkvmi --> pl_dde
-    mkvmi --> pl_read
-    defatom_main --> default_term
-    defatom_main --> defatom
-    defatom_main --> pl_atom
-    defatom_main --> os_pl_files
-    defatom_main --> mkvmi
-    defatom_main --> pl_read
-    defatom_main --> minizip_unzip
     pl_setup --> term_interface
     pl_setup --> default_term
     pl_setup --> os_pl_stream
     pl_setup --> pl_incl
+    pl_setup --> ___packages_clib_time_types
     pl_setup --> SWI_Prolog
     pl_setup --> pl_atom
     pl_setup --> pl_funct
     pl_setup --> pl_global
     pl_setup --> pl_modul
     pl_setup --> pl_inline
+    pl_setup --> pl_prims
     pl_setup --> pl_ressymbol
     pl_setup --> pl_comp
+    pl_setup --> pl_coverage
     pl_setup --> pl_thread
     pl_setup --> pl_gc
     pl_setup --> pl_gcdriver
-    pl_setup --> pl_alloc
     pl_setup --> pl_wam
     pl_setup --> pl_fli
     pl_setup --> pl_error
+    pl_setup --> pl_idgset
     pl_setup --> pl_dbref
     pl_setup --> pl_arith
     pl_setup --> os_pl_prologflag
     pl_setup --> os_pl_text
     pl_setup --> os_pl_os
-    pl_setup --> pl_zip
+    pl_setup --> os_pl_cstack
+    pl_setup --> os_pl_file
     pl_setup --> pl_proc
     pl_setup --> pl_supervisor
+    pl_setup --> pl_trace
+    pl_setup --> pl_pro
     pl_setup --> pl_init
+    pl_setup --> pl_transaction
     pl_setup --> pl_undo
     pl_setup --> pl_mutex
     pl_setup --> pl_tabling
     pl_setup --> pl_wrap
     pl_setup --> pl_trie
     pl_setup --> pl_op
+    pl_setup --> pl_read
+    pl_setup --> pl_qlf
     pl_setup --> os_pl_locale
-    pl_setup --> ___packages_nlp_stemmer_modules_utf8
+    pl_setup --> ___packages_clib_time
+    pl_setup --> pl_zip
     pl_setup --> pl_ext
     pl_proc --> term_interface
     pl_proc --> default_term
     pl_proc --> pl_incl
     pl_proc --> SWI_Prolog
     pl_proc --> pl_atom
+    pl_proc --> pl_vmi
     pl_proc --> pl_index
     pl_proc --> pl_funct
     pl_proc --> pl_global
@@ -2177,6 +2283,7 @@ graph LR
     pl_proc --> pl_comp
     pl_proc --> pl_thread
     pl_proc --> pl_gc
+    pl_proc --> pl_alloc
     pl_proc --> pl_wam
     pl_proc --> pl_fli
     pl_proc --> pl_error
@@ -2184,6 +2291,8 @@ graph LR
     pl_proc --> pl_arith
     pl_proc --> os_pl_prologflag
     pl_proc --> os_pl_text
+    pl_proc --> os_pl_os
+    pl_proc --> os_pl_cstack
     pl_proc --> os_pl_file
     pl_proc --> pl_srcfile
     pl_proc --> pl_supervisor
@@ -2195,7 +2304,7 @@ graph LR
     pl_proc --> pl_trie
     pl_proc --> pl_read
     pl_proc --> pl_qlf
-    pl_proc --> ___packages_nlp_stemmer_modules_utf8
+    pl_proc --> minizip_unzip
     pl_srcfile --> term_interface
     pl_srcfile --> default_term
     pl_srcfile --> pl_incl
@@ -2208,6 +2317,7 @@ graph LR
     pl_srcfile --> pl_wam
     pl_srcfile --> pl_fli
     pl_srcfile --> pl_error
+    pl_srcfile --> pl_dbref
     pl_srcfile --> pl_arith
     pl_srcfile --> os_pl_text
     pl_srcfile --> pl_proc
@@ -2217,7 +2327,18 @@ graph LR
     pl_srcfile --> pl_qlf
     pl_srcfile --> os_pl_tai
     pl_srcfile --> minizip_unzip
-    pl_srcfile --> ___packages_nlp_stemmer_modules_utf8
+    pl_main --> pl_global
+    pl_main --> pl_fli
+    pl_main --> os_pl_prologflag
+    pl_main --> pl_pro
+    pl_main --> pl_init
+    pl_main_win --> default_term
+    pl_main_win --> pl_global
+    pl_main_win --> pl_fli
+    pl_main_win --> os_pl_prologflag
+    pl_main_win --> pl_main
+    pl_main_win --> pl_pro
+    pl_main_win --> pl_init
     pl_supervisor --> default_term
     pl_supervisor --> pl_incl
     pl_supervisor --> pl_vmi
@@ -2227,6 +2348,7 @@ graph LR
     pl_supervisor --> pl_ressymbol
     pl_supervisor --> pl_comp
     pl_supervisor --> pl_thread
+    pl_supervisor --> pl_alloc
     pl_supervisor --> pl_wam
     pl_supervisor --> pl_arith
     pl_supervisor --> os_pl_text
@@ -2236,29 +2358,47 @@ graph LR
     pl_supervisor --> pl_trie
     pl_trace --> term_interface
     pl_trace --> default_term
+    pl_trace --> os_pl_ctype
     pl_trace --> os_pl_stream
     pl_trace --> pl_incl
     pl_trace --> SWI_Prolog
     pl_trace --> pl_atom
     pl_trace --> pl_vmi
+    pl_trace --> pl_index
     pl_trace --> pl_funct
     pl_trace --> pl_global
+    pl_trace --> pl_modul
     pl_trace --> pl_inline
     pl_trace --> pl_prims
     pl_trace --> pl_comp
+    pl_trace --> pl_rec
+    pl_trace --> pl_thread
     pl_trace --> pl_gc
+    pl_trace --> pl_gcdriver
     pl_trace --> pl_wam
     pl_trace --> pl_fli
+    pl_trace --> pl_attvar
     pl_trace --> pl_error
     pl_trace --> pl_dbref
     pl_trace --> pl_arith
     pl_trace --> os_pl_prologflag
     pl_trace --> os_pl_text
+    pl_trace --> os_pl_os
+    pl_trace --> os_pl_cstack
     pl_trace --> os_pl_table
     pl_trace --> os_pl_file
+    pl_trace --> pl_setup
     pl_trace --> pl_proc
+    pl_trace --> pl_pro
+    pl_trace --> pl_init
+    pl_trace --> pl_tabling
+    pl_trace --> pl_trie
     pl_trace --> pl_write
-    pl_trace --> ___packages_nlp_stemmer_modules_utf8
+    pl_trace --> pl_dde
+    pl_trace --> pl_read
+    pl_trace --> minizip_unzip
+    pl_util --> pl_global
+    pl_util --> pl_error
     pl_pro --> term_interface
     pl_pro --> default_term
     pl_pro --> os_pl_stream
@@ -2283,7 +2423,16 @@ graph LR
     pl_pro --> pl_tabling
     pl_pro --> pl_write
     pl_pro --> pl_string
-    pl_pro --> ___packages_nlp_stemmer_modules_utf8
+    pl_debug --> term_interface
+    pl_debug --> default_term
+    pl_debug --> pl_incl
+    pl_debug --> SWI_Prolog
+    pl_debug --> pl_global
+    pl_debug --> pl_comp
+    pl_debug --> pl_fli
+    pl_debug --> pl_error
+    pl_debug --> pl_qlf
+    pl_debug --> minizip_unzip
     pl_init --> term_interface
     pl_init --> default_term
     pl_init --> os_pl_utf8
@@ -2294,6 +2443,8 @@ graph LR
     pl_init --> pl_global
     pl_init --> pl_prims
     pl_init --> pl_comp
+    pl_init --> pl_prof
+    pl_init --> pl_thread
     pl_init --> pl_wam
     pl_init --> pl_fli
     pl_init --> pl_error
@@ -2303,15 +2454,22 @@ graph LR
     pl_init --> os_pl_text
     pl_init --> os_pl_os
     pl_init --> os_pl_files
+    pl_init --> os_pl_cstack
     pl_init --> os_pl_file
-    pl_init --> pl_zip
+    pl_init --> pl_setup
     pl_init --> pl_proc
+    pl_init --> pl_trace
     pl_init --> pl_pro
     pl_init --> pl_tabling
     pl_init --> pl_write
     pl_init --> pl_read
     pl_init --> pl_qlf
-    pl_init --> ___packages_sgml_model
+    pl_init --> pl_term
+    pl_init --> pl_nt
+    pl_init --> ___packages_clib_time
+    pl_init --> ___packages_clib_sha
+    pl_init --> minizip_unzip
+    pl_init --> pl_zip
     pl_bf --> pl_incl
     pl_bf --> os_pl_file
     pl_event --> term_interface
@@ -2325,6 +2483,7 @@ graph LR
     pl_event --> pl_prims
     pl_event --> pl_comp
     pl_event --> pl_copyterm
+    pl_event --> pl_thread
     pl_event --> pl_wam
     pl_event --> pl_fli
     pl_event --> pl_attvar
@@ -2335,7 +2494,6 @@ graph LR
     pl_event --> pl_trace
     pl_event --> pl_tabling
     pl_event --> minizip_unzip
-    pl_event --> ___packages_nlp_stemmer_modules_utf8
     pl_transaction --> term_interface
     pl_transaction --> default_term
     pl_transaction --> pl_incl
@@ -2343,6 +2501,7 @@ graph LR
     pl_transaction --> pl_global
     pl_transaction --> pl_inline
     pl_transaction --> pl_comp
+    pl_transaction --> pl_thread
     pl_transaction --> pl_wam
     pl_transaction --> pl_fli
     pl_transaction --> pl_error
@@ -2354,6 +2513,7 @@ graph LR
     pl_transaction --> pl_tabling
     pl_undo --> term_interface
     pl_undo --> default_term
+    pl_undo --> os_pl_stream
     pl_undo --> pl_incl
     pl_undo --> SWI_Prolog
     pl_undo --> pl_atom
@@ -2367,6 +2527,10 @@ graph LR
     pl_undo --> pl_attvar
     pl_undo --> pl_error
     pl_undo --> pl_proc
+    pl_undo --> pl_tabling
+    pl_undo --> pl_trie
+    pl_undo --> pl_dde
+    pl_undo --> pl_read
     pl_mutex --> term_interface
     pl_mutex --> default_term
     pl_mutex --> os_pl_stream
@@ -2390,6 +2554,7 @@ graph LR
     pl_bag --> pl_incl
     pl_bag --> SWI_Prolog
     pl_bag --> pl_global
+    pl_bag --> pl_comp
     pl_bag --> pl_rec
     pl_bag --> pl_alloc
     pl_bag --> pl_fli
@@ -2425,6 +2590,7 @@ graph LR
     pl_list --> pl_fli
     pl_list --> pl_error
     pl_list --> pl_arith
+    pl_list --> pl_dict
     pl_list --> pl_tabling
     pl_list --> pl_trie
     pl_list --> pl_dde
@@ -2434,15 +2600,19 @@ graph LR
     pl_dict --> pl_incl
     pl_dict --> SWI_Prolog
     pl_dict --> pl_atom
+    pl_dict --> pl_vmi
+    pl_dict --> pl_index
     pl_dict --> pl_funct
     pl_dict --> pl_global
     pl_dict --> pl_inline
     pl_dict --> pl_prims
+    pl_dict --> pl_comp
     pl_dict --> pl_alloc
     pl_dict --> pl_wam
     pl_dict --> pl_fli
     pl_dict --> pl_attvar
     pl_dict --> pl_error
+    pl_dict --> pl_proc
     pl_dict --> pl_tabling
     pl_dict --> pl_trie
     pl_dict --> pl_dde
@@ -2459,9 +2629,9 @@ graph LR
     pl_btree --> pl_error
     pl_tabling --> term_interface
     pl_tabling --> default_term
+    pl_tabling --> os_pl_stream
     pl_tabling --> pl_incl
     pl_tabling --> SWI_Prolog
-    pl_tabling --> ___packages_ltx2htm_tex_types
     pl_tabling --> pl_atom
     pl_tabling --> pl_vmi
     pl_tabling --> pl_index
@@ -2485,6 +2655,7 @@ graph LR
     pl_tabling --> pl_arith
     pl_tabling --> os_pl_text
     pl_tabling --> os_pl_file
+    pl_tabling --> pl_setup
     pl_tabling --> pl_proc
     pl_tabling --> pl_supervisor
     pl_tabling --> pl_init
@@ -2492,15 +2663,14 @@ graph LR
     pl_tabling --> pl_transaction
     pl_tabling --> pl_wrap
     pl_tabling --> pl_trie
+    pl_tabling --> pl_write
     pl_tabling --> os_dtoa
     pl_tabling --> pl_dde
     pl_tabling --> pl_read
     pl_tabling --> pl_qlf
-    pl_tabling --> ___packages_nlp_stemmer_modules_utf8
-    pl_tabling --> ___packages_sgml_model
-    pl_tabling --> pl_main
     pl_wrap --> term_interface
     pl_wrap --> default_term
+    pl_wrap --> os_pl_stream
     pl_wrap --> pl_incl
     pl_wrap --> SWI_Prolog
     pl_wrap --> pl_atom
@@ -2509,6 +2679,7 @@ graph LR
     pl_wrap --> pl_inline
     pl_wrap --> pl_comp
     pl_wrap --> pl_thread
+    pl_wrap --> pl_alloc
     pl_wrap --> pl_wam
     pl_wrap --> pl_fli
     pl_wrap --> pl_error
@@ -2518,9 +2689,9 @@ graph LR
     pl_wrap --> pl_proc
     pl_wrap --> pl_supervisor
     pl_wrap --> pl_tabling
-    pl_wrap --> ___packages_nlp_stemmer_modules_utf8
     pl_trie --> term_interface
     pl_trie --> default_term
+    pl_trie --> os_pl_stream
     pl_trie --> pl_incl
     pl_trie --> SWI_Prolog
     pl_trie --> pl_atom
@@ -2532,7 +2703,9 @@ graph LR
     pl_trie --> pl_prims
     pl_trie --> pl_comp
     pl_trie --> pl_rec
+    pl_trie --> pl_coverage
     pl_trie --> pl_prof
+    pl_trie --> pl_gc
     pl_trie --> pl_alloc
     pl_trie --> pl_wam
     pl_trie --> pl_fli
@@ -2548,7 +2721,6 @@ graph LR
     pl_trie --> pl_tabling
     pl_trie --> pl_dde
     pl_trie --> pl_read
-    pl_trie --> ___packages_nlp_stemmer_modules_utf8
     pl_op --> term_interface
     pl_op --> default_term
     pl_op --> pl_incl
@@ -2564,9 +2736,9 @@ graph LR
     pl_op --> pl_arith
     pl_op --> os_pl_text
     pl_op --> pl_tabling
-    pl_op --> ___packages_nlp_stemmer_modules_utf8
     pl_write --> term_interface
     pl_write --> default_term
+    pl_write --> os_pl_utf8
     pl_write --> os_pl_ctype
     pl_write --> os_pl_stream
     pl_write --> pl_incl
@@ -2578,17 +2750,21 @@ graph LR
     pl_write --> pl_inline
     pl_write --> pl_prims
     pl_write --> pl_comp
+    pl_write --> pl_thread
     pl_write --> pl_wam
     pl_write --> pl_fli
     pl_write --> pl_attvar
     pl_write --> pl_error
+    pl_write --> pl_dbref
     pl_write --> pl_arith
     pl_write --> os_pl_option
     pl_write --> os_pl_prologflag
     pl_write --> os_pl_text
     pl_write --> os_pl_file
     pl_write --> pl_proc
+    pl_write --> pl_undo
     pl_write --> pl_mutex
+    pl_write --> pl_dict
     pl_write --> pl_tabling
     pl_write --> pl_wrap
     pl_write --> pl_trie
@@ -2597,7 +2773,8 @@ graph LR
     pl_write --> pl_read
     pl_write --> pl_string
     pl_write --> os_pl_fmt
-    pl_write --> ___packages_nlp_stemmer_modules_utf8
+    pl_write --> os_pl_locale
+    pl_write --> ___packages_clib_memfile
     os_dtoa --> default_term
     os_dtoa --> os_pl_utf8
     pl_sys --> term_interface
@@ -2613,7 +2790,9 @@ graph LR
     pl_sys --> pl_error
     pl_sys --> os_pl_text
     pl_sys --> os_pl_os
+    pl_sys --> os_pl_file
     pl_sys --> os_pl_locale
+    pl_sys --> minizip_unzip
     pl_dde --> term_interface
     pl_dde --> default_term
     pl_dde --> pl_incl
@@ -2629,7 +2808,22 @@ graph LR
     pl_dde --> pl_proc
     pl_dde --> pl_tabling
     pl_dde --> pl_trie
+    pl_dde --> pl_ntconsole
     pl_dde --> pl_read
+    pl_dde --> pl_nt
+    pl_ntconsole --> term_interface
+    pl_ntconsole --> default_term
+    pl_ntconsole --> os_pl_stream
+    pl_ntconsole --> SWI_Prolog
+    pl_ntconsole --> pl_comp
+    pl_ntconsole --> pl_arith
+    pl_ntconsole --> os_pl_file
+    pl_ntconsole --> pl_tabling
+    pl_ntconsole --> pl_trie
+    pl_ntconsole --> pl_dde
+    pl_ntconsole --> pl_read
+    pl_ntconsole --> pl_string
+    pl_ntconsole --> pl_nt
     pl_read --> term_interface
     pl_read --> default_term
     pl_read --> pl_hash
@@ -2640,7 +2834,6 @@ graph LR
     pl_read --> os_pl_stream
     pl_read --> pl_incl
     pl_read --> SWI_Prolog
-    pl_read --> ___packages_ltx2htm_tex_types
     pl_read --> pl_atom
     pl_read --> pl_index
     pl_read --> pl_funct
@@ -2650,6 +2843,7 @@ graph LR
     pl_read --> pl_prims
     pl_read --> pl_comp
     pl_read --> pl_variant
+    pl_read --> pl_gc
     pl_read --> pl_alloc
     pl_read --> pl_wam
     pl_read --> pl_fli
@@ -2662,6 +2856,7 @@ graph LR
     pl_read --> os_pl_text
     pl_read --> os_pl_file
     pl_read --> pl_proc
+    pl_read --> pl_pro
     pl_read --> pl_init
     pl_read --> pl_dict
     pl_read --> pl_tabling
@@ -2671,8 +2866,8 @@ graph LR
     pl_read --> pl_dde
     pl_read --> pl_string
     pl_read --> os_pl_tai
+    pl_read --> ___packages_clib_uri
     pl_read --> minizip_unzip
-    pl_read --> ___packages_nlp_stemmer_modules_utf8
     pl_qlf --> term_interface
     pl_qlf --> default_term
     pl_qlf --> os_pl_stream
@@ -2691,12 +2886,15 @@ graph LR
     pl_qlf --> pl_wam
     pl_qlf --> pl_fli
     pl_qlf --> pl_error
+    pl_qlf --> pl_dbref
     pl_qlf --> pl_gmp
     pl_qlf --> pl_arith
+    pl_qlf --> os_pl_option
     pl_qlf --> os_pl_prologflag
     pl_qlf --> os_pl_text
     pl_qlf --> os_pl_os
     pl_qlf --> os_pl_files
+    pl_qlf --> os_pl_glob
     pl_qlf --> os_pl_table
     pl_qlf --> os_pl_file
     pl_qlf --> pl_setup
@@ -2709,8 +2907,8 @@ graph LR
     pl_qlf --> pl_trie
     pl_qlf --> pl_dde
     pl_qlf --> pl_read
+    pl_qlf --> ___packages_clib_uri
     pl_qlf --> minizip_unzip
-    pl_qlf --> ___packages_nlp_stemmer_modules_utf8
     pl_qlf --> gd_template
     pl_string --> term_interface
     pl_string --> default_term
@@ -2718,11 +2916,10 @@ graph LR
     pl_string --> os_pl_stream
     pl_string --> pl_incl
     pl_string --> SWI_Prolog
-    pl_string --> ___packages_ltx2htm_tex_types
     pl_string --> pl_atom
     pl_string --> pl_global
     pl_string --> pl_prims
-    pl_string --> pl_comp
+    pl_string --> pl_alloc
     pl_string --> pl_wam
     pl_string --> pl_fli
     pl_string --> pl_error
@@ -2770,7 +2967,6 @@ graph LR
     pl_dwim --> os_pl_text
     pl_dwim --> pl_proc
     pl_dwim --> pl_tabling
-    pl_dwim --> ___packages_nlp_stemmer_modules_utf8
     os_pl_ctype_pred --> term_interface
     os_pl_ctype_pred --> default_term
     os_pl_ctype_pred --> os_pl_utf8
@@ -2781,11 +2977,13 @@ graph LR
     os_pl_ctype_pred --> SWI_Prolog
     os_pl_ctype_pred --> pl_atom
     os_pl_ctype_pred --> pl_global
+    os_pl_ctype_pred --> pl_thread
     os_pl_ctype_pred --> pl_wam
     os_pl_ctype_pred --> pl_fli
     os_pl_ctype_pred --> pl_error
     os_pl_ctype_pred --> pl_arith
     os_pl_ctype_pred --> os_pl_text
+    os_pl_ctype_pred --> os_pl_os
     os_pl_ctype_pred --> os_pl_file
     os_pl_ctype_pred --> pl_tabling
     os_pl_ctype_pred --> pl_trie
@@ -2800,6 +2998,7 @@ graph LR
     os_pl_tai --> pl_incl
     os_pl_tai --> SWI_Prolog
     os_pl_tai --> pl_global
+    os_pl_tai --> pl_comp
     os_pl_tai --> pl_fli
     os_pl_tai --> pl_error
     os_pl_tai --> pl_arith
@@ -2824,6 +3023,8 @@ graph LR
     os_pl_locale --> pl_atom
     os_pl_locale --> pl_global
     os_pl_locale --> pl_inline
+    os_pl_locale --> pl_comp
+    os_pl_locale --> pl_thread
     os_pl_locale --> pl_fli
     os_pl_locale --> pl_error
     os_pl_locale --> os_pl_text
@@ -2833,6 +3034,44 @@ graph LR
     os_pl_locale --> pl_read
     os_pl_locale --> os_pl_tai
     os_pl_locale --> minizip_unzip
+    pl_term --> term_interface
+    pl_term --> default_term
+    pl_term --> os_pl_stream
+    pl_term --> pl_incl
+    pl_term --> SWI_Prolog
+    pl_term --> pl_global
+    pl_term --> pl_inline
+    pl_term --> pl_comp
+    pl_term --> pl_thread
+    pl_term --> pl_fli
+    pl_term --> pl_error
+    pl_term --> os_pl_os
+    pl_term --> os_pl_file
+    pl_term --> pl_tabling
+    pl_term --> pl_trie
+    pl_term --> pl_dde
+    pl_term --> pl_read
+    pl_nt --> term_interface
+    pl_nt --> default_term
+    pl_nt --> pl_incl
+    pl_nt --> SWI_Prolog
+    pl_nt --> pl_global
+    pl_nt --> pl_comp
+    pl_nt --> pl_wam
+    pl_nt --> pl_fli
+    pl_nt --> pl_error
+    pl_nt --> pl_arith
+    pl_nt --> os_pl_text
+    pl_nt --> os_pl_os
+    pl_nt --> os_pl_files
+    pl_nt --> os_pl_file
+    pl_nt --> pl_init
+    pl_nt --> os_dtoa
+    pl_nt --> pl_dde
+    pl_nt --> pl_ntconsole
+    pl_nt --> pl_read
+    pl_nt --> pl_string
+    pl_nt --> pl_load
     os_windows_uxnt --> default_term
     os_windows_uxnt --> os_pl_utf8
     os_windows_uxnt --> pl_incl
@@ -2847,9 +3086,9 @@ graph LR
     os_windows_uxnt --> pl_read
     os_windows_uxnt --> pl_string
     os_windows_uxnt --> minizip_unzip
-    os_windows_uxnt --> ___packages_sgml_util
     ___packages_clib_error --> term_interface
     ___packages_clib_error --> default_term
+    ___packages_clib_error --> os_pl_stream
     ___packages_clib_error --> SWI_Prolog
     ___packages_clib_error --> pl_global
     ___packages_clib_error --> pl_wam
@@ -2867,19 +3106,401 @@ graph LR
     ___packages_clib_files --> os_pl_os
     ___packages_clib_files --> os_pl_files
     ___packages_clib_files --> ___packages_clib_error
-    ___packages_clib_files --> ___packages_sgml_model
     ___packages_clib_files --> pl_ext
+    ___packages_clib_form --> term_interface
+    ___packages_clib_form --> default_term
+    ___packages_clib_form --> pl_incl
+    ___packages_clib_form --> SWI_Prolog
+    ___packages_clib_form --> pl_global
+    ___packages_clib_form --> pl_fli
+    ___packages_clib_form --> pl_error
+    ___packages_clib_form --> pl_arith
+    ___packages_clib_form --> os_pl_os
+    ___packages_clib_form --> pl_tabling
+    ___packages_clib_form --> pl_trie
+    ___packages_clib_form --> pl_dde
+    ___packages_clib_form --> pl_read
+    ___packages_clib_form --> pl_string
+    ___packages_clib_form --> ___packages_clib_error
+    ___packages_clib_cgi --> default_term
+    ___packages_clib_cgi --> pl_incl
+    ___packages_clib_cgi --> SWI_Prolog
+    ___packages_clib_cgi --> pl_global
+    ___packages_clib_cgi --> pl_fli
+    ___packages_clib_cgi --> os_pl_os
+    ___packages_clib_cgi --> pl_read
+    ___packages_clib_cgi --> ___packages_clib_form
+    ___packages_clib_cgi --> pl_ext
+    ___packages_clib_unix --> term_interface
+    ___packages_clib_unix --> default_term
+    ___packages_clib_unix --> os_pl_stream
+    ___packages_clib_unix --> pl_incl
+    ___packages_clib_unix --> SWI_Prolog
+    ___packages_clib_unix --> pl_global
+    ___packages_clib_unix --> pl_comp
+    ___packages_clib_unix --> pl_fli
+    ___packages_clib_unix --> pl_error
+    ___packages_clib_unix --> os_pl_os
+    ___packages_clib_unix --> os_pl_file
+    ___packages_clib_unix --> pl_setup
+    ___packages_clib_unix --> pl_tabling
+    ___packages_clib_unix --> pl_trie
+    ___packages_clib_unix --> pl_dde
+    ___packages_clib_unix --> pl_read
+    ___packages_clib_unix --> pl_string
+    ___packages_clib_unix --> ___packages_clib_error
+    ___packages_clib_unix --> ___packages_clib_hash_stream
+    ___packages_clib_unix --> ___packages_clib_process
+    ___packages_clib_unix --> ___packages_clib_memfile
+    ___packages_clib_unix --> ___packages_clib_prolog_stream
+    ___packages_clib_unix --> ___packages_clib_socket
+    ___packages_clib_unix --> minizip_unzip
+    ___packages_clib_unix --> pl_zip
+    ___packages_clib_unix --> pl_ext
+    ___packages_clib_time --> term_interface
+    ___packages_clib_time --> default_term
+    ___packages_clib_time --> os_pl_stream
+    ___packages_clib_time --> pl_incl
+    ___packages_clib_time --> ___packages_clib_time_types
+    ___packages_clib_time --> SWI_Prolog
+    ___packages_clib_time --> pl_global
+    ___packages_clib_time --> pl_comp
+    ___packages_clib_time --> pl_thread
+    ___packages_clib_time --> pl_wam
+    ___packages_clib_time --> pl_fli
+    ___packages_clib_time --> pl_error
+    ___packages_clib_time --> pl_arith
+    ___packages_clib_time --> os_pl_option
+    ___packages_clib_time --> pl_setup
+    ___packages_clib_time --> pl_tabling
+    ___packages_clib_time --> pl_trie
+    ___packages_clib_time --> pl_read
+    ___packages_clib_time --> ___packages_clib_error
+    ___packages_clib_time --> pl_ext
+    ___packages_clib_uri --> term_interface
+    ___packages_clib_uri --> default_term
+    ___packages_clib_uri --> os_pl_utf8
+    ___packages_clib_uri --> pl_incl
+    ___packages_clib_uri --> SWI_Prolog
+    ___packages_clib_uri --> pl_global
+    ___packages_clib_uri --> pl_cont
+    ___packages_clib_uri --> pl_fli
+    ___packages_clib_uri --> pl_error
+    ___packages_clib_uri --> pl_arith
+    ___packages_clib_uri --> pl_tabling
+    ___packages_clib_uri --> pl_trie
+    ___packages_clib_uri --> pl_dde
+    ___packages_clib_uri --> pl_read
+    ___packages_clib_uri --> pl_string
+    ___packages_clib_uri --> pl_ext
+    ___packages_clib_md5 --> term_interface
+    ___packages_clib_md5 --> default_term
+    ___packages_clib_md5 --> pl_incl
+    ___packages_clib_md5 --> SWI_Prolog
+    ___packages_clib_md5 --> pl_global
+    ___packages_clib_md5 --> pl_fli
+    ___packages_clib_md5 --> pl_error
+    ___packages_clib_md5 --> os_pl_option
+    ___packages_clib_md5 --> pl_ext
+    ___packages_clib_sha --> term_interface
+    ___packages_clib_sha --> default_term
+    ___packages_clib_sha --> pl_incl
+    ___packages_clib_sha --> SWI_Prolog
+    ___packages_clib_sha --> pl_global
+    ___packages_clib_sha --> pl_fli
+    ___packages_clib_sha --> pl_error
+    ___packages_clib_sha --> os_pl_option
+    ___packages_clib_sha --> pl_tabling
+    ___packages_clib_sha --> pl_trie
+    ___packages_clib_sha --> pl_dde
+    ___packages_clib_sha --> pl_read
+    ___packages_clib_sha --> ___packages_clib_error
+    ___packages_clib_sha --> minizip_unzip
+    ___packages_clib_sha --> pl_ext
+    ___packages_clib_md5passwd --> default_term
+    ___packages_clib_md5passwd --> pl_incl
+    ___packages_clib_md5passwd --> ___packages_clib_md5
+    ___packages_clib_crypt --> term_interface
+    ___packages_clib_crypt --> default_term
+    ___packages_clib_crypt --> os_pl_stream
+    ___packages_clib_crypt --> pl_incl
+    ___packages_clib_crypt --> SWI_Prolog
+    ___packages_clib_crypt --> pl_global
+    ___packages_clib_crypt --> pl_comp
+    ___packages_clib_crypt --> pl_fli
+    ___packages_clib_crypt --> pl_error
+    ___packages_clib_crypt --> os_pl_file
+    ___packages_clib_crypt --> pl_nt
+    ___packages_clib_crypt --> ___packages_clib_error
+    ___packages_clib_crypt --> ___packages_clib_md5passwd
+    ___packages_clib_crypt --> pl_load
+    ___packages_clib_crypt --> minizip_unzip
+    ___packages_clib_crypt --> pl_ext
+    ___packages_clib_hash_stream --> term_interface
+    ___packages_clib_hash_stream --> default_term
+    ___packages_clib_hash_stream --> os_pl_stream
+    ___packages_clib_hash_stream --> pl_incl
+    ___packages_clib_hash_stream --> SWI_Prolog
+    ___packages_clib_hash_stream --> pl_global
+    ___packages_clib_hash_stream --> pl_fli
+    ___packages_clib_hash_stream --> pl_error
+    ___packages_clib_hash_stream --> os_pl_option
+    ___packages_clib_hash_stream --> os_pl_file
+    ___packages_clib_hash_stream --> pl_string
+    ___packages_clib_hash_stream --> ___packages_clib_unix
+    ___packages_clib_hash_stream --> ___packages_clib_md5
+    ___packages_clib_hash_stream --> ___packages_clib_sha
+    ___packages_clib_hash_stream --> ___packages_clib_process
+    ___packages_clib_hash_stream --> ___packages_clib_memfile
+    ___packages_clib_hash_stream --> ___packages_clib_prolog_stream
+    ___packages_clib_hash_stream --> ___packages_clib_socket
+    ___packages_clib_hash_stream --> pl_zip
+    ___packages_clib_hash_stream --> pl_ext
+    ___packages_clib_process --> term_interface
+    ___packages_clib_process --> default_term
+    ___packages_clib_process --> os_pl_stream
+    ___packages_clib_process --> pl_incl
+    ___packages_clib_process --> SWI_Prolog
+    ___packages_clib_process --> pl_global
+    ___packages_clib_process --> pl_comp
+    ___packages_clib_process --> pl_fli
+    ___packages_clib_process --> pl_error
+    ___packages_clib_process --> pl_arith
+    ___packages_clib_process --> os_pl_option
+    ___packages_clib_process --> os_pl_text
+    ___packages_clib_process --> os_pl_os
+    ___packages_clib_process --> os_pl_file
+    ___packages_clib_process --> pl_setup
+    ___packages_clib_process --> pl_tabling
+    ___packages_clib_process --> pl_trie
+    ___packages_clib_process --> pl_dde
+    ___packages_clib_process --> pl_read
+    ___packages_clib_process --> pl_string
+    ___packages_clib_process --> ___packages_clib_error
+    ___packages_clib_process --> ___packages_clib_unix
+    ___packages_clib_process --> ___packages_clib_hash_stream
+    ___packages_clib_process --> ___packages_clib_memfile
+    ___packages_clib_process --> ___packages_clib_prolog_stream
+    ___packages_clib_process --> ___packages_clib_socket
+    ___packages_clib_process --> minizip_unzip
+    ___packages_clib_process --> pl_zip
+    ___packages_clib_process --> pl_ext
+    ___packages_clib_uid --> term_interface
+    ___packages_clib_uid --> default_term
+    ___packages_clib_uid --> os_pl_stream
+    ___packages_clib_uid --> pl_incl
+    ___packages_clib_uid --> SWI_Prolog
+    ___packages_clib_uid --> pl_global
+    ___packages_clib_uid --> pl_fli
+    ___packages_clib_uid --> pl_error
+    ___packages_clib_uid --> os_pl_os
+    ___packages_clib_uid --> pl_setup
+    ___packages_clib_uid --> ___packages_clib_unix
+    ___packages_clib_uid --> minizip_unzip
+    ___packages_clib_uid --> pl_ext
+    ___packages_clib_readutil --> term_interface
+    ___packages_clib_readutil --> default_term
+    ___packages_clib_readutil --> os_pl_utf8
+    ___packages_clib_readutil --> os_pl_stream
+    ___packages_clib_readutil --> pl_incl
+    ___packages_clib_readutil --> SWI_Prolog
+    ___packages_clib_readutil --> pl_global
+    ___packages_clib_readutil --> pl_wam
+    ___packages_clib_readutil --> pl_fli
+    ___packages_clib_readutil --> os_pl_file
+    ___packages_clib_readutil --> pl_string
+    ___packages_clib_readutil --> pl_ext
+    ___packages_clib_memfile --> term_interface
+    ___packages_clib_memfile --> default_term
+    ___packages_clib_memfile --> os_pl_stream
+    ___packages_clib_memfile --> pl_incl
+    ___packages_clib_memfile --> SWI_Prolog
+    ___packages_clib_memfile --> pl_atom
+    ___packages_clib_memfile --> pl_global
+    ___packages_clib_memfile --> pl_comp
+    ___packages_clib_memfile --> pl_wam
+    ___packages_clib_memfile --> pl_fli
+    ___packages_clib_memfile --> pl_error
+    ___packages_clib_memfile --> pl_idgset
+    ___packages_clib_memfile --> pl_arith
+    ___packages_clib_memfile --> os_pl_option
+    ___packages_clib_memfile --> os_pl_file
+    ___packages_clib_memfile --> pl_read
+    ___packages_clib_memfile --> ___packages_clib_error
+    ___packages_clib_memfile --> ___packages_clib_unix
+    ___packages_clib_memfile --> ___packages_clib_hash_stream
+    ___packages_clib_memfile --> ___packages_clib_process
+    ___packages_clib_memfile --> ___packages_clib_prolog_stream
+    ___packages_clib_memfile --> ___packages_clib_socket
+    ___packages_clib_memfile --> pl_zip
+    ___packages_clib_memfile --> pl_ext
+    ___packages_clib_prolog_stream --> term_interface
+    ___packages_clib_prolog_stream --> default_term
+    ___packages_clib_prolog_stream --> os_pl_ctype
+    ___packages_clib_prolog_stream --> os_pl_stream
+    ___packages_clib_prolog_stream --> pl_incl
+    ___packages_clib_prolog_stream --> SWI_Prolog
+    ___packages_clib_prolog_stream --> pl_global
+    ___packages_clib_prolog_stream --> pl_comp
+    ___packages_clib_prolog_stream --> pl_wam
+    ___packages_clib_prolog_stream --> pl_fli
+    ___packages_clib_prolog_stream --> pl_error
+    ___packages_clib_prolog_stream --> os_pl_file
+    ___packages_clib_prolog_stream --> os_pl_ctype_pred
+    ___packages_clib_prolog_stream --> os_pl_locale
+    ___packages_clib_prolog_stream --> ___packages_clib_unix
+    ___packages_clib_prolog_stream --> ___packages_clib_hash_stream
+    ___packages_clib_prolog_stream --> ___packages_clib_process
+    ___packages_clib_prolog_stream --> ___packages_clib_memfile
+    ___packages_clib_prolog_stream --> ___packages_clib_socket
+    ___packages_clib_prolog_stream --> pl_zip
+    ___packages_clib_prolog_stream --> pl_ext
+    ___packages_clib_rlimit --> default_term
+    ___packages_clib_rlimit --> pl_incl
+    ___packages_clib_rlimit --> SWI_Prolog
+    ___packages_clib_rlimit --> pl_global
+    ___packages_clib_rlimit --> pl_fli
+    ___packages_clib_rlimit --> os_pl_os
+    ___packages_clib_rlimit --> ___packages_clib_error
+    ___packages_clib_rlimit --> pl_ext
+    ___packages_clib_syslog --> default_term
+    ___packages_clib_syslog --> pl_incl
+    ___packages_clib_syslog --> SWI_Prolog
+    ___packages_clib_syslog --> pl_global
+    ___packages_clib_syslog --> pl_fli
+    ___packages_clib_syslog --> pl_error
+    ___packages_clib_syslog --> os_pl_os
+    ___packages_clib_syslog --> ___packages_clib_rlimit
+    ___packages_clib_syslog --> pl_ext
+    ___packages_clib_mallocinfo --> term_interface
+    ___packages_clib_mallocinfo --> default_term
+    ___packages_clib_mallocinfo --> pl_incl
+    ___packages_clib_mallocinfo --> SWI_Prolog
+    ___packages_clib_mallocinfo --> pl_global
+    ___packages_clib_mallocinfo --> pl_comp
+    ___packages_clib_mallocinfo --> pl_fli
+    ___packages_clib_mallocinfo --> os_pl_os
+    ___packages_clib_mallocinfo --> ___packages_clib_error
+    ___packages_clib_mallocinfo --> minizip_unzip
+    ___packages_clib_mallocinfo --> pl_ext
+    ___packages_clib_streaminfo --> default_term
+    ___packages_clib_streaminfo --> os_pl_stream
+    ___packages_clib_streaminfo --> pl_incl
+    ___packages_clib_streaminfo --> SWI_Prolog
+    ___packages_clib_streaminfo --> pl_global
+    ___packages_clib_streaminfo --> pl_fli
+    ___packages_clib_streaminfo --> os_pl_file
+    ___packages_clib_streaminfo --> pl_tabling
+    ___packages_clib_streaminfo --> pl_trie
+    ___packages_clib_streaminfo --> pl_dde
+    ___packages_clib_streaminfo --> pl_read
+    ___packages_clib_streaminfo --> pl_string
+    ___packages_clib_streaminfo --> ___packages_clib_error
+    ___packages_clib_streaminfo --> pl_ext
+    ___packages_clib_uuid --> term_interface
+    ___packages_clib_uuid --> default_term
+    ___packages_clib_uuid --> pl_incl
+    ___packages_clib_uuid --> SWI_Prolog
+    ___packages_clib_uuid --> pl_atom
+    ___packages_clib_uuid --> pl_global
+    ___packages_clib_uuid --> pl_comp
+    ___packages_clib_uuid --> pl_fli
+    ___packages_clib_uuid --> pl_error
+    ___packages_clib_uuid --> os_pl_option
+    ___packages_clib_uuid --> pl_init
+    ___packages_clib_uuid --> pl_read
+    ___packages_clib_uuid --> pl_ext
+    ___packages_clib_sched --> term_interface
+    ___packages_clib_sched --> default_term
+    ___packages_clib_sched --> os_pl_stream
+    ___packages_clib_sched --> pl_incl
+    ___packages_clib_sched --> SWI_Prolog
+    ___packages_clib_sched --> pl_global
+    ___packages_clib_sched --> pl_fli
+    ___packages_clib_sched --> pl_error
+    ___packages_clib_sched --> os_pl_os
+    ___packages_clib_sched --> ___packages_clib_error
+    ___packages_clib_sched --> pl_ext
+    ___packages_clib_nonblockio --> term_interface
+    ___packages_clib_nonblockio --> default_term
+    ___packages_clib_nonblockio --> os_pl_stream
+    ___packages_clib_nonblockio --> pl_incl
+    ___packages_clib_nonblockio --> SWI_Prolog
+    ___packages_clib_nonblockio --> pl_global
+    ___packages_clib_nonblockio --> pl_comp
+    ___packages_clib_nonblockio --> pl_fli
+    ___packages_clib_nonblockio --> pl_error
+    ___packages_clib_nonblockio --> pl_arith
+    ___packages_clib_nonblockio --> os_pl_text
+    ___packages_clib_nonblockio --> pl_setup
+    ___packages_clib_nonblockio --> pl_read
+    ___packages_clib_nonblockio --> minizip_unzip
+    ___packages_clib_socket --> term_interface
+    ___packages_clib_socket --> default_term
+    ___packages_clib_socket --> os_pl_stream
+    ___packages_clib_socket --> pl_incl
+    ___packages_clib_socket --> SWI_Prolog
+    ___packages_clib_socket --> pl_atom
+    ___packages_clib_socket --> pl_global
+    ___packages_clib_socket --> pl_comp
+    ___packages_clib_socket --> pl_wam
+    ___packages_clib_socket --> pl_fli
+    ___packages_clib_socket --> pl_error
+    ___packages_clib_socket --> os_pl_option
+    ___packages_clib_socket --> os_pl_files
+    ___packages_clib_socket --> os_pl_file
+    ___packages_clib_socket --> pl_dict
+    ___packages_clib_socket --> pl_tabling
+    ___packages_clib_socket --> pl_trie
+    ___packages_clib_socket --> pl_dde
+    ___packages_clib_socket --> pl_read
+    ___packages_clib_socket --> pl_string
+    ___packages_clib_socket --> ___packages_clib_unix
+    ___packages_clib_socket --> ___packages_clib_hash_stream
+    ___packages_clib_socket --> ___packages_clib_process
+    ___packages_clib_socket --> ___packages_clib_memfile
+    ___packages_clib_socket --> ___packages_clib_prolog_stream
+    ___packages_clib_socket --> ___packages_clib_nonblockio
+    ___packages_clib_socket --> minizip_unzip
+    ___packages_clib_socket --> pl_zip
+    ___packages_clib_socket --> pl_ext
     pl_load --> term_interface
     pl_load --> default_term
     pl_load --> pl_incl
     pl_load --> SWI_Prolog
     pl_load --> pl_global
     pl_load --> pl_comp
+    pl_load --> pl_thread
     pl_load --> pl_wam
+    pl_load --> pl_fli
     pl_load --> pl_error
+    pl_load --> os_pl_option
     pl_load --> os_pl_text
+    pl_load --> os_pl_os
+    pl_load --> os_pl_files
+    pl_load --> pl_read
+    pl_load --> pl_nt
     pl_load --> ___packages_clib_files
-    pl_load --> ___packages_nlp_stemmer_modules_utf8
+    pl_load --> ___packages_clib_cgi
+    pl_load --> ___packages_clib_unix
+    pl_load --> ___packages_clib_time
+    pl_load --> ___packages_clib_uri
+    pl_load --> ___packages_clib_md5
+    pl_load --> ___packages_clib_sha
+    pl_load --> ___packages_clib_crypt
+    pl_load --> ___packages_clib_hash_stream
+    pl_load --> ___packages_clib_process
+    pl_load --> ___packages_clib_uid
+    pl_load --> ___packages_clib_readutil
+    pl_load --> ___packages_clib_memfile
+    pl_load --> ___packages_clib_prolog_stream
+    pl_load --> ___packages_clib_rlimit
+    pl_load --> ___packages_clib_syslog
+    pl_load --> ___packages_clib_mallocinfo
+    pl_load --> ___packages_clib_streaminfo
+    pl_load --> ___packages_clib_uuid
+    pl_load --> ___packages_clib_sched
+    pl_load --> ___packages_clib_socket
     zlib4pl --> default_term
     minizip_ioapi --> default_term
     minizip_ioapi --> os_pl_stream
@@ -2900,398 +3521,72 @@ graph LR
     minizip_zip --> zlib4pl
     minizip_zip --> minizip_ioapi
     minizip_zip --> minizip_unzip
-    ___packages_nlp_snowball_runtime --> default_term
-    ___packages_nlp_snowball_runtime --> pl_incl
-    ___packages_nlp_stemmer_stem_UTF_8_danish --> default_term
-    ___packages_nlp_stemmer_stem_UTF_8_danish --> os_dtoa
-    ___packages_nlp_stemmer_stem_UTF_8_danish --> ___packages_nlp_snowball_runtime
-    ___packages_nlp_stemmer_stem_UTF_8_danish --> ___packages_nlp_stemmer_stem_UTF_8_dutch
-    ___packages_nlp_stemmer_stem_UTF_8_danish --> ___packages_nlp_stemmer_stem_UTF_8_english
-    ___packages_nlp_stemmer_stem_UTF_8_danish --> ___packages_nlp_stemmer_stem_UTF_8_finnish
-    ___packages_nlp_stemmer_stem_UTF_8_danish --> ___packages_nlp_stemmer_stem_UTF_8_french
-    ___packages_nlp_stemmer_stem_UTF_8_danish --> ___packages_nlp_stemmer_stem_UTF_8_german
-    ___packages_nlp_stemmer_stem_UTF_8_danish --> ___packages_nlp_stemmer_stem_UTF_8_hungarian
-    ___packages_nlp_stemmer_stem_UTF_8_danish --> ___packages_nlp_stemmer_stem_UTF_8_italian
-    ___packages_nlp_stemmer_stem_UTF_8_danish --> ___packages_nlp_stemmer_stem_UTF_8_norwegian
-    ___packages_nlp_stemmer_stem_UTF_8_danish --> ___packages_nlp_stemmer_stem_UTF_8_porter
-    ___packages_nlp_stemmer_stem_UTF_8_danish --> ___packages_nlp_stemmer_stem_UTF_8_portuguese
-    ___packages_nlp_stemmer_stem_UTF_8_danish --> ___packages_nlp_stemmer_stem_UTF_8_romanian
-    ___packages_nlp_stemmer_stem_UTF_8_danish --> ___packages_nlp_stemmer_stem_UTF_8_russian
-    ___packages_nlp_stemmer_stem_UTF_8_danish --> ___packages_nlp_stemmer_stem_UTF_8_spanish
-    ___packages_nlp_stemmer_stem_UTF_8_danish --> ___packages_nlp_stemmer_stem_UTF_8_swedish
-    ___packages_nlp_stemmer_stem_UTF_8_danish --> ___packages_nlp_stemmer_stem_UTF_8_turkish
-    ___packages_nlp_stemmer_stem_UTF_8_dutch --> default_term
-    ___packages_nlp_stemmer_stem_UTF_8_dutch --> os_dtoa
-    ___packages_nlp_stemmer_stem_UTF_8_dutch --> ___packages_nlp_snowball_runtime
-    ___packages_nlp_stemmer_stem_UTF_8_dutch --> ___packages_nlp_stemmer_stem_UTF_8_danish
-    ___packages_nlp_stemmer_stem_UTF_8_dutch --> ___packages_nlp_stemmer_stem_UTF_8_english
-    ___packages_nlp_stemmer_stem_UTF_8_dutch --> ___packages_nlp_stemmer_stem_UTF_8_finnish
-    ___packages_nlp_stemmer_stem_UTF_8_dutch --> ___packages_nlp_stemmer_stem_UTF_8_french
-    ___packages_nlp_stemmer_stem_UTF_8_dutch --> ___packages_nlp_stemmer_stem_UTF_8_german
-    ___packages_nlp_stemmer_stem_UTF_8_dutch --> ___packages_nlp_stemmer_stem_UTF_8_hungarian
-    ___packages_nlp_stemmer_stem_UTF_8_dutch --> ___packages_nlp_stemmer_stem_UTF_8_italian
-    ___packages_nlp_stemmer_stem_UTF_8_dutch --> ___packages_nlp_stemmer_stem_UTF_8_norwegian
-    ___packages_nlp_stemmer_stem_UTF_8_dutch --> ___packages_nlp_stemmer_stem_UTF_8_porter
-    ___packages_nlp_stemmer_stem_UTF_8_dutch --> ___packages_nlp_stemmer_stem_UTF_8_portuguese
-    ___packages_nlp_stemmer_stem_UTF_8_dutch --> ___packages_nlp_stemmer_stem_UTF_8_romanian
-    ___packages_nlp_stemmer_stem_UTF_8_dutch --> ___packages_nlp_stemmer_stem_UTF_8_russian
-    ___packages_nlp_stemmer_stem_UTF_8_dutch --> ___packages_nlp_stemmer_stem_UTF_8_spanish
-    ___packages_nlp_stemmer_stem_UTF_8_dutch --> ___packages_nlp_stemmer_stem_UTF_8_swedish
-    ___packages_nlp_stemmer_stem_UTF_8_dutch --> ___packages_nlp_stemmer_stem_UTF_8_turkish
-    ___packages_nlp_stemmer_stem_UTF_8_english --> default_term
-    ___packages_nlp_stemmer_stem_UTF_8_english --> os_dtoa
-    ___packages_nlp_stemmer_stem_UTF_8_english --> ___packages_nlp_snowball_runtime
-    ___packages_nlp_stemmer_stem_UTF_8_english --> ___packages_nlp_stemmer_stem_UTF_8_danish
-    ___packages_nlp_stemmer_stem_UTF_8_english --> ___packages_nlp_stemmer_stem_UTF_8_dutch
-    ___packages_nlp_stemmer_stem_UTF_8_english --> ___packages_nlp_stemmer_stem_UTF_8_finnish
-    ___packages_nlp_stemmer_stem_UTF_8_english --> ___packages_nlp_stemmer_stem_UTF_8_french
-    ___packages_nlp_stemmer_stem_UTF_8_english --> ___packages_nlp_stemmer_stem_UTF_8_german
-    ___packages_nlp_stemmer_stem_UTF_8_english --> ___packages_nlp_stemmer_stem_UTF_8_hungarian
-    ___packages_nlp_stemmer_stem_UTF_8_english --> ___packages_nlp_stemmer_stem_UTF_8_italian
-    ___packages_nlp_stemmer_stem_UTF_8_english --> ___packages_nlp_stemmer_stem_UTF_8_norwegian
-    ___packages_nlp_stemmer_stem_UTF_8_english --> ___packages_nlp_stemmer_stem_UTF_8_porter
-    ___packages_nlp_stemmer_stem_UTF_8_english --> ___packages_nlp_stemmer_stem_UTF_8_portuguese
-    ___packages_nlp_stemmer_stem_UTF_8_english --> ___packages_nlp_stemmer_stem_UTF_8_romanian
-    ___packages_nlp_stemmer_stem_UTF_8_english --> ___packages_nlp_stemmer_stem_UTF_8_russian
-    ___packages_nlp_stemmer_stem_UTF_8_english --> ___packages_nlp_stemmer_stem_UTF_8_spanish
-    ___packages_nlp_stemmer_stem_UTF_8_english --> ___packages_nlp_stemmer_stem_UTF_8_swedish
-    ___packages_nlp_stemmer_stem_UTF_8_english --> ___packages_nlp_stemmer_stem_UTF_8_turkish
-    ___packages_nlp_stemmer_stem_UTF_8_finnish --> default_term
-    ___packages_nlp_stemmer_stem_UTF_8_finnish --> os_dtoa
-    ___packages_nlp_stemmer_stem_UTF_8_finnish --> ___packages_nlp_snowball_runtime
-    ___packages_nlp_stemmer_stem_UTF_8_finnish --> ___packages_nlp_stemmer_stem_UTF_8_danish
-    ___packages_nlp_stemmer_stem_UTF_8_finnish --> ___packages_nlp_stemmer_stem_UTF_8_dutch
-    ___packages_nlp_stemmer_stem_UTF_8_finnish --> ___packages_nlp_stemmer_stem_UTF_8_english
-    ___packages_nlp_stemmer_stem_UTF_8_finnish --> ___packages_nlp_stemmer_stem_UTF_8_french
-    ___packages_nlp_stemmer_stem_UTF_8_finnish --> ___packages_nlp_stemmer_stem_UTF_8_german
-    ___packages_nlp_stemmer_stem_UTF_8_finnish --> ___packages_nlp_stemmer_stem_UTF_8_hungarian
-    ___packages_nlp_stemmer_stem_UTF_8_finnish --> ___packages_nlp_stemmer_stem_UTF_8_italian
-    ___packages_nlp_stemmer_stem_UTF_8_finnish --> ___packages_nlp_stemmer_stem_UTF_8_norwegian
-    ___packages_nlp_stemmer_stem_UTF_8_finnish --> ___packages_nlp_stemmer_stem_UTF_8_porter
-    ___packages_nlp_stemmer_stem_UTF_8_finnish --> ___packages_nlp_stemmer_stem_UTF_8_portuguese
-    ___packages_nlp_stemmer_stem_UTF_8_finnish --> ___packages_nlp_stemmer_stem_UTF_8_romanian
-    ___packages_nlp_stemmer_stem_UTF_8_finnish --> ___packages_nlp_stemmer_stem_UTF_8_russian
-    ___packages_nlp_stemmer_stem_UTF_8_finnish --> ___packages_nlp_stemmer_stem_UTF_8_spanish
-    ___packages_nlp_stemmer_stem_UTF_8_finnish --> ___packages_nlp_stemmer_stem_UTF_8_swedish
-    ___packages_nlp_stemmer_stem_UTF_8_finnish --> ___packages_nlp_stemmer_stem_UTF_8_turkish
-    ___packages_nlp_stemmer_stem_UTF_8_french --> default_term
-    ___packages_nlp_stemmer_stem_UTF_8_french --> os_dtoa
-    ___packages_nlp_stemmer_stem_UTF_8_french --> ___packages_nlp_snowball_runtime
-    ___packages_nlp_stemmer_stem_UTF_8_french --> ___packages_nlp_stemmer_stem_UTF_8_danish
-    ___packages_nlp_stemmer_stem_UTF_8_french --> ___packages_nlp_stemmer_stem_UTF_8_dutch
-    ___packages_nlp_stemmer_stem_UTF_8_french --> ___packages_nlp_stemmer_stem_UTF_8_english
-    ___packages_nlp_stemmer_stem_UTF_8_french --> ___packages_nlp_stemmer_stem_UTF_8_finnish
-    ___packages_nlp_stemmer_stem_UTF_8_french --> ___packages_nlp_stemmer_stem_UTF_8_german
-    ___packages_nlp_stemmer_stem_UTF_8_french --> ___packages_nlp_stemmer_stem_UTF_8_hungarian
-    ___packages_nlp_stemmer_stem_UTF_8_french --> ___packages_nlp_stemmer_stem_UTF_8_italian
-    ___packages_nlp_stemmer_stem_UTF_8_french --> ___packages_nlp_stemmer_stem_UTF_8_norwegian
-    ___packages_nlp_stemmer_stem_UTF_8_french --> ___packages_nlp_stemmer_stem_UTF_8_porter
-    ___packages_nlp_stemmer_stem_UTF_8_french --> ___packages_nlp_stemmer_stem_UTF_8_portuguese
-    ___packages_nlp_stemmer_stem_UTF_8_french --> ___packages_nlp_stemmer_stem_UTF_8_romanian
-    ___packages_nlp_stemmer_stem_UTF_8_french --> ___packages_nlp_stemmer_stem_UTF_8_russian
-    ___packages_nlp_stemmer_stem_UTF_8_french --> ___packages_nlp_stemmer_stem_UTF_8_spanish
-    ___packages_nlp_stemmer_stem_UTF_8_french --> ___packages_nlp_stemmer_stem_UTF_8_swedish
-    ___packages_nlp_stemmer_stem_UTF_8_french --> ___packages_nlp_stemmer_stem_UTF_8_turkish
-    ___packages_nlp_stemmer_stem_UTF_8_german --> default_term
-    ___packages_nlp_stemmer_stem_UTF_8_german --> os_dtoa
-    ___packages_nlp_stemmer_stem_UTF_8_german --> ___packages_nlp_snowball_runtime
-    ___packages_nlp_stemmer_stem_UTF_8_german --> ___packages_nlp_stemmer_stem_UTF_8_danish
-    ___packages_nlp_stemmer_stem_UTF_8_german --> ___packages_nlp_stemmer_stem_UTF_8_dutch
-    ___packages_nlp_stemmer_stem_UTF_8_german --> ___packages_nlp_stemmer_stem_UTF_8_english
-    ___packages_nlp_stemmer_stem_UTF_8_german --> ___packages_nlp_stemmer_stem_UTF_8_finnish
-    ___packages_nlp_stemmer_stem_UTF_8_german --> ___packages_nlp_stemmer_stem_UTF_8_french
-    ___packages_nlp_stemmer_stem_UTF_8_german --> ___packages_nlp_stemmer_stem_UTF_8_hungarian
-    ___packages_nlp_stemmer_stem_UTF_8_german --> ___packages_nlp_stemmer_stem_UTF_8_italian
-    ___packages_nlp_stemmer_stem_UTF_8_german --> ___packages_nlp_stemmer_stem_UTF_8_norwegian
-    ___packages_nlp_stemmer_stem_UTF_8_german --> ___packages_nlp_stemmer_stem_UTF_8_porter
-    ___packages_nlp_stemmer_stem_UTF_8_german --> ___packages_nlp_stemmer_stem_UTF_8_portuguese
-    ___packages_nlp_stemmer_stem_UTF_8_german --> ___packages_nlp_stemmer_stem_UTF_8_romanian
-    ___packages_nlp_stemmer_stem_UTF_8_german --> ___packages_nlp_stemmer_stem_UTF_8_russian
-    ___packages_nlp_stemmer_stem_UTF_8_german --> ___packages_nlp_stemmer_stem_UTF_8_spanish
-    ___packages_nlp_stemmer_stem_UTF_8_german --> ___packages_nlp_stemmer_stem_UTF_8_swedish
-    ___packages_nlp_stemmer_stem_UTF_8_german --> ___packages_nlp_stemmer_stem_UTF_8_turkish
-    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> default_term
-    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> os_dtoa
-    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> ___packages_nlp_snowball_runtime
-    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> ___packages_nlp_stemmer_stem_UTF_8_danish
-    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> ___packages_nlp_stemmer_stem_UTF_8_dutch
-    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> ___packages_nlp_stemmer_stem_UTF_8_english
-    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> ___packages_nlp_stemmer_stem_UTF_8_finnish
-    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> ___packages_nlp_stemmer_stem_UTF_8_french
-    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> ___packages_nlp_stemmer_stem_UTF_8_german
-    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> ___packages_nlp_stemmer_stem_UTF_8_italian
-    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> ___packages_nlp_stemmer_stem_UTF_8_norwegian
-    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> ___packages_nlp_stemmer_stem_UTF_8_porter
-    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> ___packages_nlp_stemmer_stem_UTF_8_portuguese
-    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> ___packages_nlp_stemmer_stem_UTF_8_romanian
-    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> ___packages_nlp_stemmer_stem_UTF_8_russian
-    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> ___packages_nlp_stemmer_stem_UTF_8_spanish
-    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> ___packages_nlp_stemmer_stem_UTF_8_swedish
-    ___packages_nlp_stemmer_stem_UTF_8_hungarian --> ___packages_nlp_stemmer_stem_UTF_8_turkish
-    ___packages_nlp_stemmer_stem_UTF_8_italian --> default_term
-    ___packages_nlp_stemmer_stem_UTF_8_italian --> os_dtoa
-    ___packages_nlp_stemmer_stem_UTF_8_italian --> ___packages_nlp_snowball_runtime
-    ___packages_nlp_stemmer_stem_UTF_8_italian --> ___packages_nlp_stemmer_stem_UTF_8_danish
-    ___packages_nlp_stemmer_stem_UTF_8_italian --> ___packages_nlp_stemmer_stem_UTF_8_dutch
-    ___packages_nlp_stemmer_stem_UTF_8_italian --> ___packages_nlp_stemmer_stem_UTF_8_english
-    ___packages_nlp_stemmer_stem_UTF_8_italian --> ___packages_nlp_stemmer_stem_UTF_8_finnish
-    ___packages_nlp_stemmer_stem_UTF_8_italian --> ___packages_nlp_stemmer_stem_UTF_8_french
-    ___packages_nlp_stemmer_stem_UTF_8_italian --> ___packages_nlp_stemmer_stem_UTF_8_german
-    ___packages_nlp_stemmer_stem_UTF_8_italian --> ___packages_nlp_stemmer_stem_UTF_8_hungarian
-    ___packages_nlp_stemmer_stem_UTF_8_italian --> ___packages_nlp_stemmer_stem_UTF_8_norwegian
-    ___packages_nlp_stemmer_stem_UTF_8_italian --> ___packages_nlp_stemmer_stem_UTF_8_porter
-    ___packages_nlp_stemmer_stem_UTF_8_italian --> ___packages_nlp_stemmer_stem_UTF_8_portuguese
-    ___packages_nlp_stemmer_stem_UTF_8_italian --> ___packages_nlp_stemmer_stem_UTF_8_romanian
-    ___packages_nlp_stemmer_stem_UTF_8_italian --> ___packages_nlp_stemmer_stem_UTF_8_russian
-    ___packages_nlp_stemmer_stem_UTF_8_italian --> ___packages_nlp_stemmer_stem_UTF_8_spanish
-    ___packages_nlp_stemmer_stem_UTF_8_italian --> ___packages_nlp_stemmer_stem_UTF_8_swedish
-    ___packages_nlp_stemmer_stem_UTF_8_italian --> ___packages_nlp_stemmer_stem_UTF_8_turkish
-    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> default_term
-    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> os_dtoa
-    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> ___packages_nlp_snowball_runtime
-    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> ___packages_nlp_stemmer_stem_UTF_8_danish
-    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> ___packages_nlp_stemmer_stem_UTF_8_dutch
-    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> ___packages_nlp_stemmer_stem_UTF_8_english
-    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> ___packages_nlp_stemmer_stem_UTF_8_finnish
-    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> ___packages_nlp_stemmer_stem_UTF_8_french
-    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> ___packages_nlp_stemmer_stem_UTF_8_german
-    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> ___packages_nlp_stemmer_stem_UTF_8_hungarian
-    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> ___packages_nlp_stemmer_stem_UTF_8_italian
-    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> ___packages_nlp_stemmer_stem_UTF_8_porter
-    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> ___packages_nlp_stemmer_stem_UTF_8_portuguese
-    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> ___packages_nlp_stemmer_stem_UTF_8_romanian
-    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> ___packages_nlp_stemmer_stem_UTF_8_russian
-    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> ___packages_nlp_stemmer_stem_UTF_8_spanish
-    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> ___packages_nlp_stemmer_stem_UTF_8_swedish
-    ___packages_nlp_stemmer_stem_UTF_8_norwegian --> ___packages_nlp_stemmer_stem_UTF_8_turkish
-    ___packages_nlp_stemmer_stem_UTF_8_porter --> default_term
-    ___packages_nlp_stemmer_stem_UTF_8_porter --> os_dtoa
-    ___packages_nlp_stemmer_stem_UTF_8_porter --> ___packages_nlp_snowball_runtime
-    ___packages_nlp_stemmer_stem_UTF_8_porter --> ___packages_nlp_stemmer_stem_UTF_8_danish
-    ___packages_nlp_stemmer_stem_UTF_8_porter --> ___packages_nlp_stemmer_stem_UTF_8_dutch
-    ___packages_nlp_stemmer_stem_UTF_8_porter --> ___packages_nlp_stemmer_stem_UTF_8_english
-    ___packages_nlp_stemmer_stem_UTF_8_porter --> ___packages_nlp_stemmer_stem_UTF_8_finnish
-    ___packages_nlp_stemmer_stem_UTF_8_porter --> ___packages_nlp_stemmer_stem_UTF_8_french
-    ___packages_nlp_stemmer_stem_UTF_8_porter --> ___packages_nlp_stemmer_stem_UTF_8_german
-    ___packages_nlp_stemmer_stem_UTF_8_porter --> ___packages_nlp_stemmer_stem_UTF_8_hungarian
-    ___packages_nlp_stemmer_stem_UTF_8_porter --> ___packages_nlp_stemmer_stem_UTF_8_italian
-    ___packages_nlp_stemmer_stem_UTF_8_porter --> ___packages_nlp_stemmer_stem_UTF_8_norwegian
-    ___packages_nlp_stemmer_stem_UTF_8_porter --> ___packages_nlp_stemmer_stem_UTF_8_portuguese
-    ___packages_nlp_stemmer_stem_UTF_8_porter --> ___packages_nlp_stemmer_stem_UTF_8_romanian
-    ___packages_nlp_stemmer_stem_UTF_8_porter --> ___packages_nlp_stemmer_stem_UTF_8_russian
-    ___packages_nlp_stemmer_stem_UTF_8_porter --> ___packages_nlp_stemmer_stem_UTF_8_spanish
-    ___packages_nlp_stemmer_stem_UTF_8_porter --> ___packages_nlp_stemmer_stem_UTF_8_swedish
-    ___packages_nlp_stemmer_stem_UTF_8_porter --> ___packages_nlp_stemmer_stem_UTF_8_turkish
-    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> default_term
-    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> os_dtoa
-    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> ___packages_nlp_snowball_runtime
-    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> ___packages_nlp_stemmer_stem_UTF_8_danish
-    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> ___packages_nlp_stemmer_stem_UTF_8_dutch
-    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> ___packages_nlp_stemmer_stem_UTF_8_english
-    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> ___packages_nlp_stemmer_stem_UTF_8_finnish
-    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> ___packages_nlp_stemmer_stem_UTF_8_french
-    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> ___packages_nlp_stemmer_stem_UTF_8_german
-    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> ___packages_nlp_stemmer_stem_UTF_8_hungarian
-    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> ___packages_nlp_stemmer_stem_UTF_8_italian
-    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> ___packages_nlp_stemmer_stem_UTF_8_norwegian
-    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> ___packages_nlp_stemmer_stem_UTF_8_porter
-    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> ___packages_nlp_stemmer_stem_UTF_8_romanian
-    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> ___packages_nlp_stemmer_stem_UTF_8_russian
-    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> ___packages_nlp_stemmer_stem_UTF_8_spanish
-    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> ___packages_nlp_stemmer_stem_UTF_8_swedish
-    ___packages_nlp_stemmer_stem_UTF_8_portuguese --> ___packages_nlp_stemmer_stem_UTF_8_turkish
-    ___packages_nlp_stemmer_stem_UTF_8_romanian --> default_term
-    ___packages_nlp_stemmer_stem_UTF_8_romanian --> os_dtoa
-    ___packages_nlp_stemmer_stem_UTF_8_romanian --> ___packages_nlp_snowball_runtime
-    ___packages_nlp_stemmer_stem_UTF_8_romanian --> ___packages_nlp_stemmer_stem_UTF_8_danish
-    ___packages_nlp_stemmer_stem_UTF_8_romanian --> ___packages_nlp_stemmer_stem_UTF_8_dutch
-    ___packages_nlp_stemmer_stem_UTF_8_romanian --> ___packages_nlp_stemmer_stem_UTF_8_english
-    ___packages_nlp_stemmer_stem_UTF_8_romanian --> ___packages_nlp_stemmer_stem_UTF_8_finnish
-    ___packages_nlp_stemmer_stem_UTF_8_romanian --> ___packages_nlp_stemmer_stem_UTF_8_french
-    ___packages_nlp_stemmer_stem_UTF_8_romanian --> ___packages_nlp_stemmer_stem_UTF_8_german
-    ___packages_nlp_stemmer_stem_UTF_8_romanian --> ___packages_nlp_stemmer_stem_UTF_8_hungarian
-    ___packages_nlp_stemmer_stem_UTF_8_romanian --> ___packages_nlp_stemmer_stem_UTF_8_italian
-    ___packages_nlp_stemmer_stem_UTF_8_romanian --> ___packages_nlp_stemmer_stem_UTF_8_norwegian
-    ___packages_nlp_stemmer_stem_UTF_8_romanian --> ___packages_nlp_stemmer_stem_UTF_8_porter
-    ___packages_nlp_stemmer_stem_UTF_8_romanian --> ___packages_nlp_stemmer_stem_UTF_8_portuguese
-    ___packages_nlp_stemmer_stem_UTF_8_romanian --> ___packages_nlp_stemmer_stem_UTF_8_russian
-    ___packages_nlp_stemmer_stem_UTF_8_romanian --> ___packages_nlp_stemmer_stem_UTF_8_spanish
-    ___packages_nlp_stemmer_stem_UTF_8_romanian --> ___packages_nlp_stemmer_stem_UTF_8_swedish
-    ___packages_nlp_stemmer_stem_UTF_8_romanian --> ___packages_nlp_stemmer_stem_UTF_8_turkish
-    ___packages_nlp_stemmer_stem_UTF_8_russian --> default_term
-    ___packages_nlp_stemmer_stem_UTF_8_russian --> os_dtoa
-    ___packages_nlp_stemmer_stem_UTF_8_russian --> ___packages_nlp_snowball_runtime
-    ___packages_nlp_stemmer_stem_UTF_8_russian --> ___packages_nlp_stemmer_stem_UTF_8_danish
-    ___packages_nlp_stemmer_stem_UTF_8_russian --> ___packages_nlp_stemmer_stem_UTF_8_dutch
-    ___packages_nlp_stemmer_stem_UTF_8_russian --> ___packages_nlp_stemmer_stem_UTF_8_english
-    ___packages_nlp_stemmer_stem_UTF_8_russian --> ___packages_nlp_stemmer_stem_UTF_8_finnish
-    ___packages_nlp_stemmer_stem_UTF_8_russian --> ___packages_nlp_stemmer_stem_UTF_8_french
-    ___packages_nlp_stemmer_stem_UTF_8_russian --> ___packages_nlp_stemmer_stem_UTF_8_german
-    ___packages_nlp_stemmer_stem_UTF_8_russian --> ___packages_nlp_stemmer_stem_UTF_8_hungarian
-    ___packages_nlp_stemmer_stem_UTF_8_russian --> ___packages_nlp_stemmer_stem_UTF_8_italian
-    ___packages_nlp_stemmer_stem_UTF_8_russian --> ___packages_nlp_stemmer_stem_UTF_8_norwegian
-    ___packages_nlp_stemmer_stem_UTF_8_russian --> ___packages_nlp_stemmer_stem_UTF_8_porter
-    ___packages_nlp_stemmer_stem_UTF_8_russian --> ___packages_nlp_stemmer_stem_UTF_8_portuguese
-    ___packages_nlp_stemmer_stem_UTF_8_russian --> ___packages_nlp_stemmer_stem_UTF_8_romanian
-    ___packages_nlp_stemmer_stem_UTF_8_russian --> ___packages_nlp_stemmer_stem_UTF_8_spanish
-    ___packages_nlp_stemmer_stem_UTF_8_russian --> ___packages_nlp_stemmer_stem_UTF_8_swedish
-    ___packages_nlp_stemmer_stem_UTF_8_russian --> ___packages_nlp_stemmer_stem_UTF_8_turkish
-    ___packages_nlp_stemmer_stem_UTF_8_spanish --> default_term
-    ___packages_nlp_stemmer_stem_UTF_8_spanish --> os_dtoa
-    ___packages_nlp_stemmer_stem_UTF_8_spanish --> ___packages_nlp_snowball_runtime
-    ___packages_nlp_stemmer_stem_UTF_8_spanish --> ___packages_nlp_stemmer_stem_UTF_8_danish
-    ___packages_nlp_stemmer_stem_UTF_8_spanish --> ___packages_nlp_stemmer_stem_UTF_8_dutch
-    ___packages_nlp_stemmer_stem_UTF_8_spanish --> ___packages_nlp_stemmer_stem_UTF_8_english
-    ___packages_nlp_stemmer_stem_UTF_8_spanish --> ___packages_nlp_stemmer_stem_UTF_8_finnish
-    ___packages_nlp_stemmer_stem_UTF_8_spanish --> ___packages_nlp_stemmer_stem_UTF_8_french
-    ___packages_nlp_stemmer_stem_UTF_8_spanish --> ___packages_nlp_stemmer_stem_UTF_8_german
-    ___packages_nlp_stemmer_stem_UTF_8_spanish --> ___packages_nlp_stemmer_stem_UTF_8_hungarian
-    ___packages_nlp_stemmer_stem_UTF_8_spanish --> ___packages_nlp_stemmer_stem_UTF_8_italian
-    ___packages_nlp_stemmer_stem_UTF_8_spanish --> ___packages_nlp_stemmer_stem_UTF_8_norwegian
-    ___packages_nlp_stemmer_stem_UTF_8_spanish --> ___packages_nlp_stemmer_stem_UTF_8_porter
-    ___packages_nlp_stemmer_stem_UTF_8_spanish --> ___packages_nlp_stemmer_stem_UTF_8_portuguese
-    ___packages_nlp_stemmer_stem_UTF_8_spanish --> ___packages_nlp_stemmer_stem_UTF_8_romanian
-    ___packages_nlp_stemmer_stem_UTF_8_spanish --> ___packages_nlp_stemmer_stem_UTF_8_russian
-    ___packages_nlp_stemmer_stem_UTF_8_spanish --> ___packages_nlp_stemmer_stem_UTF_8_swedish
-    ___packages_nlp_stemmer_stem_UTF_8_spanish --> ___packages_nlp_stemmer_stem_UTF_8_turkish
-    ___packages_nlp_stemmer_stem_UTF_8_swedish --> default_term
-    ___packages_nlp_stemmer_stem_UTF_8_swedish --> os_dtoa
-    ___packages_nlp_stemmer_stem_UTF_8_swedish --> ___packages_nlp_snowball_runtime
-    ___packages_nlp_stemmer_stem_UTF_8_swedish --> ___packages_nlp_stemmer_stem_UTF_8_danish
-    ___packages_nlp_stemmer_stem_UTF_8_swedish --> ___packages_nlp_stemmer_stem_UTF_8_dutch
-    ___packages_nlp_stemmer_stem_UTF_8_swedish --> ___packages_nlp_stemmer_stem_UTF_8_english
-    ___packages_nlp_stemmer_stem_UTF_8_swedish --> ___packages_nlp_stemmer_stem_UTF_8_finnish
-    ___packages_nlp_stemmer_stem_UTF_8_swedish --> ___packages_nlp_stemmer_stem_UTF_8_french
-    ___packages_nlp_stemmer_stem_UTF_8_swedish --> ___packages_nlp_stemmer_stem_UTF_8_german
-    ___packages_nlp_stemmer_stem_UTF_8_swedish --> ___packages_nlp_stemmer_stem_UTF_8_hungarian
-    ___packages_nlp_stemmer_stem_UTF_8_swedish --> ___packages_nlp_stemmer_stem_UTF_8_italian
-    ___packages_nlp_stemmer_stem_UTF_8_swedish --> ___packages_nlp_stemmer_stem_UTF_8_norwegian
-    ___packages_nlp_stemmer_stem_UTF_8_swedish --> ___packages_nlp_stemmer_stem_UTF_8_porter
-    ___packages_nlp_stemmer_stem_UTF_8_swedish --> ___packages_nlp_stemmer_stem_UTF_8_portuguese
-    ___packages_nlp_stemmer_stem_UTF_8_swedish --> ___packages_nlp_stemmer_stem_UTF_8_romanian
-    ___packages_nlp_stemmer_stem_UTF_8_swedish --> ___packages_nlp_stemmer_stem_UTF_8_russian
-    ___packages_nlp_stemmer_stem_UTF_8_swedish --> ___packages_nlp_stemmer_stem_UTF_8_spanish
-    ___packages_nlp_stemmer_stem_UTF_8_swedish --> ___packages_nlp_stemmer_stem_UTF_8_turkish
-    ___packages_nlp_stemmer_stem_UTF_8_turkish --> default_term
-    ___packages_nlp_stemmer_stem_UTF_8_turkish --> os_dtoa
-    ___packages_nlp_stemmer_stem_UTF_8_turkish --> ___packages_nlp_snowball_runtime
-    ___packages_nlp_stemmer_stem_UTF_8_turkish --> ___packages_nlp_stemmer_stem_UTF_8_danish
-    ___packages_nlp_stemmer_stem_UTF_8_turkish --> ___packages_nlp_stemmer_stem_UTF_8_dutch
-    ___packages_nlp_stemmer_stem_UTF_8_turkish --> ___packages_nlp_stemmer_stem_UTF_8_english
-    ___packages_nlp_stemmer_stem_UTF_8_turkish --> ___packages_nlp_stemmer_stem_UTF_8_finnish
-    ___packages_nlp_stemmer_stem_UTF_8_turkish --> ___packages_nlp_stemmer_stem_UTF_8_french
-    ___packages_nlp_stemmer_stem_UTF_8_turkish --> ___packages_nlp_stemmer_stem_UTF_8_german
-    ___packages_nlp_stemmer_stem_UTF_8_turkish --> ___packages_nlp_stemmer_stem_UTF_8_hungarian
-    ___packages_nlp_stemmer_stem_UTF_8_turkish --> ___packages_nlp_stemmer_stem_UTF_8_italian
-    ___packages_nlp_stemmer_stem_UTF_8_turkish --> ___packages_nlp_stemmer_stem_UTF_8_norwegian
-    ___packages_nlp_stemmer_stem_UTF_8_turkish --> ___packages_nlp_stemmer_stem_UTF_8_porter
-    ___packages_nlp_stemmer_stem_UTF_8_turkish --> ___packages_nlp_stemmer_stem_UTF_8_portuguese
-    ___packages_nlp_stemmer_stem_UTF_8_turkish --> ___packages_nlp_stemmer_stem_UTF_8_romanian
-    ___packages_nlp_stemmer_stem_UTF_8_turkish --> ___packages_nlp_stemmer_stem_UTF_8_russian
-    ___packages_nlp_stemmer_stem_UTF_8_turkish --> ___packages_nlp_stemmer_stem_UTF_8_spanish
-    ___packages_nlp_stemmer_stem_UTF_8_turkish --> ___packages_nlp_stemmer_stem_UTF_8_swedish
-    ___packages_nlp_stemmer_modules_utf8 --> default_term
-    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_snowball_runtime
-    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_stemmer_stem_UTF_8_danish
-    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_stemmer_stem_UTF_8_dutch
-    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_stemmer_stem_UTF_8_english
-    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_stemmer_stem_UTF_8_finnish
-    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_stemmer_stem_UTF_8_french
-    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_stemmer_stem_UTF_8_german
-    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_stemmer_stem_UTF_8_hungarian
-    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_stemmer_stem_UTF_8_italian
-    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_stemmer_stem_UTF_8_norwegian
-    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_stemmer_stem_UTF_8_porter
-    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_stemmer_stem_UTF_8_portuguese
-    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_stemmer_stem_UTF_8_romanian
-    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_stemmer_stem_UTF_8_russian
-    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_stemmer_stem_UTF_8_spanish
-    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_stemmer_stem_UTF_8_swedish
-    ___packages_nlp_stemmer_modules_utf8 --> ___packages_nlp_stemmer_stem_UTF_8_turkish
-    ___packages_nlp_libstemmer --> default_term
-    ___packages_nlp_libstemmer --> pl_incl
-    ___packages_nlp_libstemmer --> os_dtoa
-    ___packages_nlp_libstemmer --> ___packages_nlp_snowball_runtime
-    ___packages_nlp_libstemmer --> ___packages_nlp_stemmer_modules_utf8
-    ___packages_nlp_isub --> default_term
-    ___packages_nlp_isub --> minizip_unzip
-    ___packages_sgml_utf8 --> default_term
-    ___packages_sgml_utf8 --> pl_tabling
-    ___packages_sgml_utf8 --> pl_trie
-    ___packages_sgml_utf8 --> pl_dde
-    ___packages_sgml_utf8 --> pl_read
-    ___packages_sgml_util --> default_term
-    ___packages_sgml_util --> pl_incl
-    ___packages_sgml_util --> pl_cont
-    ___packages_sgml_util --> pl_tabling
-    ___packages_sgml_util --> pl_trie
-    ___packages_sgml_util --> pl_dde
-    ___packages_sgml_util --> pl_read
-    ___packages_sgml_util --> ___packages_sgml_sgmldefs
-    ___packages_sgml_util --> ___packages_sgml_utf8
-    ___packages_sgml_model_h --> pl_tabling
-    ___packages_sgml_model_h --> ___packages_sgml_dtd
-    ___packages_sgml_dtd --> default_term
-    ___packages_sgml_dtd --> pl_incl
-    ___packages_sgml_dtd --> pl_tabling
-    ___packages_sgml_dtd --> ___packages_sgml_sgmldefs
-    ___packages_sgml_dtd --> ___packages_sgml_model_h
-    ___packages_sgml_charmap --> ___packages_sgml_sgmldefs
-    ___packages_sgml_charmap --> ___packages_sgml_dtd
-    ___packages_sgml_model --> default_term
-    ___packages_sgml_model --> pl_tabling
-    ___packages_sgml_model --> ___packages_sgml_model_h
-    ___packages_sgml_model --> ___packages_sgml_dtd
-    ___packages_sgml_xmlns_h --> pl_tabling
-    ___packages_sgml_xmlns_h --> ___packages_sgml_dtd
-    ___packages_sgml_parser_h --> pl_incl
-    ___packages_sgml_parser_h --> pl_global
-    ___packages_sgml_parser_h --> ___packages_sgml_sgmldefs
-    ___packages_sgml_parser_h --> ___packages_sgml_util
-    ___packages_sgml_parser_h --> ___packages_sgml_dtd
-    ___packages_sgml_parser_h --> ___packages_sgml_xmlns_h
-    ___packages_ssl_crypt_blowfish --> default_term
-    ___packages_ssl_crypt_blowfish --> pl_incl
-    ___packages_ssl_crypt_blowfish --> ___packages_ltx2htm_tex_types
-    ___packages_ssl_crypt_blowfish --> pl_arith
-    ___packages_semweb_murmur --> pl_hash
-    ___packages_semweb_murmur --> pl_incl
-    ___packages_semweb_hash --> default_term
-    ___packages_semweb_hash --> pl_hash
-    ___packages_semweb_hash --> pl_incl
-    ___packages_semweb_hash --> pl_tabling
-    ___packages_semweb_hash --> ___packages_semweb_murmur
-    ___packages_semweb_turtle_chars --> default_term
-    ___packages_semweb_unicode_map --> pl_incl
-    ___packages_semweb_unicode_map --> pl_cont
-    pl_main --> pl_global
-    pl_main --> pl_fli
-    pl_main --> os_pl_prologflag
-    pl_main --> pl_pro
-    pl_main --> pl_init
-    pl_main_win --> default_term
-    pl_main_win --> pl_global
-    pl_main_win --> pl_fli
-    pl_main_win --> os_pl_prologflag
-    pl_main_win --> pl_pro
-    pl_main_win --> pl_init
-    pl_main_win --> pl_main
-    ___packages_utf8proc_uniname --> term_interface
-    ___packages_utf8proc_uniname --> default_term
-    ___packages_utf8proc_uniname --> pl_cont
-    ___packages_utf8proc_uniname --> pl_arith
-    ___packages_utf8proc_uniname --> os_pl_text
-    ___packages_utf8proc_uniname --> pl_tabling
-    ___packages_utf8proc_uniname --> pl_trie
-    ___packages_utf8proc_uniname --> ___packages_utf8proc_uniname_types
-    ___packages_table_table_types --> pl_incl
-    ___packages_pcre_pcre4pl_types --> pl_incl
-    ___packages_bdb_bdb4pl_types --> pl_incl
-    ___packages_jpl_jpl_types --> default_term
-    ___packages_jpl_jpl_types --> pl_incl
-    ___packages_jpl_jpl_types --> pl_tabling
+    pl_zip --> term_interface
+    pl_zip --> default_term
+    pl_zip --> os_pl_stream
+    pl_zip --> pl_incl
+    pl_zip --> SWI_Prolog
+    pl_zip --> pl_atom
+    pl_zip --> pl_global
+    pl_zip --> pl_inline
+    pl_zip --> pl_comp
+    pl_zip --> pl_thread
+    pl_zip --> pl_fli
+    pl_zip --> pl_error
+    pl_zip --> pl_arith
+    pl_zip --> os_pl_option
+    pl_zip --> os_pl_text
+    pl_zip --> os_pl_os
+    pl_zip --> os_pl_files
+    pl_zip --> os_pl_file
+    pl_zip --> pl_tabling
+    pl_zip --> pl_trie
+    pl_zip --> pl_read
+    pl_zip --> pl_string
+    pl_zip --> os_pl_tai
+    pl_zip --> ___packages_clib_unix
+    pl_zip --> ___packages_clib_hash_stream
+    pl_zip --> ___packages_clib_process
+    pl_zip --> ___packages_clib_memfile
+    pl_zip --> ___packages_clib_prolog_stream
+    pl_zip --> ___packages_clib_socket
+    pl_zip --> zlib4pl
+    pl_zip --> minizip_ioapi
+    pl_zip --> minizip_unzip
+    pl_zip --> minizip_zip
+    swipl_ld --> default_term
+    swipl_ld --> pl_incl
+    swipl_ld --> os_pl_os
+    swipl_ld --> os_pl_files
+    swipl_ld --> pl_tabling
+    swipl_ld --> pl_trie
+    swipl_ld --> pl_dde
+    swipl_ld --> pl_read
+    swipl_ld --> minizip_unzip
+    wrap_gcc --> default_term
+    wrap_gcc --> pl_incl
+    wrap_gcc --> os_pl_file
+    mkvmi --> default_term
+    mkvmi --> pl_hash
+    mkvmi --> os_pl_string
+    mkvmi --> pl_incl
+    mkvmi --> pl_comp
+    mkvmi --> os_pl_files
+    mkvmi --> pl_tabling
+    mkvmi --> pl_trie
+    mkvmi --> pl_dde
+    mkvmi --> pl_read
+    defatom_main --> default_term
+    defatom_main --> defatom
+    defatom_main --> pl_incl
+    defatom_main --> pl_atom
+    defatom_main --> os_pl_files
+    defatom_main --> pl_read
+    defatom_main --> minizip_unzip
+    defatom_main --> mkvmi
     pl_ext --> term_interface
     pl_ext --> default_term
+    pl_ext --> pl_hash
     pl_ext --> pl_incl
     pl_ext --> SWI_Prolog
     pl_ext --> pl_global
@@ -3318,13 +3613,13 @@ graph LR
     pl_ext --> os_pl_files
     pl_ext --> os_pl_glob
     pl_ext --> os_pl_file
-    pl_ext --> pl_zip
     pl_ext --> pl_setup
     pl_ext --> pl_proc
     pl_ext --> pl_srcfile
     pl_ext --> pl_supervisor
     pl_ext --> pl_trace
     pl_ext --> pl_pro
+    pl_ext --> pl_debug
     pl_ext --> pl_init
     pl_ext --> pl_event
     pl_ext --> pl_transaction
@@ -3334,6 +3629,7 @@ graph LR
     pl_ext --> pl_gvar
     pl_ext --> pl_list
     pl_ext --> pl_dict
+    pl_ext --> pl_btree
     pl_ext --> pl_tabling
     pl_ext --> pl_wrap
     pl_ext --> pl_trie
@@ -3348,8 +3644,30 @@ graph LR
     pl_ext --> os_pl_ctype_pred
     pl_ext --> os_pl_tai
     pl_ext --> os_pl_locale
+    pl_ext --> pl_term
     pl_ext --> ___packages_clib_files
+    pl_ext --> ___packages_clib_cgi
+    pl_ext --> ___packages_clib_unix
+    pl_ext --> ___packages_clib_time
+    pl_ext --> ___packages_clib_uri
+    pl_ext --> ___packages_clib_md5
+    pl_ext --> ___packages_clib_sha
+    pl_ext --> ___packages_clib_crypt
+    pl_ext --> ___packages_clib_hash_stream
+    pl_ext --> ___packages_clib_process
+    pl_ext --> ___packages_clib_uid
+    pl_ext --> ___packages_clib_readutil
+    pl_ext --> ___packages_clib_memfile
+    pl_ext --> ___packages_clib_prolog_stream
+    pl_ext --> ___packages_clib_rlimit
+    pl_ext --> ___packages_clib_syslog
+    pl_ext --> ___packages_clib_mallocinfo
+    pl_ext --> ___packages_clib_streaminfo
+    pl_ext --> ___packages_clib_uuid
+    pl_ext --> ___packages_clib_sched
+    pl_ext --> ___packages_clib_socket
     pl_ext --> pl_load
+    pl_ext --> pl_zip
     gd_template --> default_term
     gd_template --> pl_incl
     gd_template --> ___packages_clib_time_types
@@ -3359,7 +3677,6 @@ graph LR
     gd_template --> pl_proc
     gd_template --> pl_qlf
     gd_template --> minizip_unzip
-    gd_template --> ___packages_nlp_stemmer_modules_utf8
     boot_image --> term_interface
     boot_image --> default_term
     boot_image --> pl_incl
@@ -3367,7 +3684,6 @@ graph LR
     boot_image --> pl_global
     boot_image --> pl_proc
     boot_image --> pl_srcfile
-    boot_image --> ___packages_nlp_stemmer_modules_utf8
     precompile_workload --> term_interface
     precompile_workload --> default_term
     precompile_workload --> pl_incl
@@ -3401,11 +3717,11 @@ or **platform** (a Windows or macOS definition, or one its owner line refuses as
 
 | category | done | refused | missing | platform | NO OWNER |
 |---|---:|---:|---:|---:|---:|
-| predicates (C-defined, reached by the boot) | 404 | 0 | 18 | 3 | 1 |
-| refusal sites | 0 | 89 | 0 | 0 | 20 |
-| Prolog flags | 66 | 10 | 20 | 0 | 30 |
-| VM instructions | 224 | 0 | 9 | 0 | 0 |
-| **total** | 694 | 99 | 47 | 3 | 51 |
+| predicates (C-defined, reached by the boot) | 421 | 0 | 1 | 3 | 1 |
+| refusal sites | 0 | 25 | 0 | 0 | 15 |
+| Prolog flags | 71 | 0 | 18 | 0 | 18 |
+| VM instructions | 233 | 0 | 0 | 0 | 0 |
+| **total** | 725 | 25 | 19 | 3 | 34 |
 
 #### The boot and library files
 
@@ -3415,13 +3731,13 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 |---|---|---:|---:|---:|
 | `boot/init.pl` | loaded | 161 | 0 | 1 |
 | `boot/load.pl` | loaded | 5 | 0 | 0 |
-| `boot/gc.pl` | loaded | 7 | 2 | 0 |
+| `boot/gc.pl` | loaded | 9 | 0 | 0 |
 | `boot/expand.pl` | loaded | 55 | 0 | 0 |
 | `boot/dcg.pl` | loaded | 20 | 0 | 0 |
 | `boot/license.pl` | loaded | 5 | 0 | 0 |
-| `boot/syspred.pl` | loaded | 108 | 5 | 0 |
-| `boot/messages.pl` | loaded | 83 | 2 | 1 |
-| `boot/toplevel.pl` | loaded | 92 | 7 | 2 |
+| `boot/syspred.pl` | loaded | 113 | 0 | 0 |
+| `boot/messages.pl` | loaded | 85 | 0 | 1 |
+| `boot/toplevel.pl` | loaded | 98 | 1 | 2 |
 | `boot/attvar.pl` | loaded | 29 | 0 | 0 |
 | `boot/bags.pl` | loaded | 22 | 0 | 0 |
 | `boot/apply.pl` | loaded | 4 | 0 | 0 |
@@ -3433,14 +3749,14 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | `boot/rc.pl` | loaded | 22 | 0 | 0 |
 | `boot/predopts.pl` | loaded | 11 | 0 | 0 |
 | `boot/packs.pl` | loaded | 23 | 0 | 0 |
-| `boot/dicts.pl` | loaded | 20 | 2 | 0 |
-| `boot/engines.pl` | loaded | 9 | 1 | 0 |
+| `boot/dicts.pl` | loaded | 22 | 0 | 0 |
+| `boot/engines.pl` | loaded | 10 | 0 | 0 |
 | `boot/tabling.pl` | loaded | 139 | 0 | 0 |
 | `boot/topvars.pl` | loaded | 37 | 0 | 0 |
-| `boot/threads.pl` | skipped (conditional) | 0 | 0 | 0 |
-| `library/debug.pl` | loaded | 24 | 1 | 0 |
+| `boot/threads.pl` | loaded | 0 | 0 | 0 |
+| `library/debug.pl` | loaded | 25 | 0 | 0 |
 | `library/lists.pl` | loaded | 18 | 0 | 0 |
-| `library/prolog_stack.pl` | loaded | 37 | 2 | 0 |
+| `library/prolog_stack.pl` | loaded | 39 | 0 | 0 |
 | `library/option.pl` | loaded | 20 | 0 | 0 |
 | `library/dcg/high_order.pl` | loaded | 8 | 0 | 0 |
 
@@ -3448,31 +3764,14 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 
 | owner | rows | missing | refused | which (first 8) |
 |---|---:|---:|---:|---|
-| ENC1 | 15 | 0 | 15 | `refusal set_stream/2's unicode_atoms(nfc)`, `refusal open/4's unicode_atoms(Mode) option`, `refusal string("open/4 with the stream encoding …`, `refusal the unicode normalisation hook (unicode_…`, `refusal Scanrepresent: encoding $enc`, `refusal Sgetcode: encoding $enc`, `refusal put_code: encoding $enc`, `refusal PL_canonicalise_text of $enc`, … +7 |
-| REFUSED | 15 | 7 | 8 | `A_INTEGERW`, `B_SMALLINTW`, `B_THROW`, `H_SMALLINTW`, `L_SMALLINTW`, `T_SMALLINTW`, `T_TRY_SMALLINTW`, `refusal the size and base of the C stack ('getrl…`, … +7 |
-| ZIP1 | 13 | 0 | 13 | `refusal SopenZIP: a stream on a zip entry (pl-zi…`, `refusal unzClone of a zipper's reader (pl-zip.c:…`, `refusal zipClose and unzClose of a zipper (pl-zi…`, `refusal unzGetCurrentFileInfo64 of a zipper (pl-…`, `refusal zlock: the lock of a zipper (pl-zip.c:12…`, `refusal unzOpen2_64: a zip reader needs minizip …`, `refusal zipOpen2_64: a zip writer needs minizip …`, `refusal zunlock: the lock of a zipper (pl-zip.c:…`, … +5 |
-| DBG1 | 10 | 9 | 1 | `$call_no_catch/1`, `$can_yield/0`, `$leash/2`, `$visible/2`, `notrace/0`, `prolog_choice_attribute/3`, `trace/0`, `tracing/0`, … +2 |
-| TH1 | 8 | 5 | 3 | `$gc_clear/1`, `$gc_stop/0`, `$gc_wait/1`, `thread_property/2`, `S_THREAD_LOCAL`, `refusal assert_term: PL_CREATE_THREAD_LOCAL`, `refusal a foreign handler function of the signal`, `refusal the VM instruction I_YIELD in an engine …` |
-| LB3 | 6 | 0 | 6 | `refusal loading the VM instruction $name of a st…`, `refusal a clause with a dict functor (resortDict…`, `refusal an L_SMALLINT of an integer outside the …`, `refusal QLF predicate $open_wic/2`, `refusal QLF predicate $qlf_open/1`, `refusal saving the VM instruction $name to a sta…` |
-| S2b | 4 | 0 | 4 | `refusal a stream pair`, `refusal open(pipe(Command), …)`, `refusal open/4's lock(Lock) option (advisory fil…`, `refusal closing a stream pair` |
-| CT1 | 3 | 0 | 3 | `refusal open/4's locale(Locale) option`, `refusal set_stream/2's locale(Locale)`, `refusal collation_key/2 with a key that is no co…` |
-| RD2 | 3 | 0 | 3 | `refusal read_term's quasi_quotations option`, `refusal read: a blob <type>(…)`, `refusal read: a quasi-quotation {\|Syntax\|\|Quotat…` |
-| AR1 | 2 | 0 | 2 | `refusal LD->arith.rat / LD->gmp.max_integer_size…`, `refusal LD->arith.rat.max_rational_size_action: …` |
-| LB5-LB7 | 2 | 1 | 1 | `$clause_term_position/3`, `refusal iri_hook $what ('\$iri':iri_hook/4 of in…` |
-| S2a | 2 | 2 | 0 | `get/1`, `get/2` |
-| ATOM1 | 1 | 0 | 1 | `refusal an atom containing the character 0 (a Sy…` |
+| REFUSED | 4 | 0 | 4 | `refusal PL_register_atom (pl-atom.c:1591)`, `refusal PL_unregister_atom (pl-atom.c:1751)`, `refusal _PL_debug_register_atom (pl-atom.c:1071)`, `refusal _PL_debug_unregister_atom (pl-atom.c:109…` |
 | CONT1 | 1 | 0 | 1 | `refusal backtracking into a $(db_c.type) choice …` |
-| COV1 | 1 | 0 | 1 | `refusal coverage collection ('record_coverage': …` |
-| LB4 | 1 | 0 | 1 | `refusal PL_get_file_name flag PL_FILE_SEARCH (sy…` |
-| PR1 | 1 | 1 | 0 | `$foreign_predicate_source/2` |
-| PR1b | 1 | 0 | 1 | `refusal indexed(L): the Prolog dict of an index …` |
-| PROF1 | 1 | 0 | 1 | `refusal what` |
-| SRC2 | 1 | 1 | 0 | `$unload_file/1` |
+| LB3 | 1 | 0 | 1 | `refusal an L_SMALLINT of an integer outside the …` |
 | TAB1 | 1 | 0 | 1 | `refusal the VM instruction $(codeTable(thiscode)…` |
 | TB5-TB9 | 1 | 0 | 1 | `refusal what` |
 | WR2 | 1 | 0 | 1 | `refusal writing a grounded value SWI has no type…` |
 | WRAP1 | 1 | 0 | 1 | `refusal freeCodesDefinition! of a wrapped predic…` |
-| NO OWNER | 51 | 21 | 30 | `apple_current_locale_identifier/1`, `flag ci_set_flag (pl-index.c)`, `flag agc_margin`, `flag app_name`, `flag apple`, `flag apple_universal_binary`, `flag argv`, `flag associated_file`, … +43 |
+| NO OWNER | 34 | 19 | 15 | `apple_current_locale_identifier/1`, `flag app_name`, `flag apple`, `flag apple_universal_binary`, `flag associated_file`, `flag bundle`, `flag color_term`, `flag emscripten`, … +26 |
 
 #### Missing and refused per category
 
@@ -3480,9 +3779,9 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 xychart-beta
     title "R2: missing (bars) and refused (line) rows"
     x-axis ["predicates", "refusal sites", "flags", "VM instructions"]
-    y-axis "rows" 0 --> 100
-    bar [18, 0, 20, 9]
-    line [0, 89, 10, 0]
+    y-axis "rows" 0 --> 50
+    bar [1, 0, 18, 0]
+    line [0, 25, 0, 0]
 ```
 
 <!-- END GENERATED R2 status -->
@@ -3719,18 +4018,26 @@ Writing a slot is not a binding, and upstream does not trail it either (vmi:741-
 
 | instruction family | upstream (cells) | kernel |
 |---|---|---|
-| frame slots (arguments = slots `0..arity-1`, then clause variables) | words after the frame header, `argFrameP`/`varFrameP` (incl:1237-1247) | positions on the local stack: `slots::Vector{T}`, each a term (an unbound variable is a `VAR` term) |
+| frame slots (arguments = slots `0..arity-1`, then clause variables) | words after the frame header, `argFrameP`/`varFrameP` (incl:1237-1247) | positions on the local stack, `ld.slots`, each a word; word 0 is an unbound variable, as upstream (S13LV1 to S13LV6) |
 | head, READ mode (`H_ATOM`, `H_SMALLINT`, `H_NIL`, `H_FUNCTOR`, `H_LIST`, …) | `deRef(ARGP)`, compare the cell; descend with `ARGP = argTermP` | `deRef` through the store; compare by IDENTITY (`sym_key`, `gnd_equal`, head + arity); descend with a cursor `(term, child index)` |
 | head, WRITE mode (the caller's argument is unbound) | allocate `f(_,…,_)` on the global stack, bind the argument to it (trailed), then later `H_*` fill the cells in place, untrailed (vmi:782-812). `H_VAR` in write mode COPIES only under `occurs_check=false`; otherwise it unifies the slot with the cell, against the argument ALREADY bound to the partial term (vmi:680-736) | **under `occurs_check=false`, a builder:** later `H_*`/`B_*` write children into a scratch frame, and the closing `H_POP` (or the end of an `R`-chain) builds `mk_expr` and binds the argument (trailed). That is observably the same as binding first: `p(X, f(X))` called as `p(A, A)` gives `A = f(A)` both ways. **Under `true`/`error` it is NOT** — swipl fails `p(A,A)` (`true`), and for `p3(X,Y,f(Y,X))` called as `p3(A,A,A)` raises `occurs_check(_A,f(_A,_B))` (`error`), which a late bind would report as `occurs_check(A,f(A,A))`. So at write-mode entry the builder reads `LD.prolog_flag_occurs_check` as vmi:680 does: under `true`/`error` it takes upstream's order for that compound — `mk_expr` with fresh-variable children, bind the argument (trailed), then `pl_unify!` each `H_VAR` child. The builder state is reset on `CLAUSE_FAILED`, as `unify_backtrack` resets `aTop` (vmi:6639-6641); trailing voids the compiler omits (`f(a,g(_))` ends in `h_rfunctor(g/1) h_pop`) become fresh variables. **For your audit.** |
 | body arguments (`B_ATOM`, `B_SMALLINT`, `B_NIL`, `B_VAR*`, `B_ARGVAR`, `B_FUNCTOR`, `B_LIST`, `B_POP`, …) | `*ARGP++ = cell`, straight into the next frame's argument cells above `lTop` (vmi:1796), or into a compound being built | slot writes above `lTop`; compounds through the same builder |
-| first occurrences (`H_FIRSTVAR`, `B_FIRSTVAR`, `B_ARGFIRSTVAR`, `B_VOID`) | `H_FIRSTVAR` in READ mode stores the caller's child in the slot (vmi:755); otherwise a fresh global cell, or `setVar` of a cell, with the slot pointing at it | read mode: the caller's child, stored in the slot; otherwise a fresh variable key (`fresh_var_keys!`) stored in the slot (and in the child being built) |
+| first occurrences (`H_FIRSTVAR`, `B_FIRSTVAR`, `B_ARGFIRSTVAR`, `B_VOID`) | `H_FIRSTVAR` in READ mode stores the caller's child in the slot (vmi:755), in WRITE mode `setVar(*ARGP)` with the slot referring to that cell, as `B_ARGFIRSTVAR`; `B_FIRSTVAR` a fresh global cell that the slot and the argument refer to; `B_VOID` `setVar(*ARGP++)` | the same, as words: `_slot_link!`/`_slot_from_cell!` in read mode, `_argp_fresh_var!`, `_slot_new_var!`; `B_VOID` (`_argp_void!`) writes word 0 into the argument's cell or slot, no global cell (S13LV5) |
 | variable reads (`B_VAR`, `B_ARGVAR`, `H_VAR` in write mode) | `linkValI`, `globaliseVar`, and **binding direction chosen by address** (`k > ARGP`, `ARGP < k`; vmi:683, 1050) | `deRef(slot)` copied. **The address rule that keeps a variable's identity stays** (ARGVAR, audit D-0260): an unbound cell ABOVE the argument cell is bound to a reference to it (`_cell_link_lower!`, `ARGP < k` / `k > ARGP`), so the lower cell is the variable, as standard order sees it (pl-prims.c compareStandard); only the trail-space check goes |
 | `H_VAR` in read mode, `B_UNIFY_*` | `do_unify`/`unify_ptrs` (pl-prims.c) | `pl_unify!` — already ported |
 | constants (`H_ATOM`, `B_ATOM`, …) | the operand IS the atom or the small integer | the operand indexes a per-clause **literal table** (`Vector{T}`): `B_ATOM` PUTs the term and `H_ATOM` compares by identity. `argKey` derives the index key from the literal (`sym_hash`/`gnd_key`, as today), so the indexes do not change. This replaces today's hash operand, which cannot be decompiled and is not identity — for `H_FUNCTOR`/`B_FUNCTOR` too (`B_FUNCTOR` must construct the head symbol). Only symbols and small integers become `B_ATOM`/`B_SMALLINT` literals: floats, big integers and strings keep `B_FLOAT`/`B_MPZ`/`B_STRING`, which are not `VIF_LCO`, so `lco()` (c:3744) refuses them as upstream does (needs Q1) |
-| LCO (`L_VAR`, `L_*`, `copyFrameArguments`) | raw copies between a frame's own cells (vmi:2487; wam:2473) | slot copies — safe for the same reason as upstream: nothing refers INTO a slot |
+| LCO (`L_VAR`, `L_*`, `copyFrameArguments`) | raw copies between a frame's own cells (vmi:2487; wam:2473) | slot copies — safe for the same reason as upstream: nothing that outlives the frame refers INTO a slot; `L_VAR` gives an unbound slot a global cell first (`_slot_link!`) |
 | choice point `Mark` | `{trailtop, globaltop, saved_bar}`; `Undo` resets the trail and `gTop` (wam:1601-1641) | `{trailtop}`; `Undo!` deletes the trailed keys from the store. Julia's GC reclaims what `gTop` would |
 | trail elision (`LD->mark_bar`) | a GLOBAL cell newer than the newest choice point is not trailed; a local-stack cell always is (pl-inline.h:536-543) | **not ported — every binding is trailed** (the existing `Trail!` DIVERGES). A key has no age that `Undo` could truncate, so an untrailed binding would leave a stale store entry after backtracking: a leak, not a wrong answer |
-| `term_t` (decision 5) | a word offset into the local stack (incl:2311) | a slot position |
+| `term_t` (decision 5) | a word offset into the local stack (incl:2311) | a slot position; a new one is an unbound slot (`setVar`), no global cell (S13LVTR) |
+
+**An unbound variable in a slot (S13LV1 to S13LV6, S13LVTR).** `C_VAR`, `C_VAR_N`, `B_VOID`, `L_VOID`, `B_UNIFY_FIRSTVAR`,
+`T_TRIE_GEN*`, the break helpers, `PL_new_term_ref(s)` and `PL_put_variable` write word 0 and make no global cell. `_deref_loc`
+gives such a variable as `(DU_CELL, 0, -slot)`. Its binding is always trailed (`TRAIL_LOCAL`); it is bound to a global
+variable and never the other way, and two of them are bound to a fresh global cell. No global cell references a slot:
+whoever stores the variable in a compound globalises it first (`globaliseVar!`, `globalizeTermRef`). A term reference may
+(`makeRefLok`): `protect_var`'s, and the one `term_variables_to_termv_cells` or `free_variables_loop_cells` makes for an unbound root. The engine's
+permanent references (exception, wakeup list, `idg_current`, `tmp`) keep a global cell of their own (`emptyStacks!`).
 
 **Where a flat term store would change this:**
 * write mode would fill cells in place, so no builder;
@@ -3865,8 +4172,9 @@ unbound argument (vmi:3685-3688): `concatenate(A,B,[1])` is non-deterministic, a
     `chp_scratch`): it is copied into the pool only when a second answer is possible, as upstream copies
     it to the heap.
   * `FNDET_CONTEXT` is the query record's (one per query); a `FRG_CUTTED` call uses the current query's,
-    as it runs no Prolog. NOT PORTED: `YIELD_PTR` (decision 1), the signals of `I_FREDO`, the debugger's
-    `CHP_DEBUG`. The `a1, a2, …` convention's `I_FCALLNDET0..10` are declared and built into a supervisor
+    as it runs no Prolog. A `YIELD_PTR` answer (`PL_yield_address`) leaves `PL_next_solution` with `PL_S_YIELD` and
+    `foreign_resume` calls the predicate again with `FRG_RESUME` (S13DIVWAM). (The signals of `I_FREDO` since G1-C, the debugger's
+    `CHP_DEBUG` since S13TRC1.) The `a1, a2, …` convention's `I_FCALLNDET0..10` are declared and built into a supervisor
     but refused by name in the run loop until NF4.
   * First user: `between/3` (pl-arith.c). Since NF2 `retract/1` (pl-proc.c) and `clause/2` (pl-comp.c,
     `PRED_SHARE`): the search generation is the foreign frame's (`setGenerationFrameVal`), the predicate
@@ -3951,7 +4259,7 @@ compiler can emit.
   rational, float; "small vs big integer" is storage and instruction selection, decided by upstream's own
   `is_portable_smallint` (pl-comp.c), a separate helper. *(Corrected in V1's L1, 2026-10-04, by
   upstream's source and a probe: a HEAD integer is chosen by tagged STORAGE in `compileArgument` —
-  `H_SMALLINT` up to ±2^56, `H_MPZ` beyond, identically under `portable_vmi` true and false;
+  `H_SMALLINT` up to ±2^56 (±2^55 since TAG1's 8-bit cell mask), `H_MPZ` beyond, identically under `portable_vmi` true and false;
   `is_portable_smallint` serves body arithmetic, `A_ADD_FC`, alone. There is no `H_INTEGER` or
   `H_INT64` in 10.1.16.)* And the accessor is a kind query plus one
   TYPED getter per representation (`Int64`, `BigInt`, `Rational{BigInt}`, `Float64`), so a caller
@@ -4019,7 +4327,7 @@ L2 gives the operands decision 2's per-clause literal table.
   * the head-code differential compares instruction names EXACTLY (the `h_smallint`→`h_atom` mapping
     is gone) on a second random sample of literal and list heads, with `h_list_ff`'s slots;
   * the user's three list spellings `[a|T]`, `'[|]'(a,T)` and `[a,b]`, plus `H_LIST_FF`, `f(a,[b])`
-    and the ±2^56 edges, by value and live against swipl;
+    and the ±2^55 edges (±2^56 before TAG1), by value and live against swipl;
   * the index differential's `_xlit` keys a predicate by every new instruction, dynamic and static.
 * **Open, for the user:**
   * ~~`H_STRING` needs a string kind in the interface~~ — RESOLVED (user, 2026-10-04): the kind
@@ -4119,7 +4427,7 @@ approved by the user and marked `# DIVERGES` (src/pl-comp.jl § the literal tabl
     are never compared. The float sample gains `0.1` and `5.0e-324`;
   * test/compile/test_decompile.jl, on all three implementations:
     * the user's pairs come back exact, kind included, at the top, in a compound and in a list:
-      `1`/`1.0`, `[]`/`'[]'`, `"abc"`/`abc`, `-0.0`/`0.0`, `2^56-1`/`2^56`, `2^70`/`2.0^70`,
+      `1`/`1.0`, `[]`/`'[]'`, `"abc"`/`abc`, `-0.0`/`0.0`, `2^55-1`/`2^55` (`2^56-1`/`2^56` before TAG1), `2^70`/`2.0^70`,
       `1r3`/`1/3`, `true`/`1`, `[1.0]`/`1.0`, `""`/`''`;
     * 500 random heads come back as variants (`=@=`), with voids, shared variables, lists,
       `$expr/n` and every kind of literal;
@@ -4304,10 +4612,9 @@ src/pl-write.jl, src/pl-read.jl, src/os/pl-prologflag.jl, pl-ext.jl, pl-global.j
   A reported syntax error and a singleton warning are COLLECTED (`printMessage`), where swipl
   prints them (print_message/2: R2). write_canonical of a CYCLIC term was refused (4a; swipl
   factorises it, `@(_, [=(_, f(_))])`) until group F (D-0123), which writes it as swipl does.
-* **Named, counted exclusions (the gate):** a syntax error whose culprit holds a CUT UTF-8 byte
-  (`«x`: swipl names the quote's first byte, `string("Â", 0)`, and so does the kernel; its writer
-  cannot write that string); a STRING holding the character 0 (readable; no atom can be made of it:
-  R1f's gap).
+* **Named exclusions (the gate): none.** Both former ones are lifted: a syntax error whose culprit
+  holds a CUT UTF-8 byte (`«x`, since BP2) and a STRING holding the character 0 (atoms can hold it
+  since NUL-ATOM-1).
 * **Gates:** test/core_text/test_canonical_readatom_swipl.jl (new): write_canonical/1 and /2 on
   the reader's and writer's hand corpora (400 lines) and 1,000 random terms, compared LITERALLY
   with swipl (both sides number the variables: `A`, `B`, `_`), and read back; read_term_from_atom/3
@@ -4351,8 +4658,8 @@ with `numberVars`, read_term_from_atom/3) is the next commit.
   `Sjulia_io` holds four concrete IO types (no dynamic dispatch) and a throwing IO is a write error
   (`io_error(write, Alias)`, message "I/O error": a Julia IO has no `errno`); `PL_scan_options`
   returns the values (`nothing` where the list gives none); option dicts not ported (no dicts);
-  print/2 always reads the `print_write_options` flag's default, `[portray(true), quoted(true),
-  numbervars(true)]` (boot/toplevel.pl; no flag table to change it).
+  print/2 reads the `print_write_options` flag and takes its default, `[portray(true), quoted(true),
+  numbervars(true)]`, in a database that has not run `'$initialise'/0` (boot/toplevel.pl).
 * **A standard alias with no stream** (docs/upstream_reports.md #13): at `get_stream_handle` the
   kernel raised `existence_error(stream, Alias)` where swipl 10.1.16 failed an assertion; fixed
   upstream in `cd76c1a` and compared with swipl since the 2026-10-11 sync.
@@ -4469,7 +4776,7 @@ pl-incl.jl, pl-global.jl, pl-ext.jl; tools/bench.jl). Decided by the user, 2026-
   terms swipl's `message_hook/3` sees, contexts included.
 * **DIVERGES:** a directive goal's error context is the query's top frame,
   `system:'$c_call_prolog'/0`, where swipl's is `system:catch/3` (boot's wrapper) — normalised by
-  name in the test, counted; no reload context (a FIRST load: a reconsult refused); no stream table
+  name in the test, counted; no reload context (a FIRST load; since the S09 stack a second consult starts a reload); no stream table
   (the file name an open stream reads is the database's `stream_filenames`); the source-file table
   never makes a hole (no unload); a file's procedures a vector; `read_clause` closes its foreign
   frame.
@@ -4486,13 +4793,13 @@ pl-incl.jl, pl-global.jl, pl-ext.jl; tools/bench.jl). Decided by the user, 2026-
 * **The round trip's exclusions, each with its cause:** a float — the writer's floats were R1e's
   rest (LIFTED since R1e (floats)); #11, #12 — upstream defects, ported as is (LIFTED at the 2026-10-11 sync: fixed upstream in `765ef01`, `b0eadba`); a text holding the character 0 — a KERNEL GAP in
   the term interface (an atom is named by a Julia `Symbol`, which cannot hold `\0`; swipl writes
-  and reads it back unchanged, so no report), planned in the R1 row.
+  and reads it back unchanged, so no report), planned in the R1 row (LIFTED since: NUL-ATOM-1).
 * **Gates:** test/files/test_load_swipl.jl (new): 12 case files consulted by the kernel and by
   swipl — messages (as terms), status, every solution and the dynamic flag of each case predicate;
   the four bench programs' answers vs swipl; a loaded predicate's source record (static, file,
   lines); 25 refusals. test/core_text/test_roundtrip_swipl.jl (new): both directions over R1d's and
   R1e's hand corpora (383 texts), the four bench programs' 31 clauses (NOTHING excluded: the float
-  condition holds) and 2,000 random terms — floats, #11, #12 and texts holding the character 0
+  condition holds) and 2,000 random terms — floats, #11, #12 and (until NUL-ATOM-1) texts holding the character 0
   excluded by name and counted, and an excluded #11/#12 must still FAIL (a stale exclusion is an
   error). All three term types.
 * **The bench switch (decision addition 3):** tools/bench.jl loads the four programs from their .pl
@@ -4560,15 +4867,14 @@ IO (with the rest of R1e); 3a — print/1 as swipl's with portray/1 undefined, p
   compares the number — the differential renames both sides' variables by first occurrence); an
   integer is written by `~d`'s rule directly (the hot path: DIVERGES, pl-write.jl `writeNumber`;
   another `integer_format` goes to `do_format`, WR2); a compound whose head is no symbol (the kernel's `$expr/n`) is written
-  `'$expr'(Child, …)`; no `var_prefix` (always off); no stream lock or acquire/release.
+  `'$expr'(Child, …)`; the write module's `var_prefix` is read since S13VP1; no stream lock or acquire/release.
 * **Refused, explicitly (`NotPortedError`):** a float (`format_float`, R1e's floats — the rest of
   R1e; written since R1e (floats)); a CYCLIC term (decision 4a: `PL_factorize_term`'s `@(Template, Substitutions)`;
   written so since group F, D-0123 — `scan_shared`, `reverse_factor_pointers`, `link_shared` with
   pl-wam.c's `TrailAssignment`, `restore_shared_functors`, `reunify_acyclic_substitutions`), tested
   first, so no write walks a cycle — `X = f(X)`, a cycle through two lists, a cyclic exception
   ball (V5d); with `cycles(false)` the domain error, as upstream; user:portray/1 defined (above;
-  called since group F, D-0123); an atom holding the character 0 (term_to_atom/2 of a string with one: the
-  term interface's atoms cannot hold it; term_string/2 can); a grounded value SWI has no type for.
+  called since group F, D-0123); a grounded value SWI has no type for.
 * **DIVERGES (WR2, src/os/pl-text.jl:62 `_get_text_write`, PL_get_text's `case_write`):** the stream layer
   writes UTF-8 only (ENC1 refusals in src/os/pl-stream.jl), so the `CVT_WRITE*` text is written as UTF-8
   and returned as a non-canonical `PL_chars_t` (as an atom's text is); upstream tries ISO Latin-1, then
@@ -4697,7 +5003,7 @@ explicit error, term positions refused until needed.
   read_term_from_atom/3 (its options need `PL_scan_options`, which write_term/2,3 needs too: R1e),
   so `bind_variables`, `check_singletons`, `instantiate_template` (their options) and
   `parse_quasi_quotations` (none is ever collected); term positions; atom locks (`Unlock`,
-  `rd->locked`: no atom GC); `$code_class/2`, `$is_named_var/1`, `$qq_open/2`; `PL_get_text`'s
+  `rd->locked`: no reference is taken); `$code_class/2`, `$is_named_var/1`, `$qq_open/2`; `PL_get_text`'s
   `CVT_VARIABLE`, `CVT_VARNOFAIL` (`CVT_WRITE*`: ported since WR2). `$` is no operator: swipl's `op(1, fx, $)` comes
   from boot/topvars.pl (R1b noted it, as boot/init.pl's), which the kernel does not load until R2
   — never a misread: without it a `$` that takes an operand is two operands in a row (pinned).
@@ -4751,16 +5057,16 @@ constructs an explicit error.
 * **DIVERGES:** a C pointer into a buffer is an index into a byte vector (the streams, the read
   buffer, every scanner function, which return the moved index); a stream's function table is an
   enum over three function sets and a typed handle; `Sopen_julia_io` in place of the OS file
-  functions; a text stream is UTF-8 (`initEncoding`: no locale); the read buffer is zeroed
+  functions; a text stream takes `LD->encoding` (`initEncoding`, UTF-8 at the start, not the locale's); the read buffer is zeroed
   (`clearBuffer`) and, until the 2026-10-11 sync, `pl_atom_number2_va` had one more end test
-  (docs/upstream_reports.md #8 and #9, fixed upstream in `5f50eb2` and `baf5745`); an atom holding the
-  character 0 is refused (`NotPortedError`):
-  the term interface's atoms are Julia Symbols; the `swi_backslash_newline` warning is not printed
-  (no message system); `nan15()` is a constant.
+  (docs/upstream_reports.md #8 and #9, fixed upstream in `5f50eb2` and `baf5745`); an atom holds the
+  character 0 (NUL-ATOM-1: written `C0 80` in the term interface's `Symbol`); the `swi_backslash_newline` warning is printed
+  since S13READ2 (`escape_char`); `nan15()` is a constant.
 * **NOT PORTED (explicit errors where reachable):** ENC_ANSI, UTF-16 and wchar encodings (UTF-8
   only); a non-file, non-string stream's error location (it names a stream: the stream table, R2;
   `comments(C)` and reading past the end of a stream that raises it are RD2a's); blobs,
-  the NFC and non-ASCII atom policies, `dot_in_atom`, `char_conversion/2` (SWI-7's defaults: off);
+  the NFC and non-ASCII atom policies, `dot_in_atom`, `char_conversion/2` (SWI-7's defaults: off; the reader applies the
+  conversion table since S13READ, `getchr__` of src/pl-read.jl);
   the case tables of pl-umap.c; the parser (R1d). CORRECTED in R1d: R1c listed quasi-quotations
   here as off by default — swipl's `quasi_quotations` flag is ON, and R1d detects them (`||`, `{|`).
 * **Gates:** test/core_lang/test_read_swipl.jl (new): `atom_number/2` on every number syntax and
@@ -4943,13 +5249,6 @@ local data unusable; (3) the spare stacks ported. Research: the workspace's
     same database.
   * The local stack is the only stack with a spare and the only one that overflows; the stack is
     never shrunk (`trimStacks`' resize).
-* **Known-difference checklist item (the overflow context of r(a), closer G1-D; audit D-1172 (3)).** In row `r(a)` of
-  `test/core_lang/test_stack_overflow_swipl.jl` (`r(X) :- r(f(X)), z.` under a 1 000 000-byte limit) the context's optional key is
-  `stack` in the kernel and `non_terminating` in swipl 10.1.20 (measured 2026-12-01). The test asserts the kernel's keys exactly,
-  keeps swipl's answer in a comment, and its live comparison excepts that one key of that one row, by name; the formal, the dict
-  tag, `stack_limit` and the row's other keys are compared. **G1-D** closes it: `nextStackSize` and `grow_stacks`' sharing of the
-  limit among the stacks (the DIVERGES G1-C5 comment above `growStacks!`, src/pl-gc.jl). To close: delete the exception and pin
-  swipl's key.
 * **Left at V5d:** reclaiming frozen bindings (the binding
   store has no collector until G1); `trim_stack_requested` (its readers are the stack GC's, G1); the
   backtraces and messages; `STACK_OVERFLOW_THROW`'s longjmp (every local-stack caller takes the fatal
@@ -5060,8 +5359,8 @@ pin `8609e216`, upstream names.
 * **DIVERGES, representation:** the slot of a block holds the choice point's POSITION (as every
   conditional's); the block's choice point that `C_DETTRUE` takes out of the chain while its stack
   region stays in use is marked `unlinked`, as `C_SOFTCUT`'s (the pools hold live records only).
-* **NOT PORTED:** the debugger's `CHP_DEBUG` branches (the `if ( debugstatus.debugging )` ones of pl-vmi.c; the
-  run loop reads the flag only in `S_TABLED`; the choice points that det and SSU frames take are kept). (`frameFinished` on a failed `FR_WATCHED` frame runs since V9g, in
+* The debugger's `CHP_DEBUG` branches (the `if ( debugstatus.debugging )` ones of pl-vmi.c) came with S13TRC1; det and SSU
+  frames take theirs also with the debugger off. (`frameFinished` on a failed `FR_WATCHED` frame runs since V9g, in
   `frameFailed`; the SSU branch of `ssu_or_det_failed` runs since SSU2; `det/1`'s setter and `FR_DET` are SSU1b's:
   the `property` branch is reachable since.)
 * **R2 checklist:** `$/1` and `$/0` as PREDICATES (boot/init.pl: `$(Goal) :- $(Goal).`, `$ :- $.`
@@ -5284,7 +5583,7 @@ pl-attvar.c at the pin `ac807ba8`, upstream names.
   the test's comment); the wakeup list `saveWakeup` also saves and `foreignWakeup` (attributed
   variables); `exception_hook` (it runs
   only when `'$exception_hook'/5` has clauses: none); the `FR_WATCHED` branches (`callCleanupHandler`,
-  `frameFinished`: setup_call_cleanup/3, V9g); the debugger's `CHP_DEBUG` retyping; the
+  `frameFinished`: setup_call_cleanup/3, V9g); the debugger's `CHP_DEBUG` retyping (since S13TRC1); the
   meta-predicate declaration `catch(0, ?, 0)` (modules, R2); `!/0` as a predicate (`pl_metacut`,
   pl-pro.c — R2). **R2 items:** `call/1..8` meta-called as a TERM (`catch(call(1), …)`) resolve
   boot/init.pl's predicates (pinned for `call/8` in test_metacall.jl).
@@ -5734,7 +6033,7 @@ plan: the workspace's `docs/research/v9-inline-unification/`.
 * **NOT PORTED:** `CHECK_WAKEUP` (no attributed variables); the `vmi_builtin=false` branches of
   `B_EQ_*`, `B_NEQ_*`, `I_TRUE`, `I_FAIL` (only the debugger clears the flag); `isUnifiedArg` and
   `CL_HEAD_TERMS`, the moved head unifications, until V9b; the atom registration of a constant
-  operand (no atom GC).
+  operand (no atom reference is taken).
 * **Gates:**
   * test/compile/test_body_code_swipl.jl: every `=`, `==` and `\==` cell is compiled now, and its
     code is identical to swipl's: 15 instructions each reached by a cell, `[]` written as swipl writes
@@ -5826,13 +6125,14 @@ every O_COMPILE_IS functor now gets upstream's own decision.
     compiles as a call.
     (Since ARGINL `compileBodyArg3` emits `B_ARG_CF` and `B_ARG_VF` and no longer throws.)
   * `is_portable_constant` (c:269-290), over the tagged-word rule. Under `portable_vmi` an integer
-    is portable within ±2^24, because its WORD must survive int32.
+    is portable within -2^23 <= i < 2^23 since TAG1 (8 mask bits; ±2^24 with 7, V10.1.20), because its WORD
+    `i << 8 | TAG_INTEGER` must survive int32.
   * pl-data.h's `isAtom` (a symbol, or a kernel-only value, which is a non-text blob) and
     `isTaggedInt` (the tagged range: an `Int64` past it is an indirect in SWI).
 * **The fall-backs, now calls:**
   * `Term = Term`;
   * `==` and `\==` on a void side, a non-portable constant (a compound, a float, a string, an
-    integer past ±2^24 or past the tagged range) or two non-variables;
+    integer outside -2^23 <= i < 2^23 or past the tagged range) or two non-variables;
   * `arg/3` in any shape but `arg(Int, Seen, First)` and `arg(Seen, Seen, First)`;
   * `$call_continuation/1`, `$shift/1` and `$shift_for_copy/1` on anything but a seen variable.
 
@@ -6096,7 +6396,7 @@ extra choice points: clause 9's cut is what removes clause 10, so `d(x, x, D)` w
     `lTop`, and `THROW_EXCEPTION` if one is pending.
 
   The lowering drops the records of the discarded choice points and frames (decision 3). NOT PORTED:
-  the debugger branch. `discardChoicesAfter` was already ported (for `PL_cut_query`/`PL_close_query`
+  the debugger branch (its cut ports since S13TRC1). `discardChoicesAfter` was already ported (for `PL_cut_query`/`PL_close_query`
   and the throw path); the cut is the first caller that discards callee frames holding choice
   points.
 * **Gate — test/core_lang/test_rules_swipl.jl** (three term types):
@@ -6160,7 +6460,7 @@ upstream).
   * with `last_call_optimisation=false`, the last call keeps its parent as the caller (swipl live);
   * 10^3 raising queries leave every pool and the trail as they were;
   * the `CHP_DEBUG` choice point `S_UNDEF` pushes, for the undefined call's frame, read back from
-    its record (only the debugger's retry reads it upstream, and the debugger is not ported);
+    its record (only the debugger's retry reads it, as upstream; that is ported since S13TRC1);
   * the classes, as written, defect #5 included;
   * every ordered pair of 14 balls (one per class, plus the forms the arity and atom tests decide)
     against a LIVE swipl's `'$urgent_exception'/3`. The same table drives `PL_raise_exception`'s
@@ -6248,6 +6548,8 @@ machinery with them. The entries without `ld` stay, for resolved (finite) terms,
 * **NOT PORTED:** the `incomparable` flag's `error` value — it raises a ball holding the cyclic pair,
   which `PL_raise_exception` cannot copy yet (it resolves the ball) — so an incomparable pair keeps
   the fast order, as swipl's default `incomparable=arbitrary` does; `CMP_MODE_PARTIAL`.
+  Since CHEAPROWS4 the value is written by `setIncomparable` and `compareStandard_cells` reads it (`ld.prolog_flag_incomparable_error`,
+  src/pl-prims.jl); this note records the state before that row.
 * **Found, not guessed — the missing `w1 == w2`:** the first differential run did not finish. A
   backtrace taken from the running daemon (SIGUSR1) showed it in `_cyclic_deref`, from the new
   `do_compare`: two sides reaching the SAME compound object, with no link followed, were linked to
@@ -6309,7 +6611,8 @@ the user.
      `TRY_CLAUSE` is.
      (Superseded by FRAMEWATCH, 2026-12-01: what sets it exists now and `prolog_frame_attribute/3`'s `hidden` key
      observes it; the four `HIDE_CHILDS` lines are ported, the port_inventory row is gone.)
-  9. **`B_ARGFIRSTVAR` and `B_VOID` make a fresh variable**, as upstream's `setVar`.
+  9. **`B_ARGFIRSTVAR` and `B_VOID` make a fresh variable**, as upstream's `setVar` (since S13LV5 `B_VOID` and `L_VOID` leave the
+     frame slot itself unbound: no global cell).
   10. **MQ6's oracle**: stand-in FACTS named `prolog_current_frame/1` and `prolog_current_choice/1`
       in the kernel, on the very clause text swipl runs with the real built-ins, plus libswipl's
       query-API positions, pinned. V5 replaces the stand-ins (port_inventory row V5).
@@ -6358,8 +6661,8 @@ the user.
     (static_analysis_body.jl).
 * **The refusal test CHOOSES its instruction** (test/foreign/test_query.jl; user, 2026-10-05): V4a's
   named a rule's `I_ENTER`, which V4b runs — the first evidence run found it, not the preflight, as
-  the file had not changed. It now takes any declared instruction outside `VMI_RUN` (today `I_NOP`,
-  `I_CHP`, `I_CUT`) and fails with "this test has served its purpose — retire it" when none is left.
+  the file had not changed. It then took any declared instruction outside `VMI_RUN`. Since S13REFUS2
+  none is left (`I_NOP` runs): the test asserts that, and takes the first word past the table (`codeTable`'s error).
   Mutant MQ20 (the refusal no longer names the instruction): caught, by this testset.
 * **Mutation-proved — 18 of 19 caught at verdict level** (MR1-MR19; every test file passes unmutated
   first, timed; every revert restores the tree byte for byte): V4a's MQ6 (`exit_continue` not
@@ -6764,6 +7067,8 @@ src/pl-global.jl, src/pl-proc.jl, src/pl-comp.jl).
 * **One way to get a predicate, as upstream.** `lookupProcedure(name, arity, m)` is pl-proc.c's
   lookup-or-create in the module's procedure table, keyed by the FUNCTOR (the name's `sym_key` and
   the arity). It returns a `Procedure{T}` (pl-incl.h `struct procedure`, wrapping the definition).
+  Since S13PTAB the table is a `procedure_table` (src/pl-incl.jl), not a `Dict`: a read takes no lock,
+  and `addHTable` answers the procedure another thread added first.
   `:- dynamic` is `setDynamicDefinition!` on the found definition. The old flags argument is gone, and
   a test that needs a FRESH predicate uses a fresh database (no escape hatch in the API).
 * **Modelled as a module, with one.** `module_t{T}` (pl-incl.h `struct module`; `module` is a Julia
@@ -6899,10 +7204,11 @@ pl-modul.c at the pin, the module record and table of pl-incl.h. Decisions (D-01
   cannot be updated apart from each other. Upstream's table is one hash table by atom (`GD->tables.modules`); this is the same
   single table, enumerated in creation order (D-0149 item 1 DIVERGES class).
 * **No per-thread lookup cache** (MQ2, representation-only): it returns what the table returns.
-* **`size(_)` and `program_size(_)` answer the kernel's own byte count** (MQ3), computed by walking the module's clauses
-  (no incremental `code_size`, so compileClause/assert/retract stay untouched); compared with swipl by TYPE. `last_modified_generation`
+* **`size(_)` answers the kernel's own byte count** (MQ3), computed by walking the module's clauses; **`program_size(_)` reads
+  `code_size`**, kept at upstream's sites in bytes (S13PSP); compared with swipl by relations. `last_modified_generation`
   is ported: `setLastModifiedPredicate!` (pl-proc.jl) is called from `assertDefinition!` and `retract_clause!`.
-* **`set_module(program_space(N))`**: 0 is stored; N > 0 raises `NotPortedError` naming the accounting (MQ3). Answer differs from swipl.
+* **`set_module(program_space(N))`** (S13PSP): N below the use raises `permission_error(limit, program_space, M)`, else N is the
+  limit `compileClause` and `'$vm_assert'/3` check (`resource_error(program_space)`).
 * **`ReadingSource(ld)`** is the test the source-file reads already made (line above 0 and a file set); upstream's is `source_line_no >= 0`.
 * The `module` PRED_DEF table is registered between `list` and `prims` (pl-ext.c order); 8 entries.
 * Not in MOD1: `import_module/2`, `'$current_module'/2` (MOD6), `strip_module/3` and the context module (MOD2),
@@ -7020,9 +7326,9 @@ What AV9 ports:
 - **boot/attvar.pl** call_residue_vars/2 (two clauses: `setup_call_cleanup` over run_crv/4, then `(Det == true -> ! ; true)`; the
   second clause fails) and run_crv/4, as the boot stand-in `_boot_call_residue_vars!` (src/pl-ext.jl, after `_boot_when!`,
   `system`, `P_LOCKED`; design Q2 (a)). No `meta_predicate call_residue_vars(0, -)` before R2 (design Q4 (a)).
-- **THE MARK (representation, AS IS — no side set, no DIVERGES):** `scan_trail` sets and clears upstream's `MARK_MASK`, bit 5 of the
-  assigned cell's word. The bit is free in every word here (src/pl-prims.jl "THE BITS": tag bits 0-2, storage 3-4, MARK 5, FIRST 6,
-  payload from 7; `isRef`/`isAttVar`/`isTermW` read the tag bits, `unRef`/`valPtr` the payload). Every trailed assignment is of a
+- **THE MARK (representation, AS IS — no side set, no DIVERGES):** `scan_trail` sets and clears upstream's `MARK_MASK`, bit 6 of the
+  assigned cell's word. The bit is free in every word here (src/pl-prims.jl "THE BITS": tag bits 0-2, storage 3-4, variant 5, MARK 6, FIRST 7,
+  payload from 8; `isRef`/`isAttVar`/`isTermW` read the tag bits, `unRef`/`valPtr` the payload). Every trailed assignment is of a
   global cell (`TrailAssignment!`, which asserts MARK clear), and `scan_trail(ld, ch, false)` clears every mark before the predicate
   returns, as upstream. A bare `trail_new_attvar` entry is skipped by `scan_trail` (only value entries step down) and undone by
   `Undo!`'s `_untrail!` (`setVar(*p)`), as upstream's. It matters where backtracking keeps the global stack: a compound ball
@@ -7098,13 +7404,17 @@ What BLOB adds (pl-atom.c blob types, seen through the term interface; `is_blob`
 - **`blob/2`** (pl-atom.c `PRED_IMPL("blob", 2, ...)`, as `pl_blob2_va` in pl-fli.jl, which `PL_is_blob` it calls): `stream`, `clause`,
   `mutex`, `text`, `reserved_symbol` (`[]`); it fails on a number and a string.
 - **`current_blob/2`** (pl-atom.c, `current_blob` in pl-fli.jl): the first-call branch is `blob/2`'s; with a variable blob it walks the
-  atom table by index (`ForeignRedoInt(index+1)`), skipping the atoms that hold no interface symbol (no Prolog term can hold one); no AGC.
+  atom table by index (`ForeignRedoInt(index+1)`), without `<garbage_collected>`; an atom made from bytes gets its interface symbol there; a candidate is referenced while it is
+  unified, and a built-in atom keeps that reference, as in swipl.
 - **Standard order** (pl-prims.c `compareAtoms`): by `type->rank`: numbers, strings, then the blob types in registration order
   (stream, clause, mutex: ranks -3, -2, -1), then `[]` (0), then text atoms (>= 1). Verified against swipl 10.1.19 (78 live rows).
 - **Term hash** (pl-termhash.c): a blob hashes the TYPE name, as `[]` (`reserved_symbol`) and `'[]'` (`text`) hash apart.
 - **Written form**: `<stream>(0x<hex>)`, `<clause>(0x..)`, `<mutex>(0x..)` for write/print/writeq/write_canonical (also `show` of
   the reference type). swipl prints the C address, which a `Term` cannot reproduce: the test pins the SHAPE, not the digits
   (upstream's default `writeBlob` would print `<#hex>` of the payload; the stream/clause/mutex types print the shape above).
+  Known-difference checklist item: `<clause>`, `<record>`, `<undo>`, `<stream>`, `<thread>`, `<message_queue>` and `<trie>` blobs are
+  written by their `write` hooks, raw as upstream's `Sfprintf`, with the number in the database's table where swipl prints an address.
+  Pinned with the exact number in test/core_lang/test_blobhooks_leftrows17.jl, swipl's form in a comment.
 - **Not covered**: dead blobs (`deadBlobType`), blob types with their own `compare`/`write`/`release` hooks.
 
 Known-difference checklist item (D-0200, D-0149): two blobs of ONE type compare by CREATION INDEX (the handle) in the kernel
@@ -7140,7 +7450,7 @@ What SSU2 ports (pl-vmi.c, pl-wam.c, pl-trace.c at the pin; design D1, D2, D6, D
   marking (D-0219). The F1 white-box testset checks the pools at every answer under catch/3 and setup_call_cleanup/3.
 - **Static:** the four labels join the call path whose spans must not allocate (static_analysis_body.jl); an SSU call
   allocates at most one pooled choice record. `put_frame_goal` has its manifest entry.
-- **Not here:** the debugger's branches (`BFR->type = CHP_DEBUG` in `I_SSU_COMMIT` and `I_EXITCATCH`); `put_frame_goal`'s
+- **Not here:** the debugger's branches (`BFR->type = CHP_DEBUG` in `I_SSU_COMMIT` and `I_EXITCATCH`; since S13TRC1); `put_frame_goal`'s
   tracer callers (pl-trace.c:1165, :1282, :1334, :2583); library(lists)' SSU predicates (s54/s55: LB5; their
   qualification is tested on a module of the test's own, s58/s59).
 
@@ -7166,7 +7476,7 @@ the SSU one is `S_SSU_DET`, :3743, SSU1/SSU2). What SSU1b ports:
 - **The reload half:** `fix_det` (pl-srcfile.c:1302-1310, src/pl-srcfile.jl) was ported with LB6a and matches the C line by line; it drops `P_DET`
   and, through `freeCodesDefinition!`, the `S_DET` supervisor of a predicate whose reload no longer declares det (`setAttrProcedureSource` records
   `P_DET` in the reload and also applies it, as `P_DET` is outside `P_ATEND`). White-box rows: test/db/test_reload_blocks_swipl.jl `r19b`; the second
-  consult itself is LB6b's.
+  consult itself is written on the S09 stack (`startConsult` calls `startReconsultFile`).
 - **Not here:** the `det/1` directive and `$/1` as predicates (boot/init.pl: R2's consult); `PRED_DET` of the saved state (pl-qlf.c:1162 in
   `loadPredicateFlags`, :3136 in `predicateFlags`): both functions are unwritten in the kernel, on main and on the QLF line (`wip/qlfrd2`: the
   predicate writer and reader of the state file are unwritten, `state` is `nothing`); owner LB3 (docs/r2_owners.tsv `kfile:pl-qlf.jl`).
@@ -7187,7 +7497,7 @@ What S1 adds (pl-file.c, pl-files.c `PL_get_file_name`, pl-stream.c `Sopen_file`
   stream is one atom (`lookupBlob`) and `_blob_term!` makes the term of any term type. `open/3,4` unifies with the first alias, else
   the blob (`PL_unify_stream_or_alias`); `close/1,2` and every stream argument read it back (`get_stream_handle`, `_stream_ref_of`).
   Closing frees the entry, the aliases and the file name (`freeStream`, run by the closers as upstream runs it as the close hook);
-  the blob of a closed stream stays a blob (no atom GC) and names no stream: `existence_error(stream, S)` / "already closed".
+  the blob of a closed stream stays a blob while something holds it (the atom collector frees it after that, `release_stream_ref`) and names no stream: `existence_error(stream, S)` / "already closed".
 - **Files** are opened by Julia (`Sopen_file`, one `ccall(:umask)` for `create(Modes)`); a failure's error comes from its errno
   (`ERR_FILE_OPERATION`, Linux values). BOM check and write (`ScheckBOM`, `SwriteBOM`) are ported.
 - **Refused BY NAME** (`NotPortedError`) before a file is opened: `pipe(Cmd)`, `lock(read|shared|write|exclusive)`, `locale(_)`,
@@ -7472,9 +7782,9 @@ What D1 adds (pl-dbref.c; pl-comp.c `assertz2`, `asserta2`, `mustBeVar`, `record
   registered lazily it would rank by first use.
 - **Payload (DIVERGES, representation):** upstream's blob holds the `Clause` pointer; the kernel's holds the clause's NUMBER in
   `gd.clause_refs` (`gd.clause_serials` is the inverse), 8 bytes, given at the clause's first reference. The table keeps the clause for as
-  long as its atom lives (for ever: no atom GC, as the stream blobs). `DBREF_CLAUSE` (pl-incl.h) is set by `acquire_clause_blob` for a NEW
-  atom and cleared by `release_clause_blob` (no caller without atom GC; white-box tested). `DBREF_ERASED_CLAUSE`, `db_erased_refs` and
-  `unallocClause` are NOT PORTED (Julia's GC frees a clause nothing names).
+  long as its atom lives. `DBREF_CLAUSE` (pl-incl.h) is set by `acquire_clause_blob` for a NEW
+  atom and cleared by `release_clause_blob` (the atom GC), which forgets the number and, for a clause freed meanwhile (`DBREF_ERASED_CLAUSE`), gives
+  its source files back (`unallocClause!`). `db_erased_refs` is left without code: upstream only counts it (pl-proc.c:1692, pl-dbref.c:71) and reads it nowhere.
 - **Written form and order:** `<clause>(0x…)` and the standard order are BLOB's (the type has no `compare` hook, so the backport
   2db0c03ac of the audit D-0208 item 2 does not touch it); two clause references compare by creation of the BLOB, swipl's by address
   (BLOB's known difference, D-0200).
@@ -7549,15 +7859,12 @@ What LB2 adds so far (pl-srcfile.c, pl-file.c, pl-incl.h, pl-proc.c; written edi
 - **DIVERGES, kept:** `'$source_file'/2` is declared transparent in `PRED_IMPL` but the TABLE's flags (0) win, measured: an unqualified head is
   looked up in `system`, an unknown module qualifier means `user` and creates no module (`get_procedure_findhere`, src/pl-proc.jl);
   `sf.procedures` is a vector with the newest LAST, so `'$source_file_predicates'/2` walks it in reverse to answer upstream's newest-first
-  list; a partly bound list with a bound element (`unify_definition`'s bound-head branch) and a RE-consult (`startConsult` with
-  `count > 1`, `startReconsultFile`) refuse by name, step LB6; `reloading` is always false.
+  list; a partly bound list with a bound element (`unify_definition`'s bound-head branch) refuses by name; a RE-consult (`startConsult` with
+  `count > 1`) starts a reload on the S09 stack (`startReconsultFile`), and `reloading` reads `sf.reload`.
   `'$source_file_property'(+Unknown, loaded, -V)` **fails**, as swipl 10.1.20 does since `c6087acb` (10.1.19 read through a NULL pointer; H10, no longer a difference).
-- **KNOWN DIFFERENCE, TEMPORARY (owner LB6, audit D-0248): `releaseSourceFile` only counts.** Upstream (pl-srcfile.c:376-395) destroys a
-  source file whose last reference goes when it has no procedures, no modules, is not a system file and has no current procedure. So an EMPTY file
-  consulted once (`'$start_consult'(F, 0), '$end_consult'(F)`) keeps a record in the kernel: `load_count` 1 and `'$time_source_file'/3` (hence
-  `source_file/1`) lists it; swipl 10.1.19 answers load_count 0 and lists nothing. Pinned by the white-box testset "KNOWN DIFFERENCE" in
-  test/db/test_source_file_swipl.jl with swipl's answers in comments; `# DIVERGES` at `releaseSourceFile`. **LB6: port `destroySourceFile`
-  (`gd.files_array` then needs holes: `Union{Nothing, SourceFile}`), flip these rows.**
+- **`releaseSourceFile` (S13DIVQLF)** destroys a source file whose last reference goes when it has no procedures, no modules, is no system file and has no current
+  procedure (pl-srcfile.c:376-395), then calls `system:'$clear_source_admin'/1`. An empty file consulted once is gone afterwards: `load_count` 0, not listed by
+  `'$time_source_file'/3`. Its slot in `gd.files_array` is a hole (`magic` 0). A task attached to no engine only counts (`# DIVERGES` at the function).
 - **System mode (H5):** `GD.bootsession` (a boot-session database makes a new source file system / from_state / resource), `LD.prolog_flag_access_level`
   (`ACCESS_LEVEL_USER` / `SYSTEM`, `setAccessLevel!`), `SYSTEM_MODE(ld)`, the `access_level` flag getter, and the sites that read it: `associateSource` and
   `assert_term` (a predicate defined in system mode gets `P_LOCKED | HIDE_CHILDS`), `isStaticSystemProcedure`, `defOperator!`, `put_frame_goal`,
@@ -7566,7 +7873,7 @@ What LB2 adds so far (pl-srcfile.c, pl-file.c, pl-incl.h, pl-proc.c; written edi
 - **`'$start_aux'/2`, `'$end_aux'/2`** (pl-comp.c:5197-5240; `pl_start_aux2_va`, `pl_end_aux2_va`, rows a01-a16): `$start_aux(File, CP)` takes a reference on the file and
   answers the file's `current_procedure` as `M:Name/Arity` if it is defined, else `[]`; `$end_aux(File, CP)` sets `current_procedure` (`[]` clears it; a PI is looked up by
   `get_procedure_find_namearity`, unqualified = context `system` since the predicate is not transparent: swipl fails `$end_aux(F, foo/1)` for user's foo/1) and drops
-  both references. A PI naming no procedure fails; `$end_aux` without a prior `$start_aux` makes `releaseSourceFile` raise its internal error (upstream repairs the count; the loader always pairs them).
+  both references. A PI naming no procedure fails; `$end_aux` without a prior `$start_aux` takes a count of 0 down: `releaseSourceFile` repairs it with the message `Oops: 0 references for source file ...`, as upstream.
 - **`compile_predicates/1`** (pl-comp.c:5289-5316; `pl_compile_predicates1_va`, rows c01-c28 of test/db/test_nth_clause_swipl.jl): for each `Name/Arity` (or head, or
   `Name//Arity`) of the list, found in its module ONLY (`GP_FINDHERE`) or `existence_error(procedure, M:Item)`, `setDynamicDefinition!(def, false)`; the earlier items stay
   compiled when a later one raises. Behind it the get_procedure family: `get_functor_procedure` (pl-proc.c get_functor: `/`, `//` +2, the arity limit, a head, else
@@ -7584,10 +7891,11 @@ What LB2 adds so far (pl-srcfile.c, pl-file.c, pl-incl.h, pl-proc.c; written edi
   reference is not refused (`PL_get_clref` rc -1), a non-reference is `type_error(db_reference, _)`. DIVERGES: `size` is `8 * sizeofClause(length(codes))` bytes, upstream's formula over the
   kernel's code words (rows pin `integer(S), S > 0`; a white-box testset pins the formula); `module` is the predicate's module — the kernel has no `CL_BODY_CONTEXT`/`I_CONTEXT`, so a rule asserted
   from `user` into another module (`assertz((m2:i(1) :- m3:foo))`) answers `m2` where swipl 10.1.19 answers `user` (measured; a fact answers its predicate's module in both).
-- **`thread_local`** (pl-proc.c:3829-3838; `setThreadLocalDefinition!(ld, def, val)`, reached through `setAttrDefinition`, rows t01-t18 on `'$set_predicate_attribute'(Head, thread_local, Val)`):
+- **`thread_local`** (SUPERSEDED: since THR-T15 the function is the `O_ENGINES` body, pl-proc.c:3797-3828, and since S13BRK2 it installs `SUPERVISOR(thread_local)`,
+  whose instruction `S_THREAD_LOCAL` the run loop has; what follows is the state of TH1-A) (pl-proc.c:3829-3838; `setThreadLocalDefinition!(ld, def, val)`, reached through `setAttrDefinition`, rows t01-t18 on `'$set_predicate_attribute'(Head, thread_local, Val)`):
   the kernel is the build MULTI_THREADED=OFF ENGINES=OFF (TH1a, D-0716), so this is the `#else` body of upstream's function, ported as written (TH1-A, audit D-0740 item 2): `setDynamicDefinition!(def, val)`,
   then `P_VOLATILE|P_THREAD_LOCAL` set (val) or cleared, the answer always true; no refusal, no early return, no per-thread `new_ldef_vector()`, no `S_THREAD_LOCAL` supervisor (the predicate's own clause
-  list is the one thread's). The pinned swipl is THREADED and runs the `O_ENGINES` body (pl-proc.c:3799-3828), which refuses a predicate with clauses and thread-local to static: those rows are KNOWN
+  list is the one thread's). The pinned swipl is THREADED and runs the `O_ENGINES` body (pl-proc.c:3799-3828), which refuses a predicate with clauses and thread-local to static: those rows were KNOWN
   DIFFERENCES with both answers pinned (test/db/test_thread_local_off_swipl.jl rows tl13-tl20, test_nth_clause_swipl.jl `_NTH_OFF`: t02 t03 t06 t09 t17) until the second oracle (D-0716 Q2 (b)).
   `'$local_definitions'/2` (pl-proc.c:4426-4428) is registered only under O_ENGINES: an unknown procedure here. `redefineProcedure` for a
   thread-local predicate another file defines: upstream's pl-proc.c:4014 branch is dead (the local definition has `P_THREAD_LOCAL` cleared, :8102), the observable is the `Redefined static
@@ -7724,7 +8032,7 @@ D1 section where it says the record branch of `erase/1`, `instance/2` and `PL_ge
 - **Registration** (`PL_predicates_from_rec`) in upstream's order: `recorded/2,3` (NDET), `recordz/2,3`, `recorda/2,3`, `erase/1`, `instance/2`, `current_key/1` (NDET);
   recorda, recordz and recorded share ONE function over both arities (`PRED_SHARE`; `PL__ac` is the arity).
 - **State:** `gd.record_lists`, `gd.record_lists_order`, `gd.record_refs` (src/pl-global.jl, the end of the struct) and `ld.recorded_states` (the end of the local data;
-  `src/pl-fli.jl`'s `live_states` counts it). **Not here:** the `erase` event of a record is raised through src/pl-event.jl (EV1), `PL_cleanup`'s `cleanupRecords`, atom references of a record (no atom GC), the
+  `src/pl-fli.jl`'s `live_states` counts it). **Not here:** the `erase` event of a record is raised through src/pl-event.jl (EV1), `PL_cleanup`'s `cleanupRecords`, atom references of a record (ported since), the
   QLF save of records.
 
 Tests: test/db/test_record_swipl.jl (rows r01-r101 against swipl 10.1.19 with two byte-identical pins, evidence/D2/{gen_rows.py,d2_rows.pl,d2_driver.pl,d2_rows.out}; the
@@ -7860,7 +8168,7 @@ registered. All sit in `PL_predicates_from_file` (src/os/pl-file.jl), in upstrea
 
 - **`prompt/2`, `prompt1/1`**: `LD->prompt` is three fields of `PL_local_data` (`prompt_current`, `prompt_first`,
   `prompt_first_used`), appended after LB3's `qlf_write_state`; `prompt_current` starts as `|: ` as `initIO` sets it. Atoms are not
-  registered (no atom garbage collection). `prompt1(_)` unifies only when a first prompt is set (upstream's `NULL_ATOM` test).
+  registered (since ported: the new prompt is registered, the old one given back). `prompt1(_)` unifies only when a first prompt is set (upstream's `NULL_ATOM` test).
 - **`$push_input_context/1`, `$pop_input_context/0`, `$input_context/1`**: the three predicates over LB3's
   `ld.input_context_stack`, `push_input_context` and `pop_input_context` (the stack `pl_see`/`pl_seen` use); no second stack. The
   standard streams are open from the engine's creation (S2a3), as they are from the boot on upstream. `$input_context/1` lists
@@ -7948,10 +8256,12 @@ What F2 ports (src/os/pl-prologflag.jl, section "push and pop"; stacked on F1b, 
   flag (`deletePrologFlag!`: the table slot is emptied, not reused); any other frame is put back through
   `put_saved_flag_value` and `set_flag_value`, then cleaned. The two predicates are the last entries of
   `PL_predicates_from_prologflag`, as upstream's table.
-- **DIVERGES (design D1, the single-threaded build):** one table, so a push is process-wide where upstream's is per
-  thread (`ensure_local_flag` is `return f`, as upstream without `O_PLMT`); no `register_local_flag`. The refusals of F1b
-  stay: a push/pop of a flag whose side effect `set_flag_value` refuses by name ends in `NotPortedError`.
-- **Left out:** the thread-local table (`LD->prolog_flag.table`) and the `FF_LOCAL` copies, with the threads.
+- **The thread-local table** (`LD->prolog_flag.table`, S13DIVFLAG): `ld.prolog_flag_table`, `nothing` until
+  `register_local_flag` makes it. A push always makes a local copy of the flag (`ensure_local_flag`); `set_prolog_flag/2`
+  does so once a second thread was made (`statistics_threads_created > 1`), unless the flag is `FF_SHARED`;
+  `create_prolog_flag/3` writes the database's table (and the thread's copy, if there is one) unless `local(true)`.
+  `lookupFlag` reads the thread's table first. A new thread copies its creator's table (`copyPrologFlagTable`), a finished
+  one releases its own (`destroyPrologFlagTable!`).
 
 Tests and mutants: evidence/F2/handoff.md (rows pf01-pf44 against swipl 10.1.19 in
 test/core_lang/test_push_flag_swipl.jl; tools/mutants/F2.py).
@@ -7997,7 +8307,7 @@ What LB2b adds (swipl-devel cbf4e1896275; written edit-only, nothing compiled wh
 - **DIVERGES, kept:** `stat` is `Base.stat`, so a modification time is `sec + nsec * 1e-9`; `~user` (W5c) calls `getpwnam` and reads `pw_dir` at a byte offset known on Linux 64-bit only (refused by name elsewhere), and neither it nor HOME is cached (upstream
   caches them in `GD->os.fred`/`GD->os.myhome`); `expand` and `directory_files` list `.` and `..` first and then `readdir(sort=false)`; `$chdir/1` fails when `AbsoluteFile` already raised.
 - **Ported since W12-TMPFILES:** `tmp_file/2` and `$tmp_file_stream/4` (`TemporaryFile`, `DeleteTemporaryFile`, `RemoveTemporaryFiles` of pl-os.c; the registry is `os_tmp_files`, the name counter `os_temp_counter`; `Sfdopen`).
-- **Refused by name:** an IRI argument (`file_name_is_iri != 0`) of time_file, size_file, access_file, exists_file, exists_directory (the `$iri` hook is Prolog: LB4); `PL_FILE_SEARCH` (LB4).
+- **Refused by name:** an IRI argument (`file_name_is_iri != 0`) of time_file, size_file, access_file, exists_file, exists_directory (the `$iri` hook is Prolog: LB4). `PL_FILE_SEARCH` calls `absolute_file_name/3` since R2 LB4 (`get_file_name`, `add_option`).
 - **Rows:** 393 oracle rows against swipl 10.1.19 (`evidence/LB2B/gen_lb2b_rows.py`, driver `run_lb2b_rows.sh`, fixtures `fixtures.sh`); several rows need a non-root user.
 
 Tests: test/files/test_lb2b_swipl.jl (the .pl and .out beside it), the mutant list tools/mutants/LB2B.py (47, two declared equivalent).
@@ -8031,6 +8341,31 @@ What LB4 b1 adds (new files src/gd_template.jl and src/boot_image.jl, included a
 Tests: test/db/test_gd_template.jl (the H3 rows), test/db/test_boot_image_readers.jl (hand-built rows and a swipl 10.1.19
 `predicate_property/2` oracle block, evidence/LB4B1/); mutants: tools/mutants/LB4B1.py (41); the boot-time bench is described in
 evidence/LB4B1/bench_note.md and NOT RUN.
+
+## The recursive group — why seven cold calls go through `Base.invokelatest`
+
+The C has one large group of functions that call each other in a cycle: an error writes a message, a message runs Prolog,
+Prolog raises errors. The C compiler treats each function alone, so the cycle costs it nothing. Julia infers a cycle as one
+unit: every member that ends with limited accuracy, and every caller of such a member, keeps the call edges of the WHOLE
+cycle (`share_tombstoned_cycle_edges!`, Compiler/src/typeinfer.jl of Julia 1.13.5), and storing them compares each edge with all
+earlier ones (`store_backedges`, the same file). The time grows with the square of the group. In the static call graph the
+largest group had 902 functions before the barriers.
+
+Seven calls that run rarely are therefore inference barriers, marked in the code `(inference barrier, docs/architecture.md
+"The recursive group")`:
+
+- `vsysError` from `sysError`, `PL_system_error` and `PL_api_error` (src/pl-init.jl);
+- `dispatch_signal` from the signal handler and the two places that take a pending signal (src/pl-setup.jl, src/pl-thread.jl);
+- `PL_cleanup` from `haltProlog` and `printMessagev` from the C interface (src/pl-fli.jl);
+- `printMessagev` from `printMessage` (src/pl-error.jl);
+- `Sfilter_write` from the write function of a filter stream (src/os/pl-stream.jl);
+- `GCmain`, the body of the collector's task (src/pl-thread.jl);
+- `PL_write_term` from the text conversion that writes a term, `_get_text_write` (src/os/pl-text.jl).
+
+Each has its result type asserted, so a caller's inference is unchanged: the called functions declare the same type. The
+behaviour is the C's: the same function runs with the same arguments. The largest group is 169 functions with them.
+A new direct call of one of these seven from inside the engine joins the groups again; use the function that already carries the
+barrier.
 
 ## Still to come
 
@@ -8084,9 +8419,10 @@ evidence/LB4B1/bench_note.md and NOT RUN.
   (`last_call_optimisation`, `portable_vmi`, `optimise`, `optimise_unify`, `character_escapes_unicode`) and the field of
   `determinism_error` are deleted, so the compiler, the VM and `write` read the flags as upstream does, and
   `determinism_error_flag` reads the table. The side effects of a flag whose subsystem has no kernel counterpart yet
-  (debugger, threads, terminal, signals, tabling, the arithmetic flags, the clause-indexing flags,
-  `autoload`, `incomparable`, `encoding`) are refused by name with `NotPortedError` at the write, after the
-  type and `oneof` checks (design D4). A new engine starts from the database's mask while `set_flag_value` writes the
+  (debugger, threads, terminal, signals, tabling, the arithmetic flags, ~~the clause-indexing flags~~ (written since S13ED, `ci_set_flag`),
+  `autoload`, `encoding`) are refused by name with `NotPortedError` at the write, after the
+  type and `oneof` checks (design D4). Since CHEAPROWS4 `incomparable` is written (`setIncomparable`, src/os/pl-prologflag.jl) and since
+  CHEAPROWS3 `theme` is (`setTheme`): both are off the refused list. A new engine starts from the database's mask while `set_flag_value` writes the
   calling engine's mask: the audit decides whether the database mask follows (design H5). Rows:
   `test/core_lang/test_set_flag_swipl.jl` (sf01-sf89 against swipl 10.1.19); mutants: `tools/mutants/F1B.py`.
 * **Known-difference checklist item (R2 F1b `set_stack_limit`, pending a byte-exact limit): `stack_limit` not a multiple of 8.** The flag and
@@ -8112,8 +8448,10 @@ What LB3 adds (pl-qlf.c, os/pl-file.c, pl-init.c; written edit-only, nothing com
   the file's own level end the boot by a Julia `error` (upstream: `fatalError`).
 - **The boot entry `boot_from_source!`** is an ORIGINAL name: pl-init.c has no function of its own for the `GD->bootsession` branch of
   `PL_initialise`. System mode, `gd.bootsession` on, `compileFileList`, the flag off, the style checks of every later load, user mode.
-  DIVERGES (representation, LD2): no state file, so `qlfStartFile`, `qlfEndPart` and `addDirectiveWic` are `true` bodies and the clauses
-  are asserted at once; `PL_halt`, `$boot_message` and the resource database (`SopenZIP`) are left out.
+  DIVERGES (representation, LD2): no state file, so it calls the `Nothing` methods of `qlfStartFile`, `qlfEndPart` and `addDirectiveWic`
+  (`true` bodies) and the clauses are asserted at once; `PL_halt`, `$boot_message` and the resource database (`SopenZIP`) are left out.
+  `compileFileList` with a stream (S13DIVQLF) writes the state file as upstream does: `writeWicHeader`, the files, directives and
+  clauses, `writeWicTrailer`; `loadWicFromStream` reads it.
 - **`PL_predicates_from_wic`: 22 entries**, registered after `read` and before `file` (pl-ext.c:518-522), in `_PRED_TABLES` and
   `_FOREIGN_VA`. EIGHT take the no-state branch: `'$qlf_start_module'/1`, `'$qlf_start_sub_module'/1`, `'$qlf_start_file'/1`,
   `'$qlf_end_part'/0`, `'$add_directive_wic'/1` (transparent), `'$qlf_assert_clause'/2`, `'$import_wic'/3` succeed; `'$qlf_include'/5`
@@ -8180,8 +8518,8 @@ Pin: swipl-devel cbf4e1896275. Files: `src/pl-comp.jl` (pl-comp.c `compileBodyAr
   swipl's.
 - **DIVERGES (1, representation):** the integer operand of `B_ARG_CF` is the integer itself as a signed code (`(scode)PC[-3]`, as
   `A_ADD_FC`'s); a negative index, zero or one past the arity fails the range test and takes the slow route, a call of `arg/3`.
-- **DIVERGES (2, representation):** upstream's `isVar(*aterm)` followed by `globaliseVar` has no counterpart: a slot is never an unbound
-  variable (decision 2), a variable dereferences to a cell that is no compound, and the slow route raises the instantiation error as
+- **DIVERGES (2, representation):** upstream's `isVar(*aterm)` followed by `globaliseVar` is needed on the slow route only (S13LV2: a slot
+  may be an unbound variable, since S13LV5 every void argument is one), a variable dereferences to a cell that is no compound, and the slow route raises the instantiation error as
   upstream's. `B_ARG_VF` hands on the index slot whether or not it holds a tagged integer (upstream hands its dereferenced cell: the same
   word). `arg3_fast` and `arg3_slow` are helper labels of the run loop.
 - **Pinned by** test/core_lang/test_arg_body_swipl.jl (177 rows against swipl 10.1.19: `g_*` run the clauses, `o_*` the same goals with
@@ -8213,7 +8551,7 @@ evidence/P2/gen_rows.py). Mutants: tools/mutants/P2.py.
 **P2b** (lane F relay F6, edit-only, UNTESTED: nothing was compiled): the two predicates of the P2 owner rows that the list above left to R3.
 
 - **`'$seek_list'/4`** (src/pl-prims.jl `pl_seek_list4_va`): skips up to `Count` cells of `List` on the cells' locations (as `skip_list_cells`);
-  `RestCount` is the count left, `Rest` the dereferenced tail. DIVERGES: upstream's `PL_handle_signals()` at every 1024th cell has no twin.
+  `RestCount` is the count left, `Rest` the dereferenced tail. The signals are handled where the count left is a multiple of 1024 (S13DIVPRIMS).
 - **`sub_atom_icasechk/3`** (`pl_sub_atom_icasechk3_va`, `_icasechk_search`, `_c_char`, `_pl_tolower`): the narrow loop (both texts ISO Latin-1,
   upstream's `char *` pair) compares with swipl's `toLower(c) = c + 'a' - 'A'` for EVERY character on SIGNED bytes (so a needle `@` matches a
   haystack space and a needle NUL the byte 0xE0: rows q08, q17, q35); the wide loop (`pl_wchar_t *`) lowers with `PL_tolower` (Julia's
@@ -8226,30 +8564,32 @@ evidence/F6/gen_p2b.py). Mutants: tools/mutants/P2B.py (29). The generated R2 ta
 ## ZIP1 — pl-zip.c: the zip predicates as the pin answers a non-zipper, named refusals at the first minizip call (R2; lane F relay ZIP1b, edit-only, UNTESTED: nothing was compiled)
 
 pl-zip.c @ 18168e62 (1495 lines) drives minizip (a zip reader and writer over zlib's deflate) behind ten predicates. The kernel has no
-zip library and no deflate, so no zipper can be made. src/pl-zip.jl keeps what runs BEFORE the first minizip call and refuses by name there.
+zip library and no deflate on the day ZIP1 was written, so no zipper could be made; since S13Y minizip's writer and reader are ported (src/minizip/) and
+`zip_open_stream/3` makes a zipper. src/pl-zip.jl keeps what runs BEFORE the first minizip call and refuses by name there.
 
 - **The ten predicates** (`PL_predicates_from_zip`, registered beside the profiler table in src/pl-ext.jl): `zip_open_stream/3`, `zip_clone/2`,
   `zip_close_/2`, `zip_lock/1`, `zip_unlock/1`, `zipper_open_new_file_in_zip/4`, `zipper_goto/2`, `zipper_open_current/3`, `zip_file_info_/3`,
   `'$rc_handle'/1`. Six carry an owner row of the boot scan (docs/r2_owners.tsv); the other four are not called by a boot file.
-- **`get_zipper`**: a term is a zipper only as a blob of the `zipper` type; none is made, so every term raises `type_error(zipper, T)` (the
-  instantiation error for an unbound one). `zip_clone`, `zip_close_`, `zip_lock`, `zip_unlock`, `zipper_goto` and `zip_file_info_` therefore
-  give the pin's answer for a non-zipper argument (differential rows); the code after the call is the named refusal.
+- **`get_zipper`**: a term is a zipper only as a blob of the `zipper` type whose payload is a number in `gd.zippers` (S13Y: `zipper_of_word`; the 3-argument
+  `unify_zipper` puts a new zipper there); any other term raises `type_error(zipper, T)` (the instantiation error for an unbound one). `zip_clone`,
+  `zip_close_`, `zip_lock`, `zip_unlock`, `zipper_goto` and `zip_file_info_` give the pin's answer for a non-zipper argument (differential rows `t*`); for a
+  real zipper (rows `kz*`, S13AA) the code after the call is the named refusal.
 - **Options before the archive**: `zip_open_stream/3` reads `close_parent(Bool)` and the stream (`term_stream_handle`, `SH_ERRORS`), then
-  refuses at `zipOpen2_64` (an output stream) or `unzOpen2_64`; `zipper_open_current/3` reads type, encoding, bom, release, reposition,
+  opens `zipOpen2_64` (an output stream) or `unzOpen2_64` over `ZStreamSource` and answers the zipper (S13Y; rows `kw*`); `zipper_open_current/3` reads type, encoding, bom, release, reposition,
   checks encoding and type, reads the zipper, then refuses at `unzOpenCurrentFile`.
 - **DIVERGES** (the header of src/pl-zip.jl): (1) `struct zipper end` is constructed by nothing; (2) `zipper_open_new_file_in_zip/4` refuses at entry,
   its options `extra`, `comment` (`OPT_STRING`) and `time` (`OPT_DOUBLE`) are types `PL_scan_options` does not read; (3) `'$rc_handle'/1` fails, the
   kernel opens no resource database (`GD->resources.DB` has no twin); the pin's swipl answers a zipper blob (its boot zip), so the row is
   kernel-only; (4) the stream is read without `PL_get_stream`'s lock.
-- **Named refusals** (13 sites, rows `refusal:src/pl-zip.jl::...` of docs/r2_owners.tsv, owner ZIP1): the ten predicates above except
-  `'$rc_handle'/1` (`zip_open_stream/3` has two), `zip_open_archive`, `zip_open_archive_mem`, `SopenZIP`.
+- **Named refusals** (11 sites since S13Y, rows `refusal:src/pl-zip.jl::...` of docs/r2_owners.tsv, owner ZIP1): the ten predicates above except
+  `'$rc_handle'/1` and `zip_open_stream/3`, `zip_open_archive`, `zip_open_archive_mem`, `SopenZIP`.
 - **Ported**: `rc_strerror`, `zip_open_stream_options`, `zipopen3_options`, the RC_* flags of pl-zip.h. **Left out** as unreachable without a
   zipper (pl-zip.c line ranges): the lock and state machine `zown` ... `zrelease` (102-224), the minizip file functions (235-449), the blob hooks
   (452-555), `unify_zipper`, the entry streams (732-840), `zset_time`/`zget_time` (842-875), the mapping `map_file`/`unmap_file` (1207-1322),
   `zip_close_archive`, `zipper_file`, `initZip`.
 
 Tests: test/core_lang/test_zip1_swipl.jl (differential rows `t*` against the pin's swipl, two byte-identical runs; kernel-only rows `k*`;
-refusal rows `kr*`). Mutants: tools/mutants/ZIP1.py. The generated R2 table above regenerates at the gate.
+refusal rows `kr*` and `kz*`; zipper-making rows `kw*`). Mutants: tools/mutants/ZIP1.py (256 rows), tools/mutants/ZIP1D.py (the registry). The generated R2 table above regenerates at the gate.
 
 ## RD1 — pl-read.c's stream readers: `read_term/2,3`, `read/1,2`, `$raw_read/1,2`, `$is_named_var/1` (R2)
 
@@ -8274,10 +8614,11 @@ stream, over the reader R1 built (`read_term_from_stream`); the pin tree is swip
 * **DEFERRED, each with its reason (none dropped):**
   * `char_conversion/2` and `current_char_conversion/2` (pl-read.c:552-620, `FRG` at pl-ext.c:120-121): upstream keeps a static
     257-entry table that `init_read_data` hands to the reader when the flag `char_conversion` is true (pl-read.c:851-854, 1430-1433).
-    The kernel has no home for it short of a `PL_global_data` field (a Tier-1 file), and the reader does no conversion (`read_data`
-    has no table). Left to a step that owns the field together with the conversion in `getchr__`; a half port is not made.
-  * `$qq_open/2` (pl-read.c:2425-2468, `O_QUASIQUOTATIONS`): its argument is built by the parser's quasi-quotation reader, which
-    the kernel's reader refuses (R1's decision), so no term of that shape exists. Deferred with the quasi-quotation step.
+    **Since the S12 stack (src/pl-read.jl `initCharConversion`, `pl_char_conversion`, `pl_current_char_conversion`):** the table is
+    `GD->char_conversion_table` and the two predicates read and write it. **Since S13READ** `init_read_data` hands it to the reader under
+    the flag `char_conversion` (`read_data.char_conversion_table`) and `getchr__` converts the characters below 256, as upstream.
+  * `$qq_open/2` (pl-read.c:2425-2468, `O_QUASIQUOTATIONS`): **since the S12 stack** written as `pl_qq_open2_va` (src/pl-read.jl), over the
+    quasi-quotation reader of the same stack (`get_quasi_quotation`, `parse_quasi_quotations`, `read_qq_start`, `read_qq_resume`; handle `read_data.qq_id`).
   * `$code_class/2` (pl-read.c:7402, in the table at 7451): not in the sizing's RD1 list; library/prolog_colour.pl is its one
     caller. Deferred to the library step.
   * The `unify_location` refusal (src/pl-read.jl:1087, the reader's refusal exception, "a stream's location, `stream(S, L, LP, C)`"): a syntax
@@ -8286,16 +8627,25 @@ stream, over the reader R1 built (`read_term_from_stream`); the pin tree is swip
     Rows over `open_string/2` streams that end in a syntax error hit it and are the KNOWN ones.
   * The read_term options the reader refuses: `comments`, `var_prefix`, `quasi_quotations` and `unicode_atoms`
     (the refusal exception in `read_term_from_stream`, existing since R1; rows rt300-rt302 and rt304 pin the refusal). Each waits for the
-    reader feature behind it (comment collection, the variable-prefix flag, quasi-quotations, Unicode atoms).
+    reader feature behind it (comment collection, the variable-prefix flag, quasi-quotations, Unicode atoms). (`quasi_quotations`: the option is read
+    on the S12 stack (`rd.quasi_quotations`, src/pl-read.jl; see `$qq_open/2` above), so a refusal row for it is the gate's to re-pin.)
 * **RD1b, the `blob(Mode)` read option (pl-read.c:669-677, 3605-3670, 3905-3921, 5940-6010, 6771-6790, 6801, 6988; the
   option the toplevel passes, toplevel.pl:1327 and history.pl:80):** ported as upstream has it in `read_term/2,3` and `read_clause/3`:
   `atom_to_blob_mode_ex` takes `error`, `dead` and `resolve` (`rd.blobs`, one new field of `read_data`) and raises
   `domain_error(blob, Atom)` for another atom; the tokeniser claims `<type>(` (`blob_syntax_available`, `blob_name_char`,
   `scan_blob_name`) only in `dead` and `resolve` mode, where an operator is not expected and `<` is no prefix operator of the module.
-  **DIVERGES (owner: the blob step):** a claimed `<type>(` is refused when read (`start_pframe`, the refusal exception), where upstream
-  builds a dead blob (`read_blob_start`, `read_blob_end`, `newDeadBlob`, `lookupLiveBlob`): the kernel has no blob object without a
-  foreign object behind it, and no `rd->blob_start`/atom lock is kept. Text with no `<type>(` reads as upstream's in every mode (the
-  toplevel's `blob(resolve)` reads), rows rt303 and rt305-rt319 pin this; rt320 and rt321 are the KNOWN rows of the refusal.
+  **Since BLOB-READ-1 and BLOB-READ-2 (swipl-devel 18168e62):** a claimed `<type>(` is read as a dead blob: `read_blob_start`, `read_blob_arg`,
+  `read_blob_resume` and `read_blob_end` as upstream's (the arguments are read as terms and dropped from the term stack, the buffer
+  text from the `<` to after the `)` is kept), `newDeadBlob` makes a new atom of the `unavailable` blob type (flags 0: not text, not
+  unique; the text is the atom's name bytes), `blob/2` answers the type the text names (`deadBlobType`), `writeAtom` writes the text
+  by code points (`write_unavailable`), `-(From, To)` is the subterm position. With `blob(resolve)`, `newDeadBlob` first asks `lookupLiveBlob`
+  (`scanLiveBlobs`, src/pl-write.jl: the live blob that writes as the text, found by the address in the text or by the type name; ambiguity falls
+  back to a dead blob). New fields: `read_data.blob_start`, `pframe` `blob_start`, `blob_argv0`, `blob_name`, `blob_pos_start`. Rows rt320 and rt321
+  are cases now; test_blob_dead_swipl.jl holds the dead rows of test_blob.pl, the `blob_resolve` rows and the white-box rows.
+  `compare/3` and the standard order of two dead blobs go by text, then length, then identity (`compare_unavailable`, the type's `compare` slot;
+  S13DIVTHR4; rows bd90 and bd91). **DIVERGES, named (paths to close):** (1) closed. (2) No atom lock (`rd->locked`, `unlock`): the kernel has no
+  atom GC; close: an atom GC. (3) The address a kernel blob writes is its atom word, `<type>(0x<word>)`, not a C address (the zipper rows wait for ZIP1).
+  Text with no `<type>(` reads as upstream's in every mode (the toplevel's `blob(resolve)` reads), rows rt303 and rt305-rt319 pin this.
 * **Tier 3:** no Tier-1 file changed and no enum, so no `_enum_hash` entry and no allocation pins (RD1b adds the field `blobs` to
   `read_data`); the manifest gets eleven entries (test/static_analysis_manifest.jl). No battery.
 * **RD2a, the comments collector, `eof_action(error)`, `var_prefix` and the comment hook (pl-read.c at 18168e62: `add_comment` 1626-1661,
@@ -8401,7 +8751,8 @@ What BOOTPRED3 adds (swipl-devel pin `cbf4e1896275`, oracle swipl 10.1.19; writt
   The signal check at every 10000th cell is left out (no signal queue); the stack-use check beside it is kept (row bp3m16, 12000 cells).
 - **`'$inc_message_count'(+Level)`** (`pl_inc_message_count1_va`, src/pl-error.jl, pl-error.c:1457-1474; new table `PL_predicates_from_error`):
   checks that `Level` is an atom and counts it: `error` and `warning` add one to the database's and the local data's counts, any other
-  level is ignored. `statistics(errors, N)` and `statistics(warnings, N)` read the database's counts (rows bp3i11, bp3i12).
+  level is ignored. `statistics(errors, N)` and `statistics(warnings, N)` read the database's counts (rows bp3i11, bp3i12; bp3i13-bp3i17 add the other levels, three errors, both counters
+  together, invalid levels and `'$error_count'/2` of boot/init.pl, R2 T25).
 - **`'$notrace'(-Flags, -SkipLevel)`, `'$restore_trace'(+Flags, +SkipLevel)`** (src/pl-pro.jl, pl-pro.c:317-390, not pl-trace.c): the saved
   state is the tracing and debugging status, the last-call and VMI built-in flag bits (`NOTRACE_*`, 1/2/4/8) and the skip level (-1
   `SKIP_VERY_DEEP`, -2 `SKIP_REDO_IN_SKIP`). Since DBG1-SMALL (audit D-0431 item 2) they read and write the local data's
@@ -8442,8 +8793,8 @@ What EV1 adds (pin `cbf4e1896275`, oracle swipl 10.1.19; written edit-only over 
   `prolog_listen(untable, untable_reconsult)` registers), thread start/exit and `PL_thread_at_exit` (pl-thread.c, TH1; the thread events throw `NotPortedError`, a C-function listener counts as a failure),
   `delayEvents` in `unloadFile`/`endReconsult` and `reconsultFinalizePredicate` (pl-srcfile.c, pl-proc.c:1937: the reload step), transactions (pl-transaction.c), `cleanupEvents` (`PL_cleanup`, pl-init.c:2037),
   `freePrologLocalData` (pl-setup.c:1796), and `unallocDefinition` (no such function).
-- **DIVERGES (representation only, each needs the audit's D-entry):** a list is a Vector (no head/tail chain, no lock; `call_event_list` walks a SNAPSHOT); a closure is the term's record
-  (`fastheap_term`: upstream's relocatable cells need the word stacks); attributed variables in a closure are unchecked; the foreign frame of `prolog_unlisten/2` is closed at the return;
+- **DIVERGES (representation only, each needs the audit's D-entry):** a list is a Vector (no head/tail chain, no lock; `call_event_list` walks a SNAPSHOT); a closure is a
+  `fastheap_term`, relocatable cells as upstream's, its indirects in a vector of their own; the foreign frame of `prolog_unlisten/2` is closed at the return;
   `definition.events` is typed `event_list{T, definition{T}}` (the struct cycle).
 - **KNOWN DIFFERENCE, no row:** a listener that unlistens itself while the list is walked (upstream walks the live chain; the snapshot cannot see it).
 
@@ -8488,7 +8839,7 @@ remaining pl-dict.c predicates), which was not on main and rides in the same gat
 - **Reader.** `Tag{Key:Value, ...}` is read by `read_dict_start` (the class token: an atom, a variable or `_`), `read_dict_key` (`Key:` and the value request, `maxpri` as the arguments'),
   `read_dict_resume` (`,` or `}`) and `read_dict_end` (closes the positions and calls `build_dict`). With `subterm_positions`, the term is `dict_position/5` with
   `key_value_position/7` elements (`end_range` reads a value's end from its position term). A variable tag is tied to its variable on the term stack (`X{a:X}` shares), and
-  `build_dict` sorts the keys with `dict_order_term_refs` (a duplicate answers `duplicate_key(Key)`). Keys are small integers (+-2^56 as swipl: beyond it `key_domain`) or atoms.
+  `build_dict` sorts the keys with `dict_order_term_refs` (a duplicate answers `duplicate_key(Key)`). Keys are small integers (+-2^55 as swipl af9e2e7e, +-2^56 at 10.1.16: beyond it `key_domain`) or atoms.
 - **The mode** is the module's `var_tag` flag (`VARTAG_*` bits of `module_t.flags`, default `dict` = bits 0, so a fresh module needs no initialisation and no struct changed):
   `dict` makes an anonymous tag a variable, `#` the atom `dyndict`, `warning` the same after a message, `error` raises `var_tag`, `attvar` builds an attributed variable (`build_attvar`:
   each pair an attribute; `= : Value` labels the variable, `build_labeled_subterm`). `setVarTagFlag(ld, atom, flags)` and `getVarTagFlag(T, flags)` are the pure helpers; a bad atom
@@ -8555,19 +8906,12 @@ os/pl-option.c (`get_optval`'s `OPT_INT64`). Sizing: evidence/R2/lb5_sizing.md o
   the `OPT_INT64` branch of `get_optval`. (src/pl-write.jl): `write_length_options`, `write_size/4` registered `PL_FA_TRANSPARENT`, no ISO flag, as upstream.
 - **DIVERGES (each in a comment at its site)**: `getStreamWithPosition` answers the stream or `nothing` (no lock to release); `current_io` answers `existence_error` where
   upstream dereferences a NULL current stream; no lock (`releaseStream`) anywhere.
-- **DIVERGES — write_size/4 (representation only; audit D-0388 item 6 rules when it is in a gate; OWNER: the stream layer's custom-write-function step)**:
-  upstream writes into a stream of its own (`limit_size_stream`, function set `Swrite_lss`) that tracks the position of every character and fails the write with
-  `EINVAL` as soon as the width or the height passes the limit. The kernel's stream layer has no custom write function (its function sets are the memory, string
-  and OS-file ones), so the term is written into a memory stream (`tellString`/`toldString`, with the ISO flag cleared and restored as upstream does) and
-  measured AFTERWARDS: the UTF-8 text is walked with `Supdatepos` over a fresh `IOPOS`, the width is the largest `linepos`, the height `lineno + 1` (0 for no text).
-  **Limits are checked after the write, not during it**: the answers are the same, and the two differ only for output that would exhaust memory (produced in
-  full before the call fails). **Owner: S2b** (audit D-0389; row below and in evidence/R2/status_board.md). Upstream (pin cbf4e1896275): `write_size` (pl-write.c:3366-3430)
-  writes into a `limit_size_stream` whose function set `lss_functions` (pl-write.c:3352-3357) has its own `Swrite_lss` (:3293-3350); it checks the limits per buffer and
-  breaks the write with `errno = EINVAL` (:3338). The kernel's stream layer has no custom write function. S2b removes this DIVERGES.
+- **write_size/4** writes into a stream of its own since S13WRITE3 (`limit_size_stream` is the record of the open function set `Sfilterfunctions`, its
+  `Swrite_lss` and `Sclose_lss` the set's `write` and `close`): wide characters, a buffer of 100, the write ends when a limit is passed and the error of
+  that is cleared, as upstream. Rows: test/core_lang/test_s13write3_swipl.jl.
 - **Known differences and flags for the audit**: (1) `set_stream(S, alias(user_input))` sets `LD->prompt.next` (upstream :2224-2225) since R2 LB5b: the field `prompt_next` is the
-  last of `PL_local_data` (src/pl-global.jl). DIVERGES: the flag is only set here. Since R2 TOP1 three readers are ported (`PL_write_prompt` :1884, `PL_prompt_next` pl-fli.c:5349,
-  `resetProlog` pl-pro.c:67; see the block "R2 TOP1"); `Sread_user` pl-file.c:5992-6004, `wrapIO` :6150 and pl-os.c `Sread_terminal` stay. **Owner: TOP1b (status board)**;
-  removal condition: TOP1b ports those readers and they clear and set the flag as upstream does. Rows: test/core_lang/test_lb5b_prompt.jl (white-box; swipl cannot
+  last of `PL_local_data` (src/pl-global.jl). `ResetTty` (from `initIO`) sets it at start-up too. Since R2 TOP1 three readers are ported (`PL_write_prompt` :1884, `PL_prompt_next` pl-fli.c:5349,
+  `resetProlog` pl-pro.c:67; see the block "R2 TOP1"); `Sread_user` pl-file.c:5992-6004, `wrapIO` :6150 and pl-os.c `Sread_terminal` are ported too. Rows: test/core_lang/test_lb5b_prompt.jl (white-box; swipl cannot
   read the flag). (2) A stream captured as a standard alias and then closed leaves the standard slot as it is
   (`restoreStandardStream`: NOT STARTED); the rows restore the alias inside the row. (3) `current_input/1` and `put_char/1,2` were outside the sizing's list; they
   are the twin of `current_output/1` in one upstream function and upstream's aliases of `put_code`. (4) Rows lb010-lb011 pin swipl's answer for
@@ -8586,22 +8930,18 @@ UPSTREAM: swipl-devel cbf4e1896275 — os/pl-stream.c (`Sseek64` :2020, `Stell64
 os/pl-file.c (`seek/4` :5613, `set_stream_position/2` :5569, `setStandardStream` :331, `restoreStandardStream` :374, called from the stream lookup at :898).
 
 - **What S2b will hold**: a stream with a function set of its own (the kernel's function sets are the memory, string and OS-file ones: `Smemfunctions`, `Sstringfunctions`,
-  `Siofunctions`), `Sseek64`/`Stell64`/`Sunit_size`, `seek/4`, `set_stream_position/2`, the write_size/4 custom write function, and `restoreStandardStream` (a captured
+  `Siofunctions`), `Sseek64`/`Stell64`/`Sunit_size`, `seek/4`, `set_stream_position/2`, and `restoreStandardStream` (a captured
   standard stream that is closed: the kernel leaves the standard slot as it is; upstream restores the saved original at the next lookup, pl-file.c:898).
-- **Until then**: LB5's rows that restore a standard alias do so inside the row and cite S2b in their comment; write_size/4 measures after the write (the DIVERGES above).
+- **Until then**: LB5's rows that restore a standard alias do so inside the row and cite S2b in their comment.
 - **SEEK (wip/seek-r1; unrun when this was written)**: `Sunit_size`, `Sseek64`, `Sseek`, `Stell64`, `Stell`, `Sread_pending`,
   `Spending`, `seek/4`, `set_stream_position/2` and `set_end_of_stream/1` are ported ahead of S2b over the function sets the kernel
-  has (`S_seek64` dispatches on them; a Julia IO seeks with Julia's `seek`). S2b keeps the custom function sets, `Swrite_lss` with
-  `write_size/4`'s write function, and `restoreStandardStream`. Tests: `test/files/test_seek_swipl.jl`; mutants:
+  has (`S_seek64` dispatches on them; a Julia IO seeks with Julia's `seek`). The open function set is
+  `Sfilterfunctions` (STREAMX); `write_size/4` writes through it since S13WRITE3. Tests: `test/files/test_seek_swipl.jl`; mutants:
   `tools/mutants/SEEK.py`. Known difference, pinned there: `set_end_of_stream/1` on a pipe raises
   `permission_error(set_end_of_stream, stream, S)` (swipl: `existence_error(stream, S)`, from `ftruncate`).
 
-Known-difference checklist item (SEEK rows): test/files/test_seek_swipl.jl compares 95 of its 99 rows with swipl's answers and pins the
-kernel's refusal of the other four (`_SEEK_REFUSED`), swipl's answer in a comment beside each pin and in the .out. **t21, t22** (owner:
-ENC1) call `get_code/2` on a UTF-16BE stream: `NotPortedError`, "Sgetcode: encoding ENC_UTF16BE" (swipl: `r(2,
-'$stream_position'(2,1,0,4), 25958)` and `2-25958`). **t35, t90** (owner: ATOM1) read a file's text holding the character 0 into an atom:
-`NotPortedError`, "an atom containing the character 0 (a Symbol cannot hold it)" (swipl: `4-'ab\0\0c'` and `'ab\0\0'`). Each pin is
-replaced by swipl's row when its owner step lands.
+SEEK rows: test/files/test_seek_swipl.jl compares all 99 rows with swipl's answers. t35 and t90 read a file's text holding the
+character 0 into an atom (swipl: `4-'ab\0\0c'` and `'ab\0\0'`; NUL-ATOM-1).
 
 ## TAB1-min — the load-time slice of tabling: pl-tabling.c's reserved node and attributes, pl-wrap.c's closure and `'$c_wrap_predicate'/5`, pl-supervisor.c's wrapper branch (R2, swipl-devel cbf4e189)
 
@@ -8625,8 +8965,8 @@ every claim below is UNVERIFIED until the gate). The aim is that boot/tabling.pl
   wrapped predicate (`unify_closure`); the idle `index_context` literal in src/pl-global.jl carries all seven. The three names are in `VMI_RUN` (src/pl-wam.jl), each label a
   NAMED REFUSAL (at that time; `S_WRAP`/`S_CALLWRAPPER` have bodies since WRAP1 and `S_TABLED` since TAB1 TB3): `NotPortedError` naming the instruction, owner `WRAP1` for `S_WRAP` and `S_CALLWRAPPER`, owner `TAB1` for `S_TABLED`. Removal condition: a wrapped goal is
   called (WRAP1: the closure branch of `I_CALL1`/`I_CALLN`, pl-vmi.c:5482-5520, with the refusal code for `S_WRAP` and `S_CALLWRAPPER`), a tabled goal is called (TAB1: `S_TABLED`,
-  tries, `start_tabling/3`). Installing a wrapper (`'$c_wrap_predicate'/5`) never enters them. `:I_NOP` (code 0) stays the first declared opcode outside `VMI_RUN`, so
-  test/foreign/test_query.jl:305-330 keeps its refusal. LB4 b2's `I_YIELD` and `I_CUTCHP` (159, 160) precede them and `I_RESET` .. `I_SHIFTCP` (164..168) follow, as in pl-vmi.c; a renumber of the
+  tries, `start_tabling/3`). Installing a wrapper (`'$c_wrap_predicate'/5`) never enters them. `:I_NOP` joined `VMI_RUN` with S13REFUS2, so no
+  declared opcode is outside it (test/foreign/test_query.jl asserts it). LB4 b2's `I_YIELD` and `I_CUTCHP` (159, 160) precede them and `I_RESET` .. `I_SHIFTCP` (164..168) follow, as in pl-vmi.c; a renumber of the
   landed steps' whole table to pl-vmi.c's order is a separate decision (audit D-0407); no test or tool pins 161..163 but the rows of test_tabling_min_swipl.jl.
 - **DIVERGES (representation only):**
   1. `table_props` sizes (`abstract`, `subgoal_abstract`, `answer_abstract`, `max_answers`) are `Int` with -1 for `(size_t)-1` ("none", `infinite`); a size above `typemax(Int)` is
@@ -8638,7 +8978,7 @@ every claim below is UNVERIFIED until the gate). The aim is that boot/tabling.pl
      threads the database through those callers. The 3-argument method (used by `_assertDefinition!` and the tabling attribute setter) is the whole function. Owner TAB1.
   4. (CLOSED by WRAP1, see the WRAP1 section.) Printing a closure (`<closure>(m:p/1)`, pl-wrap.c `write_closure`) needed a blob write hook in the writer.
   5. The closure is a RECORD (`closure{T}` in `gd.closure_refs`; the blob's payload is its number), not a memcpy of `struct definition` in the blob; the blob type has no
-     `release`/`write`/`acquire`/`save`/`load` slots; atoms keep no reference counts, so `unregisterWrappedSupervisor` is a no-op (audit D-0388 item 5, Q1 (a); owner WRAP1).
+     `release`/`write`/`acquire`/`save`/`load` slots; atoms kept no reference counts then, so `unregisterWrappedSupervisor` was a no-op (it now gives the two atoms back) (audit D-0388 item 5, Q1 (a); owner WRAP1).
   6. T3's opcode numbers (161..163) follow the tail of the table (from `B_ARG_CF`) in pl-vmi.c's relative order, where upstream's numbers follow the whole VMI list; no behaviour reads an absolute number. Owner: none.
   7. The code behind `S_TABLED` was a named refusal (owner TAB1) when this was written; it has a body since TAB1 TB3 (section TAB1 TB3). `S_WRAP` and `S_CALLWRAPPER` are ported by WRAP1 (see the WRAP1 section).
 - **Left out (each needs its subsystem):** (`wrapped_predicate/2`, `unwrap_predicate/2`, `$wrapped_implementation/3`, `$closure_predicate/2`: ported by WRAP1); the other `$tbl_*` predicates, the
@@ -8712,7 +9052,7 @@ is UNVERIFIED until the gate). A table that already exists can be found and aske
   3. A `node_array` is a growable `Vector{Int}` of node ids indexed by `start_id` (no blocks, no concurrent readers); `start_node_ids` is the counter `gd.tabling_start_node_ids` and the cache
      is `ld.tabling.start_nodes` (struct change: src/pl-global.jl, src/pl-setup.jl).
   4. No return-functor cache (`fast_ret_functor` is TB3's): `ret_functor` looks the functor up each time. `unify_trie_ret` builds the `ret/N` term with `PL_unify`; an attributed variable
-     in the call (`O_TRIE_ATTVAR`) is TR3's.
+     in the call (`O_TRIE_ATTVAR`) has two entries in the variables (itself, its attribute list) and is one argument, as upstream.
   5. Only private tables: `variant_table(ld, true)`, `AT_SHARED` and a shared tabled predicate are refused by name (owner TH1); `claim_answer_table` and `clref` do not exist, so a complete table
      is always unified as its symbol and `unify_table_status` (`O_PLMT`, TR4). `$tbl_global_variant_table/1` always fails (there is no shared table); `$tbl_variant_table/1` is deterministic
      (it names the local table; upstream is nondeterministic over the local and the shared one).
@@ -8814,7 +9154,7 @@ Written edit-only by two agents on branch wip/tb5 (TB5, TB5b): NOTHING was compi
   1. The tables of a thread are `gd.tries[ld.tabling.variant_table]`: `get_trie_from_node` returns that trie for a node of the private variant table where upstream walks up to the
      root chunk of the node; a shared variant table (`TRIE_ISSHARED`) raises through `tbl_refuse` with the owner TH1, so do the `O_PLMT` branches of `abolish_table`
      (`take_trie`, `drop_trie`), `destroy_answer_trie` and `clear_variant_table` (`ld == NULL`, the shared table).
-  2. `release_trie_value`: upstream unregisters the trie's symbol when it has one (the atom GC then frees it) and destroys it otherwise; the kernel has no atom reference counts, so
+  2. `release_trie_value`: upstream unregisters the trie's symbol when it has one (the atom GC then frees it; ours unregisters too since, but keeps every blob that is no text) and destroys it otherwise; the kernel had no atom reference counts, so
      a trie that has a symbol is left to Julia's collector and one without is destroyed at once. TR1's `release_value` must call it (TB1's tr1_edits item 4 said "nothing to do").
   3. The IDG parts are TB6's: `orphan_dynamic_table` answers false for every table (`WL_DYNAMIC` is written only by TB6), `collect_dynamic_children`, `reset_table_bulk` and
      `empty_variant_table` raise through `tbl_refuse` for a table with an IDG node or private IDG nodes with shared children; no `idg_release_registry`, `idg_registry_release_n`,
@@ -8827,8 +9167,7 @@ Written edit-only by two agents on branch wip/tb5 (TB5, TB5b): NOTHING was compi
   6. `sweep_orphan_dynamic_tables`: upstream's callback `collect_orphan_dynamic_table(node, ctx)` is a closure over the buffer `b`; `destroy_delay_info_table(gd)` returns the
      `map_trie_node` callback `map(tr, nid)`.
   7. `untable_from_clause(gd, ld, cl)` takes the database and the local data and reads the first instruction of the clause through `decode`; `fatalError` is an `error`. **The call
-     sites do not exist before LB6b:** upstream calls it from `unloadFile` (pl-srcfile.c:1476) and `endReconsult` (:1544, `delete_old_predicates`); the kernel has neither function
-     yet, so the `untable` event of a reloaded `'$tabled'/2` clause is raised from nowhere until LB6b, which calls `untable_definition_clauses` (ORIGINAL: the loop of
+     sites are written on the S09 stack:** upstream calls it from `unloadFile` (pl-srcfile.c:1476) and `endReconsult` (:1544, `delete_old_predicates`); the kernel's `unloadFile` and `delete_old_predicates` (src/pl-srcfile.jl) call `untable_definition_clauses` (ORIGINAL: the loop of
      pl-srcfile.c:1460-1478) where upstream calls `untable_from_clause`. The row is in docs/r2_owners.tsv (the LB6 reconsult row).
   8. `setDynamicDefinition!(gd, def, isdyn)` and `resetProcedure!(gd, proc, isnew)` carry the database (upstream's `freeCodesDefinition(def)` reaches `LD`/`GD` from globals): one shared
      body each (`_setDynamicDefinition!`, `_resetProcedure!`, `gd::Union{Nothing,PL_global_data}`); the 2-argument methods stay for callers without a database (src/pl-ext.jl boot,
@@ -8845,9 +9184,9 @@ Written edit-only by two agents on branch wip/tb5 (TB5, TB5b): NOTHING was compi
   is `get_trie_from_node`'s, which `abolish_table` calls first and which reads the same flag of the same trie, so the refusal written in `abolish_table` itself is behind it. Measured over the white-box rows of the file (S3p counters, reverted): the `TRIE_ISSHARED` test in `abolish_table` is reached 6 times with the flag set 0 times; the guard of `get_trie_from_node` is reached 12 times with the flag set once (the row, raising). Case analysis: nothing between the two tests writes the flag, so the branch in `abolish_table` is true only where `get_trie_from_node` has already raised, and is a no-op otherwise. TB5-A9 is a candidate EQUIVALENT, left to the audit to rule; src untouched for it. The row
   "abolish_table of a shared table is refused by name" in test/core_lang/test_tabling_abolish_swipl.jl pins the exact text that raises and that nothing is touched; TH1 replaces
   both refusals with `take_trie`/`drop_trie` and the row with swipl's answer above.
-- **The call sites of `untable_from_clause` (TB5-U1, TB5-U5; item 7 above).** No kernel function calls `untable_from_clause` or `untable_definition_clauses` before LB6b; test/core_lang/test_tabling_abolish_swipl.jl
+- **The call sites of `untable_from_clause` (TB5-U1, TB5-U5; item 7 above).** Before the S09 stack no kernel function called `untable_from_clause` or `untable_definition_clauses`; test/core_lang/test_tabling_abolish_swipl.jl
   calls them directly (events pinned from swipl's reload of a file that loses its `'$tabled'/2` clauses; the failing-listener row is kernel-only and pins the kernel's own answer).
-  The rows led to two lookups of these two functions being corrected (the functions have no src caller): the `'$tabled'` test now compares the definition's `sym_key` with the `sym_key` of the name (before: a built-in atom word under an id the table spells `dtabled`), and the procedure is looked up by the name's `sym_key`, which is what `isCurrentProcedure` takes (before: an atom word). Both now use the idiom of the rest of the file (`sym_key(mk_sym(T, :name))`, `sym_key(_atom_value(ld, nameFunctor(...)))`). LB6b's call sites reach the corrected lookups.
+  The rows led to two lookups of these two functions being corrected (the functions have no src caller): the `'$tabled'` test now compares the definition's `sym_key` with the `sym_key` of the name (before: a built-in atom word under an id the table spells `dtabled`), and the procedure is looked up by the name's `sym_key`, which is what `isCurrentProcedure` takes (before: an atom word). Both now use the idiom of the rest of the file (`sym_key(mk_sym(T, :name))`, `sym_key(_atom_value(ld, nameFunctor(...)))`). The call sites of the S09 stack (`delete_old_predicates`, `delete_pending_clauses`) reach the corrected lookups.
 - **Deferred, each with its owner:** the abolish of a table under evaluation (`delayed_destroy_table` sets `TRIE_ABOLISH_ON_COMPLETE`; the completion code that reads it is TB2), the
   depending worklists and the delay info back-references (TB4), the IDG registry (TB6), the shared tables (TH1), the answer discard (test_answer_discard.pl: compiled tries, TB3).
 - **To verify at the gate:** the second `'$tbl_destroy_table'(T)` on a trie the first call destroyed (swipl answers true: the pin row abd02; the kernel's `trie_delete` of a node id the
@@ -8896,7 +9235,7 @@ run when this block was written; every claim is UNVERIFIED until the gate.
      `closure.supervisor_crefs`), where upstream's operands are the clause references. `unwrap_predicate/2` installs both code and table back. ORIGINAL, no upstream counterpart.
   3. A non-deterministic foreign predicate that is wrapped retries (`shallow_backtrack`, `deep_backtrack`, src/pl-wam.jl:5361, :5476) in `innermost_supervisor(gd, DEF)` (src/pl-wrap.jl:207):
      the kernel re-derives a foreign frame's code by `DEF.codes`, which for a wrapped predicate is the wrapper; upstream's choice point holds the code pointer. ORIGINAL.
-  4. `write_closure` (src/pl-wrap.jl, called from `writeAtom`, src/pl-write.jl:881-887) writes through `PutToken` (a token break, as the other blobs' hook) where upstream's `Sfprintf` writes raw; it closes TAB1-min DIVERGES item 4.
+  4. (CLOSED by S13CQ.) `write_closure` (src/pl-wrap.jl) is the `write` hook of `closure_blob` and writes raw, as upstream's `Sfprintf`; it closes TAB1-min DIVERGES item 4.
   5. `get_procedure_resolve_head` (src/pl-wrap.jl:341) is `get_procedure`'s `GP_RESOLVE` arm without `GP_NAMEARITY` (a head), which the kernel's `get_procedure` has only for `GP_DEFINE`. ORIGINAL.
   6. `$wrapped_predicate/2` builds `Name-ClauseRef` with `PL_unify_functor`/`PL_unify_arg` where upstream uses `PL_unify_term`; `$wrapped_implementation/3` builds the goal by `unify_wrapped`.
 - **NOT done (owner WRAP1b):** the 2-argument `freeCodesDefinition!` refusal (docs/r2_owners.tsv row 271; TAB1-min DIVERGES item 3): `setDynamicDefinition!` (~10 callers in four files),
@@ -8904,7 +9243,7 @@ run when this block was written; every claim is UNVERIFIED until the gate.
   raises by name.
 - **Closes (when the gate is green):** docs/r2_owners.tsv rows 104 (`pred:$wrapped_implementation/3`), 145 (`pred:unwrap_predicate/2`), 218 and 219 (the `S_WRAP` and `S_CALLWRAPPER` refusals). The two predicates
   `$wrapped_predicate/2` and `$closure_predicate/2` had no row and are ported here, so need none.
-- **Left out (unchanged):** the closure blob's `release` (no atom GC: closures live in `gd.closure_refs` for ever), the GC walker's `setStartOfVMI` comment of `S_CALLWRAPPER` (no GC walker reads `DEF`).
+- **Left out (unchanged):** (the closure blob's `release` was left out here; S13BLOBREL2 installed it) the GC walker's `setStartOfVMI` comment of `S_CALLWRAPPER` (no GC walker reads `DEF`).
 
 Tests: test/core_lang/test_wrap_swipl.jl (+ .pl/.out), pins from the oracle swipl 10.1.20 (18168e62). Mutation list: tools/mutants/WRAP1.py is a LATER step.
 
@@ -8925,7 +9264,7 @@ Part A is the algorithm file and its records; part B (the PRED_IMPLs `trie_new/1
      `trie_node.children` holds `0` (none), `(id<<1)|1` (a single child, upstream's TRIE_SINGLE_CHILD tag) or `bid<<1` (a block): `single_child_code`, `children_block_id`, `block_code` (src/pl-trie.jl:110-114; records
      src/pl-incl.jl:1353-1445). The positions in a block are 1-based, `block_find` returns 0 where upstream returns -1 (src/pl-trie.jl:268), `child_hash` is the 64-bit multiplicative hash on `UInt64`. A freed chunk node stays in the arena on the head
      chunk's free list (linked through `parent` as upstream), a freed individual node's id goes on `trie.free_ids` (src/pl-trie.jl:612, :672).
-  2. **No atom reference counts and no atom-GC** (audit D-0453 Q5): `acquire_key`, `release_key`, `mark_new_key`, `register_chunk_keys`, `release_chunk_keys`, `markAtomsInTries`, `freeZombieTrieChunks` and the global chunk
+  2. **No atom reference counts and no atom-GC then** (audit D-0453 Q5; both are ported since): `acquire_key`, `release_key`, `mark_new_key`, `register_chunk_keys`, `release_chunk_keys`, `markAtomsInTries`, `freeZombieTrieChunks` and the global chunk
      list (`link_chunk`, `unlink_chunk`, `gprev`, `gnext`, CHUNK_ZOMBIE handling) are left out; `CHUNK_ZOMBIE` and `CHUNK_REGISTERED` are declared and never set (src/pl-trie.jl:55-60). The chunk bookkeeping that stays
      (`used`, `live`, `free`, `nfree`, `sweep_at`, `bytes`) is what the free-list discipline and `stat_trie`'s sizes need. Removal condition: an atom-GC step.
   3. **No locks** (owner TH1): `lock_children` and `unlock_children` are left out; `TRIE_CONCURRENT` (src/pl-incl.jl:1307) is kept because it decides how nodes are allocated (individually, no chunks: `trie_new/1` sets it) and whether a replaced
@@ -8950,7 +9289,7 @@ Part A is the algorithm file and its records; part B (the PRED_IMPLs `trie_new/1
   14. **The node handle is an integer** (src/pl-trie.jl:1888, :2041): `trie_insert/4` hands out `(trie.serial << 32) | node id` through `PL_unify_integer` and `trie_term/2` reads it with `PL_get_pointer_ex` (as upstream: a non-integer is `type_error(address, X)`), where upstream's handle is the node pointer (`PL_unify_pointer`). A handle naming no live trie or no node is `existence_error(trie_node, Handle)` where upstream dereferences the pointer.
   15. **`ukey_state{T}` owns its argument stack, and there is no retry loop** (src/pl-trie.jl:1662, :1699, :1794): upstream pushes the `(next location | umode)` words on the engine's argument stack (`pushArgumentStack`, `a_offset`); the state holds a `Vector{Tuple{Int, Bool}}`, so there is no `destroy_ukey_state`. `unify_trie_term(ld, tr, nid, term)` takes the trie, returns `(rc, parent)` and on GLOBAL_OVERFLOW returns `raiseStackOverflow` (upstream: `Undo`, `makeMoreStackSpace`, `init_ukey_state(..., reinit)`, retry): the stacks grow on demand, there is no mark to undo to.
   16. **Attributed variables in `unify_key` are ported (TR3; O_TRIE_ATTVAR is defined at the pin, pl-incl.h:256)** (src/pl-trie.jl:~1772, ~1823-1860): a functor key that meets an attributed variable in read mode makes the compound with `assignAttVar` (the wakeup is registered); the keys `TAGEX_TRIE_ATTVAR` (a new attributed variable made in place of `register_attvar(gp)` after `gTop += 3`: `allocGlobalCells!` and `register_attvar`; the attvar cell is recorded in `ukey_state.attrs`, upstream's `varinfo.attributes`) and `TAGEX_TRIE_ATTVAR_END` (read mode: `assignAttVar` of the new attvar to the term's value, or its attributes unified with the term's attvar; the table case `TRIE_ISTABLE` is ported as upstream and reached from TB1 on) are upstream's branches without `hasGlobalSpace(0)` (the stacks grow on demand) and with `unify_ptrs_cells` returning a Bool; an atom or integer key that meets one is bound by `bindConst` (it wakes as `h_const` does). Indirect keys use `extern_indirect` of the trie's table (item 7), written by `_vword_at!` and unified by `_unify_const_loc`.
-  17. **`trie_new/1` tries are TRIE_CONCURRENT and live in `gd.tries`** (src/pl-trie.jl:~1900): upstream registers and unregisters the symbol atom (`PL_unregister_atom`); there is no atom-GC here, so a trie lives as long as `gd.tries` (`trie_destroy/1` empties it, the record stays).
+  17. **`trie_new/1` tries are TRIE_CONCURRENT and live in `gd.tries`** (src/pl-trie.jl:~1900): upstream registers and unregisters the symbol atom (`PL_unregister_atom`); the atom collector keeps every blob that is no text, so a trie lives as long as `gd.tries` (`trie_destroy/1` empties it, the record stays).
   18. **Attributed variables in `trie_lookup_abstract` (TR3)** (src/pl-trie.jl:~1027-1168): upstream's `avm`/`attvars` buffers are the vector `attvars` of `(compound depth, attvar location)` made on the first attributed variable; `vars` receives, for an attributed variable, a PAIR (its location, the location of its attribute list) and the restore loop skips the second of the pair (a later `unify_trie_ret` of the tabling step, owner TB, counts the pair as one return variable: upstream's `trie_ret_arity`, pl-tabling.c :2953-2975). The attributes are walked as a compound with `pushWorkCellAgenda_P0!` (no merge with the last argument's POP) and end with the keys POP and `TAGEX_TRIE_ATTVAR_END`; `TRIE_LOOKUP_CONTAINS_ATTVAR` is never returned (upstream returns it only without O_TRIE_ATTVAR). The `trie_gen` branches (pl-trie.c :3357, :3626, :3743-3871) are TR2's, the compiled attvar keys (:4472-4920, `T_ATTVARA/Z/ZT`, `T_TRY_ATTVAR*`) TR4's; rows: test/core_lang/test_trie_swipl.jl (the keys, `vars`, restored cells), test_trie_preds_swipl.jl t77-t86 and test_trie_attvar_swipl.jl a1-a17 (g0-g15 through `trie_gen/2` run once TR2 is stacked), mutants tools/mutants/TRIE3.py.
 - **Left out / not here (each to its owner):** `trie_gen/2,3`, `$trie_gen_node/3`, `$trie_property/2` and the nested-trie predicates (TR2); compiled tries and clauses, `trie_discard_nodes` (TR4); the attributed-variable branches of `trie_gen` (TR2) and of compiled tries (TR4); `tbl_release_node` and trie-pointer values (TB1); the procedure lookups and the mutex stripes (TR2, TH1);
   the unwrapped `get_trie_from_node` (item 5).
@@ -9052,7 +9391,7 @@ DIVERGES (each also stands at its code):
   2. **`answer_is_conditional` has ONE definition, TB4's `(gd, atrie, nid)`** (dispatcher decision, D-0477): TB3's own two-argument form is deleted; on wip/tb3 alone the three-argument
      method does not exist, so a moded table or `tbl_add_answer_found` runs on the stack with TB4.
   3. **`TN_PRIMARY` is not set by `wkl_mode_add_answer`**: upstream has no such line there; `set_trie_value_word` sets the flag (pl-trie.c:2631), TR1's `set_trie_value_word` does the same.
-  4. **A single answer of a complete table is unified by the VMH `trie_gen_single`** (src/pl-wam.jl, label after `trie_gen_type_error`; the stack edit of TR4, done): `S_TABLED` jumps to it with
+  4. **A single answer of a complete table is unified by the VMH `trie_gen_single`** (src/pl-wam.jl, `_vmh_trie_gen_single!` since S13LOOP2; the stack edit of TR4, done): `S_TABLED` jumps to it with
      `trie_single_value_node(symbol_trie(gd, clref))` and so does `S_TRIE_GEN` for an arity-2 call when `tbl_single_answer` is non-zero; `tbl_single_answer` reads `atrie->data.IDG`,
      which is `nothing` until TB6, so the path is reached only with an IDG node. The TR2 stack edit: `trie_gen_raw` gets `data_kind == TRIE_GEN_DELAY_INFO` (= 2) and calls `unify_delay_info`.
   5. **Nodes are ids, a trie is an argument, NULL is 0 or `nothing`** (every function of the section); `wl` is `nothing` for monotonic tabling; `(size_t)-1` is -1.
@@ -9061,7 +9400,7 @@ DIVERGES (each also stands at its code):
      `compile_trie`, `trie_maybe_discard_nodes` and `procedures_trie_gen_compiled2` are assumed names of TR4.
   7. **`'$tabling':update/7` is looked up at each call** (upstream caches it in `GD->procedures.update7`); the `MSG_TABLING_MODED` and `TABLING_NO_EARLY_COMPLETION` debug topics do not exist here.
   8. **A redo or a cut of `$tbl_answer_c/4` goes to `trie_gen_raw` with no trie** (its state holds the trie and the root); the condition's skeleton is `Key`, upstream `ctx.skel = A2`: read only by `put_delay_set` (TB4).
-  9. **`S_TABLED` has no debugger branch** (`debugstatus.debugging` is never set here): the `S_CALLWRAPPER` goto for it is dropped; frame slots are written through `_frame_arg_slot` (ORIGINAL helper).
+  9. **`S_TABLED`'s debugger branch** (`debugstatus.debugging`: goto `S_CALLWRAPPER`) is there since `debug/0` sets the flag; frame slots are written through `_frame_arg_slot` (ORIGINAL helper).
 
 Tests: test/core_lang/test_tabling_answers_swipl.jl (47 swipl-pinned rows; the taa and tas rows run once TB2 and TB5 are stacked). Mutants: tools/mutants/TB3.py. Manifest: the TAB1 TB3 block of `_manifest_index` in test/static_analysis_manifest.jl.
 
@@ -9121,7 +9460,7 @@ Design and state: lk-channel evidence/TB8/handoff.md, handoff2.md, handoff3.md. 
   `tbl_wl_tripwire`, `tbl_pred_tripwire`, `tripwire_incomplete_subgoals`, `tripwire_scc_subgoals`, `droppable_table`, `children_of_component`, `drop_intermediate_tables`, `sdg_push_root`, `sdg_collect`, `sdg_count_edges`,
   `sdg_unify_table`, `pl_tbl_sdg3_va`, `pl_tbl_incomplete3_va`, registered in `PL_predicates_from_tabling`; src/os/pl-prologflag.jl — the four restraint flags are set by `tbl_set_restraint_flag` and read by
   `tbl_get_restraint_flag` (the stand-in `_tbl_restraint_unlimited` is deleted).
-- **ORIGINAL helpers:** `_tbl_is` (an atom against a name), `_trie_atom` (the atom of a trie), `_tbl_put_pointer` (`PL_put_pointer` of a worklist or component: TB2's `tbl_pointer!` handle), `_tbl_get_thread_id_ex`
+- **ORIGINAL helpers:** `_tbl_is` (an atom against a name), `_trie_atom` (the atom of a trie), `_tbl_put_pointer` (`PL_put_pointer` of a worklist or component: TB2's `tbl_pointer!` handle), `PL_get_thread_id_ex` (pl-thread.jl)
   (`PL_get_thread_id_ex`: the one thread, `main` or 1).
 - **DIVERGES (representation only), owner TB8:**
   1. **Setters and getters return a `Bool` and the value** (`set_restraint_action` the action atom or `nothing`, `set_restraint` the limit or `nothing`) where upstream stores through a pointer; `(size_t)-1` is `-1` and `infinite` is `-1`;
@@ -9130,12 +9469,11 @@ Design and state: lk-channel evidence/TB8/handoff.md, handoff2.md, handoff3.md. 
   3. **The tripwire predicates are looked up** (`lookupProcedure` of `'$tabling':tripwire/3`, `system:answer_count_restraint/0`, `system:radial_restraint/0`), no `GD->procedures` cache; they are Prolog (boot/tabling.pl), so a call needs
      the tabling boot file loaded.
   4. **`droppable_table` takes `ld`** (upstream reads `LD`), and its result is a state of the component (`drop_symbol`, `drop_recompute`); `drop_intermediate_tables` collects the order in a `Vector`.
-  5. **No `PL_register_atom` / `PL_unregister_atom`** around the stored action atoms (no atom collector).
+  5. **No `PL_register_atom` / `PL_unregister_atom`** around the stored action atoms (they are term values; no reference is taken).
   6. **`PL_unify_uint64` of a restraint value is `unify_int64_ex(..., true)`**: the integer unification that raises the type error of upstream (`current_prolog_flag(max_answers_for_subgoal, a)` raises `type_error(integer, a)` in swipl 10.1.20).
   7. **`$tbl_sdg/3`: the graph order is insertion order.** Upstream iterates two `pair_map`s by hash; its tests `msort`. Components, tables and edges are vectors with an `IdDict` index; the handles are `tbl_pointer!`
      integers, not addresses; the flags of a table are consed in upstream's order, so the printed list reads `[negative, pending, executing, delays]`; the variant is read from the variant table of the thread.
-  8. **`PL_get_thread_id_ex` is `_tbl_get_thread_id_ex`**: `main` and 1 name the thread; another atom or integer raises `existence_error(thread, X)`, a variable `instantiation_error`, any other term `type_error(thread, X)`
-     (swipl 10.1.20, probed). `$tbl_incomplete/3` of the thread answers its two counters, `ld.tabling.incomplete_tables` and `ld.tabling.active_components`.
+  8. `$tbl_incomplete/3` of the thread answers its two counters, `ld.tabling.incomplete_tables` and `ld.tabling.active_components`.
   9. **No segstack** (`sdg_push_root` pushes on a `Vector`), no `outOfCore`, no `sdg_init` (the atoms are interned where they are built).
 - **Refusal sites of TB1, TB2 and TB3 that TB8's functions replace** (replaced on wip/tb8m, the branch that merges wip/tb8 over the TB5-TB7 tree: commits `get_answer_table`, `tbl_add_answer_found` answer size, answer count, `table_complete_all`; the refusal key of these sites is the generic `refusal:src/pl-tabling.jl::tbl_refuse::what`, which stays for the other owners' sites):
   - wip/tb1 `get_answer_table` (pl-tabling.c:3138-3146): the subgoal-size tripwire refusal becomes `tbl_pred_tripwire(ld, def, action, max_table_subgoal_size)`: true resets `sa` to unlimited and retries the lookup, false returns `nothing`.
@@ -9145,7 +9483,7 @@ Design and state: lk-channel evidence/TB8/handoff.md, handoff2.md, handoff3.md. 
   - wip/tb3 `tbl_add_answer_found`, the answer-size restraint (pl-tabling.c:4800-4806): `add_radial_restraint(ld)` for `bounded_rationality`, else `tbl_wl_tripwire(ld, wl, action, max_table_answer_size)`.
   - wip/tb3 `tbl_add_answer_found`, the answer-count restraint (pl-tabling.c:4824-4850): `generalise_answer_substitution` and `add_answer_count_restraint` for `bounded_rationality`, else `tbl_wl_tripwire(ld, wl, action, max_answers_for_subgoal)`.
   - wip/tb3 `tbl_add_answer_found`, `add_anyway` (pl-tabling.c:4851-4857): the IDG add flag (`TN_IDG_ADDED`, `new_answer`) while the IDG node reevaluates, added with the count restraint.
-- **Left out (each to its owner):** the IDG (TB6) and threads other than `main` (TH1): `$tbl_sdg/3` and `$tbl_incomplete/3` read the one thread's state.
+- **Left out (each to its owner):** the IDG (TB6) and nothing of threads: `$tbl_sdg/3` reads the calling thread's state, as upstream, and `$tbl_incomplete/3` that of the thread it names.
 - **Owner table:** `$tbl_sdg/3` and `$tbl_incomplete/3` are rows of `cfile:pl-tabling.c` (group T5 of the PIN1 note); the note of that row records that TB8 ports them. The generated R2 block of this file is regenerated at the gate, not edited by hand.
 - **Known hazards (not tested):** `tbl_pred_tripwire` with a `nothing` definition (upstream would fail the same way; the stack guards the call); the compile risks listed in handoff2.md item 7 are UNVERIFIED.
 
@@ -9230,7 +9568,7 @@ DIVERGES:
   `autoload_loop` is set by `test_autoload_loop` and cleared only there, as upstream.
 - **The chain is a vector** (innermost last) instead of a linked chain of stack cells (`struct definition_chain cell` on the C stack).
 - **The loop report is collected**: upstream's `Sdprintf` ("ERROR: autoload loop:", the chain lines, innermost first up to the definition)
-  goes to `ld.messages` through `_qlf_Sdprintf!` (src/pl-qlf.jl), as the boot loop's; the kernel has no stream-side `Sdprintf`. The retry
+  goes to the error stream through `_qlf_Sdprintf!` (src/pl-qlf.jl), which also keeps the text on `ld.messages`. The retry
   report (`warning("[Thread %d]: exception handler failed to define %s")`, the thread number is 1) is pl-init.c's `warning`, ported as
   `warning` (src/pl-init.jl; added later, unrun when this was written): print_message(error, message_lines(Lines)), or the text on `user_error`
   where upstream does not call Prolog. Its differences from `vwarning` are the `DIVERGES` lines at the function: `GD->initialised` is not tested
@@ -9324,8 +9662,8 @@ DIVERGES (representation only unless marked):
 - `break/0`'s owner in docs/r2_owners.tsv (`pred:break/0`, line 109) is DBG1 and moves to TOP1b at the owners step; until then the port check may report the line.
 
 The audit ruled on where the stream handle's local data lives (A-0321 Q1; `IOSTREAM.handle` is at the four-member Union limit of test/test_type_discipline.jl
-`field_type_ok`): pieces **E** and **F** are written, see "TOP1b (E, F)" below. **G** (`ResetTty` in `initIO`, `Sread_terminal`; the LB5b `prompt_next` rows flip false to
-true in the same commit) and **H** (`_query_run_at_halt` onto `query_loop`, src/pl-init.jl; its own gate) are NOT written.
+`field_type_ok`): pieces **E** and **F** are written, see "TOP1b (E, F)" below. **G** (`ResetTty` in `initIO`, `Sread_terminal`; a fresh local data has `prompt_next` true) is
+written in S13TTY1; **H** (`_query_run_at_halt` onto `query_loop`, src/pl-init.jl; its own gate) is NOT written.
 
 Tests: test/core_lang/test_top1b_swipl.jl (twelve testsets; seven swipl 10.1.19 pins tb01, tb02, tb03, tb03n, tb04, tb06a, tb06b generated by
 evidence/TOP1B/gen_top1b_rows.py and held between `# PINS-BEGIN` / `# PINS-END`; the rest hand-written from the C with the line named, every row
@@ -9391,7 +9729,7 @@ files, swipl-devel cbf4e189:
 - **The stand-ins go.** boot/init.jl and the `_boot_*!` clause builders of src/pl-ext.jl (init.pl, syspred.pl, bags.pl,
   attvar.pl, when.pl sets) are deleted: those predicates are defined by the boot files themselves.
 - **pl-qlf.c** `addClauseWic`: a clause the boot cannot compile prints `Failed to compile: ` followed by the clause
-  (`pl_write(term)`, pl-qlf.c:3220-3238; `_qlf_pl_write!`).
+  (`pl_write(term)`, pl-qlf.c:3220-3238: the text to the error stream, the clause to the current output; both also kept on `ld.messages`).
 - **pl-error.c** `printMessage` / `printMessagev` (pl-error.c:992-1063): a message calls `print_message/2` of
   boot/messages.pl in a foreign frame, nesting bounded by `OK_RECURSIVE` (10), the wakeup state saved and restored, the
   fallback branches' `Sdprintf`/`PL_write_term(Serror, …)` collected on `ld.messages` as the boot loop's diagnostics are
@@ -9407,6 +9745,14 @@ files, swipl-devel cbf4e189:
   rows on the thread paths (`$mt_load_file`, with_mutex, message queues) are pinned as DIVERGES with the upstream line.
   Open for the audit: `-O` at the boot (the oracle rows are generated without it), `open_shared_object` (syspred.pl's
   foreign-library branches).
+- **`open_shared_object/2,3` binds everything at open** (DIVERGES, recorded 2026-12-22, S13DT): an object with an
+  unresolvable function is refused under every option; swipl 10.1.20 binds lazily by default and opens it, refusing
+  only under `now(true)`. Comment at `open_shared_object` (src/pl-load.jl), pinned in test/db/test_s13cz_swipl.jl.
+- **`statistics(erased_clauses, _)` after clause GC** (DIVERGES, recorded 2026-12-22,
+  S13DT): after one retracted clause and two collections swipl 10.1.20 still counts 1, here
+  0 (no lingering clause references; upstream's cause not traced). Comment at
+  `cleanDefinition!` (src/pl-proc.jl), pinned in
+  test/core_lang/test_erased_clauses_swipl.jl.
 
 Tests: test/db/test_boot_image_swipl.jl (T1 predicates, T3 source files, H12), test/db/test_boot_clauses_swipl.jl (T2: a
 hash per static predicate, 1389 rows), test/db/test_boot_messages_swipl.jl (T4: the boot messages); oracle swipl 10.1.19, two
@@ -9460,7 +9806,7 @@ cbf4e189.
   L5 FLIPPED at the LB4 b2 gate (audit D-0410
   item 7): redefineProcedure no longer refuses, and both rows (a predicate another file defined; asserted-then-file) load as
   swipl 10.1.19 loads them (`ok`, then `warning redefined_procedure(static, s/1)`), compared with `@test ours == theirs`.
-  L6 a reconsult: deferred, NotPortedError raised in startConsult (src/pl-srcfile.jl), owner LB6.
+  L6 a reconsult: `startConsult` starts a reload on the S09 stack (`startReconsultFile`, src/pl-srcfile.jl); it raised NotPortedError on main before.
 - **T1 driver** (fixed): `locked` is read as `'$get_predicate_attribute'(M:H, system, 1)` (pl-proc.c:3472-3473); the
   driver had asked predicate_property(_, system), which syspred.pl does not define, and compared 0 with P_LOCKED.
 - **T2 rewritten rows**: the four `_BC_REWRITTEN` hashes are swipl's, computed by the driver over the clause texts the
@@ -9515,11 +9861,8 @@ setlocale, 0)`, with `lccats`) is ported ahead of the rest of that file.
   `existence_error(locale, Name)` every time because its `errno` stays ENOENT by accident. The kernel clears `errno` before
   the call (`_libc_setlocale`) and reads a failure that left it 0 as ENOENT; another errno (EINVAL for a name of 5000
   characters, row t24) stays `system_error`. Mutants CT1a-A3, A3b, A4.
-- **KNOWN DIFFERENCE (the character 0; owner: ATOM1, PROPOSED on the status board (atoms holding the character 0), src/pl-read.jl:2005):** the kernel's atoms are Symbols and cannot hold the character 0 (`NotPortedError`, 'the
-  term interface', src/pl-read.jl:2005), so rows t25, t26 and t31, which build such an atom with `atom_codes/2`, raise it
-  before `setlocale/3` is reached; the test pins that and carries swipl's answers (t25 `'C'`, t26 `ok`, t31
-  `representation_error(encoding)`). The cut of the name at its NUL stays in `_ctype_chars` (mutant B2, declared
-  equivalent) for the day atoms can hold it.
+- **The character 0 (NUL-ATOM-1):** a locale name may hold it; libc reads the name up to its first NUL (`_ctype_chars` cuts it
+  there). Rows t25 (`'C'`), t26 (`ok`) and t31 (`representation_error(encoding)`) agree with swipl.
 - **LEFT to the port of pl-locale.c, owner CT1:** `updateLocale(category, locale)` (`#ifdef O_LOCALE`), the update of the
   default locale object after a successful set. It shows in `locale_property/2`, `current_locale/1` and `format/2`'s
   grouping, whose rows are `pred:locale_create/3` and its neighbours in docs/r2_upstream.tsv (class `other`). The gate
@@ -9614,16 +9957,14 @@ pl-global.h:892-899 (`LD->reload`). Plan and rulings: evidence/LB6/plan.md and h
   `fix_ssu`, `equal_meta`, `fix_metapredicate`, `clear_meta_declaration` apply the record. `visibleClause` and `STATIC_RELOADING` read the reload generation (clauses erased at
   it stay visible to the reloading thread, clauses created at it are invisible to the others). `GEN_RELOAD` is a constant; `freeClause!` releases a clause's source-file
   references; `popNPredicateAccess!` drops reference-stack entries; `redefineProcedure` and `addProcedureSourceFile` take the `sf.reload` arms.
-- **What it is NOT.** Dead code until LB6b: `startConsult` (src/pl-srcfile.jl) still refuses a second consult, and LB6b's last commit re-points it. No answer a Prolog program
-  can observe changes in LB6a. `endReconsult`, `delete_old_predicates`, `reconsultFinalizePredicate`, `registerReloadModule`, `fix_module`, `unloadFile` and `$unload_file/1`,
-  `destroySourceFile`, SRC2's three predicates and the `$fixup_reconsult/1` reload arm are LB6b's. The swipl-compared reload rows (exports, clause lists after a reload,
-  `source_file_property`) are LB6b's too; LB6a's rows are white-box (Julia calls on a hand-built reload context), each marked UNVERIFIED on the kernel.
+- **What it is NOT (state at LB6a; the S09 stack PROC-SRCFILE since re-pointed it).** At LB6a the code was dead: `startConsult` (src/pl-srcfile.jl) refused a second consult. It now calls `startReconsultFile`, so a second consult can alter answers. `endReconsult`, `delete_old_predicates`, `reconsultFinalizePredicate`, `registerReloadModule`, `fix_module`, `unloadFile` and `$unload_file/1`
+  and the `$fixup_reconsult/1` reload arm are written on the S09 stack; `destroySourceFile!` (LEFTROWS13) is called by `releaseSourceFile` (S13DIVQLF). The swipl-compared reload rows (exports, clause lists after a reload,
+  `source_file_property`) are test/files/test_reload_swipl.jl's (S09 stack); LB6a's rows are white-box (Julia calls on a hand-built reload context), each marked UNVERIFIED on the kernel.
 - **DIVERGES (each in a comment at its site):**
-  - *representation, owner TH1:* `gd.reload_generation` (a field of `PL_global_data`) stands in for `LD->reload.generation` and is its ONLY copy (audit D-0416 item 3; the local data has
-    no such field). A function that has the database reads it directly (`hasClausesDefinition` and so `isDefinedProcedure`, `num_visible_clauses`,
-    `getClauses`, `setDefaultSupervisor`); one that has the local data reads it through `ld.GD` (`visibleClause`/`visibleClauseCNT` with `ld`, `firstClause!`, `nextClause!`, which
-    refresh the index context from it at every entry, D-0415 item 1). `startReconsultFile` writes it; `endReconsult` (LB6b) must clear it. `LD->reload.nesting` stays in the local data (`ld.reload_nesting`). `GEN_RELOAD = GEN_MAX-1` is the value of upstream's non-threaded
-    branch (pl-srcfile.c:896); the per-thread value is TH1's. Thread-local predicates (`P_THREAD_LOCAL` arms) are TH1's; no lock, no `acquire_def`/`release_def`.
+  - `ld.reload_generation` is `LD->reload.generation` (S13DIVQLF3), `GEN_RELOAD(ld)` is `GEN_MAX-PL_thread_self()`: the thread that reloads a file sees its clauses come and go,
+    every other thread the old ones until `endReconsult`. A function that has the database only asks for the calling thread's (`_reload_generation(gd)`: `getClauses`,
+    `setDefaultSupervisor`). `gd.reload_generation`, a copy of the last writer's, stays until `hasClausesDefinition` and `num_visible_clauses` (src/pl-proc.jl) ask that way too.
+    The index context is refreshed from `ld` at every entry (D-0415 item 1). No `acquire_def`/`release_def` (see the header of src/pl-srcfile.jl).
   - *representation, owner LB6b (the step that wires clause reclamation and `endReconsult`; audit D-0416 item 5):* `visibleClause(cl, gen, rgen)` skips the two reload tests when
     `rgen == GEN_INVALID` (0), because the kernel's generations start at 0 where upstream's start at 1. The guard is named at its site (src/pl-inline.jl).
   - *representation:* the index context holds `reload_generation` (the search's copy of `LD->reload.generation`, D-0415 item 1), READ AT EVERY ENTRY into the search (first call and
@@ -9648,7 +9989,7 @@ pl-global.h:892-899 (`LD->reload`). Plan and rulings: evidence/LB6/plan.md and h
   outside a reload), `_index_context!` has a new last argument (`rgen`, read by `firstClause!`/`nextClause!` from `ld.GD.reload_generation`). The manifest (test/static_analysis_manifest.jl) gains the entries of the new functions with `must_not_allocate = false` until the gate measures.
 - **Tests / mutants:** test/db/test_reload_blocks_swipl.jl (white-box rows r01-r22, r04b (two files reloading in turn, D-0416 item 3) and the Q1, Q3, Q6, A12, A19, A20, A26/A27 testsets), tools/mutants/LB6A.py (39 mutants; TARGETS follow D-0238:
   the new file plus the files that exercise the mutated visibility and index code). The tests index_testlib.jl and test_procedures.jl use the 3-argument `visibleClause` with `GEN_INVALID`.
-- **Left out of this step:** `endReconsult` and the rest of LB6b above; the wiring of `freeClause!` into clause reclamation; `untable_from_clause` (TAB1); breakpoints (DBG1); thread-local
+- **Left out of this step:** `endReconsult` and the rest of LB6b above (written on the S09 stack); the wiring of `freeClause!` into clause reclamation; `untable_from_clause` (TAB1); breakpoints (DBG1); thread-local
   predicates and the per-thread reload generation (TH1). `tools/warm.sh inventory` regenerates docs/port_inventory.md and the R2 block of this file (function counts move; predicate and refusal counts do not).
 
 ## LB7 — the command line and the start-up of pl-init.c, `$cmd_option_val/2`, `$cmd_option_set/2`, `$usage/0` (R2 loader_boot; edit-only, the gate decides)
@@ -9674,8 +10015,14 @@ flags the options feed, the usage text, and the two option predicates. Nothing h
 - **DIVERGES (owner TOP1b, only what the reduced `query_loop` leaves out):** `PL_initialise!` ends with `query_loop(goal, false)`, which
   is upstream's own path (`prologToplevel`, pl-pro.c:663-676, its `loop == false` branch). What the kernel's reduced `query_loop`
   does not do of upstream's is TOP1b's; LB7 adds no loop code.
-- **DIVERGES (refused by name, `NotPortedError`):** `--traditional` (`setTraditional`; the kernel is SWI-7 only), `-c` (`$compile`), `--config`
-  (`$config`). `--tty` / `--no-tty` go through the `tty_control` flag as upstream and so raise where its value changes, naming
+- **`--traditional` (S13TRAD2):** the option is a property of the database, fixed when it is made: `traditional_global_data(T)` copies a
+  second template, booted at its first request, and `PL_initialise!(T, argv)` chooses it when the option is in `argv`. The words of the
+  list constants (`ATOM_nil`, `ATOM_dot`, `FUNCTOR_dot2`) are the same in both kinds, so the run loop does not change; the atom's name
+  (`'[|]'` or `'.'`) and the type of `[]` (reserved or text) differ. Code that holds an interface term asks the database (`_is_nil`,
+  `_is_pair`, `gd.atom_nil`, `gd.atom_dot`). The boot files are read in SWI-7 syntax and `_traditional_syntax!` runs after them.
+- **DIVERGES (refused by name, `NotPortedError`):** `setTraditional` on a finished SWI-7 database, whose clauses already hold the text
+  atoms `'.'` and `'[]'` as atoms of their own; upstream switches the two atoms at any time. `-c` (`$compile`) and
+  `--dump-runtime-variables` (`$config`) run the Prolog toplevel goals and then `PL_halt` (pl-init.c:1672-1680; ENC1/LB7 relay 9). `--tty` / `--no-tty` go through the `tty_control` flag as upstream and so raise where its value changes, naming
   `PushTty and PopTty (the terminal)` (src/os/pl-prologflag.jl `_flag_not_ported`); the owner is the step that ports PushTty.
 - **DIVERGES (representation):** the stack limit goes to the local data in words (`ld.stacks_limit`), upstream's `LD->stacks.limit` is
   bytes; `memarea_limit` answers `nothing` for `MEMAREA_INVALID_SIZE`, and a negative number or one above 64 bits is invalid (upstream
@@ -9736,7 +10083,7 @@ the dependency chains `idg_mdep`, the `mono_index` of a source node, the answer 
   2. The chain of one edge (child -> parent) ends in the CHILD node (`next` is an `idg_node` there; upstream tells the two apart by `magic`); a freed dependency has `magic == 0`.
   3. A queue entry (`mdep.queue::Vector{Int}`) is the id of a node of the child's answer trie (> 0) or, for the pseudo table of a dynamic predicate, a clause reference as `-serial` (< 0;
      upstream: a node pointer or an atom word): `clref_serial`, `mono_answer_live`, `get_mono_answer`. Answers go to Prolog as node ids.
-  4. The `mono_index` trie of a node is a serial in `gd.tries` and stays there after `mono_index_release` (no atom GC). The variant hash is `variant_hash(...).murmur` of the cells exported
+  4. The `mono_index` trie of a node is a serial in `gd.tries` and stays there after `mono_index_release` (nothing removes it). The variant hash is `variant_hash(...).murmur` of the cells exported
      (src/pl-termhash.jl); the variant table is TB1's `variant_table`.
   5. The transaction branches (`LD->transaction.generation`, `tt_add_table`, `tt_add_answer`, `tt_mono_status`, `tt_new_dep`, `tt_abolish_table`) are omitted: the kernel has no `ld.transaction`
      (owner TX1/TB9; `prepare_reeval`'s `tt_add_table` stays the TB9 refusal). `Buffer`s are `Vector{Int}`, `TablePP`/`TablePW` are `Dict`/`IdDict`, `segstack` is a `Vector`.
@@ -9764,10 +10111,10 @@ The table of every hunk: evidence/PIN1/step_c/decomposition.tsv and part2_notes.
   gained 4 names (done, pl-prologflag.jl). Status since TAB1 TB0-TB9 (TABPLAN-1, 2026-12): the groups are ported for the single-thread build and `S_TABLED` has a body (label `S_TABLED` of `PL_next_solution_guarded`, src/pl-wam.jl), so the sentence "`S_TABLED` stays the named refusal" of the PIN1 note no longer holds; the `cfile:pl-tabling.c` row has left docs/r2_owners.tsv. What is left for a later piece is group TH1 (`O_PLMT` shared tables, locks, the deadlock wait), plan evidence/TABPLAN/plan.md.
 - **Threads (owner TH1).** `'$thread_local_predicate_size'/3` (pl-thread.c, O_ENGINES), `Sshare` (os/pl-stream.c, 87fc7589), the thread-contention hunks of pl-atom.c (fde0211d; for one thread only
   non-unique blobs are not looked up and `no_hole_before` is set to the index, ATOM1 for that part). The row: `cfile:pl-thread.c`.
-- **Atom batch reservation (owner ATOM1; PIN1 step C commit 5, fde0211d).** `ATOM_RESERVE_BATCH` (pl-incl.h:1431, 64) is ported in pl-incl.jl and PINNED by test/core_lang/test_atom_table.jl (a literal: the oracle cannot answer a C constant);
-  no kernel code reads it, so a mutant of its VALUE (63, 0, 128) is killed by the pin row alone, and a mutant of a READER of the value is `DEFERRED KILL, owner ATOM1` (not equivalent: ATOM1 ports `reserveAtomSlots`/`claimAtomSlot`/`releaseReservedAtoms`, a one-thread kernel gains no speed, and the constant then has a reader to mutate).
-  The one-thread half of the same commit: `lookupBlob` already skips the table lookup and insert for a non-unique blob (white-box row in the same file); it still checks the rehash trigger for every blob type (upstream only inside the unique branch,
-  so non-unique blobs no longer cause a rehash), `reserveAtom` sets `no_hole_before` to index+1 after the hole scan (upstream: index): ATOM1 (no mutants of these here).
+- **Atom batch reservation (S13RESATOM; fde0211d).** `ATOM_RESERVE_BATCH` (pl-incl.h:1431, 64) is read by `reserveAtom(atoms, ld)`: an engine reserves up to 64 slots at once (`ld.atoms_reserved`, pl-global.h
+  `LD->atoms.reserved`) and hands them out one by one; `releaseReservedAtoms(ld)` in `freePrologThread!` frees the ones it did not use. `reserveAtom(atoms)` is the form without an engine (the set-up of a database
+  and the callers that have the table only): one slot at a time. A host engine that is dropped without ending its thread keeps at most 64 slots reserved. The rows: test/core_lang/test_s13resatom_wb.jl.
+  `lookupBlob` searches, rehashes and inserts for a unique blob only, as upstream.
 - **Profiler (new deferred owner PROF1).** pl-prof.c (638 lines added): `'$prof_exact_ok'/1`, `'$prof_clock_cost'/1`, `'$prof_statistics'/8` (was /7); pl-init.c `stopProfiler` (c9196b38); the `LD->profile` fields of
   pl-global.h. No kernel code and no step before PROF1. Only library/prolog_profile.pl calls these, and the R2 scan does not read it.
 - **FLI (new deferred step FLI1).** `PL_get_arg_values()` and `PL_get_list_slice()` (SWI-Prolog.h, pl-fli.h, pl-fli.c; a2e0b6aa 8a5d5265 6d364967) are REFUSED BY NAME: the kernel registers neither
@@ -9803,9 +10150,9 @@ was written, every claim below is UNVERIFIED until the gate; the rows were pinne
 - **NAMED REFUSALS (each `tbl_refuse(T, fname, what, owner)`, one owner row `refusal:src/pl-tabling.jl::tbl_refuse::what`):** monotonic tabling is TB7: a monotonic dependency
   (`idg_mdeps`, `find_dep`, `new_mdep`, `mono_index_*`, `free_mdep_chain`), `force_reeval`/`mdep_empty_queues` of a monotonic parent in `idg_changed_loop`, `$idg_mono_affects*` in
   `idg_edge_gen`; the 13 monotonic predicates (`$idg_mono_*`, `$idg_add_mono*`, `$mono_idg_changed/2`, `$mono_reeval_*`, `$tbl_collect_mono_dep/0`) are not registered and their rows in
-  docs/r2_owners.tsv now name TB7. Shared tables and threads are TH1: `idg_new` of a shared table, `idg_add_child` with a shared parent or child (`idg_dependency_error`),
-  `trie_for_dynamic_predicate` of a shared or thread-local predicate, `PL_get_thread_id_ex` in `idg_reader_registry` (only the main thread or 1 is accepted), and
-  `assert_term`'s `PL_CREATE_THREAD_LOCAL` (the owner row is now `refusal:src/pl-comp.jl::assert_term!::assert_term: PL_CREATE_THREAD_LOCAL`, TH1; it was a refusal of any flag).
+  docs/r2_owners.tsv now name TB7. The nodes of shared tables are here (S13EO, S13EP):
+  `idg_new`, `idg_add_child`, `trie_for_dynamic_predicate` and `idg_reader_registry` take the database's registry `gd.tabling_idg_registry` under the shared-table mutex.
+  `assert_term`'s `PL_CREATE_THREAD_LOCAL` is ported since S13BRK1 (`setAttrDefinition`, as upstream).
   `tt_add_table` (`prepare_reeval`) is TB9; `tt_has_modified_dependencies` answers false because no transaction can be open.
 - **Refusal sites of TB2/TB4/TB1/TB3 that TB6's code replaces AT THE STACK GATE (branch, function; none is edited on wip/tb6 itself):** wip/tb1 `reset_answer_table`
   (`atrie.IDG === nothing || tbl_refuse(... TB6)` -> `idg_reset` / `idg_destroy`), `complete_or_invalid_status` (the IDG branches: falsecount, reevaluating), `tbl_variant_table`
@@ -9873,7 +10220,7 @@ written, every claim below is UNVERIFIED until the gate). TX1 is `transaction/1,
   3. The undo hooks: `Undo!` (src/pl-inline.jl:1144-1160) tests `_trail_pos(a) == ld.undo_list` and calls `push_undo` BEFORE the cell is restored (pl-wam.c:1612-1613); the undo cell is global position 1 (`init_undo_list`,
      allocated first by `emptyStacks!`, src/pl-setup.jl:156); the schedule `ld.undo_scheduled` is a Vector of atom words that is emptied, not freed; `updateAlerted` (src/pl-wam.jl:206-214) sets `ALERT_UNDO` while it is not empty;
      `run_undo_hooks` runs at the two run-loop sites of pl-vmi.c (:1989 the next predicate call, :6850 after a backtrack: src/pl-wam.jl:3613 and :5471) and looks `'$syspreds':'$run_undo'/1` up on each call.
-  4. The undo blob has no `write`, `save`, `load` or `release` slots (`PL_blob_t` has none), so it is written `<undo>(0x...)` like every blob and a saved state cannot hold one; its payload is the number of the goal's record
+  4. The undo blob has its `release`, `write`, `save` and `load` hooks installed. A saved state cannot hold one; its payload is the number of the goal's record
      in `gd.undo_refs`, not a pointer.
   5. `current_transaction/1`'s redo state is a record of the pool `ld.transaction_enums` (`tr_enum`), freed at the last answer, at a failure and at a cut (upstream frees nothing: its context is the stack pointer).
   6. The debug predicate `pred_generations/1` (`O_DEBUG`) has no registration: the oracle is a release build, and asking it for `pred_generations/1` is an `existence_error` for the procedure.
@@ -9933,9 +10280,11 @@ Ported edit-only on wip/read-opts: pl-prologflag.c `atom_to_unicode_atoms_ex` an
 
 - **The modes:** `accept` keeps the text; `error` raises `syntax_error(non_nfc_atom)` for an unquoted atom with a combining mark (a code point at or above U+0300 with `wcwidth < 1`);
   `reject` raises `syntax_error(non_ascii_atom)` for one with any byte at or above 0x80. A quoted atom is never checked. Another atom raises `domain_error(unicode_atoms, A)`.
-- **DIVERGES:** the kernel has no normalisation hook (library(unicode)'s foreign code), so `nfc` (in the option, or the stream's mode) is REFUSED with a `NotPortedError` from
-  `ensure_unicode_normalize_hook`, and `atom_text_not_in_nfc` has upstream's no-hook ending only (a combining mark answers "not in NFC"). Out of scope here, each to its owner:
-  `set_prolog_flag(unicode_atoms, Mode)`, `open/4`'s option, the normaliser itself.
+- **DIVERGES (S13O, D-1592 item 2):** the normalisation hook is the field `GD->atoms.normalize_hook` (`atoms_t.normalize_hook`, `nothing` = NULL, pl-global.h:248), as in the pin. Its only value is the kernel's
+  `_normalize_hook` (Julia's `Unicode.normalize(s, :NFC)`), installed by the first successful `nfc` request in `ensure_unicode_normalize_hook` (pl-prologflag.c:862-889) through `PL_atom_normalize_hook`
+  (pl-atom.c:1550), which also sets the `atom_normalize_hook` flag. Where the pin loads library(unicode) (and raises `existence_error(source_sink, library(unicode))` when it is missing) the kernel installs its own
+  normaliser and answers true. Until then `atom_text_not_in_nfc` takes the pin's conservative branch (pl-read.c:964-968: a combining mark means "not NFC"), so row d387 of test_lane_d_swipl.jl is swipl-compared;
+  after the install the exact test (pl-read.c:947-960) runs (rows n11, n12). Out of scope here, each to its owner: `set_prolog_flag(unicode_atoms, Mode)`, `open/4`'s option, the normaliser itself.
 
 Tests: rows rt304 and rt324-rt338 of test/core_text/test_read_stream_swipl.jl (values queried from swipl 10.1.20; non-ASCII text through `rt_u8/2`, as code lists); tools/mutants/READOPTS.py
 (25 mutants, 2 declared equivalent; TARGETS every reader test file). The generated ENC1 and RD2 owner blocks and the R2 owned-row floor are to be re-measured by a Julia step.
