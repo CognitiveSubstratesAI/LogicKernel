@@ -284,6 +284,12 @@ const _ROWS = [
         @test LK.dshift(b, 0) == 27
         @test LK.dshift(b, 3) == 24
         @test LK.dshift(b, -3) == 27
+        # quorem where the estimate leaves a remainder equal to S: `cmp(b, S) >= 0` corrects it (one word, two words, a quotient of 3)
+        for (v, k) in ((big(5), 1), (big(2)^40 + 7, 1), (big(2)^40 + 7, 3))
+            B, S = _mk(v * k), _mk(v)
+            @test LK.quorem(B, S) == k
+            @test _big(B) == 0
+        end
         # quorem: S has its top four bits clear
         for (bv, sv) in (
             (73, 10),

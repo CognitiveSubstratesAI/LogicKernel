@@ -1,4 +1,4 @@
-# ORIGINAL: the vendored boot/ and library/ (R2 LB4 chunk a, audit D-0286 item 1) — vendor/swipl-devel holds SWI-Prolog/swipl-devel's boot/ and library/ at the pin's `commit:`, UNCHANGED; no swipl-devel counterpart.
+# ORIGINAL: the vendored boot/, library/ (R2 LB4 chunk a, audit D-0286 item 1) and app/ (S13APPS) — vendor/swipl-devel holds SWI-Prolog/swipl-devel's app/, boot/ and library/ at the pin's `commit:`, UNCHANGED; no swipl-devel counterpart.
 # test/test_vendored_swipl.jl — every vendored file is upstream's blob, none is added or missing,
 # and the pinned commit is the one tools/SWIPL_VERSION records. Same shape as test/test_vendored_plunit.jl.
 #
@@ -65,11 +65,13 @@ function _vs_present()::Vector{String}
     return sort!(present)
 end
 
-@testset "vendor/swipl-devel is swipl-devel's boot/ and library/ at the pinned commit, unchanged" begin
+@testset "vendor/swipl-devel is swipl-devel's app/, boot/ and library/ at the pinned commit, unchanged" begin
     commit, upstream, generated = _vs_manifest()
     @test occursin(r"^[0-9a-f]{40}$", _vs_pin("commit"))
     @test commit == _vs_pin("commit")
-    # NON-VACUITY: both sides of every comparison below are the real thing — boot is 26 files, library is 210, the LICENSE is kept
+    # NON-VACUITY: both sides of every comparison below are the real thing — app is 6 files, boot is 26, library is 210, the LICENSE is kept
+    @test count(startswith("app/"), keys(upstream)) == 6
+    @test haskey(upstream, "app/app.pl") && haskey(upstream, "app/README.md")
     @test count(startswith("boot/"), keys(upstream)) == 26
     @test count(startswith("library/"), keys(upstream)) == 210
     @test haskey(upstream, "boot/init.pl") && haskey(upstream, "boot/load.pl") &&
@@ -117,7 +119,7 @@ const _VS_UP = get(
 )
 const _VS_CI = get(ENV, "CI", "") == "true"
 if _VS_CI || isdir(joinpath(_VS_UP, ".git"))
-    @testset "the manifest is upstream's tree of boot/, library/ and LICENSE at the pinned commit" begin
+    @testset "the manifest is upstream's tree of app/, boot/, library/ and LICENSE at the pinned commit" begin
         have_up = isdir(joinpath(_VS_UP, ".git"))
         have_up ||
             @error "test_vendored_swipl: CI must check out swipl-devel at the pinned " *
@@ -127,7 +129,7 @@ if _VS_CI || isdir(joinpath(_VS_UP, ".git"))
             pin = _vs_pin("commit")
             @test success(`git -C $_VS_UP cat-file -e $pin^\{commit\}`)
             _, upstream, generated = _vs_manifest()
-            listed = readlines(`git -C $_VS_UP ls-tree -r $pin boot library LICENSE`)
+            listed = readlines(`git -C $_VS_UP ls-tree -r $pin app boot library LICENSE`)
             @test !isempty(listed)
             @test sort!(listed) ==
                 sort!(["100644 blob $id\t$rel" for (rel, id) in upstream])

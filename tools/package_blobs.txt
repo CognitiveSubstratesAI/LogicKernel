@@ -442,7 +442,6 @@
 100644 blob e09f5f664b9e671b503feb2dcb10124b8b81008e	packages/pengines/test_js.pl
 100644 blob d43d1781c13a6f09a4f7e465e5b5dd1a7e424297	packages/pengines/test_pengines.pl
 100644 blob 08801b327242f51ba02a85a5403401efdaf1ecf9	packages/pengines/web/css/plterm.css	packages/pengines/http/web/css/plterm.css
-100644 blob da73e16dcf9e8af970a09f010f57d6e5cea36c5a	packages/pengines/web/js/pengines.js	packages/pengines/http/web/js/pengines.js
 100644 blob 41275179bf1ac05c047dd3bc478aacc16c3b5917	packages/pldoc/doc_access.pl
 100644 blob 143a6e4d23bb1bc6b2b8e10af4472fb0d2751827	packages/pldoc/doc_changes.pl
 100644 blob 1102a12fab574146c8b98c262a786afd0935f258	packages/pldoc/doc_colour.pl
@@ -890,7 +889,6 @@
 100644 blob 98d572a308cdd1bf799a3908a284ea4d056799e5	packages/sweep/sweep.pl
 100644 blob 81b120b1662e22530947e2adde393ff2568913e4	packages/sweep/sweep_link.pl
 100644 blob d8f524f71b6ca49ccb42afa00bad6d24e6cab8e3	packages/swipy/examples/spacy.pl
-100644 blob 0cc38fd6f593e315b8642e88d6a8c83665f0cc03	packages/swipy/janus/janus.pl	packages/swipy/janus.pl
 100644 blob e58d53b517bec9eb577abce9c57b7d819d62710d	packages/swipy/janus/janus.py	packages/swipy/python/janus.py
 100644 blob 8503d6b6cf68fadf4e4bee403285c7f6495510d2	packages/swipy/janus/janus_swi.py	packages/swipy/python/janus_swi.py
 100644 blob 5a8accac3d6f73453c012cfae848c2747ba9d7c8	packages/swipy/test_janus.pl
@@ -923,7 +921,6 @@
 100644 blob ef1b12e25e6e087b68d3a58ef2a8b5f1d1dad456	packages/tipc/demo/tipc_examples.pl
 100644 blob e0fc4cfb881d1e186133074b4fc2cd8f3cd5adca	packages/tipc/demo/tipc_test.pl
 100644 blob 44ae2727bfc5e44a315443858770d45766e97d4d	packages/tipc/tipc.pl
-100644 blob c08c52ac306ae35d544986f7863f43a11cb7d6c9	packages/tipc/tipc_broadcast.pl
 100644 blob 16518c6421bbfbd60d81bbbaac5b45e87ee59da1	packages/tipc/tipc_linda.pl
 100644 blob a6a75015eec9e448aee6f7c7d00a5b1a8f224b95	packages/tipc/tipc_paxos.pl
 100644 blob 7a64fde1c84173b6cb549a212a937225ff2e764a	packages/utf8proc/confusable_demo.pl

@@ -1,7 +1,13 @@
 # SWI-Prolog/swipl-devel 18168e629eab641c3ff5ff6359db5855a0128c96 — every file vendored at vendor/swipl-devel, as `git ls-tree -r` lists it: mode, type, blob id,
-# path (upstream's own path: boot/, library/, LICENSE). Written by tools/vendor_swipl.sh; test/test_vendored_swipl.jl holds the
+# path (upstream's own path: app/, boot/, library/, LICENSE). Written by tools/vendor_swipl.sh; test/test_vendored_swipl.jl holds the
 # vendored files to these blob ids (git's SHA-1 of "blob <size>\0<content>").
 100644 blob ecacbe4f652812e34d9dd64d921f3f8ce7c4cb09	LICENSE
+100644 blob 13e55643ce8d68cff816386ac55174567bdd202e	app/README.md
+100644 blob a4444340af8d16acddba387a2157455183f70dc0	app/app.pl
+100644 blob 84f4f434eecb7aec2557dc7d8f9730c4079b8f89	app/pack.pl
+100644 blob f08c1586fdb926bb96a99e9779e879f7940935a3	app/qlf.pl
+100644 blob 9fff138ebd946b75382e90b7a6f228ac0e2c2482	app/splfr.pl
+100644 blob 07e0d485edba3b6a2f142b44ed8dd6816abae72f	app/sys.pl
 100644 blob 253a342564f7c3e24300de21361977d42c67870f	boot/apply.pl
 100644 blob 88e3d86c950d51b78d809e6cf5a65074ae160f64	boot/attvar.pl
 100644 blob e47d828a3e25a4593be99f617dd0e3e30ec3ceaf	boot/autoload.pl

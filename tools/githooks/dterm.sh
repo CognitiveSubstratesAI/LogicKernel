@@ -200,7 +200,7 @@ d0164_join() {
 # A list line with a second path (a file that lies at another path here) gives no exemption: the paths are not equal.
 D0164_LIST="$(cd "${BASH_SOURCE[0]%/*}" 2> /dev/null && pwd)/../package_blobs.txt"
 D0164_PIN="${D0164_LIST%/*}/SWIPL_VERSION"
-D0164_LIST_SHA256='a3558fabc9ace88ce65e1d66122c2c0b64eb4bffe5f921e9991beca5ca22d791'
+D0164_LIST_SHA256='f63906fee76a2c16ba7933aea0a233eff3e216fef8af172e9543774bb8a2531d'
 # stdin: the list; stdout: `<blob id><TAB><path>` of each entry, only when the whole list is well formed
 D0164_LIST_AWK='
 NR == 1 { if (index($0, "# SWI-Prolog/swipl-devel " pin " ") != 1) { bad = 1; exit }; next }

@@ -6,7 +6,8 @@
 # `(KILL ...)` clause naming the row of tools/test_dterm.sh that kills the mutant. TARGETS name every test that runs dterm.sh or a
 # script changed with it (D-0238); the rows that kill are in tools/test_dterm.sh.
 
-TARGETS = ["sh:tools/test_dterm.sh", "sh:tools/test_prepush_ci.sh", "sh:tools/test_land_check.sh", "sh:tools/test_verdict_read.sh"]
+TARGETS = ["sh:tools/test_dterm.sh", "sh:tools/test_prepush_ci.sh", "sh:tools/test_land_check.sh", "sh:tools/test_verdict_read.sh",
+           "test/test_vendored_packages.jl"]
 T = TARGETS
 
 D = "tools/githooks/dterm.sh"
@@ -54,4 +55,8 @@ MUTANTS = [
          old='"diff", "--full-index", ', new='"diff", '),
     dict(id="SL19 one digit of a blob id in the list is changed (KILL: row 'UP-t1')", file=L, targets=T,
          old=ZLIB, new=ZLIB.replace("c68ca", "c68cb")),
+    dict(id="SL20 one byte of packages/zlib/zlib.pl is changed (KILL: test_vendored_packages.jl, the blob rows)", file="packages/zlib/zlib.pl",
+         targets=T, old=":- module(zlib,", new=":- module(Zlib,"),
+    dict(id="SL21 the list drops packages/zlib/zlib.pl (KILL: row 'UP-t1'; test_vendored_packages.jl: the present set, and the submodules)",
+         file=L, targets=T, old=ZLIB, new=""),
 ]

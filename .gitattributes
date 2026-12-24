@@ -1,4 +1,10 @@
 # vendored upstream files are byte-identical copies (test/test_vendored_swipl.jl): no EOL or other conversion, no whitespace check
 vendor/** -text -whitespace linguist-vendored
+# upstream's files under packages/ are byte-identical copies of the pin's (tools/package_blobs.txt, test/test_vendored_packages.jl);
+# the Julia ports beside them and the two generated tables are ours
+packages/** -text -whitespace linguist-vendored
+packages/**/*.jl !text !whitespace !linguist-vendored
+packages/semweb/unicode_map.txt !text !whitespace !linguist-vendored
+packages/utf8proc/uniname_data.bin !text !whitespace !linguist-vendored
 # the vendored clib library files (packages/clib/*.pl) are byte-identical copies of the pin's; the Julia ports beside them (*.jl) are ours
 packages/clib/*.pl -text -whitespace linguist-vendored

@@ -78,10 +78,11 @@ mktempdir() do tmp
         # the content read through the tree is the vendored file's
         @test read(joinpath(home, "boot", "init.pl")) ==
             read(joinpath(_HT_VENDOR, "boot", "init.pl"))
-        # directories are real: nothing was written into vendor/
+        # directories are real: nothing was written into vendor/ (its app/ is vendored, and not linked into the tree)
         @test !islink(joinpath(home, "library")) && !islink(joinpath(home, "boot"))
+        @test !ispath(joinpath(home, "app"))
         vendored = String[
-            joinpath(top, f) for top in ("boot", "library") for
+            joinpath(top, f) for top in ("app", "boot", "library") for
             f in _ht_files(joinpath(_HT_VENDOR, top))
         ]
         @test _ht_files(_HT_VENDOR) == sort!(vcat(vendored, ["LICENSE", "PIN"]))

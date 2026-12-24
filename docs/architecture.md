@@ -7735,15 +7735,21 @@ test/core_lang/test_blob.jl pins the ranks; mutants: tools/mutants/D2d.py (45) a
 
 What chunk (a) adds (swipl-devel pin `cbf4e1896275`, oracle swipl 10.1.19):
 
-- **`vendor/swipl-devel/{boot,library}`**: swipl-devel's own files at the commit `tools/SWIPL_VERSION` pins (26 boot files, 210 library files, the upstream `LICENSE`, and
+- **`vendor/swipl-devel/{app,boot,library}`**: swipl-devel's own files at the commit `tools/SWIPL_VERSION` pins (6 app files, not in the home tree yet, 26 boot files, 210 library files, the upstream `LICENSE`, and
   `PIN` naming the commit), copied BYTE FOR BYTE by `tools/vendor_swipl.sh` (`git show <pin>:<path>`, never the upstream working tree) and NEVER edited: a fix goes in the port,
   or in an audit entry naming the upstream change. `.gitattributes` marks `vendor/**` `-text -whitespace linguist-vendored`, so git changes no byte; the formatter
   (`.JuliaFormatter.toml`), Codecov (`codecov.yml`) and the port check leave it alone.
-- **The manifest** `tools/swipl_vendor_blobs.txt` is `git ls-tree -r <pin> boot library LICENSE` (mode, blob id, upstream's own path), plus the five generated lines below
+- **The manifest** `tools/swipl_vendor_blobs.txt` is `git ls-tree -r <pin> app boot library LICENSE` (mode, blob id, upstream's own path), plus the five generated lines below
   its `# GENERATED` marker. `test/test_vendored_swipl.jl` holds every vendored file to its blob id (`git hash-object --no-filters`), requires that nothing is added or
   missing (the present set equals the manifest plus `PIN`), that `PIN` and the manifest header name the commit of `tools/SWIPL_VERSION`, and, with an upstream checkout
   (in CI always: the workflows check swipl-devel out at the pin and the testset FAILS without it), that the manifest equals `git ls-tree` of the pin. Same shape as
   `test/test_vendored_plunit.jl`.
+- **Upstream's package files** (S13SLICE4, audit D-1671 item 3): 918 files of 36 packages lie beside the Julia ports under `packages/<name>/`, byte for byte.
+  `tools/package_blobs.txt` lists them as `git ls-tree -r` does at the package commits the pin records (a line with a second path is a file that lies at that path here);
+  `tools/vendor_packages.sh` writes and checks it, `test/test_vendored_packages.jl` holds each file to its blob id, names the files under `packages/` that are ours, and
+  compares the list with upstream's tree. `tools/githooks/dterm.sh` reads the same list, whose SHA-256 it pins: a file whose path AND blob id are one entry is not read for the
+  D-0164 terms, everything else is. The home tree links `packages/plunit` and `packages/clib` only, so no other package is a library of the running system yet; the
+  libraries of packages-clib whose foreign half is not ported here are left out for that reason, not only unlinked.
 - **The five `INDEX.pl`** (library, clp, dcg, unicode, lynx: `src/CMakeLists.txt:120-121` `SWIPL_DATA_INDEXED_DIRS`) are not upstream's files: swipl's build writes them
   (`cmake/LibIndex.cmake`, `make_library_index/1`). `tools/gen_library_index.sh` has the oracle at the pin write them from the VENDORED files only (1269 entries, a second run
   byte-identical); they are vendored with their own manifest lines, and a test row checks that each entry names a vendored file. They list 58 entries that the Linux install's

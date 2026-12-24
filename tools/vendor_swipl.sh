@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# ORIGINAL: the vendoring of swipl-devel's boot/ and library/ (R2 LB4 chunk a, audit D-0286 item 1) — no swipl-devel counterpart.
+# ORIGINAL: the vendoring of swipl-devel's boot/, library/ (R2 LB4 chunk a, audit D-0286 item 1) and app/ (S13APPS) — no swipl-devel counterpart.
 # tools/vendor_swipl.sh — writes vendor/swipl-devel from the pinned swipl-devel commit, byte for byte:
 #
-#   tools/vendor_swipl.sh manifest      tools/swipl_vendor_blobs.txt: `git ls-tree -r <pin> boot library LICENSE`
+#   tools/vendor_swipl.sh manifest      tools/swipl_vendor_blobs.txt: `git ls-tree -r <pin> app boot library LICENSE`
 #                                       (the generated INDEX.pl lines, below its GENERATED marker, are kept)
 #   tools/vendor_swipl.sh boot          vendor/swipl-devel/boot/*.pl, LICENSE and PIN
 #   tools/vendor_swipl.sh library       vendor/swipl-devel/library/**
+#   tools/vendor_swipl.sh app           vendor/swipl-devel/app/*
 #   tools/vendor_swipl.sh verify [PATH…]  every vendored file's (or those under the PATHs) `git hash-object --no-filters` against `git ls-tree`
 #
 # THE PIN is `commit:` of tools/SWIPL_VERSION; the upstream checkout is ~/dev-zone/swipl-devel or
@@ -43,9 +44,9 @@ manifest)
     fi
     {
         echo "# SWI-Prolog/swipl-devel $pin — every file vendored at vendor/swipl-devel, as \`git ls-tree -r\` lists it: mode, type, blob id,"
-        echo "# path (upstream's own path: boot/, library/, LICENSE). Written by tools/vendor_swipl.sh; test/test_vendored_swipl.jl holds the"
+        echo "# path (upstream's own path: app/, boot/, library/, LICENSE). Written by tools/vendor_swipl.sh; test/test_vendored_swipl.jl holds the"
         echo "# vendored files to these blob ids (git's SHA-1 of \"blob <size>\\0<content>\")."
-        tree boot library LICENSE
+        tree app boot library LICENSE
         if [[ -n "$keep" ]]; then
             echo "$keep"
         else
@@ -63,6 +64,9 @@ boot)
         echo "upstream: https://github.com/SWI-Prolog/swipl-devel"
     } > "$dest/PIN"
     ;;
+app)
+    tree app | cut -f2 | while read -r p; do put "$p"; done
+    ;;
 library)
     tree library | cut -f2 | while read -r p; do put "$p"; done
     ;;
@@ -72,11 +76,11 @@ verify)
         id="$(awk '{print $3}' <<< "$meta")"
         got="$(git hash-object --no-filters "$dest/$path" 2>/dev/null || echo missing)"
         [[ "$got" == "$id" ]] || { echo "DIFFERS: $path ($got, upstream $id)"; bad=1; }
-    done < <(shift; if (($# )); then tree "$@"; else tree boot library LICENSE; fi)
+    done < <(shift; if (($# )); then tree "$@"; else tree app boot library LICENSE; fi)
     exit $bad
     ;;
 *)
-    sed -n '2,12p' "${BASH_SOURCE[0]}" >&2
+    sed -n '2,13p' "${BASH_SOURCE[0]}" >&2
     exit 2
     ;;
 esac

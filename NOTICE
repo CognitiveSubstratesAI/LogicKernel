@@ -94,11 +94,11 @@ The benchmark programs under bench/programs/*.pl are copied unchanged from SWI-P
 set (https://github.com/SWI-Prolog/bench); each keeps its own header.
 
 =====================================================================================================
-swipl-devel boot/ and library/ — vendored unchanged
+swipl-devel app/, boot/ and library/ — vendored unchanged
 https://github.com/SWI-Prolog/swipl-devel
 =====================================================================================================
 
-vendor/swipl-devel/boot/ and vendor/swipl-devel/library/ are SWI-Prolog's own Prolog files at the
+vendor/swipl-devel/app/, vendor/swipl-devel/boot/ and vendor/swipl-devel/library/ are SWI-Prolog's own files at the
 swipl-devel commit tools/SWIPL_VERSION pins (vendor/swipl-devel/PIN) — copied READ-ONLY: every file
 is upstream's, byte for byte (test/test_vendored_swipl.jl holds each to upstream's blob id,
 tools/swipl_vendor_blobs.txt). Each file keeps its own header and copyright lines. The five INDEX.pl
@@ -131,3 +131,83 @@ file keeps its own header; their copyright lines (plunit.pl indents with tabs):
 
 They are distributed under the Simplified BSD license, whose text is SWI-Prolog's, reproduced
 above. The other files (CMakeLists.txt, plunit.plx, .plrc, .gitignore, examples/) carry no header.
+
+=====================================================================================================
+SWI-Prolog's packages — files vendored unchanged
+https://github.com/SWI-Prolog/swipl-devel (the submodules packages/<name>: https://github.com/SWI-Prolog/packages-<name>)
+=====================================================================================================
+
+Beside the Julia ports, packages/<name>/ holds library, test, example and data files of SWI-Prolog's packages at the commits
+swipl-devel 18168e62 records as its submodules (tools/SWIPL_VERSION) — copied READ-ONLY: every file tools/package_blobs.txt lists is
+upstream's, byte for byte (test/test_vendored_packages.jl holds each to upstream's blob id). The commits:
+
+    packages/PDT         3a22d42614d703aec9448002c2dacd73eadef0dd
+    packages/RDF         3684e99b7fe72f89f3d0403ec7a15b5bdf6eb07b
+    packages/archive     13a3f4af8f8219e10faf4895ce9fb189bc6aaefd
+    packages/bdb         94ebd05997e45bb37a2224ecd9586267d6347551
+    packages/chr         c2d3ccbf3ec0a288e25a4e0e5b99f9851ad33b8b
+    packages/clib        1bf95202fc6bc0c0e1bc7acc655f3483d3bdb31d
+    packages/clpqr       82094966ecc4562aef53e5eac7db9b6cd914de3a
+    packages/cpp         362e083c11f790e033bfab5f00787eed16393e7e
+    packages/cql         66f916527b5fe873a7a30226924ef26a142f2704
+    packages/http        0070431d9b4cf9c92330fa6975fd1e9165d882f2
+    packages/inclpr      3c7a2c7064a7175019e1683af1db0e66ef0b68bf
+    packages/jpl         f225c2a78bc6d3f1de515dcb9e8b4d878456422c
+    packages/json        131f0c660286fd178be7e3f78f2109ba1902d8d0
+    packages/libedit     e61e7798bb286f8231951b15d03a0a6c8557ef41
+    packages/ltx2htm     b98007b7529046093eb435a7f27719a02e6c71ae
+    packages/mqi         e16fcf23c77a1eacf427df1fe717b0857cc885c9
+    packages/nlp         7e3802e5d8ae1ffaa2569d252a38bc797a0e6608
+    packages/odbc        8bc416c67403b18ae4bd8064bcd8504b7c9d4ed2
+    packages/paxos       151c7bd0878e08109d766d9f45586ae2090c55a0
+    packages/pcre        52a0e9486c4770f2fbfac3f4fb8a1cd9e8c77af1
+    packages/pengines    3e4c1e14f6bbd2026057d247e5fed5c33b28420d
+    packages/pldoc       02b6fb8cf42771cf80b9f5490265da674028d3bb
+    packages/protobufs   534af356789f86a04640c7cd77c004af40efd32d
+    packages/redis       ca26fa6836be0b91c2b1683f0d84a99eaac10aa6
+    packages/semweb      273ae2b588c1cc83e6615bb558c642b737df5d28
+    packages/sgml        8161f403ecdb6bb1fb5ac0deaba2f06c63323a55
+    packages/ssl         56a624510a2dd6a412860a4b8e04529fa0cd5448
+    packages/stomp       d3fea5500b879f9c92da090114a7e1c4d68eaabe
+    packages/sweep       4e1c7c975f4d6960f4c8d3695088b7054523a93d
+    packages/swipy       b0356a16284b88cf9b9cd8c18bb42cca877c54ff
+    packages/table       7f46221b8b58f566213cb7864c90ad6510fd9a52
+    packages/tipc        aade2981e6223b09736b6262e0b8ad76ae916a8e
+    packages/utf8proc    670634305216cb0c8e85812d3b4972fb65d5b93b
+    packages/windows     7b675977619981f162b68eafa45a20dc5bb31410
+    packages/yaml        6095ffe54f29dc5dc0afbf59b5335b633d502761
+    packages/zlib        866a5e39f7315ae9f26dda15c398c3a240831efb
+
+Each source file keeps its own header and copyright lines. Where a header states a licence it is the Simplified BSD license,
+reproduced above, except for the files named below; files without a header are copied as upstream has them. Files that upstream
+distributes under the GNU General Public License are not included.
+
+The XSB tests of packages/swipy (test_xsb_janus.pl and files of xsb_tests/) carry this notice:
+
+    Copyright 2023 Theresa Swift and Carl Anderson
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the
+    "Software"), to deal in the Software without restriction, including
+    without limitation the rights to use, copy, modify, merge, publish,
+    distribute, sublicense, and/or sell copies of the Software, and to
+    permit persons to whom the Software is furnished to do so, subject to
+    the following conditions:
+
+    The above copyright notice and this permission notice shall be included
+    in all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+    OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+    MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+    IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+    CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+    TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+    SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+The HTML entity sets packages/sgml/DTD/HTMLlat1.ent, HTMLspec.ent and HTMLsym.ent carry this notice:
+
+    Portions (C) International Organization for Standardization 1986
+    Permission to copy in any form is granted for use with
+    conforming SGML systems and applications as defined in
+    ISO 8879, provided this notice is included in all copies.
