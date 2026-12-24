@@ -430,7 +430,8 @@ end
     done[] = true
     was = cl.codes[3]
     cl.codes[3] = LK.S_UNDEF
-    @test system_text(() -> (done[] = LK.decompile!(ld, cl, t, t + 1)), ld) ==
+    t2 = LK.PL_new_term_refs(ld, 2)                          # the refused head left `t` as comp4_cf(_) and `t + 1` as true
+    @test system_text(() -> (done[] = LK.decompile!(ld, cl, t2, t2 + 1)), ld) ==
         "system error: Decompiler: unknown instruction in clause body: S_UNDEF"
     @test !done[]
     cl.codes[3] = was
@@ -499,8 +500,15 @@ end
     @test LK.fetchop(gd, LK.Code(cf, 3)) == LK.I_EXITFACT
     # a D_BREAK without an entry: sysError
     empty!(gd.comp_breakpoints)
-    @test_throws ErrorException LK.fetchop(gd, LK.Code(cf, 3))
-    @test_throws ErrorException LK.fetchop_unlocked(gd, LK.Code(cf, 3))
+    old = LK.GLOBAL_LD()
+    LK.TLD_set_LD(ld)
+    for f in (LK.fetchop, LK.fetchop_unlocked)
+        r = Ref(LK.code(0))
+        @test system_text(() -> (r[] = f(gd, LK.Code(cf, 3))), ld) ==
+            "system error: No saved instruction for break at 3"
+        @test r[] == typemax(LK.code)
+    end
+    LK.TLD_set_LD(old)
     cf.codes[3] = LK.I_EXITFACT
 end
 

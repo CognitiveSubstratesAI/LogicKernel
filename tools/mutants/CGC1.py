@@ -67,7 +67,7 @@ MUTANTS = [
     m("CGC1-gc-last-plus-one (KILL pl_garbage_collect_clauses!: the size left)", P,
       "gd.clauses_erased_size_last = gd.clauses_erased_size     #", "gd.clauses_erased_size_last = gd.clauses_erased_size + 1     #", WIDE),
     m("CGC1-gc-last-dropped (KILL pl_garbage_collect_clauses!: the size left)", P,
-      "        gd.clauses_erased_size_last = gd.clauses_erased_size     # GD->clauses.erased_size_last = GD->clauses.erased_size\n", "", WIDE),
+      "gd.clauses_erased_size_last = gd.clauses_erased_size     # GD->clauses.erased_size_last = GD->clauses.erased_size\n", "", WIDE),
     m("CGC1-cnt-not-counted (KILL visibleClauseCNT: a miss is counted)", N,
       "    ld.clauses_erased_skipped += 1                  # LD->clauses.erased_skipped++\n", "", WIDE),
     m("CGC1-cnt-twice (KILL visibleClauseCNT: a miss is counted once)", N,

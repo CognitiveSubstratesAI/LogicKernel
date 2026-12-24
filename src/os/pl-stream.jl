@@ -824,10 +824,13 @@ end
 # ORIGINAL: `poll(2)` on one descriptor. Julia's event loop takes the bytes of a pipe or a terminal it reads out of the
 # descriptor, so the IO is asked too. The call is `gc_safe` (it blocks and runs no Julia code): the other threads' garbage collector does
 # not wait for it. The other tasks of the Julia thread run between two slices.
+# `@nospecialize(ld)`, here, in the method below and in the closing functions: the callers hold the engine as `Union{Nothing, AbstractLocalData}` (this
+# file is before `PL_local_data`) and the bodies hand it to calls that are dynamic already, so one compiled body serves every engine and
+# the call names it (JET; as `_set_engine`, src/pl-thread.jl).
 "Wait at most `timeout` ms (negative: for ever) for `events` on `fdnum`: 1 ready, 0 time is over, -1 an error (`errno`), `S_SIGNALLED`."
 function S__poll(
-    ld::Union{Nothing, AbstractLocalData}, h::Union{Nothing, Sjulia_io}, fdnum::Cint,
-    events::Cshort, timeout::Int
+    @nospecialize(ld::Union{Nothing, AbstractLocalData}), h::Union{Nothing, Sjulia_io},
+    fdnum::Cint, events::Cshort, timeout::Int
 )::Int
     return S__poll(
         ld, Union{Nothing, Sjulia_io}[h], [_PollFd(fdnum, events, Cshort(0))], timeout
@@ -842,8 +845,8 @@ S__uv_holds(h::Union{Nothing, Sjulia_io}, events::Cshort)::Bool =
 # no longer has gets POLLIN in its `revents`.
 "As above for the descriptors `fds`, `hs` their Julia IOs (`nothing`: none): the number that is ready, their `revents` set."
 function S__poll(
-    ld::Union{Nothing, AbstractLocalData}, hs::Vector{Union{Nothing, Sjulia_io}},
-    fds::Vector{F}, timeout::Int
+    @nospecialize(ld::Union{Nothing, AbstractLocalData}),
+    hs::Vector{Union{Nothing, Sjulia_io}}, fds::Vector{F}, timeout::Int
 )::Int where {F}
     start = time_ns()
     left = timeout
@@ -1836,7 +1839,9 @@ erase_stream_exception!(::AbstractLocalData, ::AbstractStreamException)::Nothing
 # ORIGINAL: the `if ( s->exception ) { PL_erase(s->exception); s->exception = NULL; }` that pl-stream.c writes twice
 # (`Sset_exception`, `unallocStream`).
 "Erase and drop the recorded exception of `s`, if it has one."
-function S__erase_exception(s::IOSTREAM, ld::Union{Nothing, AbstractLocalData})::Nothing
+function S__erase_exception(
+    s::IOSTREAM, @nospecialize(ld::Union{Nothing, AbstractLocalData})
+)::Nothing
     e = s.exception
     if e !== nothing
         # A dynamic call: neither type has its term type here, and a direct one infers `PL_erase` without it.
@@ -2123,7 +2128,7 @@ end
 # (`IOSTREAM.ld`); the kernel's closers call `freeStream` again, which is idempotent).
 "Close `s`: 0, or -1 on error (pl-stream.c)."
 function S__close(
-    s::IOSTREAM, flags::Int, ld::Union{Nothing, AbstractLocalData}=s.ld
+    s::IOSTREAM, flags::Int, @nospecialize(ld::Union{Nothing, AbstractLocalData}=s.ld)
 )::Int
     rval = 0
     if s.magic != SIO_MAGIC                     # already closed!?
@@ -2202,7 +2207,8 @@ end
 
 # PORT: pl-stream.c Sclose
 "Close `s`, a failure reported in the engine `ld`: 0, or -1 on error (pl-stream.c)."
-Sclose(s::IOSTREAM, ld::Union{Nothing, AbstractLocalData}=s.ld)::Int = S__close(s, 0, ld)
+Sclose(s::IOSTREAM, @nospecialize(ld::Union{Nothing, AbstractLocalData}=s.ld))::Int =
+    S__close(s, 0, ld)
 
 # PORT: pl-stream.c Sgcclose
 "Close `s` as the garbage collector does, `flags` as `S__close` takes them: 0, or -1 on error (pl-stream.c)."

@@ -5,6 +5,7 @@
 # C's formats: a swipl that reports them has ended. WHITE-BOX, but for the two rows marked SWIPL, which 10.1.20 answered (24 December 2026).
 using Test, LogicKernel
 
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "fatal_seam.jl"))
@@ -184,7 +185,11 @@ end
     argv = LK.PL_new_term_refs(ld, 4)
     r = Ref{Any}(0)
     @test system_text(
-        () -> (r[] = LK.call_iri_hook(gd, ld, argv, LK.IRI_TIME, 0, nothing, 0)), ld
+        () -> (
+            r[] = LK.call_iri_hook(
+                gd, ld, argv, LK.IRI_TIME, 0, LK.mk_nil(typeof(gd).parameters[1]), 0
+            )
+        ), ld
     ) == "system error: IRI scheme handler not yet installed"
     @test r[] === nothing
 end

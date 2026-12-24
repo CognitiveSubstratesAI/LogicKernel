@@ -101,11 +101,13 @@ function ssl_alpn_select(
     out::Ptr{Ptr{UInt8}}, outlen::Ptr{UInt8}, in_::Ptr{UInt8}, inlen::Int
 )::Cint where {T}
     if config.cb_alpn_proto.goal !== nothing
+        ld === nothing && return SSL_TLSEXT_ERR_ALERT_FATAL
         ld isa PL_local_data{T} || return SSL_TLSEXT_ERR_ALERT_FATAL
         return ssl_alpn_hook(ld, config, ssl, out, outlen, in_, inlen)
     end
 
-    protos = config.alpn_protos === nothing ? UInt8[] : config.alpn_protos
+    protos = config.alpn_protos
+    protos === nothing && (protos = UInt8[])
     ret = GC.@preserve protos ccall(
         (:SSL_select_next_proto, libssl), Cint,
         (Ptr{Ptr{UInt8}}, Ptr{UInt8}, Ptr{UInt8}, Cuint, Ptr{UInt8}, Cuint), out, outlen,

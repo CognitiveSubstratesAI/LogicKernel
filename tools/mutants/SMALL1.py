@@ -60,21 +60,21 @@ MUTANTS = [
     m("SMALL1-D7 the error descriptor goes to the wrong target (KILL 'the descriptor moves': the swapped triple records (2,1) then (1,1))",
       "_is_Serror(ld, error) || dup2(fd_error, 2) ", "_is_Serror(ld, error) || dup2(fd_error, 1) "),
     m("SMALL1-D8 stderr is moved before stdout (KILL 'the descriptor moves': the order (2,1), (1,2))",
-      ("            _is_Soutput(ld, out) || dup2(fd_out, 1)         # if ( out != Soutput ) dup2(fd_out, 1)   /* stdout */\n"
-       "            _is_Serror(ld, error) || dup2(fd_error, 2)      # if ( error != Serror ) dup2(fd_error, 2)   /* stderr */\n"),
-      ("            _is_Serror(ld, error) || dup2(fd_error, 2)      # if ( error != Serror ) dup2(fd_error, 2)   /* stderr */\n"
-       "            _is_Soutput(ld, out) || dup2(fd_out, 1)         # if ( out != Soutput ) dup2(fd_out, 1)   /* stdout */\n")),
+      ("        _is_Soutput(ld, out) || dup2(fd_out, 1)         # if ( out != Soutput ) dup2(fd_out, 1)   /* stdout */\n"
+       "        _is_Serror(ld, error) || dup2(fd_error, 2)      # if ( error != Serror ) dup2(fd_error, 2)   /* stderr */\n"),
+      ("        _is_Serror(ld, error) || dup2(fd_error, 2)      # if ( error != Serror ) dup2(fd_error, 2)   /* stderr */\n"
+       "        _is_Soutput(ld, out) || dup2(fd_out, 1)         # if ( out != Soutput ) dup2(fd_out, 1)   /* stdout */\n")),
     m("SMALL1-D9 the body answers false after the moves (KILL 'the descriptor moves': true; 'the answers of swipl': the standard triple)",
-      ("            _is_Serror(ld, error) || dup2(fd_error, 2)      # if ( error != Serror ) dup2(fd_error, 2)   /* stderr */\n"
-       "        finally\n"
-       "            PL_UNLOCK(gd, L_FILE)\n"
-       "        end\n"
-       "        return true\n"),
-      ("            _is_Serror(ld, error) || dup2(fd_error, 2)      # if ( error != Serror ) dup2(fd_error, 2)   /* stderr */\n"
-       "        finally\n"
-       "            PL_UNLOCK(gd, L_FILE)\n"
-       "        end\n"
-       "        return false\n")),
+      ("        _is_Serror(ld, error) || dup2(fd_error, 2)      # if ( error != Serror ) dup2(fd_error, 2)   /* stderr */\n"
+       "    finally\n"
+       "        PL_UNLOCK(gd, L_FILE)\n"
+       "    end\n"
+       "    return true\n"),
+      ("        _is_Serror(ld, error) || dup2(fd_error, 2)      # if ( error != Serror ) dup2(fd_error, 2)   /* stderr */\n"
+       "    finally\n"
+       "        PL_UNLOCK(gd, L_FILE)\n"
+       "    end\n"
+       "    return false\n")),
     # ---- pl_set_system_IO3_va and the table row ----
     m("SMALL1-P1 the predicate's answer is inverted (KILL 'the answers of swipl': the standard triple is true, the others are exceptions)",
       "_set_system_IO(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, _c_dup2) ? FTRUE : FFALSE", "_set_system_IO(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, _c_dup2) ? FFALSE : FTRUE"),

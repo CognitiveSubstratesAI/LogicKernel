@@ -1,4 +1,4 @@
-# ORIGINAL (S13CPPX): packages/cpp/test_ffi.pl, unchanged, one row per test unit, against the predicates of
+# ORIGINAL: (S13CPPX) packages/cpp/test_ffi.pl, unchanged, one row per test unit, against the predicates of
 # packages/cpp/test_ffi.jl. Upstream's test passes every unit (its blocked tests are skipped), so each row is one
 # answer. No unit of test_ffi.pl depends on C++: the plugin is C. NOT RUN when written (edit-only step).
 

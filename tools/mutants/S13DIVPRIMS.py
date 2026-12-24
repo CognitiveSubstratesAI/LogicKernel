@@ -63,8 +63,8 @@ MUTANTS = [
          old='                (progress += 1) % 32768 == 0 && is_signalled_unblocked(ld) &&\n                    return TV_EINTR ',
          new='                (progress += 1) % 32768 == 0 && is_signalled(ld) &&\n                    return TV_EINTR '),
     dict(id='DIVPRIMS-14 the singleton walk stops for no signal', file=PR, targets=TSG,
-         old='                (progress += 1) % 32768 == 0 && is_signalled_unblocked(ld) && return TV_EINTR\n',
-         new=''),
+         old='                (progress += 1) % 32768 == 0 && is_signalled_unblocked(ld) &&\n                    return TV_EINTR\n                pushWorkCellAgenda!(a, arityFunctor(ld.functors, ld.gstack[c]), c + 1)',
+         new='                pushWorkCellAgenda!(a, arityFunctor(ld.functors, ld.gstack[c]), c + 1)'),
     dict(id='DIVPRIMS-15 the references of the stopped walk stay', file=PR, targets=TSG,
          old='    PL_reset_term_refs(ld, v0)\n    PL_handle_signals(ld) < 0 && return false\n',
          new='    PL_handle_signals(ld) < 0 && return false\n'),
@@ -126,7 +126,7 @@ MUTANTS = [
          old='        space += _thread_stack_space(d)\n',
          new='        d === ld && (space += _thread_stack_space(d))\n'),
     dict(id="DIVPRIMS-35 process_epoch is the asking thread's start", file='src/pl-prims.jl', targets=TST,
-         old='        v.f = main === nothing ? st.start_time : (main::PL_local_data{T}).statistics.start_time\n',
+         old='        v.f = if main === nothing\n            st.start_time\n        else\n            (main::PL_local_data{T}).statistics.start_time\n        end\n',
          new='        v.f = st.start_time\n'),
     dict(id='DIVPRIMS-36 a realised index is not counted', file='src/pl-index.jl', targets=TST,
          old='        @atomic gd.statistics_indexes_created += 1  # ATOMIC_INC(&GD->statistics.indexes.created)\n',
@@ -190,4 +190,20 @@ MUTANTS = [
     dict(id='DIVPRIMS-55 an index released at once is not counted (KILL the nested index testset)', file='src/pl-index.jl', targets=TIX,
          old='        gd === nothing || (@atomic gd.statistics_indexes_destroyed += 1)',
          new='        nothing'),
+]
+
+# Every file a mutant above names is run by the baseline (the target rule of tools/mutate_ci.py).
+TARGETS = TARGETS + [
+    "test/core_lang/test_s13divprims_wb.jl",
+    "test/core_lang/test_fastrecord_swipl.jl",
+    "test/core_lang/test_s13agrec_swipl.jl",
+    "test/core_lang/test_s13b1e_wb.jl",
+    "test/core_lang/test_s13agm6.jl",
+    "test/core_lang/test_variant_cells.jl",
+    "test/core_lang/test_variant_swipl.jl",
+    "test/core_lang/test_tabling_variant_swipl.jl",
+    "test/core_lang/test_variant_termset_swipl.jl",
+    "test/core_lang/test_index_gap1.jl",
+    "test/core_lang/test_struct_c.jl",
+    "test/core_lang/test_struct_d.jl",
 ]

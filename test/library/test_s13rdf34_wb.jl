@@ -78,12 +78,12 @@ end
     )
     av = LK.PL_new_term_refs(ld, 2)
     @test LK.PL_put_term(ld, av, goal)
-    @test LK.PL_put_integer(ld, av + 1, 0x1)
+    @test LK.PL_put_integer(ld, av + 1, 1)
     ctx = LK.control_t{_RDF34W}(0, UInt(0), nothing)
     @test LK.rdf_monitor(ld, av, 2, ctx) == LK.FTRUE
     term = _rdf34w_atom(ld, "event")
-    @test LK.do_broadcast(ld, db, term, 0x2)
-    @test !LK.do_broadcast(ld, db, term, 0x1)
+    @test LK.do_broadcast(ld, db, term, 2)
+    @test !LK.do_broadcast(ld, db, term, 1)
 end
 
 "The stored triples of `db`, in `by_none` order."

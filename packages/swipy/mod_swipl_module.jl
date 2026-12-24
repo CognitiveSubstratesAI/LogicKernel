@@ -116,7 +116,7 @@ function swipl_open_query(
         query = ccall(
             pym.PyTuple_GetItem, PyObjectPtr, (PyObjectPtr, Cssize_t), args, 0
         )
-        if py_unify(pym.base, ld, av + 0, query, 0) &&
+        if py_unify(pym.base, ld, av + 0, query, 0x0000) &&
             unify_input(pym, ld, av + 1, arity, args)
             qid = PL_open_query(
                 gd, ld, user, PL_Q_CATCH_EXCEPTION | PL_Q_EXT_STATUS, pred, av

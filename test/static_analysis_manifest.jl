@@ -2290,6 +2290,7 @@ function _manifest_index(T)
         (LK.PL_current_prolog_flag, Tuple{GD, T, Symbol}, false),
         (LK.current_prolog_flag_atom, Tuple{GD, T}, false),
         (LK.PL_current_prolog_flag, Tuple{GD, T, Symbol, LD}, false),
+        (LK._prolog_flag_value, Tuple{GD, T, Symbol, Union{Nothing, LD}}, false),
         (LK.current_prolog_flag_atom, Tuple{GD, T, LD}, false),
         (LK.PL_current_prolog_flag, Tuple{GD, LD, T, Int64}, false),
         (
@@ -2590,6 +2591,7 @@ function _manifest_index(T)
         (LK.ddi_is_garbage, Tuple{DDI, UInt64, C}, true),
         (LK.ddi_is_garbage, Tuple{DDI, UInt64, Vector{UInt64}, C}, true),
         (LK._cgc_message_start, Tuple{LD}, false),
+        (LK._cgc_run!, Tuple{GD, LD}, false),
         (LK._cgc_message_done, Tuple{LD, Int, Int, Int, Float64}, false),
         (LK.ddi_oldest_generation, Tuple{DDI}, true),
         (LK.registerDirtyDefinition!, Tuple{GD, D}, false),
@@ -3108,6 +3110,7 @@ function _manifest_index(T)
         (LK.PL_term_type, Tuple{LD, Int}, false),
         (LK.PL_unify_output, Tuple{LD, Int, Int}, false),
         (LK.PL_unify_termv, Tuple{GD, LD, Int, Vector{Any}}, false),
+        (LK.PL_unify_termv, Tuple{GD, LD, Int, Tuple}, false),
         # FLI-API group G (pl-fli.c): blobs
         (LK._fli_ucs_canonical, Tuple{Vector{UInt8}, Int}, false),
         (LK._fli_blob_symbol!, Tuple{LD, UInt64}, false),
@@ -4989,6 +4992,7 @@ function _manifest_index(T)
         (LK.pl_garbage_collect_atoms0, Tuple{LD}, false),
         (LK.pl_garbage_collect_atoms, Tuple{GD, LD}, false),                    # S13G1A
         (LK._agc_message_start, Tuple{LD}, false),                              # S13G1A
+        (LK._agc_run, Tuple{GD, LD, LK.atoms_t, Bool}, false),
         (LK._agc_message_done, Tuple{LD, Int, Int, Float64}, false),            # S13G1A
         (
             LK.pl_suspend_findall_bag0_va,
@@ -5376,6 +5380,8 @@ function _manifest_index(T)
             false
         ),
         (LK.update_subsuming_answer, Tuple{LD, LK.sa_context{T}, Int}, false),
+        (LK.update_subsuming_answer, Tuple{LK.trie{T}, Int, LK.sa_context{T}}, false),
+        (LK._map_subsuming_answers, Tuple{LK.sa_context{T}}, false),
         (
             LK.update_subsuming_answers,
             Tuple{LD, LK.tbl_worklist{T}, LK.trie{T}, Int, Int, Int, Int},
@@ -5929,6 +5935,7 @@ _index_entry_points(T) = (
     (LK._xr_word2ptr, Tuple{Type{LK.SourceFile{T}}, LK.wic_state{T}, UInt64}, false),
     (LK._xr_word2ptr, Tuple{Type{LK.PL_blob_t}, LK.wic_state{T}, UInt64}, false),
     (LK._qlf_record_atom!, Tuple{LK.PL_local_data{T}, UInt64, Vector{UInt8}}, false),
+    (LK._qlf_record_atom!, Tuple{LK.PL_local_data{T}, UInt64, Vector{UInt32}}, false),
     (
         LK.getAtom,
         Tuple{LK.PL_local_data{T}, LK.IOSTREAM, Union{Nothing, LK.PL_blob_t}},
@@ -6448,6 +6455,12 @@ _manifest_tr1(T) = begin
         (LK.trie_insert_flat, Tuple{LD, TR, Int}, false),
         (LK.is_ground_trie_node, Tuple{TR, Int}, false),
         (LK.map_trie_node, Tuple{TR, Int, typeof(_manifest_trie_map)}, false),
+        (
+            LK.map_trie_node,
+            Tuple{TR, Int, typeof(LK.update_subsuming_answer), LK.sa_context{T}},
+            false
+        ),
+        (LK._map_without_context, Tuple{TR, Int, typeof(_manifest_trie_map)}, false),
         (LK.stat_node, Tuple{LK.trie_stats, TR, Int}, false),
         (LK.stat_trie, Tuple{LK.PL_global_data{T}, TR, LD}, false),
         (LK.trie_table_size, Tuple{TR}, false),
@@ -7435,11 +7448,8 @@ _manifest_prof(T) = begin
             false
         ),
         (LK._prof_ref_kind, Tuple{NODE}, false),
-        (
-            LK._prof_type_unify,
-            Tuple{GD, LD, Int, Union{Nothing, DEF, Ptr{Cvoid}}, Int},
-            false
-        ),
+        (LK._prof_type_unify, Tuple{GD, LD, Int, NODE}, false),
+        (LK._prof_type_unify, Tuple{GD, LD, Int, REF}, false),
         (LK.add_recursive_ref!, Tuple{SUM, Int, Int}, false),
         (LK.add_sibling_ref!, Tuple{SUM, NODE, Int}, false),
         (LK.sumProfile, Tuple{LD, NODE, Union{DEF, Ptr{Cvoid}}, SUM, Int}, false),
@@ -10086,6 +10096,11 @@ _manifest_filesex(T) = begin
         (LK.yaml_library, Tuple{LD, Symbol, String, String}, false),
         (LK.yaml_library, Tuple{LD, Symbol, String}, false),
         (LK.yaml_parse_document, Tuple{LD, Ptr{Cvoid}, LK.yaml_handler_data, Int}, false),
+        (
+            LK.yaml_parse_events,
+            Tuple{LD, Ptr{Cvoid}, LK.yaml_handler_data, Int, Ptr{Cvoid}},
+            false
+        ),
         (LK.pl_yaml_parse_stream2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.yaml_write_emitter, Tuple{LD, LK.IOSTREAM, LK.word, Int}, false),
         (LK.yaml_release_emitter, Tuple{LD, LK.word}, false),
@@ -10761,6 +10776,11 @@ _manifest_filesex_plain() = (
     (LK.hmac_sha_data, Tuple{Vector{UInt8}, Int, LK.hmac_ctx{LK.clib_sha1_ctx}}, false),
     (LK.hmac_sha_end, Tuple{Int, LK.hmac_ctx{LK.clib_sha1_ctx}}, false),
     (
+        LK._hmac_copy!,
+        Tuple{LK.hmac_ctx{LK.clib_sha1_ctx}, LK.hmac_ctx{LK.clib_sha1_ctx}},
+        false
+    ),
+    (
         LK.hmac_sha,
         Tuple{LK.clib_sha1_ctx, Vector{UInt8}, Int, Vector{UInt8}, Int, Int},
         false
@@ -10772,6 +10792,11 @@ _manifest_filesex_plain() = (
     (LK.hmac_sha_key, Tuple{Vector{UInt8}, Int, LK.hmac_ctx{LK.sha256_ctx}}, false),
     (LK.hmac_sha_data, Tuple{Vector{UInt8}, Int, LK.hmac_ctx{LK.sha256_ctx}}, false),
     (LK.hmac_sha_end, Tuple{Int, LK.hmac_ctx{LK.sha256_ctx}}, false),
+    (
+        LK._hmac_copy!,
+        Tuple{LK.hmac_ctx{LK.sha256_ctx}, LK.hmac_ctx{LK.sha256_ctx}},
+        false
+    ),
     (LK.hmac_sha, Tuple{LK.sha256_ctx, Vector{UInt8}, Int, Vector{UInt8}, Int, Int}, false),
     (LK.sha_context_bytes, Tuple{LK.sha4pl_context, Vector{UInt8}}, false),
     (LK.sha_put_words, Tuple{Vector{UInt8}, Vector{UInt32}}, false),
@@ -11498,14 +11523,14 @@ _manifest_lb2b(T) = begin
         (LK.MarkExecutable, Tuple{LD, String}, false),
         (
             LK.call_iri_hook,
-            Tuple{LK.PL_global_data{T}, LD, Int, Int, Int, Union{Nothing, T}, Int},
+            Tuple{LK.PL_global_data{T}, LD, Int, Int, Int, T, Int},
             false
         ),
-        (LK.iri_hook_va, Tuple{LD, String, Int, Int, Union{Nothing, T}, Int}, false),
+        (LK.iri_hook_va, Tuple{LD, String, Int, Int, T, Int}, false),
         (LK.iri_hook, Tuple{LD, String, Int, Int}, false),
         (LK.iri_hook, Tuple{LD, String, Int}, false),
-        (LK.iri_hook, Tuple{LD, String, Int, Int, Union{Nothing, T}}, false),
-        (LK.iri_hook, Tuple{LD, String, Int, Int, Union{Nothing, T}, Int}, false),
+        (LK.iri_hook, Tuple{LD, String, Int, Int, T}, false),
+        (LK.iri_hook, Tuple{LD, String, Int, Int, T, Int}, false),
         # W12-TMPFILES: the registry of the temporary names (pl-os.c)
         (LK.tmp_dir, Tuple{LD}, false), (LK.verify_tmp_dir, Tuple{LD, String}, false),
         (LK.TemporaryFile, Tuple{LD, String, String, Bool}, false),
@@ -11852,6 +11877,14 @@ _manifest_small1(T) = begin
         (LK.pl_dcheck_stacks1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.pl_set_system_IO3_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK._set_system_IO, Tuple{LD, Int, Int, Int, typeof(LK._c_dup2)}, false),
+        (
+            LK._set_system_fds,
+            Tuple{
+                LD, LK.IOSTREAM, LK.IOSTREAM, LK.IOSTREAM, Int, Int, Int,
+                typeof(LK._c_dup2)
+            },
+            false
+        ),
         (LK.sys_io_stream, Tuple{LD, LK.IOSTREAM, Bool, Int}, false),
         (LK._sys_fileno, Tuple{LD, LK.IOSTREAM}, false),
         (LK._is_Soutput, Tuple{LD, LK.IOSTREAM}, false),
@@ -12040,6 +12073,10 @@ _manifest_gd_template(::Type{T}) where {T} = (
     (LK.boot_stacks, Tuple{LK.PL_local_data{T}}, false),
     # the boot ld's standard streams cleared from the template's stream table (pl-file.c initIO, freeStream)
     (LK.drop_boot_std_streams!, Tuple{LK.PL_global_data{T}, LK.PL_local_data{T}}, false),
+    # the boot files' imports into user, moved to system as the state's loader makes them (pl-qlf.c loadImport)
+    (LK.replay_boot_imports!, Tuple{LK.PL_global_data{T}, LK.PL_local_data{T}}, false),
+    # the message queues of the boot's loads (boot/init.pl '$mt_start_load'), forgotten in the template
+    (LK.drop_boot_queues!, Tuple{LK.PL_global_data{T}, LK.PL_local_data{T}}, false),
     # the boot session's autoImport links reset in the template (ruling R-A; pl-qlf.c saveXRProc, XR_PRED)
     (LK.drop_boot_autoimports!, Tuple{LK.PL_global_data{T}}, false),
     # LB4 b2 first boot (G9): meta_declaration's ReadingSource branch (pl-srcfile.c setMetapredicateSource)
@@ -13778,6 +13815,7 @@ const _MANIFEST_ONCE_FREE = (
     (LK._va_pointer, Tuple{UInt}, false),
     (LK._va_float, Tuple{Float64}, false),
     (LK._va_chars, Tuple{Base.CodeUnits{UInt8, String}}, false),
+    (LK._va_wchars, Tuple{Vector{UInt32}}, false),
     (LK.copySuperVisorCode!, Tuple{Vector{LK.code}, Vector{LK.code}}, false),
     (LK.mpz_get_str_ex, Tuple{Int, BigInt}, false),
     (LK.atomType, Tuple{String, LK.IOSTREAM, Int, Int}, false),
@@ -14862,7 +14900,23 @@ const _MANIFEST_S13LEAF6_FREE = (
     (LK.xml_combining_char, Tuple{Int}, true),
     (LK.xml_digit, Tuple{Int}, true),
     (LK.xml_extender, Tuple{Int}, true),
-    (LK._sgml_in_ranges, Tuple{typeof(LK._SGML_XML_DIGIT), Int}, true)
+    (LK._sgml_in_ranges, Tuple{typeof(LK._SGML_XML_DIGIT), Int}, true),
+    # S13JETPKG2 — packages/sgml/sgml.jl: the two call-backs its client leaves unset
+    (
+        LK.sgml_on_decl,
+        Tuple{LK.sgml_program, LK.dtd_parser{LK.sgml_program}, Vector{UInt32}},
+        true
+    ),
+    (
+        LK.sgml_on_xmlns,
+        Tuple{
+            LK.sgml_program,
+            LK.dtd_parser{LK.sgml_program},
+            Union{Nothing, LK.dtd_symbol},
+            LK.dtd_symbol
+        },
+        true
+    )
 )
 
 # S13LEAF5 — utf8 and util (packages/sgml; sgml_at is in the S13LEAF6 rows), crypt_blowfish (packages/ssl), murmur and hash (packages/semweb)
@@ -15530,6 +15584,34 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.PlSymbolW, Tuple{Int64}, true),
     (LK.PlUpperW, Tuple{Int64}, true),
     (LK.S__close, Tuple{LK.IOSTREAM, Int64}, false),
+    # S13CIFIX1: the engine as the callers hold it, of no one term type; and the signal block they belong to
+    (LK.S__close, Tuple{LK.IOSTREAM, Int64, Union{Nothing, LK.AbstractLocalData}}, false),
+    (LK.Sclose, Tuple{LK.IOSTREAM, Union{Nothing, LK.AbstractLocalData}}, false),
+    (
+        LK.S__erase_exception,
+        Tuple{LK.IOSTREAM, Union{Nothing, LK.AbstractLocalData}},
+        false
+    ),
+    (
+        LK.S__poll,
+        Tuple{Union{Nothing, LK.AbstractLocalData}, LK.Sjulia_io, Int32, Int16, Int64},
+        false
+    ),
+    (
+        LK.S__poll,
+        Tuple{
+            Union{Nothing, LK.AbstractLocalData}, Vector{Union{Nothing, LK.Sjulia_io}},
+            Vector{LK._PollFd}, Int64
+        },
+        false
+    ),
+    (LK.S__engine, Tuple{LK.IOSTREAM}, false),
+    (LK.S__signalled, Tuple{LK.AbstractLocalData}, false),
+    (LK.S__handle_signals, Tuple{LK.IOSTREAM}, false),
+    (LK.S__uv_holds, Tuple{LK.Sjulia_io, Int16}, false),
+    (LK.S__uv_ready, Tuple{Base.PipeEndpoint}, false),
+    (LK.S__uv_ready, Tuple{IOStream}, false),
+    (LK.S__julia_io, Tuple{LK.IOSTREAM}, false),
     (LK.S__fillbuf, Tuple{LK.IOSTREAM}, false),
     (LK.S__wait, Tuple{LK.IOSTREAM}, false),
     (LK.S__interrupted, Tuple{LK.IOSTREAM}, false),

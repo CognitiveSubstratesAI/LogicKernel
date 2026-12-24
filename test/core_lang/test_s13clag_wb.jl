@@ -25,10 +25,9 @@ end
 _cg_word(gd, name::String) =
     LK._uncounted_atom_word!(gd.atoms, gd.atom_symbols, lk_sym(_CG, Symbol(name)))
 
-"The reference count of the atom of word `w`, without the mark."
+"The reference count of the atom of word `w`, without the flags of the word."
 _cg_refs(gd, w) =
-    (@atomic LK.fetchAtomArray(gd.atoms, LK.indexAtom(w)).references) &
-    ~LK.ATOM_MARKED_REFERENCE
+    LK.ATOM_REF_COUNT(@atomic LK.fetchAtomArray(gd.atoms, LK.indexAtom(w)).references)
 
 _cg_def(gd, name::Symbol) =
     LK.isCurrentProcedure(sym_key(lk_sym(_CG, name)), 1, LK.MODULE_user(gd)).definition

@@ -2185,7 +2185,7 @@ end
 # PORT: ssl4pl.c ssl_free
 # DIVERGES: (3), (5). Where the C frees a string or the structure, the field or the hold is dropped.
 "Free the resources of the state and configuration of `config`."
-function ssl_free(config::Union{Nothing, PL_SSL{T}})::Nothing where {T}
+function ssl_free(config::Union{Nothing, PL_SSL})::Nothing
     if config !== nothing
         config.magic == SSL_CONFIG_MAGIC ||
             error("assertion failed: config->magic == SSL_CONFIG_MAGIC")
@@ -2427,6 +2427,7 @@ function ssl_verify_report(
         end
 
         if config.cb_cert_verify.goal !== nothing
+            ld === nothing && return Cint(0)
             ld isa PL_local_data{T} || return Cint(0)
             preverify_ok = Cint(
                 pl_cert_verify_hook(
@@ -2480,7 +2481,7 @@ function ssl_pem_passwd_fill(
     len = 0
 
     if config.cb_pem_passwd.goal !== nothing
-        if ld isa PL_local_data{T}
+        if ld !== nothing && ld isa PL_local_data{T}
             passwd = pl_pem_passwd_hook(ld, config, size)
         end
     elseif config.password !== nothing
@@ -2526,7 +2527,7 @@ function ssl_sni_select(
         (:SSL_get_servername, libssl), Ptr{UInt8}, (Ptr{Cvoid}, Cint), s,
         TLSEXT_NAMETYPE_host_name
     )
-    if servername != C_NULL && ld isa PL_local_data{T}
+    if servername != C_NULL && ld !== nothing && ld isa PL_local_data{T}
         new_config = pl_sni_hook(
             ld, config, Vector{UInt8}(codeunits(unsafe_string(servername)))
         )

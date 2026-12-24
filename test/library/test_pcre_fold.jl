@@ -22,7 +22,7 @@ const _PC_LD = _PF_DB.ld
 function _pc_term(ld, text::String)::Int
     t = LK.PL_new_term_ref(ld)
     b = Vector{UInt8}(codeunits(text))
-    LK.PL_put_term_from_chars(ld, t, LK.CVT_EXCEPTION | LK.REP_UTF8, b, length(b)) ||
+    LK.PL_put_term_from_chars(ld, t, LK.CVT_EXCEPTION | LK.REP_UTF8, length(b), b) ||
         error("the text does not read: $text")
     return t
 end

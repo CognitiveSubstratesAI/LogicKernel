@@ -295,6 +295,7 @@ function Sfilter_read(
     instance::PL_SSL_INSTANCE{T}, mem::Vector{UInt8}, from::Int, size::Int
 )::Int where {T}
     ld = GLOBAL_LD()
+    ld === nothing && return -1
     ld isa PL_local_data{T} || return -1
     ssl = instance.ssl
 
@@ -325,6 +326,7 @@ function Sfilter_write(
     instance::PL_SSL_INSTANCE{T}, mem::Vector{UInt8}, from::Int, size::Int
 )::Int where {T}
     ld = GLOBAL_LD()
+    ld === nothing && return -1
     ld isa PL_local_data{T} || return -1
     ssl = instance.ssl
 

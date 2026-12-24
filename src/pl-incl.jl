@@ -2357,7 +2357,7 @@ function Base.deepcopy_internal(c::trie_node_chunk, stay::IdDict)
     return stay[c]::trie_node_chunk
 end
 
-# PORT: pl-global.h trie_chunks
+# PORT: pl-global.h trie_chunks as trie_chunk_list
 # DIVERGES (representation only): a struct of its own, a field of `PL_global_data`; the mutex is a `ReentrantLock`, and a copy of the
 # database gets an unlocked one of its own (as `trie_stripes`).
 "The node chunks of all tries, for the atom-GC (pl-global.h `trie_chunks`)."

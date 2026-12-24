@@ -57,7 +57,7 @@ function _br_undo_clear!(ld)
     return nothing
 end
 
-"Call `'$undo'(Goal)` for the atom named `name`; the word of that atom, which only the record holds."
+"Call `'\$undo'(Goal)` for the atom named `name`; the word of that atom, which only the record holds."
 function _br_undo!(ld, name::String)::UInt64
     s = lk_sym(_BRT, Symbol(name))
     fid = LK.PL_open_foreign_frame(ld)

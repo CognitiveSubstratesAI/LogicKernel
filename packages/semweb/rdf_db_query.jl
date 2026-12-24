@@ -85,7 +85,7 @@ function rdf3(
 )::foreign_t where {T}
     return rdf(
         ld, PL__t0, PL__t0 + 1, PL__t0 + 2, term_t(0), term_t(0), PL__ctx,
-        MATCH_EXACT | MATCH_NUMERIC
+        Int(MATCH_EXACT | MATCH_NUMERIC)
     )
 end
 
@@ -96,7 +96,7 @@ function rdf4(
 )::foreign_t where {T}
     return rdf(
         ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3, term_t(0), PL__ctx,
-        MATCH_EXACT | MATCH_NUMERIC | MATCH_SRC
+        Int(MATCH_EXACT | MATCH_NUMERIC | MATCH_SRC)
     )
 end
 
@@ -107,7 +107,7 @@ function rdf_has3(
 )::foreign_t where {T}
     return rdf(
         ld, PL__t0, PL__t0 + 1, PL__t0 + 2, term_t(0), term_t(0), PL__ctx,
-        MATCH_EXACT | MATCH_NUMERIC | MATCH_SUBPROPERTY | MATCH_INVERSE
+        Int(MATCH_EXACT | MATCH_NUMERIC | MATCH_SUBPROPERTY | MATCH_INVERSE)
     )
 end
 
@@ -118,7 +118,7 @@ function rdf_has4(
 )::foreign_t where {T}
     return rdf(
         ld, PL__t0, PL__t0 + 1, PL__t0 + 2, term_t(0), PL__t0 + 3, PL__ctx,
-        MATCH_EXACT | MATCH_NUMERIC | MATCH_SUBPROPERTY | MATCH_INVERSE
+        Int(MATCH_EXACT | MATCH_NUMERIC | MATCH_SUBPROPERTY | MATCH_INVERSE)
     )
 end
 

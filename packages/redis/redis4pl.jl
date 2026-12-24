@@ -801,15 +801,15 @@ function redis_read_stream(
 end
 
 # PORT: redis4pl.c AS_TOP as REDIS_AS_TOP
-const REDIS_AS_TOP = 0x0001
+const REDIS_AS_TOP = Int(0x0001)
 # PORT: redis4pl.c AS_PAIR_KEY as REDIS_AS_PAIR_KEY
-const REDIS_AS_PAIR_KEY = 0x0002
+const REDIS_AS_PAIR_KEY = Int(0x0002)
 # PORT: redis4pl.c AS_PAIR_VALUE as REDIS_AS_PAIR_VALUE
-const REDIS_AS_PAIR_VALUE = 0x0004
+const REDIS_AS_PAIR_VALUE = Int(0x0004)
 # PORT: redis4pl.c AS_AUTO_TEXT as REDIS_AS_AUTO_TEXT
-const REDIS_AS_AUTO_TEXT = 0x0008
+const REDIS_AS_AUTO_TEXT = Int(0x0008)
 # PORT: redis4pl.c AS_AUTO_NUMBER as REDIS_AS_AUTO_NUMBER
-const REDIS_AS_AUTO_NUMBER = 0x0010
+const REDIS_AS_AUTO_NUMBER = Int(0x0010)
 
 # ORIGINAL: the assignment of kind, pltype and encoding to one entry of the type array.
 "Set the entry `i` of `rt`."

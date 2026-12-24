@@ -150,8 +150,6 @@ end
     @test LK.PL_get_arg(ld, 3, t, a) && LK.PL_is_variable(ld, a)
     @test !LK.PL_get_arg(ld, 0, t, a)                        # index > 0
     @test !LK.PL_get_arg(ld, 4, t, a)                        # --index < arity
-    @test fatal_text(() -> LK.PL_get_arg(ld, -1, t, a), ld) ==
-        "PL_get_arg() negative index: -1"
     @test !LK.PL_get_arg(ld, 1, t + 1, a)                    # an atom
     @test !LK.PL_get_arg(ld, 1, t + 2, a) && !LK.PL_get_arg(ld, 1, t + 3, a)
     @test LK.PL_get_arg(ld, 1, t + 4, a) && LK.PL_get_integer(ld, a) == 1    # a list cell: '[|]'(1, [])
@@ -165,6 +163,10 @@ end
     @test LK.PL_get_compound_name_arity(ld, t + 3) === nothing
     n, ar = LK.PL_get_compound_name_arity(ld, t + 4)
     @test lk_name(n) === Symbol("[|]") && ar == 2
+    # (the last row on its engine: with no query open the halt hooks of the process end run in a query_loop that empties the stacks,
+    # pl-pro.c resetProlog(LD->query == NULL), so the references are gone)
+    @test fatal_text(() -> LK.PL_get_arg(ld, -1, t, a), ld) ==
+        "PL_get_arg() negative index: -1"
     # a compound whose head is no symbol (the kernel's `$expr/n`): named $expr, all its children its arguments
     ld2, t2 = _fa_engine(_R[mk_expr(_R, _R[_rv(9), _rs("a")])])
     n, ar = LK.PL_get_compound_name_arity(ld2, t2)
@@ -256,12 +258,13 @@ end
     @test lk_name(LK.PL_functor_name(ld, f0)) === :k && LK.PL_functor_arity_sz(ld, f0) == 0
     @test LK.PL_functor_arity(ld, _fa_functor(ld, "k", 0)) == 0
     @test LK.PL_functor_arity(ld, ld.functor_dot2) == 2
-    @test fatal_text(() -> LK.PL_new_functor(ld, _rs("f"), -1), ld) ==
-        "Arity out of range: -1"
     # a functor from PL_new_functor builds the term PL_put_functor puts (the functor word of the same name and arity)
     LK.PL_new_functor(ld, _rs("h"), 2)
     @test LK.PL_put_functor(ld, t, _fa_functor(ld, "h", 2))
     @test LK.PL_is_functor(ld, t, _rs("h"), 2)
+    # the last row: the process end empties the stacks
+    @test fatal_text(() -> LK.PL_new_functor(ld, _rs("f"), -1), ld) ==
+        "Arity out of range: -1"
 end
 
 # LK-ONLY (pl-fli.c:1033-1081, :2074-2102, :871-893): PL_atom_chars is the atom's name bytes (stringAtom), a wide atom's
@@ -1347,10 +1350,14 @@ end
 
 # LK-ONLY: PL_unify_termv takes the vector the variadic call collects; PL_unify_term is its variadic form.
 @testset "LK-ONLY: PL_unify_termv (pl-fli.c:3997)" begin
-    gd, ld, t = _fa_gengine(_R[_rv(1), _rv(2)])
+    gd, ld, t = _fa_gengine(_R[_rv(1), _rv(2), _rv(3)])
     @test LK.PL_unify_termv(gd, ld, t, Any[LK.PL_ATOM, _rs("v")]) && _fa_atom(ld, t) === :v
     @test LK.PL_unify_termv(gd, ld, t + 1, [LK.PL_INT, 9]) &&
         LK.PL_get_integer(ld, t + 1) == 9
+    # a wide text may be a range of a longer one (sgml's local name after the colon)
+    w = UInt32[0x78, 0x3a, 0x61, 0x20ac]
+    @test LK.PL_unify_termv(gd, ld, t + 2, (LK.PL_NWCHARS, 2, view(w, 3:4))) &&
+        _fa_atom(ld, t + 2) === Symbol("a€")
 end
 
 # PL_unify_blob, PL_put_blob, PL_get_blob, PL_blob_data (group G) ──────────────────────────────────────────────────
@@ -1525,7 +1532,8 @@ end
     @test LK.PL_get_arg(ld, 1, ex, a) && LK.PL_get_integer(ld, a) == 7
     @test LK.PL_rethrow(ld) === false
     @test ld.exception_term == ex
-    @test_throws ErrorException LK.PL_throw(ld, t + 1)
+    # the last row: the process end empties the stacks
+    @test fatal_text(() -> LK.PL_throw(ld, t + 1), ld) == "Cannot throw variable exception"     # pl-fli.c:4995
 end
 
 # LK-ONLY (pl-init.c:2348-2399, pl-fli.c:5886): PL_warning returns false whatever it prints. With the local stack out of stack, or a
@@ -1606,9 +1614,10 @@ A database (with the clauses `rows`) with the seam off (`halt_exit` false) and t
 reaching `PL_halt` or `sysError` neither ends the test process nor a mutant reaching `pl_break` or PL_QUERY_GETC reads the real stdin.
 """
 function _fa_hdb0(
-    rows::Vector{Tuple{_R, Union{Nothing, _R}}}=Tuple{_R, Union{Nothing, _R}}[]
+    rows::Vector{Tuple{_R, Union{Nothing, _R}}}=Tuple{_R, Union{Nothing, _R}}[];
+    booted::Bool=true
 )
-    db = _rdb(rows)
+    db = booted ? _rdb(rows) : _rdb_unbooted(rows)
     db.gd.halt_exit = false
     LK.set_standard_stream!(db.ld, LK.SNO_USER_INPUT, IOBuffer())
     LK.set_standard_stream!(db.ld, LK.SNO_USER_OUTPUT, IOBuffer())
@@ -1755,10 +1764,17 @@ end
 # LK-ONLY (pl-fli.c:5973-5975, pl-pro.c:285): BREAK is pl_break(): the answer of the nested `$query_loop` goal in `system` (a fact: true, fail: false).
 @testset "LK-ONLY: PL_action BREAK (pl-fli.c:5973)" begin
     for (body, want) in ((nothing, true), (_rs(:fail), false))
-        db = _fa_hdb0()
+        db = _fa_hdb0(; booted=false)                   # the stand-in is the only `$query_loop`: a booted database has the toplevel's
         _fa_sys!(db, Symbol("\$query_loop"), body)
         @test LK.PL_action(db.gd, db.ld, LK.PL_ACTION_BREAK) === want
     end
+end
+
+# the toplevel's own `$query_loop` at the end of the input: swipl 10.1.20, `swipl -g "(break->X=t;X=f),writeln(X)" </dev/null`, prints t
+@testset "PL_action BREAK of a booted database ends with the input" begin
+    db = _fa_hdb0()
+    @test LK.PL_action(db.gd, db.ld, LK.PL_ACTION_BREAK) === true
+    @test db.ld.exception_term == 0
 end
 
 # LK-ONLY (pl-fli.c:5983-5985, pl-pro.c abortProlog): the action is abortProlog(): false, with unwind(abort) pending.

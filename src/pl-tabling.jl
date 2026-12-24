@@ -4847,9 +4847,11 @@ const TRIE_MAP_FALSE = 1
 const TRIE_MAP_DONE = 2
 
 # PORT: pl-tabling.c sa_context
-# DIVERGES: nodes are ids (0: NULL); `wl` is `nothing` for monotonic tabling (upstream NULL); `delays` is 0 for monotonic tabling.
+# DIVERGES: nodes are ids (0: NULL); `wl` is `nothing` for monotonic tabling (upstream NULL); `delays` is 0 for monotonic tabling; `ld` is
+# the engine the callback finds with `GET_LD`.
 "The state of `update_subsuming_answers` while it maps the secondary nodes of an answer (pl-tabling.c `sa_context`)."
 mutable struct sa_context{T}
+    ld::PL_local_data{T}
     wl::Union{Nothing, tbl_worklist{T}}
     atrie::trie{T}
     root::Int
@@ -4956,6 +4958,18 @@ function update_subsuming_answer(
     end
 end
 
+# ORIGINAL: `update_subsuming_answer` as `map_trie_node` calls it, with `GET_LD` from the context.
+"`update_subsuming_answer` for the node `nid` of the trie `tr`, in the engine of `ctx`."
+update_subsuming_answer(tr::trie{T}, nid::Int, ctx::sa_context{T}) where {T} =
+    update_subsuming_answer(ctx.ld, ctx, nid)
+
+# ORIGINAL: the call `map_trie_node(root, update_subsuming_answer, &ctx)` of `update_subsuming_answers`, apart so that the type of the context
+# stands in the caller's signature (see `map_trie_node`, src/pl-trie.jl).
+"Map `update_subsuming_answer` over the nodes from `ctx.root`: `nothing`, `TRIE_MAP_FALSE` or `TRIE_MAP_DONE`."
+function _map_subsuming_answers(ctx::sa_context{T})::Union{Nothing, Int} where {T}
+    return map_trie_node(ctx.atrie, ctx.root, update_subsuming_answer, ctx)
+end
+
 # PORT: pl-tabling.c update_subsuming_answers
 # (pl-tabling.c:5150-5206 at the pin.)
 # DIVERGES: `wl` is `nothing` and `delays` 0 for monotonic tabling; the functor of the predicate is put as `PL_put_functor` does
@@ -4968,7 +4982,9 @@ function update_subsuming_answers(
 )::Int where {T}
     gd = _query_gd(ld)
     def = atrie.predicate::Definition{T}
-    ctx = sa_context{T}(wl, atrie, root, 0, skel, delays, PL_new_term_refs(ld, 7), 0, 0)
+    ctx = sa_context{T}(
+        ld, wl, atrie, root, 0, skel, delays, PL_new_term_refs(ld, 7), 0, 0
+    )
 
     ok = if def.arity == 0
         PL_put_atom(ld, ctx.argv + 1, def.name)
@@ -4989,8 +5005,7 @@ function update_subsuming_answers(
         ctx.flags = AS_NEW_DEFINED                  # monotonic tabling
     end
 
-    map_trie_node(atrie, root, (tr, n) -> update_subsuming_answer(ld, ctx, n)) ==
-    TRIE_MAP_FALSE && return 0
+    _map_subsuming_answers(ctx) == TRIE_MAP_FALSE && return 0
 
     if ctx.garbage > 10
         if wl !== nothing
@@ -6059,10 +6074,12 @@ function update_delay_list_any(
         di = answer_delay_info(gd, wl, atrie, answer, true)
         ds = create_delay_set(di)
 
-        rc, count = PL_skip_list(ld, delays)
-        rc == PL_LIST || (PL_type_error(ld, "delay_list", delays); return UDL_FALSE)
-        rc, gcount = PL_skip_list(ld, gdl)
-        rc == PL_LIST ||
+        # skip_list, not PL_skip_list: `delays` is an argument of the `'\$tbl_reset'/6` frame, which `valid_term_t` does not take for a handle
+        count, k, w, _ = skip_list_cells(ld, -(delays + 1))     # count = skip_list(ldlp, &tail)
+        (k == DU_WORD && w == ld.atom_nil_w) ||                 # !isNil(*tail)
+            (PL_type_error(ld, "delay_list", delays); return UDL_FALSE)
+        gcount, k, w, _ = skip_list_cells(ld, -(gdl + 1))
+        (k == DU_WORD && w == ld.atom_nil_w) ||
             (PL_type_error(ld, "delay_list", ld.tabling.delay_list); return UDL_FALSE)
         count += gcount
         ensureGlobalSpace(ld, count + 2, ALLOW_GC, :update_delay_list_any) ||   # G1-GC safe point: update_delay_list_any

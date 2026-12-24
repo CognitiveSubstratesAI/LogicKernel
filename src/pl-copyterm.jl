@@ -858,8 +858,8 @@ end
 function put_fastheap(
     ld::PL_local_data{T}, fht::fastheap_term{T}, t::term_t
 )::Bool where {T}
-    ensureGlobalSpace(ld, fht.data_len, ALLOW_GC | ALLOW_SHIFT, :put_fastheap) ||
-        return false   # G1-GC safe point: put_fastheap
+    room = ensureGlobalSpace(ld, fht.data_len, ALLOW_GC | ALLOW_SHIFT, :put_fastheap)   # G1-GC safe point: put_fastheap
+    room || return false
 
     o = allocGlobalCells!(ld, fht.term_len)                 # o = gTop
     e = o + fht.term_len

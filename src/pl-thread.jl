@@ -800,6 +800,7 @@ function _callback_ld(
     info = gd.thread.infos[1]
     (info === nothing || ld.thread_info === info) && return ld
     main = info.thread_data
+    main === nothing && return ld
     return main isa PL_local_data{T} ? main : ld
 end
 
@@ -4558,11 +4559,11 @@ end
 # `markAtomsRecord` of theirs; without the argument nothing is marked.
 "Hand the record of every message of `queue`, head first, to `mark` (pl-thread.c; `mark` stands for `markAtomsRecord`)."
 function markAtomsMessageQueue(
-    queue::message_queue, mark::F=_mark_record_nothing
-)::Nothing where {F}
+    queue::message_queue{T}, mark::F=_mark_record_nothing
+)::Nothing where {T, F}
     msg = queue.head
     while msg !== nothing
-        mark(msg.message)                           # markAtomsRecord(msg->message)
+        mark(msg.message::record{T})                # markAtomsRecord(msg->message): a message in the queue has its record
         msg = msg.next
     end
     return nothing

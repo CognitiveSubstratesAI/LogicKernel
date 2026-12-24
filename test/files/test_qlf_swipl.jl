@@ -338,6 +338,50 @@ end
     end
 end
 
+@testset "the imports of the boot files are in system, not in user (pl-qlf.c:1771 loadImport)" begin
+    # swipl 10.1.20: `'$c_current_predicate'(_, M:H)` is false for `user` and true for `system` for each of the five exports of
+    # boot/topvars.pl, `system:H` is imported_from(toplevel_variables), and `'$toplevel':H` is defined
+    tm = LK.gd_template(_QL)
+    user, system = tm.modules_user, LK.MODULE_system(tm)
+    toplevel = LK.isCurrentModule(tm.modules, _qls("\$toplevel"))
+    from = LK.isCurrentModule(tm.modules, _qls("toplevel_variables"))
+    for (name, arity) in (
+        ("\$replace_toplevel_vars", 4), ("\$save_toplevel_vars", 1),
+        ("\$switch_toplevel_mode", 1), ("print_toplevel_variables", 0),
+        ("verbose_expansion", 1)
+    )
+        key = LK.sym_key(_qls(name))
+        @test LK.isCurrentProcedure(key, arity, user) === nothing
+        p = LK.isCurrentProcedure(key, arity, system)
+        @test p !== nothing && p.definition.module_ == from.index
+        @test (p.flags & LK.PROC_WEAK) != 0
+        @test p.definition.shared == 2                                      # its own module's procedure and system's
+        v = LK.visibleProcedure(tm, p.definition.name, arity, toplevel)
+        @test v !== nothing && v.definition === p.definition
+    end
+    copy = LK.copy_global_data(tm)
+    @test LK.replay_boot_imports!(copy, LK.PL_local_data{_QL}(copy)) == 0    # none left
+end
+
+@testset "the template keeps no message queue of the boot's loads (boot/init.pl '\$mt_start_load')" begin
+    # swipl 10.1.20, a session that loaded no file: `message_queue_property(Q, P)` has no answer and `statistics(agc, N)` gives 0
+    tm = LK.gd_template(_QL)
+    @test length(tm.thread.queue_refs) == 0 && tm.thread.queue_table === nothing
+    @test LK._blob_registration(tm.atoms, LK.message_queue_blob).live == 0  # no atom that would free a later queue of its number
+    @test (tm.atoms.gc, tm.atoms.collected, tm.atoms.gc_time) == (0, 0, 0.0)
+    key = LK.sym_key(_qls("\$loading_file"))
+    loading = LK.isCurrentProcedure(key, 3, LK.MODULE_system(tm))
+    @test loading !== nothing && loading.definition.impl_clauses.erased_clauses == 0
+    gd = LK.PL_global_data{_QL}()
+    ld = LK.PL_local_data{_QL}(gd)
+    fid = LK.PL_open_foreign_frame(ld)
+    q = LK.unlocked_message_queue_create(ld, LK.PL_new_term_ref(ld), 0)
+    @test gd.thread.queue_refs[1] === q                                     # the first queue is number 1
+    @test_throws ErrorException LK.drop_boot_queues!(gd, ld)                # a queue that lives is not dropped
+    @test length(gd.thread.queue_refs) == 1 && gd.thread.queue_table !== nothing
+    LK.PL_close_foreign_frame(ld, fid)
+end
+
 @testset "the template keeps no autoImport link of the boot session (R-A; pl-qlf.c saveXRProc, XR_PRED)" begin
     # a started swipl loads the saved state, and autoImport links made while compiling the boot files are run-time
     # resolution, not saved state (cbf4e189 src/pl-qlf.c:2646-2648 writes a reference by its definition's module,
@@ -1036,12 +1080,18 @@ end
     end
 end
 
-# the exception a goal on the `system` predicate `name/length(args)` throws out of `PL_next_solution`, or `nothing` when it returns a status
-# (the QLF predicates refused by name throw `NotPortedError{T}`; `_ql_call` only reports that it did, the fields are read here)
-function _ql_thrown(gd, ld, name::String, args::Vector)
+"The formal term of the error/2 term `ex` references, written as `writeq/1` does."
+function _ql_formal(ld, ex)::String
+    formal = LK.PL_new_term_ref(ld)
+    LK.PL_get_arg(ld, 1, ex, formal) || return "no error term"
+    return String(copy(LK.PL_get_chars(ld, formal, LK.CVT_WRITEQ)))
+end
+
+"The formal term of the error a goal on the `system` predicate `name/length(args)` raises, or its status."
+function _ql_raised(gd, ld, name::String, args::Vector)::String
     proc = LK.isCurrentProcedure(sym_key(_qls(name)), length(args), LK.MODULE_system(gd))
-    proc === nothing && return nothing
-    LK.PL_open_foreign_frame(ld)
+    proc === nothing && return "no predicate"
+    fid = LK.PL_open_foreign_frame(ld)
     a = LK.PL_new_term_refs(ld, max(length(args), 1))
     for (i, v) in enumerate(args)
         LK.putSlotValue!(ld, a + i, v, LK.PutVarMap())
@@ -1049,57 +1099,47 @@ function _ql_thrown(gd, ld, name::String, args::Vector)
     qid = LK.PL_open_query(
         gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS, proc, a
     )
-    try
-        LK.PL_next_solution(gd, ld, qid)
-    catch ex
-        return ex
-    end
-    return nothing
+    rc = LK.PL_next_solution(gd, ld, qid)
+    out =
+        if rc == LK.PL_S_EXCEPTION
+            _ql_formal(ld, LK.PL_exception(ld, qid))
+        else
+            "status $(Int(rc))"
+        end
+    LK.PL_close_query(ld, qid)
+    LK.PL_close_foreign_frame(ld, fid)
+    return out
 end
 
 # QLFIRI1: pl-qlf.c open_qlf_file (3498-3530, 18168e62): a name `file_name_is_iri` accepts goes to `iri_hook(file, IRI_OPEN, ATOM_read, 0, &s)`
-# instead of `Sopen_file`; the kernel has no code for the IRI_OPEN answer (LB4: `$iri`:iri_hook/4 of init.pl) and throws NotPortedError{T} inline
-# (8b784c272; before it the site called a removed helper and raised UndefVarError). A one-letter scheme and a path with no `://` are no IRI.
-@testset "an IRI name through '\$qlf_versions'/6 and open_qlf_file reaches the IRI_OPEN refusal: NotPortedError naming iri_hook (QLFIRI1)" begin
-    what = "iri_hook IRI_OPEN (`\$iri`:iri_hook/4 of init.pl)"
+# instead of `Sopen_file`. The hook is '$iri':iri_hook/4 of boot/iri.pl; a scheme nobody has registered raises
+# existence_error(iri_scheme, Scheme) (swipl 10.1.20 asked, the three rows). A one-letter scheme and a path with no `://` are no IRI.
+@testset "an IRI name through '\$qlf_versions'/6, '\$qlf_is_compatible'/1 and open_qlf_file reaches iri_hook/4 (QLFIRI1)" begin
     @test LK.file_name_is_iri("http://example.org/a.qlf") == 4
     @test LK.file_name_is_iri("https://example.org/b.qlf") == 5
     @test LK.file_name_is_iri("h://example.org/c.qlf") == 0
     @test LK.file_name_is_iri("/tmp/http://x.qlf") == 0
-    for iri in (
-        "http://example.org/a.qlf", "https://example.org/dir/b.qlf", "ftp://host/c.qlf"
+    for (iri, scheme) in (
+        ("http://example.org/a.qlf", "http"), ("https://example.org/dir/b.qlf", "https"),
+        ("ftp://host/c.qlf", "ftp")
     )
-        # the predicate: PL_get_file_name keeps an IRI as it is (IsAbsolutePath), qlfInfo calls open_qlf_file, which throws
+        want = "existence_error(iri_scheme,$scheme)"
         gd = LK.PL_global_data{_QL}()
         ld = LK.PL_local_data{_QL}(gd)
-        ex = _ql_thrown(
+        ld.GD = gd                                          # a query sets it; the last row calls the function itself
+        @test _ql_raised(
             gd,
             ld,
             "\$qlf_versions",
             _QL[_qls(iri), (mk_var(_QL, LK.fresh_var_keys!(1)) for _ in 1:5)...]
-        )
-        @test ex isa LK.NotPortedError{_QL}
-        if ex isa LK.NotPortedError{_QL}
-            @test kind(ex.culprit) === SYM && String(sym_text(ex.culprit)) == iri
-            @test ex.what == what
-            @test ex.step == "LB4"
-        end
-        # the smallest call that reaches it
-        gd2 = LK.PL_global_data{_QL}()
-        ld2 = LK.PL_local_data{_QL}(gd2)
-        ex2 = try
-            LK.open_qlf_file(ld2, iri)
-            nothing
-        catch e
-            e
-        end
-        @test ex2 isa LK.NotPortedError{_QL}
-        if ex2 isa LK.NotPortedError{_QL}
-            @test kind(ex2.culprit) === SYM && String(sym_text(ex2.culprit)) == iri
-            @test ex2.what == what && ex2.step == "LB4"
-        end
-        # `$qlf_is_compatible/1` opens the same way
-        @test _ql_call(gd2, ld2, "\$qlf_is_compatible", _QL[_qls(iri)]) === :notported
+        ) == want
+        @test _ql_raised(gd, ld, "\$qlf_is_compatible", _QL[_qls(iri)]) == want
+        fid = LK.PL_open_foreign_frame(ld)
+        @test LK.open_qlf_file(ld, iri) === nothing
+        ex = LK.PL_exception(ld, 0)
+        @test ex != 0 && _ql_formal(ld, ex) == want
+        LK.PL_clear_exception(ld)
+        LK.PL_close_foreign_frame(ld, fid)
     end
     # a one-letter scheme is no IRI: an ordinary missing file, an existence_error and no refusal
     gd3 = LK.PL_global_data{_QL}()

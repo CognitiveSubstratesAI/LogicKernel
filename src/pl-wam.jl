@@ -6017,14 +6017,14 @@ function PL_next_solution_guarded(
     @goto next_instruction
 
     # PORT: pl-vmi.c H_SMALLINTW
-    # PORT: pl-vmi.c B_SMALLINTW
-    # PORT: pl-vmi.c L_SMALLINTW
-    # PORT: pl-vmi.c A_INTEGERW
     # (pl-vmi.c:487, 962, 2537, 3818 at the pin 18168e629eab; S13DIVWAM) Each is `assert(0)` where `CODES_PER_WORD` is 1.
     # DIVERGES: one label body for the four.
     @label H_SMALLINTW
+    # PORT: pl-vmi.c B_SMALLINTW
     @label B_SMALLINTW
+    # PORT: pl-vmi.c L_SMALLINTW
     @label L_SMALLINTW
+    # PORT: pl-vmi.c A_INTEGERW
     @label A_INTEGERW
     @assert false "an integer in its own words: CODES_PER_WORD is 1"
     @goto next_instruction
@@ -7549,7 +7549,8 @@ function PL_next_solution_guarded(
     # the global stack's (1) pass that arm already. Near the limit (2) can fire slightly before upstream would (the modelled
     # sizes round to 4096 bytes and leave `STACK_NALLOC_SLACK` above `stacks_limit`); upstream's `minav = limit/4` refusal
     # usually comes first. (2) goes when the trail leg (`ensureStackSpace`'s `tcells`, `_growTrail!` through `grow_stacks!`)
-    # is ported. No limit while an exception is processed (spare stacks). THE OVERSHOOT (audit D-0033): both fire AFTER the
+    # is ported. No limit while an exception is processed (spare stacks), and none on the sizes a thread starts with
+    # (`STACKS_INITIAL`: a thread of `stack_limit(12345)` runs `true`, as swipl's). THE OVERSHOOT (audit D-0033): both fire AFTER the
     # fact, so a stack can pass its size by one built-in's layout or one clause's 1-cell allocations before the growth or the
     # error — bounded, not zero (on the divergence list).
     # DIVERGES (3): neither check fires while a stack collection is pending: upstream has no check here, and the collection it
@@ -7559,7 +7560,8 @@ function PL_next_solution_guarded(
         if !hasStackSpace(ld, 0) && !ensureGlobalSpace(ld, 0)  # (1) if ( !hasGlobalSpace(0) ) … GROW_STACK_SPACE
             @goto b_throw                           # THROW_EXCEPTION (ensureGlobalSpace raised GLOBAL_OVERFLOW)
         end
-        if _stacks_in_use(ld, 0) > ld.stacks_limit && !ld.exception_processing   # (2)
+        if _stacks_in_use(ld, 0) > max(ld.stacks_limit, STACKS_INITIAL) &&       # (2)
+            !ld.exception_processing
             raiseStackOverflow(ld, GLOBAL_OVERFLOW)
             @goto b_throw                           # THROW_EXCEPTION
         end

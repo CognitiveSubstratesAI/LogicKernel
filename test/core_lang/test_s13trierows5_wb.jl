@@ -21,15 +21,15 @@ function _t5_new()
     return gd, ld
 end
 
-"The references of the atom of the word `w`, without the mark."
+"The references of the atom of the word `w`, without the flags of the word."
 _t5_refs(ld, w) =
-    (@atomic LK.fetchAtomArray(ld.atoms, LK.indexAtom(w)).references) &
-    ~LK.ATOM_MARKED_REFERENCE
+    LK.ATOM_REF_COUNT(@atomic LK.fetchAtomArray(ld.atoms, LK.indexAtom(w)).references)
 
 "The word of a new atom named `name`, registered once (by the test)."
 function _t5_atom(ld, name::String)
     a = LK.PL_new_atom(ld, Vector{UInt8}(codeunits(name)))
     w = LK._atom_word!(ld, a)
+    LK.PL_register_atom(ld.atoms, w)                    # the word of an engine's cache holds no reference
     @test LK.indexAtom(w) >= ld.atoms.builtin
     @test _t5_refs(ld, w) == 1
     return w
@@ -302,7 +302,7 @@ end
     proc = LK.PL_predicate(ld, "\$tbl_force_truth_value", 3, "system")
     h = LK.PL_new_term_refs(ld, 3)
     @test LK.PL_put_integer(ld, h, LK.answer_ref(tr.serial, nid))
-    @test LK.PL_put_atom(ld, h + 1, LK.mk_sym(_T5, :false))
+    @test LK.PL_put_atom(ld, h + 1, LK.mk_sym(_T5, Symbol("false")))
     @atomic ld.atoms_unregistering = LK.word(0)
     @test LK.PL_call_predicate(gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION, proc, h)
     @test _t5_refs(ld, v) == 0

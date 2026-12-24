@@ -87,7 +87,7 @@ function xsd_number_string(
         in = text[1:len]
         isfloat = false
         hasdot = false
-        ok = !(0x00 in in)                                  # strlen(s) == len
+        ok = !any(iszero, in)                               # strlen(s) == len
         if ok && in != codeunits("NaN")
             s = 1
             decl = 0

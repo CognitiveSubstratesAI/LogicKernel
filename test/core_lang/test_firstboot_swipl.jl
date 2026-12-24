@@ -144,12 +144,6 @@ const _FB_CONFIG_KEYS = String[
     "PLSHARED",
     "PLTHREADS"
 ]
-# A KNOWN DIFFERENCE, pinned: the kernel prints one key fewer. library/prolog_config.pl:71 prints PLSOPATH from the flag
-# `shared_object_search_path` (pl-prologflag.c:2600, inside `#ifdef O_DYNAMIC_EXTENSIONS`, value "LD_LIBRARY_PATH"), which the kernel
-# does not define (the family is pinned in test_prolog_flag_swipl.jl PINNED_ONLY_SWIPL, audit D-0151 item 6); `print_flag` prints
-# nothing for a flag nobody answers, so the line is missing and nothing else is. swipl 10.1.20 prints all 12. The entry goes
-# when the flag is defined.
-const _FB_KERNEL_CONFIG_KEYS = String[k for k in _FB_CONFIG_KEYS if k != "PLSOPATH"]
 
 @testset "first boot: --dump-runtime-variables and -c run \$config and \$compile, then halt (swipl pin 18168e62)" begin
     @testset "swipl -f none -F none --dump-runtime-variables" begin
@@ -157,7 +151,7 @@ const _FB_KERNEL_CONFIG_KEYS = String[k for k in _FB_CONFIG_KEYS if k != "PLSOPA
         lines = String[l for l in split(o, '\n') if !isempty(l)]
         @test st == 0
         @test w == String[]
-        @test String[first(split(l, '=')) for l in lines] == _FB_KERNEL_CONFIG_KEYS
+        @test String[first(split(l, '=')) for l in lines] == _FB_CONFIG_KEYS
         @test all(endswith(l, ";") for l in lines)
         @test "PLBITS=\"64\";" in lines
         @test "PLSOEXT=\"so\";" in lines

@@ -512,7 +512,7 @@ function ttl_skip_ws_no_comment(ts::turtle_state)::Bool
     end
     ts.current_char = c
 
-    return !Sferror(in)
+    return Sferror(in) == 0
 end
 
 # PORT: turtle.c skip_comment_line as ttl_skip_comment_line
@@ -529,7 +529,7 @@ function ttl_skip_comment_line(ts::turtle_state)::Bool
     end
     ts.current_char = c
 
-    return !Sferror(in)
+    return Sferror(in) == 0
 end
 
 # PORT: turtle.c skip_ws as ttl_skip_ws
@@ -555,7 +555,7 @@ end
 function ttl_next(ts::turtle_state)::Bool
     in = ts.input::IOSTREAM
     ts.current_char = Sgetcode(in)
-    return !Sferror(in)
+    return Sferror(in) == 0
 end
 
 #                    ******************************

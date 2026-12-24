@@ -62,7 +62,8 @@ end
 "Whether the atom of the word `w` is still the one named `name`."
 function _gcr_alive(ld, w::UInt64, name::String)::Bool
     a = LK.fetchAtomArray(ld.atoms, LK.indexAtom(w))
-    return LK.ATOM_IS_VALID(@atomic a.references) && String(copy(a.name)) == name
+    LK.ATOM_IS_VALID(@atomic a.references) || return false
+    return String(a.name[1:(a.length)]) == name             # without the padding of lookupBlob
 end
 
 @testset "pl_garbage_collect_atoms: a hook that raises on the first of three atoms" begin

@@ -2251,7 +2251,9 @@ const _BC_DEC_DECOMPILED = Dict{String, String}(
         # pl-undo.c:42-52; the kernel keeps its term references on the global stack, so the cell sits below every later one),
         # so each name grows by 2 (internal identity, D-0083; measured by derivation from emptyStacks! in TX1-PINS: the cell at
         # position 1, the exception cells from 2).
-        @test cy[1][2:3] == ("_44", "_46")
+        # S13LVTR moved them from ("_44", "_46"): a new term reference is an unbound slot, no global cell, so the six cells that the
+        # references of emptyStacks and of this testset's earlier steps took are gone and each name shrinks by 12 (D-0083).
+        @test cy[1][2:3] == ("_32", "_34")
         if _BC_SWIPL_BIN !== nothing
             theirs = _bc_swipl([
                 "(assertz((cy :- q(Y, Z), r(Z, Y))), clause(cy, (q(A, B), _)), " *

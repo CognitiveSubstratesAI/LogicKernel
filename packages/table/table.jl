@@ -489,7 +489,7 @@ _tab_mmap(size::Int, fd::Int)::Ptr{UInt8} =
 function _open_table_errio(ld::PL_local_data, table::tabletag)::Bool
     table.buffer != C_NULL && _mapfile_munmap(table.buffer, table.size)
     table.fd >= 0 && _mapfile_close(table.fd)
-    errno = Libc.errno()
+    errno = Int(Libc.errno())
     table.buffer = C_NULL
     table.window = 0
     table.fd = -1
@@ -1169,11 +1169,11 @@ end
 
 # PORT: table.c MR_BIND
 "match flag: bind results."
-const MR_BIND = 0x01
+const MR_BIND = Int(0x01)
 
 # PORT: table.c MR_KEY_ONLY
 "match flag: only compare the key (= sorted) field."
-const MR_KEY_ONLY = 0x02
+const MR_KEY_ONLY = Int(0x02)
 
 # PORT: table.c MATCH_ERROR
 "Prolog (resource) error."

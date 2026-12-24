@@ -5189,6 +5189,31 @@ function sys_io_stream(
     return fd
 end
 
+# ORIGINAL (S13JETPKG): the part of `set_system_IO/3` between the lookup of the streams and the label `out:`, a function of its own.
+"Move the descriptors 0, 1 and 2 to those of the streams with `dup2(old, new)`; false when a stream has none."
+function _set_system_fds(
+    ld::PL_local_data, in::IOSTREAM, out::IOSTREAM, error::IOSTREAM, A1::term_t, A2::term_t,
+    A3::term_t, dup2::F
+)::Bool where {F}
+    fd_in = sys_io_stream(ld, in, isSinput(in), A1)
+    fd_in < 0 && return false
+    fd_out = sys_io_stream(ld, out, _is_Soutput(ld, out), A2)
+    fd_out < 0 && return false
+    fd_error = sys_io_stream(ld, error, _is_Serror(ld, error), A3)
+    fd_error < 0 && return false
+
+    gd = _query_gd(ld)
+    PL_LOCK(gd, L_FILE)
+    try
+        isSinput(in) || dup2(fd_in, 0)                  # if ( in != Sinput ) dup2(fd_in, 0)   /* stdin */
+        _is_Soutput(ld, out) || dup2(fd_out, 1)         # if ( out != Soutput ) dup2(fd_out, 1)   /* stdout */
+        _is_Serror(ld, error) || dup2(fd_error, 2)      # if ( error != Serror ) dup2(fd_error, 2)   /* stderr */
+    finally
+        PL_UNLOCK(gd, L_FILE)
+    end
+    return true
+end
+
 # ORIGINAL: the body of `set_system_IO/3` with the descriptor copy as an argument: `dup2` is `_c_dup2` (the `dup2(2)` of libc, which moves the
 # process's own descriptors 0, 1 and 2); a test passes a recorder instead and no descriptor of the test process moves.
 "The body of `set_system_IO/3` (pl-file.c): true after the descriptors moved with `dup2(old, new)`, false after an error or a failed stream lookup."
@@ -5199,29 +5224,14 @@ function _set_system_IO(
     io === nothing && return false                          # goto out
     in, out, error = io
 
-    try
-        fd_in = sys_io_stream(ld, in, isSinput(in), A1)
-        fd_in < 0 && return false
-        fd_out = sys_io_stream(ld, out, _is_Soutput(ld, out), A2)
-        fd_out < 0 && return false
-        fd_error = sys_io_stream(ld, error, _is_Serror(ld, error), A3)
-        fd_error < 0 && return false
-
-        gd = _query_gd(ld)
-        PL_LOCK(gd, L_FILE)
-        try
-            isSinput(in) || dup2(fd_in, 0)                  # if ( in != Sinput ) dup2(fd_in, 0)   /* stdin */
-            _is_Soutput(ld, out) || dup2(fd_out, 1)         # if ( out != Soutput ) dup2(fd_out, 1)   /* stdout */
-            _is_Serror(ld, error) || dup2(fd_error, 2)      # if ( error != Serror ) dup2(fd_error, 2)   /* stderr */
-        finally
-            PL_UNLOCK(gd, L_FILE)
-        end
-        return true
+    rc = try
+        _set_system_fds(ld, in, out, error, A1, A2, A3, dup2)
     finally                                                 # out:
         releaseStream(in)
         releaseStream(out)
         releaseStream(error)                                # (also when it is `out` under another name: locked twice)
     end
+    return rc
 end
 
 # PORT: pl-file.c set_system_IO as pl_set_system_IO3_va

@@ -50,3 +50,9 @@ MUTANTS = [
          old="        vtrie = variant_table(ld, (atrie.flags & TRIE_ISSHARED) != 0)\n        unify_trie_term(ld, vtrie, atrie.variant, av + 1)[1]",
          new="        vtrie = variant_table(ld, false)\n        unify_trie_term(ld, vtrie, atrie.variant, av + 1)[1]"),
 ]
+
+# Every file a mutant above names is run by the baseline (the target rule of tools/mutate_ci.py).
+TARGETS = TARGETS + [
+    "test/core_lang/test_tabling_sdg_swipl.jl",
+    "test/core_lang/test_tabling_tbl_sdg_upstream_swipl.jl",
+]

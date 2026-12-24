@@ -3,6 +3,7 @@
 # UPSTREAM: swipl-devel src/pl-data.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-gvar.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-wam.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-vmi.c @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2008-2024, University of Amsterdam
 # COPYRIGHT: CWI, Amsterdam

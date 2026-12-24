@@ -175,7 +175,7 @@ function get_cacerts(
         elseif PL_is_functor(ld, CAHead, mk_sym(T, :file), 1)
             _PL_get_arg(ld, 1, CAHead, CAHead)
 
-            file = PL_get_file_name(ld, CAHead, PL_FILE_EXIST)
+            file = PL_get_file_name(ld, CAHead, Int(PL_FILE_EXIST))
             if file === nothing ||
                 load_certificates_from_file(ld, file, stack.cacerts) == FFALSE
                 free_cacert_stack(stack)
@@ -337,7 +337,7 @@ function pl_ssl_context(
         conf.crl_list = crls
     end
     if certfile_t !== nothing
-        file = PL_get_file_name(ld, certfile_t::term_t, PL_FILE_EXIST)
+        file = PL_get_file_name(ld, certfile_t::term_t, Int(PL_FILE_EXIST))
         file === nothing && return FFALSE
         conf.certificate_file = attr_set_string(codeunits(file))
     end
@@ -351,7 +351,7 @@ function pl_ssl_context(
         return FFALSE
     end
     if keyfile_t !== nothing
-        file = PL_get_file_name(ld, keyfile_t::term_t, PL_FILE_EXIST)
+        file = PL_get_file_name(ld, keyfile_t::term_t, Int(PL_FILE_EXIST))
         file === nothing && return FFALSE
         conf.key_file = attr_set_string(codeunits(file))
     end

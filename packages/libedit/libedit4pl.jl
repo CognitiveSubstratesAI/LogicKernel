@@ -278,7 +278,9 @@ function pl_source2_va(
     if PL_is_variable(ld, file)
         @ccall libedit.el_source(ctx.el::Ptr{Cvoid}, C_NULL::Ptr{UInt8})::Cint
     else
-        fname = PL_get_file_name(ld, file, PL_FILE_OSPATH | PL_FILE_SEARCH | PL_FILE_READ)
+        fname = PL_get_file_name(
+            ld, file, Int(PL_FILE_OSPATH | PL_FILE_SEARCH | PL_FILE_READ)
+        )
         fname === nothing && return FFALSE
         @ccall libedit.el_source(ctx.el::Ptr{Cvoid}, fname::Ptr{UInt8})::Cint
     end
@@ -799,7 +801,7 @@ function _read_char(
                 num_read = do_read(ld, ctx, fd, pointer(cbuf) + cbp, 1)
             end
             num_read == -1 || break
-            e = Libc.errno()
+            e = Int(Libc.errno())
             if ctx.sig_no == EL_SIGCONT
                 @ccall libedit.el_set(el::Ptr{Cvoid}, EL_REFRESH::Cint)::Cint
                 again = true
@@ -2044,7 +2046,7 @@ function pl_el_write_history2_va(
     ctx = get_el_context(ld, PL__t0)
     ctx === nothing && return FFALSE
     fname = PL_get_file_name(
-        ld, PL__t0 + 1, PL_FILE_OSPATH | PL_FILE_SEARCH | PL_FILE_WRITE
+        ld, PL__t0 + 1, Int(PL_FILE_OSPATH | PL_FILE_SEARCH | PL_FILE_WRITE)
     )
     fname === nothing && return FFALSE
     el_history_str(ctx.history, ctx.ev, H_SAVE, Vector{UInt8}(codeunits(fname)))
@@ -2060,7 +2062,7 @@ function pl_el_read_history2_va(
     ctx === nothing && return FFALSE
     fname = PL_get_file_name(
         ld, PL__t0 + 1,
-        PL_FILE_OSPATH | PL_FILE_SEARCH | PL_FILE_READ | PL_FILE_NOERRORS
+        Int(PL_FILE_OSPATH | PL_FILE_SEARCH | PL_FILE_READ | PL_FILE_NOERRORS)
     )
     fname === nothing && return FFALSE
     if el_history_str(ctx.history, ctx.ev, H_LOAD, Vector{UInt8}(codeunits(fname))) < 0

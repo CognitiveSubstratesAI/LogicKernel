@@ -114,7 +114,7 @@ end
     @test big.encoding === LK.ENC_WCHAR
     old = LK.GLOBAL_LD()
     try
-        LK.TLD_set_LD(nothing)          # DIVERGES: no engine, nowhere to raise: false (upstream reads a null LD)
+        LK.TLD_set_LD(nothing)          # Differs: no engine, nowhere to raise: false (upstream reads a null LD)
         @test LK.PL_mb_text(big, UInt32(LK.CVT_EXCEPTION)) === false
     finally
         LK.TLD_set_LD(old)

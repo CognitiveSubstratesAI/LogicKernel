@@ -188,7 +188,7 @@ MUTANTS = [
          new='            if !dn.force_reeval                          # Already marked as invalid\n'),
     dict(id='TB7-changed-falsecount (KILL mono03/mono07: an invalid dependent keeps falsecount 0; row l05 l07 q06 q07 q08 of TB7ROWS (TR7), expected, unverified)',
          file=TAB, targets=TARGETS,
-         old='                # see (*); a plain `dn->falsecount++` in the C\n                @atomic :monotonic dn.falsecount = (@atomic :monotonic dn.falsecount) + UInt32(1)\n                continue\n',
+         old='                # see (*); a plain `dn->falsecount++` in the C\n                @atomic :monotonic dn.falsecount =\n                    (@atomic :monotonic dn.falsecount) + UInt32(1)\n                continue\n',
          new='                # see (*); a plain `dn->falsecount++` in the C\n                @atomic :monotonic dn.falsecount = (@atomic :monotonic dn.falsecount) + 0\n                continue\n'),
     dict(id='TB7-changed-lazy (KILL mono06: the lazy dependents are queued by the eager rule and conversely; row l02 l03 l04 of TB7ROWS (TR7), expected, unverified)',
          file=TAB, targets=TARGETS,

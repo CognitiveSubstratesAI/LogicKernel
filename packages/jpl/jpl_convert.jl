@@ -29,8 +29,8 @@ function jni_term_to_jboolean(
         if PL_get_arg(ld, 1, t, a1)
             a = PL_get_atom(ld, a1)
             if a !== nothing
-                _sym_is(a, :false) && return jboolean(0)
-                _sym_is(a, :true) && return jboolean(1)
+                _sym_is(a, Symbol("false")) && return jboolean(0)
+                _sym_is(a, Symbol("true")) && return jboolean(1)
             end
         end
     end

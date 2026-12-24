@@ -1,4 +1,4 @@
-# ORIGINAL (S13DIVSSL): white-box tests of packages/ssl where it had not yet what ssl4pl.c, cryptolib.c or
+# ORIGINAL: (S13DIVSSL) white-box tests of packages/ssl where it had not yet what ssl4pl.c, cryptolib.c or
 # crypt_blowfish.c do. No key and no certificate is needed. NOT RUN when written (edit-only).
 
 using Test, LogicKernel

@@ -1,4 +1,4 @@
-# ORIGINAL (S13REST1): the small functions of the packages' C files that had no function of their own here: the text buffers of quote.c,
+# ORIGINAL: (S13REST1) the small functions of the packages' C files that had no function of their own here: the text buffers of quote.c,
 # redis4pl.c, json.c, ntriples.c and turtle.c, process.c's environment buffer and stack check, time.c's set of threads, nonblockio.c's
 # start and end. White box: they are static functions, no predicate shows one alone. NOT RUN when written (edit-only step).
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
@@ -15,7 +15,7 @@ const _R1 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}}
     @test String(copy(b)) == "a&lt;" && LK.used_buf(b) == 5
     w = LK.init_buf(UInt32[1])
     @test isempty(w)
-    @test LK.add_char_bufW(w, 0x1f600) && LK.add_str_bufW(w, "&#9;")
+    @test LK.add_char_bufW(w, Int(0x1f600)) && LK.add_str_bufW(w, "&#9;")
     @test w == UInt32[0x1f600, UInt32('&'), UInt32('#'), UInt32('9'), UInt32(';')] &&
         LK.used_buf(w) == 20
     # redis4pl.c
@@ -25,7 +25,7 @@ const _R1 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}}
     @test isempty(cb)
     # json.c
     t = UInt8[]
-    @test LK.put_byte(t, 0x141) == 0 && t == UInt8[0x41]            # (char)c
+    @test LK.put_byte(t, Int(0x141)) == 0 && t == UInt8[0x41]            # (char)c
     @test LK.get_wchar(UInt32[65, 0x1f600], 1) == (2, 65)
     @test LK.get_wchar(UInt32[65, 0x1f600], 2) == (3, 0x1f600)
     # ntriples.c, turtle.c

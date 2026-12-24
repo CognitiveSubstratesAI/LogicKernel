@@ -21,7 +21,7 @@ function _ed_terms(ld, texts::Union{Nothing, String}...)
         s === nothing && continue
         b = Vector{UInt8}(s)
         @assert LK.PL_put_term_from_chars(
-            ld, t + i - 1, LK.CVT_EXCEPTION | LK.REP_UTF8, b, length(b))
+            ld, t + i - 1, LK.CVT_EXCEPTION | LK.REP_UTF8, length(b), b)
     end
     return t
 end

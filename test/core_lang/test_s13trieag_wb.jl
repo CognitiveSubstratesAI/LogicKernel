@@ -21,10 +21,11 @@ function _tk_new(::Type{T}) where {T}
     return gd, LK.PL_local_data{T}(gd)
 end
 
-"The word of a new atom named `name`."
+"The word of a new atom named `name`, registered once."
 function _tk_atom(ld::LK.PL_local_data{T}, name::String) where {T}
     a = LK.PL_new_atom(ld, Vector{UInt8}(codeunits(name)))
     w = LK._atom_word!(ld, a)
+    LK.PL_register_atom(ld.atoms, w)                    # the word of an engine's cache holds no reference
     @test LK.indexAtom(w) >= ld.atoms.builtin
     return w
 end

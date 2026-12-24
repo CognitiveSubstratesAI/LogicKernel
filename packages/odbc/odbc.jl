@@ -718,9 +718,7 @@ end
 
 # PORT: odbc.c clone_nulldef
 "One more reference to `nd` (odbc.c)."
-function clone_nulldef(
-    nd::Union{Nothing, odbc_nulldef{T}}
-)::Union{Nothing, odbc_nulldef{T}} where {T}
+function clone_nulldef(nd::N)::N where {N <: Union{Nothing, odbc_nulldef}}
     nd === nothing || (nd.references += 1)
     return nd
 end
@@ -907,9 +905,7 @@ end
 
 # PORT: odbc.c clone_findall
 "Another reference to the program `in` (odbc.c)."
-function clone_findall(
-    in::Union{Nothing, odbc_findall{T}}
-)::Union{Nothing, odbc_findall{T}} where {T}
+function clone_findall(in::F)::F where {F <: Union{Nothing, odbc_findall}}
     in === nothing || (in.references += 1)
     return in
 end

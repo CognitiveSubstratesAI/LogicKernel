@@ -688,7 +688,7 @@ end
 "-1 if `sock` is not an `AF_UNIX` socket, else whether it connected (socket.c)."
 function af_unix_connect(ld::PL_local_data, sock::plsocket, Address::term_t)::Int
     sock.domain == AF_UNIX || return -1
-    sockaddr = af_unix_address(ld, Address, PL_FILE_READ)
+    sockaddr = af_unix_address(ld, Address, Int(PL_FILE_READ))
     sockaddr === nothing && return 0
     return Int(nbio_connect(ld, sock, sockaddr) == 0)
 end
@@ -870,7 +870,7 @@ function pl_gethostname1_va(
             hname = _c_bytes(unsafe_load(res[]).ai_canonname)
             @ccall freeaddrinfo(res[]::Ptr{addrinfo})::Cvoid
         else
-            hname = buf[1:(findfirst(==(0x00), buf) - 1)]
+            hname = buf[1:(findfirst(==(0x00), buf)::Int - 1)]  # `buf[end]` is 0
         end
         GETHOSTNAME_CACHE[] = hname
     end
