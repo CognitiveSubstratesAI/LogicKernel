@@ -50,11 +50,19 @@ function atomType(s::ichars, len::Int)::Int
         return AT_QUOTE
     elseif len == 1
         c = u(0)
-        return iswlower_(c) ? AT_LOWER :
-               c == UInt32('.') ? AT_FULLSTOP :
-               c == UInt32('!') ? AT_SOLO :
-               c == UInt32(';') ? AT_SOLO :
-               c == UInt32(',') ? AT_SOLO : AT_QUOTE
+        return if iswlower_(c)
+            AT_LOWER
+        elseif c == UInt32('.')
+            AT_FULLSTOP
+        elseif c == UInt32('!')
+            AT_SOLO
+        elseif c == UInt32(';')
+            AT_SOLO
+        elseif c == UInt32(',')
+            AT_SOLO
+        else
+            AT_QUOTE
+        end
     elseif len == 2
         u(0) == UInt32('[') && u(1) == UInt32(']') && return AT_SPECIAL
         u(0) == UInt32('{') && u(1) == UInt32('}') && return AT_SPECIAL
@@ -361,7 +369,7 @@ end
 # DIVERGES: the whole document type name is written in the first comment line, through the one stream.
 # PORT: prolog.c prolog_print_dtd
 function prolog_print_dtd(
-    d::dtd, flags::Integer; out::IO = stdout, err::IO = stderr
+    d::dtd, flags::Integer; out::IO=stdout, err::IO=stderr
 )::Bool
     pr = dtd2pl_printer(out, err, 0)
 
@@ -444,7 +452,7 @@ end
 
 # `argv[1]` is the program, as `argv[0]` in C; `init_ring` is the garbage collector's.
 # PORT: dtd2pl.c main as dtd2pl_main
-function dtd2pl_main(argv::Vector{String}; out::IO = stdout, err::IO = stderr)::Int
+function dtd2pl_main(argv::Vector{String}; out::IO=stdout, err::IO=stderr)::Int
     dialect = DL_SGML
     program = argv[1]
     args = argv[2:end]
@@ -467,7 +475,7 @@ function dtd2pl_main(argv::Vector{String}; out::IO = stdout, err::IO = stderr)::
         d = file_to_dtd(ws, _sgml_codes("test"), dialect)
 
         if d !== nothing
-            prolog_print_dtd(d, PL_PRINT_ALL & ~PL_PRINT_PENTITIES; out = out, err = err)
+            prolog_print_dtd(d, PL_PRINT_ALL & ~PL_PRINT_PENTITIES; out=out, err=err)
             return 0
         end
     end

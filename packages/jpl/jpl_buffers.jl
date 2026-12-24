@@ -18,18 +18,42 @@
 # ORIGINAL (S13JPL4): the three steps jni_init repeats for a class: find it, make the reference global, drop the local.
 "A global reference to the class `name`, or `C_NULL`."
 function _jni_init_class(env::Ptr{Cvoid}, name::String)::jobject
-    lref = ccall(jni_function(env, jni_env_slot.FindClass), jobject, (Ptr{Cvoid}, Cstring), env, name)
+    lref = ccall(
+        jni_function(env, jni_env_slot.FindClass), jobject, (Ptr{Cvoid}, Cstring), env, name
+    )
     lref == C_NULL && return C_NULL
-    gref = ccall(jni_function(env, jni_env_slot.NewGlobalRef), jobject, (Ptr{Cvoid}, jobject), env, lref)
+    gref = ccall(
+        jni_function(env, jni_env_slot.NewGlobalRef),
+        jobject,
+        (Ptr{Cvoid}, jobject),
+        env,
+        lref
+    )
     gref == C_NULL && return C_NULL
-    ccall(jni_function(env, jni_env_slot.DeleteLocalRef), Cvoid, (Ptr{Cvoid}, jobject), env, lref)
+    ccall(
+        jni_function(env, jni_env_slot.DeleteLocalRef),
+        Cvoid,
+        (Ptr{Cvoid}, jobject),
+        env,
+        lref
+    )
     return gref
 end
 
 # ORIGINAL (S13JPL4): C's `(*env)->GetMethodID` and `(*env)->GetStaticMethodID`, one signature, chosen by `slot`.
 "The method `name` of signature `sig` of class `cls`, or `C_NULL`."
-function _jni_init_method(env::Ptr{Cvoid}, slot::Int, cls::jobject, name::String, sig::String)::jobject
-    return ccall(jni_function(env, slot), jobject, (Ptr{Cvoid}, jobject, Cstring, Cstring), env, cls, name, sig)
+function _jni_init_method(
+    env::Ptr{Cvoid}, slot::Int, cls::jobject, name::String, sig::String
+)::jobject
+    return ccall(
+        jni_function(env, slot),
+        jobject,
+        (Ptr{Cvoid}, jobject, Cstring, Cstring),
+        env,
+        cls,
+        name,
+        sig
+    )
 end
 
 # PORT: jpl.c jni_init
@@ -44,24 +68,43 @@ function jni_init(jpl::jpl_statics)::jint
     (jpl.c_class = _jni_init_class(env, "java/lang/Class")) == C_NULL && return jint(-7)
 
     (jpl.str_class = _jni_init_class(env, "java/lang/String")) == C_NULL && return jint(-7)
-    (jpl.c_getName = _jni_init_method(env, virtual_m, jpl.c_class, "getName", "()Ljava/lang/String;")) == C_NULL &&
+    (
+        jpl.c_getName = _jni_init_method(
+            env, virtual_m, jpl.c_class, "getName", "()Ljava/lang/String;"
+        )
+    ) == C_NULL &&
         return jint(-7)
 
     (jpl.sys_class = _jni_init_class(env, "java/lang/System")) == C_NULL && return jint(-7)
-    (jpl.sys_ihc = _jni_init_method(env, static_m, jpl.sys_class, "identityHashCode", "(Ljava/lang/Object;)I")) ==
-        C_NULL && return jint(-7)
+    (
+        jpl.sys_ihc = _jni_init_method(
+            env, static_m, jpl.sys_class, "identityHashCode", "(Ljava/lang/Object;)I"
+        )
+    ) ==
+    C_NULL && return jint(-7)
 
     (jpl.term_class = _jni_init_class(env, "org/jpl7/Term")) == C_NULL && return jint(-7)
-    (jpl.term_getTerm = _jni_init_method(
-        env, static_m, jpl.term_class, "getTerm", "(Lorg/jpl7/fli/term_t;)Lorg/jpl7/Term;")) == C_NULL &&
+    (
+        jpl.term_getTerm = _jni_init_method(
+            env, static_m, jpl.term_class, "getTerm",
+            "(Lorg/jpl7/fli/term_t;)Lorg/jpl7/Term;")
+    ) == C_NULL &&
         return jint(-7)
-    (jpl.term_put = _jni_init_method(env, virtual_m, jpl.term_class, "put", "(Lorg/jpl7/fli/term_t;)V")) == C_NULL &&
+    (
+        jpl.term_put = _jni_init_method(
+            env, virtual_m, jpl.term_class, "put", "(Lorg/jpl7/fli/term_t;)V"
+        )
+    ) == C_NULL &&
         return jint(-7)
-    (jpl.term_putTerm = _jni_init_method(
-        env, static_m, jpl.term_class, "putTerm", "(Ljava/lang/Object;Lorg/jpl7/fli/term_t;)V")) == C_NULL &&
+    (
+        jpl.term_putTerm = _jni_init_method(
+            env, static_m, jpl.term_class, "putTerm",
+            "(Ljava/lang/Object;Lorg/jpl7/fli/term_t;)V")
+    ) == C_NULL &&
         return jint(-7)
 
-    (jpl.termt_class = _jni_init_class(env, "org/jpl7/fli/term_t")) == C_NULL && return jint(-7)
+    (jpl.termt_class = _jni_init_class(env, "org/jpl7/fli/term_t")) == C_NULL &&
+        return jint(-7)
     return jint(0)
 end
 
@@ -71,9 +114,12 @@ end
 
 # PORT: jpl.c jni_new_java_exception
 "A new term reference to `error(java_exception(<jref>), msg)`, or 0."
-function jni_new_java_exception(jpl::jpl_statics, ld::PL_local_data{T}, i::jpl_pointer, msg::T)::term_t where {T}
+function jni_new_java_exception(
+    jpl::jpl_statics, ld::PL_local_data{T}, i::jpl_pointer, msg::T
+)::term_t where {T}
     av = PL_new_term_refs(ld, 2)
-    rc = av != 0 && jni_unify_iref(jpl, ld, av + 1, i) &&
+    rc =
+        av != 0 && jni_unify_iref(jpl, ld, av + 1, i) &&
         PL_unify_term(
             _query_gd(ld), ld, av + 0,
             PL_FUNCTOR, PL_new_functor(ld, mk_sym(T, :error), 2),
@@ -90,9 +136,12 @@ end
 
 # PORT: jpl.c jni_new_jpl_error
 "A new term reference to `error(jpl_error(tag), <jref>)`, or 0: an exceptional condition raised within JPL."
-function jni_new_jpl_error(jpl::jpl_statics, ld::PL_local_data{T}, tag::String, i::jpl_pointer)::term_t where {T}
+function jni_new_jpl_error(
+    jpl::jpl_statics, ld::PL_local_data{T}, tag::String, i::jpl_pointer
+)::term_t where {T}
     av = PL_new_term_refs(ld, 2)
-    rc = av != 0 && jni_unify_iref(jpl, ld, av + 1, i) &&
+    rc =
+        av != 0 && jni_unify_iref(jpl, ld, av + 1, i) &&
         PL_unify_term(
             _query_gd(ld), ld, av + 0,
             PL_FUNCTOR, PL_new_functor(ld, mk_sym(T, :error), 2),
@@ -110,17 +159,28 @@ end
 # PORT: jpl.c jni_check_exception
 # DIVERGES: (3)
 "True if no Java exception is pending; else clear it, raise it as a Prolog exception and answer false."
-function jni_check_exception(jpl::jpl_statics, ld::PL_local_data{T}, env::Ptr{Cvoid})::Bool where {T}
-    ej = ccall(jni_function(env, jni_env_slot.ExceptionOccurred), jobject, (Ptr{Cvoid},), env)
+function jni_check_exception(
+    jpl::jpl_statics, ld::PL_local_data{T}, env::Ptr{Cvoid}
+)::Bool where {T}
+    ej = ccall(
+        jni_function(env, jni_env_slot.ExceptionOccurred), jobject, (Ptr{Cvoid},), env
+    )
     ej == C_NULL && return true
     # clear "exception-pending" state so we can do JNI calls
     ccall(jni_function(env, jni_env_slot.ExceptionClear), Cvoid, (Ptr{Cvoid},), env)
     delete_local = jni_function(env, jni_env_slot.DeleteLocalRef)
     ep = term_t(0)
-    c = ccall(jni_function(env, jni_env_slot.GetObjectClass), jobject, (Ptr{Cvoid}, jobject), env, ej)
+    c = ccall(
+        jni_function(env, jni_env_slot.GetObjectClass),
+        jobject,
+        (Ptr{Cvoid}, jobject),
+        env,
+        ej
+    )
     if c != C_NULL                                              # get class of exception
         s = ccall(
-            jni_function(env, jni_env_slot.CallObjectMethodA), jobject, (Ptr{Cvoid}, jobject, jobject, Ptr{jvalue}),
+            jni_function(env, jni_env_slot.CallObjectMethodA), jobject,
+            (Ptr{Cvoid}, jobject, jobject, Ptr{jvalue}),
             env, c, jpl.c_getName, C_NULL
         )
         if s != C_NULL                                          # get name of class
@@ -130,7 +190,9 @@ function jni_check_exception(jpl::jpl_statics, ld::PL_local_data{T}, env::Ptr{Cv
                 if msg !== nothing
                     ep = jni_new_java_exception(jpl, ld, i, msg)
                 else
-                    ep = jni_new_jpl_error(jpl, ld, "FailedToGetUTFCharsOfNameOfClassOfException", i)
+                    ep = jni_new_jpl_error(
+                        jpl, ld, "FailedToGetUTFCharsOfNameOfClassOfException", i
+                    )
                 end
             else
                 ep = jni_new_jpl_error(jpl, ld, "FailedToConvertExceptionObjectToIref", 0)
@@ -175,7 +237,10 @@ function jni_byte_buf_length_to_codes_plc(
     bb = Ptr{jbyte}(ptr % UInt)
 
     for i in 1:len
-        (PL_unify_list(ld, tl, ta, tl) && PL_unify_integer(ld, ta, Int(unsafe_load(bb, i)))) || return FFALSE
+        (
+            PL_unify_list(ld, tl, ta, tl) &&
+            PL_unify_integer(ld, ta, Int(unsafe_load(bb, i)))
+        ) || return FFALSE
     end
     return PL_unify_nil(ld, tl) ? FTRUE : FFALSE
 end
@@ -237,7 +302,8 @@ function jni_alloc_buffer_plc(
     txc, tlen, tbp = PL__t0, PL__t0 + 1, PL__t0 + 2
     xc = PL_get_integer(ld, txc)
     xc === nothing && return FFALSE
-    ((xc >= JNI_XPUT_BOOLEAN && xc <= JNI_XPUT_DOUBLE) || xc == JNI_XPUT_JVALUE) || return FFALSE
+    ((xc >= JNI_XPUT_BOOLEAN && xc <= JNI_XPUT_DOUBLE) || xc == JNI_XPUT_JVALUE) ||
+        return FFALSE
     len = PL_get_integer(ld, tlen)
     (len !== nothing && len >= 0) || return FFALSE
     bp = Libc.malloc((len == 0 ? 1 : len) * jni_size[xc + 1])   # avoid (unsafe) malloc(0)

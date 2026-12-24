@@ -54,7 +54,8 @@ end
     @test lit("\x01A\x02\e[0mB") == "\x01A\e[0m\x01B\0"         # merged with the run before
     @test String(LK.marked_prompt(_e2_bytes("?- "), false)) ==
         "\x01\e]133;A\e\\\x01?- \x01\e]133;B\e\\\x01\0"
-    @test String(LK.marked_prompt(UInt8[], true)) == "\x01\e]133;A;k=s\e\\\e]133;B\e\\\x01\0"
+    @test String(LK.marked_prompt(UInt8[], true)) ==
+        "\x01\e]133;A;k=s\e\\\e]133;B\e\\\x01\0"
 end
 
 @testset "a line longer than the buffer (libedit4pl.c send_one_buffer)" begin

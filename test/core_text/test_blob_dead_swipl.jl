@@ -638,8 +638,12 @@ end
     _bd_new(gd, ld, "", z)
     @test _bd_lookup(gd, ld, "unavailable", z) == 0
     # the written form is the whole text: a prefix of it (a shorter length) is not the blob, a longer text is not either
-    @test !LK._live_blob_writes_as(ld, LK.write_stream_ref, w1, t1[1:(end - 1)], length(t1) - 1)
-    @test !LK._live_blob_writes_as(ld, LK.write_stream_ref, w1, vcat(t1, UInt8[0x78]), length(t1) + 1)
+    @test !LK._live_blob_writes_as(
+        ld, LK.write_stream_ref, w1, t1[1:(end - 1)], length(t1) - 1
+    )
+    @test !LK._live_blob_writes_as(
+        ld, LK.write_stream_ref, w1, vcat(t1, UInt8[0x78]), length(t1) + 1
+    )
     # the type's hook writes the candidate, with PL_WRT_QUOTED (pl-atom.c:473)
     seen = Int[]
     hook(l, out, aref, flags) =

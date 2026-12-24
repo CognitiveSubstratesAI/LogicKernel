@@ -289,7 +289,9 @@ end
     w = sizeof(LK.word)
     db = _w_db()
     ld = db.ld
-    mf = (ld.gc.local_policy, ld.gc.global_policy, ld.gc.trail_policy, ld.gc.argument_policy)
+    mf = (
+        ld.gc.local_policy, ld.gc.global_policy, ld.gc.trail_policy, ld.gc.argument_policy
+    )
     mf[1].min_free, mf[2].min_free, mf[3].min_free = 10, 20, 30
     @test LK.enlargeMinFreeStacks(ld, 100 * w, 200 * w, 300 * w) == LK.BOOLEX_TRUE
     @test (mf[1].min_free, mf[2].min_free, mf[3].min_free) == (100, 200, 300)

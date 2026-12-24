@@ -24,27 +24,32 @@ end
 @testset "dtd2pl: a DTD" begin
     mktempdir() do dir
         file = joinpath(dir, "t.dtd")
-        write(file, """
-            <!ENTITY e "v">
-            <!ELEMENT a - O (b, c*)>
-            <!ELEMENT (b|c) - - (#PCDATA)>
-            <!ATTLIST a x CDATA #REQUIRED y (p|q) #IMPLIED z NUMBER 3>
-            """)
+        write(
+            file,
+            """
+    <!ENTITY e "v">
+    <!ELEMENT a - O (b, c*)>
+    <!ELEMENT (b|c) - - (#PCDATA)>
+    <!ATTLIST a x CDATA #REQUIRED y (p|q) #IMPLIED z NUMBER 3>
+    """
+        )
         out, err = IOBuffer(), IOBuffer()
-        @test LK.dtd2pl_main(String["dtd2pl", file]; out = out, err = err) == 0
+        @test LK.dtd2pl_main(String["dtd2pl", file]; out=out, err=err) == 0
         text = String(take!(out))
         @test startswith(text, "/*  This file represents the SGML DOCTYPE \"test\"\n")
         @test occursin(":- module(test_dtd, []).\n", text)
         @test occursin("\nentity(e, v).\n", text)
-        @test occursin("\n% Element <A>\nelement(a, omit(false, true), model((b, c*))).\n", text)
+        @test occursin(
+            "\n% Element <A>\nelement(a, omit(false, true), model((b, c*))).\n", text
+        )
         @test occursin("    attribute(a, x, cdata, required).\n", text)
         @test occursin("    attribute(a, y, nameof([p, q]), implied).\n", text)
         @test occursin("    attribute(a, z, number, default(3)).\n", text)
         @test occursin("element(b, omit(false, false), model('#pcdata')).\n", text) ||
-              occursin("element(b, omit(false, false), model(('#pcdata'))).\n", text)
+            occursin("element(b, omit(false, false), model(('#pcdata'))).\n", text)
 
         out, err = IOBuffer(), IOBuffer()
-        @test LK.dtd2pl_main(String["dtd2pl", "-bad", file]; out = out, err = err) == 1
+        @test LK.dtd2pl_main(String["dtd2pl", "-bad", file]; out=out, err=err) == 1
         @test String(take!(err)) == "Usage: dtd2pl [-xml|sgml] file.dtd\n"
     end
 end

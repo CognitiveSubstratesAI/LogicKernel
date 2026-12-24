@@ -191,8 +191,11 @@ end
 end
 
 # dispatch_cond_wait publishes what the thread waits on: a signal ends the wait at once, not at the end of the retry slice (60 s here)
-@testset "THR-T1 r09: a signal wakes a thread that waits on a message queue, $name (pl-thread.c:4895-4916)" for (name, wait, type) in (
-    ("read", LK.QUEUE_WAIT_READ, LK.ALERT_QUEUE_RD), ("drain", LK.QUEUE_WAIT_DRAIN, LK.ALERT_QUEUE_WR)
+@testset "THR-T1 r09: a signal wakes a thread that waits on a message queue, $name (pl-thread.c:4895-4916)" for (
+    name, wait, type
+) in (
+    ("read", LK.QUEUE_WAIT_READ, LK.ALERT_QUEUE_RD),
+    ("drain", LK.QUEUE_WAIT_DRAIN, LK.ALERT_QUEUE_WR)
 )
     gd, ld = _gd_ld()
     q = LK.message_queue{_P}()

@@ -105,7 +105,8 @@ function _t3a_held(f::F, go::G, ms::Int=50) where {F, G}
     return early, fetch(t)
 end
 
-_T3A_TWO || @info "S13T3A: one thread in the default pool: the race rows prove nothing, the rows that wait are left out"
+_T3A_TWO ||
+    @info "S13T3A: one thread in the default pool: the race rows prove nothing, the rows that wait are left out"
 
 @testset "a new table is empty; a copy of the atoms has its own" begin
     t = LK.atom_table(8)
@@ -253,7 +254,9 @@ end
         function (_)
             (w1, new1), (w2, new2) = got
             a = LK.atomValue(atoms, w1)
-            exact += w1 == w2 && xor(new1, new2) && _t3a_count(a) == 2 && _t3a_chained(atoms) == [a]
+            exact +=
+                w1 == w2 && xor(new1, new2) && _t3a_count(a) == 2 &&
+                _t3a_chained(atoms) == [a]
             @atomic atoms.table = LK.atom_table(1)
         end,
         rounds
@@ -339,7 +342,8 @@ end
         LK.countingMutexLock(atoms.rehash_lock)                     # as pl_garbage_collect_atoms (:1444)
         reclaimed = try
             LK.collectAtoms(
-                atoms, LK.atom[], as_release ? hook : nothing, as_release ? nothing : hook
+                atoms, LK.atom[], as_release ? hook : nothing,
+                as_release ? nothing : hook
             )
         finally
             LK.countingMutexUnlock(atoms.rehash_lock)

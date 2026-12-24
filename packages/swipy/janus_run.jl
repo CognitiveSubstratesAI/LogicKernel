@@ -61,9 +61,9 @@ function janus_run_api()::Union{Nothing, janus_run_api_t}
     return api
 end
 
-		 #*******************************
-		 #            ITERATE           *
-		 #*******************************
+#*******************************
+#            ITERATE           *
+#*******************************
 
 # PORT: janus.c iter_state
 "The state of one `py_iter/2,3`."
@@ -125,7 +125,7 @@ end
 "`py_iter(+Iterator, -Result, +Options)`: enumerate the values of a Python iterator."
 function py_iter3(
     ld::PL_local_data{T}, Iterator::term_t, Result::term_t, options::term_t,
-    handle::control_t{T},
+    handle::control_t{T}
 )::foreign_t where {T}
     rc = false
     api = janus_run_api()
@@ -216,9 +216,9 @@ function py_iter2(
     return py_iter3(ld, Iterator, Result, term_t(0), handle)
 end
 
-		 #*******************************
-		 #       GIL, RUN AND STR       *
-		 #*******************************
+#*******************************
+#       GIL, RUN AND STR       *
+#*******************************
 
 # PORT: janus.c py_with_gil
 "`py_with_gil(:Goal)`: run `Goal` once while holding the GIL."
@@ -241,7 +241,7 @@ end
 # PORT: janus.c pyrun_options
 const pyrun_options = (
     PL_option_t(:file_name, OPT_STRING),
-    PL_option_t(:start, OPT_ATOM),
+    PL_option_t(:start, OPT_ATOM)
 )
 
 # ORIGINAL: CPython's `Py_single_input` (compile.h), a macro.
@@ -257,7 +257,7 @@ const Py_eval_input = Cint(258)
 "`py_run(+Cmd, +Globals, +Locals, -Result, +Options)`: compile and evaluate Python code."
 function py_run(
     ld::PL_local_data{T}, Cmd::term_t, Globals::term_t, Locals::term_t, Result::term_t,
-    options::term_t,
+    options::term_t
 )::Bool where {T}
     cmd = PL_get_chars(
         ld, Cmd, UInt32(CVT_ATOM | CVT_STRING | CVT_LIST | CVT_EXCEPTION)
@@ -295,7 +295,8 @@ function py_run(
         return false
     end
 
-    rc = py_from_prolog(api.base, ld, Globals, globals) &&
+    rc =
+        py_from_prolog(api.base, ld, Globals, globals) &&
         py_from_prolog(api.base, ld, Locals, locals)
     if rc
         source = copy(cmd)
@@ -303,14 +304,14 @@ function py_run(
         compiled = GC.@preserve source ccall(
             api.Py_CompileStringExFlags, PyObjectPtr,
             (Ptr{UInt8}, Cstring, Cint, Ptr{Cvoid}, Cint),
-            pointer(source), file_name, start_token, C_NULL, -1,
+            pointer(source), file_name, start_token, C_NULL, -1
         )
         code = check_error(api.base, ld, compiled)
 
         if code != C_NULL
             value = ccall(
                 api.PyEval_EvalCode, PyObjectPtr,
-                (PyObjectPtr, PyObjectPtr, PyObjectPtr), code, globals[], locals[],
+                (PyObjectPtr, PyObjectPtr, PyObjectPtr), code, globals[], locals[]
             )
             result = check_error(api.base, ld, value)
         end
@@ -398,9 +399,9 @@ function py_is_object(ld::PL_local_data{T}, t::term_t)::Bool where {T}
     return rc
 end
 
-		 #*******************************
-		 #        GIL MANAGEMENT        *
-		 #*******************************
+#*******************************
+#        GIL MANAGEMENT        *
+#*******************************
 
 # PORT: janus.c py_state_t
 "The saved thread state of the initialising thread and how often it holds the GIL."
@@ -489,9 +490,9 @@ function py_finalize()::Bool
     return true
 end
 
-		 #*******************************
-		 #           REGISTER           *
-		 #*******************************
+#*******************************
+#           REGISTER           *
+#*******************************
 
 # ORIGINAL: the foreign interface of each predicate (the arguments from `PL__t0`, a `foreign_t` result).
 function pl_py_initialize__va(
@@ -635,7 +636,7 @@ const janus_extension = (
     PL_extension("py_gil_owner", 1, pl_py_gil_owner_va, PL_FA_VARARGS),
     PL_extension("py_str", 2, pl_py_str_va, PL_FA_VARARGS),
     PL_extension("py_debug", 1, pl_py_debug_va, PL_FA_VARARGS),
-    PL_extension("py_update_module_cache", 1, pl_py_update_module_cache_va, PL_FA_VARARGS),
+    PL_extension("py_update_module_cache", 1, pl_py_update_module_cache_va, PL_FA_VARARGS)
 )
 
 # PORT: janus.c install_janus
@@ -657,7 +658,9 @@ function install_janus(
         swipl = mod_swipl_module_load_api()
         if api !== nothing && swipl !== nothing
             init = mod_swipl_module_inittab(swipl, ld)
-            ccall(api.PyImport_AppendInittab, Cint, (Cstring, Ptr{Cvoid}), "_swipl", init) ==
+            ccall(
+                api.PyImport_AppendInittab, Cint, (Cstring, Ptr{Cvoid}), "_swipl", init
+            ) ==
             -1 && _qlf_Sdprintf!(ld, "Failed to add module swipl to Python")
         end
     end
