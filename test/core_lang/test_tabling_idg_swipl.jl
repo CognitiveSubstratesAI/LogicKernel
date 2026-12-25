@@ -1075,7 +1075,8 @@ end
     )
     defn(name) =
         LK.isCurrentProcedure(sym_key(lk_sym(_TI, Symbol(name))), 1, LK.MODULE_user(gd)).definition
-    incr(name) = (LK.get_predicate_table_props!(gd, defn(name)).flags & LK.TP_INCREMENTAL) != 0
+    incr(name) =
+        (LK.get_predicate_table_props!(gd, defn(name)).flags & LK.TP_INCREMENTAL) != 0
     # flags 0: a new predicate, not incremental
     @test LK.assert_term!(gd, ld, fact("ti_v6a", 1), 0, LK.CL_END, nothing, nothing, 0) !==
         nothing

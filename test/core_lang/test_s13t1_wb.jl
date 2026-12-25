@@ -111,7 +111,10 @@ end
     @test _t1_find(gd.atoms, name) === nothing                      # its stacks are gone
 end
 
-@testset "a worker collects while the main thread waits or runs (engine in its record: $main)" for main in (false, true)
+@testset "a worker collects while the main thread waits or runs (engine in its record: $main)" for main in
+                                                                                                   (
+    false, true
+)
     gd, ld = _t1_program(main)
     for goal in ("main_waits", "main_joins", "main_runs")
         n = gd.atoms.gc

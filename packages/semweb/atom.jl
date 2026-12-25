@@ -50,7 +50,8 @@ end
 
 # ORIGINAL: C's `atom_info info = {0}; info.handle = a`.
 "The information of the atom `handle`, its text not asked for yet."
-rdf_atom_info(handle::word) = rdf_atom_info(handle, rdf_text(UInt8[], false, 0), false, false)
+rdf_atom_info(handle::word) =
+    rdf_atom_info(handle, rdf_text(UInt8[], false, 0), false, false)
 
 # PORT: atom.c fetch_atom_text
 # DIVERGES: returns the text, where C fills `*txt`. C answers false for an atom without text; PL_atom_nchars gives the bytes of
@@ -72,7 +73,8 @@ function rdf_fetch(txt::rdf_text, i::Int)::UInt32
     txt.wide || return UInt32(txt.bytes[i + 1])
     j = 4i
     b = txt.bytes
-    return UInt32(b[j + 1]) | UInt32(b[j + 2]) << 8 | UInt32(b[j + 3]) << 16 | UInt32(b[j + 4]) << 24
+    return UInt32(b[j + 1]) | UInt32(b[j + 2]) << 8 | UInt32(b[j + 3]) << 16 |
+           UInt32(b[j + 4]) << 24
 end
 
 # PORT: atom.c fill_atom_info
@@ -253,7 +255,8 @@ cmp_pointA(t::rdf_text, i::Int)::UInt32 = sort_pointA(rdf_fetch(t, i)) >> 8
 "The offset in `f` where it ends or first differs from `l` read from offset `il`, and the offset in `l` there."
 function _match_runA(f::rdf_text, l::rdf_text, il::Int)::Tuple{Int, Int}
     i = 0
-    while rdf_fetch(l, il) != 0 && rdf_fetch(f, i) != 0 && cmp_pointA(l, il) == cmp_pointA(f, i)
+    while rdf_fetch(l, il) != 0 && rdf_fetch(f, i) != 0 &&
+          cmp_pointA(l, il) == cmp_pointA(f, i)
         il += 1
         i += 1
     end

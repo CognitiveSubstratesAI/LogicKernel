@@ -14,7 +14,8 @@ const MAXHDR = 1024                                     # max size of chunk head
 
 # PORT: http_chunked.c alloc_chunked_metadata
 "A new, empty metadata record (http_chunked.c)."
-alloc_chunked_metadata(::Type{T}) where {T} = chunked_metadata{T}(term_t(0), nothing, nothing)
+alloc_chunked_metadata(::Type{T}) where {T} =
+    chunked_metadata{T}(term_t(0), nothing, nothing)
 
 # PORT: http_chunked.c free_chunked_metadata
 # DIVERGES: `ld` is the local data (C's implicit one); Julia's collector frees the records.
@@ -143,7 +144,10 @@ function Sfilter_read(ctx::chunked_context, mem::Vector{UInt8}, from::Int, size:
                 if len == 0
                     while true
                         s = Sfgets(hdr, MAXHDR, ctx.stream)
-                        (s === nothing || (hdr[1] == 0x0d && hdr[2] == 0x0a && hdr[3] == 0x00)) && break
+                        (
+                            s === nothing ||
+                            (hdr[1] == 0x0d && hdr[2] == 0x0a && hdr[3] == 0x00)
+                        ) && break
                     end
                     if s !== nothing
                         ctx.eof_seen = true

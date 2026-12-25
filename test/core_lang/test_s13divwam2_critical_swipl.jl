@@ -45,7 +45,8 @@ end
 
 @testset "a signal waits for the end of the critical section (swipl 10.1.20)" begin
     db = _crit_db()
-    for (goal, text) in (("s1", "absigc"), ("s2", "sigabc"), ("s3", "absigc"), ("s4", "absigc"))
+    for (goal, text) in
+        (("s1", "absigc"), ("s2", "sigabc"), ("s3", "absigc"), ("s4", "absigc"))
         row = _rcall(db, _rf("s13_run", _rs(goal), _rv(1)))
         @test first.(row) == ["s13_run($goal,$text)"]
         @test db.ld.critical == 0
@@ -72,7 +73,8 @@ end
     _radd!(
         db, _rs("g4"),
         _rconj(
-            _rf("catch", _rf("throw", _rs("y")), _rv(1), _rs("true")), _rs("garbage_collect")
+            _rf("catch", _rf("throw", _rs("y")), _rv(1), _rs("true")),
+            _rs("garbage_collect")
         )
     )
     collections = ld.gc.stats.totals.collections

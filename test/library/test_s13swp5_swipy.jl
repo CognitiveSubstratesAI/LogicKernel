@@ -28,25 +28,47 @@ function _s5_args(py, state::NTuple{4, Int})
     list = ccall(py.PyList_New, LK.PyObjectPtr, (Cssize_t,), 4)
     for (i, v) in enumerate(state)
         obj = ccall(py.base.PyLong_FromLongLong, LK.PyObjectPtr, (Clonglong,), v)
-        ccall(py.PyList_SetItem, Cint, (LK.PyObjectPtr, Cssize_t, LK.PyObjectPtr), list, i - 1, obj)
+        ccall(
+            py.PyList_SetItem,
+            Cint,
+            (LK.PyObjectPtr, Cssize_t, LK.PyObjectPtr),
+            list,
+            i - 1,
+            obj
+        )
     end
     args = ccall(py.base.PyTuple_New, LK.PyObjectPtr, (Cssize_t,), 1)
-    ccall(py.base.PyTuple_SetItem, Cint, (LK.PyObjectPtr, Cssize_t, LK.PyObjectPtr), args, 0, list)
+    ccall(
+        py.base.PyTuple_SetItem,
+        Cint,
+        (LK.PyObjectPtr, Cssize_t, LK.PyObjectPtr),
+        args,
+        0,
+        list
+    )
     return args, list
 end
 
 # the pending Python exception's `str()`, cleared; `nothing` when there is none
 function _s5_error_text()
     api = LK.janus_statics.api
-    type, value, stack = Ref{LK.PyObjectPtr}(C_NULL), Ref{LK.PyObjectPtr}(C_NULL), Ref{LK.PyObjectPtr}(C_NULL)
+    type, value, stack = Ref{LK.PyObjectPtr}(C_NULL),
+    Ref{LK.PyObjectPtr}(C_NULL),
+    Ref{LK.PyObjectPtr}(C_NULL)
     ccall(
         api.PyErr_Fetch, Cvoid,
-        (Ref{LK.PyObjectPtr}, Ref{LK.PyObjectPtr}, Ref{LK.PyObjectPtr}), type, value, stack,
+        (Ref{LK.PyObjectPtr}, Ref{LK.PyObjectPtr}, Ref{LK.PyObjectPtr}), type, value, stack
     )
     value[] == C_NULL && return nothing
     str = ccall(api.PyObject_Str, LK.PyObjectPtr, (LK.PyObjectPtr,), value[])
     str == C_NULL && return nothing
-    p = ccall(api.PyUnicode_AsUTF8AndSize, Ptr{UInt8}, (LK.PyObjectPtr, Ptr{Cssize_t}), str, C_NULL)
+    p = ccall(
+        api.PyUnicode_AsUTF8AndSize,
+        Ptr{UInt8},
+        (LK.PyObjectPtr, Ptr{Cssize_t}),
+        str,
+        C_NULL
+    )
     return p == C_NULL ? nothing : unsafe_string(p)
 end
 
@@ -62,7 +84,9 @@ end
     text = "swipl.next_solution(): not inner query"
     for entry in (LK.swipl_next_solution, LK.swipl_close_query)
         args, list = _s5_args(py, (0, 7, 0, 0))
-        out, engine = fetch(@async (entry(py, ld, LK.PyObjectPtr(C_NULL), args), LK.GET_LD(gd)))
+        out, engine = fetch(
+            @async (entry(py, ld, LK.PyObjectPtr(C_NULL), args), LK.GET_LD(gd))
+        )
         @test engine === nothing
         @test out == C_NULL
         @test _s5_error_text() == text

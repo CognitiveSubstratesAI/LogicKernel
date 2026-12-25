@@ -217,9 +217,12 @@ end
 # swipl 10.1.20 asked: `:- thread_initialization(G)` runs G in every engine that engine_create/3 makes, before its goal.
 @testset "S13DIVTHR3 an engine runs \$thread_init/0 when it is made (pl-thread.c:7003)" begin
     _with() do gd, ld
-        @test LK.visibleProcedure(gd, _rs("\$thread_init"), 0, LK.MODULE_system(gd)) !== nothing
+        @test LK.visibleProcedure(gd, _rs("\$thread_init"), 0, LK.MODULE_system(gd)) !==
+            nothing
         sdb = _RDB(gd, ld, LK.MODULE_system(gd))
-        goal = _rf(":", _rs("system"), _rf("set_prolog_flag", _rs("occurs_check"), _rs("error")))
+        goal = _rf(
+            ":", _rs("system"), _rf("set_prolog_flag", _rs("occurs_check"), _rs("error"))
+        )
         _radd!(sdb, _rf("\$at_thread_initialization", goal))
         @test ld.prolog_flag_occurs_check === LK.OCCURS_CHECK_FALSE
         ok, h = _new(ld, _between())
@@ -241,7 +244,8 @@ end
         # PL_S_TRUE: an answer, the engine stays: the query is open, the task has its own engine again, the mutex is free
         ok, a = _next(ld, h)
         @test ok && _canon(ld, a) == "1"
-        @test th.interactor_query != 0 && th.info !== nothing && (@atomic ts.engines_finished) == 0
+        @test th.interactor_query != 0 && th.info !== nothing &&
+            (@atomic ts.engines_finished) == 0
         @test th.interactor_thread === nothing                        # th->interactor.thread = NULL_ATOM at the end of the call
         @test LK.GLOBAL_LD() === ld && !islocked(th.interactor_mutex)
         ok, a = _next(ld, h)
@@ -273,7 +277,8 @@ end
         thf = _th(gd, ld, hf)
         ok, _ = _next(ld, hf)
         @test !ok && LK.PL_exception(ld, 0) == 0
-        @test thf.interactor_query == 0 && thf.info === nothing && (@atomic ts.engines_finished) == 2
+        @test thf.interactor_query == 0 && thf.info === nothing &&
+            (@atomic ts.engines_finished) == 2
         @test LK.GLOBAL_LD() === ld
         ok, _ = _next(ld, hf)
         @test !ok && _formal(ld) == ["existence_error", "engine", "<other>"]
@@ -285,7 +290,8 @@ end
         ok, _ = _next(ld, he)
         @test !ok
         @test _ball(ld) == ["oops"]
-        @test the.interactor_query == 0 && the.info === nothing && (@atomic ts.engines_finished) == 3
+        @test the.interactor_query == 0 && the.info === nothing &&
+            (@atomic ts.engines_finished) == 3
         @test LK.GLOBAL_LD() === ld && !islocked(the.interactor_mutex)
 
         # an answer on the first call and nothing else: X = a is deterministic: PL_S_LAST at once

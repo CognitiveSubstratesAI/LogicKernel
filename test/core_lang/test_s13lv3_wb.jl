@@ -45,7 +45,8 @@ function _l3_in_clause(f)
     _radd!(db, _rf("l3_q", _rv(1)))
     calls = 0
     answers = _rcall(
-        db, _rf("l3_p", _rg(1)); at=(qid, k) -> begin
+        db, _rf("l3_p", _rg(1));
+        at=(qid, k) -> begin
             k == 1 || return nothing
             ld = db.ld
             r = ld.frames[ld.choices[ld.BFR].frame]
@@ -65,7 +66,8 @@ function _l3_in_clause(f)
 end
 
 @testset "_trail_loc, _loc_store!: a trail entry's location, a word stored on either stack" begin
-    @test LK._trail_loc(LK._trail_loc_addr(5)) == 5 && LK._trail_loc(LK._trail_loc_addr(-5)) == -5
+    @test LK._trail_loc(LK._trail_loc_addr(5)) == 5 &&
+        LK._trail_loc(LK._trail_loc_addr(-5)) == -5
     ld, i = _l3_engine(1)
     g = LK.allocGlobalCells!(ld, 1)
     n, a, b = length(ld.trail), _l3_aw(ld, :a), _l3_aw(ld, :b)
@@ -207,7 +209,8 @@ end
         @test ld.gTop == top + 6                                 # '[|]'(=, []) and =(X, a): no cell for X itself
         @test ld.slots[i + x] == LK.makeRefG(top + 5) && ld.gstack[top + 5] == 0
         @test ld.gstack[top + 6] == a
-        @test LK._deref_loc(ld, -(i + 3))[2] == LK.consPtr(top + 1, LK.TAG_COMPOUND | LK.STG_GLOBAL)
+        @test LK._deref_loc(ld, -(i + 3))[2] ==
+            LK.consPtr(top + 1, LK.TAG_COMPOUND | LK.STG_GLOBAL)
         @test _l3_no_local_ref(ld)
     end
 end

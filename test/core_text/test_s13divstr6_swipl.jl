@@ -13,7 +13,9 @@ const _D6_PL = joinpath(@__DIR__, "test_s13divstr6_swipl.pl")
 const _D6_OUT = joinpath(@__DIR__, "test_s13divstr6_swipl.out")
 
 # the text of the atom that `name/1` of the program answers
-function _d6_call(gd::LK.PL_global_data{T}, ld::LK.PL_local_data{T}, name::Symbol)::String where {T}
+function _d6_call(
+    gd::LK.PL_global_data{T}, ld::LK.PL_local_data{T}, name::Symbol
+)::String where {T}
     proc = LK.isCurrentProcedure(sym_key(lk_sym(T, name)), 1, LK.MODULE_user(gd))
     fid = LK.PL_open_foreign_frame(ld)
     a = LK.PL_new_term_refs(ld, 1)
@@ -64,7 +66,8 @@ end
     @test _d6_text(ld, Symbol("é"), w) == (LK.ENC_ISO_LATIN_1, 1, UInt8[0xe9], true)
     @test _d6_text(ld, Symbol("ł"), w) == (LK.ENC_WCHAR, 1, UInt8[0x42, 0x01, 0, 0], true)
     @test LK.PL_exception(ld, 0) == 0                       # PL_clear_exception() after the first encoding
-    @test _d6_text(ld, Symbol("éł"), u) == (LK.ENC_UTF8, 2, UInt8[0xc3, 0xa9, 0xc5, 0x82], false)
+    @test _d6_text(ld, Symbol("éł"), u) ==
+        (LK.ENC_UTF8, 2, UInt8[0xc3, 0xa9, 0xc5, 0x82], false)
     LK.PL_close_foreign_frame(ld, fid)
 end
 
@@ -82,7 +85,8 @@ end
         LK.PL_clear_exception(ld)
         return sym_text(child(f, 1)) * "/" * sym_text(child(f, 2))
     end
-    @test LK.textToAtom(ld.atoms, bad(), ld) == 0 && pending() == "representation_error/code_point"
+    @test LK.textToAtom(ld.atoms, bad(), ld) == 0 &&
+        pending() == "representation_error/code_point"
     @test LK.textToAtom(ld.atoms, bad()) == 0 && pending() == ""          # no engine: nothing to raise in
     @test LK.PL_new_atom_wchars(ld, 1, UInt32[0x110000]) === nothing
     @test pending() == "representation_error/code_point"

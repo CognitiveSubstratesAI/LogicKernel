@@ -81,7 +81,8 @@ end
 # ORIGINAL: `calloc(1, sizeof(*m))` and the fields `new_memory_file` and `atom_to_memory_file` set.
 "A new empty memory file."
 _new_clib_memfile()::clib_memfile = clib_memfile(
-    UInt8[], 0, 0, 0, 0, pos_cache(0, 0, UInt32(0)), 0, nothing, word(0), word(0), :none,
+    UInt8[], 0, 0, 0, 0, pos_cache(0, 0, UInt32(0)), 0, nothing, word(0), word(0),
+    :none,
     ReentrantLock(), MEMFILE_MAGIC, false, ENC_UTF8, nothing
 )
 
@@ -578,7 +579,8 @@ function open_memory_file4(
                 m.encoding = encoding
             else
                 m.encoding == encoding || return memfile_permission_error(
-                    ld, "open_memory_file", 3, "inconsistent encoding", handle, String(iom),
+                    ld, "open_memory_file", 3, "inconsistent encoding", handle,
+                    String(iom),
                     "memory_file"
                 )
                 move_gap_to(m, iom === :append ? m.end_ - m.gap_size : 0)

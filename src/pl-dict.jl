@@ -1703,7 +1703,7 @@ function pl_unify_left_dict2_va(
 
     while true                                      # retry:
         get_create_dict_ex(ld, PL__t0, dt + 0) &&
-            get_create_dict_ex(ld, PL__t0 + 1, dt + 1) || break
+        get_create_dict_ex(ld, PL__t0 + 1, dt + 1) || break
         m = Mark(ld)                                # Mark(fli_context->mark)
         _, d0, _ = _deref_loc(ld, -(dt + 0 + 1))
         _, d1, _ = _deref_loc(ld, -(dt + 1 + 1))
@@ -1730,7 +1730,7 @@ function pl_punify_dict2_va(
 
     while true                                      # retry:
         get_create_dict_ex(ld, PL__t0, dt + 0) &&
-            get_create_dict_ex(ld, PL__t0 + 1, dt + 1) || break
+        get_create_dict_ex(ld, PL__t0 + 1, dt + 1) || break
         _, d0, _ = _deref_loc(ld, -(dt + 0 + 1))
         _, d1, _ = _deref_loc(ld, -(dt + 1 + 1))
         rc = partial_unify_dict(ld, d0, d1)

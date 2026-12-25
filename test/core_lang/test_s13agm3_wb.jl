@@ -65,8 +65,7 @@ function _a3_error(f)::String
     end
     return ""
 end
-_a3_report(w, name::String) =
-    "ERROR: system error: atom $(LK.indexAtom(w)) ('$name') is used after an atom collection has freed it"
+_a3_report(w, name::String) = "ERROR: system error: atom $(LK.indexAtom(w)) ('$name') is used after an atom collection has freed it"
 
 @testset "check mode off: the sweep is upstream's (pl-atom.c destroyAtom)" begin
     _, ld = _a3_engine()

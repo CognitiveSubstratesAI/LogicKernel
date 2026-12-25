@@ -65,7 +65,8 @@ _skip_get(links::AtomicMemory{Union{Nothing, skipcell{P}}}, h::Int) where {P} =
 # ORIGINAL: C's `*scp = cell`, (2). The release makes the cell's own links visible with it.
 "Make the link of level `h` of `links` lead to `cell`."
 function _skip_set!(
-    links::AtomicMemory{Union{Nothing, skipcell{P}}}, h::Int, cell::Union{Nothing, skipcell{P}}
+    links::AtomicMemory{Union{Nothing, skipcell{P}}}, h::Int,
+    cell::Union{Nothing, skipcell{P}}
 )::Nothing where {P}
     @atomic :release links[h + 1] = cell
     return nothing
@@ -121,7 +122,7 @@ end
 # DIVERGES: C frees nothing itself and leaves the links; its `destroy` frees each cell with its payload. `cd` is what
 # `destroy` gets, C's `sl->client_data`: the caller's engine where `destroy` needs one (atom_map.jl).
 "Call the destroy function of `sl` on each payload (skiplist.c)."
-function skiplist_destroy(sl::skiplist{P}, cd::C = sl.client_data)::Nothing where {P, C}
+function skiplist_destroy(sl::skiplist{P}, cd::C=sl.client_data)::Nothing where {P, C}
     sc = _skip_get(sl.next, 0)
     while sc !== nothing
         next = _skip_get(sc.next, 0)
@@ -141,7 +142,9 @@ end
 # PORT: skiplist.c skiplist_find
 # DIVERGES: (1), (2), (3).
 "The cell of `sl` whose payload equals `payload`; `nothing` if there is none or it is erased (skiplist.c)."
-function skiplist_find(sl::skiplist{P}, payload::K)::Union{Nothing, skipcell{P}} where {P, K}
+function skiplist_find(
+    sl::skiplist{P}, payload::K
+)::Union{Nothing, skipcell{P}} where {P, K}
     h = (@atomic :acquire sl.height) - 1                        # h>=1
     scp = sl.next
     scpp = nothing                                              # the array that leads to `sc`
@@ -266,8 +269,10 @@ function skiplist_check(
                         next0 = _skip_get(sc.next, i - 1)
                         ordered =
                             next0 !== nothing &&
-                            sl.compare(key(next0.payload), next1.payload, sl.client_data) <= 0
-                        ordered || error("skiplist_check: links of level $i are not ordered")
+                            sl.compare(key(next0.payload), next1.payload, sl.client_data) <=
+                            0
+                        ordered ||
+                            error("skiplist_check: links of level $i are not ordered")
                     end
                 end
             end
@@ -330,7 +335,9 @@ end
 # PORT: skiplist.c skiplist_delete
 # DIVERGES: (1), (2), (3).
 "Take the cell whose payload equals `payload` out of `sl`, marked erased; `nothing` if there is none (skiplist.c)."
-function skiplist_delete(sl::skiplist{P}, payload::K)::Union{Nothing, skipcell{P}} where {P, K}
+function skiplist_delete(
+    sl::skiplist{P}, payload::K
+)::Union{Nothing, skipcell{P}} where {P, K}
     h = (@atomic :monotonic sl.height) - 1
     h < 0 && return nothing                                     # empty
     scp = sl.next

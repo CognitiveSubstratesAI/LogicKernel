@@ -92,7 +92,8 @@ end
     @test length(LK._BUILTIN_ATOMS) == 1066 == length(LK._BUILTIN_ATOM_IDS)
     @test LK._BUILTIN_ATOMS[1] == "" && LK._BUILTIN_ATOM_IDS[1] == ""
     @test LK._BUILTIN_ATOMS[2] == "UTF-8" && LK._BUILTIN_ATOM_IDS[2] == "UTF_8"
-    @test (@atomic atoms.highest) == 1067 && atoms.builtin == 1067 && atoms.no_hole_before == 1067
+    @test (@atomic atoms.highest) == 1067 && atoms.builtin == 1067 &&
+        atoms.no_hole_before == 1067
     @test (@atomic atoms.statistics_atoms) == 1066        # no atom made at start-up beyond the built-ins
     dot = LK.builtin_atom("dot")
     @test _at_atom(atoms, dot).name == _at_bytes("[|]")          # SWI-7: not "."
@@ -411,7 +412,8 @@ end
     @test allmatch                                                  # each N is that bucket's chain length
     # every atom of a unique blob type is on a chain (a database's start-up may add atoms beyond the 1066 built-ins and
     # the 50 above, hence no literal total)
-    @test total == _at_chained(atoms) && 1066 + 50 <= total <= (@atomic atoms.statistics_atoms)
+    @test total == _at_chained(atoms) &&
+        1066 + 50 <= total <= (@atomic atoms.statistics_atoms)
     # out of range and not an integer: fail (swipl 10.1.20: -1 fails, `a` fails)
     for put in (t -> LK.PL_put_integer(ld, t, -1), t -> LK.PL_put_integer(ld, t, buckets),
         t -> LK.PL_put_atom(ld, t, mk_sym(T, :a)))
