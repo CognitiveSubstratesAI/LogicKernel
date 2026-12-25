@@ -34,7 +34,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _RT = lk_term_type(Union{Int64, Float64, String})
+const _RT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _rts(x) = lk_sym(_RT, Symbol(x))
 _rtf(f, xs::_RT...) = mk_expr(_RT, _RT[_rts(f), xs...])
 _rtl(xs::_RT...) = foldr((x, l) -> _rtf("[|]", x, l), collect(xs); init=mk_nil(_RT))

@@ -19,19 +19,14 @@ TARGETS = [
 ]
 F = "src/pl-tabling.jl"
 
+# No rows -2 and -3 (withdrawn, S13CIFIX5): the two `trie_delete` calls of the answer count restraint stand in the branch of
+# `tbl_add_answer_found` where `nd.value == 0`, and `trie_delete` does nothing for a node without a value (src/pl-trie.jl, pl-trie.c:2674),
+# so `ld` is never read there: dropping it is an equivalent change.
 MUTANTS = [
     dict(id='S13TRIEROWS5-1 the answer size restraint deletes without ld',
          file=F, targets=TARGETS,
          old='            elseif sym_key(action) == sym_key(mk_sym(T, :fail)) ||\n                !tbl_wl_tripwire(ld, wl, action, mk_sym(T, :max_table_answer_size))\n                trie_delete(_query_gd(ld), atrie, nid, true, ld)\n',
          new='            elseif sym_key(action) == sym_key(mk_sym(T, :fail)) ||\n                !tbl_wl_tripwire(ld, wl, action, mk_sym(T, :max_table_answer_size))\n                trie_delete(_query_gd(ld), atrie, nid, true)\n'),
-    dict(id='S13TRIEROWS5-2 bounded rationality deletes without ld',
-         file=F, targets=TARGETS,
-         old='            if sym_key(action) == sym_key(mk_sym(T, :bounded_rationality))\n                trie_delete(_query_gd(ld), atrie, nid, true, ld)\n',
-         new='            if sym_key(action) == sym_key(mk_sym(T, :bounded_rationality))\n                trie_delete(_query_gd(ld), atrie, nid, true)\n'),
-    dict(id='S13TRIEROWS5-3 the answer count tripwire deletes without ld',
-         file=F, targets=TARGETS,
-         old='            else\n                trie_delete(_query_gd(ld), atrie, nid, true, ld)\n',
-         new='            else\n                trie_delete(_query_gd(ld), atrie, nid, true)\n'),
     dict(id='S13TRIEROWS5-4 the monotonic garbage is pruned without ld',
          file=F, targets=TARGETS,
          old='            prune_trie(_query_gd(ld), atrie, root, nothing, ld)\n',

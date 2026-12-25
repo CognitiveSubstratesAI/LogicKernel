@@ -460,14 +460,14 @@ end
 # DIVERGES: (1) the database and the local data are arguments; `GD->procedures.iri_hook4` is a field that is not in the struct: the
 # procedure `'$iri':iri_hook/4` is looked up on each call (`PL_predicate("iri_hook", 4, "$iri")` is `lookupProcedure` in `lookupModule`'s
 # module, as `propagateAutoload` does). (2) `va_list` is the integer `md` (the `ACCESS_*` mode of `IRI_ACCESS`; unused by the other
-# operations) and, for `IRI_OPEN`, the mode atom `mode` and the reference `options` (0: `[]`); the answer is the value, or `nothing` where
+# operations) and, for `IRI_OPEN`, the mode atom `mode` (`[]` for the other operations) and the reference `options` (0: `[]`); the answer is the value, or `nothing` where
 # upstream answers false: a `Float64` (`IRI_TIME`), an `Int` (`IRI_SIZE`), a `Bool` (`IRI_ACCESS`), an `IOSTREAM` (`IRI_OPEN`, locked by
 # `PL_get_stream`). (3) Where the process end of `sysError` returns the answer is `nothing`.
 # (4) `PL_unify_term(argv+2, PL_FUNCTOR, FUNCTOR_access1, PL_ATOM, mode)` is `PL_unify_functor` and `PL_unify_atom` of the argument.
 "The answer of `'\$iri':iri_hook(Scheme, IRI, Action, Answer)` for the operation `op` on the four references `argv`…, or `nothing` (pl-file.c)."
 function call_iri_hook(
     gd::PL_global_data{T}, ld::PL_local_data{T}, argv::term_t, op::Int, md::Int,
-    mode::Union{Nothing, T}, options::term_t
+    mode::T, options::term_t
 )::Union{Nothing, Float64, Int, Bool, IOSTREAM} where {T}
     pred = lookupProcedure(
         mk_sym(T, :iri_hook), 4, lookupModule(gd, mk_sym(T, Symbol("\$iri")))
@@ -485,7 +485,7 @@ function call_iri_hook(
         open2 = PL_new_term_ref(ld)
         args = PL_new_term_refs(ld, 2)
         (
-            PL_put_atom(ld, args, mode::T) && PL_put_term(ld, args + 1, options) &&
+            PL_put_atom(ld, args, mode) && PL_put_term(ld, args + 1, options) &&
             PL_cons_functor(ld, open2, _err_functor(ld, :open, 2), args, args + 1) &&
             PL_unify(ld, argv + 2, open2)
         ) || return nothing
@@ -536,8 +536,7 @@ end
 # decodes the name's bytes as `REP_FN` names them.
 "The answer of the hook of the IRI `url` (scheme, string and action as `'\$iri':iri_hook/4` takes them) for the operation `op`, or `nothing` (pl-file.c)."
 function iri_hook_va(
-    ld::PL_local_data{T}, url::String, op::Int, md::Int, mode::Union{Nothing, T},
-    options::term_t
+    ld::PL_local_data{T}, url::String, op::Int, md::Int, mode::T, options::term_t
 )::Union{Nothing, Float64, Int, Bool, IOSTREAM} where {T}
     gd = ld.GD::PL_global_data{T}
     colon = findfirst(==(UInt8(':')), codeunits(url))::Int         # escheme = strchr(url, ':')
@@ -564,7 +563,7 @@ end
 # answer is the value or `nothing`.
 "Call the Prolog hook `'\$iri':iri_hook/4` of the IRI `url` for `op` (an `IRI_*`): its answer, or `nothing` (pl-file.c)."
 iri_hook(
-    ld::PL_local_data{T}, url::String, op::Int, md::Int=0, mode::Union{Nothing, T}=nothing,
+    ld::PL_local_data{T}, url::String, op::Int, md::Int=0, mode::T=mk_nil(T),
     options::term_t=term_t(0)
 ) where {T} = iri_hook_va(ld, url, op, md, mode, options)
 

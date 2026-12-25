@@ -114,16 +114,14 @@ const _TP = LK.pl_thread_property2_va
 const _IST = LK.pl_is_thread1_va
 
 # the thread of an answer and the name of its property, as texts
-_th(r) =
-    if lk_eq(r[1], _a(:main))
-        "main"
-    elseif lk_eq(r[1], _a(:w7))
-        "w7"
-    elseif lk_eq(r[1], _i(4))
-        "4"
-    else
-        "?"
-    end
+# (a thread with no alias is its handle, `<thread>(4,0x...)`: pl-thread.c unify_thread_id)
+function _th(gd, r)::String
+    lk_eq(r[1], _a(:main)) && return "main"
+    lk_eq(r[1], _a(:w7)) && return "w7"
+    LK.kind(r[1]) === LK.SYM || return "?"
+    h = LK.symbol_thread_handle(gd, r[1])
+    return h === nothing ? "?" : string(h.engine_id)
+end
 _pn(r) = LK.sym_text(LK.child(r[2], 1))
 
 @testset "THR-A3 r01: is_alive (pl-thread.c:3634-3643)" begin
@@ -555,27 +553,27 @@ end
     gd, ld, main, i2, i3, i4 = _threads_db()
     # a named property: one answer per thread that has it, the threads in order; thread 3 (reserved) is never listed
     res = _all(ld, _TP, _v(), _c(:id, _v()))
-    @test [_th(r) for r in res] == ["main", "w7", "4"]
+    @test [_th(gd, r) for r in res] == ["main", "w7", "4"]
     @test lk_eq(res[1][2], _c(:id, _i(1))) && lk_eq(res[2][2], _c(:id, _i(2))) &&
         lk_eq(res[3][2], _c(:id, _i(4)))
     res = _all(ld, _TP, _v(), _c(:alias, _v()))                       # swipl: main, w7
-    @test [_th(r) for r in res] == ["main", "w7"]
+    @test [_th(gd, r) for r in res] == ["main", "w7"]
     @test lk_eq(res[1][2], _c(:alias, _a(:main))) && lk_eq(res[2][2], _c(:alias, _a(:w7)))
     res = _all(ld, _TP, _v(), _c(:status, _v()))
-    @test [_th(r) for r in res] == ["main", "w7", "4"]
+    @test [_th(gd, r) for r in res] == ["main", "w7", "4"]
     @test lk_eq(res[1][2], _c(:status, _a(:running)))
     @test lk_eq(res[2][2], _c(:status, _a(:running)))
     @test lk_eq(res[3][2], _c(:status, _c(:exited, _a(:a))))
     res = _all(ld, _TP, _v(), _c(:alias, _a(:w7)))                    # swipl: the thread w7
-    @test [_th(r) for r in res] == ["w7"]
+    @test [_th(gd, r) for r in res] == ["w7"]
     @test isempty(_all(ld, _TP, _v(), _c(:alias, _a(:nosuch))))
     @test isempty(_all(ld, _TP, _v(), _c(:class, _v())))
     i4.class = :system                                                # a thread with a class
     res = _all(ld, _TP, _v(), _c(:class, _v()))
-    @test [_th(r) for r in res] == ["4"] && lk_eq(res[1][2], _c(:class, _a(:system)))
+    @test [_th(gd, r) for r in res] == ["4"] && lk_eq(res[1][2], _c(:class, _a(:system)))
     # both unbound: the properties of a thread, then the next thread
     res = _all(ld, _TP, _v(), _v())
-    @test ["$(_th(r)):$(_pn(r))" for r in res] == [
+    @test ["$(_th(gd, r)):$(_pn(r))" for r in res] == [
         "main:id", "main:alias", "main:status", "main:detached", "main:debug",
         "main:debug_mode", "main:engine", "main:system_thread_id", "main:size",
         "w7:id", "w7:alias", "w7:status", "w7:detached", "w7:debug", "w7:debug_mode",
@@ -586,7 +584,7 @@ end
     # a thread that ended and was freed is no longer listed
     LK.free_thread_info(gd, i4)
     res = _all(ld, _TP, _v(), _c(:id, _v()))
-    @test [_th(r) for r in res] == ["main", "w7"]
+    @test [_th(gd, r) for r in res] == ["main", "w7"]
     # a named thread with no property given: every property it has (w7: 8 answers, size(N) but no system_thread_id), the thread stays as given
     res = _all(ld, _TP, _a(:w7), _v())
     @test length(res) == 8 && all(r -> lk_eq(r[1], _a(:w7)), res)
@@ -852,11 +850,13 @@ end
     # creator, then Scurin = Suser_input and Scurout = Suser_output). `printMessagev` reads `Suser_error` of the engine it
     # runs in (pl-error.c printMessagev), which `$debug_thread_class` does for each running thread of the class. The row
     # does what `copy_local_data!` (src/pl-thread.jl) does.
+    i2.thread_data.S__iob = ld.S__iob                    # the process's streams (`Serror`)
     for s in (LK.SNO_USER_INPUT, LK.SNO_USER_OUTPUT, LK.SNO_USER_ERROR)
         i2.thread_data.IO_streams[s + 1] = ld.IO_streams[s + 1]
     end
     i2.thread_data.IO_streams[LK.SNO_CURRENT_INPUT + 1] = LK.Suser_input(ld)
     i2.thread_data.IO_streams[LK.SNO_CURRENT_OUTPUT + 1] = LK.Suser_output(ld)
+    @atomic i2.thread_data.magic = LK.LD_MAGIC           # started: `initialise_thread` (acquire_ldata answers no other)
     dtc(c, b) = _call(ld, _DTC, c, b, _v(), _v())
     main.class = :k                                      # as class(k), k false
     ok, t = dtc(_a(:k), _TRUE)                                    # swipl: matching 1, set 1

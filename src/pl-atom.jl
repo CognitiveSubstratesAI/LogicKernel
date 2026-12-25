@@ -1,6 +1,7 @@
 # UPSTREAM: swipl-devel src/pl-atom.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/ATOMS @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-incl.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-global.h @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -2630,6 +2631,7 @@ Take one more reference on atom `p` (pl-atom.c) and return the new reference wor
 at its maximum. An atom that had no reference leaves the unregistered count of the table and of its type.
 """
 function register_atom(atoms::atoms_t, p::atom)::UInt32
+    atoms.check_freed && check_freed_atom(p)                    # ORIGINAL: the check mode of the atom GC
     while true
         ref = @atomic p.references
         nref = ref + UInt32(1)
@@ -2855,8 +2857,8 @@ function allocateAtomBlock(atoms::atoms_t, idx::Int)::Nothing
     return nothing
 end
 
-# PORT: pl-global.h atoms.reserved as atoms_reserved
-# (pl-global.h:688-692 at the pin)
+# PORT: pl-global.h reserved as atoms_reserved
+# (`LD->atoms.reserved`, pl-global.h:688-692 at the pin)
 # DIVERGES: `count` is the length of `index`, which is empty until the engine makes its first atom. An engine the host made and dropped
 # without ending its thread keeps its unused slots reserved (at most `ATOM_RESERVE_BATCH`): the collector and the rehash skip them.
 "The atom slots an engine has reserved (pl-global.h, `LD->atoms.reserved`): `next` of the slots `index` are handed out."
@@ -3015,12 +3017,15 @@ function reserveAtom(atoms::atoms_t)::atom
 end
 
 # PORT: pl-atom.c same_name
+# DIVERGES: the data of a `PL_BLOB_NOCOPY` blob ARE the bytes of its pointer (the callers encode it: `unify_py_obj`,
+# `unify_certificate_blob`, `unify_snapshot`), so upstream's `s == a->name` is a comparison of these bytes: the same pointer is the
+# same atom. A name freed by `PL_free_blob` has no bytes and is no pointer's (upstream: NULL).
 "`a`'s name is the `length` bytes of `s` (pl-atom.c): never a C-string comparison."
 function same_name(a::atom, s::AbstractVector{UInt8}, length::Int, type::PL_blob_t)::Bool
     if type.flags & PL_BLOB_NOCOPY == 0
         return length == 0 || view(s, 1:length) == view(a.name, 1:length)
     else
-        return s === a.name
+        return length != 0 && view(s, 1:length) == view(a.name, 1:length)
     end
 end
 
@@ -3099,11 +3104,12 @@ end
 @inline release_atom_bucket(::Nothing)::Nothing = nothing
 
 # ORIGINAL: `(*type->acquire)(a->atom)` of `lookupBlob`, apart so that the search has no `try`. A hook of the C returns; when one raises
-# here, the table and the bucket of a unique atom (`unique`) are released on the way out.
+# here, the table and the bucket of a unique atom (`unique`) are released on the way out. The hook comes from a field of type `Function`, so
+# this function is compiled once for every hook (`@nospecialize`): the call that names it is no runtime dispatch, the call of the hook is one.
 "Call the `acquire` hook of a new atom `w` with the object `x`."
 @noinline function _call_acquire(
-    acquire::F, x::X, w::UInt64, atoms::atoms_t, ld::L, unique::Bool
-)::Nothing where {F, X, L}
+    @nospecialize(acquire::Function), x::X, w::UInt64, atoms::atoms_t, ld::L, unique::Bool
+)::Nothing where {X, L}
     try
         Base.invokelatest(acquire, x, w)
     catch
@@ -3485,6 +3491,16 @@ function builtin_atom(id::AbstractString)::UInt64
     return (UInt64(i) << LMASK_BITS) | TAG_ATOM
 end
 
+# ORIGINAL: the value of `GD->atoms.margin` a new atom table starts with (see DIVERGES in `do_init_atoms!`).
+"The default of the flag `agc_margin`: 0, no atom collection starts by itself."
+const _AGC_MARGIN = 0
+
+# ORIGINAL: the margin and the check mode (`atoms.check_freed`) of a new atom table. It is a function, not two constants, so that the
+# check-mode run of the test files can define it anew (`(10000, true)`) before the first database is made, without another build and
+# without a setting a program could reach.
+"The `agc_margin` and the check mode a new atom table starts with."
+_atom_gc_settings()::Tuple{Int, Bool} = (_AGC_MARGIN, false)
+
 # PORT: pl-atom.c do_init_atoms
 # DIVERGES: once per database, on its own table (upstream: once per process, under
 # `L_INIT_ATOMS`); `text_atom`'s name atom is passed to the registration (see
@@ -3496,11 +3512,12 @@ function do_init_atoms!(atoms::atoms_t, traditional::Bool=false)::atoms_t
         @atomic atoms.highest = 1
         atoms.no_hole_before = 1
         registerBuiltinAtoms(atoms, traditional)
-        # DIVERGES: upstream sets 10000 (O_ATOMGC). With the margin 0 no collection starts by itself (`considerAGC`, `considerAGCType`
-        # and `AGC_wanted` answer false) until `set_prolog_flag(agc_margin, N)` sets one; `garbage_collect_atoms/0` always collects. THE
-        # NEXT LINE becomes `atoms.margin = 10000` after one clean run of the test files in the check mode (`check_freed_atom`). The 0 is
-        # pinned by test/core_lang/test_s13g1b_swipl.jl.
-        atoms.margin = 0
+        # DIVERGES: upstream sets `GD->atoms.margin = 10000` (pl-atom.c:2083 at the pin 18168e629eab, O_ATOMGC). 0 means that no
+        # collection ever starts by itself: `considerAGC`, `considerAGCType` and `AGC_wanted` test `margin != 0` first and answer false
+        # (upstream's own reading of 0: pl-atom.c:1496, 1517, 1535), until `set_prolog_flag(agc_margin, N)` sets a margin;
+        # `garbage_collect_atoms/0` collects all the same. `_AGC_MARGIN` becomes 10000 after one clean run of the test files in the check
+        # mode (`_atom_gc_settings`). The 0 is pinned by test/core_lang/test_s13g1b_swipl.jl and test_s13agc_wb.jl.
+        atoms.margin, atoms.check_freed = _atom_gc_settings()
         lockAtoms(atoms)
         PL_register_blob_type(atoms, text_atom, builtin_atom("text"))
         initReservedSymbols!(atoms, traditional)        # O_RESERVED_SYMBOLS
@@ -3686,7 +3703,7 @@ end
 # collector does not know of would name another atom once the index is given out again, and nothing would be reported. With the mode on, a
 # freed atom keeps its name and type, its state stays `ATOM_DESTROY_REFERENCE` (neither valid nor free: `markAtom`, the sweep, the hash
 # table and `claimAtomSlot` all pass it by) and its index is never reused, so a word of it is a stale one: `atomValue`, the blob branch of
-# `_atom_word!` and `unregister_atom` report it. The memory of the atoms freed under it does not come back, also when it is switched off
+# `_atom_word!`, `register_atom` and `unregister_atom` report it. The memory of the atoms freed under it does not come back, also when it is switched off
 # later. It is a proving aid: it goes away, with the test in `atomValue`, once the collection is proved.
 "True if `a` was freed while the check mode was on."
 is_freed_atom(a::atom)::Bool =

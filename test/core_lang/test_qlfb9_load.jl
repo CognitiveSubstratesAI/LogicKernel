@@ -773,11 +773,11 @@ end
     # `PL_qlf_put_atom` writes `XR_ATOM` and the text through the state's stream, and raises for another stream
     foo = _q9_atom("foo")
     @test LK.PL_qlf_put_atom(ld, foo, w2)
-    @test fatal_text(() -> LK.PL_qlf_put_atom(ld, foo, w1), ld) ==
-        "PL_qlf_put_atom() can only be used from a blob save function"
     @test _q9_pred(LK.pl_close_wic0_va, ld, ctx) == LK.FTRUE
     @test ld.qlf_write_state === s1
-    @test _q9_pred(LK.pl_close_wic0_va, ld, ctx) == LK.FTRUE
+    # the end of the process closes the states that are being written (pl-init.c:2003 qlfCleanup)
+    @test fatal_text(() -> LK.PL_qlf_put_atom(ld, foo, w2), ld) ==
+        "PL_qlf_put_atom() can only be used from a blob save function"
     @test ld.qlf_write_state === nothing
     LK.Sclose(w1)
     LK.Sclose(w2)
@@ -978,11 +978,12 @@ end
 # table's own reference back (:372, :383); what stays is the clause's, which `freeClause` gives back. No swipl ORACLE: no portable goal
 # answers an atom's reference count.
 
-"The reference count of the atom `name` in `gd`, without the mark; the lookup's own reference is given back."
+"The reference count of the atom `name` in `gd`, without the flags of the word; the lookup's own reference is given back."
 function _q9_refs(gd, name::String)
     w = LK._uncounted_atom_word!(gd.atoms, gd.atom_symbols, _q9_atom(name))
-    return (@atomic LK.fetchAtomArray(gd.atoms, LK.indexAtom(w)).references) &
-           ~LK.ATOM_MARKED_REFERENCE
+    return LK.ATOM_REF_COUNT(
+        @atomic LK.fetchAtomArray(gd.atoms, LK.indexAtom(w)).references
+    )
 end
 
 @testset "qlfLoad: a loaded clause holds one reference of its atom, and gives it back when it is dropped" begin

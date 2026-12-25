@@ -173,6 +173,9 @@ end
     swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
     if swipl === nothing
         @info "SUPGAP1 LIVE CHECK NOT RUN: `swipl` is not on PATH here. It runs in tools/run_tests.sh and CI."
+        # without swipl the pins are all there is: the load line `ok`, then one line per case, in order
+        @test _SG_PINNED[1] == "ok"
+        @test [first(split(l, " ")) for l in _SG_PINNED[2:end]] == _SG_NAMES
     else
         out = mktempdir() do d
             prog = joinpath(d, "probe_supervisors_prog.pl")

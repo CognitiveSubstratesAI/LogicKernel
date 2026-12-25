@@ -18,7 +18,7 @@ def m(i, file, old, new):
 
 MUTANTS = [
     m('S13T1-M2 the other threads are not marked (KILL stack)', F,
-      '            forThreadLocalDataUnsuspended(ld, (e, _) -> markAtomsOnStacks(e), nothing)\n', ''),
+      "    forThreadLocalDataUnsuspended(ld, (e, _) -> markAtomsOnStacks(e), nothing)\n", ""),
     m('S13T1-M8 a second collector is let in (KILL one collector)', F,
       '    (@atomicreplace gd.atoms.gc_active false => true).success\n',
       '    (@atomicswap gd.atoms.gc_active = true) !== nothing\n'),

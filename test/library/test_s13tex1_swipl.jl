@@ -65,7 +65,7 @@ end
 function _tx1_function(ld, ctx, f, name)
     t0, ok = _tx1_call(ld, ctx, f, name, 2)
     ok || return nothing
-    return String(copy(LK.PL_get_atom_chars(ld, t0 + 1)))
+    return LK._atom_cstring(ld, t0 + 1)
 end
 
 _tx1_cfunction(ld, ctx, n) = _tx1_function(ld, ctx, LK.pl_tex_command_function2_va, n)

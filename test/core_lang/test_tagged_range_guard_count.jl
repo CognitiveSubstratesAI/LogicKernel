@@ -1,8 +1,8 @@
 # ORIGINAL: counts the range-edge guards of the TAG1 branch (audit D-1501 item 2); upstream has no test for a guard that the pin move removes again.
-# test/core_lang/test_tagged_range_guard_count.jl — the 8 live-swipl differential files whose range-edge rows expect swipl's af9e2e7e tagged range
+# test/core_lang/test_tagged_range_guard_count.jl — the 10 live-swipl differential files whose range-edge rows expect swipl's af9e2e7e tagged range
 # (+-2^55) skip those rows through `lk_range_edge_skip` (test/term_under_test.jl) while the live swipl still has the range of the pin 18168e629eab
 # (swipl 10.1.20, +-2^56). The skip must never read as green evidence for the range edge, so it is COUNTED here, and the count can fail both ways:
-#   * tools/SWIPL_VERSION names 18168e629eab: exactly 8 files hold the guard, and exactly those 8 skip;
+#   * tools/SWIPL_VERSION names 18168e629eab: exactly 10 files hold the guard, and exactly those 10 skip;
 #   * tools/SWIPL_VERSION names af9e2e7e: exactly 0 files skip (the live swipl has the branch's range, or the guards are gone).
 # A guard that never skips, always skips, or skips for the wrong files fails one of the two. The guards and this file come out in the pin-move step.
 using Test, LogicKernel
@@ -13,12 +13,13 @@ const _TG_TEST_DIR = normpath(joinpath(@__DIR__, ".."))
 const _TG_PIN_FILE = normpath(joinpath(@__DIR__, "..", "..", "tools", "SWIPL_VERSION"))
 const _TG_OLD_PIN = "18168e629eab"
 const _TG_NEW_PIN = "af9e2e7e"
-# the 8 files, by name (the 7 of D-1501 item 2 and the random-number rows)
+# the 10 files, by name (the 7 of D-1501 item 2, the random-number rows, and the two writers' '$VAR'(N) rows)
 const _TG_GUARDED = [
     "test_arith_random_swipl.jl",
     "test_body_code_swipl.jl", "test_flag_swipl.jl", "test_head_code_swipl.jl",
     "test_numbervars_cells.jl", "test_portable_smallint_swipl.jl",
-    "test_read_dict_swipl.jl", "test_record_swipl.jl"
+    "test_read_dict_swipl.jl", "test_record_swipl.jl",
+    "test_write_family_swipl.jl", "test_write_swipl.jl"
 ]
 # a call of the guard that is not in a comment
 const _TG_GUARD_RX = r"^[^#\n]*lk_range_edge_skip\(\s*@__FILE__"m
@@ -29,7 +30,7 @@ function _tg_pin_commit(text::AbstractString)::String
     return m === nothing ? "" : String(m[1])
 end
 
-"How many files must skip at the pin `commit`: 8 at the old pin, 0 at the new one, `nothing` at any other."
+"How many files must skip at the pin `commit`: 10 at the old pin, 0 at the new one, `nothing` at any other."
 function _tg_expected(commit::AbstractString)::Union{Nothing, Int}
     startswith(commit, _TG_OLD_PIN) && return length(_TG_GUARDED)
     startswith(commit, _TG_NEW_PIN) && return 0
@@ -99,18 +100,18 @@ end
     commit = _tg_pin_commit(read(_TG_PIN_FILE, String))
     @test !isempty(commit)
     @test _tg_expected(commit) !== nothing          # a pin this file does not know is a failure, not a pass
-    @test _tg_expected(_TG_OLD_PIN * "9999") == 8
+    @test _tg_expected(_TG_OLD_PIN * "9999") == 10
     @test _tg_expected(_TG_NEW_PIN * "d0ee") == 0
     @test _tg_expected("0123456789ab") === nothing
     @test _tg_pin_commit("commit: 18168e629eab641c\nplunit: x\n") == "18168e629eab641c"
     @test _tg_pin_commit("version: 10.1.20\n") == ""
 end
 
-@testset "the 8 files hold the guard at the old pin" begin
+@testset "the 10 files hold the guard at the old pin" begin
     commit = _tg_pin_commit(read(_TG_PIN_FILE, String))
     files = _tg_guarded_files(_TG_TEST_DIR)
     if startswith(commit, _TG_OLD_PIN)
-        @test length(files) == 8
+        @test length(files) == 10
         @test sort(basename.(files)) == sort(_TG_GUARDED)
     else
         # at the new pin the guards may still be there (harmless) or already gone (the pin-move step removes them)
@@ -118,7 +119,7 @@ end
     end
 end
 
-@testset "the number of files that skip is 8 at the old pin and 0 at the new one" begin
+@testset "the number of files that skip is 10 at the old pin and 0 at the new one" begin
     commit = _tg_pin_commit(read(_TG_PIN_FILE, String))
     expected = _tg_expected(commit)
     seen = lk_swipl_tagged_range()
@@ -138,7 +139,7 @@ end
         @warn "TAGGED RANGE GUARD COUNT: $(length(skipped)) file(s) skip their range-edge rows at swipl $(seen[1]) (pin commit $commit; expected $expected)"
         @test expected !== nothing
         @test length(skipped) == expected
-        if expected == 8
+        if expected == 10
             @test skipped == sort(_TG_GUARDED)
         end
     end

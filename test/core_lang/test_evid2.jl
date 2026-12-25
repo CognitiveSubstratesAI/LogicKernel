@@ -198,8 +198,9 @@ end
     @test fieldtype(LK.PL_local_data{_TL}, :vt_nodes) <: Vector
     # pl-termhash.c push_var/push_attvar: the variable numbers are a Dict, no cell is overwritten
     @test fieldtype(LK.sha1_state, :vars) <: Dict
-    # pl-op.c copyOperatorSymbol/freeOperatorSymbol: a module's operators are a Dict field (a tuple per entry)
-    @test fieldtype(LK.module_t{_TL}, :operators) <: Dict
+    # pl-op.c copyOperatorSymbol/freeOperatorSymbol: a module's operators are a table whose entry is a tuple (S13MODLK's
+    # name_table: read without a lock, no free_symbol hook)
+    @test fieldtype(LK.module_t{_TL}, :operators) <: LK.name_table
     # pl-flag.c freeFlagSymbol: the flag table is a Dict (no free_symbol hook)
     @test fieldtype(LK.PL_global_data{_TL}, :flags_table) <: Dict
 end

@@ -7,7 +7,7 @@
 # src/os/windows/win32.jl, and `install_plregtry`, the static extension `plregtry`. All of it is behind `Sys.iswindows()`: upstream
 # builds the plugin on Windows only (packages/windows/CMakeLists.txt), so elsewhere `foreign(plregtry)` names no extension.
 
-@static if Sys.iswindows()
+if Sys.iswindows()
     # ORIGINAL (S13WIN0): the statics `lang` and `lang_initialised` of `APIError`.
     "The language state of `APIError` (plregtry.c), one per process as upstream's statics are."
     const PLREGTRY_LANG = WinErrorLang()

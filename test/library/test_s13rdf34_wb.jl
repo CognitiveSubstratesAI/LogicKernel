@@ -78,12 +78,12 @@ end
     )
     av = LK.PL_new_term_refs(ld, 2)
     @test LK.PL_put_term(ld, av, goal)
-    @test LK.PL_put_integer(ld, av + 1, 0x1)
+    @test LK.PL_put_integer(ld, av + 1, 1)
     ctx = LK.control_t{_RDF34W}(0, UInt(0), nothing)
     @test LK.rdf_monitor(ld, av, 2, ctx) == LK.FTRUE
     term = _rdf34w_atom(ld, "event")
-    @test LK.do_broadcast(ld, db, term, 0x2)
-    @test !LK.do_broadcast(ld, db, term, 0x1)
+    @test LK.do_broadcast(ld, db, term, 2)
+    @test !LK.do_broadcast(ld, db, term, 1)
 end
 
 "The stored triples of `db`, in `by_none` order."
@@ -177,7 +177,10 @@ end
     t.object_resource = atom("o")
     t.graph_id = LK.ATOM_ID(atom("g"))
     var() = LK.PL_new_term_ref(ld)
-    is_atom(r, s) = LK.PL_get_atom(ld, r) == lk_sym(_RDF34W, Symbol(s))
+    function is_atom(r, s)
+        a = LK.PL_get_atom(ld, r)
+        return a !== nothing && lk_eq(a, lk_sym(_RDF34W, Symbol(s)))
+    end
 
     s, p, o = var(), var(), var()
     @test LK.unify_triple(ld, s, p, o, LK.term_t(0), t, false) == 1

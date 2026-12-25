@@ -82,6 +82,7 @@ end
             Threads.atomic_add!(started, 1)
             bad = 0
             while !done[]
+                GC.safepoint()      # a loop that neither allocates nor waits would hold a collection of the other threads for ever
                 n = length(a)
                 a[n][] == n || (bad += 1)               # the newest published record
                 i = rand(1:n)
@@ -110,6 +111,7 @@ end
     reader = Threads.@spawn begin
         bad = 0
         while !done[]
+            GC.safepoint()          # a loop that neither allocates nor waits would hold a collection of the other threads for ever
             n = length(gd.modules)
             gd.modules[n].index == n || (bad += 1)
             i = rand(1:n)

@@ -5,14 +5,14 @@
 # COPYRIGHT: SWI-Prolog Solutions b.v.
 # `AtomMap`: a map from atoms (alias names) to atoms or to recorded terms, behind a mutex. The naming is SWI-cpp2.jl's.
 
-# PORT: SWI-cpp2-atommap.h AtomMap
-# DIVERGES: the template's two instances are two types of one abstract type; the key is the word of the atom, as
-# upstream's `atom_t`, so a map belongs to one database; `std::shared_mutex` is a `ReentrantLock` (a reader excludes
-# a reader too).
+# SWI-cpp2-atommap.h `AtomMap`, the template of the two types below:
 "A map from atoms to atoms or terms, with the names its permission error carries (SWI-cpp2-atommap.h)."
 abstract type AtomMap{T} end
 
 # PORT: SWI-cpp2-atommap.h AtomMap as AtomMap_PlAtom
+# DIVERGES: the template's two instances are two types of one abstract type; the key is the word of the atom, as
+# upstream's `atom_t`, so a map belongs to one database; `std::shared_mutex` is a `ReentrantLock` (a reader excludes
+# a reader too).
 "`AtomMap<PlAtom, PlAtom>`: the values are atoms (SWI-cpp2-atommap.h)."
 struct AtomMap_PlAtom{T} <: AtomMap{T}
     lock_::ReentrantLock
@@ -65,7 +65,7 @@ function AtomMap_erase(ld::PL_local_data{T}, m::AtomMap{T}, key::T)::Nothing whe
 end
 
 # PORT: SWI-cpp2-atommap.h size as AtomMap_size
-# PORT: SWI-cpp2-atommap.h size_inside_lock as AtomMap_size
+# (also `size_inside_lock`, SWI-cpp2-atommap.h)
 "The number of entries (SWI-cpp2-atommap.h)."
 AtomMap_size(m::AtomMap)::Int = @lock m.lock_ length(m.entries_)
 

@@ -1,4 +1,4 @@
-# ORIGINAL (S13ATREF3): white-box: the mutex of a memory file (memfile.c LOCK, UNLOCK, release_memfile), and the
+# ORIGINAL: (S13ATREF3) white-box: the mutex of a memory file (memfile.c LOCK, UNLOCK, release_memfile), and the
 # text of a memory file of the empty atom.
 # NOT RUN when written (edit-only).
 

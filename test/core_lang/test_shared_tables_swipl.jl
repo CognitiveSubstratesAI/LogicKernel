@@ -179,6 +179,9 @@ end
     swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
     if swipl === nothing
         @info "SHTAB DIFFERENTIAL NOT RUN LIVE: `swipl` is not on PATH here (the kernel is compared with the pinned answers)."
+        # without swipl the pins are all there is: one for each row predicate of the program, in its order
+        @test first.(_SH_ROWS) ==
+            [m[1] for m in eachmatch(r"^(r\d+)\("m, _SH_PROGRAM)]
     else
         for (r, _) in _SH_ROWS
             g = "consult('$(_sh_file())'),(c$(r[2:end])->write(yes);write(no)),halt"
@@ -256,7 +259,7 @@ end
     n.answer_count = 3
     LK.abolish_table(ld, a)
     @test a.IDG === n                               # idg_reset: the node stays on the trie
-    @test n.falsecount == 0 && n.answer_count == 0
+    @test (@atomic n.falsecount) == 0 && n.answer_count == 0
     @test (a.flags & LK.TRIE_COMPLETE) == 0
     @test a.tid == 0                                # abolish_shared_table takes the table and drops it
     @test !islocked(gd.tabling_cvar.lock)

@@ -460,7 +460,7 @@ function pl_nat_sort(
     elseif what == SORT_NOSORT
         return PL_unify(ld, in_, out)
     end
-    tmp = new_term_ref(ld)
+    tmp = PL_new_term_ref(ld)
     recs = L::List_Record_cells
     if ld.prolog_flag_incomparable_error
         culprit = Int[0, 0]                             # Word culprit[2]; cmpex_t err
@@ -575,7 +575,7 @@ function pl_sort4_va(
     end
     order_name = PL_get_atom_ex(ld, A2)
     order_name === nothing && return FFALSE
-    on = kind(order_name) === SYM ? sym_text(order_name) : ""
+    on = kind(order_name) === SYM ? _atom_name(order_name) : ""
     for (name, order, remove_dups) in order_defs
         if name == on
             return pl_nat_sort(ld, A3, A4, remove_dups, order, false, argv) ? FTRUE : FFALSE

@@ -96,7 +96,7 @@ struct WIN32_WSAPOLLFD
     revents::Int16
 end
 
-@static if Sys.iswindows()
+if Sys.iswindows()
     "The `HANDLE` below the stream `s`, C_NULL for none (pl-stream.c)."
     Swinhandle(s::IOSTREAM)::Ptr{Cvoid} = Swinhandle(crt_get_osfhandle, s)
 

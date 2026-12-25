@@ -14,13 +14,13 @@ REG = '''        p = fetchAtomArray(ld.atoms, index)
 '''
 MUTANTS = [
     dict(id='S13AGC1-L1 lookupBlob: a found atom takes no reference', file=AT,
-         old='if indexAtom(a.atom) >= atoms.builtin && !bump_atom_references(atoms, a, ref)',
+         old='if indexAtom(a.atom) >= atoms.builtin &&\n                    !bump_atom_references(atoms, a, ref)',
          new='if false'),
     dict(id='S13AGC1-L2 lookupBlob: the first atom after the built-in ones is not counted', file=AT,
-         old='if indexAtom(a.atom) >= atoms.builtin && !bump_atom_references(atoms, a, ref)',
+         old='if indexAtom(a.atom) >= atoms.builtin &&\n                    !bump_atom_references(atoms, a, ref)',
          new='if indexAtom(a.atom) > atoms.builtin && !bump_atom_references(atoms, a, ref)'),
     dict(id='S13AGC1-L3 lookupBlob: built-in atoms are counted', file=AT,
-         old='if indexAtom(a.atom) >= atoms.builtin && !bump_atom_references(atoms, a, ref)',
+         old='if indexAtom(a.atom) >= atoms.builtin &&\n                    !bump_atom_references(atoms, a, ref)',
          new='if !bump_atom_references(atoms, a, ref)'),
     dict(id='S13AGC1-U1 unregister_atom: LD->atoms.unregistering not set', file=AT,
          old='                    @atomic ld.atoms_unregistering = p.atom     #',

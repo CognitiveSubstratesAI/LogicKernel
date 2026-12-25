@@ -57,6 +57,14 @@ const t_other = UInt8['e']                # never written, but declared elsewher
 const t_dict = Dict{Int, Int}()           # named like a table, not a Vector
 end
 
+module GroupFixture
+const g_one = Ref(1)                      # named by the group
+const g_two = Ref(2)                      # named by the group
+const g_three = Ref(3)                    # declared in the group's file: named in some of the cases only
+const g_other = Ref(4)                    # declared in another file, never named
+const g_frozen = 5                        # declared in the group's file, no state
+end
+
 const EXPECTED = Set([
     "LintFixture.D",
     "LintFixture.S",
@@ -78,6 +86,14 @@ _lint_names(vs) = Set(first(split(v, ": ")) for v in vs)
         @test r.inspected > 0                       # a scan of nothing proves nothing
         isempty(r.violations) || foreach(v -> println(stderr, "  lint: ", v), r.violations)
         @test isempty(r.violations)
+    end
+
+    @testset "LogicKernel: the groups are compared, and each names its bindings" begin
+        @test !isempty(LINT_GROUPS)
+        @test all(!isempty, LINT_GROUPS)
+        # without the declarations nothing is counted: every group is reported, and nothing but the groups
+        r = lint_globals(LogicKernel; declared=Dict{String, Set{String}}())
+        @test _lint_names(r.violations) == Set("group $i" for i in eachindex(LINT_GROUPS))
     end
 
     @testset "LogicKernel: the quasi-quotation handle table is state the lint reports without its allowlist entries" begin
@@ -131,6 +147,49 @@ g(z) = t_s_0[1] == z || copyto!(z, t_s_0)
                 "TableFixture." * n for
                 n in ("t_s_1", "t_s_2", "t_s_3", "t_other", "t_dict")
             )
+        end
+    end
+
+    @testset "groups: the count of a group is compared with its list" begin
+        mktempdir() do root
+            mkpath(joinpath(root, "code"))
+            write(
+                joinpath(root, "code", "a.jl"),
+                "const g_one = Ref(1)\nconst g_two = Ref(2)\nconst g_three = Ref(3)\n" *
+                "const g_frozen = 5\nf() = (g_other = 1)\n"
+            )
+            write(joinpath(root, "code", "b.jl"), "const g_other = Ref(4)\n")
+            declared = lint_declared(root; dirs=("code",))
+            @test Set(keys(declared)) ==
+                Set(["g_one", "g_two", "g_three", "g_other", "g_frozen"])
+            @test declared["g_other"] == Set([joinpath(root, "code", "b.jl")])
+
+            rows(names...) = Tuple("GroupFixture." * n => "fixture" for n in names)
+            other = rows("g_other")
+            function reported(allow, groups)
+                r = lint_globals(
+                    GroupFixture; allow, groups, declared, tables=Set{String}()
+                )
+                return _lint_names(r.violations)
+            end
+            full = rows("g_one", "g_two", "g_three")
+            @test reported((full..., other...), (full,)) == Set{String}()
+            # the third binding of the file has no name: it is reported, and so is the group
+            short = rows("g_one", "g_two")
+            @test reported((short..., other...), (short,)) ==
+                Set(["GroupFixture.g_three", "group 1"])
+            # it has a row of its own: the group's count leaves it out
+            single = rows("g_three")
+            @test reported((short..., single..., other...), (short,)) == Set{String}()
+            # a binding without a name in a file of no group is reported alone
+            @test reported(full, (full,)) == Set(["GroupFixture.g_other"])
+            # a name twice in the list, an empty list and a list the scan found nothing of
+            twice = (full..., first(full))
+            @test reported((full..., other...), (twice,)) == Set(["group 1"])
+            @test reported((full..., other...), (full, ())) == Set(["group 2"])
+            gone = rows("g_gone")
+            @test reported((full..., other..., gone...), (full, gone)) ==
+                Set(["GroupFixture.g_gone", "group 2"])
         end
     end
 

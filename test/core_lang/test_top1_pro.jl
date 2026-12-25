@@ -22,11 +22,13 @@ include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 include(joinpath(@__DIR__, "rules_common.jl"))
 
 "A database whose three user streams are buffers (`halt_exit` off): `(db, (inb, outb, errb), (ui, uo, ue))`."
-function _tp_db(; booted::Bool=true)
+function _tp_db(;
+    booted::Bool=true, kinds::Tuple{Vararg{Symbol}}=(:informational,)
+)
     db = booted ? _RDB() : _RDB_unbooted()
     # the `informational` unwind(abort) message is print_message/2's since LB4 b2: a `user:message_hook/3` collector records it
     # (the unbooted database cannot load the collector, which needs load_files/2: its rows record no message)
-    booted && lk_install_message_collector!(db.gd, db.ld; kinds=(:informational,))
+    booted && lk_install_message_collector!(db.gd, db.ld; kinds)
     db.gd.halt_exit = false
     bufs = (IOBuffer(), IOBuffer(), IOBuffer())
     ld = db.ld
@@ -77,8 +79,10 @@ function _tp_aborts(ld)
 end
 
 "The goals of the query_loop rows: a marker is asserted the first time the goal runs."
-function _tp_loop_db(; booted::Bool=true)
-    db, bufs, ss = _tp_db(; booted)
+function _tp_loop_db(;
+    booted::Bool=true, kinds::Tuple{Vararg{Symbol}}=(:informational,)
+)
+    db, bufs, ss = _tp_db(; booted, kinds)
     _tp_dyn!(db, :tp_seen, :tp_seen2, :tp_seen3, :tp_ev_ran)
     _tp_sys!(db, :tp_ok)                                                    # a fact
     _tp_sys!(db, :tp_fail, _rs(:fail))
@@ -415,13 +419,21 @@ end
 end
 
 @testset "query_loop: an invalid user stream ends the loop" begin
-    db, _, (ui, uo, ue) = _tp_loop_db()
+    # the collector takes the message of the uncaught ball too: nothing is written to user_error, whose error stays
+    db, _, (ui, uo, ue) = _tp_loop_db(; kinds=(:error, :warning, :informational))
     gd, ld = db.gd, db.ld
     LK.Sseterr(ue, LK.SIO_FERR, "boom")                            # resetProlog clears user_input's error only
     @test LK.query_loop(gd, ld, _rs(:tp_twice), true) == -1
     LK.Sclearerr(ue)
     db2, _, _ = _tp_loop_db()
     @test LK.query_loop(db2.gd, db2.ld, _rs(:tp_twice), true) == 1  # the same goal and loop, valid streams
+    # Without the collector it is the same: printMessage writes nothing to a user_error in error (pl-error.c:1025 `!Sferror(Suser_error)`),
+    # so nothing clears the error before pl-pro.c:193. swipl 10.1.20, `PL_toplevel()` with such a `$toplevel`: false with the error kept,
+    # true after a second run when user_error is not in error
+    db3, _, (_, _, ue3) = _tp_loop_db()
+    LK.Sseterr(ue3, LK.SIO_FERR, "boom")
+    @test LK.query_loop(db3.gd, db3.ld, _rs(:tp_twice), true) == -1
+    @test (ue3.flags & LK.SIO_FERR) != 0
 end
 
 @testset "query_loop: the flag debug_on_interrupt follows loop (pl-pro.c:156)" begin

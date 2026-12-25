@@ -1,5 +1,6 @@
 # UPSTREAM: swipl-devel packages/tipc/tipc.c @ aade2981e622
 # UPSTREAM: swipl-devel packages/clib/sockcommon.c @ 1bf95202fc6b
+# UPSTREAM: swipl-devel packages/clib/clib.h @ 1bf95202fc6b
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2009-2026, Jeffrey Rosenwald
 #
@@ -339,7 +340,7 @@ end
 function nbio_get_tipc(
     ld::PL_local_data{T}, tipc::term_t, sockaddr::Vector{UInt8}
 )::Bool where {T}
-    a = new_term_ref(ld)
+    a = PL_new_term_ref(ld)
     sockaddr[1] = AF_TIPC % UInt8                               # sockaddr->family = AF_TIPC
     sockaddr[2] = 0x00
 
@@ -436,7 +437,7 @@ function pl_tipc_setopt2_va(
     if na !== nothing
         a, arity = na
         if _sym_is(a, :importance) && arity == 1
-            a1 = new_term_ref(ld)
+            a1 = PL_new_term_ref(ld)
             if PL_get_arg(ld, 1, opt, a1)
                 val = PL_get_atom_ex(ld, a1)
                 val === nothing && return FFALSE
@@ -465,7 +466,7 @@ function pl_tipc_setopt2_va(
 
         if (_sym_is(a, :dest_droppable) || _sym_is(a, :src_droppable)) &&
             arity == 1
-            a1 = new_term_ref(ld)
+            a1 = PL_new_term_ref(ld)
             option = if _sym_is(a, :dest_droppable)
                 NB_TIPC_DEST_DROPPABLE
             else
@@ -479,7 +480,7 @@ function pl_tipc_setopt2_va(
         end
 
         if _sym_is(a, :conn_timeout) && arity == 1
-            a1 = new_term_ref(ld)
+            a1 = PL_new_term_ref(ld)
             if PL_get_arg(ld, 1, opt, a1)
                 secs = PL_get_float_ex(ld, a1)
                 secs === nothing && return FFALSE
@@ -499,7 +500,7 @@ function pl_tipc_setopt2_va(
         if _sym_is(a, :nodelay) && arity <= 1
             enable = true
             if arity == 1
-                v = new_term_ref(ld)
+                v = PL_new_term_ref(ld)
                 _PL_get_arg(ld, 1, opt, v)
                 b = PL_get_bool_ex(ld, v)
                 b === nothing && return FFALSE
@@ -514,7 +515,7 @@ function pl_tipc_setopt2_va(
         end
 
         if _sym_is(a, :dispatch) && arity == 1
-            a1 = new_term_ref(ld)
+            a1 = PL_new_term_ref(ld)
             if PL_get_arg(ld, 1, opt, a1)
                 dval = PL_get_bool(ld, a1)
                 dval !== nothing &&
@@ -767,7 +768,7 @@ function pl_tipc_bind3_va(
         return pl_error(ld, CLIB_ERR_ARGTYPE, 1, opt, "scoping option") ? FTRUE : FFALSE
     end
 
-    a1 = new_term_ref(ld)
+    a1 = PL_new_term_ref(ld)
     if PL_get_arg(ld, 1, opt, a1)
         ival = Int8(0)
         val = PL_get_atom(ld, a1)

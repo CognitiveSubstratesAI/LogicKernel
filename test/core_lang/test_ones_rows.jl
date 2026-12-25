@@ -10,7 +10,7 @@ const LK = LogicKernel
 # TERM TYPES PER CHUNK: ALL — the C-library helpers these rows call do not touch a term; the file runs on every type for the gate's sake: src/pl-hash.jl, src/pl-rsort.jl, src/os/pl-fmt.jl, src/pl-undo.jl, src/defatom.jl, src/pl-idgset.jl, src/pl-term.jl,
 # src/pl-version.jl, src/os/pl-files.jl (name_too_long), src/pl-op.jl (newOperatorTable): the last five rows build an engine on the term type under test
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _ON = lk_term_type(Union{Int64, Float64, String})
+const _ON = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 @testset "ONES pl-hash.c swap_bytes" begin
     little = Base.ENDIAN_BOM == 0x04030201

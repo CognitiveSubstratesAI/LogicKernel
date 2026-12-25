@@ -113,6 +113,7 @@ end
 
 @testset "markAtomsOnStacks: the engine's own message queue (pl-gc.c:5858)" begin
     ld = _m1_ld()
+    @atomic ld.atoms_unregistering = LK.word(0)
     s0 = _m1_marked(LK.markAtomsOnStacks, ld)
     t = LK.PL_new_term_ref(ld)
     LK.PL_put_atom(ld, t, lk_sym(_M1T, :agm1_message))
@@ -120,7 +121,8 @@ end
     q = LK.message_queue{_M1T}()
     LK.init_message_queue!(q, 0)
     @test LK.queue_message!(ld, q, LK.create_thread_message(ld, t), nothing, nothing) == 1
-    ld.slots[t + 1] = UInt64(0)                                     # only the message holds the atom
+    ld.slots[t + 1] = UInt64(0)                                     # only the message holds the atom,
+    @atomic ld.atoms_unregistering = LK.word(0)                     # which the engine published when it looked it up
     @test _m1_marked(LK.markAtomsOnStacks, ld) == s0
     ld.thread_messages = q
     @test _m1_marked(LK.markAtomsOnStacks, ld) == union(s0, [w])

@@ -40,8 +40,8 @@ end
     @test r.handle === nothing
 
     r = LK.ttl_atom_resource(ld, ts, a)
-    LK.PL_register_atom(ld, b)                              # the reference clear_resource drops
-    @test LK.ttl_set_atom_resource(ld, r, b)                # as the C: the new atom is not registered
+    # DIVERGES (pinned): the port keeps one reference for the graph it holds
+    @test LK.ttl_set_atom_resource(ld, r, b)
     @test _atref1_count(ld, a) == a0
     @test _atref1_count(ld, b) == b0 + 1
     LK.ttl_free_resource(ld, ts, r)
@@ -76,6 +76,8 @@ end
     a0 = _atref1_count(ld, a)
     LK.ttl_set_graph(ld, ts, LK.ttl_atom_resource(ld, ts, a), nothing)
     @test _atref1_count(ld, a) == a0 + 1
+    in = ts.input                                           # locked, as the PL_get_stream of create_turtle_parser leaves it
+    in === nothing || @test LK.getStream(in) === in
     LK.ttl_clear_turtle_parser(ld, ts)
     @test _atref1_count(ld, a) == a0
 end

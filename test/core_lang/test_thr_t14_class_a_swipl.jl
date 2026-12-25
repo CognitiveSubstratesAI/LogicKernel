@@ -89,7 +89,11 @@ function _spawn(gd, ld, alias::String)
         ld, _CREATE3, _rs("t14_wait"), _ref_var(ld), _opts(_rf("alias", _rs(alias)))
     )
     @assert ok
-    return gd.thread.infos[tid]
+    # a thread localises nothing before it runs: until `initialise_thread` sets `magic`, `acquire_ldata` answers NULL for it
+    info = gd.thread.infos[tid]
+    started() = (t=info.thread_data; t === nothing || (@atomic t.magic) == LK.LD_MAGIC)
+    @assert timedwait(started, 120.0; pollint=0.01) === :ok
+    return info
 end
 function _release(ld, alias::String)
     ok, _ = _call(ld, _SEND2, _rs(alias), _rs("t14_go"))
@@ -384,8 +388,9 @@ end
     @test LK.getProcDefinitionForThread(def, me) === nothing &&
         LK.getProcDefinitionForThread(def, i1.pl_tid) === nothing
     @test t1.thread_local_definitions.definition === nothing                        # unregistered in the chain of a thread that has local data
-    # the record of thread 1 holds no `thread_data` here (no `_set_main_engine!`): the caller is that thread, so its cell is found too
-    @test gd.thread.infos[1].thread_data === nothing
+    # the record of thread 1 names its engine since a thread was made from it (`_set_main_engine!`; pl-thread.c
+    # initPrologThreads: `info->thread_data = &PL_local_data`), so its cell is found too
+    @test gd.thread.infos[1].thread_data === ld
     @test ld.thread_local_definitions.definition === nothing
     @test LK.cleanupLocalDefinitions(gd, ld) === nothing &&
         ld.thread_local_definitions === nothing   # the cleared cell is skipped

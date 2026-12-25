@@ -17,7 +17,7 @@ MUTANTS = [
     m("S13TRAD-O1 '.' and ':=' are defined in traditional mode (KILL 'initOperators!')", "src/pl-op.jl",
       "    if !gd.options.traditional\n", "    if true\n"),
     m("S13TRAD-R1 a quoted atom is never an operator name in traditional mode (KILL 'is_name_token')", "src/pl-read.jl",
-      "return if rd.gd.options.traditional || !unquoted_atom(\n", "return if false || !unquoted_atom(\n"),
+      'return if rd.gd.options.traditional ||\n            !unquoted_atom(\n', "return if false || !unquoted_atom(\n"),
     m("S13TRAD-F1 double_quotes stays string (KILL 'initPrologFlags!')", "src/os/pl-prologflag.jl",
       'gd.options.traditional ? "codes" : "string"', 'false ? "codes" : "string"'),
     m("S13TRAD-F2 back_quotes stays codes (KILL 'initPrologFlags!')", "src/os/pl-prologflag.jl",

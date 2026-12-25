@@ -68,6 +68,34 @@ function lk_in_sa_slice(i::Integer, kn::Tuple{Int, Int})::Bool
     return lo <= r < lo + w[kn[1]]
 end
 
+"""
+THE FILES THAT RUN ON ONE TERM TYPE IN A CI FILE JOB (audit D-1700 item 4), by their name under `test/`. CI.yml's Pkg.test jobs
+(a file group, no LOGICKERNEL_TERM_ONLY) run every term type in one job, and three term types of such a file do not fit the
+job's 75 minutes; Evidence runs one job a type (LOGICKERNEL_TERM_ONLY) and so runs each of them on ALL types
+(test/test_gate_split.jl holds Evidence's `term` matrix equal to LK_TERM_IMPLS). The measurement of g1c_wiring is in the file's
+header. The other seven (audit D-1705 item 2) are the next slowest: 5329 s for three types in CI run 51712622773 (lane_d 1131,
+s13sigos 1011, body_code 706, s13cunix 650, alloc_gap 634, arith_curfn 606, analyse_variables 596).
+"""
+const LK_ONE_TYPE_IN_CI_FILE_JOBS = [
+    "core_lang/test_g1c_wiring_swipl.jl", "core_lang/test_lane_d_swipl.jl",
+    "library/test_s13sigos_swipl.jl", "compile/test_body_code_swipl.jl",
+    "library/test_s13cunix_swipl.jl", "core_lang/test_alloc_gap.jl",
+    "core_lang/test_arith_curfn_swipl.jl", "compile/test_analyse_variables_swipl.jl"
+]
+
+"""
+    lk_job_impls(file, impls, group, term_only) -> the implementations `file` (its name under test/) runs on in this job
+
+`group` is LOGICKERNEL_FILE_GROUP and `term_only` LOGICKERNEL_TERM_ONLY, each "" when unset. A CI file job (a group, no type)
+runs a file of `LK_ONE_TYPE_IN_CI_FILE_JOBS` on the first type alone; every other run keeps `impls`.
+"""
+function lk_job_impls(
+    file::AbstractString, impls, group::AbstractString, term_only::AbstractString
+)
+    one = !isempty(group) && isempty(term_only) && file in LK_ONE_TYPE_IN_CI_FILE_JOBS
+    return one ? (first(impls),) : impls
+end
+
 "Seconds per test file (relative to `test/`) from a `file<TAB>seconds` table, `#` lines skipped."
 function lk_unit_costs(path::AbstractString)::Dict{String, Float64}
     costs = Dict{String, Float64}()

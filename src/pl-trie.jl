@@ -1767,8 +1767,9 @@ function trie_lookup_abstract(
 end
 
 # PORT: pl-trie.c follow_node_add
+# `@constprop :none` as `_err_functor` (src/pl-error.jl): a new node can raise a resource error, which leads here again.
 "As `follow_node` with `add` true, the lookup first (pl-trie.c)."
-@inline function follow_node_add(
+Base.@constprop :none @inline function follow_node_add(
     tr::trie{T}, nid::Int, key::word, ld::Union{Nothing, PL_local_data{T}}=nothing
 )::Int where {T}
     child = get_child(tr, nid, key)
@@ -1925,13 +1926,15 @@ function is_ground_trie_node(tr::trie{T}, nid::Int)::Bool where {T}
 end
 
 # PORT: pl-trie.c map_trie_node
-# DIVERGES: `map(tr, id)` returns `nothing` to go on, any other value stops and is returned (upstream: a function and a context
-# pointer returning NULL or a pointer); nodes are ids.
-"Call `map(tr, id)` for node `nid` and its descendants, until it returns a value other than `nothing`, which is returned (pl-trie.c)."
-function map_trie_node(tr::trie{T}, nid::Int, map::Function) where {T}
+# DIVERGES: `map(tr, id, ctx)` returns `nothing` to go on, any other value stops and is returned (upstream: `map(node, ctx)` returning NULL
+# or a pointer); nodes are ids. A caller inside the engine's recursive group (docs/architecture.md, "The recursive group") passes a named
+# function and a `ctx` whose type is in its own signature: a closure's type is new at each call site, and inference widens a new type
+# in a recursive call, which loses the term type of everything below it (JET; see `update_subsuming_answers`).
+"Call `map(tr, id, ctx)` for node `nid` and its descendants, until it returns a value other than `nothing`, which is returned (pl-trie.c)."
+function map_trie_node(tr::trie{T}, nid::Int, map::F, ctx::C) where {T, F <: Function, C}
     while true
         children = load_children(tr, nid)
-        rc = map(tr, nid)
+        rc = map(tr, nid, ctx)
         rc === nothing || return rc
         children == 0 && return nothing
         if is_single_child(children)
@@ -1941,12 +1944,23 @@ function map_trie_node(tr::trie{T}, nid::Int, map::Function) where {T}
             while true
                 n2, _ = next_child!(tr, it)
                 n2 == 0 && return nothing
-                rc = map_trie_node(tr, n2, map)
+                rc = map_trie_node(tr, n2, map, ctx)
                 rc === nothing || return rc
             end
         end
     end
 end
+
+# ORIGINAL: `map_trie_node` for a map function without a context (upstream passes NULL, or here the closure holds what it needs): the
+# function itself is the context.
+"Call `map(tr, id)` for node `nid` and its descendants, until it returns a value other than `nothing`, which is returned."
+map_trie_node(tr::trie{T}, nid::Int, map::F) where {T, F <: Function} =
+    map_trie_node(tr, nid, _map_without_context, map)
+
+# ORIGINAL: the map function of the form above.
+"Call `map(tr, id)`: a map function without a context, passed as the context of `map_trie_node`."
+@inline _map_without_context(tr::trie{T}, nid::Int, map::F) where {T, F <: Function} =
+    map(tr, nid)
 
 # PORT: pl-trie.c trie_stats
 "What `stat_trie` counts (pl-trie.c `trie_stats`): the bytes upstream's trie takes, its nodes, its hashed blocks and its values."

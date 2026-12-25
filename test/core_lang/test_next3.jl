@@ -17,7 +17,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL - the topics ride the term layer only through the term references and PL_error: src/pl-debug.jl, src/pl-error.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _N3 = lk_term_type(Union{Int64, Float64, String})
+const _N3 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "The formal of the pending `error(Formal, _)` as text, `nothing` where no exception is pending."
 function _n3_error(ld)::Union{Nothing, String}

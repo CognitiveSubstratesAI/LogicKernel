@@ -31,5 +31,3 @@ t30 yes([a(q)])
 t31 yes([])
 t32 ex(existence_error(field,name),context(cgi:cgi_get_form/1,A))
 t33 yes([])
-t34 NOROW
-t35 NOROW

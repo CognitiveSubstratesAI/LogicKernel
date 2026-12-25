@@ -16,11 +16,14 @@ function _t6_world()
 end
 
 "The word of a new atom named `name`, registered once."
-_t6_atom(ld, name) = LK._atom_word!(ld, LK.PL_new_atom(ld, Vector{UInt8}(codeunits(name))))
-"The references of the atom of the word `w`, without the mark."
+function _t6_atom(ld, name)
+    w = LK._atom_word!(ld, LK.PL_new_atom(ld, Vector{UInt8}(codeunits(name))))
+    LK.PL_register_atom(ld.atoms, w)                    # the word of an engine's cache holds no reference
+    return w
+end
+"The references of the atom of the word `w`, without the flags of the word."
 _t6_refs(ld, w) =
-    (@atomic LK.fetchAtomArray(ld.atoms, LK.indexAtom(w)).references) &
-    ~LK.ATOM_MARKED_REFERENCE
+    LK.ATOM_REF_COUNT(@atomic LK.fetchAtomArray(ld.atoms, LK.indexAtom(w)).references)
 
 @testset "S13TAB6: a nested trail keeps the references of its tables when it is merged (pl-tabling.c merge_tabling_trail)" begin
     gd, ld = _t6_world()

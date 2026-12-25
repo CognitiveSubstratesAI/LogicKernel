@@ -486,7 +486,7 @@ function PL_error_range(
     h = _PL_error_open(ld)
     h === nothing && return false
     caller, fid, except, formal, swi = h
-    r = new_term_ref(ld)
+    r = PL_new_term_ref(ld)
     PL_cons_functor(ld, r, _err_functor(ld, :range, 2), low, high)
     PL_cons_functor(ld, formal, _err_functor(ld, :domain_error, 2), r, arg)
     return _PL_error_close!(ld, caller, fid, except, formal, swi)

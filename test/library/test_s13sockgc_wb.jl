@@ -11,7 +11,7 @@ include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _SG = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "The reference count of the atom of word `w`."
-_sg_refs(gd, w) = Int(LK.ATOM_REF_COUNT(LK.atomValue(gd.atoms, w).references))
+_sg_refs(gd, w) = Int(LK.ATOM_REF_COUNT((@atomic LK.atomValue(gd.atoms, w).references)))
 
 "A new socket with its blob atom: the record and the atom word."
 function _sg_socket(gd, ld)

@@ -13,7 +13,7 @@ using LogicKernel
 const LK = LogicKernel
 # TERM TYPES PER CHUNK: ALL — the atom hash table: src/pl-atom.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _T3AT = lk_term_type(Union{Int64, Float64, String, BigInt})
+const _T3AT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 const _T3A_TWO = Threads.threadpoolsize(:default) >= 2
 
 _t3a_table() = LK.do_init_atoms!(LK.atoms_t())
@@ -310,7 +310,7 @@ end
         @test all(i -> got[1][i] == got[2][i], shared)
         word(i) = i % 3 == 1 ? got[2][i] : got[1][i]
         made = [LK.atomValue(atoms, word(i)) for i in 1:n]
-        @test all(i -> String(copy(made[i].name)) == names[i], 1:n)
+        @test all(i -> String(made[i].name[1:(made[i].length)]) == names[i], 1:n)
         @test all(i -> _t3a_count(made[i]) == (i % 3 == 0 ? 2 : 1), 1:n)
         @test (@atomic atoms.statistics_atoms) == before + n
         @test _t3a_buckets(atoms) == 4 * LK.ATOMHASHSIZE

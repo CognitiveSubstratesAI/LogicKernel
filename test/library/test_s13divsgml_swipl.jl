@@ -15,7 +15,7 @@ const _SGD = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}
 
 const _SGD_PL = joinpath(@__DIR__, "test_s13divsgml_swipl.pl")
 const _SGD_OUT = joinpath(@__DIR__, "test_s13divsgml_swipl.out")
-const _SGD_NROWS = 73
+const _SGD_NROWS = 77
 
 "The kernel's lines `NAME ANSWER` of the rows, in a fresh database."
 function _sgd_kernel(::Type{T}) where {T}
@@ -53,7 +53,7 @@ end
     want = readlines(_SGD_OUT)
     # non-vacuity: every row answered, answers and errors among them
     @test length(want) == _SGD_NROWS
-    @test count(contains(" yes("), want) == 40 && count(contains(" ex("), want) == 33
+    @test count(contains(" yes("), want) == 44 && count(contains(" ex("), want) == 33
     got = _sgd_kernel(_SGD)
     for i in 1:max(length(got), length(want))
         g = get(got, i, "(none)")

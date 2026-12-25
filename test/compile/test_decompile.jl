@@ -19,11 +19,10 @@ include(joinpath(@__DIR__, "..", "db", "index_testlib.jl"))
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 using Random
 
-const _D = lk_term_type(
-    Union{Int64, Float64, String, BigInt, Rational{BigInt}, Bool, Vector{Float64}}
-)
-"The database the fresh predicates of this file are compiled in (its global data)."
-const _DGD = LK.PL_global_data{_D}()
+# payload: a Bool and a Vector, values of no Prolog type
+const _D = lk_term_type(LK_PAYLOAD_OTHER)
+"The database the fresh predicates of this file are compiled in (its global data), not booted: no goal is run."
+const _DGD = LK.setupProlog(_D)
 const _DLD = LK.PL_local_data{_D}(_DGD)          # the compiler reads its flags
 _ds(n) = lk_sym(_D, Symbol(n))
 _dg(v) = lk_gnd(_D, v)
@@ -212,7 +211,7 @@ end
         @test LK.argKey(_DGD, LK.Code(cl, 1), 0) == ix_key(_DLD, t)
         @test LK.argKey(_DGD, LK.Code(cl, 1), 1) == ix_key(_DLD, v)
         # matched by `gnd_equal`: `true` is not `1`, `[1.0]` not `1.0` — indexed or not
-        pr = ix_pred(_D, :o, 1)
+        pr = ix_pred(_D, :o, 1; db=IxDB{_D}(_DGD, _DLD))
         for x in (_dg(true), _dg(false), _dg([1.0]), _dg(1), _dg(1.0))
             ix_assertz!(pr, _de(:o, x))
         end

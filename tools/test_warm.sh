@@ -8,6 +8,7 @@
 #   tools/test_warm.sh structs  # the struct gate's cases alone
 #   tools/test_warm.sh fast     # the fast static pre-check's planted-defect cases alone (and the declarations check's)
 #   tools/test_warm.sh cap      # the task-ceiling cases alone (no daemon)
+#   tools/test_warm.sh workload # the switch of the precompile workload alone (no daemon)
 #   tools/test_warm.sh lanes    # the daemon lanes alone (second/third lane plan, the Manifest.toml copy; no daemon)
 #   tools/test_warm.sh guard    # the daemon guard alone: one daemon at a time, the idle exit, the budget
 #   tools/test_warm.sh bgfiles  # the branch-gate's file selection alone (no daemon)
@@ -53,9 +54,13 @@ if [ "${1:-}" = shard ]; then                        # one CI shard: its modes i
     [ -n "$groups" ] || { echo "test_warm: no shard '$name' in tools/test_warm_shards.tsv"; exit 2; }
     sp=0 sf=0
     for m in $groups; do
-        out="$("${LOGICKERNEL_TEST_WARM_RUNNER:-$0}" "$m" 2>&1)"; rc=$?
-        printf '%s\n' "$out"
-        line="$(printf '%s\n' "$out" | grep -E '^test_warm( \([a-z]+\))?: [0-9]+ passed, [0-9]+ failed$' | tail -1)"
+        # printed as it comes, not at the mode's end: a job cancelled at its limit then shows the case it was in (CI job
+        # 159959628453, 2026-12-25: `rss` was running and its lines were lost with the variable that held them)
+        log="$(mktemp)"; t0=$SECONDS
+        "${LOGICKERNEL_TEST_WARM_RUNNER:-$0}" "$m" 2>&1 | tee "$log"; rc=${PIPESTATUS[0]}
+        echo "test_warm (shard $name): mode $m took $((SECONDS - t0)) s"
+        line="$(grep -E '^test_warm( \([a-z]+\))?: [0-9]+ passed, [0-9]+ failed$' "$log" | tail -1)"
+        rm -f "$log"
         if [ -z "$line" ]; then
             echo "test_warm (shard $name): mode $m printed no totals (exit $rc)"; sf=$((sf + 1)); continue
         fi
@@ -72,8 +77,10 @@ _unless_main() { [ "$MAIN_ONLY" = 1 ] || "$@"; }
 mkdir -p "$ROOT/.warm"
 T="$(mktemp -d "$ROOT/.warm/test.XXXXXX")"
 trap '[ -f "$T/rules_common.jl.bak" ] && cp "$T/rules_common.jl.bak" "$ROOT/test/core_lang/rules_common.jl"; [ -f "$T/term_interface.jl.bak" ] && cp "$T/term_interface.jl.bak" "$ROOT/src/term_interface.jl"; [ -f "$T/manifest.bak" ] && cp "$T/manifest.bak" "$ROOT/test/static_analysis_manifest.jl"; [ -f "$T/port_check.jl.bak" ] && cp "$T/port_check.jl.bak" "$ROOT/tools/port_check.jl"; [ -f "$T/coverage_zero_known.bak" ] && cp "$T/coverage_zero_known.bak" "$ROOT/tools/coverage_zero_known.txt"; "$W" stop >/dev/null 2>&1; systemctl --user stop "logickernel-warm-decoy$$" "logickernel-warm-decoy$$two" "logickernel-warm-decoy$$sib" >/dev/null 2>&1; rm -rf "$T"; rm -f "$ROOT"/src/_preflight_probe_*.jl "$ROOT"/src/_struct_probe_*.jl "$ROOT"/test/core_lang/test_preflight_probe_*.jl' EXIT
-pass=0 fail=0
+pass=0 fail=0 _case_t=$SECONDS
 check() {   # check NAME WANT_EXIT GOT_EXIT
+    local s=$((SECONDS - _case_t)); _case_t=$SECONDS    # since the case before: a daemon's start stands on the first case after it
+    [ "$s" -lt 5 ] || echo "  [$s s]"
     if [ "$2" = "$3" ]; then pass=$((pass + 1)); echo "  ok   $1"
     else fail=$((fail + 1)); echo "  FAIL $1: exit $3, want $2"; fi
 }
@@ -234,7 +241,9 @@ case "$bg_head" in
 esac
 printf '\n%s(x::Int) = %s_undefined(x)\n' "$jet" "$jet" >> "$ti"
 plant_exempt "$jet" "Tuple{Int}"
-LOGICKERNEL_CI_CHECK=off "$W" branch-gate > "$T/bgf" 2>&1; rc=$?
+# …and the guard-first files off too: a red test_lint_globals stopped the gate before step 0 (CI job 160067437772,
+# 2026-12-25). Their own stage is judged by test/test_gate_split.jl, on the seam used here
+LOGICKERNEL_GUARD_FIRST_FILES="" LOGICKERNEL_CI_CHECK=off "$W" branch-gate > "$T/bgf" 2>&1; rc=$?
 cp "$T/term_interface.jl.bak" "$ti"
 cp "$T/manifest.bak" "$man"
 if [ -n "$bg_scratch" ]; then
@@ -248,6 +257,8 @@ fi
     [ "$(git -C "$ROOT" rev-parse HEAD)" = "$bg_sha" ]
 check "…the checkout is where it was (back from a scratch branch off main or a detached HEAD, or never left)" 0 $?
 check "branch-gate step 0, JET: the gate FAILS" 1 "$rc"
+grep -q "branch-gate: FAIL (fast static pre-check)" "$T/bgf" ||
+    { echo "       the branch-gate stopped elsewhere; it said:"; tail -40 "$T/bgf" | cut -c1-300 | sed 's/^/       | /'; }
 has "…at the fast pre-check" "$T/bgf" "branch-gate: FAIL (fast static pre-check)" 1
 has "…before any test file" "$T/bgf" "^branch-gate: test/" 0
 has "…the JET report names the planted function" "$ROOT/.warm/branch_gate_static_fast.log" "$jet" 1
@@ -255,11 +266,16 @@ amb="_preflight_probe_amb_$$"
 printf '\n%s(::Int, ::Any) = 1\n%s(::Any, ::Int) = 2\n' "$amb" "$amb" >> "$ti"
 plant_exempt "$amb" "Tuple{Int, Any}" "Tuple{Any, Int}"
 s=$(date +%s)
-LOGICKERNEL_PREFLIGHT_POOL=0 "$W" preflight > "$T/pf" 2>&1; rc=$?
+# (a daemon over 2 GB is restarted first: this is its third static run, and the package Aqua compiles in a process of its
+# own counts in the daemon's 8 GB too. CI job 160182768761, 2026-12-25: the pre-check failed here with no word of Aqua's in
+# its log; that the memory was the cause is not confirmed, so a failure prints the log's end)
+LOGICKERNEL_WARM_RSS_MAX_GB=2 LOGICKERNEL_PREFLIGHT_POOL=0 "$W" preflight > "$T/pf" 2>&1; rc=$?
 cp "$T/pf" "$T/pf_amb"
 cp "$T/term_interface.jl.bak" "$ti"
 cp "$T/manifest.bak" "$man"
 fast_case "fast pre-check, Aqua" "$rc" "FAIL (fast static pre-check)"
+grep -q "ambig" "$ROOT/.warm/preflight_static_fast.log" ||
+    { echo "       the pre-check failed elsewhere; its log ends:"; tail -60 "$ROOT/.warm/preflight_static_fast.log" | cut -c1-300 | sed 's/^/       | /'; }
 has "…the failure is Aqua's ambiguity test" "$ROOT/.warm/preflight_static_fast.log" "ambig" 1
 cmp -s "$T/term_interface.jl.bak" "$ti"; check "src/term_interface.jl is restored after the pre-check cases" 0 $?
 cmp -s "$T/manifest.bak" "$man"; check "…and the manifest" 0 $?
@@ -295,9 +311,21 @@ cmp -s "$T/manifest.bak" "$man"; check "…and the manifest" 0 $?
     has "…in the Pkg.test-way run, naming the file" "$T/tty_check" "Pkg.test-way run FAILED — test/core_lang/test_preflight_probe_tty_$$.jl" 1
     "$W" meta-check > "$T/mt_check" 2>&1; check "the meta test files pass on the clean tree" 0 $?
     # the steady state: a clean tree, the daemon warm (the first run after an edit pays a Revise and a
-    # JET recompile — minutes; measured 137 s, then 9 s)
+    # JET recompile — minutes; measured 137 s, then 9 s). A gate starts by restarting a daemon that has grown past
+    # LOGICKERNEL_WARM_RSS_MAX_GB (tools/warm.sh `_rss_gate`), a `file` run does not: so it is done here, printed
+    _fast_rss_kb="$(awk '/^VmRSS:/ {print $2}' "/proc/$(cat "$ROOT/.warm/ready" 2> /dev/null)/status" 2> /dev/null)"
+    echo "       the daemon's resident set before the steady-state runs: ${_fast_rss_kb:-unknown} kB"
+    if [ "${_fast_rss_kb:-0}" -gt $(( ${LOGICKERNEL_WARM_RSS_MAX_GB:-5} * 1048576 )) ]; then
+        echo "       over ${LOGICKERNEL_WARM_RSS_MAX_GB:-5} GB: restarted, as a gate does"
+        "$W" restart > /dev/null 2>&1 || echo "       the daemon did not restart"
+    fi
     "$W" file test/static_analysis_fast.jl > "$T/fast_clean" 2>&1; rc=$?; check "the pre-check passes on the restored tree" 0 $rc
     [ "$rc" -eq 0 ] || { echo "       the pre-check said:"; grep -vE '^\s*(\[[0-9]+\]|@) |^Stacktrace' "$T/fast_clean" | tail -40 | cut -c1-300 | sed 's/^/       | /'; }
+    # a daemon that DIED says why in its unit's journal (the OOM killer) or at the end of its own log
+    grep -q "the daemon DIED" "$T/fast_clean" && {
+        journalctl --user --since "-2h" --no-pager 2> /dev/null | grep -E 'logickernel-warm.*(killed|oom|exited|memory peak|Failed)' | tail -8 | cut -c1-300 | sed 's/^/       | /'
+        tail -20 "$ROOT/.warm/session.log" 2> /dev/null | cut -c1-300 | sed 's/^/       | /'
+    }
     s=$(date +%s); "$W" file test/static_analysis_fast.jl > /dev/null 2>&1; rc=$?
     [ "$rc" -eq 0 ] && [ $(( $(date +%s) - s )) -lt 60 ]; check "…and a second run takes under a minute (warm: seconds)" 0 $?
 
@@ -833,6 +861,8 @@ check "stale: a daemon-only method restarts the daemon, and the rerun PASSES" 0 
 has "…classified a leftover" "$T/pf" "A DAEMON LEFTOVER (defined in no src/ file.*$stale" 1
 has "…restarting the daemon once" "$T/pf" "DAEMON LEFTOVERS .*restarting the warm lane once" 1
 has "…and the rerun passed" "$T/pf" "preflight: PASS" 1
+grep -q "preflight: PASS" "$T/pf" ||
+    { echo "       the preflight said:"; grep -E '^(preflight|check):|Test Failed|Error During' "$T/pf" | tail -30 | cut -c1-300 | sed 's/^/       | /'; }
 printf 'isdefined(LogicKernel, :%s) && error("still there")\n' "$stale" > "$T/gone.jl"
 "$W" send "$T/gone.jl" > "$T/out" 2>&1; check "…the restart cleared it" 0 $?
 
@@ -1043,6 +1073,37 @@ if [ "${1:-}" = lanes ]; then                        # the daemon lanes alone (n
     trap 'rm -rf "$T"' EXIT                            # nothing to stop: these never start the lane
     _lanes_cases
     echo "test_warm (lanes): $pass passed, $fail failed"
+    [ "$fail" -eq 0 ]
+    exit
+fi
+# `workload on|off|status` writes PrecompileTools' preference and never loads the package (which would
+# compile the workload that `off` turns off): the environment here is a temporary project that has
+# LogicKernel's name and uuid and NO source, so a command that loads it fails. `status` reads through
+# Base.get_preferences, the read PrecompileTools' load_preference makes.
+_workload_cases() {
+    local e="$T/wl" w
+    w() { LOGICKERNEL_WORKLOAD_ENV="$e" "$W" workload "$1" > "$T/wl.out" 2>&1; }
+    mkdir -p "$e"
+    printf 'name = "LogicKernel"\nuuid = "%s"\n' "$(sed -n 's/^uuid = "\(.*\)"$/\1/p' "$ROOT/Project.toml")" > "$e/Project.toml"
+    w status; check "workload: status without a preference file exits 0" 0 $?
+    has "…saying the default" "$T/wl.out" "precompile workload: on (default)" 1
+    [ ! -e "$e/LocalPreferences.toml" ]; check "…and writes nothing" 0 $?
+    printf '[LogicKernel]\nkept = 7\n\n[Other]\nflag = "x"\n' > "$e/LocalPreferences.toml"
+    w off; check "workload: off exits 0" 0 $?
+    has "…writing the preference" "$e/LocalPreferences.toml" "^precompile_workload = false" 1
+    has "…keeping the package's other keys" "$e/LocalPreferences.toml" "^kept = 7" 1
+    has "…and other packages' keys" "$e/LocalPreferences.toml" '^flag = "x"' 1
+    w status; has "…which Julia reads" "$T/wl.out" "precompile workload: off" 1
+    w on; check "workload: on exits 0" 0 $?
+    has "…writing the preference" "$e/LocalPreferences.toml" "^precompile_workload = true" 1
+    has "…once" "$e/LocalPreferences.toml" "^precompile_workload = false" 0
+    w maybe; check "workload: another word is refused" 2 $?
+}
+
+if [ "${1:-}" = workload ]; then                     # the workload switch alone (no daemon)
+    trap 'rm -rf "$T"' EXIT                            # nothing to stop: these never start the lane
+    _workload_cases
+    echo "test_warm (workload): $pass passed, $fail failed"
     [ "$fail" -eq 0 ]
     exit
 fi
@@ -1286,30 +1347,7 @@ has "…saying why" "$T/ng" "is not term-generic" 1
 
 _unless_main _inventory_cases
 
-# `workload on|off|status` writes PrecompileTools' preference and never loads the package (which would
-# compile the workload that `off` turns off): the environment here is a temporary project that has
-# LogicKernel's name and uuid and NO source, so a command that loads it fails. `status` reads through
-# Base.get_preferences, the read PrecompileTools' load_preference makes.
-_workload_cases() {
-    local e="$T/wl" w
-    w() { LOGICKERNEL_WORKLOAD_ENV="$e" "$W" workload "$1" > "$T/wl.out" 2>&1; }
-    mkdir -p "$e"
-    printf 'name = "LogicKernel"\nuuid = "%s"\n' "$(sed -n 's/^uuid = "\(.*\)"$/\1/p' "$ROOT/Project.toml")" > "$e/Project.toml"
-    w status; check "workload: status without a preference file exits 0" 0 $?
-    has "…saying the default" "$T/wl.out" "precompile workload: on (default)" 1
-    [ ! -e "$e/LocalPreferences.toml" ]; check "…and writes nothing" 0 $?
-    printf '[LogicKernel]\nkept = 7\n\n[Other]\nflag = "x"\n' > "$e/LocalPreferences.toml"
-    w off; check "workload: off exits 0" 0 $?
-    has "…writing the preference" "$e/LocalPreferences.toml" "^precompile_workload = false" 1
-    has "…keeping the package's other keys" "$e/LocalPreferences.toml" "^kept = 7" 1
-    has "…and other packages' keys" "$e/LocalPreferences.toml" '^flag = "x"' 1
-    w status; has "…which Julia reads" "$T/wl.out" "precompile workload: off" 1
-    w on; check "workload: on exits 0" 0 $?
-    has "…writing the preference" "$e/LocalPreferences.toml" "^precompile_workload = true" 1
-    has "…once" "$e/LocalPreferences.toml" "^precompile_workload = false" 0
-    w maybe; check "workload: another word is refused" 2 $?
-}
-_workload_cases
+_unless_main _workload_cases
 
 # (user, 2026-10-16) `fmt` formats the changed .jl files IN PLACE (write mode): an untracked file
 # written unformatted comes back Blue-formatted, and a second run rewrites nothing
