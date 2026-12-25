@@ -271,7 +271,7 @@ end
     @test s.buffer == 0
     @test LK.Svfprintf(s, "ab%d", LK.SvaArg[Int64(1)]) == 3
     @test s.buffer == 0                                                 # S__removebuf: the buffer is gone, its bytes written
-    LK.Sunlock(s)                                                       # GUESS: the Julia IO holds the bytes until Sflush_julia_io
+    @test LK.Slock(s) == 0 && LK.Sunlock(s) == 0                        # the Julia IO holds the bytes until the last release writes them out
     @test String(take!(io)) == "ab1"
     # a buffered stream keeps its own buffer
     s, io = _s2f_io()

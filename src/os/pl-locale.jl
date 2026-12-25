@@ -1043,17 +1043,13 @@ function initStreamLocale(gd::PL_global_data{T}, s::IOSTREAM)::Bool where {T}
     return true
 end
 
-# ORIGINAL: upstream's `GET_LD` for a caller that has the database only. The task's slot names the engine of a thread; the main thread's
-# task has nothing in it, its engine is in the first thread record, or, for an engine the host made without `PL_initialise!`, the last one made.
+# ORIGINAL: upstream's `GET_LD` for a caller that has the database only: `_database_ld` (src/pl-thread.jl), and, for a task attached to another
+# database, when no main engine is entered in `gd` (`PL_initialise!`), the engine the host made last. A task attached to none has no engine.
 "The engine of the calling thread in `gd`, or `nothing`."
 function _locale_engine(gd::PL_global_data{T})::Union{Nothing, PL_local_data{T}} where {T}
-    me = GET_LD(gd)
+    me = _database_ld(gd)
     me === nothing || return me
-    info = gd.thread.infos[1]
-    if info !== nothing
-        main = info.thread_data
-        main isa PL_local_data{T} && return main
-    end
+    GLOBAL_LD() === nothing && return nothing               # !HAS_LD
     engines = _host_engines(gd)
     return isempty(engines) ? nothing : engines[end]
 end

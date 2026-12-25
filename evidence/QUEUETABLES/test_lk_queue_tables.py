@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# not run in CI: missing tool: the git history of swipl-devel in ~/dev-zone (a CI checkout has the pinned commit alone)
 """Self-test and mutation proof of lk_queue_tables.py; run:  python3 -I evidence/QUEUETABLES/test_lk_queue_tables.py
 Reads the files beside it (the real tables, read-only) and, for the `not a function` rows, the C of the pin
 (`git show` in ~/dev-zone/swipl-devel). No Julia."""

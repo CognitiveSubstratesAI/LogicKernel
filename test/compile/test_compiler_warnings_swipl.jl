@@ -24,7 +24,7 @@ const LK = LogicKernel
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 include(joinpath(@__DIR__, "..", "fatal_seam.jl"))
-const _CW = lk_term_type(Union{Int64, Float64})
+const _CW = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _cws(n) = lk_sym(_CW, Symbol(n))
 _cwe(f, xs::AbstractVector) = mk_expr(_CW, _CW[_cws(f); xs])
 
@@ -388,7 +388,7 @@ if _CW_SWIPL !== nothing
         isempty(err) || println(stderr, "  swipl wrote to stderr:\n", first(err, 2000))
         @test isempty(err)
 
-        # the unbooted database: a booted copy needs a payload that holds the boot files' floats, strings and big numbers
+        # the unbooted database: only the compiler runs
         gd = LK.setupProlog(_CW)
         ld = LK.PL_local_data{_CW}(gd)
         diverging = 0
@@ -435,7 +435,7 @@ if _CW_SWIPL !== nothing
     end
 
     @testset "no warnings without a caller that asks, and none are left behind" begin
-        # the unbooted database: a booted copy needs a payload that holds the boot files' floats, strings and big numbers
+        # the unbooted database: only the compiler runs
         gd = LK.setupProlog(_CW)
         ld = LK.PL_local_data{_CW}(gd)
         user = LK.MODULE_user(gd)
@@ -480,7 +480,9 @@ if _CW_SWIPL !== nothing
         @test named("_1") == 0 && named("_0x") == 0
         @test named("_X") == -1 && named("__x") == -1 && named("__") == -1 &&
             named("_") == -1
-        @test named("_É") == -1
+        # swipl: '$is_named_var'('_É') succeeds, '_Ā' fails: in the ISO Latin-1 branch `s[1]` is a signed char, never upper case
+        @test named("_É") == 1
+        @test named("_Ā") == -1 && named("_ā") == 1
     end
 elseif _CW_SWIPL_REQUIRED
     error(

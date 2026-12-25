@@ -24,11 +24,11 @@ TH = "src/pl-thread.jl"
 MUTANTS = [
     # ---- markAtomsMessageQueue (r01) ----
     dict(id="A20-M1 markAtomsMessageQueue: the last message is not visited (KILL r01)", file=TH, targets=TARGETS,
-         old="    while msg !== nothing\n        mark(msg.message)", new="    while msg !== nothing && msg.next !== nothing\n        mark(msg.message)"),
+         old="    while msg !== nothing\n        mark(msg.message::record{T})", new="    while msg !== nothing && msg.next !== nothing\n        mark(msg.message::record{T})"),
     dict(id="A20-M2 markAtomsMessageQueue: the message is handed over, not its record (KILL r01)", file=TH, targets=TARGETS,
-         old="mark(msg.message)                           # markAtomsRecord(msg->message)", new="mark(msg)                                   # markAtomsRecord(msg->message)"),
+         old="mark(msg.message::record{T})                # markAtomsRecord(msg->message)", new="mark(msg)                                   # markAtomsRecord(msg->message)"),
     dict(id="A20-M3 markAtomsMessageQueue: the walk starts at the tail (KILL r01)", file=TH, targets=TARGETS,
-         old="    msg = queue.head\n    while msg !== nothing\n        mark(msg.message)", new="    msg = queue.tail\n    while msg !== nothing\n        mark(msg.message)"),
+         old="    msg = queue.head\n    while msg !== nothing\n        mark(msg.message::record{T})", new="    msg = queue.tail\n    while msg !== nothing\n        mark(msg.message::record{T})"),
     dict(id="A20-M4 markAtomsMessageQueue: only the head is visited (KILL r01)", file=TH, targets=TARGETS,
          old="        msg = msg.next\n    end\n    return nothing\nend\n\n# ORIGINAL: the `mark` of the function above", new="        msg = nothing\n    end\n    return nothing\nend\n\n# ORIGINAL: the `mark` of the function above"),
     dict(id="A20-M5 _mark_record_nothing: the default mark raises (KILL r01)", file=TH, targets=TARGETS,

@@ -22,6 +22,7 @@ function _gd_ld()
     gd = LK.PL_global_data{_P}()
     ld = LK.PL_local_data{_P}(gd)
     ld.GD = gd
+    LK.TLD_set_LD(nothing)          # the constructor made this task the main thread; the rows are about one attached to nothing
     return gd, ld
 end
 
@@ -79,7 +80,8 @@ end
         @test ldnew.thread_info === info && ldnew.GD === gd && LK.GET_LD(gd) === ldnew
         @test info.status == LK.PL_THREAD_RUNNING && info.open_count == 1
         @test info.has_tid && info.debug && info.detached             # no PL_THREAD_NOT_DETACHED: detached
-        @test info.class === :user && info.alias === nothing && info.stack_limit == 0
+        @test info.class === :user && info.alias === nothing
+        @test info.stack_limit == gd.options.stackLimit != 0          # initialise_thread: no limit given, the option's (pl-thread.c:647)
         @test LK.PL_thread_self() == 2 && gd.thread.highest_id == 2
         @test gd.statistics_threads_created == 2
         @test !LK.holdsLock(gd, LK.L_THREAD)
@@ -112,13 +114,22 @@ end
         ldnew = info.thread_data
         @test info.stack_limit == 12345 && info.class === :system
         @test ldnew.stacks_limit == 12345 ÷ 8                       # initialise_thread: initPrologStacks(info->stack_limit), in words
+        # the limit is below the stacks a thread starts with, and only a growth looks at it: goals run (a C thread attached to swipl
+        # with this limit ran `$thread_init` without an exception; `thread_create(true,Id,[stack_limit(12345)])` ends with `true`)
+        tru = LK.visibleProcedure(gd, _sym(Symbol("true")), 0, LK.MODULE_system(gd))
+        @test LK.PL_call_predicate(
+            gd, ldnew, LK.MODULE_system(gd), LK.PL_Q_CATCH_EXCEPTION, tru, 0
+        )
         @test !info.detached                                        # PL_THREAD_NOT_DETACHED: Prolog may join
         @test !info.debug && !ldnew.debugstatus_tracing && !ldnew.debugstatus_debugging
         @test info.alias !== nothing && LK.sym_key(info.alias) == _key(:worker)
         @test gd.thread.thread_table[_key(:worker)] == 2
         @test LK.sym_key(LK.PL_get_thread_alias(ld, 2)) == _key(:worker)
         @test LK.PL_thread_destroy_engine()
-        @test !haskey(gd.thread.thread_table, _key(:worker))        # free_thread_info removes the alias
+        # not detached: the record and its alias stay for the thread that joins it (freePrologThread, pl-thread.c:846). A C thread of
+        # swipl 10.1.20 attached with these flags is `thread_property(worker, status(exited(_)))` after it let its engine go
+        @test gd.thread.thread_table[_key(:worker)] == 2 && gd.thread.infos[2] === info
+        @test info.status == LK.PL_THREAD_EXITED && info.thread_data === nothing
         # the flags are three distinct bits (SWI-Prolog.h:1402-1404)
         @test (
             LK.PL_THREAD_NO_DEBUG, LK.PL_THREAD_NOT_DETACHED, LK.PL_THREAD_CUR_STREAMS
@@ -188,19 +199,20 @@ end
         @test ld.debugstatus_tracing && ld.debugstatus_debugging &&
             ld.debugstatus_skiplevel == UInt(5)   # the parent is unchanged
         @test LK.PL_thread_destroy_engine()
-        # skip level SKIP_VERY_DEEP: the debug state is copied
+        # skip level SKIP_VERY_DEEP: the debug state is copied. The freed number is given again (swipl: 2, 2, 2 for a C thread that
+        # attaches and lets go three times)
         ld.debugstatus_skiplevel = LK.SKIP_VERY_DEEP
-        @test LK.PL_thread_attach_engine(ld) == 3
-        n = gd.thread.infos[3].thread_data
+        @test LK.PL_thread_attach_engine(ld) == 2
+        n = gd.thread.infos[2].thread_data
         @test n.debugstatus_tracing && n.debugstatus_debugging
         @test LK.PL_thread_destroy_engine()
         # a thread that cannot be debugged ends in nodebug mode whatever the parent has
         @test LK.PL_thread_attach_engine(
             ld, LK.PL_thread_attr(flags=LK.PL_THREAD_NO_DEBUG)
-        ) == 4
-        n = gd.thread.infos[4].thread_data
+        ) == 2
+        n = gd.thread.infos[2].thread_data
         @test !n.debugstatus_tracing && !n.debugstatus_debugging &&
-            !gd.thread.infos[4].debug
+            !gd.thread.infos[2].debug
     end
 end
 
@@ -225,7 +237,7 @@ end
         # with it: the creator's current output
         @test LK.PL_thread_attach_engine(
             ld, LK.PL_thread_attr(flags=LK.PL_THREAD_CUR_STREAMS)
-        ) == 3
+        ) == 2
         @test LK.Scurout(LK.GLOBAL_LD()) === f && f.references[] == 1
         @test LK.PL_thread_destroy_engine()
         @test refs() == r0 && f.references[] == 0
@@ -270,6 +282,7 @@ end
         @test LK.PL_thread_destroy_engine() && info.status == LK.PL_THREAD_UNUSED
         @test LK.PL_set_engine(e) == (LK.PL_ENGINE_INVAL, nothing)
         bare = LK.PL_local_data{_P}(gd)             # the constructor sets `GD` and names the main record: in use
+        @test LK.GLOBAL_LD() === nothing            # the record holds `ld`: initPrologThreads returns, threads_ready
         @test LK.PL_set_engine(bare) == (LK.PL_ENGINE_INUSE, nothing)
         bare.GD = nothing                                           # no database: no engine
         @test LK.PL_set_engine(bare) == (LK.PL_ENGINE_INVAL, nothing)

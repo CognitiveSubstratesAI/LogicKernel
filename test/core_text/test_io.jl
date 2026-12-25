@@ -20,7 +20,7 @@ const _TIO_LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _TIO = lk_term_type(Union{Int64, Float64, String})
+const _TIO = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _tios(x) = lk_sym(_TIO, Symbol(x))
 _tiof(f, xs::_TIO...) = mk_expr(_TIO, _TIO[_tios(f), xs...])
 

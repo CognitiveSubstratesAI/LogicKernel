@@ -160,10 +160,12 @@ end
     fid = LK.PL_open_foreign_frame(ld)
     qid = _w2_open(db, LK.PL_Q_CATCH_EXCEPTION)
     @test qid != 0
+    f2 = LK.PL_open_foreign_frame(ld)                                # a term reference belongs to a frame newer than the query
     _w2_raise!(ld, _w2_x())
     @test LK.exception_hook(ld, qid, 0, 0) === true
     @test _w2_ball(ld) == _w2_seen(_rs("none"), _rs("C"), _rs("false"))
     LK.PL_clear_exception(ld)
+    LK.PL_close_foreign_frame(ld, f2)
     LK.PL_close_query(ld, qid)
 
     # a catch/3 frame given: Frame and the parent of the catcher are integer positions, and the frame is remembered; a second call
@@ -174,6 +176,7 @@ end
     qid = _w2_open(db, LK.PL_Q_NORMAL)
     q = ld.queries[LK.QueryFromQid(ld, qid)]
     fr, top = q.frame, q.top_frame                                   # the query's frame; its parent is the top frame
+    f2 = LK.PL_open_foreign_frame(ld)
     _w2_raise!(ld, _w2_x())
     @test LK.exception_hook(ld, qid, fr, fr) === true
     @test _w2_ball(ld) ==
@@ -184,6 +187,7 @@ end
     @test _w2_ball(ld) == seen1
     @test ld.exception_in_hook === false
     LK.PL_clear_exception(ld)
+    LK.PL_close_foreign_frame(ld, f2)
     LK.PL_close_query(ld, qid)
 end
 

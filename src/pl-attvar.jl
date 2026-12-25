@@ -190,9 +190,11 @@ end
 # `_bind_const!` behind an `isVar`-only test until the step that gives them their attributed-variable
 # branch (the census, evidence/av/av1_census.tsv). Since AV3 an attributed variable is bound by
 # `bind_attvar_const` (its overflow error is raised by `ensureGlobalSpace`); until AV3 it was refused (a `NotPortedError` naming AV3, D-0150
-# item 3).
+# item 3). `@constprop :none` for the constant `flags`, as `_err_functor` (src/pl-error.jl): the overflow error is made with `bindConst` again.
 "Bind the variable at location `p` — unbound, or an attributed variable — to word `c` (pl-attvar.h)."
-@inline function bindConst(ld::PL_local_data, p::Int, c::word, flags::Int=0)::Bool
+Base.@constprop :none @inline function bindConst(
+    ld::PL_local_data, p::Int, c::word, flags::Int=0
+)::Bool
     if isVar(_loc_word(ld, p))                      # if ( isVar(*p) )
         _bind_const!(ld, p, c)                      #   return varBindConst(p, c);
     else

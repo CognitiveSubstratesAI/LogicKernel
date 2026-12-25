@@ -60,9 +60,10 @@ function _ws_kernel(::Type{T}) where {T}
     return lines
 end
 
+# load_foreign_library/1: use_foreign_library/1 given with -g runs as an initialization goal, whose error is printed and not raised
 "Whether swipl finds the foreign library of http/websocket."
 function _ws_swipl_has_foreign()
-    goal = "catch(use_foreign_library(foreign(websocket)), _, halt(3))"
+    goal = "catch(load_foreign_library(foreign(websocket)), _, halt(3))"
     cmd = `$(_WS_SWIPL) -f none -q -g $goal -t halt`
     return success(pipeline(cmd; stdin=devnull, stdout=devnull, stderr=devnull))
 end

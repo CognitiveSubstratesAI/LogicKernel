@@ -130,7 +130,8 @@ const _BI_CONFIG_ONLY = String[
     "\$syspreds:current_foreign_library/2",             # syspred.pl:584-585
     "\$syspreds:foreign_predicate/2",                   # syspred.pl:560 (dynamic)
     "\$syspreds:loading/1",                             # syspred.pl:559 (dynamic)
-    "system:\$activate_static_extension/1"              # src/pl-load.jl
+    "system:\$activate_static_extension/1",             # src/pl-load.jl
+    "system:use_foreign_library/2"                      # src/pl-load.jl: syspred.pl:535 is in the branch not taken
 ]
 # T3: (file => the change of its number_of_clauses in the kernel's configuration, `nothing` = not loaded): the static
 # clauses of the rows above, by file (dynamic facts asserted at run time are no clause of a file)

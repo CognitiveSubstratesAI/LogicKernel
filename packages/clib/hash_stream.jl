@@ -143,7 +143,7 @@ function get_hash_algorithm(
 )::Union{Nothing, hash_algorithm} where {T}
     a = PL_get_atom_ex(ld, t)
     a === nothing && return nothing
-    name = sym_text(a)
+    name = _atom_name(a)
     name == "md5" && return HASH_ALGORITHM_MD5
     name == "sha1" && return HASH_ALGORITHM_SHA1
     name == "sha224" && return HASH_ALGORITHM_SHA224
@@ -246,7 +246,7 @@ function hash_finish(ctx::hash_context, hval::Vector{UInt8})::Nothing
     state = ctx.state
     if state isa md5_state_t
         copyto!(hval, md5_finish(state))
-    elseif ctx.algorithm == HASH_ALGORITHM_SHA1
+    elseif state isa clib_sha1_ctx                      # HASH_ALGORITHM_SHA1: the state was made for the algorithm
         copyto!(hval, sha1_end(state))
     else
         copyto!(hval, sha2_end(state))

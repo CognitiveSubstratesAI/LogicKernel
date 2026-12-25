@@ -232,12 +232,16 @@ end
     span(b, d) = LK.lifespan(LK.gen_t(b), LK.gen_t(d))
     t = _rdf29_transaction(ld, db)
     base = t.tr_gen
-    LK.setWriteGen(db, t, base + 4)
+    inner = LK.open_query(ld, db)
+    LK.setWriteGen(db, inner, base + 4)      # through a query of the transaction: `q->transaction->wr_gen` (query.h:236)
+    LK.close_query(ld, db, inner)
     q = LK.open_query(ld, db)
     @test q.tr_gen == base + 4 && q.rd_gen == 5
     @test LK.queryWriteGen(db, q) == base + 4
-    @test LK.alive_lifespan(db, q, span(base + 4, LK.RDF_GEN_MAX))    # born here
-    @test !LK.alive_lifespan(db, q, span(base + 5, LK.RDF_GEN_MAX))
+    # a triple added in a transaction dies at query_max_gen(q) (query.c add_triples); GEN_MAX is below GEN_TBASE (rdf_db.h:114)
+    last = LK.query_max_gen(q)
+    @test LK.alive_lifespan(db, q, span(base + 4, last))              # born here
+    @test !LK.alive_lifespan(db, q, span(base + 5, last))
     @test !LK.alive_lifespan(db, q, span(base + 1, base + 4))         # born and died here
     @test LK.alive_lifespan(db, q, span(1, base + 5))                 # dies later
     @test !LK.alive_lifespan(db, q, span(1, base + 4))
@@ -286,8 +290,9 @@ end
     @test ts[4].lifespan.died == LK.RDF_GEN_MAX && !ts[4].erased
 
     # a reindexed triple stands for its new version
-    ts[5].reindexed = ts[6].id
+    @atomic ts[5].reindexed = (@atomic ts[6].id)
     @test LK.deref_triple(db, ts[5]) === ts[6]
+    db.reindexed = g0 + 3                                         # not 0: a triple can have died before it
     _rdf29_query(ld, db) do q
         @test LK.alive_triple(db, q, ts[6]) === ts[6]
         @test LK.alive_triple(db, q, ts[1]) === nothing

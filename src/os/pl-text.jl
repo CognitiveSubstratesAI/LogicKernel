@@ -1,6 +1,7 @@
 # UPSTREAM: swipl-devel src/os/pl-text.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/os/pl-text.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-atom.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/SWI-Prolog.h @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -218,7 +219,8 @@ function PL_get_text(
                 PL_error(ld, ERR_INSTANTIATION)
                 return nothing
             elseif result.status == CVT_nocode || result.status == CVT_nochar
-                culprit = new_term_ref(ld)
+                culprit = PL_new_term_ref(ld)
+                culprit == 0 && return nothing
                 c = result.culprit                          # its cell's position (`CVT_result`)
                 c == 0 && error("PL_get_text: no culprit")  # set with the status
                 _slot_from_cell!(ld, culprit + 1, c)        # *valTermRef(culprit) = result.culprit
@@ -270,7 +272,7 @@ end
 
 # PORT: pl-text.c Sopen_text
 # DIVERGES: the stream reads the text's own bytes (`Sopen_string`), as upstream's does; `ld`, the calling engine,
-# is an argument (upstream takes `LD` from its thread: a database's first engine sits in no task's slot here).
+# is an argument (upstream takes `LD` from its thread).
 "A stream reading the text `txt`, in its encoding (pl-text.c); `nothing` for a mode other than `\"r\"`."
 function Sopen_text(
     ld::PL_local_data, txt::PL_chars_t, mode::String
@@ -800,10 +802,11 @@ function PL_mb_text(text::PL_chars_t, flags::UInt32)::Bool
     return _mb_text_recode(text, target) < 0
 end
 
-# ORIGINAL: the function barrier between the task's engine slot (of no one term type) and `PL_mb_text` with the engine.
+# ORIGINAL: the function barrier between the task's engine slot (of no one term type) and `PL_mb_text` with the engine. One compiled body for
+# every engine (`@nospecialize`), so that the call of the barrier itself is no runtime dispatch.
 "`PL_mb_text(ld, text, flags)` for the engine `ld` read from the calling task's slot."
 @noinline function _mb_text_engine(
-    ld::AbstractLocalData, text::PL_chars_t, flags::UInt32
+    @nospecialize(ld::AbstractLocalData), text::PL_chars_t, flags::UInt32
 )::Bool
     # A dynamic call: a direct one makes inference go through the kernel without the term type.
     return Base.invokelatest(PL_mb_text, ld, text, flags)::Bool
@@ -905,7 +908,7 @@ function unify_text(
         a === nothing && return false                               # text_error() raised
         return PL_unify_atom(ld, term, a)
     elseif type == PL_STRING
-        rc = PL_canonicalise_text(text)
+        rc = PL_canonicalise_text(text, ld)
         rc == 1 || return text_error(ld, rc)
         w = textToString(ld, text)                                  # canonicalises again: a UTF-16 text is checked here
         w === nothing && return false                               # text_error() raised

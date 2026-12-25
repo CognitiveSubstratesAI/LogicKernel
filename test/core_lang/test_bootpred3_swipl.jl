@@ -5,10 +5,9 @@
 #     `catch(Goal, error(SsuE, _), R = raised(SsuE))`; the driver is test_style_check_swipl.jl's (`enc`oded answers).
 #   * Every answer line is swipl's, PINNED (swipl 10.1.19-1-gcbf4e189, lk-channel evidence/BOOTPRED3/bp3_rows.out on the branch);
 #     with `swipl` on PATH the live answers are compared with the pins too.
-#   * KNOWN DIFFERENCES, each a row whose pin is swipl's answer and whose kernel answer is pinned too (`_B3_KNOWN`, with swipl's in
-#     a comment). The message counters are kernel state (rows bp3i11-bp3i17 are swipl's answers); so is the debugger state since
-#     DBG1-SMALL (rows bp3n01, bp3n07, bp3n18 are swipl's answers); the listeners of prolog_listen/2,3 are kept since EV1: row bp3l33 is swipl's answer; the three thread events are events again since S13THX: rows bp3l24, bp3l25, bp3l26 are swipl's answers), and variant_sha1's digest of `foo` (row bp3v15) is swipl's value on every term type since the replay of pl-termhash.jl (DIVERGES 1: atomic data are swipl's; the other v-rows compare lengths,
-#     alphabet and variant equality, never a digest). A known row stops being one when its kernel line equals swipl's.
+#   * NO KNOWN DIFFERENCES: every kernel line is compared with swipl's pin. The message counters are kernel state (rows bp3i11-bp3i17 are swipl's answers); so is the debugger state since
+#     DBG1-SMALL (rows bp3n01, bp3n07, bp3n18 are swipl's answers); the listeners of prolog_listen/2,3 are kept since EV1: row bp3l33 is swipl's answer; the three thread events are events again since S13THX: rows bp3l24, bp3l25, bp3l26 are swipl's answers; and variant_sha1's digest of `foo` (row bp3v15) is swipl's value on every term type since the replay of pl-termhash.jl (DIVERGES 1: atomic data are swipl's; the other v-rows compare lengths,
+#     alphabet and variant equality, never a digest).
 using Test, LogicKernel
 const LK = LogicKernel
 
@@ -391,11 +390,6 @@ const _B3_PINNED = [
     "t_bp3v14 c[116,95,98,112,51,118,49,52]/1(i40)",
     "t_bp3v15 c[116,95,98,112,51,118,49,53]/1(a[99,101,101,55,49,101,98,99,49,100,48,50,51,97,102,49,51,49,101,51,52,54,49,98,51,50,50,101,52,50,53,49,98,50,101,53,97,53,49,48])"
 ]
-# KNOWN DIFFERENCE rows: the id of the driver line -> the kernel's exact line (swipl's is the pin above). Each swipl answer is quoted
-# in the comment (EV1 retired row bp3l33, DBG1-SMALL rows bp3n01, bp3n07, bp3n18, the message counters rows bp3i11, bp3i12, now also read by bp3i13-bp3i17).
-const _B3_KNOWN = Dict{String, String}(
-)
-
 function _b3_file()::Tuple{String, Vector{String}}
     names = ["t_$(id)" for (id, _) in _B3_CASES]
     text =
@@ -456,17 +450,8 @@ end
     kl, _, _ = _b3_kernel(f, names)
     @test length(kl) == length(_B3_PINNED)
     for (k, p) in zip(kl, _B3_PINNED)
-        want = get(_B3_KNOWN, first(split(p, ' ')), p)
-        k == want || println(stderr, "  ours  ", k, "\\n  swipl ", p)
-        @test k == want
-    end
-end
-
-@testset "KNOWN DIFFERENCES: the kernel's pinned answer is not swipl's" begin
-    for (id, line) in _B3_KNOWN
-        pin = filter(l -> first(split(l, ' ')) == id, _B3_PINNED)
-        @test length(pin) == 1
-        @test line != only(pin)
+        k == p || println(stderr, "  ours  ", k, "\\n  swipl ", p)
+        @test k == p
     end
 end
 

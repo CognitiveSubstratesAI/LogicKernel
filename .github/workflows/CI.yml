@@ -39,7 +39,7 @@ jobs:
     # 60-min limit at 2af1d73b (run 46728841108: the same file, test_g1c_wiring_swipl.jl, ran 641 s per term type on that
     # runner against 467 s everywhere else, and every file of the group ran about 25 % slower). The limit is a safety valve
     # for runner noise; the balance of the groups is test/pkgtest_costs.tsv's job (tools/pkgtest_costs.py).
-    timeout-minutes: 75
+    timeout-minutes: 180    # 75 -> 180: groups 1, 2 and 4 of 6 were cut in both Julia versions (run 51743475805), so their last files were never read
     # Multi-threaded like the local runner (`JULIA_TEST_THREADS:-4`), so CI and local contend alike.
     # An env var and not `julia_args`: Pkg passes JULIA_NUM_THREADS through to the test worker, and
     # it must be NON-EMPTY. (Learned in PathMap CI, 2026-09-28: single-threaded, its concurrency

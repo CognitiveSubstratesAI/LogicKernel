@@ -179,6 +179,10 @@ end
 "Is the atom `a` the symbol `name`?"
 _atom_is(a::T, name::String) where {T} = (!is_blob(a) && sym_text(a) == name)::Bool
 
+# ORIGINAL: the same for an atom that is compared with several names: C compares atom handles, which a blob has too.
+"The text of the atom `a`, to compare with names that are not empty; empty for a blob."
+_atom_name(a::T) where {T} = (is_blob(a) ? "" : sym_text(a))::String
+
 # PORT: pl-tai.c get_taia
 # DIVERGES: the `taia` is the tuple `(sec, nano, seconds)`: its TAI second count, its nanoseconds and the float `*seconds`;
 # `nothing` when `t` is no number.

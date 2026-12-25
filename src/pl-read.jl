@@ -3190,6 +3190,8 @@ function _unify_position!(
     ld::PL_local_data{T}, t::term_t, name::Symbol, ints::NTuple{N, Int64},
     refs::NTuple{M, term_t}
 )::Bool where {T, N, M}
+    r = PL_new_term_ref(ld)
+    r == 0 && return false
     ensureGlobalSpace(ld, N + M + 1, ALLOW_GC, :unify_position) || return false   # PL_unify_functor: ensureGlobalSpace(needed, ALLOW_GC)   # G1-GC safe point: unify_position
     p = _alloc_compound!(ld, _err_functor(ld, name, N + M), N + M)   # its cells unbound
     for i in 1:N
@@ -3200,7 +3202,6 @@ function _unify_position!(
     for j in 1:M
         _cell_link!(ld, p + N + j, refs[j] + 1)    # PL_TERM, refs[j]
     end
-    r = new_term_ref(ld)
     ld.slots[r + 1] = consPtr(p, TAG_COMPOUND | STG_GLOBAL)
     return PL_unify(ld, t, r)
 end
@@ -3210,7 +3211,8 @@ end
 "A new term reference holding the list of the terms the references `refs` hold; 0 when there is no room for it."
 function _position_list(ld::PL_local_data{T}, refs::NTuple{N, term_t})::term_t where {T, N}
     ensureGlobalSpace(ld, 3 * N, ALLOW_GC, :position_list) || return 0   # PL_unify_list: ensureGlobalSpace(3, ALLOW_GC), N times   # G1-GC safe point: position_list
-    l = new_term_ref(ld)
+    l = PL_new_term_ref(ld)
+    l == 0 && return 0
     PL_put_nil(ld, l)
     for i in N:-1:1
         PL_cons_list(ld, l, refs[i], l) || return 0
@@ -4464,6 +4466,8 @@ function read_dict_key(f::pframe{T}, req::ct_request, rd::read_data{T})::Int whe
 
         # key_value_position(start, end, sep-start, sep-end, key, key-pos, value-pos)
         # (laid out on the cells as `_unify_position!` does, for `PL_unify_term`)
+        r = PL_new_term_ref(ld)
+        r == 0 && return 0
         ensureGlobalSpace(ld, 8 + 3, ALLOW_GC, :read_dict_key) || return 0   # PL_unify_functor, for each compound   # G1-GC safe point: read_dict_key
         p = _alloc_compound!(ld, _err_functor(ld, :key_value_position, 7), 7)
         ld.gstack[p + 1] = _gnd_word!(ld, mk_gnd(T, kstart))        # PL_INT64, kstart: whole term
@@ -4476,7 +4480,6 @@ function read_dict_key(f::pframe{T}, req::ct_request, rd::read_data{T})::Int whe
         ld.gstack[q + 2] = _gnd_word!(ld, mk_gnd(T, kend))          # PL_INT64, kend
         ld.gstack[p + 6] = consPtr(q, TAG_COMPOUND | STG_GLOBAL)
         _cell_link!(ld, p + 7, pv + 2 + 1)                          # PL_TERM, P_VALUE
-        r = new_term_ref(ld)
         ld.slots[r + 1] = consPtr(p, TAG_COMPOUND | STG_GLOBAL)
         PL_unify(ld, pv, r) || return 0             # P_HEAD
     end

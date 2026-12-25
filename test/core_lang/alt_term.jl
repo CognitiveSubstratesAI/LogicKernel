@@ -183,11 +183,17 @@ nchildren(::AltTerm) = 0
 nchildren(t::AltExpr) = length(t.kids)
 child(t::AltExpr, i::Int) = t.kids[i]
 
-sym_key(t::AltSym) = UInt64(t.id)
-sym_key(t::AltRSym) = UInt64(t.id) | (UInt64(1) << 40)  # another symbol than the text atom
+# ONE method, the leaf asked inside: four methods are one more than inference looks at (`max_methods`, 3), so a call on the abstract
+# type was made at run time and its answer boxed, 16 bytes for a key above 1023 and nothing below (Julia keeps those boxes).
+# The ids count the names of the whole process, so what a warm call allocated hung on the test files before it.
+function sym_key(t::AltTerm)::UInt64
+    t isa AltSym && return UInt64(t.id)
+    t isa AltRSym && return UInt64(t.id) | (UInt64(1) << 40)      # another symbol than the text atom
+    t isa AltTextBlob && return (UInt64(1) << 62) | t.handle
+    t isa AltBlob && return (UInt64(1) << 63) | (t.handle << 16) | UInt64(-t.rank)
+    throw(MethodError(sym_key, (t,)))                           # no symbol
+end
 sym_hash(t::Union{AltSym, AltRSym, AltTextBlob}) = _fnv1a(String(alt_name(t)))   # the TEXT hash, both
-sym_key(t::AltTextBlob) = (UInt64(1) << 62) | t.handle
-sym_key(t::AltBlob) = (UInt64(1) << 63) | (t.handle << 16) | UInt64(-t.rank)
 sym_hash(t::AltBlob) = _fnv1a_bytes(reinterpret(UInt8, [sym_key(t)]))      # from the key's bytes
 var_key(t::AltVar) = t.key
 gnd_key(t::AltGnd) = _gnd_key(t.val)

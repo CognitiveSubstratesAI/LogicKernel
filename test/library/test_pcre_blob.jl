@@ -17,7 +17,7 @@ const _PC_LD = _PF_DB.ld
 function _pc_term(ld, text::String)::Int
     t = LK.PL_new_term_ref(ld)
     b = Vector{UInt8}(codeunits(text))
-    LK.PL_put_term_from_chars(ld, t, LK.CVT_EXCEPTION | LK.REP_UTF8, b, length(b)) ||
+    LK.PL_put_term_from_chars(ld, t, LK.CVT_EXCEPTION | LK.REP_UTF8, length(b), b) ||
         error("the text does not read: $text")
     return t
 end
@@ -80,11 +80,39 @@ _q(s::String) = "'" * s * "'"                         # the Prolog text of the a
 _ex(ps...) = Any[("-", n, v) for (n, v) in ps]       # the expected Name-Value list
 
 # ---- the `_ps_*` helpers of test_pcre_save_load.jl: the qlf atom stand-ins and the memory streams ----
+# PL_qlf_put_atom and PL_qlf_get_atom work only on the stream of the state being written or read (pl-qlf.c): `f()` with `w` (`r`) that stream,
+# as `saveXRBlob` and `getBlob` call the hooks.
+function _ps_writing(f, ld, w)
+    st = LK.wic_state{_R}()
+    st.wicFd = w
+    LK.initXR(st)
+    ld.qlf_write_state = st
+    try
+        return f()
+    finally
+        ld.qlf_write_state = nothing
+    end
+end
+function _ps_reading(f, ld, r)
+    st = LK.wic_state{_R}()
+    st.wicFd = r
+    st.saved_version = LK.PL_QLF_VERSION
+    st.wicFile = "x.qlf"
+    st.load_state = LK.qlf_state{_R}("", "", false, nothing, nothing)
+    LK.pushXrIdTable(st)
+    ld.qlf_read_state = st
+    try
+        return f()
+    finally
+        ld.qlf_read_state = nothing
+    end
+end
+
 function _ps_save(ld, re)
     bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
     sizep = Ref(0)
     w = LK.Sopenmem(bufp, sizep, "w")
-    ok = LK.re_save_fields(ld, re, w)
+    ok = _ps_writing(() -> LK.re_save_fields(ld, re, w), ld, w)
     LK.Sflush(w)
     out = sizep[] == 0 ? UInt8[] : copy(bufp[][1:sizep[]])
     LK.Sclose(w)
@@ -438,7 +466,7 @@ end
     @test ok
     @test bytes[1] == 0x81                                       # the version
     r = _ps_reader(bytes)
-    w2 = LK.load_pcre(ld, r)                                      # the blob type's load hook
+    w2 = _ps_reading(() -> LK.load_pcre(ld, r), ld, r)                                      # the blob type's load hook
     @test w2 != 0 && w2 != w
     re2 = _pb_re(ld, w2)
     @test re2 !== re && re2.pattern == "a(b)c" && re2.capture_size == 1
@@ -457,14 +485,15 @@ end
     bad = copy(bytes)
     bad[1] = 0x82
     rb = _ps_reader(bad)
-    @test LK.load_pcre(ld, rb) == 0
+    @test _ps_reading(() -> LK.load_pcre(ld, rb), ld, rb) == 0
     LK.Sclose(rb)
     @test _pb_count(ld) == 2
     # a pattern that does not compile: 0, with the syntax error pending
     badre = LK.re_init_data("(")
     ok3, bytes3 = _ps_save(ld, badre)
     @test ok3
-    w3 = LK.load_pcre(ld, _ps_reader(bytes3))
+    r3 = _ps_reader(bytes3)
+    w3 = _ps_reading(() -> LK.load_pcre(ld, r3), ld, r3)
     @test w3 == 0
     exc = _pc_exc(ld)
     @test exc !== nothing && exc[1] == "syntax_error"
@@ -522,12 +551,14 @@ end
     )
     @test rc == LK.FTRUE
     t = LK.PL_new_term_ref(ld)
+    bound = Ref{Union{Nothing, _R}}(nothing)
     rc, vals2, _ = _pb_wrap(
         LK.pl_re_compile3_va, _pb_atom("abc"), (l -> (LK.PL_put_variable(l, t); t)),
-        _pb_text("[caseless(true)]")
+        _pb_text("[caseless(true)]");
+        after=() -> (bound[] = LK.PL_get_atom(ld, t))           # read before the wrapper discards its frame, which undoes the binding
     )
     @test rc == LK.FTRUE
-    a = LK.PL_get_atom(ld, t)
+    a = bound[]
     @test a !== nothing && LK.is_blob(a)
     re = _pb_re(ld, LK.blob_handle(a))
     @test re !== nothing && re.compile_options_flags.flags & LK.PCRE2_CASELESS != 0

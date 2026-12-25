@@ -33,11 +33,17 @@ tfindall(N) :- more(found, 0, 100000, N).
 tcollected(N) :- more(collected, 0, 100000, N).
 tkept(N) :- more(kept, 0, 100000, N).
 double(S) :- string_concat(S, S, T), double(T).
+hold(0, S, S) :- !.
+hold(N, _, S) :-
+    string_concat("round ", N, T), N1 is N-1,
+    ( N mod 1000 =:= 1 -> garbage_collect ; true ),
+    hold(N1, T, S).
+thold(r(A, F, S, B)) :- string_concat("old ", 1, A), F is 3/2.0, hold(20000, "", S), B = f(S, F, A).
 tover(R) :- catch(double("aaaaaaaaaaaaaaaa"), error(E, _), true), R = E.
 """
 
 const _GB_GOALS = (
-    "narrow", "latin", "wide", "tbt", "tfindall", "tcollected", "tkept", "tover"
+    "narrow", "latin", "wide", "tbt", "tfindall", "tcollected", "tkept", "thold", "tover"
 )
 
 "8 000 000 bytes in words: swipl's `stack_limit` below."
@@ -61,6 +67,8 @@ const _GB_LIMIT = 8_000_000 ÷ 8
     @test "tfindall(100000) det" in ours
     @test "tcollected(0) det" in ours
     @test "tkept(100000) det" in ours
+    # S13G1D: twenty collections of a loop that holds its newest string over two older values: each word still names its own value
+    @test "thold(r(\"old 1\",1.5,\"round 1\",f(\"round 1\",1.5,\"old 1\"))) det" in ours
     @test "tover(resource_error(stack)) det" in ours
     @test db.ld.gblob >= 0 && db.ld.gblob == sum(db.ld.vblob; init=0)
     @test length(db.ld.vblob) == length(db.ld.vtable)

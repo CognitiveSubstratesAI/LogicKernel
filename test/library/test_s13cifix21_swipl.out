@@ -1,0 +1,13 @@
+k1 ex(domain_error(statistics_key,blob))
+k2 ex(domain_error(order,blob))
+k3 yes
+k4 yes
+k5 no
+k6 ex(domain_error(var_prefix,blob))
+k7 ex(type_error(callable,blob))
+p1 ex(domain_error(encoding,blob))
+p2 ex(domain_error(algorithm,blob))
+p3 ex(domain_error(encoding,blob))
+p4 ex(domain_error(io_mode,blob))
+p5 ex(domain_error(encoding,blob))
+p6 ex(domain_error(algorithm,blob))

@@ -7,7 +7,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the term layer, through the local data `unify_zipper` and `load_zipper` work on: src/pl-zip.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _ZT = lk_term_type(Union{Int64, Float64, String})
+const _ZT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "A fresh engine without a boot: `(gd, ld)` with the foreign frame open."
 function _zb_engine()
@@ -39,7 +39,7 @@ end
     gd, ld = _zb_engine()
     @test LK.zipper_blob.write === LK.write_zipper
     t = LK.PL_new_term_ref(ld)
-    z = LK.zipper("/x/y.zip")
+    z = LK.zipper{typeof(ld)}("/x/y.zip", UInt64(0), 0)      # as the predicates make one (zipper_of_word asks for it)
     @test LK.unify_zipper(ld, t, z)
     @test z.serial >= 1 && z.symbol != 0
     bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)

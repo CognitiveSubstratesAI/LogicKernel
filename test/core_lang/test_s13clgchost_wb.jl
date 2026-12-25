@@ -11,7 +11,7 @@ using LogicKernel
 const LK = LogicKernel
 # TERM TYPES PER CHUNK: ALL — markPredicatesHostEngines and the clause GC: src/pl-thread.jl, src/pl-proc.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _HC = lk_term_type(Union{Int64, Float64, String, BigInt})
+const _HC = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "No clause GC of its own accord: `considerClauseGC` answers false for `ld`."
 _hc_quiet!(ld) = (ld.clauses_cgc_inferences=typemax(Int); ld)

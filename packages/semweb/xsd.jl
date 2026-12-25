@@ -42,9 +42,10 @@ const xsd_types = (
 )
 
 # PORT: xsd.c is_numeric_type
-# DIVERGES: as xsd_type.
+# DIVERGES: as xsd_type. C compares atoms, so 0, the type of `literal(type(_, _))` with an unbound type, equals none of them.
 "The primary type of the type `type`, `XSD_NONNUMERIC` if it is not numeric (xsd.c)."
 function is_numeric_type(ld::PL_local_data, type::word)::Int
+    type == 0 && return XSD_NONNUMERIC
     x = atomValue(ld.atoms, type)
     (x.type === ucs_atom || (x.type.flags & PL_BLOB_TEXT) == 0) && return XSD_NONNUMERIC
     for t in xsd_types

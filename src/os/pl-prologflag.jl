@@ -315,17 +315,11 @@ function accessed_prolog_flag(
     return nothing
 end
 
-# ORIGINAL: upstream's `LD` for a caller that has only the database. The main thread's task has no engine in its slot (`GET_LD`), where
-# upstream's main thread has one; its engine is that of the first thread record (as `_callback_ld`, src/pl-thread.jl).
-"The engine whose flags the calling task sees: its own, else the main thread's; `nothing` before there is one."
-function _flag_ld(gd::PL_global_data{T})::Union{Nothing, PL_local_data{T}} where {T}
-    me = GET_LD(gd)
-    me === nothing || return me
-    info = gd.thread.infos[1]
-    info === nothing && return nothing
-    main = info.thread_data
-    return main isa PL_local_data{T} ? main : nothing
-end
+# ORIGINAL: upstream's `LD` for a caller that has only the database (`_database_ld`, src/pl-thread.jl). A task attached to no engine sees the
+# flags of the database: upstream reads a null `LD` there.
+"The engine whose flags the calling task sees, or `nothing` for a task attached to none."
+_flag_ld(gd::PL_global_data{T}) where {T} =
+    _database_ld(gd)::Union{Nothing, PL_local_data{T}}
 
 # PORT: pl-prologflag.c lookupFlag
 # DIVERGES: the database is an argument, the key an atom WORD (the table's key). `ld` is upstream's `ld`; the default is its `LD`
@@ -560,7 +554,7 @@ end
 # DIVERGES: the key is compared by its text against `CI_FLAG_NAMES`, where upstream interns each name on first use and
 # compares atom handles.
 "Whether the atom `key` names a clause-indexing flag (pl-index.c `ci_is_flag`)."
-ci_is_flag(key::T) where {T} = sym_text(key) in CI_FLAG_NAMES
+ci_is_flag(key::T) where {T} = _atom_name(key) in CI_FLAG_NAMES
 
 # PORT: pl-index.c ci_set_flag
 # DIVERGES: the database and the local data are arguments; the flag is found by the key's text and the field named per flag,
@@ -840,7 +834,7 @@ function pl_prolog_flag5(
             sa = scope != 0 ? PL_get_atom(ld, scope) : nothing
             if sa !== nothing
                 e.explicit_scope = true
-                sname = sym_text(sa)
+                sname = _atom_name(sa)
                 if !(sname == "local" || sname == "global")
                     free_foreign_state!(pool, idx)
                     return if PL_error(ld, ERR_DOMAIN, mk_sym(T, :scope), scope)
@@ -948,9 +942,17 @@ end
 # writes it through a pointer); `nothing` when there is no such flag or it has another type. The `:term`
 # form is the method with a term reference, which it makes hold the term and returns whether it did.
 "The value of the flag `name` if it has the type `type`, else `nothing` (pl-prologflag.c)."
-function PL_current_prolog_flag(
-    gd::PL_global_data{T}, name::T, type::Symbol,
-    ld::Union{Nothing, PL_local_data{T}}=_flag_ld(gd)
+PL_current_prolog_flag(gd::PL_global_data{T}, name::T, type::Symbol) where {T} =
+    _prolog_flag_value(gd, name, type, _flag_ld(gd))
+PL_current_prolog_flag(
+    gd::PL_global_data{T}, name::T, type::Symbol, ld::Union{Nothing, PL_local_data{T}}
+) where {T} = _prolog_flag_value(gd, name, type, ld)
+
+# ORIGINAL (S13JETPKG): the body of the two methods above under a name of its own: called with an engine whose type is not known, the
+# four arguments could also mean the method with a term reference.
+"The value of the flag `name` as the engine `ld` sees it, if it has the type `type`, else `nothing`."
+function _prolog_flag_value(
+    gd::PL_global_data{T}, name::T, type::Symbol, ld::Union{Nothing, PL_local_data{T}}
 ) where {T}
     f = lookupFlag(gd, _uncounted_atom_word!(gd.atoms, gd.atom_symbols, name), ld)
     f === nothing && return nothing
@@ -1044,7 +1046,7 @@ function var_prefix_code(::PL_local_data{T}, a::T)::Int where {T}
     k = sym_key(a)
     k == sym_key(mk_sym(T, Symbol("false"))) && return 0
     k == sym_key(mk_sym(T, Symbol("true"))) && return Int('_')
-    txt = sym_text(a)
+    txt = _atom_name(a)
     if length(txt) == 1
         c = Int(first(txt))
         if c == Int('_') || (c < 0x80 && PlSymbolW(c) && c != Int('.') && c != Int('`'))
@@ -1222,7 +1224,7 @@ end
 # PORT: pl-prologflag.c setFileNameCaseHandling
 "Set the `file_name_case_handling` flag from the atom `a`; else `domain_error(file_name_case_handling, A)` (pl-prologflag.c)."
 function setFileNameCaseHandling(ld::PL_local_data{T}, a::T)::Bool where {T}
-    if !setFileNameCaseHandlingName(ld, sym_text(a))
+    if !setFileNameCaseHandlingName(ld, _atom_name(a))
         return PL_error(
             ld, ERR_DOMAIN, mk_sym(T, :file_name_case_handling), _flag_atom_ref(ld, a)
         )
@@ -1656,7 +1658,7 @@ end
 
 # PORT: pl-prologflag.c set_flag_value
 # DIVERGES: the database and the local data are arguments, the module is its record, and the key an atom. `Sinput` is
-# `Suser_input(ld)`, `ttytab` and `ttymodified` are the record `gd.os_tty`, `LD->fli.string_buffers` is `ld.fli.string_buffers`.
+# `Sinput(ld)`, `ttytab` and `ttymodified` are the record `gd.os_tty`, `LD->fli.string_buffers` is `ld.fli.string_buffers`.
 # Since R2 F1c `debug` and `debugger_show_context` are accepted: `debug` calls `debugmode` and `tracemode` (src/pl-trace.jl) and
 # `rval` is their answer, as upstream's (pl-prologflag.c:1317-1326); the value goes to the table as upstream does, the mask bit only if `rval`.
 # `threads` calls `enableThreads` (upstream's `O_PLMT` branch); on its permission error the value is not changed.
@@ -1670,7 +1672,7 @@ function set_flag_value(
     gd::PL_global_data{T}, ld::PL_local_data{T}, f::prolog_flag{T}, m::module_t{T}, k::T,
     value::term_t
 )::Bool where {T}
-    name = sym_text(k)
+    name = _atom_name(k)
     type = f.flags & FT_MASK
     rval = true
 
@@ -1702,7 +1704,7 @@ function set_flag_value(
         elseif name == "tty_control"
             if val != (sym_key(f.a) == sym_key(mk_sym(T, Symbol("true"))))
                 tty = gd.os_tty                                 # pl-file.c: ttytab, ttymodified
-                sin = Suser_input(ld)::IOSTREAM                 # Sinput
+                sin = Sinput(ld)::IOSTREAM
                 if !val && tty.modified
                     PopTty(gd, ld, sin, tty.tab, false)
                 elseif val
@@ -1897,7 +1899,7 @@ end
 # DIVERGES: the key is the atom (`sym_text`), where upstream compares atom handles.
 "Whether the atom `k` names a tabling restraint flag (pl-tabling.c)."
 function tbl_is_restraint_flag(k::T)::Bool where {T}
-    name = sym_text(k)
+    name = _atom_name(k)
     return name == "max_table_subgoal_size" ||
            name == "max_table_answer_size" ||
            name == "max_answers_for_subgoal" ||

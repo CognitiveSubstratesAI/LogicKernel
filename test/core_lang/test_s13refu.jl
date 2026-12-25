@@ -85,6 +85,9 @@ end
     swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
     if swipl === nothing
         @info "S13REFU DIFFERENTIAL NOT RUN LIVE: `swipl` is not on PATH here (the kernel is compared with the pinned answers)."
+        # without swipl the pins are all there is: one for each row predicate of the program, in its order
+        @test first.(_S13_ROWS) ==
+            [m[1] for m in eachmatch(r"^(r\d+)\("m, _S13_PROGRAM)]
     else
         for (r, _) in _S13_ROWS
             g = "consult('$(_s13_file())'),(c$(r[2:end])->write(yes);write(no)),halt"
@@ -155,11 +158,11 @@ end
     rst.load_state = LK.qlf_state{_S13}("", "", false, nothing, nothing)
     LK.pushXrIdTable(rst)
     b = LK.qlf_clause_code(user, false)
-    while LK.Stell64(rst.wicFd) < length(bytes)
-        LK._qlf_instruction!(ld, rst, b, LK.qlfGetUInt32(rst.wicFd))
+    # up to I_EXIT, as loadPredicate's loop: a string stream has no position (Stell64 is -1, pl-stream.c:2204)
+    while !LK._qlf_instruction!(ld, rst, b, LK.qlfGetUInt32(rst.wicFd))
     end
     @test b.codes == cl.codes
-    @test b.literals == [foo, bar]
+    @test length(b.literals) == 2 && lk_eq(b.literals[1], foo) && lk_eq(b.literals[2], bar)
 end
 
 # trie_lookup_delete/3 (pl-trie.c :4425-4452, `#if O_NESTED_TRIES`: not compiled at the pin, so swipl cannot be asked) takes the node of

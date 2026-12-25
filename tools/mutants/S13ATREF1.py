@@ -6,8 +6,8 @@ TARGETS = T
 
 MUTANTS = [
     dict(id="ATR-1 the resource of an atom registers nothing", file=F, targets=T,
-         old="PL_register_atom(ld, handle)\n",
-         new=""),
+         old="r.type = R_RESOURCE\n    PL_register_atom(ld, handle)\n",
+         new="r.type = R_RESOURCE\n"),
     dict(id="ATR-2 the earlier atom stays registered", file=F, targets=T,
          old="h === handle && return true\n        PL_unregister_atom(ld, h::T)\n",
          new="h === handle && return true\n"),

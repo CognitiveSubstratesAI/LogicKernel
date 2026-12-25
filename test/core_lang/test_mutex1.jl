@@ -106,7 +106,8 @@ end
     @test reg !== nothing                                          # registered before any mutex exists
     @test reg.type === LK.mutex_blob
     @test reg.atom_name == LK.builtin_atom("mutex")                # mutex_blob.atom_name = ATOM_mutex
-    @test String(copy(LK.atomValue(atoms, reg.atom_name).name)) == "mutex"
+    name = LK.atomValue(atoms, reg.atom_name)
+    @test String(name.name[1:(name.length)]) == "mutex"
     @test reg.rank < 0                                             # a non-text blob type
     @test count(r -> r.type === LK.mutex_blob, atoms.types) == 1
     # registering again leaves the table as it was and finds the same record

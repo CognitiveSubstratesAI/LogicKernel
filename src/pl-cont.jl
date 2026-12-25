@@ -179,9 +179,7 @@ function put_environment(
                         "$(_cont_predicate_name(gd, f.predicate::Definition{T})): " *
                         "active choice-point in slot $i.  Stack:\n"
                     )
-                    # PL_backtrace(10,1) (flag 1 = PL_BT_SAFE): the text it writes to Serror, collected as the line above is
-                    bt = PL_backtrace_string(ld, 10, PL_BT_SAFE)
-                    bt === nothing || _qlf_Sdprintf!(ld, bt)
+                    _qlf_backtrace!(ld, 10, PL_BT_SAFE)             # PL_backtrace(10,1)
                 end
                 ld.gstack[p] = word(0)                          # *p++ = 0
             else

@@ -1,6 +1,7 @@
 # ORIGINAL: the upstream tests of packages/pengines, unchanged, through s13plpk_upstream.pl (S13PLPK).
 # Expected from swipl 10.1.13 with the library files of packages/pengines (the pin's own build has no packages):
 # swipl: `true` (25 of 25 tests).
+# not run in CI: packages/pengines/test_js.pl: missing tool: Node.js with the npm packages mocha and puppeteer, and Chromium
 # NOT RUN when written (edit-only, S13PLPK): every expectation on the kernel is UNVERIFIED: gate decides.
 
 using Test, LogicKernel

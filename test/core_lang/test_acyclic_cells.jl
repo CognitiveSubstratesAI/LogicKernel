@@ -200,7 +200,7 @@ end
     cells = Set{Int}()
     function _arg_cells(loc::Int)
         k, w, _ = LK._deref_loc(ld, loc)
-        k == LK.DU_WORD || return nothing
+        k == LK.DU_WORD && LK._is_gcompound(w) || return nothing   # DU_WORD is an atom's word too (the list's end)
         q = LK.valPtr(w)
         for i in 1:LK.arityFunctor(ld.functors, ld.gstack[q])
             ka, wa, pa = LK._deref_loc(ld, q + i)

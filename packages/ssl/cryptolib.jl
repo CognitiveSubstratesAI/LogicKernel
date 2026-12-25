@@ -128,12 +128,12 @@ function ssl_set_debug(level::Int, debug_level::Base.RefValue{Int}=ssl_debug_lev
 end
 
 # PORT: cryptolib.c ssl_deb
-# DIVERGES: the message comes formatted (no varargs `Svfprintf`) and goes to Julia's `stderr`.
+# DIVERGES: the message comes formatted (no varargs `Svfprintf`) and goes to Julia's `stderr` (`_std_io`: a stream of a known type).
 "Print `msg` when the debug level is at least `level` (cryptolib.c; DEBUG is 1)."
 function ssl_deb(
     level::Int, msg::String, debug_level::Base.RefValue{Int}=ssl_debug_level
 )::Nothing
-    debug_level[] >= level && print(stderr, "Debug: ", msg)
+    debug_level[] >= level && print(_std_io(Base.stderr, 2), "Debug: ", msg)
     return nothing
 end
 

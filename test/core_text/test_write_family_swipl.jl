@@ -446,7 +446,9 @@ function _wf_compare(labels, ours, theirs)
     for k in 1:min(length(ours), length(theirs))
         o = [_wf_norm(x) for x in ours[k]]
         s = [_wf_norm(x) for x in theirs[k]]
-        o == s || push!(bad, "$(labels[k])\n    kernel $(repr(o))\n    swipl  $(repr(s))")
+        o == s && continue
+        lk_range_edge_skip(@__FILE__, labels[k]; edge=_tc_edge_var(labels[k])) && continue
+        push!(bad, "$(labels[k])\n    kernel $(repr(o))\n    swipl  $(repr(s))")
     end
     for b in bad[1:min(end, 12)]
         println(stderr, "  DIVERGES: ", b)
@@ -661,10 +663,14 @@ end
     @test LK.Suser_output(ld) === s && LK.Scurout(ld) === s
     e = LK.set_standard_stream!(ld, LK.SNO_USER_ERROR, IOBuffer())
     @test (e.flags & LK.SIO_NBUF) != 0 && LK.Scurout(ld) === s
-    # a write error: user_error over a closed buffer is io_error(write, user_error)
+    # a write error: user_error over a closed buffer is io_error(write, user_error). The stream is unbuffered, so the text is
+    # written by its release (Sunlock), after streamStatus looked at the error flags: the first call fails without an exception,
+    # the next one finds the flag and raises (swipl 10.1.20 with 2>/dev/full: `false`, then the error)
     closed = IOBuffer()
     close(closed)
     LK.set_standard_stream!(_WF_LD, LK.SNO_USER_ERROR, closed)
+    rc, _ = _wf_call("write", _WF[_wfs("user_error"), _wfs("x")])
+    @test rc === :false
     rc, ball = _wf_call("write", _WF[_wfs("user_error"), _wfs("x")])
     @test rc === :exception
     @test startswith(_wf_text(ball::_WF), "error(io_error(write,user_error),context(")

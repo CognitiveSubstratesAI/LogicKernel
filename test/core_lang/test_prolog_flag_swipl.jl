@@ -232,9 +232,15 @@ const PINNED_ONLY_SWIPL = Dict{String, String}(
 # KNOWN DIFFERENCE (step S13G1B removes it): the default of `agc_margin` is 10000 in swipl and 0 here, no atom collection starts by itself.
 # The key and the start of its answer as the program writes them; the .out beside the program stays swipl's.
 const _PF_AGC_MARGIN = "a[97,103,99,95,109,97,114,103,105,110],c[114]/3("
-"The kernel's line for swipl's line `l`: the same, but for the default of `agc_margin`."
+# KNOWN DIFFERENCE (the sync to af9e2e7e removes it): a word has 8 mask bits here, as at af9e2e7e (pl-data.h:167 LMASK_BITS), and 7 in the swipl
+# of the pin 18168e629eab (pl-data.h:152), so a tagged integer has one bit less.
+const _PF_TAGGED = (
+    "(i72057594037927935," => "(i36028797018963967,",      # max_tagged_integer
+    "(i-72057594037927936," => "(i-36028797018963968,"     # min_tagged_integer
+)
+"The kernel's line for swipl's line `l`: the same, but for the default of `agc_margin` and the range of the tagged integers."
 _pf_kernel_line(l::AbstractString)::String =
-    replace(l, _PF_AGC_MARGIN * "i10000," => _PF_AGC_MARGIN * "i0,")
+    replace(l, _PF_AGC_MARGIN * "i10000," => _PF_AGC_MARGIN * "i0,", _PF_TAGGED...)
 
 @testset "current_prolog_flag/2, '\$current_prolog_flag'/5 == live swipl, through a program; no state leaked" begin
     if _SWIPL === nothing
@@ -248,7 +254,7 @@ _pf_kernel_line(l::AbstractString)::String =
         for i in eachindex(names)
             @test (names[i], kl[i + 1]) == (names[i], _pf_kernel_line(sw[i + 1]))
         end
-        @test count(l -> _pf_kernel_line(l) != l, sw) == 1              # agc_margin's default, in t_defaults only
+        @test count(l -> _pf_kernel_line(l) != l, sw) == 1              # in t_defaults only
         # not a vacuous agreement: swipl's own lines hold the kinds of answer the rows ask for (one extractor, on swipl's lines)
         @test count(l -> startswith(l, "t_defaults "), sw) == 1
         @test length(first(filter(l -> startswith(l, "t_defaults "), sw))) > 5000               # one answer per portable flag

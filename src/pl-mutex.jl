@@ -405,7 +405,7 @@ function sys_mutex_timedlock(sm::sys_mutex, deadline::Float64)::Bool
             try
                 wait(sm.cond)
             finally
-                close(timer)
+                _timer_stop(timer)
             end
         end
         taken && (sm.locked = true)

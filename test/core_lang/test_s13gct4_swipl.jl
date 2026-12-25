@@ -126,7 +126,9 @@ end
     LK.PL_close_foreign_frame(ld, fid)
     @test rc == LK.PL_S_TRUE || rc == LK.PL_S_LAST
     def = _s4_def(gd, :s4w)
-    c = gd.closure_refs[Int(def.impl_foreign_function)]::LK.closure{_S4}
+    # the closure's number is in the copy it holds (`c.def.impl_foreign_function`), not in the wrapped predicate
+    ci = findlast(x -> x !== nothing && x.predicate === def, gd.closure_refs)
+    c = gd.closure_refs[ci::Int]::LK.closure{_S4}
     @test c.supervisor[1] == LK.S_VIRGIN                # not called yet
     first_codes = LK._create_wrapped_supervisor!(gd, c)
     @test first_codes[1] != LK.S_VIRGIN

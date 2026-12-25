@@ -12,7 +12,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the table's keys are atom names, read through the term layer: src/pl-arith.jl, src/pl-inline.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _AG = lk_term_type(Union{Int64, Float64, String})
+const _AG = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 const _AG_OUT = joinpath(@__DIR__, "test_arithgap1_wb.out")
 const _AG_PL = joinpath(@__DIR__, "test_arithgap1_wb.pl")

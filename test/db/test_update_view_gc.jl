@@ -23,7 +23,7 @@ include(joinpath(@__DIR__, "index_testlib.jl"))
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _U = lk_term_type(Union{Int64, Float64, String})
+const _U = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _us(n) = lk_sym(_U, Symbol(n))
 _ug(v) = lk_gnd(_U, v)
 _ue(f, xs...) = mk_expr(_U, _U[_us(f), xs...])

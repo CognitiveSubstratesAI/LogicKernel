@@ -164,9 +164,9 @@ end
     before = LK.GLOBAL_LD()
     _, ld = _db()
     try
-        # a task with no engine: the process's default (upstream: ENC_ANSI)
+        # a task with no engine (pl-ctype.c:1035)
         LK.TLD_set_LD(nothing)
-        @test LK.initEncoding() === LK.process_encoding()
+        @test LK.initEncoding() === LK.ENC_ANSI
         LK.TLD_set_LD(ld)
         @test LK.initEncoding() === LK.process_encoding()       # the local data's start value
         ld.encoding = LK.ENC_UNKNOWN
