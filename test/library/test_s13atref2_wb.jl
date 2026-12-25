@@ -1,9 +1,10 @@
-# ORIGINAL (S13ATREF2): white-box: the atom references the foreign libraries take and drop, as their C does.
+# ORIGINAL: (S13ATREF2) white-box: the atom references the foreign libraries take and drop, as their C does.
 # NOT RUN when written (edit-only).
 
 using Test, LogicKernel
 const LK = LogicKernel
 
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _AR = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 

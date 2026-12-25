@@ -927,7 +927,7 @@ function free_dtd(d::dtd)::Nothing
         free_notations(d.notations)
         free_shortrefs(d.shortrefs)
         free_elements(d.elements)
-        free_symbol_table(d.symbols)
+        free_symbol_table(d.symbols::dtd_symbol_table)
         d.magic = 0
     end
     return nothing
@@ -1020,7 +1020,7 @@ function process_entity_value_declaration(
         if s !== nothing
             decl = s
 
-            _, val = expand_pentities(p, start, len, MAXSTRINGLEN)
+            _, val = expand_pentities(p, start::ichars, len, MAXSTRINGLEN)
 
             if e.type == ET_PUBLIC
                 e.extid = istrdup(val)
@@ -1288,6 +1288,7 @@ function shortref_add_map(
         return nothing
     end
     decl = s
+    text = start::ichars
     s, to = itake_entity_name(p, decl)
     if s === nothing
         gripe(p, ERC_SYNTAX_ERROR, "map-to name expected", decl)
@@ -1299,8 +1300,8 @@ function shortref_add_map(
     # shape on which Julia 1.13.5's optimizer fails and drops the whole inference cycle.
     i = 1
     while len > 0
-        if sgml_at(start, i) == UInt32('B')    # blank
-            if sgml_at(start, i + 1) == UInt32('B')
+        if sgml_at(text, i) == UInt32('B')     # blank
+            if sgml_at(text, i + 1) == UInt32('B')
                 push!(from, ichar(CHR_DBLANK))
                 i += 2
                 len -= 2
@@ -1310,7 +1311,7 @@ function shortref_add_map(
             i += 1
             len -= 1
         else
-            push!(from, sgml_at(start, i))     # any other character
+            push!(from, sgml_at(text, i))      # any other character
             i += 1
             len -= 1
         end
@@ -2184,7 +2185,7 @@ function process_attlist_declaraction(p::dtd_parser, decl::ichars)::Bool
                 stop, buf = itake_nmtoken_chars(p, decl, MAXSTRINGLEN)
                 if stop !== nothing
                     start = buf
-                    len = istrlen(buf)
+                    len = istrlen(buf::Vector{ichar})
                 end
             end
             stop === nothing &&
@@ -2331,14 +2332,15 @@ function push_element(
         end
 
         p.first = true
-        if callback && p.on_begin_element
+        closure = p.closure
+        if callback && p.on_begin_element && closure !== nothing
             atts = sgml_attribute[]
             init_attribute_list(atts)
             if (p.flags & SGML_PARSER_NODEFS) == 0
                 add_default_attributes(p, e, atts)
             end
 
-            sgml_on_begin_element(p.closure, p, e, atts)
+            sgml_on_begin_element(closure, p, e, atts)
             clear_attribute_list(atts)
         end
 
@@ -2393,7 +2395,10 @@ function pop_to(
         end
 
         with_class(p, EV_OMITTED) do
-            p.on_end_element && sgml_on_end_element(p.closure, p, e)
+            closure = p.closure
+            if p.on_end_element && closure !== nothing
+                sgml_on_end_element(closure, p, e)
+            end
         end
         free_environment(env)
         env = parent
@@ -2458,14 +2463,15 @@ function open_element(p::dtd_parser{C}, e::dtd_element_ref, warn::Bool)::Bool wh
 
             with_class(p, EV_OMITTED) do
                 open_element(p, f, true)
-                if p.on_begin_element
+                closure = p.closure
+                if p.on_begin_element && closure !== nothing
                     atts = sgml_attribute[]
                     init_attribute_list(atts)
                     if (p.flags & SGML_PARSER_NODEFS) == 0
                         add_default_attributes(p, f, atts)
                     end
 
-                    sgml_on_begin_element(p.closure, p, f, atts)
+                    sgml_on_begin_element(closure, p, f, atts)
                     clear_attribute_list(atts)
                 end
             end
@@ -2587,8 +2593,10 @@ function close_element(p::dtd_parser{C}, e::dtd_element, conref::Bool)::Bool whe
                 parent = cur.parent
 
                 p.first = false
-                p.on_end_element &&
-                    sgml_on_end_element(p.closure, p, cur.element::dtd_element)
+                closure = p.closure
+                if p.on_end_element && closure !== nothing
+                    sgml_on_end_element(closure, p, ce)
+                end
                 free_environment(cur)
                 p.environments = parent
 
@@ -3053,8 +3061,9 @@ function process_begin_element(p::dtd_parser{C}, decl::ichars)::Bool where {C}
             p.empty_element = nothing
         end
 
-        if p.on_begin_element
-            rc = sgml_on_begin_element(p.closure, p, e, atts)::Bool
+        closure = p.closure
+        if p.on_begin_element && closure !== nothing
+            rc = sgml_on_begin_element(closure, p, e, atts)::Bool
         end
 
         clear_attribute_list(atts)
@@ -3107,10 +3116,11 @@ function process_net(p::dtd_parser{C})::Bool where {C}
             emit_cdata(p, true)
             p.first = false
 
-            if p.on_end_element
+            closure = p.closure
+            if p.on_end_element && closure !== nothing
                 element = env.element::dtd_element
                 with_class(p, EV_SHORTTAG) do
-                    sgml_on_end_element(p.closure, p, element)
+                    sgml_on_end_element(closure, p, element)
                 end
             end
 
@@ -3393,7 +3403,10 @@ function process_pi(p::dtd_parser{C}, decl::ichars)::Bool where {C}
         return true
     end
 
-    p.on_pi && sgml_on_pi(p.closure, p, decl)
+    closure = p.closure
+    if p.on_pi && closure !== nothing
+        sgml_on_pi(closure, p, decl)
+    end
 
     return false                                # Warn?
 end
@@ -3421,7 +3434,10 @@ function process_declaration(p::dtd_parser{C}, decl::ichars)::Bool where {C}
         decl0 = decl                            # the C's `decl-1` below
         decl = s
 
-        p.on_decl && sgml_on_decl(p.closure, p, decl)
+        closure = p.closure
+        if p.on_decl && closure !== nothing
+            sgml_on_decl(closure, p, decl)
+        end
 
         if (s = isee_identifier(d, decl, "entity")) !== nothing
             process_entity_declaration(p, s)
@@ -3730,9 +3746,10 @@ end
 
 # PORT: parser.c cb_cdata
 function cb_cdata(p::dtd_parser, buf::ocharbuf, offset::Int, size::Int)::Nothing
-    if p.on_data
+    closure = p.closure
+    if p.on_data && closure !== nothing
         sgml_on_data(
-            p.closure, p, EC_CDATA, size, view(buf.data, (offset + 1):length(buf.data))
+            closure, p, EC_CDATA, size, view(buf.data, (offset + 1):length(buf.data))
         )
     end
     return nothing
@@ -4041,13 +4058,15 @@ function process_entity(p::dtd_parser{C}, name::ichars)::Bool where {C}
             end
         elseif e.content == EC_SDATA || e.content == EC_NDATA
             process_cdata(p, false)
-            if p.on_data
-                sgml_on_data(p.closure, p, e.content, len, text)
+            closure = p.closure
+            if p.on_data && closure !== nothing
+                sgml_on_data(closure, p, e.content, len, text)
             end
         elseif e.content == EC_PI
             process_cdata(p, false)
-            if p.on_pi
-                sgml_on_pi(p.closure, p, text)
+            closure = p.closure
+            if p.on_pi && closure !== nothing
+                sgml_on_pi(closure, p, text)
             end
         end                             # EC_STARTTAG, EC_ENDTAG: nothing (`#if 0` in the C)
 
@@ -4729,8 +4748,9 @@ function putchar_dtd_parser(p::dtd_parser{C}, chr::Int)::Bool where {C}
         return true
     elseif p.state == S_CMTE1           # <!--...-- seen
         if _sgml_cf(f, CF_MDC) == chr                           # >
-            if p.on_decl
-                sgml_on_decl(p.closure, p, ichar[])
+            closure = p.closure
+            if p.on_decl && closure !== nothing
+                sgml_on_decl(closure, p, ichar[])
             end
             p.state = S_PCDATA
         else
@@ -5182,11 +5202,14 @@ function gripe(p::Union{Nothing, dtd_parser}, e::Int, args::Vararg{_sgml_gripe_a
     error.id = e
     format_message(error)
 
-    if p !== nothing && p.on_error
-        sgml_on_error(p.closure, p, error)
+    closure = p === nothing ? nothing : p.closure
+    if p !== nothing && p.on_error && closure !== nothing
+        sgml_on_error(closure, p, error)
     else
         msg = error.message
-        msg === nothing || println(stderr, "SGML: ", String(Char[Char(c) for c in msg]))
+        msg === nothing || println(
+            _std_io(Base.stderr, 2), "SGML: ", String(Char[Char(c) for c in msg])
+        )
     end
 
     return false

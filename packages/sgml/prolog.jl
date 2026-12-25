@@ -42,8 +42,8 @@ _dtd2pl_is_symbol(c::UInt32)::Bool = c == 0 || Char(c) in "#\$&*+-./:<=>?@\\^`~"
 # Contributed by Richard O'Keefe.  Thanks!  The atom classes are pl-write.c's AT_* (the same values).
 # PORT: prolog.c atomType
 function atomType(s::ichars, len::Int)::Int
-    iswlower_(c) = ccall(:iswlower, Cint, (Cuint,), c) != 0
-    iswalnum_(c) = ccall(:iswalnum, Cint, (Cuint,), c) != 0
+    iswlower_ = c -> ccall(:iswlower, Cint, (Cuint,), c) != 0
+    iswalnum_ = c -> ccall(:iswalnum, Cint, (Cuint,), c) != 0
     u = i -> _dtd2pl_byte(s, i)
 
     if len == 0

@@ -89,12 +89,15 @@ end
 # same function. Only the copy is written: the source is read, never changed, so a copy that throws leaves nothing to put back and
 # a thread that reads the source's record meanwhile finds its engine. The value `nothing` cannot be seeded into `stay` for the
 # engine instead: `Base.deepcopy_internal` asserts that the copy of an object has the object's type.
+# Task slots are not touched: `GET_LD` of the copy is `nothing` in every task until the copy's first engine is made, which writes the slot and
+# the record's `has_tid` and `tid` (`_TLD_set_main!`); the open count is a new main thread's, not the times the source's was attached to.
 @generated function Base.deepcopy_internal(info::PL_thread_info{T}, stay::IdDict) where {T}
     fills = Expr[]
     for (f, ft) in zip(fieldnames(info), fieldtypes(info))
         f in (:access_atom_table, :access_atom_bucket) && continue      # atomic; no thread reads the copy's atom table (S13T3B)
         v = :(Base.deepcopy_internal(getfield(info, $(QuoteNode(f))), stay)::$ft)
         f === :thread_data && (v = :(info.pl_tid == 1 ? nothing : $v))
+        f === :open_count && (v = :(info.pl_tid == 1 ? 1 : $v))         # nobody attached to the copy's main thread yet (S13MAINLD)
         push!(fills, :(setfield!(y, $(QuoteNode(f)), $v)))
     end
     return quote

@@ -6,6 +6,7 @@
 # so the predicates are called directly.
 using Test, LogicKernel
 const LK = LogicKernel
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 
 const _INCL = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
@@ -26,7 +27,7 @@ o(o2, R) :- ia_quotient(i(1.0,1.0), i(3.0,3.0), R).
 o(o3, R) :- ia_center(i(1.0,1.0000000000000002), R).
 % pin 18168e62, inclpr 3c7a2c70; swipl 10.1.20: 0.33333333333333337, the mode stays upward after ia_sum/3
 o(o4, X) :- ia_sum(i(0.1,0.1), i(0.2,0.2), _), X is 1/3.
-% what loading the library needs: library(inclpr) is found, library(chr) is not there
+% what loading the library needs: library(inclpr) and library(chr) are found (packages/inclpr, packages/chr)
 % pin 18168e62, inclpr 3c7a2c70; swipl 10.1.20: none (no library(inclpr) installed)
 o(o5, found) :- absolute_file_name(library(inclpr), _, [file_type(prolog), access(read), file_errors(fail)]).
 % pin 18168e62, inclpr 3c7a2c70; swipl 10.1.20: none (no library(chr) installed)
@@ -101,7 +102,7 @@ end
                 "o3 i(1.0,1.0000000000000002)",
                 "o4 0.3333333333333333",
                 "o5 found",
-                "o6 no_chr"
+                "o6 chr"
             ]
         )
         @test LK.fegetround() == LK.FE_TONEAREST

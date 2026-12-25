@@ -13,6 +13,6 @@ MUTANTS = [
     dict(id="JPL1-3 the slot is one too low", file=R, targets=T,
          old="unsafe_load(table, slot + 1)", new="unsafe_load(table, slot)"),
     dict(id="JPL1-4 the version has no status", file=R, targets=T,
-         old='JPL_C_LIB_VERSION_PATCH, "-",\n        JPL_C_LIB_VERSION_STATUS\n',
+         old='JPL_C_LIB_VERSION_PATCH,\n        "-",\n        JPL_C_LIB_VERSION_STATUS\n',
          new='JPL_C_LIB_VERSION_PATCH\n'),
 ]

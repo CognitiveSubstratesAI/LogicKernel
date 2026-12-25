@@ -696,12 +696,12 @@ end
 
 @testset "clear_variant_table while a reader holds the variant table: the last reader empties it (TB5 R-G)" begin
     gd, ld, atries, variants = _ab_fresh()
-    variants.references = 1                                     # a reader
+    @atomic variants.references = 1                             # a reader
     @test LK.clear_variant_table(ld) === nothing
     @test ld.tabling.variant_table == 0
     @test variants.magic == LK.TRIE_CMAGIC
-    @test variants.references == 1 && variants.value_count == 3 # empty_trie leaves a trie in use alone (pl-trie.jl:321-331)
-    variants.references = 0                                     # the last reader leaves: trie_clean empties it
+    @test (@atomic variants.references) == 1 && variants.value_count == 3 # empty_trie leaves a trie in use alone (pl-trie.jl:321-331)
+    @atomic variants.references = 0                             # the last reader leaves: trie_clean empties it
     LK.trie_clean(gd, variants)
     @test variants.value_count == 0
 end

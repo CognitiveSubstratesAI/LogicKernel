@@ -163,3 +163,5 @@ t162 no
 t163 yes(xsd_time_string(date(2016,1,30),'http://www.w3.org/2001/XMLSchema#date','2016-01-30'))
 t164 ex(type_error(string,f(x)))
 t165 ex(type_error(string,2016))
+t166 ex(syntax_error(xsd_number))
+t167 ex(syntax_error(xsd_number))

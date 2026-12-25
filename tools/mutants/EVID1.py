@@ -23,12 +23,16 @@ MUTANTS = [
          new='if true'),
     dict(id='EVID1-G3 clause GC never collects (erased_clauses > 5: KILL t4 and t5: the count and the space must fall back)',
          file='src/pl-proc.jl', targets=T_GC,
-         old='def.impl_clauses.erased_clauses > 0\n                    removed += cleanDefinition!',
-         new='def.impl_clauses.erased_clauses > 5\n                    removed += cleanDefinition!'),
+         old="def.impl_clauses.erased_clauses > 0\n"
+             "            removed += cleanDefinition!",
+         new="def.impl_clauses.erased_clauses > 5\n"
+             "            removed += cleanDefinition!"),
     dict(id='EVID1-G4 clause GC does not mark the predicates its environments use (KILL t4: nothing is cleaned without DDI_MARKING)',
          file='src/pl-proc.jl', targets=T_GC,
-         old='            markPredicatesInEnvironments!(ld, gd, tr_starts)\n            forThread',
-         new='            nothing\n            forThread'),
+         old="    markPredicatesInEnvironments!(ld, gd, tr_starts)\n"
+             "    forThread",
+         new="    nothing\n"
+             "    forThread"),
     dict(id='EVID1-S1 statistics(erased_clauses) counts one clause too many per definition (KILL t4)',
          file='src/pl-prims.jl', targets=T_GC,
          old='count += Int(def.impl_clauses.erased_clauses)',

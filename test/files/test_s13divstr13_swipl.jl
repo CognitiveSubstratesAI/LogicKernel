@@ -1,8 +1,9 @@
-# PORT of no upstream file: LogicKernel's own rows for src/os/pl-file.jl (S13DIVSTR13).
+# ORIGINAL: no upstream file; LogicKernel's own rows for src/os/pl-file.jl (S13DIVSTR13).
 # The expected lines of the first set are swipl 10.1.20's: `swipl -q -f none -F none -g "all(T),write(T),halt" test_s13divstr13_swipl.pl`.
 # NOT RUN when written.
 using Test, LogicKernel
 const LK = LogicKernel
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _TL = lk_term_type(Union{Int64, Float64, String, BigInt})
 

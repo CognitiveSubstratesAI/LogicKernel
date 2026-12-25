@@ -27,7 +27,9 @@ _mb_aw(ld, n) = LK._atom_word!(ld, _mb_sym(n))
     # `[]`) — was 6 + TMP_PTR_SIZE. TAB1 TB6 (D-0083): `tabling.idg_current` (pl-setup.c:1559) is one more permanent cell (was 10 + TMP_PTR_SIZE).
     # TX1e (D-0083): the undo list's cell (`init_undo_list`, pl-setup.c:1557, pl-undo.c:42-52) is the first global cell, allocated
     # AFTER `LD->mark_bar = gTop` (pl-setup.c:1540), so mark_bar stays 0 here too (gTop was 11 + TMP_PTR_SIZE).
-    @test ld.mark_bar == 0 && ld.gTop == 12 + LK.TMP_PTR_SIZE
+    # S13LVTR: a new term reference is an unbound slot of the local stack, as upstream's, so the delay list has the compound's two cells
+    # only (gTop was 12 + TMP_PTR_SIZE): undo list 1, exception 4, attvar 2, delay list 2, idg_current 1.
+    @test ld.mark_bar == 0 && ld.gTop == 10 + LK.TMP_PTR_SIZE
     LK.allocGlobalCells!(ld, 3)
     m = LK.Mark(ld)
     @test ld.mark_bar == ld.gTop == m.globaltop

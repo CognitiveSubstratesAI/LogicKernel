@@ -213,7 +213,7 @@ function nt_skip_ws(in::IOSTREAM, c::Int)::Tuple{Bool, Int}
         c = Sgetcode(in)
     end
 
-    return !Sferror(in), c
+    return Sferror(in) == 0, c
 end
 
 # PORT: ntriples.c skip_comment_line
@@ -229,7 +229,7 @@ function skip_comment_line(in::IOSTREAM)::Tuple{Bool, Int}
         c = Sgetcode(in)
     end
 
-    return !Sferror(in), c
+    return Sferror(in) == 0, c
 end
 
 # PORT: ntriples.c skip_eol

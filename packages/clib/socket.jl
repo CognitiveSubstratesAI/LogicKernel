@@ -131,7 +131,7 @@ function pl_setopt2_va(
                 FFALSE
             end
         elseif _sym_is(a, :bindtodevice) && arity == 1
-            v = new_term_ref(ld)
+            v = PL_new_term_ref(ld)
             _PL_get_arg(ld, 1, opt, v)
             dev = PL_get_chars(ld, v, CVT_ATOM | CVT_EXCEPTION)
             dev === nothing && return FFALSE
@@ -139,7 +139,7 @@ function pl_setopt2_va(
         elseif _sym_is(a, :nodelay) && arity <= 1
             enable = true
             if arity == 1
-                v = new_term_ref(ld)
+                v = PL_new_term_ref(ld)
                 _PL_get_arg(ld, 1, opt, v)
                 b = PL_get_bool(ld, v)
                 b === nothing && return PL_domain_error(ld, "boolean", v) ? FTRUE : FFALSE
@@ -151,7 +151,7 @@ function pl_setopt2_va(
             rc = nbio_setopt_int(ld, socket, SOL_SOCKET, SO_BROADCAST, Cint(1))
             return rc == 0 ? FTRUE : FFALSE
         elseif _sym_is(a, :dispatch) && arity == 1
-            v = new_term_ref(ld)
+            v = PL_new_term_ref(ld)
             if PL_get_arg(ld, 1, opt, v)
                 val = PL_get_bool(ld, v)
                 val === nothing ||
@@ -168,7 +168,7 @@ function pl_setopt2_va(
                 ok = PL_permission_error(ld, what, "socket", Socket)
                 return ok ? FTRUE : FFALSE
             end
-            v = new_term_ref(ld)
+            v = PL_new_term_ref(ld)
             _PL_get_arg(ld, 1, opt, v)
             multiaddr = zeros(UInt8, 16)
             nbio_get_ip4(ld, v, multiaddr, true) || return FFALSE   # the error is pending
@@ -200,7 +200,7 @@ function pl_setopt2_va(
                 return FTRUE
             end
         elseif _sym_is(a, :sndbuf) && arity == 1
-            v = new_term_ref(ld)
+            v = PL_new_term_ref(ld)
             _PL_get_arg(ld, 1, opt, v)
             bufsize = PL_get_integer(ld, v)
             bufsize === nothing && return PL_domain_error(ld, "integer", v) ? FTRUE : FFALSE
@@ -227,7 +227,7 @@ function pl_getopt2_va(
     na = PL_get_name_arity(ld, opt)
     if na !== nothing && na[2] >= 1
         a, arity = na
-        a1 = new_term_ref(ld)
+        a1 = PL_new_term_ref(ld)
         _PL_get_arg(ld, 1, opt, a1)
         if _sym_is(a, :file_no) && arity == 1
             s = nbio_fd(socket)
@@ -444,7 +444,7 @@ end
 # PORT: socket.c atom_domain_error as _atom_domain_error
 # (the underscore: src/pl-load.jl has its own `atom_domain_error`)
 function _atom_domain_error(ld::PL_local_data{T}, domain::String, a::T)::Bool where {T}
-    t = new_term_ref(ld)
+    t = PL_new_term_ref(ld)
     PL_put_atom(ld, t, a)
     return PL_domain_error(ld, domain, t)
 end
@@ -495,8 +495,8 @@ const udp_send_options = (PL_option_t(:as, OPT_TERM), PL_option_t(:encoding, OPT
 function unify_address(
     ld::PL_local_data{T}, t::term_t, addr::Vector{UInt8}
 )::Bool where {T}
-    ip = new_term_ref(ld)
-    port = new_term_ref(ld)
+    ip = PL_new_term_ref(ld)
+    port = PL_new_term_ref(ld)
     family = reinterpret(UInt16, addr[1:2])[1]
     if family != AF_INET
         gd = ld.GD::PL_global_data{T}                   # default: assert(0)
@@ -511,7 +511,7 @@ function unify_address(
         UInt32(addr[8])
     nbio_unify_ip4(ld, ip, hip) || return false
     PL_unify_integer(ld, port, (Int(addr[3]) << 8) | Int(addr[4])) || return false
-    pair = new_term_ref(ld)
+    pair = PL_new_term_ref(ld)
     PL_cons_functor(ld, pair, _err_functor(ld, :(:), 2), ip, port) || return false
     return PL_unify(ld, t, pair)
 end
@@ -593,7 +593,7 @@ function udp_receive4_va(
     n == -1 && return FFALSE
 
     if as == PL_TERM
-        tmp = new_term_ref(ld)
+        tmp = PL_new_term_ref(ld)
         PL_put_term_from_chars(ld, tmp, rep | CVT_EXCEPTION, n, buf) || return FFALSE
         PL_unify(ld, tmp, Data) || return FFALSE
     else
@@ -688,7 +688,7 @@ end
 "-1 if `sock` is not an `AF_UNIX` socket, else whether it connected (socket.c)."
 function af_unix_connect(ld::PL_local_data, sock::plsocket, Address::term_t)::Int
     sock.domain == AF_UNIX || return -1
-    sockaddr = af_unix_address(ld, Address, PL_FILE_READ)
+    sockaddr = af_unix_address(ld, Address, Int(PL_FILE_READ))
     sockaddr === nothing && return 0
     return Int(nbio_connect(ld, sock, sockaddr) == 0)
 end
@@ -807,8 +807,8 @@ function _unify_addrinfo_list(
     ld::PL_local_data{T}, Ip::term_t, res::Ptr{addrinfo}
 )::Bool where {T}
     tail = PL_copy_term_ref(ld, Ip)
-    head = new_term_ref(ld)
-    dict = new_term_ref(ld)
+    head = PL_new_term_ref(ld)
+    dict = PL_new_term_ref(ld)
     keys = T[mk_sym(T, :host), mk_sym(T, :domain), mk_sym(T, :type), mk_sym(T, :address)]
     values = PL_new_term_refs(ld, 4)
     canonname = unsafe_load(res).ai_canonname
@@ -870,7 +870,7 @@ function pl_gethostname1_va(
             hname = _c_bytes(unsafe_load(res[]).ai_canonname)
             @ccall freeaddrinfo(res[]::Ptr{addrinfo})::Cvoid
         else
-            hname = buf[1:(findfirst(==(0x00), buf) - 1)]
+            hname = buf[1:(findfirst(==(0x00), buf)::Int - 1)]  # `buf[end]` is 0
         end
         GETHOSTNAME_CACHE[] = hname
     end

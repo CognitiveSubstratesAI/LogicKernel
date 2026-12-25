@@ -3107,7 +3107,8 @@ end
 
 # getCharExpression's `len_not_one:`.
 function _len_not_one(ld::PL_local_data{T}, p::T)::Bool where {T}
-    a = new_term_ref(ld)
+    a = PL_new_term_ref(ld)
+    a == 0 && return false
     setSlotValue!(ld, a + 1, p)
     PL_error(ld, "", 0, "\"x\" must hold one character", ERR_TYPE, mk_sym(T, :character), a)
     return false

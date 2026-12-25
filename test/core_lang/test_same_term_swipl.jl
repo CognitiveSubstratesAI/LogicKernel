@@ -88,6 +88,7 @@ end
     LK.PL_open_foreign_frame(ld)
     a, b, c = LK.PL_new_term_ref(ld), LK.PL_new_term_ref(ld), LK.PL_new_term_ref(ld)
     @test !LK.PL_same_term(ld, a, b)                        # two fresh variables
+    ld.slots[a + 1] = LK.makeRefG(LK.allocGlobalCells!(ld, 1))
     ld.slots[b + 1] = ld.slots[a + 1]                       # the same cell
     @test LK.PL_same_term(ld, a, b)
     p = LK._alloc_compound!(

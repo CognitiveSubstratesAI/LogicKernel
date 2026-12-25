@@ -671,7 +671,8 @@ end
 
 # PORT: websocket.c ws_send as pl_ws_send1_va
 # (PL_register_foreign("ws_send", 1, ws_send, 0))
-# DIVERGES: (2) varargs.
+# DIVERGES: (2) varargs; a stream no `ws_start_message/3` holds raises its permission error, where the second release of
+# upstream ends the process (`assert(0)` of Sunlock).
 "`ws_send(+WsStream)`: send the message started by `ws_start_message/3` (websocket.c)."
 function pl_ws_send1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -689,7 +690,7 @@ function pl_ws_send1_va(
 
     if rc
         rc = PL_release_stream(ld, ws)
-    else
+    elseif ws.locks > 0
         PL_release_stream(ld, ws)
     end
 

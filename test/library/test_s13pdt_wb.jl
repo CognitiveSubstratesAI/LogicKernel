@@ -83,7 +83,7 @@ end
     @test LK.S_seek64(sin, Int64(2), LK.SIO_SEEK_SET) == (2, 0)
     @test LK.Sgetc(sin) == Int('c')
     @test LK.S_control(sout, LK.SIO_FLUSHOUTPUT, nothing) == 0
-    @test LK.S_control(sin, LK.SIO_LASTERROR, nothing) == LK.SCONTROL_NONE
+    @test LK.S_control(sin, LK.SIO_LASTERROR, nothing) == -1          # Scontrol_file: EINVAL
 end
 
 @testset "S13PDT: closing gives the functions back" begin

@@ -510,8 +510,9 @@ end
             stale = [e[1] for e in SPAN_CALLEE_EXEMPT if !any(f -> f === e[1], seen)]
             isempty(stale) || println(stderr, "  span exemption no span calls: ", stale)
             @test isempty(stale)
-            # …and the pass sees the loop's callees and checks some, so it cannot pass by seeing nothing
-            @test length(seen) > count(e -> e[2] !== :growth, SPAN_CALLEE_EXEMPT)
+            # …and the pass sees the loop's callees and checks some, so it cannot pass by seeing nothing (functions, not method
+            # instances: an exempt one called with two signatures would count twice)
+            @test length(unique(seen)) > count(e -> e[2] !== :growth, SPAN_CALLEE_EXEMPT)
         end
 
     # THE JET ALLOWLIST (audit D-0433): one entry, S_read -> Sread_user, and the family around it. The raw reports of each
@@ -524,7 +525,8 @@ end
             @test length(JET_DISPATCH_ALLOWED) == 7
             @test [(a.caller, a.callee) for a in JET_DISPATCH_ALLOWED[2:end]] == [
                 (LK.Sread_filter, LK.Sfilter_read), (LK.Swrite_filter, LK.Sfilter_write),
-                (LK.Sclose_filter, LK.Sfilter_close), (LK.S_control, LK.Sfilter_control),
+                (LK.Sclose_filter, LK.Sfilter_close),
+                (LK.S_control_wrapped, LK.Sfilter_control),
                 (LK.Sseek_filter, LK.Sfilter_seek64),
                 (LK.Sseek_slots_filter, LK.Sfilter_seek_slots)
             ]
@@ -551,6 +553,7 @@ end
                 LK.Swrite_filter,
                 LK.Sclose_filter,
                 LK.S_control,
+                LK.S_control_wrapped,
                 LK.Sseek_filter,
                 LK.Sseek_slots_filter,
                 LK.S_has_seek,

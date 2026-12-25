@@ -35,7 +35,7 @@ end
 function addNameInteger(
     ld::PL_local_data{T}, list::term_t, name::String, val::Int
 )::Bool where {T}
-    head = new_term_ref(ld)
+    head = PL_new_term_ref(ld)
 
     PL_unify_list(ld, list, head, list) || return false
     f = PL_new_functor(ld, mk_sym(T, :(=)), 2)

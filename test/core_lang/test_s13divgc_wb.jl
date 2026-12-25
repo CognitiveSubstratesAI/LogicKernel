@@ -25,10 +25,12 @@ function _dg_stderr(f, ld)::String
     s = LK.Sopenmem(bufp, sizep, "w")
     old = ld.IO_streams[LK.SNO_USER_ERROR + 1]
     ld.IO_streams[LK.SNO_USER_ERROR + 1] = s
+    ld.S__iob[LK.SNO_USER_ERROR + 1] = s
     try
         f()
     finally
         ld.IO_streams[LK.SNO_USER_ERROR + 1] = old
+        ld.S__iob[LK.SNO_USER_ERROR + 1] = old
     end
     LK.Sclose(s)
     return bufp[] === nothing ? "" : String(bufp[][1:sizep[]])
@@ -116,13 +118,13 @@ function _dg_streams(f, ld; linepos=0)
     ss[1].position = LK.IOPOS()
     ss[1].position.linepos = linepos
     for i in 1:2
-        ld.IO_streams[at[i]] = ss[i]
+        ld.IO_streams[at[i]] = ld.S__iob[at[i]] = ss[i]
     end
     try
         f()
     finally
         for i in 1:2
-            ld.IO_streams[at[i]] = old[i]
+            ld.IO_streams[at[i]] = ld.S__iob[at[i]] = old[i]
         end
     end
     foreach(LK.Sclose, ss)
@@ -245,10 +247,12 @@ end
     LK.raiseSignal(ld, LK.SIG_GC)
     LK.raiseSignal(ld, LK.SIG_TUNE_GC)
     ld.IO_streams[LK.SNO_USER_ERROR + 1] = s
+    ld.S__iob[LK.SNO_USER_ERROR + 1] = s
     try
         @test LK.growStacks(ld, 0, 1, 0) == LK.BOOLEX_TRUE
     finally
         ld.IO_streams[LK.SNO_USER_ERROR + 1] = old
+        ld.S__iob[LK.SNO_USER_ERROR + 1] = old
     end
     @test !isempty(probe.seen) && all(==((true, 1, 1, 1)), probe.seen)
     @test _dg_sigmask() == before

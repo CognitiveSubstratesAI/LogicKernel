@@ -1,4 +1,4 @@
-# ORIGINAL (S13CPPX): packages/cpp/test_ffi.pl, unchanged, one row per test unit, against the predicates of
+# ORIGINAL: (S13CPPX) packages/cpp/test_ffi.pl, unchanged, one row per test unit, against the predicates of
 # packages/cpp/test_ffi.jl. Upstream's test passes every unit (its blocked tests are skipped), so each row is one
 # answer. No unit of test_ffi.pl depends on C++: the plugin is C. NOT RUN when written (edit-only step).
 
@@ -37,7 +37,9 @@ _cx_goal(name::Symbol, args...) =
     st, ball = LK.load_file!(gd, ld, _CX_PL)
     @test st === :ok && ball === nothing
     for unit in _CX_UNITS
-        ok = _cx_count(ld, _cx_goal(:run_tests, lk_sym(_CX, Symbol(unit)))) == 1
+        run = _cx_goal(:run_tests, lk_sym(_CX, Symbol(unit)))       # the file is a module: `user` has no run_tests/1
+        run = LK.mk_expr(_CX, _CX[lk_sym(_CX, Symbol(":")), lk_sym(_CX, :plunit), run])
+        ok = _cx_count(ld, run) == 1
         ok || println("unit failed: ", unit)
         @test ok
     end
@@ -59,7 +61,7 @@ _cx_goal(name::Symbol, args...) =
 end
 
 "The number of answers of `test_ffi:query_rc_status_str(Rc, Flags, Bool, S), atom_string(Text, S)`."
-function _cx_rc(ld, rc::Int, flags::Int, bool::Symbol, text::String)::Int
+function _cx_rc(ld, rc::Int, flags::Int, bool::Bool, text::String)::Int
     s = lk_var(_CX, UInt64(1))
     q = LK.mk_expr(
         _CX,
@@ -69,7 +71,7 @@ function _cx_rc(ld, rc::Int, flags::Int, bool::Symbol, text::String)::Int
                 :query_rc_status_str,
                 lk_gnd(_CX, Int64(rc)),
                 lk_gnd(_CX, Int64(flags)),
-                lk_sym(_CX, bool),
+                lk_sym(_CX, Symbol(string(bool))),
                 s
             )
         ]
@@ -88,12 +90,12 @@ end
     @test st === :ok && ball === nothing
     ext = Int(LK.PL_Q_EXT_STATUS)
     for (rc, flags, bool, text) in (
-        (-1, ext, :false, "exception"), (0, ext, :false, "false"), (1, ext, :true, "true"),
-        (2, ext, :true, "last"), (255, ext, :true, "yield"), (7, ext, :false, "???"),
-        (0, 0, :false, "FALSE"), (2, 0, :true, "TRUE"), (-1, 0, :true, "TRUE")
+        (-1, ext, false, "exception"), (0, ext, false, "false"), (1, ext, true, "true"),
+        (2, ext, true, "last"), (255, ext, true, "yield"), (7, ext, false, "???"),
+        (0, 0, false, "FALSE"), (2, 0, true, "TRUE"), (-1, 0, true, "TRUE")
     )
         @test _cx_rc(ld, rc, flags, bool, text) == 1
-        @test _cx_rc(ld, rc, flags, bool === :true ? :false : :true, text) == 0
+        @test _cx_rc(ld, rc, flags, !bool, text) == 0
     end
     info(a, b, c) = LK.mk_expr(
         _CX,

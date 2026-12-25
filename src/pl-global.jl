@@ -1276,7 +1276,8 @@ end
 # `thread_state`, src/pl-incl.jl). A new local data names the main thread's record, `gd.thread.infos[1]`, which `initPrologThreads!`
 # makes with the database; `alloc_thread` (src/pl-thread.jl) makes a record and a local data of its own. DIVERGES: every local data
 # made by `PL_local_data{T}(gd)` names the same record (upstream: one local data per thread), so two engines of one database are both
-# thread 1 until `alloc_thread` makes the second; the record names the first that `_set_main_engine!` (src/pl-thread.jl) enters, and
+# thread 1 until `alloc_thread` makes the second; the record names the first that `_set_main_engine!` (src/pl-thread.jl) enters, and that is
+# the main engine from then on; until then it is the one made last, in the slot of the task that made it (`_TLD_set_main!`, S13MAINLD), and
 # `gd.thread.host_engines` knows them all (S13GCLIFT3).
 """
     PL_local_data{T}(gd)
@@ -1558,6 +1559,7 @@ function PL_local_data{T}(
 ) where {T}
     ld = _bare_local_data(gd)
     ld.encoding = encoding  # initEncoding: before the streams are opened
+    _TLD_set_main!(gd, ld)  # initPrologThreads (pl-thread.c:1022): the task that makes the engine of thread 1 is the main thread
     _note_host_engine!(gd, ld)      # its stacks are made: an atom collection may read them from now on
     initTracer(ld)          # setupProlog (pl-setup.c:170): leashing and visible ports; before initIO, as in the C
     dl = gd.locale.default_locale   # initLocale (pl-setup.c:176): LD->locale.current = acquireLocale(def)
@@ -1808,6 +1810,11 @@ const GLOBAL_INITIAL = 8192
 # setup:1601/1604 `mintrail = 4*SIZEOF_WORD K`, `itrail = nextStackSizeAbove(mintrail-1)`: 32 KB, here in entries.
 "The entries of a new trail (pl-setup.c `allocStacks`'s `itrail`): the modelled `trail_size` starts here (G1)."
 const TRAIL_INITIAL = 4096
+
+# ORIGINAL: the sum of the three sizes above. `allocStacks` makes them whatever the limit is (pl-setup.c:1597-1639), and only a growth looks
+# at the limit (pl-gc.c `grow_stacks`), so a thread with a smaller `stack_limit` runs in them.
+"The words the three stacks of a new thread hold, which no `stack_limit` takes away (pl-setup.c `allocStacks`)."
+const STACKS_INITIAL = LOCAL_INITIAL + GLOBAL_INITIAL + TRAIL_INITIAL
 
 # The `stack_limit` flag's default, 1 GiB (swipl 10.1.16: `1073741824`), here in positions.
 "The default `stacks_limit`, in positions: `stack_limit`'s default of 1 GiB, in words."

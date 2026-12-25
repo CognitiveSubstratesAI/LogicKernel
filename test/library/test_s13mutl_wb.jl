@@ -14,6 +14,7 @@ const _MUTL = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt
     t = LK.PL_new_term_ref(ld)
     @test LK.PL_put_atom(ld, t, LK.mk_sym(_MUTL, :s13mutl_onclose))
     s = LK.Sopen_string(ld, UInt8[], 0, "r")
+    @test LK.getStream(s) === s                         # the context holds its stream as PL_get_stream answers it: locked
     ctx = LK.alloc_range_context(gd, ld, s)
     ctx.onclose = LK.PL_record(ld, t)
     LK.free_range_context(ld, ctx)

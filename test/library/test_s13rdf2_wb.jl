@@ -419,7 +419,7 @@ _rdft(ld, s::AbstractString) = LK.fetch_atom_text(ld, _rdfw(ld, s))
 
 "The reference count of the atom `s`."
 _rdfrefs(ld, s::AbstractString) =
-    LK.ATOM_REF_COUNT(LK.atomValue(ld.atoms, _rdfw(ld, s)).references)
+    LK.ATOM_REF_COUNT((@atomic LK.atomValue(ld.atoms, _rdfw(ld, s)).references))
 
 "Order of the `Int` keys of the test lists."
 _rdf_intcmp(k::Int, p::Int, ::Nothing)::Int = cmp(k, p)

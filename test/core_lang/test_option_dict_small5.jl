@@ -122,11 +122,13 @@ end
     @test f !== nothing && lk_eq(
         f, LK.mk_expr(_OD, _OD[_od_sym("type_error"), _od_sym("integer"), _od_sym("foo")])
     )
-    # OPT_BOOL given an integer: type_error(bool, 1) (swipl: write_term(a, _{quoted:foo}) raises type_error(bool, foo))
-    @test scan(_od_dict(ld, [("b", 1)])) === nothing
+    # OPT_BOOL given an integer: 1 is true (swipl: write_term('A', _{quoted:1}) writes 'A' quoted), 2 is type_error(bool, 2)
+    vals = scan(_od_dict(ld, [("b", 1)]))
+    @test vals !== nothing && vals[2] === true
+    @test scan(_od_dict(ld, [("b", 2)])) === nothing
     f = _od_formal(ld)
     @test f !== nothing &&
-        lk_eq(f, LK.mk_expr(_OD, _OD[_od_sym("type_error"), _od_sym("bool"), _od_gnd(1)]))
+        lk_eq(f, LK.mk_expr(_OD, _OD[_od_sym("type_error"), _od_sym("bool"), _od_gnd(2)]))
     # OPT_ATOM given an integer: type_error(atom, 2)
     @test scan(_od_dict(ld, [("a", 2)])) === nothing
     f = _od_formal(ld)

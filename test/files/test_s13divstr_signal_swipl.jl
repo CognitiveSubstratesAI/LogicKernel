@@ -56,7 +56,8 @@ end
     Base.link_pipe!(p; reader_supports_async=true, writer_supports_async=true)
     h = LK.Sjulia_io(p.out, false)
     s = LK.IOSTREAM()
-    @test LK.S__engine(s) === nothing                       # no engine registered it
+    @test LK.S__engine(s) === ld                            # no engine registered it: the main thread's own
+    @test fetch(Threads.@spawn LK.S__engine(s)) === nothing # a task attached to nothing
     s.ld = ld
     @test LK.S__engine(s) === ld
     fd = Cint(LK.S__julia_fd(h))

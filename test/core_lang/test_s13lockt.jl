@@ -220,6 +220,7 @@ end
         ("install_shared_table", () -> LK.install_shared_table(gd, vt, a.variant, other))
     ]
     for (name, f) in operations
+        ran[] = false                                    # COMPLETE_WORKLIST's code sets it, once it has the mutex
         _, early, seen = _lt_hold(
             f, [mutex], () -> false, 0.5, () -> (_lt_leaves_free(gd), ran[])
         )

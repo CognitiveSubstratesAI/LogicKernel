@@ -150,8 +150,6 @@ end
     @test LK.PL_get_arg(ld, 3, t, a) && LK.PL_is_variable(ld, a)
     @test !LK.PL_get_arg(ld, 0, t, a)                        # index > 0
     @test !LK.PL_get_arg(ld, 4, t, a)                        # --index < arity
-    @test fatal_text(() -> LK.PL_get_arg(ld, -1, t, a), ld) ==
-        "PL_get_arg() negative index: -1"
     @test !LK.PL_get_arg(ld, 1, t + 1, a)                    # an atom
     @test !LK.PL_get_arg(ld, 1, t + 2, a) && !LK.PL_get_arg(ld, 1, t + 3, a)
     @test LK.PL_get_arg(ld, 1, t + 4, a) && LK.PL_get_integer(ld, a) == 1    # a list cell: '[|]'(1, [])
@@ -165,6 +163,10 @@ end
     @test LK.PL_get_compound_name_arity(ld, t + 3) === nothing
     n, ar = LK.PL_get_compound_name_arity(ld, t + 4)
     @test lk_name(n) === Symbol("[|]") && ar == 2
+    # (the last row on its engine: with no query open the halt hooks of the process end run in a query_loop that empties the stacks,
+    # pl-pro.c resetProlog(LD->query == NULL), so the references are gone)
+    @test fatal_text(() -> LK.PL_get_arg(ld, -1, t, a), ld) ==
+        "PL_get_arg() negative index: -1"
     # a compound whose head is no symbol (the kernel's `$expr/n`): named $expr, all its children its arguments
     ld2, t2 = _fa_engine(_R[mk_expr(_R, _R[_rv(9), _rs("a")])])
     n, ar = LK.PL_get_compound_name_arity(ld2, t2)
@@ -256,12 +258,13 @@ end
     @test lk_name(LK.PL_functor_name(ld, f0)) === :k && LK.PL_functor_arity_sz(ld, f0) == 0
     @test LK.PL_functor_arity(ld, _fa_functor(ld, "k", 0)) == 0
     @test LK.PL_functor_arity(ld, ld.functor_dot2) == 2
-    @test fatal_text(() -> LK.PL_new_functor(ld, _rs("f"), -1), ld) ==
-        "Arity out of range: -1"
     # a functor from PL_new_functor builds the term PL_put_functor puts (the functor word of the same name and arity)
     LK.PL_new_functor(ld, _rs("h"), 2)
     @test LK.PL_put_functor(ld, t, _fa_functor(ld, "h", 2))
     @test LK.PL_is_functor(ld, t, _rs("h"), 2)
+    # the last row: the process end empties the stacks
+    @test fatal_text(() -> LK.PL_new_functor(ld, _rs("f"), -1), ld) ==
+        "Arity out of range: -1"
 end
 
 # LK-ONLY (pl-fli.c:1033-1081, :2074-2102, :871-893): PL_atom_chars is the atom's name bytes (stringAtom), a wide atom's
@@ -1347,10 +1350,14 @@ end
 
 # LK-ONLY: PL_unify_termv takes the vector the variadic call collects; PL_unify_term is its variadic form.
 @testset "LK-ONLY: PL_unify_termv (pl-fli.c:3997)" begin
-    gd, ld, t = _fa_gengine(_R[_rv(1), _rv(2)])
+    gd, ld, t = _fa_gengine(_R[_rv(1), _rv(2), _rv(3)])
     @test LK.PL_unify_termv(gd, ld, t, Any[LK.PL_ATOM, _rs("v")]) && _fa_atom(ld, t) === :v
     @test LK.PL_unify_termv(gd, ld, t + 1, [LK.PL_INT, 9]) &&
         LK.PL_get_integer(ld, t + 1) == 9
+    # a wide text may be a range of a longer one (sgml's local name after the colon)
+    w = UInt32[0x78, 0x3a, 0x61, 0x20ac]
+    @test LK.PL_unify_termv(gd, ld, t + 2, (LK.PL_NWCHARS, 2, view(w, 3:4))) &&
+        _fa_atom(ld, t + 2) === Symbol("a€")
 end
 
 # PL_unify_blob, PL_put_blob, PL_get_blob, PL_blob_data (group G) ──────────────────────────────────────────────────
@@ -1482,18 +1489,20 @@ end
 
 # PL_throw, PL_rethrow, PL_warning, PL_fatal_error (group I) ───────────────────────────────────────────────────────
 
-"`(rc, text)` of `f()` with `user_error` a memory stream: `rc`, and what was written to it."
+"`(rc, text)` of `f()` with `user_error` and the process's `Serror` a memory stream: `rc`, and what was written to it."
 function _fa_uerr(ld, f)
     buf = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
     sz = Ref(0)
     s = LK.Sopenmem(buf, sz, "w")
     s.encoding = LK.ENC_UTF8
-    old = ld.IO_streams[LK.SNO_USER_ERROR + 1]
+    old, oldp = ld.IO_streams[LK.SNO_USER_ERROR + 1], ld.S__iob[LK.SNO_USER_ERROR + 1]
     ld.IO_streams[LK.SNO_USER_ERROR + 1] = s
+    ld.S__iob[LK.SNO_USER_ERROR + 1] = s                       # Sdprintf writes to Serror (S__iob), not to user_error
     rc = try
         f()
     finally
         ld.IO_streams[LK.SNO_USER_ERROR + 1] = old
+        ld.S__iob[LK.SNO_USER_ERROR + 1] = oldp
     end
     LK.Sclose(s)
     return rc, buf[] === nothing ? "" : String(copy(buf[][1:sz[]]))
@@ -1525,7 +1534,8 @@ end
     @test LK.PL_get_arg(ld, 1, ex, a) && LK.PL_get_integer(ld, a) == 7
     @test LK.PL_rethrow(ld) === false
     @test ld.exception_term == ex
-    @test_throws ErrorException LK.PL_throw(ld, t + 1)
+    # the last row: the process end empties the stacks
+    @test fatal_text(() -> LK.PL_throw(ld, t + 1), ld) == "Cannot throw variable exception"     # pl-fli.c:4995
 end
 
 # LK-ONLY (pl-init.c:2348-2399, pl-fli.c:5886): PL_warning returns false whatever it prints. With the local stack out of stack, or a
@@ -1606,9 +1616,10 @@ A database (with the clauses `rows`) with the seam off (`halt_exit` false) and t
 reaching `PL_halt` or `sysError` neither ends the test process nor a mutant reaching `pl_break` or PL_QUERY_GETC reads the real stdin.
 """
 function _fa_hdb0(
-    rows::Vector{Tuple{_R, Union{Nothing, _R}}}=Tuple{_R, Union{Nothing, _R}}[]
+    rows::Vector{Tuple{_R, Union{Nothing, _R}}}=Tuple{_R, Union{Nothing, _R}}[];
+    booted::Bool=true
 )
-    db = _rdb(rows)
+    db = booted ? _rdb(rows) : _rdb_unbooted(rows)
     db.gd.halt_exit = false
     LK.set_standard_stream!(db.ld, LK.SNO_USER_INPUT, IOBuffer())
     LK.set_standard_stream!(db.ld, LK.SNO_USER_OUTPUT, IOBuffer())
@@ -1664,7 +1675,8 @@ end
 # -72057594037927936 (10.1.20 has LMASK_BITS 7; the kernel has 8, swipl-devel bb4ccf71, src/pl-incl.jl), version 100120, encoding utf8. The USER_CPU row is a sandwich (the clock moves between two reads).
 @testset "LK-ONLY: PL_query (pl-fli.c:6046)" begin
     gd, ld = _fa_hdb()
-    ld.IO_streams[LK.SNO_USER_INPUT + 1] = nothing                                   # no user_input unless a row sets one
+    ld.IO_streams[LK.SNO_USER_INPUT + 1] = nothing                                   # no user_input and no Sinput unless a row sets one
+    ld.S__iob[LK.SNO_USER_INPUT + 1] = nothing
     Q = (q) -> LK.PL_query(gd, ld, q)
     gd.cmdline.appl_argv = ["a", "b", "c"]
     @test Q(LK.PL_QUERY_ARGC) === 3
@@ -1689,15 +1701,15 @@ end
     # PL_QUERY_MAX_THREADS: the O_PLMT arm of the pin: the message on user_error (Sdprintf), the answer 100000 (:6072-6075)
     @test _fa_uerr(ld, () -> Q(LK.PL_QUERY_MAX_THREADS)) ==
         (100000, "PL_query(PL_QUERY_MAX_THREADS) is no longer supported\n")
-    # PL_QUERY_GETC: Sgetchar() on user_input: the bytes, then -1 at the end; no user_input: -1 (DIVERGES (c))
+    # PL_QUERY_GETC: Sgetchar() on Sinput (S__iob): the bytes, then -1 at the end; no Sinput: -1 (DIVERGES (c))
     s = LK.Sopenmem(Ref{Union{Nothing, Vector{UInt8}}}(UInt8[0x61, 0x62]), Ref(2), "r")
-    ld.IO_streams[LK.SNO_USER_INPUT + 1] = s
+    ld.S__iob[LK.SNO_USER_INPUT + 1] = s
     LK.Sset_ttymode(s, LK.TTY_RAW)                                  # PopTty(Sinput, &ttytab, false): the recorded mode again
     gd.os_tty.tab.state = LK.Termios()                              # what is saved is kept (no terminal: nothing is restored)
     @test (Q(LK.PL_QUERY_GETC), Q(LK.PL_QUERY_GETC), Q(LK.PL_QUERY_GETC)) === (97, 98, -1)
     @test LK.Sttymode(s) == LK.TTY_COOKED && gd.os_tty.tab.state !== nothing
     gd.os_tty.tab.state = nothing
-    ld.IO_streams[LK.SNO_USER_INPUT + 1] = nothing
+    ld.S__iob[LK.SNO_USER_INPUT + 1] = nothing
     @test Q(LK.PL_QUERY_GETC) === -1
     # no arm above is the default arm: no system error was reported, the seam recorded no exit
     @test isempty(gd.halt_exited)
@@ -1752,13 +1764,32 @@ end
     @test _fa_uerr(ld, bt) == (true, "")
 end
 
+# BREAK in a query that is running, as break/0 is reached. With no query at all query_loop empties the stacks (pl-pro.c:151, :77-79), so the
+# frame pl_break's saveWakeup opened is gone when restoreWakeup looks for it, there as here. The query stays open: the database is the row's own.
+function _fa_break(db)
+    gd, ld = db.gd, db.ld
+    proc = LK.lookupProcedure(_rs(Symbol("\$query_loop")), 0, LK.MODULE_system(gd))
+    @test LK.PL_open_query(gd, ld, nothing, LK.PL_Q_NORMAL, proc, 0) != 0
+    fid = LK.PL_open_foreign_frame(ld)
+    rc = LK.PL_action(gd, ld, LK.PL_ACTION_BREAK)
+    LK.PL_close_foreign_frame(ld, fid)
+    return rc
+end
+
 # LK-ONLY (pl-fli.c:5973-5975, pl-pro.c:285): BREAK is pl_break(): the answer of the nested `$query_loop` goal in `system` (a fact: true, fail: false).
 @testset "LK-ONLY: PL_action BREAK (pl-fli.c:5973)" begin
     for (body, want) in ((nothing, true), (_rs(:fail), false))
-        db = _fa_hdb0()
+        db = _fa_hdb0(; booted=false)                   # the stand-in is the only `$query_loop`: a booted database has the toplevel's
         _fa_sys!(db, Symbol("\$query_loop"), body)
-        @test LK.PL_action(db.gd, db.ld, LK.PL_ACTION_BREAK) === want
+        @test _fa_break(db) === want
     end
+end
+
+# the toplevel's own `$query_loop` at the end of the input: swipl 10.1.20, `swipl -g "(break->X=t;X=f),writeln(X)" </dev/null`, prints t
+@testset "PL_action BREAK of a booted database ends with the input" begin
+    db = _fa_hdb0()
+    @test _fa_break(db) === true
+    @test db.ld.exception_term == 0
 end
 
 # LK-ONLY (pl-fli.c:5983-5985, pl-pro.c abortProlog): the action is abortProlog(): false, with unwind(abort) pending.
@@ -1789,13 +1820,14 @@ end
 end
 
 # LK-ONLY (pl-fli.c:5382-5411): PL_open_resource answers the stream the third argument of `$rc:c_open_resource/3` names; a goal that fails and an
-# answer that is no stream give NULL (`nothing`), errno ENOENT. The predicate is a stand-in: the one of boot/rc.pl needs a boot.
+# answer that is no stream give NULL (`nothing`), errno ENOENT. The predicate is a stand-in, on a database without boot/rc.pl: the clause of
+# that file would be the first.
 @testset "LK-ONLY: PL_open_resource sets errno (pl-fli.c:5383)" begin
     for (third, body, found) in (
         (_rv(3), _rs(:fail), false), (_rs("fa_no_stream"), nothing, false),
         (_rs("user_error"), nothing, true)
     )
-        db = _fa_hdb0()
+        db = _fa_hdb0(; booted=false)
         rc = LK.lookupModule(db.gd, _rs(Symbol("\$rc")))
         pr = LK.lookupProcedure(_rs(:c_open_resource), 3, rc)
         cl = LK.compileClause(
@@ -2512,7 +2544,15 @@ end
         st = LK.wic_state{_R}()
         st.wicFile = "é"
         @test !LK.qlfError(ld, st, "bad")
-        @test ld.exception_term == 0                    # the && chain stops at PL_unify_chars
+        # the && chain stops at PL_unify_chars: the error pending is textToAtom's text_error (pl-text.c:476-483), not a qlf_format_error
+        ex = ld.exception_term
+        @test ex != 0
+        a = LK.PL_new_term_ref(ld)
+        @test LK.PL_get_arg(ld, 1, ex, a)
+        na = LK.PL_get_name_arity(ld, a)
+        @test na !== nothing && lk_name(na[1]) === :syntax_error && na[2] == 1
+        @test LK.PL_get_arg(ld, 1, a, a) &&
+            _fa_atom(ld, a) === :illegal_multibyte_sequence
         gd = LK.PL_global_data{_R}()
         ld2 = LK.PL_local_data{_R}(gd)
         LK.PL_open_foreign_frame(ld2)

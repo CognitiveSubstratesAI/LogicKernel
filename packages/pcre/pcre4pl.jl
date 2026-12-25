@@ -718,8 +718,7 @@ function re_save_fields(
 end
 
 # PORT: pcre4pl.c load_pcre as re_load_fields
-# DIVERGES: the part of `load_pcre` up to the recompile; `load_pcre` has the rest. `PL_qlf_get_atom` raises in this kernel
-# (src/pl-qlf.jl), so a saved regex cannot be read back until `getBlob` sets the read state it needs.
+# DIVERGES: the part of `load_pcre` up to the recompile; `load_pcre` has the rest.
 "Read the fields `save_pcre` wrote from a state file into a regex; nothing on a failure (pcre4pl.c `load_pcre`)."
 function re_load_fields(
     ld::PL_local_data{T}, fd::IOSTREAM
@@ -1513,7 +1512,7 @@ function re_put_capval(
         return PL_put_chars(ld, t, Int(REP_UTF8) | PL_STRING, len, s)
     elseif ctype == CAP_INTEGER || ctype == CAP_FLOAT || ctype == CAP_NUMBER ||
         ctype == CAP_TERM
-        return PL_put_term_from_chars(ld, t, REP_UTF8, s, len)
+        return PL_put_term_from_chars(ld, t, REP_UTF8, len, s)
     elseif ctype == CAP_RANGE
         av = PL_new_term_refs(ld, 2)
         cs = re_bytep_to_charp(subject, Int(cstart))
@@ -1600,7 +1599,7 @@ end
 # DIVERGES: 25.
 "A copy of `re` with its own flag pairs, the match and start flags reset, sharing `pattern`, `code` and `capture_names` (stand-in for pcre4pl.c `get_re_copy`)."
 function re_copy_for_match(re::re_data)::re_data
-    cp(f::re_options_flags) = re_options_flags(f.seen, f.flags)
+    cp = (f::re_options_flags) -> re_options_flags(f.seen, f.flags)
     c = re_data(
         re.pattern, re.serial, cp(re.compile_options_flags), cp(re.capture_type),
         cp(re.optimise_flags), cp(re.jit_options_flags),
@@ -1720,8 +1719,9 @@ function re_portray_(
         print(io, sep[], "{", Int(re.capture_size))
         for i in 0:Int(re.capture_size)
             cn = re.capture_names[i + 1]
-            if cn.name !== nothing
-                name = re_atom_chars(cn.name)
+            cname = cn.name
+            if cname !== nothing
+                name = re_atom_chars(cname)
                 print(io, sep2, i, ":", name, ":", re_cap_type_str(cn.type))
                 sep2 = " "
             else

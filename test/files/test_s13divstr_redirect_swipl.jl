@@ -51,7 +51,10 @@ end
     memory() = (Ref{Union{Nothing, Vector{UInt8}}}(nothing), Ref(0))
     data, size = memory()
     err = LK.Sopenmem(ld, data, size, "w")
-    LK.setStandardStream(ld, LK.SNO_USER_ERROR, err)
+    ld.S__iob[LK.SNO_USER_ERROR + 1] = err                  # Serror; user_error is another stream and gets nothing
+    udata, usize = memory()
+    uerr = LK.Sopenmem(ld, udata, usize, "w")
+    LK.setStandardStream(ld, LK.SNO_USER_ERROR, uerr)
     out = LK.Sopenmem(ld, memory()..., "w")
     LK.setStandardStream(ld, LK.SNO_CURRENT_OUTPUT, out)
     LK.pushOutputContext(ld, LK.Sopenmem(ld, memory()..., "w"))
@@ -60,6 +63,8 @@ end
     @test LK.Scurout(ld) === LK.Suser_output(ld)
     LK.Sflush(err)
     @test String(data[][1:size[]]) == "[1] current_output closed; set to user_output\n"
+    LK.Sflush(uerr)
+    @test usize[] == 0
 end
 
 @testset "S13DIVSTR4: bytes a Julia IO holds count as input" begin

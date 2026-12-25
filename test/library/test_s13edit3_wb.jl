@@ -21,7 +21,7 @@ function _e3_terms(ld, texts::Union{Nothing, String}...)
         s === nothing && continue
         b = Vector{UInt8}(s)
         @assert LK.PL_put_term_from_chars(
-            ld, t + i - 1, LK.CVT_EXCEPTION | LK.REP_UTF8, b, length(b))
+            ld, t + i - 1, LK.CVT_EXCEPTION | LK.REP_UTF8, length(b), b)
     end
     return t
 end
@@ -53,7 +53,7 @@ function _e3_is_arg(ld, t, i::Int, a::Symbol)
     x = LK.PL_new_term_ref(ld)
     @assert LK.PL_get_arg(ld, i, t, x)
     na = LK.PL_get_name_arity(ld, x)
-    return na !== nothing && na[1] == LK.mk_sym(_E3, a) && na[2] == 0
+    return na !== nothing && lk_eq(na[1], LK.mk_sym(_E3, a)) && na[2] == 0
 end
 
 "`user_error` of `ld` turned into memory, and `bootsession` set so a warning is written there; returns the text so far."
@@ -87,7 +87,7 @@ end
     @test ld.exception_term == 0
     @test !LK.el_find_library(ld, "libedit_s13edit4_absent.so.2")
     name, arity, f = _e3_formal(ld)
-    @test name == LK.mk_sym(_E3, :shared_object) && arity == 2
+    @test lk_eq(name, LK.mk_sym(_E3, :shared_object)) && arity == 2
     @test _e3_is_arg(ld, f, 1, :open)
     msg = LK.PL_new_term_ref(ld)
     @test LK.PL_get_arg(ld, 2, f, msg)
@@ -116,7 +116,7 @@ end
     t = _e3_terms(ld, "f(x)", nothing)
     @test _e3_call(LK.pl_el_history_encoded2_va, ld, t, 2) == LK.FFALSE
     name, arity, f = _e3_formal(ld)
-    @test name == LK.mk_sym(_E3, :type_error) && arity == 2
+    @test lk_eq(name, LK.mk_sym(_E3, :type_error)) && arity == 2
     @test _e3_is_arg(ld, f, 1, :string)
 end
 
@@ -127,7 +127,7 @@ end
     @test ld.exception_term == 0
     @test _e3_call(LK.pl_unwrap1_va, ld, t, 1) == LK.FFALSE
     name, arity, f = _e3_formal(ld)
-    @test name == LK.mk_sym(_E3, :domain_error) && arity == 2
+    @test lk_eq(name, LK.mk_sym(_E3, :domain_error)) && arity == 2
     @test _e3_is_arg(ld, f, 1, :libedit_input)
     @test _e3_is_arg(ld, f, 2, :user_input)
 end
@@ -257,7 +257,7 @@ end
     t = _e3_terms(ld, "files")
     LK.PL_domain_error(ld, "lk_pending", t)              # what an install function leaves behind
     @test activate(t) == LK.FFALSE
-    @test _e3_formal(ld)[1] == LK.mk_sym(_E3, :domain_error)   # that exception, not an existence_error
+    @test lk_eq(_e3_formal(ld)[1], LK.mk_sym(_E3, :domain_error))   # that exception, not an existence_error
 end
 
 @testset "el_addfn/4 keeps the name and help bytes libedit points into (DIVERGES)" begin

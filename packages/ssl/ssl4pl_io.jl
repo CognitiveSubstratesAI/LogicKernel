@@ -121,7 +121,7 @@ function ssl_lib_init(gd::PL_global_data{T})::Int where {T}
         CRYPTO_EX_INDEX_SSL_CTX, 0, C_NULL, C_NULL, dup, free
     )
     if gd.ssl_ctx_idx < 0
-        print(stderr, "Cannot register application data\n")
+        print(_std_io(Base.stderr, 2), "Cannot register application data\n")
         return -1
     end
 
@@ -295,6 +295,7 @@ function Sfilter_read(
     instance::PL_SSL_INSTANCE{T}, mem::Vector{UInt8}, from::Int, size::Int
 )::Int where {T}
     ld = GLOBAL_LD()
+    ld === nothing && return -1
     ld isa PL_local_data{T} || return -1
     ssl = instance.ssl
 
@@ -325,6 +326,7 @@ function Sfilter_write(
     instance::PL_SSL_INSTANCE{T}, mem::Vector{UInt8}, from::Int, size::Int
 )::Int where {T}
     ld = GLOBAL_LD()
+    ld === nothing && return -1
     ld isa PL_local_data{T} || return -1
     ssl = instance.ssl
 

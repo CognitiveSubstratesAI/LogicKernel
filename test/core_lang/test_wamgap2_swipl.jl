@@ -80,6 +80,7 @@ function _wg2_put(
 )
     ld = db.ld
     s = _wg2_open(db, op, operands, args; lits, procs)
+    LK.PL_open_foreign_frame(ld)                # a term reference belongs to a frame newer than the running one (pl-fli.c valid_term_t)
     t = LK.PL_new_term_ref(ld)
     l0, g0 = ld.lTop, ld.gTop
     rc, pop = LK.put_vm_call(ld, t, s.fr, s.PC, op, has_firstvar)
@@ -402,12 +403,14 @@ end
         db.gd, ld, nothing, LK.PL_Q_NORMAL, _rproc(db, _rs("true")), args
     )
     q = ld.queries[LK.QueryFromQid(ld, qid)]
+    fid2 = LK.PL_open_foreign_frame(ld)                     # a handle is in a frame (pl-fli.c:240 check_term_t)
     t = LK.PL_new_term_ref(ld)
     @test LK.PL_put_choice(ld, t, 0) === true
     @test lk_eq(lk_answer(ld, t), _rs("none"))
     @test q.choice != 0
     @test LK.PL_put_choice(ld, t, q.choice) === true
     @test lk_eq(lk_answer(ld, t), _rg(ld.choices[q.choice].base))
+    LK.PL_close_foreign_frame(ld, fid2)
     LK.PL_close_query(ld, qid)
     LK.PL_discard_foreign_frame(ld, fid)
 

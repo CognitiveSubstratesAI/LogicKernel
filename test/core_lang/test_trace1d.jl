@@ -204,6 +204,8 @@ end
 
 @testset "TRACE1D interruptHandler, unsafe: e, end of file and the key a (pl-trace.c:2060-2076)" begin
     gd, ld, cl, h = _tdhand(_TD)
+    # the hand's frames have no query below them, and PL_cleanup's resetProfiler walks from the environment to its query (pl-prof.c)
+    env, ld.environment_frame = ld.environment_frame, 0
     # e: exitFromDebugger("", 4): "exit (status 4)", PL_halt(4), and the handler returns (no further key is read)
     n0 = length(gd.halt_exited)
     @test _tdint(ld, "e\nc\n", false) == _TD_WARN * _TD_PROMPT * "exit (status 4)\n"
@@ -212,6 +214,7 @@ end
     n1 = length(gd.halt_exited)
     @test _tdint(ld, "", false) == _TD_WARN * _TD_PROMPT * "EOF: " * "exit (status 4)\n"
     @test length(gd.halt_exited) == n1 + 1
+    ld.environment_frame = env
     # a second thread: "exit session" and the request recorded, then the unwind: the exception is pending, no halt
     n2 = length(gd.halt_exited)
     tid = ld.thread_info.pl_tid
@@ -243,8 +246,11 @@ end
 @testset "TRACE1D interruptHandler, safe: interrupt(begin), interrupt(end) (pl-trace.c:2043-2062)" begin
     gd, ld, cl, h = _tdhand(_TD)
     n0 = length(ld.messages)
-    # c: printMessage(debug, interrupt(begin)) before the key and interrupt(end) after: two messages of four entries, nothing on user_error
-    @test _tdint(ld, "c\n", true) == ""
+    # c: printMessage(debug, interrupt(begin)) before the key and interrupt(end) after: two messages of four entries. Their texts go to
+    # Serror, the process's stream; user_error gets the PL_backtrace(5, 1) of each (pl-error.c:1033-1038, pl-trace.c:1442)
+    sb = LK.PL_backtrace_string(ld, 5, LK.PL_BT_SAFE)
+    @test sb !== nothing && !isempty(sb)
+    @test _tdint(ld, "c\n", true) == sb * sb
     @test length(ld.messages) - n0 == 8
     @test _tdrecursive(ld, n0) == 2
     @test occursin("interrupt", sprint(show, ld.messages[n0 + 2][2])) &&
@@ -253,25 +259,27 @@ end
         occursin("end", sprint(show, ld.messages[n0 + 6][2]))
     # p: the begin message is printed again for the next key
     n1 = length(ld.messages)
-    @test _tdint(ld, "p\nc\n", true) == "PID: " * string(Libc.getpid()) * "\n"
+    @test _tdint(ld, "p\nc\n", true) ==
+        sb * "PID: " * string(Libc.getpid()) * "\n" * sb * sb
     @test length(ld.messages) - n1 == 12
     @test _tdrecursive(ld, n1) == 3
     # h: the help, no prompt
     n2 = length(ld.messages)
-    @test startswith(_tdint(ld, "h\nc\n", true), "Options:\n")
+    @test startswith(_tdint(ld, "h\nc\n", true), sb * "Options:\n")
     @test length(ld.messages) - n2 == 12
     # g in the safe loop is the same as the unsafe one, without the warning and the prompt
     bt = LK.PL_backtrace_string(ld, 5, LK.PL_BT_USER)
     @test bt !== nothing && !isempty(bt)
-    @test _tdint(ld, "g\nc\n", true) == "goals\n" * bt
+    @test _tdint(ld, "g\nc\n", true) == sb * "goals\n" * bt * sb * sb
     # t: "trace", the message interrupt(trace), the tracer is switched on, the handler returns
     n3 = length(ld.messages)
     @test !ld.debugstatus_tracing
-    @test _tdint(ld, "t\nc\n", true) == "trace\n"
+    tt = _tdint(ld, "t\nc\n", true)
+    @test startswith(tt, sb * "trace\n" * sb) && replace(tt, sb => "") == "trace\n"     # (debug_mode and trace_mode follow)
     @test ld.debugstatus_tracing
     @test occursin("trace", sprint(show, ld.messages[n3 + 6][2]))
     # a: the exception is pending, as the unsafe one
-    @test _tdint(ld, "a\n", true) == _TD_AKEY * "\n"
+    @test _tdint(ld, "a\n", true) == sb * _TD_AKEY * "\n"
     @test LK.PL_exception(ld, 0) != 0
     LK.PL_clear_exception(ld)
 end
@@ -295,7 +303,8 @@ end
     txt = _tdcap(
         () -> _tdkeys(() -> P.PL_interrupt(ld, 2), ld, "c\n"), ld, P.SNO_USER_ERROR
     )
-    @test txt == "" && length(ld.messages) - n0 == 8          # the safe path: begin and end
+    sb = P.PL_backtrace_string(ld, 5, P.PL_BT_SAFE)
+    @test txt == sb * sb && length(ld.messages) - n0 == 8     # the safe path: begin and end (their backtraces, see above)
     _tdcap(
         () -> _tdkeys(
             () -> r[] = P.pl_prolog_interrupt0_va(ld, 0, 0, _tdctx(_TD)), ld, "c\n"
@@ -341,7 +350,7 @@ end
     @test ld.IO_streams[P.SNO_USER_OUTPUT + 1] === P.process_stream(ld, P.SNO_USER_OUTPUT)
 end
 
-# a read stream of `text` that is a terminal (`tty`) or not, set as user_input by the caller
+# a read stream of `text` that is a terminal (`tty`) or not
 function _tdstream(text::String, tty::Bool)
     bufp = Ref{Union{Nothing, Vector{UInt8}}}(Vector{UInt8}(codeunits(text)))
     s = LK.Sopenmem(bufp, Ref(sizeof(text)), "r")
@@ -354,26 +363,27 @@ end
     gd, ld, cl, h = _tdhand(_TD)
     P = LK
     orig = ld.IO_streams[P.SNO_USER_INPUT + 1]
+    porig = ld.S__iob[P.SNO_USER_INPUT + 1]
     try
-        for (fn, name) in ((P.ResetStdin, "ResetStdin"), (P.ResetTty, "ResetTty"))
-            # a terminal: the typed-ahead text is dropped (bufp = limitp = buffer)
-            s = _tdstream("abc\n", true)
-            ld.IO_streams[P.SNO_USER_INPUT + 1] = s
-            @test s.bufp != s.limitp                           # non-vacuity: text is waiting
-            fn(ld)
-            @test s.bufp == s.limitp
-            P.Sclose(s)
-            # not a terminal: the text is left alone
-            s2 = _tdstream("abc\n", false)
+        for (fn, tty) in Iterators.product((P.ResetStdin, P.ResetTty), (true, false))
+            # Sinput, a terminal or not: the typed-ahead text is dropped (bufp = limitp = buffer). swipl given three goals through a pipe,
+            # writeln(b), the goal that returns to the top level and writeln(a), prints b only: the text after the second is lost
+            s = _tdstream("abc\n", tty)
+            ld.S__iob[P.SNO_USER_INPUT + 1] = s
+            # user_input, when it is another stream: its text is left alone
+            s2 = _tdstream("abc\n", tty)
             ld.IO_streams[P.SNO_USER_INPUT + 1] = s2
             b0, l0 = s2.bufp, s2.limitp
-            @test b0 != l0
+            @test s.bufp != s.limitp && b0 != l0               # non-vacuity: text is waiting in both
             fn(ld)
+            @test s.bufp == s.limitp
             @test s2.bufp == b0 && s2.limitp == l0
+            P.Sclose(s)
             P.Sclose(s2)
         end
     finally
         ld.IO_streams[P.SNO_USER_INPUT + 1] = orig
+        ld.S__iob[P.SNO_USER_INPUT + 1] = porig
     end
     # ResetTty asks for the prompt, ResetStdin does not
     ld.prompt_next = false
@@ -381,4 +391,28 @@ end
     @test !ld.prompt_next
     P.ResetTty(ld)
     @test ld.prompt_next
+end
+
+@testset "TRACE1D interruptHandler empties the process's streams (pl-trace.c:1974, pl-stream.c Sreset)" begin
+    gd, ld, cl, h = _tdhand(_TD)
+    P = LK
+    io = IOBuffer()
+    pout = P.set_standard_stream!(ld, P.SNO_USER_OUTPUT, io)
+    orig, porig = ld.IO_streams[P.SNO_USER_INPUT + 1], ld.S__iob[P.SNO_USER_INPUT + 1]
+    s, p = _tdstream("c\n", false), _tdstream("zz\n", false)      # user_input holds a key, Sinput typed-ahead text
+    ld.IO_streams[P.SNO_USER_INPUT + 1], ld.S__iob[P.SNO_USER_INPUT + 1] = s, p
+    @test P.Sputcode(Int('x'), pout) == Int('x') && pout.bufp != pout.buffer    # output not written yet
+    ld.signal_is_sync = true
+    n0 = length(gd.halt_exited)
+    try
+        _tdcap(() -> P.interruptHandler(ld, 2), ld, P.SNO_USER_ERROR)
+    finally
+        ld.IO_streams[P.SNO_USER_INPUT + 1], ld.S__iob[P.SNO_USER_INPUT + 1] = orig, porig
+    end
+    @test length(gd.halt_exited) == n0                         # the key c was read: no end of file
+    @test p.bufp == p.limitp                                   # Sinput's text is dropped
+    P.Sflush(pout)
+    @test isempty(take!(io))                                   # and Soutput's
+    P.Sclose(s)
+    P.Sclose(p)
 end

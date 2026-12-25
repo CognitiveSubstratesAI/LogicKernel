@@ -1,6 +1,6 @@
 # UPSTREAM: swipl-devel src/os/pl-os.c @ 18168e629eab
 # CLASS: code
-# COPYRIGHT: Copyright (c)  1985-2026, University of Amsterdam
+# COPYRIGHT: Copyright (c)  2011-2023, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
 # COPYRIGHT: CWI, Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.

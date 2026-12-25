@@ -6,8 +6,10 @@
 #   * The trie instructions: a compiled trie whose small-integer keys are rewritten to the `W` form answers as before (`t_const` gets
 #     the same word). NOT RUN when written (edit-only step).
 using Test, LogicKernel
+const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the instructions run in the run loop: src/pl-wam.jl
+include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 include(joinpath(@__DIR__, "..", "core_lang", "rules_common.jl"))
 
 const _VP_PROG = raw"""

@@ -286,7 +286,7 @@ end
     @test ts[4].lifespan.died == LK.RDF_GEN_MAX && !ts[4].erased
 
     # a reindexed triple stands for its new version
-    ts[5].reindexed = ts[6].id
+    @atomic ts[5].reindexed = (@atomic ts[6].id)
     @test LK.deref_triple(db, ts[5]) === ts[6]
     _rdf29_query(ld, db) do q
         @test LK.alive_triple(db, q, ts[6]) === ts[6]

@@ -656,16 +656,17 @@ Put the term of the scalar event `event` into `t` (yaml4pl.c): `tag(Tag, Text)` 
 function yaml_put_scalar(
     ld::PL_local_data{T}, t::term_t, iskey::Bool, event::yaml_event
 )::Bool where {T}
-    value = event.value === nothing ? "" : event.value
+    value = something(event.value, "")
     s = codeunits(value)                                      # char *s = event->data.scalar.value
     len = ncodeunits(value)                                   # size_t len = event->data.scalar.length
     type = iskey ? PL_ATOM : PL_STRING                        # flags = iskey ? PL_ATOM|REP_UTF8 : PL_STRING|REP_UTF8
 
-    if event.tag !== nothing
+    etag = event.tag
+    if etag !== nothing
         tmp = PL_new_term_ref(ld)
         return _yaml_put_functor(ld, t, :tag, 2) &&
                _PL_get_arg(ld, 1, t, tmp) &&
-               PL_unify_atom(ld, tmp, mk_sym(T, _yaml_latin1_sym(event.tag))) &&
+               PL_unify_atom(ld, tmp, mk_sym(T, _yaml_latin1_sym(etag))) &&
                _PL_get_arg(ld, 2, t, tmp) &&
                _yaml_unify_chars(ld, tmp, type, len, s)
     end
@@ -694,9 +695,10 @@ function yaml_create_mapping(
 )::Bool where {T}
     _yaml_put_functor(ld, t, :mapping, 3) || return false
 
-    if event.tag !== nothing
+    etag = event.tag
+    if etag !== nothing
         tag = PL_new_term_ref(ld)
-        if !PL_put_atom(ld, tag, mk_sym(T, _yaml_latin1_sym(event.tag))) ||
+        if !PL_put_atom(ld, tag, mk_sym(T, _yaml_latin1_sym(etag))) ||
             !PL_cons_functor(ld, t, _err_functor(ld, :tag, 2), tag, t)
             return false
         end
@@ -725,9 +727,10 @@ function yaml_create_sequence(
 )::Bool where {T}
     _yaml_put_functor(ld, t, :sequence, 3) || return false
 
-    if event.tag !== nothing
+    etag = event.tag
+    if etag !== nothing
         tag = PL_new_term_ref(ld)
-        if !PL_put_atom(ld, tag, mk_sym(T, _yaml_latin1_sym(event.tag))) ||
+        if !PL_put_atom(ld, tag, mk_sym(T, _yaml_latin1_sym(etag))) ||
             !PL_cons_functor(ld, t, _err_functor(ld, :tag, 2), tag, t)
             return false
         end
@@ -1182,7 +1185,10 @@ function yaml_read_handler(
         unsafe_store!(size_read, Csize_t(n))
         return Cint(Sferror(h.stream) == 0)
     catch e
-        push!(h.thrown, e isa Exception ? e : ErrorException(string(e)))
+        push!(
+            h.thrown,
+            e isa Exception ? e : ErrorException(Base.invokelatest(string, e)::String)
+        )
         return Cint(0)
     end
 end
@@ -1243,7 +1249,10 @@ function yaml_write_handler(closure::Ptr{Cvoid}, buffer::Ptr{UInt8}, size::Csize
         end
         return Cint(Sferror(out) == 0)
     catch e
-        push!(h.thrown, e isa Exception ? e : ErrorException(string(e)))
+        push!(
+            h.thrown,
+            e isa Exception ? e : ErrorException(Base.invokelatest(string, e)::String)
+        )
         return Cint(0)
     end
 end
@@ -1264,6 +1273,69 @@ function yaml_parsed_event(c::Ptr{Cvoid})::yaml_event
     return ev
 end
 
+# ORIGINAL (S13JETPKG): the loop of `yaml_parse_document` over the events, a function of its own: the block `event` is the caller's.
+"Read the events of one document into `doc`; false with the exception raised."
+function yaml_parse_events(
+    ld::PL_local_data{T}, parser::Ptr{Cvoid}, h::yaml_handler_data, doc::term_t,
+    event::Ptr{Cvoid}
+)::Bool where {T}
+    stack = Base.RefValue{Union{Nothing, yaml_node}}(nothing)
+    state = yaml_node(nothing, YAML_NODE_TOP, 0, doc)
+    tmp = PL_new_term_ref(ld)
+    anchor_table::Union{Nothing, yaml_htable} = nothing
+    type = YAML_NO_EVENT
+    while true
+        if yaml_parser_parse(parser, event) == 0
+            isempty(h.thrown) || throw(first(h.thrown))
+            return yaml_emit_error(
+                ld, yaml_parser_error(parser),
+                something(yaml_parser_problem(parser), "")
+            )
+        end
+        ev = yaml_parsed_event(event)
+        type = ev.type
+        if type == YAML_SEQUENCE_START_EVENT
+            list = PL_new_term_ref(ld)
+            yaml_create_sequence(ld, list, ev) || return false
+            ok, anchor_table = yaml_store_anchor(ld, anchor_table, list, ev.anchor)
+            (ok && yaml_extend(ld, state, tmp, list)) || return false
+            yaml_push(stack, state)
+            yaml_get_sequence_list(ld, list) || return false
+            state.doc = list
+            state.type = YAML_NODE_SEQUENCE
+        elseif type == YAML_SEQUENCE_END_EVENT || type == YAML_MAPPING_END_EVENT
+            (PL_unify_nil(ld, state.doc) && yaml_pop(stack, state)) || return false
+        elseif type == YAML_MAPPING_START_EVENT
+            mapping = PL_new_term_ref(ld)
+            yaml_create_mapping(ld, mapping, ev) || return false
+            ok, anchor_table = yaml_store_anchor(ld, anchor_table, mapping, ev.anchor)
+            (ok && yaml_extend(ld, state, tmp, mapping)) || return false
+            yaml_push(stack, state)
+            yaml_get_mapping_mapping(ld, mapping) || return false
+            state.doc = mapping
+            state.type = YAML_NODE_MAPPING
+            state.key = 0
+        elseif type == YAML_ALIAS_EVENT
+            anchor = something(ev.anchor, "")
+            node = anchor_table === nothing ? 0 : yaml_find_anchor(anchor_table, anchor)
+            if node != 0
+                yaml_extend(ld, state, tmp, node) || return false
+            else
+                ex = PL_new_term_ref(ld)
+                PL_put_atom(ld, ex, mk_sym(T, _yaml_latin1_sym(anchor))) || return false
+                return PL_existence_error(ld, "anchor", ex)
+            end
+        elseif type == YAML_SCALAR_EVENT
+            val = PL_new_term_ref(ld)
+            iskey = state.type == YAML_NODE_MAPPING && state.key == 0
+            (yaml_put_scalar(ld, val, iskey, ev) && yaml_extend(ld, state, tmp, val)) ||
+                return false
+        end
+        type == YAML_STREAM_END_EVENT && return true
+        yaml_event_delete(event)
+    end
+end
+
 # PORT: yaml4pl.c parse_document as yaml_parse_document
 # DIVERGES: the event block is allocated once for the whole document and freed at the end; `free_anchor_table` and the
 # popping of the stack on an error are the garbage collector's.
@@ -1273,66 +1345,13 @@ function yaml_parse_document(
 )::Bool where {T}
     event = yaml_event_alloc()
     event == C_NULL && return PL_resource_error(ld, "memory")
-    stack = Base.RefValue{Union{Nothing, yaml_node}}(nothing)
-    state = yaml_node(nothing, YAML_NODE_TOP, 0, doc)
-    tmp = PL_new_term_ref(ld)
-    anchor_table::Union{Nothing, yaml_htable} = nothing
-    type = YAML_NO_EVENT
-    try
-        while true
-            if yaml_parser_parse(parser, event) == 0
-                isempty(h.thrown) || throw(first(h.thrown))
-                return yaml_emit_error(
-                    ld, yaml_parser_error(parser),
-                    something(yaml_parser_problem(parser), "")
-                )
-            end
-            ev = yaml_parsed_event(event)
-            type = ev.type
-            if type == YAML_SEQUENCE_START_EVENT
-                list = PL_new_term_ref(ld)
-                yaml_create_sequence(ld, list, ev) || return false
-                ok, anchor_table = yaml_store_anchor(ld, anchor_table, list, ev.anchor)
-                (ok && yaml_extend(ld, state, tmp, list)) || return false
-                yaml_push(stack, state)
-                yaml_get_sequence_list(ld, list) || return false
-                state.doc = list
-                state.type = YAML_NODE_SEQUENCE
-            elseif type == YAML_SEQUENCE_END_EVENT || type == YAML_MAPPING_END_EVENT
-                (PL_unify_nil(ld, state.doc) && yaml_pop(stack, state)) || return false
-            elseif type == YAML_MAPPING_START_EVENT
-                mapping = PL_new_term_ref(ld)
-                yaml_create_mapping(ld, mapping, ev) || return false
-                ok, anchor_table = yaml_store_anchor(ld, anchor_table, mapping, ev.anchor)
-                (ok && yaml_extend(ld, state, tmp, mapping)) || return false
-                yaml_push(stack, state)
-                yaml_get_mapping_mapping(ld, mapping) || return false
-                state.doc = mapping
-                state.type = YAML_NODE_MAPPING
-                state.key = 0
-            elseif type == YAML_ALIAS_EVENT
-                anchor = something(ev.anchor, "")
-                node = anchor_table === nothing ? 0 : yaml_find_anchor(anchor_table, anchor)
-                if node != 0
-                    yaml_extend(ld, state, tmp, node) || return false
-                else
-                    ex = PL_new_term_ref(ld)
-                    PL_put_atom(ld, ex, mk_sym(T, _yaml_latin1_sym(anchor))) || return false
-                    return PL_existence_error(ld, "anchor", ex)
-                end
-            elseif type == YAML_SCALAR_EVENT
-                val = PL_new_term_ref(ld)
-                iskey = state.type == YAML_NODE_MAPPING && state.key == 0
-                (yaml_put_scalar(ld, val, iskey, ev) && yaml_extend(ld, state, tmp, val)) ||
-                    return false
-            end
-            type == YAML_STREAM_END_EVENT && return true
-            yaml_event_delete(event)
-        end
+    rc = try
+        yaml_parse_events(ld, parser, h, doc, event)
     finally
         yaml_event_delete(event)                                # a deleted event is zero: deleting it again does nothing
         yaml_free(event)
     end
+    return rc
 end
 
 # PORT: yaml4pl.c yaml_parse_stream as pl_yaml_parse_stream2_va

@@ -70,6 +70,7 @@ end
     @test LK.unify_zipper(b, t, z)
     LK.PL_put_variable(b, t + 1)
     ctx = LK.foreign_context{_ZC}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    LK.Slock(s)                                 # the lock of zip_open_stream/3's PL_get_stream, which zclose_stream releases
     @test LK.pl_zip_close2_va(b, t, 2, ctx) == LK.FTRUE
     @test src.ld === b                          # PL_release_stream(s) of zclose_stream is the caller's
     LK.Sclose(s)
@@ -91,6 +92,7 @@ end
     @test _zc_refs(b, z) == before + 1
     z.writer = zi
     e = LK.ZipEntry(z, b)
+    LK.Slock(s)                                 # as above
     LK.Sfilter_close(e)
     @test z.writer === nothing                  # close_zipper ran
     @test src.ld === b                          # in the local data of the entry

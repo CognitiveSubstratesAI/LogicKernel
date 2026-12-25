@@ -3,6 +3,7 @@
 # UPSTREAM: swipl-devel src/pl-data.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-gvar.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-wam.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-vmi.c @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2008-2024, University of Amsterdam
 # COPYRIGHT: CWI, Amsterdam
@@ -199,7 +200,7 @@ end
 # ORIGINAL (S13DIVQLF3): `LD->reload.generation` where upstream's `GET_LD` finds the local data and the kernel's caller has the database only.
 "The generation the calling thread reloads a file of the database `gd` at; `GEN_INVALID` outside a reload, and for a task attached to no engine."
 function _reload_generation(gd::PL_global_data{T})::gen_t where {T}
-    ld = GET_LD(gd)
+    ld = _database_ld(gd)
     return ld === nothing ? GEN_INVALID : ld.reload_generation
 end
 
@@ -959,6 +960,17 @@ end
     end
     ld.slot_values[i] = v                                       # older than the foreign frame (above)
     ld.slots[i] = SLOT_VALUE
+    return nothing
+end
+
+# ORIGINAL (S13SPAN, audit D-1694): the store of `L_ATOM`'s operand without an atom word, out of line: a value-table entry, which can
+# grow the table and the global stack. The run loop calls this and not `_slot_store!`, so that the allocation check of its spans
+# (test/static_analysis_manifest.jl `SPAN_CALLEE_EXEMPT`) excuses this one call and no other store of a term.
+"Store the opaque literal `v` (a grounded value that is no atom, number or string) in slot `i`."
+@noinline function _slot_store_opaque!(
+    ld::PL_local_data{T}, i::Int, v::T
+)::Nothing where {T}
+    _slot_store!(ld, i, v)
     return nothing
 end
 

@@ -5707,9 +5707,8 @@ function pl_cmd_option_val2_va(
 )::foreign_t where {T}
     key = PL__t0
     val = PL__t0 + 1
-    a = PL_get_atom(ld, key)                         # PL_get_atom_chars(key, &k)
-    if a !== nothing
-        k = sym_text(a)
+    k = _atom_cstring(ld, key)
+    if k !== nothing                                 # PL_get_atom_chars(key, &k)
         gd = _query_gd(ld)
         for (name, type, field) in OPTDEFS
             k == name || continue

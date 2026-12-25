@@ -55,10 +55,12 @@ function _dw_stderr(f, ld)
     s = LK.Sopenmem(bufp, sizep, "w")
     old = ld.IO_streams[LK.SNO_USER_ERROR + 1]
     ld.IO_streams[LK.SNO_USER_ERROR + 1] = s
+    ld.S__iob[LK.SNO_USER_ERROR + 1] = s
     try
         f()
     finally
         ld.IO_streams[LK.SNO_USER_ERROR + 1] = old
+        ld.S__iob[LK.SNO_USER_ERROR + 1] = old
     end
     LK.Sclose(s)
     b = bufp[]
@@ -75,6 +77,7 @@ function _dw_failing_print!(gd, ld)
     body = LK.mk_expr(_DW, _DW[LK.mk_sym(_DW, :throw), LK.mk_sym(_DW, :low)])
     cl = LK.compileClause(gd, ld, head, body, pr, LK.MODULE_system(gd))
     LK.assertDefinition!(gd, pr.definition, cl, LK.CL_END)
+    fid = LK.PL_open_foreign_frame(ld)              # a handle is in a frame (pl-fli.c:240 check_term_t)
     ex = LK.PL_new_term_ref(ld)
     ball = LK.mk_expr(
         _DW,
@@ -82,6 +85,7 @@ function _dw_failing_print!(gd, ld)
     )
     LK.putSlotValue!(ld, ex + 1, ball, LK.PutVarMap())
     LK.PL_raise_exception(ld, ex)
+    LK.PL_close_foreign_frame(ld, fid)
     return nothing
 end
 
@@ -142,6 +146,7 @@ end
     for s in (nothing, :local, :global, :trail, :stack)
         @test LK._stack_name(LK._stack_code(s)) === s                # saveWakeup and restore_exception keep it apart
     end
+    ld.statistics.inferences = ld.gc.inferences + 1                  # else considerGarbageCollect takes the used size (pl-gc.c:3858)
     ld.gc.global_policy.gced_size = 7
     ld.gc.trail_policy.gced_size = 8
     LK.resumeAfterException(ld, true, :stack)

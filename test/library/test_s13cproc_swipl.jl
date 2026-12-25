@@ -141,7 +141,7 @@ end
     @test LK.wait_for_pid(ld, waited, code, false, 0.0)
     mine = pointer_from_objref(gd)
     @test [pp.pid for pp in LK.processes if pp.gd == mine] == [child]
-    @test LK.PL_cleanup(gd, ld, 0) == LK.PL_CLEANUP_SUCCESS
+    @test LK.haltProlog(gd, ld, 0)                              # the exit hooks run after PL_cleanup (pl-fli.c haltProlog)
     @test isempty([pp.pid for pp in LK.processes if pp.gd == mine])
     @test LK._waitpid(child, Cint(0))[1:2] == (Int(child), 15)
     @test LK._waitpid(detached, Cint(1))[1] == 0                # WNOHANG: still running
@@ -165,6 +165,7 @@ end
     try
         ld = _pr_load(_PR)
         info = LK.p_options{_PR}()
+        info.exe_name = lk_sym(_PR, Symbol("/bin/sh"))
         info.streams[1].type = LK.std_stream
         info.streams[1].fd0 = slave
         @test LK.needs_ctty(ld, info)

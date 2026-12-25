@@ -133,10 +133,10 @@ end
     @test obj != C_NULL
     first_atom = LK.py_obj_to_atom(py, ld, obj, "predicate name")
     second_atom = LK.py_obj_to_atom(py, ld, obj, "predicate name")
-    @test first_atom == LK.mk_sym(_J11, Symbol(text))
-    @test second_atom == first_atom
+    @test lk_eq(first_atom, LK.mk_sym(_J11, Symbol(text)))
+    @test lk_eq(second_atom, first_atom)
     w = LK._atom_word!(ld, first_atom)
-    @test Int(LK.ATOM_REF_COUNT(LK.atomValue(ld.atoms, w).references)) == 0
+    @test Int(LK.ATOM_REF_COUNT((@atomic LK.atomValue(ld.atoms, w).references))) == 0
     ccall(py.base.Py_DecRef, Cvoid, (LK.PyObjectPtr,), obj)
     LK.py_gil_release(state)
 end

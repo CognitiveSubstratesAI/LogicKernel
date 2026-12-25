@@ -36,11 +36,13 @@ function _i12_out(f, ld)
     s = LK.Sopenmem(bufp, sizep, "w")
     old = ld.IO_streams[LK.SNO_USER_OUTPUT + 1]
     ld.IO_streams[LK.SNO_USER_OUTPUT + 1] = s
+    ld.S__iob[LK.SNO_USER_OUTPUT + 1] = s
     r = nothing
     try
         r = f()
     finally
         ld.IO_streams[LK.SNO_USER_OUTPUT + 1] = old
+        ld.S__iob[LK.SNO_USER_OUTPUT + 1] = old
     end
     LK.Sclose(s)
     b = bufp[]
@@ -56,13 +58,17 @@ function _i12_err(f, ld)
     old_err = ld.IO_streams[LK.SNO_USER_ERROR + 1]
     old_in = ld.IO_streams[LK.SNO_USER_INPUT + 1]
     ld.IO_streams[LK.SNO_USER_ERROR + 1] = s
+    ld.S__iob[LK.SNO_USER_ERROR + 1] = s
     ld.IO_streams[LK.SNO_USER_INPUT + 1] = stand_in
+    ld.S__iob[LK.SNO_USER_INPUT + 1] = stand_in
     r = nothing
     try
         r = f()
     finally
         ld.IO_streams[LK.SNO_USER_ERROR + 1] = old_err
+        ld.S__iob[LK.SNO_USER_ERROR + 1] = old_err
         ld.IO_streams[LK.SNO_USER_INPUT + 1] = old_in
+        ld.S__iob[LK.SNO_USER_INPUT + 1] = old_in
     end
     LK.Sclose(s)
     LK.Sclose(stand_in)

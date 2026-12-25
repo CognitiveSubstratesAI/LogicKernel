@@ -561,12 +561,14 @@ end
         err = _octet!(LK.Sopenmem(errp, errn, "w"))
         old = ld.IO_streams[LK.SNO_USER_ERROR + 1]
         ld.IO_streams[LK.SNO_USER_ERROR + 1] = err
+        ld.S__iob[LK.SNO_USER_ERROR + 1] = err
         LK.zlib_debuglevel[] = level
         try
             f()
         finally
             LK.zlib_debuglevel[] = 0
             ld.IO_streams[LK.SNO_USER_ERROR + 1] = old
+            ld.S__iob[LK.SNO_USER_ERROR + 1] = old
         end
         LK.Sflush(err)
         return String(_sf_bytes(errp, errn))

@@ -155,8 +155,8 @@ end
     rst.load_state = LK.qlf_state{_S13}("", "", false, nothing, nothing)
     LK.pushXrIdTable(rst)
     b = LK.qlf_clause_code(user, false)
-    while LK.Stell64(rst.wicFd) < length(bytes)
-        LK._qlf_instruction!(ld, rst, b, LK.qlfGetUInt32(rst.wicFd))
+    # up to I_EXIT, as loadPredicate's loop: a string stream has no position (Stell64 is -1, pl-stream.c:2204)
+    while !LK._qlf_instruction!(ld, rst, b, LK.qlfGetUInt32(rst.wicFd))
     end
     @test b.codes == cl.codes
     @test b.literals == [foo, bar]

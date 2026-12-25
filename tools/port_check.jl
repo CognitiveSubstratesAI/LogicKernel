@@ -774,9 +774,8 @@ function read_source(root::String, rel::String, violations::Vector{String})::Sou
 end
 
 # ── upstream access (git, read-only) ─────────────────────────────────────────────────────────────
-_git_ok(dir, args...) =
-    success(pipeline(`git -C $dir $args`; stdout=devnull, stderr=devnull))
-_git_show(dir, spec) = read(pipeline(`git -C $dir show $spec`; stderr=devnull), String)
+_git_has(dir, spec)::Bool = git_object(dir, spec) !== nothing          # tools/r2_status.jl
+_git_show(dir, spec)::String = String(git_file(dir, spec))
 "Directories of `path` at HEAD in the checkout `dir` (`path == \".\"` — its root)."
 function _git_dirs(dir, path)::Vector{String}
     cmd = if path == "."
@@ -1103,7 +1102,7 @@ function coverage_credits(
             upstream_dirs, pins, UpstreamRef(repo, path, commit)
         )
         ispath(joinpath(dir, ".git")) || return nothing
-        _git_ok(dir, "cat-file", "-e", at * ":" * inside) || return nothing
+        _git_has(dir, at * ":" * inside) || return nothing
         text = _git_show(dir, at * ":" * inside)
         un = Set(upstream_names(path, text))
         impls = endswith(path, ".c") ? pred_impls(text) : Tuple{String, Int, String}[]
@@ -1652,7 +1651,7 @@ function port_check(pkgroot::AbstractString;
                         upstream_dirs, pins, UpstreamRef(swi, p, "HEAD")
                     )
                     ispath(joinpath(dir, ".git")) &&
-                        _git_ok(dir, "cat-file", "-e", at * ":" * inside) &&
+                        _git_has(dir, at * ":" * inside) &&
                         push!(
                             v,
                             "ORIGINAL-SHADOWS-UPSTREAM $(f.rel): swipl-devel has $p — port it or rename"
@@ -1749,13 +1748,13 @@ function port_check(pkgroot::AbstractString;
                 )
                 continue
             end
-            if !_git_ok(dir, "cat-file", "-e", at * "^{commit}")
+            if !_git_has(dir, at * "^{commit}")
                 push!(
                     v, "COMMIT-MISSING $(f.rel): $(u.repo) has no commit $at for $(u.path)"
                 )
                 continue
             end
-            if !_git_ok(dir, "cat-file", "-e", at * ":" * inside)
+            if !_git_has(dir, at * ":" * inside)
                 push!(
                     v,
                     "UPSTREAM-FILE-MISSING $(f.rel): $(u.repo) $(u.path) does not exist at $(u.commit)"
@@ -1775,7 +1774,7 @@ function port_check(pkgroot::AbstractString;
                     upstream_dirs, pins, UpstreamRef(u.repo, licence, u.commit)
                 )
                 ispath(joinpath(ldir, ".git")) &&
-                _git_ok(ldir, "cat-file", "-e", lat * ":" * linside) ||
+                _git_has(ldir, lat * ":" * linside) ||
                     push!(
                         v,
                         "NOTICE-LICENCE-MISSING $(f.rel): $(u.repo) has no `$licence` at $(u.commit)"
@@ -1789,7 +1788,7 @@ function port_check(pkgroot::AbstractString;
                 if !occursin(r"copyright"i, text)
                     for u2 in ups[2:end]
                         dir2, at2, inside2 = upstream_location(upstream_dirs, pins, u2)
-                        _git_ok(dir2, "cat-file", "-e", at2 * ":" * inside2) &&
+                        _git_has(dir2, at2 * ":" * inside2) &&
                             (sq *= _squash(_git_show(dir2, at2 * ":" * inside2)))
                     end
                 end

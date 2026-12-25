@@ -112,12 +112,12 @@ const _CT_SWIPL = (
 )
 const _CT_DRIVER = raw"""
 main :- current_prolog_flag(argv, [P]), consult(P),
-    forall(( between(1, 20, I), format(atom(N), "k~|~`0t~d~2+", [I]), row(N, L) ),
+    forall(( between(1, 21, I), format(atom(N), "k~|~`0t~d~2+", [I]), row(N, L) ),
            format("~w ~w~n", [N, L])).
 """
 
 @testset "S13CTIME oracle: swipl gives the expected lines again" begin
-    @test length(_CT_WANT) == 20
+    @test length(_CT_WANT) == 22                                # the 21 rows k.. and d01, which prints nothing on the standard output
     if _CT_SWIPL === nothing
         @test_skip "swipl not on PATH (the pin: the expected lines above)"
     else
@@ -127,6 +127,6 @@ main :- current_prolog_flag(argv, [P]), consult(P),
         live = split(
             chomp(read(pipeline(cmd; stdin=devnull, stderr=devnull), String)), '\n'
         )
-        @test live == [n * " " * w for (n, w) in _CT_WANT]
+        @test live == [n * " " * w for (n, w) in _CT_WANT if startswith(n, "k")]
     end
 end

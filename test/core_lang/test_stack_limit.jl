@@ -69,7 +69,6 @@ const _SL_GOALS = (
     "tint_ok"
 )
 
-"A database holding `_SL_PROG`, its limit `_SL_LIMIT`."
 """
 Exactly `k` global cells of modelled room (`_globalMax(ld) - gTop`, pl-alloc.c `hasGlobalSpace`), and a limit every growth is over: one cell
 more needs `grow_stacks`, which refuses (pl-gc.c:5369-5416 at 18168e62, `need > limit`). Since G1-D/E the limit is checked at growth, against the
@@ -87,6 +86,7 @@ function _sl_room!(ld, k::Int; gc::Bool=false)::Nothing
     return nothing
 end
 
+"A database holding `_SL_PROG`, its limit `_SL_LIMIT`."
 function _sl_db()::_RDB
     db = _RDB()
     f = joinpath(mktempdir(), "sl.pl")
@@ -169,7 +169,7 @@ end
     @test LK.ensureGlobalSpace(ld, room)                   # exactly at the room: no growth asked for
     @test !ld.exception_processing
     @test !LK.ensureGlobalSpace(ld, room + 1)              # one cell over: the overflow
-    @test ld.exception_processing && ld.outofstack === :global
+    @test ld.exception_processing && ld.outofstack === :stack   # growStacks: STACK_OVERFLOW, the combined limit (pl-gc.c:5414)
     r = lk_answer(ld, ld.exception_bin)
     @test ld.environment_frame == 0                        # no query open: the six keys
     @test ovf_is_noframe_ball(r, ld)
@@ -485,9 +485,11 @@ function _sl_copy(ld, ex, bin)
     old = ld.IO_streams[LK.SNO_USER_ERROR + 1]
     s = LK._std_stream(ld, out, LK.SIO_OUTPUT)
     ld.IO_streams[LK.SNO_USER_ERROR + 1] = s
+    ld.S__iob[LK.SNO_USER_ERROR + 1] = s
     rc = LK.copy_exception!(ld, ex, bin)
     LK.Sflush(s)
     ld.IO_streams[LK.SNO_USER_ERROR + 1] = old
+    ld.S__iob[LK.SNO_USER_ERROR + 1] = old
     return rc, String(take!(out))
 end
 
@@ -530,6 +532,7 @@ end
     @test _sl_bin(ld, bin) == "abort"
     # an engine whose error stream is closed prints nothing
     ld.IO_streams[LK.SNO_USER_ERROR + 1] = nothing
+    ld.S__iob[LK.SNO_USER_ERROR + 1] = nothing
     @test LK.copy_exception!(ld, ex, bin) && _sl_bin(ld, bin) == "abort"
 end
 

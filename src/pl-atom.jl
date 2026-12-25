@@ -1,6 +1,7 @@
 # UPSTREAM: swipl-devel src/pl-atom.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/ATOMS @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-incl.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-global.h @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -2855,8 +2856,8 @@ function allocateAtomBlock(atoms::atoms_t, idx::Int)::Nothing
     return nothing
 end
 
-# PORT: pl-global.h atoms.reserved as atoms_reserved
-# (pl-global.h:688-692 at the pin)
+# PORT: pl-global.h reserved as atoms_reserved
+# (`LD->atoms.reserved`, pl-global.h:688-692 at the pin)
 # DIVERGES: `count` is the length of `index`, which is empty until the engine makes its first atom. An engine the host made and dropped
 # without ending its thread keeps its unused slots reserved (at most `ATOM_RESERVE_BATCH`): the collector and the rehash skip them.
 "The atom slots an engine has reserved (pl-global.h, `LD->atoms.reserved`): `next` of the slots `index` are handed out."
@@ -3099,11 +3100,12 @@ end
 @inline release_atom_bucket(::Nothing)::Nothing = nothing
 
 # ORIGINAL: `(*type->acquire)(a->atom)` of `lookupBlob`, apart so that the search has no `try`. A hook of the C returns; when one raises
-# here, the table and the bucket of a unique atom (`unique`) are released on the way out.
+# here, the table and the bucket of a unique atom (`unique`) are released on the way out. The hook comes from a field of type `Function`, so
+# this function is compiled once for every hook (`@nospecialize`): the call that names it is no runtime dispatch, the call of the hook is one.
 "Call the `acquire` hook of a new atom `w` with the object `x`."
 @noinline function _call_acquire(
-    acquire::F, x::X, w::UInt64, atoms::atoms_t, ld::L, unique::Bool
-)::Nothing where {F, X, L}
+    @nospecialize(acquire::Function), x::X, w::UInt64, atoms::atoms_t, ld::L, unique::Bool
+)::Nothing where {X, L}
     try
         Base.invokelatest(acquire, x, w)
     catch

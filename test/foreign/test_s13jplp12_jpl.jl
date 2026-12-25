@@ -5,6 +5,7 @@
 # The last testset needs a JDK: without one it FAILS with the name of what is missing, it is never passed over.
 # NOT RUN when written (edit-only): no verdict.
 using Test, LogicKernel
+const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))

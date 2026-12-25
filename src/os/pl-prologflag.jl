@@ -315,17 +315,11 @@ function accessed_prolog_flag(
     return nothing
 end
 
-# ORIGINAL: upstream's `LD` for a caller that has only the database. The main thread's task has no engine in its slot (`GET_LD`), where
-# upstream's main thread has one; its engine is that of the first thread record (as `_callback_ld`, src/pl-thread.jl).
-"The engine whose flags the calling task sees: its own, else the main thread's; `nothing` before there is one."
-function _flag_ld(gd::PL_global_data{T})::Union{Nothing, PL_local_data{T}} where {T}
-    me = GET_LD(gd)
-    me === nothing || return me
-    info = gd.thread.infos[1]
-    info === nothing && return nothing
-    main = info.thread_data
-    return main isa PL_local_data{T} ? main : nothing
-end
+# ORIGINAL: upstream's `LD` for a caller that has only the database (`_database_ld`, src/pl-thread.jl). A task attached to no engine sees the
+# flags of the database: upstream reads a null `LD` there.
+"The engine whose flags the calling task sees, or `nothing` for a task attached to none."
+_flag_ld(gd::PL_global_data{T}) where {T} =
+    _database_ld(gd)::Union{Nothing, PL_local_data{T}}
 
 # PORT: pl-prologflag.c lookupFlag
 # DIVERGES: the database is an argument, the key an atom WORD (the table's key). `ld` is upstream's `ld`; the default is its `LD`
@@ -948,9 +942,17 @@ end
 # writes it through a pointer); `nothing` when there is no such flag or it has another type. The `:term`
 # form is the method with a term reference, which it makes hold the term and returns whether it did.
 "The value of the flag `name` if it has the type `type`, else `nothing` (pl-prologflag.c)."
-function PL_current_prolog_flag(
-    gd::PL_global_data{T}, name::T, type::Symbol,
-    ld::Union{Nothing, PL_local_data{T}}=_flag_ld(gd)
+PL_current_prolog_flag(gd::PL_global_data{T}, name::T, type::Symbol) where {T} =
+    _prolog_flag_value(gd, name, type, _flag_ld(gd))
+PL_current_prolog_flag(
+    gd::PL_global_data{T}, name::T, type::Symbol, ld::Union{Nothing, PL_local_data{T}}
+) where {T} = _prolog_flag_value(gd, name, type, ld)
+
+# ORIGINAL (S13JETPKG): the body of the two methods above under a name of its own: called with an engine whose type is not known, the
+# four arguments could also mean the method with a term reference.
+"The value of the flag `name` as the engine `ld` sees it, if it has the type `type`, else `nothing`."
+function _prolog_flag_value(
+    gd::PL_global_data{T}, name::T, type::Symbol, ld::Union{Nothing, PL_local_data{T}}
 ) where {T}
     f = lookupFlag(gd, _uncounted_atom_word!(gd.atoms, gd.atom_symbols, name), ld)
     f === nothing && return nothing
@@ -1656,7 +1658,7 @@ end
 
 # PORT: pl-prologflag.c set_flag_value
 # DIVERGES: the database and the local data are arguments, the module is its record, and the key an atom. `Sinput` is
-# `Suser_input(ld)`, `ttytab` and `ttymodified` are the record `gd.os_tty`, `LD->fli.string_buffers` is `ld.fli.string_buffers`.
+# `Sinput(ld)`, `ttytab` and `ttymodified` are the record `gd.os_tty`, `LD->fli.string_buffers` is `ld.fli.string_buffers`.
 # Since R2 F1c `debug` and `debugger_show_context` are accepted: `debug` calls `debugmode` and `tracemode` (src/pl-trace.jl) and
 # `rval` is their answer, as upstream's (pl-prologflag.c:1317-1326); the value goes to the table as upstream does, the mask bit only if `rval`.
 # `threads` calls `enableThreads` (upstream's `O_PLMT` branch); on its permission error the value is not changed.
@@ -1702,7 +1704,7 @@ function set_flag_value(
         elseif name == "tty_control"
             if val != (sym_key(f.a) == sym_key(mk_sym(T, Symbol("true"))))
                 tty = gd.os_tty                                 # pl-file.c: ttytab, ttymodified
-                sin = Suser_input(ld)::IOSTREAM                 # Sinput
+                sin = Sinput(ld)::IOSTREAM
                 if !val && tty.modified
                     PopTty(gd, ld, sin, tty.tab, false)
                 elseif val

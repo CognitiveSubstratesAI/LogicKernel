@@ -426,7 +426,8 @@ end
 # ORIGINAL (MOD3a): getTargetModule's culprit, as compileClause's NOT_CALLABLE culprit is made.
 "A new term reference holding `t`, a term of `ci`'s clause (`pushWordAsTermRef(t)`; MOD3a)."
 function _target_culprit(ld::PL_local_data{T}, ci::compileInfo{T}, t::T)::term_t where {T}
-    b = new_term_ref(ld)
+    b = PL_new_term_ref(ld)
+    b == 0 && return 0
     ex = ci.cell_export
     if ex === nothing                                          # (a caller with terms: white box)
         setSlotValue!(ld, b + 1, t)
@@ -3750,7 +3751,8 @@ function compileClause(
         rc = compileBody!(gd, ld, ci, body::T, I_DEPART)
         if rc != BOOLEX_TRUE
             if rc == NOT_CALLABLE
-                b = new_term_ref(ld)                           # pushWordAsTermRef(body)
+                b = PL_new_term_ref(ld)                        # pushWordAsTermRef(body)
+                b == 0 && return nothing
                 if ex === nothing                              # (a caller with terms: white box)
                     setSlotValue!(ld, b + 1, body::T)
                 else                                           # (f3b-3: the clause's own cells)

@@ -49,6 +49,7 @@ end
 # a frame of the predicate `name/length(args)` in module user, its arguments the terms the texts read as (an atom, a compound, a variable)
 function _tbframe!(ld, name::Symbol, args::Vector{String}, ::Type{T}) where {T}
     refs = Int[]
+    LK.PL_open_foreign_frame(ld)                            # the handles are above the frame of the call before (pl-fli.c:240)
     for a in args
         t = LK.PL_new_term_ref(ld)
         @assert LK.PL_chars_to_term(ld, Vector{UInt8}(codeunits(a)), t)
@@ -253,7 +254,7 @@ end
     @test can("a foo(g(X), X)", fx)
     # the frame's arguments are as they were: an unbound argument is still unbound
     @test LK.PL_is_variable(ld, LK.argFrameP(ld.frames[var].base, 1))
-    @test ld.nfliframes == nf                                # every foreign frame opened was discarded
+    @test ld.nfliframes == nf + 1                            # every foreign frame opened was discarded; the one is _tbframe!'s for `fx`
     # an unknown type is upstream's assert(0)
     ld.trace_find.type = 99
     @test_throws ErrorException LK.canUnifyTermWithGoal(ld, foo2)

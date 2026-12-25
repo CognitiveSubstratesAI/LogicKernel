@@ -1173,6 +1173,22 @@ function _os_signals_raise!(
     return nothing
 end
 
+# ORIGINAL (S13SPAN, audit D-1694): the test before `os_signals_turn!`, which the run loop makes itself (`inference_safepoint`): two reads,
+# the thread's number and the clock, no allocation. False exactly when `os_signals_turn!(ld, false)` would do nothing.
+"Whether a running engine's turn of the event loop is due: on thread 1, with a signal that came or 10 ms after the last turn."
+@inline function os_signals_due(ld::PL_local_data)::Bool
+    gd = ld.GD
+    gd === nothing && return false                      # an engine without a database: no handler table
+    os = gd.signals_handlers[1].os
+    (os === nothing || Threads.threadid() != 1) && return false
+    return (@atomic os.arrived) != 0 || _uv_hrtime() - os.last_turn >= OS_SIGNAL_TURN_NS
+end
+
+# ORIGINAL (S13SPAN): `time_ns()` calls `jl_hrtime`, whose only statement is this call. AllocCheck takes a function of Julia's runtime it
+# does not know for one that may allocate, so the clock is read where the runtime reads it.
+"The clock of `time_ns()`, in nanoseconds."
+@inline _uv_hrtime()::UInt64 = ccall(:uv_hrtime, UInt64, ())
+
 # DIVERGES: the turn is taken only on Julia thread 1 and raises in the engine that takes it: with threads, a busy engine raises the
 # signal when it is the one that runs on Julia thread 1, whichever Prolog thread that is (upstream: the kernel of the OS picks the
 # thread whose handler runs). While only engines on other Julia threads are busy, the signal waits.
@@ -1685,8 +1701,8 @@ function pl_on_signal4_va(
     A1, A2, A3, A4 = PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3
     gd = _query_gd(ld)
     handlers = gd.signals_handlers
-    mold = new_term_ref(ld)
-    mnew = new_term_ref(ld)
+    mold = PL_new_term_ref(ld)
+    mnew = PL_new_term_ref(ld)
 
     sig = A1
     name = A2
@@ -1701,9 +1717,9 @@ function pl_on_signal4_va(
     if sign !== nothing && IS_VALID_SIGNAL(sign)
         PL_unify_atom(ld, name, mk_sym(T, Symbol(signal_name(sign)))) || return FFALSE
     else
-        na = PL_get_atom(ld, name)
-        if na !== nothing && !is_reserved_symbol(na) && !is_blob(na)    # PL_get_atom_chars(name, &sn)
-            sign = signal_index(sym_text(na))
+        sn = _atom_cstring(ld, name)
+        if sn !== nothing                               # PL_get_atom_chars(name, &sn)
+            sign = signal_index(sn)
             if sign != -1
                 PL_unify_integer(ld, sig, sign) || return FFALSE
             else
@@ -1779,7 +1795,7 @@ function pl_on_signal4_va(
             _os_signal_sync!(sh, sign)                          # SIGINT is Julia's until here
         end
     elseif PL_is_functor(ld, new, mk_sym(T, Symbol("\$foreign_function")), 1)
-        p = new_term_ref(ld)
+        p = PL_new_term_ref(ld)
         _PL_get_arg(ld, 1, new, p)
 
         f = PL_get_pointer(ld, p)                              # PL_get_pointer(a, &f)

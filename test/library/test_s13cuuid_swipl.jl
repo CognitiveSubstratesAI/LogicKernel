@@ -75,7 +75,7 @@ end
     want = readlines(_UU_OUT)
     # non-vacuity: every row answered, successes, failures and errors among them
     @test length(want) == _UU_NROWS && !any(endswith("NOROW"), want)
-    @test count(contains(" yes("), want) == 11 && count(endswith(" no"), want) == 7
+    @test count(contains(" yes("), want) == 10 && count(endswith(" no"), want) == 8
     @test count(contains(" ex("), want) == 2
     _uu_same(_uu_kernel(_UU), want)
 end

@@ -295,10 +295,12 @@ end
         s = LK.Sopenmem(bufp, sizep, "w")
         old_err = ld.IO_streams[LK.SNO_USER_ERROR + 1]
         ld.IO_streams[LK.SNO_USER_ERROR + 1] = s
+        ld.S__iob[LK.SNO_USER_ERROR + 1] = s
         r = try
             find()
         finally
             ld.IO_streams[LK.SNO_USER_ERROR + 1] = old_err
+            ld.S__iob[LK.SNO_USER_ERROR + 1] = old_err
         end
         LK.Sclose(s)
         out = String(bufp[][1:sizep[]])

@@ -31,13 +31,40 @@
 # same sequence again, in order, in one process: a failure that depends on what ran before it is
 # reproducible. The checks that span every unit — each claimed exactly once, the second
 # implementation exercised — are the coordinator's (tools/run_tests.sh), from the files written here.
+# A CI FILE GROUP GOES ON after a file that ended the process (test/ci_resume.jl): this process then only starts children, each a run
+# of this file with LOGICKERNEL_PROGRESS set, and exits with the group's status. It also ends a child whose unit stands still for longer
+# than its limit (LOGICKERNEL_UNIT_LIMIT, in seconds).
+include("ci_resume.jl")
+include("ci_slices.jl")               # CI's file groups and static-analysis shards
+const LK_PROGRESS = get(ENV, "LOGICKERNEL_PROGRESS", "")
+if !isempty(get(ENV, "LOGICKERNEL_FILE_GROUP", "")) && isempty(LK_PROGRESS)
+    const LK_CUT = Dict{String, Float64}()                 # the units ended by their time limit
+    const LK_USUAL_LIMIT = lk_usual_limit()
+    const LK_COSTS = lk_unit_costs(lk_costs_path(@__DIR__))
+    exit(
+        first(
+            lk_run_resuming(joinpath(mktempdir(), "progress.tsv"); cut=LK_CUT) do progress
+                child = `$(Base.julia_cmd()) --project=$(Base.active_project()) $(abspath(@__FILE__))`
+                lk_status_watched(
+                    addenv(
+                        child, "LOGICKERNEL_PROGRESS" => progress,
+                        "JULIA_LOAD_PATH" => join(LOAD_PATH, Sys.iswindows() ? ';' : ':')
+                    ),
+                    progress,
+                    (l, isfirst) ->
+                        lk_unit_limit(l, isfirst, LK_COSTS; usual=LK_USUAL_LIMIT),
+                    LK_CUT
+                )
+            end
+        )
+    )
+end
 using Test
 using LogicKernel
 
 include("inert_testset_guard.jl")
 include("term_under_test.jl")         # LK_TERM_IMPLS — the one list of implementations
 include("term_scope.jl")              # the gate split's declarations (ONE extractor)
-include("ci_slices.jl")               # CI's file groups and static-analysis shards
 
 const LK_TEST_DIR = @__DIR__
 const LK_TEST_FILES = lk_test_files(LK_TEST_DIR)
@@ -138,6 +165,8 @@ elseif !isempty(LK_REPLAY)
 else
     filter(u -> lk_term_only(u[2]) && lk_in_slice_file(u[1]), LK_UNITS)
 end
+"The units an earlier child of this CI file group finished, or that ended it (test/ci_resume.jl); empty in a first or only process."
+const LK_FINISHED = lk_progress(LK_PROGRESS)[1]
 "Claim unit `i` of the shards' queue: an atomic `mkdir`, so exactly one shard gets each unit."
 lk_claim(i::Int)::Bool =
     try
@@ -214,6 +243,10 @@ Test.@with_testset LK_TS begin
     ran_rows = Tuple{String, Int, Int, Float64}[]      # (label, passed, broken, seconds): UNITS_OUT
     for (i, (f, impl, label)) in enumerate(LK_RUN)
         LK_SHARD && !lk_claim(i) && continue                   # another shard took it
+        label in LK_FINISHED && continue                       # an earlier child of this group ran it (test/ci_resume.jl)
+        lk_note(LK_PROGRESS, "start", label)
+        println("  [unit] ", label, "  starts")                # a job that is cut names its file
+        flush(stdout)
         t0 = time_ns()
         c0 = Base.cumulative_compile_time_ns()[1]
         uts = @testset "$label" begin
@@ -230,6 +263,7 @@ Test.@with_testset LK_TS begin
             # 2026-10-05) is still empty: every unit is a workload for "nothing pushes to it".
             @test isempty(LogicKernel._no_children(LogicKernel.DefaultTerm))
         end
+        lk_note(LK_PROGRESS, "done", label)
         secs = (time_ns() - t0) / 1e9
         csecs = (Base.cumulative_compile_time_ns()[1] - c0) / 1e9
         # …and what the unit ASSERTED, so two runs compare unit by unit, not by a total that two
@@ -291,26 +325,32 @@ Test.@with_testset LK_TS begin
     # THE UNIT LIST (CI, tools/evidence_ci.py): which slice this job is, every unit of the suite with
     # its implementation, those this job ran with what each asserted, and the second type's counts
     let out = get(ENV, "LOGICKERNEL_UNITS_OUT", "")
-        isempty(out) || open(out, "w") do io
-            kind = LK_SA_ONLY ? "sa_shard" : (LK_GROUPED ? "file_group" : "none")
-            kn = LK_SA_ONLY ? lk_slice("LOGICKERNEL_SA_SHARD") : LK_FILE_GROUP
-            println(io, "slice\t", kind, '\t', kn[1], '\t', kn[2], '\t', LK_TERM_ONLY)
-            for u in LK_UNITS
-                println(io, "all\t", u[3], '\t', isempty(u[2]) ? first(LK_TERM_IMPLS) : u[2])
+        # (none when an earlier child ended inside a unit: this process ran a part of the group only)
+        isempty(out) || !isempty(LK_FINISHED) ||
+            open(out, "w") do io
+                kind = LK_SA_ONLY ? "sa_shard" : (LK_GROUPED ? "file_group" : "none")
+                kn = LK_SA_ONLY ? lk_slice("LOGICKERNEL_SA_SHARD") : LK_FILE_GROUP
+                println(io, "slice\t", kind, '\t', kn[1], '\t', kn[2], '\t', LK_TERM_ONLY)
+                for u in LK_UNITS
+                    println(
+                        io, "all\t", u[3], '\t', isempty(u[2]) ? first(LK_TERM_IMPLS) : u[2]
+                    )
+                end
+                for (label, np, nb, secs) in ran_rows
+                    println(
+                        io, "ran\t", label, '\t', np, '\t', nb, '\t', round(secs; digits=1)
+                    )
+                end
+                println(
+                    io,
+                    "stats\t",
+                    s.compounds_plain,
+                    '\t',
+                    s.compounds_interned,
+                    '\t',
+                    s.shared
+                )
             end
-            for (label, np, nb, secs) in ran_rows
-                println(io, "ran\t", label, '\t', np, '\t', nb, '\t', round(secs; digits=1))
-            end
-            println(
-                io,
-                "stats\t",
-                s.compounds_plain,
-                '\t',
-                s.compounds_interned,
-                '\t',
-                s.shared
-            )
-        end
     end
 end
 

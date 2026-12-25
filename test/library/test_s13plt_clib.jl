@@ -10,7 +10,8 @@ include("pk_tests_runner.jl")
 const _PKCLIB = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 @testset "packages/clib/test_af_unix.pl [$(nameof(_PKCLIB))]" begin
-    pk_run_test_file(_PKCLIB, "clib", "test_af_unix.pl", :test_af_unix)
+    # (no plunit unit. The server thread waits in accept(2) until thread_signal/2 ends the wait)
+    pk_run_test_file(_PKCLIB, "clib", "test_af_unix.pl", :test_af_unix; plunit=false)
 end
 
 @testset "packages/clib/test_cgi.pl [$(nameof(_PKCLIB))]" begin

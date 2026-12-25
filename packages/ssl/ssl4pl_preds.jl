@@ -175,7 +175,7 @@ function get_cacerts(
         elseif PL_is_functor(ld, CAHead, mk_sym(T, :file), 1)
             _PL_get_arg(ld, 1, CAHead, CAHead)
 
-            file = PL_get_file_name(ld, CAHead, PL_FILE_EXIST)
+            file = PL_get_file_name(ld, CAHead, Int(PL_FILE_EXIST))
             if file === nothing ||
                 load_certificates_from_file(ld, file, stack.cacerts) == FFALSE
                 free_cacert_stack(stack)
@@ -217,7 +217,7 @@ function get_crls(ld::PL_local_data{T}, list::term_t)::Union{Nothing, Ptr{Cvoid}
     while PL_get_list(ld, list_tail, list_head, list_tail)
         if PL_is_atom(ld, list_head)
             crl_name = PL_get_atom(ld, list_head)::T
-            path = String(copy(PL_atom_chars(ld, crl_name)))
+            path = _term_atom_text(ld, crl_name)
             file = ccall(:fopen, Ptr{Cvoid}, (Cstring, Cstring), path, "rb")
             if file != C_NULL
                 crl = ccall(
@@ -337,7 +337,7 @@ function pl_ssl_context(
         conf.crl_list = crls
     end
     if certfile_t !== nothing
-        file = PL_get_file_name(ld, certfile_t::term_t, PL_FILE_EXIST)
+        file = PL_get_file_name(ld, certfile_t::term_t, Int(PL_FILE_EXIST))
         file === nothing && return FFALSE
         conf.certificate_file = attr_set_string(codeunits(file))
     end
@@ -351,7 +351,7 @@ function pl_ssl_context(
         return FFALSE
     end
     if keyfile_t !== nothing
-        file = PL_get_file_name(ld, keyfile_t::term_t, PL_FILE_EXIST)
+        file = PL_get_file_name(ld, keyfile_t::term_t, Int(PL_FILE_EXIST))
         file === nothing && return FFALSE
         conf.key_file = attr_set_string(codeunits(file))
     end
@@ -694,7 +694,7 @@ function pl_verify_certificate(
             )
             index += 1
         end
-        print(stderr, "Added $index certificates to the store\n")
+        print(_std_io(Base.stderr, 2), "Added $index certificates to the store\n")
         rc &= ccall(
             (:X509_STORE_CTX_init, libcrypto), Cint,
             (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}), ctx, store, cert, chain
@@ -710,7 +710,7 @@ function pl_verify_certificate(
                 )
                 text = unsafe_string(pointer(msg))
             end
-            print(stderr, "Failed to verify certificate: $text ($rc)\n")
+            print(_std_io(Base.stderr, 2), "Failed to verify certificate: $text ($rc)\n")
         end
     end
     store != C_NULL &&

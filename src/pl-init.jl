@@ -109,7 +109,7 @@ function PL_cleanup(gd::PL_global_data{T}, ld::PL_local_data{T}, status::Int)::I
         if ends
             dieIO(ld)                                       # streams may refer to foreign code; standard I/O is only flushed!
         else
-            for s in (Suser_output(ld), Suser_error(ld))
+            for s in (Suser_output(ld), Suser_error(ld), Soutput(ld), Serror(ld))
                 s === nothing || Sflush(s)
             end
         end
@@ -133,7 +133,7 @@ function PL_cleanup(gd::PL_global_data{T}, ld::PL_local_data{T}, status::Int)::I
 
         db = gd.resources_DB
         if ends && db !== nothing                           # if ( GD->resources.DB )
-            db isa zipper && zip_close_archive(db)
+            db isa zipper && zip_close_archive(db::zipper{PL_local_data{T}})
             gd.resources_DB = nothing
         end
     finally
@@ -1165,12 +1165,12 @@ Boolean options may be written as --name=bool, --name, --no-name or --noname.
 Both '-' or '_' are accepted as word-separator for long options.
 """
 
-"The text `usage()` writes to `user_error`: `USAGE_TEXT` with the program name `swipl` (pl-init.c)."
+"The text `usage()` writes to `Serror`: `USAGE_TEXT` with the program name `swipl` (pl-init.c)."
 usage_text()::String = replace(USAGE_TEXT, "%s" => "swipl")
 
-"Write the usage text to `user_error` (pl-init.c `usage`). True."
+"Write the usage text to the process's error stream (pl-init.c `usage`). True."
 function usage(ld::PL_local_data)::Bool
-    s = Suser_error(ld)::IOSTREAM               # open from the engine's creation (`initIO`), as in printMessage
+    s = Serror(ld)::IOSTREAM                    # Sfprintf(Serror, *lp, prog)
     PutString(usage_text(), s)
     Sflush(s)
     return true
@@ -1182,12 +1182,11 @@ const PLVERSION_TAG = ""
 
 # PORT: pl-init.c version
 # (swipl-devel 18168e62, src/pl-init.c:1783-1795)
-# DIVERGES: `PLVERSION_TAG` is the constant above; the text goes to the
-# engine's `user_output` (`Sprintf` writes to `Soutput`, which is `Suser_output` at start-up) and is flushed, as `usage` does.
-"Write `SWI-Prolog version MAJOR.MINOR.PATCH[-TAG] for ARCH` and a newline to `user_output` (pl-init.c `version`, `--version`). True."
+# DIVERGES: `PLVERSION_TAG` is the constant above; the text is flushed, as `usage` does (upstream's `exit(0)` flushes it).
+"Write `SWI-Prolog version MAJOR.MINOR.PATCH[-TAG] for ARCH` and a newline to `Soutput` (pl-init.c `version`, `--version`). True."
 function version(ld::PL_local_data)::Bool
     tag = PLVERSION_TAG
-    s = Suser_output(ld)::IOSTREAM
+    s = Soutput(ld)::IOSTREAM                   # Sprintf(...)
     PutString(
         string(
             "SWI-Prolog version ",
@@ -1203,10 +1202,10 @@ end
 
 # PORT: pl-init.c arch
 # (swipl-devel 18168e62, src/pl-init.c:1827-1832)
-# DIVERGES: the text goes to the engine's `user_output` and is flushed, as `version` does.
-"Write the architecture name (`PLARCH`) and a newline to `user_output` (pl-init.c `arch`, `--arch`). True."
+# DIVERGES: the text is flushed, as `version` does.
+"Write the architecture name (`PLARCH`) and a newline to `Soutput` (pl-init.c `arch`, `--arch`). True."
 function arch(ld::PL_local_data)::Bool
-    s = Suser_output(ld)::IOSTREAM
+    s = Soutput(ld)::IOSTREAM
     PutString(string(PLARCH, "\n"), s)
     Sflush(s)
     return true
@@ -1498,15 +1497,12 @@ end
 # A METHOD of `sysError` for a site whose engine may be missing (a clause compiled with no engine, a table built with the database): that of the calling task.
 sysError(::Nothing, msg::String)::Bool = sysError(msg)
 
-# A METHOD of `sysError` for a site that has the database and no engine: the calling task's engine when it is one of `gd`, else the database's main engine, as
-# `_callback_ld` (src/pl-thread.jl) finds it.
+# A METHOD of `sysError` for a site that has the database and no engine: the engine `LD` is for `gd` (`_database_ld`, src/pl-thread.jl); a task attached to no
+# engine raises the report, as the form with the message only.
 "Report the system error `msg` for the database `gd` and answer false (pl-init.c)."
 @noinline function sysError(gd::PL_global_data{T}, msg::String)::Bool where {T}
-    me = GET_LD(gd)
-    me === nothing || return sysError(me, msg)
-    info = gd.thread.infos[1]
-    main = info === nothing ? nothing : info.thread_data
-    return main isa PL_local_data{T} ? sysError(main, msg) : sysError(msg)
+    me = _database_ld(gd)
+    return me === nothing ? sysError(msg) : sysError(me, msg)
 end
 
 # PORT: pl-init.c PL_system_error
@@ -1808,11 +1804,11 @@ end
 
 # ----- INIT2b: the error family of pl-init.c (printCrashContext, vsysError, vfatalError, sysError, fatalError, PL_system_error, PL_api_error), fatalNoResources, setEarlyDefines -----
 
-# ORIGINAL: upstream writes with `Sdprintf` / `Sfprintf(Serror, ...)`, the unbuffered error stream. The text is written to the engine's `user_error`
+# ORIGINAL: upstream writes with `Sdprintf` / `Sfprintf(Serror, ...)`, the unbuffered error stream. The text is written to `Serror(ld)`
 # and flushed, so a fatal-error report reaches the stream before the process ends (`_qlf_Sdprintf!` also keeps the text on `ld.messages`, which a dying process does not need).
-"Write `text` to the engine's `user_error` and flush it (what `Sdprintf` / `Sfprintf(Serror, ...)` do in pl-init.c's error family)."
+"Write `text` to the process's error stream and flush it (what `Sdprintf` / `Sfprintf(Serror, ...)` do in pl-init.c's error family)."
 function _init_Serror!(ld::PL_local_data{T}, text::String)::Nothing where {T}
-    s = Suser_error(ld)
+    s = Serror(ld)
     s === nothing && return nothing
     PutString(text, s)
     Sflush(s)
@@ -1828,8 +1824,7 @@ _init_ctime()::String = Libc.strftime("%a %b %e %H:%M:%S %Y", time())
 # (swipl-devel cbf4e189, src/pl-init.c:2148-2216)
 # DIVERGES: (1) `static bool running` is the database's `printCrashContext_running`. (2) One thread, no `LD == NULL` case: `Inferences` is always printed;
 # `unblockSignals(&LD->gc.saved_sigmask)` is not called (`unblockSignals` is in src/pl-setup.jl; the local data hold no `saved_sigmask`). (3) A thread
-# without an alias prints an empty name, as upstream's `L""`. (4) The two `PL_backtrace(10, ..)` calls write the text of
-# `PL_backtrace_string` (nothing when `Sopenmem` fails). (5) `print_backtrace_named` is the fallback of src/os/pl-cstack.jl.
+# without an alias prints an empty name, as upstream's `L""`. (4) An engine with no `user_error` prints no Prolog stack (upstream always has one). (5) `print_backtrace_named` is the fallback of src/os/pl-cstack.jl.
 # (6) `SWIPL_DEBUG_GC_STACK` is read with `getenv3`.
 """
     printCrashContext(gd, ld, btname) -> Nothing
@@ -1882,14 +1877,13 @@ function printCrashContext(
         end
     end
     _init_Serror!(ld, "\n\nPROLOG STACK (without arguments):\n")
-    bt = PL_backtrace_string(ld, 10, PL_BT_SAFE)
-    bt === nothing || _init_Serror!(ld, bt)
+    ue = Suser_error(ld) !== nothing                    # (`PL_backtrace` writes to `user_error`)
+    ue && PL_backtrace(ld, 10, PL_BT_SAFE)
     if (btflags & PL_BT_SAFE) == 0
         _init_Serror!(
             ld, "\n\nPROLOG STACK (with arguments; may crash if data is corrupted):\n"
         )
-        bt = PL_backtrace_string(ld, 10, btflags)
-        bt === nothing || _init_Serror!(ld, bt)
+        ue && PL_backtrace(ld, 10, btflags)
     end
 
     gd.printCrashContext_running = false
@@ -1951,8 +1945,8 @@ function vsysError(
     save_backtrace(errtype)
     printCrashContext(gd, ld, errtype)
 
-    sinp = Suser_input(ld)
-    serrp = Suser_error(ld)
+    sinp = Sinput(ld)
+    serrp = Serror(ld)
     interactive =
         sinp !== nothing && serrp !== nothing && (sinp.flags & SIO_ISATTY) != 0 &&
         (serrp.flags & SIO_ISATTY) != 0
@@ -1962,7 +1956,7 @@ function vsysError(
     end
 
     while true                                          # action:
-        sout = Suser_output(ld)
+        sout = Soutput(ld)
         sout === nothing || Sflush(sout)
         ResetTty(ld)
         _init_Serror!(ld, string("\n[pid=", Libc.getpid(), "] Action? "))
@@ -2125,10 +2119,10 @@ end
 
 # PORT: pl-init.c print_abi_version
 # (swipl-devel 18168e629eab, src/pl-init.c:1819-1825)
-# DIVERGES: the key is the caller's (see `abi_version`); the text goes to `user_output` as `version` and `arch` do. True.
+# DIVERGES: the key is the caller's (see `abi_version`); the text is flushed, as `version` and `arch` do. True.
 "Write the ABI key `abi` and a newline to the standard output (pl-init.c `print_abi_version`, the text of `swipl --abi-version`). True."
 function print_abi_version(ld::PL_local_data, abi::AbstractString)::Bool
-    s = Suser_output(ld)::IOSTREAM
+    s = Soutput(ld)::IOSTREAM
     PutString(string(abi, "\n"), s)
     Sflush(s)
     return true
@@ -2249,7 +2243,7 @@ function findHome(
     home = searchHome(gd, ld, symbols, false, abi; plhome=plhome)
     if homeopt !== nothing
         if home !== nothing
-            s = Suser_output(ld)::IOSTREAM
+            s = Soutput(ld)::IOSTREAM
             PutString(string(home, "\n"), s)                # Sprintf("%s\n", home)
             Sflush(s)
             _halt_exit!(gd, 0)                              # exit(0)
@@ -2457,7 +2451,8 @@ function PL_initialise!(
     os_signals::Bool=false
 )::Bool where {T}
     gd.initialised && return true                                   # :1488
-    _set_main_engine!(gd, ld)                                       # initPrologThreads: the record of thread 1 holds the main engine
+    _TLD_set_main!(gd, ld)                                          # initPrologThreads: TLD_set_LD(&PL_local_data), the caller is the main thread
+    _set_main_engine!(gd, ld)                                       # and the record of thread 1 holds the main engine
     o = gd.options
     cmd = gd.cmdline
     cmd.os_argv = String[String(a) for a in argv]                   # :1501-1503
@@ -2477,7 +2472,7 @@ function PL_initialise!(
     cmd.appl_argv = argvleft                                        # :1591-1592
     setupGNUEmacsInferiorMode(gd, ld)                              # :1603 (flag emacs_inferior_process; under Emacs no tty control)
     # upstream's initIO (setupProlog) runs after the options: `--tty` on no terminal ends false (pl-file.c initIO)
-    sin, sout = Suser_input(ld)::IOSTREAM, Suser_output(ld)::IOSTREAM
+    sin, sout = Sinput(ld)::IOSTREAM, Soutput(ld)::IOSTREAM
     if (sin.flags & SIO_ISATTY) == 0 || (sout.flags & SIO_ISATTY) == 0
         PL_set_prolog_flag(gd, ld, "tty_control", false)
     end

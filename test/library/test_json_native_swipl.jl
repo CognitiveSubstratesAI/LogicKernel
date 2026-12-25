@@ -55,7 +55,7 @@ end
 # an input stream reading `text` (Sopen_text, UTF-8: what term_to_atom/2 reads), unified with `t`
 function _instream(ld, t::Int, text::String)
     bytes = Vector{UInt8}(codeunits(text))
-    s = LK.Sopen_text(LK.PL_chars_t(bytes, length(text), LK.ENC_UTF8, false), "r")
+    s = LK.Sopen_text(ld, LK.PL_chars_t(bytes, length(text), LK.ENC_UTF8, false), "r")
     s === nothing && error("Sopen_text")
     LK.PL_unify_stream(ld, t, s) || error("PL_unify_stream (input)")
     return s

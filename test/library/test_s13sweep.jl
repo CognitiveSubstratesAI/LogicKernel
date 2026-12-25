@@ -6,6 +6,7 @@
 # NOT RUN when written (edit-only): no verdict.
 using Test, LogicKernel
 
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _SWT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
@@ -111,6 +112,9 @@ const _fe_table = fill(Ptr{Cvoid}(C_NULL), 40)
 const _fe_runtime = fill(Ptr{Cvoid}(C_NULL), 3)
 _fe_get_environment(runtime::Ptr{Cvoid}) = Ptr{Cvoid}(pointer(_fe_table))
 
+# A `@cfunction` signature names no local variable.
+const V = Ptr{Cvoid}
+
 "Fill the two tables (pointers live only in this process), forget the heap."
 function _fe_reset!()
     empty!(_fe_heap)
@@ -119,7 +123,6 @@ function _fe_reset!()
     empty!(_fe_signalled)
     empty!(_fe_provided)
     s = LK.emacs_env_slot
-    V = Ptr{Cvoid}
     set(slot, p) = (_fe_table[slot + 1] = p)
     set(s.non_local_exit_signal, @cfunction(_fe_signal, Cvoid, (V, V, V)))
     set(s.make_function, @cfunction(_fe_make_function, V, (V, Int, Int, V, Cstring, V)))

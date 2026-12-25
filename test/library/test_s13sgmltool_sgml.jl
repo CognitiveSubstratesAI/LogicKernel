@@ -80,3 +80,23 @@ end
     @test String(take!(err)) ==
         "sgml: ($d mode) Warning: f.xml:3:4 boom\nsgml: ($d mode) Error: 3:4 boom\n"
 end
+
+# parser.c tests `p->on_x` before each call; here the closure is tested with it (packages/sgml/parser_h.jl).
+@testset "sgml: a parser without a client, and the call-backs the program leaves unset" begin
+    p, _, _, err = _sgt_parser()
+    LK.set_functions(p, true)
+    @test (p.on_decl, p.on_xmlns) == (false, false)         # sgml.c's set_functions leaves both NULL
+    @test p.on_error && p.on_pi && p.on_data && p.on_begin_element && p.on_end_element
+    @test !LK.gripe(p, LK.ERC_SYNTAX_ERROR, "Bad", nothing)
+    @test !isempty(take!(err))                              # the client's handler has the message
+
+    q = LK.new_dtd_parser(Nothing, LK.new_dtd(nothing))
+    q.on_error = true
+    mktemp() do path, io
+        redirect_stderr(io) do
+            @test !LK.gripe(q, LK.ERC_SYNTAX_ERROR, "Bad", nothing)
+        end
+        close(io)
+        @test startswith(read(path, String), "SGML: ")      # no client: the C's fprintf(stderr, "SGML: %s\n")
+    end
+end

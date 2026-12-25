@@ -3197,6 +3197,54 @@ function _agc_message_done(
            printMessage(ld, :informational, msg)
 end
 
+# ORIGINAL (S13JETPKG): the run of `pl_garbage_collect_atoms` between the claim of `gc_active` and its release, a function of its own.
+"The body of `pl_garbage_collect_atoms`: false when a message raised, `nothing` when the first one did and nothing was collected."
+function _agc_run(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, atoms::atoms_t, verbose::Bool
+)::Union{Nothing, Bool} where {T}
+    rc = true
+    if verbose && !_agc_message_start(ld)
+        return nothing                              # the caller clears gc_active
+    end
+
+    oldcollected = atoms.collected
+    t = 0.0
+    set = Ref(SigSet())
+    ld.atoms_gc_active = true
+    PL_LOCK(gd, L_REHASH_ATOMS)
+    blockSignals(set)
+    try
+        t = CpuTime(ld, CPU_USER)
+        unmarkAtoms(atoms)
+        markAtomsOnStacks(ld)
+        markAtomsHostEngines(gd, ld)                # see DIVERGES (3)
+        markAtomsCreatedThreads(ld)                 # see DIVERGES (2)
+        forThreadLocalDataUnsuspended(ld, (e, _) -> markAtomsOnStacks(e), nothing)
+        markAtomsMessageQueues(gd)
+        markAtomsInTries(gd)                        # after the stacks
+        reclaimed = collectAtoms(
+            atoms, atoms.invalid_atoms, nothing, w -> _agc_may_free(ld, atoms, w),
+            invalid -> clear_atom_holders!(atoms, gd.atom_symbols, invalid), gd
+        )
+        atoms.collected += reclaimed
+        @atomic atoms.statistics_atoms -= reclaimed         # ATOMIC_SUB(&GD->statistics.atoms, reclaimed)
+        t = CpuTime(ld, CPU_USER) - t
+        atoms.gc_time += t
+        atoms.gc += 1
+    finally
+        unblockSignals(set)
+        PL_UNLOCK(gd, L_REHASH_ATOMS)
+        ld.atoms_gc_active = false
+    end
+
+    if verbose
+        rc = _agc_message_done(
+            ld, atoms.collected - oldcollected, (@atomic atoms.statistics_atoms), t
+        )
+    end
+    return rc
+end
+
 # PORT: pl-atom.c pl_garbage_collect_atoms
 # (pl-atom.c:1418-1477 at the pin 18168e629eab)
 # DIVERGES: (1) the database and the local data are arguments. (2) Threads that run are marked as upstream does. The queue of
@@ -3211,55 +3259,17 @@ function pl_garbage_collect_atoms(
 )::Bool where {T}
     atoms = gd.atoms
     verbose = truePrologFlag(ld, PLFLAG_TRACE_GC) && ld.in_print_message == 0
-    rc = true
 
     gd.halt_cleaning != CLN_NORMAL && return true       # Cleaning up
 
     _agc_claim!(gd) || return true                      # COMPARE_AND_SWAP_INT(&GD->atoms.gc_active, false, true)
 
-    try
-        if verbose && !_agc_message_start(ld)
-            return false                                # `finally` clears gc_active
-        end
-
-        oldcollected = atoms.collected
-        t = 0.0
-        set = Ref(SigSet())
-        ld.atoms_gc_active = true
-        PL_LOCK(gd, L_REHASH_ATOMS)
-        blockSignals(set)
-        try
-            t = CpuTime(ld, CPU_USER)
-            unmarkAtoms(atoms)
-            markAtomsOnStacks(ld)
-            markAtomsHostEngines(gd, ld)                # see DIVERGES (3)
-            markAtomsCreatedThreads(ld)                 # see DIVERGES (2)
-            forThreadLocalDataUnsuspended(ld, (e, _) -> markAtomsOnStacks(e), nothing)
-            markAtomsMessageQueues(gd)
-            markAtomsInTries(gd)                        # after the stacks
-            reclaimed = collectAtoms(
-                atoms, atoms.invalid_atoms, nothing, w -> _agc_may_free(ld, atoms, w),
-                invalid -> clear_atom_holders!(atoms, gd.atom_symbols, invalid), gd
-            )
-            atoms.collected += reclaimed
-            @atomic atoms.statistics_atoms -= reclaimed         # ATOMIC_SUB(&GD->statistics.atoms, reclaimed)
-            t = CpuTime(ld, CPU_USER) - t
-            atoms.gc_time += t
-            atoms.gc += 1
-        finally
-            unblockSignals(set)
-            PL_UNLOCK(gd, L_REHASH_ATOMS)
-            ld.atoms_gc_active = false
-        end
-
-        if verbose
-            rc = _agc_message_done(
-                ld, atoms.collected - oldcollected, (@atomic atoms.statistics_atoms), t
-            )
-        end
+    rc = try
+        _agc_run(gd, ld, atoms, verbose)
     finally
         @atomic atoms.gc_active = false
     end
+    rc === nothing && return false
     freeZombieTrieChunks(gd)
 
     return rc
@@ -4586,7 +4596,7 @@ end
 
 # PORT: pl-fli.c PL_new_atom
 # DIVERGES: `s` is a byte vector, and the C string ends at its first NUL byte (`strlen`): the atom is the text of the bytes
-# before it (the whole vector without one); as `PL_new_atom_nchars`, a NUL inside the text is refused there, and
+# before it (the whole vector without one); as `PL_new_atom_nchars`,
 # `if ( !GD->initialised ) initAtoms()` is left out here.
 "The atom whose text is the ISO Latin-1 C string `s` (up to its first NUL byte) (pl-fli.c)."
 function PL_new_atom(ld::PL_local_data{T}, s::AbstractVector{UInt8})::T where {T}
@@ -4598,7 +4608,7 @@ end
 # PORT: pl-fli.c uncachedCodeToAtom
 # DIVERGES: the atom is a term of the term type `T` (a symbol of its one character), as `codeToAtom`'s: upstream's one-byte
 # atom for a code below 256 and its `ucs_text` blob above are both the symbol of the character here. The code is not
-# checked (`put_wchar`); a code 0 is refused as in every atom (`_atom_from_text`).
+# checked (`put_wchar`); the code 0 has its atom too (`_atom_from_text`).
 "The one-character atom of the code `chrcode`, made without the cache of the atoms of the small codes (pl-fli.c)."
 function uncachedCodeToAtom(::Type{T}, chrcode::Int)::T where {T}
     return _atom_from_text(T, string(Char(chrcode)))
@@ -4615,6 +4625,15 @@ function PL_get_atom_chars(
     r = PL_get_atom_nchars(ld, t)
     r === nothing && return nothing
     return r[2]                                             # *s = a->name
+end
+
+# ORIGINAL: what a caller of upstream's `PL_get_atom_chars` that reads its `char *` as a C string sees.
+"The bytes `PL_get_atom_chars` gives up to the first 0 byte, one character for each; `nothing` for a term that is no text atom."
+function _atom_cstring(ld::PL_local_data{T}, t::term_t)::Union{Nothing, String} where {T}
+    s = PL_get_atom_chars(ld, t)
+    s === nothing && return nothing
+    z = findfirst(==(0x00), s)
+    return String(Char[Char(s[i]) for i in 1:(z === nothing ? length(s) : z - 1)])
 end
 
 # PORT: pl-fli.c PL_unify_atom_chars
@@ -4994,8 +5013,16 @@ function _va_chars(@nospecialize(x))::Union{Vector{UInt8}, Base.CodeUnits{UInt8,
     return x::Base.CodeUnits{UInt8, String}
 end
 
+"The next argument read as `const pl_wchar_t *`: a vector of code points or a unit range of one (sgml's `ichars`)."
+function _va_wchars(
+    @nospecialize(x)
+)::Union{Vector{UInt32}, SubArray{UInt32, 1, Vector{UInt32}, Tuple{UnitRange{Int}}, true}}
+    x isa Vector{UInt32} && return x
+    return x::SubArray{UInt32, 1, Vector{UInt32}, Tuple{UnitRange{Int}}, true}
+end
+
 # PORT: pl-fli.c PL_unify_termv
-# DIVERGES: the argument list is a vector (or the tuple of a variadic call) holding each tag and its values in order (`va_arg`): atoms as the
+# DIVERGES: the argument list is the tuple of a variadic call holding each tag and its values in order (`va_arg`): atoms as the
 # interface symbol, texts as byte vectors (`PL_NWCHARS`: `UInt32` code points), pointers `UInt`, floats
 # `Float64`, a `PL_FUNCTOR` as the functor word, a `_PL_PREDICATE_INDICATOR` as the `Procedure`; the database is
 # an argument; the multibyte tags (`PL_MBCHARS`...) call `PL_unify_chars` with `REP_MB`; the text
@@ -5004,10 +5031,11 @@ end
 # is a vector of `_unify_work`; the warning of an unknown tag ("Format error in PL_unify_term()") goes through
 # `PL_warning` (group I) and the call fails; a `PL_LIST` whose `PL_unify_list` fails
 # with elements left fails the call (forced: repeating the same call cannot end).
+# `@nospecializeinfer`: the walker is inferred once for every argument list, as upstream's is compiled once for a `va_list`; inferred for
+# one caller's argument types, each arm would see the types of the other tags' values.
 "Unify the term `t` references with the term the tagged `args` describe (`PL_unify_term`'s variadic list) (pl-fli.c)."
-function PL_unify_termv(
-    gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t,
-    @nospecialize(args::Union{Tuple, AbstractVector})
+Base.@constprop :none Base.@nospecializeinfer function PL_unify_termv(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t, @nospecialize(args::Tuple)
 )::Bool where {T}
     tsave = PL_new_term_refs(ld, 0)                         # save for reclaim
     agenda = _unify_work[]
@@ -5068,7 +5096,7 @@ function PL_unify_termv(
             else
                 PL_STRING
             end
-            rval = PL_unify_wchars(ld, t, ty, len, args[ai += 1]::Vector{UInt32})
+            rval = PL_unify_wchars(ld, t, ty, len, _va_wchars(args[ai += 1]))
         elseif op == PL_MBCHARS || op == PL_MBCODES || op == PL_MBSTRING
             ty = if op == PL_MBCHARS
                 PL_ATOM
@@ -5149,6 +5177,11 @@ function PL_unify_termv(
     PL_reset_term_refs(ld, tsave)                           # PL_reset_term_refs(tsave)
     return ok
 end
+
+# ORIGINAL (S13JETPKG): Julia-only glue, no C twin: an argument list collected in a vector is walked as the tuple of its elements.
+PL_unify_termv(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t, args::AbstractVector
+) where {T} = PL_unify_termv(gd, ld, t, Tuple(args))
 
 # PORT: pl-fli.c PL_unify_term
 # DIVERGES: the tagged arguments are the rest of the call (see `PL_unify_termv`); the database is an argument.

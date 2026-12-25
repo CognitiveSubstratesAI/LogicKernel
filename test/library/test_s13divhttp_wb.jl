@@ -1,4 +1,4 @@
-# ORIGINAL (S13DIVHTTP2): white-box: what the streams of packages/http hold and give back, and the engine their callbacks
+# ORIGINAL: (S13DIVHTTP2) white-box: what the streams of packages/http hold and give back, and the engine their callbacks
 # run in. The counts are the C's own (websocket.c 137, 270 and 654; cgi_stream.c 171-173 and 338-341 @ 0070431d9b4c):
 # Prolog cannot ask for them.
 # test/library/test_s13divhttp_wb.jl
@@ -148,10 +148,12 @@ function _hw_err(f, ld)
     s = LK.Sopenmem(bufp, sizep, "w")
     old = ld.IO_streams[LK.SNO_USER_ERROR + 1]
     ld.IO_streams[LK.SNO_USER_ERROR + 1] = s
+    ld.S__iob[LK.SNO_USER_ERROR + 1] = s
     v = try
         f()
     finally
         ld.IO_streams[LK.SNO_USER_ERROR + 1] = old
+        ld.S__iob[LK.SNO_USER_ERROR + 1] = old
     end
     LK.Sflush(s)
     b = bufp[]

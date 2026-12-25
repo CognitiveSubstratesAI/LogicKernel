@@ -30,7 +30,7 @@ MUTANTS = [
     m('GCL3-M1 the constructor does not enter the engine (KILL at rest)', G,
       '    _note_host_engine!(gd, ld)      # its stacks are made: an atom collection may read them from now on\n', ''),
     m('GCL3-M2 the collector does not mark the host engines (KILL at rest)', F,
-      '            markAtomsHostEngines(gd, ld)                # see DIVERGES (3)\n', ''),
+      "    markAtomsHostEngines(gd, ld)                # see DIVERGES (3)\n", ""),
     m("GCL3-M3 an engine its record names is skipped even for the caller's record (KILL s13g1a: named by the record)", P,
       '        info !== ld.thread_info && info.thread_data === e &&\n', '        info.thread_data === e &&\n'),
     m('GCL3-M4 entering an engine keeps the dead entries (KILL the list: entering drops them)', G,
@@ -44,7 +44,7 @@ MUTANTS = [
     m('GCL3-M7 one running engine counts as two (KILL one runs)', P,
       'running(a) && running(b) && return true\n', '(running(a) || running(b)) && return true\n'),
     m('GCL3-M8 an engine with a query does not count as running (KILL two engines)', P,
-      '    running(e) = e.query != 0 || e.atoms_gc_active\n', '    running(e) = e.atoms_gc_active\n'),
+      '    running = e -> e.query != 0 || e.atoms_gc_active\n', '    running = e -> e.atoms_gc_active\n'),
     m('GCL3-M9 the copy takes the host engines of the source (KILL a copy starts empty)', C,
       '            f in (:ld_free_list, :host_engines) && continue\n', '            f === :ld_free_list && continue\n'),
 ]

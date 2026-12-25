@@ -211,10 +211,12 @@ function _dbg1_report(gd, ld)
     s = LK.Sopenmem(bufp, sizep, "w")
     old = ld.IO_streams[LK.SNO_USER_ERROR + 1]
     ld.IO_streams[LK.SNO_USER_ERROR + 1] = s
+    ld.S__iob[LK.SNO_USER_ERROR + 1] = s
     try
         LK.printCrashContext(gd, ld, "TESTSIG")
     finally
         ld.IO_streams[LK.SNO_USER_ERROR + 1] = old
+        ld.S__iob[LK.SNO_USER_ERROR + 1] = old
     end
     LK.Sclose(s)
     b = bufp[]
@@ -265,9 +267,11 @@ end
     ld.gc.inferences = 66
     n2 = length(ld.messages)
     out = withenv(() -> _dbg1_report(gd, ld), "SWIPL_DEBUG_GC_STACK" => "1")
+    # print_backtrace_named is an Sdprintf of the fallback (pl-cstack.c:946-950): its line stands in the report after each of the two
+    nostack = "os/pl-cstack.c:949 C-stack dumps are not supported on this platform\n"
     @test occursin(
-        "Last stack shift at 55 inferences\nLast garbage collect at 66 inferences\n" *
-        without,
+        "Last stack shift at 55 inferences\n" * nostack *
+        "Last garbage collect at 66 inferences\n" * nostack * without,
         out
     )
     @test length(ld.messages) == n2 + 3

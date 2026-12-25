@@ -1,4 +1,4 @@
-# ORIGINAL (S13FATAL1): a test tool with no swipl-devel counterpart: what the kernel reports when it ends the process through
+# ORIGINAL: (S13FATAL1) a test tool with no swipl-devel counterpart: what the kernel reports when it ends the process through
 # pl-init.c's fatalError, read behind the halt seam (`gd.halt_exit = false`), so that the test run goes on.
 # Include it after term_under_test.jl, with `const LK = LogicKernel` defined.
 
@@ -13,10 +13,13 @@ _as_written(msg)::String = join(Char(b) for b in codeunits(String(msg)))
 
 """
 The message of the fatal error `f()` ends the process with, in the engine `ld`: the text between `[FATAL ERROR: at TIME` and `]`. "" when the process
-was not ended; "raised: ..." when `f` raised anything but the `ProcessEnded` of that report.
+was not ended; "raised: ..." when `f` raised anything but the `ProcessEnded` of that report. `ld` is the calling task's engine meanwhile: a site that has no
+engine in hand reports in the task's, and would end the process through the database of another one, whose seam is on.
 """
 function fatal_text(f, ld)::String
     gd = ld.GD
+    mine = LK.GLOBAL_LD()
+    LK.TLD_set_LD(ld)
     seam, before = gd.halt_exit, length(gd.halt_exited)
     buf = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
     sz = Ref(0)
@@ -24,6 +27,7 @@ function fatal_text(f, ld)::String
     s.encoding = LK.ENC_UTF8
     old = ld.IO_streams[LK.SNO_USER_ERROR + 1]
     ld.IO_streams[LK.SNO_USER_ERROR + 1] = s
+    ld.S__iob[LK.SNO_USER_ERROR + 1] = s
     gd.halt_exit = false
     raised = nothing
     try
@@ -31,7 +35,9 @@ function fatal_text(f, ld)::String
     catch e
         raised = e
     finally
+        LK.TLD_set_LD(mine)
         ld.IO_streams[LK.SNO_USER_ERROR + 1] = old
+        ld.S__iob[LK.SNO_USER_ERROR + 1] = old
         gd.halt_exit = seam
         gd.vfatalError_active = 0                       # the process upstream never returns from
     end
@@ -53,7 +59,8 @@ end
 `f()` run in the engine `ld` behind the halt seam, for vsysError: the exception it raised (or nothing), whether the process was ended with 134, and what was
 written on `user_error`. The halt seam of `ld`'s database STAYS off: vsysError arms a timer that ends the process after 30 seconds (pl-init.c:2247), and
 so the timer of one row must not find it on again. The report's context and the clean-up of the database are left out, each as upstream leaves it out inside
-itself (pl-init.c:2156, pl-init.c PL_cleanup), so that later rows can use the engine; `whole=true` runs both.
+itself (pl-init.c:2156, pl-init.c PL_cleanup), so that later rows can use the engine; `whole=true` runs both. `ld` is the calling task's engine meanwhile, as in
+`fatal_text`.
 """
 function _system_end(f, ld, whole::Bool)
     gd = ld.GD
@@ -68,14 +75,19 @@ function _system_end(f, ld, whole::Bool)
     s.encoding = LK.ENC_UTF8
     old = ld.IO_streams[LK.SNO_USER_ERROR + 1]
     ld.IO_streams[LK.SNO_USER_ERROR + 1] = s
+    ld.S__iob[LK.SNO_USER_ERROR + 1] = s
     gd.halt_exit = false
+    mine = LK.GLOBAL_LD()
+    LK.TLD_set_LD(ld)
     raised = nothing
     try
         f()
     catch e
         raised = e
     finally
+        LK.TLD_set_LD(mine)
         ld.IO_streams[LK.SNO_USER_ERROR + 1] = old
+        ld.S__iob[LK.SNO_USER_ERROR + 1] = old
         gd.vsysError_active = 0                         # the process upstream never returns from
         if !whole
             gd.printCrashContext_running = false
@@ -132,9 +144,8 @@ end
 
 "As `system_text(f, ld)`, for a site that has no engine in hand: `f` runs in a task attached to a new engine."
 function system_text(f)::String
+    old = LK.GLOBAL_LD()                            # before the new engine takes the slot
     ld = fatal_engine()
-    old = LK.GLOBAL_LD()
-    LK.TLD_set_LD(ld)
     try
         return system_text(f, ld)
     finally
@@ -155,9 +166,8 @@ end
 
 "As `fatal_text(f, ld)`, for a site that has no engine in hand: `f` runs in a task attached to a new engine."
 function fatal_text(f)::String
+    old = LK.GLOBAL_LD()                            # before the new engine takes the slot
     ld = fatal_engine()
-    old = LK.GLOBAL_LD()
-    LK.TLD_set_LD(ld)
     try
         return fatal_text(f, ld)
     finally

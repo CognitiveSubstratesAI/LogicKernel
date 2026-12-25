@@ -448,9 +448,9 @@ function memfile_permission_error(
 )::Bool where {T}
     fid = PL_open_foreign_frame(ld)
     fid == 0 && return false
-    except = new_term_ref(ld)
-    formal = new_term_ref(ld)
-    swi = new_term_ref(ld)
+    except = PL_new_term_ref(ld)
+    formal = PL_new_term_ref(ld)
+    swi = PL_new_term_ref(ld)
     PL_cons_functor(
         ld, formal, _err_functor(ld, :permission_error, 3),
         _err_atom(ld, mk_sym(T, Symbol(op))), _err_atom(ld, mk_sym(T, Symbol(objtype))), obj
@@ -466,9 +466,9 @@ function memfile_domain_error(
 )::Bool where {T}
     fid = PL_open_foreign_frame(ld)
     fid == 0 && return false
-    except = new_term_ref(ld)
-    formal = new_term_ref(ld)
-    swi = new_term_ref(ld)
+    except = PL_new_term_ref(ld)
+    formal = PL_new_term_ref(ld)
+    swi = PL_new_term_ref(ld)
     PL_cons_functor(
         ld, formal, _err_functor(ld, :domain_error, 2),
         _err_atom(ld, mk_sym(T, Symbol(expected))), actual

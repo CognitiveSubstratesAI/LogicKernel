@@ -1855,7 +1855,7 @@ function hashDefinition!(
     gd, clist::ClauseList{T}, hints::hash_hints, ctx::index_context{T}
 )::Union{Nothing, ClauseIndex{T}} where {T}
     hints.args = canonicalHap(hints.args)
-    local ci::ClauseIndex{T}                            # (`try` has a scope of its own)
+    ci::Union{Nothing, ClauseIndex{T}} = nothing        # (`try` has a scope of its own)
     PL_LOCK(gd, L_PREDICATE)                            # LOCKDEF(ctx->predicate) (pl-index.c:1989-2006)
     try
         cip = clist.clause_indexes
@@ -1875,7 +1875,7 @@ function hashDefinition!(
     finally
         PL_UNLOCK(gd, L_PREDICATE)
     end
-    return fill_clause_index!(gd, ci, clist, ctx)
+    return fill_clause_index!(gd, ci::ClauseIndex{T}, clist, ctx)
 end
 
 # PORT: pl-index.c copyIndex

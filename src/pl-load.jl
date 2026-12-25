@@ -160,10 +160,23 @@ const RTLD_DEEPBIND = Int(0x00008)
 const RTLD_GLOBAL = Int(0x00100)
 const RTLD_NODELETE = Int(0x01000)
 
+# ORIGINAL (S13CIFIX14): Julia looks a C function up with `dlsym` at the first call, which ends the message `dlerror` holds: the first
+# `PL_dlerror` after a failed `PL_dlopen` answered "". Its address is taken before the call that may fail. (A pointer in a constant is
+# null again in a precompiled image.)
+"The address of `dlerror(3)`; null until `_dlerror_ready`."
+const _DLERROR = Ref{Ptr{Cvoid}}(C_NULL)
+
+"Take the address of `dlerror(3)`, once."
+function _dlerror_ready()::Nothing
+    _DLERROR[] == C_NULL && (_DLERROR[] = cglobal((:dlerror, LIBC)))
+    return nothing
+end
+
 # PORT: pl-load.c PL_dlopen
 # DIVERGES: `dlopen(3)` is `ccall`ed from libc (glibc 2.34 and later keep it there), as `LIBC` is for the other system calls.
 "`dlopen(file, flags)`: the handle, `C_NULL` when the file cannot be opened (pl-load.c)."
 function PL_dlopen(file::String, flags::Int)::Ptr{Cvoid}
+    _dlerror_ready()
     return ccall((:dlopen, LIBC), Ptr{Cvoid}, (Cstring, Cint), file, flags)
 end
 
@@ -171,7 +184,8 @@ end
 # DIVERGES: the message is a `String` (upstream: `const char *`; a NULL one, which `PL_unify_term` cannot print, is the empty text).
 "The text of the last `dlopen`/`dlsym` failure (`dlerror(3)`, pl-load.c)."
 function PL_dlerror()::String
-    p = ccall((:dlerror, LIBC), Cstring, ())
+    _dlerror_ready()
+    p = ccall(_DLERROR[], Cstring, ())
     return p == C_NULL ? "" : unsafe_string(p)
 end
 
@@ -179,12 +193,14 @@ end
 # (a NULL handle is `RTLD_DEFAULT`, which is a null pointer on Linux: `dlsym(NULL, ...)` searches the whole process)
 "The address of `symbol` in the shared object `handle`, `C_NULL` when there is none (pl-load.c)."
 function PL_dlsym(handle::Ptr{Cvoid}, symbol::String)::Ptr{Cvoid}
+    _dlerror_ready()
     return ccall((:dlsym, LIBC), Ptr{Cvoid}, (Ptr{Cvoid}, Cstring), handle, symbol)
 end
 
 # PORT: pl-load.c PL_dlclose
 "`dlclose(handle)`: 0 on success (pl-load.c)."
 function PL_dlclose(handle::Ptr{Cvoid})::Int
+    _dlerror_ready()
     return Int(ccall((:dlclose, LIBC), Cint, (Ptr{Cvoid},), handle))
 end
 

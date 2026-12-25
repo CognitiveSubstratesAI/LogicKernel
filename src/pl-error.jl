@@ -235,14 +235,21 @@ function PL_error(
 end
 
 # ORIGINAL (f3b-4): upstream's predefined `FUNCTOR_<name><arity>` — the functor word of `name/arity`.
+# `@constprop :none`: an atom lookup can raise an error, whose term is made with this function again. Inference tries a call with
+# constant arguments once more with their values; inside that cycle the attempt meets the lookup it started from and is given up ("failed to
+# optimize due to recursion", JET). The values decide no branch and no type here, so there is nothing to win by the attempt.
 "The functor word of `name/arity` (upstream's `FUNCTOR_…` constants)."
-@inline _err_functor(ld::PL_local_data{T}, name::Symbol, arity::Int) where {T} =
-    lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, name)), arity)
+Base.@constprop :none @inline function _err_functor(
+    ld::PL_local_data{T}, name::Symbol, arity::Int
+)::word where {T}
+    return lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, name)), arity)
+end
 
 # ORIGINAL (f3b-4): `PL_unify_term`'s `PL_ATOM, a` argument — a new term reference holding the atom.
 "A new term reference holding the atom `a` (a `PL_unify_term` argument)."
 function _err_atom(ld::PL_local_data{T}, a::T)::term_t where {T}
-    r = new_term_ref(ld)
+    r = PL_new_term_ref(ld)
+    r == 0 && return 0
     PL_put_atom(ld, r, a)
     return r
 end
@@ -250,7 +257,8 @@ end
 # ORIGINAL (f3b-4): `PL_unify_term`'s `PL_INT, i` argument — a new term reference holding the integer.
 "A new term reference holding the integer `i` (a `PL_unify_term` argument)."
 function _err_int(ld::PL_local_data{T}, i::Int)::term_t where {T}
-    r = new_term_ref(ld)
+    r = PL_new_term_ref(ld)
+    r == 0 && return 0
     PL_put_int64(ld, r, i)
     return r
 end
@@ -260,7 +268,8 @@ end
 function _message_term(
     ld::PL_local_data{T}, name::Symbol, a::Vararg{term_t, N}
 )::term_t where {T, N}
-    t = new_term_ref(ld)
+    t = PL_new_term_ref(ld)
+    (t == 0 || any(iszero, a)) && return 0
     PL_cons_functor(ld, t, _err_functor(ld, name, N), a...)
     return t
 end
@@ -1387,11 +1396,10 @@ const OK_RECURSIVE = 10
 # `printMessage` below)
 # DIVERGES: the message is upstream's `va_list` as the tuple `PL_unify_termv` takes, or a term reference holding it, laid out on
 # the cells by the caller (f3b-4; upstream's `PL_TERM, msg`): `av+1` is unified with it. The
-# severity is the atom of the Symbol. `fatalError` (upstream ends the process) is a Julia `error` naming
-# upstream's message. `Sdprintf` to `Serror` and `PL_write_term(Serror, …)` in the fallback branches are
+# severity is the atom of the Symbol. `Sdprintf` to `Serror` and `PL_write_term(Serror, …)` in the fallback branches are
 # COLLECTED on the local data's `messages` (`_qlf_Sdprintf!`, `_qlf_pl_write!`, src/pl-qlf.jl: the text,
-# then the message term), as the boot loop's diagnostics are; `PL_backtrace(5, 1)` is `PL_backtrace_string(ld, 5, PL_BT_SAFE)`
-# (DBG1: the frames' text, which upstream writes to `Serror`), collected the same way (nothing when `Sopenmem` fails).
+# then the message term), as the boot loop's diagnostics are; `PL_backtrace(5, 1)` is `_qlf_backtrace!`, which writes the frames
+# to `user_error` as upstream does and collects their text the same way (nothing when `Sopenmem` fails).
 """
 Print the message `msg` (a term reference that holds it, or the tagged arguments of `PL_unify_termv`), of severity `severity` (`:warning`, `:error`, …), by calling
 print_message/2 with the pending exception and wakeup list set aside (pl-error.c). False when that raised
@@ -1420,7 +1428,7 @@ function printMessagev(
     rc = msg isa term_t ? PL_unify(ld, av + 1, msg) : PL_unify_termv(gd, ld, av + 1, msg)
 
     if rc
-        # Suser_error is `&S__iob[2]`, never NULL: the standard streams are open from the engine's creation (`initIO`)
+        # Suser_error is never NULL: the standard streams are open from the engine's creation (`initIO`)
         if Sferror(Suser_error(ld)::IOSTREAM) == 0
             if isDefinedProcedure(gd, pred) && ld.in_print_message <= OK_RECURSIVE
                 rc = PL_call_predicate(
@@ -1435,15 +1443,14 @@ function printMessagev(
                     end
                     rc = _qlf_pl_write!(ld, av + 1)          # PL_write_term(Serror, av+1, 1200, 0)
                     _qlf_Sdprintf!(ld, "\n")
-                    # PL_backtrace(5, 1) (flag 1 = PL_BT_SAFE): the text it writes to Serror, collected as the lines above are
-                    bt = PL_backtrace_string(ld, 5, PL_BT_SAFE)
-                    bt === nothing || _qlf_Sdprintf!(ld, bt)
+                    _qlf_backtrace!(ld, 5, PL_BT_SAFE)               # PL_backtrace(5, 1)
                 else                                # in_print_message == 2
                     _qlf_Sdprintf!(ld, "printMessage(): recursive call\n")
                 end
             end
         else
-            if truePrologFlag(ld, PLFLAG_DEBUG_ON_ERROR)  # Serror's error state: collected, never set
+            if Sferror(Serror(ld)::IOSTREAM) == 0 &&
+                truePrologFlag(ld, PLFLAG_DEBUG_ON_ERROR)
                 _qlf_Sdprintf!(
                     ld,
                     string(
