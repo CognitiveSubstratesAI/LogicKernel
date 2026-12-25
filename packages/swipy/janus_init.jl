@@ -80,9 +80,9 @@ function janus_init_api()::Union{Nothing, janus_init_api_t}
     return api
 end
 
-		 #*******************************
-		 #           MODULES            *
-		 #*******************************
+#*******************************
+#           MODULES            *
+#*******************************
 
 # PORT: janus.c import_options
 const import_options = (PL_option_t(:as, OPT_ATOM),)
@@ -153,7 +153,9 @@ end
 
 # PORT: janus.c get_py_module
 "A new reference to the module named `name`, importing it first when needed; `C_NULL` when there is none."
-function get_py_module(py::py_api_t, ld::PL_local_data{T}, name::term_t)::PyObjectPtr where {T}
+function get_py_module(
+    py::py_api_t, ld::PL_local_data{T}, name::term_t
+)::PyObjectPtr where {T}
     api = janus_init_api()
     api === nothing && return PyObjectPtr(C_NULL)
     id = PL_get_atom(ld, name)
@@ -191,15 +193,16 @@ function py_import(ld::PL_local_data, spec::term_t, options::term_t)::Bool
     state = py_gil_ensure(ld)
     state === nothing && return false
     py = janus_statics.api
-    rc = py !== nothing &&
+    rc =
+        py !== nothing &&
         py_register_module(py, ld, spec, options, UInt32(CVT_EXCEPTION))[1]
     py_gil_release(state)
     return rc
 end
 
-		 #*******************************
-		 #        CALL TARGETS          *
-		 #*******************************
+#*******************************
+#        CALL TARGETS          *
+#*******************************
 
 # PORT: janus.c get_py_initial_target
 "A new reference to the object or module `t` names; `C_NULL` when it names none (with `error`, `type_error`)."
@@ -252,7 +255,7 @@ function py_scope(py::py_api_t, ld::PL_local_data{T}, fname::T)::PyObjectPtr whe
         if py_res == C_NULL                                 # no frame
             m = check_error(
                 py, ld,
-                ccall(api.PyImport_AddModule, PyObjectPtr, (Cstring,), "__main__"),
+                ccall(api.PyImport_AddModule, PyObjectPtr, (Cstring,), "__main__")
             )
             m == C_NULL && return PyObjectPtr(C_NULL)
             py_res = ccall(api.PyModule_GetDict, PyObjectPtr, (PyObjectPtr,), m)
@@ -264,9 +267,9 @@ function py_scope(py::py_api_t, ld::PL_local_data{T}, fname::T)::PyObjectPtr whe
     return py_res
 end
 
-		 #*******************************
-		 #           RECORDS            *
-		 #*******************************
+#*******************************
+#           RECORDS            *
+#*******************************
 
 # ORIGINAL: difference 3: the last number handed out to a record of a `Term`, unique in the process; 0 is never one.
 const janus_record_last = Threads.Atomic{Int}(0)
@@ -285,7 +288,7 @@ function py_term_constructor(api::janus_init_api_t)::PyObjectPtr
         if janus != C_NULL
             py_term_constructor_cache[] = ccall(
                 api.base.PyObject_GetAttrString, PyObjectPtr, (PyObjectPtr, Cstring), janus,
-                "Term",
+                "Term"
             )
         end
     end
@@ -313,7 +316,9 @@ function py_record(py::py_api_t, ld::PL_local_data{T}, t::term_t)::PyObjectPtr w
         argv = ccall(api.PyTuple_New, PyObjectPtr, (Cssize_t,), 1)
         if argv != C_NULL
             ccall(py.Py_IncRef, Cvoid, (PyObjectPtr,), r)
-            ccall(api.PyTuple_SetItem, Cint, (PyObjectPtr, Cssize_t, PyObjectPtr), argv, 0, r)
+            ccall(
+                api.PyTuple_SetItem, Cint, (PyObjectPtr, Cssize_t, PyObjectPtr), argv, 0, r
+            )
             term = ccall(
                 api.PyObject_CallObject, PyObjectPtr, (PyObjectPtr, PyObjectPtr), con, argv
             )
@@ -331,7 +336,9 @@ function py_unify_record(
 )::Bool where {T}
     r = check_error(
         py, ld,
-        ccall(py.PyObject_GetAttrString, PyObjectPtr, (PyObjectPtr, Cstring), obj, "_record"),
+        ccall(
+            py.PyObject_GetAttrString, PyObjectPtr, (PyObjectPtr, Cstring), obj, "_record"
+        )
     )
     r == C_NULL && return false
     rc = false
@@ -342,7 +349,8 @@ function py_unify_record(
         rec = lock(janus_records_lock) do
             return get(gd.janus_records, Int(v), nothing)
         end
-        rc = tmp != 0 && rec !== nothing && PL_recorded(ld, rec, tmp) &&
+        rc =
+            tmp != 0 && rec !== nothing && PL_recorded(ld, rec, tmp) &&
             PL_unify(ld, t, tmp)
     end
     ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), r)
@@ -376,15 +384,17 @@ end
 function py_is_record(py::py_api_t, ld::PL_local_data{T}, obj::PyObjectPtr)::Bool where {T}
     api = janus_init_api()
     api === nothing && return false
-    cls = ccall(py.PyObject_GetAttrString, PyObjectPtr, (PyObjectPtr, Cstring), obj, "__class__")
+    cls = ccall(
+        py.PyObject_GetAttrString, PyObjectPtr, (PyObjectPtr, Cstring), obj, "__class__"
+    )
     rc = cls == py_term_constructor(api)
     ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), cls)
     return rc
 end
 
-		 #*******************************
-		 #	  PROLOG BINDING	*
-		 #*******************************
+#*******************************
+#	  PROLOG BINDING	*
+#*******************************
 
 # PORT: janus.c CVT_TEXT_EX
 const CVT_TEXT_EX = UInt32(CVT_ATOM | CVT_STRING | CVT_LIST | CVT_EXCEPTION)
@@ -491,9 +501,9 @@ function py_initialize_(
     end
 end
 
-		 #*******************************
-		 #             GIL              *
-		 #*******************************
+#*******************************
+#             GIL              *
+#*******************************
 
 # PORT: janus.c py_gil_ensure
 "Take the GIL, initialising Python first when needed; `nothing`, with the error raised, when that fails."

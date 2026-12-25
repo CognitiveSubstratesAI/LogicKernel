@@ -629,7 +629,9 @@ function create_pipes(ld::PL_local_data{T}, info::p_options{T})::Bool where {T}
                 end
                 err = Libc.errno()
                 if err != Libc.EMFILE
-                    Sdprintf(Serror(ld), "pipe(): unexpected error: %s\n", Libc.strerror(err))
+                    Sdprintf(
+                        Serror(ld), "pipe(): unexpected error: %s\n", Libc.strerror(err)
+                    )
                 end
                 return PL_resource_error(ld, "open_files")
             end
@@ -842,7 +844,13 @@ end
 # ORIGINAL (S13DIVCLIB): `Sfileno(Suser_input)`, `Sfileno(Suser_output)`, `Sfileno(Suser_error)`.
 "The descriptor of the user stream `n` (0..2) of the engine, or -1."
 function _user_fileno(ld::PL_local_data{T}, n::Int)::Int where {T}
-    s = n == 0 ? Suser_input(ld) : n == 1 ? Suser_output(ld) : Suser_error(ld)
+    s = if n == 0
+        Suser_input(ld)
+    elseif n == 1
+        Suser_output(ld)
+    else
+        Suser_error(ld)
+    end
     s isa IOSTREAM || return -1
     return _process_fileno(ld, s)
 end
@@ -977,7 +985,14 @@ function _failed_child(
     rc = GC.@preserve argv begin
         # posix_spawn(&pid, "/bin/sh", &file_actions, &attr, argv, environ)
         ccall((:posix_spawn, LIBC), Cint,
-            (Ref{Cint}, Cstring, Ptr{UInt64}, Ptr{UInt64}, Ptr{Ptr{UInt8}}, Ptr{Ptr{UInt8}}),
+            (
+                Ref{Cint},
+                Cstring,
+                Ptr{UInt64},
+                Ptr{UInt64},
+                Ptr{Ptr{UInt8}},
+                Ptr{Ptr{UInt8}}
+            ),
             pid, "/bin/sh", fa, attr, _cstrings(argv), environ)
     end
     ccall((:posix_spawn_file_actions_destroy, LIBC), Cint, (Ptr{UInt64},), fa)

@@ -21,7 +21,7 @@ const _RDFMON_WANT = [
     "m07 yes([s13rdfmon(update)]-[a-c])",
     "m08 yes([s13rdfmon(new_literal)]-[a-literal(x)])",
     "m09 yes([s13rdfmon(create_graph)])",
-    "m02 yes([s13rdfmon(assert)]-[a-b]-permission_error(reset,rdf_db,default))",
+    "m02 yes([s13rdfmon(assert)]-[a-b]-permission_error(reset,rdf_db,default))"
 ]
 "The rows that leave a query open: each in an engine of its own."
 const _RDFMON_OPEN = [
@@ -29,7 +29,7 @@ const _RDFMON_OPEN = [
     "m10 yes([s13rdfmon(retract)]-[]-permission_error(reset,rdf_db,default))",
     "m11 yes([s13rdfmon(update)]-[a-c]-permission_error(reset,rdf_db,default))",
     "m05 yes([s13rdfmon(reset)]-[a-b]-permission_error(reset,rdf_db,default)-[a-b])",
-    "m12 yes([s13rdfmon(reset)])",
+    "m12 yes([s13rdfmon(reset)])"
 ]
 
 "The engine after the rows `wants`, all in one database, and the kernel's lines `NAME ANSWER`."

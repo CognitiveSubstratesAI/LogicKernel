@@ -3538,7 +3538,9 @@ function release_variant_table_node(
     if node.value != 0
         w = node.value
         atrie = value_trie(gd, w)                       # a pointer value, or the symbol of a shared table
-        reset_answer_table(gd, atrie, variant_table.magic == TRIE_CMAGIC ? RAT_CLEANUP : 0, ld)
+        reset_answer_table(
+            gd, atrie, variant_table.magic == TRIE_CMAGIC ? RAT_CLEANUP : 0, ld
+        )
         @assert atrie.variant == nid
         atrie.variant = 0
     end
@@ -8330,7 +8332,11 @@ function pl_idg_falsecount2_va(
 
     if atrie !== nothing
         if (n = atrie.IDG) !== nothing
-            return PL_unify_integer(ld, A2, Int(@atomic :monotonic n.falsecount)) ? FTRUE : FFALSE
+            return if PL_unify_integer(ld, A2, Int(@atomic :monotonic n.falsecount))
+                FTRUE
+            else
+                FFALSE
+            end
         end
 
         return FFALSE
@@ -9930,7 +9936,8 @@ function mono_idg_changed(ld::PL_local_data{T}, atrie::trie{T}, answer::Int)::Bo
 
             if dn.force_reeval                          # Already marked as invalid
                 # see (*); a plain `dn->falsecount++` in the C
-                @atomic :monotonic dn.falsecount = (@atomic :monotonic dn.falsecount) + UInt32(1)
+                @atomic :monotonic dn.falsecount =
+                    (@atomic :monotonic dn.falsecount) + UInt32(1)
                 continue
             end
 
@@ -9996,7 +10003,8 @@ function prune_deleted_mdeps(ld::PL_local_data{T}, idg::idg_node{T})::Nothing wh
 
         if dn.force_reeval                              # Invalidated; no queue
             # see mono_idg_changed(); a plain `dn->falsecount++` in the C
-            @atomic :monotonic dn.falsecount = (@atomic :monotonic dn.falsecount) + UInt32(1)
+            @atomic :monotonic dn.falsecount =
+                (@atomic :monotonic dn.falsecount) + UInt32(1)
             continue
         end
         dn.lazy || continue                             # eager: no queue

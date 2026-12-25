@@ -20,7 +20,7 @@
 "Add a `key`-`value` pair of a Prolog dict to a Python dict; non-zero stops."
 function py_add_to_dict(
     ld::PL_local_data{T}, key::term_t, value::term_t,
-    closure::Tuple{py_api_t, PyObjectPtr},
+    closure::Tuple{py_api_t, PyObjectPtr}
 )::Int where {T}
     py, py_dict = closure
     py_value = Ref{PyObjectPtr}(C_NULL)
@@ -32,15 +32,19 @@ function py_add_to_dict(
         converted = true
         if s !== nothing
             text = push!(copy(s), 0x00)
-            rc = Int(ccall(
-                py.PyDict_SetItemString, Cint, (PyObjectPtr, Ptr{UInt8}, PyObjectPtr),
-                py_dict, text, py_value[],
-            ))
+            rc = Int(
+                ccall(
+                    py.PyDict_SetItemString, Cint, (PyObjectPtr, Ptr{UInt8}, PyObjectPtr),
+                    py_dict, text, py_value[]
+                )
+            )
         elseif py_from_prolog(py, ld, key, py_key)
-            rc = Int(ccall(
-                py.PyDict_SetItem, Cint, (PyObjectPtr, PyObjectPtr, PyObjectPtr),
-                py_dict, py_key[], py_value[],
-            ))
+            rc = Int(
+                ccall(
+                    py.PyDict_SetItem, Cint, (PyObjectPtr, PyObjectPtr, PyObjectPtr),
+                    py_dict, py_key[], py_value[]
+                )
+            )
         else
             converted = false                       # not a Python error
         end
@@ -58,7 +62,7 @@ end
 "Add the `Key:Value` term `tuple` to `py_dict`."
 function add_prolog_key_value_to_dict(
     py::py_api_t, ld::PL_local_data{T}, py_dict::PyObjectPtr, tuple::term_t, key::term_t,
-    value::term_t,
+    value::term_t
 )::Bool where {T}
     if PL_is_functor(ld, tuple, mk_sym(T, :(:)), 2)
         _PL_get_arg(ld, 1, tuple, key)
@@ -68,11 +72,11 @@ function add_prolog_key_value_to_dict(
         rc = Cint(0)
 
         ok = py_from_prolog(py, ld, key, py_key) &&
-            py_from_prolog(py, ld, value, py_value)
+             py_from_prolog(py, ld, value, py_value)
         if ok
             rc = ccall(
                 py.PyDict_SetItem, Cint, (PyObjectPtr, PyObjectPtr, PyObjectPtr),
-                py_dict, py_key[], py_value[],
+                py_dict, py_key[], py_value[]
             )
         end
         if !ok || rc != 0
@@ -194,19 +198,19 @@ function py_fraction_from_rational(
                     ccall(
                         py.PyUnicode_FromString, PyObjectPtr, (Ptr{UInt8},), pointer(text)
                     )
-                ),
+                )
             )
             if str != C_NULL
                 ccall(
                     py.PyTuple_SetItem, Cint, (PyObjectPtr, Cssize_t, PyObjectPtr),
-                    argv, 0, str,
+                    argv, 0, str
                 )
                 f = check_error(
                     py, ld,
                     ccall(
                         py.PyObject_CallObject, PyObjectPtr, (PyObjectPtr, PyObjectPtr),
-                        constructor, argv,
-                    ),
+                        constructor, argv
+                    )
                 )
                 if f != C_NULL
                     obj[] = f
@@ -225,7 +229,7 @@ end
 function _py_unicode(py::py_api_t, s::Vector{UInt8})::PyObjectPtr
     return GC.@preserve s ccall(
         py.PyUnicode_FromStringAndSize, PyObjectPtr, (Ptr{UInt8}, Cssize_t), pointer(s),
-        length(s),
+        length(s)
     )
 end
 
@@ -264,7 +268,7 @@ function py_from_prolog(
             text = push!(copy(s), 0x00)
             obj[] = GC.@preserve text ccall(
                 py.PyLong_FromString, PyObjectPtr, (Ptr{UInt8}, Ptr{Ptr{UInt8}}, Cint),
-                pointer(text), C_NULL, 16,
+                pointer(text), C_NULL, 16
             )
             return true
         end
@@ -301,7 +305,7 @@ function py_from_prolog(
             rc || break
             ccall(
                 py.PyList_SetItem, Cint, (PyObjectPtr, Cssize_t, PyObjectPtr), list, i,
-                el[],
+                el[]
             )
             i += 1
         end
@@ -322,10 +326,13 @@ function py_from_prolog(
 
         if PL_is_functor(ld, t, mk_sym(T, :string), 1)
             a = PL_new_term_ref(ld)
-            text = a != 0 && PL_get_arg(ld, 1, t, a) ?
+            text = if a != 0 && PL_get_arg(ld, 1, t, a)
                 PL_get_nchars(
                     ld, a, REP_UTF8 | CVT_ATOM | CVT_STRING | CVT_LIST | CVT_EXCEPTION
-                ) : nothing
+                )
+            else
+                nothing
+            end
             a != 0 && PL_reset_term_refs(ld, a)
             text === nothing && return false
             obj[] = check_error(py, ld, _py_unicode(py, text[2]))
@@ -440,7 +447,7 @@ function py_from_prolog(
                     ccall(py.Py_IncRef, Cvoid, (PyObjectPtr,), py_arg[])
                     ccall(
                         py.PyTuple_SetItem, Cint, (PyObjectPtr, Cssize_t, PyObjectPtr),
-                        tp, i, py_arg[],
+                        tp, i, py_arg[]
                     )
                 end
                 PL_reset_term_refs(ld, arg)

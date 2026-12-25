@@ -1274,7 +1274,11 @@ function cleanDefinition!(
                     def.impl_clauses.erased_clauses -= 1
                     if gd !== nothing                   # release_clause, unallocClause: see considerClauseGC! (1)
                         ncodes = length(cl.codes)
-                        ATOMIC_SUB(gd, Val(:clauses_erased_size), 8 * (sizeofClause(ncodes) + SIZEOF_CREF_CLAUSE))
+                        ATOMIC_SUB(
+                            gd,
+                            Val(:clauses_erased_size),
+                            8 * (sizeofClause(ncodes) + SIZEOF_CREF_CLAUSE)
+                        )
                         ATOMIC_SUB(gd, Val(:statistics_codes), ncodes)
                     end
                 finally
@@ -1964,7 +1968,8 @@ function abolishProcedure!(
         PL_UNLOCK(gd, L_PREDICATE)
     end
     thread_local_ && return PL_error(
-        ld, ERR_PERMISSION_PROC, mk_sym(T, :modify), mk_sym(T, :thread_local_procedure), proc
+        ld, ERR_PERMISSION_PROC, mk_sym(T, :modify), mk_sym(T, :thread_local_procedure),
+        proc
     )
     return true
 end
@@ -2943,7 +2948,11 @@ function PL_meta_predicate(
             UInt8(spec_c - UInt8('0'))
         else                                        # invalid:
             pname =
-                ld === nothing ? "$(def.name)/$(arity)" : procedureName(_query_gd(ld), proc)
+                if ld === nothing
+                    "$(def.name)/$(arity)"
+                else
+                    procedureName(_query_gd(ld), proc)
+                end
             fatalError(ld, "Invalid meta-argument for $(pname): $(spec_s)\n")
             return false
         end
@@ -2973,7 +2982,9 @@ get_procedure_find(gd::PL_global_data{T}, ld::PL_local_data{T}, descr::term_t) w
 
 # PORT: pl-proc.c get_procedure as get_procedure_resolve
 "`get_procedure(descr, &proc, 0, GP_RESOLVE)`: the procedure a dynamic call to the head term `descr` (`M:Head`) runs, created undefined when none is visible (pl-proc.c)."
-get_procedure_resolve(gd::PL_global_data{T}, ld::PL_local_data{T}, descr::term_t) where {T} =
+get_procedure_resolve(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, descr::term_t
+) where {T} =
     get_procedure(gd, ld, descr, GP_RESOLVE)
 
 # PORT: pl-proc.c get_functor as get_functor_procedure
@@ -4499,7 +4510,8 @@ final cleanup) (pl-proc.c). `ld` is the running engine, `nothing` without one.
 function destroyDefinition!(
     gd::PL_global_data{T}, def::Definition{T}, ld::Union{Nothing, PL_local_data{T}}=nothing
 )::Nothing where {T}
-    def.module_ == 0 || ATOMIC_SUB(gd.modules[def.module_], Val(:code_size), SIZEOF_DEFINITION)    # if ( def->module )
+    def.module_ == 0 ||
+        ATOMIC_SUB(gd.modules[def.module_], Val(:code_size), SIZEOF_DEFINITION)    # if ( def->module )
     freeCodesDefinition!(gd, def, false, ld)
     if (def.flags & (P_FOREIGN | P_THREAD_LOCAL)) == 0     # normal Prolog predicate
         PL_LOCK(gd, L_PREDICATE)

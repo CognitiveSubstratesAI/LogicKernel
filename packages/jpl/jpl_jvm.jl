@@ -44,19 +44,29 @@ jpl_java_home_of(java::String)::String = dirname(dirname(realpath(java)))
 The JDK directory and the empty string, or `nothing` and the name of what is missing: `JAVA_HOME` if it is a
 directory, else the JDK of `java` on PATH; then `include/jni.h` and `lib/server/libjvm.so` in it.
 """
-function jpl_probe_jdk(java_home::Union{Nothing, String}, java::Union{Nothing, String})::Tuple{Union{Nothing, String}, String}
+function jpl_probe_jdk(
+    java_home::Union{Nothing, String}, java::Union{Nothing, String}
+)::Tuple{Union{Nothing, String}, String}
     home = java_home !== nothing && isdir(java_home) ? java_home : jpl_java_home_of(java)
     home === nothing && return (nothing, "a JDK (JAVA_HOME or java on PATH)")
     isfile(joinpath(home, "include", "jni.h")) || return (nothing, "include/jni.h")
-    isfile(joinpath(home, "lib", "server", "libjvm.so")) || return (nothing, "lib/server/libjvm.so")
+    isfile(joinpath(home, "lib", "server", "libjvm.so")) ||
+        return (nothing, "lib/server/libjvm.so")
     return (home, "")
 end
 
 # ORIGINAL (S13JPL4): where upstream's link step and jpl.pl `java_home/1` find libjvm (difference (1)).
 "The files and names tried for libjvm, in order; `java_home` is the value of `JAVA_HOME`."
 function jpl_libjvm_candidates(java_home::Union{Nothing, String})::Vector{String}
-    name = Sys.iswindows() ? "jvm.dll" : Sys.isapple() ? "libjvm.dylib" : "libjvm.so"
-    server = Sys.iswindows() ? joinpath("bin", "server", name) : joinpath("lib", "server", name)
+    name = if Sys.iswindows()
+        "jvm.dll"
+    elseif Sys.isapple()
+        "libjvm.dylib"
+    else
+        "libjvm.so"
+    end
+    server =
+        Sys.iswindows() ? joinpath("bin", "server", name) : joinpath("lib", "server", name)
     homes = String[]
     java_home !== nothing && isdir(java_home) && push!(homes, java_home)
     on_path = jpl_java_home_of(Sys.which("java"))
@@ -72,7 +82,9 @@ end
 
 # ORIGINAL (S13JPL4): the loading of libjvm that upstream's dynamic loader does with libjpl (difference (1)).
 "The handle of libjvm, or `C_NULL` where none of the candidates loads."
-function jpl_load_libjvm(candidates::Vector{String} = jpl_libjvm_candidates(get(ENV, "JAVA_HOME", nothing)))::Ptr{Cvoid}
+function jpl_load_libjvm(
+    candidates::Vector{String}=jpl_libjvm_candidates(get(ENV, "JAVA_HOME", nothing))
+)::Ptr{Cvoid}
     for file in candidates
         handle = PL_dlopen(file, RTLD_NOW | RTLD_GLOBAL)
         handle == C_NULL || return handle
@@ -100,7 +112,8 @@ function jni_get_created_jvm_count()::Int
     lib == C_NULL && return -1
     n = Ref{jint}(0)
     rc = ccall(
-        PL_dlsym(lib, "JNI_GetCreatedJavaVMs"), jint, (Ptr{Ptr{Cvoid}}, jsize, Ref{jint}), C_NULL, jsize(0), n
+        PL_dlsym(lib, "JNI_GetCreatedJavaVMs"), jint, (Ptr{Ptr{Cvoid}}, jsize, Ref{jint}),
+        C_NULL, jsize(0), n
     )
     return rc == 0 ? Int(n[]) : -1
 end
@@ -132,7 +145,8 @@ function jni_create_jvm_c(jpl::jpl_statics, classpath::Union{Nothing, String})::
     jvm = Ref{Ptr{Cvoid}}(C_NULL)
     n = Ref{jint}(0)
     rc = ccall(
-        PL_dlsym(lib, "JNI_GetCreatedJavaVMs"), jint, (Ref{Ptr{Cvoid}}, jsize, Ref{jint}), jvm, jsize(1), n
+        PL_dlsym(lib, "JNI_GetCreatedJavaVMs"), jint, (Ref{Ptr{Cvoid}}, jsize, Ref{jint}),
+        jvm, jsize(1), n
     )
     if rc == 0 && n[] == 1
         jpl.jvm = jvm[]
@@ -143,9 +157,14 @@ function jni_create_jvm_c(jpl::jpl_statics, classpath::Union{Nothing, String})::
     r = GC.@preserve opt begin
         options = JavaVMOption[JavaVMOption(pointer(o), C_NULL) for o in opt]
         GC.@preserve options begin
-            args = Ref(JavaVMInitArgs(JNI_VERSION_1_2, jint(length(options)), pointer(options), jboolean(0)))
+            args = Ref(
+                JavaVMInitArgs(
+                    JNI_VERSION_1_2, jint(length(options)), pointer(options), jboolean(0)
+                )
+            )
             ccall(
-                PL_dlsym(lib, "JNI_CreateJavaVM"), jint, (Ref{Ptr{Cvoid}}, Ref{Ptr{Cvoid}}, Ref{JavaVMInitArgs}),
+                PL_dlsym(lib, "JNI_CreateJavaVM"), jint,
+                (Ref{Ptr{Cvoid}}, Ref{Ptr{Cvoid}}, Ref{JavaVMInitArgs}),
                 jvm, env, args
             )
         end
@@ -180,7 +199,8 @@ end
 "Create or find the VM with the class path `CLASSPATH`; false (with a message) on error."
 function jni_create_default_jvm(jpl::jpl_statics, ld::PL_local_data{T})::Bool where {T}
     r = jni_create_jvm(jpl, get(ENV, "CLASSPATH", nothing))
-    r < 0 && Sdprintf(Serror(ld)::IOSTREAM, "[JPL: failed to create Java VM (error %d)]\n", r)
+    r < 0 &&
+        Sdprintf(Serror(ld)::IOSTREAM, "[JPL: failed to create Java VM (error %d)]\n", r)
     return r >= 0                                       # e.g. 2 -> "JVM already available"
 end
 
@@ -189,14 +209,27 @@ end
 # already loaded, so that the initialiser loads that and succeeds; the natives are then registered.
 "Call `org.jpl7.JPL.setNativeLibraryPath(path)`; false when the class or the method is not there."
 function jpl_set_native_library(jpl::jpl_statics, env::Ptr{Cvoid}, path::String)::Bool
-    cls = ccall(jni_function(env, jni_env_slot.FindClass), jobject, (Ptr{Cvoid}, Cstring), env, "org/jpl7/JPL")
+    cls = ccall(
+        jni_function(env, jni_env_slot.FindClass),
+        jobject,
+        (Ptr{Cvoid}, Cstring),
+        env,
+        "org/jpl7/JPL"
+    )
     cls == C_NULL && return false
     mid = ccall(
-        jni_function(env, jni_env_slot.GetStaticMethodID), Ptr{Cvoid}, (Ptr{Cvoid}, jobject, Cstring, Cstring),
+        jni_function(env, jni_env_slot.GetStaticMethodID), Ptr{Cvoid},
+        (Ptr{Cvoid}, jobject, Cstring, Cstring),
         env, cls, "setNativeLibraryPath", "(Ljava/lang/String;)Ljava/lang/String;"
     )
     mid == C_NULL && return false
-    str = ccall(jni_function(env, jni_env_slot.NewStringUTF), jobject, (Ptr{Cvoid}, Cstring), env, path)
+    str = ccall(
+        jni_function(env, jni_env_slot.NewStringUTF),
+        jobject,
+        (Ptr{Cvoid}, Cstring),
+        env,
+        path
+    )
     str == C_NULL && return false
     args = jvalue[reinterpret(UInt64, str)]
     ccall(
@@ -209,10 +242,15 @@ end
 # ORIGINAL (S13JPL12): upstream's natives are bound by their symbol names when Java loads libjpl; here they are
 # registered when the VM has been started. Without JPL's classes on the class path there is nothing to bind.
 "Register the natives of org.jpl7.fli.Prolog; the lookup's exception is cleared when the class is not found."
-function _jpl_bind_natives(jpl::jpl_statics, ld::PL_local_data{T}, env::Ptr{Cvoid})::Nothing where {T}
+function _jpl_bind_natives(
+    jpl::jpl_statics, ld::PL_local_data{T}, env::Ptr{Cvoid}
+)::Nothing where {T}
     env == C_NULL && return nothing
     lib = jpl_load_libjvm()
-    (jpl_set_native_library(jpl, env, Base.Libc.Libdl.dlpath(lib)) && jpl_register_natives(jpl, ld, env)) ||
+    (
+        jpl_set_native_library(jpl, env, Base.Libc.Libdl.dlpath(lib)) &&
+        jpl_register_natives(jpl, ld, env)
+    ) ||
         ccall(jni_function(env, jni_env_slot.ExceptionClear), Cvoid, (Ptr{Cvoid},), env)
     return nothing
 end
@@ -285,7 +323,13 @@ function jni_void_1_plc(
     c1 = jni_term_to_charP(jpl, ld, PL__t0 + 1)
     if c1 !== nothing
         msg = String(copy(c1))
-        ccall(jni_function(env, jni_env_slot.FatalError), Cvoid, (Ptr{Cvoid}, Cstring), env, msg)
+        ccall(
+            jni_function(env, jni_env_slot.FatalError),
+            Cvoid,
+            (Ptr{Cvoid}, Cstring),
+            env,
+            msg
+        )
         r = true
     end
     return jni_check_exception(jpl, ld, env) && r ? FTRUE : FFALSE

@@ -47,11 +47,12 @@ const KEY_ALL_ACCESS = UInt32(0x000f003f)
 
 # ORIGINAL (S13WIN0): upstream compares atoms with the `ATOM_*` statics of `init_constants`.
 "Whether the atom `a` is `name`."
-_reg_is(ld::PL_local_data{T}, a::T, name::Symbol) where {T} = sym_key(a) == sym_key(mk_sym(T, name))
+_reg_is(ld::PL_local_data{T}, a::T, name::Symbol) where {T} =
+    sym_key(a) == sym_key(mk_sym(T, name))
 
 # ORIGINAL (S13WIN0): a C string in a byte buffer that starts at `from`.
 "The bytes of `data` from index `from` up to its first NUL byte (`strlen`)."
-function _reg_cstr(data::Vector{UInt8}, from::Int = 1)::Vector{UInt8}
+function _reg_cstr(data::Vector{UInt8}, from::Int=1)::Vector{UInt8}
     z = findnext(==(0x00), data, from)
     return data[from:(z === nothing ? length(data) : z - 1)]
 end
@@ -335,13 +336,15 @@ function pl_reg_value(
         binary1 = PL_new_functor(ld, mk_sym(T, :binary), 1)
         PL_unify_term(gd, ld, value, PL_FUNCTOR, binary1, PL_TERM, tail) || return false
         for i in 1:sizedata
-            PL_unify_list(ld, tail, head, tail) && PL_unify_integer(ld, head, Int(data[i])) ||
+            PL_unify_list(ld, tail, head, tail) &&
+            PL_unify_integer(ld, head, Int(data[i])) ||
                 return false
         end
         return PL_unify_nil(ld, tail)
     elseif type == REG_DWORD_BIG_ENDIAN
         v0 = _reg_le(data, 4) % UInt32
-        v = ((v0 >> 0) % 0x000000ff) << 24 |                        # `%`, as upstream
+        v =
+            ((v0 >> 0) % 0x000000ff) << 24 |                        # `%`, as upstream
             ((v0 >> 8) % 0x000000ff) << 16 |
             ((v0 >> 16) % 0x000000ff) << 8 |
             ((v0 >> 24) % 0x000000ff) << 0

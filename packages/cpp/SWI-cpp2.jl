@@ -201,9 +201,10 @@ PlGeneralError(ld::PL_local_data{T}, inside::term_t) where {T} = PlExceptionFrom
 
 # PORT: SWI-cpp2.cpp PlTypeError
 "The exception `error(type_error(Expected, Actual), _)` (SWI-cpp2.cpp)."
-PlTypeError(ld::PL_local_data{T}, expected::Cpp_text, actual::term_t) where {T} = PlGeneralError(
-    ld, PlCompound(ld, "type_error", PlTermv(ld, (PlTerm_atom(ld, expected), actual)))
-)
+PlTypeError(ld::PL_local_data{T}, expected::Cpp_text, actual::term_t) where {T} =
+    PlGeneralError(
+        ld, PlCompound(ld, "type_error", PlTermv(ld, (PlTerm_atom(ld, expected), actual)))
+    )
 
 # PORT: SWI-cpp2.cpp PlDomainError
 "The exception `error(domain_error(Expected, Actual), _)` (SWI-cpp2.cpp)."
@@ -225,18 +226,22 @@ PlUninstantiationError(ld::PL_local_data{T}, t::term_t) where {T} =
 # PORT: SWI-cpp2.cpp PlRepresentationError
 "The exception `error(representation_error(Resource), _)` (SWI-cpp2.cpp)."
 PlRepresentationError(ld::PL_local_data{T}, resource::Cpp_text) where {T} = PlGeneralError(
-    ld, PlCompound(ld, "representation_error", PlTermv(ld, (PlTerm_atom(ld, resource),)))
+    ld,
+    PlCompound(ld, "representation_error", PlTermv(ld, (PlTerm_atom(ld, resource),)))
 )
 
 # PORT: SWI-cpp2.cpp PlExistenceError
 "The exception `error(existence_error(Type, Actual), _)` (SWI-cpp2.cpp)."
-PlExistenceError(ld::PL_local_data{T}, type::Cpp_text, actual::term_t) where {T} = PlGeneralError(
-    ld, PlCompound(ld, "existence_error", PlTermv(ld, (PlTerm_atom(ld, type), actual)))
-)
+PlExistenceError(ld::PL_local_data{T}, type::Cpp_text, actual::term_t) where {T} =
+    PlGeneralError(
+        ld, PlCompound(ld, "existence_error", PlTermv(ld, (PlTerm_atom(ld, type), actual)))
+    )
 
 # PORT: SWI-cpp2.cpp PlPermissionError
 "The exception `error(permission_error(Op, Type, Obj), _)` (SWI-cpp2.cpp)."
-PlPermissionError(ld::PL_local_data{T}, op::Cpp_text, type::Cpp_text, obj::term_t) where {T} =
+PlPermissionError(
+    ld::PL_local_data{T}, op::Cpp_text, type::Cpp_text, obj::term_t
+) where {T} =
     PlGeneralError(
         ld,
         PlCompound(
@@ -266,7 +271,9 @@ PlTerm_var(ld::PL_local_data{T}) where {T} = PL_new_term_ref(ld)
 
 # PORT: SWI-cpp2.h PlTerm_atom
 "A new term reference with the atom of the text `text` in `rep`, or of wide characters (SWI-cpp2.h)."
-function PlTerm_atom(ld::PL_local_data{T}, text::Cpp_text, rep::UInt32=ENC_INPUT)::term_t where {T}
+function PlTerm_atom(
+    ld::PL_local_data{T}, text::Cpp_text, rep::UInt32=ENC_INPUT
+)::term_t where {T}
     t = PL_new_term_ref(ld)
     b = _cpp_bytes(text)
     PlEx(ld, PL_put_chars(ld, t, PL_ATOM | Int(rep), length(b), b))
@@ -288,7 +295,9 @@ end
 
 # PORT: SWI-cpp2.h PlTerm_string
 "A new term reference with the string `text` in `rep`, or of wide characters (SWI-cpp2.h)."
-function PlTerm_string(ld::PL_local_data{T}, text::Cpp_text, rep::UInt32=ENC_INPUT)::term_t where {T}
+function PlTerm_string(
+    ld::PL_local_data{T}, text::Cpp_text, rep::UInt32=ENC_INPUT
+)::term_t where {T}
     t = PL_new_term_ref(ld)
     b = _cpp_bytes(text)
     PlEx(ld, PL_put_chars(ld, t, PL_STRING | Int(rep), length(b), b))
@@ -388,7 +397,9 @@ end
 
 # PORT: SWI-cpp2.cpp PlCompound::PlCompound as PlCompound
 "A new term reference with the term the text `text` in `enc` denotes, or with `functor(args...)`, the name in UTF-8 (SWI-cpp2.cpp)."
-function PlCompound(ld::PL_local_data{T}, text::Cpp_text, enc::UInt32=ENC_INPUT)::term_t where {T}
+function PlCompound(
+    ld::PL_local_data{T}, text::Cpp_text, enc::UInt32=ENC_INPUT
+)::term_t where {T}
     t = PL_new_term_ref(ld)
     b = _cpp_bytes(text)
     PlEx(ld, PL_put_term_from_chars(ld, t, enc | CVT_EXCEPTION, length(b), b))
@@ -426,7 +437,9 @@ PlRecordExternalCopy(ld::PL_local_data{T}, t::term_t) where {T} =
 
 # PORT: SWI-cpp2.h PlRecordExternalCopy as PlRecordExternalCopy_term
 "A new term reference with the term of the external record `data` (SWI-cpp2.h `PlRecordExternalCopy::term`)."
-function PlRecordExternalCopy_term(ld::PL_local_data{T}, data::Vector{UInt8})::term_t where {T}
+function PlRecordExternalCopy_term(
+    ld::PL_local_data{T}, data::Vector{UInt8}
+)::term_t where {T}
     t = PL_new_term_ref(ld)
     PlEx(ld, PL_recorded_external(ld, data, t))
     return t
@@ -436,7 +449,9 @@ end
 
 # PORT: SWI-cpp2.cpp PlTerm::get_nchars as PlTerm_get_nchars
 "The text of `t` by the `CVT_*`, `REP_*` flags; what is no such text throws (SWI-cpp2.cpp)."
-function PlTerm_get_nchars(ld::PL_local_data{T}, t::term_t, flags::UInt32)::Vector{UInt8} where {T}
+function PlTerm_get_nchars(
+    ld::PL_local_data{T}, t::term_t, flags::UInt32
+)::Vector{UInt8} where {T}
     len, s = PlEx_value(ld, PL_get_nchars(ld, t, flags | CVT_EXCEPTION))
     return s[1:len]
 end
@@ -459,7 +474,9 @@ PlTerm_as_wstring(ld::PL_local_data{T}, t::term_t) where {T} =
 # PORT: SWI-cpp2.cpp PlAtom::mbchars as PlAtom_as_string
 # PORT: SWI-cpp2.h as_string as PlAtom_as_string
 "The text of the atom `a` in `enc` (SWI-cpp2.cpp)."
-function PlAtom_as_string(ld::PL_local_data{T}, a::T, enc::UInt32=ENC_OUTPUT)::Vector{UInt8} where {T}
+function PlAtom_as_string(
+    ld::PL_local_data{T}, a::T, enc::UInt32=ENC_OUTPUT
+)::Vector{UInt8} where {T}
     len, s = PlEx_value(ld, PL_atom_mbchars(ld, a, CVT_EXCEPTION | enc))
     return s[1:len]
 end
@@ -494,11 +511,13 @@ PlTerm_integer_as(ld::PL_local_data{T}, t::term_t, ::Type{UInt64}) where {T} =
 
 # PORT: SWI-cpp2.cpp PlTerm::as_float as PlTerm_as_float
 "The float of `t` (SWI-cpp2.cpp)."
-PlTerm_as_float(ld::PL_local_data{T}, t::term_t) where {T} = PlEx_value(ld, PL_get_float_ex(ld, t))
+PlTerm_as_float(ld::PL_local_data{T}, t::term_t) where {T} =
+    PlEx_value(ld, PL_get_float_ex(ld, t))
 
 # PORT: SWI-cpp2.cpp PlTerm::as_atom as PlTerm_as_atom
 "The atom of `t` (SWI-cpp2.cpp)."
-PlTerm_as_atom(ld::PL_local_data{T}, t::term_t) where {T} = PlEx_value(ld, PL_get_atom_ex(ld, t))
+PlTerm_as_atom(ld::PL_local_data{T}, t::term_t) where {T} =
+    PlEx_value(ld, PL_get_atom_ex(ld, t))
 
 # PORT: SWI-cpp2.cpp PlTerm::as_pointer as PlTerm_as_pointer
 "The address `t` holds (SWI-cpp2.cpp)."
@@ -522,7 +541,9 @@ PlTerm_lt_int64(ld::PL_local_data{T}, t::term_t, v::Int64) where {T} =
 
 # PORT: SWI-cpp2.cpp PlTerm::get_file_name as PlTerm_get_file_name
 "The file name `t` stands for by the `PL_FILE_*` flags, or `PlFail` (SWI-cpp2.cpp)."
-function PlTerm_get_file_name(ld::PL_local_data{T}, t::term_t, flags::Int)::Vector{UInt8} where {T}
+function PlTerm_get_file_name(
+    ld::PL_local_data{T}, t::term_t, flags::Int
+)::Vector{UInt8} where {T}
     name = PL_get_file_name(ld, t, flags)
     name === nothing && throw(PlFail())
     return Vector{UInt8}(codeunits(name))
@@ -538,7 +559,9 @@ PlTerm_eq_if_atom(ld::PL_local_data{T}, t::term_t, a::T) where {T} = PL_get_atom
 
 # PORT: SWI-cpp2.cpp PlTerm::operator as PlTerm_at
 "The argument `index` (from 1) of the compound `t` (SWI-cpp2.cpp)."
-function PlTerm_at(ld::PL_local_data{T}, t::term_t, index::Union{Int, UInt64})::term_t where {T}
+function PlTerm_at(
+    ld::PL_local_data{T}, t::term_t, index::Union{Int, UInt64}
+)::term_t where {T}
     a = PL_new_term_ref(ld)
     index <= typemax(Int) && PL_get_arg(ld, Int(index), t, a) && return a
     PL_is_compound(ld, t) || throw(PlTypeError(ld, "compound", t))
@@ -601,14 +624,18 @@ PlTerm_unify_term(ld::PL_local_data{T}, t::term_t, t2::term_t) where {T} =
 
 # PORT: SWI-cpp2.h unify_chars as PlTerm_unify_chars
 "Unify `t` with the text `s` as the type and in the encoding `flags` give (SWI-cpp2.h)."
-function PlTerm_unify_chars(ld::PL_local_data{T}, t::term_t, flags::Int, s::Cpp_text)::Bool where {T}
+function PlTerm_unify_chars(
+    ld::PL_local_data{T}, t::term_t, flags::Int, s::Cpp_text
+)::Bool where {T}
     b = _cpp_bytes(s)
     return PlWrap(ld, PL_unify_chars(ld, t, flags, length(b), b))
 end
 
 # PORT: SWI-cpp2.h unify_atom as PlTerm_unify_atom
 "Unify `t` with the atom of a text (SWI-cpp2.h)."
-PlTerm_unify_atom(ld::PL_local_data{T}, t::term_t, s::Cpp_text, rep::UInt32=ENC_INPUT) where {T} =
+PlTerm_unify_atom(
+    ld::PL_local_data{T}, t::term_t, s::Cpp_text, rep::UInt32=ENC_INPUT
+) where {T} =
     PlTerm_unify_chars(ld, t, PL_ATOM | Int(rep), s)
 PlTerm_unify_atom(ld::PL_local_data{T}, t::term_t, s::AbstractVector{UInt32}) where {T} =
     PlWrap(ld, PL_unify_wchars(ld, t, PL_ATOM, length(s), s))
@@ -620,7 +647,9 @@ PlTerm_unify_atom_t(ld::PL_local_data{T}, t::term_t, a::T) where {T} =
 
 # PORT: SWI-cpp2.h unify_string as PlTerm_unify_string
 "Unify `t` with the string `s` in `rep` (SWI-cpp2.h)."
-PlTerm_unify_string(ld::PL_local_data{T}, t::term_t, s::Cpp_text, rep::UInt32=ENC_INPUT) where {T} =
+PlTerm_unify_string(
+    ld::PL_local_data{T}, t::term_t, s::Cpp_text, rep::UInt32=ENC_INPUT
+) where {T} =
     PlTerm_unify_chars(ld, t, PL_STRING | Int(rep), s)
 
 # PORT: SWI-cpp2.h unify_wstring as PlTerm_unify_wstring
@@ -642,7 +671,8 @@ PlTerm_unify_float(ld::PL_local_data{T}, t::term_t, v::Float64) where {T} =
 
 # PORT: SWI-cpp2.h unify_nil as PlTerm_unify_nil
 "Unify `t` with `[]` (SWI-cpp2.h)."
-PlTerm_unify_nil(ld::PL_local_data{T}, t::term_t) where {T} = PlWrap(ld, PL_unify_nil(ld, t))
+PlTerm_unify_nil(ld::PL_local_data{T}, t::term_t) where {T} =
+    PlWrap(ld, PL_unify_nil(ld, t))
 
 # PORT: SWI-cpp2.h unify_pointer as PlTerm_unify_pointer
 "Unify `t` with the address `ptr` (SWI-cpp2.h)."
@@ -705,7 +735,8 @@ end
 
 # PORT: SWI-cpp2.h rewind as PlFrame_rewind
 "Undo the frame's bindings; it stays open (SWI-cpp2.h)."
-PlFrame_rewind(ld::PL_local_data{T}, fr::PlFrame) where {T} = PL_rewind_foreign_frame(ld, fr.fid)
+PlFrame_rewind(ld::PL_local_data{T}, fr::PlFrame) where {T} =
+    PL_rewind_foreign_frame(ld, fr.fid)
 
 # PORT: SWI-cpp2.cpp PlRewindOnFail
 "The result of `f()`; its bindings are undone where that is false (SWI-cpp2.cpp)."
@@ -725,7 +756,9 @@ function PlQuery_open(
 )::PlQuery where {T}
     m = module_ === nothing ? nothing : PL_new_module(ld, PlAtom(ld, module_, REP_UTF8))
     pred = PL_pred(ld, PlFunctor(ld, name, av.size_), m)
-    return PlQuery(PlWrap(ld, PL_open_query(_query_gd(ld), ld, m, flags, pred, av.a0_)), flags)
+    return PlQuery(
+        PlWrap(ld, PL_open_query(_query_gd(ld), ld, m, flags, pred, av.a0_)), flags
+    )
 end
 
 # PORT: SWI-cpp2.h PlQuery as PlQuery_scope
@@ -773,7 +806,9 @@ end
 
 # PORT: SWI-cpp2.cpp PlCall
 "The first solution of `goal`, or of the predicate `name` with the arguments `av` (SWI-cpp2.cpp)."
-PlCall(ld::PL_local_data{T}, name::Cpp_text, av::PlTermv, flags::UInt32=PL_Q_PASS_EXCEPTION) where {T} =
+PlCall(
+    ld::PL_local_data{T}, name::Cpp_text, av::PlTermv, flags::UInt32=PL_Q_PASS_EXCEPTION
+) where {T} =
     PlQuery_scope(q -> PlQuery_next_solution(ld, q), ld, PlQuery_open(ld, name, av, flags))
 PlCall(ld::PL_local_data{T}, goal::term_t, flags::UInt32=PL_Q_PASS_EXCEPTION) where {T} =
     PlCall(ld, "call", PlTermv(ld, (goal,)), flags)
@@ -805,7 +840,9 @@ end
 # PORT: SWI-cpp2.cpp PlStream::PlStream as PlStream_scope
 # DIVERGES: (4) of the file header: the constructor and `~PlStream` around the body `f(strm)`.
 "Run `f(strm)` with the stream of the term `stream`, or with the stream itself, acquired (SWI-cpp2.cpp)."
-function PlStream_scope(f::F, ld::PL_local_data{T}, s::Union{Nothing, IOSTREAM}) where {F <: Function, T}
+function PlStream_scope(
+    f::F, ld::PL_local_data{T}, s::Union{Nothing, IOSTREAM}
+) where {F <: Function, T}
     strm = PlStream(PL_acquire_stream(s))
     try
         PlStream_check_stream(ld, strm)
@@ -814,7 +851,9 @@ function PlStream_scope(f::F, ld::PL_local_data{T}, s::Union{Nothing, IOSTREAM})
         PlStream_release(ld, strm)
     end
 end
-function PlStream_scope(f::F, ld::PL_local_data{T}, stream::term_t, flags::UInt32) where {F <: Function, T}
+function PlStream_scope(
+    f::F, ld::PL_local_data{T}, stream::term_t, flags::UInt32
+) where {F <: Function, T}
     strm = PlStream(PlEx_value(ld, PL_get_stream(ld, stream, flags)))
     try
         return f(strm)
@@ -825,7 +864,9 @@ end
 
 # PORT: SWI-cpp2.h printf as PlStream_printf
 "`Sfprintf` on the stream; an error releases it and throws (SWI-cpp2.h)."
-function PlStream_printf(ld::PL_local_data{T}, strm::PlStream, fm::String, args::SvaArg...)::Int where {T}
+function PlStream_printf(
+    ld::PL_local_data{T}, strm::PlStream, fm::String, args::SvaArg...
+)::Int where {T}
     rc = Sfprintf(PlStream_check_stream(ld, strm), fm, args...)
     if rc < 0
         PlStream_release(ld, strm)
@@ -900,7 +941,9 @@ end
 
 # PORT: SWI-cpp2.h context_unique_ptr as PlControl_context_unique_ptr
 "Run `f(ctxt)` with the context the last answer released, null on the first call; freed at the end unless released again (SWI-cpp2.h)."
-function PlControl_context_unique_ptr(f::F, handle::control_t, ::Type{C}) where {F <: Function, C}
+function PlControl_context_unique_ptr(
+    f::F, handle::control_t, ::Type{C}
+) where {F <: Function, C}
     first_call = PL_foreign_control(handle) == FRG_FIRST_CALL
     ctxt = cpp_unique_ptr{C}(
         first_call ? Ptr{C}(C_NULL) : Ptr{C}(PL_foreign_context_address(handle) % UInt)
@@ -948,7 +991,9 @@ PlTermScoped_copy(ld::PL_local_data{T}, t::term_t) where {T} =
 
 # PORT: SWI-cpp2.h PlTermScoped as PlTermScoped_move
 "What `moving` holds, which is null afterwards (SWI-cpp2.h, the move constructor)."
-function PlTermScoped_move(ld::PL_local_data{T}, moving::PlTermScoped)::PlTermScoped where {T}
+function PlTermScoped_move(
+    ld::PL_local_data{T}, moving::PlTermScoped
+)::PlTermScoped where {T}
     t = PlTermScoped(moving.C_)
     PlTermScoped_reset(ld, moving)
     return t
@@ -956,7 +1001,9 @@ end
 
 # PORT: SWI-cpp2.h operator= as PlTermScoped_assign
 "Give back what `t` holds and take what `moving` holds (SWI-cpp2.h, the move assignment)."
-function PlTermScoped_assign(ld::PL_local_data{T}, t::PlTermScoped, moving::PlTermScoped)::Nothing where {T}
+function PlTermScoped_assign(
+    ld::PL_local_data{T}, t::PlTermScoped, moving::PlTermScoped
+)::Nothing where {T}
     if t !== moving
         PlTermScoped_reset(ld, t, moving.C_)
         PlTermScoped_reset(ld, moving)
@@ -966,7 +1013,9 @@ end
 
 # PORT: SWI-cpp2.h reset as PlTermScoped_reset
 "Give back what `t` holds and let it hold `src`, by default null (SWI-cpp2.h)."
-function PlTermScoped_reset(ld::PL_local_data{T}, t::PlTermScoped, src::term_t=0)::Nothing where {T}
+function PlTermScoped_reset(
+    ld::PL_local_data{T}, t::PlTermScoped, src::term_t=0
+)::Nothing where {T}
     t.C_ == 0 || PL_free_term_ref(ld, t.C_)
     t.C_ = src
     return nothing
@@ -1085,7 +1134,9 @@ PlBlob_write_fields(::PL_local_data{T}, ::PlBlob, ::IOSTREAM, ::Int) where {T} =
 
 # PORT: SWI-cpp2.cpp PlBlob::write as PlBlob_write
 "Write the object as `<type>(address fields)` (SWI-cpp2.cpp)."
-function PlBlob_write(ld::PL_local_data{T}, b::C, s::IOSTREAM, flags::Int)::Bool where {T, C <: PlBlob}
+function PlBlob_write(
+    ld::PL_local_data{T}, b::C, s::IOSTREAM, flags::Int
+)::Bool where {T, C <: PlBlob}
     Sfprintf(s, "<%s>(%p", PlBlob_blob_t(C).name, b.this) < 0 && return false
     try
         PlBlob_write_fields(ld, b, s, flags) || return false
@@ -1098,7 +1149,9 @@ end
 
 # PORT: SWI-cpp2.cpp PlBlob::save as PlBlob_save
 "A blob cannot be saved: warn and fail (SWI-cpp2.cpp)."
-function PlBlob_save(ld::PL_local_data{T}, b::C, fd::IOSTREAM)::Nothing where {T, C <: PlBlob}
+function PlBlob_save(
+    ld::PL_local_data{T}, b::C, fd::IOSTREAM
+)::Nothing where {T, C <: PlBlob}
     name = PlBlob_blob_t(C).name
     PL_warning(
         _query_gd(ld), ld, "Cannot save reference to <$name>(0x$(string(b.this; base=16)))"
@@ -1109,7 +1162,9 @@ end
 # PORT: SWI-cpp2.cpp PlBlob::load as PlBlob_load
 # DIVERGES: a method of the class, no object is made for it; `PL_system_error` does not return.
 "A blob cannot be loaded: warn, and a system error (SWI-cpp2.cpp)."
-function PlBlob_load(ld::PL_local_data{T}, ::Type{C}, fd::IOSTREAM)::word where {T, C <: PlBlob}
+function PlBlob_load(
+    ld::PL_local_data{T}, ::Type{C}, fd::IOSTREAM
+)::word where {T, C <: PlBlob}
     name = PlBlob_blob_t(C).name
     PL_warning(_query_gd(ld), ld, "Cannot load reference to <$name>")
     PL_system_error("Cannot load reference to <$name>")
@@ -1118,7 +1173,8 @@ end
 
 # PORT: SWI-cpp2.h register_ref as PlBlob_register_ref
 "One more reference on the atom of `b` (SWI-cpp2.h)."
-PlBlob_register_ref(ld::PL_local_data{T}, b::PlBlob) where {T} = PL_register_atom(ld.atoms, b.symbol_)
+PlBlob_register_ref(ld::PL_local_data{T}, b::PlBlob) where {T} =
+    PL_register_atom(ld.atoms, b.symbol_)
 
 # PORT: SWI-cpp2.h unregister_ref as PlBlob_unregister_ref
 "One reference less on the atom of `b` (SWI-cpp2.h)."
@@ -1127,7 +1183,9 @@ PlBlob_unregister_ref(ld::PL_local_data{T}, b::PlBlob) where {T} =
 
 # PORT: SWI-cpp2.cpp PlTerm::unify_blob as PlTerm_unify_blob
 "Unify `t` with a new blob that owns the object `b`; where that fails `b` is deleted (SWI-cpp2.cpp, the `unique_ptr` form)."
-function PlTerm_unify_blob(ld::PL_local_data{T}, t::term_t, b::C)::Bool where {T, C <: PlBlob}
+function PlTerm_unify_blob(
+    ld::PL_local_data{T}, t::term_t, b::C
+)::Bool where {T, C <: PlBlob}
     owned = false
     try
         data = Vector{UInt8}(reinterpret(UInt8, [b.this]))
@@ -1140,12 +1198,15 @@ end
 
 # ORIGINAL (S13CPPX3): `typeid(C_t).name()` as g++ and clang give it for a class outside a namespace.
 "The mangled name of the class `C`."
-_cpp_typeid_name(::Type{C}) where {C <: PlBlob} = string(length(String(nameof(C))), nameof(C))
+_cpp_typeid_name(::Type{C}) where {C <: PlBlob} =
+    string(length(String(nameof(C))), nameof(C))
 
 # PORT: SWI-cpp2.h cast as PlBlobV_cast
 # DIVERGES: the size upstream checks is that of the object, here that of its number.
 "The object of class `C` whose blob has the atom word `aref`, or `nothing` (SWI-cpp2.h)."
-function PlBlobV_cast(ld::PL_local_data{T}, ::Type{C}, aref::word)::Union{Nothing, C} where {T, C <: PlBlob}
+function PlBlobV_cast(
+    ld::PL_local_data{T}, ::Type{C}, aref::word
+)::Union{Nothing, C} where {T, C <: PlBlob}
     aref == 0 && return nothing
     data, len, type = PL_blob_data(ld.atoms, aref)
     (data === nothing || type !== PlBlob_blob_t(C) || blob_name_is_null(type, len, data)) &&
@@ -1160,7 +1221,9 @@ end
 
 # PORT: SWI-cpp2.h cast_ex as PlBlobV_cast_ex
 "The object of class `C` the blob `t` holds; anything else is a type error (SWI-cpp2.h)."
-function PlBlobV_cast_ex(ld::PL_local_data{T}, ::Type{C}, t::term_t)::C where {T, C <: PlBlob}
+function PlBlobV_cast_ex(
+    ld::PL_local_data{T}, ::Type{C}, t::term_t
+)::C where {T, C <: PlBlob}
     ref = PlBlobV_cast(ld, C, _atom_word!(ld, PlTerm_as_atom(ld, t)))
     ref === nothing && throw(PlTypeError(ld, PlBlob_blob_t(C).name, t))
     return ref
@@ -1205,7 +1268,13 @@ function (::PlBlobV_compare{C})(ld::PL_local_data{T}, a::word, b::word)::Int whe
         if rc == 0
             pa = a_data === nothing ? 0 : a_data.this
             pb = b_data === nothing ? 0 : b_data.this
-            rc = pa < pb ? -1 : pa > pb ? 1 : 0
+            rc = if pa < pb
+                -1
+            elseif pa > pb
+                1
+            else
+                0
+            end
         end
         rc_try = true
     catch ex
@@ -1219,7 +1288,9 @@ end
 # PORT: SWI-cpp2.h write as PlBlobV_write
 "The `write` hook of the class `C` (SWI-cpp2.h)."
 struct PlBlobV_write{C <: PlBlob} <: Function end
-function (::PlBlobV_write{C})(ld::PL_local_data{T}, s::IOSTREAM, a::word, flags::Int)::Bool where {C, T}
+function (::PlBlobV_write{C})(
+    ld::PL_local_data{T}, s::IOSTREAM, a::word, flags::Int
+)::Bool where {C, T}
     data = PlBlobV_cast(ld, C, a)
     data === nothing && return Sfprintf(s, "<%s>(%p)", _cpp_typeid_name(C), 0) >= 0
     try
@@ -1260,6 +1331,7 @@ end
 # PORT: SWI-cpp2.h PL_BLOB_DEFINITION
 "The blob type `blob_name` of the class `C` (SWI-cpp2.h)."
 PL_BLOB_DEFINITION(::Type{C}, blob_name::String) where {C <: PlBlob} = PL_blob_t(
-    PL_BLOB_NOCOPY, blob_name, PlBlobV_release{C}(), PlBlobV_compare{C}(), PlBlobV_write{C}(),
+    PL_BLOB_NOCOPY, blob_name, PlBlobV_release{C}(), PlBlobV_compare{C}(),
+    PlBlobV_write{C}(),
     PlBlobV_acquire{C}(), PlBlobV_save{C}(), PlBlobV_load{C}()
 )

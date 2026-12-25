@@ -54,7 +54,7 @@ end
         (LK.pl_insert_memory_file_3_va, 3, LK.FFALSE),
         (LK.pl_delete_memory_file_3_va, 3, LK.FFALSE),
         (LK.pl_memory_file_substring_5_va, 5, LK.FFALSE),
-        (LK.pl_memory_file_line_position_4_va, 4, LK.FFALSE),
+        (LK.pl_memory_file_line_position_4_va, 4, LK.FFALSE)
     )
         _a3_clear(ld, h)
         @test f(ld, h, arity, _a3_ctx()) == answer
@@ -107,7 +107,7 @@ a3_text(M, Enc, R) :-
     for (row, want) in (
         (:empty_be, ["domain_error", "encoding", "unicode_be"]),
         (:empty_utf8, ["text", ""]),
-        (:new_be, ["text", ""]),
+        (:new_be, ["text", ""])
     )
         goal = LK.mk_expr(
             _A3, _A3[lk_sym(_A3, :a3), lk_sym(_A3, row), lk_var(_A3, UInt64(1))]

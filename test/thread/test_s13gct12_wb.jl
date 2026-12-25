@@ -42,7 +42,8 @@ function _g12_holds(gd, ld, name::String)::Bool
     proc = LK.isCurrentProcedure(sym_key(lk_sym(_G12, Symbol(name))), 0, LK.MODULE_user(gd))
     fid = LK.PL_open_foreign_frame(ld)
     qid = LK.PL_open_query(
-        gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS, proc, LK.PL_new_term_ref(ld)
+        gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS, proc,
+        LK.PL_new_term_ref(ld)
     )
     rc = LK.PL_next_solution(gd, ld, qid)
     LK.PL_close_query(ld, qid)
@@ -54,7 +55,11 @@ _g12_until(f, secs=60.0) = timedwait(f, secs; pollint=0.01) === :ok
 
 # the collector runs, has taken every request and no collection is under way
 _g12_idle(gd) =
-    _g12_until(() -> LK.gc_running(gd) != 0 && gd.thread.gc_requests == 0 && !(@atomic gd.clauses_cgc_active))
+    _g12_until(
+        () ->
+            LK.gc_running(gd) != 0 && gd.thread.gc_requests == 0 &&
+            !(@atomic gd.clauses_cgc_active)
+    )
 
 function _g12_start(gd, ld)
     @test LK.signalGCThread(ld, LK.SIG_CLAUSE_GC)

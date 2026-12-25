@@ -708,7 +708,9 @@ function pl_get_sgml_parser2_va(
                     rc = if buf[i] === CDATA_ELEMENT
                         PL_put_atom_chars(ld, tmp, codeunits("#pcdata"))
                     else
-                        put_atom_wchars(gd, ld, tmp, ((buf[i]::dtd_element).name::dtd_symbol).name)
+                        put_atom_wchars(
+                            gd, ld, tmp, ((buf[i]::dtd_element).name::dtd_symbol).name
+                        )
                     end
 
                     if !rc || !PL_unify_list(ld, tail, head, tail) ||

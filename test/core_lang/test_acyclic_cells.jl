@@ -194,7 +194,9 @@ end
 @testset "is_acyclic_cells over variable cells holding numbered trie variables" begin
     X, Y, Z = _rv(1), _rv(2), _rv(3)
     # f(X, g(Y, X), Z) and the palindromic list [X, Y, X] (test_trie.pl shared_list/2: the shape the depth check meets)
-    ld, t = _ac_engine(_R[_rf("f", X, _rf("g", Y, X), Z), _rcons(X, _rcons(Y, _rcons(X, _rs("a"))))])
+    ld, t = _ac_engine(
+        _R[_rf("f", X, _rf("g", Y, X), Z), _rcons(X, _rcons(Y, _rcons(X, _rs("a"))))]
+    )
     cells = Set{Int}()
     function _arg_cells(loc::Int)
         k, w, _ = LK._deref_loc(ld, loc)
