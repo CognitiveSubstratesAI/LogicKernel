@@ -172,7 +172,7 @@ function md5_options(
     encoding = v::Int
     a = PL_get_atom_ex(ld, encoding)
     a === nothing && return nothing
-    name = sym_text(a)
+    name = _atom_name(a)
     name == "utf8" && return REP_UTF8
     name == "octet" && return REP_ISO_LATIN_1
     PL_domain_error(ld, "encoding", encoding)

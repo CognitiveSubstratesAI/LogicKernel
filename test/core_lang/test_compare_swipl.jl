@@ -13,7 +13,7 @@ using Test, LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the term layer: src/pl-prims.jl, src/pl-termwalk.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _OT = lk_term_type(Union{Int64, Float64, String, Bool})   # Bool: a value of no SWI type
+const _OT = lk_term_type(LK_PAYLOAD_OTHER)    # payload: a Bool, a value of no Prolog type
 _os(x) = lk_sym(_OT, x)
 _og(x) = lk_gnd(_OT, x)
 _oe(xs::_OT...) = mk_expr(_OT, _OT[xs...])

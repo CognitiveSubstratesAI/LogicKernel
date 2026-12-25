@@ -9,7 +9,7 @@
 #     ONE extractor (`_gc6_problems`) serves the passing rows and the corruption rows;
 #   * `gc_trail_phase` (the trail half of the collection): the deleted entries are gone, a mark's `trailtop` names the new count + 1;
 #   * white-box rows: a hand-marked heap through `compact_global` (a garbage run > 4 cells becomes a hole, a chain head in garbage is unwound),
-#     `downskip_combine_garbage`, `gc_tombstone_boxes!`, `gc_truncate_vtable!`, `unsweep_mark` and its counters, the counter checks;
+#     `downskip_combine_garbage`, `gc_renumber_boxes!`, `unsweep_mark` and its counters, the counter checks;
 #   * deliberate corruptions MUST FAIL the comparison (two ranks swapped, a cell of the heap altered).
 using Test, LogicKernel
 const LK = LogicKernel
@@ -278,9 +278,20 @@ function _gc6_live(g::Vector{UInt64}, n::Int)
     return live, rank
 end
 
-"A word (no gc bits) with the global reference it holds rewritten to the new position of its target."
-function _gc6_rewrite(w::UInt64, rank::Dict{Int, Int})::UInt64
-    (_gc6_is_global(w) && !LK._is_vword(w)) || return w
+"The new number of each value-table entry whose box is live: its rank among them (the C frees a dead indirect by moving what lies above it)."
+function _gc6_entries(vbox::Vector{Int}, rank::Dict{Int, Int})::Dict{Int, Int}
+    kept = Int[i for (i, p) in enumerate(vbox) if haskey(rank, p)]
+    return Dict{Int, Int}(i => k for (k, i) in enumerate(kept))
+end
+
+"A word (no gc bits) with the global reference it holds rewritten to the new position of its target, a value-table word to its entry's new number."
+function _gc6_rewrite(
+    w::UInt64, rank::Dict{Int, Int}, entry::Dict{Int, Int}=Dict{Int, Int}()
+)::UInt64
+    if LK._is_vword(w)
+        return (UInt64(entry[Int(w >> LK.LMASK_BITS)]) << LK.LMASK_BITS) | (w & _GC6_BITS)
+    end
+    _gc6_is_global(w) || return w
     tgt = Int(w >> LK.LMASK_BITS)
     haskey(rank, tgt) || error("_gc6_rewrite: a reference to the unmarked cell $(tgt)")
     return (UInt64(rank[tgt]) << LK.LMASK_BITS) | (w & _GC6_BITS)
@@ -301,9 +312,10 @@ _gc6_cells(ld)::Vector{UInt64} = ld.gstack[1:(ld.gTop)]
 
 "The cells the model expects: the live cells of `g` in order, references rewritten (the model side of the one comparison)."
 _gc6_expect_cells(
-    g::Vector{UInt64}, live::Vector{Int}, rank::Dict{Int, Int}
+    g::Vector{UInt64}, live::Vector{Int}, rank::Dict{Int, Int},
+    entry::Dict{Int, Int}=Dict{Int, Int}()
 )::Vector{UInt64} =
-    UInt64[_gc6_rewrite(g[p] & LK.VALUE_MASK, rank) for p in live]
+    UInt64[_gc6_rewrite(g[p] & LK.VALUE_MASK, rank, entry) for p in live]
 
 "The expected new count of a trail mark `c` (an entry count): the count less the deleted entries at indices `<= c`."
 _gc6_newcount(tr::Vector{UInt64}, c::Int)::Int =
@@ -317,7 +329,8 @@ function _gc6_problems(
     ld, pre, live::Vector{Int}, rank::Dict{Int, Int}; gcatom=nothing
 )::Vector{String}
     bad = String[]
-    want = _gc6_expect_cells(pre.g, live, rank)
+    entry = _gc6_entries(pre.vbox, rank)
+    want = _gc6_expect_cells(pre.g, live, rank, entry)
     got = _gc6_cells(ld)
     got == want || push!(
         bad,
@@ -328,7 +341,7 @@ function _gc6_problems(
         push!(bad, "a gc bit is left on the global stack")
     for i in 1:(pre.lTop)
         w = pre.s[i]
-        exp = LK.is_marked(w) ? _gc6_rewrite(w & LK.VALUE_MASK, rank) : w
+        exp = LK.is_marked(w) ? _gc6_rewrite(w & LK.VALUE_MASK, rank, entry) : w
         have = ld.slots[i]
         (have == exp || (gcatom !== nothing && !LK.is_marked(w) && have == gcatom)) ||
             push!(bad, "slot $(i): $(have) expected $(exp)")
@@ -338,20 +351,18 @@ function _gc6_problems(
     wantt = vcat(UInt64[_gc6_rewrite_trail(w, rank) for w in kept], UInt64[0])
     ld.trail == wantt ||
         push!(bad, "trail differs: $(length(ld.trail)) entries, expected $(length(wantt))")
-    wantb = Int[p == 0 ? 0 : get(rank, p, 0) for p in pre.vbox]
-    while !isempty(wantb) && wantb[end] == 0
-        pop!(wantb)
-    end
+    wantb = Int[rank[p] for p in pre.vbox if haskey(rank, p)]
     ld.vbox == wantb || push!(bad, "vbox $(ld.vbox), expected $(wantb)")
     length(ld.vtable) == length(ld.vbox) ||
         push!(bad, "vtable length $(length(ld.vtable)) != vbox length $(length(ld.vbox))")
     for (i, b) in enumerate(ld.vbox)
-        b == 0 && continue
         w = ld.gstack[b]
         (LK._is_vword(w) && Int(w >> LK.LMASK_BITS) == i) ||
             push!(bad, "box $(i) at $(b) is not its own vword")
-        i <= length(pre.vtable) && ld.vtable[i] === pre.vtable[i] ||
-            push!(bad, "value $(i) changed")
+    end
+    for (i, k) in entry
+        k <= length(ld.vtable) && ld.vtable[k] === pre.vtable[i] ||
+            push!(bad, "value $(i) is not entry $(k)")
     end
     for (kind, i, m0) in pre.marks
         exp = LK.mark(
@@ -397,15 +408,16 @@ end
     @test ld.mark_bar == 5                                      # collect_phase leaves mark_bar alone
     @test R.sw.relocation_chains == 0 && R.sw.relocated_cells == R.sw.relocation_cells > 0
     @test R.ts.top == length(ld.trail) && ld.trail[end] == 0    # the sentinel is at the new top
-    @test length(ld.vbox) == length(pre.vbox) - 1               # the dead box at the end was truncated
-    @test any(==(0), ld.vbox)                                   # the dead box in the middle is a tombstone
-    @test count(!=(0), ld.vbox) >= 4                            # the live boxes are re-pointed
+    ndead = count(p -> !haskey(R.rank, p), pre.vbox)
+    @test ndead >= 2                                            # a dead box in the middle and one at the end
+    @test length(ld.vbox) == length(ld.vblob) == length(pre.vbox) - ndead >= 4  # the live entries only
+    @test any(((i, k),) -> i != k, _gc6_entries(pre.vbox, R.rank))      # a live entry did move: not vacuous
 end
 
 @testset "collect_phase returns the references to value-table boxes, which the mark phase counted" begin
     R = _gc6_run()
     pre = R.pre
-    boxpos = Set(p for p in pre.vbox if p != 0)
+    boxpos = Set(pre.vbox)
     n = count(p -> LK._is_vword(pre.g[p] & LK.VALUE_MASK) && !(p in boxpos), R.live)    # marked cells holding a vword (not the boxes)
     n += count(
         w -> LK.is_marked(w) && LK._is_vword(w & LK.VALUE_MASK), view(pre.s, 1:(pre.lTop))
@@ -413,6 +425,25 @@ end
     @test n >= 3                                                # compound arguments and slots: not vacuous
     @test R.nv == n
     @test R.st.needs_relocation - R.sw.relocated_cells == n
+end
+
+# S13G1C: the C's collect_phase (pl-gc.c) makes no pass over the stacks to count; the words above `lTop` are no part of the local stack, and a
+# deep recursion leaves a vector of millions of them. HAND-WRITTEN: a marked reference to a box in the last word of the vector counts for nothing.
+@testset "collect_phase does not read the words above lTop" begin
+    P = _gc6_prepare(_gc6_heap())
+    ld = P.ld
+    sw = LK.gc_sweep_counts()
+    vm = LK.vm_state()
+    LK.gc_trail_phase(ld, P.st, sw, P.ts, vm)
+    ld.mark_bar = 5
+    i = findfirst(p -> LK._is_box(ld, p) && LK.is_marked(ld.gstack[p]), 1:(ld.gTop))
+    @test i !== nothing && ld.lTop + 1 < length(ld.slots)
+    planted = ld.gstack[i]                                      # a marked word naming a value-table entry
+    ld.slots[end] = planted
+    n = P.st.vword_referrers
+    @test n >= 3
+    @test LK.collect_phase(ld, P.st, sw, vm) == n               # the check of the counters passes, too
+    @test ld.slots[end] == planted
 end
 
 @testset "gc_trail_phase: deleted entries are gone, a mark's trailtop names the new count + 1" begin
@@ -476,7 +507,7 @@ function _gc6_wb(; total::Union{Nothing, Int}=nothing, head_top::Bool=false)
     return (ld=ld, st=st, sw=sw, f=f, n=n, live=live, pre=_gc6_pre(ld))
 end
 
-@testset "compact_global on a hand-marked heap: moves, chains, hole, tombstone-free" begin
+@testset "compact_global on a hand-marked heap: moves, chains, hole" begin
     for head_top in (false, true)                               # the head inside the run (downskip unwinds it) and on its top cell (the main scan does)
         W = _gc6_wb(head_top=head_top)
         ld, n, live = W.ld, W.n, W.live
@@ -575,27 +606,29 @@ end
     @test all(==(UInt64(0)), ld.gstack[1:n])
 end
 
-@testset "value table: tombstones for the dead boxes, the end of the table is truncated" begin
-    ld, t, n0 = _gc6_engine(_R[_rg(1.5), _rg(2.5), _rg(3.5)])
+@testset "value table: the entries of the dead boxes leave it, the live ones move down and keep their order" begin
+    ld, t, n0 = _gc6_engine(_R[_rg(1.5), _rg(2.5), _rg("gc6-blob"), _rg(3.5)])
     nb = length(ld.vbox)
-    @test nb == n0 + 3
-    mid = n0 + 2
+    @test nb == n0 + 4
+    dead = (n0 + 2, n0 + 3)                                     # the float 2.5 and the string, with its blob
     for i in 1:nb
-        i == mid || (ld.gstack[ld.vbox[i]] = LK.set_marked(ld.gstack[ld.vbox[i]]))
+        i in dead || (ld.gstack[ld.vbox[i]] = LK.set_marked(ld.gstack[ld.vbox[i]]))
     end
-    before = copy(ld.vbox)
-    @test LK.gc_tombstone_boxes!(ld) == 1
-    @test ld.vbox[mid] == 0 &&
-        ld.vbox[[i for i in 1:nb if i != mid]] == before[[i for i in 1:nb if i != mid]]
-    @test LK.gc_tombstone_boxes!(ld) == 0                       # a tombstone is skipped (no cell 0), nothing more is dead
-    LK.gc_truncate_vtable!(ld)
-    @test length(ld.vbox) == nb && length(ld.vtable) == nb      # the last entry is live: nothing popped
-    ld.vbox[nb] = 0                                             # the end is a tombstone, and the middle one is adjacent to it: both go
-    LK.gc_truncate_vtable!(ld)
-    @test length(ld.vbox) == n0 + 1 && length(ld.vtable) == n0 + 1
-    ld.gTop = ld.vbox[end] - 1                                  # a box above gTop is dropped too
-    LK.gc_truncate_vtable!(ld)
-    @test length(ld.vbox) == n0 && length(ld.vtable) == n0
+    box, val, blob, gblob = copy(ld.vbox), copy(ld.vtable), copy(ld.vblob), ld.gblob
+    @test blob[n0 + 3] > 0
+    kept = Int[i for i in 1:nb if !(i in dead)]
+    sw = LK.gc_sweep_counts()
+    @test LK.gc_renumber_boxes!(ld, sw) == 2
+    @test ld.vbox == box[kept] && ld.vblob == blob[kept]        # the old positions: the up phase re-points them
+    @test length(ld.vtable) == n0 + 2 && all(k -> ld.vtable[k] === val[kept[k]], 1:(n0 + 2))
+    @test ld.gblob == gblob - blob[n0 + 3]
+    @test sw.box_index == vcat(1:(n0 + 1), 0, 0, n0 + 2)
+    vw(i) = LK.consPtr(i, LK.TAG_COMPOUND | LK.STG_RESERVED)
+    @test LK.gc_renumbered(sw, vw(nb)) == vw(n0 + 2)
+    @test LK.gc_renumbered(sw, LK.set_marked(vw(nb))) == LK.set_marked(vw(n0 + 2))  # the gc bits stay
+    @test LK.gc_renumber_boxes!(ld, sw) == 0                    # every entry is alive: nothing moves, no word is rewritten
+    @test isempty(sw.box_index) && LK.gc_renumbered(sw, vw(n0 + 2)) == vw(n0 + 2)
+    @test ld.vbox == box[kept] && ld.gblob == gblob - blob[n0 + 3]
 end
 
 @testset "unsweep_mark: the fields are decoded (count = valPtr - 1), counters; an unrelocated field is an error" begin
@@ -807,7 +840,7 @@ end
     rank2 = copy(R.rank)
     rank2[ts[1]], rank2[ts[2]] = rank2[ts[2]], rank2[ts[1]]     # two ranks swapped
     @test !isempty(_gc6_problems(ld, pre, R.live, rank2))
-    ex = _gc6_expect_cells(pre.g, R.live, R.rank)
+    ex = _gc6_expect_cells(pre.g, R.live, R.rank, _gc6_entries(pre.vbox, R.rank))
     k = findfirst(i -> ex[i] != ex[i + 1], 1:(length(ex) - 1))  # two neighbours whose model words differ
     @test k !== nothing
     live2 = copy(R.live)

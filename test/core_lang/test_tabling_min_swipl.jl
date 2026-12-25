@@ -596,9 +596,10 @@ _tm_call_error(gd, ld, name::String) = _tm_call_result(gd, ld, name)[2]
     # T3: the three opcodes, the shared `wrapper` block and the run loop's named refusals (swipl keeps all of it in C: LK-only).
     # UNVERIFIED on the kernel (nothing was compiled when these rows were written): the gate decides.
     @testset "wrapper opcodes and the wrapper block (T3, LK-only)" begin
-        # pl-vmi.c order: I_YIELD (2410), I_CUTCHP (2935), S_THREAD_LOCAL (3499), S_INCR_DYNAMIC (3522, TB6), S_WRAP (3560), S_CALLWRAPPER (3624), S_TABLED (3644); after B_ARG_VF
+        # pl-vmi.c order: I_YIELD (2410), L_SMALLINTW (2536, S13DIVWAM), I_CUTCHP (2935), S_THREAD_LOCAL (3499), S_INCR_DYNAMIC (3522, TB6), S_WRAP (3560), S_CALLWRAPPER (3624), S_TABLED (3644); after B_ARG_VF
         @test LK.I_YIELD == LK.B_ARG_VF + 1
-        @test LK.I_CUTCHP == LK.I_YIELD + 1
+        @test LK.L_SMALLINTW == LK.I_YIELD + 1
+        @test LK.I_CUTCHP == LK.L_SMALLINTW + 1
         @test LK.S_THREAD_LOCAL == LK.I_CUTCHP + 1
         @test LK.S_INCR_DYNAMIC == LK.S_THREAD_LOCAL + 1
         @test LK.S_WRAP == LK.S_INCR_DYNAMIC + 1

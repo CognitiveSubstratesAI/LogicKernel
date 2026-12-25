@@ -32,9 +32,108 @@ end
 _dsd_goal(::Type{T}, name::Symbol) where {T} =
     LK.mk_expr(T, T[lk_sym(T, Symbol(":")), lk_sym(T, :user), lk_sym(T, name)])
 
-"The text with addresses and hash values blanked, as lines."
-_dsd_lines(text::String)::Vector{String} =
-    split(replace(text, r"0x[0-9a-f]{5,}" => "0x?"), '\n')
+# The generation in which each `lit_` row asserts its one triple (the row lit_term of the .err shows its own: rd_gen=13).
+const _DSD_LIT_GEN = Dict(
+    "== lit_" * r => 7 + i for (i, r) in enumerate((
+        "plain", "lang", "type", "integer", "float", "term", "latin1", "wide", "nul",
+        "shared"
+    ))
+)
+
+# The other rows that walk a hash at level 2 or more.
+const _DSD_WALK_ROWS = (
+    "== search", "== search_prefix", "== sub_property", "== duplicate", "== new_predicate"
+)
+
+"Is `l` a line that a walk writes for any living triple in its bucket?"
+function _dsd_walk_line(l::AbstractString)::Bool
+    m = match(r"^q: rd_gen=(\d+); tr_gen=T0\+0; t: (\d+)\.\.GEN_MAX$", l)
+    m === nothing || return parse(Int, m[2]) <= parse(Int, m[1])
+    return occursin(r"^Search(?: \(prefetch\))?: <.* \(\d+\.\.GEN_MAX L\) &0x\?>$", l)
+end
+
+"""
+Whether `got` is `want`: every line of `want`, in its order, and between them in the rows of `_DSD_WALK_ROWS` only lines of
+living triples that share the bucket walked (`_dsd_walk_line`). A predicate's hash comes from its cloud's address, so any triple may
+share one. Asked of swipl 10.1.12: of 240 runs, with 1 to 240 more atoms, 56 have such lines more, and none lacks a line outside
+row lit_term. The first difference goes to `io`.
+"""
+function _dsd_same(got::Vector{String}, want::Vector{String}, io::IO=devnull)::Bool
+    row, j = "", 1
+    for (i, l) in enumerate(got)
+        if j <= length(want) && l == want[j]
+            startswith(l, "== ") && (row = l)
+            j += 1
+        elseif !(row in _DSD_WALK_ROWS && _dsd_walk_line(l))
+            println(
+                io, "  ", row, ", line ", i, " kernel: ", l, "\n  want: ",
+                get(want, j, "(none)")
+            )
+            return false
+        end
+    end
+    j > length(want) || println(io, "  not written by the kernel: ", want[j])
+    return j > length(want)
+end
+
+"""
+The text with addresses and hash values blanked, as lines. In a `lit_` row the `q:` line of a living triple read in the
+row's own generation is left out: there rdf_assert4 (rdf_db.c) looks for a duplicate in one bucket, and which other triples share
+the bucket depends on the atom handles. swipl 10.1.12 itself writes none in row lit_term when the program first makes 1, 2 or 7
+more atoms. A `q:` line with another generation, of a dead triple or in another row stays.
+"""
+function _dsd_lines(text::String)::Vector{String}
+    out = String[]
+    gen = 0
+    for l in split(replace(text, r"0x[0-9a-f]{5,}" => "0x?"), '\n')
+        startswith(l, "== ") && (gen = get(_DSD_LIT_GEN, l, 0))
+        m = match(r"^q: rd_gen=(\d+); tr_gen=T0\+0; t: (\d+)\.\.GEN_MAX$", l)
+        gen != 0 && m !== nothing && parse(Int, m[1]) == gen && parse(Int, m[2]) <= gen &&
+            continue
+        push!(out, l)
+    end
+    return out
+end
+
+@testset "S13DIVSEM: which q: lines the comparison leaves out" begin
+    row(q, name="lit_term") = "== $name\n$q\nInsert"
+    kept(text) = _dsd_lines(text) == split(text, '\n')
+    q = "q: rd_gen=13; tr_gen=T0+0; t: 8..GEN_MAX"
+    @test _dsd_lines(row(q)) == ["== lit_term", "Insert"]
+    @test kept(row(q, "lit_float"))                             # another generation than the row's
+    @test kept(row(q, "duplicate"))                             # a row that is not lit_
+    @test kept(row("q: rd_gen=12; tr_gen=T0+0; t: 8..GEN_MAX"))
+    @test kept(row("q: rd_gen=13; tr_gen=T0+1; t: 8..GEN_MAX"))
+    @test kept(row("q: rd_gen=13; tr_gen=T0+0; t: 14..GEN_MAX"))
+    @test kept(row("q: rd_gen=13; tr_gen=T0+0; t: 8..9"))
+    # of the 15 in swipl's text one is left out
+    err = read(_DSD_ERR, String)
+    @test count(startswith("q: "), split(err, '\n')) == 15
+    @test count(startswith("q: "), _dsd_lines(err)) == 14
+end
+
+@testset "S13DIVSEM: which lines the kernel may write more" begin
+    q(gen, span) = "q: rd_gen=$gen; tr_gen=T0+0; t: $span"
+    s = "Search: <a3 sp3 \"b\" [user] (15..GEN_MAX L) &0x?>"
+    want = ["== sub_property", q(31, "31..GEN_MAX"), q(31, "30..GEN_MAX"), "-- true"]
+    with(l; row=want[1], at=2) = [row; want[2:at]; l; want[(at + 1):end]]
+    @test _dsd_same(want, want)
+    for l in (
+        q(31, "15..GEN_MAX"), q(31, "29..GEN_MAX"), q(31, "31..GEN_MAX"), s,
+        replace(s, "Search" => "Search (prefetch)")
+    )
+        @test _dsd_same(with(l), want)
+        @test !_dsd_same(with(l; row="== inverse"), ["== inverse"; want[2:end]])
+    end
+    # a dead triple, one not yet born, any other line
+    for l in (q(31, "15..30"), q(31, "32..GEN_MAX"), "[a1-sp1]", "-- true")
+        @test !_dsd_same(with(l), want)
+    end
+    # a line of the pinned text is missing: alone, at the end, and with another line in its place (what CI showed)
+    @test !_dsd_same(want[[1, 3, 4]], want)
+    @test !_dsd_same(want[1:3], want)
+    @test !_dsd_same([want[1], q(31, "15..GEN_MAX"), want[3], want[4]], want)
+end
 
 @testset "S13DIVSEM: the messages of the RDF database's debug support against swipl" begin
     ld, err = _dsd_load(_DSD)
@@ -47,14 +146,11 @@ _dsd_lines(text::String)::Vector{String} =
     got = _dsd_lines(String(take!(err)))
     want = _dsd_lines(read(_DSD_ERR, String))
     @test length(want) > 100
-    for i in 1:max(length(got), length(want))
-        g, w = get(got, i, "(none)"), get(want, i, "(none)")
-        g == w || println(stderr, "  line ", i, " kernel: ", g, "\n  want: ", w)
-    end
-    @test got == want
+    @test _dsd_same(got, want, stderr)
 end
 
-# `print_triple_hash` is called by nothing (in C too). An argument that is no predicate raises: C goes on with a
+# `print_triple_hash` is called by nothing (in C too). A hash is filled by the first query that uses it (create_triple_hashes),
+# so `two_triples` ends with one. An argument that is no predicate raises: C goes on with a
 # record it did not fill (DIVERGES in packages/semweb/debug.jl). One that is no object raises in both.
 @testset "S13DIVSEM: the hash printer and the errors of the arguments" begin
     ld, err = _dsd_load(_DSD)

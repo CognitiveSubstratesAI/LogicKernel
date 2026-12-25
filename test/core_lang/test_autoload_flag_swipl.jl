@@ -19,6 +19,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — the flag write side (src/os/pl-prologflag.jl), built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "..", "fatal_seam.jl"))
 const _AF = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _afs(x) = lk_sym(_AF, Symbol(x))
 
@@ -355,15 +356,17 @@ end
     line = something(ball(_afs(:zz_af_no_such_pred_xx)), "")
     @test occursin(_af_codes("existence_error"), line)
     @test occursin(_af_codes("zz_af_no_such_pred_xx"), line)
-    # ... and in the boot session the AUTOLOAD1 Q3 error naming the predicate (pl-proc.c:3051-3053; DIVERGES: upstream ends the process)
+    # ... and in the boot session sysError ends the process, naming the predicate (pl-proc.c:3051-3053). The row is the last one on this engine
     gd.bootsession = true
-    err = try
-        LK.query_answers(ld, _afs(:zz_af_no_such_pred_xx); limit=1)
-        nothing
-    catch e
-        e
-    end
-    @test err isa ErrorException && occursin("zz_af_no_such_pred_xx/0", err.msg)
+    text = system_text(
+        () -> LK.trapUndefined(
+            gd, ld,
+            LK.lookupProcedure(_afs(:zz_af_no_such_pred_yy), 0, LK.MODULE_user(gd)).definition
+        ),
+        ld
+    )
+    @test startswith(text, "system error: Undefined predicate: ")
+    @test endswith(text, "zz_af_no_such_pred_yy/0")
     gd.bootsession = false
 end
 

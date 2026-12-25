@@ -180,6 +180,13 @@ end
         @test total == hex2bytes(md5)
 
         @test _rdf28_save(ld, db, atom(name), version) == bytes
+
+        # rdf_md5(-, X): the sum over the graphs of the database, here the one graph (rdf_db.c:6369-6380)
+        push!(LK._query_gd(ld).rdf_dbs, db)
+        av = LK.PL_new_term_refs(ld, 2)
+        @test LK.rdf_md5(ld, av, 2, LK.control_t{_RDF28}(0, UInt(0), nothing)) == LK.FTRUE
+        text = LK.PL_get_atom(ld, av + 1)
+        @test text !== nothing && lk_eq(text, LK.mk_sym(_RDF28, Symbol(md5)))
     end
 end
 

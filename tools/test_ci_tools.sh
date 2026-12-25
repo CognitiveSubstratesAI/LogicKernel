@@ -785,6 +785,16 @@ out="$(python3 -I -B "$ROOT/tools/test_mutate_ci.py" 2>&1)"; rc=$?
 ok "test_mutate_ci.py: exit 0 (an outside or empty mutant target is refused by plan, one and the local driver; every list of tools/mutants/ passes)" 0 "$rc"
 [ "$rc" = 0 ] || printf '%s\n' "$out"
 
+# ---------------------------------------------------------------- THE TOOL TESTS NO WORKFLOW STEP NAMES: their slot is here (audit D-1705 item 3)
+# This script is a step of CI.yml's `light` tooling shard, so what it runs is reached (test/ci_reach.jl reads the list below, and
+# test/test_gate_split.jl fails when a tools/test_* file is reached by nothing and gives no reason). test_check_parse and
+# test_load_check start Julia ($JULIA or `julia` on PATH, no package loaded); the others are shell and Python.
+for t in test_check_atomic_fields test_check_term_eq test_check_parse test_ci_analysis_tools test_load_check test_renumber_vmi; do
+    out="$("$ROOT/tools/$t.sh" 2>&1)"; rc=$?
+    ok "tools/$t.sh: exit 0" 0 "$rc"
+    [ "$rc" = 0 ] || printf '%s\n' "$out" | tail -40
+done
+
 # ---------------------------------------------------------------- tools/mutate_ci.py: a RED BASELINE names its cause (D-0709 item 3)
 # THE ONE EXTRACTOR is mutate_ci.baseline_cause(log): the failing file, the first failing test and its message, the Test Summary,
 # at most 30 lines; a green log gives nothing. `baseline` prints it in the job log, `collect` once in the table. Run from a

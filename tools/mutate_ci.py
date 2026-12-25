@@ -57,6 +57,20 @@
 # file:line where the hang is) AND whose evidence tail contains that substring: "caught (hang)". Declared
 # but no site, or the site not in the evidence: `TIMEOUT (hang declared, site not shown)`, blocking. A time
 # cut alone proves nothing (a slow run reaches the limit as well).
+#
+# THE PRECOMPILE WORKLOAD (audit D-1714 item 1; the rule and its reason: mutate_drive.py's header): `one` builds the mutated
+# tree with the workload off, and with it on for a mutant of src/precompile_workload.jl. `baseline` runs its targets in
+# each configuration the list needs: it reads the list from the environment (MUTANTS and IDS, which the workflow sets for
+# every job); without MUTANTS it runs "off" alone. Each record names its configuration, the table too, and the mutants of
+# the workload file stand in a table of their own. A verdict whose configuration has no green baseline is NO VERDICT,
+# and so is a mutant of the workload file judged with the workload off. The preference file is put back after each run.
+#   mutate_ci.py both MUTANTS.py LIMIT_S [ID…]    the list in BOTH configurations, in this tree, one mutant after another
+#                                                 (records in mutation-out/both_off and both_on), then `compare`;
+#                                                 a long run: in a capped scope, in a worktree nobody works in
+#   mutate_ci.py compare DIR_OFF DIR_ON           two directories of records, by mutant name: verdicts, seconds, and
+#                                                 every difference; exit 1 on one, or on a name one side lacks, or
+#                                                 a baseline that is not green; exit 2 when a side has no mutant
+import contextlib
 import json
 import os
 import re
@@ -69,7 +83,7 @@ import time
 
 sys.dont_write_bytecode = True     # no tools/__pycache__: an untracked file voids the evidence marker
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from mutate_drive import judge, noload_hint, refuse_outside, run_targets as _run_targets  # noqa: E402 — one classifier, two drivers
+from mutate_drive import WORKLOAD_FILE, is_package, judge, noload_hint, refuse_outside, run_targets as _run_targets, workload, workload_of, workloads  # noqa: E402 — one classifier, two drivers
 from ci_compile_summary import ANCHOR_TEST, ANSI  # noqa: E402 — the compile summary's Julia failure shapes
 
 OUT = "mutation-out"
@@ -409,13 +423,34 @@ def plan(argv):
     return 0
 
 
+def configuration(mode):
+    """The package's tree in configuration `mode`, for a `with`; any other directory as it is."""
+    return workload(".", mode) if is_package(".") else contextlib.nullcontext()
+
+
 def baseline(argv):
     limit, targets = int(argv[0]), argv[1:]
     if not targets:
         sys.exit("mutate_ci: no target")
     t0 = time.time()
-    rc, log, _ = run_targets(targets, limit)
-    write("baseline", {"name": "baseline", "exit": rc, "seconds": round(time.time() - t0)}, log)
+    record = {"name": "baseline"}
+    if not is_package("."):
+        rc, log, _ = run_targets(targets, limit)
+    else:
+        path = os.environ.get("MUTANTS", "")
+        listed = load(path, os.environ.get("IDS", "").split()) if path else []
+        rc, logs, record["configs"] = 0, [], {}
+        for mode in workloads(listed):
+            t1 = time.time()
+            with configuration(mode):
+                r, log, _ = run_targets(targets, limit)
+            record["configs"][mode] = {"exit": r, "seconds": round(time.time() - t1), "precompile_seconds": LAST_PRECOMPILE["seconds"]}
+            logs.append(log)
+            print("precompile workload %s: exit %s" % (mode, r))
+            rc = rc or r
+        log = "\n".join(logs)
+    record.update(exit=rc, seconds=round(time.time() - t0))
+    write("baseline", record, log)
     print("baseline exit", rc)
     if rc != 0:                       # the cause in the JOB LOG: the artifact needs a token to read (D-0709 item 3)
         print("\n".join(baseline_cause(log) or ["(no failing file in the baseline log)"]))
@@ -423,6 +458,12 @@ def baseline(argv):
 
 
 def one(argv):
+    (m,) = load(argv[0], [argv[1]])
+    with configuration(workload_of(m)):
+        return one_configured(argv)
+
+
+def one_configured(argv):
     path, name, limit, targets = argv[0], argv[1], int(argv[2]), argv[3:]
     (m,) = load(path, [name])
     # the command line's targets are what `baseline` ran (a manual `targets` input replaces the list's TARGETS,
@@ -434,6 +475,8 @@ def one(argv):
     with open(m["file"]) as f:
         src = f.read()
     record = {"name": name, "id": m["id"], "equivalent": m.get("equivalent", "")}
+    if is_package("."):
+        record["workload"] = workload_of(m)
     if src.count(m["old"]) != 1:
         record.update(verdict="BADMATCH", seconds=0,
                       note="`old` occurs %d times in %s" % (src.count(m["old"]), m["file"]))
@@ -490,7 +533,7 @@ def collect(argv):
     mutants = load(path, only)
     if len(mutants) != count:
         sys.exit("mutate_ci: the plan had %d mutants, the list now gives %d" % (count, len(mutants)))
-    rows, blocked = [], []
+    rows, apart, blocked = [], [], []
 
     def read(name):
         p = os.path.join(OUT, name + ".json")
@@ -513,6 +556,11 @@ def collect(argv):
         name = m["id"].split()[0]
         r = read(name) or {"verdict": "NO VERDICT", "seconds": 0}
         v = r["verdict"]
+        mode = r.get("workload")
+        if mode and mode not in (base or {}).get("configs", {}):
+            v = "NO VERDICT (no baseline with the workload %s)" % mode
+        elif mode == "off" and workload_of({"file": m["file"]}) == "on":
+            v = "NO VERDICT (the workload's own mutant, judged with it off)"
         if v.startswith(BLOCKING) or not base_ok:
             blocked.append(name)
         what = m["id"][len(name):].strip()
@@ -526,15 +574,22 @@ def collect(argv):
             shown = (shown + " " if shown else "") + (
                 "[reach skipped: slow target]" if n is None and str(r.get("reach_note", "")).startswith("skipped") else
                 "[reach unknown]" if n is None else "[NOT REACHED by the targets]" if n == 0 else "[reached %d times]" % n)
-        rows.append("| %s | %s | %s s | %s | %s |" % (name, v, r.get("seconds", 0), what.replace("|", "\\|"),
+        (apart if os.path.normpath(m["file"]) == WORKLOAD_FILE else rows).append("| %s | %s | %s s | %s | %s |" % (name, v, r.get("seconds", 0), what.replace("|", "\\|"),
                                                    shown.replace("|", "\\|")))
     lines = ["## Mutation battery — %s" % path, "",
              "Baseline (unmutated targets): **%s**%s" % (
                  "green" if base_ok else "NOT GREEN — no verdict below counts",
-                 "" if base is None else ", %s s" % base.get("seconds", 0)), ""] + (
+                 "" if base is None else ", %s s" % base.get("seconds", 0)), ""] + [
+        "Configuration: precompile workload **%s**, baseline exit %s, %s s, of it the build %s s" % (
+            k, c.get("exit"), c.get("seconds"), c.get("precompile_seconds")) for k, c in (base or {}).get("configs", {}).items()] + (
+        [""] if (base or {}).get("configs") else []) + (
         ["### Baseline cause", "", "~~~"] + [x.replace("~~~", "---") for x in cause] + ["~~~", ""] if cause else []
-    ) + ["| mutant | verdict | time | what it breaks | first failing test line |",
-             "|---|---|---|---|---|"] + rows + [""]
+    )
+    head = ["| mutant | verdict | time | what it breaks | first failing test line |", "|---|---|---|---|---|"]
+    if rows or not apart:
+        lines += head + rows + [""]
+    if apart:
+        lines += ["### Mutants of %s" % WORKLOAD_FILE, ""] + head + apart + [""]
     n = len(mutants)
     lines.append("**%d of %d decided; blocking: %s**" % (
         n - len(blocked), n, ", ".join(blocked) if blocked else "none"))
@@ -544,6 +599,75 @@ def collect(argv):
         f.write(text)
     sys.stdout.write(text)
     return 1 if blocked or not base_ok else 0
+
+
+def records(directory):
+    """{mutant name: record} of a directory of records, and whether its baseline is green."""
+    found, green = {}, False
+    for f in sorted(os.listdir(directory)) if os.path.isdir(directory) else []:
+        if f.endswith(".json"):
+            with open(os.path.join(directory, f)) as io:
+                r = json.load(io)
+            if r.get("name") == "baseline":
+                green = r.get("exit") == 0
+            else:
+                found[r["name"]] = r
+    return found, green
+
+
+def compare(argv):
+    off, on = argv[0], argv[1]
+    (a, green_a), (b, green_b) = records(off), records(on)
+    if not a or not b:
+        print("compare: no mutant's record in %s" % (off if not a else on))
+        return 2
+    for d, g in ((off, green_a), (on, green_b)):
+        if not g:
+            print("compare: the baseline in %s is not green: its verdicts do not count" % d)
+    differ = 0
+    print("| mutant | workload off | workload on | off s | on s | build off s | build on s | same |\n|---|---|---|---|---|---|---|---|")
+    for name in list(a) + [n for n in b if n not in a]:
+        x, y = a.get(name, {}), b.get(name, {})
+        same = bool(x and y) and x["verdict"] == y["verdict"]
+        differ += not same
+        print("| %s | %s | %s | %s | %s | %s | %s | %s |" % (
+            name, x.get("verdict", "MISSING"), y.get("verdict", "MISSING"), x.get("seconds", "-"), y.get("seconds", "-"),
+            x.get("precompile_seconds", "-"), y.get("precompile_seconds", "-"), "yes" if same else "**NO**"))
+    print("**%d of %d the same by name; seconds: %d off, %d on**" % (
+        len(set(a) | set(b)) - differ, len(set(a) | set(b)), sum(r.get("seconds", 0) for r in a.values()),
+        sum(r.get("seconds", 0) for r in b.values())))
+    return 1 if differ or not (green_a and green_b) else 0
+
+
+def both(argv):
+    global OUT
+    path, limit, only = argv[0], argv[1], argv[2:]
+    mutants, targets = load(path, only), covered_list(path)[1]
+    if not is_package("."):
+        sys.exit("mutate_ci: both: run it in a checkout of the package (a disposable one: the files are mutated in place and put back)")
+    if not mutants or not targets:
+        sys.exit("mutate_ci: both: the list selects no mutant, or has no TARGETS")
+    top, sides = OUT, []
+    try:
+        for mode in ("off", "on"):
+            OUT = os.path.join(top, "both_" + mode)
+            for f in os.listdir(OUT) if os.path.isdir(OUT) else []:      # an older run's records would be compared
+                os.remove(os.path.join(OUT, f))
+            sides.append(OUT)
+            os.environ.update(MUTATE_WORKLOAD=mode, MUTANTS=path, IDS=" ".join(only))
+            baseline([limit] + targets)
+            for m in mutants:
+                with open(m["file"], "rb") as f:
+                    src = f.read()
+                try:
+                    one([path, m["id"].split()[0], limit] + targets)
+                finally:
+                    with open(m["file"], "wb") as f:
+                        f.write(src)
+    finally:
+        OUT = top
+        os.environ.pop("MUTATE_WORKLOAD", None)
+    return compare(sides)
 
 
 ANNOTATIONS_MAX, ANNOTATION_CHARS = 10, 4000          # GitHub: 10 notices per step; a short message
@@ -576,9 +700,10 @@ def annotate(argv):
 
 
 if __name__ == "__main__":
-    commands = {"plan": plan, "baseline": baseline, "one": one, "collect": collect, "annotate": annotate}
+    commands = {"plan": plan, "baseline": baseline, "one": one, "collect": collect, "annotate": annotate,
+                "both": both, "compare": compare}
     if len(sys.argv) < 2 or sys.argv[1] not in commands:
-        sys.exit("usage: mutate_ci.py plan|baseline|one|collect|annotate … (see the header)")
-    if sys.argv[1] in ("baseline", "one"):      # the commands that start a Julia
+        sys.exit("usage: mutate_ci.py plan|baseline|one|collect|annotate|both|compare … (see the header)")
+    if sys.argv[1] in ("baseline", "one", "both"):      # the commands that start a Julia
         pin_julia()
     sys.exit(commands[sys.argv[1]](sys.argv[2:]))

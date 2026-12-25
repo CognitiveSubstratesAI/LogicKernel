@@ -12,7 +12,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the blobs ride the term layer: src/pl-dbref.jl, src/pl-undo.jl, src/pl-wrap.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _BH = lk_term_type(Union{Int64, Float64, String})
+const _BH = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "A fresh unbooted engine: `(gd, ld)` with the foreign frame open."
 function _bh_engine()

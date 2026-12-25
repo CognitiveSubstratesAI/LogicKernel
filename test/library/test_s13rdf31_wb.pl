@@ -9,6 +9,10 @@ row(Goal, Out, Line) :-
 
 all(T, G, L) :- findall(T, G, L).
 
+% whether the row before left a query open: the reset is refused then
+reset(R) :-
+    catch((rdf_reset_db, R = closed), error(permission_error(reset, rdf_db, default), _), R = open).
+
 base :-
     rdf_assert(a, p, b), rdf_assert(b, p, c), rdf_assert(c, p, d), rdf_assert(d, p, a),
     rdf_assert(a, q, x, g1), rdf_assert(a, q, x, g2), rdf_assert(a, r, literal('Abc def')).

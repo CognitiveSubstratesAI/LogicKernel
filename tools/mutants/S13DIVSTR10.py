@@ -25,7 +25,7 @@ MUTANTS = [
     m("P2 a closed process stream is put back closed (KILL test_open_close's stderr row)",
       "    if s === nothing || s.magic != SIO_MAGIC\n        s = _new", "    if s === nothing\n        s = _new"),
     m("P3 freeStream keeps the closed process stream in S__iob (KILL the white-box rows)",
-      "        k === nothing || (ld.S__iob[k] = nothing) ", "        k === nothing || nothing "),
+      "        k === nothing || (ld.S__iob[k] = _new_process_stream(ld, k - 1)) ", "        k === nothing || nothing "),
     m("P4 popOutputContext falls back to user_output (KILL redirect_closed)",
       "            s = process_stream(ld, SNO_USER_OUTPUT)         # Soutput\n", "            s = Suser_output(ld)\n"),
     m("P5 popOutputContext with nothing saved takes user_output (KILL the white-box rows)",

@@ -1,6 +1,6 @@
 % The rows of test_s13cuuid_swipl.jl: library(uuid) (packages/clib/uuid.pl). ONE program on both sides; the pin's
-% swipl is built without OSSP uuid, as the kernel's `load_foreign_library/1` route leaves it. No row prints a
-% random value.
+% swipl is built without OSSP uuid, as the kernel is on a system without libossp-uuid (rows t01-t08 are of that
+% build). No row prints a random value.
 :- use_module(library(uuid)).
 
 r(Goal, T, Line) :-

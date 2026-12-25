@@ -48,7 +48,7 @@ MUTANTS = [
     dict(id="RDF6-9 an unregistered triple keeps its id", file=F, targets=TARGETS,
          old="        @atomic t.id = TRIPLE_NO_ID\n", new=""),
     dict(id="RDF6-10 a walk skips the doubled table", file=F, targets=TARGETS,
-         old="tw.unbounded_hash % tw.bcount == entry) || break", new="true) || break"),
+         old='tw.unbounded_hash % tw.bcount == entry\n                ) || break', new="true) || break"),
     dict(id="RDF6-11 a rewound walk keeps its chain", file=F, targets=TARGETS,
          old="    tw.bcount = h.bucket_count_epoch\n    tw.current = nothing\n    return nothing\n",
          new="    tw.bcount = h.bucket_count_epoch\n    return nothing\n"),

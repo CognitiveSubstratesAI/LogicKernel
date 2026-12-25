@@ -14,7 +14,7 @@
 using Test, LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const LK = LogicKernel
-const _I18 = lk_term_type(Union{Int64, Float64, String})
+const _I18 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 const _I18_KEEP = [3, 7, 11, 18, 19, 27]
 "Signals 1..31 that `allSignalMask` holds: 1..31 without the six `sigdelset` ones."

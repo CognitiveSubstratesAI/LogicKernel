@@ -29,8 +29,8 @@ function jni_term_to_jboolean(
         if PL_get_arg(ld, 1, t, a1)
             a = PL_get_atom(ld, a1)
             if a !== nothing
-                _sym_is(a, :false) && return jboolean(0)
-                _sym_is(a, :true) && return jboolean(1)
+                _sym_is(a, Symbol("false")) && return jboolean(0)
+                _sym_is(a, Symbol("true")) && return jboolean(1)
             end
         end
     end
@@ -415,12 +415,15 @@ function jni_term_to_jdouble_buf(
 end
 
 # PORT: jpl.c jni_term_to_charP
-# DIVERGES: (2), (3).
+# DIVERGES: (2), (3). The C's `char *` is read up to its first 0; the answer is a copy without the 0 (`String(v)` empties the vector it takes,
+# which must not be the atom's own).
 "The characters of an atom."
 function jni_term_to_charP(
     jpl::jpl_statics, ld::PL_local_data{T}, t::term_t
 )::Union{Nothing, Vector{UInt8}} where {T}
-    return PL_get_atom_chars(ld, t)
+    s = PL_get_atom_chars(ld, t)
+    s === nothing && return nothing
+    return s[1:_c_strlen(s)]
 end
 
 # PORT: jpl.c jni_term_to_pointer

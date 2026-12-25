@@ -1,5 +1,5 @@
 # ORIGINAL: TRACE1D's mutant list: the tracer's interrupt handler (pl-trace.c restoreStandardStreams :1951, interruptHandler :1990-2110, PL_interrupt, prolog_interrupt,
-# `LD->trace.find->searching = false` in tracemode :2199, target af9e2e7e; src/pl-trace.jl: restoreStandardStreams, _tty_or_nothing, interruptHandler, PL_interrupt,
+# `LD->trace.find->searching = false` in tracemode :2199, target af9e2e7e; src/pl-trace.jl: restoreStandardStreams, interruptHandler, PL_interrupt,
 # pl_prolog_interrupt0_va and the tracemode line; src/os/pl-os.jl: ResetStdin, ResetTty).
 # Format: tools/mutate_drive.py's (as TRACE1C.py): `id`, `file`, `old` (must occur EXACTLY once), `new`, optional `equivalent` and `targets`.
 # Verdicts: written by the battery, not yet run. Each `old` was counted in its source at wip/lb7-s13 (a text count with python3 -I, each 1);
@@ -13,8 +13,6 @@
 #     (the flag epilog is off in every handler row).
 #   * LOOPING mutants, left out on purpose: the EOF member of the exit branch dropped; the `continue` for the exit answer other than the unwind; `action_a` not set
 #     after the unwind answer of `exitFromDebugger`; `if !action_a`: each reads the exhausted key stream for ever (the exit answer of a second thread is always the unwind).
-#   * _tty_or_nothing: its `s !== nothing` test and the terminal case (no handler row has a terminal as user_input; the reset of such a stream is read by the
-#     ResetStdin and ResetTty rows).
 #   * ResetStdin: its `s !== nothing` test (the slot is always a stream in the rows); the position of `bufp` after the reset (the rows read bufp == limitp only).
 TARGETS = ["test/core_lang/test_trace1d.jl"]
 MUTANTS = [
@@ -38,18 +36,14 @@ MUTANTS = [
     dict(id='TRACE1D-9 restoreStandardStreams: user_error is not made again', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1d.jl'], old='        restoreStandardStream(ld, SNO_USER_ERROR)\n        restoreStandardStream(ld, SNO_USER_OUTPUT)', new='        restoreStandardStream(ld, SNO_USER_OUTPUT)'),
     # kills: testset 'restoreStandardStreams': OUTPUT slot !== out0
     dict(id='TRACE1D-10 restoreStandardStreams: user_output is made again as user_error', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1d.jl'], old='        restoreStandardStream(ld, SNO_USER_ERROR)\n        restoreStandardStream(ld, SNO_USER_OUTPUT)', new='        restoreStandardStream(ld, SNO_USER_ERROR)\n        restoreStandardStream(ld, SNO_USER_ERROR)'),
-    # kills: testset 'unsafe: the keys c, p, h': the key text is not read (the memory stream is emptied)
-    dict(id='TRACE1D-11 _tty_or_nothing: the terminals are the ones left alone', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1d.jl'], old='(s !== nothing && (s.flags & SIO_ISATTY) != 0) ? s : nothing', new='(s !== nothing && (s.flags & SIO_ISATTY) != 0) ? nothing : s'),
-    # kills: testset 'unsafe: the keys c, p, h': the key text is not read
-    dict(id='TRACE1D-12 _tty_or_nothing: a stream that is not a terminal is passed', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1d.jl'], old='(s !== nothing && (s.flags & SIO_ISATTY) != 0) ? s : nothing', new='(s !== nothing && (s.flags & SIO_ISATTY) == 0) ? s : nothing'),
     # kills: testset 'unsafe: e, end of file and the key a': the thread-exit rows ("" written)
     dict(id='TRACE1D-13 interruptHandler: the exit request test is inverted', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1d.jl'], old='if ld.thread_exit_requested != 0 ', new='if ld.thread_exit_requested == 0 '),
     # kills: testset 'unsafe: e, end of file and the key a': _tdint(ld, "c\n", false) == ""
     dict(id='TRACE1D-14 interruptHandler: an exit request does not return', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1d.jl'], old='            return nothing\n        end\n    end\n\n    restoreStandardStreams(ld)', new='            nothing\n        end\n    end\n\n    restoreStandardStreams(ld)'),
     # kills: testset 'unsafe: the keys c, p, h': the first row (user_error text)
     dict(id='TRACE1D-15 interruptHandler: the text goes to user_output', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1d.jl'], old='    out = Suser_error(ld)::IOSTREAM                     # Sdout', new='    out = Suser_output(ld)::IOSTREAM                    # Sdout'),
-    # kills: testset 'unsafe: the keys c, p, h': the first row (the key is lost)
-    dict(id='TRACE1D-16 interruptHandler: Sreset empties user_input whatever it is', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1d.jl'], old="Sreset(\n        _tty_or_nothing(Suser_input(ld)),\n        _tty_or_nothing(Suser_output(ld)),\n        _tty_or_nothing(Suser_error(ld))\n    )", new="Sreset(Suser_input(ld),\n        _tty_or_nothing(Suser_output(ld)),\n        _tty_or_nothing(Suser_error(ld))\n    )"),
+    # kills: testset 'interruptHandler empties the process's streams' (the key is lost: the handler reads the end of file and exits)
+    dict(id='TRACE1D-16 interruptHandler: Sreset empties the user streams', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1d.jl'], old='    Sreset(S__getiob(ld)...)  ', new='    Sreset(Suser_input(ld), Suser_output(ld), Suser_error(ld))  '),
     # kills: testset 'unsafe: the keys c, p, h': the first row (_TD_WARN)
     dict(id='TRACE1D-17 interruptHandler: the first-time warning is not shown', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1d.jl'], old='    firsttime = true                                    # int first = true', new='    firsttime = false                                   # int first = true'),
     # kills: testset 'unsafe: the keys c, p, h': the p row (no second warning)
@@ -128,8 +122,8 @@ MUTANTS = [
     dict(id='TRACE1D-54 pl_prolog_interrupt0_va: the handler is not run', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1d.jl'], old='    PL_interrupt(ld, 2)\n    return PL_exception(ld, 0) == 0', new='    return PL_exception(ld, 0) == 0'),
     # kills: testset 'PL_interrupt and prolog_interrupt/0': pendingSignal(ld, 2) == 1
     dict(id='TRACE1D-55 pl_prolog_interrupt0_va: the signal number is 3', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1d.jl'], old='    PL_interrupt(ld, 2)\n    return PL_exception(ld, 0) == 0', new='    PL_interrupt(ld, 3)\n    return PL_exception(ld, 0) == 0'),
-    # kills: testset 'ResetStdin and ResetTty': the plain-stream row (bufp/limitp as they were)
-    dict(id='TRACE1D-56 ResetStdin: a stream that is not a terminal is emptied', file='src/os/pl-os.jl', targets=['test/core_lang/test_trace1d.jl'], old='if s !== nothing && (s.flags & SIO_ISATTY) != 0\n        s.bufp = s.limitp = s.buffer', new='if s !== nothing && (s.flags & SIO_ISATTY) == 0\n        s.bufp = s.limitp = s.buffer'),
+    # kills: testset 'ResetStdin and ResetTty': the rows of a process stream that is no terminal
+    dict(id='TRACE1D-56 ResetStdin: only a terminal is emptied', file='src/os/pl-os.jl', targets=['test/core_lang/test_trace1d.jl'], old='if s !== nothing\n        s.bufp = s.limitp = s.buffer', new='if s !== nothing && (s.flags & SIO_ISATTY) != 0\n        s.bufp = s.limitp = s.buffer'),
     # kills: testset 'ResetStdin and ResetTty': the terminal row (bufp == limitp)
     dict(id='TRACE1D-57 ResetStdin: the buffer start is moved, not the limit', file='src/os/pl-os.jl', targets=['test/core_lang/test_trace1d.jl'], old='s.bufp = s.limitp = s.buffer                    # Sinput->limitp', new='s.bufp = s.buffer                               # Sinput->limitp'),
     # kills: testset 'ResetStdin and ResetTty': @test !ld.prompt_next after ResetStdin

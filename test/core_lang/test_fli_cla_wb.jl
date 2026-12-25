@@ -12,7 +12,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the FLI rides the term layer: src/pl-fli.jl, src/pl-inline.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _CF = lk_term_type(Union{Int64, Float64, String})
+const _CF = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _cfa(x::String) = lk_sym(_CF, Symbol(x))
 
 "A fresh engine without a boot and its database; `goal` (a goal term to call) is made BEFORE the foreign frame opens."
@@ -544,9 +544,9 @@ end
     @test LK.PL_put_atom_chars(ld, t, _cf_b("same"))
     @test LK.PL_unify(ld, t, _cf_atom(ld, "same"))
     @test LK.PL_is_atom(ld, t)
-    # DIVERGES (declared): a NUL byte inside the first len bytes is refused
-    # (PL_new_atom_nchars)
-    @test_throws LK.NotPortedError LK.PL_put_atom_nchars(ld, t, 3, UInt8[0x61, 0x00, 0x62])
+    # a NUL byte inside the first len bytes is a character of the atom (lookupAtom(s, len))
+    @test LK.PL_put_atom_nchars(ld, t, 3, UInt8[0x61, 0x00, 0x62])
+    @test LK.sym_text(LK.PL_get_atom(ld, t)) == "a\0b"
 end
 
 @testset "PL_put_string_(n)chars (pl-fli.c:3121-3150)" begin
@@ -612,8 +612,9 @@ end
     @test _cf_list(ld, t) == [:a]
     @test LK.PL_put_list_nchars(ld, t, 2, UInt8[0x61, 0xE9])
     @test _cf_list(ld, t) == [:a, Symbol("é")]
-    # DIVERGES (declared): the atom of the code 0 is refused (codeToAtom)
-    @test_throws LK.NotPortedError LK.PL_put_list_nchars(ld, t, 2, UInt8[0x61, 0x00])
+    # the code 0 has its atom too (codeToAtom; swipl: char_code(C, 0) succeeds)
+    @test LK.PL_put_list_nchars(ld, t, 2, UInt8[0x61, 0x00])
+    @test _cf_list(ld, t) == [:a, LK._sym_of_text("\0")]
     # the list is a list: it is a pair and unifies with a list built by PL_cons_list_v
     @test LK.PL_put_list_codes(ld, t, _cf_b("ab"))
     @test LK.PL_is_pair(ld, t)
@@ -805,20 +806,14 @@ end
         @test LK.PL_get_int64(ld, t) == Int(i)
         @test LK.PL_is_integer(ld, t)
     end
-    # past Int64's maximum the value is a big integer: a term type with no BigInt payload
-    # refuses it (declared interim,
-    # `_put_big`: an ArgumentError, never a wrong value); one with the payload reads it back
-    if LK._holds_payload(_CF, BigInt)
-        for i in (UInt64(typemax(Int64)) + 1, typemax(UInt64))
-            @test LK.PL_put_uint64(ld, t, i)
-            @test LK.PL_get_uint64(ld, t) === i
-            @test LK.PL_get_uint64_ex(ld, t) === i
-            @test LK.PL_get_int64(ld, t) === nothing        # not an int64
-            @test LK.PL_get_uintptr(ld, t) === nothing      # PL_get_int64 fails
-            @test LK.PL_is_integer(ld, t)
-        end
-    else
-        @test_throws ArgumentError LK.PL_put_uint64(ld, t, typemax(UInt64))
+    # past Int64's maximum the value is a big integer, which this payload holds and reads back
+    for i in (UInt64(typemax(Int64)) + 1, typemax(UInt64))
+        @test LK.PL_put_uint64(ld, t, i)
+        @test LK.PL_get_uint64(ld, t) === i
+        @test LK.PL_get_uint64_ex(ld, t) === i
+        @test LK.PL_get_int64(ld, t) === nothing            # not an int64
+        @test LK.PL_get_uintptr(ld, t) === nothing          # PL_get_int64 fails
+        @test LK.PL_is_integer(ld, t)
     end
     # a negative integer: false, and with _ex domain_error(not_less_than_zero, -1)
     m = _cf_int(ld, -1)
@@ -848,6 +843,15 @@ end
     @test LK.PL_get_uint64(ld, v) === UInt64(42)
 end
 
+# A payload without BigInt refuses the value (`_put_big`, a declared difference): an ArgumentError, never a wrong value. Asked of
+# `put_uint64`, whose term PL_put_uint64 stores, so that no kernel is compiled for this payload. DefaultTerm holds the value.
+@testset "PL_put_uint64: past Int64's maximum on a payload without BigInt" begin
+    @test_throws ArgumentError LK.put_uint64(
+        LK.Term{Union{Int64, Float64, String}}, typemax(UInt64)
+    )
+    @test LK.gnd_value(LK.put_uint64(LK.DefaultTerm, typemax(UInt64))) == big(2)^64 - 1
+end
+
 @testset "PL_term_type (pl-fli.c:4584)" begin
     _, ld, _ = _cf_engine()
     @test LK.PL_term_type(ld, _cf_var(ld)) == LK.PL_VARIABLE
@@ -871,8 +875,13 @@ end
     # upstream tests only `fd->name == ATOM_dict`: dict/3 (key-value pairs plus the tag)
     # is a PL_DICT
     tag, one, key = _cf_atom(ld, "tag"), _cf_int(ld, 1), _cf_atom(ld, "k")
-    @test LK.PL_cons_functor(ld, t, _cf_fd(ld, "dict", 3), tag, one, key)
+    @test LK.PL_cons_functor(
+        ld, t, LK.lookupFunctorDef(ld.functors, LK.ATOM_dict, 3), tag, one, key
+    )
     @test LK.PL_term_type(ld, t) == LK.PL_DICT
+    # ATOM_dict is the reserved symbol C'dict', not the text atom dict (swipl: compound_name_arity(_{a:1}, N, _), N \== dict)
+    @test LK.PL_cons_functor(ld, t, _cf_fd(ld, "dict", 3), tag, one, key)
+    @test LK.PL_term_type(ld, t) == LK.PL_TERM
     # a compound named by another atom with the same arity is not
     @test LK.PL_cons_functor(ld, t, _cf_fd(ld, "pn5_d", 3), tag, one, key)
     @test LK.PL_term_type(ld, t) == LK.PL_TERM
@@ -1060,10 +1069,13 @@ end
     a = LK._PL_get_atomic(ld, _cf_atom(ld, "ga6"))
     @test a == LK._atom_word!(ld, _cfa("ga6"))              # `return valHandle(t)`: the word, not the value
     @test LK._PL_get_atomic(ld, _cf_int(ld, 5)) == LK.consInt(Int64(5))
-    @test LK._value_term(ld, LK._PL_get_atomic(ld, _cf_float(ld, 1.5))) == lk_gnd(_CF, 1.5)
+    # (`lk_eq`: the alternative term types have no `==`)
+    @test lk_eq(
+        LK._value_term(ld, LK._PL_get_atomic(ld, _cf_float(ld, 1.5))), lk_gnd(_CF, 1.5)
+    )
     s = LK.PL_new_term_refs(ld, 1)
     @test LK.PL_put_string_chars(ld, s, _cf_b("ga6 s"))
-    @test LK._value_term(ld, LK._PL_get_atomic(ld, s)) == lk_gnd(_CF, "ga6 s")
+    @test lk_eq(LK._value_term(ld, LK._PL_get_atomic(ld, s)), lk_gnd(_CF, "ga6 s"))
     # the atomic term unifies with the reference it was read from (`PL_unify_atomic` takes the term)
     @test LK.PL_unify_atomic(ld, s, lk_gnd(_CF, "ga6 s"))
     # DIVERGES (declared): 0 for an unbound variable; a compound gives its word, as upstream

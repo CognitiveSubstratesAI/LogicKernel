@@ -69,3 +69,9 @@ MUTANTS = [
          old='    (p = def.tabling) === nothing || return p\n\n    PL_LOCK(gd, L_PREDICATE)\n    try\n        p = def.tabling\n        if p === nothing\n            p = table_props()                   # clear_table_props(p)\n            def.tabling = p\n        end\n        return p\n    finally\n        PL_UNLOCK(gd, L_PREDICATE)\n    end\n',
          new='    (p = def.tabling) === nothing || return p\n\n    p = table_props()                   # clear_table_props(p)\n    def.tabling = p\n    return p\n'),
 ]
+
+# Every file a mutant above names is run by the baseline (the target rule of tools/mutate_ci.py).
+TARGETS = TARGETS + [
+    "test/core_lang/test_surge_s22_class_a_swipl.jl",
+    "test/core_lang/test_tabling_min_swipl.jl",
+]

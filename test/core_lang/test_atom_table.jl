@@ -21,6 +21,8 @@
 # the BLOB atoms of grounded host values.
 using Test, LogicKernel
 const LK = LogicKernel
+"The term type of the databases below: most test files' (test/term_under_test.jl), so a process compiles one kernel."
+const _AT_T = LK.Term{Union{Int64, Float64, String, BigInt, Rational{BigInt}}}
 
 const _AT_CHECKOUT = get(
     ENV, "LOGICKERNEL_UPSTREAM_SWIPL_DEVEL", joinpath(homedir(), "dev-zone", "swipl-devel")
@@ -241,16 +243,18 @@ end
 end
 
 @testset "a database holds its own atom table" begin
-    gd1 = LK.PL_global_data{LK.DefaultTerm}()
-    gd2 = LK.PL_global_data{LK.DefaultTerm}()
+    gd1 = LK.PL_global_data{_AT_T}()
+    gd2 = LK.PL_global_data{_AT_T}()
     @test gd1.atoms.initialised && gd1.atoms !== gd2.atoms
     w = LK.lookupAtom(gd1.atoms, _at_bytes("only_in_one"))
-    @test LK.indexAtom(w) == (@atomic gd2.atoms.highest)                     # gd2 has not got it
+    # gd2 has not got it: the slot is free there (the boot's collected atoms leave free slots, and the first one is taken)
+    other = LK.fetchAtomArray(gd2.atoms, LK.indexAtom(w))
+    @test !LK.ATOM_IS_VALID(@atomic other.references)
     @test LK.lookupAtom(gd1.atoms, _at_bytes("only_in_one")) == w
 end
 
 @testset "PL_get_text: a wide code list is UTF-8 and NOT canonical; its atom is the wide text's" begin
-    T = LK.DefaultTerm
+    T = _AT_T
     gd = LK.PL_global_data{T}()
     ld = LK.PL_local_data{T}(gd)
     cons(h, t) = mk_expr(T, T[mk_sym(T, Symbol("[|]")), h, t])
@@ -359,7 +363,7 @@ end
 # `'$atom_hashstat'(0, N)` gives an integer; -1 fails; `a` fails; its bucket layout (and so each N) differs from this
 # table's, so only the invariants of the table are pinned: the chain lengths are the table's own.
 function _at_call2(gd, ld, name::String, put1::Function)
-    T = LK.DefaultTerm
+    T = _AT_T
     proc = LK.isCurrentProcedure(
         LK.sym_key(mk_sym(T, Symbol(name))), 2, LK.MODULE_system(gd)
     )
@@ -383,7 +387,7 @@ function _at_call2(gd, ld, name::String, put1::Function)
 end
 
 @testset "\$atom_hashstat/2: every bucket's chain length; they sum to the atom count" begin
-    T = LK.DefaultTerm
+    T = _AT_T
     gd = LK.PL_global_data{T}()
     ld = LK.PL_local_data{T}(gd)
     for i in 1:50                                                   # some non-built-in atoms too
@@ -439,11 +443,10 @@ end
 end
 
 # $atom_references/2. swipl 10.1.20: `catch('$atom_references'(f(x),_),error(E,_),true)` gives type_error(atom,f(x)); an
-# unbound atom gives instantiation_error; a string gives type_error(atom,"s"). DIVERGES, pinned: the count is the table's
-# `references` word (1 for a looked-up atom: no register_atom/unregister_atom bookkeeping, and nothing calls it), where
-# swipl counts its registered references (0 for `foo` in a fresh toplevel query), so the number is not comparable.
+# unbound atom gives instantiation_error; a string gives type_error(atom,"s"). An atom that only a term
+# reference holds has no registered reference: 0, as swipl's answer for a fresh atom of the query.
 @testset "\$atom_references/2: the references word; type_error(atom, X) for a non-atom (pl-atom.c)" begin
-    T = LK.DefaultTerm
+    T = _AT_T
     gd = LK.PL_global_data{T}()
     ld = LK.PL_local_data{T}(gd)
     ctx = LK.foreign_context{T}(LK.FRG_FIRST_CALL, UInt(0), nothing)
@@ -451,7 +454,12 @@ end
     t = LK.PL_new_term_refs(ld, 2)
     LK.PL_put_atom(ld, t, mk_sym(T, :lk_refs_probe))
     @test LK.pl_atom_references2_va(ld, t, 2, ctx) == LK.FTRUE
+    @test LK.PL_get_integer(ld, t + 1) == 0
+    LK.PL_register_atom(ld, mk_sym(T, :lk_refs_probe))              # one registered reference
+    LK.PL_put_variable(ld, t + 1)
+    @test LK.pl_atom_references2_va(ld, t, 2, ctx) == LK.FTRUE
     @test LK.PL_get_integer(ld, t + 1) == 1
+    LK.PL_unregister_atom(ld, mk_sym(T, :lk_refs_probe))
     LK.PL_put_variable(ld, t + 1)
     LK.PL_put_atom(ld, t, mk_sym(T, :text))                         # a built-in atom: no count
     @test LK.pl_atom_references2_va(ld, t, 2, ctx) == LK.FTRUE
@@ -461,7 +469,7 @@ end
     rc, n, _ = _at_call2(
         gd, ld, "\$atom_references", a -> LK.PL_put_atom(ld, a, mk_sym(T, :lk_refs_probe))
     )
-    @test rc == LK.PL_S_LAST && n == 1
+    @test rc == LK.PL_S_LAST && n == 0
     fx = mk_expr(T, T[mk_sym(T, :f), mk_sym(T, :x)])
     rc, _, ex = _at_call2(gd, ld, "\$atom_references", a -> LK.putSlotValue!(ld, a + 1, fx))
     @test rc == LK.PL_S_EXCEPTION && ex !== nothing
@@ -518,7 +526,7 @@ end
 # statistics(atom_space, N): `swi_statistics` reads `atom_space` over the database's atom table (pl-prims.c; CLAATOM). The
 # number is the C layout's byte count (MEMORY-DIVERGES, src/pl-atom.jl), not swipl's, so it is pinned against `atom_space`.
 @testset "swi_statistics(:atom_space): the key reads atom_space over the table (CLAATOM)" begin
-    T = LK.DefaultTerm
+    T = _AT_T
     gd = LK.PL_global_data{T}()
     ld = LK.PL_local_data{T}(gd)
     v = LK.number()

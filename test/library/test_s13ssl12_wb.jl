@@ -14,6 +14,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "..", "package_files.jl"))
 const _SSL12 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 const _SSL12_PL = joinpath(@__DIR__, "test_s13ssl12_swipl.pl")
@@ -161,6 +162,16 @@ end
     @test count(contains("certificate verify failed"), want) == 2
     mktempdir() do dir
         got = _ssl12_kernel(_SSL12, _ssl12_files(dir))
+        # the text of an alert is libcrypto's own: swipl 10.1.20 on this program answers the .out's with OpenSSL 3.0.13 and
+        # `newer` with 3.5.10 (Julia's own library, which a process that has it loaded gets for the name libssl.so.3)
+        newer = replace(
+            want[16], "sslv3 alert bad certificate" => "ssl/tls alert bad certificate"
+        )
+        @test newer != want[16]
+        minor = Int(ccall((:OPENSSL_version_minor, "libcrypto.so.3"), Cuint, ()))
+        if minor >= 5 || (minor > 0 && get(got, 16, "") == newer)    # between the two versions asked: either
+            want[16] = newer
+        end
         for i in 1:max(length(got), length(want))
             g = get(got, i, "(none)")
             w = get(want, i, "(none)")
@@ -171,18 +182,20 @@ end
 end
 
 @testset "S13SSL12: ssl_options of upstream's test_ssl.pl over etc/ made at test time" begin
-    mktempdir() do dir
-        # test_ssl.pl finds etc/ beside its own source file: it is loaded from the copy
-        copy = joinpath(dir, "test_ssl.pl")
-        cp(_SSL12_UPSTREAM, copy)
-        _ssl12_etc(dir)
-        ld = _ssl12_load(_SSL12, copy)
-        goal = LK.mk_expr(
-            _SSL12, _SSL12[lk_sym(_SSL12, :run_tests), lk_sym(_SSL12, :ssl_options)]
-        )
-        answers = collect(
-            LK.query_answers(ld, _ssl12_qualified(_SSL12, :test_ssl, goal))
-        )
-        @test length(answers) == 1
+    if pk_files_here("ssl_options of test_ssl.pl", "packages/ssl/test_ssl.pl")
+        mktempdir() do dir
+            # test_ssl.pl finds etc/ beside its own source file: it is loaded from the copy
+            copy = joinpath(dir, "test_ssl.pl")
+            cp(_SSL12_UPSTREAM, copy)
+            _ssl12_etc(dir)
+            ld = _ssl12_load(_SSL12, copy)
+            goal = LK.mk_expr(
+                _SSL12, _SSL12[lk_sym(_SSL12, :run_tests), lk_sym(_SSL12, :ssl_options)]
+            )
+            answers = collect(
+                LK.query_answers(ld, _ssl12_qualified(_SSL12, :test_ssl, goal))
+            )
+            @test length(answers) == 1
+        end
     end
 end

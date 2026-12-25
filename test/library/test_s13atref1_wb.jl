@@ -76,6 +76,8 @@ end
     a0 = _atref1_count(ld, a)
     LK.ttl_set_graph(ld, ts, LK.ttl_atom_resource(ld, ts, a), nothing)
     @test _atref1_count(ld, a) == a0 + 1
+    in = ts.input                                           # locked, as the PL_get_stream of create_turtle_parser leaves it
+    in === nothing || @test LK.getStream(in) === in
     LK.ttl_clear_turtle_parser(ld, ts)
     @test _atref1_count(ld, a) == a0
 end

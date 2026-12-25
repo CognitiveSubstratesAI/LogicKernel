@@ -25,6 +25,8 @@ on_decl(T, _) :- note(d(T)).
 on_begin_loc(Tag, _, P) :-
     get_sgml_parser(P, charpos(S, E)), get_sgml_parser(P, line(L)), get_sgml_parser(P, event_class(C)),
     get_sgml_parser(P, context(X)), note(b(Tag, S-E, L, C, X)).
+on_begin_class(Tag, _, P) :- get_sgml_parser(P, event_class(C)), note(b(Tag, C)).
+on_end_class(Tag, P) :- get_sgml_parser(P, event_class(C)), note(e(Tag, C)).
 on_begin_allowed(Tag, _, P) :- get_sgml_parser(P, allowed(A)), msort(A, S), note(a(Tag, S)).
 on_begin_fail(_, _, _) :- fail.
 on_begin_throw(_, _, _) :- throw(error(mine, _)).
@@ -56,6 +58,9 @@ decls("<!ELEMENT foo - - (a|b)*><!ELEMENT (a,b) - O (#PCDATA)><!ELEMENT s - - ((
 <!ATTLIST foo x CDATA \"dx\" m NMTOKEN tok r (u|v) u i ID #IMPLIED q CDATA #REQUIRED f CDATA #FIXED \"ff\" nt NOTATION (gif) #IMPLIED>\n").
 
 prop(P) :- new_dtd(foo, D), open_dtd(D, [], S), decls(T), write(S, T), close(S), dtd_property(D, P).
+
+% the class of the events: opened and closed by omission (two ways), by a short tag, by a short reference
+classes(Text, Es) :- events(sp([dialect(sgml)], Text, [call(begin, on_begin_class), call(end, on_end_class), syntax_errors(quiet)]), Es).
 
 t(t01, L) :- r(set(dialect(1)), t, L).
 t(t02, L) :- r(set(dialect(_)), t, L).
@@ -132,3 +137,8 @@ t(t70, L) :- r(ms([dialect(sgml)], "<!DOCTYPE a [<!ELEMENT a - - ANY><!ATTLIST a
 t(t71, L) :- r(doc([dialect(sgml)], "<!DOCTYPE a [<!ELEMENT a - - (b|c)*><!ELEMENT b - O EMPTY><!ELEMENT c - - (#PCDATA)>]><a><b><c>x</c><b></a>", [], D), D, L).
 t(t72, L) :- r(doc([dialect(sgml)], "<!DOCTYPE a [<!ELEMENT a - - ANY><!ATTLIST a k (x|y1) #IMPLIED>]><a k=' Y1 '><a y1></a></a>", [], D), D, L).
 t(t73, L) :- r(ms([dialect(sgml)], "<!DOCTYPE a [<!ELEMENT a - - (b|c)*><!ELEMENT b - O EMPTY><!ELEMENT c - - (#PCDATA)>]><a><b><c>x</c><b></a>", Es), Es, L).
+% the class of the events (classes/2)
+t(t74, L) :- r(classes("<!DOCTYPE a [<!ELEMENT a O O (b+)><!ELEMENT b O O (#PCDATA)>]>hello", Es), Es, L).
+t(t75, L) :- r(classes("<!DOCTYPE a [<!ELEMENT a O O (b+)><!ELEMENT b - O (#PCDATA)>]><a><b/xx/<b>y", Es), Es, L).
+t(t76, L) :- r(classes("<!DOCTYPE a [<!ELEMENT a O O (c)><!ELEMENT c O O (b+)><!ELEMENT b - O (#PCDATA)>]><b>y</b>", Es), Es, L).
+t(t77, L) :- r(classes("<!DOCTYPE a [<!ELEMENT a - - (b+)><!ELEMENT b - - (#PCDATA)><!ENTITY nb \"</b><b>\"><!SHORTREF m \"&#RS;\" nb><!USEMAP m b>]><a><b>x\ny</b></a>", Es), Es, L).

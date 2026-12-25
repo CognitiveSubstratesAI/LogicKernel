@@ -414,10 +414,10 @@ function grow_stacks!(ld::PL_local_data{T}, l::Int, g::Int, t::Int)::boolex_t wh
     (lchanged || gchanged || tchanged) || return BOOLEX_TRUE
 
     ld.shift_status.inferences = ld.statistics.inferences
-    mask = Ref(SigSet())
+    mask = ld.gc.shift_sigmask                      # sigset_t mask
     enterGC(ld)                                     # atom-gc synchronisation
     try
-        blockSignals(mask)
+        blockSignals(ld, mask)
         try
             blockGC(ld, 0)                          # avoid recursion due to
             try
@@ -1287,7 +1287,6 @@ function _check_vbox!(r::stack_report, ld::PL_local_data)::Nothing
         r.cells += 1
         kind(ld.vtable[i]) === GND ||
             _viol!(r, "vtable", string("vtable[", i, "] is no grounded value"))
-        b == 0 && continue                      # a tombstone: the box is dead, the collection left its entry (gc_tombstone_boxes!)
         if b < 1 || b > gtop || b > length(ld.gstack)
             _viol!(r, "vbox", string("vbox[", i, "] = ", b, " outside 1..", gtop))
             continue
@@ -1734,17 +1733,15 @@ end
 # DIVERGES: the pinned release build leaves this predicate out of `BeginPredDefs(gc)` (the `O_DEBUG || O_MAINTENANCE` line of pl-gc.c:5937-5939), so it is
 # NOT in `PL_predicates_from_gc` and swipl 10.1.20 raises `existence_error(procedure, '$check_stacks'/1)`: a host that calls the function directly gets it.
 # `checkStacks(NULL)` is `check_stacks!` (its DIVERGES); a broken invariant is a thrown `StackInvariantError`, where upstream's `assert` stops
-# the process. `Sdprintf` writes to the engine's `user_error` (`_init_Serror!`); `PL_get_atom_chars` takes a
+# the process. `Sdprintf` writes to `Serror(ld)` (`_init_Serror!`); `PL_get_atom_chars` takes a
 # text atom: a reserved symbol (`[]`) and a blob give no label, as upstream's.
 "`'\$check_stacks'(+Label)`: check the stacks (`check_stacks!`), printing the label of an atom argument around the check (pl-gc.c); not registered, a release build has none."
 function pl_dcheck_stacks1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     A1 = PL__t0
-    a = PL_get_atom(ld, A1)                                 # PL_get_atom_chars(A1, &s)
-    label = nothing                                         # char *s = NULL
-    if a !== nothing && !is_reserved_symbol(a) && !is_blob(a)
-        label = sym_text(a)
+    label = _atom_cstring(ld, A1)                           # char *s = NULL; PL_get_atom_chars(A1, &s)
+    if label !== nothing
         _init_Serror!(
             ld,
             string("[thread ", PL_thread_self(ld), "] Checking stacks [", label, "] ...")

@@ -175,7 +175,7 @@ function get_cacerts(
         elseif PL_is_functor(ld, CAHead, mk_sym(T, :file), 1)
             _PL_get_arg(ld, 1, CAHead, CAHead)
 
-            file = PL_get_file_name(ld, CAHead, PL_FILE_EXIST)
+            file = PL_get_file_name(ld, CAHead, Int(PL_FILE_EXIST))
             if file === nothing ||
                 load_certificates_from_file(ld, file, stack.cacerts) == FFALSE
                 free_cacert_stack(stack)
@@ -217,7 +217,7 @@ function get_crls(ld::PL_local_data{T}, list::term_t)::Union{Nothing, Ptr{Cvoid}
     while PL_get_list(ld, list_tail, list_head, list_tail)
         if PL_is_atom(ld, list_head)
             crl_name = PL_get_atom(ld, list_head)::T
-            path = String(copy(PL_atom_chars(ld, crl_name)))
+            path = _term_atom_text(ld, crl_name)
             file = ccall(:fopen, Ptr{Cvoid}, (Cstring, Cstring), path, "rb")
             if file != C_NULL
                 crl = ccall(
@@ -337,7 +337,7 @@ function pl_ssl_context(
         conf.crl_list = crls
     end
     if certfile_t !== nothing
-        file = PL_get_file_name(ld, certfile_t::term_t, PL_FILE_EXIST)
+        file = PL_get_file_name(ld, certfile_t::term_t, Int(PL_FILE_EXIST))
         file === nothing && return FFALSE
         conf.certificate_file = attr_set_string(codeunits(file))
     end
@@ -351,7 +351,7 @@ function pl_ssl_context(
         return FFALSE
     end
     if keyfile_t !== nothing
-        file = PL_get_file_name(ld, keyfile_t::term_t, PL_FILE_EXIST)
+        file = PL_get_file_name(ld, keyfile_t::term_t, Int(PL_FILE_EXIST))
         file === nothing && return FFALSE
         conf.key_file = attr_set_string(codeunits(file))
     end
@@ -412,6 +412,7 @@ Sfilter_control(instance::PL_SSL_INSTANCE, op::Int, arg)::Int =
     pl_ssl_control(instance, op, arg)
 
 # PORT: ssl4pl.c pl_ssl_negotiate
+# (as at 5c57311a, the revision of the target af9e2e7e: the reference is taken before the first exit that ends in `ssl_close`)
 # DIVERGES: (1). `Snew` cannot run out of memory, and the stream takes its locale here, as upstream's `Snew` does.
 "`ssl_negotiate(+Config, +WireIn, +WireOut, -In, -Out)`: the handshake, and the two data streams over the wire."
 function pl_ssl_negotiate(
@@ -436,32 +437,29 @@ function pl_ssl_negotiate(
             rc = raise_ssl_error(ld, ERR_get_error())
             break
         end
-        rc = true
+
+        # Increase atom reference count so that the context is not GCd until this session is complete. Released by ssl_close()
+        ssl_deb(4, "Increasing count on $(conf.atom)\n")
+        PL_register_atom(ld.atoms, conf.atom)
 
         i = Snew(instance, SIO_INPUT | SIO_RECORDPOS | SIO_FBUF, Sfilterfunctions)
         initStreamLocale(ld, i)
         instance.close_needed += 1
-        if !PL_unify_stream(ld, in_, i)
-            Sclose(i, ld)
-            break
-        end
-        Sset_filter(sorg_in, i)
         instance.dread = i
-
         o = Snew(instance, SIO_OUTPUT | SIO_RECORDPOS | SIO_FBUF, Sfilterfunctions)
         initStreamLocale(ld, o)
         instance.close_needed += 1
-        if !PL_unify_stream(ld, out, o)
+        instance.dwrite = o
+        if !PL_unify_stream(ld, in_, i) || !PL_unify_stream(ld, out, o)
+            PL_release_stream(ld, sorg_in)              # error: release the wire streams before closing
+            PL_release_stream(ld, sorg_out)
             Sclose(i, ld)
             Sclose(o, ld)
-            break
+            return FFALSE
         end
+        Sset_filter(sorg_in, i)
         Sset_filter(sorg_out, o)
-        instance.dwrite = o
-
-        # Increase atom reference count so that the context is not GCd until this session is complete
-        ssl_deb(4, "Increasing count on $(conf.atom)\n")
-        PL_register_atom(ld, _atom_value(ld, conf.atom))
+        rc = true
         break
     end
 
@@ -694,7 +692,7 @@ function pl_verify_certificate(
             )
             index += 1
         end
-        print(stderr, "Added $index certificates to the store\n")
+        print(_std_io(Base.stderr, 2), "Added $index certificates to the store\n")
         rc &= ccall(
             (:X509_STORE_CTX_init, libcrypto), Cint,
             (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}), ctx, store, cert, chain
@@ -710,7 +708,7 @@ function pl_verify_certificate(
                 )
                 text = unsafe_string(pointer(msg))
             end
-            print(stderr, "Failed to verify certificate: $text ($rc)\n")
+            print(_std_io(Base.stderr, 2), "Failed to verify certificate: $text ($rc)\n")
         end
     end
     store != C_NULL &&

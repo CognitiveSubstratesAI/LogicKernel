@@ -4,6 +4,8 @@
 # The row runs where two things are there: the ODBC driver manager (ODBC_LIBRARY) and SWIPL_TEST_ODBC_DRIVER, the
 # connection string upstream's test_odbc/0 reads (without it test_odbc/0 succeeds and runs no test). Where either is
 # missing the row is skipped with its name (Broken, never a pass) and only the load of the file is checked.
+#
+# not run in CI: packages/odbc/test_odbc.pl: missing tool: an ODBC database driver with a data source (SWIPL_TEST_ODBC_DRIVER)
 
 using Test, LogicKernel
 const LK = LogicKernel

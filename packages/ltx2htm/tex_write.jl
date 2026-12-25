@@ -32,7 +32,7 @@ const _TEX_TOK_NAMES = (
 function _tex_putc(pp::ppcontext, c::UInt8)::Nothing
     fd = pp.fd
     if fd === nothing
-        write(stdout, c)
+        write(_std_io(Base.stdout, 1), c)
     else
         write(fd, c)
     end
@@ -520,7 +520,7 @@ function pl_tex_told0_va(
     pp = _tex(ld).ppctx
     fd = pp.fd
     if fd === nothing
-        flush(stdout)
+        flush(_std_io(Base.stdout, 1))
     else
         close(fd)
     end

@@ -265,9 +265,13 @@ function libarchive_read_cb(
         end
         n = Int(data.limitp - data.bufp)
         length(ar.readbuf) < n && resize!(ar.readbuf, n)
-        bytes = Sread_pending(data, ar.readbuf, n, 0)
+        copyto!(ar.readbuf, 1, data.mem, data.bufp, n)
         unsafe_store!(buffer, pointer(ar.readbuf))
-        return Cssize_t(bytes)
+        data.bufp = data.limitp
+        # the byte position moves, and it alone: libarchive_skip_cb and libarchive_seek_cb count from it
+        p = data.position
+        p !== nothing && (p.byteno += n)
+        return Cssize_t(n)
     catch
         return Cssize_t(-1)
     end
@@ -461,7 +465,7 @@ function archive_get_atom_text(
 )::Union{Nothing, String} where {T}
     a = PL_get_atom_ex(ld, t)
     a === nothing && return nothing
-    return String(copy(PL_atom_chars(ld, a)))
+    return _term_atom_text(ld, a)
 end
 
 # PORT: archive4pl.c enable_type
@@ -974,7 +978,7 @@ function archive_header_field(
     arg = PL_new_term_ref(ld)
     fd[2] == 1 || return (ar, "", arg)
     _PL_get_arg(ld, 1, field, arg)
-    return (ar, String(copy(PL_atom_chars(ld, fd[1]))), arg)
+    return (ar, _term_atom_text(ld, fd[1]), arg)
 end
 
 # PORT: archive4pl.c archive_header_prop_ as pl_archive_header_prop2_va
@@ -1054,7 +1058,7 @@ function pl_archive_set_header_property2_va(
             ar_set_status_error(ar, PL_type_error(ld, "atom", arg))
             return FFALSE
         end
-        name = String(copy(PL_atom_chars(ld, a)))
+        name = _term_atom_text(ld, a)
         for (n, bits) in archive_filetypes
             n == name || continue
             ccall(

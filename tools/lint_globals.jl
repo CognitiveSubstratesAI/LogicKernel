@@ -34,6 +34,10 @@
 #   from the suite — `test/test_lint_globals.jl` includes this file and runs it;
 #   standalone     — `julia --project=. tools/lint_globals.jl`  (exit 0 clean, 1 violations)
 
+"The allowlist entries of the space-separated bindings `names` of LogicKernel that share the reason `why`."
+_lint_rows(names::String, why::String) =
+    Tuple("LogicKernel." * n => why for n in split(names))
+
 """Qualified binding name => why it is allowed to be module-level state. Empty: nothing is."""
 const LINT_ALLOWLIST = (
     "LogicKernel._KERNEL_VAR_COUNTER" =>
@@ -106,11 +110,69 @@ const LINT_ALLOWLIST = (
     "LogicKernel.SN_NULL" =>
         "utilities.c's NULL buffer of the stemmers (packages/nlp/snowball_runtime.jl): compared by identity " *
         "and never written (`slice_to`/`assign_to` take a new buffer instead of resizing it), so it " *
-        "carries no state between callers."
+        "carries no state between callers.",
+    # the packages (packages/): process-wide where the C is (S13G1E; read, by name and use, not run)
+    _lint_rows(
+        "log_stream create_process_method _PROCESS_DETACHED NBIO_SOCKETS NBIO_NEXT GETHOSTNAME_CACHE " *
+        "_SGML_QUOTE_CLASS _SGML_FIRST_ITEM _SGML_LAST_ITEM _SGML_CATALOG _SGML_CATALOG_DONE _find_map_empty " *
+        "ssl_debug_level crypto_debug_level dh_2048 root_cacert_stack zlib_debuglevel tipc_version el_signal_state " *
+        "always_signals always_signals_prepared el_signals cont_signals sweep_state jpl_native_state _share_existing " *
+        "_share_new",
+        "upstream's own process-wide `static` of the same purpose, set by its predicates or at its first use."
+    )...,
+    _lint_rows(
+        "janus_statics enum_constructor _func_Fraction_cache _py_hex_cache janus_call_api_cache " *
+        "said_deprecated_setattr mod_janus_cache swipl_apply_once_empty swipl_module_state swiplMethods swipl_module " *
+        "janus_init_api_cache py_term_constructor_cache py_thread py_os_thread py_program_name janus_run_api_cache " *
+        "py_iter_states py_state",
+        "the state of the one Python interpreter a process can hold (janus.c, mod_swipl.c keep it in " *
+        "process-wide statics)."
+    )...,
+    _lint_rows(
+        "crypt_mutex _PROCESS_DETACHED_LOCK _PROCESSES_LOCK NBIO_LOCK _SGML_CATALOG_MUTEX _SGML_HANDLE_LOCK " *
+        "janus_records_lock py_iter_states_lock janus_init_lock crypto_handles_lock ssl_contexts_lock rdf_lock " *
+        "atom_maps_lock",
+        "a process-wide lock, as the C's static mutex; it guards the state named beside it and holds none itself."
+    )...,
+    _lint_rows(
+        "_SGML_PARSERS _SGML_DTDS",
+        "the live handles by number, where the C hands the address of the struct to Prolog."
+    )...,
+    _lint_rows(
+        "SOCKET_ERRNO_SYMBOLS SOCKET_H_ERRNO_SYMBOLS SOCKET_GAI_ERRNO_SYMBOLS _SGML_ATTRIBUTE_MAP _SGML_CDATA_MAP " *
+        "bsd_des _UTS39 _PS_BOUNDING_BOX _TEX_CHAR_TYPE tipc_config_options",
+        "a table that is built once and only read (no function writes it); the C has it as a static array, a " *
+        "switch or a pattern."
+    )...,
+    _lint_rows(
+        "_DLERROR process_encoding",
+        "an address or value of the process, found at its first use and the same for every database."
+    )...,
+    # S13CIFIX36: the names CI job 160067437855 reported and no row held
+    _lint_rows(
+        "NBIO_DEBUGGING processes _skiplist_next jpl_key_done",
+        "upstream's own process-wide `static` (nonblockio.c debugging, process.c processes, skiplist.c next, jpl.c " *
+        "jpl_key_done), atomic or under _PROCESSES_LOCK."
+    )...,
+    _lint_rows(
+        "jpl_key_exiting janus_record_last",
+        "one flag and one counter of the process, atomic: whether it is ending, and the last record number handed out."
+    )...,
+    _lint_rows(
+        "prolog_locale NO_LOCALE_REFERENCES",
+        "pl-fmt.c's static locale, never written, and the atomic reference count shared by the locales with no " *
+        "object behind them: nothing is freed by it."
+    )...,
+    _lint_rows(
+        "SNAPSHOT_ANONYMOUS",
+        "the sentinel of an anonymous snapshot: compared by identity, never written."
+    )...
 )
 
 """Directories, relative to the repository, whose never-written `const` tables are allowed."""
-const LINT_TABLE_DIRS = ("packages/nlp/stemmer",)
+const LINT_TABLE_DIRS = (
+    "packages/nlp/stemmer", "packages/clib", "packages/ssl", "packages/libedit"
+)
 
 """Directories, relative to the repository, searched for a write of such a table."""
 const LINT_WRITER_DIRS = ("src", "packages", "ext")

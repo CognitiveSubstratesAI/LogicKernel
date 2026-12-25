@@ -240,7 +240,7 @@ end
 # `a == b` on two atoms is `==` of the reference term type only: the other term types compare through the interface (the alt types
 # raise on `==`), so an atom is tested against a name by its text.
 "Whether the term `t` is the atom `name`."
-event_atom_is(t::T, name::Symbol) where {T} = kind(t) === SYM && sym_text(t) == String(name)
+event_atom_is(t::T, name::Symbol) where {T} = kind(t) === SYM && _atom_is(t, String(name))
 
 "Whether the listener name `a` (`nothing`: none) is the atom `b`."
 event_name_is(a::Union{Nothing, T}, b::T) where {T} =

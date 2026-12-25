@@ -24,7 +24,7 @@ const LK = LogicKernel
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 
-const _D3 = lk_term_type(Union{Int64, Float64, String})
+const _D3 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "A scripted Win32 console: a log of the calls, the units written, what the modes, the screen buffer and the reads answer."
 mutable struct FakeConsole <: LK.console_api

@@ -12,8 +12,8 @@
 #     float overflow); every value and every error — its formal, its context's predicate (qualified
 #     as swipl's, since V5c) and its message — identical; and random comparisons with all six
 #     operators;
-#   * what the kernel decides alone, pinned: the interim for a term type that cannot hold a big
-#     result (until T1), `[Atom]` against swipl's answers (since R1), and the kernel-only terms
+#   * what the kernel decides alone, pinned: the refusal by a term type that cannot hold a big
+#     result, `[Atom]` against swipl's answers (since R1), and the kernel-only terms
 #     (Q-AR5).
 #
 # swipl present ⇒ the live comparisons run. Absent: an ERROR when LOGICKERNEL_REQUIRE_SWIPL=1,
@@ -332,22 +332,22 @@ end
 end
 
 # ── what the kernel decides alone ────────────────────────────────────────────────────────────────
-@testset "the interim (Q-AR1), [Atom] (Q-AR7, since R1) and the kernel-only terms (Q-AR5), pinned" begin
-    # Q-AR1: DefaultTerm holds no BigInt: a big result raises, loudly — never a wrong value
-    D = DefaultTerm
-    dgd = LKA.setupProlog(D)    # the unbooted database: a booted copy needs a payload that holds the boot files' floats, strings and big numbers
-    dld = LKA.PL_local_data{D}(dgd)
-    p = LKA.isCurrentProcedure(sym_key(mk_sym(D, :is)), 2, LKA.MODULE_system(dgd))
-    fid = LKA.PL_open_foreign_frame(dld)
-    a = LKA.PL_new_term_refs(dld, 2)
-    LogicKernel.putSlotValue!(dld, a + 1, mk_var(D, UInt64(1)))
-    LogicKernel.putSlotValue!(
-        dld, a + 2, mk_expr(D, D[mk_sym(D, :+), mk_gnd(D, typemax(Int64)), mk_gnd(D, 1)])
-    )
-    qid = LKA.PL_open_query(dgd, dld, nothing, LKA.PL_Q_CATCH_EXCEPTION, p, a)
-    @test_throws ArgumentError LKA.PL_next_solution(dgd, dld, qid)
-    @test dld.query == 0                                       # the query is closed (decision 1)
-    LKA.PL_close_foreign_frame(dld, fid)
+@testset "a payload without big numbers, [Atom] (Q-AR7, since R1) and the kernel-only terms (Q-AR5), pinned" begin
+    # DefaultTerm holds every number swipl has (test_default_payload_swipl.jl asks a query). A payload a host chose without
+    # big numbers refuses one, never a wrong value: asked of `put_number`, which writes `is/2`'s result, so that no
+    # kernel is compiled for this payload
+    D = Term{Union{Int64, Float64, String}}
+    n = LKA.number()
+    n.type = LKA.V_MPZ
+    n.mpz = big(typemax(Int64)) + 1
+    @test_throws ArgumentError LKA.put_number(D, n)
+    @test gnd_value(LKA.put_number(DefaultTerm, n)) == big(2)^63
+    n.mpz = big(7)
+    @test gnd_value(LKA.put_number(D, n)) === Int64(7)         # a big number that fits is an Int64
+    n.type = LKA.V_MPQ
+    n.mpq = big(1) // 3
+    @test_throws ArgumentError LKA.put_number(D, n)
+    @test gnd_value(LKA.put_number(DefaultTerm, n)) == 1 // 3
     # Q-AR7: [Atom], through the atom's text (`sym_text`, since R1): swipl 10.1.16's answers (probed
     # 2026-10-07) — a one-code-point atom is its code; `ab`, '[]', `[]`, '' and a string are not
     # characters
@@ -361,8 +361,9 @@ end
         @test startswith(o, "err:" * _aenc(_af(:type_error, _as(:character), x)) * "@")
     end
     # Q-AR5: a value of no SWI type is not evaluable; `$expr/n` is evaluated, then not evaluable
-    O = lk_term_type(Union{Int64, Bool})
-    ogd = LKA.setupProlog(O)    # unbooted: O holds no float, string or big number, which the booted copy reads
+    # payload: a Bool, a value of no Prolog type
+    O = lk_term_type(LK_PAYLOAD_OTHER)
+    ogd = LKA.setupProlog(O)    # unbooted: is/2 is all it runs
     old = LKA.PL_local_data{O}(ogd)
     po = LKA.isCurrentProcedure(sym_key(lk_sym(O, :is)), 2, LKA.MODULE_system(ogd))
     fid = LKA.PL_open_foreign_frame(old)

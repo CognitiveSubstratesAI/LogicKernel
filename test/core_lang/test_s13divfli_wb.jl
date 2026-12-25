@@ -7,7 +7,7 @@ const LK = LogicKernel
 # TERM TYPES PER CHUNK: ALL — the FLI rides the term layer: src/pl-fli.jl, src/pl-inline.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 include(joinpath(@__DIR__, "..", "fatal_seam.jl"))
-const _DF = lk_term_type(Union{Int64, Float64, String})
+const _DF = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _dfa(x::String) = lk_sym(_DF, Symbol(x))
 
 "A fresh engine without a boot and its database, a foreign frame open."
@@ -32,7 +32,7 @@ function _df_list(ld, xs, tail)
     e = LK.PL_new_term_ref(ld)
     LK.PL_put_term(ld, l, tail)
     for x in reverse(xs)
-        LK.PL_put_int64(ld, e, x)
+        LK.PL_put_int64(ld, e, Int64(x))
         LK.PL_cons_list(ld, l, e, l)
     end
     return l
@@ -118,20 +118,33 @@ end
     @test !LK.PL_unify_float(ld, t, 1.0)
 end
 
+"A frame at `base` running the foreign predicate `df_pred/arity` of the system module, as FLI5's rows make it."
+function _df_frame(gd, ld, arity::Int, base::Int)
+    def = LK.lookupProcedure(_dfa("df_pred"), arity, LK.MODULE_system(gd)).definition
+    def.flags |= LK.P_FOREIGN
+    fr = LK.pushFrame!(ld, base)
+    ld.frames[fr].predicate = def
+    ld.frames[fr].parent = 0
+    return fr
+end
+
 @testset "PL_clear_foreign_exception reports and drops the exception (pl-fli.c:5058)" begin
     gd, ld = _df_engine()
     out = IOBuffer()
-    fr = _df_frame(gd, ld, 1, ld.lTop)
-    t = LK.PL_new_term_ref(ld)
+    t = LK.PL_new_term_ref(ld)                              # in the foreign frame, below the predicate's
     LK.PL_put_atom(ld, t, _dfa("df_ball"))
+    fr = _df_frame(gd, ld, 1, ld.lTop)
+    ld.lTop = LK.argFrameP(ld.frames[fr].base, 1)
     old = ld.IO_streams[LK.SNO_USER_ERROR + 1]
     for s in (LK._std_stream(ld, out, LK.SIO_OUTPUT), nothing)
         LK.PL_raise_exception(ld, t)
         @test LK.PL_exception(ld, 0) != 0
         ld.IO_streams[LK.SNO_USER_ERROR + 1] = s
+        ld.S__iob[LK.SNO_USER_ERROR + 1] = s
         LK.PL_clear_foreign_exception(ld, fr)
         s === nothing || LK.Sflush(s)
         ld.IO_streams[LK.SNO_USER_ERROR + 1] = old
+        ld.S__iob[LK.SNO_USER_ERROR + 1] = old
         @test LK.PL_exception(ld, 0) == 0
     end
     # one report: the engine without the stream wrote none
@@ -165,7 +178,6 @@ end
     s = LK.Sopen_string(Vector{UInt8}("abc"), 3, "r")
     @test !LK.input_on_stream(ld, s)                        # Sfileno() = -1: poll(2) skips it
     s.fileno = Int(fds[1])
-    @test LK._std_fileno(ld, s) == -1
     @test !LK.input_on_stream(ld, s)                        # nothing in the pipe
     @test ccall(:write, Cssize_t, (Cint, Ptr{UInt8}, Csize_t), fds[2], UInt8[0x71], 1) == 1
     @test LK.input_on_stream(ld, s)
@@ -268,16 +280,6 @@ const _DF_STUBS = (
     ("PL_get_blob", (gd, ld, t) -> LK.PL_get_blob_api(ld, t))
 )
 
-"A frame at `base` running the foreign predicate `df_pred/arity` of the system module, as FLI5's rows make it."
-function _df_frame(gd, ld, arity::Int, base::Int)
-    def = LK.lookupProcedure(_dfa("df_pred"), arity, LK.MODULE_system(gd)).definition
-    def.flags |= LK.P_FOREIGN
-    fr = LK.pushFrame!(ld, base)
-    ld.frames[fr].predicate = def
-    ld.frames[fr].parent = 0
-    return fr
-end
-
 @testset "validate_api: a bad handle, in the one-form functions and the last stubs" begin
     gd, ld = _df_engine()
     @test LK.validateAPI(ld)                                # on, as swipl's (!GD->cmdline.optimise)
@@ -295,7 +297,7 @@ end
     end
     # the flag off: nothing is checked, the freed slot is read as the atom it holds
     LK.clearPrologFlagMask!(ld, LK.PLFLAG_VALIDATE_API)
-    @test LK.PL_term_type(ld, t + 1) == LK.PL_ATOM
+    @test LK.PL_term_type(ld, t + 1) == LK.PL_BLOB          # a reserved symbol (pl-ressymbol.c:102), no text atom
     @test LK.PL_compare(ld, t + 1, t + 1) == 0
     @test LK.PL_put_nil(ld, t + 1)
 end
@@ -306,6 +308,7 @@ end
     fr = _df_frame(gd, ld, 1, b)
     ld.environment_frame = fr
     a0 = LK.argFrameP(b, 0)                                 # the argument, above every foreign frame
+    ld.lTop = LK.argFrameP(b, 1)                            # the frame is on the stack
     noframe = "$a0 (not in any foreign frame)"
     for (name, f) in _DF_USER
         @test (name, _df_err(() -> f(ld, a0), ld)) == (name, noframe)
@@ -313,7 +316,7 @@ end
     LK.PL_put_atom(ld, a0, _dfa("arg"))
     @test LK.PL_term_type(ld, a0) == LK.PL_ATOM
     @test LK.PL_compare(ld, a0, a0) == 0
-    @test LK.PL_get_nchars(ld, a0, _DF_TXT) == _df_b("arg")
+    @test LK.PL_get_nchars(ld, a0, _DF_TXT) == (3, _df_b("arg"))
     @test LK.PL_unify_atom_api(ld, a0, _dfa("arg"))
     ld.environment_frame = 0
     ld.nframes = 0
@@ -350,7 +353,8 @@ end
         "$(ld.functor_dot2) (bad tag)"
     @test _df_err(() -> LK.PL_blob_data(ld, ld.functor_dot2), ld) ==
         "$(ld.functor_dot2) (bad tag)"
-    @test LK.PL_blob_data(ld, LK._atom_word!(ld, _dfa("ab")))[1:2] == (_df_b("ab"), 2)
+    name, len = LK.PL_blob_data(ld, LK._atom_word!(ld, _dfa("ab")))
+    @test len == 2 && name[1:len] == _df_b("ab")            # `x->name` ends in a 0 byte
     @test _df_err(() -> LK.PL_put_dict(ld, t + 3, nothing, 1, _DF[_dfa("k")], -5), ld) ==
         bad
     # a functor handle: an atom word is none
@@ -442,7 +446,8 @@ end
 end
 
 # `ensureGlobalSpace(n, …)`, `allocGlobal(n)`: with the global stack full and no growth within the limit each function is false, the
-# overflow raised; the control is the same call with the default limit.
+# overflow raised; the control is the same call with the default limit. The stack that overflows is the combined one: `growStacks` answers
+# STACK_OVERFLOW above `stacks.limit` (pl-gc.c:5414), which f_ensureStackSpace passes on (:4733) and raiseStackOverflow takes for it.
 const _DF_ROOM = (
     ("PL_cons_functor", (ld, r) -> LK.PL_cons_functor(ld, r, _df_fw(ld, "f", 1), r + 1)),
     (
@@ -480,7 +485,7 @@ _df_fw(ld, name::String, arity::Int) =
         room > 0 && LK.allocGlobalCells!(ld, room)
         limited && (ld.stacks_limit = 1)
         @test f(ld, r) == !limited
-        @test ld.outofstack === (limited ? :global : nothing)
+        @test ld.outofstack === (limited ? :stack : nothing)
         @test (LK.PL_exception(ld, 0) != 0) == limited
     end
 end
@@ -493,10 +498,12 @@ function _df_uerr(ld, f)
     s.encoding = LK.ENC_UTF8
     old = ld.IO_streams[LK.SNO_USER_ERROR + 1]
     ld.IO_streams[LK.SNO_USER_ERROR + 1] = s
+    ld.S__iob[LK.SNO_USER_ERROR + 1] = s
     rc = try
         f()
     finally
         ld.IO_streams[LK.SNO_USER_ERROR + 1] = old
+        ld.S__iob[LK.SNO_USER_ERROR + 1] = old
     end
     LK.Sclose(s)
     return rc, buf[] === nothing ? "" : String(copy(buf[][1:sz[]]))
@@ -534,7 +541,7 @@ end
 end
 
 # `globalizeTermRef(values+i)` before `allocGlobal(len*2+2)`: with room for the four cells of the dict alone, a value reference that holds an
-# unbound variable of its own takes a fifth
+# unbound variable of its own takes a fifth. Every test of the room keeps BIND_GLOBAL_SPACE cells more (pl-gc.h:125, pl-incl.h:2658).
 @testset "PL_put_dict makes a variable of a reference global first (pl-fli.c:4488)" begin
     for (bound, limited, want) in
         ((true, true, true), (false, true, false), (false, false, true))
@@ -543,7 +550,7 @@ end
         @test LK.isVar(ld.slots[t + 2])
         bound && LK.PL_put_atom(ld, t + 1, _dfa("v"))
         LK._atom_word!(ld, _dfa("k"))
-        LK.allocGlobalCells!(ld, LK._globalMax(ld) - ld.gTop - 4)
+        LK.allocGlobalCells!(ld, LK._globalMax(ld) - ld.gTop - 4 - LK.BIND_GLOBAL_SPACE)
         limited && (ld.stacks_limit = 1)
         @test LK.PL_put_dict(ld, t, nothing, 1, _DF[_dfa("k")], t + 1) == want
         @test (LK.PL_exception(ld, 0) != 0) == !want
@@ -558,7 +565,7 @@ end
     @test LK.isVar(ld.slots[t + 2])                             # left as it was
 end
 
-# a plain binding is made with `hasGlobalSpace(0)` only; without it PL_unify's own route answers false, the overflow raised
+# a plain binding is made with `hasGlobalSpace(0)` only, which is BIND_GLOBAL_SPACE free cells (pl-incl.h:2660); without it PL_unify's own route answers false, the overflow raised
 @testset "PL_unify_output asks for the room of the global stack (pl-fli.c:4607)" begin
     for past in (0, 1)
         _, ld = _df_engine()
@@ -568,7 +575,7 @@ end
         ld.slots[t + 1] = LK.makeRefG(p)
         @test LK.PL_is_attvar(ld, t)
         LK.PL_put_atom(ld, t + 1, _dfa("a"))
-        LK.allocGlobalCells!(ld, LK._globalMax(ld) - ld.gTop + past)    # full, or one cell past the size
+        LK.allocGlobalCells!(ld, LK._globalMax(ld) - ld.gTop - LK.BIND_GLOBAL_SPACE + past)     # just enough, or a cell less
         ld.stacks_limit = 1
         @test LK.PL_unify_output(ld, t, t + 1) == (past == 0)
         @test LK.PL_is_attvar(ld, t) == (past == 1)

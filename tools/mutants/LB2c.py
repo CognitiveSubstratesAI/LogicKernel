@@ -366,6 +366,6 @@ end
     # expected survivor, look first: the error term of t16 goes to stderr (a message), the rows read only the answers; a white-box row on ld.messages
     # (test_load_swipl.jl:554 reads them) would kill it
     dict(id="LB2-87 redefineProcedure: the error names static_procedure, not thread_local_procedure", file=PR, targets=N + ["test/files/test_load_swipl.jl"],
-         old='''mk_sym(T, :thread_local_procedure), proc''',
+         old='mk_sym(T, :thread_local_procedure),\n        proc',
          new='''mk_sym(T, :static_procedure), proc'''),
 ]

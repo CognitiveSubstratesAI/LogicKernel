@@ -66,19 +66,38 @@ end
 end
 
 # What swipl 10.1.20 with these C files prints on the descriptor 2 for the goals d1 to d4 of the program, after
-# http_stream_debug(1). `Sdprintf` writes to `user_error` here, which the program redirects.
+# http_stream_debug(1). `Sdprintf` writes to `Serror`; nothing of it is on `user_error`, which the program redirects.
+"What `f()` writes to `Serror`, the process's error stream (`Sdprintf`; the descriptor 2 of swipl)."
+function _dh_serror(f, ld)::String
+    bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
+    sizep = Ref(0)
+    s = LK.Sopenmem(bufp, sizep, "w")
+    old = ld.S__iob[LK.SNO_USER_ERROR + 1]
+    ld.S__iob[LK.SNO_USER_ERROR + 1] = s
+    try
+        f()
+    finally
+        ld.S__iob[LK.SNO_USER_ERROR + 1] = old
+    end
+    LK.Sclose(s)
+    b = bufp[]
+    return b === nothing ? "" : String(b[1:sizep[]])
+end
+
 @testset "S13DIVHTTP2: the debug lines of http_stream_debug/1" begin
     cd(mktempdir()) do
         ld = _dh_load(_DH)
-        @test _dh_texts(_DH, ld, :d, "d1") ==
+        # the program's own text, from `user_error`, is empty
+        lines(name) = [_dh_serror(() -> (@test _dh_texts(_DH, ld, :d, name) == [""]), ld)]
+        @test lines("d1") ==
             ["cgi_write(5 bytes)\ncgi_write(1 bytes)\ncgi_write(4 bytes)\ncgi_close()\n"]
-        @test _dh_texts(_DH, ld, :d, "d2") == [
+        @test lines("d2") == [
             "processed 15 bytes, state=7, left=4094\nReply 2 bytes\n" *
             "processed 10 bytes, state=10, left=4095\nReply 1 bytes\n" *
             "multipart_close() ...\n"
         ]
-        @test _dh_texts(_DH, ld, :d, "d3") == ["chunked_close() ...\n"]
-        @test _dh_texts(_DH, ld, :d, "d4") ==
+        @test lines("d3") == ["chunked_close() ...\n"]
+        @test lines("d4") ==
             ["processed 8 bytes, state=3, left=0\nReply 1 bytes\nUnprocessed: 1\n"]
     end
 end

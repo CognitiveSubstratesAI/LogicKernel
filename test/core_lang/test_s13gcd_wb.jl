@@ -9,7 +9,7 @@ using LogicKernel
 const LK = LogicKernel
 # TERM TYPES PER CHUNK: ALL - the atom table and the word cache of an engine: src/pl-atom.jl, src/pl-inline.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _GCDT = lk_term_type(Union{Int64, Float64, String, BigInt})
+const _GCDT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 _gcd_bytes(s::String) = Vector{UInt8}(codeunits(s))
 _gcd_refs(atoms, w::UInt64) = @atomic LK.fetchAtomArray(atoms, LK.indexAtom(w)).references

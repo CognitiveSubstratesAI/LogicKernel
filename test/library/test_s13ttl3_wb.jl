@@ -95,7 +95,7 @@ end
 @testset "turtle.c local names and prefixes" begin
     for (name, want) in (
         (:local_plain, "yes"), (:local_space, "no"), (:local_dot, "yes"),
-        (:local_last_dot, "no"),  # DIVERGES (pinned): a `.` ending the name makes it no local name
+        (:local_last_dot, "yes"),                   # a `.` is a local escape (asked of swipl 10.1.12)
         (:local_empty, "yes"), (:local_wide, "yes"),
         (:prefix_hash, "'http://x.org/ns#'"), (:prefix_slash_end, "'http://x.org/'"),
         (:prefix_none, "''"), (:prefix_bad_local, "no"),
@@ -108,7 +108,7 @@ end
 @testset "turtle.c writers" begin
     for (name, want) in (
         (:uri, "<http://a%20b%3e>"),
-        (:quoted_short, raw"\"a\"b\\c\td\""),
+        (:quoted_short, raw"\"a\\\"b\\c\td\""),     # asked of swipl 10.1.12
         (:quoted_control, "\"u0001\""),
         (:quoted_long, "\"\"\"a\"b\nc\\\"\"\"\""),
         (:quoted_long_flag, "true"),

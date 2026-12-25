@@ -19,7 +19,11 @@ const _ISUB_ROWS = (
     ("t11", "\u0391\u0392\u0393", "\u03b1\u03b2\u03b3", 2, 0, 1.0),
     ("t12", "abc\u0000def", "abc", 0, 2, 1.0),
     ("t13", "aaaaaaaaaa", "aaaa", 0, 2, 0.7428571428571429),
-    ("t14", "singapore", "singapour", 0, 2, 0.8015200868621064)
+    ("t14", "singapore", "singapour", 0, 2, 0.8015200868621064),
+    # NLP-longest (`>=` for `>`): of two longest common substrings of one length the C keeps the FIRST (`if (k - i > best)`,
+    # isub.c); the mutant keeps the last and answers 1.0. The value is that of isub.c at the pin compiled with gcc (the swipl here
+    # has no library(isub)).
+    ("t15", "abab", "baab", 0, 1, 0.2222222222222222)
 )
 
 "The characters of `s` with the NUL that ends a C string."

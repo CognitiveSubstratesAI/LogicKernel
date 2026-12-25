@@ -41,13 +41,26 @@ function _jcases!(out::Vector{String}, counts::Vector{Int}, ts::Test.DefaultTest
 end
 
 """
-    write_junit(root::Test.DefaultTestSet, path) -> path
+    write_junit(root::Test.DefaultTestSet, path; go_on=false) -> path
 
-Write `root`'s results as JUnit XML. Call it BEFORE `Test.finish(root)`, which throws on failure.
+Write `root`'s results as JUnit XML. Call it BEFORE `Test.finish(root)`, which throws on failure. With `go_on` the suites
+of the file `path`, written by an earlier process of the same CI file group (test/ci_resume.jl), stay in it, before `root`'s.
 """
-function write_junit(root::Test.DefaultTestSet, path::AbstractString)
+function write_junit(root::Test.DefaultTestSet, path::AbstractString; go_on::Bool=false)
     suites = String[]
     tot = [0, 0, 0]
+    secs = _jtime(root)
+    if go_on && isfile(path)
+        # the file as it is written below: the XML line, the opening <testsuites …>, the suites, the closing line
+        old = readlines(path)
+        m = match(
+            r" tests=\"(\d+)\" failures=\"(\d+)\" errors=\"(\d+)\" time=\"([0-9.e+-]+)\">$",
+            old[2]
+        )
+        tot .+= parse.(Int, m.captures[1:3])
+        secs += parse(Float64, m.captures[4])
+        append!(suites, old[3:(end - 1)])
+    end
     for f in _jkids(root)
         counts = [0, 0, 0]
         cases = _jcases!(String[], counts, f, f.description, f.description)
@@ -63,7 +76,7 @@ function write_junit(root::Test.DefaultTestSet, path::AbstractString)
         println(io, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
         println(io, "<testsuites name=\"", _jx(root.description), "\" tests=\"", tot[1],
             "\" failures=\"", tot[2], "\" errors=\"", tot[3], "\" time=\"",
-            round(_jtime(root); digits=3), "\">")
+            round(secs; digits=3), "\">")
         foreach(s -> println(io, s), suites)
         println(io, "</testsuites>")
     end
