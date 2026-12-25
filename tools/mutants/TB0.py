@@ -58,18 +58,18 @@ INC = "src/pl-incl.jl"
 GL = "src/pl-global.jl"
 PRIMS = "src/pl-prims.jl"
 SPACE = ('        elseif name == "table_space"\n'
-         "            # DIVERGES: `i > SIZE_MAX` cannot happen for an `Int64`; `shared_table_space` is TH1's (the kernel has no such flag).\n"
+         "            # DIVERGES: `i > SIZE_MAX` cannot happen for an `Int64`.\n"
          "            if i < 0\n")
 MUTANTS = [
     # ── pl-allocpool.jl: alloc_from_pool / free_to_pool / free_alloc_pool (pl-allocpool.c:41-93) ──
     dict(id="TB0-P1 alloc_from_pool refuses a charge that exactly fills the pool, `<` for `<=` (KILL TT:185 `alloc_from_pool(ld, p, 40) && p.size == 100`: the limit itself fits)",
          file=POOL, targets=[TT],
-         old="        if pool.size + bytes <= pool.limit\n",
-         new="        if pool.size + bytes < pool.limit\n"),
+         old="    (bytes < 0 || pool.size + bytes <= pool.limit) || return false\n",
+         new="    (bytes < 0 || pool.size + bytes < pool.limit) || return false\n"),
     dict(id="TB0-P2 alloc_from_pool stores the charge instead of adding it, `size = bytes` (KILL TT:185: after 60 and 40 the size is 40, not 100; TT:326-327 too)",
          file=POOL, targets=[TT],
-         old="            pool.size += bytes\n",
-         new="            pool.size = bytes\n"),
+         old="    pool.size += bytes\n\n    return true\n",
+         new="    pool.size = bytes\n\n    return true\n"),
     dict(id="TB0-P3 alloc_from_pool raises no resource_error over the limit (KILL TT:187 `_ts_pending(ld)`; TT:339 `@allocated(_ts_overrun(ld, full)) > 0`: no error term is built)",
          file=POOL, targets=[TT],
          old="            PL_resource_error(ld, pool.name)\n            return false\n",
@@ -80,8 +80,8 @@ MUTANTS = [
          new='            PL_resource_error(ld, "table_space")\n            return false\n'),
     dict(id="TB0-P7 free_to_pool adds the bytes back instead of subtracting them (KILL TT:191 `p.size == 70`; TT:327 `p.size == 0`)",
          file=POOL, targets=[TT],
-         old="        pool.size -= bytes\n",
-         new="        pool.size += bytes\n"),
+         old="        pool_charge!(pool, -bytes)\n",
+         new="        pool_charge!(pool, bytes)\n"),
     dict(id="TB0-P8 free_to_pool's assertion is strict, `bytes < pool.size` (KILL TT:320 `@test _ts_ok(() -> _ts_charge!(ld, p))`, the warm call frees exactly what it charged and the strict assertion throws: a failing @test, no error out of the testset; TT:326 `na == 0` and TT:327 `p.size == 0` fail too)",
          file=POOL, targets=[TT],
          old="        @assert bytes <= pool.size\n",
@@ -147,10 +147,10 @@ MUTANTS = [
          old="        return PL_error(ld, ERR_DOMAIN, mk_sym(T, :table_monotonic), value)\n",
          new="        return true\n"),
     # ── pl-prologflag.jl: the setters of the four flags (pl-prologflag.c:1399, :1447-1474) ──
-    dict(id="TB0-G1 table_monotonic is refused again, `_flag_not_ported` for the setMonotonicMode call (KILL TT:133 row t_mono: the NotPortedError raised out of the query is caught by `_ts_query`, the answer 'threw NotPortedError' is not f(lazy,eager))",
+    dict(id="TB0-G1 table_monotonic is refused again, a `NotPortedError` for the setMonotonicMode call (KILL TT:133 row t_mono: the NotPortedError raised out of the query is caught by `_ts_query`, the answer 'threw NotPortedError' is not f(lazy,eager))",
          file=PF, targets=TCORE,
          old="            setMonotonicMode(ld, a) || return false\n",
-         new='            _flag_not_ported(k, "setMonotonicMode (tabling)")\n'),
+         new='            throw(NotPortedError{T}(k, "setMonotonicMode (tabling)", "TB0"))\n'),
     dict(id="TB0-G2 set_flag_value ignores setMonotonicMode's refusal, drops `|| return false` (KILL TT:133 row t_mono_bad: the flag then holds `foo`, the row pins `eager`)",
          file=PF, targets=TCORE,
          old="            setMonotonicMode(ld, a) || return false\n",
@@ -196,7 +196,7 @@ MUTANTS = [
          new='    setPrologFlag(gd, "table_space", FT_INTEGER, 1 << 29)\n'),
     dict(id="TB0-B3 [BOOT] table_compile_threshold starts at 31, not TABLE_COMPILE_THRESHOLD 32 (KILL TT:133 row t_defaults: the second field is 32)",
          file=PF, targets=TFLAG,
-         old='    setPrologFlag(gd, "table_compile_threshold", FT_INTEGER, 32)\n',
+         old='    setPrologFlag(gd, "table_compile_threshold", FT_INTEGER, TABLE_COMPILE_THRESHOLD)\n',
          new='    setPrologFlag(gd, "table_compile_threshold", FT_INTEGER, 31)\n'),
     dict(id="TB0-B4 [BOOT] table_drop_intermediate starts at 1, not 0 (KILL TT:133 row t_defaults: the third field is 0)",
          file=PF, targets=TFLAG,
@@ -205,11 +205,11 @@ MUTANTS = [
     # ── pl-prims.jl: statistics(table_space_used) (pl-prims.c:6260) ──
     dict(id="TB0-S1 table_space_used answers the pool's LIMIT, not its size (KILL TT:133 row t_used_after: limit 1000000, size 0 expected; TT:145 `t_used` == 100 after a charge of 100)",
          file=PRIMS, targets=[TT, TY],
-         old="        v.i = pool === nothing ? 0 : pool.size\n",
-         new="        v.i = pool === nothing ? 0 : pool.limit\n"),
+         old="        pool = ld.tabling.node_pool\n        v.i = pool === nothing ? 0 : pool.size\n",
+         new="        pool = ld.tabling.node_pool\n        v.i = pool === nothing ? 0 : pool.limit\n"),
     dict(id="TB0-S3 table_space_used is always 0, as before TB0 (KILL TT:145 `_ts_query(t_used) == '100'`, row R10: TT:144 charges 100 to the pool, no predicate does until TR1)",
          file=PRIMS, targets=[TT, TY],
-         old="        v.i = pool === nothing ? 0 : pool.size\n",
+         old="        pool = ld.tabling.node_pool\n        v.i = pool === nothing ? 0 : pool.size\n",
          new="        v.i = 0\n"),
     # ── pl-incl.jl: the constants and the struct defaults ──
     dict(id="TB0-C2 TF_MONOTONIC_LAZY is bit 3 (KILL TT:283 `setMonotonicMode(ld, eager) && t.flags == 0x8`: the bit is shared with the pinned 0x8)",

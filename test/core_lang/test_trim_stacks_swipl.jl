@@ -6,7 +6,7 @@
 #     with `swipl` on PATH the live answers are compared with the pins too.
 #   * The effect on the stacks is not read by these rows (no Prolog predicate of the kernel reports a stack's size), so the white-box
 #     testset reads the kernel's local data: `trim_stacks/0` gives back the room a deep recursion grew the local stack by (`trimStacks!(ld, true)`
-#     takes the `resize` path: `growStacks_trim!`), where trimStacks!(ld, false) re-reserves the spares only.
+#     takes the `resize` path: `growStacks` with `GROW_TRIM`), where trimStacks!(ld, false) re-reserves the spares only.
 #   * UNVERIFIED on the kernel (nothing was compiled when these rows were written): every kernel answer and the white-box numbers; the gate decides.
 using Test, LogicKernel
 const LK = LogicKernel
@@ -209,7 +209,7 @@ end
 end
 
 # The effect (pl-setup.c trimStacks(true)): the local stack a deep recursion grew is given back. `stack_size()` (`ld.lMax + ld.local_spare`) is the stack's
-# size (`growStacks_trim!`'s `size`); after ts_deep(5000) it is above LOCAL_INITIAL, after trim_stacks at the base it is back near it.
+# size (`nextStackSize`'s of `GROW_TRIM`); after ts_deep(5000) it is above LOCAL_INITIAL, after trim_stacks at the base it is back near it.
 @testset "trim_stacks/0 shrinks the local stack a deep recursion grew (white-box)" begin
     f, _ = _ts_file()
     gd, ld, head = _ts_load(f)

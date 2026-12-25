@@ -5,7 +5,8 @@
 #
 # DTOAGAP1: David M. Gay's dtoa.c as SWI-Prolog compiles it (src/os/pl-dtoa.c: IEEE_8087, Pack_32 with `ULLong`,
 # `Rounding` = `Flt_Rounds` = 1, no Honor_FLT_ROUNDS, no USE_LOCALE, hexadecimal floats on, INFNAN_CHECK on, Avoid_Underflow
-# on). UNTESTED when written (DTOAGAP1 writer, edit-only: no Julia was run).
+# on). `strtod` (S13WRITE6) is what the reader calls
+# (src/pl-read.jl, as pl-read.c takes PL_strtod); it differs from the C library's in when it sets ERANGE.
 #
 # THE BIGINT. A `struct Bigint` is a mutable struct with `x::Vector{UInt32}` of `maxwds` words, little-endian, 1-BASED (C's `x[i]`
 # is `b.x[i+1]`); `wds` counts the used words. The pointer arithmetic of the C is index arithmetic here (every pointer is the 0-based
@@ -842,7 +843,8 @@ end
 
 # PORT: dtoa.c rv_alloc
 # DIVERGES: a byte vector of the room C's block has for the string (`Balloc(k)` less the header word kept in front of it); the `k`
-# header word is not kept (`freedtoa` needs none).
+# header word is not kept (`freedtoa` needs none). `sizeof(Bigint)` is counted without the padding after `x[1]`, 24 with a
+# 4-byte `next` pointer: the room is then always above `i` bytes, and Julia checks each write.
 "A byte buffer for a dtoa result of `i` characters (dtoa.c)."
 function rv_alloc(i::Int)::Vector{UInt8}
     j = 4                                       # sizeof(ULong)
@@ -1323,4 +1325,787 @@ function dtoa(dd::Float64, mode::Int, ndigits::Int)::Tuple{Vector{UInt8}, Int, I
     s += 1
     k += 1
     @goto ret
+end
+
+# ── piece 3: strtod (dtoa.c 657-700, 1150-1450, 1520-1610, 2228-3530) ──────────────────────────────────────────
+
+const Bndry_mask1 = 0x000fffff
+const LSB = 0x00000001
+const Tiny1 = 0x00000001
+const DBL_DIG = 15
+const DBL_MAX_10_EXP = 308
+const DBL_MAX_EXP = 1024
+const Ebits = 11
+const Scale_Bit = 0x10
+const STRTOD_DIGLIM = 40
+const NAN_WORD0 = 0x7ff80000
+const NAN_WORD1 = 0x00000000
+const tinytens = (1e-16, 1e-32, 1e-64, 1e-128, 9007199254740992.0 * 9007199254740992.0e-256)
+
+# PORT: dtoa.c BCinfo
+"What `strtod` tells `bigcomp` (dtoa.c); without the fields of SET_INEXACT and Honor_FLT_ROUNDS, which are not compiled."
+mutable struct BCinfo
+    dp0::Int
+    dp1::Int
+    dplen::Int
+    dsign::Int
+    e0::Int
+    nd::Int
+    nd0::Int
+    scale::Int
+    uflchk::Int
+end
+
+# PORT: dtoa.c s2b
+# DIVERGES: `s` is an index into the byte vector `t`.
+"The Bigint of the `nd` digits at `s`, `nd0` of them before the point of `dplen` bytes, `y9` the value of the first 9 (dtoa.c)."
+function s2b(t::AbstractVector{UInt8}, s::Int, nd0::Int, nd::Int, y9::UInt32, dplen::Int)::Bigint
+    x = (nd + 8) ÷ 9
+    k = 0
+    y = 1
+    while x > y
+        y <<= 1
+        k += 1
+    end
+    b = Balloc(k)
+    b.x[1] = y9
+    b.wds = 1
+    i = 9
+    if 9 < nd0
+        s += 9
+        while true
+            b = multadd(b, 10, _byte(t, s) - Int('0'))
+            s += 1
+            i += 1
+            i < nd0 || break
+        end
+        s += dplen
+    else
+        s += dplen + 9
+    end
+    while i < nd
+        b = multadd(b, 10, _byte(t, s) - Int('0'))
+        s += 1
+        i += 1
+    end
+    return b
+end
+
+# PORT: dtoa.c ulp
+"The unit in the last place of `x` (dtoa.c, with Avoid_Underflow: the caller scales a small `x`)."
+ulp(x::Float64)::Float64 =
+    _dtoa_double((_word0(x) & Exp_mask) - UInt32(P_dtoa - 1) * Exp_msk1, UInt32(0))
+
+# PORT: dtoa.c b2d
+# DIVERGES: returns `(d, e)`, where C writes `*e`.
+"The leading bits of `a` as a double in [1, 2), and the number of bits its top word uses (dtoa.c)."
+function b2d(a::Bigint)::Tuple{Float64, Int}
+    x = a.x
+    xa = a.wds
+    y = x[xa]
+    k = hi0bits(y)
+    e = 32 - k
+    xa -= 1
+    z = xa > 0 ? x[xa] : UInt32(0)
+    if k < Ebits
+        d0 = Exp_11 | (y >> (Ebits - k))
+        d1 = (y << ((32 - Ebits) + k)) | (z >> (Ebits - k))
+        return (_dtoa_double(d0, d1), e)
+    end
+    k -= Ebits
+    if k != 0
+        d0 = Exp_11 | (y << k) | (z >> (32 - k))
+        xa -= 1
+        y = xa > 0 ? x[xa] : UInt32(0)
+        d1 = (z << k) | (y >> (32 - k))
+    else
+        d0 = Exp_11 | y
+        d1 = z
+    end
+    return (_dtoa_double(d0, d1), e)
+end
+
+# PORT: dtoa.c ratio
+"The quotient of two Bigints as a double (dtoa.c)."
+function ratio(a::Bigint, b::Bigint)::Float64
+    da, ka = b2d(a)
+    db, kb = b2d(b)
+    k = ka - kb + 32 * (a.wds - b.wds)
+    if k > 0
+        da = _dtoa_double(_word0(da) + (k % UInt32) * Exp_msk1, _word1(da))
+    else
+        k = -k
+        db = _dtoa_double(_word0(db) + (k % UInt32) * Exp_msk1, _word1(db))
+    end
+    return da / db
+end
+
+# PORT: dtoa.c match as match_dtoa
+# DIVERGES: returns `(matched, s)`, where C moves `*sp`; the name, as `match` is Base's.
+"Does the text after index `s` spell the lower-case `t`, letters in either case? The index after it (dtoa.c)."
+function match_dtoa(b::AbstractVector{UInt8}, s::Int, t::String)::Tuple{Bool, Int}
+    p = s
+    for d in codeunits(t)
+        p += 1
+        c = _byte(b, p)
+        Int('A') <= c <= Int('Z') && (c += Int('a') - Int('A'))
+        c != Int(d) && return (false, s)
+    end
+    return (true, p + 1)
+end
+
+# PORT: dtoa.c hexnan
+# DIVERGES: returns `(rv, s)`, where C writes `*rvp` and moves `*sp`; the table `hexdig` is built per call (see hexdig_init).
+"The NaN `rv` with the hexadecimal fraction written between the parentheses that open at `sp` (dtoa.c)."
+function hexnan(b::AbstractVector{UInt8}, rv::Float64, sp::Int)::Tuple{Float64, Int}
+    hexdig = hexdig_init()
+    x0 = x1 = UInt32(0)
+    havedig = xshift = false
+    udx0 = true
+    s = sp
+    while _byte(b, s + 1) != 0 && _byte(b, s + 1) <= Int(' ')
+        s += 1
+    end
+    if _byte(b, s + 1) == Int('0') && (_byte(b, s + 2) == Int('x') || _byte(b, s + 2) == Int('X'))
+        s += 2
+    end
+    while true
+        s += 1
+        c = _byte(b, s)
+        c == 0 && break
+        c1 = _gethex_digit(hexdig, b, s)
+        if c1 == 0
+            if c <= Int(' ')
+                if udx0 && havedig
+                    udx0 = false
+                    xshift = true
+                end
+                continue
+            end
+            while c != 0
+                if c == Int(')')
+                    sp = s + 1
+                    break
+                end
+                s += 1
+                c = _byte(b, s)
+            end
+            break
+        end
+        havedig = true
+        if xshift
+            xshift = false
+            x0 = x1
+            x1 = UInt32(0)
+        end
+        udx0 && (x0 = (x0 << 4) | (x1 >> 28))
+        x1 = (x1 << 4) | UInt32(c1 & 0xf)
+    end
+    x0 &= 0x000fffff
+    (x0 != 0 || x1 != 0) && (rv = _dtoa_double(Exp_mask | x0, x1))
+    return (rv, sp)
+end
+
+# PORT: dtoa.c sulp
+"The unit in the last place of `x`, scaled as `bc.scale` says (dtoa.c)."
+function sulp(x::Float64, bc::BCinfo)::Float64
+    rv = ulp(x)
+    i = 2 * P_dtoa + 1 - Int((_word0(x) & Exp_mask) >> Exp_shift1)
+    (bc.scale == 0 || i <= 0) && return rv
+    return rv * _dtoa_double(Exp_11 + (UInt32(i) << Exp_shift1), UInt32(0))
+end
+
+# PORT: dtoa.c bigcomp
+# DIVERGES: returns the corrected value, where C writes `*rv`; `s0` is an index into `t`.
+"""
+Correct `rv`, read from the first digits of a long text, by comparing the digits at `s0` with those of the number half-way
+between the two doubles beside the text (dtoa.c).
+"""
+function bigcomp(rv::Float64, t::AbstractVector{UInt8}, s0::Int, bc::BCinfo)::Float64
+    dd = 0
+    dsign = bc.dsign
+    nd = bc.nd
+    nd0 = bc.nd0
+    p5 = nd + bc.e0 - 1
+    speccase = rv == 0.0
+    if speccase                                 # value near underflow-to-zero: the threshold was rounded to zero
+        b = i2b(1)
+        p2 = Emin - P_dtoa + 1
+        rv = _dtoa_double(UInt32(P_dtoa + 2) << Exp_shift1, UInt32(0))
+        i = 0
+        p2 -= 1
+        dsign = 0
+    else
+        b, p2, bbits = d2b(rv)
+        p2 -= bc.scale
+        # floor(log2(rv)) == bbits - 1 + p2; check for the denormal case
+        i = min(P_dtoa - bbits, P_dtoa - Emin - 1 + p2)
+        i += 1
+        b = lshift(b, i)
+        b.x[1] |= 0x00000001
+    end
+    p2 -= p5 + i
+    d = i2b(1)
+    # shift left if necessary so the divisor has 4 leading 0 bits
+    if p5 > 0
+        d = pow5mult(d, p5)
+    elseif p5 < 0
+        b = pow5mult(b, -p5)
+    end
+    b2 = p2 > 0 ? p2 : 0
+    d2 = p2 > 0 ? 0 : -p2
+    i = dshift(d, d2)
+    b2 += i
+    b2 > 0 && (b = lshift(b, b2))
+    d2 += i
+    d2 > 0 && (d = lshift(d, d2))
+    # now b/d is exactly half-way between the two doubles on either side of the text
+    dig = quorem(b, d)
+    if dig == 0
+        b = multadd(b, 10, 0)                   # very unlikely
+        dig = quorem(b, d)
+    end
+    # compare b/d with s0
+    i = 0
+    j = 0
+    while true
+        if i < nd0
+            j = i
+        elseif i == nd0
+            j = bc.dp1
+        end
+        if i >= nd0 && i >= nd                  # `nd0` can be more than `nd`: the zeros at the end of a long integer
+            (b.x[1] != 0 || b.wds > 1) && (dd = -1)
+            break
+        end
+        dd = _byte(t, s0 + j) - Int('0') - dig
+        i += 1
+        j += 1
+        dd != 0 && break
+        if b.x[1] == 0 && b.wds == 1
+            i < nd && (dd = 1)
+            break
+        end
+        b = multadd(b, 10, 0)
+        dig = quorem(b, d)
+    end
+    if speccase
+        return dd <= 0 ? 0.0 : rv
+    elseif dd < 0
+        return dsign == 0 ? rv - sulp(rv, bc) : rv      # does not happen for round-near
+    elseif dd > 0
+        return dsign != 0 ? rv + sulp(rv, bc) : rv
+    end
+    # exact half-way case: apply the round-even rule
+    j = Int((_word0(rv) & Exp_mask) >> Exp_shift1) - bc.scale
+    if j <= 0
+        i = 1 - j
+        odd = if i <= 31
+            (_word1(rv) & (0x00000001 << i)) != 0
+        else
+            (_word0(rv) & (0x00000001 << (i - 32))) != 0
+        end
+    else
+        odd = (_word1(rv) & 1) != 0
+    end
+    odd || return rv
+    return dsign != 0 ? rv + sulp(rv, bc) : rv - sulp(rv, bc)
+end
+
+# PORT: dtoa.c strtod
+# DIVERGES: the text is a byte vector read as 0 past its end and `s00` an index into it; the answer is `(value, se, erange)`, `se`
+# the index after the number and `erange` whether C sets `errno = ERANGE`. No Bfree calls (see the header).
+"""
+    strtod(t, s00) -> (value, se, erange)
+
+The double nearest to the decimal text at index `s00` of `t` (dtoa.c, `PL_strtod` upstream). `erange` for an overflow (an
+infinity), for a value rounded to zero and for every denormal result, an exact one too; the C library's function differs there.
+"""
+function strtod(t::AbstractVector{UInt8}, s00::Int)::Tuple{Float64, Int, Bool}
+    local c::Int, e::Int, e1::Int, i::Int, j::Int, k::Int, nd::Int, nd0::Int, nf::Int, s::Int, s0::Int, s1::Int
+    local y::UInt32, z::UInt32, w0::UInt32, Lsb::UInt32, Lsb1::UInt32
+    local aadj::Float64, aadj1::Float64
+    sign = false
+    nz0 = false
+    nz1 = nz = 0
+    erange = false
+    req_bigcomp = false
+    rv = 0.0
+    bc = BCinfo(0, 0, 0, 0, 0, 0, 0, 0, 0)
+    s = s00
+    while true
+        c = _byte(t, s)
+        if c == Int('-') || c == Int('+')
+            sign = c == Int('-')
+            s += 1
+            _byte(t, s) == 0 && return (0.0, s00, false)
+            break
+        elseif c == 0
+            return (0.0, s00, false)
+        elseif 9 <= c <= 13 || c == Int(' ')
+            s += 1
+        else
+            break
+        end
+    end
+    if _byte(t, s) == Int('0')
+        c = _byte(t, s + 1)
+        if c == Int('x') || c == Int('X')
+            s, rv, erange = gethex(t, s, Round_near, sign ? 1 : 0)
+            @goto ret
+        end
+        nz0 = true
+        while _byte(t, s) == Int('0')
+            s += 1
+        end
+        _byte(t, s) == 0 && @goto ret
+    end
+    s0 = s
+    y = z = UInt32(0)
+    nd = nf = 0
+    c = _byte(t, s)
+    while Int('0') <= c <= Int('9')
+        if nd < 9
+            y = UInt32(10) * y + UInt32(c - Int('0'))
+        elseif nd < 16
+            z = UInt32(10) * z + UInt32(c - Int('0'))
+        end
+        nd += 1
+        s += 1
+        c = _byte(t, s)
+    end
+    nd0 = nd
+    bc.dp0 = bc.dp1 = s - s0
+    s1 = s
+    while s1 > s0
+        s1 -= 1
+        _byte(t, s1) == Int('0') || break
+        nz1 += 1
+    end
+    if c == Int('.')
+        s += 1
+        c = _byte(t, s)
+        bc.dp1 = s - s0
+        bc.dplen = bc.dp1 - bc.dp0
+        have_dig = true
+        if nd == 0
+            while c == Int('0')
+                nz += 1
+                s += 1
+                c = _byte(t, s)
+            end
+            if Int('0') < c <= Int('9')
+                bc.dp0 = s0 - s
+                bc.dp1 = bc.dp0 + bc.dplen
+                s0 = s
+                nf += nz
+                nz = 0
+            else
+                have_dig = false
+            end
+        end
+        while have_dig && Int('0') <= c <= Int('9')
+            nz += 1
+            c -= Int('0')
+            if c != 0
+                nf += nz
+                for _ in 1:(nz - 1)
+                    nd += 1
+                    if nd <= 9
+                        y *= UInt32(10)
+                    elseif nd <= DBL_DIG + 1
+                        z *= UInt32(10)
+                    end
+                end
+                nd += 1
+                if nd <= 9
+                    y = UInt32(10) * y + UInt32(c)
+                elseif nd <= DBL_DIG + 1
+                    z = UInt32(10) * z + UInt32(c)
+                end
+                nz = nz1 = 0
+            end
+            s += 1
+            c = _byte(t, s)
+        end
+    end
+    e = 0
+    if c == Int('e') || c == Int('E')
+        nd == 0 && nz == 0 && !nz0 && return (0.0, s00, false)
+        s00 = s
+        esign = false
+        s += 1
+        c = _byte(t, s)
+        if c == Int('-') || c == Int('+')
+            esign = c == Int('-')
+            s += 1
+            c = _byte(t, s)
+        end
+        if Int('0') <= c <= Int('9')
+            while c == Int('0')
+                s += 1
+                c = _byte(t, s)
+            end
+            if Int('0') < c <= Int('9')
+                L = c - Int('0')
+                s1 = s
+                s += 1
+                c = _byte(t, s)
+                while Int('0') <= c <= Int('9')
+                    L = 10 * L + c - Int('0')
+                    s += 1
+                    c = _byte(t, s)
+                end
+                # avoid confusion from exponents so large that e might overflow
+                e = s - s1 > 8 || L > 19999 ? 19999 : L
+                esign && (e = -e)
+            end
+        else
+            s = s00
+        end
+    end
+    if nd == 0
+        if nz == 0 && !nz0
+            # check for NaN and Infinity
+            if bc.dplen == 0
+                if c == Int('i') || c == Int('I')
+                    ok, s = match_dtoa(t, s, "nf")
+                    if ok
+                        s -= 1
+                        ok, s = match_dtoa(t, s, "inity")
+                        ok || (s += 1)
+                        rv = Inf
+                        @goto ret
+                    end
+                elseif c == Int('n') || c == Int('N')
+                    ok, s = match_dtoa(t, s, "an")
+                    if ok
+                        rv = _dtoa_double(NAN_WORD0, NAN_WORD1)
+                        _byte(t, s) == Int('(') && ((rv, s) = hexnan(t, rv, s))
+                        @goto ret
+                    end
+                end
+            end
+            return (0.0, s00, false)
+        end
+        @goto ret
+    end
+    e -= nf
+    bc.e0 = e1 = e
+
+    # now nd0 digits start at s0, followed by a decimal point and nd-nd0 digits: the number is their integer times 10^e
+    nd0 == 0 && (nd0 = nd)
+    k = min(nd, DBL_DIG + 1)
+    rv = Float64(y)
+    k > 9 && (rv = tens[k - 9 + 1] * rv + Float64(z))
+    if nd <= DBL_DIG
+        e == 0 && @goto ret
+        if e > 0
+            if e <= Ten_pmax
+                rv *= tens[e + 1]
+                @goto ret
+            end
+            i = DBL_DIG - nd
+            if e <= Ten_pmax + i                # a fancier test would sometimes let us do this for larger i values
+                e -= i
+                rv *= tens[i + 1]
+                rv *= tens[e + 1]
+                @goto ret
+            end
+        elseif e >= -Ten_pmax
+            rv /= tens[-e + 1]
+            @goto ret
+        end
+    end
+    e1 += nd - k
+
+    # get the starting approximation, rv * 10^e1
+    if e1 > 0
+        i = e1 & 15
+        i != 0 && (rv *= tens[i + 1])
+        e1 &= ~15
+        if e1 != 0
+            e1 > DBL_MAX_10_EXP && @goto ovfl
+            e1 >>= 4
+            j = 1
+            while e1 > 1
+                (e1 & 1) != 0 && (rv *= bigtens[j])
+                j += 1
+                e1 >>= 1
+            end
+            # the last multiplication could overflow
+            rv = _dtoa_double(_word0(rv) - UInt32(P_dtoa) * Exp_msk1, _word1(rv))
+            rv *= bigtens[j]
+            z = _word0(rv) & Exp_mask
+            z > Exp_msk1 * UInt32(DBL_MAX_EXP + Bias - P_dtoa) && @goto ovfl
+            if z > Exp_msk1 * UInt32(DBL_MAX_EXP + Bias - 1 - P_dtoa)
+                rv = _dtoa_double(Big0, Big1)   # set to the largest number
+            else
+                rv = _dtoa_double(_word0(rv) + UInt32(P_dtoa) * Exp_msk1, _word1(rv))
+            end
+        end
+    elseif e1 < 0
+        e1 = -e1
+        i = e1 & 15
+        i != 0 && (rv /= tens[i + 1])
+        e1 >>= 4
+        if e1 != 0
+            e1 >= 1 << n_bigtens && @goto undfl
+            (e1 & Scale_Bit) != 0 && (bc.scale = 2 * P_dtoa)
+            j = 1
+            while e1 > 0
+                (e1 & 1) != 0 && (rv *= tinytens[j])
+                j += 1
+                e1 >>= 1
+            end
+            j = 2 * P_dtoa + 1 - Int((_word0(rv) & Exp_mask) >> Exp_shift1)
+            if bc.scale != 0 && j > 0           # scaled rv is denormal; clear j low bits
+                if j >= 32
+                    j > 54 && @goto undfl
+                    w0 = if j >= 53
+                        UInt32(P_dtoa + 2) * Exp_msk1
+                    else
+                        _word0(rv) & (0xffffffff << (j - 32))
+                    end
+                    rv = _dtoa_double(w0, UInt32(0))
+                else
+                    rv = _dtoa_double(_word0(rv), _word1(rv) & (0xffffffff << j))
+                end
+            end
+            rv == 0.0 && @goto undfl
+        end
+    end
+
+    # now the hard part: adjusting rv to the correct value. Put the digits into bd: true value = bd * 10^e
+    bc.nd = nd - nz1
+    bc.nd0 = nd0
+    if nd > STRTOD_DIGLIM
+        # 18 is one more than the minimum number of decimal digits to distinguish double values
+        i = j = 18
+        i > nd0 && (j += bc.dplen)
+        while true
+            j -= 1
+            j < bc.dp1 && j >= bc.dp0 && (j = bc.dp0 - 1)
+            _byte(t, s0 + j) != Int('0') && break
+            i -= 1
+        end
+        e += nd - i
+        nd = i
+        nd0 > nd && (nd0 = nd)
+        if nd < 9                               # must recompute y
+            y = UInt32(0)
+            for q in 0:(nd0 - 1)
+                y = UInt32(10) * y + UInt32(_byte(t, s0 + q) - Int('0'))
+            end
+            for q in 0:(nd - nd0 - 1)
+                y = UInt32(10) * y + UInt32(_byte(t, s0 + bc.dp1 + q) - Int('0'))
+            end
+        end
+    end
+    bd0 = s2b(t, s0, nd0, nd, y, bc.dplen)
+
+    while true
+        bd = Balloc(bd0.k)
+        Bcopy(bd, bd0)
+        bb, bbe, bbbits = d2b(rv)               # rv = bb * 2^bbe
+        bs = i2b(1)
+        bb2 = bb5 = e >= 0 ? 0 : -e
+        bd2 = bd5 = e >= 0 ? e : 0
+        bbe >= 0 ? (bb2 += bbe) : (bd2 -= bbe)
+        bs2 = bb2
+        Lsb = LSB
+        Lsb1 = UInt32(0)
+        j = bbe - bc.scale
+        i = j + bbbits - 1                      # logb(rv)
+        j = P_dtoa + 1 - bbbits
+        if i < Emin                             # denormal
+            i = Emin - i
+            j -= i
+            if i < 32
+                Lsb <<= i
+            elseif i < 52
+                Lsb1 = Lsb << (i - 32)
+            else
+                Lsb1 = Exp_mask
+            end
+        end
+        bb2 += j
+        bd2 += j
+        bd2 += bc.scale
+        i = min(bb2, bd2, bs2)
+        if i > 0
+            bb2 -= i
+            bd2 -= i
+            bs2 -= i
+        end
+        if bb5 > 0
+            bs = pow5mult(bs, bb5)
+            bb = mult(bs, bb)
+        end
+        bb2 > 0 && (bb = lshift(bb, bb2))
+        bd5 > 0 && (bd = pow5mult(bd, bd5))
+        bd2 > 0 && (bd = lshift(bd, bd2))
+        bs2 > 0 && (bs = lshift(bs, bs2))
+        delta = diff_Bigint(bb, bd)
+        bc.dsign = delta.sign
+        delta.sign = 0
+        i = cmp_Bigint(delta, bs)
+        if bc.nd > nd && i <= 0
+            if bc.dsign != 0
+                req_bigcomp = true              # must use bigcomp()
+                break
+            end
+            i = -1                              # discarded digits make delta smaller
+        end
+        drop_down = false
+        if i < 0
+            # the error is less than half an ulp: check for the special case of a mantissa that is a power of two
+            if bc.dsign != 0 || _word1(rv) != 0 || (_word0(rv) & Bndry_mask) != 0 ||
+                (_word0(rv) & Exp_mask) <= UInt32(2 * P_dtoa + 1) * Exp_msk1
+                break
+            end
+            delta.x[1] == 0 && delta.wds <= 1 && break      # exact result
+            delta = lshift(delta, Log2P)
+            cmp_Bigint(delta, bs) > 0 || break
+            drop_down = true
+        elseif i == 0                           # exactly half-way between
+            if bc.dsign != 0
+                y = _word0(rv) & Exp_mask
+                # the C's shift count goes past 31 here; the machine takes it modulo 32
+                w1 = if bc.scale != 0 && y <= UInt32(2 * P_dtoa) * Exp_msk1
+                    0xffffffff << ((2 * P_dtoa + 1 - Int(y >> Exp_shift1)) & 31)
+                else
+                    0xffffffff
+                end
+                if (_word0(rv) & Bndry_mask1) == Bndry_mask1 && _word1(rv) == w1
+                    # boundary case: increment the exponent
+                    _word0(rv) == Big0 && _word1(rv) == Big1 && @goto ovfl
+                    rv = _dtoa_double((_word0(rv) & Exp_mask) + Exp_msk1, UInt32(0))
+                    bc.dsign = 0
+                    break
+                end
+            elseif (_word0(rv) & Bndry_mask) == 0 && _word1(rv) == 0
+                drop_down = true
+            end
+        end
+        if drop_down                            # boundary case: decrement the exponent
+            w0 = _word0(rv) & Exp_mask
+            if bc.scale != 0 && w0 <= UInt32(2 * P_dtoa + 1) * Exp_msk1
+                w0 > UInt32(P_dtoa + 2) * Exp_msk1 && break     # round even: accept rv
+                # rv = smallest denormal
+                if bc.nd > nd
+                    bc.uflchk = 1
+                    break
+                end
+                @goto undfl
+            end
+            rv = _dtoa_double((w0 - Exp_msk1) | Bndry_mask1, 0xffffffff)
+            bc.nd > nd && continue
+            break
+        end
+        if i == 0
+            if Lsb1 != 0
+                (_word0(rv) & Lsb1) != 0 || break
+            else
+                (_word1(rv) & Lsb) != 0 || break
+            end
+            if bc.dsign != 0
+                rv += sulp(rv, bc)
+            else
+                rv -= sulp(rv, bc)
+                if rv == 0.0
+                    if bc.nd > nd
+                        bc.uflchk = 1
+                        break
+                    end
+                    @goto undfl
+                end
+            end
+            bc.dsign = 1 - bc.dsign
+            break
+        end
+        aadj = ratio(delta, bs)
+        if aadj <= 2.0
+            if bc.dsign != 0
+                aadj = aadj1 = 1.0
+            elseif _word1(rv) != 0 || (_word0(rv) & Bndry_mask) != 0
+                if _word1(rv) == Tiny1 && _word0(rv) == 0
+                    if bc.nd > nd
+                        bc.uflchk = 1
+                        break
+                    end
+                    @goto undfl
+                end
+                aadj = 1.0
+                aadj1 = -1.0
+            else                                # special case: a power of FLT_RADIX to be rounded down
+                aadj = aadj < 1.0 ? 0.5 : aadj * 0.5
+                aadj1 = -aadj
+            end
+        else
+            aadj *= 0.5
+            aadj1 = bc.dsign != 0 ? aadj : -aadj
+        end
+        y = _word0(rv) & Exp_mask
+        if y == Exp_msk1 * UInt32(DBL_MAX_EXP + Bias - 1)       # check for overflow
+            rv0 = rv
+            rv = _dtoa_double(_word0(rv) - UInt32(P_dtoa) * Exp_msk1, _word1(rv))
+            rv += aadj1 * ulp(rv)
+            if (_word0(rv) & Exp_mask) >= Exp_msk1 * UInt32(DBL_MAX_EXP + Bias - P_dtoa)
+                _word0(rv0) == Big0 && _word1(rv0) == Big1 && @goto ovfl
+                rv = _dtoa_double(Big0, Big1)
+                continue
+            end
+            rv = _dtoa_double(_word0(rv) + UInt32(P_dtoa) * Exp_msk1, _word1(rv))
+        elseif bc.scale != 0 && y <= UInt32(2 * P_dtoa) * Exp_msk1
+            if aadj <= 2147483647.0
+                aadj = max(1.0, trunc(aadj))    # `(ULong)aadj`, at least 1
+                aadj1 = bc.dsign != 0 ? aadj : -aadj
+            end
+            aadj1 = _dtoa_double(
+                _word0(aadj1) + (UInt32(2 * P_dtoa + 1) * Exp_msk1 - y), _word1(aadj1)
+            )
+            rv += aadj1 * ulp(rv)
+            if rv == 0.0
+                bc.nd > nd && (bc.dsign = 1)
+                break
+            end
+        else
+            rv += aadj1 * ulp(rv)
+        end
+        z = _word0(rv) & Exp_mask
+        if bc.nd == nd && bc.scale == 0 && y == z               # can we stop now?
+            aadj -= trunc(aadj)
+            # the tolerances below are conservative
+            if bc.dsign != 0 || _word1(rv) != 0 || (_word0(rv) & Bndry_mask) != 0
+                (aadj < 0.4999999 || aadj > 0.5000001) && break
+            elseif aadj < 0.4999999 / 2
+                break
+            end
+        end
+    end
+    if req_bigcomp
+        bc.e0 += nz1
+        rv = bigcomp(rv, t, s0, bc)
+        y = _word0(rv) & Exp_mask
+        y == Exp_mask && @goto ovfl
+        y == 0 && rv == 0.0 && @goto undfl
+    end
+    if bc.scale != 0
+        rv *= _dtoa_double(Exp_11 - UInt32(2 * P_dtoa) * Exp_msk1, UInt32(0))
+        (_word0(rv) & Exp_mask) == 0 && (erange = true)
+    end
+    @goto ret
+
+    @label ovfl
+    rv = Inf
+    erange = true
+    @goto ret
+
+    @label undfl
+    rv = 0.0
+    erange = true
+
+    @label ret
+    return (sign ? -rv : rv, s, erange)
 end

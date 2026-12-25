@@ -23,11 +23,10 @@ MUTANTS = [
     dict(id="AV1-D1 _deref_loc reads an attributed variable as a value", file=P, targets=T,
          old='''        elseif isAttVar(c)                          # an attributed variable (AV1)
             return (DU_ATTVAR, c, p)
-        else                                        # a value-table word, asserted (AV1)
-            _is_vword(c) || throw(_cell_word_error(p, c))
-            return (DU_VALUE, c, p)''',
-         new='''        else                                        # a value-table word, asserted (AV1)
-            return (DU_VALUE, c, p)'''),
+''',
+         new='''        elseif isAttVar(c)
+            return (DU_VALUE, c, p)
+'''),
     dict(id="AV1-D2 _deref_loc's catch-all takes any word for a value-table word", file=P, targets=T,
          old='''            _is_vword(c) || throw(_cell_word_error(p, c))
             return (DU_VALUE, c, p)''',
@@ -96,7 +95,7 @@ MUTANTS = [
          new=''),
     # ---- bindConst and the canBind sites converted
     dict(id="AV1-B1 bindConst overwrites an attributed variable as varBindConst", file=A, targets=T,
-         old='''    if isVar(ld.gstack[p])                          # if ( isVar(*p) )''',
+         old='''    if isVar(_loc_word(ld, p))                      # if ( isVar(*p) )''',
          new='''    if true                                         # if ( isVar(*p) )'''),
     dict(id="AV1-B2 h_const (a location) does not bind an attributed variable", file=W, targets=T,
          old='''    if k == DU_CELL || k == DU_ATTVAR               # canBind(*k) (an attributed variable: AV1)''',
@@ -114,9 +113,9 @@ MUTANTS = [
     # per site (a revert to the pre-AV1b test); killed by test_attvar_words.jl's three "AV1b:" testsets.
     dict(id="AV1b-F1 PL_unify_list does not bind an attributed variable", file=F, targets=T,
          old='''    if k == DU_CELL || k == DU_ATTVAR                       # canBind(*p) (AV1b)
-        a = _alloc_compound!(ld, ld.functor_dot2, 2)''',
+        ensureGlobalSpace(ld, 3) || return false''',
          new='''    if k == DU_CELL                                         # canBind(*p) (AV1b)
-        a = _alloc_compound!(ld, ld.functor_dot2, 2)'''),
+        ensureGlobalSpace(ld, 3) || return false'''),
     dict(id="AV1b-F2 PL_unify_functor does not bind an attributed variable", file=F, targets=T,
          old='''    nw = _atom_word!(ld, name)                              # nameFunctor(f)
     if k == DU_CELL || k == DU_ATTVAR                       # canBind(*p) (AV1b)''',
@@ -124,9 +123,9 @@ MUTANTS = [
     if k == DU_CELL                                         # canBind(*p) (AV1b)'''),
     dict(id="AV1b-F3 PL_unify_compound does not bind an attributed variable", file=F, targets=T,
          old='''    if k == DU_CELL || k == DU_ATTVAR                       # canBind(*p) (AV1b)
-        a = _alloc_compound!(ld, f, arityFunctor(ld.functors, f))''',
+        arity = arityFunctor(ld.functors, f)''',
          new='''    if k == DU_CELL                                         # canBind(*p) (AV1b)
-        a = _alloc_compound!(ld, f, arityFunctor(ld.functors, f))'''),
+        arity = arityFunctor(ld.functors, f)'''),
     dict(id="AV1b-F4 PL_is_variable is false for an attributed variable", file=F, targets=T,
          old='''    return k == DU_CELL || k == DU_ATTVAR                   # canBind(w) (AV1b)''',
          new='''    return k == DU_CELL                                     # canBind(w) (AV1b)'''),
@@ -145,10 +144,8 @@ MUTANTS = [
          old='''    return k == DU_CELL                                     # isVar(*p)''',
          new='''    return k == DU_CELL || k == DU_ATTVAR                   # isVar(*p)'''),
     dict(id="AV1b-S3 I_VAR asks isVar, not canBind (the unsplit test)", file=W, targets=T,
-         old='''    @label I_VAR
-    tt_v = _slot_can_bind(ld,''',
-         new='''    @label I_VAR
-    tt_v = _slot_is_var(ld,'''),
+         old="tt_v = _slot_can_bind(ld, tt_p + 1)             # deRef(p); canBind(*p)",
+         new="tt_v = _slot_is_var(ld, tt_p + 1)             # deRef(p); canBind(*p)"),
     dict(id="AV1b-C1 compare/3 takes an attributed variable for a given order", file=P, targets=T,
          old='''    given = !(k == DU_CELL || k == DU_ATTVAR)                # canBind(*d) ⇒ a = 0 (AV1b)''',
          new='''    given = k != DU_CELL                                     # canBind(*d) ⇒ a = 0 (AV1b)'''),
@@ -161,26 +158,14 @@ MUTANTS = [
          new='''        if k == DU_CELL                                     # canBind(*p) (AV1b)
             clearCellAgenda!(a)'''),
     dict(id="AV1b-L1 codes_or_chars_to_buffer: an attributed variable as the list is no list", file="src/os/pl-codelist.jl", targets=T,
-         old='''        cb = lk == DU_CELL || lk == DU_ATTVAR               # canBind(list) (AV1b)
-        result.status = cb ? CVT_partial : CVT_nolist
-        return (nothing, result)
-    end
-
-    b = UInt8[]''',
-         new='''        cb = lk == DU_CELL                                  # canBind(list) (AV1b)
-        result.status = cb ? CVT_partial : CVT_nolist
-        return (nothing, result)
-    end
-
-    b = UInt8[]'''),
+         old='        cb = lk == DU_CELL || lk == DU_ATTVAR               # canBind(list) (AV1b)\n        result.status = cb ? CVT_partial : CVT_nolist\n        return (nothing, result)\n    end\n\n    fb = findBuffer',
+         new='        cb = lk == DU_CELL                                  # canBind(list) (AV1b)\n        result.status = cb ? CVT_partial : CVT_nolist\n        return (nothing, result)\n    end\n\n    fb = findBuffer'),
     dict(id="AV1b-L2 _cvt_arg reads an attributed variable element as a value-table word", file="src/os/pl-codelist.jl", targets=T,
          old='''    (k == DU_CELL || k == DU_ATTVAR) && return (false, 0, -1, true)   # canBind(*arg)''',
          new='''    k == DU_CELL && return (false, 0, -1, true)                       # canBind(*arg)'''),
     dict(id="AV1b-L3 codes_or_chars_to_buffer: an attributed variable as the tail is no list", file="src/os/pl-codelist.jl", targets=T,
-         old='''    if !(lk == DU_WORD && list == ld.atom_nil_w)            # !isNil(list)
-        cb = lk == DU_CELL || lk == DU_ATTVAR               # canBind(list) (AV1b)''',
-         new='''    if !(lk == DU_WORD && list == ld.atom_nil_w)            # !isNil(list)
-        cb = lk == DU_CELL                                  # canBind(list) (AV1b)'''),
+         old='    if !(lk == DU_WORD && list == ld.atom_nil_w)            # !isNil(list)\n        unfindBuffer(ld.fli, fb, flags)\n        cb = lk == DU_CELL || lk == DU_ATTVAR               # canBind(list) (AV1b)',
+         new='    if !(lk == DU_WORD && list == ld.atom_nil_w)            # !isNil(list)\n        unfindBuffer(ld.fli, fb, flags)\n        cb = lk == DU_CELL                                  # canBind(list) (AV1b)'),
     dict(id="AV1b-E1 evalExpression reads an attributed variable as a compound", file="src/pl-arith.jl", targets=T,
          old='''    elseif k == DU_ATTVAR                                   # default: (TAG_ATTVAR, AV1b)''',
          new='''    elseif false                                            # default: (TAG_ATTVAR, AV1b)'''),

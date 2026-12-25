@@ -231,7 +231,7 @@ end
 "A new term reference holding an attributed variable with the attribute `m = x`."
 function _tattvar()::Int
     t = LogicKernel.PL_new_term_ref(_TLD)
-    x = LogicKernel.unRef(_TLD.slots[t + 1])
+    x = LogicKernel._slot_new_var!(_TLD, t + 1)
     LogicKernel.put_new_attvar(
         _TLD, x, LogicKernel._atom_word!(_TLD, _ta(:m)),
         (LogicKernel.DU_VALUE, LogicKernel.consInt(Int64(0)), 0)

@@ -7,7 +7,12 @@
 #     shared subterms through a binding, cyclic terms (one cycle, two mutually recursive, with variables),
 #     SWI's numeric identity (`1 =@= 1.0` fails), a long list;
 #   * white-box: after every check the side vector is all zero and the node and work stacks empty;
+#   * var_id (pl-variant.c:144-160) as its own definition `LK.var_id`: a new location is node 1, a known one keeps its number and adds no
+#     node, two variables are 1 and 2 in the order met, a slot (location 0) is numbered anew every time; and the variable arm of
+#     `variant` through it (repeated, crossed and shared variables; the expected Bool of each is the definition of `=@=`);
 #   * the meter: `=@=` on two terms on the stack makes no cold import.
+# Mutation-tested by tools/mutants/VARID.py (the var_id rows).
+# UNVERIFIED on the kernel: gate decides (the var_id rows were not run when written).
 using Test, LogicKernel
 const LK = LogicKernel
 
@@ -143,6 +148,55 @@ _vt_check(ld, t, i, j) = LK.is_variant_ptr_cells(ld, -(t + i), -(t + j))
     @test _vt_clean(ld)
     @test _vt_check(ld, t, 2, 1)                     # a second check sees no stale number
     @test _vt_clean(ld)
+end
+
+@testset "var_id (pl-variant.c:144-160): the node number of a variable, own definition" begin
+    gd = LK.PL_global_data{_R}()
+    ld = LK.PL_local_data{_R}(gd)
+    @test isempty(ld.vt_nodes)
+    @test LK.var_id(ld, 12, LK.word(0)) == 1                # a new location: node 1 = {p, w, 0, 0}
+    @test ld.vt_nodes == [LK.vt_node(12, LK.word(0), 0, 0)]
+    @test LK.var_id(ld, 12, LK.word(0)) == 1                # the same variable: its number, no new node
+    @test length(ld.vt_nodes) == 1
+    @test LK.var_id(ld, 20, LK.word(0)) == 2                # a second variable: the next number
+    @test ld.vt_nodes[2] == LK.vt_node(20, LK.word(0), 0, 0)
+    @test LK.var_id(ld, 12, LK.word(0)) == 1 && LK.var_id(ld, 20, LK.word(0)) == 2
+    @test length(ld.vt_nodes) == 2
+    @test ld.vt_ids[12] == 1 && ld.vt_ids[20] == 2         # the numbers are in the side vector, by location
+    @test LK.var_id(ld, 0, LK.word(0)) == 3                 # a slot (location 0) is never recorded: numbered anew each call
+    @test LK.var_id(ld, 0, LK.word(0)) == 4
+    @test length(ld.vt_nodes) == 4
+    @test LK.var_id(ld, 12, LK.word(0)) == 1                # a slot did not disturb a recorded variable
+    @test LK.vt_node_id(ld, 30, LK.word(5)) == 5            # term_id numbers on the same buffer, its own definition
+    @test LK.var_id(ld, 31, LK.word(0)) == 6
+end
+
+@testset "the variable arm of variant (var_id): repeated, crossed and shared variables" begin
+    A, B, C, D = _rv(1), _rv(2), _rv(3), _rv(4)
+    ld, t = _vt_engine(
+        _R[
+            _rf("f", A, B, A), _rf("f", C, D, C),                    # 1, 2: a renaming
+            _rf("f", A, B, A, B), _rf("f", C, D, D, C),              # 3, 4: crossed: A is C, then D
+            _rf("f", A, A), _rf("f", C, D),                          # 5, 6: one variable against two
+            _rf("f", A, B), _rf("f", C, C),                          # 7, 8: two variables against one
+            _rf("f", A, A, B), _rf("f", C, C, D),                    # 9, 10: a renaming with a repeat
+            _rf("f", A, B, B), _rf("f", C, C, D),                    # 11, 12: the repeat moved
+            _rf("f", A, B), _rf("f", B, A),                          # 13, 14: a swap is a renaming
+            _rf("f", A, B), _rf("f", A, B)                           # 15, 16: the same term
+        ]
+    )
+    @test _vt_check(ld, t, 1, 2)
+    @test !_vt_check(ld, t, 3, 4)
+    @test !_vt_check(ld, t, 5, 6)
+    @test !_vt_check(ld, t, 6, 5)
+    @test !_vt_check(ld, t, 7, 8)
+    @test !_vt_check(ld, t, 8, 7)
+    @test _vt_check(ld, t, 9, 10)
+    @test !_vt_check(ld, t, 11, 12)
+    @test !_vt_check(ld, t, 12, 11)
+    @test _vt_check(ld, t, 13, 14)
+    @test _vt_check(ld, t, 15, 16)
+    @test _vt_clean(ld)                                      # every number was taken back
 end
 
 @testset "the meter: =@= on two terms on the stack makes no cold export, import or variable read" begin

@@ -21,8 +21,8 @@
 #     excluded by name and counted; upstream fix 7f8024cc7 gives the text read, and the exclusion is gone.)
 #   * CYCLIC TERMS WRITTEN (group F, D-0123: `PL_factorize_term`; until then write_canonical of a
 #     cyclic term was refused, decision 4a): 27 goals — three shapes and more, every writer.
-#   * THE REFUSALS, explicit: quasi_quotations, unicode_atoms (comments and var_prefix: honoured since RD2a) —
-#     each `NotPortedError`. term_position and subterm_positions are honoured since LB1 (compared
+#   * NO REFUSED read option is left: comments and var_prefix are honoured since RD2a, unicode_atoms(Mode) since ENC1
+#     (pl-read.c atom_to_unicode_atoms_ex), quasi_quotations since QQREAD. term_position and subterm_positions are honoured since LB1 (compared
 #     with swipl in test_read_positions_swipl.jl). blob(Mode) is ported since RD1b (pl-read.c
 #     atom_to_blob_mode_ex): its modes and its domain/type/instantiation errors are compared with
 #     swipl in "the hand goals" and pinned in "blob(Mode)" below.
@@ -88,18 +88,8 @@ function _cr_read(text::String)::Union{Nothing, _CR}
     return rc === :true ? ans[1] : nothing
 end
 
-# A STRING holding the character 0 reads (a string can hold it) but term_to_atom/2 of it cannot
-# make the atom (R1f's named term-interface gap): named here too, as `NUL-TEXT`.
-_cr_nul(t::_CR)::Bool =
-    (
-        kind(t) === GND && lk_value(t) isa AbstractString &&
-        occursin('\0', String(lk_value(t)))
-    ) ||
-    (kind(t) === EXPR && any(i -> _cr_nul(child(t, i)), 1:nchildren(t)))
-
-"The kernel's writeq text of `t` (term_to_atom/2); `NUL-TEXT` for the named exclusion."
+"The kernel's writeq text of `t` (term_to_atom/2)."
 function _cr_text(t::_CR)::String
-    _cr_nul(t) && return "NUL-TEXT"
     rc, ans, _ = _cr_call("term_to_atom", _CR[t, _cr_var()])
     @assert rc === :true "term_to_atom: $rc on $t"
     return sym_text(ans[2])
@@ -230,24 +220,14 @@ end
 function _cr_compare(labels, ours, theirs; norm=true)
     @test length(ours) == length(theirs)
     bad = String[]
-    cut = 0
     for k in 1:min(length(ours), length(theirs))
         o = norm ? [_cr_norm(x) for x in ours[k]] : copy(ours[k])
         s = norm ? [_cr_norm(x) for x in theirs[k]] : copy(theirs[k])
-        if any(x -> occursin("NUL-TEXT", x), o)   # named, counted
-            cut += 1
-            continue
-        end
         o == s || push!(bad, "$(labels[k])\n    kernel $(repr(o))\n    swipl  $(repr(s))")
     end
     for b in bad[1:min(end, 12)]
         println(stderr, "  DIVERGES: ", b)
     end
-    cut > 0 && println(
-        stderr,
-        "  excluded by name (a string holding the character 0): ",
-        cut
-    )
     @test isempty(bad)
     return length(bad)
 end
@@ -323,7 +303,7 @@ const _CR_GOALS = [
     "read_term_from_atom('f(X)', T, [blob(_)])",
     "read_term_from_atom('f(X)', T, [blob(1)])",
     "read_term_from_atom('f(X)', T, [blob(\"dead\")])",
-    # (`<a>(f)` read in dead/resolve mode is the DIVERGES of RD1b: upstream builds a dead blob, the kernel refuses; rows rt320/rt321)
+    # (`<a>(f)` read in dead/resolve mode is a dead blob since BLOB-READ-1: rows rt320/rt321 of test_read_stream_swipl.jl, test_blob_dead_swipl.jl)
     "read_term_from_atom('<a>(f)', T, [blob(error)])"
 ]
 
@@ -531,11 +511,6 @@ if _CR_SWIPL !== nothing
         theirs = _cr_swipl([
             "rt(" * _cr_codes(s) * ", " * _CR_OPTS_TEXT * ")" for s in texts
         ])
-        # the character 0: the kernel cannot make the atom (R1f's named gap) — those lines differ
-        nul = [k for (k, l) in enumerate(labels) if occursin("\\0", l)]
-        for k in nul
-            theirs[k] = ours[k]
-        end
         @test _cr_compare(labels, ours, theirs) == 0
         @test count(r -> startswith(r[3], "ex:error(syntax_error"), theirs) > 50
         @test count(r -> occursin("warning:singletons", r[4]), theirs) > 10      # (17 measured)
@@ -583,14 +558,16 @@ else
     end
 end
 
-@testset "the refusals: read options the kernel cannot honour" begin
+@testset "read options once refused: quasi_quotations is read" begin
     # (comments(_) and var_prefix(_) are honoured since RD2a: test_read_comments_swipl.jl)
-    for o in ("quasi_quotations(_)", "unicode_atoms(nfc)")
-        r, _ = _cr_run(
+    # quasi_quotations(Q) is honoured since QQREAD (pl-read.c read_term's option, `$qq_open/2`; compared with swipl in
+    # test_quasi_quotation_swipl.jl). swipl 10.1.20: `read_term_from_atom('f(X)', T, [quasi_quotations(Q)])` succeeds with Q = [] (no quotation).
+    let (r, ans) = _cr_run(
             "read_term_from_atom",
-            _CR[_crs("f(X)"), _cr_var(), _cr_read("[" * o * "]")::_CR]
+            _CR[_crs("f(X)"), _cr_var(), _cr_read("[quasi_quotations(Q)]")::_CR]
         )
-        @test r[3] == "NOTPORTED"
+        @test r[3] == "true"
+        @test _cr_text(ans[3]) == "[quasi_quotations([])]"
     end
     # (a cyclic term's canonical text was refused here until group F, D-0123 — `X = f(X),
     # write_canonical(X)` gave `r[3] == "NOTPORTED"`; it is written as swipl writes it since, and

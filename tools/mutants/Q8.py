@@ -8,14 +8,13 @@ T = TARGETS
 P = "src/os/pl-prologflag.jl"
 MUTANTS = [
     dict(id="Q8-M1 an explicit `local` scope does not fail early", file=P, targets=T,
-         equivalent="src/os/pl-prologflag.jl:535 pl_prolog_flag5 (the walk, src/os/pl-prologflag.jl:570 `scope == 0 || PL_unify_atom(ld, scope, ...)`): without the early failure the walk goes straight on to the global table (`e.is_local` is false there), and every flag's scope unification `global` fails against the caller's `local`, so the query still has no answer and frees its state; the early failure is upstream's structure (1412ce49), not a different answer",
-         old="            if e.is_local                               # if ( e->scope == ATOM_local )\n",
-         new="            if false                                    # if ( e->scope == ATOM_local )\n"),
+         old="            if e.is_local && ld.prolog_flag_table === nothing   # if ( !LD->prolog_flag.table ) (upstream 1412ce49)\n",
+         new="            if false\n"),
     dict(id="Q8-M2 the early failure leaves the state allocated", file=P, targets=T,
-         old="""                # upstream 1412ce49: if ( !LD->prolog_flag.table ) { freeHeap(e, sizeof(*e)); fail; } — the kernel has none
+         old="""            if e.is_local && ld.prolog_flag_table === nothing   # if ( !LD->prolog_flag.table ) (upstream 1412ce49)
                 free_foreign_state!(pool, idx)
 """,
-         new="""                # upstream 1412ce49: if ( !LD->prolog_flag.table ) { freeHeap(e, sizeof(*e)); fail; } — the kernel has none
+         new="""            if e.is_local && ld.prolog_flag_table === nothing   # if ( !LD->prolog_flag.table ) (upstream 1412ce49)
 """),
     dict(id="Q8-M3 the early failure succeeds", file=P, targets=T,
          old="""                free_foreign_state!(pool, idx)
@@ -27,6 +26,6 @@ MUTANTS = [
             end
         else"""),
     dict(id="Q8-M4 every named scope fails early (`global` too)", file=P, targets=T,
-         old="            if e.is_local                               # if ( e->scope == ATOM_local )\n",
-         new="            if e.explicit_scope                         # if ( e->scope == ATOM_local )\n"),
+         old="            if e.is_local && ld.prolog_flag_table === nothing   # if ( !LD->prolog_flag.table ) (upstream 1412ce49)\n",
+         new="            if e.explicit_scope\n"),
 ]

@@ -1,0 +1,18 @@
+enc: [wchar_t,8,aé]
+enc_wide: [8,2,"€😀"]
+format_enc: wchar_t
+codes: [120,128512]
+codes_tail: [[233,121,end],[end]]
+chars_tail: [[€,y,end],[end]]
+empty: ['',"",[],same]
+nul: [1,[0]]
+column: '€é        b       😀'
+bound: [yes,no]
+popped: [x,user_output]
+locale_first: existence_error(locale,foo)
+type_first: type_error(atom,1)
+locale_type: type_error(locale,1)
+null_locale: same
+wait_held: [ready,early]
+wait_throw: [ex(stop),early]
+wait_again: [done,[],late]

@@ -126,6 +126,39 @@ end
 
 _qof(gd, i::Int) = gd.thread.queue_refs[i]::LK.message_queue{_P}
 
+# no queue is locked (a named queue that was destroyed has left its slot)
+_unlocked(gd) = all(r -> r === nothing || !islocked(r.mutex), gd.thread.queue_refs)
+
+@testset "S13DIVTHR3 a named queue is let go when it is destroyed (pl-thread.c:5738-5750, 5796-5832)" begin
+    gd, ld = _gd_ld()
+    _mkq(ld, :s13q)
+    n = length(gd.thread.queue_refs)
+    q = _qof(gd, n)
+    ok, _ = _call(ld, _DESTROY, _a(:s13q))
+    @test ok && q.destroyed && !q.initialized
+    @test gd.thread.queue_refs[n] === nothing                       # PL_free(queue)
+    ok, _ = _call(ld, _ISQ, _a(:s13q))
+    @test !ok && LK.PL_exception(ld, 0) == 0
+    @test isempty(_all(ld, _PROP, _ref_var(ld), _ref_var(ld)))
+    # a name made again is another queue
+    _mkq(ld, :s13q)
+    @test _qof(gd, length(gd.thread.queue_refs)) !== q
+    # a queue with a thread that waits on it stays whole until the thread leaves
+    q2 = _qof(gd, length(gd.thread.queue_refs))
+    q2.waiting = 1
+    ok, _ = _call(ld, _DESTROY, _a(:s13q))
+    @test ok && q2.destroyed && q2.initialized
+    q2.waiting = 0
+    lock(q2.mutex)
+    LK.release_message_queue(q2)
+    @test !q2.initialized
+    # an anonymous queue keeps its number: its blob names it
+    id = _mkanon(gd, ld)
+    n = length(gd.thread.queue_refs)
+    ok, _ = _call(ld, _DESTROY, id)
+    @test ok && gd.thread.queue_refs[n] !== nothing && LK.queue_of_blob(gd, id).destroyed
+end
+
 @testset "THR-T7 r01: is_message_queue/1 (pl-thread.c:5835-5853)" begin
     gd, ld = _gd_ld()
     ok, _ = _call(ld, _ISQ, _a(:a))                                                  # no queue table yet (swipl: false)
@@ -153,7 +186,7 @@ _qof(gd, i::Int) = gd.thread.queue_refs[i]::LK.message_queue{_P}
     ok, _ = _call(ld, _ISQ, _a(:a))
     @test ok
     @test !LK.holdsLock(gd, LK.L_THREAD) &&
-        all(i -> !islocked(_qof(gd, i).mutex), 1:length(gd.thread.queue_refs))
+        _unlocked(gd)
 end
 
 @testset "THR-T7 r02: message_queue_property/2 of one queue, one property (pl-thread.c:5863-5927, 5964-6085)" begin
@@ -308,7 +341,7 @@ end
     res = _all(ld, _PROP, _v(), _c(:alias, _a(:a)))
     @test length(res) == 1
     @test !LK.holdsLock(gd, LK.L_THREAD) &&
-        all(i -> !islocked(_qof(gd, i).mutex), 1:length(gd.thread.queue_refs))
+        _unlocked(gd)
 end
 
 @testset "THR-T7 r05: message_queue_property/2 errors (pl-thread.c:5964-6085, 8375-8399)" begin
@@ -348,7 +381,7 @@ end
     ok, _ = _call(ld, _PROP, anon, _c(:size, _v()))
     @test !ok && _formal(ld) == ["existence_error", "message_queue", "<other>"]
     @test LK.PL_exception(ld, 0) == 0 && !LK.holdsLock(gd, LK.L_THREAD)
-    @test all(i -> !islocked(_qof(gd, i).mutex), 1:length(gd.thread.queue_refs))
+    @test _unlocked(gd)
 end
 
 @testset "THR-T7 r06: message_queue_set/2 (pl-thread.c:6088-6132)" begin
@@ -508,7 +541,7 @@ end
     @test all(
         e -> (e.flags & LK.PL_FA_NONDETERMINISTIC) == 0,
         filter(
-            e -> e.predicate_name != "message_queue_property",
+            e -> !(e.predicate_name in ("message_queue_property", "thread_property")),
             collect(LK.PL_predicates_from_thread)
         )
     )

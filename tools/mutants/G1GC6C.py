@@ -1,6 +1,6 @@
 # ORIGINAL: G1-GC G1-6c's mutant list; the driver of the stack collector is a port of pl-gc.c at the pin, the list itself is the kernel's own.
 # tools/mutants/G1GC6C.py — the mutation battery of G1-GC step G1-6c, the DRIVER of the stack collector: src/pl-gcdriver.jl (garbageCollect with its
-# mark_bar fix and its finally, gc_get_vmi_state/gc_restore_vmi_state, gc_count_gvar_refs, gcEnsureSpace, clear_unused_stack, tight, growStacks_tight!,
+# mark_bar fix and its finally, gc_get_vmi_state/gc_restore_vmi_state, gcEnsureSpace, clear_unused_stack, tight,
 # shiftTightStacks!). NOTHING was run when this list was drafted: the kills below are read off the rows of test/core_lang/test_gc_driver.jl, the CI
 # battery is the verdict. Run ONCE, in CI (.github/workflows/mutation.yml). Format: tools/mutate_drive.py's (as G1GC4.py): `id`, `file`, `old` (must
 # occur EXACTLY once), `new`, optional `equivalent` and `targets`.
@@ -13,9 +13,8 @@
 #   LQ = "a live query: the decline without a callback, the VM state, the collection with one"
 #   CU = "clear_unused_stack writes nothing (a release build of swipl)"
 #   VS = "gc_get_vmi_state and gc_restore_vmi_state: the state of no query, lTop put back"
-#   GV = "gc_count_gvar_refs counts the global-stack values of the nb_ variables only"
 #   ES = "gcEnsureSpace: the terms of lneeded, the spare arm, the growing arm, the overflow"
-#   TG = "tight, growStacks_tight!, shiftTightStacks!: the formula of pl-gc.c tight() in positions"
+#   TG = "tight, shiftTightStacks!: the formula of pl-gc.c tight()"
 # TARGETS (audit D-0238): the driver is reached by test/core_lang/test_gc_driver.jl (its own rows) and, through `garbageCollect` and `considerGC`, by
 #   test_g1gc_safe_points.jl; the phases it calls are the rows of test_gc_mark.jl, test_gc_sweep.jl, test_gc_trail.jl. test_gc_vmi_state.jl (G1-2b) runs whole
 #   collections through the provider the safe points pass (D-0238).
@@ -82,8 +81,8 @@ MUTANTS = [
       "        term_refs_to_gvars(ld, gvar_saves, saved_bar_at)\n",
       "        nothing\n"),
     m("G1GC6C-P3 garbageCollect: the statistics record is never ended (KILL DL: `rec.global_after < rec.global_before`)",
-      "    gc_stat_end!(ld, ld.gc.stats)\n",
-      "    nothing\n"),
+      "    stats = gc_stat_end!(ld, ld.gc.stats)\n",
+      "    stats = last_gc_stats(ld.gc.stats)\n"),
     m("G1GC6C-P4 garbageCollect: the inference count at the end is 0 (KILL SG: `ld.gc.inferences == ld.statistics.inferences == 424242`)",
       "ld.gc.inferences = ld.statistics.inferences",
       "ld.gc.inferences = 0"),
@@ -109,20 +108,13 @@ MUTANTS = [
     m("G1GC6C-V6 gc_restore_vmi_state: a saved lTop above the present one is not raised (KILL VS: `ld.lTop == lt0 + 3`)",
       "        ld.lTop = vm.lSave\n",
       "        nothing\n"),
-    # ---- gc_count_gvar_refs
-    m("G1GC6C-G1 gc_count_gvar_refs: a global value counts twice (KILL GV: 1 and 2 expected; NB: `== 1`)",
-      "        _gc_is_global_ref(w) && (n += 1)",
-      "        _gc_is_global_ref(w) && (n += 2)"),
     # ---- gcEnsureSpace
-    m("G1GC6C-S1 gcEnsureSpace: only the hint counts the global variables (KILL ES: the (hint 0, real 1) and (3, 1) rows)",
-      "ngv = max(ld.gvar_grefs, gc_count_gvar_refs(ld))",
-      "ngv = ld.gvar_grefs"),
-    m("G1GC6C-S2 gcEnsureSpace: only the real count counts the global variables (KILL ES: the (hint 5, real 0) row)",
-      "ngv = max(ld.gvar_grefs, gc_count_gvar_refs(ld))",
-      "ngv = gc_count_gvar_refs(ld)"),
-    m("G1GC6C-S3 gcEnsureSpace: the global variables' frame has one spare slot less (KILL ES: the exact-fit-plus-one rows use the spare)",
-      "lneeded += SIZEOF_FLIFRAME + ngv + 2",
-      "lneeded += SIZEOF_FLIFRAME + ngv + 1"),
+    m("G1GC6C-S1 gcEnsureSpace: the global variables are not counted (KILL ES: the rows n = 5 and 1, one past the exact fit)",
+      "    if ld.gvar_grefs != 0                           # if ( LD->gvar.grefs )\n",
+      "    if false                                        # if ( LD->gvar.grefs )\n"),
+    m("G1GC6C-S3 gcEnsureSpace: the global variables' frame has one slot less (KILL ES: the exact-fit-plus-one rows use the spare)",
+      "lneeded += SIZEOF_FLIFRAME + ld.gvar_grefs\n",
+      "lneeded += SIZEOF_FLIFRAME + ld.gvar_grefs - 1\n"),
     m("G1GC6C-S4 gcEnsureSpace: the frozen bar needs no position (KILL ES: `frozen_bar = 1` at lMax must use the spare)",
       "        lneeded += 1\n",
       "        lneeded += 0\n"),
@@ -135,28 +127,32 @@ MUTANTS = [
     m("G1GC6C-S7 gcEnsureSpace: a growth answers BOOLEX_TRUE, the caller keeps a stale VM state (KILL ES: `== BOOLEX_FALSE` past the spare)",
       "            rc = BOOLEX_FALSE\n",
       "            rc = BOOLEX_TRUE\n"),
-    # ---- clear_unused_stack, tight, growStacks_tight!, shiftTightStacks!
+    # ---- clear_unused_stack, tight, shiftTightStacks!
     m("G1GC6C-C1 clear_unused_stack: it writes (KILL CU: `_gd_snap(ld) == sn`, lTop moved)",
       "function clear_unused_stack(ld::PL_local_data{T})::Nothing where {T}\n    return nothing",
       "function clear_unused_stack(ld::PL_local_data{T})::Nothing where {T}\n    ld.lTop += 1\n    return nothing"),
     m("G1GC6C-T1 tight: a fourth of the stack is the least room (KILL TG: one position under the boundary must be tight)",
-      "min_room = size ÷ 3                             # sizeStackP(s)/3",
-      "min_room = size ÷ 4                             # sizeStackP(s)/3"),
-    m("G1GC6C-T2 tight: the LOCAL_MARGIN floor never applies (KILL TG: the 300-position stack must be tight)",
-      "if min_room < LOCAL_MARGIN                      # s->min_free",
-      "if min_room > LOCAL_MARGIN                      # s->min_free"),
+      "    min_room = size ÷ 3\n",
+      "    min_room = size ÷ 4\n"),
+    m("G1GC6C-T2 tight: the min_free floor never applies (KILL TG: the small local stack, one position under LOCAL_MARGIN)",
+      "    if min_room < min_free                          # if ( min_room < s->min_free )\n",
+      "    if false                                        # if ( min_room < s->min_free )\n"),
     m("G1GC6C-T3 tight: the room equal to the least is tight (KILL TG: `room == min_room + gap` is not tight)",
-      "if ld.lMax - ld.lTop < min_room + spare_gap     # roomStackP(s) < min_room + spare_gap",
-      "if ld.lMax - ld.lTop <= min_room + spare_gap    # roomStackP(s) < min_room + spare_gap"),
+      "    if 0 <= room < min_room + spare_gap  ",
+      "    if 0 <= room <= min_room + spare_gap "),
     m("G1GC6C-T4 tight: the spare gap has the wrong sign (KILL TG: the `local_def_spare - 7` row moves the boundary)",
-      "spare_gap = ld.local_def_spare - ld.local_spare",
-      "spare_gap = ld.local_spare - ld.local_def_spare"),
-    m("G1GC6C-T5 growStacks_tight!: a stack that did not grow answers BOOLEX_TRUE (KILL TG: `LOCAL_OVERFLOW` at stacks_limit = 1)",
-      "return after > before ? BOOLEX_TRUE : LOCAL_OVERFLOW",
-      "return after >= before ? BOOLEX_TRUE : LOCAL_OVERFLOW"),
-    m("G1GC6C-T6 growStacks_tight!: a request of 0 grows the stack (KILL TG: `(lMax, local_spare)` unchanged after `growStacks_tight!(ld, 0)`)",
-      "    l == 0 && return BOOLEX_TRUE\n",
-      "    nothing\n"),
+      "    spare_gap = 8 * _spare_gap(ld, which)",
+      "    spare_gap = -8 * _spare_gap(ld, which)"),
+    m("G1GC6C-T5 tight: the trail does not look at the global stack (KILL TG: the empty trail beside a large global stack)",
+      "    if which === :trail  ",
+      "    if which === :never  "),
+    m("G1GC6C-T6 shiftTightStacks!: the global stack does not ask (KILL TG: the global row)",
+      """        return growStacks(ld, l, g, t)
+    else
+        clear_unused_stack""",
+      """        return growStacks(ld, l, 0, t)
+    else
+        clear_unused_stack"""),
     m("G1GC6C-T7 shiftTightStacks!: a stack that is not tight grows, a tight one does not (KILL TG: the unchanged row and `== 2 * before`)",
       "if (l | g | t) != 0",
       "if (l | g | t) == 0"),

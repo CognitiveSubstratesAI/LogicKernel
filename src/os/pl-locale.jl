@@ -13,26 +13,29 @@
 # DIVERGES (the design changes, all of them):
 #   * The locale table is a `Vector` in creation order, not a hash table: the order in which `locale_property(-L, ...)`
 #     enumerates several locales is NOT upstream's (rows must not enumerate more than one locale).
-#   * The strings are `String`s (upstream `wchar_t *`). `ls_to_wcs` reads the bytes of `localeconv()` as UTF-8: invalid UTF-8,
-#     or 16 or more characters (`LSTR_MAX`), print "Illegal locale string: ..." on stderr (`Sdprintf`) and give the fallback.
-#   * The kernel's streams carry no locale (`IOSTREAM` has no `locale` field): `Ssetlocale` in `set_locale/1`,
-#     `initDefaultsStreamsLocale` and `initStreamLocale` are NOT PORTED, and `locale(L)` of open/4 and set_stream/2 stays the
-#     refusal of src/os/pl-file.jl.
-#   * The blob type has no hook slots (`PL_blob_t` has none, as src/pl-dbref.jl): `acquire_locale_ref` is called by
-#     `unifyLocale` for an atom it has just made; `release_locale_ref`, `write_locale_ref`, `save_locale_ref` and
-#     `load_locale_ref` are NOT PORTED (no atom GC: a blob keeps its locale for ever). The blob's payload is the number of the
-#     locale in `gd.locale.refs` (`PL_locale_rec.serial`).
-#   * `LD->locale.current` lives in `gd.locale.current` (the kernel runs one thread; TH1 moves it).
+#   * The strings are `String`s (upstream `wchar_t *`). `ls_to_wcs` reads the bytes of `localeconv()` in the thread's locale, as
+#     upstream; an illegal sequence, or 16 or more characters (`LSTR_MAX`), print "Illegal locale string: ..." on stderr (`Sdprintf`).
+#   * A stream holds a SNAPSHOT of its locale's three strings (`IOSTREAM.locale`, a `PL_locale`, src/os/pl-stream.jl), not the
+#     shared object: `setlocale/3`'s `update_locale` of the default locale does not reach a stream made before it (path to
+#     close: `PL_locale_rec` non-parametric and defined before `IOSTREAM`). `Snew` has no engine, so `initStreamLocale` is called
+#     by the creators that have one (`setupOutputRedirect`, `tellString`, `open/4`,
+#     `set_standard_stream!`), and `initDefaultsStreamsLocale` by `initIO`; a stream made elsewhere (`Sopen_string`, the
+#     `Sopen_file`/`Sopenmem` of a library helper) has no locale (`nothing`: the C locale in format/2). `locale(L)` of open/4 and
+#     set_stream/2 and `stream_property(S, locale(L))` stay the refusal of src/os/pl-file.jl.
+#   * The blob type has all its hooks; the atom collector calls `release` (`_agc_may_free`, src/pl-fli.jl).
+#     A stream counts a reference on the locale of its snapshot (`Ssetlocale`, `S__close`). The blob's payload is the number of the locale in `gd.locale.refs` (`PL_locale_rec.serial`).
+#   * `LD->locale.current` is `ld.locale_current`: a new thread takes its creator's (`copy_local_data!`), a finished one releases it.
 #   * `fill_locale_from_name!` returns `(ok, errno)`; the `#else` branch (`setlocale` save/restore under `L_LOCALE`) is NOT
 #     PORTED (glibc has `newlocale`). `PL_no_memory` paths are dropped (Julia throws).
 #   * `locale_property/2`'s retry state is one `Int` (`_lenc`): the position in the table (or the number of the locale), the two
 #     flags and the property index; upstream's `lprop_enum` is a foreign state. A locale destroyed between two retries is
 #     seen as the next table position.
-#   * `localeconv` (pl-locale.c:59-76) is the `#ifndef HAVE_LOCALECONV` fallback: not ported, the `ccall` below is the libc's. `my_wcsdup`
-#     (pl-locale.c:79-89, in use because of the `#undef HAVE_WCSDUP` at :42) copies a `wchar_t *`: a `String` is immutable, the
-#     assignment `l.decimal_point = proto.decimal_point` is the copy.
+#   * `localeconv` (pl-locale.c:59-76) is the `#ifndef HAVE_LOCALECONV` fallback: ported as the table it returns, and not called
+#     (`_read_lconv` is the libc's, which this host has). `my_wcsdup` (pl-locale.c:79-89, in use because of the `#undef HAVE_WCSDUP`
+#     at :42) copies a `wchar_t *`: here a `String`'s copy, which `new_locale` calls where upstream calls `wcsdup`.
+#     `initStreamLocale` (pl-locale.c:968) is below: `IOSTREAM.locale` holds a snapshot of the locale (see `PL_locale`, src/os/pl-stream.jl).
 #   * the four blob hooks (`write_locale_ref`, `release_locale_ref`, `save_locale_ref`, `load_locale_ref`) are the list above's.
-#   * `get_prop_def` (pl-thread.c) has no other user in the kernel yet: `_locale_get_prop_def` is its twin for `lprop_list`.
+#   * `get_prop_def` is pl-thread.c's, ported once in src/pl-thread.jl; `lprop_list` hands it its names (`_lprop_names`).
 # allow-new-artifact: a port of the pin's src/os/pl-locale.c, read at 18168e62 (git show); no new design
 
 # ── constants ────────────────────────────────────────────────────────────────────────────────────────
@@ -56,16 +59,46 @@ const LOCALE_NEWLOCALE_MASK = (1 << Int(LC_CTYPE)) | (1 << Int(LC_NUMERIC))
 # ── the numeric strings ──────────────────────────────────────────────────────────────────────────────
 
 # PORT: pl-locale.c ls_to_wcs
-# DIVERGES: the bytes of the C string are the argument; see the header (UTF-8, `Sdprintf` is a line on stderr: the kernel's
-# `Serror` IO, `_std_io(Base.stderr, 2)`, a concrete union of IO types so the call does not dispatch at run time).
+# DIVERGES: the bytes of the C string are the argument; `mbsrtowcs(buf, &in, LSTR_MAX, &state)` is a loop over `mbrtowc`; `Sdprintf` is a
+# line on stderr: the kernel's `Serror` IO, `_std_io(Base.stderr, 2)`, a concrete union of IO types so the call does not dispatch at run time.
 "The wide text of the C string `bytes` (a numeric string of a locale); `on_error` when it has no valid text (pl-locale.c)."
 function ls_to_wcs(bytes::Vector{UInt8}, on_error::String)::String
-    s = String(copy(bytes))
-    if isvalid(s) && length(s) < LSTR_MAX                       # mbsrtowcs(buf, &in, LSTR_MAX, &state); in == NULL
-        return s
+    mbs = zeros(UInt8, MBSTATE_BYTES)                           # memset(&state, 0, sizeof(state))
+    buf = Char[]
+    in = 1                                                      # the start of the first character not converted
+    i = 1
+    while length(buf) < LSTR_MAX
+        if i > length(bytes)                                    # the NUL of the C string
+            in == i && return String(buf)                       # in == NULL
+            break                                               # inside a sequence: illegal
+        end
+        rc, wc = ansi_mbrtowc(bytes[i], mbs)
+        rc == -1 && break
+        i += 1
+        if rc != -2
+            push!(buf, Char(wc))
+            in = i
+        end
     end
-    println(_std_io(Base.stderr, 2), "Illegal locale string: ", s)   # Sdprintf("Illegal locale string: %s\n", in): to Serror
+    rest = String(bytes[in:end])
+    println(_std_io(Base.stderr, 2), "Illegal locale string: ", rest)   # Sdprintf("Illegal locale string: %s\n", in): to Serror
     return on_error
+end
+
+# PORT: pl-locale.c localeconv
+# DIVERGES: upstream's is `static struct lconv defl` returned by address, for a host with no `localeconv()`; here the bytes of
+# its three strings (`.`, `,` and `\003\003`) as `_read_lconv` returns them, a fresh tuple each time. It is the table of a host
+# without libc's `localeconv`: `_read_lconv` is what the kernel calls, so this one runs from a test only.
+"The fallback `(decimal_point, thousands_sep, grouping)` of a host with no `localeconv()`: `.`, `,` and groups of three (pl-locale.c)."
+function localeconv()::NTuple{3, Vector{UInt8}}
+    return (UInt8[0x2e], UInt8[0x2c], UInt8[0x03, 0x03])
+end
+
+# PORT: pl-locale.c my_wcsdup
+# DIVERGES: a `String` for the `wchar_t *`; the copy is a new `String` of the same bytes, and `NULL` for no memory is Julia's throw.
+"A copy of the string `in` (pl-locale.c)."
+function my_wcsdup(in::String)::String
+    return String(copy(Vector{UInt8}(codeunits(in))))
 end
 
 # ORIGINAL: the three strings of libc's `struct lconv` that pl-locale.c reads (`decimal_point`, `thousands_sep`,
@@ -139,10 +172,10 @@ end
 function new_locale(
     ::Type{T}, proto::Union{Nothing, PL_locale_rec{T}}
 )::PL_locale_rec{T} where {T}
-    l = PL_locale_rec{T}(nothing, nothing, LOCALE_MAGIC, 0, "", "", Int[0], 0)
+    l = PL_locale_rec{T}(nothing, nothing, LOCALE_MAGIC, Threads.Atomic{Int}(0), "", "", Int[0], 0)
     if proto !== nothing
-        l.decimal_point = proto.decimal_point                   # wcsdup(proto->decimal_point)
-        l.thousands_sep = proto.thousands_sep
+        l.decimal_point = my_wcsdup(proto.decimal_point)        # wcsdup(proto->decimal_point)
+        l.thousands_sep = my_wcsdup(proto.thousands_sep)
         l.grouping = copy(proto.grouping)                       # strdup(proto->grouping)
     else
         ok, _ = fill_locale_from_name!(l, "")
@@ -162,8 +195,9 @@ function free_locale_strings!(l::PL_locale_rec{T})::Nothing where {T}
 end
 
 # PORT: pl-locale.c free_locale
-# DIVERGES: `PL_unregister_atom(l->alias)` and `PL_free` have no twin (no atom GC, Julia's GC); the locale is marked freed
-# (`magic` 0) so `getLocale`'s assertion would see a stale reference.
+# DIVERGES: `PL_free` has no twin (Julia's GC); `PL_unregister_atom(l->alias)` is left out because the alias is `nothing` at every
+# call: the alias holds a reference on the locale, so it is not freed while it has one. The locale is marked freed (`magic` 0) so
+# `getLocale`'s assertion would see a stale reference.
 "Free the locale `l` (pl-locale.c)."
 function free_locale(l::PL_locale_rec{T})::Nothing where {T}
     free_locale_strings!(l)
@@ -187,16 +221,16 @@ end
 # PORT: pl-locale.c acquireLocale
 "Count a new reference to `l` (pl-locale.c)."
 function acquireLocale(l::PL_locale_rec{T})::PL_locale_rec{T} where {T}
-    l.references += 1
+    Threads.atomic_add!(l.references, 1)
     return l
 end
 
 # PORT: pl-locale.c releaseLocale
 "Drop a reference to `l`; free it when nothing names it any more (pl-locale.c)."
 function releaseLocale(l::PL_locale_rec{T})::Nothing where {T}
-    @assert l.references > 0
-    l.references -= 1
-    if l.references == 0 && l.symbol === nothing && l.alias === nothing
+    @assert l.references[] > 0
+    Threads.atomic_sub!(l.references, 1)
+    if l.references[] == 0 && l.symbol === nothing && l.alias === nothing
         free_locale(l)
     end
     return nothing
@@ -212,7 +246,9 @@ function _loc_atoms_equal(a, b)::Bool
     return !is_blob(a) && !is_blob(b) && sym_key(a) == sym_key(b)
 end
 
-# ORIGINAL: `lookupHTableWP(GD->locale.localeTable, alias)` on the table vector: its position, 0 when absent.
+# DIVERGES: upstream's `localeTable` is a hash table a reader walks while another thread adds; ours is a vector, so every reader takes
+# `L_LOCALE`, the lock upstream takes for the add (`alias_locale`).
+# ORIGINAL: `lookupHTableWP(GD->locale.localeTable, alias)` on the table vector: its position, 0 when absent. The caller holds `L_LOCALE`.
 "The position of the locale named `alias` in the table, or 0."
 function _locale_table_index(gd::PL_global_data{T}, alias::T)::Int where {T}
     tbl = gd.locale.table
@@ -229,22 +265,46 @@ end
 function _locale_lookup(
     gd::PL_global_data{T}, alias::T
 )::Union{Nothing, PL_locale_rec{T}} where {T}
-    i = _locale_table_index(gd, alias)
-    return i == 0 ? nothing : gd.locale.table[i]
+    PL_LOCK(gd, L_LOCALE)
+    try
+        i = _locale_table_index(gd, alias)
+        return i == 0 ? nothing : gd.locale.table[i]
+    finally
+        PL_UNLOCK(gd, L_LOCALE)
+    end
+end
+
+# ORIGINAL: one step of `advanceTableEnum(state->e, …)` on the table vector: the entry `x`, `nothing` past the end.
+"The `x`-th locale of the table, or `nothing` when there is none."
+function _locale_table_at(
+    gd::PL_global_data{T}, x::Int
+)::Union{Nothing, PL_locale_rec{T}} where {T}
+    PL_LOCK(gd, L_LOCALE)
+    try
+        return x <= length(gd.locale.table) ? gd.locale.table[x] : nothing
+    finally
+        PL_UNLOCK(gd, L_LOCALE)
+    end
 end
 
 # PORT: pl-locale.c alias_locale as _alias_locale_table!
 # DIVERGES: split in two: this is the success branch (`addNewHTableWP`, `l->alias`, `l->references++`), false when the alias is
-# taken; `alias_locale` raises the error. `PL_register_atom` has no twin (no atom GC).
+# taken; `alias_locale` raises the error.
 "Enter `l` in the table under `alias`; false when the alias is taken, with nothing changed (pl-locale.c)."
 function _alias_locale_table!(
     gd::PL_global_data{T}, l::PL_locale_rec{T}, alias::T
 )::Bool where {T}
-    _locale_table_index(gd, alias) == 0 || return false
-    push!(gd.locale.table, l)                                   # addNewHTableWP(GD->locale.localeTable, alias, l)
-    l.alias = alias
-    l.references += 1                                           # acquireLocale(), but that will deadlock
-    return true
+    PL_LOCK(gd, L_LOCALE)
+    try
+        _locale_table_index(gd, alias) == 0 || return false
+        push!(gd.locale.table, l)                                   # addNewHTableWP(GD->locale.localeTable, alias, l)
+        l.alias = alias
+        _registered_atom_word!(gd.atoms, gd.atom_symbols, alias)    # PL_register_atom(alias)
+        Threads.atomic_add!(l.references, 1)          # acquireLocale(), but that will deadlock
+        return true
+    finally
+        PL_UNLOCK(gd, L_LOCALE)
+    end
 end
 
 # PORT: pl-locale.c alias_locale
@@ -252,32 +312,31 @@ end
 function alias_locale(
     gd::PL_global_data{T}, ld::PL_local_data{T}, l::PL_locale_rec{T}, alias::T
 )::Bool where {T}
-    if _locale_table_index(gd, alias) != 0
-        obj = PL_new_term_ref(ld)
-        PL_put_atom(ld, obj, alias)
-        return PL_error(
-            ld, "locale_create", 2, "Alias name already taken",
-            ERR_PERMISSION, mk_sym(T, :create), mk_sym(T, :locale), obj
-        )
-    end
-    return _alias_locale_table!(gd, l, alias)
+    _alias_locale_table!(gd, l, alias) && return true          # (the test and the add under one L_LOCALE)
+    obj = PL_new_term_ref(ld)
+    PL_put_atom(ld, obj, alias)
+    return PL_error(
+        ld, "locale_create", 2, "Alias name already taken",
+        ERR_PERMISSION, mk_sym(T, :create), mk_sym(T, :locale), obj
+    )
 end
 
 # PORT: pl-locale.c free_locale_symbol
-# DIVERGES: the locale is the argument (upstream: the table entry's key and value); `PL_unregister_atom` has no twin.
+# DIVERGES: the database and the locale are the arguments (upstream: the table entry's key and value; the key is `l.alias`).
 "A table entry goes: the locale loses its alias and its reference (pl-locale.c)."
-function free_locale_symbol(l::PL_locale_rec{T})::Nothing where {T}
+function free_locale_symbol(gd::PL_global_data{T}, l::PL_locale_rec{T})::Nothing where {T}
+    alias = l.alias
     l.alias = nothing
+    if alias !== nothing
+        PL_unregister_atom(
+            gd.atoms, _uncounted_atom_word!(gd.atoms, gd.atom_symbols, alias)
+        )
+    end
     releaseLocale(l)
     return nothing
 end
 
 # ── the blob and the Prolog handle ───────────────────────────────────────────────────────────────────
-
-# PORT: pl-locale.c locale_blob
-# DIVERGES: no hook slots (see the header): unique by payload, non-text, named `locale`.
-"The blob type of a locale handle (pl-locale.c `locale_blob`)."
-const locale_blob = PL_blob_t(PL_BLOB_UNIQUE, "locale")
 
 # ORIGINAL: the number of a locale as the 8 bytes of its blob (`locale_ref.data` upstream, a pointer).
 "The 8 bytes of a locale blob: the locale's number in `gd.locale.refs`, little-endian."
@@ -299,8 +358,15 @@ end
 "The number of the locale `l` in `gd.locale.refs`; a locale gets its number the first time it needs one."
 function _locale_serial!(gd::PL_global_data{T}, l::PL_locale_rec{T})::Int where {T}
     if l.serial == 0
-        push!(gd.locale.refs, l)
-        l.serial = length(gd.locale.refs)
+        refs = gd.locale.refs
+        lock(refs.lock)                                         # two threads may want the first number
+        try
+            if l.serial == 0
+                l.serial = registry_add!(refs, l)
+            end
+        finally
+            unlock(refs.lock)
+        end
     end
     return l.serial
 end
@@ -312,6 +378,78 @@ function acquire_locale_ref(l::PL_locale_rec{T})::Nothing where {T}
     acquireLocale(l)
     return nothing
 end
+
+# PORT: pl-locale.c release_locale_ref
+# DIVERGES: the database is an argument; no `PL_LOCK(L_LOCALE)`: its caller is the atom collector (`_agc_may_free`, src/pl-fli.jl), which
+# runs beside no other thread.
+"The blob `aref` goes: its locale loses the blob's reference and is freed with the last one, else forgets its blob handle (pl-locale.c)."
+function release_locale_ref(gd::PL_global_data{T}, aref::T)::Bool where {T}
+    l = _locale_blob_ref(gd, aref)::PL_locale_rec{T}            # locale_ref *ref = PL_blob_data(aref, NULL, NULL)
+    Threads.atomic_sub!(l.references, 1)
+    if l.references[] == 0
+        free_locale(l)
+    else
+        l.symbol = nothing                                      # ref->data->symbol = 0
+    end
+    return true
+end
+
+"The `release` slot of `locale_blob`: `release_locale_ref` of the locale the atom word holds."
+function release_locale_ref(ld::PL_local_data{T}, aref::word)::Bool where {T}
+    gd = _query_gd(ld)
+    return release_locale_ref(gd, _blob_term!(gd.atoms, gd.atom_symbols, T, aref))
+end
+
+"The `acquire` slot of `locale_blob`: `acquire_locale_ref` of the locale (`PL_blob_data`)."
+acquire_locale_ref(l::PL_locale_rec{T}, aref::UInt64) where {T} = acquire_locale_ref(l)
+
+# ORIGINAL: `((locale_ref*)PL_blob_data(aref, NULL, NULL))->data` of the three hooks below: the locale's number.
+"The number in `gd.locale.refs` that the locale blob atom `aref` holds."
+function _locale_word_serial(ld::PL_local_data, aref::word)::Int
+    return Int(reinterpret(Int64, atomValue(ld.atoms, aref).name[1:8])[1])
+end
+
+# PORT: pl-locale.c write_locale_ref
+# DIVERGES: the slot takes the local data first; `%p` is the locale's number in `gd.locale.refs` (hex, `0x`).
+"Write a locale blob as `<locale>(0x…)` (pl-locale.c)."
+function write_locale_ref(
+    ld::PL_local_data{T}, s::IOSTREAM, aref::word, flags::Int
+)::Bool where {T}
+    Sfputs("<locale>(0x" * string(_locale_word_serial(ld, aref); base=16) * ")", s)
+    return true
+end
+
+# PORT: pl-locale.c save_locale_ref
+# DIVERGES: the local data is an argument (`PL_warning` is `PL_warningX`); `%p` as `write_locale_ref`; `fd` is not read.
+"Saving a locale blob is refused with a warning: false (pl-locale.c)."
+function save_locale_ref(ld::PL_local_data{T}, aref::word, fd::IOSTREAM)::Bool where {T}
+    return PL_warningX(
+        _query_gd(ld), ld,
+        "Cannot save reference to <locale>(0x" *
+        string(_locale_word_serial(ld, aref); base=16) * ")"
+    )
+end
+
+# PORT: pl-locale.c load_locale_ref
+# DIVERGES: the local data is an argument (`PL_new_atom` needs the table); `fd` is not read. No qlf reader calls the slot yet.
+"The atom a loaded locale blob becomes: `<saved-locale-ref>` (pl-locale.c)."
+function load_locale_ref(ld::PL_local_data, fd::IOSTREAM)::word
+    return lookupAtom(_query_gd(ld).atoms, Vector{UInt8}(codeunits("<saved-locale-ref>")))   # PL_new_atom
+end
+
+# PORT: pl-locale.c locale_blob
+# DIVERGES: `compare` is NULL upstream.
+"The blob type of a locale handle (pl-locale.c `locale_blob`)."
+const locale_blob = PL_blob_t(
+    PL_BLOB_UNIQUE,
+    "locale",
+    release_locale_ref,
+    nothing,
+    write_locale_ref,
+    acquire_locale_ref,
+    save_locale_ref,
+    load_locale_ref
+)
 
 # PORT: pl-locale.c unifyLocale
 # DIVERGES: the database and the local data are arguments; the blob is made by `lookupBlob` (see the header).
@@ -328,11 +466,12 @@ function unifyLocale(
         return PL_unify_atom(ld, t, ls)
     end
     bytes = _locale_ref_bytes(_locale_serial!(gd, l))
-    w, fresh = lookupBlob(gd.atoms, bytes, length(bytes), locale_blob)    # PL_put_blob(b, &l, sizeof(l), &locale_blob)
+    w, _ = lookupBlob(gd.atoms, bytes, length(bytes), locale_blob, l)    # PL_put_blob(b, &l, sizeof(l), &locale_blob)
     a = _blob_term!(gd.atoms, gd.atom_symbols, T, w)
-    fresh && acquire_locale_ref(l)
     l.symbol = a                                                # PL_get_atom(b, &l->symbol)
-    return PL_unify_atom(ld, t, a)
+    rc = PL_unify_atom(ld, t, a)                                # PL_unify(t, b)
+    PL_unregister_atom(gd.atoms, w, ld)                         # PL_put_blob: PL_unregister_atom(a), lookupBlob's reference
+    return rc
 end
 
 # PORT: pl-locale.c getLocale
@@ -345,7 +484,7 @@ function getLocale(
     a === nothing && return nothing
     l::Union{Nothing, PL_locale_rec{T}} = nothing
     if _atom_is(a, "current_locale")                            # a == ATOM_current_locale
-        l = gd.locale.current
+        l = ld.locale_current
     else
         l = _locale_blob_ref(gd, a)
         if l === nothing
@@ -390,7 +529,7 @@ function locale_decimal_point_property(
     ld::PL_local_data{T}, l::PL_locale_rec{T}, prop::term_t
 )::Bool where {T}
     isempty(l.decimal_point) && return false
-    return PL_unify_atom(ld, prop, mk_sym(T, Symbol(l.decimal_point)))      # PL_unify_wchars(prop, PL_ATOM, ...)
+    return PL_unify_atom(ld, prop, mk_sym(T, _sym_of_text(String(l.decimal_point))))      # PL_unify_wchars(prop, PL_ATOM, ...)
 end
 
 # PORT: pl-locale.c locale_thousands_sep_property
@@ -399,7 +538,7 @@ function locale_thousands_sep_property(
     ld::PL_local_data{T}, l::PL_locale_rec{T}, prop::term_t
 )::Bool where {T}
     isempty(l.thousands_sep) && return false
-    return PL_unify_atom(ld, prop, mk_sym(T, Symbol(l.thousands_sep)))
+    return PL_unify_atom(ld, prop, mk_sym(T, _sym_of_text(String(l.thousands_sep))))
 end
 
 # ORIGINAL: `s[i]` of a C string held as a vector ended by 0: the 0 past its end.
@@ -452,6 +591,9 @@ const lprop_list = (
     tprop(:grouping, 4)
 )
 
+# ORIGINAL: the names of `lprop_list`, the form `get_prop_def` (src/pl-thread.jl) takes.
+const _lprop_names = map(p -> p.functor, lprop_list)
+
 # ORIGINAL: the call `LDFUNCP(*state->p->function)(state->l, arg)` on the function number `p.fn`.
 "Run the property function number `fn` of `lprop_list` on the locale `l` and the argument `arg`."
 function _lprop_call(
@@ -461,29 +603,6 @@ function _lprop_call(
     fn == 2 && return locale_decimal_point_property(ld, l, arg)
     fn == 3 && return locale_thousands_sep_property(ld, l, arg)
     return locale_grouping_property(ld, l, arg)
-end
-
-# PORT: pl-thread.c get_prop_def as _locale_get_prop_def
-# DIVERGES: returns `(status, index)`: status 1 (found, the index in `lprop_list`), 0 (variable) or -1 (the error is raised);
-# written for `lprop_list` only (its other callers, the mutex and thread properties, are unwritten).
-"Find the property `t` names in `lprop_list` (pl-thread.c)."
-function _locale_get_prop_def(ld::PL_local_data{T}, t::term_t)::Tuple{Int, Int} where {T}
-    na = PL_get_name_arity(ld, t)                               # PL_get_functor(t, &f)
-    if na !== nothing
-        name, arity = na
-        if arity == 1
-            for i in 1:length(lprop_list)
-                if _atom_is(name, String(lprop_list[i].functor))
-                    return (1, i)
-                end
-            end
-        end
-        PL_error(ld, ERR_DOMAIN, mk_sym(T, :locale_property), t)
-        return (-1, 0)
-    end
-    PL_is_variable(ld, t) && return (0, 0)
-    PL_error(ld, ERR_TYPE, mk_sym(T, :locale_property), t)
-    return (-1, 0)
 end
 
 # ORIGINAL: the state of `locale_property/2` (upstream `lprop_enum`) as one `Int`: `x` is the position in the locale table
@@ -517,7 +636,7 @@ function advance_lstate(
         end
         p = 1
     end
-    if e != 0 && x < length(gd.locale.table)                    # advanceTableEnum(state->e, NULL, &tv)
+    if e != 0 && _locale_table_at(gd, x + 1) !== nothing        # advanceTableEnum(state->e, NULL, &tv)
         return (true, x + 1, p)
     end
     return (false, x, p)
@@ -559,7 +678,7 @@ function pl_locale_property2_va(
 
     if ctl == FRG_FIRST_CALL
         if PL_is_variable(ld, locale)
-            st, pidx = _locale_get_prop_def(ld, property)
+            st, pidx = get_prop_def(ld, property, :locale_property, _lprop_names)
             if st == 1
                 p = pidx
                 if p == 1                                       # state->p->functor == FUNCTOR_alias1
@@ -581,7 +700,7 @@ function pl_locale_property2_va(
         else
             l = getLocale(gd, ld, locale)
             l === nothing && return FFALSE
-            st, pidx = _locale_get_prop_def(ld, property)
+            st, pidx = get_prop_def(ld, property, :locale_property, _lprop_names)
             if st == 1
                 p = pidx
             elseif st == 0
@@ -615,7 +734,8 @@ function pl_locale_property2_va(
     end
 
     while true
-        l = e != 0 ? gd.locale.table[x] : gd.locale.refs[x]
+        l = e != 0 ? _locale_table_at(gd, x) : gd.locale.refs[x]
+        l === nothing && return FFALSE                          # destroyed since the last answer
         if _lprop_call(ld, lprop_list[p].fn, l, arg)
             if ep != 0
                 PL_unify_functor(ld, property, mk_sym(T, lprop_list[p].functor), 1) ||
@@ -740,7 +860,7 @@ function pl_locale_create3_va(
             if lname == "default"
                 nl = new_locale(T, nothing)
             else
-                nl = PL_locale_rec{T}(nothing, nothing, LOCALE_MAGIC, 0, "", "", Int[0], 0)
+                nl = PL_locale_rec{T}(nothing, nothing, LOCALE_MAGIC, Threads.Atomic{Int}(0), "", "", Int[0], 0)
                 ok, e = fill_locale_from_name!(nl, lname)
                 if !ok
                     if e == ENOENT || e == 0
@@ -823,11 +943,21 @@ function pl_locale_destroy1_va(
     l === nothing && return FFALSE
     la = l.alias
     if la !== nothing
-        i = _locale_table_index(gd, la)
-        if i != 0 && gd.locale.table[i] === l                   # deleteHTableWP(GD->locale.localeTable, alias) == l
-            deleteat!(gd.locale.table, i)
-            l.alias = nothing
-            l.references -= 1
+        deleted = false
+        PL_LOCK(gd, L_LOCALE)
+        try
+            i = _locale_table_index(gd, la)
+            if i != 0 && gd.locale.table[i] === l               # deleteHTableWP(GD->locale.localeTable, alias) == l
+                deleteat!(gd.locale.table, i)
+                l.alias = nothing
+                deleted = true
+            end
+        finally
+            PL_UNLOCK(gd, L_LOCALE)
+        end
+        if deleted
+            Threads.atomic_sub!(l.references, 1)
+            PL_unregister_atom(ld, la)
         end
     end
     releaseLocale(l)
@@ -836,8 +966,8 @@ end
 
 # PORT: pl-locale.c set_locale as pl_set_locale1_va
 # (PRED_IMPL("set_locale", 1, set_locale, 0))
-# DIVERGES: the loop that sets the locale of the five standard streams (`Ssetlocale`) is NOT PORTED (see the header). As
-# upstream, the reference `getLocaleEx` acquired is not released when `l` is the current locale already.
+# DIVERGES: the standard streams are the five first of `ld.IO_streams` (`_PL_streams()`); `Ssetlocale` sets a snapshot (see the
+# header). As upstream, the reference `getLocaleEx` acquired is not released when `l` is the current locale already.
 "`set_locale(+Locale)`: make `Locale` the current locale (pl-locale.c)."
 function pl_set_locale1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -845,10 +975,15 @@ function pl_set_locale1_va(
     gd = ld.GD::PL_global_data{T}
     l = getLocaleEx(gd, ld, PL__t0)
     l === nothing && return FFALSE
-    ol = gd.locale.current
+    ol = ld.locale_current
     if l !== ol
-        gd.locale.current = l                                   # already acquired
+        ld.locale_current = l                                   # already acquired
         ol === nothing || releaseLocale(ol)
+        snap = _locale_snapshot(gd, l)
+        for i in 1:5                                            # set locale of standard streams
+            st = ld.IO_streams[i]
+            st === nothing || Ssetlocale(st, snap)
+        end
     end
     return FTRUE
 end
@@ -860,23 +995,84 @@ function pl_current_locale1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     gd = ld.GD::PL_global_data{T}
-    cur = gd.locale.current
+    cur = ld.locale_current
     cur === nothing && return FFALSE
     return unifyLocale(gd, ld, PL__t0, cur, true) ? FTRUE : FFALSE
 end
 
 # ── the C interface ──────────────────────────────────────────────────────────────────────────────────
 
+# ORIGINAL: the three strings of the locale object `l` and its number, the snapshot a stream holds (src/os/pl-stream.jl `PL_locale`); the
+# grouping is copied, so a later edit of `l` does not reach it.
+"The `PL_locale` view of `l`: its decimal point, thousands separator, (a copy of) its grouping and its number."
+function _locale_snapshot(gd::PL_global_data{T}, l::PL_locale_rec{T})::PL_locale where {T}
+    return PL_locale(
+        l.decimal_point, l.thousands_sep, copy(l.grouping), _locale_serial!(gd, l),
+        l.references
+    )
+end
+
+# PORT: pl-locale.c initStreamLocale
+# DIVERGES: the engine (`LD`) is the argument and the stream gets a snapshot (see the header).
+"Give the new stream `s` the current locale of the engine `ld` (pl-locale.c); `true`."
+function initStreamLocale(ld::PL_local_data{T}, s::IOSTREAM)::Bool where {T}
+    l = ld.locale_current
+    l === nothing || Ssetlocale(s, _locale_snapshot(ld.GD::PL_global_data{T}, l))
+    return true
+end
+
+# A METHOD of `initStreamLocale` (its marker is above) for a caller that has the database only: the locale of the calling thread's engine, the
+# default locale where there is none (upstream's `else` of `HAS_LD`).
+"Give the new stream `s` the current locale of the calling thread, or the default locale (pl-locale.c); `true`."
+function initStreamLocale(gd::PL_global_data{T}, s::IOSTREAM)::Bool where {T}
+    ld = _locale_engine(gd)
+    ld === nothing || return initStreamLocale(ld, s)
+    l = gd.locale.default_locale
+    l === nothing || Ssetlocale(s, _locale_snapshot(gd, l))
+    return true
+end
+
+# ORIGINAL: upstream's `GET_LD` for a caller that has the database only. The task's slot names the engine of a thread; the main thread's
+# task has nothing in it, its engine is in the first thread record, or, for an engine the host made without `PL_initialise!`, the last one made.
+"The engine of the calling thread in `gd`, or `nothing`."
+function _locale_engine(gd::PL_global_data{T})::Union{Nothing, PL_local_data{T}} where {T}
+    me = GET_LD(gd)
+    me === nothing || return me
+    info = gd.thread.infos[1]
+    if info !== nothing
+        main = info.thread_data
+        main isa PL_local_data{T} && return main
+    end
+    engines = _host_engines(gd)
+    return isempty(engines) ? nothing : engines[end]
+end
+
+# PORT: pl-locale.c initDefaultsStreamsLocale
+# DIVERGES: the two streams are the arguments (upstream: the first two of `S__iob`, `Sinput` and `Soutput`), the locale the
+# database's default locale; a snapshot (see the header). Called by `initIO`, src/os/pl-file.jl.
+"Give `sin` and `sout` the default locale when they have none (pl-locale.c)."
+function initDefaultsStreamsLocale(
+    gd::PL_global_data{T}, sin::IOSTREAM, sout::IOSTREAM
+)::Nothing where {T}
+    l = gd.locale.default_locale
+    if l !== nothing
+        for s in (sin, sout)
+            s.locale === nothing && Ssetlocale(s, _locale_snapshot(gd, l))
+        end
+    end
+    return nothing
+end
+
 # PORT: pl-locale.c initLocale
-# DIVERGES: the database is the argument (called by `setupProlog`, src/pl-setup.jl, where pl-setup.c:176 calls it);
-# `initDefaultsStreamsLocale` is NOT PORTED (see the header).
-"Register the locale blob type and make the default locale `default`, the system default and the current locale (pl-locale.c)."
+# DIVERGES: the database is the argument (called by `setupProlog`, src/pl-setup.jl, where pl-setup.c:176 calls it); the
+# standard streams do not exist yet (`initIO` makes them per engine), `initDefaultsStreamsLocale` is called by it; there is no engine yet
+# either: `PL_local_data{T}(gd)` takes the default locale as its current one.
+"Register the locale blob type and make the default locale `default`, the system default (pl-locale.c)."
 function initLocale!(gd::PL_global_data{T})::Nothing where {T}
     PL_register_blob_type(gd.atoms, locale_blob, builtin_atom("locale"))
     def = new_locale(T, nothing)
     _alias_locale_table!(gd, def, mk_sym(T, :default))
     gd.locale.default_locale = acquireLocale(def)
-    gd.locale.current = acquireLocale(def)
     return nothing
 end
 
@@ -892,7 +1088,7 @@ function updateLocale(
 end
 
 # PORT: pl-locale.c cleanupLocale
-# DIVERGES: `destroyHTableWP` is `free_locale_symbol` on each entry; the blobs' locales stay (no atom GC).
+# DIVERGES: `destroyHTableWP` is `free_locale_symbol` on each entry; the locale of a blob stays until its atom is collected.
 "Release the default locale and the table (pl-locale.c)."
 function cleanupLocale(gd::PL_global_data{T})::Nothing where {T}
     dl = gd.locale.default_locale
@@ -903,7 +1099,7 @@ function cleanupLocale(gd::PL_global_data{T})::Nothing where {T}
     tbl = copy(gd.locale.table)
     empty!(gd.locale.table)
     for l in tbl
-        free_locale_symbol(l)
+        free_locale_symbol(gd, l)
     end
     return nothing
 end

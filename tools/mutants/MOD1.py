@@ -8,7 +8,7 @@
 # TS is the live differential and the white-box testsets (test/core_lang/test_module_swipl.jl), TP the unit file of
 # the module path (test/core_lang/test_module_path.jl).
 # EQUIVALENT, with the reason: MOD1-S15 (the last super tested by the loop or by the recursion gives one truth value);
-# MOD1-P17 (the only limit that reaches the store is 0, which `code_limit` already is); MOD1-B4 (a foreign
+# MOD1-B4 (a foreign
 # definition has no clauses to count).
 # BOOT-SAFE (5b257b3's battery, run 40212283129): T1, T3 and T4 first broke EVERY module, `system` and `user` included;
 # the precompile workload (src/precompile_workload.jl) builds a database while a fresh CI process precompiles, so the
@@ -27,20 +27,20 @@ I = "src/pl-incl.jl"
 MUTANTS = [
     # ---- the table and the creation of a module
     dict(id="MOD1-T1 a lookup never finds a module made after boot", file=M, targets=TS,
-         old='''    return i == 0 ? nothing : modules.modules[i]''',
-         new='''    return i == 0 || i > 2 ? nothing : modules.modules[i]'''),
+         old='''    return get(modules.names, sym_key(name), nothing)\n''',
+         new='''    m = get(modules.names, sym_key(name), nothing)\n    return m === nothing || m.index > 2 ? nothing : m\n'''),
     dict(id="MOD1-T2 a module is created again on every lookup", file=M, targets=TS,
          old='''    m0 === nothing || return m0''',
          new='''    nothing'''),
     dict(id="MOD1-T3 a module made after boot is not entered in the name index", file=M, targets=TS + TP,
-         old='''    modules.names[m.name] = m.index''',
-         new='''    m.index > 2 || (modules.names[m.name] = m.index)'''),
+         old='''    modules.names[m.name] = m\n''',
+         new='''    m.index > 2 || (modules.names[m.name] = m)\n'''),
     dict(id="MOD1-T4 a module made after boot gets its predecessor's index", file=M, targets=TS,
          old='''        sym_key(name), name, length(modules.modules) + 1, class, 0,''',
          new='''        sym_key(name), name, length(modules.modules) + (length(modules.modules) < 2), class, 0,'''),
     dict(id="MOD1-T5 a module's syntax flags are not set", file=M, targets=TS + TP,
-         old='''    flags |= DBLQ_STRING | BQ_CODES | O_RATIONAL_SYNTAX     # !GD->options.traditional''',
-         new='''    flags |= O_RATIONAL_SYNTAX     # !GD->options.traditional'''),
+         old='''        flags |= DBLQ_STRING | BQ_CODES | O_RATIONAL_SYNTAX''',
+         new='''        flags |= O_RATIONAL_SYNTAX'''),
     dict(id="MOD1-T6 user's class is system", file=M, targets=TS,
          old='''    class = mk_sym(T, :user)                        # m->class = ATOM_user''',
          new='''    class = mk_sym(T, :system)                      # m->class = ATOM_user'''),
@@ -50,7 +50,7 @@ MUTANTS = [
          new='''        flags |= M_SYSTEM | UInt32(UNKNOWN_ERROR)   # set(m, M_SYSTEM|UNKNOWN_ERROR)
         class = mk_sym(T, :user)'''),
     dict(id="MOD1-T8 a name starting with $ is not a system module", file=M, targets=TS,
-         old='''    elseif sym_first_byte(name) == 0x24             # stringAtom(name)[0] == '$\'''',
+         old='''    elseif !is_blob(name) && sym_first_byte(name) == 0x24   # stringAtom(name)[0] == '$\'''',
          new='''    elseif false                                    # stringAtom(name)[0] == '$\''''),
     dict(id="MOD1-T9 a $-module is not flagged M_SYSTEM", file=M, targets=TS,
          old='''        flags |= M_SYSTEM
@@ -84,14 +84,12 @@ MUTANTS = [
          old='''        c == s.index && return true                 # already a super-module''',
          new='''        false && return true                        # already a super-module'''),
     dict(id="MOD1-S4 start and end are swapped", file=M, targets=TS,
-         old='''    if where_ == 'A\'''',
-         new='''    if where_ != 'A\''''),
+         old='''    new = where_ == 'A' ?''',
+         new='''    new = where_ != 'A' ?'''),
     dict(id="MOD1-S5 a new super does not update the level", file=M, targets=TS,
-         old='''        push!(m.supers, s.index)
-    end
+         old='''    @atomic :release m.supers = new                 # a reader keeps the vector it took
     updateLevelModule(modules, m)''',
-         new='''        push!(m.supers, s.index)
-    end'''),
+         new='''    @atomic :release m.supers = new                 # a reader keeps the vector it took'''),
     dict(id="MOD1-S6 the level is one less than the highest super's", file=M, targets=TS,
          old='''    m.level = l + 1''',
          new='''    m.level = l'''),
@@ -99,19 +97,21 @@ MUTANTS = [
          old='''        if m2.level > l''',
          new='''        if l < 0 || m2.level < l'''),
     dict(id="MOD1-S8 a super is not deleted", file=M, targets=TS,
-         old='''    deleteat!(m.supers, i)''',
+         old='''    @atomic :release m.supers = deleteat!(copy(supers), i)''',
          new='''    nothing'''),
     dict(id="MOD1-S9 a delete does not update the level", file=M, targets=TS,
-         old='''    deleteat!(m.supers, i)
+         old='''    @atomic :release m.supers = deleteat!(copy(supers), i)
     updateLevelModule(modules, m)''',
-         new='''    deleteat!(m.supers, i)'''),
+         new='''    @atomic :release m.supers = deleteat!(copy(supers), i)'''),
     dict(id="MOD1-S10 clearing the supers keeps the level", file=M, targets=TS,
-         old='''    empty!(m.supers)
+         old='''    @atomic :release m.supers = Int[]
     m.level = 0''',
-         new='''    empty!(m.supers)'''),
+         new='''    @atomic :release m.supers = Int[]'''),
     dict(id="MOD1-S11 clearing the supers leaves them", file=M, targets=TS,
-         old='''    empty!(m.supers)''',
-         new='''    nothing'''),
+         old='''    @atomic :release m.supers = Int[]
+    m.level = 0''',
+         new='''    nothing
+    m.level = 0'''),
     dict(id="MOD1-S12 setting the only super keeps the level", file=M, targets=TS,
          old='''            m.level = s.level + 1
             return true''',
@@ -120,8 +120,8 @@ MUTANTS = [
          old='''    s === m && return cannotSetSuperModule(ld, m, s)''',
          new='''    false && return cannotSetSuperModule(ld, m, s)'''),
     dict(id="MOD1-S14 several supers are replaced in place, not cleared", file=M, targets=TS,
-         old='''    if length(m.supers) == 1                        # m->supers && !m->supers->next''',
-         new='''    if length(m.supers) >= 1                        # m->supers && !m->supers->next'''),
+         old='''    if length(supers) == 1                          # m->supers && !m->supers->next''',
+         new='''    if length(supers) >= 1                          # m->supers && !m->supers->next'''),
     dict(id="MOD1-S15 the last super is searched by the recursion too", file=M, targets=TS,
          old='''        for i in 1:(length(sup) - 1)                # (c->next)''',
          new='''        for i in 1:length(sup)                      # (c->next)''',
@@ -147,17 +147,17 @@ MUTANTS = [
          old='''    create && return lookupModule(gd, name)''',
          new='''    false && return lookupModule(gd, name)'''),
     dict(id="MOD1-P2 add_import_module appends at start", file=M, targets=TS,
-         old='''    return addSuperModule(gd.modules, ld, me, super, start ? 'A' : 'Z') ? FTRUE : FFALSE''',
-         new='''    return addSuperModule(gd.modules, ld, me, super, start ? 'Z' : 'A') ? FTRUE : FFALSE'''),
+         old='''    return addSuperModule(gd, ld, me, super, start ? 'A' : 'Z') ? FTRUE : FFALSE''',
+         new='''    return addSuperModule(gd, ld, me, super, start ? 'Z' : 'A') ? FTRUE : FFALSE'''),
     dict(id="MOD1-P3 add_import_module always adds at start", file=M, targets=TS,
          old='''    start = sym_key(at) == sym_key(mk_sym(T, :start))''',
          new='''    start = true'''),
     dict(id="MOD1-P4 delete_import_module always succeeds", file=M, targets=TS,
-         old='''    return delSuperModule(gd.modules, me, super) ? FTRUE : FFALSE''',
-         new='''    return delSuperModule(gd.modules, me, super) ? FTRUE : FTRUE'''),
+         old='''        return delSuperModule(gd.modules, me, super) ? FTRUE : FFALSE''',
+         new='''        return delSuperModule(gd.modules, me, super) ? FTRUE : FTRUE'''),
     dict(id="MOD1-P5 set_module(base(M)) adds M first instead of setting it", file=M, targets=TS,
-         old='''            return setSuperModule(gd.modules, ld, m, lookupModule(gd, mname))''',
-         new='''            return addSuperModule(gd.modules, ld, m, lookupModule(gd, mname), 'A')'''),
+         old='''            return setSuperModule(gd.modules, ld, m, smod)''',
+         new='''            return addSuperModule(gd, ld, m, smod, 'A')'''),
     dict(id="MOD1-P6 class user is not a class", file=M, targets=TS,
          old='''            if sym_key(class) == sym_key(mk_sym(T, :user)) ||''',
          new='''            if false ||'''),
@@ -192,14 +192,9 @@ MUTANTS = [
     dict(id="MOD1-P15 an unknown class is a property error", file=M, targets=TS,
          old='''                return PL_error(ld, ERR_DOMAIN, mk_sym(T, :module_class), arg)''',
          new='''                return PL_error(ld, ERR_DOMAIN, mk_sym(T, :module_property), arg)'''),
-    dict(id="MOD1-P16 program_space(N) is stored for N > 0", file=M, targets=TS,
-         old='''            limit != 0 && throw(''',
-         new='''            false && throw('''),
     dict(id="MOD1-P17 program_space(N) does not store N = 0", file=M, targets=TS,
          old='''            m.code_limit = limit''',
-         new='''            nothing''',
-         equivalent="src/pl-modul.jl set_module: only the limit 0 reaches this store (a limit above 0 raises NotPortedError "
-                    "above it), and code_limit is 0 already"),
+         new='''            nothing'''),
     dict(id="MOD1-P18 an unknown property is a type error", file=M, targets=TS,
          old='''            return PL_error(ld, ERR_DOMAIN, mk_sym(T, :module_property), prop)''',
          new='''            return PL_error(ld, ERR_TYPE, mk_sym(T, :module_property), prop)'''),
@@ -242,14 +237,14 @@ MUTANTS = [
          old='''        m.code_limit != 0 || return FFALSE''',
          new='''        nothing'''),
     dict(id="MOD1-Q4 size answers the program size", file=M, targets=TS,
-         old='''        return PL_unify_int64(ld, a, sizeof_module(m)) ? FTRUE : FFALSE''',
-         new='''        return PL_unify_int64(ld, a, module_code_size(m)) ? FTRUE : FFALSE'''),
+         old='''        return PL_unify_int64(ld, a, sizeof_module(gd, ld, m)) ? FTRUE : FFALSE''',
+         new='''        return PL_unify_int64(ld, a, m.code_size) ? FTRUE : FFALSE'''),
     dict(id="MOD1-Q5 last_modified_generation answers 0", file=M, targets=TS,
          old='''        return PL_unify_int64(ld, a, Int(m.last_modified)) ? FTRUE : FFALSE''',
          new='''        return PL_unify_int64(ld, a, 0) ? FTRUE : FFALSE'''),
     dict(id="MOD1-Q6 the exports are heads, not Name/Arity", file=M, targets=TS,
-         old='''            unify_functor(ld, head, m.public_[key].definition, GP_NAMEARITY)''',
-         new='''            unify_functor(ld, head, m.public_[key].definition, 0)'''),
+         old='''            unify_functor(ld, head, proc.definition, GP_NAMEARITY)''',
+         new='''            unify_functor(ld, head, proc.definition, 0)'''),
     dict(id="MOD1-Q7 the exports list is not closed", file=M, targets=TS,
          old='''    return PL_unify_nil(ld, list)''',
          new='''    return true'''),
@@ -262,24 +257,18 @@ MUTANTS = [
     dict(id="MOD1-Q10 an unknown property is a type error", file=M, targets=TS,
          old='''        return PL_error(ld, ERR_DOMAIN, mk_sym(T, :module_property), A2) ? FTRUE : FFALSE''',
          new='''        return PL_error(ld, ERR_TYPE, mk_sym(T, :module_property), A2) ? FTRUE : FFALSE'''),
-    # ---- the byte counts (D-0149 MQ3)
-    dict(id="MOD1-B1 a clause counts 4 bytes a word", file=M, targets=TS,
-         old='''                bytes += 8 * (sizeofClause(length(cl.codes)) + SIZEOF_CREF_CLAUSE)''',
-         new='''                bytes += 4 * (sizeofClause(length(cl.codes)) + SIZEOF_CREF_CLAUSE)'''),
-    dict(id="MOD1-B2 a clause erased still counts", file=M, targets=TS,
-         old='''            if (cl.flags & CL_ERASED) == 0          # retract subtracts the clause's size at once''',
-         new='''            if true                                 # retract subtracts the clause's size at once'''),
+    # ---- the byte counts (pl-modul.c sizeof_module; since S13DIVPROC3 upstream's sizes)
+    dict(id="MOD1-B1 the module record is not counted", file=M, targets=TS,
+         old='''    size = SIZEOF_MODULE\n''',
+         new='''    size = 0\n'''),
     dict(id="MOD1-B3 a procedure of another module counts", file=M, targets=TS,
-         old='''        def.module_ == m.index || continue          # def->module == m''',
-         new='''        nothing                                     # def->module == m'''),
-    dict(id="MOD1-B4 a foreign definition is not skipped", file=M, targets=TS,
-         old='''        (def.flags & P_FOREIGN) == 0 || continue''',
-         new='''        nothing''',
-         equivalent="src/pl-modul.jl module_code_size: a foreign definition has an empty clause list "
-                    "(src/pl-ext.jl registerBuiltins! sets impl_foreign_function, never a clause), so the walk adds nothing"),
+         old='''        if def.module_ == m.index && (def.flags & P_FOREIGN) == 0
+            size += sizeof_predicate(''',
+         new='''        if (def.flags & P_FOREIGN) == 0
+            size += sizeof_predicate('''),
     dict(id="MOD1-B5 a procedure record is not counted in the module's size", file=M, targets=TS,
-         old='''    return module_code_size(m) + 16 * length(m.procedures)''',
-         new='''    return module_code_size(m)'''),
+         old='''        size += SIZEOF_PROC - SIZEOF_DEFINITION             # sizeof(*proc)''',
+         new='''        nothing                                             # sizeof(*proc)'''),
     # ---- the record (src/pl-incl.jl)
     dict(id="MOD1-I1 M_DESTROYED is another bit", file=I, targets=TS,
          old='''const M_DESTROYED = UInt32(0x00010000)''',

@@ -30,6 +30,14 @@ REG = TARGETS + [
     "test/db/test_boot_image_readers.jl",
     "test/db/test_gd_template.jl",
 ]
+# QLFW (D-0238): since QLFB11 `ld.qlf_write_state` is a state while `$qlf_open/1` or `$open_wic/2` has one open, so PL_qlf_put_atom and qlfCleanup
+# are reached by the QLFB11 test file and by the QLF round trips as well as by the new file.
+QLFW = NEW_ONLY + [
+    "test/core_lang/test_qlfb9_load.jl",
+    "test/core_lang/test_qlfb_save2.jl",
+    "test/core_lang/test_qlfb_save.jl",
+    "test/files/test_qlf_swipl.jl",
+]
 S = "src/pl-srcfile.jl"
 Q = "src/pl-qlf.jl"
 MUTANTS = [
@@ -187,8 +195,8 @@ MUTANTS = [
     # LOCKSRCFILE / UNLOCKSRCFILE
     dict(id="LEFTROWS13-K1 LOCKSRCFILE counts no reference (KILL `LOCKSRCFILE / UNLOCKSRCFILE`)",
          file=S, targets=NEW_ONLY,
-         old="    acquireSourceFile(sf)\n    return nothing\nend\n\n# PORT: pl-srcfile.c UNLOCKSRCFILE",
-         new="    return nothing\nend\n\n# PORT: pl-srcfile.c UNLOCKSRCFILE"),
+         old="    acquireSourceFile(sf)\n    countingMutexLock(sf.mutex)\n    return nothing",
+         new="    countingMutexLock(sf.mutex)\n    return nothing"),
     dict(id="LEFTROWS13-K2 UNLOCKSRCFILE drops no reference (KILL `LOCKSRCFILE / UNLOCKSRCFILE`)",
          file=S, targets=NEW_ONLY,
          old="    releaseSourceFile(sf)\n    return nothing\nend\n\n# PORT: pl-srcfile.c hasProcedureSourceFile",
@@ -250,10 +258,14 @@ MUTANTS = [
          old="    qlfPutInt64(i, s)\n    return Sferror(s) == 0",
          new="    return Sferror(s) == 0"),
     # PL_qlf_put_atom, PL_qlf_get_atom
-    dict(id="LEFTROWS13-E1 PL_qlf_put_atom does not raise without a write state (KILL `PL_qlf_put_atom / PL_qlf_get_atom`)",
-         file=Q, targets=NEW_ONLY,
-         old="    ld.qlf_write_state === nothing &&\n        error(",
-         new="    ld.qlf_write_state !== nothing &&\n        error("),
+    dict(id="LEFTROWS13-E1 PL_qlf_put_atom does not raise without a write state (KILL `PL_qlf_put_atom / PL_qlf_get_atom`; test_qlfb9_load: `PL_qlf_put_atom` with no state)",
+         file=Q, targets=QLFW,
+         old="    if state === nothing || s !== state.wicFd\n        fatalError_noreturn(ld, \"PL_qlf_put",
+         new="    if state !== nothing && s !== state.wicFd\n        fatalError_noreturn(ld, \"PL_qlf_put"),
+    dict(id="LEFTROWS13-E1b PL_qlf_put_atom takes any stream when a state is open (KILL `\\$qlf_open/1, \\$qlf_close/0, \\$open_wic/2, \\$close_wic/0 ...`: the other stream raises)",
+         file=Q, targets=QLFW,
+         old="    if state === nothing || s !== state.wicFd\n        fatalError_noreturn(ld, \"PL_qlf_put",
+         new="    if state === nothing\n        fatalError_noreturn(ld, \"PL_qlf_put"),
     dict(id="LEFTROWS13-E2 PL_qlf_put_atom names the wrong function (KILL `PL_qlf_put_atom / PL_qlf_get_atom`)",
          file=Q, targets=NEW_ONLY,
          old="\"PL_qlf_put_atom() can only be used from a blob save function\"",
@@ -292,6 +304,20 @@ MUTANTS = [
          old="    wsize = (limpsize * 8 + 8 - 1) ÷ 8",
          new="    wsize = limpsize",
          equivalent="src/pl-qlf.jl:mpz_hdr_size: (8l + 7) ÷ 8 == l for every l >= 0 (sizeof(word) == sizeof(mp_limb_t) == 8)"),
+    # qlfCleanup (pl-qlf.c:4826-4857), with states open (the testset "qlfCleanup ... with states open")
+    dict(id="LEFTROWS13-C1 qlfCleanup removes no file (KILL `qlfCleanup ... with states open`)",
+         file=Q, targets=QLFW,
+         old="            RemoveFile(mk)\n", new=""),
+    dict(id="LEFTROWS13-C2 qlfCleanup drops the parent chain at the first state (KILL `qlfCleanup ... with states open`: the outer file stays)",
+         file=Q, targets=QLFW,
+         old="        ld.qlf_write_state = state.parent\n    end\n    return nothing",
+         new="        ld.qlf_write_state = nothing\n    end\n    return nothing"),
+    dict(id="LEFTROWS13-C3 qlfCleanup keeps the file name in the state (KILL `qlfCleanup ... with states open`)",
+         file=Q, targets=QLFW,
+         old="            RemoveFile(mk)\n            state.mkWicFile = nothing\n", new="            RemoveFile(mk)\n"),
+    dict(id="LEFTROWS13-C4 qlfCleanup takes a state with no file for one with a file (KILL `qlfCleanup ... with states open`: RemoveFile of nothing)",
+         file=Q, targets=QLFW,
+         old="        if mk !== nothing\n            inner = PL_new_term_ref(ld)", new="        if true\n            inner = PL_new_term_ref(ld)"),
 ]
 
 # TARGETS (D-0238; mutate_ci.py plan refuses a mutant target outside the list's TARGETS): the baseline runs the files the list

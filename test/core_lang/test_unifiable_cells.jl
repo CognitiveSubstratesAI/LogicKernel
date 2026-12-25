@@ -63,6 +63,7 @@ for (mode, flag) in (("false", LK.OCCURS_CHECK_FALSE), ("true", LK.OCCURS_CHECK_
     @testset "unifiable/3 on cells, occurs_check=$mode, as swipl" begin
         db = _rdb(_uf_clauses())
         db.ld.prolog_flag_occurs_check = flag
+        LK.updateAlerted(db.ld)   # the refresh set_prolog_flag(occurs_check, _) runs (setOccursCheck): LD->slow_unify
         ours = _rlines(db, _UF_GOALS)
         @test count(==("end"), ours) == length(_UF_GOALS)
         @test !any(l -> occursin("existence_error", l), ours)
