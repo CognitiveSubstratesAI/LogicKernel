@@ -232,6 +232,64 @@ function run_term_conformance(
             @test sym_first_byte(mk_reserved_symbol(T, :dict)) == UInt8('d')
         end
 
+        # TEXT BLOBS (S13BUFRING, audit D-1662): pl-atom.c `lookupBlob` makes a second atom of one text for another PL_BLOB_TEXT
+        # type. The judge is what the term was built from: the name, the handle.
+        @testset "mk_text_blob: the text of an atom, the identity of its handle" begin
+            tb(h, n) = mk_text_blob(T, UInt64(h), n)::T
+            top = (UInt64(1) << 45) - 1
+            for n in (:foo, Symbol(""), Symbol("[]"), Symbol("[|]"), Symbol("é"), Symbol("\U0001D11E"))
+                a = mk_sym(T, n)
+                for h in (UInt64(0), UInt64(1), UInt64(4), UInt64(0xab87), top)
+                    b = tb(h, n)
+                    @test kind(b) === SYM && nchildren(b) == 0 && is_ground(b)
+                    @test term_type(b) === term_type(a)
+                    @test text_blob_handle(b)::UInt64 === h
+                    @test sym_text(b) == String(n) && sym_first_byte(b) == sym_first_byte(a)
+                    @test sym_hash(b) == sym_hash(a)                          # the TEXT hash, as two atoms' hash_value
+                    @test !is_reserved_symbol(b) && !is_nil(b) && !is_pair(b)
+                    @test sym_key(b) == sym_key(tb(h, n))                     # a separately built twin
+                    @test sym_key(b) != sym_key(a)                            # not the atom of the text
+                end
+            end
+            @test sym_key(tb(1, :a)) != sym_key(tb(2, :a))                    # one text, two atoms
+            @test sym_key(tb(7, :a)) != sym_key(mk_blob(T, UInt64(7), :a, -1)::T)
+            @test sym_key(tb(1, Symbol("[]"))) != sym_key(mk_nil(T))
+            @test_throws ArgumentError mk_text_blob(T, top + 1, :a)
+            @test_throws ArgumentError mk_text_blob(T, typemax(UInt64), :a)
+            # the standard order is the text's (pl-prims.c compareAtoms: two PL_BLOB_TEXT types by compareUCSAtom)
+            c(x, y) = compareStandard(x, y)
+            @test c(tb(9, :a), sy(:b)) == -1 && c(sy(:b), tb(9, :a)) == 1
+            @test c(tb(9, :a), tb(1, :b)) == -1 && c(tb(1, :b), tb(9, :a)) == 1    # not the handle's
+            @test c(tb(9, :a), sy(:a)) == 0 == c(sy(:a), tb(9, :a))
+            @test c(mk_nil(T), tb(9, :a)) == -1 && c(gn("z"), tb(9, :a)) == -1
+            @test c(mk_blob(T, UInt64(9), :a, -1)::T, tb(1, :a)) == -1        # a non-text blob: below every text atom
+            f = ex(sy(:f), tb(5, :a))                                         # as a child, and as a head
+            @test is_text_blob(child(f, 2)) && text_blob_handle(child(f, 2)) == 5
+            @test !is_text_blob(child(ex(sy(:f), sy(:a)), 2))
+            g = ex(tb(6, :g), sy(:a))
+            @test is_text_blob(child(g, 1)) && text_blob_handle(child(g, 1)) == 6 && sym_text(child(g, 1)) == "g"
+        end
+
+        @testset "is_text_blob, has_blob_handle and the two handles: each symbol kind answers for itself" begin
+            t = mk_text_blob(T, UInt64(0x1234), :a)::T
+            b = mk_blob(T, UInt64(0x1234), :stream, -3)::T
+            hh(x) = LogicKernel.has_blob_handle(x)::Bool
+            @test is_text_blob(t)::Bool && !is_blob(t) && hh(t)
+            @test !is_text_blob(b) && is_blob(b) && hh(b)
+            @test text_blob_handle(t) == 0x1234 == blob_handle(b)
+            # a blob keeps its own accessors, a text blob has none of them: it is an atom
+            for f in (blob_handle, blob_type, blob_rank)
+                @test_throws ArgumentError f(t)
+            end
+            @test_throws ArgumentError text_blob_handle(b)
+            others = (sy(:a), sy(Symbol("")), mk_nil(T), mk_reserved_symbol(T, :dict), gn(1), gn(4), gn(1.5), gn("a"),
+                mk_var(T, UInt64(4)), mk_var(T, UInt64(12)), ex(), ex(sy(:f), t), ex(t, sy(:a)))
+            for x in others
+                @test !is_text_blob(x)::Bool && !hh(x)
+                @test_throws ArgumentError text_blob_handle(x)
+            end
+        end
+
         # SWI's list cell (pl-fli.c `PL_is_pair`; user, 2026-10-04): a compound whose head is the
         # TEXT atom '[|]' with exactly two arguments — `[H|T]` and '[|]'(H, T) are one term. Not:
         # another arity, a `[]` or `'[]'` head, a reserved '[|]', a non-symbol head (`$expr/n`).

@@ -69,10 +69,14 @@ const _QSET = LK.pl_message_queue_set2_va
 _timeout(n::Int) = _rlist(_rf("timeout", _rg(n)))
 _opts(xs::_R...) = _rlist(xs...)
 
-# create a thread running `goal`: `(ok, id reference, record)`; the record is the last one allocated
+# create a thread running `goal`: `(ok, id reference, record)`; the record is the one in the slot handed out
+# the id `alloc_thread` hands out next: the slot freed last, else the next one never used
+_next_tid(gd)::Int =
+    isempty(gd.thread.free) ? gd.thread.highest_allocated + 1 : last(gd.thread.free)
 function _create(gd, ld, goal::_R, opts::_R)
+    tid = _next_tid(gd)
     ok, t0 = _call(ld, _CREATE3, goal, _ref_var(ld), opts)
-    return ok, t0 + 1, ok ? gd.thread.infos[gd.thread.highest_allocated] : nothing
+    return ok, t0 + 1, ok ? gd.thread.infos[tid] : nothing
 end
 
 # the task of a thread has ended (a bounded wait, not thread_join)
@@ -176,21 +180,23 @@ end
         gd.thread.thread_table[LK.sym_key(_rs("worker"))] == 2
     @test LK.GET_LD(gd) === ld                                  # the calling task's slot is its own
     @test !LK.holdsLock(gd, LK.L_THREAD)
-    # no alias: the id is the integer
+    # no alias: the id is the blob of the thread's handle (swipl 10.1.20: `<thread>(3,0x...)`)
     ok, idref, info = _create(
         gd, ld, _rf("thread_send_message", _rs("main"), _rs("hi")), _rnil()
     )
-    @test ok && lk_eq(_ans(ld, idref), _rg(info.pl_tid)) && info.pl_tid == 3 &&
-        info.alias === nothing
+    idb = LK.PL_get_atom(ld, idref)
+    @test ok && idb !== nothing && LK.symbol_thread_handle(gd, idb).info === info
+    @test LK.symbol_thread_handle(gd, idb).engine_id == info.pl_tid == 3 && info.alias === nothing
     ok, msg = _message(ld)
     @test ok && lk_eq(msg, _rs("hi"))
     @test _ended(info) && info.status == LK.PL_THREAD_SUCCEEDED
     @test gd.statistics_threads_finished == 2
     # the id given as the alias is accepted
     ok, idref, info = _create(gd, ld, _rs("true"), _opts(_rf("alias", _rs("w3"))))
+    tid4 = _next_tid(gd)
     ok2, _ = _call(ld, _CREATE3, _rs("true"), _rs("w4"), _opts(_rf("alias", _rs("w4"))))
     @test ok && ok2
-    @test _ended(info) && _ended(gd.thread.infos[gd.thread.highest_allocated])
+    @test _ended(info) && _ended(gd.thread.infos[tid4])
     # an alias a thread holds (also after its end, as long as the record lives) is taken
     ok, _ = _call(ld, _CREATE3, _rs("true"), _ref_var(ld), _opts(_rf("alias", _rs("w3"))))
     @test !ok && _formal(ld) == ["permission_error", "create", "thread", "w3"]
@@ -279,7 +285,8 @@ end
         info.stack_limit == 1000000 && !info.detached
     @test _ended(info)
     ok, _, info = _create(gd, ld, _rs("true"), _rnil())               # debug: the calling thread's
-    @test ok && info.debug == ld.thread_info.debug && info.stack_limit == 0
+    @test ok && info.debug == ld.thread_info.debug
+    @test info.stack_limit == 8 * ld.stacks_limit                     # info->stack_limit = ldold->stacks.limit, in bytes
     @test _ended(info)
     # inherit_from(main): the same thread's local data
     ok, _, info = _create(gd, ld, _rs("true"), _opts(_rf("inherit_from", _rs("main"))))
@@ -363,9 +370,23 @@ end
     # swipl 10.1.20: `thread_create(true, 2, [])` raises `uninstantiation_error(2)` although 2 would be the id of the new thread
     # (upstream tests `PL_get_atom(A2) && alias == id` only). T8-M15 (`if false`) lets unify_thread_id/3 accept the integer id 2:
     # a thread is created and the call is true
-    next_tid = ts.highest_allocated + 1
+    next_tid = _next_tid(gd)
     ok, _ = _call(ld, _CREATE3, _rs("true"), _rg(next_tid), _rnil())
     @test !ok && _formal(ld) == ["uninstantiation_error", "<other>"]
     @test ts.highest_id == 1 && ts.infos[next_tid] === nothing
     @test !LK.holdsLock(gd, LK.L_THREAD)
+end
+
+@testset "S13DIVTHR stack_limit(Bytes) of thread_create/3 limits the new thread's stacks (pl-thread.c:2469, :650)" begin
+    gd, ld = _gd_ld()
+    # swipl 10.1.20: the flag stack_limit reads 2000000 in a thread made with stack_limit(2000000); without the option it is the creator's
+    ok, t1, i1 = _create(gd, ld, _rf("thread_get_message", _rs("go")), _opts(_rf("stack_limit", _rg(2_000_000))))
+    ok2, t2, i2 = _create(gd, ld, _rf("thread_get_message", _rs("go")), _rnil())
+    @test ok && ok2
+    @test i1.stack_limit == 2_000_000 && i1.thread_data.stacks_limit == 250_000
+    @test i2.thread_data.stacks_limit == ld.stacks_limit != 250_000
+    for (t, i) in ((t1, i1), (t2, i2))
+        ok, _ = _call(ld, LK.pl_thread_send_message2_va, LK.PL_get_atom(ld, t), _rs("go"))
+        @test ok && _ended(i)
+    end
 end

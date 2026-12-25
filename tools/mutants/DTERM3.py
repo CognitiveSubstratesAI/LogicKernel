@@ -19,12 +19,22 @@ GCA = "GCREQUEST_ABO''RT"
 LINE = "a                 abo''rt to toplevel     | A              alternatives"
 PHRASE = "abo''rt to toplevel"
 ROWC = '("a", "abo\'\'rt to toplevel"),'
+FIELD = "printCrashContext_running"
+USAGE = "-toplevel goal   (Prolog) abort toplevel goal"
 LINE_ONE_LESS = "a                abo''rt to toplevel     | A              alternatives"
 BOUND = "(^|[^A-Za-z0-9_])${esc}([^A-Za-z0-9_]|\\$)"
 
 
 def row(tok):
     return "    '%s'\n" % tok
+
+
+def quoted(tok, at):
+    """`tok` as tools/githooks/dterm.sh writes it: an empty quote pair after its first `at` characters."""
+    return tok[:at] + "''" + tok[at:]
+
+
+FIELD_ROW, USAGE_ROW = quoted(FIELD, 8), quoted(USAGE, 29)   # the names are allowed (D-1620), so they stand plainly above
 
 
 MUTANTS = [
@@ -56,4 +66,11 @@ MUTANTS = [
          file=D, targets=T, old=BOUND, new="(^|[^A-Za-z0-9_])${esc}(.|\\$)"),
     dict(id="DY13 both boundaries dropped: every entry is a substring match (KILL: rows 'D1456-c1' to 'D1456-c9')",
          file=D, targets=T, old=BOUND, new="(^|.)${esc}(.|\\$)"),
+    # audit D-1620: the three entries of 2026-12-22
+    dict(id="DY14 the entry for the field %s is dropped (KILL: rows 'D1620-t45', 'D1620-u1' and the pinned list)" % FIELD,
+         file=D, targets=T, old=row(FIELD_ROW), new=""),
+    dict(id="DY15 a sibling entry admits the near-miss field name (KILL: row 'D1620-v1' and the pinned list)",
+         file=D, targets=T, old=row(FIELD_ROW), new=row(FIELD_ROW) + row(FIELD_ROW.replace("running", "runs"))),
+    dict(id="DY16 the usage line's entry is shortened to its description (KILL: row 'D1620-v6' and the pinned list)",
+         file=D, targets=T, old=row(USAGE_ROW), new=row(USAGE_ROW[17:])),
 ]

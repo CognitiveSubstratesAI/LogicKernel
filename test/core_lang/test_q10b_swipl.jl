@@ -278,11 +278,8 @@ const _QB_PINNED = [
 ]
 
 # the kernel's lines where they differ from swipl's (see the header)
-# DIVERGES (ga07): `statistics(agc, N)` counts the atom GCs swipl ran; the kernel frees no atom (src/pl-atom.jl: atom GC left out), so
-# `garbage_collect_atoms/0` succeeds and the count stays 0. swipl's answer (the pin): `counted`; the kernel's: `not_counted`.
-const _QB_KERNEL_DIFF = Dict{String, String}(
-    "t_ga07" => "t_ga07 c[116,95,103,97,48,55]/1(a[110,111,116,95,99,111,117,110,116,101,100])"
-)
+# None since S13G1A: `garbage_collect_atoms/0` collects and `statistics(agc, N)` counts it (ga07: `counted`, as swipl).
+const _QB_KERNEL_DIFF = Dict{String, String}()
 _qb_expected(p::String) = get(_QB_KERNEL_DIFF, first(split(p, ' ')), p)
 
 function _qb_file()::Tuple{String, Vector{String}}
@@ -413,8 +410,7 @@ end
     # the one known difference: swipl's answer is the pin, the kernel's differs from it
     ga07 = only(filter(l -> startswith(l, "t_ga07 "), _QB_PINNED))
     @test occursin("a" * _qb_codes("counted"), ga07)
-    @test _qb_expected(ga07) != ga07
-    @test occursin("a" * _qb_codes("not_counted"), _qb_expected(ga07))
+    @test _qb_expected(ga07) == ga07                                # the kernel counts it too
     @test count(l -> _qb_expected(l) != l, _QB_PINNED) == length(_QB_KERNEL_DIFF)
 end
 

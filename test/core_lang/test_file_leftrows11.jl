@@ -149,12 +149,14 @@ end
     gd, ld = _lr_engine()
     ctx = LK.foreign_context{_LR}(LK.FRG_FIRST_CALL, UInt(0), nothing)
 
-    # a memory stream has no data object: Ssize < 0 -> PL_error(permission_error(reposition, stream, A1))
+    # a memory stream has no data object: Ssize < 0 and S__seterror(s) with ESPIPE (pl-stream.c:2041), so the stream is in error and
+    # PL_release_stream (streamStatus) reports io_error(read, S) (swipl 10.1.20: open(pipe(cat), read, S), '$size_stream'(S, X) raises it,
+    # "Illegal seek"), before the permission_error(reposition, stream, A1) after it is reached
     ms = _lr_in("abc")
     a = LK.PL_new_term_refs(ld, 2)
     @test LK.unify_stream_ref(ld, a, ms)
     @test !LK.size_stream(ld, a, a + 1)
-    @test _lr_formal(ld) == ("permission_error", "reposition")
+    @test _lr_formal(ld) == ("io_error", "read")
 
     # a file of 5 bytes: Ssize = 5, unified with A2
     mktempdir() do dir
@@ -192,19 +194,19 @@ end
     ue = LK.set_standard_stream!(ld, LK.SNO_USER_ERROR, IOBuffer())
     t = _lr_int(ld, 9)
 
-    # s == ref: the descriptor, without the error (Sfileno: 0, 1, 2)
-    @test LK.sys_io_stream(ld, ui, ui, t) == 0
-    @test LK.sys_io_stream(ld, uo, uo, t) == 1
-    @test LK.sys_io_stream(ld, ue, ue, t) == 2
+    # `ref` true (s is the standard stream): the descriptor, without the error (Sfileno: 0, 1, 2)
+    @test LK.sys_io_stream(ld, ui, true, t) == 0
+    @test LK.sys_io_stream(ld, uo, true, t) == 1
+    @test LK.sys_io_stream(ld, ue, true, t) == 2
     @test LK.PL_exception(ld, 0) == 0
 
     # a stream with no descriptor that is not `ref`: -1 and domain_error(file_stream, T)
     ms = _lr_in("x")
-    @test LK.sys_io_stream(ld, ms, ui, t) == -1
+    @test LK.sys_io_stream(ld, ms, false, t) == -1
     @test _lr_formal(ld) == ("domain_error", "file_stream")
 
     # s == ref with fd < 0: the test is `s != ref && fd < 0`: -1, no error
-    @test LK.sys_io_stream(ld, ms, ms, t) == -1
+    @test LK.sys_io_stream(ld, ms, true, t) == -1
     @test LK.PL_exception(ld, 0) == 0
 end
 
@@ -267,20 +269,47 @@ end
     n = LK.getStreamContext(gd, s)
     t = _lr_in("y")
     m = LK.getStreamContext(gd, t)
-    r0, w0 = s.references, t.references
+    r0, w0 = s.references[], t.references[]
     LK.acquire_stream_ref(gd, LK.stream_ref(n, 0))
-    @test s.references == r0 + 1 && t.references == w0
+    @test s.references[] == r0 + 1 && t.references[] == w0
     LK.acquire_stream_ref(gd, LK.stream_ref(0, m))
-    @test s.references == r0 + 1 && t.references == w0 + 1
+    @test s.references[] == r0 + 1 && t.references[] == w0 + 1
     LK.acquire_stream_ref(gd, LK.stream_ref(n, m))
-    @test s.references == r0 + 2 && t.references == w0 + 2
+    @test s.references[] == r0 + 2 && t.references[] == w0 + 2
 
     # save_stream_ref: PL_warning(...) returns false
     @test LK.save_stream_ref(gd, ld, LK.stream_ref(1, 2)) === false
 
     # load_stream_ref: the atom <saved-stream-ref>
-    a = LK.load_stream_ref(ld)
-    @test String(lk_name(a)) == "<saved-stream-ref>"
+    a = LK.load_stream_ref(ld, LK.Sopen_string(UInt8[], 0, "r"))
+    # pl-atom.c: the record's name carries the NUL padding of a text atom after its `length` bytes
+    v = LK.atomValue(gd.atoms, a)
+    @test v.length == 18 && String(v.name[1:(v.length)]) == "<saved-stream-ref>"
+end
+
+# Hand-written from pl-file.c acquire_stream_ref/release_stream_ref: the counts are C state, which swipl cannot be asked.
+# The atom collector's own calls are in test/core_lang/test_s13b1c_wb.jl.
+@testset "a stream blob holds one reference per side until released; closing does not wait for it" begin
+    gd, ld = _lr_engine()
+    @test LK.stream_blob.release === LK.release_stream_ref
+    s = _lr_in("x")
+    fid = LK.PL_open_foreign_frame(ld)
+    r0 = s.references[]
+    b = _lr_blob(ld, s)
+    @test s.references[] == r0 + 1                            # acquired by the new blob
+    a = LK.PL_get_atom(ld, b)
+    w = LK.blob_handle(a)
+    @test LK.release_stream_ref(ld, w)
+    @test s.references[] == r0
+    LK.acquire_stream_ref(ld, w)
+    @test s.references[] == r0 + 1
+    n = s.context
+    @test LK.closeStream(ld, s)                             # closed with the reference still held
+    @test s.magic != LK.SIO_MAGIC
+    @test s.erased
+    @test gd.stream_table[n] === nothing                    # the closed stream is not held by the table
+    @test LK.release_stream_ref(ld, w)                      # its number names no stream any more
+    LK.PL_close_foreign_frame(ld, fid)
 end
 
 @testset "closeFiles (pl-file.c): close every stream that is not SIO_NOCLOSE, with the close_on_abort message" begin
@@ -298,14 +327,16 @@ end
     @test LK.PL_exception(ld, 0) == 0
 end
 
-@testset "file_name_to_atom (pl-file.c:4135): the filename bytes as UTF-8 text" begin
+@testset "file_name_to_atom (pl-file.c): the filename bytes in the REP_FN encoding" begin
     gd, ld = _lr_engine()
     w = LK.file_name_to_atom(ld, Vector{UInt8}(codeunits("a/b.pl")))
     @test w == LK.file_name_to_atom(ld, Vector{UInt8}(codeunits("a/b.pl")))     # one atom per text
     @test w != LK.file_name_to_atom(ld, Vector{UInt8}(codeunits("a/c.pl")))
     # the same text as the atom the term layer makes
     @test w == LK._atom_word!(ld, lk_sym(_LR, Symbol("a/b.pl")))
-    # a multibyte name is decoded (REP_FN is UTF-8), the same atom as the text "é.pl"
+    # SWI-Prolog.h: REP_FN is REP_MB, the locale's multibyte, but on Windows REP_UTF8
+    @test LK.REP_FN == (Sys.iswindows() ? LK.REP_UTF8 : LK.REP_MB)
+    # a multibyte name is decoded (the tests run in a UTF-8 locale), the same atom as the text "é.pl"
     @test LK.file_name_to_atom(ld, Vector{UInt8}(codeunits("é.pl"))) ==
         LK._atom_word!(ld, lk_sym(_LR, Symbol("é.pl")))
     @test LK.file_name_to_atom(ld, UInt8[]) == LK._atom_word!(ld, lk_sym(_LR, Symbol("")))

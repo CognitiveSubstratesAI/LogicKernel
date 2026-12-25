@@ -1,0 +1,43 @@
+# ORIGINAL: S13TRIEROWS3's mutant list — `LD->atoms.unregistering` at the atom releases of pl-tabling.c: `ld` passed on.
+# tools/mutants/S13TRIEROWS3.py — run ONCE, in CI (.github/workflows/mutation.yml). Format: tools/mutate_drive.py's (as S13AGC1.py).
+# Verdicts: the battery has not run.
+TB = 'src/pl-tabling.jl'
+TARGETS = ['test/core_lang/test_s13trierows3_wb.jl']
+MUTANTS = [
+    dict(id='S13TRIEROWS3-1 a dropped table variant is deleted without ld', file=TB,
+         old='                    trie_delete(gd, vtrie, (atrie::trie{T}).variant, true, ld)\n',
+         new='                    trie_delete(gd, vtrie, (atrie::trie{T}).variant, true)\n'),
+    dict(id='S13TRIEROWS3-2 the dropped table symbol is released without ld', file=TB,
+         old='            PL_unregister_atom(gd.atoms, blob_handle(sym), ld)       #',
+         new='            PL_unregister_atom(gd.atoms, blob_handle(sym))       #'),
+    dict(id='S13TRIEROWS3-3 abolish_table deletes the variant without ld', file=TB,
+         old='                trie_delete(_query_gd(ld), vtrie, atrie.variant, true, ld)\n                delete_orphan_dynamic_tables(ld, b)\n',
+         new='                trie_delete(_query_gd(ld), vtrie, atrie.variant, true)\n                delete_orphan_dynamic_tables(ld, b)\n'),
+    dict(id='S13TRIEROWS3-4 reset_table_bulk resets the table without ld', file=TB,
+         old='    reset_answer_table(gd, atrie, Int(RAT_CLEANUP | RAT_BULK), ld)\n',
+         new='    reset_answer_table(gd, atrie, Int(RAT_CLEANUP | RAT_BULK))\n'),
+    dict(id='S13TRIEROWS3-5 the variant table values are taken without ld', file=TB,
+         old='        trie_empty_take(gd, vtrie, w -> take_table_value!(values, w), ld)\n',
+         new='        trie_empty_take(gd, vtrie, w -> take_table_value!(values, w))\n'),
+    dict(id='S13TRIEROWS3-6 the taken values are released without ld', file=TB,
+         old='            trie_release_value(gd, vtrie, v, ld)\n',
+         new='            trie_release_value(gd, vtrie, v)\n'),
+    dict(id='S13TRIEROWS3-7 a new answer value is set without ld', file=TB,
+         old='            @label add_anyway\n            set_trie_value_word(_query_gd(ld), atrie, nid, ATOM_trienode, ld)\n',
+         new='            @label add_anyway\n            set_trie_value_word(_query_gd(ld), atrie, nid, ATOM_trienode)\n'),
+    dict(id='S13TRIEROWS3-8 a subsumed answer of a new node is deleted without ld', file=TB,
+         old='            nd.flags |= TN_SECONDARY\n            if old != 0\n                trie_delete(_query_gd(ld), atrie, old, false, ld)\n',
+         new='            nd.flags |= TN_SECONDARY\n            if old != 0\n                trie_delete(_query_gd(ld), atrie, old, false)\n'),
+    dict(id='S13TRIEROWS3-9 a new moded root value is set without ld', file=TB,
+         old='            set_trie_value_word(_query_gd(ld), atrie, root, ATOM_trienode, ld)\n',
+         new='            set_trie_value_word(_query_gd(ld), atrie, root, ATOM_trienode)\n'),
+    dict(id='S13TRIEROWS3-10 completion discards the leader nodes without ld', file=TB,
+         old='trie_maybe_discard_nodes(_query_gd(ld), leader, ld)   #',
+         new='trie_maybe_discard_nodes(_query_gd(ld), leader)   #'),
+    dict(id='S13TRIEROWS3-11 a changed table clause is discarded without ld', file=TB,
+         old='            trie_discard_clause(_query_gd(ld), atrie, ld)\n            if (@atomic atrie.references) == 0',
+         new='            trie_discard_clause(_query_gd(ld), atrie)\n            if (@atomic atrie.references) == 0'),
+    dict(id='S13TRIEROWS3-12 a removed re-evaluated answer is deleted without ld', file=TB,
+         old='        trie_delete(gd, atrie, nid, false, ld)          # pruned by reeval_complete()\n',
+         new='        trie_delete(gd, atrie, nid, false)          # pruned by reeval_complete()\n'),
+]

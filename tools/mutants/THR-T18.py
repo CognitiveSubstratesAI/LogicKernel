@@ -11,6 +11,7 @@
 # Expected survivors, look first: TL18-M3 (`setGenerationFrame` dropped: the frame's generation was already set at depart_or_retry_continue from the global
 # generation, so the line matters only inside a transaction on a thread-local predicate: add a row there if it survives); TL18-M2 (the frame's predicate
 # stays the shared definition: it matters where the frame is read after the supervisor, the retry of a clause and the debugger's view).
+# TL18-M4 (D-1585 item 1): killed by tl36 of test_thread_local_off_swipl.jl (the instance keeps P_TRANSACT after the shared definition lost it; inside transaction/1 only the re-set generation shows the assert).
 TL = ["test/db/test_thread_local_off_swipl.jl"]
 NTH = ["test/db/test_nth_clause_swipl.jl"]
 OTHER = [
@@ -36,30 +37,12 @@ MUTANTS = [
 '''),
     dict(id="TL18-M3 S_VIRGIN: the frame's predicate is not set to the instance (DEF is; the frame keeps the shared definition; KILL test_query.jl, the clause GC row of a thread-local predicate: the frame scan marks the shared definition, not the instance, so the erased clause is reclaimed)",
          file=PW, targets=TL + NTH + OTHER,
-         old='''        setFramePredicate(ld.frames[FR], DEF)
-        setGenerationFrame(gd, ld, FR)
-    end
-
-    if setDefaultSupervisor(gd, DEF)
-''',
-         new='''        setGenerationFrame(gd, ld, FR)
-    end
-
-    if setDefaultSupervisor(gd, DEF)
-'''),
-    dict(id="TL18-M4 S_VIRGIN: the frame's generation is not set after the instance is taken (expected survivor outside a transaction: look first)",
+         old='        setFramePredicate(ld.frames[FR], DEF)\n        setGenerationFrame(gd, ld, FR)\n    end\n\n    if setDefaultSupervisor(gd, DEF, ld)\n',
+         new='        setGenerationFrame(gd, ld, FR)\n    end\n\n    if setDefaultSupervisor(gd, DEF, ld)\n'),
+    dict(id="TL18-M4 S_VIRGIN: the frame's generation is not set after the instance is taken (equivalent only while the shared definition and its thread_local instance agree on P_TRANSACT; the two differ only after set_predicate_attribute(P, transact, false) once the instance exists, and the shipped boot and library files write it ($notransact) only straight after the thread_local declaration, before any instance exists; now covered by case tl36 of test_thread_local_off_swipl.jl, so the mutant is killed: answer is [1] against the mutant's [])",
          file=PW, targets=TL + NTH + OTHER,
-         old='''        setFramePredicate(ld.frames[FR], DEF)
-        setGenerationFrame(gd, ld, FR)
-    end
-
-    if setDefaultSupervisor(gd, DEF)
-''',
-         new='''        setFramePredicate(ld.frames[FR], DEF)
-    end
-
-    if setDefaultSupervisor(gd, DEF)
-''',
+         old='        setFramePredicate(ld.frames[FR], DEF)\n        setGenerationFrame(gd, ld, FR)\n    end\n\n    if setDefaultSupervisor(gd, DEF, ld)\n',
+         new='        setFramePredicate(ld.frames[FR], DEF)\n    end\n\n    if setDefaultSupervisor(gd, DEF, ld)\n',
          equivalent='src/pl-wam.jl:5118 (depart_or_retry_continue) already set the frame generation from the SHARED definition, and src/pl-wam.jl:6837 sets it again from the INSTANCE; both go through setGenerationFrame (src/pl-inline.jl:215-229), which reads only ld.transaction.generation, the P_TRANSACT bit of the frame predicate and the global generation. The instance copies the shared flags (src/pl-thread.jl:7191: shared flags minus P_THREAD_LOCAL and P_DIRTYREG, plus P_LOCALISED) and thread_local sets P_TRANSACT on the shared definition (src/pl-proc.jl:2002), so both reads see the same P_TRANSACT; the instance is made and looked up in between (localDefinition, src/pl-wam.jl:2763) without moving any generation, and the transaction record is the calling thread own. Outside a transaction both writes store global_generation (the same value unless another thread moved it inside the window, a still valid snapshot of the call time); inside one both store ld.transaction.generation. Due as a kill row if the P_TRANSACT bit of a shared thread-local definition can differ from its instance: after the instance exists, the shared definition gets its transact attribute cleared (`$set_predicate_attribute`, src/pl-proc.jl:1872 acts on proc.definition), then in a transaction the instance gets a clause and is called: the real call sees it, this mutant does not'),
 ]
 

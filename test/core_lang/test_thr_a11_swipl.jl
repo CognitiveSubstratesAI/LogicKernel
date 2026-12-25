@@ -353,7 +353,7 @@ end
 end
 
 @testset "THR-A11 PL_put_term_from_chars: the encoding flags and CVT_EXCEPTION" begin
-    # ISO Latin-1: the byte 0xE9 is é; UTF-8 (REP_UTF8) and the locale's multibyte (REP_MB: UTF-8 here): é is C3 A9
+    # ISO Latin-1: the byte 0xE9 is é; UTF-8 (REP_UTF8) and the locale's multibyte (REP_MB): é is C3 A9 under C.utf8
     rc, ans, _ = _from_chars(UInt8[0xe9])
     @test rc && LK.sym_text(ans) == "é"
     rc, ans, _ = _from_chars(_bytes("é"); flags=LK.REP_UTF8)
@@ -361,7 +361,11 @@ end
     rc, ans, _ = _from_chars(_bytes("foo(É, é, λ)"); flags=LK.REP_UTF8)
     @test rc && LK.nchildren(ans) == 4 && LK.kind(LK.child(ans, 2)) === LK.VAR
     @test LK.sym_text(LK.child(ans, 3)) == "é" && LK.sym_text(LK.child(ans, 4)) == "λ"
+    LK.ansi_locale_init()
+    old, _ = LK._libc_setlocale(LK.LC_CTYPE, nothing)
+    LK._libc_setlocale(LK.LC_CTYPE, "C.utf8")
     rc, ans, _ = _from_chars(_bytes("λ"); flags=LK.REP_MB)
+    old === nothing || LK._libc_setlocale(LK.LC_CTYPE, old)
     @test rc && LK.sym_text(ans) == "λ"
     @test LK.REP_MB == 0x00200000 && LK.REP_ISO_LATIN_1 == 0x00000000
     @test LK.REP_MB != LK.REP_UTF8
@@ -378,6 +382,8 @@ end
     @test ld.read_source === old
     LK.PL_close_foreign_frame(ld, fid)
 end
+
+_wide(s::String) = UInt32.(collect(s))                          # a `wchar_t *`
 
 @testset "THR-A11 PL_chars_to_term and PL_wchars_to_term" begin
     ld = _LD
@@ -407,7 +413,7 @@ end
     # wide text: code points above Latin-1; an uppercase letter starts a variable
     t = LK.PL_new_term_ref(ld)
     old = ld.read_source
-    @test LK.PL_wchars_to_term(ld, "foo(é, 'λ', Λx)", t)
+    @test LK.PL_wchars_to_term(ld, _wide("foo(é, 'λ', Λx)"), t)
     ans = lk_answer(ld, t)
     @test LK.nchildren(ans) == 4 && LK.sym_text(LK.child(ans, 2)) == "é"
     @test LK.sym_text(LK.child(ans, 3)) == "λ"
@@ -415,10 +421,17 @@ end
     @test ld.read_source === old
     t = LK.PL_new_term_ref(ld)
     # no number shortcut here: the reader reads it
-    @test LK.PL_wchars_to_term(ld, "12", t)
+    @test LK.PL_wchars_to_term(ld, _wide("12"), t)
     @test lk_value(lk_answer(ld, t)) == 12
     t = LK.PL_new_term_ref(ld)
-    @test !LK.PL_wchars_to_term(ld, "foo bar", t)
+    # `wcslen`: the text ends at the first zero; a character outside the BMP is one wide character
+    @test LK.PL_wchars_to_term(ld, _wide("a\0 b"), t)
+    @test LK.sym_text(lk_answer(ld, t)) == "a"
+    t = LK.PL_new_term_ref(ld)
+    @test LK.PL_wchars_to_term(ld, _wide("'\U1F600'"), t)
+    @test LK.sym_text(lk_answer(ld, t)) == "\U1F600"
+    t = LK.PL_new_term_ref(ld)
+    @test !LK.PL_wchars_to_term(ld, _wide("foo bar"), t)
     @test _formal(lk_answer(ld, t)) == ("syntax_error", "operator_expected")
     @test LK.PL_exception(ld, 0) == 0
     LK.PL_close_foreign_frame(ld, fid)
