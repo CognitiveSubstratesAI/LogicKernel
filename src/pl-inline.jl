@@ -2,6 +2,7 @@
 # UPSTREAM: swipl-devel src/pl-incl.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-data.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-gvar.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-wam.c @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2008-2024, University of Amsterdam
 # COPYRIGHT: CWI, Amsterdam
@@ -18,6 +19,87 @@
 # PORT: pl-inline.h MSB
 "Index of the most significant set bit: `MSB(1) == 0`, `MSB(2) == 1` (pl-inline.h)."
 MSB(i::Integer)::Int = 63 - leading_zeros(UInt64(i))
+
+# ORIGINAL: the address of a field of a Julia object, for the `ATOMIC_*` helpers below (upstream writes `&(s)->flags`). The offset is
+# computed when the method is compiled for the type `S`, so the generated body is one addition of a literal; a field that is not
+# stored inline as an integer is refused there. The caller keeps `obj` alive (`GC.@preserve`) while it uses the pointer.
+"The address of the integer field `f` of the mutable object `obj`."
+@generated function _field_ptr(obj::S, ::Val{f}) where {S, f}
+    F = fieldtype(S, f)
+    ismutabletype(S) && isbitstype(F) && F <: Integer ||
+        return :(error("_field_ptr: the field is not an integer stored in a mutable object"))
+    offset = Int(fieldoffset(S, Base.fieldindex(S, f)))
+    return :(Ptr{$F}(pointer_from_objref(obj)) + $offset)
+end
+
+# The atomic read-modify-writes of a plain field (S13GCT4). As upstream, only the WRITE is atomic: a reader (`ison`, `m.code_size`)
+# loads the field as any other, so the fields are not declared `@atomic`.
+# DIVERGES (representation only): the operand `ptr` is the object and the field's name, `Val(:flags)`.
+
+# PORT: pl-inline.h ATOMIC_ADD
+"Add `v` to the field `f` of `obj` atomically; the new value (pl-inline.h)."
+@inline function ATOMIC_ADD(obj, f::Val, v::Integer)
+    GC.@preserve obj begin
+        p = _field_ptr(obj, f)
+        r = Base.unsafe_modify!(p, +, v % eltype(p), :sequentially_consistent)
+    end
+    return r.second
+end
+
+# PORT: pl-inline.h ATOMIC_SUB
+"Subtract `v` from the field `f` of `obj` atomically; the new value (pl-inline.h)."
+@inline function ATOMIC_SUB(obj, f::Val, v::Integer)
+    GC.@preserve obj begin
+        p = _field_ptr(obj, f)
+        r = Base.unsafe_modify!(p, -, v % eltype(p), :sequentially_consistent)
+    end
+    return r.second
+end
+
+# PORT: pl-inline.h ATOMIC_OR
+"Set the bits `v` in the field `f` of `obj` atomically; the old value (pl-inline.h)."
+@inline function ATOMIC_OR(obj, f::Val, v::Integer)
+    GC.@preserve obj begin
+        p = _field_ptr(obj, f)
+        r = Base.unsafe_modify!(p, |, v % eltype(p), :sequentially_consistent)
+    end
+    return r.first
+end
+
+# PORT: pl-inline.h ATOMIC_AND
+"Keep only the bits `v` in the field `f` of `obj` atomically; the old value (pl-inline.h)."
+@inline function ATOMIC_AND(obj, f::Val, v::Integer)
+    GC.@preserve obj begin
+        p = _field_ptr(obj, f)
+        r = Base.unsafe_modify!(p, &, v % eltype(p), :sequentially_consistent)
+    end
+    return r.first
+end
+
+# PORT: pl-inline.h COMPARE_AND_SWAP_UINT64
+"Store `to` in the field `f` of `obj` if it still holds `from`; whether it did (pl-inline.h)."
+@inline function COMPARE_AND_SWAP_UINT64(obj, f::Val, from::UInt64, to::UInt64)::Bool
+    GC.@preserve obj begin
+        r = Base.unsafe_replace!(
+            _field_ptr(obj, f), from, to, :sequentially_consistent, :sequentially_consistent
+        )
+    end
+    return r.success
+end
+
+# PORT: pl-inline.h COMPARE_AND_SWAP_ATOM
+# DIVERGES (representation only): an atom word is a `UInt64` here on every platform, so this is `COMPARE_AND_SWAP_UINT64`.
+"Store the atom word `to` in the field `f` of `obj` if it still holds `from`; whether it did (pl-inline.h)."
+@inline COMPARE_AND_SWAP_ATOM(obj, f::Val, from::word, to::word)::Bool =
+    COMPARE_AND_SWAP_UINT64(obj, f, from, to)
+
+# PORT: pl-inline.h MEMORY_ACQUIRE
+"No read or write after this call moves before a read that precedes it (pl-inline.h: `__atomic_thread_fence(__ATOMIC_ACQUIRE)`)."
+@inline MEMORY_ACQUIRE()::Nothing = Core.Intrinsics.atomic_fence(:acquire)
+
+# PORT: pl-inline.h MEMORY_RELEASE
+"No read or write before this call moves after a write that follows it (pl-inline.h: `__atomic_thread_fence(__ATOMIC_RELEASE)`)."
+@inline MEMORY_RELEASE()::Nothing = Core.Intrinsics.atomic_fence(:release)
 
 # PORT: pl-inline.h consPtr
 # DIVERGES: `p` is a 1-based POSITION in the stack the storage bits of `ts` name (`STG_GLOBAL` the
@@ -39,12 +121,12 @@ makeRefLok(p::Int)::word = consPtr(p, TAG_REFERENCE | STG_LOCAL)
 unRef(w::word)::Int = valPtr(w)
 
 # PORT: pl-inline.h fetchAtomArray
-# DIVERGES: the table is an argument (`GD->atoms`); block `idx` is `array[idx + 1]`, indexed from 1
+# DIVERGES: the table is an argument (`GD->atoms`); block `idx` is `blocks[idx + 1]`, indexed from 1
 # (upstream offsets each block's pointer so `blocks[idx][index]` is direct).
 "The atom at `index` in the table `atoms` (pl-inline.h)."
 function fetchAtomArray(atoms::atoms_t, index::Int)::atom
     idx = MSB(index)
-    return (atoms.array[idx + 1]::Vector{atom})[index - (1 << idx) + 1]
+    return ((@atomic atoms.array.blocks[idx + 1])::Vector{atom})[index - (1 << idx) + 1]
 end
 
 # PORT: pl-inline.h fetchFunctorArray
@@ -59,7 +141,7 @@ end
 # PORT: pl-inline.h clean_index_key
 "A hashed key that is never 0 and never reads as a functor (pl-inline.h)."
 function clean_index_key(key::word)::word
-    key &= ~STG_GLOBAL
+    key = nonFunctorKey(key)
     if key == 0
         key = word(1)
     end
@@ -69,7 +151,7 @@ end
 # PORT: pl-inline.h visibleClause
 # (swipl-devel cbf4e189, src/pl-inline.h:655-680; TX1c: the pin 18168e629eab, src/pl-inline.h:655-680 with the transaction test)
 # DIVERGES: upstream reads `LD->reload.generation` and `LD->transaction`; this core takes the value as `rgen` and the transaction state as
-# `tr`, and the form with `ld` below passes `ld.GD.reload_generation`, the one copy, and `ld.transaction` (R2 LB6a, QUESTION 1 option B: a
+# `tr`, and the form with `ld` below passes `ld.reload_generation` and `ld.transaction` (R2 LB6a, QUESTION 1 option B: a
 # search holds both in its `index_context`). The form without `tr` (and so without a transaction) is for the callers that have no local data
 # (the first-clause search of pl-proc.jl, pl-supervisor.jl, pl-wrap.jl): inside a transaction they see the global generations only.
 # `rgen` is GEN_INVALID (0) outside a reload, and then the two tests are skipped: the kernel's generations start at 0, where upstream's start at 1, so a clause of generation 0 must not match.
@@ -104,16 +186,24 @@ function visibleClause(cl::Clause{T}, gen::gen_t, rgen::gen_t)::Bool where {T}
     return visibleClause(cl, gen, rgen, nothing)
 end
 
-"`visibleClause` for the local data `ld`: `rgen` is `ld.GD.reload_generation` (pl-inline.h `LD->reload.generation`; the one copy is the database's, audit D-0416 item 3), `tr` is `ld.transaction`."
+"`visibleClause` for the local data `ld`: `rgen` is `ld.reload_generation` (pl-inline.h `LD->reload.generation`), `tr` is `ld.transaction`."
 function visibleClause(ld, cl::Clause{T}, gen::gen_t)::Bool where {T}
     return visibleClause(
-        cl, gen, (ld.GD::PL_global_data).reload_generation,
+        cl, gen, ld.reload_generation::gen_t,
         ld.transaction::ld_transaction{T}
     )
 end
 
+# ORIGINAL (S13DIVQLF3): `LD->reload.generation` where upstream's `GET_LD` finds the local data and the kernel's caller has the database only.
+"The generation the calling thread reloads a file of the database `gd` at; `GEN_INVALID` outside a reload, and for a task attached to no engine."
+function _reload_generation(gd::PL_global_data{T})::gen_t where {T}
+    ld = GET_LD(gd)
+    return ld === nothing ? GEN_INVALID : ld.reload_generation
+end
+
 # PORT: pl-inline.h visibleClauseCNT
-# DIVERGES: the erased-skipped statistic is not kept.
+# DIVERGES: the two forms without the local data (the clause index's, src/pl-index.jl, which carries no engine) keep no count; the form with `ld` counts the miss in
+# `ld.clauses_erased_skipped`, as upstream's `LD->clauses.erased_skipped++` (S99-CGC).
 "`visibleClause`, counting the misses upstream (pl-inline.h)."
 function visibleClauseCNT(
     cl::Clause{T}, gen::gen_t, rgen::gen_t, tr::Union{Nothing, ld_transaction{T}}
@@ -126,14 +216,17 @@ function visibleClauseCNT(cl::Clause{T}, gen::gen_t, rgen::gen_t)::Bool where {T
     return visibleClause(cl, gen, rgen, nothing)
 end
 
-"`visibleClauseCNT` for the local data `ld` (pl-inline.h)."
+"`visibleClauseCNT` for the local data `ld`: a clause that is not visible is counted in `ld.clauses_erased_skipped` (pl-inline.h)."
 function visibleClauseCNT(ld, cl::Clause{T}, gen::gen_t)::Bool where {T}
-    return visibleClause(ld, cl, gen)
+    visibleClause(ld, cl, gen) && return true
+    ld.clauses_erased_skipped += 1                  # LD->clauses.erased_skipped++
+    return false
 end
 
 # PORT: pl-inline.h global_generation
+# (pl-inline.h:692-695 at the pin: a read of the `volatile` field; here an acquire load, a plain load on x86-64)
 "The generation of the database (pl-inline.h)."
-global_generation(gd::PL_global_data)::gen_t = gd._generation
+global_generation(gd::PL_global_data)::gen_t = @atomic :acquire gd._generation
 
 # PORT: pl-inline.h current_generation
 # DIVERGES: two forms. With `ld` upstream's (pl-inline.h:690-697): the transaction's generation for a predicate with P_TRANSACT while a
@@ -152,15 +245,18 @@ function current_generation(
 end
 
 # PORT: pl-inline.h next_generation
-# DIVERGES: two forms; no `L_GENERATION` lock (no threads). Without `ld` the next global generation. With `ld` upstream's
+# DIVERGES: two forms. Without `ld` the next global generation, under `L_GENERATION` (pl-inline.h:717-719). With `ld` upstream's
 # (pl-inline.h:706-722): inside a transaction, for a predicate with P_TRANSACT, the transaction's next generation, 0 when its space
 # (`gen_max`) is used up. Upstream's database starts at generation 1 (`setupProlog` calls it), the kernel's at 0
 # (`gen_t(0)`, src/pl-global.jl): not observable from Prolog. (The assert and retract paths increment
 # the generation inline, as upstream's do.)
 "Advance the database generation; the new generation (pl-inline.h)."
 function next_generation!(gd::PL_global_data{T}, def::Definition{T})::gen_t where {T}
-    gd._generation += 1
-    return gd._generation
+    PL_LOCK(gd, L_GENERATION)
+    gen = (@atomic :monotonic gd._generation) + gen_t(1)        # gen = ++GD->_generation (read and store under the lock)
+    @atomic :release gd._generation = gen
+    PL_UNLOCK(gd, L_GENERATION)
+    return gen
 end
 function next_generation!(
     gd::PL_global_data{T}, ld::PL_local_data{T}, def::Definition{T}
@@ -198,7 +294,7 @@ end
 "The generation a frame of `def` is (re)set to: the current global generation (pl-inline.h)."
 function setGenerationFrame(gd::PL_global_data{T}, def::Definition{T})::gen_t where {T}
     gen = global_generation(gd)
-    while gen != global_generation(gd)              # do … while(): no other thread can move it
+    while gen != global_generation(gd)              # do … while(): there is no frame to store it in
         gen = global_generation(gd)
     end
     return gen
@@ -222,11 +318,11 @@ function setGenerationFrame(
         f.generation = tr.generation                # setGenerationFrameVal(fr, LD->transaction.generation)
         return nothing
     end
-    gen = global_generation(gd)
-    while gen != global_generation(gd)              # do … while()
-        gen = global_generation(gd)
+    while true                                      # do … while(): stored BEFORE the re-check, so that a clause GC
+        gen = global_generation(gd)                 # that did not see the frame started at `gen` or before it
+        f.generation = gen                          # setGenerationFrameVal(fr, gen)
+        gen == global_generation(gd) && break
     end
-    f.generation = gen                              # setGenerationFrameVal(fr, gen)
     return nothing
 end
 
@@ -278,54 +374,108 @@ end
 "Whether `w` is a value-table word (upstream: an indirect's word)."
 @inline _is_vword(w::word)::Bool = tagex(w) == (TAG_COMPOUND | STG_RESERVED)
 
+# ORIGINAL: the blob accounting of a new value-table entry: the calls `globalString` and `globalWString`
+# make to `globalBlob` upstream (`len+1` bytes for a string whose characters are all `<= 0xff`, one per
+# character; else `(len+1)*sizeof(pl_wchar_t)`, 4 here), made where the string gets its word. In UTF-8 a
+# code above 0xff starts with a byte `>= 0xc4`; a continuation byte is `0x80-0xbf`. 0 for any other value.
+"Account the blob of value `v` if it is a string; the cells beyond its box."
+@inline function _value_blob!(ld::PL_local_data{T}, v::T)::Int where {T}
+    isString(v) || return 0
+    n = 0
+    wide = false
+    for c in codeunits(string_value(v))
+        n += (c & 0xc0) != 0x80
+        wide |= c >= 0xc4
+    end
+    return globalBlob(ld, wide ? (n + 1) * 4 : n + 1)
+end
+
 # ORIGINAL: the value table (L1b stage C2; src/pl-global.jl): a value with no word form yet, held
 # by entry, pinned by a box word on the global stack so `Undo!` truncates the table with `gTop`.
+# Only its own thread reads the table: it grows without the `scan_lock` (`markAtomsOnStacks`, src/pl-gcdriver.jl). `v` is a grounded value.
 "The word of a new value-table entry holding `v`; its box is the next word of the global stack."
 @inline function _vword!(ld::PL_local_data{T}, v::T)::word where {T}
     p = ld.gTop + 1
     p > length(ld.gstack) && _growGlobalStack!(ld, p)
     push!(ld.vtable, v)
     push!(ld.vbox, p)
+    push!(ld.vblob, _value_blob!(ld, v))
     w = consPtr(length(ld.vtable), TAG_COMPOUND | STG_RESERVED)
     ld.gstack[p] = w                  # the box: the entry's own word (`_is_box` tells it apart)
     ld.gTop = p
     return w
 end
 
-# ORIGINAL: the exception the L1 plan §2c names (user, 2026-10-14): an atom holding the character 0
-# cannot leave the engine as an interface symbol (a Julia `Symbol` cannot hold 0).
+# ORIGINAL: the exception the L1 plan §2c names (user, 2026-10-14), from before an atom could hold the character 0 (NUL-ATOM-1).
 """
     AtomNotRepresentableError(codes)
 
-An atom whose text holds the character 0 was asked for as an interface symbol, which cannot hold it
-(atoms stay `Symbol` at the boundary: user, 2026-10-14). `codes` are the atom's code points.
+An atom whose text holds the character 0 has no recorded interface symbol. Every binding records it
+with the 0 escaped (`_sym_of_text`), so only an atom made in the table alone raises this. Also raised
+for a reserved symbol whose name has a character above 255: it has no atom (`_reserved_symbol_bytes`).
+`codes` are the atom's code points.
 """
 struct AtomNotRepresentableError <: Exception
     codes::Vector{UInt32}
 end
 
+# ORIGINAL (S13DIVFLI3): the word a blob or a text blob is made of, for a symbol that `has_blob_handle` holds of.
+"The atom word the symbol `v` holds (`has_blob_handle(v)`)."
+_held_atom_word(v)::word = is_blob(v) ? blob_handle(v) : text_blob_handle(v)
+
 # ORIGINAL: a symbol's atom in a database's table (L1b stage C3; src/pl-global.jl `atoms`) — by its
 # text: `textToAtom` for a text atom (canonical: one atom per text), `lookupBlob(…,
 # reserved_symbol)` for a reserved symbol (`[]` is not the text atom `'[]'`) — its symbol recorded
 # in the database's store (`atom_symbols`, L1b C6b), so every engine on that database reads the
-# word back. The compiler's entry (an atom operand's word, C6b); an engine goes through its cache.
+# word back. The compiler's entry (an atom operand's word, C6b); an engine goes through its cache. `ld` is the engine a new atom may
+# ask a collection for (`considerAGC`), `nothing` without one.
 "The atom word of the symbol `v` in the atom table `atoms`, its symbol recorded in `syms`."
-function _atom_word!(atoms::atoms_t, syms::atom_symbols{T}, v::T)::word where {T}
-    if is_blob(v)       # a blob's handle IS its atom word (`_blob_term!`); no text, no lookup
-        w = blob_handle(v)
+function _atom_word!(
+    atoms::atoms_t, syms::atom_symbols{T}, v::T, ld::L=nothing
+)::word where {T, L}
+    if has_blob_handle(v)   # a blob's handle IS its atom word (`_blob_term!`, `_fli_blob_symbol!`); no lookup
+        w = _held_atom_word(v)
         i = indexAtom(w)
+        atoms.check_freed && check_freed_atom(fetchAtomArray(atoms, i))     # the handle may be older than a collection
         atomSymbol(syms, i) === nothing && setAtomSymbol!(syms, i, v)
         return w
     end
-    s = sym_text(v)
-    bytes = Vector{UInt8}(codeunits(s))
-    w = if is_reserved_symbol(v)
+    w = if is_nil(v)    # `mk_nil` names ATOM_nil in both modes: with `--traditional` the atom has the text type and no reserved `[]` exists
+        ATOM_nil        # a built-in atom: not counted
+    elseif is_reserved_symbol(v)
+        bytes = _reserved_symbol_bytes(v)
         new_reserved_symbol(atoms, length(bytes), bytes)
     else
-        textToAtom(atoms, PL_chars_t(bytes, length(s), ENC_UTF8, false))
+        s = sym_text(v)
+        bytes = Vector{UInt8}(codeunits(s))
+        textToAtom(atoms, PL_chars_t(bytes, length(s), ENC_UTF8, false), ld)
     end
     i = indexAtom(w)
     atomSymbol(syms, i) === nothing && setAtomSymbol!(syms, i, v)
+    return w
+end
+
+# ORIGINAL: upstream's holder has the atom_t and calls `PL_register_atom` on it. Here the holder has the symbol: the lookup of a text
+# atom takes a reference (`lookupBlob`), which IS the holder's; a blob's word is its handle, found without a lookup, so it is registered.
+"The atom word of the symbol `v`, with one reference on the atom for the caller to keep (`PL_register_atom`)."
+function _registered_atom_word!(
+    atoms::atoms_t, syms::atom_symbols{T}, v::T
+)::word where {T}
+    w = _atom_word!(atoms, syms, v)
+    has_blob_handle(v) && PL_register_atom(atoms, w)
+    return w
+end
+
+# ORIGINAL: as `_registered_atom_word!`, for a place where upstream only reads the atom_t: the lookup's reference is given back.
+# Upstream's atom_t is held by the term or the clause it is read from. `ld` is the running engine: when the lookup's reference was the only one,
+# the atom becomes that engine's `atoms_unregistering` (`PL_unregister_atom`), so a collection keeps it while the caller uses the word. A
+# caller that names no engine (`nothing`) gets a word nothing protects: only its own holder of the atom does.
+"The atom word of the symbol `v`; the atom's reference count is what it was."
+function _uncounted_atom_word!(
+    atoms::atoms_t, syms::atom_symbols{T}, v::T, ld::L=nothing
+)::word where {T, L}
+    w = _atom_word!(atoms, syms, v, ld)
+    has_blob_handle(v) || PL_unregister_atom(atoms, w, ld)
     return w
 end
 
@@ -344,24 +494,65 @@ function _blob_term!(atoms::atoms_t, syms::atom_symbols{T}, ::Type{T}, w::word):
     return v
 end
 
+# PORT: pl-inline.h pushVolatileAtom
+# The store comes before the read of `gc_active`, and both are sequentially consistent: either this thread sees the collection and marks
+# the atom itself, or the collection starts after the store and finds the atom in `atoms_unregistering` (`markAtomsOnStacks`).
+"Note that the engine `ld` is about to put the atom `a` on its stacks, where a running atom collection may have been already (pl-inline.h)."
+function pushVolatileAtom(ld::PL_local_data, a::word)::Nothing
+    @atomic ld.atoms_unregistering = a
+    (@atomic ld.atoms.gc_active) && markAtom(ld.atoms, a)
+    return nothing
+end
+
 # ORIGINAL: per-engine cache of GD's lookupAtom (`atom_words`, sym_key → atom word) — a CACHE, not a
 # second table (user, 2026-10-15): upstream goes straight to the `GD->atoms` hash table. Correct by
 # construction, one atom per text: a miss falls through to the database's table and finds the atom
-# any engine made, never a second one. Kept while no profile shows it mattering.
+# any engine made, never a second one. Kept while no profile shows it mattering. An atom collection makes the cache out of date
+# (`clear_atom_holders!`): it is emptied at the next lookup. A cached word holds NO reference on its atom, as upstream's `lookupAtom` in
+# `PL_put_atom_chars` is followed by `PL_unregister_atom`: a holder that outlives the stacks registers the atom itself. Until the word is
+# in a cell it has the protection of `PL_unregister_atom`, on a hit as on a miss: it is the engine's `atoms_unregistering`, which
+# `markAtomsOnStacks` marks, and it is marked at once while a collection runs (`pushVolatileAtom`). A hit reads the atom's VALID bit
+# and then the generation again after that, in this order: a collection running on another thread may have freed the atom in between.
+# It takes the VALID bit (`invalidateAtom`), raises the generation (`clear_atom_holders!`), and only then frees the slot
+# (`destroyAtom`). A built-in atom needs none of this and must not take the place of the atom the engine published before it: code that
+# holds a new atom and compares it with `ATOM_error` reads a constant upstream, which leaves `LD->atoms.unregistering` alone.
+# So an atom not yet freed for good fails the first test, and when the slot is VALID again for another atom the
+# generation read after it has gone up.
 "The atom word of the symbol `v` in the engine's atom table (its database's)."
 function _atom_word!(ld::PL_local_data{T}, v::T)::word where {T}
+    atoms = ld.atoms
+    ld.atom_words_generation == (@atomic atoms.freed_generation) || _forget_atom_words!(ld)
     k = sym_key(v)
     w = get(ld.atom_words, k, word(0))
-    w != 0 && return w
-    w = _atom_word!(ld.atoms, ld.atom_symbols, v)
+    if w != 0
+        indexAtom(w) < atoms.builtin && return w        # a built-in atom is never freed: `ATOM_<id>`, a constant upstream
+        pushVolatileAtom(ld, w)
+        # a collection may have freed the atom between the check above and the publication: read both again, the generation last
+        ATOM_IS_VALID(@atomic fetchAtomArray(atoms, indexAtom(w)).references) &&
+            ld.atom_words_generation == (@atomic atoms.freed_generation) && return w
+        _forget_atom_words!(ld)
+    end
+    # A blob's word is no lookup and has no reference to give back, so it is published here, before its symbol is recorded. Upstream's
+    # `PL_put_blob` and `PL_unify_blob` publish it by the `PL_unregister_atom` after their `lookupBlob` (pl-fli.c).
+    has_blob_handle(v) && pushVolatileAtom(ld, _held_atom_word(v))
+    w = _atom_word!(atoms, ld.atom_symbols, v, ld)
+    has_blob_handle(v) || PL_unregister_atom(atoms, w, ld)  # the lookup's reference
     ld.atom_words[k] = w
     return w
 end
 
+# ORIGINAL: see `_atom_word!` above.
+"Empty the word cache of the engine `ld`: atoms were freed since it was filled."
+@noinline function _forget_atom_words!(ld::PL_local_data)::Nothing
+    empty!(ld.atom_words)
+    ld.atom_words_generation = @atomic ld.atoms.freed_generation
+    return nothing
+end
+
 # ORIGINAL: an atom word's interface symbol (L1b stage C3), from the DATABASE's store (C6b). Every
 # atom word that reaches a cell or a clause's code comes from `_atom_word!`, which records the
-# symbol, so a miss is an error: an atom holding the character 0 (planted: no binding can make one
-# yet — it raises `AtomNotRepresentableError`), or a broken invariant. The miss builds its error
+# symbol, so a miss is an error: an atom holding the character 0 planted in the table alone (every
+# binding records its symbol, escaped; it raises `AtomNotRepresentableError`), or a broken invariant. The miss builds its error
 # inside the `throw`, so the read itself allocates nothing (`deRef` stays allocation-free).
 "The interface symbol of the atom word `w`."
 function _atom_value(ld::PL_local_data{T}, w::word)::T where {T}
@@ -468,6 +659,10 @@ end
 
 # ORIGINAL: upstream's in-place layout (pl-vmi.c B_RFUNCTOR: `*ARGP++ = f; setVar(*ap++)…; gTop =
 # ap`) as one call: the functor word and `n` unbound arguments at `gTop`.
+# DIVERGES: (pl-comp.c put_functor) the same layout as upstream's `put_functor(p, f)` (pl-comp.c:7095: `a = t = gTop; gTop += 1+arity;
+# *a = f; setVar(*++a)…; *p = consCompound(t)`, used by the decompiler), and the cells are made unbound by `allocGlobalCells!`; but the
+# CALLER stores the compound word (`consPtr(a, TAG_COMPOUND | STG_GLOBAL)`: `_dput_functor!`), where upstream writes `*p`, and
+# there is no `GLOBAL_OVERFLOW` result: the stack grows (`_growGlobalStack!`).
 "Lay out a compound of functor word `f` with `n` unbound arguments on the global stack; its position."
 @inline function _alloc_compound!(ld::PL_local_data, f::word, n::Int)::Int
     p = allocGlobalCells!(ld, 1 + n)
@@ -537,6 +732,7 @@ end
     while !isempty(ld.vbox) && ld.vbox[end] > ld.gTop
         pop!(ld.vbox)
         pop!(ld.vtable)
+        ld.gblob -= pop!(ld.vblob)
     end
     return nothing
 end
@@ -545,6 +741,8 @@ end
 # ORIGINAL: the address entry's stack codes: upstream's address says which stack itself.
 "Trail stack code: a cell of the global stack."
 const TRAIL_GLOBAL = 0
+"Trail stack code: a slot of the local stack (S13LV1)."
+const TRAIL_LOCAL = 1
 
 # ORIGINAL: an address entry, `(pos << 3) | (stack << 1) | TAG_TRAILADDR`.
 "The address entry naming position `p` of stack code `stack`."
@@ -555,10 +753,60 @@ _trail_stack(e::word)::Int = Int((e >> 1) & 0x3)
 "The position address entry `e` names."
 _trail_pos(e::word)::Int = Int(e >> 3)
 
-# ORIGINAL: `setVar(*tt->address)` for an address entry: its cell to 0.
+# ── signed locations (S13LV1; docs: src/pl-prims.jl, "unification on the CELLS") ────────────────
+# A location is upstream's `Word`: a global position (`loc > 0`), or slot `i` of the local stack (`loc = -i`).
+
+# ORIGINAL (S13LV1): `p < q` on two of upstream's addresses. The local stack lies above the global one ("Note that the local
+# stack is always _above_ the global stack", pl-inline.h at 18168e629eab), and a higher slot has the LOWER signed location:
+# two global cells by position, two slots by slot index, and a global cell before every slot.
+"Whether location `a` lies below location `b` in upstream's address order (`a < b` on two `Word`s)."
+@inline _loc_before(a::Int, b::Int)::Bool = b > 0 ? 0 < a < b : (a > 0 || a > b)
+
+# ORIGINAL (S13LV1): `*p` for a location.
+"The word at location `loc`, not dereferenced."
+@inline _loc_word(ld::PL_local_data, loc::Int)::word =
+    loc > 0 ? ld.gstack[loc] : ld.slots[-loc]
+
+# ORIGINAL (S13LV3): `*p = w` for a location, not trailed.
+"Store word `w` at location `loc`, untrailed."
+@inline function _loc_store!(ld::PL_local_data, loc::Int, w::word)::Nothing
+    if loc > 0
+        ld.gstack[loc] = w
+    else
+        ld.slots[-loc] = w
+    end
+    return nothing
+end
+
+# ORIGINAL (S13LV3): `te->address` of an address entry as a location (the inverse of `_trail_loc_addr`).
+"The location address entry `e` names."
+@inline _trail_loc(e::word)::Int =
+    _trail_stack(e) == TRAIL_GLOBAL ? _trail_pos(e) : -_trail_pos(e)
+
+# ORIGINAL (S13LV1): the address entry of a location: upstream's address says which stack itself.
+"The address entry naming location `loc`."
+@inline _trail_loc_addr(loc::Int)::word =
+    loc > 0 ? _trail_addr(loc, TRAIL_GLOBAL) : _trail_addr(-loc, TRAIL_LOCAL)
+
+# ORIGINAL: `setVar(*tt->address)` for an address entry: its cell, or its slot (S13LV1), to 0.
 "Reset the variable address entry `e` names, as the newest entry popped."
 function _untrail!(ld::PL_local_data, e::word)::Nothing
-    ld.gstack[_trail_pos(e)] = word(0)  # setVar(*p)
+    if _trail_stack(e) == TRAIL_GLOBAL
+        ld.gstack[_trail_pos(e)] = word(0)  # setVar(*p)
+    else
+        ld.slots[_trail_pos(e)] = word(0)   # setVar(*p), p >= lBase
+    end
+    return nothing
+end
+
+# ORIGINAL (S13LV1): `*tt->address = trailVal(p)` for the address entry `a` below a value entry.
+"Give the variable address entry `a` names its old value `old` back."
+@inline function _untrail_value!(ld::PL_local_data, a::word, old::word)::Nothing
+    if _trail_stack(a) == TRAIL_GLOBAL
+        ld.gstack[_trail_pos(a)] = old
+    else
+        ld.slots[_trail_pos(a)] = old
+    end
     return nothing
 end
 
@@ -568,6 +816,7 @@ end
 # `shift_status.trail_shifts` (pl-gc.c:5467-5473 at 18168e62). Here the trail is a Julia vector with no capacity of its own, so its
 # size is MODELLED (`ld.trail_size`, TRAIL_INITIAL at `allocStacks!`): only so the counter ticks and the trail-growth loops that
 # wait for it (test_gc_frames' tshift rows) end. One compare on the binding path; the growth is out of line.
+# No `enterGC` around the vector's growth: no other thread reads a trail (`markAtomsOnStacks` and `markPredicatesInEnvironments` do not).
 "Push entry `e` onto the trail; past the modelled trail size the trail is counted as shifted (`_growTrail!`)."
 @inline function _trail_push!(ld::PL_local_data, e::UInt64)::Nothing
     push!(ld.trail, e)                                  # (tTop++)->address = e
@@ -611,7 +860,7 @@ end
 # whose value is the slot's OWN entry of `slot_values` — since f3 only an indirect (a float, a big
 # integer, a string) in a slot older than the innermost foreign frame (`_slot_store!`, audit D-0024).
 # DIVERGES: the side entry is the slot's own, so a copy of a `SLOT_VALUE` word copies the value too
-# (`_slot_copy!`) and no word names another slot's entry. The word 0 is a slot never written. Since
+# (`_slot_copy!`) and no word names another slot's entry. The word 0 is an unbound variable. Since
 # f3-1 (audit D-0110, f3's Q1 (b)) the side entry is READ as a value: `_deref_loc` hands it out as its
 # SIDE WORD (`_side_word`, below), `DU_VALUE`.
 "The slot word whose value is the slot's own entry of `slot_values` (L1b stage C5)."
@@ -647,9 +896,9 @@ end
 end
 
 # ORIGINAL: the error of a slot word that is none of the slot words (`_deref_loc`).
-"The internal error of a slot holding `w`, none of the slot words (0: never written)."
+"The internal error of a slot holding `w`, none of the slot words."
 @noinline _slot_word_error(w::word)::Exception = ErrorException(
-    "slot word $(repr(w)): a slot read before it was written, or a word that is no slot word"
+    "slot word $(repr(w)): a word that is no slot word"
 )
 
 # ORIGINAL (AV1; audit D-0122 condition 1): the error of a dereferenced global cell holding a word of
@@ -903,18 +1152,37 @@ function _put_vars!(ld::PL_local_data{T}, t::T, vm::PutVarMap)::Nothing where {T
     return nothing
 end
 
+# PORT: pl-vmi.c globaliseVar as globaliseVar!
+# (pl-vmi.c:254-258 at 18168e629eab, a macro on `p`; S13LV1)
+# DIVERGES: on slot `i`; returns the new cell's position, which upstream's callers read back from `*p`. The slot binding is always
+# trailed (`p >= lBase`, `_bind_const!`). As in upstream the CALLER ensures the room (`ENSURE_GLOBAL_SPACE(1)`); the vector itself grows
+# on demand (`allocGlobalCells!`).
+"Give the unbound variable in slot `i` a cell on the global stack and make the slot a reference to it, trailed: the cell's position (pl-vmi.c)."
+@noinline function globaliseVar!(ld::PL_local_data, i::Int)::Int
+    v = allocGlobalCells!(ld, 1)                    # Word __v = gTop++; setVar(*__v)
+    _bind_const!(ld, -i, makeRefG(v))               # Trail(p, makeRefG(__v))
+    return v
+end
+
 # PORT: pl-inline.h linkValI as _slot_link!
 # DIVERGES: from slot to slot on the WORDS (L1b stage C6a): a reference is followed through the
 # cells it is bound to; a cell that `needsRef` — unbound, or (AV1) an attributed variable — gives its
 # reference, an atom, a compound (L1c) or a small
 # integer its word, and an indirect (a value-table word, asserted since AV1; a `SLOT_VALUE`) its word, shared — or, into
 # a slot older than the innermost foreign frame, its value into `to`'s side entry (`_slot_store!`,
-# audit D-0024).
+# audit D-0024). An unbound variable in slot `from` is globalised first (S13LV1): upstream asserts a global
+# cell here (`p < lBase`) and its callers globalise (pl-vmi.c bvar_cont), so no reference made here names a slot.
+# A reference to a slot (`makeRefLok`: `term_variables`, `protect_var`) is followed to that slot first, as `deRef` does (S13LVFOL).
 "Store in slot `to` what slot `from` refers to, dereferenced (pl-inline.h `*to = linkValI(from)`)."
 function _slot_link!(ld::PL_local_data{T}, to::Int, from::Int)::Nothing where {T}
+    @label deref
     w = ld.slots[from]
     if isRef(w)
         p = unRef(w)
+        if storage(w) == STG_LOCAL                  # a reference to a slot: deRef goes on there (S13LVFOL)
+            from = p
+            @goto deref
+        end
         while true
             c = ld.gstack[p]
             if needsRef(c)                      # unbound or attributed: a reference to its cell
@@ -943,9 +1211,11 @@ function _slot_link!(ld::PL_local_data{T}, to::Int, from::Int)::Nothing where {T
         else
             _slot_store!(ld, to, ld.vtable[valPtr(w)])
         end
-    else
-        (isAtomW(w) || _is_gcompound(w) || isTaggedIntW(w)) || throw(_slot_word_error(w))
+    elseif isAtomW(w) || _is_gcompound(w) || isTaggedIntW(w)
         ld.slots[to] = w
+    else
+        isVar(w) || throw(_slot_word_error(w))
+        ld.slots[to] = makeRefG(globaliseVar!(ld, from))    # globaliseVar(p); *to = *p (S13LV1)
     end
     return nothing
 end
@@ -957,12 +1227,19 @@ end
 # branch, `bindConsVal`'s, `bArgVar`'s), an atom, a compound, a small integer or a value-table word
 # (asserted since AV1) its word (`*ARGP = *k`: an entry shared,
 # as upstream shares an indirect; the entry's box lies below every cell that can reach it); a slot's
-# side value (an indirect, audit D-0024) as its value's own word.
+# side value (an indirect, audit D-0024) as its value's own word. An unbound variable in the slot is
+# globalised first, as in `_slot_link!` (S13LV1): a global cell never gets a reference to a slot,
+# and one found in slot `i` is followed to the slot it names (S13LVFOL).
 "Store in global cell `p` what slot `i` refers to, dereferenced (`*ARGP = linkValI(k)`)."
 function _cell_link!(ld::PL_local_data{T}, p::Int, i::Int)::Nothing where {T}
+    @label deref
     w = ld.slots[i]
     if isRef(w)
         q = unRef(w)
+        if storage(w) == STG_LOCAL                  # a reference to a slot: deRef goes on there (S13LVFOL)
+            i = q
+            @goto deref
+        end
         while true
             c = ld.gstack[q]
             if needsRef(c)                      # unbound or attributed: a reference to its cell
@@ -979,18 +1256,19 @@ function _cell_link!(ld::PL_local_data{T}, p::Int, i::Int)::Nothing where {T}
         end
     elseif w == SLOT_VALUE
         ld.gstack[p] = _word_of!(ld, ld.slot_values[i])
-    else                                            # an atom, a compound, a small integer or (L1e
-        (isAtomW(w) || _is_gcompound(w) || isTaggedIntW(w) || _is_vword(w)) ||   # e1) a value-table
-            throw(_slot_word_error(w))                                           # word: shared
-        ld.gstack[p] = w
+    elseif isAtomW(w) || _is_gcompound(w) || isTaggedIntW(w) || _is_vword(w)
+        ld.gstack[p] = w                            # an atom, a compound, a small integer or (L1e e1) a value-table word: shared
+    else
+        isVar(w) || throw(_slot_word_error(w))
+        ld.gstack[p] = makeRefG(globaliseVar!(ld, i))   # globaliseVar(k); *ARGP = *k (S13LV1)
     end
     return nothing
 end
 
 # PORT: pl-inline.h linkValI as _cell_link_lower!
 # DIVERGES: with the direction rule of pl-vmi.c B_ARGVAR and H_VAR (write mode), on the WORDS (as `_cell_link!`): the variable is the slot's dereferenced global cell `q`
-# (no variable lives in a frame slot), the tests `ARGP < k` (B_ARGVAR) and `k > ARGP` (H_VAR) are
-# `p < q` on global positions (a position grows with its address). An UNBOUND cell above the argument
+# or the slot itself (S13LV1: above every global cell, upstream's "k on local stack", so always bound to `p`, trailed); the tests
+# `ARGP < k` (B_ARGVAR) and `k > ARGP` (H_VAR) are `p < q`, where both are global positions (never slots). An UNBOUND cell above the argument
 # cell is bound (trailed below `mark_bar`, as `Trail(k, makeRefG(ARGP))`) to a reference to the argument
 # cell, which is set unbound: the variable's identity — its address, standard order (pl-prims.c
 # compareStandard) — is the LOWER cell. Every other case is `_cell_link!`, an attributed variable
@@ -998,9 +1276,14 @@ end
 # space check disappears (the trail grows on demand).
 "Store in global cell `p` what slot `i` refers to, as B_ARGVAR/H_VAR: a younger unbound cell is bound to `p`."
 function _cell_link_lower!(ld::PL_local_data{T}, p::Int, i::Int)::Nothing where {T}
+    @label deref
     w = ld.slots[i]
     if isRef(w)
         q = unRef(w)
+        if storage(w) == STG_LOCAL                  # a reference to a slot: deRef goes on there (S13LVFOL)
+            i = q
+            @goto deref
+        end
         while true
             c = ld.gstack[q]
             if isVar(c)
@@ -1016,6 +1299,10 @@ function _cell_link_lower!(ld::PL_local_data{T}, p::Int, i::Int)::Nothing where 
                 break
             end
         end
+    elseif isVar(w)                                     # k is the slot: ARGP < k (S13LV1)
+        ld.gstack[p] = word(0)                          #   setVar(*ARGP)
+        _bind_const!(ld, -i, makeRefG(p))               #   Trail(k, makeRefG(ARGP++))
+        return nothing
     end
     _cell_link!(ld, p, i)
     return nothing
@@ -1172,16 +1459,16 @@ NoMark()::mark = mark(NOT_A_MARK, 0, 0)
 "Whether `m` was taken by `Mark`, not made by `NoMark` (pl-incl.h)."
 isRealMark(m::mark)::Bool = m.trailtop != NOT_A_MARK
 
-# PORT: pl-incl.h Undo
-# DIVERGES: since L1b stage D the body of upstream's `Undo` WITH O_DESTRUCTIVE_ASSIGNMENT, pl-wam.c's
-# `__do_undo`: newest first, an address entry resets its cell, a value entry steps down to its address entry and restores the old value saved on the global stack
+# PORT: pl-wam.c __do_undo as Undo!
+# DIVERGES: `Undo!` is also what upstream's `Undo` macro names (pl-incl.h; pl-wam.c makes it `__do_undo`). Since L1b stage D
+# it is the body WITH O_DESTRUCTIVE_ASSIGNMENT: newest first, an address entry resets its cell, a value entry steps down to its address entry and restores the old value saved on the global stack
 # (`*tt->address = trailVal(p)`; `TrailAssignment!` pushes them since group F). Since TX1e a value entry for the FIRST global cell
 # (`gBase` upstream, `ld.undo_list` here) calls `push_undo` BEFORE the cell is restored (pl-wam.c:1612-1613 at the pin): the undo
 # goals on the list being undone are scheduled (src/pl-undo.jl). Since AV1 the attributed variables' chain is cut back to the
 # new top first (`reclaim_attvars`, src/pl-wam.jl). Since e5 `frozen_bar` is kept:
 # `gTop = max(frozen_bar, m.globaltop)`. Marks nest: undoing to a mark above the trail's or the global stack's top is a misuse,
 # asserted; so is undoing to a `NoMark`, which upstream never does.
-"Undo every binding made since mark `m`, and free the cells allocated since (pl-incl.h `Undo`)."
+"Undo every binding made since mark `m`, and free the cells allocated since (pl-wam.c `__do_undo`, pl-incl.h `Undo`)."
 function Undo!(ld::PL_local_data, m::mark)::Nothing
     @assert isRealMark(m) "Undo! to a NoMark"
     @assert m.trailtop <= length(ld.trail) "Undo! to a mark above the trail: marks undone out of order"
@@ -1192,8 +1479,8 @@ function Undo!(ld::PL_local_data, m::mark)::Nothing
             _untrail!(ld, e)                    # setVar(*p)
         else
             a = pop!(ld.trail)                  # tt--
-            _trail_pos(a) == ld.undo_list && push_undo(ld, ld.undo_list)  # if ( tt->address == gBase ) push_undo(tt->address)
-            ld.gstack[_trail_pos(a)] = ld.gstack[trailValP(e)]     # *tt->address = trailVal(p)
+            a == _trail_addr(ld.undo_list, TRAIL_GLOBAL) && push_undo(ld, ld.undo_list)  # if ( tt->address == gBase ) push_undo(tt->address)
+            _untrail_value!(ld, a, ld.gstack[trailValP(e)])     # *tt->address = trailVal(p)
         end
     end
     ngtop = max(ld.frozen_bar, m.globaltop)     # Word ngtop = max(LD->frozen_bar, m->globaltop.as_ptr)
@@ -1204,10 +1491,10 @@ function Undo!(ld::PL_local_data, m::mark)::Nothing
 end
 
 # PORT: pl-inline.h is_signalled
-# DIVERGES: the pending signals are the bits of `ld.gc.sig_pending` (the collector's virtual signals, src/pl-gc.jl `raiseGcSignal!`; G1-C);
+# DIVERGES: the pending signals are the bits of `ld.gc.sig_pending` (src/pl-wam.jl `raiseSignal`; G1-C);
 # `HAS_LD` always holds.
 "Is a signal pending (pl-inline.h `is_signalled`)?"
-is_signalled(ld::PL_local_data)::Bool = ld.gc.sig_pending != 0
+is_signalled(ld::PL_local_data)::Bool = (@atomic :monotonic ld.gc.sig_pending) != 0
 
 # PORT: pl-inline.h is_signalled_unblocked
 # (pl-inline.h:625-634 at the pin; THR-T1)

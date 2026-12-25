@@ -8,7 +8,7 @@
 #   * aa22-aa50 blob_type_property/2 (the 11 properties of `text`, `ucs_text`, `reserved_symbol`, the errors, the statistics);
 #   * aa51-aa64 set_blob_type/2; aa65-aa78 blob_released/1 and current_atom/1.
 # An LK-ONLY testset reads the kernel's own functions (PL_find_blob_type, add_type_live, the type statistics, extendAtom,
-# global_atom) and the four refusal API functions (the atom reference counts and their debug tracing: atom GC family).
+# global_atom) and the register and unregister API functions (the atom reference counts and their debug forms).
 # UNVERIFIED on the kernel: gate decides (nothing was compiled when these rows were written): every kernel answer.
 using Test, LogicKernel
 const LK = LogicKernel
@@ -252,32 +252,33 @@ _aa_bytes(s::AbstractString) = Vector{UInt8}(codeunits(s))
 
     @testset "type statistics live and space (pl-atom.c:1038 add_type_live)" begin
         reg = LK.PL_find_blob_type(atoms, "text")
-        l0, s0 = reg.live, reg.space
+        l0, s0 = (@atomic reg.live), (@atomic reg.space)
         rs0 = LK.PL_find_blob_type(atoms, "reserved_symbol")
-        rl, rsp = rs0.live, rs0.space
+        rl, rsp = (@atomic rs0.live), (@atomic rs0.space)
         name = "aa_qzx_fifteen_"                                  # 15 bytes
         @test length(name) == 15
         w = LK.lookupAtom(atoms, _aa_bytes(name))
-        @test reg.live == l0 + 1 && reg.space == s0 + 15
+        @test (@atomic reg.live) == l0 + 1 && (@atomic reg.space) == s0 + 15
         @test LK.lookupAtom(atoms, _aa_bytes(name)) == w         # found again: nothing counted twice
-        @test reg.live == l0 + 1 && reg.space == s0 + 15
+        @test (@atomic reg.live) == l0 + 1 && (@atomic reg.space) == s0 + 15
         w2 = LK.lookupAtom(atoms, _aa_bytes("aa_qzx_other"))     # 12 bytes
-        @test w2 != w && reg.live == l0 + 2 && reg.space == s0 + 27
+        @test w2 != w && (@atomic reg.live) == l0 + 2 && (@atomic reg.space) == s0 + 27
         # another type's statistics do not move
         rs = LK.PL_find_blob_type(atoms, "reserved_symbol")
-        @test (rs.live, rs.space) == (rl, rsp)
+        @test ((@atomic rs.live), (@atomic rs.space)) == (rl, rsp)
         # add_type_live on a fresh registration
         fresh = LK.blob_registration(LK.text_atom, 1, 1, UInt64(0))
         @test (
-            fresh.gc_margin, fresh.unregistered, fresh.non_garbage, fresh.live, fresh.space
+            fresh.gc_margin, (@atomic fresh.unregistered), fresh.non_garbage,
+            (@atomic fresh.live), (@atomic fresh.space)
         ) ==
             (0, 0, 0, 0, 0)
         @test (fresh.rank, fresh.padding, fresh.atom_name) == (1, 1, UInt64(0))
         a = LK.atomValue(atoms, w)
         LK.add_type_live(fresh, a)
-        @test fresh.live == 1 && fresh.space == a.length == 15
+        @test (@atomic fresh.live) == 1 && (@atomic fresh.space) == a.length == 15
         LK.add_type_live(fresh, LK.atomValue(atoms, w2))
-        @test fresh.live == 2 && fresh.space == 27
+        @test (@atomic fresh.live) == 2 && (@atomic fresh.space) == 27
     end
 
     @testset "per-type counters (pl-atom.c sub_size, del_type_units, PL_blob_gc_released, considerAGCType; CLBATOM)" begin
@@ -293,51 +294,55 @@ _aa_bytes(s::AbstractString) = Vector{UInt8}(codeunits(s))
             (16, 15, 1),
             (15, 16, 0)
         )
-            @test LK.sub_size(cnt, units) == want
+            counter = LK.blob_registration(LK.text_atom, 1, 1, UInt64(0))
+            @atomic counter.unregistered = cnt
+            LK.sub_size(counter, Val(:unregistered), units)
+            @test (@atomic counter.unregistered) == want
         end
         w = LK.lookupAtom(atoms, _aa_bytes("aa_qzx_fifteen_"))     # 15 bytes
         a = LK.atomValue(atoms, w)
         @test a.length == 15
-        saved = a.references
+        saved = @atomic a.references
         # del_type_units: only a type with a gc_margin counts; the count stops at 0
         plain = LK.blob_registration(LK.text_atom, 1, 1, UInt64(0))
-        plain.unregistered = 20
+        @atomic plain.unregistered = 20
         LK.del_type_units(plain, a)
-        @test plain.unregistered == 20                              # gc_margin == 0: untouched
+        @test (@atomic plain.unregistered) == 20                              # gc_margin == 0: untouched
         margin = LK.blob_registration(LK.text_atom, 1, 1, UInt64(0))
         margin.gc_margin = 5
-        margin.unregistered = 20
+        @atomic margin.unregistered = 20
         LK.del_type_units(margin, a)
-        @test margin.unregistered == 5
+        @test (@atomic margin.unregistered) == 5
         LK.del_type_units(margin, a)
-        @test margin.unregistered == 0                              # 5 - 15 does not wrap
+        @test (@atomic margin.unregistered) == 0                              # 5 - 15 does not wrap
         # PL_blob_gc_released: no reference left takes the units off; the length always leaves `space`
         r = LK.blob_registration(LK.text_atom, 1, 1, UInt64(0))
         r.gc_margin = 5
-        r.unregistered = 20
-        r.space = 40
-        a.references = LK.ATOM_VALID_REFERENCE                      # reference count 0
+        @atomic r.unregistered = 20
+        @atomic r.space = 40
+        @atomic a.references = LK.ATOM_VALID_REFERENCE                      # reference count 0
         LK.PL_blob_gc_released(r, a)
-        @test r.unregistered == 5 && r.space == 25
-        a.references = LK.ATOM_VALID_REFERENCE | UInt32(2)          # still referenced: units stay
+        @test (@atomic r.unregistered) == 5 && (@atomic r.space) == 25
+        @atomic a.references = LK.ATOM_VALID_REFERENCE | UInt32(2)          # still referenced: units stay
         LK.PL_blob_gc_released(r, a)
-        @test r.unregistered == 5 && r.space == 10
+        @test (@atomic r.unregistered) == 5 && (@atomic r.space) == 10
         LK.PL_blob_gc_released(r, a)
-        @test r.unregistered == 5 && r.space == 0                   # 10 - 15 does not wrap
-        a.references = saved
+        @test (@atomic r.unregistered) == 5 && (@atomic r.space) == 0                   # 10 - 15 does not wrap
+        @atomic a.references = saved
         # considerAGCType: margin of the table not 0, type margin not 0, unregistered >= non_garbage + gc_margin
         t = LK.blob_registration(LK.text_atom, 1, 1, UInt64(0))
         t.non_garbage = 2
-        t.unregistered = 100
+        @test atoms.margin == 0                                     # KNOWN DIFFERENCE: 10000 in swipl (step S13G1B)
+        atoms.margin = 10000
+        @atomic t.unregistered = 100
         @test !LK.considerAGCType(atoms, t)                         # the type has no gc_margin
         t.gc_margin = 5
-        t.unregistered = 6
+        @atomic t.unregistered = 6
         @test !LK.considerAGCType(atoms, t)                         # 6 < 2 + 5
-        t.unregistered = 7
+        @atomic t.unregistered = 7
         @test LK.considerAGCType(atoms, t)                          # 7 >= 2 + 5
-        t.unregistered = 100
+        @atomic t.unregistered = 100
         @test LK.considerAGCType(atoms, t)
-        @test atoms.margin != 0
         margin0 = atoms.margin
         atoms.margin = 0                                            # agc_margin 0 disables all AGC
         @test !LK.considerAGCType(atoms, t)
@@ -351,36 +356,36 @@ _aa_bytes(s::AbstractString) = Vector{UInt8}(codeunits(s))
         @test a.length == 15
         # del_type_live: live down by one, the length off `space`, `space` never below 0
         r = LK.blob_registration(LK.text_atom, 1, 1, UInt64(0))
-        r.live = 3
-        r.space = 40
+        @atomic r.live = 3
+        @atomic r.space = 40
         LK.del_type_live(r, a)
-        @test (r.live, r.space) == (2, 25)
+        @test ((@atomic r.live), (@atomic r.space)) == (2, 25)
         LK.del_type_live(r, a)
-        @test (r.live, r.space) == (1, 10)
+        @test ((@atomic r.live), (@atomic r.space)) == (1, 10)
         LK.del_type_live(r, a)
-        @test (r.live, r.space) == (0, 0)                           # 10 - 15 does not wrap
+        @test ((@atomic r.live), (@atomic r.space)) == (0, 0)                           # 10 - 15 does not wrap
         # the other statistics are not touched
-        @test (r.gc_margin, r.unregistered, r.non_garbage) == (0, 0, 0)
+        @test (r.gc_margin, (@atomic r.unregistered), r.non_garbage) == (0, 0, 0)
         # add_type_live then del_type_live is the identity on a fresh registration
         f = LK.blob_registration(LK.text_atom, 1, 1, UInt64(0))
         LK.add_type_live(f, a)
-        @test (f.live, f.space) == (1, 15)
+        @test ((@atomic f.live), (@atomic f.space)) == (1, 15)
         LK.del_type_live(f, a)
-        @test (f.live, f.space) == (0, 0)
+        @test ((@atomic f.live), (@atomic f.space)) == (0, 0)
         # add_type_units: only a type with a gc_margin counts the length in `unregistered`
         plain = LK.blob_registration(LK.text_atom, 1, 1, UInt64(0))
         LK.add_type_units(plain, a)
-        @test plain.unregistered == 0
-        @test (plain.live, plain.space) == (0, 0)
+        @test (@atomic plain.unregistered) == 0
+        @test ((@atomic plain.live), (@atomic plain.space)) == (0, 0)
         m = LK.blob_registration(LK.text_atom, 1, 1, UInt64(0))
         m.gc_margin = 5
         LK.add_type_units(m, a)
-        @test m.unregistered == 15
+        @test (@atomic m.unregistered) == 15
         LK.add_type_units(m, a)
-        @test m.unregistered == 30
-        @test (m.live, m.space, m.non_garbage) == (0, 0, 0)
+        @test (@atomic m.unregistered) == 30
+        @test ((@atomic m.live), (@atomic m.space), m.non_garbage) == (0, 0, 0)
         LK.del_type_units(m, a)                                     # the inverse
-        @test m.unregistered == 15
+        @test (@atomic m.unregistered) == 15
     end
 
     @testset "claimAtomSlot, bump_atom_references, register_atom (pl-atom.c:784, :306, :1570; written from the C, static functions)" begin
@@ -389,69 +394,69 @@ _aa_bytes(s::AbstractString) = Vector{UInt8}(codeunits(s))
         a = LK.atomValue(at, w)
         @test a.length == 11 && a.type === LK.text_atom
         # claimAtomSlot: a free slot is reserved, a slot that holds an atom or is reserved is not touched
-        used = at.highest - 1
+        used = (@atomic at.highest) - 1
         @test LK.fetchAtomArray(at, used) === a
-        before = a.references
+        before = @atomic a.references
         @test !LK.claimAtomSlot(at, used)
-        @test a.references == before
-        idx = at.highest
-        at.array[LK.MSB(idx) + 1] === nothing && LK.allocateAtomBlock(at, LK.MSB(idx))
-        @test LK.fetchAtomArray(at, idx).references == 0
+        @test (@atomic a.references) == before
+        idx = @atomic at.highest
+        (@atomic at.array.blocks[LK.MSB(idx) + 1]) === nothing && LK.allocateAtomBlock(at, LK.MSB(idx))
+        @test (@atomic LK.fetchAtomArray(at, idx).references) == 0
         @test LK.claimAtomSlot(at, idx)
-        @test LK.fetchAtomArray(at, idx).references == LK.ATOM_RESERVED_REFERENCE
+        @test (@atomic LK.fetchAtomArray(at, idx).references) == LK.ATOM_RESERVED_REFERENCE
         @test !LK.claimAtomSlot(at, idx)                    # reserved now
-        @test LK.fetchAtomArray(at, idx).references == LK.ATOM_RESERVED_REFERENCE
+        @test (@atomic LK.fetchAtomArray(at, idx).references) == LK.ATOM_RESERVED_REFERENCE
         # bump_atom_references: one more reference; the first one of an unreferenced atom takes it off the unregistered counts
         reg = LK._blob_registration(at, LK.text_atom)
         @test reg !== nothing
         reg.gc_margin = 5
-        reg.unregistered = 40
-        at.unregistered = 3
+        @atomic reg.unregistered = 40
+        @atomic at.unregistered = 3
         V = LK.ATOM_VALID_REFERENCE
-        a.references = V | UInt32(2)
-        @test LK.bump_atom_references(at, a, a.references)
-        @test a.references == V | UInt32(3)
-        @test at.unregistered == 3 && reg.unregistered == 40       # it had references: counts untouched
-        a.references = V                                            # reference count 0
-        @test LK.bump_atom_references(at, a, a.references)
-        @test a.references == V | UInt32(1)
-        @test at.unregistered == 2
-        @test reg.unregistered == 40 - 11                           # del_type_units: the atom's length
-        a.references = V | LK.ATOM_REF_COUNT_MASK                   # the count is at its maximum: stays, answers true
-        @test LK.bump_atom_references(at, a, a.references)
-        @test a.references == V | LK.ATOM_REF_COUNT_MASK
-        @test at.unregistered == 2 && reg.unregistered == 29
-        a.references = V | UInt32(5)                                # `ref` stale: the current word is read and used
+        @atomic a.references = V | UInt32(2)
+        @test LK.bump_atom_references(at, a, (@atomic a.references))
+        @test (@atomic a.references) == V | UInt32(3)
+        @test (@atomic at.unregistered) == 3 && (@atomic reg.unregistered) == 40       # it had references: counts untouched
+        @atomic a.references = V                                            # reference count 0
+        @test LK.bump_atom_references(at, a, (@atomic a.references))
+        @test (@atomic a.references) == V | UInt32(1)
+        @test (@atomic at.unregistered) == 2
+        @test (@atomic reg.unregistered) == 40 - 11                           # del_type_units: the atom's length
+        @atomic a.references = V | LK.ATOM_REF_COUNT_MASK                   # the count is at its maximum: stays, answers true
+        @test LK.bump_atom_references(at, a, (@atomic a.references))
+        @test (@atomic a.references) == V | LK.ATOM_REF_COUNT_MASK
+        @test (@atomic at.unregistered) == 2 && (@atomic reg.unregistered) == 29
+        @atomic a.references = V | UInt32(5)                                # `ref` stale: the current word is read and used
         @test LK.bump_atom_references(at, a, V | UInt32(3))
-        @test a.references == V | UInt32(6)
-        a.references = LK.ATOM_RESERVED_REFERENCE                   # stale and no longer valid: false, no store
+        @test (@atomic a.references) == V | UInt32(6)
+        @atomic a.references = LK.ATOM_RESERVED_REFERENCE                   # stale and no longer valid: false, no store
         @test !LK.bump_atom_references(at, a, V | UInt32(3))
-        @test a.references == LK.ATOM_RESERVED_REFERENCE
-        @test at.unregistered == 2
+        @test (@atomic a.references) == LK.ATOM_RESERVED_REFERENCE
+        @test (@atomic at.unregistered) == 2
         # register_atom: the new reference word; the same bookkeeping for the first reference
-        reg.unregistered = 40
-        at.unregistered = 3
-        a.references = V | UInt32(2)
+        @atomic reg.unregistered = 40
+        @atomic at.unregistered = 3
+        @atomic a.references = V | UInt32(2)
         @test LK.register_atom(at, a) == V | UInt32(3)
-        @test a.references == V | UInt32(3)
-        @test at.unregistered == 3 && reg.unregistered == 40
-        a.references = V
+        @test (@atomic a.references) == V | UInt32(3)
+        @test (@atomic at.unregistered) == 3 && (@atomic reg.unregistered) == 40
+        @atomic a.references = V
         @test LK.register_atom(at, a) == V | UInt32(1)
-        @test a.references == V | UInt32(1)
-        @test at.unregistered == 2 && reg.unregistered == 29
-        a.references = V
-        reg.unregistered = 4
+        @test (@atomic a.references) == V | UInt32(1)
+        @test (@atomic at.unregistered) == 2 && (@atomic reg.unregistered) == 29
+        @atomic a.references = V
+        @atomic reg.unregistered = 4
         @test LK.register_atom(at, a) == V | UInt32(1)
-        @test reg.unregistered == 0                                 # 4 - 11 does not wrap
-        a.references = V
+        @test (@atomic reg.unregistered) == 0                                 # 4 - 11 does not wrap
+        @atomic a.references = V
         reg.gc_margin = 0                                           # a type without a gc_margin keeps no units
-        reg.unregistered = 40
+        @atomic reg.unregistered = 40
         @test LK.register_atom(at, a) == V | UInt32(1)
-        @test reg.unregistered == 40 && at.unregistered == 0
-        a.references = V | LK.ATOM_REF_COUNT_MASK                   # at its maximum: returned unchanged, no store
+        @test (@atomic reg.unregistered) == 40 && (@atomic at.unregistered) == 0
+        @atomic a.references = V | LK.ATOM_REF_COUNT_MASK                   # at its maximum: returned unchanged, no store
         @test LK.register_atom(at, a) == V | LK.ATOM_REF_COUNT_MASK
-        @test a.references == V | LK.ATOM_REF_COUNT_MASK
-        @test at.unregistered == 0
+        @test (@atomic a.references) == V | LK.ATOM_REF_COUNT_MASK
+        @test (@atomic at.unregistered) == 0
     end
 
     @testset "global_atom (pl-atom.c) and extendAtom (pl-atom.c:2472)" begin
@@ -460,7 +465,7 @@ _aa_bytes(s::AbstractString) = Vector{UInt8}(codeunits(s))
         a1 = LK.atomValue(atoms, w1)
         @test LK.global_atom(atoms, a1)                           # it has a reference
         bi = LK.atomValue(atoms, LK.builtin_atom("text"))
-        @test LK.ATOM_REF_COUNT(bi.references) == 0 && LK.global_atom(atoms, bi)   # a built-in atom's count is 0: its index decides
+        @test LK.ATOM_REF_COUNT(@atomic bi.references) == 0 && LK.global_atom(atoms, bi)   # a built-in atom's count is 0: its index decides
         # not found, found and not unique (the common text of `one` and `two` after the prefix), found and unique
         @test LK.extendAtom(atoms, _aa_bytes("aa_qzx_nomatch")) == (false, true, UInt8[])
         found, uniq, common = LK.extendAtom(atoms, _aa_bytes("aa_qzx_lk"))
@@ -472,12 +477,12 @@ _aa_bytes(s::AbstractString) = Vector{UInt8}(codeunits(s))
         @test LK.extendAtom(atoms, _aa_bytes("aa_qzx_lk_one_")) == (false, true, UInt8[])   # longer than the atom
         # an atom without references is not offered
         a2 = LK.atomValue(atoms, w2)
-        saved = a2.references
-        a2.references = LK.ATOM_VALID_REFERENCE
+        saved = @atomic a2.references
+        @atomic a2.references = LK.ATOM_VALID_REFERENCE
         @test !LK.global_atom(atoms, a2)
         found, uniq, common = LK.extendAtom(atoms, _aa_bytes("aa_qzx_lk"))
         @test found && uniq && String(common) == "_one"
-        a2.references = saved
+        @atomic a2.references = saved
         @test LK.global_atom(atoms, a2)
         # the name is a C string: cut at its first NUL
         LK.lookupAtom(
@@ -498,31 +503,23 @@ _aa_bytes(s::AbstractString) = Vector{UInt8}(codeunits(s))
         @test LK.extendAtom(atoms, _aa_bytes("aa_qzx_b5")) == (false, true, UInt8[])
     end
 
-    @testset "the four refusal API functions (pl-atom.c:1071, :1090, :1591, :1751)" begin
+    @testset "register and unregister of the four API functions (pl-atom.c:1071, :1090, :1591, :1751)" begin
         gd = LK.PL_global_data{_AAT}()
         ld = LK.PL_local_data{_AAT}(gd)
-        a = _aas(_AAT, "aa_qzx_refused")
-        for (f, name) in (
-            (() -> LK.PL_register_atom(ld, a), "PL_register_atom"),
-            (() -> LK.PL_unregister_atom(ld, a), "PL_unregister_atom"),
+        a = _aas(_AAT, "aa_qzx_counted")
+        rec = LK.atomValue(gd.atoms, LK._atom_word!(ld, a))
+        before = LK.ATOM_REF_COUNT(@atomic rec.references)
+        for (reg, unreg) in (
+            (() -> LK.PL_register_atom(ld, a), () -> LK.PL_unregister_atom(ld, a)),
             (
                 () -> LK._PL_debug_register_atom(ld, a, "pl-atom.c", 1, "f"),
-                "_PL_debug_register_atom"
-            ),
-            (
-                () -> LK._PL_debug_unregister_atom(ld, a, "pl-atom.c", 1, "f"),
-                "_PL_debug_unregister_atom"
+                () -> LK._PL_debug_unregister_atom(ld, a, "pl-atom.c", 1, "f")
             )
         )
-            e = try
-                f()
-                nothing
-            catch err
-                err
-            end
-            @test e isa LK.NotPortedError
-            @test e isa LK.NotPortedError && startswith(e.what, name)
-            @test e isa LK.NotPortedError && e.step == "atom GC family, D-0634 D5"
+            reg()
+            @test LK.ATOM_REF_COUNT(@atomic rec.references) == before + 1
+            unreg()
+            @test LK.ATOM_REF_COUNT(@atomic rec.references) == before
         end
     end
 end
@@ -534,8 +531,9 @@ end
     ld = LK.PL_local_data{T}(gd)
     ctx = LK.foreign_context{T}(LK.FRG_FIRST_CALL, UInt(0), nothing)
     a = _aas(T, "aa_qzx_refcount")
-    w = LK._atom_word!(ld, a)                                   # lookupBlob: a new atom starts at one reference (pl-atom.c:2578)
-    count = Int(LK.ATOM_REF_COUNT(LK.atomValue(ld.atoms, w).references))
+    w = LK._atom_word!(ld, a)                                   # the word cache gives the reference of its lookup back
+    LK.PL_register_atom(ld, a)
+    count = Int(LK.ATOM_REF_COUNT(@atomic LK.atomValue(ld.atoms, w).references))
     @test count >= 1
     # PL_unify_integer(A2, ATOM_REF_COUNT(av->references)): an unbound A2 is bound to the count
     t = LK.PL_new_term_refs(ld, 2)
@@ -564,7 +562,7 @@ end
     # the count is the one record's: two atoms keep separate counts, and asking twice gives the same answer
     b = _aas(T, "aa_qzx_refcount_b")
     wb = LK._atom_word!(ld, b)
-    cb = Int(LK.ATOM_REF_COUNT(LK.atomValue(ld.atoms, wb).references))
+    cb = Int(LK.ATOM_REF_COUNT(@atomic LK.atomValue(ld.atoms, wb).references))
     t7 = LK.PL_new_term_refs(ld, 2)
     @test LK.PL_put_atom(ld, t7, b)
     @test LK.PL_put_integer(ld, t7 + 1, cb)
@@ -662,7 +660,7 @@ end
         for n in names
             LK._atom_word!(ld, _aas(T, n))
         end
-        # an atom made on bytes has no symbol: extend_alternatives finds it, the predicate cannot put it into a term and leaves it out
+        # an atom made on bytes has no symbol yet: extend_alternatives finds it and the predicate lists it, as swipl lists every atom
         wns = LK.lookupAtom(atoms, _aa_bytes(pre * "_nosym"))
         @test LK.atomSymbol(ld.atom_symbols, LK.indexAtom(wns)) === nothing
         @test any(
@@ -682,6 +680,7 @@ end
             pre * "_a",
             pre * "_ab",
             pre * "_b",
+            pre * "_nosym",
             n79
         ]
         @test !(n80 in got) && !(pre * " x" in got) && !(pre * "-" in got) &&

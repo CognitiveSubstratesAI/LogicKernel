@@ -147,7 +147,7 @@ function _rd_tokens(text::String)::Vector{String}
             elseif tk.type == LK.TK_STRING
                 _rd_write(tk.term_value)
             elseif tk.type == LK.TK_VARIABLE
-                String(LK.var_from_index(tk.variable, rd).name)
+                String(tk.variable.name)
             else
                 ""
             end
@@ -224,10 +224,8 @@ end
         "NAME('!')"]
     # Unicode: an uppercase letter starts a variable, a lowercase one an atom
     @test _rd_tokens("Ébc ébc.")[1:2] == ["VARIABLE(Ébc)", "NAME('ébc')"]
-    # an atom holding the character 0: swipl reads `'a\0\b'` as [97,0,98]; a Symbol cannot hold
-    # it, so the kernel refuses it explicitly (DIVERGES, src/pl-read.jl `_atom_from_text`) — this
-    # pin fails when the term interface can represent it
-    @test_throws LK.NotPortedError _rd_tokens("'a\\0\\b'.")
+    # an atom holding the character 0: swipl reads `'a\0\b'` as [97,0,98]
+    @test _rd_tokens("'a\\0\\b'.")[1] == "NAME('a\0b')"
 end
 
 const _RD_SWIPL = (

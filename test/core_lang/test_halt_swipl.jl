@@ -35,7 +35,7 @@ function _hrun(db::_RDB, goal::_R; except_halt::Bool=true)::Tuple{Int, String}
     for i in 1:n
         LK.putSlotValue!(ld, args + i, child(goal, i + 1), pvm)
     end
-    flags = LK.PL_Q_NORMAL | LK.PL_Q_EXT_STATUS
+    flags = LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS
     except_halt && (flags |= LK.PL_Q_EXCEPT_HALT)
     qid = LK.PL_open_query(gd, ld, nothing, flags, _rproc(db, goal), args)
     rc = Int(LK.PL_next_solution(gd, ld, qid))
@@ -553,7 +553,8 @@ end
     # a clean-up in the normal state succeeds, sets the flag and ends in CLN_DATA; haltProlog goes on to CLN_ATEXIT
     let db = _hdb()
         gd, ld = db.gd, db.ld
-        @test LK.PL_cleanup(gd, ld, 7 | LK.PL_CLEANUP_NO_CANCEL) == LK.PL_CLEANUP_SUCCESS
+        flags = LK.PL_CLEANUP_NO_CANCEL | LK.PL_CLEANUP_NO_RECLAIM_MEMORY      # (the flag is read below: the database stays)
+        @test LK.PL_cleanup(gd, ld, 7 | flags) == LK.PL_CLEANUP_SUCCESS
         @test gd.halt_cleaning == LK.CLN_DATA
         @test _hexit_flag(db) == "current_prolog_flag(exit_status,7)"
     end

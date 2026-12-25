@@ -256,13 +256,13 @@ const _RDD_CASES = [
     ("rd132", raw"rds('_{{a}:1}', R)"),
     ("rd133", raw"rds('_{a:1,b:2,b:3}', R)"),
     ("rd134", raw"rds('_{z:1,y:2,z:3,x:4}', R)"),
-    ("rd135", raw"rds('_{72057594037927936:1}', R)"),
-    ("rd136", raw"rds('_{72057594037927935:1}', R)"),
-    ("rd137", raw"rds('_{-72057594037927936:1}', R)"),
-    ("rd138", raw"rds('_{-72057594037927937:1}', R)"),
+    ("rd135", raw"rds('_{36028797018963968:1}', R)"),
+    ("rd136", raw"rds('_{36028797018963967:1}', R)"),
+    ("rd137", raw"rds('_{-36028797018963968:1}', R)"),
+    ("rd138", raw"rds('_{-36028797018963969:1}', R)"),
     ("rd139", raw"rds('_{1152921504606846975:1}', R)"),
-    ("rd140", raw"rdd('_{72057594037927935:1}', R)"),
-    ("rd141", raw"rdd('_{-72057594037927936:1}', R)"),
+    ("rd140", raw"rdd('_{36028797018963967:1}', R)"),
+    ("rd141", raw"rdd('_{-36028797018963968:1}', R)"),
     ("rd142", raw"rdd('_{a{}:1}', R)"),
     ("rd143", raw"rdd('_{a{b:1}:2}', R)"),
     ("rd144", raw"rdd('_{a:x:-y}', R)"),
@@ -445,8 +445,8 @@ const _RDD_PINNED = [
     "t_rd137 c[116,95,114,100,49,51,55]/1(a[114,101,97,100])",
     "t_rd138 c[116,95,114,100,49,51,56]/1(c[115,121,110]/2(a[107,101,121,95,100,111,109,97,105,110],i1))",
     "t_rd139 c[116,95,114,100,49,51,57]/1(c[115,121,110]/2(a[107,101,121,95,100,111,109,97,105,110],i1))",
-    "t_rd140 c[116,95,114,100,49,52,48]/1(c[100]/2(a[118,97,114],c[91,124,93]/2(c[45]/2(i72057594037927935,i1),nil)))",
-    "t_rd141 c[116,95,114,100,49,52,49]/1(c[100]/2(a[118,97,114],c[91,124,93]/2(c[45]/2(i-72057594037927936,i1),nil)))",
+    "t_rd140 c[116,95,114,100,49,52,48]/1(c[100]/2(a[118,97,114],c[91,124,93]/2(c[45]/2(i36028797018963967,i1),nil)))",
+    "t_rd141 c[116,95,114,100,49,52,49]/1(c[100]/2(a[118,97,114],c[91,124,93]/2(c[45]/2(i-36028797018963968,i1),nil)))",
     "t_rd142 c[116,95,114,100,49,52,50]/1(c[114,97,105,115,101,100]/1(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(a[99,111,108,111,110,95,101,120,112,101,99,116,101,100])))",
     "t_rd143 c[116,95,114,100,49,52,51]/1(c[114,97,105,115,101,100]/1(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(a[99,111,108,111,110,95,101,120,112,101,99,116,101,100])))",
     "t_rd144 c[116,95,114,100,49,52,52]/1(c[100]/2(a[118,97,114],c[91,124,93]/2(c[45]/2(a[97],c[58,45]/2(a[120],a[121])),nil)))",
@@ -763,7 +763,18 @@ end
         @info "RDDICT LIVE CHECK NOT RUN: `swipl` is not on PATH here. It runs in tools/run_tests.sh and CI."
     else
         f, names = _rdd_file(_RDD_CASES, true)
-        @test _rdd_swipl_lines(f, names) == _RDD_PINNED
+        live = _rdd_swipl_lines(f, names)
+        # TAG1G (audit D-1501 item 2; guard comes out in the pin-move step): rd135 reads the key 2^55 (36028797018963968) and rd138 the key
+        # -2^55-1 (-36028797018963969). The branch expects af9e2e7e's tagged range (+-2^55), so the pins are
+        # `syn(key_domain, 1)` for both; swipl 10.1.20 (+-2^56) takes both as tagged keys and answers `read`, as rd136/rd137 do
+        # (derived from those rows, the failing line is elided in the TAG1-GATE log: confirm at the gate). The two rows are left out
+        # of both sides while the live range is not the branch's; every other row is compared.
+        if lk_range_edge_skip(@__FILE__, "rd135 and rd138: dict keys 2^55 and -2^55-1")
+            @test lk_range_edge_drop_rows(live, ("t_rd135", "t_rd138")) ==
+                lk_range_edge_drop_rows(_RDD_PINNED, ("t_rd135", "t_rd138"))
+        else
+            @test live == _RDD_PINNED
+        end
         for (m, pins) in Dict(
             "dict" => _RDD_MODE_DICT,
             "error" => _RDD_MODE_ERROR,

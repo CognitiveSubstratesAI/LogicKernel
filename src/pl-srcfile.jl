@@ -13,22 +13,24 @@
 # `assertProcedureSource`, `setAttrProcedureSource` and `setMetapredicateSource`, and the fixes applied at the end
 # (`fix_attributes`, `fix_metapredicate`, `fix_det`, `fix_ssu`, `check_ssu`). Since PORT-D1 `startConsult` starts a reload for
 # a second consult and `endConsult` ends it (`endReconsult` with `delete_old_predicates`, `delete_pending_clauses`,
-# `end_reconsult_proc`, `fix_module`, `registerReloadModule`, and `reconsultFinalizePredicate` in pl-proc.jl); `destroySourceFile`,
-# the locks and `$flush_predicate`/`$flushed_predicate` are left for later. Since R2 LB2 the `$source_file…`/`$start_consult`/`$end_consult` predicates are here (below).
+# `end_reconsult_proc`, `fix_module`, `registerReloadModule`, and `reconsultFinalizePredicate` in pl-proc.jl). Since R2 LB2 the
+# `$source_file…`/`$start_consult`/`$end_consult` predicates are here (below). Since S13DIVQLF the last reference to an empty file destroys it.
+# THREADS: upstream brackets each walk over a predicate's clauses with `acquire_def(def)`/`release_def(def)`, which keeps the clause collector from
+# freeing a clause the walk is at. The kernel has no such pair (owner: src/pl-proc.jl, `cleanDefinition`); the GC keeps the clause a walk holds.
 
 # PORT: pl-srcfile.c GEN_RELOAD
-# (swipl-devel cbf4e189, src/pl-srcfile.c:892-896)
-# DIVERGES: the value of upstream's non-threaded `#else` branch, `GEN_MAX-1`, a constant; the per-thread value of the threaded build is owned by TH1.
-"The magic generation a file being reloaded marks the clauses it may replace with (pl-srcfile.c `GEN_RELOAD`)."
-const GEN_RELOAD = GEN_MAX - gen_t(1)
+# (pl-srcfile.c:894-898: `#define GEN_RELOAD (GEN_MAX-PL_thread_self())`, the threaded build's)
+# DIVERGES: a function, the thread the macro reads from `LD` is that of the argument `ld`.
+"The magic generation a file the thread of `ld` reloads marks the clauses it may replace with (pl-srcfile.c `GEN_RELOAD`)."
+GEN_RELOAD(ld::PL_local_data)::gen_t = GEN_MAX - gen_t(PL_thread_self(ld))
 
 # PORT: pl-srcfile.c putSourceFileArray as putSourceFileArray!
 # DIVERGES: the array is a vector that grows by one (upstream's blocks of doubling size, allocated under `PL_LOCK(L_MISC)`), so a store at
 # `where == length + 1` appends; `NULL` cannot be stored in a `Vector{SourceFile}`: a store of `nothing` leaves the record that sits in the
 # slot, and a slot whose record's magic is not `SF_MAGIC` is a NULL slot (`indexToSourceFile`, `registerSourceFile!`: `destroySourceFile!`
-# has set the magic to `SF_MAGIC_DESTROYING` before it stores `nothing`, as upstream marks the file first). Second thread and GC: the vector
-# is written without a lock, so two threads that register a file at once can lose one (file-wide "no locks" divergence of this file); the
-# GC keeps a record alive for as long as the vector holds it.
+# has set the magic to `SF_MAGIC_DESTROYING` before it stores `nothing`, as upstream marks the file first). Second thread and GC: the table
+# is a `module_blocks`, so a reader (`indexToSourceFile`, no lock, as upstream) never meets a vector that moves; its writers hold
+# `L_SRCFILE` (`lookupSourceFile`), and GC keeps a record alive for as long as the table holds it.
 "Store `sf` (`nothing`: clear the slot) at index `where` of the database's file table (pl-srcfile.c)."
 function putSourceFileArray!(
     gd::PL_global_data{T}, where::Integer, sf::Union{Nothing, SourceFile{T}}
@@ -79,8 +81,7 @@ function indexToSourceFile(
 end
 
 # PORT: pl-srcfile.c lookupSourceFile_unlocked
-# DIVERGES: the table is keyed by the name's `sym_key` and made with the database (src/pl-global.jl);
-# no mutex. Since R2 LB2 the boot session is `gd.bootsession` (pl-srcfile.c:296-311).
+# DIVERGES: the table is keyed by the name's `sym_key` and made with the database (src/pl-global.jl). Since R2 LB2 the boot session is `gd.bootsession` (pl-srcfile.c:296-311).
 "The source file named `name`, created if `create`; else `nothing` (pl-srcfile.c)."
 function lookupSourceFile_unlocked(
     gd::PL_global_data{T}, name::T, create::Bool
@@ -90,8 +91,10 @@ function lookupSourceFile_unlocked(
         boot = gd.bootsession                       # GD->bootsession&1: system, from_state, resource
         file = SourceFile{T}(
             name, 0.0, 0.0, Procedure{T}[], nothing, SF_MAGIC, 0, UInt32(0), 0, UInt32(0),
-            false, boot, boot, boot, module_t{T}[], nothing     # reload: NULL
+            false, boot, boot, boot, module_t{T}[], nothing,    # reload: NULL
+            counting_mutex(_source_file_text(name))             # allocSimpleMutex(PL_atom_chars(name))
         )
+        _registered_atom_word!(gd.atoms, gd.atom_symbols, name)     # PL_register_atom(file->name)
         registerSourceFile!(gd, file)
         gd.files_table[sym_key(name)] = file
     end
@@ -99,20 +102,25 @@ function lookupSourceFile_unlocked(
 end
 
 # PORT: pl-srcfile.c lookupSourceFile
-# DIVERGES: no lock (no threads).
+# DIVERGES: the database is an argument; `L_SRCFILE` is given back in a `finally`, so a raise inside does not leave it held.
 "The source file named `name` (created if `create`), acquired; or `nothing` (pl-srcfile.c)."
 function lookupSourceFile(
     gd::PL_global_data{T}, name::T, create::Bool
 )::Union{Nothing, SourceFile{T}} where {T}
-    sf = lookupSourceFile_unlocked(gd, name, create)
-    sf === nothing || acquireSourceFile(sf)
-    return sf
+    PL_LOCK(gd, L_SRCFILE)
+    try
+        sf = lookupSourceFile_unlocked(gd, name, create)
+        sf === nothing || acquireSourceFile(sf)
+        return sf
+    finally
+        PL_UNLOCK(gd, L_SRCFILE)
+    end
 end
 
 # PORT: pl-srcfile.c acquireSourceFile
 "Count a reference to `sf` (pl-srcfile.c)."
 function acquireSourceFile(sf::SourceFile)::Nothing
-    sf.references += UInt32(1)
+    @atomic sf.references += UInt32(1)              # ATOMIC_INC(&sf->references)
     return nothing
 end
 
@@ -125,25 +133,83 @@ function acquireSourceFileNo(gd::PL_global_data, index::Integer)::Nothing
     return nothing
 end
 
+# ORIGINAL: the counting half of `releaseSourceFile`: the repair of a count that has no reference to give back and `ATOMIC_DEC`.
+# `Sdprintf` writes to `Serror(ld)`; without a local data the text is a Julia warning, as pl-atom.jl's.
+"Take one reference of `sf` off, repairing a count of 0 with the message `Oops: ...` first; the new count."
+function _drop_source_reference!(
+    ld::Union{Nothing, PL_local_data}, sf::SourceFile
+)::UInt32
+    if (@atomic sf.references) == 0                 # if ( sf->references <= 0 ), an unsigned count
+        name = _source_file_text(sf.name)
+        if ld === nothing
+            @warn "Oops: 0 references for source file $name"
+        else
+            Sdprintf(
+                Serror(ld)::IOSTREAM, "Oops: %d references for source file %s\n", 0, name
+            )
+        end
+        @atomic sf.references = UInt32(0x4000000)
+    end
+    return @atomic sf.references -= UInt32(1)       # ATOMIC_DEC(&sf->references)
+end
+
+# ORIGINAL: `PL_atom_chars(sf->name)`: a blob, whose text the term interface refuses, is named by its type.
+_source_file_text(name)::String =
+    is_blob(name) ? String(blob_type(name)) : String(sym_text(name))
+
 # PORT: pl-srcfile.c releaseSourceFile
-# DIVERGES (TEMPORARY, until LB6: destroySourceFile; audit D-0248): an unreferenced, empty file is NOT destroyed
-# (`destroySourceFile!` and `clearSourceAdmin` are ported since LEFTROWS13 but NOT called from here: the call changes the pinned answers below), so this only counts: an empty file consulted once
-# keeps load_count 1 and is listed by `$time_source_file` (swipl: no record; pinned in test_source_file_swipl.jl); a release with no reference — upstream
-# prints "Oops" and repairs the count — is raised as the internal error it is.
-"Drop a reference to `sf` (pl-srcfile.c)."
+# (pl-srcfile.c:363-404)
+# DIVERGES: the database and the local data are arguments; `L_SRCFILE` is given back in a `finally`. `ld` is `nothing` when the calling task
+# is attached to no engine (`GET_LD`; upstream's thread always is): `clearSourceAdmin` cannot run then, so an empty file stays, unreferenced,
+# until the next release that has an engine finds it. The `DEBUG` lines are left out.
+"Drop a reference to `sf`; the last one of an empty file that is no system file destroys it and clears its source administration (pl-srcfile.c)."
+function releaseSourceFile(
+    gd::PL_global_data{T}, ld::Union{Nothing, PL_local_data{T}}, sf::SourceFile{T}
+)::Bool where {T}
+    if _drop_source_reference!(ld, sf) == 0 && ld !== nothing
+        name = nothing
+
+        PL_LOCK(gd, L_SRCFILE)
+        try
+            if (@atomic sf.references) == 0 && !sf.system &&
+                sf.current_procedure === nothing && isempty(sf.procedures) &&
+                isempty(sf.modules)
+                name = destroySourceFile!(gd, sf)
+            end
+        finally
+            PL_UNLOCK(gd, L_SRCFILE)
+        end
+
+        if name !== nothing
+            rc = clearSourceAdmin(gd, ld, name)
+            w = _atom_word!(gd.atoms, gd.atom_symbols, name, ld)
+            PL_unregister_atom(gd.atoms, w, ld)     # PL_unregister_atom(name)
+
+            return rc
+        end
+    end
+
+    return true
+end
+
+# ORIGINAL (TEMPORARY, S13DIVQLF): `releaseSourceFile` without the database, for the callers in src/pl-comp.jl, src/pl-modul.jl and
+# src/pl-proc.jl that do not pass it yet: it counts only, so an empty file is not destroyed there. It goes when they pass `gd` and `ld`.
+"Drop a reference to `sf` and nothing else."
 function releaseSourceFile(sf::SourceFile)::Bool
-    sf.references <= 0 && error("releaseSourceFile: no reference to release (Oops)")
-    sf.references -= UInt32(1)
+    _drop_source_reference!(nothing, sf)
     return true
 end
 
 # PORT: pl-srcfile.c releaseSourceFileNo
 # (swipl-devel cbf4e189, src/pl-srcfile.c:407-415)
+# DIVERGES: the local data is an argument; by default the one the calling task is attached with (`GET_LD`).
 "Drop a reference to the source file with index `index`, if there is one (pl-srcfile.c)."
-function releaseSourceFileNo(gd::PL_global_data, index::Integer)::Bool
+function releaseSourceFileNo(
+    gd::PL_global_data{T}, index::Integer, ld::Union{Nothing, PL_local_data{T}}=GET_LD(gd)
+)::Bool where {T}
     sf = indexToSourceFile(gd, index)
     sf === nothing && return true
-    return releaseSourceFile(sf)
+    return releaseSourceFile(gd, ld, sf)
 end
 
 # PORT: pl-srcfile.c freeList as freeList!
@@ -157,7 +223,7 @@ end
 
 # PORT: pl-srcfile.c unallocSourceFile
 # DIVERGES: MEMORY: `freeHeap(sf)` is the GC's: the record stays in its slot of the file table with magic 0, which `indexToSourceFile`
-# reads as a NULL slot. No mutex to free (no threads). Second thread: a thread that still holds the record (a stale `acquireSourceFile`)
+# reads as a NULL slot; the mutex (`freeSimpleMutex`) is the GC's too. Second thread: a thread that still holds the record (a stale `acquireSourceFile`)
 # sees an empty file with magic 0, where in C it would read freed memory.
 "Release what a source file in the middle of being destroyed holds (pl-srcfile.c)."
 function unallocSourceFile(sf::SourceFile)::Nothing
@@ -206,8 +272,7 @@ function cleanupSourceFiles!(gd::PL_global_data)::Nothing
 end
 
 # PORT: pl-srcfile.c clearSourceAdmin
-# DIVERGES: the database and the local data are arguments; `startCritical`/`endCritical` (blocking signals around the call) are not ported
-# (the kernel has no signal handling, as `sig_atomic/1`, src/pl-pro.jl), so `rc` is the call's own result; the procedure is looked up in
+# DIVERGES: the database and the local data are arguments; the procedure is looked up in
 # `system` on each call (`_PL_predicate` caches it in `GD->procedures.clear_source_admin1`). Second thread: runs on the calling thread's engine
 # `ld`, as upstream's `GET_LD`.
 "Call `system:'\$clear_source_admin'(Name)`, which updates the dynamic predicates of the source administration (pl-srcfile.c)."
@@ -223,7 +288,9 @@ function clearSourceAdmin(
         name = PL_new_term_ref(ld)
 
         PL_put_atom(ld, name, sf_name)
+        startCritical(ld)                           # block signals
         rc = PL_call_predicate(gd, ld, MODULE_system(gd), PL_Q_NODEBUG, pred, name)
+        rc = endCritical(ld) && rc
 
         PL_discard_foreign_frame(ld, fid)
     end
@@ -234,8 +301,8 @@ end
 # PORT: pl-srcfile.c destroySourceFile as destroySourceFile!
 # DIVERGES: the database is an argument; the file's atom is returned as the word `T` (upstream: `atom_t`, 0 for "not destroyed" = `nothing`);
 # `assert(f)` on the table entry is not kept (upstream: debug only); the slot is made NULL through the magic (`putSourceFileArray!`).
-# Second thread: no lock (upstream: the caller holds `L_SRCFILE`), so two threads that release the last reference at once can both
-# pass the magic test; the GC keeps the record alive for a thread that still holds it.
+# No lock of its own, as upstream: the caller, `releaseSourceFile`, holds `L_SRCFILE`. The GC keeps
+# the record alive for a thread that still holds it.
 "Remove `sf` from the database's file table; its name, or `nothing` when `sf` was not live (pl-srcfile.c)."
 function destroySourceFile!(
     gd::PL_global_data{T}, sf::SourceFile{T}
@@ -255,19 +322,30 @@ function destroySourceFile!(
 end
 
 # PORT: pl-srcfile.c LOCKSRCFILE
-# DIVERGES: THREAD: no mutex (`countingMutexLock(sf->mutex)`, `O_PLMT` only): the reference is counted and nothing else. Second thread:
-# two threads that walk or change one file's procedures at once are not excluded (file-wide "no locks" divergence); the GC keeps the file alive.
-"Reference `sf` for the time its procedures and modules are changed (pl-srcfile.c)."
+# As upstream's, the mutex is not recursive: a task that takes it twice gets `countingMutexLock`'s error. Every caller gives it back in a `finally`.
+"Reference `sf` and take its mutex, for the time its procedures and modules are read or changed (pl-srcfile.c)."
 function LOCKSRCFILE(sf::SourceFile)::Nothing
     acquireSourceFile(sf)
+    countingMutexLock(sf.mutex)
     return nothing
 end
 
 # PORT: pl-srcfile.c UNLOCKSRCFILE
-# DIVERGES: THREAD: no mutex (`countingMutexUnlock(sf->mutex)`, `O_PLMT` only). Second thread: as `LOCKSRCFILE`. The result of
-# `releaseSourceFile` is dropped, as upstream's `void` function drops it.
-"Release the reference `LOCKSRCFILE` took (pl-srcfile.c)."
+# DIVERGES: the database and the local data are arguments (`releaseSourceFile`, whose result is dropped, as upstream's `void` function drops it).
+"Give the mutex of `sf` back and release the reference `LOCKSRCFILE` took (pl-srcfile.c)."
+function UNLOCKSRCFILE(
+    gd::PL_global_data{T}, ld::Union{Nothing, PL_local_data{T}}, sf::SourceFile{T}
+)::Nothing where {T}
+    countingMutexUnlock(sf.mutex)
+    releaseSourceFile(gd, ld, sf)
+    return nothing
+end
+
+# ORIGINAL: `UNLOCKSRCFILE` where the file has a procedure or a module, so that the release cannot be the one that destroys it
+# (`addProcedureSourceFile`, `addModuleSourceFile`, which get no database): the count alone.
+"Give the mutex of the file `sf`, which is not empty, back and release the reference `LOCKSRCFILE` took."
 function UNLOCKSRCFILE(sf::SourceFile)::Nothing
+    countingMutexUnlock(sf.mutex)
     releaseSourceFile(sf)
     return nothing
 end
@@ -285,19 +363,24 @@ end
 
 # PORT: pl-srcfile.c addProcedureSourceFile
 # (swipl-devel cbf4e189, src/pl-srcfile.c:436-457)
-# DIVERGES: `COMPARE_AND_SWAP` is a plain test (no threads); no lock.
+# DIVERGES: `COMPARE_AND_SWAP_SIZE(&proc->source_no, 0, sf->index)` is a plain test and store: `source_no` is no atomic field.
 "Associate `proc` with the source file `sf` (pl-srcfile.c); a procedure may have several."
 function addProcedureSourceFile(sf::SourceFile{T}, proc::Procedure{T})::Nothing where {T}
     if !(sf.index == proc.source_no && sf.reload === nothing)
-        if !hasProcedureSourceFile(sf, proc)
-            push!(sf.procedures, proc)
-            proc.definition.flags |= FILE_ASSIGNED
-            if proc.source_no == 0
-                proc.source_no = UInt32(sf.index)
-                acquireSourceFile(sf)
-            else
-                proc.flags |= PROC_MULTISOURCE
+        LOCKSRCFILE(sf)
+        try
+            if !hasProcedureSourceFile(sf, proc)
+                push!(sf.procedures, proc)
+                set(proc.definition, FILE_ASSIGNED)
+                if proc.source_no == 0
+                    proc.source_no = UInt32(sf.index)
+                    acquireSourceFile(sf)
+                else
+                    proc.flags |= PROC_MULTISOURCE
+                end
             end
+        finally
+            UNLOCKSRCFILE(sf)
         end
     end
     return nothing
@@ -322,7 +405,7 @@ find_clause(::Nothing, ::gen_t) = nothing
 
 # PORT: pl-srcfile.c advance_clause
 # (swipl-devel cbf4e189, src/pl-srcfile.c:966-981)
-# DIVERGES: no `acquire_def`/`release_def` (threads only).
+# No `acquire_def`/`release_def`: see THREADS in the header.
 "Move the reload's current clause to the next globally visible clause of its generation (pl-srcfile.c)."
 function advance_clause(r::p_reload{T})::Nothing where {T}
     cref = r.current_clause
@@ -335,17 +418,18 @@ end
 
 # PORT: pl-srcfile.c copy_clause_source
 # (swipl-devel cbf4e189, src/pl-srcfile.c:983-999)
-# DIVERGES: the database is an argument (the source-file table).
+# DIVERGES: the database and the local data are arguments (the source-file table, `releaseSourceFileNo`).
 "Give clause `dest` the source position and files of clause `src`, moving the file references (pl-srcfile.c)."
 function copy_clause_source(
-    gd::PL_global_data{T}, dest::Clause{T}, src::Clause{T}
+    gd::PL_global_data{T}, dest::Clause{T}, src::Clause{T},
+    ld::Union{Nothing, PL_local_data{T}}=GET_LD(gd)
 )::Nothing where {T}
     dest.line_no = src.line_no
     if dest.source_no != src.source_no || dest.owner_no != src.owner_no
         acquireSourceFileNo(gd, src.owner_no)
         src.source_no != src.owner_no && acquireSourceFileNo(gd, src.source_no)
-        releaseSourceFileNo(gd, dest.owner_no)
-        dest.source_no != dest.owner_no && releaseSourceFileNo(gd, dest.source_no)
+        releaseSourceFileNo(gd, dest.owner_no, ld)
+        dest.source_no != dest.owner_no && releaseSourceFileNo(gd, dest.source_no, ld)
         dest.source_no = src.source_no
         dest.owner_no = src.owner_no
     end
@@ -356,13 +440,14 @@ end
 # (swipl-devel cbf4e189, src/pl-srcfile.c:1001-1013)
 "Keep the old clause `r.current_clause` for the equal new `clause`: it is live again, takes the new source position; the new one is freed (pl-srcfile.c)."
 function keep_clause(
-    gd::PL_global_data{T}, r::p_reload{T}, clause::Clause{T}
+    gd::PL_global_data{T}, r::p_reload{T}, clause::Clause{T},
+    ld::Union{Nothing, PL_local_data{T}}=GET_LD(gd)
 )::ClauseRef{T} where {T}
     cref = r.current_clause::ClauseRef{T}
     keep = cref.clause::Clause{T}
     keep.generation_erased = GEN_MAX
-    copy_clause_source(gd, keep, clause)
-    freeClause!(gd, clause)
+    copy_clause_source(gd, keep, clause, ld)
+    freeClause!(gd, clause, ld)
     advance_clause(r)
     return cref
 end
@@ -405,7 +490,7 @@ end
 
 # PORT: pl-srcfile.c isRedefinedProcedure
 # (swipl-devel cbf4e189, src/pl-srcfile.c:1044-1062)
-# DIVERGES: no `acquire_def`/`release_def` (threads only).
+# No `acquire_def`/`release_def`: see THREADS in the header.
 "True if `proc` has at least one clause globally visible in generation `gen` (pl-srcfile.c)."
 function isRedefinedProcedure(proc::Procedure{T}, gen::gen_t)::Bool where {T}
     c = proc.definition.impl_clauses.first_clause
@@ -418,19 +503,19 @@ end
 
 # PORT: pl-srcfile.c startReconsultFile
 # (swipl-devel cbf4e189, src/pl-srcfile.c:900-953)
-# DIVERGES: no `acquire_def`/`release_def`, no allocation failure (`PL_no_memory`); the database and the local data are arguments. Dead until LB6b
-# re-points `startConsult` (R2 LB6a): the rows call it directly.
+# DIVERGES: no allocation failure (`PL_no_memory`); the database and the local data are arguments. `startConsult` calls it
+# on a second consult.
 "Start reloading `sf`: its clauses are marked erased at the reload generation, a reload context is made (pl-srcfile.c)."
 function startReconsultFile(
     gd::PL_global_data{T}, ld::PL_local_data{T}, sf::SourceFile{T}
 )::Bool where {T}
     r = sf_reload{T}(
-        IdDict{Procedure{T}, p_reload{T}}(), GEN_RELOAD, popNPredicateAccess!(ld, 0),
+        IdDict{Procedure{T}, p_reload{T}}(), GEN_RELOAD(ld), popNPredicateAccess!(ld, 0),
         IdDict{module_t{T}, m_reload{T}}(), UInt32(0)
     )
     sf.reload = r
 
-    gd.reload_generation = r.reload_gen                 # DIVERGES (representation): the global field standing in for LD->reload.generation, owner TH1; the ONE copy
+    ld.reload_generation = r.reload_gen
     ld.reload_nesting += 1
 
     for proc in sf.procedures
@@ -448,11 +533,11 @@ function startReconsultFile(
                 end
                 c = c.next
             end
-            def.flags |= P_RELOADING
-            def.flags &= ~P_DISCONTIGUOUS                   # will be reinstantiated
+            set(def, P_RELOADING)
+            clear(def, P_DISCONTIGUOUS)                   # will be reinstantiated
         end
         if (def.flags & P_AUTOLOAD) != 0
-            def.flags &= ~P_AUTOLOAD                        # should be be more selective?
+            clear(def, P_AUTOLOAD)                        # should be be more selective?
         end
     end
 
@@ -461,12 +546,12 @@ end
 
 # PORT: pl-srcfile.c reloadContext
 # (swipl-devel cbf4e189, src/pl-srcfile.c:1065-1104)
-# DIVERGES: the table is an `IdDict` (see `sf_reload`); no `acquire_def`/`release_def`; `nothing` for the failure upstream reports as
-# `PL_no_memory()` (never here); `pushPredicateAccessObj!` has no depth limit. The debug messages are not kept.
-"The reload record of `proc` in the reload of `sf`, made on first use (pl-srcfile.c)."
+# DIVERGES: the table is an `IdDict` (see `sf_reload`); the failure upstream reports as `PL_no_memory()` does not occur; `nothing` is the
+# NULL of a refused `pushPredicateAccessObj!`. The debug messages are not kept.
+"The reload record of `proc` in the reload of `sf`, made on first use; `nothing` with an error pending when `proc` cannot be referenced (pl-srcfile.c)."
 function reloadContext(
     gd::PL_global_data{T}, ld::PL_local_data{T}, sf::SourceFile{T}, proc::Procedure{T}
-)::p_reload{T} where {T}
+)::Union{Nothing, p_reload{T}} where {T}
     rl = sf.reload::sf_reload{T}
     reload = get(rl.procedures, proc, nothing)
     if reload === nothing
@@ -476,6 +561,7 @@ function reloadContext(
             reload.flags |= P_NO_CLAUSES
         elseif isRedefinedProcedure(proc, global_generation(gd))
             dref = pushPredicateAccessObj!(ld, gd, def)
+            dref.predicate === nothing && return nothing    # freeHeap(reload); return NULL
             reload.generation = dref.generation
             reload.current_clause = find_clause(
                 def.impl_clauses.first_clause, reload.generation
@@ -495,7 +581,7 @@ end
 function fix_det(gd::PL_global_data{T}, r::p_reload{T})::Nothing where {T}
     def = r.predicate
     if (def.flags & P_DET) != 0 && (r.flags & P_DET) == 0
-        def.flags &= ~P_DET
+        clear(def, P_DET)
         freeCodesDefinition!(gd, def, true)
     end
     return nothing
@@ -509,12 +595,12 @@ function fix_ssu(r::p_reload{T}, clause::Clause{T})::Nothing where {T}
     if (def.flags & (P_DYNAMIC | P_MULTIFILE)) == 0
         if (clause.flags & (SSU_COMMIT_CLAUSE | SSU_CHOICE_CLAUSE)) != 0
             if (def.flags & P_SSU_DET) == 0
-                def.flags |= P_SSU_DET
+                set(def, P_SSU_DET)
                 r.flags |= P_CHECK_SSU
             end
         else
             if (def.flags & P_SSU_DET) != 0
-                def.flags &= ~P_SSU_DET
+                clear(def, P_SSU_DET)
                 r.flags |= P_CHECK_SSU
             end
         end
@@ -527,8 +613,7 @@ end
 # DIVERGES: `nothing` is upstream's NULL (since SSU1: `assertProcedure!` refused a clause that mixes SSU and normal clauses, its error
 # raised in `ld`, which is an argument for it), and the database is an argument; the debug messages (`DEBUG(MSG_RECONSULT_CLAUSE, ...)`,
 # and the loop upstream runs over the deleted clauses only to print them) are not kept; `assert(proc == sf->current_procedure)` is not
-# kept (a debug-build assertion, and the white-box rows call this function without a loader); `reloadContext` cannot fail here (upstream's
-# `PL_no_memory` branch, which frees the clause, is not reachable). No `acquire_def`/`release_def` around the walk (no threads).
+# kept (a debug-build assertion, and the white-box rows call this function without a loader).
 "Add `clause` to `proc` on behalf of the source file `sf` (pl-srcfile.c); during a reload it is matched with the old clauses; `nothing` when refused."
 function assertProcedureSource(
     gd::PL_global_data{T}, ld::PL_local_data{T}, sf::Union{Nothing, SourceFile{T}},
@@ -541,6 +626,10 @@ function assertProcedureSource(
         rl.number_of_clauses += UInt32(1)
 
         reload = reloadContext(gd, ld, sf, proc)
+        if reload === nothing
+            freeClause!(gd, clause, ld)
+            return nothing
+        end
 
         isfirst = reload.number_of_clauses == 0                   # reload->number_of_clauses++ == 0
         reload.number_of_clauses += UInt32(1)
@@ -557,7 +646,7 @@ function assertProcedureSource(
         if cref !== nothing
             if equal_clause(cref.clause::Clause{T}, clause) &&
                 ((cref.clause::Clause{T}).flags & CL_ERASED) == 0
-                return keep_clause(gd, reload, clause)
+                return keep_clause(gd, reload, clause, ld)
             end
 
             reload.flags |= P_MODIFIED
@@ -569,9 +658,9 @@ function assertProcedureSource(
                     (c2.flags & CL_ERASED) == 0 &&
                     !((def.flags & P_MULTIFILE) != 0 && c2.owner_no != sf.index) &&
                     equal_clause(c2, clause)
-                    # the clauses from `cref` up to `cref2` stay at GEN_RELOAD: `endReconsult` (LB6b) deletes them
+                    # the clauses from `cref` up to `cref2` stay at GEN_RELOAD: `endReconsult` deletes them
                     reload.current_clause = cref2
-                    return keep_clause(gd, reload, clause)
+                    return keep_clause(gd, reload, clause, ld)
                 end
                 cref2 = cref2.next
             end
@@ -597,8 +686,8 @@ function assertProcedureSource(
 end
 
 # PORT: pl-srcfile.c associateSource
-# DIVERGES: `ld` is an argument (`SYSTEM_MODE` reads it); the `debuginfo` flag is upstream's default, on, so
-# `HIDE_CHILDS` is cleared (the `set(def, HIDE_CHILDS)` branch needs the flag to be settable: F1b).
+# (pl-srcfile.c:1206-1229)
+# DIVERGES: `ld` is an argument (`SYSTEM_MODE` and `truePrologFlag` read it); the `DEBUG` line is left out.
 "Associate `proc` with `sf` if no file holds it yet (pl-srcfile.c); in system mode the predicate is locked."
 function associateSource(
     ld::PL_local_data{T}, sf::SourceFile{T}, proc::Procedure{T}
@@ -607,9 +696,11 @@ function associateSource(
     if (def.flags & FILE_ASSIGNED) == 0
         addProcedureSourceFile(sf, proc)
         if SYSTEM_MODE(ld)
-            def.flags |= P_LOCKED | HIDE_CHILDS
+            set(def, P_LOCKED | HIDE_CHILDS)
+        elseif truePrologFlag(ld, PLFLAG_DEBUGINFO)
+            clear(def, HIDE_CHILDS)
         else
-            def.flags &= ~HIDE_CHILDS               # truePrologFlag(PLFLAG_DEBUGINFO)
+            set(def, HIDE_CHILDS)
         end
     end
     return nothing
@@ -632,6 +723,7 @@ function setAttrProcedureSource(
 
     if sf.reload !== nothing
         reload = reloadContext(gd, ld, sf, proc)
+        reload === nothing && return false
 
         if val
             reload.flags |= attr
@@ -647,8 +739,8 @@ end
 
 # PORT: pl-srcfile.c check_ssu
 # (swipl-devel cbf4e189, src/pl-srcfile.c:1256-1288)
-# DIVERGES: the database and `ld` are arguments; upstream's `Sdprintf` to `Serror` is collected on the local data's `messages`
-# (`_qlf_Sdprintf!`, as the boot loop's), and `predicateName` is `_autoload_predicate_name`. No `acquire_def`/`release_def`.
+# DIVERGES: the database and `ld` are arguments; `Sdprintf` is `_qlf_Sdprintf!` (the error stream, and
+# kept on the local data's `messages`), and `predicateName` is `_autoload_predicate_name`. No `acquire_def`/`release_def`.
 "After a reload: print an error when the live clauses of `r`'s predicate mix SSU (`=>`) and normal (`:-`) clauses (pl-srcfile.c)."
 function check_ssu(
     gd::PL_global_data{T}, ld::PL_local_data{T}, r::p_reload{T}
@@ -714,6 +806,7 @@ function setMetapredicateSource(
         arity = proc.definition.arity
 
         reload = reloadContext(gd, ld, sf, proc)
+        reload === nothing && return false
 
         if reload.args === nothing
             reload.args = [arg_info() for _ in 1:arity]
@@ -769,8 +862,8 @@ function fix_metapredicate(gd::PL_global_data{T}, r::p_reload{T})::Nothing where
             elseif (r.flags & P_META) != 0
                 setMetapredicateMask(def, r.args::Vector{arg_info})
             end
-            def.flags &= ~P_TRANSPARENT
-            def.flags |= r.flags & P_TRANSPARENT
+            clear(def, P_TRANSPARENT)
+            set(def, r.flags & P_TRANSPARENT)
 
             freeCodesDefinition!(gd, def, true)
         end
@@ -778,7 +871,7 @@ function fix_metapredicate(gd::PL_global_data{T}, r::p_reload{T})::Nothing where
         setMetapredicateMask(def, r.args::Vector{arg_info})
         freeCodesDefinition!(gd, def, true)
     elseif (r.flags & P_TRANSPARENT) != 0
-        def.flags |= P_TRANSPARENT
+        set(def, P_TRANSPARENT)
     end
     return nothing
 end
@@ -802,13 +895,20 @@ end
 
 # PORT: pl-srcfile.c fix_module
 # (swipl-devel 18168e62, src/pl-srcfile.c:1441-1455)
-# DIVERGES: the public table is a `Dict` plus its keys in order (`public_order`); no lock; the debug message is left out.
+# DIVERGES: the public table is a `name_table` plus its keys in order (`public_order`), so the lock of the table is held too; the debug message is left out.
 "At the end of a reload: drop from the exports of module `m` those the reloaded file did not export again (pl-srcfile.c)."
 function fix_module(m::module_t{T}, r::m_reload{T})::Nothing where {T}
-    for key in copy(m.public_order)
-        haskey(r.public_, key) || delete!(m.public_, key)
+    LOCKMODULE(m)                                       # pl-srcfile.c:1445-1454
+    lock(m.public_.lock)
+    try
+        for key in m.public_order
+            haskey(r.public_, key) || delete!(m.public_, key)
+        end
+        filter!(key -> haskey(m.public_, key), m.public_order)
+    finally
+        unlock(m.public_.lock)
+        UNLOCKMODULE(m)
     end
-    filter!(key -> haskey(m.public_, key), m.public_order)
     return nothing
 end
 
@@ -843,10 +943,12 @@ function delete_old_predicate(
 
     untable_definition_clauses(gd, ld, def)             # the loop over the visible clauses of `'$tabled'/2`
 
-    removeClausesPredicate!(gd, def, (def.flags & P_MULTIFILE) != 0 ? sf.index : 0, true)
+    removeClausesPredicate!(
+        gd, ld, def, (def.flags & P_MULTIFILE) != 0 ? sf.index : 0, true
+    )
 
     if (def.flags & P_MULTIFILE) == 0
-        def.flags &= ~FILE_ASSIGNED
+        clear(def, FILE_ASSIGNED)
         clear_meta_declaration(def)
         freeCodesDefinition!(gd, def, true)
     end
@@ -963,7 +1065,7 @@ function endReconsult(
         sf.reload = nothing
 
         if (ld.reload_nesting -= 1) == 0
-            gd.reload_generation = GEN_INVALID
+            ld.reload_generation = GEN_INVALID
         end
 
         pl_garbage_collect_clauses!(gd, ld)
@@ -980,10 +1082,10 @@ function startConsult(
     gd::PL_global_data{T}, ld::PL_local_data{T}, sf::SourceFile{T}
 )::Bool where {T}
     acquireSourceFile(sf)
-    sf.ltime = time()                               # WallTime()
+    sf.ltime = WallTime(ld)
     if (sf.count += 1) > 1                          # This is a re-consult
         if !startReconsultFile(gd, ld, sf)
-            releaseSourceFile(sf)
+            releaseSourceFile(gd, ld, sf)
             return false
         end
     end
@@ -1000,7 +1102,7 @@ function endConsult(
 )::Bool where {T}
     sf.current_procedure = nothing
     rc = endReconsult(gd, ld, sf)
-    releaseSourceFile(sf)
+    releaseSourceFile(gd, ld, sf)
     return rc
 end
 
@@ -1012,20 +1114,132 @@ end
 highSourceFileIndex(gd::PL_global_data)::Int = length(gd.files_array) + 1
 
 # PORT: pl-srcfile.c addModuleSourceFile
-# DIVERGES: `modules` is a vector (src/pl-incl.jl); no lock, no allocation failure.
+# DIVERGES: `modules` is a vector (src/pl-incl.jl); no allocation failure.
 "Add module `m` to the modules of `sf`, at the END, if it is not there yet (pl-srcfile.c:465)."
 function addModuleSourceFile(sf::SourceFile{T}, m::module_t{T})::Bool where {T}
-    for x in sf.modules
-        x === m && return true
+    LOCKSRCFILE(sf)
+    try
+        any(x -> x === m, sf.modules) || push!(sf.modules, m)
+    finally
+        UNLOCKSRCFILE(sf)
     end
-    push!(sf.modules, m)
     return true
 end
 
+# PORT: pl-srcfile.c delModuleSourceFile
+# DIVERGES: the database and the local data are arguments (`UNLOCKSRCFILE`); `modules` is a vector; no `freeHeap`.
+"Remove module `m` from the modules of `sf`; whether it was there (pl-srcfile.c)."
+function delModuleSourceFile(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, sf::SourceFile{T}, m::module_t{T}
+)::Bool where {T}
+    LOCKSRCFILE(sf)
+    try
+        i = findfirst(x -> x === m, sf.modules)
+        i === nothing && return false
+        deleteat!(sf.modules, i)
+        return true
+    finally
+        UNLOCKSRCFILE(gd, ld, sf)
+    end
+end
+
+# PORT: pl-srcfile.c delAllModulesSourceFile__unlocked
+# DIVERGES: the database `gd` is an argument; `modules` is a vector; no `freeHeap`. `clearHTableWP(m->public)` is the module's public table and its
+# key order (src/pl-modul.jl clears both).
+"Detach every module of `sf`: those whose file is `sf` forget it and their exports (pl-srcfile.c)."
+function delAllModulesSourceFile__unlocked(
+    gd::PL_global_data{T}, sf::SourceFile{T}
+)::Nothing where {T}
+    mods = copy(sf.modules)
+    empty!(sf.modules)
+
+    for m in mods
+        if m.file == sf.index                       # m->file == sf
+            PL_LOCK(gd, L_MODULE)                   # pl-srcfile.c:523-527
+            try
+                m.file = 0                          # m->file = NULL
+                m.line_no = 0
+                _clear_public!(m)                   # clearHTableWP(m->public)
+            finally
+                PL_UNLOCK(gd, L_MODULE)
+            end
+        end
+    end
+
+    return nothing
+end
+
+# PORT: pl-srcfile.c unloadFile
+# DIVERGES: the database and the local data are arguments (`delayEvents`, `sendDelayedEvents`); `DEBUG(MSG_UNLOAD, …)` is left out;
+# `removeClausesPredicate!` takes `gd` first (src/pl-proc.jl); `sf.procedures` is a vector with the newest LAST (`addProcedureSourceFile` conses
+# onto the front of upstream's list), so it is walked in reverse: the generation of each predicate's erased clauses follows upstream's order.
+"Remove all clauses `sf` defined and detach its procedures and modules (pl-srcfile.c); false when an event listener raised."
+function unloadFile(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, sf::SourceFile{T}
+)::Bool where {T}
+    deleted = 0
+
+    delayEvents(ld)
+    LOCKSRCFILE(sf)
+    try
+        # remove the clauses
+        for proc in Iterators.reverse(sf.procedures)
+            def = proc.definition
+
+            if (def.flags & (P_FOREIGN | P_THREAD_LOCAL)) == 0
+                deleted += removeClausesPredicate!(
+                    gd, ld, def, (def.flags & P_MULTIFILE) != 0 ? sf.index : 0, true
+                )
+            end
+
+            if (def.flags & P_MULTIFILE) == 0
+                clear(def, FILE_ASSIGNED)
+                clear_meta_declaration(def)
+            end
+        end
+        sf.number_of_clauses -= UInt32(deleted)
+
+        empty!(sf.procedures)                           # freeList(&sf->procedures)
+        delAllModulesSourceFile__unlocked(gd, sf)
+        sf.isfile = false
+    finally
+        UNLOCKSRCFILE(gd, ld, sf)
+    end
+
+    return sendDelayedEvents(gd, ld, true) >= 0
+end
+
 # PORT: pl-srcfile.c unlinkSourceFileModule
-# DIVERGES: the test of upstream's loop, `lookupHTableWP(m->procedures, def->functor->functor) || PROCEDURE_dinit_goal->definition == def`,
-# is its first half: the `$init_goal/3` clauses belong to the loader (L6), which adds the second; no lock.
-"Remove from the procedures of `sf` those whose functor module `m` has a procedure of (pl-srcfile.c)."
+# (pl-srcfile.c:539-579)
+# DIVERGES: the database and the local data are arguments; `PROCEDURE_dinit_goal` is looked up in `system` (`$init_goal/3`; no such
+# procedure: no procedure of the file is it); the `DEBUG` lines are left out.
+"Remove from the procedures of `sf` those whose functor module `m` has a procedure of, and `system:'\$init_goal'/3`; an empty file is destroyed (pl-srcfile.c)."
+function unlinkSourceFileModule(
+    gd::PL_global_data{T}, ld::Union{Nothing, PL_local_data{T}}, sf::SourceFile{T},
+    m::module_t{T}
+)::Nothing where {T}
+    dinit = isCurrentProcedure(
+        sym_key(mk_sym(T, Symbol("\$init_goal"))), 3, MODULE_system(gd)
+    )
+    LOCKSRCFILE(sf)
+    try
+        filter!(sf.procedures) do proc
+            def = proc.definition
+            if haskey(m.procedures, (def.functor_name, def.arity)) ||
+                (dinit !== nothing && dinit.definition === def)     # see (*) upstream
+                sf.current_procedure === proc && (sf.current_procedure = nothing)
+                return false
+            end
+            return true
+        end
+    finally
+        UNLOCKSRCFILE(gd, ld, sf)
+    end
+    return nothing
+end
+
+# ORIGINAL (TEMPORARY, S13DIVQLF): the form `unlinkSourceFilesModule` (src/pl-modul.jl) calls, without the database: the procedures of `m`
+# only, and the file is not destroyed. It goes when that caller passes `gd` and `ld`.
 function unlinkSourceFileModule(sf::SourceFile{T}, m::module_t{T})::Nothing where {T}
     filter!(sf.procedures) do proc
         def = proc.definition
@@ -1054,15 +1268,13 @@ end
 # (PRED_IMPL("$source_file", 2, source_file, PL_FA_TRANSPARENT); the TABLE says 0 — `PRED_DEF`'s flags
 # win over `PRED_IMPL`'s, so the predicate is NOT transparent: an unqualified head is looked up in
 # `system`, measured on the oracle.) pl-srcfile.c:586-605
-# DIVERGES: `get_procedure(descr, &proc, 0, GP_FINDHERE)` is `get_procedure_findhere` (src/pl-proc.jl),
-# given the context module, `system` (not transparent; `contextModule` is not ported).
 "`'\$source_file'(:Head, -File)` (pl-srcfile.c): the file that defines the predicate of `Head`."
 function pl_source_file2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     gd = _query_gd(ld)
     descr, file = PL__t0, PL__t0 + 1
-    proc = get_procedure_findhere(gd, ld, descr, MODULE_system(gd))
+    proc = get_procedure(gd, ld, descr, GP_FINDHERE)
     if proc !== nothing
         if isDefinedProcedure(gd, proc)
             sf = indexToSourceFile(gd, Int(proc.source_no))
@@ -1074,7 +1286,7 @@ function pl_source_file2_va(
     return FFALSE
 end
 
-# PORT: pl-srcfile.c source_file_predicates as pl_source_file_predicates2_va
+# PORT: pl-srcfile.c $source_file_predicates as pl_source_file_predicates2_va
 # (PRED_IMPL("$source_file_predicates", 2, source_file_predicates, 0)) — pl-srcfile.c:608-641
 # DIVERGES: upstream's `sf->procedures` is a list with the NEWEST procedure first
 # (`addProcedureSourceFile` conses at the head); the kernel's is a vector with the newest LAST, so it
@@ -1095,18 +1307,23 @@ function pl_source_file_predicates2_va(
             tail = PL_copy_term_ref(ld, A2)
             head = PL_new_term_ref(ld)
             rc = true
-            for proc in Iterators.reverse(sf.procedures)
-                rc || break
-                rc = PL_unify_list(ld, tail, head, tail)
-                rc && (
-                    rc = unify_definition(
-                        gd, ld, MODULE_user(gd), head, proc.definition, 0, GP_QUALIFY
+            LOCKSRCFILE(sf)
+            try
+                for proc in Iterators.reverse(sf.procedures)
+                    rc || break
+                    rc = PL_unify_list(ld, tail, head, tail)
+                    rc && (
+                        rc = unify_definition(
+                            gd, ld, MODULE_user(gd), head, proc.definition, 0, GP_QUALIFY
+                        )
                     )
-                )
+                end
+                rc = rc && PL_unify_nil(ld, tail)
+            finally
+                UNLOCKSRCFILE(gd, ld, sf)
             end
-            rc = rc && PL_unify_nil(ld, tail)
         end
-        releaseSourceFile(sf)
+        releaseSourceFile(gd, ld, sf)
     end
     return rc ? FTRUE : FFALSE
 end
@@ -1148,7 +1365,7 @@ end
 
 # PORT: pl-srcfile.c source_file_property as pl_source_file_property3_va
 # (PRED_IMPL("$source_file_property", 3, source_file_property, 0)) — pl-srcfile.c:702-733
-# DIVERGES: `reloading` is false (no reload context). `loaded` of a file that is not known: c6087acb (swipl 10.1.20,
+# `reloading` reads `sf.reload` (upstream `sf ? sf->reload != NULL : 0`). `loaded` of a file that is not known: c6087acb (swipl 10.1.20,
 # `sf && sf->ltime != 0.0 ? unify : false`) fails there, as does `sf === nothing || sf.ltime == 0.0` here (H10, 10.1.19 read
 # through the NULL `sf`; rows f22/f23 of test_source_file_swipl.jl).
 "`'\$source_file_property'(+File, +Property, -Value)` (pl-srcfile.c)."
@@ -1165,7 +1382,7 @@ function pl_source_file_property3_va(
     if _atom_is(ld, property, :load_count)
         rc = PL_unify_integer(ld, A3, sf === nothing ? 0 : sf.count)
     elseif _atom_is(ld, property, :reloading)
-        rc = PL_unify_bool(ld, A3, false)               # sf ? sf->reload != NULL : 0
+        rc = PL_unify_bool(ld, A3, sf === nothing ? false : sf.reload !== nothing)   # sf ? sf->reload != NULL : 0
     elseif _atom_is(ld, property, :number_of_clauses)
         rc = PL_unify_integer(ld, A3, sf === nothing ? 0 : Int(sf.number_of_clauses))
     elseif _atom_is(ld, property, :resource)
@@ -1177,11 +1394,11 @@ function pl_source_file_property3_va(
     else
         rc = PL_domain_error(ld, "source_file_property", A2)
     end
-    sf === nothing || releaseSourceFile(sf)
+    sf === nothing || releaseSourceFile(gd, ld, sf)
     return rc ? FTRUE : FFALSE
 end
 
-# PORT: pl-srcfile.c set_source_file as pl_set_source_file3_va
+# PORT: pl-srcfile.c $set_source_file as pl_set_source_file3_va
 # (PRED_IMPL("$set_source_file", 3, set_source_file, 0)) — pl-srcfile.c:736-766
 "`'\$set_source_file'(+File, +Property, +Value)` (pl-srcfile.c): only `resource` can be set."
 function pl_set_source_file3_va(
@@ -1206,10 +1423,171 @@ function pl_set_source_file3_va(
         else
             rc = PL_domain_error(ld, "source_file_property", A2)
         end
-        releaseSourceFile(sf)
+        releaseSourceFile(gd, ld, sf)
         return rc ? FTRUE : FFALSE
     end
     return PL_error(ld, ERR_EXISTENCE, mk_sym(T, :source_file), A1) ? FTRUE : FFALSE
+end
+
+# PORT: pl-srcfile.c $set_source_files as pl_set_source_files1_va
+# (PRED_IMPL("$set_source_files", 1, set_source_files, 0)) — pl-srcfile.c:767-790 at the pin; qsave.pl's lock_files/1 calls it
+# DIVERGES: `L_SRCFILE` is given back in a `finally`; the loop reads the file vector through
+# `indexToSourceFile` (a destroyed slot is `nothing`, the C's NULL), `n` is `highSourceFileIndex(gd)`.
+"`'\$set_source_files'(+Property)` (pl-srcfile.c): `system` marks every source file `system` and `from_state`, `from_state` marks every one `from_state`."
+function pl_set_source_files1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    A1 = PL__t0
+    prop = PL_get_atom_ex(ld, A1)
+    prop === nothing && return FFALSE
+    is_system = _atom_is(ld, prop, :system)
+    if is_system || _atom_is(ld, prop, :from_state)
+        PL_LOCK(gd, L_SRCFILE)
+        try
+            n = highSourceFileIndex(gd)                 # n = highSourceFileIndex()
+            for i in 1:(n - 1)                          # for(i=1; i<n; i++)
+                f = indexToSourceFile(gd, i)
+                if f !== nothing
+                    is_system && (f.system = true)      # if ( prop == ATOM_system ) f->system = true
+                    f.from_state = true
+                end
+            end
+        finally
+            PL_UNLOCK(gd, L_SRCFILE)
+        end
+        return FTRUE
+    end
+    return PL_domain_error(ld, "source_property", A1) ? FTRUE : FFALSE
+end
+
+# PORT: pl-srcfile.c $clause_from_source as pl_clause_from_source4_va
+# (PRED_IMPL("$clause_from_source", 4, clause_from_source, 0)) — pl-srcfile.c:1820-1903
+# DIVERGES: `sf->procedures` is a vector with the newest LAST (see
+# `pl_source_file_predicates2_va`), so it is walked in reverse for upstream's order (clauses of one line are returned in the order the
+# walk finds them); the buffer is a `Vector`. As upstream, the answer's `rc` after the loop is that of `PL_unify_nil(tail)` alone: a
+# `PL_unify_list` or `PL_unify_clref` that failed (`rc = false; break`) is overwritten by it.
+"`'\$clause_from_source'(+Owner, +File, +Line, -Clauses)` (pl-srcfile.c): the clauses of `Owner` that start on the last line at or before `Line` in `File`."
+function pl_clause_from_source4_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    owner, file, line, clauses = PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3
+    owner_name = PL_get_atom_ex(ld, owner)
+    owner_name === nothing && return FFALSE
+    file_name = PL_get_atom_ex(ld, file)
+    file_name === nothing && return FFALSE
+    ln = PL_get_integer_ex(ld, line)
+    ln === nothing && return FFALSE
+    of = lookupSourceFile(gd, owner_name, false)
+    of === nothing && return FFALSE
+
+    rc = false
+    sf = nothing
+    buf = Clause{T}[]
+    c = nothing                                         # Clause c = NULL
+    found = true
+    source_no = 0
+    if sym_key(file_name) == sym_key(owner_name)
+        source_no = of.index
+    else
+        sf = lookupSourceFile(gd, file_name, false)
+        if sf === nothing
+            found = false                               # goto out
+        else
+            source_no = sf.index
+        end
+    end
+
+    if found
+        LOCKSRCFILE(of)
+        try
+            for proc in Iterators.reverse(of.procedures)
+                def = getProcDefinition(gd, ld, proc)       # the thread's instance of a thread-local predicate
+                if (def.flags & P_FOREIGN) == 0
+                    cref = def.impl_clauses.first_clause
+                    while cref !== nothing
+                        cl = cref.clause::Clause{T}
+                        if cl.source_no == source_no && ln >= Int(cl.line_no)
+                            if c === nothing || c.line_no < cl.line_no
+                                c = cl
+                                empty!(buf)                 # emptyBuffer(&buf, 512)
+                                push!(buf, cl)
+                            elseif c !== nothing && c.line_no == cl.line_no
+                                push!(buf, cl)
+                            end
+                        end
+                        cref = cref.next
+                    end
+                end
+            end
+        finally
+            UNLOCKSRCFILE(gd, ld, of)
+        end
+
+        if !isempty(buf)
+            tail = PL_copy_term_ref(ld, clauses)
+            head = PL_new_term_ref(ld)
+            for cl in buf
+                if !PL_unify_list(ld, tail, head, tail) || !PL_unify_clref(gd, ld, head, cl)
+                    rc = false
+                    break
+                end
+            end
+            rc = PL_unify_nil(ld, tail)
+        end
+    end
+
+    releaseSourceFile(gd, ld, of)
+    sf === nothing || releaseSourceFile(gd, ld, sf)
+    return rc ? FTRUE : FFALSE
+end
+
+# PORT: pl-srcfile.c $unload_file as pl_unload_file1_va
+# (PRED_IMPL("$unload_file", 1, unload_file, 0)) — pl-srcfile.c:845-885
+# DIVERGES: `sf->modules` is already empty when the loop after `unloadFile` runs (`delAllModulesSourceFile__unlocked` cleared it), as in upstream:
+# the loop is ported as written and does nothing. A file that is not known is not an error: true.
+"`'\$unload_file'(+Name)`: remove all traces of a loaded file; a system file is a permission error (pl-srcfile.c)."
+function pl_unload_file1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    A1 = PL__t0
+
+    name = PL_get_atom_ex(ld, A1)
+    name === nothing && return FFALSE
+
+    sf = lookupSourceFile(gd, name, false)
+    if sf !== nothing
+        if sf.system
+            rc = PL_error(
+                ld, "", 0, "", ERR_PERMISSION, mk_sym(T, :unload), mk_sym(T, :file), A1
+            )
+        else
+            if unloadFile(gd, ld, sf)
+                for m in copy(sf.modules)
+                    LOCKMODULE(m)                   # pl-srcfile.c:866-872
+                    try
+                        m.file = 0                  # m->file = NULL
+                        m.line_no = 0
+                        delModuleSourceFile(gd, ld, sf, m)
+                        _clear_public!(m)           # clearHTableWP(m->public)
+                        setSuperModule(gd.modules, ld, m, MODULE_user(gd))
+                    finally
+                        UNLOCKMODULE(m)
+                    end
+                end
+                rc = true
+            else
+                rc = false
+            end
+        end
+
+        releaseSourceFile(gd, ld, sf)
+        return rc ? FTRUE : FFALSE
+    end
+
+    return FTRUE
 end
 
 # PORT: pl-srcfile.c start_consult as pl_start_consult2_va
@@ -1236,11 +1614,11 @@ function pl_start_consult2_va(
     sf.mtime = mtime
     sf.isfile = isfile
     startConsult(gd, ld, sf)
-    releaseSourceFile(sf)
+    releaseSourceFile(gd, ld, sf)
     return FTRUE
 end
 
-# PORT: pl-srcfile.c fixup_reconsult as pl_fixup_reconsult1_va
+# PORT: pl-srcfile.c $fixup_reconsult as pl_fixup_reconsult1_va
 # (PRED_IMPL("$fixup_reconsult", 1, fixup_reconsult, 0)) — pl-srcfile.c:1772-1790
 # DIVERGES: `current_procedure` is cleared AFTER the release, as upstream writes it.
 "`'\$fixup_reconsult'(+Id)` (pl-srcfile.c): finish the reload of `Id` (nothing to do without a reload)."
@@ -1254,7 +1632,7 @@ function pl_fixup_reconsult1_va(
         sf = lookupSourceFile(gd, name, false)
         if sf !== nothing
             rc = endReconsult(gd, ld, sf)
-            releaseSourceFile(sf)
+            releaseSourceFile(gd, ld, sf)
             sf.current_procedure = nothing
         end
     end
@@ -1275,16 +1653,92 @@ function pl_end_consult1_va(
         sf = lookupSourceFile(gd, name, false)
         if sf !== nothing
             rc = endConsult(gd, ld, sf)
-            releaseSourceFile(sf)
+            releaseSourceFile(gd, ld, sf)
         end
     end
     return rc ? FTRUE : FFALSE
 end
 
+# PORT: pl-srcfile.c flush_procedure as flush_procedure!
+# (swipl-devel 18168e62, src/pl-srcfile.c:1661-1684)
+# DIVERGES: the database and the local data are arguments (`delete_pending_clauses`, `reloadContext`).
+"Finalize the definition of `proc` with respect to the file `sf` being reloaded (pl-srcfile.c)."
+function flush_procedure!(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, sf::SourceFile{T}, proc::Procedure{T}
+)::Bool where {T}
+    reload = sf.reload
+    if reload !== nothing
+        r = get(reload.procedures, proc, nothing)
+        if r !== nothing
+            if (r.flags & (P_NEW | P_NO_CLAUSES)) == 0
+                def = proc.definition
+
+                delete_pending_clauses(gd, ld, sf, def, r)
+                fix_attributes(gd, sf, def, r)
+                reconsultFinalizePredicate(gd, ld, reload, def, r)
+            end
+        else
+            delete_old_predicate(gd, ld, sf, proc)
+            reloadContext(gd, ld, sf, proc)
+        end
+    end
+    return true
+end
+
+# PORT: pl-srcfile.c flush_predicate
+# DIVERGES: the module `LD->modules.source` is an index; the database is an argument.
+"Flush the predicate indicator `pred` with respect to the file being read, if any (pl-srcfile.c)."
+function flush_predicate(ld::PL_local_data{T}, pred::term_t)::Bool where {T}
+    gd = _query_gd(ld)
+    ReadingSource(ld) || return true                    # not reading source; nothing to flush
+    sf = lookupSourceFile(gd, ld.read_source.file::T, true)::SourceFile{T}
+    rc = false
+    name, arity, mi = get_functor(gd, ld, pred, ld.modules_source, 0, GF_PROCEDURE)
+    if arity >= 0
+        proc = isCurrentProcedure(sym_key(name), arity, gd.modules[mi])
+        proc === nothing || (rc = flush_procedure!(gd, ld, sf, proc))
+    end
+    releaseSourceFile(gd, ld, sf)
+    return rc
+end
+
+# PORT: pl-srcfile.c $flush_predicate as pl_flush_predicate1_va
+# (PRED_IMPL("$flush_predicate", 1, flush_predicate, 0)) — pl-srcfile.c:1943-1948
+"`'\$flush_predicate'(+Predicate, +File)` (pl-srcfile.c): finalize the definition of `Predicate` wrt. the file being read."
+function pl_flush_predicate1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return flush_predicate(ld, PL__t0) ? FTRUE : FFALSE
+end
+
+# PORT: pl-srcfile.c $flushed_predicate as pl_flushed_predicate1_va
+# (PRED_IMPL("$flushed_predicate", 1, flushed_predicate, 0)) — pl-srcfile.c:1957-1983
+"`'\$flushed_predicate'(:Head)` (pl-srcfile.c): true when the finalized definition of `Head` is defined."
+function pl_flushed_predicate1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    A1 = PL__t0
+    head = PL_new_term_ref(ld)
+    ok, mi = PL_strip_module(gd, ld, A1, ld.modules_source, head)
+    ok || return FFALSE
+    nf = PL_get_functor(ld, head)
+    if nf === nothing
+        return PL_type_error(ld, "callable", A1) ? FTRUE : FFALSE
+    end
+    proc = isCurrentProcedure(sym_key(nf[1]), nf[2], gd.modules[mi])
+    proc === nothing && return FFALSE
+    ReadingSource(ld) || return isDefinedProcedure(gd, proc) ? FTRUE : FFALSE
+    sf = lookupSourceFile(gd, ld.read_source.file::T, true)::SourceFile{T}
+    flush_procedure!(gd, ld, sf, proc)
+    rc = isDefinedProcedure(gd, proc)
+    releaseSourceFile(gd, ld, sf)
+    return rc ? FTRUE : FFALSE
+end
+
 # PORT: pl-srcfile.c BeginPredDefs as PL_predicates_from_srcfile
 # DIVERGES: the entries of the predicates the kernel has ported, in upstream's order (pl-srcfile.c:1987-1999);
-# NOT HERE (LB6): `$clause_from_source`/4, `$unload_file`/1, `$set_source_files`/1, `$flush_predicate`/1,
-# `$flushed_predicate`/1. `PRED_DEF` ors in `PL_FA_VARARGS`.
+# `PRED_DEF` ors in `PL_FA_VARARGS`.
 "pl-srcfile.c's registration table (`BeginPredDefs(srcfile)`): the ported entries."
 const PL_predicates_from_srcfile = (
     PL_extension("\$source_file", 2, pl_source_file2_va, PL_FA_VARARGS),
@@ -1297,7 +1751,12 @@ const PL_predicates_from_srcfile = (
     ),
     PL_extension("\$source_file_property", 3, pl_source_file_property3_va, PL_FA_VARARGS),
     PL_extension("\$set_source_file", 3, pl_set_source_file3_va, PL_FA_VARARGS),
+    PL_extension("\$unload_file", 1, pl_unload_file1_va, PL_FA_VARARGS),
+    PL_extension("\$clause_from_source", 4, pl_clause_from_source4_va, PL_FA_VARARGS),
     PL_extension("\$start_consult", 2, pl_start_consult2_va, PL_FA_VARARGS),
     PL_extension("\$end_consult", 1, pl_end_consult1_va, PL_FA_VARARGS),
-    PL_extension("\$fixup_reconsult", 1, pl_fixup_reconsult1_va, PL_FA_VARARGS)
+    PL_extension("\$fixup_reconsult", 1, pl_fixup_reconsult1_va, PL_FA_VARARGS),
+    PL_extension("\$set_source_files", 1, pl_set_source_files1_va, PL_FA_VARARGS),
+    PL_extension("\$flush_predicate", 1, pl_flush_predicate1_va, PL_FA_VARARGS),
+    PL_extension("\$flushed_predicate", 1, pl_flushed_predicate1_va, PL_FA_VARARGS)
 )

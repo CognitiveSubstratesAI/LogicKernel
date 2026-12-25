@@ -33,14 +33,14 @@ _kw_s(n) = lk_sym(_R, Symbol(n))
     end
     @test LK.atomSymbol(s, 5) === nothing                       # its block exists, the entry not
     @test LK.atomSymbol(s, 5000) === nothing                    # no block at all
-    b = s.blocks[LK.MSB(1000) + 1]
+    b = @atomic s.blocks[LK.MSB(1000) + 1]
     @test length(b) == 1 << LK.MSB(1000)                        # 512 entries: 512..1023
     LK.setAtomSymbol!(s, 1001, _kw_s("s1001"))
-    @test s.blocks[LK.MSB(1000) + 1] === b                      # the same block: never moved
+    @test (@atomic s.blocks[LK.MSB(1000) + 1]) === b                      # the same block: never moved
     # the atom array's own layout for the same index
     gd = LK.PL_global_data{_R}()
-    i = gd.atoms.highest - 1
-    @test length(something(gd.atoms.array[LK.MSB(i) + 1])) == 1 << LK.MSB(i)
+    i = (@atomic gd.atoms.highest) - 1
+    @test length(something(@atomic gd.atoms.array.blocks[LK.MSB(i) + 1])) == 1 << LK.MSB(i)
 end
 
 # L1c-6 (user, 2026-10-16: an alternative-type allocation that grew with n): the VM's `[]` word is
@@ -72,10 +72,10 @@ end
     @test sym_key(LK._atom_value(ldb, w)) == sym_key(z)         # …and reads it: no miss
     # B asked for the TEXT A created — a symbol built anew, so B's cache misses — falls through to
     # the database's table and gets A's word: no second atom (user, 2026-10-15: a cache, not a table)
-    n = gd.atoms.highest
+    n = @atomic gd.atoms.highest
     z2 = _kw_s("kw_c6b_fresh_atom")
     @test LK._atom_word!(ldb, z2) == w
-    @test gd.atoms.highest == n                                 # nothing created
+    @test (@atomic gd.atoms.highest) == n                                 # nothing created
     @test ldb.atom_words[sym_key(z2)] == w                      # now cached in B
     @test LK._atom_word!(ldb, z) == w                           # B's own conversion: the same atom
     # B runs A's clause: the head's word matches B's argument

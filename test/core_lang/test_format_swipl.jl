@@ -494,26 +494,19 @@ end
 _fm_atomline(id::String, s::String)::String =
     "t_$id c" * _fm_codes("t_$id") * "/1(a" * _fm_codes(s) * ")"
 
-# KNOWN DIFFERENCE (e18, "~`" with no fill character): swipl raises
-# existence_error(format_character, '\0') (its atom holds the character 0, pinned above as a[0]); the
-# kernel's atoms cannot (`_atom_from_text`, settled: keep refusing), so `codeToAtom` throws a
-# NotPortedError before any answer. The row leaves the comparison below and is pinned by its own testset.
-# Checklist: revisit with phase 2's atom table.
-# e25 ("abc~", the text ends right after the tilde) is the same cause and a STABLE pin: swipl reads the NUL terminator as the
-# directive character and raises existence_error(format_character, '\0') (two byte-identical swipl runs; the live check below
-# compares it). e18's pin is NOT stable: after "~`" swipl reads PAST the text (`fmt->text.t[length+1]`, undefined), and one
-# binary answered `not enough arguments`, another existence_error(format_character, ' ') for the same text; the pinned a[0] is
-# what one build read. e18 therefore stays out of the live comparison (`_fm_not_unstable`), as its kernel answer is a refusal.
+# e18 ("~`" with no fill character) and e25 ("abc~", the text ends right after the tilde): the directive character read is the
+# text's terminating NUL, and both raise existence_error(format_character, '\0'), an atom holding the character 0 (a[0]). e25 is
+# stable in swipl (two byte-identical runs). e18's swipl answer is NOT: after "~`" swipl reads PAST the text
+# (`fmt->text.t[length+1]`, undefined), and one binary answered `not enough arguments`, another
+# existence_error(format_character, ' ') for the same text; the pinned a[0] is what one build read, and the kernel reads 0 past
+# the end. e18 therefore stays out of the live comparison (`_fm_not_unstable`).
 const _FM_E18 = "t_e18"
-const _FM_E25 = "t_e25"
-_fm_not_e18(l) = !startswith(l, _FM_E18 * " ") && !startswith(l, _FM_E25 * " ")
 _fm_not_unstable(l) = !startswith(l, _FM_E18 * " ")
 
 @testset "format/2,3 as swipl's (f01-f74, e01-e19)" begin
-    f, names = _fm_file(filter(c -> c[1] != "e18" && c[1] != "e25", _FM_CASES))
+    f, names = _fm_file(_FM_CASES)
     kl, _, _ = _fm_kernel(f, names)
-    pinned = filter(_fm_not_e18, _FM_PINNED)
-    @test length(pinned) == length(_FM_PINNED) - 2
+    pinned = _FM_PINNED
     @test length(kl) == length(pinned)
     for (k, p) in zip(kl, pinned)
         k == p || println(stderr, "  ours  ", k, "\n  swipl ", p)
@@ -554,18 +547,9 @@ end
     end
 end
 
-@testset "e18, e25 on the kernel: swipl's format_character '\\0' cannot be an atom here (known difference)" begin
+@testset "e18, e25 raise existence_error(format_character, '\\0')" begin
     for id in ("e18", "e25")
-        @test any(l -> startswith(l, "t_$id ") && endswith(l, "a[0])))"), _FM_PINNED)  # swipl's answer
-        f, names = _fm_file(filter(c -> c[1] == id, _FM_CASES))
-        err = try
-            _fm_kernel(f, names)
-            nothing
-        catch e
-            e
-        end
-        @test err isa LK.NotPortedError                                                 # ours: refused, not misread
-        @test occursin("character 0", err.what)
+        @test any(l -> startswith(l, "t_$id ") && endswith(l, "a[0])))"), _FM_PINNED)
     end
 end
 

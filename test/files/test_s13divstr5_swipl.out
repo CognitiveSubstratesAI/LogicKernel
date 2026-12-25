@@ -1,0 +1,18 @@
+seek_pair: type_error(stream,stream)-'operation is ambiguous on a stream pair'
+size_pair: type_error(stream,stream)-'operation is ambiguous on a stream pair'
+count_pair: type_error(stream,stream)-'operation is ambiguous on a stream pair'
+position_pair: yes
+position_negative: [existence_error(stream,stream)-'Invalid argument',1,1]
+position_wraps: [2,3]
+position_float: domain_error(stream_position,'$stream_position'(0,1.0,0,0))-none
+seek_float: domain_error(integer,1.0)-none
+seek_negative: domain_error(position,-1)-'offset out of range'
+seek_method: domain_error(seek_method,foo)-none
+seek_eof: [19,16,m]
+current_closed: [no,no]
+current_alias: [domain_error(stream,user_input),domain_error(stream,user_output)]
+current_other: no
+source: [type_error(integer,x)-none,f2,7]
+source_unbound: [instantiation_error-none,f1,7]
+copy: 'hello| world\nand more\n'
+copy_len: type_error(integer,x)-none

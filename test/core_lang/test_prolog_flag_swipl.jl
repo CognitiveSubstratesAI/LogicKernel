@@ -6,8 +6,7 @@
 # says how to write it again). EVERY expected value is swipl's own answer: the rows are questions. What is hand-written, each with its
 # reason:
 #   * the pinned list of the flags swipl has and the kernel has not, each naming its unported family (the key set itself is read
-#     from both systems), and the two flags that differ BY DESIGN — `threads` and `gc_thread` (D1: the kernel is the no-threads
-#     build; swipl's answers are asked live next to them);
+#     from both systems), and `threads` and `gc_thread`, whose answers are swipl's (asked live next to them);
 #   * the white-box rows of the table (a flag created during an enumeration, a deleted flag, a mask bit), which no swipl predicate
 #     reaches, and the C interface (`PL_record`/`PL_recorded`, `PL_get_prolog_flag`, `PL_current_prolog_flag`);
 #   * the scope argument: an explicit `local` scope fails (upstream's fix 1412ce49, pl-prologflag.c: no thread-local table, no
@@ -206,46 +205,36 @@ end
 # the entry that goes when the family is ported (a re-check trigger, not a list to extend). A build-feature flag is absent
 # because the kernel answers as upstream's build WITHOUT the feature (audit D-0151 item 6; the `#ifdef`s, pl-prologflag.c
 # :2589-2625, are cited in src/os/pl-prologflag.jl). `shared_object_extension`, `libswipl` and `version_git` are defined since R2 F1c (the boot reads them). `home` is defined (the kernel's own value, a machine flag of the program).
-const _BOOT_PL = "boot/*.pl creates it (create_prolog_flag/3: R2 F1b, loaded by R2 LB4/LB5)"
-const _TOOLCHAIN = "the C toolchain and shared objects (pl-prologflag.c O_DYNAMIC_EXTENSIONS): the kernel loads no foreign library"
-const _BUILD = "the build's identity (a CMake build: pl-prologflag.c #ifdef BUILD_TYPE / EXEC_FORMAT / HAVE_DLADDR, pl-version.c #ifdef GIT_VERSION / CMAKE_BUILD_TYPE): the kernel is not one"
-const _OTHER_FILE = "set outside pl-prologflag.c (pl-init.c, pl-alloc.c): waits for that file"
-const _THREADS = "threads and engines (pl-prologflag.c O_PLMT; O_ENGINES is the cmake option ENGINES): the kernel is the no-threads, no-engines build (design D1)"
+const _BOOT_PL = "boot/toplevel.pl creates it inside '\$initialise' (set_toplevel :547, init_debug_flags :549), which the booted template does not run (src/pl-qlf.jl boot_global_data); a PL_initialise!d database has it (test_s13flg2_swipl.jl)"
+const _SCRIPT_PL = "boot/toplevel.pl sets it only while a script file starts the toplevel (win_associated_files, :472)"
+const _REPL_PL = "boot/toplevel.pl sets it only in a thread's start and in the query loop (:282, :1222-1225)"
+const _TOOLCHAIN = "pl-prologflag.c:2594: boot/syspred.pl and library(shlib) take their branch for static extensions, the kernel's packages, from its absence"
+const _RCDB = "pl-init.c:1611, the path of the resource database: the kernel opens none (openResourceDB is written and called by nothing)"
 # Since LB4 b2 the kernel is the booted copy, and twelve of the flags the boot files create left this list: compile_meta_arguments,
 # debug_term_position, debugger_goal_links, emulated_dialect, file_search_cache_time, message_context, message_language, qcompile,
 # query_debug_settings, toplevel_mode, warn_autoload, xref.
 const PINNED_ONLY_SWIPL = Dict{String, String}(
-    "abi_version" => "pl-prologflag.c setABIVersionPrologFlag (every build defines it): its value is a dict (PL_put_dict), which the kernel has not",
     "answer_write_options" => _BOOT_PL,
-    "associated_file" => _BOOT_PL,
-    "build_type" => _BUILD,
-    "c_cc" => _TOOLCHAIN,
-    "c_cflags" => _TOOLCHAIN,
-    "c_cxx" => _TOOLCHAIN,
-    "c_ldflags" => _TOOLCHAIN,
-    "c_libplso" => _TOOLCHAIN,
-    "c_libs" => _TOOLCHAIN,
-    "cmake_build_type" => _BUILD,
+    "associated_file" => _SCRIPT_PL,
     "debugger_write_options" => _BOOT_PL,
-    "emacs_inferior_process" => _OTHER_FILE,
-    "engines" => _THREADS,
-    "executable_format" => _BUILD,
-    "malloc" => _OTHER_FILE * " (the allocator found: the kernel uses Julia's)",
     "open_shared_object" => _TOOLCHAIN,
-    "pipe" => "pipe streams (pl-prologflag.c HAVE_POPEN): open(pipe(Cmd)) is not ported until R2 S1",
     "print_write_options" => _BOOT_PL,
     "prompt_alternatives_on" => _BOOT_PL,
-    "resource_database" => _OTHER_FILE,
-    "shared_object_search_path" => _TOOLCHAIN,
-    "shared_table_space" => _THREADS,
-    "system_thread_id" => _THREADS,
+    "resource_database" => _RCDB,
     "toplevel_extra_white_line" => _BOOT_PL,
     "toplevel_goal" => _BOOT_PL,
     "toplevel_list_wfs_residual_program" => _BOOT_PL,
     "toplevel_print_factorized" => _BOOT_PL,
     "toplevel_residue_vars" => _BOOT_PL,
-    "toplevel_thread" => _BOOT_PL
+    "toplevel_thread" => _REPL_PL
 )
+
+# KNOWN DIFFERENCE (step S13G1B removes it): the default of `agc_margin` is 10000 in swipl and 0 here, no atom collection starts by itself.
+# The key and the start of its answer as the program writes them; the .out beside the program stays swipl's.
+const _PF_AGC_MARGIN = "a[97,103,99,95,109,97,114,103,105,110],c[114]/3("
+"The kernel's line for swipl's line `l`: the same, but for the default of `agc_margin`."
+_pf_kernel_line(l::AbstractString)::String =
+    replace(l, _PF_AGC_MARGIN * "i10000," => _PF_AGC_MARGIN * "i0,")
 
 @testset "current_prolog_flag/2, '\$current_prolog_flag'/5 == live swipl, through a program; no state leaked" begin
     if _SWIPL === nothing
@@ -257,8 +246,9 @@ const PINNED_ONLY_SWIPL = Dict{String, String}(
         @test length(sw) == length(names) + 1 && sw[1] == "ok"
         @test length(kl) == length(sw) && kl[1] == "ok"
         for i in eachindex(names)
-            @test (names[i], kl[i + 1]) == (names[i], sw[i + 1])
+            @test (names[i], kl[i + 1]) == (names[i], _pf_kernel_line(sw[i + 1]))
         end
+        @test count(l -> _pf_kernel_line(l) != l, sw) == 1              # agc_margin's default, in t_defaults only
         # not a vacuous agreement: swipl's own lines hold the kinds of answer the rows ask for (one extractor, on swipl's lines)
         @test count(l -> startswith(l, "t_defaults "), sw) == 1
         @test length(first(filter(l -> startswith(l, "t_defaults "), sw))) > 5000               # one answer per portable flag
@@ -292,7 +282,7 @@ end
         @test sort(collect(setdiff(Set(theirs), Set(ours)))) ==
             sort(collect(keys(PINNED_ONLY_SWIPL)))
         @test isempty(setdiff(Set(ours), Set(theirs)))
-        # `threads` and `gc_thread` are in both sets (they differ in value: the next testset)
+        # `threads` and `gc_thread` are in both sets (their values: the testset "threads and gc_thread")
         @test "threads" in ours && "gc_thread" in ours
         # the flags that exist and answer nothing: swipl's table holds them too, so neither enumerates them
         for k in (
@@ -316,9 +306,10 @@ end
     end
 end
 
-# known differences BY DESIGN (D1, FQ4): the kernel is the no-threads build, where `threads` and `gc_thread` are false and read-only
-# (pl-prologflag.c:2621-2622). swipl's answers are asked next to them, so the pin fails when either side moves.
-@testset "known difference: threads and gc_thread (design D1)" begin
+# `threads` (= !nothreads, writable) and `gc_thread` (pl-prologflag.c:2616-2623): the kernel's lines are swipl's. Turning
+# `threads` off calls enableThreads: thread_create/3 is refused while it is off, and it cannot be turned off while a second
+# thread is alive. The off case of the flag is reached by set_prolog_flag/2.
+@testset "threads and gc_thread == live swipl" begin
     prog = joinpath(mktempdir(), "th.pl")
     write(
         prog,
@@ -327,28 +318,115 @@ t_th1(r(V, A, T)) :- '\$current_prolog_flag'(threads, V, _, A, T).
 t_th2(r(V, A, T)) :- '\$current_prolog_flag'(gc_thread, V, _, A, T).
 t_th3(R) :- ( current_prolog_flag(threads, true) -> R = yes ; R = no ).
 t_th4(R) :- ( current_prolog_flag(threads, false) -> R = yes ; R = no ).
+t_th5(R) :- set_prolog_flag(threads, false), ( current_prolog_flag(threads, false) -> A = yes ; A = no ), catch(thread_create(true, _, []), error(permission_error(X, Y, _), _), true), set_prolog_flag(threads, true), ( A == yes, X == create, Y == thread -> R = yes ; R = no ).
+t_th6(R) :- message_queue_create(Q), thread_create(thread_get_message(Q, done), I, []), catch(set_prolog_flag(threads, false), error(permission_error(X, Y, Z), _), true), thread_send_message(Q, done), thread_join(I), ( X-Y-Z == modify-flag-threads, current_prolog_flag(threads, true) -> R = yes ; R = no ).
+t_th7(R) :- set_prolog_flag(gc_thread, false), ( current_prolog_flag(gc_thread, false) -> A = yes ; A = no ), set_prolog_flag(gc_thread, true), ( A == yes, current_prolog_flag(gc_thread, true) -> R = yes ; R = no ).
+t_th8(R) :- catch(set_prolog_flag(threads, foo), error(type_error(T, _), _), true), ( T == bool -> R = yes ; R = no ).
 """
     )
-    names = ["t_th1", "t_th2", "t_th3", "t_th4"]
+    names = ["t_th$i" for i in 1:8]
     kl, lives = kernel_run(prog, names)
     ours_expected = [
         "ok",
-        rowline("t_th1", _r("false", "read", "boolean")),
-        rowline("t_th2", _r("false", "read", "boolean")),
-        rowline("t_th3", _tls("no")),
-        rowline("t_th4", _tls("yes"))
+        rowline("t_th1", _r("true", "write", "boolean")),
+        rowline("t_th2", _r("true", "write", "boolean")),
+        rowline("t_th3", _tls("yes")),
+        rowline("t_th4", _tls("no")),
+        rowline("t_th5", _tls("yes")),
+        rowline("t_th6", _tls("yes")),
+        rowline("t_th7", _tls("yes")),
+        rowline("t_th8", _tls("yes"))
     ]
     @test kl == ours_expected
     @test all(==(0), lives)
     if _SWIPL !== nothing
+        @test swipl_lines(prog, names) == ours_expected
+    end
+end
+
+# `shared_table_space` and `system_thread_id` (pl-prologflag.c `#ifdef O_PLMT`): defined, read and set as swipl's. The thread
+# id is a machine value, so the rows ask its access, its type and that it is the calling thread's own.
+@testset "shared_table_space and system_thread_id == live swipl" begin
+    prog = joinpath(mktempdir(), "o.pl")
+    write(
+        prog,
+        """
+t_o1(r(A,T)) :- '\$current_prolog_flag'(system_thread_id, V, _, A, T), integer(V).
+t_o2(R) :- ( current_prolog_flag(system_thread_id, V), thread_self(M), thread_property(M, system_thread_id(S)), V == S -> R = yes ; R = no ).
+t_o3(R) :- catch((set_prolog_flag(system_thread_id, 1), R = yes), error(E, _), R = E).
+t_o4(r(V,A,T)) :- '\$current_prolog_flag'(shared_table_space, V, _, A, T).
+t_o5(V-W) :- current_prolog_flag(shared_table_space, O), set_prolog_flag(shared_table_space, 1000000), current_prolog_flag(shared_table_space, V), set_prolog_flag(shared_table_space, O), current_prolog_flag(shared_table_space, W).
+t_o6(R) :- catch((set_prolog_flag(shared_table_space, -1), R = yes), error(E, _), R = E).
+"""
+    )
+    names = ["t_o1", "t_o2", "t_o3", "t_o4", "t_o5", "t_o6"]
+    kl, lives = kernel_run(prog, names)
+    @test length(kl) == length(names) + 1 && kl[1] == "ok"
+    @test kl[3] == rowline("t_o2", _tls("yes"))
+    @test all(==(0), lives)
+    if _SWIPL !== nothing
         sw = swipl_lines(prog, names)
-        @test sw == [
-            "ok",
-            rowline("t_th1", _r("true", "write", "boolean")),
-            rowline("t_th2", _r("true", "write", "boolean")),
-            rowline("t_th3", _tls("yes")),
-            rowline("t_th4", _tls("no"))
-        ]
+        @test length(sw) == length(names) + 1
+        @test kl == sw
+    end
+end
+
+# statistics/2 `threads`, `threads_created`, `threads_peak` (pl-prims.c:6241-6258): upstream's counters, before and after one
+# thread is created and joined (the peak is 0 until a second thread is made: the main thread does not set it).
+@testset "statistics/2 of the thread counters == live swipl" begin
+    prog = joinpath(mktempdir(), "c.pl")
+    write(
+        prog,
+        """
+t_c1(A-B-C) :- statistics(threads, A), statistics(threads_created, B), statistics(threads_peak, C).
+t_c2(R) :- statistics(threads, A0), statistics(threads_created, B0), thread_create(true, I, []), thread_join(I), statistics(threads, A), statistics(threads_created, B), statistics(threads_peak, P), DA is A-A0, DB is B-B0, R = r(DA, DB, P).
+"""
+    )
+    names = ["t_c1", "t_c2"]
+    kl, lives = kernel_run(prog, names)
+    @test length(kl) == length(names) + 1 && kl[1] == "ok"
+    @test all(==(0), lives)
+    if _SWIPL !== nothing
+        sw = swipl_lines(prog, names)
+        @test length(sw) == length(names) + 1
+        @test kl == sw
+    end
+end
+
+# the flags library(qsave) reads on the `swipl -c` path (qsave.pl:267 system_specific_join/2 reads `executable_format`; make_header reads
+# `executable` and `posix_shell`): `executable_format` is read-only `elf` (pl-prologflag.c:2557-2559, EXEC_FORMAT of a Linux build), `posix_shell`
+# is writable '/bin/sh' (POSIX_SHELL), `executable` is read-only. KNOWN DIFFERENCE, `executable`: swipl's value is its own binary
+# (pl-prologflag.c:2560 GD->paths.executable), the kernel's is the Julia binary (joinpath(Sys.BINDIR, Base.julia_exename())), so the row asks
+# the KIND of the value (an atom, not empty): both sides answer `atom-read-atom`, the path itself is a machine value and is not compared.
+# The two set_prolog_flag rows: a read-only flag raises permission_error(modify, flag, Key) in both (swipl 10.1.20).
+@testset "executable_format, posix_shell and executable == live swipl (the qsave flags)" begin
+    prog = joinpath(mktempdir(), "qf.pl")
+    write(
+        prog,
+        """
+t_ef1(r(V, A, T)) :- '\$current_prolog_flag'(executable_format, V, _, A, T).
+t_ef2(R) :- ( current_prolog_flag(executable_format, elf) -> R = yes ; R = no ).
+t_ef3(r(A, B, C)) :- catch(set_prolog_flag(executable_format, mach), error(permission_error(A, B, C), _), true).
+t_ps1(r(V, A, T)) :- '\$current_prolog_flag'(posix_shell, V, _, A, T).
+t_ex1(r(K, A, T)) :- '\$current_prolog_flag'(executable, V, _, A, T), ( atom(V), V \\== '' -> K = atom ; K = other ).
+t_ex2(r(A, B, C)) :- catch(set_prolog_flag(executable, foo), error(permission_error(A, B, C), _), true).
+"""
+    )
+    names = ["t_ef1", "t_ef2", "t_ef3", "t_ps1", "t_ex1", "t_ex2"]
+    expected = [
+        "ok",
+        rowline("t_ef1", _r("elf", "read", "atom")),
+        rowline("t_ef2", _tls("yes")),
+        rowline("t_ef3", _r("modify", "flag", "executable_format")),
+        rowline("t_ps1", _r("/bin/sh", "write", "atom")),
+        rowline("t_ex1", _r("atom", "read", "atom")),
+        rowline("t_ex2", _r("modify", "flag", "executable"))
+    ]
+    kl, lives = kernel_run(prog, names)
+    @test kl == expected
+    @test all(==(0), lives)
+    if _SWIPL !== nothing
+        @test swipl_lines(prog, names) == expected
     end
 end
 
@@ -574,7 +652,7 @@ end
     @test !LK.truePrologFlag(ld, LK.PLFLAG_PROTECT_STATIC_CODE)
     @test LK.truePrologFlag(ld, LK.PLFLAG_FILE_CASE) &&
         LK.truePrologFlag(ld, LK.PLFLAG_FILE_CASE_PRESERVING)
-    @test !LK.truePrologFlag(ld, LK.PLFLAG_GCTHREAD)             # `gc_thread`: false, read-only, in the no-threads build
+    @test LK.truePrologFlag(ld, LK.PLFLAG_GCTHREAD)              # `gc_thread`: pl-init.c:1002, pl-prologflag.c:2621-2623
 
     # H5: a new local data starts with the DATABASE's mask (pl-thread.c copies the creating thread's)
     @test ld.prolog_flag_mask == gd.prolog_flag.mask
@@ -724,8 +802,8 @@ end
     ld = LK.PL_local_data{_TL}(gd)
     proc = LK.resolveProcedure(gd, _tls("\$current_prolog_flag"), 5, LK.MODULE_user(gd))
     # pl-prologflag.c pl_prolog_flag5, upstream 1412ce49 ("'$current_prolog_flag'/5 ... enumerating `local` scope without local
-    # flags"): with the scope `local` and no thread-local flag table the predicate fails before it makes an enumerator (the
-    # kernel has no such table). The fix has no upstream unit ("a test can only reproduce this from `swipl -f none -g`"). With the
+    # flags"): with the scope `local` and no thread-local flag table the predicate fails before it makes an enumerator (no
+    # flag is local here; the answers with a local table: test_s13divflag_swipl.jl). The fix has no upstream unit ("a test can only reproduce this from `swipl -f none -g`"). With the
     # scope unbound, swipl answers: the global table, scope `global`. Hand-written: swipl 10.1.19 gives no answer to the first.
     nkeys = length(kernel_keys(ld))
     sols, ok = run_query(gd, ld, proc, vcat(_vars(2), _tls("local"), _vars(2)))
@@ -798,7 +876,7 @@ end
     @test LK.PL_current_prolog_flag(gd, _tls("iso"), :bool) === false
     @test LK.PL_current_prolog_flag(gd, _tls("gc"), :bool) === true
     @test LK.PL_current_prolog_flag(gd, _tls("iso"), :atom) === nothing
-    @test LK.PL_current_prolog_flag(gd, _tls("agc_margin"), :integer) == 10000
+    @test LK.PL_current_prolog_flag(gd, _tls("agc_margin"), :integer) == 0    # 10000 in swipl (S13G1B)
     @test LK.PL_current_prolog_flag(gd, _tls("agc_margin"), :float) === nothing
     @test LK.PL_current_prolog_flag(gd, _tls("halt_grace_time"), :float) == 1.0
     @test sym_text(LK.PL_current_prolog_flag(gd, _tls("unknown_option"), :atom)) == "ignore"
@@ -878,8 +956,8 @@ end
     @test var_key(child(a2, 2)) == var_key(child(a2, 4))                      # …shared inside a copy
     LK.PL_close_foreign_frame(ld, fid)
 
-    @test LK.PL_duplicate_record(r) === r
-    @test LK.PL_erase(r) === nothing
+    @test LK.PL_duplicate_record(ld, r) === r
+    @test LK.PL_erase(ld, r) === nothing
     @test LK.live_states(ld) == 0
 end
 

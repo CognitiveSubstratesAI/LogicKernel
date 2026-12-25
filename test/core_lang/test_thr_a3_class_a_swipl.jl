@@ -409,11 +409,12 @@ end
         :id, :alias, :status, :detached, :debug, :debug_mode, :engine, :thread,
         :system_thread_id, :size, :class
     )
+    g(t) = LK.get_prop_def(ld, _ref(ld, t), :thread_property, LK.tprop_list)
     for (i, nm) in enumerate(LK.tprop_list)
-        @test LK._thread_get_prop_def(ld, _ref(ld, _c(nm, _v()))) == (1, i)
-        @test LK._thread_get_prop_def(ld, _ref(ld, _c(nm, _a(:x)))) == (1, i)   # the argument is not read
+        @test g(_c(nm, _v())) == (1, i)
+        @test g(_c(nm, _a(:x))) == (1, i)   # the argument is not read
     end
-    @test LK._thread_get_prop_def(ld, _ref(ld, _v())) == (0, 0)
+    @test g(_v()) == (0, 0)
     @test LK.PL_exception(ld, 0) == 0
     for (t, want) in (
         (_c(:foo, _v()), ["domain_error", "thread_property", "<other>"]),
@@ -422,7 +423,7 @@ end
         (_a(:id), ["domain_error", "thread_property", "id"]),         # an atom is no id(_)
         (_i(1), ["type_error", "thread_property", "<other>"])
     )
-        @test LK._thread_get_prop_def(ld, _ref(ld, t)) == (-1, 0)
+        @test g(t) == (-1, 0)
         @test _formal(ld) == want
     end
 end
@@ -521,7 +522,8 @@ end
     # set apart so that each term of the sum is told from the others
     want(l) =
         sizeof(LK.PL_thread_info{_P}) + sizeof(LK.PL_local_data{_P}) +
-        8 * length(l.gstack) + 8 * l.lMax + 8 * length(l.trail) +
+        # sizeStackP = max - base (pl-incl.h:2605): the global stack's room holds the blobs', the spares are added apart
+        8 * (LK._globalMax(l) + l.gblob) + 8 * l.lMax + 8 * LK._trailMax(l) +
         8 * l.global_spare + 8 * l.local_spare + 8 * l.trail_spare +
         (
             if LK._thread_queue(l) === nothing
@@ -529,10 +531,13 @@ end
             else
                 LK.sizeof_message_queue(LK._thread_queue(l))
             end
-        ) + LK.sizeof_local_definitions(l)
+        ) + LK.sizeof_local_definitions(l) +
+        (l.tabling.node_pool === nothing ? 0 : l.tabling.node_pool.size)
     @test LK.sizeof_local_definitions(ld) == 0                          # no thread-local predicate localised
     eld = i2.thread_data
     eld.global_spare, eld.local_spare, eld.trail_spare = 5, 7, 11
+    eld.tabling.node_pool = LK.new_alloc_pool("private_table_space", 1000)     # ld->tabling.node_pool->size
+    eld.tabling.node_pool.size = 23
     ld.global_spare, ld.local_spare, ld.trail_spare = 13, 17, 19
     @test LK.sizeof_thread(ld, main) == want(ld)
     @test LK.sizeof_thread(ld, i2) == want(eld)
@@ -845,8 +850,8 @@ end
     # `alloc_thread` makes a bare local data: no standard streams, where a thread of swipl has them from `copy_local_data`
     # (`copyStandardStreams`, pl-file.c:371-392, without PL_THREAD_CUR_STREAMS: streams 0..SNO_USER_ERROR shared with the
     # creator, then Scurin = Suser_input and Scurout = Suser_output). `printMessagev` reads `Suser_error` of the engine it
-    # runs in (pl-error.c printMessagev), which `$debug_thread_class` does for each running thread of the class. The port of
-    # `copyStandardStreams` is the file step's (src/pl-thread.jl, `copy_local_data!`): the row does what it would.
+    # runs in (pl-error.c printMessagev), which `$debug_thread_class` does for each running thread of the class. The row
+    # does what `copy_local_data!` (src/pl-thread.jl) does.
     for s in (LK.SNO_USER_INPUT, LK.SNO_USER_OUTPUT, LK.SNO_USER_ERROR)
         i2.thread_data.IO_streams[s + 1] = ld.IO_streams[s + 1]
     end

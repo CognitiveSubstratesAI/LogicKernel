@@ -58,3 +58,57 @@ g27(R) :- put_dict(_{a:1}, t{b:2}, D), dict_pairs(D, T, P), R = T-P.
 g28(R) :- select_dict(_{a:A}, t{a:1, b:2}, Rest), dict_pairs(Rest, T, P), R = A-T-P.
 g29(R) :- del_dict(a, t{a:1, b:2}, V, D), dict_pairs(D, T, P), R = V-T-P.
 g30(R) :- dict_same_keys(t{a:1, b:2}, D), dict_pairs(D, T, P), R = T-P.
+% msort/2: the room for the sorted list (pl-list.c:483)
+g31(R) :- msort([c, a, b, a], R).
+% prolog:break_hook/7 (pl-wam.c:1431 callBreakHook): a break-point on the I_ENTER of g32p/1, the hook answers `continue`
+:- multifile prolog:break_hook/7.
+:- dynamic g32p/1.
+prolog:break_hook(_, _, _, _, _, _, continue).
+g32q(f(a)).
+g32p(X) :- g32q(X).
+g32(R) :- clause(g32p(_), _, C), '$break_at'(C, 0, true), g32p(R), '$break_at'(C, 0, false).
+% functor/4 and '$filled_array'/4 (pl-prims.c:2576, :2618): the new compound's room
+g33(R) :- functor(T, foo, 2, compound), R = T.
+g34(R) :- '$filled_array'(T, foo, 2, f(a)), R = T.
+% the parser's builders (pl-read.c): a compound, a list, a dict; an attributed variable and a labelled one, read under the flag var_tag(attvar)
+g35(R) :- term_to_atom(R, 'f(X, g(Y, X))').
+g36(R) :- term_to_atom(R, '[a, X, b|X]').
+g37(R) :- term_to_atom(D, 't{b:X, a:X}'), dict_pairs(D, T, P), R = T-P.
+g38r(Text, T) :- current_prolog_flag(var_tag, Old), set_prolog_flag(var_tag, attvar),
+    call_cleanup(term_to_atom(T, Text), set_prolog_flag(var_tag, Old)).
+g38(R) :- g38r('X{a:g(1), b:Y}', X), get_attr(X, a, A), get_attr(X, b, B), del_attrs(X), R = A-B.
+g39(R) :- g38r('f(X{= : g(1)}, Y{= : Z}, X, Y)', R).
+% S13DIVDICT1: a fast heap term put on the stacks, get_dict/5 and put_dict/4 (their retry loops)
+g40(R) :- '$fast_record'(f(X, "s", X), H), '$fast_recorded'(H, R).
+g41(R) :- get_dict(a, t{a:1, b:2}, V, D, 9), dict_pairs(D, T, P), R = V-T-P.
+g42(R) :- put_dict(a, t{a:1, b:2}, f(_), D), dict_pairs(D, T, P), R = T-P.
+% S13DIVSTR8: the list of a text (pl-codelist.h INIT_SEQ_STRING): codes, characters, with an unbound end, and unified with a partial list
+g43(R) :- string_codes("ab", R).
+g44(R) :- X = f(_), atom_chars(abc, [A, b|T]), R = X-A-T.
+g45(R) :- X = f(Y, Y), with_output_to(codes(R0, T), write(ab)), R = X-R0-T.
+g46(R) :- X = f(Y), freeze(Y, true), atom_codes(ab, [Z|_]), frozen(Y, _), del_attrs(Y), R = X-Z.
+% S13TAB7: the delay lists of the answers (pl-tabling.c update_delay_list_any, unify_dependency), $tbl_set_delay_list/1, answer_update_delay_list
+:- table u43/0, v43/0, p43/2.
+u43 :- tnot(v43).
+v43 :- tnot(u43).
+p43(X, Y) :- p43(X, Z), e43(Z, Y).
+p43(X, Y) :- e43(X, Y).
+e43(1, 2).
+e43(2, 3).
+e43(3, 1).
+g47(R) :- findall(Y, p43(1, Y), L0), sort(L0, L), u43, '$tbl_delay_list'(D), length(D, N), R = L-N.
+g48(R) :- '$tbl_set_delay_list'([x, y]), '$tbl_delay_list'(R), '$tbl_set_delay_list'([]).
+g49(R) :- ( u43 -> true ), '$tbl_set_delay_list'([]), current_table(u43, T), '$tbl_answer_update_dl'(T, S), '$tbl_delay_list'(D), length(D, N), R = S-N.
+% S13TAB8: set_idg_current and put_supervisor_goal (S_INCR_DYNAMIC, S_TABLED with a compound argument)
+:- table i50/1 as incremental.
+:- dynamic([d50/1], [incremental(true)]).
+d50(1).
+i50(X) :- d50(X).
+:- table t51/2.
+t51(f(X), X).
+t51(f(_), b).
+g50(R) :- X = f(_), findall(Y, i50(Y), L1), assertz(d50(2)), findall(Y, i50(Y), L2), sort(L2, L), R = X-L1-L.
+g51(R) :- X = f(_), forall(t51(f(a), _), true), findall(Y, t51(f(a), Y), L0), sort(L0, L), R = X-L.
+% S13READ4: the reader's position terms
+g52(R) :- read_term_from_atom('a+f(-b)', T, [subterm_positions(P)]), R = T-P.
+g53(R) :- read_term_from_atom('t{a:1}', _, [subterm_positions(R)]).

@@ -44,9 +44,10 @@ EXF = "test/core_lang/test_expr_functor.jl"
 BT = "test/core_lang/test_between_swipl.jl"
 FQ = "test/foreign/test_query.jl"
 BL = "test/core_lang/test_blob.jl"
-COMMON = [W, MC, SSU, EXF, BT, FQ, BL]
+COMMON = [W, MC, SSU, EXF, BT, FQ, BL, "test/core_lang/test_blobhooks_s13cq.jl"]
 TARGETS = COMMON                              # the baseline's targets (mutate_ci.py plan reads TARGETS): every file a mutant lists
 WAM = "src/pl-wam.jl"
+SUP = "src/pl-supervisor.jl"
 WRP = "src/pl-wrap.jl"
 WRT = "src/pl-write.jl"
 BOUND = '(let t_ = task_local_storage(); n_ = get(t_, :wrap1_mut, 0) + 1; t_[:wrap1_mut] = n_; n_ > 10_000 && error("WRAP1 mutant loops: bounded (D-0423 item 4)") end)'
@@ -90,13 +91,13 @@ MUTANTS = [
          old="    PCc = sw_codes                                  # PC = codes\n",
          new="    PCc = (sw_c.predicate.codes === sw_codes ? sw_codes : (" + BOUND + "; sw_c.predicate.codes))                                  # PC = codes\n"),
     dict(id="WRAP1-M21 S_WRAP stores the supervisor but not its side table (an empty table: BoundsError; KILL W: :312, t0)",
-         file=WAM, targets=[W],
-         old="        sw_c.supervisor_crefs = sw_crefs\n",
-         new="        sw_crefs = sw_crefs\n"),
+         file=SUP, targets=[W],
+         old="            c.supervisor_crefs = crefs\n",
+         new="            crefs = crefs\n"),
     dict(id="WRAP1-M22 S_WRAP stores the side table but not the supervisor (the virgin stays: KILL W: :311 `c.supervisor !== virgin`)",
-         file=WAM, targets=[W],
-         old="        sw_c.supervisor = sw_codes                  # DEF->impl.wrapped.supervisor = codes\n",
-         new="        sw_codes = sw_codes                  # DEF->impl.wrapped.supervisor = codes\n"),
+         file=SUP, targets=[W],
+         old="            c.supervisor = codes                        # DEF->impl.wrapped.supervisor = codes\n",
+         new="            codes = codes                               # DEF->impl.wrapped.supervisor = codes\n"),
     # ── the clause-reference operand of S_TRUSTME and S_LIST after S_WRAP (the running supervisor's table: supervisor_crefs) ──
     dict(id="WRAP1-M6 S_TRUSTME reads the wrapper's table, not the running supervisor's (wrong clause: a loop, bounded; KILL W: t1 :190, :313-314)",
          file=WAM, targets=[W],
@@ -137,29 +138,25 @@ MUTANTS = [
     # ── the closure's number and payload (pl-wrap.jl unify_closure) ──
     dict(id="WRAP1-M15 the closure's number is past the table (S_WRAP: BoundsError; KILL W: :302, t0)",
          file=WRP, targets=[W],
-         old="    cdef.impl_foreign_function = length(gd.closure_refs)\n",
-         new="    cdef.impl_foreign_function = length(gd.closure_refs) + 1_000_000\n"),
+         old="    cdef.impl_foreign_function = number\n",
+         new="    cdef.impl_foreign_function = number + 1_000_000\n"),
     dict(id="WRAP1-M15b the closure's number is 0: the copy is an undefined predicate (KILL W: :303-304, t8)",
          file=WRP, targets=[W],
-         old="    cdef.impl_foreign_function = length(gd.closure_refs)\n",
+         old="    cdef.impl_foreign_function = number\n",
          new="    cdef.impl_foreign_function = 0\n"),
     dict(id="WRAP1-M15c the blob's payload is past the table (closure_of_word: BoundsError; KILL W: t1 :190, :302)",
          file=WRP, targets=[W],
-         old="    bytes = _closure_bytes(length(gd.closure_refs))\n",
-         new="    bytes = _closure_bytes(length(gd.closure_refs) + 1_000_000)\n"),
+         old="    bytes = _closure_bytes(number)\n",
+         new="    bytes = _closure_bytes(number + 1_000_000)\n"),
     # ── write_closure and its hook (pl-wrap.c write_closure; pl-write.jl writeAtom) ──
     dict(id="WRAP1-M16 write_closure prints `<closure> (` (KILL W: :254-255, row t15)",
          file=WRP, targets=[W],
          old='    "<closure>(" * _autoload_predicate_name(gd, c.def) * ")"',
          new='    "<closure> (" * _autoload_predicate_name(gd, c.def) * ")"'),
     dict(id="WRAP1-M16b writeAtom never takes the closure hook (a closure prints as an ordinary blob; KILL W: :254, :255, row t15)",
-         file=WRT, targets=[W],
-         old="        wc = closure_of_word(options.gd, blob_handle(a))\n        if wc !== nothing\n",
-         new="        wc = closure_of_word(options.gd, blob_handle(a))\n        if false\n"),
-    dict(id="WRAP1-M16d writeAtom takes the closure hook for every blob (write_closure of `nothing`: KILL test_blob.jl: a stream, clause reference or mutex written)",
-         file=WRT, targets=[W, BL],
-         old="        wc = closure_of_word(options.gd, blob_handle(a))\n        if wc !== nothing\n",
-         new="        wc = closure_of_word(options.gd, blob_handle(a))\n        if true\n"),
+         file="src/pl-wrap.jl", targets=[W],
+         old="    write_closure,\n",
+         new="    nothing,\n"),
     dict(id="WRAP1-M16c write_closure names the WRAPPED predicate, not the copy (EQUIVALENT: unify_closure copies name, arity, module of it)",
          file=WRP, targets=[W],
          equivalent="src/pl-wrap.jl:72-77 - `unify_closure` builds the copy `c.def` from `def.functor_name`, `def.arity`, `def.flags` and `def.module_`, which are everything `_autoload_predicate_name` reads, so `c.def` and `c.predicate` print alike",
@@ -176,8 +173,8 @@ MUTANTS = [
          new="        c.supervisor === codes || " + BOUND + "\n        return c.supervisor_crefs\n"),
     dict(id="WRAP1-M17c innermost_supervisor does not follow the side table (KILL W: :319, :326-327)",
          file=WRP, targets=[W],
-         old="        crefs = c.supervisor_crefs\n        i = skipWrapperPrefix(codes)\n    end\n    return codes, crefs\n",
-         new="        i = skipWrapperPrefix(codes)\n    end\n    return codes, crefs\n"),
+         old="        crefs = c.supervisor_crefs\n        i = skipWrapperPrefix(gd, codes)\n    end\n    return codes, crefs\n",
+         new="        i = skipWrapperPrefix(gd, codes)\n    end\n    return codes, crefs\n"),
     dict(id="WRAP1-M17d innermost_supervisor goes one wrapper in, not to the innermost (KILL W: :343, :352-353)",
          file=WRP, targets=[W],
          old="    while isCallWrapper(codes[i])\n        c = closure_of_word(gd, codes[i + 2])::closure{T}\n        codes = c.supervisor\n",
@@ -231,8 +228,8 @@ MUTANTS = [
          new="            PL_put_atom(ld, nt, _atom_value(ld, codes[cw + 2]))\n"),
     dict(id="WRAP1-M19 '$wrapped_predicate'/2 succeeds for a predicate without wrapper (KILL W: t5 :223, `plain`)",
          file=WRP, targets=[W],
-         old="    return FFALSE\nend\n\n# PORT: pl-wrap.c wrapped_implementation as",
-         new="    return FTRUE\nend\n\n# PORT: pl-wrap.c wrapped_implementation as"),
+         old="    return FFALSE\nend\n\n# PORT: pl-wrap.c $wrapped_implementation as",
+         new="    return FTRUE\nend\n\n# PORT: pl-wrap.c $wrapped_implementation as"),
     # ── '$closure_predicate'/2 (pl-wrap.c closure_predicate) ──
     dict(id="WRAP1-M12 '$closure_predicate'/2 of a non-closure fails (KILL W: t7, named row t7)",
          file=WRP, targets=[W],

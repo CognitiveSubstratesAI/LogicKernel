@@ -66,8 +66,8 @@ end
          old='''"PROLOGCHILD" => "yes")''',
          new='''"PROLOGCHILD" => "no")'''),
     dict(id="Q10-9 the shell is run without -c (KILL sh02: `sh 'exit 3'` runs a file that is not there, status 127)", file=O, targets=TQ,
-         old='''Cmd(String[shell, "-c", cmd])''',
-         new='''Cmd(String[shell, "-e", cmd])'''),
+         old='''Cmd(String[something(BaseName(shell), shell), "-c", cmd])''',
+         new='''Cmd(String[something(BaseName(shell), shell), "-e", cmd])'''),
     dict(id="Q10-10 a child killed by a signal answers its exit code (KILL sh11: the error is not raised)", file=O, targets=TQ,
          old='''    if p.termsignal == 0                                        # WIFEXITED(status)''',
          new='''    if true                                                     # WIFEXITED(status)'''),
@@ -78,11 +78,11 @@ end
          old='''ld, formal, _err_functor(ld, :shell, 2), s, _err_atom(ld, mk_sym(T, Symbol(cmd)))''',
          new='''ld, formal, _err_functor(ld, :shell, 2), s, _err_atom(ld, mk_sym(T, Symbol("")))'''),
     dict(id="Q10-13 the shell flag is ignored (KILL sh21; the flag is set to /bin/true, whose answer 0 differs from /bin/sh's 3)", file=O, targets=TQ,
-         old='''    return a === nothing ? "/bin/sh" : sym_text(a)''',
-         new='''    return "/bin/sh"'''),
+         old='''    if a !== nothing\n''',
+         new='''    if false\n'''),
     dict(id="Q10-14 the shell is not found (KILL sh01-sh20 that run: the spawn error is raised as a system_error)", file=O, targets=TQ,
-         old='''    return a === nothing ? "/bin/sh" : sym_text(a)''',
-         new='''    return a === nothing ? "/bin/nosuchsh" : "/bin/nosuchsh"'''),
+         old='''    if a !== nothing\n''',
+         new='''    return "/bin/nosuchsh"\n    if a !== nothing\n'''),
     dict(id="Q10-15 thread_idle ignores a failed How (KILL ti04, ti05: no type_error)", file=AL, targets=TQ,
          old='''    how === nothing && return FFALSE
 ''',
@@ -92,11 +92,11 @@ end
          old='''    return rc ? FTRUE : FFALSE
 end
 
-# PORT: pl-alloc.c BeginPredDefs''',
+# ── lingering objects (pl-alloc.c, pl-alloc.h)''',
          new='''    return FTRUE
 end
 
-# PORT: pl-alloc.c BeginPredDefs'''),
+# ── lingering objects (pl-alloc.c, pl-alloc.h)'''),
     dict(id="Q10-17 the ignored state is reported as throw (KILL os15, os28)", file=SU, targets=TQ,
          old='''PL_unify_atom(ld, old, mk_sym(T, :ignore)) || return FFALSE''',
          new='''PL_unify_atom(ld, old, mk_sym(T, :throw)) || return FFALSE'''),
@@ -143,8 +143,10 @@ end
          old='''PL_error(ld, ERR_EXISTENCE, mk_sym(T, :stack), name)''',
          new='''PL_error(ld, ERR_EXISTENCE, mk_sym(T, :stacks), name)'''),
     dict(id="Q10-28 the local stack's min_free is 256 (KILL ss04)", file=SU, targets=TQ,
-         old='''        stack_params_t(0, 0, LOCAL_MARGIN, 0),''',
-         new='''        stack_params_t(0, 0, 256, 0),'''),
+         old='''    ld.gc.local_policy.min_free = LOCAL_MARGIN              # LD->stacks.local.min_free = LOCAL_MARGIN;
+''',
+         new='''    nothing
+'''),
     dict(id="Q10-29 SIGHUP has no handler record (KILL os01)", file=SU, targets=TQ,
          old='''    _signal_install!(handlers, 1, SIGH_HUP, PLSIG_SYNC)     # PL_signal(SIGHUP|PL_SIGSYNC, hupHandler)''',
          new='''    nothing'''),
@@ -191,8 +193,14 @@ end
     txt === nothing && return false
     PL_canonicalise_text_ex(ld, txt) || return false'''),
     dict(id="Q10-39 the stream is not looked up by alias (KILL pt24, pt25; a non-atom, non-stream gives stream_or_alias, pt13 and pt23 give an atom and never reach `not_a_stream`)", file=W, targets=TQ,
-         old='''term_stream_handle(ld, A1, SH_ERRORS | SH_ALIAS)          # PL_get_stream_handle(A1, &out)''',
-         new='''term_stream_handle(ld, A1, SH_ERRORS)                     # PL_get_stream_handle(A1, &out)'''),
+         old=("where {T}\n"
+              "    out = PL_get_stream_handle(ld, A1)\n"
+              "    out === nothing && return false\n"
+              "    txt = PL_get_text(ld, A2, CVT_ATOM"),
+         new=("where {T}\n"
+              "    out = term_stream_handle(ld, A1, SH_ERRORS | SH_NOPAIR)\n"
+              "    out === nothing && return false\n"
+              "    txt = PL_get_text(ld, A2, CVT_ATOM")),
     dict(id="Q10-40 the predicate is registered under another name (KILL pt01 and every pt row)", file=W, targets=TQ,
          old='''PL_extension("\\$put_token", 2, pl_put_token2_va, PL_FA_VARARGS)''',
          new='''PL_extension("\\$put_tokens", 2, pl_put_token2_va, PL_FA_VARARGS)'''),
@@ -206,12 +214,12 @@ end
          new='''        return true
     end'''),
     dict(id="Q10-43 the type of an atom is not unified (KILL cb07, cb08)", file=F, targets=TQ,
-         old='''            return PL_unify_atom(ld, type, mk_sym(T, Symbol(name))) ? FTRUE : FFALSE
-        end
-        PL_is_variable(ld, a) || return FFALSE''',
-         new='''            return FTRUE
-        end
-        PL_is_variable(ld, a) || return FFALSE'''),
+         old='''                return PL_unify_atom(ld, type, mk_sym(T, Symbol(name))) ? FTRUE : FFALSE
+            end
+            reg = PL_find_blob_type(ld.atoms, name)''',
+         new='''                return FTRUE
+            end
+            reg = PL_find_blob_type(ld.atoms, name)'''),
     dict(id="Q10-44 a bound non-atom is enumerated over (KILL cb21, cb22; a bound non-blob with a type that is no atom fails, the mutant raises type_error(atom, 1), cb03-cb05 have an unbound type and give false either way)", file=F, targets=TQ,
          old='''        PL_is_variable(ld, a) || return FFALSE
         index = 1''',
@@ -220,13 +228,13 @@ end
          old='''(!have_type || tname == btype.name)''',
          new='''true'''),
     dict(id="Q10-46 the enumeration is deterministic after its first answer (KILL cb13, cb14)", file=F, targets=TQ,
-         old='''                        return PL_retry(index + 1)          # ForeignRedoInt(index+1)''',
-         new='''                        return FTRUE'''),
+         old='''return rc ? PL_retry(index + 1) : FFALSE    # ForeignRedoInt(index+1)''',
+         new='''return rc ? FTRUE : FFALSE'''),
     dict(id="Q10-47 current_blob/2 is registered deterministic (KILL cb13, cb14)", file=F, targets=TQ,
          old='''"current_blob", 2, pl_current_blob2_va, PL_FA_NONDETERMINISTIC | PL_FA_VARARGS''',
          new='''"current_blob", 2, pl_current_blob2_va, PL_FA_VARARGS'''),
     dict(id="Q10-48 an unbound type is not unified with the type found (KILL cb17)", file=F, targets=TQ,
-         old='''                            PL_unify_atom(ld, type, mk_sym(T, Symbol(btype.name))) ||
-                                return FFALSE''',
-         new='''                            nothing'''),
+         old='''                        if !have_type &&
+                            !PL_unify_atom(ld, type, mk_sym(T, Symbol(btype.name)))''',
+         new='''                        if false'''),
 ]

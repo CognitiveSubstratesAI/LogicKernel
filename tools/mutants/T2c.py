@@ -141,16 +141,8 @@ MUTANTS = [
          file=W, targets=TARGETS,
          old="while count < len",
          new="while count <= len"),
-    dict(id="T2-F5 open_string leaves a wide text as it is (the PL_mb_text call is skipped) — EQUIVALENT",
-         file=W, targets=TARGETS,
-         old="text.encoding === ENC_ISO_LATIN_1 || PL_mb_text(text, REP_UTF8)",
-         new="true || PL_mb_text(text, REP_UTF8)",
-         equivalent="src/os/pl-text.jl:89,92,121 — PL_get_text (flags CVT_ATOM|CVT_STRING|CVT_LIST|CVT_EXCEPTION, the ones "
-                    "pl_open_string2_va passes) returns an ENC_UTF8 text for an atom, a string and a wide code list, and an "
-                    "ENC_ISO_LATIN_1 text for a Latin-1 code list (117); a text it hands out is never ENC_WCHAR (that "
-                    "arises only in PL_canonicalise_text, which open_string does not call). PL_mb_text (pl-text.jl:459) "
-                    "returns at once for an ENC_UTF8 text, and the `||` short-circuits on ENC_ISO_LATIN_1: the call is "
-                    "never effective, so the mutant and the original open the same stream (a wide text is already UTF-8 "
-                    "before the call; the byte-length fix 76bfe51 reads the same buffer). Kept as upstream's "
-                    "PL_mb_text(text, REP_UTF8) for a future PL_get_text that returns ENC_WCHAR."),
+    dict(id="T2-F5 open_string leaves a wide text as it is (the PL_mb_text call is skipped) (S13DIVPRIMS7: a real mutant since the text is made canonical; KILL su064, su083, os03)",
+         file=W, targets=TARGETS + ["test/core_lang/test_s13divprims_swipl.jl"],
+         old="text.encoding === ENC_ISO_LATIN_1 || PL_mb_text(ld, text, REP_UTF8)",
+         new="true || PL_mb_text(ld, text, REP_UTF8)"),
 ]

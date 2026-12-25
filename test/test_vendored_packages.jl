@@ -11,7 +11,8 @@ using Test
 
 const _VK_ROOT = joinpath(@__DIR__, "..")
 # files under packages/ that are neither Julia nor on the list: two tables tools/gen_*.py write, and filesex.pl, which is not the pin's
-# blob but the one of a later commit of packages-clib
+# blob 03b29b0fcf936c3584734f77efdf6cb95d5f941b (packages-clib 1bf95202fc6b) but the sync target's, 9d5f97c9833ac8804e316bfcd0f84fa4446b5788
+# (packages-clib 5b42736): a named difference that ends with the move of the pin
 const _VK_OURS = [
     "packages/clib/filesex.pl",
     "packages/semweb/unicode_map.txt",
@@ -46,6 +47,18 @@ function _vk_manifest()::Tuple{String, Dict{String, String}, Vector{NTuple{4, St
         push!(rows, (String(m[1]), String(m[2]), String(m[3]), String(here)))
     end
     return (commit, links, rows)
+end
+
+"The autoload indexes tools/gen_package_index.sh wrote, `path => blob id` (tools/package_index_blobs.txt)."
+function _vk_indexes()::Dict{String, String}
+    out = Dict{String, String}()
+    for l in eachline(joinpath(_VK_ROOT, "tools", "package_index_blobs.txt"))
+        startswith(l, "#") && continue
+        m = match(r"^100644 blob ([0-9a-f]{40})\t(packages/[^\t]+/INDEX\.pl)$", l)
+        m === nothing && error("tools/package_index_blobs.txt: an unexpected line: $l")
+        out[String(m[2])] = String(m[1])
+    end
+    return out
 end
 
 "Git's blob id of each of `paths` (as `git hash-object` gives it), `\"\"` for a file that is not there."
@@ -88,7 +101,31 @@ end
     @test ("packages/swipy/janus/janus.pl", "packages/swipy/janus.pl") in moved
     listed = String[r[4] for r in rows]
     @test isempty(intersect(listed, _VK_OURS))
-    @test _vk_present() == sort!(vcat(listed, _VK_OURS))   # nothing added, nothing missing
+    # the indexes upstream's build writes: packages/plunit's is test/test_vendored_plunit.jl's
+    indexes = filter(!startswith("packages/plunit/"), collect(keys(_vk_indexes())))
+    @test _vk_present() == sort!(vcat(listed, _VK_OURS, indexes))   # nothing added, nothing missing
+end
+
+@testset "packages/*/INDEX.pl: the autoload indexes, each entry's file is there" begin
+    indexes = _vk_indexes()
+    @test length(indexes) == 32
+    paths = sort!(collect(keys(indexes)))
+    @test _vk_blobs(String[joinpath(_VK_ROOT, p) for p in paths]) ==
+        String[indexes[p] for p in paths]
+    for p in paths
+        entries = 0
+        for l in eachline(joinpath(_VK_ROOT, p))
+            startswith(l, "index(") || continue
+            m = match(r", ([A-Za-z0-9_]+)\)\.$", l)
+            @test m !== nothing &&
+                isfile(joinpath(_VK_ROOT, dirname(p), string(m[1], ".pl")))
+            entries += 1
+        end
+        @test entries > 0
+    end
+    # the row test_qlf.pl of 11.1.0 needs: set_time_file/3 is autoloaded, not imported
+    @test "index(set_time_file(?,?,?), files_ex, filesex)." in
+        readlines(joinpath(_VK_ROOT, "packages", "clib", "INDEX.pl"))
 end
 
 const _VK_UP = get(

@@ -207,3 +207,25 @@ end
     @test gd2.functors.highest == h && gd1.functors.highest == h + 1
     @test LK.lookupFunctorDef(gd1.functors, a, 1) == w
 end
+
+@testset "isCurrentFunctor beside a thread that makes functors (S13DIVDICT1)" begin
+    # the walk reads the hash table once: a rehash that replaces it between two reads gave a bucket outside the old table. Needs two
+    # threads to be more than the plain answers; the C (pl-funct.c acquire_functor_table) is the source of the rule.
+    g = LK.PL_global_data{LK.DefaultTerm}()
+    a = LK.lookupAtom(g.atoms, Vector{UInt8}(codeunits("beside_rehash")))
+    w = LK.lookupFunctorDef(g.functors, a, 2)
+    size0 = g.functors.table.buckets
+    maker = Threads.@spawn for n in 3:8000
+        LK.lookupFunctorDef(g.functors, a, n)
+    end
+    ok = true
+    while !istaskdone(maker)
+        ok &= LK.isCurrentFunctor(g.functors, a, 2) == w
+        ok &= LK.isCurrentFunctor(g.functors, a, 9000) == 0
+        yield()
+    end
+    wait(maker)
+    @test ok
+    @test g.functors.table.buckets > size0
+    @test all(n -> LK.isCurrentFunctor(g.functors, a, n) != 0, 2:8000)
+end
