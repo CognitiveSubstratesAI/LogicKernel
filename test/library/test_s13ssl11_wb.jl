@@ -82,7 +82,8 @@ end
 
     @testset "the BIO methods of a connection are freed once" begin
         instance = LK.PL_SSL_INSTANCE{_SSL11}(
-            LK.ssl_new(gd), Ptr{Cvoid}(C_NULL), nothing, nothing, nothing, nothing, 0, false, C_NULL, C_NULL
+            LK.ssl_new(gd), Ptr{Cvoid}(C_NULL), nothing, nothing, nothing, nothing, 0,
+            false, C_NULL, C_NULL
         )
         instance.rmethod = LK.bio_read_method()
         instance.wmethod = LK.bio_write_method()

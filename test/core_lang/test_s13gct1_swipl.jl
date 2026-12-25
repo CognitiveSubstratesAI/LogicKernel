@@ -249,7 +249,8 @@ end
             c = c.next
         end
         @test n == 2 * rounds                               # every clause reference is still linked, erased
-        @test def.impl_clauses.last_clause !== nothing && def.impl_clauses.last_clause.next === nothing
+        @test def.impl_clauses.last_clause !== nothing &&
+            def.impl_clauses.last_clause.next === nothing
         @test _free(_predicate_mutex(gd))
     end
 end

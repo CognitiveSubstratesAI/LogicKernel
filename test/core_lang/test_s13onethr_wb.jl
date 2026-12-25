@@ -51,7 +51,7 @@ include(joinpath(@__DIR__, "rules_common.jl"))
     ld.GD = gd
     LK.TLD_set_LD(ld)
     LK.PL_open_foreign_frame(ld)
-    text(s) = (t = LK.PL_new_term_ref(ld);
+    text(s) = (t=LK.PL_new_term_ref(ld);
         LK.PL_chars_to_term(ld, Vector{UInt8}(codeunits(s)), t) || error("read failed");
         t)
     goal, mine = text("true"), text("s13onethr_m")
@@ -114,7 +114,9 @@ end
 @testset "S13ONETHR: the registry of temporary files is changed under L_OS (pl-os.c)" begin
     gd, ld = _ot_new()
     n = @atomic gd.os_temp_counter
-    waited, made = _ot_waits(() -> LK.TemporaryFile(ld, "s13onethr", "", false), gd, LK.L_OS)
+    waited, made = _ot_waits(
+        () -> LK.TemporaryFile(ld, "s13onethr", "", false), gd, LK.L_OS
+    )
     name = made[1]
     @test waited && name in gd.os_tmp_files && (@atomic gd.os_temp_counter) == n + 1
     write(name, "x")
@@ -150,7 +152,8 @@ end
     other = LK.event_list{_OTT, D}()
     @test _ot_beside(() -> LK.link_event(other, cb, true), other.lock) == (false, true)
     @test length(other.callbacks) == 1
-    @test _ot_beside(() -> LK.call_event_list(gd, ld, list, 0, 0), list.lock) == (false, true)
+    @test _ot_beside(() -> LK.call_event_list(gd, ld, list, 0, 0), list.lock) ==
+        (false, true)
 end
 
 @testset "S13ONETHR: an engine's own thread number, not 1 (pl-os.c setRandom, pl-pro.c query_loop's PL_thread_self)" begin

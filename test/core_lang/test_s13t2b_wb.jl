@@ -65,7 +65,8 @@ Threads.threadpoolsize(:default) < 2 &&
     @atomic reg.space = 10
     @atomic reg.unregistered = 20
     @test LK.sub_size(reg, Val(:space), 3) === nothing
-    @test ((@atomic reg.space), (@atomic reg.unregistered), (@atomic reg.live)) == (7, 20, 0)
+    @test ((@atomic reg.space), (@atomic reg.unregistered), (@atomic reg.live)) ==
+        (7, 20, 0)
     LK.sub_size(reg, Val(:unregistered), 21)
     @test ((@atomic reg.space), (@atomic reg.unregistered), (@atomic reg.live)) == (7, 0, 0)
 end

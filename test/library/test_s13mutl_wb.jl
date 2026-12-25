@@ -42,7 +42,9 @@ end
     @test st === :ok && ball === nothing
     want = readlines(joinpath(@__DIR__, "test_s13mutl_rdf.out"))
     @test length(want) == 29
-    goal = LK.mk_expr(_MUTL, _MUTL[lk_sym(_MUTL, :t), lk_var(_MUTL, UInt64(1)), lk_var(_MUTL, UInt64(2))])
+    goal = LK.mk_expr(
+        _MUTL, _MUTL[lk_sym(_MUTL, :t), lk_var(_MUTL, UInt64(1)), lk_var(_MUTL, UInt64(2))]
+    )
     q = LK.mk_expr(_MUTL, _MUTL[lk_sym(_MUTL, Symbol(":")), lk_sym(_MUTL, :user), goal])
     got = String[]
     for a in LK.query_answers(ld, q)

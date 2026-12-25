@@ -60,7 +60,8 @@ _glob_ubyte(b::Vector{UInt8}, i::Int)::UInt8 = (1 <= i <= length(b)) ? b[i] : 0x
 
 # PORT: pl-glob.c makeLowerW as _glob_lower
 # (pl-ctype.h: `toLower` for an ASCII capital, else `PL_tolower`)
-_glob_lower(c::Int)::Int = Int('A') <= c <= Int('Z') ? c + Int('a') - Int('A') : PL_tolower(c)
+_glob_lower(c::Int)::Int =
+    Int('A') <= c <= Int('Z') ? c + Int('a') - Int('A') : PL_tolower(c)
 
 # PORT: pl-glob.c compile_pattern
 # DIVERGES: `p` is the vector of code points of the pattern and `pos` the 1-based index of the next one;

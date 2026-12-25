@@ -19,7 +19,8 @@ end
 _t6_atom(ld, name) = LK._atom_word!(ld, LK.PL_new_atom(ld, Vector{UInt8}(codeunits(name))))
 "The references of the atom of the word `w`, without the mark."
 _t6_refs(ld, w) =
-    (@atomic LK.fetchAtomArray(ld.atoms, LK.indexAtom(w)).references) & ~LK.ATOM_MARKED_REFERENCE
+    (@atomic LK.fetchAtomArray(ld.atoms, LK.indexAtom(w)).references) &
+    ~LK.ATOM_MARKED_REFERENCE
 
 @testset "S13TAB6: a nested trail keeps the references of its tables when it is merged (pl-tabling.c merge_tabling_trail)" begin
     gd, ld = _t6_world()

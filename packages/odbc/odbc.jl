@@ -1351,7 +1351,7 @@ function pl_odbc_connect(
     (user_o, password_o, alias_o, driver_string_o, mars_o, pool_mode_o,
         odbc_version_o, open_o, silent_o, encoding_o, auto_commit, null_o,
         access_mode, cursor_type, wide_column_threshold) = ntuple(
-        i -> (v = values[i]; v === nothing ? 0 : v::Int), 15
+        i -> (v=values[i]; v === nothing ? 0 : v::Int), 15
     )
 
     if user_o != 0
@@ -1539,7 +1539,7 @@ function pl_odbc_connect(
         return false
     end
     if rc != SQL_SUCCESS && !silent &&
-       !odbc_report(ld, st, henv, hdbc, nohandle, rc)
+        !odbc_report(ld, st, henv, hdbc, nohandle, rc)
         _odbc_free_connect(ld, st, hdbc)
         return false
     end
@@ -1958,7 +1958,7 @@ function clone_context(
 )::Union{Nothing, odbc_context{T}} where {T}
     new = new_context(ld, st, in.connection)
     new === nothing && return nothing
-                                                            # copy SQL statement
+    # copy SQL statement
     new.sqllen = in.sqllen
     new.char_width = in.char_width
     new.sqltext_w = copy(in.sqltext_w)

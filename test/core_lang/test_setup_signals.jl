@@ -16,7 +16,8 @@ _snew() = (gd=LK.PL_global_data{_S}(); (gd, LK.PL_local_data{_S}(gd)))
 # therefore means: no signal pending but possibly SIG_TUNE_GC, and the alert word follows the pending word exactly.
 const _TUNE_BIT = UInt64(1) << (LK.SIG_TUNE_GC - LK.MINSIGNAL)
 _quiet(ld) =
-    ((@atomic ld.gc.sig_pending) & ~_TUNE_BIT) == 0 && LK.is_signalled(ld) == ((@atomic ld.gc.sig_pending) != 0)
+    ((@atomic ld.gc.sig_pending) & ~_TUNE_BIT) == 0 &&
+    LK.is_signalled(ld) == ((@atomic ld.gc.sig_pending) != 0)
 
 @testset "pl-setup.c: pl_signal_handler! raises a PLSIG_SYNC signal pending, the sync path serves it" begin
     gd, ld = _snew()

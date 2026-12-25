@@ -27,7 +27,7 @@ const _ODPLT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigIn
                 sub_atom(A, 0, _, _, '<rdf-snapshot>(').
             s13odplt_w :- s13odplt_write('~w').
             s13odplt_q :- s13odplt_write('~q').
-            """,
+            """
         )
         st, ball = LK.load_file!(gd, ld, file)
         @test st === :ok && ball === nothing

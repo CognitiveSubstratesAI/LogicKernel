@@ -172,7 +172,9 @@ end
 function new_locale(
     ::Type{T}, proto::Union{Nothing, PL_locale_rec{T}}
 )::PL_locale_rec{T} where {T}
-    l = PL_locale_rec{T}(nothing, nothing, LOCALE_MAGIC, Threads.Atomic{Int}(0), "", "", Int[0], 0)
+    l = PL_locale_rec{T}(
+        nothing, nothing, LOCALE_MAGIC, Threads.Atomic{Int}(0), "", "", Int[0], 0
+    )
     if proto !== nothing
         l.decimal_point = my_wcsdup(proto.decimal_point)        # wcsdup(proto->decimal_point)
         l.thousands_sep = my_wcsdup(proto.thousands_sep)
@@ -860,7 +862,16 @@ function pl_locale_create3_va(
             if lname == "default"
                 nl = new_locale(T, nothing)
             else
-                nl = PL_locale_rec{T}(nothing, nothing, LOCALE_MAGIC, Threads.Atomic{Int}(0), "", "", Int[0], 0)
+                nl = PL_locale_rec{T}(
+                    nothing,
+                    nothing,
+                    LOCALE_MAGIC,
+                    Threads.Atomic{Int}(0),
+                    "",
+                    "",
+                    Int[0],
+                    0
+                )
                 ok, e = fill_locale_from_name!(nl, lname)
                 if !ok
                     if e == ENOENT || e == 0

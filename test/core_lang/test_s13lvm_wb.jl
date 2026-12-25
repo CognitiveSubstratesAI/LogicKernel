@@ -109,7 +109,7 @@ end
 end
 
 @testset "PL_copy_term_ref follows a reference to a slot" begin
-    _lm_link_rows((ld, t, b) -> (r = LK.PL_copy_term_ref(ld, t + 1); ld.slots[r + 1]))
+    _lm_link_rows((ld, t, b) -> (r=LK.PL_copy_term_ref(ld, t + 1); ld.slots[r + 1]))
 end
 
 @testset "_cell_link_lower! follows a reference to a slot: the variable there is bound to the cell" begin

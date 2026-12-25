@@ -40,7 +40,8 @@ end
     ld = _s3_engine()
     f = LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, _rs("s3f")), 2)
     said(h) = handle_text(() -> LK.check_functor_t(ld, h), ld)
-    word_of(i) = (UInt64(i) << (LK.LMASK_BITS + LK.F_ARITY_BITS)) | (LK.TAG_ATOM | LK.STG_GLOBAL)
+    word_of(i) =
+        (UInt64(i) << (LK.LMASK_BITS + LK.F_ARITY_BITS)) | (LK.TAG_ATOM | LK.STG_GLOBAL)
     @test said(f) === nothing
     @test said(UInt64(0)) == "invalid functor_t 0 (bad tag)"
     out = word_of(ld.functors.highest + 1)
@@ -71,7 +72,8 @@ end
 @testset "ProcessEnded: one type for the three reports, its status and its text" begin
     ld = fatal_engine()
     for (f, head) in (
-        (LK.sysError_noreturn, "ERROR: system error: "), (LK.PL_api_error_noreturn, "ERROR: API error: ")
+        (LK.sysError_noreturn, "ERROR: system error: "),
+        (LK.PL_api_error_noreturn, "ERROR: API error: ")
     )
         raised, ended, text = _system_end(() -> f(ld, "gone"), ld, false)
         @test raised == LK.ProcessEnded(134, head * "gone")
@@ -79,21 +81,27 @@ end
     end
     @test fatal_text(() -> LK.fatalError_noreturn(ld, "gone"), ld) == "gone"
     @test fatal_text(() -> LK.fatalError_noreturn(nothing, "gone")) == "gone"
-    @test sprint(showerror, LK.ProcessEnded(134, "gone")) == "ProcessEnded: the process ended with status 134: gone"
+    @test sprint(showerror, LK.ProcessEnded(134, "gone")) ==
+        "ProcessEnded: the process ended with status 134: gone"
     # a task with no engine: the same type
     @test no_engine_text(() -> LK.PL_api_error("alone")) == "ERROR: API error: alone"
-    @test endswith(no_engine_text(() -> LK.fatalError_noreturn(nothing, "alone")), "\n\talone]")
+    @test endswith(
+        no_engine_text(() -> LK.fatalError_noreturn(nothing, "alone")), "\n\talone]"
+    )
 end
 
 @testset "a site upstream never returns from does not return" begin
     ld = fatal_engine()
     LK.PL_open_foreign_frame(ld)
     returned = Ref(false)
-    never(f) = () -> (f(); returned[] = true)
-    @test system_text(never(() -> LK.PL_predicate(ld, "s3p", -1, "user")), ld) == "API error: invalid arity -1 (out of range)"
+    never(f) = () -> (f(); returned[]=true)
+    @test system_text(never(() -> LK.PL_predicate(ld, "s3p", -1, "user")), ld) ==
+        "API error: invalid arity -1 (out of range)"
     # PL_predicate("s3p", -1) creates no predicate s3p/0 on its way out
-    @test LK.isCurrentProcedure(LK.sym_key(_rs("s3p")), 0, LK.MODULE_user(ld.GD)) === nothing
-    @test fatal_text(never(() -> LK.PL_new_functor(ld, _rs("s3f"), -1)), ld) == "Arity out of range: -1"
+    @test LK.isCurrentProcedure(LK.sym_key(_rs("s3p")), 0, LK.MODULE_user(ld.GD)) ===
+        nothing
+    @test fatal_text(never(() -> LK.PL_new_functor(ld, _rs("s3f"), -1)), ld) ==
+        "Arity out of range: -1"
     @test fatal_text(never(() -> LK.outOfCore())) != ""
     @test system_text(never(() -> LK.PL_close_foreign_frame(ld, 0)), ld) ==
         "system error: PL_close_foreign_frame(): illegal frame: 0"
@@ -105,7 +113,9 @@ end
     a = LK.atomValue(ld.atoms, LK._atom_word!(ld, _rs("s3hook")))
     @test !LK._ask_agc_hook(a, _ -> error("no"))
     @test LK._ask_agc_hook(a, _ -> true)
-    @test system_text(() -> LK._ask_agc_hook(a, _ -> LK.sysError_noreturn(ld, "in the hook")), ld) == "system error: in the hook"
+    @test system_text(
+        () -> LK._ask_agc_hook(a, _ -> LK.sysError_noreturn(ld, "in the hook")), ld
+    ) == "system error: in the hook"
 end
 
 # SWIPL: `qcompile('a.pl')`, 40 bytes cut from the end of a.qlf, `catch(load_files('b.qlf'), E, true)`: "[FATAL ERROR: at ...\n\t.../b.qlf: QLF format error at index
@@ -120,7 +130,10 @@ end
     write(file("b.qlf"), bytes[1:(end - 40)])
     goal = _rf("catch", _rf("load_files", _rs(file("b.qlf"))), _rv(1), _rs("true"))
     before = db.ld.query
-    @test startswith(fatal_text(() -> _rcall(db, goal), db.ld), file("b.qlf") * ": QLF format error at index = ")
+    @test startswith(
+        fatal_text(() -> _rcall(db, goal), db.ld),
+        file("b.qlf") * ": QLF format error at index = "
+    )
     @test db.ld.query != before                                 # upstream unwinds nothing: the query is open
 end
 
@@ -128,7 +141,8 @@ end
 @testset "dispatch_signal (pl-setup.c:530, 533): a fatal signal in its own handler, a signal in a collection" begin
     ld = _s3_engine()
     ld.signal_current = 11
-    @test system_text(() -> LK.dispatch_signal(ld, 11, false), ld) == "system error: Recursively received fatal signal 11"
+    @test system_text(() -> LK.dispatch_signal(ld, 11, false), ld) ==
+        "system error: Recursively received fatal signal 11"
     ld.signal_current = 0
     ld.gc.status.active = true
     said = fatal_text(() -> LK.dispatch_signal(ld, 10, false), ld)
@@ -144,7 +158,8 @@ end
     for i in 1:3
         @test length(_rcall(db, _rf("assertz", p(_rg(i))))) == 1
     end
-    codes(name) = LK.isCurrentProcedure(LK.sym_key(_rs(name)), 1, LK.MODULE_system(db.gd)).definition.codes
+    codes(name) =
+        LK.isCurrentProcedure(LK.sym_key(_rs(name)), 1, LK.MODULE_system(db.gd)).definition.codes
     for h in (p(_rg(1)), p(_rg(7)), p(_rv(1)), _rf("s3new", _rv(1)))
         answers = _rcall(db, _rf("retractall", h))
         @test length(answers) == 1 && answers[1][2]             # one answer, no choice point left

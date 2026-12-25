@@ -11,7 +11,8 @@ const _RDF6 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt
 
 "A predicate record with the hash `h`."
 _rdf6_predicate(h::Integer) = LK.predicate(
-    LK.word(1), nothing, LK.rdf_list{LK.predicate}(), LK.rdf_list{LK.predicate}(), nothing,
+    LK.word(1), nothing, LK.rdf_list{LK.predicate}(), LK.rdf_list{LK.predicate}(),
+    nothing,
     nothing, nothing, UInt32(h), UInt32(0), false, 0, zeros(Int, 2), zeros(Int, 2),
     zeros(Int, 2), zeros(Int, 2)
 )
@@ -23,7 +24,7 @@ _rdf6_literal(objtype, integer) = LK.literal(
 )
 
 "A triple with the subject `s`, the predicate `p` and the resource object `o`."
-function _rdf6_triple(s::Integer, p, o::Integer = 7)::LK.triple
+function _rdf6_triple(s::Integer, p, o::Integer=7)::LK.triple
     t = LK.triple()
     t.subject_id = LK.atom_id(s)
     t.predicate_r = p
@@ -155,8 +156,9 @@ end
     @test LK.next_triple(tw) === t1
 
     # a table that was doubled once: the walk reads the old bucket, then the new one
-    h.blocks[LK.rdf_MSB(LK.INITIAL_TABLE_SIZE) + 1] =
-        [LK.triple_bucket() for _ in 1:LK.INITIAL_TABLE_SIZE]
+    h.blocks[LK.rdf_MSB(LK.INITIAL_TABLE_SIZE) + 1] = [
+        LK.triple_bucket() for _ in 1:LK.INITIAL_TABLE_SIZE
+    ]
     @atomic h.bucket_count = 2 * LK.INITIAL_TABLE_SIZE
     moved = LK.triple_hash_bucket(h, LK.INITIAL_TABLE_SIZE + 5)
     @test moved !== bucket
