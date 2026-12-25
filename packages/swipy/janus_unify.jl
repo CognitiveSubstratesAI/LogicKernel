@@ -68,8 +68,8 @@ function _unify_import_attr(
                 ld,
                 ccall(
                     py.PyObject_GetAttrString, PyObjectPtr, (PyObjectPtr, Cstring), mod,
-                    attribute,
-                ),
+                    attribute
+                )
             )
         end
     end
@@ -137,7 +137,8 @@ function py_unify_fraction(
         sep = findfirst(==(UInt8('/')), s2)
         sep === nothing || (s2[sep] = UInt8('r'))
         tmp = PL_new_term_ref(ld)
-        rc = tmp != 0 &&
+        rc =
+            tmp != 0 &&
             PL_put_term_from_chars(
                 ld, tmp, UInt32(REP_UTF8 | CVT_EXCEPTION), Int(len[]), s2
             )
@@ -179,8 +180,8 @@ function py_unify_long(
         if _py_hex_cache[] == C_NULL
             ex = PL_new_term_ref(ld)
             return ex != 0 &&
-                PL_put_atom_chars(ld, ex, codeunits("hex")) &&
-                PL_existence_error(ld, "python_builtin", ex)
+                   PL_put_atom_chars(ld, ex, codeunits("hex")) &&
+                   PL_existence_error(ld, "python_builtin", ex)
         end
     end
 
@@ -193,19 +194,20 @@ function py_unify_long(
             ld,
             ccall(
                 py.PyObject_CallObject, PyObjectPtr, (PyObjectPtr, PyObjectPtr),
-                _py_hex_cache[], av,
-            ),
+                _py_hex_cache[], av
+            )
         )
         _unify_decref(py, av)
         if hobj != C_NULL
             len = Ref{Cssize_t}(0)
             s = ccall(
                 py.PyUnicode_AsUTF8AndSize, Ptr{UInt8}, (PyObjectPtr, Ref{Cssize_t}),
-                hobj, len,
+                hobj, len
             )
             text = copy(unsafe_wrap(Vector{UInt8}, s, Int(len[])))
             tmp = PL_new_term_ref(ld)
-            rc = tmp != 0 &&
+            rc =
+                tmp != 0 &&
                 PL_put_term_from_chars(ld, tmp, UInt32(REP_UTF8), length(text), text) &&
                 PL_unify(ld, t, tmp)
             _unify_decref(py, hobj)
@@ -233,7 +235,8 @@ function py_unify_unicode(
     a = term_t(0)
     if (flags & PYU_CODES) != 0                                 # codes or chars
         a = PL_new_term_ref(ld)
-        rc = a != 0 &&
+        rc =
+            a != 0 &&
             PL_unify_functor(ld, t, mk_sym(T, :string), 1) &&
             PL_get_arg(ld, 1, t, a)
         rc && (t = a)
@@ -322,7 +325,8 @@ function py_unify_set(
             while rc
                 item = ccall(py.PyIter_Next, PyObjectPtr, (PyObjectPtr,), iter)
                 item == C_NULL && break
-                rc = PL_unify_list(ld, tail, head, tail) &&
+                rc =
+                    PL_unify_list(ld, tail, head, tail) &&
                     py_unify(py, ld, head, item, flags)
                 _unify_decref(py, item)
             end
@@ -350,13 +354,13 @@ function py_unify_portable_dict(
         ccall(
             py.PyDict_Next, Cint,
             (PyObjectPtr, Ref{Cssize_t}, Ref{PyObjectPtr}, Ref{PyObjectPtr}),
-            obj, i, py_key, py_value,
+            obj, i, py_key, py_value
         ) != 0
 
     if !dict_next()
         return PL_unify_term(
             gd, ld, t, PL_FUNCTOR, PL_new_functor(ld, mk_sym(T, :py), 1),
-            PL_ATOM, mk_sym(T, Symbol("{}")),
+            PL_ATOM, mk_sym(T, Symbol("{}"))
         )
     end
 
@@ -417,7 +421,7 @@ function py_unify_dict(
     while ccall(
         py.PyDict_Next, Cint,
         (PyObjectPtr, Ref{Cssize_t}, Ref{PyObjectPtr}, Ref{PyObjectPtr}),
-        obj, i, py_key, py_value,
+        obj, i, py_key, py_value
     ) != 0
         if pli == size
             ext = div(size, 2)
@@ -437,7 +441,7 @@ function py_unify_dict(
             len = Ref{Cssize_t}(0)
             s = ccall(
                 py.PyUnicode_AsWideCharString, Ptr{UInt32}, (PyObjectPtr, Ref{Cssize_t}),
-                key, len,
+                key, len
             )
             if check_error(py, ld, PyObjectPtr(s)) == C_NULL
                 failed = true
@@ -470,7 +474,8 @@ function py_unify_dict(
     end
 
     if !failed && !invalid_keys
-        rc = PL_put_dict(ld, pl_dict, mk_sym(T, :py), pli, pl_keys, pl_values) &&
+        rc =
+            PL_put_dict(ld, pl_dict, mk_sym(T, :py), pli, pl_keys, pl_values) &&
             PL_unify(ld, t, pl_dict)
     end
 
@@ -491,7 +496,7 @@ end
 function py_unify_constant(ld::PL_local_data{T}, t::term_t, c::T)::Bool where {T}
     return PL_unify_term(
         _query_gd(ld), ld, t, PL_FUNCTOR, PL_new_functor(ld, mk_sym(T, Symbol("@")), 1),
-        PL_ATOM, c,
+        PL_ATOM, c
     )
 end
 
@@ -550,7 +555,7 @@ function py_unify(
         elseif (flags & PYU_ERROR) == 0             # cannot be called with an error around
             if ccall(
                 py.PyObject_IsInstance, Cint, (PyObjectPtr, PyObjectPtr), obj,
-                func_Fraction(py, ld),
+                func_Fraction(py, ld)
             ) != 0
                 rc = Int(py_unify_fraction(py, ld, t, obj))
             elseif PyEnum_Check(py, ld, obj) != 0

@@ -351,7 +351,8 @@ export kind, term_type,
 export mk_var, mk_expr, is_ground, is_ground_walk, KERNEL_VAR_BASE
 # …and its Prolog layer (Q1): symbols, grounded values, reserved symbols, numbers by kind
 export mk_sym, mk_gnd, mk_reserved_symbol, is_reserved_symbol, mk_blob, is_blob, blob_type,
-    blob_handle, blob_rank, mk_text_blob, is_text_blob, text_blob_handle, mk_nil, is_nil, is_pair
+    blob_handle, blob_rank, mk_text_blob, is_text_blob, text_blob_handle, mk_nil, is_nil,
+    is_pair
 export sym_text, sym_first_byte
 export NumKind, NUM_NONE, NUM_INTEGER, NUM_RATIONAL, NUM_FLOAT, NUM_STRING, NUM_OTHER
 export number_kind,

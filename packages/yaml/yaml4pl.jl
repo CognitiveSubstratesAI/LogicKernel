@@ -1161,7 +1161,9 @@ function yaml_library(
     ld::PL_local_data{T}, name::Symbol, what::String, soname::String=libyaml
 )::Nothing where {T}
     PL_dlopen(soname, 2) == C_NULL && throw(                    # RTLD_NOW
-        NotPortedError{T}(mk_sym(T, name), what, "S13YAML2: the system's libyaml cannot be opened")
+        NotPortedError{T}(
+            mk_sym(T, name), what, "S13YAML2: the system's libyaml cannot be opened"
+        )
     )
     return nothing
 end
@@ -1200,10 +1202,12 @@ function __utf8_get_char(input::Vector{UInt8}, i::Int)::Tuple{Int, Int}
         (3, 0xe0, 0xf0),
         (4, 0xf0, 0xf8),
         (5, 0xf8, 0xfc),
-        (6, 0xfc, 0xfe),
+        (6, 0xfc, 0xfe)
     )
         (input[i] & mask) == lead || continue
-        (i + n - 1 <= length(input) && all(k -> (input[i + k] & 0xc0) == 0x80, 1:(n - 1))) ||
+        (
+            i + n - 1 <= length(input) && all(k -> (input[i + k] & 0xc0) == 0x80, 1:(n - 1))
+        ) ||
             continue
         chr = c & (0xff >> (n + 1))
         for k in 1:(n - 1)
@@ -1279,7 +1283,8 @@ function yaml_parse_document(
             if yaml_parser_parse(parser, event) == 0
                 isempty(h.thrown) || throw(first(h.thrown))
                 return yaml_emit_error(
-                    ld, yaml_parser_error(parser), something(yaml_parser_problem(parser), "")
+                    ld, yaml_parser_error(parser),
+                    something(yaml_parser_problem(parser), "")
                 )
             end
             ev = yaml_parsed_event(event)
@@ -1401,7 +1406,8 @@ function yaml_save_emitter(ld::PL_local_data{T}, aref::word, fd::IOSTREAM)::Bool
     bytes = PL_blob_data(gd.atoms, aref)[1]::Vector{UInt8}
     return PL_warning(
         gd, ld,
-        "Cannot save reference to <yaml_emitter>(0x" * string(UInt(pointer(bytes)); base=16) * ")"
+        "Cannot save reference to <yaml_emitter>(0x" *
+        string(UInt(pointer(bytes)); base=16) * ")"
     )
 end
 
@@ -1438,8 +1444,9 @@ end
 
 # PORT: yaml4pl.c emitter_options as yaml_emitter_options
 "The options of `yaml_emitter_create/3` (yaml4pl.c)."
-const yaml_emitter_options =
-    (PL_option_t(:canonical, OPT_TERM), PL_option_t(:unicode, OPT_TERM))
+const yaml_emitter_options = (
+    PL_option_t(:canonical, OPT_TERM), PL_option_t(:unicode, OPT_TERM)
+)
 
 # PORT: yaml4pl.c yaml_emitter_create as pl_yaml_emitter_create3_va
 # DIVERGES: (19), (21). The `yaml_emitter_t` is a zeroed byte vector (the C's `malloc`); on a failure it is also
@@ -1556,19 +1563,23 @@ function yaml_init_event(
             b === nothing && return nothing
             implicit = b
         end
-        return name == "document_start" ?
-            yaml_document_start_event_initialize(event, implicit) :
+        return if name == "document_start"
+            yaml_document_start_event_initialize(event, implicit)
+        else
             yaml_document_end_event_initialize(event, implicit)
+        end
     elseif (name == "mapping_start" || name == "sequence_start") && arity == 2
         ok1, anchor = yaml_get_string_arg(ld, 1, Event, tmp)
         ok1 || return nothing
         ok2, tag = yaml_get_string_arg(ld, 2, Event, tmp)
         ok2 || return nothing
-        return name == "mapping_start" ?
+        return if name == "mapping_start"
             yaml_mapping_start_event_initialize(
-                event, anchor, tag, false, YAML_BLOCK_MAPPING_STYLE) :
+                event, anchor, tag, false, YAML_BLOCK_MAPPING_STYLE)
+        else
             yaml_sequence_start_event_initialize(
                 event, anchor, tag, false, YAML_BLOCK_SEQUENCE_STYLE)
+        end
     elseif name == "mapping_end" && arity == 0
         return yaml_mapping_end_event_initialize(event)
     elseif name == "sequence_end" && arity == 0

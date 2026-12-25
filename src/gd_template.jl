@@ -201,7 +201,8 @@ end
             end                                             # a lock or a condition: the new one stays
         elseif Base.isfieldatomic(ts, f)
             push!(fills, :(setfield!(y, $q, getfield(ts, $q, :acquire)::$ft, :release)))
-            isbitstype(ft) || error("deepcopy_internal(thread_state): the @atomic $f is not plain")
+            isbitstype(ft) ||
+                error("deepcopy_internal(thread_state): the @atomic $f is not plain")
         elseif !(f in (:gc_id, :gc_starting, :gc_initialized, :gc_requests))
             push!(
                 fills,
@@ -327,7 +328,9 @@ PL_global_data_from_template(::Type{T}) where {T} =
 # ORIGINAL: pl-prologflag.c:2778 (initPrologFlags) defines the flag `encoding` in every process from `LD->encoding`, which follows the
 # locale. The template's is the `utf8` of the engine that booted it, so a copy gets the process's when that is another.
 "Set the flag `encoding` of the new database `gd` to the name of `enc`, the default encoding of the process."
-function _init_encoding_flag!(gd::PL_global_data{T}, enc::IOENC)::PL_global_data{T} where {T}
+function _init_encoding_flag!(
+    gd::PL_global_data{T}, enc::IOENC
+)::PL_global_data{T} where {T}
     enc == ENC_UTF8 || setPrologFlag(gd, "encoding", FT_ATOM, encoding_name(enc))
     return gd
 end

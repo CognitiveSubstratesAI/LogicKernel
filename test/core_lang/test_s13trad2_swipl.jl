@@ -32,7 +32,8 @@ const _S2_ROWS = [
     ("atom_to_term('[a|b]',T,_),T=..L,writeq(L)", "['.',a,b]", "['[|]',a,b]"),
     ("term_to_atom([a,[]],A),writeq(A)", "'[a,[]]'", "'[a,[]]'"),
     # the boot files' own clauses: `[]` and `[_|_]` in a head are the list instructions, though the option is set only after the boot
-    ("forall(nth_clause(system:'\$append'(_,_,_),K,R),(system:'\$fetch_vm'(R,0,_,I),functor(I,N,_),write(K-N),write(' ')))",
+    (
+        "forall(nth_clause(system:'\$append'(_,_,_),K,R),(system:'\$fetch_vm'(R,0,_,I),functor(I,N,_),write(K-N),write(' ')))",
         "1-h_nil 2-h_list_ff ", "1-h_nil 2-h_list_ff ")
 ]
 

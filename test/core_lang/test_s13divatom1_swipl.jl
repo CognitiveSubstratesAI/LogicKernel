@@ -43,7 +43,9 @@ end
 @testset "current_blob: <garbage_collected> is passed over, the next atom is the answer" begin
     _, ld = _da_ld()
     i = LK.indexAtom(LK.ATOM_garbage_collected)
-    next = String(LK.fetchAtomArray(ld.atoms, i + 1).name[1:(LK.fetchAtomArray(ld.atoms, i + 1).length)])
+    next = String(
+        LK.fetchAtomArray(ld.atoms, i + 1).name[1:(LK.fetchAtomArray(ld.atoms, i + 1).length)]
+    )
     @test _da_from(ld, i) == (LK.PL_retry(i + 2), next)
 end
 
@@ -102,7 +104,8 @@ end
     a = LK.atomValue(atoms, LK.lookupAtom(atoms, _da_bytes("da1_gone")))
     LK.unregister_atom(atoms, a)
     @test LK.collectAtoms(atoms, LK.atom[], nothing, nothing) == 1
-    @test (@atomic atoms.atom_string_space) == b0 && (@atomic atoms.atom_string_space_freed) == 9
+    @test (@atomic atoms.atom_string_space) == b0 &&
+        (@atomic atoms.atom_string_space_freed) == 9
     @test freed() == 0
 end
 
@@ -136,8 +139,11 @@ end
     end
     @test line(LK.lookupUCSAtom(ld.atoms, UInt32['q', 0x20ac, 'z'], 3, ld)) ==
         "OOPS: PL_unregister_atom('q\u20acz'): -1 references\n"
-    w, _ = LK.lookupBlob(ld.atoms, _da_bytes("da1_data"), 8, LK.PL_blob_t(LK.PL_BLOB_UNIQUE, "da1_type"))
-    @test line(w) == "OOPS: PL_unregister_atom('<da1_type>(0x$(string(w; base=16)))'): -1 references\n"
+    w, _ = LK.lookupBlob(
+        ld.atoms, _da_bytes("da1_data"), 8, LK.PL_blob_t(LK.PL_BLOB_UNIQUE, "da1_type")
+    )
+    @test line(w) ==
+        "OOPS: PL_unregister_atom('<da1_type>(0x$(string(w; base=16)))'): -1 references\n"
 end
 
 @testset "cleanupAtoms: a blob whose data was released goes to the GC hook, not to its type" begin
