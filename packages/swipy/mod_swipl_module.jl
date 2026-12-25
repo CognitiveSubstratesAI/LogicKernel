@@ -84,7 +84,7 @@ const STATE_LIST_LENGTH = 4     # fid,qid,av,keep
 "`swipl.open_query(query, bindings, keep)`: the state list `[fid, qid, av, keep]` of an open `py_call_string/3`."
 function swipl_open_query(
     py::mod_swipl_module_api_t, ldmain::PL_local_data{T}, self::PyObjectPtr,
-    args::PyObjectPtr,
+    args::PyObjectPtr
 )::PyObjectPtr where {T}
     out = PyObjectPtr(C_NULL)
     pym = py.base
@@ -94,7 +94,7 @@ function swipl_open_query(
         exc = unsafe_load(Ptr{PyObjectPtr}(pym.PyExc_TypeError))
         ccall(
             pym.PyErr_SetString, Cvoid, (PyObjectPtr, Cstring), exc,
-            "swipl.call(query,bindings,keep) takes 1..3 arguments",
+            "swipl.call(query,bindings,keep) takes 1..3 arguments"
         )
         return PyObjectPtr(C_NULL)
     end
@@ -148,7 +148,7 @@ function Py_GetInt64Arg(
         exc = unsafe_load(Ptr{PyObjectPtr}(pym.PyExc_TypeError))
         ccall(
             pym.PyErr_SetString, Cvoid, (PyObjectPtr, Cstring), exc,
-            "query type arg must be integer",
+            "query type arg must be integer"
         )
         return nothing
     end
@@ -192,7 +192,7 @@ end
 "`swipl.next_solution(state)`: the next answer of an open query, `False` when there is none."
 function swipl_next_solution(
     py::mod_swipl_module_api_t, ldmain::PL_local_data{T}, self::PyObjectPtr,
-    args::PyObjectPtr,
+    args::PyObjectPtr
 )::PyObjectPtr where {T}
     done = false
     pym = py.base
@@ -260,7 +260,7 @@ end
 "`swipl.close_query(state)`: cut an open query and drop or keep its bindings."
 function swipl_close_query(
     py::mod_swipl_module_api_t, ldmain::PL_local_data{T}, self::PyObjectPtr,
-    args::PyObjectPtr,
+    args::PyObjectPtr
 )::PyObjectPtr where {T}
     pym = py.base
 
@@ -302,7 +302,7 @@ end
 "`swipl.attach_engine()`: attach a Prolog engine to the calling thread; its id."
 function swipl_attach_engine(
     py::mod_swipl_module_api_t, ldmain::PL_local_data{T}, self::PyObjectPtr,
-    args::PyObjectPtr,
+    args::PyObjectPtr
 )::PyObjectPtr where {T}
     tid = PL_thread_attach_engine(ldmain)
     tid >= 0 &&
@@ -341,7 +341,7 @@ function swipl_erase(
     exc = unsafe_load(Ptr{PyObjectPtr}(pym.PyExc_TypeError))
     ccall(
         pym.PyErr_SetString, Cvoid, (PyObjectPtr, Cstring), exc,
-        "swipl.erase(ptr) takes a record",
+        "swipl.erase(ptr) takes a record"
     )
     return PyObjectPtr(C_NULL)
 end
@@ -466,7 +466,7 @@ function _swipl_initialize_janus(
             av != 0 &&
             PL_unify_termv(
                 gd, ld, av + 0,
-                (PL_FUNCTOR_CHARS, codeunits("library"), 1, PL_CHARS, codeunits("janus")),
+                (PL_FUNCTOR_CHARS, codeunits("library"), 1, PL_CHARS, codeunits("janus"))
             ) && PL_call_predicate(gd, ld, nothing, PL_Q_NORMAL, pred, av)
         PL_discard_foreign_frame(ld, fid)
     end
@@ -494,7 +494,7 @@ end
 "`_swipl.initialize(program, option ...)`: start Prolog, load `library(janus)` and import it as `janus`."
 function swipl_initialize(
     py::mod_swipl_module_api_t, ldmain::Union{Nothing, AbstractLocalData},
-    self::PyObjectPtr, args::PyObjectPtr,
+    self::PyObjectPtr, args::PyObjectPtr
 )::PyObjectPtr
     argc = Int(ccall(py.base.PyTuple_Size, Cssize_t, (PyObjectPtr,), args))
     argv = String[]
@@ -505,7 +505,7 @@ function swipl_initialize(
         if _py_unicode_check(py.base, a)
             p = ccall(
                 py.base.base.PyUnicode_AsUTF8AndSize, Ptr{UInt8},
-                (PyObjectPtr, Ptr{Cssize_t}), a, C_NULL,
+                (PyObjectPtr, Ptr{Cssize_t}), a, C_NULL
             )
             p == C_NULL && return PyObjectPtr(C_NULL)
             push!(argv, unsafe_string(p))
@@ -580,7 +580,7 @@ function _py_method(
 )::PyMethodDef_t
     return PyMethodDef_t(
         Base.unsafe_convert(Cstring, name), meth, flags,
-        Base.unsafe_convert(Cstring, doc),
+        Base.unsafe_convert(Cstring, doc)
     )
 end
 
@@ -592,13 +592,13 @@ function _swipl_build_module_def()::Nothing
         _py_method(
             "call",
             @cfunction(_swipl_call_entry, PyObjectPtr, (PyObjectPtr, PyObjectPtr)),
-            METH_VARARGS, "Execute a Prolog query.",
+            METH_VARARGS, "Execute a Prolog query."
         ),
         _py_method(
             "cmd",
             @cfunction(_swipl_cmd_entry, PyObjectPtr, (PyObjectPtr, PyObjectPtr)),
             METH_VARARGS,
-            "Evaluate predicate as Boolean function.\n\nSynopsis: cmd(module, predicate, input ...) -> truth",
+            "Evaluate predicate as Boolean function.\n\nSynopsis: cmd(module, predicate, input ...) -> truth"
         ),
         _py_method(
             "apply_once",
@@ -607,59 +607,59 @@ function _swipl_build_module_def()::Nothing
                 (PyObjectPtr, PyObjectPtr, PyObjectPtr)
             ),
             METH_VARARGS | METH_KEYWORDS,
-            "Evaluate predicate as function.\n\nSynopsis: apply_once(module, predicate, input ...) -> output",
+            "Evaluate predicate as function.\n\nSynopsis: apply_once(module, predicate, input ...) -> output"
         ),
         _py_method(
             "open_query",
             @cfunction(_swipl_open_query_entry, PyObjectPtr, (PyObjectPtr, PyObjectPtr)),
-            METH_VARARGS, "Open a Prolog query.",
+            METH_VARARGS, "Open a Prolog query."
         ),
         _py_method(
             "next_solution",
             @cfunction(
                 _swipl_next_solution_entry, PyObjectPtr, (PyObjectPtr, PyObjectPtr)
             ),
-            METH_VARARGS, "Compute the next answer.",
+            METH_VARARGS, "Compute the next answer."
         ),
         _py_method(
             "close_query",
             @cfunction(
                 _swipl_close_query_entry, PyObjectPtr, (PyObjectPtr, PyObjectPtr)
             ),
-            METH_VARARGS, "Close an open query.",
+            METH_VARARGS, "Close an open query."
         ),
         _py_method(
             "engine",
             @cfunction(_swipl_engine_entry, PyObjectPtr, (PyObjectPtr, PyObjectPtr)),
-            METH_VARARGS, "Return the engine id of the attached Prolog engine.",
+            METH_VARARGS, "Return the engine id of the attached Prolog engine."
         ),
         _py_method(
             "attach_engine",
             @cfunction(
                 _swipl_attach_engine_entry, PyObjectPtr, (PyObjectPtr, PyObjectPtr)
             ),
-            METH_VARARGS, "Attach a Prolog engine to the current thread.",
+            METH_VARARGS, "Attach a Prolog engine to the current thread."
         ),
         _py_method(
             "detach_engine",
             @cfunction(
                 _swipl_detach_engine_entry, PyObjectPtr, (PyObjectPtr, PyObjectPtr)
             ),
-            METH_VARARGS, "Detach the engine from the current thread.",
+            METH_VARARGS, "Detach the engine from the current thread."
         ),
         _py_method(
             "erase",
             @cfunction(_swipl_erase_entry, PyObjectPtr, (PyObjectPtr, PyObjectPtr)),
-            METH_VARARGS, "Erase a record.",
+            METH_VARARGS, "Erase a record."
         ),
-        PyMethodDef_t(Cstring(C_NULL), C_NULL, 0, Cstring(C_NULL)),     # Sentinel
+        PyMethodDef_t(Cstring(C_NULL), C_NULL, 0, Cstring(C_NULL))     # Sentinel
     )
     swipl_module[] = PyModuleDef_t(
         typemax(UInt32), C_NULL, C_NULL, 0, C_NULL,             # PyModuleDef_HEAD_INIT
         Base.unsafe_convert(Cstring, "_swipl"),                 # name of module
         Base.unsafe_convert(Cstring, "Internal module providing access to SWI-Prolog."),
         -1,                                                     # state in global variables
-        pointer(swiplMethods), C_NULL, C_NULL, C_NULL, C_NULL,
+        pointer(swiplMethods), C_NULL, C_NULL, C_NULL, C_NULL
     )
     return nothing
 end
@@ -672,7 +672,7 @@ function PyInit__swipl()::PyObjectPtr
     def = Base.unsafe_convert(Ptr{PyModuleDef_t}, swipl_module)
     return ccall(                                               # PyModule_Create
         py.PyModule_Create2, PyObjectPtr, (Ptr{PyModuleDef_t}, Cint), def,
-        PYTHON_API_VERSION,
+        PYTHON_API_VERSION
     )
 end
 
@@ -687,9 +687,9 @@ function mod_swipl_module_inittab(
     return @cfunction(PyInit__swipl, PyObjectPtr, ())
 end
 
-		 #*******************************
-		 #   THE LIBRARY (S13JANUS10)   *
-		 #*******************************
+#*******************************
+#   THE LIBRARY (S13JANUS10)   *
+#*******************************
 
 # ORIGINAL: the look for libpython, which upstream's build links.
 # DIVERGES: upstream's `janus` object cannot be opened without libpython; here the module is part of the kernel, so the
@@ -701,7 +701,7 @@ function py_find_library(ld::PL_local_data{T}, names::Tuple)::Bool where {T}
     end
     PL_shared_object_op_error(
         ld, :open,
-        "library(janus) needs the system library $(join(names, ", ")): $(PL_dlerror())",
+        "library(janus) needs the system library $(join(names, ", ")): $(PL_dlerror())"
     )
     return false
 end

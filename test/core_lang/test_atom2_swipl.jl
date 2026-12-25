@@ -292,7 +292,9 @@ end
     w, _ = LK.lookupBlob(atoms, _a2_bytes("x"), 1, _A2_BLOB)
     e = LK.atomValue(atoms, w)
     @atomic e.references = _A2_ZERO_REFS
-    before = [@atomic((@atomic atoms.table).table[i]) for i in 1:((@atomic atoms.table).buckets)]
+    before = [
+        @atomic((@atomic atoms.table).table[i]) for i in 1:((@atomic atoms.table).buckets)
+    ]
     @test LK.invalidateAtom(atoms, e, (@atomic e.references), invalid, nothing, nothing)
     @test all(i -> before[i] === @atomic((@atomic atoms.table).table[i]), eachindex(before))
     @test (@atomic e.references) == LK.ATOM_DESTROY_REFERENCE && invalid[end] === e
@@ -300,11 +302,13 @@ end
 
 @testset "invalidateAtom unlinks the head, a middle and the tail of a hash chain (pl-atom.c)" begin
     atoms, a1, a2, a3, v = _a2_chain()
-    @test @atomic((@atomic atoms.table).table[v]) === a3 && (@atomic a3.next) === a2 && (@atomic a2.next) === a1
+    @test @atomic((@atomic atoms.table).table[v]) === a3 && (@atomic a3.next) === a2 &&
+        (@atomic a2.next) === a1
     below = (@atomic a1.next)
     invalid = LK.atom[]
     @test LK.invalidateAtom(atoms, a2, (@atomic a2.references), invalid, nothing, nothing)      # the middle
-    @test @atomic((@atomic atoms.table).table[v]) === a3 && (@atomic a3.next) === a1 && (@atomic a1.next) === below
+    @test @atomic((@atomic atoms.table).table[v]) === a3 && (@atomic a3.next) === a1 &&
+        (@atomic a1.next) === below
     @test LK.findAtomSelf(atoms, a1) && LK.findAtomSelf(atoms, a3)
     atoms, a1, a2, a3, v = _a2_chain()
     @test LK.invalidateAtom(atoms, a3, (@atomic a3.references), LK.atom[], nothing, nothing)    # the head
@@ -312,7 +316,8 @@ end
     atoms, a1, a2, a3, v = _a2_chain()
     below = (@atomic a1.next)
     @test LK.invalidateAtom(atoms, a1, (@atomic a1.references), LK.atom[], nothing, nothing)    # the tail of the three
-    @test @atomic((@atomic atoms.table).table[v]) === a3 && (@atomic a3.next) === a2 && (@atomic a2.next) === below
+    @test @atomic((@atomic atoms.table).table[v]) === a3 && (@atomic a3.next) === a2 &&
+        (@atomic a2.next) === below
 end
 
 @testset "destroyAtom: the slot is free for reuse and no_hole_before follows (pl-atom.c)" begin
@@ -467,7 +472,8 @@ end
         @test dot.hash_value == LK.MurmurHashAligned2(_a2_bytes("."), 1, LK.MURMUR_SEED)
         @test nil.type === LK.text_atom
         # the chains: `.` heads its new bucket, over what was there; `[|]`'s old chain lost it
-        @test @atomic((@atomic atoms.table).table[vnew]) === dot && (@atomic dot.next) === ynext
+        @test @atomic((@atomic atoms.table).table[vnew]) === dot &&
+            (@atomic dot.next) === ynext
         neighbours && @test (@atomic x.next) === below
         neighbours && @test LK.findAtomSelf(atoms, x) && LK.findAtomSelf(atoms, y)
         # swipl --traditional: `.` is the constructor and `[]==[]` is `'[]'`

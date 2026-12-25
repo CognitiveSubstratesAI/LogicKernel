@@ -18,7 +18,7 @@ const _RDF31_OURS = Dict(
     # nothing for the key); ours leaves both keys unbound. The order is that of install_rdf_db() (C 9804-9815).
     "t25" =>
         "t25 [graphs/1,triples/1,resources/1,indexed/16,hash_quality/1,predicates/1," *
-        "searched_nodes/1,var,lingering/1,literals/1,var,gc/4]",
+        "searched_nodes/1,var,lingering/1,literals/1,var,gc/4]"
 )
 
 "The expected line of each row."
@@ -60,8 +60,9 @@ end
 @testset "packages/semweb: the tables and the C strings of rdf_db [$(nameof(_RDF31))]" begin
     # install_rdf_db() (C 9804-9815)
     @test collect(first.(LK.statistics_key)) == [
-        :graphs, :triples, :resources, :indexed, :hash_quality, :predicates, :searched_nodes,
-        :duplicates, :lingering, :literals, :triples, :gc,
+        :graphs, :triples, :resources, :indexed, :hash_quality, :predicates,
+        :searched_nodes,
+        :duplicates, :lingering, :literals, :triples, :gc
     ]
     @test collect(last.(LK.statistics_key)) == [1, 1, 1, 16, 1, 1, 1, 1, 1, 1, 2, 4]
     # a `char *` ends at the first NUL

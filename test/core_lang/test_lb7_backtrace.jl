@@ -24,7 +24,8 @@ function _lbhand(::Type{T}) where {T}
     proc = LK.lookupProcedure(head, 0, user)
     # the second of two clauses: `thra9p.` and `thra9p :- thra9p, thra9p.`, whose code is long enough for the PCs below
     LK.assertDefinition!(
-        gd, ld, proc.definition, LK.compileClause(gd, ld, head, nothing, proc, user), LK.CL_END
+        gd, ld, proc.definition, LK.compileClause(gd, ld, head, nothing, proc, user),
+        LK.CL_END
     )
     body = LK.mk_expr(T, T[LK.mk_sym(T, Symbol(",")), head, head])
     cl = LK.compileClause(gd, ld, head, body, proc, user)

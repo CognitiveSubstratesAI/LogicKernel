@@ -69,19 +69,23 @@ _xos_attribute_size(info::Vector{UInt32})::NTuple{2, UInt32} = (info[8], info[9]
     "`GetFileAttributesW(name)`: the attributes, or `nothing` for INVALID_FILE_ATTRIBUTES."
     function xos_get_file_attributes(name::Vector{UInt16})::Union{Nothing, UInt32}
         a = ccall(
-            (:GetFileAttributesW, "kernel32"), stdcall, UInt32, (Ptr{UInt16},), _win32_z(name)
+            (:GetFileAttributesW, "kernel32"), stdcall, UInt32, (Ptr{UInt16},),
+            _win32_z(name)
         )
         return a == XOS_INVALID_FILE_ATTRIBUTES ? nothing : a
     end
 
     "`SetFileAttributesW(name, atts)`."
-    xos_set_file_attributes(name::Vector{UInt16}, atts::UInt32)::Bool = ccall(
-        (:SetFileAttributesW, "kernel32"), stdcall, WIN_BOOL, (Ptr{UInt16}, UInt32),
-        _win32_z(name), atts
-    ) != 0
+    xos_set_file_attributes(name::Vector{UInt16}, atts::UInt32)::Bool =
+        ccall(
+            (:SetFileAttributesW, "kernel32"), stdcall, WIN_BOOL, (Ptr{UInt16}, UInt32),
+            _win32_z(name), atts
+        ) != 0
 
     "`GetFileAttributesExW(name, GetFileExInfoStandard, &info)`: `(nFileSizeHigh, nFileSizeLow)`, or `nothing`."
-    function xos_get_file_attributes_ex(name::Vector{UInt16})::Union{Nothing, NTuple{2, UInt32}}
+    function xos_get_file_attributes_ex(
+        name::Vector{UInt16}
+    )::Union{Nothing, NTuple{2, UInt32}}
         info = zeros(UInt32, 9)
         rc = ccall(
             (:GetFileAttributesExW, "kernel32"), stdcall, WIN_BOOL,
@@ -114,14 +118,22 @@ _xos_attribute_size(info::Vector{UInt32})::NTuple{2, UInt32} = (info[8], info[9]
     end
 
     "`GetFileTime(h, &created, &accessed, &modified)`: `(dwHighDateTime, dwLowDateTime)` of the one `which` names, or `nothing`."
-    function xos_get_file_time(h::Ptr{Cvoid}, which::Symbol)::Union{Nothing, NTuple{2, UInt32}}
+    function xos_get_file_time(
+        h::Ptr{Cvoid}, which::Symbol
+    )::Union{Nothing, NTuple{2, UInt32}}
         c, a, m = Ref{UInt64}(0), Ref{UInt64}(0), Ref{UInt64}(0)
         rc = ccall(
             (:GetFileTime, "kernel32"), stdcall, WIN_BOOL,
             (Ptr{Cvoid}, Ptr{UInt64}, Ptr{UInt64}, Ptr{UInt64}), h, c, a, m
         )
         rc == 0 && return nothing
-        t = which === :create ? c[] : which === :access ? a[] : m[]
+        t = if which === :create
+            c[]
+        elseif which === :access
+            a[]
+        else
+            m[]
+        end
         return (_win32_hi(t), _win32_lo(t))
     end
 
@@ -144,7 +156,8 @@ _xos_attribute_size(info::Vector{UInt32})::NTuple{2, UInt32} = (info[8], info[9]
         data = zeros(UInt8, XOS_SIZEOF_FIND_DATA)
         h = ccall(
             (:FindFirstFileExW, "kernel32"), stdcall, Ptr{Cvoid},
-            (Ptr{UInt16}, Cint, Ptr{UInt8}, Cint, Ptr{Cvoid}, UInt32), _win32_z(path), 1, data,
+            (Ptr{UInt16}, Cint, Ptr{UInt8}, Cint, Ptr{Cvoid}, UInt32), _win32_z(path), 1,
+            data,
             0, C_NULL, 2
         )
         h == XOS_INVALID_HANDLE_VALUE && return nothing
@@ -155,7 +168,8 @@ _xos_attribute_size(info::Vector{UInt32})::NTuple{2, UInt32} = (info[8], info[9]
     function xos_find_next_file(h::Ptr{Cvoid})::Union{Nothing, Vector{UInt16}}
         data = zeros(UInt8, XOS_SIZEOF_FIND_DATA)
         rc = ccall(
-            (:FindNextFileW, "kernel32"), stdcall, WIN_BOOL, (Ptr{Cvoid}, Ptr{UInt8}), h, data
+            (:FindNextFileW, "kernel32"), stdcall, WIN_BOOL, (Ptr{Cvoid}, Ptr{UInt8}), h,
+            data
         )
         return rc == 0 ? nothing : _xos_find_data_name(data)
     end
@@ -172,7 +186,8 @@ _xos_attribute_size(info::Vector{UInt32})::NTuple{2, UInt32} = (info[8], info[9]
             rc = Int(
                 ccall(
                     (:GetFullPathNameW, "kernel32"), stdcall, UInt32,
-                    (Ptr{UInt16}, UInt32, Ptr{UInt16}, Ptr{Ptr{UInt16}}), _win32_z(name), n, buf,
+                    (Ptr{UInt16}, UInt32, Ptr{UInt16}, Ptr{Ptr{UInt16}}), _win32_z(name), n,
+                    buf,
                     C_NULL
                 )
             )
@@ -183,26 +198,32 @@ _xos_attribute_size(info::Vector{UInt32})::NTuple{2, UInt32} = (info[8], info[9]
     end
 
     "`DeleteFileW(name)`."
-    xos_delete_file(name::Vector{UInt16})::Bool = ccall(
-        (:DeleteFileW, "kernel32"), stdcall, WIN_BOOL, (Ptr{UInt16},), _win32_z(name)
-    ) != 0
+    xos_delete_file(name::Vector{UInt16})::Bool =
+        ccall(
+            (:DeleteFileW, "kernel32"), stdcall, WIN_BOOL, (Ptr{UInt16},), _win32_z(name)
+        ) != 0
 
     "`MoveFileExW(old, new, MOVEFILE_REPLACE_EXISTING)`."
-    xos_move_file_ex(old::Vector{UInt16}, new::Vector{UInt16})::Bool = ccall(
-        (:MoveFileExW, "kernel32"), stdcall, WIN_BOOL, (Ptr{UInt16}, Ptr{UInt16}, UInt32),
-        _win32_z(old), _win32_z(new), 1
-    ) != 0
+    xos_move_file_ex(old::Vector{UInt16}, new::Vector{UInt16})::Bool =
+        ccall(
+            (:MoveFileExW, "kernel32"), stdcall, WIN_BOOL,
+            (Ptr{UInt16}, Ptr{UInt16}, UInt32),
+            _win32_z(old), _win32_z(new), 1
+        ) != 0
 
     "`SetCurrentDirectoryW(name)`."
-    xos_set_current_directory(name::Vector{UInt16})::Bool = ccall(
-        (:SetCurrentDirectoryW, "kernel32"), stdcall, WIN_BOOL, (Ptr{UInt16},), _win32_z(name)
-    ) != 0
+    xos_set_current_directory(name::Vector{UInt16})::Bool =
+        ccall(
+            (:SetCurrentDirectoryW, "kernel32"), stdcall, WIN_BOOL, (Ptr{UInt16},),
+            _win32_z(name)
+        ) != 0
 
     "`GetWindowsDirectoryW(buf, PATH_MAX)`: the directory, or `nothing` for 0."
     function xos_get_windows_directory()::Union{Nothing, Vector{UInt16}}
         buf = zeros(UInt16, XOS_PATH_MAX)
         n = ccall(
-            (:GetWindowsDirectoryW, "kernel32"), stdcall, UInt32, (Ptr{UInt16}, UInt32), buf,
+            (:GetWindowsDirectoryW, "kernel32"), stdcall, UInt32, (Ptr{UInt16}, UInt32),
+            buf,
             XOS_PATH_MAX
         )
         return n == 0 ? nothing : _win32_text(buf, Int(n))
@@ -211,7 +232,9 @@ _xos_attribute_size(info::Vector{UInt32})::NTuple{2, UInt32} = (info[8], info[9]
     # ── the environment ──────────────────────────────────────────
 
     "`GetEnvironmentVariableW(name, buf, size)`: the value, or `nothing` for an unset variable (`size` 0 answers 0 for it only)."
-    function xos_get_environment_variable(name::Vector{UInt16})::Union{Nothing, Vector{UInt16}}
+    function xos_get_environment_variable(
+        name::Vector{UInt16}
+    )::Union{Nothing, Vector{UInt16}}
         nm = _win32_z(name)
         buf = UInt16[]
         while true
@@ -250,7 +273,9 @@ _xos_attribute_size(info::Vector{UInt32})::NTuple{2, UInt32} = (info[8], info[9]
     # ── access (<securitybaseapi.h>, <processthreadsapi.h>) ────────────────────
 
     "`GetFileSecurityW(name, sec_info, sd, length(sd), &size)`: `(ok, size)`, `sd` filled."
-    function xos_get_file_security(name::Vector{UInt16}, sd::Vector{UInt8})::Tuple{Bool, Int}
+    function xos_get_file_security(
+        name::Vector{UInt16}, sd::Vector{UInt8}
+    )::Tuple{Bool, Int}
         size = Ref{UInt32}(0)
         rc = ccall(
             (:GetFileSecurityW, "advapi32"), stdcall, WIN_BOOL,
@@ -266,7 +291,8 @@ _xos_attribute_size(info::Vector{UInt32})::NTuple{2, UInt32} = (info[8], info[9]
         thread = ccall((:GetCurrentThread, "kernel32"), stdcall, Ptr{Cvoid}, ())
         rc = ccall(
             (:OpenThreadToken, "advapi32"), stdcall, WIN_BOOL,
-            (Ptr{Cvoid}, UInt32, WIN_BOOL, Ptr{Ptr{Cvoid}}), thread, XOS_TOKEN_DUPLICATE_READ, 1,
+            (Ptr{Cvoid}, UInt32, WIN_BOOL, Ptr{Ptr{Cvoid}}), thread,
+            XOS_TOKEN_DUPLICATE_READ, 1,
             token
         )
         return rc == 0 ? C_NULL : token[]
@@ -288,7 +314,8 @@ _xos_attribute_size(info::Vector{UInt32})::NTuple{2, UInt32} = (info[8], info[9]
         imp_token = Ref{Ptr{Cvoid}}(C_NULL)
         rc = ccall(
             (:DuplicateToken, "advapi32"), stdcall, WIN_BOOL,
-            (Ptr{Cvoid}, Cint, Ptr{Ptr{Cvoid}}), token, XOS_SECURITY_IMPERSONATION, imp_token
+            (Ptr{Cvoid}, Cint, Ptr{Ptr{Cvoid}}), token, XOS_SECURITY_IMPERSONATION,
+            imp_token
         )
         return rc == 0 ? C_NULL : imp_token[]
     end
@@ -314,7 +341,8 @@ _xos_attribute_size(info::Vector{UInt32})::NTuple{2, UInt32} = (info[8], info[9]
         rc = ccall(
             (:AccessCheck, "advapi32"), stdcall, WIN_BOOL,
             (
-                Ptr{UInt8}, Ptr{Cvoid}, UInt32, Ref{NTuple{4, UInt32}}, Ptr{UInt32}, Ptr{UInt32},
+                Ptr{UInt8}, Ptr{Cvoid}, UInt32, Ref{NTuple{4, UInt32}}, Ptr{UInt32},
+                Ptr{UInt32},
                 Ptr{UInt32}, Ptr{WIN_BOOL}
             ),
             sd, imp_token, desired, Ref(XOS_GENERIC_MAPPING), privilege_set, priv_set_len,
@@ -347,7 +375,9 @@ _xos_attribute_size(info::Vector{UInt32})::NTuple{2, UInt32} = (info[8], info[9]
 
     "`_wopen(name, access, mode)`: `(fd, errno)`."
     xos_wopen(name::Vector{UInt16}, access::Int, mode::Int)::Tuple{Int, Int} =
-        _xos_rc(ccall(:_wopen, Cint, (Ptr{UInt16}, Cint, Cint...), _win32_z(name), access, mode))
+        _xos_rc(
+            ccall(:_wopen, Cint, (Ptr{UInt16}, Cint, Cint...), _win32_z(name), access, mode)
+        )
 
     "`_wfopen(name, mode)`: `(FILE *, errno)`, `nothing` for NULL."
     function xos_wfopen(
@@ -407,49 +437,49 @@ _xos_attribute_size(info::Vector{UInt32})::NTuple{2, UInt32} = (info[8], info[9]
     function xos_win32()
         sd = Ref(UInt8[])
         return (
-            get_last_error = win32_get_last_error,
-            close_handle = win32_close_handle,
-            get_file_attributes = xos_get_file_attributes,
-            set_file_attributes = xos_set_file_attributes,
-            get_file_attributes_ex = xos_get_file_attributes_ex,
-            create_file_identity = p -> xos_create_file(
+            get_last_error=win32_get_last_error,
+            close_handle=win32_close_handle,
+            get_file_attributes=xos_get_file_attributes,
+            set_file_attributes=xos_set_file_attributes,
+            get_file_attributes_ex=xos_get_file_attributes_ex,
+            create_file_identity=p -> xos_create_file(
                 p, UInt32(XOS_GENERIC_READ | XOS_GENERIC_WRITE), XOS_FILE_SHARE_RW
             ),
-            create_file_for_time = p -> xos_create_file(
+            create_file_for_time=p -> xos_create_file(
                 p, UInt32(0), XOS_FILE_SHARE_DELETE | XOS_FILE_SHARE_RW
             ),
-            get_file_information = xos_get_file_information,
-            get_file_time = xos_get_file_time,
-            find_first_file = xos_find_first_file,
-            find_first_file_ex = xos_find_first_file_ex,
-            find_next_file = xos_find_next_file,
-            find_close = xos_find_close,
-            get_full_path_name = xos_get_full_path_name,
-            delete_file = xos_delete_file,
-            move_file_ex = xos_move_file_ex,
-            set_current_directory = xos_set_current_directory,
-            get_windows_directory = xos_get_windows_directory,
-            get_environment_variable = xos_get_environment_variable,
-            set_environment_variable = xos_set_environment_variable,
-            get_file_security = (name, size) -> begin
+            get_file_information=xos_get_file_information,
+            get_file_time=xos_get_file_time,
+            find_first_file=xos_find_first_file,
+            find_first_file_ex=xos_find_first_file_ex,
+            find_next_file=xos_find_next_file,
+            find_close=xos_find_close,
+            get_full_path_name=xos_get_full_path_name,
+            delete_file=xos_delete_file,
+            move_file_ex=xos_move_file_ex,
+            set_current_directory=xos_set_current_directory,
+            get_windows_directory=xos_get_windows_directory,
+            get_environment_variable=xos_get_environment_variable,
+            set_environment_variable=xos_set_environment_variable,
+            get_file_security=(name, size) -> begin
                 sd[] = zeros(UInt8, size)
                 xos_get_file_security(name, sd[])
             end,
-            open_thread_token = xos_open_thread_token,
-            open_process_token = xos_open_process_token,
-            duplicate_token = xos_duplicate_token,
-            map_generic_mask = xos_map_generic_mask,
-            access_check = (imp_token, desired) -> xos_access_check(sd[], imp_token, desired),
-            waccess = xos_waccess,
-            wchmod = xos_wchmod,
-            wremove = xos_wremove,
-            wmkdir = xos_wmkdir,
-            wrmdir = xos_wrmdir,
-            wopen = xos_wopen,
-            wfopen = xos_wfopen,
-            wgetcwd = xos_wgetcwd,
-            getdrive = xos_getdrive,
-            close_fd = _xos_close
+            open_thread_token=xos_open_thread_token,
+            open_process_token=xos_open_process_token,
+            duplicate_token=xos_duplicate_token,
+            map_generic_mask=xos_map_generic_mask,
+            access_check=(imp_token, desired) -> xos_access_check(sd[], imp_token, desired),
+            waccess=xos_waccess,
+            wchmod=xos_wchmod,
+            wremove=xos_wremove,
+            wmkdir=xos_wmkdir,
+            wrmdir=xos_wrmdir,
+            wopen=xos_wopen,
+            wfopen=xos_wfopen,
+            wgetcwd=xos_wgetcwd,
+            getdrive=xos_getdrive,
+            close_fd=_xos_close
         )
     end
 end

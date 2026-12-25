@@ -22,7 +22,8 @@ end
 
 @testset "_sign_builtins: the XOR of predicate_signature (pl-ext.c registerBuiltins, signonly)" begin
     base = LK.P_FOREIGN | LK.HIDE_CHILDS | LK.P_LOCKED
-    sig(text) = LK.MurmurHashAligned2(Vector{UInt8}(text), ncodeunits(text), LK.SIGNATURE_SEED)
+    sig(text) =
+        LK.MurmurHashAligned2(Vector{UInt8}(text), ncodeunits(text), LK.SIGNATURE_SEED)
     user = sig("p/1/0x" * string(base | LK.TRACE_ME; base=16))     # userpred: TRACE_ME
     sys = sig("\$q/2/0x" * string(base; base=16))                  # a `$` name: no TRACE_ME
     one = Tuple{String, Int, UInt8}[("p", 1, 0x00)]

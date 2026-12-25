@@ -114,7 +114,8 @@ function _s5_format(gd, ld, f::String, args::Vector{String}, n::Int=0)
     for (i, a) in enumerate(args)
         LK.PL_put_atom(ld, argv + i - 1, lk_sym(_S5, Symbol(a)))
     end
-    txt = LK.PL_get_text(ld, _s5_ref(ld, lk_sym(_S5, Symbol(f))), LK.CVT_ATOM)::LK.PL_chars_t
+    txt =
+        LK.PL_get_text(ld, _s5_ref(ld, lk_sym(_S5, Symbol(f))), LK.CVT_ATOM)::LK.PL_chars_t
     r = LK.do_format(ld, s, txt, length(args), argv, LK.MODULE_user(gd).index)
     return r, String(copy(h.out))
 end

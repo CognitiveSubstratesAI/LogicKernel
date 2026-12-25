@@ -123,7 +123,8 @@ end
 function _bdb_bytes(dbt::DBT)::Vector{UInt8}
     r = dbt.raw[]
     out = Vector{UInt8}(undef, r.size)
-    GC.@preserve dbt out r.size > 0 && unsafe_copyto!(pointer(out), Ptr{UInt8}(r.data), r.size)
+    GC.@preserve dbt out r.size > 0 &&
+        unsafe_copyto!(pointer(out), Ptr{UInt8}(r.data), r.size)
     return out
 end
 
@@ -542,7 +543,9 @@ function db_options(
         a0 = new_term_ref(ld)
         PL_get_arg(ld, 1, head, a0)
         if _sym_is(name, :database)
-            r = PL_get_nchars(ld, a0, UInt32(CVT_ATOM | CVT_STRING | CVT_EXCEPTION | REP_UTF8))
+            r = PL_get_nchars(
+                ld, a0, UInt32(CVT_ATOM | CVT_STRING | CVT_EXCEPTION | REP_UTF8)
+            )
             r === nothing && return (false, nothing)
             subdb = push!(r[2][1:r[1]], 0x00)
         elseif _sym_is(name, :key) || _sym_is(name, :value)
@@ -830,7 +833,9 @@ function pl_bdb_put(
     k === nothing && return FFALSE
     v = get_dbt(ld, value, db.value_type)
     v === nothing && return FFALSE
-    rval = db_status(ld, _bdb_kv(db, _DB_PUT, current_transaction(ld), k, v, UInt32(0)), handle)
+    rval = db_status(
+        ld, _bdb_kv(db, _DB_PUT, current_transaction(ld), k, v, UInt32(0)), handle
+    )
     free_dbt(k, db.key_type)
     free_dbt(v, db.value_type)
     return rval ? FTRUE : FFALSE
@@ -876,7 +881,9 @@ function pl_bdb_getall(
         rval == 0 || return db_status(ld, rval, handle) ? FTRUE : FFALSE
         rval = _bdb_c_get(cursor, k, v, DB_SET)
         if rval == 0
-            if !(PL_unify_list(ld, tail, head, tail) && unify_dbt(ld, head, db.value_type, v))
+            if !(
+                PL_unify_list(ld, tail, head, tail) && unify_dbt(ld, head, db.value_type, v)
+            )
                 _bdb_c_close(cursor)
                 return FFALSE
             end
@@ -885,8 +892,9 @@ function pl_bdb_getall(
                 rval = _bdb_c_get(cursor, k2, v, DB_NEXT)
                 if rval == 0
                     if equal_dbt(k, k2)
-                        ok = PL_unify_list(ld, tail, head, tail) &&
-                             unify_dbt(ld, head, db.value_type, v)
+                        ok =
+                            PL_unify_list(ld, tail, head, tail) &&
+                            unify_dbt(ld, head, db.value_type, v)
                         free_result_dbt(v)
                         ok && continue
                     end
@@ -913,8 +921,12 @@ function pl_bdb_getall(
     head = new_term_ref(ld)
     free_dbt(k, db.key_type)
     unify_dbt(ld, t, db.value_type, v)
-    return PL_unify_list(ld, tail, head, tail) && PL_unify(ld, head, t) &&
-           PL_unify_nil(ld, tail) ? FTRUE : FFALSE
+    return if PL_unify_list(ld, tail, head, tail) && PL_unify(ld, head, t) &&
+        PL_unify_nil(ld, tail)
+        FTRUE
+    else
+        FFALSE
+    end
 end
 
 # ORIGINAL: C's `PL_retry_address(c)`: `c` gets a slot of `ctxs`, whose index is the address.
@@ -966,7 +978,9 @@ function _bdb_enum_next(
         rval = _bdb_c_get(c.cursor, c.k2, c.value, DB_NEXT)
         rval == 0 || break
         fid == 0 && (fid = PL_open_foreign_frame(ld))
-        rc = unify_dbt(ld, key, db.key_type, c.k2) && unify_dbt(ld, value, db.value_type, c.value)
+        rc =
+            unify_dbt(ld, key, db.key_type, c.k2) &&
+            unify_dbt(ld, value, db.value_type, c.value)
         free_result_dbt(c.key)
         free_result_dbt(c.value)
         if rc
@@ -994,7 +1008,9 @@ function pl_bdb_enum(
         rval = _bdb_c_get(c.cursor, c.key, c.value, DB_FIRST)
         rval == 0 || return _bdb_out(ld, handle, c, 0, rval, true)
         fid = PL_open_foreign_frame(ld)
-        rc = unify_dbt(ld, key, db.key_type, c.key) && unify_dbt(ld, value, db.value_type, c.value)
+        rc =
+            unify_dbt(ld, key, db.key_type, c.key) &&
+            unify_dbt(ld, value, db.value_type, c.value)
         free_result_dbt(c.key)
         free_result_dbt(c.value)
         if rc

@@ -25,7 +25,9 @@ _tex_string(buf::Vector{UInt8})::String = String(copy(_tex_cstr(buf)))
 
 # PORT: tex.c getArgument as _tex_getArgument
 "The next argument: a `{...}` group without its braces, a command, or one byte."
-function _tex_getArgument(ld::PL_local_data, fd::input, flags::Int, size::Int)::Vector{UInt8}
+function _tex_getArgument(
+    ld::PL_local_data, fd::input, flags::Int, size::Int
+)::Vector{UInt8}
     c = _tex_mygetc(fd)
     sz = size
     buf = UInt8[]
@@ -241,9 +243,9 @@ function _tex_parseCommand(
     return nothing
 end
 
-		 #*******************************
-		 #*       ACTIVE FUNCTIONS      *
-		 #*******************************
+#*******************************
+#*       ACTIVE FUNCTIONS      *
+#*******************************
 
 # Handle verbatim environment
 
@@ -264,7 +266,8 @@ function _tex_env_verbatim(
         push!(buf, _tex_mygetc(fd) % UInt8)
 
         n = length(buf) - el
-        if n >= 0 && buf[n + 1] == UInt8('\\') && view(buf, (n + 1):length(buf)) == view(finis, 1:el)
+        if n >= 0 && buf[n + 1] == UInt8('\\') &&
+            view(buf, (n + 1):length(buf)) == view(finis, 1:el)
             resize!(buf, n)
             t = _tex_new_token(TEX_TOK_VERBATIM)
             t.context = e.environment.name
@@ -315,7 +318,8 @@ function _tex_cmd_begin(
     env = _tex_lookupEnvironment(ld, ename)
     if env === nothing
         Sdprintf(
-            Serror(ld)::IOSTREAM, "WARNING: undefined environment: %s\n", String(copy(ename))
+            Serror(ld)::IOSTREAM, "WARNING: undefined environment: %s\n",
+            String(copy(ename))
         )
         env = _tex_newEnvironment(ld, ename)
     end
@@ -499,7 +503,13 @@ function _tex_parseTeX(ld::PL_local_data, fd::input, func::F, ctx::C)::Nothing w
                 c = _tex_mygetc(fd)
                 _tex_isspace(c) || break
             end
-            type = lines >= 2 ? TEX_TOK_PAR : lines == 1 ? TEX_TOK_LINE : TEX_TOK_SPACE
+            type = if lines >= 2
+                TEX_TOK_PAR
+            elseif lines == 1
+                TEX_TOK_LINE
+            else
+                TEX_TOK_SPACE
+            end
             func(ld, _tex_new_token(type), ctx)
         elseif cls == _TEX_BG || cls == _TEX_EG     # { }
             t = _tex_new_token(cls == _TEX_BG ? TEX_TOK_BEGIN_GROUP : TEX_TOK_END_GROUP)
@@ -555,9 +565,9 @@ function _tex_parseTeX(ld::PL_local_data, fd::input, func::F, ctx::C)::Nothing w
     end
 end
 
-		 #*******************************
-		 #*           MAIN LOOP          *
-		 #*******************************
+#*******************************
+#*           MAIN LOOP          *
+#*******************************
 
 # PORT: tex.c parseTeXFile as _tex_parseTeXFile
 # DIVERGES: the `errno` text is read after the open has returned.

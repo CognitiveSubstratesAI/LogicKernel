@@ -126,7 +126,8 @@ end
     # check_dict_key checks a tagged integer key (and so fails) and lets an atom word through unchecked (pl-fli.c:243-247)
     @test _f2_err(() -> LK.valid_dict_key(ld, ti), ld) == "invalid atom_t $(ti) (bad tag)"
     out = LK.MK_ATOM(UInt64((@atomic ld.atoms.highest) + 1))
-    @test _f2_err(() -> LK.valid_atom_t(ld, out), ld) == "invalid atom_t $(out) (out of range)"
+    @test _f2_err(() -> LK.valid_atom_t(ld, out), ld) ==
+        "invalid atom_t $(out) (out of range)"
     @test LK.valid_dict_key(ld, out) === nothing
     # the gate closed: nothing is checked
     _F2_OFF(ld)

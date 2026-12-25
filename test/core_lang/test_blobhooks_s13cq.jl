@@ -72,7 +72,8 @@ end
     @test LK.blob_handle(again) == LK.blob_handle(a)
     @test length(seen) == 1
     b = LK.PL_new_blob(ld, UInt8[1, 2, 4], 3, ty)
-    @test length(seen) == 2 && seen[2][2] == LK.blob_handle(b) && seen[2][1] == UInt8[1, 2, 4]
+    @test length(seen) == 2 && seen[2][2] == LK.blob_handle(b) &&
+        seen[2][1] == UInt8[1, 2, 4]
     @test _bq_cmp(ld, a, b) == LK.CMP_GREATER
     @test _bq_cmp(ld, b, a) == LK.CMP_LESS
     @test _bq_cmp(ld, a, a) == LK.CMP_EQUAL

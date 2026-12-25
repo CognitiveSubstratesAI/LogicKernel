@@ -413,7 +413,8 @@ function read_map(
                 !PL_put_variable(ld, pav + 0) ||
                 !PL_put_variable(ld, pav + 1) ||
                 redis_read_stream(ld, in, pav + 0, error_t, term_t(0), rt, key_type) == 0 ||
-                redis_read_stream(ld, in, pav + 1, error_t, term_t(0), rt, value_type) == 0 ||
+                redis_read_stream(ld, in, pav + 1, error_t, term_t(0), rt, value_type) ==
+                0 ||
                 !_redis_unify_pair(ld, head, pav + 0, pav + 1)
                 return false
             end
@@ -721,11 +722,11 @@ function redis_read_stream(
             t = PL_new_term_ref(ld)
             rc = Int(
                 t != 0 &&
-                PL_put_term_from_chars(
-                    ld, t, UInt32(REP_ISO_LATIN_1 | CVT_EXCEPTION), length(cb), cb
-                ) &&
-                PL_unify(ld, message, t) &&
-                (PL_reset_term_refs(ld, t); true)
+                    PL_put_term_from_chars(
+                        ld, t, UInt32(REP_ISO_LATIN_1 | CVT_EXCEPTION), length(cb), cb
+                    ) &&
+                    PL_unify(ld, message, t) &&
+                    (PL_reset_term_refs(ld, t); true)
             )
         end
     elseif c0 == Int('#')                           # RESP3 boolean
@@ -763,9 +764,9 @@ function redis_read_stream(
             t = PL_new_term_ref(ld)
             rc = Int(
                 t != 0 &&
-                PL_unify_list(ld, push, t, push) &&
-                read_array(ld, in, cb, t, error_t, rt, ti) &&
-                (PL_reset_term_refs(ld, t); true)
+                    PL_unify_list(ld, push, t, push) &&
+                    read_array(ld, in, cb, t, error_t, rt, ti) &&
+                    (PL_reset_term_refs(ld, t); true)
             )
         end
     elseif c0 == Int('|')                           # RESP3 attrib
@@ -773,12 +774,12 @@ function redis_read_stream(
         msg = PL_new_term_ref(ld)
         rc = Int(
             read_map(ld, in, cb, attrib, error_t, rt, ti, false) &&
-            redis_read_stream(ld, in, msg, error_t, term_t(0), rt, ti) != 0 &&
-            PL_unify_term(
-                _query_gd(ld), ld, message,
-                PL_FUNCTOR, _redis_functor(ld, Symbol("\$REDISATTRIB\$"), 2),
-                PL_TERM, attrib, PL_TERM, msg
-            )
+                redis_read_stream(ld, in, msg, error_t, term_t(0), rt, ti) != 0 &&
+                PL_unify_term(
+                    _query_gd(ld), ld, message,
+                    PL_FUNCTOR, _redis_functor(ld, Symbol("\$REDISATTRIB\$"), 2),
+                    PL_TERM, attrib, PL_TERM, msg
+                )
         )
     elseif c0 == Int('%')                           # RESP3 map
         rc = Int(read_map(ld, in, cb, message, error_t, rt, ti, false))
@@ -989,8 +990,9 @@ function pl_redis_read_msg5_va(
     if s !== nothing
         tail = PL_copy_term_ref(ld, push)
 
-        rc = redis_read_stream(ld, s, msg, error_t, tail, rt, 1) != 0 &&
-             PL_unify_nil(ld, tail)
+        rc =
+            redis_read_stream(ld, s, msg, error_t, tail, rt, 1) != 0 &&
+            PL_unify_nil(ld, tail)
 
         if rc
             rc = PL_release_stream(ld, s)

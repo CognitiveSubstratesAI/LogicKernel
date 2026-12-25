@@ -27,8 +27,11 @@ _cx_goal(name::Symbol, args...) =
 
 @testset "packages/cpp test_ffi.pl [$(nameof(_CX))]" begin
     # the list above is the file's own
-    @test Tuple(m.captures[1] for m in eachmatch(r"^:- begin_tests\((\w+)\)\."m, read(_CX_PL, String))) ==
-          _CX_UNITS
+    @test Tuple(
+        m.captures[1] for
+        m in eachmatch(r"^:- begin_tests\((\w+)\)\."m, read(_CX_PL, String))
+    ) ==
+        _CX_UNITS
     gd = LK.PL_global_data{_CX}()
     ld = LK.PL_local_data{_CX}(gd)
     st, ball = LK.load_file!(gd, ld, _CX_PL)
@@ -43,7 +46,12 @@ _cx_goal(name::Symbol, args...) =
         _CX,
         _CX[
             lk_sym(_CX, Symbol(":")), lk_sym(_CX, :test_ffi),
-            _cx_goal(:range_ffialloc, lk_gnd(_CX, Int64(1)), lk_gnd(_CX, Int64(9)), lk_var(_CX, UInt64(1)))
+            _cx_goal(
+                :range_ffialloc,
+                lk_gnd(_CX, Int64(1)),
+                lk_gnd(_CX, Int64(9)),
+                lk_var(_CX, UInt64(1))
+            )
         ]
     )
     @test _cx_count(ld, r) == 8
@@ -57,10 +65,18 @@ function _cx_rc(ld, rc::Int, flags::Int, bool::Symbol, text::String)::Int
         _CX,
         _CX[
             lk_sym(_CX, Symbol(":")), lk_sym(_CX, :test_ffi),
-            _cx_goal(:query_rc_status_str, lk_gnd(_CX, Int64(rc)), lk_gnd(_CX, Int64(flags)), lk_sym(_CX, bool), s)
+            _cx_goal(
+                :query_rc_status_str,
+                lk_gnd(_CX, Int64(rc)),
+                lk_gnd(_CX, Int64(flags)),
+                lk_sym(_CX, bool),
+                s
+            )
         ]
     )
-    return _cx_count(ld, _cx_goal(Symbol(","), q, _cx_goal(:atom_string, lk_sym(_CX, Symbol(text)), s)))
+    return _cx_count(
+        ld, _cx_goal(Symbol(","), q, _cx_goal(:atom_string, lk_sym(_CX, Symbol(text)), s))
+    )
 end
 
 # S13REST1: the four predicates no unit of test_ffi.pl calls. The values are read from test_ffi.c (301-331, 396-411, 602-634): the installed
@@ -80,19 +96,40 @@ end
         @test _cx_rc(ld, rc, flags, bool === :true ? :false : :true, text) == 0
     end
     info(a, b, c) = LK.mk_expr(
-        _CX, _CX[lk_sym(_CX, :int_info), lk_sym(_CX, :n), lk_gnd(_CX, Int64(a)), lk_gnd(_CX, Int64(b)), lk_gnd(_CX, Int64(c))]
+        _CX,
+        _CX[
+            lk_sym(_CX, :int_info),
+            lk_sym(_CX, :n),
+            lk_gnd(_CX, Int64(a)),
+            lk_gnd(_CX, Int64(b)),
+            lk_gnd(_CX, Int64(c))
+        ]
     )
     call(t) = LK.mk_expr(
         _CX,
         _CX[
             lk_sym(_CX, Symbol(":")), lk_sym(_CX, :test_ffi),
-            _cx_goal(:int_info_ffi, lk_sym(_CX, :n), lk_gnd(_CX, Int64(1)), lk_gnd(_CX, Int64(-2)), lk_gnd(_CX, Int64(3)), t)
+            _cx_goal(
+                :int_info_ffi,
+                lk_sym(_CX, :n),
+                lk_gnd(_CX, Int64(1)),
+                lk_gnd(_CX, Int64(-2)),
+                lk_gnd(_CX, Int64(3)),
+                t
+            )
         ]
     )
     @test _cx_count(ld, call(info(1, -2, 3))) == 1
     @test _cx_count(ld, call(info(1, 3, -2))) == 0
     for p in (:sdprintf, :sdprintfnl)
-        q = LK.mk_expr(_CX, _CX[lk_sym(_CX, Symbol(":")), lk_sym(_CX, :test_ffi), _cx_goal(p, lk_sym(_CX, :s13rest1))])
+        q = LK.mk_expr(
+            _CX,
+            _CX[
+                lk_sym(_CX, Symbol(":")),
+                lk_sym(_CX, :test_ffi),
+                _cx_goal(p, lk_sym(_CX, :s13rest1))
+            ]
+        )
         @test _cx_count(ld, q) == 1
     end
 end
