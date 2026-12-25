@@ -1,8 +1,9 @@
 # UPSTREAM: swipl-devel src/pl-nt.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-ext.c @ 18168e629eab
 # CLASS: code
-# COPYRIGHT: Copyright (c)  1991-2026, University of Amsterdam
-# COPYRIGHT: VU University Amsterdam
+# COPYRIGHT: Copyright (c)  1995-2024, University of Amsterdam
+# COPYRIGHT: CWI, Amsterdam
+# Also (pl-ext.c): Copyright (c)  1985-2024, University of Amsterdam, VU University Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
 #
 # The Windows side of pl-nt.c (S13WIN1): the callables src/pl-nt.jl takes as `w`, as calls of src/os/windows/win32_nt.jl, gathered by
@@ -27,7 +28,7 @@ _nt_hkey(k::Ptr{Cvoid})::Ptr{Cvoid} = k
 _nt_reg_value(type::Int, data::Vector{UInt8}, len::Int)::Union{Int, Vector{UInt16}} =
     type == REG_DWORD ? Int(_win32_dword(data)) : _win32_units(data, len)
 
-@static if Sys.iswindows()
+if Sys.iswindows()
     # ORIGINAL (S13WIN1): the statics of pl-nt.c, one per process as upstream's are.
     "The statics `lang` and `lang_initialised` of `WinErrorNo` (pl-nt.c)."
     const NT_LANG = WinErrorLang()

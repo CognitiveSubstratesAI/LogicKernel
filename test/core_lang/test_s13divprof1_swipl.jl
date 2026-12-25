@@ -79,7 +79,8 @@ _dp_def(gd, name::Symbol) =
     LK.lookupProcedure(lk_sym(_DP, name), 1, LK.MODULE_user(gd)).definition
 
 @testset "sumProfile: a node of the procedure handles the pending signals, and an exception ends it (pl-prof.c:1218-1258)" begin
-    gd, ld = _dp_new("s13one(1).\n")
+    # get_def looks with GP_FIND: only a defined procedure has a handle (pl-proc.c:926)
+    gd, ld = _dp_new("s13one(1).\ns13pf(1).\ns13pg(1).\n")
     LK._set_main_engine!(gd, ld)
     pf, pg = _dp_def(gd, :s13pf), _dp_def(gd, :s13pg)
     @test LK.profCall(ld, pf) == 1 && LK.profCall(ld, pg) == 2      # pg is a child of the root pf

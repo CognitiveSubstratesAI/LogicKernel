@@ -21,14 +21,12 @@
 #                 plain variable; variant_sha1/2 itself is registered on the cells since BOOTPRED3
 #                 (test/core_lang/test_bootpred3_swipl.jl); term_hash/2,4 and variant_hash/2 on the cells are deferred
 #                 to their own step, with R2.
-#   term_hash2:   simple_3 is ported over a `Term{Union{Int64, BigInt}}`: the default term type has
-#                 no big integers.
 using Test, LogicKernel
 using LogicKernel: pl_variant_sha1, pl_variant_hash, pl_term_hash
 
 # TERM TYPES PER CHUNK: ALL — the term layer: src/pl-termhash.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _HT = lk_term_type(Union{Int64, Float64, String})
+const _HT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _ha(x::Symbol) = lk_sym(_HT, x)
 _hg(x) = lk_gnd(_HT, x)
 _hc(f::Symbol, xs::_HT...) = mk_expr(_HT, _HT[_ha(f), xs...])
@@ -118,11 +116,10 @@ end
     end
     # PORT: test_hash.pl simple_3
     @testset "simple_3" begin                           # Big int
-        BT = lk_term_type(Union{Int64, BigInt})
         num = BigInt(366454713) << 64                   # Num is 366454713<<64
-        x = pl_term_hash(lk_gnd(BT, num))
+        x = pl_term_hash(_hg(num))
         @test _is_hash(x)
-        @test x == pl_term_hash(lk_gnd(BT, BigInt(366454713) << 64))     # an equal copy
+        @test x == pl_term_hash(_hg(BigInt(366454713) << 64))     # an equal copy
     end
     # PORT: test_hash.pl simple_4
     @testset "simple_4" begin

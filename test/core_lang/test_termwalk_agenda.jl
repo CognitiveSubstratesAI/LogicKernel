@@ -5,7 +5,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the agendas ride the term layer's cells: src/pl-termwalk.jl, src/pl-prims.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _TW = lk_term_type(Union{Int64, Float64, String})
+const _TW = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _twa(x::String) = lk_sym(_TW, Symbol(x))
 
 "A fresh engine without a boot and its database."

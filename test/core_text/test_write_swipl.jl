@@ -248,7 +248,9 @@ function _tw_compare(
     )
     for k in 1:min(length(ours), length(theirs)), m in 1:length(modes)
         o, s = _tw_norm(ours[k][m]), _tw_norm(theirs[k][m])
-        o == s || push!(bad, (labels[k], modes[m], o, s))
+        o == s && continue
+        lk_range_edge_skip(@__FILE__, labels[k]; edge=_tc_edge_var(labels[k])) && continue
+        push!(bad, (labels[k], modes[m], o, s))
     end
     for (l, m, o, s) in bad[1:min(end, 12)]
         println(stderr, "  DIVERGES", what, " ", m, ": ", l, "\n    kernel ", repr(o),
@@ -262,6 +264,22 @@ end
 
 # (the random terms: text_corpora_testlib.jl `_tc_gen`)
 _tw_gen(rng, d::Int, vars::Vector{_TW})::Tuple{String, _TW} = _tc_gen(_TW, rng, d, vars)
+
+# The rows the range-edge guard skips, pinned: `'\$VAR'(N)` is a variable's name for a tagged N only (pl-write.c writeNumberVar), and
+# this branch's range is af9e2e7e's +-2^55. swipl 10.1.20 (+-2^56) prints V2771445924535689 for 2^56-1 and S_72057594037927936 for -2^56.
+@testset "'\$VAR'(N) at the edge of the tagged range" begin
+    for (n, want) in (
+        (36028797018963967, "X1385722962267844"), (36028797018963968, nothing),
+        (72057594037927935, nothing),
+        (-36028797018963968, "S_36028797018963968"), (-36028797018963969, nothing),
+        (-72057594037927936, nothing)
+    )
+        text = "'\$VAR'($n)"
+        rc, ans = _tw_call("term_to_atom", _TW[_tw_var(), _tws(text)])
+        @test rc === :true
+        @test _tw_outputs(ans[1])[4] == something(want, text)      # print/1
+    end
+end
 
 if _TW_SWIPL !== nothing
     @testset "the hand corpus: read, then written five ways, as swipl" begin

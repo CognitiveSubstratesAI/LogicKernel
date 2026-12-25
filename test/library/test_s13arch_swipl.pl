@@ -180,6 +180,17 @@ read_kinds(A, L) :-
     -> archive_header_property(A, filetype(F)), L = [N-F|T], read_kinds(A, T)
     ;  L = [] ).
 
+% an entry much larger than the stream's buffer is skipped by libarchive_skip_cb, and the third header read behind it
+big(Text) :- numlist(1, 20000, Ns), atomic_list_concat(Ns, ' ', Text).
+t(t31, L) :-
+    r(with_file('t31.zip',
+        ( big(B),
+          write_arch('t31.zip', [format(zip)], [a-hello, big-B, c-world, big2-B, e-end]),
+          reading('t31.zip', [], A, names(A, Ns)),
+          reading('t31.zip', [], A2, ( archive_next_header(A2, c), entry_text(A2, X) )),
+          reading('t31.zip', [], A3, ( archive_next_header(A3, big2), entry_text(A3, Y) )),
+          ( atom_string(B, Y) -> Same = same ; Same = other ) )), Ns-X-Same, L).
+
 % the message of an archive error and the culprit of an existence error are left out
 strip(L0, L) :-
     ( sub_atom(L0, 0, _, _, 'ex(archive_error') -> L = 'ex(archive_error)'

@@ -13,7 +13,7 @@
 using Test, LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const LK = LogicKernel
-const _I16 = lk_term_type(Union{Int64, Float64, String})
+const _I16 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "A database and a local data of it, its canonical directory table empty."
 function _i16_dbs()
@@ -208,9 +208,9 @@ end
         gd7, _ = _i16_dbs()
         @test LK.canonicaliseDir(gd7, real) == real
         @test LK.canonicaliseDir(gd7, link) == real
-        @test !LK.holdsLock(gd7, LK.L_OSDIR)
+        @test lk_lock_free(gd7, LK.L_OSDIR)
         @test LK.canonicaliseDir(gd7, nowhere) == nowhere
-        @test !LK.holdsLock(gd7, LK.L_OSDIR)
+        @test lk_lock_free(gd7, LK.L_OSDIR)
     end
 end
 

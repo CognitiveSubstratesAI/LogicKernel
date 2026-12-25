@@ -9,13 +9,13 @@ using LogicKernel
 const LK = LogicKernel
 # TERM TYPES PER CHUNK: ALL — the atom GC marks outside the stacks: src/pl-rec.jl, src/pl-bag.jl, src/pl-thread.jl, src/pl-trie.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _TT = lk_term_type(Union{Int64, Float64, String, BigInt})
+const _TT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 _am_ap(ld, w) = LK.fetchAtomArray(ld.atoms, LK.indexAtom(w))
 "Whether the atom of the word `w` is marked."
 _am_marked(ld, w) = LK.ATOM_IS_MARKED(@atomic _am_ap(ld, w).references)
-"The references of the atom of the word `w`, without the mark."
-_am_refs(ld, w) = (@atomic _am_ap(ld, w).references) & ~LK.ATOM_MARKED_REFERENCE
+"The references of the atom of the word `w`, without the flags of the word."
+_am_refs(ld, w) = LK.ATOM_REF_COUNT(@atomic _am_ap(ld, w).references)
 
 "The word of a new atom named `name`, and a term reference to it."
 function _am_atom(ld::LK.PL_local_data{T}, name::String) where {T}

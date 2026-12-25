@@ -251,7 +251,7 @@ end
     var = LK.PL_new_term_ref(ld)
     @test LK.get_lit_atom_ex(ld, var, LK.LIT_PARTIAL) == 0
     @test LK.get_lit_atom_ex(ld, var, 0x00) === nothing
-    @test occursin("type_error", _rdf30_ball(ld))
+    @test occursin("instantiation_error", _rdf30_ball(ld))   # PL_type_error of a variable
     three = LK.PL_new_term_ref(ld)
     @test LK.PL_put_integer(ld, three, 3)
     @test LK.get_lit_atom_ex(ld, three, LK.LIT_PARTIAL) === nothing
@@ -292,7 +292,7 @@ end
     @test !isempty(t.object_literal.record)         # the record is its bytes (DIVERGES)
     ok, _ = obj(_rdf30_compound(ld, "literal", LK.PL_new_term_ref(ld)))
     @test !ok                                       # a stored literal must be ground
-    @test occursin("rdf_object", _rdf30_ball(ld))
+    @test occursin("instantiation_error", _rdf30_ball(ld))
     ok, _ = obj(n)
     @test !ok
     @test occursin("rdf_object", _rdf30_ball(ld))
@@ -334,7 +334,7 @@ end
 function _rdf30_monitor(ld, goal, mask)
     av = LK.PL_new_term_refs(ld, 2)
     @test LK.PL_put_term(ld, av, goal)
-    @test LK.PL_put_integer(ld, av + 1, mask)
+    @test LK.PL_put_integer(ld, av + 1, Int(mask))
     ctx = LK.control_t{_RDF30}(0, UInt(0), nothing)
     return LK.rdf_monitor(ld, av, 2, ctx)
 end
@@ -378,6 +378,7 @@ end
 @testset "retract every triple that matches" begin
     ld, _, _ = _rdf30_setup()
     db = LK.rdf_current_db(ld)
+    db.gc_thread_started = true                     # no Prolog GC thread here: rdf_db.pl is not loaded
     a(s) = _rdf30_atom_ref(ld, s)
     for (s, o) in (("s", "o1"), ("s", "o2"), ("t", "o1"))
         @test LK.rdf_assert3(ld, a(s), a("p"), a(o)) == LK.FTRUE

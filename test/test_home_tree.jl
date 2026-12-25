@@ -68,7 +68,10 @@ function _ht_wanted()::Vector{String}
     push!(want, joinpath("library", "ext", "chr", "chr.pl"))
     push!(want, joinpath("library", "ext", "clpqr"))
     push!(want, joinpath("library", "ext", "pldoc", "pldoc"))
-    for f in ("pldoc.pl", "doc_latex.pl", "doc_files.pl", "doc_markdown.pl", "doc_http.pl")
+    for f in (
+        "pldoc.pl", "doc_latex.pl", "doc_files.pl", "doc_markdown.pl", "doc_http.pl",
+        "INDEX.pl"
+    )
         push!(want, joinpath("library", "ext", "pldoc", f))
     end
     push!(want, joinpath("library", "ext", "cql", "cql"))
@@ -92,7 +95,7 @@ mktempdir() do tmp
         @test build_home(home) == home
         links = _ht_links(home)
         # NON-VACUITY: 6 app files + 26 boot files + 210 library files + 5 INDEX.pl + the packages
-        @test length(want) == 6 + 26 + 210 + 5 + 43
+        @test length(want) == 6 + 26 + 210 + 5 + 46
         @test !isempty(links)
         @test sort!(collect(keys(links))) == want       # nothing missing, nothing extra
         for (rel, text) in links
@@ -306,11 +309,11 @@ mktempdir() do tmp
         # the content read through the tree is the vendored file's
         @test read(joinpath(home, "boot", "init.pl")) ==
             read(joinpath(_HT_VENDOR, "boot", "init.pl"))
-        # directories are real: nothing was written into vendor/ (its app/ is vendored, and not linked into the tree)
+        # directories are real: nothing was written into vendor/ (app/ too: its files are links, src/CMakeLists.txt:245-276)
         @test !islink(joinpath(home, "library")) && !islink(joinpath(home, "boot"))
-        @test !ispath(joinpath(home, "app"))
+        @test isdir(joinpath(home, "app")) && !islink(joinpath(home, "app"))
         vendored = String[
-            joinpath(top, f) for top in ("app", "boot", "library") for
+            joinpath(top, f) for top in ("app", "boot", "library", "tests") for
             f in _ht_files(joinpath(_HT_VENDOR, top))
         ]
         @test _ht_files(_HT_VENDOR) == sort!(vcat(vendored, ["LICENSE", "PIN"]))

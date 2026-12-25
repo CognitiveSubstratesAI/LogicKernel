@@ -140,7 +140,7 @@ end
         n0 = m.count
         f()
         @test m.count == n0 + 1
-        @test !LK.holdsLock(gd, LK.L_OS)
+        @test lk_lock_free(gd, LK.L_OS)
     end
     n0 = m.count
     LK.canonicaliseDir(gd, "/")

@@ -399,7 +399,7 @@ MUTANTS = [
          new='if op == B_UNIFY_FIRSTVAR\n'),
     dict(id='WAMGAP1-CB8 callBreakHook runs the hook that is not defined (KILL W2: no hook, the default action)',
          file=WAM, targets=[W2],
-         old='_impl_any_defined(getProcDefinition(gd, ld, proc)) || return (_break_default_action(ld), pop)',
+         old='_impl_any_defined(getProcDefinition(gd, ld, proc)) ||\n        return (_break_default_action(ld), pop)',
          new='true || return (_break_default_action(ld), pop)'),
     dict(id='WAMGAP1-CB9 callBreakHook runs the hook without PL_Q_PASS_EXCEPTION (KILL W2: a hook that throws leaves the ball pending)',
          file=WAM, targets=[W2],

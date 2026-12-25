@@ -84,7 +84,9 @@ end
     t = LK.PL_new_term_refs(ld, 3)
     top = ld.gTop
     @test LK.term_variables(ld, t, t + 1, 0, 0)
-    @test ld.gTop == top + 3                        # the list cell only
+    # pl-fli.c PL_copy_term_ref globalises the unbound `vars` (globalizeTermRef: one cell), PL_unify_list makes the list cell (three);
+    # the head is bound to the slot's variable without a cell.
+    @test ld.gTop == top + 4
     @test LK.PL_get_arg(ld, 1, t + 1, t + 2)
     @test LK.PL_is_variable(ld, t) && LK.PL_same_term(ld, t, t + 2)
 end

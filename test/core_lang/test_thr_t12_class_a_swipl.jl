@@ -162,7 +162,7 @@ end
     @test ts.mutex_table !== nothing
     # a named mutex
     ok, _ = _mc(ld, LK.mutex_create1, _rs("t12a"))
-    @test ok && !LK.holdsLock(gd, LK.L_UMUTEX)
+    @test ok && lk_lock_free(gd, LK.L_UMUTEX)
     m = _named(ld, "t12a")
     @test m !== nothing && !m.anonymous && m.owner == 0 && m.count == 0 && !m.destroyed &&
         !m.auto_destroy && m.initialized
@@ -172,11 +172,11 @@ end
     # the taken name
     ok, _ = _mc(ld, LK.mutex_create1, _rs("t12a"))
     @test !ok && _formal(ld) == ["permission_error", "create", "mutex", "t12a"]
-    @test !LK.holdsLock(gd, LK.L_UMUTEX)
+    @test lk_lock_free(gd, LK.L_UMUTEX)
     # neither an atom nor a variable
     ok, _ = _mc(ld, LK.mutex_create1, _rg(1))
     @test !ok && _formal(ld) == ["type_error", "mutex", "<other>"]
-    @test !LK.holdsLock(gd, LK.L_UMUTEX)
+    @test lk_lock_free(gd, LK.L_UMUTEX)
     # an anonymous mutex: a blob, unified with the variable; two of them differ
     v1 = _ref_var(ld)
     ok, _ = _mc(ld, LK.mutex_create1, v1)
@@ -205,7 +205,7 @@ end
     @test !ok && _formal(ld) == ["uninstantiation_error", "foo"]
     ok, _ = _mc(ld, LK.mutex_create2, _ref_var(ld), _opts(_rf("alias", _rs("t12a"))))
     @test !ok && _formal(ld) == ["permission_error", "create", "mutex", "t12a"]
-    @test !LK.holdsLock(gd, LK.L_UMUTEX)
+    @test lk_lock_free(gd, LK.L_UMUTEX)
 end
 
 @testset "THR-T12 r02: lock and unlock count, the owner, the errors of mutex_unlock/1 (pl-mutex.c PL_mutex_lock, PL_mutex_unlock, mutex_unlock; swipl: 'not owner', 'not locked', existence_error(mutex, M))" begin
@@ -371,7 +371,7 @@ end
         _formal(ld) == ["existence_error", "mutex", "t12d1"]
     ok, _ = _mc(ld, LK.mutex_destroy, _rs("t12d1"))
     @test !ok && _formal(ld) == ["existence_error", "mutex", "t12d1"]
-    @test !LK.holdsLock(gd, LK.L_UMUTEX)
+    @test lk_lock_free(gd, LK.L_UMUTEX)
     # a held mutex: marked, destroyed by the last unlock only
     ok, _ = _mc(ld, LK.mutex_lock, _rs("t12d2"))
     m2 = _named(ld, "t12d2")

@@ -279,7 +279,7 @@ MUTANTS = [
          new="    nothing\n\n    # THE IDG ARM IS UNREACHABLE BY A PORTED CALLER, AND STAYS A REFUSAL"),
     dict(id="TB1-L3 reset_answer_table's flags argument is read nowhere (EQUIVALENT: RAT_CLEANUP and 0 give the same reset)",
          file=TAB, targets=[TV],
-         old="reset_answer_table(gd, atrie, variant_table.magic == TRIE_CMAGIC ? RAT_CLEANUP : 0, ld)",
+         old='reset_answer_table(\n            gd, atrie, variant_table.magic == TRIE_CMAGIC ? RAT_CLEANUP : 0, ld\n        )',
          new="reset_answer_table(gd, atrie, variant_table.magic == TRIE_CMAGIC ? 0 : RAT_CLEANUP, ld)",
          equivalent="src/pl-tabling.jl:537-554: the body of reset_answer_table never reads its `flags` parameter (the RAT_CLEANUP, RAT_BULK paths of pl-tabling.c are the "
                     "worklist, IDG and tracked-table branches, refused by name here, :543-549), so the argument :568 passes does not change the result"),

@@ -11,6 +11,8 @@ include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 include(joinpath(@__DIR__, "rules_common.jl"))
 
 _wr_b(s::String) = Vector{UInt8}(codeunits(s))
+# what a `const char *` of PL_get_atom_chars names: the atom's bytes up to the 0 byte that follows the text
+_wr_cs(b::Vector{UInt8}) = b[1:(something(findfirst(==(0x00), b), length(b) + 1) - 1)]
 _wr_never(name::String) = (args...) -> error("$name must not be called")
 const _WR_HKCU = Ptr{Cvoid}(typemax(UInt) - UInt(0x7ffffffe))              # (HKEY)(ULONG_PTR)((LONG)0x80000001), 64 bits
 
@@ -156,7 +158,7 @@ end
     L = Any[]
     w = _wr_w(
         reg_open_key=(k, s, m) ->
-            (push!(L, (k, s, m)); (0, Ptr{Cvoid}(0xffff_ffff_0000_0010 % UInt)))
+            (push!(L, (k, _wr_cs(s), m)); (0, Ptr{Cvoid}(0xffff_ffff_0000_0010 % UInt)))
     )
     v = _wr_new(ld)
     cu, sub, rd = _wr_atom(ld, "current_user"),
@@ -186,7 +188,7 @@ end
         (LK.pl_reg_delete_value, :reg_delete_value, "delete")
     )
         got = Any[]
-        w = _wr_w(; (call => ((k, s) -> (push!(got, (k, s)); 0)),)...)
+        w = _wr_w(; (call => ((k, s) -> (push!(got, (k, _wr_cs(s))); 0)),)...)
         @test f(ld, st, w, cu, sub) && got == [(_WR_HKCU, _wr_b("Software"))]
         w = _wr_w(; (call => ((k, s) -> 5),)...)
         @test !f(ld, st, w, cu, sub)
@@ -234,7 +236,7 @@ end
     end
     @test val(3, UInt8[1, 255, 0], 3) == "binary([1,255,0])"
     @test val(4, UInt8[0x01, 0x02, 0x00, 0xff]) == "4278190593"         # DWORD, unsigned
-    @test val(5, UInt8[0x01, 0x02, 0x03, 0x04]) == "16909060"           # the bytes the other way round
+    @test val(5, UInt8[0x01, 0x02, 0x03, 0x04]) == "168363780"          # each part is `% 0xff`, as plregtry.c has it: 10, 9, 7, 4
     @test val(11, fill(0xff, 8)) == "-1"                                # QWORD as an int64
     @test val(2, _wr_b("%TEMP%\0x")) == "expand('%TEMP%')"
     @test val(6, _wr_b("to\0")) == "link(to)"
@@ -305,7 +307,7 @@ end
     got = Any[]
     w = _wr_w(
         reg_create_key=(k, n, c, ops, mode) ->
-            (push!(got, (k, n, c, ops, mode)); (0, Ptr{Cvoid}(99)))
+            (push!(got, (k, _wr_cs(n), _wr_cs(c), ops, mode)); (0, Ptr{Cvoid}(99)))
     )
     cu, name, class = _wr_atom(ld, "current_user"), _wr_atom(ld, "New"), _wr_atom(ld, "")
     v = _wr_new(ld)

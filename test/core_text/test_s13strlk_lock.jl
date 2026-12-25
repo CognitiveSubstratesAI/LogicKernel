@@ -1,3 +1,4 @@
+# ORIGINAL: a test of this kernel's own, no swipl-devel counterpart.
 # The lock count of the current and user streams (pl-file.c getOutputStream, getInputStream, setupOutputRedirect; pl-fmt.c
 # format_impl): write/1, print/2, format/2,3 and reads to and from the current streams and `user` give every lock back,
 # on success and on an error; a byte an unbuffered stream cannot write is an error at once (pl-stream.c S__flushbufc).

@@ -229,7 +229,7 @@ end
     @test LK.gc_thread(gd3, hg) === nothing
     @test gd3.thread.handles[hg.serial] === nothing
     @test gd3.thread.gced_threads === hf
-    @test !LK.holdsLock(gd3, LK.L_THREAD)
+    @test lk_lock_free(gd3, LK.L_THREAD)
 end
 
 @testset "THR-A23 r06 gc_thread starts the collector (pl-thread.c:1560-1600, 1610-1640)" begin
@@ -302,7 +302,7 @@ end
     @test ie.joining_by == -1                                   # COMPARE_AND_SWAP_INT(&info->joining_by, 0, -1)
     @test !ie.detached
     @test ie.status == LK.PL_THREAD_UNUSED && ts.infos[ie.pl_tid] === nothing
-    @test !LK.holdsLock(gd, LK.L_THREAD)
+    @test lk_lock_free(gd, LK.L_THREAD)
     # not alive and detached: it joins nobody, the record is freed all the same
     iff = _dead_info!(gd)
     iff.detached = true
@@ -350,7 +350,7 @@ end
     @test cleared[]
     @test ij.thread_data === nothing && ij.status == LK.PL_THREAD_UNUSED &&
         ts.infos[ij.pl_tid] === nothing
-    @test !LK.holdsLock(gd, LK.L_THREAD)
+    @test lk_lock_free(gd, LK.L_THREAD)
 end
 
 @testset "THR-A23 r08 thread_gc_loop and start_thread_gc_thread (pl-thread.c:1610-1650)" begin
@@ -374,7 +374,7 @@ end
     @test !ts.thread_gc_running
     @test all(h -> ts.handles[h.serial] === nothing, hs)
     @test all(i -> i.status == LK.PL_THREAD_UNUSED && ts.infos[i.pl_tid] === nothing, infos)
-    @test !LK.holdsLock(gd, LK.L_THREAD)
+    @test lk_lock_free(gd, LK.L_THREAD)
     # an interactor on the chain goes to the argument, in the chain's order
     ts.thread_gc_running = true
     i1, i2 = LK.alloc_thread(gd), _dead_info!(gd)

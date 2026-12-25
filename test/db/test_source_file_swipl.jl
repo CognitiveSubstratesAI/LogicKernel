@@ -15,7 +15,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _TL = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}, Bool})
+const _TL = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _tls(x) = lk_sym(_TL, Symbol(x))
 
 _codes(s::String) = "[" * join(Int.(collect(s)), ",") * "]"
@@ -514,12 +514,12 @@ _swipl() = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("sw
         @test findfirst(_codes("baz"), p01) !== nothing &&
             findfirst(_codes("baz"), p01) < findfirst(_codes("foo"), p01) &&
             findfirst(_codes("bar"), p01) < findfirst(_codes("foo"), p01)               # [baz, bar, foo, d]: newest first
-        # measured on swipl 10.1.19 (2026-10-29): domain f08 f18 g04; existence g02 g07; instantiation s07 p03 f10 f12 g05 g06 g08 c05 c12 a04;
-        # type s08 s09 p04 f09 f11 g03 g09 c04 c11 c13 a05
+        # measured on swipl 10.1.20: domain f08 f18 g04; existence g02 g07; instantiation s07 p03 f10 f12 g05 g06 g08 c05 c12 a04 q08 q11;
+        # type s08 s09 p04 f09 f11 g03 g09 c04 c11 c13 a05 q09 q10
         @test count(l -> occursin(_codes("domain_error"), l), sw) == 3
         @test count(l -> occursin(_codes("existence_error"), l), sw) == 2
-        @test count(l -> occursin(_codes("instantiation_error"), l), sw) == 10
-        @test count(l -> occursin(_codes("type_error"), l), sw) == 11
+        @test count(l -> occursin(_codes("instantiation_error"), l), sw) == 12
+        @test count(l -> occursin(_codes("type_error"), l), sw) == 13
         @test any(
             l ->
                 startswith(l, "t_t01 ") && occursin(_codes("user"), l) &&
@@ -749,11 +749,13 @@ _known(gd, name) = LK.lookupSourceFile_unlocked(gd, _tls(name), false)
 @testset "releaseSourceFile destroys a file with no reference, no procedure, no module, no current procedure, that is no system file" begin
     gd = LK.PL_global_data{_TL}()                    # booted: system:'$clear_source_admin'/1 is defined
     ld = LK.PL_local_data{_TL}(gd)
-    proc = LK.lookupProcedure(sym_key(_tls("s13_rel")), 1, LK.MODULE_user(gd))
+    proc = LK.lookupProcedure(_tls("s13_rel"), 1, LK.MODULE_user(gd))
     mod = LK.lookupModule(gd, _tls("s13_relm"))
     name = "/no/such/s13_rel"
     fresh() = LK.lookupSourceFile(gd, _tls(name), true)                       # one reference
-    n = LK.highSourceFileIndex(gd)
+    n = something(                                                            # the first hole (the boot may have released files), else the next index
+        findfirst(x -> x.magic != LK.SF_MAGIC, gd.files_array), LK.highSourceFileIndex(gd)
+    )
 
     sf = fresh()
     @test (@atomic sf.references) == 1 && sf.index == n
@@ -812,10 +814,12 @@ end
     s = LK.Sopenmem(bufp, sizep, "w")
     old = ld.IO_streams[LK.SNO_USER_ERROR + 1]
     ld.IO_streams[LK.SNO_USER_ERROR + 1] = s
+    ld.S__iob[LK.SNO_USER_ERROR + 1] = s
     try
         LK.releaseSourceFile(gd, ld, sf)
     finally
         ld.IO_streams[LK.SNO_USER_ERROR + 1] = old
+        ld.S__iob[LK.SNO_USER_ERROR + 1] = old
     end
     LK.Sclose(s)
     @test String(bufp[][1:sizep[]]) ==

@@ -22,6 +22,7 @@ function _gd_ld()
     gd = LK.PL_global_data{_P}()
     ld = LK.PL_local_data{_P}(gd)
     ld.GD = gd
+    LK.TLD_set_LD(nothing)          # the constructor made this task the main thread; the rows are about one attached to nothing
     return gd, ld
 end
 
@@ -79,12 +80,15 @@ function _formal(ld)::Union{Nothing, Vector{String}}
 end
 
 # an engine that is an interactor: `is_engine` BEFORE the handle (the handle then has its mutex), the flag set; the calling task keeps its slot
-function _interactor!(gd, ld, attr=nothing)
-    e = LK.PL_create_engine(ld, attr)
+# (in the order of `$engine_create/3`, pl-thread.c:4117-4131: `is_engine` first, so the handle has its mutex; the alias last)
+function _interactor!(gd, ld, alias::Union{Nothing, Symbol}=nothing)
+    e = LK.PL_create_engine(ld)
     info = e.thread_info
     info.is_engine = true
     h = LK.create_thread_handle(gd, info)
     h.flags |= LK.TH_IS_INTERACTOR
+    alias === nothing ||
+        @assert LK.aliasThread!(ld, info.pl_tid, _sym(:engine), _sym(alias))
     return e, info, h
 end
 
@@ -176,7 +180,7 @@ end
         @test LK.PL_create_engine(ld) === nothing
         @test LK.GLOBAL_LD() === ld && ld.thread_info.has_tid
         gd.thread_enabled = true
-        @test !LK.holdsLock(gd, LK.L_THREAD)
+        @test lk_lock_free(gd, LK.L_THREAD)
     end
 end
 
@@ -222,7 +226,7 @@ end
         @test e4.thread_info.has_tid
         @test LK.PL_destroy_engine(e4) === false
         @test e4.thread_info.status == LK.PL_THREAD_RUNNING
-        @test !LK.holdsLock(gd, LK.L_THREAD)
+        @test lk_lock_free(gd, LK.L_THREAD)
     end
 end
 
@@ -253,7 +257,7 @@ end
     _clean() do
         gd, ld = _gd_ld()
         ts = gd.thread
-        e, info, h = _interactor!(gd, ld, LK.PL_thread_attr(alias="eng"))
+        e, info, h = _interactor!(gd, ld, :eng)
         # by its blob
         t = _ref_blob(ld, h.symbol)
         @test LK.get_interactor(gd, ld, t, true) === h
@@ -335,7 +339,7 @@ end
     _clean() do
         gd, ld = _gd_ld()
         ts = gd.thread
-        e, info, h = _interactor!(gd, ld, LK.PL_thread_attr(alias="eng"))
+        e, info, h = _interactor!(gd, ld, :eng)
         tid = info.pl_tid
         LK.activate_interactor(h)
         @test info.open_count == 1 && LK.GLOBAL_LD() === e
@@ -349,7 +353,7 @@ end
         # the alias stays valid for the last engine_next/2
         @test ts.thread_table[_key(:eng)] == tid
         @test LK.get_interactor(gd, ld, _ref_atom(ld, :eng), true) === h
-        @test !LK.holdsLock(gd, LK.L_THREAD)
+        @test lk_lock_free(gd, LK.L_THREAD)
         # an interactor that has no alias
         e2, info2, h2 = _interactor!(gd, ld)
         LK.activate_interactor(h2)
@@ -364,12 +368,14 @@ end
     _clean() do
         gd, ld = _gd_ld()
         ts = gd.thread
-        e, info, h = _interactor!(gd, ld, LK.PL_thread_attr(alias="eng"))
+        e, info, h = _interactor!(gd, ld, :eng)
         tid = info.pl_tid
         mx = h.interactor_mutex
         @test mx isa ReentrantLock
         h.flags |= LK.TH_INTERACTOR_NOMORE | LK.TH_INTERACTOR_DONE
-        h.interactor_package = LK.record{_P}(1, 0, UInt32(0), UInt8[], _P[])
+        fid = LK.PL_open_foreign_frame(ld)
+        h.interactor_package = LK.PL_record(ld, LK.PL_new_term_ref(ld))     # engine_post/2's record
+        LK.PL_discard_foreign_frame(ld, fid)
         @test LK.destroy_interactor!(gd, h, true, false) === nothing
         @test (@atomic ts.engines_finished) == 1
         @test h.info === nothing
@@ -400,7 +406,7 @@ end
         unlock(mx3)
         @test (@atomic ts.engines_finished) == 3
         # after done_interactor!: the engine is gone already, nothing is counted again, DONE is cleared, the alias is removed
-        e4, info4, h4 = _interactor!(gd, ld, LK.PL_thread_attr(alias="eng4"))
+        e4, info4, h4 = _interactor!(gd, ld, :eng4)
         LK.activate_interactor(h4)
         LK.done_interactor!(gd, h4)
         @test (@atomic ts.engines_finished) == 4 && haskey(ts.thread_table, _key(:eng4))
@@ -408,7 +414,7 @@ end
         @test (@atomic ts.engines_finished) == 4
         @test h4.flags == LK.TH_IS_INTERACTOR
         @test !haskey(ts.thread_table, _key(:eng4)) && h4.alias === nothing
-        @test !LK.holdsLock(gd, LK.L_THREAD)
+        @test lk_lock_free(gd, LK.L_THREAD)
     end
 end
 
@@ -416,7 +422,7 @@ end
     _clean() do
         gd, ld = _gd_ld()
         ts = gd.thread
-        e, info, h = _interactor!(gd, ld, LK.PL_thread_attr(alias="eng"))
+        e, info, h = _interactor!(gd, ld, :eng)
         # a handle without an alias: nothing
         @test LK._unalias_handle!(gd, h) === nothing
         @test h.alias === nothing && haskey(ts.thread_table, _key(:eng))
@@ -505,6 +511,8 @@ end
     # swipl (oracle): with the autoload flag off, `user:attach_console` raises existence_error(procedure, attach_console/0) and the call answers `no`;
     # with autoload on, a booted swipl autoloads library(threadutil) and answers `yes`. This database has no `$undefined_procedure/4` hook, so the
     # autoload flag is switched off to reach the existence-error path swipl takes (pending a state probe of the autoload-on path, S04B-FIX3 option A).
+    # The flag itself too, as set_prolog_flag/2 does: `'$undefined_procedure'/4` (boot/init.pl:965) reads the flag, not the mask bit.
+    LK.setPrologFlag(gd, "autoload", LK.FT_ATOM, "false")
     LK.clearPrologFlagMask!(ld, LK.PLFLAG_AUTOLOAD)
     @test LK.attachConsole(gd, ld) === false
     LK.PL_clear_exception(ld)

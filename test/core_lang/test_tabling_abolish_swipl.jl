@@ -696,12 +696,12 @@ end
 
 @testset "clear_variant_table while a reader holds the variant table: the last reader empties it (TB5 R-G)" begin
     gd, ld, atries, variants = _ab_fresh()
-    variants.references = 1                                     # a reader
+    @atomic variants.references = 1                             # a reader
     @test LK.clear_variant_table(ld) === nothing
     @test ld.tabling.variant_table == 0
     @test variants.magic == LK.TRIE_CMAGIC
-    @test variants.references == 1 && variants.value_count == 3 # empty_trie leaves a trie in use alone (pl-trie.jl:321-331)
-    variants.references = 0                                     # the last reader leaves: trie_clean empties it
+    @test (@atomic variants.references) == 1 && variants.value_count == 3 # empty_trie leaves a trie in use alone (pl-trie.jl:321-331)
+    @atomic variants.references = 0                             # the last reader leaves: trie_clean empties it
     LK.trie_clean(gd, variants)
     @test variants.value_count == 0
 end
@@ -802,8 +802,8 @@ ab_clear(done) :- retractall(ab_seen(_)).
 ab_seenl(A) :- findall(S, (ab_seen(PI), format(atom(S), "~q", [PI])), L),
     ( L == [] -> A = none ; atomic_list_concat(L, ',', A) ).
 ab_use_ev(done) :- prolog_listen(untable, ab_ev).
-ab_use_throw(done) :- prolog_unlisten(untable, ab_ev), prolog_listen(untable, ab_evthrow).
-ab_use_fail(done) :- prolog_unlisten(untable, ab_evthrow), prolog_listen(untable, ab_evfail).
+ab_use_throw(done) :- prolog_listen(untable, ab_evthrow).
+ab_use_fail(done) :- prolog_unlisten(untable, ab_ev), prolog_listen(untable, ab_evfail).
 ab_use_none(done) :- prolog_unlisten(untable, ab_evfail).
 ab_drop2(done) :- retract('$tabled'(ab_t2(_), variant)), !.
 ab_drop1(done) :- retract('$tabled'(ab_t1(_))), !.

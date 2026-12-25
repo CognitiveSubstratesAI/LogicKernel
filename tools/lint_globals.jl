@@ -30,9 +30,77 @@
 # error, and an entry that matches no binding is a violation — a stale entry would otherwise
 # pre-approve whatever later takes that name.
 #
+# A GROUP (`LINT_GROUPS`: one `_lint_rows` call, one reason for several bindings) names every binding it covers, and the
+# lint counts it: the state the scan found that is declared in the files of the group's bindings and that no other row
+# names must be as many as the group's list. An empty list or a count of 0 is a violation too: it would compare nothing.
+#
 # Usage:
 #   from the suite — `test/test_lint_globals.jl` includes this file and runs it;
 #   standalone     — `julia --project=. tools/lint_globals.jl`  (exit 0 clean, 1 violations)
+
+"The allowlist entries of the space-separated bindings `names` of LogicKernel that share the reason `why`."
+_lint_rows(names::String, why::String) =
+    Tuple("LogicKernel." * n => why for n in split(names))
+
+"""The groups of the allowlist: each names all its bindings, which share one reason; the lint counts them."""
+const LINT_GROUPS = (
+    # the packages (packages/): process-wide where the C is (S13G1E; read, by name and use, not run)
+    _lint_rows(
+        "log_stream create_process_method _PROCESS_DETACHED NBIO_SOCKETS NBIO_NEXT GETHOSTNAME_CACHE " *
+        "_SGML_QUOTE_CLASS _SGML_FIRST_ITEM _SGML_LAST_ITEM _SGML_CATALOG _SGML_CATALOG_DONE _find_map_empty " *
+        "ssl_debug_level crypto_debug_level dh_2048 root_cacert_stack zlib_debuglevel tipc_version el_signal_state " *
+        "always_signals always_signals_prepared el_signals cont_signals sweep_state jpl_native_state _share_existing " *
+        "_share_new",
+        "upstream's own process-wide `static` of the same purpose, set by its predicates or at its first use."
+    ),
+    _lint_rows(
+        "janus_statics enum_constructor _func_Fraction_cache _py_hex_cache janus_call_api_cache " *
+        "said_deprecated_setattr mod_janus_cache swipl_apply_once_empty swipl_module_state swiplMethods swipl_module " *
+        "janus_init_api_cache py_term_constructor_cache py_thread py_os_thread py_program_name janus_run_api_cache " *
+        "py_iter_states py_state",
+        "the state of the one Python interpreter a process can hold (janus.c, mod_swipl.c keep it in " *
+        "process-wide statics)."
+    ),
+    _lint_rows(
+        "crypt_mutex _PROCESS_DETACHED_LOCK _PROCESSES_LOCK NBIO_LOCK _SGML_CATALOG_MUTEX _SGML_HANDLE_LOCK " *
+        "janus_records_lock py_iter_states_lock janus_init_lock crypto_handles_lock ssl_contexts_lock rdf_lock " *
+        "atom_maps_lock",
+        "a process-wide lock, as the C's static mutex; it guards the state named beside it and holds none itself."
+    ),
+    _lint_rows(
+        "_SGML_PARSERS _SGML_DTDS",
+        "the live handles by number, where the C hands the address of the struct to Prolog."
+    ),
+    _lint_rows(
+        "SOCKET_ERRNO_SYMBOLS SOCKET_H_ERRNO_SYMBOLS SOCKET_GAI_ERRNO_SYMBOLS _SGML_ATTRIBUTE_MAP _SGML_CDATA_MAP " *
+        "bsd_des _UTS39 _PS_BOUNDING_BOX _TEX_CHAR_TYPE tipc_config_options",
+        "a table that is built once and only read (no function writes it); the C has it as a static array, a " *
+        "switch or a pattern."
+    ),
+    _lint_rows(
+        "_DLERROR process_encoding",
+        "an address or value of the process, found at its first use and the same for every database."
+    ),
+    # S13CIFIX36: the names CI job 160067437855 reported and no row held
+    _lint_rows(
+        "NBIO_DEBUGGING processes _skiplist_next jpl_key_done",
+        "upstream's own process-wide `static` (nonblockio.c debugging, process.c processes, skiplist.c next, jpl.c " *
+        "jpl_key_done), atomic or under _PROCESSES_LOCK."
+    ),
+    _lint_rows(
+        "jpl_key_exiting janus_record_last",
+        "one flag and one counter of the process, atomic: whether it is ending, and the last record number handed out."
+    ),
+    _lint_rows(
+        "prolog_locale NO_LOCALE_REFERENCES",
+        "pl-fmt.c's static locale, never written, and the atomic reference count shared by the locales with no " *
+        "object behind them: nothing is freed by it."
+    ),
+    _lint_rows(
+        "SNAPSHOT_ANONYMOUS",
+        "the sentinel of an anonymous snapshot: compared by identity, never written."
+    )
+)
 
 """Qualified binding name => why it is allowed to be module-level state. Empty: nothing is."""
 const LINT_ALLOWLIST = (
@@ -106,14 +174,20 @@ const LINT_ALLOWLIST = (
     "LogicKernel.SN_NULL" =>
         "utilities.c's NULL buffer of the stemmers (packages/nlp/snowball_runtime.jl): compared by identity " *
         "and never written (`slice_to`/`assign_to` take a new buffer instead of resizing it), so it " *
-        "carries no state between callers."
+        "carries no state between callers.",
+    Iterators.flatten(LINT_GROUPS)...
 )
 
 """Directories, relative to the repository, whose never-written `const` tables are allowed."""
-const LINT_TABLE_DIRS = ("packages/nlp/stemmer",)
+const LINT_TABLE_DIRS = (
+    "packages/nlp/stemmer", "packages/clib", "packages/ssl", "packages/libedit"
+)
 
 """Directories, relative to the repository, searched for a write of such a table."""
 const LINT_WRITER_DIRS = ("src", "packages", "ext")
+
+# A binding at the start of a line: `const name =`, `global name =`, `name::T =`.
+const _LINT_BINDING = r"^(?:(?:const|global)[ \t]+)*([A-Za-z_]\w*)[ \t]*(?:::[^=\n]+)?=(?!=)"m
 
 const _LINT_DECLARED = r"^const[ \t]+([A-Za-z_]\w*)[ \t]*=[ \t]*(?:UInt8|SN_among)\["m
 
@@ -158,6 +232,46 @@ function lint_never_written(root::AbstractString; table_dirs=LINT_TABLE_DIRS,
 end
 
 """
+    lint_declared(root; dirs) -> Dict{String, Set{String}}
+
+The files under `dirs` that declare each module-level name.
+"""
+function lint_declared(root::AbstractString; dirs=LINT_WRITER_DIRS)
+    declared = Dict{String, Set{String}}()
+    for f in _lint_julia_files(root, dirs), m in eachmatch(_LINT_BINDING, read(f, String))
+        push!(get!(Set{String}, declared, String(m[1])), f)
+    end
+    return declared
+end
+
+"""
+    _lint_count!(violations, groups, found, allowed, declared)
+
+Compare each group's list with its count: the bindings of `found` (the state the scan saw) that are declared in a file of
+the group's bindings and that no other row of `allowed` names. Both must be non-empty and equal.
+"""
+function _lint_count!(violations::Vector{String}, groups, found::Set{String},
+    allowed::Dict{String, String}, declared::Dict{String, Set{String}})::Nothing
+    files_of(qn) = get(declared, String(last(split(qn, '.'))), Set{String}())
+    for (i, group) in enumerate(groups)
+        own = String[first(p) for p in group]
+        files = Set{String}()
+        foreach(qn -> union!(files, files_of(qn)), own)
+        elsewhere = setdiff(keys(allowed), own)
+        counted = [q for q in found if !(q in elsewhere) && !isdisjoint(files_of(q), files)]
+        if isempty(own) || isempty(counted) || length(counted) != length(own)
+            unnamed = join(sort!(setdiff(counted, own)), " ")
+            push!(
+                violations,
+                "group $i: $(length(counted)) binding(s) counted, $(length(own)) named; " *
+                "not named: $(isempty(unnamed) ? "none" : unnamed)"
+            )
+        end
+    end
+    return nothing
+end
+
+"""
     _lint_frozen(v, depth = 0) -> Bool
 
 True when `v` cannot change after construction: isbits, a `Symbol`/`String`/`Module`/`Type`, or an
@@ -188,30 +302,40 @@ _lint_generated(n::Symbol, v)::Bool =
     )
 
 """
-    lint_globals(m::Module; allow = LINT_ALLOWLIST, tables = lint_never_written(repository))
+    lint_globals(m::Module; allow = LINT_ALLOWLIST, tables = lint_never_written(repository),
+                 groups = LINT_GROUPS, declared = lint_declared(repository))
         -> (; violations::Vector{String}, inspected::Int)
 
 Every module-level binding of `m` and its submodules that is not `const` or whose value is not
 frozen, minus the allowlist and the never-written `tables`. `inspected` counts the bindings examined, so a caller can assert the
-scan saw something — an empty violation list from a scan of nothing proves nothing.
+scan saw something — an empty violation list from a scan of nothing proves nothing. `groups` are rows of `allow` whose
+count is compared with their list (`_lint_count!`); with another `allow` there are none unless they are given.
 """
 function lint_globals(m::Module; allow=LINT_ALLOWLIST,
-    tables::Set{String}=lint_never_written(dirname(@__DIR__)))
+    tables::Set{String}=lint_never_written(dirname(@__DIR__)),
+    groups=allow === LINT_ALLOWLIST ? LINT_GROUPS : (),
+    declared::Dict{String, Set{String}}=if isempty(groups)
+        Dict{String, Set{String}}()
+    else
+        lint_declared(dirname(@__DIR__))
+    end)
     allowed = Dict{String, String}()
     for (k, why) in allow
         isempty(strip(why)) && error("lint_globals: allowlist entry `$k` has no reason")
         allowed[k] = why
     end
-    used = Set{String}()
+    found = Set{String}()
     violations = String[]
-    inspected = _lint_scan!(violations, used, m, allowed, tables, Set{Module}())
+    inspected = _lint_scan!(violations, found, m, allowed, tables, Set{Module}())
     for k in sort!(collect(keys(allowed)))
-        k in used || push!(violations, "$k: STALE allowlist entry — no such binding")
+        k in found || push!(violations, "$k: STALE allowlist entry — no such binding")
     end
+    _lint_count!(violations, groups, found, allowed, declared)
     return (; violations, inspected)
 end
 
-function _lint_scan!(out::Vector{String}, used::Set{String}, m::Module,
+# `found` takes the name of every binding that is state, allowed or not.
+function _lint_scan!(out::Vector{String}, found::Set{String}, m::Module,
     allowed::Dict{String, String}, tables::Set{String}, seen::Set{Module})::Int
     m in seen && return 0
     push!(seen, m)
@@ -221,17 +345,15 @@ function _lint_scan!(out::Vector{String}, used::Set{String}, m::Module,
         qn = string(nameof(m), ".", n)
         inspected += 1
         if !isdefined(m, n)
-            if haskey(allowed, qn)
-                push!(used, qn)
-            else
+            push!(found, qn)
+            haskey(allowed, qn) ||
                 push!(out, "$qn: declared but never assigned — a mutable global slot")
-            end
             continue
         end
         v = getfield(m, n)
         if v isa Module
             v !== m && parentmodule(v) === m &&
-                (inspected += _lint_scan!(out, used, v, allowed, tables, seen))
+                (inspected += _lint_scan!(out, found, v, allowed, tables, seen))
             continue
         end
         _lint_generated(n, v) && continue
@@ -244,7 +366,8 @@ function _lint_scan!(out::Vector{String}, used::Set{String}, m::Module,
             nothing
         end
         bad === nothing && continue
-        haskey(allowed, qn) ? push!(used, qn) : push!(out, "$qn: $bad")
+        push!(found, qn)
+        haskey(allowed, qn) || push!(out, "$qn: $bad")
     end
     return inspected
 end

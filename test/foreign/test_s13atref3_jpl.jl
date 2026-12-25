@@ -1,4 +1,4 @@
-# ORIGINAL (S13ATREF3): white-box: the atom references of JPL (jpl.c 975-1000, 4110-4125, 4540-4552); no swipl-devel
+# ORIGINAL: (S13ATREF3) white-box: the atom references of JPL (jpl.c 975-1000, 4110-4125, 4540-4552); no swipl-devel
 # counterpart (test_jpl.pl needs a JVM). No JVM: the `JNIEnv` is a table of Julia functions, as in test_s13jpl10_wb.jl.
 # Expected values, read off jpl.c: a Java String unified with a term leaves no reference of its own; an `atom_t` of
 # Prolog.new_atom holds one reference, which Prolog.unregister_atom drops.
@@ -6,6 +6,7 @@
 using Test, LogicKernel
 const LK = LogicKernel
 
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _A3J = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
@@ -17,16 +18,18 @@ _a3j_GetStringLength(env::Ptr{Cvoid}, s::Ptr{Cvoid})::Int32 = Int32(length(_a3j_
 _a3j_GetStringChars(env::Ptr{Cvoid}, s::Ptr{Cvoid}, copy::Ptr{UInt8})::Ptr{UInt16} =
     pointer(_a3j_string)
 _a3j_ReleaseStringChars(env::Ptr{Cvoid}, s::Ptr{Cvoid}, p::Ptr{UInt16})::Cvoid = nothing
-_a3j_AllocObject(env::Ptr{Cvoid}, c::Ptr{Cvoid})::Ptr{Cvoid} = Ptr{Cvoid}(0x40)
+_a3j_AllocObject(env::Ptr{Cvoid}, c::Ptr{Cvoid})::Ptr{Cvoid} = Ptr{Cvoid}(UInt(0x40))
 _a3j_GetLongField(env::Ptr{Cvoid}, o::Ptr{Cvoid}, f::Ptr{Cvoid})::Int64 = _a3j_holder[]
 function _a3j_SetLongField(env::Ptr{Cvoid}, o::Ptr{Cvoid}, f::Ptr{Cvoid}, v::Int64)::Cvoid
     _a3j_holder[] = v
     return nothing
 end
 
+# A `@cfunction` signature names no local variable.
+const P = Ptr{Cvoid}
+
 "Call `f(env)` with a fake `JNIEnv *`."
 function _a3j_with_env(f)
-    P = Ptr{Cvoid}
     table = fill(C_NULL, 230)
     s = LK.jni_env_slot
     table[s.IsInstanceOf + 1] = @cfunction(_a3j_IsInstanceOf, UInt8, (P, P, P))
@@ -49,7 +52,7 @@ end
 "The reference count of the atom of the Java String."
 function _a3j_count(ld)::Int
     w = LK._atom_word!(ld, lk_sym(_A3J, :s13atref3_jstring))
-    return Int(LK.ATOM_REF_COUNT(LK.atomValue(ld.atoms, w).references))
+    return Int(LK.ATOM_REF_COUNT((@atomic LK.atomValue(ld.atoms, w).references)))
 end
 
 @testset "jpl.c jni_jobject_to_term: a String's atom keeps no reference ($LK_TERM_IMPL)" begin
@@ -58,9 +61,11 @@ end
     _a3j_with_env() do env
         t = LK.PL_new_term_ref(ld)
         @test_logs min_level = Base.CoreLogging.Warn begin          # no "OOPS: ... -1 references"
-            @test LK.jni_jobject_to_term(LK.jpl_statics(), ld, Ptr{Cvoid}(0x10), t, env)
+            @test LK.jni_jobject_to_term(
+                LK.jpl_statics(), ld, Ptr{Cvoid}(UInt(0x10)), t, env
+            )
         end
-        @test LK.PL_get_atom(ld, t) == lk_sym(_A3J, :s13atref3_jstring)
+        @test lk_eq(LK.PL_get_atom(ld, t), lk_sym(_A3J, :s13atref3_jstring))
     end
     @test _a3j_count(ld) == c
 end
@@ -76,8 +81,10 @@ end
     LK.TLD_set_LD(ld)
     try
         _a3j_with_env() do env
-            holder = LK.Java_org_jpl7_fli_Prolog_new_1atom(env, C_NULL, Ptr{Cvoid}(0x10))
-            @test holder == Ptr{Cvoid}(0x40)
+            holder = LK.Java_org_jpl7_fli_Prolog_new_1atom(
+                env, C_NULL, Ptr{Cvoid}(UInt(0x10))
+            )
+            @test holder == Ptr{Cvoid}(UInt(0x40))
             @test LK._jpl_word(_a3j_holder[]) ==
                 LK._atom_word!(ld, lk_sym(_A3J, :s13atref3_jstring))
             @test _a3j_count(ld) == c + 1

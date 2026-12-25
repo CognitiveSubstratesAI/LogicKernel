@@ -4,7 +4,7 @@
 using Test, LogicKernel
 const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _J10 = lk_term_type(Union{Int64, Float64, String})
+const _J10 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 function _j10_engine()
     gd = LK.setupProlog(_J10)
@@ -28,10 +28,12 @@ end
     @test ld.exception_term != 0
     f = LK.PL_new_term_ref(ld)
     @test LK.PL_get_arg(ld, 1, ld.exception_term, f)
-    @test LK.PL_get_name_arity(ld, f) == (LK.mk_sym(_J10, :shared_object), 2)
+    name, arity = LK.PL_get_name_arity(ld, f)
+    @test lk_eq(name, LK.mk_sym(_J10, :shared_object)) && arity == 2
     action = LK.PL_new_term_ref(ld)
     @test LK.PL_get_arg(ld, 1, f, action)
-    @test LK.PL_get_name_arity(ld, action) == (LK.mk_sym(_J10, :open), 0)
+    name, arity = LK.PL_get_name_arity(ld, action)
+    @test lk_eq(name, LK.mk_sym(_J10, :open)) && arity == 0
     msg = LK.PL_new_term_ref(ld)
     @test LK.PL_get_arg(ld, 2, f, msg)
     text = String(copy(Vector{UInt8}(LK.PL_get_chars(ld, msg, LK.CVT_ATOM))))

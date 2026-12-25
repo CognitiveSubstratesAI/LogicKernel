@@ -5,7 +5,9 @@
 # (`s_t/2` leaves no choice point, `s_mem/2` on [1,2,3] leaves one at each of its three answers).
 # NOT RUN when written (edit-only): no verdict.
 using Test, LogicKernel
+const LK = LogicKernel
 
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _SWT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
@@ -34,7 +36,8 @@ function _fe_value(v::Ptr{Cvoid})
     x = _fe_obj(v)
     x isa FeCons || return x === :nil ? Any[] : x
     car, cdr = _fe_value(x.car), _fe_value(x.cdr)
-    return cdr isa Vector ? Any[car; cdr] : car => cdr
+    # `car` may be a list itself
+    return cdr isa Vector ? pushfirst!(cdr, car) : car => cdr
 end
 
 _fe_list(vals) = foldr((v, l) -> _fe_new(FeCons(v, l)), vals; init=_fe_sym(:nil))
@@ -111,6 +114,9 @@ const _fe_table = fill(Ptr{Cvoid}(C_NULL), 40)
 const _fe_runtime = fill(Ptr{Cvoid}(C_NULL), 3)
 _fe_get_environment(runtime::Ptr{Cvoid}) = Ptr{Cvoid}(pointer(_fe_table))
 
+# A `@cfunction` signature names no local variable.
+const V = Ptr{Cvoid}
+
 "Fill the two tables (pointers live only in this process), forget the heap."
 function _fe_reset!()
     empty!(_fe_heap)
@@ -119,7 +125,6 @@ function _fe_reset!()
     empty!(_fe_signalled)
     empty!(_fe_provided)
     s = LK.emacs_env_slot
-    V = Ptr{Cvoid}
     set(slot, p) = (_fe_table[slot + 1] = p)
     set(s.non_local_exit_signal, @cfunction(_fe_signal, Cvoid, (V, V, V)))
     set(s.make_function, @cfunction(_fe_make_function, V, (V, Int, Int, V, Cstring, V)))

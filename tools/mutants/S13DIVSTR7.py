@@ -51,7 +51,7 @@ MUTANTS = [
       "            text.length = r.length                          # text->length = len\n",
       "            text.length = r.length\n            text.canonical = true\n"),
     m("C2 a string's text is canonicalised once (KILL u16le_pair, u16be_pair, u16le_a_pair, u16le_trail)", X,
-      "        rc = PL_canonicalise_text(text)\n        rc == 1 || return text_error(ld, rc)\n        w = textToString(ld, text)",
+      "        rc = PL_canonicalise_text(text, ld)\n        rc == 1 || return text_error(ld, rc)\n        w = textToString(ld, text)",
       "        w = textToString(ld, text)"),
     m("R1 a code point above 0xffff is one UTF-16 unit (KILL to_u16be, to_u16le)", S,
       "            addUTF16Buffer(b, c, encoding)",

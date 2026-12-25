@@ -24,7 +24,7 @@ MUTANTS = [
     dict(id="RDF29-7 the thread of an unmodified transaction is answered", file=S, targets=TARGETS,
          old=" && ((ss.tr_gen - RDF_GEN_TBASE) % RDF_GEN_TNEST) != 0", new=""),
     dict(id="RDF29-8 the transaction generation does not order snapshots", file=S, targets=TARGETS,
-         old="ssa.tr_gen > ssb.tr_gen ? 1 :", new="ssa.tr_gen > ssb.tr_gen ? 0 :"),
+         old='elseif ssa.tr_gen > ssb.tr_gen\n            1\n', new='elseif ssa.tr_gen > ssb.tr_gen\n            0\n'),
     dict(id="RDF29-9 a failed unify keeps the snapshot", file=S, targets=TARGETS,
          old="rc || free_snapshot(db, ss)", new="rc"),
     dict(id="RDF29-10 a freed snapshot is still answered", file=S, targets=TARGETS,

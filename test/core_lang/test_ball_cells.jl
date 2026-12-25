@@ -7,8 +7,8 @@
 #     throw/catch loop through backtracking;
 #   * white-box (D-0029 condition 3): after a throw `frozen_bar` covers the ball; an `Undo!` to an older mark keeps
 #     the ball intact; after the OUTERMOST query closes the frozen bar is 0 and `gTop` is back at its base — through
-#     backtracking and through recursion; A-0029's baseline pinned (recursion: 40 cells per iteration until the
-#     close — 34 before MOD4 qualified catch/3's meta-arguments; backtracking: 0);
+#     backtracking and through recursion; A-0029's baseline pinned (recursion: 39 cells per iteration until the
+#     close, as in swipl; backtracking: 0);
 #   * condition 2: the release refuses when a live term reference points above its target;
 #   * ENG2 (audit D-0435): the live term references are each open foreign frame's own, not a header's old words.
 using Test, LogicKernel
@@ -136,11 +136,13 @@ end
     ld.prolog_flag_mask &= ~LK.prologFlagMask(LK.PLFLAG_GC)
     c_off = ld.gc.stats.totals.collections
     for (goal, n, want_during) in
-        ((:bl_rec, 100, 4000), (:bl_rec, 1000, 40000), (:bl_bt, 100, nothing),
+        ((:bl_rec, 100, 3900), (:bl_rec, 1000, 39000), (:bl_bt, 100, nothing),
         (:bl_bt, 1000, nothing))
         rc, during, after, fb = _bl_run(gd, ld, goal, n)
         @test rc == LK.PL_S_TRUE
-        # recursion: 40 cells/iteration. A-0029's 34 + 6 since MOD4: catch(0, ?, 0) is a declared meta-predicate
+        # recursion: 39 cells/iteration, as swipl's (statistics(globalused, _) around bl_rec(1000), flag `gc` off: 39001
+        # cells, one of them the row's own). It was 40 while a new term reference took a global cell (S13LVTR): the
+        # catcher's `_` is an unbound slot now. A-0029's 34 + 6 since MOD4: catch(0, ?, 0) is a declared meta-predicate
         # (init.pl / pl-wam.c S_MQUAL), so its Goal and Recovery arguments are qualified `user:Arg` per call —
         # two colon compounds of 3 cells each. Representation only: `after` and `fb` below are unchanged.
         want_during === nothing || @test during == want_during
@@ -272,7 +274,10 @@ end
     ld = db.ld
     LK.PL_open_foreign_frame(ld)
     m = LK.Mark(ld)
-    t = LK.PL_new_term_ref(ld)                       # a fresh cell ABOVE m.globaltop, referenced by t
+    t = LK.PL_new_term_ref(ld)
+    p = LK.allocGlobalCells!(ld, 1)                  # a fresh cell ABOVE m.globaltop, referenced by t (a new term
+    ld.slots[t + 1] = LK.makeRefG(p)                 # reference is an unbound slot: pl-fli.c new_term_ref, setVar)
+    @test p > m.globaltop
     LK.freezeGlobal!(ld)
     @test ld.query == 0 && ld.exception_term == 0
     @test_throws ErrorException LK._release_frozen!(ld, m, true)
@@ -287,7 +292,11 @@ end
     # (1) a frame header over dead references: a rewind drops an outer frame's references, an inner frame opens on them
     fid = LK.PL_open_foreign_frame(ld)
     m = LK.Mark(ld)
-    t = LK.PL_new_term_refs(ld, 3)                   # three cells above m.globaltop
+    t = LK.PL_new_term_refs(ld, 3)
+    p = LK.allocGlobalCells!(ld, 3)                  # three cells above m.globaltop, one behind each reference
+    for i in 0:2
+        ld.slots[t + i + 1] = LK.makeRefG(p + i)
+    end
     LK.PL_rewind_foreign_frame(ld, fid)              # the references dropped, gTop back at the frame's mark …
     @test ld.gTop == m.globaltop
     @test LK._global_pos(ld, ld.slots[t + 1]) > m.globaltop     # … their old words still in the slots
@@ -312,6 +321,7 @@ end
     LK.PL_rewind_foreign_frame(ld, fid)
     # (3) the boundary: a live reference AT the target (its cell the last one below the mark) releases
     t3 = LK.PL_new_term_ref(ld)
+    ld.slots[t3 + 1] = LK.makeRefG(LK.allocGlobalCells!(ld, 1))
     m3 = LK.Mark(ld)
     @test LK._global_pos(ld, ld.slots[t3 + 1]) == m3.globaltop
     LK.allocGlobalCells!(ld, 2)

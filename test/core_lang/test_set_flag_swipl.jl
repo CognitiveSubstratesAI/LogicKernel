@@ -589,11 +589,10 @@ const _SF_LATE = [("encoding", "octet"), ("unicode_atoms", "error")]
     end
 end
 
-# KNOWN DIFFERENCE BY DESIGN (D1, the no-threads build; checklist: R2's threads): `threads` is read-only in the kernel (upstream's `#else` of
-# `O_PLMT`: `FT_BOOL|FF_READONLY, false`), so setting it answers permission_error(modify, flag, threads); swipl 10.1.19 (a threaded
-# build) accepts `set_prolog_flag(threads, true)`, its current value. `string_stack_tripwire` is no flag of swipl's boot: the first set
+# `threads` is writable (pl-init.jl: `setPrologFlag("threads", FT_BOOL, !o.nothreads, 0)`): swipl 10.1.20 accepts
+# `set_prolog_flag(threads, true)`, its current value, and so does the kernel. `string_stack_tripwire` is no flag of swipl's boot: the first set
 # creates a user flag, as swipl 10.1.19 does (probed), and the second stores the tripwire (S13EI).
-@testset "threads is read-only in the no-threads build (design D1)" begin
+@testset "threads can be set to its value (FT_BOOL, no FF_READONLY)" begin
     path = joinpath(mktempdir(), "threads.pl")
     write(
         path,
@@ -604,11 +603,7 @@ end
     ld = LK.PL_local_data{_SF}(gd)
     LK.load_file!(gd, ld, path)
     line = _sf_query(gd, ld, "t_th")
-    @test occursin(
-        "c" * _sf_codes("permission_error") * "/3(a" * _sf_codes("modify") * ",a" *
-        _sf_codes("flag") * ",a" * _sf_codes("threads") * ")",
-        line
-    )
+    @test line == "t_th c" * _sf_codes("t_th") * "/1(V0)"          # no error: E stays unbound, as in swipl 10.1.20
     @test _sf_query(gd, ld, "t_sst") == "t_sst " * _sf_c("t_sst", [_sf_a("ok")])
     @test ld.fli.string_buffers.tripwire == 100
 end

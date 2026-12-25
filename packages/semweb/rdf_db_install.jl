@@ -157,13 +157,35 @@ function rdf_version(
     return PL_unify_integer(ld, PL__t0, RDF_VERSION) ? FTRUE : FFALSE
 end
 
+# ORIGINAL: the varargs forms of the four predicates rdf_db.c registers with one argument per term: an extension's entry is
+# called with the varargs convention (`_fcall_va`, src/pl-ext.jl), whatever its C registration says.
+"`rdf_assert/3` called with the varargs convention."
+rdf_assert3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+) where {T} = rdf_assert3(ld, PL__t0, PL__t0 + 1, PL__t0 + 2)
+
+"`rdf_assert/4` called with the varargs convention."
+rdf_assert4_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+) where {T} = rdf_assert4(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3)
+
+"`rdf_transaction/3` called with the varargs convention."
+rdf_transaction3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+) where {T} = rdf_transaction(ld, PL__t0, PL__t0 + 1, PL__t0 + 2)
+
+"`rdf_active_transactions_/1` called with the varargs convention."
+rdf_active_transactions1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+) where {T} = rdf_active_transactions(ld, PL__t0)
+
 "The registration table of install_rdf_db (rdf_db.c) and register_resource_predicates (resource.c), in the C's order."
 const rdf_db_extension = (
     register_resource_predicates...,
     # install_rdf_db (rdf_db.c)
     PL_extension("rdf_version", 1, rdf_version, PL_FA_VARARGS),
-    PL_extension("rdf_assert", 3, rdf_assert3, 0x00),
-    PL_extension("rdf_assert", 4, rdf_assert4, 0x00),
+    PL_extension("rdf_assert", 3, rdf_assert3_va, PL_FA_VARARGS),
+    PL_extension("rdf_assert", 4, rdf_assert4_va, PL_FA_VARARGS),
     PL_extension("rdf_update", 4, rdf_update, PL_FA_VARARGS),
     PL_extension("rdf_update", 5, rdf_update5, PL_FA_VARARGS),
     PL_extension("rdf_retractall", 3, rdf_retractall3, PL_FA_VARARGS),
@@ -213,8 +235,12 @@ const rdf_db_extension = (
     PL_extension("rdf_set_graph_source", 3, rdf_set_graph_source, PL_FA_VARARGS),
     PL_extension("rdf_graph_source_", 3, rdf_graph_source, PL_FA_VARARGS),
     PL_extension("rdf_estimate_complexity", 4, rdf_estimate_complexity, PL_FA_VARARGS),
-    PL_extension("rdf_transaction", 3, rdf_transaction, PL_FA_TRANSPARENT),
-    PL_extension("rdf_active_transactions_", 1, rdf_active_transactions, 0x00),
+    PL_extension(
+        "rdf_transaction", 3, rdf_transaction3_va, PL_FA_VARARGS | PL_FA_TRANSPARENT
+    ),
+    PL_extension(
+        "rdf_active_transactions_", 1, rdf_active_transactions1_va, PL_FA_VARARGS
+    ),
     PL_extension("rdf_monitor_", 2, rdf_monitor, PL_FA_VARARGS | PL_FA_TRANSPARENT),
     PL_extension("rdf_empty_prefix_cache", 0, pl_empty_prefix_table, PL_FA_VARARGS),
     PL_extension("rdf_is_bnode", 1, rdf_is_bnode, PL_FA_VARARGS),

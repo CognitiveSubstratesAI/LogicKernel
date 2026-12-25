@@ -185,7 +185,7 @@ end
     _mkq(ld, :a)                                                                     # the name made again is a queue again
     ok, _ = _call(ld, _ISQ, _a(:a))
     @test ok
-    @test !LK.holdsLock(gd, LK.L_THREAD) &&
+    @test lk_lock_free(gd, LK.L_THREAD) &&
         _unlocked(gd)
 end
 
@@ -340,7 +340,7 @@ end
     _mkq(ld, :a)
     res = _all(ld, _PROP, _v(), _c(:alias, _a(:a)))
     @test length(res) == 1
-    @test !LK.holdsLock(gd, LK.L_THREAD) &&
+    @test lk_lock_free(gd, LK.L_THREAD) &&
         _unlocked(gd)
 end
 
@@ -380,7 +380,7 @@ end
     @test ok
     ok, _ = _call(ld, _PROP, anon, _c(:size, _v()))
     @test !ok && _formal(ld) == ["existence_error", "message_queue", "<other>"]
-    @test LK.PL_exception(ld, 0) == 0 && !LK.holdsLock(gd, LK.L_THREAD)
+    @test LK.PL_exception(ld, 0) == 0 && lk_lock_free(gd, LK.L_THREAD)
     @test _unlocked(gd)
 end
 
@@ -427,7 +427,7 @@ end
     @test ok
     ok, _ = _call(ld, _SET, _a(:a), _c(:max_size, _i(1)))
     @test !ok && _formal(ld) == ["existence_error", "message_queue", "a"]
-    @test LK.PL_exception(ld, 0) == 0 && !LK.holdsLock(gd, LK.L_THREAD)
+    @test LK.PL_exception(ld, 0) == 0 && lk_lock_free(gd, LK.L_THREAD)
 end
 
 @testset "THR-T7 r07: a larger max_size wakes the writers waiting for room (pl-thread.c:6108-6113)" begin

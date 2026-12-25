@@ -7,9 +7,9 @@
 using Test
 using LogicKernel
 const LK = LogicKernel
-# TERM TYPES PER CHUNK: ALL — streams and terms of tipc.c: packages/tipc/tipc.jl
+# TERM TYPES PER CHUNK: ALL — streams and terms of tipc.c: packages/tipc/tipc.jl, src/pl-fli.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _C3T = lk_term_type(Union{Int64, Float64, String, BigInt})
+const _C3T = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 function _c3_new()
     gd = LK.PL_global_data{_C3T}()

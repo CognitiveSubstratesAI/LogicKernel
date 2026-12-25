@@ -85,6 +85,9 @@ end
     swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
     if swipl === nothing
         @info "S13TRC2 LIVE CHECK NOT RUN: `swipl` is not on PATH here. It runs in tools/run_tests.sh and CI."
+        # without swipl the pins are all there is: the rows 1 to 18, in order
+        @test [first(split(r, "\n")) for r in _tr_rows(read(_TR_PINNED, String))] ==
+            ["row($i)" for i in 1:18]
     else
         out = joinpath(mktempdir(), "out")
         goal = "run('" * out * "'),halt"

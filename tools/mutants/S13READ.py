@@ -16,13 +16,13 @@ MUTANTS = [
          old="        truePrologFlag(ld, PLFLAG_CHARCONVERSION) ? gd.char_conversion_table : nothing,\n",
          new="        gd.char_conversion_table,\n"),
     dict(id="S13READ-V1 a variable name is never a functor (KILL var_functor)", file=R, targets=TARGETS,
-         old="        _byte(b, rd.here) == Int('(') && truePrologFlag(rd.ld, ALLOW_VARNAME_FUNCTOR) && @goto functor\n",
+         old="        _byte(b, rd.here) == Int('(') && truePrologFlag(rd.ld, ALLOW_VARNAME_FUNCTOR) &&\n            @goto functor\n",
          new=""),
     dict(id="S13READ-V2 a variable name is a functor without the flag (KILL var_functor_off)", file=R, targets=TARGETS,
-         old="        _byte(b, rd.here) == Int('(') && truePrologFlag(rd.ld, ALLOW_VARNAME_FUNCTOR) && @goto functor\n",
+         old="        _byte(b, rd.here) == Int('(') && truePrologFlag(rd.ld, ALLOW_VARNAME_FUNCTOR) &&\n            @goto functor\n",
          new="        _byte(b, rd.here) == Int('(') && @goto functor\n"),
     dict(id="S13READ-V3 the `(` is not asked for (KILL var_functor_blank)", file=R, targets=TARGETS,
-         old="        _byte(b, rd.here) == Int('(') && truePrologFlag(rd.ld, ALLOW_VARNAME_FUNCTOR) && @goto functor\n",
+         old="        _byte(b, rd.here) == Int('(') && truePrologFlag(rd.ld, ALLOW_VARNAME_FUNCTOR) &&\n            @goto functor\n",
          new="        truePrologFlag(rd.ld, ALLOW_VARNAME_FUNCTOR) && @goto functor\n"),
     dict(id="S13READ-L1 a read from text moves the source location (KILL location)", file=R, targets=TARGETS,
          old="    ld.read_source = oldsrc                         # LD->read_source = oldsrc\n",
@@ -62,7 +62,7 @@ MUTANTS = [
          old="            ld.slots[var.variable + 1] = makeRefG(argp) ", new="            nothing "),
     dict(id="S13READ-K3 op_name: the block `[]` has no name (KILL block_op_name)", file=R, targets=TARGETS,
          old="    na === nothing && return rd.gd.atom_nil ", new="    na === nothing && return rd.gd.atom_dot "),
-    dict(id="S13READ-G1 build_term does not collect (KILL g35)", file=R, targets=["test/core_lang/test_g1gc_safe_points.jl"],
+    dict(id="S13READ-G1b build_term does not collect (KILL g35)", file=R, targets=["test/core_lang/test_g1gc_safe_points.jl"],
          old="arity + 1, ALLOW_GC | ALLOW_SHIFT, :build_term)", new="arity + 1)"),
     dict(id="S13READ-G2 read_list_resume_elem does not collect (KILL g36)", file=R, targets=["test/core_lang/test_g1gc_safe_points.jl"],
          old="3, ALLOW_GC, :read_list_resume_elem)", new="3)"),
@@ -77,4 +77,10 @@ MUTANTS = [
     dict(id="S13READ-R2 a compound asks for no room (KILL no_room)", file=R, targets=TARGETS,
          old="        ensureGlobalSpace(ld, arity + 1, ALLOW_GC | ALLOW_SHIFT, :build_term) &&",
          new="        true &&"),
+]
+
+# Every file a mutant above names is run by the baseline (the target rule of tools/mutate_ci.py).
+TARGETS = TARGETS + [
+    "test/core_text/test_read_class_a_swipl.jl",
+    "test/core_lang/test_g1gc_safe_points.jl",
 ]

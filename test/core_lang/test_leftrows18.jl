@@ -12,7 +12,7 @@ const LK = LogicKernel
 # TERM TYPES PER CHUNK: ALL — frames and choice points hold atom words and term references of the term layer: src/pl-wam.jl, src/pl-trace.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 include(joinpath(@__DIR__, "..", "fatal_seam.jl"))
-const _L18 = lk_term_type(Union{Int64, Float64, String})
+const _L18 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "A fresh engine without a boot: `(gd, ld)`, the local stack made big enough for the rows."
 function _l18_engine()
@@ -335,6 +335,7 @@ end
     def = _l18_def(gd, :lr18_pc, 1)
     fr = _l18_frame!(ld, def)
     ch = LK.newChoice(ld, LK.CHP_CLAUSE, fr)
+    LK.PL_open_foreign_frame(ld)                       # the handles below are above the frame (pl-fli.c:240 check_term_t)
     t = LK.PL_new_term_refs(ld, 1)
     @test LK.PL_put_choice(ld, t, ch)
     @test _l18_read(ld, t) == string(ld.choices[ch].base)     # `(Word)ch - (Word)lBase`
@@ -438,6 +439,7 @@ end
     def = _l18_def(gd, :lr18_fp, 1)
     fr = _l18_frame!(ld, def; clause=gd.clauses_top_cref)
     pc = LK.Code(gd.clauses_top_clause, 5)             # `PC - frame->clause->value.clause->codes`: offset 4
+    LK.PL_open_foreign_frame(ld)                       # the handles below are above the frame (pl-fli.c:240 check_term_t)
     # the plain ports
     for (port, name) in (
         (Int(LK.NO_PORT), "none"), (Int(LK.CALL_PORT), "call"), (Int(LK.EXIT_PORT), "exit"),
@@ -460,8 +462,10 @@ end
     # a foreign frame has no clause code, a frame with no clause none either
     fdef = _l18_def(gd, :lr18_ffo, 0; foreign=true)
     ff = _l18_frame!(ld, fdef; clause=gd.clauses_top_cref)
+    LK.PL_open_foreign_frame(ld)                       # as above
     @test _l18_port(ld, ff, Int(LK.REDO_PORT), pc) == (true, "redo(0)")
     nc = _l18_frame!(ld, def)
+    LK.PL_open_foreign_frame(ld)                       # as above
     @test _l18_port(ld, nc, Int(LK.CUT_EXIT_PORT), pc) == (true, "cut_exit(0)")
     # the exception port holds the pending exception
     ball = _l18_ref(ld, lk_sym(_L18, :lr18_ball))
@@ -482,6 +486,7 @@ end
     fb = ld.frames[fr].base
     cb = ld.choices[ch].base
     pc = LK.Code(gd.clauses_top_clause, 5)
+    LK.PL_open_foreign_frame(ld)                       # the handles below are above the frame (pl-fli.c:240 check_term_t)
     msg(frame, bfr, PC, flags) = begin
         t = LK.PL_new_term_refs(ld, 1)
         LK.PL_put_variable(ld, t)
@@ -499,11 +504,13 @@ end
         (true, "frame($fb,$cb,call,[])")
     # a frame with no clause has no code either
     nc = _l18_frame!(ld, def)
+    LK.PL_open_foreign_frame(ld)                       # as above
     @test msg(nc, ch, pc, Int(LK.CALL_PORT)) ==
         (true, "frame($(ld.frames[nc].base),$cb,call,[])")
     # a foreign frame: `foreign`
     fdef = _l18_def(gd, :lr18_fmf, 0; foreign=true)
     ff = _l18_frame!(ld, fdef; clause=gd.clauses_top_cref)
+    LK.PL_open_foreign_frame(ld)                       # as above
     @test msg(ff, ch, pc, Int(LK.CALL_PORT)) ==
         (true, "frame($(ld.frames[ff].base),$cb,call,foreign)")
     # a port that is none: put_frame_port's `default: assert(0)` fires (assert() is live in the pin's released binary)

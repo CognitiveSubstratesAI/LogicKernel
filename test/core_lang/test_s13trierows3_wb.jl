@@ -20,15 +20,15 @@ function _t3_new()
     return gd, ld
 end
 
-"The references of the atom of the word `w`, without the mark."
+"The references of the atom of the word `w`, without the flags of the word."
 _t3_refs(ld, w) =
-    (@atomic LK.fetchAtomArray(ld.atoms, LK.indexAtom(w)).references) &
-    ~LK.ATOM_MARKED_REFERENCE
+    LK.ATOM_REF_COUNT(@atomic LK.fetchAtomArray(ld.atoms, LK.indexAtom(w)).references)
 
 "The word of a new atom named `name`, registered once (by the test)."
 function _t3_atom(ld, name::String)
     a = LK.PL_new_atom(ld, Vector{UInt8}(codeunits(name)))
     w = LK._atom_word!(ld, a)
+    LK.PL_register_atom(ld.atoms, w)                    # the word of an engine's cache holds no reference
     @test LK.indexAtom(w) >= ld.atoms.builtin
     @test _t3_refs(ld, w) == 1
     return w
@@ -186,7 +186,7 @@ end
     wl = LK.new_worklist(ld, atrie)
     wl.predicate = gd.procedures_trie_gen_compiled2.definition::LK.Definition{_T3}
     wl.executing = true                             # not added to the component's global worklist
-    cl = _t3_loose(ld, "t3_found_clause")
+    cl = _t3_atom(ld, "t3_found_clause")            # the trie takes over the reference, as `lookup_clref`'s (pl-trie.c:5130)
     atrie.clause = cl
     answer = _t3_int(ld, 1)
     delays = _t3_nil(ld)
@@ -225,7 +225,7 @@ end
     slash = LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, LK.mk_sym(_T3, :/)), 2)
     LK.PL_cons_functor_v(ld, answer, slash, av)
     delays = _t3_nil(ld)
-    cl = _t3_loose(ld, "t3_mode_clause")
+    cl = _t3_atom(ld, "t3_mode_clause")             # the trie takes over the reference
     atrie.clause = cl
     @atomic ld.atoms_unregistering = LK.word(0)
     @test LK.wkl_mode_add_answer(ld, nothing, atrie, answer, delays) != 0
@@ -273,11 +273,12 @@ end
     atrie = LK.trie_create(_T3)                     # no nodes: the pruning that follows releases nothing
     LK.trie_serial!(gd, atrie)
     n = _t3_reevaluating!(atrie)
-    cl = _t3_loose(ld, "t3_reeval_clause")
+    cl = _t3_atom(ld, "t3_reeval_clause")           # the trie takes over the reference
     atrie.clause = cl
     @atomic ld.atoms_unregistering = LK.word(0)
     LK.reeval_complete(ld, atrie)
-    @test !n.reevaluating
+    @test n.reevaluating && !n.force_reeval && !n.aborted   # `wls_reeval_complete` clears it (pl-tabling.c:6251)
+    @test atrie.clause == 0
     @test _t3_refs(ld, cl) == 0
     @test (@atomic ld.atoms_unregistering) == cl
 end

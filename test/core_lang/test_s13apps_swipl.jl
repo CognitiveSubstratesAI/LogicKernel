@@ -13,8 +13,9 @@ const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _APPS = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
-# `app list`, and the names keysorted (app/app.pl `app([list], Options)`)
-const _APPS_NAMES = String["app", "pack", "qlf", "splfr", "sys"]
+# `app list`, and the names keysorted (app/app.pl `app([list], Options)`): the scripts of app/ and the two that the packages ltx2htm and mqi
+# install there (their CMakeLists.txt; tools/build_home.jl)
+const _APPS_NAMES = String["app", "latex2html", "mqi", "pack", "qlf", "splfr", "sys"]
 
 "swipl's `main()` on `swipl -f none -F none <args>` with the three standard streams in buffers: (halt status, stdout, stderr)."
 function _apps_run(args::Vector{String})
@@ -49,7 +50,7 @@ function _apps_run(args::Vector{String})
     return status, String(take!(bufs[2])), String(take!(bufs[3]))
 end
 
-@testset "swipl app list: the vendored app/ scripts, by name" begin
+@testset "swipl app list: the scripts of home/app, by name" begin
     st, out, err = _apps_run(String["app", "list"])
     @test st == 0
     @test out == join(_APPS_NAMES .* "\n")

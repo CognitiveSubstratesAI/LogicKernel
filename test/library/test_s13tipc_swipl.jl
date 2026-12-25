@@ -3,6 +3,10 @@
 # the answers after a socket exists. A host without the TIPC module cannot open a TIPC socket, so a UDP descriptor is
 # wrapped as one; only answers decided before the descriptor is used (and `nonblock`, `close`) are asked.
 
+using Test, LogicKernel
+const LK = LogicKernel
+
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _S13TI = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 

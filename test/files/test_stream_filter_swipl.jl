@@ -471,7 +471,7 @@ end
     @test LK.Sfilter_close(b) == 0
     @test LK.Sfilter_control(b, LK.SIO_GETSIZE, nothing) == LK.SCONTROL_NONE
     @test LK.SCONTROL_NONE != 0 && LK.SCONTROL_NONE < 0
-    m = _sf_in(UInt8[])
+    m = LK.Sopen_string(UInt8[], 0, "r")                    # Sstringfunctions: `control` is NULL
     @test LK.S_control(m, LK.SIO_GETSIZE, nothing) == LK.SCONTROL_NONE
     @test LK.S_control(m, LK.SIO_LASTERROR, Ref{Union{Nothing, String}}(nothing)) ==
         LK.SCONTROL_NONE

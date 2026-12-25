@@ -460,8 +460,8 @@ end
     @test ext.predicate_name == "\$run_state" && ext.arity == 1
 end
 
-# version, arch (pl-init.c:1783-1795, 1827-1832; CLBINIT): the text `--version` and `--arch` write to `user_output`. The kernel writes through the
-# engine's `user_output`, here a memory stream; swipl is asked for the same flags where it is on PATH (its version number may be another
+# version, arch (pl-init.c:1783-1795, 1827-1832; CLBINIT): the text `--version` and `--arch` write to `Soutput`,
+# the process's output stream, here a memory stream; swipl is asked for the same flags where it is on PATH (its version number may be another
 # than the pin's, so the live row compares the architecture exactly and the version line with its numbers cut out).
 function _lb7_user_output_of(f, ::Type{T}) where {T}
     gd = LK.PL_global_data{T}()
@@ -471,6 +471,7 @@ function _lb7_user_output_of(f, ::Type{T}) where {T}
     s = LK.Sopenmem(bufp, sizep, "w")
     @test s !== nothing
     ld.IO_streams[LK.SNO_USER_OUTPUT + 1] = s
+    ld.S__iob[LK.SNO_USER_OUTPUT + 1] = s
     @test f(ld)
     # (no Sflush of the test's own here: `version` and `arch` flush, as `usage` does; CLAB2 mutants CB2-V8/CB2-A3 drop that flush)
     b = bufp[]
@@ -905,6 +906,7 @@ function _lb7_stream_text(f, ::Type{T}, sno::Int) where {T}
     s = LK.Sopenmem(bufp, sizep, "w")
     @test s !== nothing
     ld.IO_streams[sno + 1] = s
+    ld.S__iob[sno + 1] = s
     r = f(ld)
     LK.Sflush(s)
     b = bufp[]
@@ -915,7 +917,7 @@ end
     gd = LK.PL_global_data{_LB7}()
     ld = LK.PL_local_data{_LB7}(gd)
     r, txt = _lb7_stream_text(l -> LK.giveVersionInfo(l, "--help"), _LB7, LK.SNO_USER_ERROR)
-    @test r === true && txt == _LB7_USAGE_PINNED                      # `--help` is usage(): user_error
+    @test r === true && txt == _LB7_USAGE_PINNED                      # `--help` is usage(): Serror
     r, txt = _lb7_stream_text(
         l -> LK.giveVersionInfo(l, "--arch"), _LB7, LK.SNO_USER_OUTPUT
     )
@@ -1289,7 +1291,7 @@ end
     ) == (true, "true", "false", false)
 end
 
-# pl-init.c:1778-1795 version, :1826-1832 arch: the text goes to the engine's user_output (DIVERGES: Soutput); captured on a memory stream.
+# pl-init.c:1778-1795 version, :1826-1832 arch: the text goes to Soutput; captured on a memory stream.
 # Expected values from the source: the kernel's PLVERSION is 10.1.20 (the pin's `swipl --version` says 10.1.20-1-g18168e62 with a git
 # describe suffix this build does not add; PLVERSION_TAG is "" in the pin's build). The architecture is the flag `arch`'s.
 @testset "version, arch" begin
@@ -1301,10 +1303,12 @@ end
         s = LK.Sopenmem(bufp, sizep, "w")
         old = ld.IO_streams[LK.SNO_USER_OUTPUT + 1]
         ld.IO_streams[LK.SNO_USER_OUTPUT + 1] = s
+        ld.S__iob[LK.SNO_USER_OUTPUT + 1] = s
         try
             @test f(ld)
         finally
             ld.IO_streams[LK.SNO_USER_OUTPUT + 1] = old
+            ld.S__iob[LK.SNO_USER_OUTPUT + 1] = old
         end
         LK.Sclose(s)
         b = bufp[]
@@ -1577,12 +1581,16 @@ function _lb7_err(f, ld)
     old_err = ld.IO_streams[LK.SNO_USER_ERROR + 1]
     old_in = ld.IO_streams[LK.SNO_USER_INPUT + 1]
     ld.IO_streams[LK.SNO_USER_ERROR + 1] = s
+    ld.S__iob[LK.SNO_USER_ERROR + 1] = s
     ld.IO_streams[LK.SNO_USER_INPUT + 1] = stand_in
+    ld.S__iob[LK.SNO_USER_INPUT + 1] = stand_in
     try
         f(ld)
     finally
         ld.IO_streams[LK.SNO_USER_ERROR + 1] = old_err
+        ld.S__iob[LK.SNO_USER_ERROR + 1] = old_err
         ld.IO_streams[LK.SNO_USER_INPUT + 1] = old_in
+        ld.S__iob[LK.SNO_USER_INPUT + 1] = old_in
     end
     LK.Sclose(s)
     LK.Sclose(stand_in)
@@ -1724,6 +1732,8 @@ end
     )
     @test length(ld.messages) > n0                           # print_backtrace_named's fallback text
     @test !gd.printCrashContext_running                      # reset at the end
+    # printCrashContext restores the mask of the collection's start: here the mask of this process
+    LK._c_sigprocmask(LK.SIG_BLOCK, nothing, ld.gc.saved_sigmask)
     ld.gc.status.active = true
     ld.gc.stats.totals.collections = 7
     out = _lb7_err(ld) do ld

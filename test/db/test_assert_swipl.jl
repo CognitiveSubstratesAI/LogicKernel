@@ -22,7 +22,7 @@ using Test, LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const LK = LogicKernel
 
-const _A = lk_term_type(Union{Int64, Float64, String})
+const _A = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _as(x) = lk_sym(_A, Symbol(x))
 _ag(v) = lk_gnd(_A, v)
 _av(k::Integer) = lk_var(_A, UInt64(k))

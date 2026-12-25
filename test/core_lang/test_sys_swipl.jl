@@ -243,7 +243,7 @@ function _dirty_registration(gd)
         n > 0 && !(reg && haskey(gd.procedures_dirty, def)) && (unregistered += 1)
         !reg && haskey(gd.procedures_dirty, def) && (stale += 1)
     end
-    return (erased=erased, unregistered=unregistered, stale=stale,
+    return (erased=erased, not_listed=unregistered, stale=stale,
         statistic=LK._statistics_erased(gd)[1], dirty=length(gd.procedures_dirty))
 end
 
@@ -261,7 +261,7 @@ end
     @test all(l -> occursin(_codes("ok"), l), lines[2:end])        # every row answered `ok`
     for name in ("w0", "w1", "w2", "w3", "w4")                     # an erasure is registered, and counted (w0: the boot's own)
         r = seen[name]
-        @test (@atomic r.unregistered) == 0 && r.stale == 0
+        @test r.not_listed == 0 && r.stale == 0
         @test r.erased > 0                                         # not vacuous: the row left something erased
         @test r.statistic == r.erased
     end
@@ -270,7 +270,7 @@ end
     @test [seen[n].erased - seen["w0"].erased for n in ("w1", "w2", "w3", "w4")] ==
         [1, 2, 4, 5]
     r = seen["w5"]                                                 # clause GC: nothing erased, nothing registered
-    @test r.erased == 0 && r.statistic == 0 && (@atomic r.unregistered) == 0 &&
+    @test r.erased == 0 && r.statistic == 0 && r.not_listed == 0 &&
         r.stale == 0 &&
         r.dirty == 0
 end

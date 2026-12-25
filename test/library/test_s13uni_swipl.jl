@@ -4,6 +4,10 @@
 # printing its own answer) and compares the kernel's lines with test_s13uni_swipl.out. The second testset looks at the
 # decoder itself; its counts are swipl's (`aggregate_all(count, ...)` over the built library).
 
+using Test, LogicKernel
+const LK = LogicKernel
+
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _S13UNI = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
@@ -80,7 +84,10 @@ end
 end
 
 @testset "S13UNI: the iterator, a short buffer and the data file" begin
-    @test length(LK.uniname_words) == 101152 && length(LK.uniname_word_ptr) == 13795
+    # one entry of four bytes for each of the 13795 words, and one for the end
+    @test length(LK.uniname_words) == 101152
+    @test count(==(0x00), LK.uniname_words) == 13795
+    @test length(LK.uniname_word_ptr) == 4 * (13795 + 1)
     @test length(LK.uniname_names) == 267267 && length(LK.uniname_ranges) == 23
     it = LK.uniname_iter()
     LK.uniname_iter_init(it)

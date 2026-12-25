@@ -124,7 +124,7 @@ _freed(gd, info, tid::Int) =
         @test _freed(gd, info, tid)
         @test info.joining_by == 0 && info.return_value === nothing && info.goal === nothing
         @test !haskey(ts.thread_table, LK.sym_key(_rs("j$i")))  # the alias went with the record
-        @test !LK.holdsLock(gd, LK.L_THREAD)
+        @test lk_lock_free(gd, LK.L_THREAD)
         # a second join: the thread is gone
         ok, _ = _join(ld, idref)
         @test !ok && _formal(ld) == ["existence_error", "thread", "j$i"]
@@ -165,7 +165,7 @@ end
         @test !ok && _formal(ld) == formal
     end
     # the refusals leave nothing behind
-    @test ts.infos[1].joining_by == 0 && !LK.holdsLock(gd, LK.L_THREAD)
+    @test ts.infos[1].joining_by == 0 && lk_lock_free(gd, LK.L_THREAD)
     # a thread other than main joins itself (white-box: the engine is given the record of an ended thread as its own): the refusal is the test
     # `info === ld.thread_info` of pl-thread.c:2926, not the lack of a task (the main thread has none); the record of an ended thread would be joined
     ok, idref, info = _create(gd, ld, _rs("true"), _opts(_rf("alias", _rs("sj"))))
@@ -247,7 +247,7 @@ end
     @test _ended(info) && _freed(gd, info, info.pl_tid)
     ok, _ = _join(ld, idref)
     @test !ok && _formal(ld) == ["existence_error", "thread", "d3"]
-    @test !LK.holdsLock(gd, LK.L_THREAD)
+    @test lk_lock_free(gd, LK.L_THREAD)
 end
 
 @testset "THR-T9 r04: unify_thread_status on every status (pl-thread.c:2698-2765)" begin
@@ -301,7 +301,7 @@ end
     r = _ref_var(ld)
     LK.PL_unify_atom(ld, r, LK.mk_sym(_R, :other))
     @test !LK.unify_thread_status(ld, r, info, LK.PL_THREAD_SUCCEEDED, true)
-    @test !LK.holdsLock(gd, LK.L_THREAD)
+    @test lk_lock_free(gd, LK.L_THREAD)
 end
 
 @testset "THR-T9 r05: pthread_join_interruptible waits for a task (pl-thread.c:2888-2910)" begin
@@ -364,7 +364,7 @@ end
     @test a.joining_by == me && b.joining_by == 99 && c.joining_by == me
     @test d.joining_by == 0 && e.joining_by == 0 && f.joining_by == 0
     @test istaskdone(b.task::Task)
-    @test !LK.holdsLock(gd, LK.L_THREAD)
+    @test lk_lock_free(gd, LK.L_THREAD)
     # the calling thread itself is not visited
     ts.infos[1].status = LK.PL_THREAD_EXITED
     ts.infos[1].joining_by = 0

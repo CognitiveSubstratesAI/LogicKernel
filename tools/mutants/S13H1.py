@@ -81,7 +81,7 @@ MUTANTS = [
          old='    ctx.close_parent = false\n    Sclose(s2, ld)\n',
          new='    ctx.close_parent = false\n'),
     dict(id='H1-C20 the trailer lines after the last chunk are not skipped', file=C, targets=T,
-         old='(s === nothing || (hdr[1] == 0x0d && hdr[2] == 0x0a && hdr[3] == 0x00)) && break',
+         old='(\n                            s === nothing ||\n                            (hdr[1] == 0x0d && hdr[2] == 0x0a && hdr[3] == 0x00)\n                        ) && break',
          new='break'),
     dict(id='H1-C21 asking a stream that does not exist fails silently', file=C, targets=T,
          old='    s === nothing && return nothing\n    rc::Union{Nothing, chunked_metadata{T}} = nothing\n',

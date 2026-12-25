@@ -12,7 +12,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones (src/os/pl-file.jl is outside the ALL form: its path is not a `src/<file>.jl` name)
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _LR = lk_term_type(Union{Int64, Float64, String})
+const _LR = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "A fresh engine without a boot: `(gd, ld)` with the foreign frame open."
 function _lr_engine()

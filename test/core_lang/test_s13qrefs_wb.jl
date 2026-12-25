@@ -4,7 +4,7 @@ using LogicKernel, Test
 const LK = LogicKernel
 # TERM TYPES PER CHUNK: ALL — the registries that stand in for pointers: src/pl-incl.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _QRT = lk_term_type(Union{Int64, Float64, String, BigInt})
+const _QRT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 const _QR_N = 20_000
 
@@ -14,6 +14,7 @@ function _qr_race(a, mk)
     reader = Threads.@spawn begin
         ok = true
         while !done[]
+            GC.safepoint()          # a loop that neither allocates nor waits would hold a collection of the other threads for ever
             n = length(a)
             n == 0 || (ok &= a[n] !== missing && a[1] !== missing)
         end
