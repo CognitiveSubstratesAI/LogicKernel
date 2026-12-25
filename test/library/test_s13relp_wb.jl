@@ -2,8 +2,10 @@
 # not run here, so no program reaches `release`). The C's hooks: archive4pl.c `ar_w_release_cb`, `ar_w_compare_cb`;
 # tipc.c `release_tipc_symbol`; yaml4pl.c `release_emitter`, `acquire_emitter`.
 
-using Test
+using Test, LogicKernel
+const LK = LogicKernel
 
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _S13RP = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 

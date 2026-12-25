@@ -6,6 +6,7 @@
 # so the predicates are called directly.
 using Test, LogicKernel
 const LK = LogicKernel
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 
 const _INCL = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
@@ -26,7 +27,7 @@ o(o2, R) :- ia_quotient(i(1.0,1.0), i(3.0,3.0), R).
 o(o3, R) :- ia_center(i(1.0,1.0000000000000002), R).
 % pin 18168e62, inclpr 3c7a2c70; swipl 10.1.20: 0.33333333333333337, the mode stays upward after ia_sum/3
 o(o4, X) :- ia_sum(i(0.1,0.1), i(0.2,0.2), _), X is 1/3.
-% what loading the library needs: library(inclpr) is found, library(chr) is not there
+% what loading the library needs: library(inclpr) and library(chr) are found (packages/inclpr, packages/chr)
 % pin 18168e62, inclpr 3c7a2c70; swipl 10.1.20: none (no library(inclpr) installed)
 o(o5, found) :- absolute_file_name(library(inclpr), _, [file_type(prolog), access(read), file_errors(fail)]).
 % pin 18168e62, inclpr 3c7a2c70; swipl 10.1.20: none (no library(chr) installed)
@@ -66,6 +67,48 @@ function _incl_lines(::Type{T}, ld, pred::Symbol, names::Vector{String}) where {
     return lines
 end
 
+# `pow` of libm is not exact in the directed modes, and its last bit there depends on the processor: glibc 2.39 answers
+# 64.00000000000001 for pow(4.0, 3.0) rounding upward where the machine has no FMA (the .out's machine) and 64.0 on a CI
+# runner. inclpr.c calls it as it is, so swipl's own answer moves with the machine too. These rows are therefore the C's
+# formula with THIS machine's libm, compared exactly.
+# KNOWN DIFFERENCE, t44: swipl 10.1.20 as built here prints `0.0-0.0`. fmin/fmax of 0.0 and -0.0 may give either zero (C17
+# F.10.9.2); libm gives its second operand, and the C compiler hands fmax its two operands the other way round.
+"`pow(x, y)` of this machine's libm in the rounding mode `mode`."
+function _incl_pow(mode, x::Float64, y::Float64)::Float64
+    LK.fesetround(mode)
+    r = ccall((:pow, LK.LIBM), Float64, (Float64, Float64), x, y)
+    LK.fesetround(LK.FE_TONEAREST)
+    return r
+end
+
+"The rows of the .out whose bounds come out of `pow`, `fmin` and `fmax`: name => the answer inclpr.c gives on this machine."
+function _incl_libm_rows()::Dict{String, String}
+    up(x, y) = _incl_pow(LK.FE_UPWARD, x, y)
+    dn(x, y) = _incl_pow(LK.FE_DOWNWARD, x, y)
+    i(l, r) = "i($l,$r)"
+    lo = ccall((:fmin, LK.LIBM), Float64, (Float64, Float64), -0.0, 0.0)     # ia_union: fmin(i1.l, i2.l)
+    hi = ccall((:fmax, LK.LIBM), Float64, (Float64, Float64), 0.0, -0.0)     # fmax(i1.r, i2.r)
+    root = up(16.0, 0.5)
+    r60, l60 = up(16.0, 0.5) / 2, dn(16.0, 0.5) / 2                         # (halving is exact)
+    powers = [
+        "0.0-i(1.0,1.0)", "0.0-i(1.0,1.0)", "0.0-i(1.0,1.0)",
+        "2.0-" * i(dn(-4.0, 2.0), up(-8.0, 2.0)), "2.0-" * i(-0.0, up(16.0, 2.0)),
+        "2.0-" * i(dn(2.0, 2.0), up(4.0, 2.0)),
+        "3.0-" * i(dn(-8.0, 3.0), up(-4.0, 3.0)), "3.0-" * i(dn(-2.0, 3.0), up(16.0, 3.0)),
+        "3.0-" * i(dn(2.0, 3.0), up(4.0, 3.0))
+    ]
+    return Dict(
+        "t11" => "yes([" * join(powers, ",") * "])",
+        "t20" => "yes(" * i(-root, root) * ")",
+        "t21" => "yes(" * i(-root, root) * ")",
+        "t22" => "yes(" * i(-up(8.0, 1.0), -dn(2.0, 1.0)) * ")",
+        "t23" => "yes(" * i(-up(8.0, 1.0), up(2.0, 1.0)) * ")",
+        "t24" => "yes(" * i(dn(2.0, 1.0), up(8.0, 1.0)) * ")",
+        "t44" => "yes($lo-" * (signbit(hi) ? " " : "") * "$hi)",
+        "t60" => "yes(u(" * i(-r60, -l60) * "," * i(l60, r60) * "))"
+    )
+end
+
 "Print the lines that differ, whole, then require the two equal."
 function _incl_same(got::Vector{String}, want::Vector{String})
     for i in 1:max(length(got), length(want))
@@ -81,6 +124,13 @@ end
     @test length(want) == _INCL_NROWS
     @test count(contains(" yes("), want) >= 40
     @test count(contains(" no"), want) >= 15
+    libm = _incl_libm_rows()
+    if _incl_pow(LK.FE_UPWARD, 4.0, 3.0) == 64.00000000000001 # a libm as the .out's: the formulas give the .out itself
+        for k in ("t11", "t20", "t21", "t22", "t23", "t24", "t60")
+            @test (k * " " * libm[k]) in want
+        end
+    end
+    want = [haskey(libm, l[1:3]) ? l[1:3] * " " * libm[l[1:3]] : l for l in want]
     ld = _incl_load(_INCL, _INCL_PL)
     names = ["t" * lpad(i, 2, '0') for i in 1:_INCL_NROWS]
     _incl_same(_incl_lines(_INCL, ld, :t, names), want)
@@ -101,7 +151,7 @@ end
                 "o3 i(1.0,1.0000000000000002)",
                 "o4 0.3333333333333333",
                 "o5 found",
-                "o6 no_chr"
+                "o6 chr"
             ]
         )
         @test LK.fegetround() == LK.FE_TONEAREST

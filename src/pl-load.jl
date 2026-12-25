@@ -115,6 +115,13 @@ function _activate_extension(
     return _activate_extension(gd, ld, m, ename, Base.tail(table))
 end
 
+# ORIGINAL (S13CIFIX22): `activate_static_extension`'s test without its call, for `open_shared_object`; by recursion as `_activate_extension`.
+"Whether an entry of `table` is named `ename`."
+function _is_static_extension(ename::String, table::Tuple)::Bool
+    return !isempty(table) &&
+           (first(first(table)) == ename || _is_static_extension(ename, Base.tail(table)))
+end
+
 # PORT: pl-load.c $activate_static_extension as pl_activate_static_extension1_va
 # (PRED_IMPL("$activate_static_extension", 1, activate_static_extension, PL_FA_TRANSPARENT))
 "`'\$activate_static_extension'(+Name)`: run the install function of the static extension `Name` in the context module (pl-load.c)."
@@ -160,32 +167,78 @@ const RTLD_DEEPBIND = Int(0x00008)
 const RTLD_GLOBAL = Int(0x00100)
 const RTLD_NODELETE = Int(0x01000)
 
+# ORIGINAL (S13CIFIX14): Julia looks a C function up with `dlsym` at the first call, which ends the message `dlerror` holds: the first
+# `PL_dlerror` after a failed `PL_dlopen` answered "". Its address is taken before the call that may fail. (A pointer in a constant is
+# null again in a precompiled image.) Julia may compile, and so look a function up, between the two calls as well: the message is read
+# in the function that made the call (`_dlerror_keep`) and is the task's until `PL_dlerror` takes it.
+"The address of `dlerror(3)`; null until `_dlerror_ready`."
+const _DLERROR = Ref{Ptr{Cvoid}}(C_NULL)
+
+"Take the address of `dlerror(3)`, once."
+function _dlerror_ready()::Nothing
+    _DLERROR[] == C_NULL && (_DLERROR[] = cglobal((:dlerror, LIBC)))
+    return nothing
+end
+
+# ORIGINAL (S13CIFIX22): the message is copied inside the function that made the call, by loads alone: whatever Julia compiles between that call and
+# `PL_dlerror` looks C functions up with `dlsym`, which ends the message. It is kept for the task, as `dlerror`'s is for the thread;
+# the empty text after a call that succeeded.
+"Keep the message of the `dlopen`/`dlsym` just made for this task's `PL_dlerror`; `buf` was made before that call."
+@inline function _dlerror_keep(buf::Vector{UInt8})::Nothing
+    p = ccall(_DLERROR[], Ptr{UInt8}, ())
+    n = 0
+    if p != C_NULL
+        while n < length(buf)
+            b = unsafe_load(p, n + 1)
+            b == 0x00 && break
+            n += 1
+            buf[n] = b
+        end
+    end
+    task_local_storage(:lk_dlerror, String(buf[1:n]))
+    return nothing
+end
+
 # PORT: pl-load.c PL_dlopen
 # DIVERGES: `dlopen(3)` is `ccall`ed from libc (glibc 2.34 and later keep it there), as `LIBC` is for the other system calls.
 "`dlopen(file, flags)`: the handle, `C_NULL` when the file cannot be opened (pl-load.c)."
 function PL_dlopen(file::String, flags::Int)::Ptr{Cvoid}
-    return ccall((:dlopen, LIBC), Ptr{Cvoid}, (Cstring, Cint), file, flags)
+    buf = Vector{UInt8}(undef, 1024)
+    _dlerror_ready()
+    handle = ccall((:dlopen, LIBC), Ptr{Cvoid}, (Cstring, Cint), file, flags)
+    _dlerror_keep(buf)
+    return handle
 end
 
 # PORT: pl-load.c PL_dlerror
-# DIVERGES: the message is a `String` (upstream: `const char *`; a NULL one, which `PL_unify_term` cannot print, is the empty text).
+# DIVERGES: the message is a `String` (upstream: `const char *`; a NULL one, which `PL_unify_term` cannot print, is the empty text),
+# the one `_dlerror_keep` kept; reading it ends it, as `dlerror(3)`.
 "The text of the last `dlopen`/`dlsym` failure (`dlerror(3)`, pl-load.c)."
 function PL_dlerror()::String
-    p = ccall((:dlerror, LIBC), Cstring, ())
-    return p == C_NULL ? "" : unsafe_string(p)
+    msg = get(task_local_storage(), :lk_dlerror, "")::String
+    task_local_storage(:lk_dlerror, "")                     # reading the message ends it
+    return msg
 end
 
 # PORT: pl-load.c PL_dlsym
 # (a NULL handle is `RTLD_DEFAULT`, which is a null pointer on Linux: `dlsym(NULL, ...)` searches the whole process)
 "The address of `symbol` in the shared object `handle`, `C_NULL` when there is none (pl-load.c)."
 function PL_dlsym(handle::Ptr{Cvoid}, symbol::String)::Ptr{Cvoid}
-    return ccall((:dlsym, LIBC), Ptr{Cvoid}, (Ptr{Cvoid}, Cstring), handle, symbol)
+    buf = Vector{UInt8}(undef, 1024)
+    _dlerror_ready()
+    address = ccall((:dlsym, LIBC), Ptr{Cvoid}, (Ptr{Cvoid}, Cstring), handle, symbol)
+    _dlerror_keep(buf)
+    return address
 end
 
 # PORT: pl-load.c PL_dlclose
 "`dlclose(handle)`: 0 on success (pl-load.c)."
 function PL_dlclose(handle::Ptr{Cvoid})::Int
-    return Int(ccall((:dlclose, LIBC), Cint, (Ptr{Cvoid},), handle))
+    buf = Vector{UInt8}(undef, 1024)
+    _dlerror_ready()
+    rc = Int(ccall((:dlclose, LIBC), Cint, (Ptr{Cvoid},), handle))
+    _dlerror_keep(buf)
+    return rc
 end
 
 # PORT: pl-load.c blocked_unload_shared_objects
@@ -255,8 +308,9 @@ function PL_shared_object_op_error(
 end
 
 # ORIGINAL (S13JPLP12): library(jpl) loads its foreign half with `load_foreign_library(foreign(libjpl))`, not with
-# `use_foreign_library/1`, and there is no libjpl here (jpl.c is ported into Julia).
-"What a shared-object entry holds for the ported libjpl: not a `dlopen` handle, never passed to `dlclose`."
+# `use_foreign_library/1`, and there is no libjpl here (jpl.c is ported into Julia). The other static extensions are loaded that way too
+# by some libraries (`load_foreign_library(foreign(inclpr))` in inclpr_interval_arithmetic.pl; S13CIFIX22).
+"What a shared-object entry holds for the ported libjpl or another static extension: not a `dlopen` handle, never passed to `dlclose`."
 const _DL_STATIC_JPL = Ptr{Cvoid}(UInt(1))
 
 # PORT: pl-load.c open_shared_object
@@ -333,6 +387,12 @@ function open_shared_object(
     # stands for the ported jpl.c, whose install function `call_shared_object_function/2` runs. Pinned in
     # test/foreign/test_s13jplp12_jpl.jl.
     dlhandle = fn == "libjpl" ? _DL_STATIC_JPL : PL_dlopen(fn, Int(dlflags))
+    # DIVERGES: the same for the name of a static extension when there is no such object (`foreign(inclpr)` becomes `inclpr`), where a
+    # swipl with shared objects finds its file. The C raises here at once (pl-load.c:297-302) and activates a static extension from
+    # `use_foreign_library/1` alone (`$activate_static_extension/1`, pl-load.c:450-508). Only the names of the table `static_extensions`,
+    # and only after `dlopen` has failed (audit D-1705 item 1). Pinned in test/library/test_s13ex3_swipl.jl.
+    dlhandle == C_NULL && _is_static_extension(fn, static_extensions) &&
+        (dlhandle = _DL_STATIC_JPL)
     if dlhandle == C_NULL
         load || return false
         return PL_shared_object_op_error(ld, :open, PL_dlerror())
@@ -430,6 +490,13 @@ function pl_call_shared_object_function2_va(
     nul = findfirst('\0', fname)
     nul === nothing || (fname = fname[1:prevind(fname, nul)])
     if e.dlhandle == _DL_STATIC_JPL                                    # DIVERGES: see `open_shared_object`
+        ename = sym_text(e.file)
+        if ename != "libjpl"
+            fname == "install_" * ename || fname == "install" || return FFALSE
+            mi = contextModule(gd, ld, ld.environment_frame)
+            activate_static_extension(gd, ld, gd.modules[mi], ename) || return FFALSE
+            return ld.exception_term != 0 ? FFALSE : FTRUE
+        end
         fname == "install_libjpl" || fname == "install" || return FFALSE
         Base.invokelatest(
             install_jpl, gd, ld, gd.modules[contextModule(gd, ld, ld.environment_frame)]
@@ -460,6 +527,28 @@ function cleanupForeign(gd::PL_global_data{T})::Nothing where {T}
     return nothing
 end
 
+# ORIGINAL: boot/syspred.pl defines `use_foreign_library/2` in its branch for shared objects only; the branch for static
+# extensions, which the kernel takes, has `use_foreign_library/1` alone, while library(shlib) exports both and
+# packages/swipy/janus.pl calls the one with options. So the kernel has it as a foreign predicate of `system`.
+# DIVERGES: the options are those of open_shared_object/3. Nothing is opened here, so they are not looked at.
+"`use_foreign_library(:FileSpec, +Options)`: `use_foreign_library(FileSpec)` for a static extension."
+function pl_use_foreign_library2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    spec = PL_new_term_ref(ld)
+    plain = PL_new_term_ref(ld)
+    module_ = PL_new_term_ref(ld)
+    ok, m = PL_strip_module(gd, ld, PL__t0, 0, plain)
+    ok || return FFALSE
+    PL_put_atom(ld, module_, PL_module_name(gd.modules[m]))
+    PL_cons_functor(ld, spec, _err_functor(ld, Symbol(":"), 2), module_, plain) ||
+        return FFALSE
+    pred = PL_predicate(ld, "use_foreign_library", 1, "\$syspreds")
+    rc = PL_call_predicate(gd, ld, nothing, UInt32(PL_Q_PASS_EXCEPTION), pred, spec)
+    return rc ? FTRUE : FFALSE
+end
+
 # PORT: pl-load.c BeginPredDefs as PL_predicates_from_load
 # DIVERGES: the shared-object predicates (upstream: `#ifndef O_STATIC_EXTENSIONS`) and `'$activate_static_extension'/1` (upstream:
 # `#ifdef O_STATIC_EXTENSIONS`) are in one table, as upstream's two `BeginPredDefs` lists are one file's; the table is registered in
@@ -475,6 +564,10 @@ const PL_predicates_from_load = (
     ),
     PL_extension(
         "\$activate_static_extension", 1, pl_activate_static_extension1_va,
+        PL_FA_VARARGS | PL_FA_TRANSPARENT
+    ),
+    PL_extension(
+        "use_foreign_library", 2, pl_use_foreign_library2_va,
         PL_FA_VARARGS | PL_FA_TRANSPARENT
     )
 )

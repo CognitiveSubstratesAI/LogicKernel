@@ -1,4 +1,4 @@
-# ORIGINAL (S13DIVSSL): white-box tests of packages/ssl where it had not yet what ssl4pl.c, cryptolib.c or
+# ORIGINAL: (S13DIVSSL) white-box tests of packages/ssl where it had not yet what ssl4pl.c, cryptolib.c or
 # crypt_blowfish.c do. No key and no certificate is needed. NOT RUN when written (edit-only).
 
 using Test, LogicKernel
@@ -28,7 +28,10 @@ end
 "An input stream on `text` and a term that names it."
 function _dvs_input(ld, text::String)
     bytes = Vector{UInt8}(codeunits(text))
-    s = LK.Sopen_text(LK.PL_chars_t(bytes, length(text), LK.ENC_UTF8, false), "r")
+    s = LK.Sopen_text(ld, LK.PL_chars_t(bytes, length(text), LK.ENC_UTF8, false), "r")
+    # a stream of open/4 or open_string/2 has a position; without one Stell, which libcrypto calls, marks it in error
+    s.posbuf.lineno = 1
+    s.position = s.posbuf
     t = LK.PL_new_term_ref(ld)
     @test LK.PL_unify_stream(ld, t, s)
     return s, t

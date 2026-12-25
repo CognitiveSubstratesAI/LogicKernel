@@ -69,7 +69,6 @@ const _SL_GOALS = (
     "tint_ok"
 )
 
-"A database holding `_SL_PROG`, its limit `_SL_LIMIT`."
 """
 Exactly `k` global cells of modelled room (`_globalMax(ld) - gTop`, pl-alloc.c `hasGlobalSpace`), and a limit every growth is over: one cell
 more needs `grow_stacks`, which refuses (pl-gc.c:5369-5416 at 18168e62, `need > limit`). Since G1-D/E the limit is checked at growth, against the
@@ -87,6 +86,7 @@ function _sl_room!(ld, k::Int; gc::Bool=false)::Nothing
     return nothing
 end
 
+"A database holding `_SL_PROG`, its limit `_SL_LIMIT`."
 function _sl_db()::_RDB
     db = _RDB()
     f = joinpath(mktempdir(), "sl.pl")
@@ -169,7 +169,7 @@ end
     @test LK.ensureGlobalSpace(ld, room)                   # exactly at the room: no growth asked for
     @test !ld.exception_processing
     @test !LK.ensureGlobalSpace(ld, room + 1)              # one cell over: the overflow
-    @test ld.exception_processing && ld.outofstack === :global
+    @test ld.exception_processing && ld.outofstack === :stack   # growStacks: STACK_OVERFLOW, the combined limit (pl-gc.c:5414)
     r = lk_answer(ld, ld.exception_bin)
     @test ld.environment_frame == 0                        # no query open: the six keys
     @test ovf_is_noframe_ball(r, ld)
@@ -206,17 +206,18 @@ end
     write(f, "hr([a]).\nhf(f(a, b)).\nhff([X|Y], X, Y).\n")
     @test LK.load_file!(db.gd, db.ld, f)[1] === :ok
     for (g, n) in ((:hr, 1), (:hf, 1), (:hff, 3))
-        # room for its 3 cells and the 7 `hasStackSpace` keeps free
-        @test _sl_head_call(db, g, n, 3 + LK.BIND_GLOBAL_SPACE) == (LK.PL_S_LAST, 3)
-        # one cell short: raised, the head lays nothing — the cells used are the ball's own: 44 + n here. Five
+        # room for its 3 cells and the 7 `hasStackSpace` keeps free, and one cell for each of the n unbound arguments: a new term
+        # reference is an unbound slot (pl-fli.c new_term_ref), PL_open_query's linkValI gives it its cell (`globaliseVar!`)
+        @test _sl_head_call(db, g, n, n + 3 + LK.BIND_GLOBAL_SPACE) == (LK.PL_S_LAST, n + 3)
+        # one cell short: raised, the head lays nothing — the cells used are the arguments' n and the ball's own: 44 + n here. Five
         # for `error(resource_error(stack), Ctx)` (error/2 is 3, resource_error/1 is 2, f3b-1) and 16 for
         # Ctx, raised in a query: the dict's functor, its tag and eight pairs (2 + 2*8); then the `stack` key's
         # list of the two frames of the query, the goal's and the top one (2 list cells of 3; each goal a
         # `frame/3` of 4 and `Module:Goal` of 3, and for the goal's n unbound arguments n + 1 more). The
         # cells are the kernel's own layout.
         # allow-docstring-interp: line 45's `$(_SL_INLINE)` is a Prolog source string built on purpose, not a docstring
-        @test _sl_head_call(db, g, n, 2 + LK.BIND_GLOBAL_SPACE) ==
-            (LK.PL_S_EXCEPTION, 44 + n)
+        @test _sl_head_call(db, g, n, n + 2 + LK.BIND_GLOBAL_SPACE) ==
+            (LK.PL_S_EXCEPTION, n + 44 + n)
     end
 end
 
@@ -332,7 +333,9 @@ end
         else
             @test rc == LK.FTRUE && !ld.exception_processing &&
                 isempty(ld.bags[end].answers)
-            @test ld.gTop <= ld.stacks_limit
+            # `_sl_room!` lowers `stacks_limit` to the cells in use, so that no growth is possible: the bound is the modelled size
+            @test ld.gTop - g1 == refcells + 5 * 2001 + 5 * 3
+            @test ld.gTop <= LK._globalMax(ld)
         end
     end
 end
@@ -437,13 +440,10 @@ end
     @test ld.global_spare == 0 && ld.trail_spare == 256 && ld.exception_processing
     ld.stacks_limit = limit                             # the trim's sizes are within the limit again
     LK.PL_clear_exception(ld)
-    # 503 = 10 + 512 - 19: the modelled room is 10 cells, the released global spare gives 512 more, and
-    # the overflow ball takes 19 cells (14 for the context dict, 5 for error/2), the kernel's own cells. DERIVED
-    # FROM C, with no swipl query: pl-setup.c trim_stack at the pin (18168e62, :1666) reserves again
-    # min(room, def_spare - spare) when the room is above 0. swipl cannot report this value, internal state:
-    # the `spare` property of '$set_prolog_stack'/4 (pl-setup.c, behind prolog_stack_property/2) reads
-    # `def_spare`, the size asked for, not the stack's current `spare`
-    @test ld.global_spare == 503 && ld.trail_spare == 256 && !ld.exception_processing
+    # DERIVED FROM C, with no swipl query (`spare` is internal: prolog_stack_property/2 reads `def_spare`): the clear trims with
+    # resize (pl-wam.c resumeAfterException, pl-setup.c trimStacks), the global room is 10 + 512 less the ball's 19 cells, under
+    # `def_spare`, so include_spare_stack (pl-gc.c) asks for `def_spare` more; the limit allows it and the spare is whole again
+    @test ld.global_spare == 512 && ld.trail_spare == 256 && !ld.exception_processing
     # upstream's trim_stack: a reserve the room cannot hold is kept WHOLE (`room > 0 && room < reduce`) —
     # room 100 takes 100, no room (past the modelled size) takes the whole spare back (D-0049: as upstream)
     ld.global_spare = 0
@@ -485,9 +485,11 @@ function _sl_copy(ld, ex, bin)
     old = ld.IO_streams[LK.SNO_USER_ERROR + 1]
     s = LK._std_stream(ld, out, LK.SIO_OUTPUT)
     ld.IO_streams[LK.SNO_USER_ERROR + 1] = s
+    ld.S__iob[LK.SNO_USER_ERROR + 1] = s
     rc = LK.copy_exception!(ld, ex, bin)
     LK.Sflush(s)
     ld.IO_streams[LK.SNO_USER_ERROR + 1] = old
+    ld.S__iob[LK.SNO_USER_ERROR + 1] = old
     return rc, String(take!(out))
 end
 
@@ -508,7 +510,9 @@ end
     @test _sl_copy(ld, ex, bin) ==
         (true, "WARNING: Removed error context due to stack overflow\n")
     @test _sl_bin(ld, bin) == "error(a,_)" && ld.exception_processing
-    # (2) a ball that is no error/2: error(resource_error(stack), global) in the spare (2 cells of it)
+    # (2) a ball that is no error/2: error(resource_error(stack), global). The failed copy has raised a stack overflow, and
+    # PL_clear_exception trims with resize while `exception.processing` still holds: grow_stacks (pl-gc.c) raises the limit by
+    # 1 MiB, so the five cells fit and the spare is whole
     db = _sl_db()
     ld = db.ld
     LK.PL_open_foreign_frame(ld)
@@ -517,19 +521,22 @@ end
     @test _sl_copy(ld, ex, bin) ==
         (true, "WARNING: cannot raise exception; raising global overflow\n")
     @test _sl_bin(ld, bin) == "error(resource_error(stack),global)" &&
-        ld.global_spare == 512 - 2
-    # (3) no spare left: abort
+        ld.global_spare == 512
+    # (3) no spare left and the stacks may not be shifted (`shift_status.blocked`): neither the copy nor the trim of
+    # PL_clear_exception makes them larger, and has_emergency_space (pl-fli.c) finds no room for its five cells
     db = _sl_db()
     ld = db.ld
     LK.PL_open_foreign_frame(ld)
     ex, bin = _sl_ball(ld, "big", 100), LK.PL_new_term_ref(ld)
     ld.global_spare = 0
     _sl_room!(ld, 3)
+    ld.shift_status.blocked += 1
     @test _sl_copy(ld, ex, bin) ==
         (true, "WARNING: mapped exception to abort due to stack overflow\n")
     @test _sl_bin(ld, bin) == "abort"
     # an engine whose error stream is closed prints nothing
     ld.IO_streams[LK.SNO_USER_ERROR + 1] = nothing
+    ld.S__iob[LK.SNO_USER_ERROR + 1] = nothing
     @test LK.copy_exception!(ld, ex, bin) && _sl_bin(ld, bin) == "abort"
 end
 

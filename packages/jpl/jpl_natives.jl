@@ -242,10 +242,20 @@ function _jpl_native(f::F, env::Ptr{Cvoid}, onfail::R)::R where {F, R}
     try
         return Base.invokelatest(f, ldmain)::R
     catch err
-        _query_gd(ldmain).jpl.jJPLException_c == C_NULL && return onfail     # no class to raise yet
-        _jpl_throw_new(_query_gd(ldmain).jpl, env, sprint(showerror, err))
+        text = Base.invokelatest(sprint, showerror, err)::String
+        Base.invokelatest(_jpl_raise, ldmain, env, text)::Nothing
         return onfail
     end
+end
+
+# ORIGINAL (S13CIFIX6): the barrier that gives `ldmain` its term type, for `_jpl_native`.
+"Leave a JPLException with `text` pending, if its class has been found."
+function _jpl_raise(
+    ldmain::PL_local_data{T}, env::Ptr{Cvoid}, text::String
+)::Nothing where {T}
+    jpl = _query_gd(ldmain).jpl
+    jpl.jJPLException_c == C_NULL && return nothing                 # no class to raise yet
+    return _jpl_throw_new(jpl, env, text)
 end
 
 # ORIGINAL (S13JPL9): difference 2.
@@ -437,7 +447,7 @@ function jpl_native_methods()::Vector{Tuple{String, String, Ptr{Cvoid}}}
         ("halt", "(I)V", @cfunction(_jpl_halt_entry, Cvoid, (Ptr{Cvoid}, jobject, jint)))
     ]
     for (name, signature, pointer_of) in (jpl_fli_natives..., jpl_pool_natives...)
-        push!(rows, (name, signature, pointer_of()))
+        push!(rows, (name, signature, Base.invokelatest(pointer_of)::Ptr{Cvoid}))
     end
     return rows
 end

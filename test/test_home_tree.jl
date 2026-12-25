@@ -68,7 +68,10 @@ function _ht_wanted()::Vector{String}
     push!(want, joinpath("library", "ext", "chr", "chr.pl"))
     push!(want, joinpath("library", "ext", "clpqr"))
     push!(want, joinpath("library", "ext", "pldoc", "pldoc"))
-    for f in ("pldoc.pl", "doc_latex.pl", "doc_files.pl", "doc_markdown.pl", "doc_http.pl")
+    for f in (
+        "pldoc.pl", "doc_latex.pl", "doc_files.pl", "doc_markdown.pl", "doc_http.pl",
+        "INDEX.pl"
+    )
         push!(want, joinpath("library", "ext", "pldoc", f))
     end
     push!(want, joinpath("library", "ext", "cql", "cql"))
@@ -92,7 +95,7 @@ mktempdir() do tmp
         @test build_home(home) == home
         links = _ht_links(home)
         # NON-VACUITY: 6 app files + 26 boot files + 210 library files + 5 INDEX.pl + the packages
-        @test length(want) == 6 + 26 + 210 + 5 + 43
+        @test length(want) == 6 + 26 + 210 + 5 + 44
         @test !isempty(links)
         @test sort!(collect(keys(links))) == want       # nothing missing, nothing extra
         for (rel, text) in links

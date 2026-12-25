@@ -125,8 +125,9 @@ end
     @test _ds11_raw_output(true, true) == ""
 end
 
-# break (pl-pro.c pl_break1: Scurin = Sinput, Scurout = Soutput) runs its goal on the process's streams and puts the current ones back.
-@testset "S13DIVSTR11: break runs on the process's streams" begin
+# break (pl-pro.c pl_break1) sets Scurin = Sinput and Scurout = Soutput, but its query_loop starts with resetProlog, which sets them to
+# Suser_input and Suser_output (pl-pro.c:63-71): the goal runs on the user streams, and the current ones are put back after it.
+@testset "S13DIVSTR11: break runs on the user streams and puts the current ones back" begin
     gd = LK.PL_global_data{_TL}()
     ld = LK.PL_local_data{_TL}(gd)
     pbuf, ubuf = IOBuffer(), IOBuffer()
@@ -143,8 +144,9 @@ end
     @test LK.pl_break1(gd, ld, lk_sym(_TL, :nl))
     LK.Sflush(pout)
     LK.Sflush(uout)
-    @test String(take!(pbuf)) == "\n" && isempty(take!(ubuf))
-    @test LK.pl_break1(gd, ld, lk_sym(_TL, :at_end_of_stream))      # Sinput is at its end, user_input is not
+    @test isempty(take!(pbuf))
+    @test String(take!(ubuf)) == "\n"
+    @test !LK.pl_break1(gd, ld, lk_sym(_TL, :at_end_of_stream))     # Sinput is at its end, user_input is not
     @test LK.Scurout(ld) === uout && LK.Scurin(ld) === uin
 end
 

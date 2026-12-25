@@ -17,6 +17,9 @@
 #   * THE VM'S SIGNAL POINTS (G1-C8, white-box, mutants G1C-A1..A3): a SIG_GC raised from Julia before a solution is served by the one
 #     point the run passes next: depart_alerted at a call port (pl-vmi.c:1958-1984), deep_backtrack at a clause retry (pl-vmi.c:6932-6939),
 #     I_FREDO at a foreign redo (pl-vmi.c:4765-4773).
+# ONE TERM TYPE IN A CI FILE JOB (audit D-1700 item 4; `LK_ONE_TYPE_IN_CI_FILE_JOBS`, test/ci_slices.jl), all three in Evidence.
+# MEASURED (CI run 51712622773, Evidence run 51712622789): 1151 s a term type in the Julia 1 and Julia min file jobs, 2812 s in
+# Evidence's `reference · files 2/4`; three term types in the CI job are 57 of its 75 minutes.
 # The kill rows are `@test`s INSIDE testsets (a top-level failing `@test` gives no verdict in CI mode).
 using Test, LogicKernel
 const LK = LogicKernel
@@ -224,7 +227,7 @@ end
 @testset "G1-C: w2 under gc_force collects at the VM's @ENSURE_GLOBAL_SPACE sites, each recorded by its VMI name" begin
     vmtable = Set(Symbol(first(s)) for s in src_vm_sites(joinpath(_W_ROOT, "src")))
     table = Set(Symbol(first(s)) for s in doc_sites(read(_W_DOC, String)))
-    @test length(vmtable) == 16 && issubset(vmtable, table)   # 15 (G1-C6) + A_ADD_FC (VMIA1)
+    @test length(vmtable) == 25 && issubset(vmtable, table)   # the names test_g1gc_safe_points.jl counts: one per VMI of pl-wam.jl
     expected = String.(readlines(_W_OUT))
     lines, hits, coll = run_rows(_W_PL, ["w2"]; force=true)
     @test lines == expected[[1, 3]]                                   # ok, w2 40000200000

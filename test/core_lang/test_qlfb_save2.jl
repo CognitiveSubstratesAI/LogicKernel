@@ -452,19 +452,21 @@ end
     foo = LK._atom_word!(ld, _s8_atom("qs_tfoo"))
     f = LK.code(LK.lookupFunctorDef(ld.functors, foo, 2))
     small(n) = LK.consInt(Int64(n))
+    # The first instruction is T_TRIE_GEN2, as in every clause of a trie: assertDefinition asks argKey about it, whatever the arity
+    # (pl-proc.c:1417), and argKey knows no other trie instruction (pl-comp.c:5524).
     raw = LK.code[
-        LK.T_FUNCTOR, f, LK.T_TRY_FUNCTOR, 2, f, LK.T_SMALLINT, small(-5),
+        LK.T_TRIE_GEN2, LK.T_FUNCTOR, f, LK.T_TRY_FUNCTOR, 2, f, LK.T_SMALLINT, small(-5),
         LK.T_TRY_SMALLINT, 2, small(7),
         LK.B_SMALLINTW, reinterpret(LK.code, Int64(-7)), LK.T_ATOM, LK.code(foo), LK.I_EXIT
     ]
     @test (LK.code(foo) >> 32) == 0                             # the atom word itself, not a packed operand
     # the jumps (2) reach an instruction, T_TRY_SMALLINT and T_ATOM: a label is written only where one starts
-    cl = _radd!(db, _rs("qs_trie"), nothing)                    # no argument: no index key is asked of the first instruction
+    cl = _radd!(db, _rs("qs_trie"), nothing)
     empty!(cl.codes)
     append!(cl.codes, raw)
     got = _s8_load(db, cl, "qs_trie2", 0)
-    @test got.codes[1:13] == raw[1:13]
-    @test LK.atom_operand_word(got.codes[14]) == foo && got.codes[15] == LK.I_EXIT
+    @test got.codes[1:14] == raw[1:14]
+    @test LK.atom_operand_word(got.codes[15]) == foo && got.codes[16] == LK.I_EXIT
     @test _s8_lits(got) == ["qs_tfoo"]                          # the atom's literal only: a functor of T_FUNCTOR has none
     # the integer of T_SMALLINT in the file is the plain one: zig-zag of -5, not of its tagged word
     _, bytes = _s8_run(st -> LK.saveWicClause(ld, st, cl))

@@ -54,7 +54,8 @@ _dsd_lines(text::String)::Vector{String} =
     @test got == want
 end
 
-# `print_triple_hash` is called by nothing (in C too). An argument that is no predicate raises: C goes on with a
+# `print_triple_hash` is called by nothing (in C too). A hash is filled by the first query that uses it (create_triple_hashes),
+# so `two_triples` ends with one. An argument that is no predicate raises: C goes on with a
 # record it did not fill (DIVERGES in packages/semweb/debug.jl). One that is no object raises in both.
 @testset "S13DIVSEM: the hash printer and the errors of the arguments" begin
     ld, err = _dsd_load(_DSD)

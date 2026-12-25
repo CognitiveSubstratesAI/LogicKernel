@@ -3,7 +3,9 @@
 # swipl gives none here (its predicates are internal to library(jpl) and this machine's swipl has no JPL run).
 # NOT RUN when written (edit-only): test_jpl_jvm has no verdict.
 using Test, LogicKernel
+const LK = LogicKernel
 
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 include(joinpath(@__DIR__, "..", "core_lang", "rules_common.jl"))
 
@@ -45,7 +47,7 @@ end
     @test LK.fix_thread_stack(["-Xrs"]) == ["-Xrs", "-Xss1280k"]
     @test LK.fix_thread_stack(["-Xss2m", "-Xrs"]) == ["-Xss2m", "-Xrs"]
     st = LK.jpl_statics()
-    st.jvm = Ptr{Cvoid}(0x10)                                       # already initialised: nothing is called
+    st.jvm = Ptr{Cvoid}(UInt(0x10))                                       # already initialised: nothing is called
     @test LK.jni_create_jvm(st, nothing) == 1
 end
 

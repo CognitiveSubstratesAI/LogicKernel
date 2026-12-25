@@ -364,7 +364,7 @@ end
 # PORT: pl-gc.c garbageCollect
 # DIVERGES: (1) the VM state comes from `gc_get_vmi_state` and the callback `vmi_state_of` (G1-2b): a query inside the
 # VM without the callback DECLINES (`BOOLEX_FALSE`) before anything is touched, no statistics record is written;
-# (2) the saved signal mask is a local `Ref` where upstream has `LD->gc.saved_sigmask` (which it needs to unblock after a `longjmp`; here a `finally` does);
+# (2) `LD->gc.saved_sigmask` is a `Ref` in `ld.gc` and the set to block is the engine's memo of `allSignalMask` (`blockSignals(ld, old)`);
 # (3) `setVar(*gTop)` ("always one space") is not needed: a position is a height, the cell above the top is not part of
 # the heap; (4) the kernel order of the trail half (`mark_phase` before `tag_trail`, `gc_trail_phase` for the
 # `compact_trail` call: see the header); (5) `assert(LD->mark_bar <= gTop)` (:4517, a debug assertion that would fail
@@ -418,10 +418,10 @@ function garbageCollect(
         nothing
     end
 
-    saved_sigmask = Ref(SigSet())
+    saved_sigmask = ld.gc.saved_sigmask
     enterGC(ld)
     try
-        blockSignals(saved_sigmask)                 # blockSignals(&LD->gc.saved_sigmask)
+        blockSignals(ld, saved_sigmask)             # blockSignals(&LD->gc.saved_sigmask)
         try
             _garbageCollect_entered!(ld, vm, safeLTop, prof_def, vmi_state_of)
         finally

@@ -50,14 +50,21 @@ end
     @test LK.check_term_t(ld, t) === nothing
     @test LK.check_user_term_t(ld, t) === nothing
 
-    # !onStack(local, p): below 0, at lMax and beyond (the bound is `<`, not `<=`)
-    top = min(ld.lMax, length(ld.slots))
+    # !onStack(local, p): below 0, at lTop and beyond (pl-incl.h:2592; the bound is `<`, not `<=`)
+    top = ld.lTop
     for bad in (-1, top, top + 5)
         @test _e(LK.check_term_t, ld, bad) == _m("term_t", bad, _OOR)
         @test _e(LK.check_user_term_t, ld, bad) == _m("term_t", bad, _OOR)
     end
-    # the last position inside the stack is on the stack: it is then in no frame (not out of range)
-    @test _e(LK.check_term_t, ld, top - 1) == _m("term_t", top - 1, _NOFR)
+    # the last position below the top is on the stack: the reference `t`
+    @test top - 1 == t
+    # the bound is the top, not the stack's max: `trim_stack` lowers the max below the top when there is no room left
+    # (pl-setup.c: `room > 0 && room < reduce`), and a reference stays good then
+    max0 = ld.lMax
+    ld.lMax = t
+    @test _e(LK.check_term_t, ld, t) === nothing
+    @test _e(LK.check_user_term_t, ld, t) === nothing
+    ld.lMax = max0
     # position 0 is on the stack too
     @test _e(LK.check_term_t, ld, 0) == _m("term_t", 0, _NOFR)
 
@@ -69,10 +76,10 @@ end
     ld.slots[t + 1] = saved
     @test LK.check_term_t(ld, t) === nothing
 
-    # a position just above the frame's last reference is in no frame; the next reference makes it one
+    # a position just above the frame's last reference is not on the stack; the next reference puts it there
     p = ld.lTop
-    @test _e(LK.check_term_t, ld, p) == _m("term_t", p, _NOFR)
-    @test _e(LK.check_user_term_t, ld, p) == _m("term_t", p, _NOFR)
+    @test _e(LK.check_term_t, ld, p) == _m("term_t", p, _OOR)
+    @test _e(LK.check_user_term_t, ld, p) == _m("term_t", p, _OOR)
     t2 = LK.PL_new_term_refs(ld, 1)
     @test t2 == p
     @test LK.check_term_t(ld, p) === nothing
@@ -85,10 +92,11 @@ end
     fr = _n10_frame(gd, ld, "n10_fa", 2, b)
     ld.environment_frame = fr
     a0, a1 = LK.argFrameP(b, 0), LK.argFrameP(b, 1)
+    ld.lTop = a1 + 1                                        # the frame is on the stack
     @test LK.check_term_t(ld, a0) === nothing
     @test LK.check_term_t(ld, a1) === nothing
     @test _e(LK.check_user_term_t, ld, a0) == _m("term_t", a0, _NOFR)
-    @test _e(LK.check_term_t, ld, a1 + 1) == _m("term_t", a1 + 1, _NOFR)
+    @test _e(LK.check_term_t, ld, a1 + 1) == _m("term_t", a1 + 1, _OOR)
     ld.environment_frame = 0
     ld.nframes = 0
 end
@@ -131,6 +139,7 @@ end
     @test !LK.in_query_arguments(ld, a2)                   # p < argFrameP(fr, arity)
     @test !LK.in_query_arguments(ld, b)
     # the check_term_t path through a query's argument
+    ld.lTop = a2                                            # the frame is on the stack
     @test LK.check_term_t(ld, a1) === nothing
     @test _e(LK.check_term_t, ld, a0) == _m("term_t", a0, _NOFR)
     ld.query = 0

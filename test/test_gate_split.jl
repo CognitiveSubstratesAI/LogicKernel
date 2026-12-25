@@ -163,8 +163,9 @@ end
         types(changed; full=false) = lk_term_types(triggers, changed; full=full)[1]
         @test types(String[]) == "chunk"
         # a source no ALL file names (src/pl-comp.jl is named by test_clause_vm_swipl.jl and more, so it is a trigger now)
-        @test !("src/pl-bag.jl" in triggers)
-        @test types(["src/pl-bag.jl", "docs/architecture.md"]) == "chunk"
+        # (nor src/pl-bag.jl, named by test_s13bagmark_wb.jl and test_s13agm2.jl)
+        @test !("src/pl-dwim.jl" in triggers)
+        @test types(["src/pl-dwim.jl", "docs/architecture.md"]) == "chunk"
         @test types(["src/pl-comp.jl", "docs/architecture.md"]) == "all"
         @test types(["src/default_term.jl"]) == "all"                # the term layer
         @test types(["test/core_lang/alt_term.jl"]) == "all"
@@ -2348,6 +2349,47 @@ echo "pkgtest-way: PASS stub"
         # (a MEASURED 0.0 is a real cost: test_check_bounds.jl takes under 50 ms)
         @test !isempty(tbl) && all(>=(0), values(tbl)) && any(>(0), values(tbl))   # it reads
         @test all(f -> isfile(joinpath(_GS_ROOT, "test", f)), keys(tbl))   # …and names real files
+    end
+    # ONE TERM TYPE IN A CI FILE JOB (audit D-1700 item 4; test/ci_slices.jl): a CI Pkg.test job runs the listed files on the
+    # reference type only, so Evidence must run every type of them: its `term` matrix lists all three, and CI.yml's file jobs
+    # set no type (a job with a type keeps the file whole).
+    @testset "one term type in a CI file job: Evidence's groups list every type" begin
+        cs = Module(:GSOneType)
+        Base.include(cs, joinpath(_GS_ROOT, "test", "ci_slices.jl"))
+        tut = read(joinpath(_GS_ROOT, "test", "term_under_test.jl"), String)
+        m = match(r"(?m)^const LK_TERM_IMPLS = \(([^)]*)\)", tut)
+        types = if m === nothing
+            String[]
+        else
+            [String(x[1]) for x in eachmatch(r"\"(\w+)\"", m[1])]
+        end
+        @test length(types) == 3
+        files = cs.LK_ONE_TYPE_IN_CI_FILE_JOBS
+        @test !isempty(files) && all(f -> isfile(joinpath(_GS_ROOT, "test", f)), files)
+        # Evidence's file-group job: its matrix's types, and LOGICKERNEL_TERM_ONLY taken from them
+        ev = read(joinpath(_GS_ROOT, ".github", "workflows", "evidence.yml"), String)
+        jobs = split(ev, r"(?m)^  (?=[\w-]+:\s*$)")
+        fj = [j for j in jobs if occursin("LOGICKERNEL_FILE_GROUP:", j)]
+        @test length(fj) == 1
+        tm = match(r"(?m)^\s+term: \[([^\]]*)\]", only(fj))
+        listed = tm === nothing ? String[] : String.(strip.(split(tm[1], ',')))
+        @test listed == types
+        @test occursin("LOGICKERNEL_TERM_ONLY: \${{ matrix.term }}", only(fj))
+        ci = read(joinpath(_GS_ROOT, ".github", "workflows", "CI.yml"), String)
+        cj = [
+            j for j in split(ci, r"(?m)^  (?=[\w-]+:\s*$)") if
+            occursin("LOGICKERNEL_COSTS_TABLE:", j)
+        ]
+        @test length(cj) == 1 && occursin("LOGICKERNEL_FILE_GROUP:", only(cj)) &&
+            !occursin("LOGICKERNEL_TERM_ONLY", only(cj))
+        impls = ("reference", "alt", "alt_interned")
+        @test length(files) == 8 && allunique(files)
+        for f in files
+            @test cs.lk_job_impls(f, impls, "1/6", "") == ("reference",)   # CI's file job
+            @test cs.lk_job_impls(f, impls, "1/4", "alt") == impls          # Evidence, the live swipl job
+            @test cs.lk_job_impls(f, impls, "", "") == impls                # a whole local run
+        end
+        @test cs.lk_job_impls("test_other.jl", impls, "1/6", "") == impls
     end
     # THE PKG.TEST COST TABLE (D-0091 item 3): the pkgtest gather's `unit-costs` annotation becomes
     # test/pkgtest_costs.tsv, which balances CI.yml's `test` groups (Evidence's costs, measured without

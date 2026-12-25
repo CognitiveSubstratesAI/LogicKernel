@@ -38,7 +38,7 @@ end
 # --- gen_uniname.pl ------------------------------------------------------------
 
 "Unsigned LEB128 at `names[p]`: the value and the next index."
-function _ug_leb(names::Vector{UInt8}, p::Int)
+function _ug_leb(names::AbstractVector{UInt8}, p::Int)
     v = 0
     s = 0
     while true

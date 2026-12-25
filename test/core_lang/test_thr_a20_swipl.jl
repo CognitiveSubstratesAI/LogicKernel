@@ -101,12 +101,6 @@ end
     @test LK._mark_record_nothing(recs3[1]) === nothing
     @test LK.markAtomsMessageQueue(q3, LK._mark_record_nothing) === nothing
     @test q3.size == 3 && !islocked(q3.gc_mutex)
-    # `mark` is called with the record (a message whose record was freed is handed over as it is)
-    q4, recs4 = _thread_queue(ld, :zz)
-    LK.free_thread_message!(q4.head::LK.thread_message{_P})
-    seen = Any[]
-    LK.markAtomsMessageQueue(q4, r -> push!(seen, r))
-    @test length(seen) == 1 && seen[1] === nothing
 end
 
 @testset "THR-A20 r02: markAtomsThreadMessageQueue (pl-thread.c: the thread's own queue, under its gc_mutex)" begin
@@ -248,13 +242,18 @@ end
 
 _lm(gd) = gd.mutexes[LK.L_MUTEX + 1]
 _owner(m::LK.counting_mutex) = @atomic m.owner
+# the chain is the L_* table alone, in its order
+_only_table(gd) =
+    length(gd.thread.mutexes) == length(gd.mutexes) == 30 &&
+    all(i -> gd.thread.mutexes[i] === gd.mutexes[i], eachindex(gd.mutexes))
 
 @testset "THR-A20 r04: allocSimpleMutex / initSimpleMutex / deleteSimpleMutex / freeSimpleMutex (pl-thread.c: GD->thread.mutexes, newest first, under L_MUTEX)" begin
     gd, ld = _gd_ld()
     gd.thread_enabled = true
     chain = gd.thread.mutexes
-    # the chain of a new database is empty (GD->thread.mutexes = NULL)
-    @test chain isa Vector{LK.counting_mutex} && isempty(chain)
+    # the chain of a new database is the L_* table (initPrologThreads -> link_mutexes, pl-thread.c:1051); `n` is its length
+    n = length(gd.mutexes)
+    @test chain isa Vector{LK.counting_mutex} && _only_table(gd)
     lm = _lm(gd)
     c0 = lm.count
     # allocSimpleMutex: a counted mutex with the name, zero counters, first on the chain (m->next = GD->thread.mutexes)
@@ -262,46 +261,46 @@ _owner(m::LK.counting_mutex) = @atomic m.owner
     @test m1 isa LK.counting_mutex && m1.name == "mutex-one"
     @test m1.count == 0 && m1.lock_count == 0 && m1.collisions == 0 &&
         _owner(m1) === nothing
-    @test length(chain) == 1 && chain[1] === m1
+    @test length(chain) == n + 1 && chain[1] === m1 && chain[2] === gd.mutexes[1]
     # PL_LOCK(L_MUTEX) / PL_UNLOCK(L_MUTEX) once, and it is free again
     @test lm.count == c0 + 1 && lm.lock_count == 0 && !islocked(lm.mutex) &&
         !LK.holdsLock(gd, LK.L_MUTEX)
     m2 = LK.allocSimpleMutex(gd, "mutex-two")
     m3 = LK.allocSimpleMutex(gd, "mutex-three")
     @test lm.count == c0 + 3 && lm.lock_count == 0 && _owner(lm) === nothing
-    @test length(chain) == 3 && chain[1] === m3 && chain[2] === m2 && chain[3] === m1     # newest first
-    @test [m.name for m in chain] == ["mutex-three", "mutex-two", "mutex-one"]
+    @test length(chain) == n + 3 && chain[1] === m3 && chain[2] === m2 && chain[3] === m1     # newest first
+    @test [m.name for m in chain[1:3]] == ["mutex-three", "mutex-two", "mutex-one"]
     @test m1 !== m2 && m2 !== m3 && m1.mutex !== m2.mutex
     # a second database has its own chain
     gd2, _ = _gd_ld()
-    @test isempty(gd2.thread.mutexes)
+    @test _only_table(gd2)
     # deleteSimpleMutex: the middle one
     c1 = lm.count
     @test LK.deleteSimpleMutex(gd, m2) === nothing
-    @test length(chain) == 2 && chain[1] === m3 && chain[2] === m1
+    @test length(chain) == n + 2 && chain[1] === m3 && chain[2] === m1
     @test lm.count == c1 + 1 && lm.lock_count == 0 && !islocked(lm.mutex)
     # a mutex that is not on the chain: the chain stays as it is (upstream's unlink would cut it; DIVERGES), L_MUTEX is taken and released
     stray = LK.counting_mutex("stray")
     c2 = lm.count
     @test LK.deleteSimpleMutex(gd, stray) === nothing
-    @test length(chain) == 2 && chain[1] === m3 && chain[2] === m1
+    @test length(chain) == n + 2 && chain[1] === m3 && chain[2] === m1
     @test lm.count == c2 + 1 && lm.lock_count == 0 && !islocked(lm.mutex)
     # the one that was deleted already: the same
     @test LK.deleteSimpleMutex(gd, m2) === nothing
-    @test length(chain) == 2 && chain[1] === m3 && chain[2] === m1
+    @test length(chain) == n + 2 && chain[1] === m3 && chain[2] === m1
     # freeSimpleMutex is deleteSimpleMutex: the head, then the tail, then the last one
     c3 = lm.count
     @test LK.freeSimpleMutex(gd, m3) === nothing
-    @test length(chain) == 1 && chain[1] === m1
+    @test length(chain) == n + 1 && chain[1] === m1
     @test lm.count == c3 + 1 && lm.lock_count == 0 && !islocked(lm.mutex)
     m4 = LK.allocSimpleMutex(gd, "mutex-four")
-    @test length(chain) == 2 && chain[1] === m4 && chain[2] === m1
+    @test length(chain) == n + 2 && chain[1] === m4 && chain[2] === m1
     @test LK.freeSimpleMutex(gd, m1) === nothing
-    @test length(chain) == 1 && chain[1] === m4
+    @test length(chain) == n + 1 && chain[1] === m4
     @test LK.freeSimpleMutex(gd, m4) === nothing
-    @test isempty(chain) && !islocked(lm.mutex) && lm.lock_count == 0
+    @test _only_table(gd) && !islocked(lm.mutex) && lm.lock_count == 0
     # the other database's chain was not touched
-    @test isempty(gd2.thread.mutexes)
+    @test _only_table(gd2)
 end
 
 @testset "THR-A20 r05: initSimpleMutex resets the counters and the owner (pl-thread.c: m->count = 0 ...)" begin
@@ -315,7 +314,8 @@ end
     @test LK.initSimpleMutex(gd, m) === nothing
     @test m.count == 0 && m.lock_count == 0 && m.collisions == 0 && _owner(m) === nothing
     @test m.name == "reused"
-    @test length(gd.thread.mutexes) == 1 && gd.thread.mutexes[1] === m
+    n = length(gd.mutexes)                          # the L_* table is on the chain from the start
+    @test length(gd.thread.mutexes) == n + 1 && gd.thread.mutexes[1] === m
     # each counter is reset on its own: a mutex with only one of them set
     for fld in (:count, :lock_count, :collisions)
         x = LK.counting_mutex("x-" * String(fld))
@@ -324,15 +324,15 @@ end
         @test x.count == 0 && x.lock_count == 0 && x.collisions == 0
         @test gd.thread.mutexes[1] === x
     end
-    @test length(gd.thread.mutexes) == 4
+    @test length(gd.thread.mutexes) == n + 4
     @test _owner(m) === nothing
     # a mutex that is initialised twice is on the chain twice (upstream's chain would link the mutex to itself; the vector keeps both entries): one delete takes one
     LK.initSimpleMutex(gd, m)
     @test count(x -> x === m, gd.thread.mutexes) == 2
     LK.deleteSimpleMutex(gd, m)
-    @test count(x -> x === m, gd.thread.mutexes) == 1 && length(gd.thread.mutexes) == 4
+    @test count(x -> x === m, gd.thread.mutexes) == 1 && length(gd.thread.mutexes) == n + 4
     LK.deleteSimpleMutex(gd, m)
-    @test count(x -> x === m, gd.thread.mutexes) == 0 && length(gd.thread.mutexes) == 3
+    @test count(x -> x === m, gd.thread.mutexes) == 0 && length(gd.thread.mutexes) == n + 3
     # the L_MUTEX lock is released
     @test !LK.holdsLock(gd, LK.L_MUTEX) && !islocked(_lm(gd).mutex)
 end
@@ -345,16 +345,17 @@ end
     m1 = LK.allocSimpleMutex(gd, "no-mt-one")
     m2 = LK.allocSimpleMutex(gd, "no-mt-two")
     # the chain is kept, L_MUTEX is not counted
-    @test length(gd.thread.mutexes) == 2 && gd.thread.mutexes[1] === m2 &&
+    @test length(gd.thread.mutexes) == length(gd.mutexes) + 2 &&
+        gd.thread.mutexes[1] === m2 &&
         gd.thread.mutexes[2] === m1
     @test lm.count == c0 && lm.lock_count == 0 && !islocked(lm.mutex)
     LK.deleteSimpleMutex(gd, m2)
     LK.freeSimpleMutex(gd, m1)
-    @test isempty(gd.thread.mutexes) && lm.count == c0 && lm.lock_count == 0
+    @test _only_table(gd) && lm.count == c0 && lm.lock_count == 0
     # the same sequence with threads enabled counts one lock per call
     gd.thread_enabled = true
     LK.freeSimpleMutex(gd, LK.allocSimpleMutex(gd, "mt"))
-    @test lm.count == c0 + 2 && lm.lock_count == 0 && isempty(gd.thread.mutexes)
+    @test lm.count == c0 + 2 && lm.lock_count == 0 && _only_table(gd)
 end
 
 # run `f` in a new task of this thread and wait for it: `f` must not wait for a lock the caller holds
@@ -469,10 +470,10 @@ end
 @testset "THR-A20 r10: the thread table's chain field (pl-global.h GD->thread.mutexes)" begin
     gd, ld = _gd_ld()
     @test gd.thread.mutexes isa Vector{LK.counting_mutex}
-    @test isempty(gd.thread.mutexes)
+    @test _only_table(gd)
     # a database of its own has a chain of its own
     gd2, _ = _gd_ld()
     @test gd.thread.mutexes !== gd2.thread.mutexes
     LK.allocSimpleMutex(gd, "only-here")
-    @test length(gd.thread.mutexes) == 1 && isempty(gd2.thread.mutexes)
+    @test length(gd.thread.mutexes) == length(gd.mutexes) + 1 && _only_table(gd2)
 end

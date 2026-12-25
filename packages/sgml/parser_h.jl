@@ -9,7 +9,7 @@
 # DIVERGES (the file): `dtd_parser` holds no function pointers (a Julia function would be an abstractly typed field). It is
 # `dtd_parser{C}` over the type of the client handle `closure`; `on_x` is `true` where the C pointer is not
 # `NULL`, and the call `(*p->on_x)(p, ...)` is `sgml_on_x(p.closure, p, ...)`, a method the client defines
-# for its `C`.
+# for its `C`. The place that tests `on_x` tests the closure too: a parser without a client has `C` = `Nothing` and no methods.
 
 # PORT: parser.h SGML_AT_DEFAULT
 const SGML_AT_DEFAULT = 0x1

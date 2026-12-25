@@ -1479,9 +1479,11 @@ end
         # PL_release_stream_noerror: always true; a release that succeeds leaves a pending exception alone (pl-file.c: only
         # `!releaseStream(s)` clears it)
         fid = LK.PL_open_foreign_frame(ld)
+        @test LK.getStream(LK.Suser_output(ld)) === LK.Suser_output(ld)
         @test LK.PL_release_stream_noerror(ld, LK.Suser_output(ld)) === true
         @test LK.symbol_no_stream(ld, _tls(:foo)) === false
         @test LK.PL_exception(ld, 0) != 0
+        @test LK.getStream(LK.Suser_output(ld)) === LK.Suser_output(ld)
         @test LK.PL_release_stream_noerror(ld, LK.Suser_output(ld)) === true
         @test LK.PL_exception(ld, 0) != 0
         LK.PL_clear_exception(ld)

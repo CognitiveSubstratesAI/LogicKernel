@@ -155,7 +155,7 @@ end
 # ── the state file's write steps, with no state (LD2) ───────────────────────────────────────────────
 
 # ORIGINAL (LB3; written to the stream since S13DIVQLF4, audit D-1665): upstream's `Sdprintf(fmt, …)` with the text formatted by the caller. The
-# text goes to `Serror(ld)`, which is flushed, and is ALSO kept on the local data's `messages` (the atom of the text, severity `:error`), so
+# text goes to `Serror(ld)`, the process's stream, which is flushed, and is ALSO kept on the local data's `messages` (the atom of the text, severity `:error`), so
 # a boot message can be read afterwards (the design's H1). `%Us`: a Julia string is UTF-8. Without standard streams it is only kept.
 "Write the diagnostic `text` to the error stream and keep it on `ld.messages` (upstream: `Sdprintf`)."
 function _qlf_Sdprintf!(ld::PL_local_data{T}, text::String)::Nothing where {T}
@@ -173,6 +173,18 @@ function _qlf_pl_write!(ld::PL_local_data{T}, t::term_t)::Bool where {T}
     s, gd = Serror(ld), ld.GD
     (s === nothing || gd === nothing) && return true
     return PL_write_term(gd, ld, s, t, 1200, 0)
+end
+
+# ORIGINAL: upstream's `PL_backtrace(depth, flags)` after a diagnostic text (printMessage, put_environment): the frames go to `user_error`,
+# not to `Serror` (pl-trace.c `PL_backtrace`), and their text is kept on `messages` after the text it follows.
+"Write the backtrace to `user_error` and keep its text on `ld.messages` (upstream: `PL_backtrace(depth, flags)`)."
+function _qlf_backtrace!(ld::PL_local_data{T}, depth::Int, flags::Int)::Nothing where {T}
+    bt = PL_backtrace_string(ld, depth, flags)
+    bt === nothing && return nothing
+    push!(ld.messages, (:error, mk_sym(T, Symbol(bt))))
+    s = Suser_error(ld)
+    s === nothing || PutString(bt, s)
+    return nothing
 end
 
 # ORIGINAL (LB4 b2): the term of a diagnostic, EXPORTED off the cells once (`export_cells`), kept with severity `:error`.
@@ -400,7 +412,7 @@ end
 # session over the files the build passes, `-b HOME/boot/init.pl` (src/CMakeLists.txt:357-361), whose `'$:-'` loads
 # HOME/boot/load.pl and the files it lists (init.pl:4797-4806). It runs on a LOCAL DATA OF ITS OWN, which is dropped:
 # the template keeps nothing of it. H11 asserts the boot left the stacks exactly as upstream's boot leaves them
-# (`compileFile_leaves`, plus the one trail entry the call of `'$load_additional_boot_files'` keeps): no other frame or
+# (`compileFile_leaves`; the call of `'$load_additional_boot_files'` keeps nothing): no other frame or
 # term reference made by the boot survives it.
 # `threads` is true during the boot, as in the oracle's threaded build (src/os/pl-prologflag.jl), so the
 # `:- if(current_prolog_flag(threads, true))` sections of the boot (init.pl, load.pl:78, toplevel.pl:560) compile their
@@ -423,25 +435,33 @@ function boot_global_data(::Type{T}, traditional::Bool=false)::PL_global_data{T}
     isfile(initpl) || error(
         "boot_global_data: $initpl is missing: build the home tree first (julia tools/build_home.jl)"
     )
+    me = GLOBAL_LD()                                              # the caller's engine: the boot session is another process
     ld = PL_local_data{T}(gd, ENC_UTF8)                           # the boot files are UTF-8, whatever the locale
-    argv = [initpl]
-    setupGNUEmacsInferiorMode(gd, ld)                             # pl-init.c:1603, before setupProlog: the `-b` session's
-    empty_at = boot_stacks(ld)                                    # H11: as emptyStacks! left them
-    # the build's `-q` (src/CMakeLists.txt:359): `'$boot_message'/2` prints nothing while the files are compiled
-    setPrologFlag(gd, "verbose", FT_ATOM, "silent")
-    boot_from_source!(gd, ld, argv) ||
-        error("boot_global_data: the boot compilation of $initpl failed")
-    setPrologFlag(gd, "verbose", FT_ATOM, "normal")              # the run's `-q` sets it again (pl-init.c:2706)
-    after = boot_stacks(ld)
-    # H11: compileFile's leftovers per file, then the one entry the '$load_additional_boot_files' call keeps (measured)
-    left = compileFile_leaves(empty_at, length(argv)) .+ (0, 1, 0, 0)
-    (left != empty_at && after == left) ||
-        error(
-            "boot_global_data: the boot left its stacks at $after, not $left (from $empty_at, H11)"
-        )
-    drop_boot_std_streams!(gd, ld)                                # the template keeps no stream of the dropped ld
-    drop_boot_autoimports!(gd)                                    # nor a run-time autoImport link (src/gd_template.jl)
-    releaseReservedAtoms(ld)                                      # the boot's engine ends here, as in free_prolog_thread
+    try
+        argv = [initpl]
+        setupGNUEmacsInferiorMode(gd, ld)                             # pl-init.c:1603, before setupProlog: the `-b` session's
+        empty_at = boot_stacks(ld)                                    # H11: as emptyStacks! left them
+        # the build's `-q` (src/CMakeLists.txt:359): `'$boot_message'/2` prints nothing while the files are compiled
+        setPrologFlag(gd, "verbose", FT_ATOM, "silent")
+        boot_from_source!(gd, ld, argv) ||
+            error("boot_global_data: the boot compilation of $initpl failed")
+        setPrologFlag(gd, "verbose", FT_ATOM, "normal")              # the run's `-q` sets it again (pl-init.c:2706)
+        after = boot_stacks(ld)
+        left = compileFile_leaves(empty_at, length(argv))             # H11: compileFile's leftovers per file
+        (left != empty_at && after == left) ||
+            error(
+                "boot_global_data: the boot left its stacks at $after, not $left (from $empty_at, H11)"
+            )
+        drop_boot_std_streams!(gd, ld)                                # the template keeps no stream of the dropped ld
+        replay_boot_imports!(gd, ld)                                  # the imports the state's loader makes in `system`
+        drop_boot_autoimports!(gd)                                    # nor a run-time autoImport link (src/gd_template.jl)
+        drop_boot_queues!(gd, ld)                                     # nor a message queue of the boot's loads
+        releaseReservedAtoms(ld)                                  # the boot's engine ends here, as in free_prolog_thread
+    finally
+        TLD_set_LD(me)                                            # and the calling task has the engine it came with, also when the boot throws
+        main = gd.thread.infos[1]                                 # nor does the record hold it: the main engine is the next one made
+        main !== nothing && main.thread_data === ld && (main.thread_data = nothing)
+    end
     traditional && _traditional_syntax!(gd)                       # the boot files are SWI-7 text, as in upstream's build
     return gd
 end
@@ -451,15 +471,14 @@ end
 # setupProlog, src/pl-setup.c:173) in every process, the boot session's included; the boot session then halts
 # (pl-init.c:1620-1646), and the state it writes carries no stream table: the process that loads it registers its own
 # three at its own initIO. The kernel's boot ld (`initIO` the first time the boot writes, src/os/pl-file.jl) is dropped,
-# so the entries of its three user streams are cleared as a close clears one (`freeStream`: the slot becomes
+# so the entries of its three streams (`S__getiob`) are cleared as a close clears one (`freeStream`: the slot becomes
 # `nothing`), after a flush of the output ones (upstream's halt flushes them). Only those three: any other stream the
 # boot left open stays, and the template's copy refuses it (src/gd_template.jl `_copy_stream_free`).
-"Clear the stream-table entries of `ld`'s three user standard streams (flushed first) from `gd`: the boot's dropped ld."
+"Clear the stream-table entries of `ld`'s three standard streams (flushed first) from `gd`: the boot's dropped ld."
 function drop_boot_std_streams!(
     gd::PL_global_data{T}, ld::PL_local_data{T}
 )::Nothing where {T}
-    for i in (SNO_USER_INPUT, SNO_USER_OUTPUT, SNO_USER_ERROR)
-        s = ld.IO_streams[i + 1]
+    for s in S__getiob(ld)
         s === nothing && continue
         (s.flags & SIO_OUTPUT) == 0 || Sflush(s)
         if 1 <= s.context <= length(gd.stream_table) && gd.stream_table[s.context] === s
@@ -467,6 +486,67 @@ function drop_boot_std_streams!(
         end
     end
     return nothing
+end
+
+# ORIGINAL: the boot files import into `user` in one place, `user:topvars` (boot/load.pl:75). A started swipl has those imports in
+# `system`, not in `user`: the state's 'I' record names no module, and loadImport (pl-qlf.c:1771-1779) imports into
+# `LD->modules.source`, which is `system` while the state is loaded. The other boot modules find the predicates there
+# (boot/toplevel.pl:2415 calls `'$replace_toplevel_vars'/4` in `'$toplevel'`). The template is made without a state, so the move is made
+# here. An imported procedure that was made before its import was counted in the module's size (pl-proc.c:104, pl-modul.c:1720).
+"""
+    replay_boot_imports!(gd, ld) -> Int
+
+Move the imports the boot files made into `user` to `system`, where the loader of a saved state makes them (pl-qlf.c `loadImport`); the
+number moved. Called by `boot_global_data` before the template is kept.
+"""
+function replay_boot_imports!(gd::PL_global_data{T}, ld::PL_local_data{T})::Int where {T}
+    user = MODULE_user(gd)
+    n = 0
+    for (k, p) in collect(user.procedures)
+        def = p.definition
+        (def.module_ == user.index || p.flags == 0) && continue
+        importDefinitionModule(gd, ld, MODULE_system(gd), def, Int(p.flags & PROC_WEAK)) ||
+            error("replay_boot_imports!: an import of the boot files failed")
+        delete!(user.procedures, k)
+        (p.flags & PROC_IMPORTED) != 0 && (user.code_size -= SIZEOF_PROC)
+        unshareDefinition(def)
+        n += 1
+    end
+    return n
+end
+
+# ORIGINAL: `'$mt_start_load'` (boot/init.pl:2763-2766) makes a message queue for every file it loads and `'$mt_end_load'` destroys it. The
+# saved state a started swipl loads carries none of it: no queue, no erased `'$loading_file'/3` clause that names one, no atom of one
+# (swipl 10.1.20: `message_queue_property/2` has no answer in a session that loaded no file). The template is the boot session itself,
+# so the erased clauses and the atoms nothing uses (4085 of 7904) are collected and the registry of the queues starts anew: a queue is named by its
+# number there, and an atom of a boot queue, freed later, would destroy the queue that has its number then. The counts of the
+# collection are the boot session's; those of the clause GC are reset at the copy (src/gd_template.jl).
+"""
+    drop_boot_queues!(gd, ld) -> Int
+
+Forget the message queues the boot made and destroyed, with the erased clauses and the atoms that named them; their number.
+Called by `boot_global_data` before the template is kept.
+"""
+function drop_boot_queues!(gd::PL_global_data{T}, ld::PL_local_data{T})::Int where {T}
+    ts = gd.thread
+    for q in ts.queue_refs
+        q === nothing || (q::message_queue{T}).destroyed ||
+            error("drop_boot_queues!: a message queue of the boot was not destroyed")
+    end
+    emptyStacks!(ld)                                              # the boot's engine ends: no frame of it holds a clause
+    pl_garbage_collect_clauses!(gd, ld)
+    freeStacks!(ld)                                               # nor a word above the top an atom (markAtomsOnLocalStack)
+    @atomic ld.atoms_unregistering = UInt64(0)                    # the boot's engine unregisters no more: its last atom is not kept
+    pl_garbage_collect_atoms(gd, ld)                              # release_message_queue_ref: PL_free(queue)
+    all(isnothing, ts.queue_refs) ||
+        error("drop_boot_queues!: an atom of a boot queue is still used")
+    gd.atoms.gc = 0                                               # statistics(agc)
+    gd.atoms.collected = 0                                        # statistics(agc_gained)
+    gd.atoms.gc_time = 0.0                                        # statistics(agc_time)
+    n = length(ts.queue_refs)
+    empty!(ts.queue_refs)
+    ts.queue_table = nothing                                      # made at the first queue
+    return n
 end
 
 # ORIGINAL (loader_boot.md H11): the one reader of the four positions H11 compares, used on both sides.
@@ -477,22 +557,23 @@ boot_stacks(ld::PL_local_data{T}) where {T} =
 # ORIGINAL (loader_boot.md H11): what `compileFile` leaves on the stacks, as upstream's does (swipl-devel cbf4e189,
 # src/pl-qlf.c:4700 `f`, os/pl-file.c:4446-4485 pl_see's `mode`, pl-qlf.c:4726-4741 the per-clause frame `cid`
 # with `t` and `directive`, left open by the `break` at end_of_file, before `PL_discard_foreign_frame(cid)`): per
-# file, two references, then that frame (its header and two references) with the one trail entry the read of
-# end_of_file makes in it (measured). Upstream's boot session halts after `compileFileList`, so the leftover is
+# file, two references, then that frame (its header and two references), and two trail entries: the bindings of `f`
+# (`PL_unify_chars`) and of `t` (the read of end_of_file). A new term reference is an unbound local variable (S13LVTR), and
+# `Trail` records every binding of a local address (pl-inline.h:541). Upstream's boot session halts after `compileFileList`, so the leftover is
 # never freed there. A `read_clause` that fails takes the loop's `continue` and leaves one frame more (pl-qlf.c:
 # 4734-4739); a syntax error under the default `syntax_errors` is reported and read past, so it takes no `continue`.
 """
     compileFile_leaves(at, nfiles) -> NTuple{4,Int}
 
 The `boot_stacks` reading after `compileFile` ran over `nfiles` files from the reading `at`, with no `read_clause`
-failure: per file 2 references and an open foreign frame of `SIZEOF_FLIFRAME` + 2, one trail entry in it.
+failure: per file 2 references and an open foreign frame of `SIZEOF_FLIFRAME` + 2, and two trail entries.
 """
 function compileFile_leaves(at::NTuple{4, Int}, nfiles::Int)::NTuple{4, Int}
     nfiles >= 1 || error("compileFile_leaves: nfiles = $nfiles, at least one file")
     ltop, trail, _, nframes = at
     return (
         ltop + nfiles * (2 + SIZEOF_FLIFRAME + 2),
-        trail + nfiles,
+        trail + 2 * nfiles,
         nframes + nfiles,
         nframes + nfiles
     )
@@ -1765,12 +1846,15 @@ end
 function qlfError(ld::PL_local_data{T}, state::wic_state, message::String)::Bool where {T}
     wf = state.wicFile
     file = wf === nothing ? "<unknown>" : wf
-    fn = new_term_ref(ld)
+    fn = PL_new_term_ref(ld)
+    fn == 0 && return false
     PL_unify_chars(ld, fn, PL_ATOM | Int(REP_FN), -1, codeunits(file)) || return false
     msg = _err_atom(ld, mk_sym(T, Symbol(message)))
     qf = _message_term(ld, :qlf_format_error, fn, msg)
-    ex = new_term_ref(ld)
-    PL_cons_functor(ld, ex, _err_functor(ld, :error, 2), qf, new_term_ref(ld))
+    ex = PL_new_term_ref(ld)
+    any_ = PL_new_term_ref(ld)                      # PL_VARIABLE
+    (qf == 0 || ex == 0 || any_ == 0) && return false
+    PL_cons_functor(ld, ex, _err_functor(ld, :error, 2), qf, any_)
     return PL_raise_exception(ld, ex)
 end
 
@@ -1838,7 +1922,7 @@ function open_qlf_file(
     end
     s, errno = Sopen_file(file, "rbr")
     s !== nothing && return s
-    f = new_term_ref(ld)
+    f = PL_new_term_ref(ld)
     PL_put_atom_chars(ld, f, codeunits(file))       # the bytes of the file name, one character each
     PL_error(
         ld, "", 0, MSG_ERRNO, ERR_FILE_OPERATION, mk_sym(T, :open), mk_sym(T, :source_sink),
@@ -1945,9 +2029,16 @@ function popPathTranslation(ld::PL_local_data{T}, state::wic_state{T})::Nothing 
     return nothing
 end
 
+# ORIGINAL: `file_name_to_atom(path)` for a name of a QLF file, which must give an atom.
+"The atom of the filename bytes `path` by the locale; of the bytes as they are if it cannot decode them."
+function _qlf_file_name_atom(::Type{T}, path::String)::T where {T}
+    return something(_file_name_atom(T, path), mk_sym(T, Symbol(path)))
+end
+
 # PORT: pl-qlf.c qlfFixSourcePath
 # (pl-qlf.c:1782-1835)
-# DIVERGES: the atoms are `mk_sym(T, Symbol(path))`; the prefix and the tail
+# DIVERGES: a name whose bytes the locale does not decode is the atom of the bytes as they are (`_qlf_file_name_atom`), where
+# upstream's `file_name_to_atom` answers 0 and the load goes on with that. The prefix and the tail
 # are cut on bytes as the C `strprefix` and `&raw[lensave]` are.
 "The path `raw` as read from the QLF file, moved to where the file is loaded from and canonicalised; a rewrite is recorded (pl-qlf.c)."
 function qlfFixSourcePath(
@@ -1974,11 +2065,11 @@ function qlfFixSourcePath(
     if canonical === nothing
         fatalError_noreturn(ld, "Path name too long: $buf")
     end
-    translated = mk_sym(T, Symbol(canonical))
+    translated = _qlf_file_name_atom(T, canonical)      # file_name_to_atom(canonical)
 
     if raw != canonical
         ls.translated = path_translated{T}(
-            ls.translated, mk_sym(T, Symbol(raw)), translated
+            ls.translated, _qlf_file_name_atom(T, raw), translated
         )
     end
 
@@ -2278,15 +2369,16 @@ end
 
 # ORIGINAL (QLFB): the symbol of the text atom of `w` for the engine's database, as `_atom_word!` records it: every atom word that is read
 # back as a term (`_atom_value`) has one. `getAtom` makes its atom in the table (`lookupAtom`), not through a symbol; a text with the
-# character 0 is escaped in the symbol (`_sym_of_text`), and only text atoms are recorded here.
-"Record the symbol of the text atom `w`, whose text is the ISO Latin-1 bytes `bytes`, unless it has one."
+# character 0 is escaped in the symbol (`_sym_of_text`), and only text atoms are recorded here. The `load` hook of the wide atoms
+# (`loadUCSAtom`) makes its atom in the table too: `getBlob` records it with its code points.
+"Record the symbol of the text atom `w`, whose text is the characters `codes` (ISO Latin-1 bytes or code points), unless it has one."
 function _qlf_record_atom!(
-    ld::PL_local_data{T}, w::UInt64, bytes::Vector{UInt8}
+    ld::PL_local_data{T}, w::UInt64, codes::Union{Vector{UInt8}, Vector{UInt32}}
 )::Nothing where {T}
     i = indexAtom(w)
     atomSymbol(ld.atom_symbols, i) === nothing || return nothing
     setAtomSymbol!(
-        ld.atom_symbols, i, mk_sym(T, _sym_of_text(String(Char[Char(b) for b in bytes])))
+        ld.atom_symbols, i, mk_sym(T, _sym_of_text(String(Char[Char(c) for c in codes])))
     )
     return nothing
 end
@@ -2348,7 +2440,7 @@ end
 # (pl-qlf.c:890-907)
 # DIVERGES: `ld` is an argument; the `load` hook takes it first and is called through `Base.invokelatest` (a function held in a field);
 # a NULL type is a Julia `error`; `read_state` is reset by a `finally`, as a Julia `error` of the hook can be caught (upstream's ends the process).
-# A hook's plain text atom gets its symbol recorded here, as `getAtom`'s does (`_qlf_record_atom!`).
+# A hook's text atom, plain or wide, gets its symbol recorded here, as `getAtom`'s does (`_qlf_record_atom!`).
 "Read a blob (an atom of a type other than plain text) from the state file: its type entry, then its data, by the type's `load` hook when it has one (pl-qlf.c)."
 function getBlob(ld::PL_local_data, state::wic_state)::UInt64
     type = _xr_word2ptr(PL_blob_t, state, loadXR(ld, state))
@@ -2364,7 +2456,13 @@ function getBlob(ld::PL_local_data, state::wic_state)::UInt64
             ld.qlf_read_state = nothing
         end
         atom = atomValue(ld.atoms, a)
-        atom.type == text_atom && _qlf_record_atom!(ld, a, atom.name[1:(atom.length)])
+        if atom.type == text_atom
+            _qlf_record_atom!(ld, a, atom.name[1:(atom.length)])
+        elseif atom.type == ucs_atom
+            _qlf_record_atom!(
+                ld, a, Vector{UInt32}(reinterpret(UInt32, atom.name[1:(atom.length)]))
+            )
+        end
         return a
     else
         return getAtom(ld, fd, type::PL_blob_t)

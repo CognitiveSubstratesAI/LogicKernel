@@ -296,6 +296,7 @@ function _g10_with_collector(order::Symbol)
     worker = made[:worker]
     worker.status = LK.PL_THREAD_SUCCEEDED
     worker.thread_data = nothing
+    LK.drop_boot_std_streams!(gd, ld)                       # a database with a live stream is not copied
     return gd, ld, made[:gc], worker
 end
 
@@ -466,8 +467,12 @@ if Threads.nthreads() > 1
                 end
             end
             @test _g10_until(() -> held[])
+            table = gd.mutexes[LK.L_TABLE + 1]
+            waits = table.collisions
             @test LK.signalGCThread(ld, LK.SIG_CLAUSE_GC)
-            @test _g10_until(() -> @atomic gd.clauses_cgc_active)       # it stands at the table
+            # it stands at the table: pl_garbage_collect_clauses! reads the size of the dirty table under the lock, before it sets
+            # `clauses_cgc_active` (its DIVERGES line)
+            @test _g10_until(() -> table.collisions > waits)
             @test gd.clauses_cgc_count == runs
             # `$gc_clear` takes back the clause request alone, so the stop request is still there after the collection
             @test LK.exitPrologThreads!(gd, ld)

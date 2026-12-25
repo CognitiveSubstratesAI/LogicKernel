@@ -99,3 +99,8 @@ MUTANTS = [
       "    if !isempty(stack)                              # while( popSegStack(&stack, &frame, pframe) )\n",
       equivalent="src/pl-read.jl:complex_term (failed_rc): the frames left on the local `stack` are garbage after the return either way; only the first one's functor reference is dropped, and nothing reads it"),
 ]
+
+# Every file a mutant above names is run by the baseline (the target rule of tools/mutate_ci.py).
+TARGETS = TARGETS + [
+    "test/core_text/test_quasi_quotation_swipl.jl",
+]

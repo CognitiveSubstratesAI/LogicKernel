@@ -15,7 +15,7 @@ end
 # ORIGINAL (S13CPPX): a C `int`/`bool` result as `foreign_t`.
 _ffi_rc(ok::Bool)::foreign_t = ok ? FTRUE : FFALSE
 
-# PORT: test_ffi.c range_ffi
+# PORT: test_ffi.c range_ffi as pl_range_ffi3_va
 "`range_ffi(+Low, +High, -Result)`."
 function pl_range_ffi3_va(
     ld::PL_local_data{T}, t0::term_t, ac::Int, ctx::control_t{T}
@@ -38,7 +38,7 @@ function pl_range_ffi3_va(
     return PL_retry(result + 1)
 end
 
-# PORT: test_ffi.c range_ffialloc
+# PORT: test_ffi.c range_ffialloc as pl_range_ffialloc3_va
 "`range_ffialloc(+Low, +High, -Result)`: `range_ffi/3` with its state in an allocated context."
 function pl_range_ffialloc3_va(
     ld::PL_local_data{T}, t0::term_t, ac::Int, ctx::control_t{T}
@@ -82,7 +82,7 @@ function _ffi_put_bytes(s::IOSTREAM, b)::Nothing
     return nothing
 end
 
-# PORT: test_ffi.c w_atom_ffi_
+# PORT: test_ffi.c w_atom_ffi_ as pl_w_atom_ffi2_va
 "`w_atom_ffi_(+Stream, +Atom)`: write `/Atom/Length` from the atom's wide characters."
 function pl_w_atom_ffi2_va(
     ld::PL_local_data{T}, t0::term_t, ac::Int, ctx::control_t{T}
@@ -101,7 +101,7 @@ function pl_w_atom_ffi2_va(
     return FTRUE
 end
 
-# PORT: test_ffi.c atom_ffi_
+# PORT: test_ffi.c atom_ffi_ as pl_atom_ffi2_va
 "`atom_ffi_(+Stream, +Atom)`: write `/Atom/Length` from the atom's ISO Latin-1 characters."
 function pl_atom_ffi2_va(
     ld::PL_local_data{T}, t0::term_t, ac::Int, ctx::control_t{T}
@@ -120,7 +120,7 @@ function pl_atom_ffi2_va(
     return FTRUE
 end
 
-# PORT: test_ffi.c ffi_options
+# PORT: test_ffi.c ffi_options as test_ffi_options
 const test_ffi_options = (
     PL_option_t(:quoted, OPT_BOOL),
     PL_option_t(:length, OPT_SIZE),
@@ -129,7 +129,7 @@ const test_ffi_options = (
     PL_option_t(:descr, OPT_STRING)
 )
 
-# PORT: test_ffi.c ffi_options_
+# PORT: test_ffi.c ffi_options_ as pl_ffi_options2_va
 "`ffi_options(-Term, +Options)`: scan `Options` and give `options(Quoted, Length, Callback, Token, Descr)`."
 function pl_ffi_options2_va(
     ld::PL_local_data{T}, t0::term_t, ac::Int, ctx::control_t{T}
@@ -145,7 +145,7 @@ function pl_ffi_options2_va(
     return _ffi_rc(
         PL_unify_term(
             _query_gd(ld), ld, t0,
-            PL_FUNCTOR_CHARS, "options", 5,
+            PL_FUNCTOR_CHARS, codeunits("options"), 5,
             PL_BOOL, quoted,
             PL_INT64, len,
             PL_TERM, cb,
@@ -192,7 +192,7 @@ const XX_Q_CLOSE_QUERY = 0x02000
 # PORT: test_ffi.c XX_Q_EXC_TERM
 const XX_Q_EXC_TERM = 0x04000
 
-# PORT: test_ffi.c query_flags_str_
+# PORT: test_ffi.c query_flags_str_ as pl_query_flags_str2_va
 # The C tests `PL_Q_DETERMINITIC` (sic) with `#ifdef`, which is never defined: ",deterministic" is never written.
 "`query_flags_str(+Flags, -String)`: the names of the query flags."
 function pl_query_flags_str2_va(
@@ -218,7 +218,7 @@ function pl_query_flags_str2_va(
     return _ffi_rc(PL_unify_string_chars(ld, t0 + 1, codeunits(str[2:end])))
 end
 
-# PORT: test_ffi.c query_rc_status_str_
+# PORT: test_ffi.c query_rc_status_str_ as pl_query_rc_status_str4_va
 "`query_rc_status_str(+Rc, +Flags, -Bool, -String)`: what the return code `Rc` of `PL_next_solution()` says under `Flags`."
 function pl_query_rc_status_str4_va(
     ld::PL_local_data{T}, t0::term_t, ac::Int, ctx::control_t{T}
@@ -252,25 +252,25 @@ function pl_query_rc_status_str4_va(
     )
 end
 
-# PORT: test_ffi.c sdprintf_
+# PORT: test_ffi.c sdprintf_ as pl_sdprintf1_va
 "`sdprintf(+Term)`: print the text of `Term` with `Sdprintf()`."
 function pl_sdprintf1_va(
     ld::PL_local_data{T}, t0::term_t, ac::Int, ctx::control_t{T}
 )::foreign_t where {T}
-    Sdprintf(Serror(ld), "%s", ffi_term_chars(ld, t0))
+    Sdprintf(Serror(ld)::IOSTREAM, "%s", ffi_term_chars(ld, t0))
     return FTRUE
 end
 
-# PORT: test_ffi.c sdprintfnl_
+# PORT: test_ffi.c sdprintfnl_ as pl_sdprintfnl1_va
 "`sdprintfnl(+Term)`: `sdprintf/1` and a newline."
 function pl_sdprintfnl1_va(
     ld::PL_local_data{T}, t0::term_t, ac::Int, ctx::control_t{T}
 )::foreign_t where {T}
-    Sdprintf(Serror(ld), "%s\n", ffi_term_chars(ld, t0))
+    Sdprintf(Serror(ld)::IOSTREAM, "%s\n", ffi_term_chars(ld, t0))
     return FTRUE
 end
 
-# PORT: test_ffi.c ffi_call_exc_
+# PORT: test_ffi.c ffi_call_exc_ as pl_ffi_call_exc6_va
 "`ffi_call_exc(+Goal, +Flags, -Exc0, -ExcQid, -Exc02, -NextRc)`."
 function pl_ffi_call_exc6_va(
     ld::PL_local_data{T}, t0::term_t, ac::Int, ctx::control_t{T}
@@ -308,7 +308,7 @@ function pl_ffi_call_exc6_va(
     return _ffi_rc(next_rc != 0 && cut_rc != 0)
 end
 
-# PORT: test_ffi.c test_environ
+# PORT: test_ffi.c test_environ as test_ffi_environ
 const test_ffi_environ = (
     "SHELL=/bin/bash",
     "TERMCAP=",
@@ -316,7 +316,7 @@ const test_ffi_environ = (
     "LANG=en_US.UTF-8"
 )
 
-# PORT: test_ffi.c ffi_get_environ1_
+# PORT: test_ffi.c ffi_get_environ1_ as pl_ffi_get_environ1_va
 "`ffi_get_environ1(-Env)`: the list built head to tail."
 function pl_ffi_get_environ1_va(
     ld::PL_local_data{T}, t0::term_t, ac::Int, ctx::control_t{T}
@@ -332,7 +332,7 @@ function pl_ffi_get_environ1_va(
     return _ffi_rc(PL_unify_nil(ld, tail))
 end
 
-# PORT: test_ffi.c ffi_get_environ2_
+# PORT: test_ffi.c ffi_get_environ2_ as pl_ffi_get_environ2_va
 "`ffi_get_environ2(-Env)`: the list built tail to head."
 function pl_ffi_get_environ2_va(
     ld::PL_local_data{T}, t0::term_t, ac::Int, ctx::control_t{T}
@@ -349,7 +349,7 @@ function pl_ffi_get_environ2_va(
     return _ffi_rc(PL_unify(ld, l, t0))
 end
 
-# PORT: test_ffi.c ffi_write_atoms_
+# PORT: test_ffi.c ffi_write_atoms_ as pl_ffi_write_atoms2_va
 "`ffi_write_atoms(+Stream, +Atoms)`: one atom per line."
 function pl_ffi_write_atoms2_va(
     ld::PL_local_data{T}, t0::term_t, ac::Int, ctx::control_t{T}
@@ -370,7 +370,7 @@ function pl_ffi_write_atoms2_va(
     return _ffi_rc(PL_release_stream(ld, stream) && rc && PL_get_nil_ex(ld, tail))
 end
 
-# PORT: test_ffi.c ffi_write_int32_
+# PORT: test_ffi.c ffi_write_int32_ as pl_ffi_write_int322_va
 "`ffi_write_int32(+Stream, +Integer)`: in the .qlf file's integer format."
 function pl_ffi_write_int322_va(
     ld::PL_local_data{T}, t0::term_t, ac::Int, ctx::control_t{T}
@@ -383,7 +383,7 @@ function pl_ffi_write_int322_va(
     return _ffi_rc(PL_release_stream(ld, stream) && rc)
 end
 
-# PORT: test_ffi.c ffi_read_int32_
+# PORT: test_ffi.c ffi_read_int32_ as pl_ffi_read_int322_va
 "`ffi_read_int32(+Stream, -Integer)`."
 function pl_ffi_read_int322_va(
     ld::PL_local_data{T}, t0::term_t, ac::Int, ctx::control_t{T}
@@ -395,7 +395,7 @@ function pl_ffi_read_int322_va(
     return _ffi_rc(PL_release_stream(ld, stream) && rc)
 end
 
-# PORT: test_ffi.c ffi_write_int64_
+# PORT: test_ffi.c ffi_write_int64_ as pl_ffi_write_int642_va
 "`ffi_write_int64(+Stream, +Integer)`: in the .qlf file's integer format."
 function pl_ffi_write_int642_va(
     ld::PL_local_data{T}, t0::term_t, ac::Int, ctx::control_t{T}
@@ -408,7 +408,7 @@ function pl_ffi_write_int642_va(
     return _ffi_rc(PL_release_stream(ld, stream) && rc)
 end
 
-# PORT: test_ffi.c ffi_read_int64_
+# PORT: test_ffi.c ffi_read_int64_ as pl_ffi_read_int642_va
 "`ffi_read_int64(+Stream, -Integer)`."
 function pl_ffi_read_int642_va(
     ld::PL_local_data{T}, t0::term_t, ac::Int, ctx::control_t{T}
@@ -422,11 +422,10 @@ end
 
 # ORIGINAL (S13CPPX): `PL_get_atom_chars()` as a `String`.
 function _ffi_atom_string(ld::PL_local_data{T}, t::term_t)::Union{Nothing, String} where {T}
-    b = PL_get_atom_chars(ld, t)
-    return b === nothing ? nothing : String(Char.(b))
+    return _atom_cstring(ld, t)
 end
 
-# PORT: test_ffi.c throw_instantiation_error_ffi
+# PORT: test_ffi.c throw_instantiation_error_ffi as pl_throw_instantiation_error_ffi1_va
 "`throw_instantiation_error_ffi(+Culprit)`."
 function pl_throw_instantiation_error_ffi1_va(
     ld::PL_local_data{T}, t0::term_t, ac::Int, ctx::control_t{T}
@@ -434,7 +433,7 @@ function pl_throw_instantiation_error_ffi1_va(
     return _ffi_rc(PL_instantiation_error(ld, t0))
 end
 
-# PORT: test_ffi.c throw_uninstantiation_error_ffi
+# PORT: test_ffi.c throw_uninstantiation_error_ffi as pl_throw_uninstantiation_error_ffi1_va
 "`throw_uninstantiation_error_ffi(+Culprit)`."
 function pl_throw_uninstantiation_error_ffi1_va(
     ld::PL_local_data{T}, t0::term_t, ac::Int, ctx::control_t{T}
@@ -442,7 +441,7 @@ function pl_throw_uninstantiation_error_ffi1_va(
     return _ffi_rc(PL_uninstantiation_error(ld, t0))
 end
 
-# PORT: test_ffi.c throw_representation_error_ffi
+# PORT: test_ffi.c throw_representation_error_ffi as pl_throw_representation_error_ffi1_va
 "`throw_representation_error_ffi(+Resource)`."
 function pl_throw_representation_error_ffi1_va(
     ld::PL_local_data{T}, t0::term_t, ac::Int, ctx::control_t{T}
@@ -452,7 +451,7 @@ function pl_throw_representation_error_ffi1_va(
     return _ffi_rc(PL_representation_error(ld, s))
 end
 
-# PORT: test_ffi.c throw_type_error_ffi
+# PORT: test_ffi.c throw_type_error_ffi as pl_throw_type_error_ffi2_va
 "`throw_type_error_ffi(+Expected, +Culprit)`."
 function pl_throw_type_error_ffi2_va(
     ld::PL_local_data{T}, t0::term_t, ac::Int, ctx::control_t{T}
@@ -462,7 +461,7 @@ function pl_throw_type_error_ffi2_va(
     return _ffi_rc(PL_type_error(ld, s, t0 + 1))
 end
 
-# PORT: test_ffi.c throw_domain_error_ffi
+# PORT: test_ffi.c throw_domain_error_ffi as pl_throw_domain_error_ffi2_va
 "`throw_domain_error_ffi(+Expected, +Culprit)`."
 function pl_throw_domain_error_ffi2_va(
     ld::PL_local_data{T}, t0::term_t, ac::Int, ctx::control_t{T}
@@ -472,7 +471,7 @@ function pl_throw_domain_error_ffi2_va(
     return _ffi_rc(PL_domain_error(ld, s, t0 + 1))
 end
 
-# PORT: test_ffi.c throw_existence_error_ffi
+# PORT: test_ffi.c throw_existence_error_ffi as pl_throw_existence_error_ffi2_va
 "`throw_existence_error_ffi(+Type, +Culprit)`."
 function pl_throw_existence_error_ffi2_va(
     ld::PL_local_data{T}, t0::term_t, ac::Int, ctx::control_t{T}
@@ -482,7 +481,7 @@ function pl_throw_existence_error_ffi2_va(
     return _ffi_rc(PL_existence_error(ld, s, t0 + 1))
 end
 
-# PORT: test_ffi.c throw_permission_error_ffi
+# PORT: test_ffi.c throw_permission_error_ffi as pl_throw_permission_error_ffi3_va
 "`throw_permission_error_ffi(+Operation, +Type, +Culprit)`."
 function pl_throw_permission_error_ffi3_va(
     ld::PL_local_data{T}, t0::term_t, ac::Int, ctx::control_t{T}
@@ -494,7 +493,7 @@ function pl_throw_permission_error_ffi3_va(
     return _ffi_rc(PL_permission_error(ld, op, type, t0 + 2))
 end
 
-# PORT: test_ffi.c throw_resource_error_ffi
+# PORT: test_ffi.c throw_resource_error_ffi as pl_throw_resource_error_ffi1_va
 "`throw_resource_error_ffi(+Resource)`."
 function pl_throw_resource_error_ffi1_va(
     ld::PL_local_data{T}, t0::term_t, ac::Int, ctx::control_t{T}
@@ -504,7 +503,7 @@ function pl_throw_resource_error_ffi1_va(
     return _ffi_rc(PL_resource_error(ld, s))
 end
 
-# PORT: test_ffi.c arg_value_flags
+# PORT: test_ffi.c arg_value_flags as test_ffi_arg_value_flags
 # DIVERGES: `BUF_MALLOC` and `BUF_ALLOW_STACK` are 0: a text is a Julia vector, there are no buffer rings.
 const test_ffi_arg_value_flags = (
     ("atom", CVT_ATOM),
@@ -520,12 +519,14 @@ const test_ffi_arg_value_flags = (
 
 # PORT: test_ffi.c unify_arg_value
 # (`is_text_value` only says which texts `BUF_MALLOC` must free: not needed.)
-"Unify `t` with the `Type(Value)` term of the argument value `v`."
+# The C's `const pl_value_t *v` is `&v[i]`: the vector and the index here. A member of the union `v->value` is a type assertion: the tag
+# `type` says which one `PL_get_arg_values` set.
+"Unify `t` with the `Type(Value)` term of the argument value `v[i]`."
 function unify_arg_value(
-    ld::PL_local_data{T}, t::term_t, v::pl_value_t{T}, flags::UInt32
+    ld::PL_local_data{T}, t::term_t, v::Vector{pl_value_t{T}}, i::Int, flags::UInt32
 )::Bool where {T}
     gd = _query_gd(ld)
-    type, value, len = v
+    type, value, len = v[i]
     rep = Int(flags & REP_UTF8)
     as_float = (flags & CVT_FLOAT) != 0
     name = ""
@@ -537,20 +538,30 @@ function unify_arg_value(
         return PL_unify_atom_chars(ld, t, codeunits("blob"))
     elseif type == PL_ATOM
         (flags & CVT_ATOM) == 0 &&
-            return PL_unify_term(gd, ld, t, PL_FUNCTOR_CHARS, "atom", 1, PL_ATOM, value)
+            return PL_unify_term(
+                gd, ld, t, PL_FUNCTOR_CHARS, codeunits("atom"), 1, PL_ATOM, value::T
+            )
         name = "atom_text"
     elseif type == PL_STRING
         name = "string"
     elseif type == PL_INT64
         as_float &&
-            return PL_unify_term(gd, ld, t, PL_FUNCTOR_CHARS, "float", 1, PL_FLOAT, value)
-        return PL_unify_term(gd, ld, t, PL_FUNCTOR_CHARS, "int", 1, PL_INT64, value)
+            return PL_unify_term(
+                gd, ld, t, PL_FUNCTOR_CHARS, codeunits("float"), 1, PL_FLOAT, value::Float64
+            )
+        return PL_unify_term(
+            gd, ld, t, PL_FUNCTOR_CHARS, codeunits("int"), 1, PL_INT64, value::Int
+        )
     elseif type == PL_INTEGER || type == PL_RATIONAL
         as_float &&
-            return PL_unify_term(gd, ld, t, PL_FUNCTOR_CHARS, "float", 1, PL_FLOAT, value)
+            return PL_unify_term(
+                gd, ld, t, PL_FUNCTOR_CHARS, codeunits("float"), 1, PL_FLOAT, value::Float64
+            )
         name = type == PL_INTEGER ? "big_text" : "rat_text"
     elseif type == PL_FLOAT
-        return PL_unify_term(gd, ld, t, PL_FUNCTOR_CHARS, "float", 1, PL_FLOAT, value)
+        return PL_unify_term(
+            gd, ld, t, PL_FUNCTOR_CHARS, codeunits("float"), 1, PL_FLOAT, value::Float64
+        )
     elseif type == PL_TERM || type == PL_LIST_PAIR || type == PL_DICT
         kind = if type == PL_TERM
             "term"
@@ -561,17 +572,17 @@ function unify_arg_value(
         end
         fname, arity = value::Tuple{T, Int}
         return PL_unify_term(
-            gd, ld, t, PL_FUNCTOR_CHARS, kind, 2, PL_ATOM, fname, PL_INT64, arity
+            gd, ld, t, PL_FUNCTOR_CHARS, codeunits(kind), 2, PL_ATOM, fname, PL_INT64, arity
         )
     else
         return PL_unify_atom_chars(ld, t, codeunits("unknown"))
     end
     a = PL_new_term_ref(ld)
     return PL_unify_chars(ld, a, PL_STRING | rep, len, value::Vector{UInt8}) &&
-           PL_unify_term(gd, ld, t, PL_FUNCTOR_CHARS, name, 1, PL_TERM, a)
+           PL_unify_term(gd, ld, t, PL_FUNCTOR_CHARS, codeunits(name), 1, PL_TERM, a)
 end
 
-# PORT: test_ffi.c arg_values_ffi
+# PORT: test_ffi.c arg_values_ffi as pl_arg_values_ffi5_va
 "`arg_values_ffi(+Term, +From, +Count, +Flags, -Values)`: `PL_get_arg_values()` as a list."
 function pl_arg_values_ffi5_va(
     ld::PL_local_data{T}, t0::term_t, ac::Int, ctx::control_t{T}
@@ -603,14 +614,13 @@ function pl_arg_values_ffi5_va(
     rc = true
     for i in 1:count
         rc || break
-        rc = PL_unify_list(ld, vt, head, vt) && unify_arg_value(ld, head, v[i], flags)
+        rc = PL_unify_list(ld, vt, head, vt) && unify_arg_value(ld, head, v, i, flags)
     end
     return _ffi_rc(rc && PL_unify_nil(ld, vt))
 end
 
-# PORT: test_ffi.c list_slice_ffi
-# PORT: test_ffi.c slice_closure
-# PORT: test_ffi.c slice_elem
+# PORT: test_ffi.c list_slice_ffi as pl_list_slice_ffi6_va
+# (test_ffi.c's `slice_closure` and `slice_elem` are the closure below)
 # The C's closure struct is what the Julia closure below captures.
 "`list_slice_ffi(+List, +Start, +Length, +Flags, -Elems, -Count)`: `PL_get_list_slice()`."
 function pl_list_slice_ffi6_va(
@@ -643,7 +653,7 @@ function pl_list_slice_ffi6_va(
         end
         return PL_unify_list(ld, tail, head, tail) &&
                PL_unify_term(
-            _query_gd(ld), ld, head, PL_FUNCTOR_CHARS, "-", 2,
+            _query_gd(ld), ld, head, PL_FUNCTOR_CHARS, codeunits("-"), 2,
             PL_INT64, index, PL_TERM, elem
         )
     end
@@ -653,7 +663,7 @@ function pl_list_slice_ffi6_va(
     )
 end
 
-# PORT: test_ffi.c int_info_ffi
+# PORT: test_ffi.c int_info_ffi as pl_int_info_ffi5_va
 "`int_info_ffi(+Name, +I1, +I2, +I3, ?Term)`: unify `Term` with `int_info(Name, I1, I2, I3)`."
 function pl_int_info_ffi5_va(
     ld::PL_local_data{T}, t0::term_t, ac::Int, ctx::control_t{T}

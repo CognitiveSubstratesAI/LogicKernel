@@ -198,11 +198,9 @@ _br_wide(cs, storage) = LK.PL_chars_t(
     text.text[1] = UInt8('j')
     @test String(copy(LK.PL_get_text(ld, a, LK.CVT_ATOM).text)) == "hello"
     @test stack.top == 0
-    # malloced already: BUF_MALLOC leaves it, without the flag it goes to a string buffer
-    mine = text.text
-    @test LK.PL_save_text(ld, text, LK.BUF_MALLOC) && text.text === mine && stack.top == 0
-    @test LK.PL_save_text(ld, text, 0) && text.storage == LK.PL_CHARS_STACK &&
-        stack.top == 1
+    # malloced already: it goes to a string buffer, with BUF_MALLOC too (the third branch of the C, pl-text.c:108)
+    @test LK.PL_save_text(ld, text, LK.BUF_MALLOC) &&
+        text.storage == LK.PL_CHARS_STACK && stack.top == 1
     @test LK.PL_save_text(ld, text, 0) && stack.top == 1    # in a string buffer already
     # a heap text stays where it is, a local one moves
     heap = LK.PL_get_text(ld, a, LK.CVT_ATOM)

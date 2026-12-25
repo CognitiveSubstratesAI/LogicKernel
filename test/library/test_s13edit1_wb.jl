@@ -21,7 +21,7 @@ function _ed_terms(ld, texts::Union{Nothing, String}...)
         s === nothing && continue
         b = Vector{UInt8}(s)
         @assert LK.PL_put_term_from_chars(
-            ld, t + i - 1, LK.CVT_EXCEPTION | LK.REP_UTF8, b, length(b))
+            ld, t + i - 1, LK.CVT_EXCEPTION | LK.REP_UTF8, length(b), b)
     end
     return t
 end
@@ -101,10 +101,12 @@ end
     @test _ed_call(LK.pl_el_bind2_va, ld, _ed_terms(ld, "4711", "['^[[200~', mycmd]")) ==
         LK.FTRUE
     @test ctx.bindings.ch == Int('~')
-    # ESC before a control key: stripped, so the key itself is bound
+    # ESC before a control key: stripped, so ^X, bound already, gets the command again and no binding is added
     @test _ed_call(LK.pl_el_bind2_va, ld, _ed_terms(ld, "4711", "['^[^X', mycmd]")) ==
         LK.FTRUE
-    @test ctx.bindings.ch == 24
+    @test ctx.bindings.ch == Int('~')
+    @test ctx.bindings.next.ch == 24
+    @test ctx.bindings.next.next === nothing
     @test _ed_call(LK.pl_el_bind2_va, ld, _ed_terms(ld, "4711", "['^[[200~', mycmd]")) ==
         LK.FTRUE
     # a command libedit4pl does not know adds no binding

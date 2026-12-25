@@ -76,7 +76,7 @@ function pl_crypt2_va(
     end
 
     tail = PL_copy_term_ref(ld, encrypted)
-    head = new_term_ref(ld)
+    head = PL_new_term_ref(ld)
     salt = UInt8[]
     slen = 2
     flags = PL_CODE_LIST

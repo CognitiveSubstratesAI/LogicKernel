@@ -25,10 +25,9 @@ end
 _cg_word(gd, name::String) =
     LK._uncounted_atom_word!(gd.atoms, gd.atom_symbols, lk_sym(_CG, Symbol(name)))
 
-"The reference count of the atom of word `w`, without the mark."
+"The reference count of the atom of word `w`, without the flags of the word."
 _cg_refs(gd, w) =
-    (@atomic LK.fetchAtomArray(gd.atoms, LK.indexAtom(w)).references) &
-    ~LK.ATOM_MARKED_REFERENCE
+    LK.ATOM_REF_COUNT(@atomic LK.fetchAtomArray(gd.atoms, LK.indexAtom(w)).references)
 
 _cg_def(gd, name::Symbol) =
     LK.isCurrentProcedure(sym_key(lk_sym(_CG, name)), 1, LK.MODULE_user(gd)).definition
@@ -85,7 +84,11 @@ end
 @testset "clause GC (cleanDefinition!) notes the atom of the clause it frees" begin
     gd, ld = _cg_new()
     _cg_load(gd, ld, ":- dynamic s13clag_g/1.\n:- assertz(s13clag_g(s13clag_ga)).\n")
-    _cg_load(gd, ld, ":- retract(s13clag_g(s13clag_ga)).\n")
+    # the load itself erases clauses: they are collected first, so that the only dirty predicate is s13clag_g/1
+    @atomic gd._generation += 1
+    @test LK.pl_garbage_collect_clauses!(gd, ld)
+    goal = _cg_read(ld, "retract(s13clag_g(s13clag_ga))")
+    @test LK.PL_call(gd, ld, goal, 0) != 0
     w = _cg_word(gd, "s13clag_ga")
     @test _cg_refs(gd, w) == 1
     @atomic gd._generation += 1
@@ -107,9 +110,14 @@ end
     @test (@atomic ld.atoms_unregistering) == w
 end
 
-@testset "assert_term!: a system predicate is not overruled from a file" begin
+# swipl: `No permission to redefine imported_procedure `s13clag_m:s13clag_im/1'`. (An ISO built-in is refused before the clause is compiled.)
+@testset "assert_term!: an imported predicate is not overruled from a file" begin
     gd, ld = _cg_new()
-    t = _cg_read(ld, "atom_length(s13clag_oa, y)")
+    _cg_load(
+        gd, ld,
+        "s13clag_m:s13clag_im(x0).\n:- s13clag_m:export(s13clag_m:s13clag_im/1).\n:- import(s13clag_m:s13clag_im/1).\n"
+    )
+    t = _cg_read(ld, "s13clag_im(s13clag_oa)")
     w = _cg_word(gd, "s13clag_oa")
     loc = LK.sourceloc{_CG}(lk_sym(_CG, :s13clag_file), 1)
     @test _cg_refs(gd, w) == 0

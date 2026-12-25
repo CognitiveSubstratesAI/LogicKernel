@@ -1103,7 +1103,7 @@ function consider_triple_rehash(ld::PL_local_data, db::rdf_db, extra::Int)::Noth
             resize = 0
             hash = db.hash[i + 1]
             sizenow = @atomic hash.bucket_count
-            scale(n::Int)::Int = (n * factor) ÷ (16 * Int(hash.avg_chain_len))
+            scale = (n::Int) -> (n * factor) ÷ (16 * Int(hash.avg_chain_len))
 
             (hash.user_size != 0 || !hash.created) && continue    # user set size
 

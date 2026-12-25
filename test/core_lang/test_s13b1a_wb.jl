@@ -39,6 +39,9 @@ end
 function _b1_collect!(gd, ld)
     n = gd.atoms.gc
     loose = _b1_loose(ld, "s13b1a_loose_$(n)")
+    @atomic ld.atoms_unregistering = 0                              # the engine protects the atom it looked up last
+    # the scan goes AGC_LOCAL_MARGIN words above lTop (pl-gc.c markAtomsOnLocalStack): what a goal before left there would keep its atom
+    fill!(view(ld.slots, (ld.lTop + 1):length(ld.slots)), LK.word(0))
     @test LK.pl_garbage_collect_atoms(gd, ld) === true
     @test gd.atoms.gc == n + 1 && !_b1_alive(ld, loose, "text")
     return nothing

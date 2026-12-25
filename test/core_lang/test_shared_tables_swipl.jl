@@ -256,7 +256,7 @@ end
     n.answer_count = 3
     LK.abolish_table(ld, a)
     @test a.IDG === n                               # idg_reset: the node stays on the trie
-    @test n.falsecount == 0 && n.answer_count == 0
+    @test (@atomic n.falsecount) == 0 && n.answer_count == 0
     @test (a.flags & LK.TRIE_COMPLETE) == 0
     @test a.tid == 0                                # abolish_shared_table takes the table and drops it
     @test !islocked(gd.tabling_cvar.lock)

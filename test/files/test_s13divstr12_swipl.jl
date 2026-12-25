@@ -1,8 +1,9 @@
-# PORT of no upstream file: LogicKernel's own rows for src/os/pl-file.jl and src/os/pl-os.jl (S13DIVSTR12).
+# ORIGINAL: no upstream file; LogicKernel's own rows for src/os/pl-file.jl and src/os/pl-os.jl (S13DIVSTR12).
 # The expected lines of the first set are swipl 10.1.20's: `swipl -q -f none -F none -g "all(T),write(T),halt" test_s13divstr12_swipl.pl`.
 # NOT RUN when written.
 using Test, LogicKernel
 const LK = LogicKernel
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _TL = lk_term_type(Union{Int64, Float64, String, BigInt})
 
@@ -71,15 +72,16 @@ end
     @test s.locks == 0
 end
 
-# The difference that stands: upstream's Serror is the process's stream (`S__iob[2]`), ours the engine's user_error.
-@testset "S13DIVSTR12: Sinput, Soutput and Serror follow the user streams" begin
+# SWI-Stream.h:334-336: `Sinput`, `Soutput` and `Serror` are `&S__iob[0..2]`, whatever the user streams are.
+@testset "S13STDIO: Sinput, Soutput and Serror are the process's streams" begin
     _, ld = _ds12_engine()
     s = _ds12_stream(ld, LK.SIO_OUTPUT)
-    old = LK.Serror(ld)
-    LK.setStandardStream(ld, LK.SNO_USER_ERROR, s)
-    @test LK.Serror(ld) === s
-    @test LK.process_stream(ld, LK.SNO_USER_ERROR) === old
-    @test LK.Soutput(ld) === LK.Suser_output(ld) && LK.Sinput(ld) === LK.Suser_input(ld)
+    in, out, err = LK.Suser_input(ld), LK.Suser_output(ld), LK.Suser_error(ld)
+    @test in !== out && out !== err
+    for n in (LK.SNO_USER_INPUT, LK.SNO_USER_OUTPUT, LK.SNO_USER_ERROR)
+        LK.setStandardStream(ld, n, s)
+    end
+    @test LK.Sinput(ld) === in && LK.Soutput(ld) === out && LK.Serror(ld) === err
 end
 
 # pl-file.c:188-189: `Sdprintf("WARNING: created stream context for erased stream\\n")`

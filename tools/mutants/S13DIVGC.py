@@ -60,7 +60,7 @@ MUTANTS = [
     m("S13DIVGC-S1 the inferences of the last shift are not kept (KILL 4711)",
       "    ld.shift_status.inferences = ld.statistics.inferences\n", "    nothing\n", file=G),
     m("S13DIVGC-S2 a shift blocks no signals (KILL a shift holds off signals)",
-      "        blockSignals(mask)\n        try\n            blockGC(ld, 0) ", "        _c_sigprocmask(SIG_BLOCK, nothing, mask)\n        try\n            blockGC(ld, 0) ", file=G),
+      "        blockSignals(ld, mask)\n        try\n            blockGC(ld, 0) ", "        _c_sigprocmask(SIG_BLOCK, nothing, mask)\n        try\n            blockGC(ld, 0) ", file=G),
     m("S13DIVGC-S3 a shift does not hold off the collector (KILL a shift holds off signals)",
       "            blockGC(ld, 0)                          # avoid recursion due to\n            try\n                clearGcSignal!(ld, SIG_GC) ",
       "            ld.gc.status.blocked += 1\n            try\n                clearGcSignal!(ld, SIG_GC) ", file=G),
@@ -130,4 +130,10 @@ MUTANTS = [
     m("S13DIVGC-T5 the message goes out without good user streams (KILL R3 of test_s13engr_wb: the answer without streams)",
       "        return validUserStreams(ld) && printMessage(        # PL_FUNCTOR_CHARS, \"debug_mode\"",
       "        return printMessage(        # PL_FUNCTOR_CHARS, \"debug_mode\"", file=T, targets=["test/core_lang/test_s13engr_wb.jl"]),
+]
+
+# Every file a mutant above names is run by the baseline (the target rule of tools/mutate_ci.py).
+TARGETS = TARGETS + [
+    "test/core_lang/test_s13divgc_thr_swipl.jl",
+    "test/core_lang/test_s13engr_wb.jl",
 ]

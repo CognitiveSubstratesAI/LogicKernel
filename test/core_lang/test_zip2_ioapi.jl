@@ -197,6 +197,7 @@ end
     # pl-zip.c: zclose_stream flushes the stream and releases it; the stream stays open, the flush answers 0
     @test LK.zwrite_file(nothing, s, UInt8[1, 2, 3], UInt64(3)) === UInt64(3)
     @test s.bufp > s.buffer                            # three bytes wait in the buffer
+    LK.Slock(s)                                        # the caller's PL_get_stream, which zclose_stream releases
     @test LK.zclose_stream(ld, nothing, s) == 0
     @test s.bufp == s.buffer                           # flushed
     @test s.magic == LK.SIO_MAGIC                      # still open

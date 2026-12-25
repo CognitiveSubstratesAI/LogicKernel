@@ -94,7 +94,9 @@ if Threads.nthreads() > 1
             @test _gt_ask(gd, ld, "stop") == "ok"           # none runs: true
             # the next signal starts a new one, which does not see the old stop request
             t2 = _gt_start(gd, ld)
-            @test t2 != tid && (ts.gc_requests & LK.GCREQUEST_ABORT) == 0
+            # (its id may be the old one: free_thread_info puts the record on the free list alloc_thread takes from, pl-thread.c)
+            @test gd.statistics_threads_created == made + 1 && LK.gc_running(gd) == t2
+            @test (ts.gc_requests & LK.GCREQUEST_ABORT) == 0
             @test _gt_ask(gd, ld, "props") == "ok"
             @test _gt_ask(gd, ld, "gcstop") == "stopped"
             @test _gt_ask(gd, ld, "join") == "ok"           # `$gc` succeeded
@@ -172,6 +174,7 @@ end
         info.status = LK.PL_THREAD_RUNNING
         other = info.thread_data
         other.GD = gd
+        @atomic other.magic = LK.LD_MAGIC               # as initialise_thread: PL_thread_raise reaches a valid engine only
         told = Int[]
         info.cancel = function (_, id)
             push!(told, id)

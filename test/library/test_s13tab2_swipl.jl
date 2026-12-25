@@ -91,7 +91,8 @@ end
         @test length(LK.query_answers(ld, _tab2_qualified(T, :user, g))) == 1
         tables = LK._query_gd(ld).table_handles.tables
         t = tables[end]
-        mapped() = occursin("s13t_names.tbl", read("/proc/self/maps", String))
+        # by lines: `read(file, String)` takes the first short read of a /proc file for the whole of it
+        mapped() = any(contains("s13t_names.tbl"), eachline("/proc/self/maps"))
         @test !t.opened && t.buffer == C_NULL && t.size == -1 && t.fd == -1
         @test LK.open_table(ld, t)
         @test t.opened && t.buffer != C_NULL && t.size == filesize("s13t_names.tbl") &&

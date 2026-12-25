@@ -20,6 +20,10 @@ const _M3 = Term{Vector{Float64}}
 
 const LK = LogicKernel
 
+# The client of the program `sgml` and the printer of `dtd2pl`, both over two streams in memory (the rows of packages/sgml).
+const _SgmlProgram_IO = LK.sgml_program{IOBuffer, IOBuffer}
+const _Dtd2plPrinter_IO = LK.dtd2pl_printer{IOBuffer, IOBuffer}
+
 _manifest_per_type(T) = (
     # the term interface — field reads, must not allocate
     (kind, Tuple{T}, true), (term_type, Tuple{T}, true),
@@ -226,6 +230,7 @@ _manifest_per_type(T) = (
     # grow the global stack
     (LK._slot_store!, Tuple{LK.PL_local_data{T}, Int, T}, false),   # L1c: the cold import
     (LK._slot_store_var!, Tuple{LK.PL_local_data{T}, Int, T}, false),   # f3-2: a fresh cell
+    (LK._slot_store_opaque!, Tuple{LK.PL_local_data{T}, Int, T}, false),   # S13SPAN: a value-table entry
     (LK._slot_older_than_fli, Tuple{LK.PL_local_data{T}, Int}, true),   # L1e e1
     (LK._slot_copy!, Tuple{LK.PL_local_data{T}, Int, Int}, true),
     (LK._slot_link!, Tuple{LK.PL_local_data{T}, Int, Int}, false),  # L1c: the cold import
@@ -824,8 +829,8 @@ function _manifest_index(T)
         # tuple (GPUCompiler asserts `Base.isdispatchtuple(sig)`): the two types it names are listed one by one.
         (LK.visibleClause, Tuple{C, UInt64, UInt64, Nothing}, true),
         (LK.visibleClause, Tuple{C, UInt64, UInt64, LK.ld_transaction{T}}, true),
-        (LK.visibleClauseCNT, Tuple{C, UInt64, UInt64, Nothing}, true),
-        (LK.visibleClauseCNT, Tuple{C, UInt64, UInt64, LK.ld_transaction{T}}, true),
+        (LK.visibleClauseCNT, Tuple{CTX, C}, true),
+        (LK._index_context_done!, Tuple{LD, CTX}, true),
         (LK.ISDEADCI, Tuple{CI}, true), (LK.ISDEADCI, Tuple{Nothing}, true),
         (LK.next_clause_unindexed!, Tuple{CTX}, true),
         (LK.next_clause_primary_index!, Tuple{CTX}, true),
@@ -1014,6 +1019,8 @@ function _manifest_index(T)
         # THR-T2 — the thread table: the main thread's record, id allocation, aliases, lookup (src/pl-thread.jl)
         (LK.initPrologThreads!, Tuple{GD}, false), (LK.alloc_thread, Tuple{GD}, false),
         (LK._set_main_engine!, Tuple{GD, LD}, false),
+        (LK._TLD_set_main!, Tuple{GD, LD}, false),                              # S13MAINLD
+        (LK._database_ld, Tuple{GD}, false),                                    # S13MAINLD
         (LK._register_class!, Tuple{GD, Symbol}, false),
         (LK._unregister_class!, Tuple{GD, Symbol}, false),
         (LK.free_thread_info, Tuple{GD, LK.PL_thread_info{T}}, false),
@@ -2290,6 +2297,7 @@ function _manifest_index(T)
         (LK.PL_current_prolog_flag, Tuple{GD, T, Symbol}, false),
         (LK.current_prolog_flag_atom, Tuple{GD, T}, false),
         (LK.PL_current_prolog_flag, Tuple{GD, T, Symbol, LD}, false),
+        (LK._prolog_flag_value, Tuple{GD, T, Symbol, Union{Nothing, LD}}, false),
         (LK.current_prolog_flag_atom, Tuple{GD, T, LD}, false),
         (LK.PL_current_prolog_flag, Tuple{GD, LD, T, Int64}, false),
         (
@@ -2531,7 +2539,7 @@ function _manifest_index(T)
         (LK.pl_close, Tuple{LD, Int64, Bool}, false),
         (LK.reportStreamError, Tuple{LD, LK.IOSTREAM}, false),
         (LK.Sset_exception, Tuple{LD, LK.IOSTREAM, Int64}, false),
-        (LK.S__main_engine, Tuple{LD}, false),
+        (LK.S__calling_engine, Tuple{LD, LD}, false),                           # S13MAINLD
         (LK.S__is_signalled, Tuple{LD}, false),
         (LK.S__record_exception, Tuple{LD, LK.IOSTREAM}, false),
         (LK.streamStatus, Tuple{LD, LK.IOSTREAM}, false),
@@ -2561,9 +2569,11 @@ function _manifest_index(T)
             false
         ),
         (LK.isCurrentProcedure, Tuple{UInt64, Int, MOD}, false),
-        (LK.hasClausesDefinition, Tuple{GD, D}, true),
-        (LK.isDefinedProcedure, Tuple{GD, PR}, true),
-        (LK.isDefinedOrAutoloadProcedure, Tuple{GD, PR}, true),
+        # these three read the engine of the calling task (`_reload_generation`, upstream's `LD->reload.generation`): AllocCheck counts the
+        # read of the task's own storage (`jl_eqtable_get`) as a runtime call that may allocate
+        (LK.hasClausesDefinition, Tuple{GD, D}, false),
+        (LK.isDefinedProcedure, Tuple{GD, PR}, false),
+        (LK.isDefinedOrAutoloadProcedure, Tuple{GD, PR}, false),
         (LK.visibleProcedure, Tuple{GD, T, Int, MOD}, false),
         (LK.resolveProcedure, Tuple{GD, T, Int, MOD}, false),
         (LK.setDynamicDefinition!, Tuple{D, Bool}, true),
@@ -2590,6 +2600,7 @@ function _manifest_index(T)
         (LK.ddi_is_garbage, Tuple{DDI, UInt64, C}, true),
         (LK.ddi_is_garbage, Tuple{DDI, UInt64, Vector{UInt64}, C}, true),
         (LK._cgc_message_start, Tuple{LD}, false),
+        (LK._cgc_run!, Tuple{GD, LD}, false),
         (LK._cgc_message_done, Tuple{LD, Int, Int, Int, Float64}, false),
         (LK.ddi_oldest_generation, Tuple{DDI}, true),
         (LK.registerDirtyDefinition!, Tuple{GD, D}, false),
@@ -3067,6 +3078,7 @@ function _manifest_index(T)
         (LK.PL_atom_wchars, Tuple{LD, T}, false),
         (LK.PL_atom_mbchars, Tuple{LD, T, UInt32}, false),
         (LK.PL_get_atom_chars, Tuple{LD, Int}, false),
+        (LK._atom_cstring, Tuple{LD, Int}, false),
         # FLI-API group E1 (pl-fli.c): putting and unifying text
         (LK.PL_put_atom_chars, Tuple{LD, Int, Vector{UInt8}}, false),
         (LK.PL_put_string_chars, Tuple{LD, Int, Vector{UInt8}}, false),
@@ -3108,6 +3120,7 @@ function _manifest_index(T)
         (LK.PL_term_type, Tuple{LD, Int}, false),
         (LK.PL_unify_output, Tuple{LD, Int, Int}, false),
         (LK.PL_unify_termv, Tuple{GD, LD, Int, Vector{Any}}, false),
+        (LK.PL_unify_termv, Tuple{GD, LD, Int, Tuple}, false),
         # FLI-API group G (pl-fli.c): blobs
         (LK._fli_ucs_canonical, Tuple{Vector{UInt8}, Int}, false),
         (LK._fli_blob_symbol!, Tuple{LD, UInt64}, false),
@@ -3339,7 +3352,6 @@ function _manifest_index(T)
         (LK.traceInterception, Tuple{LD, Int, Int, Int, Union{Nothing, LK.Code{T}}}, false),
         (LK.tracePort, Tuple{LD, Int, Int, Int, Union{Nothing, LK.Code{T}}}, false),
         # TRACE1D: the interrupt handler (pl-trace.c) and the terminal reset it calls (pl-os.c)
-        (LK._tty_or_nothing, Tuple{Union{Nothing, LK.IOSTREAM}}, false),
         (LK.interruptHandler, Tuple{LD, Int}, false),
         (LK.PL_interrupt, Tuple{LD, Int}, false),
         (LK.pl_prolog_interrupt0_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
@@ -4458,6 +4470,7 @@ function _manifest_index(T)
         (LK._alert_broadcast, Tuple{Threads.Condition}, false),
         (LK._alert_broadcast, Tuple{Threads.Condition, Bool}, false),
         (LK._cv_wake, Tuple{Threads.Condition, Bool}, false),
+        (LK._timer_stop, Tuple{Timer}, false),
         (LK._stack_limit_bytes, Tuple{LD}, false),
         (
             LK.cv_timedwait,
@@ -4989,6 +5002,7 @@ function _manifest_index(T)
         (LK.pl_garbage_collect_atoms0, Tuple{LD}, false),
         (LK.pl_garbage_collect_atoms, Tuple{GD, LD}, false),                    # S13G1A
         (LK._agc_message_start, Tuple{LD}, false),                              # S13G1A
+        (LK._agc_run, Tuple{GD, LD, LK.atoms_t, Bool}, false),
         (LK._agc_message_done, Tuple{LD, Int, Int, Float64}, false),            # S13G1A
         (
             LK.pl_suspend_findall_bag0_va,
@@ -5376,6 +5390,8 @@ function _manifest_index(T)
             false
         ),
         (LK.update_subsuming_answer, Tuple{LD, LK.sa_context{T}, Int}, false),
+        (LK.update_subsuming_answer, Tuple{LK.trie{T}, Int, LK.sa_context{T}}, false),
+        (LK._map_subsuming_answers, Tuple{LK.sa_context{T}}, false),
         (
             LK.update_subsuming_answers,
             Tuple{LD, LK.tbl_worklist{T}, LK.trie{T}, Int, Int, Int, Int},
@@ -5573,6 +5589,7 @@ function _manifest_index(T)
             },
             false
         ),
+        (LK._tbl_recorded, Tuple{LD, LK.record{T}, Int}, false),
         (
             LK.sdg_count_edges,
             Tuple{
@@ -5913,6 +5930,7 @@ _index_entry_points(T) = (
     ),
     (LK.popPathTranslation, Tuple{LK.PL_local_data{T}, LK.wic_state{T}}, false),
     (LK.qlfFixSourcePath, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, String}, false),
+    (LK._qlf_file_name_atom, Tuple{Type{T}, String}, false),
     (LK.loadFileName, Tuple{LK.PL_local_data{T}, LK.wic_state{T}}, false),
     (LK.qlfLoadFileHash, Tuple{LK.wic_state{T}}, false),
     (LK.qlfSourceInfo, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Int, Int}, false),
@@ -5929,6 +5947,7 @@ _index_entry_points(T) = (
     (LK._xr_word2ptr, Tuple{Type{LK.SourceFile{T}}, LK.wic_state{T}, UInt64}, false),
     (LK._xr_word2ptr, Tuple{Type{LK.PL_blob_t}, LK.wic_state{T}, UInt64}, false),
     (LK._qlf_record_atom!, Tuple{LK.PL_local_data{T}, UInt64, Vector{UInt8}}, false),
+    (LK._qlf_record_atom!, Tuple{LK.PL_local_data{T}, UInt64, Vector{UInt32}}, false),
     (
         LK.getAtom,
         Tuple{LK.PL_local_data{T}, LK.IOSTREAM, Union{Nothing, LK.PL_blob_t}},
@@ -6448,6 +6467,12 @@ _manifest_tr1(T) = begin
         (LK.trie_insert_flat, Tuple{LD, TR, Int}, false),
         (LK.is_ground_trie_node, Tuple{TR, Int}, false),
         (LK.map_trie_node, Tuple{TR, Int, typeof(_manifest_trie_map)}, false),
+        (
+            LK.map_trie_node,
+            Tuple{TR, Int, typeof(LK.update_subsuming_answer), LK.sa_context{T}},
+            false
+        ),
+        (LK._map_without_context, Tuple{TR, Int, typeof(_manifest_trie_map)}, false),
         (LK.stat_node, Tuple{LK.trie_stats, TR, Int}, false),
         (LK.stat_trie, Tuple{LK.PL_global_data{T}, TR, LD}, false),
         (LK.trie_table_size, Tuple{TR}, false),
@@ -7435,11 +7460,8 @@ _manifest_prof(T) = begin
             false
         ),
         (LK._prof_ref_kind, Tuple{NODE}, false),
-        (
-            LK._prof_type_unify,
-            Tuple{GD, LD, Int, Union{Nothing, DEF, Ptr{Cvoid}}, Int},
-            false
-        ),
+        (LK._prof_type_unify, Tuple{GD, LD, Int, NODE}, false),
+        (LK._prof_type_unify, Tuple{GD, LD, Int, REF}, false),
         (LK.add_recursive_ref!, Tuple{SUM, Int, Int}, false),
         (LK.add_sibling_ref!, Tuple{SUM, NODE, Int}, false),
         (LK.sumProfile, Tuple{LD, NODE, Union{DEF, Ptr{Cvoid}}, SUM, Int}, false),
@@ -7915,14 +7937,12 @@ const _MANIFEST_PKG_FREE = (
     (LK._tab_mmap, Tuple{Int, Int}, false),
     (LK.find_next_record, Tuple{LK.tabletag, Int}, false),
     (LK.find_start_of_record, Tuple{LK.tabletag, Int}, false),
-    (LK.previous_record, Tuple{LK.tabletag, Int}, false),
     (LK.digitval, Tuple{UInt8, Int}, true),
     (LK.tab_memcpy, Tuple{LK.tabletag, Int, Int, Int}, false),
     (LK._tab_isspace, Tuple{UInt8}, true),
     (LK._tab_strtod, Tuple{LK.tabletag, Int}, false),
     (LK._tab_strncmp, Tuple{Vector{UInt8}, Vector{UInt8}, Int}, false),
     (LK._tab_strncmp, Tuple{Vector{UInt8}, Vector{UInt8}, Int, Int}, false),
-    (LK.unique_match, Tuple{LK.querytag}, false),
     # S13SSL1 — packages/ssl (cryptolib.jl, crypto4pl.jl)
     (LK.Sfilter_read, Tuple{LK.crypto_hash_context, Vector{UInt8}, Int, Int}, false),
     (LK.Sfilter_write, Tuple{LK.crypto_hash_context, Vector{UInt8}, Int, Int}, false),
@@ -8000,19 +8020,23 @@ const _MANIFEST_PKG_FREE = (
     (LK.algorithm_to_type, Tuple{Ptr{Cvoid}}, false),
     (
         LK.hash_X509_digest_wrapper,
-        Tuple{Ptr{Cvoid}, Ptr{Cvoid}, Vector{UInt8}, Ref{Cuint}},
+        Tuple{Ptr{Cvoid}, Ptr{Cvoid}, Vector{UInt8}, Base.RefValue{Cuint}},
         false
     ),
     (
         LK.hash_X509_crl_digest_wrapper,
-        Tuple{Ptr{Cvoid}, Ptr{Cvoid}, Vector{UInt8}, Ref{Cuint}},
+        Tuple{Ptr{Cvoid}, Ptr{Cvoid}, Vector{UInt8}, Base.RefValue{Cuint}},
         false
     ),
     (LK.BIO_reset, Tuple{Ptr{Cvoid}}, false),
-    (LK.BIO_get_mem_data, Tuple{Ptr{Cvoid}, Ref{Ptr{UInt8}}}, false),
+    (LK.BIO_get_mem_data, Tuple{Ptr{Cvoid}, Base.RefValue{Ptr{UInt8}}}, false),
     (LK.BIO_free, Tuple{Ptr{Cvoid}}, false),
     (LK.EVP_PKEY_get_bn_param, Tuple{Ptr{Cvoid}, String}, false),
-    (LK.get_raw_private_key!, Tuple{Ptr{Cvoid}, Vector{UInt8}, Ref{Csize_t}}, false),
+    (
+        LK.get_raw_private_key!,
+        Tuple{Ptr{Cvoid}, Vector{UInt8}, Base.RefValue{Csize_t}},
+        false
+    ),
     (LK.bio_stream, Tuple{Ptr{Cvoid}}, false),
     (LK.BIO_clear_retry_flags, Tuple{Ptr{Cvoid}}, false),
     (LK.BIO_set_retry_read, Tuple{Ptr{Cvoid}}, false),
@@ -9138,6 +9162,10 @@ _manifest_filesex(T) = begin
         (LK.rdf_active_transactions, Tuple{LD, Int}, false),
         (LK.rdf_assert4, Tuple{LD, Int, Int, Int, Int}, false),
         (LK.rdf_assert3, Tuple{LD, Int, Int, Int}, false),
+        (LK.rdf_assert3_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.rdf_assert4_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.rdf_transaction3_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.rdf_active_transactions1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         # S13RDF14 — packages/semweb/query.jl
         (LK.alloc_query, Tuple{LD, LK.query_stack}, false),
         (LK.pop_query, Tuple{LD, LK.rdf_db, LK.rdf_query}, false),
@@ -9366,7 +9394,13 @@ _manifest_filesex(T) = begin
         (LK.pl_previous_record3_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.pl_start_of_record4_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.field_boundaries, Tuple{LK.tabletag{T}, LK.fieldtag{T}, Int}, false),
-        (LK.unify_field_text, Tuple{LD, LK.tabletag, Int, Int, Int, Int, Int}, false),
+        (LK.previous_record, Tuple{LK.tabletag{T}, Int}, false),
+        (LK.unique_match, Tuple{LK.querytag{T}}, false),
+        (
+            LK.unify_field_text,
+            Tuple{LD, LK.tabletag{T}, Int, Int, Int, Int, Int},
+            false
+        ),
         (LK.read_field, Tuple{LD, LK.tabletag{T}, LK.fieldtag{T}, Int, Int}, false),
         (LK.read_record, Tuple{LD, LK.tabletag{T}, Int, Int}, false),
         (LK.pl_read_record4_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
@@ -10086,6 +10120,11 @@ _manifest_filesex(T) = begin
         (LK.yaml_library, Tuple{LD, Symbol, String, String}, false),
         (LK.yaml_library, Tuple{LD, Symbol, String}, false),
         (LK.yaml_parse_document, Tuple{LD, Ptr{Cvoid}, LK.yaml_handler_data, Int}, false),
+        (
+            LK.yaml_parse_events,
+            Tuple{LD, Ptr{Cvoid}, LK.yaml_handler_data, Int, Ptr{Cvoid}},
+            false
+        ),
         (LK.pl_yaml_parse_stream2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.yaml_write_emitter, Tuple{LD, LK.IOSTREAM, LK.word, Int}, false),
         (LK.yaml_release_emitter, Tuple{LD, LK.word}, false),
@@ -10096,6 +10135,11 @@ _manifest_filesex(T) = begin
         (LK.pl_yaml_emitter_create3_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.yaml_emitter_settings, Tuple{LD, Ptr{Cvoid}, Int}, false),
         (LK.pl_yaml_emit_event2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (
+            LK.yaml_emit_event1,
+            Tuple{LD, Vector{UInt8}, LK.yaml_handler_data, Int},
+            false
+        ),                                                      # S13AGC
         (LK.yaml_init_event, Tuple{LD, Ptr{Cvoid}, Int}, false),
         (LK.install_yaml4pl, Tuple{GD, LD, MOD}, false),
         # S13TIPC — library(tipc/tipc) (packages/tipc/tipc.jl)
@@ -10233,8 +10277,7 @@ _manifest_filesex(T) = begin
         # S13CSCHD — library(sched) (packages/clib/sched.jl)
         (LK.install_sched, Tuple{GD, LD, MOD}, false),
         (LK.get_which, Tuple{LD, Int}, false),
-        # S13SG3 — sgml xsd.c (packages/sgml/xsd.jl)
-        (LK._strtod, Tuple{Vector{UInt8}, Int64}, false),
+        # S13SG3 — sgml xsd.c (packages/sgml/xsd.jl); `_strtod` names no term type: listed once below
         (LK.xsd_number_string, Tuple{LD, Int, Int}, false),
         (LK.xsd_time_string, Tuple{LD, Int, Int, Int}, false),
         (LK.xsd_time_string_from_term, Tuple{LD, Int, Int, Int}, false),
@@ -10322,6 +10365,7 @@ _manifest_filesex(T) = begin
         (LK.create_pipes, Tuple{LD, LK.p_options{T}}, false),
         (LK.unify_exit_status, Tuple{LD, Int, Int}, false),
         (LK._waitpid_error, Tuple{LD, Cint, Int}, false),
+        (LK._waitpid, Tuple{Cint, Cint, LD}, false),
         (LK.wait_for_pid, Tuple{LD, Cint, Int, Bool, Float64}, false),
         (LK.wait_success, Tuple{LD, T, Cint}, false),
         (LK.wait_for_process, Tuple{LD, LK.process_context{T}}, false),
@@ -10391,6 +10435,7 @@ _manifest_filesex(T) = begin
             (f, Tuple{LD, Int, Int, LK.control_t{T}}, false) for f in
             (LK.pl_malinfo1_va, LK.pl_malloc_info1_va)
         ]...,
+        (LK._is_static_extension, Tuple{String, typeof(LK.static_extensions)}, false),
         (
             LK._activate_extension,
             Tuple{GD, LD, MOD, String, typeof(LK.static_extensions)},
@@ -10410,6 +10455,8 @@ _manifest_filesex(T) = begin
         (LK.nbio_bind, Tuple{LD, LK.plsocket, Vector{UInt8}}, false),
         (LK.wait_socket, Tuple{LD, LK.plsocket}, false),
         (LK.nbio_wait, Tuple{LD, LK.plsocket}, false),
+        (LK.nbio_ready, Tuple{LD, LK.plsocket, Cshort}, false),
+        (LK._connect_wait, Tuple{LD, Cint, Vector{UInt8}}, false),
         (LK.nbio_connect, Tuple{LD, LK.plsocket, Vector{UInt8}}, false),
         (LK.nbio_accept, Tuple{LD, LK.plsocket, Vector{UInt8}}, false),
         # S13B1E — the socket blob's references and release
@@ -10477,7 +10524,8 @@ _manifest_filesex(T) = begin
                 LK.pl_set_time_file3_va, LK.pl_file_mode2_va, LK.pl_chmod2_va,
                 LK.pl_link_file3_va, LK.pl_activate_static_extension1_va,
                 LK.pl_open_shared_object3_va, LK.pl_open_shared_object2_va,
-                LK.pl_close_shared_object1_va, LK.pl_call_shared_object_function2_va
+                LK.pl_close_shared_object1_va, LK.pl_call_shared_object_function2_va,
+                LK.pl_use_foreign_library2_va
             )
         ]...,
         # S13NLP — the foreign library isub (packages/nlp/isub.jl, pl-isub.jl)
@@ -10761,6 +10809,11 @@ _manifest_filesex_plain() = (
     (LK.hmac_sha_data, Tuple{Vector{UInt8}, Int, LK.hmac_ctx{LK.clib_sha1_ctx}}, false),
     (LK.hmac_sha_end, Tuple{Int, LK.hmac_ctx{LK.clib_sha1_ctx}}, false),
     (
+        LK._hmac_copy!,
+        Tuple{LK.hmac_ctx{LK.clib_sha1_ctx}, LK.hmac_ctx{LK.clib_sha1_ctx}},
+        false
+    ),
+    (
         LK.hmac_sha,
         Tuple{LK.clib_sha1_ctx, Vector{UInt8}, Int, Vector{UInt8}, Int, Int},
         false
@@ -10772,6 +10825,11 @@ _manifest_filesex_plain() = (
     (LK.hmac_sha_key, Tuple{Vector{UInt8}, Int, LK.hmac_ctx{LK.sha256_ctx}}, false),
     (LK.hmac_sha_data, Tuple{Vector{UInt8}, Int, LK.hmac_ctx{LK.sha256_ctx}}, false),
     (LK.hmac_sha_end, Tuple{Int, LK.hmac_ctx{LK.sha256_ctx}}, false),
+    (
+        LK._hmac_copy!,
+        Tuple{LK.hmac_ctx{LK.sha256_ctx}, LK.hmac_ctx{LK.sha256_ctx}},
+        false
+    ),
     (LK.hmac_sha, Tuple{LK.sha256_ctx, Vector{UInt8}, Int, Vector{UInt8}, Int, Int}, false),
     (LK.sha_context_bytes, Tuple{LK.sha4pl_context, Vector{UInt8}}, false),
     (LK.sha_put_words, Tuple{Vector{UInt8}, Vector{UInt32}}, false),
@@ -10843,6 +10901,7 @@ _manifest_filesex_plain() = (
         Tuple{LK.PL_local_data{LK.DefaultTerm}, LK.PL_SSL{LK.DefaultTerm}, Ptr{Cvoid}},
         false
     ),   # S13SSL7
+    (LK.ssl_switch_config, Tuple{Ptr{Cvoid}, LK.PL_SSL{LK.DefaultTerm}}, false),   # S13AGC
     (LK.ssl_close, Tuple{LK.PL_SSL_INSTANCE{LK.DefaultTerm}}, false),   # S13SSL7
     (LK.ssl_peer_certificate, Tuple{LK.PL_SSL_INSTANCE{LK.DefaultTerm}}, false),   # S13SSL7
     (LK.ERR_print_errors_pl, Tuple{}, false),   # S13SSL7
@@ -11136,6 +11195,7 @@ _manifest_filesex_plain() = (
     (LK.already_in_env, Tuple{Vector{Vector{UInt8}}, Int, Vector{UInt8}}, false),
     (LK._process_environ, Tuple{}, false),
     (LK._waitpid, Tuple{Cint, Cint}, false),
+    (LK._waitpid, Tuple{Cint, Cint, Nothing}, false),
     (LK.close_ok, Tuple{Cint}, false),
     (LK._chdir_errno, Tuple{Vector{UInt8}}, false),
     (LK.unregister_process, Tuple{Cint}, false),
@@ -11172,6 +11232,8 @@ _manifest_filesex_plain() = (
     (LK._socket_id, Tuple{Vector{UInt8}}, false),
     (LK._extension_sigs, Tuple{typeof(LK.PL_predicates_from_load)}, false),
     # LOADGAP1 — dlopen(3) and friends (src/pl-load.jl)
+    (LK._dlerror_ready, Tuple{}, false),
+    (LK._dlerror_keep, Tuple{Vector{UInt8}}, false),
     (LK.PL_dlopen, Tuple{String, Int}, false),
     (LK.PL_dlerror, Tuple{}, false),
     (LK.PL_dlsym, Tuple{Ptr{Cvoid}, String}, false),
@@ -11498,14 +11560,14 @@ _manifest_lb2b(T) = begin
         (LK.MarkExecutable, Tuple{LD, String}, false),
         (
             LK.call_iri_hook,
-            Tuple{LK.PL_global_data{T}, LD, Int, Int, Int, Union{Nothing, T}, Int},
+            Tuple{LK.PL_global_data{T}, LD, Int, Int, Int, T, Int},
             false
         ),
-        (LK.iri_hook_va, Tuple{LD, String, Int, Int, Union{Nothing, T}, Int}, false),
+        (LK.iri_hook_va, Tuple{LD, String, Int, Int, T, Int}, false),
         (LK.iri_hook, Tuple{LD, String, Int, Int}, false),
         (LK.iri_hook, Tuple{LD, String, Int}, false),
-        (LK.iri_hook, Tuple{LD, String, Int, Int, Union{Nothing, T}}, false),
-        (LK.iri_hook, Tuple{LD, String, Int, Int, Union{Nothing, T}, Int}, false),
+        (LK.iri_hook, Tuple{LD, String, Int, Int, T}, false),
+        (LK.iri_hook, Tuple{LD, String, Int, Int, T, Int}, false),
         # W12-TMPFILES: the registry of the temporary names (pl-os.c)
         (LK.tmp_dir, Tuple{LD}, false), (LK.verify_tmp_dir, Tuple{LD, String}, false),
         (LK.TemporaryFile, Tuple{LD, String, String, Bool}, false),
@@ -11852,6 +11914,14 @@ _manifest_small1(T) = begin
         (LK.pl_dcheck_stacks1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.pl_set_system_IO3_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK._set_system_IO, Tuple{LD, Int, Int, Int, typeof(LK._c_dup2)}, false),
+        (
+            LK._set_system_fds,
+            Tuple{
+                LD, LK.IOSTREAM, LK.IOSTREAM, LK.IOSTREAM, Int, Int, Int,
+                typeof(LK._c_dup2)
+            },
+            false
+        ),
         (LK.sys_io_stream, Tuple{LD, LK.IOSTREAM, Bool, Int}, false),
         (LK._sys_fileno, Tuple{LD, LK.IOSTREAM}, false),
         (LK._is_Soutput, Tuple{LD, LK.IOSTREAM}, false),
@@ -11866,6 +11936,11 @@ const _MANIFEST_INIT18_FREE = (
     (LK.listBlocked, Tuple{IOBuffer}, false),
     (LK.blockSignals, Tuple{Nothing}, false),
     (LK.blockSignals, Tuple{Base.RefValue{LK.SigSet}}, false),
+    (
+        LK.blockSignals,
+        Tuple{LK.PL_local_data{LK.DefaultTerm}, Base.RefValue{LK.SigSet}},
+        false
+    ),
     (LK.unblockSignals, Tuple{Nothing}, false),
     (LK.unblockSignals, Tuple{Base.RefValue{LK.SigSet}}, false),
     (LK.unblockSignal, Tuple{Int}, false),
@@ -11933,6 +12008,19 @@ const _MANIFEST_MISC3_FREE = (
 const _BF_W = LK.MpAllocWrapper{typeof(LK.default_realloc), typeof(LK.default_free)}
 const _BF_CTX = typeof(LK.MpAllocWrapper().bf_context)
 _manifest_call_hook(h, args...) = h(args...)
+# S13MANIF: what the rows pass where a method takes a callable or a blob object. The module defines no subtype of `PlBlob` itself (a
+# package's user does), so the manifest has one.
+_manifest_true(args...)::Bool = true
+_manifest_cnull(args...)::Ptr{Cvoid} = C_NULL
+_manifest_int(args...)::Int = 0
+_manifest_text(args...)::String = ""
+_manifest_foreign(args...)::LK.foreign_t = LK.FTRUE
+mutable struct _ManifestBlob <: LK.PlBlob
+    this::Int64
+    symbol_::LK.word
+end
+const _MANIFEST_BLOB_T = LK.PL_BLOB_DEFINITION(_ManifestBlob, "manifest_blob")
+LK.PlBlob_blob_t(::Type{_ManifestBlob}) = _MANIFEST_BLOB_T
 const _MANIFEST_TAIL3_FREE = (
     (LK.dupStr, Tuple{String}, false),
     (LK.dupStr, Tuple{Nothing}, false),
@@ -12009,7 +12097,6 @@ _manifest_gd_template(::Type{T}) where {T} = (
     (LK.copy_global_data, Tuple{LK.PL_global_data{T}}, false),
     (Base.deepcopy_internal, Tuple{LK.PL_thread_info{T}, IdDict{Any, Any}}, false),   # allow-any: deepcopy's own stack-dict type
     (Base.deepcopy_internal, Tuple{LK.thread_state{T}, IdDict{Any, Any}}, false),   # allow-any: deepcopy's own stack-dict type
-    (Base.deepcopy_internal, Tuple{LK.module_t{T}, IdDict{Any, Any}}, false),   # S13SUPERS; allow-any: deepcopy's own stack-dict type
     (LK._is_collector, Tuple{LK.thread_state{T}, LK.PL_thread_info{T}}, false),
     (LK._stand_in_collector!, Tuple{LK.thread_state{T}, IdDict{Any, Any}}, false),   # allow-any: deepcopy's own stack-dict type
     (LK._drop_collector!, Tuple{LK.thread_state{T}, Vector{LK.PL_thread_info{T}}}, false),
@@ -12035,11 +12122,16 @@ _manifest_gd_template(::Type{T}) where {T} = (
     (LK._is_nil, Tuple{LK.PL_global_data{T}, T}, false),
     (LK._is_pair, Tuple{LK.PL_global_data{T}, T}, false),
     (LK._qlf_pl_write!, Tuple{LK.PL_local_data{T}, Int}, false),
+    (LK._qlf_backtrace!, Tuple{LK.PL_local_data{T}, Int, Int}, false),
     (LK._qlf_keep_term!, Tuple{LK.PL_local_data{T}, Int}, false),
     # LB4 b2 first boot (G9): H11's reader and compileFile's leftover (loader_boot.md H11, pl-qlf.c:4726-4741)
     (LK.boot_stacks, Tuple{LK.PL_local_data{T}}, false),
     # the boot ld's standard streams cleared from the template's stream table (pl-file.c initIO, freeStream)
     (LK.drop_boot_std_streams!, Tuple{LK.PL_global_data{T}, LK.PL_local_data{T}}, false),
+    # the boot files' imports into user, moved to system as the state's loader makes them (pl-qlf.c loadImport)
+    (LK.replay_boot_imports!, Tuple{LK.PL_global_data{T}, LK.PL_local_data{T}}, false),
+    # the message queues of the boot's loads (boot/init.pl '$mt_start_load'), forgotten in the template
+    (LK.drop_boot_queues!, Tuple{LK.PL_global_data{T}, LK.PL_local_data{T}}, false),
     # the boot session's autoImport links reset in the template (ruling R-A; pl-qlf.c saveXRProc, XR_PRED)
     (LK.drop_boot_autoimports!, Tuple{LK.PL_global_data{T}}, false),
     # LB4 b2 first boot (G9): meta_declaration's ReadingSource branch (pl-srcfile.c setMetapredicateSource)
@@ -13089,8 +13181,8 @@ function _manifest_ssl4pl_install(::Type{T}) where {T}
     )
 end
 
-# S13JANUS10 — library(janus) (packages/swipy). `_swipl_guard` and `_swipl_with_engine` have no row: their first
-# argument is a closure of an `@cfunction` entry, which has no name; the entries' rows reach them.
+# S13JANUS10 — library(janus) (packages/swipy). `_swipl_guard` and `_swipl_with_engine` take a closure of an
+# `@cfunction` entry, which has no name: their rows are in the S13MANIF group below, over a function of the manifest.
 function _manifest_janus(::Type{T}) where {T}
     GD, LD = LK.PL_global_data{T}, LK.PL_local_data{T}
     MOD = LK.module_t{T}
@@ -13431,6 +13523,7 @@ function _manifest_s13mrow(::Type{T}) where {T}
         (LK._os_signals_raise!, Tuple{GD, LD, LK.os_signals_t, Bool}, false),
         (LK._os_signals_wait, Tuple{GD, LD, LK.os_signals_t}, false),
         (LK.os_signals_turn!, Tuple{LD, Bool}, false),
+        (LK.os_signals_due, Tuple{LD}, true),       # S13SPAN: the run loop makes this test itself
         # src/pl-fli.jl, src/pl-alloc.jl
         (LK._record_atom_symbol!, Tuple{LD, UInt64, LK.PL_chars_t}, false),
         (LK._string_code_points, Tuple{T}, false),
@@ -13608,6 +13701,8 @@ const _MANIFEST_S13MROW_FREE = (
     (LK._os_sigmask, Tuple{Int, Int}, false),
     (LK._os_signal_cb, Tuple{Ptr{Cvoid}, Cint}, false),
     (LK._os_signal_size, Tuple{}, false),
+    (LK._uv_hrtime, Tuple{}, true),             # S13SPAN: the clock of `os_signals_due`
+    (LK._scheduler_turn, Tuple{}, false),       # S13SPAN: a task switch (src/pl-wam.jl)
     (LK._os_signal_sync!, Tuple{LK.sig_handler, Int}, false),
     (Core.kwcall, Tuple{NamedTuple{(), Tuple{}}, Type{LK.PlldState{IO}}}, false),
     (LK.pool_alloc, Tuple{LK.bs_pool, Int, Int}, true),
@@ -13778,6 +13873,7 @@ const _MANIFEST_ONCE_FREE = (
     (LK._va_pointer, Tuple{UInt}, false),
     (LK._va_float, Tuple{Float64}, false),
     (LK._va_chars, Tuple{Base.CodeUnits{UInt8, String}}, false),
+    (LK._va_wchars, Tuple{Vector{UInt32}}, false),
     (LK.copySuperVisorCode!, Tuple{Vector{LK.code}, Vector{LK.code}}, false),
     (LK.mpz_get_str_ex, Tuple{Int, BigInt}, false),
     (LK.atomType, Tuple{String, LK.IOSTREAM, Int, Int}, false),
@@ -13934,7 +14030,8 @@ function _manifest_jpl_buffers(T)
         (LK.jni_new_java_exception, Tuple{LK.jpl_statics, LD, Int, T}, false),
         (LK.jni_new_jpl_error, Tuple{LK.jpl_statics, LD, String, Int}, false),
         (LK.jni_check_exception, Tuple{LK.jpl_statics, LD, Ptr{Cvoid}}, false),
-        (LK._jni_store, Tuple{Ptr{Cvoid}, Union{Nothing, Int32}}, true),
+        (LK._jni_store, Tuple{Ptr{Cvoid}, Nothing}, true),
+        (LK._jni_store, Tuple{Ptr{Cvoid}, Int32}, true),
         (LK.jni_byte_buf_length_to_codes_plc, VA, false),
         (LK.jni_param_put_plc, VA, false),
         (LK.jni_alloc_buffer_plc, VA, false),
@@ -14074,6 +14171,7 @@ function _manifest_jpl_natives(T)
         (LK._jpl_get_actual_init_args_entry, Tuple{E, O}, false),
         (LK._jpl_initialise_entry, Tuple{E, O}, false),
         (LK._jpl_halt_entry, Tuple{E, O, Int32}, false),
+        (LK._jpl_raise, Tuple{LD, E, String}, false),
         (LK.jpl_native_methods, Tuple{}, false),
         (LK.jpl_register_natives, Tuple{JPL, LD, E}, false)
     )
@@ -14862,7 +14960,34 @@ const _MANIFEST_S13LEAF6_FREE = (
     (LK.xml_combining_char, Tuple{Int}, true),
     (LK.xml_digit, Tuple{Int}, true),
     (LK.xml_extender, Tuple{Int}, true),
-    (LK._sgml_in_ranges, Tuple{typeof(LK._SGML_XML_DIGIT), Int}, true)
+    (LK._sgml_in_ranges, Tuple{typeof(LK._SGML_XML_DIGIT), Int}, true),
+    # S13JETPKG2 — packages/sgml/sgml.jl: the two call-backs its client leaves unset. An allocation-free row names one compiled method, so its
+    # argument types are concrete: a parameter declared as a Union has a row for each member (S13SA1).
+    (
+        LK.sgml_on_decl,
+        Tuple{_SgmlProgram_IO, LK.dtd_parser{_SgmlProgram_IO}, Vector{UInt32}},
+        true
+    ),
+    (
+        LK.sgml_on_xmlns,
+        Tuple{
+            _SgmlProgram_IO,
+            LK.dtd_parser{_SgmlProgram_IO},
+            Nothing,
+            LK.dtd_symbol
+        },
+        true
+    ),
+    (
+        LK.sgml_on_xmlns,
+        Tuple{
+            _SgmlProgram_IO,
+            LK.dtd_parser{_SgmlProgram_IO},
+            LK.dtd_symbol,
+            LK.dtd_symbol
+        },
+        true
+    )
 )
 
 # S13LEAF5 — utf8 and util (packages/sgml; sgml_at is in the S13LEAF6 rows), crypt_blowfish (packages/ssl), murmur and hash (packages/semweb)
@@ -14985,6 +15110,1865 @@ const _MANIFEST_S13LEAFM2_FREE = (
     (LK.free_state_engine, Tuple{LK.dtd_state}, false)
 )
 
+
+# S13MANIF — one entry for each method the coverage gate named on the joined tree (run of f7b5fbf91), a group for each package. An
+# argument whose declared type is abstract stands with the concrete type the package's own callers pass. All of them may allocate.
+function _manifest_manif_bdb(::Type{T}) where {T}
+    LD = LK.PL_local_data{T}
+    GD = LK.PL_global_data{T}
+    return (
+        # packages/bdb/bdb4pl.jl
+        (LK.get_db, Tuple{LD, Int}, false),
+        (LK.uninstall_bdb4pl, Tuple{GD, LD}, false)
+    )
+end
+
+const _MANIFEST_MANIF_BDB_FREE = (
+    # packages/bdb/bdb4pl.jl
+    (LK.acquire_dbenv, Tuple{LK.dbenvh}, false),
+    (LK.acquire_db, Tuple{LK.dbh}, false)
+)
+
+function _manifest_manif_clib(::Type{T}) where {T}
+    LD = LK.PL_local_data{T}
+    GD = LK.PL_global_data{T}
+    return (
+        # packages/clib/nonblockio.jl
+        (LK._nbio_dprintf, Tuple{LD, Int, String, Int}, false),
+        (
+            Core.kwcall,
+            Tuple{
+                NamedTuple{(:flags,), Tuple{Cint}},
+                typeof(LK.nbio_recvfrom),
+                LD,
+                LK.plsocket,
+                Vector{UInt8},
+                Vector{UInt8},
+                Base.RefValue{UInt32}
+            },
+            false
+        ),
+        # packages/clib/process.jl
+        (LK.ensure_stack_resources, Tuple{LD, Int}, false),
+        # packages/clib/socket.jl
+        (LK.Sfilter_seek_slots, Tuple{LK.tcp_readFunctions{T}}, false),
+        (LK.Sfilter_seek64, Tuple{LK.tcp_readFunctions{T}, Int, Int}, false),
+        # packages/clib/time.jl
+        (LK.uninstall_time, Tuple{GD, LD}, false)
+    )
+end
+
+const _MANIFEST_MANIF_CLIB_FREE = (
+    # packages/clib/memfile.jl
+    (LK.seek_memfile, Tuple{LK.clib_memfile, Int, Int}, false),
+    # packages/clib/nonblockio.jl
+    (LK.set_close_on_exec, Tuple{Int32}, false),
+    (LK.nbio_debug, Tuple{Int}, false),
+    (LK.nbio_last_error, Tuple{LK.plsocket}, false),
+    (LK.nbio_init, Tuple{String}, false),
+    (LK.nbio_cleanup, Tuple{}, false),
+    (LK.nbio_fd, Tuple{LK.plsocket}, false),
+    # packages/clib/process.jl
+    (LK.add_ecbuf, Tuple{Vector{Vector{UInt8}}, Vector{UInt8}}, false),
+    # packages/clib/sha.jl
+    (LK.hmac_output_size, Tuple{LK.clib_sha1_ctx}, false),
+    (LK.hmac_output_size, Tuple{LK.sha256_ctx}, false),
+    # packages/clib/socket.jl
+    (LK.uninstall_socket, Tuple{}, false),
+    # packages/clib/time.jl
+    (LK.set_bit, Tuple{BitSet, Int}, false),
+    (LK.is_set, Tuple{BitSet, Int}, false),
+    # packages/clib/unix.jl
+    (LK.Sfilter_seek_slots, Tuple{LK.unix_dummy}, false),
+    (LK.Sfilter_seek64, Tuple{LK.unix_dummy, Int, Int}, false)
+)
+
+const _MANIFEST_MANIF_JSON_FREE = (
+    # packages/json/json.jl
+    (LK.put_byte, Tuple{Vector{UInt8}, Int}, false),
+    (LK.get_wchar, Tuple{Vector{UInt32}, Int}, false)
+)
+
+const _MANIFEST_MANIF_NLP_FREE = (
+# packages/nlp/porter_stem.jl
+    (LK.issign, Tuple{UInt32}, false),
+)
+
+const _MANIFEST_MANIF_PCRE_FREE = (
+    # packages/pcre/pcre4pl.jl
+    (LK._re_cmp_flags, Tuple{LK.re_options_flags, LK.re_options_flags}, false),
+    (LK.pcre2_get_error_message, Tuple{Int}, false),
+    (LK.re_set_pat, Tuple{LK.re_data, Vector{UInt8}}, false)
+)
+
+const _MANIFEST_MANIF_REDIS_FREE = (
+    # packages/redis/redis4pl.jl
+    (LK.empty_charbuf, Tuple{Vector{UInt8}}, false),
+    (LK.add_byte_charbuf, Tuple{Vector{UInt8}, Int}, false)
+)
+
+function _manifest_manif_table(::Type{T}) where {T}
+    LD = LK.PL_local_data{T}
+    GD = LK.PL_global_data{T}
+    return (
+        # packages/table/order.jl
+        (LK.ORD, Tuple{LK.ordtable{T}, Int}, false),
+        (LK.ORD_set!, Tuple{LK.ordtable{T}, Int, Int}, false),
+        (LK._new_ordtable, Tuple{Type{T}}, false),
+        (LK.standard_table, Tuple{GD, Symbol, typeof(LK.case_insensitive_table)}, false),
+        (LK._new_order_table_err, Tuple{LD, Int}, false),
+        (
+            LK.compare_strings,
+            Tuple{Vector{UInt8}, Vector{UInt8}, Int, LK.ordtable{T}},
+            false
+        )
+    )
+end
+
+const _MANIFEST_MANIF_TABLE_FREE = (
+# packages/table/order.jl
+    (LK._ord_byte, Tuple{Vector{UInt8}, Int}, false),
+)
+
+const _MANIFEST_MANIF_YAML_FREE = (
+    # packages/yaml/yaml4pl.jl
+    (LK._yaml_byte, Tuple{Vector{UInt8}, Int}, false),
+    (LK._yaml_is_digit, Tuple{Int}, false),
+    (LK._yaml_is_nonzero_digit, Tuple{Int}, false),
+    (LK._yaml_is_odigit, Tuple{Int}, false),
+    (LK._yaml_is_xdigit, Tuple{Int}, false),
+    (LK._yaml_cstr, Tuple{String}, false),
+    (LK._yaml_load_cstring, Tuple{Ptr{Cvoid}, Int}, false),
+    (LK._yaml_load_cint, Tuple{Ptr{Cvoid}, Int}, false),
+    (LK.__utf8_get_char, Tuple{Vector{UInt8}, Int}, false)
+)
+
+function _manifest_manif_zlib(::Type{T}) where {T}
+    return (
+    # packages/zlib/zlib4pl.jl
+        (LK._zdprintf, Tuple{LK.ZContext{T}, String, Int}, false),
+    )
+end
+
+function _manifest_manif_sgml(::Type{T}) where {T}
+    LD = LK.PL_local_data{T}
+    GD = LK.PL_global_data{T}
+    CTX = LK.control_t{T}
+    MOD = LK.module_t{T}
+    PS = LK.dtd_parser{LK.parser_data{T}}
+    return (
+        # packages/sgml/error.jl
+        (LK.sgml2pl_error, Tuple{LD, Int, String, Int}, false),
+        (LK.sgml2pl_error, Tuple{LD, Int, Int, String, String}, false),
+        (LK.sgml2pl_error, Tuple{LD, Int, Int, String}, false),
+        (LK.sgml2pl_error, Tuple{LD, Int, Int}, false),
+        (LK.sgml2pl_error, Tuple{LD, Int, String, String}, false),
+        (LK._sgml_raise, Tuple{LD, Int, Bool, Int, Int, Int, String}, false),
+        # packages/sgml/parser.jl
+        (LK.with_class, Tuple{typeof(_manifest_true), PS, Int}, false),
+        (LK.push_location, Tuple{PS, LK.locbuf}, false),
+        (LK.pop_location, Tuple{PS, LK.locbuf}, false),
+        (LK.entity_value, Tuple{PS, LK.dtd_entity_of{LK.dtd_symbol}}, false),
+        (LK.expand_pentities, Tuple{PS, Vector{UInt32}, Int, Int}, false),
+        (LK.expand_entities, Tuple{PS, Vector{UInt32}, Int, LK.ocharbuf}, false),
+        (LK.itake_name, Tuple{PS, Vector{UInt32}}, false),
+        (LK.itake_entity_name, Tuple{PS, Vector{UInt32}}, false),
+        (LK.itake_nmtoken, Tuple{PS, Vector{UInt32}}, false),
+        (LK.itake_nutoken, Tuple{PS, Vector{UInt32}}, false),
+        (LK.itake_number, Tuple{PS, Vector{UInt32}, LK.dtd_attr_of{LK.dtd_symbol}}, false),
+        (LK.itake_nmtoken_chars, Tuple{PS, Vector{UInt32}, Int}, false),
+        (LK.itake_unquoted, Tuple{PS, Vector{UInt32}, Int}, false),
+        (LK.set_dialect_dtd, Tuple{LK.dtd, PS, Int}, false),
+        (LK.baseurl, Tuple{PS}, false),
+        (
+            LK.process_entity_value_declaration,
+            Tuple{PS, Vector{UInt32}, LK.dtd_entity_of{LK.dtd_symbol}},
+            false
+        ),
+        (LK.process_entity_declaration, Tuple{PS, Vector{UInt32}}, false),
+        (LK.process_notation_declaration, Tuple{PS, Vector{UInt32}}, false),
+        (
+            LK.shortref_add_map,
+            Tuple{PS, Vector{UInt32}, LK.dtd_shortref_of{LK.dtd_symbol}},
+            false
+        ),
+        (LK.def_shortref, Tuple{PS, LK.dtd_symbol}, false),
+        (LK.process_shortref_declaration, Tuple{PS, Vector{UInt32}}, false),
+        (LK.process_usemap_declaration, Tuple{PS, Vector{UInt32}}, false),
+        (LK.match_shortref, Tuple{PS}, false),
+        (LK.make_model, Tuple{PS, Vector{UInt32}}, false),
+        (
+            LK.process_model,
+            Tuple{PS, LK.dtd_edef_of{LK.dtd_element}, Vector{UInt32}},
+            false
+        ),
+        (LK.itake_namegroup, Tuple{PS, Vector{UInt32}}, false),
+        (LK.itake_el_or_model_element_list, Tuple{PS, Vector{UInt32}}, false),
+        (LK.process_element_declaraction, Tuple{PS, Vector{UInt32}}, false),
+        (LK.add_attribute, Tuple{PS, LK.dtd_element, LK.dtd_attr_of{LK.dtd_symbol}}, false),
+        (LK.process_attlist_declaraction, Tuple{PS, Vector{UInt32}}, false),
+        (LK.validate_completeness, Tuple{PS, LK.sgml_environment}, false),
+        (LK.push_element, Tuple{PS, LK.dtd_element, Bool}, false),
+        (LK.pop_to, Tuple{PS, LK.sgml_environment, LK.dtd_element}, false),
+        (
+            LK._open_omitted_path,
+            Tuple{PS, LK.sgml_environment, Vector{LK.dtd_element}, Int},
+            false
+        ),
+        (LK.open_element, Tuple{PS, LK.dtd_element, Bool}, false),
+        (LK.close_element, Tuple{PS, LK.dtd_element, Bool}, false),
+        (LK.close_current_element, Tuple{PS}, false),
+        (LK.get_attribute_value, Tuple{PS, Vector{UInt32}, LK.sgml_attribute}, false),
+        (
+            LK.process_attributes,
+            Tuple{PS, LK.dtd_element, Vector{UInt32}, Vector{LK.sgml_attribute}},
+            false
+        ),
+        (
+            LK.add_default_attributes,
+            Tuple{PS, LK.dtd_element, Vector{LK.sgml_attribute}},
+            false
+        ),
+        (LK.process_begin_element, Tuple{PS, Vector{UInt32}}, false),
+        (LK.process_end_element, Tuple{PS, Vector{UInt32}}, false),
+        (LK.process_net, Tuple{PS}, false),
+        (LK.process_doctype, Tuple{PS, Vector{UInt32}, Vector{UInt32}}, false),
+        (LK.init_decoding, Tuple{PS}, false),
+        (LK.xml_set_encoding, Tuple{PS, String}, false),
+        (LK.set_encoding, Tuple{PS, Vector{UInt32}}, false),
+        (LK.process_pi, Tuple{PS, Vector{UInt32}}, false),
+        (LK.process_sgml_declaration, Tuple{PS, Vector{UInt32}}, false),
+        (LK.process_declaration, Tuple{PS, Vector{UInt32}}, false),
+        (LK.set_file_dtd_parser, Tuple{PS, Int, Vector{UInt32}}, false),
+        (LK.set_src_dtd_parser, Tuple{PS, Int, Vector{UInt32}}, false),
+        (LK.set_mode_dtd_parser, Tuple{PS, Int}, false),
+        (LK.new_dtd_parser, Tuple{Type{LK.parser_data{T}}, LK.dtd}, false),
+        (LK.clone_dtd_parser, Tuple{PS}, false),
+        (LK.free_dtd_parser, Tuple{PS}, false),
+        (LK.process_chars, Tuple{PS, Int, Vector{UInt32}, Vector{UInt32}}, false),
+        (LK.process_include, Tuple{PS, Vector{UInt32}}, false),
+        (LK.process_marked_section, Tuple{PS}, false),
+        (LK.pop_marked_section, Tuple{PS}, false),
+        (LK.update_space_mode, Tuple{PS, LK.dtd_element, Vector{LK.sgml_attribute}}, false),
+        (LK.empty_cdata, Tuple{PS}, false),
+        (LK.cb_cdata, Tuple{PS, LK.ocharbuf, Int, Int}, false),
+        (LK.emit_cdata, Tuple{PS, Bool}, false),
+        (LK.prepare_cdata, Tuple{PS}, false),
+        (LK.process_cdata, Tuple{PS, Bool}, false),
+        (LK.process_entity, Tuple{PS, Vector{UInt32}}, false),
+        (LK.end_document_dtd_parser, Tuple{PS}, false),
+        (LK.begin_document_dtd_parser, Tuple{PS}, false),
+        (LK.reset_document_dtd_parser, Tuple{PS}, false),
+        (LK.process_utf8, Tuple{PS, Int}, false),
+        (LK.add_cdata, Tuple{PS, Int}, false),
+        (LK.add_verbatim_cdata, Tuple{PS, Int}, false),
+        (LK.recover_parser, Tuple{PS}, false),
+        (LK.putchar_dtd_parser, Tuple{PS, Int}, false),
+        (LK.load_dtd_from_file, Tuple{PS, Vector{UInt32}}, false),
+        (LK.sgml_process_stream, Tuple{PS, Ptr{Cvoid}, Int}, false),
+        (LK.sgml_process_file, Tuple{PS, Vector{UInt32}, Int}, false),
+        (LK.gripe, Tuple{PS, Int, String, Vector{UInt32}}, false),
+        # packages/sgml/quote.jl
+        (LK.do_quote, Tuple{LD, Int, Int, Vector{Union{Nothing, String}}, Int}, false),
+        (LK.get_max_chr, Tuple{LD, Int}, false),
+        (LK.pl_xml_quote_attribute_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_xml_quote_cdata_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_xml_name_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.iri_xml_namespace, Tuple{LD, Int, Int, Int}, false),
+        (LK.pl_iri_xml_namespace3_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_iri_xml_namespace2_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK._sgml_char_test, Tuple{LD, Int, typeof(_manifest_true)}, false),
+        (LK.pl_xml_basechar_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_xml_ideographic_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_xml_combining_char_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_xml_digit_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_xml_extender_va, Tuple{LD, Int, Int, CTX}, false),
+        # packages/sgml/sgml2pl.jl
+        (LK._sgml_forget_parser, Tuple{PS}, false),
+        (LK.unify_parser, Tuple{GD, LD, Int, PS}, false),
+        (LK.get_parser, Tuple{GD, LD, Int}, false),
+        (LK.unify_dtd, Tuple{GD, LD, Int, LK.dtd}, false),
+        (LK.get_dtd, Tuple{GD, LD, Int}, false),
+        (LK.pl_new_sgml_parser2_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_free_sgml_parser1_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_new_dtd2_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_free_dtd1_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.put_atom_wchars, Tuple{GD, LD, Int, Vector{UInt32}}, false),
+        (LK._sgml_bool_arg, Tuple{LD, Int}, false),
+        (LK._sgml_atom_arg, Tuple{LD, Int}, false),
+        (LK._sgml_is, Tuple{LD, Int, Symbol, Int}, false),
+        (LK.pl_set_sgml_parser2_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.file_location, Tuple{PS, LK.dtd_srcloc}, false),
+        (LK.pl_get_sgml_parser2_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.dtd_prop_doctype, Tuple{GD, LD, LK.dtd, Int}, false),
+        (
+            LK.make_model_list,
+            Tuple{GD, LD, Int, LK.dtd_model_of{LK.dtd_element}, UInt64},
+            false
+        ),
+        (LK.put_model, Tuple{GD, LD, Int, LK.dtd_model_of{LK.dtd_element}}, false),
+        (LK.put_content, Tuple{GD, LD, Int, LK.dtd_edef_of{LK.dtd_element}}, false),
+        (LK.dtd_prop_elements, Tuple{GD, LD, LK.dtd, Int}, false),
+        (LK.get_element, Tuple{GD, LD, LK.dtd, Int}, false),
+        (LK.dtd_prop_element, Tuple{GD, LD, LK.dtd, Int, Int, Int}, false),
+        (LK.dtd_prop_attributes, Tuple{GD, LD, LK.dtd, Int, Int}, false),
+        (LK.unify_attribute_type, Tuple{GD, LD, Int, LK.dtd_attr_of{LK.dtd_symbol}}, false),
+        (LK.unify_attribute_default, Tuple{LD, Int, LK.dtd_attr_of{LK.dtd_symbol}}, false),
+        (LK.dtd_prop_attribute, Tuple{GD, LD, LK.dtd, Int, Int, Int, Int}, false),
+        (LK.dtd_prop_entities, Tuple{GD, LD, LK.dtd, Int}, false),
+        (LK._sgml_unify_wrapped, Tuple{GD, LD, Int, String, Vector{UInt32}}, false),
+        (LK.dtd_prop_entity, Tuple{GD, LD, LK.dtd, Int, Int}, false),
+        (LK.dtd_prop_notations, Tuple{GD, LD, LK.dtd, Int}, false),
+        (LK.dtd_prop_notation, Tuple{GD, LD, LK.dtd, Int, Int}, false),
+        (LK._sgml_dtd_prop, Tuple{GD, LD, LK.dtd, Int, Int}, false),
+        (LK.pl_dtd_property2_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_sgml_register_catalog_file2_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK._sgml_mkfunctor, Tuple{LD, Symbol, Int}, false),
+        (
+            LK.call_prolog,
+            Tuple{LK.parser_data{T}, LK.procedure{LK.definition{T}}, Int},
+            false
+        ),
+        (LK.end_frame, Tuple{LD, Int, Int}, false),
+        (LK.reset_url_cache, Tuple{LK.parser_data{T}}, false),
+        (LK.put_url, Tuple{PS, Int, Vector{UInt32}}, false),
+        (LK.put_attribute_name, Tuple{PS, Int, LK.dtd_symbol}, false),
+        (LK.put_element_name, Tuple{PS, Int, LK.dtd_element}, false),
+        (LK.unify_listval, Tuple{PS, Int, Int, Int, Vector{UInt32}}, false),
+        (LK.put_att_text, Tuple{PS, Int, LK.sgml_attribute}, false),
+        (LK.put_attribute_value, Tuple{PS, Int, LK.sgml_attribute}, false),
+        (LK.put_tag_position, Tuple{PS, Int}, false),
+        (LK.unify_attribute_list, Tuple{PS, Int, Int, Vector{LK.sgml_attribute}}, false),
+        (LK.on_begin_, Tuple{PS, LK.dtd_element, Int, Vector{LK.sgml_attribute}}, false),
+        (LK.sgml_on_end_element, Tuple{LK.parser_data{T}, PS, LK.dtd_element}, false),
+        (LK.on_entity_, Tuple{PS, LK.dtd_entity, Int}, false),
+        (LK.on_data_, Tuple{PS, Int, Int, Vector{UInt32}}, false),
+        (LK.sgml_on_data, Tuple{LK.parser_data{T}, PS, Int, Int, Vector{UInt32}}, false),
+        (LK.can_end_omitted, Tuple{PS}, false),
+        (LK.on_error_, Tuple{PS, LK.dtd_error}, false),
+        (LK.on_xmlns_, Tuple{PS, LK.dtd_symbol, LK.dtd_symbol}, false),
+        (LK.sgml_on_pi, Tuple{LK.parser_data{T}, PS, Vector{UInt32}}, false),
+        (LK.sgml_on_decl, Tuple{LK.parser_data{T}, PS, Vector{UInt32}}, false),
+        (
+            LK.sgml_on_begin_element,
+            Tuple{LK.parser_data{T}, PS, LK.dtd_element, Vector{LK.sgml_attribute}},
+            false
+        ),
+        (LK.on_data, Tuple{PS, Int, Int, Vector{UInt32}}, false),
+        (LK.sgml_on_entity, Tuple{LK.parser_data{T}, PS, LK.dtd_entity, Int}, false),
+        (LK.sgml_on_error, Tuple{LK.parser_data{T}, PS, LK.dtd_error}, false),
+        (
+            LK.sgml_on_xmlns,
+            Tuple{LK.parser_data{T}, PS, LK.dtd_symbol, LK.dtd_symbol},
+            false
+        ),
+        (
+            LK.Sfilter_write,
+            Tuple{LK.sgml_stream_functions{T}, Vector{UInt8}, Int, Int},
+            false
+        ),
+        (LK.Sfilter_close, Tuple{LK.sgml_stream_functions{T}}, false),
+        (LK.new_parser_data, Tuple{GD, LD, PS}, false),
+        (LK._copy_parser_data, Tuple{LK.parser_data{T}}, false),
+        (LK.pl_open_dtd3_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.set_callback_predicates, Tuple{LK.parser_data{T}, Int}, false),
+        (LK._sgml_checkerror, Tuple{LK.parser_data{T}}, false),
+        (LK._sgml_parse_stopped, Tuple{LK.parser_data{T}, PS}, false),
+        (
+            LK._sgml_parse_stream,
+            Tuple{LK.parser_data{T}, PS, LK.IOSTREAM, Bool, Bool, Int},
+            false
+        ),
+        (LK.pl_sgml_parse2_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.install_sgml2pl, Tuple{GD, LD, MOD}, false),
+        # packages/sgml/xmlns.jl
+        (LK.xmlns_find, Tuple{PS, LK.dtd_symbol}, false),
+        (LK.xmlns_push, Tuple{PS, Vector{UInt32}, Vector{UInt32}}, false),
+        (LK.update_xmlns, Tuple{PS, LK.dtd_element, Vector{LK.sgml_attribute}}, false),
+        (LK.xmlns_resolve_attribute, Tuple{PS, LK.dtd_symbol}, false),
+        (LK.xmlns_resolve_element, Tuple{PS}, false),
+        # packages/sgml/xsd.jl
+        (LK.is_time_url, Tuple{T}, false),
+        (LK.xsd_number_string2_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.xsd_time_string3_va, Tuple{LD, Int, Int, CTX}, false)
+    )
+end
+
+const _MANIFEST_MANIF_SGML_FREE = (
+    # packages/sgml/catalog.jl
+    (LK.isDirSep, Tuple{UInt32}, false),
+    (LK._sgml_lit, Tuple{String}, false),
+    (LK.sgml_DirName, Tuple{Vector{UInt32}}, false),
+    (LK.is_absolute_path, Tuple{Vector{UInt32}}, false),
+    (LK._sgml_iswalpha, Tuple{UInt32}, false),
+    (LK.is_url, Tuple{Vector{UInt32}}, false),
+    (LK.localpath, Tuple{Vector{UInt32}, Vector{UInt32}}, false),
+    (LK.register_catalog_file_unlocked, Tuple{Vector{UInt32}, Int}, false),
+    (LK.wgetenv, Tuple{String}, false),
+    (LK.init_catalog, Tuple{}, false),
+    (LK.register_catalog_file, Tuple{Vector{UInt32}, Int}, false),
+    (LK.ci_streql, Tuple{Vector{UInt32}, Vector{UInt32}}, false),
+    (LK.cs_streql, Tuple{Vector{UInt32}, Vector{UInt32}}, false),
+    (LK._sgml_getc, Tuple{Ptr{Cvoid}}, false),
+    (LK.scan_overflow, Tuple{Int}, false),
+    (LK.scan, Tuple{Ptr{Cvoid}, Int, Bool}, false),
+    (LK.squish, Tuple{Vector{UInt32}}, false),
+    (LK.load_one_catalogue, Tuple{LK.catalog_file}, false),
+    (
+        LK.find_in_catalogue,
+        Tuple{Int, Vector{UInt32}, Vector{UInt32}, Vector{UInt32}, Bool},
+        false
+    ),
+    # packages/sgml/parser.jl
+    (LK._p1_adv, Tuple{Vector{UInt32}, Int}, false),
+    (LK._sgml_codes, Tuple{String}, false),
+    (LK._p1_srcloc_assign!, Tuple{LK.dtd_srcloc, LK.dtd_srcloc}, false),
+    (LK._sgml_cplocation, Tuple{LK.dtd_srcloc, LK.dtd_srcloc}, false),
+    (LK.sgml_cplocation, Tuple{LK.dtd_srcloc, LK.dtd_srcloc}, false),
+    (LK.inc_location, Tuple{LK.dtd_srcloc, Int}, false),
+    (LK.dec_location, Tuple{LK.dtd_srcloc, Int}, false),
+    (LK.HasClass, Tuple{LK.dtd, Int, UInt8}, false),
+    (LK._p1_wide_class, Tuple{Int, UInt8}, false),
+    (LK.isee_func, Tuple{LK.dtd, Vector{UInt32}, Int}, false),
+    (LK.new_symbol_table, Tuple{}, false),
+    (LK.free_symbol_table, Tuple{LK.dtd_symbol_table}, false),
+    (LK._p1_lookup, Tuple{LK.dtd_symbol_table, Vector{UInt32}, Bool}, false),
+    (LK.dtd_find_symbol, Tuple{LK.dtd, Vector{UInt32}}, false),
+    (LK.dtd_find_entity_symbol, Tuple{LK.dtd, Vector{UInt32}}, false),
+    (LK.dtd_add_symbol, Tuple{LK.dtd, Vector{UInt32}}, false),
+    (LK.free_entity_list, Tuple{LK.dtd_entity}, false),
+    (LK.find_pentity, Tuple{LK.dtd, LK.dtd_symbol}, false),
+    (LK.entity_file, Tuple{LK.dtd, LK.dtd_entity_of{LK.dtd_symbol}}, false),
+    (LK.char_entity_value, Tuple{Vector{UInt32}}, false),
+    (LK.isee_character_entity, Tuple{LK.dtd, Vector{UInt32}}, false),
+    (LK.find_element, Tuple{LK.dtd, LK.dtd_symbol}, false),
+    (LK.new_element_definition, Tuple{LK.dtd}, false),
+    (LK.def_element, Tuple{LK.dtd, LK.dtd_symbol}, false),
+    (LK.free_name_list, Tuple{LK.dtd_name_list}, false),
+    (LK.free_attribute, Tuple{LK.dtd_attr_of{LK.dtd_symbol}}, false),
+    (LK.free_attribute_list, Tuple{LK.dtd_attr_list}, false),
+    (LK.free_element_list, Tuple{LK.dtd_element_list}, false),
+    (LK.free_element_definition, Tuple{LK.dtd_edef_of{LK.dtd_element}}, false),
+    (LK.free_elements, Tuple{LK.dtd_element}, false),
+    (LK.find_attribute, Tuple{LK.dtd_element, LK.dtd_symbol}, false),
+    (LK.iskip_layout, Tuple{LK.dtd, Vector{UInt32}}, false),
+    (LK.isee_identifier, Tuple{LK.dtd, Vector{UInt32}, String}, false),
+    (LK._p1_take_name!, Tuple{LK.dtd, Vector{UInt32}, Vector{UInt32}, Bool}, false),
+    (LK.itake_string, Tuple{LK.dtd, Vector{UInt32}}, false),
+    (LK.itake_dubbed_string, Tuple{LK.dtd, Vector{UInt32}}, false),
+    (LK.itake_url, Tuple{LK.dtd, Vector{UInt32}}, false),
+    (LK.new_dtd, Tuple{Vector{UInt32}}, false),
+    (LK.free_dtd, Tuple{LK.dtd}, false),
+    (LK.set_option_dtd, Tuple{LK.dtd, Int, Bool}, false),
+    (LK.find_notation, Tuple{LK.dtd, LK.dtd_symbol}, false),
+    (LK.add_notation, Tuple{LK.dtd, LK.dtd_notation_of{LK.dtd_symbol}}, false),
+    (LK.free_notations, Tuple{LK.dtd_notation}, false),
+    (LK.free_maps, Tuple{LK.dtd_map}, false),
+    (LK.free_shortrefs, Tuple{LK.dtd_shortref}, false),
+    (LK.compile_map, Tuple{LK.dtd, LK.dtd_shortref_of{LK.dtd_symbol}}, false),
+    (LK.find_map, Tuple{LK.dtd, LK.dtd_symbol}, false),
+    (LK.set_map_element, Tuple{LK.dtd_element, LK.dtd_shortref_of{LK.dtd_symbol}}, false),
+    (LK.match_map, Tuple{LK.dtd, LK.dtd_map_of{LK.dtd_symbol}, LK.ocharbuf}, false),
+    (
+        LK.add_submodel,
+        Tuple{LK.dtd_model_of{LK.dtd_element}, LK.dtd_model_of{LK.dtd_element}},
+        false
+    ),
+    (
+        LK.for_elements_in_model,
+        Tuple{LK.dtd_model_of{LK.dtd_element}, typeof(LK.set_map_element), LK.dtd_shortref},
+        false
+    ),
+    (LK.free_model, Tuple{LK.dtd_model_of{LK.dtd_element}}, false),
+    (LK.isee_ngsep, Tuple{LK.dtd, Vector{UInt32}, Int}, false),
+    (LK.add_list_element, Tuple{LK.dtd_element, Vector{LK.dtd_symbol}}, false),
+    (LK.add_element_list, Tuple{LK.dtd_element_list, LK.dtd_element}, false),
+    (LK.add_name_list, Tuple{LK.dtd_name_list, LK.dtd_symbol}, false),
+    (
+        LK.set_element_properties,
+        Tuple{LK.dtd_element, LK.dtd_attr_of{LK.dtd_symbol}},
+        false
+    ),
+    (LK.in_or_excluded, Tuple{LK.sgml_environment, LK.dtd_element}, false),
+    (LK.complete, Tuple{LK.sgml_environment}, false),
+    (LK.free_environment, Tuple{LK.sgml_environment}, false),
+    (LK.allow_for, Tuple{LK.dtd_element, LK.dtd_element}, false),
+    (LK.free_attribute_values, Tuple{Vector{LK.sgml_attribute}}, false),
+    (LK.clear_attribute_list, Tuple{Vector{LK.sgml_attribute}}, false),
+    (LK.init_attribute_list, Tuple{Vector{LK.sgml_attribute}}, false),
+    (LK.new_attribute, Tuple{Vector{LK.sgml_attribute}}, false),
+    (LK.posix_strcasecmp, Tuple{String, String}, false),
+    (LK._sgml_copy_srcloc, Tuple{LK.dtd_srcloc}, false),
+    (LK.istr_to_space_mode, Tuple{Vector{UInt32}}, false),
+    (LK.setlocation, Tuple{LK.dtd_srcloc, LK.dtd_srcloc, Int, Int}, false),
+    (LK._sgml_cf, Tuple{Vector{UInt32}, Int}, false),
+    (LK._sgml_fclose, Tuple{Ptr{Cvoid}}, false),
+    (LK.file_to_dtd, Tuple{Vector{UInt32}, Vector{UInt32}, Int}, false),
+    (LK._sgml_wstr, Tuple{Vector{UInt32}}, false),
+    (LK._sgml_swprintf, Tuple{Vector{UInt32}, Int, Vector{UInt32}, Vector{UInt32}}, false),
+    (LK.format_location, Tuple{Int, LK.dtd_srcloc}, false),
+    (LK.format_message, Tuple{LK.dtd_error}, false),
+    (LK._sgml_percent_s, Tuple{Vector{UInt32}}, false),
+    # packages/sgml/prolog.jl
+    (LK._dtd2pl_byte, Tuple{Vector{UInt32}, Int}, false),
+    (LK._dtd2pl_is_symbol, Tuple{UInt32}, false),
+    (LK.atomType, Tuple{Vector{UInt32}, Int}, false),
+    (LK.bool, Tuple{Bool}, false),
+    (
+        LK.prolog_print_entity,
+        Tuple{_Dtd2plPrinter_IO, String, LK.dtd_entity_of{LK.dtd_symbol}},
+        false
+    ),
+    (
+        LK.prolog_print_model,
+        Tuple{_Dtd2plPrinter_IO, LK.dtd_model_of{LK.dtd_element}},
+        false
+    ),
+    (LK.prolog_print_content, Tuple{_Dtd2plPrinter_IO, LK.dtd_element}, false),
+    (LK.print_listval, Tuple{_Dtd2plPrinter_IO, Int, Int, Vector{UInt32}}, false),
+    (
+        LK.prolog_print_attribute,
+        Tuple{_Dtd2plPrinter_IO, LK.dtd_element, LK.dtd_attr_of{LK.dtd_symbol}},
+        false
+    ),
+    (LK.prolog_print_element, Tuple{_Dtd2plPrinter_IO, LK.dtd_element, Int}, false),
+    (
+        Core.kwcall,
+        Tuple{
+            NamedTuple{(:out, :err), Tuple{IOBuffer, IOBuffer}},
+            typeof(LK.prolog_print_dtd),
+            LK.dtd,
+            Int
+        },
+        false
+    ),
+    (LK.dtd2pl_usage, Tuple{String, IOBuffer}, false),
+    (
+        Core.kwcall,
+        Tuple{
+            NamedTuple{(:out, :err), Tuple{IOBuffer, IOBuffer}},
+            typeof(LK.dtd2pl_main),
+            Vector{String}
+        },
+        false
+    ),
+    # packages/sgml/quote.jl
+    (
+        LK._sgml_quote_map,
+        Tuple{Pair{Char, String}, Pair{Char, String}, Pair{Char, String}},
+        false
+    ),
+    (LK.init_buf, Tuple{Vector{UInt8}}, false),
+    (LK.used_buf, Tuple{Vector{UInt8}}, false),
+    (LK.add_char_buf, Tuple{Vector{UInt8}, UInt8}, false),
+    (LK.add_char_bufW, Tuple{Vector{UInt32}, Int}, false),
+    (LK.add_str_buf, Tuple{Vector{UInt8}, String}, false),
+    (LK.add_str_bufW, Tuple{Vector{UInt32}, String}, false),
+    (LK.is_xml_nmstart, Tuple{LK.dtd_charclass, Int}, false),
+    (LK.is_xml_chname, Tuple{LK.dtd_charclass, Int}, false),
+    (LK._sgml_quote_class, Tuple{}, false),
+    # packages/sgml/sgml.jl
+    (LK.usage, Tuple{_SgmlProgram_IO}, false),
+    (LK.wputc, Tuple{Int, IOBuffer}, false),
+    (LK._sgml_putws, Tuple{IOBuffer, Vector{UInt32}}, false),
+    (
+        LK.print_word,
+        Tuple{LK.dtd_parser{_SgmlProgram_IO}, Char, Vector{UInt32}, Int},
+        false
+    ),
+    (LK.wprint_escaped, Tuple{IOBuffer, Vector{UInt32}, Int}, false),
+    (LK.print_cdata, Tuple{IOBuffer, Char, LK.sgml_attribute}, false),
+    (LK.print_close, Tuple{LK.dtd_parser{_SgmlProgram_IO}, LK.dtd_element}, false),
+    (LK.find_attrdef, Tuple{Int}, false),
+    (
+        LK.print_open,
+        Tuple{LK.dtd_parser{_SgmlProgram_IO}, LK.dtd_element, Vector{LK.sgml_attribute}},
+        false
+    ),
+    (LK.print_data, Tuple{LK.dtd_parser{_SgmlProgram_IO}, Int, Int, Vector{UInt32}}, false),
+    (LK.on_entity, Tuple{LK.dtd_parser{_SgmlProgram_IO}, LK.dtd_entity, Int}, false),
+    (LK.on_pi, Tuple{LK.dtd_parser{_SgmlProgram_IO}, Vector{UInt32}}, false),
+    (LK.file_location, Tuple{LK.dtd_srcloc}, false),
+    (LK.on_error, Tuple{LK.dtd_parser{_SgmlProgram_IO}, LK.dtd_error}, false),
+    (LK.set_functions, Tuple{LK.dtd_parser{_SgmlProgram_IO}, Bool}, false),
+    (
+        LK.sgml_on_end_element,
+        Tuple{_SgmlProgram_IO, LK.dtd_parser{_SgmlProgram_IO}, LK.dtd_element},
+        false
+    ),
+    (
+        LK.sgml_on_begin_element,
+        Tuple{
+            _SgmlProgram_IO,
+            LK.dtd_parser{_SgmlProgram_IO},
+            LK.dtd_element,
+            Vector{LK.sgml_attribute}
+        },
+        false
+    ),
+    (
+        LK.sgml_on_data,
+        Tuple{_SgmlProgram_IO, LK.dtd_parser{_SgmlProgram_IO}, Int, Int, Vector{UInt32}},
+        false
+    ),
+    (
+        LK.sgml_on_entity,
+        Tuple{_SgmlProgram_IO, LK.dtd_parser{_SgmlProgram_IO}, LK.dtd_entity, Int},
+        false
+    ),
+    (
+        LK.sgml_on_pi,
+        Tuple{_SgmlProgram_IO, LK.dtd_parser{_SgmlProgram_IO}, Vector{UInt32}},
+        false
+    ),
+    (
+        LK.sgml_on_error,
+        Tuple{_SgmlProgram_IO, LK.dtd_parser{_SgmlProgram_IO}, LK.dtd_error},
+        false
+    ),
+    (LK.mb2wc, Tuple{String}, false),
+    (
+        Core.kwcall,
+        Tuple{
+            NamedTuple{(:out, :err), Tuple{IOBuffer, IOBuffer}},
+            typeof(LK.sgml_main),
+            Vector{String}
+        },
+        false
+    ),
+    # packages/sgml/sgml2pl.jl
+    (LK._sgml_address, Tuple{LK.dtd}, false),
+    (LK._sgml_forget_dtd, Tuple{LK.dtd}, false),
+    (LK._sgml_cstr, Tuple{Vector{UInt8}}, false),
+    (LK._sgml_wide_as_chars, Tuple{Vector{UInt32}}, false),
+    (LK._sgml_chars_as_wide, Tuple{Vector{UInt8}}, false),
+    (LK._same_url, Tuple{Vector{UInt32}, Vector{UInt32}}, false),
+    (LK._url_offset, Tuple{Vector{LK.ichar}}, false),
+    (
+        LK._url_offset,
+        Tuple{SubArray{UInt32, 1, Vector{UInt32}, Tuple{UnitRange{Int64}}, true}},
+        false
+    ),
+    (LK.istrblank, Tuple{Vector{UInt32}}, false),
+    (LK._sgml_location_name, Tuple{LK.dtd_srcloc}, false),
+    # packages/sgml/xmlns.jl
+    (LK.xmlns_free, Tuple{LK.xmlns}, false),
+    (LK.isxmlns, Tuple{Vector{UInt32}, UInt32}, false),
+    (LK._xmlns_url, Tuple{LK.xmlns}, false)
+)
+
+function _manifest_manif_cpp(::Type{T}) where {T}
+    LD = LK.PL_local_data{T}
+    GD = LK.PL_global_data{T}
+    CTX = LK.control_t{T}
+    MOD = LK.module_t{T}
+    return (
+        # packages/cpp/SWI-cpp2-atommap.jl
+        (LK.AtomMap_clear, Tuple{LD, LK.AtomMap_PlAtom{T}}, false),
+        (LK.AtomMap_insert, Tuple{LD, LK.AtomMap_PlAtom{T}, T, T}, false),
+        (LK.AtomMap_find, Tuple{LD, LK.AtomMap_PlAtom{T}, T}, false),
+        (LK.AtomMap_erase, Tuple{LD, LK.AtomMap_PlAtom{T}, T}, false),
+        (LK.AtomMap_size, Tuple{LK.AtomMap_PlAtom{T}}, false),
+        (LK.AtomMap_find_inside_lock, Tuple{LD, LK.AtomMap_PlAtom{T}, T}, false),
+        (LK.AtomMap_find_inside_lock, Tuple{LD, LK.AtomMap_PlTerm{T}, T}, false),
+        (LK.AtomMap_insert_inside_lock, Tuple{LD, LK.AtomMap_PlAtom{T}, T, T}, false),
+        (LK._atommap_is_null, Tuple{T}, false),
+        (LK._atommap_equal, Tuple{LD, LK.AtomMap_PlAtom{T}, T, T}, false),
+        (LK._atommap_equal, Tuple{LD, LK.AtomMap_PlTerm{T}, Int, Int}, false),
+        (LK.AtomMap_erase_inside_lock, Tuple{LD, LK.AtomMap_PlAtom{T}, T}, false),
+        (LK.AtomMap_erase_entry, Tuple{LD, LK.AtomMap_PlAtom{T}, UInt64}, false),
+        (LK.AtomMap_register_value, Tuple{LD, LK.AtomMap_PlAtom{T}, T}, false),
+        (LK.AtomMap_register_value, Tuple{LD, LK.AtomMap_PlTerm{T}, Int}, false),
+        (LK.AtomMap_unregister_stored_value, Tuple{LD, LK.AtomMap_PlAtom{T}, T}, false),
+        (
+            LK.AtomMap_unregister_stored_value,
+            Tuple{LD, LK.AtomMap_PlTerm{T}, LK.record{T}},
+            false
+        ),
+        # packages/cpp/SWI-cpp2-flags.jl
+        (
+            LK.PlOptionsFlag_lookup_list,
+            Tuple{LD, LK.PlOptionsFlag{UInt32, 6}, Int, Bool},
+            false
+        ),
+        (LK.PlOptionsFlag_lookup_list, Tuple{LD, LK.PlOptionsFlag{UInt32, 6}, Int}, false),
+        (LK.PlOptionsFlag_lookup, Tuple{LD, LK.PlOptionsFlag{UInt32, 6}, Int, Bool}, false),
+        (LK.PlOptionsFlag_lookup, Tuple{LD, LK.PlOptionsFlag{UInt32, 6}, Int}, false),
+        # packages/cpp/SWI-cpp2.jl
+        (LK.PlExceptionFromTerm, Tuple{LD, Int}, false),
+        (LK.PlExceptionFromQid, Tuple{LD, Int}, false),
+        (LK.PlExceptionFromQid, Tuple{LD}, false),
+        (LK.PlException_is_null, Tuple{LK.PlException{T}}, false),
+        (LK.PlException_term, Tuple{LD, LK.PlException{T}}, false),
+        (LK.PlException_plThrow, Tuple{LD, LK.PlException{T}}, false),
+        (LK.PlException_as_string, Tuple{LD, LK.PlException{T}, UInt32}, false),
+        (LK.PlException_as_string, Tuple{LD, LK.PlException{T}}, false),
+        (LK.PlException_erase, Tuple{LD, LK.PlException{T}}, false),
+        (LK.ex_is_resource_error, Tuple{LD, Int}, false),
+        (LK.PlWrap_fail, Tuple{LD, Int}, false),
+        (LK.PlWrap_fail, Tuple{LD}, false),
+        (LK.PlEx_fail, Tuple{LD, Int}, false),
+        (LK.PlEx_fail, Tuple{LD}, false),
+        (LK.PlWrap, Tuple{LD, Int, Int}, false),
+        (LK.PlWrap, Tuple{LD, Int}, false),
+        (LK.PlEx, Tuple{LD, Bool, Int}, false),
+        (LK.PlEx, Tuple{LD, Bool}, false),
+        (LK.PlEx_value, Tuple{LD, Int}, false),
+        (LK.PlGeneralError, Tuple{LD, Int}, false),
+        (LK.PlTypeError, Tuple{LD, String, Int}, false),
+        (LK.PlDomainError, Tuple{LD, Int, Int}, false),
+        (LK.PlDomainError, Tuple{LD, String, Int}, false),
+        (LK.PlInstantiationError, Tuple{LD, Int}, false),
+        (LK.PlUninstantiationError, Tuple{LD, Int}, false),
+        (LK.PlRepresentationError, Tuple{LD, String}, false),
+        (LK.PlExistenceError, Tuple{LD, String, Int}, false),
+        (LK.PlPermissionError, Tuple{LD, String, String, Int}, false),
+        (LK.PlResourceError, Tuple{LD, String}, false),
+        (LK.PlUnknownError, Tuple{LD, Int}, false),
+        (LK.PlUnknownError, Tuple{LD, String}, false),
+        (LK.PlTerm_var, Tuple{LD}, false),
+        (LK.PlTerm_atom, Tuple{LD, String, UInt32}, false),
+        (LK.PlTerm_atom, Tuple{LD, String}, false),
+        (LK.PlTerm_atom, Tuple{LD, Vector{UInt32}}, false),
+        (LK.PlTerm_atom_t, Tuple{LD, T}, false),
+        (LK.PlTerm_string, Tuple{LD, String, UInt32}, false),
+        (LK.PlTerm_string, Tuple{LD, String}, false),
+        (LK.PlTerm_string, Tuple{LD, Vector{UInt32}}, false),
+        (LK.PlTerm_list_codes, Tuple{LD, String}, false),
+        (LK.PlTerm_list_chars, Tuple{LD, String}, false),
+        (LK.PlTerm_integer, Tuple{LD, Int}, false),
+        (LK.PlTerm_integer, Tuple{LD, UInt64}, false),
+        (LK.PlTerm_float, Tuple{LD, Float64}, false),
+        (LK.PlTerm_pointer, Tuple{LD, Int}, false),
+        (LK.PlAtom, Tuple{LD, String, UInt32}, false),
+        (LK.PlAtom, Tuple{LD, String}, false),
+        (LK.PlAtom, Tuple{LD, Vector{UInt32}}, false),
+        (LK.PlFunctor, Tuple{LD, String, Int}, false),
+        (LK.PlTermv_at, Tuple{LD, LK.PlTermv, Int}, false),
+        (LK.PlCompound, Tuple{LD, String, UInt32}, false),
+        (LK.PlCompound, Tuple{LD, String}, false),
+        (LK.PlCompound, Tuple{LD, String, LK.PlTermv}, false),
+        (LK.PlTerm_record, Tuple{LD, Int}, false),
+        (LK.PlRecord_term, Tuple{LD, LK.record{T}}, false),
+        (LK.PlRecordExternalCopy, Tuple{LD, Int}, false),
+        (LK.PlRecordExternalCopy_term, Tuple{LD, Vector{UInt8}}, false),
+        (LK.PlTerm_get_nchars, Tuple{LD, Int, UInt32}, false),
+        (LK.PlTerm_get_wchars, Tuple{LD, Int, UInt32}, false),
+        (LK.PlTerm_as_string, Tuple{LD, Int, UInt32}, false),
+        (LK.PlTerm_as_string, Tuple{LD, Int}, false),
+        (LK.PlTerm_as_wstring, Tuple{LD, Int}, false),
+        (LK.PlAtom_as_string, Tuple{LD, T, UInt32}, false),
+        (LK.PlAtom_as_string, Tuple{LD, T}, false),
+        (LK.PlAtom_as_wstring, Tuple{LD, T}, false),
+        (LK.PlTerm_integer_as, Tuple{LD, Int, Type{Bool}}, false),
+        (LK.PlTerm_integer_as, Tuple{LD, Int, Type{Int8}}, false),
+        (LK.PlTerm_integer_as, Tuple{LD, Int, Type{UInt8}}, false),
+        (LK.PlTerm_integer_as, Tuple{LD, Int, Type{Int16}}, false),
+        (LK.PlTerm_integer_as, Tuple{LD, Int, Type{UInt16}}, false),
+        (LK.PlTerm_integer_as, Tuple{LD, Int, Type{Int32}}, false),
+        (LK.PlTerm_integer_as, Tuple{LD, Int, Type{UInt32}}, false),
+        (LK.PlTerm_integer_as, Tuple{LD, Int, Type{Int}}, false),
+        (LK.PlTerm_integer_as, Tuple{LD, Int, Type{UInt64}}, false),
+        (LK.PlTerm_as_float, Tuple{LD, Int}, false),
+        (LK.PlTerm_as_atom, Tuple{LD, Int}, false),
+        (LK.PlTerm_as_pointer, Tuple{LD, Int}, false),
+        (LK.PlTerm_get_int64_ex, Tuple{LD, Int}, false),
+        (LK.PlTerm_eq_int64, Tuple{LD, Int, Int}, false),
+        (LK.PlTerm_lt_int64, Tuple{LD, Int, Int}, false),
+        (LK.PlTerm_get_file_name, Tuple{LD, Int, Int}, false),
+        (LK.PlTerm_as_nil, Tuple{LD, Int}, false),
+        (LK.PlTerm_eq_if_atom, Tuple{LD, Int, T}, false),
+        (LK.PlTerm_at, Tuple{LD, Int, Int}, false),
+        (LK.PlTerm_name_arity, Tuple{LD, Int}, false),
+        (LK.PlTerm_arity, Tuple{LD, Int}, false),
+        (LK.PlTerm_name, Tuple{LD, Int}, false),
+        (LK.PlTerm_is_atom_or_string, Tuple{LD, Int}, false),
+        (LK.PlTerm_must_be, Tuple{typeof(_manifest_true), LD, Int, String}, false),
+        (LK.PlTerm_must_be_atomic, Tuple{LD, Int}, false),
+        (LK.PlTerm_must_be_atom_or_string, Tuple{LD, Int}, false),
+        (LK.PlTerm_unify_term, Tuple{LD, Int, Int}, false),
+        (LK.PlTerm_unify_chars, Tuple{LD, Int, Int, String}, false),
+        (LK.PlTerm_unify_atom, Tuple{LD, Int, String, UInt32}, false),
+        (LK.PlTerm_unify_atom, Tuple{LD, Int, String}, false),
+        (LK.PlTerm_unify_atom, Tuple{LD, Int, Vector{UInt32}}, false),
+        (LK.PlTerm_unify_atom_t, Tuple{LD, Int, T}, false),
+        (LK.PlTerm_unify_string, Tuple{LD, Int, String, UInt32}, false),
+        (LK.PlTerm_unify_string, Tuple{LD, Int, String}, false),
+        (LK.PlTerm_unify_wstring, Tuple{LD, Int, Vector{UInt32}}, false),
+        (LK.PlTerm_unify_integer, Tuple{LD, Int, Int}, false),
+        (LK.PlTerm_unify_integer, Tuple{LD, Int, UInt64}, false),
+        (LK.PlTerm_unify_float, Tuple{LD, Int, Float64}, false),
+        (LK.PlTerm_unify_nil, Tuple{LD, Int}, false),
+        (LK.PlTerm_unify_pointer, Tuple{LD, Int, Int}, false),
+        (LK.PlTerm_tail, Tuple{LD, Int}, false),
+        (LK.PlTerm_tail_append, Tuple{LD, Int, Int}, false),
+        (LK.PlTerm_tail_next, Tuple{LD, Int, Int}, false),
+        (LK.PlFrame_scope, Tuple{typeof(_manifest_true), LD}, false),
+        (LK.PlFrame_discard, Tuple{LD, LK.PlFrame}, false),
+        (LK.PlFrame_rewind, Tuple{LD, LK.PlFrame}, false),
+        (LK.PlRewindOnFail, Tuple{typeof(_manifest_true), LD}, false),
+        (LK.PlQuery_open, Tuple{LD, String, LK.PlTermv, UInt32}, false),
+        (
+            Core.kwcall,
+            Tuple{
+                NamedTuple{(:module_,), Tuple{String}},
+                typeof(LK.PlQuery_open),
+                LD,
+                String,
+                LK.PlTermv,
+                UInt32
+            },
+            false
+        ),
+        (LK.PlQuery_open, Tuple{LD, String, LK.PlTermv}, false),
+        (
+            Core.kwcall,
+            Tuple{
+                NamedTuple{(:module_,), Tuple{String}},
+                typeof(LK.PlQuery_open),
+                LD,
+                String,
+                LK.PlTermv
+            },
+            false
+        ),
+        (LK.PlQuery_scope, Tuple{typeof(_manifest_true), LD, LK.PlQuery}, false),
+        (LK.PlQuery_cut, Tuple{LD, LK.PlQuery}, false),
+        (LK.PlQuery_close_destroy, Tuple{LD, LK.PlQuery}, false),
+        (LK.PlQuery_next_solution, Tuple{LD, LK.PlQuery}, false),
+        (LK.PlCall, Tuple{LD, String, LK.PlTermv, UInt32}, false),
+        (LK.PlCall, Tuple{LD, String, LK.PlTermv}, false),
+        (LK.PlCall, Tuple{LD, Int, UInt32}, false),
+        (LK.PlCall, Tuple{LD, Int}, false),
+        (LK.PlTerm_call, Tuple{LD, Int}, false),
+        (LK.PlStream_check_stream, Tuple{LD, LK.PlStream}, false),
+        (LK.PlStream_release, Tuple{LD, LK.PlStream}, false),
+        (LK.PlStream_scope, Tuple{typeof(_manifest_true), LD, LK.IOSTREAM}, false),
+        (LK.PlStream_scope, Tuple{typeof(_manifest_true), LD, Int, UInt32}, false),
+        (LK.PlStream_printf, Tuple{LD, LK.PlStream, String, String}, false),
+        (LK.PREDICATE_CATCH, Tuple{LD, LK.PlException{T}}, false),
+        (LK.NAMED_PREDICATE(_manifest_true), Tuple{LD, Int, Int, CTX}, false),
+        (LK.NAMED_PREDICATE_NONDET(_manifest_true), Tuple{LD, Int, Int, CTX}, false),
+        (
+            LK.PlControl_context_unique_ptr,
+            Tuple{typeof(_manifest_true), CTX, Type{Int64}},
+            false
+        ),
+        (LK.PlTermScoped_var, Tuple{LD}, false),
+        (LK.PlTermScoped_copy, Tuple{LD, Int}, false),
+        (LK.PlTermScoped_move, Tuple{LD, LK.PlTermScoped}, false),
+        (LK.PlTermScoped_assign, Tuple{LD, LK.PlTermScoped, LK.PlTermScoped}, false),
+        (LK.PlTermScoped_reset, Tuple{LD, LK.PlTermScoped, Int}, false),
+        (LK.PlTermScoped_reset, Tuple{LD, LK.PlTermScoped}, false),
+        (LK.PlTermScoped_release, Tuple{LD, LK.PlTermScoped}, false),
+        (LK.cpp_state, Tuple{GD, Type{LK.PlBlob_objects}}, false),
+        (LK.PlBlob_new!, Tuple{LD, _ManifestBlob}, false),
+        (LK.PlBlob_delete, Tuple{LD, _ManifestBlob}, false),
+        (LK.PlBlob_destructor, Tuple{LD, _ManifestBlob}, false),
+        (LK.PlBlob_pre_delete, Tuple{LD, _ManifestBlob}, false),
+        (LK.PlBlob_symbol_term, Tuple{LD, _ManifestBlob}, false),
+        (LK.PlBlob_compare_fields, Tuple{LD, _ManifestBlob, _ManifestBlob}, false),
+        (LK.PlBlob_write_fields, Tuple{LD, _ManifestBlob, LK.IOSTREAM, Int}, false),
+        (LK.PlBlob_write, Tuple{LD, _ManifestBlob, LK.IOSTREAM, Int}, false),
+        (LK.PlBlob_save, Tuple{LD, _ManifestBlob, LK.IOSTREAM}, false),
+        (LK.PlBlob_load, Tuple{LD, Type{_ManifestBlob}, LK.IOSTREAM}, false),
+        (LK.PlBlob_register_ref, Tuple{LD, _ManifestBlob}, false),
+        (LK.PlBlob_unregister_ref, Tuple{LD, _ManifestBlob}, false),
+        (LK.PlTerm_unify_blob, Tuple{LD, Int, _ManifestBlob}, false),
+        (LK.PlBlobV_cast, Tuple{LD, Type{_ManifestBlob}, UInt64}, false),
+        (LK.PlBlobV_cast_ex, Tuple{LD, Type{_ManifestBlob}, Int}, false),
+        (LK.PlBlobV_release{_ManifestBlob}(), Tuple{LD, UInt64}, false),
+        (LK.PlBlobV_compare{_ManifestBlob}(), Tuple{LD, UInt64, UInt64}, false),
+        (LK.PlBlobV_write{_ManifestBlob}(), Tuple{LD, LK.IOSTREAM, UInt64, Int}, false),
+        (LK.PlBlobV_save{_ManifestBlob}(), Tuple{LD, UInt64, LK.IOSTREAM}, false),
+        (LK.PlBlobV_load{_ManifestBlob}(), Tuple{LD, LK.IOSTREAM}, false),
+        # packages/cpp/test_ffi.jl
+        (LK.pl_range_ffi3_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_range_ffialloc3_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_w_atom_ffi2_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_atom_ffi2_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_ffi_options2_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.ffi_term_chars, Tuple{LD, Int}, false),
+        (LK.unify_term_as_term_or_string, Tuple{LD, Int, Int, Bool}, false),
+        (LK.pl_query_flags_str2_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_query_rc_status_str4_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_sdprintf1_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_sdprintfnl1_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_ffi_call_exc6_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_ffi_get_environ1_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_ffi_get_environ2_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_ffi_write_atoms2_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_ffi_write_int322_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_ffi_read_int322_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_ffi_write_int642_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_ffi_read_int642_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK._ffi_atom_string, Tuple{LD, Int}, false),
+        (LK.pl_throw_instantiation_error_ffi1_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_throw_uninstantiation_error_ffi1_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_throw_representation_error_ffi1_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_throw_type_error_ffi2_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_throw_domain_error_ffi2_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_throw_existence_error_ffi2_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_throw_permission_error_ffi3_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_throw_resource_error_ffi1_va, Tuple{LD, Int, Int, CTX}, false),
+        (
+            LK.unify_arg_value,
+            Tuple{LD, Int, Vector{LK.pl_value_t{T}}, Int, UInt32},
+            false
+        ),
+        (LK.pl_arg_values_ffi5_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_list_slice_ffi6_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.pl_int_info_ffi5_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.install_test_ffi, Tuple{GD, LD, MOD}, false)
+    )
+end
+
+const _MANIFEST_MANIF_CPP_FREE = (
+    # packages/cpp/SWI-cpp2-flags.jl
+    (LK.PlOptionsFlag_as_string, Tuple{LK.PlOptionsFlag{UInt32, 6}, UInt32}, false),
+    # packages/cpp/SWI-cpp2.jl
+    (LK._cpp_bytes, Tuple{String}, false),
+    (LK._cpp_bytes, Tuple{Vector{UInt8}}, false),
+    (LK.PlCheckFail, Tuple{Bool}, false),
+    (LK.PlCheckFail, Tuple{Int}, false),
+    (LK.PlQuery_exception_qid, Tuple{LK.PlQuery}, false),
+    (LK._cpp_rc, Tuple{Bool}, false),
+    (LK._cpp_rc, Tuple{UInt64}, false),
+    (LK.cpp_reset_new!, Tuple{LK.cpp_unique_ptr{Int64}, Int64}, false),
+    (LK.cpp_release!, Tuple{LK.cpp_unique_ptr{Int64}}, false),
+    (LK.PlTermScoped_swap, Tuple{LK.PlTermScoped, LK.PlTermScoped}, false),
+    (LK.PlBlob_blob_t, Tuple{Type{LK.PlBlob}}, false),
+    (LK.PlBlob_acquire, Tuple{_ManifestBlob, UInt64}, false),
+    (LK._cpp_typeid_name, Tuple{Type{_ManifestBlob}}, false),
+    (LK.PlBlobV_acquire{_ManifestBlob}(), Tuple{_ManifestBlob, UInt64}, false),
+    (LK.PL_BLOB_DEFINITION, Tuple{Type{_ManifestBlob}, String}, false),
+    # packages/cpp/test_ffi.jl
+    (LK._ffi_rc, Tuple{Bool}, false),
+    (LK._ffi_put_bytes, Tuple{LK.IOSTREAM, Vector{UInt8}}, false)
+)
+
+function _manifest_manif_semweb(::Type{T}) where {T}
+    LD = LK.PL_local_data{T}
+    CTX = LK.control_t{T}
+    return (
+        # packages/semweb/debug.jl
+        (LK.rdf_debuglevel, Tuple{LD}, false),
+        (LK._rdf_dprintf, Tuple{LD, String, Int}, false),
+        # packages/semweb/rdf_db.jl
+        (LK.lookup_predicate, Tuple{LD, LK.rdf_db, UInt64}, false),
+        (LK.pname, Tuple{LD, LK.predicate}, false),
+        (LK.gc_clouds, Tuple{LD, LK.rdf_db, UInt64}, false),
+        (LK.addSubPropertyOf, Tuple{LD, LK.rdf_db, LK.triple, LK.rdf_query}, false),
+        (LK.delSubPropertyOf, Tuple{LD, LK.rdf_db, LK.triple, LK.rdf_query}, false),
+        (
+            LK.matching_object_triple_until,
+            Tuple{LD, LK.rdf_db, LK.triple, LK.triple, LK.rdf_query, UInt8, LK.lifespan},
+            false
+        ),
+        (
+            LK.fill_reachable,
+            Tuple{
+                LD,
+                LK.rdf_db,
+                LK.predicate_cloud{LK.predicate},
+                LK.bitmatrix,
+                LK.predicate,
+                LK.predicate,
+                LK.rdf_query,
+                LK.lifespan
+            },
+            false
+        ),
+        (
+            LK.create_reachability_matrix,
+            Tuple{LD, LK.rdf_db, LK.predicate_cloud{LK.predicate}, LK.rdf_query},
+            false
+        ),
+        (
+            LK.isSubPropertyOf,
+            Tuple{LD, LK.rdf_db, LK.predicate, LK.predicate, LK.rdf_query},
+            false
+        ),
+        (LK.is_leaf_predicate, Tuple{LD, LK.rdf_db, LK.predicate, LK.rdf_query}, false),
+        (LK.check_predicate_cloud, Tuple{LD, LK.predicate_cloud{LK.predicate}}, false),
+        (
+            LK.update_predicate_counts,
+            Tuple{LD, LK.rdf_db, LK.predicate, Int, LK.rdf_query},
+            false
+        ),
+        (
+            LK.subject_branch_factor,
+            Tuple{LD, LK.rdf_db, LK.predicate, LK.rdf_query, Int},
+            false
+        ),
+        (
+            LK.object_branch_factor,
+            Tuple{LD, LK.rdf_db, LK.predicate, LK.rdf_query, Int},
+            false
+        ),
+        # packages/semweb/rdf_db_hash.jl
+        (LK.lookup_graph, Tuple{LD, LK.rdf_db, UInt64}, false),
+        (LK.erase_graphs, Tuple{LD, LK.rdf_db}, false),
+        (LK.register_graph, Tuple{LD, LK.rdf_db, LK.triple}, false),
+        (LK.unregister_graph, Tuple{LD, LK.rdf_db, LK.triple}, false),
+        (LK.rdf_graph, Tuple{LD, Int, Int, CTX}, false),
+        (LK.rdf_graph_source, Tuple{LD, Int, Int, CTX}, false),
+        (LK.rdf_set_graph_source, Tuple{LD, Int, Int, CTX}, false),
+        (LK.rdf_create_graph, Tuple{LD, Int, Int, CTX}, false),
+        (LK.clean_atom, Tuple{LD, UInt64}, false),
+        (LK.rdf_destroy_graph, Tuple{LD, Int, Int, CTX}, false),
+        (LK.rdf_graph_modified_, Tuple{LD, Int, Int, CTX}, false),
+        (LK.rdf_graph_clear_modified_, Tuple{LD, Int, Int, CTX}, false),
+        (LK._skip_payload, Tuple{LK.literal_key{LD}}, false),
+        (LK.unlink_literal, Tuple{LD, LK.rdf_db, LK.literal}, false),
+        (LK.free_literal_value, Tuple{LD, LK.rdf_db, LK.literal}, false),
+        (LK.free_literal, Tuple{LD, LK.rdf_db, LK.literal}, false),
+        (LK.lock_atoms_literal, Tuple{LD, LK.literal}, false),
+        (LK.unlock_atoms_literal, Tuple{LD, LK.literal}, false),
+        (LK._xsd_string_atom, Tuple{LD}, false),
+        (LK.cmp_qualifier, Tuple{LD, LK.literal, LK.literal}, false),
+        (LK.is_numerical_string, Tuple{LD, LK.literal}, false),
+        (LK.same_type, Tuple{LD, UInt64, UInt64}, false),
+        (LK.compare_literals, Tuple{LD, LK.literal_ex, LK.literal}, false),
+        (LK.sl_compare_literals, Tuple{LK.literal_key{LD}, LK.literal, Nothing}, false),
+        (LK.share_literal, Tuple{LD, LK.rdf_db, LK.literal}, false),
+        (LK.unalloc_triple, Tuple{LD, LK.rdf_db, LK.triple, Bool}, false),
+        (LK.size_triple_hash, Tuple{LD, LK.rdf_db, Int, Int}, false),
+        (LK.count_different, Tuple{LD, LK.rdf_db, LK.triple_bucket, Int}, false),
+        (LK.triple_hash_quality, Tuple{LD, LK.rdf_db, Int, Int}, false),
+        (LK.distinct_hash_values, Tuple{LD, LK.rdf_db, Int}, false),
+        (LK.initial_size_triple_hash, Tuple{LD, LK.rdf_db, Int}, false),
+        # packages/semweb/snapshot.jl
+        (LK._snapshot_id, Tuple{LD, UInt64}, false),
+        (LK._snapshot_of, Tuple{LD, UInt64}, false),
+        (LK.acquire_snapshot, Tuple{LD, LK.snapshot, T}, false)
+    )
+end
+
+const _MANIFEST_MANIF_SEMWEB_FREE = (
+    # packages/semweb/atom.jl
+    (LK.create_chp, Tuple{Vector{Tuple{Int, Int}}, Int, Int}, false),
+    # packages/semweb/debug.jl
+    (LK._rdf_dprintf, Tuple{LK.rdf_db, String, Int}, false),
+    (LK._rdf_address, Tuple{LK.triple}, false),
+    # packages/semweb/ntriples.jl
+    (LK.nt_initBuf, Tuple{Vector{UInt32}}, false),
+    (LK.nt_addBuf_wchar, Tuple{Vector{UInt32}, UInt32}, false),
+    (LK.nt_bufSize, Tuple{Vector{UInt32}}, false),
+    # packages/semweb/query.jl
+    (LK._thread_slot, Tuple{Int, Int}, false),
+    (LK._new_query, Tuple{LK.query_stack}, false),
+    # packages/semweb/rdf_db.jl
+    (LK.pred_hash_slot, Tuple{LK.pred_hash, Int}, false),
+    (LK.resize_pred_table, Tuple{LK.rdf_db}, false),
+    (LK.init_predicate_walker, Tuple{LK.rdf_db, UInt64}, false),
+    (LK.next_predicate, Tuple{LK.pred_walker}, false),
+    (LK.existing_predicate, Tuple{LK.rdf_db, UInt64}, false),
+    (LK.register_predicate, Tuple{LK.rdf_db, LK.triple}, false),
+    (LK.unregister_predicate, Tuple{LK.rdf_db, LK.triple}, false),
+    (LK.new_predicate_cloud, Tuple{LK.rdf_db, Vector{LK.predicate}, Int}, false),
+    (LK.finalize_cloud, Tuple{LK.predicate_cloud{LK.predicate}, LK.rdf_db}, false),
+    (LK.free_predicate_cloud, Tuple{LK.rdf_db, LK.predicate_cloud{LK.predicate}}, false),
+    (LK.triples_in_predicate_cloud, Tuple{LK.predicate_cloud{LK.predicate}}, false),
+    (LK.gc_cloud, Tuple{LK.rdf_db, LK.predicate_cloud{LK.predicate}, UInt64}, false),
+    (
+        LK.invalidateReachability,
+        Tuple{LK.rdf_db, LK.predicate_cloud{LK.predicate}, LK.rdf_query},
+        false
+    ),
+    (
+        LK.append_clouds,
+        Tuple{
+            LK.rdf_db,
+            LK.predicate_cloud{LK.predicate},
+            LK.predicate_cloud{LK.predicate},
+            Bool
+        },
+        false
+    ),
+    (
+        LK.merge_clouds,
+        Tuple{
+            LK.rdf_db,
+            LK.predicate_cloud{LK.predicate},
+            LK.predicate_cloud{LK.predicate},
+            LK.rdf_query
+        },
+        false
+    ),
+    (LK.alloc_bitmatrix, Tuple{LK.rdf_db, Int, Int}, false),
+    (LK.free_bitmatrix, Tuple{LK.rdf_db, LK.bitmatrix}, false),
+    (LK.setbit, Tuple{LK.bitmatrix, Int, Int}, false),
+    (LK.testbit, Tuple{LK.bitmatrix, Int, Int}, false),
+    (LK.check_labels_predicate_cloud, Tuple{LK.predicate_cloud{LK.predicate}}, false),
+    (LK.update_valid, Tuple{LK.lifespan, UInt64}, false),
+    (LK.is_transaction_start_gen, Tuple{UInt64}, false),
+    (LK.init_valid_lifespan, Tuple{LK.rdf_db, LK.lifespan, LK.rdf_query}, false),
+    (LK.free_reachability_matrix, Tuple{LK.rdf_db, LK.sub_p_matrix}, false),
+    (LK.cloud_of, Tuple{LK.predicate}, false),
+    (LK.invalidate_is_leaf, Tuple{LK.rdf_db, LK.predicate, LK.rdf_query, Bool}, false),
+    (LK.gc_is_leaf, Tuple{LK.rdf_db, LK.predicate, UInt64}, false),
+    (LK.free_is_leaf, Tuple{LK.rdf_db, LK.predicate}, false),
+    (LK.invalidate_distinct_counts, Tuple{LK.rdf_db}, false),
+    # packages/semweb/rdf_db_hash.jl
+    (LK._graph_bucket, Tuple{LK.rdf_db, Int}, false),
+    (LK.resize_graph_table, Tuple{LK.rdf_db}, false),
+    (LK.init_graph_walker, Tuple{LK.rdf_db, UInt64}, false),
+    (LK.next_graph, Tuple{LK.rdf_db, LK.graph_walker}, false),
+    (LK.existing_graph, Tuple{LK.rdf_db, UInt64}, false),
+    (LK.gc_graphs, Tuple{LK.rdf_db, UInt64}, false),
+    (LK.advance_graph_enum, Tuple{LK.rdf_db, LK.enum_graph}, false),
+    (LK.clear_modified, Tuple{LK.graph}, false),
+    (LK.prepare_literal_ex, Tuple{LK.literal_ex}, false),
+    (LK.new_literal, Tuple{LK.rdf_db}, false),
+    (LK.copy_literal, Tuple{LK.rdf_db, LK.literal}, false),
+    (LK.alloc_literal_triple, Tuple{LK.rdf_db, LK.triple}, false),
+    (LK.init_literal_table, Tuple{}, false),
+    (LK.alloc_triple, Tuple{}, false),
+    (LK.reset_triple_hash, Tuple{LK.rdf_db, LK.triple_hash}, false),
+    # packages/semweb/rdf_db_save.jl
+    (LK.lookup_saved_atom, Tuple{LK.rdf_save_context, UInt64}, false),
+    (LK.add_saved_atom, Tuple{LK.rdf_save_context, UInt64}, false),
+    (LK.lookup_saved_literal, Tuple{LK.rdf_save_context, LK.literal}, false),
+    (LK.add_saved_literal, Tuple{LK.rdf_save_context, LK.literal}, false),
+    (LK.lookup_saved_predicate, Tuple{LK.rdf_save_context, LK.predicate}, false),
+    (LK.add_saved_predicate, Tuple{LK.rdf_save_context, LK.predicate}, false),
+    # packages/semweb/rdf_db_types.jl
+    (LK.rdf_MSB, Tuple{Int}, false),
+    (LK.BLOCKLEN, Tuple{Int}, false),
+    (LK.RDF_T_GEN, Tuple{Int, Int}, false),
+    (LK.ATOM_ID, Tuple{UInt64}, false),
+    (LK.ID_ATOM, Tuple{UInt64}, false),
+    # packages/semweb/resource.jl
+    (LK._resource_bucket, Tuple{LK.resource_db, Int}, false),
+    # packages/semweb/turtle.jl
+    (LK.ttl_initBuf, Tuple{Vector{UInt32}}, false),
+    (LK.ttl_addBuf_wchar, Tuple{Vector{UInt32}, UInt32}, false),
+    (LK.ttl_bufSize, Tuple{Vector{UInt32}}, false),
+    (LK._ttl_name_buf, Tuple{String, Int}, false),
+    (LK._ttl_wcs, Tuple{Nothing}, false)
+)
+
+function _manifest_manif_tipc(::Type{T}) where {T}
+    LD = LK.PL_local_data{T}
+    return (
+        # packages/tipc/tipc.jl
+        (LK.compare_tipc_symbols, Tuple{LD, UInt64, UInt64}, false),
+        (LK.write_tipc_symbol, Tuple{LD, LK.IOSTREAM, UInt64, Int}, false),
+        (LK.Sfilter_seek_slots, Tuple{LK.tipc_readFunctions{T}}, false),
+        (LK.Sfilter_seek64, Tuple{LK.tipc_readFunctions{T}, Int, Int}, false),
+        (LK._tipc_uint3, Tuple{LD, Int, Int}, false),
+        (LK.pl_tipc_basic_get_name, Tuple{LD, Int, Int, Bool}, false)
+    )
+end
+
+const _MANIFEST_MANIF_TIPC_FREE = (
+    # packages/tipc/tipc.jl
+    (LK._tipc_u32, Tuple{Vector{UInt8}, Int}, false),
+    (LK._tipc_u32!, Tuple{Vector{UInt8}, Int, UInt32}, false),
+    (LK._tipc_IntArg, Tuple{UInt32}, false),
+    # packages/tipc/tipcutils/tipc-config.jl
+    (LK._tipc_u16, Tuple{Vector{UInt8}, Int}, false),
+    (LK._tipc_u16!, Tuple{Vector{UInt8}, Int, UInt16}, false),
+    (LK._tipc_cstring, Tuple{Vector{UInt8}, Int}, false),
+    (LK._tipc_cstring, Tuple{Vector{UInt8}, Int, Int}, false),
+    (LK._tipc_put_string!, Tuple{Vector{UInt8}, Int, String, Int}, false),
+    (LK._tipc_align4, Tuple{Int}, false),
+    (LK.TLV_SPACE, Tuple{Int}, false),
+    (LK.TLV_CHECK, Tuple{Vector{UInt8}, Int, UInt32, UInt16}, false),
+    (LK.TLV_SET, Tuple{Vector{UInt8}, UInt16, Vector{UInt8}}, false),
+    (LK.TLV_LIST_INIT, Tuple{Vector{UInt8}, UInt32}, false),
+    (LK.TLV_LIST_EMPTY, Tuple{LK.tlv_list_desc}, false),
+    (LK.TLV_LIST_CHECK, Tuple{LK.tlv_list_desc, UInt16}, false),
+    (LK.TLV_LIST_DATA, Tuple{LK.tlv_list_desc}, false),
+    (LK.TLV_LIST_STEP, Tuple{LK.tlv_list_desc}, false),
+    (
+        LK.tipc_config_cprintf,
+        Tuple{
+            LK.tipc_config_t{IOBuffer, IOBuffer, IOBuffer, LK.tipc_config_kernel},
+            String,
+            UInt32
+        },
+        false
+    ),
+    (
+        LK.tipc_config_fatal,
+        Tuple{
+            LK.tipc_config_t{IOBuffer, IOBuffer, IOBuffer, LK.tipc_config_kernel}, String
+        },
+        false
+    ),
+    (LK._tipc_isspace, Tuple{UInt8}, false),
+    (LK._tipc_scan_u, Tuple{String, Int}, false),
+    (LK._tipc_scan_numbers, Tuple{String, Int, Char}, false),
+    (LK.tipc_config_delimit, Tuple{Int32, Int32, Int32}, false),
+    (LK.tipc_config_addr2str, Tuple{UInt32}, false),
+    (LK.tipc_config_get_arg, Tuple{String}, false),
+    (LK._tipc_head, Tuple{String, Int}, false),
+    (LK._tipc_tail, Tuple{String, Int}, false),
+    (LK.nla_ok, Tuple{Vector{UInt8}, Int, Int}, false),
+    (LK.nla_next, Tuple{Vector{UInt8}, Int, Int}, false),
+    (LK.nla_put_string, Tuple{Vector{UInt8}, UInt16, String}, false),
+    (LK.nla_get_u16, Tuple{Vector{UInt8}, Int}, false),
+    (LK.tipc_config_write_uninterrupted, Tuple{Int32, Vector{UInt8}}, false),
+    (LK._tipc_config_poll, Tuple{Int32}, false),
+    (LK._tipc_config_recv, Tuple{Int32, Vector{UInt8}}, false),
+    (LK._tipc_config_setsockopt, Tuple{Int32, Int32, Int32, Int32}, false),
+    (
+        LK.tipc_config_do_get_unsigned,
+        Tuple{
+            LK.tipc_config_t{IOBuffer, IOBuffer, IOBuffer, LK.tipc_config_kernel}, UInt16
+        },
+        false
+    ),
+    (
+        LK._tipc_config_set_u32,
+        Tuple{
+            LK.tipc_config_t{IOBuffer, IOBuffer, IOBuffer, LK.tipc_config_kernel},
+            UInt16,
+            UInt32
+        },
+        false
+    ),
+    (
+        LK.tipc_config_do_set_unsigned,
+        Tuple{
+            LK.tipc_config_t{IOBuffer, IOBuffer, IOBuffer, LK.tipc_config_kernel},
+            String,
+            UInt16,
+            String,
+            String
+        },
+        false
+    ),
+    (
+        LK._tipc_config_print_unsigned,
+        Tuple{
+            LK.tipc_config_t{IOBuffer, IOBuffer, IOBuffer, LK.tipc_config_kernel},
+            String,
+            UInt16
+        },
+        false
+    ),
+    (LK._tipc_config_within, Tuple{UInt32}, false),
+    (
+        LK.tipc_config_do_these_links,
+        Tuple{
+            typeof(_manifest_true),
+            LK.tipc_config_t{IOBuffer, IOBuffer, IOBuffer, LK.tipc_config_kernel},
+            UInt32,
+            String,
+            String,
+            UInt16,
+            UInt32
+        },
+        false
+    ),
+    (
+        LK.tipc_config_get_link,
+        Tuple{
+            LK.tipc_config_t{IOBuffer, IOBuffer, IOBuffer, LK.tipc_config_kernel},
+            String,
+            UInt32,
+            String,
+            UInt16,
+            UInt32
+        },
+        false
+    ),
+    (
+        LK._tipc_config_set_name,
+        Tuple{
+            LK.tipc_config_t{IOBuffer, IOBuffer, IOBuffer, LK.tipc_config_kernel},
+            UInt16,
+            String,
+            Int
+        },
+        false
+    ),
+    (
+        LK.tipc_config_show_link_stats,
+        Tuple{
+            LK.tipc_config_t{IOBuffer, IOBuffer, IOBuffer, LK.tipc_config_kernel},
+            String,
+            UInt32,
+            String,
+            UInt16,
+            UInt32
+        },
+        false
+    ),
+    (
+        LK.tipc_config_reset_link_stats,
+        Tuple{
+            LK.tipc_config_t{IOBuffer, IOBuffer, IOBuffer, LK.tipc_config_kernel},
+            String,
+            UInt32,
+            String,
+            UInt16,
+            UInt32
+        },
+        false
+    ),
+    (
+        LK.tipc_config_do_these_bearers,
+        Tuple{
+            typeof(_manifest_true),
+            LK.tipc_config_t{IOBuffer, IOBuffer, IOBuffer, LK.tipc_config_kernel},
+            String
+        },
+        false
+    ),
+    (
+        LK.tipc_config_set_linkset_value,
+        Tuple{
+            LK.tipc_config_t{IOBuffer, IOBuffer, IOBuffer, LK.tipc_config_kernel},
+            String,
+            String,
+            UInt16
+        },
+        false
+    ),
+    (
+        LK._tipc_config_run,
+        Tuple{
+            LK.tipc_config_t{IOBuffer, IOBuffer, IOBuffer, LK.tipc_config_kernel},
+            Vector{String},
+            String
+        },
+        false
+    ),
+    (
+        Core.kwcall,
+        Tuple{
+            NamedTuple{(:version,), Tuple{String}},
+            typeof(LK.tipc_config_main),
+            Vector{String},
+            IOBuffer,
+            IOBuffer,
+            IOBuffer
+        },
+        false
+    )
+)
+
+function _manifest_manif_libedit(::Type{T}) where {T}
+    LD = LK.PL_local_data{T}
+    GD = LK.PL_global_data{T}
+    return (
+        # packages/libedit/libedit4pl.jl
+        (LK.get_context_from_handle, Tuple{GD, LK.Sjulia_io}, false),
+        (LK.get_context_from_ohandle, Tuple{GD, LK.Sjulia_io}, false),
+        (LK.el_with_orig, Tuple{typeof(_manifest_true), LK.el_stream{T}}, false),
+        (LK.Sfilter_read, Tuple{LK.el_stream{T}, Vector{UInt8}, Int, Int}, false),
+        (LK.Sfilter_write, Tuple{LK.el_stream{T}, Vector{UInt8}, Int, Int}, false),
+        (LK.Sfilter_close, Tuple{LK.el_stream{T}}, false),
+        (LK.Sfilter_control, Tuple{LK.el_stream{T}, Int, Nothing}, false),
+        (LK.el_oshandle, Tuple{LD, LK.IOSTREAM}, false),
+        (LK.do_read, Tuple{LD, LK.el_context{T}, Int, Ptr{UInt8}, Int}, false),
+        (LK.refresh, Tuple{LK.el_context{T}}, false),
+        (LK.terminal_size_changed, Tuple{LK.el_context{T}}, false),
+        (LK.check_terminal_size, Tuple{LK.el_context{T}}, false),
+        (LK.electric_cursor_read_char, Tuple{LK.el_context{T}, Ptr{Int32}}, false),
+        (LK.reclaim_tty, Tuple{LD, LK.el_context{T}}, false),
+        (LK._read_char, Tuple{LD, LK.el_context{T}, Ptr{Cvoid}, Ptr{Int32}}, false),
+        (LK.el_debug_tail, Tuple{LK.el_context{T}, Vector{UInt8}, Int, Int}, false),
+        (
+            LK.el_wrap_streams,
+            Tuple{
+                LD,
+                String,
+                LK.IOSTREAM,
+                LK.IOSTREAM,
+                LK.IOSTREAM,
+                Int,
+                Int,
+                Int,
+                UInt32,
+                Int
+            },
+            false
+        ),
+        (LK.line_tail_clear, Tuple{LK.el_context{T}}, false),
+        (LK.adopted_line_tail, Tuple{LK.el_context{T}}, false),
+        (LK.raw_prompt, Tuple{LD, LK.el_context{T}}, false),
+        (LK.el_old_handler, Tuple{GD, LD, Int, Vector{UInt8}}, false),
+        (LK.el_sighandler, Tuple{GD, LD, Int}, false),
+        (LK.el_run_signals, Tuple{GD, LD}, false),
+        (LK.el_leave_signals, Tuple{GD, LD}, false),
+        (LK.el_siggets, Tuple{LD, Ptr{Cvoid}, Base.RefValue{Int32}}, false),
+        (LK.update_always_signals, Tuple{GD}, false),
+        (LK.el_find_library, Tuple{LD, String}, false)
+    )
+end
+
+const _MANIFEST_MANIF_LIBEDIT_FREE = (
+    # packages/libedit/libedit4pl.jl
+    (LK.el_write_terminal, Tuple{Ptr{Cvoid}, String}, false),
+    (LK.el_bracketed_paste, Tuple{Ptr{Cvoid}, Bool}, false),
+    (LK._el_c, Tuple{Vector{UInt8}, Int}, false),
+    (LK._el_isoctal, Tuple{UInt8}, false),
+    (LK.electric_init, Tuple{Ptr{Cvoid}}, false),
+    (LK.read__fixio, Tuple{Int, Int}, false),
+    (LK.el_poll, Tuple{Int, Int}, false),
+    (LK.wait_for_input, Tuple{Ptr{Cvoid}, Int}, false),
+    (LK.utf8_chars, Tuple{Vector{UInt8}, Int}, false),
+    (LK.enc_unit, Tuple{Vector{UInt8}, Int, Int, Bool}, false),
+    (LK.el_debug, Tuple{typeof(_manifest_text)}, false),
+    (LK.tail_encoding_of, Tuple{LK.IOSTREAM}, false),
+    (LK.escape_length, Tuple{Vector{UInt8}, Int}, false),
+    (LK.prepare_signals, Tuple{Vector{Int}}, false),
+    (LK.restore_signals, Tuple{Vector{Int}}, false),
+    (LK.el_prep_term, Tuple{Ptr{Cvoid}, Bool}, false),
+    (LK.el_event_str, Tuple{LK.HistEvent}, false)
+)
+
+function _manifest_manif_jpl(::Type{T}) where {T}
+    LD = LK.PL_local_data{T}
+    GD = LK.PL_global_data{T}
+    MOD = LK.module_t{T}
+    return (
+        # packages/jpl/jpl_fli.jl
+        (LK._jpl_call, Tuple{typeof(_manifest_true), LD}, false),
+        (LK.java_thread_done, Tuple{LD}, false),
+        # packages/jpl/jpl_install.jl
+        (LK.install_jpl, Tuple{GD, LD, MOD}, false),
+        # packages/jpl/jpl_jvm.jl
+        (LK._jpl_bind_natives, Tuple{LK.jpl_statics, LD, Ptr{Cvoid}}, false),
+        # packages/jpl/jpl_natives.jl
+        (LK._jpl_with_engine, Tuple{typeof(_manifest_true), LD}, false)
+    )
+end
+
+const _MANIFEST_MANIF_JPL_FREE = (
+    # packages/jpl/jpl_fli.jl
+    (LK._jpl_value, Tuple{Tuple{Bool, Int}}, false),
+    (LK._jpl_native, Tuple{typeof(_manifest_cnull), Ptr{Cvoid}}, false),
+    (LK._jpl_engine_native, Tuple{typeof(_manifest_cnull), Ptr{Cvoid}}, false),
+    (LK.jpl_key_destructor, Tuple{LK.jpl_key_value}, false),
+    # packages/jpl/jpl_jvm.jl
+    (LK.jpl_java_home_of, Tuple{Nothing}, false),
+    (LK.jpl_java_home_of, Tuple{String}, false),
+    (LK.jpl_probe_jdk, Tuple{String, String}, false),
+    (LK.jpl_load_libjvm, Tuple{}, false),
+    (LK.jpl_set_native_library, Tuple{LK.jpl_statics, Ptr{Cvoid}, String}, false),
+    # packages/jpl/jpl_natives.jl
+    (LK.jpl_ensure_pvm_init, Tuple{LK.jpl_statics, Ptr{Cvoid}}, false),
+    (LK.jpl_test_pvm_init, Tuple{LK.jpl_statics, Ptr{Cvoid}}, false),
+    (LK.jpl_do_pvm_init, Tuple{LK.jpl_statics, Ptr{Cvoid}}, false),
+    (LK._jpl_native, Tuple{typeof(_manifest_cnull), Ptr{Cvoid}, Ptr{Cvoid}}, false),
+    # packages/jpl/jpl_pool.jl
+    (LK._jpl_thread_self_entry, Tuple{Ptr{Cvoid}, Ptr{Cvoid}}, false),
+    (LK._jpl_attach_pool_engine_entry, Tuple{Ptr{Cvoid}, Ptr{Cvoid}}, false),
+    (LK._jpl_release_pool_engine_entry, Tuple{Ptr{Cvoid}, Ptr{Cvoid}}, false),
+    (LK.Java_org_jpl7_fli_Prolog_get_1syntax, Tuple{Ptr{Cvoid}, Ptr{Cvoid}}, false)
+)
+
+function _manifest_manif_sweep(::Type{T}) where {T}
+    LD = LK.PL_local_data{T}
+    return (
+        # packages/sweep/sweep.jl
+        (LK._sweep_is_initialized, Tuple{LD}, false),
+        (LK._sweep_cleanup, Tuple{LD}, false)
+    )
+end
+
+const _MANIFEST_MANIF_SWEEP_FREE = (
+    # packages/sweep/sweep.jl
+    (LK._emacs_fn, Tuple{Ptr{Cvoid}, Int}, false),
+    (LK._em_intern, Tuple{Ptr{Cvoid}, String}, false),
+    (LK._em_funcall, Tuple{Ptr{Cvoid}, Ptr{Cvoid}, Vector{Ptr{Cvoid}}}, false),
+    (LK._em_make_string, Tuple{Ptr{Cvoid}, String, Int}, false),
+    (LK._em_is_not_nil, Tuple{Ptr{Cvoid}, Ptr{Cvoid}}, false),
+    (LK._sweep_cstr, Tuple{Vector{UInt8}}, false),
+    (LK._sweep_guard, Tuple{typeof(_manifest_cnull), Ptr{Cvoid}}, false),
+    (LK._sweep_entry, Tuple{typeof(_manifest_cnull), Ptr{Cvoid}}, false),
+    (LK._sweep_defalias, Tuple{Ptr{Cvoid}, String, Int, Int, Ptr{Cvoid}, String}, false)
+)
+
+const _MANIFEST_MANIF_SSL_FREE = (
+    # packages/ssl/crypto4pl.jl
+    (LK.crypto_lib_init, Tuple{}, false),
+    (LK.crypto_lib_exit, Tuple{}, false),
+    # packages/ssl/cryptolib.jl
+    (LK.ssl_deb, Tuple{Int, String, Base.RefValue{Int}}, false),
+    # packages/ssl/ssl4pl.jl
+    (LK.ssl_err, Tuple{String}, false),
+    (LK.read_method_init, Tuple{}, false),
+    (LK.with_read_bio, Tuple{typeof(_manifest_cnull), LK.IOSTREAM}, false),
+    (LK.write_text_method_init, Tuple{}, false),
+    # packages/ssl/ssl4pl_io.jl
+    (LK.write_method_init, Tuple{}, false)
+)
+
+function _manifest_manif_pdt(::Type{T}) where {T}
+    return (
+        # packages/PDT/pdt_console.jl
+        (LK.pdt_with_orig, Tuple{typeof(_manifest_true), LK.pdt_stream{T}}, false),
+        (LK.Sfilter_read, Tuple{LK.pdt_stream{T}, Vector{UInt8}, Int, Int}, false),
+        (LK.Sfilter_write, Tuple{LK.pdt_stream{T}, Vector{UInt8}, Int, Int}, false),
+        (LK.Sfilter_close, Tuple{LK.pdt_stream{T}}, false),
+        (LK.Sfilter_control, Tuple{LK.pdt_stream{T}, Int, Nothing}, false),
+        (LK.Sfilter_seek_slots, Tuple{LK.pdt_stream{T}}, false),
+        (LK.Sfilter_seek64, Tuple{LK.pdt_stream{T}, Int, Int}, false)
+    )
+end
+
+const _MANIFEST_MANIF_PDT_FREE = (
+# packages/PDT/pdt_console.jl
+    (
+    LK.pdt_with_functions,
+    Tuple{typeof(_manifest_true), LK.IOSTREAM, LK.IOFUNCTIONS, Nothing},
+    false
+),
+)
+
+function _manifest_manif_odbc(::Type{T}) where {T}
+    LD = LK.PL_local_data{T}
+    return (
+        # packages/odbc/odbc.jl
+        (
+            Core.kwcall,
+            Tuple{
+                NamedTuple{(:library,), Tuple{String}},
+                typeof(LK.odbc_symbol),
+                LD,
+                LK.odbc_state{T},
+                String
+            },
+            false
+        ),
+        (LK._odbc_null_atom, Tuple{LD}, false),
+        (LK._odbc_is, Tuple{LD, T, Symbol}, false),
+        (LK._odbc_free_connect, Tuple{LD, LK.odbc_state{T}, Ptr{Cvoid}}, false),
+        (
+            LK._odbc_set_connect_attr,
+            Tuple{LD, LK.odbc_state{T}, Ptr{Cvoid}, Int32, Int, Int32},
+            false
+        ),
+        (LK._odbc_environment, Tuple{LD, LK.odbc_state{T}, Int}, false)
+    )
+end
+
+function _manifest_manif_swipy(::Type{T}) where {T}
+    LD = LK.PL_local_data{T}
+    return (
+    # packages/swipy/mod_swipl_module.jl
+        (
+        LK._swipl_with_engine,
+        Tuple{typeof(_manifest_cnull), LK.mod_swipl_module_api_t, LD},
+        false
+    ),
+    )
+end
+
+const _MANIFEST_MANIF_SWIPY_FREE = (
+    # packages/swipy/janus_unify.jl
+    (LK._unify_type_of, Tuple{Ptr{Cvoid}}, false),
+    # packages/swipy/mod_swipl_module.jl
+    (LK._swipl_guard, Tuple{typeof(_manifest_cnull)}, false)
+)
+
+function _manifest_manif_kernel(::Type{T}) where {T}
+    LD = LK.PL_local_data{T}
+    GD = LK.PL_global_data{T}
+    CTX = LK.control_t{T}
+    return (
+        # src/gd_template.jl
+        (LK._init_encoding_flag!, Tuple{GD, LK.IOENC}, false),
+        # src/os/pl-file.jl
+        (LK.erase_stream_exception!, Tuple{LD, LK.StreamException{T}}, false),
+        # src/os/pl-os.jl
+        (LK._user_fileno, Tuple{LD, LK.IOSTREAM}, false),
+        # src/os/pl-prologflag.jl
+        (LK.lookupFlag, Tuple{GD, UInt64, LD}, false),
+        (LK._set_prolog_flag_by_term, Tuple{GD, LD, String, Bool, UInt32}, false),
+        (LK.PL_set_prolog_flag, Tuple{GD, LD, String, Bool, UInt32}, false),
+        (LK.PL_set_prolog_flag, Tuple{GD, LD, String, String}, false),
+        (LK.PL_set_prolog_flag, Tuple{GD, LD, String, Int}, false),
+        # src/os/pl-stream.jl
+        (LK.Sclearerr, Tuple{LK.IOSTREAM, LD}, false),
+        (LK.Sset_exception, Tuple{LK.IOSTREAM, LK.StreamException{T}, LD}, false),
+        (LK.Sset_filter, Tuple{LK.IOSTREAM, LK.IOSTREAM, LD}, false),
+        (LK.Sgcclose, Tuple{LK.IOSTREAM, Int, LD}, false),
+        (LK.unallocStream, Tuple{LK.IOSTREAM, IOBuffer, LD}, false),
+        (LK.Srelease, Tuple{LK.IOSTREAM, LD}, false),
+        # src/pl-alloc.jl
+        (LK.hasStackSpace, Tuple{LD, Int, Int}, false),
+        (LK.f_ensureStackSpace, Tuple{LD, Int, Int}, false),
+        (LK.f_ensureStackSpace, Tuple{LD, Int, Int, Int}, false),
+        (LK.ensureStackSpace_ex, Tuple{LD, Int, Int}, false),
+        (LK.ensureStackSpace_ex, Tuple{LD, Int, Int, Int}, false),
+        (LK.free_lingering!, Tuple{LK.definition{T}, UInt64, GD}, false),
+        # src/pl-atom.jl
+        (LK.rehashAtoms, Tuple{LK.atoms_t, LD}, false),
+        # src/pl-comp.jl
+        (LK.forAtomsInClause, Tuple{typeof(_manifest_true), GD, LK.Clause{T}, LD}, false),
+        # src/pl-dbref.jl
+        (LK._clause_serial!, Tuple{GD, LK.Clause{T}}, false),
+        (LK.clause_serial, Tuple{GD, LK.Clause{T}}, false),
+        (LK._lookup_recref, Tuple{GD, LD, LK.recordRef{T, LK.recordList{T}}}, false),
+        (LK._record_serial!, Tuple{GD, LK.recordRef{T, LK.recordList{T}}}, false),
+        # src/pl-dde-win.jl
+        (
+            LK.dde_win32_state,
+            Tuple{LD, Vector{UInt64}, Vector{UInt64}, ReentrantLock},
+            false
+        ),
+        (
+            LK.dde_win32_callback,
+            Tuple{
+                LK.dde_win32_api{T},
+                UInt32,
+                UInt32,
+                UInt64,
+                UInt64,
+                UInt64,
+                UInt64,
+                UInt64,
+                UInt64
+            },
+            false
+        ),
+        (
+            LK._dde_call,
+            Tuple{
+                typeof(_manifest_foreign),
+                LD,
+                LK.dde_state{T, LK.dde_win32_api{T}},
+                Int,
+                typeof(_manifest_true)
+            },
+            false
+        ),
+        # src/pl-dict.jl
+        (LK._dict_pair_cells!, Tuple{LD, Int, UInt64}, false),
+        # src/pl-event.jl
+        (LK._event_function, Tuple{GD, Int}, false),
+        # src/pl-fli.jl
+        (LK.pl_track_atom2_va, Tuple{LD, Int, Int, CTX}, false),
+        (LK.lookupUCSAtom, Tuple{LK.atoms_t, Vector{UInt32}, Int, LD}, false),
+        (LK.PL_new_blob, Tuple{LD, Vector{UInt8}, Int, LK.PL_blob_t, Nothing}, false),
+        (
+            LK.PL_unify_blob,
+            Tuple{LD, Int, Vector{UInt8}, Int, LK.PL_blob_t, Nothing},
+            false
+        ),
+        (LK.PL_put_blob, Tuple{LD, Int, Vector{UInt8}, Int, LK.PL_blob_t, Nothing}, false),
+        # src/pl-gc.jl
+        (LK.markPredicatesInEnvironments!, Tuple{LD, GD}, false),
+        # src/pl-incl.jl
+        (
+            Base.iterate,
+            Tuple{
+                LK.name_table{UInt64, LK._operator{T}},
+                Tuple{LK.name_kvs{UInt64, LK._operator{T}}, Int}
+            },
+            false
+        ),
+        (
+            Base.deepcopy_internal,
+            Tuple{LK.name_table{UInt64, LK._operator{T}}, IdDict{Any, Any}},
+            false
+        ),
+        (Base.deepcopy_internal, Tuple{LK.indirect_table{T}, IdDict{Any, Any}}, false),
+        (LK._definition_ref_block, Tuple{Type{T}, Int}, false),
+        (Base.length, Tuple{LK.definition_refs{T}}, false),
+        (Base.isempty, Tuple{LK.definition_refs{T}}, false),
+        # src/pl-index.jl
+        (LK.freeClauseListRef!, Tuple{LK.ClauseRef{T}, GD}, false),
+        (LK.unallocClauseIndexTableEntries!, Tuple{LK.ClauseIndex{T}, GD}, false),
+        (LK.gcClauseList!, Tuple{LK.ClauseList{T}, LK.dirty_def_info{T}, UInt64}, false),
+        (
+            LK.gcClauseBucket!,
+            Tuple{
+                GD,
+                LK.definition{T},
+                LK.ClauseBucket{T},
+                UInt32,
+                Bool,
+                LK.dirty_def_info{T},
+                UInt64
+            },
+            false
+        ),
+        (
+            LK.cleanClauseIndex!,
+            Tuple{
+                GD,
+                LK.definition{T},
+                LK.ClauseList{T},
+                LK.ClauseIndex{T},
+                LK.dirty_def_info{T},
+                UInt64
+            },
+            false
+        ),
+        (
+            LK.cleanClauseIndexes!,
+            Tuple{GD, LK.definition{T}, LK.ClauseList{T}, LK.dirty_def_info{T}, UInt64},
+            false
+        ),
+        (
+            LK.replaceIndex!,
+            Tuple{
+                LK.definition{T},
+                LK.ClauseList{T},
+                Vector{Union{Nothing, LK.ClauseIndex{T}}},
+                Int,
+                LK.ClauseIndex{T},
+                GD
+            },
+            false
+        ),
+        (
+            LK.deleteIndexP!,
+            Tuple{
+                LK.definition{T},
+                LK.ClauseList{T},
+                Vector{Union{Nothing, LK.ClauseIndex{T}}},
+                Int,
+                GD
+            },
+            false
+        ),
+        # src/pl-inline.jl
+        (LK._field_ptr, Tuple{LK.trie{T}, Val{:clause}}, false),
+        (LK.COMPARE_AND_SWAP_ATOM, Tuple{LK.trie{T}, Val{:clause}, UInt64, UInt64}, false),
+        # src/pl-modul.jl
+        (
+            LK._lookupModule!,
+            Tuple{LK.module_table{T}, LK.PL_code_data, T, Bool, LK.atoms_t},
+            false
+        ),
+        # src/pl-ressymbol.jl
+        (LK._reserved_symbol_bytes, Tuple{T}, false),
+        # src/pl-setup.jl
+        (LK._new_permanent_ref!, Tuple{LD}, false),
+        # src/pl-supervisor.jl
+        (LK.freeCodes, Tuple{Vector{UInt64}, GD, LD}, false),
+        (LK.free_codes_ptr, Tuple{Vector{UInt64}, GD}, false),
+        (LK.free_codes_ptr, Tuple{Vector{UInt64}, GD, LD}, false),
+        (LK.freeSupervisor, Tuple{GD, LK.definition{T}, Vector{UInt64}, Bool, LD}, false),
+        (LK.freeCodesDefinition!, Tuple{GD, LK.definition{T}, Bool, LD}, false),
+        (LK._create_wrapped_supervisor!, Tuple{GD, LK.closure{T}}, false),
+        (LK.createForeignSupervisor!, Tuple{LK.definition{T}, Int, LD}, false),
+        # src/pl-tabling.jl
+        (LK.install_shared_table, Tuple{GD, LK.trie{T}, Int, LK.trie{T}, LD}, false),
+        (
+            LK.remove_conditional_answer,
+            Tuple{GD, LK.spf_agenda{T}, LK.trie{T}, Int, LD},
+            false
+        ),
+        (
+            LK.propagate_to_answer,
+            Tuple{
+                GD,
+                LK.spf_agenda{T},
+                LK.worklist{T, LK.tbl_component{T}},
+                Int,
+                Bool,
+                LK.trie{T},
+                Int,
+                LD
+            },
+            false
+        ),
+        (
+            LK.propagate_result,
+            Tuple{GD, LK.spf_agenda{T}, LK.worklist{T, LK.tbl_component{T}}, Int, Bool, LD},
+            false
+        ),
+        # src/pl-thread.jl
+        (LK.update_debug_mode_from_class, Tuple{LD, Nothing, LD}, false),
+        (LK.markPredicatesHostEngines, Tuple{GD, LD}, false),
+        (LK._set_def_ref!, Tuple{LK.definition_refs{T}, Int, LK.definition_ref{T}}, false),
+        (LK._keep_cputime_base!, Tuple{GD, LK.PL_thread_info{T}}, false),
+        (LK._cputime_since_start, Tuple{GD, LK.PL_thread_info{T}, Bool}, false),
+        # src/pl-trace.jl
+        (LK.debugmode, Tuple{LD, Bool, Nothing, UInt32, LD}, false),
+        # src/pl-trie.jl
+        (LK.free_trie_node, Tuple{LK.trie{T}, Int}, false),
+        (LK.free_chunk_list, Tuple{LK.trie{T}, LK.trie_node_chunk}, false),
+        (LK.free_node_chunks, Tuple{LK.trie{T}}, false),
+        (LK.sweep_node_chunks, Tuple{LK.trie{T}}, false),
+        (LK.stat_trie, Tuple{GD, LK.trie{T}}, false),
+        (LK._trie_symbol_set!, Tuple{GD, LK.trie{T}, UInt64}, false),
+        (LK.trie_gen_raw, Tuple{LD, LK.trie{T}, Int, Int, Int, Int, Int, CTX, Int}, false),
+        (LK.release_trie_ref, Tuple{LD, UInt64}, false),
+        # src/pl-wrap.jl
+        (LK.unregisterWrappedSupervisor, Tuple{GD, Vector{UInt64}, LD}, false),
+        # src/pl-write.jl
+        (LK.unquoted_atom, Tuple{T, Int, Bool}, false),
+        (LK._dot_in_atom, Tuple{LK.write_options{T}}, false),
+        # src/pl-zip.jl
+        (LK.close_zipper, Tuple{LK.zipper{LD}, LD}, false),
+        (LK._zip_source_closer!, Tuple{LK.ZMemSource, LK.ZMemStream, LD}, false),
+        (LK._zip_source_closer!, Tuple{LK.ZFileSource, LK.IOSTREAM, LD}, false),
+        (LK._zip_source_closer!, Tuple{LK.ZStreamSource{LD}, LK.IOSTREAM, LD}, false)
+    )
+end
+
+const _MANIFEST_MANIF_KERNEL_FREE = (
+    # src/os/pl-stream.jl
+    (LK.Swrite_julia_io, Tuple{LK.Sjulia_io, Vector{UInt8}, Int, Int, LK.IOSTREAM}, false),
+    # src/os/windows/pl-os-win.jl
+    (LK.PrologPath_xos, Tuple{LK.XosState, String}, false),
+    (LK._drv_at, Tuple{String, Int}, false),
+    (LK._drv_letter, Tuple{UInt8}, false),
+    (LK.IS_DIR_SEPARATOR_drives, Tuple{UInt8}, false),
+    (
+        Core.kwcall,
+        Tuple{NamedTuple{(:mingw,), Tuple{Bool}}, typeof(LK.IsAbsolutePath_drives), String},
+        false
+    ),
+    (LK.IsAbsolutePath_drives, Tuple{String}, false),
+    (LK.isDriveRelativePath_drives, Tuple{String}, false),
+    (LK.GetCurrentDriveLetter, Tuple{typeof(_manifest_int)}, false),
+    # src/os/windows/pl-stream-win.jl
+    (LK.Swinhandle, Tuple{typeof(_manifest_cnull), LK.IOSTREAM}, false),
+    (LK.Swinpseudoconsole, Tuple{LK.IOSTREAM}, false),
+    (LK.Swinrelease_pseudoconsole, Tuple{LK.IOSTREAM}, false),
+    (LK.Swinsock, Tuple{LK.IOSTREAM}, false),
+    (LK.win_isatty, Tuple{typeof(_manifest_cnull), typeof(_manifest_true), Int}, false),
+    # src/os/windows/uxnt-win.jl
+    (LK._xos_find_data_name, Tuple{Vector{UInt8}}, false),
+    (LK._xos_file_identity, Tuple{Vector{UInt32}}, false),
+    (LK._xos_attribute_size, Tuple{Vector{UInt32}}, false),
+    # src/os/windows/win32_nt.jl
+    (LK._win32_startupinfo, Tuple{LK.StartupInfoW}, false),
+    (LK._win32_latin1, Tuple{Vector{UInt8}}, false),
+    (LK._win32_units, Tuple{Vector{UInt8}, Int}, false),
+    (LK._win32_dword, Tuple{Vector{UInt8}}, false),
+    (LK._win32_hi, Tuple{UInt64}, false),
+    (LK._win32_lo, Tuple{UInt64}, false),
+    # src/pl-atom.jl
+    (LK._unregister_oops, Tuple{LK.atom, Bool}, false),
+    # src/pl-gc.jl
+    (LK._membarrier, Tuple{}, false),
+    # src/pl-incl.jl
+    (Base.deepcopy_internal, Tuple{LK.trie_node_chunk, IdDict{Any, Any}}, false),
+    (Base.deepcopy_internal, Tuple{LK.trie_chunk_list, IdDict{Any, Any}}, false),
+    (Base.deepcopy_internal, Tuple{LK.trie_arena{LK.trie_node}, IdDict{Any, Any}}, false),
+    # src/pl-init.jl
+    (Base.showerror, Tuple{IOBuffer, LK.ProcessEnded}, false),
+    (Base.showerror, Tuple{IOBuffer, LK.dde_callback_error}, false),   # src/pl-dde-win.jl
+    (LK._strtod, Tuple{Vector{UInt8}, Int64}, false),       # packages/sgml/xsd.jl; once, not in a per-type block
+    (LK.sysError, Tuple{Nothing, String}, false),
+    (LK.fatalError, Tuple{Nothing, String}, false),
+    (LK.emacs_module_init, Tuple{Ptr{Cvoid}}, false),
+    # src/pl-nt-win.jl
+    (LK._nt_hkey, Tuple{Symbol}, false),
+    (LK._nt_hkey, Tuple{Ptr{Cvoid}}, false),
+    (LK._nt_reg_value, Tuple{Int, Vector{UInt8}, Int}, false),
+    # src/pl-proc.jl
+    (LK.GEN_TRMAX, Tuple{UInt64}, false),
+    # src/pl-thread.jl
+    (LK._access_word, Tuple{LK.functor_table}, false),
+    # src/pl-write.jl
+    (LK.atomType, Tuple{String, Int, Bool}, false),
+    (LK.unquoted_atomW, Tuple{String, LK.IOSTREAM, Int, Bool}, false)
+)
 
 const _DISPATCH_MANIFEST_TUPLE = (
     _MANIFEST_ONCE_FREE...,
@@ -15530,10 +17514,39 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.PlSymbolW, Tuple{Int64}, true),
     (LK.PlUpperW, Tuple{Int64}, true),
     (LK.S__close, Tuple{LK.IOSTREAM, Int64}, false),
+    # S13CIFIX1: the engine as the callers hold it, of no one term type; and the signal block they belong to
+    (LK.S__close, Tuple{LK.IOSTREAM, Int64, Union{Nothing, LK.AbstractLocalData}}, false),
+    (LK.Sclose, Tuple{LK.IOSTREAM, Union{Nothing, LK.AbstractLocalData}}, false),
+    (
+        LK.S__erase_exception,
+        Tuple{LK.IOSTREAM, Union{Nothing, LK.AbstractLocalData}},
+        false
+    ),
+    (
+        LK.S__poll,
+        Tuple{Union{Nothing, LK.AbstractLocalData}, LK.Sjulia_io, Int32, Int16, Int64},
+        false
+    ),
+    (
+        LK.S__poll,
+        Tuple{
+            Union{Nothing, LK.AbstractLocalData}, Vector{Union{Nothing, LK.Sjulia_io}},
+            Vector{LK._PollFd}, Int64
+        },
+        false
+    ),
+    (LK.S__engine, Tuple{LK.IOSTREAM}, false),
+    (LK.S__signalled, Tuple{LK.AbstractLocalData}, false),
+    (LK.S__handle_signals, Tuple{LK.IOSTREAM}, false),
+    (LK.S__uv_holds, Tuple{LK.Sjulia_io, Int16}, false),
+    (LK.S__uv_ready, Tuple{Base.PipeEndpoint}, false),
+    (LK.S__uv_ready, Tuple{IOStream}, false),
+    (LK.S__julia_io, Tuple{LK.IOSTREAM}, false),
     (LK.S__fillbuf, Tuple{LK.IOSTREAM}, false),
     (LK.S__wait, Tuple{LK.IOSTREAM}, false),
     (LK.S__interrupted, Tuple{LK.IOSTREAM}, false),
     (LK.S__may_block, Tuple{LK.Sjulia_io}, false),
+    (LK.S__other_way, Tuple{Int32, Int16}, false),   # S13CIFIX24
     (LK.S__await_fd, Tuple{LK.Sjulia_io, Int32, Int16, LK.IOSTREAM}, false),
     (LK.S__await_uv, Tuple{Base.PipeEndpoint, LK.IOSTREAM}, false),
     (LK.S__flushbuf, Tuple{LK.IOSTREAM}, false),
@@ -15604,6 +17617,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.Sclose_string, Tuple{LK.IOSTREAM}, false),
     (LK.Sfeof, Tuple{LK.IOSTREAM}, false),
     (LK.Sferror, Tuple{LK.IOSTREAM}, true),
+    (LK._set_errno, Tuple{Cint}, true),
     (LK.Sflush, Tuple{LK.IOSTREAM}, false),
     (LK.Sflush_julia_io, Tuple{LK.Sjulia_io}, false),
     (LK.Sfpasteof, Tuple{LK.IOSTREAM}, true),
@@ -17139,7 +19153,71 @@ const _DISPATCH_MANIFEST_TUPLE = (
     _manifest_s13mrow(_M1)...,
     _manifest_s13mrow(_M2)...,
     _manifest_s13mrow(_M3)...,
-    _MANIFEST_S13MROW_FREE...
+    _MANIFEST_S13MROW_FREE...,
+    _manifest_manif_bdb(_M1)...,
+    _manifest_manif_bdb(_M2)...,
+    _manifest_manif_bdb(_M3)...,
+    _MANIFEST_MANIF_BDB_FREE...,
+    _manifest_manif_clib(_M1)...,
+    _manifest_manif_clib(_M2)...,
+    _manifest_manif_clib(_M3)...,
+    _MANIFEST_MANIF_CLIB_FREE...,
+    _MANIFEST_MANIF_JSON_FREE...,
+    _MANIFEST_MANIF_NLP_FREE...,
+    _MANIFEST_MANIF_PCRE_FREE...,
+    _MANIFEST_MANIF_REDIS_FREE...,
+    _manifest_manif_table(_M1)...,
+    _manifest_manif_table(_M2)...,
+    _manifest_manif_table(_M3)...,
+    _MANIFEST_MANIF_TABLE_FREE...,
+    _MANIFEST_MANIF_YAML_FREE...,
+    _manifest_manif_zlib(_M1)...,
+    _manifest_manif_zlib(_M2)...,
+    _manifest_manif_zlib(_M3)...,
+    _manifest_manif_sgml(_M1)...,
+    _manifest_manif_sgml(_M2)...,
+    _manifest_manif_sgml(_M3)...,
+    _MANIFEST_MANIF_SGML_FREE...,
+    _manifest_manif_cpp(_M1)...,
+    _manifest_manif_cpp(_M2)...,
+    _manifest_manif_cpp(_M3)...,
+    _MANIFEST_MANIF_CPP_FREE...,
+    _manifest_manif_semweb(_M1)...,
+    _manifest_manif_semweb(_M2)...,
+    _manifest_manif_semweb(_M3)...,
+    _MANIFEST_MANIF_SEMWEB_FREE...,
+    _manifest_manif_tipc(_M1)...,
+    _manifest_manif_tipc(_M2)...,
+    _manifest_manif_tipc(_M3)...,
+    _MANIFEST_MANIF_TIPC_FREE...,
+    _manifest_manif_libedit(_M1)...,
+    _manifest_manif_libedit(_M2)...,
+    _manifest_manif_libedit(_M3)...,
+    _MANIFEST_MANIF_LIBEDIT_FREE...,
+    _manifest_manif_jpl(_M1)...,
+    _manifest_manif_jpl(_M2)...,
+    _manifest_manif_jpl(_M3)...,
+    _MANIFEST_MANIF_JPL_FREE...,
+    _manifest_manif_sweep(_M1)...,
+    _manifest_manif_sweep(_M2)...,
+    _manifest_manif_sweep(_M3)...,
+    _MANIFEST_MANIF_SWEEP_FREE...,
+    _MANIFEST_MANIF_SSL_FREE...,
+    _manifest_manif_pdt(_M1)...,
+    _manifest_manif_pdt(_M2)...,
+    _manifest_manif_pdt(_M3)...,
+    _MANIFEST_MANIF_PDT_FREE...,
+    _manifest_manif_odbc(_M1)...,
+    _manifest_manif_odbc(_M2)...,
+    _manifest_manif_odbc(_M3)...,
+    _manifest_manif_swipy(_M1)...,
+    _manifest_manif_swipy(_M2)...,
+    _manifest_manif_swipy(_M3)...,
+    _MANIFEST_MANIF_SWIPY_FREE...,
+    _manifest_manif_kernel(_M1)...,
+    _manifest_manif_kernel(_M2)...,
+    _manifest_manif_kernel(_M3)...,
+    _MANIFEST_MANIF_KERNEL_FREE...
 )
 
 """
@@ -17248,21 +19326,20 @@ const JET_DISPATCH_ALLOWED = [
 "The stream function family around the allowed dispatch: `(f, argument types, the JET reports of f's analysis)`; every report of `S_read` is the allowed one."
 const JET_DISPATCH_FAMILY = [
     (LK.S_read, Tuple{LK.IOSTREAM, Vector{UInt8}, Int64, Int64}, 2),
-    (LK.S_write, Tuple{LK.IOSTREAM, Vector{UInt8}, Int64, Int64}, 1),
+    (LK.S_write, Tuple{LK.IOSTREAM, Vector{UInt8}, Int64, Int64}, 0),
     (LK.S_close, Tuple{LK.IOSTREAM}, 1),
     (LK.S_read_wrapped, Tuple{LK.IOSTREAM, Vector{UInt8}, Int, Int}, 1),
     (LK.S_close_wrapped, Tuple{LK.IOSTREAM}, 1),
     (LK.S_seek64, Tuple{LK.IOSTREAM, Int64, Int}, 1),
     (LK.Swrite_stderr, Tuple{LK.IOSTREAM, Vector{UInt8}, Int, Int}, 1),
     # STREAMX (pending Shivaji's word, Q2): the barrier functions hold one allowed dispatch each, and the callers reach it:
-    # the counts below are what the structure predicts (MEASURE ON THE LANE with `_sa_opt_reports`; `S_read` has its own
-    # Sread_user and, through S_read_wrapped, the Sread_filter one; a JET analysis sees the dispatch only while the
-    # `Sfilter_*` function has more than its default method, so the lane run decides these numbers).
+    # the counts are those of CI job 159770013815 (`S_read` has its own Sread_user and, through S_read_wrapped, the
+    # Sread_filter one). `Swrite_filter` has none: it calls through an inference barrier (`invokelatest`), which JET does
+    # not report as a dispatch.
     (LK.Sread_filter, Tuple{LK.IOSTREAM, Vector{UInt8}, Int64, Int64}, 1),
-    (LK.Swrite_filter, Tuple{LK.IOSTREAM, Vector{UInt8}, Int64, Int64}, 1
-    ),
+    (LK.Swrite_filter, Tuple{LK.IOSTREAM, Vector{UInt8}, Int64, Int64}, 0),
     (LK.Sclose_filter, Tuple{LK.IOSTREAM}, 1),
-    (LK.S_control, Tuple{LK.IOSTREAM, Int64, Nothing}, 2),              # S13DIVSTR8: by itself and through controlWrappedIO (predicted)
+    (LK.S_control, Tuple{LK.IOSTREAM, Int64, Nothing}, 1),              # in S_control_wrapped, by itself and through controlWrappedIO
     (LK.S_control_wrapped, Tuple{LK.IOSTREAM, Int64, Nothing}, 1),
     # S13FSEEK: the seek barriers; `S_has_seek` and `S_has_seek_member` reach the slots' one.
     (LK.Sseek_filter, Tuple{LK.IOSTREAM, Int64, Int}, 1),
@@ -17301,10 +19378,8 @@ const L1C_ALLOC_EXEMPT = [
     (LK.PL_is_string, "L1e", :cold),
     (LK.PL_is_atom, "L1e", :cold), (LK.PL_is_atomic, "L1e", :cold),
     (LK.PL_is_number, "L1e", :cold),
-    # the value tests the six checked functions share with `@TYPE_TEST`
-    (LK._isInteger_p, "L1e", :cold), (LK._isFloat_p, "L1e", :cold),
-    (LK._isRational_p, "L1e", :cold), (LK._isTerm_p, "L1e", :cold),
-    (LK._isCallable_p, "L1e", :cold), (LK._isString_p, "L1e", :cold),
+    # (the value tests six of these share with `@TYPE_TEST`, `_isInteger_p` and its like, have no entry: they are new since L1c, and
+    # this ratchet lists only what was allocation-free before it, as PL_is_blob; their rows are marked allocating)
     (LK.PL_is_variable, "L1e", :cold),
     # first-argument indexing: on the WORDS since L1c sub-commit 5 (2026-10-16) — no export in the
     # hot path (nreverse/qsort: measured) — but the frame and cell forms still REACH the boundary
@@ -17332,27 +19407,22 @@ const L1C_ALLOC_EXEMPT_MAX = 17
 # every other callee on its own, since a site in a callee with several callers carries no run-loop frame.
 # Each names its kind:
 #   `:growth`  — CHECKED: every site lies under a frame of `SPAN_GROWTH_FRAMES` (a stack or vector grows)
-#   `:cold`    — off the hot path (not checked): the cold import, an atom's first word in an engine,
-#                the first call of an undefined predicate, a cut that runs a cleanup handler
+#   `:cold`    — off the hot path (not checked): the cold import, the first call of an undefined
+#                predicate, a cut that runs a cleanup handler, a stack that grows, the tracer
 #   `:error`   — the loop takes it only to raise or recover (not checked)
 #   `:builtin` — the built-in a foreign call runs (not checked); only from the foreign path's spans
 # Triage of the first run: evidence/alloccheck/2026-10-24.md in the audit channel. A NEW entry joins
 # this list with its kind and reason — never silently; an entry no span calls any more fails the test.
+# No entry is of kind `:growth` since S13SPAN: the three there were (`_growend_internal!`, `_growGlobalStack!`,
+# `_slot_store_var!`) and `_atom_word!`, `_compound_word!` were called by the `_slot_store!` that `L_ATOM` inlined.
+# What the loop still reaches of them lies below the `:cold` entries `_slot_store_opaque!`, `_slot_link!`,
+# `_cell_link!` and `_cell_link_lower!`. The kind stays for a callee that allocates only when a vector grows.
 "The kinds of a span-callee exemption."
 const SPAN_CALLEE_KINDS = (:growth, :cold, :error, :builtin)
 "The frames a `:growth` callee's sites must lie under."
 const SPAN_GROWTH_FRAMES = (:_growend_internal!, :_growGlobalStack!)
 "The span callees that may allocate: (function, kind, reason)."
 const SPAN_CALLEE_EXEMPT = [
-    (Base._growend_internal!, :growth, "a vector push that grows"),
-    (LK._growGlobalStack!, :growth, "the global stack grows"),
-    (LK._slot_store_var!, :growth, "f3-2: a fresh cell, on the global stack"),
-    (
-        LK._atom_word!,
-        :cold,
-        "an atom's first word in an engine (the cache misses, the table is read)"
-    ),
-    (LK._compound_word!, :cold, "the cold import (counted: ld.cold_imports)"),
     (
         LK._slot_link!,
         :cold,
@@ -17434,8 +19504,74 @@ const SPAN_CALLEE_EXEMPT = [
         "watched frame never reaches it"
     ),
     (LK.error_foreign_return_code, :error, "a built-in returned a bad value"),
-    (LK.outOfStack!, :error, "a stack overflow raises"),
-    (LK.resumeAfterException, :error, "an exception unwinds the frames"),
+    # S13SPAN (audit D-1694 item 1): each reason is read from the call site in the run loop (src/pl-wam.jl). `_slot_store!` and
+    # `inference_safepoint` have no entry: `L_ATOM` calls `_slot_store_opaque!`, and the safepoint is inlined, so its own tests are
+    # sites of the loop and only its two calls below are excused.
+    (
+        LK._slot_store_opaque!,
+        :cold,
+        "L_ATOM, only when the operand holds no atom word (`hc_w == 0`): the clause has a grounded value that is no atom, number or string " *
+        "(NUM_OTHER), which no Prolog text can write; an atom's word is stored by the label itself. It makes a value-table entry"
+    ),
+    (
+        LK._scheduler_turn,
+        :cold,
+        "depart_or_retry_continue through the inlined `inference_safepoint`, at every 2^14th inference and only while the alarm scheduler runs " *
+        "(`scheduler_running`: a program that has an alarm set, packages/clib/time.jl): a task switch"
+    ),
+    (
+        LK.os_signals_turn!,
+        :cold,
+        "depart_or_retry_continue through the inlined `inference_safepoint`, at every 2^14th inference and only when `os_signals_due`: the " *
+        "handlers of OS signals are installed, on thread 1, and a signal came or 10 ms passed since the last turn. A turn of Julia's event loop"
+    ),
+    (
+        LK.f_ensureStackSpace,
+        :cold,
+        "depart_or_retry_continue, only when `hasStackSpace(ld, 0)` is false: the global stack or the trail is at its modelled size and grows " *
+        "(it doubles), or the overflow is raised"
+    ),
+    (
+        LK.ensureLocalSpace,
+        :cold,
+        "helper_I_FEXITNDET through the inlined `PL_open_foreign_frame`, only when a foreign predicate returned with `PL_yield_address` " *
+        "(`YIELD_PTR` in its context): the query is left"
+    ),
+    (
+        LK.profCall,
+        :cold,
+        "depart_alerted, only while the profiler is active (`ld.profile.active != PROF_INACTIVE`, pl-vmi.c `Profile(...)`): a node of the call " *
+        "tree is made at the first call from a parent"
+    ),
+    (
+        LK.record_coverage,
+        :cold,
+        "depart_alerted through the inlined `Coverage`, only while coverage is collected (`ld.coverage.active != 0`, pl-coverage.h): a counter " *
+        "is made at a site's first visit"
+    ),
+    (
+        LK.tracePort,
+        :cold,
+        "depart_alerted (CALL_PORT) and I_CUT (CUT_CALL_PORT), only in debug mode (`ld.debugstatus_debugging`, pl-vmi.c `if ( " *
+        "debugstatus.debugging )`): the tracer can print and run goals"
+    ),
+    (
+        LK.raiseStackOverflow,
+        :error,
+        "depart_or_retry_continue, only when the stacks are over the limit or could not grow: it builds and raises the overflow, and the loop " *
+        "goes to b_throw. (It calls `outOfStack!`, which had the entry while this function was inlined)"
+    ),
+    (
+        LK.PL_clear_foreign_exception,
+        :error,
+        "helper_I_FEXITDET and helper_I_FEXITNDET, only when a built-in succeeded with an exception still pending (`ld.exception_term != 0`): it " *
+        "prints a message and drops the exception. (It calls `resumeAfterException`, which had the entry while this function was inlined)"
+    ),
+    (
+        LK.PL_error,
+        :error,
+        "helper_I_FEXITNDET, only when a foreign predicate yields in a query without `PL_Q_ALLOW_YIELD`: the permission error, then b_throw"
+    ),
     (LK._fcall_va, :builtin, "V5a2: the built-ins' dispatch tree"),
     (LK._fcall_det, :builtin, "V5a2: the FRG built-ins' dispatch tree"),
     # NF4 left `_fcall_ndet` out: with repeat/0 its only non-deterministic entry the run loop inlined it. PR1 adds
@@ -17870,5 +20006,23 @@ const DISPATCH_EXEMPT = (
                 Vector{Vector{UInt16}}
             }
         ) => "PLAT20: the Win32 calls are injected callables whose types are the caller's; the logic is tested in test_plat20.jl"
+    ),
+    (
+        (LK.xos_plain_name, Tuple{LK.XosState, NamedTuple, Vector{UInt8}, Int}) => "S13MANIF: the CRT call is an injected callable whose type is the caller's; no test names this function"
+    ),
+    (
+        (LK.TemporaryFile_xos_name, Tuple{LK.XosState, NamedTuple, String, String, String, Int}) => "S13MANIF: the CRT call is an injected callable whose type is the caller's; no test names this function"
+    ),
+    (
+        (LK.dtd2pl_main, Tuple{Vector{String}}) => "S13MANIF: the keyword-free form of dtd2pl_main writes to `stdout` and `stderr`, globals of the abstract type `IO`; the keyword form over two `IOBuffer`s has an entry"
+    ),
+    (
+        (LK.sgml_main, Tuple{Vector{String}}) => "S13MANIF: the keyword-free form of sgml_main writes to `stdout` and `stderr`, globals of the abstract type `IO`; the keyword form over two `IOBuffer`s has an entry"
+    ),
+    (
+        (LK.prolog_print_dtd, Tuple{LK.dtd, Int}) => "S13MANIF: the keyword-free form of prolog_print_dtd writes to `stdout` and `stderr`, globals of the abstract type `IO`; the keyword form over two `IOBuffer`s has an entry"
+    ),
+    (
+        (LK.erase_stream_exception!, Tuple{LK.AbstractLocalData, LK.AbstractStreamException}) => "S13MANIF: the default on the two abstract types, which src/os/pl-stream.jl needs before the record type exists; the method every stream reaches, on `StreamException{T}`, has an entry"
     )
 )

@@ -177,7 +177,7 @@ function pl_uuid2_va(
         urc != UUID_RC_OK && return _uuid_warning(ld, "export", urc) ? FTRUE : FFALSE
         rc = PL_unify_chars(ld, UUID, Int(PL_ATOM | REP_ISO_LATIN_1), -1, buf)
     else
-        tmp = new_term_ref(ld)
+        tmp = PL_new_term_ref(ld)
         urc, buf = _uuid_export(uuid, UUID_FMT_SIV, UUID_LEN_SIV)
         urc != UUID_RC_OK && return _uuid_warning(ld, "export", urc) ? FTRUE : FFALSE
         rc = PL_chars_to_term(ld, buf, tmp) && PL_unify(ld, UUID, tmp)

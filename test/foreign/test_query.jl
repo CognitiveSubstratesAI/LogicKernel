@@ -281,6 +281,7 @@ end
     @test ld.exception_term == ld.exception_bin
     qid, a, fid = _yopen(p[:f], _yv(1); flags=LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS)
     @test fatal_text(() -> LK.PL_new_term_ref_api(ld), ld) == _Q_NO_ENV_REF      # no foreign frame above the query's
+    LK.PL_raise_exception(ld, b)                    # again: the report of the fatal error writes the goals, which ends the pending one
     # a foreign frame opened above the query's frame: the stub's check passes there (ENG3: the running
     # frame is set, the foreign frame is newer — fli_context > environment_frame, pl-fli.c:546)
     @test ld.environment_frame != 0

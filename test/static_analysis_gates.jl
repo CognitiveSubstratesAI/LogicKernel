@@ -135,9 +135,21 @@ function field_type_ok(T)::Bool
     return length(ts) <= 4 && all(isconcretetype, ts)
 end
 
+# The types whose parameters `placeholder` cannot stand for (a bound refuses it, or the parameter is a number): the arguments to
+# check them with, from the module that defines them.
+const FIELD_TYPE_ARGUMENTS = Dict{Symbol, Function}(
+    :NAMED_PREDICATE => _ -> (typeof(identity),),
+    :NAMED_PREDICATE_NONDET => _ -> (typeof(identity),),
+    :PlOptionsFlag => _ -> (Int64, 2),
+    :hmac_ctx => m -> (m.sha256_ctx,),
+    :literal_key => m -> (m.PL_local_data{Int64},),
+    :tipc_config_t => _ -> (IOBuffer, IOBuffer, IOBuffer, Nothing)
+)
+
 """
 Struct fields of `mod`'s own types that are abstractly typed (they box, and every read of them
-dispatches at runtime). A parametric type is checked with each parameter set to `placeholder`.
+dispatches at runtime). A parametric type is checked with each parameter set to `placeholder`, or
+with its row of `FIELD_TYPE_ARGUMENTS`; a type without fields has nothing to check.
 """
 function nonconcrete_fields(mod::Module; placeholder::Type=Int64)::Vector{String}
     out = String[]
@@ -150,7 +162,8 @@ function nonconcrete_fields(mod::Module; placeholder::Type=Int64)::Vector{String
             U isa DataType && parentmodule(U) === mod && U.name.name === n &&
             isstructtype(U)
         ) || continue
-        C = T
+        isempty(fieldnames(U)) && continue
+        C = haskey(FIELD_TYPE_ARGUMENTS, n) ? T{FIELD_TYPE_ARGUMENTS[n](mod)...} : T
         try
             while C isa UnionAll
                 C = C{placeholder}
@@ -215,6 +228,54 @@ const ABSTRACT_FIELD_ALLOWED = Dict{String, Tuple{String, String}}(
     "PL_blob_t.write" => (
         "Union{Nothing, Function}",
         "a hook the caller of PL_register_blob_type supplies: every Julia function has its own type, so no concrete type fits; nothing is upstream's NULL slot, and writeAtom narrows it with `isa` before the call"
+    ),
+    "PL_blob_t.compare" => (
+        "Union{Nothing, Function}",
+        "a hook the caller of PL_register_blob_type supplies: every Julia function has its own type, so no concrete type fits; nothing is upstream's NULL slot, and compareAtoms (src/pl-prims.jl) tests it against nothing before the call"
+    ),
+    "PL_blob_t.acquire" => (
+        "Union{Nothing, Function}",
+        "a hook the caller of PL_register_blob_type supplies: every Julia function has its own type, so no concrete type fits; nothing is upstream's NULL slot, and the atom's maker (src/pl-atom.jl) tests it against nothing before the call"
+    ),
+    "PL_thread_attr.cancel" => (
+        "Union{Nothing, Function}",
+        "a hook the caller of PL_thread_attach_engine supplies (SWI-Prolog.h `int (*cancel)(int id)`): every Julia " *
+        "function has its own type, so no concrete type fits; only copied into PL_thread_info.cancel"
+    ),
+    "PL_thread_info.cancel" => (
+        "Union{Nothing, Function}",
+        "the hook of PL_thread_attr.cancel (pl-thread.h `info->cancel`), or cancelGCThread; exitPrologThreads tests it against nothing " *
+        "and calls it through invokelatest"
+    ),
+    "defer_cell.mem" => (
+        "Union{Nothing, graph, literal, predicate_cloud{predicate}, triple}",
+        "the C's `void *mem` (deferfree.h): the four records of rdf_db.c that are freed late, each concrete, and NULL; one more than the " *
+        "four types a Union may have here. Read once, by exit_scan, as a triple's readers leave"
+    ),
+    "rdf_db.search_states" => (
+        "foreign_state_pool",
+        "cycle search_state -> rdf_db -> search_states: the element type holds the database, so it cannot be named here; the one reader, " *
+        "_search_states, asserts the concrete type"
+    ),
+    "jpl_key_value.e" => (
+        "Union{Nothing, AbstractLocalData}",
+        "the thread key's value (jpl.c jpl_key): the task's local storage and the finalizer have no term type; java_thread_done only " *
+        "tests it against nothing"
+    ),
+    "jpl_native_state_t.ldmain" => (
+        "Union{Nothing, AbstractLocalData}",
+        "one state per process (jpl.c's statics), made when the package is loaded, before any term type is known; _jpl_native tests it " *
+        "against nothing and goes on through a function barrier"
+    ),
+    "sweep_state_t.ld" => (
+        "Union{Nothing, AbstractLocalData}",
+        "one state per process (sweep.c's statics), made when the package is loaded, before any term type is known; each reader tests it " *
+        "against nothing and goes on through a function barrier"
+    ),
+    "swipl_module_state_t.ldmain" => (
+        "Union{Nothing, AbstractLocalData}",
+        "one state per process, for the entries Python calls, made when the package is loaded, before any term type is known; the entry " *
+        "asserts it and goes on through a function barrier"
     ),
     "PL_blob_t.save" => (
         "Union{Nothing, Function}",

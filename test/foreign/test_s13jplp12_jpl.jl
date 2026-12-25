@@ -5,6 +5,7 @@
 # The last testset needs a JDK: without one it FAILS with the name of what is missing, it is never passed over.
 # NOT RUN when written (edit-only): no verdict.
 using Test, LogicKernel
+const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
@@ -17,7 +18,7 @@ const _JPLP_PL = """
 t_loaded :-
     current_predicate(jpl:jni_func/2), current_predicate(jpl:jni_void/5),
     current_predicate(jpl:jni_get_default_jvm_opts/1), current_predicate(jpl:jpl_c_lib_version/4),
-    current_foreign_library(foreign(libjpl), jpl).
+    current_foreign_library(foreign(libjpl), Public), Public = [_|_].
 t_extension :-
     '\$activate_static_extension'(jpl), current_predicate(jni_ensure_jvm/0).
 t_syntax :- jpl_call('org.jpl7.fli.Prolog', get_syntax, [], S), S == 203.

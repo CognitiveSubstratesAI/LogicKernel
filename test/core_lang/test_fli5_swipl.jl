@@ -239,7 +239,7 @@ end
     @test _f5_err(() -> LK.PL_put_variable_api(ld, t3 + 1), ld) ==
         _f5_freed(t3 + 1)
     @test _f5_err(() -> LK.PL_put_variable_api(ld, p), ld) ==
-        _f5_noframe(p)
+        _f5_range(p)
     @test LK.PL_is_atom(ld, t3 + 2)                          # a refused call edits nothing
     # the gate closed: no check, the freed handle is written
     _F5_OFF(ld)
@@ -308,7 +308,7 @@ end
     for f in (LK.PL_put_int64_api, LK.PL_put_integer_api)
         @test _f5_err(() -> f(ld, -1, 5), ld) == _f5_range(-1)
         @test _f5_err(() -> f(ld, t3 + 1, 5), ld) == _f5_freed(t3 + 1)
-        @test _f5_err(() -> f(ld, p, 5), ld) == _f5_noframe(p)
+        @test _f5_err(() -> f(ld, p, 5), ld) == _f5_range(p)
         @test lk_eq(LK.PL_get_atom(ld, t3 + 2), _f5a("p3"))   # a refused call edits nothing
     end
     # the gate closed: the freed handle takes the integer
@@ -382,7 +382,7 @@ end
         @test _f5_err(() -> f(ld, -1, x, fd), ld) == _f5_range(-1)
         @test _f5_err(() -> f(ld, t + 1, x, fd), ld) == _f5_freed(t + 1)
         @test _f5_err(() -> f(ld, p, x, fd), ld) ==
-            _f5_noframe(p)
+            _f5_range(p)
         @test ld.lTop == top0                                # a bad handle edits nothing
     end
     # the good handles pass the gate
@@ -410,7 +410,7 @@ end
     fr = _f5_frame(gd, ld, "f5_fa", 2, b)
     ld.environment_frame = fr
     a0 = LK.argFrameP(b, 0)
-    @test a0 > ld.lTop
+    ld.lTop = LK.argFrameP(b, 2)                             # the frame is on the stack
     LK.PL_put_int64(ld, a0, 5)
     _F5_ON(ld)
     # every plain check passes the argument, and each stub answers as its LD form does

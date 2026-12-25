@@ -44,7 +44,7 @@ const _MG_ROWS = Tuple{Vector{String}, Int, String}[
 A run of the kernel's `main` on `args` (the words after `swipl -f none -F none`) with the exit seam off and the three standard streams in
 buffers: `(answer, statuses recorded by the seam, standard output)`.
 """
-function _mg_run(args::Vector{String}; epilog::Bool=false)
+function _mg_run(args::Vector{String}; epilog::Union{Bool, Nothing}=false)
     gd = LK.PL_global_data{_MG}()
     gd.halt_exit = false
     ld = LK.PL_local_data{_MG}(gd)
@@ -52,7 +52,8 @@ function _mg_run(args::Vector{String}; epilog::Bool=false)
     LK.set_standard_stream!(ld, LK.SNO_USER_INPUT, bufs[1])
     uo = LK.set_standard_stream!(ld, LK.SNO_USER_OUTPUT, bufs[2])
     ue = LK.set_standard_stream!(ld, LK.SNO_USER_ERROR, bufs[3])
-    r = LK.main(gd, ld, String["swipl", "-f", "none", "-F", "none", args...]; epilog=epilog)
+    argv = String["swipl", "-f", "none", "-F", "none", args...]
+    r = epilog === nothing ? LK.main(gd, ld, argv) : LK.main(gd, ld, argv; epilog=epilog)   # `nothing`: the keyword is not given
     LK.Sflush(uo)
     LK.Sflush(ue)
     return r, copy(gd.halt_exited), String(take!(bufs[2]))
@@ -90,6 +91,11 @@ end
     @test r == 0
     r, exited, o = _mg_run(["-g", goal, "-t", "halt"]; epilog=false)
     @test o == "n\n"
+    # MAINGAP1-M13 (the keyword's default true): a `main` called WITHOUT `epilog` is the `swipl` build, where `SWIPL_EPILOG` is not
+    # defined and pl-main.c sets no flag (swipl 10.1.20 answers `n`); under the mutant the default sets the flag and the goal writes `y`.
+    r, exited, o = _mg_run(["-g", goal, "-t", "halt"]; epilog=nothing)
+    @test o == "n\n"
+    @test r == 0
 end
 
 # pl-atom.c atom_generator_create_key: pthread_key_create(&key, NULL); the values are per thread (pthread_setspecific/getspecific; 0 = NULL).

@@ -384,8 +384,9 @@ end
     @test LK.getProcDefinitionForThread(def, me) === nothing &&
         LK.getProcDefinitionForThread(def, i1.pl_tid) === nothing
     @test t1.thread_local_definitions.definition === nothing                        # unregistered in the chain of a thread that has local data
-    # the record of thread 1 holds no `thread_data` here (no `_set_main_engine!`): the caller is that thread, so its cell is found too
-    @test gd.thread.infos[1].thread_data === nothing
+    # the record of thread 1 names its engine since a thread was made from it (`_set_main_engine!`; pl-thread.c
+    # initPrologThreads: `info->thread_data = &PL_local_data`), so its cell is found too
+    @test gd.thread.infos[1].thread_data === ld
     @test ld.thread_local_definitions.definition === nothing
     @test LK.cleanupLocalDefinitions(gd, ld) === nothing &&
         ld.thread_local_definitions === nothing   # the cleared cell is skipped

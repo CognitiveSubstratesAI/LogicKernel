@@ -23,7 +23,7 @@
 function name_to_stream(
     ld::PL_local_data{T}, name::String
 )::Union{Nothing, IOSTREAM} where {T}
-    t = new_term_ref(ld)
+    t = PL_new_term_ref(ld)
     PL_put_atom(ld, t, mk_sym(T, Symbol(name)))
     return PL_get_stream_handle(ld, t)
 end
@@ -91,8 +91,8 @@ function pl_exec1_va(
 
     if na !== nothing
         name, argc = na
-        a = new_term_ref(ld)
-        argv = String[String(copy(PL_atom_chars(ld, name)))]
+        a = PL_new_term_ref(ld)
+        argv = String[_term_atom_text(ld, name)]
 
         for i in 1:argc
             s = nothing
@@ -172,7 +172,7 @@ function pl_wait2_va(
     err = 0
     while true
         # pid = waitpid(pid, &status, 0);
-        pid, status, err = _waitpid(Cint(pid), Cint(0))
+        pid, status, err = _waitpid(Cint(pid), Cint(0), ld)
         if pid == -1 && err == CLIB_EINTR
             PL_handle_signals(ld) < 0 && return FFALSE
         else
@@ -213,7 +213,7 @@ function _unify_status(
     ld::PL_local_data{T}, t::term_t, name::Symbol, n::Int
 )::Bool where {T}
     PL_unify_functor(ld, t, mk_sym(T, name), 1) || return false
-    a = new_term_ref(ld)
+    a = PL_new_term_ref(ld)
     return PL_get_arg(ld, 1, t, a) && PL_unify_integer(ld, a, n)
 end
 
@@ -348,9 +348,9 @@ function pl_environ1_va(
 )::foreign_t where {T}
     l = PL__t0
     t = PL_copy_term_ref(ld, l)
-    t2 = new_term_ref(ld)
-    nt = new_term_ref(ld)
-    vt = new_term_ref(ld)
+    t2 = PL_new_term_ref(ld)
+    nt = PL_new_term_ref(ld)
+    vt = PL_new_term_ref(ld)
     functor_equal2 = _err_functor(ld, Symbol("="), 2)
 
     env = unsafe_load(cglobal((:environ, LIBC), Ptr{Ptr{UInt8}}))     # extern char **environ;
@@ -492,7 +492,7 @@ function pl_prctl1_va(
     end
 
     name, arity = na
-    opt = sym_text(name)
+    opt = _atom_name(name)
     a = PL_new_term_refs(ld, 4)
 
     if arity <= 4
@@ -564,10 +564,10 @@ function pl_sysconf1_va(
     na = PL_get_name_arity(ld, conf)
 
     if na !== nothing
-        s = sym_text(na[1])
+        s = _atom_name(na[1])
         for (code, name) in confs
             if name == s
-                a = new_term_ref(ld)
+                a = PL_new_term_ref(ld)
                 if PL_get_arg(ld, 1, conf, a)
                     # PL_unify_integer(a, sysconf(c->code))
                     v = ccall((:sysconf, LIBC), Clong, (Cint,), code)

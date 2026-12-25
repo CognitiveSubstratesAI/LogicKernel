@@ -3,6 +3,10 @@
 # program (test_s13arch_swipl.pl: rows t(Name, Line), each row printing its own answer) and compares the kernel's lines
 # with test_s13arch_swipl.out. Needs the system's libarchive.so.13.
 
+using Test, LogicKernel
+const LK = LogicKernel
+
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _S13AR = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 

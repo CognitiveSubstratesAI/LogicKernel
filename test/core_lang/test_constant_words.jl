@@ -98,6 +98,33 @@ end
     j = findfirst(==(LK.H_ATOM), cl.codes)
     @test j !== nothing && LK.atom_operand_word(cl.codes[j + 1]) == 0
     @test cl.literals[LK.atom_literal(cl.codes[j + 1])] === v
+    # in a last call `L_ATOM` stores the literal's value (`_slot_store_opaque!`): kw_ol(R) :- kw_oid(R, true). kw_oid(X, X).
+    # (not asked of swipl: the value is no Prolog term)
+    ld = LK.PL_local_data{O}(gd)
+    X, R = lk_var(O, UInt64(1)), lk_var(O, UInt64(2))
+    id = LK.lookupProcedure(lk_sym(O, :kw_oid), 2, user)
+    fact = LK.compileClause(
+        gd, ld, mk_expr(O, O[lk_sym(O, :kw_oid), X, X]), nothing, id, user
+    )
+    LK.assertDefinition!(gd, id.definition, fact, LK.CL_END)
+    ol = LK.lookupProcedure(lk_sym(O, :kw_ol), 1, user)
+    rule = LK.compileClause(
+        gd, ld, mk_expr(O, O[lk_sym(O, :kw_ol), R]),
+        mk_expr(O, O[lk_sym(O, :kw_oid), R, v]), ol, user
+    )
+    LK.assertDefinition!(gd, ol.definition, rule, LK.CL_END)
+    k = findfirst(==(LK.L_ATOM), rule.codes)
+    @test k !== nothing && LK.atom_operand_word(rule.codes[k + 2]) == 0
+    fid = LK.PL_open_foreign_frame(ld)
+    t = LK.PL_new_term_refs(ld, 1)
+    qid = LK.PL_open_query(
+        gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS, ol, t
+    )
+    @test LK.PL_next_solution(gd, ld, qid) == LK.PL_S_LAST
+    ans = lk_answer(ld, t)
+    @test kind(ans) === GND && gnd_equal(ans, v)
+    LK.PL_close_query(ld, qid)
+    LK.PL_discard_foreign_frame(ld, fid)
 end
 
 "An engine and three term references' slots on it, and the words of atoms `a` and `b`."

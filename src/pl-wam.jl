@@ -290,17 +290,25 @@ end
 # call, so every 2^14th inference the machine loop calls `inference_safepoint`. The test on the common path is one mask and one compare.
 const INFERENCE_SAFEPOINT_MASK = 0x3fff     # 2^14 - 1
 
+# The run loop gets there in every program, so what it runs itself allocates nothing: it is inlined, and what may allocate (a task
+# switch, a turn of the event loop) is a call of its own, made only when it is due (S13SPAN, audit D-1694).
 # DIVERGES (THR-T11): the owner's `alerted &= ~..` is a load and a store, upstream's plain read-modify-write, so it can overwrite a bit
 # that `raiseSignal`'s swap set between the two. `sig_pending` keeps the pending bit; this arm sets `ALERT_SIGNAL` again when a signal is
 # pending, so a bit lost that way is back within one cadence.
 "The cold arm of the inference counter's test: a Julia safepoint (only with more than one Julia thread) and the re-arm of `ALERT_SIGNAL` for a pending signal (THR-T11)."
-@noinline function inference_safepoint(ld::PL_local_data)::Nothing
+@inline function inference_safepoint(ld::PL_local_data)::Nothing
     Threads.nthreads() > 1 && GC.safepoint()
     # DIVERGES (S13CTIME): the alarm scheduler is a task, not a thread of the system: it needs a free Julia thread
-    (@atomic :monotonic _query_gd(ld).time_schedule.scheduler_running) && yield()
+    (@atomic :monotonic _query_gd(ld).time_schedule.scheduler_running) && _scheduler_turn()
     is_signalled(ld) &&
         (@atomic :monotonic ld.alerted = (@atomic :monotonic ld.alerted) | ALERT_SIGNAL)
-    os_signals_turn!(ld, false)                     # S13SIGOS: a running engine sees the OS signals here
+    os_signals_due(ld) && os_signals_turn!(ld, false)   # S13SIGOS: a running engine sees the OS signals here
+    return nothing
+end
+
+"Let the task of the alarm scheduler run (`inference_safepoint`: only while `scheduler_running` is set)."
+@noinline function _scheduler_turn()::Nothing
+    yield()
     return nothing
 end
 
@@ -702,7 +710,7 @@ function error_foreign_return_code(ld::PL_local_data{T}, rc::foreign_t)::Nothing
     fid = PL_open_foreign_frame(ld)
     if fid != 0
         ex = PL_new_term_ref(ld)
-        ex != 0 && PL_put_intptr(ld, ex, Int(rc)) &&
+        ex != 0 && PL_put_intptr(ld, ex, reinterpret(Int, rc)) &&
             PL_error(ld, ERR_DOMAIN, mk_sym(T, :foreign_return_value), ex)
         PL_close_foreign_frame(ld, fid)
     end
@@ -1061,7 +1069,7 @@ function determinism_error(
                             ld, :determinism_error, pi, _err_atom(ld, mk_sym(T, :det)),
                             _err_atom(ld, mk_sym(T, found)), _err_atom(ld, mk_sym(T, decl))
                         ),
-                        new_term_ref(ld)
+                        PL_new_term_ref(ld)
                     )
                 )
         else
@@ -1136,7 +1144,7 @@ function unify_finished(
     if is_exception_finish(reason)
         f = reason == FINISH_EXCEPT ? :exception : :external_exception
         fd = lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, f)), 1)
-        t = new_term_ref(ld)                            # (inside callCleanupHandler's frame)
+        t = PL_new_term_ref(ld)                            # (inside callCleanupHandler's frame)
         PL_cons_functor(ld, t, fd, ld.exception_bin)    # PL_FUNCTOR, f, PL_TERM, exception_bin
         return PL_unify(ld, catcher, t)                 # PL_unify_term(catcher, …)
     elseif reason == FINISH_EXIT
@@ -3079,7 +3087,7 @@ end
                             ld, :existence_error, _err_atom(ld, mk_sym(T, :procedure)),
                             su_pred
                         ),
-                        new_term_ref(ld)
+                        PL_new_term_ref(ld)
                     )
                 )
             end
@@ -6017,14 +6025,14 @@ function PL_next_solution_guarded(
     @goto next_instruction
 
     # PORT: pl-vmi.c H_SMALLINTW
-    # PORT: pl-vmi.c B_SMALLINTW
-    # PORT: pl-vmi.c L_SMALLINTW
-    # PORT: pl-vmi.c A_INTEGERW
     # (pl-vmi.c:487, 962, 2537, 3818 at the pin 18168e629eab; S13DIVWAM) Each is `assert(0)` where `CODES_PER_WORD` is 1.
     # DIVERGES: one label body for the four.
     @label H_SMALLINTW
+    # PORT: pl-vmi.c B_SMALLINTW
     @label B_SMALLINTW
+    # PORT: pl-vmi.c L_SMALLINTW
     @label L_SMALLINTW
+    # PORT: pl-vmi.c A_INTEGERW
     @label A_INTEGERW
     @assert false "an integer in its own words: CODES_PER_WORD is 1"
     @goto next_instruction
@@ -7549,7 +7557,8 @@ function PL_next_solution_guarded(
     # the global stack's (1) pass that arm already. Near the limit (2) can fire slightly before upstream would (the modelled
     # sizes round to 4096 bytes and leave `STACK_NALLOC_SLACK` above `stacks_limit`); upstream's `minav = limit/4` refusal
     # usually comes first. (2) goes when the trail leg (`ensureStackSpace`'s `tcells`, `_growTrail!` through `grow_stacks!`)
-    # is ported. No limit while an exception is processed (spare stacks). THE OVERSHOOT (audit D-0033): both fire AFTER the
+    # is ported. No limit while an exception is processed (spare stacks), and none on the sizes a thread starts with
+    # (`STACKS_INITIAL`: a thread of `stack_limit(12345)` runs `true`, as swipl's). THE OVERSHOOT (audit D-0033): both fire AFTER the
     # fact, so a stack can pass its size by one built-in's layout or one clause's 1-cell allocations before the growth or the
     # error — bounded, not zero (on the divergence list).
     # DIVERGES (3): neither check fires while a stack collection is pending: upstream has no check here, and the collection it
@@ -7559,7 +7568,8 @@ function PL_next_solution_guarded(
         if !hasStackSpace(ld, 0) && !ensureGlobalSpace(ld, 0)  # (1) if ( !hasGlobalSpace(0) ) … GROW_STACK_SPACE
             @goto b_throw                           # THROW_EXCEPTION (ensureGlobalSpace raised GLOBAL_OVERFLOW)
         end
-        if _stacks_in_use(ld, 0) > ld.stacks_limit && !ld.exception_processing   # (2)
+        if _stacks_in_use(ld, 0) > max(ld.stacks_limit, STACKS_INITIAL) &&       # (2)
+            !ld.exception_processing
             raiseStackOverflow(ld, GLOBAL_OVERFLOW)
             @goto b_throw                           # THROW_EXCEPTION
         end
@@ -7740,7 +7750,7 @@ function PL_next_solution_guarded(
     id_def = id_proc.definition
     if (ld.BFR == 0 || ld.choices[ld.BFR].base <= ld.frames[FR].base) &&
         truePrologFlag(ld, PLFLAG_LASTCALL) &&
-        (id_def.impl_clauses.first_clause !== nothing || (id_def.flags & PROC_DEFINED) != 0)
+        (_impl_any_defined(id_def) || (id_def.flags & PROC_DEFINED) != 0)
         id_f = ld.frames[FR]
         if (id_f.flags & FR_WATCHED) != 0           # if ( ison(FR, FR_WATCHED) )
             idw_q = ld.queries[QueryFromQid(ld, QID)]
@@ -8559,14 +8569,14 @@ function PL_next_solution_guarded(
 
     # PORT: pl-vmi.c L_ATOM
     # DIVERGES: the operand is `B_ATOM`'s (`atom_operand`, L1b C6b): the slot gets the atom word, or
-    # an opaque literal its term.
+    # an opaque literal its term, stored by a function of its own (`_slot_store_opaque!`): no program text has such a literal.
     @label L_ATOM
     hc_w = atom_operand_word(PCc[PC + 1])
     pushVolatileAtom(ld, hc_w)                      # pushVolatileAtom(word2atom(c))
     if hc_w != 0
         ld.slots[varFrameP(ld.frames[FR].base, Int(PCc[PC])) + 1] = hc_w
     else
-        setSlotValue!(
+        _slot_store_opaque!(
             ld, varFrameP(ld.frames[FR].base, Int(PCc[PC])) + 1,
             PCl[atom_literal(PCc[PC + 1])]
         )

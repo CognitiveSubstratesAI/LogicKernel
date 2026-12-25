@@ -119,7 +119,7 @@ function Java_org_jpl7_fli_Prolog_attach_1pool_1engine(
         jpl.jEngineT_c
     )
     if rval != C_NULL
-        setPointerValue(jpl, env, rval, _jpl_handle(e))
+        setPointerValue(jpl, env, rval, Base.invokelatest(_jpl_handle, e)::Int)
         return rval
     end
 
@@ -326,7 +326,7 @@ function jni_set_default_jvm_opts_plc(
     while PL_get_list(ld, list, head, list)
         s = PL_get_atom_chars(ld, head)
         s === nothing && return FFALSE
-        push!(jpl.jvm_dia, String(copy(s)))
+        push!(jpl.jvm_dia, String(s[1:_c_strlen(s)]))       # strdup(s)
     end
     return PL_get_nil(ld, list) ? FTRUE : FFALSE    # succeed iff list is proper
 end
@@ -358,7 +358,7 @@ function jpl_get_syntax(
 )::Int where {T}
     if jpl.jpl_syntax == JPL_SYNTAX_UNDEFINED && jpl_ensure_pvm_init(jpl, env)
         jpl.jpl_syntax =
-            if mk_nil(T) == PL_new_atom(ld, codeunits("[]"))
+            if ld.atom_nil_w == _atom_word!(ld, PL_new_atom(ld, codeunits("[]")))    # ATOM_nil == PL_new_atom("[]")
                 JPL_SYNTAX_TRADITIONAL
             else
                 JPL_SYNTAX_MODERN

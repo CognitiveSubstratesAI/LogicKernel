@@ -232,8 +232,10 @@ end
 # ── options ───────────────────────────────────────────────────────────────────────────────────────
 
 # ORIGINAL (S13CPROC): the C compares atoms with its `ATOM_*` handles.
+# By the text, as pl-tai.jl's `_atom_is`: `T` is the atom's own type, which need not be a term type.
 "Whether the atom `a` is `name`."
-_proc_atom_is(a::T, name::Symbol) where {T} = sym_key(a) == sym_key(mk_sym(T, name))
+_proc_atom_is(a::T, name::Symbol) where {T} =
+    (!is_blob(a) && sym_text(a) == String(name))::Bool
 
 # PORT: process.c get_type
 # DIVERGES: the out-argument is the result; false is `nothing`.
@@ -468,15 +470,22 @@ function Sfilter_read(
     p::Sprocess_pipe{T}, mem::Vector{UInt8}, from::Int, size::Int
 )::Int where {T}
     fd = process_fd(p)
+    ld = _callback_ld(_query_gd(p.ld), p.ld)
     while true
-        # bytes = read(fd, buf, size)
-        bytes = GC.@preserve mem Int(
-            @ccall gc_safe = true read(
-                fd::Cint, pointer(mem, from)::Ptr{UInt8}, size::Csize_t
-            )::Cssize_t
-        )
+        # (the wait is `S__poll`'s, as `nbio_ready` of nonblockio.jl: the other tasks run, and a signal ends it)
+        bytes = -1
+        if fd >= 0 && S__poll(ld, nothing, fd, _POLLIN, -1) == S_SIGNALLED
+            Libc.errno(_PROC_EINTR)
+        else
+            # bytes = read(fd, buf, size)
+            bytes = GC.@preserve mem Int(
+                @ccall gc_safe = true read(
+                    fd::Cint, pointer(mem, from)::Ptr{UInt8}, size::Csize_t
+                )::Cssize_t
+            )
+        end
         if bytes == -1 && Libc.errno() == _PROC_EINTR
-            PL_handle_signals(_callback_ld(_query_gd(p.ld), p.ld)) < 0 && return -1
+            PL_handle_signals(ld) < 0 && return -1
             continue
         end
         return bytes
@@ -484,16 +493,34 @@ function Sfilter_read(
 end
 
 # PORT: process.c Swrite_process as Sfilter_write
+# DIVERGES: a write waits for room as `Sfilter_read` waits for bytes, and gives the pipe at most 4096 bytes (PIPE_BUF, what a pipe that has
+# room takes without a wait); the caller (`S__flushbuf`) writes the rest, as after any short write(2).
 function Sfilter_write(
     p::Sprocess_pipe{T}, mem::Vector{UInt8}, from::Int, size::Int
 )::Int where {T}
     fd = process_fd(p)
-    # write(fd, buf, size)
-    return GC.@preserve mem Int(
-        @ccall gc_safe = true write(
-            fd::Cint, pointer(mem, from)::Ptr{UInt8}, size::Csize_t
-        )::Cssize_t
-    )
+    ld = _callback_ld(_query_gd(p.ld), p.ld)
+    while true
+        bytes = -1
+        if fd >= 0 && S__poll(ld, nothing, fd, _POLLOUT, -1) == S_SIGNALLED
+            Libc.errno(_PROC_EINTR)
+        else
+            # bytes = write(fd, buf, size)
+            bytes = GC.@preserve mem Int(
+                @ccall gc_safe = true write(
+                    fd::Cint, pointer(mem, from)::Ptr{UInt8}, min(size, 4096)::Csize_t
+                )::Cssize_t
+            )
+        end
+        if bytes == -1 && Libc.errno() == _PROC_EINTR
+            if PL_handle_signals(ld) < 0
+                Libc.errno(EPLEXCEPTION)
+                return -1
+            end
+            continue
+        end
+        return bytes
+    end
 end
 
 # PORT: process.c Sclose_process as Sfilter_close
@@ -630,7 +657,8 @@ function create_pipes(ld::PL_local_data{T}, info::p_options{T})::Bool where {T}
                 err = Libc.errno()
                 if err != Libc.EMFILE
                     Sdprintf(
-                        Serror(ld), "pipe(): unexpected error: %s\n", Libc.strerror(err)
+                        Serror(ld)::IOSTREAM, "pipe(): unexpected error: %s\n",
+                        Libc.strerror(err)
                     )
                 end
                 return PL_resource_error(ld, "open_files")
@@ -658,13 +686,25 @@ function unify_exit_status(ld::PL_local_data{T}, code::term_t, status::Int)::Boo
 end
 
 # ORIGINAL (S13CPROC): `waitpid(pid, &status, options)`: the result, the status and the errno.
-"`waitpid` of `pid`."
-function _waitpid(pid::Cint, options::Cint)::Tuple{Int, Int, Int}
+# A call that would wait asks again after 1 ms, then up to `S_SIGNAL_SLICE` ms (S13STUCK): `waitpid(2)` that blocks holds the Julia thread, which
+# the other Prolog threads need, and no OS signal ends it. A signal pending for `ld` is its EINTR.
+"`waitpid` of `pid`; `ld` is the engine whose signals end the wait."
+function _waitpid(
+    pid::Cint, options::Cint, ld::Union{Nothing, PL_local_data}=nothing
+)::Tuple{Int, Int, Int}
     status = Ref{Cint}(0)
-    # waitpid(pid, &status, options)
-    r = @ccall gc_safe = true waitpid(pid::Cint, status::Ref{Cint}, options::Cint)::Cint
-    err = r == -1 ? Int(Libc.errno()) : 0
-    return (Int(r), Int(status[]), err)
+    pause = 1
+    while true
+        # waitpid(pid, &status, options)
+        r = @ccall waitpid(
+            pid::Cint, status::Ref{Cint}, (options | _PROC_WNOHANG)::Cint
+        )::Cint
+        r == -1 && return (-1, Int(status[]), Int(Libc.errno()))
+        (r != 0 || (options & _PROC_WNOHANG) != 0) && return (Int(r), Int(status[]), 0)
+        ld !== nothing && S__signalled(ld) && return (-1, 0, Int(_PROC_EINTR))
+        sleep(pause / 1000)
+        pause = min(2 * pause, S_SIGNAL_SLICE)
+    end
 end
 
 # ORIGINAL (S13CPROC): the `error:` label of `wait_for_pid`.
@@ -692,7 +732,7 @@ function wait_for_pid(
         return _waitpid_error(ld, pid, err)
     end
     while true
-        p2, status, err = _waitpid(pid, Cint(0))
+        p2, status, err = _waitpid(pid, Cint(0), ld)
         if p2 == pid
             unregister_process(pid)
             return unify_exit_status(ld, code, status)
@@ -710,7 +750,7 @@ end
 "Wait for the child `pid`; a status other than `exit(0)` raises `process_error(Name, Status)` (process.c)."
 function wait_success(ld::PL_local_data{T}, name::T, pid::Cint)::Bool where {T}
     while true
-        p2, status, err = _waitpid(pid, Cint(0))
+        p2, status, err = _waitpid(pid, Cint(0), ld)
         if p2 == pid
             unregister_process(pid)
             status & 0x7f == 0 && (status >> 8) & 0xff == 0 && return true

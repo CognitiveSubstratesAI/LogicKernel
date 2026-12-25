@@ -7,19 +7,20 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE - built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-include(joinpath(@__DIR__, "..", "core_lang", "rules_common.jl"))
+# with a big integer payload: a row asks for an integer beyond int64
+const _R = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
-const _OT_LD = _rdb(Tuple{_R, Union{Nothing, _R}}[]).ld
+const _OT_LD = LK.PL_local_data{_R}(LK.PL_global_data{_R}())
 
 const _OT_STUB = raw"""
 #include <string.h>
 typedef void *H; typedef short SMALL; typedef unsigned short USMALL; typedef long LEN; typedef unsigned long ULEN;
 static int ncols, nparams, rows, fetched;
-static SMALL ctype[8], dtype; static ULEN csize[8], dsize;
-static void *cbuf[8]; static LEN clen[8]; static LEN *cind[8];
-static char cdata[8][64]; static LEN cbytes[8], cval[8];
-static SMALL pctype[8], psqltype[8], pscale[8]; static ULEN pcolsize[8]; static void *pptr[8];
-static LEN plen[8], affected;
+static SMALL ctype[16], dtype; static ULEN csize[16], dsize;
+static void *cbuf[16]; static LEN clen[16]; static LEN *cind[16];
+static char cdata[16][64]; static LEN cbytes[16], cval[16];
+static SMALL pctype[16], psqltype[16], pscale[16]; static ULEN pcolsize[16]; static void *pptr[16];
+static LEN plen[16], affected;
 static int err_rce; static int err_native;
 void stub_reset(void) { ncols = nparams = rows = fetched = 0; err_rce = 100; affected = 0; }
 void stub_cols(int n) { ncols = n; }

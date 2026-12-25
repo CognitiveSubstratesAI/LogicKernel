@@ -65,6 +65,24 @@ function _a3_error(f)::String
     end
     return ""
 end
+"What `f()` prints on the `Serror` of the engine `ld` (`Sdprintf`)."
+function _a3_serror(f, ld)::String
+    buf = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
+    sz = Ref(0)
+    s = LK.Sopenmem(buf, sz, "w")
+    s.encoding = LK.ENC_UTF8
+    old = ld.IO_streams[LK.SNO_USER_ERROR + 1]
+    ld.IO_streams[LK.SNO_USER_ERROR + 1] = s
+    ld.S__iob[LK.SNO_USER_ERROR + 1] = s
+    try
+        f()
+    finally
+        ld.IO_streams[LK.SNO_USER_ERROR + 1] = old
+        ld.S__iob[LK.SNO_USER_ERROR + 1] = old
+        LK.Sclose(s)
+    end
+    return buf[] === nothing ? "" : String(copy(buf[][1:sz[]]))
+end
 _a3_report(w, name::String) = "ERROR: system error: atom $(LK.indexAtom(w)) ('$name') is used after an atom collection has freed it"
 
 @testset "check mode off: the sweep is upstream's (pl-atom.c destroyAtom)" begin
@@ -92,9 +110,9 @@ _a3_report(w, name::String) = "ERROR: system error: atom $(LK.indexAtom(w)) ('$n
     @test LK._atom_word!(atoms, ld.atom_symbols, b) == bw
 
     # dropping a reference of a freed atom warns, as upstream (pl-atom.c unregister_atom)
-    @test_logs (:warn, "OOPS: PL_unregister_atom(''): invalid atom") (
-        :warn, "OOPS: PL_unregister_atom(''): -1 references"
-    ) LK.unregister_atom(atoms, _a3_rec(atoms, bw))
+    @test _a3_serror(() -> LK.unregister_atom(atoms, _a3_rec(atoms, bw), ld), ld) ==
+        "OOPS: PL_unregister_atom('<reclaimed>'): invalid atom\n" *
+          "OOPS: PL_unregister_atom('<<invalid>>(0x$(string(bw; base=16)))'): -1 references\n"
 end
 
 @testset "check mode on: a word of a freed atom is reported by name, its slot is not reused" begin
@@ -205,7 +223,9 @@ end
     @test length(ld.atom_words) == n && length(ld2.atom_words) == n2
     @test ld.atom_words_generation == generation && ld2.atom_words_generation == generation
 
-    # the slot goes to another atom; the old text gets a new word in both engines, not the cached one
+    # the slot goes to another atom, made without an engine (an engine takes the next slot of the batch it reserved, pl-atom.c reserveAtom);
+    # the old text gets a new word in both engines, not the cached one
+    @test LK.lookupAtom(atoms, _a3_bytes("agm3_heir")) == gone
     @test LK._atom_word!(ld, _a3_sym("agm3_heir")) == gone
     @test length(ld.atom_words) == 1 && ld.atom_words_generation == generation + 1
     @test lk_eq(LK._atom_value(ld, gone), _a3_sym("agm3_heir"))
@@ -318,6 +338,6 @@ end
     ld.atom_words[k] = w                        # the stale word under a current generation: the other thread's collection
     w2 = LK._atom_word!(ld, _a3_sym("agm3_stale"))
     @test LK.ATOM_IS_VALID(@atomic _a3_rec(atoms, w2).references)
-    @test String(copy(_a3_rec(atoms, w2).name)) == "agm3_stale"
+    @test String(_a3_rec(atoms, w2).name[1:(_a3_rec(atoms, w2).length)]) == "agm3_stale"
     @test ld.atom_words[k] == w2
 end

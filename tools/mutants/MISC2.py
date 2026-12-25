@@ -46,9 +46,9 @@ FC = "    unregisterWrappedSupervisor(gd, codes, ld)  # holds atom_t references\
 FS = "    if !_shared_supervisor(def.code_data, codes)    # size > 0\n        if !do_linger\n            freeCodes(codes)    # (do_linger: linger(&def->lingering, free_codes_ptr, codes))\n        end\n    end\n    return nothing\n"
 RH = "    empty!(tab.buckets)\n    empty!(tab.wild)\n    for i in eachindex(tab.values)\n        k = gnd_key(tab.values[i])\n        if k === nothing\n            push!(tab.wild, i)\n        else\n            push!(get!(() -> Int[], tab.buckets, k), i)\n        end\n    end\n    return nothing\n"
 
-GCOLD = "        gd.clauses_cgc_count += 1                       # GD->clauses.cgc_count++\n"
-RECOLD = "        gd.clauses_cgc_reclaimed += removed             # cgc_reclaimed += removed\n"
-TIMEOLD = "            gd.clauses_cgc_time += gct                      # cgc_time += (gct=ThreadCPUTime(CPU_USER) - t0)\n"
+GCOLD = "    gd.clauses_cgc_count += 1                       # GD->clauses.cgc_count++\n"
+RECOLD = "    gd.clauses_cgc_reclaimed += removed             # cgc_reclaimed += removed\n"
+TIMEOLD = "    gd.clauses_cgc_time += gct                      # cgc_time += (gct=ThreadCPUTime(CPU_USER) - t0)\n"
 
 MUTANTS = [
     m("MISC2-A1 allocCodes gives one word too many (aimed by T's testset allocCodes, copyCodes: length(c) == 3)", P,
@@ -112,4 +112,9 @@ MUTANTS = [
       "        v.i = _query_gd(ld).clauses_cgc_count\n", "        v.i = _query_gd(ld).clauses_cgc_reclaimed\n", GC_TARGETS),
     m("MISC3-K6 clause_garbage_collection's second value is the count (aimed by T t_cgc_count: Re == G1)", S,
       "        v[2] = gd.clauses_cgc_reclaimed\n", "        v[2] = gd.clauses_cgc_count\n", GC_TARGETS),
+]
+
+# Every file a mutant above names is run by the baseline (the target rule of tools/mutate_ci.py).
+TARGETS = TARGETS + [
+    "test/core_lang/test_s13blobrel_wb.jl",
 ]

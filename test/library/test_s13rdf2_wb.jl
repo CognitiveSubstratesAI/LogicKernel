@@ -419,7 +419,7 @@ _rdft(ld, s::AbstractString) = LK.fetch_atom_text(ld, _rdfw(ld, s))
 
 "The reference count of the atom `s`."
 _rdfrefs(ld, s::AbstractString) =
-    LK.ATOM_REF_COUNT(LK.atomValue(ld.atoms, _rdfw(ld, s)).references)
+    LK.ATOM_REF_COUNT((@atomic LK.atomValue(ld.atoms, _rdfw(ld, s)).references))
 
 "Order of the `Int` keys of the test lists."
 _rdf_intcmp(k::Int, p::Int, ::Nothing)::Int = cmp(k, p)
@@ -454,7 +454,7 @@ end
 @testset "semweb: the two map sizes keep their values" begin
     @test LK.RDF_UNICODE_MAP_SIZE == 128                              # unicode_map.c's
     @test LK.UNICODE_MAP_SIZE == 4353                           # pl-umap.c's
-    @test length(LK.ucoll_map) == 128 * 256
+    @test ncodeunits(LK.ucoll_map) == 4 * 128 * 256        # a UInt32 for each code
 end
 
 @testset "semweb: murmur and the pointer set" begin

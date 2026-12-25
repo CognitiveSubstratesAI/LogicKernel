@@ -543,7 +543,7 @@ function rdf_md5(
     end
 
     digest = zeros(UInt8, 16)
-    for i in 0:(db.graphs.bucket_count - 1)
+    for i in 0:((@atomic db.graphs.bucket_count) - 1)
         block, k = _graph_bucket(db, i)
         g = block[k]
         while g !== nothing

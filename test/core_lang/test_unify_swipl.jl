@@ -283,6 +283,9 @@ function _zkernel(ld, a::_ZT, b::_ZT, mode)::String
     fid = LogicKernel.PL_open_foreign_frame(ld)
     try
         t = _zput(ld, a, b, (_zv(k) for k in 1:_ZALL)...)    # a, b, V1…V6
+        # `_zput` lays cells without asking for room, and failed_unify_with_occurs_check (pl-prims.c) builds its error with the
+        # stacks blocked (`blockGC(0)`), so in C too the room must be there before
+        @assert LogicKernel.ensureGlobalSpace(ld, 4096)
         if !PL_unify(ld, t, t + 1)
             ld.exception_term == 0 && return "fail"
             PL_clear_exception(ld)                  # PL_error never overrules a pending one

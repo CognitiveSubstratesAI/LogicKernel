@@ -305,10 +305,15 @@ end
 @testset "NEXT11 globalizeTermRef (pl-fli.c:579)" begin
     gd, ld = _n11_engine()
     t = LK.PL_new_term_ref(ld)
-    before = ld.slots[t + 1]
-    top = ld.lTop
+    # an unbound reference is a variable of the local stack: it moves to a new global cell (pl-fli.c:586-594)
+    top, gtop = ld.lTop, ld.gTop
+    @test LK.isVar(ld.slots[t + 1])
     @test LK.globalizeTermRef(ld, t) === true
-    @test ld.slots[t + 1] == before && ld.lTop == top
+    @test ld.lTop == top && ld.gTop == gtop + 1
+    @test ld.slots[t + 1] == LK.makeRefG(ld.gTop) && LK.isVar(ld.gstack[ld.gTop])
+    before = ld.slots[t + 1]                                        # a second call finds nothing to move
+    @test LK.globalizeTermRef(ld, t) === true
+    @test ld.slots[t + 1] == before && ld.gTop == gtop + 1
     LK.PL_put_atom(ld, t, _n11a("baz"))
     before = ld.slots[t + 1]
     @test LK.globalizeTermRef(ld, t) === true

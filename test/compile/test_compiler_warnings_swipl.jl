@@ -480,7 +480,9 @@ if _CW_SWIPL !== nothing
         @test named("_1") == 0 && named("_0x") == 0
         @test named("_X") == -1 && named("__x") == -1 && named("__") == -1 &&
             named("_") == -1
-        @test named("_É") == -1
+        # swipl: '$is_named_var'('_É') succeeds, '_Ā' fails: in the ISO Latin-1 branch `s[1]` is a signed char, never upper case
+        @test named("_É") == 1
+        @test named("_Ā") == -1 && named("_ā") == 1
     end
 elseif _CW_SWIPL_REQUIRED
     error(

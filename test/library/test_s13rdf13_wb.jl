@@ -120,7 +120,9 @@ end
     @test LK.queryWriteGen(db, q) == base
     @test LK.query_max_gen(q) == base + LK.RDF_GEN_TNEST - 1
     @test LK.is_wr_transaction_gen(q, base) && !LK.is_wr_transaction_gen(q, base - 1)
-    @test LK.alive_lifespan(db, q, LK.lifespan(base, LK.RDF_GEN_MAX))
+    # add_triples (query.c) gives a triple of a transaction `died = query_max_gen(q)`; RDF_GEN_MAX is below RDF_GEN_TBASE
+    @test !LK.alive_lifespan(db, q, LK.lifespan(base, LK.RDF_GEN_MAX))
+    @test LK.alive_lifespan(db, q, LK.lifespan(base, LK.query_max_gen(q)))
     @test !LK.alive_lifespan(db, q, LK.lifespan(LK.RDF_GEN_EPOCH, base))
     LK.setWriteGen(db, q, base + 1)
     @test t.wr_gen == base + 1 && (@atomic db.queries.generation) == LK.RDF_GEN_EPOCH

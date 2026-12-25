@@ -107,7 +107,7 @@ end
     @test LK.check_user_term_t(ld, t) === nothing
     @test !LK.in_foreign_argv(ld, t)                      # no environment frame: no foreign predicate running
     @test !LK.in_query_arguments(ld, t)                   # no query open
-    for bad in (-1, ld.lMax)
+    for bad in (-1, ld.lTop)
         m = _f2_err(() -> LK.check_term_t(ld, bad), ld)
         @test m isa String && occursin("out of range", m)
         m = _f2_err(() -> LK.check_user_term_t(ld, bad), ld)
@@ -123,13 +123,10 @@ end
     end
     @test LK.check_term_t(ld, t2) === nothing
     @test LK.check_user_term_t(ld, t2) === nothing
-    # in range, not freed, in no frame: the position just above the top of the local stack (UNVERIFIED: the slot there holds no freed marker)
-    top = ld.lTop
-    if top < ld.lMax && top < length(ld.slots)
-        for chk in (LK.check_term_t, LK.check_user_term_t)
-            m = _f2_err(() -> chk(ld, top), ld)
-            @test m isa String && occursin("not in any foreign frame", m)
-        end
+    # in range, not freed, in no frame: position 0, below the foreign frame
+    for chk in (LK.check_term_t, LK.check_user_term_t)
+        m = _f2_err(() -> chk(ld, 0), ld)
+        @test m isa String && occursin("not in any foreign frame", m)
     end
 end
 

@@ -148,6 +148,7 @@ end
     @test (LK.Z_F_UNKNOWN, LK.Z_F_GZIP, LK.Z_F_DEFLATE, LK.Z_F_RAW_DEFLATE) == (0, 1, 2, 3)   # C 64-69
     @test LK.Z_BUFSIZE == LK.SIO_BUFSIZE                                                 # C 62
     parent, bufp, sizep = _sf_out()
+    @test LK.Slock(parent) == 0                                                          # as `PL_get_stream` hands it to zopen
     ctx = LK.alloc_zcontext(ld, parent)                                                  # C 84-93
     @test ctx.stream === parent && ctx.zstream === nothing
     @test ctx.close_parent === true                                                      # C 90
@@ -352,11 +353,12 @@ end
     zc, cc = _zopen(ld, pc; format=LK.Z_F_DEFLATE, close_parent=false)
     size = Ref(0)
     @test LK.Sfilter_control(cc, LK.SIO_GETSIZE, size) == 0 && size[] == 1234
-    @test LK.Sfilter_control(cc, 999, nothing) == LK.SCONTROL_NONE
+    @test LK.Sfilter_control(cc, 999, nothing) == -1                                     # no control function answers: -1 (C 343)
     @test LK.closeStream(ld, zc)
-    pm, _, _ = _sf_out()                                                                 # a memory parent has no control function: -1
+    pm, _, _ = _sf_out()                                                                 # a memory parent: Scontrol_memfile, its position
     zm, cm = _zopen(ld, pm; format=LK.Z_F_DEFLATE, close_parent=false)
-    @test LK.Sfilter_control(cm, LK.SIO_GETSIZE, Ref(0)) == -1
+    @test LK.Sfilter_control(cm, LK.SIO_GETSIZE, size) == 0 && size[] == 0
+    @test LK.Sfilter_control(cm, 999, nothing) == -1                                     # its default arm
     @test LK.closeStream(ld, zm)
     @test LK.Sclose(pm) == 0
     pd, _, _ = _sf_out()                                                                 # a closed parent: -1 (C 335)

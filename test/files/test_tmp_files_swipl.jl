@@ -361,9 +361,9 @@ end
         write(
             f,
             "t1(R) :- tmp_file('é', F), ( sub_atom(F, _, _, _, 'swipl_é_') -> R = yes ; R = F ).\n" *
-            "t2(R) :- '$tmp_file_stream'('é', utf8, F, S), close(S), ( sub_atom(F, _, 2, 0, '.é') -> R = yes ; R = F ), delete_file(F).\n" *
+            "t2(R) :- '\$tmp_file_stream'('é', utf8, F, S), close(S), ( sub_atom(F, _, 2, 0, '.é') -> R = yes ; R = F ), delete_file(F).\n" *
             "t3(R) :- catch(tmp_file('\\x101\\', _), error(R, _), true).\n" *
-            "t4(R) :- catch('$tmp_file_stream'('\\x101\\', utf8, _, _), error(R, _), true).\n"
+            "t4(R) :- catch('\$tmp_file_stream'('\\x101\\', utf8, _, _), error(R, _), true).\n"
         )
         out, _, _ = kernel_lines(f, ["t1", "t2", "t3", "t4"])
         yes(n) = "$n c$(_codes(n))/1(a$(_codes("yes")))"

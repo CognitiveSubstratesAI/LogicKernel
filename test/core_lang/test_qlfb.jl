@@ -481,6 +481,36 @@ end
     end
 end
 
+# pl-qlf.c:1812 and 1817: the two atoms are `file_name_to_atom`'s, which decodes the bytes by LC_CTYPE (REP_FN is REP_MB but on Windows).
+# The Latin-1 row runs where the host has such a locale. In "C" the byte 0xc3 is no character: upstream's atom is 0 there, ours has the bytes.
+Sys.iswindows() ||
+    @testset "qlfFixSourcePath decodes the names by the locale (pl-qlf.c:1782)" begin
+        _, ld = _qb_db(_R)
+        old, _ = LK._libc_setlocale(LK.LC_CTYPE, nothing)
+        try
+            seen = 0
+            for (names, dec) in (
+                (("C.utf8", "C.UTF-8"), "é"), (("C",), "é"),
+                (("en_US.ISO-8859-1", "en_US.iso88591", "de_DE.iso88591"), "Ã©")
+            )
+                any(n -> first(LK._libc_setlocale(LK.LC_CTYPE, n)) !== nothing, names) ||
+                    continue
+                seen += 1
+                st = _qb_reader(_qb_qlf(joinpath(_QB_DIR, "l.qlf"), []))
+                @test LK.pushPathTranslation(ld, st, joinpath(_QB_DIR, "l.qlf"), 0)
+                a = LK.qlfFixSourcePath(ld, st, "/a/./é.pl")
+                @test String(LK.sym_text(a)) == "/a/$dec.pl"
+                tr = st.load_state.translated
+                @test String(LK.sym_text(tr.from)) == "/a/./$dec.pl"
+                @test String(LK.sym_text(tr.to)) == "/a/$dec.pl"
+                LK.Sclose(st.wicFd)
+            end
+            @test seen >= 1
+        finally
+            old === nothing || LK._libc_setlocale(LK.LC_CTYPE, old)
+        end
+    end
+
 @testset "pushPathTranslation / qlfFixSourcePath / loadFileName / popPathTranslation (pl-qlf.c:3818, 1782, 1837, 3871)" begin
     gd, ld = _qb_db(_R)
     mktempdir() do d0

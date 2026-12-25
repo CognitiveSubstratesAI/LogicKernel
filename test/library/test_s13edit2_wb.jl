@@ -26,9 +26,9 @@ end
     @test LK.adopted_line_tail(ctx) == _e2_bytes("ab\e[31mc")
     @test !LK.note_output(ctx, _e2_bytes("x\r"), 1, 2)
     @test LK.adopted_line_tail(ctx) === nothing
-    LK.line_tail_add(ctx, 0xe9, LK.TAIL_CODE, true)
+    LK.line_tail_add(ctx, Int(0xe9), LK.TAIL_CODE, true)
     @test LK.adopted_line_tail(ctx) == [0xc3, 0xa9]
-    LK.line_tail_add(ctx, 0xe9, LK.TAIL_ASCII, true)
+    LK.line_tail_add(ctx, Int(0xe9), LK.TAIL_ASCII, true)
     @test !ctx.line_tail_ok
     LK.line_tail_clear(ctx)
     for _ in 1:(LK.MAX_LINE_TAIL)

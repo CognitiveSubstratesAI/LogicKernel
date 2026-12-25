@@ -49,7 +49,8 @@ end
     @test length(gd.janus_records) == 1 && isempty(other_gd.janus_records)
     back = LK.PL_new_term_ref(ld)
     @test LK.py_unify_record(py, ld, back, obj)
-    @test LK.PL_get_name_arity(ld, back) == (LK.mk_sym(_J11, :s13janus11), 0)
+    name, arity = LK.PL_get_name_arity(ld, back)
+    @test lk_eq(name, LK.mk_sym(_J11, :s13janus11)) && arity == 0
     @test !LK.py_unify_record(py, other, LK.PL_new_term_ref(other), obj)
     number = ccall(
         py.PyObject_GetAttrString, LK.PyObjectPtr, (LK.PyObjectPtr, Cstring), obj, "_record"
@@ -126,17 +127,20 @@ end
     @test state !== nothing
     py = LK.mod_swipl_load_api()
     @test py !== nothing
-    text = "s13odplt_predicate_name"
-    obj = GC.@preserve text ccall(
-        py.base.PyUnicode_FromString, LK.PyObjectPtr, (Ptr{UInt8},), pointer(text)
-    )
-    @test obj != C_NULL
-    first_atom = LK.py_obj_to_atom(py, ld, obj, "predicate name")
-    second_atom = LK.py_obj_to_atom(py, ld, obj, "predicate name")
-    @test first_atom == LK.mk_sym(_J11, Symbol(text))
-    @test second_atom == first_atom
-    w = LK._atom_word!(ld, first_atom)
-    @test Int(LK.ATOM_REF_COUNT(LK.atomValue(ld.atoms, w).references)) == 0
-    ccall(py.base.Py_DecRef, Cvoid, (LK.PyObjectPtr,), obj)
-    LK.py_gil_release(state)
+    # without a started Python (the first testset failed) a call into libpython ends the process: the two rows above say it
+    if state !== nothing && py !== nothing
+        text = "s13odplt_predicate_name"
+        obj = GC.@preserve text ccall(
+            py.base.PyUnicode_FromString, LK.PyObjectPtr, (Ptr{UInt8},), pointer(text)
+        )
+        @test obj != C_NULL
+        first_atom = LK.py_obj_to_atom(py, ld, obj, "predicate name")
+        second_atom = LK.py_obj_to_atom(py, ld, obj, "predicate name")
+        @test lk_eq(first_atom, LK.mk_sym(_J11, Symbol(text)))
+        @test lk_eq(second_atom, first_atom)
+        w = LK._atom_word!(ld, first_atom)
+        @test Int(LK.ATOM_REF_COUNT((@atomic LK.atomValue(ld.atoms, w).references))) == 0
+        ccall(py.base.Py_DecRef, Cvoid, (LK.PyObjectPtr,), obj)
+        LK.py_gil_release(state)
+    end
 end

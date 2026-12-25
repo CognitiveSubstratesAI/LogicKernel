@@ -245,7 +245,9 @@ end
     gd2 = LK.PL_global_data{LK.DefaultTerm}()
     @test gd1.atoms.initialised && gd1.atoms !== gd2.atoms
     w = LK.lookupAtom(gd1.atoms, _at_bytes("only_in_one"))
-    @test LK.indexAtom(w) == (@atomic gd2.atoms.highest)                     # gd2 has not got it
+    # gd2 has not got it: the slot is free there (the boot's collected atoms leave free slots, and the first one is taken)
+    other = LK.fetchAtomArray(gd2.atoms, LK.indexAtom(w))
+    @test !LK.ATOM_IS_VALID(@atomic other.references)
     @test LK.lookupAtom(gd1.atoms, _at_bytes("only_in_one")) == w
 end
 
@@ -439,9 +441,8 @@ end
 end
 
 # $atom_references/2. swipl 10.1.20: `catch('$atom_references'(f(x),_),error(E,_),true)` gives type_error(atom,f(x)); an
-# unbound atom gives instantiation_error; a string gives type_error(atom,"s"). DIVERGES, pinned: the count is the table's
-# `references` word (1 for a looked-up atom: no register_atom/unregister_atom bookkeeping, and nothing calls it), where
-# swipl counts its registered references (0 for `foo` in a fresh toplevel query), so the number is not comparable.
+# unbound atom gives instantiation_error; a string gives type_error(atom,"s"). An atom that only a term
+# reference holds has no registered reference: 0, as swipl's answer for a fresh atom of the query.
 @testset "\$atom_references/2: the references word; type_error(atom, X) for a non-atom (pl-atom.c)" begin
     T = LK.DefaultTerm
     gd = LK.PL_global_data{T}()
@@ -451,7 +452,12 @@ end
     t = LK.PL_new_term_refs(ld, 2)
     LK.PL_put_atom(ld, t, mk_sym(T, :lk_refs_probe))
     @test LK.pl_atom_references2_va(ld, t, 2, ctx) == LK.FTRUE
+    @test LK.PL_get_integer(ld, t + 1) == 0
+    LK.PL_register_atom(ld, mk_sym(T, :lk_refs_probe))              # one registered reference
+    LK.PL_put_variable(ld, t + 1)
+    @test LK.pl_atom_references2_va(ld, t, 2, ctx) == LK.FTRUE
     @test LK.PL_get_integer(ld, t + 1) == 1
+    LK.PL_unregister_atom(ld, mk_sym(T, :lk_refs_probe))
     LK.PL_put_variable(ld, t + 1)
     LK.PL_put_atom(ld, t, mk_sym(T, :text))                         # a built-in atom: no count
     @test LK.pl_atom_references2_va(ld, t, 2, ctx) == LK.FTRUE
@@ -461,7 +467,7 @@ end
     rc, n, _ = _at_call2(
         gd, ld, "\$atom_references", a -> LK.PL_put_atom(ld, a, mk_sym(T, :lk_refs_probe))
     )
-    @test rc == LK.PL_S_LAST && n == 1
+    @test rc == LK.PL_S_LAST && n == 0
     fx = mk_expr(T, T[mk_sym(T, :f), mk_sym(T, :x)])
     rc, _, ex = _at_call2(gd, ld, "\$atom_references", a -> LK.putSlotValue!(ld, a + 1, fx))
     @test rc == LK.PL_S_EXCEPTION && ex !== nothing

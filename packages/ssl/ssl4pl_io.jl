@@ -12,6 +12,7 @@
 # ssl4pl.jl, whose differences (1)-(5) apply here too. The writing BIO (cryptolib.c) is here: ssl4pl.c is its user.
 
 # No upstream twin: the values of <openssl/crypto.h>, <openssl/x509_vfy.h>, <openssl/ssl.h> and <openssl/bio.h> (OpenSSL 3).
+const CRYPTO_EX_INDEX_SSL = Cint(0)
 const CRYPTO_EX_INDEX_SSL_CTX = Cint(1)
 const X509_V_FLAG_CRL_CHECK = Culong(0x4)
 const X509_V_FLAG_CRL_CHECK_ALL = Culong(0x8)
@@ -103,7 +104,7 @@ end
 
 # PORT: ssl4pl.c ssl_lib_init
 # DIVERGES: (2), (5). The index has no `new` callback (see `ssl_config_new`); an `SSL`'s configuration is at the fixed
-# index `SSL_IDX`, so no second index is taken. The index is the database's, not a static. The message of the C's
+# index `SSL_IDX`, so only `ssl_orig_idx` is taken for it. The indexes are the database's, not statics. The message of the C's
 # `ssl_err` goes to `stderr`.
 "Take the index of an `SSL_CTX`'s configuration: 0, or -1 where libcrypto gives none."
 function ssl_lib_init(gd::PL_global_data{T})::Int where {T}
@@ -121,9 +122,14 @@ function ssl_lib_init(gd::PL_global_data{T})::Int where {T}
         CRYPTO_EX_INDEX_SSL_CTX, 0, C_NULL, C_NULL, dup, free
     )
     if gd.ssl_ctx_idx < 0
-        print(stderr, "Cannot register application data\n")
+        print(_std_io(Base.stderr, 2), "Cannot register application data\n")
         return -1
     end
+    gd.ssl_orig_idx = ccall(                                # SSL_get_ex_new_index(0, "orig_config", NULL, NULL, NULL)
+        (:CRYPTO_get_ex_new_index, libcrypto), Cint,
+        (Cint, Clong, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
+        CRYPTO_EX_INDEX_SSL, 0, C_NULL, C_NULL, C_NULL, C_NULL
+    )
 
     return 0
 end
@@ -235,6 +241,10 @@ function ssl_ssl_bio(
             SSL_IDX, pointer_from_objref(config)
         )
         ccall(
+            (:SSL_set_ex_data, libssl), Cint, (Ptr{Cvoid}, Cint, Ptr{Cvoid}), instance.ssl,
+            config.gd.ssl_orig_idx, pointer_from_objref(config)
+        )
+        ccall(
             (:SSL_set_bio, libssl), Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
             instance.ssl, rbio, wbio
         )                                       # No return value
@@ -295,6 +305,7 @@ function Sfilter_read(
     instance::PL_SSL_INSTANCE{T}, mem::Vector{UInt8}, from::Int, size::Int
 )::Int where {T}
     ld = GLOBAL_LD()
+    ld === nothing && return -1
     ld isa PL_local_data{T} || return -1
     ssl = instance.ssl
 
@@ -325,6 +336,7 @@ function Sfilter_write(
     instance::PL_SSL_INSTANCE{T}, mem::Vector{UInt8}, from::Int, size::Int
 )::Int where {T}
     ld = GLOBAL_LD()
+    ld === nothing && return -1
     ld isa PL_local_data{T} || return -1
     ssl = instance.ssl
 

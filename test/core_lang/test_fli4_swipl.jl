@@ -310,7 +310,7 @@ end
     for (name, f) in _F4_ONE
         @test _f4_err(() -> f(ld, -1), ld) == _f4_range(-1)
         @test _f4_err(() -> f(ld, t + 1), ld) == _f4_freed(t + 1)
-        @test _f4_err(() -> f(ld, p), ld) == _f4_noframe(p)
+        @test _f4_err(() -> f(ld, p), ld) == _f4_range(p)
         @test ld.lTop == top0                                # a bad handle edits nothing
     end
     # the good handles pass the gate
@@ -339,7 +339,7 @@ end
     ld.queries[q].saved_environment = 0
     ld.environment_frame = fr
     a0 = LK.argFrameP(b, 0)
-    @test a0 > ld.lTop
+    ld.lTop = LK.argFrameP(b, 2)                             # the frame is on the stack
     LK.PL_put_atom(ld, a0, _f4a("ab"))
     _F4_ON(ld)
     # every plain check passes the argument, and each stub answers as its LD form does

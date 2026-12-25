@@ -50,7 +50,7 @@ end
 end
 
 @testset "packages/semweb/test_turtle.pl [$(nameof(_PKSEMWEB))]" begin
-    pk_run_test_file(_PKSEMWEB, "semweb", "test_turtle.pl", :test_turtle)
+    pk_run_test_file(_PKSEMWEB, "semweb", "test_turtle.pl", :test_turtle; plunit=false)
 end
 
 @testset "packages/semweb/test_turtle2.pl [$(nameof(_PKSEMWEB))]" begin

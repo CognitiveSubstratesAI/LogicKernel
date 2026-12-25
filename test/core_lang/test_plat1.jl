@@ -467,6 +467,25 @@ end
     @test count(startswith("Uninitialize"), st.api.log) == 1
 end
 
+# src/pl-dde-win.jl (ORIGINAL): the constants of the state are not made (`dde_init_constants` has not run), so `DdeCallback` throws.
+@testset "an exception that ends the callback waits for the thread's next predicate (S13SA1)" begin
+    ld = _dd_ld()
+    n = LK.MAX_CONVERSATIONS
+    st = LK.dde_win32_state(ld, zeros(UInt, n), zeros(UInt, n), ReentrantLock())
+    ty, z = UInt32(LK.XTYP_CONNECT), UInt(0)
+    @test LK.dde_win32_callback(st.api, ty, UInt32(0), z, z, z, z, z, z) == 0
+    call() = LK._dde_call((l, s, t0) -> true, ld, st, 0, s -> nothing)
+    e = try
+        call()
+        nothing
+    catch err
+        err
+    end
+    @test e isa LK.dde_callback_error
+    @test occursin("the DDE constants are not initialised", sprint(showerror, e))
+    @test call() == LK.FTRUE                                # thrown once
+end
+
 @testset "dde_initialise (pl-dde.c:387-414)" begin
     ld = _dd_ld()
     st = _dd_state()

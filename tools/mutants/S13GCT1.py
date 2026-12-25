@@ -133,30 +133,7 @@ MUTANTS = [
         nothing
 '''),
     dict(id="S13GCT1-L4 cleanDefinition! unlinks a clause without the lock (KILL s13 clean)", file=P, targets=TARGETS,
-         old='''                gd === nothing || PL_LOCK(gd, L_PREDICATE)
-                try
-                    prev = find_prev(def, prev, cref)
-                    if prev === nothing
-                        def.impl_clauses.first_clause = cref.next
-                        if cref.next === nothing
-                            def.impl_clauses.last_clause = nothing
-                        end
-                    else
-                        prev.next = cref.next
-                        if cref.next === nothing
-                            def.impl_clauses.last_clause = prev
-                        end
-                    end
-                    removed += 1
-                    def.impl_clauses.erased_clauses -= 1
-                    if gd !== nothing                   # release_clause, unallocClause: see considerClauseGC! (1)
-                        ncodes = length(cl.codes)
-                        ATOMIC_SUB(gd, Val(:clauses_erased_size), 8 * (sizeofClause(ncodes) + SIZEOF_CREF_CLAUSE))
-                        ATOMIC_SUB(gd, Val(:statistics_codes), ncodes)
-                    end
-                finally
-                    gd === nothing || PL_UNLOCK(gd, L_PREDICATE)
-''',
+         old='                gd === nothing || PL_LOCK(gd, L_PREDICATE)\n                try\n                    prev = find_prev(def, prev, cref)\n                    if prev === nothing\n                        def.impl_clauses.first_clause = cref.next\n                        if cref.next === nothing\n                            def.impl_clauses.last_clause = nothing\n                        end\n                    else\n                        prev.next = cref.next\n                        if cref.next === nothing\n                            def.impl_clauses.last_clause = prev\n                        end\n                    end\n                    removed += 1\n                    def.impl_clauses.erased_clauses -= 1\n                    if gd !== nothing                   # release_clause, unallocClause: see considerClauseGC! (1)\n                        ncodes = length(cl.codes)\n                        ATOMIC_SUB(\n                            gd,\n                            Val(:clauses_erased_size),\n                            8 * (sizeofClause(ncodes) + SIZEOF_CREF_CLAUSE)\n                        )\n                        ATOMIC_SUB(gd, Val(:statistics_codes), ncodes)\n                    end\n                finally\n                    gd === nothing || PL_UNLOCK(gd, L_PREDICATE)\n',
          new='''                gd === nothing || nothing
                 try
                     prev = find_prev(def, prev, cref)
