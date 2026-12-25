@@ -46,7 +46,7 @@ TBALL = TH + ["test/core_lang/test_catch_swipl.jl", "test/foreign/test_exception
 TD = "test/core_lang/test_debug_flag_swipl.jl"
 TS = "test/core_lang/test_set_flag_swipl.jl"
 TP = "test/core_lang/test_prolog_flag_swipl.jl"
-TF = [TD, TS, TP]
+TF = [TD, TS, TP, "test/core_lang/test_leftrows18.jl"]   # D-0238: leftrows18 also runs clear_skip (the F1C-C rows on pl-trace.jl)
 TARGETS = TH + TF                                   # the baseline's targets (mutate_ci.py plan reads TARGETS): each step's own baseline, joined
 # each mutant's own targets are in TARGETS: the baseline runs them unmutated (mutate_ci.py plan refuses the list else)
 TARGETS = TARGETS + [
@@ -109,8 +109,8 @@ MUTANTS = [
          new="    if !haltProlog(gd, ld, status)\n"),
     dict(id="HALT1-F3 the seam gets the status masked to 8 bits (KILL testset 3: raw & 0xffff == 256 for halt(256))",
          file=FLI, targets=TH,
-         old="        _halt_exit!(gd, status) ",
-         new="        _halt_exit!(gd, status & 0xff) "),
+         old="_halt_exit!(gd, status)                         # exit(status)",
+         new="_halt_exit!(gd, status & 0xff)                  # exit(status)"),
     dict(id="HALT1-F4 a cancelled halt makes PL_halt return false (halt/1 fails instead of succeeding) (KILL testset 4)",
          file=FLI, targets=TH,
          old="    gd.halt_thread = 0\n\n    return true\n",
@@ -121,16 +121,18 @@ MUTANTS = [
          new="haltProlog(gd, ld, 128 + 6)"),
     dict(id="HALT1-F6 halt(abort) ends with status 135 (KILL testset 3: halt_exited == [134])",
          file=FLI, targets=TH,
-         old="_halt_exit!(gd, 128 + 6) ",
-         new="_halt_exit!(gd, 128 + 7) "),
+         old='haltProlog(gd, ld, (128 + 6) | PL_CLEANUP_NO_CANCEL)\n    _halt_exit!(gd, 128 + 6) ',
+         new='haltProlog(gd, ld, (128 + 6) | PL_CLEANUP_NO_CANCEL)\n    _halt_exit!(gd, 128 + 7) '),
     dict(id="HALT1-F7 haltProlog treats a recursive clean-up as one that went ahead (KILL testset 8)",
          file=FLI, targets=TH,
          old="if rc == PL_CLEANUP_CANCELED || rc == PL_CLEANUP_RECURSIVE",
          new="if rc == PL_CLEANUP_CANCELED"),
     dict(id="HALT1-F8 haltProlog leaves the state at CLN_DATA, not CLN_ATEXIT (KILL testset 8)",
          file=FLI, targets=TH,
-         old="    gd.halt_cleaning = CLN_ATEXIT ",
-         new="    gd.halt_cleaning = CLN_DATA "),
+         old="    gd.halt_cleaning = CLN_ATEXIT\n"
+         "    run_on_halt!(ld, gd.os_exit_hooks, status)",
+         new="    gd.halt_cleaning = CLN_DATA\n"
+         "    run_on_halt!(ld, gd.os_exit_hooks, status)"),
     dict(id="HALT1-F9 haltProlog keeps PL_HALT_WITH_EXCEPTION in the status it hands to PL_cleanup",
          file=FLI, targets=TH,
          old="    status &= ~PL_HALT_WITH_EXCEPTION\n",
@@ -145,8 +147,12 @@ MUTANTS = [
          new="const MAX_HALT_CANCELLED = 11\n"),
     dict(id="HALT1-I2 the cancel counter is compared with <=: the tenth halt is still cancelled (KILL testset 4)",
          file=INI, targets=TH,
-         old="if gd.halt_cancelled < MAX_HALT_CANCELLED",
-         new="if gd.halt_cancelled <= MAX_HALT_CANCELLED"),
+         old="if !_query_run_at_halt(gd, ld) && (status & PL_CLEANUP_NO_CANCEL) == 0\n"
+         "                gd.halt_cancelled += 1\n"
+         "                if gd.halt_cancelled < MAX_HALT_CANCELLED",
+         new="if !_query_run_at_halt(gd, ld) && (status & PL_CLEANUP_NO_CANCEL) == 0\n"
+         "                gd.halt_cancelled += 1\n"
+         "                if gd.halt_cancelled <= MAX_HALT_CANCELLED"),
     dict(id="HALT1-I3 PL_CLEANUP_NO_CANCEL is not honoured: a signal name and halt(abort) can be cancelled (KILL testset 4)",
          file=INI, targets=TH,
          old="if !_query_run_at_halt(gd, ld) && (status & PL_CLEANUP_NO_CANCEL) == 0",
@@ -157,24 +163,24 @@ MUTANTS = [
          new="    rval = status & 0xff\n"),
     dict(id="HALT1-I5 a clean-up while one runs reports success, not RECURSIVE (KILL testset 8)",
          file=INI, targets=TH,
-         old="gd.halt_cleaning != CLN_NORMAL && return PL_CLEANUP_RECURSIVE",
-         new="gd.halt_cleaning != CLN_NORMAL && return PL_CLEANUP_SUCCESS"),
+         old="gd.halt_cleaning != CLN_NORMAL && return PL_CLEANUP_RECURSIVE\n\n    checkPrologFlagsAccess",
+         new="gd.halt_cleaning != CLN_NORMAL && return PL_CLEANUP_SUCCESS\n\n    checkPrologFlagsAccess"),
     dict(id="HALT1-I6 the exit_status flag is one too high (KILL testset 3, 8)",
          file=INI, targets=TH,
          old='setPrologFlag(gd, "exit_status", FT_INTEGER, rval)',
          new='setPrologFlag(gd, "exit_status", FT_INTEGER, rval + 1)'),
     dict(id="HALT1-I7 '$run_at_halt' never runs (KILL testset 4: a vetoing hook cancels nothing)",
          file=INI, targets=TH,
-         old="    isDefinedProcedure(gd, proc) || return true\n",
+         old="    isDefinedProcedure(gd, lookupProcedure(goal, 0, MODULE_system(gd))) || return true\n",
          new="    return true\n"),
     dict(id="HALT1-I8 a hook that raises counts as a veto (KILL testset 8)",
          file=INI, targets=TH,
-         old="rval = PL_next_solution(gd, ld, qid) != 0 || PL_exception(ld, qid) != 0",
-         new="rval = PL_next_solution(gd, ld, qid) != 0"),
+         old="return query_loop(gd, ld, goal, false) != 0\nend",
+         new="return query_loop(gd, ld, goal, false) == 1\nend"),
     dict(id="HALT1-I9 the '$run_at_halt' query is opened without PL_Q_EXCEPT_HALT (KILL testset 8: a hook that halts, then fails)",
-         file=INI, targets=TH,
-         old="gd, ld, MODULE_system(gd), PL_Q_NORMAL | PL_Q_EXCEPT_HALT, proc,",
-         new="gd, ld, MODULE_system(gd), PL_Q_NORMAL, proc,"),
+         file="src/pl-pro.jl", targets=TH,
+         old="gd, ld, MODULE_system(gd), PL_Q_NORMAL | PL_Q_EXCEPT_HALT, p,",
+         new="gd, ld, MODULE_system(gd), PL_Q_NORMAL, p,"),
     # ── pl-setup.c signal_index, PL_get_signum_ex ──
     dict(id="HALT1-S1 the SIG prefix is stripped only in lowercase (KILL testset 1, 5)",
          file=SET, targets=TH,
@@ -284,8 +290,8 @@ MUTANTS = [
          old="                ld,\n                :trace_mode,\n",
          new="                ld,\n                :debug_mode,\n"),
     dict(id="F1C-C4 tracemode on does not reset a lowered skip level (KILL white-box: skiplevel 0, tracemode(true) again)", file=TR, targets=TF,
-         old="        ld.debugstatus_skiplevel = SKIP_VERY_DEEP\n    end\n",
-         new="        nothing\n    end\n"),
+         old="# make sure trace works inside skip\n        ld.debugstatus_skiplevel = SKIP_VERY_DEEP\n",
+         new="# make sure trace works inside skip\n        nothing\n"),
     dict(id="F1C-C5 tracemode writes the new mode to old (KILL white-box: the first tracemode(true, Ref(true)) answers false)", file=TR, targets=TF,
          old="old === nothing || (old[] = ld.debugstatus_tracing)\n",
          new="old === nothing || (old[] = doit)\n"),

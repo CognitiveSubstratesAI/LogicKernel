@@ -17,8 +17,8 @@ I = "src/pl-index.jl"
 T = TARGETS
 MUTANTS = [
     dict(id="LI1 the deep descent searches one argument too few", file=I, targets=T,
-         old='''        argv_cells(ld, q), arityFunctor(ld.functors, ld.gstack[q]), cl, ctx''',
-         new='''        argv_cells(ld, q), arityFunctor(ld.functors, ld.gstack[q]) - 1, cl, ctx'''),
+         old='''        gd, argv_cells(ld, q), arityFunctor(ld.functors, ld.gstack[q]), cl, ctx''',
+         new='''        gd, argv_cells(ld, q), arityFunctor(ld.functors, ld.gstack[q]) - 1, cl, ctx'''),
     dict(id="LI2 the deep descent starts one cell past the functor", file=I, targets=T,
          old='''    q = valPtr(w)                                           # argv = argTermP(*argv, 0)''',
          new='''    q = valPtr(w) + 1                                           # argv = argTermP(*argv, 0)'''),

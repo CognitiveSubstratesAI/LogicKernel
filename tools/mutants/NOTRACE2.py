@@ -7,8 +7,8 @@
 # Every `old` was checked to occur exactly once in its file at wip/notrace2 (a python3 -I count over MUTANTS); the lines the
 # BOOTPREDSUB mutants BP3-N1..N4 and BP3-R1..R8 use are untouched by this port, so their `old` strings still occur once.
 # NOT LISTED (each with its reason):
-#   * `updateAlerted(ld)` in the two predicates: the kernel's `ld.alerted` has no debugger bits (src/pl-wam.jl), the call is the same as
-#     BOOTPREDSUB's declared-equivalent (tools/mutants/BOOTPREDSUB.py header).
+#   * `updateAlerted(ld)` in the two predicates: declared equivalent while `ld.alerted` had no debugger bit. Since S13TRC1 it has `ALERT_DEBUG`
+#     (src/pl-wam.jl), so the reason no longer holds: two rows are owed, here and in tools/mutants/BOOTPREDSUB.py.
 #   * the `@assert ... <= UInt(typemax(Int64))` of the level read: an exception from a foreign predicate would be judged by the
 #     driver's error path, not by a failing row; nt07 (2^63-1) pins the largest level that passes.
 # TARGETS (audit D-0238): the two predicates run in test_notrace_swipl.jl and test_bootpred3_swipl.jl (rows bp3n01-bp3n19); the booted

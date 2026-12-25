@@ -185,7 +185,7 @@ function _zt_put_call(gd, ld, proc, args::Vector{_ZT})::Int
     for (i, x) in enumerate(args)
         LK.putSlotValue!(ld, a + i, x, vm)
     end
-    qid = LK.PL_open_query(gd, ld, nothing, LK.PL_Q_NORMAL, proc, a)
+    qid = LK.PL_open_query(gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION, proc, a)
     rc = LK.PL_next_solution(gd, ld, qid)
     LK.PL_close_query(ld, qid)
     LK.PL_discard_foreign_frame(ld, fid)
@@ -309,6 +309,7 @@ end
     st, ball, msgs = lk_load_file_messages!(gd, ld, f)
     @test st === :ok && isempty(msgs)
     ld.prolog_flag_occurs_check = LK.OCCURS_CHECK_ERROR
+    LK.updateAlerted(ld)   # the refresh set_prolog_flag(occurs_check, _) runs (setOccursCheck): LD->slow_unify
     for name in (:e_type, :e_inst, :e_arith, :e_char, :e_op, :e_undef, :e_occ)
         @test _zt_raise(gd, ld, name) == -1                 # raised (indexes, supervisors)
         c1 = _zt_counts(ld)

@@ -263,7 +263,11 @@ const _GV_CASES = [
     (
         "g59",
         raw"put_attr(X, gv_dom, 1), nb_setval(gv_av3, X), nb_getval(gv_av3, Y), ( Y == X -> R = same ; R = diff )"
-    )
+    ),
+    # the text atom no_value is a value like any other: ATOM_no_value is the reserved symbol
+    ("g60", raw"b_setval(gv_nv2, no_value), b_getval(gv_nv2, R)"),
+    ("g61", raw"nb_setval(gv_nv3, no_value), nb_getval(gv_nv3, R)"),
+    ("g62", raw"nb_setval(gv_nv4, no_value), nb_setval(gv_nv4, 1), nb_getval(gv_nv4, R)")
 ]
 
 # the pins: swipl's output for the driver over `_GV_PROGRAM` and `_GV_CASES` (evidence/G1/gvar_rows.out)
@@ -327,7 +331,10 @@ const _GV_PINNED = [
     "t_g56 c[116,95,103,53,54]/1(a[115,97,109,101])",
     "t_g57 c[116,95,103,53,55]/1(nil)",
     "t_g58 c[116,95,103,53,56]/1(i1)",
-    "t_g59 c[116,95,103,53,57]/1(a[100,105,102,102])"
+    "t_g59 c[116,95,103,53,57]/1(a[100,105,102,102])",
+    "t_g60 c[116,95,103,54,48]/1(a[110,111,95,118,97,108,117,101])",
+    "t_g61 c[116,95,103,54,49]/1(a[110,111,95,118,97,108,117,101])",
+    "t_g62 c[116,95,103,54,50]/1(i1)"
 ]
 
 "The kernel's lines for `names` after consulting `path`, as the driver writes swipl's; the database, for the white-box tests."
@@ -386,7 +393,7 @@ function _gv_file()::Tuple{String, Vector{String}}
     return f, names
 end
 
-@testset "global variables as swipl's (g01-g59)" begin
+@testset "global variables as swipl's (g01-g62)" begin
     f, names = _gv_file()
     kl, gd, ld = _gv_kernel(f, names)
     @test length(kl) == length(_GV_PINNED)

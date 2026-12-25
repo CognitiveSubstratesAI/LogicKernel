@@ -4,7 +4,7 @@
 # 18168e62), run ONCE, in CI (.github/workflows/mutation.yml; locally: tools/mutate.sh run). The format is
 # tools/mutate_drive.py's: `id`, `file`, `old` (must occur EXACTLY once), `new`, optional `targets`.
 # Each id names the rows that aim at the mutant: aa01-aa78 are the rows of test_atom_api_swipl.jl, "LK-ONLY" its kernel-only
-# testset (PL_find_blob_type, live/space, global_atom and extendAtom, the four refusals).
+# testset (PL_find_blob_type, live/space, global_atom and extendAtom, the register calls).
 # A suspicion about a mutant that no row can change is a comment "candidate equivalent: <reason>; needs the widened run
 # and the audit's ruling"; no mutant carries an `equivalent=` field.
 # The `old` strings were written BEFORE `tools/warm.sh fmt`: re-check them after it (mutate_drive.py refuses a string
@@ -26,29 +26,29 @@ MUTANTS = [
     # ---- pl-atom.c add_type_live, PL_find_blob_type, global_atom, extendAtom (src/pl-atom.jl)
     dict(id="ATOMAPI-1 add_type_live counts two live atoms per atom, aimed by aa28 aa48 aa50 and LK-ONLY live/space",
          file=A, targets=T,
-         old='''    reg.live += 1 ''',
-         new='''    reg.live += 2 '''),
+         old='''    @atomic reg.live += 1 ''',
+         new='''    @atomic reg.live += 2 '''),
     dict(id="ATOMAPI-2 add_type_live counts no live atom, aimed by aa28 aa48 aa50 and LK-ONLY live/space",
          file=A, targets=T,
-         old='''    reg.live += 1 ''',
-         new='''    reg.live += 0 '''),
+         old='''    @atomic reg.live += 1 ''',
+         new='''    @atomic reg.live += 0 '''),
     dict(id="ATOMAPI-3 add_type_live counts one byte of space per atom, aimed by aa29 aa49 and LK-ONLY live/space",
          file=A, targets=T,
-         old='''    reg.space += a.length ''',
-         new='''    reg.space += 1 '''),
+         old='''    @atomic reg.space += a.length ''',
+         new='''    @atomic reg.space += 1 '''),
     dict(id="ATOMAPI-4 lookupBlob does not call add_type_live, aimed by aa28 aa29 aa48 aa49 aa50 and LK-ONLY live/space",
          file=A, targets=T,
          old='''    add_type_live(reg, a)
-    atoms.statistics_atoms += 1''',
-         new='''    atoms.statistics_atoms += 1'''),
+    natoms = @atomic atoms.statistics_atoms += 1''',
+         new='''    natoms = @atomic atoms.statistics_atoms += 1'''),
     dict(id="ATOMAPI-5 PL_find_blob_type takes the first type whose name differs, aimed by aa22 aa35 aa41 aa59 and LK-ONLY PL_find_blob_type",
          file=A, targets=T,
          old='''        r.type.name == name && return r''',
          new='''        r.type.name != name && return r'''),
     dict(id="ATOMAPI-6 global_atom is false for an atom with references, aimed by aa01-aa03 aa05 aa06 aa16-aa20 and LK-ONLY extendAtom",
          file=A, targets=T,
-         old='''    ATOM_REF_COUNT(a.references) != 0 || indexAtom(a.atom) < atoms.builtin''',
-         new='''    ATOM_REF_COUNT(a.references) == 0 || indexAtom(a.atom) < atoms.builtin'''),
+         old='''    ATOM_REF_COUNT(@atomic a.references) != 0 || indexAtom(a.atom) < atoms.builtin''',
+         new='''    ATOM_REF_COUNT(@atomic a.references) == 0 || indexAtom(a.atom) < atoms.builtin'''),
     # candidate equivalent: every non-built-in atom of the kernel keeps references 1 (nothing unregisters an atom), so the
     # first disjunct decides and the built-in bound is not read; needs the widened run and the audit's ruling.
     dict(id="ATOMAPI-7 global_atom bound of the built-in atoms is one more, aimed by LK-ONLY global_atom",
@@ -73,10 +73,8 @@ MUTANTS = [
          new='''            sl = a.length '''),
     dict(id="ATOMAPI-12 extendAtom offers atoms of every blob type, aimed by aa07 aa21 and LK-ONLY extendAtom",
          file=A, targets=T,
-         old='''ATOM_IS_VALID(a.references) && a.type === text_atom && global_atom(atoms, a)
-            z =''',
-         new='''ATOM_IS_VALID(a.references) && global_atom(atoms, a)
-            z ='''),
+         old='ATOM_IS_VALID(@atomic a.references) &&\n            a.type === text_atom &&\n            global_atom(atoms, a)\n            z =',
+         new='ATOM_IS_VALID(@atomic a.references) &&\n            global_atom(atoms, a)\n            z ='),
     dict(id="ATOMAPI-13 extendAtom never clears first, so the second match takes the first's place, aimed by aa01 aa02 aa16 aa20 and LK-ONLY extendAtom",
          file=A, targets=T,
          old='''                    first = false''',
@@ -120,13 +118,13 @@ MUTANTS = [
          new='''            reg.type.flags & PL_BLOB_TEXT != 0 && return FFALSE'''),
     dict(id="ATOMAPI-22 current_atom/1 enumerates the atoms that are no text, aimed by aa75 aa76",
          file=L, targets=T,
-         old='''                        elseif btype.flags & PL_BLOB_TEXT == 0''',
-         new='''                        elseif btype.flags & PL_BLOB_TEXT != 0'''),
+         old='''                    elseif btype.flags & PL_BLOB_TEXT == 0  # isoff''',
+         new='''                    elseif btype.flags & PL_BLOB_TEXT != 0  # isoff'''),
     # the retry index of the next atom is index + 1; index + 2 skips every second atom (index itself would not end)
     dict(id="ATOMAPI-23 current_atom/1 resumes two atoms further on, aimed by aa76",
          file=L, targets=T,
-         old='''return PL_retry(index + 1)          # ForeignRedoInt(index+1)''',
-         new='''return PL_retry(index + 2)          # ForeignRedoInt(index+1)'''),
+         old='''return rc ? PL_retry(index + 1) : FFALSE    # ForeignRedoInt(index+1)''',
+         new='''return rc ? PL_retry(index + 2) : FFALSE    # ForeignRedoInt(index+1)'''),
     # candidate equivalent: a non-blob, non-variable argument (1, "s", f(x)) fails at the first PL_unify_atom of the
     # enumeration just as it fails here; needs the widened run and the audit's ruling.
     dict(id="ATOMAPI-24 current_atom/1 enumerates for a non-variable argument, aimed by aa71 aa73 aa74",
@@ -134,11 +132,6 @@ MUTANTS = [
          old='''        PL_is_variable(ld, a) || return FFALSE
         index = 1''',
          new='''        index = 1'''),
-    dict(id="ATOMAPI-25 blob_released/1 succeeds for an atom, aimed by aa65 aa66 aa67 aa68 aa69",
-         file=L, targets=T,
-         old='''    return FFALSE                                           # atomValue(a)->name is never NULL''',
-         new='''    return FTRUE                                            # atomValue(a)->name is never NULL'''),
-    # ---- pl-atom.c blob_type_from_name, unify_blob_property, blob_type_property, set_blob_type (src/pl-fli.jl)
     dict(id="ATOMAPI-26 blob_type_from_name raises the existence error for another type, aimed by aa41 aa59",
          file=L, targets=T,
          old='''ERR_EXISTENCE, mk_sym(T, :blob_type), t)''',
@@ -174,8 +167,8 @@ MUTANTS = [
          new='''        :gc_margin, reg.rank'''),
     dict(id="ATOMAPI-34 blob_type_property answers the space for live, aimed by aa28 aa48 aa50",
          file=L, targets=T,
-         old='''        :live, reg.live''',
-         new='''        :live, reg.space'''),
+         old='''        :live, (@atomic reg.live)''',
+         new='''        :live, (@atomic reg.space)'''),
     dict(id="ATOMAPI-35 blob_type_property answers wchar for a type without the flag, aimed by aa31 aa35 aa38",
          file=L, targets=T,
          old='''return flags & PL_BLOB_WCHAR != 0 && PL_unify_atom''',
@@ -196,13 +189,4 @@ MUTANTS = [
          file=L, targets=T,
          old='''        reg.gc_margin = margin''',
          new='''        reg.gc_margin = 0'''),
-    # ---- the refusal API functions (src/pl-fli.jl)
-    dict(id="ATOMAPI-40 PL_register_atom refusal names another function, aimed by LK-ONLY the four refusals",
-         file=L, targets=T,
-         old='''"PL_register_atom (pl-atom.c:1591)"''',
-         new='''"pl_register_atom (pl-atom.c:1591)"'''),
-    dict(id="ATOMAPI-41 PL_unregister_atom refusal names another function, aimed by LK-ONLY the four refusals",
-         file=L, targets=T,
-         old='''"PL_unregister_atom (pl-atom.c:1751)"''',
-         new='''"pl_unregister_atom (pl-atom.c:1751)"'''),
 ]

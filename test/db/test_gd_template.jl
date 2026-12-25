@@ -31,6 +31,11 @@ _alias_skip(x) =
     isbits(x) ||
     x isa Union{Symbol, String, Module, DataType, Union, UnionAll, Core.SimpleVector}
 
+# A field read that names its order on an `@atomic` field (THR-LS1c: `gd._generation`, `ld.alerted`), a plain one elsewhere.
+_getf(x, i::Int) =
+    Base.isfieldatomic(typeof(x), i) ? getfield(x, i, :acquire) : getfield(x, i)
+_getf(x, f::Symbol) = _getf(x, Base.fieldindex(typeof(x), f))
+
 # Every mutable object reachable from `root` through fields and array elements (strings, symbols and types left out).
 # Explicit stack: a clause list is a linked list as long as the predicate.
 function _reachable_mutables(root)
@@ -51,7 +56,7 @@ function _reachable_mutables(root)
             end
         else
             for i in 1:nfields(x)
-                isdefined(x, i) && push!(stack, getfield(x, i))
+                isdefined(x, i) && push!(stack, _getf(x, i))
             end
         end
     end
@@ -73,7 +78,7 @@ end
 function gd_digest(gd::LK.PL_global_data{T}) where {T}
     rows = Tuple[]
     push!(rows, (:generation, LK.global_generation(gd)))
-    push!(rows, (:atoms, gd.atoms.highest))
+    push!(rows, (:atoms, (@atomic gd.atoms.highest)))
     push!(rows, (:flags, length(gd.prolog_flag.entries), gd.prolog_flag.mask))
     push!(rows, (:files, length(gd.files_array)))
     for m in gd.modules
@@ -85,7 +90,7 @@ function gd_digest(gd::LK.PL_global_data{T}) where {T}
                 sym_key(m.atom),
                 length(m.procedures),
                 length(m.operators),
-                copy(m.supers),
+                copy((@atomic :acquire m.supers)),
                 m.flags
             )
         )
@@ -152,7 +157,7 @@ const D0 = gd_digest(TMPL)
     @test length(D0) > 100                                          # non-vacuous: hundreds of built-in procedures
     nmut = 0
     for f in fieldnames(typeof(TMPL))
-        a, b = getfield(TMPL, f), getfield(c, f)
+        a, b = _getf(TMPL, f), _getf(c, f)
         al = _aliased_objects(a, b)
         @test isempty(al)                                           # field $f shares no mutable object
         isempty(_reachable_mutables(a)) || (nmut += 1)
@@ -167,14 +172,14 @@ end
 
 @testset "the alias check catches a shared table (negative control)" begin
     n = nfields(TMPL)
-    fields = Any[getfield(TMPL, i) for i in 1:n]
+    fields = Any[_getf(TMPL, i) for i in 1:n]
     shallow = typeof(TMPL)(fields...)                               # every field the template's own
     al = _aliased_objects(TMPL, shallow)
     # everything reachable from the template except the template object itself (`shallow` is a new object)
     @test length(al) == length(_reachable_mutables(TMPL)) - 1
     @test !any(x -> x === TMPL, al)
     c = LK.copy_global_data(TMPL)
-    cf = Any[getfield(c, i) for i in 1:n]
+    cf = Any[_getf(c, i) for i in 1:n]
     cf[Base.fieldindex(typeof(TMPL), :atoms)] = TMPL.atoms
     half = typeof(TMPL)(cf...)                                      # a copy that shares only the atom table
     al = _aliased_objects(TMPL, half)
@@ -188,7 +193,7 @@ end
     for (gd, name) in ((TMPL, "template"), (c, "copy"))
         @test gd.modules_user === gd.modules[gd.modules_user.index]
         @test gd.modules_system === gd.modules[gd.modules_system.index]
-        @test gd.modules_user.supers == [gd.modules_system.index]
+        @test (@atomic :acquire gd.modules_user.supers) == [gd.modules_system.index]
         eq = LK.isCurrentProcedure(sym_key(_ps(:(=))), 2, gd.modules_system)
         @test eq !== nothing                                        # found on both sides: non-vacuous
         @test gd.procedures_equals2 === eq
@@ -241,6 +246,37 @@ end
     @test c.stream_table !== gd.stream_table
     @test isempty(c.stream_filenames) && isempty(c.stream_aliases)
     @test typeof(c.stream_filenames) == typeof(gd.stream_filenames)
+end
+
+# The record of thread 1 names the main engine (`_set_main_engine!`); the engine belongs to the source, so the copy's record holds none.
+@testset "the main engine: the copy's record of thread 1 holds none, the source keeps its own" begin
+    gd = LK.setupProlog(_P)
+    ld = LK.PL_local_data{_P}(gd)
+    LK._set_main_engine!(gd, ld)
+    main = gd.thread.infos[1]
+    @test main.thread_data === ld
+    c = LK.copy_global_data(gd)
+    cmain = c.thread.infos[1]
+    @test cmain !== main && cmain.thread_data === nothing
+    @test main.thread_data === ld                                   # the source is untouched
+    for f in (:pl_tid, :status, :stack_limit, :class, :debug, :detached)
+        @test isequal(getfield(cmain, f), getfield(main, f))
+    end
+    @test cmain.statistics !== main.statistics
+    @test !(ld in _reachable_mutables(c)) && !(gd in _reachable_mutables(c))
+    @test count(x -> x isa LK.PL_local_data, _reachable_mutables(c)) == 0   # nor a copy of the engine
+    cld = LK.PL_local_data{_P}(c)                                   # the copy enters an engine of its own
+    LK._set_main_engine!(c, cld)
+    @test cmain.thread_data === cld && main.thread_data === ld
+    # a copy that throws leaves the source's record as it was
+    s = LK.Sopen_string(Vector{UInt8}("abc"), 3, "r")
+    gd.stream_aliases[UInt64(7)] = s
+    @test_throws ErrorException LK.copy_global_data(gd)
+    @test main.thread_data === ld
+    # the identities of the record survive: one source record, one copy
+    stay = IdDict()
+    y = Base.deepcopy_internal(main, stay)
+    @test Base.deepcopy_internal(main, stay) === y && y.thread_data === nothing
 end
 
 # The two stream DICTS refuse a live stream as well (the vector's check above never reaches them): a template whose

@@ -1,0 +1,53 @@
+# ORIGINAL: S13TRC2's mutant list: no swipl-devel counterpart.
+# tools/mutants/S13TRC2.py: the mutation battery of S13TRC2 (b_throw_debug and b_throw_unwind_debug of pl-vmi.c, in the run loop).
+# Run ONCE, in CI. Format: tools/mutate_drive.py's (as S13CV.py): `id`, `file`, `old` (must occur EXACTLY once), `new`,
+# `targets`. Verdicts: written by the battery, not yet run (NOT RUN). Every `old` was counted by a text count (python3 -I).
+TARGETS = [
+    "test/core_lang/test_s13trc2_swipl.jl",
+    "test/core_lang/test_thread_exit_swipl.jl",
+    "test/core_lang/test_trace1c.jl",
+]
+W = "src/pl-wam.jl"
+MUTANTS = [
+    dict(id="S13TRC2-1 a PL_Q_CATCH_EXCEPTION query prints too (KILL the CATCH_EXCEPTION testset)",
+         file=W, targets=TARGETS,
+         old="(ld.queries[QueryFromQid(ld, QID)].flags & PL_Q_CATCH_EXCEPTION) == 0   # isoff(",
+         new="(ld.queries[QueryFromQid(ld, QID)].flags & PL_Q_CATCH_EXCEPTION) >= 0   # isoff("),
+    dict(id="S13TRC2-2 a caught ball is taken for the uncaught one (KILL rows 1, 8)",
+         file=W, targets=TARGETS,
+         old="        if bt_outer == 0                            # uncaught exception\n",
+         new="        if bt_outer != 0                            # uncaught exception\n"),
+    dict(id="S13TRC2-3 debug_on_error is read the wrong way round (KILL rows 3, 4)",
+         file=W, targets=TARGETS,
+         old="                truePrologFlag(ld, PLFLAG_DEBUG_ON_ERROR)\n                debugmode(",
+         new="                !truePrologFlag(ld, PLFLAG_DEBUG_ON_ERROR)\n                debugmode("),
+    # (removing the `debugmode` call alone is equivalent with stack space: `tracemode(true)` calls it too, src/pl-trace.jl tracemode)
+    dict(id="S13TRC2-4 the message waits for the unwinding although the tracer started (KILL rows 3, 16: port before message)",
+         file=W, targets=TARGETS,
+         old="                if !trace_if_space(ld)              # see (*): the tracer starts during the unwinding\n",
+         new="                if trace_if_space(ld)              # see (*): the tracer starts during the unwinding\n"),
+    dict(id="S13TRC2-5 unhandled_exception is not printed (KILL rows 1, 4)",
+         file=W, targets=TARGETS,
+         old="            elseif print_unhandled_exception(ld, QID, ld.exception_term)\n",
+         new="            elseif false\n"),
+    dict(id="S13TRC2-6 the debug unwinding is not taken (KILL rows 2, 3, 12: no exception port)",
+         file=W, targets=TARGETS,
+         old="    if ld.debugstatus_debugging\n        @goto b_throw_unwind_debug\n",
+         new="    if false\n        @goto b_throw_unwind_debug\n"),
+    dict(id="S13TRC2-7 the message before the tracer does not mark the ball printed (KILL row 14: printed again)",
+         file=W, targets=TARGETS,
+         old="                    PL_put_term(ld, ld.exception_printed, ld.exception_term)\n                end\n            elseif",
+         new="                end\n            elseif"),
+    dict(id="S13TRC2-8 unhandled_exception does not mark the ball printed (KILL row 13: printed again)",
+         file=W, targets=TARGETS,
+         old="                PL_put_term(ld, ld.exception_printed, ld.exception_term)\n            end\n            @LOAD_REGISTERS(QID)\n",
+         new="            end\n            @LOAD_REGISTERS(QID)\n"),
+    dict(id="S13TRC2-9 retry at the exception port is ignored (KILL row 12: no second call)",
+         file=W, targets=TARGETS,
+         old="        if bt_action == PL_TRACE_ACTION_RETRY       # switch( action )\n",
+         new="        if false       # switch( action )\n"),
+    dict(id="S13TRC2-10 the exception port is not called (KILL rows 2, 3, 11, 12)",
+         file=W, targets=TARGETS,
+         old="            bt_action = tracePort(ld, FR, bt_ch, EXCEPTION_PORT, Code{T}(PCc, PCl, PC))\n",
+         new="            bt_action = PL_TRACE_ACTION_CONTINUE\n"),
+]

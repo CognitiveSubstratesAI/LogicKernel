@@ -1,0 +1,17 @@
+codes_big-resource_error(stack)
+chars_big-resource_error(stack)
+acodes_big-resource_error(stack)
+achars_big-resource_error(stack)
+name_big-resource_error(stack)
+out_big-resource_error(stack)
+diff_big-resource_error(stack)
+format_big-resource_error(stack)
+bytes_big-resource_error(stack)
+codes_bound-resource_error(stack)
+codes_loop-true
+chars_loop-true
+acodes_loop-true
+out_loop-true
+bytes_loop-true
+string_big-true
+after-[97,98]

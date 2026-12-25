@@ -1,0 +1,153 @@
+== level_no_integer
+-- false
+== level_unbound
+-- false
+== cloud_none
+-- false
+== cloud_no_bool
+-- type_error(bool,42)
+== cloud_three
+[p1]
+-- true
+== refs_ok
+-- true
+== refs_none
+Not found in triples
+-- false
+== lookup_resource
+-- true
+== lookup_resource_type
+-- type_error(atom,f(x))
+== lit_plain
+Insert 0x? into literal table: "plain"
+-- true
+== lit_lang
+Insert 0x? into literal table: hallo@"nl"
+-- true
+== lit_type
+Insert 0x? into literal table: 12^^"t1"
+-- true
+== lit_integer
+Insert 0x? into literal table: 42
+-- true
+== lit_float
+Insert 0x? into literal table: 1.500000
+-- true
+== lit_term
+q: rd_gen=13; tr_gen=T0+0; t: 8..GEN_MAX
+Insert 0x? into literal table: f('A b',1,x)
+-- true
+== lit_latin1
+Insert 0x? into literal table: "café"
+-- true
+== lit_wide
+Insert 0x? into literal table: L"a\u4f60b"
+-- true
+== lit_nul
+Insert 0x? into literal table: "a" (len=3)
+-- true
+== lit_shared
+Replace 0x? by 0x?:
+	from: "plain"
+	to: "plain"
+-- true
+== lit_deleted
+GC at gen=13..19: <l1 lp 1.500000>
+Delete 0x? from literal table: 1.500000
+-- true
+== search
+Search: <q1 qp o1 [g:7] (20..GEN_MAX L) &0x?>
+q: rd_gen=21; tr_gen=T0+0; t: 20..GEN_MAX
+Search (prefetch): <q1 qp o2 [g] (21..GEN_MAX L) &0x?>
+q: rd_gen=21; tr_gen=T0+0; t: 21..GEN_MAX
+[o1,o2]
+-- true
+== search_prefix
+Trying literal search for "aap"
+Search: <w1 wp "aap" [user] (22..GEN_MAX L) &0x?>
+q: rd_gen=24; tr_gen=T0+0; t: 22..GEN_MAX
+next: "aapje"
+Trying literal search for "aapje"
+Search (prefetch): <w2 wp "aapje" [user] (23..GEN_MAX L) &0x?>
+q: rd_gen=24; tr_gen=T0+0; t: 23..GEN_MAX
+match_literals("aap", "aapje")
+next: "abc"
+PREFIX: terminated literal iteration from "abc"
+[w1,w2]
+-- true
+== search_between
+LE/BETWEEN(2): terminated literal iteration from 3
+[n1,n2]
+-- true
+== sub_property
+addSubPropertyOf(sp1, sp0)
+addSubPropertyOf(sp2, sp0)
+Cloud 0x?: 2 alt-hashes
+Search: <a1 sp1 b1 [user] (28..GEN_MAX L) &0x?>
+q: rd_gen=31; tr_gen=T0+0; t: 28..GEN_MAX
+Create matrix for q at 31/T0+0, valid 31..GEN_MAX
+Reachability for sp1 (0)
+    Reachable [sp1 (0)]
+q: rd_gen=31; tr_gen=T0+0; t: 30..GEN_MAX
+    Reachable [sp0 (1)]
+Reachability for sp0 (1)
+    Reachable [sp0 (1)]
+Reachability for sp2 (2)
+    Reachable [sp2 (2)]
+q: rd_gen=31; tr_gen=T0+0; t: 31..GEN_MAX
+    Reachable [sp0 (1)]
+Created matrix, valid 31..GEN_MAX
+q: rd_gen=31; tr_gen=T0+0; t: 31..GEN_MAX
+q: rd_gen=31; tr_gen=T0+0; t: 30..GEN_MAX
+2 alt hashes; first was 0x?
+q: rd_gen=31; tr_gen=T0+0; t: 31..GEN_MAX
+	hash 0x?: <sp2 rdfs:subPropertyOf sp0>
+Retrying with alt-hash 1 (0x?)
+Search (prefetch): <a2 sp2 b2 [user] (29..GEN_MAX L) &0x?>
+q: rd_gen=31; tr_gen=T0+0; t: 29..GEN_MAX
+q: rd_gen=31; tr_gen=T0+0; t: 31..GEN_MAX
+[a1-sp1,a2-sp2]
+q: rd_gen=31; tr_gen=T0+0; t: 31..GEN_MAX
+delSubPropertyOf(sp2, sp0)
+-- true
+== inverse
+Retrying inverse: <?s ip i2>
+[i1]
+-- true
+== cloud_after
+Cloud has 3 members, hash = 0x?
+Hash of sp2 doesn't match cloud hash
+
+Reachability matrix: 31..31 (dead)
+  012
+  X..  0 sp1
+  XXX  1 sp0
+  ..X  2 sp2 (hash=0x?)
+  -- true
+== duplicate
+q: rd_gen=34; tr_gen=T0+0; t: 34..GEN_MAX
+-- true
+== snapshot
+Deleted oldest snapshot; set keep gen to GEN_MAX
+-- true
+== monitor
+Set mask to 0xffff
+Set mask to 0x0
+-- true
+== estimate
+ep: distinct subjects (rdf): 1, objects: 1
+1.0
+-- true
+== uncollectable
+RDF GC; gen = 37
+At 37: 1 uncollectable
+GC at gen=31..32: <sp2 http://www.w3.org/2000/01/rdf-schema#subPropertyOf sp0>
+-- true
+== no_predicate
+No predicate not_a_predicate
+-- true
+== new_predicate
+Pred zp (count = 17)
+-- true
+== reset
+-- true

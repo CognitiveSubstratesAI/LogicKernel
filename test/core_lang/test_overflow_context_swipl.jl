@@ -331,7 +331,7 @@ end
     end
     need = ld.local_def_spare + LK.LOCAL_MARGIN
     @test ld.lMax - ld.lTop < need                # (the guard: not grown yet)
-    LK.growStacks!(ld, need)
+    LK.growStacks(ld, need, 0, 0)
     inner = LK.PL_open_foreign_frame(ld)
     @test ld.lMax - ld.lTop >= need + 1           # (the guard: still there after the reference below)
     @test LK.env_frames(ld, ld.environment_frame) == 6      # (the guard: more than five)

@@ -206,17 +206,21 @@ end
     @test ts.gc_requests == 5
 end
 
-@testset "THR-A18 r06: GCthread (pl-thread.c:7229-7255; the thread is not created: see the file header)" begin
+@testset "THR-A18 r06: GCthread (pl-thread.c:7229-7255; no main engine is entered here, so the new thread fails to attach)" begin
+    # the start is over: at once with one Julia thread, else when `GCmain` has failed to attach (S13GCT7; the live thread: test/thread/test_s13gct7_swipl.jl)
+    over(ts) = timedwait(() -> !ts.gc_starting, 30.0) === :ok
     gd, ld = _gd_ld()
     ts = gd.thread
     # the first start: the request mutex and condition are marked made, the requests are kept, the start did not happen
     ts.gc_requests = 1
     @test LK.GCthread(gd) == 0
+    @test over(ts)
     @test ts.gc_initialized && !ts.gc_starting && ts.gc_requests == 1 &&
         !islocked(ts.gc_mutex)
     # a later start clears the requests
     ts.gc_requests = 3
     @test LK.GCthread(gd) == 0
+    @test over(ts)
     @test ts.gc_initialized && !ts.gc_starting && ts.gc_requests == 0
     # a collector thread that exists: its id, nothing touched
     gd2, _ = _gd_ld()
@@ -237,6 +241,7 @@ end
     gd4.thread.gc_id = -1
     gd4.thread.gc_requests = 2
     @test LK.GCthread(gd4) == -1
+    @test over(gd4.thread)
     @test gd4.thread.gc_initialized && !gd4.thread.gc_starting &&
         gd4.thread.gc_requests == 2
 end
@@ -327,21 +332,32 @@ end
     ts = gd.thread
     i2 = LK.alloc_thread(gd)
     i3 = LK.alloc_thread(gd)
+    n0 = length(ts.queue_refs)                       # the queues of the boot files' load, destroyed
     q = LK.unlocked_message_queue_create(ld, _ref_atom(ld, :qa), 0)
     @test q isa LK.message_queue{_P} && ts.queue_table !== nothing
     @test !isempty(ts.thread_table) && length(ts.infos) == 3
+    @test LK.mutex_create1(ld, _ref_atom(ld, :ma))
+    nm = length(ts.mutex_refs)
+    @test ts.mutex_table !== nothing && ts.mutex_refs[nm] !== nothing
+    LK.free_thread_info(gd, i3)
+    @test ts.free == [3]
     ts.gc_requests = 5
+    ts.debug_classes[:worker] = true
     live2 = i2.thread_data
     push!(ts.ld_free_list, live2)
     @test LK.cleanupThreads!(gd) === nothing
     # the queue table is gone and its queues are destroyed (the free_symbol hook ran)
     @test ts.queue_table === nothing
-    @test !q.initialized && ts.queue_refs[1] === nothing
+    @test !q.initialized && ts.queue_refs[n0 + 1] === nothing
+    # the table of the user mutexes too (destroyHTableWP(GD->thread.mutexTable))
+    @test ts.mutex_table === nothing && ts.mutex_refs[nm] === nothing
+    # no slot is free in the table made next
+    @test isempty(ts.free)
     # the alias table is empty, and no thread record is left; slot 1 reads "not ready"
     @test isempty(ts.thread_table)
     @test length(ts.infos) == 1 && ts.infos[1] === nothing
-    # what the function does not name stays (the free list, the collector's words, the counters)
-    @test length(ts.ld_free_list) == 1 && ts.gc_requests == 5 && ts.highest_id == 3
+    # what the function does not name stays (the list of local data, the collector's words, the counters)
+    @test length(ts.ld_free_list) == 1 && ts.gc_requests == 5 && ts.highest_id == 2
     # a second call is harmless
     @test LK.cleanupThreads!(gd) === nothing
     @test ts.queue_table === nothing && isempty(ts.thread_table)
@@ -349,9 +365,12 @@ end
     # the table can be made again: initPrologThreads! makes the main thread (threads_ready was reset)
     LK.initPrologThreads!(gd)
     @test ts.infos[1] !== nothing && ts.infos[1].pl_tid == 1 && ts.highest_id == 1
+    # the counters and the classes to debug start again (pl-thread.c:1043-1053)
+    @test gd.statistics_threads_created == 1 && gd.statistics_thread_cputime == 0.0 && isempty(ts.debug_classes)
     @test ts.thread_table[LK.sym_key(_sym(:main))] == 1
     # a database with no queue table: nothing to destroy
     gd2, _ = _gd_ld()
+    @test LK.cleanupThreads!(gd2) === nothing        # the table the boot files' load made
     @test gd2.thread.queue_table === nothing
     @test LK.cleanupThreads!(gd2) === nothing
     @test gd2.thread.queue_table === nothing && gd2.thread.infos[1] === nothing

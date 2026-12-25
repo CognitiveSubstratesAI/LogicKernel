@@ -18,9 +18,6 @@
 # with it.
 # DIVERGES (each with its upstream line; the ORACLE's rows rewritten to what upstream's own build with that configuration
 # compiles, so the kernel is compared with that; the same rows as test_boot_image_swipl.jl's T1):
-#   * `threads` is false in the kernel (audit D-0354 item 3, pl-prologflag.c:2620-2622; src/os/pl-prologflag.jl:1722):
-#     init.pl:2557-2564 '$error_count'/2, init.pl:2720-2741 '$mt_load_file'/4 and toplevel.pl:560-582
-#     main_thread_init/0 compile their single-thread clauses; init.pl:2754-2785 is skipped whole;
 #   * `open_shared_object` is undefined in the kernel (audit D-0151 item 6, pl-prologflag.c:2593-2606; FLAG F8):
 #     syspred.pl:485-493 unload_file_/1 keeps one clause and syspred.pl:497-548 is skipped; the `elif` of :549-589 is
 #     taken, since the kernel defines `'$activate_static_extension'/1` (FILESEX-1, src/pl-load.jl): it defines
@@ -69,9 +66,6 @@ _bc_key_line(k::_BcKey)::String = "$(k[1]):$(k[2])/$(k[3])"
 # ---- the oracle's rows in the kernel's configuration (the DIVERGES of the header)
 # undefined in the kernel's configuration (the T1 rows `=> nothing` that are static Prolog predicates)
 const _BC_UNDEFINED = _BcKey[
-    ("system", "\$mt_start_load", 3),                    # init.pl:2754-2785 (threads)
-    ("system", "\$mt_do_load", 5),
-    ("system", "\$mt_end_load", 1),
     ("\$syspreds", "use_foreign_library", 2),            # syspred.pl:497-548 (open_shared_object, FLAG F8)
     ("\$syspreds", "ensure_shlib", 0)
 ]
@@ -80,9 +74,6 @@ const _BC_UNDEFINED = _BcKey[
 # (the unconditional and `:- else` branches, read with term_string/2); where swipl has the same clause, its clause/2
 # encoding is identical (checked for all three: evidence/LB4B2/rw.pl, 2026-11-03).
 const _BC_REWRITTEN = Dict{_BcKey, Tuple{Int, Union{Nothing, Int}}}(
-    ("system", "\$error_count", 2) => (1, 1528547892),       # init.pl:2557-2564: the thread_statistics clause skipped
-    ("system", "\$mt_load_file", 4) => (2, 1258476312),      # init.pl:2720-2741: the queue clause skipped
-    ("\$toplevel", "main_thread_init", 0) => (1, 803882513), # toplevel.pl:560-582: the else clause only
     ("\$syspreds", "unload_file_", 1) => (1, 1523927706)    # syspred.pl:485-493: the shlib clause skipped (F8)
 )
 # rebodied: the same clause count as the oracle's, from the OTHER branch of a conditional. The hash is swipl's: 11.1.0

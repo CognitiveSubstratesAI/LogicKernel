@@ -2,9 +2,9 @@
 # test/db/test_flag_swipl.jl — the answers and errors of the global flags (`flag/3`'s table), as a PROGRAM consulted by the kernel's loader with cases
 # `t_<id>(R)` run IN ORDER in one database (the flags are global: each case names its own keys), each wrapped in `catch(Goal, error(E, _), R = raised(E))`.
 #   * Every answer line is swipl's, PINNED (the pin's swipl 10.1.20, one run of the driver below over the same program); with `swipl` on PATH the
-#     live answers are compared with the pins too. `current_flag/1` (pl-flag.c `pl_current_flag`) is not ported on this line (src/pl-flag.jl: not wanted
-#     yet), so the rows that enumerate it (the old fg21-fg26) are left out; the other ids keep their numbers.
-#   * The kernel's integers: V_INTEGER holds every Int64 where upstream's is the tagged range (+-2^56): fg18/fg19, fg28-fg31 pin the pin's
+#     live answers are compared with the pins too. `current_flag/1` (pl-flag.c `pl_current_flag`, src/pl-flag.jl) has the rows fg21-fg26 and fg32-fg34 (S13AZ):
+#     swipl enumerates its hash table in its own order, so the rows that enumerate sort the answers (`msort`) or pick one by name.
+#   * The kernel's integers: V_INTEGER holds every Int64 where upstream's is the tagged range (+-2^55, 8 mask bits): fg18/fg19, fg28-fg31 pin the pin's
 #     `representation_error(int64_t)` at the boundary.
 #   * The LK-ONLY testset states what only the kernel can: the table (`gd.flags_table`) and the type each flag holds.
 using Test, LogicKernel
@@ -104,13 +104,41 @@ const _FG_CASES = [
     ("fg19", raw"set_flag(fg_k19, -9223372036854775808), get_flag(fg_k19, R)"),
     ("fg20", raw"set_flag(fg_k20, []), get_flag(fg_k20, R)"),
     (
+        "fg21",
+        raw"set_flag(fge_a, 1), get_flag(fge_b, _), findall(K, (current_flag(K), atom(K), sub_atom(K, 0, _, _, fge_)), L0), msort(L0, [A, B]), R = A-B"
+    ),
+    (
+        "fg22",
+        raw"set_flag(fge_c, 1), current_flag(fge_c), \+ current_flag(fge_none), findall(K, (current_flag(K), K == fge_none), L), R = L"
+    ),
+    (
+        "fg23",
+        raw"set_flag(fge_d1, 1), set_flag(fge_d2, 2), current_flag(K), K == fge_d2, R = K"
+    ),
+    ("fg24", raw"current_flag(1.5)"),
+    (
+        "fg25",
+        raw"set_flag(fge_g(a, b), 1), current_flag(K), compound(K), functor(K, fge_g, 2), R = K"
+    ),
+    (
+        "fg26",
+        raw"set_flag(7, a), current_flag(7), current_flag(K), integer(K), K == 7, R = K"
+    ),
+    (
         "fg27",
         raw"set_flag(fg_k27, 1), set_flag(fg_k27, 2.0), set_flag(fg_k27, b), get_flag(fg_k27, R)"
     ),
-    ("fg28", raw"set_flag(fg_k28, 72057594037927935), get_flag(fg_k28, R)"),
-    ("fg29", raw"set_flag(fg_k29, 72057594037927936)"),
-    ("fg30", raw"set_flag(fg_k30, -72057594037927936), get_flag(fg_k30, R)"),
-    ("fg31", raw"set_flag(fg_k31, -72057594037927937)")
+    ("fg28", raw"set_flag(fg_k28, 36028797018963967), get_flag(fg_k28, R)"),
+    ("fg29", raw"set_flag(fg_k29, 36028797018963968)"),
+    ("fg30", raw"set_flag(fg_k30, -36028797018963968), get_flag(fg_k30, R)"),
+    ("fg31", raw"set_flag(fg_k31, -36028797018963969)"),
+    ("fg32", raw"once(current_flag(_)), R = ok"),
+    ("fg33", raw"""current_flag("str")"""),
+    (
+        "fg34",
+        raw"set_flag(fge_h(a), 1), current_flag(fge_h(b)), \+ current_flag(fge_h(a, b)), R = ok"
+    ),
+    ("fg35", raw"set_flag(fg_k35, 1), current_flag(_), !, R = ok")
 ]
 
 # the answers the pin's swipl gives: the driver's first line, then one line per case
@@ -137,11 +165,21 @@ const _FG_PINNED = [
     "t_fg18 c[116,95,102,103,49,56]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(a[105,110,116,54,52,95,116])))",
     "t_fg19 c[116,95,102,103,49,57]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(a[105,110,116,54,52,95,116])))",
     "t_fg20 c[116,95,102,103,50,48]/1(nil)",
+    "t_fg21 c[116,95,102,103,50,49]/1(c[45]/2(a[102,103,101,95,97],a[102,103,101,95,98]))",
+    "t_fg22 c[116,95,102,103,50,50]/1(nil)",
+    "t_fg23 c[116,95,102,103,50,51]/1(a[102,103,101,95,100,50])",
+    "t_fg24 c[116,95,102,103,50,52]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[107,101,121],f1.5)))",
+    "t_fg25 c[116,95,102,103,50,53]/1(c[102,103,101,95,103]/2(V0,V1))",
+    "t_fg26 c[116,95,102,103,50,54]/1(i7)",
     "t_fg27 c[116,95,102,103,50,55]/1(a[98])",
-    "t_fg28 c[116,95,102,103,50,56]/1(i72057594037927935)",
+    "t_fg28 c[116,95,102,103,50,56]/1(i36028797018963967)",
     "t_fg29 c[116,95,102,103,50,57]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(a[105,110,116,54,52,95,116])))",
-    "t_fg30 c[116,95,102,103,51,48]/1(i-72057594037927936)",
-    "t_fg31 c[116,95,102,103,51,49]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(a[105,110,116,54,52,95,116])))"
+    "t_fg30 c[116,95,102,103,51,48]/1(i-36028797018963968)",
+    "t_fg31 c[116,95,102,103,51,49]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(a[105,110,116,54,52,95,116])))",
+    "t_fg32 c[116,95,102,103,51,50]/1(a[111,107])",
+    "t_fg33 c[116,95,102,103,51,51]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[107,101,121],s[115,116,114])))",
+    "t_fg34 c[116,95,102,103,51,52]/1(a[111,107])",
+    "t_fg35 c[116,95,102,103,51,53]/1(a[111,107])"
     # PINS-END
 ]
 
@@ -206,7 +244,7 @@ function _fg_kernel(path::String, names::Vector{String})
     return out, gd, ld
 end
 
-@testset "the global flags as swipl's (fg01-fg31)" begin
+@testset "the global flags as swipl's (fg01-fg35)" begin
     # UNVERIFIED on the kernel: gate decides (fg09 reads `1 rdiv 3`)
     f, names = _fg_file()
     kl, _, _ = _fg_kernel(f, names)
@@ -239,8 +277,8 @@ end
         "w_atm(R) :- set_flag(fgw_a, abc), R = ok.\n" *
         "w_flt(R) :- set_flag(fgw_a, 2.5), R = ok.\n" *
         "w_err(R) :- catch(set_flag(fgw_a, f(x)), error(_, _), R = ok).\n" *
-        "w_big(R) :- catch(set_flag(fgw_a, 72057594037927936), error(_, _), R = ok).\n" *
-        "w_max(R) :- set_flag(fgw_a, 72057594037927935), R = ok.\n" *
+        "w_big(R) :- catch(set_flag(fgw_a, 36028797018963968), error(_, _), R = ok).\n" *
+        "w_max(R) :- set_flag(fgw_a, 36028797018963967), R = ok.\n" *
         "w_fun(R) :- set_flag(fgw_f(1, 2), 1), R = ok.\n"
     )
     gd = LK.PL_global_data{_FG}()
@@ -278,6 +316,91 @@ end
     @test length(setdiff(keys(gd.flags_table), keys0)) == 2
 end
 
+# LK-ONLY (S13AZ): swipl enumerates the flag table in its hash order, the kernel in the order the flags were made (`gd.flags_order`)
+@testset "LK-ONLY: current_flag/1 enumerates the flag table in the order the flags were made" begin
+    # UNVERIFIED on the kernel: gate decides
+    path = joinpath(mktempdir(), "ce.pl")
+    write(
+        path,
+        "w_all(R) :- findall(K, current_flag(K), L), length(L, R).\n" *
+        "w_mk(R) :- set_flag(fgz_a, 1), set_flag(fgz_b, 2), set_flag(fgz_c(x), 3), set_flag(5, a), R = ok.\n" *
+        "w_ord(o(A, B, C, D)) :- findall(K, (current_flag(K), ( atom(K), sub_atom(K, 0, _, _, fgz_) ;\n" *
+        "    integer(K), K == 5 ; compound(K), functor(K, fgz_c, 1) )), [A, B, C, D]).\n" *
+        "w_last(R) :- findall(K, current_flag(K), L), w_lst(L, R).\n" *
+        "w_lst([X], X) :- !.\nw_lst([_|T], X) :- w_lst(T, X).\n" *
+        "w_some(R) :- current_flag(fgz_b), current_flag(fgz_c(_)), current_flag(5), R = ok.\n" *
+        "w_none(R) :- \\+ current_flag(fgz_z), \\+ current_flag(fgz_a(_)), \\+ current_flag(6), R = ok.\n"
+    )
+    gd = LK.PL_global_data{_FG}()
+    ld = LK.PL_local_data{_FG}(gd)
+    st, _ = LK.load_file!(gd, ld, path)
+    @test st === :ok
+    ok = "a" * _fg_codes("ok") * ")"
+    n0 = length(gd.flags_table)
+    @test length(gd.flags_order) == n0
+    # the count of the answers is the size of the table, before and after four flags are made
+    @test endswith(_fg_query(gd, ld, "w_all"), "(i$n0)")
+    @test endswith(_fg_query(gd, ld, "w_none"), ok)
+    @test length(gd.flags_table) == n0              # a bound key made no flag
+    @test endswith(_fg_query(gd, ld, "w_mk"), ok)
+    @test length(gd.flags_table) == n0 + 4
+    @test Set(gd.flags_order) == Set(keys(gd.flags_table))
+    @test length(gd.flags_order) == length(gd.flags_table)
+    @test endswith(_fg_query(gd, ld, "w_all"), "(i$(n0 + 4))")
+    # the four, in the order they were made; the last answer is the last flag
+    ord =
+        "c" * _fg_codes("o") * "/4(a" * _fg_codes("fgz_a") * ",a" * _fg_codes("fgz_b") *
+        ",c" *
+        _fg_codes("fgz_c") * "/1(V0),i5))"
+    @test endswith(_fg_query(gd, ld, "w_ord"), ord)
+    @test endswith(_fg_query(gd, ld, "w_last"), "(i5)")
+    @test endswith(_fg_query(gd, ld, "w_some"), ok)
+end
+
+# LK-ONLY: the C functions no predicate reaches (`initFlags`, `cleanupFlags`, `freeFlagValue`) and the enumeration of `current_flag/1`
+@testset "LK-ONLY: initFlags, cleanupFlags, freeFlagValue and current_flag/1's redo state" begin
+    # UNVERIFIED on the kernel: gate decides
+    path = joinpath(mktempdir(), "cf.pl")
+    write(
+        path,
+        "c_set(R) :- set_flag(fgc_a, x), set_flag(fgc_b, 2), set_flag(fgc_c, 1.5), R = ok.\n" *
+        "c_all(R) :- findall(K, current_flag(K), Ks), length(Ks, R).\n" *
+        "c_one(R) :- current_flag(_), !, R = ok.\n"
+    )
+    gd = LK.PL_global_data{_FG}()
+    ld = LK.PL_local_data{_FG}(gd)
+    st, _ = LK.load_file!(gd, ld, path)
+    @test st === :ok
+    n_of(line) = parse(Int, match(r"i(\d+)\)$", line).captures[1])
+    ok = "(" * _fg_enc(_fgs("ok")) * ")"                          # the answer R = ok, as `_fg_enc` writes atoms
+    n0 = length(gd.flags_table)                                     # the flags the boot left (if any)
+    @test n_of(_fg_query(gd, ld, "c_all")) == n0
+    @test endswith(_fg_query(gd, ld, "c_set"), ok)
+    @test length(gd.flags_table) == n0 + 3
+    @test n_of(_fg_query(gd, ld, "c_all")) == n0 + 3                # every redo reaches the next flag, once
+    @test endswith(_fg_query(gd, ld, "c_one"), ok)               # a cut after the first answer: FRG_CUTTED frees nothing
+    # freeFlagValue gives back nothing the kernel holds: the flag is as it was, atom flag included
+    fa = first(
+        f for f in values(gd.flags_table) if
+        f.type == LK.FLG_ATOM && sym_key(f.a) == sym_key(_fgs("x"))
+    )
+    @test LK.freeFlagValue(fa) === nothing
+    @test fa.type == LK.FLG_ATOM && sym_key(fa.a) == sym_key(_fgs("x"))
+    fi = first(f for f in values(gd.flags_table) if f.type == LK.FLG_INTEGER && f.i == 2)
+    @test LK.freeFlagValue(fi) === nothing
+    @test fi.type == LK.FLG_INTEGER && fi.i == 2
+    # cleanupFlags empties the table (every flag's value freed), and the enumeration finds none; initFlags leaves it empty
+    @test LK.cleanupFlags(gd) === nothing
+    @test isempty(gd.flags_table)
+    @test n_of(_fg_query(gd, ld, "c_all")) == 0
+    @test _fg_query(gd, ld, "c_one") == "c_one"                     # no flag: current_flag/1 fails, no answer
+    @test endswith(_fg_query(gd, ld, "c_set"), ok)
+    @test length(gd.flags_table) == 3
+    @test LK.initFlags(gd) === nothing
+    @test isempty(gd.flags_table)
+    @test n_of(_fg_query(gd, ld, "c_all")) == 0
+end
+
 @testset "the pins are swipl's (live, when swipl is on PATH)" begin
     swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
     # the pinned table is the driver's whole output (the inert-testset guard: an assertion either way)
@@ -286,6 +409,17 @@ end
         @info "FL1b LIVE CHECK NOT RUN: `swipl` is not on PATH here. It runs in tools/run_tests.sh and CI."
     else
         f, names = _fg_file()
-        @test _fg_swipl_lines(f, names) == _FG_PINNED
+        live = _fg_swipl_lines(f, names)
+        # TAG1G (audit D-1501 item 2; guard comes out in the pin-move step): fg29 sets a flag to 2^55 (36028797018963968) and fg31 to -2^55-1
+        # (-36028797018963969). The branch expects af9e2e7e's tagged range (+-2^55): both pins are
+        # raised(representation_error(int64_t)); swipl 10.1.20 (+-2^56) stores both and the row's answer is an unbound R
+        # (`V0`, measured in the TAG1-GATE log). The two rows are left out of both sides while the live range is not the branch's;
+        # every other row is compared.
+        if lk_range_edge_skip(@__FILE__, "fg29 and fg31: flag values 2^55 and -2^55-1")
+            @test lk_range_edge_drop_rows(live, ("t_fg29", "t_fg31")) ==
+                lk_range_edge_drop_rows(_FG_PINNED, ("t_fg29", "t_fg31"))
+        else
+            @test live == _FG_PINNED
+        end
     end
 end

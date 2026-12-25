@@ -171,7 +171,7 @@ const _COPIES_OK = try
         rm(f)
         st == "ok" && _wt_row(gd, ld, "cp_w") == _er("cp_w", _ea("ok")) &&
             !isempty(gd.closure_refs) &&
-            all(c -> LK._impl_any_defined(c.def), gd.closure_refs)
+            all(c -> c === nothing || LK._impl_any_defined(c.def), gd.closure_refs)
     end
 catch
     # A mutant that makes the guard program itself throw (WRAP1-M3b, M15c, M17: an assertion, a
@@ -392,7 +392,7 @@ end
 
 # the closure of the wrapper at the head of `codes`
 function _wb_closure(gd::LK.PL_global_data{T}, codes::Vector{LK.code}) where {T}
-    i = LK.skipWrapperPrefix(codes)
+    i = LK.skipWrapperPrefix(nothing, codes)
     @assert LK.isCallWrapper(codes[i])
     return LK.closure_of_word(gd, codes[i + 2])::LK.closure{T}
 end
@@ -409,7 +409,7 @@ _COPIES_OK &&
         @testset "a wrapped single-clause predicate" begin
             @test ok(_ea("ok"), "wb_r1")
             d = _wb_def(gd, "wb_p")
-            i = LK.skipWrapperPrefix(d.codes)
+            i = LK.skipWrapperPrefix(nothing, d.codes)
             @test d.codes[i] == LK.S_CALLWRAPPER
             c = _wb_closure(gd, d.codes)
             @test c.predicate === d
@@ -543,7 +543,7 @@ _COPIES_OK &&
     proc = LK.isCurrentProcedure(sym_key(lk_sym(_WT, :between)), 3, LK.MODULE_system(gd))
     @test proc !== nothing
     d = proc.definition
-    @test LK.isCallWrapper(d.codes[LK.skipWrapperPrefix(d.codes)])          # wrapped: its supervisor is the wrapper's
+    @test LK.isCallWrapper(d.codes[LK.skipWrapperPrefix(nothing, d.codes)])  # wrapped: its supervisor is the wrapper's
     # BOUND (WRAP1-M15b: the CI time limit): a closure's copy without a number is an undefined predicate that resolves, on a call,
     # to the wrapped predicate itself (`autoImport`), whose wrapper calls the closure again until the stack overflows. The query
     # opens only when the closure's copy is defined; else this row fails at once.
@@ -624,4 +624,23 @@ end
         @test !(LK.PL_S_EXCEPTION in rcs)
         @test LK.live_states(ld) == 0
     end
+end
+
+# S13BLOBREL2: the closure atom has its `release` (pl-wrap.c `release_closure`). swipl (10.1.20, `wz1(X)`): X = ok.
+# The closure of an atom goal is named by no functor: the supervisor (pl-wrap.c:379) and the wrapper clause count it.
+@testset "a wrapped predicate runs after atom collections, and after its closure went" begin
+    f = tempname() * ".pl"
+    write(
+        f,
+        """
+        wz :- true.
+        wz1(ok) :- wrap_predicate(wz, n1, W, W), garbage_collect_atoms, wz,
+            unwrap_predicate(wz/0, n1), garbage_collect_atoms, wz,
+            wrap_predicate(wz, n1, W2, W2), garbage_collect_atoms, wz.
+        """
+    )
+    gd, ld, st = _wt_load(_WT, f)
+    rm(f)
+    @test st == "ok"
+    @test _wt_row(gd, ld, "wz1") == _er("wz1", _ea("ok"))
 end
