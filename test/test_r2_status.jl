@@ -113,7 +113,7 @@ end
         rels = [f.rel for f in files]
         @test rels[1:2] == ["boot/init.pl", "boot/load.pl"]
         @test rels[3:6] == ["boot/a.pl", "boot/b.pl", "boot/t.pl", "boot/c.pl"]
-        @test [f.loaded for f in files[3:6]] == [true, true, false, true]      # threads is false in the kernel
+        @test [f.loaded for f in files[3:6]] == [true, true, true, true]       # threads is true in the kernel
         @test files[5].cond == "current_prolog_flag(threads,true)"
         libs = [f.rel for f in files if f.kind == "library"]
         @test "library/debug.pl" in libs && "library/lists.pl" in libs &&
@@ -123,8 +123,8 @@ end
             ":- use_module(library(dcg/high_order)).\n:- autoload(library(lists), [append/3]).\nx :- y.\n"
         ) ==
             ["dcg/high_order", "lists"]
-        @test r2_eval_cond("current_prolog_flag(threads, true)") === false
-        @test r2_eval_cond("current_prolog_flag(threads, false)") === true
+        @test r2_eval_cond("current_prolog_flag(threads, true)") === true
+        @test r2_eval_cond("current_prolog_flag(threads, false)") === false
         @test r2_eval_cond("current_prolog_flag(windows, true)") === nothing
     end
 end
@@ -167,7 +167,7 @@ end
         scan = r2_boot_scan(base, files)
         @test !isempty(scan.refs) && !isempty(scan.defined)                                # both sides non-empty
         @test "my_helper/1" in scan.defined && !("t_pred/0" in keys(scan.refs))
-        @test !haskey(scan.refs, "thread_create/3")                                        # threads.pl is skipped
+        @test haskey(scan.refs, "thread_create/2")                                         # t.pl is consulted (threads)
         rows = r2_pred_rows(scan.refs, up, reg, scan.defined)
         st = Dict(r.label => r.status for r in rows)
         @test st["exists_file/1"] == "done"
@@ -182,7 +182,7 @@ end
         ft = r2_file_table(files, rows)
         a = ft[findfirst(t -> t.rel == "boot/a.pl", ft)]
         @test a.done == 0 && a.nmissing == 2 && a.platform == 1                            # thread_self, time_file / win_only
-        @test ft[findfirst(t -> t.rel == "boot/t.pl", ft)].loaded == false
+        @test ft[findfirst(t -> t.rel == "boot/t.pl", ft)].loaded == true
 
         # MUTATION: registering time_file/2 moves exactly that row from missing to done
         rows2 = r2_pred_rows(scan.refs, up, union(reg, Set(["time_file/2"])), scan.defined)
@@ -313,7 +313,7 @@ end
             "library/debug.pl"
         ]
     )
-    @test files[findfirst(f -> f.rel == "boot/threads.pl", files)].loaded == false
+    @test files[findfirst(f -> f.rel == "boot/threads.pl", files)].loaded == true
     @test all(f -> f.exists, filter(f -> f.kind == "boot", files))
     scan = r2_boot_scan(root, files)
     reg = r2_registered(values(r2_kernel_texts(root)))
@@ -321,7 +321,9 @@ end
     @test length(reg) > 100 && "op/3" in reg && "between/3" in reg
     @test r2_pin(root) !== nothing
     rr = r2_refusal_rows(r2_kernel_texts(root))
-    @test length(rr) > 40 && count(r -> r.cfile == "src/pl-qlf.jl", rr) >= 6       # the throw sites; the floor sits AT the measured 6 (S04 ported the other QLF names; 14 -> 6, MEASURED 2026-12-18 with the generator's own r2_collect/r2_refusal_rows: 88 refusal rows, 6 in src/pl-qlf.jl)
+    # S13REFUSE: the sites left in src/ by a text search are pl-init.jl 1, pl-fli.jl 2, os/pl-os.jl 1, pl-ntconsole.jl 1, pl-dde.jl 1 and
+    # pl-tabling.jl 1; the floor only says that the scan finds them, so it goes down when a site is ported
+    @test length(rr) >= 6 && any(r -> r.cfile == "src/pl-fli.jl", rr)
     @test length(unique(r.key for r in rr)) == length(rr)
 end
 
@@ -343,6 +345,12 @@ end
         "setPrologFlag(gd, \"verbose\", FT_ATOM, 1)\nsetPrologFlag(\n    gd, ld, \"bounded\", FT_BOOL, x)\n# setPrologFlag(gd, \"commented\", FT_BOOL, x)\n"
     ])
     @test defd == Set(["verbose", "bounded"])
+    # the argv setter defines `argv` / `os_argv` (src/pl-init.jl); the function's own definition and a comment are no definition
+    defd_argv = r2_flags_defined([
+        "function _set_argv_prolog_flag!(gd, ld, name, v)\nend\n_set_argv_prolog_flag!(gd, ld, \"os_argv\", cmd.os_argv)\n" *
+        "_set_argv_prolog_flag!(\n    gd, ld, \"argv\", cmd.appl_argv)\n# _set_argv_prolog_flag!(gd, ld, \"commented\", x)\n"
+    ])
+    @test defd_argv == Set(["os_argv", "argv"])
     jl = """
     function $(R2_FLAG_REFUSAL_HELPER)(key::T, effect::String) where {T}
         throw($(R2_REFUSAL_EXCEPTION){T}(key, effect, "R2 F1b"))
@@ -402,7 +410,9 @@ end
     root = abspath(joinpath(@__DIR__, ".."))
     res = r2_collect(root, r2_upstream(root))
     fl = [r for r in res.rows if r.cat == "flag"]
-    @test length(fl) > 50 && any(r -> r.status == "refused", fl) &&
+    # No flag setter refuses any more (the generated block of docs/architecture.md: Prolog flags, 0 refused), so the
+    # real tree is pinned at exactly none; that a refusal IS seen is the fixture's check above (flag:debug, flag:autoload)
+    @test length(fl) > 50 && !any(r -> r.status == "refused", fl) &&
         any(r -> r.status == "done", fl) && any(r -> r.status == "missing", fl)
     @test count(r -> r.status == "refused", fl) ==
         length(unique(r.key for r in fl if r.status == "refused"))
@@ -611,9 +621,43 @@ end
     # the four owner lines pred:message_queue_create/1, message_queue_destroy/1, thread_get_message/2 and thread_send_message/2 (owner TH1) went when THR-T6 registered them.
     # S04 stack (2026-12-18): 112 -> 95, MEASURED with the generator's own r2_collect (843 rows, 95 owned, 51 NO OWNER, 0 owner violations): the S04 ports closed owner
     # rows. The floor sits AT the measured count (audit D-0736 (1)).
+    # S13N (2026-12-21): 95 -> 71, MEASURED on wip/s13n (6b6d8954e) with the generator's own r2_collect (833 rows, 71 owned, 49 NO OWNER): the ports landed
+    # since S04 (git log docs/r2_owners.tsv: gmp_check_size, the engine predicates, the H_SMALLINTW family ..) closed owner rows. CI run 50734643381 failed the old floor of 95.
+    # S13AL (2026-12-22): 71 -> 69, MEASURED on the S13AL tree (kill3 6f432e375) with the generator's own r2_collect in the warm daemon (831 rows, 69 owned, 49 NO OWNER,
+    # 0 owner violations): the zip ports (zip_open_stream, zip_close_/2) closed owner rows, among them the refusal line of the zipper close that pl_zip_close2_va now ports.
+    # CI run 50964239568 (gate/s13vs a6d66587f) failed the floor of 71. The floor sits AT the measured count.
+    # S13AS-S13AU (2026-12-22): 69 -> 59, MEASURED on kill3 (S13AU tree) with the same r2_collect (821 rows, 59 owned, 49 NO OWNER, 0 owner violations): the ten
+    # `refusal:src/pl-zip.jl::` owner rows went with the refusals the zip ports replaced (docs/r2_owners.tsv, 10 rows dropped). The floor sits AT the measured count.
+    # QQREAD on the lineage (S13BQ): 59 -> 57, DERIVED, not measured: the two RD2 quasi-quotation refusal rows of docs/r2_owners.tsv
+    # went with the refusals the reader port replaced.
+    # 59 -> 58 (S13BO, stack s16): `'$cov_start'/1` is ported (the VM's Coverage hooks, src/pl-wam.jl), so its refusal row and owner line (docs/r2_owners.tsv,
+    # COV1) went. DERIVED 59 - 1, TO BE MEASURED with the generator's own r2_collect.
+    # MERGE S13DJ: both removals together, 59 - 2 - 1 = 56. DERIVED, TO BE MEASURED.
+    # 56 -> 53 (S13SIG4): three owned refusal rows were ported and their owner lines went: sigCrashHandler, the foreign handler of
+    # '$on_signal'/4 and collation_key/2's key that is no code point. DERIVED 56 - 3, TO BE MEASURED.
+    # S13STRM2 (2026-12-22): 56 -> 38, DERIVED, TO BE MEASURED with the generator's own r2_collect. The R2 status block of docs/architecture.md
+    # as regenerated at 0cd0e0811 lists 43 owned rows (99 missing or refused, 56 NO OWNER), so the 56 above was too high. Since then five owned
+    # refusal rows went with their refusals: open/4's lock(Lock), open/4's and set_stream/2's locale(Locale), put_code and Scanrepresent in
+    # ENC_ANSI (their lines in docs/r2_owners.tsv are dropped): 43 - 5 = 38.
+    # MERGE S13DU: S13SIG4's three rows and S13STRM2's five are different rows: 43 - 5 - 3 = 35, DERIVED.
+    # 35 -> 26: MEASURED on the merged tree, from the block the generator wrote (74 missing or refused, 48 NO OWNER), after the owner lines
+    # of seven more refusals that are gone were dropped.
+    # 26 -> 24: MEASURED on the merged tree (52 refused and 20 missing, 48 NO OWNER): S_THREAD_LOCAL and assert_term's
+    # PL_CREATE_THREAD_LOCAL refusal went with their code.
+    # 24 -> 18: MEASURED on the merged tree (46 refused and 20 missing, 48 NO OWNER): the text encodings of PL_text_recode and
+    # text_error (five rows) and set_module's program_space (one) went with their code.
+    # 18 -> 17: MEASURED on the merged tree (41 refused and 19 missing, 43 NO OWNER): the refusal of set_module(program_space(N)) went with its code.
+    # 17 -> 14: MEASURED on the merged tree (38 refused and 19 missing, 43 NO OWNER): three TH1 refusals went with their code.
+    # 14 -> 13 (S13PROFV, 2026-12-22): DERIVED, not measured: `_prof_refuse` (src/pl-prof.jl) went with its last caller, and its owner
+    # line of docs/r2_owners.tsv with it.
+    # 13 -> 11 (S13SUSPB, 2026-12-22): DERIVED, not measured: S13REFV removed two of LB3's three state-file refusals (loading and
+    # saving a VM instruction by name); left: 4 atom-registration rows and the coverage row (REFUSED), one each of LB3, CONT1, TAB1,
+    # TB5-TB9, WR2 and WRAP1.
+    # 11 -> 7 (S13AGC1, 2026-12-23): DERIVED, not measured: the 4 atom-registration refusals of src/pl-fli.jl are ported and their
+    # owner lines of docs/r2_owners.tsv went with them.
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
-        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 95
+        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 7
 end
 
 @testset "r2_status: the rendering (counts, per-file table, by-owner list, chart) from hand-built rows" begin

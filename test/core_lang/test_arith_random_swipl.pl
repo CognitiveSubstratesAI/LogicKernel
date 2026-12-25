@@ -1,7 +1,7 @@
 % ORIGINAL: the rows of test/core_lang/test_arith_random_swipl.jl — no swipl-devel counterpart.
 % test/core_lang/test_arith_random_swipl.pl — AR1's rows for set_random/1, random_property/1 and the random functions random/1, random_float/0
 % (pl-arith.c, GMP's Mersenne twister): the sequences after a seed, the state integer, the errors. Each `tN(R)` is one row;
-% test_arith_random_swipl.out holds the pin's (swipl 10.1.20, 18168e62) answers: R is the answer term, or false, or error(Formal, Context).
+% test_arith_random_swipl.out holds the answers of swipl af9e2e7e (11.1.0, the TAG1 target: tagged edge +-2^55; t132, t134, t138, t141 differ from 10.1.20's, whose edge is +-2^56): R is the answer term, or false, or error(Formal, Context).
 % UNTESTED on the kernel: written without a compile, the gate decides
 ans(T, G, R) :- catch(( G -> R = T ; R = false ), error(E, C), R = error(E, C)).
 t0(R) :- ans(L, (set_random(seed(1)), L=[A,B,C], A is random(1000), B is random(1000), C is random(1000)), R).

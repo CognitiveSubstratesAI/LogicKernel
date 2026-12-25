@@ -55,71 +55,14 @@ good4(v::Vector{T}, a::T)::T where {T} = mk_expr(T, T[a])
 # reason)`. A new one fails the rule until it is listed here with a measured reason; a listed one
 # that is gone fails it too — so the list cannot go stale.
 const _TD_UNCHECKED_ALLOWED = Dict(
-    "swipl-ld.jl ccall" => (
-        3,
-        "the calls of swipl-ld.c on a raw `int` descriptor, for which Base has no public call with the C's answer: " *
-        "read and write in copy_fd (swipl-ld.c:1577 and :1582; an 8192 byte buffer, the count returned and errno on " *
-        "failure, the write repeated after a short count) and fchmod in createOutput (swipl-ld.c:1660; Base's chmod " *
-        "takes a path, not the descriptor of the file that is open)"
-    ),
-    "wrap-gcc.jl ccall" => (
-        1,
-        "_wrapgcc_kill_self, `kill(getpid(), WTERMSIG(status))` (wrap-gcc.c:91): a foreign call because Base's `kill` " *
-        "takes a child `Process` only, with no method that signals the process itself; two ints, no pointer"
-    ),
-    "minizip/unzip.jl unsafe_load" => (
-        1,
-        "unzReadCurrentFile's stored (method 0) branch, unzip.c's byte-copy loop: reads `uDoCopy` bytes from the " *
-        "`next_in` of the entry's z_stream, with uDoCopy = min(avail_in, avail_out) taken one line before, so it " *
-        "stays inside the compressed-data buffer `read_buffer` that avail_in counts"
-    ),
-    "minizip/unzip.jl unsafe_store!" => (
-        9,
-        "unzip.c's z_stream stores through the offsets of src/zlib4pl.jl: the five fields zeroed at the " *
-        "inflater's start (total_out, zalloc, zfree, opaque, next_in), avail_in zeroed twice, and in the " *
-        "stored-data copy loop the write of `uDoCopy` bytes into `next_out` (uDoCopy <= avail_out) and " *
-        "total_out; the record is the 112-byte block z_stream_alloc made, every offset below its size"
-    ),
-    "minizip/zip.jl unsafe_load" => (
-        2,
-        "zip.c's stored-data branch of zipWriteInFileInZip copies `copy_this` (<= avail_in and <= avail_out) " *
-        "bytes out of `next_in`, and the DATA_TYPE read of the ASCII test is one Cint of the z_stream " *
-        "block z_stream_alloc made (offset Z_STREAM_OFF_DATA_TYPE, below its size)"
-    ),
-    "minizip/zip.jl unsafe_store!" => (
-        10,
-        "zip.c's z_stream stores through the offsets of src/zlib4pl.jl: total_in, total_out and data_type " *
-        "set at the deflater's start, zalloc, zfree and opaque nulled, total_in zeroed again, and in the " *
-        "stored-data copy loop the write of `copy_this` bytes into `next_out` (copy_this <= avail_out) and " *
-        "the two totals; the record is the block z_stream_alloc made, every offset below its size"
-    ),
-    "zlib4pl.jl ccall" => (
-        11,
-        "libz (Zlib_jll) as zlib4pl.c calls it: zlibVersion, inflateInit_, inflateInit2_, inflateGetHeader, " *
-        "inflate, inflateEnd, deflateInit_, deflateInit2_, deflate, deflateEnd and crc32; each is handed a " *
-        "pointer to a z_stream block z_stream_alloc made (zeroed, the 112 bytes of sizeof(z_stream)) or a " *
-        "byte buffer and the count the caller checked, and the version/size pair libz verifies itself"
-    ),
-    "zlib4pl.jl unsafe_load" => (
-        12,
-        "the z_stream and gz_header field readers (next_in, avail_in, total_in, next_out, avail_out, total_out, " *
-        "adler, msg; done, os, xflags, time): one aligned field at a fixed offset of a block z_stream_alloc " *
-        "or gz_header_alloc made (offsets below sizeof), as zlib4pl.c reads the C struct's members"
-    ),
-    "zlib4pl.jl unsafe_store!" => (
+    "pl-inline.jl unsafe_modify!" => (
         4,
-        "the z_stream field writers (next_in, avail_in, next_out, avail_out): one aligned field at a fixed " *
-        "offset of a block z_stream_alloc made (offsets below sizeof(z_stream)), as zlib4pl.c's sync_stream " *
-        "and zread/zwrite store the C struct's members"
+        "ATOMIC_ADD/SUB/OR/AND (pl-inline.h): the pointer is `_field_ptr`'s, which refuses at compile time a field that is " *
+        "not an integer stored in a mutable object; the object is kept alive by `GC.@preserve`"
     ),
-    "zlib4pl.jl unsafe_string" => (
-        2,
-        "z_stream_msg copies zlib's NUL-terminated error message, only when the `msg` pointer is not NULL, " *
-        "and zlib_version copies the NUL-terminated static string zlibVersion() answers; both at once"
-    ),
-    "mkvmi.jl ccall" => (
+    "pl-inline.jl unsafe_replace!" => (
         1,
-        "remove_file (mkvmi.c): remove(3), as upstream calls it, handed the path as a Cstring and returning a Cint"
+        "COMPARE_AND_SWAP_UINT64 (pl-inline.h): the same pointer under the same `GC.@preserve`"
     ),
     "pl-termhash.jl @inbounds" => (
         1,
@@ -156,9 +99,10 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "GC.@preserve: term_hash hashes an atom's text without building the String of sym_text (no allocation)"
     ),
     "pl-termhash.jl ccall" => (
-        1,
+        2,
         "_sym_text_murmur: strlen of that Symbol's NUL-terminated name, the length every later read is bounded by " *
-        "(`_byte_at`); it is handed the pointer of a Symbol that GC.@preserve holds, and returns a size_t"
+        "(`_byte_at`); it is handed the pointer of a Symbol that GC.@preserve holds, and returns a size_t" *
+        ". _sym_text_murmur: memchr(3) for the byte C0 over the same preserved name, bounded by that strlen"
     ),
     "pl-termhash.jl unsafe_load" => (
         1,
@@ -172,12 +116,14 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "findall/3 the String of sym_text cost (A-0091 item 4)"
     ),
     "default_term.jl unsafe_load" => (
-        1,
+        2,
         "sym_first_byte: reads byte 1 of that name, which is NUL-terminated, so the empty atom reads 0x00 " *
-        "and the read never passes the name's end"
+        "and the read never passes the name's end" *
+        ". sym_first_byte also reads byte 2, only after byte 1 was C0 (the character 0 is stored C0 80), so inside the name"
     ),
     "os/pl-os.jl ccall" => (
-        4,
+        20,
+        "S13DIVFLAG3: getrlimit (FreeMemory: RLIMIT_DATA in, a Ref of the two UInt64s of `struct rlimit` the call fills, an Int32 out). " *
         "Y1: pl-os.c's three C-library calls, as upstream makes them: clock_gettime (CpuTime, WallTime, " *
         "ThreadCPUTime: the nanosecond clocks Julia does not give), setenv and unsetenv (the errno " *
         "setenv/2 and unsetenv/1 report, EINVAL for an empty name or one with `=`); each is handed " *
@@ -186,13 +132,72 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "_getpwnam_dir (src/os/pl-os.jl:378; its only caller, itself called only by expandVars) exactly as " *
         "pl-os.c:1582 calls it (`getpwnam(user)`, expandVars's `~user` branch); it is handed a Cstring of a word takeWord cut " *
         "(letters and `_`) and returns a pointer that is compared with C_NULL before any read (NULL = " *
-        "\"no such user\", pinned by rows t5, t6, t9, t10, t12, t13 of test/files/test_expand_user_swipl.pl)"
+        "\"no such user\", pinned by rows t5, t6, t9, t10, t12, t13 of test/files/test_expand_user_swipl.pl); " *
+        "INIT16: srandom (setRandom: an unsigned int in, nothing out) and " *
+        "random (_c_random, the one site of _PL_Random's four draws: no argument, a Clong out), as pl-os.c calls them; " *
+        "INIT17: the twelve terminal calls of pl-os.c, one wrapper each (`_c_isatty` .. `_c_close`): isatty, tcgetsid, getsid, setsid, " *
+        "ioctl (TIOCSCTTY), fcntl (F_DUPFD_CLOEXEC, F_GETFD, F_SETFD), tcgetattr and tcsetattr (a `Ref{Termios}` of the 60-byte glibc record), " *
+        "ttyname_r (a PATH_MAX byte Vector and its length), dup2, open (a Cstring) and close; integers in, an Int32 out, the buffers owned by the Julia caller; " *
+        "S13EI: cfmakeraw (`_c_cfmakeraw`, PushTty's TTY_RAW): a `Ref{Termios}` the call rewrites, nothing out"
+    ),
+    "pl-atom.jl unsafe_convert" => (
+        1,
+        "_bucket_word (pl-atom.c:939 and :1804 `acquire_atom_bucket(table+v)`): the address of bucket `v` of the table's " *
+        "AtomicMemory as an identity word; compared (pl-atom.c:1302), never followed; the table is referenced by the caller"
+    ),
+    "pl-gc.jl ccall" => (
+        2,
+        "_membarrier (ORIGINAL, no C line): membarrier(2) through syscall(2), register then private expedited, only on Linux " *
+        "x86_64 and aarch64; integers only, each result tested; Base has no public call"
+    ),
+    "pl-gcdriver.jl unsafe_load" => (
+        1,
+        "_scan_word (pl-gc.c markAtomsOn*Stack, `*current`): one monotonic load of a word of a Vector{word} under GC.@preserve; " *
+        "every caller's index is at most the vector's length read under `scan_lock`; Base has no atomic read of a Vector"
+    ),
+    "pl-incl.jl ccall" => (
+        2,
+        "Base.deepcopy_internal of module_t (ORIGINAL, no C line): Base's own two calls, `jl_new_struct_uninit` (zeroed, safe " *
+        "for the Julia GC) and `jl_set_nth_field` for every field 0:fieldcount-1; needed for the `@atomic` field, no public call"
+    ),
+    "pl-setup.jl unsafe_load" => (
+        1,
+        "_os_signal_cb (ORIGINAL): the pointer set_sighandler stored behind the `uv_signal_t`, inside the malloc'ed " *
+        "size + sizeof(Ptr) bytes; libuv calls it only for a started, not yet closed handle"
+    ),
+    "pl-setup.jl unsafe_pointer_to_objref" => (
+        1,
+        "_os_signal_cb (ORIGINAL): the `os_signals_t` of that pointer, a mutable object held by `gd.signals_handlers[].os` and " *
+        "by the signal task; `closeOSSignals!` closes every handle before it drops the records"
+    ),
+    "pl-setup.jl unsafe_store!" => (
+        2,
+        "set_sighandler (ORIGINAL): `handle->data` = NULL at offset 0 and the `os_signals_t` pointer at offset " *
+        "`uv_handle_size`, both inside the malloc'ed block, which is tested for NULL"
+    ),
+    "pl-setup.jl ccall" => (
+        24,
+        "INIT18: the libc calls of pl-setup.c's signal-mask group, as upstream makes them: sigfillset, sigemptyset, sigaddset, sigdelset, " *
+        "sigismember (a `Ref{SigSet}` of the 128-byte glibc sigset_t and a signal number; Int32 out), pthread_sigmask (upstream's " *
+        "`sigprocmask` under O_PLMT: four sites, one for each of the set/old arguments being NULL or a `Ref{SigSet}`; the NULL is a literal " *
+        "C_NULL of type Ptr{Cvoid}; the result is an errno value, read by nobody, as in upstream) and sigaction (set_sighandler: two " *
+        "`Ref{SigAction}` of the 152-byte glibc struct, the old one filled by the call and read only after a 0 result); the Julia caller owns every buffer" *
+        ". dispatch_signal: upstream's `(*sh->handler)(sig)`, the C function pointer a host or C extension installed, handed one Cint" *
+        ". terminate_handler: `kill(getpid(), sig)` (pl-setup.c:739), two integers; Base's `kill` takes a child `Process` only. " *
+        "set_sighandler (pl-setup.c:643-665): `sigaction` twice (a 256-byte vector for the 152-byte glibc struct; the save is " *
+        "read only after a 0 result, the restore's result is not read) and `signal` with SIG_DFL or SIG_IGN, the only two " *
+        "values its callers leave. ORIGINAL, the libuv and mask half: `uv_handle_size` of UV_SIGNAL (16), an integer; " *
+        "`uv_signal_init` and `uv_signal_start` on a malloc'ed handle of that size, both NULL and the init result tested, under " *
+        "the iolock; `uv_close` of a handle taken out of `os.handles` first, freed by libc `free` in the callback; " *
+        "`jl_process_events` on thread 1; `sigemptyset`, `sigaddset`, `pthread_sigmask`, `sigismember` on two 128-byte vectors " *
+        "(sigset_t) with `sig` in 1:31"
     ),
     "os/pl-os.jl unsafe_load" => (
         1,
-        "W5c (D-0752 (1)): _getpwnam_dir reads `pwent->pw_dir`, the pointer at byte offset 32 of the passwd " *
+        "W5c (D-0752 (1)): _getpwnam_dir reads `pwent->pw_dir`, the pointer at byte offset `off` of the passwd " *
         "record getpwnam returned (src/os/pl-os.jl:380; pl-os.c:1598), only after that result was checked non-NULL, and the " *
-        "offset comes from _passwd_dir_offset, which answers 32 on Linux 64-bit only (name 0, passwd 8, " *
+        "offset comes from _passwd_dir_offset, which answers 32 on Linux 64-bit, 20 on " *
+        "Linux 32-bit and 48 on macOS 64-bit, each from the platform's <pwd.h> (on Linux 64-bit: name 0, passwd 8, " *
         "uid 16, gid 20, gecos 24, dir 32, shell 40) and `nothing` elsewhere, where expandVars refuses by " *
         "name; its only caller is expandVars (through _getpwnam_dir)"
     ),
@@ -221,6 +226,41 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "or an integer mode, and returns an Int32, an Int or an unsigned; write is handed the " *
         "message String with its byte length"
     ),
+    "os/pl-cstack.jl ccall" => (
+        9,
+        "CSTACK1b: socketpair(2) (a2l_socketpair, the pair upstream's a2l_start talks to its addr2line server over; two fixed ints and a " *
+        "2-element Cint vector it fills) and close(2) (_cstack_close_fd, the child's end of that pair after the spawn; a descriptor this " *
+        "file made itself, closed once), as pl-cstack.c calls them; alarm(2) in sigCrashHandler; CStackSize's getrlimit(2) (a 2-element " *
+        "UInt64 vector it fills), pthread_self, pthread_getattr_np, pthread_attr_getstack and pthread_attr_destroy (a 128 byte " *
+        "pthread_attr_t buffer, two Refs), destroyed only after a successful get; llvm.frameaddress, which reads no memory"
+    ),
+    "pl-fli.jl ccall" => (
+        4,
+        "_poll_input_ready (pl-fli.c input_on_stream): poll(2) on one `_PollFd` in a " *
+        "`Ref`, a count of 1, a timeout of 0, as " *
+        "upstream calls it; the answer is an Int32 and the record is not read after the call. PL_dispatch (pl-fli.c): " *
+        "upstream's two calls `(*GD->foreign.dispatch_events)(in)` (pl-fli.c:5748, :5753), `int (*)(IOSTREAM *)`: the C function pointer " *
+        "PL_dispatch_hook stored (never C_NULL at the call), handed the IOSTREAM object as `Ref{IOSTREAM}` (rooted by " *
+        "ccall) and returning a Cint that is not read" *
+        ". _agc_may_free: `(*GD->atoms.gc_hook)(a->atom)` (pl-atom.c:1237), the `int (*)(atom_t)` PL_agc_hook stored, tested for " *
+        "C_NULL, handed the atom word as a UInt64"
+    ),
+    "pl-init.jl ccall" => (
+        1,
+        "run_on_halt! (INIT3; pl-init.c run_on_halt): upstream's call `(*h->function)(rval, h->argument)` of a registered " *
+        "`halt_function`, `int (*)(int, void *)`: the C function pointer a host or a C extension gave to PL_on_halt or " *
+        "PL_exit_hook (a Julia callable would need an abstractly typed field); it is handed one Cint (the status) and the " *
+        "opaque `void *` the registrant gave, and returns a Cint; the pointer is only ever the one `register_halt` stored"
+    ),
+    "pl-prof.jl ccall" => (
+        12,
+        "S13PROF1 (pl-prof.c). The functions of a foreign profile type (SWI-Prolog.h PL_prof_type_t), C function pointers a host or a C " *
+        "extension registered, called as upstream calls them: `unify`, `get`, `release` (only when not NULL) and `activate`. " *
+        "The clocks: clock_gettime(2) into a `Ref` of two Int64, LLVM's readcyclecounter (__rdtsc) and libjulia's jl_cpuid into a " *
+        "`Ref` of four Int32. The sampling timer: sem_init on the engine's `Libc.malloc`ed sem_t, timer_create with a `Ref` " *
+        "sigevent whose function is libc's sem_post, timer_settime with a `Ref` itimerspec, timer_delete and sem_trywait; the " *
+        "return codes of timer_create and timer_settime are checked"
+    ),
     "pl-sys.jl ccall" => (
         2,
         "_libc_setlocale (CT1a): the C library's setlocale(3) for setlocale/3, as pl-ctype.c calls it, once " *
@@ -232,17 +272,119 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "_libc_setlocale (CT1a): copies the NUL-terminated name setlocale(3) answers, at once and only " *
         "when the answer is not NULL; libc's static buffer is read before any other call can overwrite it"
     ),
-    "pl-read.jl ccall" => (
-        1,
-        "_strtod (R1c): the C library's strtod, as upstream's ascii_to_double calls it, for its " *
-        "rounding and its errno (ERANGE drives the float_overflow/underflow rules); the text is " *
-        "copied into a 0-terminated vector held by GC.@preserve, so strtod reads only that copy"
-    ),
     "os/pl-stream.jl ccall" => (
         2,
-        "_current_umask (R2 S1): the C library's umask(2), read by setting it and putting it back, " *
-        "so that a file open/4's create(Modes) option makes gets its mode less the umask, as " *
-        "upstream's open(2) gives it; it passes and returns an unsigned integer only"
+        "ansi_wcrtomb and ansi_mbrtowc (ENC_ANSI): wcrtomb(3) into the caller's buffer `b` and mbrtowc(3) of one byte in a `Ref`, each with the caller's state vector; the (size_t)-1 answer is read as an error"
+    ),
+    "os/pl-ctype-pred.jl ccall" => (
+        2,
+        "pl_iswctype2_va (pl-ctype.c iswctype, `#if 0` upstream, not registered): libc's wctype(3) and iswctype(3), as " *
+        "upstream calls them; wctype is handed the Cstring of the class name `_ctype_chars` answered (Julia's conversion " *
+        "refuses a NUL) and returns an unsigned long compared with 0 before it is used, iswctype is handed a code " *
+        "point as an unsigned int and that class value, and returns an int; no pointer is passed, no buffer written"
+    ),
+    "os/pl-file.jl ccall" => (
+        3,
+        "mbsnrtowcs (pl-file.c, the fallback where libc has none): libc's mbrtowc(3), as upstream calls it, handed the " *
+        "one-element `c` Ref, `us` (inside the `nms` bytes the caller keeps alive; `es - us` bounds each call) and the " *
+        "16-byte mbstate_t vector `ps`, and its (size_t)-1 and -2 answers are tested before `us` advances" *
+        ". The buffered wide read: mbsnrtowcs with a NULL destination counts the characters of the preserved `buf` (n bytes), and mbrtowc converts them one by one, each bounded by `es - us`"
+    ),
+    "os/pl-file.jl @ccall" => (
+        1,
+        "pl_set_end_of_stream1_va (pl-file.c set_end_of_stream): ftruncate(2) of the stream's descriptor to its position, two " *
+        "integers and no pointer; an answer other than 0 raises the error of errno"
+    ),
+    "os/pl-stream.jl @ccall" => (
+        6,
+        "S__poll (the waits of pl-stream.c and wait_for_input/3 of pl-file.c): poll(2) on the `_PollFd` vector `fds` " *
+        "(GC.@preserve) with its length as the count and a slice of the timeout in milliseconds; `@ccall gc_safe = true` so " *
+        "that a collection is not held up while it waits; the answer is an Int32, EINTR retried" *
+        ". Files by descriptor: read(2) and write(2) on the preserved `buf` with a size inside it, both gc_safe, -1 read with " *
+        "errno; jl_lseek of integers only; open(2) of the Cstring `path` (Julia's conversion refuses a NUL)" *
+        ". The file lock of open/4 (pl-file.c): fcntl(2) F_SETLK or F_SETLKW with the preserved `buf` (the struct flock), gc_safe while it waits, EINTR retried"
+    ),
+    "pl-term.jl ccall" => (
+        6,
+        "the six termcap calls of pl-term.c into libtinfo, the library the pinned libswipl links (Julia has no termcap): " *
+        "tgetent (initTerm, pl-term.c:169; a MAX_TERMBUF byte vector under GC.@preserve and a Cstring), tgetnum " *
+        "(lookupEntry, pl-term.c:221; a Cstring), tgetflag (pl-term.c:226; a Cstring), tgetstr (pl-term.c:231, in " *
+        "_term_tgetstr; a Cstring and a Ref to a pointer into the preserved `_string_area`), tgoto (tty_goto, " *
+        "pl-term.c:300; a Cstring and two ints, NULL tested) and tputs (tty_goto and tty_put, pl-term.c:304 and :319, " *
+        "one helper _term_tputs; a 0-terminated preserved byte vector, an int and an @cfunction)"
+    ),
+    "pl-term.jl unsafe_string" => (
+        2,
+        "copies of NUL-terminated strings libtinfo owns, at once and only when the pointer is not NULL: what tgetstr " *
+        "answered, for PL_new_atom (pl-term.c:232), and what tgoto answered, compared with OOPS and written by tputs " *
+        "(pl-term.c:301 and :304)"
+    ),
+    "pl-term.jl @ccall" => (
+        1,
+        "tty_size (pl-term.c:427): ioctl(fd, TIOCGWINSZ, &ws), the `struct winsize` a Ref of four UInt16 the call " *
+        "fills; a result other than 0 raises the system error with errno (Julia's displaysize asks stdout, not the " *
+        "descriptor of user_input)"
+    ),
+    "swipl-ld.jl ccall" => (
+        3,
+        "the calls of swipl-ld.c on a raw `int` descriptor, for which Base has no public call with the C's answer: " *
+        "read and write in copy_fd (swipl-ld.c:1577 and :1582; an 8192 byte buffer, the count returned and errno on " *
+        "failure, the write repeated after a short count) and fchmod in createOutput (swipl-ld.c:1660; Base's chmod " *
+        "takes a path, not the descriptor of the file that is open)"
+    ),
+    "wrap-gcc.jl ccall" => (
+        1,
+        "_wrapgcc_kill_self, `kill(getpid(), WTERMSIG(status))` (wrap-gcc.c:91): a foreign call because Base's `kill` " *
+        "takes a child `Process` only, with no method that signals the process itself; two ints, no pointer"
+    ),
+    "pl-alloc.jl ccall" => (
+        5,
+        "initPTMalloc: glibc's mallinfo2(3), no argument, a struct of ten sizes, found with dlsym as upstream's " *
+        "weak import; the rest is pl-alloc.c's temporary memory: the page size (sysconf(_SC_PAGESIZE), as upstream), mmap in " *
+        "tmp_malloc (NULL address, a size rounded to pages; MAP_FAILED tested before any write) and munmap in " *
+        "tmp_realloc (the whole pages past the new size) and tmp_free (the start and the size the header holds)"
+    ),
+    "pl-alloc.jl unsafe_load" => (
+        6,
+        "tmp_malloc_size, tmp_realloc and tmp_free read the block's header as upstream reads `map_region`: the size " *
+        "and the mmapped flag, 16 bytes below the pointer `tmp_malloc` returned; the callers hand back only such a " *
+        "pointer (C_NULL is tested first)"
+    ),
+    "pl-alloc.jl unsafe_store!" => (
+        4,
+        "tmp_malloc and tmp_realloc write that header (size, mmapped flag) into the block malloc, realloc or mmap " *
+        "just returned, only when it is not NULL; the block holds the request plus the 16 header bytes"
+    ),
+    "pl-alloc.jl unsafe_copyto!" => (
+        2,
+        "tmp_realloc: upstream's two memcpy calls into a new larger block; the count is the old block's size less the " *
+        "header (cut to the request in the malloc-to-mmap case), within both blocks"
+    ),
+    "pl-load.jl ccall" => (
+        5,
+        "pl-load.c as upstream calls libc: dlopen (a Cstring and the flags), dlerror, dlsym (a handle and a Cstring), " *
+        "dlclose, and the call of the function `dlsym` found, `(*ef)()` of pl_call_shared_object_function, only when " *
+        "the address is not NULL (that it is a function is the caller's word, as in upstream)"
+    ),
+    "pl-load.jl unsafe_string" => (
+        1,
+        "PL_dlerror: copies the NUL-terminated message dlerror(3) answers, at once and only when it is not NULL"
+    ),
+    "pl-gmp.jl unsafe_rational" => (
+        4,
+        "mpq_set_d, mpq_addsub, mpq_mul and mpq_div: the pair comes from mpq_canonicalize one line before (gcd " *
+        "removed, denominator positive, a zero denominator raises), so the Rational is canonical without the second " *
+        "gcd of the checked constructor, as bf_gmp.c normalizes once; no memory access"
+    ),
+    "os/windows/win32.jl ccall" => (
+        12,
+        "the Win32 API as the Windows headers declare it, one call per function, behind `Sys.iswindows()`: a text goes in as a NUL-ended " *
+        "vector, a result comes back in a vector of the size the call is told or in a Ref, and its length is read within that vector"
+    ),
+    "pl-nt.jl unsafe_trunc" => (
+        2,
+        "Pause_nt: the C casts `(LONGLONG)(t * 10000000.0)` and `(DWORD)(t * 1000.0)` of pl-nt.c's Pause, which " *
+        "convert without a check; `t` is above 0 there; no memory access"
     ),
     "os/pl-tai.jl ccall" => (
         6,
@@ -264,6 +406,17 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "tz_name (pl-tai.c): copies the NUL-terminated zone name `tzname[dst]` points to, at once and " *
         "only when the pointer is not NULL; libc's static string is read before any other call can change it"
     ),
+    "os/pl-glob.jl ccall" => (
+        3,
+        "S13DIVFLAG3 _readdir_names: opendir(3), readdir(3) and closedir(3), as pl-glob.c calls them (Julia's readdir sorts and leaves " *
+        "`.` and `..` out); a Cstring in (a NUL is refused), the DIR handle compared with C_NULL, handed to readdir until it answers " *
+        "NULL, then closed once; nothing between the calls yields to another task"
+    ),
+    "os/pl-glob.jl unsafe_string" => (
+        1,
+        "_readdir_names: copies `d_name`, the NUL-terminated string at byte 19 of the 64-bit Linux `struct dirent` readdir(3) " *
+        "answered, at once and only when that pointer is not NULL, before the next readdir can reuse the record"
+    ),
     "os/pl-locale.jl ccall" => (
         5,
         "CT1 LOCALE: the C library's locale calls of pl-locale.c, as upstream makes them, to read the " *
@@ -273,9 +426,11 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "(_read_lconv), which takes nothing and returns the pointer to libc's `struct lconv`, read at once"
     ),
     "pl-thread.jl ccall" => (
-        8,
-        "_os_gettid (pl-thread.c set_system_thread_id): the C library's gettid(2), as upstream's `info->pid = gettid()` reads the OS " *
-        "id of the calling thread for `thread_property(T, system_thread_id(Id))`; it takes nothing and returns an integer. " *
+        11,
+        "ThreadCPUTime: lseek(2) (pl-thread.c:7699) on the descriptor the /proc entry keeps open, integers only, the result not " *
+        "read, as upstream; Base has no public seek on a raw descriptor. " *
+        "gettid (pl-thread.c `_syscall0(pid_t, gettid)`): syscall(__NR_gettid), as upstream's `info->pid = gettid()` in set_system_thread_id " *
+        "reads the OS id of the calling thread for `thread_property(T, system_thread_id(Id))`; one integer in, an integer out. " *
         "pl_thread_setconcurrency2_va (pl-thread.c thread_setconcurrency/2): pthread_getconcurrency() (takes nothing, returns the " *
         "level) and pthread_setconcurrency(level) (one integer), the two calls upstream makes, the level a checked Prolog integer. " *
         "set_os_thread_name_from_charp (pl-thread.c set_os_thread_name_from_charp): pthread_self() (takes nothing, returns the " *
@@ -283,7 +438,8 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "of at most 15 bytes. " *
         "pl_thread_affinity3_va (pl-thread.c thread_affinity/3): sched_getaffinity(tid, 128, buf) and sched_setaffinity(tid, 128, buf), the two calls " *
         "upstream makes, each handed an integer thread id, the size 128 and a 128-byte Julia vector (cpu_set_t) that outlives the call. " *
-        "round_pages (pl-thread.c round_pages): the C library's sysconf(_SC_PAGESIZE), as upstream calls it, handed the integer 30 and returning an integer"
+        "round_pages (pl-thread.c round_pages): the C library's sysconf(_SC_PAGESIZE), as upstream calls it, handed the integer 30 and returning an integer" *
+        ". The /proc CPU-time cache: read(2) of at most `length(buffer) - 1` bytes into the caller's vector (_procps_read); SyncUserCPU: perror(3) of a literal when clock_gettime fails. thread_affinity/3 counts two calls (get and set)"
     ),
     "os/pl-locale.jl unsafe_load" => (
         3,
@@ -295,6 +451,82 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         1,
         "_c_string_bytes: copies one NUL-terminated string of that `struct lconv` into a Julia vector, at " *
         "once and only when the pointer is not NULL (a NULL gives no bytes), as pl-locale.c's strdup does"
+    ),
+    "minizip/unzip.jl unsafe_load" => (
+        1,
+        "unzReadCurrentFile's stored (method 0) branch, unzip.c's byte-copy loop: reads `uDoCopy` bytes from the " *
+        "`next_in` of the entry's z_stream, with uDoCopy = min(avail_in, avail_out) taken one line before, so it " *
+        "stays inside the compressed-data buffer `read_buffer` that avail_in counts"
+    ),
+    "minizip/unzip.jl unsafe_store!" => (
+        9,
+        "unzip.c's z_stream stores through the offsets of src/zlib4pl.jl: the five fields zeroed at the " *
+        "inflater's start (total_out, zalloc, zfree, opaque, next_in), avail_in zeroed twice, and in the " *
+        "stored-data copy loop the write of `uDoCopy` bytes into `next_out` (uDoCopy <= avail_out) and " *
+        "total_out; the record is the 112-byte block z_stream_alloc made, every offset below its size"
+    ),
+    "minizip/zip.jl unsafe_load" => (
+        2,
+        "zip.c's stored-data branch of zipWriteInFileInZip copies `copy_this` (<= avail_in and <= avail_out) " *
+        "bytes out of `next_in`, and the DATA_TYPE read of the ASCII test is one Cint of the z_stream " *
+        "block z_stream_alloc made (offset Z_STREAM_OFF_DATA_TYPE, below its size)"
+    ),
+    "minizip/zip.jl unsafe_store!" => (
+        10,
+        "zip.c's z_stream stores through the offsets of src/zlib4pl.jl: total_in, total_out and data_type " *
+        "set at the deflater's start, zalloc, zfree and opaque nulled, total_in zeroed again, and in the " *
+        "stored-data copy loop the write of `copy_this` bytes into `next_out` (copy_this <= avail_out) and " *
+        "the two totals; the record is the block z_stream_alloc made, every offset below its size"
+    ),
+    "pl-zip.jl ccall" => (
+        4,
+        "ZIP1-MAP, pl-zip.c map_file and unmap_file: libc's open (a Cstring and an int flag), mmap (NULL " *
+        "address, a size, PROT_READ, MAP_SHARED, a descriptor, offset 0: it answers MAP_FAILED on a failure, " *
+        "tested by map_file before any read), close, and munmap (given only the start and length of a mapping " *
+        "map_file made); each returns an int or a pointer, none writes through an argument"
+    ),
+    "pl-zip.jl unsafe_wrap" => (
+        1,
+        "S13AS, `_zip_mapped_bytes`: a vector over the mapping zip_open_archive made with map_file (start, and a length " *
+        "stop - start from the same mapped_file record), read only until unmap_file; no write goes through it, and the " *
+        "mapping is not freed by Julia"
+    ),
+    "zlib4pl.jl ccall" => (
+        11,
+        "libz (Zlib_jll) as zlib4pl.c calls it: zlibVersion, inflateInit_, inflateInit2_, inflateGetHeader, " *
+        "inflate, inflateEnd, deflateInit_, deflateInit2_, deflate, deflateEnd and crc32; each is handed a " *
+        "pointer to a z_stream block z_stream_alloc made (zeroed, the 112 bytes of sizeof(z_stream)) or a " *
+        "byte buffer and the count the caller checked, and the version/size pair libz verifies itself"
+    ),
+    "zlib4pl.jl unsafe_load" => (
+        12,
+        "the z_stream and gz_header field readers (next_in, avail_in, total_in, next_out, avail_out, total_out, " *
+        "adler, msg; done, os, xflags, time): one aligned field at a fixed offset of a block z_stream_alloc " *
+        "or gz_header_alloc made (offsets below sizeof), as zlib4pl.c reads the C struct's members"
+    ),
+    "zlib4pl.jl unsafe_store!" => (
+        4,
+        "the z_stream field writers (next_in, avail_in, next_out, avail_out): one aligned field at a fixed " *
+        "offset of a block z_stream_alloc made (offsets below sizeof(z_stream)), as zlib4pl.c's sync_stream " *
+        "and zread/zwrite store the C struct's members"
+    ),
+    "zlib4pl.jl unsafe_string" => (
+        2,
+        "z_stream_msg copies zlib's NUL-terminated error message, only when the `msg` pointer is not NULL, " *
+        "and zlib_version copies the NUL-terminated static string zlibVersion() answers; both at once"
+    ),
+    "mkvmi.jl ccall" => (
+        1,
+        "remove_file (mkvmi.c): remove(3), as upstream calls it, handed the path as a Cstring and returning a Cint"
+    ),
+    "pl-prims.jl unsafe_convert" => (
+        2,
+        "compareAtoms (NUL-ATOM-1): the name pointer of each of the two Symbols, both held by GC.@preserve"
+    ),
+    "pl-prims.jl unsafe_load" => (
+        2,
+        "compareAtoms (NUL-ATOM-1): the two NUL-terminated names read byte by byte up to the first difference; the loop " *
+        "ends at the terminating 0, so no read passes a name's end"
     )
 )
 
@@ -339,14 +571,16 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         bad = abstract_fields_beyond(LogicKernel)
         isempty(bad) || foreach(b -> println(stderr, "  ", b), bad)
         @test isempty(bad)
-        # both sides non-empty, through the one extractor: the tree has exactly the nine listed fields
+        # both sides non-empty, through the one extractor: the tree has exactly the twelve listed fields
         found = nonconcrete_fields(LogicKernel)
-        @test length(found) == 9
+        @test length(found) == 12
         @test sort!([first(split(f, "::")) for f in found]) ==
             sort!(collect(keys(ABSTRACT_FIELD_ALLOWED)))
         @test sort!(collect(keys(ABSTRACT_FIELD_ALLOWED))) == [
-            "PL_blob_t.load", "PL_blob_t.release", "PL_blob_t.save", "PL_blob_t.write",
-            "PL_local_data.thread_messages", "PL_thread_info.thread_data",
+            "IOSTREAM.ld", "PL_blob_t.load", "PL_blob_t.release", "PL_blob_t.save",
+            "PL_blob_t.write",
+            "PL_global_data.resources_DB", "PL_local_data.thread_messages",
+            "PL_thread_info.thread_data", "gd_profile.thread",
             "thread_dcell.ld", "thread_state.gced_threads", "thread_state.main_messages"
         ]
         @test all(

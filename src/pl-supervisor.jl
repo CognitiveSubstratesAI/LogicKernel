@@ -13,11 +13,11 @@
 # clause references its `CA1_CLAUSEREF` operands index (`codes_crefs`), as a clause's code keeps its
 # literals in a table; upstream's operand IS the `ClauseRef` pointer. A shared block (`SUPERVISOR(name)`,
 # `PL_code_data`) is known by identity, where upstream reads its length word 0. Memory is Julia's, so
-# freeing a supervisor and lingering it for other threads do not exist. The database's global data
+# freeing a supervisor does not exist; lingering one for other threads is recorded on `def.lingering` since STRUCT-C (`freeSupervisor`). The database's global data
 # is passed in where upstream reads `global_generation()`.
 #
 # Since V5a2, the deterministic foreign supervisors (`createForeignSupervisor`). Left out: the
-# non-deterministic ones (`I_FOPENNDET` …, V9) and `S_THREAD_LOCAL` — neither subsystem exists (`S_TRIE_GEN`, compiled tries, is in since TR4,
+# non-deterministic ones (`I_FOPENNDET` …, V9) (`S_TRIE_GEN`, compiled tries, is in since TR4, `S_THREAD_LOCAL` since S13BRK2 (`setThreadLocalDefinition!`),
 # `S_INCR_DYNAMIC` since TB6 (`dynamicSupervisor`)). Since TAB1-min (T3/T4/T5) the wrapper supervisors
 # (`S_CALLWRAPPER`, `S_TABLED`; src/pl-wrap.jl) are installed by `'$c_wrap_predicate'/5` and kept by `freeCodesDefinition!`;
 # `S_WRAP` and the shared `wrapper` block (`PL_code_data.wrapper`) belong to the closure's copy of the wrapped predicate;
@@ -25,7 +25,7 @@
 
 # PORT: pl-supervisor.c initSupervisors
 # DIVERGES: returns the database's shared blocks (one `PL_code_data` per database). Each is
-# upstream's `[I, I_EXIT]` without the length word; `thread_local` is left out (see above);
+# upstream's `[I, I_EXIT]` without the length word; `thread_local` is S13BRK2's;
 # `wrapper` is TAB1-min's (T3), `trie_gen` TR4's (the supervisor of trie_gen_compiled/2,3), `incr_dynamic` TB6's.
 "The shared supervisor code blocks, each `[I, I_EXIT]` (pl-supervisor.c `initSupervisors`)."
 function initSupervisors()::PL_code_data
@@ -35,6 +35,7 @@ function initSupervisors()::PL_code_data
         code[S_UNDEF, I_EXIT],              # MAKE_SV1(undef, S_UNDEF)
         code[S_DYNAMIC, I_EXIT],            # MAKE_SV1(dynamic, S_DYNAMIC)
         code[S_INCR_DYNAMIC, I_EXIT],       # MAKE_SV1(incr_dynamic, S_INCR_DYNAMIC) (TAB1 TB6)
+        code[S_THREAD_LOCAL, I_EXIT],       # MAKE_SV1(thread_local, S_THREAD_LOCAL)
         code[S_MULTIFILE, I_EXIT],          # MAKE_SV1(multifile, S_MULTIFILE)
         code[S_STATIC, I_EXIT],             # MAKE_SV1(staticp, S_STATIC)
         code[S_WRAP, I_EXIT],               # MAKE_SV1(wrapper, S_WRAP)
@@ -45,57 +46,122 @@ end
 # Whether `codes` is one of the database's shared blocks (upstream: its length word is 0).
 function _shared_supervisor(cd::PL_code_data, codes::Vector{code})::Bool
     return codes === cd.exit || codes === cd.virgin || codes === cd.undef ||
-           codes === cd.dynamic || codes === cd.incr_dynamic || codes === cd.multifile ||
-           codes === cd.staticp ||
+           codes === cd.dynamic || codes === cd.incr_dynamic || codes === cd.thread_local ||
+           codes === cd.multifile || codes === cd.staticp ||
            codes === cd.wrapper || codes === cd.trie_gen
 end
 
-# PORT: pl-supervisor.c freeSupervisor
-# DIVERGES: a no-op. Upstream frees a non-shared block, or lingers it while another thread may still
-# run it; the kernel's memory is Julia's and there are no threads.
-"Release supervisor `codes` of `def` (pl-supervisor.c; a no-op here, see above)."
-freeSupervisor(def::Definition, codes::Vector{code}, do_linger::Bool)::Nothing = nothing
+# PORT: pl-supervisor.c allocCodes
+# DIVERGES: a zero filled `Vector{code}` of `n` words; upstream's block has its length in the word in front of the
+# code (`codes[-1]`, 0 for a shared block), here the vector knows its length and a shared block is known by identity
+# (`_shared_supervisor`).
+"A new supervisor code block of `n` words (pl-supervisor.c `allocCodes`)."
+allocCodes(n::Integer)::Vector{code} = zeros(code, n)
 
-# PORT: pl-supervisor.c freeCodesDefinition as freeCodesDefinition!
-# DIVERGES: the side table is left as it is: `S_VIRGIN` has no operand to read it. The WRAPPER branch needs the closure a
-# wrapper supervisor names, which is found in the database's table (`gd.closure_refs`): the method with `gd` is the whole
-# function, and the method without `gd` raises a named error for a wrapped predicate (the callers without a database are
-# `setDynamicDefinition!`, `resetProcedure!`, `setThreadLocalDefinition!`; threading `gd` through them is TAB1's).
-"Reset `def`'s supervisor to the shared `S_VIRGIN`; a wrapped predicate keeps its wrapper and resets the wrapped supervisor (pl-supervisor.c `freeCodesDefinition`)."
-function freeCodesDefinition!(
-    gd::PL_global_data{T}, def::Definition{T}, do_linger::Bool
-)::Nothing where {T}
-    virgin = def.code_data.virgin
-    if (codes = def.codes) !== virgin
-        if isCallWrapper(codes[skipWrapperPrefix(codes)])   # unlikely(isCallWrapper(skipWrapperPrefix(codes)[0]))
-            resetWrappedSupervisor(gd, def, do_linger)
-            if !do_linger
-                codes = def.codes
-                def.codes = virgin
-                freeSupervisor(def, codes, do_linger)
-            end
+# PORT: pl-supervisor.c freeCodesMem
+# DIVERGES: there is no memory to give back: the block is Julia's and is collected when no supervisor names it. What
+# upstream keeps apart from `freeCodes` stays apart: no atom reference is touched here.
+"Release the memory of supervisor `codes` without touching atom references (pl-supervisor.c; nothing to release here, see above)."
+freeCodesMem(codes::Vector{code})::Nothing = nothing
+
+# PORT: pl-supervisor.c freeCodes
+# DIVERGES: the database `gd` is an argument; a caller that has none counts no atom reference.
+"Release supervisor `codes`: first the atom references of a wrapper supervisor, then its memory (pl-supervisor.c `freeCodes`)."
+function freeCodes(
+    codes::Vector{code}, gd::Union{Nothing, PL_global_data}=nothing, ld::L=nothing
+)::Nothing where {L}
+    unregisterWrappedSupervisor(gd, codes, ld)  # holds atom_t references
+    freeCodesMem(codes)
+    return nothing
+end
+
+# PORT: pl-supervisor.c free_codes_ptr
+# DIVERGES: the argument is the code vector, not a `void*`; the database and the engine are arguments, as in `freeCodes`.
+"The `linger()` callback of `freeSupervisor`: `freeCodes` (pl-supervisor.c `free_codes_ptr`)."
+function free_codes_ptr(
+    ptr::Vector{code}, gd::Union{Nothing, PL_global_data}=nothing, ld::L=nothing
+)::Nothing where {L}
+    freeCodes(ptr, gd, ld)
+    return nothing
+end
+
+# PORT: pl-supervisor.c freeSupervisor
+# DIVERGES: a shared block (upstream: length word 0, "built-in, see initSupervisors()") is left alone, as upstream does. A block that
+# is lingered (another thread may still run it) is freed later by `free_codes_ptr`. This method has no database, hence no generation
+# to linger under and no atom table: the lingered block is only forgotten, as the unlingered one is by `freeCodes` without a database.
+"Release supervisor `codes` of `def`: a shared block is kept, any other is freed or lingered (pl-supervisor.c)."
+function freeSupervisor(def::Definition, codes::Vector{code}, do_linger::Bool)::Nothing
+    if !_shared_supervisor(def.code_data, codes)    # size > 0
+        if !do_linger
+            freeCodes(codes)    # (do_linger: linger(&def->lingering, free_codes_ptr, codes))
+        end
+    end
+    return nothing
+end
+
+# PORT: pl-supervisor.c copyCodes
+"Copy the first `count` words of `src` to the start of `dest` (pl-supervisor.c `copyCodes`: a memcpy)."
+function copyCodes(dest::Vector{code}, src::Vector{code}, count::Integer)::Nothing
+    copyto!(dest, 1, src, 1, count)
+    return nothing
+end
+
+# freeSupervisor, second method (one marker per C name: the marker is the one above).
+# This method DIVERGES: it is the one WITH the database (STRUCT-C): a non-shared block (upstream: `size > 0`, the length word) that has to linger
+# (`do_linger`) is put on `def.lingering` (`linger_always!`: `linger(&def->lingering, free_codes_ptr, codes)`, upstream's
+# `free_codes_ptr` frees it, from `free_lingering!`); a block that need not linger is `freeCodes(codes)`. The method without
+# `gd` above stays for the callers that have none; it records nothing.
+"Release supervisor `codes` of `def`: a block another thread may run lingers on `def.lingering` (pl-supervisor.c)."
+function freeSupervisor(
+    gd::PL_global_data{T}, def::Definition{T}, codes::Vector{code}, do_linger::Bool,
+    ld::L=nothing
+)::Nothing where {T, L}
+    if !_shared_supervisor(def.code_data, codes)        # size > 0: 0 is built-in, see initSupervisors()
+        if do_linger
+            linger_always!(gd, def, LINGER_FREE_CODES_PTR, codes)
         else
-            def.codes = virgin
-            freeSupervisor(def, codes, do_linger)
+            freeCodes(codes, gd, ld)
         end
     end
     return nothing
 end
 
 # PORT: pl-supervisor.c freeCodesDefinition as freeCodesDefinition!
-# DIVERGES: see above: a definition with a wrapper supervisor is refused by name, never reset silently.
-"Reset `def`'s supervisor to the shared `S_VIRGIN`; the method without the database refuses a wrapped predicate (pl-supervisor.c)."
+# DIVERGES: the side table is left as it is: `S_VIRGIN` has no operand to read it. The WRAPPER branch needs the closure a
+# wrapper supervisor names, which is found in the database's table (`gd.closure_refs`): the method with `gd` is the whole
+# function, and the method without `gd` raises a named error for a wrapped predicate. It is reached only through the
+# database-less methods of `setDynamicDefinition!` and `resetProcedure!` (src/pl-proc.jl), which no call in `src/` uses
+# (S13TRIET); tests call them.
+"Reset `def`'s supervisor to the shared `S_VIRGIN`; a wrapped predicate keeps its wrapper and resets the wrapped supervisor (pl-supervisor.c `freeCodesDefinition`)."
+function freeCodesDefinition!(
+    gd::PL_global_data{T}, def::Definition{T}, do_linger::Bool, ld::L=nothing
+)::Nothing where {T, L}
+    virgin = def.code_data.virgin
+    if (codes = def.codes) !== virgin
+        if isCallWrapper(codes[skipWrapperPrefix(gd, codes)])   # unlikely(isCallWrapper(skipWrapperPrefix(codes)[0]))
+            resetWrappedSupervisor(gd, def, do_linger, ld)
+            if !do_linger
+                codes = def.codes
+                def.codes = virgin
+                freeSupervisor(gd, def, codes, do_linger, ld)
+            end
+        else
+            def.codes = virgin
+            freeSupervisor(gd, def, codes, do_linger, ld)
+        end
+    end
+    return nothing
+end
+
+# PORT: pl-supervisor.c freeCodesDefinition as freeCodesDefinition!
+# DIVERGES: see above: this method is for a definition without a wrapper supervisor, which it asserts. Upstream's one function resets
+# the wrapped supervisor (`resetWrappedSupervisor`); that needs the database, so it is in the method above.
+"Reset `def`'s supervisor to the shared `S_VIRGIN`; the method without the database is for an unwrapped predicate (pl-supervisor.c)."
 function freeCodesDefinition!(def::Definition{T}, do_linger::Bool)::Nothing where {T}
     virgin = def.code_data.virgin
     if (codes = def.codes) !== virgin
-        if isCallWrapper(codes[skipWrapperPrefix(codes)])
-            throw(
-                NotPortedError{T}(
-                    def.name,
-                    "freeCodesDefinition! of a wrapped predicate needs the database", "TAB1"
-                )
-            )
-        end
+        # every caller in src that can meet a wrapper has the database and calls the method above
+        @assert !isCallWrapper(codes[skipWrapperPrefix(nothing, codes)]) "freeCodesDefinition!: a wrapped predicate needs the database"
         def.codes = virgin
         freeSupervisor(def, codes, do_linger)
     end
@@ -121,18 +187,18 @@ end
 
 # PORT: pl-supervisor.c getClauses
 # DIVERGES: fills `refp` (emptied first) with up to `max` clause references; no reference count on
-# the predicate (`acquire_def`) — that serves clause GC across threads. DIVERGES (representation): global field standing in for
-# LD->reload.generation, owner TH1 (`gd.reload_generation`: the function has the database only).
+# the predicate (`acquire_def`) — that serves clause GC across threads. `LD->reload.generation` is the calling thread's (`_reload_generation`).
 "Collect up to `max` clauses of `def` visible now into `refp`; the number visible (pl-supervisor.c)."
 function getClauses(
     gd::PL_global_data{T}, def::Definition{T}, refp::Vector{ClauseRef{T}}, max::Int
 )::Int where {T}
     found = 0
+    rgen = _reload_generation(gd)
     empty!(refp)
     cref = def.impl_clauses.first_clause
     while cref !== nothing
         if visibleClause(
-            cref.clause::Clause{T}, global_generation(gd), gd.reload_generation
+            cref.clause::Clause{T}, global_generation(gd), rgen
         )
             if found < max
                 push!(refp, cref)
@@ -199,8 +265,8 @@ function listSupervisor(gd::PL_global_data{T}, def::Definition{T})::_SV{T} where
 
             for arg in 0:(arity - 1)
                 if !mode_arg_is_unbound(def, arg)
-                    ok1, c1 = arg1Key(pc1)
-                    ok2, c2 = arg1Key(pc2)
+                    ok1, c1 = arg1Key(gd, pc1)
+                    ok2, c2 = arg1Key(gd, pc2)
                     if ok1 && ok2 &&
                         (
                             (c1 == ATOM_nil && c2 == FUNCTOR_dot2) ||
@@ -214,8 +280,8 @@ function listSupervisor(gd::PL_global_data{T}, def::Definition{T})::_SV{T} where
                         end
                     end
                 end
-                pc1, h_void1 = skipArgs(pc1, 1, h_void1)
-                pc2, h_void2 = skipArgs(pc2, 1, h_void2)
+                pc1, h_void1 = skipArgs(gd, pc1, 1, h_void1)
+                pc2, h_void2 = skipArgs(gd, pc2, 1, h_void2)
             end
         end
     end
@@ -251,6 +317,16 @@ function staticSupervisor(
     def::Definition{T}
 )::Tuple{Vector{code}, Vector{ClauseRef{T}}} where {T}
     return (def.code_data.staticp, ClauseRef{T}[])
+end
+
+# PORT: pl-supervisor.c copySuperVisorCode as copySuperVisorCode!
+# DIVERGES: a supervisor is its code vector without upstream's length word `base[-1]`, and a shared block is exactly its
+# `[I, I_EXIT]` pair, so `supervisorLength(add)` (the length word, or the walk to `I_EXIT` for a shared block) is
+# `length(add)` for every supervisor the kernel builds.
+"Append the code of supervisor `add` to the code buffer `buf` (pl-supervisor.c)."
+function copySuperVisorCode!(buf::Vector{code}, add::Vector{code})::Nothing
+    append!(buf, add)                                   # addMultipleBuffer(buf, add, len, code)
+    return nothing
 end
 
 # PORT: pl-supervisor.c chainPredicateSupervisor
@@ -289,7 +365,7 @@ function chainPredicateSupervisor(
             end
         end
         if !isempty(codes)                          # !isEmptyBuffer(&buf)
-            append!(codes, post[1])                 # copySuperVisorCode(&buf, post)
+            copySuperVisorCode!(codes, post[1])     # copySuperVisorCode(&buf, post)
             return (codes, post[2])
         end
     end
@@ -310,33 +386,63 @@ function createSupervisor(
     return chainPredicateSupervisor(def, sv)
 end
 
+# PORT: pl-supervisor.c setSupervisor as setSupervisor!
+# DIVERGES: the database is an argument (`PL_LOCK`), no `MEMORY_BARRIER()` (as `setDefaultSupervisor`); the supervisor is
+# its code and its side table (`codes`, `crefs`), as `createSupervisor` returns it. Called by pl-wrap.jl's
+# `$c_wrap_predicate`, as upstream's pl-wrap.c is its only caller.
+"Install supervisor (`codes`, `crefs`) as `def`'s: the old one is kept when it is the same code, else the indexes are re-decided (pl-supervisor.c)."
+function setSupervisor!(
+    gd::PL_global_data{T}, def::Definition{T}, codes::Vector{code}, crefs::Vector{ClauseRef{T}}
+)::Nothing where {T}
+    PL_LOCK(gd, L_PREDICATE)
+    try
+        old, oldrefs = def.codes, def.codes_crefs
+
+        if equalSupervisors(def.code_data, old, oldrefs, codes, crefs)
+            freeSupervisor(def, codes, false)
+        else
+            reconsiderIndexes!(def)
+            def.codes = codes
+            def.codes_crefs = crefs
+            freeSupervisor(def, old, true)
+        end
+    finally
+        PL_UNLOCK(gd, L_PREDICATE)
+    end
+
+    return nothing
+end
+
 # PORT: pl-supervisor.c setDefaultSupervisor
 # DIVERGES: no memory barrier; the table `codes_crefs` is stored BEFORE `codes` (a reader that sees the new code sees its table). Since THR-T14FIX
 # the body runs under `PL_LOCK(L_PREDICATE)` as upstream's (pl-supervisor.c:494-507): two threads that first call the same predicate each ran
 # `createSupervisor` from the shared `S_VIRGIN` and the later store replaced the code the earlier thread was already running, so its `S_TRUSTME`
-# found no table (`supervisor_crefs`, src/pl-wrap.jl: "the running supervisor of $thread_init is not in its wrapper chain"). DIVERGES
-# (representation): global field standing in for LD->reload.generation, owner TH1 (`gd.reload_generation`, read by `update_primary_index!`).
+# found no table (`supervisor_crefs`, src/pl-wrap.jl: "the running supervisor of $thread_init is not in its wrapper chain").
+# `update_primary_index!` gets `LD->reload.generation`, the calling thread's (`_reload_generation`).
 """
-    setDefaultSupervisor(gd, def) -> Bool
+    setDefaultSupervisor(gd, def, ld=nothing) -> Bool
 
 Install the supervisor `def` needs now, re-deciding its indexes when it changed; keep the old one
-when it is the same code (pl-supervisor.c). A locked supervisor (`P_LOCKED_SUPERVISOR`) is kept.
+when it is the same code (pl-supervisor.c). A locked supervisor (`P_LOCKED_SUPERVISOR`) is kept. `ld` is the running engine,
+`nothing` without one: the atom references of a discarded wrapper supervisor go back in it.
 """
-function setDefaultSupervisor(gd::PL_global_data{T}, def::Definition{T})::Bool where {T}
+function setDefaultSupervisor(
+    gd::PL_global_data{T}, def::Definition{T}, ld::Union{Nothing, PL_local_data{T}}=nothing
+)::Bool where {T}
     if (def.flags & P_LOCKED_SUPERVISOR) == 0
         PL_LOCK(gd, L_PREDICATE)
         try
             old, oldrefs = def.codes, def.codes_crefs
             codes, crefs = createSupervisor(gd, def)
             if equalSupervisors(def.code_data, old, oldrefs, codes, crefs)
-                freeSupervisor(def, codes, false)
-                update_primary_index!(def, gd.reload_generation)
+                freeSupervisor(gd, def, codes, false, ld)
+                update_primary_index!(gd, def, _reload_generation(gd), gd.clause_index)
             else
                 reconsiderIndexes!(def)             # clause shape changed; re-decide
-                update_primary_index!(def, gd.reload_generation)
+                update_primary_index!(gd, def, _reload_generation(gd), gd.clause_index)
                 def.codes_crefs = crefs
                 def.codes = codes
-                freeSupervisor(def, old, true)
+                freeSupervisor(gd, def, old, true, ld)
             end
         finally
             PL_UNLOCK(gd, L_PREDICATE)
@@ -344,6 +450,39 @@ function setDefaultSupervisor(gd::PL_global_data{T}, def::Definition{T})::Bool w
     end
 
     return true
+end
+
+# From pl-vmi.c S_WRAP (pl-vmi.c:3563-3569 at the pin): the locked region, a function of its own so that the run loop has no `try`.
+# DIVERGES: the supervisor is tested again under the lock, where upstream creates one per waiting thread and the last store wins: here
+# the table of a running supervisor is found through the closure (`supervisor_crefs`), so a second store would take it from the
+# thread that runs the first. The table is stored before the code, as `setDefaultSupervisor`.
+"The supervisor of the wrapped predicate of closure `c`, created under `L_PREDICATE` when it is still `S_VIRGIN` (pl-vmi.c `S_WRAP`)."
+function _create_wrapped_supervisor!(
+    gd::PL_global_data{T}, c::closure{T}
+)::Vector{code} where {T}
+    PL_LOCK(gd, L_PREDICATE)
+    try
+        codes = c.supervisor
+        if codes[1] == S_VIRGIN
+            codes, crefs = createSupervisor(gd, c.predicate)
+            c.supervisor_crefs = crefs
+            Threads.atomic_fence()                      # MEMORY_BARRIER()
+            c.supervisor = codes                        # DEF->impl.wrapped.supervisor = codes
+        end
+        return codes
+    finally
+        PL_UNLOCK(gd, L_PREDICATE)
+    end
+end
+
+# PORT: pl-supervisor.c sizeof_supervisor
+# DIVERGES: a supervisor is its code vector without upstream's length word `base[-1]`: the shared blocks of the database
+# (`_shared_supervisor`: upstream's length word 0) are 0 bytes, any other block is its length in code words. Called by
+# `sizeof_predicate` (src/pl-proc.jl).
+"The bytes of the supervisor `base` itself; 0 for a shared block (pl-supervisor.c)."
+function sizeof_supervisor(cd::PL_code_data, base::Vector{code})::Int
+    _shared_supervisor(cd, base) && return 0            # returns 0 for shared static supervisors
+    return length(base) * sizeof(code)                  # size_t size = base[-1]; return size*sizeof(code)
 end
 
 # PORT: pl-supervisor.c MAX_FLI_ARGS
@@ -355,13 +494,20 @@ const MAX_FLI_ARGS = 10
 # upstream's operand is the function's address (`ptr2code`). Since NF1 the non-deterministic
 # supervisor is built as upstream's; since NF4 its `I_FCALLNDET<N>` (the `a1, a2, …` convention) runs
 # too (`_fcall_ndet`, src/pl-ext.jl).
+# `ld` is the engine `sysError` reports with (upstream's `LD`), `nothing` while the database is built.
 "Give foreign predicate `def` its supervisor calling built-in `f` (pl-supervisor.c)."
-function createForeignSupervisor!(def::Definition{T}, f::Int)::Bool where {T}
+function createForeignSupervisor!(
+    def::Definition{T}, f::Int, ld::Union{Nothing, PL_local_data{T}}=nothing
+)::Bool where {T}
     @assert (def.flags & P_FOREIGN) != 0
     if (def.flags & P_VARARG) == 0 && def.arity > MAX_FLI_ARGS
-        error(
-            "Too many arguments to foreign function $(repr(def.name))/$(def.arity) (>$MAX_FLI_ARGS)"
-        )
+        name = if ld === nothing                        # predicateName(def)
+            string(sym_text(def.name), "/", def.arity)
+        else
+            _autoload_predicate_name(_query_gd(ld), def)
+        end
+        sysError(ld, "Too many arguments to foreign function $name (>$MAX_FLI_ARGS)")
+        return false
     end
     if (def.flags & P_NONDET) == 0
         if (def.flags & P_VARARG) != 0
@@ -379,4 +525,20 @@ function createForeignSupervisor!(def::Definition{T}, f::Int)::Bool where {T}
         end
     end
     return true
+end
+
+# PORT: pl-supervisor.c supervisorLength
+# DIVERGES: a supervisor is its code vector without upstream's length word `base[-1]`: a block that is not one of the database's
+# shared ones (`_shared_supervisor`: upstream's length word 0) is as long as its vector; a shared block is walked to its `I_EXIT`.
+# The end test is upstream's plain `decode`; the step is `stepPC`, which reads through `fetchop`, so the database is an argument.
+"The number of code words of the supervisor `base`, `I_EXIT` included (pl-supervisor.c)."
+function supervisorLength(
+    gd::PL_global_data, cd::PL_code_data, base::Vector{code}
+)::Int
+    _shared_supervisor(cd, base) || return length(base)         # size_t len = base[-1]; if ( len != 0 ) return len
+    pc = 1
+    while base[pc] != I_EXIT                                    # decode(*PC) != I_EXIT
+        pc += 1 + codeTable(fetchop(gd, base, pc)).arguments    # PC = stepPC(PC)
+    end
+    return pc                                                   # PC++; return PC-base
 end

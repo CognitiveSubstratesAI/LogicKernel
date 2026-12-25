@@ -47,7 +47,7 @@ end
     @test !LK.is_signalled_unblocked(ld)
     ld.critical = 0
     # pending, not critical: true
-    @test LK.raiseGcSignal!(ld, LK.SIG_GC)
+    @test LK.raiseSignal(ld, LK.SIG_GC)
     @test LK.is_signalled(ld) && LK.is_signalled_unblocked(ld)
     # pending, critical: false
     ld.critical = 1
@@ -75,35 +75,35 @@ end
         (Int32(0), 0, true), (Int32(0), 7, true), (LK.ALERT_SIGNAL, 0, true),
         (LK.ALERT_SIGNAL, 7, false)
     )
-        ld.alerted = alerted
+        @atomic ld.alerted = alerted
         ld.exception_term = exc
         LK.startCritical(ld)
         @test LK.endCritical(ld) == want
         @test ld.critical == 0
     end
     # not at the transition: an alerted thread with an exception still gets true while an outer region is open
-    ld.alerted = LK.ALERT_SIGNAL
+    @atomic ld.alerted = LK.ALERT_SIGNAL
     ld.exception_term = 7
     LK.startCritical(ld)
     LK.startCritical(ld)
     @test LK.endCritical(ld)                                        # 2 -> 1
     @test !LK.endCritical(ld)                                       # 1 -> 0
-    ld.alerted = Int32(0)
+    @atomic ld.alerted = Int32(0)
     ld.exception_term = 0
     @test ld.critical == 0
 end
 
 @testset "THR-T1 r04: handleSignals in a critical region (pl-setup.c:1239-1246)" begin
     _, ld = _gd_ld()
-    @test LK.raiseGcSignal!(ld, LK.SIG_TUNE_GC)                     # its handler runs nothing: the row sees only the dispatch
+    @test LK.raiseSignal(ld, LK.SIG_TUNE_GC)                     # its handler runs nothing: the row sees only the dispatch
     LK.startCritical(ld)
     @test LK.handleSignals(ld) == 0                                 # critical: nothing handled
     @test LK.pendingGcSignal(ld, LK.SIG_TUNE_GC)                    # the bit is kept
-    @test (ld.alerted & LK.ALERT_SIGNAL) != 0
+    @test ((@atomic ld.alerted) & LK.ALERT_SIGNAL) != 0
     @test LK.endCritical(ld)
     @test LK.handleSignals(ld) == 1                                 # not critical: served
-    @test ld.gc.sig_pending == 0 && !LK.is_signalled(ld)
-    @test (ld.alerted & LK.ALERT_SIGNAL) == 0
+    @test (@atomic ld.gc.sig_pending) == 0 && !LK.is_signalled(ld)
+    @test ((@atomic ld.alerted) & LK.ALERT_SIGNAL) == 0
 end
 
 # a task that waits on `cond` as a message-queue reader or writer would: it holds the condition's lock while it publishes the alert fields
@@ -157,7 +157,7 @@ end
 @testset "THR-T1 r07: L_ALERT is released before the broadcast waits for the condition's lock (pl-thread.c:1861-1864)" begin
     gd, ld = _gd_ld()
     cond = Threads.Condition()
-    ld.thread_alert_type = LK.ALERT_QUEUE_RD
+    ld.thread_alert_type = LK.ALERT_LOCK_CV
     ld.thread_alert_cond = cond
     lock(cond)                                                      # this task owns the condition's lock: the broadcast must wait for it
     t = @async LK.alertThread(gd, ld)
@@ -170,4 +170,48 @@ end
     @test _done_in_time(t)
     @test fetch(t) == 1
     @test !LK.holdsLock(gd, LK.L_ALERT)
+end
+
+# C broadcasts on a queue's condition without the queue's mutex: the caller holds L_THREAD, the mutex's owner may be waiting for it
+@testset "THR-T1 r08: the alert of a queue wait does not wait for the queue's lock (pl-thread.c:1841-1848)" begin
+    gd, ld = _gd_ld()
+    cond = Threads.Condition()
+    ready = Channel{Bool}(1)
+    t = _waiter(gd, ld, cond, LK.ALERT_QUEUE_WR, ready)
+    @test timedwait(() -> isready(ready), 10.0) === :ok
+    lock(cond)
+    try
+        a = Threads.@spawn LK.alertThread(gd, ld)
+        @test _done_in_time(a) && fetch(a) == 1                     # answered while this task holds the lock
+        @test !istaskdone(t)
+    finally
+        unlock(cond)
+    end
+    @test _done_in_time(t) && !istaskfailed(t)                      # woken once the lock was free
+end
+
+# dispatch_cond_wait publishes what the thread waits on: a signal ends the wait at once, not at the end of the retry slice (60 s here)
+@testset "THR-T1 r09: a signal wakes a thread that waits on a message queue, $name (pl-thread.c:4895-4916)" for (name, wait, type) in (
+    ("read", LK.QUEUE_WAIT_READ, LK.ALERT_QUEUE_RD), ("drain", LK.QUEUE_WAIT_DRAIN, LK.ALERT_QUEUE_WR)
+)
+    gd, ld = _gd_ld()
+    q = LK.message_queue{_P}()
+    LK.init_message_queue!(q, 1)
+    t = Threads.@spawn begin
+        lock(q.mutex)
+        try
+            LK.dispatch_cond_wait(ld, q, wait, nothing, LK.RETRY_BLOCK)
+        finally
+            unlock(q.mutex)
+        end
+    end
+    @test timedwait(() -> ld.thread_alert_type == type, 10.0) === :ok
+    @test ld.thread_alert_cond === (wait == LK.QUEUE_WAIT_READ ? q.cond_var : q.drain_var)
+    lock(q.mutex)                                                   # held only once the waiter is in its wait
+    unlock(q.mutex)
+    LK.raiseSignal(ld, LK.SIG_THREAD_SIGNAL)
+    @test LK.alertThread(gd, ld) == 1
+    @test _done_in_time(t) && fetch(t) == LK.CV_INTR
+    @test ld.thread_alert_type == 0 && ld.thread_alert_cond === nothing
+    @test LK.alertThread(gd, ld) == -1 && !LK.holdsLock(gd, LK.L_ALERT)
 end

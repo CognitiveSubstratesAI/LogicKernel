@@ -31,8 +31,8 @@ MUTANTS = [
     # order of two decompiled body variables against swipl and their printed names (obligation 1)
     dict(id="FD1 unifyVar binds the older cell to the younger", file=CMP,
          targets=["test/compile/test_body_code_swipl.jl"],
-         old="        if pv < p                                               # v < var\n",
-         new="        if pv > p                                               # v < var\n"),
+         old="        if _loc_before(pv, p)                                   # v < var\n",
+         new="        if _loc_before(p, pv)                                   # v < var\n"),
     # build_term (7114): `dir` 1 fills the arguments first to last — EQUIVALENT (above)
     dict(id="FD2 build_term! ignores dir", file=CMP,
          targets=["test/compile/test_body_code_swipl.jl"],
@@ -86,14 +86,8 @@ MUTANTS = [
     # unifyVar's claim (design "Obligations" 1): the locations compared before `_deref_loc` — EQUIVALENT (above)
     dict(id="FD10 unifyVar compares the undereferenced locations", file=CMP,
          targets=["test/compile/test_body_code_swipl.jl"],
-         old="        if pv < p                                               # v < var\n",
-         new="        if -(variables + Int(i) + 1) < var                      # v < var\n",
-         equivalent="src/pl-comp.jl unifyVar callers (_dvar!, build_term!, decompileBody!): var is always a global cell allocated by this decompilation, younger than any cell a clause variable dereferences to, so pv < p always and -(slot) < var takes the same branch"),
-    # unifyVar's invariant (audit D-0100): the clause variable's cell is the older — the assert flipped must fire
-    dict(id="FD12 unifyVar's invariant assert flipped", file=CMP,
-         targets=["test/compile/test_body_code_swipl.jl", "test/compile/test_decompile.jl"],
-         old='        @assert pv < p "unifyVar: the clause variable\'s cell younger than the one bound"',
-         new='        @assert pv > p "unifyVar: the clause variable\'s cell younger than the one bound"'),
+         old="        if _loc_before(pv, p)                                   # v < var\n",
+         new="        if -(variables + Int(i) + 1) < var                      # v < var\n"),   # (no verdict yet: a clause variable's cell can be the younger one since the variables are slots)
     # Q2 in the head decompiler (`_head_compound!`): `$expr/n` against a compound of n children, child by child
     dict(id="FD11 the head decompiler drops Q2", file=CMP,
          targets=["test/core_lang/test_expr_functor.jl"],

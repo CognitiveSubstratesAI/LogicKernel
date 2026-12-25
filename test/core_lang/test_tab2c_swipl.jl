@@ -3,15 +3,14 @@
 # and the two places that raise them, `idg_add_child` (:8213-8214) and `trie_for_dynamic_predicate` (:8449-8462).
 #   * Oracle: swipl 10.1.20. A shared incremental table `ti_p/1` over a private incremental table `ti_r/1` raises
 #     `error(dependency_error(shared(user:ti_p(_)),private(user:ti_r(_))),_)` (evidence/TAB2C/probe_shared_private2.out; with
-#     swipl on PATH the rows compare with that program live). The kernel has no shared table, so the rows call the function
+#     swipl on PATH the rows compare with that program live). ta01 to ta03 call the function
 #     with two PRIVATE tables made by hand (`get_answer_table`, `idg_new`), the term is the same: the tables' variants.
 #   * `idg_dependency_error_dyncall` has no oracle: swipl 10.1.20 raised nothing for a shared incremental table calling a
 #     thread-local incremental dynamic predicate (evidence/TAB2C/probe_shared_dyncall.out, two ways of calling), so the expected
 #     term is written by hand from the C text (outer functor `idg_dependency_error/2`, `shared/1`, `private/1`), see the DIVERGES
 #     of the Julia function.
-#   * The raise sites are reached with a flag set by hand: `TRIE_ISSHARED` on a table, `P_THREAD_LOCAL` on a definition. On this
-#     build no table is shared, so the sites end in a named refusal (`NotPortedError`, step TH1) after the error was built: the
-#     refusal of `variant_table(shared)` tells "the error branch was taken" from the refusal of the site itself ("what").
+#   * The raise sites (ta04, ta05) run on tables of the shared variant table, made by hand with `AT_SHARED`; a thread-local callee is the
+#     flag `P_THREAD_LOCAL` set on a definition.
 #   * UNVERIFIED (nothing was compiled or run when these rows were written): every kernel answer; the gate decides.
 using Test, LogicKernel
 const LK = LogicKernel
@@ -77,12 +76,13 @@ function _ta_put(ld, name::String, arg::Union{Nothing, Int}=nothing)
     return t
 end
 
-"The complete private answer table of `user:Name(_)` of the definition `def`, with its IDG node."
-function _ta_table!(ld, def, name::String)
+"The complete answer table of `user:Name(_)` of the definition `def`, private or `shared`, with its IDG node."
+function _ta_table!(ld, def, name::String; shared::Bool=false)
     fid = LK.PL_open_foreign_frame(ld)
     t = LK.PL_new_term_refs(ld, 2)
     LK.putSlotValue!(ld, t + 1, _ta_variant(name), LK.PutVarMap())
-    atrie = LK.get_answer_table(ld, def, t, t + 1, Int(LK.AT_CREATE))
+    flags = LK.AT_CREATE | LK.AT_NOCLAIM | (shared ? LK.AT_SHARED : LK.AT_PRIVATE)
+    atrie = LK.get_answer_table(ld, def, t, t + 1, Int(flags))
     @assert atrie !== nothing
     atrie.flags |= LK.TRIE_COMPLETE
     LK.PL_close_foreign_frame(ld, fid)
@@ -117,17 +117,6 @@ function _ta_raised(ld, f)
     txt = ex == 0 ? "none" : _ta_text(ld, ex)
     ex == 0 || LK.PL_clear_exception(ld)
     return ok, txt
-end
-
-"`f()` and the `NotPortedError` it throws (`nothing` if none)."
-function _ta_refused(f)
-    try
-        f()
-        return nothing
-    catch e
-        e isa LK.NotPortedError || rethrow()
-        return e
-    end
 end
 
 @testset "ta01: idg_dependency_error raises error(dependency_error(shared(Parent), private(Child)), _) from the two variants (pl-tabling.c:8115-8134)" begin
@@ -190,69 +179,68 @@ end
     @test txt3 != txt
 end
 
-@testset "ta04: idg_add_child makes the edge of two private tables; a shared parent over a private child raises the dependency error, any other shared edge is refused by name (pl-tabling.c:8213-8223)" begin
+@testset "ta04: idg_add_child: a shared parent over a private child raises the dependency error, every other edge is made; a private parent of a shared child is marked concurrent (pl-tabling.c:8213-8232)" begin
     gd, ld, dp, dr, dd = _ta_db()
     ap, np = _ta_table!(ld, dp, "ti_p")
     ar, nr = _ta_table!(ld, dr, "ti_r")
+    sp, ms = _ta_table!(ld, dp, "ti_p"; shared=true)
+    sr, mr = _ta_table!(ld, dr, "ti_r"; shared=true)
+    @test (sp.flags & sr.flags & LK.TRIE_ISSHARED) != 0
+    @test (ap.flags | ar.flags) & LK.TRIE_ISSHARED == 0
 
-    # control: both private, the edge child -> parent in both halves, no error
-    @test LK.idg_add_child(ld, np, nr, 0, 0)
-    @test LK.PL_exception(ld, 0) == 0
+    # control: both private, the edge child -> parent in both halves, no error, no mark
+    @test _ta_raised(ld, () -> LK.idg_add_child(ld, np, nr, 0, 0)) == (true, "none")
     @test LK.idg_set_size(nr.affected) == 1 && LK.idg_set_size(np.dependent) == 1
+    @test !np.concurrent && ld.tabling.concurrent_idg_nodes == 0
 
-    # a shared parent with a private child: the error is built (the build ends in variant_table(shared): TH1)
-    ap.flags |= LK.TRIE_ISSHARED
-    e = _ta_refused(() -> LK.idg_add_child(ld, np, nr, 0, 0))
-    ap.flags &= ~LK.TRIE_ISSHARED
-    @test e isa LK.NotPortedError
-    @test occursin("variant_table", e.what) && e.step == "TH1"
+    # a shared parent with a private child: the error of swipl 10.1.20, no edge
+    @test _ta_raised(ld, () -> LK.idg_add_child(ld, ms, nr, 0, 0)) == (false, _TA_PIN)
+    @test LK.idg_set_size(nr.affected) == 1 && LK.idg_set_size(ms.dependent) == 0
 
-    # a private parent with a shared child: no error, the edge of the site's own refusal
-    ar.flags |= LK.TRIE_ISSHARED
-    e = _ta_refused(() -> LK.idg_add_child(ld, np, nr, 0, 0))
-    ar.flags &= ~LK.TRIE_ISSHARED
-    @test e isa LK.NotPortedError
-    @test occursin("idg_add_child", e.what) && e.step == "TH1"
+    # a private parent with a shared child: the edge, and the parent is marked and counted once
+    @test _ta_raised(ld, () -> LK.idg_add_child(ld, np, mr, 0, 0)) == (true, "none")
+    @test LK.idg_set_size(mr.affected) == 1 && LK.idg_set_size(np.dependent) == 2
+    @test np.concurrent && !mr.concurrent && ld.tabling.concurrent_idg_nodes == 1
+    @test LK.idg_add_child(ld, np, mr, 0, 0)                   # the same edge again
+    @test LK.idg_set_size(np.dependent) == 2 && ld.tabling.concurrent_idg_nodes == 1
 
-    # both shared: no error either
-    ap.flags |= LK.TRIE_ISSHARED
-    ar.flags |= LK.TRIE_ISSHARED
-    e = _ta_refused(() -> LK.idg_add_child(ld, np, nr, 0, 0))
-    ap.flags &= ~LK.TRIE_ISSHARED
-    ar.flags &= ~LK.TRIE_ISSHARED
-    @test e isa LK.NotPortedError
-    @test occursin("idg_add_child", e.what) && e.step == "TH1"
-    @test (ap.flags | ar.flags) & LK.TRIE_ISSHARED == 0       # the rows restored the flags
+    # both shared: the edge, no mark
+    @test _ta_raised(ld, () -> LK.idg_add_child(ld, ms, mr, 0, 0)) == (true, "none")
+    @test LK.idg_set_size(mr.affected) == 2 && LK.idg_set_size(ms.dependent) == 1
+    @test !ms.concurrent && ld.tabling.concurrent_idg_nodes == 1
+    @test !islocked(gd.tabling_cvar.lock)
 end
 
-@testset "ta05: trie_for_dynamic_predicate of a shared table raises the dyncall error for a thread-local callee, else it is refused by name (pl-tabling.c:8438-8462)" begin
+@testset "ta05: trie_for_dynamic_predicate of a shared table: the dyncall error for a thread-local callee, else the shared table of the call with its IDG node (pl-tabling.c:8442-8487)" begin
     gd, ld, dp, dr, dd = _ta_db()
     ap, np = _ta_table!(ld, dp, "ti_p")
+    sp, ms = _ta_table!(ld, dp, "ti_p"; shared=true)
     variant = _ta_put(ld, "ti_d", 1)
+    dynerr = "error(idg_dependency_error(shared(user:ti_p(_)),private(user:ti_d(1))),_)"    # from the C text, as ta03
 
-    # a shared current table, a callee that is not thread-local: the site's own refusal
-    ap.flags |= LK.TRIE_ISSHARED
-    e1 = _ta_refused(() -> LK.trie_for_dynamic_predicate(ld, dd, ap, variant))
-    e2 = _ta_refused(() -> LK.trie_for_dynamic_predicate(ld, nothing, ap, variant))
-    ap.flags &= ~LK.TRIE_ISSHARED
-    @test e1 isa LK.NotPortedError && occursin("trie_for_dynamic_predicate", e1.what)
-    @test e2 isa LK.NotPortedError && occursin("trie_for_dynamic_predicate", e2.what)
-
-    # the callee thread-local, given as the definition or found through the variant: the error is built first
+    # the callee thread-local, given as the definition or found through the variant
     dd.flags |= LK.P_THREAD_LOCAL
-    ap.flags |= LK.TRIE_ISSHARED
-    e3 = _ta_refused(() -> LK.trie_for_dynamic_predicate(ld, dd, ap, variant))
-    e4 = _ta_refused(() -> LK.trie_for_dynamic_predicate(ld, nothing, ap, variant))
-    ap.flags &= ~LK.TRIE_ISSHARED
-    dd.flags &= ~LK.P_THREAD_LOCAL
-    @test e3 isa LK.NotPortedError && occursin("variant_table", e3.what)
-    @test e4 isa LK.NotPortedError && occursin("variant_table", e4.what)
+    for def in (dd, nothing)
+        r, txt = _ta_raised(ld, () -> LK.trie_for_dynamic_predicate(ld, def, sp, variant))
+        @test r === nothing && txt == dynerr
+    end
 
-    # a private current table is untouched by either flag: the IDG node of the dynamic call, no refusal
-    dd.flags |= LK.P_THREAD_LOCAL
+    # a private current table takes a thread-local callee: a private table
     atrie = LK.trie_for_dynamic_predicate(ld, dd, ap, variant)
     dd.flags &= ~LK.P_THREAD_LOCAL
     @test atrie isa LK.trie{_TA}
     @test atrie.IDG isa _TAN && atrie.worklist == LK.WL_DYNAMIC
-    @test (ap.flags & LK.TRIE_ISSHARED) == 0 && (dd.flags & LK.P_THREAD_LOCAL) == 0    # the rows restored the flags
+    @test (atrie.flags & LK.TRIE_ISSHARED) == 0
+    @test (atrie.IDG::_TAN).registry === ld.tabling.idg_registry
+
+    # a shared current table, a callee that is not thread-local: a shared table, one node however it is found
+    strie = LK.trie_for_dynamic_predicate(ld, dd, sp, variant)
+    @test strie isa LK.trie{_TA} && strie !== atrie
+    @test (strie.flags & LK.TRIE_ISSHARED) != 0 && strie.worklist == LK.WL_DYNAMIC
+    n = strie.IDG::_TAN
+    @test n.registry === gd.tabling_idg_registry
+    @atomic n.falsecount = 1
+    @test LK.trie_for_dynamic_predicate(ld, nothing, sp, variant) === strie
+    @test strie.IDG === n && n.falsecount == 0
+    @test !islocked(gd.tabling_cvar.lock)
 end

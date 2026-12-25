@@ -88,8 +88,8 @@ MUTANTS = [
       "return garbageCollect(ld, Int(reason); vmi_state_of=get_vmi_state) != BOOLEX_TRUE",
       HOOK, GC),
     m("G1GC2-H6 the driver answers BOOLEX_TRUE for a blocked collector (KILL GS H: `garbageCollect(ld, GC_USER) == BOOLEX_FALSE` with `blocked = 1`; chunk 5: the placeholder is replaced by the driver, src/pl-gcdriver.jl)",
-      "        return BOOLEX_FALSE\n    end\n    vm0 = gc_get_vmi_state",
-      "        return BOOLEX_TRUE\n    end\n    vm0 = gc_get_vmi_state",
+      "        return BOOLEX_FALSE\n    end\n    if vmi_state_of === nothing",
+      "        return BOOLEX_TRUE\n    end\n    if vmi_state_of === nothing",
       HOOK, "src/pl-gcdriver.jl"),
     m("G1GC2-H7 the scheduler says a collection is due while no inference ran since the last one (KILL GS H: `!considerGarbageCollect(ld)`; G1-1's scheduler, pl-gc.jl)",
       "pol.gced_size = used                        # (*)\n                    return false\n",
@@ -97,27 +97,33 @@ MUTANTS = [
       HOOK + ["test/core_lang/test_gc_stats_swipl.jl"], GC),   # the scheduler is G1-1's: its statistics tests exercise it too (D-0238)
     # ---- ensureGlobalSpace
     m("G1GC2-E1 ensureGlobalSpace: gc_force no longer reaches the hook (KILL GS H: forced + ALLOW_GC records [:probe_site]; R: every row)",
-      "(ld.gc_force || ld.gTop + n > length(ld.gstack) || !fits)", "(ld.gTop + n > length(ld.gstack) || !fits)",
+      "    fits && !ld.gc_force && return BOOLEX_TRUE\n", """    fits && return BOOLEX_TRUE
+
+""",
       HOOK, AL),
     m("G1GC2-E2 ensureGlobalSpace: the flag test is inverted (KILL GS H: forced + ALLOW_GC records nothing, flags 0 reaches the hook which declines)",
-      "if (flags & ALLOW_GC) != 0 && (ld.gc_force", "if (flags & ALLOW_GC) == 0 && (ld.gc_force",
+      "if (flags & ALLOW_GC) != 0 && considerGC(", "if (flags & ALLOW_GC) == 0 && considerGC(",
       HOOK, AL),
     m("G1GC2-E3 ensureGlobalSpace: the default flags are ALLOW_GC (KILL GS H: `ensureGlobalSpace(ld, 4)` under gc_force records; R: g20, a site outside the table records)",
       "flags::Int=0, site::Symbol=:ensureGlobalSpace", "flags::Int=1, site::Symbol=:ensureGlobalSpace",
       HOOK, AL),
     m("G1GC2-E4 ensureGlobalSpace: the flag test is dropped (considerGC tests the flag itself; output equivalent)",
-      "if (flags & ALLOW_GC) != 0 && (ld.gc_force", "if (ld.gc_force",
+      "if (flags & ALLOW_GC) != 0 && considerGC(", "if considerGC(",
       HOOK, AL,
-      eq="src/pl-alloc.jl:598 ensureGlobalSpace (the flag test): `considerGC` (src/pl-gc.jl:126-127) opens with `(flags & ALLOW_GC) == 0 && return false` as its first statement (audit D-0996 (4)), so a call without ALLOW_GC reaches it and leaves it with false, records nothing, and `fits` is not re-read (the re-check runs only after a collection that ran). The hook is called more often, with no effect; killing it needs a test that counts calls of considerGC, which the one-line flag test of H1 already guards"),
+      eq="src/pl-alloc.jl:607 ensureGlobalSpace (the flag test): `considerGC` (src/pl-gc.jl:126-127) opens with `(flags & ALLOW_GC) == 0 && return false` as its first statement (audit D-0996 (4)), so a call without ALLOW_GC reaches it and leaves it with false, records nothing, and `fits` is not re-read (the re-check runs only after a collection that ran). The hook is called more often, with no effect; killing it needs a test that counts calls of considerGC, which the one-line flag test of H1 already guards"),
     # G1GC2-E5 and E5B were declared EQUIVALENT ("the placeholder never collects"); since the G1-6c driver the collector RUNS at a foreign safe point
     # (registers_fr == 0: functor/3, =../2, '$length'/2, or no query), so neither is an equivalent: both are killed, the `eq=` is gone (audit D-0644 item 2).
     m("G1GC2-E5 ensureGlobalSpace: the re-check of `fits` after a collection that ran is dropped (KILL GD: `ensureGlobalSpace at a foreign safe point: a collection that gains room lets the call through the limit`, `r === true`, `!ld.outofstack`)",
-      "            fits = _stacks_in_use(ld, n) <= ld.stacks_limit || ld.exception_processing   # hasGlobalSpace(n) again (pl-gc.c:4714-4719)\n",
-      "            nothing   # hasGlobalSpace(n) again (pl-gc.c:4714-4719): dropped\n",
+      """        fits = _hasGlobalSpace(ld, gcells) && _hasTrailSpace(ld, tcells)
+    end
+""",
+      """        nothing                                     # (the re-check dropped)
+    end
+""",
       HOOK + [GD], AL),
     m("G1GC2-E5B ensureGlobalSpace: the hook call is dropped, no collection at any safe point (KILL GS H: `ld.gc_safe_hits == [:probe_site]`; GD: the same testset, and `coll_on > 0` of the program row)",
-      "        if considerGC(ld, flags, GC_GLOBAL_OVERFLOW, site)   # G1-GC safe point: garbageCollect(GC_GLOBAL_OVERFLOW)\n",
-      "        if false   # G1-GC safe point: garbageCollect(GC_GLOBAL_OVERFLOW)\n",
+      "    if (flags & ALLOW_GC) != 0 && considerGC(ld, flags, GC_GLOBAL_OVERFLOW, site)",
+      "    if false && considerGC(ld, flags, GC_GLOBAL_OVERFLOW, site)",
       HOOK + [GD], AL),
     # ---- a NEEDS-ROOT site made a safe point
     m("G1GC2-N1 bind_attvar_const's flags-0 path passes ALLOW_GC (the VM callers hold registers across it; KILL GS R: g20 records a site outside the table)",
@@ -150,7 +156,7 @@ MUTANTS = [
       "if !copyRecordToGlobal(ld, copy, rec.record::record{T}, ALLOW_GC)", "if !copyRecordToGlobal(ld, copy, rec.record::record{T}, 0)",
       [GS, RC], "src/pl-rec.jl"),
     m("G1GC2-S20 recorded/3's copy of a bound reference passes no ALLOW_GC (KILL GS R g21)",
-      "copyRecordToGlobal(ld, copy, rec.record::record{T}, ALLOW_GC) &&", "copyRecordToGlobal(ld, copy, rec.record::record{T}, 0) &&",
+      "copyRecordToGlobal(ld, copy, heap, ALLOW_GC) &&", "copyRecordToGlobal(ld, copy, heap, 0) &&",
       [GS, RC], "src/pl-rec.jl"),
     m("G1GC2-S21 instance/2's copy of a record passes no ALLOW_GC (KILL GS R g22)",
       "copyRecordToGlobal(ld, t, rref.record::record{T}, ALLOW_GC)", "copyRecordToGlobal(ld, t, rref.record::record{T}, 0)",

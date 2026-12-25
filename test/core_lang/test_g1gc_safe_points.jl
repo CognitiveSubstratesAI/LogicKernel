@@ -91,8 +91,34 @@ const _G_REQ = Dict{String, Vector{Symbol}}(
     "g27" => [:put_dict3],                                 # G1-B2: the dict predicates' retry loops (the helper reports, the predicate collects and retries)
     "g28" => [:select_dict3],
     "g29" => [:del_dict4],
-    "g30" => [:copy_keys_dict]
+    "g30" => [:copy_keys_dict],
+    "g31" => [:sort_list],                                  # msort/2: the sorted list's room
+    "g32" => [:callBreakHook],                              # S13BRK7: prolog:break_hook/7 called at a break-point
+    "g33" => [:functor4],                                   # S13DIVPRIMS4
+    "g34" => [:filled_array4],
+    "g35" => [:build_term],                                 # S13READ3: the parser's builders; its operands are term references
+    "g36" => [:read_list_resume_elem],
+    "g37" => [:build_dict],
+    "g38" => [:build_attvar],
+    "g39" => [:build_labeled_subterm],
+    "g40" => [:put_fastheap],                               # S13DIVDICT1
+    "g41" => [:get_dict5],
+    "g42" => [:put_dict4],
+    "g43" => [:INIT_SEQ_STRING],                            # S13DIVSTR8: the lists of a text
+    "g44" => [:INIT_SEQ_STRING],
+    "g45" => [:INIT_SEQ_STRING],
+    "g46" => [:INIT_SEQ_STRING],
+    "g47" => [:update_delay_list_any, :unify_dependency],   # S13TAB7: the delays of an undefined answer, the dependencies of a left recursion
+    "g48" => [:tbl_set_delay_list],
+    "g49" => [:tbl_set_delay_list, :answer_update_delay_list],
+    "g50" => [:set_idg_current, :put_supervisor_goal],     # S13TAB8: an incremental table over a dynamic predicate
+    "g51" => [:put_supervisor_goal],                        # S13TAB8: a call that is not flat to a complete table
+    "g52" => [:unify_position, :position_list],             # S13READ4: the reader's position terms
+    "g53" => [:unify_position, :read_dict_key]
 )
+
+# sites of functions that only foreign code calls (no predicate of the kernel): the white-box set "S13DIVSTR8" reaches them
+const _G_C_ONLY = Set([:PL_put_list_ncodes, :PL_put_list_nchars])
 
 # ── the table and the code, each through ONE extractor ──────────────────────────────────────────
 # the table's `SITE <name> <file> <upstream>` lines: (name, file)
@@ -122,7 +148,7 @@ end
 # the code's sites: a line of `src` passing ALLOW_GC as an argument and marked `# G1-GC safe point: <name>`, and the VM's: (name, file)
 function src_sites(src::String)::Vector{Tuple{String, String}}
     out = Tuple{String, String}[]
-    for f in sort(readdir(src))
+    for f in vcat(sort(readdir(src)), "os/" .* sort(readdir(joinpath(src, "os"))))
         endswith(f, ".jl") || continue
         for line in eachline(joinpath(src, f))
             m = match(r",\s*ALLOW_GC\b.*#\s*G1-GC safe point:\s*(\w+)", line)
@@ -132,7 +158,7 @@ function src_sites(src::String)::Vector{Tuple{String, String}}
     return vcat(out, src_vm_sites(src))
 end
 
-const _G_VERDICT = r"\b(SAFE-REGISTERS|SAFE|NEEDS-ROOT|NEEDS-REFACTOR|NOT-A-SAFE-POINT|NO-COUNTERPART|MACRO)\b"
+const _G_VERDICT = r"\b(SAFE-REGISTERS|SAFE|NEEDS-ROOT|NEEDS-REFACTOR|NOT-A-SAFE-POINT|NO-COUNTERPART|MACRO|OPEN)\b"
 
 @testset "G1-GC: the SITE table == the ALLOW_GC lines of src, every row has a verdict" begin
     text = read(_G_DOC, String)
@@ -146,12 +172,12 @@ const _G_VERDICT = r"\b(SAFE-REGISTERS|SAFE|NEEDS-ROOT|NEEDS-REFACTOR|NOT-A-SAFE
     end
     @test length(ds) >= 18
     vs = src_vm_sites(joinpath(_G_ROOT, "src"))
-    @test length(unique(first.(vs))) == 15                            # G1-C6: the 15 VMI names of the 18 macro calls (G1-C4), each a SITE line
+    @test length(unique(first.(vs))) == 25                            # the names of the macro calls in pl-wam.jl, each a SITE line
     @test all(v -> v in ds, unique(vs))
-    # the rows: Table A has the 129 upstream sites; B and C have rows of their own; each row has one verdict word
+    # the rows: Table A has the 130 upstream sites; B and C have rows of their own; each row has one verdict word
     a = split(text, "## Table A")[2]
     arows = filter(l -> startswith(l, "| pl-"), split(first(split(a, "## Table B")), '\n'))
-    @test length(arows) == 129
+    @test length(arows) == 130
     @test all(l -> occursin(_G_VERDICT, l), arows)
     rows = filter(
         l -> startswith(l, "| ") && !occursin("| verdict |", l) && !startswith(l, "|---"),
@@ -159,9 +185,11 @@ const _G_VERDICT = r"\b(SAFE-REGISTERS|SAFE|NEEDS-ROOT|NEEDS-REFACTOR|NOT-A-SAFE
     )
     @test length(rows) >= 140                                         # 129 + the rows of B and C
     @test all(l -> occursin(_G_VERDICT, l), rows)
-    # every SAFE-listed site of the code carries a SAFE verdict in the table (its name is in an `ALLOW_GC passed` action)
+    # an OPEN row names the callers nobody has read yet: a new one, or one that is settled, changes this number
+    @test count(l -> occursin("| **OPEN** |", l), rows) == 0
+    # every site of the code carries a SAFE verdict in the table, or an OPEN one (its name is in an `ALLOW_GC passed` action)
     for (name, _) in ds
-        @test any(l -> occursin("`$name`", l) && occursin("SAFE", l), rows)
+        @test any(l -> occursin("`$name`", l) && occursin(r"SAFE|\| \*\*OPEN\*\* \|", l), rows)
     end
 end
 
@@ -321,7 +349,7 @@ end
     names = _g_names()
     expected = String.(readlines(_G_OUT))
     table = Set(Symbol(first(s)) for s in doc_sites(read(_G_DOC, String)))
-    @test length(names) == 30 && Set(keys(_G_REQ)) == Set(names)
+    @test length(names) == 53 && Set(keys(_G_REQ)) == Set(names)
     @test length(expected) == length(names) + 1 && expected[1] == "ok"
     @test all(i -> startswith(expected[i + 1], names[i] * " "), eachindex(names))
     @test !any(l -> occursin(r"export-error|undefined| exception$", l), expected)
@@ -331,7 +359,8 @@ end
     required = Set(Symbol.(vcat(values(_G_REQ)...)))
     @test !isempty(required) && !isempty(table) && !isempty(vmtable)
     @test isempty(intersect(required, vmtable))
-    @test required == setdiff(table, vmtable)
+    @test isempty(intersect(required, _G_C_ONLY))
+    @test union(required, _G_C_ONLY) == setdiff(table, vmtable)
 
     off_lines, off_hits, off_heap, _ = run_rows(_G_PL, names; force=false)
     on_lines, on_hits, on_heap, on_coll = run_rows(_G_PL, names; force=true)
@@ -434,6 +463,39 @@ end
     LK.PushVal!(ld, LK.consInt(5))
     @test LK.PopVal!(ld) == LK.consInt(5)
     @test ld.tmp_top == 0
+end
+
+# ── the lists of a C string: a collection before the cells are laid out, the terms held in references kept ──
+# LK-ONLY: `PL_put_list_ncodes` and `PL_put_list_nchars` are called by foreign code only
+@testset "S13DIVSTR8: PL_put_list_ncodes and PL_put_list_nchars collect at their room and keep what references hold" begin
+    for (name, put) in (
+        (:PL_put_list_ncodes, LK.PL_put_list_ncodes), (:PL_put_list_nchars, LK.PL_put_list_nchars)
+    )
+        gd = LK.PL_global_data{_GP}()
+        ld = LK.PL_local_data{_GP}(gd)
+        fid = LK.PL_open_foreign_frame(ld)
+        LK.allocGlobalCells!(ld, 50)                                  # garbage
+        keep = LK.PL_new_term_ref(ld)
+        @test LK.PL_unify_functor(ld, keep, lk_sym(_GP, :keep), 1)
+        t = LK.PL_new_term_ref(ld)
+        top = ld.gTop
+        ld.gc_force = true
+        @test put(ld, t, 2, UInt8[0x61, 0x62])
+        ld.gc_force = false
+        @test ld.gc_safe_hits == [name]
+        @test ld.gTop < top                                           # the garbage went, the six cells came
+        want = name === :PL_put_list_ncodes ? "i97" : "a[97]"
+        next = name === :PL_put_list_ncodes ? "i98" : "a[98]"
+        @test enc(only(lk_answers(ld, (t:t)...))) ==
+            "c[91,124,93]/2($want,c[91,124,93]/2($next,nil))"
+        @test enc(only(lk_answers(ld, (keep:keep)...))) == "c[107,101,101,112]/1(V0)"
+        empty!(ld.gc_safe_hits)
+        ld.gc_force = true
+        @test put(ld, t, 0, UInt8[])                                  # no cells: no room asked
+        ld.gc_force = false
+        @test isempty(ld.gc_safe_hits)
+        LK.PL_close_foreign_frame(ld, fid)
+    end
 end
 
 # ── bind_attvar_const by hand: flags 0 pushes nothing and records nothing; ALLOW_GC under gc_force records the site and keeps the binding ──

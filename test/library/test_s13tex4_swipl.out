@@ -1,0 +1,32 @@
+t01 [a,b,c,\par,d]
+t02 [[x],' ','[y]',a,&,b,~,c]
+t03 [\plain,x,' ',\none]
+t04 [\(two,[[],{[a,b]}]),' ',c]
+t05 [\(two,[[o],{[a,' ',\plain,[b]]}]),' ',c]
+t06 [\(txt,[{[x,' ',\(txt,[{[y,z]}]),' ',w]}])]
+t07 [\(txt,[{[$"a+1",' ',$$("b")]}])]
+t08 [\(opt,[[[p,q]],{'r s'}])]
+t09 [env(box,[[h],{['T',' ',\plain]}],[in])]
+t10 [env(itemize,[],[\(item,[[[z,w]]]),' ',q])]
+t11 [verb('|',"a {b"),c]
+t12 [verbatim(verbatim,"a\\end{x}\n"),b]
+t13 [\(txt,[{[a,b]}])]
+t14 [a,b]
+t15 []
+t16 unbound
+t17 yes
+t18 no
+t19 [\pz,x]-[\pz]
+t20 [\(pp,[{[a,b]}]),' ',x]-[\(pp,[{[a,b]}])]
+t21 [\(pm,-,[[o],{[a]}]),\(pm,*,[[],{[b]}])]-[\(pm,-,[[o],{[a]}]),\(pm,*,[[],{[b]}])]
+t22 [one,' ',\(two,[[],{[t,' ',\plain]}]),\par,[z]]
+t23 unbound
+t24 2-1
+t25 no
+t26 item-list
+t27 no
+t28 1-0-list-[\(fromfile,[{[q,r]}])]
+t29 [tex_tokens/2,tex_command_property/3,put_tex_token/1,put_html_token/1,tex_debug/2,tex_tell/1,tex_told/0,tex_read_commands/1,tex_declare/1,tex_environment_function/2,tex_command_function/2,tex_atom_to_tokens/2,tex_emit_spaces/2,get_ps_parameters/3]
+t30 false-false
+t31 'a \\plain b'
+t32 env('',[],[' ',x])

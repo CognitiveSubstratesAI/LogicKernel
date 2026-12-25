@@ -45,7 +45,7 @@ MUTANTS = [
          old="    PL_is_attvar(ld, t) && return writeAttVar(t, options)  # if ( PL_is_attvar(t) ) (AV5)\n",
          new=""),
     dict(id="AV5-W2 varName does not name an attributed variable (the error)", file=W, targets=TW,
-         old="    k == DU_ATTVAR && return \"_\" * string((p - 1) * 2)      # an attvar cell: deRef stops on it (AV5)\n",
+         old="    k == DU_ATTVAR && return var_name_ptr(p)                # an attvar cell: deRef stops on it (AV5)\n",
          new=""),
     dict(id="AV5-W3 writeAttributes writes no comma between attributes (a:1b:2)", file=W, targets=TW,
          old="        (!first && !PutComma(options)) && return false\n",
@@ -66,6 +66,6 @@ MUTANTS = [
          old="    if isVar(w) || isAttVar(w)                              # an attvar cell too (AV5): canBind\n",
          new="    if isVar(w)                                             # an attvar cell too (AV5): canBind\n"),
     dict(id="AV5-V3 unvisit_cells does not clear an attributed variable's visit mark (a second term_variables sees it visited; av19)", file=P, targets=TN,
-         old="        if isVar(w) || isAttVar(w)\n",
-         new="        if isVar(w)\n"),
+         old="if isVar(w) || isAttVar(w)\n            ld.tv_seen[p] = false\n        else\n            ld.gstack[p] = w & ~(MARK_MASK | FIRST_MASK)",
+         new="if isVar(w)\n            ld.tv_seen[p] = false\n        else\n            ld.gstack[p] = w & ~(MARK_MASK | FIRST_MASK)"),
 ]

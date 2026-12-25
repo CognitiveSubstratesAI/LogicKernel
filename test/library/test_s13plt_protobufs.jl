@@ -1,0 +1,59 @@
+# ORIGINAL: upstream's own tests of packages/protobufs, the files byte for byte the pin's, run by test/library/pk_tests_runner.jl.
+# NOT RUN when written (edit-only, S13PLT): every expectation on the kernel is UNVERIFIED: gate decides.
+
+using Test, LogicKernel
+const LK = LogicKernel
+
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
+include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include("pk_tests_runner.jl")
+const _PKPROTOBUFS = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
+
+@testset "packages/protobufs/test_protobufs.pl [$(nameof(_PKPROTOBUFS))]" begin
+    pk_run_test_file(_PKPROTOBUFS, "protobufs", "test_protobufs.pl", :test_protobufs)
+end
+
+# Upstream's `bootstrap` test (test_bootstrap.sh: `make -C bootstrap test`) asks `protoc` for the descriptor set of
+# google/protobuf/descriptor.proto and runs the first test predicate of tests.pl on it. The `interop` test
+# (test_interop.sh) also has `protoc` generate the _pb.pl modules through the plugin bootstrap/protoc-gen-swipl, which is a
+# swipl script, and needs a C++ compiler and Python's protobuf: it has no row that runs, only its name below.
+
+"The descriptor set of google/protobuf/descriptor.proto, from `protoc` and the include directory next to it, in `dir`."
+function _pkpb_descriptor_wire(protoc::String, dir::String)::String
+    include_dir = joinpath(dirname(dirname(realpath(protoc))), "include")
+    wire = joinpath(dir, "descriptor.proto.wire")
+    proto = "google/protobuf/descriptor.proto"
+    run(`$protoc -I$include_dir --include_imports --descriptor_set_out=$wire $proto`)
+    return wire
+end
+
+@testset "packages/protobufs/bootstrap/tests.pl [$(nameof(_PKPROTOBUFS))]" begin
+    protoc = Sys.which("protoc")
+    if protoc === nothing
+        @info "SKIP packages/protobufs:bootstrap (bootstrap/tests.pl): protoc is not on PATH"
+        @test_skip "packages/protobufs:bootstrap"
+    else
+        path = joinpath(_PK_PACKAGES, "protobufs", "bootstrap", "tests.pl")
+        @test isfile(path)
+        mktempdir() do tmp
+            T = _PKPROTOBUFS
+            gd = LK.PL_global_data{T}()
+            gd.halt_exit = false
+            ld = LK.PL_local_data{T}(gd)
+            wire = _pkpb_descriptor_wire(protoc, tmp)
+            st, ball = LK.load_file!(gd, ld, path)
+            @test st === :ok && ball === nothing
+            goal = LK.mk_expr(
+                T, T[lk_sym(T, :test_segment_messages), lk_sym(T, Symbol(wire))]
+            )
+            @test _pk_holds(ld, T, goal)
+        end
+    end
+end
+
+@testset "packages/protobufs/interop [$(nameof(_PKPROTOBUFS))]" begin
+    reason = Sys.which("protoc") === nothing ? "protoc is not on PATH" :
+             "the protoc plugin protoc-gen-swipl is not run by this runner"
+    @info "SKIP packages/protobufs:interop (interop/test_interop.pl): $reason"
+    @test_skip "packages/protobufs:interop"
+end

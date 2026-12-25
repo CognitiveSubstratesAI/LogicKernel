@@ -9,9 +9,7 @@
 # merge sort (`nat_sort`), ported line for line: it takes the runs the list already has, so a
 # sorted list costs one pass, and it is stable, which keysort/2 requires.
 #
-# LEFT OUT: dicts (`extract_key`'s `dict_lookup_ptr`: a compound is never a dict, so an
-# atom key on one is `type_error(dict, …)`); `CMP_ERROR` and `CMP_INCOMPARABLE` from a comparison (the kernel's
-# standard order raises neither: src/pl-prims.jl `compare_std_cells`).
+# A comparison's `CMP_ERROR` and `CMP_INCOMPARABLE` stop the sort (`nat_sort`'s `err` and `culprit`), as upstream's.
 
 # PORT: pl-list.c is_list as pl_is_list1_va
 # (PRED_IMPL("is_list", 1, is_list, 0))
@@ -27,12 +25,12 @@ function pl_is_list1_va(
     return FFALSE
 end
 
-# PORT: pl-list.c dlength as pl_dlength2_va
+# PORT: pl-list.c $length as pl_dlength2_va
 # (PRED_IMPL("$length", 2, dlength, 0))
-# DIVERGES: the list is built from its end, of fresh variables whose keys are in list order (the
-# order of upstream's cells). NOT PORTED: the global stack's overflow — upstream raises a resource
-# error for a list that does not fit the stacks (`ensureGlobalSpace`, and `outOfStack` for a big
-# integer); with no global stack such a length is refused (`NotPortedError`) rather than built.
+# The list is laid out at gTop in upstream's order; a length that does not fit the stacks is the global stack's
+# overflow (`ensureGlobalSpace`, and `outOfStack` for a big integer).
+# DIVERGES: positions are `Int`s, where upstream's byte count is a `size_t`: a length whose cells an `Int` cannot count is
+# the overflow itself (upstream's `outOfStack` arm), before `len*3` is taken.
 "`'\$length'(-List, +Len)`: `List` is a list of `Len` fresh variables; fails if `Len < 0` (pl-list.c)."
 function pl_dlength2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -44,6 +42,10 @@ function pl_dlength2_va(
         if len > 0
             list = PL_new_term_ref(ld)
 
+            if len > typemax(Int) ÷ 32                  # `len*3` cells of 8 bytes: past any `Int` (see DIVERGES)
+                outOfStack!(ld, STACK_OVERFLOW_RAISE, :global)
+                return FFALSE
+            end
             ensureGlobalSpace(ld, 3 * len, ALLOW_GC, :length2) || return FFALSE    # !ensureGlobalSpace(len*3) (L1f f2)   # G1-GC safe point: length2
 
             p0 = allocGlobalCells!(ld, 3 * len)         # p = allocGlobal(len*3) (L1e e4: on the cells)
@@ -96,31 +98,43 @@ struct List_Record_cells
 end
 
 # The `compare(c, x, y)` macro of pl-list.c: the order of two records' keys, reversed for a
-# descending sort. Upstream's returns from `nat_sort` on `CMP_ERROR`/`CMP_INCOMPARABLE`; the
-# kernel's standard order returns neither.
+# descending sort. COMPARE_KEY is `compareStandardOrder` (it raises nothing: the sort list lives above
+# gTop): its `CMP_INCOMPARABLE` (flag `incomparable` at `error`) comes back as it is, not negated, and
+# the caller in `nat_sort` stores it in `err` and returns NIL when `c < CMPEX_LESS || c > CMPEX_GREATER`.
+# `culprit` is a `Vector{Int}` of two locations (upstream's `Word culprit[2]`), used only when the flag is `error`.
 function _sort_compare(
-    ld::PL_local_data{T}, L::List_Record_cells, x::Int, y::Int, order::sort_order
+    ld::PL_local_data{T}, L::List_Record_cells, x::Int, y::Int, order::sort_order,
+    culprit::Vector{Int}
 )::Int where {T}
-    c = compareStandard_cells(ld, L.key[x], L.key[y], false)    # COMPARE_KEY, on the cells
+    c = if ld.prolog_flag_incomparable_error
+        compareStandardOrder_cells(ld, L.key[x], L.key[y], culprit)   # COMPARE_KEY, on the cells
+    else
+        compare_std_cells(ld, L.key[x], L.key[y], CMP_MODE_ORDER)     # (no culprit is ever reported)
+    end
+    (c < CMPEX_LESS || c > CMPEX_GREATER) && return c
     order == SORT_DESC && (c = -c)
     return c
 end
 
 # PORT: pl-list.c nat_sort
 # DIVERGES: records are indices into `L` (see `List_Record_cells`); `FREE` — which leaves a dropped
-# record as three variables on the global stack — has nothing to do; no `culprit`, no `err` (see
-# `_sort_compare`). The run stack is upstream's 64 entries.
+# record as three variables on the global stack — has nothing to do; `culprit` is a `Vector{Int}` of two
+# locations and `err` a `Ref{Int}` (upstream: `Word culprit[2]`, `cmpex_t *err`); upstream's `compare` macro
+# returns NIL (0) from here with `*err` set, which `_sort_compare`'s callers below do. The run stack is upstream's 64 entries.
 """
-    nat_sort(ld, L, data, remove_dups, order) -> Int
+    nat_sort(ld, L, data, remove_dups, order, culprit, err) -> Int
 
 Sort the records chained from `data` by their keys (pl-list.c `nat_sort`: a bottom-up natural
 merge sort, stable); drop a record whose key equals an earlier one's when `remove_dups`. The
-first record of the sorted chain, 0 for none.
+first record of the sorted chain, 0 for none; 0 with `err[]` set to `CMP_ERROR` or
+`CMP_INCOMPARABLE` (`culprit` the pair) when a comparison fails.
 """
 function nat_sort(
     ld::PL_local_data{T}, L::List_Record_cells, data::Int,
     remove_dups::Bool,
-    order::sort_order
+    order::sort_order,
+    culprit::Vector{Int}=Int[0, 0],
+    err::Base.RefValue{Int}=Ref(CMPEX_EQUAL)
 )::Int where {T}
     stack = Vector{Int}(undef, 64)              # enough for biggest machine
     sp = 0
@@ -134,7 +148,11 @@ function nat_sort(
         # pick up a run from the front of data, setting
         # p = (pointer to beginning of run), data = (rest of data)
         if (q = next[p]) != 0
-            c = _sort_compare(ld, L, p, q, order)
+            c = _sort_compare(ld, L, p, q, order, culprit)
+            if c < CMPEX_LESS || c > CMPEX_GREATER
+                err[] = c
+                return 0
+            end
 
             data = next[q]
             if c > 0
@@ -150,7 +168,11 @@ function nat_sort(
 
             r = data
             while r != 0
-                c = _sort_compare(ld, L, q, r, order)
+                c = _sort_compare(ld, L, q, r, order, culprit)
+                if c < CMPEX_LESS || c > CMPEX_GREATER
+                    err[] = c
+                    return 0
+                end
 
                 if c > 0
                     break
@@ -180,7 +202,11 @@ function nat_sort(
             r = header
             while q != 0 && p != 0
                 # q precedes p
-                c = _sort_compare(ld, L, q, p, order)
+                c = _sort_compare(ld, L, q, p, order, culprit)
+                if c < CMPEX_LESS || c > CMPEX_GREATER
+                    err[] = c
+                    return 0
+                end
 
                 if c <= 0
                     next[r] = q
@@ -219,7 +245,11 @@ function nat_sort(
         r = header
         while q != 0 && p != 0
             # q precedes p
-            c = _sort_compare(ld, L, q, p, order)
+            c = _sort_compare(ld, L, q, p, order, culprit)
+            if c < CMPEX_LESS || c > CMPEX_GREATER
+                err[] = c
+                return 0
+            end
 
             if c <= 0
                 next[r] = q
@@ -255,14 +285,15 @@ end
 # ── on the CELLS (L1d step 9; the workspace's L1_plan/stageL1d_design.md §3i) ─────────────────────
 # The records hold the items' and keys' positions and are compared by the standard order on cells;
 # the sorted list is laid out as fresh cells at gTop (upstream rewrites the records, which it laid
-# at gTop, in place): a representation-only DIVERGES.
+# at gTop, in place): a representation-only DIVERGES. The room asked for is upstream's, `3*len` cells, for the
+# sorted list alone: a dropped duplicate leaves nothing on the global stack, where upstream's leaves three variables.
 
 # PORT: pl-list.c extract_key as extract_key_cells
 # (the non-pair path)
 # DIVERGES: on the cells: `p1` and the result are DEREFERENCED global positions; `argv` is a `Vector` of keys (an `Int`:
 # the argument's number; an atom: a dict key — upstream's tagged-integer and atom WORDS, which an integer is not in
-# every term type); the error cases leave their error raised and return `nothing`. NOT PORTED: dicts (`termIsDict`/`dict_lookup_ptr`): an atom key on a compound is
-# `type_error(dict, …)`, as for a compound that is no dict.
+# every term type); the error cases leave their error raised and return `nothing`. A dict's key word is made from the
+# entry at the lookup (`consInt`, `_atom_word!`), where upstream's `argv` holds the words already.
 "The position of the key of the item at `p1`: the argument path `argv` followed (pl-list.c `extract_key`)."
 function extract_key_cells(
     ld::PL_local_data{T}, p1::Int, argv::Vector{Union{Int, T}}
@@ -271,6 +302,25 @@ function extract_key_cells(
         k, w, _ = _deref_loc(ld, p1)
         expected = "compound"
         if k == DU_WORD && _is_gcompound(w)
+            if is_dict_term(ld, k, w)                   # termIsDict(*p1)
+                kw = key isa Int ? consInt(key) : _atom_word!(ld, key)
+                vp = dict_lookup_ptr(ld, w, kw)
+                if vp !== nothing
+                    _, _, p1 = _deref_loc(ld, vp[1])
+                    continue
+                end
+                err_t = PL_new_term_ref(ld)             # err_exists: existence = ATOM_key
+                ld.slots[err_t + 1] = makeRefG(p1)
+                ant = PL_new_term_ref(ld)
+                if key isa Int
+                    PL_put_integer(ld, ant, key)
+                else
+                    PL_put_atom(ld, ant, key)
+                end
+                PL_existence_error3(ld, mk_sym(T, :key), ant, err_t)
+                PL_reset_term_refs(ld, err_t)
+                return nothing
+            end
             if key isa Int                              # isInteger(argv[0])
                 arity = arityFunctor(ld.functors, ld.gstack[valPtr(w)])
                 an = key
@@ -320,6 +370,11 @@ function prolog_list_to_sort_list_cells(
     end
     len == 0 && return (SORT_NIL, nothing)
     len == 1 && !pair && isempty(argv) && !tlist && return (SORT_NOSORT, nothing)
+    # `if ( !hasGlobalSpace(len*3) ) ensureGlobalSpace(..)` (pl-list.c:482): the same first test
+    # is `ensureGlobalSpace`'s own. The room is the sorted list's cells (`put_sort_list_cells`),
+    # asked for before any position is taken, as a collection moves the cells.
+    ensureGlobalSpace(ld, 3 * len, ALLOW_GC, :sort_list) || # G1-GC safe point: sort_list
+        return (SORT_ERR, nothing)
     L = List_Record_cells(
         Vector{Int}(undef, len + 1), Vector{Int}(undef, len), Vector{Int}(undef, len)
     )
@@ -382,7 +437,7 @@ function put_sort_list_cells(
             break
         end
     end
-    ld.gstack[unRef(ld.slots[l + 1])] = consPtr(base, TAG_COMPOUND | STG_GLOBAL)   # *valTermRef(l)
+    ld.slots[l + 1] = consPtr(base, TAG_COMPOUND | STG_GLOBAL)  # *valTermRef(l) = consPtr(…)
     return nothing
 end
 
@@ -393,6 +448,10 @@ function pl_nat_sort(
     ld::PL_local_data{T}, in_::term_t, out::term_t, remove_dups::Bool, order::sort_order,
     pair::Bool, argv::Vector{Union{Int, T}}=Union{Int, T}[]
 )::Bool where {T}
+    if !ensureLocalSpace(ld, 1)                         # if ( !ensureLocalSpace(sizeof(word)) )
+        return false
+    end
+
     what, L = prolog_list_to_sort_list_cells(ld, in_, remove_dups, pair, argv)
     if what == SORT_ERR
         return false
@@ -401,9 +460,23 @@ function pl_nat_sort(
     elseif what == SORT_NOSORT
         return PL_unify(ld, in_, out)
     end
-    tmp = new_term_ref(ld)                              # a fresh global cell, referenced
+    tmp = new_term_ref(ld)
     recs = L::List_Record_cells
-    l = nat_sort(ld, recs, 1, remove_dups, order)
+    if ld.prolog_flag_incomparable_error
+        culprit = Int[0, 0]                             # Word culprit[2]; cmpex_t err
+        err = Ref(CMPEX_EQUAL)
+        l = nat_sort(ld, recs, 1, remove_dups, order, culprit, err)
+        if err[] != CMPEX_EQUAL
+            err[] == CMP_INCOMPARABLE && raiseIncomparable_cells(ld, culprit[1], culprit[2])
+            return false
+        end
+    else
+        # `incomparable` is `arbitrary`: no comparison reports a culprit or fails (`_sort_compare`), so the two
+        # arguments are read-only stand-ins (`ld.sort_culprit`, `ld.sort_err`: module-level ones are mutable global state,
+        # test_lint_globals): upstream's are locals of the C stack (no allocation), and a vector and a `Ref` made per call
+        # were three allocations in every keysort/2 and sort/2 (the bagof/3 pin).
+        l = nat_sort(ld, recs, 1, remove_dups, order, ld.sort_culprit, ld.sort_err)
+    end
     put_sort_list_cells(ld, tmp, recs, l)
     return PL_unify(ld, out, tmp)
 end
@@ -514,8 +587,8 @@ end
 
 # PORT: pl-list.c memberchk as pl_memberchk3_va
 # (PRED_IMPL("$memberchk", 3, memberchk, 0), pl-list.c:109-152 at the pin)
-# DIVERGES: no signals to handle: upstream's `PL_handle_signals()` at every 10000th cell is left out (the kernel has
-# no signal queue); the cyclic-list check beside it is kept, `usedStack(global)` read through `_used_stack`.
+# At every 10000th cell the pending signals are handled (a handler's exception ends the walk) and a list longer than the global
+# stack can hold is taken as cyclic, `usedStack(global)` read through `_used_stack`.
 # `!isVar(*valTermRef(ex))` is `!PL_is_variable`, which dereferences: the exception ball is never a bare reference.
 """
 `'\$memberchk'(?Elem, ?List, -Tail)` (pl-list.c): memberchk/2's C part, init.pl's `memberchk/2` calls it. `Tail` is
@@ -536,7 +609,8 @@ function pl_memberchk3_va(
 
     while true
         done += 1
-        if done % 10000 == 0
+        if done % 10000 == 0                                    # if ( ++done % 10000 == 0 )
+            PL_handle_signals(ld) < 0 && return FFALSE          # if ( PL_handle_signals() < 0 ) return false;
             if done > _used_stack(ld, :global) ÷ 16            # usedStack(global)/(sizeof(word)*2)
                 return if PL_error(ld, "", 0, "", ERR_TYPE, mk_sym(T, :list), A2)
                     FTRUE
@@ -574,14 +648,14 @@ function pl_memberchk3_va(
 end
 
 # PORT: pl-list.c BeginPredDefs as PL_predicates_from_list
-# DIVERGES: the registered entries are these.
-"pl-list.c's registration table (`BeginPredDefs(list)`): the ported entries."
+# (pl-list.c:755-763 at the pin: every entry, in upstream's order)
+"pl-list.c's registration table (`BeginPredDefs(list)`)."
 const PL_predicates_from_list = (
     PL_extension("is_list", 1, pl_is_list1_va, PL_FA_VARARGS),
     PL_extension("\$length", 2, pl_dlength2_va, PL_FA_VARARGS),
+    PL_extension("\$memberchk", 3, pl_memberchk3_va, PL_FA_VARARGS),
     PL_extension("sort", 2, pl_sort2_va, PL_FA_VARARGS | PL_FA_ISO),
     PL_extension("msort", 2, pl_msort2_va, PL_FA_VARARGS),
     PL_extension("keysort", 2, pl_keysort2_va, PL_FA_VARARGS | PL_FA_ISO),
-    PL_extension("sort", 4, pl_sort4_va, PL_FA_VARARGS),
-    PL_extension("\$memberchk", 3, pl_memberchk3_va, PL_FA_VARARGS)
+    PL_extension("sort", 4, pl_sort4_va, PL_FA_VARARGS)
 )

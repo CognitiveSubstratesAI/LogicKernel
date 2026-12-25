@@ -66,7 +66,7 @@ plain lowercase identifier, otherwise quoted — so the TEXT atom `'[]'` is writ
 reads the two apart. Every swipl differential writes symbols through this.
 """
 function lk_atom_text(t)::String
-    n = String(lk_name(t))
+    n = String(sym_text(t))
     if is_reserved_symbol(t)
         is_nil(t) || error("lk_atom_text: no Prolog text for the reserved symbol $n")
         return "[]"
@@ -238,3 +238,105 @@ function lk_load_file_messages!(
     st, ball = LogicKernel.load_file!(gd, ld, path)
     return (st, ball, lk_take_messages!(ld))
 end
+
+# ── TAG1G (audit D-1501 item 2): the RANGE-EDGE guard ───────────────────────────────────────────────────────────────
+# This branch expects swipl's tagged range at af9e2e7e (+-2^55, 8 mask bits: `LogicKernel.PLMINTAGGEDINT/PLMAXTAGGEDINT`);
+# the oracle at the pin 18168e629eab (swipl 10.1.20) still has +-2^56. A live differential row whose answer depends on
+# that edge (an integer in [2^55, 2^56) or [-2^56, -2^55)) can only differ there, so it is SKIPPED while the live swipl's
+# `min_tagged_integer`/`max_tagged_integer` differ from the branch's, with a NAMED reason that quotes the swipl version and
+# the range it saw, logged through `@warn` at every skip: a skip is never green evidence for the range edge.
+# The skips are COUNTED: test/core_lang/test_tagged_range_guard_count.jl fails unless exactly the 7 guarded files skip at the
+# old pin and none at af9e2e7e. Every guard comes out in the pin-move step (the lines are named in evidence/TAG1G/handoff.md).
+const LK_TAGGED_SEEN_READ = Ref(false)
+const LK_TAGGED_SEEN = Ref{Union{Nothing, Tuple{String, Int64, Int64}}}(nothing)
+"The `(version, min_tagged_integer, max_tagged_integer)` the live `swipl` reports, or `nothing` (no swipl, or LOGICKERNEL_NO_SWIPL=1)."
+function lk_swipl_tagged_range()::Union{Nothing, Tuple{String, Int64, Int64}}
+    if !LK_TAGGED_SEEN_READ[]
+        LK_TAGGED_SEEN_READ[] = true
+        swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
+        if swipl !== nothing
+            goal = "current_prolog_flag(version_data, swi(A,B,C,_)), current_prolog_flag(min_tagged_integer, N), current_prolog_flag(max_tagged_integer, M), format('~w.~w.~w ~w ~w~n', [A,B,C,N,M])"
+            out = read(pipeline(`$swipl -g $goal -t halt`; stdin=devnull), String)
+            v, lo, hi = split(strip(out))
+            LK_TAGGED_SEEN[] = (String(v), parse(Int64, lo), parse(Int64, hi))
+        end
+    end
+    return LK_TAGGED_SEEN[]
+end
+"Each file that skipped a range-edge row in THIS process, with the rows (the count the guard-count test reads)."
+const LK_RANGE_EDGE_SKIPS = Dict{String, Vector{String}}()
+
+"A tagged range as text: `+-2^56` for `-2^56 .. 2^56-1`, else the two bounds."
+function lk_range_name(lo::Int64, hi::Int64)::String
+    h = Int128(hi) + 1
+    return (Int128(lo) == -h && ispow2(h)) ? "+-2^$(trailing_zeros(h))" : "[$lo, $hi]"
+end
+
+"""
+The reason a range-edge row is skipped, or `nothing` when the swipl seen has the range the branch expects (`blo`, `bhi`).
+The text quotes the swipl version and the range seen, e.g. `swipl 10.1.20 tagged range +-2^56 ...`.
+"""
+function lk_range_edge_reason(
+    seen::Tuple{String, Int64, Int64}, blo::Int64, bhi::Int64
+)::Union{Nothing, String}
+    v, lo, hi = seen
+    (lo == blo && hi == bhi) && return nothing
+    return "swipl $v tagged range $(lk_range_name(lo, hi)) (min_tagged_integer $lo, max_tagged_integer $hi) is not the " *
+           "range this branch expects ($(lk_range_name(blo, bhi)), swipl af9e2e7e)"
+end
+"The reason for the live swipl against this build's `PLMINTAGGEDINT`/`PLMAXTAGGEDINT`; `nothing` without a live swipl."
+function lk_range_edge_reason()::Union{Nothing, String}
+    seen = lk_swipl_tagged_range()
+    seen === nothing && return nothing
+    blo, bhi = LogicKernel.PLMINTAGGEDINT, LogicKernel.PLMAXTAGGEDINT
+    return lk_range_edge_reason(seen, blo, bhi)
+end
+
+"""
+`true` when the range-edge row `row` of `file` (`@__FILE__`) is to be SKIPPED: `edge` (the row's own test that it holds an
+integer in the edge band, default `true`) and the live swipl's tagged range differs from the branch's. The skip is logged
+with its reason and recorded in `LK_RANGE_EDGE_SKIPS`; `false` (run the row) otherwise, also without a live swipl.
+"""
+function lk_range_edge_skip(
+    file::AbstractString, row::AbstractString, reason::Union{Nothing, String};
+    edge::Bool=true
+)::Bool
+    (edge && reason !== nothing) || return false
+    rows = get!(LK_RANGE_EDGE_SKIPS, basename(file), String[])
+    row in rows || push!(rows, String(row))
+    @warn "RANGE-EDGE ROW SKIPPED, not evidence for the tagged range: $(basename(file)) / $row: $reason"
+    return true
+end
+lk_range_edge_skip(file::AbstractString, row::AbstractString; edge::Bool=true)::Bool =
+    lk_range_edge_skip(file, row, edge ? lk_range_edge_reason() : nothing; edge)
+
+"""
+Whether `s` holds an integer literal that is in the range `lo..hi` or in the range `blo..bhi`, not in both (the edge band).
+A literal is a run of digits, with a minus sign, not part of a word and not a float (`1.5`, `a36`); a full stop that ends a
+clause (`36.`) does not make it one.
+"""
+function lk_range_edge_in_band(
+    s::AbstractString, lo::Int64, hi::Int64, blo::Int64, bhi::Int64
+)::Bool
+    for m in eachmatch(r"(?<![\w.])-?\d+(?!\w|\.\d)", s)
+        i = tryparse(BigInt, m.match)
+        i === nothing && continue
+        ((lo <= i <= hi) != (blo <= i <= bhi)) && return true
+    end
+    return false
+end
+"The same against the live swipl's range and this build's; `false` without a live swipl."
+function lk_range_edge_in_band(s::AbstractString)::Bool
+    seen = lk_swipl_tagged_range()
+    seen === nothing && return false
+    _, lo, hi = seen
+    return lk_range_edge_in_band(
+        s, lo, hi, LogicKernel.PLMINTAGGEDINT, LogicKernel.PLMAXTAGGEDINT
+    )
+end
+lk_range_edge_in_band(v::AbstractVector)::Bool = any(lk_range_edge_in_band, v)
+lk_range_edge_in_band(::Nothing)::Bool = false
+
+"`lines` without the rows whose line starts with one of the row ids (`\"t_fg29\"`: the id followed by a space)."
+lk_range_edge_drop_rows(lines::Vector{String}, ids)::Vector{String} =
+    String[l for l in lines if !any(id -> startswith(l, string(id, " ")), ids)]
