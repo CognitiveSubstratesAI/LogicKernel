@@ -197,8 +197,10 @@ end
     @atomic atoms.statistics_atoms = -1_000_000
     t = @atomic atoms.table
     bucket(s) =
-        (LK.MurmurHashAligned2(_t3b_bytes(s), ncodeunits(s), LK.MURMUR_SEED) &
-         UInt32(t.buckets - 1)) + 1
+        (
+            LK.MurmurHashAligned2(_t3b_bytes(s), ncodeunits(s), LK.MURMUR_SEED) &
+            UInt32(t.buckets - 1)
+        ) + 1
     names = String[]
     for i in 1:1000
         s = "lk_t3b_e$i"
@@ -239,7 +241,9 @@ end
         @test _t3b_quiet(atoms, ld)
         raises[] = true
         seen[] = nothing
-        @test_throws ErrorException LK.lookupBlob(atoms, UInt8[3, 4], 2, type, nothing, reader)
+        @test_throws ErrorException LK.lookupBlob(
+            atoms, UInt8[3, 4], 2, type, nothing, reader
+        )
         @test seen[] == expected
         @test _t3b_quiet(atoms, ld)
     end
@@ -253,7 +257,9 @@ end
         @atomic atoms.statistics_atoms = 3                   # one bucket: the next new text asks for a rehash
         LK.countingMutexLock(atoms.rehash_lock)
         try
-            @test_throws ErrorException _t3b_look(atoms, _t3b_bytes("lk_t3b_locked"), reader)
+            @test_throws ErrorException _t3b_look(
+                atoms, _t3b_bytes("lk_t3b_locked"), reader
+            )
         finally
             LK.countingMutexUnlock(atoms.rehash_lock)
         end
@@ -266,7 +272,9 @@ end
         gd, ld = _t3b_one_bucket()
         atoms = gd.atoms
         seen = Ref{Any}(nothing)
-        hook = (data, aref) -> (seen[] = (_t3b_words(ld), @atomic atoms.unnamed_readers); nothing)
+        hook =
+            (data, aref) ->
+                (seen[]=(_t3b_words(ld), @atomic atoms.unnamed_readers); nothing)
         type = LK.PL_blob_t(
             UInt32(0), "lk_t3b_plain", nothing, nothing, nothing, hook, nothing, nothing
         )

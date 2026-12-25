@@ -26,7 +26,14 @@ function _sx_argv(py, words::Vector{String})
     args = ccall(py.base.PyTuple_New, LK.PyObjectPtr, (Cssize_t,), length(words))
     for (i, w) in enumerate(words)
         obj = ccall(py.base.base.PyUnicode_FromString, LK.PyObjectPtr, (Cstring,), w)
-        ccall(py.base.PyTuple_SetItem, Cint, (LK.PyObjectPtr, Cssize_t, LK.PyObjectPtr), args, i - 1, obj)
+        ccall(
+            py.base.PyTuple_SetItem,
+            Cint,
+            (LK.PyObjectPtr, Cssize_t, LK.PyObjectPtr),
+            args,
+            i - 1,
+            obj
+        )
     end
     return args
 end
@@ -56,7 +63,14 @@ end
     py = LK.mod_swipl_module_load_api()
     args = ccall(py.base.PyTuple_New, LK.PyObjectPtr, (Cssize_t,), 1)
     n = ccall(py.base.PyLong_FromLongLong, LK.PyObjectPtr, (Clonglong,), 1)
-    ccall(py.base.PyTuple_SetItem, Cint, (LK.PyObjectPtr, Cssize_t, LK.PyObjectPtr), args, 0, n)
+    ccall(
+        py.base.PyTuple_SetItem,
+        Cint,
+        (LK.PyObjectPtr, Cssize_t, LK.PyObjectPtr),
+        args,
+        0,
+        n
+    )
     @test_throws AssertionError LK.swipl_initialize(py, ld, LK.PyObjectPtr(C_NULL), args)
     @test !gd.initialised
     LK.py_gil_release(state)
@@ -64,7 +78,9 @@ end
 
 @testset "the method table is that of the build without PYTHON_PACKAGE" begin
     LK._swipl_build_module_def()
-    names = [unsafe_string(m.ml_name) for m in LK.swiplMethods if m.ml_name !== Cstring(C_NULL)]
+    names = [
+        unsafe_string(m.ml_name) for m in LK.swiplMethods if m.ml_name !== Cstring(C_NULL)
+    ]
     @test length(names) == 10
     @test !("initialize" in names)
 end

@@ -201,7 +201,8 @@ end
     finally
         gd.halt_cleaning = LK.CLN_NORMAL
     end
-    @test def.impl_clauses.first_clause === nothing && def.impl_clauses.last_clause === nothing
+    @test def.impl_clauses.first_clause === nothing &&
+        def.impl_clauses.last_clause === nothing
     @test all(c -> (c.flags & LK.CL_ERASED) != 0, cls)
     @test [(c.flags & LK.DBREF_ERASED_CLAUSE) != 0 for c in cls] == [false, true, false]
     @test LK.global_generation(gd) == generation            # no new generation, unlike the normal form
@@ -240,7 +241,8 @@ end
 
     # nothing shares the first definition: it is erased; the imported one lives on, with the index of the module it came from
     @test own.definition.module_ == 0 && (own.definition.flags & LK.P_ERASED) != 0
-    @test shared.shared == 1 && shared.module_ == m.index && (shared.flags & LK.P_ERASED) == 0
+    @test shared.shared == 1 && shared.module_ == m.index &&
+        (shared.flags & LK.P_ERASED) == 0
     @test _dp_proc(gd, :shared, 1).definition === shared
     # clause GC finishes it
     @atomic gd._generation += 1

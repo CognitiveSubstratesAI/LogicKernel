@@ -4204,7 +4204,8 @@ function add_cdata(p::dtd_parser{C}, chr::Int)::Nothing where {C}
 
         map = p.map
         # DIVERGES: EOF (-1) ends no short reference; the C has no entry for it in `ends`.
-        if map !== nothing && 0 <= chr <= 0xff && map.ends[chr + 1] != 0 && match_shortref(p)
+        if map !== nothing && 0 <= chr <= 0xff && map.ends[chr + 1] != 0 &&
+            match_shortref(p)
             return nothing
         end
 

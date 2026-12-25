@@ -42,8 +42,11 @@ no_manager :- catch(odbc_data_sources(_), error(shared_object(open, _), _), true
 
 "The number of answers of `goal` (a name of arity `length(args)`) in `user`."
 function _o6_count(ld, goal::Symbol, args::Vector{_ODBC6})
-    g = isempty(args) ? lk_sym(_ODBC6, goal) :
+    g = if isempty(args)
+        lk_sym(_ODBC6, goal)
+    else
         LK.mk_expr(_ODBC6, _ODBC6[lk_sym(_ODBC6, goal), args...])
+    end
     q = LK.mk_expr(_ODBC6, _ODBC6[lk_sym(_ODBC6, Symbol(":")), lk_sym(_ODBC6, :user), g])
     return count(Returns(true), LK.query_answers(ld, q))
 end

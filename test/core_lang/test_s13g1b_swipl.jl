@@ -65,7 +65,15 @@ _g1b_asked(ld) = LK.pendingGcSignal(ld, LK.SIG_ATOM_GC)
     write(f, _G1B_PROGRAM)
     st, _ = LK.load_file!(gd, ld, f)
     @test st === :ok
-    for g in (:r_off, :r_spent, :r_within, :r_negative, :r_small_within, :r_small_spent, :r_off_again)
+    for g in (
+        :r_off,
+        :r_spent,
+        :r_within,
+        :r_negative,
+        :r_small_within,
+        :r_small_spent,
+        :r_off_again
+    )
         @test (g, _g1b_true(gd, ld, g)) == (g, true)
     end
 end
@@ -128,7 +136,8 @@ end
     atoms = gd.atoms
     type = LK.PL_blob_t(UInt32(0), "s13g1b_blob")
     LK.PL_register_blob_type(atoms, type)                           # its name atom is made before the count is read
-    make(s) = LK.lookupBlob(atoms, Vector{UInt8}(codeunits(s)), ncodeunits(s), type, nothing, ld)
+    make(s) =
+        LK.lookupBlob(atoms, Vector{UInt8}(codeunits(s)), ncodeunits(s), type, nothing, ld)
     atoms.margin = 1
     atoms.non_garbage = 0
     @atomic atoms.unregistered = 1                                          # spent

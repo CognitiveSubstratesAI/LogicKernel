@@ -1050,19 +1050,20 @@ function determinism_error(
         if a === :warning
             gd = _query_gd(ld)
             pi = PL_new_term_ref(ld)
-            rc = unify_definition(
-                gd, ld, MODULE_user(gd), pi, def, 0, GP_NAMEARITY | GP_HIDESYSTEM
-            ) && printMessage(                      # PL_FUNCTOR, FUNCTOR_error2,
-                ld, :warning,                       #   PL_FUNCTOR, FUNCTOR_determinism_error4,
-                _message_term(                      #     PL_TERM, pi, PL_ATOM ×3,
-                    ld, :error,                     #   PL_VARIABLE
-                    _message_term(
-                        ld, :determinism_error, pi, _err_atom(ld, mk_sym(T, :det)),
-                        _err_atom(ld, mk_sym(T, found)), _err_atom(ld, mk_sym(T, decl))
-                    ),
-                    new_term_ref(ld)
+            rc =
+                unify_definition(
+                    gd, ld, MODULE_user(gd), pi, def, 0, GP_NAMEARITY | GP_HIDESYSTEM
+                ) && printMessage(                      # PL_FUNCTOR, FUNCTOR_error2,
+                    ld, :warning,                       #   PL_FUNCTOR, FUNCTOR_determinism_error4,
+                    _message_term(                      #     PL_TERM, pi, PL_ATOM ×3,
+                        ld, :error,                     #   PL_VARIABLE
+                        _message_term(
+                            ld, :determinism_error, pi, _err_atom(ld, mk_sym(T, :det)),
+                            _err_atom(ld, mk_sym(T, found)), _err_atom(ld, mk_sym(T, decl))
+                        ),
+                        new_term_ref(ld)
+                    )
                 )
-            )
         else
             rc = PL_error(
                 ld, ERR_DETERMINISM, def, mk_sym(T, :det), mk_sym(T, found), mk_sym(T, decl)
@@ -3187,9 +3188,13 @@ end
                     bt_start_tracer = true
                 else
                     if !printMessage(ld, :error, ld.exception_term)
-                        Sdprintf(Serror(ld)::IOSTREAM, "Could not print message for exception:\n\t")
+                        Sdprintf(
+                            Serror(ld)::IOSTREAM,
+                            "Could not print message for exception:\n\t"
+                        )
                         PL_write_term(
-                            _query_gd(ld), ld, Suser_error(ld)::IOSTREAM, ld.exception_term, 1200,
+                            _query_gd(ld), ld, Suser_error(ld)::IOSTREAM, ld.exception_term,
+                            1200,
                             PL_WRT_QUOTED | PL_WRT_NEWLINE
                         )
                     end
@@ -3302,7 +3307,8 @@ end
 
     if bt_start_tracer
         Sdprintf(
-            Serror(ld)::IOSTREAM, "Failed to print resource exception due to lack of space\n"
+            Serror(ld)::IOSTREAM,
+            "Failed to print resource exception due to lack of space\n"
         )
         @SAVE_REGISTERS(QID)
         PL_write_term(
@@ -5399,7 +5405,8 @@ function callBreakHook(
         return (_break_default_action(ld), pop)         # goto default_action
     end
     proc = lookupProcedure(mk_sym(T, :break_hook), 7, lookupModule(gd, mk_sym(T, :prolog)))
-    _impl_any_defined(getProcDefinition(gd, ld, proc)) || return (_break_default_action(ld), pop)
+    _impl_any_defined(getProcDefinition(gd, ld, proc)) ||
+        return (_break_default_action(ld), pop)
 
     # strchr(VM_ARGTYPES(&codeTable[op]), CA1_FVAR)
     pc_offset = CA1_FVAR in codeTable(op).argtype ? 1 + codeTable(op).arguments : 0
@@ -6370,7 +6377,9 @@ function PL_next_solution_guarded(
             hff_q = _alloc_compound!(ld, dot_f, 2)
             ld.slots[hff_a + 1] = makeRefG(hff_q + 1)
             ld.slots[hff_b + 1] = makeRefG(hff_q + 2)
-            bindConst(ld, reinterpret(Int, hff_w), consPtr(hff_q, TAG_COMPOUND | STG_GLOBAL))
+            bindConst(
+                ld, reinterpret(Int, hff_w), consPtr(hff_q, TAG_COMPOUND | STG_GLOBAL)
+            )
         elseif hff_d == DREF_WORD && _is_gcompound(hff_w) &&            # a stack `$expr` (Q2)
             nameFunctor(ld.functors, ld.gstack[valPtr(hff_w)]) == ld.atom_dexpr
             _hlistff_cross!(ld, gd, valPtr(hff_w), hff_a + 1, hff_b + 1) ||

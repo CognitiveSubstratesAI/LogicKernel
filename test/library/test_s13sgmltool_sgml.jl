@@ -11,7 +11,7 @@ function _sgt_run(args::Vector{String}, name::String, text::String)
         file = joinpath(dir, name)
         write(file, text)
         out, err = IOBuffer(), IOBuffer()
-        rc = LK.sgml_main(String["/usr/bin/sgml"; args; file]; out = out, err = err)
+        rc = LK.sgml_main(String["/usr/bin/sgml"; args; file]; out=out, err=err)
         (rc, String(take!(out)), String(take!(err)))
     end
 end
@@ -78,5 +78,5 @@ end
     @test (pg.nwarnings, pg.nerrors) == (1, 1)
     d = p.dtd.dialect == LK.DL_SGML ? "sgml" : "xml"
     @test String(take!(err)) ==
-          "sgml: ($d mode) Warning: f.xml:3:4 boom\nsgml: ($d mode) Error: 3:4 boom\n"
+        "sgml: ($d mode) Warning: f.xml:3:4 boom\nsgml: ($d mode) Error: 3:4 boom\n"
 end

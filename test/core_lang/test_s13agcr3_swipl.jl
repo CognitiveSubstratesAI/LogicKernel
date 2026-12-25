@@ -110,7 +110,9 @@ run(File, Ns) :- consult(File), forall(member(N, Ns), row(N)).
 "The program and the cases as one file; the case predicates' names."
 function _agcr3_file()::Tuple{String, Vector{String}}
     names = ["t_$(id)" for (id, _, _) in _AGCR3_CASES]
-    text = _AGCR3_PROGRAM * join(["t_$(id)(R) :- $(body).\n" for (id, body, _) in _AGCR3_CASES])
+    text =
+        _AGCR3_PROGRAM *
+        join(["t_$(id)(R) :- $(body).\n" for (id, body, _) in _AGCR3_CASES])
     f = joinpath(mktempdir(), "@low@.pl")
     write(f, text)
     return f, names
@@ -134,7 +136,8 @@ end
 
 "A `d(N,...)` answer as swipl writes it; anything else as the term shows."
 function _agcr3_show(r::_AGCR3)::String
-    (kind(r) === LK.VAR || kind(r) === LK.SYM || kind(r) === LK.GND) && return sprint(show, r)
+    (kind(r) === LK.VAR || kind(r) === LK.SYM || kind(r) === LK.GND) &&
+        return sprint(show, r)
     name = sym_text(child(r, 1))
     name == "d" || return sprint(show, r)
     return "d(" * join([string(lk_value(child(r, i))) for i in 2:nchildren(r)], ",") * ")"

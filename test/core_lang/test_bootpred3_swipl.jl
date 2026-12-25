@@ -488,7 +488,8 @@ end
     @atomic source.statistics_errors = 3
     @atomic source.statistics_warnings = 4
     copied = LK.copy_global_data(source)
-    @test ((@atomic copied.statistics_errors), (@atomic copied.statistics_warnings)) == (0, 0)
+    @test ((@atomic copied.statistics_errors), (@atomic copied.statistics_warnings)) ==
+        (0, 0)
 end
 
 @testset "the BOOTPRED3 rows are not vacuous" begin

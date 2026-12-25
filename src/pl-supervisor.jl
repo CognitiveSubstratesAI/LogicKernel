@@ -392,7 +392,8 @@ end
 # `$c_wrap_predicate`, as upstream's pl-wrap.c is its only caller.
 "Install supervisor (`codes`, `crefs`) as `def`'s: the old one is kept when it is the same code, else the indexes are re-decided (pl-supervisor.c)."
 function setSupervisor!(
-    gd::PL_global_data{T}, def::Definition{T}, codes::Vector{code}, crefs::Vector{ClauseRef{T}}
+    gd::PL_global_data{T}, def::Definition{T}, codes::Vector{code},
+    crefs::Vector{ClauseRef{T}}
 )::Nothing where {T}
     PL_LOCK(gd, L_PREDICATE)
     try

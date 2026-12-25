@@ -32,7 +32,8 @@ function dde_win32_state(
 )::dde_state{T, dde_win32_api{T}} where {T}
     api = dde_win32_api{T}(ld, nothing, nothing, nothing)
     st = dde_state{T, dde_win32_api{T}}(
-        api, conv_handle, server_handle, lock, UInt32(0), false, 0, nothing, nothing, nothing,
+        api, conv_handle, server_handle, lock, UInt32(0), false, 0, nothing, nothing,
+        nothing,
         nothing, nothing, nothing
     )
     api.st = st
@@ -87,7 +88,8 @@ end
         buf = zeros(UInt16, cchmax)
         len = ccall(
             (:DdeQueryStringW, "user32"), stdcall, UInt32,
-            (UInt32, UInt, Ptr{UInt16}, UInt32, Cint), inst, hsz, cchmax == 0 ? C_NULL : buf,
+            (UInt32, UInt, Ptr{UInt16}, UInt32, Cint), inst, hsz,
+            cchmax == 0 ? C_NULL : buf,
             cchmax, DDE_CP_WINUNICODE
         )
         return (Int(len), buf)
@@ -101,7 +103,9 @@ end
         )
     end
     function DdeFreeStringHandle(api::dde_win32_api, inst::UInt32, hsz::UInt)::Nothing
-        ccall((:DdeFreeStringHandle, "user32"), stdcall, WIN_BOOL, (UInt32, UInt), inst, hsz)
+        ccall(
+            (:DdeFreeStringHandle, "user32"), stdcall, WIN_BOOL, (UInt32, UInt), inst, hsz
+        )
         return nothing
     end
     function DdeGetData(
@@ -109,14 +113,18 @@ end
     )::Tuple{Int, Vector{UInt8}}
         buf = zeros(UInt8, cbmax)
         len = ccall(
-            (:DdeGetData, "user32"), stdcall, UInt32, (UInt, Ptr{UInt8}, UInt32, UInt32), data,
+            (:DdeGetData, "user32"), stdcall, UInt32, (UInt, Ptr{UInt8}, UInt32, UInt32),
+            data,
             cbmax == 0 ? C_NULL : buf, cbmax, 0
         )
         return (Int(len), buf)
     end
-    function DdeInitializeW(api::dde_win32_api{T}, flags::UInt32)::Tuple{Int, UInt32} where {T}
-        f = (type, fmt, hconv, hsz1, hsz2, hData, d1, d2) ->
-            dde_win32_callback(api, type, fmt, hconv, hsz1, hsz2, hData, d1, d2)
+    function DdeInitializeW(
+        api::dde_win32_api{T}, flags::UInt32
+    )::Tuple{Int, UInt32} where {T}
+        f =
+            (type, fmt, hconv, hsz1, hsz2, hData, d1, d2) ->
+                dde_win32_callback(api, type, fmt, hconv, hsz1, hsz2, hData, d1, d2)
         cb = @cfunction(
             $f, UInt, (UInt32, UInt32, UInt, UInt, UInt, UInt, UInt, UInt)
         )
@@ -135,7 +143,8 @@ end
     end
     function DdeNameService(api::dde_win32_api, inst::UInt32, hsz::UInt, flags::Int)::UInt
         return ccall(
-            (:DdeNameService, "user32"), stdcall, UInt, (UInt32, UInt, UInt, UInt32), inst, hsz,
+            (:DdeNameService, "user32"), stdcall, UInt, (UInt32, UInt, UInt, UInt32), inst,
+            hsz,
             0, flags
         )
     end
@@ -153,7 +162,8 @@ end
     end
     # `pData` is a text, a data handle (with `cb` -1) or NULL
     function DdeClientTransaction(
-        api::dde_win32_api, data::Union{Nothing, UInt, Vector{UInt16}}, cb::Int, hconv::UInt,
+        api::dde_win32_api, data::Union{Nothing, UInt, Vector{UInt16}}, cb::Int,
+        hconv::UInt,
         hitem::UInt, fmt::Int, xtype::Int, tmo::Int
     )::UInt
         result = Ref{UInt32}(0)
@@ -223,7 +233,9 @@ end
 
     # ORIGINAL (S13WIN1): the function `PL_thread_at_exit` is given.
     "Run `dde_uninitialise` for the engine `ld` and forget its state."
-    function dde_thread_exit(gd::PL_global_data{T}, ld::PL_local_data{T}, closure)::Nothing where {T}
+    function dde_thread_exit(
+        gd::PL_global_data{T}, ld::PL_local_data{T}, closure
+    )::Nothing where {T}
         dde_uninitialise(dde_state_of(ld))
         lock(() -> delete!(DDE_STATES, ld), DDE_LOCK)
         return nothing
@@ -231,7 +243,8 @@ end
 
     # ORIGINAL (S13WIN1): the foreign call shape of the six predicates of `PL_predicates_from_dde` (src/pl-dde.jl).
     for f in (
-        :dde_register_service, :open_dde_conversation, :close_dde_conversation, :dde_request,
+        :dde_register_service, :open_dde_conversation, :close_dde_conversation,
+        :dde_request,
         :dde_execute, :dde_poke
     )
         @eval function $(Symbol(:pl_, f, :_va))(
@@ -246,9 +259,15 @@ end
 
     "The predicates of pl-dde.c a Windows build registers (`BeginPredDefs(dde)`)."
     const dde_predicates_va = (
-        PL_extension("\$dde_register_service", 2, pl_dde_register_service_va, PL_FA_VARARGS),
-        PL_extension("open_dde_conversation", 3, pl_open_dde_conversation_va, PL_FA_VARARGS),
-        PL_extension("close_dde_conversation", 1, pl_close_dde_conversation_va, PL_FA_VARARGS),
+        PL_extension(
+            "\$dde_register_service", 2, pl_dde_register_service_va, PL_FA_VARARGS
+        ),
+        PL_extension(
+            "open_dde_conversation", 3, pl_open_dde_conversation_va, PL_FA_VARARGS
+        ),
+        PL_extension(
+            "close_dde_conversation", 1, pl_close_dde_conversation_va, PL_FA_VARARGS
+        ),
         PL_extension("dde_request", 4, pl_dde_request_va, PL_FA_VARARGS),
         PL_extension("dde_execute", 3, pl_dde_execute_va, PL_FA_VARARGS),
         PL_extension("dde_poke", 4, pl_dde_poke_va, PL_FA_VARARGS)
