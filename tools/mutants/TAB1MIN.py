@@ -29,9 +29,8 @@
 #     not observable: the constructor is positional, `initSupervisors` is its only other caller, and swapping two of the
 #     identical-shaped empty `code[]` vectors in the idle literal (pl-global.jl) changes nothing a test can read; likewise the
 #     `@label` span effect on `static_analysis_body`'s call-path spans is not a behaviour.
-#   * T3 mutants that change WHICH opcode is the first one outside `VMI_RUN` (test/foreign/test_query.jl:305-330 takes
-#     `first(notrun)`): none is listed. `:I_NOP` (code 0) stays that opcode under every mutant below, so test_query.jl does not
-#     decide any of them and is not a target (the E13-E15 mutants drop a later name from `VMI_RUN`).
+#   * `VMI_RUN` holds every declared instruction since S13REFUS2, and test/foreign/test_query.jl asserts it: a mutant that drops
+#     a name from the list fails there too. The step's own file decides first, so test_query.jl is not a target here.
 # TARGETS (audit D-0238): the step's own file first (a run stops at the first target that decides). Only
 # test_tabling_min_swipl.jl names `$c_wrap_predicate`, `$tbl_trienode` and sets a tabling attribute; test_pr1_swipl.jl (row
 # pr93) reads the `tabled` attribute through `$get_predicate_attribute`; `freeCodesDefinition!`, `resetProcedure!` and
@@ -152,17 +151,17 @@ MUTANTS = [
          old="c.supervisor_crefs = ClauseRef{T}[]",
          new="nothing"),
     dict(id="TAB1MIN-D7 freeCodesDefinition! never takes the wrapper branch: the wrapper is dropped (KILL tmc02, tmc03, white-box _tm_wrapped)", file=SV, targets=SUP,
-         old="if isCallWrapper(codes[skipWrapperPrefix(codes)])   # unlikely",
+         old="if isCallWrapper(codes[skipWrapperPrefix(gd, codes)])   # unlikely",
          new="if false   # unlikely"),
     dict(id="TAB1MIN-D8 freeCodesDefinition! of a wrapped predicate resets to virgin when lingering (KILL tmc02, tmc03)", file=SV, targets=SUP,
-         old="if !do_linger",
-         new="if do_linger"),
-    dict(id="TAB1MIN-D9 the 2-argument freeCodesDefinition! no longer refuses a wrapped predicate (KILL white-box @test_throws; two-line anchor)", file=SV, targets=SUP2,
-         old="if isCallWrapper(codes[skipWrapperPrefix(codes)])\n            throw(",
-         new="if false\n            throw("),
+         old='resetWrappedSupervisor(gd, def, do_linger, ld)\n            if !do_linger',
+         new='resetWrappedSupervisor(gd, def, do_linger, ld)\n            if do_linger'),
+    dict(id="TAB1MIN-D9 the 2-argument freeCodesDefinition! no longer asserts an unwrapped predicate (KILL white-box @test_throws)", file=SV, targets=SUP2,
+         old="@assert !isCallWrapper(codes[skipWrapperPrefix(nothing, codes)]) \"",
+         new="@assert true \""),
     dict(id="TAB1MIN-D10 _assertDefinition! calls the 2-argument freeCodesDefinition!: a clause added to a wrapped predicate raises (KILL tmc01-tmc07: the program does not load)", file=PR, targets=TM,
-         old="== 0     # see (*) above\n        freeCodesDefinition!(gd, def, true)",
-         new="== 0     # see (*) above\n        freeCodesDefinition!(def, true)"),
+         old="== 0     # see (*) above\n            freeCodesDefinition!(gd, def, true)",
+         new="== 0     # see (*) above\n            freeCodesDefinition!(def, true)"),
     # ── T3: pl-vmi.c S_WRAP / S_CALLWRAPPER / S_TABLED, pl-supervisor.c MAKE_SV1(wrapper, S_WRAP), the run loop's named refusals ──
     # (every KILL names the white-box testset "wrapper opcodes and the wrapper block (T3, LK-only)", test/core_lang/test_tabling_min_swipl.jl:451-496)
     dict(id="TAB1MIN-E1 initSupervisors builds the wrapper block from S_TABLED (KILL test_tabling_min_swipl.jl:471 `cd.wrapper == code[S_WRAP, I_EXIT]`; :492 the entered block raises S_TABLED, not S_WRAP)", file=SV, targets=TM,
@@ -181,11 +180,11 @@ MUTANTS = [
          old="code_info(:S_WRAP, 0x00, 0,",
          new="code_info(:S_WRAP, 0x00, 1,"),
     # E6: its `old`/`new` quote opcode NUMBERS (code(163), code(170)): left to tools/renumber_vmi.py (it rewrites mutant texts that quote an opcode number from the
-    # `_CODE_TABLE` order); do not hand-fix. Ran once over the merged table (S_TABLED = code(165), the gap mutant code(172));
+    # `_CODE_TABLE` order); do not hand-fix. Ran once over the merged table (S_TABLED = code(167), the gap mutant code(173));
     # every later merge in the engine-core slot (AR1, TB5-TB7) re-runs it.
     dict(id="TAB1MIN-E6 S_TABLED leaves a gap after S_CALLWRAPPER (KILL test_tabling_min_swipl.jl:455 `S_TABLED == S_CALLWRAPPER + 1`; the table lookup may fail at load first)", file=VM, targets=TM,
-         old="const S_TABLED = code(165)",
-         new="const S_TABLED = code(172)"),
+         old="const S_TABLED = code(170)",
+         new="const S_TABLED = code(177)"),
     # E7-E12 REMOVED (TAB1 TB7M4, D-0238: a retired mutant, never a loosened kill row). They were written for the run loop's named refusals of
     # S_WRAP, S_CALLWRAPPER and S_TABLED (`throw(NotPortedError ...)` right after `@label S_WRAP` etc.). Batch 3 (WRAP1: S_WRAP, S_CALLWRAPPER; TB3: S_TABLED)
     # replaced those refusal bodies by the real blocks (src/pl-wam.jl), so no `old` text can occur, and test_tabling_min_swipl.jl flipped the rows that pinned the
@@ -222,8 +221,8 @@ MUTANTS = [
     # term types, mutants/TAB1MINR run 43610812021, 0 s); their replacements E10r and E11r below were CAUGHT on reference, alt and alt_interned in that run.
     # ── REPLACEMENTS (audit D-0706 item 2) for E10 and E11 on the PORTED S_WRAP / S_CALLWRAPPER bodies (865f643b, WRAP1). E7 and E8 (the step name of a refusal) are RETIRED with their proof at the place where they stood (above, D-0710 item 5).
     dict(id="TAB1MIN-E10r S_WRAP continues with the next instruction of the shared wrapper block (I_EXIT): a call through a closure succeeds at once and the wrapped predicate never runs (replaces E10; KILL test_wrap_swipl.jl `t0`, the wrapper's `W` leaves the argument of p0/1 unbound: `findall(Y, p0(Y), Ys)` is not [1,2]; `t1`, `t8`, `t17`, `t18`, the white-box `wb_r2`/`wb_r6`)", file=WM, targets=WRAP + TM + TV,
-         old="@label S_WRAP\n    sw_c = gd.closure_refs",
-         new="@label S_WRAP\n    @goto next_instruction\n    sw_c = gd.closure_refs"),
+         old="    sw_c = gd.closure_refs",
+         new="    @goto next_instruction\n    sw_c = gd.closure_refs"),
     dict(id="TAB1MIN-E11r S_CALLWRAPPER fails the frame instead of running the wrapper clause: every call of a wrapped predicate fails (replaces E11; KILL test_tabling_min_swipl.jl the T3 white-box call of `tm_w02` (`rc == PL_S_TRUE || PL_S_LAST` and no error: the call answers false); test_wrap_swipl.jl `t0` (Ys == []), `t1`, `t2`)", file=WM, targets=WRAP + TM + TV,
          old="# FR->predicate = DEF = cref->value.clause->predicate\n    setFramePredicate(ld.frames[FR], DEF)\n    @goto TRUST_CLAUSE",
          new="# FR->predicate = DEF = cref->value.clause->predicate\n    setFramePredicate(ld.frames[FR], DEF)\n    @goto deep_backtrack"),

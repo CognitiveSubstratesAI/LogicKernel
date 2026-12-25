@@ -1,0 +1,366 @@
+
+# PORT: test_cpp.cpp name_to_term as _init_name_to_term!
+"Fill the static map `name_to_term`, as the plugin's load does upstream."
+function _init_name_to_term!(ld::PL_local_data{T})::Nothing where {T}
+    st = _test_cpp(ld)
+    @lock st.lock_ begin
+        isempty(st.name_to_term) || return nothing
+        for (name, i, s) in (("one", 1, "eins"), ("two", 2, "zwei"))
+            first_ = PlTerm_record(ld, PlTerm_integer(ld, i))
+            second = PlTerm_record(ld, PlTerm_string(ld, s))
+            push!(st.name_to_term, (name, first_, second))
+        end
+    end
+    return nothing
+end
+
+# ORIGINAL (S13CPPX3): `name_to_term.find(key)`.
+"The two records of `key`, or `nothing`."
+function _name_to_term_find(
+    ld::PL_local_data{T}, key::Vector{UInt8}
+)::Union{Nothing, Tuple{record{T}, record{T}}} where {T}
+    for (name, first_, second) in _test_cpp(ld).name_to_term
+        codeunits(name) == key && return (first_, second)
+    end
+    return nothing
+end
+
+# PORT: test_cpp.cpp name_to_terms as pl_name_to_terms__3
+"`name_to_terms(+Name, -Int, -String)`: two recorded terms."
+function pl_name_to_terms__3(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    PlTerm_must_be_atom_or_string(ld, PL_A(av, 1))
+    it = _name_to_term_find(ld, PlTerm_as_string(ld, PL_A(av, 1)))
+    it === nothing && return false
+    return PlRewindOnFail(ld) do
+        PlTerm_unify_term(ld, PL_A(av, 2), PlRecord_term(ld, it[1])) &&
+            PlTerm_unify_term(ld, PL_A(av, 3), PlRecord_term(ld, it[2]))
+    end
+end
+
+# PORT: test_cpp.cpp name_to_terms2 as pl_name_to_terms2__3
+"`name_to_terms2(+Name, -Int, -String)`: the same with a frame."
+function pl_name_to_terms2__3(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    PlTerm_must_be_atom_or_string(ld, PL_A(av, 1))
+    it = _name_to_term_find(ld, PlTerm_as_string(ld, PL_A(av, 1)))
+    it === nothing && return false
+    PlTerm_unify_term(ld, PL_A(av, 2), PlRecord_term(ld, it[1])) || return false
+    return PlFrame_scope(ld) do fr
+        PlTerm_unify_term(ld, PL_A(av, 3), PlRecord_term(ld, it[2])) && return true
+        PlFrame_discard(ld, fr)
+        return false
+    end
+end
+
+# ── int_info/2 ────────────────────────────────────────
+
+# PORT: test_cpp.cpp DECLS_ROW as _decls_row
+"The name, size and limits of the C integer type `ty`."
+_decls_row(name::String, ::Type{ty}) where {ty <: Integer} =
+    (name, sizeof(ty), Int128(typemin(ty)), Int128(typemax(ty)))
+
+# PORT: test_cpp.cpp DECLS as test_cpp_decls
+const test_cpp_decls = (
+    _decls_row("bool", Bool),
+    _decls_row("char", Cchar),
+    _decls_row("signed char", Int8),
+    _decls_row("unsigned char", Cuchar),
+    _decls_row("wchar_t", Cwchar_t),
+    _decls_row("char16_t", UInt16),
+    _decls_row("char32_t", UInt32),
+    _decls_row("short", Cshort),
+    _decls_row("unsigned short", Cushort),
+    _decls_row("int", Cint),
+    _decls_row("unsigned int", Cuint),
+    _decls_row("long", Clong),
+    _decls_row("unsigned long", Culong),
+    _decls_row("long long", Clonglong),
+    _decls_row("unsigned long long", Culonglong),
+    _decls_row("size_t", Csize_t),
+    _decls_row("int16_t", Int16),
+    _decls_row("uint16_t", UInt16),
+    _decls_row("int32_t", Int32),
+    _decls_row("uint32_t", UInt32),
+    _decls_row("uint64_t", UInt64),
+    _decls_row("int64_t", Int64),
+    _decls_row("intptr_t", Cptrdiff_t),
+    _decls_row("uintptr_t", Csize_t)
+)
+
+# PORT: test_cpp.cpp IntInfoCtxt
+"The state of `int_info/2`: the place in the map of the next entry, from 1; the map is `int_info_static` of the statics."
+struct IntInfoCtxt
+    it::Clong
+end
+
+# PORT: test_cpp.cpp IntInfoCtxt as _int_info
+"The map `int_info_static` in the order of its names, filled on first use."
+function _int_info(ld::PL_local_data{T})::Vector{Tuple{String, record{T}}} where {T}
+    st = _test_cpp(ld)
+    @lock st.lock_ begin
+        isempty(st.int_info_static) || return st.int_info_static
+        num(v::Int128) = v < 0 ? PlTerm_integer(ld, Int64(v)) : PlTerm_integer(ld, UInt64(v))
+        for (name, size, x_min, x_max) in test_cpp_decls
+            args = PlTermv(ld, (PlTerm_atom(ld, name), PlTerm_integer(ld, size), num(x_min), num(x_max)))
+            push!(st.int_info_static, (name, PlTerm_record(ld, PlCompound(ld, "int_info", args))))
+        end
+        sort!(st.int_info_static; by=first)
+        return st.int_info_static
+    end
+end
+
+# ORIGINAL (S13CPPX3): `ctxt->int_info->find(name)`; the map is read from the statics, so also on a call with a given name.
+"The record of the integer type `name`, or `nothing`."
+function _int_info_find(ld::PL_local_data{T}, name::Vector{UInt8})::Union{Nothing, record{T}} where {T}
+    for (n, r) in _int_info(ld)
+        codeunits(n) == name && return r
+    end
+    return nothing
+end
+
+# PORT: test_cpp.cpp int_info_RewindOnFail
+"Unify `result` with the entry of `name`; where that fails, without its bindings."
+function int_info_RewindOnFail(ld::PL_local_data{T}, name::Vector{UInt8}, result::term_t)::Bool where {T}
+    r = _int_info_find(ld, name)
+    r === nothing && return false
+    return PlRewindOnFail(() -> PlTerm_unify_term(ld, result, PlRecord_term(ld, r)), ld)
+end
+
+# PORT: test_cpp.cpp int_info_noRewind
+"Unify `result` with the entry of `name`."
+function int_info_noRewind(ld::PL_local_data{T}, name::Vector{UInt8}, result::term_t)::Bool where {T}
+    r = _int_info_find(ld, name)
+    r === nothing && return false
+    return PlTerm_unify_term(ld, result, PlRecord_term(ld, r))
+end
+
+# PORT: test_cpp.cpp int_info as pl_int_info__2
+"`int_info(?Name, ?Info)`: `Info` is `int_info(Name, Size, Min, Max)`."
+function pl_int_info__2(
+    ld::PL_local_data{T}, av::PlTermv, handle::control_t{T}
+)::foreign_t where {T}
+    return PlControl_context_unique_ptr(handle, IntInfoCtxt) do ctxt
+        control = PL_foreign_control(handle)
+        control == FRG_CUTTED && return FTRUE               # PL_PRUNED: A1 is not bound
+        A1, A2 = PL_A(av, 1), PL_A(av, 2)
+        if control == FRG_FIRST_CALL
+            PL_is_variable(ld, A1) ||
+                return _cpp_rc(int_info_RewindOnFail(ld, PlTerm_as_string(ld, A1), A2))
+            cpp_reset_new!(ctxt, IntInfoCtxt(1))
+        end
+        @assert PL_is_variable(ld, A1)
+        int_info = _int_info(ld)
+        it = Int(unsafe_load(ctxt.ptr).it)
+        while it <= length(int_info)
+            name = int_info[it][1]
+            it += 1
+            int_info_RewindOnFail(ld, Vector{UInt8}(name), A2) || continue
+            PlTerm_unify_atom(ld, A1, name) || return FFALSE
+            it > length(int_info) && return FTRUE           # last result: no choice point
+            unsafe_store!(ctxt.ptr, IntInfoCtxt(it))
+            return PL_retry_address(cpp_release!(ctxt))     # succeed with choice point
+        end
+        return FFALSE
+    end
+end
+
+# PORT: test_cpp.cpp int_info2 as pl_int_info2__2
+"`int_info2(?Name, ?Info)`: the same with a frame."
+function pl_int_info2__2(
+    ld::PL_local_data{T}, av::PlTermv, handle::control_t{T}
+)::foreign_t where {T}
+    return PlControl_context_unique_ptr(handle, IntInfoCtxt) do ctxt
+        PlFrame_scope(ld) do fr
+            control = PL_foreign_control(handle)
+            control == FRG_CUTTED && return FTRUE
+            A1, A2 = PL_A(av, 1), PL_A(av, 2)
+            if control == FRG_FIRST_CALL
+                PL_is_variable(ld, A1) ||
+                    return _cpp_rc(int_info_noRewind(ld, PlTerm_as_string(ld, A1), A2))
+                cpp_reset_new!(ctxt, IntInfoCtxt(1))
+            end
+            @assert PL_is_variable(ld, A1)
+            int_info = _int_info(ld)
+            it = Int(unsafe_load(ctxt.ptr).it)
+            while it <= length(int_info)
+                name = int_info[it][1]
+                it += 1
+                if int_info_noRewind(ld, Vector{UInt8}(name), A2)
+                    PlTerm_unify_atom(ld, A1, name) || return FFALSE
+                    it > length(int_info) && return FTRUE
+                    unsafe_store!(ctxt.ptr, IntInfoCtxt(it))
+                    return PL_retry_address(cpp_release!(ctxt))
+                end
+                PlFrame_rewind(ld, fr)
+            end
+            return FFALSE
+        end
+    end
+end
+
+# ── exceptions and options ────────────────────────────────────────
+
+# PORT: test_cpp.cpp type_error_string as pl_type_error_string__3
+"`type_error_string(+T, -String, -Term)`: a type error as text and as a term."
+function pl_type_error_string__3(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    e = PlTypeError(ld, "foofoo", PL_A(av, 1))
+    try
+        PlCheckFail(PlTerm_unify_string(ld, PL_A(av, 2), PlException_as_string(ld, e)))
+        PlCheckFail(PlTerm_unify_term(ld, PL_A(av, 3), PlException_term(ld, e)))
+    finally
+        PlException_erase(ld, e)
+    end
+    return true
+end
+
+# PORT: test_cpp.cpp w_atom_cpp_ as pl_w_atom_cpp___2
+"`w_atom_cpp_(+Stream, +Atom)`: write `/Atom/Length` from the atom's wide characters."
+function pl_w_atom_cpp___2(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    return PlStream_scope(ld, PL_A(av, 1), SIO_OUTPUT) do strm
+        sa = PlAtom_as_wstring(ld, PlTerm_as_atom(ld, PL_A(av, 2)))
+        s = PlStream_check_stream(ld, strm)
+        if SfprintfX(s, "/%Ws/%zd", Int32[c % Int32 for c in sa], length(sa)) < 0      # strm.printfX()
+            PlStream_release(ld, strm)
+            throw(PlUnknownError(ld, "Stream error"))
+        end
+        return true
+    end
+end
+
+# PORT: test_cpp.cpp scan_options as test_cpp_scan_options
+const test_cpp_scan_options = (
+    PL_option_t(:quoted, OPT_BOOL),
+    PL_option_t(:length, OPT_SIZE),
+    PL_option_t(:callback, OPT_TERM),
+    PL_option_t(:token, OPT_ATOM),
+    PL_option_t(:descr, OPT_STRING)
+)
+
+# PORT: test_cpp.cpp cpp_options as pl_cpp_options__3
+# DIVERGES: `OPT_ALL` is the old name of `OPT_UNKNOWN_ERROR` (SWI-Prolog.h).
+"`cpp_options(+Options, +OptAll, -Result)`: scan `Options` and give `options(Quoted, Length, Callback, Token, Descr)`."
+function pl_cpp_options__3(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    callback = PlTerm_var(ld)
+    flags = PlTerm_integer_as(ld, PL_A(av, 2), Bool) ? OPT_UNKNOWN_ERROR : 0
+    v = PlEx_value(
+        ld, PL_scan_options(ld, PL_A(av, 1), flags, "cpp_options", test_cpp_scan_options)
+    )
+    len, cb, token, descr = v[2], v[3], v[4], v[5]
+    args = PlTermv(
+        ld,
+        (
+            PlTerm_integer(ld, Int(v[1] === true)),
+            PlTerm_integer(ld, len isa Int ? len : 10),
+            cb isa Int ? cb : callback,
+            token isa T ? PlTerm_atom_t(ld, token) : PlTerm_var(ld),
+            PlTerm_string(ld, descr isa Vector{UInt8} ? descr : UInt8[])
+        )
+    )
+    PlCheckFail(PlTerm_unify_term(ld, PL_A(av, 3), PlCompound(ld, "options", args)))
+    return true
+end
+
+# PORT: test_cpp.cpp cvt_i_bool as pl_cvt_i_bool__2
+"`cvt_i_bool(+T, -I)`."
+pl_cvt_i_bool__2(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    PlTerm_unify_integer(ld, PL_A(av, 2), PlTerm_integer_as(ld, PL_A(av, 1), Bool))
+
+# PORT: test_cpp.cpp throw_domain_cpp0 as pl_throw_domain_cpp0__1
+pl_throw_domain_cpp0__1(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    PL_domain_error(ld, "footype", PL_A(av, 1))
+
+# PORT: test_cpp.cpp throw_domain_cpp1 as pl_throw_domain_cpp1__1
+pl_throw_domain_cpp1__1(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    throw(PlDomainError(ld, "footype", PL_A(av, 1)))
+
+# PORT: test_cpp.cpp throw_domain_cpp2 as pl_throw_domain_cpp2__1
+function pl_throw_domain_cpp2__1(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    PlEx(ld, PL_domain_error(ld, "footype", PL_A(av, 1)))
+    return false                                            # never reached
+end
+
+# PORT: test_cpp.cpp throw_domain_cpp3 as pl_throw_domain_cpp3__1
+function pl_throw_domain_cpp3__1(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    PL_domain_error(ld, "footype", PL_A(av, 1)) || throw(PlFail())
+    PL_clear_exception(ld)                                  # never reached
+    return true
+end
+
+# PORT: test_cpp.cpp throw_domain_cpp4 as pl_throw_domain_cpp4__1
+pl_throw_domain_cpp4__1(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    PlException_plThrow(ld, PlDomainError(ld, "footype", PL_A(av, 1)))
+
+# PORT: test_cpp.cpp throw_instantiation_error_cpp as pl_throw_instantiation_error_cpp__1
+pl_throw_instantiation_error_cpp__1(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    throw(PlInstantiationError(ld, PL_A(av, 1)))
+
+# PORT: test_cpp.cpp throw_uninstantiation_error_cpp as pl_throw_uninstantiation_error_cpp__1
+pl_throw_uninstantiation_error_cpp__1(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    throw(PlUninstantiationError(ld, PL_A(av, 1)))
+
+# PORT: test_cpp.cpp throw_representation_error_cpp as pl_throw_representation_error_cpp__1
+pl_throw_representation_error_cpp__1(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    throw(PlRepresentationError(ld, PlTerm_as_string(ld, PL_A(av, 1))))
+
+# PORT: test_cpp.cpp throw_type_error_cpp as pl_throw_type_error_cpp__2
+pl_throw_type_error_cpp__2(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    throw(PlTypeError(ld, PlTerm_as_string(ld, PL_A(av, 1)), PL_A(av, 2)))
+
+# PORT: test_cpp.cpp throw_and_check_error_cpp as pl_throw_and_check_error_cpp__2
+"`throw_and_check_error_cpp(+Type, +T)`: a type error, its term looked at on the way."
+function pl_throw_and_check_error_cpp__2(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    A1, A2 = PL_A(av, 1), PL_A(av, 2)
+    try
+        throw(PlTypeError(ld, PlTerm_as_string(ld, A1), A2))
+    catch e
+        e isa PlException{T} || rethrow()
+        e_t = PlException_term(ld, e)                       # error(type_error(A1, A2), _)
+        PlCheckFail(PlTerm_name(ld, e_t) == mk_sym(T, :error))
+        PlCheckFail(PlTerm_arity(ld, e_t) == 2)
+        e1 = PlTerm_at(ld, e_t, 1)
+        PlCheckFail(PlTerm_name(ld, e1) == mk_sym(T, :type_error))
+        PlCheckFail(PlTerm_as_string(ld, PlTerm_at(ld, e1, 1)) == PlTerm_as_string(ld, A1))
+        PlCheckFail(PL_compare(ld, PlTerm_at(ld, e1, 2), A2) == 0)
+        rethrow()
+    end
+    return true
+end
+
+# PORT: test_cpp.cpp throw_domain_error_cpp as pl_throw_domain_error_cpp__2
+pl_throw_domain_error_cpp__2(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    throw(PlDomainError(ld, PlTerm_as_string(ld, PL_A(av, 1)), PL_A(av, 2)))
+
+# PORT: test_cpp.cpp throw_existence_error_cpp as pl_throw_existence_error_cpp__2
+pl_throw_existence_error_cpp__2(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    throw(PlExistenceError(ld, PlTerm_as_string(ld, PL_A(av, 1)), PL_A(av, 2)))
+
+# PORT: test_cpp.cpp throw_permission_error_cpp as pl_throw_permission_error_cpp__3
+pl_throw_permission_error_cpp__3(ld::PL_local_data{T}, av::PlTermv) where {T} = throw(
+    PlPermissionError(
+        ld, PlTerm_as_string(ld, PL_A(av, 1)), PlTerm_as_string(ld, PL_A(av, 2)), PL_A(av, 3)
+    )
+)
+
+# PORT: test_cpp.cpp throw_resource_error_cpp as pl_throw_resource_error_cpp__1
+pl_throw_resource_error_cpp__1(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    throw(PlResourceError(ld, PlTerm_as_string(ld, PL_A(av, 1))))
+
+# PORT: test_cpp.cpp ten as pl_ten__10
+"`ten(-A1, ..., -A10)`: a term of each kind."
+function pl_ten__10(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    PlCheckFail(PlTerm_unify_term(ld, PL_A(av, 1), PlTerm_atom_t(ld, PlAtom(ld, "one"))))
+    PlCheckFail(PlTerm_unify_atom_t(ld, PL_A(av, 2), PlAtom(ld, "two")))
+    PlCheckFail(PlTerm_unify_atom(ld, PL_A(av, 3), "three"))
+    PlCheckFail(PlTerm_unify_integer(ld, PL_A(av, 4), 4))
+    PlCheckFail(PlTerm_unify_float(ld, PL_A(av, 5), 5.0))
+    PlCheckFail(PlTerm_unify_string(ld, PL_A(av, 6), "six"))
+    PlCheckFail(PlTerm_unify_functor(ld, PL_A(av, 7), PlFunctor(ld, "seven", 1)))
+    PlCheckFail(PlTerm_unify_string(ld, PlTerm_at(ld, PL_A(av, 7), 1), "SEVEN"))
+    PlCheckFail(PlTerm_unify_nil(ld, PL_A(av, 8)))
+    PlCheckFail(PlWrap(ld, PL_unify_bool(ld, PL_A(av, 9), true)))
+    hd = PlTerm_var(ld)
+    tl = PlTerm_var(ld)
+    PlCheckFail(PlWrap(ld, PL_unify_list(ld, PL_A(av, 10), hd, tl)))
+    PlCheckFail(PlTerm_unify_atom(ld, hd, "hd"))
+    PlCheckFail(PlTerm_unify_nil(ld, tl))
+    return true
+end

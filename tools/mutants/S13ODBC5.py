@@ -1,0 +1,51 @@
+# tools/mutants/S13ODBC5.py — the mutation battery of S13ODBC4 and S13ODBC5 (packages/odbc: odbc.c 2284-4670, the
+# parts that call no driver). Format: tools/mutate_drive.py's. NOT RUN when written (edit-only): no mutant has a
+# verdict yet.
+E_ = "packages/odbc/odbc_exec.jl"
+D = "packages/odbc/odbc_data.jl"
+TARGETS = ["test/library/test_s13odbc3.jl", "test/library/test_s13odbc5.jl"]
+
+MUTANTS = [
+    dict(id="ODBC5-1 a named SQL type answers another name", file=E_, targets=TARGETS,
+         old='        t == type && return text\n    end\n    return "?"\nend\n\n# PORT: odbc.c pltypes',
+         new='        t != type && return text\n    end\n    return "?"\nend\n\n# PORT: odbc.c pltypes'),
+    dict(id="ODBC5-2 the Prolog type names of time and date are swapped", file=E_, targets=TARGETS,
+         old='(SQL_PL_TIME, "time"), (SQL_PL_DATE, "date")',
+         new='(SQL_PL_TIME, "date"), (SQL_PL_DATE, "time")'),
+    dict(id="ODBC5-3 the C type slong is named sbigint", file=E_, targets=TARGETS,
+         old='(SQL_C_SLONG, "slong")',
+         new='(SQL_C_SLONG, "sbigint")'),
+    dict(id="ODBC5-4 the domain of a bad Prolog type", file=E_, targets=TARGETS,
+         old='odbc_domain_error(ld, t, "sql_prolog_type")',
+         new='odbc_domain_error(ld, t, "sql_type")'),
+    dict(id="ODBC5-5 a date's month and day are swapped", file=D, targets=TARGETS,
+         old='return DATE_STRUCT(v[1] % SQLSMALLINT, v[2] % SQLUSMALLINT, v[3] % SQLUSMALLINT)',
+         new='return DATE_STRUCT(v[1] % SQLSMALLINT, v[3] % SQLUSMALLINT, v[2] % SQLUSMALLINT)'),
+    dict(id="ODBC5-6 a time's hour and minute are swapped", file=D, targets=TARGETS,
+         old='return TIME_STRUCT(v[1] % SQLUSMALLINT, v[2] % SQLUSMALLINT, v[3] % SQLUSMALLINT)',
+         new='return TIME_STRUCT(v[2] % SQLUSMALLINT, v[1] % SQLUSMALLINT, v[3] % SQLUSMALLINT)'),
+    dict(id="ODBC5-7 a timestamp's fraction is its second", file=D, targets=TARGETS,
+         old='            v[7] % SQLUINTEGER\n',
+         new='            v[6] % SQLUINTEGER\n'),
+    dict(id="ODBC5-8 the fraction is 8 digits", file=D, targets=TARGETS,
+         old='_odbc_0d(stamp.fraction % Int32, 9)',
+         new='_odbc_0d(stamp.fraction % Int32, 8)'),
+    dict(id="ODBC5-9 the trailing zeros stay", file=D, targets=TARGETS,
+         old="return Vector{UInt8}(codeunits(String(rstrip(text, '0'))))",
+         new='return Vector{UInt8}(codeunits(text))'),
+    dict(id="ODBC5-10 a text longer than its column is accepted", file=D, targets=TARGETS,
+         old='len > prm.length_ind[] && return odbc_representation_error(ld, head, "column_width")',
+         new='len > prm.length_ind[] + 8 && return odbc_representation_error(ld, head, "column_width")'),
+    dict(id="ODBC5-11 a bound text keeps no length", file=D, targets=TARGETS,
+         old='    unsafe_store!(o, 0x00, length(s) + 1)\n    prm.len_value = len\n',
+         new='    unsafe_store!(o, 0x00, length(s) + 1)\n'),
+    dict(id="ODBC5-12 absolute fetches relatively", file=D, targets=TARGETS,
+         old='orientation = if is(:absolute, 1)\n        SQL_FETCH_ABSOLUTE',
+         new='orientation = if is(:absolute, 1)\n        SQL_FETCH_RELATIVE'),
+    dict(id="ODBC5-13 a bad fetch option is a type error", file=D, targets=TARGETS,
+         old='odbc_domain_error(ld, param, "fetch_option")',
+         new='odbc_type_error(ld, param, "fetch_option")'),
+    dict(id="ODBC5-14 the created statements answer is the freed count", file=D, targets=TARGETS,
+         old='return unify_int_arg(ld, 1, what, st.statistics.statements_created) &&',
+         new='return unify_int_arg(ld, 1, what, st.statistics.statements_freed) &&'),
+]

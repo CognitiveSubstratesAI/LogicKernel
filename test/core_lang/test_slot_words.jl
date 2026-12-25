@@ -7,7 +7,7 @@
 #     the source leaves the copy as it was;
 #   * `_slot_link!` (`linkValI` on words): an unbound cell gives its reference, a cell bound to a cell
 #     the reference of the unbound one, a cell bound to an atom or a compound that word;
-#   * a slot never written (the word 0) is refused on its read;
+#   * a slot never written (the word 0) reads as an unbound local variable, as upstream's (S13LV1; refused before);
 #   * the local stack's growth keeps `slots` and `slot_values` the same length, the new words 0.
 using Test, LogicKernel
 const LK = LogicKernel
@@ -89,11 +89,11 @@ end
     @test LK._is_gcompound(ld2.slots[e]) && lk_eq(lk_answer(ld2, e - 1), _sw_f(_sw_sym(:y)))
 end
 
-@testset "a slot never written is refused on its read" begin
+@testset "a slot never written reads as an unbound local variable" begin
     ld, _, _, _ = _sw_engine()
     p = length(ld.slots)
     @test ld.slots[p] == 0
-    @test_throws ErrorException LK._deref_loc(ld, -p)
+    @test LK._deref_loc(ld, -p) == (LK.DU_CELL, LK.word(0), -p)
 end
 
 @testset "the local stack grows both vectors, the new words 0" begin

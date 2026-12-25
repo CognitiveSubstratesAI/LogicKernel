@@ -45,7 +45,7 @@ _rb_copy() = LK.copy_info(1, Int[], 0, 0)
 _rb_le(w::UInt64) = UInt8[(w >> (8 * i)) % UInt8 for i in 0:7]
 
 "A record of the term type `T` with nothing in it."
-_rb_record(::Type{T}) where {T} = LK.record{T}(0, 0, UInt8[], T[])
+_rb_record(::Type{T}) where {T} = LK.record{T}(0, 0, LK.R_NOLOCK, UInt8[], T[])
 
 "The list of `key` in `gd`, with `n` references of empty records linked at its end."
 function _rb_list(gd::LK.PL_global_data{T}, key::LK.word, n::Int) where {T}
@@ -252,9 +252,9 @@ end
 end
 
 @testset "pl-rec.c freeRecord, unallocRecordRef, PL_erase_external" begin
-    rec = _rb_record(_RB)
-    @test LK.freeRecord(rec) === true
     gd = LK.PL_global_data{_RB}()
+    rec = _rb_record(_RB)
+    @test LK.freeRecord(gd, rec) === true
     _, refs = _rb_list(gd, LK.consInt(1), 1)
     r = refs[1]
     @test LK.unallocRecordRef(r) === nothing
@@ -262,7 +262,7 @@ end
     @test r.flags == UInt32(0)
     @test LK.PL_erase_external(UInt8[1, 2, 3]) === true
     # freeRecordRef calls freeRecord and drops the record
-    LK.freeRecordRef(r)
+    LK.freeRecordRef(gd, r)
     @test r.record === nothing
 end
 
@@ -273,7 +273,7 @@ end
     refs[2].flags |= LK.R_ERASED
     refs[3].flags |= LK.R_DBREF
     @test all(r -> r.record !== nothing && (r.flags & LK.R_NOLOCK) == 0, refs)
-    @test LK.unallocRecordList(rl) === nothing
+    @test LK.unallocRecordList(gd, rl) === nothing
     for r in refs
         @test r.record === nothing                          # every record freed
         @test (r.flags & LK.R_NOLOCK) != 0                  # after R_NOLOCK was set
@@ -287,10 +287,10 @@ end
     # the empty list
     gd = LK.PL_global_data{_RB}()
     empty_list = LK.lookupRecordList(gd, LK.consInt(2))
-    @test LK.unallocRecordList(empty_list) === nothing
+    @test LK.unallocRecordList(gd, empty_list) === nothing
     # free_recordlist_symbol is unallocRecordList on the table's value
     rl, refs = _rb_list(gd, key, 2)
-    @test LK.free_recordlist_symbol(key, rl) === nothing
+    @test LK.free_recordlist_symbol(gd, key, rl) === nothing
     @test all(r -> r.record === nothing && (r.flags & LK.R_NOLOCK) != 0, refs)
     # cleanupRecords gives every list to it, then drops the tables
     gd = LK.PL_global_data{_RB}()

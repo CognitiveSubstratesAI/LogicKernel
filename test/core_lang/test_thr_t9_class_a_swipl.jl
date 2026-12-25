@@ -73,10 +73,14 @@ const _SEND2 = LK.pl_thread_send_message2_va
 
 _opts(xs::_R...) = _rlist(xs...)
 
-# create a thread running `goal`: `(ok, id reference, record)`; the record is the last one allocated
+# create a thread running `goal`: `(ok, id reference, record)`; the record is the one in the slot handed out
+# the id `alloc_thread` hands out next: the slot freed last, else the next one never used
+_next_tid(gd)::Int =
+    isempty(gd.thread.free) ? gd.thread.highest_allocated + 1 : last(gd.thread.free)
 function _create(gd, ld, goal::_R, opts::_R)
+    tid = _next_tid(gd)
     ok, t0 = _call(ld, _CREATE3, goal, _ref_var(ld), opts)
-    return ok, t0 + 1, ok ? gd.thread.infos[gd.thread.highest_allocated] : nothing
+    return ok, t0 + 1, ok ? gd.thread.infos[tid] : nothing
 end
 
 # the task of a thread has ended (a bounded wait, not thread_join)

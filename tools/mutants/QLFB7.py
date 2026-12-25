@@ -5,22 +5,31 @@
 # QLFB.py: that one holds 288 rows and a matrix is at most 256 jobs (tools/mutate_ci.py plan).
 # Format: tools/mutate_drive.py's (as QLFB.py): `id`, `file`, `old` (must occur EXACTLY once), `new`. Each id names the function it KILLs.
 # Verdicts: written by the battery, not yet run (no Julia was run by the coding agent; the `old` strings were counted once by a script at write time).
-# TARGETS (audit D-0238): only test/core_lang/test_qlfb_save.jl calls these functions (nothing else saves a state file by them).
-TARGETS = ["test/core_lang/test_qlfb_save.jl"]
+# TARGETS (audit D-0238): test_qlfb_save.jl calls these functions; since QLFB8/QLFB11 the save-side writers (test_qlfb_save2.jl) and the predicates that
+# write into an open state (test_qlfb9_load.jl: `$map_id` maps an atom the XR writers then write) reach putAtom and saveXR* as well.
+TARGETS = ["test/core_lang/test_qlfb_save.jl", "test/core_lang/test_qlfb_save2.jl", "test/core_lang/test_qlfb9_load.jl"]
 Q = "src/pl-qlf.jl"
 MUTANTS = [
     dict(id='QLFB7-U1 saveUCSAtom counts the wide text in bytes, not code points (KILL `saveUCSAtom / putAtom`)',
-         file=Q, targets=TARGETS,
+         file="src/pl-fli.jl", targets=TARGETS,
          old='len = a.length ÷ sizeof(UInt32)',
          new='len = a.length'),
     dict(id='QLFB7-A1 putAtom writes a text atom as a blob (the type test inverted) (KILL `saveUCSAtom / putAtom`)',
          file=Q, targets=TARGETS,
          old='if a.type != text_atom\n        Sputc(XR_BLOB, fd)',
          new='if a.type == text_atom\n        Sputc(XR_BLOB, fd)'),
-    dict(id="QLFB7-A2 putAtom never uses the wide text type's save hook (KILL `saveUCSAtom / putAtom`)",
+    dict(id="QLFB7-A2 putAtom never uses the save hook of a blob type (KILL `saveUCSAtom / putAtom`)",
          file=Q, targets=TARGETS,
-         old='if a.type == ucs_atom                       # a->type->save',
-         new='if false                       # a->type->save'),
+         old='        save = a.type.save\n',
+         new='        save = nothing\n'),
+    dict(id='QLFB7-A7 putAtom leaves the stream clean when a save hook fails (KILL `putAtom / getBlob`)',
+         file=Q, targets=TARGETS,
+         old='Sseterr(fd, SIO_FERR, "Failed to save blob")',
+         new='nothing'),
+    dict(id='QLFB7-A8 getBlob never calls the load hook of a blob type (KILL `putAtom / getBlob`)',
+         file=Q, targets=TARGETS,
+         old='    if load !== nothing\n',
+         new='    if false\n'),
     dict(id='QLFB7-A3 putAtom ignores the identifier map (KILL `saveUCSAtom / putAtom`)',
          file=Q, targets=TARGETS,
          old='    idm = state.idMap\n    if idm !== nothing\n        mapped = lookupHTable(idm, w)\n        if mapped != 0\n            @assert isAtomW(mapped)\n            w = mapped\n        end\n    end\n',
@@ -63,8 +72,8 @@ MUTANTS = [
          new='if xr == ld.atom_nil_w\n        Sputc(XR_CONS, fd)'),
     dict(id='QLFB7-X8 saveXR writes the list constructor as [] (KILL `saveXR`)',
          file=Q, targets=TARGETS,
-         old='if xr == _atom_word!(ld, mk_sym(T, LIST_CONS_NAME))\n        Sputc(XR_CONS, fd)',
-         new='if xr == _atom_word!(ld, mk_sym(T, LIST_CONS_NAME))\n        Sputc(XR_NIL, fd)'),
+         old='if xr == ATOM_dot\n        Sputc(XR_CONS, fd)',
+         new='if xr == ATOM_dot\n        Sputc(XR_NIL, fd)'),
     dict(id='QLFB7-X9 saveXR never refers back to an atom saved before (KILL `saveXR`)',
          file=Q, targets=TARGETS,
          old='savedXRConstant(ld, state, xr) && return nothing\n\n    if isAtomW(xr)',

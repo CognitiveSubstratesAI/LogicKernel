@@ -24,6 +24,9 @@
 # entry of tools/package_blobs.txt, and only while that list is the reviewed one and the pin's. A file that lies at another path
 # here than upstream's is exempt by its own row, at that path only (audit D-1674 item 1; rows "UP-m*", "UP-n*").
 #
+# (10) THE LINES OF THE OWNER'S WORD OF 2026-12-25 (rows "LINE-*"): each passes whole, in the file of its path, and nowhere else;
+# "BLOB-*": the library file that passes by path and blob id; "UP-p*": the pin's file and the reviewed lists.
+#
 # SEAM: LOGICKERNEL_DTERM_TOOLS=<a copy of tools/> (githooks/dterm.sh, githooks/pre-push, prepush.sh are read from
 # it): the mutation proof runs this very file against hand-broken copies (evidence/HOOKTERM1/mutation_proof.sh).
 # The strong terms below are assembled from pieces so that this file does not match the grep it tests.
@@ -118,8 +121,17 @@ SPEC=(
     'size of data-seg''ment (bytes)'
     'throw/1  to  abo''rt some'
     ':econnabo''rted'
+    'abo''rt_transaction'
+    'Java_org_jpl7_fli_Prolog_action_1abo''rt'
+    '"action_abo''rt"'
+    '_sym_is(w, :seg''ment)'
+    '"WARNING: mapped exception to abo''rt due to stack overflow\n"'
+    '"Cannot wrap abo''rt exception\n"'
+    'PLEV_ABO''RT'
+    'test_seg''ment_messages'
+    'seg''ment_to_template/2'
 )
-SPEC_N=61
+SPEC_N=70
 if [ "${#D0164_ALLOW[@]}" = "${#SPEC[@]}" ] && [ "${#SPEC[@]}" = "$SPEC_N" ] && [ "${D0164_ALLOW[*]}" = "${SPEC[*]}" ]; then
     ok "the allowlist is the reviewed list of D-0650 item 1 and its later rulings ($SPEC_N tokens, in order)"
 else bad "the allowlist differs from the reviewed list" "has ${#D0164_ALLOW[@]}: ${D0164_ALLOW[*]}"; fi
@@ -517,6 +529,27 @@ refused "CLIB-v7: another errno name" ":conn${ABO}ed"
 refused "CLIB-v8: a listed name beside an unlisted word" "remove_last_$SEGM(s, 0, 1)  # the $SEGM"
 refused "CLIB-v9: the same call with other arguments" "enc($SEGM, 'x', B)"
 refused "CLIB-j1: a listed name in joined pieces" 's = "remove_last_seg" * "ment"'
+# --- 2026-12-24, the owner's word: nine fixed upstream names outside upstream's own files (rows "NINE-*") ----------------
+for i in $(seq 61 69); do
+    t="${SPEC[$i]}"
+    allowed "NINE-t$i: the plain allowlisted text passes: $t" "  x $t "
+    refused "NINE-g$i: the text glued into a longer name: $t" "  my${t}Longer"
+    refused "NINE-w$i: the text beside an unlisted word: $t" "  x $t  # the $ABO of a $SEGM"
+done
+refused "NINE-v1: the function name without its second half" "${ABO}_txn(db)"
+refused "NINE-v2: another native of the same class" "Java_org_jpl7_fli_Prolog_$ABO"
+refused "NINE-v3: the native's name without its quotes" "action_$ABO"
+refused "NINE-v4: a longer name in the quotes" "\"action_${ABO}ed\""
+refused "NINE-v5: the comparison with another variable" "_sym_is(x, :$SEGM)"
+refused "NINE-v6: the comparison with another atom" "_sym_is(w, :${SEGM}s)"
+refused "NINE-v7: another warning of that function" "\"WARNING: $ABO due to stack overflow\\n\""
+refused "NINE-v8: the warning's words without their literal" "mapped exception to $ABO due to stack overflow"
+refused "NINE-v9: another fatal message" "\"Cannot wrap $ABO\\n\""
+refused "NINE-v10: another event constant" "PLEV_${ABO}ED"
+refused "NINE-v11: another test predicate" "test_${SEGM}_message"
+refused "NINE-v12: the predicate with another arity" "${SEGM}_to_template/3"
+refused "NINE-v13: the words alone" "the $ABO, the $SEGM"
+refused "NINE-j1: a listed name in joined pieces" 's = "abo" * "rt_transaction"'
 
 # d0164_added: the two exempt paths are exempt from the joined rule only, by exact path
 mkdiff() { printf 'diff --git a/%s b/%s\n--- a/%s\n+++ b/%s\n@@ -0,0 +1 @@\n' "$1" "$1" "$1" "$1"; shift; printf '+%s\n' "$@"; }
@@ -532,6 +565,213 @@ done
 mkdiff src/a.jl "++ b/tools/test_dterm.sh" "$JOINED" | dhits > /dev/null && ok "D1616-x4: an added line that looks like a header exempts nothing" || bad "D1616-x4: a content line spoofs the exempt path"
 { mkdiff tools/test_dterm.sh "x"; mkdiff src/a.jl "$JOINED"; } | dhits > /dev/null && ok "D1616-x5: the exemption ends with its file" || bad "D1616-x5: the exemption leaks into the next file"
 mkdiff src/a.jl "++x the $ABO" | dhits > /dev/null && ok "D1616-x6: an added line that starts with a plus is read" || bad "D1616-x6: an added line that starts with a plus is skipped"
+
+# --- 2026-12-25, the owner's word: exact lines, each in the file of its path (rows "LINE-*") -------------------------------
+# The test's own list, so that an entry dropped from dterm.sh fails its own rows. All lines of one kind go through d0164_added in
+# one diff, one file section each; what it prints is what the scan reads. Then every line it printed must still be a hit.
+LSPEC=(
+    'packages/xpce/src/gra/arc.jl:    cx = div(sx + ex + 1, 2)       # center of seg''ment line'
+    'packages/xpce/src/gra/bezier.jl:compute_points_bezier), then test the event point against each seg''ment using distanceLineToPoint.  Passes if any seg''ment'
+    'packages/xpce/src/gra/graphical.jl:        NAME_draw, "Draw line seg''ment from (X1,Y1) to (X2,Y2)"'
+    'packages/xpce/src/gra/line.jl:`extended` is 0, the distance to the line-seg''ment between the two points.'
+    'packages/xpce/src/gra/line.jl:@pce function getDistanceLine(ln::Line, obj::PceAny, seg''ment::BoolObj)::PceInt'
+    'packages/xpce/src/gra/line.jl:        extended = seg''ment != OFF'
+    'packages/xpce/src/gra/line.jl:const T_distance_line = ["to=graphical|point|event", "seg''ment=[bool]"]'
+    'packages/xpce/src/gra/line.jl:    SM(NAME_end, 1, "point", endLine, NAME_tip, "Set end-point of line seg''ment"),'
+    'packages/xpce/src/gra/line.jl:    SM(NAME_start, 1, "point", startLine, NAME_tip, "Set start-point of line seg''ment"),'
+    'packages/xpce/src/gra/path.jl:# PORT: path.c getSeg''mentPath'
+    'packages/xpce/src/gra/path.jl:@pce function getSeg''mentPath(p::Path, pos::Point, accept::PceInt)::Union{Nothing, Point}'
+    'packages/xpce/src/gra/path.jl:# PORT: path.c T_seg''ment as T_seg''ment_path'
+    'packages/xpce/src/gra/path.jl:const T_seg''ment_path = ["near=point|event", "accept=[0..]"]'
+    'packages/xpce/src/gra/path.jl:        NAME_seg''ment, 2, "point", T_seg''ment_path, getSeg''mentPath,'
+    'packages/xpce/src/gra/path.jl:        NAME_event, "Return start-point of closest line-seg''ment"'
+    'packages/xpce/src/gra/pathseg.jl:# Path seg''ments.  A path'\''s <-points is a chain of points.  A plain point is a straight line to it from the previous point.'
+    'packages/xpce/src/gra/visual.jl:        NAME_abo''rt, "Send a ->reset to all contained objects"),'
+    'packages/xpce/src/h/graphics.jl:# PORT: graphics.h iseg''ment'
+    'packages/xpce/src/h/graphics.jl:mutable struct iseg''ment'
+    'packages/xpce/src/h/interface.jl:# PORT: interface.h HOST_ABO''RT'
+    'packages/xpce/src/h/interface.jl:const HOST_ABO''RT = 6               # abo''rt, return to toplevel'
+    'packages/xpce/src/h/names.jl:const NAME_abo''rt = BUILTIN_NAME("abo''rt")'
+    'packages/xpce/src/h/names.jl:const NAME_cra''sh = BUILTIN_NAME("cra''sh")'
+    'packages/xpce/src/h/names.jl:const NAME_seg''ment = BUILTIN_NAME("seg''ment")'
+    'packages/xpce/src/h/names.jl:const NAME_seg''mentBackground = BUILTIN_NAME("seg''ment_background")'
+    'packages/xpce/src/h/names.jl:const NAME_seg''mentBorder = BUILTIN_NAME("seg''ment_border")'
+    'packages/xpce/src/h/names.jl:const NAME_seg''mentPressed = BUILTIN_NAME("seg''ment_pressed")'
+    'packages/xpce/src/ker/trace.jl:    writef(" a\t\tabo''rt\t\tAbo''rt to host-language toplevel\n")'
+    'packages/xpce/src/ker/trace.jl:            if hostAction(HOST_ABO''RT) == 0'
+    'packages/xpce/src/ker/trace.jl:                sendPCE(HostObject(), NAME_abo''rt)'
+    'packages/xpce/src/men/menu.jl:# PORT: menu.c seg''ment_radius'
+    'packages/xpce/src/men/menu.jl:@pce function seg''ment_radius(m::Menu)::Int'
+    'packages/xpce/src/men/menu.jl:        fill = getClassVariableValueObject(m, NAME_seg''mentPressed)'
+    'packages/xpce/src/men/menu.jl:        fill = getClassVariableValueObject(m, NAME_seg''mentBackground)'
+    'packages/xpce/src/men/menu.jl:        border = getClassVariableValueObject(m, NAME_seg''mentBorder)'
+    'packages/xpce/src/men/menu.jl:    r_smooth_box(x, y, w, h, seg''ment_radius(m), fill)'
+    'packages/xpce/src/men/menu.jl:    old = r_colour(getClassVariableValueObject(m, NAME_seg''mentBorder))'
+    'packages/xpce/src/men/menu.jl:            bg = getClassVariableValueObject(m, NAME_seg''mentPressed)'
+    'packages/xpce/src/men/menu.jl:            r = seg''ment_radius(m) - 1'
+    'packages/xpce/src/men/menu.jl:    bg = getClassVariableValueObject(m, NAME_seg''mentBackground)'
+    'packages/xpce/src/men/menu.jl:    r_smooth_box(x, y, w, h, seg''ment_radius(m), bg)'
+    'packages/xpce/src/men/menu.jl:        r = seg''ment_radius(m)'
+    'packages/xpce/src/men/menu.jl:        "Fill of a selected radio button, check box or seg''ment"'
+    'packages/xpce/src/men/menu.jl:        NAME_seg''mentBackground, "colour", "ui_button_background",'
+    'packages/xpce/src/men/menu.jl:        NAME_seg''mentBorder, "colour", "ui_separator",'
+    'packages/xpce/src/men/menu.jl:        "Outline of a choice menu and the lines between its seg''ments"'
+    'packages/xpce/src/men/menu.jl:        NAME_seg''mentPressed, "colour", "ui_button_pressed",'
+    'packages/xpce/src/men/menu.jl:        "Fill of a seg''ment of a choice menu while pressed"'
+    'packages/xpce/src/men/menubar.jl:    SM(NAME_reset, 0, nothing, resetMenuBar, NAME_abo''rt, "Reset menubar after an abo''rt"),'
+    'packages/xpce/src/men/popup.jl:    SM(NAME_reset, 0, nothing, resetPopup, NAME_reset, "Close popup after an abo''rt")'
+    'packages/xpce/src/men/textitem.jl:        NAME_abo''rt, "Remove completer"'
+    'packages/xpce/src/men/textitem.jl:    SM(NAME_reset, 0, nothing, quitCompleterDialogItem, NAME_abo''rt, "Remove completer"),'
+    'packages/xpce/src/msg/var.jl:    IV(NAME_GlobalValue, "any", IV_GET, NAME_abo''rt, "Global value of the var")'
+    'packages/xpce/src/sdl/sdlaudio.jl:SDL_sound'\''s CoreAudio decoder (macOS) cra''shes on a NULL extension, so we pass "" if there is none.  An extension that matches no decoder'
+    'packages/xpce/src/sdl/sdlcamera.jl:# Like the MJPG of many webcams, the JPEG has no Huffman tables (DHT seg''ments): the decoder must use the standard tables, which'
+    'packages/xpce/src/sdl/sdldraw.jl:# PORT: sdldraw.c r_3d_seg''ments'
+    'packages/xpce/src/sdl/sdldraw.jl:@pce function r_3d_seg''ments('
+    'packages/xpce/src/sdl/sdldraw.jl:    n::Int, s::AbstractVector{iseg''ment}, e::Elevation, light::Int'
+    'packages/xpce/src/sdl/sdldraw.jl:# PORT: sdldraw.c distance_seg''ment_point'
+    'packages/xpce/src/sdl/sdldraw.jl:function distance_seg''ment_point('
+    'packages/xpce/src/sdl/sdldraw.jl:        dist = distance_seg''ment_point(cx, cy, nx, ny, x, y)'
+    'packages/xpce/src/sdl/sdlvideo.jl:    interrupt::Threads.Atomic{Int}     # abo''rt blocking calls'
+    'packages/xpce/src/sdl/vid_ffmpeg.jl:few short seg''ments.'
+    'packages/xpce/src/sdl/vid_ffmpeg.jl:            av_dict_set(d, "hls_flags", "delete_seg''ments", 0)'
+    'packages/xpce/src/txt/editor.jl:    abo''rtIsearchEditor(e, OFF)'
+    'packages/xpce/src/txt/editor.jl:# PORT: editor.c abo''rtIsearchEditor'
+    'packages/xpce/src/txt/editor.jl:@pce function abo''rtIsearchEditor(e::Editor, save_mark::BoolObj)::status'
+    'packages/xpce/src/txt/editor.jl:        abo''rtIsearchEditor(e, save_mark)'
+    'packages/xpce/src/txt/editor.jl:        abo''rtIsearchEditor(e, OFF)'
+    'packages/xpce/src/txt/keybinding.jl:        NAME_abo''rt, "Reset <-receiver and <-prefix"),'
+    'packages/xpce/src/txt/terminal_2.jl:    # abo''rt: give back view and hit'
+    'packages/xpce/src/txt/terminal_5.jl:            # Count characters in this same-flags + same-armed seg''ment and build its UTF-8 span. Wide-char placeholders (code==0)'
+    'packages/xpce/src/txt/terminal_5.jl:            # inherit the preceding cell'\''s flags and are skipped in the UTF-8 output. We walk both the char array (seg''ment) and'
+    'packages/xpce/src/txt/terminal_5.jl:            seg''ment = 0'
+    'packages/xpce/src/txt/terminal_5.jl:            while seg''ment < left'
+    'packages/xpce/src/txt/terminal_5.jl:                cell = s[seg''ment + 1]'
+    'packages/xpce/src/txt/terminal_5.jl:                # status; keep them in the current seg''ment so a wide glyph and its placeholder share one r_clear + paint_chunks'
+    'packages/xpce/src/txt/terminal_5.jl:                    cell_armed = start + seg''ment >= armed_from && start + seg''ment < armed_to'
+    'packages/xpce/src/txt/terminal_5.jl:                seg''ment += 1'
+    'packages/xpce/src/txt/terminal_5.jl:            cx[] = trunc(Int, cx[] + chars_columns(s, seg''ment) * b.cw)'
+    'packages/xpce/src/txt/terminal_5.jl:                    while ci < seg''ment'
+    'packages/xpce/src/txt/terminal_5.jl:                        while ci < seg''ment && s[ci + 1].flags.width == 0 &&'
+    'packages/xpce/src/txt/terminal_5.jl:                s, seg''ment, text[t:(ut - 1)], ulen, x0, ty, ty - b.cb, b.ch, icw, font,'
+    'packages/xpce/src/txt/terminal_5.jl:            start += seg''ment'
+    'packages/xpce/src/txt/terminal_5.jl:Sum display column widths for `len` text_char_terminal cells. Used by the paint loop for fixed-font line seg''ments where each cell may have a'
+    'packages/xpce/src/txt/textbuffer.jl:        nbreaks < MAX_WORDS - 1 && (nbreaks += 1)      # avoid cra''sh'
+    'packages/xpce/src/txt/textbuffer.jl:        for seg''ment in 0:2'
+    'packages/xpce/src/txt/textimage.jl:        DEFAULT, "Reset <-pointed after an abo''rt"),'
+    'packages/xpce/src/win/window.jl:    SM(NAME_reset, 0, nothing, resetWindow, DEFAULT, "Reset window after an abo''rt"),'
+    'packages/xpce/test/booted_menus.jl:    (:ClassMenu, X.NAME_seg''mentBackground, c("choice_bg")),'
+    'packages/xpce/test/booted_menus.jl:    (:ClassMenu, X.NAME_seg''mentBorder, c("choice_border")),'
+    'packages/xpce/test/booted_menus.jl:    (:ClassMenu, X.NAME_seg''mentPressed, c("choice_pressed")),'
+    'packages/libedit/libedit4pl-win.jl:    w.get_overlapped_result(hPipe, ov, true)                    # ERROR_OPERATION_ABO''RTED'
+    'packages/xpce/test/test_menu.jl:    @test place(m, member(m, 2)) == (68, 0, 68, 20) && X.seg''ment_radius(m) == 6'
+    'packages/xpce/test/test_sdldraw.jl:    @test X.distance_seg''ment_point(0.0, 0.0, 10.0, 0.0, 5.0, 3.0) == 3'
+    'packages/xpce/test/test_sdldraw.jl:    @test X.distance_seg''ment_point(0.0, 0.0, 10.0, 0.0, 13.0, 4.0) == 5'
+    'packages/xpce/test/test_sdldraw.jl:    @test X.distance_seg''ment_point(1.0, 1.0, 1.0, 1.0, 4.0, 5.0) == 5'
+    'packages/xpce/test/test_sdldraw.jl:        s = [X.iseg''ment(2, 3, 8, 3), X.iseg''ment(8, 3, 8, 9), X.iseg''ment(8, 9, 14, 9)]'
+    'packages/xpce/test/test_sdldraw.jl:        px = drawing(() -> X.r_3d_seg''ments(2, s, elevation(1), 0))'
+    'packages/xpce/test/test_trace.jl:        "\nXPCE Tracer options:\n a\t\tabo''rt\t\tAbo''rt to host-language toplevel\n", out'
+    'packages/xpce/test/test_vid_ffmpeg.jl:        ["hls_time" => "2", "hls_list_size" => "6", "hls_flags" => "delete_seg''ments"]'
+    'src/pl-ext.jl:# NOT PORTED: `pl_cra''sh` (`#if O_DEBUG`), which writes to address 0 to show how the system reacts.'
+    'packages/ssl/test_ssl.pl:'$'\t''    thread_signal(Id, abo''rt),'
+    'packages/ssl/test_ssl.pl:abo''rt_verify_hook(_,_,_,_,Error):-'
+    'packages/ssl/test_ssl.pl:test('\''Confirm that a failure in the verification callback triggers a connection abo''rt'\'', Status = error(_)):-'
+    'packages/ssl/test_ssl.pl:test('\''Confirm that an exception in the verification callback triggers a connection abo''rt'\'', Status = error(_)):-'
+    'packages/ssl/test_ssl.pl:    do_verification_test(17, try_ssl_client('\''www.example.com'\'', abo''rt_verify_hook), _, Status).'
+    'tools/package_blobs.txt:100644 blob 671f5908fd748a79754c2bf660df6d9eb0ecf20e'$'\t''packages/xpce/prolog/lib/trace/icons/abo''rt.svg'
+    'packages/clib/nonblockio.jl:    Libc.ENETUNREACH => :enetunreach, Libc.ECONNABO''RTED => :econnabo''rted,'
+    'test/core_lang/test_s13divwam_print_wb.jl:# fails counts as printed, pl-error.c:1054-1057) and the more urgent of the two balls stays pending: the abo''rt'
+    'test/core_lang/test_s13divwam_print_wb.jl:    # an abo''rt: its class is above the pending error/2'\''s, so it replaces it in `exception_bin` (pl-fli.c PL_raise_exception,'
+    'test/core_lang/test_s13divwam_print_wb.jl:    abo''rt = LK.mk_expr(_DWP, _DWP[LK.mk_sym(_DWP, :unwind), LK.mk_sym(_DWP, :abo''rt)])'
+    'test/core_lang/test_s13divwam_print_wb.jl:    body = LK.mk_expr(_DWP, _DWP[LK.mk_sym(_DWP, :throw), abo''rt])'
+    'test/core_lang/test_s13divwam_print_wb.jl:    @test text == "Could not print message for exception:\n\tunwind(abo''rt)\n"'
+    'packages/xpce/src/ker/debug.jl:        msg = "Seg''mentation violation"'
+    'packages/xpce/src/ker/self.jl:# PORT: self.c cra''shPce'
+    'packages/xpce/src/ker/self.jl:@pce function cra''shPce(pce::Pce)::status'
+    'packages/xpce/src/ker/self.jl:        NAME_cra''sh, 0, nothing, cra''shPce,'
+    'packages/xpce/src/ker/self.jl:        NAME_debugging, "Write in an illegal address to force a cra''sh"'
+)
+LSPEC_N=119
+if [ "${#LSPEC[@]}" = "$LSPEC_N" ] && [ "${#D0164_PATH_LINES[@]}" = "$LSPEC_N" ] && [ "${D0164_PATH_LINES[*]}" = "${LSPEC[*]}" ]; then
+    ok "LINE-list: the lines are the reviewed list ($LSPEC_N entries, in order)"
+else bad "LINE-list: the lines differ from the reviewed list" "has ${#D0164_PATH_LINES[@]}, want $LSPEC_N"; fi
+# linekind KIND PATH LINE — sets LP and LL, the path and the added line of one kind
+linekind() {
+    local t=""
+    LP="$2" LL="$3"
+    case "$1" in
+    t) ;;
+    g) shopt -s nocasematch; [[ "$3" =~ $TERMS164 ]] && t="${BASH_REMATCH[0]}"; shopt -u nocasematch; LL="${3/"$t"/my${t}Longer}" ;;
+    w) LL="$3  # the $ABO of a $SEGM" ;;
+    p) LP="src/other.jl" ;;
+    q) LP="x/$2" ;;
+    i) LL=" $3" ;;
+    e) LL="$3 " ;;
+    m) LL="$3; $3" ;;
+    esac
+}
+# lineread KIND — SEEN: the added lines the scan reads, SEEN_N their number, SEEN_H how many of them are hits after the filter
+declare -A SEEN
+lineread() {
+    local e l d="" out
+    for e in "${LSPEC[@]}"; do
+        linekind "$1" "${e%%:*}" "${e#*:}"
+        d+="diff --git a/$LP b/$LP"$'\n'"--- a/$LP"$'\n'"+++ b/$LP"$'\n'"@@ -0,0 +1 @@"$'\n'"+$LL"$'\n'
+    done
+    out="$(printf '%s' "$d" | d0164_added 2> /dev/null)"
+    SEEN=() SEEN_N=0
+    while IFS= read -r l; do [ -z "$l" ] || { SEEN["$l"]=1; SEEN_N=$((SEEN_N + 1)); }; done <<< "$out"
+    SEEN_H="$(printf '%s\n' "$out" | d0164_filter | grep -iE "$TERMS164" | grep -vcF "${D0164_JOINED_MARK%% *}")"
+}
+# HOLDS: the entries whose own line holds a strong term
+declare -A HOLDS
+while IFS=: read -r n _; do HOLDS[$((n - 1))]=1; done < <(printf '%s\n' "${LSPEC[@]#*:}" | grep -niE "$TERMS164")
+lineread t
+for i in "${!LSPEC[@]}"; do
+    e="${LSPEC[$i]}"; linekind t "${e%%:*}" "${e#*:}"
+    if [ -z "${HOLDS[$i]:-}" ]; then bad "LINE-t$((i + 1)): the line holds no strong term: $e"
+    elif [ -n "${SEEN["+$LL"]:-}" ]; then bad "LINE-t$((i + 1)): the line is read in its own file: $e"
+    else ok "LINE-t$((i + 1)): the line passes in its own file: $e"; fi
+done
+[ "$SEEN_N" = 0 ] && ok "LINE-t: nothing else of that diff is read" || bad "LINE-t: $SEEN_N lines are read"
+for k in "g:the term glued into a longer name" "w:an unlisted word beside it" "p:in another file" "q:below a longer path that ends in its own" \
+    "i:one blank more before it" "e:one blank more after it" "m:the line twice on one line"; do
+    lineread "${k%%:*}"
+    for i in "${!LSPEC[@]}"; do
+        e="${LSPEC[$i]}"; linekind "${k%%:*}" "${e%%:*}" "${e#*:}"
+        [ -n "${SEEN["+$LL"]:-}" ] && ok "LINE-${k%%:*}$((i + 1)): refused, ${k#*:}: $e" || bad "LINE-${k%%:*}$((i + 1)): NOT refused, ${k#*:}: $e"
+    done
+    [ "$SEEN_N $SEEN_H" = "$LSPEC_N $LSPEC_N" ] && ok "LINE-${k%%:*}: all $LSPEC_N lines are read, and each one is a hit" || bad "LINE-${k%%:*}: $SEEN_N lines are read, $SEEN_H hits, want $LSPEC_N"
+done
+# near misses: a sibling of a listed text, and the ways past the key
+line_refused() { mkdiff "$2" "$3" | dhits > /dev/null && ok "$1" || bad "$1: NOT refused"; }
+TM=packages/xpce/src/txt/terminal_5.jl SF=packages/xpce/src/ker/self.jl
+line_refused "LINE-v1: the short line with another number" $TM "            $SEGM = 1"
+line_refused "LINE-v2: the short line without its indent" $TM "$SEGM = 0"
+line_refused "LINE-v3: a listed line of one file in another listed file" $SF "            $SEGM = 0"
+line_refused "LINE-v4: the bare word in a listed file" $SF "$CRA"
+line_refused "LINE-v5: the function with another argument type" $SF "@pce function ${CRA}Pce(pce::PceAny)::status"
+line_refused "LINE-v6: the class row with another arity" $SF "        NAME_$CRA, 1, nothing, ${CRA}Pce,"
+line_refused "LINE-v7: another message of that function" packages/xpce/src/ker/debug.jl "        msg = \"Seg""mentation fault\""
+line_refused "LINE-v8: a listed line as a comment" $TM "#            $SEGM = 0"
+line_refused "LINE-v9: the path alone, with another line of the file" src/pl-ext.jl "# the $ABO"
+line_refused "LINE-v10: a carriage return at its end" $TM "            $SEGM = 0"$'\r'
+line_refused "LINE-v11: a listed line in joined pieces" $SF 'x = "cra" * "sh"'
+{ mkdiff $TM "x = 1"; mkdiff src/a.jl "            $SEGM = 0"; } | dhits > /dev/null && ok "LINE-v12: the path ends with its file" || bad "LINE-v12: the path of the file before counts"
+mkdiff src/a.jl "++ b/$TM" "            $SEGM = 0" | dhits > /dev/null && ok "LINE-v13: an added line that looks like a header gives no path" || bad "LINE-v13: a content line spoofs the path"
+{ mkdiff $TM "            $SEGM = 0"; printf '+the %s\n' "$ABO"; } | dhits > /dev/null && ok "LINE-v14: the line after a listed one is read" || bad "LINE-v14: the line after a listed one is not read"
+refused "LINE-v15: a listed line without a path (a commit message)" "            $SEGM = 0"
+o="$(mkdiff $TM "            $SEGM = 0" | d0164_added 2>&1 > /dev/null)"
+case "$o" in *"1 line(s) not read"*) ok "LINE-v16: the number of lines let through is said";; *) bad "LINE-v16: lines are let through without a word" "$o";; esac
+
+# the one file outside packages/ that passes by path and blob id (rows "BLOB-*"); the text is hand-made: the diff's id decides
+BLOB=d7265664492e6898b11a97b6da3f81fc9f887552 BLOBP=vendor/swipl-devel/library/sandbox.pl
+blobdiff() { printf 'diff --git a/%s b/%s\nindex %s..%s 100644\n--- a/%s\n+++ b/%s\n@@ -0,0 +1 @@\n+the %s\n' "$2" "$2" 0000000000000000000000000000000000000000 "$1" "$2" "$2" "$ABO"; }
+[ "${D0164_BLOBS[*]}" = "$BLOB $BLOBP" ] && ok "BLOB-list: one file, the reviewed one" || bad "BLOB-list: the files differ from the reviewed list" "${D0164_BLOBS[*]}"
+blobdiff "$BLOB" "$BLOBP" | dhits > /dev/null && bad "BLOB-t: the file is read" || ok "BLOB-t: the file passes at its path with its blob id"
+blobdiff "${BLOB%2}3" "$BLOBP" | dhits > /dev/null && ok "BLOB-v1: with another blob id it is read" || bad "BLOB-v1: another blob id passes"
+blobdiff "$BLOB" vendor/swipl-devel/library/sandbox2.pl | dhits > /dev/null && ok "BLOB-v2: at another path it is read" || bad "BLOB-v2: another path passes"
+blobdiff "$BLOB" library/sandbox.pl | dhits > /dev/null && ok "BLOB-v3: at upstream's path it is read" || bad "BLOB-v3: upstream's path passes"
+blobdiff "${BLOB:0:12}" "$BLOBP" | dhits > /dev/null && ok "BLOB-v4: with an abbreviated blob id it is read" || bad "BLOB-v4: an abbreviated blob id passes"
 
 # --- D-1671 item 3 (2026-12-24): a file that is upstream's own, by path AND blob id (rows "UP-*") ------------------------
 # A scratch repository with real files, read with the call sites' own `git diff --full-index`; the list is a fixture (the
@@ -559,7 +799,7 @@ upcommit() {
     upg commit -q -m files
 }
 # REAL=1: the list, its pin and its SHA-256 are those of the tools/ under test, not the fixture's
-uphits() { [ -n "${REAL:-}" ] || { D0164_LIST="${L:-$UPL/good}"; D0164_PIN="$UPL/PINFILE"; D0164_LIST_SHA256="${H:-$(upsha "$D0164_LIST" 2> /dev/null)}"; }; d0164_added 2> /dev/null | d0164_filter | grep -iE "$TERMS164"; }
+uphits() { [ -n "${REAL:-}" ] || { D0164_LIST="${L:-$UPL/good}"; D0164_PIN="$UPL/PINFILE"; D0164_LIST_SHA256="$PINX ${H:-$(upsha "$D0164_LIST" 2> /dev/null)}"; }; d0164_added 2> /dev/null | d0164_filter | grep -iE "$TERMS164"; }
 updiff() { upg diff "${@:---full-index}" "$UPBASE" HEAD; }
 up_refused() { if (updiff | uphits) > /dev/null; then ok "$1"; else bad "$1: NOT refused"; fi; }
 up_passes() {  # the raw added lines must hold a term, or the row proves nothing
@@ -578,7 +818,7 @@ uplist twice "$PINX" "$(printf '100644 blob %s\t%s' "$BB" "$A")"; L="$UPL/twice"
 uplist outside "$PINX" "$(printf '100644 blob %s\t%s' "$BB" src/x.jl)"; L="$UPL/outside" up_refused "UP-l7: with a list that names a path outside packages/"
 : > "$UPL/empty"; L="$UPL/empty" up_refused "UP-l8: with an empty list"
 if (updiff --abbrev=12 | uphits) > /dev/null; then ok "UP-d1: an abbreviated blob id matches nothing"; else bad "UP-d1: an abbreviated blob id is matched"; fi
-o="$(updiff | (PATH="$BIN_REAL"; D0164_LIST="$UPL/good" D0164_PIN="$UPL/PINFILE" D0164_LIST_SHA256="$(PATH=/usr/bin:/bin upsha "$UPL/good")"; d0164_added 2> /dev/null | d0164_filter | grep -iE "$TERMS164"))"
+o="$(updiff | (PATH="$BIN_REAL"; D0164_LIST="$UPL/good" D0164_PIN="$UPL/PINFILE" D0164_LIST_SHA256="$PINX $(PATH=/usr/bin:/bin upsha "$UPL/good")"; d0164_added 2> /dev/null | d0164_filter | grep -iE "$TERMS164"))"
 [ -n "$o" ] && ok "UP-l9: without sha256sum the list is not used" || bad "UP-l9: the list is used unchecked"
 sed '1s/upstream/Upstream/' "$UPL/a" > "$UPL/a1"
 [ "$(cmp -l "$UPL/a" "$UPL/a1" | wc -l)" = 1 ] && ok "UP-b0: the changed copy differs in exactly one byte" || bad "UP-b0: the changed copy does not differ in one byte"
@@ -629,6 +869,29 @@ if { printf 'diff --cc %s\nindex %s..%s\n--- a/%s\n+++ b/%s\n@@ -0,0 +1 @@\n+the
 # the reader itself: a diff that never reaches the awk refuses
 o="$(updiff | (cat() { return 1; }; d0164_added 2> /dev/null))"
 case "$o" in *"filter unavailable"*) ok "UP-f1: a diff that cannot be read refuses";; *) bad "UP-f1: a diff that cannot be read passes";; esac
+# where the pin is read, and which list counts under it (rows "UP-p*"): a copy of dterm.sh in a tree of its own
+UPT="$SCRATCH/uptree"; mkdir -p "$UPT/tools/githooks" "$UPT/vendor/swipl-devel"
+cp "$TOOLS/githooks/dterm.sh" "$UPT/tools/githooks/"; cp "$UPL/good" "$UPT/tools/package_blobs.txt"
+PINY=2222222222222222222222222222222222222222
+# upentries SUMS — how many entries the copy's list gives when SUMS is the reviewed text
+upentries() { bash -c '. "$1"; D0164_LIST_SHA256="$2"; d0164_upstream 2> /dev/null | wc -l' _ "$UPT/tools/githooks/dterm.sh" "$1"; }
+uprow() { [ "$2" = "$3" ] && ok "$1" || bad "$1" "$3 entries, want $2"; }
+G="$(upsha "$UPL/good")"
+echo "commit: $PINX" > "$UPT/vendor/swipl-devel/PIN"; echo "commit: $PINY" > "$UPT/tools/SWIPL_VERSION"
+uprow "UP-p1: the pin is the one of vendor/swipl-devel/PIN, whatever tools/SWIPL_VERSION says" 3 "$(upentries "$PINX $G")"
+uprow "UP-p2: the list under another pin's line only" 0 "$(upentries "$PINY $G")"
+uprow "UP-p3: the second line of the reviewed text counts as the first does" 3 "$(upentries "$PINY ${G%?}x"$'\n'"$PINX $G")"
+uprow "UP-p4: the pin of one line with the list of another" 0 "$(upentries "$PINX ${G%?}x"$'\n'"$PINY $G")"
+uprow "UP-p5: a part of the SHA-256" 0 "$(upentries "$PINX ${G%?}")"
+uprow "UP-p6: no reviewed list" 0 "$(upentries "")"
+echo "commit: $PINY" > "$UPT/vendor/swipl-devel/PIN"; echo "commit: $PINX" > "$UPT/tools/SWIPL_VERSION"
+uprow "UP-p7: a pin the list does not name, although tools/SWIPL_VERSION names it" 0 "$(upentries "$PINX $G"$'\n'"$PINY $G")"
+echo "no commit" > "$UPT/vendor/swipl-devel/PIN"
+uprow "UP-p8: a pin file without a commit is not passed over" 0 "$(upentries "$PINX $G")"
+rm "$UPT/vendor/swipl-devel/PIN"
+uprow "UP-p9: in a tree without vendor/swipl-devel/PIN the pin is tools/SWIPL_VERSION's" 3 "$(upentries "$PINX $G")"
+[ "$(. "$TOOLS/githooks/dterm.sh"; printf '%s' "$D0164_LIST_SHA256" | sha256sum | cut -c1-16)" = b3efa6ff8376bc12 ] && ok "UP-p10: the reviewed lists are these three" || bad "UP-p10: the reviewed lists are others"
+
 # the two moved files of the real list (audit D-1674 item 1), read with the real list; the files are this repository's
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 for pair in packages/pengines/http/web/js/pengines.js:packages/pengines/web/js/pengines.js packages/swipy/janus.pl:packages/swipy/janus/janus.pl; do

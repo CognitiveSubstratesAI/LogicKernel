@@ -239,11 +239,11 @@ end
     ld = LK.PL_local_data{_TL}(gd)
     dir = LK.tmp_dir(ld)
     pid = Libc.getpid()
-    @test isempty(gd.os_tmp_files) && gd.os_temp_counter == 0
+    @test isempty(gd.os_tmp_files) && (@atomic gd.os_temp_counter) == 0
     # a name only: no file, the registry holds it, the counter went up
     n1, f1 = LK.TemporaryFile(ld, "wb", "", false)
     @test n1 == string(dir, "/swipl_wb_", pid, "_1") && f1 === nothing
-    @test !ispath(n1) && n1 in gd.os_tmp_files && gd.os_temp_counter == 1
+    @test !ispath(n1) && n1 in gd.os_tmp_files && (@atomic gd.os_temp_counter) == 1
     # an empty id and an extension: no `_` for the id, a `.` for the extension
     n2, _ = LK.TemporaryFile(ld, "", "txt", false)
     @test n2 == string(dir, "/swipl_", pid, "_2.txt")
@@ -287,14 +287,14 @@ end
     @test LK.TemporaryFile(ld, "a"^5000, "", false) === LK.ENAMETOOLONG
     @test length(gd.os_tmp_files) == before
     # the limit: PATH_MAX (4096) bytes with the terminating NUL — 4095 characters are made, 4096 refused (swipl's pin: row t16)
-    c = gd.os_temp_counter + 1
+    c = (@atomic gd.os_temp_counter) + 1
     fixed = ncodeunits(string(dir, "/swipl_", "_", pid, "_", c))
     r = LK.TemporaryFile(ld, "a"^(4095 - fixed), "", false)
     @test r isa Tuple && ncodeunits(r[1]) == 4095
-    c = gd.os_temp_counter + 1
+    c = (@atomic gd.os_temp_counter) + 1
     fixed = ncodeunits(string(dir, "/swipl_", "_", pid, "_", c))
     @test LK.TemporaryFile(ld, "a"^(4096 - fixed), "", false) === LK.ENAMETOOLONG
-    @test gd.os_temp_counter == c                                         # the counter goes up before the length is checked
+    @test (@atomic gd.os_temp_counter) == c                                         # the counter goes up before the length is checked
     delete!(gd.os_tmp_files, r[1])
     before = length(gd.os_tmp_files)
     # RemoveTemporaryFiles: the files go, the names of files nobody made are skipped, the registry is empty
@@ -317,7 +317,7 @@ end
     gd2 = LK.PL_global_data{_TL}()
     a, _ = LK.TemporaryFile(ld1, "d", "", false)
     @test a in gd1.os_tmp_files && isempty(gd2.os_tmp_files)
-    @test gd1.os_temp_counter == 1 && gd2.os_temp_counter == 0
+    @test (@atomic gd1.os_temp_counter) == 1 && (@atomic gd2.os_temp_counter) == 0
 end
 
 @testset "tmp files: Sfdopen — a stream on an open descriptor" begin
@@ -347,4 +347,28 @@ end
         @test (s2.flags & LK.SIO_INPUT) != 0 && (s2.flags & LK.SIO_TEXT) == 0
         LK.Sclose(s2)
     end
+end
+
+# LK-ONLY (pl-files.c tmp_file, tmp_file_stream): the base and the extension are read as ISO Latin-1. swipl 10.1.20
+# (C.UTF-8): é gives a name holding U+00E9, U+0101 raises representation_error(encoding). (The bytes on disk differ: see
+# the DIVERGES in src/os/pl-files.jl.)
+@testset "tmp files: the base and the extension are ISO Latin-1" begin
+    LK.ansi_locale_init()                               # before the row's locale: the first use sets it from the environment
+    old, _ = LK._libc_setlocale(LK.LC_CTYPE, nothing)
+    LK._libc_setlocale(LK.LC_CTYPE, "C.UTF-8")          # é has no bytes in a "C" locale
+    mktempdir() do dir
+        f = joinpath(dir, "enc.pl")
+        write(
+            f,
+            "t1(R) :- tmp_file('é', F), ( sub_atom(F, _, _, _, 'swipl_é_') -> R = yes ; R = F ).\n" *
+            "t2(R) :- '$tmp_file_stream'('é', utf8, F, S), close(S), ( sub_atom(F, _, 2, 0, '.é') -> R = yes ; R = F ), delete_file(F).\n" *
+            "t3(R) :- catch(tmp_file('\\x101\\', _), error(R, _), true).\n" *
+            "t4(R) :- catch('$tmp_file_stream'('\\x101\\', utf8, _, _), error(R, _), true).\n"
+        )
+        out, _, _ = kernel_lines(f, ["t1", "t2", "t3", "t4"])
+        yes(n) = "$n c$(_codes(n))/1(a$(_codes("yes")))"
+        rep(n) = "$n c$(_codes(n))/1(c$(_codes("representation_error"))/1(a$(_codes("encoding"))))"
+        @test out == ["ok", yes("t1"), yes("t2"), rep("t3"), rep("t4")]
+    end
+    old === nothing || LK._libc_setlocale(LK.LC_CTYPE, old)
 end

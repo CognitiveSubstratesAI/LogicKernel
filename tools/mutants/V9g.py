@@ -72,9 +72,11 @@ MUTANTS = [
     dict(id="MG7 the cleanup goal runs with the exception pending (no saveWakeup)", file=W, targets=T_CLEAN,
          old='''            wstate = saveWakeup(ld, false)
             if wstate !== nothing
+                startCritical(ld)
                 if arg_cleanup != 0''',
          new='''            wstate = wakeup_state(0, ld.outofstack, UInt32(0))   # no saveWakeup: the exception stays pending
             if wstate !== nothing
+                startCritical(ld)
                 if arg_cleanup != 0'''),
     dict(id="MG8 an exception of the cleanup goal never replaces a pending one (no WAKEUP_KEEP_URGENT_EXCEPTION)", file=W, targets=T_CLEAN,
          old='''                        wstate.flags | WAKEUP_KEEP_URGENT_EXCEPTION''',
@@ -114,14 +116,14 @@ MUTANTS = [
          old='''            frameFinished(ld, FR, FINISH_EXCEPT)''',
          new='''            nothing'''),
     dict(id="MG17 backtracking into the CHP_CATCH of a cleanup frame does not run the handler", file=W, targets=T_CLEAN,
-         old='''                callCleanupHandler(ld, FR, FINISH_FAIL)''',
+         old='''            callCleanupHandler(ld, FR, FINISH_FAIL)''',
          new='''                nothing'''),
     # MG17 SURVIVED the battery of 2026-10-14 (run 38486691571) and looked equivalent: `deep_backtrack`'s
     # first loop leaves the frame right after and `frameFailed` runs the handler for the same reason.
     # REFUTED by the position test added for MG18: the handler then runs where the popped choice
     # point was — its frame lands 9 positions lower than swipl's (78 against 87). Killed by it.
     dict(id="MG18 backtracking into a watched CHP_CATCH does not lower lTop", file=W, targets=T_CLEAN,
-         old='''            setLTop!(ld, db_c.base + SIZEOF_CHOICE) # lTop = (LocalFrame)(BFR+1)''',
+         old='''        setLTop!(ld, db_c.base + SIZEOF_CHOICE) # lTop = (LocalFrame)(BFR+1)''',
          new='''            nothing'''),
     dict(id="MG19 discard_query does not run the handler of the query's own frame", file=W, targets=T_CLEAN,
          old='''        frameFinished(ld, q.frame, FINISH_CUT)''',
@@ -192,8 +194,8 @@ end'''),
          old='''            r = bag.answers[end]''',
          new='''            r = bag.answers[1]'''),
     dict(id="MB10 '$destroy_findall_bag'/0 leaves the bag open", file=BAG, targets=T_FIND,
-         old='''    pop!(ld.bags)                                   # LD->bags->bags = bag->parent''',
-         new='''    nothing'''),
+         old='''        pop!(ld.bags)                               # LD->bags->bags = bag->parent''',
+         new='''        nothing'''),
     dict(id="MB11 '$add_findall_bag' with no bag fails silently", file=BAG, targets=T_FIND,
          old='''    if bag === nothing
         cbag = mk_sym(T, Symbol("findall-bag"))
@@ -286,8 +288,8 @@ end'''),
          new='''        if t == FV_MARK                                     # t == &mark
             continue'''),
     dict(id="MB27 '$free_variable_set'/3 drops the module of the goal", file=P, targets=T_BAGOF,
-         old='''        if mname != 0                                       # PL_put_atom(m, mname);''',
-         new='''        if false'''),
+         old='''        if mname != 0\n''',
+         new='''        if false\n'''),
     dict(id="MB28 a goal that is a compound met before is not taken as the goal", file=P, targets=T_BAGOF,
          old='''            if visitedWord_cells(ld, c)                     # visited(f)
                 if !in_goal && !existential
@@ -314,8 +316,8 @@ end'''),
          old='''                if isVar(ld.gstack[p2]) && (_cp_vm(ld, p2) & _CPV_VARMARK) != 0''',
          new='''                if false'''),
     dict(id="CT4 a compound with a variable below is shared (`same` never cleared)", file=CP, targets=T_COPY,
-         old='''        can_share_cells(ld, a) || return nothing''',
-         new='''        nothing'''),
+         old='        can_share_cells(ld, a, flags) || return nothing\n',
+         new='        nothing\n'),
     # CT5 removed with the code it mutated (59a05eed); ledger: evidence/MUTREFIT/deleted_mutants.tsv
     # CT6 removed with the code it mutated (59a05eed); ledger: evidence/MUTREFIT/deleted_mutants.tsv
     # CT7 removed with the code it mutated (59a05eed); ledger: evidence/MUTREFIT/deleted_mutants.tsv

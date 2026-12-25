@@ -201,6 +201,19 @@ function mk_blob(
     )
 end
 is_blob(t::Term)::Bool = t.kind === SYM && t.blob
+# A text atom known by its handle: key = (handle << 19) | 4 (tag 4 is no other symbol's), `name` its text, `blob` false.
+const _TEXT_BLOB_TAG = UInt64(4)
+function mk_text_blob(::Type{Term{G}}, handle::UInt64, name::Symbol) where {G}
+    handle < _BLOB_MAX_HANDLE ||
+        throw(ArgumentError("mk_text_blob: handle $(repr(handle)) does not fit in 45 bits"))
+    return Term{G}(
+        SYM, true, false, false, false, (handle << _BLOB_HANDLE_SHIFT) | _TEXT_BLOB_TAG, name,
+        nothing, _no_children(Term{G})
+    )
+end
+is_text_blob(t::Term)::Bool = t.kind === SYM && (t.key & UInt64(7)) == _TEXT_BLOB_TAG
+text_blob_handle(t::Term)::UInt64 =
+    is_text_blob(t) ? t.key >> _BLOB_HANDLE_SHIFT : throw(ArgumentError("text_blob_handle: not a text blob"))
 blob_type(t::Term)::Symbol =
     t.blob ? t.name : throw(ArgumentError("blob_type: not a blob"))
 blob_handle(t::Term)::UInt64 =
@@ -210,16 +223,22 @@ blob_rank(t::Term)::Int =
 function sym_text(t::Term)::String
     t.kind === SYM || throw(ArgumentError("sym_text: not a symbol"))
     t.blob && throw(ArgumentError("sym_text: a blob has no text"))
-    return String(t.name)
+    return _sym_decode_text(String(t.name))     # NUL-ATOM-1: `C0 80` -> the character 0 (a text without it: no copy)
 end
 # An interned `Symbol` is never freed and its name is NUL-terminated after the header
-# (`jl_symbol_name`): the byte read in place, `0x00` for `''` (an atom holds no NUL: R1's known gap).
-# Allocation-free: the manifest's AllocCheck entry proves it.
+# (`jl_symbol_name`): the byte read in place, `0x00` for `''`. NUL-ATOM-1: a text that STARTS with the
+# character 0 is stored as `C0 80`, and answers `0x00` as well (upstream's `stringAtom(a)[0]`): the second
+# byte is read only after a `C0`, never past the terminator. Allocation-free (the manifest's AllocCheck
+# entry proves it): two `unsafe_load`s, no `String`.
 function sym_first_byte(t::Term)::UInt8
     t.kind === SYM || throw(ArgumentError("sym_first_byte: not a symbol"))
     t.blob && throw(ArgumentError("sym_first_byte: a blob has no text"))
     s = t.name
-    return GC.@preserve s unsafe_load(Base.unsafe_convert(Ptr{UInt8}, s))
+    GC.@preserve s begin
+        p = Base.unsafe_convert(Ptr{UInt8}, s)
+        b = unsafe_load(p)
+        return (b === 0xc0 && unsafe_load(p, 2) === 0x80) ? 0x00 : b
+    end
 end
 is_nil(t::Term)::Bool = t.kind === SYM && t.reserved && t.name === NIL_NAME   # reserved ⇒ not a blob
 function is_pair(t::Term)::Bool
@@ -447,7 +466,8 @@ function Base.show(io::IO, t::Term)
         if t.blob
             print(io, "<", t.name, ">(0x", string(blob_handle(t); base=16), ")")
         else
-            !t.reserved && t.name === NIL_NAME ? print(io, "'[]'") : print(io, t.name)
+            # NUL-ATOM-1: `show` of a `Symbol` holding `C0 80` throws (`InvalidCharError`): print the decoded text
+            !t.reserved && t.name === NIL_NAME ? print(io, "'[]'") : print(io, sym_text(t))
         end
     elseif t.kind === GND
         show(io, t.gval)
