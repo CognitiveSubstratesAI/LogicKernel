@@ -123,9 +123,9 @@ function _run_lost(gd, ld, goal::_R)::Bool
         LK.putSlotValue!(ld, args + i, child(goal, i + 1), pvm)
     end
     qid = LK.PL_open_query(
-        gd, ld, nothing, LK.PL_Q_NORMAL | LK.PL_Q_EXT_STATUS, proc, args
+        gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS, proc, args
     )
-    ld.alerted = Int32(0)
+    @atomic ld.alerted = Int32(0)
     rc = LK.PL_next_solution(gd, ld, qid)
     LK.PL_close_query(ld, qid)
     LK.PL_discard_foreign_frame(ld, fid)
@@ -136,11 +136,16 @@ _ended(info)::Bool =
     timedwait(() -> istaskdone(info.task::Task), 120.0) === :ok &&
     !istaskfailed(info.task::Task)
 
+# the id `alloc_thread` hands out next: the slot freed last, else the next one never used
+_next_tid(gd)::Int =
+    isempty(gd.thread.free) ? gd.thread.highest_allocated + 1 : last(gd.thread.free)
+
 # create a thread running `goal` with `alias`; its record
 function _spawn(gd, ld, goal::_R, alias::String)
+    tid = _next_tid(gd)
     ok, _ = _call(ld, _CREATE3, goal, _ref_var(ld), _opts(_rf("alias", _rs(alias))))
     @assert ok
-    return gd.thread.infos[gd.thread.highest_allocated]
+    return gd.thread.infos[tid]
 end
 
 @testset "THR-T11 r01: a signal sent to a thread running a loop of calls reaches it at depart_alerted (pl-vmi.c:1959; pl-thread.c:3644-3731)" begin
@@ -172,14 +177,14 @@ end
     gd, ld = _gd_ld()
     @test LK.INFERENCE_SAFEPOINT_MASK == 0x3fff
     # the arm itself: a pending signal whose ALERT_SIGNAL bit was lost gets it back; nothing pending changes nothing
-    LK.raiseGcSignal!(ld, LK.SIG_THREAD_SIGNAL)
-    ld.alerted = Int32(0)
+    LK.raiseSignal(ld, LK.SIG_THREAD_SIGNAL)
+    @atomic ld.alerted = Int32(0)
     LK.inference_safepoint(ld)
-    @test (ld.alerted & LK.ALERT_SIGNAL) != 0
+    @test ((@atomic ld.alerted) & LK.ALERT_SIGNAL) != 0
     LK.clearGcSignal!(ld, LK.SIG_THREAD_SIGNAL)
-    ld.alerted = Int32(0)
+    @atomic ld.alerted = Int32(0)
     LK.inference_safepoint(ld)
-    @test ld.alerted == 0
+    @test (@atomic ld.alerted) == 0
     # between the multiples: the bit is lost, a run of 10 calls from inference 0 never reaches 2^14, the signal stays queued
     ok, _ = _call(ld, _SIGNAL, _rs("main"), _sendgoal("t11_heal"))
     @test ok && LK.is_signalled(ld)
@@ -203,7 +208,7 @@ end
     ld.statistics.inferences = 16384 - 3
     @test _run_lost(gd, ld, _rf("t11_count", _rg(10)))
     @test !_peek(ld, "t11_crit") && ld.thread_sig_head !== nothing    # handleSignals returned 0 and left the signal queued
-    @test (ld.alerted & LK.ALERT_SIGNAL) != 0                   # the safepoint re-armed the bit
+    @test ((@atomic ld.alerted) & LK.ALERT_SIGNAL) != 0                   # the safepoint re-armed the bit
     ld.critical = 0
     @test LK.PL_handle_signals(ld) == 1 && _got(ld, "t11_crit")
 end

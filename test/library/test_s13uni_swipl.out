@@ -1,0 +1,72 @@
+t01 yes('LATIN CAPITAL LETTER A')
+t02 yes('LATIN SMALL LETTER Z')
+t03 yes('LATIN SMALL LETTER E WITH ACUTE')
+t04 yes('GREEK SMALL LETTER ALPHA')
+t05 yes('EURO SIGN')
+t06 yes('MATHEMATICAL LEFT ANGLE BRACKET')
+t07 yes('GRINNING FACE')
+t08 yes('EGYPTIAN HIEROGLYPH A001')
+t09 yes('CJK UNIFIED IDEOGRAPH-3400')
+t10 yes('CJK UNIFIED IDEOGRAPH-4E2D')
+t11 yes('CJK UNIFIED IDEOGRAPH-9FFF')
+t12 yes('HANGUL SYLLABLE GA')
+t13 yes('HANGUL SYLLABLE HAN')
+t14 yes('HANGUL SYLLABLE HIH')
+t15 yes('CJK COMPATIBILITY IDEOGRAPH-F900')
+t16 yes('CJK COMPATIBILITY IDEOGRAPH-2F800')
+t17 yes('EGYPTIAN HIEROGLYPH-13460')
+t18 yes('TANGUT IDEOGRAPH-17000')
+t19 yes('KHITAN SMALL SCRIPT CHARACTER-18B00')
+t20 yes('NUSHU CHARACTER-1B170')
+t21 yes('CJK UNIFIED IDEOGRAPH-323B0')
+t22 no
+t23 no
+t24 no
+t25 no
+t26 no
+t27 no
+t28 no
+t29 no
+t30 no
+t31 ex(representation_error(int))
+t32 ex(representation_error(int))
+t33 yes(x)
+t34 no
+t35 no
+t36 no
+t37 yes(8364)
+t38 yes(8364)
+t39 yes(8364)
+t40 yes(65)
+t41 yes(20013)
+t42 no
+t43 no
+t44 no
+t45 no
+t46 no
+t47 no
+t48 yes(63744)
+t49 yes(194560)
+t50 yes(77824)
+t51 yes(78944)
+t52 yes(110960)
+t53 yes(44032)
+t54 yes(54620)
+t55 yes(55203)
+t56 no
+t57 no
+t58 no
+t59 no
+t60 no
+t61 no
+t62 no
+t63 yes(8364)
+t64 ex(type_error(string,1))
+t65 ex(type_error(string,f(x)))
+t66 ex(instantiation_error)
+t67 ex(type_error(character_code,f(x)))
+t68 no
+t69 yes(32-'SPACE')
+t70 yes(34-'QUOTATION MARK')
+t71 yes(256-'LATIN CAPITAL LETTER A WITH MACRON')
+t72 yes(13313-'CJK UNIFIED IDEOGRAPH-3401')

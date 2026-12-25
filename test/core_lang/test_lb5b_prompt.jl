@@ -10,8 +10,8 @@
 #   * Expected flag: true for EVERY stream installed as user_input (an input stream, and an output stream: swipl answers `ok` for
 #     lb103 and the kernel does the same, upstream tests the alias index only); false for user_output, user_error, a non-standard
 #     alias, an error, and a closed stream.
-#   * DIVERGES (docs/architecture.md, LB5 block, "Known differences" (1)): the flag is only SET; upstream's readers (Sread_user,
-#     PL_write_prompt) are the toplevel's (status board row TOP1).
+#   * The flag is true on a fresh local data: `initIO` calls `ResetTty` (pl-file.c:555). Its readers (`Sread_user`,
+#     `Sread_terminal`, `PL_write_prompt`) are tested elsewhere (test_refsm_tty_swipl.jl, test_locgap1.jl).
 using Test, LogicKernel
 const LK = LogicKernel
 
@@ -113,7 +113,7 @@ end
 @testset "LD->prompt.next: set by set_stream(S, alias(user_input)) (pl-file.c:2224-2225)" begin
     gd = LK.PL_global_data{_PB}()
     ld = LK.PL_local_data{_PB}(gd)
-    @test ld.prompt_next === false                      # a fresh local data: zero, as pl-global.c leaves it
+    @test ld.prompt_next === true                       # initIO calls ResetTty (pl-file.c:555): LD->prompt.next = true
     st, _ = LK.load_file!(gd, ld, _pb_file())
     @test st === :ok
     # The standard streams are open when the engine is made (initIO, src/os/pl-file.jl; upstream opens them at start-up): a goal
@@ -137,6 +137,6 @@ end
     gd = LK.PL_global_data{_PB}()
     ld1 = LK.PL_local_data{_PB}(gd)
     ld2 = LK.PL_local_data{_PB}(gd)
-    ld1.prompt_next = true
-    @test ld2.prompt_next === false
+    ld1.prompt_next = false
+    @test ld2.prompt_next === true
 end

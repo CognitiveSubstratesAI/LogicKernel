@@ -121,8 +121,8 @@ MUTANTS = [
     # ── pl-fli.c PL_set_prolog_flag, pl-qlf.c compileFileList (A4) ──
     dict(id="AUTOLOAD1-A4g PL_set_prolog_flag puts false for a true value (KILL the PL_set_prolog_flag white-box row, the compileFileList flag-after rows)",
          file=P, targets=TA4,
-         old='mk_sym(T, Symbol(val ? "true" : "false")))     # PL_put_bool\n',
-         new='mk_sym(T, Symbol("false")))     # PL_put_bool\n'),
+         old='mk_sym(T, Symbol(val ? "true" : "false")))      # PL_put_bool\n',
+         new='mk_sym(T, Symbol("false")))      # PL_put_bool\n'),
     dict(id="AUTOLOAD1-A4h compileFileList leaves autoload false after the files (pl-qlf.c:4808) (KILL test_qlf_swipl.jl: the flag read back after the call is true)",
          file=Q, targets=[TQLF, TAF],
          old='    PL_set_prolog_flag(gd, ld, "autoload", true)\n',

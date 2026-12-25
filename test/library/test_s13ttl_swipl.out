@@ -1,0 +1,55 @@
+prefixed	0-[rdf('http://x/a','http://x/b','http://x/c')]
+sparql_prefix	0-[rdf('http://x/a','http://x/b','http://x/c')]
+prefix_redefined	0-[rdf('http://x/a','http://x/b','http://x/c'),rdf('http://y/a','http://y/b','http://y/c')]
+prefix_unknown	raised(existence_error(turtle_prefix,p))
+base_directive	0-[rdf('http://y/d/a','http://y/d/#b','http://y/c')]
+base_option	0-[rdf('http://x/p/a','http://x/p/q','http://x/c')]
+base_relative	0-[rdf('http://y/d/e/a','http://y/d/e/b','http://y/h/p')]
+a_keyword	0-[rdf('s:a','http://www.w3.org/1999/02/22-rdf-syntax-ns#type','s:b')]
+object_list	0-[rdf('s:a','s:p',literal(type('http://www.w3.org/2001/XMLSchema#integer','1'))),rdf('s:a','s:p',literal(type('http://www.w3.org/2001/XMLSchema#integer','2'))),rdf('s:a','s:q',literal(type('http://www.w3.org/2001/XMLSchema#integer','3')))]
+collection	0-[rdf(node(1),'http://www.w3.org/1999/02/22-rdf-syntax-ns#first',literal(type('http://www.w3.org/2001/XMLSchema#integer','1'))),rdf(node(1),'http://www.w3.org/1999/02/22-rdf-syntax-ns#rest',node(2)),rdf(node(3),'http://www.w3.org/1999/02/22-rdf-syntax-ns#first',literal(type('http://www.w3.org/2001/XMLSchema#integer','2'))),rdf(node(3),'http://www.w3.org/1999/02/22-rdf-syntax-ns#rest','http://www.w3.org/1999/02/22-rdf-syntax-ns#nil'),rdf(node(2),'http://www.w3.org/1999/02/22-rdf-syntax-ns#first',node(3)),rdf(node(2),'http://www.w3.org/1999/02/22-rdf-syntax-ns#rest',node(4)),rdf(node(4),'http://www.w3.org/1999/02/22-rdf-syntax-ns#first','http://www.w3.org/1999/02/22-rdf-syntax-ns#nil'),rdf(node(4),'http://www.w3.org/1999/02/22-rdf-syntax-ns#rest','http://www.w3.org/1999/02/22-rdf-syntax-ns#nil'),rdf('s:a','s:p',node(1))]
+collection_subject	0-[rdf(node(1),'http://www.w3.org/1999/02/22-rdf-syntax-ns#first','s:a'),rdf(node(1),'http://www.w3.org/1999/02/22-rdf-syntax-ns#rest','http://www.w3.org/1999/02/22-rdf-syntax-ns#nil'),rdf(node(1),'s:p','s:o')]
+blank_anon	0-[rdf(node(1),'s:p',node(2))]
+blank_props	0-[rdf(node(2),'s:q',literal(type('http://www.w3.org/2001/XMLSchema#integer','1'))),rdf(node(1),'s:p',node(2)),rdf(node(1),'s:r',literal(type('http://www.w3.org/2001/XMLSchema#integer','2')))]
+blank_labels	0-[rdf(node(1),'s:p',node(2)),rdf(node(2),'s:p',node(1))]
+blank_prefix	0-[rdf('__b1','s:p','__b2')]
+integers	0-[rdf('s:a','s:p',literal(type('http://www.w3.org/2001/XMLSchema#integer','0'))),rdf('s:a','s:p',literal(type('http://www.w3.org/2001/XMLSchema#integer','-5'))),rdf('s:a','s:p',literal(type('http://www.w3.org/2001/XMLSchema#integer','+7')))]
+decimals	0-[rdf('s:a','s:p',literal(type('http://www.w3.org/2001/XMLSchema#decimal','1.5'))),rdf('s:a','s:p',literal(type('http://www.w3.org/2001/XMLSchema#decimal','-.5'))),rdf('s:a','s:p',literal(type('http://www.w3.org/2001/XMLSchema#decimal','+0.0')))]
+doubles	0-[rdf('s:a','s:p',literal(type('http://www.w3.org/2001/XMLSchema#double','1e3'))),rdf('s:a','s:p',literal(type('http://www.w3.org/2001/XMLSchema#double','-1.5E-2'))),rdf('s:a','s:p',literal(type('http://www.w3.org/2001/XMLSchema#double','.5e+1')))]
+integer_dot	0-[rdf('s:a','s:p',literal(type('http://www.w3.org/2001/XMLSchema#integer','1')))]
+booleans	0-[rdf('s:a','s:p',literal(type('http://www.w3.org/2001/XMLSchema#boolean',true))),rdf('s:a','s:p',literal(type('http://www.w3.org/2001/XMLSchema#boolean',false)))]
+long_double_quoted	0-[rdf('s:a','s:p',literal('a\n"b"" c'))]
+long_single_quoted	0-[rdf('s:a','s:p',literal('a\'b\n'))]
+escapes	0-[rdf('s:a','s:p',literal('\t\n"\\A😀'))]
+lang_tag	0-[rdf('s:a','s:p',literal(lang('en-GB',x)))]
+typed	0-[rdf('s:a','s:p',literal(type('t:t',x)))]
+local_escapes	0-[rdf('http://x/a/b','http://x/c%41d','http://x/e.f')]
+iri_escape	0-[rdf('s:A','s:p','s:o')]
+comments	0-[rdf('s:a','s:p','s:o')]
+trig_graph	0-[rdf('s:a','s:p','s:o','g:g':1),rdf('s:a','s:p',literal(type('http://www.w3.org/2001/XMLSchema#integer','1')),'g:g':1),rdf('s:x','s:p','s:o')]
+trig_keyword	0-[rdf('s:a','s:p','s:o','g:h':1)]
+trig_default	0-[rdf('s:a','s:p','s:o')]
+trig_auto	2-[rdf('s:a','s:p','s:o','g:g':1)]
+turtle_refuses_graph	raised(syntax_error('End of statement expected'))
+error_no_object	raised(syntax_error('Unexpected "." (missing object)'))
+error_eof_string	raised(syntax_error('End-of-file in short string'))
+error_bad_directive	raised(syntax_error('Unknown directive'))
+error_recovery	2-[]
+count_option	2-[]
+library_read	[rdf('http://x/a','http://x/b',node(1))]
+nt_plain	[rdf('s:a','s:p','s:o'),rdf('_:genidb','s:p',literal(lang(en,x)))]
+nt_typed	[rdf('s:a','s:p',literal(type('t:t','1')))]
+nt_escape	[rdf('s:a','s:p',literal('A\n'))]
+nt_error	[]
+nq_graph	[rdf('s:a','s:p','s:o','g:g'),rdf('s:a','s:p','s:o',user)]
+write_uri	<http://x/a%20b%3c%3e%22%7b%7d%7c%5e%60%5c>
+write_uri_wide	<s:α😀>
+write_quoted_cr	true-'"""a\rb"""'
+write_quoted_quotes	"""""x\"\""""
+write_quoted_wide	"α"
+write_pn_local	a\~\!\$\&\'\(\)\*\+\,\;\=\?\#\@%z
+save_turtle	'@prefix x: <http://x/> .\n\n# Named toplevel resources (1)\n\nx:a\n\tx:b "v" ,\n\t    "w\\nz"@en .\n'
+prefix_no_space	0-[rdf('http://x/a','http://x/b','http://x/c')]
+base_colon	raised(syntax_error('Illegal IRIREF'))
+pn_local_dots	['a.b','a.b.','.','','%41b','%4']
+iri_prefix	[abc-'',(/)-(/),'http://a/%41'-'http://a/','http://a#b'-'http://a#']

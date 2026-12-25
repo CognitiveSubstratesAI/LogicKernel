@@ -26,6 +26,8 @@ ce_cat(R) :- cce('\$code_class'(0'a, foo), R).
 ce_cat_int(R) :- cce('\$code_class'(0'a, 1), R).
 ce_code_var(R) :- cce('\$code_class'(_, layout), R).
 ce_cat_var(R) :- cce('\$code_class'(0'a, _), R).
+ce_both(R) :- cce('\$code_class'(_, 1), R).
+ce_both2(R) :- cce('\$code_class'(ab, 1), R).
 ce_neg(R) :- cce('\$code_class'(-1, layout), R).
 ce_big(R) :- cce('\$code_class'(1114112, layout), R).
 ce_float(R) :- X is 1.5, cce('\$code_class'(X, layout), R).
@@ -82,6 +84,8 @@ const _CC_ERR_PINS = (
     ("ce_cat_int", "type_error(atom,1)"),
     ("ce_code_var", "instantiation_error"),
     ("ce_cat_var", "instantiation_error"),
+    ("ce_both", "instantiation_error"),             # the code is asked for first, the category not at all
+    ("ce_both2", "type_error(character,ab)"),
     ("ce_neg", "type_error(character_code,-1)"),
     ("ce_big", "type_error(character_code,1114112)"),
     ("ce_float", "type_error(character,1.5)"),

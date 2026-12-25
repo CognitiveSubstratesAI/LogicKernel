@@ -93,7 +93,7 @@ end
 # ORIGINAL: the `needsRelocation(&mark.trailtop); alien_into_relocation_chain(&mark.trailtop, STG_TRAIL,
 # STG_LOCAL)` of `mark_foreign_frame` and `early_reset_choicepoint` (pl-gc.c:1695, :2370), left to the sweep
 # by G1-3 (`# G1-5:` comments) and by G1-5 to G1-4: ONE pass over the marks after `tag_trail` and before
-# `compact_trail`. It cannot run inside the mark phase (the trail is untagged until `tag_trail`, and bits 5-6
+# `compact_trail`. It cannot run inside the mark phase (the trail is untagged until `tag_trail`, and bits 6-7
 # of an untagged entry are its position). Each field holds the plain entry COUNT: `alien_into_relocation_chain`
 # chains the entry at index count + 1 itself. `mark_foreign_frame` already counted `needs_relocation` for the
 # foreign frames, so only the choicepoints are counted here. The choicepoints are walked in place, as
@@ -132,11 +132,13 @@ end
 # it needs the sweep's counters, which G1-4 does not have. Only trail chains exist at this point (the global
 # chains come in the sweep after it), so none may be left.
 "Check that every relocation chain made for a trail entry has been unwound (the check closing `compact_trail`)."
-function gc_check_trail_chains(sw::gc_sweep_counts)::Nothing
-    sw.relocated_cells == sw.relocation_cells ||
-        error(
-            "GC: after compact_trail: relocation_cells = $(sw.relocation_cells); relocated_cells = $(sw.relocated_cells)"
+function gc_check_trail_chains(ld::PL_local_data, sw::gc_sweep_counts)::Nothing
+    if sw.relocated_cells != sw.relocation_cells
+        sysError_noreturn(
+            ld,
+            "After trail: relocation cells = $(sw.relocation_cells); relocated_cells = $(sw.relocated_cells)\n"
         )
+    end
     sw.relocation_chains == 0 ||
         error("GC: after compact_trail: relocation chains = $(sw.relocation_chains)")
     return nothing
@@ -154,7 +156,7 @@ function gc_trail_phase(
 )::Int where {T}
     gc_alien_trailtops(ld, st, sw, vm)
     top = compact_trail(ld, ts, gc_trail_chain(sw))
-    gc_check_trail_chains(sw)
+    gc_check_trail_chains(ld, sw)
     return top
 end
 
@@ -172,6 +174,8 @@ function gc_tombstone_boxes!(ld::PL_local_data{T})::Int where {T}
         p == 0 && continue
         if !is_marked(ld.gstack[p])
             ld.vbox[i] = 0
+            ld.gblob -= ld.vblob[i]             # its blob's cells are garbage with its box
+            ld.vblob[i] = 0
             n += 1
         end
     end
@@ -185,6 +189,7 @@ function gc_truncate_vtable!(ld::PL_local_data{T})::Nothing where {T}
     while !isempty(ld.vbox) && (ld.vbox[end] == 0 || ld.vbox[end] > ld.gTop)
         pop!(ld.vbox)
         pop!(ld.vtable)
+        ld.gblob -= pop!(ld.vblob)
     end
     return nothing
 end
@@ -210,6 +215,10 @@ function downskip_combine_garbage(
     cur = current - 1
     while cur >= 1
         w = ld.gstack[cur]
+        # DIVERGES (TAG1): af9e2e7e stops at `isMarkedOrIndHdr(*current)` (pl-gc.c:3105, 3552), a MARK or FIRST bit or the header of an indirect
+        # (STG_LOCAL with the indirect tags). The kernel's stacks hold no indirect header (a value is a word of the side table, docs/tag1_design.md
+        # section 4, item 6), so the test is the two bits; `isMarkedOrIndHdr` itself is pinned in test_words.jl and has no kernel reader.
+        # The walk is over one thread's global stack during its own collection.
         if (w & (MARK_MASK | FIRST_MASK)) != 0
             is_marked(w) && return make_gc_hole(ld, cur + 1, top_gc)
             update_relocation_chain(ld, sw, cur, dest)          # is_first
@@ -224,7 +233,7 @@ end
 # starts at `total_marked` and a marked cell has the new position `dest` BEFORE the decrement; the end of the
 # down phase must find `dest == 0`; no large cells (ruling D1); a cell that moves and is a value-table box
 # re-points `ld.vbox` (`gc_box_index`), and the entries of dead boxes are tombstoned first; the checks are
-# errors (`sysError`), the `CHK_SECURE` dumps are not kept; `gTop` becomes the new height and the value table
+# `sysError`, the `CHK_SECURE` dumps are not kept; `gTop` becomes the new height and the value table
 # is truncated at the end.
 """
     compact_global(ld, st, sw)
@@ -255,11 +264,15 @@ function compact_global(
         end
         current -= 1
     end
-    dest == 0 || error("GC: mismatch in down phase: dest = $(dest), expected 0")
-    sw.relocation_cells == sw.relocated_cells ||
-        error(
-            "GC: after down phase: relocation_cells = $(sw.relocation_cells); relocated_cells = $(sw.relocated_cells)"
+    if dest != 0
+        sysError_noreturn(ld, "Mismatch in down phase: dest = $dest, gBase = 0\n")
+    end
+    if sw.relocation_cells != sw.relocated_cells
+        sysError_noreturn(
+            ld,
+            "After down phase: relocation_cells = $(sw.relocation_cells); relocated_cells = $(sw.relocated_cells)"
         )
+    end
 
     dest = 1                                                    # scanning global stack upwards
     for current in 1:top
@@ -278,8 +291,12 @@ function compact_global(
         ld.gstack[dest] = clear_marked(ld.gstack[dest])
         dest += 1
     end
-    dest - 1 == st.total_marked ||
-        error("GC: mismatch in up phase: dest = $(dest), total_marked = $(st.total_marked)")
+    if dest - 1 != st.total_marked
+        sysError_noreturn(
+            ld,
+            "Mismatch in up phase: dest = $(dest - 1), gBase+total_marked = $(st.total_marked)\n"
+        )
+    end
     ld.gTop = dest - 1
     gc_truncate_vtable!(ld)
     return nothing
@@ -402,7 +419,7 @@ end
 # before this (`gc_trail_phase`), as upstream's `garbageCollect` does, so the trail chains are gone when the
 # sweep starts. The check `relocated_cells == needs_relocation` holds only after subtracting the references to
 # value-table boxes the mark phase counted and no chain holds (`gc_vword_referrers`, the one subtraction);
-# that count is RETURNED. The other checks are errors as upstream's `sysError`.
+# that count is RETURNED. The other checks are upstream's `sysError`; `marks_swept` is upstream's assert.
 """
     collect_phase(ld, st, sw, vm; vmi_state_of = nothing, saved_bar_at = 0) -> Int
 
@@ -422,14 +439,16 @@ function collect_phase(
     unswept = unsweep_foreign(ld) + unsweep_stacks(ld, vm)
     unswept == sw.marks_swept ||
         error("GC: marks_swept = $(sw.marks_swept) but marks_unswept = $(unswept)")
-    sw.relocation_chains == 0 || error("GC: relocation chains = $(sw.relocation_chains)")
-    (
-        sw.relocated_cells == sw.relocation_cells &&
-        sw.relocated_cells == st.needs_relocation - nvword
-    ) ||
-        error(
-            "GC: relocation cells = $(sw.relocation_cells); relocated_cells = $(sw.relocated_cells), " *
-            "needs_relocation = $(st.needs_relocation) (of which $(nvword) vword references)"
+    if sw.relocation_chains != 0
+        sysError_noreturn(ld, "relocation chains = $(sw.relocation_chains)")
+    end
+    if sw.relocated_cells != sw.relocation_cells ||
+        sw.relocated_cells != st.needs_relocation - nvword
+        sysError_noreturn(
+            ld,
+            "relocation cells = $(sw.relocation_cells); relocated_cells = $(sw.relocated_cells), " *
+            "needs_relocation = $(st.needs_relocation - nvword)\n\t"
         )
+    end
     return nvword
 end

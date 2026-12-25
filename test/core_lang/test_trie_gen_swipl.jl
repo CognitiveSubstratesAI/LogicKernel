@@ -262,6 +262,17 @@ end
     @test kl["t53"] == _row("t53", _ea("false"))   # TR4-S4: trie_gen_compiled on the table's own empty trie, while it is evaluated, leaves before the discard
 end
 
+# TRIE-CELL-FIX-1 kill row (tools/mutants/TRIECELL.py): keys t(List, N), List a palindrome of N/2 shared variables, inserted and enumerated for N around the depth
+# check of trie_lookup_abstract (pl-trie.c:1822), which runs while the variables hold their numbers; the values are swipl's (10.1.20, the .out).
+@testset "TRIE-CELL-FIX-1 kill row: the depth check over numbered variables (t54)" begin
+    names = _trie_names()
+    kl = Dict(zip(["ok"; names], kernel_lines(_TRIE_PL, names)))
+    _r54(n, nv) = _ec("-", _ei(n), _ec("-", _ec("-", _ei(1), _ea("variant")), _ei(nv)))
+    @test kl["t54"] == _row(
+        "t54", _el([_r54(998, 499), _r54(999, 500), _r54(1000, 500), _r54(1001, 501), _r54(1500, 750)])
+    )
+end
+
 # The replay path: with the epoch advancing at every call the kept cursors are rebuilt from the root; the answers must not change.
 @testset "TR2: restore_cursor! replay (ld.trie_gen_force_epoch) gives the same answers" begin
     names = _trie_names()
@@ -340,21 +351,21 @@ end
     )
     @test LK.PL_next_solution(gd, ld, qid) in (LK.PL_S_TRUE, LK.PL_S_LAST)
     tr = LK.get_trie_noex(gd, ld, a)
-    @test tr.references == 0
+    @test (@atomic tr.references) == 0
     b = LK.PL_new_term_refs(ld, 2)
     LK.PL_put_term(ld, b, a)
     LK.PL_put_variable(ld, b + 1)
     ctx = LK.foreign_context{_TP}(LK.FRG_FIRST_CALL, UInt(0), nothing)
     rc = LK.pl_trie_gen2_va(ld, b, 2, ctx)
     @test rc != LK.FTRUE && rc != LK.FFALSE
-    @test tr.references == 1                                # acquired for the enumeration
+    @test (@atomic tr.references) == 1                                # acquired for the enumeration
     nc = tr.node_count
     LK.trie_destroy(gd, tr)                                 # in use: empty_trie leaves the nodes
     @test tr.node_count == nc
     ctx.control = LK.FRG_CUTTED
     ctx.context = rc
     @test LK.pl_trie_gen2_va(ld, b, 2, ctx) == LK.FTRUE
-    @test tr.references == 0                                # released once
+    @test (@atomic tr.references) == 0                                # released once
     @test tr.node_count == 1                                # trie_clean emptied the destroyed trie
     LK.PL_close_query(ld, qid)
     LK.PL_close_foreign_frame(ld, fid)

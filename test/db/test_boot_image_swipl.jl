@@ -19,10 +19,6 @@
 #   * non-vacuity: both sides over 1000 rows, the common rows over 1000, the module sets equal and over 20.
 # DIVERGES (each with its upstream line; the rows below rewrite the ORACLE's row to what upstream's own build with that
 # configuration answers, so the kernel is compared with that):
-#   * `threads` is false in the kernel (audit D-0354 item 3: upstream's MULTI_THREADED=OFF build,
-#     pl-prologflag.c:2620-2622; src/os/pl-prologflag.jl:1722): init.pl:2557-2564, 2720-2741, 2754-2785 and
-#     toplevel.pl:560-582 compile their single-thread branches, and load.pl:78-80 does not consult boot/threads.pl
-#     (FLAG F6: the same ruling, the audit's nod);
 #   * `open_shared_object` is undefined in the kernel (audit D-0151 item 6: a build without O_DYNAMIC_EXTENSIONS,
 #     pl-prologflag.c:2593-2606; src/os/pl-prologflag.jl:34-36): syspred.pl:485-493 and 497-548 are skipped, so
 #     unload_file_/1 keeps one clause (FLAG F8: the boot-file consequence of D-0151). The `elif` of :549-589 is taken
@@ -120,16 +116,6 @@ end
 
 # ---- the oracle's rows rewritten to the kernel's configuration (the DIVERGES of the header; `nothing` = undefined there)
 const _BI_T1_CONFIG = Dict{_BiKey, Union{Nothing, Int}}(
-    # threads false (D-0354 item 3)
-    ("system", "\$error_count", 2) => 1,                # init.pl:2557-2564: the thread_statistics clause is skipped
-    ("system", "\$mt_load_file", 4) => 2,               # init.pl:2720-2741: the queue clause skipped, the else one taken
-    ("system", "\$mt_start_load", 3) => nothing,        # init.pl:2754-2785: the block is skipped whole
-    ("system", "\$mt_do_load", 5) => nothing,
-    ("system", "\$mt_end_load", 1) => nothing,
-    ("\$toplevel", "main_thread_init", 0) => 1,         # toplevel.pl:560-582: the else clause only
-    # a dynamic fact per file load_files/2 loads (init.pl:3204-3225 `'$assert_load_context_module'`; init.pl itself is
-    # compiled by compileFile, not load_files): swipl's 24 include boot/threads.pl, which load.pl:78-80 leaves out (FLAG F6)
-    ("system", "\$load_context_module", 3) => 23,
     # open_shared_object undefined (D-0151 item 6; FLAG F8)
     ("\$syspreds", "unload_file_", 1) => 1,             # syspred.pl:485-493: the shlib clause is skipped
     ("\$syspreds", "use_foreign_library", 2) => nothing,     # syspred.pl:497-548 only
@@ -149,9 +135,6 @@ const _BI_CONFIG_ONLY = String[
 # T3: (file => the change of its number_of_clauses in the kernel's configuration, `nothing` = not loaded): the static
 # clauses of the rows above, by file (dynamic facts asserted at run time are no clause of a file)
 const _BI_T3_CONFIG = Dict{String, Union{Nothing, Int}}(
-    "threads.pl" => nothing,       # load.pl:78-80 (FLAG F6)
-    "init.pl" => -11,              # '$error_count' -1, '$mt_load_file' -1, '$mt_start_load'/'$mt_do_load'/'$mt_end_load' -9
-    "toplevel.pl" => -1,           # main_thread_init -1
     "syspred.pl" => -2             # unload_file_ -1; :497-548 skipped -5 (use_foreign_library/1,2, _noi, ensure_shlib/0 x2); :549-589 +4
 )
 # The oracle's row of '$directive_mode_store'/1 (1 clause) is read INSIDE the driver's directive (init.pl:1741-1743);
@@ -273,6 +256,8 @@ const _BI_KERNEL_COLUMNS = String[
 # `Evaluated: 185 == 187` on all three term types): '$atom_hashstat'/2 (pl-ext.c:167, registered in src/pl-ext.jl) and '$atom_references'/2
 # (pl-atom.c, registered in PL_predicates_from_atom) are the two foreign rows of `system` it adds. Main's c1 stack (the 150 above) registers neither
 # name (a442a9c61 has no `$atom_hashstat`/`$atom_references` registration), so the two sets are disjoint and the count is 150 - 2 = 148.
+# 148 -> 147 (INIT2, 2026-12-10, DERIVED, NOT YET MEASURED): `$run_state/1` (pl-init.c) is registered in `PL_predicates_from_init`; swipl 10.1.20 has it as a
+# foreign row of `system` (`predicate_property(system:'$run_state'(_), foreign)` is true, queried 2026-12-10), so one row leaves the missing set.
 # PIN NEEDS A WARM RUN: the first run's `PIN (_BI_KERNEL_MISSING_FOREIGN)` line decides (D-0083: a count of a registration table).
 # LEFTROWS stack (over the c1 base above, before CLA-ATOM): MEASURED 148 (local warm run of this file, all three term
 # types identically: `PIN (_BI_KERNEL_MISSING_FOREIGN): 148`, `missing_foreign == _BI_KERNEL_MISSING_FOREIGN`: 148 == 183 failed): the lanes register 35 foreign
@@ -298,18 +283,31 @@ const _BI_KERNEL_COLUMNS = String[
 # engine_destroy/1, engine_next/2, engine_post/2, engine_post/3, engine_fetch/1 and is_engine/1 (src/pl-thread.jl PL_predicates_from_thread):
 # 100 - 7 = 93, MEASURED in CI job 154342093016 at gate/s02 58d52f21c (`PIN (_BI_KERNEL_MISSING_FOREIGN): 93` on all three term types, the
 # only failing @test of the file; D-0083: a count of a registration table).
-const _BI_KERNEL_MISSING_FOREIGN = 93     # 100 - 7 (S02-ENG); derived 148 - 2 - 13 - 1 - 3 - 29 - 7; see the lines above
+# S03 (COMP-WAM stack, 2026-12-14): the value on main is 132 (ruling D-1447/D-1449/D-1451); the lanes of this stack edit it as follows and the gate measures it:
+# COMP4 (`$xr_member`/2) 132 -> 131, CHEAPROWS (open_null_stream/1, flush_output/0 in PL_predicates_from_file) 148 -> 146 on its own base, i.e. two more foreign rows;
+# the measured value of the whole stack is set at the gate (D-0083: a count of a registration table; the first run's `PIN (_BI_KERNEL_MISSING_FOREIGN)` line decides).
+# S03-REB (2026-12-16): on the stacked tree (S02 + S04 + S03) the pin is DERIVED 100 (S02-REB) - 1 ($xr_member/2) - 2 (open_null_stream/1, flush_output/0) = 97; no run; the gate's first warm run of this file decides (D-0083).
+# S13-R8 (2026-12-20): the stack (S03) rebased onto S02+S04 as on main (S02-ENG included): 93 (S02-ENG) - 1 ($xr_member/2) - 2 (open_null_stream/1, flush_output/0) = 90,
+# DERIVED on the rebase (no run); the gate's first warm run of this file decides (D-0083: a count of a registration table).
+# S13BH: '$foreign_predicate_source'/2 (pl-proc.c) is registered, one more foreign row of `system`: 49 - 1 = 48, DERIVED, NOT
+# YET MEASURED (D-0083: a count of a registration table).
+# S13BH: '$require'/1 is registered too: 48 - 1 = 47, DERIVED, NOT YET MEASURED.
+# S13BH: '$default_predicate'/2 is registered too: 47 - 1 = 46, DERIVED, NOT YET MEASURED.
+# TAG1M (2026-12-22): the TAG1 line registers no foreign row of swipl's boot modules (its own pin was the count of its base, 150 at ec694e9b4), so the
+# count stays the lineage's 46: DERIVED on the merge, NOT YET MEASURED (D-0083: a count of a registration table).
+# LOADGAP1: open_shared_object/2,3, close_shared_object/1 and call_shared_object_function/2 (pl-load.c) are registered,
+# four more foreign rows of `system`: 46 - 4 = 42, DERIVED, NOT YET MEASURED.
+# S13DK (2026-12-22): DERIVED by static count, NOT MEASURED: the static list of evidence/S13DF/missing.tsv holds 27 foreign rows the
+# tables do not hold (the chain of subtractions above had drifted from it); 17 of them had code and are registered: 27 - 17 = 10.
+# S13DL: 10 - 6 for the debug predicates; S13DQ: - 4 for tty_get_capability/3, tty_goto/2, tty_put/2 and
+# tty_size/2 (PL_predicates_from_term): 0. DERIVED, NOT MEASURED; the per-file run decides. Before that CI
+# MEASURED 52 on gate/s13k 544f83a42.
+# S13VV (2026-12-22): CI MEASURED 47 on gate/s13vv ceca1e3ce, before the registrations above; the pin is the list of names now, so a miss prints which.
+const _BI_KERNEL_MISSING_FOREIGN = String[]
 const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, the kernel has
-# T3, `(row, kernel, swipl)`: load.pl's clause count only (22 vs 23): swipl's 23 count the `'$load_context_module'/3` fact of
-# threads.pl, which load.pl:78-80 does not consult in the single-thread configuration (FLAG F6); the T3 config rows leave
-# load.pl's count as swipl's (T1's `'$load_context_module'/3` row carries the same rewrite, 23).
-const _BI_KERNEL_T3_DIFFER = [
-    (
-    2,
-    ("load.pl", "system", 1, 22, "false", "true", String[]),
-    ("load.pl", "system", 1, 23, "false", "true", String[])
-)
-]
+# T3, `(row, kernel, swipl)`: none. The threads flag is true unless `--no-threads`, so the boot compiles the threaded
+# branches and consults boot/threads.pl as swipl's does.
+const _BI_KERNEL_T3_DIFFER = Tuple{Int, Any, Any}[]
 
 "The oracle's T1/T3 with the configuration rows applied."
 function _bi_oracle()
@@ -365,7 +363,7 @@ _bi_key_line(k::_BiKey)::String = "$(k[1]):$(k[2])/$(k[3])"
     only_k = sort([_bi_key_line(k) for k in setdiff(keys(k1), keys(o1))])
     lacking = setdiff(Set(keys(o1)), Set(keys(k1)))
     missing_prolog = sort([_bi_key_line(k) for k in lacking if o1[k][1][2] == '0'])
-    missing_foreign = count(k -> o1[k][1][2] == '1', lacking)
+    missing_foreign = sort([_bi_key_line(k) for k in lacking if o1[k][1][2] == '1'])
     cols = sort([
         "$(_bi_key_line(k)) $(o1[k][1]) $(something(o1[k][2], "none")) $(k1[k][1]) $(something(k1[k][2], "none"))"
         for k in common if o1[k] != k1[k]
@@ -394,15 +392,15 @@ end
 @testset "T3: the boot image's source files == swipl's boot (config rows applied)" begin
     _, o3 = _bi_oracle()
     _, k3, _ = _bi_kernel(LK.PL_global_data{_BI}())
-    @test length(o3) == 24 && length(k3) > 20             # non-vacuity: 25 boot files in swipl, threads.pl left out
+    @test length(o3) == 25 && length(k3) > 20             # non-vacuity: 25 boot files in swipl
     @test all(r -> r[3] == 1 && r[6] == "true", o3)       # from source: loaded once, from_state (pl-srcfile.c:310)
     # THE GUARD: order, type, load_count, clauses, reloading, from_state, modules (verified on the kernel at the LB4 b2 gate, 2026-11-04).
     n = max(length(k3), length(o3))
     get3(v, i) = i <= length(v) ? v[i] : nothing
     d3 = [(i, get3(k3, i), get3(o3, i)) for i in 1:n if get3(k3, i) != get3(o3, i)]
     d3 == _BI_KERNEL_T3_DIFFER || println(stderr, "  PIN (T3): ", repr(d3))   # printed whole, to paste
-    @test !isempty(_BI_KERNEL_T3_DIFFER) && d3 == _BI_KERNEL_T3_DIFFER
-    # the files, in order: the same 24 on both sides (threads.pl left out of the oracle by the config rows)
+    @test d3 == _BI_KERNEL_T3_DIFFER
+    # the files, in order: the same 25 on both sides
     @test [r[1] for r in k3] == [r[1] for r in o3]
 end
 

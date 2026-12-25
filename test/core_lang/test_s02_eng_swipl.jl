@@ -11,7 +11,8 @@ const LK = LogicKernel
 #   * `engine_destroy/1` (also on the engine itself) and the errors of an unknown handle;
 #   * an engine that calls `engine_next/2`, `engine_post/2` on itself: the TH1 divergence (`permission_error(resume|post_to, engine, E)`);
 #   * `statistics(engines, N)` and `statistics(engines_created, N)`.
-# NOT COVERED (owed): `engine_yield/1` (the code of the yield branch is not reachable: `engine_yield/1` is not on this line); an engine that another
+# `engine_yield/1` is test_s13yld_swipl.jl's (S13YLD).
+# NOT COVERED (owed): an engine that another
 # thread runs (the lock then waits, as upstream's); the `inherit_from` option (scanned, not used, as upstream).
 # No goal of an engine writes to the user output: the engine's local data does not copy the standard streams on this line.
 # The kill rows are `@test`s INSIDE testsets (a top-level failing `@test` gives no verdict in CI mode).
@@ -136,10 +137,31 @@ _between() = _rf("between", _rg(1), _rg(3), _X)
     end
 end
 
+@testset "S02-ENG r01b thread_property(E, thread(T)) of an engine (pl-thread.c thread_thread_property)" begin
+    _with() do gd, ld
+        ok, h = _new(ld, _between())
+        @test ok
+        th = LK.get_interactor(gd, ld, h, true)
+        t = LK.PL_new_term_ref(ld)
+        # not running (interactor.thread NULL_ATOM): the property fails
+        @test !LK.thread_thread_property(ld, th.info, t)
+        @test LK.PL_exception(ld, 0) == 0
+        # running in the main thread: its alias (the C's `alias ? alias : th->interactor.thread`)
+        me = LK.create_thread_handle(gd, ld.thread_info)
+        th.interactor_thread = me.symbol
+        @test LK.thread_thread_property(ld, th.info, t)
+        @test _canon(ld, t) == "main"
+        # a thread that is no engine
+        t2 = LK.PL_new_term_ref(ld)
+        @test !LK.thread_thread_property(ld, ld.thread_info, t2)
+        th.interactor_thread = nothing
+    end
+end
+
 @testset "S02-ENG r02 \$engine_create/3 (pl-thread.c:4097-4170)" begin
     _with() do gd, ld
         ts = gd.thread
-        @test _stat(ld, :engines_created) == 0 && ts.engines_finished == 0
+        @test _stat(ld, :engines_created) == 0 && (@atomic ts.engines_finished) == 0
         ok, h = _new(ld, _between())
         @test ok && LK.PL_exception(ld, 0) == 0
         # no alias: unify_thread_id answers the handle's blob
@@ -174,7 +196,7 @@ end
         ok, _ = _new(ld, _between(), _alias_opts("eng"))
         @test !ok
         @test _formal(ld) == ["permission_error", "create", "engine", "eng"]
-        @test _stat(ld, :engines_created) == 3 && ts.engines_finished == 1
+        @test _stat(ld, :engines_created) == 3 && (@atomic ts.engines_finished) == 1
         @test count(i -> i !== nothing && i.is_engine, ts.infos) == live
         @test LK.GLOBAL_LD() === ld
 
@@ -182,13 +204,31 @@ end
         ok, _ = _call(ld, _ECREATE, _rs("foo"), _goal_tg(_between()), _rnil())
         @test !ok
         @test _formal(ld) == ["uninstantiation_error", "foo"]
-        @test _stat(ld, :engines_created) == 4 && ts.engines_finished == 2
+        @test _stat(ld, :engines_created) == 4 && (@atomic ts.engines_finished) == 2
 
         # the options: stack_limit(Bytes) is kept as the engine's limit in positions (words): bytes / 8 (THIS line's rule, `new.stacks_limit = limit`);
         # without it the engine takes the creator's limit (attrs.stack_limit = LD->stacks.limit)
         ok, h3 = _new(ld, _between(), _rlist(_rf("stack_limit", _rg(8_000_000))))
         @test ok && _th(gd, ld, h3).info.thread_data.stacks_limit == 1_000_000
         @test th.info.thread_data.stacks_limit == ld.stacks_limit
+    end
+end
+
+# swipl 10.1.20 asked: `:- thread_initialization(G)` runs G in every engine that engine_create/3 makes, before its goal.
+@testset "S13DIVTHR3 an engine runs \$thread_init/0 when it is made (pl-thread.c:7003)" begin
+    _with() do gd, ld
+        @test LK.visibleProcedure(gd, _rs("\$thread_init"), 0, LK.MODULE_system(gd)) !== nothing
+        sdb = _RDB(gd, ld, LK.MODULE_system(gd))
+        goal = _rf(":", _rs("system"), _rf("set_prolog_flag", _rs("occurs_check"), _rs("error")))
+        _radd!(sdb, _rf("\$at_thread_initialization", goal))
+        @test ld.prolog_flag_occurs_check === LK.OCCURS_CHECK_FALSE
+        ok, h = _new(ld, _between())
+        @test ok && LK.GLOBAL_LD() === ld
+        eld = _th(gd, ld, h).info.thread_data
+        @test eld.prolog_flag_occurs_check === LK.OCCURS_CHECK_ERROR
+        @test ld.prolog_flag_occurs_check === LK.OCCURS_CHECK_FALSE  # the creator's flag is its own
+        ok, a = _next(ld, h)                                          # the engine still runs its goal
+        @test ok && _canon(ld, a) == "1"
     end
 end
 
@@ -201,7 +241,7 @@ end
         # PL_S_TRUE: an answer, the engine stays: the query is open, the task has its own engine again, the mutex is free
         ok, a = _next(ld, h)
         @test ok && _canon(ld, a) == "1"
-        @test th.interactor_query != 0 && th.info !== nothing && ts.engines_finished == 0
+        @test th.interactor_query != 0 && th.info !== nothing && (@atomic ts.engines_finished) == 0
         @test th.interactor_thread === nothing                        # th->interactor.thread = NULL_ATOM at the end of the call
         @test LK.GLOBAL_LD() === ld && !islocked(th.interactor_mutex)
         ok, a = _next(ld, h)
@@ -213,7 +253,7 @@ end
         @test th.interactor_query == 0 && th.info === nothing
         @test th.flags & LK.TH_INTERACTOR_NOMORE != 0 &&
             th.flags & LK.TH_INTERACTOR_DONE != 0
-        @test ts.engines_finished == 1 && _stat(ld, :engines) == 0
+        @test (@atomic ts.engines_finished) == 1 && _stat(ld, :engines) == 0
         @test LK.GLOBAL_LD() === ld && !islocked(th.interactor_mutex)
         @test _call(ld, _ISENGINE, h)[1]                              # "or one whose last answer is still to be taken"
         # after the last answer: query == 0 and NOMORE: the flag is cleared, DONE set, the call fails with no error
@@ -225,7 +265,7 @@ end
         ok, _ = _next(ld, h)
         @test !ok
         @test _formal(ld) == ["existence_error", "engine", "<other>"]
-        @test ts.engines_finished == 1
+        @test (@atomic ts.engines_finished) == 1
 
         # a goal that fails: PL_S_FALSE: the call fails, the engine is done (counted once), the next call is the existence error
         ok, hf = _new(ld, _rs("fail"))
@@ -233,7 +273,7 @@ end
         thf = _th(gd, ld, hf)
         ok, _ = _next(ld, hf)
         @test !ok && LK.PL_exception(ld, 0) == 0
-        @test thf.interactor_query == 0 && thf.info === nothing && ts.engines_finished == 2
+        @test thf.interactor_query == 0 && thf.info === nothing && (@atomic ts.engines_finished) == 2
         @test LK.GLOBAL_LD() === ld
         ok, _ = _next(ld, hf)
         @test !ok && _formal(ld) == ["existence_error", "engine", "<other>"]
@@ -245,7 +285,7 @@ end
         ok, _ = _next(ld, he)
         @test !ok
         @test _ball(ld) == ["oops"]
-        @test the.interactor_query == 0 && the.info === nothing && ts.engines_finished == 3
+        @test the.interactor_query == 0 && the.info === nothing && (@atomic ts.engines_finished) == 3
         @test LK.GLOBAL_LD() === ld && !islocked(the.interactor_mutex)
 
         # an answer on the first call and nothing else: X = a is deterministic: PL_S_LAST at once
@@ -327,7 +367,7 @@ end
         # destroy_interactor: the query closed, the record gone, the engine counted, the alias free, the mutex deleted
         @test th.interactor_query == 0 && th.info === nothing &&
             th.interactor_mutex === nothing
-        @test ts.engines_finished == 1 && _stat(ld, :engines) == 0
+        @test (@atomic ts.engines_finished) == 1 && _stat(ld, :engines) == 0
         @test !haskey(ts.thread_table, key)
         @test LK.GLOBAL_LD() === ld
         # the engine no longer exists: is_engine/1 false; destroying it again raises existence_error(engine, E)
@@ -424,6 +464,8 @@ end
 end
 
 @testset "S02-ENG r07 statistics(engines, N) and statistics(engines_created, N) (pl-prims.c:6246-6252, the counters of pl-thread.c)" begin
+    @test Base.isfieldatomic(LK.thread_state{_P}, :engines_created) &&
+        Base.isfieldatomic(LK.thread_state{_P}, :engines_finished)     # ATOMIC_INC: any thread makes and ends engines
     _with() do gd, ld
         ts = gd.thread
         @test _stat(ld, :engines) == 0 && _stat(ld, :engines_created) == 0
@@ -435,14 +477,14 @@ end
         @test !ok
         LK.PL_clear_exception(ld)
         @test _stat(ld, :engines_created) == 3 && _stat(ld, :engines) == 2 &&
-            ts.engines_finished == 1
+            (@atomic ts.engines_finished) == 1
         # engine_destroy/1: engines - 1, created as it was
         @test _call(ld, _EDESTROY, h1)[1]
         @test _stat(ld, :engines_created) == 3 && _stat(ld, :engines) == 1
         # an engine that gives its last answer is finished: engines - 1
         @test _next(ld, h2)[1]
         @test _stat(ld, :engines_created) == 3 && _stat(ld, :engines) == 0 &&
-            ts.engines_finished == 3
+            (@atomic ts.engines_finished) == 3
     end
 end
 

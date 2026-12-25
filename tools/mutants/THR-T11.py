@@ -53,14 +53,14 @@ MUTANTS = [
     dict(
         id='T11-M4 the safepoint does not re-arm ALERT_SIGNAL (KILL T11 r03, r04, b16)',
         file=W,
-        old='    is_signalled(ld) && (ld.alerted |= ALERT_SIGNAL)\n',
+        old='    is_signalled(ld) &&\n        (@atomic :monotonic ld.alerted = (@atomic :monotonic ld.alerted) | ALERT_SIGNAL)\n',
         new='    nothing\n',
     ),
     dict(
         id='T11-M5 the safepoint re-arms ALERT_SIGNAL with nothing pending (KILL T11 r03: alerted stays 0)',
         file=W,
-        old='    is_signalled(ld) && (ld.alerted |= ALERT_SIGNAL)\n',
-        new='    ld.alerted |= ALERT_SIGNAL\n',
+        old='    is_signalled(ld) &&\n        (@atomic :monotonic ld.alerted = (@atomic :monotonic ld.alerted) | ALERT_SIGNAL)\n',
+        new='    @atomic :monotonic ld.alerted = (@atomic :monotonic ld.alerted) | ALERT_SIGNAL\n',
     ),
     dict(
         id='T11-M6 the Julia safepoint is not called',

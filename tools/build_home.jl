@@ -4,12 +4,58 @@
 #
 #     home/boot/<f>.pl          -> vendor/swipl-devel/boot/<f>.pl         (one link per file; directories are real)
 #     home/library/<path>       -> vendor/swipl-devel/library/<path>      (one link per file, INDEX.pl files included)
+#     home/app/<f>              -> vendor/swipl-devel/app/<f>             (one link per file; `swipl <app>` finds them through
+#                                                                          file_search_path(app, swi(app)), boot/init.pl:1107; upstream
+#                                                                          installs them there, src/CMakeLists.txt:245-276 SWIPL_DATA_app)
 #     home/library/ext/plunit   -> packages/plunit                        (the directory itself: library(plunit) resolves through boot/init.pl's
 #                                                                          '$ext_library_directory', no file_search_path/2 clause of ours)
 #     home/library/ext/clib     -> packages/clib                          (library(filesex), the same way; its foreign half is the Julia port in
 #                                                                          the same directory, files.jl, FILESEX-1)
+#     home/library/ext/sgml     -> packages/sgml                         (library(sgml), library(xpath), library('DTD/..'), S13SG3)
+#     home/library/ext/http/http -> packages/http                       (library(http/http_stream), S13H1: swipl installs the
+#                                                                          package's library files under `http/`)
+#     home/library/http/jquery.pl -> packages/http/jquery.pl            (library(http/jquery): jquery.pl.in configured with JQUERYDIR
+#                                                                          web/js and jquery-3.6.0.min.js, CMake's choice without a system jQuery)
+#     home/library/ext/json     -> packages/json                         (library(json), S13JSON; packages/json/http holds what upstream installs
+#                                                                          under http/: its compat/ files and http_json.pl, so library(http/json) resolves)
+#     home/library/ext/zlib     -> packages/zlib                         (library(zlib), S13ZY)
+#     home/library/ext/nlp      -> packages/nlp                          (library(isub), library(porter_stem), library(double_metaphone))
+#     home/library/ext/archive   -> packages/archive                     (library(archive), S13ARCH)
+#     home/library/ext/protobufs -> packages/protobufs                   (library(protobufs), S13PROTO)
+#     home/library/ext/table     -> packages/table                       (library(table), S13TAB)
+#     home/library/ext/redis    -> packages/redis                         (library(redis), library(redis_streams), S13REDIS; its
+#                                  foreign half is the Julia port in packages/redis/redis4pl.jl)
+#     home/library/ext/inclpr/inclpr.pl -> packages/inclpr/inclpr.pl     (library(inclpr), S13INCL), and
+#     home/library/ext/inclpr/inclpr    -> packages/inclpr                (its library(inclpr/...) files)
+#     home/library/ext/semweb/semweb    -> packages/semweb               (library(semweb/rdf_ntriples), S13RDF1)
+#     home/library/ext/ssl      -> packages/ssl                           (library(crypto), S13SSL1; its foreign half is
+#                                  the Julia port in packages/ssl/crypto4pl.jl)
+#     home/library/ext/utf8proc -> packages/utf8proc                      (library(unicode), unicode_security, uniname; S13UTF8)
+#     home/library/ext/yaml     -> packages/yaml                          (library(yaml); its foreign half is packages/yaml/yaml4pl.jl)
+#     home/library/ext/bdb       -> packages/bdb                           (library(bdb), S13BDB; its foreign half is the
+#                                  Julia port in packages/bdb/bdb4pl.jl)
+#     home/library/ext/tipc/tipc -> packages/tipc                        (library(tipc/tipc), tipc_broadcast, ...; S13TIPC)
+#     home/library/ext/paxos     -> packages/paxos                      (library(paxos))
+#     home/library/ext/stomp     -> packages/stomp                      (library(stomp))
+#     home/library/ext/pengines  -> packages/pengines                   (library(pengines); packages/pengines/http holds the js and css upstream installs under http/web/)
+#     home/library/ext/mqi       -> packages/mqi                        (library(mqi))
+#     home/app/mqi.pl            -> packages/mqi/mqi_app.pl (packages/mqi/CMakeLists.txt installs it under that name)
+#     home/library/ext/chr/chr.pl -> packages/chr/chr_swi.pl           (library(chr), S13CHR), and
+#     home/library/ext/chr/chr    -> packages/chr                      (its library(chr/...) files)
+#     home/library/ext/clpqr     -> packages/clpqr                          (library(clpq), library(clpr); S13CHR)
+#     home/library/ext/pldoc/<f>.pl -> packages/pldoc/<f>.pl            (library(pldoc), doc_latex, doc_files, doc_markdown, doc_http), and
+#     home/library/ext/pldoc/pldoc  -> packages/pldoc                   (library(pldoc/...) files and the web files, S13PLDOC)
+#     home/library/ext/cql/cql      -> packages/cql                     (library(cql/cql), the SQL side of it needs library(odbc))
+#     home/library/ext/libedit   -> packages/libedit                    (library(editline); its foreign half is packages/libedit/libedit4pl.jl)
+#     home/library/ext/odbc      -> packages/odbc
+#     home/library/ext/swipy     -> packages/swipy
+#     home/library/ext/ltx2htm   -> packages/ltx2htm
+#     home/app/latex2html.pl     -> packages/ltx2htm/app.pl (packages/ltx2htm/CMakeLists.txt installs it under that name)
+#     home/library/ext/sweep     -> packages/sweep
+#     home/library/ext/jpl      -> packages/jpl                           (library(jpl); its foreign half is the Julia port in
+#                                  packages/jpl/*.jl, its Java classes are compiled by the test)
 #
-# Directories are real and files are links, because `ext/plunit` and `ext/clib` must sit INSIDE library/ without writing into vendor/.
+# Directories are real and files are links, because the `ext/<package>` links must sit INSIDE library/ without writing into vendor/.
 # The tree is gitignored (/home); `build_home(dest)` brings any state to the wanted one: a missing link is made, a link to another target
 # is replaced, a link nothing wants is removed, a directory left empty by that is removed. A REAL FILE in the tree is never deleted: it is
 # an error (the destination is not ours). Julia 1.13, no packages; run it as `julia tools/build_home.jl [dest]`.
@@ -18,7 +64,43 @@ const _BH_ROOT = normpath(joinpath(@__DIR__, ".."))
 const _BH_VENDOR = joinpath(_BH_ROOT, "vendor", "swipl-devel")
 const _BH_PLUNIT = joinpath(_BH_ROOT, "packages", "plunit")
 const _BH_CLIB = joinpath(_BH_ROOT, "packages", "clib")
-const _BH_DIRS = ("boot", "library")
+const _BH_DIRS = ("app", "boot", "library")
+const _BH_SGML = joinpath(_BH_ROOT, "packages", "sgml")
+const _BH_HTTP = joinpath(_BH_ROOT, "packages", "http")
+const _BH_JSON = joinpath(_BH_ROOT, "packages", "json")
+const _BH_ZLIB = joinpath(_BH_ROOT, "packages", "zlib")
+const _BH_NLP = joinpath(_BH_ROOT, "packages", "nlp")
+const _BH_ARCHIVE = joinpath(_BH_ROOT, "packages", "archive")
+const _BH_PROTOBUFS = joinpath(_BH_ROOT, "packages", "protobufs")
+const _BH_TABLE = joinpath(_BH_ROOT, "packages", "table")
+const _BH_PCRE = joinpath(_BH_ROOT, "packages", "pcre")
+const _BH_REDIS = joinpath(_BH_ROOT, "packages", "redis")
+const _BH_INCLPR = joinpath(_BH_ROOT, "packages", "inclpr")
+const _BH_SEMWEB = joinpath(_BH_ROOT, "packages", "semweb")
+const _BH_SSL = joinpath(_BH_ROOT, "packages", "ssl")
+const _BH_UTF8PROC = joinpath(_BH_ROOT, "packages", "utf8proc")
+const _BH_YAML = joinpath(_BH_ROOT, "packages", "yaml")
+const _BH_BDB = joinpath(_BH_ROOT, "packages", "bdb")
+const _BH_TIPC = joinpath(_BH_ROOT, "packages", "tipc")
+const _BH_PAXOS = joinpath(_BH_ROOT, "packages", "paxos")
+const _BH_RDF = joinpath(_BH_ROOT, "packages", "RDF")
+const _BH_STOMP = joinpath(_BH_ROOT, "packages", "stomp")
+const _BH_PENGINES = joinpath(_BH_ROOT, "packages", "pengines")
+const _BH_MQI = joinpath(_BH_ROOT, "packages", "mqi")
+const _BH_CHR = joinpath(_BH_ROOT, "packages", "chr")
+const _BH_CLPQR = joinpath(_BH_ROOT, "packages", "clpqr")
+const _BH_PLDOC = joinpath(_BH_ROOT, "packages", "pldoc")
+const _BH_CQL = joinpath(_BH_ROOT, "packages", "cql")
+# what packages/pldoc/CMakeLists.txt installs above pldoc/ (PLDOC_PUBL)
+const _BH_PLDOC_PUBL = ("pldoc.pl", "doc_latex.pl", "doc_files.pl", "doc_markdown.pl", "doc_http.pl")
+const _BH_LIBEDIT = joinpath(_BH_ROOT, "packages", "libedit")
+const _BH_ODBC = joinpath(_BH_ROOT, "packages", "odbc")
+const _BH_SWIPY = joinpath(_BH_ROOT, "packages", "swipy")
+const _BH_LTX2HTM = joinpath(_BH_ROOT, "packages", "ltx2htm")
+const _BH_SWEEP = joinpath(_BH_ROOT, "packages", "sweep")
+const _BH_PDT = joinpath(_BH_ROOT, "packages", "PDT")
+const _BH_WINDOWS = joinpath(_BH_ROOT, "packages", "windows")
+const _BH_JPL = joinpath(_BH_ROOT, "packages", "jpl")
 
 "The home tree's default place: `home` in the package directory (src/os/pl-prologflag.jl's `home` flag names the same path)."
 home_dir()::String = joinpath(_BH_ROOT, "home")
@@ -39,7 +121,40 @@ function home_links(
     home::String;
     vendor::String=_BH_VENDOR,
     plunit::String=_BH_PLUNIT,
-    clib::String=_BH_CLIB
+    clib::String=_BH_CLIB,
+    sgml::String=_BH_SGML,
+    http::String=_BH_HTTP,
+    json::String=_BH_JSON,
+    zlib::String=_BH_ZLIB,
+    nlp::String=_BH_NLP,
+    archive::String=_BH_ARCHIVE,
+    protobufs::String=_BH_PROTOBUFS,
+    table::String=_BH_TABLE,
+    pcre::String=_BH_PCRE,
+    redis::String=_BH_REDIS,
+    inclpr::String=_BH_INCLPR,
+    semweb::String=_BH_SEMWEB,
+    ssl::String=_BH_SSL,
+    utf8proc::String=_BH_UTF8PROC,
+    yaml::String=_BH_YAML,
+    bdb::String=_BH_BDB,
+    tipc::String=_BH_TIPC,
+    paxos::String=_BH_PAXOS,
+    rdf::String=_BH_RDF,
+    stomp::String=_BH_STOMP,
+    pengines::String=_BH_PENGINES,
+    mqi::String=_BH_MQI,
+    chr::String=_BH_CHR,
+    clpqr::String=_BH_CLPQR,
+    pldoc::String=_BH_PLDOC,
+    cql::String=_BH_CQL,
+    libedit::String=_BH_LIBEDIT,
+    odbc::String=_BH_ODBC,
+    swipy::String=_BH_SWIPY,
+    ltx2htm::String=_BH_LTX2HTM,
+    sweep::String=_BH_SWEEP,
+    pdt::String=_BH_PDT,
+    jpl::String=_BH_JPL
 )::Dict{String, String}
     want = Dict{String, String}()
     for top in _BH_DIRS
@@ -52,6 +167,90 @@ function home_links(
     want[ext] = relpath(plunit, dirname(ext))
     extclib = joinpath(home, "library", "ext", "clib")
     want[extclib] = relpath(clib, dirname(extclib))
+    extsgml = joinpath(home, "library", "ext", "sgml")
+    want[extsgml] = relpath(sgml, dirname(extsgml))
+    exthttp = joinpath(home, "library", "ext", "http", "http")
+    want[exthttp] = relpath(http, dirname(exthttp))
+    # packages/http/CMakeLists.txt installs the configured jquery.pl under library/http, not under ext
+    jquery = joinpath(home, "library", "http", "jquery.pl")
+    want[jquery] = relpath(joinpath(http, "jquery.pl"), dirname(jquery))
+    extjson = joinpath(home, "library", "ext", "json")
+    want[extjson] = relpath(json, dirname(extjson))
+    extzlib = joinpath(home, "library", "ext", "zlib")
+    want[extzlib] = relpath(zlib, dirname(extzlib))
+    extnlp = joinpath(home, "library", "ext", "nlp")
+    want[extnlp] = relpath(nlp, dirname(extnlp))
+    extarchive = joinpath(home, "library", "ext", "archive")
+    want[extarchive] = relpath(archive, dirname(extarchive))
+    extprotobufs = joinpath(home, "library", "ext", "protobufs")
+    want[extprotobufs] = relpath(protobufs, dirname(extprotobufs))
+    exttable = joinpath(home, "library", "ext", "table")
+    want[exttable] = relpath(table, dirname(exttable))
+    extpcre = joinpath(home, "library", "ext", "pcre")
+    want[extpcre] = relpath(pcre, dirname(extpcre))
+    extredis = joinpath(home, "library", "ext", "redis")
+    want[extredis] = relpath(redis, dirname(extredis))
+    extinclpr = joinpath(home, "library", "ext", "inclpr", "inclpr")
+    want[extinclpr] = relpath(inclpr, dirname(extinclpr))
+    want[string(extinclpr, ".pl")] = relpath(joinpath(inclpr, "inclpr.pl"), dirname(extinclpr))
+    extsemweb = joinpath(home, "library", "ext", "semweb", "semweb")
+    want[extsemweb] = relpath(semweb, dirname(extsemweb))
+    extssl = joinpath(home, "library", "ext", "ssl")
+    want[extssl] = relpath(ssl, dirname(extssl))
+    extutf8proc = joinpath(home, "library", "ext", "utf8proc")
+    want[extutf8proc] = relpath(utf8proc, dirname(extutf8proc))
+    extyaml = joinpath(home, "library", "ext", "yaml")
+    want[extyaml] = relpath(yaml, dirname(extyaml))
+    extbdb = joinpath(home, "library", "ext", "bdb")
+    want[extbdb] = relpath(bdb, dirname(extbdb))
+    exttipc = joinpath(home, "library", "ext", "tipc", "tipc")
+    want[exttipc] = relpath(tipc, dirname(exttipc))
+    extpaxos = joinpath(home, "library", "ext", "paxos")
+    want[extpaxos] = relpath(paxos, dirname(extpaxos))
+    extrdf = joinpath(home, "library", "ext", "RDF")
+    want[extrdf] = relpath(rdf, dirname(extrdf))
+    extstomp = joinpath(home, "library", "ext", "stomp")
+    want[extstomp] = relpath(stomp, dirname(extstomp))
+    extpengines = joinpath(home, "library", "ext", "pengines")
+    want[extpengines] = relpath(pengines, dirname(extpengines))
+    extmqi = joinpath(home, "library", "ext", "mqi")
+    want[extmqi] = relpath(mqi, dirname(extmqi))
+    appmqi = joinpath(home, "app", "mqi.pl")
+    want[appmqi] = relpath(joinpath(mqi, "mqi_app.pl"), dirname(appmqi))
+    extchr = joinpath(home, "library", "ext", "chr", "chr")
+    want[extchr] = relpath(chr, dirname(extchr))
+    # upstream installs chr_swi.pl as library(chr) (packages/chr/CMakeLists.txt)
+    extchrpl = joinpath(home, "library", "ext", "chr", "chr.pl")
+    want[extchrpl] = relpath(joinpath(chr, "chr_swi.pl"), dirname(extchrpl))
+    extclpqr = joinpath(home, "library", "ext", "clpqr")
+    want[extclpqr] = relpath(clpqr, dirname(extclpqr))
+    extpldoc = joinpath(home, "library", "ext", "pldoc")
+    want[joinpath(extpldoc, "pldoc")] = relpath(pldoc, extpldoc)
+    for f in _BH_PLDOC_PUBL
+        want[joinpath(extpldoc, f)] = relpath(joinpath(pldoc, f), extpldoc)
+    end
+    extcql = joinpath(home, "library", "ext", "cql", "cql")
+    want[extcql] = relpath(cql, dirname(extcql))
+    extlibedit = joinpath(home, "library", "ext", "libedit")
+    want[extlibedit] = relpath(libedit, dirname(extlibedit))
+    extodbc = joinpath(home, "library", "ext", "odbc")
+    want[extodbc] = relpath(odbc, dirname(extodbc))
+    extswipy = joinpath(home, "library", "ext", "swipy")
+    want[extswipy] = relpath(swipy, dirname(extswipy))
+    extltx2htm = joinpath(home, "library", "ext", "ltx2htm")
+    want[extltx2htm] = relpath(ltx2htm, dirname(extltx2htm))
+    applatex = joinpath(home, "app", "latex2html.pl")
+    want[applatex] = relpath(joinpath(ltx2htm, "app.pl"), dirname(applatex))
+    extsweep = joinpath(home, "library", "ext", "sweep")
+    want[extsweep] = relpath(sweep, dirname(extsweep))
+    extpdt = joinpath(home, "library", "ext", "PDT")
+    want[extpdt] = relpath(pdt, dirname(extpdt))
+    if Sys.iswindows()                                  # packages/windows/CMakeLists.txt: if(WIN32)
+        extwindows = joinpath(home, "library", "ext", "windows")
+        want[extwindows] = relpath(_BH_WINDOWS, dirname(extwindows))
+    end
+    extjpl = joinpath(home, "library", "ext", "jpl")
+    want[extjpl] = relpath(jpl, dirname(extjpl))
     return want
 end
 
@@ -60,14 +259,80 @@ function build_home(
     home::String=home_dir();
     vendor::String=_BH_VENDOR,
     plunit::String=_BH_PLUNIT,
-    clib::String=_BH_CLIB
+    clib::String=_BH_CLIB,
+    sgml::String=_BH_SGML,
+    http::String=_BH_HTTP,
+    json::String=_BH_JSON,
+    zlib::String=_BH_ZLIB,
+    nlp::String=_BH_NLP,
+    archive::String=_BH_ARCHIVE,
+    protobufs::String=_BH_PROTOBUFS,
+    table::String=_BH_TABLE,
+    pcre::String=_BH_PCRE,
+    redis::String=_BH_REDIS,
+    inclpr::String=_BH_INCLPR,
+    semweb::String=_BH_SEMWEB,
+    ssl::String=_BH_SSL,
+    utf8proc::String=_BH_UTF8PROC,
+    yaml::String=_BH_YAML,
+    bdb::String=_BH_BDB,
+    tipc::String=_BH_TIPC,
+    paxos::String=_BH_PAXOS,
+    rdf::String=_BH_RDF,
+    stomp::String=_BH_STOMP,
+    pengines::String=_BH_PENGINES,
+    mqi::String=_BH_MQI,
+    chr::String=_BH_CHR,
+    clpqr::String=_BH_CLPQR,
+    pldoc::String=_BH_PLDOC,
+    cql::String=_BH_CQL,
+    libedit::String=_BH_LIBEDIT,
+    odbc::String=_BH_ODBC,
+    swipy::String=_BH_SWIPY,
+    ltx2htm::String=_BH_LTX2HTM,
+    sweep::String=_BH_SWEEP,
+    pdt::String=_BH_PDT,
+    jpl::String=_BH_JPL
 )::String
     isdir(joinpath(vendor, "boot")) ||
         error("build_home: no $vendor/boot (the vendored swipl-devel is not there)")
     isdir(plunit) || error("build_home: no $plunit (the vendored plunit is not there)")
     isdir(clib) || error("build_home: no $clib (the vendored clib is not there)")
+    isdir(sgml) || error("build_home: no $sgml (the vendored sgml is not there)")
+    isdir(http) || error("build_home: no $http (the vendored http is not there)")
+    isdir(json) || error("build_home: no $json (the vendored json is not there)")
+    isdir(zlib) || error("build_home: no $zlib (the vendored zlib is not there)")
+    isdir(nlp) || error("build_home: no $nlp (the vendored nlp is not there)")
+    isdir(archive) || error("build_home: no $archive (the vendored archive is not there)")
+    isdir(protobufs) || error("build_home: no $protobufs (the vendored protobufs is not there)")
+    isdir(table) || error("build_home: no $table (the vendored table is not there)")
+    isdir(pcre) || error("build_home: no $pcre (the vendored pcre is not there)")
+    isdir(redis) || error("build_home: no $redis (the vendored redis is not there)")
+    isdir(inclpr) || error("build_home: no $inclpr (the vendored inclpr is not there)")
+    isdir(semweb) || error("build_home: no $semweb (the vendored semweb is not there)")
+    isdir(ssl) || error("build_home: no $ssl (the vendored ssl is not there)")
+    isdir(utf8proc) || error("build_home: no $utf8proc (the vendored utf8proc is not there)")
+    isdir(yaml) || error("build_home: no $yaml (the vendored yaml is not there)")
+    isdir(bdb) || error("build_home: no $bdb (the vendored bdb is not there)")
+    isdir(tipc) || error("build_home: no $tipc (the vendored tipc is not there)")
+    isdir(paxos) || error("build_home: no $paxos (the vendored paxos is not there)")
+    isdir(rdf) || error("build_home: no $rdf (the vendored rdf is not there)")
+    isdir(stomp) || error("build_home: no $stomp (the vendored stomp is not there)")
+    isdir(pengines) || error("build_home: no $pengines (the vendored pengines is not there)")
+    isdir(mqi) || error("build_home: no $mqi (the vendored mqi is not there)")
+    isdir(chr) || error("build_home: no $chr (the vendored chr is not there)")
+    isdir(clpqr) || error("build_home: no $clpqr (the vendored clpqr is not there)")
+    isdir(pldoc) || error("build_home: no $pldoc (the vendored pldoc is not there)")
+    isdir(cql) || error("build_home: no $cql (the vendored cql is not there)")
+    isdir(libedit) || error("build_home: no $libedit (the vendored libedit is not there)")
+    isdir(odbc) || error("build_home: no $odbc (the vendored odbc is not there)")
+    isdir(swipy) || error("build_home: no $swipy (the vendored swipy is not there)")
+    isdir(ltx2htm) || error("build_home: no $ltx2htm (the vendored ltx2htm is not there)")
+    isdir(sweep) || error("build_home: no $sweep (the vendored sweep is not there)")
+    isdir(pdt) || error("build_home: no $pdt (the vendored pdt is not there)")
+    isdir(jpl) || error("build_home: no $jpl (the vendored jpl is not there)")
     home = String(rstrip(abspath(home), '/'))
-    want = home_links(home; vendor, plunit, clib)
+    want = home_links(home; vendor, plunit, clib, sgml, http, json, zlib, nlp, archive, protobufs, table, pcre, redis, inclpr, semweb, ssl, utf8proc, yaml, bdb, tipc, paxos, rdf, stomp, pengines, mqi, chr, clpqr, pldoc, cql, libedit, odbc, swipy, ltx2htm, sweep, pdt, jpl)
     dirs = Set{String}([home])
     for link in keys(want)
         d = dirname(link)
