@@ -12,7 +12,7 @@ using Test
 using LogicKernel
 const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _T3CT = lk_term_type(Union{Int64, Float64, String, BigInt})
+const _T3CT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 const _T3C_TWO = Threads.threadpoolsize(:default) >= 2
 
 _t3c_table() = LK.do_init_atoms!(LK.atoms_t())

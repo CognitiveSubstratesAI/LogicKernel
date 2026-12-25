@@ -93,6 +93,7 @@ _main(gd) = gd.thread.infos[1]
 # set_thread(debug_mode) and `$debug_thread_class` do for a running thread. A worker
 # made with `alloc_thread` alone has none: the helper does what `copy_local_data!` does, for the worker `wld` of the creator `ld`.
 function _copy_standard_streams!(wld, ld)
+    wld.S__iob = ld.S__iob                              # the process's streams (`Serror`)
     for s in (LK.SNO_USER_INPUT, LK.SNO_USER_OUTPUT, LK.SNO_USER_ERROR)
         wld.IO_streams[s + 1] = ld.IO_streams[s + 1]
     end

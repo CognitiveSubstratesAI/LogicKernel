@@ -321,9 +321,9 @@ end
     @test length(reg) > 100 && "op/3" in reg && "between/3" in reg
     @test r2_pin(root) !== nothing
     rr = r2_refusal_rows(r2_kernel_texts(root))
-    # S13REFUSE: the sites left in src/ by a text search are pl-init.jl 1, pl-fli.jl 2, os/pl-os.jl 1, pl-ntconsole.jl 1, pl-dde.jl 1 and
-    # pl-tabling.jl 1; the floor only says that the scan finds them, so it goes down when a site is ported
-    @test length(rr) >= 6 && any(r -> r.cfile == "src/pl-fli.jl", rr)
+    # the sites left in src/ by a text search are pl-init.jl 1, os/pl-os.jl 1, pl-ntconsole.jl 1, pl-dde.jl 1 and pl-tabling.jl 1 (the
+    # two of pl-fli.jl are ported); the floor only says that the scan finds them, so it goes down when a site is ported
+    @test length(rr) >= 5 && any(r -> r.cfile == "src/pl-tabling.jl", rr)
     @test length(unique(r.key for r in rr)) == length(rr)
 end
 
@@ -417,8 +417,9 @@ end
     @test count(r -> r.status == "refused", fl) ==
         length(unique(r.key for r in fl if r.status == "refused"))
     vm = [r for r in res.rows if r.cat == "vmi"]
-    @test length(vm) > 100 && any(r -> r.status == "done", vm) &&
-        any(r -> r.status == "missing", vm)
+    # every VM instruction is ported (the generated block of docs/architecture.md: 233 done, 0 missing); that a missing one IS seen is
+    # the fixture's check above
+    @test length(vm) > 100 && all(r -> r.status == "done", vm)
     @test Dict(r.label => r.status for r in vm)["I_NOP"] == "done"
 end
 
@@ -655,9 +656,11 @@ end
     # TB5-TB9, WR2 and WRAP1.
     # 11 -> 7 (S13AGC1, 2026-12-23): DERIVED, not measured: the 4 atom-registration refusals of src/pl-fli.jl are ported and their
     # owner lines of docs/r2_owners.tsv went with them.
+    # 7 -> 1: MEASURED by the generated block of docs/architecture.md (5 refused and 18 missing, 22 NO OWNER): TB5-TB9 has the one line left
+    # in docs/r2_owners.tsv.
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
-        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 7
+        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 1
 end
 
 @testset "r2_status: the rendering (counts, per-file table, by-owner list, chart) from hand-built rows" begin

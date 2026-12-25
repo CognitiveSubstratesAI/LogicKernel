@@ -7,7 +7,7 @@ R = "packages/jpl/jpl_convert.jl"
 
 MUTANTS = [
     dict(id="JPL2-1 @(true) reads as false", file=R, targets=T,
-         old="_sym_is(a, :true) && return jboolean(1)", new="_sym_is(a, :true) && return jboolean(0)"),
+         old='_sym_is(a, Symbol("true")) && return jboolean(1)', new='_sym_is(a, Symbol("true")) && return jboolean(0)'),
     dict(id="JPL2-2 the jchar range has no lower bound", file=R, targets=T,
          old="i >= JNI_MIN_JCHAR && i <= JNI_MAX_JCHAR", new="i <= JNI_MAX_JCHAR"),
     dict(id="JPL2-3 the jbyte range has no upper bound", file=R, targets=T,
@@ -34,5 +34,5 @@ function jni_term_to_jobject(
     dict(id="JPL2-8 the boolean is inverted", file=R, targets=T,
          old='codeunits(jb != 0 ? "true" : "false")', new='codeunits(jb != 0 ? "false" : "true")'),
     dict(id="JPL2-9 null unifies as true", file=R, targets=T,
-         old='PL_CHARS, codeunits("null")', new='PL_CHARS, codeunits("true")'),
+         old='PL_CHARS,\n            codeunits("null")', new='PL_CHARS, codeunits("true")'),
 ]

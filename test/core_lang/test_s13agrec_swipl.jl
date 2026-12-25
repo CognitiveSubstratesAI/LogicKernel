@@ -3,7 +3,8 @@
 #   * ROWS, as a program: each `t_<id>(R)` answers the changes of `'$atom_references'/2` around one operation. The pins with no
 #     "kernel differs" note are swipl 10.1.20's answers for the same clauses.
 #   * KNOWN DIFFERENCE (t_push): a record here has no `references`: every holder `PL_duplicate_record` made takes its own atom
-#     references (src/pl-fli.jl), where upstream counts a record's atoms once. The row pins the kernel's answer, swipl's beside it.
+#     references (src/pl-fli.jl), where upstream counts a record's atoms once. The row pins the kernel's answer, swipl's beside it:
+#     after the push the global flag and the saved value hold the one record (the thread's own copy of the flag has the new value).
 #   * the white-box cases have no swipl predicate: expected values are written from pl-rec.c at the pin.
 #   * UNVERIFIED on the kernel: gate decides (written without a Julia run).
 using Test, LogicKernel
@@ -44,7 +45,7 @@ t_fastrec(R) :- atom_codes(A, "agr_fr"), agr_n(A, N0), '$fast_record'(f(A), P), 
 const _ARC_PINS = [
     "t_recorda" => [2, 0],          # one reference for each occurrence in the record; erase/1 gives them back
     "t_flag" => [1, 0],             # a term flag's value; the old record is erased when it is replaced
-    "t_push" => [1, 1, 1],          # kernel differs: swipl answers c(1,1,2)
+    "t_push" => [1, 2, 2],          # kernel differs: swipl answers c(1,1,2)
     "t_findall" => [0],             # R_NOLOCK (pl-bag.c)
     "t_queue" => [0, 0],            # R_NOLOCK (pl-thread.c)
     "t_fast" => [0],                # an external record counts nothing; reading it gives its own references back
@@ -91,7 +92,7 @@ end
 # a term reference holding f(A)
 function _arc_term(ld, a)
     t = LK.PL_new_term_refs(ld, 1)
-    LK.putSlotValue!(ld, t, mk_expr(_ARC, _ARC[_arc_sym("f"), a]), LK.PutVarMap())
+    LK.putSlotValue!(ld, t + 1, mk_expr(_ARC, _ARC[_arc_sym("f"), a]), LK.PutVarMap())
     return t
 end
 

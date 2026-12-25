@@ -446,6 +446,7 @@ end
         at=(qid, k) -> begin
             k == 1 || return nothing
             ran[] += 1
+            LK.allocGlobalCells!(ld, 2)                         # cells nothing reaches (a new term reference makes none)
             sn = _gm_snapshot(ld)
             n_tr = length(ld.trail)
             # --- the choicepoint chain: a CHP_CLAUSE with a frame (the alternatives of n/1) ---
@@ -492,7 +493,7 @@ end
             model = _gm_reach(ld, roots)
             dead = setdiff(Set(1:(ld.gTop)), model)
             @test length(model) >= 8
-            @test !isempty(dead)                                # cells nothing reaches exist (the unused answer cells)
+            @test !isempty(dead)                                # cells nothing reaches exist (the two above)
             st = LK.gc_mark_counts()
             LK.mark_phase(ld, st, vm)
             marked = _gm_marked(ld)
@@ -635,6 +636,7 @@ end
 
 @testset "deliberate corruptions FAIL the comparison" begin
     ld, t, n0 = _gm_heap()
+    LK.allocGlobalCells!(ld, 1)                                 # a cell nothing reaches
     roots = _gm_fli_roots(ld)
     model = _gm_reach(ld, roots)
     st = LK.gc_mark_counts()

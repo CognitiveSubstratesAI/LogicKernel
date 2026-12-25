@@ -105,7 +105,20 @@ function _gs_home_tree_gaps(
     return (examined=examined, gaps=gaps, seen=seen)
 end
 
-@testset "the gate split: declarations, term types, the CI condition" begin
+# the seconds of each inner testset of `ts`, slowest first: this file is one unit of 180 to 465 s, and its total does not
+# say which part took them (audit D-1714 item 3)
+function _gs_print_seconds(ts)::Nothing
+    parts = [
+        (r.time_end - r.time_start, r.description) for
+        r in ts.results if r isa Test.DefaultTestSet
+    ]
+    for (s, name) in sort!(parts; rev=true)
+        println("[gate_split] ", round(s; digits=1), " s  ", name)
+    end
+    return nothing
+end
+
+_gs_split = @testset "the gate split: declarations, term types, the CI condition" begin
     @testset "every term-generic file declares its term types per chunk" begin
         scopes = lk_term_scopes(joinpath(_GS_ROOT, "test"))      # throws on a missing or bad one
         @test length(scopes) >= 20                                 # the term-generic files exist
@@ -163,8 +176,9 @@ end
         types(changed; full=false) = lk_term_types(triggers, changed; full=full)[1]
         @test types(String[]) == "chunk"
         # a source no ALL file names (src/pl-comp.jl is named by test_clause_vm_swipl.jl and more, so it is a trigger now)
-        @test !("src/pl-bag.jl" in triggers)
-        @test types(["src/pl-bag.jl", "docs/architecture.md"]) == "chunk"
+        # (nor src/pl-bag.jl, named by test_s13bagmark_wb.jl and test_s13agm2.jl)
+        @test !("src/pl-dwim.jl" in triggers)
+        @test types(["src/pl-dwim.jl", "docs/architecture.md"]) == "chunk"
         @test types(["src/pl-comp.jl", "docs/architecture.md"]) == "all"
         @test types(["src/default_term.jl"]) == "all"                # the term layer
         @test types(["test/core_lang/alt_term.jl"]) == "all"
@@ -2349,6 +2363,158 @@ echo "pkgtest-way: PASS stub"
         @test !isempty(tbl) && all(>=(0), values(tbl)) && any(>(0), values(tbl))   # it reads
         @test all(f -> isfile(joinpath(_GS_ROOT, "test", f)), keys(tbl))   # …and names real files
     end
+    # ONE TERM TYPE IN A CI FILE JOB (audit D-1700 item 4; test/ci_slices.jl): a CI Pkg.test job runs the listed files on the
+    # reference type only, so Evidence must run every type of them: its `term` matrix lists all three, and CI.yml's file jobs
+    # set no type (a job with a type keeps the file whole).
+    @testset "one term type in a CI file job: Evidence's groups list every type" begin
+        cs = Module(:GSOneType)
+        Base.include(cs, joinpath(_GS_ROOT, "test", "ci_slices.jl"))
+        tut = read(joinpath(_GS_ROOT, "test", "term_under_test.jl"), String)
+        m = match(r"(?m)^const LK_TERM_IMPLS = \(([^)]*)\)", tut)
+        types = if m === nothing
+            String[]
+        else
+            [String(x[1]) for x in eachmatch(r"\"(\w+)\"", m[1])]
+        end
+        @test length(types) == 3
+        files = cs.LK_ONE_TYPE_IN_CI_FILE_JOBS
+        @test !isempty(files) && all(f -> isfile(joinpath(_GS_ROOT, "test", f)), files)
+        # Evidence's file-group job: its matrix's types, and LOGICKERNEL_TERM_ONLY taken from them
+        ev = read(joinpath(_GS_ROOT, ".github", "workflows", "evidence.yml"), String)
+        jobs = split(ev, r"(?m)^  (?=[\w-]+:\s*$)")
+        fj = [j for j in jobs if occursin("LOGICKERNEL_FILE_GROUP:", j)]
+        @test length(fj) == 1
+        tm = match(r"(?m)^\s+term: \[([^\]]*)\]", only(fj))
+        listed = tm === nothing ? String[] : String.(strip.(split(tm[1], ',')))
+        @test listed == types
+        @test occursin("LOGICKERNEL_TERM_ONLY: \${{ matrix.term }}", only(fj))
+        ci = read(joinpath(_GS_ROOT, ".github", "workflows", "CI.yml"), String)
+        cj = [
+            j for j in split(ci, r"(?m)^  (?=[\w-]+:\s*$)") if
+            occursin("LOGICKERNEL_COSTS_TABLE:", j)
+        ]
+        @test length(cj) == 1 && occursin("LOGICKERNEL_FILE_GROUP:", only(cj)) &&
+            !occursin("LOGICKERNEL_TERM_ONLY", only(cj))
+        impls = ("reference", "alt", "alt_interned")
+        @test length(files) == 8 && allunique(files)
+        for f in files
+            @test cs.lk_job_impls(f, impls, "1/6", "") == ("reference",)   # CI's file job
+            @test cs.lk_job_impls(f, impls, "1/4", "alt") == impls          # Evidence, the live swipl job
+            @test cs.lk_job_impls(f, impls, "", "") == impls                # a whole local run
+        end
+        @test cs.lk_job_impls("test_other.jl", impls, "1/6", "") == impls
+    end
+    # EVERY TEST FILE IS RUN BY A CI JOB, OR SAYS IN THE FILE WHY NOT (audit D-1705 item 3; test/ci_reach.jl, the one extractor
+    # for the checkout and for the planted trees below).
+    @testset "every test file is reached by a CI job, or gives its reason in the file" begin
+        cr = Module(:GSReach)
+        for f in ("ci_slices.jl", "term_scope.jl", "ci_reach.jl")
+            Base.include(cr, joinpath(_GS_ROOT, "test", f))
+        end
+        bare(rows) = [r.file for r in rows if !r.reached && isempty(r.reason)]
+        rows = cr.lk_ci_reach(_GS_ROOT)
+        # both sides hold files: each kind has reached ones, and some give a reason
+        for kind in ("test/", "tools/", "packages/")
+            @test any(r -> r.reached && startswith(r.file, kind), rows)
+        end
+        @test any(r -> !r.reached && !isempty(r.reason), rows)
+        @test bare(rows) == String[]                                    # no slot and no reason
+        @test [r.file for r in rows if r.reached && !isempty(r.reason)] == String[]   # a reason that is no longer true
+        # A PLANTED TREE: this checkout's workflows and slices over a few files; `edit(root)` changes it
+        wfdir = joinpath(".github", "workflows")
+        function put(root, path, text)
+            mkpath(dirname(joinpath(root, path)))
+            write(joinpath(root, path), text)
+            return nothing
+        end
+        generic = "include(joinpath(@__DIR__, \"..\", \"term_under_test.jl\"))\n"
+        planted(edit) = mktempdir() do root
+            for w in cr.LK_GATE_WORKFLOWS
+                put(root, joinpath(wfdir, w), read(joinpath(_GS_ROOT, wfdir, w), String))
+            end
+            for f in ("term_under_test.jl", "unit_costs.tsv", "pkgtest_costs.tsv")
+                put(root, joinpath("test", f), read(joinpath(_GS_ROOT, "test", f), String))
+            end
+            for i in 1:8                                                # two in each of Evidence's groups
+                put(
+                    root, "test/db/test_p$(i)_swipl.jl",
+                    generic * "const S = Sys.which(\"swipl\")\n"
+                )
+            end
+            put(root, "tools/test_ci_tools.sh", "for t in test_a test_b; do\n    x\ndone\n")
+            put(root, "tools/test_a.sh", "# test_c.sh is only named here\n")
+            put(root, "tools/test_b.sh", "exec python3 -I \"\$D/test_d.py\"\n")
+            put(root, "tools/test_d.py", "pass\n")
+            put(root, "packages/p/test_x.pl", ":- module(test_x, [test_x/0]).\n")
+            put(root, "packages/p/test_lib.pl", ":- module(test_lib, [make_test/1]).\n")
+            put(
+                root, "test/library/test_px.jl",
+                generic * "pk_run_test_file(T,\n    \"p\", \"test_x.pl\", :test_x)\n"
+            )
+            edit(root)
+            bare(cr.lk_ci_reach(root))
+        end
+        @test planted(identity) == String[]
+        # a file with no slot; "slow" is no reason, and neither is an empty one; a missing tool is
+        sh = "tools/test_new.sh"
+        @test planted(r -> put(r, sh, "x\n")) == [sh]
+        @test planted(r -> put(r, sh, "# not run in CI: slow\n")) == [sh]
+        @test planted(r -> put(r, sh, "# not run in CI: missing tool: \n")) == [sh]
+        @test planted(
+            r -> put(r, sh, "# not run in CI: missing tool: a quiet machine\n")
+        ) ==
+            String[]
+        # a slot removed: the script's, and what that script runs with it
+        @test planted(
+            r -> put(r, "tools/test_ci_tools.sh", "for t in test_a; do\n    x\ndone\n")
+        ) == ["tools/test_b.sh", "tools/test_d.py"]
+        # threads: a job has four
+        px = "test/library/test_px.jl"
+        for (n, want) in ((4, String[]), (6, [px, "packages/p/test_x.pl"]))
+            @test planted(
+                r -> put(
+                    r, px,
+                    generic *
+                    "pk_enough_threads($n, \"x\") && f(T, \"p\", \"test_x.pl\", :test_x)\n"
+                )
+            ) == want
+        end
+        # a program the runner does not have, bare and with its reason
+        zz = "test/test_zz.jl"
+        @test planted(r -> put(r, zz, "Sys.which(\"protoc\")\n")) == [zz]
+        @test planted(
+            r -> put(
+                r, zz,
+                "# not run in CI: packages/p/y.pl: missing tool: protoc\nSys.which(\"protoc\")\n"
+            )
+        ) == String[]
+        # an upstream file only a comment names, or whose row is skipped by name
+        for text in (
+            "# \"p\", \"test_x.pl\"\n",
+            "f(T, \"p\", \"test_x.pl\")\n@test_skip \"NOT RUN: packages/p/test_x.pl, no q\"\n"
+        )
+            @test planted(r -> put(r, px, generic * text)) == ["packages/p/test_x.pl"]
+        end
+        # a group or a term type out of Evidence's matrix, the only jobs with swipl; fewer threads in every job
+        change(w, pair) =
+            r -> begin
+                old = read(joinpath(r, wfdir, w), String)
+                @test occursin(first(pair), old)
+                put(r, joinpath(wfdir, w), replace(old, pair))
+            end
+        one_group = planted(
+            change("evidence.yml", "group: [1, 2, 3, 4]" => "group: [1, 2, 3]")
+        )
+        @test 1 <= length(one_group) < 8 && all(startswith("test/db/test_p"), one_group)
+        @test length(
+            planted(
+                change(
+                    "evidence.yml",
+                    "term: [reference, alt, alt_interned]" => "term: [reference, alt]"
+                )
+            )
+        ) == 8
+    end
     # THE PKG.TEST COST TABLE (D-0091 item 3): the pkgtest gather's `unit-costs` annotation becomes
     # test/pkgtest_costs.tsv, which balances CI.yml's `test` groups (Evidence's costs, measured without
     # coverage, left the `Julia 1` groups at 1004 / 483 / 559 s). The table is validated before it is
@@ -2938,11 +3104,15 @@ MUTANTS = [
             @test !success(pipeline(`pgrep -f $memscript`; stdout=devnull))
         end
     end
-    # the local driver's verdict table and its judge on REAL julia output, both ways
+    # the local driver's verdict table, its judge on what julia prints, both ways, and its limits. A stand-in prints it: the
+    # self-test starts no julia (audit D-1714 item 3; `--selftest live` does, after a move of the Julia pin), so a
+    # julia that cannot run changes nothing, and each case prints its name and its seconds
     @testset "tools/mutate_drive.py --selftest: no kill without a failed test" begin
         tool = joinpath(_GS_ROOT, "tools", "mutate_drive.py")
-        jl = joinpath(Sys.BINDIR, Base.julia_exename())
-        @test success(addenv(`python3 $tool --selftest`, "JULIA" => jl))
+        cmd = addenv(`python3 $tool --selftest`, "JULIA" => "/nonexistent/julia")
+        out = read(ignorestatus(cmd), String)
+        @test endswith(out, "mutate_drive selftest: 10 cases ok\n")
+        @test count(r"(?m)^  ok   .+ \(\d+\.\d s\)$", out) == 10
     end
     # THE TOOLING SHARDS (D-0059, 2026-10-20): tools/test_warm.sh is run as `shard NAME` jobs;
     # tools/evidence_ci.py `warm` judges what they wrote, and the declaration, the matrix of CI.yml and
@@ -3084,6 +3254,8 @@ MUTANTS = [
             r = shard("good")
             @test r.code == 0 &&
                 occursin("test_warm (shard good): 7 passed, 0 failed", r.out)
+            @test count(r"(?m)^test_warm \(shard good\): mode \w+ took \d+ s$", r.out) ==
+                count(r"(?m)^test_warm( \(\w+\))?: \d+ passed, \d+ failed$", r.out) > 0
             r = shard("red")
             @test r.code == 1 &&
                 occursin("test_warm (shard red): 5 passed, 1 failed", r.out)
@@ -3613,16 +3785,17 @@ MUTANTS = [
         @test all(!isempty, values(_GS_HOME_EXEMPT))
     end
     # UNDER CI A MISSING ANALYSIS TOOL IS AN ERROR (test/test_static_analysis.jl's header): the real file
-    # in a fresh process with the global environment off the load path (so JET, Aqua, AllocCheck are
-    # missing) — CI without the opt-out fails with an ::error, the named opt-out skips with a ::warning,
+    # in a fresh process with the stdlib alone on the load path (so JET, Aqua, AllocCheck are missing, and
+    # LogicKernel too: a file that loads the package here fails, it does not build it) — CI without the opt-out fails with an ::error, the named opt-out skips with a ::warning,
     # and a local run that is not required skips without an annotation
     @testset "test_static_analysis.jl: under CI a missing tool fails, the pkg-test opt-out warns" begin
         f = joinpath(_GS_ROOT, "test", "test_static_analysis.jl")
         jl = joinpath(Sys.BINDIR, Base.julia_exename())
         function sa(env...)
             cmd = addenv(
-                `$jl --project=$_GS_ROOT --startup-file=no $f`,
-                "JULIA_LOAD_PATH" => "@:@stdlib",
+                `$jl --startup-file=no $f`,
+                "JULIA_LOAD_PATH" => "@stdlib",
+                "JULIA_PROJECT" => nothing,
                 "LOGICKERNEL_REQUIRE_TOOLS" => "",
                 "LOGICKERNEL_STATIC_ANALYSIS_OPTOUT" => "", env...
             )
@@ -3655,6 +3828,8 @@ MUTANTS = [
         @test occursin("test/runtests.jl", read(suite, String))
     end
 end
+
+_gs_print_seconds(_gs_split)
 
 # D-0249 item 1: the Pkg.test-way run's stale load refuses a precompile cache of ANOTHER checkout (MOD2, 2026-10-29: a
 # run in lk-mod2 executed lk-s1's code). A pair of stub packages under a scratch directory, a REAL julia (and Revise) on

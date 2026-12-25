@@ -79,6 +79,8 @@ MIN_CLAUSES_FOR_INDEX(conf::clause_index_conf)::Int = conf.min_clauses
 # `transaction` (TX1c) is upstream's `LD->transaction`, which `visibleClause` reads (pl-inline.h:673-675): the thread's transaction state,
 # `nothing` where a search has no local data. Inside a transaction a clause of the global generations is visible to the transaction's
 # generation (above GEN_MAX) only through `transaction_visible_clause`, which needs it.
+# `erased_skipped` has no upstream field: `visibleClauseCNT` adds to `LD->clauses.erased_skipped` itself; a search counts here, and its
+# entry point adds the count to the local data's when it returns (`_index_context_done!`).
 "The state of one clause search (pl-index.c `index_context`)."
 mutable struct index_context{T}
     generation::gen_t                               # Current generation
@@ -90,6 +92,24 @@ mutable struct index_context{T}
     reload_generation::gen_t                        # LD->reload.generation, read at every entry into a search (R2 LB6a)
     transaction::Union{Nothing, ld_transaction{T}}  # LD->transaction, read at every entry into a search (TX1c)
     const conf::clause_index_conf                   # GD->clause_index of the context's database, by reference
+    erased_skipped::Int64                           # the misses `visibleClauseCNT` has counted and the local data has not
+
+    index_context{T}(
+        generation, predicate, chp, depth, position, active, reload_generation, transaction,
+        conf
+    ) where {T} = new{T}(
+        generation, predicate, chp, depth, position, active, reload_generation,
+        transaction,
+        conf, 0
+    )
+end
+
+# ORIGINAL: the form of `visibleClauseCNT` (src/pl-inline.jl) a clause search calls, which has its context and no local data.
+"`visibleClauseCNT` for the search `ctx`: a clause that is not visible is counted in the context (pl-inline.h)."
+function visibleClauseCNT(ctx::index_context{T}, cl::Clause{T})::Bool where {T}
+    visibleClause(cl, ctx.generation, ctx.reload_generation, ctx.transaction) && return true
+    ctx.erased_skipped += 1                         # LD->clauses.erased_skipped++
+    return false
 end
 
 "A position path holding only `END_INDEX_POS` — upstream's `.position[0] = END_INDEX_POS`."
@@ -297,10 +317,7 @@ function next_clause_unindexed!(
     else
         cref = chp.cref
         while cref !== nothing
-            if visibleClauseCNT(
-                cref.clause::Clause{T}, ctx.generation, ctx.reload_generation,
-                ctx.transaction
-            )
+            if visibleClauseCNT(ctx, cref.clause::Clause{T})
                 chp.key = 0
                 setClauseChoice!(cref.next, ctx)
                 return cref
@@ -343,20 +360,13 @@ function next_clause_primary_index!(
     else
         cref = chp.cref
         while cref !== nothing
-            if cref_matches(cref, key) &&
-                visibleClauseCNT(
-                cref.clause::Clause{T}, ctx.generation, ctx.reload_generation,
-                ctx.transaction
-            )
+            if cref_matches(cref, key) && visibleClauseCNT(ctx, cref.clause::Clause{T})
                 result = cref
                 maxsearch = MAX_LOOKAHEAD(ctx.conf)
                 cref = cref.next
                 while cref !== nothing
                     if cref_matches(cref, key)
-                        if visibleClauseCNT(
-                            cref.clause::Clause{T}, ctx.generation, ctx.reload_generation,
-                            ctx.transaction
-                        )
+                        if visibleClauseCNT(ctx, cref.clause::Clause{T})
                             chp.cref = cref
                             return result
                         end
@@ -438,10 +448,7 @@ function setClauseChoice!(
     cref::Union{Nothing, ClauseRef{T}}, ctx::index_context{T}
 )::Nothing where {T}
     if !is_clean_predicate(ctx.predicate)                               # O_INDEX_STATIC
-        while cref !== nothing &&
-              !visibleClauseCNT(
-            cref.clause::Clause{T}, ctx.generation, ctx.reload_generation, ctx.transaction
-        )
+        while cref !== nothing && !visibleClauseCNT(ctx, cref.clause::Clause{T})
             cref = cref.next
         end
     end
@@ -727,6 +734,15 @@ function _index_context!(
     return ctx
 end
 
+# ORIGINAL: the end of a search on the shared context (see `index_context`); also after a search that threw.
+"Release the search context `ctx` of `ld` and add the erased clauses the search skipped to the thread's count."
+function _index_context_done!(ld, ctx::index_context{T})::Nothing where {T}
+    ld.clauses_erased_skipped += ctx.erased_skipped
+    ctx.erased_skipped = 0
+    ctx.active = false
+    return nothing
+end
+
 # PORT: pl-index.c firstClause
 # DIVERGES: takes the search's generation where upstream takes a frame (`generationFrame(fr)`), and
 # the local data `ld` explicitly (its scratch context, see `_index_context!`; untyped only because
@@ -754,7 +770,7 @@ function firstClause!(
             ld.GD::PL_global_data{T}, argv, def.arity, def.impl_clauses, ctx
         )
     finally
-        ctx.active = false
+        _index_context_done!(ld, ctx)
     end
 end
 
@@ -784,7 +800,7 @@ function nextClause!(
             return next_clause_primary_index!(ctx)
         end
     finally
-        ctx.active = false
+        _index_context_done!(ld, ctx)
     end
 end
 
@@ -1855,7 +1871,7 @@ function hashDefinition!(
     gd, clist::ClauseList{T}, hints::hash_hints, ctx::index_context{T}
 )::Union{Nothing, ClauseIndex{T}} where {T}
     hints.args = canonicalHap(hints.args)
-    local ci::ClauseIndex{T}                            # (`try` has a scope of its own)
+    ci::Union{Nothing, ClauseIndex{T}} = nothing        # (`try` has a scope of its own)
     PL_LOCK(gd, L_PREDICATE)                            # LOCKDEF(ctx->predicate) (pl-index.c:1989-2006)
     try
         cip = clist.clause_indexes
@@ -1875,7 +1891,7 @@ function hashDefinition!(
     finally
         PL_UNLOCK(gd, L_PREDICATE)
     end
-    return fill_clause_index!(gd, ci, clist, ctx)
+    return fill_clause_index!(gd, ci::ClauseIndex{T}, clist, ctx)
 end
 
 # PORT: pl-index.c copyIndex

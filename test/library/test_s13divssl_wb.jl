@@ -1,4 +1,4 @@
-# ORIGINAL (S13DIVSSL): white-box tests of packages/ssl where it had not yet what ssl4pl.c, cryptolib.c or
+# ORIGINAL: (S13DIVSSL) white-box tests of packages/ssl where it had not yet what ssl4pl.c, cryptolib.c or
 # crypt_blowfish.c do. No key and no certificate is needed. NOT RUN when written (edit-only).
 
 using Test, LogicKernel
@@ -28,7 +28,11 @@ end
 "An input stream on `text` and a term that names it."
 function _dvs_input(ld, text::String)
     bytes = Vector{UInt8}(codeunits(text))
-    s = LK.Sopen_text(LK.PL_chars_t(bytes, length(text), LK.ENC_UTF8, false), "r")
+    # as open_string/2 (pl-string.c) opens it: libcrypto seeks back to the start when a decoder fails, and a stream without
+    # a seek function (Sopen_text) is in error then. swipl 10.1.20 on open_string("no key\n", S) has the errors below.
+    bufp = Ref{Union{Nothing, Vector{UInt8}}}(bytes)
+    s = LK.Sopenmem(ld, bufp, Ref(length(bytes)), "rF")
+    s.encoding = LK.ENC_ISO_LATIN_1
     t = LK.PL_new_term_ref(ld)
     @test LK.PL_unify_stream(ld, t, s)
     return s, t

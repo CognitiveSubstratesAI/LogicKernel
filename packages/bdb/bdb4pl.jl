@@ -326,7 +326,7 @@ end
 function unify_dbt(ld::PL_local_data{T}, t::term_t, type::Int, dbt::DBT)::Bool where {T}
     r = dbt.raw[]
     if type == D_TERM
-        rec = new_term_ref(ld)
+        rec = PL_new_term_ref(ld)
         PL_recorded_external(ld, _bdb_bytes(dbt), rec)
         return PL_unify(ld, t, rec)
     elseif type == D_ATOM
@@ -410,8 +410,8 @@ function db_status(ld::PL_local_data{T}, rval::Integer, obj::term_t)::Bool where
             break
         end
     end
-    ex = new_term_ref(ld)
-    id = new_term_ref(ld)
+    ex = PL_new_term_ref(ld)
+    id = PL_new_term_ref(ld)
     if id_str === nothing
         PL_unify_integer(ld, id, Int(rval))
     else
@@ -436,7 +436,7 @@ end
 # PORT: bdb4pl.c db_status_db
 "`db_status` with the blob of `db` as the object (bdb4pl.c `db_status_db`)."
 function db_status_db(ld::PL_local_data{T}, rval::Integer, db::dbh)::Bool where {T}
-    t = new_term_ref(ld)
+    t = PL_new_term_ref(ld)
     unify_db(ld, t, db) && return db_status(ld, rval, t)
     return false
 end
@@ -444,7 +444,7 @@ end
 # PORT: bdb4pl.c db_status_env
 "`db_status` with `db_env` as the object (bdb4pl.c `db_status_env`)."
 function db_status_env(ld::PL_local_data{T}, rval::Integer, db_env::dbenvh)::Bool where {T}
-    t = new_term_ref(ld)
+    t = PL_new_term_ref(ld)
     unify_dbenv(ld, t, db_env) && return db_status(ld, rval, t)
     return false
 end
@@ -456,13 +456,13 @@ function db_preoptions(
     ld::PL_local_data{T}, t::term_t, db_env::dbenvh, type::Int
 )::Union{Nothing, Tuple{dbenvh, Int}} where {T}
     tail = PL_copy_term_ref(ld, t)
-    head = new_term_ref(ld)
+    head = PL_new_term_ref(ld)
     while PL_get_list(ld, tail, head, tail)
         na = PL_get_name_arity(ld, head)
         na === nothing && continue
         name = na[1]
         if _sym_is(name, :type)
-            a0 = new_term_ref(ld)
+            a0 = PL_new_term_ref(ld)
             PL_get_arg(ld, 1, head, a0)
             tp = PL_get_atom_ex(ld, a0)
             tp === nothing && return nothing
@@ -480,7 +480,7 @@ function db_preoptions(
             end
             return (db_env, type)
         elseif _sym_is(name, :environment)
-            a0 = new_term_ref(ld)
+            a0 = PL_new_term_ref(ld)
             PL_get_arg(ld, 1, head, a0)
             e = get_dbenv(ld, a0)
             e === nothing && return nothing
@@ -527,7 +527,7 @@ function db_options(
     ld::PL_local_data{T}, t::term_t, db::dbh
 )::Tuple{Bool, Union{Nothing, Vector{UInt8}}} where {T}
     tail = PL_copy_term_ref(ld, t)
-    head = new_term_ref(ld)
+    head = PL_new_term_ref(ld)
     flags = UInt32(0)
     subdb = nothing
     db.key_type = D_TERM
@@ -540,7 +540,7 @@ function db_options(
             PL_type_error(ld, "db_option", head)
             return (false, nothing)
         end
-        a0 = new_term_ref(ld)
+        a0 = PL_new_term_ref(ld)
         PL_get_arg(ld, 1, head, a0)
         if _sym_is(name, :database)
             r = PL_get_nchars(
@@ -583,7 +583,7 @@ function check_same_thread(ld::PL_local_data{T}, env::dbenvh)::Bool where {T}
         env.thread = PL_thread_self(ld)
         return true
     end
-    e = new_term_ref(ld)
+    e = PL_new_term_ref(ld)
     unify_dbenv(ld, e, env) && PL_permission_error(ld, "access", "bdb_environment", e)
     return false
 end
@@ -707,7 +707,7 @@ function begin_transaction(ld::PL_local_data{T}, env::dbenvh)::Bool where {T}
         push!(stack, bdb_transaction_rec(tid[], env))
         return true
     end
-    ex = new_term_ref(ld)
+    ex = PL_new_term_ref(ld)
     unify_dbenv(ld, ex, env) && PL_permission_error(ld, "start", "transaction", ex)
     return false
 end
@@ -876,7 +876,7 @@ function pl_bdb_getall(
     txn = current_transaction(ld)
     if (db.flags & DB_DUP) != 0                                     # must use a cursor
         tail = PL_copy_term_ref(ld, value)
-        head = new_term_ref(ld)
+        head = PL_new_term_ref(ld)
         rval, cursor = _bdb_cursor(db, txn)
         rval == 0 || return db_status(ld, rval, handle) ? FTRUE : FFALSE
         rval = _bdb_c_get(cursor, k, v, DB_SET)
@@ -916,9 +916,9 @@ function pl_bdb_getall(
     end
     rval = _bdb_kv(db, _DB_GET, txn, k, v, UInt32(0))
     rval == 0 || return db_status(ld, rval, handle) ? FTRUE : FFALSE
-    t = new_term_ref(ld)
+    t = PL_new_term_ref(ld)
     tail = PL_copy_term_ref(ld, value)
-    head = new_term_ref(ld)
+    head = PL_new_term_ref(ld)
     free_dbt(k, db.key_type)
     unify_dbt(ld, t, db.value_type, v)
     return if PL_unify_list(ld, tail, head, tail) && PL_unify(ld, head, t) &&
@@ -1238,8 +1238,8 @@ end
 
 # ORIGINAL: the `config` branch of `bdb_init`; false is the C's `goto pl_error`.
 function _bdb_init_config(ld::PL_local_data{T}, a::term_t)::Bool where {T}
-    h = new_term_ref(ld)
-    a2 = new_term_ref(ld)
+    h = PL_new_term_ref(ld)
+    a2 = PL_new_term_ref(ld)
     while PL_get_list(ld, a, h, a)
         na = PL_get_name_arity(ld, h)
         if na === nothing || na[2] != 1
@@ -1263,8 +1263,8 @@ function bdb_init(
     _bdb_library(ld, "bdb_init (bdb4pl.c bdb_init)")
     options = PL_copy_term_ref(ld, option_list)
     flags = UInt32(0)
-    head = new_term_ref(ld)
-    a = new_term_ref(ld)
+    head = PL_new_term_ref(ld)
+    a = PL_new_term_ref(ld)
     home = nothing
 
     env = if newenv != 0
@@ -1274,7 +1274,7 @@ function bdb_init(
     end
 
     if env.env != C_NULL
-        e = new_term_ref(ld)
+        e = PL_new_term_ref(ld)
         unify_dbenv(ld, e, env) &&
             PL_permission_error(ld, "initialize", "environment", e)
         return FFALSE
@@ -1412,7 +1412,7 @@ function pl_bdb_env_property(
     na = PL_get_name_arity(ld, prop)
     if na !== nothing && na[2] == 1
         name = na[1]
-        a = new_term_ref(ld)
+        a = PL_new_term_ref(ld)
         PL_get_arg(ld, 1, prop, a)
         home = env.home
         if _sym_is(name, :home) && home !== nothing

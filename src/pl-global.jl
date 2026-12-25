@@ -317,8 +317,9 @@ gd_profile() = gd_profile(nothing, new_prof_types())
 # `thrown` keeps an exception the handler met until libyaml has returned.
 "The data libyaml hands to a read or write handler: the stream, and what the handler threw."
 mutable struct yaml_handler_data
-    const stream::IOSTREAM
+    stream::Union{Nothing, IOSTREAM}                    # `fd`: of an emitter the locked stream while emitting, else nothing
     const thrown::Vector{Exception}
+    const aref::word                                    # `emitter_ref.stream`: the atom of an emitter's stream, held; 0: a parser
 end
 
 # PORT: pl-global.h PL_global_data
@@ -450,6 +451,7 @@ mutable struct PL_global_data{T}
     const crypto_curves::Vector{Union{Nothing, AbstractSfilter}} # ORIGINAL (S13SSL5): the elliptic curves by number, the payload of a `<crypto_curve>` blob (packages/ssl/crypto4pl.c `malloc`s them)
     const ssl_contexts::Vector{AbstractSfilter}                 # ORIGINAL (S13SSL6): the root set of the live SSL configurations, one entry for each holder (packages/ssl/ssl4pl.c `malloc`s them)
     ssl_ctx_idx::Cint                                           # (ssl4pl.c static `ctx_idx`): the ex-data index of a configuration in its `SSL_CTX`; -1 until installed (S13SSL6)
+    ssl_orig_idx::Cint                                          # (ssl4pl.c static `ssl_orig_idx`): the ex-data index of the configuration a connection was made with; -1 until installed (S13AGC)
     ssl_system_root_store::Ptr{Cvoid}                           # (ssl4pl.c statics `system_root_store`, `_fetched`): the STACK_OF(X509), C_NULL until fetched (S13SSL7)
     const ssl_root_store_lock::ReentrantLock                    # (ssl4pl.c static `root_store_lock`) (S13SSL7)
     const rdf_dbs::Vector{AbstractSfilter}                      # ORIGINAL (S13RDF17): the RDF database, none or one (rdf_db.c static `RDF_DB`; packages/semweb/rdf_db_gc.jl)
@@ -729,14 +731,16 @@ ld_statistics() = ld_statistics(0, 0, 0, 0, WallTime(), 0.0, 0.0, 0.0, 0, 0)
 The counters of one mark phase (upstream's `LD->gc.*` / `total_marked` / `needs_relocation`
 statistics): `total_marked` (cells marked on the global stack; a local start cell nets 0),
 `needs_relocation` (references to relocate; consumed by G1-5), `local_marked` (marked local cells),
-`trailcells_deleted` (trail entries zeroed by early reset).
+`trailcells_deleted` (trail entries zeroed by early reset), `vword_referrers` (kernel-only: the part of
+`needs_relocation` that names a value-table entry, which no relocation chain holds).
 """
 mutable struct gc_mark_counts
     total_marked::Int
     needs_relocation::Int
     local_marked::Int
     trailcells_deleted::Int
-    gc_mark_counts() = new(0, 0, 0, 0)
+    vword_referrers::Int
+    gc_mark_counts() = new(0, 0, 0, 0, 0)
 end
 
 # PORT: pl-gc.c vm_state
@@ -822,8 +826,17 @@ mutable struct gc_sweep_counts
     alien_relocations::Int
     marks_swept::Int
     relocated_cells::Int
-    gc_sweep_counts() = new(0, 0, 0, 0, 0)
+    const box_index::Vector{Int}    # kernel-only: the new number of each value-table entry (`gc_renumber_boxes!`), empty: none has moved
+    gc_sweep_counts() = new(0, 0, 0, 0, 0, Int[])
 end
+
+# ORIGINAL (INIT18): glibc's `sigset_t` (1024 bits), a plain record laid out as C does (the layout testset of test_init18_swipl asserts the size).
+"The set of signals (`sigset_t`, glibc Linux)."
+struct SigSet
+    bits::NTuple{16, UInt64}
+end
+"The empty set (all bits zero, as `sigemptyset`)."
+SigSet() = SigSet(ntuple(_ -> UInt64(0), Val(16)))  # `Val`: the length is in the type
 
 # PORT: pl-global.h gc as ld_gc
 # DIVERGES: `LD->gc` is `{inferences, status, [marked_attvars], active, stats}`; here also the parameters of the four stacks (the kernel's stacks are
@@ -854,9 +867,14 @@ mutable struct ld_gc
     mark_counts::gc_mark_counts                                 # garbageCollect's mark counters
     sweep_counts::gc_sweep_counts                               # garbageCollect's sweep counters
     trail_state::gc_trail_state                                 # gc_trail_begin!'s state
+    const saved_sigmask::Base.RefValue{SigSet}                  # LD->gc.saved_sigmask: the mask before the collection
+    const shift_sigmask::Base.RefValue{SigSet}                  # ORIGINAL: grow_stacks' C stack local `mask` (a shift may run inside a collection)
+    const all_sigmask::Base.RefValue{SigSet}                    # ORIGINAL: the memo of allSignalMask (pl-setup.c), only read once made
 end
 function ld_gc()
     vm = vm_state()
+    all_sigmask = Ref(SigSet())
+    allSignalMask(all_sigmask)
     return ld_gc(
         0,
         pl_gc_status_t(),
@@ -873,7 +891,10 @@ function ld_gc()
         gc_walk_state(0, 0, 0, 0, 0, 0, 0, 0),
         gc_mark_counts(),
         gc_sweep_counts(),
-        gc_trail_state()
+        gc_trail_state(),
+        Ref(SigSet()),
+        Ref(SigSet()),
+        all_sigmask
     )
 end
 
@@ -1276,7 +1297,8 @@ end
 # `thread_state`, src/pl-incl.jl). A new local data names the main thread's record, `gd.thread.infos[1]`, which `initPrologThreads!`
 # makes with the database; `alloc_thread` (src/pl-thread.jl) makes a record and a local data of its own. DIVERGES: every local data
 # made by `PL_local_data{T}(gd)` names the same record (upstream: one local data per thread), so two engines of one database are both
-# thread 1 until `alloc_thread` makes the second; the record names the first that `_set_main_engine!` (src/pl-thread.jl) enters, and
+# thread 1 until `alloc_thread` makes the second; the record names the first that `_set_main_engine!` (src/pl-thread.jl) enters, and that is
+# the main engine from then on; until then it is the one made last, in the slot of the task that made it (`_TLD_set_main!`, S13MAINLD), and
 # `gd.thread.host_engines` knows them all (S13GCLIFT3).
 """
     PL_local_data{T}(gd)
@@ -1558,6 +1580,7 @@ function PL_local_data{T}(
 ) where {T}
     ld = _bare_local_data(gd)
     ld.encoding = encoding  # initEncoding: before the streams are opened
+    _TLD_set_main!(gd, ld)  # initPrologThreads (pl-thread.c:1022): the task that makes the engine of thread 1 is the main thread
     _note_host_engine!(gd, ld)      # its stacks are made: an atom collection may read them from now on
     initTracer(ld)          # setupProlog (pl-setup.c:170): leashing and visible ports; before initIO, as in the C
     dl = gd.locale.default_locale   # initLocale (pl-setup.c:176): LD->locale.current = acquireLocale(def)
@@ -1808,6 +1831,11 @@ const GLOBAL_INITIAL = 8192
 # setup:1601/1604 `mintrail = 4*SIZEOF_WORD K`, `itrail = nextStackSizeAbove(mintrail-1)`: 32 KB, here in entries.
 "The entries of a new trail (pl-setup.c `allocStacks`'s `itrail`): the modelled `trail_size` starts here (G1)."
 const TRAIL_INITIAL = 4096
+
+# ORIGINAL: the sum of the three sizes above. `allocStacks` makes them whatever the limit is (pl-setup.c:1597-1639), and only a growth looks
+# at the limit (pl-gc.c `grow_stacks`), so a thread with a smaller `stack_limit` runs in them.
+"The words the three stacks of a new thread hold, which no `stack_limit` takes away (pl-setup.c `allocStacks`)."
+const STACKS_INITIAL = LOCAL_INITIAL + GLOBAL_INITIAL + TRAIL_INITIAL
 
 # The `stack_limit` flag's default, 1 GiB (swipl 10.1.16: `1073741824`), here in positions.
 "The default `stacks_limit`, in positions: `stack_limit`'s default of 1 GiB, in words."

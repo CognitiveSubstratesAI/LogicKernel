@@ -13,7 +13,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the definitions and the wrapper program ride the term layer: src/pl-incl.jl, src/pl-wrap.jl, src/pl-proc.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _SC = lk_term_type(Union{Int64, Float64, String})
+const _SC = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _scs(x) = lk_sym(_SC, Symbol(x))
 
 "A fresh database and a new definition `name/1` of `user`: `(gd, def)`."

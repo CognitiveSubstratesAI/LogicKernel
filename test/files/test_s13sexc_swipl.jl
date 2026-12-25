@@ -12,7 +12,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _SXC = lk_term_type(Union{Int64, Float64, String})
+const _SXC = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 _sxc_sym(s::Symbol) = lk_sym(_SXC, s)
 _sxc_f(f::Symbol, xs::_SXC...) = mk_expr(_SXC, _SXC[_sxc_sym(f), xs...])

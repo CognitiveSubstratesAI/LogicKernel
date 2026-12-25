@@ -21,15 +21,15 @@ function _t5_new()
     return gd, ld
 end
 
-"The references of the atom of the word `w`, without the mark."
+"The references of the atom of the word `w`, without the flags of the word."
 _t5_refs(ld, w) =
-    (@atomic LK.fetchAtomArray(ld.atoms, LK.indexAtom(w)).references) &
-    ~LK.ATOM_MARKED_REFERENCE
+    LK.ATOM_REF_COUNT(@atomic LK.fetchAtomArray(ld.atoms, LK.indexAtom(w)).references)
 
 "The word of a new atom named `name`, registered once (by the test)."
 function _t5_atom(ld, name::String)
     a = LK.PL_new_atom(ld, Vector{UInt8}(codeunits(name)))
     w = LK._atom_word!(ld, a)
+    LK.PL_register_atom(ld.atoms, w)                    # the word of an engine's cache holds no reference
     @test LK.indexAtom(w) >= ld.atoms.builtin
     @test _t5_refs(ld, w) == 1
     return w
@@ -110,8 +110,9 @@ function _t5_worklist(gd, ld)
     return atrie, wl
 end
 
-# swipl at max_table_answer_size 1: `p(a, f(g(h(i(1)))))` is abstracted to `p(a, f(g(_)))`, and has no answer with the action
-# `fail`, which deletes the abstracted answer.
+# swipl at max_table_answer_size 1 with the action `fail`: `p(a, f(g(h(i(1)))))` is abstracted to `p(a, f(g(_)))` and gives no answer;
+# a table that has the answer `p(a, f(g(_)))` when it comes loses that one. `trie_delete` does nothing for a node without a value
+# (pl-trie.c:2674), so the node the lookup made stays in the trie and holds its atom; only the second call deletes.
 @testset "tbl_add_answer_found: the answer size restraint deletes the abstracted answer with ld" begin
     gd, ld = _t5_new()
     atrie, wl = _t5_worklist(gd, ld)
@@ -136,18 +137,48 @@ end
     @atomic ld.atoms_unregistering = LK.word(0)
     @test LK.tbl_add_answer(ld, wl, answer, delays) == 0
     @test atrie.value_count == 0
+    @test _t5_refs(ld, w) == 1
+    @test (@atomic ld.atoms_unregistering) == 0
+    rc, nid = LK.trie_lookup_abstract(
+        ld, atrie, 0, -(answer + 1), true, LK.size_abstract(2, 1), nothing
+    )
+    @test rc == LK.TRIE_ABSTRACTED
+    @test LK.set_trie_value_word(gd, atrie, nid, LK.ATOM_trienode, ld)
+    @test atrie.value_count == 1
+    @atomic ld.atoms_unregistering = LK.word(0)
+    @test LK.tbl_add_answer(ld, wl, answer, delays) == 0
+    @test atrie.value_count == 0
     @test _t5_refs(ld, w) == 0
     @test (@atomic ld.atoms_unregistering) == w
 end
 
-# The limit is 0 answers, so the first answer trips it. `:bounded_rationality` replaces the answer by its generalisation; `:error`
-# calls `'$tabling':tripwire/3`, which this database does not define, and deletes the answer.
-const _T5_ACTIONS = (:bounded_rationality, :error)
-@testset "tbl_add_answer_found: the answer count restraint deletes the answer with ld ($action)" for action in
-                                                                                                     _T5_ACTIONS
+# The limit is 0 answers, so the first answer trips it. `:bounded_rationality` calls the tabled `answer_count_restraint/0`, whose own
+# answer trips the limit too: that inner answer is an argument of the `'$tbl_reset'/6` frame, no term reference. The restraint then finds no
+# `reset/3`. `:error` raises the tripwire. Both errors are swipl's, `max_answers_for_subgoal` being 0. The new node has no value, so
+# `trie_delete` leaves it (pl-trie.c:2674) and its atom with it.
+const _T5_ACTIONS = (
+    (:bounded_rationality, ("existence_error", 2), ("reset", 0)),
+    (:error, ("resource_error", 1), ("tripwire", 2))
+)
+
+"The names and arities of the formal of the pending error and of its first argument."
+function _t5_formal(ld)
+    formal, a = LK.PL_new_term_ref(ld), LK.PL_new_term_ref(ld)
+    @test LK._PL_get_arg(ld, 1, LK.PL_exception(ld, 0), formal)
+    @test LK._PL_get_arg(ld, 1, formal, a)
+    return map((formal, a)) do t
+        name, arity = LK.PL_get_name_arity(ld, t)
+        (sym_text(name), arity)
+    end
+end
+
+@testset "tbl_add_answer_found: the answer count restraint refuses the answer ($action)" for (
+        action, formal, what
+    ) in
+                                                                                             _T5_ACTIONS
 
     gd, ld = _t5_new()
-    _, wl = _t5_worklist(gd, ld)
+    atrie, wl = _t5_worklist(gd, ld)
     r = ld.tabling.restraint
     r.max_answers_for_subgoal = 0
     r.max_answers_for_subgoal_action = LK.mk_sym(_T5, action)
@@ -157,10 +188,10 @@ const _T5_ACTIONS = (:bounded_rationality, :error)
     answer = _t5_ret(ld, av, 1)
     LK.PL_unregister_atom(ld.atoms, w)
     delays = _t5_nil(ld)
-    @atomic ld.atoms_unregistering = LK.word(0)
-    LK.tbl_add_answer(ld, wl, answer, delays)
-    @test _t5_refs(ld, w) == 0
-    @test (@atomic ld.atoms_unregistering) == w
+    @test LK.tbl_add_answer(ld, wl, answer, delays) == 0
+    @test _t5_formal(ld) == (formal, what)
+    @test atrie.value_count == 0
+    @test _t5_refs(ld, w) == 1
 end
 
 # More than 10 leaves without a value below the moded root: the walk counts them as garbage and, with no worklist (monotonic
@@ -223,7 +254,7 @@ end
     LK.PL_unregister_atom(ld.atoms, w)
     cl = _t5_atom(ld, "t5_completed_clause")
     atrie.clause = cl
-    atrie.flags |= LK.TRIE_DISCARDABLE
+    atrie.flags |= LK.TRIE_COMPLETE | LK.TRIE_DISCARDABLE   # the clause of a table that is not complete is not asked for (pl-tabling.c:12292)
     @atomic ld.atoms_unregistering = LK.word(0)
     @test LK.complete_answer_clause(ld, atrie) == cl
     @test _t5_refs(ld, w) == 0
@@ -302,7 +333,7 @@ end
     proc = LK.PL_predicate(ld, "\$tbl_force_truth_value", 3, "system")
     h = LK.PL_new_term_refs(ld, 3)
     @test LK.PL_put_integer(ld, h, LK.answer_ref(tr.serial, nid))
-    @test LK.PL_put_atom(ld, h + 1, LK.mk_sym(_T5, :false))
+    @test LK.PL_put_atom(ld, h + 1, LK.mk_sym(_T5, Symbol("false")))
     @atomic ld.atoms_unregistering = LK.word(0)
     @test LK.PL_call_predicate(gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION, proc, h)
     @test _t5_refs(ld, v) == 0

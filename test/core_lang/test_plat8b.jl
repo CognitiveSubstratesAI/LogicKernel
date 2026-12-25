@@ -725,6 +725,16 @@ const ATOMS_TEXT =
     end
 
     in_tmp() do dir
+        # PLAT8B-DM27: a bad `F` line ALONE is an error too (defatom.c:171-172): the answer is 1 and no file is updated; the mutant does
+        # not count it, answers 0 and makes the four files (with the `A` errors above, the F branch's count changes nothing)
+        write("ATOMS", "F no_arity\n")
+        log, err = recorder()
+        @test LK.defatom_main(["defatom"], err, LK.cmp_file) == 1
+        @test log == ["ERROR: ATOMS:1: syntax error\n"]
+        @test !isfile("pl-funct.ic") && !isfile("pl-atom.ic")
+    end
+
+    in_tmp() do dir
         # fgets(buf, 256): a line longer than 255 bytes is several chunks, each a line of its own (defatom.c:141-142)
         write("ATOMS", "A x \"" * "y"^300 * "\"\nA bad\n")
         log, err = recorder()

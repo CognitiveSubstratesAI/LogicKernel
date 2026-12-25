@@ -61,8 +61,8 @@ GE_END = "    return e\nend\n\n# PORT: pl-os.c setEntry\n"
 ST_IF_SINPUT = "    if isSinput(s)                                      # Sinput->handle == handle\n"
 ST_PROMPT_IF = "        if ld.prompt_next && (s.flags & SIO_RAW) == 0 && (s.flags & SIO_ISATTY) != 0\n"
 ST_PROMPT = "            PL_write_prompt(gd, ld, true)\n"
-ST_FLUSH_IF = "        elseif uo !== nothing && (uo.flags & SIO_ISATTY) != 0\n"
-ST_FLUSH = "            Sflush(uo)\n"
+ST_FLUSH_IF = "        elseif so !== nothing && (so.flags & SIO_ISATTY) != 0\n"
+ST_FLUSH = "            uo === nothing || Sflush(uo)\n"
 ST_DISPATCH = "        if !PL_dispatch(gd, ld, s, PL_DISPATCH_WAIT)    # a signal or an event callback raised an exception\n"
 ST_RESTORE_FAIL = "            ld.read_source = oldsrc\n"
 ST_RETURN_FAIL = "            return -1\n        end\n        rc = S_read_wrapped"
@@ -215,11 +215,11 @@ MUTANTS = [
     o("LOCGAP1-term-prompt-none (KILL Sread_terminal: the prompt is written)",
       ST_PROMPT, "            nothing\n"),
     o("LOCGAP1-term-flush-tty-inverted (KILL Sread_terminal: the flush arm, neither stream a tty)",
-      ST_FLUSH_IF, ST_FLUSH_IF.replace("(uo.flags & SIO_ISATTY) != 0", "(uo.flags & SIO_ISATTY) == 0")),
+      ST_FLUSH_IF, ST_FLUSH_IF.replace("(so.flags & SIO_ISATTY) != 0", "(so.flags & SIO_ISATTY) == 0")),
     o("LOCGAP1-term-flush-tty-ignored (KILL Sread_terminal: the flush arm, neither stream a tty)",
-      ST_FLUSH_IF, ST_FLUSH_IF.replace(" && (uo.flags & SIO_ISATTY) != 0", "")),
+      ST_FLUSH_IF, ST_FLUSH_IF.replace(" && (so.flags & SIO_ISATTY) != 0", "")),
     o("LOCGAP1-term-flush-no-output (KILL Sread_terminal: the flush arm)",
-      ST_FLUSH_IF, ST_FLUSH_IF.replace("uo !== nothing", "uo === nothing")),
+      ST_FLUSH_IF, ST_FLUSH_IF.replace("so !== nothing", "so === nothing")),
     o("LOCGAP1-term-flush-none (KILL Sread_terminal: the flush arm)",
       ST_FLUSH, "            nothing\n"),
     o("LOCGAP1-term-dispatch-inverted (KILL Sread_terminal: every read)",

@@ -70,6 +70,7 @@ mutable struct crypto_hash_context <: AbstractSfilter
     mac_ctx::Ptr{Cvoid}                         # EVP_MAC_CTX *
     mac_key::Union{Nothing, Vector{UInt8}}
     atom::word                                  # atom_t of its latest blob
+    atoms::Union{Nothing, atoms_t}              # ORIGINAL: the atom table of `atom` while a hash stream holds it (`hash_close` has no engine)
 end
 
 # ORIGINAL: the C's `malloc` and `memset` of a context, and the finalizer that stands for its release (3).
@@ -77,7 +78,7 @@ end
 function new_crypto_hash_context()::crypto_hash_context
     c = crypto_hash_context(
         0, C_NULL, nothing, nothing, ENC_UNKNOWN, false, C_NULL, C_NULL, C_NULL, nothing,
-        word(0)
+        word(0), nothing
     )
     return finalizer(free_crypto_hash_context, c)
 end
@@ -255,7 +256,7 @@ function get_text_representation(
 )::Union{Nothing, Int} where {T}
     a = PL_get_atom_ex(ld, t)
     a === nothing && return nothing
-    name = sym_text(a)
+    name = _atom_name(a)
     name == "octet" && return Int(REP_ISO_LATIN_1)
     name == "utf8" && return Int(REP_UTF8)
     name == "text" && return Int(REP_MB)
@@ -286,7 +287,7 @@ function hash_options(
     if algorithm !== nothing
         a = PL_get_atom_ex(ld, algorithm::Int)
         a === nothing && return false
-        result.algorithm = crypto_get_hash_algorithm(sym_text(a))
+        result.algorithm = crypto_get_hash_algorithm(_atom_name(a))
         result.algorithm == C_NULL &&
             return PL_domain_error(ld, "algorithm", algorithm::Int)
     end
@@ -508,7 +509,8 @@ function Sfilter_control(ctx::crypto_hash_context, op::Int, arg)::Int
 end
 
 # PORT: crypto4pl.c hash_close as Sfilter_close
-# DIVERGES: (3): the context is not freed here; its blob may still be read.
+# (as at 5c57311a, the revision of the target af9e2e7e)
+# DIVERGES: the atom table is the one `pl_crypto_open_hash_stream` noted; none noted: no reference was taken.
 "Restore the original stream, and close it with `close_parent` (crypto4pl.c)."
 function Sfilter_close(ctx::crypto_hash_context)::Int
     rc = 0
@@ -516,6 +518,11 @@ function Sfilter_close(ctx::crypto_hash_context)::Int
     s.encoding = ctx.parent_encoding
     s.upstream === nothing || Sset_filter(s, nothing)
     ctx.close_parent && (rc = Sclose(s))
+    ctx.parent_stream = nothing                             # context is owned by its blob
+    ctx.hash_stream = nothing
+    atoms = ctx.atoms
+    ctx.atoms = nothing
+    atoms === nothing || PL_unregister_atom(atoms, ctx.atom)    # see pl_crypto_open_hash_stream()
     return rc
 end
 
@@ -525,6 +532,7 @@ const CRYPTO_COPY_FLAGS =
     SIO_INPUT | SIO_OUTPUT | SIO_TEXT | SIO_REPXML | SIO_REPPL | SIO_RECORDPOS
 
 # PORT: crypto4pl.c pl_crypto_open_hash_stream
+# (as at 5c57311a, the revision of the target af9e2e7e)
 # DIVERGES: (1). `Snew` does not fail.
 "`'_crypto_open_hash_stream'(+OrgStream, -HashStream, +Context)`: a filter stream that hashes (crypto4pl.c)."
 function pl_crypto_open_hash_stream(
@@ -545,9 +553,17 @@ function pl_crypto_open_hash_stream(
         PL_release_stream(ld, s)
         # Increase atom reference count so that the context is not GCd until this session is complete
         PL_register_atom(ld.atoms, context.atom)
+        context.atoms = ld.atoms
         return FTRUE
     end
+    close_parent = context.close_parent
+    context.close_parent = false                            # hash_close() restores s and
+    PL_register_atom(ld.atoms, context.atom)                # unregisters the context atom
+    context.atoms = ld.atoms
+    Sclose(s2, ld)
+    context.close_parent = close_parent
     PL_release_stream(ld, s)
+    PL_uninstantiation_error(ld, new)
     return FFALSE
 end
 
@@ -651,7 +667,7 @@ function pl_crypto_data_hkdf(
         ld, tinfo, UInt32(CVT_ATOM | CVT_STRING | CVT_LIST | CVT_EXCEPTION)
     )
     i === nothing && return FFALSE
-    alg = crypto_get_hash_algorithm(sym_text(a_algorithm))
+    alg = crypto_get_hash_algorithm(_atom_name(a_algorithm))
     alg == C_NULL &&
         return PL_domain_error(ld, "algorithm", talg) ? FTRUE : FFALSE
     saltlen, salt = s
@@ -811,7 +827,7 @@ function recover_ec(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Ptr{Cvoid}}
             )
             if ctx != C_NULL
                 selection = privkey != C_NULL ? EVP_PKEY_KEYPAIR : EVP_PKEY_PUBLIC_KEY
-                key = EVP_PKEY_fromdata_(ctx, selection, params)
+                key = EVP_PKEY_fromdata_(ctx, Int(selection), params)
             end
         end
     end
@@ -882,7 +898,7 @@ function recover_rsa_params(
         ccall((:EVP_PKEY_CTX_free, libcrypto), Cvoid, (Ptr{Cvoid},), ctx)
         return nothing
     end
-    key = EVP_PKEY_fromdata_(ctx, EVP_PKEY_KEYPAIR, params)
+    key = EVP_PKEY_fromdata_(ctx, Int(EVP_PKEY_KEYPAIR), params)
     key == C_NULL && raise_ssl_error(ld, ERR_get_error())
     ccall((:EVP_PKEY_CTX_free, libcrypto), Cvoid, (Ptr{Cvoid},), ctx)
     ccall((:OSSL_PARAM_free, libcrypto), Cvoid, (Ptr{Cvoid},), params)
@@ -928,7 +944,7 @@ function get_padding(
 )::Union{Nothing, Int} where {T}
     a = PL_get_atom_ex(ld, t)
     a === nothing && return nothing
-    name = sym_text(a)
+    name = _atom_name(a)
     name == "pkcs1" && mode == RSA_MODE && return RSA_PKCS1_PADDING
     name == "pkcs1_oaep" && mode == RSA_MODE && return RSA_PKCS1_OAEP_PADDING
     name == "none" && mode == RSA_MODE && return RSA_NO_PADDING
@@ -1549,7 +1565,7 @@ end
 function get_digest_type(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Int} where {T}
     a = PL_get_atom_ex(ld, t)
     a === nothing && return nothing
-    name = sym_text(a)
+    name = _atom_name(a)
     name == "sha1" && return NID_sha1
     name == "sha224" && return NID_sha224
     name == "sha256" && return NID_sha256
@@ -1714,7 +1730,7 @@ function ERR_print_errors_fp()::Nothing
         (:ERR_print_errors_cb, libcrypto), Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}), line,
         pointer_from_objref(lines)
     )
-    isempty(lines) || write(stderr, lines)
+    isempty(lines) || write(_std_io(Base.stderr, 2), lines)
     return nothing
 end
 

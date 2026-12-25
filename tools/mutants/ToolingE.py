@@ -12,7 +12,7 @@ D = "tools/mutate_drive.py"
 S = "tools/mutate.sh"
 MUTANTS = [
     dict(id="TE1 a BADMATCH is booked with two fields again", file=D, targets=T,
-         old='''            results.append((m["id"], "BADMATCH(%d)" % n, why))''',
+         old='''            book(m, "BADMATCH(%d)" % n, why, mode)''',
          new='''            results.append((m["id"], "BADMATCH(%d)" % n))'''),
     dict(id="TE2 the default limit is 240 again", file=D, targets=T,
          old='''DEFAULT_LIMIT_S = 900 ''',

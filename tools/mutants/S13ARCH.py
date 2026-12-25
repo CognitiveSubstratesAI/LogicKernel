@@ -2,7 +2,7 @@
 # tools/mutants/S13ARCH.py — the mutation battery of library(archive) (packages/archive/archive4pl.jl). Format:
 # tools/mutate_drive.py's. NOT RUN when written (edit-only): no mutant has a verdict yet.
 T = ["test/library/test_s13arch_swipl.jl"]
-TARGETS = T
+TARGETS = T + ["test/library/test_s13plt_archive.jl"]
 F = "packages/archive/archive4pl.jl"
 
 MUTANTS = [
@@ -39,6 +39,8 @@ MUTANTS = [
          old="const FORMAT_ALL = FORMAT_MASK & ~(FORMAT_RAW | FORMAT_MTREE)", new="const FORMAT_ALL = FORMAT_MASK"),
     dict(id="AR-D3 reading has no format by default", file=F, targets=T,
          old="(ar.type & FORMAT_MASK) == 0 && (ar.type |= FORMAT_ALL)", new="nothing"),
+    dict(id="AR-S1 the byte position stands still when libarchive takes the buffer (KILL: t31; test_archive.pl)", file=F,
+         targets=T + ["test/library/test_s13plt_archive.jl"], old="(p.byteno += n)", new="nothing"),
     dict(id="AR-N1 a header is read without a current entry", file=F, targets=T,
          old="if ar.status != AR_NEW_ENTRY\n        ar_set_status_error(",
          new="if false\n        ar_set_status_error("),

@@ -24,6 +24,6 @@ MUTANTS = [
          old='ctx.buffered = line[(slen + 1):end]',
          new='ctx.buffered = line[(slen + 2):end]'),
     dict(id='ED2-wrap-twice', file=F, targets=TARGETS,
-         old='f !== nothing && f[] isa el_stream{T} && return nothing',
+         old='f !== nothing && f[] isa el_stream{T} &&\n        return nothing',
          new='false && return nothing'),
 ]

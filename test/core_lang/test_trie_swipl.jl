@@ -21,9 +21,10 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _TT = lk_term_type(Union{Int64, Float64, String, BigInt})
+const _TT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 # a payload that holds a value without a grounded key (`gnd_key` is `nothing`: a WILDCARD, src/default_term.jl `gnd_value_key`)
-const _TW = lk_term_type(Union{Int64, Float64, String, BigInt, Vector{Int64}})
+# payload: a Vector, a value without a grounded key
+const _TW = lk_term_type(LK_PAYLOAD_OTHER)
 
 # ---- helpers (term-building ones take `::Type{T}`) ----
 
@@ -71,8 +72,9 @@ end
 _tr_block(tr, nid::Int) = tr.blocks[LK.children_block_id(tr.nodes[nid].children)]
 
 "An engine with the values of `vs` put into consecutive term references (slot `t + i` holds `vs[i]`); `(gd, ld, t)`. `shared`: one variable map."
-function _tr_engine(::Type{T}, vs::Vector{T}; shared::Bool=false) where {T}
-    gd = LK.PL_global_data{T}()
+function _tr_engine(
+    ::Type{T}, vs::Vector{T}; shared::Bool=false, gd=LK.PL_global_data{T}()
+) where {T}
     ld = LK.PL_local_data{T}(gd)
     LK.PL_open_foreign_frame(ld)
     t = LK.PL_new_term_refs(ld, length(vs))
@@ -914,25 +916,25 @@ end
 
 function _tr_wildcard_rows(::Type{T}) where {T}
     # a value without a grounded key (`gnd_key` is nothing) lands in `wild` and is found again by value; keyed values are untouched by it
-    v1 = lk_gnd(T, Int64[1, 2])
+    v1 = lk_gnd(T, Float64[1, 2])
     @test gnd_key(v1) === nothing
     tab = LK.new_indirect_table(T)
     h = LK.intern_indirect(tab, v1, true)
     @test LK.valTagged(h) == 1 && LK.tagex(h) == LK.TAGEX_INDIRECT_INT && tab.wild == [1] &&
         isempty(tab.buckets)
-    @test LK.intern_indirect(tab, lk_gnd(T, Int64[1, 2]), true) == h &&
+    @test LK.intern_indirect(tab, lk_gnd(T, Float64[1, 2]), true) == h &&
         length(tab.values) == 1       # an equal copy: the same handle
-    @test LK.intern_indirect(tab, lk_gnd(T, Int64[1, 2]), false) == h
-    @test LK.intern_indirect(tab, lk_gnd(T, Int64[3]), false) == 0 &&
+    @test LK.intern_indirect(tab, lk_gnd(T, Float64[1, 2]), false) == h
+    @test LK.intern_indirect(tab, lk_gnd(T, Float64[3]), false) == 0 &&
         length(tab.values) == 1
-    h2 = LK.intern_indirect(tab, lk_gnd(T, Int64[3]), true)
+    h2 = LK.intern_indirect(tab, lk_gnd(T, Float64[3]), true)
     @test LK.valTagged(h2) == 2 && tab.wild == [1, 2]
     # a keyed value next to wildcards: in a bucket, and a wildcard does not match it
     hk = LK.intern_indirect(tab, lk_gnd(T, 2.5), true)
     @test LK.valTagged(hk) == 3 && tab.wild == [1, 2] && length(tab.buckets) == 1
     @test LK.intern_indirect(tab, lk_gnd(T, 2.5), true) == hk &&
-        LK.intern_indirect(tab, lk_gnd(T, Int64[1, 2]), true) == h
-    @test lk_eq(LK.extern_indirect(tab, h2), lk_gnd(T, Int64[3]))
+        LK.intern_indirect(tab, lk_gnd(T, Float64[1, 2]), true) == h
+    @test lk_eq(LK.extern_indirect(tab, h2), lk_gnd(T, Float64[3]))
     return nothing
 end
 
@@ -1841,7 +1843,7 @@ end
 
 # The children accessors, the write lock and the atom-key refusals (pl-trie.c :515-531, :692-716, the atom-GC family; white-box).
 # `_tr_acc_rows` takes the term type (a term-building helper takes `::Type{T}`).
-function _tr_acc_rows(::Type{T}) where {T}
+function _tr_acc_rows(::Type{T}, gd=LK.PL_global_data{T}()) where {T}
     tr, ids = _tr_fan(T, 3)
     # load_children reads the children word of the node: the root has a block of three (`bid << 1`, no single-child tag)
     c = LK.load_children(tr, 1)
@@ -1854,7 +1856,6 @@ function _tr_acc_rows(::Type{T}) where {T}
         LK.load_children(tr, ids[2]) == (7 << 1) | 1
     # the write lock (pl-trie.c:697-714, the O_PLMT branch; IDG2): only a TRIE_CONCURRENT trie locks (:699); a trie that is not concurrent
     # answers `nothing` (NULL), and unlock_children of it does nothing (:712-714); the stripes are walked by test_idg2.jl
-    gd = LK.PL_global_data{T}()
     ld = LK.PL_local_data{T}(gd)
     m = LK.lock_children(ld, tr, 1)
     @test m === nothing && LK.unlock_children(m) === nothing
@@ -1872,12 +1873,12 @@ end
 
 @testset "trie accessors: load/publish children, the no-op write lock" begin
     _tr_acc_rows(_TT)
-    _tr_acc_rows(_TW)
+    _tr_acc_rows(_TW, LK.setupProlog(_TW))                 # not booted: no goal is run
 end
 
 # The hooks of the trie blob, the node handle and the two ends of the compile state (pl-trie.c :133-173, :4234, :4542-4563; white-box).
-function _tr_hook_rows(::Type{T}) where {T}
-    gd, ld, _ = _tr_engine(T, T[lk_sym(T, :a)])
+function _tr_hook_rows(::Type{T}, db=LK.PL_global_data{T}()) where {T}
+    gd, ld, _ = _tr_engine(T, T[lk_sym(T, :a)]; gd=db)
     # write_trie_ref: `<trie>(0x...)` with the trie's number in hex (upstream's `%p`): trie 17 is 0x11, not 17
     trs = [LK.trie_create(T) for _ in (length(gd.tries) + 1):17]
     ws = [LK.trie_symbol(gd, t) for t in trs]
@@ -1921,7 +1922,7 @@ end
 
 @testset "trie blob hooks, unify_node_id, start_trie_code, clean_trie_compile_state" begin
     _tr_hook_rows(_TT)
-    _tr_hook_rows(_TW)
+    _tr_hook_rows(_TW, LK.setupProlog(_TW))                # not booted: no goal is run
 end
 
 @testset "child_hash hashes the key without its 8 cell mask bits (TAG1 C2, swipl-devel bb4ccf71 CELL_VAL_SHIFT)" begin

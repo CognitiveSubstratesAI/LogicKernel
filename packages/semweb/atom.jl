@@ -208,7 +208,7 @@ end
 # PORT: atom.c first_atom
 """
 The atom that sorts first of those equal to `a` without case and accents, for a prefix search; under `STR_MATCH_LIKE` of
-the text before the first `*`, and 0 if that is empty (atom.c).
+the text before the first `*`, and 0 if that is empty. The caller holds a reference on the atom (atom.c).
 """
 function first_atom(ld::PL_local_data{T}, a::word, match::UInt8)::word where {T}
     t = fetch_atom_text(ld, a)
@@ -227,7 +227,9 @@ function first_atom(ld::PL_local_data{T}, a::word, match::UInt8)::word where {T}
     end
     r = PL_new_atom_wchars(ld, len, out)
     r === nothing && return word(0)
-    return _atom_word!(ld, r)
+    first = _atom_word!(ld, r)
+    PL_register_atom(ld.atoms, first)                           # PL_new_atom_wchars' reference; free_search_state gives it up
+    return first
 end
 
 # ORIGINAL: the C library's `iswalnum`.

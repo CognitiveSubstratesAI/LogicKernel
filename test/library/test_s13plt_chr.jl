@@ -17,7 +17,10 @@ const _PKCHR = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigIn
         gd = LK.PL_global_data{T}()
         gd.halt_exit = false
         ld = LK.PL_local_data{T}(gd)
-        for path in (joinpath(dir, "test_chr.pl"), joinpath(@__DIR__, "test_s13plt_chr.pl"))
+        for path in (
+            joinpath(_PK_PACKAGES, "chr", "test_chr.pl"),
+            joinpath(@__DIR__, "test_s13plt_chr.pl")
+        )
             st, ball = LK.load_file!(gd, ld, path)
             @test st === :ok && ball === nothing
         end

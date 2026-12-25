@@ -425,10 +425,14 @@ _pc_codes(vs) = sort!([
             _pc_write(
                 root,
                 "packages/foo/a.jl",
-                "# UPSTREAM: swipl-devel packages/foo/a.c @ $("b"^12)\n"
+                "# UPSTREAM: swipl-devel packages/foo/a.c @ $("b"^12)\n# CLASS: design\n"
             )
-            @test _pc_codes(port_check(root; upstream_dirs=dirs).violations) ==
-                [("PACKAGE-COMMIT-MISMATCH", "a.jl")]
+            # port_check scans packages/ too: the inventory above was written before a.jl, and the fixture's checkout has no submodule
+            @test _pc_codes(port_check(root; upstream_dirs=dirs).violations) == [
+                ("INVENTORY-DRIFT", "port_inventory.md"),
+                ("PACKAGE-COMMIT-MISMATCH", "a.jl"),
+                ("PACKAGE-SUBMODULE-MISSING", "a.jl")
+            ]
             rm(joinpath(root, "packages"); recursive=true)
             rm(pinfile)
             inv = read(joinpath(root, "docs/port_inventory.md"), String)
@@ -1191,11 +1195,25 @@ end
             ("src/pl-incl.jl", "TAGEX_INDIRECT_MPQ", "src/pl-data.h"),
             ("src/pl-incl.jl", "TAGEX_PTRINT", "src/pl-data.h"),
             ("src/os/pl-table.jl", "htable_advance_kvs", "src/os/pl-table.c"),
-            ("src/pl-hash.jl", "MurmurHashWide", "src/pl-hash.c")
+            ("src/pl-hash.jl", "MurmurHashWide", "src/pl-hash.c"),
+            ("src/pl-alloc.jl", "alloc_lazy_zeroed", "src/pl-alloc.c"),
+            ("src/pl-alloc.jl", "free_lazy_zeroed", "src/pl-alloc.c"),
+            ("src/pl-alloc.jl", "idleLocalSweep", "src/pl-atom.c"),
+            ("src/pl-incl.jl", "CL_SHARED_SLOTS", "src/pl-incl.h"),
+            ("src/pl-qlf.jl", "CLAUSE_SHARED_SLOTS", "src/pl-qlf.c"),
+            ("src/pl-trace.jl", "context_refs", "src/pl-trace.c"),
+            ("src/pl-trace.jl", "save_context", "src/pl-trace.c"),
+            ("src/pl-trace.jl", "restore_context", "src/pl-trace.c"),
+            ("src/pl-trace.jl", "writeContextFrameSafe", "src/pl-trace.c"),
+            ("packages/ssl/ssl4pl.jl", "ssl_switch_config", "packages/ssl/ssl4pl.c"),
+            ("packages/yaml/yaml4pl.jl", "emit_event", "packages/yaml/yaml4pl.c")
         ]
         @test [(k.file, k.name, k.upstream) for k in NEW_AT_TARGET] == want_rows
         @test all(
-            k -> k.new_at == "af9e2e7e" && startswith(k.reason, "TAG1"), NEW_AT_TARGET
+            k ->
+                k.new_at == "af9e2e7e" &&
+                contains(k.reason, "new at the target, the pin stays older"),
+            NEW_AT_TARGET
         )
         row(name) = only(filter(k -> k.name == name, NEW_AT_TARGET))
         mktempdir() do base

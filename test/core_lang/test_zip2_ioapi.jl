@@ -8,7 +8,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the term layer, through the local data `zclose_stream` raises its errors on: src/pl-zip.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _ZT = lk_term_type(Union{Int64, Float64, String})
+const _ZT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 const _ZBYTES = collect(UInt8, 0x01:0x0a)              # ten bytes, 1..10
 
@@ -197,6 +197,7 @@ end
     # pl-zip.c: zclose_stream flushes the stream and releases it; the stream stays open, the flush answers 0
     @test LK.zwrite_file(nothing, s, UInt8[1, 2, 3], UInt64(3)) === UInt64(3)
     @test s.bufp > s.buffer                            # three bytes wait in the buffer
+    LK.Slock(s)                                        # the caller's PL_get_stream, which zclose_stream releases
     @test LK.zclose_stream(ld, nothing, s) == 0
     @test s.bufp == s.buffer                           # flushed
     @test s.magic == LK.SIO_MAGIC                      # still open

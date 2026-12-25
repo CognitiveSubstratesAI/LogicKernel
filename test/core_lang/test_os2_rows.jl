@@ -8,7 +8,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the registry of temporary files lives in the global data built on the term layer: src/os/pl-os.jl, src/pl-global.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _O2 = lk_term_type(Union{Int64, Float64, String})
+const _O2 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 @testset "pl-os.c isNetBIOSChar" begin
     @test LK.isNetBIOSChar(Int('a'))

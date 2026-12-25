@@ -249,8 +249,8 @@ WA = "src/pl-wam.jl"
 MUTANTS = [
     # ── the boot: the booted constructor, the template's copy, the registry's default build ──
     dict(id="LB4B2-Q1 the boot compiles nothing: the database is setupProlog's alone (KILL T1's common-rows count, every boot test)", file=QL, targets=TBOOT,
-         old="    boot_from_source!(gd, ld, argv) ||\n        error(\"boot_global_data: the boot compilation of $initpl failed\")\n",
-         new="    true ||\n        error(\"boot_global_data: the boot compilation of $initpl failed\")\n"),
+         old="        boot_from_source!(gd, ld, argv) ||\n            error(\"boot_global_data: the boot compilation of $initpl failed\")\n",
+         new="        true ||\n            error(\"boot_global_data: the boot compilation of $initpl failed\")\n"),
     dict(id="LB4B2-G1 PL_global_data{T}() is the unbooted setupProlog database, not the template's copy (KILL T1, T2, T3)", file=GL, targets=TBOOT,
          old="PL_global_data{T}() where {T} = PL_global_data_from_template(T)\n",
          new="PL_global_data{T}() where {T} = setupProlog(T)\n"),
@@ -279,8 +279,8 @@ MUTANTS = [
          old="    drop_boot_std_streams!(gd, ld)                                # the template keeps no stream of the dropped ld\n",
          new=""),
     dict(id="LB4B2-S2 every slot of the stream table is cleared, not the three standard ones (KILL test_qlf_swipl.jl 'another open stream still refuses the copy')", file=QL, targets=TQ,
-         old="    for i in (SNO_USER_INPUT, SNO_USER_OUTPUT, SNO_USER_ERROR)\n        s = ld.IO_streams[i + 1]\n        s === nothing && continue\n        (s.flags & SIO_OUTPUT)",
-         new="    fill!(gd.stream_table, nothing)\n    for i in (SNO_USER_INPUT, SNO_USER_OUTPUT, SNO_USER_ERROR)\n        s = ld.IO_streams[i + 1]\n        s === nothing && continue\n        (s.flags & SIO_OUTPUT)"),
+         old="    for s in S__getiob(ld)\n        s === nothing && continue\n        (s.flags & SIO_OUTPUT)",
+         new="    fill!(gd.stream_table, nothing)\n    for s in S__getiob(ld)\n        s === nothing && continue\n        (s.flags & SIO_OUTPUT)"),
     dict(id="LB4B2-S3 the copy takes a template holding a live stream (KILL test_qlf_swipl.jl's open-stream row, test_gd_template.jl's stream-table row)", file=GT, targets=_first(["test/files/test_qlf_swipl.jl", "test/db/test_gd_template.jl"]),
          old="        s === nothing || error(\"copy_global_data: the template holds an open stream\")\n",
          new="        nothing\n"),

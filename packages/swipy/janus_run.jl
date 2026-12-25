@@ -462,6 +462,23 @@ end
 # object references. These exist both in static variables of this module and in Prolog atoms. So, for now this is just
 # a cleanup after the Prolog cleanup.
 
+# ORIGINAL: the C's process ends after `py_finalize`, so its static `PyObject *` variables are never read again. Here a
+# second database of the same process can start Python anew, and an object of the ended interpreter must not be used.
+"Forget every Python object this package holds in a process-wide variable, without touching the objects."
+function _py_forget_objects!()::Nothing
+    enum_constructor[] = PyObjectPtr(C_NULL)            # janus.c:628
+    _func_Fraction_cache[] = PyObjectPtr(C_NULL)        # janus.c:659
+    _py_hex_cache[] = PyObjectPtr(C_NULL)               # janus.c:741
+    py_term_constructor_cache[] = PyObjectPtr(C_NULL)   # janus.c:1674
+    mod_janus_cache[] = PyObjectPtr(C_NULL)             # mod_swipl.c:37
+    swipl_apply_once_empty[] = PyObjectPtr(C_NULL)      # mod_swipl.c:265
+    lock(janus_statics.delayed_lock) do
+        empty!(janus_statics.delayed)
+    end
+    empty!(janus_statics.py_module_table)               # py_free_hashmap
+    return nothing
+end
+
 # PORT: janus.c py_finalize
 "`py_finalize/0`: finalise the Python interpreter."
 function py_finalize()::Bool
@@ -480,10 +497,10 @@ function py_finalize()::Bool
         ccall(api.base.Py_DecRef, Cvoid, (PyObjectPtr,), enum_constructor[])
         enum_constructor[] = PyObjectPtr(C_NULL)
         ccall(api.Py_FinalizeEx, Cint, ())
+        _py_forget_objects!()
         py_thread[] = 0
 
         janus_statics.py_initialize_done = false
-        empty!(janus_statics.py_module_table)       # py_free_hashmap
         janus_statics.py_finalizing = false
     end
 
