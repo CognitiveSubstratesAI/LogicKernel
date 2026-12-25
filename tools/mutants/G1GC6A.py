@@ -51,8 +51,8 @@ MUTANTS = [
     # G1GC6-ROWS-1 (D-0995 (4)): no longer declared equivalent. The two checks (:259 and the up phase's :285-286) count the same marked cells, but the MESSAGE of
     # the throw differs ("down phase: dest = 1" vs "up phase"), and the row "G1GC6A-D2: a wrong total_marked is caught by the DOWN phase check" (UNRUN) reads it.
     m("G1GC6A-D2 compact_global: the down phase does not check dest == 0 (KILL D2 row: the message names the down phase; WB `total = 7` only reads the type)",
-      "    dest == 0 || error(\"GC: mismatch in down phase",
-      "    true || error(\"GC: mismatch in down phase"),
+      "    if dest != 0\n        sysError_noreturn(ld, \"Mismatch in down phase",
+      "    if false\n        sysError_noreturn(ld, \"Mismatch in down phase"),
     m("G1GC6A-D3 compact_global: a downward reference is not chained (KILL MODEL: the cells and `relocated_cells == needs_relocation - nvword`; WB: want[5])",
       "            if is_downward_ref(ld, current)\n",
       "            if false\n"),
@@ -138,8 +138,8 @@ MUTANTS = [
       "        if true\n            alien_into_relocation_chain(ld, sw, _gcs_mfield(true, fr, 2), STG_STATIC)\n",
       targets=[GC, GT, UP]),
     m("G1GC6A-J3 gc_check_trail_chains: unbalanced counters pass (KILL CK: `@test_throws` with relocated_cells = 1)",
-      "    sw.relocated_cells == sw.relocation_cells ||\n        error(",
-      "    true ||\n        error(",
+      "    if sw.relocated_cells != sw.relocation_cells\n        sysError_noreturn(",
+      "    if false\n        sysError_noreturn(",
       targets=[GC, GT, UP]),
     m("G1GC6A-J4 gc_check_trail_chains: an open chain passes (KILL CK: `@test_throws` with relocation_chains = 1)",
       "    sw.relocation_chains == 0 ||\n        error(\"GC: after compact_trail",
@@ -147,8 +147,8 @@ MUTANTS = [
       targets=[GC, GT, UP]),
     # ---- collect_phase and gc_vword_referrers
     m("G1GC6A-R1 collect_phase: the vword references are not subtracted from needs_relocation (KILL MODEL: the check throws on the first collection; NV)",
-      "sw.relocated_cells == st.needs_relocation - nvword\n",
-      "sw.relocated_cells == st.needs_relocation\n"),
+      "sw.relocated_cells != st.needs_relocation - nvword\n",
+      "sw.relocated_cells != st.needs_relocation\n"),
     m("G1GC6A-R2 gc_vword_referrers: a box cell counts as its own referrer (KILL NV: `R.nv == n`; MODEL: collect_phase throws)",
       "_is_vword(gc_get_value(w)) && !_is_box(ld, p)\n",
       "_is_vword(gc_get_value(w))\n"),
@@ -156,8 +156,8 @@ MUTANTS = [
       "    for w in ld.slots\n",
       "    for w in ld.slots[1:0]\n"),
     m("G1GC6A-R4 collect_phase: the return value is zero (KILL NV: `R.nv == n`, `n >= 3`)",
-      "    return nvword\n",
-      "    return 0\n"),
+      "    end\n    return nvword\n",
+      "    end\n    return 0\n"),
     # G1GC6-ROWS-1 (D-0995 (4)): no longer declared equivalent: `collect_phase` takes the CALLER's `sw`, so a counter started at 1 makes one mark swept more than
     # unswept, and nothing after the check reads `marks_swept`; the row "G1GC6A-R5: collect_phase compares the marks swept with the marks unswept" (UNRUN) reads the message.
     m("G1GC6A-R5 collect_phase: the marks swept and unswept are not compared (KILL R5 row: sw.marks_swept started at 1)",

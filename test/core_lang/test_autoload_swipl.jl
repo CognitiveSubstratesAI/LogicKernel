@@ -134,9 +134,9 @@ function _as_kernel_lines(
     counts = Int[]
     lk_take_messages!(db.ld)                                    # earlier messages are no goal's
     for g in goals
-        n0 = db.gd.statistics_errors
+        n0 = @atomic db.gd.statistics_errors
         answers = _rcall(db, _rf(g, _rv(1)))
-        push!(counts, db.gd.statistics_errors - n0)
+        push!(counts, (@atomic db.gd.statistics_errors) - n0)
         for (_, t) in lk_take_messages!(db.ld)
             push!(out, _as_message_line(t))
         end

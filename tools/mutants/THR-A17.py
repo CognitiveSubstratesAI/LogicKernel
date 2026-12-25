@@ -27,17 +27,17 @@ TARGETS = [
 ]
 TH = "src/pl-thread.jl"
 IN = "src/pl-incl.jl"
-CT = "nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(0), false, nothing, 0\n    )"
+CT = "nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(0), false, nothing, 0,\n        nothing, 0.0, 0\n    )"
 MUTANTS = [
     # ---- the access block and the free list start empty (r01) ----
     dict(id="A17-M1 the constructor starts with a KVS in access_kvs (KILL r01)", file=IN, targets=TARGETS,
-         old=CT, new="nothing, KVS(0, false, 0, nothing, nothing, symbol[]), UInt64(0), UInt64(0), nothing, UInt64(0), false, nothing, 0\n    )"),
+         old=CT, new="nothing, KVS(0, false, 0, nothing, nothing, symbol[]), UInt64(0), UInt64(0), nothing, UInt64(0), false, nothing, 0,\n        nothing, 0.0, 0\n    )"),
     dict(id="A17-M2 the constructor starts with access_atom_table 1 (KILL r01)", file=IN, targets=TARGETS,
-         old=CT, new="nothing, nothing, UInt64(1), UInt64(0), nothing, UInt64(0), false, nothing, 0\n    )"),
+         old=CT, new="nothing, nothing, UInt64(1), UInt64(0), nothing, UInt64(0), false, nothing, 0,\n        nothing, 0.0, 0\n    )"),
     dict(id="A17-M3 the constructor starts with access_atom_bucket 1 (KILL r01)", file=IN, targets=TARGETS,
-         old=CT, new="nothing, nothing, UInt64(0), UInt64(1), nothing, UInt64(0), false, nothing, 0\n    )"),
+         old=CT, new="nothing, nothing, UInt64(0), UInt64(1), nothing, UInt64(0), false, nothing, 0,\n        nothing, 0.0, 0\n    )"),
     dict(id="A17-M4 the constructor starts with access_functor_table 1 (KILL r01)", file=IN, targets=TARGETS,
-         old=CT, new="nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(1), false, nothing, 0\n    )"),
+         old=CT, new="nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(1), false, nothing, 0,\n        nothing, 0.0, 0\n    )"),
     dict(id="A17-M5 every object has the identity word 0 (KILL r01)", file=TH, targets=TARGETS,
          old="_access_word(x)::UInt64 = UInt64(objectid(x))", new="_access_word(x)::UInt64 = UInt64(0)"),
     dict(id="A17-M6 every object has the identity word 1 (KILL r01: two tables differ)", file=TH, targets=TARGETS,
@@ -81,31 +81,31 @@ MUTANTS = [
          old="info.access_kvs === kvs\n            return true", new="info.access_kvs === kvs\n            return false"),
     # ---- pl_atom_table_in_use, pl_atom_bucket_in_use (r05) ----
     dict(id="A17-M22 an atom table is in use when a thread reads another (KILL r05)", file=TH, targets=TARGETS,
-         old="info.access_atom_table == w", new="info.access_atom_table != w"),
+         old="(@atomic info.access_atom_table) == w", new="(@atomic info.access_atom_table) != w"),
     dict(id="A17-M23 the atom-table scan passes over the main thread (KILL r05)", file=TH, targets=TARGETS,
          old="    w = _access_word(tbl)\n    for i in 1:ts.highest_id", new="    w = _access_word(tbl)\n    for i in 2:ts.highest_id"),
     dict(id="A17-M24 the atom-table scan passes over the highest thread (KILL r05)", file=TH, targets=TARGETS,
          old="    w = _access_word(tbl)\n    for i in 1:ts.highest_id", new="    w = _access_word(tbl)\n    for i in 1:(ts.highest_id - 1)"),
     dict(id="A17-M25 the atom-table scan reads the bucket member (KILL r05)", file=TH, targets=TARGETS,
-         old="info.access_atom_table == w", new="info.access_atom_bucket == w"),
+         old="(@atomic info.access_atom_table) == w", new="(@atomic info.access_atom_bucket) == w"),
     dict(id="A17-M26 an atom bucket is in use when a thread reads another (KILL r05)", file=TH, targets=TARGETS,
-         old="info.access_atom_bucket == bucket", new="info.access_atom_bucket != bucket"),
+         old="(@atomic info.access_atom_bucket) == bucket", new="(@atomic info.access_atom_bucket) != bucket"),
     dict(id="A17-M27 the bucket scan passes over the main thread (KILL r05)", file=TH, targets=TARGETS,
-         old="    for i in 1:ts.highest_id\n        info = ts.infos[i]\n        if info !== nothing && info.access_atom_bucket == bucket",
-         new="    for i in 2:ts.highest_id\n        info = ts.infos[i]\n        if info !== nothing && info.access_atom_bucket == bucket"),
+         old="    for i in 1:ts.highest_id\n        info = ts.infos[i]\n        if info !== nothing && (@atomic info.access_atom_bucket) == bucket",
+         new="    for i in 2:ts.highest_id\n        info = ts.infos[i]\n        if info !== nothing && (@atomic info.access_atom_bucket) == bucket"),
     dict(id="A17-M28 a bucket is never in use (KILL r05)", file=TH, targets=TARGETS,
-         old="info.access_atom_bucket == bucket\n            return true", new="info.access_atom_bucket == bucket\n            return false"),
+         old="(@atomic info.access_atom_bucket) == bucket\n            return true", new="(@atomic info.access_atom_bucket) == bucket\n            return false"),
     # ---- pl_atom_buckets_in_use (r06) ----
     dict(id="A17-M29 the bucket list holds the threads without a bucket (KILL r06)", file=TH, targets=TARGETS,
-         old="info !== nothing && info.access_atom_bucket != 0", new="info !== nothing && info.access_atom_bucket == 0"),
+         old="bucket != 0 && push!", new="bucket == 0 && push!"),
     dict(id="A17-M30 the bucket list is in reverse thread order (KILL r06)", file=TH, targets=TARGETS,
-         old="push!(buckets, info.access_atom_bucket)", new="pushfirst!(buckets, info.access_atom_bucket)"),
+         old="push!(buckets, bucket)", new="pushfirst!(buckets, bucket)"),
     dict(id="A17-M31 the bucket list passes over the main thread (KILL r06)", file=TH, targets=TARGETS,
          old="    buckets = UInt64[]\n    for i in 1:ts.highest_id", new="    buckets = UInt64[]\n    for i in 2:ts.highest_id"),
     dict(id="A17-M32 the bucket list passes over the highest thread (KILL r06)", file=TH, targets=TARGETS,
          old="    buckets = UInt64[]\n    for i in 1:ts.highest_id", new="    buckets = UInt64[]\n    for i in 1:(ts.highest_id - 1)"),
     dict(id="A17-M33 the bucket list stops at 32 entries (KILL r06: 40 threads)", file=TH, targets=TARGETS,
-         old="            push!(buckets, info.access_atom_bucket)", new="            length(buckets) < 32 && push!(buckets, info.access_atom_bucket)"),
+         old="bucket != 0 && push!(buckets, bucket)", new="bucket != 0 && length(buckets) < 32 && push!(buckets, bucket)"),
     # ---- predicates_in_use (r07) ----
     dict(id="A17-M34 predicates are answered only while the data is cleaned (KILL r07)", file=TH, targets=TARGETS,
          old="gd.halt_cleaning == CLN_DATA && return nothing", new="gd.halt_cleaning != CLN_DATA && return nothing"),
@@ -131,7 +131,7 @@ MUTANTS = [
     dict(id="A17-M44 a functor table is in use when a thread reads another (KILL r08)", file=TH, targets=TARGETS,
          old="info.access_functor_table == w", new="info.access_functor_table != w"),
     dict(id="A17-M45 the functor scan reads the atom-table member (KILL r08)", file=TH, targets=TARGETS,
-         old="info.access_functor_table == w", new="info.access_atom_table == w"),
+         old="info.access_functor_table == w", new="(@atomic info.access_atom_table) == w"),
     dict(id="A17-M46 the functor scan passes over the highest thread (KILL r08)", file=TH, targets=TARGETS,
          old="    w = _access_word(ft)\n    for i in 1:ts.highest_id", new="    w = _access_word(ft)\n    for i in 1:(ts.highest_id - 1)"),
 ]

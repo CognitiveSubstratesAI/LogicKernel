@@ -150,7 +150,7 @@ unifying each candidate. `det` is true when no clause choice is left after the a
 function ix_call(p::IxPred{T}, goal::T)::Vector{Tuple{T, Bool}} where {T}
     if p.virgin                               # setDefaultSupervisor()
         LK.reconsiderIndexes!(p.def)
-        LK.update_primary_index!(p.def)
+        LK.update_primary_index!(p.db.gd, p.def, p.db.gd.clause_index)
         p.virgin = false
     end
     # the call's frame: it runs in the current generation, and clause GC must see it — the kernel
@@ -183,7 +183,7 @@ true for `PL_S_LAST` (a deterministic last answer, under `PL_Q_EXT_STATUS`). The
 after, so no binding is left. The supervisor, not the harness, decides the indexes (`S_VIRGIN`).
 """
 function vm_call(
-    p::IxPred{T}, goal::T; flags::UInt32=LK.PL_Q_NORMAL | LK.PL_Q_EXT_STATUS
+    p::IxPred{T}, goal::T; flags::UInt32=LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS
 )::Vector{Tuple{T, Bool}} where {T}
     gd, ld = p.db.gd, p.db.ld
     fid = LK.PL_open_foreign_frame(ld)
@@ -274,7 +274,7 @@ ix_gc!(db::IxDB) = LK.pl_garbage_collect_clauses!(db.gd, db.ld)
 "The primary index as `'\$get_predicate_attribute'(P, primary_index, N)` reports it (pl-proc.c)."
 function ix_primary_index(p::IxPred)::Union{Nothing, Int}
     cl = p.def.impl_clauses
-    cl.pindex_verified || LK.update_primary_index!(p.def)
+    cl.pindex_verified || LK.update_primary_index!(p.db.gd, p.def, p.db.gd.clause_index)
     return cl.unindexed ? nothing : Int(cl.primary_index) + 1
 end
 

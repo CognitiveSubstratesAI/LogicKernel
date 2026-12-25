@@ -201,7 +201,7 @@ end
 # retractall/1; clause GC) and leaves what it erased erased: a definition with erased clauses is in the table AND carries
 # P_DIRTYREG, a definition in the table carries P_DIRTYREG, and the number the statistic reads is the number of erased
 # clauses the definitions hold. A re-consult erases by `removeClausesPredicate!` through `unloadFile`/`endReconsult`, which
-# are LB6b's (`startConsult` refuses it, see src/pl-srcfile.jl): the row for it comes with that step.
+# the S09 stack writes (`startConsult` starts the reload, src/pl-srcfile.jl): test/files/test_reload_swipl.jl carries the rows for it.
 const _ERASE_PL = """
 :- dynamic wf/1, wg/1, wh/1.
 w0(ok).
@@ -261,7 +261,7 @@ end
     @test all(l -> occursin(_codes("ok"), l), lines[2:end])        # every row answered `ok`
     for name in ("w0", "w1", "w2", "w3", "w4")                     # an erasure is registered, and counted (w0: the boot's own)
         r = seen[name]
-        @test r.unregistered == 0 && r.stale == 0
+        @test (@atomic r.unregistered) == 0 && r.stale == 0
         @test r.erased > 0                                         # not vacuous: the row left something erased
         @test r.statistic == r.erased
     end
@@ -270,6 +270,6 @@ end
     @test [seen[n].erased - seen["w0"].erased for n in ("w1", "w2", "w3", "w4")] ==
         [1, 2, 4, 5]
     r = seen["w5"]                                                 # clause GC: nothing erased, nothing registered
-    @test r.erased == 0 && r.statistic == 0 && r.unregistered == 0 && r.stale == 0 &&
+    @test r.erased == 0 && r.statistic == 0 && (@atomic r.unregistered) == 0 && r.stale == 0 &&
         r.dirty == 0
 end

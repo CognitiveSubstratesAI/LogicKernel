@@ -210,7 +210,8 @@ end
     @test _ti_ask(gd, ld, "t_wb0") == "yes"                                     # complete table of ev_b(_) holding the answer c, no listener
     cands = [
         tr for
-        tr in gd.tries if tr.predicate !== nothing && tr.variant != 0 && tr.value_count >= 1
+        tr in (LK.trie_entry(gd.tries, i) for i in eachindex(gd.tries)) if
+        tr !== nothing && tr.predicate !== nothing && tr.variant != 0 && tr.value_count >= 1
     ]
     @test length(cands) == 1
     tr = cands[1]
@@ -275,7 +276,8 @@ end
     @test _ti_ask(gd, ld, "t_wb0") == "yes"
     cands = [
         tr for
-        tr in gd.tries if tr.predicate !== nothing && tr.variant != 0 && tr.value_count >= 1
+        tr in (LK.trie_entry(gd.tries, i) for i in eachindex(gd.tries)) if
+        tr !== nothing && tr.predicate !== nothing && tr.variant != 0 && tr.value_count >= 1
     ]
     @test length(cands) == 1
     tr = cands[1]

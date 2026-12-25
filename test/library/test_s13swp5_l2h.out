@@ -1,0 +1,8 @@
+t01 'ab``c\'\'d'
+t02 [' ',html('&nbsp;'),<]
+t03 [html(' &ldquo;'),x,html('&rdquo; ')]
+t04 [[html('<b>'),[x],html('</b>')]]
+t05 [[html('<em>'),[x,' ',y],html('</em>')]]
+t06 1-2
+t07 [a,b]
+t08 #lref(sec,'sec:x',[ref,' ',ref('sec:x')])

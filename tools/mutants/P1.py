@@ -103,8 +103,8 @@ MUTANTS = [
          old="    if !(k == DU_CELL || k == DU_ATTVAR)                # !canBind(*p)\n        return PL_error(ld, ERR_TYPE, mk_sym(T, :compound), A1) ? FTRUE : FFALSE\n",
          new="    if false\n        return PL_error(ld, ERR_TYPE, mk_sym(T, :compound), A1) ? FTRUE : FFALSE\n"),
     dict(id="P1-A9 compound_name_arity/3 builds the compound one argument short (KILL p030, p047)", file=P, targets=TP,
-         old="    f = lookupFunctorDef(ld.functors, _atom_word!(ld, name), arity)   # PL_new_functor(name, arity)\n",
-         new="    f = lookupFunctorDef(ld.functors, _atom_word!(ld, name), arity == 0 ? 0 : arity - 1)\n"),
+         old="    ensureGlobalSpace(ld, 1 + arity, ALLOW_GC, :compound_name_arity3) || return FFALSE   # G1-GC safe point: compound_name_arity3\n    f = lookupFunctorDef(ld.functors, _atom_word!(ld, name), arity)   # PL_new_functor(name, arity)\n",
+         new="    ensureGlobalSpace(ld, 1 + arity, ALLOW_GC, :compound_name_arity3) || return FFALSE   # G1-GC safe point: compound_name_arity3\n    f = lookupFunctorDef(ld.functors, _atom_word!(ld, name), arity == 0 ? 0 : arity - 1)\n"),
     # ── compound_name_arguments/3 (pl-prims.c:3161) ──
     dict(id="P1-N1 compound_name_arguments/3 answers an improper list as an instantiation error (KILL p067)", file=P, targets=TP,
          old="            len == -1 &&\n                return PL_error(ld, ERR_TYPE, mk_sym(T, :list), list) ? FTRUE : FFALSE\n",
@@ -117,8 +117,8 @@ MUTANTS = [
          new="            n += 1\n"),
     # ── subsumes_term/2 (pl-prims.c:3954) ──
     dict(id="P1-S1 subsumes does not test the variables of the specific term for aliasing (KILL p092)", file=P, targets=TP,
-         old="                if !(k == DU_CELL || k == DU_ATTVAR) || visitedWord_cells(ld, p)\n",
-         new="                if !(k == DU_CELL || k == DU_ATTVAR)\n"),
+         old="                if !(k == DU_CELL || k == DU_ATTVAR) || (p > 0 && visitedWord_cells(ld, p))",
+         new="                if !(k == DU_CELL || k == DU_ATTVAR)"),
     dict(id="P1-S2 subsumes_term/2 keeps the bindings of a successful unify (KILL p079)", file=P, targets=TP,
          old="    PL_discard_foreign_frame(ld, fid)\n\n    return rc ? FTRUE : FFALSE\nend\n\n# PORT: pl-prims.c nonvar as pl_nonvar1_va",
          new="    PL_close_foreign_frame(ld, fid)\n\n    return rc ? FTRUE : FFALSE\nend\n\n# PORT: pl-prims.c nonvar as pl_nonvar1_va"),

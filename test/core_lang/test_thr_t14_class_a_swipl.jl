@@ -80,12 +80,16 @@ function _diag(label::String, info)
     return nothing
 end
 
+# the id `alloc_thread` hands out next: the slot freed last, else the next one never used
+_next_tid(gd)::Int =
+    isempty(gd.thread.free) ? gd.thread.highest_allocated + 1 : last(gd.thread.free)
 function _spawn(gd, ld, alias::String)
+    tid = _next_tid(gd)
     ok, _ = _call(
         ld, _CREATE3, _rs("t14_wait"), _ref_var(ld), _opts(_rf("alias", _rs(alias)))
     )
     @assert ok
-    return gd.thread.infos[gd.thread.highest_allocated]
+    return gd.thread.infos[tid]
 end
 function _release(ld, alias::String)
     ok, _ = _call(ld, _SEND2, _rs(alias), _rs("t14_go"))
@@ -146,8 +150,10 @@ end
         (def.flags & LK.P_LOCALISED) == 0
     @test LK.getProcDefinitionForThread(def, me) === nothing &&
         ld.thread_local_definitions === nothing
+    def.last_modified = LK.gen_t(7)
     inst = LK.getLocalProcDefinition(gd, ld, def)
     @test inst !== def && inst isa LK.Definition{_R}
+    @test inst.last_modified == 7                                           # *local = *def
     @test (inst.flags & LK.P_LOCALISED) != 0 && (inst.flags & LK.P_THREAD_LOCAL) == 0 &&
         (inst.flags & LK.P_DYNAMIC) != 0
     @test (inst.flags & LK.P_DIRTYREG) == 0
@@ -372,20 +378,22 @@ end
     v = def.local_
     @test v !== nothing &&
         lk_eq(_ldefs(ld, _rf("t14m", _vv())), _pairs(("main", 1), ("t14w1", 1)))
-    @test LK.destroyLocalDefinitions(gd, def) === nothing
+    @test LK.destroyLocalDefinitions(gd, ld, def) === nothing
     @test def.local_ === nothing
     @test all(b -> (@atomic b.v) === nothing, v.blocks)                             # free_ldef_vector dropped every block
     @test LK.getProcDefinitionForThread(def, me) === nothing &&
         LK.getProcDefinitionForThread(def, i1.pl_tid) === nothing
     @test t1.thread_local_definitions.definition === nothing                        # unregistered in the chain of a thread that has local data
-    @test ld.thread_local_definitions.definition === def                            # note: thread 1 has no `thread_data` (pl-thread.jl initPrologThreads): its cell stays
+    # the record of thread 1 holds no `thread_data` here (no `_set_main_engine!`): the caller is that thread, so its cell is found too
+    @test gd.thread.infos[1].thread_data === nothing
+    @test ld.thread_local_definitions.definition === nothing
     @test LK.cleanupLocalDefinitions(gd, ld) === nothing &&
-        ld.thread_local_definitions === nothing   # and is skipped there, the vector being gone
+        ld.thread_local_definitions === nothing   # the cleared cell is skipped
     @test _ncl(d0) == 0 && _ncl(d1) == 0                                          # destroyLocalDefinition emptied both
     # no vector left: the predicate is destroyed, and `getLocalProcDefinition` is not asked of it (upstream's test is the flag alone, pl-wam.h; the
     # thread-local flag stays, so the call would reach `localDefinition` with no vector, as a C dereference of NULL)
     @test lk_eq(_ldefs(ld, _rf("t14m", _vv())), _rnil())
-    @test LK.destroyLocalDefinitions(gd, def) === nothing && def.local_ === nothing  # a second call: nothing to do
+    @test LK.destroyLocalDefinitions(gd, ld, def) === nothing && def.local_ === nothing  # a second call: nothing to do
     # the thread that held an instance ends: its chain holds a cleared cell and is dropped
     @test _release(ld, "t14w1") && _ended(i1) && t1.thread_local_definitions === nothing
     # a thread that has ended before the destroy: no chain to unregister from
@@ -396,7 +404,7 @@ end
     tid2 = i2.pl_tid
     @test _release(ld, "t14w2") && _ended(i2)
     @test LK.getProcDefinitionForThread(pr2.definition, tid2) === nothing
-    @test LK.destroyLocalDefinitions(gd, pr2.definition) === nothing &&
+    @test LK.destroyLocalDefinitions(gd, ld, pr2.definition) === nothing &&
         pr2.definition.local_ === nothing
 end
 
