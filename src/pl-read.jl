@@ -2557,7 +2557,8 @@ function get_token(must_be_op::Bool, rd::read_data{T})::Union{Nothing, token{T}}
             _check_name_ASCII(start, "variable", rd) ||
                 return nothing
         end
-        _byte(b, rd.here) == Int('(') && truePrologFlag(rd.ld, ALLOW_VARNAME_FUNCTOR) && @goto functor
+        _byte(b, rd.here) == Int('(') && truePrologFlag(rd.ld, ALLOW_VARNAME_FUNCTOR) &&
+            @goto functor
         if isAnonVarNameN(b, start, rd.here - start) && rd.variables == 0     # report them
             tok.type = _byte(b, rd.here) == Int('{') ? TK_VOID_DICT : TK_VOID
         else
@@ -3657,7 +3658,8 @@ function is_name_token(token::token{T}, must_be_op::Bool, rd::read_data{T})::Int
         return 1
     elseif t == TK_QNAME
         # `unquoted_atom` reads module `user`'s var_prefix, not the read module's, and the flag allow_dot_in_atom
-        return if rd.gd.options.traditional || !unquoted_atom(
+        return if rd.gd.options.traditional ||
+            !unquoted_atom(
             _token_atom(token), MODULE_user(rd.gd).var_prefix,
             truePrologFlag(rd.ld, PLFLAG_DOT_IN_ATOM)
         )

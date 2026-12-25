@@ -77,9 +77,11 @@ end
     @atomic ld.atoms_unregistering = 0
     LK.PL_unregister_atom(ld, a)
     @test (@atomic rec.references) == _G1V
-    @test (@atomic ld.atoms_unregistering) == rec.atom && (@atomic ld.atoms.unregistered) == n + 1
+    @test (@atomic ld.atoms_unregistering) == rec.atom &&
+        (@atomic ld.atoms.unregistered) == n + 1
     LK.PL_register_atom(ld, a)
-    @test (@atomic rec.references) == _G1V | UInt32(1) && (@atomic ld.atoms.unregistered) == n
+    @test (@atomic rec.references) == _G1V | UInt32(1) &&
+        (@atomic ld.atoms.unregistered) == n
     # a built-in atom is not counted
     t = _g1_sym("text")
     r = _g1_rec(ld, t)
@@ -102,7 +104,8 @@ end
     ld.IO_streams[LK.SNO_USER_ERROR + 1] = err                                # `Serror` of the engine
     LK.PL_unregister_atom(ld, a)
     LK.Sflush(err)
-    @test String(bufp[][1:len[]]) == "OOPS: PL_unregister_atom('agc1_below'): -1 references\n"
+    @test String(bufp[][1:len[]]) ==
+        "OOPS: PL_unregister_atom('agc1_below'): -1 references\n"
     @test (@atomic rec.references) == _G1V - UInt32(1)                        # the borrow takes the VALID bit, as `oldref - 1` does
     @test LK.ATOM_REF_COUNT(@atomic rec.references) == LK.ATOM_REF_COUNT_MASK
 end

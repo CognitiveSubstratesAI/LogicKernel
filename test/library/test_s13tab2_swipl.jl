@@ -94,7 +94,8 @@ end
         mapped() = occursin("s13t_names.tbl", read("/proc/self/maps", String))
         @test !t.opened && t.buffer == C_NULL && t.size == -1 && t.fd == -1
         @test LK.open_table(ld, t)
-        @test t.opened && t.buffer != C_NULL && t.size == filesize("s13t_names.tbl") && t.fd == -1
+        @test t.opened && t.buffer != C_NULL && t.size == filesize("s13t_names.tbl") &&
+            t.fd == -1
         @test unsafe_string(t.buffer, t.size) == read("s13t_names.tbl", String)
         if Sys.islinux()
             fds = String[]

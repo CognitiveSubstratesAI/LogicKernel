@@ -71,7 +71,8 @@ _t7b_fill!(ld) = LK.allocGlobalCells!(ld, max(LK._globalMax(ld) - ld.gTop, 1))
         LK.isCurrentProcedure(sym_key(lk_sym(_T7B, :d)), 1, LK.MODULE_user(gd)).definition
     g1 = LK.allocGlobalCells!(ld, 1)
     r = LK.PL_new_term_ref(ld)
-    fr(name, n) = LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, lk_sym(_T7B, name)), n)
+    fr(name, n) =
+        LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, lk_sym(_T7B, name)), n)
     a = LK.PL_new_term_ref(ld)
     q = LK.PL_new_term_refs(ld, 2)
     t = LK.PL_new_term_refs(ld, 2)                              # the variant and its ret/N

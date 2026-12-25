@@ -218,13 +218,14 @@ end
     # c2 is erased in the current generation: it is no garbage yet (ddi_is_garbage), so the predicate stays registered
     d = _s8_step(() -> LK.pl_garbage_collect_clauses!(gd, ld), gd)
     @test _s8_clauses(def) == [c2, c3]
-    @test d == (space=-_s8_size(c1), dirty=0, codes=-length(c1.codes))
+    @test d == (space=(-_s8_size(c1)), dirty=0, codes=(-length(c1.codes)))
     @test gd.clauses_erased_size == gd.clauses_erased_size_last == _s8_size(c2)
     # the generation moves on: c2 goes, and the predicate is unregistered with its one clause
     d = _s8_step(() -> (_s8_collect!(gd, ld); true), gd)
     @test _s8_clauses(def) == [c3]
-    @test d == (space=-_s8_size(c2), dirty=-1, codes=-length(c2.codes))
-    @test gd.clauses_erased_size == 0 && gd.clauses_dirty == 0 && !haskey(gd.procedures_dirty, def)
+    @test d == (space=(-_s8_size(c2)), dirty=-1, codes=(-length(c2.codes)))
+    @test gd.clauses_erased_size == 0 && gd.clauses_dirty == 0 &&
+        !haskey(gd.procedures_dirty, def)
 end
 
 @testset "s8 statistics(codes): the counter (pl-prims.c:6193)" begin

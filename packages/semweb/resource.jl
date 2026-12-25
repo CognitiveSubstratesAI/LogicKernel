@@ -74,7 +74,9 @@ end
 "Double the buckets of `rdb` (resource.c)."
 function resize_resource_table(rdb::resource_db)::Bool
     i = rdf_MSB(rdb.hash.bucket_count)
-    rdb.hash.blocks[i + 1] = Vector{Union{Nothing, resource}}(nothing, rdb.hash.bucket_count)
+    rdb.hash.blocks[i + 1] = Vector{Union{Nothing, resource}}(
+        nothing, rdb.hash.bucket_count
+    )
     rdb.hash.bucket_count *= 2
 
     return true
@@ -87,7 +89,8 @@ function _resource_bucket(
 )::Tuple{Vector{Union{Nothing, resource}}, Int}
     m = rdf_MSB(entry)
     block = rdb.hash.blocks[m + 1]
-    block === nothing && throw(ErrorException("_resource_bucket: no block for entry $entry"))
+    block === nothing &&
+        throw(ErrorException("_resource_bucket: no block for entry $entry"))
     first_entry = (entry < rdb.hash.bucket_count_epoch || m == 0) ? 0 : 1 << (m - 1)
     return (block, entry - first_entry + 1)
 end
@@ -210,7 +213,7 @@ function unregister_resource(rdb::resource_db, name::word)::resource
     return r
 end
 
-                 #=******************************
+#=******************************
                  *             PROLOG           *
                  ******************************=#
 
@@ -299,5 +302,5 @@ end
 "The predicates of resource.c (`register_resource_predicates`)."
 const register_resource_predicates = (
     PL_extension("rdf_resource", 1, rdf_resource, PL_FA_NONDETERMINISTIC | PL_FA_VARARGS),
-    PL_extension("rdf_lookup_resource", 1, rdf_lookup_resource, PL_FA_VARARGS),
+    PL_extension("rdf_lookup_resource", 1, rdf_lookup_resource, PL_FA_VARARGS)
 )

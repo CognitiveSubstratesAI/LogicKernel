@@ -207,13 +207,18 @@ function mk_text_blob(::Type{Term{G}}, handle::UInt64, name::Symbol) where {G}
     handle < _BLOB_MAX_HANDLE ||
         throw(ArgumentError("mk_text_blob: handle $(repr(handle)) does not fit in 45 bits"))
     return Term{G}(
-        SYM, true, false, false, false, (handle << _BLOB_HANDLE_SHIFT) | _TEXT_BLOB_TAG, name,
+        SYM, true, false, false, false, (handle << _BLOB_HANDLE_SHIFT) | _TEXT_BLOB_TAG,
+        name,
         nothing, _no_children(Term{G})
     )
 end
 is_text_blob(t::Term)::Bool = t.kind === SYM && (t.key & UInt64(7)) == _TEXT_BLOB_TAG
 text_blob_handle(t::Term)::UInt64 =
-    is_text_blob(t) ? t.key >> _BLOB_HANDLE_SHIFT : throw(ArgumentError("text_blob_handle: not a text blob"))
+    if is_text_blob(t)
+        t.key >> _BLOB_HANDLE_SHIFT
+    else
+        throw(ArgumentError("text_blob_handle: not a text blob"))
+    end
 blob_type(t::Term)::Symbol =
     t.blob ? t.name : throw(ArgumentError("blob_type: not a blob"))
 blob_handle(t::Term)::UInt64 =

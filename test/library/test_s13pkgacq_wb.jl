@@ -25,7 +25,9 @@ end
 function _pka_make(ld, name::String)
     goal = LK.mk_expr(
         _PKA,
-        _PKA[lk_sym(_PKA, :s13swp5_row), lk_sym(_PKA, Symbol(name)), lk_var(_PKA, UInt64(1))],
+        _PKA[
+            lk_sym(_PKA, :s13swp5_row), lk_sym(_PKA, Symbol(name)), lk_var(_PKA, UInt64(1))
+        ]
     )
     q = LK.mk_expr(_PKA, _PKA[lk_sym(_PKA, Symbol(":")), lk_sym(_PKA, :user), goal])
     @test length(LK.query_answers(ld, q)) == 1
@@ -64,7 +66,7 @@ end
 @testset "no acquire hook, and no symbol field where upstream's is never read" begin
     for t in (
         LK.dbenv_blob, LK.db_blob, LK.pcre2_blob, LK.snap_blob,
-        LK.crypto_hash_context_type, LK.crypto_curve_type,
+        LK.crypto_hash_context_type, LK.crypto_curve_type
     )
         @test t.acquire === nothing
     end

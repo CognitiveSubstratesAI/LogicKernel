@@ -17,7 +17,9 @@ function _j10_NewStringUTF(env::Ptr{Cvoid}, s::Cstring)::Ptr{Cvoid}
     push!(_j10_log, "new " * unsafe_string(s))
     return Ptr{Cvoid}(0x30)
 end
-function _j10_GetStringUTFChars(env::Ptr{Cvoid}, s::Ptr{Cvoid}, copy::Ptr{Cvoid})::Ptr{UInt8}
+function _j10_GetStringUTFChars(
+    env::Ptr{Cvoid}, s::Ptr{Cvoid}, copy::Ptr{Cvoid}
+)::Ptr{UInt8}
     push!(_j10_log, "get")
     return pointer(_j10_text)
 end
@@ -33,12 +35,18 @@ end
 function _j10_with_env(f)
     table = fill(C_NULL, 216)
     s = _J10.jni_env_slot
-    table[s.NewStringUTF + 1] = @cfunction(_j10_NewStringUTF, Ptr{Cvoid}, (Ptr{Cvoid}, Cstring))
-    table[s.GetStringUTFChars + 1] =
-        @cfunction(_j10_GetStringUTFChars, Ptr{UInt8}, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}))
-    table[s.ReleaseStringUTFChars + 1] =
-        @cfunction(_j10_ReleaseStringUTFChars, Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{UInt8}))
-    table[s.AllocObject + 1] = @cfunction(_j10_AllocObject, Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{Cvoid}))
+    table[s.NewStringUTF + 1] = @cfunction(
+        _j10_NewStringUTF, Ptr{Cvoid}, (Ptr{Cvoid}, Cstring)
+    )
+    table[s.GetStringUTFChars + 1] = @cfunction(
+        _j10_GetStringUTFChars, Ptr{UInt8}, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid})
+    )
+    table[s.ReleaseStringUTFChars + 1] = @cfunction(
+        _j10_ReleaseStringUTFChars, Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{UInt8})
+    )
+    table[s.AllocObject + 1] = @cfunction(
+        _j10_AllocObject, Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{Cvoid})
+    )
     box = Ref{Ptr{Ptr{Cvoid}}}(pointer(table))
     GC.@preserve table box begin
         empty!(_j10_log)
@@ -56,7 +64,8 @@ end
         @test _J10._jpl_GetStringUTFChars(env, C_NULL) === nothing
         @test isempty(_j10_log)
         # get_c_lib_version needs no database
-        @test _J10.Java_org_jpl7_fli_Prolog_get_1c_1lib_1version(env, C_NULL) == Ptr{Cvoid}(0x30)
+        @test _J10.Java_org_jpl7_fli_Prolog_get_1c_1lib_1version(env, C_NULL) ==
+            Ptr{Cvoid}(0x30)
         @test _j10_log == ["new 7.6.1-stable"]
     end
     @test _J10._jpl_word(-1) == typemax(_J10.word)
@@ -118,14 +127,17 @@ end
     @test length(rows) == 44
     names = [r[1] for r in rows]
     @test allunique(names)
-    @test issubset(["action_abort", "atom_chars", "put_atom_chars", "discard_foreign_frame"], names)
+    @test issubset(
+        ["action_abort", "atom_chars", "put_atom_chars", "discard_foreign_frame"], names
+    )
     sig = Dict(r[1] => r[2] for r in rows)
     @test sig["open_query"] ==
-          "(Lorg/jpl7/fli/module_t;ILorg/jpl7/fli/predicate_t;Lorg/jpl7/fli/term_t;)Lorg/jpl7/fli/qid_t;"
-    @test sig["predicate"] == "(Ljava/lang/String;ILjava/lang/String;)Lorg/jpl7/fli/predicate_t;"
+        "(Lorg/jpl7/fli/module_t;ILorg/jpl7/fli/predicate_t;Lorg/jpl7/fli/term_t;)Lorg/jpl7/fli/qid_t;"
+    @test sig["predicate"] ==
+        "(Ljava/lang/String;ILjava/lang/String;)Lorg/jpl7/fli/predicate_t;"
     @test sig["put_integer"] == "(Lorg/jpl7/fli/term_t;J)V"
     @test sig["get_name_arity"] ==
-          "(Lorg/jpl7/fli/term_t;Lorg/jpl7/fli/StringHolder;Lorg/jpl7/fli/IntHolder;)Z"
+        "(Lorg/jpl7/fli/term_t;Lorg/jpl7/fli/StringHolder;Lorg/jpl7/fli/IntHolder;)Z"
     @test sig["new_term_refs"] == "(I)Lorg/jpl7/fli/term_t;"
     @test all(r -> r[3]() != C_NULL, rows)
     # the arguments of each signature, plus env and jProlog, are those of the Julia method

@@ -28,7 +28,8 @@ function ssl_test_keys(dir::String; program::String="openssl")::Nothing
         run(pipeline(`$path ec -in $ec -outform DER -out $der`; stderr=devnull))
         bytes = read(der)
         # SEQUENCE, length, INTEGER 1, OCTET STRING of 32 bytes: the scalar starts at byte 8
-        bytes[6] == 0x04 && bytes[7] == 0x20 || error("ssl_test_keys: unexpected EC key form")
+        bytes[6] == 0x04 && bytes[7] == 0x20 ||
+            error("ssl_test_keys: unexpected EC key form")
         full = bytes[8] != 0x00
         full && break
     end
@@ -51,12 +52,15 @@ function _ssl_openssl(m::SslMake, args::Vector{String})::Nothing
     err = IOBuffer()
     cmd = addenv(Cmd(`$(m.path) $args`; dir=m.wd), "HOME" => m.wd)
     proc = run(pipeline(ignorestatus(cmd); stdin=devnull, stdout=devnull, stderr=err))
-    success(proc) || error("openssl failed with status $(proc.exitcode)\n$(String(take!(err)))")
+    success(proc) ||
+        error("openssl failed with status $(proc.exitcode)\n$(String(take!(err)))")
     return nothing
 end
 
 # PORT: mkcerts.pl.in create_file as _ssl_create_file
-function _ssl_create_file(m::SslMake, file::String, content::Union{String, Vector{UInt8}})::Nothing
+function _ssl_create_file(
+    m::SslMake, file::String, content::Union{String, Vector{UInt8}}
+)::Nothing
     write(joinpath(m.wd, file), content)
     return nothing
 end
@@ -69,7 +73,8 @@ end
 
 # PORT: mkcerts.pl.in make_ca as _ssl_make_ca
 function _ssl_make_ca(
-    m::SslMake, dir::String, config::String, options1::Vector{String}, options2::Vector{String}
+    m::SslMake, dir::String, config::String, options1::Vector{String},
+    options2::Vector{String}
 )::Nothing
     for sub in ("certs", "crl", "newcerts", "private")
         mkpath(joinpath(m.wd, dir, sub))
@@ -77,25 +82,38 @@ function _ssl_make_ca(
     touch(joinpath(m.wd, dir, "index.txt"))
     _ssl_create_file(m, "$dir/crlnumber", "01\n")
     _ssl_create_file(m, "$dir/serial", "1000\n")
-    _ssl_openssl(m, ["req", "-new", "-config", config, options1...,     # HACK
-        "-keyout", "$dir/private/cakey.pem", "-out", "$dir/careq.pem"])
-    _ssl_openssl(m, ["ca", "-config", config, "-notext", "-create_serial", options2...,
-        "-batch", "-key", "apenoot", "-extensions", "v3_ca",
-        "-out", "$dir/cacert.pem", "-infiles", "$dir/careq.pem"])
+    _ssl_openssl(
+        m,
+        ["req", "-new", "-config", config, options1...,     # HACK
+            "-keyout", "$dir/private/cakey.pem", "-out", "$dir/careq.pem"]
+    )
+    _ssl_openssl(
+        m,
+        ["ca", "-config", config, "-notext", "-create_serial", options2...,
+            "-batch", "-key", "apenoot", "-extensions", "v3_ca",
+            "-out", "$dir/cacert.pem", "-infiles", "$dir/careq.pem"]
+    )
     return nothing
 end
 
 # PORT: mkcerts.pl.in make_csr as _ssl_make_csr
 function _ssl_make_csr(m::SslMake, testdir::String, i::Int, config::String)::Nothing
-    _ssl_openssl(m, ["req", "-new", "-config", config, "-out", "$i.csr",
-        "-nodes", "-keyout", "$testdir/$i-key.pem"])
+    _ssl_openssl(
+        m,
+        ["req", "-new", "-config", config, "-out", "$i.csr",
+            "-nodes", "-keyout", "$testdir/$i-key.pem"]
+    )
     return nothing
 end
 
 # PORT: mkcerts.pl.in sign_csr as _ssl_sign_csr
 function _ssl_sign_csr(m::SslMake, testdir::String, i::Int, config::String)::Nothing
-    _ssl_openssl(m, ["ca", "-config", config, "-batch", "-notext", "-key", "apenoot",
-        "-policy", "policy_anything", "-out", "$testdir/$i-cert.pem", "-infiles", "$i.csr"])
+    _ssl_openssl(
+        m,
+        ["ca", "-config", config, "-batch", "-notext", "-key", "apenoot",
+            "-policy", "policy_anything", "-out", "$testdir/$i-cert.pem", "-infiles",
+            "$i.csr"]
+    )
     return nothing
 end
 
@@ -129,21 +147,35 @@ function _ssl_modify_11(m::SslMake, srcdir::String, testdir::String)::Nothing
     codes[at] .= 0x00
     _ssl_create_file(m, "11-modified.der", codes)
     # the signature must follow: get what is hashed, sign it with our key
-    _ssl_openssl(m, ["asn1parse", "-in", "11-modified.der", "-inform", "der",
-        "-strparse", "4", "-out", "11-hashdata.der"])
-    _ssl_openssl(m, ["dgst", "-sha256", "-sign", "$testdir/11-key.pem",
-        "-out", "11-signature.der", "11-hashdata.der"])
+    _ssl_openssl(
+        m,
+        ["asn1parse", "-in", "11-modified.der", "-inform", "der",
+            "-strparse", "4", "-out", "11-hashdata.der"]
+    )
+    _ssl_openssl(
+        m,
+        ["dgst", "-sha256", "-sign", "$testdir/11-key.pem",
+            "-out", "11-signature.der", "11-hashdata.der"]
+    )
     der11 = _ssl_read_but_n_bytes_from_file(m, "11-modified.der", 256)
     sig11 = read(joinpath(m.wd, "11-signature.der"))
     _ssl_create_file(m, "11.der", vcat(der11, sig11))
-    _ssl_openssl(m, ["req", "-outform", "PEM", "-inform", "DER", "-in", "11.der", "-out", "11.csr"])
-    _ssl_openssl(m, ["ca", "-config", "$srcdir/11.cnf", "-batch", "-key", "apenoot",
-        "-policy", "policy_anything", "-out", "$testdir/11-cert.pem", "-infiles", "11.csr"])
+    _ssl_openssl(
+        m, ["req", "-outform", "PEM", "-inform", "DER", "-in", "11.der", "-out", "11.csr"]
+    )
+    _ssl_openssl(
+        m,
+        ["ca", "-config", "$srcdir/11.cnf", "-batch", "-key", "apenoot",
+            "-policy", "policy_anything", "-out", "$testdir/11-cert.pem", "-infiles",
+            "11.csr"]
+    )
     return nothing
 end
 
 # PORT: mkcerts.pl.in read_but_n_bytes_from_file as _ssl_read_but_n_bytes_from_file
-function _ssl_read_but_n_bytes_from_file(m::SslMake, file::String, count::Int)::Vector{UInt8}
+function _ssl_read_but_n_bytes_from_file(
+    m::SslMake, file::String, count::Int
+)::Vector{UInt8}
     bytes = read(joinpath(m.wd, file))
     return bytes[1:(length(bytes) - count)]
 end
@@ -155,8 +187,10 @@ function _ssl_modify_15(m::SslMake, testdir::String)::Nothing
     file = "$testdir/15-cert.pem"
     bytes = read(joinpath(m.wd, file))
     n = length(bytes)
-    tail = n > 1 && bytes[n] == UInt8('\n') ? findprev(==(UInt8('\n')), bytes, n - 1) : nothing
-    (tail !== nothing && tail > 8) || error("ssl_test_keys: unexpected form of certificate 15")
+    tail =
+        n > 1 && bytes[n] == UInt8('\n') ? findprev(==(UInt8('\n')), bytes, n - 1) : nothing
+    (tail !== nothing && tail > 8) ||
+        error("ssl_test_keys: unexpected form of certificate 15")
     bytes[(tail - 8):(tail - 4)] .= UInt8('A')
     _ssl_create_file(m, file, bytes)
     return nothing
@@ -167,29 +201,49 @@ function _ssl_own_ca(m::SslMake, srcdir::String, testdir::String, i::Int)::Nothi
     _ssl_make_ca(m, "$testdir/$(i)_CA", "$srcdir/$i.cnf", ["-nodes"], String[])
     # the CSR: these tests are about the intermediate CA, not the certificate at the end of the chain
     tail = "$srcdir/$(i)_tail.cnf"
-    _ssl_openssl(m, ["req", "-new", "-config", tail, "-out", "$i.csr",
-        "-nodes", "-keyout", "$testdir/$i-key.pem"])
+    _ssl_openssl(
+        m,
+        ["req", "-new", "-config", tail, "-out", "$i.csr",
+            "-nodes", "-keyout", "$testdir/$i-key.pem"]
+    )
     # our own config: copy_extensions keeps the SubjectAltNames
-    _ssl_openssl(m, ["ca", "-config", tail, "-notext", "-batch", "-key", "apenoot",
-        "-policy", "policy_anything", "-out", "$testdir/$i-tail-cert.pem", "-infiles", "$i.csr"])
+    _ssl_openssl(
+        m,
+        ["ca", "-config", tail, "-notext", "-batch", "-key", "apenoot",
+            "-policy", "policy_anything", "-out", "$testdir/$i-tail-cert.pem", "-infiles",
+            "$i.csr"]
+    )
     # the CA and the server certificate in one file
-    _ssl_cat_files(m, ["$testdir/$i-tail-cert.pem", "$testdir/$(i)_CA/cacert.pem"], "$testdir/$i-cert.pem")
+    _ssl_cat_files(
+        m,
+        ["$testdir/$i-tail-cert.pem", "$testdir/$(i)_CA/cacert.pem"],
+        "$testdir/$i-cert.pem"
+    )
     return nothing
 end
 
 # PORT: mkcerts.pl.in intermediary_cert as _ssl_intermediary_cert
 # upstream's clause body is the one of own_ca/3
-function _ssl_intermediary_cert(m::SslMake, srcdir::String, testdir::String, i::Int)::Nothing
+function _ssl_intermediary_cert(
+    m::SslMake, srcdir::String, testdir::String, i::Int
+)::Nothing
     _ssl_own_ca(m, srcdir, testdir, i)
     return nothing
 end
 
 # PORT: mkcerts.pl.in crl_cert as _ssl_crl_cert
 function _ssl_crl_cert(m::SslMake, srcdir::String, testdir::String, i::Int)::Nothing
-    _ssl_openssl(m, ["req", "-new", "-config", "$srcdir/$i.cnf", "-out", "$i.csr",
-        "-nodes", "-keyout", "$testdir/$i-key.pem"])
-    _ssl_openssl(m, ["ca", "-config", "$srcdir/$i.cnf", "-batch", "-notext", "-key", "apenoot",
-        "-policy", "policy_anything", "-out", "$testdir/$i-cert.pem", "-infiles", "$i.csr"])
+    _ssl_openssl(
+        m,
+        ["req", "-new", "-config", "$srcdir/$i.cnf", "-out", "$i.csr",
+            "-nodes", "-keyout", "$testdir/$i-key.pem"]
+    )
+    _ssl_openssl(
+        m,
+        ["ca", "-config", "$srcdir/$i.cnf", "-batch", "-notext", "-key", "apenoot",
+            "-policy", "policy_anything", "-out", "$testdir/$i-cert.pem", "-infiles",
+            "$i.csr"]
+    )
     return nothing
 end
 
@@ -219,8 +273,11 @@ function _ssl_make_ssl_test_data(m::SslMake, srcdir::String, testdir::String)::N
     end
 
     # Certificate 23 has a CRL but has not been revoked; certificate 24 has a CRL and HAS been revoked
-    _ssl_openssl(m, ["ca", "-config", "$srcdir/24.cnf", "-revoke", "$testdir/24-cert.pem",
-        "-batch", "-notext", "-key", "apenoot"])
+    _ssl_openssl(
+        m,
+        ["ca", "-config", "$srcdir/24.cnf", "-revoke", "$testdir/24-cert.pem",
+            "-batch", "-notext", "-key", "apenoot"]
+    )
 
     # Certificates 25-27 need their own CA
     for i in 25:27
@@ -228,24 +285,49 @@ function _ssl_make_ssl_test_data(m::SslMake, srcdir::String, testdir::String)::N
     end
 
     # Revoke the 27 CA certificate from the root
-    _ssl_openssl(m, ["ca", "-config", "$srcdir/27.cnf", "-revoke", "$testdir/27_CA/cacert.pem",
-        "-batch", "-notext", "-key", "apenoot"])
+    _ssl_openssl(
+        m,
+        ["ca", "-config", "$srcdir/27.cnf", "-revoke", "$testdir/27_CA/cacert.pem",
+            "-batch", "-notext", "-key", "apenoot"]
+    )
     # Revoke the 26 tail certificate from the 26 CA
-    _ssl_openssl(m, ["ca", "-config", "$srcdir/26_tail.cnf", "-revoke", "$testdir/26-tail-cert.pem",
-        "-batch", "-notext", "-key", "apenoot"])
+    _ssl_openssl(
+        m,
+        ["ca", "-config", "$srcdir/26_tail.cnf", "-revoke", "$testdir/26-tail-cert.pem",
+            "-batch", "-notext", "-key", "apenoot"]
+    )
     # Generate the root CRL
-    _ssl_openssl(m, ["ca", "-config", "$srcdir/23.cnf", "-gencrl", "-out", "$testdir/rootCA-crl.pem"])
+    _ssl_openssl(
+        m, ["ca", "-config", "$srcdir/23.cnf", "-gencrl", "-out", "$testdir/rootCA-crl.pem"]
+    )
     # Generate the 25-27 CA CRLS
     for i in 25:27
-        _ssl_openssl(m, ["ca", "-config", "$srcdir/$(i)_tail.cnf", "-gencrl", "-out", "$testdir/$i-crl.pem"])
+        _ssl_openssl(
+            m,
+            [
+                "ca",
+                "-config",
+                "$srcdir/$(i)_tail.cnf",
+                "-gencrl",
+                "-out",
+                "$testdir/$i-crl.pem"
+            ]
+        )
     end
 
     # Finally, the certificates of all the pre-existing tests: the server, then the client
     for who in ("server", "client")
-        _ssl_openssl(m, ["req", "-new", "-config", "$srcdir/$who.cnf", "-out", "$who.csr",
-            "-nodes", "-keyout", "$testdir/$who-key.pem"])
-        _ssl_openssl(m, ["ca", "-config", "$srcdir/$who.cnf", "-batch", "-notext", "-key", "apenoot",
-            "-policy", "policy_anything", "-out", "$testdir/$who-cert.pem", "-infiles", "$who.csr"])
+        _ssl_openssl(
+            m,
+            ["req", "-new", "-config", "$srcdir/$who.cnf", "-out", "$who.csr",
+                "-nodes", "-keyout", "$testdir/$who-key.pem"]
+        )
+        _ssl_openssl(
+            m,
+            ["ca", "-config", "$srcdir/$who.cnf", "-batch", "-notext", "-key", "apenoot",
+                "-policy", "policy_anything", "-out", "$testdir/$who-cert.pem", "-infiles",
+                "$who.csr"]
+        )
     end
     return nothing
 end
@@ -257,19 +339,32 @@ server and a client key, each encrypted (passwords of test_ssl.pl), signed by it
 function _ssl_test_etc(path::String, work::String)::Nothing
     ca = SslMake(path, mkpath(joinpath(work, "etc", "demoCA")))
     subject(unit) = "/C=NL/ST=Noord-Holland/O=Diff Automatisering/OU=$unit/CN=J. van der Steen"
-    _ssl_openssl(ca, ["req", "-x509", "-newkey", "rsa:2048", "-passout", "pass:apenoot",
-        "-keyout", "cakey.pem", "-out", "cacert.pem", "-days", "30", "-subj", subject("Support group")])
+    _ssl_openssl(
+        ca,
+        ["req", "-x509", "-newkey", "rsa:2048", "-passout", "pass:apenoot",
+            "-keyout", "cakey.pem", "-out", "cacert.pem", "-days", "30", "-subj",
+            subject("Support group")]
+    )
     for (who, unit, password, serial) in
         (("server", "Server", "apenoot1", "1"), ("client", "Client", "apenoot2", "2"))
         dir = mkpath(joinpath(work, "etc", who))
         key, csr = joinpath(dir, "$who-key.pem"), joinpath(dir, "$who.csr")
-        _ssl_openssl(ca, ["genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048",
-            "-aes-256-cbc", "-pass", "pass:$password", "-out", key])
-        _ssl_openssl(ca, ["req", "-new", "-key", key, "-passin", "pass:$password",
-            "-subj", subject(unit), "-out", csr])
-        _ssl_openssl(ca, ["x509", "-req", "-in", csr, "-CA", "cacert.pem", "-CAkey", "cakey.pem",
-            "-passin", "pass:apenoot", "-set_serial", serial, "-days", "30",
-            "-out", joinpath(dir, "$who-cert.pem")])
+        _ssl_openssl(
+            ca,
+            ["genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048",
+                "-aes-256-cbc", "-pass", "pass:$password", "-out", key]
+        )
+        _ssl_openssl(
+            ca,
+            ["req", "-new", "-key", key, "-passin", "pass:$password",
+                "-subj", subject(unit), "-out", csr]
+        )
+        _ssl_openssl(
+            ca,
+            ["x509", "-req", "-in", csr, "-CA", "cacert.pem", "-CAkey", "cakey.pem",
+                "-passin", "pass:apenoot", "-set_serial", serial, "-days", "30",
+                "-out", joinpath(dir, "$who-cert.pem")]
+        )
     end
     return nothing
 end
@@ -278,7 +373,9 @@ end
 Lay out in `work` what packages/ssl/test_ssl.pl reads in upstream's build: a copy of the test file and of the https.pl
 it loads, `etc/`, and `tests/test_certs` made from the configuration files in `ssl_dir`/tests.
 """
-function ssl_test_certificates(work::String, ssl_dir::String; program::String="openssl")::Nothing
+function ssl_test_certificates(
+    work::String, ssl_dir::String; program::String="openssl"
+)::Nothing
     path = _ssl_program(program)
     for f in ("test_ssl.pl", "https.pl")
         cp(joinpath(ssl_dir, f), joinpath(work, f))

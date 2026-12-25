@@ -13,7 +13,9 @@ const _D5_PL = joinpath(@__DIR__, "test_s13divstr5_swipl.pl")
 const _D5_OUT = joinpath(@__DIR__, "test_s13divstr5_swipl.out")
 
 # the text of the atom that `name/1` of the program answers, run in a fresh directory
-function _d5_call(gd::LK.PL_global_data{T}, ld::LK.PL_local_data{T}, name::Symbol)::String where {T}
+function _d5_call(
+    gd::LK.PL_global_data{T}, ld::LK.PL_local_data{T}, name::Symbol
+)::String where {T}
     proc = LK.isCurrentProcedure(sym_key(lk_sym(T, name)), 1, LK.MODULE_user(gd))
     fid = LK.PL_open_foreign_frame(ld)
     a = LK.PL_new_term_refs(ld, 1)
@@ -46,7 +48,9 @@ end
 
     # pl-file.c:5637: a failed seek returns without releaseStream(). No goal of one thread can see it: the lock count is read here
     @test _d5_call(gd, ld, :kept) == "yes"
-    s = LK.get_stream_handle(ld, lk_sym(_TL, :s13divstr5_kept), LK.SH_ALIAS | LK.SH_UNLOCKED)
+    s = LK.get_stream_handle(
+        ld, lk_sym(_TL, :s13divstr5_kept), LK.SH_ALIAS | LK.SH_UNLOCKED
+    )
     @test s !== nothing && s.locks == 1
     @test LK.Sunlock(s) == 0 && LK.Sclose(s, ld) == 0
 end
@@ -157,7 +161,7 @@ struct _D5Fd <: LK.AbstractSfilter
     fd::Int
 end
 LK.Sfilter_control(h::_D5Fd, op::Int, arg)::Int =
-    op == LK.SIO_GETFILENO ? (arg[] = h.fd; 0) : LK.SCONTROL_NONE
+    op == LK.SIO_GETFILENO ? (arg[]=h.fd; 0) : LK.SCONTROL_NONE
 
 @testset "S13DIVSTR5: Snew marks the descriptor of a filter stream close-on-exec" begin
     fd = Int(ccall(:open, Cint, (Cstring, Cint, Cuint...), "/dev/null", 0, 0))

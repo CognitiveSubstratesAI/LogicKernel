@@ -43,13 +43,19 @@ end
         (new(_sb_wide(0x61, 0x62), 8), new(_sb_wide(0x61, 0x62), 8), "ab", "ucs_text"),     # all Latin-1
         (new(_sb_wide(0xff), 4), new(_sb_wide(0xff), 4), "\u00ff", "ucs_text"),
         (new(UInt8[], 0), new(UInt8[], 0), "", "ucs_text"),
-        (LK.PL_new_blob(ld, UInt8[0x61], 1, mine), LK.PL_new_blob(ld, UInt8[0x61], 1, mine), "a", "sb_text")
+        (
+            LK.PL_new_blob(ld, UInt8[0x61], 1, mine),
+            LK.PL_new_blob(ld, UInt8[0x61], 1, mine),
+            "a",
+            "sb_text"
+        )
     )
         @test LK.is_text_blob(a) && !LK.is_blob(a) && LK.isTextAtom(a)
         @test LK.sym_text(a) == text && LK.sym_hash(a) == LK.sym_hash(_rs(text))
         @test LK.sym_key(a) == LK.sym_key(again)                              # PL_BLOB_UNIQUE: one atom per payload
         @test LK.sym_key(a) != LK.sym_key(_rs(text))                          # not the atom of the text
-        @test LK._atom_word!(ld, a) == LK.text_blob_handle(a) != LK._atom_word!(ld, _rs(text))
+        @test LK._atom_word!(ld, a) == LK.text_blob_handle(a) !=
+            LK._atom_word!(ld, _rs(text))
         LK.PL_put_atom(ld, t, a)
         @test LK.PL_is_blob(ld, t) == type && LK.PL_is_atom(ld, t)
         @test LK.sym_key(LK.PL_get_atom(ld, t)) == LK.sym_key(a)              # read back as itself

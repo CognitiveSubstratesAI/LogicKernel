@@ -76,7 +76,7 @@ end
 @testset "s13rdf15: leaf records and counts" begin
     ld, db, pred = _rdf15_setup()
     p = pred(1)
-    q = (transaction = nothing, rd_gen = LK.gen_t(5))
+    q = (transaction=nothing, rd_gen=LK.gen_t(5))
     @test LK.is_leaf_predicate(ld, db, p, q)         # no rdfs:subPropertyOf at all
     @test (p.is_leaf.lifespan.born, p.is_leaf.lifespan.died) == (5, LK.RDF_GEN_MAX)
     p.is_leaf.lifespan.died = 7
