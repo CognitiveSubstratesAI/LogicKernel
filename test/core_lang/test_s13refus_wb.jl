@@ -112,7 +112,9 @@ end
     wide = LK.mk_reserved_symbol(_RF, Symbol("\u3b1"))
     text = LK.PL_chars_t(Vector{UInt8}("\u3b1"), 1, LK.ENC_UTF8, false)
     @test LK.textToReservedSymbol(ld.atoms, text) == 0
-    @test_throws LK.AtomNotRepresentableError LK._atom_word!(ld.atoms, ld.atom_symbols, wide)
+    @test_throws LK.AtomNotRepresentableError LK._atom_word!(
+        ld.atoms, ld.atom_symbols, wide
+    )
     @test_throws LK.AtomNotRepresentableError _rf_write(wide, 0)
     # the symbol of its UTF-8 bytes is another one
     bytes = LK.PL_new_blob(ld, UInt8[0xce, 0xb1], 2, LK.reserved_symbol)

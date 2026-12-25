@@ -135,7 +135,8 @@ if Threads.nthreads() > 1
             gd, ld = _gt_env(d)
             gd.halt_exit = false
             _gt_start(gd, ld)
-            @test LK.PL_cleanup(gd, ld, 0 | LK.PL_CLEANUP_NO_CANCEL) == LK.PL_CLEANUP_SUCCESS
+            @test LK.PL_cleanup(gd, ld, 0 | LK.PL_CLEANUP_NO_CANCEL) ==
+                LK.PL_CLEANUP_SUCCESS
             @test _gt_until(() -> !gd.thread.gc_starting)
             @test gd.thread.gc_id == 0
         end
@@ -175,7 +176,8 @@ end
         info.cancel = function (_, id)
             push!(told, id)
             # MUST_JOIN is awaited: the thread ends by itself
-            answer == LK.PL_THREAD_CANCEL_MUST_JOIN && (info.status = LK.PL_THREAD_SUCCEEDED)
+            answer == LK.PL_THREAD_CANCEL_MUST_JOIN &&
+                (info.status = LK.PL_THREAD_SUCCEEDED)
             return answer
         end
         LK.exitPrologThreads!(gd, ld)

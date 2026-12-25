@@ -15,18 +15,18 @@
     # ORIGINAL (S13WIN0): the registry calls of plregtry.c, by the names packages/windows/plregtry.jl calls them.
     "The Win32 calls of plregtry.c."
     const PLREGTRY_WIN32 = (
-        format_message = win32_format_message_a,
-        reg_enum_key = (k, i) -> win32_reg_enum_key_a(k, i, 256),
-        reg_open_key = win32_reg_open_key_a,
-        reg_close_key = win32_reg_close_key,
-        reg_delete_key = win32_reg_delete_key_a,
-        reg_enum_value = (k, i) -> win32_reg_enum_value_a(k, i, 256),
-        reg_query_value = win32_reg_query_value_a,
-        reg_set_value = win32_reg_set_value_a,
-        reg_delete_value = win32_reg_delete_value_a,
-        reg_flush_key = win32_reg_flush_key,
-        reg_create_key = win32_reg_create_key_a,
-        sh_change_notify = win32_sh_change_notify_assoc
+        format_message=win32_format_message_a,
+        reg_enum_key=(k, i) -> win32_reg_enum_key_a(k, i, 256),
+        reg_open_key=win32_reg_open_key_a,
+        reg_close_key=win32_reg_close_key,
+        reg_delete_key=win32_reg_delete_key_a,
+        reg_enum_value=(k, i) -> win32_reg_enum_value_a(k, i, 256),
+        reg_query_value=win32_reg_query_value_a,
+        reg_set_value=win32_reg_set_value_a,
+        reg_delete_value=win32_reg_delete_value_a,
+        reg_flush_key=win32_reg_flush_key,
+        reg_create_key=win32_reg_create_key_a,
+        sh_change_notify=win32_sh_change_notify_assoc
     )
 
     # ORIGINAL (S13WIN0): the foreign call shapes of the predicates (the extension tables are varargs).

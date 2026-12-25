@@ -299,8 +299,10 @@ end
     end
     @test isnan(_qb_read(dbl, UInt8[0, 0, 0, 0, 0, 0, 0xf8, 0x7f]))
     # an end of file inside the eight bytes is fatalError("Unexpected end-of-file in QLT file")
-    @test fatal_text(() -> _qb_read(dbl, one[1:7]), ld) == "Unexpected end-of-file in QLT file"
-    @test fatal_text(() -> _qb_read(dbl, UInt8[]), ld) == "Unexpected end-of-file in QLT file"
+    @test fatal_text(() -> _qb_read(dbl, one[1:7]), ld) ==
+        "Unexpected end-of-file in QLT file"
+    @test fatal_text(() -> _qb_read(dbl, UInt8[]), ld) ==
+        "Unexpected end-of-file in QLT file"
 end
 
 @testset "qlfGetString (pl-qlf.c:446-488): the length, then the bytes; NULL above the bound of the form" begin
@@ -510,7 +512,8 @@ end
         @test String(LK.sym_text(e1)) == edge               # canonical already: no record
         @test ls.translated.next === nothing
         @test startswith(
-            fatal_text(() -> LK.qlfFixSourcePath(ld, st, edge * "x"), ld), "Path name too long: "
+            fatal_text(() -> LK.qlfFixSourcePath(ld, st, edge * "x"), ld),
+            "Path name too long: "
         )
         nmsg = length(ld.messages)
         @test LK.popPathTranslation(ld, st) === nothing     # no move: no `$translated_source/2` call
@@ -573,7 +576,8 @@ end
         LK.Sclose(st.wicFd)
         st.wicFd = _qb_in(UInt8[0x8a])                      # length 5, then the end of the file
         @test startswith(
-            fatal_text(() -> LK.loadFileName(ld, st), ld), "Unexpected EOF on QLF file at offset "
+            fatal_text(() -> LK.loadFileName(ld, st), ld),
+            "Unexpected EOF on QLF file at offset "
         )
         LK.Sclose(st.wicFd)
         st.wicFd = _qb_in(_qb_written(w -> LK.qlfPutInt64(Int64(LK.PATH_MAX) + 1, w))[2])
@@ -707,7 +711,8 @@ _qx_atom(name::String) =
 
 "The XR entry XR_FUNCTOR of `name/arity`: the code, the atom of the name, the arity."
 _qx_functor(name::String, arity::Integer) = vcat(
-    UInt8[UInt8(LK.XR_FUNCTOR)], _qx_atom(name), _qx_bytes(w -> LK.qlfPutInt64(Int64(arity), w))
+    UInt8[UInt8(LK.XR_FUNCTOR)], _qx_atom(name),
+    _qx_bytes(w -> LK.qlfPutInt64(Int64(arity), w))
 )
 
 "The XR entry XR_REF to `id` (qlfPutUInt32)."
@@ -1547,7 +1552,9 @@ end
     @test LK.loadPart(ld, st, nothing, false) && ld.modules_source == db.user.index
     # a first byte that is neither M nor F
     st = _qx_state(_qx_code('Z'))
-    @test occursin("QLF format error", _qx_msg(ld, () -> LK.loadPart(ld, st, nothing, false)))
+    @test occursin(
+        "QLF format error", _qx_msg(ld, () -> LK.loadPart(ld, st, nothing, false))
+    )
 end
 
 @testset "loadStatement (pl-qlf.c:1069-1150): D runs the directive, a failed one warns; Q, M, I dispatch; the read position is restored" begin
@@ -1627,7 +1634,8 @@ end
             )
         )
         returned = Ref(false)
-        @test fatal_text(() -> (LK.loadWicFd(ld, st); returned[] = true), ld) == "Invalid QLF: bad string"
+        @test fatal_text(() -> (LK.loadWicFd(ld, st); returned[]=true), ld) ==
+            "Invalid QLF: bad string"
         @test !returned[]
         # loadWicFile of that file loads it again; of a path with no file it warns and answers false
         write(inner, vcat(_q5_hdr("/qh"), _q5_dir(4, _q5_assertz(4)), _qx_code('T')))
@@ -1686,14 +1694,16 @@ end
     class0, supers0 = dm.class, copy((@atomic :acquire dm.supers))
     sf = LK.lookupSourceFile(gd, _q5_atom("/s/dm.pl"), true)
     @test LK.declareModule(gd, ld, _q5_atom(:qdm), nothing, nothing, sf, 17, false)
-    @test _q5_same(dm.class, class0) && (@atomic :acquire dm.supers) == supers0 && dm.file == sf.index &&
+    @test _q5_same(dm.class, class0) && (@atomic :acquire dm.supers) == supers0 &&
+        dm.file == sf.index &&
         dm.line_no == 17 && ld.modules_source == dm.index
     # with a class and a super: the class replaced, the super the only one
     sup = LK.lookupModule(gd, _q5_atom(:qdsup))
     @test LK.declareModule(
         gd, ld, _q5_atom(:qdm), _q5_atom(:library), _q5_atom(:qdsup), sf, 18, false
     )
-    @test _q5_text(dm.class) == "library" && (@atomic :acquire dm.supers) == [sup.index] && dm.line_no == 18
+    @test _q5_text(dm.class) == "library" && (@atomic :acquire dm.supers) == [sup.index] &&
+        dm.line_no == 18
 end
 
 # QLFB6 — the numbers of a clause's code: qlf_mpz_load / qlf_mpq_load (pl-qlf.c:1202-1333). The bytes are the C text's: the header size

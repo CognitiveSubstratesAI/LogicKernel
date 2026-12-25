@@ -8,7 +8,9 @@ const _S13AR = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigIn
 
 const _S13AR_PL = joinpath(@__DIR__, "test_s13arch_swipl.pl")
 const _S13AR_OUT = joinpath(@__DIR__, "test_s13arch_swipl.out")
-const _S13AR_LIBRARY = normpath(joinpath(@__DIR__, "..", "..", "packages", "archive", "archive.pl"))
+const _S13AR_LIBRARY = normpath(
+    joinpath(@__DIR__, "..", "..", "packages", "archive", "archive.pl")
+)
 const _S13AR_NROWS = 30
 
 "Load the program into a fresh database: its engine."

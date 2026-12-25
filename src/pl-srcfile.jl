@@ -1314,7 +1314,8 @@ function pl_source_file_predicates2_va(
                     rc = PL_unify_list(ld, tail, head, tail)
                     rc && (
                         rc = unify_definition(
-                            gd, ld, MODULE_user(gd), head, proc.definition, 0, GP_QUALIFY
+                            gd, ld, MODULE_user(gd), head, proc.definition, 0,
+                            GP_QUALIFY
                         )
                     )
                 end

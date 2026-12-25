@@ -86,7 +86,9 @@ end
     st, _ = LK.load_file!(gd, ld, _L5_PROGRAM)
     @test st === :ok
     none = LK.PL_new_term_ref(ld)
-    @test LK.PL_call_predicate(gd, ld, nothing, LK.PL_Q_NODEBUG, _l5_proc(gd, mode, 0), none)
+    @test LK.PL_call_predicate(
+        gd, ld, nothing, LK.PL_Q_NODEBUG, _l5_proc(gd, mode, 0), none
+    )
     @testset "$name" for (name, expected) in _L5_CASES
         @test _l5_run(gd, ld, name) == get(_L5_KNOWN, name, expected)
     end
@@ -94,8 +96,9 @@ end
 
 @testset "the expected answers are swipl's, $mode" for mode in ("fast", "slow")
     rows = join(first.(_L5_CASES), ",")
-    goal = "consult('$(_L5_PROGRAM)'), $mode, forall(member(T, [$rows]), " *
-           "( G =.. [T, R], ( call(G) -> true ; R = false ), format('~w ~q~n', [T, R]) )), halt"
+    goal =
+        "consult('$(_L5_PROGRAM)'), $mode, forall(member(T, [$rows]), " *
+        "( G =.. [T, R], ( call(G) -> true ; R = false ), format('~w ~q~n', [T, R]) )), halt"
     out = read(pipeline(`swipl -q -f none -F none -g $goal`; stdin=devnull), String)
     theirs = [Tuple(String.(split(line, ' '; limit=2))) for line in split(strip(out), '\n')]
     @test theirs == _L5_CASES

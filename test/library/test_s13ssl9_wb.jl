@@ -26,7 +26,8 @@ end
 
     @testset "the control function of a connection with no wire stream" begin
         instance = LK.PL_SSL_INSTANCE{_SSL9}(
-            LK.ssl_new(gd), Ptr{Cvoid}(C_NULL), nothing, nothing, nothing, nothing, 2, false, C_NULL, C_NULL
+            LK.ssl_new(gd), Ptr{Cvoid}(C_NULL), nothing, nothing, nothing, nothing, 2,
+            false, C_NULL, C_NULL
         )
         fd = Ref(7)
         @test LK.pl_ssl_control(instance, LK.SIO_GETFILENO, fd) == -1

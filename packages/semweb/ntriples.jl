@@ -286,7 +286,9 @@ end
 # PORT: ntriples.c get_iri_code
 # DIVERGES: (3).
 "The next code of an IRI: `(1, code)`, `(NT_ESCAPED_CODE, code)` or `(0, cp)` after the error (ntriples.c)."
-function get_iri_code(ld::PL_local_data{T}, in::IOSTREAM, cp::Int)::Tuple{Int, Int} where {T}
+function get_iri_code(
+    ld::PL_local_data{T}, in::IOSTREAM, cp::Int
+)::Tuple{Int, Int} where {T}
     c = Sgetcode(in)
 
     if c == Int('\r') || c == Int('\n')
@@ -366,8 +368,9 @@ function read_node_id(
         end
 
         av = PL_new_term_refs(ld, 1)
-        rc = PL_unify_wchars(ld, av + 0, Int(PL_ATOM), nt_bufSize(buf), buf) &&
-             PL_cons_functor_v(ld, subject, _nt_functor(ld, :node, 1), av)
+        rc =
+            PL_unify_wchars(ld, av + 0, Int(PL_ATOM), nt_bufSize(buf), buf) &&
+            PL_cons_functor_v(ld, subject, _nt_functor(ld, :node, 1), av)
 
         return rc, c
     end
@@ -497,9 +500,10 @@ function read_literal(
 
                     ok, cp = read_lan(ld, in, av + 0, cp)
                     ok || return false, cp
-                    ok = PL_unify_wchars(ld, av + 1, Int(PL_ATOM), nt_bufSize(buf), buf) &&
-                         PL_cons_functor_v(ld, literal, _nt_functor(ld, :lang, 2), av) &&
-                         wrap_literal(ld, literal)
+                    ok =
+                        PL_unify_wchars(ld, av + 1, Int(PL_ATOM), nt_bufSize(buf), buf) &&
+                        PL_cons_functor_v(ld, literal, _nt_functor(ld, :lang, 2), av) &&
+                        wrap_literal(ld, literal)
                     return ok, cp
                 elseif c == Int('^')
                     c = Sgetcode(in)
@@ -514,13 +518,15 @@ function read_literal(
                         return nt_syntax_error(ld, in, "datatype uriref expected"), cp
                     ok, cp = read_uniref(ld, in, av + 0, cp)
                     ok || return false, cp
-                    ok = PL_unify_wchars(ld, av + 1, Int(PL_ATOM), nt_bufSize(buf), buf) &&
-                         PL_cons_functor_v(ld, literal, _nt_functor(ld, :type, 2), av) &&
-                         wrap_literal(ld, literal)
+                    ok =
+                        PL_unify_wchars(ld, av + 1, Int(PL_ATOM), nt_bufSize(buf), buf) &&
+                        PL_cons_functor_v(ld, literal, _nt_functor(ld, :type, 2), av) &&
+                        wrap_literal(ld, literal)
                     return ok, cp
                 else
-                    ok = PL_unify_wchars(ld, literal, Int(PL_ATOM), nt_bufSize(buf), buf) &&
-                         wrap_literal(ld, literal)
+                    ok =
+                        PL_unify_wchars(ld, literal, Int(PL_ATOM), nt_bufSize(buf), buf) &&
+                        wrap_literal(ld, literal)
                     return ok, c
                 end
             elseif c == -1
@@ -637,8 +643,9 @@ function read_ntuple(
                 if rc
                     f = arity == 3 ? _nt_functor(ld, :triple, 3) : _nt_functor(ld, :quad, 4)
 
-                    rc = PL_cons_functor_v(ld, av + 0, f, av + 1) &&
-                         PL_unify(ld, triple, av + 0)
+                    rc =
+                        PL_cons_functor_v(ld, av + 0, f, av + 1) &&
+                        PL_unify(ld, triple, av + 0)
                 end
             end
         end

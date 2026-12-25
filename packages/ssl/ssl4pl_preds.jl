@@ -31,8 +31,12 @@ function pl_ssl_set_options(
     ok, mi = PL_strip_module(conf.gd, ld, options, 0, options)
     ok || return FFALSE
 
-    return parse_malleable_options(ld, conf, conf.gd.modules[mi], options) &&
-           set_malleable_options(ld, conf) ? FTRUE : FFALSE
+    return if parse_malleable_options(ld, conf, conf.gd.modules[mi], options) &&
+        set_malleable_options(ld, conf)
+        FTRUE
+    else
+        FFALSE
+    end
 end
 
 # PORT: ssl4pl.c pl_ssl_property
@@ -315,7 +319,8 @@ function pl_ssl_context(
         ld, options, OPT_UNKNOWN_IGNORE, "ssl_option", context_options
     )
     values === nothing && return FFALSE
-    password, require_crl, crl_t, certfile_t, cacerts_t, ckp_t, keyfile_t, pem_hook_t = values
+    password, require_crl, crl_t, certfile_t, cacerts_t, ckp_t, keyfile_t, pem_hook_t =
+        values
 
     require_crl === nothing || (conf.crl_required = require_crl::Bool)
     password === nothing ||
@@ -599,12 +604,14 @@ function add_key_string(
     ld::PL_local_data{T}, list::term_t, name::String, len::Int, s::AbstractVector{UInt8}
 )::Bool where {T}
     tmp = PL_new_term_refs(ld, 2)
-    rc = tmp != 0 &&
-         PL_unify_list_ex(ld, list, tmp + 0, list) &&
-         PL_put_string_nchars(ld, tmp + 1, len, s) &&
-         PL_unify_term(
-             _query_gd(ld), ld, tmp + 0, PL_FUNCTOR_CHARS, codeunits(name), 1, PL_TERM, tmp + 1
-         )
+    rc =
+        tmp != 0 &&
+        PL_unify_list_ex(ld, list, tmp + 0, list) &&
+        PL_put_string_nchars(ld, tmp + 1, len, s) &&
+        PL_unify_term(
+            _query_gd(ld), ld, tmp + 0, PL_FUNCTOR_CHARS, codeunits(name), 1, PL_TERM,
+            tmp + 1
+        )
     tmp != 0 && PL_reset_term_refs(ld, tmp)
     return rc
 end
@@ -612,7 +619,9 @@ end
 # PORT: ssl4pl.c pl_system_root_certificates
 # DIVERGES: (1).
 "`system_root_certificates(-List)`: the certificates the system trusts."
-function pl_system_root_certificates(ld::PL_local_data{T}, list::term_t)::foreign_t where {T}
+function pl_system_root_certificates(
+    ld::PL_local_data{T}, list::term_t
+)::foreign_t where {T}
     head = PL_new_term_ref(ld)
     tail = PL_copy_term_ref(ld, list)
     index = 0
@@ -621,8 +630,9 @@ function pl_system_root_certificates(ld::PL_local_data{T}, list::term_t)::foreig
     certs == C_NULL && return FFALSE                    # exception pending
 
     while index < sk_num(certs)
-        ok = PL_unify_list(ld, tail, head, tail) &&
-             unify_certificate_blob_copy(ld, head, sk_value(certs, index))
+        ok =
+            PL_unify_list(ld, tail, head, tail) &&
+            unify_certificate_blob_copy(ld, head, sk_value(certs, index))
         index += 1
         ok || return FFALSE
     end
@@ -800,8 +810,11 @@ function pl_ssl_session(
     PL_release_stream(ld, stream)
 
     ssl = instance.ssl
-    session = ssl == C_NULL ? Ptr{Cvoid}(C_NULL) :
-              ccall((:SSL_get1_session, libssl), Ptr{Cvoid}, (Ptr{Cvoid},), ssl)
+    session = if ssl == C_NULL
+        Ptr{Cvoid}(C_NULL)
+    else
+        ccall((:SSL_get1_session, libssl), Ptr{Cvoid}, (Ptr{Cvoid},), ssl)
+    end
     if session == C_NULL
         PL_existence_error(ld, "ssl_session", stream_t)
         return FFALSE

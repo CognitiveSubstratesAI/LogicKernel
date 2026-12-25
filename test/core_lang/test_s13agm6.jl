@@ -142,9 +142,11 @@ function _m6_call(gd, ld, name::String)::Bool
     return rc == LK.PL_S_TRUE || rc == LK.PL_S_LAST
 end
 
-const _M6_ATOMS = ["m6_a_$(n)" for n in (
-    "head", "body", "last", "tab1", "tab2", "sh1", "sh2", "copy", "atom", "fast", "trie"
-)]
+const _M6_ATOMS = [
+    "m6_a_$(n)" for n in (
+        "head", "body", "last", "tab1", "tab2", "sh1", "sh2", "copy", "atom", "fast", "trie"
+    )
+]
 
 @testset "pushVolatileAtom: an atom put on the stacks is marked while a collection runs" begin
     gd = LK.PL_global_data{_M6}()

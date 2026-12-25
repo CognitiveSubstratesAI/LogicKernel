@@ -49,7 +49,7 @@ const _ARC_PINS = [
     "t_queue" => [0, 0],            # R_NOLOCK (pl-thread.c)
     "t_fast" => [0],                # an external record counts nothing; reading it gives its own references back
     "t_trie" => [1, 0],             # a trie node's value record
-    "t_fastrec" => [1, 1],          # '$fast_record' is never freed
+    "t_fastrec" => [1, 1]          # '$fast_record' is never freed
 ]
 
 function _arc_row(gd, ld, name::String)
@@ -95,7 +95,7 @@ function _arc_term(ld, a)
     return t
 end
 
-_arc_engine() = (gd = LK.PL_global_data{_ARC}(); (gd, LK.PL_local_data{_ARC}(gd)))
+_arc_engine() = (gd=LK.PL_global_data{_ARC}(); (gd, LK.PL_local_data{_ARC}(gd)))
 
 @testset "PL_record, PL_duplicate_record, PL_erase: each holder's references (pl-fli.c)" begin
     _, ld = _arc_engine()

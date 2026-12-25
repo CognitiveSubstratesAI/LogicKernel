@@ -176,7 +176,7 @@ function DoubleMetaphone(str::Vector{UInt8})::Tuple{Vector{UInt8}, Vector{UInt8}
 
         c = GetAt(original, current)    # switch: upstream's `break` is `continue` here
         if c == UInt8('A') || c == UInt8('E') || c == UInt8('I') || c == UInt8('O') ||
-                c == UInt8('U') || c == UInt8('Y')
+            c == UInt8('U') || c == UInt8('Y')
             if current == 0
                 # all init vowels now map to 'A'
                 MetaphAdd(primary, "A")
@@ -200,11 +200,15 @@ function DoubleMetaphone(str::Vector{UInt8})::Tuple{Vector{UInt8}, Vector{UInt8}
         elseif c == UInt8('C')
             # various germanic
             if (current > 1) && !IsVowel(original, current - 2) &&
-                    StringAt(original, (current - 1), 3, "ACH", "") &&
-                        ((GetAt(original, current + 2) != UInt8('I')) &&
-                            ((GetAt(original, current + 2) != UInt8('E')) ||
-                                StringAt(original, (current - 2), 6, "BACHER", "MACHER",
-                                    "")))
+                StringAt(original, (current - 1), 3, "ACH", "") &&
+                (
+                    (GetAt(original, current + 2) != UInt8('I')) &&
+                    (
+                        (GetAt(original, current + 2) != UInt8('E')) ||
+                        StringAt(original, (current - 2), 6, "BACHER", "MACHER",
+                            "")
+                    )
+                )
                 MetaphAdd(primary, "K")
                 MetaphAdd(secondary, "K")
                 current += 2
@@ -234,9 +238,11 @@ function DoubleMetaphone(str::Vector{UInt8})::Tuple{Vector{UInt8}, Vector{UInt8}
                 end
                 # greek roots e.g. 'chemistry', 'chorus'
                 if (current == 0) &&
-                        (StringAt(original, (current + 1), 5, "HARAC", "HARIS", "") ||
-                            StringAt(original, (current + 1), 3, "HOR", "HYM", "HIA", "HEM",
-                                "")) && !StringAt(original, 0, 5, "CHORE", "")
+                    (
+                        StringAt(original, (current + 1), 5, "HARAC", "HARIS", "") ||
+                        StringAt(original, (current + 1), 3, "HOR", "HYM", "HIA", "HEM",
+                            "")
+                    ) && !StringAt(original, 0, 5, "CHORE", "")
                     MetaphAdd(primary, "K")
                     MetaphAdd(secondary, "K")
                     current += 2
@@ -245,16 +251,22 @@ function DoubleMetaphone(str::Vector{UInt8})::Tuple{Vector{UInt8}, Vector{UInt8}
                 # germanic, greek, or otherwise 'ch' for 'kh' sound
                 # 'architect but not 'arch', 'orchestra', 'orchid'
                 # e.g., 'wachtler', 'wechsler', but not 'tichner'
-                if (StringAt(original, 0, 4, "VAN ", "VON ", "") ||
-                        StringAt(original, 0, 3, "SCH", "")) ||
-                            StringAt(original, (current - 2), 6, "ORCHES", "ARCHIT",
-                                "ORCHID", "") ||
-                                    StringAt(original, (current + 2), 1, "T", "S", "") ||
-                                        ((StringAt(original, (current - 1), 1, "A", "O",
-                                            "U", "E", "") || (current == 0)) &&
-                                                StringAt(original, (current + 2), 1, "L",
-                                                    "R", "N", "M", "B", "H", "F", "V", "W",
-                                                        " ", ""))
+                if (
+                        StringAt(original, 0, 4, "VAN ", "VON ", "") ||
+                        StringAt(original, 0, 3, "SCH", "")
+                    ) ||
+                    StringAt(original, (current - 2), 6, "ORCHES", "ARCHIT",
+                        "ORCHID", "") ||
+                    StringAt(original, (current + 2), 1, "T", "S", "") ||
+                    (
+                        (
+                            StringAt(original, (current - 1), 1, "A", "O",
+                                "U", "E", "") || (current == 0)
+                        ) &&
+                        StringAt(original, (current + 2), 1, "L",
+                            "R", "N", "M", "B", "H", "F", "V", "W",
+                            " ", "")
+                    )
                     MetaphAdd(primary, "K")
                     MetaphAdd(secondary, "K")
                 else
@@ -277,7 +289,7 @@ function DoubleMetaphone(str::Vector{UInt8})::Tuple{Vector{UInt8}, Vector{UInt8}
             end
             # e.g, 'czerny'
             if StringAt(original, current, 2, "CZ", "") &&
-                    !StringAt(original, (current - 2), 4, "WICZ", "")
+                !StringAt(original, (current - 2), 4, "WICZ", "")
                 MetaphAdd(primary, "S")
                 MetaphAdd(secondary, "X")
                 current += 2
@@ -292,16 +304,16 @@ function DoubleMetaphone(str::Vector{UInt8})::Tuple{Vector{UInt8}, Vector{UInt8}
             end
             # double 'C', but not if e.g. 'McClellan'
             if StringAt(original, current, 2, "CC", "") &&
-                    !((current == 1) && (GetAt(original, 0) == UInt8('M')))
+                !((current == 1) && (GetAt(original, 0) == UInt8('M')))
                 # 'bellocchio' but not 'bacchus'
                 if StringAt(original, (current + 2), 1, "I", "E", "H", "") &&
-                        !StringAt(original, (current + 2), 2, "HU", "")
+                    !StringAt(original, (current + 2), 2, "HU", "")
                     # 'accident', 'accede' 'succeed'
                     if ((current == 1) && (GetAt(original, current - 1) == UInt8('A'))) ||
-                            StringAt(original, (current - 1), 5, "UCCEE", "UCCES", "")
+                        StringAt(original, (current - 1), 5, "UCCEE", "UCCES", "")
                         MetaphAdd(primary, "KS")
                         MetaphAdd(secondary, "KS")
-                    # 'bacci', 'bertucci', other italian
+                        # 'bacci', 'bertucci', other italian
                     else
                         MetaphAdd(primary, "X")
                         MetaphAdd(secondary, "X")
@@ -341,7 +353,7 @@ function DoubleMetaphone(str::Vector{UInt8})::Tuple{Vector{UInt8}, Vector{UInt8}
             if StringAt(original, (current + 1), 2, " C", " Q", " G", "")
                 current += 3
             elseif StringAt(original, (current + 1), 1, "C", "K", "Q", "") &&
-                    !StringAt(original, (current + 1), 2, "CE", "CI", "")
+                !StringAt(original, (current + 1), 2, "CE", "CI", "")
                 current += 2
             else
                 current += 1
@@ -405,19 +417,23 @@ function DoubleMetaphone(str::Vector{UInt8})::Tuple{Vector{UInt8}, Vector{UInt8}
                 # Parker's rule (with some further refinements) - e.g., 'hugh'
                 # e.g., 'bough'
                 # e.g., 'broughton'
-                if ((current > 1) &&
-                        StringAt(original, (current - 2), 1, "B", "H", "D", "")) ||
-                            ((current > 2) &&
-                                StringAt(original, (current - 3), 1, "B", "H", "D", "")) ||
-                                    ((current > 3) &&
-                                        StringAt(original, (current - 4), 1, "B", "H", ""))
+                if (
+                        (current > 1) &&
+                        StringAt(original, (current - 2), 1, "B", "H", "D", "")
+                    ) ||
+                    (
+                        (current > 2) &&
+                        StringAt(original, (current - 3), 1, "B", "H", "D", "")
+                    ) ||
+                    ((current > 3) &&
+                     StringAt(original, (current - 4), 1, "B", "H", ""))
                     current += 2
                     continue
                 else
                     # e.g., 'laugh', 'McLaughlin', 'cough', 'gough', 'rough', 'tough'
                     if (current > 2) && (GetAt(original, current - 1) == UInt8('U')) &&
-                            StringAt(original, (current - 3), 1, "C", "G", "L", "R", "T",
-                                "")
+                        StringAt(original, (current - 3), 1, "C", "G", "L", "R", "T",
+                            "")
                         MetaphAdd(primary, "F")
                         MetaphAdd(secondary, "F")
                     elseif (current > 0) && GetAt(original, current - 1) != UInt8('I')
@@ -432,10 +448,10 @@ function DoubleMetaphone(str::Vector{UInt8})::Tuple{Vector{UInt8}, Vector{UInt8}
                 if (current == 1) && IsVowel(original, 0) && !SlavoGermanic(original)
                     MetaphAdd(primary, "KN")
                     MetaphAdd(secondary, "N")
-                # not e.g. 'cagney'
+                    # not e.g. 'cagney'
                 elseif !StringAt(original, (current + 2), 2, "EY", "") &&
-                        (GetAt(original, current + 1) != UInt8('Y')) &&
-                            !SlavoGermanic(original)
+                    (GetAt(original, current + 1) != UInt8('Y')) &&
+                    !SlavoGermanic(original)
                     MetaphAdd(primary, "N")
                     MetaphAdd(secondary, "KN")
                 else
@@ -454,20 +470,24 @@ function DoubleMetaphone(str::Vector{UInt8})::Tuple{Vector{UInt8}, Vector{UInt8}
             end
             # -ges-,-gep-,-gel-, -gie- at beginning
             if (current == 0) &&
-                    ((GetAt(original, current + 1) == UInt8('Y')) ||
-                        StringAt(original, (current + 1), 2, "ES", "EP", "EB", "EL", "EY",
-                            "IB", "IL", "IN", "IE", "EI", "ER", ""))
+                (
+                (GetAt(original, current + 1) == UInt8('Y')) ||
+                StringAt(original, (current + 1), 2, "ES", "EP", "EB", "EL", "EY",
+                    "IB", "IL", "IN", "IE", "EI", "ER", "")
+            )
                 MetaphAdd(primary, "K")
                 MetaphAdd(secondary, "J")
                 current += 2
                 continue
             end
             # -ger-,  -gy-
-            if (StringAt(original, (current + 1), 2, "ER", "") ||
-                    (GetAt(original, current + 1) == UInt8('Y'))) &&
-                        !StringAt(original, 0, 6, "DANGER", "RANGER", "MANGER", "") &&
-                            !StringAt(original, (current - 1), 1, "E", "I", "") &&
-                                !StringAt(original, (current - 1), 3, "RGY", "OGY", "")
+            if (
+                    StringAt(original, (current + 1), 2, "ER", "") ||
+                    (GetAt(original, current + 1) == UInt8('Y'))
+                ) &&
+                !StringAt(original, 0, 6, "DANGER", "RANGER", "MANGER", "") &&
+                !StringAt(original, (current - 1), 1, "E", "I", "") &&
+                !StringAt(original, (current - 1), 3, "RGY", "OGY", "")
                 MetaphAdd(primary, "K")
                 MetaphAdd(secondary, "J")
                 current += 2
@@ -475,11 +495,13 @@ function DoubleMetaphone(str::Vector{UInt8})::Tuple{Vector{UInt8}, Vector{UInt8}
             end
             # italian e.g, 'biaggi'
             if StringAt(original, (current + 1), 1, "E", "I", "Y", "") ||
-                    StringAt(original, (current - 1), 4, "AGGI", "OGGI", "")
+                StringAt(original, (current - 1), 4, "AGGI", "OGGI", "")
                 # obvious germanic
-                if (StringAt(original, 0, 4, "VAN ", "VON ", "") ||
-                        StringAt(original, 0, 3, "SCH", "")) ||
-                            StringAt(original, (current + 1), 2, "ET", "")
+                if (
+                    StringAt(original, 0, 4, "VAN ", "VON ", "") ||
+                    StringAt(original, 0, 3, "SCH", "")
+                ) ||
+                    StringAt(original, (current + 1), 2, "ET", "")
                     MetaphAdd(primary, "K")
                     MetaphAdd(secondary, "K")
                 else
@@ -505,7 +527,7 @@ function DoubleMetaphone(str::Vector{UInt8})::Tuple{Vector{UInt8}, Vector{UInt8}
         elseif c == UInt8('H')
             # only keep if first & before vowel or btw. 2 vowels
             if ((current == 0) || IsVowel(original, current - 1)) &&
-                    IsVowel(original, current + 1)
+                IsVowel(original, current + 1)
                 MetaphAdd(primary, "H")
                 MetaphAdd(secondary, "H")
                 current += 2
@@ -516,9 +538,9 @@ function DoubleMetaphone(str::Vector{UInt8})::Tuple{Vector{UInt8}, Vector{UInt8}
         elseif c == UInt8('J')
             # obvious spanish, 'jose', 'san jacinto'
             if StringAt(original, current, 4, "JOSE", "") ||
-                    StringAt(original, 0, 4, "SAN ", "")
+                StringAt(original, 0, 4, "SAN ", "")
                 if ((current == 0) && (GetAt(original, current + 4) == UInt8(' '))) ||
-                        StringAt(original, 0, 4, "SAN ", "")
+                    StringAt(original, 0, 4, "SAN ", "")
                     MetaphAdd(primary, "H")
                     MetaphAdd(secondary, "H")
                 else
@@ -535,8 +557,10 @@ function DoubleMetaphone(str::Vector{UInt8})::Tuple{Vector{UInt8}, Vector{UInt8}
             else
                 # spanish pron. of e.g. 'bajador'
                 if IsVowel(original, current - 1) && !SlavoGermanic(original) &&
-                        ((GetAt(original, current + 1) == UInt8('A')) ||
-                            (GetAt(original, current + 1) == UInt8('O')))
+                    (
+                        (GetAt(original, current + 1) == UInt8('A')) ||
+                        (GetAt(original, current + 1) == UInt8('O'))
+                    )
                     MetaphAdd(primary, "J")
                     MetaphAdd(secondary, "H")
                 else
@@ -545,8 +569,8 @@ function DoubleMetaphone(str::Vector{UInt8})::Tuple{Vector{UInt8}, Vector{UInt8}
                         MetaphAdd(secondary, "")
                     else
                         if !StringAt(original, (current + 1), 1, "L", "T", "K", "S", "N",
-                                "M", "B", "Z", "") &&
-                                    !StringAt(original, (current - 1), 1, "S", "K", "L", "")
+                            "M", "B", "Z", "") &&
+                            !StringAt(original, (current - 1), 1, "S", "K", "L", "")
                             MetaphAdd(primary, "J")
                             MetaphAdd(secondary, "J")
                         end
@@ -570,11 +594,17 @@ function DoubleMetaphone(str::Vector{UInt8})::Tuple{Vector{UInt8}, Vector{UInt8}
         elseif c == UInt8('L')
             if GetAt(original, current + 1) == UInt8('L')
                 # spanish e.g. 'cabrillo', 'gallegos'
-                if ((current == (len - 3)) &&
-                        StringAt(original, (current - 1), 4, "ILLO", "ILLA", "ALLE", "")) ||
-                            ((StringAt(original, (last_ - 1), 2, "AS", "OS", "") ||
-                                StringAt(original, last_, 1, "A", "O", "")) &&
-                                    StringAt(original, (current - 1), 4, "ALLE", ""))
+                if (
+                    (current == (len - 3)) &&
+                    StringAt(original, (current - 1), 4, "ILLO", "ILLA", "ALLE", "")
+                ) ||
+                    (
+                    (
+                        StringAt(original, (last_ - 1), 2, "AS", "OS", "") ||
+                        StringAt(original, last_, 1, "A", "O", "")
+                    ) &&
+                    StringAt(original, (current - 1), 4, "ALLE", "")
+                )
                     MetaphAdd(primary, "L")
                     MetaphAdd(secondary, "")
                     current += 2
@@ -588,10 +618,14 @@ function DoubleMetaphone(str::Vector{UInt8})::Tuple{Vector{UInt8}, Vector{UInt8}
             MetaphAdd(secondary, "L")
         elseif c == UInt8('M')
             # 'dumb','thumb'
-            if (StringAt(original, (current - 1), 3, "UMB", "") &&
-                    (((current + 1) == last_) ||
-                        StringAt(original, (current + 2), 2, "ER", ""))) ||
-                            (GetAt(original, current + 1) == UInt8('M'))
+            if (
+                StringAt(original, (current - 1), 3, "UMB", "") &&
+                (
+                    ((current + 1) == last_) ||
+                    StringAt(original, (current + 2), 2, "ER", "")
+                )
+            ) ||
+                (GetAt(original, current + 1) == UInt8('M'))
                 current += 2
             else
                 current += 1
@@ -637,8 +671,8 @@ function DoubleMetaphone(str::Vector{UInt8})::Tuple{Vector{UInt8}, Vector{UInt8}
         elseif c == UInt8('R')
             # french e.g. 'rogier', but exclude 'hochmeier'
             if (current == last_) && !SlavoGermanic(original) &&
-                    StringAt(original, (current - 2), 2, "IE", "") &&
-                        !StringAt(original, (current - 4), 2, "ME", "MA", "")
+                StringAt(original, (current - 2), 2, "IE", "") &&
+                !StringAt(original, (current - 4), 2, "ME", "MA", "")
                 MetaphAdd(primary, "")
                 MetaphAdd(secondary, "R")
             else
@@ -677,7 +711,7 @@ function DoubleMetaphone(str::Vector{UInt8})::Tuple{Vector{UInt8}, Vector{UInt8}
             end
             # italian & armenian
             if StringAt(original, current, 3, "SIO", "SIA", "") ||
-                    StringAt(original, current, 4, "SIAN", "")
+                StringAt(original, current, 4, "SIAN", "")
                 if !SlavoGermanic(original)
                     MetaphAdd(primary, "S")
                     MetaphAdd(secondary, "X")
@@ -690,9 +724,11 @@ function DoubleMetaphone(str::Vector{UInt8})::Tuple{Vector{UInt8}, Vector{UInt8}
             end
             # german & anglicisations, e.g. 'smith' match 'schmidt', 'snider' match 'schneider'
             # also, -sz- in slavic language altho in hungarian it is pronounced 's'
-            if ((current == 0) &&
-                    StringAt(original, (current + 1), 1, "M", "N", "L", "W", "")) ||
-                        StringAt(original, (current + 1), 1, "Z", "")
+            if (
+                (current == 0) &&
+                StringAt(original, (current + 1), 1, "M", "N", "L", "W", "")
+            ) ||
+                StringAt(original, (current + 1), 1, "Z", "")
                 MetaphAdd(primary, "S")
                 MetaphAdd(secondary, "X")
                 if StringAt(original, (current + 1), 1, "Z", "")
@@ -707,7 +743,7 @@ function DoubleMetaphone(str::Vector{UInt8})::Tuple{Vector{UInt8}, Vector{UInt8}
                 if GetAt(original, current + 2) == UInt8('H')
                     # dutch origin, e.g. 'school', 'schooner'
                     if StringAt(original, (current + 3), 2, "OO", "ER", "EN", "UY", "ED",
-                            "EM", "")
+                        "EM", "")
                         # 'schermerhorn', 'schenker'
                         if StringAt(original, (current + 3), 2, "ER", "EN", "")
                             MetaphAdd(primary, "X")
@@ -720,7 +756,7 @@ function DoubleMetaphone(str::Vector{UInt8})::Tuple{Vector{UInt8}, Vector{UInt8}
                         continue
                     else
                         if (current == 0) && !IsVowel(original, 3) &&
-                                (GetAt(original, 3) != UInt8('W'))
+                            (GetAt(original, 3) != UInt8('W'))
                             MetaphAdd(primary, "X")
                             MetaphAdd(secondary, "S")
                         else
@@ -770,11 +806,11 @@ function DoubleMetaphone(str::Vector{UInt8})::Tuple{Vector{UInt8}, Vector{UInt8}
                 continue
             end
             if StringAt(original, current, 2, "TH", "") ||
-                    StringAt(original, current, 3, "TTH", "")
+                StringAt(original, current, 3, "TTH", "")
                 # special case 'thomas', 'thames' or germanic
                 if StringAt(original, (current + 2), 2, "OM", "AM", "") ||
-                        StringAt(original, 0, 4, "VAN ", "VON ", "") ||
-                            StringAt(original, 0, 3, "SCH", "")
+                    StringAt(original, 0, 4, "VAN ", "VON ", "") ||
+                    StringAt(original, 0, 3, "SCH", "")
                     MetaphAdd(primary, "T")
                     MetaphAdd(secondary, "T")
                 else
@@ -809,8 +845,8 @@ function DoubleMetaphone(str::Vector{UInt8})::Tuple{Vector{UInt8}, Vector{UInt8}
                 continue
             end
             if (current == 0) &&
-                    (IsVowel(original, current + 1) ||
-                        StringAt(original, current, 2, "WH", ""))
+                (IsVowel(original, current + 1) ||
+                StringAt(original, current, 2, "WH", ""))
                 # Wasserman should match Vasserman
                 if IsVowel(original, current + 1)
                     MetaphAdd(primary, "A")
@@ -823,8 +859,8 @@ function DoubleMetaphone(str::Vector{UInt8})::Tuple{Vector{UInt8}, Vector{UInt8}
             end
             # Arnow should match Arnoff
             if ((current == last_) && IsVowel(original, current - 1)) ||
-                    StringAt(original, (current - 1), 5, "EWSKI", "EWSKY", "OWSKI", "OWSKY",
-                        "") || StringAt(original, 0, 3, "SCH", "")
+                StringAt(original, (current - 1), 5, "EWSKI", "EWSKY", "OWSKI", "OWSKY",
+                    "") || StringAt(original, 0, 3, "SCH", "")
                 MetaphAdd(primary, "")
                 MetaphAdd(secondary, "F")
                 current += 1
@@ -841,9 +877,13 @@ function DoubleMetaphone(str::Vector{UInt8})::Tuple{Vector{UInt8}, Vector{UInt8}
             current += 1
         elseif c == UInt8('X')
             # french e.g. breaux
-            if !((current == last_) &&
-                    (StringAt(original, (current - 3), 3, "IAU", "EAU", "") ||
-                        StringAt(original, (current - 2), 2, "AU", "OU", "")))
+            if !(
+                (current == last_) &&
+                (
+                    StringAt(original, (current - 3), 3, "IAU", "EAU", "") ||
+                    StringAt(original, (current - 2), 2, "AU", "OU", "")
+                )
+            )
                 MetaphAdd(primary, "KS")
                 MetaphAdd(secondary, "KS")
             end
@@ -860,8 +900,10 @@ function DoubleMetaphone(str::Vector{UInt8})::Tuple{Vector{UInt8}, Vector{UInt8}
                 current += 2
                 continue
             elseif StringAt(original, (current + 1), 2, "ZO", "ZI", "ZA", "") ||
-                    (SlavoGermanic(original) &&
-                        ((current > 0) && GetAt(original, current - 1) != UInt8('T')))
+                (
+                SlavoGermanic(original) &&
+                ((current > 0) && GetAt(original, current - 1) != UInt8('T'))
+            )
                 MetaphAdd(primary, "S")
                 MetaphAdd(secondary, "TS")
             else
@@ -916,7 +958,7 @@ function double_metaphone3(
         result = DoubleMetaphone(_dmeta_cstring(str))
         flags = Int(PL_ATOM) | Int(REP_ISO_LATIN_1)
         if PL_unify_chars(ld, prim, flags, -1, result[1]) &&
-           (sec == 0 || PL_unify_chars(ld, sec, flags, -1, result[2]))
+            (sec == 0 || PL_unify_chars(ld, sec, flags, -1, result[2]))
             rc = FTRUE
         end
     end

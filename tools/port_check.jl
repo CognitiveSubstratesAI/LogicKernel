@@ -1750,7 +1750,9 @@ function port_check(pkgroot::AbstractString;
                 continue
             end
             if !_git_ok(dir, "cat-file", "-e", at * "^{commit}")
-                push!(v, "COMMIT-MISSING $(f.rel): $(u.repo) has no commit $at for $(u.path)")
+                push!(
+                    v, "COMMIT-MISSING $(f.rel): $(u.repo) has no commit $at for $(u.path)"
+                )
                 continue
             end
             if !_git_ok(dir, "cat-file", "-e", at * ":" * inside)
@@ -1773,7 +1775,7 @@ function port_check(pkgroot::AbstractString;
                     upstream_dirs, pins, UpstreamRef(u.repo, licence, u.commit)
                 )
                 ispath(joinpath(ldir, ".git")) &&
-                    _git_ok(ldir, "cat-file", "-e", lat * ":" * linside) ||
+                _git_ok(ldir, "cat-file", "-e", lat * ":" * linside) ||
                     push!(
                         v,
                         "NOTICE-LICENCE-MISSING $(f.rel): $(u.repo) has no `$licence` at $(u.commit)"
