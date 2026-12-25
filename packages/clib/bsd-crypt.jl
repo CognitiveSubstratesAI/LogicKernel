@@ -411,7 +411,7 @@ function bsd_crypt(key::Vector{UInt8}, setting::Vector{UInt8})::Vector{UInt8}
     rsltblock = bsd_des_cipher(KS, UInt64(0), salt, num_iter)   # constdatablock
 
     # encode the 64 bits of cipher result
-    b(n::Int) = Int((rsltblock >> (8 * n)) & 0xff)
+    b = (n::Int) -> Int((rsltblock >> (8 * n)) & 0xff)
     o = salt_size
     for at0 in (0, 3)
         i = (((b(at0) << 8) | b(at0 + 1)) << 8) | b(at0 + 2)

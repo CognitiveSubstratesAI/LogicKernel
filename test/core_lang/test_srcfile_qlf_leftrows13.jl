@@ -13,7 +13,7 @@ using Test, LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "fatal_seam.jl"))      # `fatal_text`: the process end, behind the halt seam
-include(joinpath(@__DIR__, "rules_common.jl"))        # `_R` (= `lk_term_type(Union{Int64, Float64, String})`), `_rs`, `_rf`, `_RDB_unbooted`
+include(joinpath(@__DIR__, "rules_common.jl"))        # `_R`, `_rs`, `_rf`, `_RDB_unbooted`
 
 "A fresh unbooted database and its engine."
 function _sq_db()

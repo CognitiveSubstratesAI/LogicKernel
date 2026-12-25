@@ -7,14 +7,15 @@
 # is also the parser's client handle; its standard streams are the fields `out` and `err`.
 
 # PORT: sgml.c program as sgml_program
-# DIVERGES: the C's globals (program, nerrors, nwarnings, style_messages) and its standard streams are fields.
-mutable struct sgml_program
+# DIVERGES: the C's globals (program, nerrors, nwarnings, style_messages) and its standard streams are fields. `O` and `E` are the types of
+# the two streams, each an `IO` (the C's `FILE *` is one type; Julia's streams are many, and a field of the abstract one has no fixed method).
+mutable struct sgml_program{O, E}
     program::String
     nerrors::Int
     nwarnings::Int
     style_messages::Bool
-    out::IO
-    err::IO
+    out::O
+    err::E
 end
 
 # PORT: sgml.c usage
@@ -289,7 +290,7 @@ end
 # The C stores the addresses of the functions above in the parser; here the flag says the call-back is set and
 # the methods `sgml_on_x` below are what the parser calls.
 # PORT: sgml.c set_functions
-function set_functions(p::dtd_parser{sgml_program}, output::Bool)::Nothing
+function set_functions(p::dtd_parser{<:sgml_program}, output::Bool)::Nothing
     if output
         p.on_end_element = true
         p.on_begin_element = true
@@ -302,24 +303,31 @@ function set_functions(p::dtd_parser{sgml_program}, output::Bool)::Nothing
 end
 
 # PORT: sgml.c set_functions as sgml_on_end_element
-sgml_on_end_element(::sgml_program, p::dtd_parser{sgml_program}, e::dtd_element) =
+sgml_on_end_element(::sgml_program, p::dtd_parser{<:sgml_program}, e::dtd_element) =
     print_close(p, e)
 # PORT: sgml.c set_functions as sgml_on_begin_element
-sgml_on_begin_element(::sgml_program, p::dtd_parser{sgml_program}, e::dtd_element,
+sgml_on_begin_element(::sgml_program, p::dtd_parser{<:sgml_program}, e::dtd_element,
     atts::Vector{sgml_attribute})::Bool = print_open(p, e, atts)
 # PORT: sgml.c set_functions as sgml_on_data
 sgml_on_data(
-    ::sgml_program, p::dtd_parser{sgml_program}, type::Int, len::Int, data::ichars
+    ::sgml_program, p::dtd_parser{<:sgml_program}, type::Int, len::Int, data::ichars
 ) =
     print_data(p, type, len, data)
 # PORT: sgml.c set_functions as sgml_on_entity
-sgml_on_entity(::sgml_program, p::dtd_parser{sgml_program}, e::Union{Nothing, dtd_entity},
+sgml_on_entity(::sgml_program, p::dtd_parser{<:sgml_program}, e::Union{Nothing, dtd_entity},
     chr::Int) = on_entity(p, e, chr)
 # PORT: sgml.c set_functions as sgml_on_pi
-sgml_on_pi(::sgml_program, p::dtd_parser{sgml_program}, pi_::ichars)::Bool = on_pi(p, pi_)
+sgml_on_pi(::sgml_program, p::dtd_parser{<:sgml_program}, pi_::ichars)::Bool = on_pi(p, pi_)
 # PORT: sgml.c set_functions as sgml_on_error
-sgml_on_error(::sgml_program, p::dtd_parser{sgml_program}, error_::dtd_error) =
+sgml_on_error(::sgml_program, p::dtd_parser{<:sgml_program}, error_::dtd_error) =
     on_error(p, error_)
+# DIVERGES: `set_functions` leaves `on_decl` and `on_xmlns` NULL, so neither is called for this client; the parser's calls are
+# compiled for it all the same and need a method.
+# PORT: sgml.c set_functions as sgml_on_decl
+sgml_on_decl(::sgml_program, p::dtd_parser{<:sgml_program}, decl::ichars)::Bool = true
+# PORT: sgml.c set_functions as sgml_on_xmlns
+sgml_on_xmlns(::sgml_program, p::dtd_parser{<:sgml_program}, ns::Union{Nothing, dtd_symbol},
+    url::dtd_symbol)::Bool = true
 
 # DIVERGES: the string is Julia's (already decoded); for an empty one the C reports `mbstowcs` and exits, we
 # return `nothing` and the caller returns 1.
@@ -363,7 +371,8 @@ function sgml_main(argv::Vector{String}; out::IO=stdout, err::IO=stderr)::Int
         popfirst!(args)
     end
 
-    local p::dtd_parser{sgml_program}
+    P = typeof(pg)                              # the client handle of this run's parser
+    local p::dtd_parser{P}
     if !isempty(args)
         file = args[1]
         sl = findfirst('/', file)
@@ -376,25 +385,25 @@ function sgml_main(argv::Vector{String}; out::IO=stdout, err::IO=stderr)::Int
             wfile = mb2wc(file)
             (doctype === nothing || wfile === nothing) && return 1
 
-            p = new_dtd_parser(sgml_program, new_dtd(doctype))
+            p = new_dtd_parser(P, new_dtd(doctype))
             p.closure = pg
             load_dtd_from_file(p, wfile)
             popfirst!(args)
         elseif istrcaseeq(iext, _sgml_codes(".html")) ||
             istrcaseeq(iext, _sgml_codes(".htm"))
-            p = new_dtd_parser(sgml_program, new_dtd(_sgml_codes("html")))
+            p = new_dtd_parser(P, new_dtd(_sgml_codes("html")))
             p.closure = pg
             load_dtd_from_file(p, _sgml_codes("html.dtd"))
         elseif xml || istrcaseeq(iext, _sgml_codes(".xml"))
             d = new_dtd(nothing)
 
             set_dialect_dtd(d, nothing, DL_XML)
-            p = new_dtd_parser(sgml_program, d)
+            p = new_dtd_parser(P, d)
         else
-            p = new_dtd_parser(sgml_program, new_dtd(nothing))
+            p = new_dtd_parser(P, new_dtd(nothing))
         end
     else
-        p = new_dtd_parser(sgml_program, new_dtd(nothing))
+        p = new_dtd_parser(P, new_dtd(nothing))
     end
     p.closure = pg
 

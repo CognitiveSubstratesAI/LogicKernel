@@ -448,9 +448,9 @@ function memfile_permission_error(
 )::Bool where {T}
     fid = PL_open_foreign_frame(ld)
     fid == 0 && return false
-    except = new_term_ref(ld)
-    formal = new_term_ref(ld)
-    swi = new_term_ref(ld)
+    except = PL_new_term_ref(ld)
+    formal = PL_new_term_ref(ld)
+    swi = PL_new_term_ref(ld)
     PL_cons_functor(
         ld, formal, _err_functor(ld, :permission_error, 3),
         _err_atom(ld, mk_sym(T, Symbol(op))), _err_atom(ld, mk_sym(T, Symbol(objtype))), obj
@@ -466,9 +466,9 @@ function memfile_domain_error(
 )::Bool where {T}
     fid = PL_open_foreign_frame(ld)
     fid == 0 && return false
-    except = new_term_ref(ld)
-    formal = new_term_ref(ld)
-    swi = new_term_ref(ld)
+    except = PL_new_term_ref(ld)
+    formal = PL_new_term_ref(ld)
+    swi = PL_new_term_ref(ld)
     PL_cons_functor(
         ld, formal, _err_functor(ld, :domain_error, 2),
         _err_atom(ld, mk_sym(T, Symbol(expected))), actual
@@ -507,7 +507,7 @@ end
 function mf_get_encoding(ld::PL_local_data{T}, t::term_t)::Union{Nothing, IOENC} where {T}
     en = PL_get_atom(ld, t)
     if en !== nothing
-        encoding = atom_to_encoding(sym_text(en))
+        encoding = atom_to_encoding(_atom_name(en))
         if encoding == ENC_UNKNOWN
             PL_domain_error(ld, "encoding", t)
             return nothing
@@ -550,7 +550,7 @@ function open_memory_file4(
         a === nothing && return pl_error(
             ld, CLIB_ERR_ARGTYPE, 2, mode, "io_mode"; pred="open_memory_file", arity=3
         )
-        iom = Symbol(sym_text(a))
+        iom = Symbol(_atom_name(a))
 
         encoding = m.encoding
 

@@ -168,8 +168,10 @@ if LK_TERM_IMPL != "alt_interned"
             # L1c 2026-10-15: every built-in's output was its own compound): mark_for_copy finds the
             # cells ground and the copy SHARES them — the output slot holds the SAME compound word
             # under copy_term/2 and copy_term_nat/2; duplicate_term/2 lays out a copy.
-            @test LK._is_gcompound(ld.slots[t0 + 2])
-            @test (ld.slots[t0 + 2] == ld.slots[t0 + 1]) == shared
+            # (the words behind the references, valHandle: the output slot refers to the global cell the answer was bound to)
+            w1, w2 = LK._PL_get_atomic(ld, t0), LK._PL_get_atomic(ld, t0 + 1)
+            @test LK._is_gcompound(w2)
+            @test (w2 == w1) == shared
             out = lk_answer(ld, t0 + 1)
             @test LK.compareStandard(out, ground, true) == 0
             LK.PL_close_foreign_frame(ld, fid)

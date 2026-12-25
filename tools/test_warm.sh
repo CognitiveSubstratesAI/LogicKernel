@@ -8,6 +8,7 @@
 #   tools/test_warm.sh structs  # the struct gate's cases alone
 #   tools/test_warm.sh fast     # the fast static pre-check's planted-defect cases alone (and the declarations check's)
 #   tools/test_warm.sh cap      # the task-ceiling cases alone (no daemon)
+#   tools/test_warm.sh workload # the switch of the precompile workload alone (no daemon)
 #   tools/test_warm.sh lanes    # the daemon lanes alone (second/third lane plan, the Manifest.toml copy; no daemon)
 #   tools/test_warm.sh guard    # the daemon guard alone: one daemon at a time, the idle exit, the budget
 #   tools/test_warm.sh bgfiles  # the branch-gate's file selection alone (no daemon)
@@ -1046,6 +1047,37 @@ if [ "${1:-}" = lanes ]; then                        # the daemon lanes alone (n
     [ "$fail" -eq 0 ]
     exit
 fi
+# `workload on|off|status` writes PrecompileTools' preference and never loads the package (which would
+# compile the workload that `off` turns off): the environment here is a temporary project that has
+# LogicKernel's name and uuid and NO source, so a command that loads it fails. `status` reads through
+# Base.get_preferences, the read PrecompileTools' load_preference makes.
+_workload_cases() {
+    local e="$T/wl" w
+    w() { LOGICKERNEL_WORKLOAD_ENV="$e" "$W" workload "$1" > "$T/wl.out" 2>&1; }
+    mkdir -p "$e"
+    printf 'name = "LogicKernel"\nuuid = "%s"\n' "$(sed -n 's/^uuid = "\(.*\)"$/\1/p' "$ROOT/Project.toml")" > "$e/Project.toml"
+    w status; check "workload: status without a preference file exits 0" 0 $?
+    has "…saying the default" "$T/wl.out" "precompile workload: on (default)" 1
+    [ ! -e "$e/LocalPreferences.toml" ]; check "…and writes nothing" 0 $?
+    printf '[LogicKernel]\nkept = 7\n\n[Other]\nflag = "x"\n' > "$e/LocalPreferences.toml"
+    w off; check "workload: off exits 0" 0 $?
+    has "…writing the preference" "$e/LocalPreferences.toml" "^precompile_workload = false" 1
+    has "…keeping the package's other keys" "$e/LocalPreferences.toml" "^kept = 7" 1
+    has "…and other packages' keys" "$e/LocalPreferences.toml" '^flag = "x"' 1
+    w status; has "…which Julia reads" "$T/wl.out" "precompile workload: off" 1
+    w on; check "workload: on exits 0" 0 $?
+    has "…writing the preference" "$e/LocalPreferences.toml" "^precompile_workload = true" 1
+    has "…once" "$e/LocalPreferences.toml" "^precompile_workload = false" 0
+    w maybe; check "workload: another word is refused" 2 $?
+}
+
+if [ "${1:-}" = workload ]; then                     # the workload switch alone (no daemon)
+    trap 'rm -rf "$T"' EXIT                            # nothing to stop: these never start the lane
+    _workload_cases
+    echo "test_warm (workload): $pass passed, $fail failed"
+    [ "$fail" -eq 0 ]
+    exit
+fi
 if [ "${1:-}" = cap ]; then                          # the task-ceiling cases alone (no daemon)
     trap 'rm -rf "$T"' EXIT                            # nothing to stop: these never start the lane
     _cap_cases
@@ -1286,30 +1318,7 @@ has "…saying why" "$T/ng" "is not term-generic" 1
 
 _unless_main _inventory_cases
 
-# `workload on|off|status` writes PrecompileTools' preference and never loads the package (which would
-# compile the workload that `off` turns off): the environment here is a temporary project that has
-# LogicKernel's name and uuid and NO source, so a command that loads it fails. `status` reads through
-# Base.get_preferences, the read PrecompileTools' load_preference makes.
-_workload_cases() {
-    local e="$T/wl" w
-    w() { LOGICKERNEL_WORKLOAD_ENV="$e" "$W" workload "$1" > "$T/wl.out" 2>&1; }
-    mkdir -p "$e"
-    printf 'name = "LogicKernel"\nuuid = "%s"\n' "$(sed -n 's/^uuid = "\(.*\)"$/\1/p' "$ROOT/Project.toml")" > "$e/Project.toml"
-    w status; check "workload: status without a preference file exits 0" 0 $?
-    has "…saying the default" "$T/wl.out" "precompile workload: on (default)" 1
-    [ ! -e "$e/LocalPreferences.toml" ]; check "…and writes nothing" 0 $?
-    printf '[LogicKernel]\nkept = 7\n\n[Other]\nflag = "x"\n' > "$e/LocalPreferences.toml"
-    w off; check "workload: off exits 0" 0 $?
-    has "…writing the preference" "$e/LocalPreferences.toml" "^precompile_workload = false" 1
-    has "…keeping the package's other keys" "$e/LocalPreferences.toml" "^kept = 7" 1
-    has "…and other packages' keys" "$e/LocalPreferences.toml" '^flag = "x"' 1
-    w status; has "…which Julia reads" "$T/wl.out" "precompile workload: off" 1
-    w on; check "workload: on exits 0" 0 $?
-    has "…writing the preference" "$e/LocalPreferences.toml" "^precompile_workload = true" 1
-    has "…once" "$e/LocalPreferences.toml" "^precompile_workload = false" 0
-    w maybe; check "workload: another word is refused" 2 $?
-}
-_workload_cases
+_unless_main _workload_cases
 
 # (user, 2026-10-16) `fmt` formats the changed .jl files IN PLACE (write mode): an untracked file
 # written unformatted comes back Blue-formatted, and a second run rewrites nothing

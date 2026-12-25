@@ -1,5 +1,6 @@
 # UPSTREAM: swipl-devel packages/clib/nonblockio.c @ 1bf95202fc6b
 # UPSTREAM: swipl-devel packages/clib/nonblockio.h @ 1bf95202fc6b
+# UPSTREAM: swipl-devel packages/clib/esymbols.ic @ 1bf95202fc6b
 # UPSTREAM: swipl-devel packages/clib/socket.c @ 1bf95202fc6b
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2004-2023, University of Amsterdam
@@ -12,7 +13,9 @@
 #
 # DIVERGES (named once here, cited by the functions):
 #   (1) this file is the POSIX half of nonblockio.c, with `poll(2)` (HAVE_POLL);
-#   (2) the calls that wait run in a GC-safe region (`gc_safe`), so that they do not hold up the other threads of Julia;
+#   (2) `accept`, `recv`, `recvfrom`, `send` and `sendto` do not wait themselves: `nbio_ready` waits before them. A Prolog thread is
+#       a Julia task: a system call that blocks holds the task's Julia thread, of which a process has a few, and no OS signal ends the
+#       call for `thread_signal/2` (src/os/pl-stream.jl, S13DIVSTR3). `connect` waits in `_connect_wait` (S13FCLASS);
 #   (3) the varargs of `nbio_error`, `nbio_setopt` and `nbio_get_flags` are one method or keyword per case;
 #   (4) `ld` is an argument;
 #   (5) the constants of <sys/socket.h>, <netinet/in.h>, <netinet/tcp.h>, <netdb.h> and errno.h are glibc's for Linux,
@@ -56,6 +59,7 @@ const IP_ADD_MEMBERSHIP = Cint(35)
 const IP_DROP_MEMBERSHIP = Cint(36)
 const F_SETFL = Cint(4)
 const O_NONBLOCK = Cint(0x800)
+const SO_ERROR = Cint(4)
 const AI_CANONNAME = Cint(2)
 const POLLIN = Cint(1)
 
@@ -101,7 +105,7 @@ function _nbio_dprintf(
     ld::Union{Nothing, PL_local_data}, level::Int, fm::String, args::SvaArg...
 )::Nothing
     (ld === nothing || NBIO_DEBUGGING[] < level) && return nothing
-    Sdprintf(Serror(ld), fm, args...)
+    Sdprintf(Serror(ld)::IOSTREAM, fm, args...)
     return nothing
 end
 
@@ -224,13 +228,32 @@ function wait_socket(ld::PL_local_data{T}, s::plsocket)::Bool where {T}
         in = s.input
         if (s.flags & PLSOCK_NONBLOCK) != 0 && gd.foreign_dispatch_events == C_NULL
             # !PL_dispatch(s->input, PL_DISPATCH_INSTALLED)
-            fds = Cint[s.socket, POLLIN]                        # struct pollfd: fd; events, revents
-            @ccall gc_safe = true poll(fds::Ptr{Cint}, 1::Culong, 250::Cint)::Cint
+            S__poll(ld, nothing, s.socket, _POLLIN, 250)        # poll(fds, 1, 250)
             return true
         end
         in === nothing || return PL_dispatch(gd, ld, in, PL_DISPATCH_WAIT)
     end
     return true
+end
+
+# ORIGINAL (S13STUCK): the wait inside a system call on a socket, difference (2): `poll(2)` in slices, between which the other tasks of the
+# Julia thread run and a pending signal is seen (`S__poll`); that is the call's EINTR. A socket another thread closed is ready: the call says
+# EBADF (on Linux upstream's waits on).
+"Wait until a call for `events` on the socket `s` does not block; false, `errno` being EINTR, when a signal is pending."
+function nbio_ready(ld::PL_local_data, s::plsocket, events::Cshort)::Bool
+    fd = s.socket
+    fd < 0 && return true                                       # (poll(2) passes over a negative descriptor)
+    # a descriptor that is no socket is not waited for: the system call that follows fails at once (ENOTSOCK), where upstream's
+    # blocking one does; poll(2) would wait for an empty pipe (S13CIFIX22)
+    value, len = Ref{Cint}(0), Ref{Cuint}(sizeof(Cint))
+    @ccall(
+        getsockopt(
+            fd::Cint, 1::Cint, 3::Cint, value::Ref{Cint}, len::Ref{Cuint}      # SOL_SOCKET, SO_TYPE
+        )::Cint
+    ) == 0 || return true
+    S__poll(ld, nothing, fd, events, -1) == S_SIGNALLED || return true
+    Libc.errno(Libc.EINTR)
+    return false
 end
 
 # PORT: nonblockio.c nbio_wait
@@ -241,16 +264,37 @@ function nbio_wait(ld::PL_local_data{T}, s::plsocket)::Int where {T}
     return wait_socket(ld, s) ? 0 : -1
 end
 
-# The errno values a TCP call reports: glibc's number, the name `error_symbol` gives.
+# PORT: esymbols.ic errno_symbols as SOCKET_ERRNO_SYMBOLS
+# DIVERGES: a `Dict` with the numbers glibc's <errno.h> gives on x86_64 Linux; where two names have one number, the first of upstream's table.
+"The name `error_symbol` gives an errno value: all of upstream's table that Linux defines (esymbols.ic)."
 const SOCKET_ERRNO_SYMBOLS = Dict{Int, Symbol}(
-    1 => :eperm, 4 => :eintr, 9 => :ebadf, 11 => :eagain, 12 => :enomem, 13 => :eacces,
-    14 => :efault,
-    22 => :einval, 24 => :emfile, 32 => :epipe, 88 => :enotsock, 92 => :enoprotoopt,
-    95 => :eopnotsupp, 97 => :eafnosupport, 98 => :eaddrinuse, 99 => :eaddrnotavail,
-    101 => :enetunreach,
-    103 => :econnaborted, 104 => :econnreset, 105 => :enobufs, 106 => :eisconn,
-    107 => :enotconn,
-    110 => :etimedout, 111 => :econnrefused, 113 => :ehostunreach, 115 => :einprogress
+    1 => :eperm, 2 => :enoent, 3 => :esrch, 4 => :eintr, 5 => :eio, 6 => :enxio,
+    7 => :e2big, 8 => :enoexec, 9 => :ebadf, 10 => :echild, 11 => :eagain, 12 => :enomem,
+    13 => :eacces, 14 => :efault, 15 => :enotblk, 16 => :ebusy, 17 => :eexist, 18 => :exdev,
+    19 => :enodev, 20 => :enotdir, 21 => :eisdir, 22 => :einval, 23 => :enfile,
+    24 => :emfile, 25 => :enotty, 26 => :etxtbsy, 27 => :efbig, 28 => :enospc,
+    29 => :espipe, 30 => :erofs, 31 => :emlink, 32 => :epipe, 33 => :edom, 34 => :erange,
+    35 => :edeadlk, 36 => :enametoolong, 37 => :enolck, 38 => :enosys, 39 => :enotempty,
+    40 => :eloop, 42 => :enomsg, 43 => :eidrm, 44 => :echrng, 45 => :el2nsync,
+    46 => :el3hlt, 47 => :el3rst, 48 => :elnrng, 49 => :eunatch, 50 => :enocsi,
+    51 => :el2hlt, 52 => :ebade, 53 => :ebadr, 54 => :exfull, 55 => :enoano, 56 => :ebadrqc,
+    57 => :ebadslt, 59 => :ebfont, 60 => :enostr, 61 => :enodata, 62 => :etime,
+    63 => :enosr, 64 => :enonet, 65 => :enopkg, 66 => :eremote, 67 => :enolink, 68 => :eadv,
+    69 => :esrmnt, 70 => :ecomm, 71 => :eproto, 72 => :emultihop, 73 => :edotdot,
+    74 => :ebadmsg, 75 => :eoverflow, 76 => :enotuniq, 77 => :ebadfd, 78 => :eremchg,
+    79 => :elibacc, 80 => :elibbad, 81 => :elibscn, 82 => :elibmax, 83 => :elibexec,
+    84 => :eilseq, 85 => :erestart, 86 => :estrpipe, 87 => :eusers, 88 => :enotsock,
+    89 => :edestaddrreq, 90 => :emsgsize, 91 => :eprototype, 92 => :enoprotoopt,
+    93 => :eprotonosupport, 94 => :esocktnosupport, 95 => :eopnotsupp, 96 => :epfnosupport,
+    97 => :eafnosupport, 98 => :eaddrinuse, 99 => :eaddrnotavail, 100 => :enetdown,
+    101 => :enetunreach, 102 => :enetreset, 103 => :econnaborted, 104 => :econnreset,
+    105 => :enobufs, 106 => :eisconn, 107 => :enotconn, 108 => :eshutdown,
+    109 => :etoomanyrefs, 110 => :etimedout, 111 => :econnrefused, 112 => :ehostdown,
+    113 => :ehostunreach, 114 => :ealready, 115 => :einprogress, 116 => :estale,
+    117 => :euclean, 118 => :enotnam, 119 => :enavail, 120 => :eisnam, 121 => :eremoteio,
+    122 => :edquot, 123 => :enomedium, 124 => :emediumtype, 125 => :ecanceled,
+    126 => :enokey, 127 => :ekeyexpired, 128 => :ekeyrevoked, 129 => :ekeyrejected,
+    130 => :eownerdead, 131 => :enotrecoverable, 132 => :erfkill, 133 => :ehwpoison
 )
 
 # The gethostbyaddr() codes of glibc's <netdb.h> (`h_errno_symbols`).
@@ -258,12 +302,12 @@ const SOCKET_H_ERRNO_SYMBOLS = Dict{Int, Symbol}(
     1 => :host_not_found, 2 => :try_again, 3 => :no_recovery, 4 => :no_data
 )
 
-# The getaddrinfo() codes of glibc's <netdb.h> (`gai_errno_symbols`).
+# The getaddrinfo() codes of glibc's <netdb.h> (`gai_errno_symbols`); -5 and -9 have a name only under `_GNU_SOURCE`, without which
+# nonblockio.c is compiled (swipl 10.1.20 answers 'ERROR_-9').
 const SOCKET_GAI_ERRNO_SYMBOLS = Dict{Int, Symbol}(
     -1 => :eai_badflags, -2 => :eai_noname, -3 => :eai_again, -4 => :eai_fail,
-    -6 => :eai_family,
-    -7 => :eai_socktype, -8 => :eai_service, -10 => :eai_memory, -11 => :eai_system,
-    -12 => :eai_overflow
+    -6 => :eai_family, -7 => :eai_socktype, -8 => :eai_service, -10 => :eai_memory,
+    -11 => :eai_system
 )
 
 # PORT: nonblockio.c nbio_debug
@@ -301,11 +345,11 @@ function nbio_error(
     symbol = get(symbols, code) do                              # error_symbol(code, ..)
         Symbol("ERROR_", code)
     end
-    a = new_term_ref(ld)
-    b = new_term_ref(ld)
-    formal = new_term_ref(ld)
-    swi = new_term_ref(ld)
-    except = new_term_ref(ld)
+    a = PL_new_term_ref(ld)
+    b = PL_new_term_ref(ld)
+    formal = PL_new_term_ref(ld)
+    swi = PL_new_term_ref(ld)
+    except = PL_new_term_ref(ld)
     PL_put_atom(ld, a, mk_sym(T, symbol))
     PL_put_atom(ld, b, mk_sym(T, Symbol(msg)))
     PL_cons_functor(ld, formal, _err_functor(ld, :socket_error, 2), a, b)
@@ -443,11 +487,14 @@ function nbio_recvfrom(
 )::Int
     while true
         (flags & MSG_DONTWAIT) == 0 && !wait_socket(ld, s) && return -1
-        fd = s.socket
-        n = @ccall gc_safe = true recvfrom(
-            fd::Cint, buf::Ptr{UInt8}, length(buf)::Csize_t, flags::Cint, from::Ptr{UInt8},
-            fromlen::Ref{Cuint}
-        )::Cssize_t
+        n = Cssize_t(-1)
+        if (flags & MSG_DONTWAIT) != 0 || nbio_ready(ld, s, _POLLIN)
+            fd = s.socket
+            n = @ccall recvfrom(
+                fd::Cint, buf::Ptr{UInt8}, length(buf)::Csize_t,
+                (flags | MSG_DONTWAIT)::Cint, from::Ptr{UInt8}, fromlen::Ref{Cuint}
+            )::Cssize_t
+        end
         if n == -1
             err = Int(Libc.errno())
             if need_retry(ld, err)
@@ -471,11 +518,14 @@ function nbio_sendto(
     ld::PL_local_data, s::plsocket, data::Vector{UInt8}, to::Vector{UInt8}
 )::Int
     while true
-        fd = s.socket
-        n = @ccall gc_safe = true sendto(
-            fd::Cint, data::Ptr{UInt8}, length(data)::Csize_t, 0::Cint, to::Ptr{UInt8},
-            length(to)::Cuint
-        )::Cssize_t
+        n = Cssize_t(-1)
+        if nbio_ready(ld, s, _POLLOUT)
+            fd = s.socket
+            n = @ccall sendto(
+                fd::Cint, data::Ptr{UInt8}, length(data)::Csize_t, MSG_DONTWAIT::Cint,
+                to::Ptr{UInt8}, length(to)::Cuint
+            )::Cssize_t
+        end
         if n < 0
             err = Int(Libc.errno())
             if need_retry(ld, err)
@@ -520,17 +570,41 @@ function nbio_bind(ld::PL_local_data, s::plsocket, addr::Vector{UInt8})::Int
     return 0
 end
 
+# ORIGINAL (S13FCLASS): the wait of `connect(2)`, difference (2): the call is made on a socket that does not block for its time, then the
+# socket is asked until the connection is made or refused, or a signal is pending: the call's EINTR. A second call goes on with the wait of the
+# first, as on Linux a blocking one does (EALREADY). A Unix socket whose server's queue is full says EAGAIN at once where a
+# blocking one waits: it pauses here, and its caller asks again (`need_retry`). A socket that the program made non-blocking is left alone.
+"`connect(2)` of the descriptor `fd` to `addr`: 0, or the errno; EINTR when a signal is pending."
+function _connect_wait(ld::PL_local_data, fd::Cint, addr::Vector{UInt8})::Int
+    fl = @ccall fcntl(fd::Cint, F_GETFL::Cint; Cint(0)::Cint)::Cint
+    blocks = fl >= 0 && (fl & O_NONBLOCK) == 0
+    blocks && @ccall fcntl(fd::Cint, F_SETFL::Cint; (fl | O_NONBLOCK)::Cint)::Cint
+    rc = @ccall connect(fd::Cint, addr::Ptr{UInt8}, length(addr)::Cuint)::Cint
+    err = rc == 0 ? 0 : Int(Libc.errno())
+    blocks || return err
+    if err == Libc.EINPROGRESS || err == Libc.EALREADY
+        if S__poll(ld, nothing, fd, _POLLOUT, -1) == S_SIGNALLED
+            err = Int(Libc.EINTR)
+        else
+            val, len = Ref{Cint}(0), Ref{Cuint}(sizeof(Cint))
+            rc = @ccall getsockopt(
+                fd::Cint, SOL_SOCKET::Cint, SO_ERROR::Cint, val::Ref{Cint}, len::Ref{Cuint}
+            )::Cint
+            err = rc == 0 ? Int(val[]) : Int(Libc.errno())
+        end
+    elseif err == Libc.EAGAIN
+        S__poll(ld, nothing, Cint(-1), Cshort(0), 10)           # (no descriptor: a pause of 10 ms)
+    end
+    @ccall fcntl(fd::Cint, F_SETFL::Cint; fl::Cint)::Cint
+    return err
+end
+
 # PORT: nonblockio.c nbio_connect
 "`connect(2)` to `addr`: 0, or -1 with the error raised (nonblockio.c)."
 function nbio_connect(ld::PL_local_data, s::plsocket, addr::Vector{UInt8})::Int
     while true
-        fd = s.socket
-        # connect(socket->socket, serv_addr, addrlen)
-        rc = @ccall gc_safe = true connect(
-            fd::Cint, addr::Ptr{UInt8}, length(addr)::Cuint
-        )::Cint
-        if rc != 0
-            err = Int(Libc.errno())
+        err = _connect_wait(ld, s.socket, addr)                 # connect(socket->socket, serv_addr, addrlen)
+        if err != 0
             if need_retry(ld, err)
                 PL_handle_signals(ld) < 0 && return -1
                 continue
@@ -556,15 +630,21 @@ function nbio_accept(
         PL_handle_signals(ld) < 0 && return nothing
         fd = master.socket
         NBIO_DEBUGGING[] >= 3 && Sdprintf(
-            Serror(ld), "[%d] calling accept(%d)\n", PL_thread_self(ld), Int(fd)
+            Serror(ld)::IOSTREAM, "[%d] calling accept(%d)\n", PL_thread_self(ld),
+            Int(fd)
         )
         # accept(master->socket, addr, addrlen)
-        slave = @ccall gc_safe = true accept(
-            fd::Cint, addr::Ptr{UInt8}, len::Ref{Cuint}
-        )::Cint
+        # (`gc_safe`: it waits after all when the connection is gone, or another thread took it, since `nbio_ready`)
+        slave = Cint(-1)
+        if nbio_ready(ld, master, _POLLIN)
+            slave = @ccall gc_safe = true accept(
+                fd::Cint, addr::Ptr{UInt8}, len::Ref{Cuint}
+            )::Cint
+        end
         err = Int(Libc.errno())
         NBIO_DEBUGGING[] >= 3 && Sdprintf(
-            Serror(ld), "[%d] accept(%d) --> %d\n", PL_thread_self(ld), Int(fd),
+            Serror(ld)::IOSTREAM, "[%d] accept(%d) --> %d\n", PL_thread_self(ld),
+            Int(fd),
             Int(slave)
         )
         if slave == -1
@@ -598,12 +678,16 @@ function nbio_read(
 )::Int
     while true
         wait_socket(ld, s) || return -1
-        fd = s.socket
-        n = GC.@preserve mem begin
-            @ccall gc_safe = true recv(
-                fd::Cint, (pointer(mem) + from)::Ptr{UInt8}, count::Csize_t, 0::Cint
-            )::Cssize_t
-        end                                                     # recv(socket->socket, buf, bufSize, 0)
+        n = Cssize_t(-1)
+        if nbio_ready(ld, s, _POLLIN)
+            fd = s.socket
+            n = GC.@preserve mem begin
+                @ccall recv(
+                    fd::Cint, (pointer(mem) + from)::Ptr{UInt8}, count::Csize_t,
+                    MSG_DONTWAIT::Cint
+                )::Cssize_t
+            end                                                 # recv(socket->socket, buf, bufSize, 0)
+        end
         if n == -1
             err = Int(Libc.errno())
             if need_retry(ld, err)
@@ -625,13 +709,16 @@ function nbio_write(
 )::Int
     done = 0
     while done < count
-        fd = s.socket
-        n = GC.@preserve mem begin
-            @ccall gc_safe = true send(
-                fd::Cint, (pointer(mem) + from + done)::Ptr{UInt8}, (count - done)::Csize_t,
-                MSG_NOSIGNAL::Cint
-            )::Cssize_t
-        end                                                     # send(socket->socket, str, len, 0)
+        n = Cssize_t(-1)
+        if nbio_ready(ld, s, _POLLOUT)
+            fd = s.socket
+            n = GC.@preserve mem begin
+                @ccall send(
+                    fd::Cint, (pointer(mem) + from + done)::Ptr{UInt8},
+                    (count - done)::Csize_t, (MSG_NOSIGNAL | MSG_DONTWAIT)::Cint
+                )::Cssize_t
+            end                                                 # send(socket->socket, str, len, 0)
+        end
         if n < 0
             err = Int(Libc.errno())
             if need_retry(ld, err)
@@ -737,7 +824,7 @@ end
 function nbio_get_port(ld::PL_local_data{T}, Port::term_t)::Union{Nothing, Int} where {T}
     name = PL_get_atom_chars(ld, Port)
     if name !== nothing
-        cname = String(copy(name))
+        cname = String(name[1:_c_strlen(name)])
         service = @ccall getservbyname(cname::Cstring, "tcp"::Cstring)::Ptr{UInt8}   # getservbyname(name, "tcp")
         if service == C_NULL
             PL_existence_error(ld, "service", Port)
@@ -774,7 +861,7 @@ function nbio_get_sockaddr(
     storage[1] = domain % UInt8                                 # sin_family (host order), sin_addr = INADDR_ANY
 
     if PL_is_functor(ld, Address, mk_sym(T, :(:)), 2)           # Host:Port
-        arg = new_term_ref(ld)
+        arg = PL_new_term_ref(ld)
         _PL_get_arg(ld, 1, Address, arg)
         hostName = PL_get_chars(ld, arg, CVT_ATOM | CVT_STRING | CVT_LIST)
         if hostName !== nothing
@@ -783,7 +870,7 @@ function nbio_get_sockaddr(
             host = String(copy(hostName))
             rc = GC.@preserve hints begin
                 unsafe_store!(Ptr{Cint}(pointer(hints) + 4), socket.domain)    # hints.ai_family = socket->domain
-                @ccall getaddrinfo(
+                @ccall gc_safe = true getaddrinfo(
                     host::Cstring, C_NULL::Ptr{UInt8}, pointer(hints)::Ptr{UInt8},
                     res::Ref{Ptr{addrinfo}}
                 )::Cint                                         # getaddrinfo(hostName, NULL, &hints, &res)
@@ -828,7 +915,7 @@ function nbio_get_ip4(
 )::Bool where {T}
     if PL_is_functor(ld, ip4, mk_sym(T, :ip), 4)
         hip = UInt32(0)
-        a = new_term_ref(ld)
+        a = PL_new_term_ref(ld)
         for i in 1:4
             _PL_get_arg(ld, i, ip4, a)
             ua = PL_cvt_i_uchar(ld, a)
@@ -838,7 +925,7 @@ function nbio_get_ip4(
         _store_ip4!(storage, hip)
         return true
     elseif PL_is_functor(ld, ip4, mk_sym(T, :ip), 1)
-        a = new_term_ref(ld)
+        a = PL_new_term_ref(ld)
         _PL_get_arg(ld, 1, ip4, a)
         id = PL_get_atom(ld, a)
         if id !== nothing
@@ -865,7 +952,7 @@ function nbio_get_ip6(
     ld::PL_local_data{T}, ip8::term_t, storage::Vector{UInt8}
 )::Bool where {T}
     PL_is_functor(ld, ip8, mk_sym(T, :ip), 8) || return PL_domain_error(ld, "ip6", ip8)
-    a = new_term_ref(ld)
+    a = PL_new_term_ref(ld)
     for i in 1:8
         _PL_get_arg(ld, i, ip8, a)
         ia = PL_cvt_i_ushort(ld, a)
@@ -899,12 +986,14 @@ end
 # DIVERGES: the term of `PL_unify_term` is built and then unified.
 "Unify `Ip` with `ip(A,B,C,D)` of the host-order address `hip` (nonblockio.c)."
 function nbio_unify_ip4(ld::PL_local_data{T}, Ip::term_t, hip::UInt32)::Bool where {T}
-    a, b, c, d = new_term_ref(ld), new_term_ref(ld), new_term_ref(ld), new_term_ref(ld)
+    a, b, c, d = PL_new_term_ref(ld),
+    PL_new_term_ref(ld), PL_new_term_ref(ld),
+    PL_new_term_ref(ld)
     PL_put_integer(ld, a, Int((hip >> 24) & 0xff))
     PL_put_integer(ld, b, Int((hip >> 16) & 0xff))
     PL_put_integer(ld, c, Int((hip >> 8) & 0xff))
     PL_put_integer(ld, d, Int(hip & 0xff))
-    t = new_term_ref(ld)
+    t = PL_new_term_ref(ld)
     PL_cons_functor(ld, t, _err_functor(ld, :ip, 4), a, b, c, d) || return false
     return PL_unify(ld, Ip, t)
 end
@@ -919,7 +1008,7 @@ function nbio_unify_ip6(
     for i in 1:8
         PL_put_integer(ld, args + i - 1, (Int(addr[2 * i - 1]) << 8) | Int(addr[2 * i]))
     end
-    ip = new_term_ref(ld)
+    ip = PL_new_term_ref(ld)
     PL_cons_functor_v(ld, ip, _err_functor(ld, :ip, 8), args) || return false
     return PL_unify(ld, t, ip)
 end

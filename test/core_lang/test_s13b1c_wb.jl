@@ -10,7 +10,7 @@ using LogicKernel
 const LK = LogicKernel
 # TERM TYPES PER CHUNK: ALL — the atom collector and stream blobs: src/pl-fli.jl, src/pl-atom.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _B1CT = lk_term_type(Union{Int64, Float64, String, BigInt})
+const _B1CT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 function _b1c_new()
     gd = LK.PL_global_data{_B1CT}()
@@ -30,6 +30,8 @@ function _b1c_collect!(gd, ld)
     n = gd.atoms.gc
     LK._atom_word!(ld, lk_sym(_B1CT, Symbol("s13b1c_loose_$(n)")))
     @atomic ld.atoms_unregistering = 0
+    # the scan goes AGC_LOCAL_MARGIN words above lTop (pl-gc.c markAtomsOnLocalStack): what the calls before left there would keep its atom
+    fill!(view(ld.slots, (ld.lTop + 1):length(ld.slots)), LK.word(0))
     before = gd.atoms.collected
     @test LK.pl_garbage_collect_atoms(gd, ld) === true
     @test gd.atoms.gc == n + 1 && gd.atoms.collected > before

@@ -1840,7 +1840,8 @@ function check_predicate_cloud(
         p = c.members[i]
 
         if p.label != i - 1
-            _rdf_dprintf(ld, "Wrong label for %s (%d != %d\n", pname(ld, p), i - 1, p.label)
+            _rdf_dprintf(ld, "Wrong label for %s (%d != %d\n", pname(ld, p), i - 1,
+                Int(p.label))
             errors += 1
         end
         if p.hash != c.hash

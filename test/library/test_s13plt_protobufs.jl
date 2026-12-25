@@ -17,6 +17,9 @@ end
 # google/protobuf/descriptor.proto and runs the first test predicate of tests.pl on it. The `interop` test
 # (test_interop.sh) also has `protoc` generate the _pb.pl modules through the plugin bootstrap/protoc-gen-swipl, which is a
 # swipl script, and needs a C++ compiler and Python's protobuf: it has no row that runs, only its name below.
+#
+# not run in CI: packages/protobufs/bootstrap/tests.pl: missing tool: protoc (the runner image has none; with it the row runs)
+# not run in CI: packages/protobufs/interop/test_interop.pl: missing tool: protoc and Python's protobuf package
 
 "The descriptor set of google/protobuf/descriptor.proto, from `protoc` and the include directory next to it, in `dir`."
 function _pkpb_descriptor_wire(protoc::String, dir::String)::String
@@ -31,7 +34,7 @@ end
     protoc = Sys.which("protoc")
     if protoc === nothing
         @info "SKIP packages/protobufs:bootstrap (bootstrap/tests.pl): protoc is not on PATH"
-        @test_skip "packages/protobufs:bootstrap"
+        @test_skip "NOT RUN: packages/protobufs/bootstrap/tests.pl, missing protoc"
     else
         path = joinpath(_PK_PACKAGES, "protobufs", "bootstrap", "tests.pl")
         @test isfile(path)
@@ -58,5 +61,5 @@ end
         "the protoc plugin protoc-gen-swipl is not run by this runner"
     end
     @info "SKIP packages/protobufs:interop (interop/test_interop.pl): $reason"
-    @test_skip "packages/protobufs:interop"
+    @test_skip "NOT RUN: packages/protobufs/interop/test_interop.pl, missing protoc or its plugin"
 end

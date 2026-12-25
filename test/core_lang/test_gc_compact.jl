@@ -415,6 +415,25 @@ end
     @test R.st.needs_relocation - R.sw.relocated_cells == n
 end
 
+# S13G1C: the C's collect_phase (pl-gc.c) makes no pass over the stacks to count; the words above `lTop` are no part of the local stack, and a
+# deep recursion leaves a vector of millions of them. HAND-WRITTEN: a marked reference to a box in the last word of the vector counts for nothing.
+@testset "collect_phase does not read the words above lTop" begin
+    P = _gc6_prepare(_gc6_heap())
+    ld = P.ld
+    sw = LK.gc_sweep_counts()
+    vm = LK.vm_state()
+    LK.gc_trail_phase(ld, P.st, sw, P.ts, vm)
+    ld.mark_bar = 5
+    i = findfirst(p -> LK._is_box(ld, p) && LK.is_marked(ld.gstack[p]), 1:(ld.gTop))
+    @test i !== nothing && ld.lTop + 1 < length(ld.slots)
+    planted = ld.gstack[i]                                      # a marked word naming a value-table entry
+    ld.slots[end] = planted
+    n = P.st.vword_referrers
+    @test n >= 3
+    @test LK.collect_phase(ld, P.st, sw, vm) == n               # the check of the counters passes, too
+    @test ld.slots[end] == planted
+end
+
 @testset "gc_trail_phase: deleted entries are gone, a mark's trailtop names the new count + 1" begin
     R = _gc6_run(collect=false)
     ld, pre, mid = R.ld, R.pre, R.mid

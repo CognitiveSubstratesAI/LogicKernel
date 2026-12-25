@@ -1,5 +1,12 @@
 % ORIGINAL: the rows of test/core_lang/test_g1c_wiring_swipl.jl (G1-C's own program: the collector wired into the VM, pin 18168e62).
 % test/core_lang/test_g1c_wiring_swipl.pl: the G1-C wiring rows (test_g1c_wiring_swipl.jl); the answers are swipl's (.out).
+% The libraries the rows call are loaded with the program, before the test sets `ld.gc_force` (S13G1C). Autoloaded by w3, they were loaded under it:
+% the index of the libraries (2797 terms) and library(lists) were read with a collection at every foreign safe point while w3's list of 100000
+% elements was live, more than 1000 s a term type (swipl takes 12 ms for ONE collection there). What that showed, a collection at the reader's, the
+% assert's and put_attr/3's sites, are rows g1-g53 of test_g1gc_safe_points.pl, one a site.
+:- use_module(library(lists)).
+:- use_module(library(apply)).
+:- use_module(library(error)).
 % w1: garbage_collect/0 succeeds (pl-gc.c:4583, GC_USER).
 w1(R) :- garbage_collect, R = ok.
 % w2: a long allocating loop past the initial global stack: the VM's ENSURE_GLOBAL_SPACE sites (pl-vmi.c:220-235) reach the collector

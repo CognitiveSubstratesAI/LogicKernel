@@ -1,7 +1,9 @@
 # UPSTREAM: swipl-devel packages/cpp/SWI-cpp2.h @ 362e083c11f7
 # UPSTREAM: swipl-devel packages/cpp/SWI-cpp2.cpp @ 362e083c11f7
 # CLASS: code
-# COPYRIGHT: Copyright (c)  2000-2024, University of Amsterdam, VU University Amsterdam, SWI-Prolog Solutions b.v.
+# COPYRIGHT: Copyright (c)  2000-2024, University of Amsterdam
+# COPYRIGHT: VU University Amsterdam
+# COPYRIGHT: SWI-Prolog Solutions b.v.
 # The C++ interface to the foreign language interface, as far as its logic is more than a call of the `PL_*` function
 # of the same name: return codes turned into exceptions, the scoped frames, queries and streams, terms and lists built
 # from C++ values, blobs. packages/cpp/test_cpp.jl and likes.jl are written against it, as test_cpp.cpp and likes.cpp are.
@@ -65,11 +67,11 @@ end
 
 # ── exceptions ────────────────────────────────────────
 
-# PORT: SWI-cpp2.h PlExceptionBase
+# SWI-cpp2.h `PlExceptionBase`
 "The exceptions of the C++ interface, without the language's own (SWI-cpp2.h)."
 abstract type PlExceptionBase <: Exception end
 
-# PORT: SWI-cpp2.h PlExceptionFailBase
+# SWI-cpp2.h `PlExceptionFailBase`
 "The control-flow exceptions `PlFail` and `PlExceptionFail` (SWI-cpp2.h)."
 abstract type PlExceptionFailBase <: PlExceptionBase end
 
@@ -121,7 +123,7 @@ PlException_plThrow(ld::PL_local_data{T}, ex::PlException{T}) where {T} =
     PL_raise_exception(ld, PlException_term(ld, ex))
 
 # PORT: SWI-cpp2.cpp PlException::as_string as PlException_as_string
-# PORT: SWI-cpp2.cpp PlException::set_what_str as PlException_as_string
+# (also `PlException::set_what_str`, SWI-cpp2.cpp)
 "The text of the exception's term, made once (SWI-cpp2.cpp)."
 function PlException_as_string(
     ld::PL_local_data{T}, ex::PlException{T}, enc::UInt32=ENC_OUTPUT
@@ -472,7 +474,7 @@ PlTerm_as_wstring(ld::PL_local_data{T}, t::term_t) where {T} =
     PlTerm_get_wchars(ld, t, CVT_ALL | CVT_WRITEQ)
 
 # PORT: SWI-cpp2.cpp PlAtom::mbchars as PlAtom_as_string
-# PORT: SWI-cpp2.h as_string as PlAtom_as_string
+# (also SWI-cpp2.h's `as_string`)
 "The text of the atom `a` in `enc` (SWI-cpp2.cpp)."
 function PlAtom_as_string(
     ld::PL_local_data{T}, a::T, enc::UInt32=ENC_OUTPUT
@@ -1039,7 +1041,7 @@ end
 
 # ── blobs ────────────────────────────────────────
 
-# PORT: SWI-cpp2.h PlBlob
+# PORT: SWI-cpp2.h PlBlob as PlBlob_blob_t
 # DIVERGES: a class derived from it is a mutable struct with the fields `this::Int64`, the number that stands for the
 # object's address (0 until it is in the table), and `symbol_::word`, its atom (0 = null); `blob_t_` is the function
 # `PlBlob_blob_t`. The virtual members are the functions below, with a method for each class that overrides one.
@@ -1048,7 +1050,9 @@ abstract type PlBlob end
 
 # ORIGINAL: upstream's field `blob_t_`, which the constructor of each class sets.
 "The blob type of a class `C`: a class derived from `PlBlob` defines the method `PlBlob_blob_t(::Type{C})`."
-function PlBlob_blob_t end
+function PlBlob_blob_t(::Type{C})::PL_blob_t where {C <: PlBlob}
+    throw(MethodError(PlBlob_blob_t, (Type{C},)))
+end
 
 # ORIGINAL (S13CPPX3): the statics of the C++ plugins and the objects their blobs name, one set per database: `gd.cpp_states`
 # holds at most one record of each type `S`, made on first use, as C++ makes a static before its first use.
@@ -1209,8 +1213,8 @@ function PlBlobV_cast(
 )::Union{Nothing, C} where {T, C <: PlBlob}
     aref == 0 && return nothing
     data, len, type = PL_blob_data(ld.atoms, aref)
-    (data === nothing || type !== PlBlob_blob_t(C) || blob_name_is_null(type, len, data)) &&
-        return nothing
+    (data === nothing || type === nothing) && return nothing
+    (type !== PlBlob_blob_t(C) || blob_name_is_null(type, len, data)) && return nothing
     len == sizeof(Int64) || PL_api_error(
         "Invalid size $len (should be $(sizeof(Int64))) for $(_cpp_typeid_name(C))"
     )

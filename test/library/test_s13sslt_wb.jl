@@ -348,6 +348,16 @@ function _sslt_kernel(::Type{T}, pem) where {T}
     return lines
 end
 
+"Print the lines that differ, then require the two equal."
+function _sslt_same(got::Vector{String}, want::Vector{String})
+    for i in 1:max(length(got), length(want))
+        g = get(got, i, "(none)")
+        w = get(want, i, "(none)")
+        g == w || println(stderr, "  kernel: ", g, "\n  want:   ", w)
+    end
+    @test got == want
+end
+
 @testset "ssl4pl certificates, keys and CRL against swipl" begin
     want = [
         replace(l, r"_G?[0-9]+" => "_", r"<stream>\(0x[0-9a-f]+\)" => "<stream>") for
@@ -359,26 +369,16 @@ end
     mktempdir() do dir
         pem = _sslt_make_pem(dir)
         values = _sslt_openssl_rows(pem, dir)
-        replaced = 0
+        replaced = Set{String}()
         for (i, line) in enumerate(want)
             name = String(first(split(line, ' ')))
             haskey(values, name) || continue
             want[i] = name * " [" * values[name] * "]"
-            replaced += 1
+            push!(replaced, name)                               # `public_key` names two rows: the certificate's and the file's
         end
-        @test replaced == length(values)
+        @test replaced == Set(keys(values))
         _sslt_same(_sslt_kernel(_SSLT, pem), want)
     end
-end
-
-"Print the lines that differ, then require the two equal."
-function _sslt_same(got::Vector{String}, want::Vector{String})
-    for i in 1:max(length(got), length(want))
-        g = get(got, i, "(none)")
-        w = get(want, i, "(none)")
-        g == w || println(stderr, "  kernel: ", g, "\n  want:   ", w)
-    end
-    @test got == want
 end
 
 "A key, its certificate and public key, and the key encrypted with `pw`, made in `dir`."
@@ -521,12 +521,6 @@ end
     @test _sslt_text(ld, n) == "'<null>'"
 end
 
-@testset "ssl4pl certificate stacks and files" begin
-    mktempdir() do pemdir
-        _sslt_stacks_and_files(_sslt_make_pem(pemdir))
-    end
-end
-
 function _sslt_stacks_and_files(pem)
     _, ld = _sslt_engine(_SSLT)
     leaf = _sslt_cert(ld, pem.crt)
@@ -593,6 +587,12 @@ function _sslt_stacks_and_files(pem)
         @test same(der, leaf)
     end
     return nothing
+end
+
+@testset "ssl4pl certificate stacks and files" begin
+    mktempdir() do pemdir
+        _sslt_stacks_and_files(_sslt_make_pem(pemdir))
+    end
 end
 
 @testset "ssl4pl context blob, configuration and errors (DIVERGES 3, 5)" begin

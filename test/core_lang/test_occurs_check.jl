@@ -27,7 +27,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the term layer: src/pl-prims.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _OT = lk_term_type(Union{Int64, Float64, String})
+const _OT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _os(x::Symbol) = lk_sym(_OT, x)
 _oc(f::Symbol, xs::_OT...) = mk_expr(_OT, _OT[_os(f), xs...])
 _ov(k::Int) = mk_var(_OT, UInt64(k))

@@ -18,6 +18,7 @@ const _CG = Union{Int64, BigInt, Float64, Float32, BigFloat, Rational{Int64},
     Tuple{Float64, Int64}, ComplexF64, Missing, CustomEq}
 # TERM TYPES PER CHUNK: ALL — the term layer: src/term_interface.jl, src/default_term.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+# payload: the conformance suite reads every host type a payload can hold
 const _CT = lk_term_type(_CG)
 
 run_term_conformance(_CT; mksym=s -> lk_sym(_CT, s), mkgnd=v -> lk_gnd(_CT, v),

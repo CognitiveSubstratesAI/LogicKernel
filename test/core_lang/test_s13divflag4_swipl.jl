@@ -119,7 +119,7 @@ end
 end
 
 # LK-ONLY: the task that made the database is upstream's main thread, whose LD is always there
-@testset "a reader without an engine sees the main thread's own flags" begin
+@testset "a reader that has the database only sees the flags of the calling task's engine" begin
     gd, ld = df4_dbs()
     LK._set_main_engine!(gd, ld)                                # info->thread_data = &PL_local_data (initPrologThreads)
     k = lk_sym(_DF4, :zz_df4_local)
@@ -127,8 +127,11 @@ end
     g = LK.current_prolog_flag(gd, "zz_df4_local")
     f = LK.ensure_local_flag(ld, k, g)
     @test f !== g
-    @test LK.GET_LD(gd) === nothing && LK._flag_ld(gd) === ld
+    @test LK.GET_LD(gd) === ld && LK._flag_ld(gd) === ld        # the task that made the engine (S13MAINLD)
     @test LK.current_prolog_flag(gd, "zz_df4_local") === f
+    # a task attached to no engine has no flags of its own
+    @test fetch(@async (LK._flag_ld(gd), LK.current_prolog_flag(gd, "zz_df4_local"))) ===
+        (nothing, g)
     @test LK.lookupFlag(gd, LK._atom_word!(ld, k), nothing) === g
 end
 

@@ -55,13 +55,17 @@ end
 # an input stream reading `text` (Sopen_text, UTF-8: what term_to_atom/2 reads), unified with `t`
 function _instream(ld, t::Int, text::String)
     bytes = Vector{UInt8}(codeunits(text))
-    s = LK.Sopen_text(LK.PL_chars_t(bytes, length(text), LK.ENC_UTF8, false), "r")
+    s = LK.Sopen_text(ld, LK.PL_chars_t(bytes, length(text), LK.ENC_UTF8, false), "r")
     s === nothing && error("Sopen_text")
     LK.PL_unify_stream(ld, t, s) || error("PL_unify_stream (input)")
     return s
 end
 
 _put!(ld, t::Int, ::Nothing) = true
+# a string: the one text here that can hold a NUL (`Symbol` cannot)
+_put!(ld, t::Int, x::String) = LK.PL_unify_chars(
+    ld, t, Int(LK.PL_STRING) | Int(LK.REP_UTF8), ncodeunits(x), Vector{UInt8}(x)
+)
 _put!(ld::LK.PL_local_data{T}, t::Int, x::Symbol) where {T} =
     LK.PL_put_atom(ld, t, lk_sym(T, x))
 _put!(ld, t::Int, x::Integer) = LK.PL_put_int64(ld, t, Int(x))
@@ -141,7 +145,7 @@ const _WS_ROWS = [
 
 @testset "json_write_string/2: the C-derived rows" begin
     for (text, want) in _WS_ROWS
-        @test _ws_ok(_TL, Symbol(text), want)
+        @test _ws_ok(_TL, '\0' in text ? text : Symbol(text), want)
     end
     # an integer is no text here: CVT_ATOM|CVT_STRING|CVT_LIST only
     r = _run(_TL, LK.pl_json_write_string2_va, Out(), 42)
@@ -412,13 +416,12 @@ end
     @test _rn_error(_TL, "-1", Int('-'), "syntax_error")
     # MEASURE ON THE LANE: term_to_atom(T,'1E5') -> T = 100000.0 (`E` joins the text, json.c:122; str_number accepts it)
     @test _rn_ok(_TL, "E5,", Int('1'), 100000.0, Int(','))
-    # MEASURE ON THE LANE: the exact error term: error(syntax_error(illegal_number), stream(S, Line, LinePos, CharNo)), with Line 1, LinePos 1 and
-    # CharNo 1 after the one code `2` was read (a Sopen_text stream records its position); `stream(S)` only without a position
+    # MEASURE ON THE LANE: the exact error term: error(syntax_error(illegal_number), stream(S, Line, LinePos, CharNo)), for a stream that
+    # records its position; `stream(S)` for one that does not (pl-error.c:958), as Sopen_text's (Sopen_string: SIO_FBUF|SIO_USERBUF)
     r = _rn(_TL, "2", Int('1'), 13)
     loc = child(_exc_term(r.ld), 3)
     @test sym_text(child(loc, 1)) == "stream"
-    @test nchildren(loc) == 5
-    @test [lk_value(child(loc, k)) for k in 3:5] == [1, 1, 1]
+    @test nchildren(loc) == 2
     @test sym_text(child(child(_exc_term(r.ld), 2), 2)) == "illegal_number"      # error(syntax_error(illegal_number), _)
 end
 
@@ -470,6 +473,8 @@ end
     gd, ld = _env(_TL)
     t = LK.PL_new_term_refs(ld, 1)
     s = _instream(ld, t, "ab\ncd")
+    s.posbuf.lineno = 1                                              # as open/4 has it; Sopen_text records no position
+    s.position = s.posbuf
     for _ in 1:4                                                     # a, b, newline, c: line 2, column 1, 4 characters
         LK.Sgetcode(s)
     end
@@ -481,7 +486,6 @@ end
     @test sym_text(child(child(ex, 2), 2)) == "illegal_number"
     loc = child(ex, 3)
     @test sym_text(child(loc, 1)) == "stream" && nchildren(loc) == 5
-    # MEASURE ON THE LANE: Sopen_text's stream records its position (SIO_RECORDPOS), as swipl's does
     @test [lk_value(child(loc, k)) for k in 3:5] == [2, 1, 4]
     LK.PL_clear_exception(ld)
     @test !_exc(ld)

@@ -4,6 +4,7 @@
 # swipl cannot answer for a C static or for a JNI call.
 using Test, LogicKernel
 
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _JIK = LogicKernel
 
@@ -23,8 +24,8 @@ end
 _ji_global(env::Ptr{Cvoid}, obj::Ptr{Cvoid})::Ptr{Cvoid} = obj
 _ji_delete(env::Ptr{Cvoid}, obj::Ptr{Cvoid})::Cvoid = nothing
 _ji_array(env::Ptr{Cvoid}, n::Int32, class::Ptr{Cvoid}, init::Ptr{Cvoid})::Ptr{Cvoid} =
-    Ptr{Cvoid}(0x200 + n)
-_ji_string(env::Ptr{Cvoid}, s::Ptr{UInt8})::Ptr{Cvoid} = Ptr{Cvoid}(0x300)
+    Ptr{Cvoid}(UInt(0x200 + n))
+_ji_string(env::Ptr{Cvoid}, s::Ptr{UInt8})::Ptr{Cvoid} = Ptr{Cvoid}(UInt(0x300))
 function _ji_store(env::Ptr{Cvoid}, a::Ptr{Cvoid}, i::Int32, v::Ptr{Cvoid})::Cvoid
     push!(_ji_stores, i)
     return nothing
@@ -33,7 +34,7 @@ function _ji_field(
     env::Ptr{Cvoid}, class::Ptr{Cvoid}, name::Ptr{UInt8}, sig::Ptr{UInt8}
 )::Ptr{Cvoid}
     push!(_ji_sigs, unsafe_string(sig))
-    return Ptr{Cvoid}(0x400)
+    return Ptr{Cvoid}(UInt(0x400))
 end
 function _ji_throw(env::Ptr{Cvoid}, class::Ptr{Cvoid}, msg::Ptr{UInt8})::Int32
     push!(_ji_thrown, unsafe_string(msg))
@@ -85,7 +86,7 @@ end
         @test _ji_stores == [0, 1, 2, 3]
         @test _ji_sigs ==
             ["J", "J", "I", "J", "D", "Ljava/lang/String;", "Ljava/lang/Object;", "Z"]
-        @test st.pvm_dia == Ptr{Cvoid}(0x204)
+        @test st.pvm_dia == Ptr{Cvoid}(UInt(0x204))
         @test st.jBooleanHolder_c != C_NULL
         @test _JIK.jpl_do_jpl_init(st, env)             # already attempted: skipped
         @test length(_ji_classes) == 18
@@ -103,7 +104,7 @@ end
             "jpl_do_jpl_init(): failed to find java.lang.String or create String[] pvm_dia"
         ]
 
-        T = lk_term_type(Int)
+        T = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
         ld = _JIK.PL_local_data{T}(_JIK.PL_global_data{T}())
         for (status, message) in (
             (
@@ -141,7 +142,7 @@ end
         for (dia, n, message) in (
             (C_NULL, 0, "jpl_do_pvm_init(): pvm_dia == NULL"),
             (
-                Ptr{Cvoid}(0x200),
+                Ptr{Cvoid}(UInt(0x200)),
                 0,
                 "jpl_do_pvm_init(): there are fewer than 1 default init args"
             )
@@ -159,12 +160,12 @@ end
 
 # A `JavaVM` whose GetEnv answers an environment.
 function _ji_get_env(vm::Ptr{Cvoid}, env::Ptr{Ptr{Cvoid}}, version::Cint)::Cint
-    unsafe_store!(env, Ptr{Cvoid}(0x10))
+    unsafe_store!(env, Ptr{Cvoid}(UInt(0x10)))
     return Cint(0)
 end
 
 @testset "test_jpl_func2" begin
-    T = lk_term_type(Int)
+    T = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
     ld = _JIK.PL_local_data{T}(_JIK.PL_global_data{T}())
     st = ld.GD.jpl
     table = fill(C_NULL, 8)

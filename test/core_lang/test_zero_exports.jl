@@ -17,7 +17,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _ZT = lk_term_type(Union{Int64, Float64, String})
+const _ZT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "A database with bench/programs/`name`.pl loaded, and its engine."
 function _zt_load(name::String)
@@ -411,6 +411,8 @@ end
 # each: `_is_colon2_word` (src/pl-fli.jl) compares with the constant `FUNCTOR_colon2` where it looked the
 # functor up through a `mk_sym(T, :(:))` Term box, once per mustBeCallable call on main; MOD4's `S_MQUAL`
 # (m_qualify_argument, src/pl-wam.jl), which runs on every findall/bagof call, adds no box for the same reason.
+# TO BE MEASURED AGAIN (T1): both counts were taken on the payload Int64, Float64, String. They stand here unchanged until a
+# run on the five types gives their own; a difference then is that run's finding, not a regression by itself.
 "The allocations of a warm call of each bag program, pinned on the reference type (above)."
 const _ZT_BAG_PIN = Dict(:fatop => 8887, :botop => 11031)
 

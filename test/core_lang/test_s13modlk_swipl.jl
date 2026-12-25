@@ -244,7 +244,7 @@ end
         () -> LK.isCurrentModule(gd.modules, name)
     )
     @test seen && held === nothing
-    @test done && after !== nothing && after.atom == name
+    @test done && after !== nothing && lk_eq(after.atom, name)
     @test LK.lookupModule(gd, name) === after
     @test gd.mutexes[LK.L_MODULE + 1].lock_count == 0
 end

@@ -135,9 +135,21 @@ function field_type_ok(T)::Bool
     return length(ts) <= 4 && all(isconcretetype, ts)
 end
 
+# The types whose parameters `placeholder` cannot stand for (a bound refuses it, or the parameter is a number): the arguments to
+# check them with, from the module that defines them.
+const FIELD_TYPE_ARGUMENTS = Dict{Symbol, Function}(
+    :NAMED_PREDICATE => _ -> (typeof(identity),),
+    :NAMED_PREDICATE_NONDET => _ -> (typeof(identity),),
+    :PlOptionsFlag => _ -> (Int64, 2),
+    :hmac_ctx => m -> (m.sha256_ctx,),
+    :literal_key => m -> (m.PL_local_data{Int64},),
+    :tipc_config_t => _ -> (IOBuffer, IOBuffer, IOBuffer, Nothing)
+)
+
 """
 Struct fields of `mod`'s own types that are abstractly typed (they box, and every read of them
-dispatches at runtime). A parametric type is checked with each parameter set to `placeholder`.
+dispatches at runtime). A parametric type is checked with each parameter set to `placeholder`, or
+with its row of `FIELD_TYPE_ARGUMENTS`; a type without fields has nothing to check.
 """
 function nonconcrete_fields(mod::Module; placeholder::Type=Int64)::Vector{String}
     out = String[]
@@ -150,7 +162,8 @@ function nonconcrete_fields(mod::Module; placeholder::Type=Int64)::Vector{String
             U isa DataType && parentmodule(U) === mod && U.name.name === n &&
             isstructtype(U)
         ) || continue
-        C = T
+        isempty(fieldnames(U)) && continue
+        C = haskey(FIELD_TYPE_ARGUMENTS, n) ? T{FIELD_TYPE_ARGUMENTS[n](mod)...} : T
         try
             while C isa UnionAll
                 C = C{placeholder}
@@ -215,6 +228,54 @@ const ABSTRACT_FIELD_ALLOWED = Dict{String, Tuple{String, String}}(
     "PL_blob_t.write" => (
         "Union{Nothing, Function}",
         "a hook the caller of PL_register_blob_type supplies: every Julia function has its own type, so no concrete type fits; nothing is upstream's NULL slot, and writeAtom narrows it with `isa` before the call"
+    ),
+    "PL_blob_t.compare" => (
+        "Union{Nothing, Function}",
+        "a hook the caller of PL_register_blob_type supplies: every Julia function has its own type, so no concrete type fits; nothing is upstream's NULL slot, and compareAtoms (src/pl-prims.jl) tests it against nothing before the call"
+    ),
+    "PL_blob_t.acquire" => (
+        "Union{Nothing, Function}",
+        "a hook the caller of PL_register_blob_type supplies: every Julia function has its own type, so no concrete type fits; nothing is upstream's NULL slot, and the atom's maker (src/pl-atom.jl) tests it against nothing before the call"
+    ),
+    "PL_thread_attr.cancel" => (
+        "Union{Nothing, Function}",
+        "a hook the caller of PL_thread_attach_engine supplies (SWI-Prolog.h `int (*cancel)(int id)`): every Julia " *
+        "function has its own type, so no concrete type fits; only copied into PL_thread_info.cancel"
+    ),
+    "PL_thread_info.cancel" => (
+        "Union{Nothing, Function}",
+        "the hook of PL_thread_attr.cancel (pl-thread.h `info->cancel`), or cancelGCThread; exitPrologThreads tests it against nothing " *
+        "and calls it through invokelatest"
+    ),
+    "defer_cell.mem" => (
+        "Union{Nothing, graph, literal, predicate_cloud{predicate}, triple}",
+        "the C's `void *mem` (deferfree.h): the four records of rdf_db.c that are freed late, each concrete, and NULL; one more than the " *
+        "four types a Union may have here. Read once, by exit_scan, as a triple's readers leave"
+    ),
+    "rdf_db.search_states" => (
+        "foreign_state_pool",
+        "cycle search_state -> rdf_db -> search_states: the element type holds the database, so it cannot be named here; the one reader, " *
+        "_search_states, asserts the concrete type"
+    ),
+    "jpl_key_value.e" => (
+        "Union{Nothing, AbstractLocalData}",
+        "the thread key's value (jpl.c jpl_key): the task's local storage and the finalizer have no term type; java_thread_done only " *
+        "tests it against nothing"
+    ),
+    "jpl_native_state_t.ldmain" => (
+        "Union{Nothing, AbstractLocalData}",
+        "one state per process (jpl.c's statics), made when the package is loaded, before any term type is known; _jpl_native tests it " *
+        "against nothing and goes on through a function barrier"
+    ),
+    "sweep_state_t.ld" => (
+        "Union{Nothing, AbstractLocalData}",
+        "one state per process (sweep.c's statics), made when the package is loaded, before any term type is known; each reader tests it " *
+        "against nothing and goes on through a function barrier"
+    ),
+    "swipl_module_state_t.ldmain" => (
+        "Union{Nothing, AbstractLocalData}",
+        "one state per process, for the entries Python calls, made when the package is loaded, before any term type is known; the entry " *
+        "asserts it and goes on through a function barrier"
     ),
     "PL_blob_t.save" => (
         "Union{Nothing, Function}",
@@ -465,6 +526,56 @@ end
 # callee. MEASURED 2026-10-24 (NF1): a planted `string(FR)` in `foreign_redo` left the span checks
 # green; 1449 of the run loop's 1555 sites carried no run-loop frame. These read the CALLER's
 # optimized code instead: every call it does not inline, from a line in a span, off the throw paths.
+
+# ── the payload rule (S13PAYLOAD) ───────────────────────────────────────────────────────────────
+# Julia compiles the kernel once per process for each term type, and a CI group runs many test files in one
+# process: more than 300 files asked for a payload they did not need, and each group compiled the kernel for it.
+# So `lk_term_type` takes the usual payload, or the reason stands at the call.
+
+"The payload of a test file that needs no other (test/term_under_test.jl)."
+const USUAL_PAYLOAD = Set([:Int64, :Float64, :String, :BigInt, :(Rational{BigInt})])
+
+"""
+`file:line` of every call `lk_term_type(P)` in the .jl files below `dir` whose `P` is not written as the usual
+payload and that has no `# payload: <reason>` on its line, nor as the whole line above. `line` is the line of the
+statement. With `reasons=false` the calls that give a reason are listed too.
+"""
+function unreasoned_payloads(dir::AbstractString; reasons::Bool=true)::Vector{String}
+    out = String[]
+    for (d, _, fs) in walkdir(dir), f in sort(fs)
+        endswith(f, ".jl") || continue
+        p = joinpath(d, f)
+        text = read(p, String)
+        occursin("lk_term_type(", text) || continue
+        lines = reasons ? split(text, '\n') : SubString{String}[]
+        _scan_payload!(out, Meta.parseall(text; filename=p), lines, relpath(p, dir), 0)
+    end
+    return out
+end
+
+_usual_payload(a)::Bool =
+    a isa Expr && a.head === :curly && a.args[1] === :Union &&
+    Set(a.args[2:end]) == USUAL_PAYLOAD
+
+_payload_reason(lines, line::Int)::Bool =
+    (checkbounds(Bool, lines, line) && occursin(r"# payload: \S", lines[line])) ||
+    (checkbounds(Bool, lines, line - 1) && occursin(r"^\s*# payload: \S", lines[line - 1]))
+
+# The line of the last `LineNumberNode` is handed on: it is the statement's.
+function _scan_payload!(out::Vector{String}, ex, lines, file::String, line::Int)::Int
+    ex isa LineNumberNode && return ex.line
+    ex isa Expr || return line
+    if ex.head === :call && ex.args[1] === :lk_term_type && length(ex.args) == 2
+        a = ex.args[2]
+        definition = a isa Expr && a.head === :(::)
+        definition || _usual_payload(a) || _payload_reason(lines, line) ||
+            push!(out, "$file:$line")
+    end
+    for a in ex.args
+        line = _scan_payload!(out, a, lines, file, line)
+    end
+    return line
+end
 
 "The `@label` spans of the function whose body starts at the line `header` in `lines`: label → (first, last line)."
 function label_spans(lines::Vector{String}, header::String)::Dict{String, Tuple{Int, Int}}

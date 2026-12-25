@@ -8,7 +8,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the hooks are reached through the term layer (`PL_new_blob`'s term): src/pl-fli.jl, src/pl-atom.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _AQT = lk_term_type(Union{Int64, Float64, String})
+const _AQT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "A fresh engine with a foreign frame open."
 function _aq_engine()

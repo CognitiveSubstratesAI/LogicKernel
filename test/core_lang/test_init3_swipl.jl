@@ -12,7 +12,7 @@
 using Test, LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const LK = LogicKernel
-const _I3 = lk_term_type(Union{Int64, Float64, String})
+const _I3 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "A database and a local data of it."
 function _i3_dbs()
@@ -42,12 +42,16 @@ function _i3_err(f, ld)
     old_err = ld.IO_streams[LK.SNO_USER_ERROR + 1]
     old_in = ld.IO_streams[LK.SNO_USER_INPUT + 1]
     ld.IO_streams[LK.SNO_USER_ERROR + 1] = s
+    ld.S__iob[LK.SNO_USER_ERROR + 1] = s
     ld.IO_streams[LK.SNO_USER_INPUT + 1] = stand_in
+    ld.S__iob[LK.SNO_USER_INPUT + 1] = stand_in
     try
         f(ld)
     finally
         ld.IO_streams[LK.SNO_USER_ERROR + 1] = old_err
+        ld.S__iob[LK.SNO_USER_ERROR + 1] = old_err
         ld.IO_streams[LK.SNO_USER_INPUT + 1] = old_in
+        ld.S__iob[LK.SNO_USER_INPUT + 1] = old_in
     end
     LK.Sclose(s)
     LK.Sclose(stand_in)

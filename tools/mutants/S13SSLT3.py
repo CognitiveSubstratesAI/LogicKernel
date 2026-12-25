@@ -10,7 +10,7 @@ M = [
     ("2 certificate 15 is not damaged", "    bytes[(tail - 8):(tail - 4)] .= UInt8('A')\n", "\n"),
     ("3 the .old files stay", 'endswith(f, ".old") && rm(', 'endswith(f, ".older") && rm('),
     ("4 certificate 17 is left out", "    for i in 1:17\n", "    for i in 1:16\n"),
-    ("5 the CRL of certificate 27 is not made", "    for i in 25:27\n        _ssl_openssl(m, [", "    for i in 25:26\n        _ssl_openssl(m, ["),
+    ("5 the CRL of certificate 27 is not made", '    for i in 25:27\n        _ssl_openssl(\n            m,\n            [', "    for i in 25:26\n        _ssl_openssl(m, ["),
     ("6 the chain file holds the tail certificate alone",
      '["$testdir/$i-tail-cert.pem", "$testdir/$(i)_CA/cacert.pem"]', '["$testdir/$i-tail-cert.pem"]'),
 ]

@@ -9,7 +9,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the trie rides the term layer: src/pl-trie.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _WT = lk_term_type(Union{Int64, Float64, String})
+const _WT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "What `f(w)` wrote to a memory stream (UTF-8) and answered: `(answer, text)`."
 function _wt_written(f)

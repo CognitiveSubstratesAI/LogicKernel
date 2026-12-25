@@ -18,7 +18,7 @@ include(joinpath(@__DIR__, "index_testlib.jl"))
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 
 # a database is a copy of the booted template, which reads floats and strings (boot/*.pl)
-const _P = lk_term_type(Union{Int64, Float64, String})
+const _P = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _ps(n) = lk_sym(_P, Symbol(n))
 _pe(f, xs::_P...) = mk_expr(_P, _P[_ps(f), xs...])
 _pg(v) = lk_gnd(_P, v)

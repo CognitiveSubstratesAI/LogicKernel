@@ -173,6 +173,12 @@ end
     t = LK.PL_new_term_ref(ld)
     LK.PL_put_atom(ld, t, lk_sym(_FX, :files))
     @test LK.pl_activate_static_extension1_va(ld, t, 1, ctx) == LK.FTRUE
+    # the exception stands in for one the install function leaves. It is raised before the call, so the hook '$foreign_registered'/2, which each
+    # registration calls and whose query drops a pending exception, is taken out of this database (notify_registered_foreign, pl-fli.c:5099).
+    delete!(
+        LK.MODULE_system(gd).procedures,
+        (sym_key(lk_sym(_FX, Symbol("\$foreign_registered"))), 2)
+    )
     e = LK.PL_new_term_ref(ld)
     LK.PL_put_atom(ld, e, lk_sym(_FX, :boom))
     LK.PL_raise_exception(ld, e)

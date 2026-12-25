@@ -39,3 +39,9 @@ MUTANTS = [
     m('B1D-F3 a closed stream keeps its reference (KILL its open stream holds it)', M,
       '    counted && atoms !== nothing && PL_unregister_atom(atoms, m.symbol) ', '    ', TM),
 ]
+
+# Every file a mutant above names is run by the baseline (the target rule of tools/mutate_ci.py).
+TARGETS = TARGETS + [
+    "test/library/test_s13ctime_swipl.jl",
+    "test/library/test_s13cmemf_swipl.jl",
+]

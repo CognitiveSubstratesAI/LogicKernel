@@ -6,7 +6,9 @@
 #   - the table of numbers and the guards are ours (DIVERGES (2) and (3) of the file).
 # NOT RUN when written (edit-only): test_s13jpl10_wb has no verdict.
 using Test, LogicKernel
+const LK = LogicKernel
 
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 include(joinpath(@__DIR__, "..", "core_lang", "rules_common.jl"))
 const _J10 = LogicKernel
@@ -15,7 +17,7 @@ const _j10_log = String[]
 const _j10_text = Vector{UInt8}("12345\0")
 function _j10_NewStringUTF(env::Ptr{Cvoid}, s::Cstring)::Ptr{Cvoid}
     push!(_j10_log, "new " * unsafe_string(s))
-    return Ptr{Cvoid}(0x30)
+    return Ptr{Cvoid}(UInt(0x30))
 end
 function _j10_GetStringUTFChars(
     env::Ptr{Cvoid}, s::Ptr{Cvoid}, copy::Ptr{Cvoid}
@@ -56,16 +58,16 @@ end
 
 @testset "test_s13jpl10_wb: the JNI helpers" begin
     _j10_with_env() do env
-        @test _J10._jpl_AllocObject(env, Ptr{Cvoid}(0x40)) == Ptr{Cvoid}(0x41)
-        @test _J10._jpl_NewStringUTF(env, "ab") == Ptr{Cvoid}(0x30)
-        @test _J10._jpl_GetStringUTFChars(env, Ptr{Cvoid}(0x50)) == "12345"
+        @test _J10._jpl_AllocObject(env, Ptr{Cvoid}(UInt(0x40))) == Ptr{Cvoid}(UInt(0x41))
+        @test _J10._jpl_NewStringUTF(env, "ab") == Ptr{Cvoid}(UInt(0x30))
+        @test _J10._jpl_GetStringUTFChars(env, Ptr{Cvoid}(UInt(0x50))) == "12345"
         @test _j10_log == ["new ab", "get", "release"]
         empty!(_j10_log)
         @test _J10._jpl_GetStringUTFChars(env, C_NULL) === nothing
         @test isempty(_j10_log)
         # get_c_lib_version needs no database
         @test _J10.Java_org_jpl7_fli_Prolog_get_1c_1lib_1version(env, C_NULL) ==
-            Ptr{Cvoid}(0x30)
+            Ptr{Cvoid}(UInt(0x30))
         @test _j10_log == ["new 7.6.1-stable"]
     end
     @test _J10._jpl_word(-1) == typemax(_J10.word)

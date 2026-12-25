@@ -206,7 +206,7 @@ end
     @test _cv_count(body, _cv_codes("domain_error")) == 13 &&
         _cv_count(body, _cv_codes("existence_error")) == 1
     @test _cv_count(body, _cv_codes("i_call")) == 11 &&
-        _cv_count(body, _cv_codes("i_depart")) == 5
+        _cv_count(body, _cv_codes("i_depart")) == 4         # t20, t22, t64, t65
     @test _cv_count(body, _cv_codes("i_exitfact")) >= 5 &&
         _cv_count(body, _cv_codes("h_mpz")) == 1
     @test _cv_count(body, _cv_codes("h_float")) == 1 &&

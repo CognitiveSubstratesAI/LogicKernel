@@ -39,7 +39,7 @@ MUTANTS = [
          old="        ATOMIC_ADD(m, Val(:code_size), SIZEOF_DEFINITION)                # ATOMIC_ADD",
          new="        m.code_size += 0                                # ATOMIC_ADD"),
     dict(id="S13PSP-P7 destroyDefinition keeps the definition's size", file=P, targets=T,
-         old="    def.module_ == 0 || ATOMIC_SUB(gd.modules[def.module_], Val(:code_size), SIZEOF_DEFINITION)    # if",
+         old='    def.module_ == 0 ||\n        ATOMIC_SUB(gd.modules[def.module_], Val(:code_size), SIZEOF_DEFINITION)    # if',
          new="    def.module_ == 0 || (gd.modules[def.module_].code_size -= 0)                    # if"),
     dict(id="S13PSP-H1 a localised definition takes nothing", file="src/pl-thread.jl", targets=T,
          old="ATOMIC_ADD(gd.modules[local_def.module_], Val(:code_size), SIZEOF_DEFINITION)",

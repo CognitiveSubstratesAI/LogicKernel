@@ -1376,17 +1376,11 @@ function restoreStandardStreams(ld::PL_local_data{T})::Nothing where {T}
     return nothing
 end
 
-# ORIGINAL (TRACE1D): the standard streams `Sreset` empties, `Sinput`, `Soutput` and `Serror`, are the kernel's `user_*` slots where they are terminals (the
-# kernel keeps no process-wide stream apart from them, see `ResetStdin`, src/os/pl-os.jl).
-"The stream `s` where it is a terminal, else `nothing` (the argument `Sreset` takes for a stream it must leave alone)."
-_tty_or_nothing(s::Union{Nothing, IOSTREAM})::Union{Nothing, IOSTREAM} =
-    (s !== nothing && (s.flags & SIO_ISATTY) != 0) ? s : nothing
-
 # PORT: pl-trace.c interruptHandler
 # DIVERGES: the engine is the argument (`GET_LD`); the `__unix__` arm decides `safe`. The kernel installs no OS handler (`enable_debug_on_interrupt`).
 # `!GD->initialised` is not tested (the database exists with its engine), and
 # `!LD` (a thread with no engine) has no case. `Sdout` is `Suser_error`, `Sdin` is `Suser_input`; text goes through `PutString`. `unblockSignal(sig)`
-# (the OS signal mask) has no body: the kernel blocks none. `ResetTty` is src/os/pl-os.jl's, and `Sreset` is called on the terminals among the user streams (`_tty_or_nothing`). `PL_rethrow()` (a `longjmp` to `LD->exception.throw_environment`)
+# (the OS signal mask) has no body: the kernel blocks none. `ResetTty` is src/os/pl-os.jl's, and `Sreset` takes the process's streams as arguments. `PL_rethrow()` (a `longjmp` to `LD->exception.throw_environment`)
 # is not made: the exception of the unwinding call stays pending and the handler returns, as the `PL_throw` family of this kernel does. `getpid()` is `Libc.getpid()`.
 # `pl_break()` is `pl_break(gd, ld)` and `pl_trace()` is `pl_trace(ld)`. `save_backtrace`/`print_backtrace_named` are the fallbacks of src/os/pl-cstack.jl.
 # `#ifdef O_DEBUGGER` (the `g` and `t` keys) holds: the kernel has the debugger.
@@ -1428,11 +1422,7 @@ function interruptHandler(ld::PL_local_data{T}, sig::Int)::Nothing where {T}
     end
 
     restoreStandardStreams(ld)
-    Sreset(
-        _tty_or_nothing(Suser_input(ld)),
-        _tty_or_nothing(Suser_output(ld)),
-        _tty_or_nothing(Suser_error(ld))
-    )
+    Sreset(S__getiob(ld)...)                            # Sreset()
     while true                                          # again:
         if safe
             if !printMessage(
