@@ -1,7 +1,7 @@
 # ORIGINAL: the kernel's home tree (R2 LB4 chunk a, design evidence/r2/design/loader_boot.md LD6) — no swipl-devel counterpart; the shape is cmake/InstallSource.cmake:8-25.
-# test/test_home_tree.jl — tools/build_home.jl builds the tree of relative links the `home` flag names: home/boot/<f>.pl and
-# home/library/<path> link each vendored file (vendor/swipl-devel), home/library/ext/plunit links packages/plunit and home/library/ext/clib links packages/clib. Rows: every link
-# is relative and resolves to its vendored file; the set of links is EXACTLY the vendored files plus ext/plunit and ext/clib (one extractor for the
+# test/test_home_tree.jl — tools/build_home.jl builds the tree of relative links the `home` flag names: home/boot/<f>.pl,
+# home/app/<f> and home/library/<path> link each vendored file (vendor/swipl-devel), home/library/ext/plunit links packages/plunit and home/library/ext/clib links packages/clib and home/library/ext/sgml links packages/sgml. Rows: every link
+# is relative and resolves to its vendored file; the set of links is EXACTLY the vendored files plus ext/plunit, ext/clib and ext/sgml (one extractor for the
 # wanted set and the found set, both non-empty); a stale tree is repaired (a link with another target, a link nothing wants, a
 # missing link, an ext/plunit link with another target, an empty directory left behind) and a second build changes nothing; a real file in
 # the tree is an error and is not deleted.
@@ -35,11 +35,52 @@ end
 "The links the vendored tree calls for, found by this file's own extractor: boot/ and library/ files, and ext/plunit and ext/clib."
 function _ht_wanted()::Vector{String}
     want = String[]
-    for top in ("boot", "library"), f in _ht_files(joinpath(_HT_VENDOR, top))
+    for top in ("app", "boot", "library"), f in _ht_files(joinpath(_HT_VENDOR, top))
         push!(want, joinpath(top, f))
     end
     push!(want, joinpath("library", "ext", "plunit"))
     push!(want, joinpath("library", "ext", "clib"))
+    push!(want, joinpath("library", "ext", "sgml"))
+    push!(want, joinpath("library", "ext", "http", "http"))
+    push!(want, joinpath("library", "http", "jquery.pl"))
+    push!(want, joinpath("library", "ext", "json"))
+    push!(want, joinpath("library", "ext", "zlib"))
+    push!(want, joinpath("library", "ext", "nlp"))
+    push!(want, joinpath("library", "ext", "archive"))
+    push!(want, joinpath("library", "ext", "protobufs"))
+    push!(want, joinpath("library", "ext", "table"))
+    push!(want, joinpath("library", "ext", "pcre"))
+    push!(want, joinpath("library", "ext", "redis"))
+    push!(want, joinpath("library", "ext", "inclpr", "inclpr"))
+    push!(want, joinpath("library", "ext", "inclpr", "inclpr.pl"))
+    push!(want, joinpath("library", "ext", "semweb", "semweb"))
+    push!(want, joinpath("library", "ext", "ssl"))
+    push!(want, joinpath("library", "ext", "utf8proc"))
+    push!(want, joinpath("library", "ext", "yaml"))
+    push!(want, joinpath("library", "ext", "bdb"))
+    push!(want, joinpath("library", "ext", "tipc", "tipc"))
+    push!(want, joinpath("library", "ext", "paxos"))
+    push!(want, joinpath("library", "ext", "RDF"))
+    push!(want, joinpath("library", "ext", "stomp"))
+    push!(want, joinpath("library", "ext", "pengines"))
+    push!(want, joinpath("library", "ext", "mqi"))
+    push!(want, joinpath("library", "ext", "chr", "chr"))
+    push!(want, joinpath("library", "ext", "chr", "chr.pl"))
+    push!(want, joinpath("library", "ext", "clpqr"))
+    push!(want, joinpath("library", "ext", "pldoc", "pldoc"))
+    for f in ("pldoc.pl", "doc_latex.pl", "doc_files.pl", "doc_markdown.pl", "doc_http.pl")
+        push!(want, joinpath("library", "ext", "pldoc", f))
+    end
+    push!(want, joinpath("library", "ext", "cql", "cql"))
+    push!(want, joinpath("library", "ext", "libedit"))
+    push!(want, joinpath("library", "ext", "odbc"))
+    push!(want, joinpath("library", "ext", "swipy"))
+    push!(want, joinpath("library", "ext", "ltx2htm"))
+    push!(want, joinpath("app", "latex2html.pl"))
+    push!(want, joinpath("app", "mqi.pl"))
+    push!(want, joinpath("library", "ext", "sweep"))
+    push!(want, joinpath("library", "ext", "PDT"))
+    push!(want, joinpath("library", "ext", "jpl"))
     return sort!(want)
 end
 
@@ -47,11 +88,11 @@ mktempdir() do tmp
     home = joinpath(tmp, "home")
     want = _ht_wanted()
 
-    @testset "the home tree: relative links, one per vendored file, ext/plunit, ext/clib" begin
+    @testset "the home tree: relative links, one per vendored file, one per package" begin
         @test build_home(home) == home
         links = _ht_links(home)
-        # NON-VACUITY: 26 boot files + 210 library files + 5 INDEX.pl + ext/plunit + ext/clib
-        @test length(want) == 26 + 210 + 5 + 2
+        # NON-VACUITY: 6 app files + 26 boot files + 210 library files + 5 INDEX.pl + the packages
+        @test length(want) == 6 + 26 + 210 + 5 + 43
         @test !isempty(links)
         @test sort!(collect(keys(links))) == want       # nothing missing, nothing extra
         for (rel, text) in links
@@ -63,6 +104,128 @@ mktempdir() do tmp
             elseif rel == joinpath("library", "ext", "clib")
                 @test isdir(target)
                 @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "clib"))
+            elseif rel == joinpath("library", "ext", "sgml")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "sgml"))
+            elseif rel == joinpath("library", "ext", "http", "http")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "http"))
+            elseif rel == joinpath("library", "http", "jquery.pl")
+                @test realpath(target) ==
+                    realpath(joinpath(_HT_ROOT, "packages", "http", "jquery.pl"))
+            elseif rel == joinpath("library", "ext", "json")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "json"))
+            elseif rel == joinpath("library", "ext", "zlib")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "zlib"))
+            elseif rel == joinpath("library", "ext", "nlp")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "nlp"))
+            elseif rel == joinpath("library", "ext", "archive")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "archive"))
+            elseif rel == joinpath("library", "ext", "protobufs")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "protobufs"))
+            elseif rel == joinpath("library", "ext", "table")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "table"))
+            elseif rel == joinpath("library", "ext", "pcre")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "pcre"))
+            elseif rel == joinpath("library", "ext", "redis")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "redis"))
+            elseif rel == joinpath("library", "ext", "inclpr", "inclpr.pl")
+                @test isfile(target)
+                @test realpath(target) ==
+                    realpath(joinpath(_HT_ROOT, "packages", "inclpr", "inclpr.pl"))
+            elseif rel == joinpath("library", "ext", "inclpr", "inclpr")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "inclpr"))
+            elseif rel == joinpath("library", "ext", "semweb", "semweb")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "semweb"))
+            elseif rel == joinpath("library", "ext", "ssl")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "ssl"))
+            elseif rel == joinpath("library", "ext", "utf8proc")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "utf8proc"))
+            elseif rel == joinpath("library", "ext", "yaml")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "yaml"))
+            elseif rel == joinpath("library", "ext", "bdb")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "bdb"))
+            elseif rel == joinpath("library", "ext", "tipc", "tipc")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "tipc"))
+            elseif rel == joinpath("library", "ext", "paxos")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "paxos"))
+            elseif rel == joinpath("library", "ext", "RDF")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "RDF"))
+            elseif rel == joinpath("library", "ext", "stomp")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "stomp"))
+            elseif rel == joinpath("library", "ext", "pengines")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "pengines"))
+            elseif rel == joinpath("library", "ext", "mqi")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "mqi"))
+            elseif rel == joinpath("library", "ext", "chr", "chr.pl")
+                @test isfile(target)
+                @test realpath(target) ==
+                    realpath(joinpath(_HT_ROOT, "packages", "chr", "chr_swi.pl"))
+            elseif rel == joinpath("library", "ext", "chr", "chr")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "chr"))
+            elseif rel == joinpath("library", "ext", "clpqr")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "clpqr"))
+            elseif rel == joinpath("library", "ext", "pldoc", "pldoc")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "pldoc"))
+            elseif rel == joinpath("library", "ext", "cql", "cql")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "cql"))
+            elseif dirname(rel) == joinpath("library", "ext", "pldoc")
+                @test isfile(target)
+                @test realpath(target) ==
+                    realpath(joinpath(_HT_ROOT, "packages", "pldoc", basename(rel)))
+            elseif rel == joinpath("library", "ext", "libedit")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "libedit"))
+            elseif rel == joinpath("library", "ext", "odbc")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "odbc"))
+            elseif rel == joinpath("library", "ext", "swipy")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "swipy"))
+            elseif rel == joinpath("library", "ext", "ltx2htm")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "ltx2htm"))
+            elseif rel == joinpath("app", "mqi.pl")
+                @test isfile(target)
+                @test realpath(target) ==
+                    realpath(joinpath(_HT_ROOT, "packages", "mqi", "mqi_app.pl"))
+            elseif rel == joinpath("app", "latex2html.pl")
+                @test isfile(target)
+                @test realpath(target) ==
+                    realpath(joinpath(_HT_ROOT, "packages", "ltx2htm", "app.pl"))
+            elseif rel == joinpath("library", "ext", "sweep")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "sweep"))
+            elseif rel == joinpath("library", "ext", "PDT")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "PDT"))
+            elseif rel == joinpath("library", "ext", "jpl")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "jpl"))
             else
                 @test isfile(target)                    # the link resolves
                 @test realpath(target) == realpath(joinpath(_HT_VENDOR, rel))
@@ -70,11 +233,70 @@ mktempdir() do tmp
         end
         # the files init.pl finds through its own search paths
         @test isfile(joinpath(home, "boot", "init.pl"))
+        for app in ("app", "pack", "qlf", "splfr", "sys")       # SWIPL_DATA_app, src/CMakeLists.txt:245-276
+            @test isfile(joinpath(home, "app", app * ".pl"))
+        end
+        @test isfile(joinpath(home, "app", "README.md"))
+        @test !islink(joinpath(home, "app"))
         @test isfile(joinpath(home, "library", "lists.pl"))
         @test isfile(joinpath(home, "library", "INDEX.pl"))
         @test isfile(joinpath(home, "library", "dcg", "basics.pl"))
         @test isfile(joinpath(home, "library", "ext", "plunit", "plunit.pl"))
         @test isfile(joinpath(home, "library", "ext", "clib", "filesex.pl"))
+        @test isfile(joinpath(home, "library", "ext", "sgml", "xpath.pl"))
+        @test isfile(
+            joinpath(home, "library", "ext", "http", "http", "http_stream.pl")
+        )
+        @test isfile(joinpath(home, "library", "ext", "http", "http", "html_write.pl"))
+        @test isfile(
+            joinpath(home, "library", "ext", "http", "http", "web", "css", "dirindex.css")
+        )
+        @test isfile(
+            joinpath(
+                home,
+                "library",
+                "ext",
+                "http",
+                "http",
+                "web",
+                "js",
+                "jquery-3.6.0.min.js"
+            )
+        )
+        @test isfile(joinpath(home, "library", "http", "jquery.pl"))
+        # jquery.pl is jquery.pl.in with CMake's two values and nothing else
+        @test read(joinpath(home, "library", "http", "jquery.pl"), String) == replace(
+            read(joinpath(_HT_ROOT, "packages", "http", "jquery.pl.in"), String),
+            "@JQUERYFILE@" => "jquery-3.6.0.min.js",
+            "@JQUERYDIR@" => "web/js"
+        )
+        @test isfile(joinpath(home, "library", "ext", "sgml", "DTD", "HTML5.dtd"))
+        @test isfile(joinpath(home, "library", "ext", "json", "json.pl"))
+        @test isfile(joinpath(home, "library", "ext", "json", "http", "json.pl"))
+        @test isfile(joinpath(home, "library", "ext", "nlp", "isub.pl"))
+        @test isfile(joinpath(home, "library", "ext", "redis", "redis.pl"))
+        @test isfile(
+            joinpath(home, "library", "ext", "semweb", "semweb", "rdf_ntriples.pl")
+        )
+        @test isfile(joinpath(home, "library", "ext", "yaml", "yaml.pl"))
+        @test isfile(joinpath(home, "library", "ext", "paxos", "paxos.pl"))
+        @test isfile(joinpath(home, "library", "ext", "tipc", "tipc", "tipc.pl"))
+        @test isfile(joinpath(home, "library", "ext", "inclpr", "inclpr.pl"))
+        @test isfile(joinpath(home, "library", "ext", "inclpr", "inclpr", "inclpr_core.pl"))
+        @test isfile(joinpath(home, "library", "ext", "semweb", "semweb", "turtle.pl"))
+        @test isfile(joinpath(home, "library", "ext", "libedit", "editline.pl"))
+        @test isfile(joinpath(home, "library", "ext", "chr", "chr.pl"))
+        @test isfile(joinpath(home, "library", "ext", "RDF", "rdf.pl"))
+        @test isfile(joinpath(home, "library", "ext", "stomp", "stomp.pl"))
+        @test isfile(joinpath(home, "library", "ext", "pengines", "pengines.pl"))
+        @test isfile(joinpath(home, "library", "ext", "mqi", "mqi.pl"))
+        @test isfile(joinpath(home, "app", "mqi.pl"))
+        @test isfile(joinpath(home, "library", "ext", "RDF", "rdf_diagram.pl"))
+        @test isfile(joinpath(home, "library", "ext", "cql", "cql", "cql.pl"))
+        @test isfile(joinpath(home, "library", "ext", "pldoc", "pldoc.pl"))
+        @test isfile(joinpath(home, "library", "ext", "pldoc", "pldoc", "doc_man.pl"))
+        @test isfile(joinpath(home, "library", "ext", "pldoc", "pldoc", "pldoc.css"))
+        @test isfile(joinpath(home, "library", "ext", "jpl", "jpl.pl"))
         # the content read through the tree is the vendored file's
         @test read(joinpath(home, "boot", "init.pl")) ==
             read(joinpath(_HT_VENDOR, "boot", "init.pl"))

@@ -15,6 +15,7 @@ using Test, LogicKernel
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const LK = LogicKernel
+include(joinpath(@__DIR__, "..", "fatal_seam.jl"))      # `fatal_text`: the process end, behind the halt seam
 const _R_PAYLOAD = Union{Int64, Float64, String, BigInt, Rational{BigInt}}   # the BigInt rows (put_number, mpz/mpq operands) need it on the reference type
 include(joinpath(@__DIR__, "rules_common.jl"))        # `_R`, `_rs`, `_rg`, `_rv`, `_rf`, `_rnil`, `_rcons`, `_rlist`, `_RDB`, `_radd!`, `_rops`, `_rcanonical`
 
@@ -374,7 +375,7 @@ end
     end
 end
 
-@testset "saveWicClause: I_CONTEXT (CA1_MODULE), refused instructions, operand kinds with no writer, a clause that ends inside an instruction" begin
+@testset "saveWicClause: I_CONTEXT (CA1_MODULE), operand kinds with no writer, a clause that ends inside an instruction" begin
     db = _RDB()
     ld = db.ld
     fact(name) = _radd!(db, _rf(name, _rs("a")), nothing)
@@ -403,18 +404,20 @@ end
         i -> bytes[i:(i + length(nullctx) - 1)] == nullctx,
         1:(length(bytes) - length(nullctx) + 1)
     )
-    # a trie instruction and the wrapper supervisors: NotPortedError, as the loader's (the operand words are zero; nothing is written after the refusal)
-    for name in (:T_ATOM, :T_FUNCTOR, :S_CALLWRAPPER, :S_TABLED)
+    # the wrapper supervisors and T_DELAY: an operand with no writer (CA1_CLAUSEREF, CA1_TRIE_NODE), the C's `fatalError`
+    for name in (:S_CALLWRAPPER, :S_TABLED, :T_DELAY)
         kop = LK.code(findfirst(e -> e.name === name, LK._CODE_TABLE) - 1)            # the opcode is the table index minus one
         cl = fact("qs3")
         pushfirst!(cl.codes, kop, fill(LK.code(0), LK.codeTable(kop).arguments)...)
-        @test_throws LK.NotPortedError{_R} _s8_run(st -> LK.saveWicClause(ld, st, cl))
+        @test startswith(
+            fatal_text(() -> _s8_run(st -> LK.saveWicClause(ld, st, cl)), ld),
+            "No support for VM argtype "
+        )
     end
-    # an operand kind the loader cannot read either (CA1_WORD, CA1_FOREIGN, CA1_CLAUSEREF, CA1_TRIE_NODE): an `error` naming the instruction
+    # an operand kind the loader cannot read either (CA1_FOREIGN, CA1_CLAUSEREF, CA1_TRIE_NODE): an `error` naming the instruction
     bad = findfirst(1:length(LK._CODE_TABLE)) do i
         e = LK._CODE_TABLE[i]
-        any(k -> k in (LK.CA1_WORD, LK.CA1_FOREIGN, LK.CA1_CLAUSEREF), e.argtype) &&
-            !LK._pin_refused(e.name) &&
+        any(k -> k in (LK.CA1_FOREIGN, LK.CA1_CLAUSEREF), e.argtype) &&
             LK._KERNEL_PIN_OPS[i] >= 0 && e.name !== :H_SMALLINT &&
             e.name !== :B_SMALLINT && e.name !== :A_INTEGER
     end
@@ -423,7 +426,10 @@ end
         kop = LK.code(bad - 1)
         cl = fact("qs4")
         pushfirst!(cl.codes, kop, fill(LK.code(0), LK.codeTable(kop).arguments)...)
-        @test_throws ErrorException _s8_run(st -> LK.saveWicClause(ld, st, cl))
+        @test startswith(
+            fatal_text(() -> _s8_run(st -> LK.saveWicClause(ld, st, cl)), ld),
+            "No support for VM argtype "
+        )
     end
     # a clause that ends inside an instruction: I_CALL has one operand word
     cl = fact("qs5")
@@ -436,6 +442,32 @@ end
         sprint(showerror, e)
     end
     @test occursin("ends inside the instruction I_CALL", msg)
+end
+
+@testset "saveWicClause / loadPredicate round trip: the operands of the trie instructions and the W forms" begin
+    # A compiled trie holds the functor word, the atom word and the tagged integer themselves (src/pl-vmi.jl OPERANDS). The file has the
+    # functor, the atom and the plain integer, as the C's; the loader gives the run loop's operands back (an atom as the packed one).
+    db = _RDB()
+    ld = db.ld
+    foo = LK._atom_word!(ld, _s8_atom("qs_tfoo"))
+    f = LK.code(LK.lookupFunctorDef(ld.functors, foo, 2))
+    small(n) = LK.consInt(Int64(n))
+    raw = LK.code[
+        LK.T_FUNCTOR, f, LK.T_TRY_FUNCTOR, 2, f, LK.T_SMALLINT, small(-5), LK.T_TRY_SMALLINT, 2, small(7),
+        LK.B_SMALLINTW, reinterpret(LK.code, Int64(-7)), LK.T_ATOM, LK.code(foo), LK.I_EXIT
+    ]
+    @test (LK.code(foo) >> 32) == 0                             # the atom word itself, not a packed operand
+    # the jumps (2) reach an instruction, T_TRY_SMALLINT and T_ATOM: a label is written only where one starts
+    cl = _radd!(db, _rs("qs_trie"), nothing)                    # no argument: no index key is asked of the first instruction
+    empty!(cl.codes)
+    append!(cl.codes, raw)
+    got = _s8_load(db, cl, "qs_trie2", 0)
+    @test got.codes[1:13] == raw[1:13]
+    @test LK.atom_operand_word(got.codes[14]) == foo && got.codes[15] == LK.I_EXIT
+    @test _s8_lits(got) == ["qs_tfoo"]                          # the atom's literal only: a functor of T_FUNCTOR has none
+    # the integer of T_SMALLINT in the file is the plain one: zig-zag of -5, not of its tagged word
+    _, bytes = _s8_run(st -> LK.saveWicClause(ld, st, cl))
+    @test findfirst(vcat(_s8_u32(_s8_pin(:T_SMALLINT)), _s8_i64(-5)), bytes) !== nothing
 end
 
 # ── exact bytes of saveWicClause (pl-qlf.c:2901-2972) ─────────────────────────────────────────────────────────────────────────────────
@@ -588,6 +620,30 @@ end
 
 # ── qlfOpen / qlfClose, the part writers (pl-qlf.c:3737-3797, 3996-4090) ───────────────────────────────────────────────────────────
 
+@testset "qlfSaveSource (pl-qlf.c:3996-4009, qlfSaveFileHash :1921): the content hash of a file that exists is written" begin
+    db = _RDB()
+    ld = db.ld
+    ld.modules_source = db.user.index
+    mktempdir() do d0
+        f = joinpath(realpath(d0), "h8.pl")
+        write(f, "a")
+        sf = LK.lookupSourceFile(db.gd, _s8_atom(f), true)
+        sf.isfile = true
+        sf.system = false
+        sf.mtime = 2.5
+        # qlfSaveFileHash is `qlfPutInt64((int64_t)atomFileContentHash(name))` (pl-qlf.c:1921-1925); the hash is FNV-1a 64
+        # of the bytes "a", the published vector 0xaf63dc4c8601ec8c (as test_qlf2_classa.jl's hashStreamContent row).
+        # The mutant writes the 0 of a missing file, which the row of the next testset keeps covering.
+        h = reinterpret(Int64, 0xaf63dc4c8601ec8c)
+        @test _s8_i64(h) != _s8_i64(0)
+        r, bytes = _s8_run(st -> LK.qlfSaveSource(st, sf))
+        @test r === true
+        @test bytes == vcat(
+            UInt8['F'], _s8_str(f), _s8_i64(h), _s8_f64(2.5), UInt8[UInt8('u')]
+        )
+    end
+end
+
 @testset "qlfSaveSource / qlfStartFile / qlfStartSubModule / qlfEndPart (pl-qlf.c:3996-4009, 4057-4090): exact bytes, the open predicate closed first" begin
     db = _RDB()
     ld = db.ld
@@ -679,7 +735,7 @@ end
     ld.modules_source = db.user.index
     m = LK.lookupModule(gd, _s8_atom("qmod8c"))
     cls = String(LK.sym_text(m.class))
-    supers = [String(LK.sym_text(gd.modules[s].atom)) for s in m.supers]
+    supers = [String(LK.sym_text(gd.modules[s].atom)) for s in (@atomic :acquire m.supers)]
     # no file, no supers/exports of its own beyond the table's: Q M <name> '-' C <class> S<super>... X
     x = _s8_xr()
     expect = vcat(UInt8['Q', 'M'], x.atom("qmod8c"), UInt8['-', 'C'], x.atom(cls))
@@ -796,15 +852,25 @@ end
         @test LK.qlfOpen(ld, bad) === nothing
         @test !isfile(joinpath(d, "nodir", "x.qlf"))
         LK.PL_clear_exception(ld)
-        # a state with a parent cannot be closed (LD2: `qlf_write_state` is typed Nothing)
+        # a state with a parent: closing it makes the parent the state being written (`LD->qlf.write_state = state->parent`)
         path4 = joinpath(d, "q8d.qlf")
         t4 = LK.PL_new_term_ref(ld)
         LK.PL_put_atom(ld, t4, _s8_atom(path4))
         st4 = LK.qlfOpen(ld, t4)
-        st4.parent = LK.wic_state{_R}()
-        @test_throws ErrorException LK.qlfClose(ld, st4)
-        st4.parent = nothing
+        parent4 = LK.wic_state{_R}()
+        st4.parent = parent4
+        ld.qlf_write_state = st4
         @test LK.qlfClose(ld, st4)
+        @test ld.qlf_write_state === parent4
+        ld.qlf_write_state = nothing
+        # no parent: the state being written is NULL again
+        path5 = joinpath(d, "q8e.qlf")
+        t5 = LK.PL_new_term_ref(ld)
+        LK.PL_put_atom(ld, t5, _s8_atom(path5))
+        st5 = LK.qlfOpen(ld, t5)
+        ld.qlf_write_state = st5
+        @test LK.qlfClose(ld, st5)
+        @test ld.qlf_write_state === nothing
     end
 end
 

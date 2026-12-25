@@ -28,7 +28,7 @@ _ref_var(ld)::Int = LK.PL_new_term_ref(ld)
 
 # a record with the code bytes `n` and one indirect value per element of `vals`
 function _rec(n::Int, vals::Vector{Symbol})
-    return LK.record{_P}(1, 0, fill(0x07, n), _P[_sym(v) for v in vals])
+    return LK.record{_P}(1, 0, UInt32(0), fill(0x07, n), _P[_sym(v) for v in vals])
 end
 
 # a callback of `forThreadLocalDataUnsuspended`: it collects the local data it is called for
@@ -111,6 +111,8 @@ end
     seen = Any[]
     @test LK.forThreadLocalDataUnsuspended(ld, _collect!, seen) === nothing
     @test isempty(seen)
+    @atomic i2.thread_data.magic = LK.LD_MAGIC           # started: `initialise_thread`
+    @atomic i3.thread_data.magic = LK.LD_MAGIC
     i2.status = LK.PL_THREAD_RUNNING                     # running: visited
     i3.in_exit_hooks = true                              # in its exit hooks: visited
     seen = Any[]
@@ -123,7 +125,7 @@ end
     seen = Any[]
     LK.forThreadLocalDataUnsuspended(ld, _collect!, seen)
     @test length(seen) == 1 && seen[1] === i3.thread_data
-    # the caller is thread 2: it is not visited, the main record holds no local data
+    # the caller is thread 2: it is not visited, and no engine is entered in the main record
     i2.status = LK.PL_THREAD_RUNNING
     ld2 = i2.thread_data
     ld2.GD = gd
@@ -147,11 +149,12 @@ end
     rb = LK.pushPredicateAccessObj!(ld, gd, pb.definition)
     refs = ld.predicate_references
     @test length(refs) == 2
-    @test LK.def_ref(refs, 1) === refs[1] && LK.def_ref(refs, 2) === refs[2]
     @test LK.def_ref(refs, 1).predicate === pa.definition
     @test LK.def_ref(refs, 2).predicate === pb.definition
     @test LK.def_ref(refs, 1) == ra && LK.def_ref(refs, 2) == rb
-    @test_throws BoundsError LK.def_ref(refs, 3)
+    @test LK.def_ref(refs, 3).predicate === nothing     # not pushed: a cleared entry of a preallocated block
+    @test_throws BoundsError LK.def_ref(refs, 8)        # the first block that is not made
+    @test_throws BoundsError LK.def_ref(refs, 0)
     @test LK.init_predicate_references!(ld) === nothing
     @test isempty(ld.predicate_references)
     LK.pushPredicateAccessObj!(ld, gd, pa.definition)
@@ -277,7 +280,9 @@ end
     gd.bootsession = false
     # the saved reference reads back as the atom `<saved-message-queue-ref>`
     a = LK.load_message_queue(ld, nothing)
-    @test LK.sym_text(a) == "<saved-message-queue-ref>"
-    @test LK.sym_key(a) == LK.sym_key(LK.load_message_queue(ld, nothing))
-    @test LK._mqref_serial(gd, a) == 0                                 # a text atom, no blob
+    # pl-atom.c: the record's name carries the NUL padding of a text atom after its `length` bytes
+    v = LK.atomValue(gd.atoms, a)
+    @test v.length == 25 && String(v.name[1:(v.length)]) == "<saved-message-queue-ref>"
+    @test a == LK.load_message_queue(ld, nothing)
+    @test LK.atomValue(gd.atoms, a).type === LK.text_atom                # a text atom, no blob
 end

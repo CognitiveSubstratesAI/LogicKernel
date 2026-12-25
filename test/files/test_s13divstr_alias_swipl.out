@@ -1,0 +1,14 @@
+first: [a1]
+both: [a1,b1]
+last_taken: [a1]
+last_taken_add: [c1]-[c1]
+first_taken_add: [b1]-[b1,c1]
+last_again: [b1]-[b1]
+first_again: [b1]-[a1,b1]
+forgotten_use: true
+forgotten_closed: existence_error(stream,a1)-existence_error(stream,c1)
+forgotten_reused: true
+source: [file:2,none]
+source_other: [file:2,file:2,none]
+thread_output: true
+thread_error: true

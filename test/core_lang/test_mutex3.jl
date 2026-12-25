@@ -96,7 +96,8 @@ end
     @test mreg.rank == -1 && rreg.rank == mreg.rank - 3 && creg.rank == rreg.rank - 1
     # the stream type is registered at the first stream, after all of them: swipl 10.1.20 answered stream < clause < record < mutex
     LK.lookupBlob(
-        atoms, UInt8[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 16, LK.stream_blob
+        atoms, UInt8[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 16, LK.stream_blob,
+        LK.PL_local_data{_R}(gd)      # `acquire_stream_ref` reads the streams (`data`)
     )
     sreg = _reg(atoms, LK.stream_blob)
     @test sreg.rank < creg.rank < rreg.rank < mreg.rank

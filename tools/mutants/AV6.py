@@ -27,11 +27,11 @@ A = "src/pl-attvar.jl"
 MUTANTS = [
     # ── pl-copyterm.c: can_share / must_copy_attvar / unshare_attvar ──
     dict(id="AV6-C1 can_share shares an attributed variable's compound as ground (KILL ct05f)", file=C, targets=TA,
-         old="    (isVar(c) || isAttVar(c)) && return false               # TAG_VAR, TAG_ATTVAR: no COPY_MARKED\n",
-         new="    isVar(c) && return false                                # TAG_VAR, TAG_ATTVAR: no COPY_MARKED\n"),
+         old='    elseif isAttVar(c)                                      # TAG_ATTVAR\n        return (flags & COPY_MARKED) != 0 && (c & BOTH_MASK) == 0 &&\n               (flags & COPYING_ATTVAR) == 0\n    end\n    _is_gcompound',
+         new='    elseif isAttVar(c)                                      # TAG_ATTVAR\n        return true\n    end\n    _is_gcompound'),
     dict(id="AV6-C2 must_copy_attvar never walks the attributes (KILL ct05v: a variable in an attribute and outside it)", file=C, targets=TA,
-         old="@inline must_copy_attvar(flags::Int)::Bool = (flags & COPY_ATTRS) != 0\n",
-         new="@inline must_copy_attvar(flags::Int)::Bool = false\n"),
+         old='@inline function must_copy_attvar(w::word, flags::Int, mode::Int)::Bool\n',
+         new='@inline function must_copy_attvar(w::word, flags::Int, mode::Int)::Bool\n    return false\n'),
     dict(id="AV6-C3 mark_for_copy's pop does not unshare_attvar (the attribute cells are shared ground; KILL ct05u)", file=C, targets=TA,
          old="                unshare_attvar_cells(ld, valPtr(pw & ~BOTH_MASK))\n",
          new="                nothing\n"),
@@ -72,8 +72,8 @@ MUTANTS = [
          old="                    t = attr + 1\n",
          new="                    t = attr\n"),
     dict(id="AV6-T4 copy_term does not TrailCyclic(from) (the original word is not restored; KILL ct05o)", file=C, targets=TA,
-         old="                    push!(ld.cp_lstack, f)                  # TrailCyclic(from)\n                    ld.gstack[f] = consPtr(attr, STG_GLOBAL | TAG_ATTVAR)\n",
-         new="                    ld.gstack[f] = consPtr(attr, STG_GLOBAL | TAG_ATTVAR)\n"),
+         old='                        TrailCyclic(ld, p)              # TrailCyclic(p)\n                        TrailCyclic(ld, f)              # TrailCyclic(from)\n                        ld.gstack[f] = consPtr(attr, STG_GLOBAL | TAG_ATTVAR)\n',
+         new='                        TrailCyclic(ld, p)              # TrailCyclic(p)\n                        ld.gstack[f] = consPtr(attr, STG_GLOBAL | TAG_ATTVAR)\n'),
     dict(id="AV6-T5 copy_term_nat: the shared attvar branch never recognises the copy (VAR_MARK; KILL ct06s)", file=C, targets=TA,
          old="                    if isVar(ld.gstack[p]) && (_cp_vm(ld, p) & _CPV_VARMARK) != 0   # *p == VAR_MARK\n",
          new="                    if false                                # *p == VAR_MARK\n"),
@@ -128,9 +128,9 @@ MUTANTS = [
          old="                ((flags & TV_ATTVAR) != 0 && k != DU_ATTVAR) && break   # attributed vars only\n",
          new=""),
     dict(id="AV6-V2 TV_ATTS does not go into the attributes (`goto again`; KILL ta03, tv01)", file=P, targets=TA,
-         old="                _new_term_ref_word!(ld, makeRefG(p))        # *valTermRef(v) = makeRefG(p)\n"
+         old="                    return TV_EXCEPTION\n"
              "                if (flags & TV_ATTS) != 0 && k == DU_ATTVAR\n",
-         new="                _new_term_ref_word!(ld, makeRefG(p))        # *valTermRef(v) = makeRefG(p)\n"
+         new="                    return TV_EXCEPTION\n"
              "                if false && (flags & TV_ATTS) != 0 && k == DU_ATTVAR\n"),
     dict(id="AV6-V3 term_attvars/2 without TV_ATTS (KILL ta03)", file=P, targets=TA,
          old="    return term_variables(ld, A1, A2, 0, TV_ATTVAR | TV_ATTS) ? FTRUE : FFALSE\n",

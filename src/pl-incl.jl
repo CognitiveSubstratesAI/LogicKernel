@@ -7,6 +7,7 @@
 # UPSTREAM: swipl-devel src/pl-gmp.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-arith.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-proc.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-comp.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-op.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/os/pl-prologflag.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/os/pl-prologflag.c @ 18168e629eab
@@ -34,6 +35,7 @@
 # UPSTREAM: swipl-devel src/pl-prof.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-mutex.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-thread.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-alloc.h @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2026, University of Amsterdam,
 # COPYRIGHT: VU University Amsterdam
@@ -153,10 +155,15 @@ const TMP_PTR_SIZE = 4
 # PORT: pl-incl.h CL_ERASED
 "Clause flag: the clause was erased (pl-incl.h)."
 const CL_ERASED = UInt32(0x0001)
+# PORT: pl-incl.h HAS_BREAKPOINTS
+"Clause flag: the clause has break-points in the break table (pl-incl.h)."
+const HAS_BREAKPOINTS = UInt32(0x0004)
 # PORT: pl-incl.h DBREF_CLAUSE
-# (DBREF_ERASED_CLAUSE, 0x0040, is NOT PORTED: only `freeClause` sets it and a clause is freed by Julia's GC.)
 "Clause flag: the clause has a database reference, a clause blob (pl-incl.h)."
 const DBREF_CLAUSE = UInt32(0x0020)
+# PORT: pl-incl.h DBREF_ERASED_CLAUSE
+"Clause flag: the clause was freed while it had a database reference, whose release finishes it (pl-incl.h)."
+const DBREF_ERASED_CLAUSE = UInt32(0x0040)
 # PORT: pl-incl.h UNIT_CLAUSE
 "Clause flag: the clause has no body (pl-incl.h)."
 const UNIT_CLAUSE = UInt32(0x0002)
@@ -189,12 +196,24 @@ const SSU_CHOICE_CLAUSE = UInt32(0x0200)
 # PORT: pl-incl.h CL_HEAD_TERMS
 "Clause flag: the head contains terms used in the body — a unification moved into it (pl-incl.h)."
 const CL_HEAD_TERMS = UInt32(0x0400)
+# PORT: pl-incl.h CL_SHARED_SLOTS
+"Clause flag: the branch-local variables of the alternatives of a disjunction share frame slots, from `clause.shared_base` (pl-incl.h, target af9e2e7e)."
+const CL_SHARED_SLOTS = UInt32(0x0800)
 # PORT: pl-incl.h CLAUSE_TYPE_MASK
 "The clause flags that say which neck a clause has: a fact, `=>` or `?=>` (pl-incl.h)."
 const CLAUSE_TYPE_MASK = UNIT_CLAUSE | SSU_COMMIT_CLAUSE | SSU_CHOICE_CLAUSE
 # PORT: pl-incl.h CLAUSE_SSU_FLAGS
 "The clause flags of an SSU clause, `=>` or `?=>` (pl-incl.h)."
 const CLAUSE_SSU_FLAGS = SSU_COMMIT_CLAUSE | SSU_CHOICE_CLAUSE
+# PORT: pl-incl.h set
+# DIVERGES (representation only): used for the flags of a `definition` (S13GCT4); the other structures write `s.flags |= a`.
+"Set the bits `a` in `s.flags`, atomically (pl-incl.h)."
+set(s, a::UInt64)::Nothing = (ATOMIC_OR(s, Val(:flags), a); nothing)
+
+# PORT: pl-incl.h clear
+"Clear the bits `a` in `s.flags`, atomically (pl-incl.h)."
+clear(s, a::UInt64)::Nothing = (ATOMIC_AND(s, Val(:flags), ~a); nothing)
+
 # PORT: pl-incl.h FLAG64
 "Predicate flag bit `i`, 1-based (pl-incl.h `FLAG64`)."
 FLAG64(i::Int)::UInt64 = UInt64(1) << (i - 1)
@@ -246,6 +265,9 @@ const P_MFCONTEXT = FLAG64(22)
 # PORT: pl-incl.h P_DIRTYREG
 "Predicate flag: registered as dirty (pl-incl.h)."
 const P_DIRTYREG = FLAG64(23)
+# PORT: pl-incl.h P_ERASED
+"Predicate flag: the predicate has been destroyed, its definition waits for clause GC (pl-incl.h; PROC6, `destroyDefinition!`)."
+const P_ERASED = FLAG64(24)
 # PORT: pl-incl.h HIDE_CHILDS
 "Predicate flag: hide the children from the tracer (pl-incl.h; set on built-ins, read only by the debugger)."
 const HIDE_CHILDS = FLAG64(25)
@@ -334,6 +356,9 @@ const SINGLETON_CHECK = 0x0002
 # PORT: pl-incl.h MULTITON_CHECK
 "Style check: `_X` variables used more than once (pl-incl.h)."
 const MULTITON_CHECK = 0x0004
+# PORT: pl-incl.h CHARSET_CHECK
+"Style check: warn on unquoted non-ASCII characters (pl-incl.h; `checkASCII` in the reader)."
+const CHARSET_CHECK = 0x0020
 # PORT: pl-incl.h DISCONTIGUOUS_STYLE
 "Style check: warn on a discontiguous predicate (pl-incl.h)."
 const DISCONTIGUOUS_STYLE = 0x0008
@@ -387,9 +412,19 @@ const END_INDEX_POS = 0xff
 # ── the word layout of index keys (pl-data.h, pl-incl.h) ────────────────────────────────────────
 # Keys are words laid out as SWI lays out atoms and functors, so `isFunctor` tells a functor key
 # from every other key exactly as upstream does (see `indexOfWord` in src/pl-index.jl).
+# DIVERGES (TAG1, docs/tag1_design.md Q1(a), deferred; replaces the pin's layout text): the WORD layout is swipl-devel bb4ccf71's and
+# 0bf03c7f's, with `isPtrInt`, `consPtrInt` and `TAGEX_PTRINT` below, but the TERM level has no pointer integer: the kernel has no C pointers,
+# so there is no `PL_put_pointer`/`PL_unify_pointer`, no `is_address/1`, no `H_PTRINT`/`B_PTRINT`/`T_PTRINT`/`T_TRY_PTRINT`, no
+# `PL_TYPE_PTRINT`, and `PL_get_pointer_ex` takes any int64 (the sites: pl-comp.jl `_gnd_code`, `decompile_head!`, `decompileBodyNoShift!`,
+# `skipArgs`, `argKey`, `arg1Key`; pl-trie.jl `unify_key`, `compile_trie_node`; pl-error.jl, pl-fli.jl, pl-prims.jl, pl-rec.jl, pl-vmi.jl,
+# pl-tabling.jl, pl-termhash.jl, pl-qlf.jl, pl-gcsweep.jl, pl-gccompact.jl). The helpers of this file read a word and hold no cell: a second
+# thread's `ld` and GC are not involved in them; each site above states its own case.
 # PORT: pl-data.h LMASK_BITS
-"Total number of tag + storage bits in a word (pl-data.h)."
-const LMASK_BITS = 7
+"""
+Total number of low bits of a cell that hold its kind and the GC bits (pl-data.h): tag 0-2, storage 3-4, the variant bit 5,
+MARK_MASK 6, FIRST_MASK 7; the value starts at bit 8 (swipl-devel bb4ccf71; 7 at the pin 18168e62).
+"""
+const LMASK_BITS = 8
 # PORT: pl-data.h TAG_MASK
 "Mask of the tag bits (pl-data.h)."
 const TAG_MASK = UInt64(0x00000007)
@@ -400,11 +435,20 @@ const TAG_VAR = UInt64(0x00000000)
 "Tag of an atom — and, with `STG_GLOBAL`, of a functor (pl-data.h)."
 const TAG_ATOM = UInt64(0x00000005)
 # PORT: pl-data.h MARK_MASK
-"The GC mark bit (pl-data.h); variant_sha1 sets it in the words it numbers variables with."
-const MARK_MASK = UInt64(0x1) << 5
+"The GC mark bit, bit 6 (pl-data.h); variant_sha1 sets it in the words it numbers variables with."
+const MARK_MASK = UInt64(0x1) << 6
 # PORT: pl-data.h STG_MASK
 "Mask of the storage bits (pl-data.h)."
 const STG_MASK = UInt64(0x3) << 3
+# PORT: pl-data.h VARIANT_BIT
+"""
+The variant bit, bit 5 (pl-data.h): it tells kinds apart that share a tag and storage, such as integers and rationals
+(`KIND_MPQ`) or a small integer and a pointer integer (`TAGEX_PTRINT`). `tagex` includes it.
+"""
+const VARIANT_BIT = UInt64(0x1) << 5
+# PORT: pl-data.h TAGEX_MASK
+"The bits of a cell that `tagex` keeps: tag, storage and the variant bit (pl-data.h)."
+const TAGEX_MASK = TAG_MASK | STG_MASK | VARIANT_BIT
 # PORT: pl-data.h STG_STATIC
 "Storage: static (pl-data.h)."
 const STG_STATIC = UInt64(0x0) << 3
@@ -418,8 +462,8 @@ const F_ARITY_BITS = 5
 "Mask of the inline arity (pl-data.h)."
 const F_ARITY_MASK = UInt64((1 << F_ARITY_BITS) - 1)
 # PORT: pl-data.h tagex
-"The tag and storage bits of `w` (pl-data.h)."
-tagex(w::word)::word = w & (TAG_MASK | STG_MASK)
+"The kind of the cell `w`: its tag, storage and variant bits (pl-data.h; `TAGEX_MASK`)."
+tagex(w::word)::word = w & TAGEX_MASK
 # PORT: pl-data.h isFunctor
 "True when the key `w` is a functor (pl-data.h)."
 isFunctor(w::word)::Bool = tagex(w) == (TAG_ATOM | STG_GLOBAL)
@@ -428,14 +472,19 @@ isFunctor(w::word)::Bool = tagex(w) == (TAG_ATOM | STG_GLOBAL)
 The atom word of atom number `n` (pl-incl.h). At V10.1.20 upstream's body is `consTagged(n, TAGEX_ATOM)`
 (`(n << LMASK_BITS) | (TAG_ATOM | STG_STATIC)`, pl-data.h): the same word, structure only, d755bdc4.
 """
-MK_ATOM(n::UInt64)::word = (n << 7) | TAG_ATOM | STG_STATIC
+MK_ATOM(n::UInt64)::word = (n << LMASK_BITS) | TAG_ATOM | STG_STATIC
 # PORT: pl-data.h indexAtom
 "The index of atom word `w` in the atom table (pl-data.h)."
 indexAtom(w::word)::Int = Int(w >> LMASK_BITS)
 # PORT: pl-data.h atomValue
-# DIVERGES: the atom table is an argument (`GD->atoms`: one per database, src/pl-atom.jl).
+# DIVERGES: the atom table is an argument (`GD->atoms`: one per database, src/pl-atom.jl). In the check mode of the atom GC
+# (`atoms.check_freed`, off by default) the word of a freed atom is an error; the test goes away with the mode (`check_freed_atom`).
 "The atom (src/pl-atom.jl `atom`) that word `w` names in the table `atoms` (pl-data.h)."
-atomValue(atoms, w::word) = fetchAtomArray(atoms, indexAtom(w))
+@inline function atomValue(atoms, w::word)
+    a = fetchAtomArray(atoms, indexAtom(w))
+    atoms.check_freed && check_freed_atom(a)
+    return a
+end
 # PORT: pl-data.h indexFunctor
 "The index of functor word `w` in the functor table (pl-data.h)."
 indexFunctor(w::word)::Int = Int(w >> (LMASK_BITS + F_ARITY_BITS))
@@ -473,7 +522,7 @@ const PLMAXTAGGEDINT = -PLMINTAGGEDINT - 1
 # PORT: pl-incl.h PLMINTAGGEDINT32
 """
 The smallest integer a 32-bit word holds tagged (pl-incl.h): the range of old 32-bit versions, FIXED at `1<<24` since
-V10.1.20 (`term_hash/2` values depend on it); it is `32 - LMASK_BITS - 1` for `LMASK_BITS = 7`.
+V10.1.20 (`term_hash/2` values depend on it), whatever `LMASK_BITS` is (it was `32 - LMASK_BITS - 1` for 7).
 """
 const PLMINTAGGEDINT32 = -(Int64(1) << 24)
 # PORT: pl-incl.h PLMAXTAGGEDINT32
@@ -482,9 +531,7 @@ const PLMAXTAGGEDINT32 = -PLMINTAGGEDINT32 - 1
 # PORT: pl-incl.h ATOM_RESERVE_BATCH
 """
 Atom slots a thread reserves at once (pl-incl.h, V10.1.20). Read by pl-atom.c's `reserveAtom` and pl-global.h's
-`LD->atoms.reserved`; the kernel's `reserveAtom` (src/pl-atom.jl) takes one slot at a time, so nothing reads it yet
-(pl-atom.c at V10.1.20: step C of PIN1). Pinned at 64 by test/core_lang/test_atom_table.jl (a mutant of the value is killed there); DEFERRED KILL, owner ATOM1:
-a mutant of a reader of it has nothing to mutate until ATOM1 ports `reserveAtomSlots` (fde0211d), the constant's first reader.
+`LD->atoms.reserved` (`reserveAtom(atoms, ld)`, src/pl-atom.jl). Pinned at 64 by test/core_lang/test_atom_table.jl.
 """
 const ATOM_RESERVE_BATCH = 64
 
@@ -525,14 +572,44 @@ const STG_RESERVED = UInt64(0x3) << 3
 "Storage of an inline value: `STG_STATIC` (pl-data.h)."
 const STG_INLINE = STG_STATIC
 # PORT: pl-data.h FIRST_MASK
-"The GC first-mark bit (pl-data.h)."
-const FIRST_MASK = UInt64(0x2) << 5
+"The GC first-mark bit, bit 7 (pl-data.h)."
+const FIRST_MASK = UInt64(0x2) << 6
+# PORT: pl-data.h KIND_MPQ
+"""
+The kind of a rational's indirect: `TAG_INTEGER` with the variant bit (pl-data.h). The kind of an indirect is its
+`tagex` without the storage, see `indKind`.
+"""
+const KIND_MPQ = TAG_INTEGER | VARIANT_BIT
+# PORT: pl-data.h indKind
+"""
+The kind of an indirect, from a cell or a header: its `tagex` without the storage, i.e. the tag or `KIND_MPQ`
+(pl-data.h). Code that copies an indirect keeps the kind with it, not with `tag`.
+"""
+indKind(w::word)::word = tagex(w) & ~STG_MASK
+# PORT: pl-data.h INDHDR_BIT
+"The storage bit set in every indirect header on the global stack and in no other cell there (pl-data.h): `STG_LOCAL`."
+const INDHDR_BIT = STG_LOCAL
+# PORT: pl-data.h isMarkedOrIndHdr
+"Whether the cell `w` has a GC bit set or is the guard of an indirect; GC scans the global stack downward by it (pl-data.h)."
+isMarkedOrIndHdr(w::word)::Bool = (w & (MARK_MASK | FIRST_MASK | INDHDR_BIT)) != 0
+# PORT: pl-data.h nonFunctorKey
+"A hash key changed so that it differs from any functor word: the storage bit of `STG_GLOBAL` cleared (pl-data.h)."
+nonFunctorKey(k::word)::word = k & ~consTagged(0, STG_GLOBAL)
 # PORT: pl-data.h tag
 "The tag bits of `w` (pl-data.h)."
 tag(w::word)::word = w & TAG_MASK
 # PORT: pl-data.h storage
 "The storage bits of `w` (pl-data.h)."
 storage(w::word)::word = w & STG_MASK
+# PORT: pl-data.h hasTag
+"Whether the tag of `w` is `t`: the coarse type, the variant bit and the storage ignored (pl-data.h)."
+hasTag(w::word, t::word)::Bool = tag(w) == t
+# PORT: pl-data.h CELL_VAL_SHIFT
+"""
+The lowest bit of the value of a small integer or index cell (pl-data.h). Multiplicative hashes of cells shift it out
+first, so consecutive values step by 1 (`hashIndex`, `child_hash`).
+"""
+const CELL_VAL_SHIFT = LMASK_BITS
 # PORT: pl-data.h valInt
 "The integer a tagged-integer word holds (pl-data.h): an arithmetic shift."
 valInt(w::word)::Int64 = reinterpret(Int64, w) >> LMASK_BITS
@@ -543,9 +620,10 @@ valUInt(w::word)::UInt64 = w >> LMASK_BITS
 "Bit `w` of the extended-tag bitmap (pl-data.h)."
 EXBIT(w::word)::UInt64 = UInt64(1) << w
 # PORT: pl-data.h INDIRECT_BM
-"The extended tags of an indirect: an integer, float or string on a stack (pl-data.h)."
+"The extended tags of an indirect: an integer, rational, float or string on a stack (pl-data.h)."
 const INDIRECT_BM =
     EXBIT(STG_GLOBAL | TAG_INTEGER) | EXBIT(STG_LOCAL | TAG_INTEGER) |
+    EXBIT(STG_GLOBAL | KIND_MPQ) | EXBIT(STG_LOCAL | KIND_MPQ) |
     EXBIT(STG_GLOBAL | TAG_FLOAT) | EXBIT(STG_LOCAL | TAG_FLOAT) |
     EXBIT(STG_GLOBAL | TAG_STRING) | EXBIT(STG_LOCAL | TAG_STRING)
 # PORT: pl-data.h isIndirect
@@ -570,8 +648,17 @@ isStringW(w::word)::Bool = tag(w) == TAG_STRING
 "Whether `w` is a compound term (pl-data.h)."
 isTermW(w::word)::Bool = tag(w) == TAG_COMPOUND
 # PORT: pl-data.h isTaggedInt as isTaggedIntW
-"Whether `w` is a tagged small integer (pl-data.h)."
-isTaggedIntW(w::word)::Bool = tagex(w) == (TAG_INTEGER | STG_INLINE)
+"""
+Whether `w` is a small integer or a pointer integer (pl-data.h): both hold their value inline, so the variant bit is
+ignored (0bf03c7f). `isPtrInt` tells them apart.
+"""
+isTaggedIntW(w::word)::Bool = (w & (TAG_MASK | STG_MASK)) == (TAG_INTEGER | STG_INLINE)
+# PORT: pl-data.h isPtrInt
+"Whether `w` is a pointer integer: a small integer with the variant bit, never identical to the plain integer of the same value (pl-data.h)."
+isPtrInt(w::word)::Bool = tagex(w) == TAGEX_PTRINT
+# PORT: pl-data.h consPtrInt
+"The pointer-integer word of `i`: `consInt(i)` with the variant bit (pl-data.h)."
+consPtrInt(i::Int64)::word = consInt(i) | VARIANT_BIT
 # PORT: pl-data.h isConst
 "Whether `w` is an atom or a tagged small integer (pl-data.h)."
 isConst(w::word)::Bool = isAtomW(w) || isTaggedIntW(w)
@@ -597,7 +684,7 @@ const PADBITS = 3
 "Mask of an indirect header's pad count (pl-data.h)."
 const PADMASK = UInt64(sizeof(word) - 1)
 # PORT: pl-data.h mkIndHdr
-"The header word of an indirect of `size` data words with tag `tag` (pl-data.h)."
+"The header word of an indirect of `size` data words of kind `tag` (a tag, or `KIND_MPQ`; pl-data.h)."
 mkIndHdr(size::Int, tag::word)::word =
     (UInt64(size) << (LMASK_BITS + PADBITS)) | tag | STG_LOCAL
 # PORT: pl-data.h wsizeofInd
@@ -613,21 +700,15 @@ mkPadHdr(n::Int)::word = (UInt64(n) & PADMASK) << LMASK_BITS
 # PORT: pl-data.h mkBlobHdr
 "The header of a blob indirect of `n` data words, `pad` pad bytes and tag `tag` (pl-data.h)."
 mkBlobHdr(n::Int, pad::Int, tag::word)::word = mkIndHdr(n, tag) | mkPadHdr(pad)
-# PORT: pl-data.h MP_RAT_MASK
-"The low bit of a big number's size word: set for a rational (pl-data.h)."
-const MP_RAT_MASK = UInt64(0x1)
 # PORT: pl-gmp.h mpz_size_stack
-"The size word of an integer of `sz` limbs (negative: a negative integer) on a stack (pl-gmp.h)."
-mpz_size_stack(sz::Int32)::word = (reinterpret(word, Int64(sz)) << 1) & ~MP_RAT_MASK
-# PORT: pl-gmp.h mpq_size_stack
-"The size word of a rational's numerator of `sz` limbs on a stack (pl-gmp.h)."
-mpq_size_stack(sz::Int32)::word = (reinterpret(word, Int64(sz)) << 1) | MP_RAT_MASK
+"""
+The size word of an MPZ or MPQ number of `sz` limbs (negative: a negative number) on a stack (pl-gmp.h): the signed limb
+count. The cell kind (`KIND_MPQ`) tells an MPZ from an MPQ; swipl-devel bb4ccf71 removed `MP_RAT_MASK` and `mpq_size_stack`.
+"""
+mpz_size_stack(sz::Int32)::word = reinterpret(word, Int64(sz))
 # PORT: pl-gmp.h mpz_stack_size
-"The limb count (signed) a size word holds (pl-gmp.h): `(int)w >> 1`."
-mpz_stack_size(w::word)::Int32 = reinterpret(Int32, w % UInt32) >> 1
-# PORT: pl-gmp.h mpq_stack_size
-"The limb count (signed) a rational's size word holds (pl-gmp.h)."
-mpq_stack_size(w::word)::Int32 = reinterpret(Int32, w % UInt32) >> 1
+"The limb count (signed) a size word holds (pl-gmp.h): `(int)(sword)w`."
+mpz_stack_size(w::word)::Int32 = reinterpret(Int32, w % UInt32)
 # PORT: pl-data.h TAG_TRAILMASK
 "The tag bit of a trail entry (pl-data.h)."
 const TAG_TRAILMASK = UInt64(0x1)
@@ -652,14 +733,16 @@ trailValP(e::word)::Int = Int(e >> 3)
 
 # ── unification: return codes, the occurs-check flag, backtrack marks ──────────────────────────
 # PORT: pl-incl.h boolex_t
-# DIVERGES: only the codes the ported unifier, clause compiler and local stack return. The other
-# stack-overflow codes are not ported: there is no global, trail or argument stack of fixed size.
+# DIVERGES: only the codes the ported unifier, clause compiler and stack shifter return: `ARGUMENT_OVERFLOW` (the argument stack
+# doubles, src/pl-alloc.jl) and `MEMORY_OVERFLOW` (an allocation Julia cannot make is its `OutOfMemoryError`) are not ported.
 "Success, failure, a stack overflow, or \"needs the compound algorithm\" (pl-incl.h `boolex_t`)."
 @enum boolex_t::Int8 begin
     BOOLEX_TRUE = 1             # logical success (= `true`)
     BOOLEX_FALSE = 0            # logical failure (= `false`)
     LOCAL_OVERFLOW = -1         # Local stack overflow
     GLOBAL_OVERFLOW = -2        # Global stack overflow (L1f f2)
+    TRAIL_OVERFLOW = -3         # Trail stack overflow
+    STACK_OVERFLOW = -5         # total stack limit overflow
     CHECK_INTERRUPT = -7        # Procedure was signalled (G1-C: the analysis' interrupt test, pl-comp.c:971-974)
     DO_COMPOUND = -8            # need more general algorithm
     NOT_CALLABLE = -9           # pl-comp.c
@@ -734,8 +817,19 @@ end
 # `Procedure` pointer itself (user, 2026-10-04: decoding stays local to the clause, as with the
 # literals). The source-file fields (`line_no`, `source_no`, `owner_no`) since R1f; no `references` (no
 # reference-counted clause references) and no `tr_erased_no` (transactions); `code_size` is the
-# length of `codes`. D is the predicate's type — `definition{T}` — a parameter only to break the
+# length of `codes`. `shared_base` is the target's field (af9e2e7e pl-incl.h:1587): upstream's `code_size` narrows to `clsize_t` and
+# `shared_base` takes the other half of that word, so `sizeofClause` stays 8 words + the code. D is the predicate's type — `definition{T}` — a parameter only to break the
 # struct cycle.
+# DECLARED DIVERGENCE (audit D-1447 item 1, Q2; GAP-W2): the five functions of the reference count, `acquire_clause` (pl-proc.c:1202,
+# `ATOMIC_INC(&cl->references)`), `release_clause` (:1207-1218: at 0, subtract the clause's size from `GD->clauses.erased_size`, decrement
+# `erased`, `reclaimRetracted`, `freeClause`), `freeClauseRef`, `lingerClauseRef` (push a reference on `GD->clauses.lingering`) and
+# `gcClauseRefs` (:1282-1318: take the lingering list by compare-and-swap, `freeClauseRef` each reference whose predicate is not in
+# `predicates_in_use()`, `lingerClauseRef` the others) have no function here: a `ClauseRef` holds its `Clause`, so a clause a running
+# frame or a program-held reference reaches stays alive by Julia's collector, and the unlinked reference is dropped where upstream
+# lingers it (src/pl-index.jl `lingerClauseRef` comments, src/pl-proc.jl `cleanDefinition!`). What Julia does is pinned by
+# test/core_lang/test_misc4.jl `t_ref_held` / `t_ref_live` (on wip/misc4, stack S14: a clause reference the program holds keeps the erased clause readable);
+# the C behaviour beside it: the clause is freed when its count reaches 0. The totals `erased` and `erased_size` are kept per definition
+# (`sizeof_erased_clauses`, src/pl-proc.jl), not globally.
 """
 A clause (pl-incl.h `struct clause`): its predicate, generations, frame size, flags, VM code, and
 the literals and procedures that code refers to.
@@ -753,6 +847,7 @@ mutable struct clause{T, D}
     line_no::UInt32                 # Source line-number
     source_no::UInt32               # Index of source-file
     owner_no::UInt32                # Index of owning source-file
+    shared_base::clsize_t           # First shared slot (CL_SHARED_SLOTS); 0 when the flag is clear
 end
 
 # DIVERGES: a clause is hashed by its address, as upstream's `newHTablePW` tables (`tr->clauses`, pl-transaction.c:120)
@@ -785,6 +880,20 @@ mutable struct clause_bucket{R}
     dirty::UInt32               # # of garbage clauses
 end
 clause_bucket{R}() where {R} = clause_bucket{R}(nothing, nothing, word(0), UInt32(0))
+
+# The anonymous struct `GD->clause_index` (pl-global.h:420-425): the parameters of the clause indexing, settable through the
+# `ci_*` flags (`ci_set_flag`). Here and not in src/pl-global.jl because `index_context` (src/pl-index.jl) holds it. DIVERGES:
+# C's `int` fields are `Int`s holding a value in C `int`'s range (`PL_get_integer_ex` checks it); a comparison with an unsigned
+# count converts as C does (`% UInt32`, src/pl-index.jl).
+"The parameters of the clause indexing of one database (pl-global.h `GD->clause_index`)."
+mutable struct clause_index_conf
+    min_speedup::Float32                            # minimal speedup for an index
+    max_var_fraction::Float32                       # largest fraction of clauses with a variable
+    min_speedup_ratio::Float32                      # minimal #clauses/speedup
+    max_lookahead::Int                              # clauses looked ahead for an alternative
+    min_clauses::Int                                # index only above this many clauses
+end
+clause_index_conf() = clause_index_conf(0.0f0, 0.0f0, 0.0f0, 0, 0)    # initClauseIndexing! sets them
 
 # PORT: pl-incl.h clause_index
 "A hash index over one or more arguments (pl-incl.h `struct clause_index`)."
@@ -840,6 +949,7 @@ struct PL_code_data
     undef::Vector{code}         # S_UNDEF
     dynamic::Vector{code}       # S_DYNAMIC
     incr_dynamic::Vector{code}  # S_INCR_DYNAMIC (TAB1 TB6)
+    thread_local::Vector{code}  # S_THREAD_LOCAL (S13BRK2)
     multifile::Vector{code}     # S_MULTIFILE
     staticp::Vector{code}       # S_STATIC
     wrapper::Vector{code}       # S_WRAP: the supervisor of a closure's copy of a wrapped predicate (TAB1-min)
@@ -885,15 +995,16 @@ const EV_CALLBACK_VOID = UInt32(0x1)
 const P_EVENT_ROLLBACK = UInt32(0x0001)
 
 # PORT: pl-copyterm.h fastheap_term
-# DIVERGES: the fields of the term's `record` (src/pl-rec.jl `compileTermToHeap`), where upstream keeps the relocatable
-# cells of a stack copy (`data_len`, `term_len`, `flags`, `data`): the kernel has no word stacks to copy back from.
-# Representation only: a fast heap term puts a fresh copy of the term on the stacks.
+# DIVERGES: the indirects are the term type's values in a vector of their own (`values`; a cell names its value by number), where
+# upstream copies their words behind the term's (`data[term_len..data_len)`): an indirect is a value-table entry here, not words
+# on the stack. `data_len` is upstream's count, the cells and one box for each value.
 "A term copied off the stacks for quick copying back (pl-copyterm.h `fastheap_term`): see `term_to_fastheap`."
 struct fastheap_term{T}
-    gsize::Int                                          # (the record's global stack size)
-    nvars::Int                                          # (the record's number of variables)
-    code::Vector{UInt8}                                 # (the record's code)
-    values::Vector{T}                                   # (the record's indirects)
+    data_len::Int                                       # total cells
+    term_len::Int                                       # tagged cells; then indirects
+    flags::UInt32                                       # FH_*
+    data::Vector{word}                                  # the actual data
+    values::Vector{T}                                   # (the indirects)
 end
 
 # PORT: pl-event.h event_callback
@@ -923,13 +1034,17 @@ struct event_function{F, C}
 end
 
 # PORT: pl-event.h event_list
-# DIVERGES: a vector of the callbacks, the first handler first (upstream's `head` ... `tail` chain); no `lock`
-# (no threads).
+# DIVERGES: a vector of the callbacks, the first handler first (upstream's `head` ... `tail` chain); the recursive mutex
+# `lock` is a `ReentrantLock` (also reentrant).
 "The listeners of one event (pl-event.h `struct event_list`), in the order they are called."
 mutable struct event_list{T, D}
     callbacks::Vector{event_callback{T, D}}             # head, … , tail
+    const lock::ReentrantLock                           # lock (recursiveMutex)
+    event_list{T, D}() where {T, D} = new{T, D}(event_callback{T, D}[], ReentrantLock())
+    function event_list{T, D}(callbacks::Vector{event_callback{T, D}}) where {T, D}
+        return new{T, D}(callbacks, ReentrantLock())
+    end
 end
-event_list{T, D}() where {T, D} = event_list{T, D}(event_callback{T, D}[])
 
 # PORT: pl-tabling.h TP_TABLED
 "`table_props.flags`: the predicate is tabled (pl-tabling.h)."
@@ -1000,6 +1115,28 @@ struct local_definitions{D}
     blocks::Vector{ldef_block{D}}                       # blocks[b + 1]: block b
 end
 
+# PORT: pl-alloc.h linger_list
+# DIVERGES: TYPE: a record of upstream's four members, as a linked list through `next`; `generation` is the global generation the
+# object was lingered in (`gen_t`). `object` is the object's `objectid` (a supervisor's codes: the codes, see below) and `unalloc` the `LINGER_*` number of the function
+# upstream stores (`void (*unalloc)(void *)`), the same table-index idiom as `impl_foreign_function`: the five functions the
+# lingering of a definition uses (pl-index.c `vfree_clause_list_ref`, `unalloc_index_array`, `unalloc_ci`; pl-wrap.c
+# `free_wrapper_cref`; pl-supervisor.c `free_codes_ptr`) return heap blocks to the allocator, which Julia's garbage collector owns, so for the
+# first four the list records WHAT lingered and WHEN (the observable part: `free_lingering` drops by generation) and holds no
+# reference that would keep the object alive (for an index and a clause list `object` is the number of realised index tables in it, what
+# `unalloc_ci` and `vfree_clause_list_ref` add to `indexes_destroyed`). `free_codes_ptr` also gives back the two atom references of a wrapper supervisor: its cell holds
+# the codes, and `free_lingering!` empties the cell when they are freed. THREAD: upstream links a new cell at the head
+# with a compare-and-swap loop; here the head is written plainly, so a second thread lingering on the same definition at the same
+# time can lose a cell (no object is lost; the atoms of a lost wrapper supervisor stay counted, so they are kept), and `free_lingering!`
+# unlinking while another thread links is the same race the CAS loop closes upstream: a cell that comes back is empty, so nothing is
+# given back twice.
+"A cell of a definition's lingering list (pl-alloc.h `struct linger_list`): when and what lingered."
+mutable struct linger_list
+    next::Union{Nothing, linger_list}                       # Next lingering object
+    generation::gen_t                                       # Linger generation
+    object::Union{UInt, Vector{code}}                       # The lingering data (its `objectid`, its number of index tables, or a supervisor's codes)
+    unalloc::Int                                            # actually free the object (a `LINGER_*` number)
+end
+
 # PORT: pl-incl.h definition
 # DIVERGES: `functor` (a pointer into SWI's functor table) is its parts here — the name's `sym_key`,
 # the arity, and the name itself (`name`, the symbol: an error term names the predicate) — as there
@@ -1030,13 +1167,15 @@ mutable struct definition{T}
     impl_foreign_function::Int                              # impl.foreign.function (0: none)
     module_::Int                                            # module (an index: see below)
     shared::Int                                             # #procedures sharing this def
+    lingering::Union{Nothing, linger_list}                  # Associated lingering objects (STRUCT-C; nothing: NULL)
     events::Union{Nothing, event_list{T, definition{T}}}    # Forward update events (EV1; nothing: NULL)
     tabling::Union{Nothing, table_props}                    # Extended properties for tabling (TAB1-min; nothing: NULL)
     last_modified::gen_t                                    # Generation I was last modified (THR-A29)
     local_::Union{Nothing, local_definitions{definition{T}}}    # impl.local.local: the localised instances of a P_THREAD_LOCAL predicate (THR-T14; nothing: NULL)
 end
-# DIVERGES (no upstream function): `events`, `tabling`, `last_modified` and `local_` are NULL (0) in a new definition, as upstream's memset: the
-# constructors of the definition's other fields do not name them.
+# DIVERGES (no upstream function): `lingering`, `events`, `tabling`, `last_modified` and `local_` are NULL (0) in a new definition, as upstream's memset: the
+# constructors of the definition's other fields do not name them. `lingering` stands between `shared`/`module` and `events` as in
+# upstream's order (pl-incl.h:1834).
 definition{T}(
     functor_name, arity, impl_clauses, flags, name, codes, codes_crefs, code_data,
     impl_foreign_function,
@@ -1044,8 +1183,34 @@ definition{T}(
 ) where {T} = definition{T}(
     functor_name, arity, impl_clauses, flags, name, codes, codes_crefs, code_data,
     impl_foreign_function,
-    module_, shared, nothing, nothing, gen_t(0), nothing
+    module_, shared, nothing, nothing, nothing, gen_t(0), nothing
 )
+
+# PORT: pl-mutex.h counting_mutex
+# (pl-mutex.h:151-159 at the pin)
+# DIVERGES (TH1-B, representation only): (1) the type is declared here, not in src/pl-thread.jl, because the field types of
+# `module_t.mutex` and `PL_global_data.mutexes` must exist before those structs. (2) `mutex` is a `ReentrantLock` (upstream: a `simpleMutex`);
+# `owner` is the task that holds it (`nothing`: free), which `PL_LOCK` reads to turn a relock into an error. (3) `next` and
+# `prev` (the chain of allocated mutexes) are not kept: the table is a vector. (4) `Base.deepcopy_internal` gives a copy of the
+# database its own unlocked mutex of the same name and the counters at 0: a lock object is never shared between two databases.
+"A counted mutex (pl-mutex.h `struct counting_mutex`): the lock, its name, how often it was taken, how many holds are open and how often taking it collided."
+mutable struct counting_mutex
+    mutex::ReentrantLock                                # mutex itself (made anew by `reinit_threads_after_fork`)
+    const name::String                                  # name of the mutex
+    count::UInt64                                       # # times locked
+    lock_count::UInt32                                  # # holds open (upstream's comment reads "times unlocked")
+    collisions::UInt32                                  # # contentions
+    @atomic owner::Union{Nothing, Task}                 # the task holding the lock
+end
+counting_mutex(name::AbstractString) =
+    counting_mutex(ReentrantLock(), String(name), UInt64(0), UInt32(0), UInt32(0), nothing)
+
+function Base.deepcopy_internal(cm::counting_mutex, stay::IdDict)
+    haskey(stay, cm) && return stay[cm]::counting_mutex
+    y = counting_mutex(cm.name)
+    stay[cm] = y
+    return y
+end
 
 # PORT: pl-thread.h thread_dcell
 # DIVERGES (representation only; THR-A26): `ld` is held as the `AbstractLocalData` of the thread (`PL_local_data` is defined after this file; the readers
@@ -1072,6 +1237,307 @@ function thread_wait_area()
     return thread_wait_area(m, Threads.Condition(m), nothing, nothing)
 end
 
+# PORT: pl-incl.h list_cell
+# DIVERGES: TYPE: parametric in the value (`void *value` upstream; the module's lingering list holds `definition`s): an immutable cell,
+# a linked list through `next` (nothing: NULL). A cell is never changed after it is linked, as upstream's. The kernel's other
+# `ListCell` list, `module.supers`, is a `Vector{Int}` replaced whole (see `module_t`). MEMORY/THREAD: the cell holds the definition, so the garbage collector keeps it until
+# the list is dropped (`freeLingeringDefinitions`), as upstream keeps it until `unallocModule`; a second thread that still runs a
+# lingered definition reads a live object (upstream lingers the definition for the same purpose).
+"A cell of a singly linked list (pl-incl.h `struct list_cell`): the module's lingering definitions."
+struct list_cell{V}
+    value::V                                                # object in the cell
+    next::Union{Nothing, list_cell{V}}                      # next in chain
+end
+
+# ORIGINAL (S13PTAB): the type of `module_t.procedures`, for upstream's `Table` from functor to procedure (`m->procedures`,
+# os/pl-table.c). src/os/pl-table.jl ports that table word to word; here a value is a Julia object, so the table is written as `trie_table`
+# is: a read takes no lock and allocates nothing, a writer holds `lock`. As upstream, a name once written to a slot of a KVS keeps the
+# slot, a deleted entry loses its value only, and a full KVS is copied to a larger one.
+# DIVERGES: upstream's writers compare-and-swap and help each other to copy; here the one writer copies the entries and then stores `kvs`
+# (release). A reader takes `used[i]` (acquire) before `names[i]` and `values[i]`, which the writer stored first. A reader that still holds
+# the old KVS answers as before the change. An enumeration walks the KVS it began with: an entry added meanwhile may be missing, as
+# upstream's. Hash and growth are those of `Dict` (the type before this one), so the order of an enumeration stays what it was.
+# A copy of a database gets a table and a lock of its own.
+# Since S13MODLK the key type is a parameter: `module_t.operators` (atom to operator, `m->operators`) is a `name_table{UInt64}`.
+"The slots of a `name_table` (upstream's `KVS`)."
+mutable struct name_kvs{K, P}
+    const names::Memory{K}                              # the names; read only where `used` is set
+    const used::AtomicMemory{UInt8}                     # 1: the slot has its name, for as long as the KVS lives
+    const values::AtomicMemory{Union{Nothing, P}}       # the values; nothing: the entry was deleted
+    filled::Int                                         # # slots with a name (read and written under the table's lock)
+end
+function name_kvs{K, P}(len::Int) where {K, P}
+    used = AtomicMemory{UInt8}(undef, len)
+    for i in 1:len
+        @atomic :monotonic used[i] = 0x00
+    end
+    return name_kvs{K, P}(
+        Memory{K}(undef, len), used,
+        AtomicMemory{Union{Nothing, P}}(undef, len), 0
+    )
+end
+
+"Values by name: a write takes the lock, a read takes none."
+mutable struct name_table{K, P} <: AbstractDict{K, P}
+    @atomic kvs::name_kvs{K, P}                         # the slots in use
+    @atomic count::Int                                  # # entries
+    const lock::ReentrantLock                           # the writers'
+end
+name_table{K, P}() where {K, P} =
+    name_table{K, P}(name_kvs{K, P}(16), 0, ReentrantLock())
+
+"The procedures of a module by functor (`m->procedures`, `m->public`)."
+const procedure_table{P} = name_table{Tuple{UInt64, Int}, P}
+"The slots of a `procedure_table`."
+const procedure_kvs{P} = name_kvs{Tuple{UInt64, Int}, P}
+
+# ORIGINAL (S13PTAB): the slot where the search for `name` begins (the length is a power of two).
+(_procedure_home(kvs::name_kvs{K}, name::K)::Int) where {K} =
+    ((hash(name) % Int) & (length(kvs.used) - 1)) + 1
+
+# ORIGINAL (S13PTAB): the slot that has `name`, or minus the free slot that ends the search (a KVS always has one).
+function _procedure_slot(kvs::name_kvs{K}, name::K)::Int where {K}
+    i = _procedure_home(kvs, name)
+    while (@atomic :acquire kvs.used[i]) != 0x00
+        kvs.names[i] == name && return i
+        i = (i & (length(kvs.used) - 1)) + 1
+    end
+
+    return -i
+end
+
+# ORIGINAL (S13PTAB): fill the free slot `i`; `used` last, so a reader that sees it sees the name and the value.
+function _procedure_fill!(
+    kvs::name_kvs{K, P}, i::Int, name::K, value::P
+)::Nothing where {K, P}
+    kvs.names[i] = name
+    @atomic :release kvs.values[i] = value
+    @atomic :release kvs.used[i] = 0x01
+    kvs.filled += 1
+    return nothing
+end
+
+# ORIGINAL (S13PTAB): give the table a KVS of `len` slots (at least) with its entries; the caller holds the lock.
+function _procedure_grow!(t::name_table{K, P}, len::Int)::name_kvs{K, P} where {K, P}
+    kvs = @atomic :acquire t.kvs
+    new_kvs = name_kvs{K, P}(nextpow(2, max(16, len)))
+    for i in 1:length(kvs.used)
+        (@atomic :acquire kvs.used[i]) == 0x00 && continue
+        value = @atomic :acquire kvs.values[i]
+        value === nothing && continue                   # deleted: not copied
+        name = kvs.names[i]
+        _procedure_fill!(new_kvs, -_procedure_slot(new_kvs, name), name, value)
+    end
+    @atomic :release t.kvs = new_kvs
+    return new_kvs
+end
+
+# ORIGINAL (S13PTAB): associate `name` with `value`, whatever it had; the caller holds the lock.
+function _procedure_put!(
+    t::name_table{K, P}, name::K, value::P
+)::Nothing where {K, P}
+    kvs = @atomic :acquire t.kvs
+    i = _procedure_slot(kvs, name)
+    n = @atomic :acquire t.count
+    if i > 0
+        deleted = (@atomic :acquire kvs.values[i]) === nothing
+        @atomic :release kvs.values[i] = value
+        deleted && (@atomic :release t.count = n + 1)
+        return nothing
+    end
+
+    while (-i - _procedure_home(kvs, name)) & (length(kvs.used) - 1) >=
+          max(16, length(kvs.used) >> 6)                # a long search: a larger KVS, as `Dict`
+        kvs = _procedure_grow!(t, length(kvs.used) * (n > 64000 ? 2 : 4))
+        i = _procedure_slot(kvs, name)
+    end
+    _procedure_fill!(kvs, -i, name, value)
+    @atomic :release t.count = n + 1
+    if kvs.filled * 3 > length(kvs.used) * 2            # more than 2/3 full, deleted entries included
+        _procedure_grow!(t, (n + 1) * (n + 1 > 64000 ? 2 : 4))
+    end
+    return nothing
+end
+
+# ORIGINAL (S13PTAB): `addHTable` (os/pl-table.c) on this table; the method on a `Table` of words is the port (src/os/pl-table.jl).
+"""
+    addHTable(t, name, value) -> P
+
+Add `name` with `value` if `name` is not in the table: `value` if it was added, else the value `name` already had.
+"""
+function addHTable(t::name_table{K, P}, name::K, value::P)::P where {K, P}
+    lock(t.lock)
+    try
+        old = get(t, name, nothing)
+        old === nothing || return old
+        _procedure_put!(t, name, value)
+    finally
+        unlock(t.lock)
+    end
+
+    return value
+end
+
+function Base.get(t::name_table{K}, name::K, default) where {K}
+    kvs = @atomic :acquire t.kvs                        # no lock: the slots of one KVS throughout
+    i = _procedure_slot(kvs, name)
+    i > 0 || return default
+    value = @atomic :acquire kvs.values[i]
+    return value === nothing ? default : value
+end
+Base.haskey(t::name_table{K}, name::K) where {K} = get(t, name, nothing) !== nothing
+function Base.getindex(t::name_table{K, P}, name::K)::P where {K, P}
+    value = get(t, name, nothing)
+    value === nothing && throw(KeyError(name))
+    return value
+end
+function Base.setindex!(
+    t::name_table{K, P}, value::P, name::K
+)::name_table{K, P} where {K, P}
+    lock(t.lock)
+    try
+        _procedure_put!(t, name, value)
+    finally
+        unlock(t.lock)
+    end
+
+    return t
+end
+function Base.delete!(
+    t::name_table{K, P}, name::K
+)::name_table{K, P} where {K, P}
+    lock(t.lock)
+    try
+        kvs = @atomic :acquire t.kvs
+        i = _procedure_slot(kvs, name)
+        if i > 0 && (@atomic :acquire kvs.values[i]) !== nothing
+            @atomic :release kvs.values[i] = nothing
+            @atomic :release t.count = (@atomic :acquire t.count) - 1
+        end
+    finally
+        unlock(t.lock)
+    end
+
+    return t
+end
+
+Base.length(t::name_table) = @atomic :acquire t.count
+# the number may change while the entries are read: `collect` must not take it for the length of the answer
+Base.IteratorSize(::Type{<:name_table}) = Base.SizeUnknown()
+Base.IteratorSize(::Type{<:Base.KeySet{<:Union{UInt64, Tuple{UInt64, Int}}, <:name_table}}) = Base.SizeUnknown()
+Base.IteratorSize(::Type{<:Base.ValueIterator{<:name_table}}) = Base.SizeUnknown()
+function Base.iterate(t::name_table)
+    kvs = @atomic :acquire t.kvs
+    return iterate(t, (kvs, 1))
+end
+function Base.iterate(
+    ::name_table{K, P}, state::Tuple{name_kvs{K, P}, Int}
+) where {K, P}
+    kvs, i = state
+    while i <= length(kvs.used)
+        if (@atomic :acquire kvs.used[i]) != 0x00
+            value = @atomic :acquire kvs.values[i]
+            value === nothing ||
+                return Pair{K, P}(kvs.names[i], value), (kvs, i + 1)
+        end
+        i += 1
+    end
+
+    return nothing
+end
+
+function Base.deepcopy_internal(t::name_table{K, P}, stay::IdDict) where {K, P}
+    haskey(stay, t) && return stay[t]::name_table{K, P}
+    y = name_table{K, P}()
+    stay[t] = y                                         # first: a procedure may lead back to its table
+    for (name, value) in t
+        y[name] = Base.deepcopy_internal(value, stay)::P
+    end
+
+    return y
+end
+
+# ORIGINAL (S13MODLK): `clearHTableWP` (os/pl-table.c) on this table: an enumeration that began before walks the entries as they were.
+function Base.empty!(t::name_table{K, P})::name_table{K, P} where {K, P}
+    lock(t.lock)
+    try
+        @atomic :release t.kvs = name_kvs{K, P}(16)
+        @atomic :release t.count = 0
+    finally
+        unlock(t.lock)
+    end
+
+    return t
+end
+
+# ORIGINAL (S13MODLK): the type of `module_t.public_order`. A writer holds the lock of the table whose keys these are (`m.public_.lock`); a
+# read takes none and walks the keys that were there when it began. A key is stored before `filled` (release) counts it.
+"The keys of a `key_order`, as far as they are stored."
+mutable struct key_log{K}
+    const names::Memory{K}                              # the keys; read only up to `filled`
+    @atomic filled::Int                                 # # keys stored
+end
+"Keys in the order they were added: a writer holds the lock of their table, a read takes none."
+mutable struct key_order{K}
+    @atomic log::key_log{K}                             # the keys in use
+end
+key_order{K}() where {K} = key_order{K}(key_log{K}(Memory{K}(undef, 16), 0))
+
+function Base.push!(o::key_order{K}, name::K)::key_order{K} where {K}
+    log = @atomic :acquire o.log
+    n = @atomic :acquire log.filled
+    if n == length(log.names)                           # full: a larger copy, published when it is complete
+        names = Memory{K}(undef, 2 * n)
+        copyto!(names, 1, log.names, 1, n)
+        names[n + 1] = name
+        @atomic :release o.log = key_log{K}(names, n + 1)
+        return o
+    end
+    log.names[n + 1] = name
+    @atomic :release log.filled = n + 1
+    return o
+end
+function Base.filter!(f::F, o::key_order{K})::key_order{K} where {F, K}
+    kept = key_order{K}()
+    for name in o
+        f(name) && push!(kept, name)
+    end
+    @atomic :release o.log = (@atomic :acquire kept.log)
+    return o
+end
+function Base.empty!(o::key_order{K})::key_order{K} where {K}
+    @atomic :release o.log = key_log{K}(Memory{K}(undef, 16), 0)
+    return o
+end
+Base.eltype(::Type{key_order{K}}) where {K} = K
+Base.IteratorSize(::Type{<:key_order}) = Base.SizeUnknown()     # as `name_table`: a key may be added meanwhile
+function Base.length(o::key_order)::Int
+    log = @atomic :acquire o.log
+    return @atomic :acquire log.filled
+end
+Base.isempty(o::key_order) = length(o) == 0
+function Base.iterate(o::key_order)
+    log = @atomic :acquire o.log
+    n = @atomic :acquire log.filled
+    return iterate(o, (log, n, 1))
+end
+function Base.iterate(::key_order{K}, state::Tuple{key_log{K}, Int, Int}) where {K}
+    log, n, i = state
+    i <= n || return nothing
+    return log.names[i], (log, n, i + 1)
+end
+
+function Base.deepcopy_internal(o::key_order{K}, stay::IdDict) where {K}
+    haskey(stay, o) && return stay[o]::key_order{K}
+    y = key_order{K}()
+    stay[o] = y
+    for name in o
+        push!(y, name)
+    end
+
+    return y
+end
+
 # PORT: pl-incl.h module as module_t
 # DIVERGES: a MUTABLE struct with upstream's fields (MOD1; audit D-0149, MQ1: `set_module/1`,
 # `add_import_module/3` and the flags of `set_prolog_flag/2` write a module after it is made). Per field:
@@ -1082,8 +1548,10 @@ end
 # `public_` (`public` is a contextual keyword of Julia 1.11) are keyed by the FUNCTOR — upstream's
 # `functor_t`, here the name's `sym_key` and the arity — and `public_order` (no upstream field) lists the public table's keys in the order they were added, as
 # `'\$module_property'(M, exports(L))` answers them (upstream's answer follows its hash table: D-0149 item 1);
-# `supers` are the super modules' indices, where upstream holds a list of pointers (the list is changed
-# in place; a module's supers number one or two); `operators` (since R1b) is the module's operator table,
+# `supers` are the super modules' indices, where upstream holds a list of pointers that is read without a lock
+# (S13SUPERS): DIVERGES: the vector is never changed in place; a writer stores a new one (`@atomic :release`) and a
+# reader takes one (`@atomic :acquire`) and walks that one, so it does not see a change made during its walk (a
+# module's supers number one or two); `operators` (since R1b) is the module's operator table,
 # keyed by the name's `sym_key`: each entry is pl-op.c's `operator` record — `type[3]`, `priority[3]`, by
 # `OP_PREFIX`, `OP_INFIX`, `OP_POSTFIX` — with its key atom, as a tuple (the record is pl-op.c's,
 # src/pl-op.jl); it is created with the module, where upstream allocates it at the first `op/3`;
@@ -1091,11 +1559,15 @@ end
 # (`SUPERVISOR(virgin)`). `line_no` is an `Int` (upstream: `unsigned int`).
 # Since THR-A26: `wait` (`module->wait`, the `thread_wait_area`, `nothing` until `thread_wait/2` or `thread_update/2` makes it). DIVERGES: it is
 # made by a check-and-set under `L_MISC` (`ensure_wait_area_module`), where upstream compare-and-swaps it.
-# NOT PORTED: `lingering` (a replaced definition is left to Julia's garbage collector), `mutex`
-# (no module lock), `hook` (`O_PROLOG_HOOK`). `code_size` is not kept up to date as clauses come and go (that is
-# the hot path of assert and retract, bench H1): `\$module_property/2` computes the kernel's own count
-# (src/pl-modul.jl `sizeof_module`), and `code_limit` stays 0 (`set_module(program_space(N))` refuses
-# N > 0: D-0149 MQ3). Named `module_t` (SWI-Prolog.h's own name for a module): `module` is a Julia keyword
+# `lingering` (since STRUCT-D, at upstream's place, between `supers` and `code_size`: pl-incl.h:2252 `ListCell lingering`) is the list of
+# the definitions this module replaced by importing and nothing shares any more (`lingerDefinition`, pl-proc.c:174), a `list_cell` list
+# of the definitions themselves, nothing for NULL; `freeLingeringDefinitions` (`unallocModule`) unallocates and drops it. The
+# DEFINITION's own `lingering` list is another member, ported since STRUCT-C (see `definition`).
+# `mutex` (S13MODLK; pl-modul.c:93 `allocSimpleMutex`) is what `LOCKMODULE` takes (src/pl-thread.jl); it is the last field here.
+# Still without code: `hook` (`O_PROLOG_HOOK`). `code_size` and
+# `code_limit` are in bytes, as upstream: procedures, definitions and clauses are added and subtracted at upstream's sites
+# (a clause loaded from a QLF state is not added, as upstream). THREAD: plain adds where upstream's are atomic.
+# Named `module_t` (SWI-Prolog.h's own name for a module): `module` is a Julia keyword
 # and `Module` Core's.
 "A module (pl-incl.h `struct module`): its name, class, file, procedures, exports, supers and flags."
 mutable struct module_t{T}
@@ -1104,11 +1576,12 @@ mutable struct module_t{T}
     const index::Int                                            # (its place in the module table)
     class::T                                                    # class of the module
     file::Int                                                   # file from which module is loaded
-    const procedures::Dict{Tuple{UInt64, Int}, procedure{definition{T}}}  # predicates of the module
-    const public_::Dict{Tuple{UInt64, Int}, procedure{definition{T}}}     # public predicates associated
-    const public_order::Vector{Tuple{UInt64, Int}}              # (the public table's keys, in order added)
-    const operators::Dict{UInt64, Tuple{T, NTuple{3, UInt8}, NTuple{3, Int16}}}  # local operator table
-    const supers::Vector{Int}                                   # Import predicates from here
+    const procedures::procedure_table{procedure{definition{T}}}  # predicates of the module (S13PTAB: read without a lock)
+    const public_::procedure_table{procedure{definition{T}}}     # public predicates associated (S13MODLK: read without a lock)
+    const public_order::key_order{Tuple{UInt64, Int}}           # (the public table's keys, in order added; written under `public_.lock`)
+    const operators::name_table{UInt64, Tuple{T, NTuple{3, UInt8}, NTuple{3, Int16}}}  # local operator table (S13MODLK: read without a lock)
+    @atomic supers::Vector{Int}                                 # Import predicates from here (never changed in place)
+    lingering::Union{Nothing, list_cell{definition{T}}}         # Lingering definitions (STRUCT-D; nothing: NULL)
     code_size::Int                                              # #Bytes used for its procedures
     code_limit::Int                                             # Limit for code_size
     level::Int                                                  # Distance to root (root=0)
@@ -1119,33 +1592,149 @@ mutable struct module_t{T}
     last_modified::gen_t                                        # Generation I was last modified
     const code_data::PL_code_data                               # the database's shared supervisors
     wait::Union{Nothing, thread_wait_area}                      # Manage waiting threads (THR-A26)
+    const mutex::counting_mutex                                 # Mutex to lock module (S13MODLK)
 end
 # DIVERGES (no upstream function): `wait` is NULL in a new module, as upstream's memset: the constructors name every other field.
+# A module may be named by a blob (`'$set_source_module'(Stream)`): its mutex then has the name of the blob's type, where upstream
+# copies the bytes of the blob; the name is for the lock statistics only (S13MODLK).
 module_t{T}(
     name, atom, index, class, file, procedures, public_, public_order, operators, supers,
+    lingering,
     code_size, code_limit, level, line_no, flags, var_prefix, references, last_modified,
     code_data
 ) where {T} = module_t{T}(
     name, atom, index, class, file, procedures, public_, public_order, operators,
-    supers,
+    supers, lingering,
     code_size, code_limit, level, line_no, flags, var_prefix, references, last_modified,
-    code_data, nothing
+    code_data, nothing,
+    counting_mutex(is_blob(atom) ? String(blob_type(atom)) : sym_text(atom))    # m->mutex = allocSimpleMutex(PL_atom_chars(m->name))
 )
+
+# ORIGINAL (S13SUPERS): `deepcopy` of a module (`copy_global_data`). Base's own method reads every field with a plain `getfield`,
+# which names no order for the `@atomic` field `supers`; this is that method with the order named.
+function Base.deepcopy_internal(m::module_t{T}, stay::IdDict) where {T}
+    haskey(stay, m) && return stay[m]::module_t{T}
+    y = ccall(:jl_new_struct_uninit, Any, (Any,), module_t{T})::module_t{T}
+    stay[m] = y                                         # first: a procedure may lead back to its module
+    for i in 1:fieldcount(module_t{T})
+        x = Base.isfieldatomic(module_t{T}, i) ? getfield(m, i, :acquire) : getfield(m, i)
+        isbits(x) || (x = Base.deepcopy_internal(x, stay))
+        ccall(:jl_set_nth_field, Cvoid, (Any, Csize_t, Any), y, i - 1, x)
+    end
+
+    return y
+end
+
+# ORIGINAL: LK-ONLY — the number of block slots of a `module_blocks`: blocks double in size, so 32 hold any module count.
+const MODULE_BLOCKS = 32
+
+# ORIGINAL: LK-ONLY — the module records by index (S13GDMOD). Upstream has no such index: a `Module` is a pointer, so a reader needs
+# nothing. Here a definition holds an index and `gd.modules[i]` reads it without a lock while a thread that holds `L_MODULE` adds: a
+# `Vector` that `push!` may move is not safe for that. Block `k` (from 0, `blocks[k + 1]`) holds the indices `2^k .. 2^(k+1)-1`; a block
+# never moves and `blocks` is never resized. `count` is stored with release order after the entry and its block, and read with acquire.
+# One writer at a time. `empty!` only sets the count to 0: the blocks keep their records until they are written again.
+# Since S13QREFS also the type of the registries whose numbers stand in for the C's pointers (`queue_refs`, `mutex_refs`, …): their
+# writers are many threads, which add with `registry_add!` (under `lock`); `refs[i] = x` replaces a published entry and needs no lock,
+# as a slot never moves.
+"""
+Records by number: a table of blocks that never move, read without a lock while one writer at a time `push!`es.
+"""
+mutable struct module_blocks{M} <: AbstractVector{M}
+    const blocks::Vector{Union{Nothing, Vector{M}}}             # never resized
+    @atomic count::Int                                          # # records
+    const lock::ReentrantLock                                   # the writers' of `registry_add!`; a leaf lock
+end
+
+# ORIGINAL: LK-ONLY — an empty `module_blocks`.
+module_blocks{M}() where {M} =
+    module_blocks{M}(
+        fill!(Vector{Union{Nothing, Vector{M}}}(undef, MODULE_BLOCKS), nothing), 0, ReentrantLock()
+    )
+
+# ORIGINAL: LK-ONLY — the published count.
+Base.size(a::module_blocks) = (@atomic(:acquire, a.count),)
+
+# ORIGINAL: LK-ONLY — linear indexing.
+Base.IndexStyle(::Type{<:module_blocks}) = IndexLinear()
+
+# ORIGINAL: LK-ONLY — the record `i`. The acquire read is not a bounds check that `@inbounds` may drop: it orders the block reads.
+function Base.getindex(a::module_blocks{M}, i::Int)::M where {M}
+    n = @atomic :acquire a.count
+    (i - 1) % UInt < n % UInt || throw(BoundsError(a, i))
+    k = MSB(i)
+    return (a.blocks[k + 1]::Vector{M})[i - (1 << k) + 1]
+end
+
+# ORIGINAL: LK-ONLY — add a record at the end. The caller is the only writer (`L_MODULE`).
+function Base.push!(a::module_blocks{M}, m::M) where {M}
+    i = (@atomic :monotonic a.count) + 1
+    k = MSB(i)
+    block = a.blocks[k + 1]
+    if block === nothing
+        block = Vector{M}(undef, 1 << k)
+        a.blocks[k + 1] = block
+    end
+    block[i - (1 << k) + 1] = m
+    @atomic :release a.count = i                                # publish
+    return a
+end
+
+# ORIGINAL: LK-ONLY — no records.
+function Base.empty!(a::module_blocks)
+    @atomic :release a.count = 0
+    return a
+end
+
+# ORIGINAL: LK-ONLY — replace the published record `i`; the block does not move, so a concurrent add loses nothing.
+function Base.setindex!(a::module_blocks{M}, x, i::Int) where {M}
+    n = @atomic :acquire a.count
+    (i - 1) % UInt < n % UInt || throw(BoundsError(a, i))
+    k = MSB(i)
+    (a.blocks[k + 1]::Vector{M})[i - (1 << k) + 1] = x
+    return a
+end
+
+# ORIGINAL: LK-ONLY — add `x` to a registry several threads add to: its number, which no other thread gets (upstream: the pointer).
+"Add `x` at the end of `a` under its lock and return its number."
+function registry_add!(a::module_blocks{M}, x)::Int where {M}
+    lock(a.lock)
+    try
+        push!(a, x)
+        return @atomic :monotonic a.count
+    finally
+        unlock(a.lock)
+    end
+end
+
+# ORIGINAL: LK-ONLY — a copy of a database gets a table and a lock of its own. Base's method reads every field with a plain
+# `getfield`, which names no order for the `@atomic` field `count`.
+function Base.deepcopy_internal(a::module_blocks{M}, stay::IdDict) where {M}
+    haskey(stay, a) && return stay[a]::module_blocks{M}
+    y = module_blocks{M}()
+    stay[a] = y                                         # first: a record may name the table
+    for x in a
+        push!(y, Base.deepcopy_internal(x, stay)::M)
+    end
+
+    return y
+end
 
 # PORT: pl-global.h modules as module_table
 # DIVERGES: upstream's `GD->tables.modules` (a hash table by name, made by pl-modul.c `initModules`) is a
-# `Vector{module_t}` here (a module's `index` is its place; a module is never removed from it: definitions
+# `module_blocks` here (above; a module's `index` is its place; a module is never removed from it: definitions
 # hold the index, and `destroyModule` takes the NAME out of `names`) and the name index, `names`, which is
-# upstream's hash table (D-0149 MQ1/M2). It is an `AbstractVector`, so `gd.modules[i]`, `length(gd.modules)`
-# and iteration are the vector's, and nothing that read the vector changed; the name lookup (src/pl-modul.jl
+# upstream's hash table (D-0149 MQ1/M2): a `name_table` from the name to the module (S13MODNAME), read
+# without a lock while a thread that holds `L_MODULE` adds. It is an `AbstractVector`, so `gd.modules[i]`, `length(gd.modules)`
+# and iteration are the array's, read without a lock too (S13GDMOD); the name lookup (src/pl-modul.jl
 # `isCurrentModule`) reads `names`. Enumeration is in creation order, where upstream's follows its hash
 # table (D-0149 item 1).
 "The modules of a database (pl-modul.c `GD->tables.modules`): in creation order, and by name."
 struct module_table{T} <: AbstractVector{module_t{T}}
-    modules::Vector{module_t{T}}                                # (in creation order)
-    names::Dict{UInt64, Int}                                    # name (a sym_key) → the module's index
+    modules::module_blocks{module_t{T}}                         # (in creation order)
+    names::name_table{UInt64, module_t{T}}                      # name (a sym_key) → the module (lookupHTableWP)
 end
-module_table{T}() where {T} = module_table{T}(module_t{T}[], Dict{UInt64, Int}())
+module_table{T}() where {T} =
+    module_table{T}(module_blocks{module_t{T}}(), name_table{UInt64, module_t{T}}())
 Base.size(t::module_table) = size(t.modules)
 Base.IndexStyle(::Type{<:module_table}) = IndexLinear()
 Base.getindex(t::module_table, i::Int) = t.modules[i]
@@ -1298,6 +1887,24 @@ clause_choice{R}() where {R} = clause_choice{R}(nothing, word(0))
 # PORT: pl-incl.h Clause
 "A clause of terms `T` (pl-incl.h `Clause`)."
 const Clause{T} = clause{T, definition{T}}
+
+# PORT: pl-comp.c break_point
+# DIVERGES: the clause's position is its `offset`, 0-based as the Prolog `'$break_at'/3` sees it, where upstream's table is keyed by
+# the instruction's address; `saved_instruction` is the word the break replaced. The table is `gd.comp_breakpoints`, a vector in
+# the order the break-points were set (upstream: a hash table, `GD->comp.breakpoints`). `serial` is ours: it grows along the vector, so
+# an enumeration (`'$current_break'/2`) goes on at the right entry when one before it was cleared, as upstream's `TableEnum` does.
+"""
+One break-point (pl-comp.c `break_point`): the clause, the offset of the instruction and the instruction the
+break replaced.
+"""
+struct break_point{T}
+    clause::Clause{T}                   # Associated clause
+    offset::Int                         # Offset of the instruction
+    saved_instruction::code             # The instruction saved
+    serial::Int                         # its place in the order the break-points were set (0: put in the table by hand)
+end
+break_point{T}(clause, offset, saved_instruction) where {T} =
+    break_point{T}(clause, offset, saved_instruction, 0)
 # PORT: pl-incl.h ClauseList
 "A clause list of terms `T` (pl-incl.h `ClauseList`)."
 const ClauseList{T} = clause_list{Clause{T}}
@@ -1509,12 +2116,24 @@ const TAGEX_VAR = TAG_VAR | STG_STATIC
 # PORT: pl-data.h TAGEX_INDIRECT_FLOAT
 "The extended tag of a float indirect (pl-data.h): `TAG_FLOAT|STG_GLOBAL`."
 const TAGEX_INDIRECT_FLOAT = TAG_FLOAT | STG_GLOBAL
+# PORT: pl-data.h TAGEX_COUNT
+"The number of tagex values: `tagex` is in `0:TAGEX_COUNT-1` (pl-data.h; 32 before the variant bit)."
+const TAGEX_COUNT = 64
 # PORT: pl-data.h TAGEX_INDIRECT_INT
-"The extended tag of an integer indirect (pl-data.h): `TAG_INTEGER|STG_GLOBAL`."
+"The extended tag of an MPZ (int64) integer indirect (pl-data.h): `TAG_INTEGER|STG_GLOBAL`."
 const TAGEX_INDIRECT_INT = TAG_INTEGER | STG_GLOBAL
+# PORT: pl-data.h TAGEX_INDIRECT_MPQ
+"The extended tag of a rational indirect (pl-data.h): `KIND_MPQ|STG_GLOBAL`."
+const TAGEX_INDIRECT_MPQ = KIND_MPQ | STG_GLOBAL
+# PORT: pl-data.h TAGEX_PTRINT
+"The extended tag of a pointer integer (pl-data.h): `TAG_INTEGER|STG_INLINE|VARIANT_BIT`."
+const TAGEX_PTRINT = TAG_INTEGER | STG_INLINE | VARIANT_BIT
 # PORT: pl-data.h TAGEX_INDIRECT_STRING
 "The extended tag of a string indirect (pl-data.h): `TAG_STRING|STG_GLOBAL`."
 const TAGEX_INDIRECT_STRING = TAG_STRING | STG_GLOBAL
+# PORT: pl-data.h TAGEX_VARINFO
+"The extended tag of a variable of the term being read (pl-data.h): `TAG_VAR|STG_RESERVED`."
+const TAGEX_VARINFO = TAG_VAR | STG_RESERVED
 # PORT: pl-data.h TAGEX_TRIE_RESERVED
 "The extended tag of a reserved trie key (pl-data.h): `TAG_VAR|STG_LOCAL`."
 const TAGEX_TRIE_RESERVED = TAG_VAR | STG_LOCAL
@@ -1670,22 +2289,89 @@ mutable struct trie_children_block
     index::Vector{UInt32}                               # 1<<index_bits slots holding the entry position+1 (0: empty)
 end
 
+# PORT: pl-allocpool.h alloc_pool
+# DIVERGES: the pool is freed by Julia's collector, so `freed` only records that `free_alloc_pool` ran; `name` is a `String`. Upstream charges
+# with an atomic addition; here the pool of the shared tables has a lock of its own, held for the addition only (the last in the lock order:
+# a trie or an edge set charges the pool while it holds a stripe), a private pool has `nothing` and takes no lock.
+"A memory pool with a limit (pl-allocpool.h `struct alloc_pool`): the table space charges its trie nodes to one."
+mutable struct alloc_pool
+    size::Int                                           # Current allocation
+    limit::Int                                          # Limit
+    name::String                                        # for appropriate error
+    freed::Bool                                         # Pool is freed
+    const lock::Union{Nothing, ReentrantLock}           # the lock of a pool that threads share
+end
+
 # PORT: pl-trie.h trie_node_chunk
 # DIVERGES: the chunk is bookkeeping for the sizes the oracle observes (`stat_trie`: `bytes`) and for the free-list
-# discipline of `alloc_trie_node`; the nodes themselves live in `trie.nodes`. `gprev`, `gnext`, `pool` are not kept (the global
-# chunk list is atom-GC's: `markAtomsInTries`, no-op here, see src/pl-trie.jl); `free` is a node id.
+# discipline of `alloc_trie_node`; the nodes themselves live in `trie.nodes`, so `keys` holds the key of each of them for the atom-GC
+# (`markAtomsInTries` scans `nodes[]` upstream): slot `i` is the key of the node with chunk index `i - 1`, as `trie_node.key`, 0 for a
+# freed node. `free` is a node id. `used` is atomic: a key is written before `used` is released (upstream's MEMORY_RELEASE).
 "A chunk of trie nodes (pl-trie.h `trie_node_chunk`)."
 mutable struct trie_node_chunk
     next::Union{Nothing, trie_node_chunk}               # next (older) chunk of the trie
     free::Int                                           # free node ids, linked through `parent` (newest chunk only); 0: none
+    gprev::Union{Nothing, trie_node_chunk}              # Global chunk list
+    gnext::Union{Nothing, trie_node_chunk}
+    pool::Union{Nothing, alloc_pool}                    # Pool we are allocated from
     flags::UInt16                                       # CHUNK_*
     scans::UInt16                                       # # atom-GC scans that found it full
     bytes::UInt32                                       # allocated bytes
     size::UInt32                                        # allocated nodes
-    used::UInt32                                        # used nodes
+    @atomic used::UInt32                                # used nodes
     live::UInt32                                        # nodes in use
     nfree::UInt32                                       # free nodes (newest chunk only)
     sweep_at::UInt32                                    # sweep at nfree (newest chunk only)
+    const keys::Vector{word}                            # the keys of nodes[size]
+end
+
+# ORIGINAL: a copy of a database copies its chunks: they are linked in a list of any length (`gnext`), so the links are followed in a
+# loop and not by a recursion for each chunk.
+function Base.deepcopy_internal(c::trie_node_chunk, stay::IdDict)
+    haskey(stay, c) && return stay[c]::trie_node_chunk
+    todo = trie_node_chunk[c]
+    group = trie_node_chunk[]
+    while !isempty(todo)
+        x = pop!(todo)
+        haskey(stay, x) && continue
+        stay[x] = trie_node_chunk(
+            nothing, x.free, nothing, nothing, nothing, x.flags, x.scans, x.bytes, x.size,
+            (@atomic :acquire x.used), x.live, x.nfree, x.sweep_at, copy(x.keys)
+        )
+        push!(group, x)
+        for l in (x.next, x.gprev, x.gnext)
+            l === nothing || push!(todo, l)
+        end
+    end
+    copied(l) = l === nothing ? nothing : stay[l]::trie_node_chunk
+    for x in group
+        y = stay[x]::trie_node_chunk
+        y.next = copied(x.next)
+        y.gprev = copied(x.gprev)
+        y.gnext = copied(x.gnext)
+        x.pool === nothing || (y.pool = Base.deepcopy_internal(x.pool, stay))
+    end
+    return stay[c]::trie_node_chunk
+end
+
+# PORT: pl-global.h trie_chunks
+# DIVERGES (representation only): a struct of its own, a field of `PL_global_data`; the mutex is a `ReentrantLock`, and a copy of the
+# database gets an unlocked one of its own (as `trie_stripes`).
+"The node chunks of all tries, for the atom-GC (pl-global.h `trie_chunks`)."
+mutable struct trie_chunk_list
+    const mutex::ReentrantLock                          # Protects the list
+    chunks::Union{Nothing, trie_node_chunk}             # All chunks (linked through `gnext`)
+    zombies::Union{Nothing, trie_node_chunk}            # Freed while atom-GC is active (linked through `next`)
+end
+trie_chunk_list() = trie_chunk_list(ReentrantLock(), nothing, nothing)
+
+function Base.deepcopy_internal(l::trie_chunk_list, stay::IdDict)
+    haskey(stay, l) && return stay[l]::trie_chunk_list
+    y = trie_chunk_list()
+    stay[l] = y
+    l.chunks === nothing || (y.chunks = Base.deepcopy_internal(l.chunks, stay))
+    l.zombies === nothing || (y.zombies = Base.deepcopy_internal(l.zombies, stay))
+    return y
 end
 
 # PORT: pl-trie.h trie_node
@@ -1702,6 +2388,66 @@ mutable struct trie_node
     chunk::Union{Nothing, trie_node_chunk}              # the chunk of a TN_CHUNKED node
 end
 
+# ORIGINAL (S13TRIECAS): a growable vector that is read without a lock while a writer adds to it, as `trie_table`: the arenas of a trie.
+# DIVERGES: upstream's nodes, blocks and indirects are heap pointers, which never move; a `Vector` that grows under a reader is no
+# stand-in for them. `push!` fills a longer `storage` before it stores it and stores `count` last (release); a reader loads `count`, then
+# `storage` (acquire). It has no lock: writers of one arena exclude each other (`lock_arena`, src/pl-trie.jl; `indirect_table.mutex`).
+"A growable vector of `E` whose readers take no lock; one writer at a time."
+mutable struct trie_arena{E} <: AbstractVector{E}
+    @atomic storage::Memory{E}                          # the entries; places above `count` are not assigned
+    @atomic count::Int                                  # the entries published
+end
+trie_arena{E}() where {E} = trie_arena{E}(Memory{E}(undef, 0), 0)
+Base.size(a::trie_arena) = ((@atomic :acquire a.count),)
+Base.IndexStyle(::Type{<:trie_arena}) = IndexLinear()
+function Base.getindex(a::trie_arena{E}, i::Int)::E where {E}
+    1 <= i <= (@atomic :acquire a.count) || throw(BoundsError(a, i))
+    return (@atomic :acquire a.storage)[i]
+end
+function Base.setindex!(a::trie_arena{E}, x, i::Int) where {E}
+    1 <= i <= (@atomic :acquire a.count) || throw(BoundsError(a, i))
+    (@atomic :acquire a.storage)[i] = x
+    return a
+end
+function Base.push!(a::trie_arena{E}, x) where {E}
+    n = @atomic :acquire a.count
+    s = @atomic :acquire a.storage
+    if n == length(s)
+        s2 = Memory{E}(undef, max(4, 2 * n))
+        copyto!(s2, 1, s, 1, n)
+        s2[n + 1] = x
+        @atomic :release a.storage = s2
+    else
+        s[n + 1] = x
+    end
+    @atomic :release a.count = n + 1
+    return a
+end
+"Keep the first `n` entries of `a` (`n` is not above its length) and drop the storage of the others."
+function Base.resize!(a::trie_arena{E}, n::Integer) where {E}
+    old = @atomic :acquire a.count
+    0 <= n <= old || throw(ArgumentError("resize! of a trie_arena only shortens it"))
+    n == old && return a
+    s2 = Memory{E}(undef, n)
+    copyto!(s2, 1, (@atomic :acquire a.storage), 1, n)
+    @atomic :release a.count = Int(n)
+    @atomic :release a.storage = s2
+    return a
+end
+Base.empty!(a::trie_arena) = resize!(a, 0)
+
+# ORIGINAL: `deepcopy` has no method for a struct with `@atomic` fields (as `trie_table`).
+function Base.deepcopy_internal(a::trie_arena{E}, stay::IdDict) where {E}
+    haskey(stay, a) && return stay[a]::trie_arena{E}
+    y = trie_arena{E}()
+    stay[a] = y                                         # before the entries: one of them may lead back here
+    filled = @atomic :acquire a.count
+    s = Base.deepcopy_internal((@atomic :acquire a.storage), stay)::Memory{E}
+    @atomic :release y.storage = s
+    @atomic :release y.count = filled
+    return y
+end
+
 # PORT: pl-indirect.h indirect_table
 # DIVERGES (audit D-0453 Q3): upstream hashes the bytes of the interned indirect (MurmurHash) and compares header and data;
 # here the table holds the values (`values[i]` is upstream's indirect number `i`; the handle is `consTagged(i, tagex)`, as
@@ -1710,20 +2456,33 @@ end
 # (a trie never releases a single indirect; the table dies with `clear_nodes`).
 "The interned indirects of a trie (pl-indirect.h `indirect_table`)."
 mutable struct indirect_table{T}
-    const values::Vector{T}                             # the indirect values, number 1.. = index 1..
+    const values::trie_arena{T}                         # the indirect values, number 1.. = index 1..
     const buckets::Dict{UInt64, Vector{Int}}            # gnd_key -> indexes in `values` (of the values with that key)
     const wild::Vector{Int}                             # indexes in `values` of the values whose gnd_key is `nothing` (WILDCARDS)
+    const mutex::ReentrantLock                          # taken by `intern_indirect` (upstream: by the makers of a block or a bucket array only)
+end
+
+function Base.deepcopy_internal(t::indirect_table{T}, stay::IdDict) where {T}
+    haskey(stay, t) && return stay[t]::indirect_table{T}
+    values = Base.deepcopy_internal(t.values, stay)::trie_arena{T}
+    buckets = Base.deepcopy_internal(t.buckets, stay)::Dict{UInt64, Vector{Int}}
+    y = indirect_table{T}(values, buckets, copy(t.wild), ReentrantLock())    # a mutex of its own (as `trie_stripes`)
+    stay[t] = y
+    return y
 end
 
 # MOVED up from "recorded terms" below (TAB1 TR1): `trie{T}` holds the records of its values, a field type must be defined before it.
 # PORT: pl-incl.h record
 # DIVERGES: the code a vector (upstream: the bytes after the struct); `values`, the indirects the code
-# names (`PL_REC_VALUE`, src/pl-rec.jl). NOT KEPT: `size` (the vector's), `flags` and `references`
-# (their readers — the recorded database, erase, `PL_duplicate_record` — stay for a later step).
+# names (`PL_REC_VALUE`, src/pl-rec.jl). NOT KEPT: `size` (the vector's) and `references` (a second holder,
+# `PL_duplicate_record`, takes its own references on the atoms instead). `flags` holds what `compileTermToHeap` was
+# given; `R_ERASED` and `R_DBREF` are the `recordRef`'s (a record is immutable). `nvars` and `flags` are 32 bits, as
+# upstream's bit fields: a record in a findall bag takes the room it took without the flags.
 "A term stored outside the stacks (pl-incl.h `struct record`): see `compileTermToHeap`."
 struct record{T}
     gsize::Int                                          # Global stack size
-    nvars::Int                                          # # variables in the term
+    nvars::UInt32                                       # # variables in the term
+    flags::UInt32                                       # R_EXTERNAL, R_DUPLICATE, R_NOLOCK
     code::Vector{UInt8}                                 # (the code)
     values::Vector{T}                                   # (the indirects)
 end
@@ -1797,7 +2556,8 @@ end
 # DIVERGES: the file's procedures are a vector, the most recent LAST, where upstream's `ListCell`
 # chain holds it FIRST; `modules` (R2 LB2) is a vector in upstream's order (it appends at the end);
 # `reload` (R2 LB6a) is the LAST field, where upstream puts it after `modules` (the constructor has one call site,
-# `lookupSourceFile_unlocked`); no mutex (no threads); `name` is the file's atom.
+# `lookupSourceFile_unlocked`), followed by `mutex` (`counting_mutex *`, upstream before `magic`); `name` is the file's atom;
+# `references` is read and changed with `@atomic` (upstream: `ATOMIC_INC`, `ATOMIC_DEC` on the plain field).
 "A source file (pl-incl.h `struct sourceFile`): its name, its procedures, the one being loaded."
 mutable struct sourceFile{T}
     name::T                                             # name of source file
@@ -1809,13 +2569,34 @@ mutable struct sourceFile{T}
     count::Int                                          # number of times loaded
     number_of_clauses::UInt32                           # number of clauses
     index::Int                                          # index number (1,2,...)
-    references::UInt32                                  # Reference count
+    @atomic references::UInt32                          # Reference count
     isfile::Bool                                        # Is a real file
     system::Bool                                        # system sourcefile: do not reload
     from_state::Bool                                    # Loaded from resource DB state
     resource::Bool                                      # Loaded from resource DB file
     modules::Vector{module_t{T}}                        # modules defined in this file (R2 LB2)
     reload::Union{Nothing, sf_reload{T}}                # Reloading context (R2 LB6a; nothing: NULL)
+    const mutex::counting_mutex                         # Mutex to guard procedures
+end
+
+# ORIGINAL: the copy of a source file for a copy of its database. Base's own reads every field without an order, which Julia refuses for the
+# `@atomic` count. The copy is entered in `stay` before its members are copied; its mutex is a new one of the same name.
+function Base.deepcopy_internal(sf::sourceFile{T}, stay::IdDict) where {T}
+    haskey(stay, sf) && return stay[sf]::sourceFile{T}
+    y = sourceFile{T}(
+        sf.name, sf.mtime, sf.ltime, Procedure{T}[], nothing, sf.magic, sf.count,
+        sf.number_of_clauses, sf.index, (@atomic sf.references), sf.isfile, sf.system,
+        sf.from_state, sf.resource, module_t{T}[], nothing,
+        Base.deepcopy_internal(sf.mutex, stay)::counting_mutex
+    )
+    stay[sf] = y
+    y.name = Base.deepcopy_internal(sf.name, stay)::T
+    y.procedures = Base.deepcopy_internal(sf.procedures, stay)::Vector{Procedure{T}}
+    y.current_procedure =
+        Base.deepcopy_internal(sf.current_procedure, stay)::Union{Nothing, Procedure{T}}
+    y.modules = Base.deepcopy_internal(sf.modules, stay)::Vector{module_t{T}}
+    y.reload = Base.deepcopy_internal(sf.reload, stay)::Union{Nothing, sf_reload{T}}
+    return y
 end
 
 # PORT: pl-incl.h SourceFile
@@ -1874,7 +2655,7 @@ end
 # fields one at a time, and growing the stack stays the only allocating path.
 
 # The sizes of upstream's structs in words, in the default x86_64 Linux build: `O_PROFILE` is on
-# there, so `prof_node` counts although the kernel keeps no profiler, and `O_DEBUG` is off. They are
+# there, so `prof_node` counts (a field of both records since VMID1), and `O_DEBUG` is off. They are
 # derived from the structs (pl-incl.h:1815-1829, 1869-1885, 2036-2044). swipl 10.1.16 agrees on the
 # frame: `p(A) :- …, q(A, _, _)` puts `q`'s frame 8 + 2 positions above `p`'s (`A` and the frame
 # variable; the voids take no slot).
@@ -2012,8 +2793,8 @@ const FR_CLEAR_FLAGS = FR_CLEAR_NEXT | FR_CLEAR_ALWAYS
 # the clause's code and an index into it, as everywhere here. `context` (since MOD2) is the context
 # module as an INDEX into the database's module table, as `definition.module_`; it is valid only
 # while `FR_CONTEXT` is set (src/pl-wam.jl `contextModule`, `setContextModule!`), so a reused pool
-# record's stale value is never read. Not kept: `prof_node` (no profiler); it still counts in
-# `SIZEOF_LOCALFRAME`. `fctx` (NF1) is what
+# record's stale value is never read. `prof_node` (VMID1, pl-incl.h:1830 at swipl-devel 18168e629eab)
+# is a node pointer of src/pl-prof.jl: an `Int` index into `ld.profile.node_table`, 0 = NULL. `fctx` (NF1) is what
 # upstream keeps in a foreign frame's `clause` word: a non-deterministic foreign call's redo context,
 # encoded as upstream's (`REDO_INT`, `REDO_PTR`; 0 = `FR->clause == NULL`) — a field of its own,
 # because `clause` holds a clause reference (docs/architecture.md, "Non-deterministic built-ins").
@@ -2029,6 +2810,7 @@ mutable struct localFrame{T}
     generation::gen_t                       # generation of the database
     level::UInt32                           # recursion level
     flags::UInt32                           # packed long holding:
+    prof_node::Int                          # Profiling node (a node pointer; 0 = NULL)
     fctx::UInt                              # (a foreign frame's `clause` word: the redo context)
 end
 
@@ -2049,8 +2831,8 @@ end
 # resets it. `value.jump.pc` (since V9d, `C_OR`; `value.pc` before 10.1.19) is a field of its own,
 # `value_pc`: an index into the code of the frame's clause, where upstream holds an address; set by
 # `setJumpChoice!`. `trie_offset` is `value.jump.trie_offset` (TR4: the TrieOffset word a T_TRY_* choice point saves). The union's `foreign` member
-# arrives with the non-deterministic built-ins (V9). `prof_node` is not kept (no profiler) but
-# counts in `SIZEOF_CHOICE`. `unlinked` (since V9d, `*->`) marks a record `C_SOFTCUT` took out of
+# arrives with the non-deterministic built-ins (V9). `prof_node` (VMID1, pl-incl.h:1878) is a node
+# pointer as the frame's. `unlinked` (since V9d, `*->`) marks a record `C_SOFTCUT` took out of
 # the chain: upstream leaves such a choice point's struct on the local stack, unreachable, until
 # `lTop` falls below it; here the record stays in the pool as long, and the mark is what lets the
 # pools be CHECKED (below).
@@ -2061,6 +2843,7 @@ mutable struct choice{T}
     parent::Int                             # Alternative if I fail (an index; 0 = NULL)
     mark::mark                              # data mark for undo
     frame::Int                              # Frame I am related to (an index)
+    prof_node::Int                          # Profiling node (a node pointer; 0 = NULL)
     const value_clause::ClauseChoice{T}     # value.clause — Next candidate clause
     value_pc::Int                           # value.pc — where a CHP_JUMP continues (an index)
     trie_offset::word                       # value.jump.trie_offset — TrieOffset of a T_TRY_* choice (TR4)
@@ -2093,15 +2876,23 @@ const WAKEUP_STATE_SKIP_EXCEPTION = UInt32(0x4)
 const WAKEUP_KEEP_URGENT_EXCEPTION = UInt32(0x8)
 
 # PORT: pl-incl.h ALERT_SIGNAL
-# DIVERGES: the pending signals are the collector's two virtual ones (`ld.gc.sig_pending`, src/pl-gc.jl; G1-C, dispatcher decision 1).
 "Alert bit: a signal is pending (pl-incl.h `ALERT_SIGNAL`)."
 const ALERT_SIGNAL = Int32(0x001)
 
+# PORT: pl-incl.h ALERT_PROFILE
+"Alert bit: the profiler is active (pl-incl.h `ALERT_PROFILE`; VMID1, swipl-devel 18168e629eab)."
+const ALERT_PROFILE = Int32(0x004)
+
 # PORT: pl-incl.h ALERT_WAKEUP
-# NOT PORTED: the other `ALERT_*` bits (profiling, the debugger, buffered output, exit requests, coverage, …) — nothing here
-# sets them; `LD->alerted` carries the signal and the wakeup bits (G1-C), since TX1e the undo bit and, since P3, the two limit bits.
+# no code yet: the other `ALERT_*` bits (exit requests, …) — nothing here
+# sets them; `LD->alerted` carries the signal and the wakeup bits (G1-C), since TX1e the undo bit, since P3 the two limit bits and
+# since VMID1 the profile bit.
 "Alert bit: the wakeup list is not empty (pl-incl.h `ALERT_WAKEUP`)."
 const ALERT_WAKEUP = Int32(0x040)
+
+# PORT: pl-incl.h ALERT_BUFFER
+"Alert bit: foreign string buffers are on the stack (pl-incl.h `ALERT_BUFFER`)."
+const ALERT_BUFFER = Int32(0x100)
 
 # PORT: pl-incl.h ALERT_UNDO
 "Alert bit: undo goals are scheduled (pl-incl.h `ALERT_UNDO`)."
@@ -2122,6 +2913,10 @@ const ALERT_QUEUE_WR = 2
 "Alert channel type: the thread waits for a signal on its alert condition (pl-thread.h `ALERT_LOCK_CV`)."
 const ALERT_LOCK_CV = 3
 
+# PORT: pl-incl.h ALERT_EXITREQ
+"Alert bit: the thread is asked to exit, `thread.exit_requested` (pl-incl.h `ALERT_EXITREQ`; S13DIVWAM)."
+const ALERT_EXITREQ = Int32(0x008)
+
 # PORT: pl-incl.h ALERT_DEPTHLIMIT
 "Alert bit: a depth limit is set (pl-incl.h `ALERT_DEPTHLIMIT`; P3, `call_with_depth_limit/3`)."
 const ALERT_DEPTHLIMIT = Int32(0x010)
@@ -2130,12 +2925,24 @@ const ALERT_DEPTHLIMIT = Int32(0x010)
 "Alert bit: an inference limit is set (pl-incl.h `ALERT_INFERENCELIMIT`; P3, `call_with_inference_limit/3`)."
 const ALERT_INFERENCELIMIT = Int32(0x020)
 
+# PORT: pl-incl.h ALERT_COVERAGE
+# (COV1: set by `updateAlerted` while `ld.coverage.active != 0`; the VM's hooks that read it are piece B of the step.)
+"Alert bit: the coverage collection is active (pl-incl.h `ALERT_COVERAGE`; COV1)."
+const ALERT_COVERAGE = Int32(0x400)
+
+# PORT: pl-incl.h CALL_PORT
+"Port mask: the call port (pl-incl.h `CALL_PORT`; `Coverage()` and the debugger)."
+const CALL_PORT = Int(0x001)
+# PORT: pl-incl.h EXIT_PORT
+"Port mask: the exit port (pl-incl.h `EXIT_PORT`)."
+const EXIT_PORT = Int(0x002)
+# PORT: pl-incl.h UNIFY_PORT
+"Port mask: the unify port, after the head unification (pl-incl.h `UNIFY_PORT`)."
+const UNIFY_PORT = Int(0x010)
+
 # PORT: pl-incl.h DEPTH_NO_LIMIT
-# DIVERGES: upstream's is `(size_t)-1`; the kernel's depth fields are `Int` (a frame's level is far below `typemax(Int)`), so
-# the highest value is `typemax(Int)`. `$depth_limit/3` reads its limit through `PL_get_size_ex`, which refuses a size beyond
-# `Int` with `representation_error(size_t)` where upstream accepts up to `2^64-1` and refuses with `depth_limit`.
 "The depth limit that never fires (pl-incl.h `DEPTH_NO_LIMIT`)."
-const DEPTH_NO_LIMIT = typemax(Int)
+const DEPTH_NO_LIMIT = typemax(UInt)                        # ((size_t)-1)
 
 # PORT: pl-incl.h INFERENCE_NO_LIMIT
 "The inference limit that never fires (pl-incl.h `INFERENCE_NO_LIMIT`: INT64_MAX)."
@@ -2153,12 +2960,13 @@ struct wakeup_state
     flags::UInt32                           # WAKEUP_STATE_*
 end
 
-"`LD->outofstack` (`nothing` or the stack's name: `:local`, `:global`, `:trail`) as the byte `wakeup_state` keeps."
+"`LD->outofstack` (`nothing` or the stack's name: `:local`, `:global`, `:trail`, `:stack` for `GD->combined_stack`) as the byte `wakeup_state` keeps."
 function _stack_code(stack::Union{Nothing, Symbol})::UInt8
     stack === nothing && return 0x00
     stack === :local && return 0x01
     stack === :global && return 0x02
     stack === :trail && return 0x03
+    stack === :stack && return 0x04
     error("_stack_code: no such stack: ", stack)
 end
 
@@ -2168,6 +2976,7 @@ function _stack_name(code::UInt8)::Union{Nothing, Symbol}
     code == 0x01 && return :local
     code == 0x02 && return :global
     code == 0x03 && return :trail
+    code == 0x04 && return :stack
     error("_stack_name: no such stack code: ", code)
 end
 
@@ -2279,7 +3088,7 @@ const FRG_REDO_BITS = 2
 "Redo context tag: the built-in returned an address (pl-builtin.h) — here a state's pool index."
 const REDO_PTR = UInt(0x00)
 # PORT: pl-builtin.h YIELD_PTR
-"Redo context tag: the built-in yielded an address (pl-builtin.h); not ported (decision 1)."
+"Redo context tag: the built-in yielded an address (pl-builtin.h; `foreign_resume`, src/pl-wam.jl) — here a state's pool index."
 const YIELD_PTR = UInt(0x01)
 # PORT: pl-builtin.h REDO_INT
 "Redo context tag: the built-in returned an integer (pl-builtin.h)."
@@ -2305,11 +3114,13 @@ foreign_state_pool{S}() where {S} = foreign_state_pool{S}(S[], Int[], 0)
 # (`next_environment` is a local-stack top, as upstream's: `I_DEPART` stores `lTop` there; 0 = NULL),
 # `exception` a term reference, `foreign_frame` a foreign-frame handle. `aSave` is the argument
 # stack's height. `registers.pc`
-# is a `Code`. `yield.term` is `yield_term`, a term reference (0 = none; an engine's I_YIELD sets it,
-# TH1). Not kept, but counted in `SIZEOF_QUERYFRAME`: the depth limit (`O_LIMIT_DEPTH`; no
-# depth limit), `yield.wstate` (the debugger's yield, left out; the foreign-yield sentinels
-# `YIELD_TERM_FOREIGN` and `YIELD_TERM_DEBUG` are left out too), `debugSave` and `flags_saved` (the debugger and
-# the run-mode flags, not ported), `qid` (the query is identified by its position, decision 1).
+# is a `Code`. `yield.term` is `yield_term`, a term reference (0 = none; an engine's I_YIELD sets it
+# (S13YLD); the foreign-yield sentinels `YIELD_TERM_FOREIGN` and `YIELD_TERM_DEBUG` are constants of src/pl-wam.jl) and
+# `yield.wstate` is `yield_wstate` (SMALLGAP5, the debugger's yield). Not kept, but counted in `SIZEOF_QUERYFRAME`: the depth limit
+# (`O_LIMIT_DEPTH`; no depth limit), `qid` (the query is identified by its position,
+# decision 1).
+# `data` is the `data` array of upstream's `queryRef` (the qid's own record, made fresh by each `PL_open_query`): here the pool
+# record keeps it and `PL_open_query` clears it.
 "A query on the local stack (pl-incl.h `struct queryFrame`)."
 mutable struct queryFrame{T}
     base::Int                       # its position (upstream: its address)
@@ -2331,9 +3142,13 @@ mutable struct queryFrame{T}
     saved_environment::Int          # Parent local-frame (an index)
     top_frame::Int                  # The (dummy) top local frame (an index)
     frame::Int                      # The initial frame (an index)
-    saved_depth_limit::Int          # LD->depth_info.limit a PL_Q_NODEBUG query replaced (P3)
-    saved_depth_reached::Int        # LD->depth_info.reached (P3)
+    saved_depth_limit::UInt         # LD->depth_info.limit a PL_Q_NODEBUG query replaced (P3)
+    saved_depth_reached::UInt       # LD->depth_info.reached (P3)
+    debugSave::Bool                 # debugstatus.debugging a PL_Q_NODEBUG query replaced (S13DL)
+    flags_saved::UInt64             # the run-mode bits its flag mask had (S13DP)
     fndet_context::foreign_context{T}   # (the run loop's FNDET_CONTEXT; see foreign_context)
+    data::Vector{Ptr{Cvoid}}        # queryRef.data: user data (`void *`), `PL_MAX_QUERY_DATA` slots (`PL_set_query_data`)
+    yield_wstate::wakeup_state      # yield.wstate: what the debugger's yield set aside (SMALLGAP5; `debug_yield`)
 end
 
 # PORT: pl-incl.h argFrameP
@@ -2440,9 +3255,38 @@ end
 # PORT: pl-incl.h definition_ref
 "A predicate referenced at a generation by an ongoing enumeration (pl-incl.h `definition_ref`)."
 struct definition_ref{T}
-    predicate::Definition{T}            # Referenced definition
+    predicate::Union{Nothing, Definition{T}}    # Referenced definition (NULL: a cleared entry)
     generation::gen_t                   # at generation
 end
+
+# PORT: pl-incl.h definition_refs
+# DIVERGES: block `k` (from 0, `blocks[k + 1]`) holds the entries `2^k .. 2^(k+1)-1` from its own index 1 (upstream stores the block's
+# address less its size). `preallocated[7]` is the first three blocks, made with the record. `top` is atomic: the owner stores it with
+# release order after the entry and its block, so another thread that reads it finds both.
+"""
+The predicates the ongoing enumerations of an engine reference (pl-incl.h `definition_refs`): a stack in blocks of doubling size.
+A block never moves once it is made, so the clause GC of another thread reads the stack while the owner pushes and pops.
+"""
+mutable struct definition_refs{T}
+    const blocks::Vector{Union{Nothing, Vector{definition_ref{T}}}}     # never resized
+    @atomic top::Int
+end
+function definition_refs{T}() where {T}
+    blocks = Vector{Union{Nothing, Vector{definition_ref{T}}}}(nothing, MAX_BLOCKS)
+    for k in 0:2                                            # INIT_DYN_ARRAY(refs)
+        blocks[k + 1] = _definition_ref_block(T, k)
+    end
+    return definition_refs{T}(blocks, 0)
+end
+
+# ORIGINAL: `memset(newblock, 0, bs*sizeof(definition_ref))`.
+"A new block `k` of `definition_refs`: `2^k` cleared entries."
+_definition_ref_block(::Type{T}, k::Int) where {T} =
+    fill(definition_ref{T}(nothing, gen_t(0)), 1 << k)
+
+# ORIGINAL: the count of the references, for the assertions and the tests (upstream reads `refs->top`).
+Base.length(refs::definition_refs)::Int = @atomic :acquire refs.top
+Base.isempty(refs::definition_refs)::Bool = length(refs) == 0
 
 # ── the type tests on a term (pl-data.h) ─────────────────────────────────────────────────────────
 # Upstream's tests read a word's TAG; here they read the term interface's kinds (invariant 8: never
@@ -2592,12 +3436,17 @@ const RL_DIRTY = UInt32(0x0001)
 # PORT: pl-incl.h R_ERASED
 "A record is erased (pl-incl.h `R_ERASED`)."
 const R_ERASED = UInt32(0x0001)
+# PORT: pl-incl.h R_EXTERNAL
+"A record holds the text of its atoms, not their words (pl-incl.h `R_EXTERNAL`)."
+const R_EXTERNAL = UInt32(0x0002)
+# PORT: pl-incl.h R_DUPLICATE
+"A record may have several holders, `PL_duplicate_record` (pl-incl.h `R_DUPLICATE`)."
+const R_DUPLICATE = UInt32(0x0004)
 # PORT: pl-incl.h R_DBREF
 "A record has a database reference, a `record` blob (pl-incl.h `R_DBREF`)."
 const R_DBREF = UInt32(0x0010)
 # PORT: pl-incl.h R_NOLOCK
-# DIVERGES: the record's atoms are never locked (no atom GC), so nothing reads the flag but `unallocRecordList`, which sets it
-# on the reference's `flags` (the kernel's `record` is immutable, `recordRef`'s `flags`).
+# DIVERGES: `unallocRecordList` sets it on the reference's `flags` (the kernel's `record` is immutable), which `freeRecordRef` reads.
 "A record's atoms are not locked: `freeRecord` unregisters none (pl-incl.h `R_NOLOCK`)."
 const R_NOLOCK = UInt32(0x0008)
 
@@ -2911,7 +3760,8 @@ prologFlagMask(flag::Integer)::UInt64 = UInt64(1) << (flag - 1)
 
 # ── the flag table (pl-prologflag.h, pl-prologflag.c) ────────────────────────────────────────────
 # PORT: pl-prologflag.h oneof as oneof_t
-# DIVERGES: the values are atom symbols; `count` is `length(values)`; no `PL_register_atom` (no atom GC).
+# DIVERGES: the values are atom symbols; `count` is `length(values)`. Each value holds a reference, taken by `create_oneof`
+# and given back by `free_oneof`.
 "The values a flag of the form `oneof(List)` may take (pl-prologflag.h `struct oneof`), shared by reference count."
 mutable struct oneof_t{T}
     values::Vector{T}
@@ -2946,16 +3796,23 @@ prolog_flag{T}(flags::UInt32, a::T) where {T} =
 # index key follows `==`). `mask` is the mask of the initial thread (`LD->prolog_flag.mask` of the
 # local data `initPrologFlags` ran in), which every new local data copies. Enumeration order differs from
 # upstream's (hash-table order, pl-table.c): the one divergence class of audit D-0149 item 1.
-"The Prolog flags of a database (`GD->prolog_flag`): the flags in creation order, the slot of each key, the initial mask."
+# `shared_mutex` is upstream's `GD->prolog_flag.shared_mutex` (a `simpleMutex`, which pl-thread.jl folds into a `ReentrantLock`);
+# it is what `lock_shared_value`/`unlock_shared_value` (src/os/pl-prologflag.jl) take. It is only held while a value is copied or stored.
+"The Prolog flags of a database (`GD->prolog_flag`): the flags in creation order, the slot of each key, the initial mask, the lock of the shared values."
 mutable struct prolog_flag_table{T}
     entries::Vector{Union{Nothing, prolog_flag{T}}}
     names::Vector{T}                                # the key of each slot (kept when the slot is deleted)
     slot::Dict{UInt64, Int}                         # atom word -> slot of a live flag
     mask::UInt64                                    # the mask a new local data starts with
+    shared_mutex::ReentrantLock                     # GD->prolog_flag.shared_mutex: guards the value of a FF_SHARED flag
 end
 prolog_flag_table{T}() where {T} =
     prolog_flag_table{T}(
-        Union{Nothing, prolog_flag{T}}[], T[], Dict{UInt64, Int}(), UInt64(0)
+        Union{Nothing, prolog_flag{T}}[],
+        T[],
+        Dict{UInt64, Int}(),
+        UInt64(0),
+        ReentrantLock()
     )
 
 # PORT: pl-prologflag.c prolog_flag_enum
@@ -2986,7 +3843,8 @@ const FLG_FLOAT = 2
 # PORT: pl-flag.c flag
 # DIVERGES: one field per member of upstream's value union (as `prolog_flag`: a Julia `Union` field would box), so a
 # member not in use keeps a value nobody reads; `a` holds an atom's symbol (upstream's `atom_t`), which a new flag
-# fills with `none`; no `PL_register_atom` (no atom GC). `type` is a `FLG_*`, upstream's `int`.
+# fills with `none`. An atom key and an atom value hold a reference (`lookupFlagEntry`, `set_flag/2`, `freeFlagValue`).
+# `type` is a `FLG_*`, upstream's `int`.
 "A `flag/3` flag (pl-flag.c `struct flag`): its key word, its type and its value."
 mutable struct flag{T}
     key::word                                       # key to the flag
@@ -3067,7 +3925,11 @@ end
 # `Clause` pointer (a clause) to a malloc'ed `cov_obj`. Here the key is the clause SERIAL (`gd.clause_serials[clause]`,
 # the number `lookup_clref` gives a clause on its first reference, src/pl-dbref.jl) in the high 32 bits and the pc OFFSET
 # into the clause's code in the low 32 bits (`COV_KEY_CLAUSE` (0xFFFFFFFF) for a clause site), and the value is the 1-based
-# index of the `cov_obj` in `coverage.objs`, which owns the objects. A table's enumeration order is its bucket order as
+# index of the `cov_obj` in `coverage.objs`, which owns the objects. A call site whose offset does not fit the low half
+# (only `'$cov_add'` can name one) has a synthetic key with the top bit set, numbered in `coverage.far_keys` (no key is
+# ever decoded: the object holds the clause and the offset). One further difference: upstream's table is one address space,
+# so the offset that reaches the clause record itself (-8 at the pin's 64-bit layout) is the same entry as the clause
+# site; here they are two entries. A table's enumeration order is its bucket order as
 # upstream's, over keys of another kind (upstream's are addresses: the order is not a kernel-independent fact either way).
 
 # PORT: pl-coverage.c cov_obj_type as COV_ANY
@@ -3104,6 +3966,7 @@ end
 "The coverage data of a thread (pl-coverage.h `struct coverage`): sites to counters."
 mutable struct coverage{T}
     table::CovTable                 # call-sites --> data
+    far_keys::Dict{Tuple{Int, Int}, UInt64}   # (serial, offset) -> key, for offsets the low half cannot hold
     objs::Vector{cov_obj{T}}        # the objects the table's values index
     references::Int                 # # threads using this
     flags::Int                      # COV_*
@@ -3111,17 +3974,17 @@ end
 
 # PORT: pl-coverage.c cov_data_state
 # DIVERGES: a record of `ld.coverage.states`, its index the `REDO_PTR` context. `cref` (a blob atom upstream) is the
-# clause's serial (0: none); `e` is the table's enumerator (`nothing`: freed); `objs` is the coverage's object vector
-# the table's values index (held here: a `$cov_reset` between two answers does not take it away, as upstream's enumerator
-# holds its map); `saved` has no field (the pool).
+# clause's serial (0: none); `e` is the table's enumerator (`nothing`: freed); `cov` is the coverage data it walks, shared
+# (`share_coverage_data`) until `free_state`: a `$cov_reset` between two answers does not release the records and their clause
+# blobs under the enumeration; `saved` has no field (the pool).
 "The state of `'\$cov_data'/3` between answers (pl-coverage.c `struct cov_data_state`)."
 mutable struct cov_data_state{T}
     type::Int                       # COV_ANY, COV_CLAUSE or COV_PC
     e::Union{Nothing, TableEnum{Nothing, typeof(free_cov_symbol)}}   # the enumerator over the table
     serial::Int                     # the clause the answers are restricted to (0: any)
-    objs::Vector{cov_obj{T}}        # the objects the enumerated values index
+    cov::Union{Nothing, coverage{T}}   # the coverage data enumerated (`nothing`: freed)
 end
-cov_data_state{T}() where {T} = cov_data_state{T}(COV_ANY, nothing, 0, cov_obj{T}[])
+cov_data_state{T}() where {T} = cov_data_state{T}(COV_ANY, nothing, 0, nothing)
 
 # PORT: pl-global.h coverage as ld_coverage
 "The coverage fields of a thread's local data (pl-global.h `LD->coverage`), and the pool of `'\$cov_data'/3`'s states."
@@ -3137,9 +4000,8 @@ ld_coverage{T}() where {T} =
 # DIVERGES (representation, for the whole block): a `call_node *` is an `Int` index into `ld.profile.node_table` (0: NULL), the
 # `PL_POINTER` a node is handed to Prolog as (`'$prof_node'(Ptr)`); a freed node leaves `nothing` in its slot, so a stale pointer
 # is a `type_error(profile_node, _)` where upstream reads freed memory. The counters (`uint64_t`) are `Int`: a nanosecond count
-# of a profiled run does not reach 2^63. The one profile type is the default one (`prof_default_type`: a `Definition` handle), so
-# a node's `type` is its index in the type table (`PROF_TYPE_DEFAULT`); `PL_register_profile_type` (foreign types hold C function
-# pointers) is a named refusal in src/pl-prof.jl.
+# of a profiled run does not reach 2^63. A `PL_prof_type_t *` is an index into the database's type table `gd.profile.types` (0: NULL),
+# and a node's handle (`void *`) is a `Definition` for the default type (`PROF_TYPE_DEFAULT`) and a C pointer for a foreign one.
 const PROF_INACTIVE = 0         # prof_status: Profiler is inactive
 const PROF_CPU = 1              # Profile CPU time
 const PROF_WALL = 2             # Profile wall time
@@ -3162,7 +4024,7 @@ PROF_IS_EXACT(m::Int)::Bool = m == PROF_WALL_EXACT || m == PROF_CPU_EXACT
 mutable struct call_node{T}
     magic::Int                                  # PROFNODE_MAGIC
     parent::Int
-    handle::Union{Nothing, Definition{T}}       # handle to procedure-id
+    handle::Union{Nothing, Definition{T}, Ptr{Cvoid}}       # handle to procedure-id
     type::Int
     calls::Int                                  # Calls from the parent
     fails::Int                                  # fails back to choicepoint
@@ -3176,8 +4038,36 @@ mutable struct call_node{T}
     next::Int                                   # next in siblings chain
     siblings::Int                               # my offspring
 end
-call_node{T}(handle::Union{Nothing, Definition{T}}, type::Int) where {T} =
+call_node{T}(handle::Union{Nothing, Definition{T}, Ptr{Cvoid}}, type::Int) where {T} =
     call_node{T}(PROFNODE_MAGIC, 0, handle, type, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0)
+
+# PORT: SWI-Prolog.h PL_prof_type_t
+# DIVERGES (representation): the four functions are C function pointers (`Ptr{Cvoid}`, `C_NULL` for none), as `OnHalt` (src/pl-global.jl).
+# `builtin` marks the default type, whose functions are the Julia ones of src/pl-prof.jl; the reserved `dummy` words are left out.
+"A profile type: how the handles of its nodes are written, read, activated and released (SWI-Prolog.h)."
+mutable struct PL_prof_type_t
+    const unify::Ptr{Cvoid}                     # bool (*)(term_t t, void *handle): implementation --> Prolog
+    const get::Ptr{Cvoid}                       # bool (*)(term_t t, void **handle): Prolog --> implementation
+    const activate::Ptr{Cvoid}                  # void (*)(bool active): (de)activate
+    const release::Ptr{Cvoid}                   # void (*)(void *handle): release handle
+    const builtin::Bool                         # prof_default_type
+    magic::Int                                  # PROFTYPE_MAGIC once registered
+end
+PL_prof_type_t(
+    unify::Ptr{Cvoid}, get::Ptr{Cvoid}, activate::Ptr{Cvoid}, release::Ptr{Cvoid}
+) = PL_prof_type_t(unify, get, activate, release, false, 0)
+
+# PORT: pl-prof.c types as new_prof_types
+# DIVERGES: the static array is a field of the database (`gd.profile.types`); this makes its first value. A type `PL_prof_call` is given
+# without a registration has a place after the `MAX_PROF_TYPES` slots, which the loops over the registered types do not visit.
+"The table of profile types: `MAX_PROF_TYPES` slots, the default type in the first (pl-prof.c)."
+function new_prof_types()::Vector{Union{Nothing, PL_prof_type_t}}
+    types = Vector{Union{Nothing, PL_prof_type_t}}(nothing, MAX_PROF_TYPES)
+    types[PROF_TYPE_DEFAULT] = PL_prof_type_t(      # prof_default_type
+        C_NULL, C_NULL, C_NULL, C_NULL, true, PROFTYPE_MAGIC
+    )
+    return types
+end
 
 # PORT: pl-global.h clock as ld_profile_clock
 "The `PROF_*_EXACT` clock of a thread's profile (pl-global.h `LD->profile.clock`)."
@@ -3195,6 +4085,22 @@ mutable struct ld_profile_clock
     win_nodes::Int                              # nodes charged in this window
 end
 ld_profile_clock() = ld_profile_clock(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+
+# ORIGINAL: the function and file statics of pl-prof.c's clocks and timer (`tsc_ok` :106, `ok` and `msg` of `precise_thread_cpu_clock` :298,
+# `cost` of `prof_clock_cost_ns` :357, `per_ns` of `prof_clock_per_ns` :385, `itimer` :752), kept per engine: the kernel has no module-level
+# state, so every engine measures its clocks once. `timerid` and `sem` belong to the timer's delivery (src/pl-prof.jl `startProfiler`).
+"The statics of pl-prof.c (the measured properties of the clocks, and the interval timer), one record per engine."
+mutable struct prof_statics
+    tsc_ok::Int                                 # has the CPU an invariant TSC? -1: unknown
+    cpu_ok::Int                                 # is the thread CPU clock precise? -1: unknown (`ok`)
+    cpu_msg::String                             # what the probe of that clock found (`msg`)
+    cost::Float64                               # nsec of one prof_clock(); negative: unknown
+    per_ns::Float64                             # prof_clock() units per nsec; 0.0: unknown
+    itimer::Int                                 # ITIMER_* that is armed; -1: none
+    timerid::Ptr{Cvoid}                         # the `timer_t` of the armed timer
+    sem::Ptr{Cvoid}                             # the `sem_t` its expiries are posted to; NULL: not made yet
+end
+prof_statics() = prof_statics(-1, -1, "", -1.0, 0.0, -1, C_NULL, C_NULL)
 
 # PORT: pl-global.h profile as ld_profile
 "The profiler fields of a thread's local data (pl-global.h `LD->profile`; the field order is upstream's)."
@@ -3216,11 +4122,12 @@ mutable struct ld_profile{T}
     time::Float64                               # recorded CPU time
     clock::ld_profile_clock                     # PROF_*_EXACT clock
     node_table::Vector{Union{Nothing, call_node{T}}}   # the nodes a pointer indexes (ORIGINAL: `malloc`'d memory upstream)
+    const statics::prof_statics                 # (ORIGINAL: pl-prof.c's static variables)
 end
 ld_profile{T}() where {T} = ld_profile{T}(
     false, false, PROF_INACTIVE, PROF_INACTIVE, PROFC_FALSE, 0, 0, 0, 0, 0, 0, 0, 0,
     0.0, 0.0,
-    ld_profile_clock(), Union{Nothing, call_node{T}}[]
+    ld_profile_clock(), Union{Nothing, call_node{T}}[], prof_statics()
 )
 
 # ── pl-allocpool.h and the table state of pl-tabling.h (TAB1 TB0) ───────────────────────────────────
@@ -3237,16 +4144,11 @@ ld_profile{T}() where {T} = ld_profile{T}(
 "The default of the flag `table_compile_threshold` (pl-global.h `TABLE_COMPILE_THRESHOLD`)."
 const TABLE_COMPILE_THRESHOLD = 32
 
-# PORT: pl-allocpool.h alloc_pool
-# DIVERGES: the pool is freed by Julia's collector, so `freed` only records that `free_alloc_pool` ran; `name` is a `String`.
-"A memory pool with a limit (pl-allocpool.h `struct alloc_pool`): the table space charges its trie nodes to one."
-mutable struct alloc_pool
-    size::Int                                           # Current allocation
-    limit::Int                                          # Limit
-    name::String                                        # for appropriate error
-    freed::Bool                                         # Pool is freed
+function alloc_pool(
+    name::String, limit::Int, lock::Union{Nothing, ReentrantLock}=nothing
+)
+    return alloc_pool(0, limit, name, false, lock)
 end
-alloc_pool(name::String, limit::Int) = alloc_pool(0, limit, name, false)
 
 # PORT: pl-tabling.h cluster_type as CLUSTER_ANSWERS
 # DIVERGES: Int constants, not an `@enum` (the repo's precedent, `RECORDA`: an enum needs a `_enum_hash` manifest entry).
@@ -3602,6 +4504,8 @@ end
 # DIVERGES: `atrie` is the answer trie's index in `gd.tries` (a `trie *` is an `Int`, the TB0 block note); `affected` and
 # `dependent` hold the parent and child nodes (see the block note); `lingering` is the list of replaced blocks of both
 # sets; `registry_index` is 0-based as upstream's slot; the bit-fields are `Bool`s; `stats` is two fields (O_TRIE_STATS).
+# `falsecount` is `@atomic`: the C raises and lowers it with `ATOMIC_INC` and `ATOMIC_DEC` where a change is propagated, as two threads may
+# change the count of one shared node; its other reads and writes are plain in the C and `:monotonic` here.
 "A node of the incremental dependency graph (pl-tabling.h `struct idg_node`)."
 mutable struct idg_node{T}
     magic::Int32                                        # IDG_NODE_MAGIC
@@ -3614,7 +4518,7 @@ mutable struct idg_node{T}
     registry::Union{Nothing, idg_registry{idg_node{T}}} # registry we are in
     registry_index::Int                                 # our slot in it
     answer_count::Int                                   # #answers in previous complete state
-    falsecount::Int                                     # Invalidate count
+    @atomic falsecount::UInt32                          # Invalidate count (`unsigned`: a count below zero wraps)
     stats_invalidated::Int                              # stats.invalidated: # times it was invalidated
     stats_reevaluated::Int                              # stats.reevaluated: # times it was re-evaluated
     new_answer::Bool                                    # Update generated a new answer
@@ -3637,10 +4541,86 @@ idg_node{T}(atrie::Int) where {T} = idg_node{T}(
     false
 )
 
+# ORIGINAL (S13EJ): the type of `gd.tries`, a growable vector that is read without a lock while another thread adds to it.
+# DIVERGES: upstream has no such table: its tries are heap pointers, which never move. An entry is written once and never replaced; `push!`
+# holds `lock`, fills a longer `storage` first when the old one is full, writes the entry, then stores `storage` and `count` (release);
+# a reader loads `count`, then `storage` (acquire), so the storage it gets holds every entry it counted. The parameter is the entry type
+# (`trie{T}` has a field of this type). A copy of a database gets a table and a lock of its own (as `trie_stripes`).
+# Since S13BLOBREL5 the entry of a destroyed trie is emptied (`trie_forget!`, under `lock`: a longer `storage` may be under way), its number
+# is not given out again. `t[i]` of an emptied entry raises a TypeError: the C would read a freed trie there. It is not a `module_blocks`:
+# its adds and reads are safe already, and `t[i]` stays an `R` for the readers that own the trie. `trie_entry` is for a number that may be old.
+"The tries of a database by number: `push!` takes the lock, a read takes none."
+mutable struct trie_table{R} <: AbstractVector{R}
+    @atomic storage::Memory{Union{Nothing, R}}          # the entries (`nothing`: destroyed); places above `count` are not assigned
+    @atomic count::Int                                  # the entries published
+    const lock::ReentrantLock                           # the writers'
+end
+trie_table{R}() where {R} = trie_table{R}(Memory{Union{Nothing, R}}(undef, 0), 0, ReentrantLock())
+Base.size(t::trie_table) = ((@atomic :acquire t.count),)
+Base.IndexStyle(::Type{<:trie_table}) = IndexLinear()
+function Base.getindex(t::trie_table{R}, i::Int)::R where {R}
+    1 <= i <= (@atomic :acquire t.count) || throw(BoundsError(t, i))
+
+    return (@atomic :acquire t.storage)[i]::R
+end
+
+"The entry `i` of `t`, or `nothing` when there is none or its trie was destroyed."
+function trie_entry(t::trie_table{R}, i::Int)::Union{Nothing, R} where {R}
+    1 <= i <= (@atomic :acquire t.count) || return nothing
+    return (@atomic :acquire t.storage)[i]
+end
+
+"Empty the entry `i` of `t` if it holds `x`."
+function trie_forget!(t::trie_table{R}, i::Int, x::R)::Nothing where {R}
+    lock(t.lock)
+    try
+        trie_entry(t, i) === x && ((@atomic :acquire t.storage)[i] = nothing)
+    finally
+        unlock(t.lock)
+    end
+    return nothing
+end
+function Base.push!(t::trie_table{R}, x::R)::trie_table{R} where {R}
+    lock(t.lock)
+    try
+        n = @atomic :acquire t.count
+        s = @atomic :acquire t.storage
+        if n == length(s)
+            s2 = Memory{Union{Nothing, R}}(undef, max(8, 2 * n))
+            copyto!(s2, 1, s, 1, n)
+            s2[n + 1] = x
+            @atomic :release t.storage = s2
+        else
+            s[n + 1] = x
+        end
+        @atomic :release t.count = n + 1
+    finally
+        unlock(t.lock)
+    end
+
+    return t
+end
+
+function Base.deepcopy_internal(t::trie_table{R}, stay::IdDict) where {R}
+    haskey(stay, t) && return stay[t]::trie_table{R}
+    y = trie_table{R}()
+    stay[t] = y                                         # first: a trie of the table names the table (`registry`)
+    n = length(t)
+    s = Memory{Union{Nothing, R}}(undef, n)             # the numbers stay: an emptied entry is copied as one
+    for i in 1:n
+        x = trie_entry(t, i)
+        s[i] = x === nothing ? nothing : Base.deepcopy_internal(x, stay)::R
+    end
+    @atomic :release y.storage = s
+    @atomic :release y.count = n
+
+    return y
+end
+
 # MOVED after `tbl_worklist` (TAB1 TR1 rebased on TB0): `trie{T}.worklist` is a `tbl_worklist{T}`, a field type must be defined before it.
 # PORT: pl-trie.h trie
 # DIVERGES (audit D-0453 Q3, Q5): `nodes` is the arena of the trie's nodes, id 1 the root (upstream embeds `root`); `blocks`
-# the arena of children blocks (an id >= 1); `free_ids` and `free_blocks` the slots of freed nodes and blocks; `alloc_pool` is the last field (TRIECH: a table's tries have one and the allocation sites of src/pl-trie.jl charge it with the sizes of `SIZEOF_TRIE` etc.; `trie_new/1` passes NULL, pl-trie.c:2496), no `tid` (owner TH1); `mem.lingering` is `lingering` (block ids, TRIE_CONCURRENT tries), `mem.chunks` is `chunks`; `serial` is the trie's number in
+# the arena of children blocks (an id >= 1); `free_ids` and `free_blocks` the slots of freed nodes and blocks; `alloc_pool` is the last field (TRIECH: a table's tries have one and the allocation sites of src/pl-trie.jl charge it with the sizes of `SIZEOF_TRIE` etc.; `trie_new/1` passes NULL, pl-trie.c:2496), then `tid`, `stats.wait`, `stats.deadlock` as `tid`, `stats_wait`, `stats_deadlock` (TABWAIT1; only the wait-for graph writes the two counters, `take_trie` is TH1's); `mem.lingering` is `lingering` (block ids, TRIE_CONCURRENT tries), `mem.chunks` is `chunks`; `serial` is the trie's number in
 # `gd.tries` (the blob's payload). `data.worklist` and `data.predicate` are TB0's types (the struct sits after `tbl_worklist` for that), `data.IDG` is TB6's `idg_node{T}` (`nothing`: NULL); `data.variant` is a node id.
 # `magic`, `references`, `node_count`, `value_count`, `flags` are `Int`/`UInt32`. `records`/`free_records` (part B): a node value that is
 # neither an atom nor a tagged integer is a `record` (upstream: a pointer, `isRecord(w)` = low two bits 0); here the word is `index << 2`, the index into `records`.
@@ -3650,12 +4630,12 @@ idg_node{T}(atrie::Int) where {T} = idg_node{T}(
 mutable struct trie{T}
     symbol::word                                        # the associated symbol (0: none yet)
     magic::Int32                                        # TRIE_MAGIC
-    references::Int                                     # access count
+    @atomic references::Int                             # access count
     node_count::Int                                     # # nodes
     value_count::Int                                    # # nodes with a value
     flags::UInt32                                       # misc flags
-    nodes::Vector{trie_node}                            # root (id 1) and the other nodes
-    blocks::Vector{Union{Nothing, trie_children_block}} # the children blocks
+    nodes::trie_arena{trie_node}                        # root (id 1) and the other nodes
+    blocks::trie_arena{Union{Nothing, trie_children_block}} # the children blocks
     free_ids::Vector{Int}                               # node ids to reuse
     free_blocks::Vector{Int}                            # block ids to reuse
     indirects::Union{Nothing, indirect_table{T}}        # indirect values
@@ -3670,10 +4650,13 @@ mutable struct trie{T}
     IDG::Union{Nothing, idg_node{T}}                    # data.IDG (TB6; nothing: NULL)
     predicate::Union{Nothing, definition{T}}            # data.predicate
     serial::Int                                         # the trie's number in `gd.tries` (0: not registered)
-    records::Vector{Union{Nothing, record{T}}}          # the recorded values of the nodes (a value word `index << 2`), `nothing`: a free slot
+    records::trie_arena{Union{Nothing, record{T}}}      # the recorded values of the nodes (a value word `index << 2`), `nothing`: a free slot
     free_records::Vector{Int}                           # slots of `records` to reuse
-    registry::Vector{trie{T}}                           # the database's trie table `gd.tries`, shared by reference (TB1: a TriePtr value names a trie by number)
+    registry::trie_table{trie{T}}                       # the database's trie table `gd.tries`, shared by reference (TB1: a TriePtr value names a trie by number)
     alloc_pool::Union{Nothing, alloc_pool}              # node allocation pool (TRIECH: pl-trie.h `alloc_pool`; nothing: NULL, `trie_new/1`'s tries)
+    tid::Int                                            # tid of the thread that owns (is completing) a shared table (0: none; TABWAIT1)
+    stats_wait::Int                                     # stats.wait: times waited for (O_PLMT; TABWAIT1)
+    stats_deadlock::Int                                 # stats.deadlock: times involved in a deadlock (O_PLMT; TABWAIT1)
 end
 
 # ── trie_gen/2,3: the enumeration state (pl-trie.c :3260-3360), since TR2 ─────────────────────────────────────────────────────────
@@ -3717,6 +4700,14 @@ qcursor() = qcursor(0, 0, 0, 0, 0, 0, false)
 const CH_ONE = 0
 const CH_ENUM = 1
 const CH_VARS = 2
+
+# PORT: pl-trie.h size_abstract
+# DIVERGES: `size` is an `Int`; `typemax(Int)` stands for upstream's `(size_t)-1` (no limit).
+"The abstraction `trie_lookup_abstract` applies: below depth `from_depth` each term is limited to `size` compounds (pl-trie.h)."
+struct size_abstract
+    from_depth::Int                                             # start below depth
+    size::Int                                                   # limit each term to size
+end
 
 # PORT: pl-trie.c trie_choice
 # DIVERGES: `child` is a node id; `branch` is the 1-based index of its `trie_branch` (0: none; upstream's is 0-based and unused for CH_ONE).
@@ -3815,7 +4806,8 @@ end
 # PORT: pl-tabling.c idg_edge_state
 # DIVERGES (TAB1 TB6): a record of `ld.tabling.idg_edge_states` (upstream: on the C stack, copied to `allocForeignState`
 # memory by `save_idg_edge_state`), its index the REDO_PTR context; `atrie`, `set`, `dir` (an atom, upstream `atom_t` 0) and
-# `dependencies` are `nothing` for NULL; `deptrie_symbol` is the trie blob word (`trie_symbol`); the ints are `Bool`s.
+# `dependencies` are `nothing` for NULL; `deptrie_symbol` is the trie blob word (`trie_symbol`), read
+# without a reference of the state's own, as upstream; the ints are `Bool`s.
 "The state of an enumeration of IDG edges, `'\$idg_edge'/3` and `'\$idg_false_edge'/3` (pl-tabling.c `idg_edge_state`)."
 mutable struct idg_edge_state{T}
     atrie::Union{Nothing, trie{T}}
@@ -3841,7 +4833,7 @@ idg_edge_state{T}() where {T} = idg_edge_state{T}(
 # DIVERGES (TAB1 TB6): the `pair_count` entries are parallel vectors in the order the pairs are first met, found through
 # `index`, keyed on the `objectid`s of the two definitions (identity, as upstream's `uintptr_t` pair; `b` `nothing` is
 # 0); upstream's open addressing table (`pair_hash`, `pair_map_find`, the 70% growth) lists them in slot order, an
-# order of addresses. `pair_map_init` is the constructor, `pair_map_free` is the collector's.
+# order of addresses. `pair_map_init` (src/pl-tabling.jl) makes the empty map, `pair_map_free` empties it, `pair_map_find` is the `Dict` lookup.
 "A map from a pair of definitions to two counters, aggregating the IDG per predicate (pl-tabling.c `pair_map`)."
 mutable struct pair_map{T}
     a::Vector{definition{T}}                            # pair_count.a
@@ -3856,16 +4848,16 @@ pair_map{T}() where {T} = pair_map{T}(
 )
 
 # PORT: pl-tabling.h tbl_status
-# DIVERGES: the three ints are `Bool`s; the chain `prev` of saved states is `Union{Nothing, tbl_status{T}}`.
+# DIVERGES: `hsc` and `iac` are `Bool`s; the chain `prev` of saved states is `Union{Nothing, tbl_status{T}}`.
 "The tabling status saved across a `break/0` or an event hook (pl-tabling.h `struct tbl_status`)."
 mutable struct tbl_status{T}
     scc::Union{Nothing, tbl_component{T}}               # The SCC we are working on
     prev::Union{Nothing, tbl_status{T}}                 # Older saved status
     hsc::Bool                                           # We have an active SCC
     iac::Bool                                           # We are in answer completion
-    iap::Bool                                           # We are in assert propagation
+    iap::Int32                                          # We are in assert propagation
 end
-tbl_status{T}() where {T} = tbl_status{T}(nothing, nothing, false, false, false)
+tbl_status{T}() where {T} = tbl_status{T}(nothing, nothing, false, false, Int32(0))
 
 # ── the stack collector's statistics (G1-GC, piece G1-1; pl-incl.h:1592-1630, :2546, :2354-2411, :2756-2772) ──
 # PORT: pl-incl.h SMALLSTACK
@@ -3885,8 +4877,8 @@ const GC_STAT_WINDOW_SIZE = 3
 const SIG_PROLOG_OFFSET = 32
 
 # PORT: pl-incl.h SIG_GC
-# DIVERGES: the kernel's signals are the collector's virtual ones: the number names a bit of `ld_gc.sig_pending`
-# (`raiseGcSignal!`, `pendingGcSignal`, src/pl-gc.jl), served by `handleSignals` (src/pl-setup.jl; G1-C). `VSIG_GC` is 1 (the enum order is ATOM_GC, GC, THREAD_SIGNAL, CLAUSE_GC, then the unwind and halt signals, TUNE_GC).
+# DIVERGES: the number names a bit of `ld_gc.sig_pending`
+# (`raiseSignal`, `pendingGcSignal`, src/pl-gc.jl), served by `handleSignals` (src/pl-setup.jl; G1-C). `VSIG_GC` is 1 (the enum order is ATOM_GC, GC, THREAD_SIGNAL, CLAUSE_GC, then the unwind and halt signals, TUNE_GC).
 "The virtual signal asking the run loop to collect (`SIG_PROLOG_OFFSET + VSIG_GC`, pl-incl.h)."
 const SIG_GC = SIG_PROLOG_OFFSET + 1
 
@@ -3957,18 +4949,23 @@ mutable struct pl_shift_status_t
 end
 pl_shift_status_t() = pl_shift_status_t(0.0, 0, 0, 0, 0, 0)
 
-# ORIGINAL: the collection policy of one stack (upstream keeps it in `struct stack`: `gc`, `small`, `factor`, `gced_size`, `policy`; the kernel's stacks
-# are not structs, so `ld_gc` holds three of these). Initial values are `init_stack`'s (pl-setup.c:1584) and `gcPolicy`'s (:1690-1704).
-"The garbage-collection policy of one stack (`struct stack`'s `gc`, `small`, `factor`, `gced_size`, `policy`, pl-incl.h)."
+# PORT: pl-incl.h Stack as gc_stack_policy
+# DIVERGES: the part of `struct stack` that the shifter and the collector are tuned by; the kernel's stacks are not structs (`base`, `top`, `max`, `spare` and
+# `def_spare` are fields of the local data), so `ld_gc` holds one of these for each of the four stacks. `min_free` is in positions. The initial values are
+# `init_stack`'s (pl-setup.c:1580-1594) and `gcPolicy`'s (:1690-1704).
+"The parameters of one stack (`struct stack`'s `gced_size`, `small`, `factor`, `gc`, `policy`, `min_free`, pl-incl.h)."
 mutable struct gc_stack_policy
     gced_size::Int                                              # size after last GC
     small::Int                                                  # Stack is small
     factor::Int                                                 # How eager we are
     gc::Bool                                                    # Can be GCed?
     policy::Int                                                 # GC_*_POLICY
+    min_free::Int                                               # Free left when trimming
 end
-gc_stack_policy(gc::Bool) =
-    gc_stack_policy(0, gc ? SMALLSTACK : 0, gc ? 3 : 0, gc, gc ? GC_FAST_POLICY : 0)
+gc_stack_policy(gc::Bool, min_free::Int=STACK_MIN_FREE) =
+    gc_stack_policy(
+        0, gc ? SMALLSTACK : 0, gc ? 3 : 0, gc, gc ? GC_FAST_POLICY : 0, min_free
+    )
 
 # PORT: pl-thread.h L_MISC
 # (L_MISC .. L_GENERATION: the mutex ids)
@@ -4006,29 +5003,41 @@ const L_OSDIR = 27
 const L_ALERT = 28
 const L_GENERATION = 29
 
-# PORT: pl-mutex.h counting_mutex
-# (pl-mutex.h:151-159 at the pin)
-# DIVERGES (TH1-B, representation only): (1) the type is declared here, not in src/pl-thread.jl, because the field type of
-# `PL_global_data.mutexes` must exist before src/pl-global.jl. (2) `mutex` is a `ReentrantLock` (upstream: a `simpleMutex`);
-# `owner` is the task that holds it (`nothing`: free), which `PL_LOCK` reads to turn a relock into an error. (3) `next` and
-# `prev` (the chain of allocated mutexes) are not kept: the table is a vector. (4) `Base.deepcopy_internal` gives a copy of the
-# database its own unlocked mutex of the same name and the counters at 0: a lock object is never shared between two databases.
-"A counted mutex (pl-mutex.h `struct counting_mutex`): the lock, its name, how often it was taken, how many holds are open and how often taking it collided."
-mutable struct counting_mutex
-    const mutex::ReentrantLock                          # mutex itself
-    const name::String                                  # name of the mutex
-    count::UInt64                                       # # times locked
-    lock_count::UInt32                                  # # holds open (upstream's comment reads "times unlocked")
-    collisions::UInt32                                  # # contentions
-    @atomic owner::Union{Nothing, Task}                 # the task holding the lock
+# PORT: pl-thread.c procps_entry
+"One cached /proc entry of the thread CPU times (pl-thread.c): the thread id (0: free), the descriptor, where the numbers start, the uses."
+mutable struct procps_entry
+    tid::Int                                            # tid: process id
+    fd::Int                                             # fd: file descriptor
+    offset::Int                                         # offset: start of numbers
+    usecoount::Int                                      # usecoount
 end
-counting_mutex(name::AbstractString) =
-    counting_mutex(ReentrantLock(), String(name), UInt64(0), UInt32(0), UInt32(0), nothing)
+procps_entry() = procps_entry(0, 0, 0, 0)
 
-function Base.deepcopy_internal(cm::counting_mutex, stay::IdDict)
-    haskey(stay, cm) && return stay[cm]::counting_mutex
-    y = counting_mutex(cm.name)
-    stay[cm] = y
+# PORT: pl-thread.c CACHED_PROCPS_ENTRIES
+"The number of cached /proc entries (pl-thread.c: 5)."
+const CACHED_PROCPS_ENTRIES = 5
+
+# PORT: pl-global.h TRIE_STRIPES
+"The number of write-lock stripes of the concurrent tries and the IDG sets (pl-global.h:50 at the pin: 256)."
+const TRIE_STRIPES = 256
+
+# PORT: pl-global.h stripes as trie_stripes
+# (pl-global.h:203 at the pin: `simpleMutex stripes[TRIE_STRIPES]`, initialised by `initTries` pl-trie.c:5228-5229; IDG1)
+# DIVERGES (representation only): (1) the stripes are a struct of their own, a field of `PL_global_data` (`tries` is taken by the
+# vector of the tries a blob names). (2) a stripe is a `ReentrantLock` (upstream: a `simpleMutex`, which does not re-enter): the
+# one writer of a stripe never takes a second one (pl-idgset.c:73-75), so a re-entry cannot arise from the ported callers, and the
+# error of a relock would only differ for a caller that is itself wrong. (3) `Base.deepcopy_internal` gives a copy of the database
+# its own 256 unlocked stripes: a lock object is never shared between two databases (as `counting_mutex`).
+"The write locks the concurrent tries and the IDG sets share (pl-global.h `tries.stripes`): `TRIE_STRIPES` mutexes."
+mutable struct trie_stripes
+    const locks::Vector{ReentrantLock}                  # stripes[TRIE_STRIPES]
+end
+trie_stripes() = trie_stripes([ReentrantLock() for _ in 1:TRIE_STRIPES])
+
+function Base.deepcopy_internal(ts::trie_stripes, stay::IdDict)
+    haskey(stay, ts) && return stay[ts]::trie_stripes
+    y = trie_stripes()
+    stay[ts] = y
     return y
 end
 
@@ -4064,15 +5073,15 @@ end
 # `has_tid`, `is_engine`, `stack_limit`, `status`, `thread_data`, `class`, `alias`. (1) `alias` is kept on the record: upstream keeps it on the
 # `thread_handle` blob (`th->alias`), which the thread table of this port does not make yet; `class` is a Symbol (upstream: an
 # atom). (2) `thread_data` is the thread's local data (`AbstractLocalData`, defined before this file) or `nothing`: the record of the
-# main thread is part of the database and is copied with it, so it holds no local data (`ld.thread_info` names the record, the
-# local data is an argument everywhere). (3) Left to later steps, with the rows that read them: `c_stack*`,
-# `table_space`, `cancel`, `module`, `goal`, `next_free` (the free list of local data is `thread_state.ld_free_list`, THR-A17).
+# main thread is made with the database, before an engine exists, and `_set_main_engine!` (src/pl-thread.jl) enters the engine; a
+# copy of the database holds none (`Base.deepcopy_internal`, src/gd_template.jl). (3) Left to later steps, with the rows that read them: `c_stack*`,
+# `table_space`, `next_free` (the free list of local data is `thread_state.ld_free_list`, THR-A17).
 # Since THR-A17: the members of the lock-free `access` block that the `*_in_use` functions of pl-thread.c read: `access_kvs`,
 # `access_atom_table`, `access_atom_bucket`, `access_predicate`, `access_functor_table` (`access.ldata` is `thread_data`, THR-A15).
 # DIVERGES (representation only): a `KVS` and a `Definition` are held as themselves; an atom table, an atom bucket and a functor
-# table are held as the identity word of the object (`objectid`, 0: NULL), since their types are defined after this file. The
-# single engine of the kernel sets none of them yet (`acquire_kvs`, `acquire_atom_table`, `acquire_atom_bucket` are plain reads):
-# they are NULL until a thread port sets them.
+# table are held as the identity word of the object (`_access_word`, 0: NULL), since their types are defined after this file. Since S13T3B
+# the readers of the atom hash table set `access_atom_table` and `access_atom_bucket` (src/pl-atom.jl `acquire_atom_table`), atomic
+# fields: the collector of another thread reads them. `acquire_kvs` is a plain read still, so `access_kvs` stays NULL.
 # Since THR-A18: `c_stack_low` (pl-thread.h `c_stack_low`: `require_c_stack` sets it after its resource error, `clear_low_c_stack`
 # clears it), false at the `memset` zero.
 # Since THR-A15: `in_exit_hooks`, `joined_by_creator`, `joining_by`, `symbol` and `statistics` (a `PL_thread_final_statistics`: the
@@ -4084,6 +5093,7 @@ end
 # Since THR-A4: `tid`. DIVERGES (representation only): the one OS thread id `system_thread_id` answers. Upstream keeps `pthread_t tid`
 # and, where `PID_IDENTIFIES_THREAD` (Linux, pl-thread.h:63-65), `pid_t pid` = `gettid()`, and answers `pid`: `tid` here is that `pid`
 # (an `Int`), set by `set_system_thread_id` with the C library's `gettid`; the `pthread_t` is not kept, nothing reads it. 0 until set.
+# Since S13GCT7: `cancel` (`rc_cancel (*cancel)(int id)`). DIVERGES: called as `cancel(gd, id)`, it answers a `PL_THREAD_CANCEL_*` integer.
 "The record of one thread (pl-thread.h `PL_thread_info_t`): its Prolog id, its status and the facts `thread_property/2` reports."
 mutable struct PL_thread_info{T}
     pl_tid::Int                                         # pl_tid: Prolog thread id
@@ -4106,8 +5116,8 @@ mutable struct PL_thread_info{T}
     statistics::PL_thread_final_statistics              # statistics: the final CPU time and inferences (THR-A15)
     task::Union{Nothing, Task}                          # ORIGINAL: the Julia task that runs the thread (THR-A15, see DIVERGES)
     access_kvs::Union{Nothing, KVS}                     # access.kvs: the hash-table KVS the thread reads (THR-A17, see DIVERGES)
-    access_atom_table::UInt64                           # access.atom_table: the atom table in use (identity word; 0: none; THR-A17)
-    access_atom_bucket::UInt64                          # access.atom_bucket: the atom bucket in use (identity word; 0: none; THR-A17)
+    @atomic access_atom_table::UInt64                   # access.atom_table: the atom table in use (identity word; 0: none; THR-A17)
+    @atomic access_atom_bucket::UInt64                  # access.atom_bucket: the atom bucket in use (identity word; 0: none; THR-A17)
     access_predicate::Union{Nothing, Definition{T}}     # access.predicate: the predicate in use (THR-A17)
     access_functor_table::UInt64                        # access.functor_table: the functor table in use (identity word; THR-A17)
     c_stack_low::Bool                                   # c_stack_low: the C stack ran low, a resource error was raised (THR-A18)
@@ -4115,11 +5125,14 @@ mutable struct PL_thread_info{T}
     # `thread_create/3` records; the Julia task that runs the thread is `task` (THR-A15), its OS thread id is `tid` (THR-A4).
     goal::Union{Nothing, record{T}}                     # goal: the goal to run
     module_::Int                                        # module: the context module of the goal (0: the context module)
+    cancel::Union{Nothing, Function}                    # cancel: the cancel function `exitPrologThreads!` calls (nothing: none; S13GCT7)
+    cputime_base::Float64                               # ORIGINAL: the clock of the OS thread `cputime_tid` when the thread started (S13THRC: `_keep_cputime_base!`)
+    cputime_tid::Int                                    # ORIGINAL: the OS thread `cputime_base` was read for (0: none; S13THRC)
 end
 
 # ORIGINAL: the thirteen members of the record that exist since THR-A4, in order; the six of THR-A15, the five of THR-A17
-# the one of THR-A18 and the two of THR-T8 (`goal`, `module_`) take their `memset` zero (`alloc_thread`): no exit hooks, not joined, no joiner, no symbol, zero statistics,
-# no task, an empty access block, the C stack not low. The call sites of
+# the one of THR-A18, the two of THR-T8 (`goal`, `module_`) `cancel` (S13GCT7) and the two of S13THRC take their `memset` zero (`alloc_thread`): no exit hooks, not joined, no joiner, no symbol, zero statistics,
+# no task, an empty access block, the C stack not low, no cancel function. The call sites of
 # `initPrologThreads!` and `alloc_thread` keep their argument lists.
 function PL_thread_info{T}(
     pl_tid, open_count, detached, debug, has_tid, is_engine, stack_limit, status,
@@ -4129,19 +5142,23 @@ function PL_thread_info{T}(
     return PL_thread_info{T}(
         pl_tid, open_count, detached, debug, has_tid, is_engine, stack_limit, status,
         tid, thread_data, class, alias, return_value, false, false, 0, UInt64(0), stats,
-        nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(0), false, nothing, 0
+        nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(0), false, nothing, 0,
+        nothing, 0.0, 0
     )
 end
 
 "The supertype of `message_queue{T}` (src/pl-thread.jl), here so that the database's structs can hold queues."
 abstract type AbstractMessageQueue end
 
+"The supertype of `zipper{LD}` (src/pl-zip.jl), here so that the database can hold the zippers a `<zipper>` blob names (ZIP1)."
+abstract type AbstractZipper end
+
 "The supertype of `thread_handle{T}` (src/pl-thread.jl), here so that the thread table can hold the handles (THR-A23)."
 abstract type AbstractThreadHandle end
 
 "The `free_symbol` hook of the queue table: the queue its value numbers in `refs` is handed to `free_queue_symbol` (src/pl-thread.jl)."
 struct QueueFreeHook{T}
-    refs::Vector{Union{Nothing, AbstractMessageQueue}}
+    refs::module_blocks{Union{Nothing, AbstractMessageQueue}}
 end
 
 "The type of `queueTable` (pl-thread.c): queue key --> queue number, with the `free_queue_symbol` hook (of the database's term type `T`, so the hook's call on a queue is no runtime dispatch)."
@@ -4152,7 +5169,7 @@ abstract type AbstractUserMutex end
 
 "The `free_symbol` hook of the mutex table: the mutex its value numbers in `refs` is handed to `unalloc_mutex_symbol` (src/pl-mutex.jl)."
 struct MutexFreeHook{T}
-    refs::Vector{Union{Nothing, AbstractUserMutex}}
+    refs::module_blocks{Union{Nothing, AbstractUserMutex}}
 end
 
 "The type of `GD->thread.mutexTable` (pl-global.h): mutex key --> mutex number, with the `unalloc_mutex_symbol` hook."
@@ -4161,9 +5178,10 @@ const MutexTable{T} = Table{Nothing, MutexFreeHook{T}}
 # PORT: pl-global.h thread as thread_state
 # (pl-global.h `GD->thread`: `threads`, `thread_max`, `highest_allocated`, `highest_id`, `peak_id`; and `threadTable`, pl-thread.c; THR-T2)
 # DIVERGES: (1) `infos` is a growable `Vector` indexed by `pl_tid` (slot 1 is the main thread, slot 0 of upstream is not kept):
-# `resizeThreadMax`'s doubling array and its lingering old copy are not needed; `thread_max` is `length(infos)`. (2) ids are never
-# reused: there is no free list (`GD->thread.free`), a slot made free by `free_thread_info` stays `nothing` and the next id is
-# `highest_allocated + 1` (upstream pops the free list and lowers `highest_id`: the lowering is kept). (3) `thread_table` is
+# `resizeThreadMax`'s doubling array and its lingering old copy are not needed. (2) (representation only) `free` (`GD->thread.free`, the
+# records `free_thread_info` released, chained by `next_free`) is a `Vector` of their ids with the newest last, read and written under
+# L_THREAD (upstream: compare-and-swap); the slot of a free id is `nothing` and `alloc_thread` puts a new record in it where upstream
+# clears the old one, so whoever still holds the old record sees it UNUSED. (3) `thread_table` is
 # `threadTable`: the alias atom's `sym_key` --> the thread's `pl_tid` (upstream: alias --> the handle's symbol).
 # Since THR-T4 (R9): `queue_table` (`queueTable`, pl-thread.c:528: name --> queue, a `Table` with the `free_symbol` hook `free_queue_symbol`),
 # `queueTable_mutex` (pl-thread.c:505) and `queue_refs` (ORIGINAL). DIVERGES: a table holds words, upstream's `TableWP` a `message_queue*`
@@ -4181,6 +5199,8 @@ const MutexTable{T} = Table{Nothing, MutexFreeHook{T}}
 # (`GD->thread.gc.mutex`, `.cond`). DIVERGES (representation only): the members of upstream's anonymous `gc` struct are fields here
 # (no new struct); the request word is an `Int`; `gc_cond` is a `Threads.Condition` over `gc_mutex`; the compare-and-swap on
 # `GC_starting` is made under `gc_mutex`.
+# Since S13GCT4: `index_mutex` and `index_cond` (`GD->thread.index.mutex`, `.cond`, pl-global.h: the wait for a clause index another thread
+# fills, pl-index.c). DIVERGES (representation only): fields here as `gc_mutex` and `gc_cond`, the condition over the mutex.
 # Since THR-A20: `mutexes` (`GD->thread.mutexes`, the chain of the counted mutexes `initSimpleMutex` links, newest first). DIVERGES
 # (representation only): a `Vector` where upstream chains `counting_mutex.next`/`prev` (as `ld_free_list` above); the L_* table is
 # `PL_global_data.mutexes`, a different thing.
@@ -4196,16 +5216,20 @@ const MutexTable{T} = Table{Nothing, MutexFreeHook{T}}
 # `unalloc_mutex_symbol`, made by `initMutexes`) and `mutex_refs` (ORIGINAL, as `queue_refs`: the mutexes by number, the value of the table
 # and the payload of an anonymous mutex's blob). `AbstractUserMutex` is the supertype of `pl_mutex{T}` (src/pl-mutex.jl), `MutexFreeHook` the
 # hook of the table (its method is in src/pl-mutex.jl).
+# Since S13GCLIFT3: `host_engines` (ORIGINAL), the engines made by `PL_local_data{T}(gd)`. Upstream has one local data per thread, which its record
+# names; two of these share the record of the main thread, so the atom GC and the clause GC find them here. The list is weak: it keeps no engine alive.
+# It is guarded by `gced_lock`, under which no other lock is taken (the collector reads the list while it holds L_REHASH_ATOMS, which the holder of
+# L_THREAD may be waiting for).
 "The thread table of a database: the thread records by id, the id counters and the alias table (pl-global.h `GD->thread`); since THR-T4 the queue table."
 mutable struct thread_state{T}
-    const infos::Vector{Union{Nothing, PL_thread_info{T}}}    # thread.threads: by pl_tid (index 1 is thread 1)
+    const infos::module_blocks{Union{Nothing, PL_thread_info{T}}}   # thread.threads: by pl_tid (index 1 is thread 1)
     highest_allocated::Int                              # thread.highest_allocated: the last id handed out
     highest_id::Int                                     # thread.highest_id: the highest id in use
     peak_id::Int                                        # thread.peak_id: the highest id ever in use
     const thread_table::Dict{UInt64, Int}               # threadTable: alias --> pl_tid
     queue_table::Union{Nothing, QueueTable{T}}          # queueTable: queue key --> number in queue_refs (made at the first queue; THR-T4)
     const queueTable_mutex::ReentrantLock               # queueTable_mutex: GC synchronisation (THR-T4)
-    const queue_refs::Vector{Union{Nothing, AbstractMessageQueue}}   # ORIGINAL: the queues by number (a table value, the payload of a queue blob; THR-T4)
+    const queue_refs::module_blocks{Union{Nothing, AbstractMessageQueue}}   # ORIGINAL: the queues by number (a table value, the payload of a queue blob; THR-T4)
     const debug_classes::Dict{Symbol, Bool}             # debug_classes: thread class --> whether its threads are debugged (THR-A5; see DIVERGES)
     const ld_free_list::Vector{AbstractLocalData}       # ld_free_list: local data awaiting its free, newest first (THR-A17; see DIVERGES)
     gc_id::Int                                          # GC_id: the thread id of the collector thread (0: none; THR-A18)
@@ -4214,27 +5238,33 @@ mutable struct thread_state{T}
     gc_requests::Int                                    # thread.gc.requests: the pending `GCREQUEST_*` bits (THR-A18)
     const gc_mutex::ReentrantLock                       # thread.gc.mutex (THR-A18)
     const gc_cond::Threads.Condition                    # thread.gc.cond, over `gc_mutex` (THR-A18)
+    const index_mutex::ReentrantLock                    # thread.index.mutex (S13GCT4)
+    const index_cond::Threads.Condition                 # thread.index.cond, over `index_mutex` (S13GCT4)
     const mutexes::Vector{counting_mutex}               # thread.mutexes: the chain of the counted mutexes `initSimpleMutex` made, newest first (THR-A20)
-    const handles::Vector{Union{Nothing, AbstractThreadHandle}}   # ORIGINAL: the thread handles by number, the payload of a thread blob (THR-A23)
+    const handles::module_blocks{Union{Nothing, AbstractThreadHandle}}   # ORIGINAL: the thread handles by number, the payload of a thread blob (THR-A23)
     gced_threads::Union{Nothing, AbstractThreadHandle}  # gced_threads: the handles awaiting `thread_gc_loop`, chained by `next_free` (THR-A23)
     thread_gc_running::Bool                             # thread_gc_running: the loop runs (THR-A23)
     const gced_lock::ReentrantLock                      # ORIGINAL: the lock of `gced_threads` (upstream: compare-and-swap; THR-A23)
     thread_max::Int                                     # thread.thread_max: the capacity of upstream's thread array, doubled by `resizeThreadMax!` (THR-A24)
-    engines_finished::Int                               # statistics.engines_finished: engines that have ended (THR-A24)
-    engines_created::Int                                # statistics.engines_created: engines `$engine_create/3` made (S02-ENG)
+    @atomic engines_finished::Int                       # statistics.engines_finished: engines that have ended (THR-A24)
+    @atomic engines_created::Int                        # statistics.engines_created: engines `$engine_create/3` made (S02-ENG)
     main_messages::Union{Nothing, AbstractMessageQueue}   # ORIGINAL: the main thread's own queue (`PL_local_data.thread.messages` of thread 1; made by `initPrologThreads!`; THR-T8)
     mutex_table::Union{Nothing, MutexTable{T}}             # mutexTable: mutex key --> number in mutex_refs (made by `initMutexes`; THR-T12)
-    const mutex_refs::Vector{Union{Nothing, AbstractUserMutex}}   # ORIGINAL: the user mutexes by number (a table value, the payload of a mutex blob; THR-T12)
+    const mutex_refs::module_blocks{Union{Nothing, AbstractUserMutex}}   # ORIGINAL: the user mutexes by number (a table value, the payload of a mutex blob; THR-T12)
+    const host_engines::Vector{WeakRef}                 # ORIGINAL: the engines `PL_local_data{T}(gd)` made, held weakly (S13GCLIFT3)
+    const free::Vector{Int}                             # thread.free: the ids of the free slots, the next one to reuse last (S13DIVTHR; see DIVERGES (2))
 end
 function thread_state{T}() where {T}
     gc_lock = ReentrantLock()
+    index_lock = ReentrantLock()
     return thread_state{T}(
-        Union{Nothing, PL_thread_info{T}}[nothing], 0, 0, 0, Dict{UInt64, Int}(), nothing,
-        ReentrantLock(), Union{Nothing, AbstractMessageQueue}[], Dict{Symbol, Bool}(),
+        push!(module_blocks{Union{Nothing, PL_thread_info{T}}}(), nothing), 0, 0, 0, Dict{UInt64, Int}(), nothing,
+        ReentrantLock(), module_blocks{Union{Nothing, AbstractMessageQueue}}(), Dict{Symbol, Bool}(),
         AbstractLocalData[], 0, false, false, 0, gc_lock, Threads.Condition(gc_lock),
-        counting_mutex[], Union{Nothing, AbstractThreadHandle}[], nothing, false,
+        index_lock, Threads.Condition(index_lock),
+        counting_mutex[], module_blocks{Union{Nothing, AbstractThreadHandle}}(), nothing, false,
         ReentrantLock(),
         4, 0, 0, nothing,
-        nothing, Union{Nothing, AbstractUserMutex}[]
+        nothing, module_blocks{Union{Nothing, AbstractUserMutex}}(), WeakRef[], Int[]
     )
 end

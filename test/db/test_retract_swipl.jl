@@ -54,7 +54,10 @@ function kernel_lines(
     ld = LK.PL_local_data{_TL}(gd)
     st, ball = LK.load_file!(gd, ld, path)
     out = [st === :ok ? "ok" : "exc " * enc(ball::_TL)]
-    occurs_error && (ld.prolog_flag_occurs_check = LK.OCCURS_CHECK_ERROR)
+    if occurs_error
+        ld.prolog_flag_occurs_check = LK.OCCURS_CHECK_ERROR
+        LK.updateAlerted(ld)   # the refresh set_prolog_flag(occurs_check, _) runs (setOccursCheck): LD->slow_unify
+    end
     refs0 = length(ld.predicate_references)
     lives = Int[]
     refs = Int[]

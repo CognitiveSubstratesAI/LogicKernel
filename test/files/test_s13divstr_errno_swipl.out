@@ -1,0 +1,40 @@
+full_flush
+flush-raised(io_error,write,system:flush_output/1,'No space left on device')
+close-raised(io_error,write,system:close/1,'No space left on device')
+full_close
+close-raised(io_error,write,system:close/1,'No space left on device')
+full_nbuf
+put-failed
+put2-raised(io_error,write,system:put_char/2,'No space left on device')
+format-raised(io_error,write,system:format/3,'No space left on device')
+close-ok
+full_line
+nl-raised(io_error,write,system:nl/1,'No space left on device')
+close-raised(io_error,write,system:close/1,'No space left on device')
+full_loop
+loop-raised(io_error,write,system:put_char/2,'No space left on device')
+close-raised(io_error,write,system:close/1,'No space left on device')
+full_seek
+seek-ok
+close-ok
+full_tell
+tell-raised(io_error,write,system:told/0,'No space left on device')
+full_binary
+flush-raised(io_error,write,system:flush_output/1,'No space left on device')
+close-raised(io_error,write,system:close/1,'No space left on device')
+dir_text
+read-raised(io_error,read,system:read/2,'Is a directory')
+get-raised(io_error,read,system:get_char/2,'Is a directory')
+peek-raised(io_error,read,system:peek_char/2,'Is a directory')
+close-ok
+dir_binary
+get-raised(io_error,read,system:get_byte/2,'Is a directory')
+close-ok
+pipe_gone
+flush-raised(io_error,write,system:flush_output/1,'Broken pipe')
+close-raised(io_error,write,system:close/1,'Broken pipe')
+append_two
+onetwothree
+truncate
+trunc-ok
+abc

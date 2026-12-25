@@ -94,7 +94,7 @@ _trx(::Type{T}, name::Symbol, args::T...) where {T} =
 "The variable `n` (a caller's)."
 _trv(::Type{T}, n::Int) where {T} = lk_var(T, UInt64(n))
 "An opaque child key for the number `k`: an atom-tagged word (tagex TAG_ATOM|STG_STATIC), never a variable, attributed-variable or reserved key
-(`update_var_mask` / `is_ground_trie_node` read `tagex(key) = key & 0x1f`: a plain small integer such as 32 or 33 would be TAGEX_VAR / TAGEX_TRIE_ATTVAR)."
+(`update_var_mask` / `is_ground_trie_node` read `tagex(key) = key & TAGEX_MASK`, 0x3f since TAG1: a plain small integer such as 64 or 65 would be TAGEX_VAR / TAGEX_TRIE_ATTVAR)."
 _tk(k::Integer)::UInt64 = LK.consTagged(k, LK.TAG_ATOM | LK.STG_STATIC)
 "The numbered trie variable key `n`."
 _trvar(n::Int) = LK.consTagged(n, LK.TAGEX_VAR)
@@ -114,7 +114,7 @@ function _tr_life_rows(::Type{T}) where {T}
     tr = LK.trie_create(T)
     @test tr.magic == LK.TRIE_MAGIC
     @test tr.node_count == 1 && length(tr.nodes) == 1 && tr.value_count == 0
-    @test tr.flags == 0 && tr.symbol == 0 && tr.serial == 0 && tr.references == 0
+    @test tr.flags == 0 && tr.symbol == 0 && tr.serial == 0 && (@atomic tr.references) == 0
     @test tr.chunks === nothing && tr.indirects === nothing && isempty(tr.blocks) &&
         tr.clause == 0
     @test tr.nodes[1].parent == 0 && tr.nodes[1].children == 0 && tr.nodes[1].key == 0 &&
@@ -123,13 +123,13 @@ function _tr_life_rows(::Type{T}) where {T}
     # a referenced trie is not emptied (pl-trie.c empty_trie: `references == 0`), and trie_empty_take does not call the taker
     LK.insert_child(tr, 1, _tk(5))
     LK.insert_child(tr, 1, _tk(6))
-    tr.references = 1
+    @atomic tr.references = 1
     @test !LK.empty_trie(gd, tr, nothing)
     LK.trie_empty(gd, tr)
     @test !LK.trie_empty_take(gd, tr, v -> error("no value is taken from a trie in use"))
     @test tr.node_count == 3 && length(tr.nodes) == 3
     # an unreferenced one hands every value to the taker, and the arenas are reset
-    tr.references = 0
+    @atomic tr.references = 0
     tr.nodes[3].value = UInt64(9)
     tr.nodes[3].flags |= LK.TN_PRIMARY
     tr.value_count = 1
@@ -150,39 +150,37 @@ function _tr_life_rows(::Type{T}) where {T}
     @test tr2.magic == LK.TRIE_CMAGIC && tr2.node_count == 1 && length(tr2.nodes) == 1
     # a destroyed trie still in use keeps its nodes until it is cleaned up
     tr3, _ = _tr_fan(T, 2)
-    tr3.references = 1
+    @atomic tr3.references = 1
     LK.trie_destroy(gd, tr3)
     @test tr3.magic == LK.TRIE_CMAGIC && tr3.node_count == 3
     LK.trie_clean(gd, tr3)
     @test tr3.node_count == 3
-    tr3.references = 0
+    @atomic tr3.references = 0
     LK.trie_clean(gd, tr3)
     @test tr3.node_count == 1
     # trie_clean leaves a live trie alone
     tr4, _ = _tr_fan(T, 2)
     LK.trie_clean(gd, tr4)
     @test tr4.magic == LK.TRIE_MAGIC && tr4.node_count == 3
-    # trie_discard_clause: no clause, nothing to do; a clause word without a kept reference (as `fail`) is cleared, no retract
+    # trie_discard_clause: no clause, nothing to do; a clause word that names no clause (as `fail`) is cleared, no retract
     @test LK.trie_discard_clause(gd, tr4) === nothing && tr4.clause == 0
-    tr4.clause = UInt64(1)
+    tr4.clause = LK.ATOM_trienode
     @test LK.trie_discard_clause(gd, tr4) === nothing && tr4.clause == 0 &&
         tr4.clause_cref === nothing
     # trie_ensure_nodes: true for a trie with its nodes (the restore of a discarded one runs its clause: test_tabling_answers_swipl.jl
     # reads the answers of completed tables, whose nodes tabling discards)
     @test LK.trie_ensure_nodes(gd, LK.PL_local_data{T}(gd), tr4)
-    # a node of a variant trie reaches tbl_release_node (TB1: release_variant_table_node): no value, nothing to release; a value that
-    # is no trie pointer (a symbol: the shared tables) is refused by name (owner TH1)
+    # a node of a variant trie reaches tbl_release_node (TB1: release_variant_table_node): no value, nothing to release; a symbol value
+    # names the answer trie of a shared table (value_trie), which is reset and unlinked from the node (pl-tabling.c:2679-2690)
     tr5, ids = _tr_fan(T, 1)
     tr5.flags = LK.TRIE_ISVARIANT
     @test LK.release_node(gd, tr5, ids[1]) === nothing
-    tr5.nodes[ids[1]].value = UInt64(4)
-    err = try
-        LK.release_node(gd, tr5, ids[1])
-        nothing
-    catch e
-        e
-    end
-    @test err isa LK.NotPortedError && err.step == "TH1"
+    atrie = LK.trie_create(T)
+    atrie.variant = ids[1]
+    atrie.flags |= LK.TRIE_COMPLETE
+    tr5.nodes[ids[1]].value = LK.trie_symbol(gd, atrie)
+    @test LK.release_node(gd, tr5, ids[1]) === nothing
+    @test atrie.variant == 0 && (atrie.flags & LK.TRIE_COMPLETE) == 0
     tr5.nodes[ids[1]].value = UInt64(0)
     # an answer trie (TRIE_ISTABLE): a node with TN_DELAYINFO releases its delay information (TB4: release_answer_node, pl-tabling.c:2511);
     # a node without the flag releases nothing
@@ -287,14 +285,14 @@ function _tr_children_rows(::Type{T}) where {T}
     @test LK.block_find(b, k2) == 18 && LK.block_find(b, _tk(10)) == 1
     @test all(0 .<= [LK.child_hash(_tk(k), 6) for k in (1, 10, 77, 12345)] .< 64)
 
-    # a probe that runs off the end of the index wraps to slot 0: keys 36 and 73 both start at slot 31 of a 32-slot index, so the second is
+    # a probe that runs off the end of the index wraps to slot 0: keys 21 and 55 both start at slot 31 of a 32-slot index, so the second is
     # stored at slot 0 (index_entry) and a lookup that does not wrap reads past the index (block_find)
     trw = LK.trie_create(T)
-    @test LK.child_hash(_tk(36), 5) == 31 && LK.child_hash(_tk(73), 5) == 31
-    idw = [LK.insert_child(trw, 1, _tk(k)) for k in (36, 73, 1, 2, 3, 4, 5, 6, 7)]
+    @test LK.child_hash(_tk(21), 5) == 31 && LK.child_hash(_tk(55), 5) == 31
+    idw = [LK.insert_child(trw, 1, _tk(k)) for k in (21, 55, 1, 2, 3, 4, 5, 6, 7)]
     bw = _tr_block(trw, 1)
     @test bw.index_bits == 5 && bw.count == 9 && bw.index[32] == 1 && bw.index[1] == 2
-    @test LK.get_child(trw, 1, _tk(73)) == idw[2] && LK.get_child(trw, 1, _tk(36)) == idw[1]
+    @test LK.get_child(trw, 1, _tk(55)) == idw[2] && LK.get_child(trw, 1, _tk(21)) == idw[1]
 
     # a dead entry: the key stays in the block, the child is 0, the others are intact
     @test !LK.delete_child(tr, 1, ids[15], false)
@@ -495,7 +493,7 @@ function _tr_chunk_rows(::Type{T}) where {T}
     # the ninth starts the first chunk: 1024 bytes, (1024 - 72) / 40 = 23 nodes
     n9 = LK.new_trie_node(tr, _tk(9))
     c = tr.chunks
-    @test c !== nothing && c.bytes == 1024 && c.size == 23 && c.used == 1 && c.live == 1 &&
+    @test c !== nothing && c.bytes == 1024 && c.size == 23 && (@atomic c.used) == 1 && c.live == 1 &&
         c.next === nothing
     @test c.free == 0 && c.nfree == 0 && c.sweep_at == 1024 && c.flags == 0
     @test (tr.nodes[n9].flags & LK.TN_CHUNKED) != 0 && tr.nodes[n9].chunk === c &&
@@ -593,7 +591,7 @@ function _tr_sweep_rows(::Type{T}) where {T}
     tr, ids = _tr_fan(T, 3000)
     @test [Int(c.size) for c in _tr_chunks(tr)] ==
           [407, 407, 407, 407, 407, 407, 407, 203, 100, 49, 23] &&
-        Int(tr.chunks.used) == 175
+        Int(@atomic tr.chunks.used) == 175
     for k in 3000:-1:1977
         LK.destroy_node(gd, tr, ids[k])
     end
@@ -825,7 +823,8 @@ function _tr_stat_rows(::Type{T}) where {T}
         LK.block_size(16, 5) == 32 + 16 * 16 + 32 * 4
     @test LK.block_size(32, 6) == 32 + 32 * 16 + 64 * 4
     tr = LK.trie_create(T)
-    st = LK.stat_trie(tr)                               # the embedded root: 152 - 40 + 40
+    gd = LK.PL_global_data{T}()
+    st = LK.stat_trie(gd, tr)                           # the embedded root: 152 - 40 + 40
     @test (st.bytes, st.nodes, st.hashes, st.values) == (152, 1, 0, 0) &&
         LK.trie_table_size(tr) == 152 + 40
     # 30 children: 31 nodes (the root and 8 individual ones, 22 chunked in one chunk of 1024), a block of 32 entries with a 64-slot index
@@ -833,7 +832,7 @@ function _tr_stat_rows(::Type{T}) where {T}
     tr.nodes[ids[3]].value = UInt64(5)
     tr.nodes[ids[3]].flags |= LK.TN_PRIMARY
     tr.nodes[ids[4]].value = UInt64(6)                  # a value without TN_PRIMARY is not counted
-    st = LK.stat_trie(tr)
+    st = LK.stat_trie(gd, tr)
     @test st.nodes == 31 && st.hashes == 1 && st.values == 1
     @test st.bytes == (152 - 40) + 40 * 9 + (32 + 32 * 16 + 64 * 4) + 1024
     @test LK.trie_table_size(tr) == 152 + 31 * 40
@@ -842,12 +841,12 @@ function _tr_stat_rows(::Type{T}) where {T}
     a = LK.insert_child(tr, 1, _tk(1))
     LK.insert_child(tr, 1, _tk(2))
     LK.insert_child(tr, a, _tk(3))
-    st = LK.stat_trie(tr)
+    st = LK.stat_trie(gd, tr)
     @test (st.nodes, st.hashes, st.values) == (4, 0, 0) &&
         st.bytes == 112 + 40 * 4 + (32 + 2 * 16)
     # a TRIE_CONCURRENT trie has no chunks: every node is counted at 40
     tr, ids = _tr_fan(T, 30; flags=LK.TRIE_CONCURRENT)
-    st = LK.stat_trie(tr)
+    st = LK.stat_trie(gd, tr)
     @test st.nodes == 31 && st.bytes == 112 + 40 * 31 + (32 + 32 * 16 + 64 * 4)
     return nothing
 end
@@ -1603,8 +1602,11 @@ function _tr_blob_rows(::Type{T}) where {T}
     @test LK.get_trie(gd, ld, atm) === nothing
     @test _tr_formal(ld) == (:type_error, :trie)
     LK.PL_clear_exception(ld)
-    # a destroyed trie: symbol_trie and get_trie refuse it (existence_error(trie, _)); get_trie_noex still names it
-    LK.trie_destroy(gd, tr)
+    # a destroyed trie: symbol_trie and get_trie refuse it (existence_error(trie, _)); get_trie_noex still names it.
+    # As `trie_destroy/1` leaves it (pl-trie.c:2533): the struct's `trie_destroy` runs only when nothing names the trie
+    ld.GD = gd
+    ctx = LK.foreign_context{T}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    @test LK.pl_trie_destroy1_va(ld, ref, 1, ctx) == LK.FTRUE
     @test tr.magic == LK.TRIE_CMAGIC && LK.symbol_trie(gd, w) === nothing &&
         LK.trie_of_word(gd, w) === tr
     @test LK.get_trie_noex(gd, ld, ref) === tr && ld.exception_term == 0
@@ -1849,61 +1851,25 @@ function _tr_acc_rows(::Type{T}) where {T}
     @test LK.publish_children!(tr, ids[2], (7 << 1) | 1) === nothing
     @test tr.nodes[ids[2]].children == (7 << 1) | 1 &&
         LK.load_children(tr, ids[2]) == (7 << 1) | 1
-    # the write lock: no mutex in this build (upstream's non-O_PLMT `#define lock_children(trie, n) NULL`): the handle is `nothing`,
-    # and unlock_children of it does nothing, for a concurrent trie as for one with chunks
-    m = LK.lock_children(tr, 1)
+    # the write lock (pl-trie.c:697-714, the O_PLMT branch; IDG2): only a TRIE_CONCURRENT trie locks (:699); a trie that is not concurrent
+    # answers `nothing` (NULL), and unlock_children of it does nothing (:712-714); the stripes are walked by test_idg2.jl
+    gd = LK.PL_global_data{T}()
+    ld = LK.PL_local_data{T}(gd)
+    m = LK.lock_children(ld, tr, 1)
     @test m === nothing && LK.unlock_children(m) === nothing
+    @test !any(islocked, gd.tries_stripes.locks)
     tr.flags = LK.TRIE_CONCURRENT
-    @test LK.lock_children(tr, 1) === nothing
-    # the atom-GC family is refused by name, each with its own C name and the step "atom GC family"; nothing is changed
-    function refusal(f)
-        try
-            f()
-            return nothing
-        catch e
-            return e
-        end
-    end
-    rows = (
-        ("acquire_key (pl-trie.c:222)", () -> LK.acquire_key(UInt64(5))),
-        ("release_key (pl-trie.c:228)", () -> LK.release_key(UInt64(5))),
-        ("mark_new_key (pl-trie.c:1135)", () -> LK.mark_new_key(UInt64(5))),
-        ("markAtomsInTries (pl-trie.c:1338)", () -> LK.markAtomsInTries()),
-        ("freeZombieTrieChunks (pl-trie.c:1377)", () -> LK.freeZombieTrieChunks()),
-        (
-            "register_trie_clause_atom (pl-trie.c:5063)",
-            () -> LK.register_trie_clause_atom(UInt64(5), nothing)
-        )
-    )
-    # the text names the C function and its line at the pin (swipl-devel 18168e62), the step is the family, the culprit is word 0
-    for (what, f) in rows
-        e = refusal(f)
-        @test e isa LK.NotPortedError && e.what == what
-        @test e isa LK.NotPortedError && e.step == "atom GC family" && e.culprit == 0
-    end
-    # the chunk functions take a chunk; the first chunk of a trie that allocates by chunks
-    tc = LK.trie_create(T)
-    for k in 1:20
-        LK.insert_child(tc, 1, UInt64(100 + k))
-    end
-    ch = tc.chunks
-    @test ch !== nothing
-    for (what, f) in (
-        ("register_chunk_keys (pl-trie.c:1319)", LK.register_chunk_keys),
-        ("release_chunk_keys (pl-trie.c:1205)", LK.release_chunk_keys),
-        ("link_chunk (pl-trie.c:1014)", LK.link_chunk),
-        ("unlink_chunk (pl-trie.c:1025)", LK.unlink_chunk)
-    )
-        e = refusal(() -> f(ch))
-        @test e isa LK.NotPortedError && e.what == what
-        @test e isa LK.NotPortedError && e.step == "atom GC family" && e.culprit == 0
-    end
+    m = LK.lock_children(ld, tr, 1)
+    @test m ===
+          gd.tries_stripes.locks[Int((((objectid(tr.nodes[1]) % UInt64) * 0x9e3779b97f4a7c15) >> 56)) + 1] &&
+        islocked(m)
+    @test LK.unlock_children(m) === nothing && !islocked(m)
     # the handle of the write lock is `nothing` and nothing else: unlock_children takes no other handle
     @test_throws MethodError LK.unlock_children(1)
     return nothing
 end
 
-@testset "trie accessors: load/publish children, the no-op write lock, the atom-GC refusals" begin
+@testset "trie accessors: load/publish children, the no-op write lock" begin
     _tr_acc_rows(_TT)
     _tr_acc_rows(_TW)
 end
@@ -1921,7 +1887,8 @@ function _tr_hook_rows(::Type{T}) where {T}
     LK.clearPrologFlagMask!(ld, LK.PLFLAG_REPORT_ERROR)
     @test LK.save_trie(gd, ld, w) === false && tr.magic == LK.TRIE_MAGIC
     # load_trie: the atom `<saved-trie-ref>`
-    @test LK.sym_text(LK.load_trie(ld)) == "<saved-trie-ref>"
+    saved = LK.atomValue(gd.atoms, LK.load_trie(ld, LK.Sopen_string(UInt8[], 0, "r")))
+    @test String(saved.name[1:(saved.length)]) == "<saved-trie-ref>"   # the name is NUL-padded past its length
     # unify_node_id: the handle of node 5, once; another handle does not unify with it
     ref = LK.PL_new_term_ref(ld)
     @test LK.unify_node_id(ld, ref, tr, 5, nothing) === true
@@ -1954,4 +1921,79 @@ end
 @testset "trie blob hooks, unify_node_id, start_trie_code, clean_trie_compile_state" begin
     _tr_hook_rows(_TT)
     _tr_hook_rows(_TW)
+end
+
+@testset "child_hash hashes the key without its 8 cell mask bits (TAG1 C2, swipl-devel bb4ccf71 CELL_VAL_SHIFT)" begin
+    # The slots are pinned from an independent derivation, `((k * 0x9e3779b97f4a7c15) mod 2^64) >> (64 - bits)` of the VALUE k
+    # (python3, not the code under test):
+    @test LK.CELL_VAL_SHIFT == 8
+    @test [LK.child_hash(_tk(k), 6) for k in (1, 10, 77, 12345)] == [39, 11, 37, 40]
+    ks = (21, 55, 1, 2, 3, 4, 5, 6, 7)
+    @test [LK.child_hash(_tk(k), 5) for k in ks] == [31, 31, 19, 7, 27, 15, 2, 22, 10]
+    # ... so the tag, storage, variant, mark and first bits of a key do not move its slot, and a different value does
+    txs = (
+        LK.TAG_ATOM | LK.STG_STATIC,
+        LK.TAG_INTEGER | LK.STG_INLINE,
+        LK.TAGEX_PTRINT,
+        LK.TAG_COMPOUND | LK.STG_GLOBAL,
+        LK.TAG_ATOM | LK.MARK_MASK | LK.FIRST_MASK
+    )
+    for tx in txs
+        @test LK.child_hash(LK.consTagged(77, tx), 6) == 37
+    end
+    @test LK.child_hash(LK.consTagged(78, LK.TAG_ATOM | LK.STG_STATIC), 6) != 37
+end
+
+# ---- TAG1 C3: a rational's handle is TAGEX_INDIRECT_MPQ (swipl-devel bb4ccf71; pl-indirect.c create_indirect af9e2e7e:321 `tagex(val)`) ----
+# Upstream's rational is an indirect of the integer tag WITH the variant bit (KIND_MPQ), so its handle's tagex is not an integer's; the keys
+# meet unify_key (pl-trie.c:3287-3290) and compile_trie_node (:5033-5043, `case TAG_INTEGER` for both: T_MPZ) as one more case.
+function _tr_rational_rows(::Type{T}) where {T}
+    q13 = lk_gnd(T, Rational{BigInt}(1, 3))
+    big = lk_gnd(T, BigInt(2)^100)
+    tab = LK.new_indirect_table(T)
+    @test LK.indirect_tagex(q13) == LK.TAGEX_INDIRECT_MPQ &&
+        LK.indirect_tagex(big) == LK.TAGEX_INDIRECT_INT
+    hq = LK.intern_indirect(tab, q13, true)
+    @test LK.tagex(hq) == LK.TAGEX_INDIRECT_MPQ && LK.valTagged(hq) == 1
+    @test LK.tagex(hq) != LK.TAGEX_INDIRECT_INT
+    hb = LK.intern_indirect(tab, big, true)
+    @test LK.tagex(hb) == LK.TAGEX_INDIRECT_INT && LK.valTagged(hb) == 2
+    hq2 = LK.intern_indirect(tab, lk_gnd(T, Rational{BigInt}(2, 3)), true)
+    @test LK.tagex(hq2) == LK.TAGEX_INDIRECT_MPQ && LK.valTagged(hq2) == 3
+    # an equal copy is the same handle, found without `create`
+    @test LK.intern_indirect(tab, lk_gnd(T, Rational{BigInt}(1, 3)), true) == hq &&
+        LK.intern_indirect(tab, lk_gnd(T, Rational{BigInt}(1, 3)), false) == hq &&
+        length(tab.values) == 3
+    @test lk_eq(LK.extern_indirect(tab, hq), q13)
+
+    # unify_key: the rational key is compared with the rational of the term: 1r3 and 2r3 do not unify, 1r3 and 1r3 do
+    g(q) = _trx(T, :g, lk_gnd(T, q))
+    gd, ld, t = _tr_engine(
+        T,
+        T[
+            g(Rational{BigInt}(1, 3)), g(Rational{BigInt}(2, 3)), g(Rational{BigInt}(1, 3))
+        ]
+    )
+    tr = LK.trie_create(T)
+    rc, nid = LK.trie_lookup_abstract(ld, tr, 0, -(t + 1), true, nothing, nothing)
+    @test rc == 1 && nid != 0 && LK.tagex(tr.nodes[nid].key) == LK.TAGEX_INDIRECT_MPQ
+    @test LK.unify_trie_term(ld, tr, nid, t + 1) == (false, 0)
+    @test LK.unify_trie_term(ld, tr, nid, t + 2) == (true, 0)
+
+    # compile_trie_node: the key is T_MPZ with the literal (the same case as a big integer's), not "no trie key"
+    gd2, ld2, _ = _tr_engine(T, T[lk_sym(T, :k)])
+    trc = LK.trie_create(T)
+    h = LK.trie_intern_indirect(trc, q13, true)
+    @test LK.tagex(h) == LK.TAGEX_INDIRECT_MPQ
+    a = LK.insert_child(trc, 1, h)
+    trc.nodes[a].value = UInt64(5)
+    trc.nodes[a].flags |= LK.TN_PRIMARY
+    trc.value_count = 1
+    codes = copy(_tr_compile_codes(gd2, ld2, T, trc))
+    @test LK.T_MPZ in codes && LK.I_EXIT in codes
+    return nothing
+end
+
+@testset "a rational's handle is TAGEX_INDIRECT_MPQ: interning, unify_key, compile_trie_node (TAG1 C3)" begin
+    _tr_rational_rows(lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}}))
 end

@@ -332,8 +332,8 @@ end
 
 # THE OPCODE ORDER (audit D-0407 item 3), type independent. The table is src/pl-vmi.jl `_CODE_TABLE` (row = code + 1); upstream's
 # order is that of the `VMI(NAME, ...)` entries of pl-vmi.c at the pin: B_ARG_CF :1537, B_ARG_VF :1580, I_YIELD :2410, I_CUTCHP :2935,
-# S_INCR_DYNAMIC :3522 (TB6), S_WRAP :3560, S_CALLWRAPPER :3624, S_TABLED :3644, I_RESET :5754, I_EXITRESET :5801, I_CALLCONT :5839, I_SHIFT :5874, I_SHIFTCP :5908,
-# then TR4's S_TRIE_GEN :5937 and T_TRIE_GEN2 :6134 .. T_CHECKWAKEUP :6657 (T_SMALLINTW/T_TRY_SMALLINTW are not declared, as H_SMALLINTW).
+# S_THREAD_LOCAL :3499 (S13BRK2), S_INCR_DYNAMIC :3522 (TB6), S_WRAP :3560, S_CALLWRAPPER :3624, S_TABLED :3644, I_RESET :5754, I_EXITRESET :5801, I_CALLCONT :5839, I_SHIFT :5874, I_SHIFTCP :5908,
+# then TR4's S_TRIE_GEN :5937 and T_TRIE_GEN2 :6134 .. T_CHECKWAKEUP :6657 (since S13DIVWAM with L_SMALLINTW :2537, A_INTEGERW :3818, B_THROW :4955, T_TRY_SMALLINTW :6622 and T_SMALLINTW :6628: five more).
 # The whole table is not in pl-vmi.c's order (the steps before ARGINL grouped their instructions by landing: a renumber of their
 # numbers is a separate decision), so the row compares the TAIL, from B_ARG_CF to the last row. Both sides come through ONE extractor
 # (the names in order) and both are asserted non-empty. As test/test_vendored_swipl.jl: the checkout is always there in CI (the
@@ -382,11 +382,11 @@ if _CB_CI || isdir(joinpath(_CB_UP, ".git"))
             first_row = Int(LK.B_ARG_CF) + 1
             tail = kern[first_row:end]
             # B_ARG_CF .. I_SHIFTCP is 13 since TB6's S_INCR_DYNAMIC :3522, with AR1 (d)'s 25 A_* between S_TABLED and I_RESET, then TR4's S_TRIE_GEN .. T_CHECKWAKEUP (28): 13 + 25 + 28 = 66
-            # (D-0083, internal identity: TR4 alone gave 12 + 28 = 40, TB6 alone 13, AR1 (d) alone 12 + 25 + 28 = 65; the merge of the three is 66)
-            @test length(tail) == 66
+            # (D-0083, internal identity: TR4 alone gave 12 + 28 = 40, TB6 alone 13, AR1 (d) alone 12 + 25 + 28 = 65; the merge of the three is 66; S13BRK2 adds S_THREAD_LOCAL :3499: 67)
+            @test length(tail) == 72
             @test first(tail) == :B_ARG_CF && last(tail) == :T_CHECKWAKEUP
             @test findfirst(==(:A_ENTER), tail) == findfirst(==(:S_TABLED), tail) + 1
-            @test findfirst(==(:I_RESET), tail) == findfirst(==(:A_FIRSTVAR_IS), tail) + 1
+            @test findfirst(==(:I_RESET), tail) == findfirst(==(:A_FIRSTVAR_IS), tail) + 2      # B_THROW between them
             @test all(n -> n in up, tail)                 # every tail name is a VMI() entry of the pin
             @test tail == filter(n -> n in Set(tail), up) # the same names, upstream's order
             codes = [getfield(LK, n) for n in tail]

@@ -6,17 +6,54 @@
 # NO EDIT OF A VENDORED FILE: a fix goes in the port. tools/githooks/dterm.sh reads the same list (it pins the list's SHA-256), so a list
 # that is not upstream's tree would exempt a file from the term scan: with an upstream checkout (`~/dev-zone/swipl-devel`, or
 # LOGICKERNEL_UPSTREAM_SWIPL_DEVEL — in CI, ALWAYS: the workflows check swipl-devel out at the pin, with its submodules) the list is
-# compared with `git ls-tree` of each package's commit.
+# compared with `git ls-tree` of each package's commit. Files without a row in it: `_VK_NOROW` below, and those of
+# tools/package_blobs_pending.txt, all of them there or none.
 using Test
+include("package_files.jl")
 
 const _VK_ROOT = joinpath(@__DIR__, "..")
-# files under packages/ that are neither Julia nor on the list: two tables tools/gen_*.py write, and filesex.pl, which is not the pin's
-# blob but the one of a later commit of packages-clib
+# files under packages/ that are neither Julia nor on the list: the two CHR files chrc writes in upstream's build, jquery.pl.in configured,
+# three tables tools/gen_*.py write, the text of a test, and filesex.pl, which is not the pin's
+# blob 03b29b0fcf936c3584734f77efdf6cb95d5f941b (packages-clib 1bf95202fc6b) but the sync target's, 9d5f97c9833ac8804e316bfcd0f84fa4446b5788
+# (packages-clib 5b42736): a named difference that ends with the move of the pin
 const _VK_OURS = [
+    "packages/chr/chr_translate.pl",
+    "packages/chr/guard_entailment.pl",
     "packages/clib/filesex.pl",
+    "packages/cpp/test_cpp_part4.jl.txt",
+    "packages/http/jquery.pl",
     "packages/semweb/unicode_map.txt",
-    "packages/utf8proc/uniname_data.bin"
+    "packages/utf8proc/uniname_data.bin",
+    "packages/utf8proc/uts39_data.bin"
 ]
+# upstream's files that have no row on the list and are in every tree, each held to its blob here
+const _VK_NOROW = [
+    "packages/clib/cgi.pl" => "f8912d703838c4fe4537ac5b35951af12c54f4e4",
+    "packages/clib/crypt.pl" => "de001bd7037a651899ef42c5a200e6ad116591d0",
+    "packages/clib/desktop.pl" => "7a476ece65edff7135e082153a7be3d3154cf8a7",
+    "packages/clib/hash_stream.pl" => "4a8883e88eb6644b502c317d93a38c17cb88a4c0",
+    "packages/clib/mallocinfo.pl" => "7bb9e062b9aa624023df6e0f61b3298e730006c7",
+    "packages/clib/md5.pl" => "40295924dbfe483408e1e0c2a0fc3cb8e7784351",
+    "packages/clib/memfile.pl" => "3745a0c061e6e1c91ae341062c62f34e8bde740f",
+    "packages/clib/process.pl" => "08bceb712867abb05727d9a9910bb721e66d4fa2",
+    "packages/clib/prolog_server.pl" => "628ee51b70cc2115a10ba8f54af5aa5ca0187a2b",
+    "packages/clib/prolog_stream.pl" => "55e4b5ce63bedb62eabb185c2468fbedbdfae4e9",
+    "packages/clib/rlimit.pl" => "504a250b4be1c5769f8db5d81cee8a3d9a095af8",
+    "packages/clib/sched.pl" => "8731a897dbf6aebe76cf1ea710f2ba3a0762e8ca",
+    "packages/clib/sha.pl" => "a542fc1e55c3b2910bc3bd77ec85e612106c78ac",
+    "packages/clib/socket.pl" => "538a5fa90ac0101bfd88b62e30cce0ae444e4b33",
+    "packages/clib/streaminfo.pl" => "9cb49ba5ed1b68b049289f09c61b7f95f10e5840",
+    "packages/clib/streampool.pl" => "ab24df5050c49f3d3c8eede5698d65778d1082a0",
+    "packages/clib/syslog.pl" => "20e1e80487d0fa8621f56f0084973269b9d107f6",
+    "packages/clib/time.pl" => "134e1c746a8da218969646daf03abefa23eb8ff9",
+    "packages/clib/udp_broadcast.pl" => "f41e276e5d48d8d510a086ab7a608cb2f834f764",
+    "packages/clib/uid.pl" => "bde30f810a33f38a9d48b274eb4c8c86d497bc6d",
+    "packages/clib/unix.pl" => "55f6acb0dae47417f14bcd4d66131fef6cbaefe6",
+    "packages/clib/uri.pl" => "2936f214b9311742fa2e83e158bbd155686f1195",
+    "packages/clib/uuid.pl" => "979f8d73cc9fc30aada77f57ce09d22ec0fbdcac"
+]
+# the pending file that is not the pin's blob: its three test keys are made at test time (docs/divergence_audit.md)
+const _VK_PENDING_OURS = "packages/ssl/test_ssl.pl"
 const _VK_ROW = r"^(100644|100755) blob ([0-9a-f]{40})\t(packages/[^\t]+)(?:\t(packages/[^\t]+))?$"
 
 "The commit tools/SWIPL_VERSION pins, or `\"\"`."
@@ -48,6 +85,18 @@ function _vk_manifest()::Tuple{String, Dict{String, String}, Vector{NTuple{4, St
     return (commit, links, rows)
 end
 
+"The autoload indexes tools/gen_package_index.sh wrote, `path => blob id` (tools/package_index_blobs.txt)."
+function _vk_indexes()::Dict{String, String}
+    out = Dict{String, String}()
+    for l in eachline(joinpath(_VK_ROOT, "tools", "package_index_blobs.txt"))
+        startswith(l, "#") && continue
+        m = match(r"^100644 blob ([0-9a-f]{40})\t(packages/[^\t]+/INDEX\.pl)$", l)
+        m === nothing && error("tools/package_index_blobs.txt: an unexpected line: $l")
+        out[String(m[2])] = String(m[1])
+    end
+    return out
+end
+
 "Git's blob id of each of `paths` (as `git hash-object` gives it), `\"\"` for a file that is not there."
 function _vk_blobs(paths::Vector{String})::Vector{String}
     there = filter(isfile, paths)
@@ -57,13 +106,18 @@ function _vk_blobs(paths::Vector{String})::Vector{String}
     return String[get(byfile, p, "") for p in paths]
 end
 
-"Every file under packages/ that is no Julia file and not in packages/plunit, relative to the root."
+"""
+Every file under packages/ that is no Julia file and not in packages/plunit, relative to the root. A Julia process that ran with
+coverage writes `<file>.jl.<pid>.cov` beside the source when it ends: an earlier process of this CI file group (test/ci_resume.jl)
+or a child of an earlier test file has done so before this file runs.
+"""
 function _vk_present()::Vector{String}
     present = String[]
     for (d, _, files) in walkdir(joinpath(_VK_ROOT, "packages")), f in files
         rel = relpath(joinpath(d, f), _VK_ROOT)
         startswith(rel, "packages/plunit/") && continue
-        endswith(rel, ".jl") || push!(present, rel)
+        (endswith(rel, ".jl") || occursin(r"\.jl\.(\d+\.)?cov$", rel)) ||
+            push!(present, rel)
     end
     return sort!(present)
 end
@@ -88,7 +142,88 @@ end
     @test ("packages/swipy/janus/janus.pl", "packages/swipy/janus.pl") in moved
     listed = String[r[4] for r in rows]
     @test isempty(intersect(listed, _VK_OURS))
-    @test _vk_present() == sort!(vcat(listed, _VK_OURS))   # nothing added, nothing missing
+    # the indexes upstream's build writes: packages/plunit's is test/test_vendored_plunit.jl's
+    indexes = filter(!startswith("packages/plunit/"), collect(keys(_vk_indexes())))
+    # the pending files: all of them are there, each its blob, or none is
+    pending = pk_pending_rows()
+    @test allunique(r[3] for r in pending)
+    @test isempty(intersect(String[r[3] for r in pending], vcat(listed, _VK_OURS, indexes)))
+    @test pk_pending_whole()
+    gone = pk_pending_missing()
+    isempty(gone) ||
+        @info "test_vendored_packages: $(length(gone)) files of tools/package_blobs_pending.txt are not in this tree"
+    here = filter(r -> !(r[3] in gone), pending)
+    norow = String[first(r) for r in _VK_NOROW]
+    @test allunique(norow) && isempty(intersect(norow, vcat(listed, _VK_OURS, indexes)))
+    @test _vk_blobs(String[joinpath(_VK_ROOT, f) for f in norow]) ==
+        String[last(r) for r in _VK_NOROW]
+    @test _vk_blobs(String[joinpath(_VK_ROOT, r[3]) for r in here]) ==
+        String[r[2] for r in here]
+    # nothing added, nothing missing (first the names on one side only, which a log shows whole)
+    present = _vk_present()
+    want = sort!(vcat(listed, _VK_OURS, norow, indexes, String[r[3] for r in here]))
+    @test setdiff(present, want) == String[]
+    @test setdiff(want, present) == String[]
+    @test present == want
+end
+
+@testset "tools/package_blobs_pending.txt: a tree holds all its files or none; pk_files_here skips for no other file" begin
+    paths = String[r[3] for r in pk_pending_rows()]
+    mktempdir() do dir
+        # none there: the skip is allowed
+        @test length(pk_pending_missing(dir)) == length(paths)
+        @test pk_pending_whole(dir)
+        for p in paths
+            mkpath(dirname(joinpath(dir, p)))
+            write(joinpath(dir, p), "x")
+        end
+        # all there: nothing is skipped
+        @test isempty(pk_pending_missing(dir))
+        @test pk_pending_whole(dir)
+        @test pk_files_here(
+            "all", "packages/clpqr/", "packages/http/websocket.pl"; root=dir
+        )
+        # one removed: neither
+        for p in paths
+            rm(joinpath(dir, p))
+            @test pk_pending_missing(dir) == [p]
+            @test !pk_pending_whole(dir)
+            write(joinpath(dir, p), "x")
+        end
+        # one left: neither
+        foreach(p -> rm(joinpath(dir, p)), paths[2:end])
+        @test !pk_pending_whole(dir)
+        # a file or a directory the list does not have cannot be asked for, there or not
+        @test_throws ErrorException pk_files_here("x", "packages/http/hub.pl"; root=dir)
+        @test_throws ErrorException pk_files_here("x", "packages/zlib/"; root=dir)
+        @test_throws ErrorException pk_files_here("x", "packages/clpqr"; root=dir)
+    end
+end
+
+@testset "packages/*/INDEX.pl: the autoload indexes, each entry's file is there" begin
+    indexes = _vk_indexes()
+    # an entry may name a pending file of a tree without them (the testset above: all of them or none)
+    gone = pk_pending_missing()
+    @test length(indexes) == 31
+    paths = sort!(collect(keys(indexes)))
+    @test _vk_blobs(String[joinpath(_VK_ROOT, p) for p in paths]) ==
+        String[indexes[p] for p in paths]
+    for p in paths
+        entries = 0
+        for l in eachline(joinpath(_VK_ROOT, p))
+            startswith(l, "index(") || continue
+            m = match(r", ([A-Za-z0-9_]+)\)\.$", l)
+            @test m !== nothing
+            f = joinpath(dirname(p), string(m === nothing ? "" : m[1], ".pl"))
+            @test isfile(joinpath(_VK_ROOT, f)) || f in gone
+            entries += 1
+        end
+        # http_ssl_plugin.pl exports nothing: swipl 10.1.20 has an index without entries for its directory too
+        @test (entries == 0) == (p == "packages/ssl/http/INDEX.pl")
+    end
+    # the row test_qlf.pl of 11.1.0 needs: set_time_file/3 is autoloaded, not imported
+    @test "index(set_time_file(?,?,?), files_ex, filesex)." in
+        readlines(joinpath(_VK_ROOT, "packages", "clib", "INDEX.pl"))
 end
 
 const _VK_UP = get(
@@ -120,6 +255,12 @@ if _VK_CI || isdir(joinpath(_VK_UP, ".git"))
             @test length(tree) > length(rows)
             for (mode, blob, up, _) in rows
                 @test "$mode blob $blob\t$up" in tree
+            end
+            for (up, blob) in _VK_NOROW
+                @test any(m -> "$m blob $blob\t$up" in tree, ("100644", "100755"))
+            end
+            for (mode, blob, up) in pk_pending_rows()
+                @test ("$mode blob $blob\t$up" in tree) == (up != _VK_PENDING_OURS)
             end
         end
     end
