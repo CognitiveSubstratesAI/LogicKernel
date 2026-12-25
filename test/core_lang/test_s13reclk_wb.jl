@@ -5,7 +5,7 @@
 using LogicKernel, Test
 const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _RLT = lk_term_type(Union{Int64, Float64, String, BigInt})
+const _RLT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "A database of this test's own, its locks on, and an engine of it."
 function _rl_engine()

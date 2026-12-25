@@ -1,5 +1,6 @@
 # ORIGINAL: upstream's own tests of packages/pldoc, the files byte for byte the pin's, run by test/library/pk_tests_runner.jl.
 # upstream's build runs test_man_links.pl only (test_libs(man_links)); test_wiki.pl is vendored beside it and exports nothing.
+# not run in CI: packages/pldoc/test_wiki.pl: missing tool: a web browser (it serves a page on port 4040 for a person to read)
 # NOT RUN when written (edit-only, S13PLDOC): every expectation on the kernel is UNVERIFIED: gate decides.
 
 using Test, LogicKernel

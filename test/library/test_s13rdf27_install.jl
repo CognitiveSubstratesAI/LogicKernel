@@ -81,3 +81,16 @@ end
     end
     @test got == _RDF27_WANT
 end
+
+# An extension's entry is called by `_fcall_va` (src/pl-ext.jl): one registered without the varargs flag reached the table of the built-ins
+# with one argument per term, whose index it does not have.
+@testset "every static extension's entry has the varargs flag and a varargs method" begin
+    T = _RDF27
+    VA = Tuple{LK.PL_local_data{T}, LK.term_t, Int, LK.control_t{T}}
+    entries = LK._FOREIGN_VA[(LK._N_BUILTIN_VA + 1):end]
+    @test length(entries) > 400
+    @test isempty([
+        (e.predicate_name, e.arity) for e in entries if
+        (e.flags & LK.PL_FA_VARARGS) == 0 || !hasmethod(e.function_, VA)
+    ])
+end

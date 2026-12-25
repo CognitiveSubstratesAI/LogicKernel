@@ -151,6 +151,32 @@ _ex3_answers(ld, ::Type{T}, m::Symbol, g::T) where {T} =
     @test isempty(gd.halt_exited)
 end
 
+# The kernel opens the name of a static extension when dlopen finds no object of that name (audit D-1705 item 1); a name outside the
+# table raises, as swipl 10.1.20 does: `catch(open_shared_object(no_such_ext_xyz, H), error(shared_object(Op, _), _), true)` answers Op = open.
+@testset "S13EX3: open_shared_object/2 knows the static extensions' names and no other [$(nameof(_EX3))]" begin
+    T = _EX3
+    gd = LK.PL_global_data{T}()
+    gd.halt_exit = false
+    ld = LK.PL_local_data{T}(gd)
+    f(name, args...) = LK.mk_expr(T, T[lk_sym(T, name), args...])
+    open_so(name) = f(:open_shared_object, lk_sym(T, name), lk_var(T, UInt64(1)))
+    table = [String(first(r)) for r in LK.static_extensions]
+    @test "inclpr" in table && !("no_such_ext_xyz" in table)
+    @test length(_ex3_answers(ld, T, :user, open_so(:inclpr))) == 1
+    err = f(
+        :error,
+        f(:shared_object, lk_var(T, UInt64(2)), lk_var(T, UInt64(3))),
+        lk_var(T, UInt64(4))
+    )
+    caught = f(:catch, open_so(:no_such_ext_xyz), err, lk_sym(T, Symbol("true")))
+    answers = _ex3_answers(ld, T, :user, caught)
+    @test length(answers) == 1
+    if length(answers) == 1
+        ball = LK.child(LK.child(answers[1], 3), 3)
+        @test LK.sym_text(LK.child(LK.child(ball, 2), 2)) == "open"
+    end
+end
+
 @testset "S13EX3: table's test program, bug/1 [$(nameof(_EX3))]" begin
     T = _EX3
     (gd, ld) = _ex3_load(T, joinpath(_EX3_ROOT, "packages", "table", "test.pl"))

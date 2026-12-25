@@ -13,7 +13,9 @@ G = "src/pl-gc.jl"
 
 MUTANTS = [
     dict(id="GCT6-M1 clause GC marks its own engine only (KILL g1-g3: nothing is pending during the enumeration)", file="src/pl-proc.jl",
-         targets=TARGETS, old="            forThreadLocalDataUnsuspended(\n                ld, (e, starts) -> markPredicatesInEnvironments!(e, gd, starts), tr_starts\n            )\n", new=""),
+         targets=TARGETS, old="    forThreadLocalDataUnsuspended(\n"
+                              "        ld, (e, starts) -> markPredicatesInEnvironments!(e, gd, starts), tr_starts\n"
+                              "    )\n", new=""),
     dict(id="GCT6-M2 the predicate references are not marked (KILL g2, g3)", file=G, targets=TARGETS,
          old="    markAccessedPredicates!(ld, gd)\n    return nothing", new="    return nothing"),
     dict(id="GCT6-M3 a transaction's start is not marked (KILL the transaction row)", file=G, targets=TARGETS,

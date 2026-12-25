@@ -10,7 +10,7 @@ using LogicKernel
 const LK = LogicKernel
 # TERM TYPES PER CHUNK: ALL — the atom collector asks the release of the type: src/pl-fli.jl, src/pl-atom.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _B1DT = lk_term_type(Union{Int64, Float64, String, BigInt})
+const _B1DT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 const _B1D_CALLS = Vector{UInt64}()                 # the words the hook below was called with
 const _B1D_ANSWER = Ref(true)

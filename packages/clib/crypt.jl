@@ -13,7 +13,7 @@
 #   (3) C strings are byte vectors cut at their first NUL.
 
 # PORT: crypt.c crypt_mutex
-"The lock around `crypt(3)`, which writes a static buffer (crypt.c `LOCK`/`UNLOCK`)."
+# The lock around `crypt(3)`, which writes a static buffer (crypt.c `LOCK`/`UNLOCK`).
 const crypt_mutex = ReentrantLock()
 
 # ORIGINAL (S13CCRY): a C string ends at its first NUL.
@@ -76,7 +76,7 @@ function pl_crypt2_va(
     end
 
     tail = PL_copy_term_ref(ld, encrypted)
-    head = new_term_ref(ld)
+    head = PL_new_term_ref(ld)
     salt = UInt8[]
     slen = 2
     flags = PL_CODE_LIST

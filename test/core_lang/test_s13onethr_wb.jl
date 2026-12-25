@@ -7,7 +7,7 @@ using LogicKernel
 const LK = LogicKernel
 # TERM TYPES PER CHUNK: ALL — the locks: src/pl-funct.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _OTT = lk_term_type(Union{Int64, Float64, String, BigInt})
+const _OTT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 function _ot_new()
     gd = LK.PL_global_data{_OTT}()

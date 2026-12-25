@@ -28,7 +28,7 @@ MUTANTS = [
     m("M4 a collection does not enter (KILL 'does not start: a collection')", GD,
       """    enterGC(ld)
     try
-        blockSignals(saved_sigmask)                 # blockSignals(&LD->gc.saved_sigmask)
+        blockSignals(ld, saved_sigmask)             # blockSignals(&LD->gc.saved_sigmask)
         try
             _garbageCollect_entered!(ld, vm, safeLTop, prof_def, vmi_state_of)
         finally
@@ -60,7 +60,7 @@ MUTANTS = [
     m("M8 grow_stacks does not enter (KILL 'grow_stacks')", GC,
       """    enterGC(ld)                                     # atom-gc synchronisation
     try
-        blockSignals(mask)
+        blockSignals(ld, mask)
         try
             blockGC(ld, 0)                          # avoid recursion due to
             try

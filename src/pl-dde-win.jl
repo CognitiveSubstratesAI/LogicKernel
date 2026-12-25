@@ -17,12 +17,23 @@
 const DDE_CP_WINUNICODE = Cint(1200)
 
 # ORIGINAL (S13WIN1): what the callback needs beside its arguments. DDEML calls it on the thread that initialised the instance.
+# ORIGINAL (S13SA1): the exception a callback was left with, and its backtrace. `CapturedException(e, bt)` is a runtime dispatch: `e` has no
+# type in a `catch`. The stack of `current_exceptions` holds it, and is of one type.
+"A Julia exception that ended a callback of DDEML, kept until the thread's next `dde_*` predicate throws it."
+struct dde_callback_error <: Exception
+    stack::Base.ExceptionStack
+end
+function Base.showerror(io::IO, e::dde_callback_error)
+    show(io, e.stack)
+    return nothing
+end
+
 "The seam of pl-dde.c over DDEML: the engine and state its callback works for, and the callback, held while the instance lives."
 mutable struct dde_win32_api{T} <: dde_api
     ld::PL_local_data{T}
     st::Union{Nothing, dde_state{T, dde_win32_api{T}}}
     callback::Union{Nothing, Base.CFunction}
-    failure::Union{Nothing, CapturedException}
+    failure::Union{Nothing, dde_callback_error}
 end
 
 "The state of pl-dde.c for the engine `ld` over the conversation tables and the lock given, which the threads share."
@@ -53,8 +64,8 @@ function dde_win32_callback(
         return DdeCallback(
             api.ld, st, Int(type), Int(fmt), hconv, hsz1, hsz2, hData, dwData1, dwData2
         )
-    catch e
-        api.failure = CapturedException(e, catch_backtrace())
+    catch
+        api.failure = dde_callback_error(current_exceptions())
         return UInt(0)
     end
 end

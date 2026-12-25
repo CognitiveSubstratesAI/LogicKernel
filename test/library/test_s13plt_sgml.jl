@@ -10,11 +10,13 @@ include("pk_tests_runner.jl")
 const _PKSGML = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 @testset "packages/sgml/test_sgml.pl [$(nameof(_PKSGML))]" begin
-    pk_run_test_file(_PKSGML, "sgml", "test_sgml.pl", :test_sgml)
+    pk_run_test_file(_PKSGML, "sgml", "test_sgml.pl", :test_sgml; plunit=false)
 end
 
 @testset "packages/sgml/test_sgml_write.pl [$(nameof(_PKSGML))]" begin
-    pk_run_test_file(_PKSGML, "sgml", "test_sgml_write.pl", :test_sgml_write)
+    pk_run_test_file(
+        _PKSGML, "sgml", "test_sgml_write.pl", :test_sgml_write; plunit=false
+    )
 end
 
 @testset "packages/sgml/test_xsd.pl [$(nameof(_PKSGML))]" begin

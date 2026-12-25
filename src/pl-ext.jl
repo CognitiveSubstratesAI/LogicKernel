@@ -446,8 +446,8 @@ function dupExtensions(
 )::Vector{PL_extension}
     dup = Vector{PL_extension}(undef, length(e))   # PL_malloc(len*sizeof(*e)), the table's own length
     for (i, x) in enumerate(e)
-        dup[i] = PL_extension{Any}(                 # the C's one entry type: the function is a plain pointer there
-            dupStr(x.predicate_name)::String, x.arity, x.function_, x.flags
+        dup[i] = PL_extension{Function}(            # the C's one entry type: the function is a plain pointer there
+            dupStr(x.predicate_name)::String, x.arity, x.function_::Function, x.flags
         )
     end
     return dup

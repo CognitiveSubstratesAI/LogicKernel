@@ -88,6 +88,7 @@ end
     LK.PL_open_foreign_frame(ld)
     a, b, c = LK.PL_new_term_ref(ld), LK.PL_new_term_ref(ld), LK.PL_new_term_ref(ld)
     @test !LK.PL_same_term(ld, a, b)                        # two fresh variables
+    ld.slots[a + 1] = LK.makeRefG(LK.allocGlobalCells!(ld, 1))
     ld.slots[b + 1] = ld.slots[a + 1]                       # the same cell
     @test LK.PL_same_term(ld, a, b)
     p = LK._alloc_compound!(
@@ -113,7 +114,6 @@ end
 # audit D-0117 (a): two indirects are the same term when `equalIndirect` says so (pl-prims.c:2423 at
 # 8e1bc111) — a value-table word or a slot's side value alike. Before 2026-10-23 a side value took
 # `===`, so two side values of one big integer were NOT the same term (`BigInt`s are distinct objects).
-# On a term type with big integers (the file's own has none until plan step T1).
 const _STB = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 const _ST_BIG_PROG = """
 st(G, R) :- ( G -> R = true ; R = false ).

@@ -379,10 +379,9 @@ _rsl_goals() = _R[_rf(name, _rv(50 + i)) for (i, (name, _, _)) in enumerate(_rsl
 end
 
 # ── big integers (f3b-5a's gap rows: the arity read of functor/3, the length of '$length'/2) ──
-# `_R` holds no BigInt, so these goals run through a small driver of their own, over a term type
-# that does (the loader's and the readers' payload). A line is `true`, `fails` or
+# These goals run through a small driver of their own. A line is `true`, `fails` or
 # `exception(<formal>)`, the formal as write_canonical/1 writes it; swipl prints the same lines.
-const _RB = lk_term_type(Union{Int64, Float64, String, BigInt})
+const _RB = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _rbs(x) = lk_sym(_RB, Symbol(x))
 _rbg(v) = lk_gnd(_RB, v)
 _rbv(k::Integer) = lk_var(_RB, UInt64(k))

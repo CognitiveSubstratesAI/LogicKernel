@@ -11,7 +11,7 @@ include("pk_tests_runner.jl")
 const _PKRDF = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 @testset "packages/RDF/test_rdf.pl [$(nameof(_PKRDF))]" begin
-    pk_run_test_file(_PKRDF, "RDF", "test_rdf.pl", :test_rdf)
+    pk_run_test_file(_PKRDF, "RDF", "test_rdf.pl", :test_rdf; plunit=false)
 end
 
 @testset "packages/RDF/test_write.pl [$(nameof(_PKRDF))]" begin

@@ -194,7 +194,7 @@ function pl_ws_property3_va(
     r === nothing && return FFALSE
     ws, ctx = r
 
-    name = sym_text(prop)
+    name = _atom_name(prop)
     rc = if name == "status"
         names = init_state_names(T)
         PL_unify_atom(ld, value, names[Int(ctx.state) + 1])
@@ -227,7 +227,7 @@ function pl_ws_set3_va(
     ws, ctx = r
 
     rc = false
-    if sym_text(prop) == "subprotocol"
+    if _atom_is(prop, "subprotocol")
         a = PL_get_atom_ex(ld, value)
         if a !== nothing
             PL_register_atom(ld, a)
@@ -527,7 +527,7 @@ function pl_ws_open3_va(
         mode_opt = vals[1]::Int
         a = PL_get_atom_ex(ld, mode_opt)
         a === nothing && return FFALSE
-        name = sym_text(a)
+        name = _atom_name(a)
         if name == "server"
             mode = WS_SERVER
         elseif name == "client"
@@ -671,7 +671,8 @@ end
 
 # PORT: websocket.c ws_send as pl_ws_send1_va
 # (PL_register_foreign("ws_send", 1, ws_send, 0))
-# DIVERGES: (2) varargs.
+# DIVERGES: (2) varargs; a stream no `ws_start_message/3` holds raises its permission error, where the second release of
+# upstream ends the process (`assert(0)` of Sunlock).
 "`ws_send(+WsStream)`: send the message started by `ws_start_message/3` (websocket.c)."
 function pl_ws_send1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -689,7 +690,7 @@ function pl_ws_send1_va(
 
     if rc
         rc = PL_release_stream(ld, ws)
-    else
+    elseif ws.locks > 0
         PL_release_stream(ld, ws)
     end
 

@@ -15,7 +15,7 @@ using Test, LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 include(joinpath(@__DIR__, "index_testlib.jl"))        # IxDB: a database's global and local data
 const LK = LogicKernel
-const _RB = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}, Bool})
+const _RB = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 # ---- term and database builders (every term-building helper takes the term type)
 _rb_expr(::Type{T}, f::Symbol, xs::T...) where {T} = mk_expr(T, T[lk_sym(T, f), xs...])

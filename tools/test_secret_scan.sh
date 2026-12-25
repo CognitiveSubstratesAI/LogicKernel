@@ -116,6 +116,55 @@ for kind in ghp aws; do
     ok "$kind token: the output does NOT contain the secret" 0 "$(printf '%s' "$out" | grep -cF "$TOK")"
 done
 
+# ---------------------------------------------------------------- the two known lines, each at its one place (KNOWN)
+# put FILE TEXT [LINE] — FILE of the repository $R gets TEXT, or keeps its lines and has LINE replaced by TEXT
+put() {
+    mkdir -p "$R/$(dirname "$1")"
+    if [ -z "${3:-}" ]; then printf '%s\n' "$2" > "$R/$1"
+    else awk -v n="$3" 'NR == FNR { t = $0; next } FNR == n { print t; next } { print }' <(printf '%s\n' "$2") "$ROOT/$1" > "$R/$1"; fi
+}
+# known NAME WANT-RC — commits $R, scans it and compares the status; the output is $out
+known() {
+    commit "$R" "ADDED: x"
+    out="$(scan "$R" origin/main..HEAD)"; rc=$?
+    ok "$1: exit $2" "$2" "$rc"
+}
+kn=0
+for place in packages/http/websocket.pl:312 test/library/test_s13clibc_swipl.jl:12; do
+    f="${place%:*}" l="${place##*:}" kn=$((kn + 1))
+    text="$(sed -n "${l}p" "$ROOT/$f")"
+    P="$W/k$kn"
+    R="$P.a"; mkrepo "$R"; put "$f" "$text" "$l"
+    known "known $place: the file as it is" 0
+    has "known $place: the scan says what it passed over" "$out" "^secret_scan: passed over, no secret .*: ${f//./\\.}:$l\$"
+    has "known $place: and is clean" "$out" '^secret_scan: clean'
+    R="$P.b"; mkrepo "$R"; put "src/other.${f##*.}" "$(cat "$ROOT/$f")"
+    known "known $place: the same text in another file" 1
+    has "known $place: the other file is named" "$out" 'File:[[:space:]]+src/other\.'
+    R="$P.c"; mkrepo "$R"; put "$f" "$(printf '\n'; cat "$ROOT/$f")"
+    known "known $place: the same text one line further down" 1
+    R="$P.d"; mkrepo "$R"; put "$f" "$text " "$l"
+    known "known $place: its line with one blank more" 1
+    newtok ghp
+    R="$P.e"; mkrepo "$R"; put "$f" "$text"; { cat "$ROOT/$f"; printf 'k = "%s"\n' "$TOK"; } > "$R/$f"
+    known "known $place: another key in the same file" 1
+    has "known $place: the other key's rule is named" "$out" 'RuleID:[[:space:]]+github-pat'
+    hasnt "known $place: the known line is not in that report" "$out" "^Line:[[:space:]]+$l\$"
+    R="$P.f"; mkrepo "$R"; put "$f" "k = \"$TOK\"" "$l"
+    known "known $place: another key at that very line" 1
+    R="$P.g"; mkrepo "$R"; put "$f" "$text # $TOK" "$l"
+    known "known $place: another key beside it on its line" 1
+    ok "known $place: the output does NOT contain the other key" 0 "$(printf '%s' "$out" | grep -cF "$TOK")"
+done
+# the same place with another random key of the same rule (generic-api-key), in both files at once with the known lines kept
+R="$W/k9"; mkrepo "$R"
+rk="$(rnd 'a-z0-9' 40)"; TOKS+=("$rk")
+for f in packages/http/websocket.pl test/library/test_s13clibc_swipl.jl; do put "$f" ""; cp "$ROOT/$f" "$R/$f"; done
+printf 'api_key = "%s"\n' "$rk" >> "$R/packages/http/websocket.pl"
+known "known lines of both files and a new key of the same rule" 1
+ok "known lines of both files and a new key: one finding is left" 1 "$(grep -c '^RuleID:[[:space:]]*generic-api-key' <<< "$out")"
+ok "the scan knows exactly two places" 2 "$(sed -n '/^KNOWN=(/,/^)/p' "$SCAN" | grep -c "^    '")"
+
 # ---------------------------------------------------------------- the allowlist routes are closed
 newtok ghp
 R="$W/r4"

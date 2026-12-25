@@ -30,8 +30,45 @@ end
     LK.said_deprecated_setattr[] = false
     @test _pk_holds(ld, _J11, lk_sym(_J11, :s13janus11_setattr))
     text = "Deprecated: instead of py_call(Obj:Attr = Value), use py_setattr(Obj,Attr,Value)"
-    said = (:error, LK.mk_sym(_J11, Symbol(text)))
-    @test count(==(said), ld.messages) == 1
+    said = LK.mk_sym(_J11, Symbol(text))
+    # terms are compared through the interface: `==` raises on the second term type
+    @test count(
+        m -> m[1] === :error && LK.compareStandard(m[2], said, true) == 0, ld.messages
+    ) == 1
+end
+
+@testset "a call back from Python reaches the database that calls Python [$(nameof(_J11))]" begin
+    # Python runs since the first testset, in whose database the fact is not
+    gd, ld = _j11_engine()
+    st, ball = LK.load_file!(gd, ld, joinpath(@__DIR__, "test_s13janus11_wb.pl"))
+    @test st === :ok && ball === nothing
+    fact = LK.mk_expr(
+        _J11, _J11[lk_sym(_J11, :s13janus11_fact), lk_sym(_J11, :here)]
+    )
+    @test _pk_holds(ld, _J11, LK.mk_expr(_J11, _J11[lk_sym(_J11, :assertz), fact]))
+    @test _pk_holds(ld, _J11, lk_sym(_J11, :s13janus11_callback))
+end
+
+@testset "after py_finalize no Python object of the ended interpreter is kept" begin
+    saved_delayed, saved_table = copy(LK.janus_statics.delayed),
+    copy(LK.janus_statics.py_module_table)
+    caches = (
+        LK.enum_constructor, LK._func_Fraction_cache, LK._py_hex_cache,
+        LK.py_term_constructor_cache, LK.mod_janus_cache, LK.swipl_apply_once_empty
+    )
+    saved = map(getindex, caches)
+    dead = LK.PyObjectPtr(UInt(16))                     # no object: it may only be forgotten
+    foreach(c -> c[] = dead, caches)
+    push!(LK.janus_statics.delayed, dead)
+    LK.janus_statics.py_module_table["s13janus11"] = dead
+    LK._py_forget_objects!()
+    @test all(c -> c[] == C_NULL, caches)
+    @test isempty(LK.janus_statics.delayed)
+    @test isempty(LK.janus_statics.py_module_table)
+    # Python runs on: give it its objects back
+    foreach((c, o) -> c[] = o, caches, saved)
+    append!(LK.janus_statics.delayed, saved_delayed)
+    merge!(LK.janus_statics.py_module_table, saved_table)
 end
 
 @testset "a Term's record lives in its database [$(nameof(_J11))]" begin
@@ -49,7 +86,8 @@ end
     @test length(gd.janus_records) == 1 && isempty(other_gd.janus_records)
     back = LK.PL_new_term_ref(ld)
     @test LK.py_unify_record(py, ld, back, obj)
-    @test LK.PL_get_name_arity(ld, back) == (LK.mk_sym(_J11, :s13janus11), 0)
+    name, arity = LK.PL_get_name_arity(ld, back)
+    @test lk_eq(name, LK.mk_sym(_J11, :s13janus11)) && arity == 0
     @test !LK.py_unify_record(py, other, LK.PL_new_term_ref(other), obj)
     number = ccall(
         py.PyObject_GetAttrString, LK.PyObjectPtr, (LK.PyObjectPtr, Cstring), obj, "_record"
@@ -126,17 +164,20 @@ end
     @test state !== nothing
     py = LK.mod_swipl_load_api()
     @test py !== nothing
-    text = "s13odplt_predicate_name"
-    obj = GC.@preserve text ccall(
-        py.base.PyUnicode_FromString, LK.PyObjectPtr, (Ptr{UInt8},), pointer(text)
-    )
-    @test obj != C_NULL
-    first_atom = LK.py_obj_to_atom(py, ld, obj, "predicate name")
-    second_atom = LK.py_obj_to_atom(py, ld, obj, "predicate name")
-    @test first_atom == LK.mk_sym(_J11, Symbol(text))
-    @test second_atom == first_atom
-    w = LK._atom_word!(ld, first_atom)
-    @test Int(LK.ATOM_REF_COUNT(LK.atomValue(ld.atoms, w).references)) == 0
-    ccall(py.base.Py_DecRef, Cvoid, (LK.PyObjectPtr,), obj)
-    LK.py_gil_release(state)
+    # without a started Python (the first testset failed) a call into libpython ends the process: the two rows above say it
+    if state !== nothing && py !== nothing
+        text = "s13odplt_predicate_name"
+        obj = GC.@preserve text ccall(
+            py.base.PyUnicode_FromString, LK.PyObjectPtr, (Ptr{UInt8},), pointer(text)
+        )
+        @test obj != C_NULL
+        first_atom = LK.py_obj_to_atom(py, ld, obj, "predicate name")
+        second_atom = LK.py_obj_to_atom(py, ld, obj, "predicate name")
+        @test lk_eq(first_atom, LK.mk_sym(_J11, Symbol(text)))
+        @test lk_eq(second_atom, first_atom)
+        w = LK._atom_word!(ld, first_atom)
+        @test Int(LK.ATOM_REF_COUNT((@atomic LK.atomValue(ld.atoms, w).references))) == 0
+        ccall(py.base.Py_DecRef, Cvoid, (LK.PyObjectPtr,), obj)
+        LK.py_gil_release(state)
+    end
 end

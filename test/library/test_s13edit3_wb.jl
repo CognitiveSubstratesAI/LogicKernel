@@ -5,7 +5,7 @@
 using Test, LogicKernel
 const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _E3 = lk_term_type(Union{Int64, Float64, String})
+const _E3 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 function _e3_engine()
     gd = LK.setupProlog(_E3)
@@ -21,7 +21,7 @@ function _e3_terms(ld, texts::Union{Nothing, String}...)
         s === nothing && continue
         b = Vector{UInt8}(s)
         @assert LK.PL_put_term_from_chars(
-            ld, t + i - 1, LK.CVT_EXCEPTION | LK.REP_UTF8, b, length(b))
+            ld, t + i - 1, LK.CVT_EXCEPTION | LK.REP_UTF8, length(b), b)
     end
     return t
 end
@@ -53,7 +53,7 @@ function _e3_is_arg(ld, t, i::Int, a::Symbol)
     x = LK.PL_new_term_ref(ld)
     @assert LK.PL_get_arg(ld, i, t, x)
     na = LK.PL_get_name_arity(ld, x)
-    return na !== nothing && na[1] == LK.mk_sym(_E3, a) && na[2] == 0
+    return na !== nothing && lk_eq(na[1], LK.mk_sym(_E3, a)) && na[2] == 0
 end
 
 "`user_error` of `ld` turned into memory, and `bootsession` set so a warning is written there; returns the text so far."
@@ -87,7 +87,7 @@ end
     @test ld.exception_term == 0
     @test !LK.el_find_library(ld, "libedit_s13edit4_absent.so.2")
     name, arity, f = _e3_formal(ld)
-    @test name == LK.mk_sym(_E3, :shared_object) && arity == 2
+    @test lk_eq(name, LK.mk_sym(_E3, :shared_object)) && arity == 2
     @test _e3_is_arg(ld, f, 1, :open)
     msg = LK.PL_new_term_ref(ld)
     @test LK.PL_get_arg(ld, 2, f, msg)
@@ -104,6 +104,30 @@ end
     @test LK.PL_get_integer(ld, t) == 21100
 end
 
+"""
+Whether the system libedit saves a history to a stream without a file number. Ubuntu 24.04's answers -1 and writes
+nothing (probably its fchmod(2) of the file); `el_history_encoded/2` then fails, by the C as here.
+"""
+function _e3_saves_to_memory()::Bool
+    hist = @ccall LK.libedit.history_init()::Ptr{Cvoid}
+    ev = Ref(LK.HistEvent(0, C_NULL))
+    LK.el_history_int(hist, ev, LK.H_SETSIZE, 1)
+    LK.el_history_str(hist, ev, LK.H_ENTER, Vector{UInt8}("a"))
+    es = Ref{Ptr{UInt8}}(C_NULL)
+    len = Ref{Csize_t}(0)
+    rc = GC.@preserve es len begin
+        fd = @ccall open_memstream(es::Ref{Ptr{UInt8}}, len::Ref{Csize_t})::Ptr{Cvoid}
+        r = @ccall LK.libedit.history(
+            hist::Ptr{Cvoid}, ev::Ref{LK.HistEvent}; LK.H_SAVE_FP::Cint, fd::Ptr{Cvoid}
+        )::Cint
+        @ccall fclose(fd::Ptr{Cvoid})::Cint
+        r
+    end
+    Libc.free(es[])
+    @ccall LK.libedit.history_end(hist::Ptr{Cvoid})::Cvoid
+    return rc != -1
+end
+
 @testset "el_history_encoded/2" begin
     _, ld = _e3_engine()
     function encoded(text)
@@ -111,12 +135,18 @@ end
         @test _e3_call(LK.pl_el_history_encoded2_va, ld, t, 2) == LK.FTRUE
         return Vector{UInt8}(LK.PL_get_chars(ld, t + 1, LK.CVT_STRING))
     end
-    @test encoded("'a b\\\\c'") == Vector{UInt8}("a\\040b\\134c\n")
-    @test encoded("\"s t\"") == Vector{UInt8}("s\\040t\n")
+    if _e3_saves_to_memory()
+        @test encoded("'a b\\\\c'") == Vector{UInt8}("a\\040b\\134c\n")
+        @test encoded("\"s t\"") == Vector{UInt8}("s\\040t\n")
+    else
+        t = _e3_terms(ld, "'a b'", nothing)
+        @test _e3_call(LK.pl_el_history_encoded2_va, ld, t, 2) == LK.FFALSE
+        @test ld.exception_term == 0
+    end
     t = _e3_terms(ld, "f(x)", nothing)
     @test _e3_call(LK.pl_el_history_encoded2_va, ld, t, 2) == LK.FFALSE
     name, arity, f = _e3_formal(ld)
-    @test name == LK.mk_sym(_E3, :type_error) && arity == 2
+    @test lk_eq(name, LK.mk_sym(_E3, :type_error)) && arity == 2
     @test _e3_is_arg(ld, f, 1, :string)
 end
 
@@ -127,7 +157,7 @@ end
     @test ld.exception_term == 0
     @test _e3_call(LK.pl_unwrap1_va, ld, t, 1) == LK.FFALSE
     name, arity, f = _e3_formal(ld)
-    @test name == LK.mk_sym(_E3, :domain_error) && arity == 2
+    @test lk_eq(name, LK.mk_sym(_E3, :domain_error)) && arity == 2
     @test _e3_is_arg(ld, f, 1, :libedit_input)
     @test _e3_is_arg(ld, f, 2, :user_input)
 end
@@ -257,7 +287,7 @@ end
     t = _e3_terms(ld, "files")
     LK.PL_domain_error(ld, "lk_pending", t)              # what an install function leaves behind
     @test activate(t) == LK.FFALSE
-    @test _e3_formal(ld)[1] == LK.mk_sym(_E3, :domain_error)   # that exception, not an existence_error
+    @test lk_eq(_e3_formal(ld)[1], LK.mk_sym(_E3, :domain_error))   # that exception, not an existence_error
 end
 
 @testset "el_addfn/4 keeps the name and help bytes libedit points into (DIVERGES)" begin

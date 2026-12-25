@@ -395,8 +395,9 @@ function tipc_config_str2addr(st::tipc_config_t, str::String)::UInt32
     zcn === nothing &&
         tipc_config_fatal(st, "invalid network address, use syntax: Z.C.N\n")
     z, c, n = zcn[1], zcn[2], zcn[3]
-    fits(v::UInt32, max::Int32)::Bool =
-        v == tipc_config_delimit(v % Int32, Int32(0), max) % UInt32
+    fits =
+        (v::UInt32, max::Int32) ->
+            v == tipc_config_delimit(v % Int32, Int32(0), max) % UInt32
     (fits(z, Int32(255)) && fits(c, Int32(4095)) && fits(n, Int32(4095))) ||
         tipc_config_fatal(st, "network address field value(s) too large\n")
     return (z << 24) | (c << 12) | n                            # tipc_addr(z, c, n)

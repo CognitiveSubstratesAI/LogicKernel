@@ -12,7 +12,7 @@ using Test, LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — the LD rows run over the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _X = lk_term_type(Union{Int64, Float64, String})
+const _X = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 const LKX = LogicKernel
 _xs(x::Symbol) = lk_sym(_X, x)
 _xf(f::Symbol, xs::_X...) = mk_expr(_X, _X[_xs(f), xs...])

@@ -3107,7 +3107,8 @@ end
 
 # getCharExpression's `len_not_one:`.
 function _len_not_one(ld::PL_local_data{T}, p::T)::Bool where {T}
-    a = new_term_ref(ld)
+    a = PL_new_term_ref(ld)
+    a == 0 && return false
     setSlotValue!(ld, a + 1, p)
     PL_error(ld, "", 0, "\"x\" must hold one character", ERR_TYPE, mk_sym(T, :character), a)
     return false
@@ -4067,7 +4068,7 @@ end
 # DIVERGES: the key is the atom (`sym_text`), where upstream compares atom handles.
 "Whether the atom `k` names a flag that lives in the arithmetic state (pl-arith.c)."
 function is_arith_flag(k::T)::Bool where {T}
-    name = sym_text(k)
+    name = _atom_name(k)
     return name == "max_rational_size" ||
            name == "max_rational_size_action" ||
            name == "max_integer_size" ||

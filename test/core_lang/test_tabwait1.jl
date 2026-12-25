@@ -209,7 +209,7 @@ function _tw_ask(gd, ld, name::String, arity::Int)::String
     rc = LK.PL_next_solution(gd, ld, qid)
     ans = if rc == LK.PL_S_TRUE || rc == LK.PL_S_LAST
         if arity == 1
-            t = lk_answers(ld, ((a + 1):(a + 1))...)[1]
+            t = lk_answer(ld, a)                                # the term reference of the one argument
             kind(t) === SYM ? sym_text(t) : "not an atom"
         else
             "true"

@@ -194,9 +194,26 @@ end
     @test ld.clauses_erased_skipped == 1
     @test !LK.visibleClauseCNT(ld, c1, gen)
     @test ld.clauses_erased_skipped == 2
-    # the forms without the engine keep no count
+    # the form without the engine keeps no count
     @test !LK.visibleClauseCNT(c1, gen, ld.reload_generation)
     @test ld.clauses_erased_skipped == 2
+end
+
+@testset "a clause search adds what it skips to its thread's count (pl-index.c next_clause_unindexed, setClauseChoice)" begin
+    gd, ld, def = _cg_db()
+    r1 = def.impl_clauses.first_clause
+    r2 = r1.next
+    @test LK.retract_clause!(gd, nothing, r1.clause, LK.gen_t(0))
+    @test LK.retract_clause!(gd, nothing, r2.next.clause, LK.gen_t(0))
+    ld.clauses_erased_skipped = 0
+    argv = LK.argv_frame(ld, LK.PL_new_term_refs(ld, 1))     # cg_d(_): no key
+    chp = LK.ClauseChoice{_CG}(nothing, LK.word(0))
+    gen = LK.global_generation(gd)
+    # the search passes cg_d(1), answers cg_d(2) and passes cg_d(3) when it looks for the next one
+    @test LK.firstClause!(ld, argv, gen, def, chp) === r2
+    @test ld.clauses_erased_skipped == 2
+    @test LK.nextClause!(ld, chp, argv, gen, def) === nothing
+    @test ld.clauses_erased_skipped == 2                     # counted once
 end
 
 @testset "markPredicatesInEnvironments! resets the skipped count (pl-gc.c:6474)" begin

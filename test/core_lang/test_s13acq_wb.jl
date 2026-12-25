@@ -8,7 +8,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the hooks are reached through the term layer (`PL_new_blob`'s term): src/pl-fli.jl, src/pl-atom.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _AQT = lk_term_type(Union{Int64, Float64, String})
+const _AQT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "A fresh engine with a foreign frame open."
 function _aq_engine()
@@ -40,6 +40,22 @@ _aq_type(flags, name) = LK.PL_blob_t(
     mine = UInt8[4, 5]
     LK.PL_new_blob(ld, mine, 2, _aq_type(LK.PL_BLOB_NOCOPY, "s13acq_nocopy"))
     @test _AQ_SEEN[2][1] === mine
+end
+
+# pl-atom.c same_name (18168e629eab:911-915): `s == a->name`, the pointer, which the kernel's data encode
+@testset "a unique PL_BLOB_NOCOPY blob: the same pointer is the same atom" begin
+    gd, ld = _aq_engine()
+    empty!(_AQ_SEEN)
+    type = _aq_type(LK.PL_BLOB_UNIQUE | LK.PL_BLOB_NOCOPY, "s13acq_pointer")
+    pointer_bytes(p) = collect(reinterpret(UInt8, UInt[p]))
+    t = LK.PL_new_term_refs(ld, 3)
+    @test LK.PL_put_blob(ld, t, pointer_bytes(0x1230), 8, type) === true
+    @test LK.PL_put_blob(ld, t + 1, pointer_bytes(0x1230), 8, type) === false   # found, in another vector
+    @test LK.PL_put_blob(ld, t + 2, pointer_bytes(0x1240), 8, type) === true
+    @test LK.PL_compare(ld, t, t + 1) == 0 && LK.PL_compare(ld, t, t + 2) != 0
+    @test LK.PL_unify_blob(ld, t, pointer_bytes(0x1230), 8, type)
+    @test !LK.PL_unify_blob(ld, t, pointer_bytes(0x1240), 8, type)
+    @test length(_AQ_SEEN) == 2                                                 # one `acquire` for each pointer
 end
 
 @testset "acquire is given the caller's object, by each of the three functions; PL_put_blob answers lookupBlob's new" begin

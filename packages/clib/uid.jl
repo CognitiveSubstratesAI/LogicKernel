@@ -83,7 +83,7 @@ _uid_bytes(p::Ptr{UInt8})::Vector{UInt8} = Vector{UInt8}(codeunits(unsafe_string
 function _uid_unify_arg_chars(
     ld::PL_local_data{T}, i::Int, t::term_t, p::Ptr{UInt8}
 )::Bool where {T}
-    a = new_term_ref(ld)
+    a = PL_new_term_ref(ld)
     PL_get_arg(ld, i, t, a) || return false
     return PL_unify_chars(ld, a, Int(PL_ATOM) | Int(REP_MB), -1, _uid_bytes(p))
 end
@@ -93,7 +93,7 @@ end
 function _uid_unify_arg_id(
     ld::PL_local_data{T}, i::Int, t::term_t, id::Cuint
 )::Bool where {T}
-    a = new_term_ref(ld)
+    a = PL_new_term_ref(ld)
     PL_get_arg(ld, i, t, a) || return false
     return _uid_unify_id(ld, a, id)
 end
@@ -172,10 +172,10 @@ function pl_user_info2_va(
                 ccall(
                     (:getpwuid_r, LIBC), Cint,
                     (Cuint, Ref{clib_passwd}, Ptr{UInt8}, Csize_t, Ref{Ptr{clib_passwd}}),
-                    Cint(uid) % Cuint, pwd, pointer(buf), length(buf), pwdp
+                    Cint(uid::Int) % Cuint, pwd, pointer(buf), length(buf), pwdp
                 )
             else
-                nul = push!(copy(name), 0x00)
+                nul = push!(copy(name::Vector{UInt8}), 0x00)
                 # getpwnam_r(name, &pwd, buf, sizeof(buf), &pwdp)
                 ccall(
                     (:getpwnam_r, LIBC), Cint,
@@ -227,9 +227,9 @@ function pl_group_info2_va(
     grp = Ref{clib_group}()
     pgrp = Ref{Ptr{clib_group}}(C_NULL)
     buf = Vector{UInt8}(undef, 1000)
-    members = new_term_ref(ld)
+    members = PL_new_term_ref(ld)
     tail = PL_copy_term_ref(ld, members)
-    head = new_term_ref(ld)
+    head = PL_new_term_ref(ld)
     gid = PL_get_integer(ld, group)
     by_id = gid !== nothing && typemin(Cint) <= gid <= typemax(Cint)
     name = by_id ? nothing : PL_get_chars(ld, group, UInt32(CVT_ATOMIC | REP_MB))
@@ -245,10 +245,10 @@ function pl_group_info2_va(
                 ccall(
                     (:getgrgid_r, LIBC), Cint,
                     (Cuint, Ref{clib_group}, Ptr{UInt8}, Csize_t, Ref{Ptr{clib_group}}),
-                    Cint(gid) % Cuint, grp, pointer(buf), length(buf), pgrp
+                    Cint(gid::Int) % Cuint, grp, pointer(buf), length(buf), pgrp
                 )
             else
-                nul = push!(copy(name), 0x00)
+                nul = push!(copy(name::Vector{UInt8}), 0x00)
                 # getgrnam_r(name, &grp, buf, sizeof(buf), &pgrp)
                 ccall(
                     (:getgrnam_r, LIBC), Cint,
@@ -291,7 +291,7 @@ function pl_group_info2_va(
         PL_unify_nil(ld, tail) || return FFALSE
 
         PL_unify_functor(ld, info, mk_sym(T, :group_info), 4) || return FFALSE
-        a = new_term_ref(ld)
+        a = PL_new_term_ref(ld)
         ok =
             _uid_unify_arg_chars(ld, 1, info, r.gr_name) &&
             _uid_unify_arg_chars(ld, 2, info, r.gr_passwd) &&
@@ -410,7 +410,7 @@ function pl_getgroups1_va(
 
     if rc >= 0
         tail = PL_copy_term_ref(ld, Groups)
-        head = new_term_ref(ld)
+        head = PL_new_term_ref(ld)
         for i in 1:rc
             (PL_unify_list(ld, tail, head, tail) && _uid_unify_id(ld, head, list[i])) ||
                 return FFALSE
@@ -434,7 +434,7 @@ function pl_setgroups1_va(
         list = Vector{Cuint}()
         sizehint!(list, len)
         tail = PL_copy_term_ref(ld, Groups)
-        head = new_term_ref(ld)
+        head = PL_new_term_ref(ld)
 
         while PL_get_list_ex(ld, tail, head, tail)
             gid = _uid_get_int_ex(ld, head)

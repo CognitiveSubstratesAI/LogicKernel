@@ -107,6 +107,24 @@ end
     end
 end
 
+# Not `redirect_stdin`: it puts Julia's `stdin` object back, which has no descriptor any more in a test process whose standard
+# input was closed or read to its end ("dup: Bad file descriptor"). form.jl reads descriptor 0, so descriptor 0 is what is changed.
+"`f()` with the file of `io` as descriptor 0 of the process; the old one (or none) afterwards."
+function _cg_stdin(f, io::IOStream)
+    keep = ccall(:dup, Cint, (Cint,), 0)                    # -1: the process has no standard input
+    @test ccall(:dup2, Cint, (Cint, Cint), fd(io), 0) == 0
+    try
+        return f()
+    finally
+        if keep < 0
+            ccall(:close, Cint, (Cint,), 0)
+        else
+            ccall(:dup2, Cint, (Cint, Cint), keep, 0)
+            ccall(:close, Cint, (Cint,), keep)
+        end
+    end
+end
+
 "The answer lines of `Pred(Args..., Line)` in the kernel."
 function _cg_line(::Type{T}, ld, pred::Symbol, args::T...) where {T}
     g = LK.mk_expr(T, T[lk_sym(T, pred), args..., lk_var(T, UInt64(1))])
@@ -139,7 +157,7 @@ _cg_post_env(len, ct) = (
         write(f, body)
         got = withenv(_cg_post_env(len, ct)...) do
             open(f) do io
-                redirect_stdin(() -> _cg_line(_CG, ld, :post), io)
+                _cg_stdin(() -> _cg_line(_CG, ld, :post), io)
             end
         end
         _cg_same(got, [want])
@@ -162,7 +180,7 @@ end
     write(f, "a=1")
     got = withenv(_cg_post_env("50", nothing)...) do
         open(f) do io
-            redirect_stdin(() -> _cg_line(_CG, ld, :post), io)
+            _cg_stdin(() -> _cg_line(_CG, ld, :post), io)
         end
     end
     _cg_same(got, ["ex(system_error,context(A,'Success'))"])

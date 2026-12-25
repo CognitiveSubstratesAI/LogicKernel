@@ -44,7 +44,7 @@ const _syslog_priorities = (
 "The `LOG_*` option bits of the option list `t`, or `nothing` with an exception (syslog.c)."
 function get_option(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Int} where {T}
     tail = PL_copy_term_ref(ld, t)
-    head = new_term_ref(ld)
+    head = PL_new_term_ref(ld)
     option = 0
 
     while PL_get_list_ex(ld, tail, head, tail)

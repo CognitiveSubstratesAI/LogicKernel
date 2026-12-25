@@ -465,6 +465,19 @@ end
     LK.PushVal!(ld, LK.consInt(5))
     @test LK.PopVal!(ld) == LK.consInt(5)
     @test ld.tmp_top == 0
+    # a value-table word, pushed inside a foreign frame (the handles are older): the entry below it is dead, so its number changes
+    fid = LK.PL_open_foreign_frame(ld)
+    LK._vword!(ld, LK.mk_gnd(_GP, 1.5))                               # nothing refers to this one
+    v = LK._vword!(ld, LK.mk_gnd(_GP, 2.5))
+    n = length(ld.vtable)
+    LK.PushVal!(ld, v)
+    @test LK.garbageCollect(ld, Int(LK.GC_USER)) == LK.BOOLEX_TRUE
+    @test length(ld.vtable) < n                                       # the dead entry left the table
+    v2 = LK.PopVal!(ld)
+    @test LK._is_vword(v2) && LK.valPtr(v2) < LK.valPtr(v)
+    @test LK.gnd_equal(LK._indirect_value(ld, v2), LK.mk_gnd(_GP, 2.5))
+    @test ld.tmp_top == 0
+    LK.PL_close_foreign_frame(ld, fid)
 end
 
 # ── the lists of a C string: a collection before the cells are laid out, the terms held in references kept ──

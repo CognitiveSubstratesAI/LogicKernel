@@ -13,7 +13,7 @@
 using Test, LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const LK = LogicKernel
-const _I16 = lk_term_type(Union{Int64, Float64, String})
+const _I16 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "A database and a local data of it, its canonical directory table empty."
 function _i16_dbs()

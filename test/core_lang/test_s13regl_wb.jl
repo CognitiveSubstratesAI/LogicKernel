@@ -2,8 +2,9 @@
 # writers hold. Upstream has no table to test against. Run with `-t 2`.
 using LogicKernel, Test
 const LK = LogicKernel
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _RGT = lk_term_type(Union{Int64, Float64, String, BigInt})
+const _RGT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 _rg_gd() = LK.PL_global_data_from_template(_RGT)           # a database of this test's own
 
@@ -85,8 +86,13 @@ end
         names = [["/rg/$t/$i/" for i in 1:3000] for t in 1:2]
         ts = map(1:2) do t
             Threads.@spawn for (i, nm) in enumerate(names[t])
-                LK.createCanonicalDir(gd, nm, nm, UInt(t + 1), UInt(i))
-                LK.lookupCanonicalDir(gd, nm) === nothing && error("lost $nm")
+                LK.PL_LOCK(gd, LK.L_OSDIR)                  # the table's functions take no lock, their caller does (pl-os.c canonicaliseDir)
+                try
+                    LK.createCanonicalDir(gd, nm, nm, UInt(t + 1), UInt(i))
+                    LK.lookupCanonicalDir(gd, nm) === nothing && error("lost $nm")
+                finally
+                    LK.PL_UNLOCK(gd, LK.L_OSDIR)
+                end
             end
         end
         foreach(wait, ts)

@@ -163,7 +163,7 @@ MUTANTS = [
          new="            op == B_NEQ_VV || op == B_NEQ_VC || op == A_VAR0 ||\n"),
     dict(id="S13DIVCOMP-M38 a condition with a simple addition is fast (KILL CV: t70, fc4)",
          file="src/pl-comp.jl", targets=[CV, W, AC],
-         old="op == A_GE || op == A_EQ || op == A_NE\n        ) || return false\n",
+         old='op == A_GE || op == A_EQ ||\n            op == A_NE\n        ) || return false\n',
          new="op == A_GE || op == A_EQ || op == A_NE || op == A_ADD_FC\n        ) || return false\n"),
     dict(id="S13DIVCOMP-M39 a condition with a function of three arguments is not fast (KILL CV: t70, fc8)",
          file="src/pl-comp.jl", targets=[CV, W, AC],
@@ -173,4 +173,9 @@ MUTANTS = [
          file="src/pl-comp.jl", targets=[CV, W, AC],
          old="            op == A_ROUNDTOWARDS_A || op == A_ROUNDTOWARDS_V || op == A_FUNC0 ||\n",
          new="            op == A_ROUNDTOWARDS_A || op == A_FUNC0 ||\n"),
+]
+
+# Every file a mutant above names is run by the baseline (the target rule of tools/mutate_ci.py).
+TARGETS = TARGETS + [
+    "test/core_lang/test_comp4_break_swipl.jl",
 ]

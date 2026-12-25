@@ -242,6 +242,18 @@ end
     _, bytes = _dg_fd(s -> LK.saveXR(ld, _dg_wstate(s), w))
     @test bytes == vcat(_dg_head("ucs_text"), want)
     @test LK.loadXR(ld, _dg_rstate(bytes)) == w
+
+    # a database that has not made the atom: the atom read has its symbol, as a plain text atom read has (`_qlf_record_atom!`)
+    for text in (_DG_WIDE, "\U1f600", "€\0b")
+        w = LK._atom_word!(ld, LK.mk_sym(_R, LK._sym_of_text(text)))
+        @test LK.atomValue(gd.atoms, w).type === LK.ucs_atom
+        _, bytes = _dg_fd(s -> LK.saveXR(ld, _dg_wstate(s), w))
+        other = _RDB()
+        x = LK.loadXR(other.ld, _dg_rstate(bytes))
+        @test LK.atomValue(other.gd.atoms, x).type === LK.ucs_atom
+        @test sym_text(LK._atom_value(other.ld, x)) == text
+        @test LK._atom_word!(other.ld, LK.mk_sym(_R, LK._sym_of_text(text))) == x
+    end
 end
 
 "A blob type of a test's own."
@@ -312,6 +324,30 @@ end
     x = LK.loadXR(ld, _dg_rstate(_dg_head("s13dg_loads")))
     @test _dg_name(gd, x) == "s13dg_loaded_only_here"
     @test LK.atomSymbol(ld.atom_symbols, LK.indexAtom(x)) !== nothing
+end
+
+@testset "a blob of another type gets its symbol too, made by a load hook or by getAtom; a hook's 0 is returned (getBlob)" begin
+    db = _RDB()
+    gd, ld = db.gd, db.ld
+    made = _dg_type("s13dg_made")
+    load(ld_, fd) = LK.lookupBlob(ld_.atoms, Vector{UInt8}("m1"), 2, made, nothing)[1]
+    type = _dg_type("s13dg_makes"; save=(ld_, w_, fd) -> true, load=load)
+    _dg_blob(gd, type, "a")
+    x = LK.loadXR(ld, _dg_rstate(_dg_head("s13dg_makes")))
+    @test LK.atomValue(gd.atoms, x).type === made
+    @test LK.atomSymbol(ld.atom_symbols, LK.indexAtom(x)) !== nothing
+    @test blob_handle(LK._atom_value(ld, x)) == x         # the operand of a clause
+
+    plain = _dg_type("s13dg_plain2")
+    w = _dg_blob(gd, plain, "xyz")
+    _, bytes = _dg_fd(s -> LK.saveXR(ld, _dg_wstate(s), w))
+    y = LK.loadXR(ld, _dg_rstate(bytes))
+    @test y == w
+    @test blob_handle(LK._atom_value(ld, y)) == y
+
+    none = _dg_type("s13dg_none"; save=(ld_, w_, fd) -> true, load=(ld_, fd) -> UInt64(0))
+    _dg_blob(gd, none, "a")
+    @test LK.loadXR(ld, _dg_rstate(_dg_head("s13dg_none"))) == 0
 end
 
 "The message of the exception `f()` throws."

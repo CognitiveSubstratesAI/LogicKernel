@@ -10,7 +10,7 @@
 using Test, LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const LK = LogicKernel
-const _S1 = lk_term_type(Union{Int64, Float64, String})
+const _S1 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "A database and a local data of it."
 function _s1_dbs()

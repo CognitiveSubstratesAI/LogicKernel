@@ -28,7 +28,7 @@ MUTANTS = [
     dict(id="S13USEC-10 classify_text: ascii_only does not ask for Allowed", file=U, targets=[T_U],
          old="only_ascii && all_allowed && return \"ascii_only\"", new="only_ascii && return \"ascii_only\""),
     dict(id="S13USEC-11 classify_text: Latin with Greek is not moderately restrictive", file=U, targets=[T_U],
-         old="profile_pair(sc_Latn, sc_Grek)) && return", new="profile_pair(sc_Latn, sc_Latn)) && return"),
+         old='profile_pair(sc_Latn, sc_Grek)) &&\n            return', new="profile_pair(sc_Latn, sc_Latn)) && return"),
     dict(id="S13USEC-12 unicode_identifier_type: the last type is left out", file=U, targets=[T_U],
          old="for i in 0:(UTS39_IDTYPE_COUNT - 1)", new="for i in 0:(UTS39_IDTYPE_COUNT - 2)"),
 ]

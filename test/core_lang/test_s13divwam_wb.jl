@@ -1,7 +1,7 @@
 # ORIGINAL: white-box rows of S13DIVWAM, what src/pl-wam.jl had left out of pl-wam.c and pl-vmi.c at the pin 18168e629eab: the
 # `ALERT_EXITREQ` arm of updateAlerted (pl-wam.c:226), the two calls at the end of resumeAfterException (pl-wam.c:1981-1985), and
-# A_IS's CHECK_WAKEUP on the binding path only (pl-vmi.c:4302-4303 against :4310-4333), and the lines b_throw_debug (pl-vmi.c:5085-5089)
-# and dbg_except_start_tracer (pl-wam.c:2867) write to the error stream when print_message/2 raises. The states are the engine's own (a mark, a
+# A_IS's CHECK_WAKEUP on the binding path only (pl-vmi.c:4302-4303 against :4310-4333). The lines written when
+# print_message/2 raises have their own file, test_s13divwam_print_wb.jl. The states are the engine's own (a mark, a
 # queued signal, a pending wakeup), which no Prolog query can set alone, so the expected values are read off the C text.
 # NOT RUN when written (edit-only step).
 using Test, LogicKernel
@@ -9,7 +9,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the run loop's helpers ride the term layer: src/pl-wam.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _DW = lk_term_type(Union{Int64, Float64, String})
+const _DW = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "A fresh engine without a boot, a foreign frame open."
 function _dw_engine()
@@ -48,68 +48,6 @@ end
     ld.thread_sig_head = nothing
 end
 
-"The text `f()` writes to the engine's error stream (a memory stream for the call)."
-function _dw_stderr(f, ld)
-    bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
-    sizep = Ref(0)
-    s = LK.Sopenmem(bufp, sizep, "w")
-    old = ld.IO_streams[LK.SNO_USER_ERROR + 1]
-    ld.IO_streams[LK.SNO_USER_ERROR + 1] = s
-    try
-        f()
-    finally
-        ld.IO_streams[LK.SNO_USER_ERROR + 1] = old
-    end
-    LK.Sclose(s)
-    b = bufp[]
-    return b === nothing ? "" : String(b[1:sizep[]])
-end
-
-# `print_message(_, _) :- throw(low)`, and the ball `error('S13 a', b)` pending: printMessage answers false and the more urgent ball stays
-function _dw_failing_print!(gd, ld)
-    pr = gd.procedures_print_message2
-    head = LK.mk_expr(
-        _DW,
-        _DW[LK.mk_sym(_DW, :print_message), lk_var(_DW, UInt64(1)), lk_var(_DW, UInt64(2))]
-    )
-    body = LK.mk_expr(_DW, _DW[LK.mk_sym(_DW, :throw), LK.mk_sym(_DW, :low)])
-    cl = LK.compileClause(gd, ld, head, body, pr, LK.MODULE_system(gd))
-    LK.assertDefinition!(gd, pr.definition, cl, LK.CL_END)
-    ex = LK.PL_new_term_ref(ld)
-    ball = LK.mk_expr(
-        _DW,
-        _DW[LK.mk_sym(_DW, :error), LK.mk_sym(_DW, Symbol("S13 a")), LK.mk_sym(_DW, :b)]
-    )
-    LK.putSlotValue!(ld, ex + 1, ball, LK.PutVarMap())
-    LK.PL_raise_exception(ld, ex)
-    return nothing
-end
-
-@testset "an exception print_message/2 cannot print is written to the error stream" begin
-    gd, ld = _dw_engine()
-    ld.GD = gd
-    proc = LK.lookupProcedure(LK.mk_sym(_DW, Symbol("true")), 0, LK.MODULE_system(gd))
-    qid = LK.PL_open_query(gd, ld, nothing, LK.PL_Q_NORMAL, proc, 0)
-    fr = ld.queries[LK.QueryFromQid(ld, qid)].frame
-    _dw_failing_print!(gd, ld)
-    argp = LK.argp_t{_DW}(LK.ARGP_SLOT, LK.argFrameP(ld.frames[fr].base, 0), ld.placeholder)
-    LK.setPrologFlagMask!(ld, LK.PLFLAG_DEBUG_ON_ERROR)
-    n = length(ld.messages)
-    start = Ref(true)
-    text = _dw_stderr(ld) do
-        start[] = LK._vmh_b_throw_debug!(ld, qid, fr, argp, LK.code[], _DW[], 1, 0)
-    end
-    @test text == "Could not print message for exception:\n\terror('S13 a',b)\n"       # PL_WRT_QUOTED|PL_WRT_NEWLINE
-    @test !start[]
-    @test length(ld.messages) == n                                                  # not collected
-    @test LK.PL_same_term(ld, ld.exception_printed, ld.exception_term)
-
-    text = _dw_stderr(() -> (start[] = LK.dbg_except_start_tracer(ld)), ld)
-    @test text == "Failed to print exception message\n"
-    @test start[]
-    @test ld.critical == 0
-end
-
 @testset "m_qualify_argument: no room for Context:Arg is a stack overflow (pl-wam.c:1795-1801)" begin
     gd, ld = _dw_engine()
     ld.GD = gd
@@ -142,6 +80,7 @@ end
     for s in (nothing, :local, :global, :trail, :stack)
         @test LK._stack_name(LK._stack_code(s)) === s                # saveWakeup and restore_exception keep it apart
     end
+    ld.statistics.inferences = ld.gc.inferences + 1                  # else considerGarbageCollect takes the used size (pl-gc.c:3858)
     ld.gc.global_policy.gced_size = 7
     ld.gc.trail_policy.gced_size = 8
     LK.resumeAfterException(ld, true, :stack)

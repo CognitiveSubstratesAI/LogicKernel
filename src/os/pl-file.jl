@@ -168,18 +168,18 @@ Scurout(ld::PL_local_data) = ld.IO_streams[SNO_CURRENT_OUTPUT + 1]
 # engine's `S__iob` (`initIO`), one vector for an engine and the threads it starts (`copyStandardStreams`); `process_stream` reads
 # it. `user_input`, `user_output` and `user_error` are the same streams until `set_stream(S, alias(user_output))` and its kin
 # bind another.
-# DIVERGES: the three accessors below answer the USER streams, not the process's: a message upstream writes to `Serror`
-# (`Sdprintf`) follows `set_stream(S, alias(user_error))`, which a host or a test uses to capture it.
+# So a message upstream writes to `Serror` (`Sdprintf`) does not follow `set_stream(S, alias(user_error))`: a host or a test that
+# captures it replaces the process's stream (`set_standard_stream!`, or the element of `S__iob`).
 
 # PORT: SWI-Stream.h Sinput
-"The standard input stream of `ld`, or `nothing` (SWI-Stream.h)."
-Sinput(ld::PL_local_data) = ld.IO_streams[SNO_USER_INPUT + 1]
+"The process's standard input stream, whatever `user_input` is bound to; `nothing` before `initIO` (SWI-Stream.h)."
+Sinput(ld::PL_local_data)::Union{Nothing, IOSTREAM} = ld.S__iob[SNO_USER_INPUT + 1]
 # PORT: SWI-Stream.h Soutput
-"The standard output stream of `ld`, or `nothing` (SWI-Stream.h)."
-Soutput(ld::PL_local_data) = ld.IO_streams[SNO_USER_OUTPUT + 1]
+"The process's standard output stream, whatever `user_output` is bound to; `nothing` before `initIO` (SWI-Stream.h)."
+Soutput(ld::PL_local_data)::Union{Nothing, IOSTREAM} = ld.S__iob[SNO_USER_OUTPUT + 1]
 # PORT: SWI-Stream.h Serror
-"The standard error stream of `ld`, or `nothing` (SWI-Stream.h)."
-Serror(ld::PL_local_data) = ld.IO_streams[SNO_USER_ERROR + 1]
+"The process's standard error stream, whatever `user_error` is bound to; `nothing` before `initIO` (SWI-Stream.h)."
+Serror(ld::PL_local_data)::Union{Nothing, IOSTREAM} = ld.S__iob[SNO_USER_ERROR + 1]
 
 # ORIGINAL: upstream names the elements of `S__iob` by the macros `Sinput`, `Soutput` and `Serror`.
 "The process's own stream for `SNO_USER_INPUT`, `SNO_USER_OUTPUT` or `SNO_USER_ERROR`, whatever that name is bound to now; `nothing` before `initIO`."
@@ -775,14 +775,14 @@ function Sset_exception(ld::PL_local_data{T}, s::IOSTREAM, ex::term_t)::Int wher
 end
 
 # ORIGINAL: the parts of the signal block of src/os/pl-stream.jl (`S__engine`, `S__signalled`, `S__interrupted`) that need the engine's type.
-"The engine a task without an engine of its own runs: the main thread's, `ld` itself before that is known."
-function S__main_engine(ld::PL_local_data{T})::PL_local_data{T} where {T}
-    gd = ld.GD
-    gd === nothing && return ld
-    main = gd.thread.infos[1]
-    main === nothing && return ld
-    data = main.thread_data
-    return data === nothing ? ld : data
+"The engine of the calling task for a stream that `own` registered: `me`, the engine in the task's slot, when it is of the same database, else that database's main engine, `own` before that is known."
+function S__calling_engine(
+    own::PL_local_data{T}, me::AbstractLocalData
+)::AbstractLocalData where {T}
+    gd = own.GD
+    gd === nothing && return me
+    main = _database_ld(gd)                         # `me`, when it is one of `gd`
+    return main === nothing ? own : main
 end
 
 "Whether a signal is pending that `ld` would serve now (not in a critical region); the OS signals that came are raised first."
@@ -1184,7 +1184,7 @@ end
 # PORT: pl-file.c gc_close_stream
 # DIVERGES: `aref` is the blob's `stream_ref` `ref`; called by `release_stream_ref`, which the atom collector calls (`_agc_may_free`);
 # `unallocStream(s)` of an erased stream frees nothing (Julia's GC owns the stream: `S__close`/`Srelease` do the same); `Sgcclose` is
-# `S__close` (see it); `Serror` is the `user_error` of `ld`, the warning written by `Sfputs` where upstream's `Sdprintf`
+# `S__close` (see it); the warning is written to `Serror` by `Sfputs` where upstream's `Sdprintf`
 # and `write_stream_ref` print; `&PL_local_data` is `ld`.
 "Close the open stream `s` of the unreferenced stream blob `ref` unless it is closed, closing or standard, when the flag `agc_close_streams` is set (pl-file.c)."
 function gc_close_stream(ld::PL_local_data, ref::stream_ref, s::IOSTREAM)::Nothing
@@ -1198,7 +1198,7 @@ function gc_close_stream(ld::PL_local_data, ref::stream_ref, s::IOSTREAM)::Nothi
         if doit
             rc = Sgcclose(s, SIO_CLOSE_TRYLOCK, ld)
 
-            serr = Suser_error(ld)
+            serr = Serror(ld)
             if serr !== nothing && s !== serr
                 Slock(serr)
                 msg = if rc == 0
@@ -1430,7 +1430,7 @@ end
 
 # PORT: pl-file.c restoreStandardStream
 # DIVERGES: a process stream that is itself closed (a host may; upstream's is static and stays, closed) is made again over
-# stdin, stdout or stderr.
+# stdin, stdout or stderr (here, or by `freeStream` when the close hook runs).
 "Put a standard stream back as standard stream number `i` after its stream was closed (pl-file.c)."
 function restoreStandardStream(ld::PL_local_data, i::Int)::Union{Nothing, IOSTREAM}
     k = if i == SNO_USER_INPUT || i == SNO_CURRENT_INPUT
@@ -1557,7 +1557,7 @@ function freeStream(ld::PL_local_data, s::IOSTREAM)::Nothing
         end
         s.ld = nothing                                  # (the registration is gone: the close hook has nothing to run for)
         k = findfirst(x -> x === s, ld.S__iob)
-        k === nothing || (ld.S__iob[k] = nothing)       # (a process stream a host closed: made again, `restoreStandardStream`)
+        k === nothing || (ld.S__iob[k] = _new_process_stream(ld, k - 1))    # (a process stream a host closed: made again)
 
         for i in 0:SNO_PROTOCOL                         # if we are a standard stream
             if ld.IO_streams[i + 1] === s               # reassociate with standard I/O
@@ -2083,8 +2083,8 @@ function openStream(
     initStreamLocale(ld, s)                                         # pl-stream.c Snew
 
     s.encoding = enc
-    # ORIGINAL: `Snew`'s `initUnicodeAtoms` answers from the calling task's engine; an engine that is in no task's slot
-    # (the database's first, unless attached) is `ld` here, so its flag is taken as `Snew` takes it upstream.
+    # ORIGINAL: `Snew`'s `initUnicodeAtoms` answers from the calling task's engine; the engine that runs is `ld` here, so its
+    # flag is taken as `Snew` takes it upstream.
     (s.flags & SIO_TEXT) != 0 && (s.unicode_atoms = ld.unicode_atoms)
     fnewline == -1 || (s.newline = fnewline & 0x3)
     locale === nothing || Ssetlocale(s, locale)
@@ -5156,11 +5156,11 @@ function _sys_fileno(ld::PL_local_data, s::IOSTREAM)::Int
     return _std_fileno(ld, s)
 end
 
-"Whether `s` is the process's standard output, upstream's `Soutput` (descriptor 1, pl-file.c)."
-_is_Soutput(ld::PL_local_data, s::IOSTREAM)::Bool = _sys_fileno(ld, s) == 1
+"Whether `s` is the process's standard output: `s == Soutput` (pl-file.c)."
+_is_Soutput(ld::PL_local_data, s::IOSTREAM)::Bool = s === Soutput(ld)
 
-"Whether `s` is the process's standard error, upstream's `Serror` (descriptor 2, pl-file.c)."
-_is_Serror(ld::PL_local_data, s::IOSTREAM)::Bool = _sys_fileno(ld, s) == 2
+"Whether `s` is the process's standard error: `s == Serror` (pl-file.c)."
+_is_Serror(ld::PL_local_data, s::IOSTREAM)::Bool = s === Serror(ld)
 
 # PORT: pl-file.c sys_io_stream
 # (pl-file.c:6215-6223 at the pin:
@@ -5174,8 +5174,7 @@ _is_Serror(ld::PL_local_data, s::IOSTREAM)::Bool = _sys_fileno(ld, s) == 2
 #       return fd;
 #     }
 # )
-# Representation: `ref` is the answer to `s == ref`, which the caller finds by `isSinput` and by the descriptor (`_is_Soutput`, `_is_Serror`):
-# a second stream over descriptor 1 counts as `Soutput`, where upstream's `dup2(1, 1)` moves nothing. The copy `getIOStreams` makes for an error stream equal to the
+# Representation: `ref` is the answer to `s == ref`. The copy `getIOStreams` makes for an error stream equal to the
 # output has no descriptor (`Sstderrfunctions` has no `control`), as upstream.
 "The descriptor of `s` for `set_system_IO/3`, or -1 after `domain_error(file_stream, t)` for a stream with none that is not `ref` (pl-file.c)."
 function sys_io_stream(
@@ -5189,6 +5188,31 @@ function sys_io_stream(
     return fd
 end
 
+# ORIGINAL (S13JETPKG): the part of `set_system_IO/3` between the lookup of the streams and the label `out:`, a function of its own.
+"Move the descriptors 0, 1 and 2 to those of the streams with `dup2(old, new)`; false when a stream has none."
+function _set_system_fds(
+    ld::PL_local_data, in::IOSTREAM, out::IOSTREAM, error::IOSTREAM, A1::term_t, A2::term_t,
+    A3::term_t, dup2::F
+)::Bool where {F}
+    fd_in = sys_io_stream(ld, in, in === Sinput(ld), A1)
+    fd_in < 0 && return false
+    fd_out = sys_io_stream(ld, out, _is_Soutput(ld, out), A2)
+    fd_out < 0 && return false
+    fd_error = sys_io_stream(ld, error, _is_Serror(ld, error), A3)
+    fd_error < 0 && return false
+
+    gd = _query_gd(ld)
+    PL_LOCK(gd, L_FILE)
+    try
+        in === Sinput(ld) || dup2(fd_in, 0)             # if ( in != Sinput ) dup2(fd_in, 0)   /* stdin */
+        _is_Soutput(ld, out) || dup2(fd_out, 1)         # if ( out != Soutput ) dup2(fd_out, 1)   /* stdout */
+        _is_Serror(ld, error) || dup2(fd_error, 2)      # if ( error != Serror ) dup2(fd_error, 2)   /* stderr */
+    finally
+        PL_UNLOCK(gd, L_FILE)
+    end
+    return true
+end
+
 # ORIGINAL: the body of `set_system_IO/3` with the descriptor copy as an argument: `dup2` is `_c_dup2` (the `dup2(2)` of libc, which moves the
 # process's own descriptors 0, 1 and 2); a test passes a recorder instead and no descriptor of the test process moves.
 "The body of `set_system_IO/3` (pl-file.c): true after the descriptors moved with `dup2(old, new)`, false after an error or a failed stream lookup."
@@ -5199,29 +5223,14 @@ function _set_system_IO(
     io === nothing && return false                          # goto out
     in, out, error = io
 
-    try
-        fd_in = sys_io_stream(ld, in, isSinput(in), A1)
-        fd_in < 0 && return false
-        fd_out = sys_io_stream(ld, out, _is_Soutput(ld, out), A2)
-        fd_out < 0 && return false
-        fd_error = sys_io_stream(ld, error, _is_Serror(ld, error), A3)
-        fd_error < 0 && return false
-
-        gd = _query_gd(ld)
-        PL_LOCK(gd, L_FILE)
-        try
-            isSinput(in) || dup2(fd_in, 0)                  # if ( in != Sinput ) dup2(fd_in, 0)   /* stdin */
-            _is_Soutput(ld, out) || dup2(fd_out, 1)         # if ( out != Soutput ) dup2(fd_out, 1)   /* stdout */
-            _is_Serror(ld, error) || dup2(fd_error, 2)      # if ( error != Serror ) dup2(fd_error, 2)   /* stderr */
-        finally
-            PL_UNLOCK(gd, L_FILE)
-        end
-        return true
+    rc = try
+        _set_system_fds(ld, in, out, error, A1, A2, A3, dup2)
     finally                                                 # out:
         releaseStream(in)
         releaseStream(out)
         releaseStream(error)                                # (also when it is `out` under another name: locked twice)
     end
+    return rc
 end
 
 # PORT: pl-file.c set_system_IO as pl_set_system_IO3_va
@@ -5523,96 +5532,97 @@ end
 
 
 # PORT: pl-file.c BeginPredDefs as PL_predicates_from_file
-# (with `PL_predicates_from_redirect` below all 87 entries of upstream's table, with its flags; `PRED_DEF` ors in `PL_FA_VARARGS`)
+# (with the two of `PL_predicates_from_redirect` below all 87 entries of upstream's table, in its order, with its flags; `PRED_DEF` ors in
+# `PL_FA_VARARGS`)
 "pl-file.c's registration table (`BeginPredDefs(file)`)."
 const PL_predicates_from_file = (
     PL_extension("open", 4, pl_open4_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("open", 3, pl_open3_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("close", 1, pl_close1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("close", 2, pl_close2_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension("set_input", 1, pl_set_input1_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension("set_output", 1, pl_set_output1_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension("current_input", 1, pl_current_input1_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension("current_output", 1, pl_current_output1_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension("get_code", 2, pl_get_code2_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension("get_code", 1, pl_get_code1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("get_char", 2, pl_get_char2_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("get_char", 1, pl_get_char1_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension("get_byte", 2, pl_get_byte2_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension("get_byte", 1, pl_get_byte1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("peek_code", 2, pl_peek_code2_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("peek_code", 1, pl_peek_code1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("peek_char", 2, pl_peek_char2_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("peek_char", 1, pl_peek_char1_va, PL_FA_ISO | PL_FA_VARARGS),
-    PL_extension("flush_output", 1, pl_flush_output1_va, PL_FA_ISO | PL_FA_VARARGS),
-    PL_extension("flush_output", 0, pl_flush_output0_va, PL_FA_ISO | PL_FA_VARARGS),
-    PL_extension("open_null_stream", 1, pl_open_null_stream1_va, PL_FA_VARARGS),
-    PL_extension("skip", 1, pl_skip1_va, PL_FA_VARARGS),
-    PL_extension("get0", 2, pl_get_code2_va, PL_FA_VARARGS),
-    PL_extension("get0", 1, pl_get_code1_va, PL_FA_VARARGS),
-    PL_extension("current_input", 1, pl_current_input1_va, PL_FA_ISO | PL_FA_VARARGS),
-    PL_extension("current_output", 1, pl_current_output1_va, PL_FA_ISO | PL_FA_VARARGS),
-    PL_extension(
-        "set_stream_position", 2, pl_set_stream_position2_va, PL_FA_ISO | PL_FA_VARARGS
-    ),
-    PL_extension("line_count", 2, pl_line_count2_va, PL_FA_VARARGS),
-    PL_extension("line_position", 2, pl_line_position2_va, PL_FA_VARARGS),
-    PL_extension("stream_pair", 3, pl_stream_pair3_va, PL_FA_VARARGS),
-    PL_extension("protocol", 1, pl_protocol1_va, PL_FA_VARARGS),
-    PL_extension("protocola", 1, pl_protocola1_va, PL_FA_VARARGS),
-    PL_extension("noprotocol", 0, pl_noprotocol0_va, PL_FA_VARARGS),
-    PL_extension("protocolling", 1, pl_protocolling1_va, PL_FA_VARARGS),
-    PL_extension("read_pending_codes", 3, pl_read_pending_codes3_va, PL_FA_VARARGS),
-    PL_extension("read_pending_chars", 3, pl_read_pending_chars3_va, PL_FA_VARARGS),
-    PL_extension("see", 1, pl_see1_va, PL_FA_VARARGS),
-    PL_extension("seen", 0, pl_seen0_va, PL_FA_VARARGS),
-    PL_extension("seeing", 1, pl_seeing1_va, PL_FA_VARARGS),
-    PL_extension("tell", 1, pl_tell1_va, PL_FA_VARARGS),
-    PL_extension("append", 1, pl_append1_va, PL_FA_VARARGS),
-    PL_extension("telling", 1, pl_telling1_va, PL_FA_VARARGS),
-    PL_extension("told", 0, pl_told0_va, PL_FA_VARARGS),
-    PL_extension("byte_count", 2, pl_byte_count2_va, PL_FA_VARARGS),
-    PL_extension("character_count", 2, pl_character_count2_va, PL_FA_VARARGS),
-    PL_extension("set_input", 1, pl_set_input1_va, PL_FA_ISO | PL_FA_VARARGS),
-    PL_extension("set_output", 1, pl_set_output1_va, PL_FA_ISO | PL_FA_VARARGS),
-    PL_extension("tab", 2, pl_tab2_va, PL_FA_VARARGS),
-    PL_extension("tab", 1, pl_tab1_va, PL_FA_VARARGS),
-    PL_extension("at_end_of_stream", 1, pl_at_end_of_stream1_va, PL_FA_ISO | PL_FA_VARARGS),
-    PL_extension("at_end_of_stream", 0, pl_at_end_of_stream0_va, PL_FA_ISO | PL_FA_VARARGS),
-    PL_extension("get_code", 2, pl_get_code2_va, PL_FA_ISO | PL_FA_VARARGS),
-    PL_extension("get_code", 1, pl_get_code1_va, PL_FA_ISO | PL_FA_VARARGS),
-    PL_extension("get_byte", 2, pl_get_byte2_va, PL_FA_ISO | PL_FA_VARARGS),
-    PL_extension("get_byte", 1, pl_get_byte1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("peek_byte", 2, pl_peek_byte2_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("peek_byte", 1, pl_peek_byte1_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension("peek_string", 3, pl_peek_string3_va, PL_FA_VARARGS),
     PL_extension("put_byte", 2, pl_put_byte2_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("put_byte", 1, pl_put_byte1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("put_code", 2, pl_put_code2_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("put_code", 1, pl_put_code1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("put_char", 2, pl_put_code2_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("put_char", 1, pl_put_code1_va, PL_FA_ISO | PL_FA_VARARGS),
-    PL_extension("put", 2, pl_put2_va, PL_FA_VARARGS),
-    PL_extension("put", 1, pl_put1_va, PL_FA_VARARGS),
-    PL_extension("skip", 2, pl_skip2_va, PL_FA_VARARGS),
-    PL_extension("get", 2, pl_get2_va, PL_FA_VARARGS),
-    PL_extension("get", 1, pl_get1_va, PL_FA_VARARGS),
+    PL_extension("flush_output", 0, pl_flush_output0_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension("flush_output", 1, pl_flush_output1_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension("at_end_of_stream", 1, pl_at_end_of_stream1_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension("at_end_of_stream", 0, pl_at_end_of_stream0_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("fill_buffer", 1, pl_fill_buffer1_va, PL_FA_VARARGS),
-    PL_extension("\$size_stream", 2, pl_size_stream2_va, PL_FA_VARARGS),
-    PL_extension("peek_string", 3, pl_peek_string3_va, PL_FA_VARARGS),
-    PL_extension("copy_stream_data", 3, pl_copy_stream_data3_va, PL_FA_VARARGS),
-    PL_extension("copy_stream_data", 2, pl_copy_stream_data2_va, PL_FA_VARARGS),
-    PL_extension("ttyflush", 0, pl_ttyflush0_va, PL_FA_VARARGS),
-    PL_extension("prompt", 2, pl_prompt2_va, PL_FA_VARARGS),
-    PL_extension("is_stream", 1, pl_is_stream1_va, PL_FA_VARARGS),
-    PL_extension("prompt1", 1, pl_prompt1_1_va, PL_FA_VARARGS),
-    PL_extension("get_single_char", 1, pl_get_single_char1_va, PL_FA_VARARGS),
-    PL_extension("source_location", 2, pl_source_location2_va, PL_FA_VARARGS),
-    PL_extension("\$set_source_location", 2, pl_set_source_location2_va, PL_FA_VARARGS),
+    PL_extension(
+        "set_stream_position", 2, pl_set_stream_position2_va, PL_FA_ISO | PL_FA_VARARGS
+    ),
     PL_extension("\$stream_property", 2, pl_dstream_property2_va, PL_FA_VARARGS),
     PL_extension("\$stream_properties", 2, pl_dstream_properties2_va, PL_FA_VARARGS),
     PL_extension("\$streams_properties", 2, pl_dstreams_properties2_va, PL_FA_VARARGS),
     PL_extension("\$alias_stream", 2, pl_dalias_stream2_va, PL_FA_VARARGS),
+    PL_extension("see", 1, pl_see1_va, PL_FA_VARARGS),
+    PL_extension("seen", 0, pl_seen0_va, PL_FA_VARARGS),
+    PL_extension("seeing", 1, pl_seeing1_va, PL_FA_VARARGS),
+    PL_extension("tell", 1, pl_tell1_va, PL_FA_VARARGS),
+    PL_extension("append", 1, pl_append1_va, PL_FA_VARARGS),
+    PL_extension("told", 0, pl_told0_va, PL_FA_VARARGS),
+    PL_extension("telling", 1, pl_telling1_va, PL_FA_VARARGS),
+    PL_extension("put", 2, pl_put2_va, PL_FA_VARARGS),
+    PL_extension("put", 1, pl_put1_va, PL_FA_VARARGS),
+    PL_extension("skip", 1, pl_skip1_va, PL_FA_VARARGS),
+    PL_extension("skip", 2, pl_skip2_va, PL_FA_VARARGS),
+    PL_extension("get", 1, pl_get1_va, PL_FA_VARARGS),
+    PL_extension("get", 2, pl_get2_va, PL_FA_VARARGS),
+    PL_extension("get0", 2, pl_get_code2_va, PL_FA_VARARGS),
+    PL_extension("get0", 1, pl_get_code1_va, PL_FA_VARARGS),
+    PL_extension("ttyflush", 0, pl_ttyflush0_va, PL_FA_VARARGS),
+    PL_extension("prompt", 2, pl_prompt2_va, PL_FA_VARARGS),
+    PL_extension("tab", 2, pl_tab2_va, PL_FA_VARARGS),
+    PL_extension("tab", 1, pl_tab1_va, PL_FA_VARARGS),
+    PL_extension("byte_count", 2, pl_byte_count2_va, PL_FA_VARARGS),
+    PL_extension("character_count", 2, pl_character_count2_va, PL_FA_VARARGS),
+    PL_extension("line_count", 2, pl_line_count2_va, PL_FA_VARARGS),
+    PL_extension("line_position", 2, pl_line_position2_va, PL_FA_VARARGS),
+    PL_extension("open_null_stream", 1, pl_open_null_stream1_va, PL_FA_VARARGS),
+    PL_extension("is_stream", 1, pl_is_stream1_va, PL_FA_VARARGS),
     PL_extension("set_stream", 2, pl_set_stream2_va, PL_FA_VARARGS),
-    PL_extension("seek", 4, pl_seek4_va, PL_FA_VARARGS),
-    PL_extension("wait_for_input", 3, pl_wait_for_input3_va, PL_FA_VARARGS),
-    PL_extension("set_end_of_stream", 1, pl_set_end_of_stream1_va, PL_FA_VARARGS),
     PL_extension("set_prolog_IO", 3, pl_set_prolog_IO3_va, PL_FA_VARARGS),
     PL_extension("set_system_IO", 3, pl_set_system_IO3_va, PL_FA_VARARGS),
+    PL_extension("protocol", 1, pl_protocol1_va, PL_FA_VARARGS),
+    PL_extension("protocola", 1, pl_protocola1_va, PL_FA_VARARGS),
+    PL_extension("noprotocol", 0, pl_noprotocol0_va, PL_FA_VARARGS),
+    PL_extension("protocolling", 1, pl_protocolling1_va, PL_FA_VARARGS),
+    PL_extension("prompt1", 1, pl_prompt1_1_va, PL_FA_VARARGS),
+    PL_extension("seek", 4, pl_seek4_va, PL_FA_VARARGS),
+    PL_extension("wait_for_input", 3, pl_wait_for_input3_va, PL_FA_VARARGS),
+    PL_extension("get_single_char", 1, pl_get_single_char1_va, PL_FA_VARARGS),
+    PL_extension("read_pending_codes", 3, pl_read_pending_codes3_va, PL_FA_VARARGS),
+    PL_extension("read_pending_chars", 3, pl_read_pending_chars3_va, PL_FA_VARARGS),
+    PL_extension("source_location", 2, pl_source_location2_va, PL_FA_VARARGS),
+    PL_extension("\$set_source_location", 2, pl_set_source_location2_va, PL_FA_VARARGS),
+    PL_extension("copy_stream_data", 3, pl_copy_stream_data3_va, PL_FA_VARARGS),
+    PL_extension("copy_stream_data", 2, pl_copy_stream_data2_va, PL_FA_VARARGS),
+    PL_extension("stream_pair", 3, pl_stream_pair3_va, PL_FA_VARARGS),
+    PL_extension("set_end_of_stream", 1, pl_set_end_of_stream1_va, PL_FA_VARARGS),
     PL_extension("\$push_input_context", 1, pl_push_input_context1_va, PL_FA_VARARGS),
     PL_extension("\$pop_input_context", 0, pl_pop_input_context0_va, PL_FA_VARARGS),
-    PL_extension("\$input_context", 1, pl_input_context1_va, PL_FA_VARARGS)
+    PL_extension("\$input_context", 1, pl_input_context1_va, PL_FA_VARARGS),
+    PL_extension("\$size_stream", 2, pl_size_stream2_va, PL_FA_VARARGS)
 )
 
 #
@@ -5881,7 +5891,6 @@ function pushOutputContext(ld::PL_local_data, s::IOSTREAM)::Nothing
 end
 
 # PORT: pl-file.c popOutputContext
-# DIVERGES: the stream `Sdprintf` writes to is the `user_error` of `ld` (see `Serror`).
 "Restore the current output the last `pushOutputContext` saved; without one, or when that one was closed, it is the process's output (pl-file.c)."
 function popOutputContext(ld::PL_local_data)::Nothing
     if !isempty(ld.IO_output_stack)

@@ -43,8 +43,6 @@ MUTANTS = [
       "    sin = Suser_input(ld)            # Sinput\n"),
     m("T2 with_tty_raw leaves the mode alone (KILL the second raw row)",
       "    save && PushTty(gd, ld, stream, buf, TTY_RAW)\n", ""),
-    m("B1 break reads user_input (KILL the at_end_of_stream row)",
-      "process_stream(ld, SNO_USER_INPUT)       # Scurin  = Sinput", "Suser_input(ld)       # Scurin  = Sinput", P),
-    m("B2 break writes to user_output (KILL the nl row)",
-      "process_stream(ld, SNO_USER_OUTPUT)     # Scurout = Soutput", "Suser_output(ld)     # Scurout = Soutput", P),
+    # B1 and B2 (pl_break1's Scurin = Sinput and Scurout = Soutput read from the user streams) are EQUIVALENT: query_loop starts with resetProlog, which
+    # sets both to the user streams (src/pl-pro.jl resetProlog, pl-pro.c:70-71), and what runs between writes to user_error (printMessage).
 ]

@@ -16,7 +16,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _OT = lk_term_type(Union{Int64, Float64, String})
+const _OT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _ots(x) = lk_sym(_OT, Symbol(x))
 _otf(f, xs::_OT...) = mk_expr(_OT, _OT[_ots(f), xs...])
 

@@ -15,7 +15,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the functions read and write terms and clause heads built on the term layer: src/pl-proc.jl, src/os/pl-file.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _F2 = lk_term_type(Union{Int64, Float64, String})
+const _F2 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _f2_sym(n) = lk_sym(_F2, Symbol(n))
 
 "A fresh booted database with its foreign frame open: `(gd, ld)`."
