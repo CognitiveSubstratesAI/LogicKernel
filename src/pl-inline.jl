@@ -27,7 +27,9 @@ MSB(i::Integer)::Int = 63 - leading_zeros(UInt64(i))
 @generated function _field_ptr(obj::S, ::Val{f}) where {S, f}
     F = fieldtype(S, f)
     ismutabletype(S) && isbitstype(F) && F <: Integer ||
-        return :(error("_field_ptr: the field is not an integer stored in a mutable object"))
+        return :(error(
+            "_field_ptr: the field is not an integer stored in a mutable object"
+        ))
     offset = Int(fieldoffset(S, Base.fieldindex(S, f)))
     return :(Ptr{$F}(pointer_from_objref(obj)) + $offset)
 end

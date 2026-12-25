@@ -104,7 +104,8 @@ function system_text(f, ld; whole::Bool=false)::String
     end
     ended || return ""                                          # the status the process ends with
     said = _system_report(text)
-    raised === nothing || _as_written(raised.msg) == "ERROR: " * said || return "raised: " * raised.msg
+    raised === nothing || _as_written(raised.msg) == "ERROR: " * said ||
+        return "raised: " * raised.msg
     return said
 end
 
@@ -116,11 +117,17 @@ what is missing is the answer otherwise.
 function handle_text(f, ld)::Union{Nothing, String}
     raised, ended, text = _system_end(f, ld, false)
     raised === nothing && text == "" && return nothing
-    raised isa LK.ProcessEnded || return "no ProcessEnded, but " * string(typeof(raised)) * ": " * text
+    raised isa LK.ProcessEnded ||
+        return "no ProcessEnded, but " * string(typeof(raised)) * ": " * text
     ended || return "the process was not ended: " * raised.msg
     said = _system_report(text)
-    raised.status == 134 && _as_written(raised.msg) == "ERROR: " * said || return "raised: " * raised.msg * ", reported: " * said
-    return startswith(said, "API error: ") ? String(chopprefix(said, "API error: ")) : "not an API error: " * said
+    raised.status == 134 && _as_written(raised.msg) == "ERROR: " * said ||
+        return "raised: " * raised.msg * ", reported: " * said
+    return if startswith(said, "API error: ")
+        String(chopprefix(said, "API error: "))
+    else
+        "not an API error: " * said
+    end
 end
 
 "As `system_text(f, ld)`, for a site that has no engine in hand: `f` runs in a task attached to a new engine."

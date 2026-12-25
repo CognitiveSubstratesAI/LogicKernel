@@ -163,7 +163,9 @@ end
     user, system = LK.MODULE_user(gd), LK.MODULE_system(gd)
     x = LK.mk_var(_P, LK.fresh_var_keys!(1))
     function rule(h, b)
-        return LK.compileClause(gd, ld, h, b, LK.lookupProcedure(LK.child(h, 1), 1, user), user)
+        return LK.compileClause(
+            gd, ld, h, b, LK.lookupProcedure(LK.child(h, 1), 1, user), user
+        )
     end
     qualified(m, name) = _c(:(:), _sym(m), _c(name, LK.mk_var(_P, LK.fresh_var_keys!(1))))
     tl = LK.lookupProcedure(_sym(:tl), 1, user)

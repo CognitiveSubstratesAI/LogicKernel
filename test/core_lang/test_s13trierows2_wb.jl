@@ -22,10 +22,11 @@ end
 
 "The references of the atom of the word `w`, without the mark."
 _t2_refs(ld, w) =
-    (@atomic LK.fetchAtomArray(ld.atoms, LK.indexAtom(w)).references) & ~LK.ATOM_MARKED_REFERENCE
+    (@atomic LK.fetchAtomArray(ld.atoms, LK.indexAtom(w)).references) &
+    ~LK.ATOM_MARKED_REFERENCE
 
 "The word of a new atom named `name`, registered `refs` times (0: whoever takes it holds the only reference)."
-function _t2_atom(ld, name::String, refs::Int = 0)
+function _t2_atom(ld, name::String, refs::Int=0)
     a = LK.PL_new_atom(ld, Vector{UInt8}(codeunits(name)))
     w = LK._atom_word!(ld, a)
     @test LK.indexAtom(w) >= ld.atoms.builtin
@@ -105,7 +106,7 @@ function _t2_child(ld, tr, name::String, value::Bool)
 end
 
 "Call the enumeration of `tr` from its root with the control `action` and the context word `context`."
-_t2_gen(ld, tr, key, action, context::UInt = UInt(0)) = LK.trie_gen_raw(
+_t2_gen(ld, tr, key, action, context::UInt=UInt(0)) = LK.trie_gen_raw(
     ld, tr, 1, key, LK.term_t(0), LK.term_t(0), 0,
     LK.foreign_context{_T2}(action, context, nothing)
 )

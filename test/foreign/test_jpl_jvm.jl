@@ -24,8 +24,11 @@ end
         c = LK.jpl_libjvm_candidates(home)
         @test startswith(c[1], home) && occursin("server", c[1])
         @test startswith(c[2], joinpath(home, "jre"))
-        @test !any(f -> startswith(f, home), LK.jpl_libjvm_candidates(joinpath(home, "absent")))
-        @test LK.jpl_libjvm_candidates(nothing)[1] == LK.jpl_libjvm_candidates(joinpath(home, "absent"))[1]
+        @test !any(
+            f -> startswith(f, home), LK.jpl_libjvm_candidates(joinpath(home, "absent"))
+        )
+        @test LK.jpl_libjvm_candidates(nothing)[1] ==
+            LK.jpl_libjvm_candidates(joinpath(home, "absent"))[1]
         @test LK.jpl_load_libjvm([joinpath(home, "libjvm.so")]) == C_NULL
         @test LK.jpl_load_libjvm(String[]) == C_NULL
     end

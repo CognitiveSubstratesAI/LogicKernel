@@ -101,7 +101,8 @@ end
     ld.gstack[base] = cell
     st = LK.gc_mark_counts()
     @test startswith(
-        system_text(() -> LK.domark(ld, st, base), ld), "system error: marked twice: $base (*= 0x"
+        system_text(() -> LK.domark(ld, st, base), ld),
+        "system error: marked twice: $base (*= 0x"
     )
     @test system_text(() -> LK.mark_variable(ld, st, base), ld) ==
         "system error: Attempt to mark twice"
@@ -115,7 +116,9 @@ end
 
     st = LK.gc_mark_counts()
     st.local_marked = 3
-    @test system_text(() -> LK.sweep_stacks(ld, st, LK.gc_sweep_counts(), LK.vm_state()), ld) ==
+    @test system_text(
+        () -> LK.sweep_stacks(ld, st, LK.gc_sweep_counts(), LK.vm_state()), ld
+    ) ==
         "system error: local_marked = 3"
 
     ld = fatal_engine()                                         # nothing is marked: the compaction moves nothing
@@ -211,7 +214,8 @@ end
             write(joinpath(dir, LK.PLHOMEFILE), link)
             r = Ref{Any}(0)
             text = fatal_text(
-                () -> (r[] = LK.findHomeFromExecutable(ld, joinpath(dir, "bin", "swipl"))), ld
+                () -> (r[] = LK.findHomeFromExecutable(ld, joinpath(dir, "bin", "swipl"))),
+                ld
             )
             @test startswith(text, "Path name too long: ")
             @test endswith(text, _s2_said(link))
@@ -244,7 +248,9 @@ end
     LK.setPrologFlag(gd, "posix_shell", LK.FT_ATOM, "/nonexistent/sh")
     r = Ref(0)
     text = _s2_err(() -> (r[] = LK.System(ld, "true")), ld)
-    @test endswith(text, "\n\tFailed to execute /nonexistent/sh: No such file or directory]\n")
+    @test endswith(
+        text, "\n\tFailed to execute /nonexistent/sh: No such file or directory]\n"
+    )
     @test startswith(text, "[FATAL ERROR: at ")
     @test r[] == 1
     @test isempty(gd.halt_exited)                               # this process goes on

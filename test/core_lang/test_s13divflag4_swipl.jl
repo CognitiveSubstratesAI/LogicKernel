@@ -7,7 +7,8 @@ const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 
 const _DF4 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
-const _DF4_SWIPL = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
+const _DF4_SWIPL =
+    get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
 
 const _DF4_PL = raw"""
 s13df4_row(N, R) :- catch(t(N, R0), E, R0 = raised(E)), !, term_to_atom(R0, R).
@@ -103,7 +104,9 @@ end
 
 @testset "cleanupPrologFlags! gives back the name and the value of each flag (freeSymbolPrologFlagTable)" begin
     gd, ld = df4_dbs()
-    refs(a) = LK.ATOM_REF_COUNT((@atomic LK.fetchAtomArray(gd.atoms, LK.indexAtom(LK._atom_word!(ld, a))).references))
+    refs(a) = LK.ATOM_REF_COUNT((@atomic LK.fetchAtomArray(
+        gd.atoms, LK.indexAtom(LK._atom_word!(ld, a))
+    ).references))
     LK.setPrologFlag(gd, "zz_df4_flag", LK.FT_ATOM, "zz_df4_value")
     name, value = lk_sym(_DF4, :zz_df4_flag), lk_sym(_DF4, :zz_df4_value)
     f = LK.current_prolog_flag(gd, "zz_df4_flag")
@@ -135,15 +138,21 @@ end
     in = LK.Suser_input(ld)
     calls = Ref(0)
     line = ld.read_source.position.lineno
-    hook = @cfunction($(function (::LK.IOSTREAM)
-        calls[] += 1
-        ld.read_source.position.lineno += 7
-        LK.PL_raise_exception(ld, let t = LK.PL_new_term_ref(ld)
-            LK.PL_put_atom(ld, t, lk_sym(_DF4, :s13df4_boom))
-            t
-        end)
-        return Cint(0)
-    end), Cint, (Ref{LK.IOSTREAM},))
+    hook = @cfunction(
+        $(
+            function (::LK.IOSTREAM)
+                calls[] += 1
+                ld.read_source.position.lineno += 7
+                LK.PL_raise_exception(
+                    ld,
+                    let t = LK.PL_new_term_ref(ld)
+                        LK.PL_put_atom(ld, t, lk_sym(_DF4, :s13df4_boom))
+                        t
+                    end
+                )
+                return Cint(0)
+            end
+        ), Cint, (Ref{LK.IOSTREAM},))
     p = Pipe()
     Base.link_pipe!(p; reader_supports_async=false, writer_supports_async=true)
     old = ccall(:dup, Cint, (Cint,), 0)

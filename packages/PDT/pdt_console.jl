@@ -74,7 +74,8 @@ end
 "Run `f(s)` with the wrapped stream's own function set."
 function pdt_with_orig(f::F, ps::pdt_stream) where {F}
     c = ps.c
-    ps.input && return pdt_with_functions(f, ps.s, c.org_input_functions, c.org_input_filter)
+    ps.input &&
+        return pdt_with_functions(f, ps.s, c.org_input_functions, c.org_input_filter)
     return pdt_with_functions(f, ps.s, c.org_output_functions, c.org_output_filter)
 end
 
@@ -88,7 +89,7 @@ function pdt_org_write(
         rc = S_write(s, mem, from, size)
         h = s.handle
         if (flush || (s.flags & SIO_NBUF) != 0) && s.functions == Siofunctions &&
-           h isa Sjulia_io
+            h isa Sjulia_io
             Sflush_julia_io(h) < 0 && return -1
         end
         return rc
@@ -124,11 +125,15 @@ end
 "Take the console's functions off a closing handle: the function set whose `close` closes it, or `nothing`."
 function free_console(
     ld::PL_local_data{T}, input_handle::UInt, output_handle::UInt
-)::Union{Nothing, Tuple{IOFUNCTIONS, Union{Nothing, Base.RefValue{AbstractSfilter}}}} where {T}
+)::Union{
+    Nothing, Tuple{IOFUNCTIONS, Union{Nothing, Base.RefValue{AbstractSfilter}}}
+} where {T}
     consoles = _query_gd(ld).pdt_consoles
     for i in eachindex(consoles)
         c = consoles[i]::pdt_console{T}
-        cf::Union{Nothing, Tuple{IOFUNCTIONS, Union{Nothing, Base.RefValue{AbstractSfilter}}}} =
+        cf::Union{
+            Nothing, Tuple{IOFUNCTIONS, Union{Nothing, Base.RefValue{AbstractSfilter}}}
+        } =
             nothing
 
         if input_handle != 0 && c.input_handle == input_handle
@@ -168,7 +173,9 @@ pdt_has_close(functions::IOFUNCTIONS)::Bool =
 # DIVERGES: the two bytes are read into a buffer of their own and as many as `size` allows are copied, where the C reads them
 # into the caller's buffer.
 "Read for user_input: with a raw terminal ask the console for one character (ESC s), else read as before."
-function pdt_read(ps::pdt_stream{T}, mem::Vector{UInt8}, from::Int, size::Int)::Int where {T}
+function pdt_read(
+    ps::pdt_stream{T}, mem::Vector{UInt8}, from::Int, size::Int
+)::Int where {T}
     ld = ps.c.ld
     c = find_console(ld, ps.handle, UInt(0))
     out = Suser_output(ld)
@@ -197,7 +204,9 @@ end
 # PORT: pdt_console.c pdt_write
 # DIVERGES: the scan for ESC stops at the end before it looks at the byte there.
 "Write for user_output: each ESC byte goes out as ESC ESC."
-function pdt_write(ps::pdt_stream{T}, mem::Vector{UInt8}, from::Int, size::Int)::Int where {T}
+function pdt_write(
+    ps::pdt_stream{T}, mem::Vector{UInt8}, from::Int, size::Int
+)::Int where {T}
     c = find_console(ps.c.ld, UInt(0), ps.handle)
     buf = from
     e = from + size
@@ -245,11 +254,15 @@ function pdt_close_out(ps::pdt_stream)::Int
 end
 
 # The `Sfilter_*` methods of `pdt_stream`: the console's read (input) or write (output) and close, the stream's own for the rest.
-function Sfilter_read(ps::pdt_stream{T}, mem::Vector{UInt8}, from::Int, size::Int)::Int where {T}
+function Sfilter_read(
+    ps::pdt_stream{T}, mem::Vector{UInt8}, from::Int, size::Int
+)::Int where {T}
     ps.input && return pdt_read(ps, mem, from, size)
     return pdt_with_orig(s -> S_read_wrapped(s, mem, from, size), ps)
 end
-function Sfilter_write(ps::pdt_stream{T}, mem::Vector{UInt8}, from::Int, size::Int)::Int where {T}
+function Sfilter_write(
+    ps::pdt_stream{T}, mem::Vector{UInt8}, from::Int, size::Int
+)::Int where {T}
     ps.input || return pdt_write(ps, mem, from, size)
     return pdt_with_orig(s -> S_write(s, mem, from, size), ps)
 end
@@ -303,7 +316,9 @@ end
 
 # ORIGINAL (S13PDT): the assignment `s->functions = &c->input_functions` (or output) with its two overwritten members.
 "Give `s` the console's functions for that direction."
-function pdt_replace_functions(s::IOSTREAM, c::pdt_console{T}, input::Bool)::Nothing where {T}
+function pdt_replace_functions(
+    s::IOSTREAM, c::pdt_console{T}, input::Bool
+)::Nothing where {T}
     ps = pdt_stream{T}(c, s, input, pdt_handle(s))
     s.filter = Ref{AbstractSfilter}(ps)
     s.functions = Sfilterfunctions

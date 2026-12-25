@@ -46,7 +46,8 @@ end
         touch(java)
         @test LK.jpl_java_home_of(nothing) === nothing
         @test LK.jpl_java_home_of(java) == realpath(home)
-        @test LK.jpl_probe_jdk(nothing, nothing) == (nothing, "a JDK (JAVA_HOME or java on PATH)")
+        @test LK.jpl_probe_jdk(nothing, nothing) ==
+            (nothing, "a JDK (JAVA_HOME or java on PATH)")
         @test LK.jpl_probe_jdk(home, nothing) == (nothing, "include/jni.h")
         touch(joinpath(mkpath(joinpath(home, "include")), "jni.h"))
         @test LK.jpl_probe_jdk(nothing, java) == (nothing, "lib/server/libjvm.so")

@@ -27,7 +27,9 @@ function install_pdt_console(
     gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
 )::Nothing where {T}
     for (k, e) in enumerate(pdt_console_extension)
-        bindForeign!(gd, ld, m, e.predicate_name, e.arity, _EXT_PDT_CONSOLE_FIRST + k, e.flags)
+        bindForeign!(
+            gd, ld, m, e.predicate_name, e.arity, _EXT_PDT_CONSOLE_FIRST + k, e.flags
+        )
     end
     return nothing
 end

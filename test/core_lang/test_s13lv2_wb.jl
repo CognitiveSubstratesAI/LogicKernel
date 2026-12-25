@@ -24,7 +24,9 @@ function _l2_run(mode::String, name::String, nvoid::Int)::String
     st, _ = LK.load_file!(gd, ld, _L2_PROGRAM)
     @assert st === :ok
     none = LK.PL_new_term_ref(ld)
-    @assert LK.PL_call_predicate(gd, ld, nothing, LK.PL_Q_NODEBUG, _l2_proc(gd, mode, 0), none)
+    @assert LK.PL_call_predicate(
+        gd, ld, nothing, LK.PL_Q_NODEBUG, _l2_proc(gd, mode, 0), none
+    )
     a = LK.PL_new_term_refs(ld, nvoid + 1)
     flags = LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS
     qid = LK.PL_open_query(gd, ld, nothing, flags, _l2_proc(gd, name, nvoid + 1), a)
@@ -107,7 +109,8 @@ end
     @test ld.gstack[g] == 0 && ld.slots[t + 1] == LK.makeRefG(g)
     @test ld.gTop == top                                       # no cell of its own
     @test length(ld.trail) == m.trailtop + 1
-    @test LK._trail_stack(ld.trail[end]) == LK.TRAIL_LOCAL && LK._trail_pos(ld.trail[end]) == t + 1
+    @test LK._trail_stack(ld.trail[end]) == LK.TRAIL_LOCAL &&
+        LK._trail_pos(ld.trail[end]) == t + 1
     LK.Undo!(ld, m)
     @test ld.slots[t + 1] == 0
 end

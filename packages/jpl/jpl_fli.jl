@@ -25,7 +25,8 @@
 
 # ORIGINAL (S13JPL12): a holder getter's `(found, value)` as the entries read it.
 "The value a holder getter found, `nothing` when the holder is null."
-_jpl_value((found, value)::Tuple{Bool, jpl_pointer})::Union{Nothing, jpl_pointer} = found ? value : nothing
+_jpl_value((found, value)::Tuple{Bool, jpl_pointer})::Union{Nothing, jpl_pointer} =
+    found ? value : nothing
 
 # ORIGINAL (S13JPL10): difference 3.
 "The number Java holds for `obj`: one per object, never 0."
@@ -42,7 +43,11 @@ end
 "The object of the number `h`, or `nothing`."
 function _jpl_object(h::Int)::Union{Nothing, AbstractLocalData, module_t, procedure}
     return lock(jpl_native_state.lock) do
-        return 1 <= h <= length(jpl_native_state.handles) ? jpl_native_state.handles[h] : nothing
+        return if 1 <= h <= length(jpl_native_state.handles)
+            jpl_native_state.handles[h]
+        else
+            nothing
+        end
     end
 end
 
@@ -125,7 +130,9 @@ end
 
 # PORT: jpl.c Java_org_jpl7_fli_Prolog_atom_1chars
 # DIVERGES: (1), (2), (4)
-function Java_org_jpl7_fli_Prolog_atom_1chars(env::Ptr{Cvoid}, jProlog::jobject, jatom::jobject)::jobject
+function Java_org_jpl7_fli_Prolog_atom_1chars(
+    env::Ptr{Cvoid}, jProlog::jobject, jatom::jobject
+)::jobject
     return _jpl_engine_native(C_NULL) do jpl, gd, ld
         jpl_ensure_pvm_init(jpl, env) || return C_NULL
         a = _jpl_value(getAtomValue(jpl, env, jatom))
@@ -137,7 +144,9 @@ end
 
 # PORT: jpl.c Java_org_jpl7_fli_Prolog_attach_1engine
 # DIVERGES: (1), (2), (3), (5). The calling thread need not have an engine.
-function Java_org_jpl7_fli_Prolog_attach_1engine(env::Ptr{Cvoid}, jProlog::jobject, jengine::jobject)::jint
+function Java_org_jpl7_fli_Prolog_attach_1engine(
+    env::Ptr{Cvoid}, jProlog::jobject, jengine::jobject
+)::jint
     return _jpl_native(jint(-2)) do jpl, gd, ldmain
         jpl_ensure_pvm_init(jpl, env) || return jint(-2)    # libpl could not be initialised
         h = _jpl_value(getPointerValue(jpl, env, jengine))
@@ -191,7 +200,7 @@ function Java_org_jpl7_fli_Prolog_create_1engine(env::Ptr{Cvoid}, jProlog::jobje
         jpl_ensure_pvm_init(jpl, env) || return jint(-2)
         if PL_thread_self() == -1
             if Threads.atomic_cas!(jpl_key_done, false, true) == false
-                atexit(() -> (jpl_key_exiting[] = true; nothing))
+                atexit(() -> (jpl_key_exiting[]=true; nothing))
             end
             if PL_thread_attach_engine(ldmain) != 0                  # C truth value
                 _, e = PL_set_engine(PL_ENGINE_CURRENT)
@@ -223,7 +232,9 @@ end
 
 # PORT: jpl.c Java_org_jpl7_fli_Prolog_close_1query
 # DIVERGES: (1), (2), (4), (5)
-function Java_org_jpl7_fli_Prolog_close_1query(env::Ptr{Cvoid}, jProlog::jobject, jqid::jobject)::Cvoid
+function Java_org_jpl7_fli_Prolog_close_1query(
+    env::Ptr{Cvoid}, jProlog::jobject, jqid::jobject
+)::Cvoid
     return _jpl_engine_native(nothing) do jpl, gd, ld
         jpl_ensure_pvm_init(jpl, env) || return nothing
         qid = _jpl_value(getQIDValue(jpl, env, jqid))
@@ -266,7 +277,9 @@ end
 
 # PORT: jpl.c Java_org_jpl7_fli_Prolog_copy_1term_1ref
 # DIVERGES: (1), (2), (4)
-function Java_org_jpl7_fli_Prolog_copy_1term_1ref(env::Ptr{Cvoid}, jProlog::jobject, jfrom::jobject)::jobject
+function Java_org_jpl7_fli_Prolog_copy_1term_1ref(
+    env::Ptr{Cvoid}, jProlog::jobject, jfrom::jobject
+)::jobject
     return _jpl_engine_native(C_NULL) do jpl, gd, ld
         jpl_ensure_pvm_init(jpl, env) || return C_NULL
         term = _jpl_value(getTermValue(jpl, env, jfrom))
@@ -294,21 +307,26 @@ end
 
 # PORT: jpl.c Java_org_jpl7_fli_Prolog_current_1engine
 # DIVERGES: (1), (2), (3)
-function Java_org_jpl7_fli_Prolog_current_1engine(env::Ptr{Cvoid}, jProlog::jobject)::jobject
+function Java_org_jpl7_fli_Prolog_current_1engine(
+    env::Ptr{Cvoid}, jProlog::jobject
+)::jobject
     return _jpl_engine_native(C_NULL) do jpl, gd, ld
         jpl_ensure_pvm_init(jpl, env) || return C_NULL
         PL_thread_self() == -1 && return C_NULL
         _, engine = current_pool_engine_handle(jpl)
         engine === nothing && return C_NULL
         rval = _jpl_AllocObject(env, jpl.jEngineT_c)
-        rval != C_NULL && setPointerValue(jpl, env, rval, _jpl_handle(engine)) && return rval
+        rval != C_NULL && setPointerValue(jpl, env, rval, _jpl_handle(engine)) &&
+            return rval
         return C_NULL
     end
 end
 
 # PORT: jpl.c Java_org_jpl7_fli_Prolog_current_1engine_1is_1pool
 # DIVERGES: (1), (2)
-function Java_org_jpl7_fli_Prolog_current_1engine_1is_1pool(env::Ptr{Cvoid}, jProlog::jobject)::jboolean
+function Java_org_jpl7_fli_Prolog_current_1engine_1is_1pool(
+    env::Ptr{Cvoid}, jProlog::jobject
+)::jboolean
     return _jpl_native(jboolean(0)) do jpl, gd, ldmain
         jpl_ensure_pvm_init(jpl, env) || return jboolean(0)
         return jboolean(current_pool_engine(jpl) >= 0)
@@ -317,7 +335,9 @@ end
 
 # PORT: jpl.c Java_org_jpl7_fli_Prolog_exception
 # DIVERGES: (1), (2), (4), (5). A `term_t` object is made whether or not there is an exception, as upstream.
-function Java_org_jpl7_fli_Prolog_exception(env::Ptr{Cvoid}, jProlog::jobject, jqid::jobject)::jobject
+function Java_org_jpl7_fli_Prolog_exception(
+    env::Ptr{Cvoid}, jProlog::jobject, jqid::jobject
+)::jobject
     return _jpl_engine_native(C_NULL) do jpl, gd, ld
         jpl_ensure_pvm_init(jpl, env) || return C_NULL
         qid = _jpl_value(getQIDValue(jpl, env, jqid))
@@ -340,7 +360,8 @@ function Java_org_jpl7_fli_Prolog_get_1arg(
         term === nothing && return jboolean(0)
         arg = PL_new_term_ref(ld)
         return jboolean(
-            arg != 0 && PL_get_arg(ld, Int(jindex), term, arg) && setUIntPtrValue(jpl, env, jarg, arg)
+            arg != 0 && PL_get_arg(ld, Int(jindex), term, arg) &&
+                setUIntPtrValue(jpl, env, jarg, arg)
         )
     end
 end
@@ -357,7 +378,9 @@ function Java_org_jpl7_fli_Prolog_get_1atom_1chars(
         a = PL_get_atom(ld, term)
         a === nothing && return jboolean(0)
         string_ = jni_atom_to_String(jpl, ld, env, a)
-        return jboolean(string_ !== nothing && setStringValue(jpl, env, jstring_holder, string_))
+        return jboolean(
+            string_ !== nothing && setStringValue(jpl, env, jstring_holder, string_)
+        )
     end
 end
 
@@ -380,7 +403,9 @@ end
 
 # PORT: jpl.c Java_org_jpl7_fli_Prolog_get_1c_1lib_1version
 # DIVERGES: (1)
-function Java_org_jpl7_fli_Prolog_get_1c_1lib_1version(env::Ptr{Cvoid}, jProlog::jobject)::jobject
+function Java_org_jpl7_fli_Prolog_get_1c_1lib_1version(
+    env::Ptr{Cvoid}, jProlog::jobject
+)::jobject
     return _jpl_NewStringUTF(env, jpl_c_lib_version())
 end
 
@@ -428,7 +453,9 @@ function Java_org_jpl7_fli_Prolog_get_1integer_1big(
         bigint = PL_get_chars(ld, term, CVT_INTEGER)
         bigint === nothing && return jboolean(0)
         jbigint = _jpl_NewStringUTF(env, String(bigint))
-        return jboolean(jbigint != C_NULL && setStringValue(jpl, env, jbigint_holder, jbigint))
+        return jboolean(
+            jbigint != C_NULL && setStringValue(jpl, env, jbigint_holder, jbigint)
+        )
     end
 end
 
@@ -444,17 +471,23 @@ function Java_org_jpl7_fli_Prolog_get_1rational(
         rational = PL_get_chars(ld, term, CVT_RATIONAL)
         rational === nothing && return jboolean(0)
         jrational = _jpl_NewStringUTF(env, String(rational))
-        return jboolean(jrational != C_NULL && setStringValue(jpl, env, jrational_holder, jrational))
+        return jboolean(
+            jrational != C_NULL && setStringValue(jpl, env, jrational_holder, jrational)
+        )
     end
 end
 
 # PORT: jpl.c Java_org_jpl7_fli_Prolog_get_1name_1arity
 # DIVERGES: (1), (2), (4). The arity is cut to a `jint`, as upstream's cast.
 function Java_org_jpl7_fli_Prolog_get_1name_1arity(
-    env::Ptr{Cvoid}, jProlog::jobject, jterm::jobject, jname_holder::jobject, jarity_holder::jobject
+    env::Ptr{Cvoid}, jProlog::jobject, jterm::jobject, jname_holder::jobject,
+    jarity_holder::jobject
 )::jboolean
     return _jpl_engine_native(jboolean(0)) do jpl, gd, ld
-        (jpl_ensure_pvm_init(jpl, env) && jname_holder != C_NULL && jarity_holder != C_NULL) ||
+        (
+            jpl_ensure_pvm_init(jpl, env) && jname_holder != C_NULL &&
+            jarity_holder != C_NULL
+        ) ||
             return jboolean(0)
         term = _jpl_value(getTermValue(jpl, env, jterm))
         term === nothing && return jboolean(0)
@@ -465,7 +498,7 @@ function Java_org_jpl7_fli_Prolog_get_1name_1arity(
         jname === nothing && return jboolean(0)
         return jboolean(
             setStringValue(jpl, env, jname_holder, jname) &&
-            setIntValue(jpl, env, jarity_holder, arity % jint)
+                setIntValue(jpl, env, jarity_holder, arity % jint)
         )
     end
 end
@@ -480,13 +513,17 @@ function Java_org_jpl7_fli_Prolog_get_1string_1chars(
         term = _jpl_value(getTermValue(jpl, env, jterm))
         term === nothing && return jboolean(0)
         string_ = jni_string_to_String(jpl, ld, env, term)
-        return jboolean(string_ !== nothing && setStringValue(jpl, env, jstring_holder, string_))
+        return jboolean(
+            string_ !== nothing && setStringValue(jpl, env, jstring_holder, string_)
+        )
     end
 end
 
 # PORT: jpl.c Java_org_jpl7_fli_Prolog_new_1atom
 # DIVERGES: (1), (2), (3), (4)
-function Java_org_jpl7_fli_Prolog_new_1atom(env::Ptr{Cvoid}, jProlog::jobject, jname::jobject)::jobject
+function Java_org_jpl7_fli_Prolog_new_1atom(
+    env::Ptr{Cvoid}, jProlog::jobject, jname::jobject
+)::jobject
     return _jpl_engine_native(C_NULL) do jpl, gd, ld
         jpl_ensure_pvm_init(jpl, env) || return C_NULL
         atom = jni_String_to_atom(jpl, ld, env, jname)
@@ -494,7 +531,8 @@ function Java_org_jpl7_fli_Prolog_new_1atom(env::Ptr{Cvoid}, jProlog::jobject, j
         PL_register_atom(ld, atom)      # C's PL_new_atom_wchars: held by the atom_t until Prolog.unregister_atom
         rval = _jpl_AllocObject(env, jpl.jAtomT_c)
         rval != C_NULL &&
-            setUIntPtrValue(jpl, env, rval, reinterpret(Int, _atom_word!(ld, atom))) && return rval
+            setUIntPtrValue(jpl, env, rval, reinterpret(Int, _atom_word!(ld, atom))) &&
+            return rval
         return C_NULL
     end
 end
@@ -511,14 +549,17 @@ function Java_org_jpl7_fli_Prolog_new_1functor(
         rval = _jpl_AllocObject(env, jpl.jFunctorT_c)
         rval == C_NULL && return C_NULL
         functor = PL_new_functor(ld, _atom_value(ld, _jpl_word(a)), Int(jarity))
-        functor != 0 && setUIntPtrValue(jpl, env, rval, reinterpret(Int, functor)) && return rval
+        functor != 0 && setUIntPtrValue(jpl, env, rval, reinterpret(Int, functor)) &&
+            return rval
         return C_NULL
     end
 end
 
 # PORT: jpl.c Java_org_jpl7_fli_Prolog_new_1module
 # DIVERGES: (1), (2), (3), (4)
-function Java_org_jpl7_fli_Prolog_new_1module(env::Ptr{Cvoid}, jProlog::jobject, jatom::jobject)::jobject
+function Java_org_jpl7_fli_Prolog_new_1module(
+    env::Ptr{Cvoid}, jProlog::jobject, jatom::jobject
+)::jobject
     return _jpl_engine_native(C_NULL) do jpl, gd, ld
         jpl_ensure_pvm_init(jpl, env) || return C_NULL
         a = _jpl_value(getAtomValue(jpl, env, jatom))
@@ -545,7 +586,9 @@ end
 
 # PORT: jpl.c Java_org_jpl7_fli_Prolog_new_1term_1refs
 # DIVERGES: (1), (2), (5)
-function Java_org_jpl7_fli_Prolog_new_1term_1refs(env::Ptr{Cvoid}, jProlog::jobject, jn::jint)::jobject
+function Java_org_jpl7_fli_Prolog_new_1term_1refs(
+    env::Ptr{Cvoid}, jProlog::jobject, jn::jint
+)::jobject
     return _jpl_engine_native(C_NULL) do jpl, gd, ld
         (jpl_ensure_pvm_init(jpl, env) && jn >= 0) || return C_NULL
         rval = _jpl_AllocObject(env, jpl.jTermT_c)
@@ -558,7 +601,9 @@ end
 
 # PORT: jpl.c Java_org_jpl7_fli_Prolog_next_1solution
 # DIVERGES: (1), (2), (4), (5)
-function Java_org_jpl7_fli_Prolog_next_1solution(env::Ptr{Cvoid}, jProlog::jobject, jqid::jobject)::jboolean
+function Java_org_jpl7_fli_Prolog_next_1solution(
+    env::Ptr{Cvoid}, jProlog::jobject, jqid::jobject
+)::jboolean
     return _jpl_engine_native(jboolean(0)) do jpl, gd, ld
         jpl_ensure_pvm_init(jpl, env) || return jboolean(0)
         qid = _jpl_value(getQIDValue(jpl, env, jqid))
@@ -570,7 +615,8 @@ end
 # PORT: jpl.c Java_org_jpl7_fli_Prolog_open_1query
 # DIVERGES: (1), (2), (3), (4), (5). A null or unknown module holder gives no module.
 function Java_org_jpl7_fli_Prolog_open_1query(
-    env::Ptr{Cvoid}, jProlog::jobject, jmodule::jobject, jflags::jint, jpredicate::jobject, jterm0::jobject
+    env::Ptr{Cvoid}, jProlog::jobject, jmodule::jobject, jflags::jint, jpredicate::jobject,
+    jterm0::jobject
 )::jobject
     return _jpl_engine_native(C_NULL) do jpl, gd, ld
         jpl_ensure_pvm_init(jpl, env) || return C_NULL
@@ -583,7 +629,8 @@ function Java_org_jpl7_fli_Prolog_open_1query(
         term0 = _jpl_value(getTermValue(jpl, env, jterm0))
         term0 === nothing && return C_NULL
         qid = PL_open_query(
-            gd, ld, m isa module_t ? m : nothing, reinterpret(UInt32, jflags), predicate, term0
+            gd, ld, m isa module_t ? m : nothing, reinterpret(UInt32, jflags), predicate,
+            term0
         )
         jqid = _jpl_AllocObject(env, jpl.jQidT_c)
         jqid != C_NULL && setUIntPtrValue(jpl, env, jqid, qid) && return jqid
@@ -610,7 +657,8 @@ function Java_org_jpl7_fli_Prolog_predicate(
         end
         predicate = PL_pred(ld, func, m)
         rval = _jpl_AllocObject(env, jpl.jPredicateT_c)
-        rval != C_NULL && setPointerValue(jpl, env, rval, _jpl_handle(predicate)) && return rval
+        rval != C_NULL && setPointerValue(jpl, env, rval, _jpl_handle(predicate)) &&
+            return rval
         return C_NULL
     end
 end
@@ -671,7 +719,9 @@ end
 
 # PORT: jpl.c Java_org_jpl7_fli_Prolog_put_1nil
 # DIVERGES: (1), (2), (4)
-function Java_org_jpl7_fli_Prolog_put_1nil(env::Ptr{Cvoid}, jProlog::jobject, jterm::jobject)::jboolean
+function Java_org_jpl7_fli_Prolog_put_1nil(
+    env::Ptr{Cvoid}, jProlog::jobject, jterm::jobject
+)::jboolean
     return _jpl_engine_native(jboolean(0)) do jpl, gd, ld
         jpl_ensure_pvm_init(jpl, env) || return jboolean(0)
         term = _jpl_value(getTermValue(jpl, env, jterm))
@@ -724,7 +774,9 @@ end
 
 # PORT: jpl.c Java_org_jpl7_fli_Prolog_put_1variable
 # DIVERGES: (1), (2), (4)
-function Java_org_jpl7_fli_Prolog_put_1variable(env::Ptr{Cvoid}, jProlog::jobject, jterm::jobject)::Cvoid
+function Java_org_jpl7_fli_Prolog_put_1variable(
+    env::Ptr{Cvoid}, jProlog::jobject, jterm::jobject
+)::Cvoid
     return _jpl_engine_native(nothing) do jpl, gd, ld
         jpl_ensure_pvm_init(jpl, env) || return nothing
         term = _jpl_value(getTermValue(jpl, env, jterm))
@@ -735,7 +787,9 @@ end
 
 # PORT: jpl.c Java_org_jpl7_fli_Prolog_term_1type
 # DIVERGES: (1), (2), (4)
-function Java_org_jpl7_fli_Prolog_term_1type(env::Ptr{Cvoid}, jProlog::jobject, jterm::jobject)::jint
+function Java_org_jpl7_fli_Prolog_term_1type(
+    env::Ptr{Cvoid}, jProlog::jobject, jterm::jobject
+)::jint
     return _jpl_engine_native(jint(-1)) do jpl, gd, ld
         jpl_ensure_pvm_init(jpl, env) || return jint(-1)
         term = _jpl_value(getTermValue(jpl, env, jterm))
@@ -746,7 +800,9 @@ end
 
 # PORT: jpl.c Java_org_jpl7_fli_Prolog_unregister_1atom
 # DIVERGES: (1), (2), (4), (5).
-function Java_org_jpl7_fli_Prolog_unregister_1atom(env::Ptr{Cvoid}, jProlog::jobject, jatom::jobject)::Cvoid
+function Java_org_jpl7_fli_Prolog_unregister_1atom(
+    env::Ptr{Cvoid}, jProlog::jobject, jatom::jobject
+)::Cvoid
     return _jpl_engine_native(nothing) do jpl, gd, ld
         jpl_ensure_pvm_init(jpl, env) || return nothing
         a = _jpl_value(getAtomValue(jpl, env, jatom))
@@ -757,11 +813,14 @@ end
 
 # PORT: jpl.c Java_org_jpl7_fli_Prolog_open_1foreign_1frame
 # DIVERGES: (1), (2)
-function Java_org_jpl7_fli_Prolog_open_1foreign_1frame(env::Ptr{Cvoid}, jProlog::jobject)::jobject
+function Java_org_jpl7_fli_Prolog_open_1foreign_1frame(
+    env::Ptr{Cvoid}, jProlog::jobject
+)::jobject
     return _jpl_engine_native(C_NULL) do jpl, gd, ld
         jpl_ensure_pvm_init(jpl, env) || return C_NULL
         rval = _jpl_AllocObject(env, jpl.jFidT_c)           # a frame is opened only if this succeeds
-        rval != C_NULL && setUIntPtrValue(jpl, env, rval, PL_open_foreign_frame(ld)) && return rval
+        rval != C_NULL && setUIntPtrValue(jpl, env, rval, PL_open_foreign_frame(ld)) &&
+            return rval
         return C_NULL
     end
 end
@@ -808,7 +867,8 @@ const jpl_fli_natives = (
     ("compare", "(Lorg/jpl7/fli/term_t;Lorg/jpl7/fli/term_t;)I",
         () -> @cfunction(Java_org_jpl7_fli_Prolog_compare, jint,
             (Ptr{Cvoid}, jobject, jobject, jobject))),
-    ("cons_functor_v", "(Lorg/jpl7/fli/term_t;Lorg/jpl7/fli/functor_t;Lorg/jpl7/fli/term_t;)V",
+    ("cons_functor_v",
+        "(Lorg/jpl7/fli/term_t;Lorg/jpl7/fli/functor_t;Lorg/jpl7/fli/term_t;)V",
         () -> @cfunction(Java_org_jpl7_fli_Prolog_cons_1functor_1v, jboolean,
             (Ptr{Cvoid}, jobject, jobject, jobject, jobject))),
     ("copy_term_ref", "(Lorg/jpl7/fli/term_t;)Lorg/jpl7/fli/term_t;",
@@ -850,7 +910,8 @@ const jpl_fli_natives = (
     ("get_rational", "(Lorg/jpl7/fli/term_t;Lorg/jpl7/fli/StringHolder;)Z",
         () -> @cfunction(Java_org_jpl7_fli_Prolog_get_1rational, jboolean,
             (Ptr{Cvoid}, jobject, jobject, jobject))),
-    ("get_name_arity", "(Lorg/jpl7/fli/term_t;Lorg/jpl7/fli/StringHolder;Lorg/jpl7/fli/IntHolder;)Z",
+    ("get_name_arity",
+        "(Lorg/jpl7/fli/term_t;Lorg/jpl7/fli/StringHolder;Lorg/jpl7/fli/IntHolder;)Z",
         () -> @cfunction(Java_org_jpl7_fli_Prolog_get_1name_1arity, jboolean,
             (Ptr{Cvoid}, jobject, jobject, jobject, jobject))),
     ("get_string_chars", "(Lorg/jpl7/fli/term_t;Lorg/jpl7/fli/StringHolder;)Z",
@@ -874,7 +935,8 @@ const jpl_fli_natives = (
     ("next_solution", "(Lorg/jpl7/fli/qid_t;)Z",
         () -> @cfunction(Java_org_jpl7_fli_Prolog_next_1solution, jboolean,
             (Ptr{Cvoid}, jobject, jobject))),
-    ("open_query", "(Lorg/jpl7/fli/module_t;ILorg/jpl7/fli/predicate_t;Lorg/jpl7/fli/term_t;)Lorg/jpl7/fli/qid_t;",
+    ("open_query",
+        "(Lorg/jpl7/fli/module_t;ILorg/jpl7/fli/predicate_t;Lorg/jpl7/fli/term_t;)Lorg/jpl7/fli/qid_t;",
         () -> @cfunction(Java_org_jpl7_fli_Prolog_open_1query, jobject,
             (Ptr{Cvoid}, jobject, jobject, jint, jobject, jobject))),
     ("predicate", "(Ljava/lang/String;ILjava/lang/String;)Lorg/jpl7/fli/predicate_t;",

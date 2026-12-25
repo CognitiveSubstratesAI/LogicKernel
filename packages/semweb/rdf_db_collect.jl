@@ -6,7 +6,7 @@
 # packages/semweb/rdf_db.c — reindexing, garbage collection of triples and the GC thread (S13RDF26).
 # NOT PORTED: TMAGIC(), for a debugging build.
 
-                 #=******************************
+#=******************************
                  *          REINDEXING          *
                  ******************************=#
 
@@ -153,7 +153,7 @@ function optimize_triple_hashes(ld::PL_local_data, db::rdf_db, gen::gen_t)::Int
     return optimized                                 # hashes optimized
 end
 
-                 #=******************************
+#=******************************
                  *      GARBAGE COLLECTION      *
                  ******************************=#
 
@@ -446,7 +446,7 @@ function rdf_gc_info(
     return rc ? FTRUE : FFALSE
 end
 
-                 #=******************************
+#=******************************
                  *           GC THREAD          *
                  ******************************=#
 

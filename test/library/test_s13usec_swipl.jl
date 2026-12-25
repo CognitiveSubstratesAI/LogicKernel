@@ -9,7 +9,9 @@ const _S13SC = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigIn
 
 const _S13SC_PL = joinpath(@__DIR__, "test_s13usec_swipl.pl")
 const _S13SC_OUT = joinpath(@__DIR__, "test_s13usec_swipl.out")
-const _S13SC_LIBRARY = normpath(joinpath(@__DIR__, "..", "..", "packages", "utf8proc", "unicode_security.pl"))
+const _S13SC_LIBRARY = normpath(
+    joinpath(@__DIR__, "..", "..", "packages", "utf8proc", "unicode_security.pl")
+)
 const _S13SC_NROWS = 142
 
 "Load the program into a fresh database: its engine."
@@ -67,7 +69,8 @@ end
     want = readlines(_S13SC_OUT)
     # non-vacuity: every row answered, successes, failures and errors among them
     @test length(want) == _S13SC_NROWS
-    @test count(contains(" yes("), want) == 99 && count(contains(" ex("), want) == 22 && count(endswith(" no"), want) == 21
+    @test count(contains(" yes("), want) == 99 && count(contains(" ex("), want) == 22 &&
+        count(endswith(" no"), want) == 21
     ld = _s13sc_load(_S13SC)
     # the library under test is this tree's
     @test map(realpath, _s13sc_library_files(_S13SC, ld)) == [realpath(_S13SC_LIBRARY)]
@@ -89,8 +92,13 @@ end
     # every reference between the tables is inside the referred table
     @test all(r -> r.value < 179, d.script_ranges)
     @test all(r -> r.value < 118, d.scx_ranges)
-    @test all(e -> Int(e.offset) + Int(e.length) <= length(d.skeleton_chars), d.skeleton_entries)
+    @test all(
+        e -> Int(e.offset) + Int(e.length) <= length(d.skeleton_chars), d.skeleton_entries
+    )
     # the binary searches need sorted tables
-    @test all(t -> issorted(t; by=r -> r.start), (d.script_ranges, d.scx_ranges, d.idstatus_ranges, d.idtype_ranges))
+    @test all(
+        t -> issorted(t; by=r -> r.start),
+        (d.script_ranges, d.scx_ranges, d.idstatus_ranges, d.idtype_ranges)
+    )
     @test issorted(d.skeleton_entries; by=e -> e.src)
 end

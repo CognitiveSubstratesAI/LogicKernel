@@ -191,7 +191,7 @@ function get_triple(
     pred::term_t,
     object::term_t,
     t::triple,
-    q::Q,
+    q::Q
 )::Bool where {T, Q}
     at = get_iri_ex(ld, db, subject)
     at === nothing && return false
@@ -213,7 +213,7 @@ function get_partial_triple(
     pred::term_t,
     object::term_t,
     src::term_t,
-    t::triple,
+    t::triple
 )::Int where {T}
     ipat = 0
 
@@ -500,7 +500,7 @@ function unify_triple(
     object::term_t,
     src::term_t,
     t::triple,
-    inversed::Bool,
+    inversed::Bool
 )::Int where {T}
     p = t.predicate_r::predicate
     fid = PL_open_foreign_frame(ld)
@@ -509,9 +509,10 @@ function unify_triple(
     if inversed
         object, subject = subject, object
 
-        rc = pred == 0 || PL_unify_term(
-            _query_gd(ld), ld, pred, PL_FUNCTOR_CHARS, codeunits("inverse_of"), 1,
-            PL_ATOM, atomValue(ld.atoms, p.name))
+        rc =
+            pred == 0 || PL_unify_term(
+                _query_gd(ld), ld, pred, PL_FUNCTOR_CHARS, codeunits("inverse_of"), 1,
+                PL_ATOM, atomValue(ld.atoms, p.name))
     else
         rc = pred == 0 || PL_unify_atom(ld, pred, atomValue(ld.atoms, p.name))
     end
@@ -533,7 +534,7 @@ function unify_triple(
     end
 end
 
-                 #=******************************
+#=******************************
                  *      DUPLICATE HANDLING      *
                  ******************************=#
 
@@ -638,7 +639,7 @@ function start_duplicate_admin(ld::PL_local_data{T}, db::rdf_db)::Nothing where 
     return nothing
 end
 
-                 #=******************************
+#=******************************
                  *         TRANSACTIONS         *
                  ******************************=#
 
@@ -744,7 +745,7 @@ function rdf_transaction(
     return rc ? FTRUE : FFALSE
 end
 
-                 #=******************************
+#=******************************
                  *          PREDICATES          *
                  ******************************=#
 
@@ -783,7 +784,7 @@ function rdf_assert4(
     subject::term_t,
     pred::term_t,
     object::term_t,
-    src::term_t,
+    src::term_t
 )::foreign_t where {T}
     db = rdf_current_db(ld)
     q = open_query(ld, db)
@@ -809,7 +810,8 @@ function rdf_assert4(
         d === nothing && break
         a = alive_triple(db, q, d)
         if a !== nothing && !a.erased                           # (*)
-            if match_triples(ld, db, a, t, q, MATCH_DUPLICATE | MATCH_SRC) && a.line == t.line
+            if match_triples(ld, db, a, t, q, MATCH_DUPLICATE | MATCH_SRC) &&
+                a.line == t.line
                 destroy_triple_walker(db, tw)
                 free_triple(ld, db, t, false)
                 close_query(ld, db, q)
