@@ -44,8 +44,10 @@ end
 function search_state()
     return search_state(
         nothing, nothing, term_t(0), term_t(0), term_t(0), term_t(0), term_t(0), 0x00,
-        triple_walker(0, 0, 0, nothing, nothing, nothing), triple(), word(0), 0, false, nothing,
-        nothing, skiplist_enum{literal}(nothing), skiplist_enum{literal}(nothing), nothing, nothing,
+        triple_walker(0, 0, 0, nothing, nothing, nothing), triple(), word(0), 0, false,
+        nothing,
+        nothing, skiplist_enum{literal}(nothing), skiplist_enum{literal}(nothing), nothing,
+        nothing,
         nothing, tripleset(Union{Nothing, triple_cell}[], 0, 0), 0
     )
 end
@@ -54,7 +56,9 @@ end
 "The id of the atom of the type xsd:double."
 function _xsd_double_id(ld::PL_local_data)::atom_id
     return ATOM_ID(
-        _atom_word!(ld, PL_new_atom(ld, codeunits("http://www.w3.org/2001/XMLSchema#double")))
+        _atom_word!(
+            ld, PL_new_atom(ld, codeunits("http://www.w3.org/2001/XMLSchema#double"))
+        )
     )
 end
 
@@ -62,7 +66,8 @@ end
 "A copy of the record of `lit`."
 function _copy_literal(lit::literal)::literal
     return literal(
-        lit.string, lit.integer, lit.real, lit.record, lit.type_or_lang, lit.hash, lit.references,
+        lit.string, lit.integer, lit.real, lit.record, lit.type_or_lang, lit.hash,
+        lit.references,
         lit.objtype, lit.qualifier, lit.shared, lit.term_loaded, lit.atoms_locked
     )
 end
@@ -116,12 +121,12 @@ function init_search_state(ld::PL_local_data, state::search_state)::Bool
     end
 
     if p.object_is_literal &&
-            is_numerical_string(ld, p.object_literal::literal) == XSD_NONNUMERIC
+        is_numerical_string(ld, p.object_literal::literal) == XSD_NONNUMERIC
         state.flags &= ~UInt8(MATCH_NUMERIC)
     end
 
     if (p.match_ == STR_MATCH_PREFIX || p.match_ == STR_MATCH_LIKE) && p.indexed != BY_SP &&
-            (state.prefix = first_atom(ld, (p.object_literal::literal).string, p.match_)) != 0
+        (state.prefix = first_atom(ld, (p.object_literal::literal).string, p.match_)) != 0
         lit = _copy_literal(p.object_literal::literal)
         lit.string = state.prefix
         lex = literal_ex(lit, rdf_atom_info(word(0)))
@@ -142,17 +147,23 @@ function init_search_state(ld::PL_local_data, state::search_state)::Bool
         if p.match_ == STR_MATCH_LT || p.match_ == STR_MATCH_LE
             rlitp = skiplist_find_first(db.literals, nothing, state.literal_state)
         elseif p.match_ == STR_MATCH_GT
-            rlitp = skiplist_find_first(db.literals, literal_key(ld, lex), state.literal_state)
+            rlitp = skiplist_find_first(
+                db.literals, literal_key(ld, lex), state.literal_state
+            )
         elseif p.match_ == STR_MATCH_GE || p.match_ == STR_MATCH_EQ
             if (state.flags & MATCH_NUMERIC) != 0             # xsd:double is lowest type
                 (p.object_literal::literal).type_or_lang = _xsd_double_id(ld)
             end
-            rlitp = skiplist_find_first(db.literals, literal_key(ld, lex), state.literal_state)
+            rlitp = skiplist_find_first(
+                db.literals, literal_key(ld, lex), state.literal_state
+            )
         elseif p.match_ == STR_MATCH_BETWEEN
             if (state.flags & MATCH_NUMERIC) != 0
                 (p.object_literal::literal).type_or_lang = _xsd_double_id(ld)
             end
-            rlitp = skiplist_find_first(db.literals, literal_key(ld, lex), state.literal_state)
+            rlitp = skiplist_find_first(
+                db.literals, literal_key(ld, lex), state.literal_state
+            )
             lex.literal = p.tp_end::literal
             prepare_literal_ex(lex)
         else
@@ -174,7 +185,9 @@ end
 
 # ORIGINAL: the lines the two branches of init_search_state share.
 "Set the cursor to `lit` and, if it is a literal walk, remember where to restart."
-function _init_literal_restart(ld::PL_local_data, state::search_state, lit::literal)::Nothing
+function _init_literal_restart(
+    ld::PL_local_data, state::search_state, lit::literal
+)::Nothing
     if init_cursor_from_literal(ld, state, lit)
         state.restart_lit = lit
         state.restart_lit_state = skiplist_enum{literal}(state.literal_state.current)
@@ -241,7 +254,8 @@ end
 # DIVERGES: takes the engine.
 "Whether a member of `pc` with the hash `hash` is a sub property of `p` (rdf_db.c)."
 function hash_holds_candidates(
-    ld::PL_local_data, db::rdf_db, hash::UInt32, p::predicate, pc::predicate_cloud{predicate},
+    ld::PL_local_data, db::rdf_db, hash::UInt32, p::predicate,
+    pc::predicate_cloud{predicate},
     q::rdf_query
 )::Bool
     for i in 1:(pc.size)
@@ -290,7 +304,7 @@ function next_sub_property(ld::PL_local_data, state::search_state)::Bool
         new_hash = pc.alt_hashes[state.alt_hash_cursor + 1]
 
         if new_hash != predicate_hash(pred) &&
-                hash_holds_candidates(ld, db, new_hash, pred, pc, state.query::rdf_query)
+            hash_holds_candidates(ld, db, new_hash, pred, pc, state.query::rdf_query)
             rdf_debuglevel(db) >= 1 &&
                 _rdf_dprintf(ld, "Retrying with alt-hash %d (0x%x)\n",
                     state.alt_hash_cursor, Int(new_hash))
@@ -335,7 +349,7 @@ function next_pattern(ld::PL_local_data, state::search_state)::Bool
                     return false                              # no longer a prefix
                 end
             elseif how == STR_MATCH_LT || how == STR_MATCH_EQ || how == STR_MATCH_LE ||
-                    how == STR_MATCH_BETWEEN
+                how == STR_MATCH_BETWEEN
                 lex = state.lit_ex::literal_ex
                 how == STR_MATCH_LT && compare_literals(ld, lex, lit) <= 0 && return false
                 if (state.flags & MATCH_NUMERIC) != 0

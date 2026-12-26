@@ -59,7 +59,17 @@ _b1_refuse(ld, w)::Bool = false
 @testset "a blob whose release answers false survives, a text atom goes (pl-atom.c invalidateAtom)" begin
     gd, ld = _b1_new()
     w = _b1_blob(
-        ld, LK.PL_blob_t(LK.PL_BLOB_UNIQUE, "s13b1a_kept", _b1_refuse, nothing, nothing, nothing, nothing, nothing)
+        ld,
+        LK.PL_blob_t(
+            LK.PL_BLOB_UNIQUE,
+            "s13b1a_kept",
+            _b1_refuse,
+            nothing,
+            nothing,
+            nothing,
+            nothing,
+            nothing
+        )
     )
     _b1_collect!(gd, ld)
     @test _b1_alive(ld, w, "s13b1a_kept")
@@ -108,7 +118,8 @@ _b1_warnings(ld) = count(m -> occursin("garbage collected", LK.sym_text(m[2])), 
     _b1_collect!(gd, ld)
     @test !_b1_alive(ld, wm, "mutex") && ts.mutex_refs[m.serial] === nothing
     @test LK.lookupHTable(ts.mutex_table, LK.sym_key(m.id)) == 0 && !m.initialized
-    @test !_b1_alive(ld, wo, "mutex") && ts.mutex_refs[o.serial] === nothing && !o.mutex.locked
+    @test !_b1_alive(ld, wo, "mutex") && ts.mutex_refs[o.serial] === nothing &&
+        !o.mutex.locked
     @test _b1_warnings(ld) == 1                                     # the one that was owned
     @test _b1_alive(ld, wk, "mutex") && ts.mutex_refs[k.serial] === k && k.initialized
     @test ts.mutex_refs[named.serial] === named
@@ -168,7 +179,8 @@ end
     @test _b1_alive(ld, w, "message_queue") && ts.queue_refs[i] === q && q.initialized
     _b1_drop!(ld, t)
     _b1_collect!(gd, ld)
-    @test !_b1_alive(ld, w, "message_queue") && ts.queue_refs[i] === nothing && !q.initialized
+    @test !_b1_alive(ld, w, "message_queue") && ts.queue_refs[i] === nothing &&
+        !q.initialized
     @test LK.lookupHTable(ts.queue_table, LK.sym_key(q.id)) == 0
     _b1_collect!(gd, ld)                                            # its slot is empty: not released twice
     @test ts.queue_refs[i] === nothing
@@ -269,7 +281,8 @@ end
     t = LK.PL_new_term_ref(ld)
     @test LK.stream_locale_prop(ld, s, t)                           # and is found through it, with a new blob
     w2 = LK.blob_handle(LK.PL_get_atom(ld, t))
-    @test _b1_alive(ld, w2, "locale") && l.references[] == 2 && LK.blob_handle(l.symbol) == w2
+    @test _b1_alive(ld, w2, "locale") && l.references[] == 2 &&
+        LK.blob_handle(l.symbol) == w2
     @test LK.Sclose(s) == 0
     @test l.references[] == 1 && s.locale === nothing
     _b1_drop!(ld, t)

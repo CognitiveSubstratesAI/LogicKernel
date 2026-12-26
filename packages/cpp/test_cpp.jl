@@ -26,7 +26,14 @@ _cpp_c_str(s::Vector{UInt8})::Vector{UInt8} = s[1:_c_strlen(s)]
 
 # ORIGINAL (S13CPPX3): `std::string::compare`.
 "Below, at or above 0, as `a` is before, equal to or after `b`, byte by byte."
-_cpp_compare(a::Vector{UInt8}, b::Vector{UInt8})::Int = a == b ? 0 : isless(a, b) ? -1 : 1
+_cpp_compare(a::Vector{UInt8}, b::Vector{UInt8})::Int =
+    if a == b
+        0
+    elseif isless(a, b)
+        -1
+    else
+        1
+    end
 
 # ORIGINAL (S13CPPX3): the standard library's exceptions (`std::runtime_error`, `std::length_error`), which `PREDICATE_CATCH`
 # meets in its last clause.
@@ -117,7 +124,9 @@ function pl_hello3__2(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
     w = Int32[c % Int32 for c in PlAtom_as_wstring(ld, atom_a1)]
     len = SsnprintfX(buf, length(buf), "Hello3 %Ws\n", w)
     len >= 0 &&
-        return PlTerm_unify_chars(ld, PL_A(av, 2), PL_STRING | Int(REP_UTF8), _cpp_c_str(buf))
+        return PlTerm_unify_chars(
+            ld, PL_A(av, 2), PL_STRING | Int(REP_UTF8), _cpp_c_str(buf)
+        )
     return false
 end
 
@@ -192,8 +201,11 @@ pl_add__3(ld::PL_local_data{T}, av::PlTermv) where {T} = PlTerm_unify_integer(
 function pl_add_num__3(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
     sum = PlTerm_as_float(ld, PL_A(av, 1)) + PlTerm_as_float(ld, PL_A(av, 2))
     isum = unsafe_trunc(Int64, sum)
-    return Float64(isum) == sum ? PlTerm_unify_integer(ld, PL_A(av, 3), isum) :
-           PlTerm_unify_float(ld, PL_A(av, 3), sum)
+    return if Float64(isum) == sum
+        PlTerm_unify_integer(ld, PL_A(av, 3), isum)
+    else
+        PlTerm_unify_float(ld, PL_A(av, 3), sum)
+    end
 end
 
 # PORT: test_cpp.cpp name_arity as pl_name_arity__1
@@ -202,7 +214,8 @@ function pl_name_arity__1(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
     return PlStream_scope(ld, Scurout(ld)) do strm
         PlStream_printf(
             ld, strm, "name = %s, arity = %zd\n",
-            PlAtom_as_string(ld, PlTerm_name(ld, PL_A(av, 1))), PlTerm_arity(ld, PL_A(av, 1))
+            PlAtom_as_string(ld, PlTerm_name(ld, PL_A(av, 1))),
+            PlTerm_arity(ld, PL_A(av, 1))
         )
         return true
     end
@@ -297,7 +310,8 @@ end
 
 # PORT: test_cpp.cpp call_cpp_obj as pl_call_cpp_obj__1
 "`call_cpp_obj(:Goal)`."
-pl_call_cpp_obj__1(ld::PL_local_data{T}, av::PlTermv) where {T} = PlTerm_call(ld, PL_A(av, 1))
+pl_call_cpp_obj__1(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    PlTerm_call(ld, PL_A(av, 1))
 
 # PORT: test_cpp.cpp call_cpp_ex as pl_call_cpp_ex__2
 "`call_cpp_ex(:Goal, -Ex)`: the exception of `Goal`, or a string that says there was none."
@@ -349,7 +363,9 @@ pl_term2__1(ld::PL_local_data{T}, av::PlTermv) where {T} = PlTerm_unify_term(
 "`term3(-T)`: a compound with a wide argument."
 pl_term3__1(ld::PL_local_data{T}, av::PlTermv) where {T} = PlTerm_unify_term(
     ld, PL_A(av, 1),
-    PlCompound(ld, "hello", PlTermv(ld, (PlTerm_atom_t(ld, PlAtom(ld, "世界", REP_UTF8)),)))
+    PlCompound(
+        ld, "hello", PlTermv(ld, (PlTerm_atom_t(ld, PlAtom(ld, "世界", REP_UTF8)),))
+    )
 )
 
 # PORT: test_cpp.cpp term1 as pl_term1__2
@@ -701,7 +717,8 @@ end
 
 # PORT: test_cpp.cpp free_my_object as pl_free_my_object__1
 "`free_my_object(+Ptr)`."
-pl_free_my_object__1(ld::PL_local_data{T}, av::PlTermv) where {T} = pl_free_malloc__1(ld, av)
+pl_free_my_object__1(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    pl_free_malloc__1(ld, av)
 
 # ── functors, integers, names ────────────────────────────────────────
 
@@ -808,7 +825,8 @@ end
 # ── nil, by the C interface, the class and a checked call ────────────────────────────────────────
 
 # PORT: test_cpp.cpp c_PL_unify_nil as pl_c_PL_unify_nil__1
-pl_c_PL_unify_nil__1(ld::PL_local_data{T}, av::PlTermv) where {T} = PL_unify_nil(ld, PL_A(av, 1))
+pl_c_PL_unify_nil__1(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    PL_unify_nil(ld, PL_A(av, 1))
 
 # PORT: test_cpp.cpp cpp_unify_nil as pl_cpp_unify_nil__1
 pl_cpp_unify_nil__1(ld::PL_local_data{T}, av::PlTermv) where {T} =
@@ -837,7 +855,8 @@ function pl_check_c_PL_unify_nil_ex__1(ld::PL_local_data{T}, av::PlTermv)::Bool 
 end
 
 # PORT: test_cpp.cpp c_PL_get_nil as pl_c_PL_get_nil__1
-pl_c_PL_get_nil__1(ld::PL_local_data{T}, av::PlTermv) where {T} = PL_get_nil(ld, PL_A(av, 1))
+pl_c_PL_get_nil__1(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    PL_get_nil(ld, PL_A(av, 1))
 
 # PORT: test_cpp.cpp cpp_as_nil as pl_cpp_as_nil__1
 function pl_cpp_as_nil__1(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
@@ -1050,7 +1069,8 @@ function PlBlob_destructor(ld::PL_local_data{T}, b::MyBlob)::Nothing where {T}
     if !MyBlob_close(b)
         # the connection is gone after close(): the first name is empty
         Sdprintf(
-            Serror(ld)::IOSTREAM, "***ERROR: Close MyBlob failed: (%s) (%s)\n", MyBlob_name(b),
+            Serror(ld)::IOSTREAM, "***ERROR: Close MyBlob failed: (%s) (%s)\n",
+            MyBlob_name(b),
             b.blob_name
         )
     end
@@ -1083,12 +1103,21 @@ function PlBlob_compare_fields(ld::PL_local_data{T}, a::MyBlob, b::MyBlob)::Int 
     _cpp_contains(a.blob_name, "FAIL_compare") &&
         throw(MyBlobError(ld, a, "my_blob_compare_error"))
     rc = _cpp_compare(MyBlob_name(a), MyBlob_name(b))
-    return rc < 0 ? -42 : rc > 0 ? 42 : 0                   # any negative or positive value will do
+    return if rc < 0
+        -42
+    elseif rc > 0
+        42
+    else
+        0
+    end                   # any negative or positive value will do
 end
 
 # PORT: test_cpp.cpp write_fields as PlBlob_write_fields
-function PlBlob_write_fields(ld::PL_local_data{T}, b::MyBlob, s::IOSTREAM, flags::Int)::Bool where {T}
-    _cpp_contains(b.blob_name, "FAIL_write") && throw(MyBlobError(ld, b, "my_blob_write_error"))
+function PlBlob_write_fields(
+    ld::PL_local_data{T}, b::MyBlob, s::IOSTREAM, flags::Int
+)::Bool where {T}
+    _cpp_contains(b.blob_name, "FAIL_write") &&
+        throw(MyBlobError(ld, b, "my_blob_write_error"))
     return PlStream_scope(ld, s) do strm
         PlStream_printf(ld, strm, ",")
         return MyBlob_write_fields_only(ld, b, strm)
@@ -1096,7 +1125,9 @@ function PlBlob_write_fields(ld::PL_local_data{T}, b::MyBlob, s::IOSTREAM, flags
 end
 
 # PORT: test_cpp.cpp write_fields_only as MyBlob_write_fields_only
-function MyBlob_write_fields_only(ld::PL_local_data{T}, b::MyBlob, strm::PlStream)::Bool where {T}
+function MyBlob_write_fields_only(
+    ld::PL_local_data{T}, b::MyBlob, strm::PlStream
+)::Bool where {T}
     c = b.connection
     if c === nothing
         PlStream_printf(ld, strm, "closed")
@@ -1249,7 +1280,9 @@ function MyFileBlob_write_fields_only(
 end
 
 # PORT: test_cpp.cpp portray as MyFileBlob_portray
-function MyFileBlob_portray(ld::PL_local_data{T}, b::MyFileBlob, strm::PlStream)::Bool where {T}
+function MyFileBlob_portray(
+    ld::PL_local_data{T}, b::MyFileBlob, strm::PlStream
+)::Bool where {T}
     PlStream_printf(ld, strm, "MyFileBlob(")
     MyFileBlob_write_fields_only(ld, b, strm)
     PlStream_printf(ld, strm, ")")
@@ -1273,12 +1306,16 @@ end
 # PORT: test_cpp.cpp my_file_filename_atom as pl_my_file_filename_atom__2
 "`my_file_filename_atom(+Blob, -Atom)`."
 pl_my_file_filename_atom__2(ld::PL_local_data{T}, av::PlTermv) where {T} =
-    PlTerm_unify_atom(ld, PL_A(av, 2), PlBlobV_cast_ex(ld, MyFileBlob, PL_A(av, 1)).filename_)
+    PlTerm_unify_atom(
+        ld, PL_A(av, 2), PlBlobV_cast_ex(ld, MyFileBlob, PL_A(av, 1)).filename_
+    )
 
 # PORT: test_cpp.cpp my_file_filename_string as pl_my_file_filename_string__2
 "`my_file_filename_string(+Blob, -String)`."
 pl_my_file_filename_string__2(ld::PL_local_data{T}, av::PlTermv) where {T} =
-    PlTerm_unify_string(ld, PL_A(av, 2), PlBlobV_cast_ex(ld, MyFileBlob, PL_A(av, 1)).filename_)
+    PlTerm_unify_string(
+        ld, PL_A(av, 2), PlBlobV_cast_ex(ld, MyFileBlob, PL_A(av, 1)).filename_
+    )
 
 # PORT: test_cpp.cpp my_file_read as pl_my_file_read__3
 "`my_file_read(+Blob, +Count, -String)`."
@@ -1292,7 +1329,9 @@ end
 "`my_file_blob_portray(+Stream, +Blob)`."
 function pl_my_file_blob_portray__2(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
     ref = PlBlobV_cast_ex(ld, MyFileBlob, PL_A(av, 2))
-    return PlStream_scope(strm -> MyFileBlob_portray(ld, ref, strm), ld, PL_A(av, 1), UInt32(0))
+    return PlStream_scope(
+        strm -> MyFileBlob_portray(ld, ref, strm), ld, PL_A(av, 1), UInt32(0)
+    )
 end
 
 # ── blobs: a map of strings ────────────────────────────────────────
@@ -1331,7 +1370,9 @@ function _map_str_str_index(m::MapStrStr, key::Vector{UInt8})::Int
 end
 
 # PORT: test_cpp.cpp insert_or_assign as MapStrStr_insert_or_assign
-function MapStrStr_insert_or_assign(m::MapStrStr, key::Vector{UInt8}, value::Vector{UInt8})::Nothing
+function MapStrStr_insert_or_assign(
+    m::MapStrStr, key::Vector{UInt8}, value::Vector{UInt8}
+)::Nothing
     i = _map_str_str_index(m, key)
     if i <= length(m.data) && m.data[i].first == key
         m.data[i] = key => value
@@ -1357,7 +1398,9 @@ end
 
 # PORT: test_cpp.cpp lower_bound as MapStrStr_lower_bound
 "The first key that is not before `key`, or `nothing`; for the empty `key` this is `begin()`."
-function MapStrStr_lower_bound(m::MapStrStr, key::Vector{UInt8})::Union{Nothing, Vector{UInt8}}
+function MapStrStr_lower_bound(
+    m::MapStrStr, key::Vector{UInt8}
+)::Union{Nothing, Vector{UInt8}}
     i = _map_str_str_index(m, key)
     return i <= length(m.data) ? m.data[i].first : nothing
 end
@@ -1392,7 +1435,9 @@ mutable struct MapStrStrEnumState
     it::Union{Nothing, Vector{UInt8}}
     const prefix::Vector{UInt8}
 end
-function MapStrStrEnumState(ld::PL_local_data{T}, ref::MapStrStr, prefix::Vector{UInt8}) where {T}
+function MapStrStrEnumState(
+    ld::PL_local_data{T}, ref::MapStrStr, prefix::Vector{UInt8}
+) where {T}
     state = MapStrStrEnumState(ref, MapStrStr_lower_bound(ref, prefix), prefix)
     MapStrStr_incr_ref(ld, ref)
     return state

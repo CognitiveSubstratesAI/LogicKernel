@@ -331,8 +331,12 @@ end
     @test ld.lTop == fid && ld.fli_context == 1 && !_lbound(ld, p)
 
     # a handle that names no open frame is refused
-    @test startswith(system_text(() -> LK.PL_close_foreign_frame(ld, 0), ld), "system error: ")
-    @test startswith(system_text(() -> LK.PL_close_foreign_frame(ld, fid), ld), "system error: ")
+    @test startswith(
+        system_text(() -> LK.PL_close_foreign_frame(ld, 0), ld), "system error: "
+    )
+    @test startswith(
+        system_text(() -> LK.PL_close_foreign_frame(ld, fid), ld), "system error: "
+    )
     # a frame opened at the stack's end grows it
     at = ld.lMax - 3
     ld.lTop = at

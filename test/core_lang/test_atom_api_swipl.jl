@@ -400,7 +400,8 @@ _aa_bytes(s::AbstractString) = Vector{UInt8}(codeunits(s))
         @test !LK.claimAtomSlot(at, used)
         @test (@atomic a.references) == before
         idx = @atomic at.highest
-        (@atomic at.array.blocks[LK.MSB(idx) + 1]) === nothing && LK.allocateAtomBlock(at, LK.MSB(idx))
+        (@atomic at.array.blocks[LK.MSB(idx) + 1]) === nothing &&
+            LK.allocateAtomBlock(at, LK.MSB(idx))
         @test (@atomic LK.fetchAtomArray(at, idx).references) == 0
         @test LK.claimAtomSlot(at, idx)
         @test (@atomic LK.fetchAtomArray(at, idx).references) == LK.ATOM_RESERVED_REFERENCE

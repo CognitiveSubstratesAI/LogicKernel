@@ -16,7 +16,8 @@ end
 # PORT: SWI-cpp2-flags.h lookup_list as PlOptionsFlag_lookup_list
 "The bits of the list `options` of strings or atoms, or-ed (SWI-cpp2-flags.h)."
 function PlOptionsFlag_lookup_list(
-    ld::PL_local_data{T}, o::PlOptionsFlag{FlagT}, options::term_t, throw_not_found::Bool=true
+    ld::PL_local_data{T}, o::PlOptionsFlag{FlagT}, options::term_t,
+    throw_not_found::Bool=true
 )::FlagT where {T, FlagT}
     tail = PlTerm_tail(ld, options)
     e = PlTerm_var(ld)
@@ -31,7 +32,8 @@ end
 # PORT: SWI-cpp2-flags.h lookup as PlOptionsFlag_lookup
 "The bits of the one option `option`; an unknown one is a domain error, or 0 without `throw_not_found` (SWI-cpp2-flags.h)."
 function PlOptionsFlag_lookup(
-    ld::PL_local_data{T}, o::PlOptionsFlag{FlagT}, option::term_t, throw_not_found::Bool=true
+    ld::PL_local_data{T}, o::PlOptionsFlag{FlagT}, option::term_t,
+    throw_not_found::Bool=true
 )::FlagT where {T, FlagT}
     PlTerm_must_be_atom_or_string(ld, option)
     s = PlTerm_as_string(ld, option)
@@ -45,7 +47,9 @@ end
 
 # PORT: SWI-cpp2-flags.h as_string as PlOptionsFlag_as_string
 "The names of the bits of `flags`, separated by commas; `???` stands for the bits without a name (SWI-cpp2-flags.h)."
-function PlOptionsFlag_as_string(o::PlOptionsFlag{FlagT}, flags::FlagT)::Vector{UInt8} where {FlagT}
+function PlOptionsFlag_as_string(
+    o::PlOptionsFlag{FlagT}, flags::FlagT
+)::Vector{UInt8} where {FlagT}
     result = UInt8[]
     for f in o.str2flag_v_
         if (flags & f.second) == f.second

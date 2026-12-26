@@ -32,7 +32,7 @@ const dhp_2048 = UInt8[
     0x4F, 0xE8, 0xB0, 0xBE, 0x22, 0x73, 0x69, 0x94, 0x44, 0x86, 0x96, 0xF7,
     0x77, 0xD8, 0xDB, 0x68, 0xB2, 0x4E, 0xFF, 0xBA, 0x35, 0x69, 0xD4, 0x65,
     0xF3, 0xAE, 0xAB, 0x88, 0x2F, 0x7A, 0xD7, 0x5E, 0x98, 0xFC, 0xF5, 0xCA,
-    0xD4, 0x43, 0xB4, 0xAB,
+    0xD4, 0x43, 0xB4, 0xAB
 ]
 const dhg_2048 = UInt8[0x02]
 
@@ -52,11 +52,13 @@ function get_dh2048()::Ptr{Cvoid}
     )
     if dhp_bn == C_NULL || dhg_bn == C_NULL ||
         ccall(
-            (:EVP_PKEY_set_bn_param, libcrypto), Cint, (Ptr{Cvoid}, Cstring, Ptr{Cvoid}), dh, "p",
+            (:EVP_PKEY_set_bn_param, libcrypto), Cint, (Ptr{Cvoid}, Cstring, Ptr{Cvoid}),
+            dh, "p",
             dhp_bn
         ) == 0 ||
         ccall(
-            (:EVP_PKEY_set_bn_param, libcrypto), Cint, (Ptr{Cvoid}, Cstring, Ptr{Cvoid}), dh, "g",
+            (:EVP_PKEY_set_bn_param, libcrypto), Cint, (Ptr{Cvoid}, Cstring, Ptr{Cvoid}),
+            dh, "g",
             dhg_bn
         ) == 0
         ccall((:EVP_PKEY_free, libcrypto), Cvoid, (Ptr{Cvoid},), dh)
@@ -77,7 +79,8 @@ const OPENSSL_NPN_NEGOTIATED = Cint(1)
 # Julia exception is printed, does not cross the C frames and is a fatal alert.
 "The ALPN callback of a server context: select a protocol of the client's list."
 function ssl_server_alpn_select_cb(
-    ssl::Ptr{Cvoid}, out::Ptr{Ptr{UInt8}}, outlen::Ptr{UInt8}, in_::Ptr{UInt8}, inlen::Cuint,
+    ssl::Ptr{Cvoid}, out::Ptr{Ptr{UInt8}}, outlen::Ptr{UInt8}, in_::Ptr{UInt8},
+    inlen::Cuint,
     arg::Ptr{Cvoid}
 )::Cint
     try
@@ -145,8 +148,10 @@ function ssl_alpn_call(
         proto_len = Int(unsafe_load(in_ + in_pos))
         proto = unsafe_wrap(Vector{UInt8}, in_ + in_pos + 1, proto_len)
 
-        (PL_unify_list_ex(ld, protos_list_tail, head, protos_list_tail) &&
-         PL_unify_chars(ld, head, Int(PL_ATOM) | Int(REP_UTF8), proto_len, copy(proto))) ||
+        (
+            PL_unify_list_ex(ld, protos_list_tail, head, protos_list_tail) &&
+            PL_unify_chars(ld, head, Int(PL_ATOM) | Int(REP_UTF8), proto_len, copy(proto))
+        ) ||
             return ret
         in_pos += proto_len + 1
     end
@@ -155,9 +160,11 @@ function ssl_alpn_call(
     call5 = PL_predicate(ld, "call", 5, "system")
 
     # call(CB, +SSL0, +ClientProtos, -SSL1, -SelectedProtocol)
-    (PL_recorded(ld, config.cb_alpn_proto.goal::record{T}, av + 0) &&
-     PL_put_atom_api(ld, av + 1, config.atom) &&
-     PL_unify(ld, av + 2, protos_list)) || return ret
+    (
+        PL_recorded(ld, config.cb_alpn_proto.goal::record{T}, av + 0) &&
+        PL_put_atom_api(ld, av + 1, config.atom) &&
+        PL_unify(ld, av + 2, protos_list)
+    ) || return ret
 
     PL_call_predicate(
         config.gd, ld, config.cb_alpn_proto.var"module", PL_Q_PASS_EXCEPTION, call5, av
@@ -169,17 +176,21 @@ function ssl_alpn_call(
         return ret
     end
     ccall(
-        (:SSL_set_SSL_CTX, libssl), Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{Cvoid}), ssl, new_config.ctx
+        (:SSL_set_SSL_CTX, libssl), Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{Cvoid}), ssl,
+        new_config.ctx
     )
 
-    str = PL_get_nchars(ld, av + 4, UInt32(CVT_ATOM | CVT_STRING | REP_UTF8 | CVT_EXCEPTION))
+    str = PL_get_nchars(
+        ld, av + 4, UInt32(CVT_ATOM | CVT_STRING | REP_UTF8 | CVT_EXCEPTION)
+    )
     if str !== nothing
         olen, bytes = str
         i = 0
         while i < inlen
             plen = Int(unsafe_load(in_ + i))
             pstr = in_ + i + 1
-            if plen == olen && GC.@preserve(
+            if plen == olen &&
+                GC.@preserve(
                 bytes,
                 ccall(:strncmp, Cint, (Ptr{UInt8}, Ptr{UInt8}, Csize_t), bytes, pstr, plen)
             ) == 0
@@ -213,7 +224,14 @@ function ssl_init_alpn_protos(config::PL_SSL{T})::Nothing where {T}
                 (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}), config.ctx,
                 @cfunction(
                     ssl_server_alpn_select_cb, Cint,
-                    (Ptr{Cvoid}, Ptr{Ptr{UInt8}}, Ptr{UInt8}, Ptr{UInt8}, Cuint, Ptr{Cvoid})
+                    (
+                        Ptr{Cvoid},
+                        Ptr{Ptr{UInt8}},
+                        Ptr{UInt8},
+                        Ptr{UInt8},
+                        Cuint,
+                        Ptr{Cvoid}
+                    )
                 ),
                 pointer_from_objref(config)
             )
@@ -253,16 +271,19 @@ function set_malleable_options(ld::PL_local_data{T}, config::PL_SSL{T})::Bool wh
     cipher_list = config.cipher_list
     if cipher_list !== nothing &&
         ccall(
-            (:SSL_CTX_set_cipher_list, libssl), Cint, (Ptr{Cvoid}, Cstring), config.ctx,
-            String(copy(cipher_list))
-        ) == 0
+        (:SSL_CTX_set_cipher_list, libssl), Cint, (Ptr{Cvoid}, Cstring), config.ctx,
+        String(copy(cipher_list))
+    ) == 0
         return raise_ssl_error(ld, ERR_get_error())
     end
 
     ccall(
         (:SSL_CTX_set_verify, libssl), Cvoid, (Ptr{Cvoid}, Cint, Ptr{Cvoid}), config.ctx,
-        config.peer_cert_required ? SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT :
-        SSL_VERIFY_NONE,
+        if config.peer_cert_required
+            SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT
+        else
+            SSL_VERIFY_NONE
+        end,
         @cfunction(ssl_cb_cert_verify, Cint, (Cint, Ptr{Cvoid}))
     )
     ssl_deb(1, "installed certificate verification handler\n")
@@ -285,7 +306,8 @@ function ssl_config(ld::PL_local_data{T}, config::PL_SSL{T})::Bool where {T}
         config.ctx, pointer_from_objref(config)
     )
     ccall(
-        (:SSL_CTX_set_default_passwd_cb, libssl), Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}), config.ctx,
+        (:SSL_CTX_set_default_passwd_cb, libssl), Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}),
+        config.ctx,
         @cfunction(ssl_cb_pem_passwd, Cint, (Ptr{UInt8}, Cint, Cint, Ptr{Cvoid}))
     )
     ssl_deb(1, "password handler installed\n")
@@ -418,7 +440,8 @@ end
 
 # ORIGINAL: the C repeats these lines in the hook branches of `parse_malleable_options`.
 function ssl_set_callback!(
-    ld::PL_local_data{T}, callback::PL_SSL_CALLBACK{T}, var"module"::module_t{T}, head::term_t
+    ld::PL_local_data{T}, callback::PL_SSL_CALLBACK{T}, var"module"::module_t{T},
+    head::term_t
 )::Nothing where {T}
     cb = PL_new_term_ref(ld)
     _PL_get_arg(ld, 1, head, cb)
@@ -460,12 +483,13 @@ function parse_disable_ssl_methods(
     end
     PL_get_nil_ex(ld, opt_tail) || return false
 
-    isset = ccall(
-        (:SSL_CTX_set_options, libssl), UInt64, (Ptr{Cvoid}, UInt64), conf.ctx, options
-    ) & options
+    isset =
+        ccall(
+            (:SSL_CTX_set_options, libssl), UInt64, (Ptr{Cvoid}, UInt64), conf.ctx, options
+        ) & options
     if isset != options
-        wanted = string(options; base = 16)
-        got = string(isset; base = 16)
+        wanted = string(options; base=16)
+        got = string(isset; base=16)
         ssl_deb(1, "SSL_CTX_set_options 0x$wanted only set 0x$got\n")
     end
     return true

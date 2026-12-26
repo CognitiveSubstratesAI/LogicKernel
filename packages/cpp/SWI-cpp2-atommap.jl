@@ -99,13 +99,16 @@ end
 # ORIGINAL (S13CPPX3): `is_null()` and `operator !=` of the two value types, a `PlAtom` and a `PlTerm`
 # (SWI-cpp2.h: `PlTerm::operator ==(const PlTerm&)` is `PL_compare() == 0`).
 _atommap_is_null(v)::Bool = v === nothing || v === 0
-_atommap_equal(::PL_local_data{T}, ::AtomMap_PlAtom{T}, a::T, b::T) where {T} = (a == b)::Bool
+_atommap_equal(::PL_local_data{T}, ::AtomMap_PlAtom{T}, a::T, b::T) where {T} =
+    (a == b)::Bool
 _atommap_equal(ld::PL_local_data{T}, ::AtomMap_PlTerm{T}, a::term_t, b::term_t) where {T} =
     PL_compare(ld, a, b) == 0
 
 # PORT: SWI-cpp2-atommap.h erase_inside_lock as AtomMap_erase_inside_lock
 "`AtomMap_erase` under the lock (SWI-cpp2-atommap.h)."
-function AtomMap_erase_inside_lock(ld::PL_local_data{T}, m::AtomMap{T}, key::T)::Nothing where {T}
+function AtomMap_erase_inside_lock(
+    ld::PL_local_data{T}, m::AtomMap{T}, key::T
+)::Nothing where {T}
     w = _atom_word!(ld, key)
     haskey(m.entries_, w) && AtomMap_erase_entry(ld, m, w)
     return nothing
@@ -113,7 +116,9 @@ end
 
 # PORT: SWI-cpp2-atommap.h erase_inside_lock as AtomMap_erase_entry
 "Remove the entry of the atom word `key` and drop its references (SWI-cpp2-atommap.h, the form with an iterator)."
-function AtomMap_erase_entry(ld::PL_local_data{T}, m::AtomMap{T}, key::word)::Nothing where {T}
+function AtomMap_erase_entry(
+    ld::PL_local_data{T}, m::AtomMap{T}, key::word
+)::Nothing where {T}
     PL_unregister_atom(ld.atoms, key, ld)
     AtomMap_unregister_stored_value(ld, m, m.entries_[key])
     delete!(m.entries_, key)
@@ -122,7 +127,9 @@ end
 
 # PORT: SWI-cpp2-atommap.h register_value as AtomMap_register_value
 "The form in which `value` is stored: the atom with a reference more, or the term recorded (SWI-cpp2-atommap.h)."
-function AtomMap_register_value(ld::PL_local_data{T}, ::AtomMap_PlAtom{T}, value::T)::T where {T}
+function AtomMap_register_value(
+    ld::PL_local_data{T}, ::AtomMap_PlAtom{T}, value::T
+)::T where {T}
     PL_register_atom(ld, value)
     return value
 end
@@ -131,7 +138,9 @@ AtomMap_register_value(ld::PL_local_data{T}, ::AtomMap_PlTerm{T}, value::term_t)
 
 # PORT: SWI-cpp2-atommap.h unregister_stored_value as AtomMap_unregister_stored_value
 "Drop the reference to a stored atom, or free the stored record (SWI-cpp2-atommap.h)."
-AtomMap_unregister_stored_value(ld::PL_local_data{T}, ::AtomMap_PlAtom{T}, stored_value::T) where {T} =
+AtomMap_unregister_stored_value(
+    ld::PL_local_data{T}, ::AtomMap_PlAtom{T}, stored_value::T
+) where {T} =
     PL_unregister_atom(ld, stored_value)
 function AtomMap_unregister_stored_value(
     ld::PL_local_data{T}, ::AtomMap_PlTerm{T}, stored_value::record{T}

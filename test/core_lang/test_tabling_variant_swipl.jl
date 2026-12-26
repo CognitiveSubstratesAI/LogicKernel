@@ -345,7 +345,8 @@ end
     @test (variants.flags & LK.TRIE_ISVARIANT) != 0
     @test variants.value_count == 2
     @test all(
-        tr === nothing || tr.serial >= 1 for tr in (LK.trie_entry(gd.tries, i) for i in eachindex(gd.tries))
+        tr === nothing || tr.serial >= 1 for
+        tr in (LK.trie_entry(gd.tries, i) for i in eachindex(gd.tries))
     )             # every table trie is registered (DV_DELETED is -1, TB1)
     for atrie in atries
         @test (atrie.flags & (LK.TRIE_ISTABLE | LK.TRIE_ISSET | LK.TRIE_COMPLETE)) ==

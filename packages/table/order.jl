@@ -128,7 +128,9 @@ end
 
 # PORT: order.c parse_set
 "Give every character of the text `set` the class the option `name` stands for (order.c)."
-function parse_set(ot::ordtable{T}, ld::PL_local_data{T}, name::T, set::term_t)::Bool where {T}
+function parse_set(
+    ot::ordtable{T}, ld::PL_local_data{T}, name::T, set::term_t
+)::Bool where {T}
     local type::Int32
     if sym_key(name) == sym_key(mk_sym(T, Symbol("break")))
         type = ORD_BREAK
@@ -196,7 +198,7 @@ function iso_latin_1_table(ot::ordtable)::Nothing
         (210, 'O'), (211, 'O'), (212, 'O'), (213, 'O'), (214, 'O'), (216, 'O'),
         (217, 'U'), (218, 'U'), (219, 'U'), (220, 'U'),
         (221, 'Y'),
-        (223, 'S'),                                 # german SS
+        (223, 'S')                                 # german SS
     )
         ORD_set!(ot, c, Int(to))
     end
@@ -326,7 +328,8 @@ function pl_order_table_mapping3_va(
     t === nothing && return FFALSE
 
     n = PL_get_integer(ld, from)
-    n !== nothing && 0 <= n <= 255 && return unify_mapped_code(ld, to, ORD(t, n)) ? FTRUE : FFALSE
+    n !== nothing && 0 <= n <= 255 &&
+        return unify_mapped_code(ld, to, ORD(t, n)) ? FTRUE : FFALSE
 
     if PL_is_variable(ld, from)
         f = ctl == FRG_FIRST_CALL ? 0 : Int(PL_foreign_context(PL__ctx))
@@ -444,7 +447,13 @@ function pl_compare_strings4_va(
 
     rval = compare_strings(s1, s2, len, ot)
 
-    a = rval == 0 ? mk_sym(T, :eq) : rval < 0 ? mk_sym(T, :lt) : mk_sym(T, :gt)
+    a = if rval == 0
+        mk_sym(T, :eq)
+    elseif rval < 0
+        mk_sym(T, :lt)
+    else
+        mk_sym(T, :gt)
+    end
     return PL_unify_atom(ld, PL__t0 + 3, a) ? FTRUE : FFALSE
 end
 
@@ -544,7 +553,7 @@ const order_extension = (
     PL_extension("compare_strings", 4, pl_compare_strings4_va, PL_FA_VARARGS),
     PL_extension("prefix_string", 3, pl_prefix_string3_va, PL_FA_VARARGS),
     PL_extension("prefix_string", 4, pl_prefix_string4_va, PL_FA_VARARGS),
-    PL_extension("sub_string", 3, pl_sub_string3_va, PL_FA_VARARGS),
+    PL_extension("sub_string", 3, pl_sub_string3_va, PL_FA_VARARGS)
 )
 
 # PORT: order.c install_order

@@ -184,7 +184,8 @@ end
 # DIVERGES: the node is a node id.
 "Release the tabling data of node `nid` of `tr` (pl-trie.c `release_node`)."
 function release_node(
-    gd::PL_global_data{T}, tr::trie{T}, nid::Int, ld::Union{Nothing, PL_local_data{T}}=nothing
+    gd::PL_global_data{T}, tr::trie{T}, nid::Int,
+    ld::Union{Nothing, PL_local_data{T}}=nothing
 )::Nothing where {T}
     n = tr.nodes[nid]
     release = if (tr.flags & TRIE_ISTABLE) != 0
@@ -226,7 +227,8 @@ end
 # (`isTriePtrValue`, TB1: `release_trie_value`, the trie is found by number in `tr.registry`).
 "Release the value `value` of a node of `tr` (pl-trie.c `release_value`): a record is erased, a trie pointer destroys a symbol-less answer trie, an atom loses the node's reference, an integer needs nothing."
 function release_value(
-    gd::PL_global_data{T}, tr::trie{T}, value::word, ld::Union{Nothing, PL_local_data{T}}=nothing
+    gd::PL_global_data{T}, tr::trie{T}, value::word,
+    ld::Union{Nothing, PL_local_data{T}}=nothing
 )::Nothing where {T}
     if isAtomW(value)
         # !isBuiltInAtom: PL_unregister_atom(word2atom(value))
@@ -1035,7 +1037,11 @@ function new_trie_node(
         ld === nothing || acquire_key(ld.atoms, key)
         n = trie_node(UInt64(0), key, 0, 0, UInt32(0), nothing)
     else
-        idx = bump ? Int(@atomic :monotonic c.used) : Int(tr.nodes[id].flags >> TN_CHUNK_INDEX_SHIFT)
+        idx = if bump
+            Int(@atomic :monotonic c.used)
+        else
+            Int(tr.nodes[id].flags >> TN_CHUNK_INDEX_SHIFT)
+        end
         n = trie_node(
             UInt64(0), key, 0, 0, TN_CHUNKED | (UInt32(idx) << TN_CHUNK_INDEX_SHIFT), c
         )
@@ -1279,7 +1285,8 @@ end
 # PORT: pl-trie.c destroy_node
 "Free node `nid` and its descendants (pl-trie.c)."
 destroy_node(
-    gd::PL_global_data{T}, tr::trie{T}, nid::Int, ld::Union{Nothing, PL_local_data{T}}=nothing
+    gd::PL_global_data{T}, tr::trie{T}, nid::Int,
+    ld::Union{Nothing, PL_local_data{T}}=nothing
 ) where {T} =
     clear_node(gd, tr, nid, CN_DEALLOC, nothing, ld)
 
@@ -2333,7 +2340,8 @@ end
 # PORT: pl-trie.c trie_release_value
 "Release the value `value` of a node of `tr` (pl-trie.c): see `release_value`."
 trie_release_value(
-    gd::PL_global_data{T}, tr::trie{T}, value::word, ld::Union{Nothing, PL_local_data{T}}=nothing
+    gd::PL_global_data{T}, tr::trie{T}, value::word,
+    ld::Union{Nothing, PL_local_data{T}}=nothing
 ) where {T} =
     release_value(gd, tr, value, ld)
 
@@ -4447,7 +4455,9 @@ end
 
 # PORT: pl-trie.c release_chunk_keys
 "Drop the references a registered chunk `c` holds on its keys (pl-trie.c)."
-function release_chunk_keys(atoms::atoms_t, c::trie_node_chunk, ld::L=nothing)::Nothing where {L}
+function release_chunk_keys(
+    atoms::atoms_t, c::trie_node_chunk, ld::L=nothing
+)::Nothing where {L}
     for i in 1:Int(@atomic :acquire c.used)
         release_key(atoms, c.keys[i], ld)
     end
@@ -4621,7 +4631,8 @@ end
 # `compare` and `acquire` are NULL upstream.
 "The blob type of a trie (pl-trie.c `trie_blob`): not unique (one atom per trie, made by `trie_symbol`), non-text, named `trie`."
 const trie_blob = PL_blob_t(
-    PL_BLOB_NOCOPY, "trie", release_trie_ref, nothing, write_trie_ref, nothing, save_trie, load_trie
+    PL_BLOB_NOCOPY, "trie", release_trie_ref, nothing, write_trie_ref, nothing, save_trie,
+    load_trie
 )
 
 # ---- THE NODE HANDLE (pl-trie.c :4234) ----

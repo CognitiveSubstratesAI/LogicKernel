@@ -31,10 +31,12 @@ function _a3j_with_env(f)
     s = LK.jni_env_slot
     table[s.IsInstanceOf + 1] = @cfunction(_a3j_IsInstanceOf, UInt8, (P, P, P))
     table[s.GetStringLength + 1] = @cfunction(_a3j_GetStringLength, Int32, (P, P))
-    table[s.GetStringChars + 1] =
-        @cfunction(_a3j_GetStringChars, Ptr{UInt16}, (P, P, Ptr{UInt8}))
-    table[s.ReleaseStringChars + 1] =
-        @cfunction(_a3j_ReleaseStringChars, Cvoid, (P, P, Ptr{UInt16}))
+    table[s.GetStringChars + 1] = @cfunction(
+        _a3j_GetStringChars, Ptr{UInt16}, (P, P, Ptr{UInt8})
+    )
+    table[s.ReleaseStringChars + 1] = @cfunction(
+        _a3j_ReleaseStringChars, Cvoid, (P, P, Ptr{UInt16})
+    )
     table[s.AllocObject + 1] = @cfunction(_a3j_AllocObject, Ptr{Cvoid}, (P, P))
     table[s.GetLongField + 1] = @cfunction(_a3j_GetLongField, Int64, (P, P, P))
     table[s.SetLongField + 1] = @cfunction(_a3j_SetLongField, Cvoid, (P, P, P, Int64))

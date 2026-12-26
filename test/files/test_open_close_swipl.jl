@@ -1125,7 +1125,8 @@ end
         @test (s.flags & LK.SIO_ISATTY) == 0 && (s.flags & LK.SIO_NBUF) != 0
         # restoreStandardStream (pl-file.c:404) puts back the process's own stream, `Serror`
         LK.setStandardStream(ld2, LK.SNO_USER_ERROR, LK.Suser_output(ld2))
-        @test LK.restoreStandardStream(ld2, LK.SNO_USER_ERROR) === s && LK.Suser_error(ld2) === s
+        @test LK.restoreStandardStream(ld2, LK.SNO_USER_ERROR) === s &&
+            LK.Suser_error(ld2) === s
         # one that a host closed is made again, over file descriptor 2 too
         LK.Sclose(s, ld2)
         r = LK.restoreStandardStream(ld2, LK.SNO_USER_ERROR)

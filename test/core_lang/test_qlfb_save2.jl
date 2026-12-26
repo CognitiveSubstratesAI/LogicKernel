@@ -453,7 +453,8 @@ end
     f = LK.code(LK.lookupFunctorDef(ld.functors, foo, 2))
     small(n) = LK.consInt(Int64(n))
     raw = LK.code[
-        LK.T_FUNCTOR, f, LK.T_TRY_FUNCTOR, 2, f, LK.T_SMALLINT, small(-5), LK.T_TRY_SMALLINT, 2, small(7),
+        LK.T_FUNCTOR, f, LK.T_TRY_FUNCTOR, 2, f, LK.T_SMALLINT, small(-5),
+        LK.T_TRY_SMALLINT, 2, small(7),
         LK.B_SMALLINTW, reinterpret(LK.code, Int64(-7)), LK.T_ATOM, LK.code(foo), LK.I_EXIT
     ]
     @test (LK.code(foo) >> 32) == 0                             # the atom word itself, not a packed operand

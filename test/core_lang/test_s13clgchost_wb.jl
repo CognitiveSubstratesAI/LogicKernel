@@ -14,7 +14,7 @@ include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _HC = lk_term_type(Union{Int64, Float64, String, BigInt})
 
 "No clause GC of its own accord: `considerClauseGC` answers false for `ld`."
-_hc_quiet!(ld) = (ld.clauses_cgc_inferences = typemax(Int); ld)
+_hc_quiet!(ld) = (ld.clauses_cgc_inferences=typemax(Int); ld)
 
 "A database whose `hc_d/1` holds the facts 1, 2, 3, its engine, a second engine of the same thread record, and the definition."
 function _hc_new()
