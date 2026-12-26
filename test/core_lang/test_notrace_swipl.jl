@@ -352,6 +352,26 @@ _nt_decode(l::AbstractString) = join(
     @test LK.SKIP_REDO_IN_SKIP == typemax(UInt) - 1
 end
 
+@testset "'\$notrace'/2 and '\$restore_trace'/2 recompute ld.alerted (pl-pro.c:342, :384)" begin
+    f, names = _nt_file()
+    _, gd, ld = _nt_kernel(_NT, f, names)
+    ctx = LK.foreign_context{_NT}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    fid = LK.PL_open_foreign_frame(ld)
+    ld.debugstatus_debugging = true
+    LK.updateAlerted(ld)
+    @test (@atomic ld.alerted) & LK.ALERT_DEBUG != 0                  # the row is not vacuous
+    av = LK.PL_new_term_refs(ld, 2)
+    @test LK.pl_notrace2_va(ld, av, 2, ctx) == LK.FTRUE
+    @test !ld.debugstatus_debugging
+    @test (@atomic ld.alerted) & LK.ALERT_DEBUG == 0
+    @test LK.pl_restore_trace2_va(ld, av, 2, ctx) == LK.FTRUE
+    @test ld.debugstatus_debugging
+    @test (@atomic ld.alerted) & LK.ALERT_DEBUG != 0
+    ld.debugstatus_debugging = false
+    LK.updateAlerted(ld)
+    LK.PL_close_foreign_frame(ld, fid)
+end
+
 @testset "the NT rows are not vacuous" begin
     @test length(_NT_PINNED) == length(_NT_CASES) + 1
     @test _NT_PINNED[1] == "ok"
@@ -452,7 +472,9 @@ end
 @testset "initTracer: visible and leashed ports, no context, a reset debugger (pl-trace.c:2080-2090)" begin
     gd = LK.PL_global_data{_NT}()
     ld = LK.PL_local_data{_NT}(gd)
-    @test ld.debugstatus_visible == 0 && ld.debugstatus_leashing == 0      # zero before the call (a static LD)
+    # setupProlog calls it (pl-setup.c:170): a fresh engine has the ports already
+    @test ld.debugstatus_visible == 0x14f && ld.debugstatus_leashing == 0x14f
+    ld.debugstatus_visible = ld.debugstatus_leashing = 0
     ld.debugstatus_tracing = true
     ld.debugstatus_debugging = true
     ld.debugstatus_skiplevel = UInt(7)

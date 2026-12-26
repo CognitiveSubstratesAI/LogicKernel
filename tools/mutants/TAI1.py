@@ -468,7 +468,7 @@ MUTANTS = [
          equivalent="src/os/pl-tai.jl:__isleap — read by %G/%g/%V only through year and year-1; for the years 1600, 2000, 2400 (and 1601, 2001, 2401, the next years) an exhaustive comparison of every day of those years with and without the 400 rule gives the same ISO year and week (computed 2026-11-13, 0 differences): no date tells the two apart"),
     dict(id="TAI1-F72 %Z: no token break before the zone name (KILL t17 '%d%Z' = '01 UTC' and the tz t14 'x%Zy')",
          file=T, targets=TS,
-         old='isempty(tzn) || PutOpenToken(Int(first(tzn)), fd, 0)\n',
+         old='isempty(tzn) || PutOpenToken(\n                        Int(first(tzn)), fd, 0, MODULE_user(_query_gd(ld)).var_prefix\n                    )\n',
          new='\n'),
     dict(id="TAI1-F73 %Z: the token break is asked for an empty name (KILL t18 '' with '%d%Z': first of an empty string throws)",
          file=T, targets=TS,
@@ -476,6 +476,6 @@ MUTANTS = [
          new='PutOpenToken'),
     dict(id="TAI1-F74 %Z: the token break is asked with the wrong character, a blank (KILL t17 '%d%Z')",
          file=T, targets=TS,
-         old='PutOpenToken(Int(first(tzn)), fd, 0)',
-         new="PutOpenToken(Int(' '), fd, 0)"),
+         old='Int(first(tzn)), fd, 0, MODULE_user',
+         new="Int(' '), fd, 0, MODULE_user"),
 ]

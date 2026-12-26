@@ -20,13 +20,25 @@
 # (src/os/pl-text.jl: `PL_get_text`, `PL_unify_text`, `PL_cmp_text`) and on `concat` / `text_length`
 # of src/pl-prims.jl. Registered by the table `PL_predicates_from_strings` (src/pl-ext.jl).
 # NOT PORTED here (LEFTROWS12c, reasons): pl-string.c's static `addUTF8Buffer` and `backSkipUTF8` are the copies of pl-read.c's, which
-# src/pl-read.jl ports and this file calls; pl-privitf.c's `allocList` and `unifyList` build list cells by hand on the global stack
-# for pl-file.c's stream-property lists (no `list_ctx` here: the Julia side uses `PL_unify_list`); pl-termhash.c's `push_var` and
+# src/pl-read.jl ports and this file calls; pl-termhash.c's `push_var` and
 # `push_attvar` restore overwritten cells from a chunked stack, which src/pl-termhash.jl's `sha1_state` (a Dict, see its DIVERGES) does not need.
 
 # pl-string.c `addUTF8Buffer` and `backSkipUTF8` (two `static` functions) have the bodies of pl-read.c's own statics of
 # the same names (`utf8_put_char` into a buffer; `utf8_backskip_char` then `utf8_get_char`): ONE Julia namespace, so they
 # are src/pl-read.jl's `addUTF8Buffer` and `backSkipUTF8` (LEFTROWS2 checked both bodies against both C texts).
+
+# PORT: pl-string.c addUTF8Buffer as _string_addUTF8Buffer
+# DIVERGES: pl-string.c's static is a copy of pl-read.c's (`utf8_put_char` into the buffer, a byte below 0x80 as it is): the
+# Julia namespace is one, so the body is src/pl-read.jl's `addUTF8Buffer` and this is the pl-string.c entry over it.
+"Append the character `c` to the buffer `b`, UTF-8 encoded (pl-string.c `addUTF8Buffer`)."
+_string_addUTF8Buffer(b::Vector{UInt8}, c::Int)::Nothing = addUTF8Buffer(b, c)
+
+# PORT: pl-string.c backSkipUTF8 as _string_backSkipUTF8
+# DIVERGES: as `_string_addUTF8Buffer`: the body is src/pl-read.jl's `backSkipUTF8` (`utf8_backskip_char` = its loop from `end-1`,
+# then `utf8_get_char`); it returns `(index, chr)` where upstream returns the pointer and writes `*chr`.
+"The index and code of the UTF-8 character that ends just before index `s` of `b`, not before `start` (pl-string.c `backSkipUTF8`)."
+_string_backSkipUTF8(b::AbstractVector{UInt8}, start::Int, s::Int)::Tuple{Int, Int} =
+    backSkipUTF8(b, start, s)
 
 # PORT: pl-string.c unify_text
 # DIVERGES: `PL_get_text` returns the text of an atom or a string as UTF-8, NOT canonical (see
@@ -182,11 +194,11 @@ const SIZE_NOT_SET = -1
 # kernel keeps such records in a pool of the local data (`foreign_state_pool`), which would need a field of
 # pl-global.jl. This state is three small numbers, so it is packed into the `REDO_INT` context instead: the
 # type in 3 bits, `n1` in 29 and `n2` in 29. `n3` (the haystack's length, or the given `before`, `length` or
-# `after`) is read again from the arguments on a redo. FLAG for the audit: a text of 2^29 characters or more
-# raises `representation_error(size_t)` here.
+# `after`) is read again from the arguments on a redo. A number that reaches 2^29 cannot be packed: the enumeration then raises
+# `representation_error(size_t)`, after 2^29 answers from a text that long.
 "The limit of a `sub_text` position: the 29 bits a packed state holds."
 const SUB_STATE_LIMIT = 1 << 29
-"A packed `sub_text` state: the type of enumeration `typ` and the numbers `n1`, `n2`."
+"A packed `sub_text` state: the type of enumeration `typ` and the numbers `n1`, `n2`, both below `SUB_STATE_LIMIT`."
 @inline _sub_state(typ::Int, n1::Int, n2::Int)::Int = typ | (n1 << 3) | (n2 << 32)
 "The type of enumeration a packed `sub_text` state holds."
 @inline _sub_state_type(c::Int)::Int = c & 7
@@ -195,15 +207,23 @@ const SUB_STATE_LIMIT = 1 << 29
 "The second number of a packed `sub_text` state."
 @inline _sub_state_n2(c::Int)::Int = (c >> 32) & (SUB_STATE_LIMIT - 1)
 
+# ORIGINAL: what a `size_t` argument past every text's length is held as in an `Int` (`get_positive_integer_or_unbound`).
+"A size longer than every text: two of them and a text's length still sum below `typemax(Int)`."
+const SIZE_PAST_TEXT = typemax(Int) >> 2
+
 # PORT: pl-prims.c get_positive_integer_or_unbound
 # DIVERGES: returns the value (`SIZE_NOT_SET` for an unbound `t`), or `nothing` where upstream returns false
-# (the error raised by `PL_get_size_ex`).
+# (the error raised by `PL_get_size_ex`). The value is an `Int`: 2^64-1 is `SIZE_NOT_SET`, as `(size_t)-1` is upstream; any other
+# size past `SIZE_PAST_TEXT` answers that, longer than every text, so that no sum of two of them wraps.
 "The non-negative integer `t` holds, `SIZE_NOT_SET` when it is unbound, `nothing` after an error (pl-prims.c)."
 function get_positive_integer_or_unbound(
     ld::PL_local_data{T}, t::term_t
 )::Union{Nothing, Int} where {T}
     PL_is_variable(ld, t) && return SIZE_NOT_SET
-    return PL_get_size_ex(ld, t)
+    v = PL_get_size_ex(ld, t, UInt64)
+    v === nothing && return nothing
+    v == typemax(UInt64) && return SIZE_NOT_SET         # (size_t)-1
+    return v > SIZE_PAST_TEXT ? SIZE_PAST_TEXT : Int(v)
 end
 
 # PORT: pl-prims.c sub_text
@@ -231,15 +251,12 @@ function sub_text(
     n2 = 0
 
     ctl == FRG_CUTTED && return FTRUE
-    t = PL_get_text(ld, atom, CVT_ATOMIC)
+    t = PL_get_text(ld, atom, CVT_ATOMIC | UInt32(BUF_ALLOW_STACK))
     if ctl == FRG_FIRST_CALL
         t === nothing && return PL_error(ld, ERR_TYPE, expected, atom) ? FTRUE : FFALSE
         ta = t::PL_chars_t
         PL_canonicalise_text_ex(ld, ta) || return FFALSE
         la = PL_text_length(ta)
-        if la >= SUB_STATE_LIMIT
-            return PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :size_t)) ? FTRUE : FFALSE
-        end
 
         bb = get_positive_integer_or_unbound(ld, before)
         bb === nothing && return FFALSE
@@ -249,7 +266,7 @@ function sub_text(
         aa === nothing && return FFALSE
         b, l, a = bb, ll, aa
 
-        tsub = PL_get_text(ld, sub, CVT_ATOMIC)
+        tsub = PL_get_text(ld, sub, CVT_ATOMIC | UInt32(BUF_ALLOW_STACK))
         if tsub === nothing
             PL_is_variable(ld, sub) ||
                 return PL_error(ld, ERR_TYPE, expected, sub) ? FTRUE : FFALSE
@@ -347,7 +364,7 @@ function sub_text(
         (bb === nothing || ll === nothing || aa === nothing) && return FFALSE
         b, l, a = bb, ll, aa
         if typ == SUB_SEARCH
-            tsub = PL_get_text(ld, sub, CVT_ATOMIC)
+            tsub = PL_get_text(ld, sub, CVT_ATOMIC | UInt32(BUF_ALLOW_STACK))
             tsub === nothing && return FFALSE
             ts = tsub
             PL_canonicalise_text_ex(ld, ts) || return FFALSE
@@ -432,6 +449,9 @@ function sub_text(
         end
         if match                                            # next:
             PL_close_foreign_frame(ld, fid)
+            if n1 >= SUB_STATE_LIMIT || n2 >= SUB_STATE_LIMIT   # no room in the packed state
+                return PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :size_t)) ? FTRUE : FFALSE
+            end
             return PL_retry(_sub_state(typ, n1, n2))        # ForeignRedoPtr(state)
         elseif ld.exception_term == 0
             PL_rewind_foreign_frame(ld, fid)
@@ -501,9 +521,73 @@ function PL_get_char(
     return nothing
 end
 
+# ── list building on the global stack (pl-privitf.c, pl-privitf.h) ──────────────────────────────────
+
+"""
+The state of a list built by hand on the global stack (pl-privitf.h `list_ctx`): `lp` the position of the cell that holds the list
+(the first cell of the block `allocList` took), `gstore` the position of the cell the next element goes to (the tail of the list so far).
+"""
+mutable struct list_ctx
+    lp::Int
+    gstore::Int
+end
+
+# PORT: pl-privitf.c allocList
+# DIVERGES: a position, not a pointer (the global stack is a vector, `ctx.lp` and `ctx.gstore` are positions in it); the block
+# is taken by `ensureGlobalSpace` and `allocGlobalCells!` (upstream's `allocGlobal`), so a stack overflow is raised and `false` returned
+# as upstream's `NULL` does. The block is `1+maxcells*3` cells: the head cell and three per element.
+"Take room for a list of at most `maxcells` elements on the global stack and start the context at it (pl-privitf.c); false on a stack overflow."
+function allocList(ld::PL_local_data{T}, maxcells::Int, ctx::list_ctx)::Bool where {T}
+    n = 1 + maxcells * 3
+    ensureGlobalSpace(ld, n) || return false         # allocGlobal(1+maxcells*3)
+    p = allocGlobalCells!(ld, n)
+    ctx.lp = p                                       # ctx->lp = ctx->gstore = p
+    ctx.gstore = p
+    return true
+end
+
+# PORT: pl-privitf.c unifyList
+# DIVERGES: positions, as `allocList`: upstream's `gTop = &ctx->gstore[1]` (the first free cell) is `gTop = ctx.gstore`, the last
+# cell in use, and `gTop = ctx->lp` is `ctx.lp - 1`; `unify_ptrs(a, ctx->lp, 0)` on the term reference's location is
+# `unify_ptrs_cells` (which dereferences) with the same flags, 0: a trail with no room is a stack overflow, not a shift.
+"Close the list `ctx` holds with `[]`, give back the unused cells and unify `term` with the list; on failure the whole block is given back (pl-privitf.c)."
+function unifyList(ld::PL_local_data{T}, term::term_t, ctx::list_ctx)::Bool where {T}
+    ld.gstack[ctx.gstore] = ld.atom_nil_w            # ctx->gstore[0] = ATOM_nil
+    ld.gTop = ctx.gstore                             # gTop = &ctx->gstore[1]
+
+    if !unify_ptrs_cells(ld, -(term + 1), ctx.lp, 0)    # a = valTermRef(term); deRef(a); unify_ptrs(a, ctx->lp, 0)
+        ld.gTop = ctx.lp - 1                         # gTop = ctx->lp
+        return false
+    end
+
+    return true
+end
+
+# PORT: pl-privitf.c unifyDiffList
+# DIVERGES: positions, as `unifyList`.
+"Unify `head` with the list `ctx` holds and `tail` with its open end, as the difference list Head\\Tail; on failure the whole block is given back (pl-privitf.c)."
+function unifyDiffList(
+    ld::PL_local_data{T}, head::term_t, tail::term_t, ctx::list_ctx
+)::Bool where {T}
+    ld.gstack[ctx.gstore] = word(0)                  # setVar(ctx->gstore[0])
+    ld.gTop = ctx.gstore                             # gTop = &ctx->gstore[1]
+
+    if !unify_ptrs_cells(ld, -(head + 1), ctx.lp, 0)    # unify_ptrs(a, ctx->lp, 0)
+        ld.gTop = ctx.lp - 1                         # gTop = ctx->lp
+        return false
+    end
+    if !unify_ptrs_cells(ld, -(tail + 1), ctx.gstore, 0)    # unify_ptrs(a, ctx->gstore, 0)
+        ld.gTop = ctx.lp - 1
+        return false
+    end
+
+    return true
+end
+
 # PORT: pl-error.c PL_get_int64_ex
 # DIVERGES: returns the value, or `nothing` with the error raised; `representation_error(int64_t)` as swipl 10.1.19
 # raises it (the kernel's `PL_get_long_ex` names `long`).
+# Upstream's `API_STUB` wrapper (pl-error.c:1128) of the same name is the C API's no-LD entry, not a separate function here.
 "The 64-bit integer term reference `t` holds, or `nothing` after raising `representation_error(int64_t)` or `type_error(integer, T)` (pl-error.c)."
 function PL_get_int64_ex(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Int} where {T}
     i = PL_get_long(ld, t)
@@ -517,11 +601,11 @@ function PL_get_int64_ex(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Int} w
 end
 
 # PORT: pl-string.c text_code_at
-# DIVERGES: the code, or `nothing` where upstream returns false; `PL_text_unit_offset` is `PL_seek_text` (a unit is a
-# code point) and `text_next_code` is `text_get_char`; `t` is canonical.
+# DIVERGES: the code, or `nothing` where upstream returns false; `text_next_code` is `text_get_char` (a unit is a code
+# point); `t` is canonical.
 "The code of the character `index` (0-based) of the canonical text `t`, or `nothing` when `index` is beyond it (pl-string.c)."
 function text_code_at(t::PL_chars_t, index::Int)::Union{Nothing, Int}
-    u = PL_seek_text(t, index)
+    u = PL_text_unit_offset(t, index)
     (u == -1 || u >= t.length) && return nothing
     return text_get_char(t, u)
 end
@@ -549,7 +633,7 @@ function pl_string_code3_va(
             return PL_unify_integer(ld, A3, c) ? FTRUE : FFALSE
         else
             if !PL_is_variable(ld, A3)
-                tc = PL_get_char(ld, A3, false)      # PL_get_char_ex
+                tc = PL_get_char_ex(ld, A3, false)
                 tc === nothing && return FFALSE
                 tchar = tc
             elseif t.length > 0
@@ -576,7 +660,7 @@ function pl_string_code3_va(
     end
 
     # gen:
-    u = PL_seek_text(t, idx)
+    u = PL_text_unit_offset(t, idx)
     u == -1 && return FFALSE
     if tchar == -1
         if u < t.length &&
@@ -658,8 +742,7 @@ end
 # (PRED_IMPL("split_string", 4, split_string, 0))
 # DIVERGES: the three texts are canonicalised after `PL_get_text`; the offsets are 0-based code point indices
 # (`text_next_code` is `text_get_char`, `text_prev_code` the code before the offset); `goto no_skip_padding` is
-# the flag `skip`; `PL_unify_text_units` is T1's `unify_text_between`; `PL_unify_chars(head, PL_STRING, 0, "")`
-# is the empty string made with `PL_unify_text`.
+# the flag `skip`.
 """
 `split_string/4` (pl-string.c): `A4` is the list of the strings `A1` splits into at the characters of `A2`, each
 with the characters of `A3` stripped from both ends; an empty `A2` only strips.
@@ -700,9 +783,8 @@ function pl_split_string4_va(
             end
 
             if i == en
-                empty = PL_chars_t(UInt8[], 0, ENC_ISO_LATIN_1, true)
                 if !PL_unify_list_ex(ld, tail, head, tail) ||
-                    !PL_unify_text(ld, head, 0, empty, PL_STRING)
+                    !PL_unify_chars(ld, head, PL_STRING, 0, UInt8[])
                     return FFALSE
                 end
                 break
@@ -722,7 +804,7 @@ function pl_split_string4_va(
         end
 
         if !PL_unify_list_ex(ld, tail, head, tail) ||
-            !unify_text_between(ld, head, input, last, i, PL_STRING)
+            !PL_unify_text_units(ld, head, input, last, i - last, PL_STRING)
             return FFALSE
         end
 
@@ -749,8 +831,7 @@ end
 unit_length(enc::IOENC)::Int = enc === ENC_WCHAR ? 4 : 1
 
 # PORT: pl-text.h ERR_TEXT_ILLEGAL_UTF16
-# DIVERGES: `PL_canonicalise_text` of src/os/pl-text.jl gives only `ERR_TEXT_INVALID_CODE_POINT`; these two come
-# from the UTF-16 decode below (`utf16_to_text`).
+# (`PL_canonicalise_text`'s two UTF-16 results, given by the decode below, `utf16_to_text`; `text_error` raises them)
 "`utf16_to_text`'s error: a lead surrogate without its trail (pl-text.h)."
 const ERR_TEXT_ILLEGAL_UTF16 = -2
 # PORT: pl-text.h ERR_TEXT_INCOMPLETE_MULTIBYTE_SEQUENCE
@@ -776,8 +857,8 @@ end
 
 # PORT: pl-text.c PL_canonicalise_text as utf16_to_text
 # (the ENC_UTF16LE and ENC_UTF16BE case)
-# DIVERGES: src/os/pl-text.jl's `PL_canonicalise_text` refuses the two encodings by name, so the decode is here
-# and returns the text, or the error code; the byte order is read explicitly where upstream flips the bytes
+# DIVERGES: the decode `PL_canonicalise_text` (src/os/pl-text.jl) calls, a function of its own: it returns the
+# text, or the error code; the byte order is read explicitly where upstream flips the bytes
 # (`flip_shorts`) to the native order. The wide branch is upstream's as it stands (pl-text.c, `if ( wide )`): a
 # lead surrogate is replaced by the pair's code point and the loop steps ONE unit, so the trail is copied as a
 # character too, and `length` is the number of units. The result is not canonical: the trail is then refused
@@ -831,10 +912,11 @@ function utf16_to_text(text::PL_chars_t)::Union{PL_chars_t, Int}
 end
 
 # PORT: pl-error.c PL_syntax_error
-# (the form without a stream)
-# DIVERGES: only `in == NULL`: the location is left unbound (no stream table).
-"Raise `error(syntax_error(Msg), _)` (pl-error.c `PL_syntax_error(msg, NULL)`); false."
-function PL_syntax_error(ld::PL_local_data{T}, msg::String, ::Nothing)::Bool where {T}
+# DIVERGES: the database is an argument (upstream reads it from the engine).
+"Raise `error(syntax_error(Msg), Loc)`; `Loc` is `stream(S, Line, LinePos, CharNo)` of the stream `in`, `stream(S)` without a position, unbound for `in == nothing` (pl-error.c)."
+function PL_syntax_error(
+    ld::PL_local_data{T}, msg::String, in::Union{Nothing, IOSTREAM}
+)::Bool where {T}
     ex = PL_new_term_ref(ld)
     formal = PL_new_term_ref(ld)
     loc = PL_new_term_ref(ld)
@@ -843,18 +925,24 @@ function PL_syntax_error(ld::PL_local_data{T}, msg::String, ::Nothing)::Bool whe
         _err_atom(ld, mk_sym(T, Symbol(msg)))
     )
     PL_cons_functor(ld, ex, _err_functor(ld, :error, 2), formal, loc)
+    if in !== nothing
+        stream = PL_new_term_ref(ld)
+        stream != 0 && PL_unify_stream_or_alias(ld, stream, in) || return false
+        pos = in.position
+        if pos !== nothing
+            PL_unify_term(
+                _query_gd(ld), ld, loc, PL_FUNCTOR, _err_functor(ld, :stream, 4),
+                PL_TERM, stream, PL_INT, pos.lineno, PL_INT, pos.linepos,
+                PL_INT64, pos.charno
+            ) || return false
+        else
+            PL_unify_term(
+                _query_gd(ld), ld, loc, PL_FUNCTOR, _err_functor(ld, :stream, 1),
+                PL_TERM, stream
+            ) || return false
+        end
+    end
     return PL_raise_exception(ld, ex)
-end
-
-# PORT: pl-text.c text_error as string_bytes_text_error
-# (the two UTF-16 codes)
-"Raise the error for the code `rc` of `utf16_to_text` or of `PL_canonicalise_text`; false (pl-text.c)."
-function string_bytes_text_error(ld::PL_local_data{T}, rc::Int)::Bool where {T}
-    rc == ERR_TEXT_ILLEGAL_UTF16 &&
-        return PL_syntax_error(ld, "illegal_utf16_sequence", nothing)
-    rc == ERR_TEXT_INCOMPLETE_MULTIBYTE_SEQUENCE &&
-        return PL_syntax_error(ld, "incomplete_multibyte_sequence", nothing)
-    return text_error(ld, rc)
 end
 
 # ORIGINAL (T2): upstream's `PL_encoding_to_atom` (NOT PORTED in src/os/pl-file.jl) as the first name of
@@ -875,26 +963,39 @@ function text_representation_error(ld::PL_local_data{T}, enc::IOENC)::Bool where
 end
 
 # PORT: pl-text.c PL_text_recode
-# DIVERGES: the encodings `string_bytes/3` reaches: the target is `ENC_UTF8`, `ENC_ISO_LATIN_1`, `ENC_OCTET`,
-# `ENC_ASCII`, `ENC_UTF16LE` or `ENC_UTF16BE` and `text` is canonical (the caller canonicalises it; upstream's
-# `PL_get_text` gives canonical texts, the kernel's does not, see `PL_chars_t`). The bytes go into `text.text`
-# (a Julia vector: no buffers), the `length` is in bytes for UTF-8 and UTF-16, in characters for the others.
-# NOT PORTED: the `ENC_ANSI` source and target (the locale; `string_bytes/3` refuses it by name first).
+# DIVERGES: `text` is canonical where upstream asserts it (the caller canonicalises it; upstream's `PL_get_text` gives
+# canonical texts, the kernel's does not, see `PL_chars_t`); `default: assert(0)` is an `error`. The bytes go into `text.text`
+# (a Julia vector; the string buffer upstream fills is taken, without the bytes), the `length` is in bytes for UTF-8 and UTF-16, in characters for the others.
+# `canonical` is cleared for UTF-8 and UTF-16 (upstream leaves it set): the kernel's UTF-8 texts are not canonical.
 "Recode the canonical `text` to `encoding` in place; false after the error (pl-text.c)."
 function PL_text_recode(
     ld::PL_local_data{T}, text::PL_chars_t, encoding::IOENC
 )::Bool where {T}
     text.encoding === encoding && return true
     if encoding === ENC_UTF8
-        if text.encoding === ENC_ISO_LATIN_1
+        text.encoding in (ENC_ASCII, ENC_ISO_LATIN_1, ENC_WCHAR, ENC_ANSI) ||
+            error("PL_text_recode: $(text.encoding) to ENC_UTF8")       # default: assert(0)
+        if text.encoding === ENC_ASCII
+            text.encoding = ENC_UTF8
+            text.canonical = false
+            return true
+        elseif text.encoding === ENC_ISO_LATIN_1
             if !any(c -> c & 0x80 != 0, text.text)           # ASCII; nothing to do
                 text.encoding = ENC_UTF8
                 text.canonical = false
                 return true
             end
         end
+        cps = if text.encoding === ENC_ANSI
+            _ansi_code_points(text.text, text.length)
+        else
+            _text_code_points(text)
+        end
+        cps === nothing && return false                     # encoding error (upstream: unfindBuffer(b, BUF_STACK))
+        findBuffer(ld, BUF_STACK)                           # b = findBuffer(BUF_STACK)
+        text.storage = PL_CHARS_STACK
         b = UInt8[]
-        for c in _text_code_points(text)
+        for c in cps
             utf8_put_char(b, c)
         end
         text.text = b
@@ -905,6 +1006,8 @@ function PL_text_recode(
     elseif encoding === ENC_ISO_LATIN_1 || encoding === ENC_OCTET || encoding === ENC_ASCII
         @assert text.canonical "PL_text_recode: a text that is not canonical"
         text.encoding === ENC_WCHAR && return text_representation_error(ld, encoding)
+        text.encoding === ENC_ISO_LATIN_1 ||
+            error("PL_text_recode: $(text.encoding) to $encoding")      # default: assert(0)
         if encoding === ENC_ASCII
             for c in text.text
                 c >= 128 && return text_representation_error(ld, encoding)
@@ -915,39 +1018,32 @@ function PL_text_recode(
         return true
     elseif encoding === ENC_UTF16LE || encoding === ENC_UTF16BE
         @assert text.canonical "PL_text_recode: a text that is not canonical"
+        text.encoding === ENC_ISO_LATIN_1 || text.encoding === ENC_WCHAR ||
+            error("PL_text_recode: $(text.encoding) to $encoding")      # default: assert(0)
+        findBuffer(ld, BUF_STACK)                           # b = findBuffer(BUF_STACK)
+        text.storage = PL_CHARS_STACK
         b = UInt8[]
         for c in _text_code_points(text)
-            units = c > 0xffff ? utf16_encode(c) : (c,)
-            for u in units                                  # addUTF16Buffer_unit
-                if encoding === ENC_UTF16LE
-                    push!(b, UInt8(u & 0xff), UInt8(u >> 8))
-                else
-                    push!(b, UInt8(u >> 8), UInt8(u & 0xff))
-                end
-            end
+            addUTF16Buffer(b, c, encoding)
         end
         text.text = b
         text.length = length(b)
         text.encoding = encoding
         text.canonical = false
         return true
+    elseif encoding === ENC_ANSI
+        @assert text.canonical "PL_text_recode: a text that is not canonical"
+        return PL_mb_text(ld, text, REP_MB)                 # no CVT_EXCEPTION: fails silently
     end
-    throw(
-        NotPortedError{Nothing}(
-            nothing, "PL_text_recode to $encoding",
-            "the locale (ENC_ANSI) is refused by name"
-        )
-    )
+    return error("PL_text_recode: to $encoding")                    # default: assert(0)
 end
 
 # PORT: pl-string.c string_bytes as pl_string_bytes3_va
 # (PRED_IMPL("string_bytes", 3, string_bytes, 0))
-# DIVERGES: `PL_get_nchars(A2, …, CVT_LIST|REP_ISO_LATIN_1|CVT_EXCEPTION)` is `PL_get_text` plus the refusal
-# of a wide text, `representation_error(encoding)` for ISO Latin-1 as upstream's `PL_mb_text`; the byte list is
-# a canonical ISO Latin-1 text. `PL_unify_chars(A2, PL_CODE_LIST|REP_ISO_LATIN_1, …)` is `PL_unify_text` of
-# that text. NOT PORTED: the encoding `text` (`ENC_ANSI`, the locale) is refused by name, `NotPortedError`.
-# Decoding with `ascii` ends in `PL_canonicalise_text` of `ENC_ASCII`, refused by name there (swipl 10.1.19
-# fails an assertion at that line).
+# DIVERGES: `txt` is made canonical before `PL_text_recode` (see there); no `PL_free_text`. The encoding `text`
+# (`ENC_ANSI`) goes through the locale: a character it cannot hold fails the encoding.
+# Decoding with `ascii` ends in `PL_canonicalise_text` of `ENC_ASCII`, which that function does not take: an `error`
+# (its last arm, pl-text.c).
 """
 `string_bytes/3` (pl-string.c): `A2` is the list of bytes of the text `A1` in the encoding `A3`, or `A1` the
 string the bytes `A2` hold in that encoding.
@@ -963,11 +1059,6 @@ function pl_string_bytes3_va(
     if enc === ENC_UNKNOWN || enc === ENC_WCHAR
         return PL_domain_error(ld, "encoding", A3) ? FTRUE : FFALSE
     end
-    enc === ENC_ANSI && throw(
-        NotPortedError{T}(
-            ename, "string_bytes/3 with the encoding text", "ENC_ANSI is the locale"
-        )
-    )
 
     t = PL_get_text(
         ld, A1, CVT_ATOM | CVT_STRING | CVT_LIST | CVT_EXCEPTION | CVT_VARNOFAIL
@@ -978,18 +1069,15 @@ function pl_string_bytes3_va(
         PL_canonicalise_text_ex(ld, txt) || return FFALSE
         PL_text_recode(ld, txt, enc) || return FFALSE
         n = txt.length * unit_length(txt.encoding)
-        out = PL_chars_t(txt.text[1:n], n, ENC_ISO_LATIN_1, true)
-        return PL_unify_text(ld, A2, 0, out, PL_CODE_LIST) ? FTRUE : FFALSE
+        flags = PL_CODE_LIST | Int(REP_ISO_LATIN_1)
+        return PL_unify_chars(ld, A2, flags, n, txt.text) ? FTRUE : FFALSE
     elseif st == GT_FALSE
         return FFALSE
     end                                                     # GT_ISVAR: can unify
 
-    bytes = PL_get_text(ld, A2, CVT_LIST | CVT_EXCEPTION)
-    bytes === nothing && return FFALSE
-    PL_canonicalise_text_ex(ld, bytes) || return FFALSE
-    bytes.encoding === ENC_WCHAR &&
-        return text_representation_error(ld, ENC_ISO_LATIN_1) ? FTRUE : FFALSE
-    len = bytes.length
+    chars = PL_get_nchars(ld, A2, CVT_LIST | REP_ISO_LATIN_1 | CVT_EXCEPTION)
+    chars === nothing && return FFALSE
+    len, s = chars
     if len % unit_length(enc) != 0
         return if PL_syntax_error(ld, "incomplete_multibyte_sequence", nothing)
             FTRUE
@@ -998,20 +1086,14 @@ function pl_string_bytes3_va(
         end
     end
 
-    txt = PL_chars_t(bytes.text[1:len], len ÷ unit_length(enc), enc, false)
-    if enc === ENC_UTF16LE || enc === ENC_UTF16BE
-        r = utf16_to_text(txt)
-        r isa Int && return string_bytes_text_error(ld, r) ? FTRUE : FFALSE
-        txt = r
-    end
+    txt = PL_chars_t(s[1:len], len ÷ unit_length(enc), enc, false)
     return PL_unify_text(ld, A1, 0, txt, PL_STRING) ? FTRUE : FFALSE
 end
 
 # ── read_string/5, read_string/3 and open_string/2 (pl-string.c 478-620) ───────────────────────────────
 
 # PORT: pl-file.c PL_release_stream
-# DIVERGES: no locks (`releaseStream`, as `streamStatus`, src/os/pl-file.jl): the verdict is the stream's error
-# state, raised if it holds one.
+# The verdict is the stream's error state, raised if it holds one, and `streamStatus` releases the stream (src/os/pl-file.jl).
 "Whether the stream `s` is free of errors after the predicate's use; an error recorded on it is raised (pl-file.c)."
 PL_release_stream(ld::PL_local_data, s::IOSTREAM)::Bool = streamStatus(ld, s)
 
@@ -1032,7 +1114,7 @@ end
 # PORT: pl-string.c read_string as pl_read_string5_va
 # (PRED_IMPL("read_string", 5, read_string, 0))
 # DIVERGES: the separator and the padding texts are canonicalised after `PL_get_text` (`text_chr` needs canonical
-# texts; upstream's are); `PL_release_stream` is `streamStatus` (no locks); the buffer is a byte vector
+# texts; upstream's are); `PL_release_stream` is `streamStatus`; the buffer is a byte vector
 # (`addUTF8Buffer`), the string made from it with `PL_unify_text` (`PL_unify_chars(…, PL_STRING|REP_UTF8, …)`).
 # `text_chr` keeps the C string semantics (a NUL read is a separator and a padding character).
 """
@@ -1130,8 +1212,8 @@ end
 
 # PORT: pl-string.c open_string as pl_open_string2_va
 # (PRED_IMPL("open_string", 2, open_string, 0))
-# DIVERGES: `PL_save_text(BUF_MALLOC)` is a copy of the bytes (Julia's GC owns them); `Sopenmem`'s buffer and
-# size are references. A text that is not ISO Latin-1 is made UTF-8 (`PL_mb_text`) and the stream reads UTF-8.
+# DIVERGES: `text` is made canonical first (upstream's `PL_get_text` gives canonical texts): the encoding of the stream is
+# ISO Latin-1 for a text of such characters only, else UTF-8 (`PL_mb_text`). `Sopenmem`'s buffer and size are references.
 "`open_string(+String, -Stream)` (pl-string.c): a stream that reads the text of `A1`."
 function pl_open_string2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -1141,15 +1223,17 @@ function pl_open_string2_va(
 
     text = PL_get_text(ld, A1, flags)
     text === nothing && return FFALSE
-    text.encoding === ENC_ISO_LATIN_1 || PL_mb_text(text, REP_UTF8)
+    PL_canonicalise_text_ex(ld, text) || return FFALSE
+    text.encoding === ENC_ISO_LATIN_1 || PL_mb_text(ld, text, REP_UTF8)
+    PL_save_text(ld, text, BUF_MALLOC)
 
-    bufp = Ref{Union{Nothing, Vector{UInt8}}}(copy(text.text))
+    bufp = Ref{Union{Nothing, Vector{UInt8}}}(text.text)
     # `length` of an ENC_UTF8 text counts characters (src/os/pl-text.jl): the stream's size is the bytes
-    s = Sopenmem(bufp, Ref(length(bufp[]::Vector{UInt8})), "rF")
+    s = Sopenmem(ld, bufp, Ref(length(bufp[]::Vector{UInt8})), "rF")
     s === nothing && return FFALSE
     s.encoding = text.encoding
     PL_unify_stream(ld, A2, s) && return FTRUE
-    Sclose(s)
+    Sclose(s, ld)
     return FFALSE
 end
 
@@ -1157,6 +1241,7 @@ end
 # DIVERGES: upstream registers `strings` after `prims`, before `variant` (pl-ext.c:512); T2's table is
 # appended after `attvar` in `_PRED_TABLES` (src/pl-ext.jl), as the dispatch indices of the earlier
 # tables stay as they were. Only the predicates T2 has ported are listed.
+# PORT: pl-string.c BeginPredDefs as PL_predicates_from_strings
 const PL_predicates_from_strings = (
     PL_extension("atom_string", 2, pl_atom_string2_va, PL_FA_VARARGS),
     PL_extension("string_codes", 2, pl_string_codes2_va, PL_FA_VARARGS),

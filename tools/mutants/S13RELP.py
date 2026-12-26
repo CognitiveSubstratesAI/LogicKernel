@@ -1,0 +1,32 @@
+# ORIGINAL: S13RELP's mutant list - a test tool with no twin in swipl-devel.
+# The hooks of the blob types of packages/, called through their slots. Format: tools/mutants/PCRE1.py.
+TS = "test/library/test_s13relp_wb.jl"
+A = "packages/archive/archive4pl.jl"
+TIPC = "packages/tipc/tipc.jl"
+YAML = "packages/yaml/yaml4pl.jl"
+TARGETS = [TS]
+MUTANTS = [
+    dict(id="S13RELP-1 the archive release keeps the handle", file=A, targets=[TS],
+         old="""    archive_free_handle(ar)
+    gd.archives[ar.serial] = nothing
+
+    return true
+end""",
+         new="""    gd.archives[ar.serial] = nothing
+
+    return true
+end"""),
+    dict(id="S13RELP-2 the archive blobs compare reversed", file=A, targets=[TS],
+         old="return na > nb ? 1 : na < nb ? -1 : 0",
+         new="return na > nb ? -1 : na < nb ? 1 : 0"),
+    dict(id="S13RELP-3 an open tipc socket is freed too", file=TIPC, targets=[TS],
+         old="s === nothing || freeSocket(s)",
+         new="s === nothing || (s.socket = Cint(-1); freeSocket(s))"),
+    dict(id="S13RELP-4 the emitter blob has no acquire slot", file=YAML, targets=[TS],
+         old="yaml_acquire_emitter, yaml_save_emitter, yaml_load_emitter",
+         new="nothing, yaml_save_emitter, yaml_load_emitter"),
+    dict(id="S13RELP-5 the emitter release keeps the emitter's buffers", file=YAML, targets=[TS],
+         old="""    GC.@preserve bytes yaml_emitter_delete(Ptr{Cvoid}(pointer(bytes)))
+""",
+         new=""),
+]

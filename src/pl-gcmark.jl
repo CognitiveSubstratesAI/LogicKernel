@@ -54,11 +54,16 @@ end
     consPtr(abs(a), t | (a < 0 ? STG_LOCAL : STG_GLOBAL))
 @inline _gc_unptr(w::word)::Int = storage(w) == STG_LOCAL ? -valPtr(w) : valPtr(w)
 
+# ORIGINAL: `domark`'s report, out of line: its text is built nowhere else.
+@noinline function _gc_marked_twice(ld::PL_local_data, a::Int, w::word)::Union{}
+    sysError_noreturn(ld, "marked twice: $a (*= 0x$(string(w; base=16))), gTop = $(ld.gTop)")
+end
+
 # PORT: pl-gc.c domark
 # DIVERGES: the count goes into the explicit `st` (upstream: the `total_marked` global of the collector).
 @inline function domark(ld::PL_local_data, st::gc_mark_counts, a::Int)::Nothing
     w = _gc_get(ld, a)
-    is_marked(w) && error("GC: domark of a marked cell $(a)")
+    is_marked(w) && _gc_marked_twice(ld, a, w)
     _gc_set!(ld, a, set_marked(w))
     st.total_marked += 1
     return nothing
@@ -75,7 +80,9 @@ end
 function mark_variable(
     ld::PL_local_data{T}, st::gc_mark_counts, start::Int
 )::Nothing where {T}
-    is_marked(_gc_get(ld, start)) && error("GC: attempt to mark twice")
+    if is_marked(_gc_get(ld, start))
+        sysError_noreturn(ld, "Attempt to mark twice")
+    end
     if start < 0
         st.local_marked += 1                    # markLocal(start)
         st.total_marked -= 1                    # do not count local stack cell
@@ -101,14 +108,8 @@ function mark_variable(
                 end
                 mode = 2
             elseif isRef(val)
-                storage(val) == STG_GLOBAL ||
-                    throw(
-                        NotPortedError(
-                            ld.placeholder,
-                            "a local-stack reference in the mark phase (pl-gc.c mark_variable; the kernel stores none)",
-                            "G1-3"
-                        )
-                    )
+                # DEBUG(CHK_SECURE, assert(onStack(global, next))): the kernel stores no local-stack reference
+                @assert storage(val) == STG_GLOBAL "mark_variable: a reference off the global stack"
                 nxt = unRef(val)                    # address pointing to
                 st.needs_relocation += 1
                 if is_first(ld.gstack[nxt])         # ref to choice point; we will get there some day anyway
@@ -162,13 +163,8 @@ function mark_variable(
             elseif tagex(val) == (TAG_INTEGER | STG_GLOBAL) ||
                 tagex(val) == (TAG_STRING | STG_GLOBAL) ||
                 tagex(val) == (TAG_FLOAT | STG_GLOBAL)
-                throw(
-                    NotPortedError(
-                        ld.placeholder,
-                        "an inline indirect on the global stack (D1: the kernel boxes values in the value table; pl-gc.c mark_variable)",
-                        "G1-3"
-                    )
-                )
+                # upstream's indirects are the boxed values of the first branch (D1): no word has one of these tags
+                @assert false "mark_variable: an inline indirect on the global stack"
             else
                 mode = 2                            # atom, tagged integer, unbound (0)
             end
@@ -235,22 +231,18 @@ end
 @inline _gc_fli_slot(f, k::Int)::Int = refFliP(f.base, k) + 1
 
 # PORT: pl-gc.c mark_local_variable
-# DIVERGES: the kernel stores no local-stack reference (no `isLocalRef` word: a slot holds 0, a global
-# reference, an atom, a global compound, a tagged integer, a value-table word or SLOT_VALUE), so
-# upstream's `while ( isLocalRef(*p) )` chain is never entered; `a` is a (negative) slot address.
+# DIVERGES: `a` is a (negative) slot address, and a local reference (`makeRefLok(i)`) names slot `i`, address `-i`.
 "Mark the local cell at address `a` (a slot): what it references on the global stack, else the slot only (pl-gc.c)."
 function mark_local_variable(
     ld::PL_local_data{T}, st::gc_mark_counts, a::Int
 )::Nothing where {T}
     w = _gc_get(ld, a)
-    if isRef(w) && storage(w) == STG_LOCAL
-        throw(
-            NotPortedError(
-                ld.placeholder,
-                "a local-stack reference in mark_local_variable (pl-gc.c:1791; the kernel stores none)",
-                "G1-3"
-            )
-        )
+    while isRef(w) && storage(w) == STG_LOCAL           # while ( unlikely(isLocalRef(*p)) )
+        a2 = -unRef(w)                                  # p2 = unRef(*p)
+        _gc_set!(ld, a, set_marked(w))                  # ldomark(p)
+        w = _gc_get(ld, a2)
+        is_marked(w) && return nothing                  # if ( is_marked(p2) ) return
+        a = a2                                          # p = p2
     end
     if _gc_is_global_ref(w)
         mark_variable(ld, st, a)
@@ -323,7 +315,8 @@ end
 
 # PORT: pl-gc.c mark_foreign_frame
 # DIVERGES: `fi` indexes `ld.fliframes`, `te` is the trail INDEX early reset has reached (the entry
-# upstream's pointer names; the trail grows upwards in `ld.trail`). Upstream then puts the frame's
+# upstream's pointer names; the trail grows upwards in `ld.trail`); `(Word)fr` is the location of the
+# slot at the frame's own position. Upstream then puts the frame's
 # `mark.trailtop` into the relocation chain: that is the sweep's (G1-5).
 "Early-reset the variables trailed since foreign frame `fi` was opened and count its trail mark (pl-gc.c)."
 function mark_foreign_frame(
@@ -331,7 +324,7 @@ function mark_foreign_frame(
 )::Int where {T}
     f = ld.fliframes[fi]
     if isRealMark(f.mark)
-        te = early_reset_vars(ld, st, f.mark, te)       # G1-3b
+        te = early_reset_vars(ld, st, f.mark, -(f.base + 1), te)       # G1-3b
         st.needs_relocation += 1                        # needsRelocation(&fr->mark.trailtop.as_word)
         # G1-5: alien_into_relocation_chain(&fr->mark.trailtop.as_word, STG_TRAIL, STG_LOCAL)
     end
@@ -346,7 +339,7 @@ end
 "Save the newest link of the attvar chain in a term reference of a new foreign frame (pl-gc.c)."
 function save_grefs(ld::PL_local_data{T})::Int where {T}
     ld.attvar_attvars == 0 && return 0
-    ensureLocalSpace(ld, SIZEOF_FLIFRAME + 3) || error("GC: no local space for save_grefs")
+    ensureLocalSpace(ld, SIZEOF_FLIFRAME + 1) || error("GC: no local space for save_grefs")
     fid = open_foreign_frame(ld)
     gc_new_term_ref!(ld, makeRefG(ld.attvar_attvars))
     return fid
@@ -365,22 +358,24 @@ end
 # PORT: pl-gc.c gvars_to_term_refs
 # DIVERGES: (1) the table is `ld.gvar_nb_vars`; its keys are iterated in place, in the Dict's order (no key
 # is added or removed between the two passes, and `term_refs_to_gvars` writes the values of existing keys
-# only, so it sees the same order; iterating allocates nothing, ALLOC-FIX b); (2) the pass does
-# not wait for `gvar_grefs > 0` and does not assert `grefs == found`: the count is a hint of the kernel's
-# bookkeeping, a value on the global stack is a root whatever it says; (3) the saved `frozen_bar` is a
+# only, so it sees the same order; iterating allocates nothing, ALLOC-FIX b); (2) the saved `frozen_bar` is a
 # raw slot above `lTop` (not counted in the frame's `size`), holding a global reference word; its
 # relocation is the sweep's (G1-5). Returns the frame handle and the SLOT POSITION of the saved bar (0: none).
 "Turn the global-stack values of the nb_ variables into term references of a new foreign frame; save the frozen bar (pl-gc.c)."
 function gvars_to_term_refs(ld::PL_local_data{T})::Tuple{Int, Int} where {T}
     fid = PL_open_foreign_frame(ld)
     fid == 0 && error("GC: no local space for gvars_to_term_refs")
-    if !isempty(ld.gvar_nb_vars)
-        ensureLocalSpace(ld, length(ld.gvar_nb_vars) + 2) ||
-            error("GC: no local space for the global variables")
+    if !isempty(ld.gvar_nb_vars) && ld.gvar_grefs > 0       # if ( LD->gvar.nb_vars && LD->gvar.grefs > 0 )
+        found = 0
         for k in keys(ld.gvar_nb_vars)
             w = ld.gvar_nb_vars[k]
-            _gc_is_global_ref(w) && gc_new_term_ref!(ld, w)
+            if _gc_is_global_ref(w)
+                gc_new_term_ref!(ld, w)
+                found += 1
+            end
         end
+        ld.gvar_grefs == found ||                           # assert(LD->gvar.grefs == found)
+            error("GC: gvars_to_term_refs: $(found) values, gvar_grefs = $(ld.gvar_grefs)")
     end
     sb = 0
     if ld.frozen_bar != 0
@@ -403,7 +398,7 @@ function term_refs_to_gvars(ld::PL_local_data{T}, fid::Int, sb::Int)::Nothing wh
         ld.slots[sb + 1] = 0
         lowerLTop!(ld, sb)                              # lTop = saved_bar_at
     end
-    if !isempty(ld.gvar_nb_vars)
+    if ld.gvar_grefs > 0                            # if ( LD->gvar.grefs > 0 )
         f = ld.fliframes[fliFrameOfFid(ld, fid)]
         found = 0
         for k in keys(ld.gvar_nb_vars)                  # in place: only existing keys' values are written
@@ -426,7 +421,7 @@ end
 "Turn the global entries of the argument stack into term references of a new foreign frame (pl-gc.c); 0 when `vm.save_argp` is off."
 function argument_stack_to_term_refs(ld::PL_local_data{T}, vm::vm_state)::Int where {T}
     vm.save_argp || return 0
-    ensureLocalSpace(ld, SIZEOF_FLIFRAME + ld.aTop + 4) ||
+    ensureLocalSpace(ld, SIZEOF_FLIFRAME + ld.aTop + 1) ||
         error("GC: no local space for argument_stack_to_term_refs")
     fid = open_foreign_frame(ld)
     pushArgumentStack(ld, argstack_entry{T}(ld.queries[ld.query].registers_argp, false))
@@ -496,7 +491,7 @@ end
 "Protect the attributed variables of the `attvars` chain as term references of a new foreign frame (pl-gc.c); 0 when not under call_residue_vars."
 function link_attvars(ld::PL_local_data{T})::Int where {T}
     (ld.attvar_call_residue_vars_count != 0 && ld.attvar_attvars != 0) || return 0
-    ensureLocalSpace(ld, SIZEOF_FLIFRAME + count_need_protection_attvars(ld) + 2) ||
+    ensureLocalSpace(ld, SIZEOF_FLIFRAME + count_need_protection_attvars(ld)) ||
         error("GC: no local space for link_attvars")
     fid = open_foreign_frame(ld)
     p = ld.attvar_attvars

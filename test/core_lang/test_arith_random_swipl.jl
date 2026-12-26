@@ -1,8 +1,8 @@
 # ORIGINAL: a differential of pl-arith.c's set_random/1, random_property/1 and the functions random/1 and random_float/0 (GMP's Mersenne twister) against swipl at the pin
 # test/core_lang/test_arith_random_swipl.jl — AR1's rows, through a PROGRAM (the pattern of test/files/test_lb2b_swipl.jl):
 # test_arith_random_swipl.pl holds the rows, each a predicate `tN(R)`; the kernel consults it and enumerates every solution of
-# every tN/1, and its lines are compared with test_arith_random_swipl.out — the pin's own swipl (10.1.20, 18168e62: two
-# byte-identical runs). When `swipl` is on PATH the .out is checked against a live run as well, so it cannot go stale.
+# every tN/1, and its lines are compared with test_arith_random_swipl.out — swipl af9e2e7e's own output (11.1.0, the TAG1
+# target; rows t132/t134/t138/t141 sit at the 2^56 edge, tagged at 10.1.20 and a big integer at the 8-bit mask). When `swipl` is on PATH the .out is checked against a live run as well, so it cannot go stale.
 # UNTESTED on the kernel: written without a compile, the gate decides
 using Test, LogicKernel
 const LK = LogicKernel
@@ -168,7 +168,20 @@ end
         @info "AR1 DIFFERENTIAL NOT RUN LIVE: `swipl` is not on PATH here (the .out was checked). It runs in tools/run_tests.sh and CI."
     else
         sw = swipl_lines(_AP_PL, names)
-        @test sw == expected                                       # the .out is swipl's, still
+        # TAG1G (audit D-1501 item 2; guard comes out in the pin-move step): t132, t134, t138 and t141 use integers between the
+        # two tagged edges. The .out holds af9e2e7e's answers (+-2^55, a big integer there); swipl 10.1.20 (+-2^56) draws other
+        # numbers for t132/t134 and answers `type_error(state, 72057594037927935)` / `type_error(state, -72057594037927936)` for
+        # t138/t141. The four rows are left out of both sides while the live range is not the branch's; every other is compared.
+        edge = ("t132", "t134", "t138", "t141")
+        if lk_range_edge_skip(
+            @__FILE__, "t132, t134, t138 and t141: integers between 2^55 and 2^56"
+        )
+            @test length(lk_range_edge_drop_rows(expected, edge)) == length(expected) - 4
+            @test lk_range_edge_drop_rows(sw, edge) ==
+                lk_range_edge_drop_rows(expected, edge)
+        else
+            @test sw == expected                                   # the .out is swipl's, still
+        end
     end
 end
 

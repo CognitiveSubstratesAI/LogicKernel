@@ -23,10 +23,7 @@
 # Since L1b stage A, `initReservedSymbols!` registers the blob type and retypes those atoms in the
 # database's ATOM TABLE (src/pl-atom.jl), as upstream does at start-up; nothing reads the table's
 # types yet (the terms still carry `is_reserved_symbol`) — stage C's words do.
-# NOT PORTED, and why: the `--traditional` mode (`[]` is then the text atom `'[]'`) — the kernel is
-# SWI-7; `compareReservedSymbol`'s and `blob_write_reserved_symbol`'s place in the type (`PL_blob_t`
-# carries no hooks: the writer calls `writeReservedSymbol` itself, `compareAtoms` calls
-# `compareReservedSymbol`).
+# With `--traditional` `[]` keeps its text type: it is then the text atom `'[]'` (`initReservedSymbols!`).
 
 # PORT: pl-ressymbol.c isReservedSymbol
 """
@@ -71,6 +68,11 @@ const OTHER_BLOB_RANK = -1
 "The atom word of `[]` (pl-atom.ih `ATOM_nil`): the same in every database."
 const ATOM_nil = builtin_atom("nil")
 
+# PORT: pl-ressymbol.c ATOM_dot
+# (as `ATOM_nil`: the handle is generated into pl-atom.ih from src/ATOMS; the atom's NAME is `'[|]'`, or `'.'` in a database made for `--traditional`)
+"The atom word of the list constructor (pl-atom.ih `ATOM_dot`): the same in every database."
+const ATOM_dot = builtin_atom("dot")
+
 # ── `$expr/n` (Q2) ──────────────────────────────────────────────────────────────────────────────
 # DIVERGES: SWI has no compound whose head is not an atom; the term interface has them — MeTTa's
 # variable and compound heads, a grounded head, and `()` with no children. Q2 (user, 2026-10-03)
@@ -86,11 +88,36 @@ const ATOM_nil = builtin_atom("nil")
 #   * index: a WILDCARD — `argKey` and `indexOfWord` give 0 — because unification goes child by
 #     child (src/pl-prims.jl `_unify_functor`): `(X a)` unifies with `f(a)`, whose functor is `f/1`.
 
+# ORIGINAL: `compareReservedSymbol` and `blob_write_reserved_symbol` in the form of the `compare` and `write` slots of
+# `PL_blob_t` (upstream's C functions have those signatures themselves).
+"The `compare` slot of `reserved_symbol`: `strcmp` of the two names (pl-ressymbol.c `compareReservedSymbol`)."
+function compareReservedSymbol(ld::PL_local_data, h1::word, h2::word)::Int
+    a1 = atomValue(ld.atoms, h1)
+    a2 = atomValue(ld.atoms, h2)
+    return _sign(cmp(view(a1.name, 1:(a1.length)), view(a2.name, 1:(a2.length))))
+end
+
+"The `write` slot of `reserved_symbol`: `blob_write_reserved_symbol` of the symbol the atom word `aref` holds."
+function write_reserved_symbol_ref(
+    ld::PL_local_data{T}, out::IOSTREAM, aref::word, flags::Int
+)::Bool where {T}
+    return blob_write_reserved_symbol(out, _atom_value(ld, aref), flags) == 1
+end
+
 # PORT: pl-ressymbol.c reserved_symbol
-# DIVERGES: flags and name only (`PL_blob_t`, src/SWI-Prolog.jl); `padding` is `sizeof(char)`, as
+# DIVERGES: the `compare` and `write` hooks are installed, the others are NULL upstream; `padding` is `sizeof(char)`, as
 # upstream's (registration sets it for text types only: `blob_registration`).
 "The blob type of a reserved symbol (pl-ressymbol.c): unique, NOT text."
-const reserved_symbol = PL_blob_t(PL_BLOB_UNIQUE, "reserved_symbol")
+const reserved_symbol = PL_blob_t(
+    PL_BLOB_UNIQUE,
+    "reserved_symbol",
+    nothing,
+    compareReservedSymbol,
+    write_reserved_symbol_ref,
+    nothing,
+    nothing,
+    nothing
+)
 
 # PORT: pl-ressymbol.c reserved_symbols
 "The atoms that are reserved symbols in SWI-7 mode (pl-ressymbol.c): `[]` alone."
@@ -98,9 +125,9 @@ const reserved_symbols = ("nil",)                   # ATOM_nil: `[]`
 
 # PORT: pl-ressymbol.c initReservedSymbols
 # DIVERGES: on one database's atom table (`GD->atoms`); the atoms by their generated ids
-# (`builtin_atom`); always SWI-7 (`!GD->options.traditional`).
+# (`builtin_atom`); `GD->options.traditional` is an argument.
 "Register `reserved_symbol` and retype the reserved atoms (pl-ressymbol.c)."
-function initReservedSymbols!(atoms::atoms_t)::Nothing
+function initReservedSymbols!(atoms::atoms_t, traditional::Bool=false)::Nothing
     r = PL_register_blob_type(atoms, reserved_symbol, builtin_atom("reserved_symbol"))
     r.padding = sizeof(UInt8)                           # the static type's `sizeof(char)`
     r.rank = 0                                          # sort between normal blob and text
@@ -108,8 +135,10 @@ function initReservedSymbols!(atoms::atoms_t)::Nothing
     for id in ("dict", "trienode", "no_value", "term_t_free")
         atomValue(atoms, builtin_atom(id)).type = reserved_symbol
     end
-    for id in reserved_symbols
-        atomValue(atoms, builtin_atom(id)).type = reserved_symbol
+    if !traditional                                     # !GD->options.traditional
+        for id in reserved_symbols
+            atomValue(atoms, builtin_atom(id)).type = reserved_symbol
+        end
     end
     return nothing
 end
@@ -135,8 +164,8 @@ _PL_atoms()::NTuple{7, UInt64} = special_atoms
 
 # PORT: pl-ressymbol.c blob_write_reserved_symbol
 # DIVERGES: `atom` is the reserved-symbol term the writer holds, not an `atom_t` (`writeReservedSymbol` takes the symbol,
-# src/pl-write.jl); not installed as the blob type's `write` hook (`PL_blob_t` carries none): `writeAtom`'s reserved-symbol
-# branch calls `writeReservedSymbol` directly, which is what this function does.
+# src/pl-write.jl). The `write` slot of the blob type is `write_reserved_symbol_ref`; `writeAtom`'s reserved-symbol branch
+# calls `writeReservedSymbol` on the term it holds, which is what this function does.
 "The `write` hook of the `reserved_symbol` blob type: 1 when written, -1 on a stream error (pl-ressymbol.c)."
 function blob_write_reserved_symbol(fd::IOSTREAM, atom, flags::Int)::Int
     rc = writeReservedSymbol(fd, atom, flags)       # bool rc = writeReservedSymbol(fd, atom, flags)
@@ -151,9 +180,20 @@ function new_reserved_symbol(atoms::atoms_t, len::Int, s::AbstractVector{UInt8})
     return first(lookupBlob(atoms, s, len, reserved_symbol))    # lookupBlob(s, len, &reserved_symbol, &new)
 end
 
+# ORIGINAL (S13REFUS2): the bytes of a reserved symbol's atom, `a->name` of upstream, from the symbol the term interface holds.
+# `textToReservedSymbol` answers 0 for a text with a character above 255: there is no such atom, so the symbol has no bytes here
+# either and `AtomNotRepresentableError` is raised (its UTF-8 bytes would be the name of another symbol).
+"The name of the reserved symbol `v`, one byte a character (ISO Latin-1)."
+function _reserved_symbol_bytes(v)::Vector{UInt8}
+    s = sym_text(v)
+    bytes, wide = _atom_text_bytes(s)
+    wide && throw(AtomNotRepresentableError(UInt32[UInt32(c) for c in s]))
+    return bytes
+end
+
 # PORT: pl-ressymbol.c textToReservedSymbol
-# DIVERGES: on one database's atom table; a canonicalisation error returns 0 without raising, as `textToAtom` here (the C
-# function also returns 0 and leaves the error to its caller); `text` is a `PL_chars_t` (src/os/pl-text.jl, included later).
+# Representation: on one database's atom table; `text` is a `PL_chars_t` (src/os/pl-text.jl, included later). As upstream, a text that
+# cannot be canonicalised answers 0 with no error raised. It has no caller upstream either.
 "The reserved symbol of the text `text`, 0 when the text is not Latin-1 or cannot be canonicalised (pl-ressymbol.c)."
 function textToReservedSymbol(atoms::atoms_t, text)::UInt64
     PL_canonicalise_text(text) == 1 || return UInt64(0)     # if ( PL_canonicalise_text(text) != true ) return 0

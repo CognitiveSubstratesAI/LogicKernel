@@ -20,8 +20,8 @@
 # cy07-cy19 of the new test; by reading, not yet run). EQUIVALENT, with the code reason (not in the list): `fid == 1` after
 # PL_open_foreign_frame (twice): the handle is f.base, a local-stack position (src/pl-wam.jl:513), never 1; the `fid == 0 && return
 # nothing` guard removed (twice): it is open_foreign_frame's out-of-local-stack failure (src/pl-wam.jl:568-574), not provokable by a test;
-# `ok &&` -> `ok ||` and the `ok || return nothing` guard removed: `ok` is false only when term_canonical_form fails on `_bs_alloc`
-# (pl-bisim.jl:1311). M58 and M74 (PL_discard_foreign_frame removed): NO KILL ROW by reading, a survivor is possible; the run decides.
+# `ok &&` -> `ok ||` and the `ok || return nothing` guard removed: `ok` is false only when term_canonical_form fails on the `makeMoreStackSpace` refusal
+# (pl-bisim.jl:1315). M58 and M74 (PL_discard_foreign_frame removed): NO KILL ROW by reading, a survivor is possible; the run decides.
 # Not mutated: the culprit of the free_of_attvar error of a CYCLIC term (a cyclic ball cannot be encoded by the driver: row cy12 pins
 # the error's type only).
 # NOT MUTATED, with the reason: (a) `_atom_hash`'s blob branch, `_atom_payload`'s blob branch and the NUM_OTHER `gnd_key` branches:
@@ -32,6 +32,7 @@
 # `_string_hash_bytes`' UTF-8 branch: swipl leaves term_hash of a wide string undefined, there is no pin.
 # CYCLIC term_hash (src/pl-termhash.jl th_cell_*, termHashValue_cells; src/pl-prims.jl termHashValue4_cells), M93-M127: rows cy01, cy04,
 # cy20-cy40 of the new test (swipl's pins; by reading, not yet run); each id names its KILL rows. NOT MUTATED, with the reason:
+# (S13DIVPRIMS7: term_hash/2 walks EVERY term on the cells since then, so (f)'s leaf line and (g)'s first registration no longer hold.)
 # (e) the bound `here == start` of th_update_cycle!'s loop: every node it marks between `here` and `start` is marked again by
 # th_cell_next_arg!'s parent rule (a finished node on a cycle marks its parent) before anything reads `in_cycle`, so a loop that
 # stops early or runs on to the root gives the same hashes (a loop that never stops reads parent 0: a BoundsError). (f) the
@@ -115,12 +116,12 @@ MUTANTS = [
     dict(id="THASH1-M21 a wide atom's code is 2 bytes, not UCS-4", file=H, targets=TH,
          old="        if wide\n            _push_le!(b, UInt32(c), 4)\n",
          new="        if wide\n            _push_le!(b, UInt32(c), 2)\n"),
-    dict(id="THASH1-M22 an integer below PLMINTAGGEDINT is hashed as an int64 (no lower bound) (primitiveHashValue, the term_hash/2 fold)", file=H, targets=TH,
-         old="            v = int64_value(term)\n            if PLMINTAGGEDINT <= v <= PLMAXTAGGEDINT",
-         new="            v = int64_value(term)\n            if v <= PLMAXTAGGEDINT"),
-    dict(id="THASH1-M23 an integer above PLMAXTAGGEDINT is hashed as an int64 (no upper bound) (primitiveHashValue, the term_hash/2 fold)", file=H, targets=TH,
-         old="            v = int64_value(term)\n            if PLMINTAGGEDINT <= v <= PLMAXTAGGEDINT",
-         new="            v = int64_value(term)\n            if PLMINTAGGEDINT <= v"),
+    dict(id="THASH1-M22 an integer below TH_MININLINEINT is hashed as an int64 (no lower bound) (primitiveHashValue, the term_hash/2 fold)", file=H, targets=TH,
+         old="            v = int64_value(term)\n            if TH_MININLINEINT <= v <= TH_MAXINLINEINT",
+         new="            v = int64_value(term)\n            if v <= TH_MAXINLINEINT"),
+    dict(id="THASH1-M23 an integer above TH_MAXINLINEINT is hashed as an int64 (no upper bound) (primitiveHashValue, the term_hash/2 fold)", file=H, targets=TH,
+         old="            v = int64_value(term)\n            if TH_MININLINEINT <= v <= TH_MAXINLINEINT",
+         new="            v = int64_value(term)\n            if TH_MININLINEINT <= v"),
     dict(id="THASH1-M24 a GMP integer's size word is the limb count, not twice the signed count", file=H, targets=TH,
          old="return vcat(UInt64[_signed_word(2 * s)], l)",
          new="return vcat(UInt64[_signed_word(s)], l)"),
@@ -158,8 +159,8 @@ MUTANTS = [
          old="            _HASH_word!(state, UInt64(arity))\n",
          new="            _HASH_word!(state, UInt64(arity + 1))\n"),
     dict(id="THASH1-M36 a numbered variable loses its MARK_MASK", file=H, targets=TH,
-         old="(UInt64(i) << LMASK_BITS) | TAG_VAR | MARK_MASK)",
-         new="(UInt64(i) << LMASK_BITS) | TAG_VAR)"),
+         old="(UInt64(i) << 7) | (UInt64(1) << 5))",
+         new="(UInt64(i) << 7))"),
     dict(id="THASH1-M37 a first-occurrence variable is not counted (every variable is number 0)", file=H, targets=TH,
          old="            if i == state.var_count[]       # isVar(w): the first occurrence, numbered now\n",
          new="            if false       # isVar(w): the first occurrence, numbered now\n"),
@@ -279,20 +280,20 @@ MUTANTS = [
          new="        n, _ = term_variables_to_termv_cells(ld, A1, 1, TV_ATTVAR)\n        nothing",
          equivalent="D-1262: src/pl-termhash.jl (`_variant_arg`, the finite sha1 path, L842 `PL_discard_foreign_frame(ld, fid)`) and src/pl-wam.jl:6993-6995 + :5626: the frame holds only `form` and the TV_ATTVAR scan's refs; the discard is undone at the call's exit (fli_context popped to the frames at or below FR, I_EXIT `lowerLTop!(ld, ec_f.base)`), and only PL_error and PL_unify_atom run between, neither reads fli_context or lTop; test_term_hash_pred_swipl.jl ALONE with the row applied: 440/440 on reference, alt and alt_interned (evidence/GATE-B/stepD_types.md); RE-OPEN IF a caller keeps running inside the same call after `_variant_arg`, or term_canonical_form binds a variable of A1"),
     dict(id="THASH1-M75 branch L843: `n > 0` -> `!(n > 0)` (KILL vs01)", file=H, targets=TH,
-         old="        PL_discard_foreign_frame(ld, fid)\n        if n > 0",
-         new="        PL_discard_foreign_frame(ld, fid)\n        if !(n > 0)"),
+         old="        n == TV_EXCEPTION && return nothing                 # a signal handler raised, or no space\n        if n > 0",
+         new="        n == TV_EXCEPTION && return nothing                 # a signal handler raised, or no space\n        if !(n > 0)"),
     dict(id="THASH1-M76 cond L843: `n > 0` -> `true` (KILL vs01)", file=H, targets=TH,
-         old="        PL_discard_foreign_frame(ld, fid)\n        if n > 0",
-         new="        PL_discard_foreign_frame(ld, fid)\n        if true"),
+         old="        n == TV_EXCEPTION && return nothing                 # a signal handler raised, or no space\n        if n > 0",
+         new="        n == TV_EXCEPTION && return nothing                 # a signal handler raised, or no space\n        if true"),
     dict(id="THASH1-M77 cond L843: `n > 0` -> `false` (KILL vs16)", file=H, targets=TH,
-         old="        PL_discard_foreign_frame(ld, fid)\n        if n > 0",
-         new="        PL_discard_foreign_frame(ld, fid)\n        if false"),
+         old="        n == TV_EXCEPTION && return nothing                 # a signal handler raised, or no space\n        if n > 0",
+         new="        n == TV_EXCEPTION && return nothing                 # a signal handler raised, or no space\n        if false"),
     dict(id="THASH1-M78 cmp L843: `>` -> `>=` (KILL vs01)", file=H, targets=TH,
-         old="        PL_discard_foreign_frame(ld, fid)\n        if n > 0",
-         new="        PL_discard_foreign_frame(ld, fid)\n        if n >= 0"),
+         old="        n == TV_EXCEPTION && return nothing                 # a signal handler raised, or no space\n        if n > 0",
+         new="        n == TV_EXCEPTION && return nothing                 # a signal handler raised, or no space\n        if n >= 0"),
     dict(id="THASH1-M79 const L843: `0` -> `1` (KILL vs17)", file=H, targets=TH,
-         old="        PL_discard_foreign_frame(ld, fid)\n        if n > 0",
-         new="        PL_discard_foreign_frame(ld, fid)\n        if n > 1"),
+         old="        n == TV_EXCEPTION && return nothing                 # a signal handler raised, or no space\n        if n > 0",
+         new="        n == TV_EXCEPTION && return nothing                 # a signal handler raised, or no space\n        if n > 1"),
     dict(id="THASH1-M80 stmt L844: `PL_error(ld, ERR_TYPE, mk_sym(T, :free_of...` -> `nothing` (KILL vs17)", file=H, targets=TH,
          old="        if n > 0\n            PL_error(ld, ERR_TYPE, mk_sym(T, :free_of_attvar), A1)",
          new="        if n > 0\n            nothing"),
@@ -387,9 +388,9 @@ MUTANTS = [
          old="    seen = Dict{Int, Int}(q0 => 1)\n",
          new="    seen = Dict{Int, Int}()\n",
          equivalent="D-1249: src/pl-termhash.jl (th_cell_next_arg!, th_update_cycle! :510-518, :567): the root's revisit makes a copy node that meets the cycle one level late and folds the one CYCLE_CONST the original folds into the root; checked mechanically by tools/mutants/checks/thash1_m110.sh (15 cyclic shapes x 5 observables = 75 cells, unmutated vs mutated: 0 differ; controls M105 13 and M109 1 cells differ; output evidence/GATE-B/stepB_m110_run.log); RE-OPEN IF the walk starts to read node count or node ids, not only the hash"),
-    dict(id="THASH1-M111 term_hash/2 takes the value path for every term: a cyclic one cannot be exported (KILL cy01, cy20)", file=H, targets=TH,
-         old="h = if is_acyclic_cells(ld, loc)\n        pl_term_hash(",
-         new="h = if true\n        pl_term_hash("),
+    dict(id="THASH1-M111 term_hash/2 of an atomic term answers nothing (S13DIVPRIMS7: every term is walked on the cells; KILL th04, every row that hashes an atomic term)", file=H, targets=TH + ["test/core_lang/test_s13divprims_swipl.jl"],
+         old="    leaf === nothing || return primitiveHashValue(leaf, MURMUR_SEED)\n",
+         new="    leaf === nothing || return nothing\n"),
     dict(id="THASH1-M112 term_hash/4 takes the value path for every term (KILL cy04, cy24)", file=P, targets=TH,
          old="        h = if is_acyclic_cells(ld, loc)\n",
          new="        h = if true\n"),
@@ -432,18 +433,18 @@ MUTANTS = [
     dict(id="THASH1-M125 the cell walk's arguments start at the functor cell (KILL cy04, cy25; the functor word is read as an argument)", file=P, targets=TH,
          old="da = _deref_loc(ld, qs[i] + 1 + nexts[i])",
          new="da = _deref_loc(ld, qs[i] + nexts[i])"),
-    dict(id="THASH1-M126 term_hash/2 answers 0 for a cyclic term (KILL cy01, cy20-cy25)", file=H, targets=TH,
-         old="        termHashValue_cells(ld, loc)\n    end\n",
-         new="        UInt32(0)\n    end\n"),
+    dict(id="THASH1-M126 term_hash/2 answers 0 (KILL cy01, cy20-cy25)", file=H, targets=TH,
+         old="    h = termHashValue_cells(ld, loc)\n",
+         new="    h = UInt32(0)\n"),
     dict(id="THASH1-M127 the cell walk answers the last node's hash, not the root's (KILL cy21, cy34)", file=H, targets=TH,
          old="    return nodes[1].hash\n",
          new="    return nodes[length(nodes)].hash\n"),
     # M128, M129: the variant digest's twin of M22, M23 (the streaming rewrite of primitiveHashValue left the bounds in two places:
     # M22/M23 mutate the term_hash/2 fold, these two `_gnd_data`, which the variant digest and the `gnd` walks read).
-    dict(id="THASH1-M128 an integer below PLMINTAGGEDINT is a variant digest's int64 (no lower bound) (_gnd_data)", file=H, targets=TH,
-         old="            v = int64_value(p)\n            if PLMINTAGGEDINT <= v <= PLMAXTAGGEDINT",
-         new="            v = int64_value(p)\n            if v <= PLMAXTAGGEDINT"),
-    dict(id="THASH1-M129 an integer above PLMAXTAGGEDINT is a variant digest's int64 (no upper bound) (_gnd_data)", file=H, targets=TH,
-         old="            v = int64_value(p)\n            if PLMINTAGGEDINT <= v <= PLMAXTAGGEDINT",
-         new="            v = int64_value(p)\n            if PLMINTAGGEDINT <= v"),
+    dict(id="THASH1-M128 an integer below TH_MININLINEINT is a variant digest's int64 (no lower bound) (_gnd_data)", file=H, targets=TH,
+         old="            v = int64_value(p)\n            if TH_MININLINEINT <= v <= TH_MAXINLINEINT",
+         new="            v = int64_value(p)\n            if v <= TH_MAXINLINEINT"),
+    dict(id="THASH1-M129 an integer above TH_MAXINLINEINT is a variant digest's int64 (no upper bound) (_gnd_data)", file=H, targets=TH,
+         old="            v = int64_value(p)\n            if TH_MININLINEINT <= v <= TH_MAXINLINEINT",
+         new="            v = int64_value(p)\n            if TH_MININLINEINT <= v"),
 ]

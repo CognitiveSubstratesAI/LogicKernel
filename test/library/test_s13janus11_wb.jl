@@ -1,0 +1,142 @@
+# ORIGINAL: S13JANUS11 — library(janus) calling Python: conversions, py_call, py_iter, errors and calls back into
+# Prolog (test_s13janus11_wb.pl), the records of `Term` objects, the deprecation message and the two GIL tests.
+# NOT RUN when written (edit-only). Needs libpython3.12.so.1.0.
+# Expected values, per group: the .pl rows from janus.c and janus.pl (see its header); the deprecation text from
+# janus.c `py_call3`; the records and the GIL rows from differences 3-5 in janus_init.jl's header, which upstream has not.
+
+using Test, LogicKernel
+const LK = LogicKernel
+
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
+include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include("pk_tests_runner.jl")
+const _J11 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
+
+# first: Python starts in this database, which the calls back into Prolog then reach
+@testset "janus calls Python [$(nameof(_J11))]" begin
+    pk_run_test_file(_J11, "../test/library", "test_s13janus11_wb.pl", :test_s13janus11)
+end
+
+function _j11_engine()
+    gd = LK.PL_global_data{_J11}()
+    gd.halt_exit = false
+    return gd, LK.PL_local_data{_J11}(gd)
+end
+
+@testset "py_call(Obj:Attr = Value) says once that it is deprecated [$(nameof(_J11))]" begin
+    gd, ld = _j11_engine()
+    st, ball = LK.load_file!(gd, ld, joinpath(@__DIR__, "test_s13janus11_wb.pl"))
+    @test st === :ok && ball === nothing
+    LK.said_deprecated_setattr[] = false
+    @test _pk_holds(ld, _J11, lk_sym(_J11, :s13janus11_setattr))
+    text = "Deprecated: instead of py_call(Obj:Attr = Value), use py_setattr(Obj,Attr,Value)"
+    said = (:error, LK.mk_sym(_J11, Symbol(text)))
+    @test count(==(said), ld.messages) == 1
+end
+
+@testset "a Term's record lives in its database [$(nameof(_J11))]" begin
+    gd, ld = _j11_engine()
+    other_gd, other = _j11_engine()
+    LK.PL_open_foreign_frame(ld)
+    LK.PL_open_foreign_frame(other)
+    state = LK.py_gil_ensure(ld)
+    @test state !== nothing
+    py = LK.janus_statics.api
+    t = LK.PL_new_term_ref(ld)
+    @test LK.PL_put_atom(ld, t, LK.mk_sym(_J11, :s13janus11))
+    obj = LK.py_record(py, ld, t)
+    @test obj != C_NULL
+    @test length(gd.janus_records) == 1 && isempty(other_gd.janus_records)
+    back = LK.PL_new_term_ref(ld)
+    @test LK.py_unify_record(py, ld, back, obj)
+    @test LK.PL_get_name_arity(ld, back) == (LK.mk_sym(_J11, :s13janus11), 0)
+    @test !LK.py_unify_record(py, other, LK.PL_new_term_ref(other), obj)
+    number = ccall(
+        py.PyObject_GetAttrString, LK.PyObjectPtr, (LK.PyObjectPtr, Cstring), obj, "_record"
+    )
+    @test LK.py_free_record(py, ld, number) != C_NULL
+    @test isempty(gd.janus_records)
+    @test !LK.py_unify_record(py, ld, LK.PL_new_term_ref(ld), obj)
+    ccall(py.Py_DecRef, Cvoid, (LK.PyObjectPtr,), number)
+    ccall(py.Py_DecRef, Cvoid, (LK.PyObjectPtr,), obj)
+    LK.py_gil_release(state)
+end
+
+# a Julia pool whose threads are not the caller's: the caller keeps its thread while it holds the GIL
+_j11_other_pool() = Threads.threadpool() === :default ? :interactive : :default
+
+@testset "janus GIL: a call from another OS thread than the initialising one [$(nameof(_J11))]" begin
+    _, ld = _j11_engine()
+    first_state = LK.py_gil_ensure(ld)                  # Python is started, if not yet
+    @test first_state !== nothing
+    py = LK.janus_statics.api
+    LK.py_gil_release(first_state)
+    pool = _j11_other_pool()
+    @test Threads.nthreads(pool) >= 1
+    if Threads.nthreads(pool) >= 1
+        task = Threads.@spawn pool begin
+            state = LK.py_gil_ensure(ld)
+            seen = (
+                Threads.threadid(), state.use_gil, ccall(py.PyGILState_Check, Cint, ())
+            )
+            LK.py_gil_release(state)
+            seen
+        end
+        thread, use_gil, held = fetch(task)
+        @test thread != LK.py_os_thread[]
+        @test use_gil
+        @test held == 1
+        again = LK.py_gil_ensure(ld)                    # the initialising thread still can
+        @test again !== nothing
+        @test ccall(py.PyGILState_Check, Cint, ()) == 1
+        LK.py_gil_release(again)
+    end
+end
+
+@testset "janus GIL: the garbage collector runs while a task waits for the GIL [$(nameof(_J11))]" begin
+    _, ld = _j11_engine()
+    pool = _j11_other_pool()
+    @test Threads.nthreads(pool) >= 1
+    if Threads.nthreads(pool) >= 1
+        state = LK.py_gil_ensure(ld)
+        @test state !== nothing
+        started = Channel{Nothing}(1)
+        task = Threads.@spawn pool begin
+            put!(started, nothing)
+            waited = LK.py_gil_ensure(ld)
+            LK.py_gil_release(waited)
+            true
+        end
+        take!(started)
+        sleep(0.5)                                      # the task reaches PyGILState_Ensure
+        @test !istaskdone(task)
+        GC.gc()                                         # hangs here without gc_safe
+        @test !istaskdone(task)
+        LK.py_gil_release(state)
+        @test fetch(task)
+    end
+end
+
+# mod_swipl.jl difference (4): the C releases the module and predicate name atoms (`PL_unregister_atom`) after the
+# call; here the call is left out, so the count of a name atom stays as it
+# was set when the atom was made (1). The C's net count for a name it made is 0.
+@testset "the name atoms of swipl.call hold no reference [$(nameof(_J11))]" begin
+    _, ld = _j11_engine()
+    state = LK.py_gil_ensure(ld)
+    @test state !== nothing
+    py = LK.mod_swipl_load_api()
+    @test py !== nothing
+    text = "s13odplt_predicate_name"
+    obj = GC.@preserve text ccall(
+        py.base.PyUnicode_FromString, LK.PyObjectPtr, (Ptr{UInt8},), pointer(text)
+    )
+    @test obj != C_NULL
+    first_atom = LK.py_obj_to_atom(py, ld, obj, "predicate name")
+    second_atom = LK.py_obj_to_atom(py, ld, obj, "predicate name")
+    @test first_atom == LK.mk_sym(_J11, Symbol(text))
+    @test second_atom == first_atom
+    w = LK._atom_word!(ld, first_atom)
+    @test Int(LK.ATOM_REF_COUNT(LK.atomValue(ld.atoms, w).references)) == 0
+    ccall(py.base.Py_DecRef, Cvoid, (LK.PyObjectPtr,), obj)
+    LK.py_gil_release(state)
+end

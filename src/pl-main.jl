@@ -29,13 +29,11 @@ __asan_default_options()::String = "detect_leaks=0"
 
 # PORT: pl-main.c main
 # DIVERGES: the database and the local data are arguments (upstream's globals), and the process arguments are `argv` (the
-# program name first); `SWIPL_EPILOG` (a build flag of the `swipl-win` executable) is the keyword `epilog`, false for `swipl`.
+# program name first); with `--traditional` among them the database is one of `traditional_global_data`; `SWIPL_EPILOG` (a build flag of the `swipl-win` executable) is the keyword `epilog`, false for `swipl`.
 # `claim_control_c()` (O_CTRLC: Windows only) is not called, and `PL_initialise` is `PL_initialise!` of src/pl-init.jl. Upstream's
 # `exit(status)` does not return; where the seam `gd.halt_exit` is off (a test that embeds the kernel, src/pl-global.jl) the
 # call returns, so `main` stops where the first status was recorded in `gd.halt_exited` and answers that status (`_main_ended`).
 # The final `PL_halt(status)` is followed by `return status`, as upstream's.
-# Upstream's `PL_initialise` installs the OS signal handlers for the `swipl` program; `PL_initialise!` of this base installs none
-# (the signal layer is not here), so `main` passes it nothing for that.
 """The `swipl` executable's `main`: set the `epilog` flag where the build is an epilog one, `PL_initialise!` (halt with 1 when it
 fails), run `PL_toplevel` and halt with 0 when it succeeded, else 1; answers the status (pl-main.c)."""
 function main(
@@ -48,7 +46,7 @@ function main(
         PL_set_prolog_flag(gd, ld, "epilog", true)
     end
 
-    ok = PL_initialise!(gd, ld, argv)
+    ok = PL_initialise!(gd, ld, argv; os_signals=true)
     _main_ended(gd) && return gd.halt_exited[1]
 
     if !ok

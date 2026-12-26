@@ -9,12 +9,13 @@
 #     two runs byte-identical (2026-10-31); with `swipl` on PATH the live answers are compared with the pins too.
 #   * White-box rows from the C code (kernel only: swipl's consult differs there): `'$:-'`, the nesting bound, an unmatched `:- endif`,
 #     `elif` (not a conditional), a missing file, a syntax error, a failing directive collected, `compileFileList` up to `-c`, the boot
-#     entry's state, the 22-entry registration table (eight shells, four NULL-state, five real, three of QLFB9, two refused by name).
+#     entry's state, the 22-entry registration table (eight shells, four NULL-state, five real, three of QLFB9, two that open a state: `$qlf_open/1`, `$open_wic/2`).
 using Test, LogicKernel
 const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — the boot compilation (src/pl-qlf.jl), built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "..", "fatal_seam.jl"))      # `fatal_text`: the process end, behind the halt seam
 const _QL = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _qls(x) = lk_sym(_QL, Symbol(x))
 
@@ -474,32 +475,14 @@ end
     @test rc && _ql_list_atoms(_ql_query_lines(gd, ld, ["t_q01"])[1]) == ["two"]
     three = ":- if(true).\n:- if(true).\n:- if(true).\nr(three).\n:- endif.\n:- endif.\n:- endif.\n"
     gd, ld, f = _ql_db(three)
-    e = try
-        LK.compileFile(gd, ld, nothing, f)
-        nothing
-    catch ex
-        ex
-    end
-    @test e isa ErrorException && occursin("deeply nested", e.msg)
+    @test fatal_text(() -> LK.compileFile(gd, ld, nothing, f), ld) == "To deeply nested :- if"
     # the bound is checked in a part not compiled too (upstream tests the depth before `ctrue`)
     gd, ld, f = _ql_db(
         ":- if(fail).\n:- if(true).\n:- if(true).\n:- endif.\n:- endif.\n:- endif.\n"
     )
-    e = try
-        LK.compileFile(gd, ld, nothing, f)
-        nothing
-    catch ex
-        ex
-    end
-    @test e isa ErrorException && occursin("deeply nested", e.msg)
+    @test fatal_text(() -> LK.compileFile(gd, ld, nothing, f), ld) == "To deeply nested :- if"
     gd, ld, f = _ql_db("r(a).\n:- endif.\n")
-    e = try
-        LK.compileFile(gd, ld, nothing, f)
-        nothing
-    catch ex
-        ex
-    end
-    @test e isa ErrorException && occursin("Too many :- endif", e.msg)
+    @test fatal_text(() -> LK.compileFile(gd, ld, nothing, f), ld) == "Too many :- endif\n"
     # the state: depth 0, the file's own level compiled
     c = LK.condc()
     @test c.depth == 0 && LK.cond_true(c) && LK.IF_TRUE in c.ctrue &&
@@ -736,6 +719,7 @@ end
     ]
     # QLFB9: `$qlf_load` loads (test_qlfb9_load.jl); `$qlf_current_source` and `$qlf_dependency` take their NULL-state branch (they fail)
     qlfb9 = [("\$qlf_load", 2), ("\$qlf_current_source", 1), ("\$qlf_dependency", 1)]
+    # QLFB11: `$qlf_open/1` and `$open_wic/2` open a state (test_qlfb9_load.jl); an unbound file name is an exception (no longer refused by name)
     refused = [("\$qlf_open", 1), ("\$open_wic", 2)]
     # QLFB: the four predicates whose NULL-state branch is all that is reachable (`LD->qlf.write_state` is NULL: LD2)
     nullstate = [("\$qlf_close", 0), ("\$close_wic", 0), ("\$map_id", 2), ("\$unmap_id", 1)]
@@ -1046,6 +1030,80 @@ end
         gd2 = LK.PL_global_data{_QL}()
         ld2 = LK.PL_local_data{_QL}(gd2)
         args = _QL[mk_var(_QL, LK.fresh_var_keys!(1)) for _ in 1:ar]
-        @test _ql_call(gd2, ld2, n, args) === :notported
+        @test _ql_call(gd2, ld2, n, args) === :exception
     end
+end
+
+# the exception a goal on the `system` predicate `name/length(args)` throws out of `PL_next_solution`, or `nothing` when it returns a status
+# (the QLF predicates refused by name throw `NotPortedError{T}`; `_ql_call` only reports that it did, the fields are read here)
+function _ql_thrown(gd, ld, name::String, args::Vector)
+    proc = LK.isCurrentProcedure(sym_key(_qls(name)), length(args), LK.MODULE_system(gd))
+    proc === nothing && return nothing
+    LK.PL_open_foreign_frame(ld)
+    a = LK.PL_new_term_refs(ld, max(length(args), 1))
+    for (i, v) in enumerate(args)
+        LK.putSlotValue!(ld, a + i, v, LK.PutVarMap())
+    end
+    qid = LK.PL_open_query(
+        gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS, proc, a
+    )
+    try
+        LK.PL_next_solution(gd, ld, qid)
+    catch ex
+        return ex
+    end
+    return nothing
+end
+
+# QLFIRI1: pl-qlf.c open_qlf_file (3498-3530, 18168e62): a name `file_name_is_iri` accepts goes to `iri_hook(file, IRI_OPEN, ATOM_read, 0, &s)`
+# instead of `Sopen_file`; the kernel has no code for the IRI_OPEN answer (LB4: `$iri`:iri_hook/4 of init.pl) and throws NotPortedError{T} inline
+# (8b784c272; before it the site called a removed helper and raised UndefVarError). A one-letter scheme and a path with no `://` are no IRI.
+@testset "an IRI name through '\$qlf_versions'/6 and open_qlf_file reaches the IRI_OPEN refusal: NotPortedError naming iri_hook (QLFIRI1)" begin
+    what = "iri_hook IRI_OPEN (`\$iri`:iri_hook/4 of init.pl)"
+    @test LK.file_name_is_iri("http://example.org/a.qlf") == 4
+    @test LK.file_name_is_iri("https://example.org/b.qlf") == 5
+    @test LK.file_name_is_iri("h://example.org/c.qlf") == 0
+    @test LK.file_name_is_iri("/tmp/http://x.qlf") == 0
+    for iri in (
+        "http://example.org/a.qlf", "https://example.org/dir/b.qlf", "ftp://host/c.qlf"
+    )
+        # the predicate: PL_get_file_name keeps an IRI as it is (IsAbsolutePath), qlfInfo calls open_qlf_file, which throws
+        gd = LK.PL_global_data{_QL}()
+        ld = LK.PL_local_data{_QL}(gd)
+        ex = _ql_thrown(
+            gd,
+            ld,
+            "\$qlf_versions",
+            _QL[_qls(iri), (mk_var(_QL, LK.fresh_var_keys!(1)) for _ in 1:5)...]
+        )
+        @test ex isa LK.NotPortedError{_QL}
+        if ex isa LK.NotPortedError{_QL}
+            @test kind(ex.culprit) === SYM && String(sym_text(ex.culprit)) == iri
+            @test ex.what == what
+            @test ex.step == "LB4"
+        end
+        # the smallest call that reaches it
+        gd2 = LK.PL_global_data{_QL}()
+        ld2 = LK.PL_local_data{_QL}(gd2)
+        ex2 = try
+            LK.open_qlf_file(ld2, iri)
+            nothing
+        catch e
+            e
+        end
+        @test ex2 isa LK.NotPortedError{_QL}
+        if ex2 isa LK.NotPortedError{_QL}
+            @test kind(ex2.culprit) === SYM && String(sym_text(ex2.culprit)) == iri
+            @test ex2.what == what && ex2.step == "LB4"
+        end
+        # `$qlf_is_compatible/1` opens the same way
+        @test _ql_call(gd2, ld2, "\$qlf_is_compatible", _QL[_qls(iri)]) === :notported
+    end
+    # a one-letter scheme is no IRI: an ordinary missing file, an existence_error and no refusal
+    gd3 = LK.PL_global_data{_QL}()
+    ld3 = LK.PL_local_data{_QL}(gd3)
+    one_letter = _QL[
+        _qls("h://example.org/c.qlf"), (mk_var(_QL, LK.fresh_var_keys!(1)) for _ in 1:5)...
+    ]
+    @test _ql_call(gd3, ld3, "\$qlf_versions", one_letter) === :exception
 end

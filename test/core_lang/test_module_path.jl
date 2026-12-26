@@ -38,8 +38,8 @@ _mpv() = mk_var(_MP, LK.fresh_var_keys!(1))
     @test lk_name(sys.atom) === :system && lk_name(user.atom) === :user
     syntax = LK.M_CHARESCAPE | LK.DBLQ_STRING | LK.BQ_CODES | LK.O_RATIONAL_SYNTAX   # since R1c
     @test sys.flags == (syntax | LK.M_SYSTEM | UInt32(LK.UNKNOWN_ERROR)) &&
-        isempty(sys.supers)
-    @test user.flags == syntax && user.supers == [sys.index]
+        isempty((@atomic :acquire sys.supers))
+    @test user.flags == syntax && (@atomic :acquire user.supers) == [sys.index]
     @test LK.isCurrentModule(gd.modules, _mps(:user)) === user
     @test LK.isCurrentModule(gd.modules, _mps(:nomod)) === nothing
     @test LK.lookupModule(gd, _mps(:system)) === sys                # found, not created
@@ -47,7 +47,7 @@ _mpv() = mk_var(_MP, LK.fresh_var_keys!(1))
     # any other name makes a module, appended (MOD1; was NotPortedError "R2"): the next index, its super `user`
     mm = LK.lookupModule(gd, _mps(:mm))
     @test length(gd.modules) == 4 && mm.index == 4 && gd.modules[4] === mm
-    @test mm.supers == [user.index] && lk_name(mm.atom) === :mm
+    @test (@atomic :acquire mm.supers) == [user.index] && lk_name(mm.atom) === :mm
     @test LK.lookupModule(gd, _mps(:mm)) === mm && length(gd.modules) == 4   # found, not created again
     @test LK.isCurrentModule(gd.modules, _mps(:mm)) === mm
     # the unknown flag: system's own, inherited by user

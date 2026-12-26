@@ -95,8 +95,10 @@ MUTANTS = [
          old='''        protected_predicate(gd, ld, def) && return FFALSE''',
          new='''        nothing'''),
     dict(id="NF2-C8 GP_FIND creates the procedure", file=P, targets=TC,
-         old='''    return visibleProcedure(gd, name, arity, m)         # GP_FIND: found -> out; else notfound''',
-         new='''    return resolveProcedure(gd, name, arity, m)         # GP_FIND: found -> out; else notfound'''),
+         old='''    elseif hm == GP_FIND
+        visibleProcedure(gd, name, arity, m)''',
+         new='''    elseif hm == GP_FIND
+        resolveProcedure(gd, name, arity, m)'''),
     dict(id="NF2-C9 unify_head does not strip the qualifiers", file=C, targets=TC,
          old='''        return unify_atom_compound(ld, h1, d1)''',
          new='''        return false'''),
@@ -118,6 +120,7 @@ MUTANTS = [
                     "generation, so every clause keeps its visibility (src/pl-proc.jl pl_retract1_va); the assert that broke it is gone"),
     dict(id="NF2-G2 clause: a generation is created before the predicate access", file=C, targets=TC,
          old='''        dref = pushPredicateAccessObj!(ld, gd, def)
+        dref.predicate === nothing && return FFALSE         # if ( !(dref=pushPredicateAccessObj(def)) ) return false
 
         chp_null = true''',
          new='''        next_generation!(gd, def)

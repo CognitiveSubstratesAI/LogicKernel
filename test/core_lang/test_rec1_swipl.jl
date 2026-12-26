@@ -66,7 +66,7 @@ function _re_code(ops...; tail::Vector{UInt8}=UInt8[])
         end
     end
     append!(info.code, tail)
-    return LK.record{_RE}(0, 0, info.code, _RE[])
+    return LK.record{_RE}(0, 0, UInt32(0), info.code, _RE[])
 end
 
 "The atoms `scanAtomsRecord` finds, in order."
@@ -155,7 +155,7 @@ end
     before = [r.flags for r in refs]
     @test (before[2] & LK.R_DBREF) != 0 && (before[3] & LK.R_ERASED) != 0
     @test LK.R_NOLOCK == 0x08 && (LK.R_NOLOCK & (LK.R_ERASED | LK.R_DBREF)) == 0
-    @test LK.unallocRecordList(l) === nothing
+    @test LK.unallocRecordList(gd, l) === nothing
     for (i, r) in enumerate(refs)
         @test r.record === nothing                          # freeRecordRef(r)
         @test r.flags == before[i] | LK.R_NOLOCK            # set(r->record, R_NOLOCK): the other flags stay
@@ -164,21 +164,21 @@ end
     @test l.firstRecord === refs[1] && refs[1].next === refs[2] && refs[2].next === refs[3]
     @test refs[3].next === nothing && l.lastRecord === refs[3] && refs[2].prev === refs[1]
     # a list freed twice, and an empty list, are fine
-    @test LK.unallocRecordList(l) === nothing
+    @test LK.unallocRecordList(gd, l) === nothing
     @test all(r -> r.record === nothing && (r.flags & LK.R_NOLOCK) != 0, refs)
     empty = LK.lookupRecordList(gd, _re_aw(ld, "other"))
     @test empty.firstRecord === nothing
-    @test LK.unallocRecordList(empty) === nothing
+    @test LK.unallocRecordList(gd, empty) === nothing
 end
 
 @testset "REC1 free_recordlist_symbol: the table's free_symbol, the list freed, the key unused" begin
     gd, ld, l, refs, kw = _re_list(2)
     @test all(r -> r.record !== nothing, refs)
-    @test LK.free_recordlist_symbol(kw, l) === nothing
+    @test LK.free_recordlist_symbol(gd, kw, l) === nothing
     @test all(r -> r.record === nothing && (r.flags & LK.R_NOLOCK) == LK.R_NOLOCK, refs)
     # the key word is not read: any word frees the list's references all the same
     gd2, ld2, l2, refs2, kw2 = _re_list(2)
-    @test LK.free_recordlist_symbol(LK.word(0), l2) === nothing
+    @test LK.free_recordlist_symbol(gd, LK.word(0), l2) === nothing
     @test all(r -> r.record === nothing && (r.flags & LK.R_NOLOCK) != 0, refs2)
     # no other list is touched
     gd3, ld3 = _re_db()
@@ -188,7 +188,7 @@ end
         @test LK.PL_record_az(ld3, kw3, _re_put(ld3, _res("a")), 0, LK.RECORDZ)
     end
     lz, ly = LK.lookupRecordList(gd3, kz), LK.lookupRecordList(gd3, ky)
-    @test LK.free_recordlist_symbol(kz, lz) === nothing
+    @test LK.free_recordlist_symbol(gd, kz, lz) === nothing
     @test lz.firstRecord.record === nothing
     @test ly.firstRecord.record !== nothing && (ly.firstRecord.flags & LK.R_NOLOCK) == 0
 end
@@ -207,7 +207,7 @@ end
     @test (r1.flags & LK.R_DBREF) == 0 && r1.record === rec1
     # of an erased one (record === nothing): the reference is as it was, true (the else branch: unallocRecordRef)
     LK.acquire_record(r2)
-    LK.freeRecordRef(r2)
+    LK.freeRecordRef(gd, r2)
     f2 = r2.flags
     @test r2.record === nothing && (f2 & LK.R_DBREF) != 0
     @test LK.release_record(r2) === true
@@ -287,11 +287,81 @@ end
     @test_throws ErrorException _re_scan(ld, _re_code((0x00,)))
 end
 
+"A record with the code `write(info)` writes with pl-rec.c's writers, in the external form."
+function _re_written(::Type{T}, write) where {T}
+    info = LK.compile_info{T}(UInt8[], Int[], T[], Tuple{Int, LK.word}[], 0, 0)
+    info.external = true
+    write(info)
+    return LK.record{T}(0, 0, LK.R_NOLOCK, info.code, T[])
+end
+
+"A compound of functor `f`: the argument `write(info)` writes, then the atoms `a` and `b`."
+function _re_after(::Type{T}, f::LK.word, a::LK.word, b::LK.word, write) where {T}
+    return _re_written(T, info -> begin
+        LK.addOpCode(info, LK.PL_TYPE_COMPOUND)
+        LK.addWord(info, f)
+        write(info)
+        for x in (a, b)
+            LK.addOpCode(info, LK.PL_TYPE_ATOM)
+            LK.addWord(info, x)
+        end
+    end)
+end
+
+@testset "REC1 scanAtomsRecord: every kind of pl-rec.c, an atom after each" begin
+    gd, ld = _re_db()
+    a, b = _re_aw(ld, "a"), _re_aw(ld, "b")
+    nil = ld.atom_nil_w
+    f3 = LK.getKeyEx(ld, _re_put(ld, _ref("f", _res("x"), _res("y"), _res("z"))))
+    value(v) = info -> LK._add_external_value(info, mk_gnd(_RE, v))
+    atom_of(w) = info -> LK.addAtom(ld, info, w)
+    scan(write) = _re_scan(ld, _re_after(_RE, f3, a, b, write))
+    # the bytes are the writers' own: the first opcode of each says which kind was written
+    op(write) = _re_written(_RE, write).code[1]
+    kinds = (
+        (LK.PL_TYPE_DICT, atom_of(LK.ATOM_dict), [LK.ATOM_dict]),
+        (LK.PL_TYPE_NIL, atom_of(LK.ATOM_nil), [nil]),
+        (LK.PL_TYPE_EXT_ATOM, atom_of(_re_aw(ld, "some_longer_name")), LK.word[]),
+        (LK.PL_TYPE_EXT_WATOM, atom_of(LK.lookupUCSAtom(ld.atoms, UInt32[0x3b1, 0x3b2], 2)),
+            LK.word[]),
+        (LK.PL_TYPE_EXT_FLOAT, value(1.5), LK.word[]),
+        (LK.PL_TYPE_FLOAT, info -> (info.external=false; LK.addFloat(info, 2.5)),
+            LK.word[]),
+        (LK.PL_TYPE_TAGGED_INTEGER, value(7), LK.word[]),
+        (LK.PL_REC_MPZ, value(big(10)^30), LK.word[]),
+        (LK.PL_REC_MPQ, value((big(10)^30 + 1) // big(7)), LK.word[]),
+        (LK.PL_TYPE_STRING, value("some text"), LK.word[]),
+        (LK.PL_TYPE_STRING, value("\u03b1\u03b2"), LK.word[])
+    )
+    for (code, write, found) in kinds
+        @test op(write) == code
+        @test scan(write) == [found; a; b]
+    end
+    # no writer of this port writes PL_TYPE_INTEGER (see `_add_external_value`): hand-written, as `addInt64` lays it
+    @test scan(
+        info -> begin
+            LK.addOpCode(info, LK.PL_TYPE_INTEGER)
+            LK.addInt64(info, typemax(Int64))
+        end
+    ) == [a, b]
+    # hand-written: an arity, a size and that many bytes, as pl-rec.c's scan reads an ext. compound;
+    # its one argument, the atom b, then the two atoms of the outer compound
+    @test scan(
+        info -> begin
+            LK.addOpCode(info, LK.PL_TYPE_EXT_COMPOUND)
+            LK.addSizeInt(info, 1)
+            LK.addChars(info, 3, UInt8[0x66, 0x6f, 0x6f])
+            LK.addOpCode(info, LK.PL_TYPE_ATOM)
+            LK.addWord(info, b)
+        end
+    ) == [b, a, b]
+end
+
 @testset "REC1 scanAtomsRecord: records compiled from terms (compileTermToHeap)" begin
     gd, ld = _re_db()
     a, b, c = _re_aw(ld, "a"), _re_aw(ld, "b"), _re_aw(ld, "c")
     nil = ld.atom_nil_w
-    rec(t::_RE) = LK.compileTermToHeap(ld, _re_put(ld, t))
+    rec(t::_RE) = LK.compileTermToHeap(ld, _re_put(ld, t), UInt32(0))
     x, y, z = _rev(), _rev(), _rev()
     # f(a,[b,c],X,1,Y,X,[],g(Z,Z)): the atoms a, b, c and [] twice (the end of [b,c] and the 7th argument)
     t1 = _ref("f", _res("a"), _rel(_res("b"), _res("c")), x, lk_gnd(_RE, 1), y, x,
@@ -329,7 +399,7 @@ end
     t1 = _re_put(ld, x, pvm)
     t2 = _re_put(ld, _ref("f", x, _res("a")), pvm)
     @test LK.PL_unify(ld, t1, t2)                           # X = f(X, a)
-    rec = LK.compileTermToHeap(ld, t1)
+    rec = LK.compileTermToHeap(ld, t1, UInt32(0))
     @test LK.PL_REC_CYCLE in rec.code                       # the premise
     @test _re_scan(ld, rec) == [a]
 end

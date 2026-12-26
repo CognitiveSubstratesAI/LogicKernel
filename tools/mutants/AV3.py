@@ -24,7 +24,7 @@
 #     upstream's saving; a skip that goes TOO FAR is the mutant P3.);
 #   * `updateAlerted` at `PL_open_query` / `restore_after_query` (src/pl-wam.jl): the same stale-bit argument.
 #   * AV3-P7 (survived run 40257336728) — dropping the address-entry branch (`setVar`) of unifiable's wakeup-cell
-#     restore (src/pl-prims.jl `_unifiable_restore_wakeup_cell!`, `else ld.gstack[_trail_pos(e)] = word(0)`): it is
+#     restore (src/pl-prims.jl `_unifiable_restore_wakeup_cell!`, `else _untrail!(ld, e)`): it is
 #     never taken. unifiable's bindings are made under `unify_all_trail_ptrs_cells`, which sets `mark_bar =
 #     NO_MARK_BAR` (= typemax(Int), src/pl-incl.jl), and every wakeup-list cell is changed by `registerWakeup`
 #     through `TrailAssignment!` (src/pl-attvar.jl), which for `p <= mark_bar` (src/pl-wam.jl) ALWAYS pushes the
@@ -45,23 +45,23 @@ W = "src/pl-wam.jl"
 MUTANTS = [
     # ── the run loop's check points (pl-vmi.c CHECK_WAKEUP) ──────────────────────────────────────────────
     dict(id="AV3-W1 B_UNIFY_EXIT does not check for a wakeup", file=W, targets=T,
-         old="    (ld.alerted & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP: only for non-first-var\n",
+         old="    ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP: only for non-first-var\n",
          new=""),
     dict(id="AV3-W2 B_UNIFY_VV does not check for a wakeup", file=W, targets=T,
-         old="    if buvv_rc\n        (ld.alerted & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP (AV3)\n",
+         old="    if buvv_rc\n        ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP (AV3)\n",
          new="    if buvv_rc\n"),
     dict(id="AV3-W3 B_UNIFY_VC does not check after a word constant", file=W, targets=T,
-         old="    if buvc_r == H_CONST_MATCH                      # *k == c, or bindConst(k, c)\n        (ld.alerted & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP (AV3)\n",
+         old="    if buvc_r == H_CONST_MATCH                      # *k == c, or bindConst(k, c)\n        ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP (AV3)\n",
          new="    if buvc_r == H_CONST_MATCH                      # *k == c, or bindConst(k, c)\n"),
     dict(id="AV3-W4 B_UNIFY_VC does not check after an indirect constant (float, string)", file=W, targets=T,
-         old="    if _unify_const_loc(ld, -(buvc_k + 1), buvc_c)\n        (ld.alerted & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP (AV3)\n",
+         old="    if _unify_const_loc(ld, -(buvc_k + 1), buvc_c)\n        ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP (AV3)\n",
          new="    if _unify_const_loc(ld, -(buvc_k + 1), buvc_c)\n"),
     dict(id="AV3-W5 I_ENTER does not look at the alert", file=W, targets=T,
-         old="    ld.alerted != 0 && @goto i_enter_alerted        # if ( unlikely(LD->alerted) )\n",
+         old="    (@atomic :monotonic ld.alerted) != 0 && @goto i_enter_alerted   # if ( unlikely(LD->alerted) )\n",
          new=""),
     dict(id="AV3-W6 i_enter_alerted does not check for a wakeup", file=W, targets=T,
-         old="    @label i_enter_alerted\n    (ld.alerted & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP\n",
-         new="    @label i_enter_alerted\n"),
+         old="    ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP\n    @goto next_instruction\n\n    # PORT: pl-vmi.c I_CONTEXT",
+         new="    @goto next_instruction\n\n    # PORT: pl-vmi.c I_CONTEXT"),
     dict(id="AV3-W7 check_wakeup wakes with an empty list (a stale bit)", file=W, targets=T,
          old="    ld.gstack[_attvar_head_cell(ld)] != 0 && @goto wakeup   # if ( *valTermRef(LD->attvar.head) ) ATTVAR_WAKEUP\n",
          new="    @goto wakeup\n"),
@@ -100,7 +100,7 @@ MUTANTS = [
          old="    vw = _link_val_loc!(ld, value)                          # (*value, or makeRefG(value) for an attvar)\n",
          new="    vw = value[2]\n"),
     dict(id="AV3-B1 bindConst assigns an attributed variable untrailed, with no wakeup", file=A, targets=T,
-         old="        bind_attvar_const(ld, p, c, flags)          # else return bind_attvar_const(p, c);\n",
+         old="        return bind_attvar_const(ld, p, c, flags)   # else return bind_attvar_const(p, c);\n",
          new="        _bind_const!(ld, p, c)\n"),
     # ── registerWakeup ──────────────────────────────────────────────────────────────────────────────────
     dict(id="AV3-R1 wake[2] is [] and not the value", file=A, targets=T,
@@ -128,14 +128,14 @@ MUTANTS = [
          old="        ld.gstack[h] = consPtr(wake, TAG_COMPOUND | STG_GLOBAL)  # *head = consPtr(wake, …)\n        TrailAssignment!(ld, tail)                          #   TrailAssignment(tail)\n",
          new="        ld.gstack[h] = consPtr(wake, TAG_COMPOUND | STG_GLOBAL)\n"),
     dict(id="AV3-R9 the first wakeup does not set ALERT_WAKEUP", file=A, targets=T,
-         old="        ld.alerted |= ALERT_WAKEUP                          #   LD->alerted |= ALERT_WAKEUP\n",
+         old="        @atomic :monotonic ld.alerted = (@atomic :monotonic ld.alerted) | ALERT_WAKEUP   #   LD->alerted |= ALERT_WAKEUP\n",
          new=""),
     # ── updateAlerted ───────────────────────────────────────────────────────────────────────────────────
     dict(id="AV3-U1 updateAlerted always sets the wakeup bit", file=W, targets=T,
-         old="    (ld.attvar_head != 0 && ld.gstack[_attvar_head_cell(ld)] != 0) && (mask |= ALERT_WAKEUP)\n",
+         old="            (ld.attvar_head != 0 && ld.gstack[_attvar_head_cell(ld)] != 0) &&\n                (mask |= ALERT_WAKEUP)                  # !isVar(*valTermRef(ld->attvar.head)); 0: the head is not made yet\n",
          new="    mask |= ALERT_WAKEUP\n"),
     dict(id="AV3-U2 updateAlerted never sets the wakeup bit", file=W, targets=T,
-         old="    (ld.attvar_head != 0 && ld.gstack[_attvar_head_cell(ld)] != 0) && (mask |= ALERT_WAKEUP)\n",
+         old="            (ld.attvar_head != 0 && ld.gstack[_attvar_head_cell(ld)] != 0) &&\n                (mask |= ALERT_WAKEUP)                  # !isVar(*valTermRef(ld->attvar.head)); 0: the head is not made yet\n",
          new="    nothing\n"),
     # ── saveWakeup / restoreWakeup ──────────────────────────────────────────────────────────────────────
     dict(id="AV3-V1 saveWakeup opens no frame for a pending wakeup alone", file=A, targets=T,
@@ -182,7 +182,7 @@ MUTANTS = [
          old="            _unifiable_restore_wakeup_cell!(ld)               # restore head of wakeup list\n",
          new=""),
     dict(id="AV3-P8 unifiable does not give a restored cell its old value (value entry)", file=P, targets=T,
-         old="        ld.gstack[_trail_pos(a)] = ld.gstack[trailValP(e)]    #   *tt->address = trailVal(p)\n",
+         old="        _untrail_value!(ld, a, ld.gstack[trailValP(e)])       #   *tt->address = trailVal(p)\n",
          new="        nothing\n"),
     # ── added in AV3's first run: compare, ==, variant and the answer export on an attributed variable ──
     dict(id="AV3-C1 compare_primitives_cells takes an attributed variable for an atomic", file=P, targets=T,
@@ -198,6 +198,6 @@ MUTANTS = [
          old="            av = k1 == DU_ATTVAR                # al = valPAttVar(wl), ar = valPAttVar(wr) (AV3)\n",
          new="            av = false\n"),
     dict(id="AV3-E1 the answer export reads an attributed variable as a compound", file="src/pl-comp.jl", targets=T,
-         old="    k == DU_ATTVAR && return _export_var!(ex, p)   # an attributed variable: a variable outside (AV3)\n",
-         new=""),
+         old="    if k == DU_ATTVAR       # an attributed variable: a variable outside (AV3)",
+         new="    if false       # an attributed variable: a variable outside (AV3)"),
 ]

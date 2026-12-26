@@ -63,12 +63,21 @@ function _number_free!(ld::PL_local_data, k::Int)::Nothing
     return nothing
 end
 
+# PORT: pl-arith.h argvArithStack
+# DIVERGES: returns the INDEX in `ld.arith_numbers` of the `n`th number from the top (upstream: a pointer `top - n`), so the
+# first of `n` arguments is at the result and the others follow at `+1`, `+2`, … as upstream's `Number` arithmetic.
+"The index in `ld.arith_numbers` of the first of the top `n` numbers of the arithmetic stack (pl-arith.h)."
+function argvArithStack(ld::PL_local_data, n::Int)::Int
+    @assert ld.arith_top - n >= 0                       # assert(LD->arith.stack.top - n >= LD->arith.stack.base)
+    return ld.arith_top - n + 1
+end
+
 # PORT: pl-arith.c freeArithLocalData
 # DIVERGES: MEMORY: the pool (`ld.arith_numbers`, upstream's `arith.stack.base`) and the Mersenne twister
 # state (`ld.random_state`, upstream's `arith.random.state`, empty = not `initialised`) are emptied, where
 # upstream `PL_free`s the stack and `gmp_randclear`s the state; the vectors' memory is Julia's GC's. THREAD:
-# touches only the local data it is given, so it is safe for a thread's own at its end. Nothing calls it
-# yet: the kernel has no `freeLocalData` (pl-setup.c) counterpart.
+# touches only the local data it is given, so it is safe for a thread's own at its end. Its caller is
+# `freePrologLocalData!` (src/pl-setup.jl).
 "Free the arithmetic part of a local data (pl-arith.c `freeArithLocalData`): the number pool and the random state."
 function freeArithLocalData(ld::PL_local_data)::Nothing
     empty!(ld.arith_numbers)                                # PL_free(ld->arith.stack.base)
@@ -149,6 +158,23 @@ const const_nan = NaN
 "SWI-Prolog's canonical NaN, `1.5NaN` (pl-arith.c): every NaN stored in a term is this one."
 PL_nan()::Float64 = const_nan
 
+# PORT: pl-arith.c nan15
+# DIVERGES: the local data is an argument (`str_number` builds numbers through it, and a kernel function has no
+# `GET_LD`); the text is a NUL-ended byte vector, where upstream's is a C string literal read through its pointer,
+# and the number is a fresh record, where upstream's is a C local. `const_nan` is the value this returns (above).
+"The NaN `str_number` reads `1.5NaN` as (pl-arith.c): the canonical one `initArith` stores in `const_nan`."
+function nan15(ld::PL_local_data{T})::Float64 where {T}
+    n = number()
+    b = Vector{UInt8}(codeunits("1.5NaN\0"))
+    rc, _ = str_number(ld, b, 1, n, UInt32(0))
+    if rc == NUM_OK
+        @assert isnan(n.f)
+        return n.f
+    end
+    @assert false
+    return NaN
+end
+
 # PORT: pl-arith.c check_float
 "Check a float result against the float flags (pl-arith.c): NaN, subnormal, infinite."
 function check_float(ld::PL_local_data, n::number)::Bool
@@ -174,9 +200,30 @@ function check_float(ld::PL_local_data, n::number)::Bool
 end
 
 # PORT: pl-arith.c check_mpq
-# DIVERGES: `max_rational_size` is unlimited (its default), so there is nothing to check.
-"Check a rational result against `max_rational_size` (pl-arith.c): unlimited."
-check_mpq(n::number)::Bool = true
+# DIVERGES: the size of a part is its limb count, `abs(x.size)` of Julia's `BigInt` (its `_mp_size` field, as
+# `MPZ_LIMB_SIZE`; a `BigInt` is GMP's `mpz_t`); `promoteToFloatNumber`'s result is not read (upstream does not read it).
+"Check a rational result against `max_rational_size` (pl-arith.c): the `float` action turns it into a float, `error` raises the tripwire."
+function check_mpq(ld::PL_local_data{T}, r::number)::Bool where {T}
+    sz = ld.arith_max_rational_size
+    if sz != typemax(UInt64)                                    # (sz=LD->arith.rat.max_rational_size) != (size_t)-1
+        szn = abs(Int(numerator(r.mpq).size))                   # MPZ_LIMB_SIZE(mpq_numref(r->value.mpq))
+        szd = abs(Int(denominator(r.mpq).size))
+        if UInt64(szn + szd) * UInt64(sizeof(Base.GMP.Limb)) > sz
+            action = ld.arith_max_rational_size_action
+            if sym_key(action) == sym_key(mk_sym(T, :float))
+                promoteToFloatNumber(ld, r)
+            elseif sym_key(action) == sym_key(mk_sym(T, :error))
+                return PL_error(
+                    ld, "", 0, "requires more than max_rational_size bytes",
+                    ERR_AR_TRIPWIRE, mk_sym(T, :max_rational_size), r
+                )
+            else
+                @assert false
+            end
+        end
+    end
+    return true
+end
 
 # PORT: pl-arith.c int_too_big
 # (L1f f2: the global stack's overflow, as upstream — `outOfStack(global, STACK_OVERFLOW_RAISE)`)
@@ -192,6 +239,9 @@ int_bits_ok(ld::PL_local_data, bits::UInt64)::Bool =
     bits <= 10000 || bits ÷ 8 <= maxBigIntSize(ld)
 
 # PORT: pl-arith.c check_int_bits
+# The size is an upper bound of the result's bits; `max_integer_size` is checked on the result (`gmp_check_number`), as GMP's
+# allocator checks the block it allocates, not this estimate (swipl 10.1.20: `2**8000`, estimated at 2000 bytes, passes under 1100;
+# `1<<100000000000` under a limit of 1000 raises the stack's resource error, not the tripwire).
 "`int_bits_ok`, else `int_too_big` (pl-arith.c)."
 check_int_bits(ld::PL_local_data, bits::UInt64)::Bool =
     int_bits_ok(ld, bits) ? true : int_too_big(ld)
@@ -203,14 +253,14 @@ promoteIntNumber(n::number)::Bool = promoteToMPZNumber(n)
 
 # PORT: pl-arith.c ar_rdiv_mpz
 "`n1 / n2` of two big integers as an exact number (pl-arith.c): an integer if it divides, else a rational."
-function ar_rdiv_mpz(n1::number, n2::number, r::number)::Bool
+function ar_rdiv_mpz(ld::PL_local_data, n1::number, n2::number, r::number)::Bool
     if rem(n1.mpz, n2.mpz) == 0                         # mpz_divisible_p
         r.type = V_MPZ
         r.mpz = div(n1.mpz, n2.mpz)                     # mpz_divexact
     else
         r.type = V_MPQ
         r.mpq = n1.mpz // n2.mpz                        # mpq_canonicalize
-        return check_mpq(r)
+        return check_mpq(ld, r)
     end
     return true
 end
@@ -235,7 +285,7 @@ function ar_add_si(ld::PL_local_data, n::number, add::Int64)::Bool
         n.mpq = Rational{BigInt}(
             numerator(n.mpq) + denominator(n.mpq) * add, denominator(n.mpq)
         )
-        return check_mpq(n)
+        return check_mpq(ld, n)
     end
     n.f += Float64(add)                                     # V_FLOAT
     return check_float(ld, n)
@@ -263,7 +313,7 @@ function pl_ar_add(ld::PL_local_data, n1::number, n2::number, r::number)::Bool
     elseif t === V_MPQ
         r.type = V_MPQ
         r.mpq = n1.mpq + n2.mpq                             # mpq_add
-        return check_mpq(r)
+        return check_mpq(ld, r)
     end
     r.f = n1.f + n2.f                                       # V_FLOAT
     r.type = V_FLOAT
@@ -292,7 +342,7 @@ function ar_minus(ld::PL_local_data, n1::number, n2::number, r::number)::Bool
     elseif t === V_MPQ
         r.type = V_MPQ
         r.mpq = n1.mpq - n2.mpq                             # mpq_sub
-        return check_mpq(r)
+        return check_mpq(ld, r)
     end
     r.f = n1.f - n2.f                                       # V_FLOAT
     r.type = V_FLOAT
@@ -328,7 +378,7 @@ function ar_mul(ld::PL_local_data, n1::number, n2::number, r::number)::Bool
     elseif t === V_MPQ
         r.type = V_MPQ
         r.mpq = n1.mpq * n2.mpq                             # mpq_mul
-        return check_mpq(r)
+        return check_mpq(ld, r)
     end
     r.f = n1.f * n2.f                                       # V_FLOAT
     r.type = V_FLOAT
@@ -337,7 +387,7 @@ end
 
 # PORT: pl-arith.c ar_u_minus
 "`-/1` (pl-arith.c `ar_u_minus`): `r = -n1`; the most negative integer becomes a bigint."
-function ar_u_minus(n1::number, r::number)::Bool
+function ar_u_minus(ld::PL_local_data, n1::number, r::number)::Bool
     r.type = n1.type
     t = n1.type
     if t === V_INTEGER
@@ -354,7 +404,7 @@ function ar_u_minus(n1::number, r::number)::Bool
         r.mpz = -n1.mpz                                     # mpz_neg
     elseif t === V_MPQ
         r.mpq = -n1.mpq                                     # mpq_neg
-        return check_mpq(r)
+        return check_mpq(ld, r)
     else
         r.f = isnan(n1.f) ? n1.f : -n1.f                    # V_FLOAT
         r.type = V_FLOAT
@@ -593,7 +643,7 @@ function ar_divide(ld::PL_local_data, n1::number, n2::number, r::number)::Bool
             if truePrologFlag(ld, PLFLAG_RATIONAL)
                 promoteToMPZNumber(n1)
                 promoteToMPZNumber(n2)
-                return ar_rdiv_mpz(n1, n2, r)
+                return ar_rdiv_mpz(ld, n1, n2, r)
             end
         elseif t === V_MPZ
             iszero(n2.mpz) && return check_zero_div(ld, ar_sign_i(n1), r, "/", 2)
@@ -602,12 +652,12 @@ function ar_divide(ld::PL_local_data, n1::number, n2::number, r::number)::Bool
                 r.mpz = div(n1.mpz, n2.mpz)                 # mpz_divexact
                 return true
             end
-            truePrologFlag(ld, PLFLAG_RATIONAL) && return ar_rdiv_mpz(n1, n2, r)
+            truePrologFlag(ld, PLFLAG_RATIONAL) && return ar_rdiv_mpz(ld, n1, n2, r)
         elseif t === V_MPQ
             iszero(numerator(n2.mpq)) && return check_zero_div(ld, ar_sign_i(n1), r, "/", 2)
             r.type = V_MPQ
             r.mpq = n1.mpq / n2.mpq                         # mpq_div
-            return check_mpq(r)
+            return check_mpq(ld, r)
         end                                                 # V_FLOAT: break
     end
     # TBD: How to handle Q?
@@ -786,7 +836,7 @@ end
 
 # PORT: pl-arith.c ar_copysign
 "`copysign/2` (pl-arith.c `ar_copysign`): the magnitude of `n1` with the sign of `n2`."
-function ar_copysign(n1::number, n2::number, r::number)::Bool
+function ar_copysign(ld::PL_local_data, n1::number, n2::number, r::number)::Bool
     if n1.type === V_FLOAT && n2.type === V_FLOAT
         if isnan(n1.f)
             r.f = const_nan
@@ -796,7 +846,7 @@ function ar_copysign(n1::number, n2::number, r::number)::Bool
         r.type = V_FLOAT
     else
         if ar_signbit(n1) != ar_signbit(n2)
-            return ar_u_minus(n1, r)
+            return ar_u_minus(ld, n1, r)
         else
             cpNumber(r, n1)
         end
@@ -917,6 +967,9 @@ function ar_gcd(ld::PL_local_data, n1::number, n2::number, r::number)::Bool
 end
 
 # PORT: pl-arith.c ar_disjunct
+# DIVERGES: (pl-arith.c BINAIRY_INT_FUNCTION) the macro (pl-arith.c:2258) makes `ar_disjunct`,
+# `ar_conjunct` and `ar_xor` (the `O_BIGNUM` arm, V_INTEGER and V_MPZ): each is written out as the
+# expansion (the macro's name is in its docstring), where upstream instantiates one body.
 "`\\//2` (pl-arith.c `ar_disjunct`, BINAIRY_INT_FUNCTION): bitwise or."
 function ar_disjunct(
     ld::PL_local_data{T}, n1::number, n2::number, r::number
@@ -1360,6 +1413,11 @@ end
 _libm_sqrt(x::Float64)::Float64 = ccall((:sqrt, LIBM), Float64, (Float64,), x)
 
 # PORT: pl-arith.c ar_sin
+# DIVERGES: (pl-arith.c UNAIRY_FLOAT_FUNCTION) the macro makes `ar_sin`, `ar_cos`, `ar_tan`, `ar_atan`,
+# `ar_exp`, `ar_sinh`, `ar_cosh`, `ar_tanh`, `ar_asinh`, `ar_acosh`, `ar_atanh`, `ar_erf` and `ar_erfc`
+# (instantiated at pin lines 2242-2254) from one body: `promoteToFloatNumber`, the libm call, `check_float`. Each of
+# the 13 is written out as that expansion (the macro's name is in its docstring), where upstream
+# instantiates the body.
 "`sin/1` (pl-arith.c `ar_sin`, UNAIRY_FLOAT_FUNCTION)."
 function ar_sin(ld::PL_local_data, n1::number, r::number)::Bool
     promoteToFloatNumber(ld, n1) || return false
@@ -1405,6 +1463,8 @@ function ar_exp(ld::PL_local_data, n1::number, r::number)::Bool
 end
 
 # PORT: pl-arith.c ar_atan2
+# DIVERGES: (pl-arith.c BINAIRY_FLOAT_FUNCTION) the macro (pl-arith.c:2256) makes `ar_atan2` alone:
+# its expansion is written out here, as the 13 members of `UNAIRY_FLOAT_FUNCTION` are (see `ar_sin`).
 "`atan/2` and `atan2/2` (pl-arith.c `ar_atan2`, BINAIRY_FLOAT_FUNCTION): the angle of the point `(n2, n1)`."
 function ar_atan2(ld::PL_local_data, n1::number, n2::number, r::number)::Bool
     (promoteToFloatNumber(ld, n1) && promoteToFloatNumber(ld, n2)) || return false
@@ -1468,8 +1528,8 @@ end
 # `CpuTime` is src/os/pl-os.jl's (pl-os.c), since Y1: it was here, as a `clock_gettime` of its own.
 # PORT: pl-arith.c ar_cputime
 "`cputime/0` (pl-arith.c `ar_cputime`): the CPU seconds the process has used."
-function ar_cputime(r::number)::Bool
-    r.f = CpuTime(CPU_USER)
+function ar_cputime(ld::PL_local_data, r::number)::Bool
+    r.f = CpuTime(ld, CPU_USER)
     r.type = V_FLOAT
     return true
 end
@@ -1642,12 +1702,21 @@ function seed_from_dev(ld::PL_local_data, dev::String)::Bool
     return done
 end
 
+# PORT: pl-arith.c seed_from_crypt_context
+# DIVERGES: the `#ifdef __WINDOWS__` arm (`CryptAcquireContext`/`CryptGenRandom`) has no code here; the kernel
+# runs on POSIX, so this is upstream's `#else` arm: `return false`. Kept as a function so `seed_random` reads
+# as upstream's three-way `&&` chain.
+"Seed the generator from the Windows crypto context (pl-arith.c): always false here (the POSIX arm)."
+function seed_from_crypt_context(ld::PL_local_data)::Bool
+    return false
+end
+
 # PORT: pl-arith.c seed_random
-# DIVERGES: `seed_from_crypt_context` is the Windows arm (nothing here: false).
-"Seed the generator from the system (pl-arith.c `seed_random`): the devices, else the wall clock."
+"Seed the generator from the system (pl-arith.c `seed_random`): the devices, the crypt context, else the wall clock."
 function seed_random(ld::PL_local_data)::Nothing
-    if !seed_from_dev(ld, "/dev/urandom") && !seed_from_dev(ld, "/dev/random")
-        key = reinterpret(UInt64, WallTime())               # key ^= u.l[i]: one long per double
+    if !seed_from_dev(ld, "/dev/urandom") && !seed_from_dev(ld, "/dev/random") &&
+        !seed_from_crypt_context(ld)
+        key = reinterpret(UInt64, WallTime(ld))               # key ^= u.l[i]: one long per double
         _mt_randseed!(ld.random_state, BigInt(key))         # gmp_randseed_ui
     end
     return nothing
@@ -1697,7 +1766,7 @@ function ar_random(ld::PL_local_data{T}, n1::number, r::number)::Bool where {T}
 end
 
 # ORIGINAL: upstream's `PL_get_number` answers `V_MPZ` for an integer beyond the tagged range
-# (`max_tagged_integer`, 2^56-1 at the pin); the kernel's term layer holds every `Int64` as `V_INTEGER`
+# (`max_tagged_integer`: 2^56-1 at the pin, 2^55-1 at af9e2e7e); the kernel's term layer holds every `Int64` as `V_INTEGER`
 # (`get_rational`). `set_random/1` takes the two as upstream takes the `V_MPZ`.
 "Whether `n` is a `V_INTEGER` past the tagged range (an upstream `V_MPZ`)."
 _is_big_int64(n::number)::Bool =
@@ -1905,9 +1974,10 @@ function pow64(m::Int64, n::Int64)::Tuple{Bool, Int64}
     return (true, res)
 end
 
-# DIVERGES: `LD->arith.rat.max_rational_size_action`, nonzero (`ATOM_error`) by default: an inexact
-# rational power is then computed as a float (`maybe_real_mpq`); zero would raise `int_too_big`.
-"Whether `max_rational_size_action` is set (pl-arith.c): `error`, its default."
+# DIVERGES: `LD->arith.rat.max_rational_size_action` is an atom, `error` or `float` (AR1-D), never 0: upstream's
+# test (pl-arith.c:2596) is always true, an inexact rational power is computed as a float (`maybe_real_mpq`);
+# the `int_too_big` arm is dead as it is upstream.
+"Whether `max_rational_size_action` is set (pl-arith.c): always (an atom, `error` or `float`)."
 const MAX_RATIONAL_SIZE_ACTION = true
 
 # ar_pow's `doreal_mpq:` — a float base to a rational power (the branch also takes the other bases
@@ -2007,7 +2077,7 @@ function _ar_pow_mpq_int(
         pd = mpz_set_num(ndp)
         r.type = V_MPQ
         r.mpq = exp_sign > 0 ? pr // pd : pd // pr          # mpq_canonicalize
-        rc = check_mpq(r)
+        rc = check_mpq(ld, r)
     end
     _number_free!(ld, 5)
     return rc
@@ -2130,7 +2200,7 @@ function ar_pow(ld::PL_local_data, n1::number, n2::number, r::number)::Bool
             if exp_sign == -1                               # create mpq=1/r->value
                 r.type = V_MPQ
                 r.mpq = BigInt(1) // pw                     # mpq_set_z, mpq_inv
-                return check_mpq(r)
+                return check_mpq(ld, r)
             end
             return true
         elseif t === V_MPQ
@@ -2151,7 +2221,7 @@ function ar_pow(ld::PL_local_data, n1::number, n2::number, r::number)::Bool
             rc2 != 0 && return _ar_pow_maybe_real_mpq(ld, n1, n2, r)
             r.type = V_MPQ
             r.mpq = exp_sign == -1 ? pd // pn : pn // pd    # mpq_inv
-            return check_mpq(r)
+            return check_mpq(ld, r)
         end
         if n1.f == 0.0                                      # V_FLOAT: general case of 0.0**X
             return _ar_pow_doreal(ld, n1, n2, exp_sign, r)
@@ -2396,7 +2466,7 @@ function ar_rationalize(ld::PL_local_data, n1::number, r::number)::Bool
     isinf(f) && return PL_error(ld, ERR_AR_RAT_OVERFLOW)    # FP_INFINITE
     r.mpq = mpq_set_double(f)
     r.type = V_MPQ
-    return check_mpq(r)
+    return check_mpq(ld, r)
 end
 
 # PORT: pl-incl.h ratNumber
@@ -2410,14 +2480,14 @@ function ar_rdiv(ld::PL_local_data{T}, n1::number, n2::number, r::number)::Bool 
         promoteToMPZNumber(n1)
         promoteToMPZNumber(n2)
         iszero(n2.mpz) && return PL_error(ld, "/", 2, "", ERR_DIV_BY_ZERO)
-        return ar_rdiv_mpz(n1, n2, r)
+        return ar_rdiv_mpz(ld, n1, n2, r)
     elseif ratNumber(n1) && ratNumber(n2)
         promoteToMPQNumber(ld, n1)
         promoteToMPQNumber(ld, n2)
         iszero(numerator(n2.mpq)) && return PL_error(ld, "/", 2, "", ERR_DIV_BY_ZERO)
         r.type = V_MPQ
         r.mpq = n1.mpq / n2.mpq                             # mpq_div
-        return check_mpq(r)
+        return check_mpq(ld, r)
     elseif !ratNumber(n1)
         return PL_error(ld, "rdiv", 2, "", ERR_AR_TYPE, mk_sym(T, :rational), n1)
     end
@@ -2745,6 +2815,48 @@ const _AR_OR = Symbol("\\/")
 const _AR_NEG = Symbol("\\")
 const _AR_POW = Symbol("**")
 
+# The table `GD->arith.functions` (a C array of `ArithF` pointers indexed by the functor table's index).
+"A registry of arithmetic functions: the functor `(name, arity)` to its entry (1-based) in `ar_funcdefs`."
+const ArithFunctionTable = Dict{Tuple{Symbol, Int}, Int}
+
+# PORT: pl-arith.c registerFunction
+# DIVERGES: the table is a `Dict` filled by the caller (upstream: `GD->arith.functions`, a C array grown by
+# doubling from 512 entries and indexed by `indexFunctor(f)`; the kernel has no functor table and no function
+# pointers). `func` is the entry's 1-based position in `ar_funcdefs`, which `_ar_call0` .. `_ar_call3` call.
+# The index returned is that of `indexArithFunction` (0-based position in `ar_funcdefs`), -1 for a functor with
+# no entry there. Nothing in the evaluator reads this table: `isCurrentArithFunction` scans `ar_funcdefs`
+# (file header), so the three table functions (`registerFunction`, `registerBuiltinFunctions`, `cleanupArith`)
+# are a declared-equivalent candidate.
+"Register `func` (an `ar_funcdefs` entry) for the functor `f` in `functions` (pl-arith.c); the functor's index."
+function registerFunction(
+    functions::ArithFunctionTable, f::Tuple{Symbol, Int}, func::Int
+)::Int
+    functions[f] = func
+    for k in 1:length(ar_funcdefs)
+        ar_funcdefs[k] == f && return k - 1
+    end
+    return -1
+end
+
+# PORT: pl-arith.c registerBuiltinFunctions
+# DIVERGES: see `registerFunction`; upstream walks `ar_funcdefs[]` (its `ADD` rows), here the ported entries.
+"Register every entry of `ar_funcdefs` in `functions` (pl-arith.c `registerBuiltinFunctions`)."
+function registerBuiltinFunctions(functions::ArithFunctionTable)::Nothing
+    for k in 1:length(ar_funcdefs)
+        registerFunction(functions, ar_funcdefs[k], k)
+    end
+    return nothing
+end
+
+# PORT: pl-arith.c cleanupArith
+# DIVERGES: only the function table is cleared (`freeHeap(GD->arith.functions, ...)`, the arrays set to 0); the
+# `#ifdef O_INHIBIT_FP_SIGNALS` arm (`fpresetsticky`, `fpsetmask`, BSD/Solaris) has no code here.
+"Empty the function table `functions` (pl-arith.c `cleanupArith`)."
+function cleanupArith(functions::ArithFunctionTable)::Nothing
+    empty!(functions)
+    return nothing
+end
+
 # PORT: pl-arith.c isCurrentArithFunction
 # DIVERGES: the function is `ar_funcdefs`' entry for the name's key and the arity, 0 for none —
 # where upstream indexes GD's table by the functor (see the file header).
@@ -2759,7 +2871,9 @@ end
 
 # The call of `ar_funcdefs` entry `k` (upstream's `(*(ArithF2)f)(a0, a1, n)` and arity 1, 0 and 3), by
 # the entry's name.
-function _ar_call2(ld::PL_local_data, k::Int, a0::number, a1::number, r::number)::Bool
+function _ar_call2_dispatch(
+    ld::PL_local_data, k::Int, a0::number, a1::number, r::number
+)::Bool
     f = ar_funcdefs[k][1]
     f === :+ && return pl_ar_add(ld, a0, a1, r)
     f === :- && return ar_minus(ld, a0, a1, r)
@@ -2779,7 +2893,7 @@ function _ar_call2(ld::PL_local_data, k::Int, a0::number, a1::number, r::number)
     f === :xor && return ar_xor(ld, a0, a1, r)
     (f === :^ || f === _AR_POW) && return ar_pow(ld, a0, a1, r)
     (f === :atan || f === :atan2) && return ar_atan2(ld, a0, a1, r)
-    f === :copysign && return ar_copysign(a0, a1, r)
+    f === :copysign && return ar_copysign(ld, a0, a1, r)
     f === :rdiv && return ar_rdiv(ld, a0, a1, r)                # arith-c
     f === :cmpr && return ar_cmpr(ld, a0, a1, r)
     f === :maxr && return ar_maxr(a0, a1, r)
@@ -2789,9 +2903,9 @@ function _ar_call2(ld::PL_local_data, k::Int, a0::number, a1::number, r::number)
     f === :roundtoward && return ar_roundtoward(ld, a0, a1, r)
     return ar_getbit(ld, a0, a1, r)                         # :getbit
 end
-function _ar_call1(ld::PL_local_data, k::Int, a0::number, r::number)::Bool
+function _ar_call1_dispatch(ld::PL_local_data, k::Int, a0::number, r::number)::Bool
     f = ar_funcdefs[k][1]
-    f === :- && return ar_u_minus(a0, r)
+    f === :- && return ar_u_minus(ld, a0, r)
     f === :+ && return ar_u_plus(a0, r)
     f === :abs && return ar_abs(a0, r)
     f === :sign && return ar_sign(a0, r)
@@ -2832,6 +2946,69 @@ function _ar_call1(ld::PL_local_data, k::Int, a0::number, r::number)::Bool
     f === :popcount && return ar_popcount(ld, a0, r)
     return ar_eval(a0, r)                                   # :eval
 end
+# ORIGINAL: the limbs of an integer operand as GMP sees them (`mpz` size): none for zero, one for a `V_INTEGER`
+# (upstream promotes it to a one-limb `mpz`), else the limbs of the magnitude.
+_ar_operand_limbs(n::number)::UInt64 =
+    if n.type === V_INTEGER
+        n.i == 0 ? UInt64(0) : UInt64(1)
+    else
+        iszero(n.mpz) ? UInt64(0) : _mpz_limbs(n.mpz)
+    end
+
+# ORIGINAL: the limbs of the block GMP's allocator is asked for by `f` on two integer operands, as the pin's GMP allocates the
+# result before it knows its size (`MPZ_REALLOC` of a bound taken from the OPERANDS, then `mp_alloc` -> `gmp_check_size`).
+# Measured on swipl 10.1.20 (the probes are in evidence/AR1DIFF1/): `mpz_add`/`mpz_sub` (aors.h) ask for `max(un, vn) + 1` limbs
+# (`(1<<4000)*(1<<4000)-1`, a result of 125 limbs from an operand of 126, asks for 127: raises under 1016), `mpz_mul` for `un + vn`
+# (none when an operand is zero), `mpz_mul_2exp` for `un + cnt/64 + 1`, `mpz_fdiv_q_2exp` for `un - cnt/64 + 1` while `un - cnt/64`
+# is positive (`((1<<4000)*(1<<4000)) >> 1` asks for 127: raises under 1016; shifted by 64, 126). A negative shift count turns
+# the direction round, as `ar_shift` does. The temporaries inside `mpn_mul` (`TMP_ALLOC`, alloca below 64 KiB) do not reach `mp_alloc`.
+# Zero when `f` is another function, an operand is not an integer, or no block is asked for; the caller then checks the result.
+function _ar_gmp_alloc_limbs(f::Symbol, a0::number, a1::number)::UInt64
+    (a0.type === V_INTEGER || a0.type === V_MPZ) || return UInt64(0)
+    (a1.type === V_INTEGER || a1.type === V_MPZ) || return UInt64(0)
+    u = _ar_operand_limbs(a0)
+    if f === :+ || f === :-
+        v = _ar_operand_limbs(a1)
+        return max(u, v) + 1
+    elseif f === :*
+        v = _ar_operand_limbs(a1)
+        return (u == 0 || v == 0) ? UInt64(0) : u + v
+    elseif f === :<< || f === :>>
+        u == 0 && return UInt64(0)                          # a shift of 0 is 0 (`ar_shift`)
+        if a1.type === V_INTEGER
+            s = a1.i
+        else
+            (a1.mpz < typemin(Int64) || a1.mpz > typemax(Int64)) && return UInt64(0)   # `shift_to_far`
+            s = Int64(a1.mpz)
+        end
+        left = f === :<<
+        if s < 0
+            s == typemin(Int64) && return UInt64(0)
+            s = -s
+            left = !left
+        end
+        cnt = reinterpret(UInt64, s) >> 6                   # cnt / GMP_NUMB_BITS
+        left && return u + cnt + 1                          # mpz_mul_2exp: `un + limb_cnt + 1`
+        return u > cnt ? u - cnt + 1 : UInt64(0)            # mpz_fdiv_q_2exp: `wn = un - limb_cnt`, `wn + 1`
+    end
+    return UInt64(0)
+end
+
+# The call of an `ar_funcdefs` entry with the size of its result checked against `max_integer_size` (`gmp_check_number`:
+# upstream's check is GMP's allocator, see `gmp_check_size`). The integer functions `+`, `-`, `*`, `<<` and `>>` are checked on
+# the size GMP asks its allocator for (`_ar_gmp_alloc_limbs`), the other functions on the result.
+function _ar_call2(ld::PL_local_data, k::Int, a0::number, a1::number, r::number)::Bool
+    _ar_call2_dispatch(ld, k, a0, a1, r) || return false
+    ld.gmp_max_integer_size == typemax(UInt64) && return true
+    f = ar_funcdefs[k][1]
+    limbs = _ar_gmp_alloc_limbs(f, a0, a1)
+    limbs == 0 || return gmp_check_size(ld, limbs * 8)
+    return gmp_check_number(ld, r)
+end
+function _ar_call1(ld::PL_local_data, k::Int, a0::number, r::number)::Bool
+    _ar_call1_dispatch(ld, k, a0, r) || return false
+    return gmp_check_number(ld, r)
+end
 # The call of the arity-0 `ar_funcdefs` entry `k` (upstream's `(*(ArithF0)f)(n)`), by the entry's name.
 function _ar_call0(ld::PL_local_data, k::Int, r::number)::Bool
     f = ar_funcdefs[k][1]
@@ -2841,13 +3018,14 @@ function _ar_call0(ld::PL_local_data, k::Int, r::number)::Bool
     f === :inf && return ar_inf(r)
     f === :nan && return ar_nan(r)
     f === :random_float && return ar_random_float(ld, r)
-    return ar_cputime(r)                                    # :cputime
+    return ar_cputime(ld, r)                                    # :cputime
 end
 # The call of the arity-3 `ar_funcdefs` entry `k` (upstream's `(*(ArithF3)f)(a0, a1, a2, n)`): `powm/3`.
 function _ar_call3(
     ld::PL_local_data, k::Int, a0::number, a1::number, a2::number, r::number
 )::Bool
-    return ar_powm(ld, a0, a1, a2, r)
+    ar_powm(ld, a0, a1, a2, r) || return false
+    return gmp_check_number(ld, r)
 end
 
 # ── virtual machine support (pl-arith.c, `#if O_COMPILE_ARITH`) ──────────────────────────────────
@@ -2880,7 +3058,7 @@ end
 # DIVERGES: the arithmetic stack is the local data's pool of numbers (`_number_alloc!`; the arguments
 # are the top `argc` of it, the LAST one pushed is the first argument: `a0 = arith_numbers[arith_top]`
 # as `_evalExpression_walk`'s). The result is computed in a pool record above the arguments, then moved
-# to the place of the first one (`popArgvArithStack`, `pushArithStack`). `sysError` is a Julia `error`.
+# to the place of the first one (`popArgvArithStack`, `pushArithStack`).
 # `clearNumber` has nothing to clear: the values are immutable.
 "`A_FUNC0` .. `A_FUNC`: run function `findex` on the top `argc` numbers of the arithmetic stack, push the result (pl-arith.c)."
 function ar_func_n(ld::PL_local_data, findex::Int, argc::Int)::Bool
@@ -2899,7 +3077,7 @@ function ar_func_n(ld::PL_local_data, findex::Int, argc::Int)::Bool
                 ld, k, a0, ld.arith_numbers[top - 1], ld.arith_numbers[top - 2], r
             )
         else
-            error("Too many arguments to arithmetic function")    # sysError
+            rval = sysError(ld, "Too many arguments to arithmetic function")
         end
     else
         rval = _ar_call0(ld, k, r)
@@ -3126,7 +3304,7 @@ function _evalExpression_walk(
             PL_error(ld, ERR_NOT_EVALUABLE, (mk_sym(T, Symbol("\$expr")), arity - 1))
             @goto error
         else
-            push!(stack, (p << 1) | Int(walk_ref))          # pushForMark(&term_stack, p, walk_ref)
+            arith_pushForMark(stack, p, walk_ref)           # pushForMark(&term_stack, p, walk_ref)
             pushed += 1
             if pushed % 1024 == 0 && pushed > 1000 && !known_acyclic
                 if is_acyclic_cells(ld, start)
@@ -3156,8 +3334,7 @@ function _evalExpression_walk(
     end
     p == start && @goto done                                # a leaf: n == result
     if walk_ref                                             # popForMark(&term_stack, &p, &walk_ref)
-        e = pop!(stack)
-        p, walk_ref = e >> 1, (e & 1) != 0
+        p, walk_ref = arith_popForMark(stack)
     end
     cpNumber(_number_alloc!(ld), n_tmp)                     # pushSegStack(&arg_stack, n_tmp)
     @label step_back
@@ -3188,20 +3365,18 @@ function _evalExpression_walk(
         ld.arith_top = top - 2                              # popTopOfSegStack, twice
         moveNumber(a2, n_tmp)                               # moveNumber(n2, n)
     end
-    e = pop!(stack)                                         # popForMark(&term_stack, &p, &walk_ref)
-    p, walk_ref = e >> 1, (e & 1) != 0
+    p, walk_ref = arith_popForMark(stack)                   # popForMark(&term_stack, &p, &walk_ref)
     if p == start
         moveNumber(result, n_tmp)                           # moveNumber(result, n)
         @goto done
     end
     if walk_ref
-        e = pop!(stack)
-        p, walk_ref = e >> 1, (e & 1) != 0
+        p, walk_ref = arith_popForMark(stack)
     end
     @goto step_back
     @label read_p                                           # an argument cell, not dereferenced
     if isRef(ld.gstack[p])                                  # TAG_REFERENCE
-        push!(stack, (p << 1) | Int(walk_ref))              # pushForMark(&term_stack, p, walk_ref)
+        arith_pushForMark(stack, p, walk_ref)               # pushForMark(&term_stack, p, walk_ref)
         walk_ref = true
     end
     k, w, p = _deref_loc(ld, p)                             # deRef(p)
@@ -3214,6 +3389,26 @@ function _evalExpression_walk(
     resize!(stack, sbase)                                   # clearSegStack(&term_stack)
     ld.arith_top = mark                                     # popSegStack(&arg_stack, …)
     return false
+end
+
+# PORT: pl-arith.c pushForMark as arith_pushForMark
+# DIVERGES: MEMORY: `stack` is a `Vector{Int}` of `(loc << 1) | wr` (upstream's `ptr2word(p)|wr` on a `segstack`), grown
+# by `push!`, which cannot fail (an out-of-memory is a Julia `OutOfMemoryError`), so the result is always `true`
+# (upstream's false from `pushSegStack` is never written here). pl-copyterm.c has a `pushForMark` of its own (the name
+# is a `static` of each file upstream), hence the prefix. THREAD: the stack is `evalExpression`'s own, no other thread's.
+"Push location `p` and its reference flag `wr` on the term stack `stack` (pl-arith.c `pushForMark`): true."
+@inline function arith_pushForMark(stack::Vector{Int}, p::Int, wr::Bool)::Bool
+    push!(stack, (p << 1) | Int(wr))                        # ptr2word(p)|wr
+    return true
+end
+
+# PORT: pl-arith.c popForMark as arith_popForMark
+# DIVERGES: the two out-parameters (`*pp`, `*wr`) are the returned `(p, wr)` pair (an isbits tuple, no allocation); the
+# stack is as in `arith_pushForMark`.
+"Pop the top of the term stack `stack`: the pair `(p, wr)` of location and reference flag (pl-arith.c `popForMark`)."
+@inline function arith_popForMark(stack::Vector{Int})::Tuple{Int, Bool}
+    w = pop!(stack)
+    return (w >> 1, (w & 1) != 0)                           # w & 0x1, w & ~0x1
 end
 
 # PORT: pl-arith.c evalExpression as evalExpression_cells
@@ -3314,7 +3509,7 @@ function compareNumbers(
 end
 
 # ── the built-ins (pl-arith.c) ──────────────────────────────────────────────────────────────────
-# PORT: pl-arith.c lt as pl_lt2_va
+# PORT: pl-arith.c < as pl_lt2_va
 # (PRED_IMPL("<", 2, lt, PL_FA_ISO))
 "`</2` (pl-arith.c): the first expression's value is smaller."
 function pl_lt2_va(
@@ -3324,7 +3519,7 @@ function pl_lt2_va(
     return compareNumbers(ld, A1, A2, LT) ? FTRUE : FFALSE
 end
 
-# PORT: pl-arith.c gt as pl_gt2_va
+# PORT: pl-arith.c > as pl_gt2_va
 # (PRED_IMPL(">", 2, gt, PL_FA_ISO))
 "`>/2` (pl-arith.c): the first expression's value is greater."
 function pl_gt2_va(
@@ -3334,7 +3529,7 @@ function pl_gt2_va(
     return compareNumbers(ld, A1, A2, GT) ? FTRUE : FFALSE
 end
 
-# PORT: pl-arith.c leq as pl_leq2_va
+# PORT: pl-arith.c =< as pl_leq2_va
 # (PRED_IMPL("=<", 2, leq, PL_FA_ISO))
 "`=</2` (pl-arith.c): the first expression's value is not greater."
 function pl_leq2_va(
@@ -3344,7 +3539,7 @@ function pl_leq2_va(
     return compareNumbers(ld, A1, A2, LE) ? FTRUE : FFALSE
 end
 
-# PORT: pl-arith.c geq as pl_geq2_va
+# PORT: pl-arith.c >= as pl_geq2_va
 # (PRED_IMPL(">=", 2, geq, PL_FA_ISO))
 "`>=/2` (pl-arith.c): the first expression's value is not smaller."
 function pl_geq2_va(
@@ -3354,7 +3549,7 @@ function pl_geq2_va(
     return compareNumbers(ld, A1, A2, GE) ? FTRUE : FFALSE
 end
 
-# PORT: pl-arith.c neq as pl_neq2_va
+# PORT: pl-arith.c =\\= as pl_neq2_va
 # (PRED_IMPL("=\\=", 2, neq, PL_FA_ISO))
 "`=\\=/2` (pl-arith.c): the expressions' values are not equal."
 function pl_neq2_va(
@@ -3364,7 +3559,7 @@ function pl_neq2_va(
     return compareNumbers(ld, A1, A2, NE) ? FTRUE : FFALSE
 end
 
-# PORT: pl-arith.c eq as pl_eq2_va
+# PORT: pl-arith.c =:= as pl_eq2_va
 # (PRED_IMPL("=:=", 2, eq, PL_FA_ISO))
 "`=:=/2` (pl-arith.c): the expressions' values are equal."
 function pl_eq2_va(
@@ -3850,8 +4045,7 @@ end
 # `initPrologFlags!`, which runs where `initPrologFlags` runs, so the flags are created in upstream's
 # order within the group (upstream: `initArith` last, after the built-ins). `max_rational_size`,
 # `max_rational_size_action` and `max_integer_size` are the limits `LD->arith.rat`/`LD->gmp` hold; the
-# kernel's are their defaults (unlimited, `error`), which nothing can set before `set_prolog_flag/2`
-# (R2 F1b, which refuses a SET by name).
+# kernel's are their defaults (unlimited, `error`), which nothing can set before `set_prolog_flag/2`.
 "Define the Prolog flags of the arithmetic (pl-arith.c `initArith`)."
 function initArith!(gd::PL_global_data{T})::Nothing where {T}
     setPrologFlag(gd, "max_rational_size", FT_INTEGER, -1)
@@ -3885,15 +4079,19 @@ function is_arith_flag(k::T)::Bool where {T}
 end
 
 # PORT: pl-arith.c get_arith_flag
-# DIVERGES: returns the Boolean (upstream an int). `max_rational_size` and `max_integer_size` are
-# `(size_t)-1` — unlimited, the only value they have here — so they fall to the end and fail, as upstream's
-# do when unlimited; `max_rational_size_action` is `error`, its only value (`LD->arith.rat`, not ported);
-# `float_rounding` names the mode of `arith_f_flags`.
+# DIVERGES: returns the Boolean (upstream an int). `max_rational_size` and `max_integer_size` fall to the end and
+# fail while `(size_t)-1` (unlimited), as upstream's do; `float_rounding` names the mode of `arith_f_flags`.
 "Unify `val` with the value of the arithmetic flag `k` (pl-arith.c); false if the flag has no value."
 function get_arith_flag(ld::PL_local_data{T}, val::term_t, k::T)::Bool where {T}
     name = sym_text(k)
+    if name == "max_rational_size" && ld.arith_max_rational_size != typemax(UInt64)
+        return PL_unify_uint64(ld, val, ld.arith_max_rational_size)
+    end
     if name == "max_rational_size_action"
-        return PL_unify_atom(ld, val, mk_sym(T, :error))
+        return PL_unify_atom(ld, val, ld.arith_max_rational_size_action)
+    end
+    if name == "max_integer_size" && ld.gmp_max_integer_size != typemax(UInt64)
+        return PL_unify_uint64(ld, val, ld.gmp_max_integer_size)
     end
     flags = ld.arith_f_flags
     if name == "float_overflow"
@@ -3968,9 +4166,9 @@ function set_arith_restraint(
     if inf !== nothing && sym_key(inf) == sym_key(mk_sym(T, :infinite))
         return typemax(UInt64)
     end
-    v = PL_get_size_ex(ld, t)
+    v = PL_get_size_ex(ld, t, UInt64)                           # PL_get_size_ex(t, &v) with a size_t: a value up to 2^64-1 is a size
     v === nothing && return nothing
-    return UInt64(max(v, min))
+    return max(v, UInt64(min))
 end
 
 # PORT: pl-arith.c set_restraint_action as set_arith_restraint_action
@@ -4011,36 +4209,37 @@ end
 # `set_rounding(i)`): `evalExpression_cells` applies the mode for one evaluation (see the file header).
 # So every float computation outside an arithmetic evaluation (`strtod` in `atom_number/2`, `read/1` of a float) runs in
 # `to_nearest` here and in the flag's mode in the pin (the pin's `set_arith_flag` calls `set_rounding`).
-# (2) The three limits (`max_rational_size`, `max_rational_size_action`, `max_integer_size`) are validated as
-# upstream does; the number layer is unbounded, so `infinite` and `error` (the state it has) are accepted and any
-# other value is a named refusal (`NotPortedError`) — upstream keeps it in `LD->arith.rat` and `LD->gmp`.
+# (2) `max_rational_size` and `max_rational_size_action` are real (AR1-D): stored in `LD->arith.rat` (`ld.arith_max_rational_size`,
+# `ld.arith_max_rational_size_action`) and enforced by `check_mpq`; `max_integer_size` is stored in `LD->gmp.max_integer_size`
+# (`ld.gmp_max_integer_size`), validated as upstream does. DIVERGES: upstream enforces it inside GMP's allocator
+# (`mp_alloc`/`mp_realloc` -> `gmp_check_size` -> `gmp_too_big`, pl-gmp.c:104-160), and Julia's `BigInt` has no allocator hook;
+# the kernel checks the block GMP would be asked for by `+`, `-`, `*`, `<<` and `>>` on integers (`_ar_gmp_alloc_limbs`, from the
+# operands) and the RESULT of the other arithmetic functions (`gmp_check_number`), both in `_ar_call1`/`_ar_call2`/`_ar_call3`; other
+# intermediate blocks are not checked (see `gmp_check_size`, pl-gmp.jl; audit D-1495).
 # Pin 18168e62 src/pl-arith.c: the limit arms are set_arith_flag 5183-5194 (`max_rational_size` -> `LD->arith.rat.max_rational_size`,
 # `max_rational_size_action` -> `LD->arith.rat.max_rational_size_action`, `max_integer_size` -> `LD->gmp.max_integer_size`), set_restraint
 # 5110-5124 (`infinite` stores `(size_t)-1`, else PL_get_size_ex, values below `min` raised to `min`), set_restraint_action 5128-5140; the
-# boot state is `(size_t)-1`, `(size_t)-1` and `error` (pl-arith.c 5022-5024, flags 5026-5028): the states this kernel has, so those
-# are the no-ops. The refusal sites are listed in docs/r2_owners.tsv (owner AR1).
+# boot state is `(size_t)-1`, `(size_t)-1` and `error` (pl-arith.c 5022-5024, flags 5026-5028).
 "Set the arithmetic flag `key` to the value of `val` (pl-arith.c); false after raising or for a key that is no arithmetic flag."
 function set_arith_flag(ld::PL_local_data{T}, val::term_t, key::T)::Bool where {T}
     name = sym_text(key)
-    if name == "max_rational_size" || name == "max_integer_size"
-        v = set_arith_restraint(ld, val, name == "max_integer_size" ? 1000 : 0)
+    if name == "max_rational_size"
+        v = set_arith_restraint(ld, val, 0)                 # set_restraint(val, &LD->arith.rat.max_rational_size, 0)
         v === nothing && return false
-        v == typemax(UInt64) && return true                 # unlimited: the state it has
-        throw(
-            NotPortedError{T}(
-                key,
-                "LD->arith.rat / LD->gmp.max_integer_size: a limit on the numbers",
-                "AR1"
-            )
-        )
+        ld.arith_max_rational_size = v
+        return true
+    end
+    if name == "max_integer_size"
+        v = set_arith_restraint(ld, val, 1000)              # set_restraint(val, &LD->gmp.max_integer_size, 1000)
+        v === nothing && return false
+        ld.gmp_max_integer_size = v                         # LD->gmp.max_integer_size
+        return true
     end
     if name == "max_rational_size_action"
-        act = set_arith_restraint_action(ld, val, key)
+        act = set_arith_restraint_action(ld, val, key)      # set_restraint_action(val, key, &LD->arith.rat…)
         act === nothing && return false
-        sym_key(act) == sym_key(mk_sym(T, :error)) && return true      # the state it has
-        throw(
-            NotPortedError{T}(key, "LD->arith.rat.max_rational_size_action: float", "AR1")
-        )
+        ld.arith_max_rational_size_action = act
+        return true
     end
     a = PL_get_atom_ex(ld, val)
     a === nothing && return false
