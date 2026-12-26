@@ -35,7 +35,9 @@ MUTANTS = [
     dict(id="REMGAP2-D3 dieIO keeps the alias names of a standard stream (KILL `dieIO`, `stream_alias_names` row)",
          file=F, targets=TARGETS,
          old="                delete!(gd.stream_alias_names, s.context)\n                delete!(gd.stream_filenames, s)\n                s.context = 0",
-         new="                delete!(gd.stream_filenames, s)\n                s.context = 0"),
+         new="                delete!(gd.stream_filenames, s)\n                s.context = 0",
+         equivalent="src/os/pl-file.jl:1013: dieIO empties the whole of `stream_alias_names` after this loop; every reader (:733, :1380, :4269) asks for it by "
+                    "`s.context` only where that is not 0, and :1008 sets it to 0 next, so nothing reads the names in between"),
     dict(id="REMGAP2-D4 dieIO keeps the file name of a standard stream (KILL `dieIO`, `stream_filenames` row)",
          file=F, targets=TARGETS,
          old="                delete!(gd.stream_alias_names, s.context)\n                delete!(gd.stream_filenames, s)\n                s.context = 0",
@@ -91,11 +93,11 @@ MUTANTS = [
          old="# (size_t)-1: error\n            return skip",
          new="# (size_t)-1: error\n            return count"),
     dict(id="REMGAP2-M7 mbsnrtowcs never takes the -1 branch (KILL `mbsnrtowcs`, the 0xff row)",
-         file=F, targets=TARGETS,
+         file=F, targets=["test/core_lang/test_s13mut13.jl"],
          old="        if skip == typemax(Csize_t)                 # (size_t)-1: error",
          new="        if skip == typemax(Csize_t) - 2             # (size_t)-1: error"),
     dict(id="REMGAP2-M8 mbsnrtowcs reads one byte more than nms (KILL `mbsnrtowcs`, the nms = 2 row)",
-         file=F, targets=TARGETS,
+         file=F, targets=["test/core_lang/test_s13mut13.jl"],
          old="    es = us + nms\n    count = Csize_t(0)",
          new="    es = us + nms + 1\n    count = Csize_t(0)"),
     dict(id="REMGAP2-M9 mbsnrtowcs starts the count at one (KILL `mbsnrtowcs`, the nms = 0 row)",
@@ -107,3 +109,6 @@ MUTANTS = [
          old="            c, us, Csize_t(es - us), ps",
          new="            c, us, Csize_t(1), ps"),
 ]
+
+# the unbooted file of the rows that name it alone; the other rows keep the list above
+TARGETS = TARGETS + ["test/core_lang/test_s13mut13.jl"]

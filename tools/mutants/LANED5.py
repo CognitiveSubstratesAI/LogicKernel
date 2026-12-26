@@ -138,3 +138,8 @@ MUTANTS = [
          old='    PL_extension("set_end_of_stream", 1, pl_set_end_of_stream1_va, PL_FA_VARARGS),\n',
          new=""),
 ]
+
+# Every file a mutant above names is run by the baseline (the target rule of tools/mutate_ci.py).
+TARGETS = TARGETS + [
+    "test/files/test_s13divstr_errno_swipl.jl",
+]

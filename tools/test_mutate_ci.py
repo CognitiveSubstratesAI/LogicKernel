@@ -3,20 +3,24 @@
 # and THE BASELINE COVERS EVERY TARGET (`plan`, `one` and tools/mutate_drive.py refuse a mutant target outside the set
 # the baseline runs, and an empty own list; planted lists, `sh:` targets, no Julia, through the REAL command lines),
 # AND EVERY LIST OF tools/mutants/ HOLDS TO THAT RULE (each one through `mutate_ci.covered_list`; no Julia, no network).
+# AND THE WORKLOAD IS OFF FOR A MUTANT (`TheWorkloadIsOffForAMutant`; a stand-in for julia).
 # Run as `python3 -I tools/test_mutate_ci.py`. Pure python, no Julia: a synthetic SIGQUIT dump of about 300 lines (the loop
 # frame near the top, the toplevel include chain last, the shape measured at 286-302 lines) is written to a file and read
 # through the REAL `tail_lines(f, EVIDENCE_LINES)`, the call `run_target` makes for a cut's evidence; the record then goes
 # through the REAL `hang_verdict`. Not re-implemented here: the tail and the verdict are mutate_ci's own functions.
+import json
 import os
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 
 sys.dont_write_bytecode = True     # no tools/__pycache__: an untracked file voids the evidence marker (a stale .pyc would also hide an edit of the constant)
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import mutate_ci  # noqa: E402
+import mutate_drive  # noqa: E402
 from mutate_drive import empty_targets  # noqa: E402
 
 SITE = "_check_ref_chains!"
@@ -367,6 +371,149 @@ class AnnotateFitsTheNoticeLimit(unittest.TestCase):
         rows = ["| A-M%d | SURVIVED | 10 s | what | %s |" % (i, long) for i in range(167)]
         rc, _ = self.run_annotate(rows)
         self.assertEqual(rc, 1)
+
+
+class TheWorkloadIsOffForAMutant(unittest.TestCase):
+    """The configuration of a mutation run (audit D-1714 item 1), through the REAL command lines, in a planted tree that
+    carries the package's name. `julia` is a stand-in on PATH: asked to precompile it notes the preference it finds, given
+    a target it runs it with bash. No Julia is started."""
+    PREFS = '[Other]\nflag = "x"\n\n[LogicKernel]\nkept = 7\nprecompile_workload = true\n'
+
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.d = os.path.realpath(t.name)
+        for x in ("src", "bin", "test"):
+            os.makedirs(os.path.join(self.d, x))
+        self.put("Project.toml", 'name = "LogicKernel"\n')
+        self.put("src/a.jl", "A\n")
+        self.put("src/precompile_workload.jl", "W\n")
+        self.put("test/a.jl", "grep -q A src/a.jl && grep -q W src/precompile_workload.jl || { echo Test Failed at test/a.jl:1; exit 1; }\n")
+        self.put("m.py", "TARGETS = ['test/a.jl']\nMUTANTS = [\n"
+                 "    dict(id='A1 a', file='src/a.jl', old='A', new='B'),\n"
+                 "    dict(id='W1 the workload', file='src/precompile_workload.jl', old='W', new='V'),\n"
+                 "    dict(id='A2 a comment', file='src/a.jl', old='A', new='A A'),\n]\n")
+        self.put("bin/julia", "#!/bin/bash\ncase \"$*\" in\n"
+                 "*Pkg.precompile*) echo \"build $(grep precompile_workload LocalPreferences.toml)\" >> builds ;;\n"
+                 "*) bash \"${@: -1}\" ;;\nesac\n")
+        os.chmod(os.path.join(self.d, "bin/julia"), 0o755)
+
+    def put(self, name, text):
+        with open(os.path.join(self.d, name), "w") as f:
+            f.write(text)
+
+    def get(self, name):
+        with open(os.path.join(self.d, name)) as f:
+            return f.read()
+
+    def ci(self, *args, **env):
+        e = {k: v for k, v in os.environ.items() if k not in ("MUTANTS", "IDS", "MUTATE_WORKLOAD")}
+        e.update(GITHUB_ACTIONS="true", MUTATE_CI_POLL_S="0.05", MUTATE_CI_NO_REACH="1",
+                 PATH=os.path.join(self.d, "bin") + ":" + os.environ["PATH"], **env)
+        return subprocess.run([sys.executable, os.path.join(HERE, "mutate_ci.py")] + list(args), cwd=self.d, env=e,
+                              capture_output=True, text=True, timeout=60)
+
+    def record(self, name):
+        return json.loads(self.get("mutation-out/%s.json" % name))
+
+    def battery(self, *names):
+        base = self.ci("baseline", "20", "test/a.jl", MUTANTS="m.py", IDS=" ".join(names))
+        self.assertEqual(base.returncode, 0, base.stderr)
+        for n in names:
+            src = {f: self.get(f) for f in ("src/a.jl", "src/precompile_workload.jl")}
+            self.assertEqual(self.ci("one", "m.py", n, "20", "test/a.jl").returncode, 0)
+            for f, text in src.items():
+                self.put(f, text)
+        return self.ci("collect", "m.py", str(len(names)), *names)
+
+    def test_an_ordinary_mutant_and_its_baseline_build_without_the_workload(self):
+        self.put("LocalPreferences.toml", self.PREFS)
+        r = self.battery("A1")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(self.get("builds"), "build precompile_workload = false\n" * 2)
+        self.assertEqual(self.record("A1")["workload"], "off")
+        self.assertEqual(list(self.record("baseline")["configs"]), ["off"])
+        self.assertIn("Configuration: precompile workload **off**, baseline exit 0", r.stdout)
+        self.assertNotIn("### Mutants of", r.stdout)
+        self.assertEqual(self.get("LocalPreferences.toml"), self.PREFS)            # put back, byte for byte
+
+    def test_a_mutant_of_the_workload_file_has_it_on_its_own_baseline_and_its_own_table(self):
+        r = self.battery("A1", "W1")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual([ln[-5:].strip() for ln in self.get("builds").splitlines()], ["false", "true", "false", "true"])
+        self.assertEqual(list(self.record("baseline")["configs"]), ["off", "on"])
+        self.assertEqual((self.record("W1")["workload"], self.record("W1")["verdict"]), ("on", "caught"))
+        first, own = r.stdout.split("### Mutants of src/precompile_workload.jl")
+        self.assertTrue("| A1 | caught" in first and "| W1 |" not in first and "| W1 | caught" in own, r.stdout)
+        self.assertFalse(os.path.exists(os.path.join(self.d, "LocalPreferences.toml")))      # there was none
+
+    def test_a_verdict_without_a_baseline_of_its_configuration_blocks(self):
+        self.ci("baseline", "20", "test/a.jl")                                     # no MUTANTS: "off" alone
+        self.ci("one", "m.py", "W1", "20", "test/a.jl")
+        r = self.ci("collect", "m.py", "1", "W1")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("| W1 | NO VERDICT (no baseline with the workload on) |", r.stdout)
+
+    def test_a_workload_mutant_judged_with_the_workload_off_blocks(self):
+        self.ci("baseline", "20", "test/a.jl")
+        self.ci("one", "m.py", "W1", "20", "test/a.jl", MUTATE_WORKLOAD="off")
+        r = self.ci("collect", "m.py", "1", "W1")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("| W1 | NO VERDICT (the workload's own mutant, judged with it off) |", r.stdout)
+
+    def test_both_runs_the_list_twice_and_compares_by_name(self):
+        r = self.ci("both", "m.py", "20", "A1", "A2")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual([ln.split(" = ")[1] for ln in self.get("builds").splitlines()], ["false"] * 3 + ["true"] * 3)
+        self.assertIn("**2 of 2 the same by name", r.stdout)
+        self.assertEqual(self.get("src/a.jl"), "A\n")
+        # a target that sees the configuration: the verdicts differ, by name
+        self.put("test/a.jl", "grep -q true LocalPreferences.toml || grep -qx A src/a.jl || { echo Test Failed at test/a.jl:1; exit 1; }\n")
+        r = self.ci("both", "m.py", "20", "A1")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertRegex(r.stdout, r"\| A1 \| caught \| SURVIVED \|.*\*\*NO\*\*")
+
+    def test_compare_needs_a_mutant_on_each_side_and_every_name(self):
+        for side, names in (("x", ["M1", "M2"]), ("y", ["M1"]), ("z", [])):
+            os.makedirs(os.path.join(self.d, side))
+            self.put(side + "/baseline.json", json.dumps(dict(name="baseline", exit=0)))
+            for n in names:
+                self.put("%s/%s.json" % (side, n), json.dumps(dict(name=n, verdict="caught", seconds=1)))
+        self.assertEqual(self.ci("compare", "x", "x").returncode, 0)
+        r = self.ci("compare", "x", "y")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("| M2 | caught | MISSING |", r.stdout)
+        self.assertEqual(self.ci("compare", "x", "z").returncode, 2)
+        self.put("x/baseline.json", json.dumps(dict(name="baseline", exit=1)))
+        self.assertEqual(self.ci("compare", "x", "x").returncode, 1)
+
+    def test_the_preference_is_written_and_nothing_else(self):
+        for text in ("", self.PREFS, '[Other]\nflag = "x"', "[LogicKernel]\nkept = 7\n\n[Other]\nprecompile_workload = true\n"):
+            for mode in ("off", "on"):
+                self.put("LocalPreferences.toml", text)
+                mutate_drive.set_workload(self.d, mode)
+                want = tomllib.loads(text)
+                want.setdefault("LogicKernel", {})["precompile_workload"] = mode == "on"
+                self.assertEqual(tomllib.loads(self.get("LocalPreferences.toml")), want)
+        self.put("LocalPreferences.toml", "LogicKernel = {kept = 7}\n")               # a form it cannot edit: refused, unchanged
+        with self.assertRaises(SystemExit):
+            mutate_drive.set_workload(self.d, "off")
+        self.assertEqual(self.get("LocalPreferences.toml"), "LogicKernel = {kept = 7}\n")
+
+    def test_the_local_driver_runs_each_kind_between_its_own_baselines(self):
+        os.makedirs(os.path.join(self.d, ".warm"))
+        os.makedirs(os.path.join(self.d, "tools"))
+        self.put("tools/warm.sh", "#!/bin/bash\n[ \"$1\" = restart ] && { echo \"restart $(grep precompile_workload LocalPreferences.toml)\" >> builds; exit 0; }\nbash \"$2\"\n")
+        os.chmod(os.path.join(self.d, "tools/warm.sh"), 0o755)
+        r = subprocess.run([sys.executable, os.path.join(HERE, "mutate_drive.py"), self.d, "m.py", "test/a.jl", "--", "W1", "A1"],
+                           cwd=self.d, env={k: v for k, v in os.environ.items() if not k.startswith("MUTATE_")},
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual([ln for ln in r.stdout.splitlines() if "baseline exit" in ln],
+                         ["%sbaseline exit 0 (precompile workload %s)" % (f, w) for w in ("off", "on") for f in ("", "final ")])
+        self.assertEqual([ln.split("\t")[0::3] for ln in self.get("verdicts.tsv").splitlines()], [["A1", "off"], ["W1", "on"]])
+        self.assertEqual(self.get("builds"), "restart precompile_workload = false\n")    # from the default, on; back on is no change
+        self.assertFalse(os.path.exists(os.path.join(self.d, "LocalPreferences.toml")))
 
 
 if __name__ == "__main__":

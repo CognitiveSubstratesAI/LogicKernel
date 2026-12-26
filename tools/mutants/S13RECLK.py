@@ -3,7 +3,8 @@
 TQ = "test/core_lang/test_s13reclk_wb.jl"
 TR = "test/db/test_record_swipl.jl"
 TF = "test/core_lang/test_file6_swipl.jl"
-TARGETS = [TQ, TR, TF]
+ROWS = ["test/core_lang/test_s13rows12_wb.jl"]
+TARGETS = [TQ, TR, TF, *ROWS]
 R = "src/pl-rec.jl"
 F = "src/os/pl-file.jl"
 
@@ -45,8 +46,8 @@ MUTANTS = [
       "    taken = PL_LOCK_unheld(gd, L_SEETELL)           # pl-file.c:4498\n", "    taken = false\n", [TQ, TF]),
     m("RK-11 tell/1 takes no lock (KILL r06: it does not wait)", F,
       "    taken = PL_LOCK_unheld(gd, L_SEETELL)           # pl-file.c:4581\n", "    taken = false\n", [TQ, TF]),
-    m("RK-12 see/1 keeps the lock (KILL r06: the mutex is not free)", F,
-      "        PL_UNLOCK_taken(gd, L_SEETELL, taken)       # pl-file.c:4515, 4524\n", "        nothing\n", [TQ, TF]),
-    m("RK-13 tell/1 keeps the lock (KILL r06: the mutex is not free)", F,
-      "        PL_UNLOCK_taken(gd, L_SEETELL, taken)       # pl-file.c:4598, 4606\n", "        nothing\n", [TQ, TF]),
+    m("RK-12 see/1 keeps the lock (KILL ROWS)", F,
+      "        PL_UNLOCK_taken(gd, L_SEETELL, taken)       # pl-file.c:4515, 4524\n", "        nothing\n", ROWS),
+    m("RK-13 tell/1 keeps the lock (KILL ROWS)", F,
+      "        PL_UNLOCK_taken(gd, L_SEETELL, taken)       # pl-file.c:4598, 4606\n", "        nothing\n", ROWS),
 ]

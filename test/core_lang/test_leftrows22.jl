@@ -10,7 +10,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the atoms and the functors ride the term layer: src/pl-proc.jl, src/pl-atom.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _L22 = lk_term_type(Union{Int64, Float64, String})
+const _L22 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _l22s(x) = lk_sym(_L22, Symbol(x))
 
 "A fresh engine without a boot: `(gd, ld)`."

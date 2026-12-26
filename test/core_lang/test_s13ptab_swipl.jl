@@ -23,9 +23,9 @@ name_(P, I, N) :- atomic_list_concat([P, I], '_', N).
 join(Id) :- thread_join(Id, S), ( S == true -> true ; throw(S) ).
 threads(N, G) :- findall(Id, ( between(1, N, T), thread_create(call(G, T), Id, []) ), Ids), forall(member(Id, Ids), join(Id)).
 
-add(M, P, K, T) :- forall(between(1, K, I), ( name_(P, I, N), H =.. [N, T], assertz(M:H) )).
+add(M, P, K, T) :- forall(between(1, K, I), ( name_(P, I, N), H =.. [N, T], dynamic(M:N/1), assertz(M:H) )).
 facts(M, P, K, C) :- findall(X, ( between(1, K, I), name_(P, I, N), H =.. [N, X], M:H ), L), length(L, C).
-% four threads make the same 150 predicates: no clause is lost
+% four threads make the same 150 predicates: no clause is lost (declared dynamic first, as threads that share a predicate must)
 r1(C) :- threads(4, add(ptab1, a, 150)), facts(ptab1, a, 150, C).
 % four threads make predicates of their own in one module
 own(M, K, T) :- name_(o, T, P), add(M, P, K, T).

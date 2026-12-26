@@ -12,7 +12,7 @@ using LogicKernel
 const LK = LogicKernel
 # TERM TYPES PER CHUNK: ALL — the atom collector beside a second thread: src/pl-fli.jl, src/pl-thread.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _T1T = lk_term_type(Union{Int64, Float64, String, BigInt})
+const _T1T = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 const _T1_PROGRAM = raw"""
 hold(Main) :-
@@ -106,6 +106,7 @@ end
     @test _t1_find(gd.atoms, name) !== nothing
     @test _t1_find(gd.atoms, "s13t1_only_nobody") === nothing
     @test _t1_true(gd, ld, "finish_" * where)                       # the thread goes on and reads the atom; joined
+    fill!(view(ld.slots, (ld.lTop + 1):length(ld.slots)), LK.word(0))   # the scan reads above lTop too (pl-gc.c AGC_LOCAL_MARGIN)
     @test _t1_true(gd, ld, "collect")
     @test gd.atoms.gc == n + 2
     @test _t1_find(gd.atoms, name) === nothing                      # its stacks are gone

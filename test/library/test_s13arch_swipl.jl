@@ -3,6 +3,10 @@
 # program (test_s13arch_swipl.pl: rows t(Name, Line), each row printing its own answer) and compares the kernel's lines
 # with test_s13arch_swipl.out. Needs the system's libarchive.so.13.
 
+using Test, LogicKernel
+const LK = LogicKernel
+
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _S13AR = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
@@ -11,7 +15,7 @@ const _S13AR_OUT = joinpath(@__DIR__, "test_s13arch_swipl.out")
 const _S13AR_LIBRARY = normpath(
     joinpath(@__DIR__, "..", "..", "packages", "archive", "archive.pl")
 )
-const _S13AR_NROWS = 30
+const _S13AR_NROWS = 31
 
 "Load the program into a fresh database: its engine."
 function _s13ar_load(::Type{T}) where {T}
@@ -68,7 +72,7 @@ end
     want = readlines(_S13AR_OUT)
     # non-vacuity: every row answered, successes and errors among them
     @test length(want) == _S13AR_NROWS
-    @test count(contains(" yes("), want) == 12 && count(contains(" ex("), want) == 18
+    @test count(contains(" yes("), want) == 13 && count(contains(" ex("), want) == 18
     ld = _s13ar_load(_S13AR)
     # the library under test is this tree's
     @test map(realpath, _s13ar_library_files(_S13AR, ld)) == [realpath(_S13AR_LIBRARY)]

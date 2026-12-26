@@ -5,7 +5,7 @@
 using LogicKernel, Test
 const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _RLT = lk_term_type(Union{Int64, Float64, String, BigInt})
+const _RLT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "A database of this test's own, its locks on, and an engine of it."
 function _rl_engine()
@@ -40,7 +40,7 @@ function _rl_held(f, gd, id, meanwhile=() -> nothing)
 end
 
 _rl_free(gd, id) =
-    !LK.holdsLock(gd, id) && (@atomic gd.mutexes[id + 1].owner) === nothing
+    lk_lock_free(gd, id) && (@atomic gd.mutexes[id + 1].owner) === nothing
 
 _rl_first() = LK.foreign_context{_RLT}(LK.FRG_FIRST_CALL, UInt(0), nothing)
 "The context of the call after the answer `rc` (`PL_retry_address`)."

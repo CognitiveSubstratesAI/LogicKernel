@@ -4,6 +4,7 @@
 # The texts are the C's formats; swipl itself cannot answer them (its process ends there), so the rows are WHITE-BOX.
 using Test, LogicKernel
 
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "fatal_seam.jl"))

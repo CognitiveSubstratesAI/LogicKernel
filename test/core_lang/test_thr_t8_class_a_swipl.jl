@@ -154,7 +154,7 @@ end
     # every record made for a refused call is freed again: no thread was started
     @test ts.highest_id == 1 && all(i -> i === nothing, ts.infos[2:end])
     @test gd.statistics_threads_created == 1 + (length(rows) - 2)    # the two checks before alloc_thread allocate none
-    @test !LK.holdsLock(gd, LK.L_THREAD)
+    @test lk_lock_free(gd, LK.L_THREAD)
 end
 
 @testset "THR-T8 r02: a thread runs its goal, thread_self names it, the goal reaches main's queue (pl-thread.c:2176-2260, 2396-2570)" begin
@@ -179,7 +179,7 @@ end
     @test gd.statistics_threads_finished == 1 &&
         gd.thread.thread_table[LK.sym_key(_rs("worker"))] == 2
     @test LK.GET_LD(gd) === ld                                  # the calling task's slot is its own
-    @test !LK.holdsLock(gd, LK.L_THREAD)
+    @test lk_lock_free(gd, LK.L_THREAD)
     # no alias: the id is the blob of the thread's handle (swipl 10.1.20: `<thread>(3,0x...)`)
     ok, idref, info = _create(
         gd, ld, _rf("thread_send_message", _rs("main"), _rs("hi")), _rnil()
@@ -234,7 +234,7 @@ end
     @test info.status == LK.PL_THREAD_FAILED
     LK.set_thread_completion(gd, ld, info, true, 0)
     @test info.status == LK.PL_THREAD_SUCCEEDED
-    @test !LK.holdsLock(gd, LK.L_THREAD)
+    @test lk_lock_free(gd, LK.L_THREAD)
 end
 
 # KILL2 (T8-M6, `if info.detached` replaced by `if false`): a DETACHED record keeps no ball and ends with EXCEPTION, also for a thread_exit/1
@@ -251,7 +251,7 @@ end
         LK.set_thread_completion(gd, ld, info, false, ex)
         @test info.status == LK.PL_THREAD_EXCEPTION
         @test info.return_value === nothing
-        @test !LK.holdsLock(gd, LK.L_THREAD)
+        @test lk_lock_free(gd, LK.L_THREAD)
     end
     # the same two balls on a non-detached record keep their records (the other branch of the same `if`)
     info = LK.alloc_thread(gd)
@@ -260,7 +260,7 @@ end
     LK.set_thread_completion(gd, ld, info, false, ex)
     @test info.status == LK.PL_THREAD_EXCEPTION
     @test info.return_value !== nothing
-    @test !LK.holdsLock(gd, LK.L_THREAD)
+    @test lk_lock_free(gd, LK.L_THREAD)
 end
 
 @testset "THR-T8 r04: detached, class, debug and the queue size options (pl-thread.c:2396-2570, copy_local_data)" begin
@@ -354,7 +354,7 @@ end
     @test ok && _ended(info)
     # T8-M9 (`q === nothing || destroy_thread_message_queue!(q)` replaced by `nothing`) leaves it initialised and not destroyed
     @test q.destroyed && !q.initialized
-    @test info.thread_data === nothing && !LK.holdsLock(gd, LK.L_THREAD)
+    @test info.thread_data === nothing && lk_lock_free(gd, LK.L_THREAD)
 end
 
 @testset "THR-T8 r08: threads off, and a bound id that is not the alias (pl-thread.c:2412-2418, 2510-2523)" begin
@@ -375,7 +375,7 @@ end
     ok, _ = _call(ld, _CREATE3, _rs("true"), _rg(next_tid), _rnil())
     @test !ok && _formal(ld) == ["uninstantiation_error", "<other>"]
     @test ts.highest_id == 1 && ts.infos[next_tid] === nothing
-    @test !LK.holdsLock(gd, LK.L_THREAD)
+    @test lk_lock_free(gd, LK.L_THREAD)
 end
 
 @testset "S13DIVTHR stack_limit(Bytes) of thread_create/3 limits the new thread's stacks (pl-thread.c:2469, :650)" begin

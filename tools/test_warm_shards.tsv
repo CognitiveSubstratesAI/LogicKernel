@@ -7,17 +7,21 @@
 # 0 failed (the whole run, locally, on a branch); the same run on main passed 212 (one case ran only there —
 # fixed 2026-10-21: every ref now runs 212); 215 after the three sibling-mutant guard cases (2026-10-21). A case
 # added or removed changes `total`: update it in the same commit (228 after the seven second-daemon-restart cases, 2026-10-24; 231 after the three declarations-check cases of `fast`, 237 after the CI-parity cases (three of `bgfiles`, three of `fast`), 239 with the two Pkg.test-way cases of `fast`, TOOL-TS 2026-10-29 — UNVERIFIED until the gather reports it; 255 with the sixteen struct-gate and leftover-restart cases of `guard` in second mode, WARM2T; 330 with the seventy-five no-daemon cases of the new `lanes` mode (46 + 13 own-slice + 16 lost-marker and 6 GB cases, D-0287), WARM3 2026-11-01 — UNVERIFIED until the gather reports it; 354 with the twenty-four no-daemon idle-hold cases of `lanes`, TOOLS a 2026-11-09 — the `lanes` mode itself ran 99 passed locally, the sum is UNVERIFIED until the gather reports it; 356 with the two decoy-liveness cases of `guard` (the daemon-guard test fix, gate 57, 2026-11-14): MEASURED by the gather of CI run 43629006117: main 67 + stale 14 + fast 29 + light 246 = 356),
-# from the gather's own report. 368 with the twelve `workload` cases of `main` (S13WLOFF 2026-12-23) — UNVERIFIED until the gather reports it.
+# from the gather's own report. 368 with the twelve `workload` cases (S13WLOFF 2026-12-23; a mode of their own in `light` since S13CIFIX24) — UNVERIFIED until the gather reports it.
 # BALANCE (re-measured 2026-10-22 on main-push run 39802795515, the `tools/test_warm.sh shard` step alone): main 324 s,
 # stale 334, fast 330, state 180, light 176 (+ 14 for tools/test_evidence.sh) — the job times (509-644 s) differ by the
 # setup, 176-320 s, not by the shards. The three one-mode shards cannot be cut further by mode; `state` (rss structs)
 # and `light` were merged into `light` (~370 s: one runner and its ~190 s setup fewer, under the 644 s of `main`). The
 # gather's ::notice lists the passes per shard; a shard's seconds are in the job's step list (the jobs API).
+# RE-MEASURED 2026-12-25 (S13TOOL1, the shard step of the jobs API): main run 51641224059: main 1436 s, stale 2112, fast 2433, light 2038;
+# upload 4 (51712622773): 2422, 2698, 2136, 5231 (light ran to its end: 245 passed, 1 failed); upload 5 (51743475805): 2463, 2792, 1716, and
+# light cancelled by the job's 120 minutes at 6084 s, in `rss`. Slow, not standing still: a mode's time is its daemon starts. So `rss
+# structs` moved from `light` to `fast`; the split of light's seconds by mode is not known (the shard prints each mode's now).
 #   shard<TAB>NAME<TAB>MODES (space-separated: main, rss, structs, fast, stale, refuse, inventory, noswipl,
-#                             guard, lanes, cap, bgfiles, gatebase, srcmap, bgbudget)
+#                             guard, lanes, cap, workload, bgfiles, gatebase, srcmap, bgbudget)
 #   The CI matrix of .github/workflows/CI.yml names exactly these shards (test/test_gate_split.jl).
 shard	main	main
 shard	stale	stale
-shard	fast	fast
-shard	light	noswipl guard lanes cap refuse inventory bgfiles gatebase srcmap bgbudget rss structs
+shard	fast	fast rss structs
+shard	light	noswipl guard lanes cap workload refuse inventory bgfiles gatebase srcmap bgbudget
 total	368

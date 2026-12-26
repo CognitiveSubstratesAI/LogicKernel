@@ -15,7 +15,7 @@ const _PG_LD = _rdb(Tuple{_R, Union{Nothing, _R}}[]).ld
 function _pg_term(ld, text::String)::Int
     t = LK.PL_new_term_ref(ld)
     b = Vector{UInt8}(codeunits(text))
-    LK.PL_put_term_from_chars(ld, t, LK.CVT_EXCEPTION | LK.REP_UTF8, b, length(b)) ||
+    LK.PL_put_term_from_chars(ld, t, LK.CVT_EXCEPTION | LK.REP_UTF8, length(b), b) ||
         error("the text does not read: $text")
     return t
 end
@@ -250,8 +250,12 @@ end
         ),
         ("type_error", ["list", "b"])
     )
-    @test _pg_run("[caseless(maybe), ucp(true)]") ==
-        (false, _pg_expect(), ("type_error", ["bool", "maybe"]))
+    @test _pg_run("[caseless(maybe), ucp(true)]") ==                         # set_flag marks the option before it reads its argument
+        (
+        false,
+        _pg_expect(compile_options_flags=(LK.PCRE2_CASELESS, _PG_UTFNC)),
+        ("type_error", ["bool", "maybe"])
+    )
 end
 
 @testset "re_get_arg_1_if_any (pcre4pl.c get_arg_1_if_any)" begin

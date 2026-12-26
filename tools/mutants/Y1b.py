@@ -91,7 +91,7 @@ MUTANTS = [
          old='''            st.user_cputime = ThreadCPUTime(CPU_USER)''',
          new='''            nothing'''),
     dict(id="Y1-21 statistics(process_cputime) is not refreshed", file=P, targets=T,
-         old='''        k === :process_cputime && (_query_gd(ld).statistics_user_cputime = CpuTime(ld, CPU_USER))''',
+         old='        k === :process_cputime &&\n            (_query_gd(ld).statistics_user_cputime = CpuTime(ld, CPU_USER))',
          new='''        nothing'''),
     dict(id="Y1-22 statistics(system_time) is not refreshed", file=P, targets=T,
          old='''            st.system_cputime = ThreadCPUTime(CPU_SYSTEM)''',

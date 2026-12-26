@@ -120,13 +120,13 @@ end
     @test _holds(gd, ld, "m1")
     @test gd.thread.infos[1].thread_data === ld             # entered by thread_create/3
     @test ld.thread_sig_head === nothing                    # served: nothing is left in main's list
-    @test !LK.holdsLock(gd, LK.L_THREAD)
+    @test lk_lock_free(gd, LK.L_THREAD)
 end
 
 @testset "S13MAIN1 m2: a signalled throw ends main's wait for a message" begin
     gd, ld = _gd_ld()
     @test _holds(gd, ld, "m2")
-    @test !LK.holdsLock(gd, LK.L_THREAD)
+    @test lk_lock_free(gd, LK.L_THREAD)
 end
 
 @testset "S13MAIN1 m3: thread_statistics/3 of main from another thread" begin
@@ -135,7 +135,7 @@ end
         @test _holds(gd, ld, "m3_" * k)
     end
     @test _holds(gd, ld, "m3_nosuch")
-    @test !LK.holdsLock(gd, LK.L_THREAD)
+    @test lk_lock_free(gd, LK.L_THREAD)
 end
 
 @testset "S13MAIN1 m4: main's queue is the same one once its engine is entered" begin
@@ -161,5 +161,5 @@ end
     second = LK.PL_local_data{_R}(gd)                       # it names thread 1's record as well (src/pl-global.jl): the first one stays
     LK._set_main_engine!(gd, second)
     @test main.thread_data === db.ld
-    @test !LK.holdsLock(gd, LK.L_THREAD)
+    @test lk_lock_free(gd, LK.L_THREAD)
 end

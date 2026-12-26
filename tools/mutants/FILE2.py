@@ -51,10 +51,11 @@ MUTANTS = [
          file=P, targets=TARGETS,
          old="        set(def, P_DYNAMIC | P_TRANSACT)\n    else                                                # dynamic --> static\n        clear(def, P_DYNAMIC | P_TRANSACT)\n    end\n    if gd === nothing",
          new="        set(def, P_DYNAMIC)\n    else                                                # dynamic --> static\n        clear(def, P_DYNAMIC | P_TRANSACT)\n    end\n    if gd === nothing"),
-    dict(id="FILE2-N1 noprotocol does not clear Sprotocol (KILL `protocolling/1 and noprotocol/0 with a protocol stream`)",
+    # (a stream that is closed is taken out by freeStream as well: only a stream that stays open shows this statement)
+    dict(id="FILE2-N1 noprotocol does not clear Sprotocol (KILL `noprotocol/0 clears Sprotocol when the stream itself stays open`)",
          file=F, targets=TARGETS,
          old="            ld.IO_streams[SNO_PROTOCOL + 1] = nothing   # Sprotocol = NULL\n",
-         new=""),
+         new="            # Sprotocol = NULL\n"),
     dict(id="FILE2-N2 noprotocol does not close the protocol stream (KILL `protocolling/1 and noprotocol/0 with a protocol stream`, SIO_CMAGIC)",
          file=F, targets=TARGETS,
          old="            closeStream(ld, s)\n            ld.IO_streams[SNO_PROTOCOL + 1] = nothing   # Sprotocol = NULL\n",

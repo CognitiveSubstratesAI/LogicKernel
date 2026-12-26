@@ -14,6 +14,9 @@
 using Test, LogicKernel, SHA
 const LK = LogicKernel
 
+# the generators are Prolog programs only swipl runs: without it (CI's jobs without the oracle) their rows are left out
+const _SWIPL = (get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl"))
+
 const _UG_PKG = normpath(joinpath(@__DIR__, "..", "..", "packages"))
 const _UG_UNINAME = joinpath(_UG_PKG, "utf8proc", "etc", "gen_uniname.pl")
 const _UG_TURTLE = joinpath(_UG_PKG, "semweb", "turtle_chars.pl")
@@ -38,7 +41,7 @@ end
 # --- gen_uniname.pl ------------------------------------------------------------
 
 "Unsigned LEB128 at `names[p]`: the value and the next index."
-function _ug_leb(names::Vector{UInt8}, p::Int)
+function _ug_leb(names::AbstractVector{UInt8}, p::Int)
     v = 0
     s = 0
     while true
@@ -119,7 +122,7 @@ end
 "Run gen_uniname.pl on `ucd` and hold its C tables to ours."
 function _ug_uniname_tables(ucd::String)
     mktempdir() do out
-        cmd = `swipl -q -f none -F none $_UG_UNINAME --
+        cmd = `$_SWIPL -q -f none -F none $_UG_UNINAME --
                --ucd-dir $ucd --out $out --version 17.0.0`
         run(pipeline(cmd; stdin=devnull, stderr=devnull))
         src = read(joinpath(out, "uniname_data.c"), String)
@@ -149,14 +152,16 @@ function _ug_uniname_tables(ucd::String)
     return nothing
 end
 
-@testset "gen_uniname.pl on the input written from our tables" begin
-    mktempdir() do ucd
-        _ug_write_input(ucd)
-        _ug_uniname_tables(ucd)
+if _SWIPL !== nothing
+    @testset "gen_uniname.pl on the input written from our tables" begin
+        mktempdir() do ucd
+            _ug_write_input(ucd)
+            _ug_uniname_tables(ucd)
+        end
     end
 end
 
-if haskey(ENV, "LOGICKERNEL_UCD_DIR")
+if _SWIPL !== nothing && haskey(ENV, "LOGICKERNEL_UCD_DIR")
     @testset "gen_uniname.pl on UnicodeData.txt" begin
         _ug_uniname_tables(ENV["LOGICKERNEL_UCD_DIR"])
     end
@@ -173,7 +178,9 @@ function _ug_lists(file::String, mod::String)::Dict{String, Vector{UnitRange{Int
         "use_module('$file', []), forall($mod:list(N, L), (format('~w', [N]), " *
         "forall(member(E, L), (E = A-B -> format(' ~d-~d', [A, B]) ; " *
         "format(' ~d-~d', [E, E]))), nl))"
-    out = read(pipeline(`swipl -q -f none -F none -g $goal -t halt`; stdin=devnull), String)
+    out = read(
+        pipeline(`$_SWIPL -q -f none -F none -g $goal -t halt`; stdin=devnull), String
+    )
     lists = Dict{String, Vector{UnitRange{Int}}}()
     for line in eachline(IOBuffer(out))
         name, rest... = split(line, ' ')
@@ -191,14 +198,14 @@ function _ug_differ(f, ranges::Vector{UnitRange{Int}})::Vector{Int}
     return [c for c in 0:0x10ffff if f(c) != member[c + 1]]
 end
 
-@testset "turtle_chars.pl" begin
+_SWIPL === nothing || @testset "turtle_chars.pl" begin
     lists = _ug_lists(_UG_TURTLE, "turtle_unicode")
     @test sort!(collect(keys(lists))) == ["pn_chars_base", "pn_chars_extra"]
     @test _ug_differ(LK.wcis_pn_chars_base, lists["pn_chars_base"]) == Int[]
     @test _ug_differ(LK.wcis_pn_chars_extra, lists["pn_chars_extra"]) == Int[]
 end
 
-@testset "xml_unicode.pl" begin
+_SWIPL === nothing || @testset "xml_unicode.pl" begin
     lists = _ug_lists(_UG_XML, "xml_unicode")
     names = ["basechar", "combining_char", "digit", "extender", "ideographic"]
     @test sort!(collect(keys(lists))) == names

@@ -8,7 +8,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _LB = lk_term_type(Union{Int64, Float64, String})
+const _LB = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _lb_aw(ld, n) = LK._atom_word!(ld, lk_sym(_LB, Symbol(n)))
 
 "An engine with a foreign frame and `n` slots set to the word 0; `(gd, ld, i)`: the slots are `i + 1` to `i + n`."

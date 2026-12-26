@@ -62,6 +62,9 @@ end
     swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
     if swipl === nothing
         @info "S13LOOP2 LIVE CHECK NOT RUN: `swipl` is not on PATH here. It runs in tools/run_tests.sh and CI."
+        # without swipl the pins are all there is: one line for each clause of row/3, in its order
+        @test [first(split(l, ":")) for l in readlines(_L2_PINNED)] ==
+            [m[1] for m in eachmatch(r"^row\((\w+),"m, read(_L2_PROGRAM, String))]
     else
         out = joinpath(mktempdir(), "out")
         goal = "run('" * out * "'),halt"

@@ -74,7 +74,7 @@ TC = TS + [                                                  # codeToAtom is als
     "test/core_lang/test_format_swipl.jl",
     "test/core_lang/test_format_predicate_swipl.jl",
 ]
-TARGETS = list(dict.fromkeys(TS + TU + TC))      # the baseline's targets (mutate_ci.py plan reads TARGETS): every file a row lists
+TARGETS = list(dict.fromkeys(TS + TU + TC + ["test/core_lang/test_init_wb.jl"]))      # the baseline's targets (mutate_ci.py plan reads TARGETS): every file a row lists
 F = "src/pl-fli.jl"
 I = "src/pl-init.jl"   # vwarning (PL_warning calls it)
 MUTANTS = [
@@ -324,8 +324,8 @@ MUTANTS = [
          old="elseif op == PL_NWCODES\n                PL_CODE_LIST\n            else\n                PL_STRING",
          new="elseif op == PL_NWCODES\n                PL_STRING\n            else\n                PL_CODE_LIST"),
     dict(id='FLIAPI-FG43 PL_unify_termv ignores the length of the wide tags (aimed by PL_unify_term: the PL_NWCHARS row)', file=F, targets=TS,
-         old='rval = PL_unify_wchars(ld, t, ty, len, args[ai += 1]::Vector{UInt32})',
-         new='rval = PL_unify_wchars(ld, t, ty, -1, args[ai += 1]::Vector{UInt32})'),
+         old='rval = PL_unify_wchars(ld, t, ty, len, _va_wchars(args[ai += 1]))',
+         new='rval = PL_unify_wchars(ld, t, ty, -1, _va_wchars(args[ai += 1]))'),
     dict(id='FLIAPI-FG44 PL_unify_termv reads the multibyte text as UTF-8 [killable only with wip/clib-uri merged: its row is Broken here] (aimed by PL_unify_term: the PL_MBCHARS rows)', file=F, targets=TS,
          old='ty | Int(REP_MB), -1,',
          new='ty | Int(REP_UTF8), -1,'),
@@ -444,10 +444,9 @@ MUTANTS = [
     dict(id='FLIAPI-TW12 PL_throw/PL_warning/PL_fatal_error mutant (aimed by PL_warning: the text rows (the fallback branch))', file=I, targets=TS,
          old='        if !called                                      # nospace:\n',
          new='        if false                                        # nospace:\n'),
-    # candidate equivalent: the test database is booted, so gd.bootsession is false on every row; needs the widened run and the audit's ruling
-    dict(id='FLIAPI-TW13 PL_throw/PL_warning/PL_fatal_error mutant (aimed by none: the test database is booted, its bootsession false)', file=I, targets=TS,
+    dict(id='FLIAPI-TW13 PL_throw/PL_warning/PL_fatal_error mutant (KILL test_init_wb.jl: a warning in the boot session)', file=I, targets=["test/core_lang/test_init_wb.jl"],
          old='        if !gd.bootsession &&\n            ld.outofstack === nothing',
-         new='        if ld.outofstack === nothing'),
+         new='        if true &&\n            ld.outofstack === nothing'),
     dict(id='FLIAPI-TW15 PL_throw/PL_warning/PL_fatal_error mutant (aimed by PL_unify_term unknown tag: the text row)', file=F, targets=TS,
          old='            PL_warning(gd, ld, "Format error in PL_unify_term()")\n',
          new='            nothing\n'),
@@ -460,14 +459,12 @@ MUTANTS = [
     dict(id='FLIAPI-TW18 PL_throw/PL_warning/PL_fatal_error mutant (aimed by PL_warning: the text rows (every code point written))', file=F, targets=TS,
          old='    for c in text\n        Sputcode(Int(c), s)\n',
          new='    for c in first(text, 1)\n        Sputcode(Int(c), s)\n'),
-    # candidate equivalent: no row times the pause; needs the widened run and the audit's ruling
-    dict(id='FLIAPI-TW29 PL_throw/PL_warning/PL_fatal_error mutant (aimed by none: the pause after the fallback text is not timed)', file=I, targets=TS,
+    dict(id='FLIAPI-TW29 PL_throw/PL_warning/PL_fatal_error mutant (KILL test_init_wb.jl: the pause after the fallback text)', file=I, targets=["test/core_lang/test_init_wb.jl"],
          old='            Pause(ld, 0.2)\n',
          new='            nothing\n'),
-    # candidate equivalent: no row has a string redirect active; needs the widened run and the audit's ruling
-    dict(id='FLIAPI-TW30 PL_throw/PL_warning/PL_fatal_error mutant (aimed by none: no row redirects the current output to a string)', file=I, targets=TS,
+    dict(id='FLIAPI-TW30 PL_throw/PL_warning/PL_fatal_error mutant (KILL test_init_wb.jl: the redirect of the current output ends)', file=I, targets=["test/core_lang/test_init_wb.jl"],
          old='    toldString(ld)                                      # play safe\n',
-         new=''),
+         new='\n'),
     # candidate equivalent: the memory stream is read after Sclose; needs the widened run and the audit's ruling
     # ---- SP_set_state (ids K1..)
     dict(id="FLIAPI-K1 stmt-assign: `ld.fli_SP_state = state` -> `nothing` (aimed by the SP rows: SP_get_state === 7 after SP_set_state)", file=F, targets=TS,

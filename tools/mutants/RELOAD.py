@@ -75,7 +75,7 @@ MUTANTS = [
          old="            if cl.generation_erased == rl.reload_gen && (cl.flags & CL_ERASED) == 0\n",
          new="            if false\n"),
     dict(id="RELOAD-14 reconsultFinalizePredicate does not advance the global generation: the updated clauses share the reader's generation (KILL t0-t5 expected)",
-         file=P, targets=TARGETS,
+         file=P, targets=["test/core_lang/test_s13mut13.jl"],
          old="            @atomic :release gd._generation = update\n        finally\n",
          new="            nothing\n        finally\n"),
     dict(id="RELOAD-15 endReconsult leaves the clause count of the reload out of the file (KILL t16 expected; test_source_file_swipl.jl)",
@@ -103,3 +103,6 @@ MUTANTS = [
          old="        haskey(r.public_, key) || delete!(m.public_, key)\n",
          new="        nothing\n"),
 ]
+
+# the unbooted file of the rows that name it alone; the other rows keep the list above
+TARGETS = TARGETS + ["test/core_lang/test_s13mut13.jl"]

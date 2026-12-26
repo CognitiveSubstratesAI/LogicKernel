@@ -7,7 +7,7 @@ using LogicKernel
 const LK = LogicKernel
 # TERM TYPES PER CHUNK: ALL — references and release of the socket blob: src/pl-atom.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _B1ET = lk_term_type(Union{Int64, Float64, String, BigInt})
+const _B1ET = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 function _b1e_new()
     gd = LK.PL_global_data{_B1ET}()

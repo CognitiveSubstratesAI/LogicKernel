@@ -45,7 +45,9 @@ const _BDB_ROWS_W = [
     "w12 yes(x)",
     "w13 no",
     "w14 yes('<bdb_env>(')",
-    "w15 yes([233,8364])"
+    "w15 yes([233,8364])",
+    "w16 yes([1-[a],2-[b],3-[c]])",
+    "w17 yes(db-same)"
 ]
 
 "Load the program into a fresh database: its engine."
@@ -112,4 +114,19 @@ end
     cd(mktempdir()) do
         _bdb_same(_bdb_kernel(_BDB, :w, length(_BDB_ROWS_W)), _BDB_ROWS_W)
     end
+end
+
+# bdb4pl.c lookup_flag: `if ( !PL_get_bool_ex(arg, &v) ) return F_ERROR;`. In a call the pending error hides the answer.
+@testset "S13BDB2: a flag that is no Boolean is an error, not a false flag (BDB2-30)" begin
+    ld = LK.PL_local_data{_BDB}(LK.PL_global_data{_BDB}())
+    flag(v) = begin
+        t = LK.PL_new_term_ref(ld)
+        LK.PL_put_atom(ld, t, lk_sym(_BDB, v))
+        LK.bdb_lookup_flag(ld, LK.dbenv_flags, lk_sym(_BDB, :create), t)
+    end
+    @test flag(Symbol("true")) == LK.DB_CREATE
+    @test flag(Symbol("false")) == 0
+    @test ld.exception_term == 0
+    @test flag(:maybe) == LK.BDB_F_ERROR
+    @test ld.exception_term != 0
 end

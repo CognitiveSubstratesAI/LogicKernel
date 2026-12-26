@@ -172,4 +172,5 @@ refs_type_error :-
     catch(rdf_db:rdf_checks_literal_references(f(x)), error(type_error(rdf_object, f(x)), _), true).
 two_triples :-
     rdf_assert(h1, hp, h2),
-    rdf_assert(h1, hp, h3).
+    rdf_assert(h1, hp, h3),
+    forall(rdf(h1, _, _), true).        % a query on the subject creates the hash of the subjects

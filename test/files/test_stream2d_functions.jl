@@ -35,7 +35,7 @@ _s2d_buf(n::Int=8)::LK.IOSTREAM = LK.Sopen_buffer(zeros(UInt8, n), n)
     rd = LK.Sjulia_io(p.out, false)
     @test LK.Swrite_pipe(wr, UInt8[0x61, 0x62], 1, 2) == 2
     fill!(buf, 0x00)
-    @test LK.Sread_pipe(rd, buf, 3, 8) == 2
+    @test LK.Sread_pipe(rd, buf, 3, 6) == 2               # the six bytes `buf` has from the third on
     @test buf == UInt8[0, 0, 0x61, 0x62, 0, 0, 0, 0]
     close(p.in)
     @test LK.Sread_pipe(rd, buf, 1, 8) == 0               # the writer is gone: the end

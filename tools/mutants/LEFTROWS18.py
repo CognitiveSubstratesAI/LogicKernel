@@ -14,7 +14,9 @@
 #     the frame's own position (EQUIVALENT: a choice point is placed at lTop, a frame's header is below it); dbg_except_unwind_ltop's
 #     `e_top <= lTop` -> `<`: at equality both branches assign the same value (EQUIVALENT).
 #   * the `default:` branch of put_frame_port (a mask that is no port): row `0x020` reaches it; its value (false) is upstream's `assert(0)`.
-TARGETS = ["test/core_lang/test_leftrows18.jl"]
+L18 = "test/core_lang/test_leftrows18.jl"
+M12 = "test/files/test_s13mut12.jl"      # Q1 and S7 end the process in L18 before a check fails
+TARGETS = [L18, M12]
 W = "src/pl-wam.jl"
 TR = "src/pl-trace.jl"
 _ROWS = [
@@ -119,6 +121,6 @@ _ROWS = [
     # put_frame_message
 ]
 MUTANTS = [
-    dict(id=f"LEFTROWS18-{i} (KILL `{kill}`)", file=f, targets=TARGETS, old=old, new=new)
+    dict(id=f"LEFTROWS18-{i} (KILL `{kill}`)", file=f, targets=[M12] if i.split()[0] in ("Q1", "S7") else [L18], old=old, new=new)
     for (i, f, kill, old, new) in ((r[0], r[1], r[2], r[3], r[4]) for r in _ROWS)
 ]

@@ -83,10 +83,10 @@ end
     @test _txb_check(ld, [_txb_open(), a, _txb_close(), s, b], "[[a],' ',b]")
     @test _txb_check(ld, [a, s, _txb_open(), b, _txb_close()], "[a,' ',[b]]")
     @test _txb_check(ld, [a, s], "[a]")
-    # 'a\n\\nil' and '\\nil b'
+    # 'a\n\\nil', and a blank between a command and a word (build_list of tex.c: the blank comes back unless both are words)
     nil = _txb_cmd("nil", (), ())
     @test _txb_check(ld, [a, l, nil], "[a,'\\n',\\(nil)]")
-    @test _txb_check(ld, [nil, s, b], "[\\(nil),b]")
+    @test _txb_check(ld, [nil, s, b], "[\\(nil),' ',b]")
 end
 
 @testset "tex.c build_list, build_arguments: commands and environments (S13TEX2B)" begin

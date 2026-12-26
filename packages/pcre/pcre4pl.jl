@@ -522,7 +522,7 @@ function re_lookup_and_apply_optdef_arg(
     a = PL_get_atom_ex(ld, name)
     a === nothing && return false
     return re_lookup_and_apply_optdef(
-        ld, opt_defs, sym_text(a), option_term, arg, mask, options_flags
+        ld, opt_defs, _atom_name(a), option_term, arg, mask, options_flags
     )
 end
 
@@ -597,7 +597,7 @@ function re_get_options(ld::PL_local_data{T}, options::term_t, re::re_data)::Boo
         r = re_get_arg_1_if_any(ld, head)
         r === nothing && return false
         name, _, arg = r
-        def = re_lookup_optdef(re_optdefs, sym_text(name))
+        def = re_lookup_optdef(re_optdefs, _atom_name(name))
         if def !== nothing
             neg = (def.mode & RE_NEG) != 0
             if (def.mode & RE_COMP_BOOL) != 0
@@ -718,8 +718,7 @@ function re_save_fields(
 end
 
 # PORT: pcre4pl.c load_pcre as re_load_fields
-# DIVERGES: the part of `load_pcre` up to the recompile; `load_pcre` has the rest. `PL_qlf_get_atom` raises in this kernel
-# (src/pl-qlf.jl), so a saved regex cannot be read back until `getBlob` sets the read state it needs.
+# DIVERGES: the part of `load_pcre` up to the recompile; `load_pcre` has the rest.
 "Read the fields `save_pcre` wrote from a state file into a regex; nothing on a failure (pcre4pl.c `load_pcre`)."
 function re_load_fields(
     ld::PL_local_data{T}, fd::IOSTREAM
@@ -1434,7 +1433,7 @@ function re_config_(ld::PL_local_data{T}, opt::term_t)::foreign_t where {T}
     arity == 1 || return FFALSE
     arg = PL_new_term_ref(ld)
     _PL_get_arg(ld, 1, opt, arg)
-    nm = sym_text(name)
+    nm = _atom_name(name)
     for o in re_cfg_opts
         o.name == nm || continue
         buf = pcre2_config_buf()
@@ -1513,7 +1512,7 @@ function re_put_capval(
         return PL_put_chars(ld, t, Int(REP_UTF8) | PL_STRING, len, s)
     elseif ctype == CAP_INTEGER || ctype == CAP_FLOAT || ctype == CAP_NUMBER ||
         ctype == CAP_TERM
-        return PL_put_term_from_chars(ld, t, REP_UTF8, s, len)
+        return PL_put_term_from_chars(ld, t, REP_UTF8, len, s)
     elseif ctype == CAP_RANGE
         av = PL_new_term_refs(ld, 2)
         cs = re_bytep_to_charp(subject, Int(cstart))
@@ -1600,7 +1599,7 @@ end
 # DIVERGES: 25.
 "A copy of `re` with its own flag pairs, the match and start flags reset, sharing `pattern`, `code` and `capture_names` (stand-in for pcre4pl.c `get_re_copy`)."
 function re_copy_for_match(re::re_data)::re_data
-    cp(f::re_options_flags) = re_options_flags(f.seen, f.flags)
+    cp = (f::re_options_flags) -> re_options_flags(f.seen, f.flags)
     c = re_data(
         re.pattern, re.serial, cp(re.compile_options_flags), cp(re.capture_type),
         cp(re.optimise_flags), cp(re.jit_options_flags),
@@ -1720,8 +1719,9 @@ function re_portray_(
         print(io, sep[], "{", Int(re.capture_size))
         for i in 0:Int(re.capture_size)
             cn = re.capture_names[i + 1]
-            if cn.name !== nothing
-                name = re_atom_chars(cn.name)
+            cname = cn.name
+            if cname !== nothing
+                name = re_atom_chars(cname)
                 print(io, sep2, i, ":", name, ":", re_cap_type_str(cn.type))
                 sep2 = " "
             else

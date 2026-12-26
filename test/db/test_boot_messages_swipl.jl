@@ -71,6 +71,9 @@ _bm_user(g::_BM)::_BM = _bme(":", _bms(:user), g)
 "The kernel's boot of `T` with a `user:message_hook/3` collector: `(gd, ld, lines)`, `lines` the boot's messages."
 function _bm_boot()
     gd = LK.setupProlog(_BM)
+    # GD->bootsession is set before the first goal of a boot (pl-init.c:1299, option -b): a goal that signals the clause collector before
+    # it starts the thread `gc`, which calls `$gc/0` in the boot, where boot/ has not defined it: a system error, status 134
+    gd.bootsession = true
     ld = LK.PL_local_data{_BM}(gd)
     # :- dynamic '$lk_message'/2 (a clause asserted and retracted), then the hook (test/term_under_test.jl's collector)
     rec = _bme(Symbol("\$lk_message"), _bmv(1), _bmv(2))
@@ -90,6 +93,7 @@ function _bm_boot()
     )
     hook = _bme(Symbol(":-"), _bme(:message_hook, _bmv(1), _bmv(2), _bmv(3)), body)
     @test length(LK.query_answers(ld, _bm_user(_bme(:assertz, hook)); limit=1)) == 1
+    @test !gd.thread.gc_starting && gd.thread.gc_id == 0        # no collector thread before the boot
     home = LK.current_prolog_flag_atom(gd, LK.mk_sym(_BM, :home))
     initpl = joinpath(LK.sym_text(home), "boot", "init.pl")
     @test isfile(initpl)

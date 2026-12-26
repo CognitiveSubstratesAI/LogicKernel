@@ -79,11 +79,10 @@ if Threads.nthreads() > 1
             @test _g12_until(() -> gd.clauses_cgc_count > count)
             @test _g12_idle(gd)
             predicate = gd.mutexes[LK.L_PREDICATE + 1].mutex
-            # signalGCThread takes L_THREAD (the main engine) and then the collector's mutex: stopped at each in turn
-            for (grab, release) in (
-                (() -> lock(ts.gc_mutex), () -> unlock(ts.gc_mutex)),
-                (() -> LK.PL_LOCK(gd, LK.L_THREAD), () -> LK.PL_UNLOCK(gd, LK.L_THREAD))
-            )
+            # signalGCThread entered the main engine at the first signal; a record that is entered is read without L_THREAD
+            @test ts.infos[1].thread_data === ld
+            # it takes the collector's mutex: stopped there
+            for (grab, release) in ((() -> lock(ts.gc_mutex), () -> unlock(ts.gc_mutex)),)
                 @test _g12_holds(gd, ld, "s12_fill")
                 count = gd.clauses_cgc_count
                 local t

@@ -6,7 +6,7 @@
 TL = "test/db/test_thread_local_off_swipl.jl"
 SG = "test/core_lang/test_supgap1.jl"
 TARGETS = [TL, SG, "test/core_lang/test_thr_t14_class_a_swipl.jl", "test/core_lang/test_comp3_swipl.jl",
-           "test/core_lang/test_qlfb.jl"]
+           "test/core_lang/test_qlfb.jl", "test/core_lang/test_s13rows12_wb.jl"]
 WAM = "src/pl-wam.jl"
 SUP = "src/pl-supervisor.jl"
 PROC = "src/pl-proc.jl"
@@ -16,8 +16,8 @@ MUTANTS = [
          file=WAM, targets=TARGETS,
          old=ARM,
          new="    @label S_THREAD_LOCAL\n    @goto S_DYNAMIC\n"),
-    dict(id="S13BRK2-V2 the frame keeps the shared predicate (KILL TL tl39, tl40 if a retry reads the frame's predicate; LOOK FIRST, it may survive)",
-         file=WAM, targets=TARGETS,
+    dict(id="S13BRK2-V2 the frame keeps the shared predicate (KILL test_s13rows12_wb.jl: the frame's predicate)",
+         file=WAM, targets=TARGETS[-1:],
          old=ARM + "    setFramePredicate(ld.frames[FR], DEF)\n",
          new=ARM),
     dict(id="S13BRK2-V3 setThreadLocalDefinition! leaves the virgin supervisor (KILL TL tl38 `s_virgin`, the white-box row)",

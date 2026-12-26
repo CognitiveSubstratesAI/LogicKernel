@@ -10,7 +10,9 @@ LST = "test/core_lang/test_local_stack.jl"
 W2B = "test/core_lang/test_wam2b_swipl.jl"
 Q10 = "test/core_lang/test_q10_swipl.jl"
 THR = "test/core_lang/test_s13divgc_thr_swipl.jl"
-TARGETS = [WB, DRV, ENT, G1D, LIM, LST, W2B, Q10]
+ROWS = ["test/core_lang/test_s13rows12_wb.jl"]
+SHIFT = ["test/core_lang/test_s13rows12_gc_wb.jl"]
+TARGETS = [WB, DRV, ENT, G1D, LIM, LST, W2B, Q10, *ROWS, *SHIFT]
 D = "src/pl-gcdriver.jl"
 G = "src/pl-gc.jl"
 A = "src/pl-alloc.jl"
@@ -59,11 +61,11 @@ MUTANTS = [
     # grow_stacks: what it holds off
     m("S13DIVGC-S1 the inferences of the last shift are not kept (KILL 4711)",
       "    ld.shift_status.inferences = ld.statistics.inferences\n", "    nothing\n", file=G),
-    m("S13DIVGC-S2 a shift blocks no signals (KILL a shift holds off signals)",
-      "        blockSignals(mask)\n        try\n            blockGC(ld, 0) ", "        _c_sigprocmask(SIG_BLOCK, nothing, mask)\n        try\n            blockGC(ld, 0) ", file=G),
-    m("S13DIVGC-S3 a shift does not hold off the collector (KILL a shift holds off signals)",
+    m("S13DIVGC-S2 a shift blocks no signals (KILL test_s13rows12_gc_wb.jl)",
+      "        blockSignals(ld, mask)\n        try\n            blockGC(ld, 0) ", "        _c_sigprocmask(SIG_BLOCK, nothing, mask)\n        try\n            blockGC(ld, 0) ", file=G, targets=SHIFT),
+    m("S13DIVGC-S3 a shift does not hold off the collector (KILL test_s13rows12_gc_wb.jl)",
       "            blockGC(ld, 0)                          # avoid recursion due to\n            try\n                clearGcSignal!(ld, SIG_GC) ",
-      "            ld.gc.status.blocked += 1\n            try\n                clearGcSignal!(ld, SIG_GC) ", file=G),
+      "            ld.gc.status.blocked += 1\n            try\n                clearGcSignal!(ld, SIG_GC) ", file=G, targets=SHIFT),
     m("S13DIVGC-S4 a pending collection stays pending (KILL the pending SIG_GC)",
       "                clearGcSignal!(ld, SIG_GC)          # PL_clearsig(SIG_GC)\n", "                nothing\n", file=G),
     # growStacks
@@ -106,8 +108,8 @@ MUTANTS = [
       "    return ld.gc.trail_policy.min_free\n", "    return STACK_MIN_FREE\n", file=G),
     m("S13DIVGC-F4 emptyStacks keeps the size after the last collection (KILL emptyStacks forgets)",
       "    emptyStack(ld.gc.global_policy)\n", "    nothing\n", file=S),
-    m("S13DIVGC-F5 allocStacks keeps min_free (KILL allocStacks starts them again)",
-      "    s.min_free = STACK_MIN_FREE                 # s->min_free = 256*sizeof(word)\n", "    nothing\n", file=S),
+    m("S13DIVGC-F5 allocStacks keeps min_free (KILL test_s13rows12_wb.jl)",
+      "    s.min_free = STACK_MIN_FREE                 # s->min_free = 256*sizeof(word)\n", "    nothing\n", file=S, targets=ROWS),
     m("S13DIVGC-F6 the argument stack's spare is not kept (KILL the predicate sets the record)",
       "            ld.gc.argument_def_spare = v\n", "            nothing\n", file=S),
     # pl-trace.c debugmode
@@ -127,7 +129,13 @@ MUTANTS = [
       "            if (flags & DBG_ALL) != 0\n", "            if true\n", file=T, targets=[THR]),
     m("S13DIVGC-T4 a blocked shift is no failure (KILL shifting is blocked)",
       "            ) == BOOLEX_FALSE\n                return false\n", "            ) == BOOLEX_FALSE\n                nothing\n", file=T),
-    m("S13DIVGC-T5 the message goes out without good user streams (KILL R3 of test_s13engr_wb: the answer without streams)",
+    m("S13DIVGC-T5 the message goes out without good user streams (KILL test_s13rows12_wb.jl)",
       "        return validUserStreams(ld) && printMessage(        # PL_FUNCTOR_CHARS, \"debug_mode\"",
-      "        return printMessage(        # PL_FUNCTOR_CHARS, \"debug_mode\"", file=T, targets=["test/core_lang/test_s13engr_wb.jl"]),
+      "        return printMessage(        # PL_FUNCTOR_CHARS, \"debug_mode\"", file=T, targets=ROWS),
+]
+
+# Every file a mutant above names is run by the baseline (the target rule of tools/mutate_ci.py).
+TARGETS = TARGETS + [
+    "test/core_lang/test_s13divgc_thr_swipl.jl",
+    "test/core_lang/test_s13engr_wb.jl",
 ]

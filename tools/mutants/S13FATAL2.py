@@ -44,7 +44,7 @@ MUTANTS = [
     m("local-marked", "src/pl-gcsweep.jl", '    st.local_marked == 0 || sysError_noreturn(ld, "local_marked = $(st.local_marked)")\n', "", [N]),
     # a site that raises
     m("warning", "src/pl-comp.jl", 'return sysError(ci.ld, "Undefined compiler warning: $name")', 'error("Undefined compiler warning: $name")', [CW]),
-    m("body-instruction", "src/pl-comp.jl", 'sysError(ld, "Decompiler: unknown instruction in clause body: $(codeTable(op).name)")', 'error("Decompiler")', [CB]),
+    m("body-instruction", "src/pl-comp.jl", 'sysError(\n                ld, "Decompiler: unknown instruction in clause body: $(codeTable(op).name)"\n            )', 'error("Decompiler")', [CB]),
     m("predicate-name", "src/pl-fli.jl", 'ld, "invalid predicate name', 'ld, "unknown predicate name', [API]),
     # an answer changed
     m("arithmetic", "src/pl-arith.jl", '            rval = sysError(ld, "Too many arguments to arithmetic function")\n', '            rval = !sysError(ld, "Too many arguments to arithmetic function")\n', [N]),

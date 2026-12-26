@@ -94,6 +94,40 @@ _e(xs::_TT...) = mk_expr(_TT, _TT[xs...])
         @test length(Set(ts)) == 9          # :a 1 1.0 0.0 -0.0 "a" _G1 (f 1) (f 1.0) — twins collapse
     end
 
+    # T1: four number types in one payload. Every pair goes through `_compare_number_with`; the order is swipl's
+    # (10.1.20, `msort/2`, probed 2026-12-25): by value, and the float first on a tie.
+    @testset "the standard order over DefaultTerm's number types, every pair" begin
+        ascending = (
+            -big(2)^70, -1, 0.0, 0, big(1) // 3, 0.5, 1.0, 1, 2, big(7) // 3, 2.5,
+            big(5) // 2,
+            big(2)^70, 1.0e30, "a"
+        )
+        ts = _TT[_g(x) for x in ascending]
+        push!(ts, _s(:a))
+        for i in eachindex(ts), j in eachindex(ts)
+            want = sign(i - j)
+            @test (i, j, atomic_compare(ts[i], ts[j])) == (i, j, want)
+            @test (i, j, gnd_equal(ts[i], ts[j])) == (i, j, i == j)
+        end
+        @test issorted(sort(reverse(ts); lt=(a, b) -> compareStandard(a, b) < 0);
+            lt=(a, b) -> compareStandard(a, b) < 0)
+    end
+
+    # `==` has one integer type, so `hash` has: 5 may stand in a term as an Int64 or as a BigInt
+    @testset "an integer hashes alike as an Int64 and as a BigInt" begin
+        for n in (0, 5, -5, typemax(Int64), typemin(Int64))
+            a, b = _g(n), _g(big(n))
+            @test gnd_value(a) isa Int64 && gnd_value(b) isa BigInt
+            @test a == b && hash(a) == hash(b)
+            @test hash(_e(_s(:f), a)) == hash(_e(_s(:f), b))
+        end
+        @test length(Set([_g(5), _g(big(5)), _g(5.0), _g(big(5) // 2), _g(2.5)])) == 4
+        @test hash(_g(1)) != hash(_g(1.0))                          # apart, as `==`
+        @test _g(big(2)^70) == _g(big(2)^70) && hash(_g(big(2)^70)) == hash(_g(big(2)^70))
+        @test _g(big(1) // 3) == _g(big(1) // 3) &&
+            hash(_g(big(1) // 3)) == hash(_g(big(1) // 3))
+    end
+
     # the reference type's canonical rationals (src/default_term.jl `_canonical_gnd`): the integer is
     # stored in a type the payload G holds — the numerator's own, else Int64 when it fits, else
     # BigInt — and a payload with no integer type REFUSES a denominator-1 rational
@@ -117,6 +151,9 @@ _e(xs::_TT...) = mk_expr(_TT, _TT[xs...])
     @testset "printing" begin
         @test repr(_e(_s(:f), _g(1), _g("s"), mk_var(_TT, UInt64(7)), _e())) ==
             "(f 1 \"s\" _G7 ())"
+        # each payload type prints as Julia prints the value
+        @test repr(_e(_g(big(2)^70), _g(big(1) // 3), _g(1.5))) ==
+            "(1180591620717411303424 1//3 1.5)"
     end
 
     @testset "comparing deep terms does not recurse" begin

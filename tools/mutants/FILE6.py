@@ -35,12 +35,12 @@ FILE4 = [
 ]
 ALL = T + [BI] + STREAMS + [GT] + FILE4          # see/seen/tell/told and the stream-context flags
 BUF = T + [BI] + STREAMS                         # fill_buffer, peek_string, copy_stream_data
-TARGETS = ALL                                    # the baseline's (mutate_ci.py plan reads TARGETS)
+TARGETS = ALL + ["test/files/test_file6_peek_wb.jl"]    # the baseline's (mutate_ci.py plan reads TARGETS)
 F = "src/os/pl-file.jl"
 
 
-def m(i, file, old, new, targets=T):
-    return dict(id=i, file=file, targets=targets, old=old, new=new)
+def m(i, file, old, new, targets=T, **more):
+    return dict(id=i, file=file, targets=targets, old=old, new=new, **more)
 
 
 SEEOLD = "    setStreamContextFlag(gd, s, IO_SEE)             # set(getStreamContext(s), IO_SEE)"
@@ -75,8 +75,10 @@ MUTANTS = [
       F, SEEOLD, SEEOLD.replace("IO_SEE)  ", "IO_TELL) ", 1), ALL),
     m("FM10 see/1 flags no stream (KILL: row t21, testset 'see/1 flags its stream IO_SEE')",
       F, SEEOLD, "    nothing", ALL),
-    m("FM11 see/1 does not take an alias (KILL: row t27)",
-      F, "get_stream_handle(ld, a, SH_ALIAS | SH_UNLOCKED)", "get_stream_handle(ld, a, SH_UNLOCKED)", ALL),
+    m("FM11 see/1 does not take an alias (row t27)",
+      F, "get_stream_handle(ld, a, SH_ALIAS | SH_UNLOCKED)", "get_stream_handle(ld, a, SH_UNLOCKED)", T,
+      equivalent="get_stream_handle (src/os/pl-file.jl:450-529) and check_stream_mode (:420-437) never read SH_ALIAS, as upstream's (pl-file.c:836-962): an alias is looked up with any flags. "
+                 "Only not_a_stream (:379) reads it, for the text of an error see/1 does not ask for (no SH_ERRORS)."),
     m("FM12 see(user) makes the user's output the current input (KILL: row t23)",
       F, "ld.IO_streams[SNO_CURRENT_INPUT + 1] = Suser_input(ld)   # Scurin = Suser_input",
       "ld.IO_streams[SNO_CURRENT_INPUT + 1] = Suser_output(ld)   # Scurin = Suser_input", ALL),
@@ -135,9 +137,9 @@ MUTANTS = [
     m("FM30 peek_string/3 leaves the end-of-file flag set (KILL: testset 'peek_string/3 doubles the buffer')",
       F, "            s.flags &= ~SIO_FEOF\n\n            text = PL_chars_t(",
       "            nothing\n\n            text = PL_chars_t(", BUF),
-    m("FM31 peek_string/3 never doubles a full buffer (KILL: rows t61, t62, testset 'peek_string/3 doubles the buffer')",
+    m("FM31 peek_string/3 never doubles a full buffer (KILL: test_file6_peek_wb.jl; rows t61 and t62 wait for ever under it)",
       F, "        if s.limitp - s.bufp == s.bufsize\n            Ssetbuffer",
-      "        if false\n            Ssetbuffer", BUF),
+      "        if false\n            Ssetbuffer", ["test/files/test_file6_peek_wb.jl"]),
     m("FM32 peek_string/3 grows the buffer by one byte (KILL: testset 'peek_string/3 doubles the buffer')",
       F, "s.bufsize * 2", "s.bufsize + 1", BUF),
     # copy_stream_data/2,3

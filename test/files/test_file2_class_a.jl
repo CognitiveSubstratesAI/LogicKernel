@@ -15,7 +15,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the functions read and write terms and clause heads built on the term layer: src/pl-proc.jl, src/os/pl-file.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _F2 = lk_term_type(Union{Int64, Float64, String})
+const _F2 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _f2_sym(n) = lk_sym(_F2, Symbol(n))
 
 "A fresh booted database with its foreign frame open: `(gd, ld)`."
@@ -184,6 +184,25 @@ end
     LK.PL_put_variable(ld, a)
     @test LK.pl_protocolling1_va(ld, a, 1, _f2_ctx()) == LK.FFALSE
     rm(dir; recursive=true)
+end
+
+@testset "noprotocol/0 clears Sprotocol when the stream itself stays open (FILE2-N1; pl-file.c:2119-2120)" begin
+    # a stream that is closed is taken out of the standard streams by freeStream too, so the statement `Sprotocol = NULL` is seen only with a
+    # stream closeStream does not close: the process's output, given the alias. swipl 10.1.20 with `set_stream(user_output, alias(protocol))`:
+    # protocolling(X) gives X = user_output, noprotocol succeeds, protocolling(_) then fails and user_output still writes.
+    gd, ld = _f2_engine()
+    out = ld.S__iob[2]                                              # Soutput
+    @test LK.isSoutputOrSerror(out)
+    LK.setStandardStream(ld, LK.SNO_PROTOCOL, out)
+    a = LK.PL_new_term_refs(ld, 1)
+    LK.PL_put_variable(ld, a)
+    @test LK.pl_protocolling1_va(ld, a, 1, _f2_ctx()) == LK.FTRUE
+    @test String(lk_name(LK.PL_get_atom(ld, a))) == "user_output"
+    @test LK.pl_noprotocol0_va(ld, a, 0, _f2_ctx()) == LK.FTRUE
+    @test ld.IO_streams[LK.SNO_PROTOCOL + 1] === nothing
+    LK.PL_put_variable(ld, a)
+    @test LK.pl_protocolling1_va(ld, a, 1, _f2_ctx()) == LK.FFALSE
+    @test out.magic == LK.SIO_MAGIC && ld.IO_streams[LK.SNO_USER_OUTPUT + 1] === out     # still open, still user_output
 end
 
 @testset "setDynamicDefinition_unlocked! (pl-proc.c:3762-3783)" begin

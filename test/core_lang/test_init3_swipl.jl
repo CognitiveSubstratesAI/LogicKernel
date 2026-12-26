@@ -12,7 +12,7 @@
 using Test, LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const LK = LogicKernel
-const _I3 = lk_term_type(Union{Int64, Float64, String})
+const _I3 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "A database and a local data of it."
 function _i3_dbs()
@@ -42,12 +42,16 @@ function _i3_err(f, ld)
     old_err = ld.IO_streams[LK.SNO_USER_ERROR + 1]
     old_in = ld.IO_streams[LK.SNO_USER_INPUT + 1]
     ld.IO_streams[LK.SNO_USER_ERROR + 1] = s
+    ld.S__iob[LK.SNO_USER_ERROR + 1] = s
     ld.IO_streams[LK.SNO_USER_INPUT + 1] = stand_in
+    ld.S__iob[LK.SNO_USER_INPUT + 1] = stand_in
     try
         f(ld)
     finally
         ld.IO_streams[LK.SNO_USER_ERROR + 1] = old_err
+        ld.S__iob[LK.SNO_USER_ERROR + 1] = old_err
         ld.IO_streams[LK.SNO_USER_INPUT + 1] = old_in
+        ld.S__iob[LK.SNO_USER_INPUT + 1] = old_in
     end
     LK.Sclose(s)
     LK.Sclose(stand_in)
@@ -203,6 +207,8 @@ end
 # pl-init.c:1358-1364: `-x file` is the only name tried, unless the program is a #! script
 @testset "openResourceDB: -x" begin
     gd, ld = _i3_dbs()
+    gd.halt_exit = false                                # a fatal error here is recorded: it must not end the test process
+    empty!(gd.halt_exited)
     gd.defaults_home = _I3_HOME
     gd.options.bootFrom = "/x/state.zip"
 
@@ -216,6 +222,7 @@ end
     )
     @test r === :zx
     @test log == [("/x/state.zip", _I3_RDONLY)]
+    @test isempty(gd.halt_exited)
 
     log = Tuple{String, Int}[]                          # is_hash_bang: the -x file is not looked at
     r = LK.openResourceDB(
@@ -305,6 +312,11 @@ end
     end
     # tmp of PATH_MAX bytes or more: PrologPath fails, no second name (exedir 4087 + "/prog.prc" = 4096)
     exe = "/" * "d"^4086 * "/prog"
+    log = Tuple{String, Int}[]
+    LK.openResourceDB(gd, ld, exe, false, _i3_opener(log, Dict{String, Any}()))
+    @test length(log) == 1
+    # the same with a short directory and a long base name: the directory alone would pass the length test
+    exe = "/d/" * "p"^4100
     log = Tuple{String, Int}[]
     LK.openResourceDB(gd, ld, exe, false, _i3_opener(log, Dict{String, Any}()))
     @test length(log) == 1

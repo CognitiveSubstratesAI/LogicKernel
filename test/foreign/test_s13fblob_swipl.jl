@@ -95,7 +95,7 @@ end
     @test LK._atom_word!(ld.atoms, ld.atom_symbols, e) ==
         LK.new_reserved_symbol(ld.atoms, 1, UInt8[0xe9])
     @test LK.PL_put_blob(ld, t, UInt8[0xe9], 1, LK.reserved_symbol) === false
-    @test LK.PL_get_atom(ld, t) == e
+    @test lk_eq(LK.PL_get_atom(ld, t), e)
 end
 
 @testset "PL_mb_text without an engine, the ISO Latin-1 target (pl-text.c PL_mb_text, PL_demote_text)" begin
@@ -114,7 +114,7 @@ end
     @test big.encoding === LK.ENC_WCHAR
     old = LK.GLOBAL_LD()
     try
-        LK.TLD_set_LD(nothing)          # DIVERGES: no engine, nowhere to raise: false (upstream reads a null LD)
+        LK.TLD_set_LD(nothing)          # Differs: no engine, nowhere to raise: false (upstream reads a null LD)
         @test LK.PL_mb_text(big, UInt32(LK.CVT_EXCEPTION)) === false
     finally
         LK.TLD_set_LD(old)

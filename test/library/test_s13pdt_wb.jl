@@ -4,7 +4,7 @@
 using Test, LogicKernel
 const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _PDT = lk_term_type(Union{Int64, Float64, String})
+const _PDT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 const _PDT_PL = """
 :- use_module(library(pdt_console)).
@@ -56,11 +56,46 @@ _pdt_taken(io) = String(take!(io))
     @test_throws AssertionError LK.pdt_wrap_console(ld)     # the C's assert
 end
 
+# pdt_console.c pdt_wrap_console has one `assert` a side; with both streams wrapped the second hides the first
+@testset "S13PDT: either side wrapped alone is refused (PDT-A1)" begin
+    for (n, input) in ((LK.SNO_USER_OUTPUT, true), (LK.SNO_USER_INPUT, false))
+        _, ld, sin, sout, _ = _pdt_new()
+        LK.pdt_wrap_console(ld)
+        fresh = LK.Snew(
+            LK.Sjulia_io(IOBuffer(), false),
+            (input ? LK.SIO_OUTPUT : LK.SIO_INPUT) | LK.SIO_TEXT | LK.SIO_FBUF,
+            LK.Siofunctions
+        )
+        ld.IO_streams[n + 1] = fresh
+        @test LK.pdt_is_wrapped(input ? sin : sout, input)
+        @test_throws AssertionError LK.pdt_wrap_console(ld)
+        @test fresh.functions == LK.Siofunctions            # refused before anything is replaced
+    end
+end
+
 @testset "S13PDT: an unbuffered output is written out without a flush" begin
     _, ld, _, sout, iout = _pdt_new("", LK.SIO_NBUF)
     LK.pdt_wrap_console(ld)
     LK.Sfputs("xy", sout)
     @test _pdt_taken(iout) == "xy"
+end
+
+# An IOBuffer has the bytes at once; a pipe whose writes Julia buffers keeps them until a flush (the C's write is `write(2)`)
+@testset "S13PDT: the bytes leave the buffer of an unbuffered output's pipe (PDT-N1)" begin
+    for (outflags, held) in ((LK.SIO_NBUF, 0), (LK.SIO_FBUF, 2))
+        _, ld, _, sout, _ = _pdt_new("", outflags)
+        p = Pipe()
+        Base.link_pipe!(p; reader_supports_async=true, writer_supports_async=true)
+        Base.buffer_writes(p.in)
+        sout.handle = LK.Sjulia_io(p.in, false)
+        c = LK.find_console(ld, UInt(0), LK.pdt_handle(sout))
+        @test c.org_output_functions == LK.Siofunctions
+        mem = Vector{UInt8}(codeunits("xy"))
+        @test LK.pdt_org_write(c, sout, mem, 1, 2, false) == 2
+        @test bytesavailable(p.in.sendbuf) == held
+        close(p.in)
+        close(p.out)
+    end
 end
 
 @testset "S13PDT: a raw terminal asks for one character, else the stream reads as before" begin
@@ -83,7 +118,7 @@ end
     @test LK.S_seek64(sin, Int64(2), LK.SIO_SEEK_SET) == (2, 0)
     @test LK.Sgetc(sin) == Int('c')
     @test LK.S_control(sout, LK.SIO_FLUSHOUTPUT, nothing) == 0
-    @test LK.S_control(sin, LK.SIO_LASTERROR, nothing) == LK.SCONTROL_NONE
+    @test LK.S_control(sin, LK.SIO_LASTERROR, nothing) == -1          # Scontrol_file: EINVAL
 end
 
 @testset "S13PDT: closing gives the functions back" begin

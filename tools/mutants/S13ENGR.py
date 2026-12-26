@@ -10,7 +10,8 @@ A3 = "test/core_lang/test_thr_a3_class_a_swipl.jl"
 REST1 = "test/core_lang/test_thr_rest1_class_a_swipl.jl"
 GC = "test/core_lang/test_s13entergc_wb.jl"
 DBG = "test/core_lang/test_debug_flag_swipl.jl"
-TARGETS = [OWN, T3, T8, T10, A3, REST1, GC, DBG]
+ROWS = ["test/core_lang/test_s13rows12_wb.jl"]
+TARGETS = [OWN, T3, T8, T10, A3, REST1, GC, DBG, *ROWS]
 W = "src/pl-wam.jl"
 TH = "src/pl-thread.jl"
 TR = "src/pl-trace.jl"
@@ -23,8 +24,8 @@ MUTANTS = [
          file=TH, targets=[OWN, T3],
          old="if (@atomic e.magic) != LD_MAGIC || e.thread_info.status == PL_THREAD_UNUSED ",
          new="if e.thread_info.status == PL_THREAD_UNUSED "),
-    dict(id="S13ENGR-3 debugmode: the message is sent on the engine of another thread (KILL R3)",
-         file=TR, targets=[OWN],
+    dict(id="S13ENGR-3 debugmode: the message is sent on the engine of another thread (KILL ROWS)",
+         file=TR, targets=ROWS,
          old="    if set && ld === me ",
          new="    if set "),
     dict(id="S13ENGR-4 debugmode: the calling engine sends no message (KILL R3, the control rows; test_debug_flag_swipl.jl counts them)",
@@ -35,8 +36,8 @@ MUTANTS = [
          file=TH, targets=[OWN],
          old="rc = debugmode(ld, debug_thread_class(ld, class), old, UInt32(0), me)",
          new="rc = debugmode(ld, debug_thread_class(ld, class), old, UInt32(0))"),
-    dict(id="S13ENGR-6 set_thread_class: the calling engine is not named (KILL R3)",
-         file=TH, targets=[OWN],
+    dict(id="S13ENGR-6 set_thread_class: the calling engine is not named (KILL ROWS)",
+         file=TH, targets=ROWS,
          old="update_debug_mode_from_class(tld, nothing, ld)",
          new="update_debug_mode_from_class(tld, nothing)"),
     dict(id="S13ENGR-7 _acquire_ldata: an engine whose stacks were freed is handed out (KILL R4)",

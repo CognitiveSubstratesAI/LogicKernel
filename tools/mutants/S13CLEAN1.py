@@ -14,13 +14,14 @@ TARGETS = [
     "test/library/test_s13cproc_swipl.jl",
     "test/thread/test_s13gct7_swipl.jl",
     "test/thread/test_s13gct10_wb.jl",
+    "test/core_lang/test_s13rows12_wb.jl",
 ]
 IN = "src/pl-init.jl"
 SU = "src/pl-setup.jl"
 
 
-def m(name, file, old, new):
-    return dict(id="S13CLEAN1-" + name, file=file, old=old, new=new, targets=TARGETS)
+def m(name, file, old, new, targets=TARGETS):
+    return dict(id="S13CLEAN1-" + name, file=file, old=old, new=new, targets=targets)
 
 
 def gone(k, line, what):
@@ -38,7 +39,7 @@ MUTANTS = [
       "return reclaim_memory == asked_reclaim_memory ? PL_CLEANUP_SUCCESS : PL_CLEANUP_FAILED",
       "return reclaim_memory != asked_reclaim_memory ? PL_CLEANUP_SUCCESS : PL_CLEANUP_FAILED"),
     m("P5 debug mode stays on", IN,
-      "        debugmode(ld, false, nothing, UInt32(0))            # avoid recursive tracing\n", ""),
+      "        debugmode(ld, false, nothing, UInt32(0))            # avoid recursive tracing\n", "", TARGETS[-1:]),
     m("P6 the streams stay open where the memory is reclaimed", IN,
       "        if ends\n            dieIO(ld) ", "        if false\n            dieIO(ld) "),
     m("P7 the streams are closed where the halt returns", IN,

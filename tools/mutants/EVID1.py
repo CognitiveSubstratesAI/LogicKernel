@@ -11,24 +11,29 @@ T_GC = [
     "test/core_lang/test_gc_upstream_swipl.jl", "test/core_lang/test_pr1_swipl.jl", "test/core_lang/test_sys_swipl.jl",
     "test/core_lang/test_event_swipl.jl",
 ]
+T_LIST = ["test/db/test_evid1_gc_wb.jl"]
 T_PROF = ["test/db/test_evid1.jl", "test/core_lang/test_prof1_swipl.jl", "test/core_lang/test_prof_swipl.jl"]
 MUTANTS = [
     dict(id='EVID1-G1 cleanDefinition! unlinks an erased clause a running enumeration can still see (KILL t1, t2, t6: the logical update view)',
          file='src/pl-proc.jl', targets=T_GC,
          old='if (cl.flags & CL_ERASED) != 0 && ddi_is_garbage(ddi, start, tr_starts, cl)',
          new='if (cl.flags & CL_ERASED) != 0 && true'),
-    dict(id='EVID1-G2 gcClauseList! unlinks an erased clause a running enumeration can still see (KILL t1)',
-         file='src/pl-index.jl', targets=T_GC,
+    dict(id='EVID1-G2 gcClauseList! unlinks an erased clause a running enumeration can still see (KILL test_evid1_gc_wb.jl: no row erases a clause in the clause list of a list index)',
+         file='src/pl-index.jl', targets=T_LIST,
          old='if ddi_is_garbage(ddi, start, tr_starts, cl)',
          new='if true'),
     dict(id='EVID1-G3 clause GC never collects (erased_clauses > 5: KILL t4 and t5: the count and the space must fall back)',
          file='src/pl-proc.jl', targets=T_GC,
-         old='def.impl_clauses.erased_clauses > 0\n                    removed += cleanDefinition!',
-         new='def.impl_clauses.erased_clauses > 5\n                    removed += cleanDefinition!'),
+         old="def.impl_clauses.erased_clauses > 0\n"
+             "            removed += cleanDefinition!",
+         new="def.impl_clauses.erased_clauses > 5\n"
+             "            removed += cleanDefinition!"),
     dict(id='EVID1-G4 clause GC does not mark the predicates its environments use (KILL t4: nothing is cleaned without DDI_MARKING)',
          file='src/pl-proc.jl', targets=T_GC,
-         old='            markPredicatesInEnvironments!(ld, gd, tr_starts)\n            forThread',
-         new='            nothing\n            forThread'),
+         old="    markPredicatesInEnvironments!(ld, gd, tr_starts)\n"
+             "    forThread",
+         new="    nothing\n"
+             "    forThread"),
     dict(id='EVID1-S1 statistics(erased_clauses) counts one clause too many per definition (KILL t4)',
          file='src/pl-prims.jl', targets=T_GC,
          old='count += Int(def.impl_clauses.erased_clauses)',
@@ -47,4 +52,4 @@ MUTANTS = [
          new='PL_unify_atom(ld, A1, prof_status_atom(T, PROF_CPU)) || return FFALSE'),
 ]
 
-TARGETS = sorted(set(T_GC) | set(T_PROF))
+TARGETS = sorted(set(T_GC) | set(T_LIST) | set(T_PROF))

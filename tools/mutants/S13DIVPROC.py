@@ -3,7 +3,7 @@
 # TARGETS: the files that run the clause collector, the reload and the final cleanup of a predicate.
 # NOT LISTED, equivalent: `erased >= GEN_TRANSACTION_BASE &&` dropped with a generation below it: no `g0` of a transaction is that low, but the
 # answer then is "garbage" for a clause erased globally at or after `start`; the row DP-M2 is that one, and it is killed.
-TARGETS = [
+TALL = [
     "test/core_lang/test_s13divproc_wb.jl",
     "test/core_lang/test_s13trstarts_swipl.jl",
     "test/core_lang/test_s13gct1_swipl.jl",
@@ -17,12 +17,13 @@ TARGETS = [
     "test/db/test_reload_blocks_swipl.jl",
     "test/files/test_reload_swipl.jl",
 ]
+TARGETS = TALL + ["test/core_lang/test_index_gap1_deps.jl"]     # the last one for DP-M13 alone
 Q = "src/pl-proc.jl"
 M = "src/pl-modul.jl"
 
 
-def m(i, file, old, new):
-    return dict(id=i, file=file, targets=TARGETS, old=old, new=new)
+def m(i, file, old, new, targets=TALL):
+    return dict(id=i, file=file, targets=targets, old=old, new=new)
 
 
 MUTANTS = [
@@ -42,11 +43,11 @@ MUTANTS = [
       'ddi_is_garbage(ddi, start, tr_starts, cl)\n',
       'ddi_is_garbage(ddi, start, nothing, cl)\n'),
     m('DP-M6 the messages are printed inside print_message too (KILL trace_gc inside print_message)', Q,
-      '            verbose = truePrologFlag(ld, PLFLAG_TRACE_GC) && ld.in_print_message == 0\n',
-      '            verbose = truePrologFlag(ld, PLFLAG_TRACE_GC)\n'),
+      "    verbose = truePrologFlag(ld, PLFLAG_TRACE_GC) && ld.in_print_message == 0\n",
+      "    verbose = truePrologFlag(ld, PLFLAG_TRACE_GC)\n"),
     m('DP-M7 cgc(done) names the bytes pending as the bytes gained (KILL g_messages)', Q,
-      '                    ld, removed, erased_pending - gd.clauses_erased_size,\n',
-      '                    ld, removed, gd.clauses_erased_size - erased_pending,\n'),
+      "            ld, removed, erased_pending - gd.clauses_erased_size,\n",
+      "            ld, removed, gd.clauses_erased_size - erased_pending,\n"),
     m('DP-M8 the final cleanup keeps the list (KILL removeClausesPredicate!: the final cleanup)', Q,
       '        def.impl_clauses.first_clause = nothing\n        def.impl_clauses.last_clause = nothing\n        return deleted\n',
       '        return deleted\n'),
@@ -68,7 +69,7 @@ MUTANTS = [
       '    @atomic :release m.supers = Int[]                   # if', '    nothing                                             # if'),
     m('DP-M12 a running transaction names its start, not its generation (KILL test_s13trstarts_swipl: the marking; g_two)', "src/pl-gc.jl",
       'push!(tr_starts, ld.transaction.generation)', 'push!(tr_starts, gen_start)'),
-    m('DP-M13 the index cleaning does not know the transactions (KILL g_index)', "src/pl-index.jl",
+    m('DP-M13 the index cleaning does not know the transactions (KILL test_index_gap1_deps.jl gcClauseBucket!)', "src/pl-index.jl",
       '            if (cl.flags & CL_ERASED) != 0 && ddi_is_garbage(ddi, start, tr_starts, cl)\n',
-      '            if (cl.flags & CL_ERASED) != 0 && ddi_is_garbage(ddi, start, nothing, cl)\n'),
+      '            if (cl.flags & CL_ERASED) != 0 && ddi_is_garbage(ddi, start, nothing, cl)\n', ["test/core_lang/test_index_gap1_deps.jl"]),
 ]

@@ -4,6 +4,7 @@
 # NOT RUN when written (edit-only): test_jpl_pool has no verdict.
 using Test, LogicKernel
 
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _JPPLK = LogicKernel
 const _JPPT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
@@ -12,6 +13,7 @@ function _jpp_env(::Type{T}) where {T}
     gd = _JPPLK.PL_global_data{T}()
     ld = _JPPLK.PL_local_data{T}(gd)
     ld.GD = gd
+    _JPPLK.TLD_set_LD(nothing)      # the constructor made this task the main thread; the rows attach it to an engine of its own
     return gd, ld
 end
 
@@ -48,7 +50,7 @@ function _jpp_atoms(ld, l)::Vector{String}
     head = _JPPLK.PL_new_term_ref(ld)
     tail = _JPPLK.PL_copy_term_ref(ld, l)
     while _JPPLK.PL_get_list(ld, tail, head, tail)
-        push!(out, String(copy(_JPPLK.PL_get_atom_chars(ld, head))))
+        push!(out, _JPPLK._atom_cstring(ld, head)::String)
     end
     @test _JPPLK.PL_get_nil(ld, tail)
     return out

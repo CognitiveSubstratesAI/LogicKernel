@@ -174,6 +174,50 @@ end
     @test ran[] == 1
 end
 
+@testset "the frames two choice points do not share, and a frame without a choice point (TAIL4-pc-next, TAIL4-ps-frame)" begin
+    # with one goal the chain of the youngest choice point's frame holds every other frame of the walk; m(X, Y) :- n(X), n(Y) leaves a choice
+    # point in each n/1, and neither frame is a parent of the other
+    db = _rdb(
+        Tuple{_R, Union{Nothing, _R}}[
+            (_rf("n", _rs("a")), nothing),
+            (_rf("n", _rs("b")), nothing),
+            (_rf("m", _rv(1), _rv(2)), _rconj(_rf("n", _rv(1)), _rf("n", _rv(2))))
+        ]
+    )
+    ld = db.ld
+    ran = Ref(0)
+    _rcall(
+        db, _rf("m", _rv(90), _rv(91));
+        at=(qid, k) -> begin
+            k == 1 || return nothing
+            ran[] += 1
+            frs = Int[]                                         # the frames of the clause choice points, the youngest first
+            ch = ld.BFR
+            while ch != 0
+                c = ld.choices[ch]
+                c.type == LK.CHP_CLAUSE && push!(frs, c.frame)
+                ch = c.parent
+            end
+            @test length(frs) >= 2
+            young, old = frs[1], frs[2]
+            @test !(old in _t4_chain(ld, young)) && !(young in _t4_chain(ld, old))
+            @test isempty(_t4_marked(ld))
+            LK.prof_clear_choicepoints(ld, ld.BFR)              # for( ; ch; ch = ch->parent)
+            @test young in _t4_marked(ld)
+            @test old in _t4_marked(ld)
+            LK.unmark_stacks(ld, young, ld.BFR, LK.FR_MARKED)
+            @test isempty(_t4_marked(ld))
+            # prof_clear_stacks with no choice point (ch NULL): the chain of the frame is marked all the same
+            LK.prof_clear_stacks(ld, old, 0)
+            @test issubset(Set(_t4_chain(ld, old)), _t4_marked(ld))
+            LK.unmark_stacks(ld, old, 0, LK.FR_MARKED)
+            @test isempty(_t4_marked(ld))
+            return nothing
+        end
+    )
+    @test ran[] == 1
+end
+
 @testset "sdg_init (pl-tabling.c:9583-9598): the six atoms and four functors, once" begin
     # UNVERIFIED on the kernel: gate decides
     gd = LK.PL_global_data{_R}()

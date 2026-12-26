@@ -275,7 +275,8 @@ end
 function jni_ensure_jvm(jpl::jpl_statics)::Ptr{Cvoid}
     ld = PL_current_engine()
     ld === nothing && return jpl.jvm == C_NULL ? C_NULL : jni_env(jpl)
-    return jni_ensure_jvm(jpl, ld)
+    # A dynamic call: the task's slot does not name the term type, and a direct call would make inference go through the kernel without it.
+    return Base.invokelatest(jni_ensure_jvm, jpl, ld)::Ptr{Cvoid}
 end
 
 # PORT: jpl.c jni_ensure_jvm_plc

@@ -5,7 +5,8 @@
 # Every `old` was checked to occur exactly once in its file at wip/lane-d (a text count, no Julia).
 TL = ["test/core_lang/test_lane_d_swipl.jl"]
 TS = ["test/core_lang/test_lane_d_swipl.jl", "test/files/test_open_close_swipl.jl", "test/files/test_stream_swipl.jl"]
-TARGETS = TS
+TW = ["test/core_lang/test_s13rows12_wb.jl"]
+TARGETS = TS + TW
 F = "src/os/pl-file.jl"
 MUTANTS = [
     dict(id="LD4-1 an output request on a pair picks the read stream (KILL: d112, d126)", file=F, targets=TS,
@@ -30,6 +31,7 @@ MUTANTS = [
          old="                rc = do_close(ld, getStream(ws), force)\n",
          new="                rc = true\n"),
     dict(id="LD4-8 a closed half of a pair is closed again (KILL: d124, d125: the second close raises)", file=F, targets=TS,
+         equivalent="`_stream_of` reads the table, and a stream marked `erased` is in no table: S__close (src/os/pl-stream.jl) runs the close hooks, whose freeStream empties the entry, before it sets `erased`; so `!ws.erased` holds wherever `ws !== nothing`",
          old="            if ws !== nothing && !ws.erased\n                rc = do_close(ld, getStream(ws), force)\n",
          new="            if ws !== nothing\n                rc = do_close(ld, getStream(ws), force)\n"),
     dict(id="LD4-9 stream_pair/3 of a pair unifies the read stream with the third argument (KILL: d110, d121)", file=F, targets=TL,
@@ -38,7 +40,7 @@ MUTANTS = [
     dict(id="LD4-10 stream_pair/3 of a pair leaves the third argument alone (KILL: d110, d121)", file=F, targets=TL,
          old="                rc = rc && PL_unify_stream_or_alias(ld, A3, ws)\n",
          new="                rc = rc && true\n"),
-    dict(id="LD4-11 a single stream split by stream_pair/3 goes to the wrong side (KILL: d115, d116)", file=F, targets=TL,
+    dict(id="LD4-11 a single stream split by stream_pair/3 goes to the wrong side (KILL: the stream_pair/3 testset of test_s13rows12_wb.jl; d115 and d116 hold a stream blob, which takes the other branch)", file=F, targets=TW,
          old="                    rc = if (s.flags & SIO_INPUT) != 0\n",
          new="                    rc = if (s.flags & SIO_INPUT) == 0\n"),
     dict(id="LD4-12 stream_pair/3 builds the pair with the sides swapped (KILL: d111, d112)", file=F, targets=TL,

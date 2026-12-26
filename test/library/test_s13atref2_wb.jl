@@ -1,9 +1,10 @@
-# ORIGINAL (S13ATREF2): white-box: the atom references the foreign libraries take and drop, as their C does.
+# ORIGINAL: (S13ATREF2) white-box: the atom references the foreign libraries take and drop, as their C does.
 # NOT RUN when written (edit-only).
 
 using Test, LogicKernel
 const LK = LogicKernel
 
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _AR = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
@@ -92,6 +93,35 @@ end
     @test LK.Sfilter_close(ar) == 0
     @test ar.status == LK.AR_CLOSED_ENTRY
     @test LK.ATOM_REF_COUNT(@atomic p.references) == refs
+end
+
+# DIVERGES (pinned): the port keeps one reference on the archive for each entry stream it has made
+@testset "archive4pl.c: archive_open_entry and the archive's atom ($LK_TERM_IMPL)" begin
+    _, ld = _ar_db()
+    ctx = LK.foreign_context{_AR}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    for bound in (false, true)
+        ar = LK.archive_wrapper_init_value(ld)
+        ar.how = 'r'
+        t = LK.PL_new_term_refs(ld, 2)
+        @test LK.unify_archive(ld, t, ar)
+        LK.PL_register_atom(ld.atoms, ar.symbol)            # a holder besides the entry stream
+        ar.status = LK.AR_NEW_ENTRY
+        p = LK.fetchAtomArray(ld.atoms, LK.indexAtom(ar.symbol))
+        refs = LK.ATOM_REF_COUNT(@atomic p.references)
+        bound && @test LK.PL_unify_atom_chars(ld, t + 1, codeunits("atref2_bound"))
+        rc = LK.pl_archive_open_entry2_va(ld, t, 2, ctx)
+        if bound
+            @test rc == LK.FFALSE && LK.PL_exception(ld, 0) != 0    # uninstantiation_error
+            LK.PL_clear_exception(ld)
+        else
+            @test rc == LK.FTRUE && ar.status == LK.AR_OPENED_ENTRY
+            @test LK.ATOM_REF_COUNT(@atomic p.references) == refs + 1
+            @test LK.Sfilter_close(ar) == 0
+        end
+        @test ar.status == LK.AR_CLOSED_ENTRY
+        @test LK.ATOM_REF_COUNT(@atomic p.references) == refs
+        LK.PL_unregister_atom(ld.atoms, ar.symbol, ld)
+    end
 end
 
 @testset "archive4pl.c: a collected archive blob frees its record ($LK_TERM_IMPL)" begin

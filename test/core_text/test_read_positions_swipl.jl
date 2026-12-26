@@ -171,7 +171,10 @@ the line `.`.
 """
 function _rp_rc(db, text::String, spec)::Vector{String}
     gd, ld = db
-    LK.set_standard_stream!(ld, LK.SNO_USER_INPUT, IOBuffer(Vector{UInt8}(codeunits(text))))
+    s = LK.set_standard_stream!(
+        ld, LK.SNO_USER_INPUT, IOBuffer(Vector{UInt8}(codeunits(text)))
+    )
+    s.posbuf.lineno = 1             # the driver's open_string/2 stream counts from line 1 (Snew); the process's own user_input from 0
     lines = String[]
     for n in 0:50
         rc, ans = _rp_call(

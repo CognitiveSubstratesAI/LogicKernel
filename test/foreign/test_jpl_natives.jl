@@ -4,10 +4,11 @@
 # NOT RUN when written (edit-only): test_jpl_natives has no verdict.
 using Test, LogicKernel
 
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 include(joinpath(@__DIR__, "..", "db", "index_testlib.jl"))
 const _JPNK = LogicKernel
-const _JPNT = lk_term_type(Union{Int64, Float64, String})
+const _JPNT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 # What the fake JNI functions read and write.
 const _jpn_long = Ref(Int64(0))
@@ -43,10 +44,11 @@ function _jpn_register(
     return Int32(0)
 end
 
+# A `@cfunction` signature names no local variable.
+const V = Ptr{Cvoid}
 function _jpn_table()::Vector{Ptr{Cvoid}}
     s = _JPNK.jni_env_slot
     t = fill(C_NULL, 233)
-    V = Ptr{Cvoid}
     t[s.GetLongField + 1] = @cfunction(_jpn_get_long, Int64, (V, V, V))
     t[s.SetLongField + 1] = @cfunction(_jpn_set_long, Cvoid, (V, V, V, Int64))
     t[s.SetIntField + 1] = @cfunction(_jpn_set_int, Cvoid, (V, V, V, Int32))
@@ -72,13 +74,13 @@ end
 
 @testset "test_jpl_natives: holder getters and setters" begin
     jpl = _JPNK.jpl_statics()
-    jpl.jLongHolderValue_f = Ptr{Cvoid}(0x11)
-    jpl.jPointerHolderValue_f = Ptr{Cvoid}(0x12)
-    jpl.jIntHolderValue_f = Ptr{Cvoid}(0x13)
-    jpl.jDoubleHolderValue_f = Ptr{Cvoid}(0x14)
-    jpl.jStringHolderValue_f = Ptr{Cvoid}(0x15)
-    jpl.jObjectHolderValue_f = Ptr{Cvoid}(0x16)
-    h, nul = Ptr{Cvoid}(0x99), C_NULL
+    jpl.jLongHolderValue_f = Ptr{Cvoid}(UInt(0x11))
+    jpl.jPointerHolderValue_f = Ptr{Cvoid}(UInt(0x12))
+    jpl.jIntHolderValue_f = Ptr{Cvoid}(UInt(0x13))
+    jpl.jDoubleHolderValue_f = Ptr{Cvoid}(UInt(0x14))
+    jpl.jStringHolderValue_f = Ptr{Cvoid}(UInt(0x15))
+    jpl.jObjectHolderValue_f = Ptr{Cvoid}(UInt(0x16))
+    h, nul = Ptr{Cvoid}(UInt(0x99)), C_NULL
     _jpn_with_env() do env
         _jpn_long[] = -1
         for get in (
@@ -95,8 +97,8 @@ end
         @test _JPNK.setLongValue(jpl, env, h, Int64(7))
         @test _JPNK.setUIntPtrValue(jpl, env, h, typemax(UInt))
         @test _JPNK.setDoubleValue(jpl, env, h, 2.5)
-        @test _JPNK.setStringValue(jpl, env, h, Ptr{Cvoid}(0x42))
-        @test _JPNK.setObjectValue(jpl, env, h, Ptr{Cvoid}(0x43))
+        @test _JPNK.setStringValue(jpl, env, h, Ptr{Cvoid}(UInt(0x42)))
+        @test _JPNK.setObjectValue(jpl, env, h, Ptr{Cvoid}(UInt(0x43)))
         @test _jpn_sets == [
             (:long, 0x99, 0x12, 5), (:int, 0x99, 0x13, 6), (:long, 0x99, 0x11, 7),
             (:long, 0x99, 0x11, -1),
@@ -118,19 +120,19 @@ end
 @testset "test_jpl_natives: init natives and registration" begin
     db = IxDB{_JPNT}()
     jpl = db.gd.jpl
-    jpl.jJPLException_c = Ptr{Cvoid}(0x77)
-    j, args = Ptr{Cvoid}(0x1), Ptr{Cvoid}(0x200)
+    jpl.jJPLException_c = Ptr{Cvoid}(UInt(0x77))
+    j, args = Ptr{Cvoid}(UInt(0x1)), Ptr{Cvoid}(UInt(0x200))
     _jpn_with_env() do env
         # status JPL_INIT_OK: the Prolog VM is initialised, so the default args are closed
         jpl.jpl_status = _JPNK.JPL_INIT_OK
-        jpl.pvm_dia, jpl.pvm_aia = Ptr{Cvoid}(0x300), Ptr{Cvoid}(0x400)
+        jpl.pvm_dia, jpl.pvm_aia = Ptr{Cvoid}(UInt(0x300)), Ptr{Cvoid}(UInt(0x400))
         @test _JPNK.Java_org_jpl7_fli_Prolog_get_1default_1init_1args(jpl, env, j) == C_NULL
         @test _JPNK.Java_org_jpl7_fli_Prolog_set_1default_1init_1args(jpl, env, j, args) ==
             0
         @test _JPNK.Java_org_jpl7_fli_Prolog_get_1actual_1init_1args(jpl, env, j) ==
-            Ptr{Cvoid}(0x400)
+            Ptr{Cvoid}(UInt(0x400))
         @test _JPNK.Java_org_jpl7_fli_Prolog_initialise(jpl, env, j) == 0
-        @test jpl.pvm_dia == Ptr{Cvoid}(0x300) && isempty(_jpn_thrown)
+        @test jpl.pvm_dia == Ptr{Cvoid}(UInt(0x300)) && isempty(_jpn_thrown)
 
         @test _JPNK.Java_org_jpl7_fli_Prolog_set_1default_1init_1args(
             jpl, env, j, C_NULL
@@ -180,7 +182,7 @@ end
         jpl.jpl_status = _JPNK.JPL_INIT_OK
         @test _JPNK.jpl_ensure_pvm_init(jpl, env)
         jpl.jpl_status = _JPNK.JPL_INIT_OK
-        @test _JPNK._jpl_get_actual_init_args_entry(env, j) == Ptr{Cvoid}(0x400)
+        @test _JPNK._jpl_get_actual_init_args_entry(env, j) == Ptr{Cvoid}(UInt(0x400))
         jpl.jpl_status = _JPNK.JPL_INIT_PVM_FAILED
         @test _JPNK._jpl_initialise_entry(env, j) == 0
         @test length(_jpn_thrown) == 1

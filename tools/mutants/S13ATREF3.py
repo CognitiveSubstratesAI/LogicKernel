@@ -3,7 +3,7 @@
 # NOT RUN when written (edit-only): no mutant has a verdict yet.
 T = ["test/library/test_s13atref3_wb.jl"]
 TM = T + ["test/library/test_s13cmemf_swipl.jl", "test/library/test_s13sockgc_wb.jl"]
-TJ = ["test/foreign/test_s13atref3_jpl.jl", "test/foreign/test_jpl_convert.jl", "test/foreign/test_s13jpl10_wb.jl"]
+TJ = ["test/foreign/test_s13atref3_jpl.jl"]     # the file made for the two rows
 TARGETS = TM + TJ
 M = 'packages/clib/memfile.jl'
 

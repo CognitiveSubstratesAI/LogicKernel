@@ -126,7 +126,7 @@ MUTANTS = [
       'keyName(ld, cref.key), "\\n"', '"", "\\n"'),
     m("PROC5-list-index-step (KILL listGenerations!: [ 2])", P,
       "        cref = cref.next\n        i += 1\n    end\n    listIndexGenerations(ld, def, gen)\n",
-      "        cref = cref.next\n        i += 2\n    end\n    return nothing\nend\n"),
+      "        cref = cref.next\n        i += 2\n    end\n    listIndexGenerations(ld, def, gen)\n"),
     m("PROC5-list-no-frame-test (KILL listGenerations!: the database's generation)", P,
       "    gen = fr != 0 ? generationFrame(ld.frames[fr]) : global_generation(gd)\n",
       "    gen = fr == 0 ? generationFrame(ld.frames[fr]) : global_generation(gd)\n"),

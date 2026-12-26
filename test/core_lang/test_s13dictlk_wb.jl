@@ -5,7 +5,7 @@
 using LogicKernel, Test
 const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _DKT = lk_term_type(Union{Int64, Float64, String, BigInt})
+const _DKT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "A database of this test's own, its locks on, and an engine of it."
 function _dk_engine()
@@ -45,7 +45,7 @@ _dk_stream() = LK.Sopen_string(Vector{UInt8}("a"), 1, "r")
     ) == 1
     @test _dk_takes(() -> LK.freeStream(ld, s), gd, LK.L_FILE) == 1
     @test isempty(gd.stream_aliases)
-    @test !LK.holdsLock(gd, LK.L_FILE)
+    @test lk_lock_free(gd, LK.L_FILE)
 end
 
 @testset "S13DICTLK: a stream's alias names are read under L_FILE" begin
@@ -56,10 +56,12 @@ end
     _dk_holding(() -> LK.aliasStream(ld, gd, s, a), gd, LK.L_FILE)
     t = LK.PL_new_term_ref(ld)
     @test _dk_takes(() -> (@test LK.PL_unify_stream_or_alias(ld, t, s)), gd, LK.L_FILE) == 1
-    @test LK.PL_get_atom(ld, t) == a
+    @test lk_eq(LK.PL_get_atom(ld, t), a)                   # the other term types have no `==`
     @test _dk_takes(() -> (@test LK.stream_alias_prop(ld, s, t)), gd, LK.L_FILE) == 1
-    @test _dk_takes(() -> (@test LK._stream_or_alias_term(ld, s) == a), gd, LK.L_FILE) == 1
-    @test !LK.holdsLock(gd, LK.L_FILE)
+    @test _dk_takes(
+        () -> (@test lk_eq(LK._stream_or_alias_term(ld, s), a)), gd, LK.L_FILE
+    ) == 1
+    @test lk_lock_free(gd, LK.L_FILE)
 end
 
 @testset "S13DICTLK: a stream's file name is recorded and read under L_FILE" begin
@@ -67,10 +69,10 @@ end
     s = _dk_stream()
     a = LK.mk_sym(_DKT, :dk_file)
     @test _dk_takes(() -> LK.setFileNameStream(ld, gd, s, a), gd, LK.L_FILE) == 1
-    @test _dk_takes(() -> (@test LK.fileNameStream(gd, s) == a), gd, LK.L_FILE) == 1
-    held() = @test LK.fileNameStream(gd, s) == a
+    @test _dk_takes(() -> (@test lk_eq(LK.fileNameStream(gd, s), a)), gd, LK.L_FILE) == 1
+    held() = @test lk_eq(LK.fileNameStream(gd, s), a)
     @test _dk_takes(() -> _dk_holding(held, gd, LK.L_FILE), gd, LK.L_FILE) == 1
-    @test !LK.holdsLock(gd, LK.L_FILE)
+    @test lk_lock_free(gd, LK.L_FILE)
 end
 
 @testset "S13DICTLK: the closed streams a blob still holds are read and dropped under L_FILE" begin
@@ -83,7 +85,7 @@ end
     @test _dk_takes(() -> (@test LK._blob_stream(gd, n) === s), gd, LK.L_FILE) == 1
     @test _dk_takes(() -> LK._forget_erased(gd, n), gd, LK.L_FILE) == 1
     @test !haskey(gd.stream_erased, n)
-    @test !LK.holdsLock(gd, LK.L_FILE)
+    @test lk_lock_free(gd, LK.L_FILE)
 end
 
 @testset "S13DICTLK: the stream-context flags are set and read under L_FILE" begin
@@ -94,7 +96,7 @@ end
     @test _dk_takes(
         () -> (@test LK._stream_context_flags(gd, n) == LK.IO_SEE), gd, LK.L_FILE
     ) == 1
-    @test !LK.holdsLock(gd, LK.L_FILE)
+    @test lk_lock_free(gd, LK.L_FILE)
 end
 
 @testset "S13DICTLK: the flag table is read and added to under L_FLAG, one flag per key" begin
@@ -107,7 +109,7 @@ end
     @test _dk_takes(() -> (@test LK.lookupFlagEntry(gd, key) === f), gd, LK.L_FLAG) == 1
     @test _dk_takes(() -> (@test LK._lookup_flag(gd, key) === f), gd, LK.L_FLAG) == 1
     @test length(gd.flags_order) == length(gd.flags_table)
-    @test !LK.holdsLock(gd, LK.L_FLAG)
+    @test lk_lock_free(gd, LK.L_FLAG)
 end
 
 @testset "S13DICTLK: a record list is looked up, made and linked under L_RECORD" begin
@@ -120,7 +122,7 @@ end
     find() = @test LK.isCurrentRecordList(gd, key, true) !== nothing
     @test _dk_takes(find, gd, LK.L_RECORD) == 1
     @test _dk_takes(() -> _dk_holding(find, gd, LK.L_RECORD), gd, LK.L_RECORD) == 1
-    @test !LK.holdsLock(gd, LK.L_RECORD)
+    @test lk_lock_free(gd, LK.L_RECORD)
 end
 
 @testset "S13DICTLK2: the size of the dirty-definition table is read under L_TABLE (DK-8)" begin
@@ -128,5 +130,5 @@ end
     @test isempty(gd.procedures_dirty)                      # nothing to collect: the size is all that is read
     run() = @test LK.pl_garbage_collect_clauses!(gd, ld)
     @test _dk_takes(run, gd, LK.L_TABLE) == 1
-    @test !LK.holdsLock(gd, LK.L_TABLE)
+    @test lk_lock_free(gd, LK.L_TABLE)
 end

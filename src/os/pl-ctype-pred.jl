@@ -777,22 +777,19 @@ end
 # before the flags and the streams. Here a process makes any number of databases and engines; the locale is read for the
 # first of them and the answer is kept, so an engine made after a `setlocale/3` gets what the first one got. Not kept in
 # a precompiled image (`OncePerProcess`): the environment is the running process's.
-"The default encoding of the process: that of its locale at the first call."
+# The default encoding of the process: that of its locale at the first call.
 const process_encoding = OncePerProcess{IOENC}(_first_encoding)
 
 # PORT: pl-ctype.c initEncoding
 # DIVERGES: `LD` is the calling task's engine (`GLOBAL_LD`); its `encoding` is set when the engine is made
-# (`PL_local_data{T}(gd)`: `process_encoding`), so `init_locale` runs here only for an `ENC_UNKNOWN` cell. A task with no
-# engine gets `process_encoding()`, where upstream returns `ENC_ANSI`: a database's first engine sits in no task's slot,
-# so a task without one may well be working for an engine, whose encoding this is.
+# (`PL_local_data{T}(gd)`: `process_encoding`), so `init_locale` runs here only for an `ENC_UNKNOWN` cell.
 "The encoding of new text streams: `LD->encoding`, found by `init_locale` when it is not set (pl-ctype.c)."
 function initEncoding()::IOENC
     ld = GLOBAL_LD()
-    ld isa PL_local_data || return process_encoding()       # !HAS_LD
+    ld isa PL_local_data || return ENC_ANSI                 # !HAS_LD
     return initEncoding(ld)
 end
-# The same for the engine `ld`, the form for a caller that holds its engine: a database's
-# first engine sits in no task's slot.
+# The same for the engine `ld`, the form for a caller that holds its engine.
 function initEncoding(ld::PL_local_data)::IOENC
     if ld.encoding == ENC_UNKNOWN                           # !LD->encoding
         if Sys.isapple() && !haskey(ENV, "LANG") && !haskey(ENV, "LC_CTYPE")

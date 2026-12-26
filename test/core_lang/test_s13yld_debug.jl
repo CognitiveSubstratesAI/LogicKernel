@@ -295,7 +295,7 @@ const _YD_CASES = [
         ]
     ),
     ("t_go", 1, "nodebug", [
-        raw"call t_top/1 nodebug",
+        raw"call t_top/1 <action>",
         raw"last 2"
     ]),
     (

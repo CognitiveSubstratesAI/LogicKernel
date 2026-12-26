@@ -11,7 +11,8 @@
 TL = ["test/core_lang/test_lane_d_swipl.jl", "test/core_lang/test_file6_swipl.jl", "test/files/test_seek_swipl.jl",
       "test/core_lang/test_srcfile_qlf_leftrows13.jl"]
 TS = TL + ["test/files/test_open_close_swipl.jl", "test/db/test_boot_image_swipl.jl"]
-TARGETS = TS
+M12 = "test/files/test_s13mut12.jl"
+TARGETS = TS + [M12]
 F = "src/os/pl-file.jl"
 MUTANTS = [
     dict(id="LD2-1 findStreamFromFile ignores the context flag: a stream opened by open/3 is found (KILL: d097)", file=F, targets=TS,
@@ -29,7 +30,7 @@ MUTANTS = [
     dict(id="LD2-5 see/1 does not push the input context: seen leaves the file's stream as the current input (KILL: d072)", file=F, targets=TL,
          old="    push_input_context(ld, mk_sym(T, :see))         # push_input_context(ATOM_see)\n",
          new="    nothing\n"),
-    dict(id="LD2-6 see(user) selects nothing (KILL: d074)", file=F, targets=TL,
+    dict(id="LD2-6 see(user) selects nothing (KILL: test_s13mut12.jl; d074 has the user input before it too)", file=F, targets=[M12],
          old="        ld.IO_streams[SNO_CURRENT_INPUT + 1] = Suser_input(ld)   # Scurin = Suser_input\n",
          new="        nothing\n"),
     dict(id="LD2-7 seeing/1 answers the stream even for user (KILL: d073, d074)", file=F, targets=TL,

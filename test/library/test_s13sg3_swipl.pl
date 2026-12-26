@@ -164,3 +164,5 @@ t(t162, xsd_time_string(date(2000,M,D), T, "2016-01-30")).
 t(t163, xsd_time_string(T, Y, '2016-01-30')).
 t(t164, xsd_time_string(T, Y, f(x))).
 t(t165, xsd_time_string(T, Y, 2016)).
+t(t166, xsd_number_string(N, "1\0\2")).
+t(t167, xsd_number_string(N, "12\0\")).

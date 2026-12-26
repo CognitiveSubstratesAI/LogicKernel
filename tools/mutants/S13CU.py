@@ -11,6 +11,7 @@ TARGETS = [
     "test/core_lang/test_thr_a11_swipl.jl",
     "test/files/test_tmp_files_swipl.jl",
     "test/files/test_open_close_swipl.jl",
+    "test/core_lang/test_s13rows12_wb.jl",
 ]
 S = "src/os/pl-stream.jl"
 F = "src/os/pl-file.jl"
@@ -41,11 +42,11 @@ MUTANTS = [
          old="Sopen_string(ld, UInt8[view(s, 1:len);], len, \"r\")", new="Sopen_string(UInt8[view(s, 1:len);], len, \"r\")"),
     dict(id="S13CU-9 open_string does not hand the engine on (KILL row ua_open_string)", file="src/pl-string.jl", targets=TARGETS,
          old="s = Sopenmem(ld, bufp, Ref(", new="s = Sopenmem(bufp, Ref("),
-    dict(id="S13CU-10 open_null_stream does not take the flag (KILL row ua_null)", file=F, targets=TARGETS,
+    dict(id="S13CU-10 open_null_stream does not take the flag (KILL test_s13rows12_wb.jl)", file=F, targets=TARGETS[-1:],
          old="    s.unicode_atoms = ld.unicode_atoms\n    s.encoding = ENC_UTF8\n", new="    s.encoding = ENC_UTF8\n"),
-    dict(id="S13CU-11 tmp_file_stream does not take the flag (KILL row ua_tmp_text)", file="src/os/pl-files.jl", targets=TARGETS,
+    dict(id="S13CU-11 tmp_file_stream does not take the flag (KILL test_s13rows12_wb.jl)", file="src/os/pl-files.jl", targets=TARGETS[-1:],
          old="    (s.flags & SIO_TEXT) != 0 && (s.unicode_atoms = ld.unicode_atoms)\n    Ssetenc(s, enc)\n", new="    Ssetenc(s, enc)\n"),
-    dict(id="S13CU-12 with_output_to's stream does not take the engine (KILL row ua_output_to)", file=F, targets=TARGETS,
+    dict(id="S13CU-12 with_output_to's stream does not take the engine (KILL test_s13rows12_wb.jl)", file=F, targets=TARGETS[-1:],
          old="Sopenmem(ld, ctx.data, ctx.size, \"w\")", new="Sopenmem(ctx.data, ctx.size, \"w\")"),
     dict(id="S13CU-13 a standard stream does not take the engine (KILL the new-stream testset: set_standard_stream!)",
          file=F, targets=TARGETS,

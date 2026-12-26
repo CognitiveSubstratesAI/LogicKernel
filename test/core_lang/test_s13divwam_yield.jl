@@ -9,6 +9,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — a foreign call rides the term layer: src/pl-wam.jl, src/pl-fli.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+# payload: this file redefines an engine method on its own type, which the other files must not see compiled
 const _FY = lk_term_type(Union{Int64, Float64, String})
 
 "The calls of the yielding predicate: control, context, arity."

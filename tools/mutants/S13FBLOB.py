@@ -39,3 +39,8 @@ MUTANTS = [
          old="        text.encoding === ENC_ISO_LATIN_1 && return true\n        PL_canonicalise_text(text) == 1 || return false\n",
          new="        return true\n        PL_canonicalise_text(text) == 1 || return false\n"),
 ]
+
+# Every file a mutant above names is run by the baseline (the target rule of tools/mutate_ci.py).
+TARGETS = TARGETS + [
+    "test/core_lang/test_s13refus_wb.jl",
+]

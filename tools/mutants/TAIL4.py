@@ -6,54 +6,15 @@
 # no test can tell from the original. Nothing was compiled or run: the verdicts are the battery's. Every `old` was counted to occur
 # exactly once in its file (python3 -I).
 # TARGETS (audit D-0238): the six names other than `add_node_buffer` have no caller in the kernel, so the only test that reaches them
-# is test_tail4.jl. `add_node_buffer` is called by `vt_node_id`, which every variant check runs: its rows add the variant files.
+# is test_tail4.jl. `add_node_buffer` is called by `vt_node_id` and `var_id`, which every variant check runs; see T below.
 # NOT MUTATED: the loops of `ac_clearTermAgenda`, `prof_clear_environments` and `prof_clear_choicepoints` (a loop condition).
 # MARK-MOVE3 added pl-prof.c `prof_clear_stacks` (3 rows, TAIL4-ps-*; no caller, so TARGETS is test_tail4.jl); the verdicts of those rows are the battery's.
 T = ["test/core_lang/test_tail4.jl"]
-# `add_node_buffer` is run by `vt_node_id`, which only the cell walk of pl-variant.jl calls (`isomorphic_cells`, `variant_cells`); test_variant_swipl.jl
-# and test_tabling_variant_swipl.jl use the generic `is_variant_ptr` (term layer) and do not reach it, so V adds the files that run the walk
-# (TAB-S08C: the same list as CELLS of tools/mutants/TAB8.py, one reading of its callers: `=@=` goals on the kernel, `is_variant_frame` through the
-# overflow context, the monotonic IDG edge checks `find_dep` / `mono_index_find`).
-V = T + [
-    "test/core_lang/test_variant_swipl.jl",
-    "test/core_lang/test_variant_cells.jl",
-    "test/core_lang/test_tabling_variant_swipl.jl",
-    "test/core_lang/test_variant_termset_swipl.jl",
-    "test/core_lang/test_unify_swipl.jl",
-    "test/core_lang/test_q10_swipl.jl",
-    "test/core_lang/test_term.jl",
-    "test/core_lang/test_tabling_answers_swipl.jl",
-    "test/core_lang/test_attvar_wakeup.jl",
-    "test/foreign/test_builtins_swipl.jl",
-    "test/core_lang/test_gc_upstream_swipl.jl",
-    "test/core_lang/test_trie_gen_swipl.jl",
-    "test/core_lang/test_trie_compiled_swipl.jl",
-    "test/core_lang/test_prims_c_swipl.jl",
-    "test/core_lang/test_tabling_answer_insert_upstream_swipl.jl",
-    "test/core_lang/test_tabling_incr_answer_subsumption_upstream_swipl.jl",
-    "test/core_lang/test_tabling_monotonic_lazy_upstream_swipl.jl",
-    "test/core_lang/test_tabling_monotonic_upstream_swipl.jl",
-    "test/core_lang/test_tabling_reeval_upstream_swipl.jl",
-    "test/core_lang/test_tabling_reeval_exceptions_upstream_swipl.jl",
-    "test/core_lang/test_tabling_wfs_upstream_swipl.jl",
-    "test/core_lang/test_tabling_tb4rows2_swipl.jl",
-    "test/core_lang/test_stack_overflow_swipl.jl",
-    "test/core_lang/test_overflow_context_swipl.jl",
-    "test/core_lang/test_stack_limit.jl",
-    "test/core_lang/test_local_stack.jl",
-    "test/core_lang/test_tabling_monotonic_swipl.jl",
-    "test/core_lang/test_tabling_tb7rows_swipl.jl",
-    "test/core_lang/test_tabling_tb7_wb.jl",
-    "test/core_lang/test_tabling_tb9rows_swipl.jl",
-    "test/core_lang/test_tabling_mono_reuse_upstream_swipl.jl",
-    "test/core_lang/test_tabling_mono_subsumptive_upstream_swipl.jl",
-    "test/core_lang/test_tabling_w2_swipl.jl",
-    "test/core_lang/test_tabling_triech_swipl.jl",
-    "test/core_lang/test_tabling_transaction_swipl.jl",
-    "test/core_lang/test_tabling_events_swipl.jl",
-    "test/core_lang/test_tabling_abolish_bulk_upstream_swipl.jl",
-]
-TARGETS = V                                    # the baseline's (mutate_ci.py plan reads TARGETS): the union
+# `add_node_buffer` is a plain append, and its testset in test_tail4.jl asks the append itself, its answer, its order and the number its caller
+# `vt_node_id` reads off it: a fault there is seen by that file. Until S13MUT10 the row TAIL4-nb-push also named the 37 files that run the cell
+# walk of pl-variant.jl (the list CELLS of tools/mutants/TAB8.py, whose rows change the walk): that run without a fault did not end in the
+# job's 100 minutes, so 20 rows had no verdict.
+TARGETS = T                                    # the baseline's (mutate_ci.py plan reads TARGETS)
 F = "src/pl-funct.jl"
 W = "src/pl-termwalk.jl"
 P = "src/pl-prof.jl"
@@ -102,9 +63,9 @@ MUTANTS = [
     m("TAIL4-sdg-scc", S, "st.scc3 = lookupFunctorDef(ld.functors, new_atom(:scc), 3)",
       "st.scc3 = lookupFunctorDef(ld.functors, new_atom(:scc), 2)"),
     # add_node_buffer
-    m("TAIL4-nb-push", VA, "    push!(b, obj)  ", "    pushfirst!(b, obj)  ", V),
+    m("TAIL4-nb-push", VA, "    push!(b, obj)  ", "    pushfirst!(b, obj)  "),
     m("TAIL4-nb-ret", VA, "    return true\nend\n\n# PORT: pl-variant.c term_id as vt_node_id",
-      "    return false\nend\n\n# PORT: pl-variant.c term_id as vt_node_id", T),
+      "    return false\nend\n\n# PORT: pl-variant.c term_id as vt_node_id"),
     # markAtomsRecord
     m("TAIL4-mr-noop", R, "    scanAtomsRecord(ld, record, markAtom)               # ci.version_map",
       "    scanAtomsRecord(ld, record, w -> nothing)           # ci.version_map"),

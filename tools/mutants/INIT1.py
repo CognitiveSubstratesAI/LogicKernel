@@ -21,14 +21,15 @@ LB7T = "test/core_lang/test_lb7_swipl.jl"
 BT = "test/foreign/test_builtins_swipl.jl"
 PFT = "test/core_lang/test_pflag1_swipl.jl"
 I12T = "test/core_lang/test_init12_swipl.jl"
-TARGETS = [LB7T, BT, PFT, I12T]
+IWT = "test/core_lang/test_init_wb.jl"
+TARGETS = [LB7T, BT, PFT, I12T, IWT]
 T = [LB7T]
 I = "src/pl-init.jl"
 PF = "src/os/pl-prologflag.jl"                      # PLARCH is main's const here (the lane's copy in pl-init.jl is deleted, S11D)
 
 
-def m(id, old, new, targets=T, file=I):
-    return dict(id=id, file=file, targets=targets, old=old, new=new)
+def m(id, old, new, targets=T, file=I, **more):
+    return dict(id=id, file=file, targets=targets, old=old, new=new, **more)
 
 
 MUTANTS = [
@@ -116,8 +117,10 @@ MUTANTS = [
       "const PLVERSION_TAG = \"\"", "const PLVERSION_TAG = \"rc1\""),
     m("INIT1-E2 the major version is PLVERSION / 1000 (KILL 'version, arch': text)",
       "PLVERSION ÷ 10000", "PLVERSION ÷ 1000"),
-    m("INIT1-E3 the minor version is mod 10 (KILL 'version, arch': text: 100120 gives 0 and 1 there)",
-      "(PLVERSION ÷ 100) % 100", "(PLVERSION ÷ 100) % 10"),
+    m("INIT1-E3 the minor version is mod 10",
+      "(PLVERSION ÷ 100) % 100", "(PLVERSION ÷ 100) % 10",
+      equivalent="src/os/pl-prologflag.jl:2590 `const PLVERSION = 100120`: 1001 % 100 == 1001 % 10 == 1, and nothing sets the constant. "
+                 "The two differ from minor version 10 on: a sync to such an upstream version must drop this line."),
     m("INIT1-E5 an empty tag still gets a `-` (KILL 'version, arch': text)",
       "isempty(tag) ? \"\" : \"-\"", "\"-\""),
     m("INIT1-E6 the text has no ` for ` (KILL 'version, arch': text)",
@@ -178,9 +181,9 @@ MUTANTS = [
     m("INIT1-G14 the timer task does nothing when it fires (KILL 'abort_sig, set_cleanup_timeout': halt_exited == [134, 134])",
       "        (ends || !gd.halt_exit) && abort_sig(gd, 14)    # SIGALRM\n",
       "        nothing                                         # SIGALRM\n"),
-    m("INIT1-G15 a timer armed with the process end off ends the host later (KILL 'abort_sig, set_cleanup_timeout': the process ends)",
+    m("INIT1-G15 a timer armed with the process end off ends the host later (KILL test_init_wb.jl; in test_lb7_swipl.jl it ends the test process, which is no verdict)",
       "        (ends || !gd.halt_exit) && abort_sig(gd, 14)    # SIGALRM\n",
-      "        abort_sig(gd, 14)                               # SIGALRM\n"),
+      "        abort_sig(gd, 14)                               # SIGALRM\n", [IWT]),
     # ---- $run_state/1 and its registration ----
     m("INIT1-H4 CLN_FOREIGN is tested as CLN_IO (KILL '$run_state/1': cleanup_foreign row; the CLN_IO row)",
       "    elseif c == CLN_FOREIGN\n", "    elseif c == CLN_IO\n"),

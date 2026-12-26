@@ -19,6 +19,8 @@
 # L1 plan's B list (`functor(T, f, 31)`, 32, 1000; the `$expr/n` compound).
 using Test, LogicKernel
 const LK = LogicKernel
+"The term type of the databases below: most test files' (test/term_under_test.jl), so a process compiles one kernel."
+const _FT_T = LK.Term{Union{Int64, Float64, String, BigInt, Rational{BigInt}}}
 
 const _FT_CHECKOUT = get(
     ENV, "LOGICKERNEL_UPSTREAM_SWIPL_DEVEL", joinpath(homedir(), "dev-zone", "swipl-devel")
@@ -179,8 +181,8 @@ end
 end
 
 @testset "a database holds its own functor table" begin
-    gd1 = LK.PL_global_data{LK.DefaultTerm}()
-    gd2 = LK.PL_global_data{LK.DefaultTerm}()
+    gd1 = LK.PL_global_data{_FT_T}()
+    gd2 = LK.PL_global_data{_FT_T}()
     @test gd1.functors !== gd2.functors
     # the INVARIANT, not the total (user, 2026-10-15: the total moves whenever a boot clause adds a
     # functor — two more than the built-ins since L1c, `findall_loop/4` registered through its functor-word operand when the
@@ -211,7 +213,7 @@ end
 @testset "isCurrentFunctor beside a thread that makes functors (S13DIVDICT1)" begin
     # the walk reads the hash table once: a rehash that replaces it between two reads gave a bucket outside the old table. Needs two
     # threads to be more than the plain answers; the C (pl-funct.c acquire_functor_table) is the source of the rule.
-    g = LK.PL_global_data{LK.DefaultTerm}()
+    g = LK.PL_global_data{_FT_T}()
     a = LK.lookupAtom(g.atoms, Vector{UInt8}(codeunits("beside_rehash")))
     w = LK.lookupFunctorDef(g.functors, a, 2)
     size0 = g.functors.table.buckets

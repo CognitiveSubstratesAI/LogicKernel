@@ -64,7 +64,7 @@ MUTANTS = [
     m("COMPP1-pred-plus-one (KILL bc03 bc05 wb)", C, PRED, "    return Int(clause.predicate.module_) + 1\n", CBC),
     # ---- '$get_clause_attribute'(module) (src/pl-proc.jl)
     m("COMPP1-attr-predicate-module (KILL bc01 bc04 bc13 bc16 nth module row)", P, READ,
-      READ.replace("clauseBodyContext(clause)", "clause.predicate.module_")),
+      READ.replace("clauseBodyContext(gd, clause)", "clause.predicate.module_")),
     m("COMPP1-attr-always-true (KILL bc15)", P, READ + "            FTRUE\n        else\n            FFALSE\n",
       READ + "            FTRUE\n        else\n            FTRUE\n"),
     m("COMPP1-attr-key (KILL bc01-bc16 nth module row)", P,

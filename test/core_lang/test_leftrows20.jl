@@ -11,7 +11,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — unifying a term with a text rides the term layer: src/os/pl-text.jl, src/pl-fli.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _L20 = lk_term_type(Union{Int64, Float64, String})
+const _L20 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "A fresh engine without a boot: the local data."
 function _l20_engine()

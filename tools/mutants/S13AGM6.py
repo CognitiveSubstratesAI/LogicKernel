@@ -7,12 +7,13 @@ TB = 'src/pl-tabling.jl'
 WM = 'src/pl-wam.jl'
 CT = 'src/pl-copyterm.jl'
 TR = 'src/pl-trie.jl'
-TARGETS = ['test/core_lang/test_s13agm6.jl', 'test/core_lang/test_tail4.jl']
+TARGETS = ['test/core_lang/test_s13agm6.jl', 'test/core_lang/test_tail4.jl', 'test/core_lang/test_s13mut14.jl']
+M14 = ['test/core_lang/test_s13mut14.jl']            # a row of its own (S13MUT14)
 MUTANTS = [
     dict(id='S13AGM6-S1 sdg_init: the static keeps no reference', file=TB,
          old='            _registered_atom_word!(ld.atoms, ld.atom_symbols, mk_sym(T, s))     # PL_new_atom(s)',
          new='            _atom_word!(ld, mk_sym(T, s))'),
-    dict(id='S13AGM6-V1 H_ATOM: the atom is not volatile', file=WM,
+    dict(id='S13AGM6-V1 H_ATOM: the atom is not volatile', file=WM, targets=M14,
          old='    pushVolatileAtom(ld, hc_w)                      # pushVolatileAtom(word2atom(c))\n    @goto h_const\n',
          new='    @goto h_const\n'),
     dict(id='S13AGM6-V2 B_ATOM: the atom is not volatile', file=WM,

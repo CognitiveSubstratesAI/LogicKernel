@@ -115,9 +115,10 @@ _alerted(ld) = ((@atomic ld.alerted) & LK.ALERT_SIGNAL) != 0
 end
 
 @testset "THR-A19 r02: signalGCThread (pl-thread.c:7371-7385)" begin
-    # the flag `gc_thread` is off (the kernel's read-only false): the signal is raised in this engine, nothing is asked of a thread
+    # the flag `gc_thread` cleared (setupProlog sets it, pl-init.c): the signal is raised in this engine, nothing is asked of a thread
     gd, ld = _gd_ld()
     ts = gd.thread
+    LK.clearPrologFlagMask!(ld, LK.PLFLAG_GCTHREAD)
     @test !LK.truePrologFlag(ld, LK.PLFLAG_GCTHREAD)
     @test !_pending(ld, LK.SIG_ATOM_GC) && !_alerted(ld)
     @test LK.signalGCThread(ld, LK.SIG_ATOM_GC) === true
@@ -148,6 +149,7 @@ end
     @test gd3.thread.gc_requests == 0 && _pending(ld3, LK.SIG_ATOM_GC)
     # the flag off with a collector thread: raised here
     gd4, ld4 = _gd_ld()
+    LK.clearPrologFlagMask!(ld4, LK.PLFLAG_GCTHREAD)
     gd4.thread.gc_id = 2
     @test LK.signalGCThread(ld4, LK.SIG_ATOM_GC) === true
     @test gd4.thread.gc_requests == 0 && _pending(ld4, LK.SIG_ATOM_GC)

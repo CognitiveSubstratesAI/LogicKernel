@@ -21,7 +21,8 @@ WIDE = UNALLOC + [
     "test/db/test_reload_blocks_swipl.jl",
     "test/db/test_update_view_gc.jl",
 ]
-TARGETS = WIDE                      # the union of the mutants' targets (mutchk)
+NEW = ["test/core_lang/test_s13mut13.jl"]              # unbooted: under these two faults no database boots
+TARGETS = WIDE + NEW                      # the union of the mutants' targets (mutchk)
 P = "src/pl-proc.jl"
 I = "src/pl-incl.jl"
 
@@ -65,7 +66,7 @@ MUTANTS = [
       "        nothing\n    end\n    return nothing\nend\n", WIDE),
     # ── the atom callbacks ──
     m("PROC6-unregister-atom-dropped (KILL the callbacks: PL_unregister_atom is reached)", P,
-      "    PL_unregister_atom(ctx.atoms, a, ld)\n", ""),
+      "    PL_unregister_atom(ctx.atoms, a, ld)\n", "", NEW),
     m("PROC6-register-atom-dropped (KILL the callbacks: PL_register_atom is reached)", P,
       "    PL_register_atom(ctx.atoms, a)\n", ""),
     m("PROC6-register-atom-swapped (KILL the callbacks: PL_register_atom, not the unregister)", P,
@@ -160,7 +161,7 @@ MUTANTS = [
       "    end\n    return nothing\nend\n", WIDE),
     m("PROC6-maybeunreg-trailer-inverted (KILL maybeUnregisterDirtyDefinition!: only an erased predicate)", P,
       '    end\n    (def.flags & P_ERASED) != 0 && delayedDestroyDefinition!(gd, def, ld)\n    return nothing\nend\n',
-      '    end\n    (def.flags & P_ERASED) == 0 && delayedDestroyDefinition!(gd, def, ld)\n    return nothing\nend\n', WIDE),
+      '    end\n    (def.flags & P_ERASED) == 0 && delayedDestroyDefinition!(gd, def, ld)\n    return nothing\nend\n', NEW),
     m("PROC6-initprocs-not-replaced (KILL initProcedures!: a new table)", P,
       "    gd.procedures_dirty = Dict{Definition{T}, dirty_def_info{T}}()\n    return nothing\n",
       "    empty!(gd.procedures_dirty)\n    return nothing\n"),

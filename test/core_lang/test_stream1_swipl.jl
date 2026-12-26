@@ -12,7 +12,7 @@
 using Test, LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const LK = LogicKernel
-const _S1T = lk_term_type(Union{Int64, Float64, String})
+const _S1T = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "A database and a local data of it."
 function _s1_dbs()
@@ -81,7 +81,9 @@ end
         @test length(LK.close_hooks) == 2
         empty!(log)
         t = _s1_out()
-        @test LK.Sclose(t) == 0
+        # -1 for every string stream opened with "w": S__removebuf sets bufp and limitp to NULL before the close function runs,
+        # and Sclose_string asks `bufp < limitp` (pl-stream.c); the hooks run all the same
+        @test LK.Sclose(t) == -1
         @test [e[1] for e in log] == [:h2, :h1]
         @test all(e -> e[2] === t, log)
 
@@ -166,7 +168,7 @@ end
         ctx = LK.getStreamContext(gd, s)
         @test ctx > 0
         LK.Sclosehook(x -> x === s && push!(seen, (x.context, gd.stream_table[ctx] === s)))
-        @test LK.closeStream(ld, s)
+        @test !LK.closeStream(ld, s)                  # (Sclose is -1 for a string stream opened with "w", as above)
         @test seen == [(ctx, true)]
         @test gd.stream_table[ctx] === nothing        # freeStream: the entry is gone
         # do_close with force takes the same road

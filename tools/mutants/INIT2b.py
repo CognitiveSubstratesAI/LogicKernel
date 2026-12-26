@@ -27,8 +27,9 @@ HALT5 = "test/files/test_tmp_files_swipl.jl"
 TDT = "test/test_type_discipline.jl"
 GDT = "test/db/test_gd_template.jl"
 CLEAN = [LB7T, HALT1, HALT2, HALT3, HALT4, HALT5]
-TARGETS = [LB7T, HALT1, HALT2, HALT3, HALT4, HALT5, TDT, GDT]
+TARGETS = [LB7T, HALT1, HALT2, HALT3, HALT4, HALT5, TDT, GDT, "test/core_lang/test_s13rows12_wb.jl"]
 T = [LB7T]
+ROWS = ["test/core_lang/test_s13rows12_wb.jl"]
 I = "src/pl-init.jl"
 FLI = "src/pl-fli.jl"
 GLB = "src/pl-global.jl"
@@ -106,8 +107,8 @@ MUTANTS = [
       "string(\"Thread: \", tid, \" (\", name, \")\\n\")", "string(\"Thread: \", tid + 1, \" (\", name, \")\\n\")"),
     m("INIT2b-A9 the GC line has no closing bracket (KILL 'printCrashContext': Running GC: 7-th garbage collection]\\n)",
       "\"-th garbage collection]\\n\"", "\"-th garbage collection\\n\""),
-    m("INIT2b-A10 the first stack header has one line end in front (KILL 'printCrashContext': occursin of \\n\\nPROLOG STACK)",
-      "_init_Serror!(ld, \"\\n\\nPROLOG STACK (without arguments):\\n\")", "_init_Serror!(ld, \"\\nPROLOG STACK (without arguments):\\n\")"),
+    m("INIT2b-A10 the first stack header has one line end in front (KILL test_s13rows12_wb.jl: the header after the Thread line)",
+      "_init_Serror!(ld, \"\\n\\nPROLOG STACK (without arguments):\\n\")", "_init_Serror!(ld, \"\\nPROLOG STACK (without arguments):\\n\")", ROWS),
     m("INIT2b-A11 the recursion text is changed (KILL 'printCrashContext': out == the recursion line)",
       "\"Recursive crash; omitting crash report\\n\"", "\"Recursive; omitting report\\n\""),
     m("INIT2b-A12 the ctime text has no year (KILL 'vfatalError, fatalError': the 24 characters of ctime)",

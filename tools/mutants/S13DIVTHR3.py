@@ -9,7 +9,8 @@ A24 = "test/core_lang/test_thra24_swipl.jl"
 A26 = "test/core_lang/test_thra26_swipl.jl"
 S02 = "test/core_lang/test_s02_eng_swipl.jl"
 REST1 = "test/core_lang/test_thr_rest1_class_a_swipl.jl"
-TARGETS = [T3, T7, T8, A24, A26, S02, REST1]
+ROWS = ["test/core_lang/test_s13rows12_wb.jl"]
+TARGETS = [T3, T7, T8, A24, A26, S02, REST1, *ROWS]
 T = "src/pl-thread.jl"
 
 MUTANTS = [
@@ -33,7 +34,7 @@ MUTANTS = [
          old="    elseif key === :warnings || key === :errors\n        PL_UNLOCK(gd, L_THREAD)\n", new="    elseif false\n        PL_UNLOCK(gd, L_THREAD)\n"),
     dict(id="S13DIVTHR3-10 the system time of another thread is read from /proc (KILL REST1 r03 when it is not 0)", file=T, targets=[REST1],
          old="        tld.statistics.system_cputime = ThreadCPUTime(CPU_SYSTEM)\n", new="        tld.statistics.system_cputime = 1.0\n"),
-    dict(id="S13DIVTHR3-11 a thread at rest has user time (KILL REST1 r03)", file=T, targets=[REST1],
+    dict(id="S13DIVTHR3-11 a thread at rest has user time (KILL ROWS)", file=T, targets=ROWS,
          old="        elseif info.has_tid                             # if ( info->has_tid )\n", new="        elseif true\n"),
     dict(id="S13DIVTHR3-12 a blob as a key raises a Julia error (KILL REST1 r03)", file=T, targets=[REST1],
          old="    key = k === nothing || is_blob(k) ? :_ ", new="    key = k === nothing ? :_ "),

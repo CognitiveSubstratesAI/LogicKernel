@@ -8,6 +8,7 @@ TW = "test/core_lang/test_wrap_swipl.jl"
 TC = "test/db/test_clause_ref_swipl.jl"
 TQ = "test/core_lang/test_tabling_tb7_wb.jl"
 TG = "test/core_lang/test_tabgap1_swipl.jl"
+ROWS = ["test/core_lang/test_s13rows12_wb.jl"]
 TT = [
     "test/core_lang/test_" + n + ".jl"
     for n in (
@@ -23,7 +24,7 @@ TH = [
     "test/core_lang/test_" + n + ".jl"
     for n in ("s13thrblob_wb", "s13agcr5_swipl", "thra23_swipl", "thra24_swipl", "s02_eng_swipl")
 ]
-TARGETS = [TB, TK, TU, TZ, TW, TC, TQ, TG] + TT + TH
+TARGETS = [TB, TK, TU, TZ, TW, TC, TQ, TG] + TT + TH + ROWS
 W = "src/pl-wrap.jl"
 A = "src/pl-alloc.jl"
 D = "src/pl-dbref.jl"
@@ -57,11 +58,11 @@ MUTANTS = [
     m('BR-C3 the lingering list of the copy stays (KILL closure: c.def.lingering === nothing)', W,
       '    free_lingering!(def, GEN_MAX, gd, ld)  ', '    nothing  ', [TB]),
     m('BR-C4 the wrapper supervisor does not count the closure (KILL a wrapped predicate runs after atom collections)', W,
-      '                PL_register_atom(gd.atoms, arefw)            # PL_register_atom(aref)\n', '', [TW, TB]),
+      '                PL_register_atom(gd.atoms, arefw)            # PL_register_atom(aref)\n', '', ROWS),
     m('BR-R1 the slot of the record blob is empty (KILL record: it goes with its blob)', D,
       '    "record",\n    release_record,\n', '    "record",\n    nothing,\n', [TB, TK, TU]),
     m('BR-R2 the released reference keeps its number (KILL record: a new blob gets a new number)', D,
-      '        ref.serial = 0\n', '', [TB]),
+      '        ref.serial = 0\n', '', ROWS),
     m('BR-R3 the released reference keeps its slot (KILL record: record_refs[1] === nothing)', D,
       '    gd.record_refs[serial] = nothing ', '    nothing ', [TB]),
     m('BR-G1 the number of a clause is read without the lock (KILL the registries: clause_serial waits)', D,
