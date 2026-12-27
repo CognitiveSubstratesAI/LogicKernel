@@ -22,16 +22,20 @@ MUTANTS = [
          old='''    ld.frames[FR].fctx = UInt(fexitndet_rc)         # CL = word2ptr(ClauseRef, rc)''',
          new='''    ld.frames[FR].fctx = UInt(0)                    # CL = word2ptr(ClauseRef, rc)'''),
     dict(id="NF1-5 TRUE keeps the choice point", file=W, targets=T,
-         old='''        ld.BFR = ld.choices[ld.BFR].parent
+         old='''            ld.BFR = ld.choices[ld.BFR].parent
+        end
         ld.frames[FR].fctx = UInt(0)                # FR->clause = NULL
         @goto exit_checking_wakeup''',
-         new='''        ld.frames[FR].fctx = UInt(0)                # FR->clause = NULL
+         new='''            nothing
+        end
+        ld.frames[FR].fctx = UInt(0)                # FR->clause = NULL
         @goto exit_checking_wakeup'''),
     dict(id="NF1-6 FALSE keeps the choice point", file=W, targets=T,
-         old='''        @assert ld.choices[ld.BFR].value_pc == PC
-        ld.BFR = ld.choices[ld.BFR].parent
+         old='''            ld.BFR = ld.choices[ld.BFR].parent
+        end
         @goto deep_backtrack                        # FRAME_FAILED''',
-         new='''        @assert ld.choices[ld.BFR].value_pc == PC
+         new='''            nothing
+        end
         @goto deep_backtrack                        # FRAME_FAILED'''),
     dict(id="NF1-7 shallow_backtrack reloads a clause for a foreign frame", file=W, targets=T,
          old='''            if (sb_def.flags & P_FOREIGN) != 0''',
@@ -52,8 +56,8 @@ MUTANTS = [
          old='''            f.fctx = UInt(0)                        # fr->clause = NULL''',
          new='''            nothing                                 # fr->clause = NULL'''),
     dict(id="NF1-11 a retry exit keeps the foreign frame", file=W, targets=T,
-         old='''    setLTop!(ld, ld.choices[ld.BFR].base + SIZEOF_CHOICE)   # lTop = (LocalFrame)(BFR+1)''',
-         new='''    nothing                                                 # lTop = (LocalFrame)(BFR+1)'''),
+         old='''    setLTop!(ld, ld.choices[ld.BFR].base + SIZEOF_CHOICE)   # lTop = (LocalFrame)(BFR+1)\n    @goto exit_checking_wakeup''',
+         new='''    nothing                                                 # lTop = (LocalFrame)(BFR+1)\n    @goto exit_checking_wakeup'''),
     dict(id="NF1-12 a REDO_PTR context is passed as its index", file=W, targets=T,
          old='''        fd_ctx.context = fd_wcl''',
          new='''        fd_ctx.context = fd_wcl >> FRG_REDO_BITS'''),

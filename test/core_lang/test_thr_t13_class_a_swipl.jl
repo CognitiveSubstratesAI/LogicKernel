@@ -105,10 +105,14 @@ _ended(info)::Bool =
     !istaskfailed(info.task::Task)
 
 _opts(xs::_R...) = _rlist(xs...)
+# the id `alloc_thread` hands out next: the slot freed last, else the next one never used
+_next_tid(gd)::Int =
+    isempty(gd.thread.free) ? gd.thread.highest_allocated + 1 : last(gd.thread.free)
 function _spawn(gd, ld, goal::_R, alias::String)
+    tid = _next_tid(gd)
     ok, _ = _call(ld, _CREATE3, goal, _ref_var(ld), _opts(_rf("alias", _rs(alias))))
     @assert ok
-    return gd.thread.infos[gd.thread.highest_allocated]
+    return gd.thread.infos[tid]
 end
 function _named(ld, name::String)
     r = _ref_var(ld)
@@ -273,7 +277,7 @@ end
     gd, ld = _gd_ld()
     # the mutexes a booted database already holds (counted, not assumed): every count below is relative to them
     base_alias = length(_all(ld, _MPROP, _vv(), _rf("alias", _vv())))
-    base_status = length(_all(ld, _MPROP, _vv(), _vv()))
+    base_status = length(_all(ld, _MPROP, _vv(), _rf("status", _vv())))
     for n in ("t13x", "t13y")
         @test _run(gd, ld, _rf("mutex_create", _rs(n)))
     end
@@ -290,7 +294,7 @@ end
     res = _all(ld, _MPROP, _vv(), _rf("status", _rf("locked", _vv(), _vv())))
     @test length(res) == 1 && lk_eq(res[1][1], _rs("t13y"))
     res = _all(ld, _MPROP, _vv(), _vv())
-    @test length(res) == 2 * base_status + 5          # t13x, t13y: two properties each; the anonymous one: one
+    @test length(res) == base_alias + base_status + 5          # t13x, t13y: two properties each; the anonymous one: one
     @test count(r -> lk_eq(r[1], _rs("t13x")), res) == 2 &&
         count(r -> lk_eq(r[1], anon), res) == 1
     @test _run(gd, ld, _rf("mutex_destroy", _rs("t13x")))

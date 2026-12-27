@@ -782,9 +782,9 @@ function dde_poke(ld::PL_local_data{T}, st::dde_state{T}, t0::term_t)::Bool wher
 end
 
 # PORT: pl-dde.c BeginPredDefs as PL_predicates_from_dde
-# DIVERGES: a plain table of (name, arity, function, flags) and NOT registered by src/pl-ext.jl: upstream's table exists only for
-# `__WINDOWS__ && O_DDE`, and a registered `dde_request/4` would exist on Linux; the functions take the state, so they do not have
-# the `_va` shape of `PL_extension` either. `dde_error_message` of the pin has no entry; the table is upstream's six.
+# DIVERGES: a plain table of (name, arity, function, flags), which no build registers: the functions take the state, so they do not have
+# the `_va` shape of `PL_extension`. A Windows build (`__WINDOWS__ && O_DDE`) registers `dde_predicates_va` of src/pl-dde-win.jl, the same
+# six in that shape; elsewhere there is no `dde_request/4`. `dde_error_message` of the pin has no entry; the table is upstream's six.
 "pl-dde.c's registration table (`BeginPredDefs(dde)`): the six predicates of `library(dde)`."
 const PL_predicates_from_dde = (
     ("\$dde_register_service", 2, dde_register_service, 0),

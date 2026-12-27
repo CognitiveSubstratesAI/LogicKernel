@@ -524,6 +524,58 @@ end
     r = _try(() -> LK.signal_waiting_threads(ld, m2, _chan(LK.TWF_MODULE, m2)))
     @test r == 1
     @test e.thread_waiting_for.signalled
+    # another thread holds the lock of `m2`'s area: a registered caller does not wait for it (pl-thread.c:6647), its broadcast follows
+    e.thread_waiting_for.signalled = false
+    mx = m2.wait.mutex
+    held = Base.Event()
+    go = Base.Event()
+    owner = Threads.@spawn begin
+        lock(mx)
+        notify(held)
+        wait(go)
+        unlock(mx)
+        true
+    end
+    wait(held)
+    waker = Threads.@spawn LK.signal_waiting_threads(ld, m2, _chan(LK.TWF_MODULE, m2))
+    @test timedwait(() -> istaskdone(waker), 30.0) === :ok
+    notify(go)
+    @test fetch(owner) && fetch(waker) == 1 && e.thread_waiting_for.signalled
+    # `_cv_wake` with the lock held elsewhere: the waiter wakes once the lock is free
+    woken = Ref(false)
+    waiter = Threads.@spawn begin
+        lock(mx)
+        try
+            wait(m2.wait.cond)
+            woken[] = true
+        finally
+            unlock(mx)
+        end
+    end
+    @test timedwait(() -> !isempty(m2.wait.cond.waitq), 30.0) === :ok
+    lock(mx)
+    other = Threads.@spawn LK._cv_wake(m2.wait.cond, false)
+    @test timedwait(() -> istaskdone(other), 30.0) === :ok
+    unlock(mx)
+    @test timedwait(() -> istaskdone(waiter), 30.0) === :ok
+    @test woken[]
+end
+
+@testset "S13DIVTHR3 thread_update/2 by a registered caller on another module wakes it (pl-thread.c:6668-6725)" begin
+    _run() do gd, ld
+        m = LK.MODULE_user(gd)
+        m2 = LK.lookupModule(gd, _sym(:thra26m))
+        LK.ensure_wait_area_module(gd, m)
+        LK.ensure_waiting_for(ld)
+        LK.register_waiting(gd, m, ld)
+        opts = _l(_c(:module, _a(:thra26m)))
+        ok, _ = _call(ld, _UPDATE, _a(:true), opts)
+        @test ok && _noexc(ld)
+        ok, _ = _call(ld, _UPDATE, _a(:true), _l(_c(:notify, _a(:signal)), _c(:module, _a(:thra26m))))
+        @test ok && _noexc(ld)
+        LK.unregister_waiting(gd, m, ld)
+        @test m2.wait !== nothing && !islocked(m2.wait.mutex)
+    end
 end
 
 @testset "THR-A26 r10 thread_wait/2 on one task: answers, errors, state afterwards (pl-thread.c:6445-6540; swipl w01-w27)" begin

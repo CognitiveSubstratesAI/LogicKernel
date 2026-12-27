@@ -18,8 +18,8 @@
 # ends while it holds a mutex leaves it locked by it, as the pin does (the unlocking at thread exit is 11.1.0's `unlock_mutexes_of_thread`,
 # the pin sync's). The table (`gd.thread.mutex_table`, a `Table`) is changed under `L_UMUTEX`.
 # An anonymous mutex is a blob of type `mutex` (`PL_BLOB_UNIQUE`) whose payload is the mutex's number in `gd.thread.mutex_refs`
-# (upstream: the pointer). The kernel has no atom GC: `PL_register_atom`/`PL_unregister_atom` are left out, and the
-# blob is reclaimed with mutex_destroy/1 only: `release_mutexref` (the `release` slot of `PL_blob_t`) has no caller but the atom GC, which has no code yet
+# (upstream: the pointer). Atom references are counted (`PL_register_atom`/`PL_unregister_atom`); the atom GC
+# frees the blob nothing holds, and the mutex with it: `release_mutexref`, the `release` slot of `PL_blob_t`
 # (MUTEX1: `write_mutexref`, `release_mutexref`, `save_mutexref`, `load_mutexref` and `initMutexRef` are the blob type's slots and registration below).
 
 # ORIGINAL (design R4 (a)): the `pthread_mutex_t` of `pl_mutex`: a flag `locked` guarded by the condition `cond` (its own lock), on which a waiter for the held lock waits: a pthread mutex
@@ -81,9 +81,7 @@ end
 # `sys_mutex_unlock` and `pthread_mutex_destroy` marks the system lock uninitialised (`destroy_mutex`); the `Sdprintf` is collected on
 # the local data's messages (`_qlf_Sdprintf!`), with the mutex's number for `%p` and the thread's number for `%d`. A slot of `mutex_refs`
 # that is empty (the record was released) answers true: upstream reads freed memory there.
-# THE GC: the kernel has no atom GC, so NOTHING in the kernel calls this function: its only caller is the atom GC
-# (`pl-atom.c` `PL_atom_gc`, through `atom->type->release`), which has no code yet. Every statement of the body is reached only
-# through that call; the tests call it directly, as the GC would, for an atom that nothing references any more.
+# Its only caller is the atom GC (`pl_garbage_collect_atoms`, `_agc_may_free`), for an atom nothing holds any more.
 "The `release` hook of the mutex blob: delete the mutex from the table, unlock it when the calling thread holds it, free its record (pl-mutex.c)."
 function release_mutexref(ld::PL_local_data{T}, aref::word)::Bool where {T}
     gd = _query_gd(ld)
@@ -148,7 +146,14 @@ end
 # `write_ex` are `NULL` there as in upstream's initialiser; `PL_BLOB_MAGIC` is the Julia type.
 "The blob type of an anonymous mutex (pl-mutex.c `mutex_blob`): unique by payload, named `mutex`, with its four hooks."
 const mutex_blob = PL_blob_t(
-    PL_BLOB_UNIQUE, "mutex", release_mutexref, write_mutexref, save_mutexref, load_mutexref
+    PL_BLOB_UNIQUE,
+    "mutex",
+    release_mutexref,
+    nothing,
+    write_mutexref,
+    nothing,
+    save_mutexref,
+    load_mutexref
 )
 
 # PORT: pl-mutex.c initMutexRef
@@ -191,7 +196,7 @@ end
 # DIVERGES: the table passes the mutex's number; the mutex is found in `refs`, handed to `unalloc_mutex` (its slot emptied).
 "The `free_symbol` hook of the mutex table: release the record of the mutex the number `value` names (pl-mutex.c `unalloc_mutex_symbol`)."
 function unalloc_mutex_symbol(
-    refs::Vector{Union{Nothing, AbstractUserMutex}}, value::UInt64
+    refs::module_blocks{Union{Nothing, AbstractUserMutex}}, value::UInt64
 )::Nothing
     if refs[Int(value)] !== nothing
         refs[Int(value)] = nothing                   # unalloc_mutex(val2ptr(value))
@@ -223,23 +228,28 @@ end
 
 # PORT: pl-mutex.c mutexCreate
 # DIVERGES: the mutex is the result (upstream's NULL for "no memory" cannot happen); the table value is the mutex's number in `mutex_refs`;
-# `PL_unregister_atom`/`PL_register_atom` (reclaiming an anonymous mutex on GC, locking a name) are left out: the kernel has no atom GC.
+# an anonymous mutex's atom gives its lookup reference back (to be reclaimed), a name is registered when the built-in atoms exist.
 "Make a mutex named `name` (`nothing`: an anonymous mutex, a blob) and enter it in the table (pl-mutex.c)."
 function mutexCreate(ld::PL_local_data{T}, name::Union{Nothing, T})::pl_mutex{T} where {T}
     gd = _query_gd(ld)
     ts = gd.thread
-    serial = length(ts.mutex_refs) + 1
+    serial = registry_add!(ts.mutex_refs, nothing)      # reserve the number (upstream: the pointer of `m`)
     anonymous = name === nothing                        # name == NULL_ATOM
     if anonymous
         bytes = _mutexref_bytes(serial)
-        w, _ = lookupBlob(gd.atoms, bytes, length(bytes), mutex_blob)   # lookupBlob(&ref, sizeof(ref), &mutex_blob, &new)
+        w, _ = lookupBlob(gd.atoms, bytes, length(bytes), mutex_blob, nothing, ld)   # lookupBlob(&ref, sizeof(ref), &mutex_blob, &new)
         id = _blob_term!(gd.atoms, gd.atom_symbols, T, w)
     else
         id = name::T                                    # m->id = name
     end
     m = pl_mutex{T}(sys_mutex(), 0, 0, id, serial, anonymous, false, false, true)   # pthread_mutex_init; m->initialized = true
-    push!(ts.mutex_refs, m)
+    ts.mutex_refs[serial] = m
     addNewHTable(ld, ts.mutex_table::MutexTable{T}, sym_key(id), UInt64(serial))   # addNewHTableWP(GD->thread.mutexTable, m->id, m)
+    if anonymous
+        PL_unregister_atom(gd.atoms, blob_handle(id), ld)          # reclaim on GC
+    elseif gd.atoms.builtin != 0
+        _registered_atom_word!(gd.atoms, gd.atom_symbols, id)      # PL_register_atom(m->id); try_really_destroy_mutex unregisters
+    end
     return m
 end
 
@@ -573,7 +583,7 @@ end
 
 # PORT: pl-mutex.c try_really_destroy_mutex
 # (pl-mutex.c:495-515 at the pin; the caller holds `L_UMUTEX`)
-# DIVERGES: the local data is an argument (`PL_atom` unregistering is left out: no atom GC).
+# DIVERGES: the local data is an argument.
 "Destroy `m` when the calling thread can lock it and holds it once; whether it was destroyed (pl-mutex.c)."
 function try_really_destroy_mutex(ld::PL_local_data{T}, m::pl_mutex{T})::Bool where {T}
     if PL_mutex_trylock(ld, m)
@@ -582,6 +592,11 @@ function try_really_destroy_mutex(ld::PL_local_data{T}, m::pl_mutex{T})::Bool wh
 
             m.destroyed = true
             deleteHTable(gd.thread.mutex_table::MutexTable{T}, sym_key(m.id))   # deleteHTableWP(GD->thread.mutexTable, m->id)
+            if !m.anonymous
+                PL_unregister_atom(
+                    gd.atoms, _uncounted_atom_word!(gd.atoms, gd.atom_symbols, m.id), ld
+                )
+            end
             m.count = 0
             m.owner = 0
             sys_mutex_unlock(m.mutex)
@@ -630,7 +645,7 @@ end
 
 # ── THR-T13 (R4 (a), second half): the `_va` wrappers and the registration table of pl-mutex.c ──
 
-# PORT: pl-mutex.c mutex_create1 as pl_mutex_create1_va
+# PORT: pl-mutex.c mutex_create as pl_mutex_create1_va
 # (PRED_DEF("mutex_create", 1, mutex_create1, 0))
 # DIVERGES: the variable-argument wrapper (`PL_FA_VARARGS`) of the kernel's convention: the first argument term is `PL__t0`, the body is
 # `mutex_create1` above, the answer is `FTRUE` or `FFALSE`.
@@ -641,7 +656,7 @@ function pl_mutex_create1_va(
     return mutex_create1(ld, PL__t0) ? FTRUE : FFALSE
 end
 
-# PORT: pl-mutex.c mutex_create2 as pl_mutex_create2_va
+# PORT: pl-mutex.c mutex_create as pl_mutex_create2_va
 # (PRED_DEF("mutex_create", 2, mutex_create2, PL_FA_ISO))
 "`mutex_create(-MutexId, +Options)`: the wrapper of `mutex_create2` (pl-mutex.c)."
 function pl_mutex_create2_va(

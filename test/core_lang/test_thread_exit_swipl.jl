@@ -21,9 +21,9 @@ include(joinpath(@__DIR__, "rules_common.jl"))
 # a host's query flags that handle thread_exit/1's unwind
 const _TE_HANDLES =
     LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS | LK.PL_Q_EXCEPT_THREAD_EXIT
-# query flags that do not: the toplevel's PL_Q_EXCEPT_HALT among them
+# query flags that do not: the toplevel's PL_Q_EXCEPT_HALT among them (an uncaught error under PL_Q_NORMAL starts the tracer:
+# test_s13trc2_swipl.jl)
 const _TE_REFUSING = (
-    LK.PL_Q_NORMAL | LK.PL_Q_EXT_STATUS,
     LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS,
     LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS | LK.PL_Q_EXCEPT_HALT
 )

@@ -16,6 +16,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "..", "fatal_seam.jl"))
 include(joinpath(@__DIR__, "..", "core_lang", "rules_common.jl"))
 
 
@@ -436,16 +437,18 @@ end
 end
 
 @testset "gc_check_trail_chains: balanced counters pass, an unbalanced or open chain throws" begin
+    ld = fatal_engine()
     sw = LK.gc_sweep_counts()
-    @test LK.gc_check_trail_chains(sw) === nothing
+    @test LK.gc_check_trail_chains(ld, sw) === nothing
     sw.relocation_cells = 2
     sw.relocated_cells = 2
-    @test LK.gc_check_trail_chains(sw) === nothing
+    @test LK.gc_check_trail_chains(ld, sw) === nothing
     sw.relocated_cells = 1
-    @test_throws ErrorException LK.gc_check_trail_chains(sw)
+    @test system_text(() -> LK.gc_check_trail_chains(ld, sw), ld) ==
+        "system error: After trail: relocation cells = 2; relocated_cells = 1\n"
     sw.relocated_cells = 2
     sw.relocation_chains = 1
-    @test_throws ErrorException LK.gc_check_trail_chains(sw)
+    @test_throws ErrorException LK.gc_check_trail_chains(ld, sw)    # the kernel's own check
 end
 
 "A hand-marked heap: every cell an atom; the cells `live` marked, a downward and an upward reference among them, a chain head inside the garbage run (`head_top`: ON its topmost cell n - 4, which the main scan meets before any run)."
@@ -497,7 +500,9 @@ end
         @test !any(w -> LK.is_marked(w) || LK.is_first(w), _gc6_cells(ld))
     end
     W2 = _gc6_wb(total=7)
-    @test_throws ErrorException LK.compact_global(W2.ld, W2.st, W2.sw)
+    @test startswith(
+        system_text(() -> LK.compact_global(W2.ld, W2.st, W2.sw), W2.ld), "system error: "
+    )
 end
 
 # G1GC6A-D2 (G1GC6-ROWS-1, D-0995 (4)). UNRUN: written from the code, not verified on the lane (G1GC6-ROWS-1, D-0995 (4)).
@@ -508,15 +513,8 @@ end
     for (total, want_dest) in ((7, 1), (5, -1))                 # 6 live cells: dest ends at total - 6
         W = _gc6_wb(total=total)
         @test length(W.live) == 6
-        err = try
-            LK.compact_global(W.ld, W.st, W.sw)
-            nothing
-        catch e
-            e
-        end
-        @test err isa ErrorException
-        @test err isa ErrorException &&
-            err.msg == "GC: mismatch in down phase: dest = $(want_dest), expected 0"
+        @test system_text(() -> LK.compact_global(W.ld, W.st, W.sw), W.ld) ==
+            "system error: Mismatch in down phase: dest = $want_dest, gBase = 0\n"
     end
 end
 

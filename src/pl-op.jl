@@ -15,10 +15,11 @@
 # enumerate is `scanVisibleOperators!`'s buffer, their `FRG_*` iteration `current_op_ndet`, its state a
 # record of the local data's pool (`ld.op_enums`, src/pl-incl.jl `op_enum`).
 #
-# NOT PORTED: the thread-local table (no threads); `newOperatorTable`, `copyOperatorSymbol` and `freeOperatorSymbol` (they
-# make a hash table whose symbol hooks copy and free the `operator` record and register its atom: a module's operators are a
-# `Dict` field of its record (src/pl-incl.jl `module_t`), made with the module, and the record is a tuple, so the atom
-# reference counts and the heap are Julia's garbage collector's; `initOperators!` fills the system module's, `newOperatorTable(128)`); `acquireModule`'s and `releaseModule`'s reference count
+# no-port-yet: the thread-local table (no threads); a module's operators are a
+# `name_table` field of its record (src/pl-incl.jl `module_t`), made with the module (a `const` field), so `initOperators!` fills the system module's, which upstream makes with
+# `newOperatorTable(128)`; `newOperatorTable` below makes such a table but is not what the module's field is made with;
+# `copyOperatorSymbol` and `freeOperatorSymbol` are written below as the symbol hooks of such a table (nothing calls them: the
+# operators are not copied or freed per entry); `acquireModule`'s and `releaseModule`'s reference count
 # of a temporary module (`current_op/3` over a Pengine's module: no temporary modules).
 
 # PORT: pl-op.c OP_INHERIT
@@ -28,12 +29,46 @@ const OP_INHERIT = 0x00
 "An operator record: its key atom, `type[3]` and `priority[3]` (pl-op.c `struct _operator`)."
 const _operator{T} = Tuple{T, NTuple{3, UInt8}, NTuple{3, Int16}}
 
+# ── the operator table's symbol hooks (pl-op.c:92-111) ─────────────────────────────────────────────
+# PORT: pl-op.c copyOperatorSymbol
+# DIVERGES: the record is an immutable tuple and the heap is Julia's: the `allocHeapOrHalt` is a new tuple with the same fields,
+# the atom table is an argument (upstream's `PL_register_atom` has one global table); the new record is returned where upstream stores
+# it through `*value`.
+"A copy of the operator record `op` of the atom `name` (pl-op.c `copyOperatorSymbol`, the table's `copy_symbol` hook)."
+function copyOperatorSymbol(
+    atoms::atoms_t, syms::atom_symbols{T}, name::T, op::_operator{T}
+)::_operator{T} where {T}
+    _registered_atom_word!(atoms, syms, name)                        # PL_register_atom(name)
+    return (op[1], (op[2][1], op[2][2], op[2][3]), (op[3][1], op[3][2], op[3][3]))   # *o2 = *op
+end
+
+# PORT: pl-op.c freeOperatorSymbol
+# DIVERGES: the atom table is an argument; `freeHeap` is the garbage collector's.
+"Free the operator record `op` of the atom `name` (pl-op.c `freeOperatorSymbol`, the table's `free_symbol` hook)."
+function freeOperatorSymbol(
+    atoms::atoms_t, syms::atom_symbols{T}, name::T, op::_operator{T}
+)::Nothing where {T}
+    PL_unregister_atom(atoms, _uncounted_atom_word!(atoms, syms, name))
+    return nothing
+end
+
+# PORT: pl-op.c newOperatorTable
+# DIVERGES: a `name_table` (src/pl-incl.jl) keyed by the atom's key, without the `copy_symbol` and `free_symbol` hooks (see the file header).
+"An empty operator table with room for `size` entries (pl-op.c `newOperatorTable`)."
+function newOperatorTable(::Type{T}, size::Int)::name_table{UInt64, _operator{T}} where {T}
+    kvs = name_kvs{UInt64, _operator{T}}(nextpow(2, max(16, size)))
+    t = name_table{UInt64, _operator{T}}(kvs, 0, ReentrantLock())    # TableWP t = newHTableWP(size)
+    return t
+end
+
 # ── defining operators (pl-op.c) ────────────────────────────────────────────────────────────────
 # PORT: pl-op.c defOperator as defOperator!
 # DIVERGES: the database `gd` and the local data `ld` are arguments (the error is raised in `ld`;
 # `nothing` when `force`, which raises nothing: `initOperators!` runs before any local data exists, so
-# `SYSTEM_MODE` is read only when not `force`) and no lock (no threads); the record is
-# replaced in the table, a tuple, where upstream updates it in place.
+# `SYSTEM_MODE` is read only when not `force`); the record is
+# replaced in the table, a tuple, where upstream updates it in place. LOCK (S13MODLK): as upstream, `L_OP` is held from the search of
+# the record to its store (two threads that define two types of one name lose neither), and a reader takes no lock: the table is safe
+# (`lookupHTableWP`; here `name_table`) and answers a whole record. Under `L_OP` only the atom table's lock is taken.
 """
     defOperator!(gd, ld, m, name, type, priority, force) -> Bool
 
@@ -62,17 +97,24 @@ function defOperator!(
         end
     end
     key = sym_key(name)
-    op = get(m.operators, key, nothing)
-    if op === nothing
-        priority < 0 && return true                         # already inherited: do not change
-        types = (OP_INHERIT, OP_INHERIT, OP_INHERIT)
-        prios = (Int16(-1), Int16(-1), Int16(-1))
-    else
-        _, types, prios = op
+    PL_LOCK(gd, L_OP)                                       # pl-op.c:162-190
+    try
+        op = get(m.operators, key, nothing)
+        if op === nothing
+            priority < 0 && return true                     # already inherited: do not change
+            types = (OP_INHERIT, OP_INHERIT, OP_INHERIT)
+            prios = (Int16(-1), Int16(-1), Int16(-1))
+        else
+            _, types, prios = op
+        end
+        prios = Base.setindex(prios, priority, t + 1)       # op->priority[t] = priority
+        types = Base.setindex(types, priority >= 0 ? type : OP_INHERIT, t + 1)
+        # a new record: PL_register_atom(name) (no local data: `initOperators!`, whose names are built-in atoms)
+        op === nothing && ld !== nothing && PL_register_atom(ld, name)
+        m.operators[key] = (name, types, prios)
+    finally
+        PL_UNLOCK(gd, L_OP)
     end
-    prios = Base.setindex(prios, priority, t + 1)           # op->priority[t] = priority
-    types = Base.setindex(types, priority >= 0 ? type : OP_INHERIT, t + 1)
-    m.operators[key] = (name, types, prios)
     return true
 end
 
@@ -88,7 +130,7 @@ function visibleOperator(
     if op !== nothing && op[2][kind + 1] != OP_INHERIT
         return op
     end
-    for s in m.supers
+    for s in (@atomic :acquire m.supers)
         op = visibleOperator(gd, gd.modules[s], key, kind)
         op === nothing || return op
     end
@@ -143,7 +185,7 @@ function scanPriorityOperator(
             sofar, done = maxOp(op, done, sofar)
         end
         if done != 0x7
-            for s in m.supers
+            for s in (@atomic :acquire m.supers)
                 sofar, done = scanPriorityOperator(gd, gd.modules[s], key, done, sofar)
             end
         end
@@ -266,7 +308,7 @@ end
 # not upstream's hash table's, so an enumeration's ORDER differs (compare them as sets).
 "Add the operators of `table` matching `name` and `type` (0: any) to `b` (pl-op.c)."
 function addOpsFromTable!(
-    table::Dict{UInt64, _operator{T}}, name::Union{Nothing, T}, type::UInt8,
+    table::name_table{UInt64, _operator{T}}, name::Union{Nothing, T}, type::UInt8,
     b::Vector{Tuple{T, UInt8, Int16}}
 )::Nothing where {T}
     for (k, op) in table
@@ -299,7 +341,7 @@ function scanVisibleOperators!(
 )::Nothing where {T}
     addOpsFromTable!(m.operators, name, type, b)
     if inherit
-        for s in m.supers
+        for s in (@atomic :acquire m.supers)
             scanVisibleOperators!(gd, gd.modules[s], name, type, b, inherit)
         end
     end
@@ -429,9 +471,7 @@ end
 # PORT: pl-op.c get_op_module
 # DIVERGES: returns `(ok, m)`, where upstream writes `*m` through a pointer; `name` (a fresh term
 # reference) is linked to the stripped term with `_slot_link_loc!` (`*valTermRef(name) = w`, `w =
-# linkValG(p)`); a module is found by `isCurrentModule` in `gd`'s table, which holds `system` and `user`
-# only until R2's `module/2` — any other qualifier gives `user`, as upstream's does for a module that
-# does not exist. NOT PORTED: the reference count of a temporary module (`acquireModule`).
+# linkValG(p)`). A temporary module gets a reference (`acquireModule`), which `current_op/3` gives back.
 "The module `A3`'s qualifier names, `m` when it has none or none exists, and its plain term put into `name` (pl-op.c)."
 function get_op_module(
     gd::PL_global_data{T}, ld::PL_local_data{T}, a3::term_t, name::term_t, m::module_t{T}
@@ -442,7 +482,7 @@ function get_op_module(
     if mname != 0
         msym = _atom_value(ld, mname)
         m.name == sym_key(msym) && return (true, m)         # if ( *m && (*m)->name == mname )
-        mm = isCurrentModule(gd.modules, msym)             # *m = acquireModule(mname)
+        mm = acquireModule(gd, msym)                        # *m = acquireModule(mname)
         m = mm === nothing ? MODULE_user(gd) : mm           # else *m = MODULE_user
     end
     return (true, m)
@@ -450,15 +490,13 @@ end
 
 # PORT: pl-op.c current_op as pl_current_op3_va
 # (PRED_IMPL("current_op", 3, current_op, PL_FA_NONDETERMINISTIC|PL_FA_TRANSPARENT|PL_FA_ISO))
-# DIVERGES: the module is `MODULE_parse`, which is `user` here (as `op/3`'s). `releaseModule(m)` is not
-# ported (no temporary modules).
 "`current_op(?Precedence, ?Type, ?Name)` (pl-op.c): the operators visible from the module, one per answer."
 function pl_current_op3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     A1, A2, A3 = PL__t0, PL__t0 + 1, PL__t0 + 2
     gd = _query_gd(ld)
-    mp = MODULE_user(gd)                                    # MODULE_parse
+    mp = gd.modules[MODULE_parse(ld)]                       # the source module while loading, else the typein module
     m = mp
     name = A3
 
@@ -469,7 +507,9 @@ function pl_current_op3_va(
         ok || return FFALSE
     end
 
-    return current_op_ndet(ld, m, true, A1, A2, name, PL__ctx)        # inherit = true
+    rc = current_op_ndet(ld, m, true, A1, A2, name, PL__ctx)          # inherit = true
+    m === mp || releaseModule(gd, ld, m)
+    return rc
 end
 
 # PORT: pl-op.c local_op as pl_local_op3_va
@@ -519,17 +559,17 @@ const operators = (
 
 # PORT: pl-op.c initOperators as initOperators!
 # DIVERGES: the database `gd` is an argument; the definitions are forced, so they need no local
-# data. The table is the system module's, created with it (src/pl-modul.jl). `GD->options.traditional`
-# is off: SWI-7 syntax.
+# data. The table is the system module's, created with it (src/pl-modul.jl).
 "Define SWI-Prolog's default operators in the `system` module of the database `gd` (pl-op.c)."
 function initOperators!(gd::PL_global_data{T})::Nothing where {T}
     sys = MODULE_system(gd)
     for (name, type, priority) in operators
         defOperator!(gd, nothing, sys, mk_sym(T, Symbol(name)), type, Int16(priority), true)
     end
-    # !GD->options.traditional
-    defOperator!(gd, nothing, sys, mk_sym(T, Symbol(".")), OP_YFX, Int16(100), true)
-    defOperator!(gd, nothing, sys, mk_sym(T, Symbol(":=")), OP_XFX, Int16(800), true)
+    if !gd.options.traditional
+        defOperator!(gd, nothing, sys, mk_sym(T, Symbol(".")), OP_YFX, Int16(100), true)
+        defOperator!(gd, nothing, sys, mk_sym(T, Symbol(":=")), OP_XFX, Int16(800), true)
+    end
     return nothing
 end
 

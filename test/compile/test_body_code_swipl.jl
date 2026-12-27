@@ -1110,23 +1110,33 @@ const _BC_ARITH_O = [
     ("a rational: A_MPQ", _bf("ib6", _bv(1)),
         _bconj(_bf("is", _bv(2), _bf("*", _bg(1 // big(3)), _bv(1))), _bf("q", _bv(2))),
         "i_enter a_enter a_var0 a_mpq(q:1/3) a_mul a_firstvar_is(1) " * _ba_tail(1)),
-    ("2^56-1 is inline", _bf("ic1", _bv(1)),
-        _bconj(_bf("is", _bv(2), _bf("*", _bg(2^56 - 1), _bv(1))), _bf("q", _bv(2))),
-        "i_enter a_enter a_var0 a_integer(i:72057594037927935) a_mul a_firstvar_is(1) " *
+    # TAG1 C6: the tagged edge is +-2^55 (8 mask bits, pl-data.h af9e2e7e), values from python3 (2^55 = 36028797018963968),
+    # not from swipl: the live differential below runs against the pinned oracle, which has 7 mask bits and disagrees on ic1-ic6 by design.
+    ("2^55-1 is inline", _bf("ic1", _bv(1)),
+        _bconj(_bf("is", _bv(2), _bf("*", _bg(2^55 - 1), _bv(1))), _bf("q", _bv(2))),
+        "i_enter a_enter a_var0 a_integer(i:36028797018963967) a_mul a_firstvar_is(1) " *
         _ba_tail(1)),
-    ("2^56 is a_mpz", _bf("ic2", _bv(1)),
-        _bconj(_bf("is", _bv(2), _bf("*", _bg(big(2)^56), _bv(1))), _bf("q", _bv(2))),
-        "i_enter a_enter a_var0 a_mpz(i:72057594037927936) a_mul a_firstvar_is(1) " *
+    ("2^55 is a_mpz", _bf("ic2", _bv(1)),
+        _bconj(_bf("is", _bv(2), _bf("*", _bg(big(2)^55), _bv(1))), _bf("q", _bv(2))),
+        "i_enter a_enter a_var0 a_mpz(i:36028797018963968) a_mul a_firstvar_is(1) " *
         _ba_tail(1)),
-    ("-2^56 is inline", _bf("ic3", _bv(1)),
-        _bconj(_bf("is", _bv(2), _bf("*", _bg(-(2^56)), _bv(1))), _bf("q", _bv(2))),
-        "i_enter a_enter a_var0 a_integer(i:-72057594037927936) a_mul a_firstvar_is(1) " *
+    ("-2^55 is inline", _bf("ic3", _bv(1)),
+        _bconj(_bf("is", _bv(2), _bf("*", _bg(-(2^55)), _bv(1))), _bf("q", _bv(2))),
+        "i_enter a_enter a_var0 a_integer(i:-36028797018963968) a_mul a_firstvar_is(1) " *
         _ba_tail(1)),
-    ("-2^56-1 is a_mpz", _bf("ic4", _bv(1)),
+    ("-2^55-1 is a_mpz", _bf("ic4", _bv(1)),
         _bconj(
-            _bf("is", _bv(2), _bf("*", _bg(-(big(2)^56) - 1), _bv(1))),
+            _bf("is", _bv(2), _bf("*", _bg(-(big(2)^55) - 1), _bv(1))),
             _bf("q", _bv(2))),
-        "i_enter a_enter a_var0 a_mpz(i:-72057594037927937) a_mul a_firstvar_is(1) " *
+        "i_enter a_enter a_var0 a_mpz(i:-36028797018963969) a_mul a_firstvar_is(1) " *
+        _ba_tail(1)),
+    ("an Int64 2^56-1 is a_mpz", _bf("ic5", _bv(1)),
+        _bconj(_bf("is", _bv(2), _bf("*", _bg(2^56 - 1), _bv(1))), _bf("q", _bv(2))),
+        "i_enter a_enter a_var0 a_mpz(i:72057594037927935) a_mul a_firstvar_is(1) " *
+        _ba_tail(1)),
+    ("an Int64 -2^56 is a_mpz", _bf("ic6", _bv(1)),
+        _bconj(_bf("is", _bv(2), _bf("*", _bg(-(2^56)), _bv(1))), _bf("q", _bv(2))),
+        "i_enter a_enter a_var0 a_mpz(i:-72057594037927936) a_mul a_firstvar_is(1) " *
         _ba_tail(1))
 ]
 
@@ -1153,6 +1163,14 @@ const _BC_ARITH_O = [
         @test length(theirs) == length(_BC_ARITH_O)
         for k in eachindex(_BC_ARITH_O)
             k <= length(theirs) || break
+            # TAG1G (audit D-1501 item 2; guard comes out in the pin-move step): a row whose code holds an integer between the two
+            # tagged ranges. The branch (+-2^55, af9e2e7e) emits a_mpz(i:N) for 2^55 .. 2^56-1 and -2^56 .. -2^55-1 (the rows below
+            # say "is a_mpz"); swipl 10.1.20 (+-2^56) emits the tagged operand a_integer(i:N) there (TAG1-GATE: a_mpz(i:36028797018963968)
+            # ours against swipl's a_integer(...)). Such a row is skipped, the others are compared.
+            lk_range_edge_skip(
+                @__FILE__, "-O arithmetic row: $(_BC_ARITH_O[k][1])";
+                edge=lk_range_edge_in_band(ours[k]) || lk_range_edge_in_band(theirs[k])
+            ) && continue
             ours[k] == theirs[k] || println(stderr, "  -O ", _BC_ARITH_O[k][1],
                 "\n    ours  ", ours[k], "\n    swipl ", theirs[k])
             @test ours[k] == theirs[k]
@@ -1275,8 +1293,14 @@ const _BC_IS_CELLS = [
         _bconj(_bcq(_bv(1)), _bf("=", _bs("a"), _bv(1))),
         "b_unify_vc"
     ),
-    ("= seen = 16777216", _bs("ub13"),
-        _bconj(_bcq(_bv(1)), _bf("=", _bv(1), _bg(16777216))), "b_unify_var"),
+    # portable_vmi: the WORD `i << 8 | TAG_INTEGER` must survive int32 (pl-comp.c is_portable_constant at af9e2e7e,
+    # 8 mask bits): -2^23 <= i < 2^23. Under 7 mask bits (10.1.20) the range was ±2^24, so 2^24-1 was portable.
+    ("= seen = 2^23", _bs("ub13"),
+        _bconj(_bcq(_bv(1)), _bf("=", _bv(1), _bg(8388608))), "b_unify_var"),
+    ("= seen = 2^23-1", _bs("ub17"),
+        _bconj(_bcq(_bv(1)), _bf("=", _bv(1), _bg(8388607))), "b_unify_vc"),
+    ("= seen = 2^24-1", _bs("ub18"),
+        _bconj(_bcq(_bv(1)), _bf("=", _bv(1), _bg(16777215))), "b_unify_var"),
     (
         "= term = term",
         _bf("ub14", _bv(1)),
@@ -1300,10 +1324,12 @@ const _BC_IS_CELLS = [
     ("== var == atom", _bf("eb4", _bv(1)), _bf("==", _bv(1), _bs("a")), "b_eq_vc"),
     ("== atom == var", _bf("eb5", _bv(1)), _bf("==", _bs("a"), _bv(1)), "b_eq_vc"),
     ("== var == []", _bf("eb6", _bv(1)), _bf("==", _bv(1), mk_nil(_B)), "b_eq_vc"),
-    ("== var == 2^24-1", _bf("eb7", _bv(1)), _bf("==", _bv(1), _bg(16777215)), "b_eq_vc"),
-    ("== var == 2^24", _bf("eb8", _bv(1)), _bf("==", _bv(1), _bg(16777216)), ""),
-    ("== var == -2^24", _bf("eb9", _bv(1)), _bf("==", _bv(1), _bg(-16777216)), "b_eq_vc"),
-    ("== var == -2^24-1", _bf("eb10", _bv(1)), _bf("==", _bv(1), _bg(-16777217)), ""),
+    ("== var == 2^23-1", _bf("eb7", _bv(1)), _bf("==", _bv(1), _bg(8388607)), "b_eq_vc"),
+    ("== var == 2^23", _bf("eb8", _bv(1)), _bf("==", _bv(1), _bg(8388608)), ""),
+    ("== var == -2^23", _bf("eb9", _bv(1)), _bf("==", _bv(1), _bg(-8388608)), "b_eq_vc"),
+    ("== var == -2^23-1", _bf("eb10", _bv(1)), _bf("==", _bv(1), _bg(-8388609)), ""),
+    ("== var == 2^24-1", _bf("eb16", _bv(1)), _bf("==", _bv(1), _bg(16777215)), ""),
+    ("== var == -2^24", _bf("eb17", _bv(1)), _bf("==", _bv(1), _bg(-16777216)), ""),
     ("== var == 1.5", _bf("eb11", _bv(1)), _bf("==", _bv(1), _bg(1.5)), ""),
     ("== var == string", _bf("eb12", _bv(1)), _bf("==", _bv(1), _bg("s")), ""),
     ("== var == compound", _bf("eb13", _bv(1)), _bf("==", _bv(1), _bf("f", _bs("a"))), ""),
@@ -1435,7 +1461,7 @@ const _BC_IS_REFUSED = ()
     LK.clearPrologFlagMask!(ld2, LK.PLFLAG_PORTABLE_VMI)
     @test any(
         startswith("b_eq_vc"),
-        _bc_kernel(_bclause(_bf("pv1", _bv(1)), _bf("==", _bv(1), _bg(16777216)); ld=ld2))
+        _bc_kernel(_bclause(_bf("pv1", _bv(1)), _bf("==", _bv(1), _bg(8388608)); ld=ld2))
     )
     # the unifications moved into the head: the testset after this one (V9b)
     if _BC_SWIPL_BIN !== nothing
@@ -1448,13 +1474,35 @@ const _BC_IS_REFUSED = ()
             "bc_case_show(($(_bc_text(h, b))))" for (_, h, b, _) in _BC_IS_CELLS
         ])
         @test length(theirs) == length(_BC_IS_CELLS)
+        # An inline BODY constant is the WORD `i << LMASK_BITS | TAG_INTEGER` surviving int32 (pl-comp.c:267-285
+        # is_portable_constant): -2^23 .. 2^23-1 with 8 mask bits (af9e2e7e, the branch), -2^24 .. 2^24-1 with the 7 of
+        # 10.1.20. A swipl with another mask (its tagged range differs) takes an integer between the two inline, as the
+        # branch does only without `portable_vmi`: such a cell is compared with our code under the flag off.
+        old_mask = lk_range_edge_reason() !== nothing
+        ld_np = LK.PL_local_data{_B}(_BGD)
+        LK.clearPrologFlagMask!(ld_np, LK.PLFLAG_PORTABLE_VMI)
+        between(c) = any(
+            s -> lk_range_edge_in_band(
+                s, -(Int64(1) << 23), (Int64(1) << 23) - 1,
+                -(Int64(1) << 24), (Int64(1) << 24) - 1
+            ), c)
         for (k, (shape, h, b, instr)) in enumerate(_BC_IS_CELLS)
             k <= length(theirs) || break
             if ours[k] !== nothing                                  # compiled: swipl's own code
-                ours[k] == theirs[k] ||
-                    println(stderr, "  ", shape, "\n    ours  ", ours[k],
+                mine = if old_mask && (between(ours[k]) || between(theirs[k]))
+                    _bc_kernel(_bclause(h, b; ld=ld_np))
+                else
+                    ours[k]
+                end
+                # TAG1G: as the -O rows above, a cell whose code holds an integer between the two tagged ranges is skipped
+                lk_range_edge_skip(
+                    @__FILE__, "is/2 cell row: $shape";
+                    edge=lk_range_edge_in_band(mine) || lk_range_edge_in_band(theirs[k])
+                ) && continue
+                mine == theirs[k] ||
+                    println(stderr, "  ", shape, "\n    ours  ", mine,
                         "\n    swipl ", theirs[k])
-                @test ours[k] == theirs[k]
+                @test mine == theirs[k]
             else                                                    # refused: swipl emits it
                 any(startswith(instr), theirs[k]) ||
                     println(stderr, "  ", shape, ": swipl ", theirs[k])
@@ -1857,10 +1905,12 @@ const _BC_ARITH_DECOMPILED = Dict{String, String}(
     "ib3" => "':-'(ib3(A),','(is(B,'+'(0,A)),q(B)))",
     "ib4" => "':-'(ib4(A),','(is(B,'+'(1114111,A)),q(B)))",
     "ib6" => "':-'(ib6(A),','(is(B,'*'(1r3,A)),q(B)))",
-    "ic1" => "':-'(ic1(A),','(is(B,'*'(72057594037927935,A)),q(B)))",
-    "ic2" => "':-'(ic2(A),','(is(B,'*'(72057594037927936,A)),q(B)))",
-    "ic3" => "':-'(ic3(A),','(is(B,'*'(-72057594037927936,A)),q(B)))",
-    "ic4" => "':-'(ic4(A),','(is(B,'*'(-72057594037927937,A)),q(B)))"
+    "ic1" => "':-'(ic1(A),','(is(B,'*'(36028797018963967,A)),q(B)))",
+    "ic2" => "':-'(ic2(A),','(is(B,'*'(36028797018963968,A)),q(B)))",
+    "ic3" => "':-'(ic3(A),','(is(B,'*'(-36028797018963968,A)),q(B)))",
+    "ic4" => "':-'(ic4(A),','(is(B,'*'(-36028797018963969,A)),q(B)))",
+    "ic5" => "':-'(ic5(A),','(is(B,'*'(72057594037927935,A)),q(B)))",
+    "ic6" => "':-'(ic6(A),','(is(B,'*'(-72057594037927936,A)),q(B)))"
 )
 
 # What `decompile!` rebuilds from each cell's code, variables renamed in order (`_bnorm`): pinned,
@@ -2758,9 +2808,10 @@ const _BC_MOVE_DECOMPILED = Dict{String, String}(
         # where a moved argument is not read again the bit is never set (`mark_bvar_access` gives
         # `nothing`) and the term stays in the head — upstream's, and swipl's clause/2
         mv1 = dclauses[findfirst(c -> c[1] == "compound", _BC_MOVE_CELLS)]
-        @test mv1.flags & LK.CL_HEAD_TERMS != 0 && LK.mark_bvar_access(mv1) === nothing
+        @test mv1.flags & LK.CL_HEAD_TERMS != 0 &&
+            LK.mark_bvar_access(_BGD, mv1) === nothing
         um1 = dclauses[findfirst(c -> c[1] == "then a use", _BC_MOVE_CELLS)]
-        @test LK.mark_bvar_access(um1) == BitVector([true])
+        @test LK.mark_bvar_access(_BGD, um1) == BitVector([true])
     end
     if _BC_SWIPL_BIN !== nothing
         @testset "the decompiled clauses are variants of swipl's clause/2" begin

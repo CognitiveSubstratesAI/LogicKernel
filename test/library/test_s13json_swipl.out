@@ -1,0 +1,16 @@
+t01 '{"a":1,"b":-2,"c": ["x", true, null, "s", 1.5 ]}'
+t02 json([a=[1,-2500.0,@(null),é],b=json([])])
+t03 '{"2": [],"a":1}'
+t04 #{a: #{b:[true,false]}}
+t05 "{\"k\":\"v/<\\\\/\",\"u \":\"<!\"}"
+t06 [1,2.5,three]
+t07 #{n:null,x:"y"}
+t08 [1]
+t09 error(syntax_error(illegal_number))
+t10 "[\n  \"aaaaaaaaaaaaaaaaaaaa\",\n  [\n    \"bbbbbbbbbbbbbbbbbbbb\",\n    \"cccccccccccccccccccc\",\n    \"dddddddddddddddddddd\"\n  ]\n]"
+t11 "{\"k\": [1, 2, 3 ],\"m\":\"t\\tn\\n\\\"q\\\"\"}"
+t12 [s,nil,true]
+t13 json([a=b,c=[]])
+t14 error(type_error(string,12))
+t15 json([a=12345678901234567890])
+t16 error(syntax_error(json(illegal_json)))

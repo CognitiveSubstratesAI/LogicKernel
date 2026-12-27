@@ -29,8 +29,8 @@ MUTANTS = [
          old='''        v == _POS_VARIABLE && continue              # PL_VARIABLE''',
          new='''        continue                                    # PL_VARIABLE'''),
     dict(id="LB1-5 get_int_arg reads the next argument", file=R, targets=TP + TU,
-         old='''    _, a, _ = _deref_loc(ld, valPtr(w) + n)         # argTerm(*p, n-1)''',
-         new='''    _, a, _ = _deref_loc(ld, valPtr(w) + n + (n == 1 ? 1 : 0))  # argTerm(*p, n-1)'''),
+         old='''    return Int(valInt(ld.gstack[valPtr(w) + n]))''',
+         new='''    return Int(valInt(ld.gstack[valPtr(w) + n + (n == 1 ? 1 : 0)]))'''),
     # ---- operators (opPos, build_op_term, modify_op, complex_term)
     dict(id="LB1-6 an infix operator term starts at its right operand", file=R, targets=TP + TU,
          old='''        s = get_int_arg(ld, q[args].tpos, 1)
@@ -39,8 +39,10 @@ MUTANTS = [
         e = get_int_arg(ld, q[args + 1].tpos, 2)'''),
     dict(id="LB1-7 an infix block operator keeps its name's range", file=R, targets=TP,
          old='''            l = _position_list(ld, (op.tpos, q[args].tpos, q[args + 1].tpos))
+            l == 0 && return 0
             _unify_position!(ld, r, :term_position, (s, e, 0, 0), (l,)) || return 0''',
          new='''            l = _position_list(ld, (op.tpos, q[args].tpos, q[args + 1].tpos))
+            l == 0 && return 0
             _unify_position!(ld, r, :term_position, (s, e, fs, fe), (l,)) || return 0'''),
     dict(id="LB1-8 a prefix operator term starts at its operand", file=R, targets=TP + TU,
          old='''        if op.kind == OP_PREFIX
@@ -54,8 +56,10 @@ MUTANTS = [
             e = get_int_arg(ld, q[args].tpos, 2)'''),
     dict(id="LB1-10 a prefix or postfix block operator keeps its name's range", file=R, targets=TP + TU,
          old='''            l = _position_list(ld, (op.tpos, q[args].tpos))
+            l == 0 && return 0
             _unify_position!(ld, r, :term_position, (s, e, 0, 0), (l,)) || return 0''',
          new='''            l = _position_list(ld, (op.tpos, q[args].tpos))
+            l == 0 && return 0
             _unify_position!(ld, r, :term_position, (s, e, fs, fe), (l,)) || return 0'''),
     dict(id="LB1-11 an operator term keeps its first operand's position", file=R, targets=TP + TU,
          old='''    if op.tpos != 0                                 # …unless op->tpos: e->tpos = opPos(op, e)''',
@@ -83,7 +87,7 @@ MUTANTS = [
          new='''    maxpri = req.maxpri'''),
     # ---- the constructs
     dict(id="LB1-18 a construct's end is not written", file=R, targets=TP + TU,
-         old='''    end_ >= 0 && (ld.gstack[p + 2] = _gnd_word!(ld, mk_gnd(T, end_)))      # p[1] = consInt(end)''',
+         old='''    end_ >= 0 && (ld.gstack[p + 2] = consInt(end_))         # p[1] = consInt(end)''',
          new='''    nothing                                                                 # p[1] = consInt(end)'''),
     dict(id="LB1-19 a list element gets no position", file=R, targets=TP + TU,
          old='''    if pv != 0 && !PL_unify_list(rd.ld, pv + 1, pv, pv + 1)    # P_LIST, P_ELEM, P_LIST''',

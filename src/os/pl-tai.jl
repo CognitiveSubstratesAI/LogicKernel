@@ -860,8 +860,11 @@ function format_time(
                 tzn = tb.tzname                             # a local: the narrowing of a mutable field is not seen by inference
                 if tzn !== nothing
                     # OUTATOM = writeAtomToStream: unquoted `writeText`, which asks `PutOpenToken` for the name's first
-                    # character (a space when it would glue to the last character written: `01 UTC`, `x (a)`)
-                    isempty(tzn) || PutOpenToken(Int(first(tzn)), fd, 0)
+                    # character (a space when it would glue to the last character written: `01 UTC`, `x (a)`; its
+                    # options.module is `user`, so that module's var_prefix counts: `? X`)
+                    isempty(tzn) || PutOpenToken(
+                        Int(first(tzn)), fd, 0, MODULE_user(_query_gd(ld)).var_prefix
+                    )
                     _out_string(fd, tzn)
                 else
                     name = tz_name(Int(tb.tm.tm_isdst))

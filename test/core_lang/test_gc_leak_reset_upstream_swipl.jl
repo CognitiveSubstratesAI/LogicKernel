@@ -8,8 +8,7 @@
 #   * DIVERGES from the file: the module `test_gc` is `user`; plunit is not used.
 #   * held out: matches the D-0164 term list (class only): two further units of the file, upstream lines 141-194 and 196-218, and their lines of
 #     `test_gc/0`. They are not embedded and have no row.
-#   * KNOWN DIFFERENCE (G1-FIX-6, `_GR_KNOWN_DIFF`): t_gl02 answers `failed` (`Used 0+-8`: one global cell, the void argument X
-#     of early_reset(_), live at the first collection and dead at the second; swipl keeps that cell local; pl-wam.jl B_VOID, L1c; G1-FIX-6).
+#   * t_gl02 answered `failed` until S13LV5 (the void argument of early_reset(_) was a global cell); it answers `ok` now, as swipl.
 #   * UNVERIFIED on the kernel (nothing was compiled when these rows were written): every kernel answer; the gate decides.
 
 using Test, LogicKernel
@@ -191,23 +190,6 @@ const _GR_PINNED = [
     "t_gr01 c[116,95,103,114,48,49]/1(a[111,107])"
 ]
 
-"""
-KNOWN DIFFERENCE (premise, owner L1c; G1-FIX-5): rows whose kernel answer differs from swipl's pin at this base, each pinned at the kernel's EXACT current
-answer (feedback: a known-difference test pins the exact answer, swipl's in the comment, and a checklist item flips it).
-  * `t_gl02` (gc_leak:early_reset, G1-FIX-6): `early_reset(X) :- space(T,G), length(X,10), must_space(T,G)` needs `globalused` EQUAL at its two collections. Kernel:
-    `failed`, stderr `Used 0+-8` (G0 = 192, G1 = 184, bytes); swipl: `ok`. CAUSE (representation, not liveness; probed on the warm lane, three runs each, deterministic):
-    the unbound variable X of the void argument `early_reset(_)` is a GLOBAL cell in the kernel (src/pl-wam.jl `B_VOID` / `B_ARGFIRSTVAR`: "DIVERGES ... a fresh
-    GLOBAL cell", L1c) where swipl leaves the argument an unbound LOCAL cell, so `globalused` does not count it there. X is used by `length/2` AFTER the first
-    collection, so its cell is rightly live at the first collection (G0 = 192) and dead at the second (G1 = 184 = the baseline). The collector's liveness is exact: with
-    `length/2` BEFORE the first collection (X and the list dead at both) G0 = G1 = 184; with X used after the second collection G0 = G1 = 192; without `length/2`
-    (X a singleton void) G0 = G1 = 184 (kernel probe; swipl, same program as a directive, settles at 1944 = 1944 after one warm-up call).
-    CHECKLIST (L1c, no slot is an unbound variable / void and first-var arguments become local cells): when it lands delete this entry; the row must answer `ok`.
-The swipl pins in `_GR_PINNED` stay swipl's (the live check compares them to swipl); only the kernel comparison reads this table.
-"""
-const _GR_KNOWN_DIFF = Dict{String, String}(
-    "t_gl02" => "t_gl02 c[116,95,103,108,48,50]/1(a[102,97,105,108,101,100])"
-)
-
 "The answer the UPSTREAM test expects (the row's `R = ok`), as the driver encodes it."
 const _GR_UPSTREAM = [
     "a[111,107]",
@@ -285,10 +267,8 @@ _gr_corrupt(s::String) = s[1:(end - 2)] * (s[end - 1] == '0' ? "1" : "0") * s[en
     end
     @test length(kl) == length(_GR_PINNED)
     for (k, pn) in zip(kl, _GR_PINNED)
-        # a known difference is compared with the kernel's pinned current answer (see `_GR_KNOWN_DIFF`), every other row with swipl's pin
-        want = get(_GR_KNOWN_DIFF, first(split(pn)), pn)
-        k == want || println(stderr, "  ours  ", k, "\n  swipl ", pn)
-        @test k == want
+        k == pn || println(stderr, "  ours  ", k, "\n  swipl ", pn)
+        @test k == pn
     end
     # must-fail: a corrupted pin is not the kernel's line (the comparison can fail)
     @test length(kl) > 1
@@ -308,13 +288,6 @@ end
     end
     # must-fail: the corruption of a pin is not the upstream expectation
     @test _gr_answer(_gr_corrupt(_GR_PINNED[2])) != _GR_UPSTREAM[1]
-    # the known-difference table: every key is a pinned row, every entry differs from swipl's pin (else it is not a difference: delete it)
-    for (key, line) in _GR_KNOWN_DIFF
-        pins = filter(p -> first(split(p)) == key, _GR_PINNED)
-        @test length(pins) == 1
-        @test !isempty(pins) && line != only(pins)
-        @test startswith(line, key * " ")
-    end
 end
 
 @testset "the pins are swipl's (live, when swipl is on PATH)" begin

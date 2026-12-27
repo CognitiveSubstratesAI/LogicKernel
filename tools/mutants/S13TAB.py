@@ -1,0 +1,51 @@
+# ORIGINAL: S13TAB's mutant list — no swipl-devel counterpart.
+# tools/mutants/S13TAB.py — the mutation battery of S13TAB (packages/table/order.c). Format: tools/mutate_drive.py's.
+# NOT RUN when written (edit-only): no mutant has a verdict yet.
+T = ["test/library/test_s13tab_swipl.jl"]
+TARGETS = T
+O = "packages/table/order.jl"
+
+MUTANTS = [
+    dict(id="S13TAB-O1 the exact table maps to zero", file=O, targets=T,
+         old='        ORD_set!(ot, i, i)\n',
+         new='        ORD_set!(ot, i, 0)\n'),
+    dict(id="S13TAB-O2 case folding stops before Z", file=O, targets=T,
+         old="    for i in Int('A'):Int('Z')\n",
+         new="    for i in Int('A'):(Int('Z') - 24)\n"),
+    dict(id="S13TAB-O3 E with acute keeps its mark", file=O, targets=T,
+         old="        (200, 'E'), (201, 'E'),",
+         new="        (200, 'E'),"),
+    dict(id="S13TAB-O4 the case table keeps capitals", file=O, targets=T,
+         old="        if Int('A') <= o <= Int('Z')\n",
+         new='        if false\n'),
+    dict(id="S13TAB-O5 breaks are not looped over", file=O, targets=T,
+         old='                continue\n            end\n\n            i1 += 1\n',
+         new='            end\n\n            i1 += 1\n'),
+    dict(id="S13TAB-O6 ignore in the first text is not skipped", file=O, targets=T,
+         old='        if o1 == ORD_IGNORE\n',
+         new='        if false\n'),
+    dict(id="S13TAB-O7 the order is reversed", file=O, targets=T,
+         old='        return (o1 < o2 ? -1 : 1, start2)\n',
+         new='        return (o1 < o2 ? 1 : -1, start2)\n'),
+    dict(id="S13TAB-O8 the length is the first text's", file=O, targets=T,
+         old='    r1 === nothing && return FFALSE\n    s1 = r1[2]\n    r2 = PL_get_nchars(ld, PL__t0 + 2, _ORD_CVT)\n    r2 === nothing && return FFALSE\n    len, s2 = r2\n',
+         new='    r1 === nothing && return FFALSE\n    s1 = r1[2]\n    r2 = PL_get_nchars(ld, PL__t0 + 2, _ORD_CVT)\n    r2 === nothing && return FFALSE\n    len, s2 = length(s1), r2[2]\n'),
+    dict(id="S13TAB-O9 a longer prefix is taken", file=O, targets=T,
+         old='    l1 <= l2 && compare_strings(s1, s2, l1, ot) == 0 && return FTRUE\n',
+         new='    compare_strings(s1, s2, l1, ot) == 0 && return FTRUE\n'),
+    dict(id="S13TAB-O10 sub_string looks at the start only", file=O, targets=T,
+         old='        offset += 1\n',
+         new='        break\n'),
+    dict(id="S13TAB-O11 the mapping does not retry", file=O, targets=T,
+         old='            return PL_retry(f + 1)\n',
+         new='            return FTRUE\n'),
+    dict(id="S13TAB-O12 break is reported as a number", file=O, targets=T,
+         old='        return PL_unify_atom(ld, to, mk_sym(T, Symbol("break")))\n',
+         new='        return PL_unify_integer(ld, to, Int(ti))\n'),
+    dict(id="S13TAB-O13 eq maps the other way", file=O, targets=T,
+         old='            ORD_set!(t, from_c, to_c)\n',
+         new='            ORD_set!(t, to_c, from_c)\n'),
+    dict(id="S13TAB-O14 a table of the same name is not replaced", file=O, targets=T,
+         old='            tables[i] = ot\n            return true\n',
+         new='            return true\n'),
+]

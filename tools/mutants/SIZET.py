@@ -38,16 +38,34 @@ MUTANTS = [
     if sarity === nothing'''),
     dict(id="SZ-6 compound_name_arity/3 reads the arity as an Int (KILL `compound_name_arity`, 2^63: representation_error(size_t))",
          file=P, targets=TS,
-         old='''    sarity = PL_get_size_ex(ld, A3, UInt64)             # size_t arity
-    sarity === nothing && return FFALSE''',
-         new='''    sarity = PL_get_size_ex(ld, A3)                     # size_t arity
-    sarity === nothing && return FFALSE'''),
+         old='''    end
+
+    name = PL_get_atom_ex(ld, A2)
+    name === nothing && return FFALSE
+    sarity = PL_get_size_ex(ld, A3, UInt64)             # size_t arity''',
+         new='''    end
+
+    name = PL_get_atom_ex(ld, A2)
+    name === nothing && return FFALSE
+    sarity = PL_get_size_ex(ld, A3)                     # size_t arity'''),
     dict(id="SZ-7 functor/3 takes `1 + arity` past the Int sums (KILL `functor`, 2^63-1 and 2^63: no resource_error(stack))",
          file=P, targets=TS,
          old='''        if sarity > typemax(Int) >> 2                   # 1 + arity cells''',
          new='''        if false                                        # 1 + arity cells'''),
     dict(id="SZ-8 compound_name_arity/3 takes `1 + arity` past the Int sums (KILL `compound_name_arity`, 2^63-1 and 2^63)",
          file=P, targets=TS,
-         old='''    if sarity > typemax(Int) >> 2                       # as `functor/3`''',
-         new='''    if false                                            # as `functor/3`'''),
+         old='''    if sarity > typemax(Int) >> 2                       # as `functor/3`
+        raiseStackOverflow(ld, GLOBAL_OVERFLOW)
+        return FFALSE
+    end
+    arity = Int(sarity)
+
+    ensureGlobalSpace(ld, 1 + arity, ALLOW_GC, :compound_name_arity3)''',
+         new='''    if false                                            # as `functor/3`
+        raiseStackOverflow(ld, GLOBAL_OVERFLOW)
+        return FFALSE
+    end
+    arity = Int(sarity)
+
+    ensureGlobalSpace(ld, 1 + arity, ALLOW_GC, :compound_name_arity3)'''),
 ]

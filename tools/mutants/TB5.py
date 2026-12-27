@@ -25,7 +25,7 @@
 #                        (LB6b was listed here for TB5-U1/U5: STEP S3p killed both with AB rows that call `untable_from_clause` / `untable_definition_clauses`
 #                        directly; the call sites pl-srcfile.c:1476 `unloadFile` and :1544 `endReconsult` are still LB6b's.)
 #                        (TAB1-WRAP was listed here: stale. `$wrap_predicate/5` is callable inside TAB1; TB5-P1, -P3, -P7 are killed by test_tabling_tb5wrap_swipl.jl.)
-#                        The owner of each remaining DEFERRED KILL adds the row named. TB5-A9 is a candidate EQUIVALENT (S3p), its entry has the counters.
+#                        The owner of each remaining DEFERRED KILL adds the row named. TB5-A9 is a KILL since the shared tables are abolished (S13EO).
 # ROWS TO ADD (white-box, in AB's testset "abolish, direct on the tries"; each is an assertion on the already built atries/variants of AB:455-457):
 #   R-A after `clear_variant_table(ld)` (AB:481): `variants.value_count == 0`, `all(a -> a.variant == 0, atries)`, `all(a -> a.magic == LK.TRIE_CMAGIC, atries)`,
 #       `variants.magic == LK.TRIE_CMAGIC`; and `ld.tabling.start_nodes = Int[1]` set before the call, `=== nothing` after (the existing AB:483 holds under the
@@ -131,7 +131,16 @@ TWIDE = [   # TB5-E8, TB5-E9 (audit D-0733 item 2, D-0238): every file that reac
     "test/core_lang/test_tabling_state_swipl.jl",
     "test/core_lang/test_tabling_min_swipl.jl",
 ]
-TARGETS = [AB, TV, TT, T5R, TM, BI, TW, TP] + DYN + [f for f in TWIDE if f not in (AB, TV, TT, T5R, TM, BI, TW, TP)]      # every file a mutant lists (mutate_ci.py plan reads TARGETS)
+# TAB-S08C (audit D-0238): clear_variant_table (rows TB5-C2, TB5-C3, rewritten on the stack S08) runs wherever `$tbl_abolish_local_tables` runs
+# (abolish_all_tables, abolish_private_tables: `clearThreadTablingData`, pl-tabling.jl:10604): TWIDE (names the functions) plus the four files that
+# only call the predicates and were not in it.
+CVTALL = TABLS + [f for f in TWIDE if f not in TABLS] + [
+    "test/core_lang/test_det_ssu_swipl.jl",
+    "test/core_lang/test_tabgap1_swipl.jl",
+    "test/core_lang/test_tabling_triech_swipl.jl",
+    "test/core_lang/test_trie_gen_swipl.jl",
+]
+TARGETS = [AB, TV, TT, T5R, TM, BI, TW, TP] + DYN + [f for f in TWIDE if f not in (AB, TV, TT, T5R, TM, BI, TW, TP)] + [f for f in CVTALL if f not in TABLS and f not in TWIDE]      # every file a mutant lists (mutate_ci.py plan reads TARGETS)
 TAB = "src/pl-tabling.jl"
 PROC = "src/pl-proc.jl"
 COMP = "src/pl-comp.jl"
@@ -162,16 +171,16 @@ MUTANTS = [
     # ── abolish_table (pl-tabling.c abolish_table) ──
     dict(id="TB5-A1 abolish_table schedules a COMPLETE table for destruction instead of deleting it, `if delayed_destroy_table` (KILL abd01: the variant table still holds 3 tables, the pin is 2; abg01, abd04, abd10, AB:474-478 value_count)",
          file=TAB, targets=TABL,
-         old="            if !delayed_destroy_table(atrie)\n",
-         new="            if delayed_destroy_table(atrie)\n"),
+         old="            elseif !delayed_destroy_table(atrie)\n",
+         new="            elseif delayed_destroy_table(atrie)\n"),
     dict(id="TB5-A2 abolish_table does not delete from the variant table: the test `is_variant_trie(vtrie)` is negated (KILL abd01, AB:474-478)",
          file=TAB, targets=TABL,
-         old='        if vtrie !== nothing && is_variant_trie(vtrie)\n            (atrie.flags & TRIE_ISSHARED) != 0 &&\n                tbl_refuse(\n                    T,\n                    :abolish_table,',
-         new='        if vtrie !== nothing && !is_variant_trie(vtrie)\n            (atrie.flags & TRIE_ISSHARED) != 0 &&\n                tbl_refuse(\n                    T,\n                    :abolish_table,'),
+         old='        if vtrie !== nothing && is_variant_trie(vtrie)\n            if (atrie.flags & TRIE_ISSHARED) != 0\n                abolish_shared_table(ld, atrie)\n',
+         new='        if vtrie !== nothing && !is_variant_trie(vtrie)\n            if (atrie.flags & TRIE_ISSHARED) != 0\n                abolish_shared_table(ld, atrie)\n'),
     dict(id="TB5-A3 abolish_table skips a table that has a node, `atrie.variant == 0` (KILL abd01, AB:474-478: a table with a node is not deleted)",
          file=TAB, targets=TABL,
-         old='    if atrie.variant != 0\n        vtrie = get_trie_from_node(ld, atrie)\n        if vtrie !== nothing && is_variant_trie(vtrie)\n            (atrie.flags & TRIE_ISSHARED) != 0 &&\n                tbl_refuse(\n                    T,\n                    :abolish_table,',
-         new='    if atrie.variant == 0\n        vtrie = get_trie_from_node(ld, atrie)\n        if vtrie !== nothing && is_variant_trie(vtrie)\n            (atrie.flags & TRIE_ISSHARED) != 0 &&\n                tbl_refuse(\n                    T,\n                    :abolish_table,'),
+         old='    if atrie.variant != 0\n        vtrie = get_trie_from_node(ld, atrie)\n        if vtrie !== nothing && is_variant_trie(vtrie)\n            if (atrie.flags & TRIE_ISSHARED) != 0\n                abolish_shared_table(ld, atrie)\n',
+         new='    if atrie.variant == 0\n        vtrie = get_trie_from_node(ld, atrie)\n        if vtrie !== nothing && is_variant_trie(vtrie)\n            if (atrie.flags & TRIE_ISSHARED) != 0\n                abolish_shared_table(ld, atrie)\n'),
     dict(id="TB5-A4 abolish_table answers false after a deletion (KILL abd01: `$tbl_destroy_table` fails, the case fails; AB:475 `@test LK.abolish_table(ld, atries[2])`)",
          file=TAB, targets=TABL,
          old="    end\n\n    return true\nend\n\n# PORT: pl-tabling.c tbl_destroy_table as pl_tbl_destroy_table1_va\n",
@@ -182,17 +191,16 @@ MUTANTS = [
          new="        orphan_dynamic_table(atrie) && delete_dynamic_table(ld, atrie)\n\n        return false\n"),
     dict(id="TB5-A7 abolish_table does not delete the orphan children of the table (KILL a704 of group A7 of test_tabling_tb5rows_swipl.jl: `abolish_table_subgoals(ap(_))` leaves no table, the mutant leaves `ad`; a703 is the control: abolishing `ad` alone keeps it. Pinned from swipl and checked live; the group runs on the kernel since ENG1 (delete_dynamic_table destroys the orphan's IDG node before the trie_delete))",
          file=TAB, targets=TABL + [T5R],
-         old="                trie_delete(_query_gd(ld), vtrie, atrie.variant, true)\n                delete_orphan_dynamic_tables(ld, b)\n",
-         new="                trie_delete(_query_gd(ld), vtrie, atrie.variant, true)\n"),
+         old="                trie_delete(_query_gd(ld), vtrie, atrie.variant, true, ld)\n                delete_orphan_dynamic_tables(ld, b)\n",
+         new="                trie_delete(_query_gd(ld), vtrie, atrie.variant, true, ld)\n"),
     dict(id="TB5-A8 abolish_table treats every sentinel as the dynamic one, `_wl_is` ignores which (KILL abd01: the ground table ab_p(1) has `WL_GROUND`, is taken for a dynamic pseudo table and is not deleted; row R-F too)",
          file=TAB, targets=TABL,
          old="    return w isa Int && w == s\n",
          new="    return w isa Int\n"),
-    dict(id="TB5-A9 abolish_table refuses nothing for a shared table (EQUIVALENT, declared, audit D-0906, owner TH1: S3p counters over the white-box rows of the AB file: the branch is reached 6 times with the flag set 0 times; get_trie_from_node, called first at pl-tabling.jl abolish_table, tests the same flag of the same trie, reached 12 times, flag set once and raising; re-judge when TH1 removes the earlier refusal, and the TH1 step list owns the row that kills A9 live; the AB testset `abolish_table of a shared table is refused by name` pins the refusal that raises and that nothing is touched)",
-         file=TAB, targets=TABL,
-         old='            (atrie.flags & TRIE_ISSHARED) != 0 &&\n                tbl_refuse(\n                    T,\n                    :abolish_table,\n                    "abolish_table: a shared table (take_trie, drop_trie)",\n                    "TH1"\n                )\n',
-         new='            \n',
-         equivalent="dominated branch: abolish_table calls get_trie_from_node first, which refuses a TRIE_ISSHARED trie (the kernel's stand-in for TH1), and this branch reads the same flag of the same trie, so it cannot differ while that earlier refusal stands (counters: branch reached 6 times with the flag set 0 times; the earlier guard reached 12 times with the flag set once, the A9 row). Re-judge when TH1 removes the earlier refusal; the TH1 step list owns the row that kills A9 live"),
+    dict(id="TB5-A9 abolish_table takes a shared table for a private one (KILL TB5-A9 of the AB file: the table must stay owned by the variant table, empty, `a.variant != 0`, and an owned one must only be scheduled)",
+         file=TAB, targets=TABL + ["test/core_lang/test_shared_tables_swipl.jl"],
+         old="            if (atrie.flags & TRIE_ISSHARED) != 0\n                abolish_shared_table(ld, atrie)\n            elseif !delayed_destroy_table(atrie)\n",
+         new="            if !delayed_destroy_table(atrie)\n"),
     # ── delayed_destroy_table (pl-tabling.c delayed_destroy_table) ──
     dict(id="TB5-L1 delayed_destroy_table schedules a COMPLETE table, `!table_is_incomplete` (KILL AB:462 `delayed_destroy_table(a) == false` and :463, the flag stays 0)",
          file=TAB, targets=[AB],
@@ -200,8 +208,8 @@ MUTANTS = [
          new="    if !table_is_incomplete(atrie)\n        atrie.flags |= TRIE_ABOLISH_ON_COMPLETE\n"),
     dict(id="TB5-L2 delayed_destroy_table does not set the flag (KILL group L2 of test_tabling_tb5rows_swipl.jl: a tabled goal calls abolish_all_tables inside its own evaluation, swipl deletes the flagged table when the evaluation completes: l202 `absent` (the mutant keeps the table) and l203 evaluated twice, counter 2 (the mutant 1); l204/l205 the control without the abolish)",
          file=TAB, targets=[AB, T5R],
-         old="        atrie.flags |= TRIE_ABOLISH_ON_COMPLETE\n",
-         new="        atrie.flags |= 0\n"),
+         old="    if table_is_incomplete(atrie)\n        atrie.flags |= TRIE_ABOLISH_ON_COMPLETE\n",
+         new="    if table_is_incomplete(atrie)\n        atrie.flags |= 0\n"),
     # ── destroy_answer_trie (pl-tabling.c destroy_answer_trie) ──
     dict(id="TB5-Y1 destroy_answer_trie ignores a table with a node, `atrie.variant == 0` (KILL AB:473 `@test LK.destroy_answer_trie(ld, atries[1])` and :474 value_count 2)",
          file=TAB, targets=TABL,
@@ -209,8 +217,8 @@ MUTANTS = [
          new="function destroy_answer_trie(ld::PL_local_data{T}, atrie::trie{T})::Bool where {T}\n    if atrie.variant == 0\n"),
     dict(id="TB5-Y2 destroy_answer_trie deletes but answers false (KILL AB:473 `@test LK.destroy_answer_trie(ld, atries[1])`)",
          file=TAB, targets=TABL,
-         old="            trie_delete(_query_gd(ld), vtrie, atrie.variant, true)\n\n            return true\n        end\n    end\n\n    return false\nend\n",
-         new="            trie_delete(_query_gd(ld), vtrie, atrie.variant, true)\n\n            return false\n        end\n    end\n\n    return false\nend\n"),
+         old="            trie_delete(_query_gd(ld), vtrie, atrie.variant, true, ld)\n\n            return true\n        end\n    end\n\n    return false\nend\n",
+         new="            trie_delete(_query_gd(ld), vtrie, atrie.variant, true, ld)\n\n            return false\n        end\n    end\n\n    return false\nend\n"),
     dict(id="TB5-Y3 destroy_answer_trie answers true for a table that has no variant table (KILL AB R-A: after `clear_variant_table` `get_trie_from_node` is nothing, so `@test !LK.destroy_answer_trie(ld, atries[1])` is to be added at AB:484)",
          file=TAB, targets=TABL,
          old="            return true\n        end\n    end\n\n    return false\nend\n\n# PORT: pl-tabling.c delayed_destroy_table\n",
@@ -218,21 +226,21 @@ MUTANTS = [
     # ── get_trie_from_node, release_trie_value (pl-trie.c) ──
     dict(id="TB5-G1 get_trie_from_node finds a variant table after the thread's was cleared: no `vi == 0` guard (KILL AB:484 `get_trie_from_node(ld, atries[1]) === nothing`: `gd.tries[0]` is a BoundsError)",
          file=TAB, targets=TABL,
-         old="    vi == 0 && return nothing\n\n    return _query_gd(ld).tries[vi]\n",
-         new="    return _query_gd(ld).tries[vi]\n"),
+         old="    vi == 0 && return nothing\n\n    return gd.tries[vi]\n",
+         new="    return gd.tries[vi]\n"),
     dict(id="TB5-G3 release_trie_value destroys the trie that has a symbol, `symbol != 0` (KILL aba06 and abl05: `ab_tab(user:ab_p(1), T)` hands T to Prolog (it has a symbol), so after abolish `is_trie(T)` stays yes in swipl, here it is destroyed; abd03 too. Needs TR1's `release_value` to call release_trie_value: merge hazard b in docs/architecture.md TAB1 TB5)",
          file="src/pl-trie.jl", targets=TRIE,
-         old="        t.symbol == 0 && trie_destroy(gd, t)\n",
-         new="        t.symbol != 0 && trie_destroy(gd, t)\n"),
+         old='        PL_unregister_atom(gd.atoms, symbol, ld)             # PL_unregister_atom(symbol)\n',
+         new='        PL_unregister_atom(gd.atoms, symbol, ld)             # PL_unregister_atom(symbol)\n        trie_destroy(gd, t, ld)\n'),
     dict(id="TB5-G4 release_trie_value never destroys a trie without a symbol (KILL AB R-A for the bulk path, `all(a -> a.magic == LK.TRIE_CMAGIC, atries)` after clear_variant_table; R-B for abolish_table's `trie_delete` path)",
          file="src/pl-trie.jl", targets=TRIE,
-         old="        t.symbol == 0 && trie_destroy(gd, t)\n",
-         new="        nothing\n"),
+         old='    else\n        trie_destroy(gd, t, ld)\n    end',
+         new='    else\n        nothing\n    end'),
     # ── reset_answer_table's IDG branch, run by the callers before trie_delete (option c; KILL AB "abolish: the IDG node goes with the table") ──
     dict(id="TB5-I1 destroy_answer_trie does not run the IDG branch before trie_delete (KILL AB: the chain's reset_answer_table refuses a table that still has an IDG node)",
          file="src/pl-tabling.jl", targets=[AB],
-         old="reset_answer_table_idg(ld, atrie, rat_flags)\n            reset_answer_table_tracked(ld, atrie)\n            trie_delete(_query_gd(ld), vtrie, atrie.variant, true)\n\n            return true",
-         new="reset_answer_table_tracked(ld, atrie)\n            trie_delete(_query_gd(ld), vtrie, atrie.variant, true)\n\n            return true"),
+         old="reset_answer_table_idg(ld, atrie, rat_flags)\n            reset_answer_table_tracked(ld, atrie)\n            trie_delete(_query_gd(ld), vtrie, atrie.variant, true, ld)\n\n            return true",
+         new="reset_answer_table_tracked(ld, atrie)\n            trie_delete(_query_gd(ld), vtrie, atrie.variant, true, ld)\n\n            return true"),
     dict(id="TB5-I2 abolish_table does not run the IDG branch before trie_delete (KILL AB: the same refusal for atries[3])",
          file="src/pl-tabling.jl", targets=[AB],
          old="reset_answer_table_idg(ld, atrie, rat_flags)\n                reset_answer_table_tracked(ld, atrie)\n                trie_delete(",
@@ -264,8 +272,8 @@ MUTANTS = [
          new="    vtrie = gd.tries[vi]\n"),
     dict(id="TB5-O5 the sweep collects no orphan: `push!(b, atrie)` is skipped (KILL o504 of group O5 of test_tabling_tb5rows_swipl.jl: 1100 dynamic variants lose their only dependent in two reevaluations; the sweep of the next completed root component leaves 6 tables, `i6`; the mutant keeps 1106 (o501-o503 are the controls). Pinned from swipl and checked live; the group runs on the kernel since ENG1)",
          file=TAB, targets=[AB, T5R],
-         old="                orphan_dynamic_table(atrie) && push!(b, atrie)\n",
-         new="                orphan_dynamic_table(atrie) && nothing\n"),
+         old='        orphan_dynamic_table(atrie) && push!(b, atrie)\n',
+         new='        orphan_dynamic_table(atrie) && nothing\n'),
     # ── reset_table_bulk, sort_table_values!, empty_variant_table (pl-tabling.c) ──
     dict(id="TB5-E1 reset_table_bulk keeps the table's node: `atrie.variant = 0` is dropped (KILL AB R-A: `all(a -> a.variant == 0, atries)` after clear_variant_table)",
          file=TAB, targets=TABLS,
@@ -273,7 +281,7 @@ MUTANTS = [
          new="    nothing\n\n    return nothing\nend\n\n# PORT: pl-tabling.c sort_table_values\n"),
     dict(id="TB5-E2 reset_table_bulk keeps the answers: the reset is skipped (KILL AB R-A: `value_count`/`magic` of the answer tries after clear_variant_table; the reset flags `RAT_CLEANUP | RAT_BULK` are TB1's `reset_answer_table`)",
          file=TAB, targets=TABLS,
-         old="    reset_answer_table(gd, atrie, Int(RAT_CLEANUP | RAT_BULK))\n",
+         old="    reset_answer_table(gd, atrie, Int(RAT_CLEANUP | RAT_BULK), ld)\n",
          new="    nothing\n"),
     dict(id="TB5-E4 sort_table_values! does not sort (EQUIVALENT: the order of the resets and releases is not observable)",
          file=TAB, targets=TABLS,
@@ -282,13 +290,8 @@ MUTANTS = [
          new="    return nothing\nend\n"),
     dict(id="TB5-E5 empty_variant_table releases no value: the second loop is skipped (KILL AB R-A: tries without a symbol are destroyed, `a.magic == LK.TRIE_CMAGIC`)",
          file=TAB, targets=TABLS,
-         old="            isTriePtrValue(v) && release_value(gd, vtrie, v)\n",
-         new="            isTriePtrValue(v) && nothing\n"),
-    dict(id="TB5-E6 empty_variant_table releases a value that is no trie pointer without the test (EQUIVALENT: every value of a variant table is a trie pointer)",
-         file=TAB, targets=TABLS,
-         equivalent="src/pl-tabling.jl:9566-9569 reset_table_bulk, first line `atrie = value_trie(gd, value)`: the loop above (`reset_table_bulk(ld, v, registry, idg_nodes)` for each taken value) already calls `value_trie` on every value unconditionally, which only works for a trie pointer value; so `isTriePtrValue(v)` is true for every `v` that reaches the release loop and the test is redundant",
-         old="            isTriePtrValue(v) && release_value(gd, vtrie, v)\n",
-         new="            release_value(gd, vtrie, v)\n"),
+         old="            trie_release_value(gd, vtrie, v, ld)\n",
+         new="            nothing\n"),
     dict(id="TB5-E7 empty_variant_table does not reset the dynamic orphan event count (KILL AB R-D: `dyn_orphan_events = 5` before clear_variant_table, 0 after)",
          file=TAB, targets=TABLS,
          old="        ld.tabling.dyn_orphan_events = 0\n    else\n",
@@ -313,33 +316,33 @@ MUTANTS = [
     # ── clear_variant_table (pl-tabling.c clear_variant_table) ──
     dict(id="TB5-C1 clear_variant_table does nothing for a thread that has a variant table, `vi == 0` (KILL AB:482 `variant_table == 0`, AB:484; abl02: the three tables are still counted)",
          file=TAB, targets=TABLS,
-         old='    vi = ld.tabling.variant_table\n    if vi != 0\n        vtrie = gd.tries[vi]\n        (vtrie.flags & TRIE_ISSHARED) != 0 &&\n            tbl_refuse(\n                T,\n                :clear_variant_table,',
-         new='    vi = ld.tabling.variant_table\n    if vi == 0\n        vtrie = gd.tries[vi]\n        (vtrie.flags & TRIE_ISSHARED) != 0 &&\n            tbl_refuse(\n                T,\n                :clear_variant_table,'),
+         old='    vi = ld.tabling.variant_table\n    if vi != 0\n        vtrie = gd.tries[vi]\n        @atomic vtrie.references += 1 ',
+         new='    vi = ld.tabling.variant_table\n    if vi == 0\n        vtrie = gd.tries[vi]\n        @atomic vtrie.references += 1 '),
     dict(id="TB5-C2 clear_variant_table leaves the thread's variant table in place (KILL AB:482 `ld.tabling.variant_table == 0` and :484; abl02, abl03: ab_n is still 3)",
-         file=TAB, targets=TABLS,
-         old="        ld.tabling.variant_table = 0\n    end\n    ld.tabling.start_nodes = nothing",
-         new="    end\n    ld.tabling.start_nodes = nothing"),
+         file=TAB, targets=CVTALL,
+         old="        ld.tabling.variant_table = 0\n    end\n    if (sn = ld.tabling.start_nodes) !== nothing",
+         new="    end\n    if (sn = ld.tabling.start_nodes) !== nothing"),
     dict(id="TB5-C3 clear_variant_table keeps the start node cache (KILL AB R-A: `ld.tabling.start_nodes = Int[1]` before, `=== nothing` after; AB:483 holds under this mutant if table creation never fills start_nodes)",
-         file=TAB, targets=TABLS,
-         old="    ld.tabling.start_nodes = nothing                    # free_node_array: the nodes are in vtrie\n",
-         new="    nothing                    # free_node_array: the nodes are in vtrie\n"),
+         file=TAB, targets=CVTALL,
+         old="    end\n    ld.tabling.start_nodes = nothing\n\n    return nothing\n",
+         new="    end\n    nothing\n\n    return nothing\n"),
     dict(id="TB5-C4 clear_variant_table counts the reference down instead of up: `-= 1` (KILL AB R-A: the references go -1, readers is false, then -2: the table is never emptied, `variants.value_count == 0` fails)",
          file=TAB, targets=TABLS,
-         old="        vtrie.references += 1                           # acquire_trie (**)\n",
-         new="        vtrie.references -= 1                           # acquire_trie (**)\n"),
+         old="        @atomic vtrie.references += 1                           # acquire_trie (**)\n",
+         new="        @atomic vtrie.references -= 1                           # acquire_trie (**)\n"),
     dict(id="TB5-C5 clear_variant_table never releases its reference (KILL AB R-A: references stay 1, `== 0` is false, the table is never emptied, `variants.value_count == 0` fails)",
          file=TAB, targets=TABLS,
-         old="        vtrie.references -= 1\n        vtrie.references == 0 && empty_variant_table(ld, vtrie, readers)\n",
-         new="        vtrie.references == 0 && empty_variant_table(ld, vtrie, readers)\n"),
+         old="        (@atomic vtrie.references -= 1) == 0 && empty_variant_table(ld, vtrie, readers)\n",
+         new="        (@atomic vtrie.references) == 0 && empty_variant_table(ld, vtrie, readers)\n"),
     dict(id="TB5-C6 clear_variant_table takes the readers branch always, `> 0` (KILL AB R-A: `readers` true makes `empty_variant_table(.., true)` take the plain `trie_empty` branch, which skips the bulk teardown's last lines: `ld.tabling.concurrent_idg_nodes = 1` stays 1 and `dyn_orphan_events = 5` stays 5 where the row reads 0 and 0; the IDG testset above it also raises, a node without the bulk path reaching reset_answer_table's refusal)",
          file=TAB, targets=TABLS,
-         old="        readers = vtrie.references > 1\n",
-         new="        readers = vtrie.references > 0\n"),
+         old="        readers = (@atomic vtrie.references) > 1\n",
+         new="        readers = (@atomic vtrie.references) > 0\n"),
     dict(id="TB5-C7 clear_variant_table empties the table although a reader holds it, `true &&` for `references == 0 &&` (EQUIVALENT: with a reader the call is `empty_trie`'s no-op; the AB testset R-G pins the unchanged state)",
          file=TAB, targets=TABLS,
          equivalent="src/pl-tabling.jl clear_variant_table :9696-9699: `readers = references > 1` is taken after the acquire, so `readers` is true exactly when a reader still holds the table after the release (`references >= 1`); then `empty_variant_table(ld, vtrie, true)` takes its else branch (:9672-9676: the delay pass is skipped, `trie_empty`) and src/pl-trie.jl empty_trie (:321-327) returns false without touching a node while `tr.references != 0` (`trie_discard_clause` before it is a no-op for a variant table: no clause). With no reader (`references == 0`) the guard `references == 0 &&` is true and the original calls the same function with the same arguments. So both versions leave a table with a reader as it was and empty one without; the last reader empties it by trie_clean (pl-trie.c), which the R-G testset runs",
-         old="        vtrie.references == 0 && empty_variant_table(ld, vtrie, readers)\n",
-         new="        empty_variant_table(ld, vtrie, readers)\n"),
+         old="        (@atomic vtrie.references -= 1) == 0 && empty_variant_table(ld, vtrie, readers)\n",
+         new="        @atomic vtrie.references -= 1\n        empty_variant_table(ld, vtrie, readers)\n"),
     dict(id="TB5-C8 clear_variant_table does not mark the table destroyed (KILL AB R-A: `variants.magic == LK.TRIE_CMAGIC`)",
          file=TAB, targets=TABLS,
          old="        vtrie.magic = TRIE_CMAGIC\n        readers =",
@@ -351,8 +354,8 @@ MUTANTS = [
          new="    free_tbl_free_objects(ld, exit)\n"),
     dict(id="TB5-H2 clearThreadTablingData does not free the freed-object lists (KILL AB R-E: a freed object is dropped by the call, all four lists empty)",
          file=TAB, targets=TABLS,
-         old="    free_tbl_free_objects(ld, exit)\n\n    return nothing\nend\n\n# PORT: pl-tabling.c tbl_abolish_local_tables",
-         new="    nothing\n\n    return nothing\nend\n\n# PORT: pl-tabling.c tbl_abolish_local_tables"),
+         old="    free_tbl_free_objects(ld, exit)\n    if exit\n",
+         new="    if exit\n"),
     dict(id="TB5-H3 clearThreadTablingData closes the freed objects always, `exit` becomes `true` (KILL AB R-E: `fo.closed` is false after `'$tbl_abolish_local_tables'`)",
          file=TAB, targets=TABLS,
          old="    free_tbl_free_objects(ld, exit)\n",
@@ -378,19 +381,19 @@ MUTANTS = [
          old="        return FTRUE\n    end\n\n    return FFALSE\nend\n\n# PORT: pl-tabling.c untable_from_clause\n",
          new="        return FTRUE\n    end\n\n    return FTRUE\nend\n\n# PORT: pl-tabling.c untable_from_clause\n"),
     # ── untable_from_clause, untable_definition_clauses (pl-tabling.c; call sites LB6b) ──
-    dict(id="TB5-U1 untable_from_clause raises no error when the event hook fails (KILL: AB testset `untable_definition_clauses and untable_from_clause, direct`, the row whose PLEV_UNTABLE listener raises (mode throw): `untable_from_clause` must raise \"Failed to register untable event\"; the call sites pl-srcfile.c:1476 and :1544 are LB6b's, the rows call the functions directly)",
+    dict(id="TB5-U1 untable_from_clause raises no error when the event hook fails (KILL: AB testset `untable_definition_clauses and untable_from_clause, direct`, the row whose PLEV_UNTABLE listener raises (mode throw): `untable_from_clause` must report the fatal error and end the process; the call sites pl-srcfile.c:1476 and :1544 are LB6b's, the rows call the functions directly)",
          file=TAB, targets=[AB],
-         old='            error("Failed to register untable event")\n',
+         old='            fatalError_noreturn(ld, "Failed to register untable event\\n")\n',
          new="            nothing\n"),
     dict(id="TB5-U5 untable_definition_clauses walks every definition, `def.arity == 2` is `def.arity == 1` (KILL: AB testset `untable_definition_clauses and untable_from_clause, direct`: the events rows (one event per live `'\\$tabled'/2` clause, pinned from swipl's reload) and the arity-1 control row (no event))",
-         file=TAB, targets=[AB],
-         old="    if def.arity == 2 && def.functor_name == sym_key(mk_sym(T, Symbol(\"\\$tabled\")))\n",
-         new="    if def.arity == 1 && def.functor_name == sym_key(mk_sym(T, Symbol(\"\\$tabled\")))\n"),
+         file=TAB, targets=[AB, "test/files/test_reload_swipl.jl"],    # isTabled2Definition is also run by delete_old_predicate / delete_pending_clauses (D-0238)
+         old="    def.arity == 2 && def.functor_name == sym_key(mk_sym(T, Symbol(\"\\$tabled\")))\n",
+         new="    def.arity == 1 && def.functor_name == sym_key(mk_sym(T, Symbol(\"\\$tabled\")))\n"),
     # ── the database threaded through pl-proc.jl / pl-comp.jl (TB5 part 1b): `freeCodesDefinition!(gd, ...)` ──
     dict(id="TB5-P1 `_setDynamicDefinition!` takes the 2-argument freeCodesDefinition! with a database (" + WRAP + ")",
          file=PROC, targets=DYN,
-         old="        freeCodesDefinition!(gd, def, true)             # reset to S_VIRGIN\n",
-         new="        freeCodesDefinition!(def, true)             # reset to S_VIRGIN\n"),
+         old="    else\n        freeCodesDefinition!(gd, def, true)             # reset to S_VIRGIN\n",
+         new="    else\n        freeCodesDefinition!(def, true)             # reset to S_VIRGIN\n"),
     # TB5-P2 (`gd !== nothing` in `_setDynamicDefinition!`) REMOVED as DOMINATED by TB5-P1 (audit D-0856 (1)(c)): a mutant that cannot load (MethodError at boot)
     # is no verdict (D-0750 family); P1 and P3 mutate the same hole (the 2-argument freeCodesDefinition! against the gd one).
     dict(id="TB5-P3 `_resetProcedure!` takes the 2-argument freeCodesDefinition! with a database (" + WRAP + ")",
@@ -399,8 +402,8 @@ MUTANTS = [
          new="        freeCodesDefinition!(def, !isnew)\n"),
     dict(id="TB5-P7 the abolish path of src/pl-proc.jl takes the method without a database for the dynamic reset (" + WRAP + ")",
          file=PROC, targets=DYN,
-         old="        setDynamicDefinition!(gd, def, false)\n        resetProcedure!(gd, proc, false)\n",
-         new="        setDynamicDefinition!(def, false)\n        resetProcedure!(proc, false)\n"),
+         old='            _setDynamicDefinition!(gd, def, false)     # setDynamicDefinition_unlocked(def, false): the lock is held\n            resetProcedure!(gd, proc, false)\n',
+         new='            _setDynamicDefinition!(nothing, def, false)\n            resetProcedure!(proc, false)\n'),
 ]
 
 # TAB1 GATE: the files of evidence/TAB1/tab1_late.md are not in the gate tree (they stay on wip/tab1-late, each with the line it waits for): a target that is not in the tree makes the
@@ -420,5 +423,8 @@ _TAB1_LATE = [
     "test/core_lang/test_transaction_swipl.jl",
 ]
 TARGETS = [_t for _t in TARGETS if _t not in _TAB1_LATE]
+TARGETS = list(dict.fromkeys(TARGETS + ["test/files/test_reload_swipl.jl"]))      # TB5-U5 (PROC-S09C)
 for _m in MUTANTS:
     _m["targets"] = [_t for _t in _m.get("targets", TARGETS) if _t not in _TAB1_LATE] or list(TARGETS)
+# the baseline runs every file a mutant names (the target rule of tools/mutate_ci.py)
+TARGETS = list(dict.fromkeys(TARGETS + [_f for _m in MUTANTS for _f in _m.get("targets", [])]))

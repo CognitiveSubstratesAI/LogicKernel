@@ -51,10 +51,7 @@ end
 
 # PORT: pl-gc.c clear_frame_var as clear_frame_var_gc
 # (the `state->flags & GCM_CLEAR` branch; the `state->clear` branch is `clear_frame_var` of pl-gc.jl)
-# DIVERGES: upstream makes the cell a variable (`setVar`); `_setVar!` of pl-gc.jl makes a FRESH variable
-# cell on the global stack, which the mark phase must not allocate, so the slot gets word 0 — the "never
-# written" state, which the code first-writes before it reads (a `*FIRSTVAR` instruction), as upstream's
-# unbound cell is. The debug check of `O_DEBUG` is not carried.
+# The slot gets word 0, the unbound variable (`setVar`). The debug check of `O_DEBUG` is not carried.
 "Variable operand `var` is written first here: clear its slot under `GCM_CLEAR` (pl-gc.c `clear_frame_var`)."
 @inline function clear_frame_var_gc(
     ld::PL_local_data{T}, ws::gc_walk_state, var::code
@@ -83,7 +80,7 @@ end
 # PORT: pl-gc.c walk_and_mark as walk_and_mark_gc
 # DIVERGES: `pc` and the result are the INDEX of an opcode in `codes` (the operand `PC[k]` is
 # `codes[pc + 1 + k]`), as `walk_and_mark` of pl-gc.jl; the instructions are those the kernel declares
-# (`H_SMALLINTW` and `D_BREAK` have no counterpart: the kernel declares neither; `A_VAR`, `A_VAR0`-`A_VAR2`
+# (`H_SMALLINTW` is not declared here; upstream's `case D_BREAK` is `fetchop`; `A_VAR`, `A_VAR0`-`A_VAR2`
 # and `A_FIRSTVAR_IS` are declared since AR1 and have their arms, shared with the `B_*` ones as in the C;
 # the pin's walk names no `A_MPZ`/`A_MPQ`), a literal operand is the table's `arguments`
 # (`code_get_indirect` is not needed), and the `assert`s on `adepth` at `B_UNIFY_EXIT`/`I_ENTER`/
@@ -101,9 +98,10 @@ function walk_and_mark_gc(
     ld::PL_local_data{T}, st::gc_mark_counts, ws::gc_walk_state, codes::Vector{code},
     pc::Int, end_op::code
 )::Int where {T}
+    gd = _query_gd(ld)
     alt_mode = (ws.flags & GCM_ALTCLAUSE) != 0
     while true
-        op = codes[pc]
+        op = fetchop(gd, codes, pc)
         op == end_op && return pc                   # if ( op == end ) { PC--; return PC; }
         if op == H_STRING || op == H_MPZ || op == H_MPQ
             mark_argp_gc(ld, st, ws)                # only skip the size of the string + header
@@ -257,24 +255,24 @@ function mergeTrailedAssignments(
     trail = ld.trail
     marked = Int[]                                      # LD->cycle.vstack
     for te in mark:top
-        p = _trail_pos(trail[te])                       # Word p = valPtr(te->as_word)
+        p = _trail_loc(trail[te])                       # Word p = valPtr(te->as_word)
         if te + 1 <= length(trail) && isTrailVal(trail[te + 1])     # ttag(te[1].as_word) == TAG_TRAILVAL
             assignments -= 1
-            if is_first(ld.gstack[p])
+            if is_first(_gc_get(ld, p))
                 trail[te] = word(0)                     # te->as_word = 0
                 trail[te + 1] = word(0)                 # te[1].as_word = 0
                 st.trailcells_deleted += 2
             else
-                ld.gstack[p] = set_first(ld.gstack[p])  # set_first(p)
+                _gc_set!(ld, p, set_first(_gc_get(ld, p)))  # set_first(p)
                 push!(marked, p)                        # push_marked(p)
             end
-        elseif p != 0 && is_first(ld.gstack[p])
+        elseif p != 0 && is_first(_gc_get(ld, p))
             trail[te] = word(0)
             st.trailcells_deleted += 1
         end
     end
     for p in marked                                     # popall_marked()
-        ld.gstack[p] = clear_first(ld.gstack[p])
+        _gc_set!(ld, p, clear_first(_gc_get(ld, p)))
     end
     assignments == 0 || error("mergeTrailedAssignments: $(assignments) assignments left")
     return nothing
@@ -289,21 +287,22 @@ const ATOM_garbage_collected = builtin_atom("garbage_collected")
 # PORT: pl-gc.c early_reset_vars
 # DIVERGES: heights where upstream has addresses: `gKeep` is the first free cell, `max(frozen_bar,
 # globaltop) + 1`, so upstream's `tard >= gKeep` is `tard > gk` and `tard > gKeep` is `tard > gk + 1`
-# (`gk` = `max(frozen_bar, globaltop)`); the kernel trails global cells only (no local variable is trailed:
-# G1-3a/the trail), so upstream's `tard >= top` ("above the local stack", with `top` the choicepoint's or
-# foreign frame's address) can never fire: the `top` parameter is dropped and those two arms are not
-# carried; the `gMax` bound is `gTop`. A cell that is reset gets word 0 (`setVar`). `te` is an index
+# (`gk` = `max(frozen_bar, globaltop)`); a trailed address is a signed
+# location (`_trail_loc`: a slot is negative) and so is `top`, hence `tard >= top` is
+# `!_loc_before(tard, top)` and `tard > gk` is false for a slot, as upstream's `tard < gMax`;
+# the `gMax` bound is `gTop`. A cell that is reset gets word 0 (`setVar`). `te` is an index
 # into `ld.trail` and the result the index it stopped at (below the mark's `trailtop + 1`).
 # `needsRelocation` is G1-5's.
 """
-    early_reset_vars(ld, st, m, te) -> Int
+    early_reset_vars(ld, st, m, top, te) -> Int
 
 Walk the trail from entry `te` down to the mark `m`'s `trailtop`: a trailed variable not marked is reset
 now and its entry deleted (zeroed), a trailed assignment whose cell is marked keeps its old value marked,
-duplicates within the range are merged (pl-gc.c). Returns the next entry to look at.
+duplicates within the range are merged; an entry for a slot at or above the location `top` is deleted
+(pl-gc.c). Returns the next entry to look at.
 """
 function early_reset_vars(
-    ld::PL_local_data{T}, st::gc_mark_counts, m::mark, te::Int
+    ld::PL_local_data{T}, st::gc_mark_counts, m::mark, top::Int, te::Int
 )::Int where {T}
     trail = ld.trail
     tm = m.trailtop + 1                                 # TrailEntry tm = m->trailtop.as_ptr
@@ -313,24 +312,24 @@ function early_reset_vars(
     while te >= tm                                      # for( ; te >= tm; te-- ): early reset of vars
         e = trail[te]
         if isTrailVal(e)
-            tard = _trail_pos(trail[te - 1])            # Word tard = valPtr(te[-1].as_word)
+            tard = _trail_loc(trail[te - 1])            # Word tard = valPtr(te[-1].as_word)
             gp = trailValP(e)                           # Word gp = valPtr(te->as_word)
             keep = false
-            if tard > gk                                # tard >= gKeep && tard < gMax
+            if !_loc_before(tard, top) || tard > gk     # tard >= top || (tard >= gKeep && tard < gMax)
                 trail[te] = word(0)
                 te -= 1
                 trail[te] = word(0)
                 st.trailcells_deleted += 2
-            elseif is_marked(ld.gstack[tard])
+            elseif is_marked(_gc_get(ld, tard))
                 keep = true
             else
                 if isAttVar(ld.gstack[gp]) && ld.attvar_call_residue_vars_count != 0 &&
                     ld.attvar_attvars != 0
-                    ld.gstack[tard] = ATOM_garbage_collected       # see (*)
+                    _gc_set!(ld, tard, ATOM_garbage_collected)     # see (*)
                     domark(ld, st, tard)
                     keep = true
                 else
-                    ld.gstack[tard] = clear_marked(ld.gstack[gp])  # *tard = *gp; clear_marked(tard)
+                    _gc_set!(ld, tard, clear_marked(ld.gstack[gp]))  # *tard = *gp; clear_marked(tard)
                     trail[te] = word(0)
                     te -= 1
                     trail[te] = word(0)
@@ -347,21 +346,23 @@ function early_reset_vars(
                 te -= 1
             end
         else
-            tard = _trail_pos(e)                        # Word tard = valPtr(te->as_word)
-            # (tard >= top: above the local stack: never, see DIVERGES)
-            if tard > gk + 1                            # tard > gKeep && tard < gMax
+            tard = _trail_loc(e)                        # Word tard = valPtr(te->as_word)
+            if !_loc_before(tard, top)                  # tard >= top: above local stack
+                trail[te] = word(0)
+                st.trailcells_deleted += 1
+            elseif tard > gk + 1                            # tard > gKeep && tard < gMax
                 if ld.attvar_attvars != 0 &&            # see (**)
                     is_marked(ld.gstack[tard]) && isRef(ld.gstack[tard]) && te - 1 >= tm
-                    tard2 = _trail_pos(trail[te - 1])
-                    if is_marked(ld.gstack[tard2]) && isAttVar(ld.gstack[tard2])
+                    tard2 = _trail_loc(trail[te - 1])
+                    if is_marked(_gc_get(ld, tard2)) && isAttVar(_gc_get(ld, tard2))
                         te -= 2                         # te--; continue (the for's te--)
                         continue
                     end
                 end
                 trail[te] = word(0)
                 st.trailcells_deleted += 1
-            elseif !is_marked(ld.gstack[tard])
-                ld.gstack[tard] = word(0)               # setVar(*tard)
+            elseif !is_marked(_gc_get(ld, tard))
+                _gc_set!(ld, tard, word(0))             # setVar(*tard)
                 trail[te] = word(0)
                 st.trailcells_deleted += 1
             end
@@ -433,7 +434,8 @@ function mark_alt_clauses(
 end
 
 # PORT: pl-gc.c early_reset_choicepoint
-# DIVERGES: the `top` upstream computes for `early_reset_vars` is not needed (see there); the
+# DIVERGES: `top` is the location of the slot at the choice point's own position, or of the slot above the
+# arguments of its frame (`argFrameP(fr, arity)`); the assertion on the type is not carried; the
 # `needsRelocation`/`alien_into_relocation_chain` of the mark's trailtop belong to G1-5.
 "Early reset for the trail range of choicepoint `chi` (an index), after the foreign frames above it (pl-gc.c)."
 function early_reset_choicepoint(
@@ -445,7 +447,13 @@ function early_reset_choicepoint(
         ms.reset_entry = mark_foreign_frame(ld, st, fli, ms.reset_entry)
         ms.flictx = ld.fliframes[fli].parent
     end
-    ms.reset_entry = early_reset_vars(ld, st, ch.mark, ms.reset_entry)
+    if ch.type == CHP_CLAUSE
+        fr = ld.frames[ch.frame]
+        top = -(argFrameP(fr.base, fr.predicate.arity) + 1)     # argFrameP(fr, fr->predicate->functor->arity)
+    else
+        top = -(ch.base + 1)                                    # (Word)ch
+    end
+    ms.reset_entry = early_reset_vars(ld, st, ch.mark, top, ms.reset_entry)
     # G1-5: needsRelocation(&ch->mark.trailtop); alien_into_relocation_chain(&ch->mark.trailtop, STG_TRAIL, STG_LOCAL)
     return nothing
 end
@@ -570,9 +578,8 @@ end
 
 # PORT: pl-gc.c mark_stacks
 # DIVERGES: a parent query that is inside the VM (`registers.fr != 0`) needs the VM state of that query
-# (`get_vmi_state(pqf, &sub_state)`, pin pl-gc.c:3725), which `get_vmi_state` builds (G1-2b, src/pl-gcdriver.jl): every kernel caller of `garbageCollect` passes it as the callback
-# `vmi_state_of(ld, query_index) -> vm_state`, and without one this is a named refusal (a
-# NotPortedError naming G1-2). The statistics line (`MSG_GC_STATS`) is not kept.
+# (`get_vmi_state(pqf, &sub_state)`, pin pl-gc.c:3725), which `get_vmi_state` builds (G1-2b, src/pl-gcdriver.jl); a caller's callback
+# `vmi_state_of(ld, query_index) -> vm_state` takes its place. The statistics line (`MSG_GC_STATS`) is not kept.
 """
     mark_stacks(ld, st, vm; vmi_state_of=nothing)
 
@@ -600,13 +607,11 @@ function mark_stacks(
         pqf = q.parent
         pq = ld.queries[pqf]
         if pq.registers_fr != 0
-            vmi_state_of === nothing && throw(
-                NotPortedError(
-                    ld.placeholder, "get_vmi_state of a parent query (pl-gc.c:3725)",
-                    "G1-2"
-                )
-            )
-            sub = vmi_state_of(ld, pqf)::vm_state
+            sub = if vmi_state_of === nothing
+                get_vmi_state(ld, pqf)   # get_vmi_state(pqf, &sub_state)
+            else   # get_vmi_state(pqf, &sub_state)
+                vmi_state_of(ld, pqf)::vm_state
+            end
             sub.choice = q.saved_bfr
             ms.vm = sub
             fr = pq.registers_fr

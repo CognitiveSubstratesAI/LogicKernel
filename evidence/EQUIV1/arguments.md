@@ -8,17 +8,17 @@ expected value is derived from the C control flow and is marked UNRUN.
 
 | Mutant | Verdict |
 |---|---|
-| T8-M6 | NOT equivalent: a direct call of `set_thread_completion` on a detached record kills it (row proposed) |
-| QLF2A-H5 | NOT equivalent: the answer differs for a stream with `SIO_FEOF2ERR` (row proposed) |
-| QLFB9-L10 | no argument found; needs a killing test (row proposed) |
-| QLFB9-L11 | no argument found; needs a killing test (row proposed) |
-| QLFB9-Q6 | no argument found; needs a killing test (row proposed) |
-| QLFB9-Q7 | no argument found; needs a killing test (row proposed) |
+| T8-M6 | NOT equivalent: a direct call of `set_thread_completion` on a detached record kills it (row written in cfb584b89, KILL2, not run) |
+| QLF2A-H5 | NOT equivalent: the answer differs for a stream with `SIO_FEOF2ERR` (row written in ffbf0a208, KILL2, not run) |
+| QLFB9-L10 | no argument found; killing row written in 8ca2edd7c (KILL2, not run) |
+| QLFB9-L11 | no argument found; killing row written in 8ca2edd7c (KILL2, not run) |
+| QLFB9-Q6 | no argument found; killing row written in 8ca2edd7c (KILL2, not run) |
+| QLFB9-Q7 | no argument found; killing row written in 8ca2edd7c (KILL2, not run) |
 | QLFB9-C6 | EQUIVALENT (argument below, two stated conditions) |
 | T10-M2 | EQUIVALENT in every sequential run; with parallel Julia threads it differs by a race (no deterministic test; see the block) |
 
-The rows' tests are not written here (edit-only step with no run); each proposal names the file, the call and the expected value so the next
-step can add it.
+EQUIV1 wrote no tests (edit-only step with no run); each proposal below names the file, the call and the expected value. KILL2 added the rows
+for the six mutants that are not equivalent (commits in the table; evidence/KILL2/handoff.md); none has been run.
 
 ---
 

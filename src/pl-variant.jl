@@ -183,15 +183,40 @@ function _vt_id!(ld::PL_local_data, p::Int, n::Int)::Nothing
     return nothing
 end
 
+# PORT: pl-variant.c add_node_buffer
+# DIVERGES: the buffer is a `Vector{vt_node}` (`ld.vt_nodes`) and `growBuffer` is `push!`, which grows the vector itself: the C's
+# `if ( top + sizeof(node) > max ) growBuffer(...)` and `*top = *obj; top += sizeof(node)` are one call, and `push!` raises
+# `OutOfMemoryError` where `growBuffer` returns false (the C's caller then returns `MEMORY_OVERFLOW`): the result is always true.
+"Append the node `obj` to the node buffer `b`; true (pl-variant.c)."
+function add_node_buffer(b::Vector{vt_node}, obj::vt_node)::Bool
+    push!(b, obj)                                       # growBuffer if full; *((node *)(b)->top) = *obj; b->top += sizeof(node)
+    return true
+end
+
 # PORT: pl-variant.c term_id as vt_node_id
-# DIVERGES: one function for `term_id` and `var_id` (the side vector holds either kind's number); `loc` the dereferenced
-# location, `w` its word; a slot's node is not recorded (see the section header).
-"The node number of the cell at location `loc` holding word `w`, numbering it if new (pl-variant.c `var_id`/`term_id`)."
+# DIVERGES: `loc` the dereferenced location, `w` its word; the number of an already numbered compound is kept in the side vector
+# `ld.vt_ids` (by location), not in the cell by `consCompound_x`/`valCompound_x`; a slot's node is not recorded (see the section header).
+# The twin for variables is `var_id` below: its own definition, the same side vector (a location holds a variable or a compound, never both).
+"The node number of the compound cell at location `loc` holding word `w`, numbering it if new (pl-variant.c `term_id`)."
 function vt_node_id(ld::PL_local_data, loc::Int, w::word)::Int
     loc > 0 && (n = _vt_id(ld, loc)) != 0 && return n
-    push!(ld.vt_nodes, vt_node(loc, w, 0, 0))
+    add_node_buffer(ld.vt_nodes, vt_node(loc, w, 0, 0))     # node new = {p, w, 0, 0}; add_node_buffer(buf, &new)
     n = length(ld.vt_nodes)
     loc > 0 && _vt_id!(ld, loc, n)
+    return n
+end
+
+# PORT: pl-variant.c var_id
+# DIVERGES: `loc` the dereferenced location of the variable, `w` its word (the caller's `*p`); "already numbered" is
+# `(w&FIRST_MASK)` + `valVar(w)` in the C, which keeps the number IN the cell (`*p = consVar(n)`): here the number is in the side
+# vector `ld.vt_ids` (`_vt_id`/`_vt_id!`) and the cell is not overwritten; no MEMORY_OVERFLOW (`add_node_buffer` is always true).
+# The number is 1-based (`length` after the push), the C's `entriesBuffer` before it is 0-based. A slot (`loc == 0`) is never recorded.
+"The node number of the variable cell at location `loc` holding word `w`, numbering it if new (pl-variant.c `var_id`)."
+function var_id(ld::PL_local_data, loc::Int, w::word)::Int
+    loc > 0 && (n = _vt_id(ld, loc)) != 0 && return n      # if ( (w&FIRST_MASK) ) return valVar(w)
+    add_node_buffer(ld.vt_nodes, vt_node(loc, w, 0, 0))     # node new = {p, w, 0, 0}; add_node_buffer(buf, &new)
+    n = length(ld.vt_nodes)                                 # n = entriesBuffer(buf, node) (1-based here)
+    loc > 0 && _vt_id!(ld, loc, n)                          # *p = consVar(n)
     return n
 end
 
@@ -203,6 +228,33 @@ function vt_root(ld::PL_local_data, i::Int)::Int
         i = ld.vt_nodes[i].b                    # node_isom(n)
         i == 0 && return k
     end
+end
+
+# PORT: pl-variant.c init_agenda
+# DIVERGES: the agenda's stack is a `Vector` (no `initSegStack` and no first chunk); it is left empty. `a` is `ld.vt_agenda`, reused by
+# every walk, `clearSegStack` is the `empty!` at the end of `is_variant_ptr_cells`.
+"Start an empty agenda for one `=@=` walk on cells (pl-variant.c `init_agenda`)."
+function init_agenda(a::vt_pairs)::Nothing
+    empty!(a.stack)
+    return nothing
+end
+
+# PORT: pl-variant.c univ
+# DIVERGES: `t` is the word of a global compound; the result is its definition word and the global position of its first argument. The
+# definition is never a reference here (upstream's `while ( isRef(f->definition) )` follows the one a garbage collector may leave).
+"The definition word and the first-argument position of the compound `t` (pl-variant.c `univ`)."
+@inline function univ(ld::PL_local_data, t::word)::Tuple{word, Int}
+    f = valPtr(t)                               # f = valueTerm(t)
+    return (ld.gstack[f], f + 1)                # *d = f->definition; *a = f->arguments
+end
+
+# PORT: pl-variant.c reset_terms
+# DIVERGES: the side vector `ld.vt_ids` (see the section header) holds the number, so it is cleared (0: unnumbered) where upstream restores
+# the cell (`*r->bp = r->orig`); a slot (`bp <= 0`) was never numbered.
+"Undo the numbering of node `r` (pl-variant.c `reset_terms`)."
+@inline function reset_terms(ld::PL_local_data, r::vt_node)::Nothing
+    r.bp > 0 && (ld.vt_ids[r.bp] = Int32(0))
+    return nothing
 end
 
 # PORT: pl-variant.c push_args as vt_push_args!
@@ -233,6 +285,12 @@ end
 # global position holding the word, or the slot `loc` itself for a word in a slot.
 @inline _vt_loc(loc::Int, p::Int)::Int = p > 0 ? p : loc
 
+# ORIGINAL: the kind of an attributed variable the walk has numbered. Upstream's `var_id` overwrites its cell with `consVar(n)`, so
+# every later look finds `TAG_VAR`: its attributes are not walked again, and it is no longer of an unnumbered one's kind.
+"The kind `k` of the dereferenced cell at `p` as the walk sees it: a numbered attributed variable is a plain one."
+@inline _vt_kind(ld::PL_local_data, k::UInt8, p::Int)::UInt8 =
+    k == DU_ATTVAR && p > 0 && _vt_id(ld, p) != 0 ? DU_CELL : k
+
 # ORIGINAL: the atomic case of `variant`/`isomorphic` — `wl == wr`, an atom, an inline integer,
 # `equalIndirect` — as the standard order's equality on cells (SWI's identity: `1` and `1.0` differ).
 @inline _vt_same_atomic(
@@ -247,11 +305,10 @@ end
 function isomorphic_cells(ld::PL_local_data, a::vt_pairs, i::Int, j::Int)::Int
     i == j && return 1
     vt_push_args!(a, 0, 0, 1)                   # push_args(a, dummy, dummy, 1)
-    lm = valPtr(ld.vt_nodes[i].orig)            # univ(node_orig(Node(i, buf)), &dm, &lm)
-    ln = valPtr(ld.vt_nodes[j].orig)
-    dm, dn = ld.gstack[lm], ld.gstack[ln]
+    dm, lm = univ(ld, ld.vt_nodes[i].orig)      # univ(node_orig(Node(i, buf)), &dm, &lm)
+    dn, ln = univ(ld, ld.vt_nodes[j].orig)
     dm != dn && return 0
-    vt_push_args!(a, lm + 1, ln + 1, arityFunctor(ld.functors, dm))
+    vt_push_args!(a, lm, ln, arityFunctor(ld.functors, dm))
     while true
         found, l, r = vt_next_arg!(a)
         found || return 1
@@ -259,6 +316,7 @@ function isomorphic_cells(ld::PL_local_data, a::vt_pairs, i::Int, j::Int)::Int
         @label attvar
         k1, w1, p1 = _deref_loc(ld, l)
         k2, w2, p2 = _deref_loc(ld, r)
+        k1, k2 = _vt_kind(ld, k1, p1), _vt_kind(ld, k2, p2)
         c1, c2 = k1 == DU_WORD && _is_gcompound(w1), k2 == DU_WORD && _is_gcompound(w2)
         if k1 == DU_CELL || k2 == DU_CELL       # tag(wl) != tag(wr); TAG_VAR
             (k1 == k2 && p1 == p2) || return 0  # identity test on variables
@@ -277,8 +335,8 @@ function isomorphic_cells(ld::PL_local_data, a::vt_pairs, i::Int, j::Int)::Int
         ii = vt_root(ld, vt_node_id(ld, _vt_loc(l, p1), w1))    # number both before looking
         jj = vt_root(ld, vt_node_id(ld, _vt_loc(r, p2), w2))    # either up
         ii == jj && continue
-        lm, ln = valPtr(ld.vt_nodes[ii].orig), valPtr(ld.vt_nodes[jj].orig)
-        dm, dn = ld.gstack[lm], ld.gstack[ln]
+        dm, lm = univ(ld, ld.vt_nodes[ii].orig)
+        dn, ln = univ(ld, ld.vt_nodes[jj].orig)
         dm != dn && return 0
         if ii <= jj                             # union
             m = ld.vt_nodes[ii]
@@ -287,7 +345,7 @@ function isomorphic_cells(ld::PL_local_data, a::vt_pairs, i::Int, j::Int)::Int
             n = ld.vt_nodes[jj]
             ld.vt_nodes[jj] = vt_node(n.bp, n.orig, n.a, ii)
         end
-        vt_push_args!(a, lm + 1, ln + 1, arityFunctor(ld.functors, dm))
+        vt_push_args!(a, lm, ln, arityFunctor(ld.functors, dm))
     end
 end
 
@@ -302,11 +360,12 @@ function variant_cells(ld::PL_local_data, a::vt_pairs)::Int
         @label attvar
         k1, w1, p1 = _deref_loc(ld, l)
         k2, w2, p2 = _deref_loc(ld, r)
+        k1, k2 = _vt_kind(ld, k1, p1), _vt_kind(ld, k2, p2)
         if k1 == DU_CELL || k2 == DU_CELL || k1 == DU_ATTVAR || k2 == DU_ATTVAR   # needsRef(wl)
             k1 == k2 || return 0                # tag(wl) != tag(wr)
             av = k1 == DU_ATTVAR                # al = valPAttVar(wl), ar = valPAttVar(wr) (AV3)
-            i = vt_node_id(ld, p1, word(0))
-            j = vt_node_id(ld, p2, word(0))
+            i = var_id(ld, p1, word(0))
+            j = var_id(ld, p2, word(0))
             vl = ld.vt_nodes[i]
             m = vl.a
             n = ld.vt_nodes[j].b
@@ -344,17 +403,17 @@ function variant_cells(ld::PL_local_data, a::vt_pairs)::Int
             h == 1 || return h
             continue
         end
-        lm, ln = valPtr(mnode.orig), valPtr(ld.vt_nodes[j].orig)    # univ
-        dm, dn = ld.gstack[lm], ld.gstack[ln]
+        dm, lm = univ(ld, mnode.orig)           # univ(node_orig(m), &dm, &lm)
+        dn, ln = univ(ld, ld.vt_nodes[j].orig)
         dm != dn && return 0
         ld.vt_nodes[i] = vt_node(mnode.bp, mnode.orig, j, mnode.b)  # node_variant(m) = j
-        vt_push_args!(a, lm + 1, ln + 1, arityFunctor(ld.functors, dm))
+        vt_push_args!(a, lm, ln, arityFunctor(ld.functors, dm))
     end
 end
 
 # PORT: pl-variant.c is_variant_ptr as is_variant_ptr_cells
 # DIVERGES: on locations; no ERR_NOMEM. Two attributed variables (AV3): their attribute lists, as
-# upstream's `goto again` — a list that is not a compound (`[]`) answers false, as its TAG_ATOM case.
+# upstream's `goto again` — a list that is an atom (`[]`) or a small integer answers false, as its TAG_ATOM and TAG_INTEGER cases.
 """
     is_variant_ptr_cells(ld, l1, l2) -> Bool
 
@@ -375,28 +434,32 @@ function is_variant_ptr_cells(ld::PL_local_data{T}, l1::Int, l2::Int)::Bool wher
             k2, w2, p2 = _deref_loc(ld, l2)
         end
         k1 == DU_CELL && return true                        # TAG_VAR
+        if _is_vword(w1) && _is_vword(w2)                   # TAG_INTEGER (both indirect), TAG_FLOAT, TAG_STRING
+            return _vt_same_atomic(ld, k1, w1, p1, k2, w2, p2)  # equalIndirect(*p1, *p2)
+        end
         (k1 == DU_WORD && _is_gcompound(w1) && k2 == DU_WORD && _is_gcompound(w2)) ||
-            return false                                    # TAG_ATOM: `[]`
+            return false                                    # TAG_ATOM: `[]`; a small integer
     end
     c1, c2 = k1 == DU_WORD && _is_gcompound(w1), k2 == DU_WORD && _is_gcompound(w2)
     c1 == c2 || return false
     c1 || return _vt_same_atomic(ld, k1, w1, p1, k2, w2, p2)    # quick tests
     ld.gstack[valPtr(w1)] == ld.gstack[valPtr(w2)] || return false   # t1->definition
     a = ld.vt_agenda
-    @assert isempty(ld.vt_nodes) && isempty(a.stack)
+    @assert isempty(ld.vt_nodes)
+    init_agenda(a)
     a.left, a.right, a.arg, a.arity = _vt_loc(l1, p1), _vt_loc(l2, p2), 0, 1   # push_start_args
     rval = variant_cells(ld, a)
-    for r in ld.vt_nodes                        # reset_terms
-        r.bp > 0 && (ld.vt_ids[r.bp] = Int32(0))
+    for r in ld.vt_nodes                        # for(r = baseBuffer(...)+1; r < topBuffer(...); r++ ) reset_terms(r)
+        reset_terms(ld, r)
     end
     empty!(ld.vt_nodes)
-    empty!(a.stack)
+    empty!(a.stack)                             # clearSegStack(&agenda.stack)
     return rval == 1
 end
 
 
 # ── the built-in (V5a2, decision 5) ──────────────────────────────────────────────────────────────
-# PORT: pl-variant.c variant as pl_variant2_va
+# PORT: pl-variant.c =@= as pl_variant2_va
 # (PRED_IMPL("=@=", 2, variant, 0)) — upstream's one line; its ERR_NOMEM is `is_variant_ptr`'s
 "`=@=/2` (pl-variant.c): the arguments are variants, under the bindings."
 function pl_variant2_va(
@@ -406,7 +469,7 @@ function pl_variant2_va(
     return is_variant_ptr_cells(ld, -(A1 + 1), -(A2 + 1)) ? FTRUE : FFALSE    # valTermRef (L1d 8a)
 end
 
-# PORT: pl-variant.c not_variant as pl_not_variant2_va
+# PORT: pl-variant.c \=@= as pl_not_variant2_va
 # (PRED_IMPL("\\=@=", 2, not_variant, 0), pl-variant.c:528-537 at the pin 18168e62.)
 # NOTE: also reached by TAB1 (test_tabling_answers_swipl.jl through `'$tabling':'\\=@='/2`, boot/tabling.pl:755, answer subsumption
 # `Agg \=@= Next`). `is_variant_ptr_cells` raises nothing here (the cells variant check has no allocation failure), so upstream's

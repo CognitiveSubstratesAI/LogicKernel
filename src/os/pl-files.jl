@@ -1,6 +1,7 @@
 # UPSTREAM: swipl-devel src/os/pl-files.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/os/pl-files.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/os/pl-file.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/os/pl-file.h @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2023, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -13,7 +14,7 @@
 #
 # LB2b: `PL_get_file_name` honours `PL_FILE_ABSOLUTE`, `PL_FILE_OSPATH`, `PL_FILE_EXIST`, `PL_FILE_READ`,
 # `PL_FILE_WRITE`, `PL_FILE_EXECUTE` and the `file_name_variables` flag; `PL_FILE_SEARCH`, which calls
-# `system:absolute_file_name/3` of init.pl, is refused by name (left to LB4); since W12-TMPFILES delete_file/1 first tries the
+# `system:absolute_file_name/3` of init.pl, is called since R2 LB4; since W12-TMPFILES delete_file/1 first tries the
 # registry of the temporary names (`DeleteTemporaryFile`, src/os/pl-os.jl), which tmp_file/2 and `$tmp_file_stream`/4 fill.
 
 # ORIGINAL (Y1): `PATH_MAX` (<limits.h>) on Linux.
@@ -61,6 +62,19 @@ const ACCESS_FILE = 8
 # PORT: pl-files.h ACCESS_DIRECTORY
 "`AccessFile` mode bit, the IRI extension: a directory (pl-files.h, 0x0010)."
 const ACCESS_DIRECTORY = 16
+
+# PORT: pl-file.h IRI_OPEN
+"`iri_hook` operation (pl-file.h `iri_op`): `open(Mode, Options)`, answers a stream."
+const IRI_OPEN = 0
+# PORT: pl-file.h IRI_ACCESS
+"`iri_hook` operation (pl-file.h `iri_op`): `access(Mode)`, answers a Boolean."
+const IRI_ACCESS = 1
+# PORT: pl-file.h IRI_SIZE
+"`iri_hook` operation (pl-file.h `iri_op`): `size`, answers an integer."
+const IRI_SIZE = 2
+# PORT: pl-file.h IRI_TIME
+"`iri_hook` operation (pl-file.h `iri_op`): `time`, answers a float."
+const IRI_TIME = 3
 
 # ORIGINAL (LB2b): `access(2)` modes of <unistd.h> on Linux.
 const F_OK = 0
@@ -169,7 +183,8 @@ end
 
 # PORT: pl-files.c DeRefLink
 # DIVERGES: `ld` is an argument and the result a `String` or `nothing`; the exception of a too long name
-# cannot arise (`canonicaliseFileName` takes no buffer).
+# cannot arise (`canonicaliseFileName` takes no buffer). The atoms `dereference` and `symlink` are symbols with no reference of their
+# own (upstream takes them with `PL_new_atom` and unregisters them).
 """
     DeRefLink(ld, link) -> String or nothing
 
@@ -190,8 +205,7 @@ function DeRefLink(ld::PL_local_data{T}, link::String)::Union{Nothing, String} w
         return link
     end
     t = PL_new_term_ref(ld)
-    PL_put_atom(ld, t, mk_sym(T, Symbol(link)))
-    PL_error(
+    _unify_atom_chars(ld, t, link) && PL_error(             # PL_unify_chars(t, PL_ATOM|REP_FN, -1, link)
         ld, "", 0, "too many (>20) levels of symbolic links", ERR_PERMISSION,
         mk_sym(T, :dereference), mk_sym(T, :symlink), t
     )
@@ -218,32 +232,98 @@ _ascii_lower(s::AbstractVector{UInt8})::Vector{UInt8} =
     [(UInt8('A') <= c <= UInt8('Z')) ? c + 0x20 : c for c in s]
 _ascii_lower(s::String)::Vector{UInt8} = _ascii_lower(codeunits(s))
 
+# PORT: pl-files.c add_option
+# DIVERGES: `ld` is an argument; `val` is the atom and `f` the functor word of `FUNCTOR_access1`; the `PL_unify_term(head, PL_FUNCTOR, f,
+# PL_ATOM, val)` is `PL_cons_functor` and `PL_unify`.
+"Add the option `f(val)` to the open list `options` (pl-files.c `add_option`): `options` becomes the new tail."
+function add_option(ld::PL_local_data{T}, options::term_t, f::word, val::T)::Bool where {T}
+    head = PL_new_term_ref(ld)
+    if PL_unify_list(ld, options, head, options)
+        a = PL_new_term_ref(ld)
+        c = PL_new_term_ref(ld)
+        PL_put_atom(ld, a, val)
+        PL_cons_functor(ld, c, f, a)
+        if PL_unify(ld, head, c)
+            PL_reset_term_refs(ld, head)
+            return true
+        end
+    end
+    return false
+end
+
 # PORT: pl-files.c get_file_name
-# DIVERGES: the name is a `String` (UTF-8, which is `REP_FN` in a UTF-8 locale) or `nothing` where upstream
-# writes `char *` and returns a Bool; `PL_FILE_SEARCH` raises `NotPortedError` (left to LB4). `OsPath` is the
-# identity on Unix.
+# DIVERGES: the name is a `String` holding the bytes (`REP_FN`, or ISO Latin-1 when `flags` names a `REP_*`,
+# as upstream's `chflags`) or `nothing` where upstream
+# writes `char *` and returns a Bool. `PL_FILE_SEARCH` (R2 LB4): `system:absolute_file_name/3` is looked up at each call
+# where upstream caches it in `GD->procedures.absolute_file_name3` (no extra field in the database); the database is
+# `ld.GD`. `OsPath` is the identity on Unix.
 """
     get_file_name(ld, n, flags) -> String or nothing
 
 The file name the term reference `n` holds — an atom, a string or a code or character list —, or `nothing`
 after raising `type_error` (unless `PL_FILE_NOERRORS`), `domain_error(file_name, N)` for a name with a
-NUL, or `representation_error(max_path_length)` (pl-files.c).
+NUL, or `representation_error(max_path_length)` (pl-files.c). With `PL_FILE_SEARCH` the name is
+what `absolute_file_name(N, Name, Options)` answers, `Options` the `access(_)` of the flags.
 """
 function get_file_name(
     ld::PL_local_data{T}, n::term_t, flags::Int
 )::Union{Nothing, String} where {T}
-    (flags & PL_FILE_SEARCH) == 0 || throw(
-        NotPortedError{T}(
-            mk_sym(T, :file_name),
-            "PL_get_file_name flag PL_FILE_SEARCH (system:absolute_file_name/3 of init.pl)",
-            "LB4"
+    if (flags & PL_FILE_SEARCH) != 0
+        fid = PL_open_foreign_frame(ld)
+        fid == 0 && return nothing                              # return false
+        gd = _query_gd(ld)
+        pred = lookupProcedure(                                 # PL_predicate("absolute_file_name", 3, "system")
+            mk_sym(T, :absolute_file_name), 3, MODULE_system(gd)
         )
-    )
+        av = PL_new_term_refs(ld, 3)
+        options = PL_copy_term_ref(ld, av + 2)
+        rc = true
+        cflags =
+            (flags & PL_FILE_NOERRORS) != 0 ? PL_Q_CATCH_EXCEPTION : PL_Q_PASS_EXCEPTION
+        PL_put_term(ld, av, n)
+
+        f = _err_functor(ld, :access, 1)                        # FUNCTOR_access1
+        if rc && (flags & PL_FILE_EXIST) != 0
+            rc = add_option(ld, options, f, mk_sym(T, :exist))
+        end
+        if rc && (flags & PL_FILE_READ) != 0
+            rc = add_option(ld, options, f, mk_sym(T, :read))
+        end
+        if rc && (flags & PL_FILE_WRITE) != 0
+            rc = add_option(ld, options, f, mk_sym(T, :write))
+        end
+        if rc && (flags & PL_FILE_EXECUTE) != 0
+            rc = add_option(ld, options, f, mk_sym(T, :execute))
+        end
+
+        rc && (rc = PL_unify_nil(ld, options))
+        rc && (rc = PL_call_predicate(gd, ld, nothing, cflags, pred, av))
+        found = nothing
+        if rc                                                   # PL_get_nchars(av+1, &len, namep, CVT_ATOMIC|BUF_STACK|REP_FN)
+            bytes = PL_get_chars(ld, av + 1, UInt32(CVT_ATOMIC | REP_FN))
+            if bytes === nothing
+                rc = false
+            else
+                found = String(copy(bytes))
+            end
+        end
+        if rc && 0x00 in codeunits(found::String)               # strlen(*namep) != len: goto code0
+            PL_error(
+                ld, "", 0, "file name contains a 0-code", ERR_DOMAIN, mk_sym(T, :file_name),
+                av + 1
+            )
+            return nothing
+        end
+
+        PL_discard_foreign_frame(ld, fid)
+        return rc ? found : nothing
+    end
     chflags = CVT_ATOM | CVT_STRING | CVT_LIST                  # CVT_FILENAME
+    (flags & (REP_UTF8 | REP_MB)) == 0 && (chflags |= REP_FN)
     (flags & PL_FILE_NOERRORS) == 0 && (chflags |= CVT_EXCEPTION)
-    txt = PL_get_text(ld, n, chflags)                           # PL_get_nchars(n, &len, &name, …)
-    txt === nothing && return nothing
-    name = text_string(txt)
+    bytes = PL_get_chars(ld, n, UInt32(chflags))                # PL_get_nchars(n, &len, &name, …)
+    bytes === nothing && return nothing
+    name = String(copy(bytes))
     if 0x00 in codeunits(name)                                  # strlen(name) != len
         PL_error(
             ld, "", 0, "file name contains a 0-code", ERR_DOMAIN, mk_sym(T, :file_name), n
@@ -294,6 +374,29 @@ function PL_get_file_name(ld::PL_local_data{T}, n::term_t, flags::Int) where {T}
     return name
 end
 
+# PORT: pl-files.c PL_get_file_nameW
+# DIVERGES: returns the name as a NUL-terminated `Vector{Cwchar_t}` (upstream writes the `wchar_t *` of a `BUF_STACK` buffer through
+# `namep` and returns a Bool), or `nothing` after raising an error (see `get_file_name`). As upstream: `REP_UTF8` makes
+# `get_file_name` read the name as ISO Latin-1 (a wider character is `representation_error(encoding)`), and those bytes are
+# then read as UTF-8, a byte that starts no sequence being the character itself.
+"The file name the term reference `n` holds as wide characters, the last one 0, or `nothing` after raising an error (pl-files.c)."
+function PL_get_file_nameW(
+    ld::PL_local_data{T}, n::term_t, flags::Int
+)::Union{Nothing, Vector{Cwchar_t}} where {T}
+    name = get_file_name(ld, n, flags | Int(REP_UTF8))  # so the name is read as ISO Latin-1
+    name === nothing && return nothing
+    (flags & PL_FILE_OSPATH) != 0 && (name = OsPath(name))
+    bytes = codeunits(name)
+    b = Cwchar_t[]                                      # b = findBuffer(BUF_STACK)
+    i = 1
+    while i <= length(bytes)                            # for(s = name; *s; )
+        _, i, chr = _PL__utf8_code_point(bytes, i, 0)   # PL_utf8_code_point(&s, NULL, &chr)
+        push!(b, Cwchar_t(chr))                         # addWcharBuffer(b, chr)
+    end
+    push!(b, Cwchar_t(0))                               # addWcharBuffer(b, 0)
+    return b
+end
+
 # PORT: pl-files.c RemoveFile
 # DIVERGES: returns 0 on success and else the `errno` of the failure (upstream: a Bool, `errno` read by
 # the caller); `remove(3)` is `ccall`ed, as upstream's HAVE_REMOVE branch (it deletes an empty directory
@@ -330,7 +433,7 @@ function MarkExecutable(ld::PL_local_data{T}, name::String)::Bool where {T}
     st = statfunc(name)
     if st isa Int
         file = PL_new_term_ref(ld)
-        PL_put_atom(ld, file, mk_sym(T, Symbol(name)))
+        PL_put_atom_chars(ld, file, codeunits(name))        # the atom of the bytes, as upstream
         return PL_error(
             ld, "", 0, MSG_ERRNO, ERR_FILE_OPERATION, mk_sym(T, :stat), mk_sym(T, :file),
             file,
@@ -343,7 +446,7 @@ function MarkExecutable(ld::PL_local_data{T}, name::String)::Bool where {T}
     if ccall((:chmod, LIBC), Cint, (Cstring, Cuint), name, mode % Cuint) == -1
         errno = Int(Base.Libc.errno())
         file = PL_new_term_ref(ld)
-        PL_put_atom(ld, file, mk_sym(T, Symbol(name)))
+        PL_put_atom_chars(ld, file, codeunits(name))        # the atom of the bytes, as upstream
         return PL_error(
             ld, "", 0, MSG_ERRNO, ERR_FILE_OPERATION, mk_sym(T, :chmod), mk_sym(T, :file),
             file,
@@ -353,13 +456,126 @@ function MarkExecutable(ld::PL_local_data{T}, name::String)::Bool where {T}
     return true
 end
 
-# ORIGINAL (LB2b): the IRI hook of pl-file.c `iri_hook` calls the Prolog `$iri`:iri_hook/4 of init.pl; it is
-# refused by name, left to LB4. `what` is the operation (`IRI_TIME`, `IRI_SIZE`, `IRI_ACCESS`).
-function _iri_hook_refused(ld::PL_local_data{T}, fn::String, what::String) where {T}
-    throw(
-        NotPortedError{T}(
-            mk_sym(T, Symbol(fn)), "iri_hook $what (`\$iri`:iri_hook/4 of init.pl)", "LB4"
-        )
+# PORT: pl-file.c call_iri_hook
+# DIVERGES: (1) the database and the local data are arguments; `GD->procedures.iri_hook4` is a field that is not in the struct: the
+# procedure `'$iri':iri_hook/4` is looked up on each call (`PL_predicate("iri_hook", 4, "$iri")` is `lookupProcedure` in `lookupModule`'s
+# module, as `propagateAutoload` does). (2) `va_list` is the integer `md` (the `ACCESS_*` mode of `IRI_ACCESS`; unused by the other
+# operations) and, for `IRI_OPEN`, the mode atom `mode` and the reference `options` (0: `[]`); the answer is the value, or `nothing` where
+# upstream answers false: a `Float64` (`IRI_TIME`), an `Int` (`IRI_SIZE`), a `Bool` (`IRI_ACCESS`), an `IOSTREAM` (`IRI_OPEN`, locked by
+# `PL_get_stream`). (3) Where the process end of `sysError` returns the answer is `nothing`.
+# (4) `PL_unify_term(argv+2, PL_FUNCTOR, FUNCTOR_access1, PL_ATOM, mode)` is `PL_unify_functor` and `PL_unify_atom` of the argument.
+"The answer of `'\$iri':iri_hook(Scheme, IRI, Action, Answer)` for the operation `op` on the four references `argv`…, or `nothing` (pl-file.c)."
+function call_iri_hook(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, argv::term_t, op::Int, md::Int,
+    mode::Union{Nothing, T}, options::term_t
+)::Union{Nothing, Float64, Int, Bool, IOSTREAM} where {T}
+    pred = lookupProcedure(
+        mk_sym(T, :iri_hook), 4, lookupModule(gd, mk_sym(T, Symbol("\$iri")))
+    )
+    if hasClausesDefinition(gd, pred.definition) === nothing
+        sysError(gd, ld, "IRI scheme handler not yet installed")
+        return nothing                                                  # return false
+    end
+
+    if op == IRI_OPEN
+        if options == 0
+            options = PL_new_term_ref(ld)
+            PL_put_nil(ld, options)
+        end
+        open2 = PL_new_term_ref(ld)
+        args = PL_new_term_refs(ld, 2)
+        (
+            PL_put_atom(ld, args, mode::T) && PL_put_term(ld, args + 1, options) &&
+            PL_cons_functor(ld, open2, _err_functor(ld, :open, 2), args, args + 1) &&
+            PL_unify(ld, argv + 2, open2)
+        ) || return nothing
+    elseif op == IRI_ACCESS
+        access = if md == ACCESS_WRITE
+            :write
+        elseif md == ACCESS_READ
+            :read
+        elseif md == ACCESS_EXECUTE
+            :execute
+        elseif md == ACCESS_EXIST
+            :exist
+        elseif md == ACCESS_FILE
+            :file
+        elseif md == ACCESS_DIRECTORY
+            :directory
+        else
+            error("call_iri_hook: unknown access mode $md")             # assert(0); return false
+        end
+        arg = PL_new_term_ref(ld)
+        (
+            PL_unify_functor(ld, argv + 2, mk_sym(T, :access), 1) &&
+            _PL_get_arg(ld, 1, argv + 2, arg) && PL_unify_atom(ld, arg, mk_sym(T, access))
+        ) || return nothing
+    elseif op == IRI_TIME
+        PL_put_atom(ld, argv + 2, mk_sym(T, :time)) || return nothing
+    elseif op == IRI_SIZE
+        PL_put_atom(ld, argv + 2, mk_sym(T, :size)) || return nothing
+    else
+        error("call_iri_hook: unknown operation $op")                  # assert(0); return false
+    end
+
+    PL_call_predicate(gd, ld, nothing, PL_Q_PASS_EXCEPTION, pred, argv) || return nothing
+    if op == IRI_OPEN
+        return PL_get_stream(ld, argv + 3, SIO_INPUT | SIO_OUTPUT)
+    elseif op == IRI_ACCESS
+        return PL_get_bool_ex(ld, argv + 3)
+    elseif op == IRI_TIME
+        return PL_get_float_ex(ld, argv + 3)
+    else
+        return PL_get_int64_ex(ld, argv + 3)
+    end
+end
+
+# PORT: pl-file.c iri_hook_va
+# DIVERGES: as `call_iri_hook` (`va_list` is `md`, `mode` and `options`). `PL_put_atom_nchars(argv+0, escheme-url, url)` is `PL_put_atom` of the text before the
+# first `:` (the scheme: `file_name_is_iri` has checked it is lower-case ASCII letters); `PL_unify_chars(argv+1, PL_STRING|REP_FN, -1, url)`
+# decodes the name's bytes as `REP_FN` names them.
+"The answer of the hook of the IRI `url` (scheme, string and action as `'\$iri':iri_hook/4` takes them) for the operation `op`, or `nothing` (pl-file.c)."
+function iri_hook_va(
+    ld::PL_local_data{T}, url::String, op::Int, md::Int, mode::Union{Nothing, T},
+    options::term_t
+)::Union{Nothing, Float64, Int, Bool, IOSTREAM} where {T}
+    gd = ld.GD::PL_global_data{T}
+    colon = findfirst(==(UInt8(':')), codeunits(url))::Int         # escheme = strchr(url, ':')
+    fid = PL_open_foreign_frame(ld)
+    fid == 0 && return nothing
+    rc::Union{Nothing, Float64, Int, Bool, IOSTREAM} = nothing
+    try
+        argv = PL_new_term_refs(ld, 4)
+        if argv != 0 &&
+            PL_put_atom(
+                ld, argv, mk_sym(T, _sym_of_text(String(codeunits(url)[1:(colon - 1)])))
+            ) &&
+            PL_unify_chars(ld, argv + 1, PL_STRING | Int(REP_FN), -1, codeunits(url))
+            rc = call_iri_hook(gd, ld, argv, op, md, mode, options)
+        end
+    finally
+        PL_close_foreign_frame(ld, fid)                            # (upstream's sysError ends the process)
+    end
+    return rc
+end
+
+# PORT: pl-file.c iri_hook
+# DIVERGES: as `iri_hook_va`: `md` is the `ACCESS_*` mode of `IRI_ACCESS` (0 for the others), `mode` and `options` those of `IRI_OPEN`; the
+# answer is the value or `nothing`.
+"Call the Prolog hook `'\$iri':iri_hook/4` of the IRI `url` for `op` (an `IRI_*`): its answer, or `nothing` (pl-file.c)."
+iri_hook(
+    ld::PL_local_data{T}, url::String, op::Int, md::Int=0, mode::Union{Nothing, T}=nothing,
+    options::term_t=term_t(0)
+) where {T} = iri_hook_va(ld, url, op, md, mode, options)
+
+# The engine's form of `Sopen_iri_or_file` (src/os/pl-stream.jl holds the other and the port's notes): that file loads before `PL_local_data`.
+function Sopen_iri_or_file(
+    ld::PL_local_data{T}, path::String, how::String
+)::Tuple{Union{Nothing, IOSTREAM}, Int} where {T}
+    return Sopen_iri_or_file(
+        path, how,
+        (p::String, mname::Symbol) ->
+            iri_hook(ld, p, IRI_OPEN, 0, mk_sym(T, mname))::Union{Nothing, IOSTREAM}
     )
 end
 
@@ -369,11 +585,10 @@ _is_atom_named(a, ::Type{T}, name::Symbol) where {T} =
 
 # ORIGINAL (LB2b): unify the term `t` with the atom whose text is `s` (`PL_unify_chars(t, PL_ATOM|REP_FN, -1, s)`).
 _unify_atom_chars(ld::PL_local_data{T}, t::term_t, s::String) where {T} =
-    PL_unify_atom(ld, t, mk_sym(T, Symbol(s)))
+    PL_unify_chars(ld, t, PL_ATOM | Int(REP_FN), -1, codeunits(s))
 
 # PORT: pl-files.c time_file as pl_time_file2_va
 # (PRED_IMPL("time_file", 2, time_file, 0))
-# DIVERGES: an IRI raises `NotPortedError` (`iri_hook`, left to LB4).
 "`time_file(+File, -Time)`: the modification time of the file as a float; `existence_error` etc. by `errno` (pl-files.c)."
 function pl_time_file2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -381,7 +596,11 @@ function pl_time_file2_va(
     A1, A2 = PL__t0, PL__t0 + 1
     fn = PL_get_file_name(ld, A1, 0)
     fn === nothing && return FFALSE
-    file_name_is_iri(fn) != 0 && _iri_hook_refused(ld, fn, "IRI_TIME")
+    if file_name_is_iri(fn) != 0
+        t = iri_hook(ld, fn, IRI_TIME)
+        t === nothing && return FFALSE
+        return PL_unify_float(ld, A2, t::Float64) ? FTRUE : FFALSE
+    end
     time, errno = LastModifiedFile(fn)
     errno == 0 && return PL_unify_float(ld, A2, time) ? FTRUE : FFALSE
     rc = PL_error(
@@ -392,7 +611,6 @@ end
 
 # PORT: pl-files.c size_file as pl_size_file2_va
 # (PRED_IMPL("size_file", 2, size_file, 0))
-# DIVERGES: an IRI raises `NotPortedError` (`iri_hook`, left to LB4).
 "`size_file(+File, -Size)`: the size of the file in bytes (pl-files.c)."
 function pl_size_file2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -400,7 +618,11 @@ function pl_size_file2_va(
     A1, A2 = PL__t0, PL__t0 + 1
     n = PL_get_file_name(ld, A1, 0)
     n === nothing && return FFALSE
-    file_name_is_iri(n) != 0 && _iri_hook_refused(ld, n, "IRI_SIZE")
+    if file_name_is_iri(n) != 0
+        sz = iri_hook(ld, n, IRI_SIZE)
+        sz === nothing && return FFALSE
+        return PL_unify_int64(ld, A2, sz::Int) ? FTRUE : FFALSE
+    end
     size, errno = SizeFile(n)
     if size < 0
         rc = PL_error(
@@ -415,7 +637,6 @@ end
 
 # PORT: pl-files.c access_file as pl_access_file2_va
 # (PRED_IMPL("access_file", 2, access_file, 0))
-# DIVERGES: an IRI raises `NotPortedError` (`iri_hook`, left to LB4).
 "`access_file(+File, +Mode)`: the file can be accessed in `Mode` (pl-files.c)."
 function pl_access_file2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -441,7 +662,11 @@ function pl_access_file2_va(
         PL_error(ld, "access_file", 2, "", ERR_DOMAIN, mk_sym(T, :io_mode), mode)
         return FFALSE
     end
-    file_name_is_iri(n) != 0 && _iri_hook_refused(ld, n, "IRI_ACCESS")
+    if file_name_is_iri(n) != 0
+        rc = iri_hook(ld, n, IRI_ACCESS, md)
+        rc === nothing && return FFALSE
+        return rc::Bool ? FTRUE : FFALSE
+    end
     AccessFile(n, md) && return FTRUE
     if md == ACCESS_WRITE && !AccessFile(n, ACCESS_EXIST)
         dir = DirName(n)
@@ -476,27 +701,33 @@ end
 
 # PORT: pl-files.c exists_file as pl_exists_file1_va
 # (PRED_IMPL("exists_file", 1, exists_file, 0))
-# DIVERGES: an IRI raises `NotPortedError` (`iri_hook`, left to LB4).
 "`exists_file(+File)`: the file exists and is a regular file (pl-files.c)."
 function pl_exists_file1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     n = PL_get_file_name(ld, PL__t0, 0)
     n === nothing && return FFALSE
-    file_name_is_iri(n) != 0 && _iri_hook_refused(ld, n, "IRI_ACCESS ACCESS_FILE")
+    if file_name_is_iri(n) != 0
+        rc = iri_hook(ld, n, IRI_ACCESS, ACCESS_FILE)
+        rc === nothing && return FFALSE
+        return rc::Bool ? FTRUE : FFALSE
+    end
     return ExistsFile(n) ? FTRUE : FFALSE
 end
 
 # PORT: pl-files.c exists_directory as pl_exists_directory1_va
 # (PRED_IMPL("exists_directory", 1, exists_directory, 0))
-# DIVERGES: an IRI raises `NotPortedError` (`iri_hook`, left to LB4).
 "`exists_directory(+Dir)`: the directory exists (pl-files.c)."
 function pl_exists_directory1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     n = PL_get_file_name(ld, PL__t0, 0)
     n === nothing && return FFALSE
-    file_name_is_iri(n) != 0 && _iri_hook_refused(ld, n, "IRI_ACCESS ACCESS_DIRECTORY")
+    if file_name_is_iri(n) != 0
+        rc = iri_hook(ld, n, IRI_ACCESS, ACCESS_DIRECTORY)
+        rc === nothing && return FFALSE
+        return rc::Bool ? FTRUE : FFALSE
+    end
     return ExistsDirectory(n) ? FTRUE : FFALSE
 end
 
@@ -530,9 +761,9 @@ end
 function pl_file_base_name2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    txt = PL_get_text(ld, PL__t0, CVT_ALL | CVT_EXCEPTION)
-    txt === nothing && return FFALSE
-    b = BaseName(text_string(txt))
+    bytes = PL_get_chars(ld, PL__t0, UInt32(CVT_ALL | REP_FN | CVT_EXCEPTION))
+    bytes === nothing && return FFALSE
+    b = BaseName(String(copy(bytes)))
     if b === nothing
         PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :max_path_length))
         return FFALSE
@@ -546,9 +777,9 @@ end
 function pl_file_directory_name2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    txt = PL_get_text(ld, PL__t0, CVT_ALL | CVT_EXCEPTION)
-    txt === nothing && return FFALSE
-    d = DirName(text_string(txt))
+    bytes = PL_get_chars(ld, PL__t0, UInt32(CVT_ALL | REP_FN | CVT_EXCEPTION))
+    bytes === nothing && return FFALSE
+    d = DirName(String(copy(bytes)))
     if d === nothing
         PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :max_path_length))
         return FFALSE
@@ -584,16 +815,18 @@ end
 
 # PORT: pl-files.c tmp_file as pl_tmp_file2_va
 # (PRED_IMPL("tmp_file", 2, tmp_file, 0))
-# DIVERGES: the text of A1 is `text_string` (UTF-8): upstream's `PL_get_chars(.., CVT_ALL|CVT_EXCEPTION)` is ISO Latin-1
-# and raises `representation_error(encoding)` for a wider character; the failure's errno comes from `TemporaryFile`.
+# DIVERGES: the base is read as ISO Latin-1, as upstream (a wider character is `representation_error(encoding)`), but the
+# name is built of the same characters as a Julia `String`, not of the Latin-1 bytes: a lone byte from 0x80 is no character
+# of a UTF-8 locale for `ansi_mbrtowc`, so the atom could not be made. The file on disk has the UTF-8 bytes of the name.
+# DIVERGES: the failure's errno comes from `TemporaryFile`.
 "`tmp_file(+Base, -Name)`: a new temporary file name `<tmp_dir>/swipl_<Base>_<pid>_<n>`, registered for removal at halt (pl-files.c)."
 function pl_tmp_file2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     base, name = PL__t0, PL__t0 + 1
-    txt = PL_get_text(ld, base, CVT_ALL | CVT_EXCEPTION)            # PL_get_chars(base, &n, CVT_ALL|CVT_EXCEPTION)
-    txt === nothing && return FFALSE
-    r = TemporaryFile(ld, text_string(txt), "", false)
+    n = PL_get_chars(ld, base, UInt32(CVT_ALL | CVT_EXCEPTION))
+    n === nothing && return FFALSE
+    r = TemporaryFile(ld, String(map(Char, n)), "", false)
     r isa Int || return _unify_atom_chars(ld, name, r[1]) ? FTRUE : FFALSE
     rc = PL_error(
         ld, "", 0, MSG_ERRNO, ERR_FILE_OPERATION, mk_sym(T, :create),
@@ -604,16 +837,16 @@ end
 
 # PORT: pl-files.c tmp_file_stream as pl_tmp_file_stream4_va
 # (PRED_IMPL("$tmp_file_stream", 4, tmp_file_stream, 0))
-# DIVERGES: where `Sfdopen` fails upstream passes the NULL stream on (`Ssetenc(NULL, ..)`); here the file is closed and
+# DIVERGES: the extension is read as ISO Latin-1 and used as `tmp_file/2` uses its base (see there). Where `Sfdopen` fails upstream passes the NULL stream on (`Ssetenc(NULL, ..)`); here the file is closed and
 # `ERR_FILE_OPERATION` is raised with the errno of the failure.
 "`'\$tmp_file_stream'(+Ext, +Encoding, -File, -Stream)`: create a temporary file `<tmp_dir>/swipl_<pid>_<n>.<Ext>` and open it for writing (pl-files.c)."
 function pl_tmp_file_stream4_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     A1, A2, A3, A4 = PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3
-    txt = PL_get_text(ld, A1, CVT_ATOM | CVT_STRING | CVT_EXCEPTION)    # PL_get_chars(A1, &ext, ..)
-    txt === nothing && return FFALSE
-    ext = text_string(txt)
+    bytes = PL_get_chars(ld, A1, UInt32(CVT_ATOM | CVT_STRING | CVT_EXCEPTION))     # PL_get_chars(A1, &ext, ..)
+    bytes === nothing && return FFALSE
+    ext = String(map(Char, bytes))
     encoding = PL_get_atom_ex(ld, A2)
     encoding === nothing && return FFALSE
     enc = PL_atom_to_encoding(encoding)
@@ -652,6 +885,7 @@ function pl_tmp_file_stream4_va(
         )
         return rc ? FTRUE : FFALSE
     end
+    (s.flags & SIO_TEXT) != 0 && (s.unicode_atoms = ld.unicode_atoms)
     Ssetenc(s, enc)
     return PL_unify_stream(ld, A4, s) ? FTRUE : FFALSE
 end
@@ -808,8 +1042,14 @@ function has_extension(ld::PL_local_data, name::String, ext::String)::Bool
     return false
 end
 
+# PORT: pl-files.c name_too_long
+"Raise `representation_error(max_path_length)`; false, as `PL_error` returns (pl-files.c `name_too_long`)."
+function name_too_long(ld::PL_local_data{T})::Bool where {T}
+    return PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :max_path_length))
+end
+
 # PORT: pl-files.c file_name_extension as pl_file_name_extension3_va
-# (PRED_IMPL("file_name_extension", 3, file_name_extension, 0), name_too_long)
+# (PRED_IMPL("file_name_extension", 3, file_name_extension, 0))
 # DIVERGES: the C `char *` scans are 0-based byte offsets into the name's UTF-8 bytes.
 "`file_name_extension(?Base, ?Ext, ?Full)`: split or join a file name and its extension (pl-files.c)."
 function pl_file_name_extension3_va(
@@ -817,9 +1057,9 @@ function pl_file_name_extension3_va(
 )::foreign_t where {T}
     base, ext, full = PL__t0, PL__t0 + 1, PL__t0 + 2
     if !PL_is_variable(ld, full)
-        ftxt = PL_get_text(ld, full, CVT_ALL | CVT_EXCEPTION)
-        if ftxt !== nothing
-            f = codeunits(text_string(ftxt))
+        fb = PL_get_chars(ld, full, UInt32(CVT_ALL | CVT_EXCEPTION | REP_FN))
+        if fb !== nothing
+            f = codeunits(String(copy(fb)))
             n = length(f)
             s = n                                       # ?base, ?ext, +full
             while _fname_at(f, n, s) != UInt8('.') && _fname_at(f, n, s) != UInt8('/') &&
@@ -828,9 +1068,9 @@ function pl_file_name_extension3_va(
             end
             if _fname_at(f, n, s) == UInt8('.')
                 after = f[(s + 2):n]
-                etxt = PL_get_text(ld, ext, CVT_ALL)
-                if etxt !== nothing
-                    e = codeunits(text_string(etxt))
+                eb = PL_get_chars(ld, ext, UInt32(CVT_ALL | REP_FN))
+                if eb !== nothing
+                    e = codeunits(String(copy(eb)))
                     (!isempty(e) && e[1] == UInt8('.')) && (e = e[2:end])
                     same =
                         if truePrologFlag(ld, PLFLAG_FILE_CASE)
@@ -850,18 +1090,17 @@ function pl_file_name_extension3_va(
         end
         return FFALSE
     end
-    btxt = PL_get_text(ld, base, CVT_ALL | CVT_EXCEPTION)
-    btxt === nothing && return FFALSE
-    etxt = PL_get_text(ld, ext, CVT_ALL | CVT_EXCEPTION)
-    etxt === nothing && return FFALSE
-    b = text_string(btxt)
-    e = text_string(etxt)
-    startswith(e, '.') && (e = e[2:end])                # +Base, +Extension, -Full
+    bb = PL_get_chars(ld, base, UInt32(CVT_ALL | REP_FN | CVT_EXCEPTION))
+    bb === nothing && return FFALSE
+    eb = PL_get_chars(ld, ext, UInt32(CVT_ALL | REP_FN | CVT_EXCEPTION))
+    eb === nothing && return FFALSE
+    b = String(copy(bb))::String
+    dotted = String(copy(eb))::String
+    e = startswith(dotted, '.') ? dotted[2:end] : dotted    # +Base, +Extension, -Full
     (has_extension(ld, b, e) || isempty(e)) &&
         return PL_unify(ld, base, full) ? FTRUE : FFALSE
     if ncodeunits(b) + 1 + ncodeunits(e) + 1 > PATH_MAX
-        PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :max_path_length))      # name_too_long()
-        return FFALSE
+        return name_too_long(ld) ? FTRUE : FFALSE
     end
     return _unify_atom_chars(ld, full, b * "." * e) ? FTRUE : FFALSE
 end

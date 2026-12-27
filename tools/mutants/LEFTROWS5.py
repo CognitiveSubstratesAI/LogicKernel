@@ -13,8 +13,6 @@
 # TARGETS (audit D-0238), grepped 2026-12-08: NONE of the six functions has a caller in src/ (grep over src/*.jl and src/os/*.jl: only the
 # definition), so each is run only by the rows of its own lane test file; test/test_type_discipline.jl (the three term types) is in every list as DICT.py's.
 # NOT LISTED (each with its reason):
-#   * pendingSignal `sig < SIG_PROLOG_OFFSET && return 0` DROPPED: EQUIVALENT. For a valid OS signal 1 <= sig < SIG_PROLOG_OFFSET the shift count
-#     is negative, Julia's `>>` by a negative count is `<<`, and the low bit of a left shift by >= 1 is 0: the same 0 (src/pl-wam.jl:228).
 #   * dbg_except_discard_frame `(flags & FR_WATCHED) != 0` inverted / the watched arm's `frameFinished`: OPEN GAP, NO TEST separates them. The one row
 #     (AT) drives an unwatched frame with neither FR_CLEANUP nor FR_NOTIFY, where `frameFinished` is a no-op (src/pl-wam.jl:1383-1392) and the two arms
 #     differ only in `FINISH_EXTERNAL_EXCEPT` against `FINISH_EXTERNAL_EXCEPT_UNDO` (the `Undo!` at src/pl-wam.jl:1563), whose effect on the bindings
@@ -35,15 +33,12 @@ MUTANTS = [
     dict(id="LR5-P1 pendingSignal takes every number for a valid signal (the `IS_VALID_SIGNAL` test is `true`) (KILL G1C: `pendingSignal(ld, 0) == -1` and `MAXSIGNAL + 1`)", file=PW, targets=[G1C, TT],
          old="    if IS_VALID_SIGNAL(sig)                         # if ( IS_VALID_SIGNAL(sig) && ld )\n",
          new="    if true                                         # if ( IS_VALID_SIGNAL(sig) && ld )\n"),
-    dict(id="LR5-P2 pendingSignal answers 1 for an OS signal (KILL G1C: `pendingSignal(ld, 2) == 0`)", file=PW, targets=[G1C, TT],
-         old="        sig < SIG_PROLOG_OFFSET && return 0         # (no OS signal is ever pending)\n",
-         new="        sig < SIG_PROLOG_OFFSET && return 1         # (no OS signal is ever pending)\n"),
-    dict(id="LR5-P3 pendingSignal reads the bit one place too high (KILL G1C: after raiseGcSignal!(SIG_GC), `pendingSignal(ld, SIG_GC) == 1`)", file=PW, targets=[G1C, TT],
-         old="        return Int((ld.gc.sig_pending >> (sig - SIG_PROLOG_OFFSET)) & UInt64(1))  # WSIGMASK_ISSET(ld->signal.pending, sig)\n",
-         new="        return Int((ld.gc.sig_pending >> (sig - SIG_PROLOG_OFFSET + 1)) & UInt64(1))  # WSIGMASK_ISSET(ld->signal.pending, sig)\n"),
+    dict(id="LR5-P3 pendingSignal reads the bit one place too high (KILL G1C: after raiseSignal(SIG_GC), `pendingSignal(ld, SIG_GC) == 1`)", file=PW, targets=[G1C, TT],
+         old="        return ((@atomic :monotonic ld.gc.sig_pending) & SIGMASK_MASK(sig)) != 0 ? 1 : 0\n",
+         new="        return ((@atomic :monotonic ld.gc.sig_pending) & (SIGMASK_MASK(sig) << 1)) != 0 ? 1 : 0\n"),
     dict(id="LR5-P4 pendingSignal answers 0 for an invalid number (KILL G1C: `== -1` for 0 and MAXSIGNAL + 1)", file=PW, targets=[G1C, TT],
-         old="    end\n\n    return -1\nend\n\n# ── choice points",
-         new="    end\n\n    return 0\nend\n\n# ── choice points"),
+         old="    end\n\n    return -1\nend\n\n# THR-T11",
+         new="    end\n\n    return 0\nend\n\n# THR-T11"),
     # ── PL_query_engine ──
     dict(id="LR5-Q1 PL_query_engine answers `nothing` (KILL QU: `PL_query_engine(ld, qid) === ld`)", file=PW, targets=[QU, TT],
          old="PL_query_engine(ld::PL_local_data, qid::Int) = ld  # return qid->engine\n",

@@ -349,8 +349,8 @@ end
     # one atom per text: the same index as the atom the symbol makes
     a = LK.PL_new_atom_nchars(ld, 3, s)
     @test LK.PL_atom_index(ld, a) == LK.PL_atom_index(ld, _cfa("abc"))
-    # DIVERGES (declared): a NUL byte is refused (a Symbol cannot hold the character 0); swipl makes the atom
-    @test_throws LK.NotPortedError LK.PL_new_atom_nchars(ld, 3, UInt8[0x61, 0x00, 0x62])
+    # a NUL byte is a character of the atom, as swipl (NUL-ATOM-1)
+    @test sym_text(LK.PL_new_atom_nchars(ld, 3, UInt8[0x61, 0x00, 0x62])) == "a\0b"
 end
 
 @testset "PL_new_blob (pl-fli.c:726)" begin
@@ -365,10 +365,10 @@ end
     @test LK.blob_handle(b1) == LK.blob_handle(LK.PL_new_blob(ld, UInt8[1, 2, 3, 9], 3, ty))
     # the blob is an atom of the table
     @test LK.PL_atom_index(ld, b1) == LK.indexAtom(LK.blob_handle(b1))
-    # text_atom is PL_new_atom_nchars's type; another PL_BLOB_TEXT type is refused (DIVERGES: a text atom is its Symbol)
+    # text_atom is PL_new_atom_nchars's type; another PL_BLOB_TEXT type makes another atom of the text
     @test lk_name(LK.PL_new_blob(ld, collect(codeunits("abc")), 3, LK.text_atom)) == :abc
     tty = LK.PL_blob_t(LK.PL_BLOB_UNIQUE | LK.PL_BLOB_TEXT, "cla_text")
-    @test_throws LK.NotPortedError LK.PL_new_blob(ld, UInt8[0x61], 1, tty)
+    @test LK.is_text_blob(LK.PL_new_blob(ld, UInt8[0x61], 1, tty))
 end
 
 @testset "xpce references (pl-fli.c:2778, 3371, 3390)" begin
@@ -489,4 +489,586 @@ end
     LK.setSlotValue!(ld, w + 1, lk_gnd(_CF, "xy"))
     @test LK.PL_unify(ld, v, w)
     @test LK.PL_get_string(ld, v) == UInt8[0x78, 0x79]
+end
+
+# PORT-NEXT5: the text, list, functor, uint64 and type functions of pl-fli.c. swipl cannot
+# be asked for a C call of its foreign
+# interface, so each expected value is written from the C body named in the testset's title.
+"The text `s` as the bytes a C `char *` holds."
+_cf_b(s::String) = collect(codeunits(s))
+
+"""
+The elements of the proper list term reference `l` holds (an integer as an `Int`, an atom as
+its name), or `nothing` when it is no proper list.
+"""
+function _cf_list(ld, l)
+    cur = LK.PL_copy_term_ref(ld, l)
+    h = LK.PL_new_term_ref(ld)
+    out = Any[]
+    while LK.PL_get_list(ld, cur, h, cur)
+        i = LK.PL_get_integer(ld, h)
+        if i !== nothing
+            push!(out, i)
+        else
+            a = LK.PL_get_atom(ld, h)
+            push!(out, a === nothing ? nothing : lk_name(a))
+        end
+    end
+    return LK.PL_get_nil(ld, cur) ? out : nothing
+end
+
+"The name of the atom term reference `t` holds, or `nothing`."
+function _cf_atomname(ld, t)
+    a = LK.PL_get_atom(ld, t)
+    return a === nothing ? nothing : lk_name(a)
+end
+
+@testset "PL_put_atom_(n)chars (pl-fli.c:3092-3118)" begin
+    _, ld, _ = _cf_engine()
+    t = LK.PL_new_term_refs(ld, 1)
+    # lookupAtom(s, len): the first len bytes
+    @test LK.PL_put_atom_nchars(ld, t, 2, _cf_b("abc"))
+    @test _cf_atomname(ld, t) == :ab
+    # (size_t)-1: the whole text (PL_new_atom_nchars)
+    @test LK.PL_put_atom_nchars(ld, t, -1, _cf_b("abc"))
+    @test _cf_atomname(ld, t) == :abc
+    @test LK.PL_put_atom_nchars(ld, t, 0, _cf_b("abc"))     # the empty atom
+    @test _cf_atomname(ld, t) == Symbol("")
+    @test LK.PL_put_atom_chars(ld, t, _cf_b("xyz"))
+    @test _cf_atomname(ld, t) == :xyz
+    # strlen: the text ends at the first NUL byte (a byte vector is no C string)
+    @test LK.PL_put_atom_chars(ld, t, UInt8[0x68, 0x69, 0x00, 0x6a])
+    @test _cf_atomname(ld, t) == :hi
+    # the atom is the atom of the table: it unifies with the symbol's atom put with
+    # PL_put_atom
+    @test LK.PL_put_atom_chars(ld, t, _cf_b("same"))
+    @test LK.PL_unify(ld, t, _cf_atom(ld, "same"))
+    @test LK.PL_is_atom(ld, t)
+    # DIVERGES (declared): a NUL byte inside the first len bytes is refused
+    # (PL_new_atom_nchars)
+    @test_throws LK.NotPortedError LK.PL_put_atom_nchars(ld, t, 3, UInt8[0x61, 0x00, 0x62])
+end
+
+@testset "PL_put_string_(n)chars (pl-fli.c:3121-3150)" begin
+    _, ld, _ = _cf_engine()
+    t = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_put_string_nchars(ld, t, 2, _cf_b("abc"))
+    @test LK.PL_is_string(ld, t)
+    @test !LK.PL_is_atom(ld, t)
+    @test lk_value(lk_answer(ld, t)) == "ab"
+    @test LK.PL_put_string_chars(ld, t, _cf_b("hello"))
+    @test lk_value(lk_answer(ld, t)) == "hello"
+    # strlen: the text ends at the first NUL byte
+    @test LK.PL_put_string_chars(ld, t, UInt8[0x68, 0x69, 0x00, 0x6a])
+    @test lk_value(lk_answer(ld, t)) == "hi"
+    # len 0: the empty string, still a string
+    @test LK.PL_put_string_nchars(ld, t, 0, _cf_b("abc"))
+    @test LK.PL_is_string(ld, t)
+    @test lk_value(lk_answer(ld, t)) == ""
+    # ISO Latin-1: the byte 0xE9 is the character é (as PL_new_atom_nchars)
+    @test LK.PL_put_string_nchars(ld, t, 2, UInt8[0x61, 0xE9])
+    @test lk_value(lk_answer(ld, t)) == "aé"
+    # a NUL byte is a character of a string (globalString keeps len bytes)
+    @test LK.PL_put_string_nchars(ld, t, 3, UInt8[0x61, 0x00, 0x62])
+    @test lk_value(lk_answer(ld, t)) == "a\0b"
+    # one string, one value: two puts of the same text unify, another text does not
+    u = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_put_string_chars(ld, t, _cf_b("same"))
+    @test LK.PL_put_string_chars(ld, u, _cf_b("same"))
+    @test LK.PL_unify(ld, t, u)
+    @test LK.PL_put_string_chars(ld, u, _cf_b("other"))
+    @test !LK.PL_unify(ld, t, u)
+end
+
+@testset "PL_put_list_(n)codes / (n)chars (pl-fli.c:3194-3260)" begin
+    _, ld, _ = _cf_engine()
+    t = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_put_list_codes(ld, t, _cf_b("abc"))
+    @test _cf_list(ld, t) == [97, 98, 99]
+    @test LK.PL_put_list_ncodes(ld, t, 2, _cf_b("abc"))     # only the first len codes
+    @test _cf_list(ld, t) == [97, 98]
+    # len == 0: setHandle(t, ATOM_nil)
+    @test LK.PL_put_list_ncodes(ld, t, 0, _cf_b("abc"))
+    @test LK.PL_get_nil(ld, t)
+    @test _cf_list(ld, t) == Any[]
+    @test LK.PL_put_list_ncodes(ld, t, 1, _cf_b("z"))       # one cell, its tail []
+    @test _cf_list(ld, t) == [122]
+    # `(intptr_t)*chars & 0xff`: a byte above 0x7f is a code 128..255 (0xE9 is 233)
+    @test LK.PL_put_list_ncodes(ld, t, 2, UInt8[0x61, 0xE9])
+    @test _cf_list(ld, t) == [97, 233]
+    # a NUL byte is the code 0 of a code list (strlen ends the _codes form at it)
+    @test LK.PL_put_list_ncodes(ld, t, 3, UInt8[0x61, 0x00, 0x62])
+    @test _cf_list(ld, t) == [97, 0, 98]
+    @test LK.PL_put_list_codes(ld, t, UInt8[0x61, 0x00, 0x62])
+    @test _cf_list(ld, t) == [97]
+
+    @test LK.PL_put_list_chars(ld, t, _cf_b("abc"))
+    @test _cf_list(ld, t) == [:a, :b, :c]
+    @test LK.PL_put_list_nchars(ld, t, 2, _cf_b("abc"))
+    @test _cf_list(ld, t) == [:a, :b]
+    @test LK.PL_put_list_nchars(ld, t, 0, _cf_b("abc"))
+    @test LK.PL_get_nil(ld, t)
+    @test LK.PL_put_list_chars(ld, t, UInt8[0x61, 0x00, 0x62])   # strlen: "a"
+    @test _cf_list(ld, t) == [:a]
+    @test LK.PL_put_list_nchars(ld, t, 2, UInt8[0x61, 0xE9])
+    @test _cf_list(ld, t) == [:a, Symbol("é")]
+    # DIVERGES (declared): the atom of the code 0 is refused (codeToAtom)
+    @test_throws LK.NotPortedError LK.PL_put_list_nchars(ld, t, 2, UInt8[0x61, 0x00])
+    # the list is a list: it is a pair and unifies with a list built by PL_cons_list_v
+    @test LK.PL_put_list_codes(ld, t, _cf_b("ab"))
+    @test LK.PL_is_pair(ld, t)
+    two = LK.PL_new_term_refs(ld, 2)
+    @test LK.PL_put_integer(ld, two, 97)
+    @test LK.PL_put_integer(ld, two + 1, 98)
+    u = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_cons_list_v(ld, u, 2, two)
+    @test LK.PL_unify(ld, t, u)
+    @test LK.PL_skip_list(ld, t) == (LK.PL_LIST, 2)
+end
+
+@testset "PL_unify_list_(n)codes / (n)chars (pl-fli.c:3637-3702)" begin
+    _, ld, _ = _cf_engine()
+    # an unbound term: put a list, then unify
+    v = _cf_var(ld)
+    @test LK.PL_unify_list_codes(ld, v, _cf_b("abc"))
+    @test _cf_list(ld, v) == [97, 98, 99]
+    v = _cf_var(ld)
+    @test LK.PL_unify_list_nchars(ld, v, 2, _cf_b("abc"))
+    @test _cf_list(ld, v) == [:a, :b]
+    # a partial list [97|T] with "ab": T is [98]
+    tl = _cf_var(ld)
+    l = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_cons_list(ld, l, _cf_int(ld, 97), tl)
+    @test LK.PL_unify_list_codes(ld, l, _cf_b("ab"))
+    @test _cf_list(ld, tl) == [98]
+    @test _cf_list(ld, l) == [97, 98]
+    # a longer list than the text: the nil of the text is not the list's tail
+    l = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_put_list_codes(ld, l, _cf_b("abc"))
+    @test !LK.PL_unify_list_codes(ld, l, _cf_b("ab"))
+    # a shorter list than the text, a different code, a non-list
+    @test !LK.PL_unify_list_codes(ld, l, _cf_b("abcd"))
+    @test !LK.PL_unify_list_codes(ld, l, _cf_b("abd"))
+    @test !LK.PL_unify_list_codes(ld, _cf_atom(ld, "foo"), _cf_b("a"))
+    # a bound list of the same text: true; the empty text on [] is true, on a list false
+    @test LK.PL_unify_list_codes(ld, l, _cf_b("abc"))
+    nil = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_put_nil(ld, nil)
+    @test LK.PL_unify_list_ncodes(ld, nil, 0, _cf_b("abc"))
+    @test !LK.PL_unify_list_ncodes(ld, l, 0, _cf_b("abc"))
+    # a byte above 0x7f is the code `byte & 0xff` (0xE9 is 233, the atom é) on the bound-list path too
+    e = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_put_list_ncodes(ld, e, 2, UInt8[0x61, 0xE9])
+    @test LK.PL_unify_list_ncodes(ld, e, 2, UInt8[0x61, 0xE9])
+    @test !LK.PL_unify_list_ncodes(ld, e, 2, UInt8[0x61, 0x69])
+    @test LK.PL_put_list_nchars(ld, e, 2, UInt8[0x61, 0xE9])
+    @test LK.PL_unify_list_nchars(ld, e, 2, UInt8[0x61, 0xE9])
+    @test !LK.PL_unify_list_nchars(ld, e, 2, UInt8[0x61, 0x69])
+    # the chars forms: a list of atoms; an integer element does not unify with an atom
+    c = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_put_list_chars(ld, c, _cf_b("xy"))
+    @test LK.PL_unify_list_chars(ld, c, _cf_b("xy"))
+    @test !LK.PL_unify_list_chars(ld, c, _cf_b("xz"))
+    # the codes 97.. are not the atoms a..
+    @test !LK.PL_unify_list_chars(ld, l, _cf_b("abc"))
+    @test !LK.PL_unify_list_codes(ld, c, _cf_b("xy"))
+    # a failed unify leaves the term references' count: the head reference is released on
+    # success
+    w = _cf_var(ld)
+    @test LK.PL_unify_list_chars(ld, w, UInt8[0x68, 0x69, 0x00, 0x6a])   # strlen: "hi"
+    @test _cf_list(ld, w) == [:h, :i]
+end
+
+@testset "PL_put_list (pl-fli.c:3360)" begin
+    _, ld, _ = _cf_engine()
+    t = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_put_list(ld, t)
+    @test LK.PL_is_pair(ld, t)
+    h, tl = LK.PL_new_term_refs(ld, 1), LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_get_list(ld, t, h, tl)
+    # setVar(*a++), setVar(*a): two fresh variables
+    @test LK.PL_is_variable(ld, h)
+    @test LK.PL_is_variable(ld, tl)
+    @test !LK.PL_is_variable(ld, t)
+    # the cell's arguments are bindable: bind the head, the tail, read the list back
+    @test LK.PL_unify_integer(ld, h, 5)
+    @test LK.PL_unify_nil(ld, tl)
+    @test _cf_list(ld, t) == [5]
+    # two puts are two different cells
+    u = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_put_list(ld, u)
+    @test LK.PL_get_arg_sz(ld, 1, u, h)
+    @test LK.PL_is_variable(ld, h)
+end
+
+@testset "PL_new_functor_sz, PL_functor_name, PL_functor_arity_sz (pl-fli.c:757)" begin
+    _, ld, _ = _cf_engine()
+    f = LK.PL_new_functor_sz(ld, _cfa("pn5_f"), 3)
+    # lookupFunctorDef: one functor per name/arity
+    @test f == _cf_fd(ld, "pn5_f", 3)
+    @test f == LK.PL_new_functor_sz(ld, _cfa("pn5_f"), 3)
+    @test f != LK.PL_new_functor_sz(ld, _cfa("pn5_f"), 2)
+    @test f != LK.PL_new_functor_sz(ld, _cfa("pn5_g"), 3)
+    @test lk_name(LK.PL_functor_name(ld, f)) == :pn5_f
+    @test LK.PL_functor_arity_sz(ld, f) == 3
+    # arity 0: a functor of arity 0 is its own
+    f0 = LK.PL_new_functor_sz(ld, _cfa("pn5_f"), 0)
+    @test f0 != f
+    @test LK.PL_functor_arity_sz(ld, f0) == 0
+    @test lk_name(LK.PL_functor_name(ld, f0)) == :pn5_f
+    # a built-in functor: '[|]'/2 is FUNCTOR_dot2
+    @test LK.PL_new_functor_sz(ld, _cfa("[|]"), 2) == ld.functor_dot2
+    @test lk_name(LK.PL_functor_name(ld, ld.functor_dot2)) == LK.LIST_CONS_NAME
+    @test LK.PL_functor_arity_sz(ld, ld.functor_dot2) == 2
+    # the functor builds a term PL_is_functor finds
+    t = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_cons_functor(ld, t, f, _cf_int(ld, 1), _cf_int(ld, 2), _cf_int(ld, 3))
+    @test LK.PL_is_functor(ld, t, _cfa("pn5_f"), 3)
+end
+
+@testset "PL_get_compound_name_arity_sz (pl-fli.c:2550)" begin
+    _, ld, _ = _cf_engine()
+    t = LK.PL_new_term_refs(ld, 1)
+    h2 = _cf_fd(ld, "pn5_h", 2)
+    @test LK.PL_cons_functor(ld, t, h2, _cf_int(ld, 1), _cf_atom(ld, "a"))
+    na = LK.PL_get_compound_name_arity_sz(ld, t)
+    @test na !== nothing
+    @test lk_name(na[1]) == :pn5_h
+    @test na[2] == 2
+    # a compound only: an atom (PL_get_name_arity's name/0) is no compound, nor are a
+    # number, a variable, []
+    @test LK.PL_get_compound_name_arity_sz(ld, _cf_atom(ld, "pn5_h")) === nothing
+    # the difference, pinned
+    @test LK.PL_get_name_arity(ld, _cf_atom(ld, "pn5_h")) !== nothing
+    @test LK.PL_get_compound_name_arity_sz(ld, _cf_int(ld, 3)) === nothing
+    @test LK.PL_get_compound_name_arity_sz(ld, _cf_float(ld, 1.5)) === nothing
+    @test LK.PL_get_compound_name_arity_sz(ld, _cf_var(ld)) === nothing
+    n = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_put_nil(ld, n)
+    @test LK.PL_get_compound_name_arity_sz(ld, n) === nothing
+    # a list cell is the compound '[|]'/2
+    l = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_put_list_codes(ld, l, _cf_b("ab"))
+    na = LK.PL_get_compound_name_arity_sz(ld, l)
+    @test na !== nothing && lk_name(na[1]) == Symbol("[|]") && na[2] == 2
+    # a bound variable is followed
+    v = _cf_var(ld)
+    @test LK.PL_unify(ld, v, t)
+    na = LK.PL_get_compound_name_arity_sz(ld, v)
+    @test na !== nothing && lk_name(na[1]) == :pn5_h && na[2] == 2
+end
+
+@testset "PL_get_arg_sz (pl-fli.c:2666)" begin
+    _, ld, _ = _cf_engine()
+    t = LK.PL_new_term_refs(ld, 1)
+    p3 = _cf_fd(ld, "pn5_p", 3)
+    @test LK.PL_cons_functor(ld, t, p3, _cf_int(ld, 10), _cf_atom(ld, "b"), _cf_var(ld))
+    a = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_get_arg_sz(ld, 1, t, a)
+    @test LK.PL_get_integer(ld, a) == 10
+    @test LK.PL_get_arg_sz(ld, 2, t, a)
+    @test _cf_atomname(ld, a) == :b
+    @test LK.PL_get_arg_sz(ld, 3, t, a)
+    @test LK.PL_is_variable(ld, a)
+    # `index > 0` and `--index < arity`: 0 and arity + 1 are false, and `a` is left as it
+    # was
+    @test LK.PL_put_integer(ld, a, 77)
+    @test !LK.PL_get_arg_sz(ld, 0, t, a)
+    @test !LK.PL_get_arg_sz(ld, 4, t, a)
+    @test !LK.PL_get_arg_sz(ld, 100, t, a)
+    @test LK.PL_get_integer(ld, a) == 77
+    # not a compound: an atom, a number, a variable, []
+    @test !LK.PL_get_arg_sz(ld, 1, _cf_atom(ld, "pn5_p"), a)
+    @test !LK.PL_get_arg_sz(ld, 1, _cf_int(ld, 3), a)
+    @test !LK.PL_get_arg_sz(ld, 1, _cf_var(ld), a)
+    # the argument is the SAME variable: binding it through `a` binds the term's argument
+    @test LK.PL_get_arg_sz(ld, 3, t, a)
+    @test LK.PL_unify_integer(ld, a, 9)
+    b = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_get_arg_sz(ld, 3, t, b)
+    @test LK.PL_get_integer(ld, b) == 9
+    # agrees with _PL_get_arg inside the arity
+    for i in 1:3
+        @test LK.PL_get_arg_sz(ld, i, t, a) == LK._PL_get_arg(ld, i, t, b)
+    end
+end
+
+@testset "PL_put_uint64, PL_get_uint64(_ex), PL_get_uintptr (pl-fli.c:2367)" begin
+    _, ld, _ = _cf_engine()
+    t = LK.PL_new_term_refs(ld, 1)
+    for i in (UInt64(0), UInt64(5), UInt64(typemax(Int64)))
+        @test LK.PL_put_uint64(ld, t, i)
+        @test LK.PL_get_uint64(ld, t) === i
+        @test LK.PL_get_uint64_ex(ld, t) === i
+        @test LK.PL_get_uintptr(ld, t) === UInt(i)
+        # up to Int64's maximum a plain integer
+        @test LK.PL_get_int64(ld, t) == Int(i)
+        @test LK.PL_is_integer(ld, t)
+    end
+    # past Int64's maximum the value is a big integer: a term type with no BigInt payload
+    # refuses it (declared interim,
+    # `_put_big`: an ArgumentError, never a wrong value); one with the payload reads it back
+    if LK._holds_payload(_CF, BigInt)
+        for i in (UInt64(typemax(Int64)) + 1, typemax(UInt64))
+            @test LK.PL_put_uint64(ld, t, i)
+            @test LK.PL_get_uint64(ld, t) === i
+            @test LK.PL_get_uint64_ex(ld, t) === i
+            @test LK.PL_get_int64(ld, t) === nothing        # not an int64
+            @test LK.PL_get_uintptr(ld, t) === nothing      # PL_get_int64 fails
+            @test LK.PL_is_integer(ld, t)
+        end
+    else
+        @test_throws ArgumentError LK.PL_put_uint64(ld, t, typemax(UInt64))
+    end
+    # a negative integer: false, and with _ex domain_error(not_less_than_zero, -1)
+    m = _cf_int(ld, -1)
+    @test LK.PL_get_uint64(ld, m) === nothing
+    @test LK.PL_get_uintptr(ld, m) === nothing
+    @test LK.PL_exception(ld, 0) == 0                       # the plain form raises nothing
+    @test LK.PL_get_uint64_ex(ld, m) === nothing
+    @test _cf_formal(ld)[1:2] == ("domain_error", "not_less_than_zero")
+    m = _cf_int(ld, typemin(Int64))                         # a value-table integer
+    @test LK.PL_get_uint64(ld, m) === nothing
+    @test LK.PL_get_uint64_ex(ld, m) === nothing
+    @test _cf_formal(ld)[1:2] == ("domain_error", "not_less_than_zero")
+    # no integer: false; with _ex type_error(integer, X), instantiation_error for a variable
+    for x in (_cf_atom(ld, "a"), _cf_float(ld, 1.0))
+        @test LK.PL_get_uint64(ld, x) === nothing
+        @test LK.PL_exception(ld, 0) == 0
+        @test LK.PL_get_uint64_ex(ld, x) === nothing
+        @test _cf_formal(ld)[1:2] == ("type_error", "integer")
+    end
+    v = _cf_var(ld)
+    @test LK.PL_get_uint64(ld, v) === nothing
+    @test LK.PL_exception(ld, 0) == 0
+    @test LK.PL_get_uint64_ex(ld, v) === nothing
+    @test _cf_formal(ld)[1] == "instantiation_error"
+    # a bound variable is followed
+    @test LK.PL_unify_integer(ld, v, 42)
+    @test LK.PL_get_uint64(ld, v) === UInt64(42)
+end
+
+@testset "PL_term_type (pl-fli.c:4584)" begin
+    _, ld, _ = _cf_engine()
+    @test LK.PL_term_type(ld, _cf_var(ld)) == LK.PL_VARIABLE
+    @test LK.PL_term_type(ld, _cf_atom(ld, "a")) == LK.PL_ATOM
+    @test LK.PL_term_type(ld, _cf_int(ld, 5)) == LK.PL_INTEGER
+    # a value-table integer
+    @test LK.PL_term_type(ld, _cf_int(ld, typemax(Int64))) == LK.PL_INTEGER
+    @test LK.PL_term_type(ld, _cf_float(ld, 1.5)) == LK.PL_FLOAT
+    t = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_put_string_chars(ld, t, _cf_b("s"))
+    @test LK.PL_term_type(ld, t) == LK.PL_STRING
+    @test LK.PL_put_nil(ld, t)
+    # [] is no text atom: PL_NIL, not PL_ATOM
+    @test LK.PL_term_type(ld, t) == LK.PL_NIL
+    @test LK.PL_put_list_codes(ld, t, _cf_b("ab"))
+    @test LK.PL_term_type(ld, t) == LK.PL_LIST_PAIR
+    @test LK.PL_put_list(ld, t)
+    @test LK.PL_term_type(ld, t) == LK.PL_LIST_PAIR
+    @test LK.PL_cons_functor(ld, t, _cf_fd(ld, "pn5_t", 2), _cf_int(ld, 1), _cf_int(ld, 2))
+    @test LK.PL_term_type(ld, t) == LK.PL_TERM
+    # upstream tests only `fd->name == ATOM_dict`: dict/3 (key-value pairs plus the tag)
+    # is a PL_DICT
+    tag, one, key = _cf_atom(ld, "tag"), _cf_int(ld, 1), _cf_atom(ld, "k")
+    @test LK.PL_cons_functor(ld, t, _cf_fd(ld, "dict", 3), tag, one, key)
+    @test LK.PL_term_type(ld, t) == LK.PL_DICT
+    # a compound named by another atom with the same arity is not
+    @test LK.PL_cons_functor(ld, t, _cf_fd(ld, "pn5_d", 3), tag, one, key)
+    @test LK.PL_term_type(ld, t) == LK.PL_TERM
+    # a blob that is no text atom: PL_BLOB
+    b = LK.PL_new_blob(ld, UInt8[1, 2, 3], 3, LK.PL_blob_t(LK.PL_BLOB_UNIQUE, "pn5_blob"))
+    @test LK.PL_put_atom(ld, t, b)
+    @test LK.PL_term_type(ld, t) == LK.PL_BLOB
+    # a variable is PL_VARIABLE until it is bound; then the type of its value
+    v = _cf_var(ld)
+    @test LK.PL_term_type(ld, v) == LK.PL_VARIABLE
+    @test LK.PL_unify_integer(ld, v, 3)
+    @test LK.PL_term_type(ld, v) == LK.PL_INTEGER
+    # the constants are SWI-Prolog.h's
+    @test (LK.PL_VARIABLE, LK.PL_ATOM, LK.PL_INTEGER) == (1, 2, 3)
+    @test (LK.PL_RATIONAL, LK.PL_FLOAT, LK.PL_STRING) == (4, 5, 6)
+    @test (LK.PL_TERM, LK.PL_NIL, LK.PL_BLOB) == (7, 8, 9)
+    @test (LK.PL_LIST_PAIR, LK.PL_DICT) == (10, 44)
+end
+
+@testset "PL_put/get/unify_pointer, PL_cvt_o_address (pl-fli.c:2489, 3304, 3848, 1433)" begin
+    _, ld, _ = _cf_engine()
+    t = LK.PL_new_term_refs(ld, 1)
+    # the kernel's pointers are integers: a put pointer is read back
+    @test LK.PL_put_pointer(ld, t, 123456)
+    @test LK.PL_get_pointer(ld, t) == 123456
+    @test LK.PL_get_int64(ld, t) == 123456
+    @test LK.PL_term_type(ld, t) == LK.PL_INTEGER
+    # a negative int64 and the largest one are pointers too (64 bits: no mask)
+    @test LK.PL_put_pointer(ld, t, -5)
+    @test LK.PL_get_pointer(ld, t) == -5
+    @test LK.PL_put_pointer(ld, t, typemax(Int64))
+    @test LK.PL_get_pointer(ld, t) == typemax(Int64)
+    # PL_get_pointer reads integers only (no atom, no float, no unbound variable)
+    @test LK.PL_get_pointer(ld, _cf_atom(ld, "ptr6_a")) === nothing
+    @test LK.PL_get_pointer(ld, _cf_float(ld, 1.5)) === nothing
+    @test LK.PL_get_pointer(ld, _cf_var(ld)) === nothing
+    # PL_unify_pointer: binds a variable, agrees with an equal integer, fails on another
+    v = _cf_var(ld)
+    @test LK.PL_unify_pointer(ld, v, 4242)
+    @test LK.PL_get_pointer(ld, v) == 4242
+    @test LK.PL_unify_pointer(ld, v, 4242)
+    @test !LK.PL_unify_pointer(ld, v, 4243)
+    @test !LK.PL_unify_pointer(ld, _cf_atom(ld, "ptr6_b"), 4242)
+    @test LK.PL_exception(ld, 0) == 0                     # unify_int64_ex(..., false): no type error
+    @test LK.PL_unify_pointer(ld, _cf_int(ld, 7), 7)
+    @test !LK.PL_unify_pointer(ld, _cf_int(ld, 7), 8)
+    # the word above the tagged range is a plain integer, as PL_unify_int64's
+    w = _cf_var(ld)
+    @test LK.PL_unify_pointer(ld, w, typemax(Int64))
+    @test LK.PL_get_pointer(ld, w) == typemax(Int64)
+    # PL_cvt_o_address(address, term): the address first, then the term
+    p = _cf_var(ld)
+    @test LK.PL_cvt_o_address(ld, 99, p)
+    @test LK.PL_get_pointer(ld, p) == 99
+    @test !LK.PL_cvt_o_address(ld, 100, p)
+    @test !LK.PL_cvt_o_address(ld, 99, _cf_atom(ld, "ptr6_c"))
+end
+
+@testset "PL_get_text_as_atom (pl-fli.c:2234)" begin
+    _, ld, _ = _cf_engine()
+    # an atom is returned as it is, whatever the flags (even none)
+    a = LK.PL_get_text_as_atom(ld, _cf_atom(ld, "tx6_a"), UInt32(0))
+    @test a !== nothing && lk_name(a) == :tx6_a
+    # a string under CVT_STRING; not without it
+    s = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_put_string_chars(ld, s, _cf_b("tx6 s"))
+    r = LK.PL_get_text_as_atom(ld, s, UInt32(LK.CVT_STRING))
+    @test r !== nothing && lk_name(r) == Symbol("tx6 s")
+    @test LK.PL_get_text_as_atom(ld, s, UInt32(LK.CVT_ATOM)) === nothing
+    # an integer under CVT_INTEGER: the atom of its digits
+    i = LK.PL_get_text_as_atom(ld, _cf_int(ld, 42), UInt32(LK.CVT_INTEGER))
+    @test i !== nothing && lk_name(i) == Symbol("42")
+    @test LK.PL_get_text_as_atom(ld, _cf_int(ld, 42), UInt32(LK.CVT_STRING)) === nothing
+    # a code list under CVT_LIST, a text of the same characters is one atom
+    l = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_put_list_codes(ld, l, _cf_b("tx6"))
+    c = LK.PL_get_text_as_atom(ld, l, UInt32(LK.CVT_LIST))
+    @test c !== nothing && lk_name(c) == :tx6
+    @test LK.PL_get_text_as_atom(ld, l, UInt32(LK.CVT_STRING)) === nothing
+    # a variable has no text
+    @test LK.PL_get_text_as_atom(ld, _cf_var(ld), UInt32(LK.CVT_ALL)) === nothing
+    # one text, one atom: the same index as the atom the symbol makes
+    @test LK.PL_atom_index(ld, c) == LK.PL_atom_index(ld, _cfa("tx6"))
+end
+
+@testset "PL_new_module, PL_context, PL_get_module (pl-fli.c:4738-4755, 2617)" begin
+    gd, ld, _ = _cf_engine()
+    # an existing module is found, a new one made once
+    @test LK.PL_new_module(ld, _cfa("user")).index == LK.MODULE_user(gd).index
+    m = LK.PL_new_module(ld, _cfa("md6_new"))
+    @test lk_name(LK.PL_module_name(m)) == :md6_new
+    @test LK.PL_new_module(ld, _cfa("md6_new")).index == m.index
+    @test m.index != LK.MODULE_user(gd).index
+    # PL_context outside a foreign predicate (no environment frame): user
+    @test ld.environment_frame == 0
+    @test LK.PL_context(ld).index == LK.MODULE_user(gd).index
+    # inside a frame whose context module is set (FR_CONTEXT): that module, as contextModule(fr) reads it
+    # (a pool frame record no query owns, as test_gc_driver.jl's `environment_frame = 1`; put back after)
+    fr = ld.frames[1]
+    saved_fr = (fr.flags, fr.context)
+    try
+        LK.setContextModule!(fr, m.index)
+        ld.environment_frame = 1
+        @test LK.PL_context(ld).index == m.index
+    finally
+        ld.environment_frame = 0
+        fr.flags, fr.context = saved_fr
+    end
+    @test LK.PL_context(ld).index == LK.MODULE_user(gd).index
+    # PL_get_module: the module an atom names (made if there is none), nothing for a non-atom
+    g = LK.PL_get_module(ld, _cf_atom(ld, "md6_new"))
+    @test g !== nothing && g.index == m.index
+    g2 = LK.PL_get_module(ld, _cf_atom(ld, "md6_other"))
+    @test g2 !== nothing && lk_name(LK.PL_module_name(g2)) == :md6_other
+    @test g2.index != m.index
+    @test LK.PL_get_module(ld, _cf_int(ld, 3)) === nothing
+    @test LK.PL_get_module(ld, _cf_var(ld)) === nothing
+end
+
+@testset "PL_cvt_encoding, PL_cvt_set_encoding (pl-fli.c:1152-1167)" begin
+    # sp_encoding starts as REP_UTF8 and is process-wide: put back at the end
+    @test (LK.REP_ISO_LATIN_1, LK.REP_UTF8, LK.REP_MB) ==
+        (0x00000000, 0x00100000, 0x00200000)
+    saved = LK.PL_cvt_encoding()
+    @test saved == LK.REP_UTF8                         # the initial value (nothing else sets it)
+    try
+        LK._sp_encoding[] = LK.REP_UTF8
+        @test LK.PL_cvt_encoding() == LK.REP_UTF8
+        @test LK.PL_cvt_set_encoding(LK.REP_ISO_LATIN_1)
+        @test LK.PL_cvt_encoding() == LK.REP_ISO_LATIN_1
+        @test LK.PL_cvt_set_encoding(LK.REP_MB)
+        @test LK.PL_cvt_encoding() == LK.REP_MB
+        # any other value is refused and edits nothing
+        @test !LK.PL_cvt_set_encoding(UInt32(0x00300000))
+        @test !LK.PL_cvt_set_encoding(UInt32(1))
+        @test LK.PL_cvt_encoding() == LK.REP_MB
+        @test LK.PL_cvt_set_encoding(LK.REP_UTF8)
+        @test LK.PL_cvt_encoding() == LK.REP_UTF8
+    finally
+        LK._sp_encoding[] = saved
+    end
+end
+
+@testset "PL_atom_chars/nchars/wchars/mbchars (pl-fli.c:1054-1100, 2096)" begin
+    _, ld, _ = _cf_engine()
+    # an atom is its symbol term here (`PL_atom_chars(ld, a::T)`)
+    wa = _cfa
+    narrow, wide = wa("at6"), wa("aĀ")
+    # PL_atom_chars: the name's bytes
+    @test LK.PL_atom_chars(ld, narrow)[1:3] == _cf_b("at6")
+    # PL_atom_nchars: (length, bytes) of a text atom, NULL for a wide one
+    n = LK.PL_atom_nchars(ld, narrow)
+    @test n !== nothing && n[1] == 3 && n[2][1:3] == _cf_b("at6")
+    @test LK.PL_atom_nchars(ld, wide) === nothing
+    e = LK.PL_atom_nchars(ld, wa("aé"))               # ISO Latin-1: one byte for é
+    @test e !== nothing && e[1] == 2 && e[2][1:2] == UInt8[0x61, 0xE9]
+    # a blob (not a ucs_atom) answers too, with its data
+    b = LK.PL_new_blob(ld, UInt8[1, 2, 3], 3, LK.PL_blob_t(LK.PL_BLOB_UNIQUE, "at6_blob"))
+    nb = LK.PL_atom_nchars(ld, b)
+    @test nb !== nothing && nb[1] == 3 && nb[2][1:3] == UInt8[1, 2, 3]
+    # PL_atom_wchars: the code points of a wide atom; a text atom's bytes widened; NULL for a blob
+    @test LK.PL_atom_wchars(ld, wide) == (2, UInt32[0x61, 0x100])
+    @test LK.PL_atom_wchars(ld, narrow) == (3, UInt32[0x61, 0x74, 0x36])
+    @test LK.PL_atom_wchars(ld, wa("aé")) == (2, UInt32[0x61, (0xE9 % Cchar) % UInt32])
+    @test LK.PL_atom_wchars(ld, b) === nothing
+    # PL_atom_mbchars (REP_UTF8): the UTF-8 bytes, their count; an atom without text is false
+    u = LK.PL_atom_mbchars(ld, narrow, LK.REP_UTF8)
+    @test u !== nothing && u[1] == 3 && u[2][1:3] == _cf_b("at6")
+    m = LK.PL_atom_mbchars(ld, wa("aé"), LK.REP_UTF8)
+    @test m !== nothing && m[1] == 3 && m[2][1:3] == UInt8[0x61, 0xC3, 0xA9]
+    mw = LK.PL_atom_mbchars(ld, wide, LK.REP_UTF8)
+    @test mw !== nothing && mw[1] == 3 && mw[2][1:3] == UInt8[0x61, 0xC4, 0x80]
+    @test LK.PL_atom_mbchars(ld, b, LK.REP_UTF8) === nothing
+    @test LK.PL_exception(ld, 0) == 0
+    # CVT_EXCEPTION: type_error(atom, Blob)
+    @test LK.PL_atom_mbchars(ld, b, LK.REP_UTF8 | LK.CVT_EXCEPTION) === nothing
+    @test _cf_formal(ld)[1:2] == ("type_error", "atom")
+    # neither REP_UTF8 nor REP_MB: the target is ISO Latin-1 (pl-text.c PL_mb_text)
+    l1 = LK.PL_atom_mbchars(ld, wa("aé"), UInt32(0))
+    @test l1 !== nothing && l1[1] == 2 && l1[2][1:2] == UInt8[0x61, 0xE9]
+end
+
+@testset "_PL_get_atomic (pl-fli.c:4392)" begin
+    _, ld, _ = _cf_engine()
+    a = LK._PL_get_atomic(ld, _cf_atom(ld, "ga6"))
+    @test a == LK._atom_word!(ld, _cfa("ga6"))              # `return valHandle(t)`: the word, not the value
+    @test LK._PL_get_atomic(ld, _cf_int(ld, 5)) == LK.consInt(Int64(5))
+    @test LK._value_term(ld, LK._PL_get_atomic(ld, _cf_float(ld, 1.5))) == lk_gnd(_CF, 1.5)
+    s = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_put_string_chars(ld, s, _cf_b("ga6 s"))
+    @test LK._value_term(ld, LK._PL_get_atomic(ld, s)) == lk_gnd(_CF, "ga6 s")
+    # the atomic term unifies with the reference it was read from (`PL_unify_atomic` takes the term)
+    @test LK.PL_unify_atomic(ld, s, lk_gnd(_CF, "ga6 s"))
+    # DIVERGES (declared): 0 for an unbound variable; a compound gives its word, as upstream
+    @test LK._PL_get_atomic(ld, _cf_var(ld)) == 0
+    t = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_cons_functor(ld, t, _cf_fd(ld, "ga6_f", 1), _cf_int(ld, 1))
+    @test LK._is_gcompound(LK._PL_get_atomic(ld, t))
 end

@@ -132,11 +132,9 @@ end
 "An action of the trail: a monotonic answer `node` of the trie numbered `serial`."
 _tw_act(serial::Int, node::Int) = LK.tbl_trail_answer(LK.TT_ANSWER, serial, node)
 
-"The clause reference of `cl` as a queue entry (`< 0`: minus the number in `gd.clause_refs`)."
+"The clause reference of `cl` as a queue entry (`< 0`: minus its atom word)."
 function _tw_ref!(gd, cl)::Int
-    LK.lookup_clref(gd, cl)
-
-    return -gd.clause_serials[cl]
+    return -Int(LK.blob_handle(LK.lookup_clref(gd, cl)))
 end
 
 # ── tt_has_modified_dependencies (pl-tabling.c:7405-7438) ─────────────────────────────────────────────────────────────────
@@ -236,9 +234,9 @@ end
     push!(obs, row("answer", [7]))                              # an answer node (> 0) is skipped
     ct, cn = _tw_node(ld)                                       # a complete table the monotonic one depends on
     @test LK.idg_add_child(ld, pn, cn, 0, 0)
-    cn.falsecount = 1
+    @atomic cn.falsecount = 1
     push!(obs, row("falsecount", [r1]))                         # a dependent table is invalid
-    cn.falsecount = 0
+    @atomic cn.falsecount = 0
     cn.force_reeval = true
     push!(obs, row("force", [r1]))                              # so is one forced to reevaluate
     cn.force_reeval = false
@@ -295,7 +293,7 @@ end
     push!(obs, "again=$(_tw_acts(tt, "b" => bt, "p" => plain))|$(tracked(bt))")
     LK.tt_alloc(ld, ct, 12)
     push!(obs, "alloc=$(_tw_acts(tt, "b" => bt, "p" => plain, "c" => ct))")         # tt_alloc itself does not test the policy
-    LK.tbl_trail_free(tt)
+    LK.tbl_trail_free(gd.atoms, tt)
     push!(obs, "freed=$(length(tt.tables)),$(length(tt.actions))")
     _tw_rows(
         "the trail",
@@ -535,8 +533,8 @@ end
     )
 end
 
-# ── merge_tabling_trail (pl-tabling.c:7826-7840) ──────────────────────────────────────────────────────────────────────────
-@testset "merge_tabling_trail: the nested trail's actions follow the parent's, the nested trail is emptied (pl-tabling.c:7826)" begin
+# ── merge_tabling_trail (pl-tabling.c:7813-7821) ──────────────────────────────────────────────────────────────────────────
+@testset "merge_tabling_trail: the nested trail's actions follow the parent's, its tables are not looked at (pl-tabling.c:7813)" begin
     into = LK.tbl_trail()
     from = LK.tbl_trail()
     push!(into.actions, _tw_act(1, 11), _tw_act(1, 12))
@@ -550,7 +548,7 @@ end
     LK.merge_tabling_trail(into, from)
     push!(obs, "into=$(answers(into))")
     push!(obs, "from=$(length(from.actions)),$(length(from.tables))")
-    push!(obs, "tables=$(sort(collect(Int, keys(into.tables))))")           # the nested trail's tables are dropped
+    push!(obs, "tables=$(sort(collect(Int, keys(into.tables))))")           # the nested trail's tables are not merged
     LK.merge_tabling_trail(into, from)
     push!(obs, "empty-from=$(answers(into))")
     into2 = LK.tbl_trail()
@@ -562,7 +560,7 @@ end
         "merge_tabling_trail",
         obs,
         [
-            "before=11,12|13,14", "into=11,12,13,14", "from=0,0", "tables=[100]",
+            "before=11,12|13,14", "into=11,12,13,14", "from=0,1", "tables=[100]",
             "empty-from=11,12,13,14",
             "empty-into=15|0"
         ]

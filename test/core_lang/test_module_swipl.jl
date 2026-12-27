@@ -70,7 +70,7 @@ _mod_pl(n::String) =
 function _mod_line(gd::LK.PL_global_data{_TL}, name::String)::String
     m = LK.isCurrentModule(gd.modules, _mod_atom(name))
     m === nothing && return "m $name none"
-    sup = [sym_text(gd.modules[s].atom) for s in m.supers]
+    sup = [sym_text(gd.modules[s].atom) for s in (@atomic :acquire m.supers)]
     return join(["m", name, sym_text(m.class), sup...], " ")
 end
 
@@ -294,6 +294,10 @@ const _MS_CASES = [
     ("p03", "catch(set_module(ps1:program_space(-1)), error(E, C), true), R = E-C"),
     ("p04", "catch(set_module(ps1:program_space(_)), error(E, C), true), R = E-C"),
     ("p05", "catch(set_module(foo), error(E, C), true), R = E-C"),
+    (
+        "p04b",
+        "assertz(ps2:p(1)), catch(set_module(ps2:program_space(1)), error(E, C), true), R = E-C"
+    ),
     ("p06", "catch(set_module(foo(1)), error(E, C), true), R = E-C"),
     ("p07", "catch(set_module(_), error(E, C), true), R = E-C"),
     ("p08", "catch(set_module(cs1:class(_)), error(E, C), true), R = E-C"),
@@ -396,27 +400,34 @@ const _SYNTAX = LK.M_CHARESCAPE | LK.DBLQ_STRING | LK.BQ_CODES | LK.O_RATIONAL_S
     a = LK.lookupModule(gd, _tls(:wb_a))
     @test length(gd.modules) == 4 && a.index == 4 && gd.modules[4] === a
     @test LK.lookupModule(gd, _tls(:wb_a)) === a && length(gd.modules) == 4
-    @test LK.isCurrentModule(gd.modules, _tls(:wb_a)) === a && gd.modules.names[a.name] == 4
+    @test LK.isCurrentModule(gd.modules, _tls(:wb_a)) === a && gd.modules.names[a.name] === a
     # pl-modul.c:108-120: `user`'s super is system; system has none and is class system with `unknown` = error; a name
     # starting with `$` is a system-class module under system; any other a user-class module under user. The record's
     # flags, level and counters are not answerable by swipl (class and supers are: the program's last lines).
     d = LK.lookupModule(gd, _tls("\$wb_d"))
     @test sys.level == 0 && user.level == 1 && d.level == 1 && a.level == 2
     @test sys.flags == (_SYNTAX | LK.M_SYSTEM | UInt32(LK.UNKNOWN_ERROR)) &&
-        sys.supers == Int[]
-    @test user.flags == _SYNTAX && user.supers == [sys.index]
-    @test d.flags == (_SYNTAX | LK.M_SYSTEM) && d.supers == [sys.index]
-    @test a.flags == _SYNTAX && a.supers == [user.index]
+        (@atomic :acquire sys.supers) == Int[]
+    @test user.flags == _SYNTAX && (@atomic :acquire user.supers) == [sys.index]
+    @test d.flags == (_SYNTAX | LK.M_SYSTEM) && (@atomic :acquire d.supers) == [sys.index]
+    @test a.flags == _SYNTAX && (@atomic :acquire a.supers) == [user.index]
     @test lk_eq(sys.class, _tls(:system)) && lk_eq(user.class, _tls(:user))
     @test lk_eq(d.class, _tls(:system)) && lk_eq(a.class, _tls(:user))
     for m in (sys, user, d, a)
-        @test m.file == 0 && m.line_no == 0 && m.code_size == 0 && m.code_limit == 0
+        @test m.file == 0 && m.line_no == 0 && m.code_limit == 0
+        # code_size counts the procedures setup made in the module: lookupProcedure adds SIZEOF_PROC
+        # (pl-proc.c:152), `$c_call_prolog` included (pl-ext.c:375); no clause has been added yet
+        @test m.code_size ==
+            LK.SIZEOF_PROC *
+              count(p -> p.definition.module_ == m.index, values(m.procedures); init=0)
         @test m.var_prefix == 0 && m.references == 0
         # before the boot no module has had a clause added (setLastModifiedPredicate!): initBuildIns! asserts none
         # (WHEN2 removed library/when.pl's stand-in, which had asserted into `system`)
         @test m.last_modified == 0
         @test isempty(m.public_) && isempty(m.public_order)
     end
+    @test sys.code_size > 0 && haskey(sys.procedures, (sym_key(_tls("\$c_call_prolog")), 0))
+    @test d.code_size == 0 && a.code_size == 0                     # just created: no procedure
     @test LK.getUnknownModule(gd, a) == LK.UNKNOWN_ERROR           # inherited: a → user → system
     @test LK.inheritUnknown(gd, a) == LK.UNKNOWN_ERROR
     # a name's identity is its sym_key: `[]` (reserved) and '[]' (text) are two modules, as swipl's s09/s10 rows show
@@ -435,18 +446,18 @@ end
     mk(n) = LK.lookupModule(gd, _tls(n))
     a, b, c, d = mk(:a), mk(:b), mk(:c), mk(:d)
     # 'A' prepends and 'Z' appends; a super already there is kept where it is
-    @test LK.addSuperModule(ms, ld, b, a, 'Z') && b.supers == [user.index, a.index]
-    @test LK.addSuperModule(ms, ld, b, c, 'A') && b.supers == [c.index, user.index, a.index]
-    @test LK.addSuperModule(ms, ld, b, user, 'A') &&
-        b.supers == [c.index, user.index, a.index]
+    @test LK.addSuperModule(gd, ld, b, a, 'Z') && (@atomic :acquire b.supers) == [user.index, a.index]
+    @test LK.addSuperModule(gd, ld, b, c, 'A') && (@atomic :acquire b.supers) == [c.index, user.index, a.index]
+    @test LK.addSuperModule(gd, ld, b, user, 'A') &&
+        (@atomic :acquire b.supers) == [c.index, user.index, a.index]
     # level: one more than the highest of the supers' (updateLevelModule); a, c are user's children: level 2
     @test a.level == 2 && c.level == 2 && b.level == 3
-    @test LK.addSuperModule(ms, ld, d, b, 'Z') && d.supers == [user.index, b.index] &&
+    @test LK.addSuperModule(gd, ld, d, b, 'Z') && (@atomic :acquire d.supers) == [user.index, b.index] &&
         d.level == 4
     # delete: the level is recomputed; a non-super is false and changes nothing
-    @test LK.delSuperModule(ms, d, b) && d.supers == [user.index] && d.level == 2
-    @test !LK.delSuperModule(ms, d, b) && d.supers == [user.index]
-    @test LK.addSuperModule(ms, ld, d, b, 'Z')
+    @test LK.delSuperModule(ms, d, b) && (@atomic :acquire d.supers) == [user.index] && d.level == 2
+    @test !LK.delSuperModule(ms, d, b) && (@atomic :acquire d.supers) == [user.index]
+    @test LK.addSuperModule(gd, ld, d, b, 'Z')
     # isSuperModule(s, m): s is m, a direct super, an indirect one through the LAST super (goto next) or through an
     # earlier one (the recursion)
     @test LK.isSuperModule(ms, d, d) && LK.isSuperModule(ms, b, d) &&
@@ -457,22 +468,22 @@ end
         !LK.isSuperModule(ms, a, c)
     # a cycle is refused: false, a pending exception, nothing changed
     @test ld.exception_term == 0
-    @test !LK.addSuperModule(ms, ld, a, d, 'Z') && ld.exception_term != 0
-    @test a.supers == [user.index] && a.level == 2
+    @test !LK.addSuperModule(gd, ld, a, d, 'Z') && ld.exception_term != 0
+    @test (@atomic :acquire a.supers) == [user.index] && a.level == 2
     # setSuperModule: a module with ONE super gets the new one in its place (level = s.level + 1)…
-    @test LK.setSuperModule(ms, ld, a, c) && a.supers == [c.index] && a.level == 3
+    @test LK.setSuperModule(ms, ld, a, c) && (@atomic :acquire a.supers) == [c.index] && a.level == 3
     # … one with the same super is cleared and added again; one with several is cleared, and the new one added
-    @test LK.setSuperModule(ms, ld, a, c) && a.supers == [c.index] && a.level == 3
-    @test LK.setSuperModule(ms, ld, b, a) && b.supers == [a.index] && b.level == 4
+    @test LK.setSuperModule(ms, ld, a, c) && (@atomic :acquire a.supers) == [c.index] && a.level == 3
+    @test LK.setSuperModule(ms, ld, b, a) && (@atomic :acquire b.supers) == [a.index] && b.level == 4
     # the module itself: refused (and no change)
     ld2 = LK.PL_local_data{_TL}(gd)
     @test !LK.setSuperModule(ms, ld2, b, b) && ld2.exception_term != 0 &&
-        b.supers == [a.index]
+        (@atomic :acquire b.supers) == [a.index]
     # clear: no supers, level 0
-    LK.clearSupersModule(d)
-    @test isempty(d.supers) && d.level == 0
+    LK.clearSupersModule(gd, d)
+    @test isempty((@atomic :acquire d.supers)) && d.level == 0
     LK.clearSupersModule_no_lock(b)
-    @test isempty(b.supers) && b.level == 0
+    @test isempty((@atomic :acquire b.supers)) && b.level == 0
     # a module being created has no local data: a cycle there is a Julia error (pl-modul.c's PL_warning)
     @test_throws ErrorException LK.addSuperModule_no_lock(ms, nothing, user, a, 'A')
 end
@@ -543,69 +554,54 @@ end
     @test rc === :true && lk_eq(child(ans[2], 2), lk_gnd(_TL, 42))
 end
 
-@testset "the kernel's own byte counts (D-0149 MQ3): clause words × 8 plus the clause records; the erased and the imported left out" begin
+@testset "the byte counts of a module: upstream's sizes on a 64-bit build (pl-modul.c sizeof_module)" begin
     gd, ld = _db()
     m = LK.lookupModule(gd, _tls(:bc_m))
-    @test LK.module_code_size(m) == 0 && LK.sizeof_module(m) == 0
+    # swipl: 656 for an empty module: 128 and the tables of 8 exports and 16 procedures
+    @test LK.sizeof_module(gd, ld, m) == 128 + (72 + 16 * 8) + (72 + 16 * 16) == 656
     pr = LK.lookupProcedure(_tls(:f), 1, m)
     cl = LK.compileClause(gd, ld, _tlf("f", lk_gnd(_TL, 1)), nothing, pr, m)
     LK.assertDefinition!(gd, pr.definition, cl::LK.Clause{_TL}, LK.CL_END)
     # f(1) compiles to `h_smallint 1 i_exitfact`: three words; a clause is sizeofClause(words) + SIZEOF_CREF_CLAUSE words
-    # of 8 bytes. HAND-WRITTEN: this is the kernel's own accounting (swipl's is C structs); 8 * (8 + 3 + 3) = 112
+    # of 8 bytes, 8 * (8 + 3 + 3) = 112, as in swipl
     @test length(cl.codes) == 3 && LK.sizeofClause(3) == 11 && LK.SIZEOF_CREF_CLAUSE == 3
-    @test LK.module_code_size(m) == 112
-    # a procedure record adds 16 bytes (sizeof(struct procedure)) to the module's size, not to its program size
-    @test LK.sizeof_module(m) == 112 + 16
+    # a procedure takes 24 bytes, its definition 128; swipl: 920
+    @test LK.sizeof_predicate(pr.definition) == 128 + 112
+    @test LK.sizeof_module(gd, ld, m) == 656 + 24 + 128 + 112 == 920
     # … and '$module_property'/2 answers them: size(S) the first, program_size(P) the second
     rc, ans = _call(gd, ld, "\$module_property", [_tls(:bc_m), _tlf("size", _tlv())])
-    @test rc === :true && lk_eq(child(ans[2], 2), lk_gnd(_TL, 128))
+    @test rc === :true && lk_eq(child(ans[2], 2), lk_gnd(_TL, 920))
     rc, ans = _call(
         gd, ld, "\$module_property", [_tls(:bc_m), _tlf("program_size", _tlv())]
     )
-    @test rc === :true && lk_eq(child(ans[2], 2), lk_gnd(_TL, 112))
+    # the program size is the module's record: the procedure (SIZEOF_PROC, 152) and the clause
+    @test rc === :true && lk_eq(child(ans[2], 2), lk_gnd(_TL, 152 + 112))
     cl2 = LK.compileClause(gd, ld, _tlf("f", lk_gnd(_TL, 2)), nothing, pr, m)
     LK.assertDefinition!(gd, pr.definition, cl2::LK.Clause{_TL}, LK.CL_END)
-    @test LK.module_code_size(m) == 224
-    # a procedure of ANOTHER module that this module's table holds (an import) is that module's, not counted
+    @test LK.sizeof_module(gd, ld, m) == 1032
+    # a procedure of ANOTHER module that this module's table holds (an import): the definition is that module's, not counted
     other = LK.lookupModule(gd, _tls(:bc_other))
     po = LK.lookupProcedure(_tls(:g), 1, other)
     clo = LK.compileClause(gd, ld, _tlf("g", lk_gnd(_TL, 1)), nothing, po, other)
     LK.assertDefinition!(gd, po.definition, clo::LK.Clause{_TL}, LK.CL_END)
     m.procedures[(sym_key(_tls(:g)), 1)] = po
-    @test LK.module_code_size(m) == 224 && LK.module_code_size(other) == 112
-    # the clause erased by retract stops counting at once (upstream subtracts at retract)
+    @test LK.sizeof_module(gd, ld, m) == 1032 + 24 && LK.sizeof_module(gd, ld, other) == 920
+    # an erased clause counts until clause GC takes it off the list
     cl.flags |= LK.CL_ERASED
-    @test LK.module_code_size(m) == 112
+    @test LK.sizeof_module(gd, ld, m) == 1032 + 24
 end
 
-@testset "what the kernel refuses by name: set_module(program_space(N)) with N > 0 (D-0149 MQ3)" begin
-    # swipl stores the limit (and refuses one below the module's use: permission_error(limit, program_space, M), 'Used
-    # exceeds limit'); the kernel does not keep the module's code size up to date, so it raises, naming the accounting. In a
-    # database of its own: a refusal abandons the query.
+@testset "set_module(program_space(N)): the limit is stored (pl-modul.c set_module)" begin
     gd, ld = _db()
-    err = try
-        _call(
+    for n in (1000, 0)
+        @test _call(
             gd,
             ld,
             "set_module",
-            [_tlf(":", _tls(:ps_m), _tlf("program_space", lk_gnd(_TL, 1000)))]
-        )
-        nothing
-    catch e
-        e
+            [_tlf(":", _tls(:ps_m), _tlf("program_space", lk_gnd(_TL, n)))]
+        )[1] === :true
+        @test LK.isCurrentModule(gd.modules, _tls(:ps_m)).code_limit == n
     end
-    @test err isa LK.NotPortedError{_TL} && err.step == "R2" &&
-        occursin("program_space", err.what)
-    @test lk_eq(err.culprit, _tls(:ps_m)) && ld.query == 0
-    # the limit 0 (no limit) is stored as upstream stores it
-    gd, ld = _db()
-    @test _call(
-        gd,
-        ld,
-        "set_module",
-        [_tlf(":", _tls(:ps_m), _tlf("program_space", lk_gnd(_TL, 0)))]
-    )[1] === :true
-    @test LK.isCurrentModule(gd.modules, _tls(:ps_m)).code_limit == 0
 end
 
 @testset "MODULE_parse: the source module while loading, else the typein module" begin

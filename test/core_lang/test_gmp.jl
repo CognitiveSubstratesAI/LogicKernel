@@ -1,7 +1,7 @@
 # ORIGINAL: the unit test of the pl-gmp.c ports of LEFT-ROWS4 (src/pl-gmp.jl); swipl's C interface (PL_get_mpz, put_int64, ...) is not
 # queryable from Prolog, so the expected values are the C text's own (read at the pin 18168e62) and plain arithmetic.
 # test/core_lang/test_gmp.jl — get_bigint, get_rational_no_int, get_int64, put_int64, put_uint64, PL_put_number, PL_get_mpz,
-# PL_get_mpq, PL_unify_mpz, PL_unify_mpq, mpz_init_set_si64, mpz_init_set_uint64, mpz_init_max_uint, clearGMPNumber, ensureWritableNumber,
+# PL_get_mpq, PL_unify_mpz, PL_unify_mpq, mpz_wsize, mpz_init_set_si64, mpz_init_set_uint64, mpz_init_max_uint, clearGMPNumber, ensureWritableNumber,
 # and get_rational after its refactor to call get_rational_no_int. NOT RUN when written (edit-only lane, nothing compiled).
 using Test, LogicKernel
 const LK = LogicKernel
@@ -182,4 +182,17 @@ end
     t5 = LK.PL_new_term_ref(ld)
     LK.PL_put_atom(ld, t5, lk_sym(_G, :a))
     @test LK.PL_get_mpq(ld, t5) === nothing
+end
+
+@testset "pl-gmp.c: mpz_wsize (the limbs of an mpz in words, GMP build: 64-bit limbs)" begin
+    # pl-gmp.c:432-445 (O_GMP): wsz = (8*abs(_mp_size) + 7) / 8 = the limb count; 0 has no limbs
+    @test LK.mpz_wsize(BigInt(0))[1] == 0
+    @test LK.mpz_wsize(BigInt(1))[1] == 1
+    @test LK.mpz_wsize(BigInt(-1))[1] == 1
+    @test LK.mpz_wsize(BigInt(2)^64 - 1)[1] == 1
+    @test LK.mpz_wsize(BigInt(2)^64)[1] == 2
+    @test LK.mpz_wsize(-(BigInt(2)^64))[1] == 2
+    @test LK.mpz_wsize(BigInt(10)^20)[1] == 2                       # 10^20 < 2^67: two limbs (the external record's cells: 2 + 1 + 2)
+    @test LK.mpz_wsize(BigInt(2)^128 - 1)[1] == 2
+    @test LK.mpz_wsize(BigInt(2)^128)[1] == 3
 end

@@ -31,16 +31,15 @@ MUTANTS = [
         new='        if true                                         # if ( !ld->thread.sig_head )',
     ),
     dict(
-        id='T10-M2 the recorded goal of a queued signal is erased at once (EQUIVALENT, declared, pending audit: equivalent in every sequential run, differs only through a race)',
+        id='T10-M2 the recorded goal of a queued signal is erased at once (KILL T10 r08: the queued goal loses its atom references)',
         file=T,
-        old='        sg = nothing\n        raiseGcSignal!(tld, SIG_THREAD_SIGNAL)',
-        new='        raiseGcSignal!(tld, SIG_THREAD_SIGNAL)',
-        equivalent="src/pl-thread.jl:6776 (pl_thread_signal2_va): with `sg` kept, the line `PL_erase(sg.goal::record{T})` runs, and PL_erase is `Nothing = nothing` (src/pl-fli.jl:2602), `sg` is not read after it; the typeassert holds while `sg.goal` is the record made at 6738. NAMED RACE: `sg` is already linked into the target's queue (6761-6767), executeThreadSignals (src/pl-thread.jl:7012-7056) takes no L_THREAD and sets `sg.goal = nothing` (7034); a target on another Julia thread that takes the node before the check at 6776 makes the typeassert a TypeError with L_THREAD held. Every signal of test_thr_t10_class_a_swipl.jl goes to the calling thread (raiseGcSignal! only sets two bit fields), so no test can reach the window; a CAUGHT here would be that race, not a deterministic kill (EQUIV1 arguments.md)",
+        old='        sg = nothing\n        raiseSignal(tld, SIG_THREAD_SIGNAL)',
+        new='        raiseSignal(tld, SIG_THREAD_SIGNAL)',
     ),
     dict(
         id='T10-M3 thread_signal/2 raises no signal (KILL T10 r01, b7)',
         file=T,
-        old='        raiseGcSignal!(tld, SIG_THREAD_SIGNAL)          # raiseSignal(ld, SIG_THREAD_SIGNAL)\n',
+        old='        raiseSignal(tld, SIG_THREAD_SIGNAL)          # raiseSignal(ld, SIG_THREAD_SIGNAL)\n',
         new='',
     ),
     dict(
@@ -58,14 +57,14 @@ MUTANTS = [
     dict(
         id='T10-M6 unblocking raises the signal only when none was blocked (KILL T10 r04)',
         file=T,
-        old='    unblocked != 0 && raiseGcSignal!(ld, SIG_THREAD_SIGNAL)\n',
-        new='    unblocked == 0 && raiseGcSignal!(ld, SIG_THREAD_SIGNAL)\n',
+        old='    unblocked != 0 && raiseSignal(ld, SIG_THREAD_SIGNAL)\n',
+        new='    unblocked == 0 && raiseSignal(ld, SIG_THREAD_SIGNAL)\n',
     ),
     dict(
         id='T10-M7 updatePendingThreadSignals raises for a blocked signal (KILL T10 r04)',
         file=T,
-        old='        if !sg.blocked\n            raiseGcSignal!(ld, SIG_THREAD_SIGNAL)\n            break',
-        new='        if sg.blocked\n            raiseGcSignal!(ld, SIG_THREAD_SIGNAL)\n            break',
+        old='        if !sg.blocked\n            raiseSignal(ld, SIG_THREAD_SIGNAL)\n            break',
+        new='        if sg.blocked\n            raiseSignal(ld, SIG_THREAD_SIGNAL)\n            break',
     ),
     dict(
         id='T10-M8 cleanThreadSignals drops the live signals (KILL T10 r01, r05)',
@@ -82,7 +81,7 @@ MUTANTS = [
     dict(
         id='T10-M10 sig_remove removes nothing from the queue (KILL T10 r02)',
         file=T,
-        old='                sg.goal = nothing\n                PL_erase(rec)\n',
+        old='                sg.goal = nothing\n                PL_erase(ld, rec)\n',
         new='',
     ),
     dict(

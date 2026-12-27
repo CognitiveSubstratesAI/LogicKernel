@@ -12,6 +12,7 @@ using Test, LogicKernel
 # TERM TYPES PER CHUNK: ALL — src/pl-srcfile.jl, src/pl-qlf.jl: the source-file table holds atoms of the term type; the qlf rows ride the stream layer
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const LK = LogicKernel
+include(joinpath(@__DIR__, "..", "fatal_seam.jl"))      # `fatal_text`: the process end, behind the halt seam
 include(joinpath(@__DIR__, "rules_common.jl"))        # `_R` (= `lk_term_type(Union{Int64, Float64, String})`), `_rs`, `_rf`, `_RDB_unbooted`
 
 "A fresh unbooted database and its engine."
@@ -224,20 +225,21 @@ end
     @test LK.indexToSourceFile(gd2, 1) === n
 end
 
-@testset "LOCKSRCFILE / UNLOCKSRCFILE (pl-srcfile.c): the reference is counted" begin
-    gd, _ = _sq_db()
+@testset "LOCKSRCFILE / UNLOCKSRCFILE (pl-srcfile.c): the reference is counted, the mutex is held" begin
+    gd, ld = _sq_db()
     a = _sq_file(gd, "/lr13/a")
-    @test a.references == 0
+    refs() = @atomic a.references
+    @test refs() == 0
+    LK.acquireSourceFile(a)                                                       # the caller's
     @test LK.LOCKSRCFILE(a) === nothing
-    @test a.references == 1
+    @test refs() == 2 && a.mutex.lock_count == 1
+    @test_throws ErrorException LK.countingMutexLock(a.mutex)                                   # not recursive, as upstream's
+    @test LK.UNLOCKSRCFILE(gd, ld, a) === nothing
+    @test refs() == 1 && a.mutex.lock_count == 0
     LK.LOCKSRCFILE(a)
-    @test a.references == 2
-    @test LK.UNLOCKSRCFILE(a) === nothing
-    @test a.references == 1
-    LK.UNLOCKSRCFILE(a)
-    @test a.references == 0
-    @test a.magic == LK.SF_MAGIC                                                  # releaseSourceFile here does not destroy (TEMPORARY DIVERGES)
-    @test_throws ErrorException LK.UNLOCKSRCFILE(a)                               # a release with no reference: upstream's "Oops" is an internal error here
+    @test LK.UNLOCKSRCFILE(a) === nothing                                         # the form of a file that is not empty
+    @test refs() == 1 && a.mutex.lock_count == 0
+    @test a.magic == LK.SF_MAGIC
 end
 
 # ---- clearSourceAdmin: `system:'$clear_source_admin'(Name)` through PL_call_predicate (pl-srcfile.c clearSourceAdmin)
@@ -364,40 +366,20 @@ end
     @test ld.qlf_write_state === nothing
     a = _rs("lr13_atom")
     w = LK.Sopenmem(Ref{Union{Nothing, Vector{UInt8}}}(nothing), Ref(0), "w")
-    err = try
-        LK.PL_qlf_put_atom(ld, a, w)
-        nothing
-    catch e
-        e
-    end
-    @test err isa ErrorException
-    @test err.msg == "PL_qlf_put_atom() can only be used from a blob save function"
+    @test fatal_text(() -> LK.PL_qlf_put_atom(ld, a, w), ld) ==
+        "PL_qlf_put_atom() can only be used from a blob save function"
     LK.Sclose(w)
 
     s = LK.Sopen_string(Vector{UInt8}(codeunits("abc")), 3, "r")
-    err = try
-        LK.PL_qlf_get_atom(ld, s)
-        nothing
-    catch e
-        e
-    end
-    @test err isa ErrorException
-    @test err.msg ==
+    @test fatal_text(() -> LK.PL_qlf_get_atom(ld, s), ld) ==
         "PL_qlf_get_atom() can only be used from a blob load function (at index -1)"  # `%ld` of Stell(s): Sopen_string's
     # Sstringfunctions has no seek function (pl-stream.c:4431) and the stream no `position`, so Stell64 is -1 (EINVAL) at the pin, whatever was read
     LK.Sgetc(s)
     @test LK.Stell(s) == -1
     s.position = s.posbuf                                                                              # a stream that keeps its position: Stell is byteno
     s.posbuf.byteno = 1
-    err = try
-        LK.PL_qlf_get_atom(ld, s)
-        nothing
-    catch e
-        e
-    end
-    @test err isa ErrorException &&
-        err.msg ==
-          "PL_qlf_get_atom() can only be used from a blob load function (at index 1)"
+    @test fatal_text(() -> LK.PL_qlf_get_atom(ld, s), ld) ==
+        "PL_qlf_get_atom() can only be used from a blob load function (at index 1)"
     LK.Sclose(s)
 end
 
@@ -406,6 +388,30 @@ end
     @test LK.qlfCleanup(ld) === nothing
     @test ld.qlf_write_state === nothing
     @test LK.qlfCleanup(ld) === nothing                                           # idempotent
+end
+
+@testset "qlfCleanup (pl-qlf.c:4826-4857) with states open: each half-written file is removed, the parents are walked, the states are dropped" begin
+    gd, ld = _sq_db()
+    mktempdir() do d
+        p1 = joinpath(d, "half1.qlf")
+        p2 = joinpath(d, "half2.qlf")
+        write(p1, "x")
+        write(p2, "y")
+        st1 = LK.wic_state{_R}()                    # the outer state: a file under construction
+        st1.mkWicFile = p1
+        st2 = LK.wic_state{_R}()                    # the inner state: none (a state over a stream, `$open_wic`)
+        st2.parent = st1
+        st3 = LK.wic_state{_R}()                    # the innermost: a file under construction
+        st3.mkWicFile = p2
+        st3.parent = st2
+        ld.qlf_write_state = st3
+        @test LK.qlfCleanup(ld) === nothing
+        @test !isfile(p1) && !isfile(p2)
+        @test st1.mkWicFile === nothing && st3.mkWicFile === nothing
+        @test ld.qlf_write_state === nothing
+        @test LK.PL_exception(ld, 0) == 0
+        @test LK.qlfCleanup(ld) === nothing         # idempotent
+    end
 end
 
 @testset "mp_cpsign / mpz_hdr_size (pl-qlf.c:1175-1199)" begin

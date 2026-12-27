@@ -512,6 +512,149 @@ end
     @test shared("mgq", "gz", 0) == 3
 end
 
+# S13BH: `'$foreign_predicate_source'/2`, `'$require'/1` and `'$default_predicate'/2` (pl-proc.c). A second program, so the
+# MOD5a rows keep their module states. The pins are swipl 10.1.20's (this program and the driver above).
+const _MX_PS_PROGRAM = raw"""
+:- assertz(ma:p(1)).
+:- assertz(mb:q(1)).
+:- ma:export(p/1).
+:- mc:import(ma:p/1).
+:- dynamic(md:d/1).
+:- dynamic(au/0).
+:- '$set_predicate_attribute'(user:au2, autoload, true).
+"""
+
+const _MX_PS_CASES = [
+    # f01-f07: no description for a head that is not a foreign predicate (a Prolog one, an unknown one, a variable, a
+    # number, a number qualifier, a variable head in a module); the predicate is transparent
+    ("f01", raw"( '$foreign_predicate_source'(ma:p(_), _) -> R = yes ; R = no )"),
+    ("f02", raw"( '$foreign_predicate_source'(ma:nope(_), _) -> R = yes ; R = no )"),
+    ("f03", raw"( '$foreign_predicate_source'(_, _) -> R = yes ; R = no )"),
+    ("f04", raw"( '$foreign_predicate_source'(3, _) -> R = yes ; R = no )"),
+    ("f05", raw"( '$foreign_predicate_source'(1:foo, _) -> R = yes ; R = no )"),
+    ("f06", raw"( '$foreign_predicate_source'(ma:_, _) -> R = yes ; R = no )"),
+    (
+        "f07",
+        raw"( predicate_property(system:'$foreign_predicate_source'(_, _), transparent) -> R = yes ; R = no )"
+    ),
+    # r01-r10: '$require'/1 — a head of an existing module, one in a module that does not exist (`me`: the procedure goes
+    # to `user`), the errors of a head, an atom, a built-in seen from a module that does not exist, and that an undefined
+    # procedure made this way is no current predicate
+    ("r01", raw"( '$require'(ma:p(_)) -> R = yes ; R = no )"),
+    ("r02", raw"( '$require'(ma:rq(_)) -> R = yes ; R = no )"),
+    ("r03", raw"( '$require'(me:zz(_)) -> R = yes ; R = no )"),
+    ("r04", raw"'$require'(_), R = yes"),
+    ("r05", raw"'$require'(3), R = yes"),
+    ("r06", raw"'$require'(\"s\"), R = yes"),
+    ("r07", raw"( '$require'(zz9) -> R = yes ; R = no )"),
+    ("r08", raw"( '$require'(me2:atom(_)) -> R = yes ; R = no )"),
+    ("r09", raw"( predicate_property(ma:rq(_), defined) -> R = yes ; R = no )"),
+    (
+        "r10",
+        raw"( predicate_property(system:'$require'(_), transparent) -> R = yes ; R = no )"
+    ),
+    # d01-d16: '$default_predicate'/2 — an import shares the definition (both ways, and of a built-in), different
+    # definitions, an unknown predicate on either side (the second is not looked at when the first is not found), the
+    # errors of each argument, a dynamic predicate, one that is visible but not defined (autoload: `au2`), and that one
+    # with an unknown second predicate
+    ("d01", raw"( '$default_predicate'(ma:p(_), mc:p(_)) -> R = yes ; R = no )"),
+    ("d02", raw"( '$default_predicate'(ma:p(_), mb:q(_)) -> R = yes ; R = no )"),
+    ("d03", raw"( '$default_predicate'(mc:p(_), ma:p(_)) -> R = yes ; R = no )"),
+    ("d04", raw"( '$default_predicate'(mb:atom(_), system:atom(_)) -> R = yes ; R = no )"),
+    ("d05", raw"( '$default_predicate'(ma:p(_), ma:nope(_)) -> R = yes ; R = no )"),
+    ("d06", raw"( '$default_predicate'(ma:nope(_), ma:p(_)) -> R = yes ; R = no )"),
+    ("d07", raw"( '$default_predicate'(ma:nope(_), 3) -> R = yes ; R = no )"),
+    ("d08", raw"'$default_predicate'(_, ma:p(_)), R = yes"),
+    ("d09", raw"'$default_predicate'(ma:p(_), 3), R = yes"),
+    ("d10", raw"'$default_predicate'(3, ma:p(_)), R = yes"),
+    ("d11", raw"( '$default_predicate'(md:d(_), md:d(_)) -> R = yes ; R = no )"),
+    ("d12", raw"( '$default_predicate'(md:d(_), ma:p(_)) -> R = yes ; R = no )"),
+    ("d13", raw"( '$default_predicate'(au2, au) -> R = yes ; R = no )"),
+    ("d14", raw"( '$default_predicate'(au, au2) -> R = yes ; R = no )"),
+    (
+        "d15",
+        raw"( predicate_property(system:'$default_predicate'(_, _), transparent) -> R = yes ; R = no )"
+    ),
+    ("d16", raw"( '$default_predicate'(au2, nope16) -> R = yes ; R = no )")
+]
+
+# KNOWN DIFFERENCE (forced, src/pl-proc.jl): swipl describes the C function of a foreign predicate ("yes"; for this goal
+# the string "pl_atom1_va() at pl-prims.c:?"); the kernel has no C address, so it fails.
+const _MX_PS_FOREIGN = (
+    "k01", raw"( '$foreign_predicate_source'(system:atom(_), _) -> R = yes ; R = no )"
+)
+
+const _MX_PS_PINNED = [
+    "ok",
+    "t_f01 c[116,95,102,48,49]/1(a[110,111])",
+    "t_f02 c[116,95,102,48,50]/1(a[110,111])",
+    "t_f03 c[116,95,102,48,51]/1(a[110,111])",
+    "t_f04 c[116,95,102,48,52]/1(a[110,111])",
+    "t_f05 c[116,95,102,48,53]/1(a[110,111])",
+    "t_f06 c[116,95,102,48,54]/1(a[110,111])",
+    "t_f07 c[116,95,102,48,55]/1(a[121,101,115])",
+    "t_r01 c[116,95,114,48,49]/1(a[121,101,115])",
+    "t_r02 c[116,95,114,48,50]/1(a[121,101,115])",
+    "t_r03 c[116,95,114,48,51]/1(a[121,101,115])",
+    "t_r04 c[116,95,114,48,52]/1(c[114,97,105,115,101,100]/1(a[105,110,115,116,97,110,116,105,97,116,105,111,110,95,101,114,114,111,114]))",
+    "t_r05 c[116,95,114,48,53]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[99,97,108,108,97,98,108,101],i3)))",
+    "t_r06 c[116,95,114,48,54]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[99,97,108,108,97,98,108,101],s[115])))",
+    "t_r07 c[116,95,114,48,55]/1(a[121,101,115])",
+    "t_r08 c[116,95,114,48,56]/1(a[121,101,115])",
+    "t_r09 c[116,95,114,48,57]/1(a[110,111])",
+    "t_r10 c[116,95,114,49,48]/1(a[121,101,115])",
+    "t_d01 c[116,95,100,48,49]/1(a[121,101,115])",
+    "t_d02 c[116,95,100,48,50]/1(a[110,111])",
+    "t_d03 c[116,95,100,48,51]/1(a[121,101,115])",
+    "t_d04 c[116,95,100,48,52]/1(a[121,101,115])",
+    "t_d05 c[116,95,100,48,53]/1(a[110,111])",
+    "t_d06 c[116,95,100,48,54]/1(a[110,111])",
+    "t_d07 c[116,95,100,48,55]/1(a[110,111])",
+    "t_d08 c[116,95,100,48,56]/1(c[114,97,105,115,101,100]/1(a[105,110,115,116,97,110,116,105,97,116,105,111,110,95,101,114,114,111,114]))",
+    "t_d09 c[116,95,100,48,57]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[99,97,108,108,97,98,108,101],i3)))",
+    "t_d10 c[116,95,100,49,48]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[99,97,108,108,97,98,108,101],i3)))",
+    "t_d11 c[116,95,100,49,49]/1(a[121,101,115])",
+    "t_d12 c[116,95,100,49,50]/1(a[110,111])",
+    "t_d13 c[116,95,100,49,51]/1(a[121,101,115])",
+    "t_d14 c[116,95,100,49,52]/1(a[110,111])",
+    "t_d15 c[116,95,100,49,53]/1(a[121,101,115])",
+    "t_d16 c[116,95,100,49,54]/1(a[110,111])"
+]
+const _MX_PS_SWIPL_FOREIGN = "t_k01 c[116,95,107,48,49]/1(a[121,101,115])"
+const _MX_PS_KERNEL_FOREIGN = "t_k01 c[116,95,107,48,49]/1(a[110,111])"
+
+function _mx_ps_file(cases)::Tuple{String, Vector{String}}
+    names = ["t_$(id)" for (id, _) in cases]
+    text =
+        _MX_PS_PROGRAM * join([
+            "t_$(id)(R) :- catch(($g), error(F, _), R = raised(F)).\n" for (id, g) in cases
+        ])
+    f = joinpath(mktempdir(), "mx_ps.pl")
+    write(f, text)
+    return f, names
+end
+
+@testset "'\$foreign_predicate_source'/2 and its neighbours, as swipl's (S13BH rows)" begin
+    f, names = _mx_ps_file(_MX_PS_CASES)
+    @test length(_MX_PS_PINNED) == length(_MX_PS_CASES) + 1
+    kl, gd, _ = _mx_kernel(f, names)
+    @test length(kl) == length(_MX_PS_PINNED)
+    for (k, p) in zip(kl, _MX_PS_PINNED)
+        @test k == p
+    end
+    # white box (swipl shows no undefined procedure): where r02, r03 and r08 left a procedure
+    here(m, n, a) = LK.isCurrentProcedure(
+        sym_key(_mxs(n)), a, LK.isCurrentModule(gd.modules, _mxs(m))
+    )
+    @test here("ma", "rq", 1) !== nothing
+    @test here("user", "zz", 1) !== nothing
+    @test LK.isCurrentModule(gd.modules, _mxs("me")) === nothing
+    @test here("user", "atom", 1) === nothing
+    kf, knames = _mx_ps_file([_MX_PS_FOREIGN])
+    res, _, _ = _mx_kernel(kf, knames)
+    @test res == ["ok", _MX_PS_KERNEL_FOREIGN]
+end
+
 @testset "the pins are swipl's (live, when swipl is on PATH)" begin
     swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
     # the pinned table is the driver's whole output (the inert-testset guard: an assertion either way)
@@ -527,5 +670,9 @@ end
         f6 = joinpath(mktempdir(), "mx_f6.pl")
         write(f6, _MX_F6_PROGRAM)
         @test _mx_swipl_lines(f6, ["t_f6", "t_f7"]) == ["ok"; _MX_F6_SWIPL]
+        ps, psn = _mx_ps_file(_MX_PS_CASES)
+        @test _mx_swipl_lines(ps, psn) == _MX_PS_PINNED
+        kf, kn = _mx_ps_file([_MX_PS_FOREIGN])
+        @test _mx_swipl_lines(kf, kn) == ["ok", _MX_PS_SWIPL_FOREIGN]
     end
 end

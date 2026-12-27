@@ -13,22 +13,21 @@
 # CT1a: setlocale/3 (pl-ctype.c) is here as well: the boot's `os_user_lang` (boot/messages.pl) calls it, and the file of its
 # upstream, src/os/pl-ctype.jl, is loaded before the FLI that a predicate needs. Its category table is in that file.
 
-# ORIGINAL (Y1): `PL_get_chars(t, &s, CVT_ALL|REP_FN|CVT_EXCEPTION)` — the text of an atom, a string, a number or
+# ORIGINAL (Y1): `PL_get_chars(t, &s, CVT_ALL|REP_FN|CVT_EXCEPTION)` — the bytes of an atom, a string, a number or
 # a code list, as a `String`. A C string ends at its first NUL, so does this one; a conversion failure
 # raises the error and answers `nothing`.
-"The text the term reference `t` holds as pl-sys.c reads it (`CVT_ALL|CVT_EXCEPTION`), or `nothing` after the error."
+"The text the term reference `t` holds as pl-sys.c reads it (`CVT_ALL|REP_FN|CVT_EXCEPTION`), or `nothing` after the error."
 function _sys_chars(ld::PL_local_data{T}, t::term_t)::Union{Nothing, String} where {T}
-    txt = PL_get_text(ld, t, CVT_ALL | CVT_EXCEPTION)
-    txt === nothing && return nothing
-    s = text_string(txt)
+    bytes = PL_get_chars(ld, t, UInt32(CVT_ALL | REP_FN | CVT_EXCEPTION))
+    bytes === nothing && return nothing
+    s = String(copy(bytes))
     i = findfirst(==('\0'), s)
     return i === nothing ? s : s[1:prevind(s, i)]
 end
 
 # PORT: pl-sys.c getenv as pl_getenv2_va
 # (PRED_IMPL("getenv", 2, getenv, 0))
-# DIVERGES: the value comes whole from `getenv3` (no 1024-byte buffer and second call); an atom of its
-# text (`PL_unify_chars(value, PL_ATOM|REP_FN, …)`, UTF-8).
+# DIVERGES: the value comes whole from `getenv3` (no 1024-byte buffer and second call).
 "`getenv(+Name, -Value)`: the value of the environment variable `Name`, as an atom; fails when it is not set (pl-sys.c)."
 function pl_getenv2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -38,7 +37,7 @@ function pl_getenv2_va(
     n === nothing && return FFALSE
     v = getenv3(n)
     v === nothing && return FFALSE
-    return PL_unify_atom(ld, A2, mk_sym(T, Symbol(v))) ? FTRUE : FFALSE
+    return PL_unify_chars(ld, A2, PL_ATOM | Int(REP_FN), -1, codeunits(v)) ? FTRUE : FFALSE
 end
 
 # PORT: pl-sys.c setenv as pl_setenv2_va
@@ -74,7 +73,7 @@ function pl_get_time1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     A1 = PL__t0
-    return PL_unify_float(ld, A1, WallTime()) ? FTRUE : FFALSE
+    return PL_unify_float(ld, A1, WallTime(ld)) ? FTRUE : FFALSE
 end
 
 # PORT: pl-sys.c sleep as pl_sleep1_va
@@ -92,12 +91,12 @@ function pl_sleep1_va(
         yield()
         return FTRUE
     end
-    return Pause(t) ? FTRUE : FFALSE
+    return Pause(ld, t) ? FTRUE : FFALSE
 end
 
 # PORT: pl-sys.c shell as pl_shell2_va
 # (PRED_IMPL("shell", 2, shell, 0), pl-sys.c:51-64 at the pin)
-# DIVERGES: the text is read as `_sys_chars` reads it (`CVT_ALL|CVT_EXCEPTION`; `REP_FN` is UTF-8 here).
+# DIVERGES: the text is read by `_sys_chars` (`CVT_ALL|REP_FN|CVT_EXCEPTION`, as upstream's).
 "`shell(+Command, -Status)`: run the text `Command` through the shell, wait, and unify `Status` with its exit status (pl-sys.c)."
 function pl_shell2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}

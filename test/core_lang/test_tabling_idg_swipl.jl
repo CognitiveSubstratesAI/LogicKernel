@@ -158,15 +158,15 @@ end
     write(f, _TI_PROGRAM)
     gd = LK.PL_global_data{_TI}()
     ld = LK.PL_local_data{_TI}(gd)
+    errors = IOBuffer()
+    LK.set_standard_stream!(ld, LK.SNO_USER_ERROR, errors)
     st, _ = LK.load_file!(gd, ld, f)
     @test st === :ok
     for (case, pin) in zip(_TI_CASES, _TI_PINNED)
         @test _ti_ask(gd, ld, case) == pin
     end
-    # DEFKILL2 (TB6-N19): swipl writes no "Only abstract(0)" warning for abstract(0) (pl-vmi.c:3534-3535); the collected messages hold none
-    @test !any(
-        m -> kind(m[2]) === SYM && occursin("Only abstract(0)", sym_text(m[2])), ld.messages
-    )
+    # DEFKILL2 (TB6-N19): swipl writes no "Only abstract(0)" warning for abstract(0) (pl-vmi.c:3534-3535)
+    @test !occursin("Only abstract(0)", String(take!(errors)))
     @test ld.tabling.idg_edge_states.live == 0          # every '$idg_edge'/'$idg_false_edge' state was given back
 
     if Sys.which("swipl") !== nothing
@@ -206,7 +206,7 @@ end
     nodes = [_ti_node(ld)[2] for _ in 1:12]
     set = LK.idg_set{_TIN}()
     add(p) = LK.idg_set_add(ld, set, p, nothing, nothing)
-    del(p) = LK.idg_set_delete(set, p, nothing, nothing)
+    del(p) = LK.idg_set_delete(ld, set, p, nothing, nothing)
 
     @test LK.idg_set_is_empty(set) && LK.idg_set_size(set) == 0 &&
         LK.idg_set_sizeof(set) == 0
@@ -250,7 +250,7 @@ end
     end
     del(nodes[2])
     seen = _TIN[]
-    LK.idg_set_clear(set, (p, ctx) -> push!(ctx, p), seen, nothing, nothing)
+    LK.idg_set_clear(ld, set, (p, ctx) -> push!(ctx, p), seen, nothing, nothing)
     @test seen == [nodes[1], nodes[3]] && LK.idg_set_is_empty(set)
 end
 
@@ -300,7 +300,7 @@ end
     plain = LK.trie_create(_TI)
     @test LK.idg_add_edge(ld, plain, pt) == -1                                        # a table without an IDG node: -1
 
-    p.falsecount = 3
+    @atomic p.falsecount = 3
     p.answer_count = 5
     p.new_answer = true
     p.reevaluating = true
@@ -326,7 +326,7 @@ end
         d.stats_invalidated == 1
 
     # the lowering walk (flags 0): `idg_changed`'s rollback; d itself is not lowered here
-    d.falsecount = 0
+    @atomic d.falsecount = 0
     @test LK.idg_propagate_change(ld, d, 0) === nothing
     @test p1.falsecount == 0 && p2.falsecount == 0
 
@@ -338,7 +338,7 @@ end
     @test d.falsecount == 1 && p1.falsecount == 1 && p2.falsecount == 2 &&
         p3.falsecount == 2   # p2 via d and p1, p3 via p1 and p2
     @test p3.stats_invalidated == 1                                                    # invalidated once (falsecount 0 -> 1), counted 2
-    d.falsecount = 0
+    @atomic d.falsecount = 0
     LK.idg_propagate_change(ld, d, 0)
     @test p1.falsecount == 0 && p2.falsecount == 0 && p3.falsecount == 0
 
@@ -365,7 +365,7 @@ end
     dt, d = _ti_node(ld)
     ct, c = _ti_node(ld)
     @test LK.idg_add_child(ld, d, c, 0, 0)
-    d.falsecount = 2
+    @atomic d.falsecount = 2
     d.new_answer = true
     dt.flags |= LK.TRIE_DISCARDABLE
     @test LK.prepare_reeval(ld, dt)
@@ -378,7 +378,7 @@ end
     # reeval_complete with the same (here: no) answers: `not changed` goes up, the parent is valid again
     pt, p = _ti_node(ld)
     @test LK.idg_add_child(ld, p, d, 0, 0)
-    p.falsecount = 1
+    @atomic p.falsecount = 1
     LK.reeval_complete(ld, dt)
     @test p.falsecount == 0 && d.stats_reevaluated == 1
     @test d.reevaluating                                                                # wls_reeval_complete clears it, not this
@@ -387,7 +387,7 @@ end
     # reeval_complete with a changed answer count: nothing is propagated, the compiled clause is dropped
     qt, q = _ti_node(ld)
     @test LK.idg_add_child(ld, q, d, 0, 0)
-    q.falsecount = 1
+    @atomic q.falsecount = 1
     d.answer_count = 1                                                                  # the table had an answer, has none now
     d.force_reeval = true
     d.aborted = true
@@ -404,7 +404,7 @@ end
     et, e = _ti_node(ld)
     e.reevaluating = true
     e.new_answer = true
-    e.falsecount = 0
+    @atomic e.falsecount = 0
     et.flags &= ~LK.TRIE_COMPLETE
     LK.reset_reevaluation(ld, et)
     @test !e.reevaluating && e.aborted && !e.new_answer && e.falsecount == 1
@@ -436,17 +436,17 @@ _ti_status(ld, tr, create::Bool)::String =
     @test _ti_status(ld, plain, true) == "complete"                                     # no IDG node: complete
     tr, n = _ti_node(ld)
     @test _ti_status(ld, tr, true) == "complete"                                        # an incremental node, nothing wrong
-    n.falsecount = 2
+    @atomic n.falsecount = 2
     @test _ti_status(ld, tr, true) == "invalid"                                         # falsecount > 0
     n.reevaluating = true
     @test _ti_status(ld, tr, true) == "invalid"                                         # falsecount is asked before reevaluating
-    n.falsecount = 0
+    @atomic n.falsecount = 0
     @test _ti_status(ld, tr, true) == "fresh"                                           # reevaluating
     n.reevaluating = false
 
     # monotonic and not lazy: complete whatever the counters say, unless a reevaluation is forced
     n.monotonic = true
-    n.falsecount = 3
+    @atomic n.falsecount = 3
     n.reevaluating = true
     @test _ti_status(ld, tr, true) == "complete"
     n.force_reeval = true
@@ -455,7 +455,7 @@ _ti_status(ld, tr, create::Bool)::String =
     # monotonic and lazy: complete only while the assert propagation runs and the call is not creating
     n.force_reeval = false
     n.lazy = true
-    @test !ld.tabling.in_assert_propagation
+    @test ld.tabling.in_assert_propagation == 0
     @test _ti_status(ld, tr, false) == "invalid"
     ld.tabling.in_assert_propagation = true
     @test _ti_status(ld, tr, false) == "complete"
@@ -464,7 +464,7 @@ _ti_status(ld, tr, create::Bool)::String =
 
     # a must-fail corruption: flipping one input changes the answer, so the rows above can fail
     good = _ti_status(ld, tr, true)
-    n.falsecount = 0
+    @atomic n.falsecount = 0
     n.reevaluating = false
     n.monotonic = false
     bad = _ti_status(ld, tr, true)
@@ -553,7 +553,7 @@ end
     @test ok && _ti_live(c.dependent) == [n] && LK.idg_set_size(c.dependent) == 1
 
     # a must-fail corruption: an invalidated node answers `invalid`, so the status extractor distinguishes
-    n.falsecount = 1
+    @atomic n.falsecount = 1
     ok, bad, _ = _ti_tvt(ld, def)
     @test ok && !isempty(bad) && bad == "invalid" && bad != st
 end
@@ -989,7 +989,7 @@ end
     nodes = [_ti_node(ld)[2] for _ in 1:6]
     set = LK.idg_set{_TIN}()
     add(p) = LK.idg_set_add(ld, set, p, nothing, nothing)
-    del(p) = LK.idg_set_delete(set, p, nothing, nothing)
+    del(p) = LK.idg_set_delete(ld, set, p, nothing, nothing)
     for i in 1:4
         @test add(nodes[i]) == 1
     end
@@ -1075,7 +1075,7 @@ end
     )
     defn(name) =
         LK.isCurrentProcedure(sym_key(lk_sym(_TI, Symbol(name))), 1, LK.MODULE_user(gd)).definition
-    incr(name) = (LK.get_predicate_table_props!(defn(name)).flags & LK.TP_INCREMENTAL) != 0
+    incr(name) = (LK.get_predicate_table_props!(gd, defn(name)).flags & LK.TP_INCREMENTAL) != 0
     # flags 0: a new predicate, not incremental
     @test LK.assert_term!(gd, ld, fact("ti_v6a", 1), 0, LK.CL_END, nothing, nothing, 0) !==
         nothing
@@ -1217,7 +1217,7 @@ end
     tn, nn = _ti_answer_node(ld)
     pt, p = _ti_node(ld)
     @test LK.idg_add_child(ld, p, nn, 0, 0)
-    p.falsecount = 1
+    @atomic p.falsecount = 1
     nn.reevaluating = true
     nn.answer_count = tn.value_count
     @test nn.answer_count == 1 && !nn.new_answer &&
@@ -1231,7 +1231,7 @@ end
     tk.nodes[1].flags |= LK.TN_IDG_UNCONDITIONAL
     qt, q = _ti_node(ld)
     @test LK.idg_add_child(ld, q, nk, 0, 0)
-    q.falsecount = 1
+    @atomic q.falsecount = 1
     nk.reevaluating = true
     nk.answer_count = tk.value_count
     LK.reeval_complete(ld, tk)

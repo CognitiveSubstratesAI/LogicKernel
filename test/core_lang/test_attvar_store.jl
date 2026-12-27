@@ -40,7 +40,7 @@ reference, the variable's own cell and the new attvar cell.
 """
 function _as_put_new!(ld, name::String, n::Int)
     t = LK.PL_new_term_ref(ld)
-    x = LK.unRef(ld.slots[t + 1])
+    x = LK._slot_new_var!(ld, t + 1)
     g0 = ld.gTop
     LK.put_new_attvar(ld, x, _as_atom(ld, name), _as_int(n))
     return t, x, g0 + 2                                     # the link cell is g0 + 1, the attvar cell after it
@@ -49,7 +49,7 @@ end
 @testset "put_new_attvar: the layout, the chain, a NEW higher cell as the variable's identity" begin
     ld, _ = _as_engine()
     t = LK.PL_new_term_ref(ld)
-    x = LK.unRef(ld.slots[t + 1])
+    x = LK._slot_new_var!(ld, t + 1)
     g0 = ld.gTop
     a = _as_atom(ld, "a")
     LK.put_new_attvar(ld, x, a, _as_int(1))
@@ -71,7 +71,7 @@ end
     @test ld.attvar_attvars == av2 - 1 && ld.gstack[av2 - 1] == LK.makeRefG(link)
     # a value that needs a reference — an unbound cell — is linked by reference, never copied
     tv = LK.PL_new_term_ref(ld)
-    y = LK.unRef(ld.slots[tv + 1])
+    y = LK._slot_new_var!(ld, tv + 1)
     _, _, av3 = _as_put_new!(ld, "c", 0)
     LK.put_attr(ld, av3, a, LK._deref_loc(ld, -(tv + 1)))
     q = LK.valPtr(ld.gstack[av3 + 5])                       # the appended att(a, Y, [])
@@ -81,7 +81,7 @@ end
 @testset "put_new_attvar under a mark: Undo! unbinds the variable and cuts the chain back" begin
     ld, _ = _as_engine()
     t = LK.PL_new_term_ref(ld)
-    x = LK.unRef(ld.slots[t + 1])
+    x = LK._slot_new_var!(ld, t + 1)
     m = LK.Mark(ld)
     g = ld.gTop
     LK.put_new_attvar(ld, x, _as_atom(ld, "a"), _as_int(1))
@@ -185,7 +185,7 @@ end
     _, _, av = _as_put_new!(ld, "a", 1)
     attv = (LK.DU_ATTVAR, ld.gstack[av], av)
     for swap in (false, true)                               # Var = Attvar (pl-prims.c:306-309), Attvar = Var (:316-319)
-        y = LK.unRef(ld.slots[LK.PL_new_term_ref(ld) + 1])
+        y = LK._slot_new_var!(ld, LK.PL_new_term_ref(ld) + 1)
         var = (LK.DU_CELL, LK.word(0), y)
         a1, a2 = swap ? (attv, var) : (var, attv)
         @test LK.unify_simple_cells(ld, a1..., a2...) == LK.BOOLEX_TRUE
@@ -204,7 +204,7 @@ end
         @test LK.unify_simple_cells(ld2, a1..., a2...) == LK.BOOLEX_TRUE
         @test ld2.gstack[av2] == LK.consInt(Int64(5))      # *av = *value
         @test ld2.gstack[LK._attvar_head_cell(ld2)] != 0   # wakeup(…) on the list
-        @test (ld2.alerted & LK.ALERT_WAKEUP) != 0
+        @test ((@atomic :monotonic ld2.alerted) & LK.ALERT_WAKEUP) != 0
     end
     # \=/2's quick test sends an attributed variable to the full check (pl-prims.c:468-469) — without it
     # `X \= 2` answered "cannot unify". Since AV3 the full check's unification is assignAttVar: X bound, a
@@ -215,7 +215,7 @@ end
     # `put_attr(X,user,yes), X \= 2` raises the same for attr_unify_hook/2 (no hook defined); rows with
     # hooks: AV3's test_attvar_wakeup.jl (hk10, hk13).
     a = LK.PL_new_term_refs(ld, 2)
-    LK.put_new_attvar(ld, LK.unRef(ld.slots[a + 1]), _as_atom(ld, "a"), _as_int(1))
+    LK.put_new_attvar(ld, LK._slot_new_var!(ld, a + 1), _as_atom(ld, "a"), _as_int(1))
     LK.PL_put_integer(ld, a + 1, 2)
     rc = LK.pl_not_unify2_va(
         ld, a, 2, LK.foreign_context{_R}(LK.FRG_FIRST_CALL, UInt(0), nothing)
@@ -447,7 +447,7 @@ const _AS_LIVE = [
     ld, _ = _as_engine()
     ctx = LK.foreign_context{_R}(LK.FRG_FIRST_CALL, UInt(0), nothing)
     a = LK.PL_new_term_refs(ld, 2)
-    LK.put_new_attvar(ld, LK.unRef(ld.slots[a + 1]), _as_atom(ld, "a"), _as_int(1))
+    LK.put_new_attvar(ld, LK._slot_new_var!(ld, a + 1), _as_atom(ld, "a"), _as_int(1))
     LK.PL_put_term(ld, a + 1, a)                            # A2 is the same variable as A1
     _, attword, av = LK._deref_loc(ld, -(a + 1))
     m = LK.Mark(ld)                                         # under a mark, so a binding would be trailed

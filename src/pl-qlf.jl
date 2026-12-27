@@ -13,12 +13,15 @@
 # (`directiveClause` qualifies each with the source module), honours `:- if/else/endif` to a depth of
 # `MAX_IFDEF_NEST` (`update_conditional_compilation`), runs a `'$:-'` term without recording it, and asserts
 # every other term; `compileFileList` runs it over the boot files in system mode with `autoload` off.
-# THE STATE FILE IS NOT WRITTEN (LD2): `LD->qlf.write_state` stays NULL (`ld.qlf_write_state`, typed `Nothing`),
-# so the write steps (`qlfStartFile`, `qlfEndPart`, `addDirectiveWic`, `saveWicClause`, `writeWicHeader`,
-# `writeWicTrailer`) write nothing, and the seven write-side predicates take their NULL branch — upstream's
-# whole behaviour when no state is open. The other 15 predicates of the table read or write a QLF file and are
-# refused by name (`NotPortedError`). A message the C loop prints with `Sdprintf` is collected on the local
-# data's `messages` (`_qlf_Sdprintf!`), as printMessage's fallback branches are (src/pl-error.jl).
+# THE BOOT OF THE TEMPLATE WRITES NO STATE FILE (LD2): `boot_from_source!` gives `compileFileList` no stream, so `LD->qlf.write_state`
+# (`ld.qlf_write_state`, a `wic_state` or `nothing`; typed since QLFB11) is NULL while it compiles, the write steps (`qlfStartFile`,
+# `qlfEndPart`, `addDirectiveWic`, `saveWicClause`, `writeWicHeader`, `writeWicTrailer`) write nothing, and the write-side predicates
+# take their NULL branch — upstream's whole behaviour when no state is open. With a stream `compileFileList` writes the state file as
+# upstream's does; `'\$qlf_open'/1` and `'\$open_wic'/2` open a state too (QLFB11). A message the C loop prints with `Sdprintf` goes to the error
+# stream and is kept on the local data's `messages` (`_qlf_Sdprintf!`), as printMessage's fallback branches are (src/pl-error.jl).
+# TAG1 (docs/tag1_design.md Q1(a), deferred): upstream's `qlfSaveXR` writes an integer XR as `qlfPutInt64(valInt(xr))` after `isTaggedInt(xr)`
+# (pl-qlf.c af9e2e7e:2545-2547), so a pointer integer is saved as its plain value; `saveXR` below does the same (`isTaggedIntW`, `valInt`).
+# No kernel term is a pointer integer, so nothing differs. No cell is held by a thread or moved by GC here.
 
 # ── conditional compilation (pl-qlf.c:4582-4689) ───────────────────────────────────────────────────
 
@@ -85,8 +88,7 @@ cond_true(cond::condc)::Bool = cond.ctrue[cond.depth + 1] == IF_TRUE
 
 # PORT: pl-qlf.c update_conditional_compilation
 # (swipl-devel cbf4e189, src/pl-qlf.c:4632-4689)
-# DIVERGES: `fatalError` (upstream ends the process) is a Julia `error` naming upstream's message, which ends
-# the boot (`compileFile`'s caller sees an exception, no Prolog answer exists to give).
+# DIVERGES: where the halt seam returned from `fatalError`, `ProcessEnded` leaves the caller; upstream never returns.
 """
 If the qualified directive `term` is `M:if(G)`, `M:else` or `M:endif`, update `cond` and return true; `if(G)`'s goal
 runs in `user` when the current level is compiled (pl-qlf.c). There is no `elif`.
@@ -102,7 +104,9 @@ function update_conditional_compilation(
     ctrue = cond_true(cond)
 
     if PL_is_functor(ld, g, mk_sym(T, :if), 1)      # FUNCTOR_if1
-        cond.depth + 1 >= MAX_IFDEF_NEST && error("To deeply nested :- if")   # fatalError
+        if cond.depth + 1 >= MAX_IFDEF_NEST
+            fatalError_noreturn(ld, "To deeply nested :- if")
+        end
 
         if ctrue
             arg = PL_new_term_ref(ld)
@@ -134,7 +138,9 @@ function update_conditional_compilation(
                 cond.ctrue[cond.depth + 1] = new
                 rc = true
             elseif sym_key(a) == sym_key(mk_sym(T, :endif))     # a == ATOM_endif
-                cond.depth == 0 && error("Too many :- endif\n") # fatalError
+                if cond.depth == 0
+                    fatalError_noreturn(ld, "Too many :- endif\n")
+                end
                 cond.depth -= 1
                 rc = true
             end
@@ -148,28 +154,38 @@ end
 
 # ── the state file's write steps, with no state (LD2) ───────────────────────────────────────────────
 
-# ORIGINAL (LB3): upstream's `Sdprintf(fmt, …)` to `Serror` in the boot loop. The text is collected on the
-# local data's `messages` as the atom of the text, severity `:error`, so a boot message is never lost (the
-# design's H1). Since LB4 b2 printMessage's fallback branches (src/pl-error.jl) collect here too.
-"Collect the boot loop's diagnostic `text` (upstream: `Sdprintf` to the error stream)."
+# ORIGINAL (LB3; written to the stream since S13DIVQLF4, audit D-1665): upstream's `Sdprintf(fmt, …)` with the text formatted by the caller. The
+# text goes to `Serror(ld)`, which is flushed, and is ALSO kept on the local data's `messages` (the atom of the text, severity `:error`), so
+# a boot message can be read afterwards (the design's H1). `%Us`: a Julia string is UTF-8. Without standard streams it is only kept.
+"Write the diagnostic `text` to the error stream and keep it on `ld.messages` (upstream: `Sdprintf`)."
 function _qlf_Sdprintf!(ld::PL_local_data{T}, text::String)::Nothing where {T}
     push!(ld.messages, (:error, mk_sym(T, Symbol(text))))
+    s = Serror(ld)
+    s === nothing || Sdprintf(s, "%Us", text)
     return nothing
 end
 
-# ORIGINAL (LB4 b2): upstream's `pl_write(term)` after a boot diagnostic (addClauseWic) and printMessage's
-# `PL_write_term(Serror, av+1, 1200, 0)`: the term is collected on the local data's `messages`, severity `:error`,
-# EXPORTED off the cells once (`export_cells`), after the `_qlf_Sdprintf!` text it follows.
-"Collect the term `t` references after a boot diagnostic (upstream: written to the error stream). True."
+# ORIGINAL (LB4 b2; written to the stream since S13DIVQLF4, audit D-1665): upstream's `PL_write_term(Serror, t, 1200, 0)` after a diagnostic
+# text (printMessage). The term is also kept on `messages` (`_qlf_keep_term!`), after the text it follows.
+"Write the term `t` references to the error stream and keep it on `ld.messages` (upstream: `PL_write_term(Serror, t, 1200, 0)`)."
 function _qlf_pl_write!(ld::PL_local_data{T}, t::term_t)::Bool where {T}
+    _qlf_keep_term!(ld, t)
+    s, gd = Serror(ld), ld.GD
+    (s === nothing || gd === nothing) && return true
+    return PL_write_term(gd, ld, s, t, 1200, 0)
+end
+
+# ORIGINAL (LB4 b2): the term of a diagnostic, EXPORTED off the cells once (`export_cells`), kept with severity `:error`.
+"Keep the term `t` references on `ld.messages`."
+function _qlf_keep_term!(ld::PL_local_data{T}, t::term_t)::Nothing where {T}
     push!(ld.messages, (:error, export_cells(ld, cell_export{T}(), -(t + 1))))
-    return true
+    return nothing
 end
 
 # PORT: pl-qlf.c qlfStartFile
 # (swipl-devel cbf4e189, src/pl-qlf.c:4069-4078)
-# DIVERGES: there is no state (LD2: `state` is `nothing`), so `closePredicateWic`, `Sputc('Q', fd)` and
-# `qlfSaveSource` — the state file's writes — write nothing.
+# DIVERGES: the method for a boot that writes no state file (LD2: `state` is `nothing`, the template's `boot_from_source!`):
+# `closePredicateWic`, `Sputc('Q', fd)` and `qlfSaveSource` write nothing. The method with a `wic_state` below is upstream's.
 "Start the part of the state file for the source file `f` (pl-qlf.c); with no state, nothing to write."
 qlfStartFile(state::Nothing, f::SourceFile)::Bool = true
 
@@ -181,15 +197,15 @@ qlfEndPart(state::Nothing)::Bool = true
 
 # PORT: pl-qlf.c addDirectiveWic
 # (swipl-devel cbf4e189, src/pl-qlf.c:3240-3250)
-# DIVERGES: as `qlfStartFile` (`closePredicateWic`, `Sputc('D', fd)`, the line, `saveQlfTerm`).
+# DIVERGES: as `qlfStartFile` (`closePredicateWic`, `Sputc('D', fd)`, the line, `saveQlfTerm`); `ld` is the argument of
+# the method with a state (`GET_LD`), so that `compileFile` makes one call for both.
 "Record the directive `term` in the state file (pl-qlf.c); with no state, nothing to write."
-addDirectiveWic(state::Nothing, term::term_t)::Bool = true
+addDirectiveWic(ld::PL_local_data, state::Nothing, term::term_t)::Bool = true
 
 # PORT: pl-qlf.c addClauseWic
 # (swipl-devel cbf4e189, src/pl-qlf.c:3220-3238)
-# DIVERGES: the clause is asserted as upstream's; with no state (LD2) `openPredicateWic` and `saveWicClause`
-# write nothing. `pl_write(term)` after "Failed to compile: " is the term collected as an `:error` message
-# (`_qlf_pl_write!`), the line end not collected.
+# DIVERGES: the method for no state file, as `qlfStartFile`: the clause is asserted as upstream's, `openPredicateWic` and
+# `saveWicClause` write nothing.
 "Assert the clause `term` read from `file` at the end of its predicate, as loading the file does (pl-qlf.c)."
 function addClauseWic(
     gd::PL_global_data{T}, ld::PL_local_data{T}, state::Nothing, term::term_t, file::T
@@ -203,7 +219,9 @@ function addClauseWic(
     end
 
     _qlf_Sdprintf!(ld, "Failed to compile: ")
-    _qlf_pl_write!(ld, term)                        # pl_write(term)
+    _qlf_keep_term!(ld, term)
+    pl_write(ld, term)                              # to the current output, as upstream
+    _qlf_Sdprintf!(ld, "\n")
     return false
 end
 
@@ -217,36 +235,40 @@ end
 
 # PORT: pl-qlf.c compileFile
 # (swipl-devel cbf4e189, src/pl-qlf.c:4691-4780)
-# DIVERGES: `AbsoluteFile` and `LastModifiedFile` (os/pl-os.c) are Julia's `abspath` and `stat` (R2 LB2b ports
-# pl-os.c); `PL_unify_chars(f, PL_ATOM|REP_MB, …)` is `PL_put_atom` on a new reference; `Sdprintf` is
-# `_qlf_Sdprintf!` (collected). As upstream: a syntax error's `continue` and the end of file's `break` leave that
+# DIVERGES: `GET_LD` is the argument `ld`; `state` is `nothing` for a boot that writes no state file (LD2), whose write steps are the
+# `Nothing` methods; `Sdprintf` is `_qlf_Sdprintf!`. As upstream: a syntax error's `continue` and the end of file's `break` leave that
 # iteration's foreign frame open (:4738, :4741), `endConsult` is not called, and the source file's reference
 # from `lookupSourceFile` is kept.
 """
 Compile the file `file` the way the boot compilation does (pl-qlf.c): read it clause by clause from its own
 input context; run each directive `:- D` in `user`, qualified with the source module, unless it is a
 conditional-compilation one or in a part not compiled; run `'\$:-'(D)` without recording it; assert every other
-term. A directive that fails is reported as `File:Line: directive failed` and the loop continues.
+term. A directive that fails is reported as `File:Line: directive failed` and the loop continues. With a `state` the
+file, its directives and its clauses are also written to that state file.
 """
 function compileFile(
-    gd::PL_global_data{T}, ld::PL_local_data{T}, state::Nothing, file::String
+    gd::PL_global_data{T}, ld::PL_local_data{T}, state::Union{Nothing, wic_state{T}},
+    file::String
 )::Bool where {T}
     f = PL_new_term_ref(ld)
     cond = condc()                                  # {.depth = 0, .ctrue[0] = IF_TRUE}
 
-    path = abspath(file)                            # AbsoluteFile(file, tmp, sizeof(tmp))
+    path = AbsoluteFile(ld, file)                   # AbsoluteFile(file, tmp, sizeof(tmp))
+    path === nothing && return false
 
-    nf = mk_sym(T, Symbol(path))
-    PL_put_atom(ld, f, nf)                          # PL_unify_chars(f, PL_ATOM|REP_MB, (size_t)-1, path)
+    if !PL_unify_chars(ld, f, PL_ATOM | Int(REP_MB), -1, codeunits(path))
+        fatalError_noreturn(ld, "Could not unify path")
+    end
+    nf = PL_get_atom(ld, f)::T
     if !pl_see(ld, f)
         _qlf_Sdprintf!(ld, "Failed to open $path\n")
         return false
     end
     sf = lookupSourceFile(gd, nf, true)::SourceFile{T}
     startConsult(gd, ld, sf)
-    st = stat(path)                                 # LastModifiedFile(path, &sf->mtime)
-    if ispath(st)
-        sf.mtime = st.mtime
+    mtime, err = LastModifiedFile(path)             # LastModifiedFile(path, &sf->mtime)
+    if err == 0
+        sf.mtime = mtime
     else
         _qlf_Sdprintf!(ld, "Failed to get time from $path\n")
     end
@@ -271,7 +293,7 @@ function compileFile(
         if directiveClause(gd, ld, directive, t, Symbol(":-"))
             if !update_conditional_compilation(gd, ld, directive, cond)
                 if cond_true(cond)
-                    addDirectiveWic(state, directive)
+                    addDirectiveWic(ld, state, directive)
                     if !callProlog(gd, ld, MODULE_user(gd).index, directive, PL_Q_NODEBUG)
                         _qlf_Sdprintf!(
                             ld,
@@ -299,21 +321,30 @@ end
 
 # PORT: pl-qlf.c compileFileList
 # (swipl-devel cbf4e189, src/pl-qlf.c:4783-4820)
-# DIVERGES: `writeWicHeader` and `writeWicTrailer` write the state file's header and trailer: there is no state
-# (LD2), so `fd` is no argument and both are left out; `argv` is a vector of file names. `PL_set_prolog_flag("autoload",
+# DIVERGES: `GET_LD` is the argument `ld`; `fd` is `nothing` for a boot that writes no state file (LD2, `boot_from_source!`): there is
+# no state then, and neither header nor trailer; `freeHeap(state)` has nothing to free; `argv` is a vector of file names. `PL_set_prolog_flag("autoload",
 # PL_BOOL, …)` is the kernel's `PL_set_prolog_flag` (src/os/pl-prologflag.jl): through `set_prolog_flag`, so the
 # mask bit `PLFLAG_AUTOLOAD` follows the flag (`setAutoload`; `propagateAutoload` is skipped in the boot session) —
 # since AUTOLOAD1 A4; before, `setPrologFlag` wrote the atom alone. `setAccessLevel` returns nothing, so the level to
 # restore is read first.
-# As upstream: a false `compileFile` returns false with the access level and `autoload` not restored.
+# As upstream: a false `compileFile` returns false with the access level, `autoload` and the write state not restored.
 """
 Compile the boot files `argv` in system mode with `autoload` off, up to an argument `"-c"`, then call
-`user:'\$load_additional_boot_files'/0` (pl-qlf.c). False when a file fails to compile, or that predicate fails or
-raises.
+`user:'\$load_additional_boot_files'/0` (pl-qlf.c). The state file is written to `fd`: the header, what is compiled, the
+trailer. False when a file fails to compile, or that predicate fails or raises.
 """
 function compileFileList(
-    gd::PL_global_data{T}, ld::PL_local_data{T}, state::Nothing, argv::Vector{String}
+    gd::PL_global_data{T}, ld::PL_local_data{T}, fd::Union{Nothing, IOSTREAM},
+    argv::Vector{String}
 )::Bool where {T}
+    if fd === nothing
+        state = nothing
+    else
+        state = wic_state{T}()
+        state.wicFd = fd
+        writeWicHeader(ld, state) || return false
+    end
+
     alevel = ld.prolog_flag_access_level                       # alevel = setAccessLevel(ACCESS_LEVEL_SYSTEM)
     setAccessLevel!(ld, ACCESS_LEVEL_SYSTEM)
     PL_set_prolog_flag(gd, ld, "autoload", false)
@@ -331,6 +362,9 @@ function compileFileList(
         mk_sym(T, Symbol("\$load_additional_boot_files")), 0, MODULE_user(gd)
     )
     rc = PL_call_predicate(gd, ld, MODULE_user(gd), PL_Q_DEBUG, pred, 0)   # PL_call_predicate(MODULE_user, true, pred, 0)
+    if rc && state !== nothing
+        rc = writeWicTrailer(ld, state)
+    end
 
     ld.qlf_write_state = nothing
     return rc
@@ -368,33 +402,36 @@ end
 # the template keeps nothing of it. H11 asserts the boot left the stacks exactly as upstream's boot leaves them
 # (`compileFile_leaves`, plus the one trail entry the call of `'$load_additional_boot_files'` keeps): no other frame or
 # term reference made by the boot survives it.
-# DIVERGES: `threads` is false (src/os/pl-prologflag.jl, read-only), upstream's own single-thread build
-# (`MULTI_THREADED=OFF`: os/pl-prologflag.c:2620-2622, CMakeLists.txt:92), where the oracle is a threaded build: the
-# `:- if(current_prolog_flag(threads, true))` sections of the boot (init.pl:2557, 2720, 2735, 2754-2785, 982,
-# toplevel.pl:560: `$mt_load_file`, with_mutex, message queues, thread_statistics) compile their single-thread
-# branches. A scope decision about the build configuration, audit D-0354 item 3; the rows about those paths are pinned
-# as DIVERGES. The build's `-O` (pl-init.c:1280, `GD->cmdline.optimise`) is not applied: `optimise` stays false during
+# `threads` is true during the boot, as in the oracle's threaded build (src/os/pl-prologflag.jl), so the
+# `:- if(current_prolog_flag(threads, true))` sections of the boot (init.pl, load.pl:78, toplevel.pl:560) compile their
+# threaded branches. They are chosen at LOAD: a database keeps them whatever the flag is set to later, as a saved state.
+# The build's `-O` (pl-init.c:1280, `GD->cmdline.optimise`) is not applied: `optimise` stays false during
 # the boot (handoff flag F3). The `HOME` the boot reads is the `home` flag's tree (tools/build_home.jl builds it).
 """
-    boot_global_data(T) -> PL_global_data{T}
+    boot_global_data(T, traditional = false) -> PL_global_data{T}
 
 A new database of term type `T` booted from the vendored boot files (`setupProlog`, then `boot_from_source!` over
 `HOME/boot/init.pl`). Raises if the home tree is missing or the boot fails. Called once per process and type, by
 the template registry (`gd_template`); a database is made with `PL_global_data{T}()`, the template's copy.
+`traditional` makes the database of `swipl --traditional`: its list constants are `'.'` and the text atom `'[]'`.
 """
-function boot_global_data(::Type{T})::PL_global_data{T} where {T}
-    gd = setupProlog(T)
+function boot_global_data(::Type{T}, traditional::Bool=false)::PL_global_data{T} where {T}
+    gd = setupProlog(T, traditional)
     home = current_prolog_flag_atom(gd, mk_sym(T, :home))
     home === nothing && error("boot_global_data: the `home` flag has no atom value")
     initpl = joinpath(sym_text(home), "boot", "init.pl")
     isfile(initpl) || error(
         "boot_global_data: $initpl is missing: build the home tree first (julia tools/build_home.jl)"
     )
-    ld = PL_local_data{T}(gd)
+    ld = PL_local_data{T}(gd, ENC_UTF8)                           # the boot files are UTF-8, whatever the locale
     argv = [initpl]
+    setupGNUEmacsInferiorMode(gd, ld)                             # pl-init.c:1603, before setupProlog: the `-b` session's
     empty_at = boot_stacks(ld)                                    # H11: as emptyStacks! left them
+    # the build's `-q` (src/CMakeLists.txt:359): `'$boot_message'/2` prints nothing while the files are compiled
+    setPrologFlag(gd, "verbose", FT_ATOM, "silent")
     boot_from_source!(gd, ld, argv) ||
         error("boot_global_data: the boot compilation of $initpl failed")
+    setPrologFlag(gd, "verbose", FT_ATOM, "normal")              # the run's `-q` sets it again (pl-init.c:2706)
     after = boot_stacks(ld)
     # H11: compileFile's leftovers per file, then the one entry the '$load_additional_boot_files' call keeps (measured)
     left = compileFile_leaves(empty_at, length(argv)) .+ (0, 1, 0, 0)
@@ -404,6 +441,8 @@ function boot_global_data(::Type{T})::PL_global_data{T} where {T}
         )
     drop_boot_std_streams!(gd, ld)                                # the template keeps no stream of the dropped ld
     drop_boot_autoimports!(gd)                                    # nor a run-time autoImport link (src/gd_template.jl)
+    releaseReservedAtoms(ld)                                      # the boot's engine ends here, as in free_prolog_thread
+    traditional && _traditional_syntax!(gd)                       # the boot files are SWI-7 text, as in upstream's build
     return gd
 end
 
@@ -461,106 +500,190 @@ end
 
 # ── the predicates of pl-qlf.c (BeginPredDefs(wic), pl-qlf.c:4953-4976) ───────────────────────────────
 
-# The eight write-side predicates take upstream's NULL-state branch (`LD->qlf.write_state` is NULL: LD2). Each is
-# `PRED_IMPL(name, arity, f, flags)` with `PRED_DEF` or-ing in `PL_FA_VARARGS`: the argument terms are
-# `PL__t0 + i`, none is checked on the NULL branch.
+# The eight write-side predicates take upstream's NULL-state branch while `LD->qlf.write_state` is NULL (the boot, LD2) and write into the state once
+# `'\$qlf_open'/1` or `'\$open_wic'/2` has opened one (QLFB11). Each is `PRED_IMPL(name, arity, f, flags)` with `PRED_DEF` or-ing in
+# `PL_FA_VARARGS`: the argument terms are `PL__t0 + i`. `GET_LD`/`PRED_LD` is the argument `ld`; `lookupSourceFile` and `PL_get_module_ex` take the
+# database `gd = _query_gd(ld)`; a module the writers take is the `module_t`; an answer is `FTRUE`/`FFALSE`.
 
 # PORT: pl-qlf.c $qlf_start_module as pl_qlf_start_module1_va
-# (PRED_IMPL("$qlf_start_module", 1, qlf_start_module, 0)) — pl-qlf.c:4094-4110
+# (PRED_IMPL("$qlf_start_module", 1, qlf_start_module, 0)) — pl-qlf.c:4098-4114
 "`'\$qlf_start_module'(+Module)` (pl-qlf.c): start a module in the state file; with no state, true."
 function pl_qlf_start_module1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
+    state = ld.qlf_write_state
+    if state !== nothing
+        m = PL_get_module_ex(ld, PL__t0)
+        m === nothing && return FFALSE
+        return qlfStartModule(ld, state, m) ? FTRUE : FFALSE
+    end
     return FTRUE
 end
 
 # PORT: pl-qlf.c $qlf_start_sub_module as pl_qlf_start_sub_module1_va
-# (PRED_IMPL("$qlf_start_sub_module", 1, qlf_start_sub_module, 0)) — pl-qlf.c:4112-4128
+# (PRED_IMPL("$qlf_start_sub_module", 1, qlf_start_sub_module, 0)) — pl-qlf.c:4116-4132
 "`'\$qlf_start_sub_module'(+Module)` (pl-qlf.c): as `'\$qlf_start_module'/1`; with no state, true."
 function pl_qlf_start_sub_module1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
+    state = ld.qlf_write_state
+    if state !== nothing
+        m = PL_get_module_ex(ld, PL__t0)
+        m === nothing && return FFALSE
+        return qlfStartSubModule(ld, state, m) ? FTRUE : FFALSE
+    end
     return FTRUE
 end
 
 # PORT: pl-qlf.c $qlf_start_file as pl_qlf_start_file1_va
-# (PRED_IMPL("$qlf_start_file", 1, qlf_start_file, 0)) — pl-qlf.c:4130-4160
+# (PRED_IMPL("$qlf_start_file", 1, qlf_start_file, 0)) — pl-qlf.c:4134-4150
+# DIVERGES: `lookupSourceFile(a, true)` answers the file made if there is none (never `nothing`: the assertion is the type's).
 "`'\$qlf_start_file'(+File)` (pl-qlf.c): start a source file's part in the state file; with no state, true."
 function pl_qlf_start_file1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
+    state = ld.qlf_write_state
+    if state !== nothing
+        a = PL_get_atom_ex(ld, PL__t0)
+        a === nothing && return FFALSE
+        sf = lookupSourceFile(_query_gd(ld), a, true)::SourceFile{T}
+        return qlfStartFile(state, sf) ? FTRUE : FFALSE
+    end
     return FTRUE
 end
 
 # PORT: pl-qlf.c $qlf_include as pl_qlf_include5_va
-# (PRED_IMPL("$qlf_include", 5, qlf_include, 0)) — pl-qlf.c:4174-4197
-# DIVERGES: the NULL state is the only one: the five arguments are checked in upstream's order (the atoms
-# `Owner`, `PN`, the integer `Line`, the atom `File`, the float `Time`), then the predicate FAILS (upstream's
-# `(state=LD->qlf.write_state)` is the last conjunct, and false the fall-through). FLAG Q2 (LB4): upstream's boot
-# has a state open, so init.pl's `'\$record_included'` succeeds there; here it fails on an `include/1` read by the boot.
+# (PRED_IMPL("$qlf_include", 5, qlf_include, 0)) — pl-qlf.c:4167-4200
+# DIVERGES: the five arguments are checked in upstream's order (the atoms `Owner`, `PN`, the integer `Line`, the atom `File`, the float `Time`),
+# then `(state=LD->qlf.write_state)` is the last conjunct: with no state the predicate FAILS (FLAG Q2 (LB4): upstream's boot has a state open, so
+# init.pl's `'\$record_included'` succeeds there; here the boot has none and it fails on an `include/1` read by the boot). The `DEBUG(MSG_QLF_INCLUDE,
+# ...)` line is left out.
 "`'\$qlf_include'(+Owner, +PN, +Line, +File, +Time)` (pl-qlf.c): record an include in the state file; with no state, false."
 function pl_qlf_include5_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     A1, A2, A3, A4, A5 = PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3, PL__t0 + 4
-    PL_get_atom_ex(ld, A1) === nothing && return FFALSE         # owner
-    PL_get_atom_ex(ld, A2) === nothing && return FFALSE         # pn
-    PL_get_integer_ex(ld, A3) === nothing && return FFALSE      # line
-    PL_get_atom_ex(ld, A4) === nothing && return FFALSE         # fn
-    PL_get_float(ld, A5) === nothing && return FFALSE           # time
-    return FFALSE                                               # (state=LD->qlf.write_state): NULL
+    owner = PL_get_atom_ex(ld, A1)
+    owner === nothing && return FFALSE
+    pn = PL_get_atom_ex(ld, A2)
+    pn === nothing && return FFALSE
+    line = PL_get_integer_ex(ld, A3)
+    line === nothing && return FFALSE
+    fn = PL_get_atom_ex(ld, A4)
+    fn === nothing && return FFALSE
+    time = PL_get_float(ld, A5)
+    time === nothing && return FFALSE
+
+    state = ld.qlf_write_state
+    if state !== nothing
+        fd = state.wicFd::IOSTREAM
+
+        sourceMark(state)
+        Sputc(Int('L'), fd)
+        qlfSaveFileName(state, fn)
+        qlfSaveFileHash(state, fn)
+        qlfSaveFileName(state, owner)
+        qlfSaveFileName(state, pn)
+        qlfPutInt64(Int64(line), fd)
+        qlfPutDouble(Float64(time), fd)
+
+        return FTRUE
+    end
+
+    return FFALSE
 end
 
 # PORT: pl-qlf.c $qlf_end_part as pl_qlf_end_part0_va
-# (PRED_IMPL("$qlf_end_part", 0, qlf_end_part, 0)) — pl-qlf.c:4219-4230
+# (PRED_IMPL("$qlf_end_part", 0, qlf_end_part, 0)) — pl-qlf.c:4222-4232
 "`'\$qlf_end_part'` (pl-qlf.c): end the current part of the state file; with no state, true."
 function pl_qlf_end_part0_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
+    state = ld.qlf_write_state
+    state !== nothing && return qlfEndPart(state) ? FTRUE : FFALSE
     return FTRUE
 end
 
 # PORT: pl-qlf.c $add_directive_wic as pl_add_directive_wic1_va
-# (PRED_IMPL("$add_directive_wic", 1, add_directive_wic, PL_FA_TRANSPARENT)) — pl-qlf.c:4479-4505
+# (PRED_IMPL("$add_directive_wic", 1, add_directive_wic, PL_FA_TRANSPARENT)) — pl-qlf.c:4481-4507
+# DIVERGES: the module `m` starts as `MODULE_system` (`MODULE_system(gd).index`, as `PL_strip_module` takes it); `PL_unify_term(qterm, PL_FUNCTOR,
+# FUNCTOR_colon2, PL_ATOM, m->name, PL_TERM, term)` on the fresh `qterm` is `PL_cons_functor` of the module's name atom and `term`;
+# `PL_error(NULL, 0, NULL, ERR_TYPE, ATOM_callable, A1)` is `PL_error(ld, ERR_TYPE, ...)`.
 "`'\$add_directive_wic'(:Goal)` (pl-qlf.c): record a directive in the state file; with no state, true."
 function pl_add_directive_wic1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
+    state = ld.qlf_write_state
+    if state !== nothing
+        gd = _query_gd(ld)
+        term = PL_new_term_ref(ld)
+        qterm = PL_new_term_ref(ld)
+        mname = PL_new_term_ref(ld)
+
+        ok, mi = PL_strip_module(gd, ld, PL__t0, MODULE_system(gd).index, term)
+        ok || return FFALSE
+        PL_is_callable(ld, term) ||
+            return PL_error(ld, ERR_TYPE, mk_sym(T, :callable), PL__t0) ? FTRUE : FFALSE
+
+        PL_put_atom(ld, mname, gd.modules[mi].atom)
+        PL_cons_functor(ld, qterm, FUNCTOR_colon2, mname, term) || return FFALSE
+
+        return addDirectiveWic(ld, state, qterm) ? FTRUE : FFALSE
+    end
     return FTRUE
 end
 
 # PORT: pl-qlf.c $import_wic as pl_import_wic3_va
-# (PRED_IMPL("$import_wic", 3, import_wic, 0)) — pl-qlf.c:4512-4530
-# DIVERGES: the NULL state's branch only (it succeeds). The brief listed this predicate among the 15 refused by name;
-# it is an EIGHTH shell because boot/init.pl calls it in wic mode through `'\$ifcompiling'` (init.pl:3794,
-# `'\$import_all2'`) (FLAG Q1, audit).
+# (PRED_IMPL("$import_wic", 3, import_wic, 0)) — pl-qlf.c:4514-4533
+# DIVERGES: `PL_get_module` is `PL_get_atom` and `lookupModule` (as `PL_get_module_ex`'s second step); `get_functor` answers `(name, arity, module index)` and
+# the procedure is `lookupProcedure(name, arity, module)`; the module index 0 is NULL. `'\$import_wic'/3` is called by boot/init.pl in wic mode through
+# `'\$ifcompiling'` (init.pl:3794, `'\$import_all2'`); the brief listed it among the 15 refused by name, it is an EIGHTH shell (FLAG Q1, audit).
 "`'\$import_wic'(+Module, +PredicateIndicator, +Strength)` (pl-qlf.c): record an import in the state file; with no state, true."
 function pl_import_wic3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
+    state = ld.qlf_write_state
+    if state !== nothing
+        gd = _query_gd(ld)
+        A1, A2, A3 = PL__t0, PL__t0 + 1, PL__t0 + 2
+
+        a = PL_get_atom(ld, A1)                                 # PL_get_module(A1, &m)
+        a === nothing && return FFALSE
+        m = lookupModule(gd, a)
+        name, arity, mi = get_functor(gd, ld, A2, m.index, 0, GF_PROCEDURE)
+        arity < 0 && return FFALSE
+        strength = PL_get_atom_ex(ld, A3)
+        strength === nothing && return FFALSE
+
+        proc = lookupProcedure(name, arity, gd.modules[mi])
+        return importWic(ld, state, proc, strength) ? FTRUE : FFALSE
+    end
     return FTRUE
 end
 
 # PORT: pl-qlf.c $qlf_assert_clause as pl_qlf_assert_clause2_va
-# (PRED_IMPL("$qlf_assert_clause", 2, qlf_assert_clause, 0)) — pl-qlf.c:4537-4561
+# (PRED_IMPL("$qlf_assert_clause", 2, qlf_assert_clause, 0)) — pl-qlf.c:4539-4563
+# DIVERGES: `PL_get_clref` answers `(rc, clause)`; the second conjunct is tried only when the first answered `true` (1), as the C's `||`.
 "`'\$qlf_assert_clause'(+ClauseRef, +Class)` (pl-qlf.c): save a clause in the state file; with no state, true."
 function pl_qlf_assert_clause2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return FTRUE
-end
+    state = ld.qlf_write_state
+    if state !== nothing
+        gd = _query_gd(ld)
+        A1, A2 = PL__t0, PL__t0 + 1
 
-# The two predicates that open a QLF file for writing (`$qlf_open/1`, `$open_wic/2`: they store the new state in `LD->qlf.write_state`,
-# typed `Nothing` in this kernel, LD2) are refused by name: calling one raises `NotPortedError` with its indicator.
-"Raise `NotPortedError` for the predicate `name/arity` of pl-qlf.c's table (refused by name, LD2)."
-function _qlf_refused(::Type{T}, name::String, arity::Int)::Union{} where {T}
-    throw(
-        NotPortedError{T}(
-            mk_sym(T, Symbol(name)),
-            "the QLF file predicate $name/$arity",
-            "LB3: refused by name"
-        )
-    )
+        rc, clause = PL_get_clref(gd, ld, A1)
+        sclass = rc == 1 ? PL_get_atom_ex(ld, A2) : nothing
+        if clause === nothing || sclass === nothing
+            rc == -1 && return PL_existence_error(ld, "clause", A1) ? FTRUE : FFALSE
+            return FFALSE
+        end
+
+        openPredicateWic(ld, state, clause.predicate, sclass)
+        saveWicClause(ld, state, clause)
+    end
+    return FTRUE
 end
 
 # PORT: pl-qlf.c $qlf_versions as pl_qlf_versions6_va
@@ -606,12 +729,14 @@ end
 # PORT: pl-qlf.c fileContentHash
 # (pl-qlf.c:1892-1904)
 "The content hash of the file `name`, 0 if it cannot be opened or read (pl-qlf.c)."
-function fileContentHash(name::String)::UInt64
+function fileContentHash(
+    name::String, ld::Union{Nothing, AbstractLocalData}=nothing
+)::UInt64
     hash = UInt64(0)
     s, _ = Sopen_file(name, "rbr")
     if s !== nothing
         hash = hashStreamContent(s)
-        Sclose(s)
+        Sclose(s, ld)
     end
     return hash
 end
@@ -624,7 +749,7 @@ function pl_file_hash2_va(
 )::foreign_t where {T}
     name = PL_get_file_name(ld, PL__t0, Int(PL_FILE_ABSOLUTE))
     name === nothing && return FFALSE                       # !PL_get_file_name(A1, &name, PL_FILE_ABSOLUTE)
-    return PL_unify_uint64(ld, PL__t0 + 1, fileContentHash(name)) ? FTRUE : FFALSE
+    return PL_unify_uint64(ld, PL__t0 + 1, fileContentHash(name, ld)) ? FTRUE : FFALSE
 end
 
 # PORT: pl-qlf.c $qlf_module as pl_qlf_module2_va
@@ -656,7 +781,7 @@ function pl_qlf_load2_va(
 
     ok, m = PL_strip_module(gd, ld, A1, oldsrc, stream)
     ok || return FFALSE
-    fd = term_stream_handle(ld, stream, SH_ERRORS | SH_ALIAS)   # PL_get_stream_handle(stream, &fd)
+    fd = PL_get_stream_handle(ld, stream)
     fd === nothing && return FFALSE
 
     state = wic_state{T}()
@@ -687,81 +812,185 @@ end
 
 # PORT: pl-qlf.c $qlf_current_source as pl_qlf_current_source1_va
 # (PRED_IMPL("$qlf_current_source", 1, qlf_current_source, 0)) — pl-qlf.c:4152-4163
-# DIVERGES: the NULL state's branch only (it fails): `LD->qlf.write_state` is NULL here (LD2: typed `Nothing`), so `state->currentSource` is not
-# reached. FLAG: with `ld.qlf_write_state` typed beyond `Nothing` this reads `state.currentSource` and unifies its name.
+# DIVERGES: `GET_LD` is the argument `ld`; with no state, or no current source in it, the predicate fails.
 "`'\$qlf_current_source'(-File)` (pl-qlf.c): the source file being written to the state file; with no state, false."
 function pl_qlf_current_source1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
+    state = ld.qlf_write_state
+    if state !== nothing
+        sf = state.currentSource
+        sf !== nothing && return PL_unify_atom(ld, PL__t0, sf.name) ? FTRUE : FFALSE
+    end
     return FFALSE
 end
 
 # PORT: pl-qlf.c $qlf_dependency as pl_qlf_dependency1_va
-# (PRED_IMPL("$qlf_dependency", 1, $qlf_dependency, 0)) — pl-qlf.c:4202-4218
-# DIVERGES: the NULL state's branch only: the argument is checked (`PL_get_atom_ex`), then the predicate FAILS (`LD->qlf.write_state` is NULL, LD2),
-# so `sourceMark`, `Sputc('D')`, `qlfSaveFileName` and `qlfSaveFileHash` are not reached.
+# (PRED_IMPL("$qlf_dependency", 1, $qlf_dependency, 0)) — pl-qlf.c:4202-4220
+# DIVERGES: the argument is checked (`PL_get_atom_ex`), then `(state=LD->qlf.write_state)`: with no state the predicate FAILS.
 "`'\$qlf_dependency'(+File)` (pl-qlf.c): record a dependency in the state file; with no state, false."
 function pl_qlf_dependency1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    PL_get_atom_ex(ld, PL__t0) === nothing && return FFALSE
-    return FFALSE                                               # (state=LD->qlf.write_state): NULL
+    file = PL_get_atom_ex(ld, PL__t0)
+    file === nothing && return FFALSE
+
+    state = ld.qlf_write_state
+    if state !== nothing
+        sourceMark(state)
+        Sputc(Int('D'), state.wicFd::IOSTREAM)
+        qlfSaveFileName(state, file)
+        qlfSaveFileHash(state, file)
+
+        return FTRUE
+    end
+
+    return FFALSE
 end
 
 # PORT: pl-qlf.c $qlf_open as pl_qlf_open1_va
-# (PRED_IMPL("$qlf_open", 1, qlf_open, 0)) — refused by name
+# (PRED_IMPL("$qlf_open", 1, qlf_open, 0)) — pl-qlf.c:4235-4247
+# DIVERGES: `GET_LD` is the argument `ld`. Since QLFB11 `ld.qlf_write_state` is typed, so the new state becomes the one the writers use and keeps
+# the previous one as its parent, as upstream's.
+"`'\$qlf_open'(+File)` (pl-qlf.c): open the state file `File` for writing and make it the state being written."
 function pl_qlf_open1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    _qlf_refused(T, "\$qlf_open", 1)
+    state = qlfOpen(ld, PL__t0)
+    if state !== nothing
+        state.parent = ld.qlf_write_state
+        ld.qlf_write_state = state
+        return FTRUE
+    end
+    return FFALSE
 end
 
 # PORT: pl-qlf.c $qlf_close as pl_qlf_close0_va
 # (PRED_IMPL("$qlf_close", 0, qlf_close, 0)) — pl-qlf.c:4250-4258
-# DIVERGES: the NULL state's branch only (it succeeds), as `$import_wic`'s: `LD->qlf.write_state` is NULL here (LD2), so `qlfClose` is not reached.
+# DIVERGES: `GET_LD` is the argument `ld`; `qlfClose` makes the parent the state being written again. With no state open, true.
 "`'\$qlf_close'` (pl-qlf.c): close the state file being written; with no state, true."
 function pl_qlf_close0_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return FTRUE
+    state = ld.qlf_write_state
+    state === nothing && return FTRUE
+    return qlfClose(ld, state) ? FTRUE : FFALSE
 end
 
+# PORT: pl-qlf.c open_wic_options
+# (pl-qlf.c:4324-4328)
+const open_wic_options = (PL_option_t(:obfuscate, OPT_BOOL),)
+
 # PORT: pl-qlf.c $open_wic as pl_open_wic2_va
-# (PRED_IMPL("$open_wic", 2, open_wic, 0)) — refused by name
+# (PRED_IMPL("$open_wic", 2, open_wic, 0)) — pl-qlf.c:4331-4358
+# DIVERGES: `GET_LD` is the argument `ld`; `PL_scan_options` answers the values of `open_wic_options` (`nothing`: the error is raised); an option not
+# given leaves `obfuscate` false as the C local; `PL_get_stream_handle` raises the exception upstream's comment names; `assert(V_LABEL > I_HIGHEST)` is a compile-time fact of the instruction table and is not repeated.
+"`'\$open_wic'(+Stream, +Options)` (pl-qlf.c): write the header of a state to `Stream` and make it the state being written; `Options`: `obfuscate(Bool)`."
 function pl_open_wic2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    _qlf_refused(T, "\$open_wic", 2)
+    A1, A2 = PL__t0, PL__t0 + 1
+    vals = PL_scan_options(ld, A2, 0, "state_option", open_wic_options)
+    vals === nothing && return FFALSE
+    obfuscate = vals[1] === true
+
+    fd = PL_get_stream_handle(ld, A1)
+    fd === nothing && return FFALSE
+
+    state = wic_state{T}()
+    state.obfuscate = obfuscate ? 1 : 0
+    state.wicFd = fd
+    writeWicHeader(ld, state)
+    state.parent = ld.qlf_write_state
+    ld.qlf_write_state = state
+
+    return FTRUE
 end
 
 # PORT: pl-qlf.c $close_wic as pl_close_wic0_va
 # (PRED_IMPL("$close_wic", 0, close_wic, 0)) — pl-qlf.c:4360-4374
-# DIVERGES: the NULL state's branch only (it fails): `LD->qlf.write_state` is NULL here (LD2), so `writeWicTrailer` is not reached.
-"`'\$close_wic'` (pl-qlf.c): end the state being written; with no state, false."
+# DIVERGES: `GET_LD` is the argument `ld`; `freeHeap` has nothing to release. With no state open, false.
+"`'\$close_wic'` (pl-qlf.c): end the state being written and make its parent the one being written; with no state, false."
 function pl_close_wic0_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return FFALSE
+    state = ld.qlf_write_state
+    state === nothing && return FFALSE
+    writeWicTrailer(ld, state)
+    ld.qlf_write_state = state.parent
+    return FTRUE
+end
+
+# ORIGINAL (QLFB11): the key of `state.idMap` for an identifier `get_id` answered: the atom word of an atom, the functor word of a `(name, arity)`
+# (upstream's `word id` is the atom or the functor itself).
+"The word `'\$map_id'/2` keys on for the identifier `id` (an atom, or the functor `(name, arity)`): the atom word or the functor word."
+_map_id_word(ld::PL_local_data{T}, id::T) where {T} = _atom_word!(ld, id)
+function _map_id_word(ld::PL_local_data{T}, id::Tuple{T, Int}) where {T}
+    return lookupFunctorDef(ld.functors, _atom_word!(ld, id[1]), id[2])
 end
 
 # PORT: pl-qlf.c $map_id as pl_map_id2_va
-# (PRED_IMPL("$map_id", 2, map_id, 0)) — pl-qlf.c:4422-4460
-# DIVERGES: the NULL state's branch only (a permission error `map` `identifier` on A1): `LD->qlf.write_state` is NULL here (LD2), so
-# `get_id`, the identifier map and `freeMapping`'s table are not reached.
+# (PRED_IMPL("$map_id", 2, map_id, 0)) — pl-qlf.c:4423-4461
+# DIVERGES: `isAtom(id_from) && !isAtom(id_to)` or `isFunctor(id_from) && !isFunctor(id_to)` is the two identifiers being of different kinds (an atom
+# and a `(name, arity)`: what `get_id` answers); the table is made with `freeMapping` as hook (`newHTable(256, nothing, freeMapping)`: the hook is part of
+# the table's type); `addNewHTable` takes `ld` for its warning. The two atoms are registered; `destroyXR`
+# gives the references back (`freeMapping`).
+# With no state, `permission_error(map, identifier, From)`.
 "`'\$map_id'(+From, +To)` (pl-qlf.c): map an identifier while a state is written; with no state, `permission_error(map, identifier, From)`."
 function pl_map_id2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return PL_permission_error(ld, "map", "identifier", PL__t0) ? FTRUE : FFALSE
+    A1, A2 = PL__t0, PL__t0 + 1
+    state = ld.qlf_write_state
+    if state !== nothing
+        gd = _query_gd(ld)
+
+        id_from = get_id(gd, ld, A1)
+        id_from === nothing && return FFALSE
+        id_to = get_id(gd, ld, A2)
+        id_to === nothing && return FFALSE
+
+        (id_from isa Tuple) == (id_to isa Tuple) ||
+            return PL_permission_error(ld, "map", "identifier", A1) ? FTRUE : FFALSE
+        from = _map_id_word(ld, id_from)
+        to = _map_id_word(ld, id_to)
+
+        idm = state.idMap
+        if idm === nothing
+            idm = newHTable(256, nothing, freeMapping)
+            state.idMap = idm
+        end
+
+        old = lookupHTable(idm, from)
+        if old != 0
+            old == to && return FTRUE
+            return PL_permission_error(ld, "map", "identifier", A1) ? FTRUE : FFALSE
+        else
+            addNewHTable(ld, idm, from, to)
+            if isAtomW(from)                        # if ( isAtom(id_from) )
+                PL_register_atom(ld.atoms, from)    # PL_register_atom(word2atom(id_from))
+                PL_register_atom(ld.atoms, to)      # PL_register_atom(word2atom(id_to))
+            end
+            return FTRUE
+        end
+    end
+    return PL_permission_error(ld, "map", "identifier", A1) ? FTRUE : FFALSE
 end
 
 # PORT: pl-qlf.c $unmap_id as pl_unmap_id1_va
-# (PRED_IMPL("$unmap_id", 1, unmap_id, 0)) — pl-qlf.c:4461-4477
-# DIVERGES: the NULL state's branch only (it succeeds): `LD->qlf.write_state` is NULL here (LD2), so `get_id` and `deleteHTable` are not reached.
+# (PRED_IMPL("$unmap_id", 1, unmap_id, 0)) — pl-qlf.c:4462-4479
 "`'\$unmap_id'(+From)` (pl-qlf.c): remove a mapping while a state is written; with no state, true."
 function pl_unmap_id1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
+    state = ld.qlf_write_state
+    if state !== nothing
+        id_from = get_id(_query_gd(ld), ld, PL__t0)
+        id_from === nothing && return FFALSE
+
+        idm = state.idMap
+        idm !== nothing && deleteHTable(idm, _map_id_word(ld, id_from))
+    end
     return FTRUE
 end
 
@@ -842,26 +1071,38 @@ end
 
 # PORT: pl-qlf.c PL_qlf_put_atom
 # (pl-qlf.c:4886-4899)
-# DIVERGES: `LD->qlf.write_state` is always NULL in this kernel (LD2, `ld.qlf_write_state` is typed `Nothing`), so upstream's test
-# `!LD->qlf.write_state || s != write_state->wicFd` always holds and the call is `fatalError`, which is a Julia `error` (src/pl-error.jl)
-# with upstream's text. The `putAtom(state, a)` branch needs the write state of a state file and comes with it.
-"`PL_qlf_put_atom(a, s)`: only valid from a blob save function while a state file is written; here always the error (pl-qlf.c)."
+# DIVERGES: `ld` is an argument; the atom `a` is its word in the database (`_atom_word!`), as
+# `saveXR` reads it. Since QLFB11 `ld.qlf_write_state` is a `wic_state` while `'\$qlf_open'/1` or `'\$open_wic'/2` has one open.
+"`PL_qlf_put_atom(a, s)`: write the atom `a` into the state file being written when `s` is its stream, else the error (pl-qlf.c)."
 function PL_qlf_put_atom(ld::PL_local_data{T}, a::T, s::IOSTREAM)::Bool where {T}
-    ld.qlf_write_state === nothing &&
-        error("PL_qlf_put_atom() can only be used from a blob save function")
+    state = ld.qlf_write_state
+    if state === nothing || s !== state.wicFd
+        fatalError_noreturn(ld, "PL_qlf_put_atom() can only be used from a blob save function")
+    end
+    putAtom(ld, state, _atom_word!(ld, a))
     return true
 end
 
 # PORT: pl-qlf.c PL_qlf_get_atom
 # (pl-qlf.c:4901-4921)
-# DIVERGES: there is no `LD->qlf.read_state` in this kernel (the state-file reader is not here), so upstream's test
-# `!LD->qlf.read_state || s != read_state->wicFd` always holds and the call is `fatalError` (a Julia `error`) with upstream's text and
-# `Stell(s)`; the `loadXR` branch comes with the reader.
-"`PL_qlf_get_atom(s)`: only valid from a blob load function while a state file is read; here always the error (pl-qlf.c)."
+# DIVERGES: `ld` is an argument; the answer is the atom as a term, or nothing (upstream: a Bool and `*a`); `fatalError` never returns
+# with upstream's text.
+"Read an atom from the state file `s`; only valid from a blob load function, while `getBlob` has the read state set (pl-qlf.c)."
 function PL_qlf_get_atom(ld::PL_local_data{T}, s::IOSTREAM)::Union{Nothing, T} where {T}
-    error(
-        "PL_qlf_get_atom() can only be used from a blob load function (at index $(Stell(s)))"
-    )
+    state = ld.qlf_read_state
+    if state === nothing || s !== state.wicFd
+        fatalError_noreturn(
+            ld,
+            "PL_qlf_get_atom() can only be used from a blob load function (at index $(Stell(s)))"
+        )
+    end
+
+    w = loadXR(ld, state)
+    if !isAtomW(w)
+        fatalError_noreturn(ld, "PL_qlf_get_atom(): atom expected at index $(Stell(s))")
+    end
+
+    return _atom_value(ld, w)                           # *a = word2atom(w)
 end
 
 # PORT: pl-qlf.c PL_qlf_get_int64
@@ -904,17 +1145,39 @@ end
 # DIVERGES: returns `(ok, value)` in place of the out-pointer `fp`.
 "Read a state-file double: `(true if the stream has no error afterwards, the value)` (pl-qlf.c)."
 function PL_qlf_get_double(s::IOSTREAM)::Tuple{Bool, Float64}
-    v = qlfGetDouble(s)
+    v = qlfGetDouble(nothing, s)                        # (the API function has no engine: the calling task's)
     return (Sferror(s) == 0, v)
 end
 
 # PORT: pl-qlf.c qlfCleanup
 # (pl-qlf.c:4826-4857)
-# DIVERGES: `LD->qlf.write_state` is always NULL here (LD2), so the loop that removes a state file left half written (the
-# `qlf(removed_after_error(File))` warning, `RemoveFile`) runs zero times; `LD->qlf.getstr_buffer` is not kept (`qlfGetString` of the
-# reader returns a Julia String). The state is left as it is found: no write state.
-"Free what a state file in the middle of being written holds: nothing, as no state file is written (pl-qlf.c)."
-function qlfCleanup(ld::PL_local_data)::Nothing
+# DIVERGES: `GET_LD` is the argument `ld`; `PL_CHARS` of the file name is `PL_put_atom_chars`, the message `qlf(removed_after_error(File))` is built by
+# `PL_cons_functor` (`PL_FUNCTOR_CHARS`); `remove_string` and `freeHeap` have nothing to release; `LD->qlf.getstr_buffer` is not kept (`qlfGetString` of the
+# reader returns a Julia String). With no state open (the boot, LD2) the loop runs zero times.
+"Remove the state files left half written (a warning each) and drop every state being written, the parent chain from the innermost (pl-qlf.c)."
+function qlfCleanup(ld::PL_local_data{T})::Nothing where {T}
+    while true
+        state = ld.qlf_write_state
+        state === nothing && break
+
+        mk = state.mkWicFile
+        if mk !== nothing
+            inner = PL_new_term_ref(ld)
+            msg = PL_new_term_ref(ld)
+            name = PL_new_term_ref(ld)
+            (
+                PL_put_atom_chars(ld, name, codeunits(mk)) &&       # PL_CHARS, state->mkWicFile
+                PL_cons_functor(
+                    ld, inner, _err_functor(ld, :removed_after_error, 1), name
+                ) && PL_cons_functor(ld, msg, _err_functor(ld, :qlf, 1), inner) &&
+                printMessage(ld, :warning, msg)
+            ) || PL_clear_exception(ld)
+            RemoveFile(mk)
+            state.mkWicFile = nothing
+        end
+
+        ld.qlf_write_state = state.parent
+    end
     return nothing
 end
 
@@ -988,10 +1251,10 @@ function qlf_mpq_load(fd::IOSTREAM)::Rational{BigInt}
 end
 
 # PORT: pl-qlf.c BeginPredDefs as PL_predicates_from_wic
-# DIVERGES: all 22 entries of the table, in upstream's order (pl-qlf.c:4953-4976): eight take the NULL-state branch
-# (`'\$add_directive_wic'/1` `PL_FA_TRANSPARENT`, as the table's flags), 14 are refused by name. `PRED_DEF` ors in
-# `PL_FA_VARARGS`.
-"pl-qlf.c's registration table (`BeginPredDefs(wic)`): the shells and the refused predicates."
+# DIVERGES: all 22 entries of the table, in upstream's order (pl-qlf.c:4953-4976), `'\$add_directive_wic'/1` `PL_FA_TRANSPARENT`, as the table's flags;
+# since QLFB11 `'\$qlf_open'/1` and `'\$open_wic'/2` open a state and the eight write-side predicates write into it (the NULL-state branch is the
+# boot's), so none is refused by name. `PRED_DEF` ors in `PL_FA_VARARGS`.
+"pl-qlf.c's registration table (`BeginPredDefs(wic)`): the shells and the predicates that read or write a state file."
 const PL_predicates_from_wic = (
     PL_extension("\$qlf_versions", 6, pl_qlf_versions6_va, PL_FA_VARARGS),
     PL_extension("\$qlf_is_compatible", 1, pl_qlf_is_compatible1_va, PL_FA_VARARGS),
@@ -1218,6 +1481,9 @@ const CLAUSE_SSU_CHOICE = UInt32(0x04)
 # PORT: pl-qlf.c CLAUSE_HEAD_TERMS
 "State-file clause flag: the clause has head terms (pl-qlf.c)."
 const CLAUSE_HEAD_TERMS = UInt32(0x08)
+# PORT: pl-qlf.c CLAUSE_SHARED_SLOTS
+"State-file clause flag: the clause has shared slots, its `shared_base` follows the flags (pl-qlf.c, target af9e2e7e)."
+const CLAUSE_SHARED_SLOTS = UInt32(0x10)
 
 # PORT: pl-qlf.c src_file_status
 # (pl-qlf.c:2650-2656)
@@ -1232,7 +1498,7 @@ end
 
 # PORT: pl-qlf.c clauseFlags
 # (pl-qlf.c:2875-2886)
-"The state-file flags of `clause`, from its `UNIT_CLAUSE`, `SSU_COMMIT_CLAUSE`, `SSU_CHOICE_CLAUSE` and `CL_HEAD_TERMS` (pl-qlf.c)."
+"The state-file flags of `clause`, from its `UNIT_CLAUSE`, `SSU_COMMIT_CLAUSE`, `SSU_CHOICE_CLAUSE`, `CL_HEAD_TERMS` and `CL_SHARED_SLOTS` (pl-qlf.c)."
 function clauseFlags(clause::Clause)::UInt32
     flags = UInt32(0)
 
@@ -1240,6 +1506,7 @@ function clauseFlags(clause::Clause)::UInt32
     (clause.flags & SSU_COMMIT_CLAUSE) != 0 && (flags |= CLAUSE_SSU_COMMIT)
     (clause.flags & SSU_CHOICE_CLAUSE) != 0 && (flags |= CLAUSE_SSU_CHOICE)
     (clause.flags & CL_HEAD_TERMS) != 0 && (flags |= CLAUSE_HEAD_TERMS)
+    (clause.flags & CL_SHARED_SLOTS) != 0 && (flags |= CLAUSE_SHARED_SLOTS)
 
     return flags
 end
@@ -1268,136 +1535,13 @@ function predicateFlags(def::Definition{T}, sclass::T)::UInt32 where {T}
     return flags
 end
 
-# ── the state of the writer and the reader: the structs, the XR table, the label states (pl-qlf.c:235-293, 1327-1360, 2423-2445, 2757-2778, 3277-3283) ──
-# QLF2: the types the state-file functions below take, and the functions that set them up and take them down. A `Table` made here has no
-# `free_symbol` hook: upstream's `freeXRSymbol` and `freeMapping` only `PL_unregister_atom` an atom word, and this kernel has no atom GC
-# (src/pl-fli.jl `PL_unregister_atom` is a refusal, src/pl-dbref.jl, src/pl-gvar.jl keep it a no-op), so the hook has nothing to do.
-
-# PORT: pl-qlf.c freeMapping
-# (pl-qlf.c:4379-4386)
-# DIVERGES: `PL_unregister_atom` of an atom word is a no-op (no atom GC, src/pl-gvar.jl), so there is nothing to release; the function is
-# kept so the hook of the `'\$map_id'/2` table reads as upstream's.
-"Release one entry (`name` -> `value`) of the identifier map of a state: nothing, as no atom is reference counted (pl-qlf.c)."
-function freeMapping(name::UInt64, value::UInt64)::Nothing
-    return nothing
-end
-
-# PORT: pl-qlf.c source_mark as source_mark
-# DIVERGES: `file_index` is a `long`, an `Int`; `next` is `nothing` for NULL.
-"One recorded location of a source in the state file being written (pl-qlf.c `struct source_mark`)."
-mutable struct source_mark
-    file_index::Int                                 # long
-    next::Union{Nothing, source_mark}
-end
-
-# PORT: pl-qlf.c XR_BLOCKS
-"The number of doubling blocks of a loaded state's XR table (pl-qlf.c)."
-const XR_BLOCKS = 32
-
-# ORIGINAL (QLFB): the pointers an XR entry holds are the four kinds of `savedXRPointer`'s callers: a blob type, a module, a procedure and a
-# source file (the writer's `_xr_ptr2word` calls); the union names them, so the table needs no `Any`.
-"The objects a pointer word of the XR table stands for: a blob type, a module, a procedure or a source file."
-const XRPointer = Union{PL_blob_t, module_t, procedure, sourceFile}
-
-# PORT: pl-qlf.c xr_table as xr_table
-# DIVERGES: a block is a `Vector{UInt64}` (`nothing`: NULL); upstream's block `idx` is a pointer biased by its size so `blocks[idx][id]`
-# indexes it with the id itself. Here the three first blocks (`INIT_DYN_ARRAY`) are the one `preallocated` vector (ids 1..7 at 1..7), and
-# the block `idx >= 3` holds the ids `1<<idx` up to `(2<<idx) - 1` at the places 1 up (`lookupXrId`).
-"The external references of a state being loaded (pl-qlf.c `struct xr_table`): a doubling dynamic array of words."
-mutable struct xr_table
-    id::UInt32                                      # next id to give out
-    previous::Union{Nothing, xr_table}              # stack
-    blocks::Vector{Union{Nothing, Vector{UInt64}}}  # main table
-    preallocated::Vector{UInt64}                    # word preallocated[7]
-    pointers::Dict{UInt64, XRPointer}               # ORIGINAL (QLFB): the objects the pointer words stand for (`_xr_ptr2word`)
-end
-
-# ORIGINAL (QLF2): the state upstream's `pushXrIdTable` makes (`memset` 0, `t->id = 0`, `INIT_DYN_ARRAY(t)`, `t->previous = state->XR`),
-# without the link to the state: the caller sets `state.XR`.
-"A new, empty XR table above `previous` (pl-qlf.c `pushXrIdTable`'s initialisation)."
-function xr_table(previous::Union{Nothing, xr_table})::xr_table
-    pre = zeros(UInt64, 7)
-    blocks = Union{Nothing, Vector{UInt64}}[nothing for _ in 1:XR_BLOCKS]
-    blocks[1] = pre
-    blocks[2] = pre
-    blocks[3] = pre
-    return xr_table(UInt32(0), previous, blocks, pre, Dict{UInt64, XRPointer}())
-end
-
-# PORT: pl-qlf.c path_translated as path_translated
-"One translated path of a moved state (pl-qlf.c `struct path_translated`): the atom it was saved as and the one it is loaded as."
-mutable struct path_translated{T}
-    next::Union{Nothing, path_translated{T}}
-    from::T
-    to::T
-end
-
-# PORT: pl-qlf.c qlf_state as qlf_state
-# DIVERGES: the directories are `String`s; `translated` and `previous` are `nothing` for NULL.
-"The state of loading one state file (pl-qlf.c `struct qlf_state`): the directories it was saved in and is loaded from, and its translations."
-mutable struct qlf_state{T}
-    save_dir::String                                # Directory saved
-    load_dir::String                                # Directory loading
-    has_moved::Bool                                 # Paths must be translated
-    translated::Union{Nothing, path_translated{T}}  # Translated paths
-    previous::Union{Nothing, qlf_state{T}}          # previous saved state (reentrance)
-end
-
-# PORT: pl-qlf.c wic_state as wic_state
-# DIVERGES: the three file names are `String`s and the stream an `IOSTREAM` (`nothing`: NULL); `currentPred` and `currentSource` are a
-# `Definition` and a `SourceFile`; `savedXRTable` and `idMap` are tables without hooks (see above) and with `freeMapping`, so the hook
-# is part of the type; `errors.invalid_wide_chars` is the flat field `invalid_wide_chars`; the C `int` flags are `Int` and `Bool`.
-"The state of writing or reading one state file (pl-qlf.c `struct wic_state`)."
-mutable struct wic_state{T}
-    wicFile::Union{Nothing, String}                 # name of output file
-    mkWicFile::Union{Nothing, String}               # Wic file under construction
-    wicFd::Union{Nothing, IOSTREAM}                 # file descriptor of wic file
-
-    currentPred::Union{Nothing, Definition{T}}      # current procedure
-    currentSource::Union{Nothing, SourceFile{T}}    # current source file
-
-    idMap::Union{Nothing, Table{Nothing, typeof(freeMapping)}}      # mapped identifiers
-    savedXRTable::Union{Nothing, Table{Nothing, Nothing}}           # saved XR entries
-    savedXRTableId::Int                             # next id to hand out
-
-    source_mark_head::Union{Nothing, source_mark}   # Locations of sources
-    source_mark_tail::Union{Nothing, source_mark}
-    has_source_marks::Bool
-
-    saved_version::Int                              # Version saved
-    obfuscate::Int                                  # Obfuscate source
-    load_nesting::Int                               # Nesting level of loadPart()
-    load_state::Union{Nothing, qlf_state{T}}        # current load-state
-
-    XR::Union{Nothing, xr_table}                    # external references
-
-    invalid_wide_chars::Int                         # errors.invalid_wide_chars: Cannot represent due to UCS-2
-
-    parent::Union{Nothing, wic_state{T}}            # parent state
-end
-
-# ORIGINAL (QLF2): upstream declares a `wic_state` as a zeroed local (`wic_state state; memset(&state, 0, sizeof(state))`) or `PL_malloc`s one.
-"A `wic_state` with every field zero or NULL."
-function wic_state{T}() where {T}
-    return wic_state{T}(
-        nothing, nothing, nothing, nothing, nothing, nothing, nothing, 0,
-        nothing, nothing, false, 0, 0, 0, nothing, nothing, 0, nothing
-    )
-end
-
-# ORIGINAL (QLFB): a state that names the file it reads (`qlfInfo`'s `wic_state state; state.wicFile = file`).
-"A `wic_state` with every field zero or NULL but `wicFile`, the name of the file read."
-function wic_state{T}(file::String) where {T}
-    state = wic_state{T}()
-    state.wicFile = file
-    return state
-end
+# The state of the writer and the reader (`wic_state`, `qlf_state`, `xr_table`, `source_mark`, `path_translated`, `freeMapping`) moved to
+# src/pl-global.jl (QLFB11): the local data holds `LD->qlf.write_state`, so the types come before it. Nothing else changed.
 
 # PORT: pl-qlf.c addClauseWic
 # (pl-qlf.c:3222-3238)
-# DIVERGES: the state is an argument: `LD->qlf.write_state` is typed `Nothing` in this kernel (LD2), so `compileFile` still calls the `Nothing`
-# method and nothing links a state to the boot loop yet; `source_line_no` is `ld.read_source.position.lineno`, `ATOM_development` is `:development`;
-# `GET_LD` is the argument `ld`; `pl_write(term)` is collected, as the `Nothing` method's.
+# DIVERGES: with no state file `compileFile` calls the `Nothing` method; `source_line_no` is `ld.read_source.position.lineno`, `ATOM_development` is `:development`;
+# `GET_LD` is the argument `ld`.
 "Assert the clause `term` read from `file` at the end of its predicate and save it in the state file `state` (pl-qlf.c)."
 function addClauseWic(
     gd::PL_global_data{T}, ld::PL_local_data{T}, state::wic_state{T}, term::term_t, file::T
@@ -1412,14 +1556,16 @@ function addClauseWic(
     end
 
     _qlf_Sdprintf!(ld, "Failed to compile: ")
-    _qlf_pl_write!(ld, term)                        # pl_write(term)
+    _qlf_keep_term!(ld, term)
+    pl_write(ld, term)                              # to the current output, as upstream
+    _qlf_Sdprintf!(ld, "\n")
     return false
 end
 
 # PORT: pl-qlf.c addDirectiveWic
 # (pl-qlf.c:3241-3250)
 # DIVERGES: `GET_LD` is the argument `ld` (first, as for every function of the file that reads the local data); `source_line_no` is
-# `ld.read_source.position.lineno`. `compileFile` still calls the `Nothing` method (no state, LD2).
+# `ld.read_source.position.lineno`. With no state file `compileFile` calls the `Nothing` method.
 "Record the directive `term` in the state file `state`: the open predicate's `X`, `D`, the source line and the term (`saveQlfTerm`) (pl-qlf.c)."
 function addDirectiveWic(
     ld::PL_local_data{T}, state::wic_state{T}, term::term_t
@@ -1453,13 +1599,6 @@ function importWic(
 end
 
 # ── the QLF header: versions and compatibility (pl-qlf.c:573-636, 3329-3355, 3498-3578, 3648-3680, 3802-3816, 3914-3932) ──
-
-# PORT: SWI-Prolog.h PL_QLF_LOADVERSION
-"The oldest QLF save version this system loads (SWI-Prolog.h, 18168e62)."
-const PL_QLF_LOADVERSION = 68
-# PORT: SWI-Prolog.h PL_QLF_VERSION
-"The QLF save version this system writes (SWI-Prolog.h, 18168e62)."
-const PL_QLF_VERSION = 72
 
 # PORT: pl-qlf.c saveMagic
 # (pl-qlf.c:232)
@@ -1523,7 +1662,7 @@ qlfGetInt32(s::IOSTREAM)::Int32 = qlfGetInt64(s) % Int32
 # DIVERGES: the bytes come back as a `Vector{UInt8}`, their count is its length (upstream: `LD->qlf.getstr_buffer` and
 # `*length`); `want_length` is `length != NULL`, which picks the bound: `globalStackLimit()` in BYTES (`ld.stacks_limit` is in
 # words, 8 bytes each) for a saved term's string, `PATH_MAX` for a file name; `nothing` is NULL. A length that is negative as
-# an integer is huge as a `size_t`. `fatalError` (an EOF inside the string) is a Julia `error` with upstream's text.
+# an integer is huge as a `size_t`. An EOF inside the string is a `fatalError`, which never returns.
 "Read a length (`qlfGetInt64`) and that many bytes from `s`; `nothing` if the length is above the bound `want_length` picks (pl-qlf.c)."
 function qlfGetString(
     ld::PL_local_data{T}, s::IOSTREAM, want_length::Bool
@@ -1535,7 +1674,9 @@ function qlfGetString(
     buf = UInt8[]
     for _ in 1:len
         c = Qgetc(s)
-        c == EOF && error("Unexpected EOF on QLF file at offset $(Stell64(s))")
+        if c == EOF
+            fatalError_noreturn(ld, "Unexpected EOF on QLF file at offset $(Stell64(s))")
+        end
         push!(buf, c % UInt8)                               # (char)c
     end
 
@@ -1546,9 +1687,9 @@ end
 # (pl-qlf.c:496-523)
 # DIVERGES: returns the code points as a `Vector{UInt32}` (upstream: a `Buffer` of `wchar_t`, `SIZEOF_WCHAR_T == 4`: the
 # `utf16_encode` branch is the 2-byte build's); a length that is negative as an integer reads until the EOF, as a huge
-# `size_t`; `fatalError` is a Julia `error` with upstream's text.
+# `size_t`; `ld` is an argument, for `fatalError`.
 "Read a length and that many UTF-8 encoded code points from `s`, as `PL_qlf_putStringW` wrote them (pl-qlf.c)."
-function qlfGetStringW(s::IOSTREAM)::Vector{UInt32}
+function qlfGetStringW(ld::PL_local_data, s::IOSTREAM)::Vector{UInt32}
     len = qlfGetInt64(s)
     oenc = s.encoding
     out = UInt32[]
@@ -1558,7 +1699,9 @@ function qlfGetStringW(s::IOSTREAM)::Vector{UInt32}
         i = 0
         while len < 0 || i < len
             c = Sgetcode(s)
-            c < 0 && error("Unexpected EOF in UCS atom")
+            if c < 0
+                fatalError_noreturn(ld, "Unexpected EOF in UCS atom")
+            end
             push!(out, c % UInt32)
             i += 1
         end
@@ -1596,15 +1739,17 @@ end
 
 # PORT: pl-qlf.c qlfGetDouble
 # (pl-qlf.c:675-692)
-# DIVERGES: the byte order is the little endian one (`double_byte_order` = 0..7); `fatalError` is a Julia `error` with upstream's
+# DIVERGES: the byte order is the little endian one (`double_byte_order` = 0..7); `ld` is an argument, for `fatalError` with upstream's
 # text; the debug output is dropped.
 "A double of eight bytes, the least significant first (pl-qlf.c)."
-function qlfGetDouble(fd::IOSTREAM)::Float64
+function qlfGetDouble(ld::Union{Nothing, PL_local_data}, fd::IOSTREAM)::Float64
     bits = UInt64(0)
 
     for i in 0:7
         c = Qgetc(fd)
-        c == -1 && error("Unexpected end-of-file in QLT file")
+        if c == -1
+            fatalError_noreturn(ld, "Unexpected end-of-file in QLT file")
+        end
         bits |= UInt64(c & 0xff) << (8 * i)
     end
 
@@ -1613,12 +1758,13 @@ end
 
 # PORT: pl-qlf.c qlfError
 # (pl-qlf.c:3329-3355)
-# DIVERGES: the message is formatted by the caller; the file atom is the file name's text.
+# DIVERGES: the message is formatted by the caller.
 "Raise `error(qlf_format_error(File, Message), _)`, `File` the state's file; false (pl-qlf.c)."
 function qlfError(ld::PL_local_data{T}, state::wic_state, message::String)::Bool where {T}
     wf = state.wicFile
-    file = (wf === nothing || isempty(wf)) ? "<unknown>" : wf
-    fn = _err_atom(ld, mk_sym(T, Symbol(file)))
+    file = wf === nothing ? "<unknown>" : wf
+    fn = new_term_ref(ld)
+    PL_unify_chars(ld, fn, PL_ATOM | Int(REP_FN), -1, codeunits(file)) || return false
     msg = _err_atom(ld, mk_sym(T, Symbol(message)))
     qf = _message_term(ld, :qlf_format_error, fn, msg)
     ex = new_term_ref(ld)
@@ -1675,20 +1821,23 @@ end
 
 # PORT: pl-qlf.c open_qlf_file
 # (pl-qlf.c:3498-3530)
-# DIVERGES: returns the stream, or `nothing` after raising the file error (upstream: a Bool and `*sp`); an IRI
-# (`file_name_is_iri`) calls `iri_hook(file, IRI_OPEN, ATOM_read, 0, &s)`, which has no code yet (LB4: init.pl's `$iri`
-# hook) and raises `NotPortedError`.
+# DIVERGES: returns the stream, or `nothing` (upstream: a Bool and `*sp`): after raising the file error, or, for an IRI, when
+# the hook fails (no error of its own here, as upstream).
 "Open the QLF file `file` for reading in binary, without position recording (pl-qlf.c)."
 function open_qlf_file(
     ld::PL_local_data{T}, file::String
 )::Union{Nothing, IOSTREAM} where {T}
     if file_name_is_iri(file) != 0
-        _iri_hook_refused(ld, file, "IRI_OPEN")
+        s = iri_hook(ld, file, IRI_OPEN, 0, mk_sym(T, :read))::Union{Nothing, IOSTREAM}
+        s === nothing && return nothing
+        s.encoding = ENC_OCTET
+        s.flags &= ~SIO_TEXT
+        return s
     end
     s, errno = Sopen_file(file, "rbr")
     s !== nothing && return s
     f = new_term_ref(ld)
-    PL_put_atom(ld, f, mk_sym(T, Symbol(file)))
+    PL_put_atom_chars(ld, f, codeunits(file))       # the bytes of the file name, one character each
     PL_error(
         ld, "", 0, MSG_ERRNO, ERR_FILE_OPERATION, mk_sym(T, :open), mk_sym(T, :source_sink),
         f, errno
@@ -1758,7 +1907,8 @@ end
 # PORT: pl-qlf.c popPathTranslation
 # (pl-qlf.c:3871-3912)
 # DIVERGES: `$translated_source/2` is found with `lookupProcedure` (upstream: `_PL_predicate` with the cached
-# `GD->procedures.dtranslated_source2`); the atoms are not reference counted (`PL_unregister_atom` has nothing to do).
+# `GD->procedures.dtranslated_source2`); the translated paths are Julia strings (upstream: atoms),
+# so there is no reference to give back.
 "Pop the path translation; tell `'\$translated_source'/2` each path that was rewritten, newest first (pl-qlf.c)."
 function popPathTranslation(ld::PL_local_data{T}, state::wic_state{T})::Nothing where {T}
     old = state.load_state
@@ -1795,7 +1945,7 @@ end
 
 # PORT: pl-qlf.c qlfFixSourcePath
 # (pl-qlf.c:1782-1835)
-# DIVERGES: the atoms are `mk_sym(T, Symbol(path))`; `fatalError` is a Julia `error` with upstream's text; the prefix and the tail
+# DIVERGES: the atoms are `mk_sym(T, Symbol(path))`; the prefix and the tail
 # are cut on bytes as the C `strprefix` and `&raw[lensave]` are.
 "The path `raw` as read from the QLF file, moved to where the file is loaded from and canonicalised; a rewrite is recorded (pl-qlf.c)."
 function qlfFixSourcePath(
@@ -1808,18 +1958,20 @@ function qlfFixSourcePath(
         tail = String(Vector{UInt8}(codeunits(raw))[(lensave + 1):end])
 
         if ncodeunits(ls.load_dir) + 1 + ncodeunits(tail) + 1 > PATH_MAX
-            error("Path name too long: $raw")                   # fatalError
+            fatalError_noreturn(ld, "Path name too long: $raw")
         end
         buf = ls.load_dir * tail
     else
         if ncodeunits(raw) + 1 > PATH_MAX
-            error("Path name too long: $raw")                   # fatalError
+            fatalError_noreturn(ld, "Path name too long: $raw")
         end
         buf = raw
     end
 
     canonical = canonicalisePath(ld, buf)
-    canonical === nothing && error("Path name too long: $buf")  # fatalError
+    if canonical === nothing
+        fatalError_noreturn(ld, "Path name too long: $buf")
+    end
     translated = mk_sym(T, Symbol(canonical))
 
     if raw != canonical
@@ -1833,11 +1985,13 @@ end
 
 # PORT: pl-qlf.c loadFileName
 # (pl-qlf.c:1837-1853)
-# DIVERGES: `fatalError` is a Julia `error` with upstream's text; the debug output (`MSG_QLF_PATH`) is left out.
+# DIVERGES: the debug output (`MSG_QLF_PATH`) is left out.
 "Read a source file name from the QLF file and translate it, as an atom (pl-qlf.c)."
 function loadFileName(ld::PL_local_data{T}, state::wic_state{T})::T where {T}
     str = qlfGetString(ld, state.wicFd::IOSTREAM, false)
-    str === nothing && error("Invalid QLF: illegal string")    # fatalError
+    if str === nothing
+        fatalError_noreturn(ld, "Invalid QLF: illegal string")
+    end
     return qlfFixSourcePath(ld, state, String(copy(str)))
 end
 
@@ -1987,7 +2141,7 @@ function qlfInfo(
         if proceed && module_                               # if ( minfo )
             pushXrIdTable(state)
             proceed = qlfModuleInfo(ld, state, minfo)
-            popXrIdTable(state)
+            popXrIdTable(ld, state)
         end
         if proceed
             rval = files ? qlfFilesInfo(ld, state, files0) : true
@@ -1995,7 +2149,7 @@ function qlfInfo(
     end
 
     (module_ || files) && popPathTranslation(ld, state)     # if ( minfo || files0 )
-    Sclose(s)
+    Sclose(s, ld)
     return rval
 end
 
@@ -2014,15 +2168,16 @@ end
 
 # PORT: pl-qlf.c qlfLoadError_ctx
 # (pl-qlf.c:426-433)
-# DIVERGES: `fatalError` ends the process upstream; here it is a Julia `error` with the same text (src/pl-init.jl). The `file` and `line`
+# DIVERGES: `ld` is an argument; `ProcessEnded` leaves the caller where the halt seam returned (upstream never does). The `file` and `line`
 # are the caller's `__FILE__` and `__LINE__`, given as arguments.
 "Report a malformed state file at the stream's position and end the load: `File: QLF format error at index = N (file:line)` (pl-qlf.c)."
-function qlfLoadError_ctx(state::wic_state, file::String, line::Int)::Bool
-    fatalError(
+function qlfLoadError_ctx(
+    ld::PL_local_data, state::wic_state, file::String, line::Int
+)::Union{}
+    fatalError_noreturn(
+        ld,
         "$(state.wicFile): QLF format error at index = $(Stell(state.wicFd::IOSTREAM)) ($file:$line)"
     )
-
-    return false
 end
 
 # ── the XR reader of the state file (QLFB4-2; pl-qlf.c:349-417, 526-570, 710-905), written against QLF2A's `xr_table` ─────────────────
@@ -2059,7 +2214,9 @@ end
 # (the macro `qlfLoadError(state)`: `qlfLoadError_ctx(state, __FILE__, __LINE__)`, pl-qlf.c:434)
 # DIVERGES: `__FILE__` is "pl-qlf.c", `__LINE__` is 0 (no Julia line is upstream's).
 "Report a malformed state file at the stream's position (pl-qlf.c macro): `qlfLoadError_ctx` with upstream's file name."
-qlfLoadError(state::wic_state)::Bool = qlfLoadError_ctx(state, "pl-qlf.c", 0)
+qlfLoadError(ld::PL_local_data, state::wic_state)::Bool = qlfLoadError_ctx(
+    ld, state, "pl-qlf.c", 0
+)
 
 # PORT: pl-qlf.c pushXrIdTable
 # (pl-qlf.c:349-358)
@@ -2072,12 +2229,25 @@ end
 
 # PORT: pl-qlf.c popXrIdTable
 # (pl-qlf.c:361-389)
-# DIVERGES: the atoms the entries hold are not unregistered (`PL_unregister_atom` has nothing to do: no atom GC) and the blocks are
-# not freed (the table is dropped).
-"Pop the XR table of `state`: the table below it is the table again (pl-qlf.c)."
-function popXrIdTable(state::wic_state)::Nothing
+# DIVERGES: `ld` is an argument (its atom table); the blocks are not freed (the table is dropped).
+"Pop the XR table of `state`: the table below it is the table again, and the reference of every atom entry is given back (pl-qlf.c)."
+function popXrIdTable(ld::PL_local_data, state::wic_state)::Nothing
     t = state.XR::xr_table
     state.XR = t.previous                                   # pop the stack
+
+    for w in t.preallocated
+        isAtomW(w) && PL_unregister_atom(ld.atoms, w, ld)
+    end
+    id = 7
+    for idx in 3:(XR_BLOCKS - 1)
+        p = t.blocks[idx + 1]
+        p === nothing && break
+        for w in p
+            id < t.id || break
+            isAtomW(w) && PL_unregister_atom(ld.atoms, w, ld)
+            id += 1
+        end
+    end
     return nothing
 end
 
@@ -2106,16 +2276,15 @@ end
 
 # ORIGINAL (QLFB): the symbol of the text atom of `w` for the engine's database, as `_atom_word!` records it: every atom word that is read
 # back as a term (`_atom_value`) has one. `getAtom` makes its atom in the table (`lookupAtom`), not through a symbol; a text with the
-# character 0 has no symbol (the kernel's `AtomNotRepresentableError`), and only text atoms are recorded here.
-"Record the symbol of the text atom `w`, whose text is the ISO Latin-1 bytes `bytes`, unless it has one or holds the character 0."
+# character 0 is escaped in the symbol (`_sym_of_text`), and only text atoms are recorded here.
+"Record the symbol of the text atom `w`, whose text is the ISO Latin-1 bytes `bytes`, unless it has one."
 function _qlf_record_atom!(
     ld::PL_local_data{T}, w::UInt64, bytes::Vector{UInt8}
 )::Nothing where {T}
     i = indexAtom(w)
     atomSymbol(ld.atom_symbols, i) === nothing || return nothing
-    any(iszero, bytes) && return nothing
     setAtomSymbol!(
-        ld.atom_symbols, i, mk_sym(T, Symbol(String(Char[Char(b) for b in bytes])))
+        ld.atom_symbols, i, mk_sym(T, _sym_of_text(String(Char[Char(b) for b in bytes])))
     )
     return nothing
 end
@@ -2123,25 +2292,36 @@ end
 # PORT: pl-qlf.c getAtom
 # (pl-qlf.c:525-559)
 # DIVERGES: `ld` is an argument (`GET_LD`: its atom table); `type` is `nothing` for NULL; the buffer is a vector (`buf[1024]` or
-# `allocHeapOrHalt`); `fatalError` is a Julia `error` with upstream's text; the atom's symbol is recorded for a text atom (`_qlf_record_atom!`).
+# `allocHeapOrHalt`); the atom's symbol is recorded for a text atom (`_qlf_record_atom!`).
+# DIVERGES: for a type with an `acquire` hook (with no `load` hook that is `record_blob`) this raises a Julia `error` after the bytes are read:
+# a record reference has no saved form here; reading one raises. So `lookupBlob` runs no `acquire` from here: the other types that are read
+# here (`text_atom`, `reserved_symbol`) have none.
 "Read the length and the bytes of an atom from `fd` and look it up as a text atom, or as a blob of `type` (pl-qlf.c)."
 function getAtom(
     ld::PL_local_data{T}, fd::IOSTREAM, type::Union{Nothing, PL_blob_t}
 )::UInt64 where {T}
     len = Int(qlfGetInt64(fd))
+    if len < 0                                              # as a `size_t` more than any heap has: allocHeapOrHalt(len) is outOfCore()
+        fatalError_noreturn(ld, string("Could not allocate memory: ", OsError(Libc.ENOMEM)))
+    end
     tmp = Vector{UInt8}(undef, len)
 
     for i in 1:len
         c = Qgetc(fd)
-        c == EOF &&
-            error("Unexpected EOF on intermediate code file at offset $(Stell64(fd))")  # fatalError
+        if c == EOF
+            fatalError_noreturn(
+                ld, "Unexpected EOF on intermediate code file at offset $(Stell64(fd))"
+            )
+        end
         tmp[i] = c % UInt8                                  # *s++ = (char)c
     end
 
     if type !== nothing
-        a, _ = lookupBlob(ld.atoms, tmp, len, type)
+        type.acquire === nothing ||
+            error("A blob of type $(type.name) has no saved form here: it cannot be read")
+        a, _ = lookupBlob(ld.atoms, tmp, len, type, nothing, ld)
     else
-        a = lookupAtom(ld.atoms, tmp, len)
+        a = lookupAtom(ld.atoms, tmp, len, ld)
     end
     (type === nothing || type == text_atom) && _qlf_record_atom!(ld, a, tmp)
 
@@ -2151,11 +2331,12 @@ end
 # PORT: pl-qlf.c getBlobType
 # (pl-qlf.c:562-570)
 # DIVERGES: `PL_find_blob_type` finds a registration of the engine's database; the type is its `type` field, `nothing` is NULL;
-# `fatalError` is a Julia `error`.
 "Read the name of a blob type from `fd` and find the registered type of that name (pl-qlf.c); `nothing` if there is none."
 function getBlobType(ld::PL_local_data, fd::IOSTREAM)::Union{Nothing, PL_blob_t}
     name = qlfGetString(ld, fd, false)
-    name === nothing && error("Invalid blob type in QLF")   # fatalError
+    if name === nothing
+        fatalError_noreturn(ld, "Invalid blob type in QLF")
+    end
     reg = PL_find_blob_type(ld.atoms, String(copy(name)))
 
     return reg === nothing ? nothing : reg.type
@@ -2163,17 +2344,26 @@ end
 
 # PORT: pl-qlf.c getBlob
 # (pl-qlf.c:890-907)
-# DIVERGES: `PL_blob_t` has no `load` field here: the one blob type of the kernel with a load hook is `ucs_atom` (`loadUCSAtom`,
-# pl-fli.c: `qlfGetStringW` then `lookupUCSAtom`), so it is taken by its type; `LD->qlf.read_state` is not set (no hook reads it); a NULL type
-# is a Julia `error` (upstream dereferences it).
-"Read a blob (an atom of a type other than plain text) from the state file: its type entry, then its data (pl-qlf.c)."
+# DIVERGES: `ld` is an argument; the `load` hook takes it first and is called through `Base.invokelatest` (a function held in a field);
+# a NULL type is a Julia `error`; `read_state` is reset by a `finally`, as a Julia `error` of the hook can be caught (upstream's ends the process).
+# A hook's plain text atom gets its symbol recorded here, as `getAtom`'s does (`_qlf_record_atom!`).
+"Read a blob (an atom of a type other than plain text) from the state file: its type entry, then its data, by the type's `load` hook when it has one (pl-qlf.c)."
 function getBlob(ld::PL_local_data, state::wic_state)::UInt64
     type = _xr_word2ptr(PL_blob_t, state, loadXR(ld, state))
     type === nothing && error("QLF blob of an unknown type")
     fd = state.wicFd::IOSTREAM
 
-    if type == ucs_atom                                     # type->load: loadUCSAtom()
-        return lookupUCSAtom(ld.atoms, qlfGetStringW(fd))
+    load = type.load
+    if load !== nothing
+        ld.qlf_read_state = state
+        a = try
+            Base.invokelatest(load, ld, fd)::UInt64         # (*type->load)(state->wicFd)
+        finally
+            ld.qlf_read_state = nothing
+        end
+        atom = atomValue(ld.atoms, a)
+        atom.type == text_atom && _qlf_record_atom!(ld, a, atom.name[1:(atom.length)])
+        return a
     else
         return getAtom(ld, fd, type::PL_blob_t)
     end
@@ -2192,7 +2382,7 @@ end
 # word, a functor `lookupFunctorDef`'s, a number or a string its word on the global stack (`_word_of!`: `put_int64`, `put_double`,
 # `globalString`, `globalWString`; the NaN is the canonical one as `PL_put_float`'s; no float-flag check of `put_double`); a procedure
 # is looked up by the name (the atom's symbol) and arity of its functor word; a string of bytes is ISO Latin-1 text and one of
-# code points the text of those; `fatalError` is a Julia `error` with upstream's text; the `XR_STRING` bound failure raises the stack
+# code points the text of those; the `XR_STRING` bound failure raises the stack
 # overflow and returns 0 as upstream.
 "Load the XR entry of the code `c` (already read) from the state file and return its word; new entries are stored under the next id (pl-qlf.c)."
 function loadXRc(ld::PL_local_data{T}, state::wic_state{T}, c::Int)::UInt64 where {T}
@@ -2205,9 +2395,9 @@ function loadXRc(ld::PL_local_data{T}, state::wic_state{T}, c::Int)::UInt64 wher
         xrid = qlfGetUInt32(fd)
         return lookupXrId(state, xrid)
     elseif c == XR_NIL
-        return _atom_word!(ld, mk_nil(T))                   # ATOM_nil
+        return ld.atom_nil_w                                # ATOM_nil: the text atom '[]' with --traditional
     elseif c == XR_CONS
-        return _atom_word!(ld, mk_sym(T, LIST_CONS_NAME))   # ATOM_dot
+        return ATOM_dot
     elseif c == XR_ATOM
         id = (t.id += UInt32(1))
         xr = getAtom(ld, fd, nothing)
@@ -2236,7 +2426,7 @@ function loadXRc(ld::PL_local_data{T}, state::wic_state{T}, c::Int)::UInt64 wher
         i = qlfGetInt64(fd)
         return _word_of!(ld, mk_gnd(T, i))                  # put_int64(&w, i)
     elseif c == XR_FLOAT
-        f = qlfGetDouble(fd)
+        f = qlfGetDouble(ld, fd)
         isnan(f) && (f = PL_nan())
         return _word_of!(ld, mk_gnd(T, f))                  # put_double(&w, f)
     elseif c == XR_STRING
@@ -2248,7 +2438,7 @@ function loadXRc(ld::PL_local_data{T}, state::wic_state{T}, c::Int)::UInt64 wher
             return UInt64(0)
         end
     elseif c == XR_STRING_UTF8
-        cps = qlfGetStringW(fd)
+        cps = qlfGetStringW(ld, fd)
         return _word_of!(ld, mk_gnd(T, String(Char[Char(cp) for cp in cps])))   # globalWString(...)
     elseif c == XR_FILE
         id = (t.id += UInt32(1))
@@ -2256,7 +2446,7 @@ function loadXRc(ld::PL_local_data{T}, state::wic_state{T}, c::Int)::UInt64 wher
 
         if c2 == Int('u') || c2 == Int('s') || c2 == Int('U') || c2 == Int('S')
             name = _atom_value(ld, loadXR(ld, state))       # word2atom(loadXR(state))
-            time = qlfGetDouble(fd)
+            time = qlfGetDouble(ld, fd)
             sf = lookupSourceFile(
                 _query_gd(ld), qlfFixSourcePath(ld, state, sym_text(name)), true
             )::SourceFile{T}
@@ -2271,12 +2461,14 @@ function loadXRc(ld::PL_local_data{T}, state::wic_state{T}, c::Int)::UInt64 wher
         elseif c2 == Int('-')
             xr = UInt64(0)
         else
-            error("Illegal XR file index $(Stell64(fd) - 1): $(Char(c2 % UInt8))")   # fatalError
+            fatalError_noreturn(
+                ld, "Illegal XR file index $(Stell64(fd) - 1): $(Char(c2 % UInt8))"
+            )
         end
     elseif c == XR_NULL
         return UInt64(0)
     else
-        error("Illegal XR entry at index $(Stell64(fd) - 1): $c")                    # fatalError
+        fatalError_noreturn(ld, "Illegal XR entry at index $(Stell64(fd) - 1): $c")
     end
 
     storeXrId(state, id, xr)
@@ -2295,7 +2487,7 @@ function qlfLoadSource(
     fd = state.wicFd::IOSTREAM
     fname = loadFileName(ld, state)
     qlfLoadFileHash(state)
-    time = qlfGetDouble(fd)
+    time = qlfGetDouble(ld, fd)
     ftype = Qgetc(fd)
 
     return (
@@ -2323,13 +2515,13 @@ function loadInclude(ld::PL_local_data{T}, state::wic_state{T}, skip::Bool)::Boo
         owner = loadFileName(ld, state)
         pn = loadFileName(ld, state)
         line = qlfGetInt32(fd)
-        time = qlfGetDouble(fd)
+        time = qlfGetDouble(ld, fd)
     else
         owner = _atom_value(ld, loadXR(ld, state))          # word2atom(loadXR(state))
         pn = _atom_value(ld, loadXR(ld, state))
         line = qlfGetInt32(fd)
         fn = _atom_value(ld, loadXR(ld, state))
-        time = qlfGetDouble(fd)
+        time = qlfGetDouble(ld, fd)
     end
 
     if !skip
@@ -2355,7 +2547,7 @@ end
 
 # PORT: pl-qlf.c qlfLoadIncludes
 # (pl-qlf.c:2206-2227)
-# DIVERGES: `qlfLoadError` ends the load with a Julia `error` (`fatalError`), so the loop ends at 'Q' or never.
+# DIVERGES: where the halt seam returns, `qlfLoadError` ends the loop, which upstream's never needs.
 "Load the `{'L' <include>}` entries up to the `'Q'` that ends them; with `skip` they are only read (pl-qlf.c)."
 function qlfLoadIncludes(
     ld::PL_local_data{T}, state::wic_state{T}, skip::Bool
@@ -2371,7 +2563,7 @@ function qlfLoadIncludes(
             loadInclude(ld, state, skip)
             continue
         else
-            qlfLoadError(state)
+            qlfLoadError(ld, state)
         end
 
         break
@@ -2395,7 +2587,7 @@ end
 # PORT: pl-qlf.c qlfModuleInfo
 # (pl-qlf.c:3410-3497)
 # DIVERGES: the tag `ATOM_dyndict` is the symbol `#` (its text, pl-atom `A dyndict "#"`), the keys `mkeys` are the symbols
-# `module`, `class`, `exports`, `file`; `PL_new_term_refs` cannot fail here; `PL_unregister_atom` has nothing to do; a `'F'` file entry's
+# `module`, `class`, `exports`, `file`; `PL_new_term_refs` cannot fail here; no `PL_unregister_atom` of a file's name (none is taken: it is a term value); a `'F'` file entry's
 # line is read and dropped as upstream does. The caller pushes and pops the XR table.
 "Read the module header of the state file (after its includes) and unify `minfo` with the dict `#{module:, class:, exports:, file:}`; false if the file defines none (pl-qlf.c)."
 function qlfModuleInfo(
@@ -2427,7 +2619,7 @@ function qlfModuleInfo(
             dlen += 1
             qlfGetInt32(fd)                                 # int line
         else
-            return qlfLoadError(state)
+            return qlfLoadError(ld, state)
         end
 
         # deal with the properties
@@ -2451,7 +2643,7 @@ function qlfModuleInfo(
             elseif p == Int('X')
                 break
             else
-                return qlfLoadError(state)
+                return qlfLoadError(ld, state)
             end
         end
         PL_unify_nil(ld, extail) || return false
@@ -2464,7 +2656,7 @@ function qlfModuleInfo(
     elseif c0 == Int('F')
         return false
     else
-        return qlfLoadError(state)
+        return qlfLoadError(ld, state)
     end
 end
 
@@ -2563,7 +2755,7 @@ function loadPredicateFlags(
             (flags & PRED_MULTIFILE) != 0 && (lflags |= P_MULTIFILE)
         end
 
-        def.flags |= lflags                                 # set(def, lflags)
+        set(def, lflags)
     end
 
     return nothing
@@ -2571,7 +2763,7 @@ end
 
 # PORT: pl-qlf.c loadClauseFlags
 # (pl-qlf.c:1407-1421)
-"Read the clause flags of the state file and, unless `skip`, make them the clause's flags (pl-qlf.c)."
+"Read the clause flags of the state file and, unless `skip`, make them the clause's flags; with `CLAUSE_SHARED_SLOTS` read its `shared_base` too (pl-qlf.c)."
 function loadClauseFlags(state::wic_state, cl::Clause, skip::Bool)::Nothing
     flags = qlfGetUInt32(state.wicFd::IOSTREAM)
 
@@ -2582,8 +2774,14 @@ function loadClauseFlags(state::wic_state, cl::Clause, skip::Bool)::Nothing
         (flags & CLAUSE_SSU_COMMIT) != 0 && (lflags |= SSU_COMMIT_CLAUSE)
         (flags & CLAUSE_SSU_CHOICE) != 0 && (lflags |= SSU_CHOICE_CLAUSE)
         (flags & CLAUSE_HEAD_TERMS) != 0 && (lflags |= CL_HEAD_TERMS)
+        (flags & CLAUSE_SHARED_SLOTS) != 0 && (lflags |= CL_SHARED_SLOTS)
 
         cl.flags = lflags
+    end
+    if (flags & CLAUSE_SHARED_SLOTS) != 0
+        base = clsize_t(qlfGetUInt32(state.wicFd::IOSTREAM))    # read even when skipping: it is in the file
+
+        skip || (cl.shared_base = base)
     end
 
     return nothing
@@ -2593,7 +2791,7 @@ end
 # DIVERGES (audit D-0408 item 2, the QLF step's own row; D-1004 Q1 taken as recommended): a state file holds the PIN's instruction numbers
 # (the order of the 233 `VMI()` lines of pl-vmi.c at 18168e62, `D_BREAK` = 0, `I_HIGHEST` = 233), `encode(op)` upstream's identity on this
 # build. The kernel's table (`_CODE_TABLE`) is in its own order, so the loader names the pin's instruction by `_PIN_VMI_NAMES` and finds the
-# kernel's opcode of that name. The nine instructions of the pin the kernel has no entry for (below) cannot be loaded.
+# kernel's opcode of that name. The seven instructions of the pin the kernel has no entry for (below) cannot be loaded.
 
 # ORIGINAL (QLFB6b): the names of the 233 `VMI()` lines of pl-vmi.c (18168e62) in file order: the index in this tuple (from 0) is the op of a state file.
 const _PIN_VMI_NAMES = (
@@ -2644,14 +2842,6 @@ const _PIN_VMI_NAMES = (
     :T_TRY_SMALLINTW, :T_SMALLINTW, :T_CHECKWAKEUP
 )
 
-# ORIGINAL (QLFB6b): the pin's instructions that have no entry in the kernel's `_CODE_TABLE`: `D_BREAK` (the debugger's break; never saved), the
-# `*W` forms (`CODES_PER_WORD` is 1 on this build: the saver writes `V_*_INTEGER` for an integer of any size, the loader makes `H_SMALLINT`
-# or `A_INTEGER`), `S_THREAD_LOCAL`, `B_THROW`, and the two trie instructions with a word operand.
-const _PIN_NO_KERNEL = (
-    :D_BREAK, :H_SMALLINTW, :B_SMALLINTW, :L_SMALLINTW, :S_THREAD_LOCAL, :A_INTEGERW,
-    :B_THROW, :T_TRY_SMALLINTW, :T_SMALLINTW
-)
-
 # ORIGINAL (QLFB6b): the index in `_CODE_TABLE` of the instruction named `name` (the opcode + 1), 0 if the kernel has none.
 function _pin_kernel_index(name::Symbol)::Int
     for i in 1:length(_CODE_TABLE)
@@ -2660,34 +2850,25 @@ function _pin_kernel_index(name::Symbol)::Int
     return 0
 end
 
-# ORIGINAL (QLFB6b): for each pin op (index + 1), the kernel's opcode (index in the table - 1), -1 for an instruction the kernel has none of.
+# ORIGINAL (QLFB6b): for each pin op (index + 1), the kernel's opcode (index in the table - 1). Every instruction of the pin has one.
 const _PIN_KERNEL_OPS = ntuple(
     i -> _pin_kernel_index(_PIN_VMI_NAMES[i]) - 1, length(_PIN_VMI_NAMES)
 )
 
-# ORIGINAL (QLFB6b): the kernel's opcode of the pin's instruction number `op` (the number in a state file); `nothing` for one the kernel has no entry
-# for (`_PIN_NO_KERNEL`). An `op` of `I_HIGHEST` or more is the caller's fatal error (pl-qlf.c:1479).
-function _pin_kernel_op(op::Integer)::Union{Nothing, code}
-    k = _PIN_KERNEL_OPS[Int(op) + 1]
-    return k < 0 ? nothing : code(k)
-end
-
-# ORIGINAL (QLFB6b): whether the pin's instruction `name` is one this loader refuses with NotPortedError: the trie instructions (`T_*`, whose CA1_DATA
-# and CA1_TRIE_NODE operands name objects of a trie) and `S_CALLWRAPPER`, `S_TABLED` (the CA1_DATA operands of a supervisor's wrapper), as the
-# the kernel's operands for them (a trie's atom, functor and node words; a wrapper's data) are not a clause's to load. `S_TRIE_GEN` has no operand: not refused here.
-function _pin_refused(name::Symbol)::Bool
-    return name === :S_CALLWRAPPER || name === :S_TABLED || startswith(String(name), "T_")
-end
+# ORIGINAL (QLFB6b): the kernel's opcode of the pin's instruction number `op` (the number in a state file). An `op` of `I_HIGHEST` or more is the
+# caller's fatal error (pl-qlf.c:1479).
+"The kernel's opcode of the instruction the pin's state file numbers `op`."
+_pin_kernel_op(op::Integer)::code = code(_PIN_KERNEL_OPS[Int(op) + 1])
 
 # ── the clause code of a state file (pl-qlf.c:1424-1745): the operand builders ───────────────────────────────────────────────────
 # DIVERGES (audit D-0408 item 2, with the instruction numbers above): the operands are the KERNEL's, by what its compiler emits (pl-comp.jl), not
 # upstream's code words. A literal operand (atom, float, big number, string, a functor's name) is the index of the literal in the clause's literal
 # table; a call's procedure the index in `clause.procedures`; a module the module's index (0: none); a small integer the tagged word (`consInt`), an
-# integer outside the tagged range `H_MPZ`/`B_MPZ` with a literal; a functor `functor_operand`; an atom `atom_operand`; an arithmetic function
+# integer outside the tagged range `H_MPZ`/`B_MPZ` with a literal; a functor `functor_operand`; an atom (`H_ATOM`, `B_ATOM`, `L_ATOM`, `T_ATOM`, `T_TRY_ATOM`) `atom_operand`; an arithmetic function
 # `indexArithFunction` (0-based); a jump its label until `resolve_rlabel` turns it into a distance in the kernel's words. `CA1_FOREIGN`,
-# `CA1_CLAUSEREF` and `CA1_TRIE_NODE` operands, and a `CA1_WORD` (the kernel has none), are `fatalError` as upstream's default case; the trie
-# instructions (`T_*`) and `S_CALLWRAPPER`/`S_TABLED` are refused with `NotPortedError` (`_pin_refused`); a clause with a dict functor too, until
-# `resortDictsInClause` is ported (the kernel has none). The three constants below are upstream's.
+# `CA1_CLAUSEREF` and `CA1_TRIE_NODE` operands are `fatalError` as upstream's default case (so `S_CALLWRAPPER`, `S_TABLED` and `T_DELAY` fail there;
+# the other trie instructions go by their operand kinds: `T_FUNCTOR` and `T_TRY_FUNCTOR` hold the functor word itself, as the run loop reads it,
+# `T_SMALLINT` and `T_TRY_SMALLINT` the tagged word). The three constants below are upstream's.
 
 # PORT: pl-qlf.c V_LABEL
 "The pseudo opcode of a label in the code of a state file (pl-qlf.c)."
@@ -2737,12 +2918,13 @@ mutable struct qlf_clause_code{T}
     ctx::module_t{T}                                # Module ctx = def->module
     skip::Bool                                      # the clause is read and dropped
     body_context::Bool                              # an I_CONTEXT was seen: CL_BODY_CONTEXT on the clause, P_MFCONTEXT on the predicate
+    has_dicts::Int                                  # dict functors seen: resortDictsInClause
 end
 
 "A clause being loaded: no code, the code of `ctx`."
 function qlf_clause_code(ctx::module_t{T}, skip::Bool) where {T}
     return qlf_clause_code{T}(
-        code[], T[], Procedure{T}[], vm_rlabel_state(), ctx, skip, false
+        code[], T[], Procedure{T}[], vm_rlabel_state(), ctx, skip, false, 0
     )
 end
 
@@ -2787,13 +2969,19 @@ function _qlf_string_operand(fd::IOSTREAM)::String
     end
 end
 
+# ORIGINAL (S13DIVQLF3): the instructions whose `CA1_INTEGER` operand is a tagged word here (src/pl-vmi.jl OPERANDS); `H_SMALLINT` and `B_SMALLINT`
+# are too, and go through the `V_*_INTEGER` pseudo ops.
+"Whether the `CA1_INTEGER` operand of the instruction `name` is the tagged word of the integer the state file holds."
+_qlf_tagged_integer(name::Symbol)::Bool =
+    name === :L_SMALLINT || name === :T_SMALLINT || name === :T_TRY_SMALLINT
+
 # PORT: pl-qlf.c loadPredicate as _qlf_operand!
 # (the operand loop of loadPredicate, pl-qlf.c:1554-1693)
-# DIVERGES: see the block above; `n` is the 1-based place of the operand; `name` the instruction; `ctx` is `b.ctx`; `PL_register_atom` is dropped (no atom
-# garbage collection); a `CA1_AFUNC` of an unknown function is an `error` (upstream's `assert(i>0)`, whose index starts at 1 where the kernel's is 0-based);
+# DIVERGES: see the block above; `n` is the 1-based place of the operand; `name` the instruction; `ctx` is `b.ctx`;
+# a `CA1_AFUNC` of an unknown function is an `error` (upstream's `assert(i>0)`, whose index starts at 1 where the kernel's is 0-based);
 # the `CA1_LPROC` of version 71 or later is looked up as upstream does, and the procedure is an index in `b.procedures`; a `CA1_MODULE` of `I_CONTEXT` sets
 # `b.ctx` and `b.body_context`; the word of a `CA1_DATA` is an atom (`H_ATOM`, `B_ATOM`, `L_ATOM`: `atom_operand`) or the constant of `B_UNIFY_FC`,
-# `B_UNIFY_VC`, `B_EQ_VC`, `B_NEQ_VC` (a literal); a dict functor is `NotPortedError` unless the clause is skipped.
+# `B_UNIFY_VC`, `B_EQ_VC`, `B_NEQ_VC` (a literal); a dict functor is counted (`has_dicts`).
 "Read one operand of the kind `kind` of the instruction `name` from the state file and add it to the clause being loaded (pl-qlf.c)."
 function _qlf_operand!(
     ld::PL_local_data{T}, state::wic_state{T}, b::qlf_clause_code{T}, name::Symbol,
@@ -2821,27 +3009,28 @@ function _qlf_operand!(
         w = loadXR(ld, state)
         fname = nameFunctor(ld.functors, w)
         arity = arityFunctor(ld.functors, w)
-        if fname == ATOM_dict && !b.skip
-            throw(
-                NotPortedError{T}(
-                    mk_sym(T, :dict),
-                    "a clause with a dict functor (resortDictsInClause)",
-                    "QLFB6c"
-                )
-            )
+        if fname == ATOM_dict
+            b.has_dicts += 1
+            _atom_word!(ld, mk_reserved_symbol(T, :dict))   # the database may have no symbol of `dict` yet
         end
-        lit = code(0)                                           # `$expr/n`: no literal
-        if fname != ld.atom_dexpr
-            push!(b.literals, _atom_value(ld, fname))
-            lit = code(length(b.literals))
+        if name === :T_FUNCTOR || name === :T_TRY_FUNCTOR
+            push!(b.codes, code(w))                             # addCode(w): the functor word itself, as T_FUNCTOR reads it
+        else
+            lit = code(0)                                       # `$expr/n`: no literal
+            if fname != ld.atom_dexpr
+                push!(b.literals, _atom_value(ld, fname))
+                lit = code(length(b.literals))
+            end
+            push!(b.codes, functor_operand(lit, arity, w))
         end
-        push!(b.codes, functor_operand(lit, arity, w))
     elseif kind == CA1_DATA
         w = loadXR(ld, state)
         isatom = isAtomW(w)
+        isatom && PL_register_atom(ld.atoms, w)     # if ( isAtom(w) ) PL_register_atom(word2atom(w))
         push!(b.literals, isatom ? _atom_value(ld, w) : _value_term(ld, w))
         lit = code(length(b.literals))
-        if name === :H_ATOM || name === :B_ATOM || name === :L_ATOM
+        if name === :H_ATOM || name === :B_ATOM || name === :L_ATOM ||
+            name === :T_ATOM || name === :T_TRY_ATOM
             push!(b.codes, atom_operand(lit, isatom ? w : word(0)))
         else
             push!(b.codes, lit)
@@ -2867,23 +3056,21 @@ function _qlf_operand!(
         push_rlabel(b.lstate, lbl, off)
     elseif kind == CA1_INTEGER
         v = qlfGetInt64(fd)
-        if name === :L_SMALLINT
-            _holds_payload(T, Int64) && PLMINTAGGEDINT <= v <= PLMAXTAGGEDINT ||
-                throw(
-                    NotPortedError{T}(
-                        mk_sym(T, :L_SMALLINT),
-                        "an L_SMALLINT of an integer outside the tagged range",
-                        "QLFB6c"
-                    )
-                )
+        if _qlf_tagged_integer(name)
+            # DIVERGES: the operand is the tagged word, the C's is the integer (`consInt((scode)*PC++)` in pl-vmi.c) or, for L_SMALLINT,
+            # a word with other tag bits (8 here, 7 at the pin); the file holds the integer, and `consInt` rebuilds the word.
+            # As upstream (pl-qlf.c:3012-3013), the number is not checked: a file our kernel writes holds one of the tagged range
+            # (pl-comp.jl `_gnd_code`; a trie's key is such a word).
             push!(b.codes, consInt(v))
         else
             push!(b.codes, reinterpret(code, v))
         end
     elseif kind == CA1_VAR || kind == CA1_FVAR || kind == CA1_CHP
         push!(b.codes, VAROFFSET(Int(qlfGetInt64(fd))))
+    elseif kind == CA1_WORD
+        push!(b.codes, reinterpret(code, qlfGetInt64(fd)))      # addMultipleBuffer(&buf, &val, CODES_PER_WORD, code)
     elseif kind == CA1_FLOAT
-        push!(b.literals, mk_gnd(T, qlfGetDouble(fd)))
+        push!(b.literals, mk_gnd(T, qlfGetDouble(ld, fd)))
         push!(b.codes, code(length(b.literals)))
     elseif kind == CA1_STRING
         push!(b.literals, mk_gnd(T, _qlf_string_operand(fd)))
@@ -2894,8 +3081,8 @@ function _qlf_operand!(
     elseif kind == CA1_MPQ
         push!(b.literals, _put_big(T, qlf_mpq_load(fd)))
         push!(b.codes, code(length(b.literals)))
-    else                                                        # CA1_FOREIGN, CA1_CLAUSEREF, CA1_TRIE_NODE, CA1_WORD, ...
-        error("No support for VM argtype $kind (arg $(n - 1) of $name)")     # fatalError
+    else                                                        # CA1_FOREIGN, CA1_CLAUSEREF, CA1_TRIE_NODE
+        fatalError_noreturn(ld, "No support for VM argtype $kind (arg $(n - 1) of $name)")
     end
 
     return nothing
@@ -2904,9 +3091,8 @@ end
 # PORT: pl-qlf.c loadPredicate as _qlf_instruction!
 # (the instruction loop of loadPredicate, pl-qlf.c:1460-1553)
 # DIVERGES: see the block above; the clause's code is `b`'s, `lstate.soi` is the count of code words before the instruction; the integer ops write the
-# kernel's operand (`_qlf_put_integer!`); an op the kernel has no instruction for, an op number from `I_HIGHEST` up and an op the pin names but the kernel
-# does not emit are an `error` (upstream's `fatalError` of "Illegal op-code"); the instruction must take as many words as the table says. Returns true
-# when the instruction ends the clause (`I_EXIT`, `I_EXITFACT`).
+# kernel's operand (`_qlf_put_integer!`); an op number from `I_HIGHEST` up is upstream's `fatalError` of "Illegal op-code"; the instruction
+# must take as many words as the table says. Returns true when the instruction ends the clause (`I_EXIT`, `I_EXITFACT`).
 "Read one instruction (its op number `op` already read) of a clause of the state file and add its code to the clause being loaded; true at its last (pl-qlf.c)."
 function _qlf_instruction!(
     ld::PL_local_data{T}, state::wic_state{T}, b::qlf_clause_code{T}, op::UInt32
@@ -2934,20 +3120,11 @@ function _qlf_instruction!(
         return false
     end
 
-    op >= _PIN_I_HIGHEST && error("Illegal op-code ($op) at $(Stell64(fd))")
+    if op >= _PIN_I_HIGHEST
+        fatalError_noreturn(ld, "Illegal op-code ($op) at $(Stell64(fd))")
+    end
     name = _PIN_VMI_NAMES[Int(op) + 1]
     kop = _pin_kernel_op(op)
-    kop === nothing && error(
-        "Illegal op-code ($op, $name) at $(Stell64(fd)): the kernel has no such instruction"
-    )
-    _pin_refused(name) && throw(
-        NotPortedError{T}(
-            mk_sym(T, name),
-            "loading the VM instruction $name of a state file",
-            "QLFB6c"
-        )
-    )
-
     if name === :H_SMALLINT || name === :B_SMALLINT
         _qlf_put_integer!(b, name, qlfGetInt64(fd))
         return false
@@ -2975,12 +3152,12 @@ end
 # PORT: pl-qlf.c loadPredicate
 # (pl-qlf.c:1424-1745)
 # DIVERGES: the instructions of a clause are `_qlf_instruction!`'s (the kernel's opcodes and operand tables, see "operands are the kernel's"),
-# the clause is built at the end from the three vectors of the `qlf_clause_code` (no `tmp_buffer`, no `memcpy`), `statistics.codes` is not
-# kept, and a clause with a dict functor is a `NotPortedError` (`has_dicts`, `resortDictsInClause`) unless it is skipped.
+# the clause is built at the end from the three vectors of the `qlf_clause_code` (no `tmp_buffer`, no `memcpy`), `statistics.codes` is
+# counted by `assertDefinition!`, as every clause's; the dicts of a clause with a dict functor are re-sorted (`has_dicts`, `resortDictsInClause`) before it is asserted.
 # `lookupProcedureToDefine` answering `nothing` (an exception is set) returns false where upstream goes on with a NULL `proc`; a source
 # file word of 0 for `sf` takes no `acquireSourceFile` or `addProcedureSourceFile` (upstream's NULL test is on `sf` for the first and on `of`
-# for the second, then calls them with the other pointer: a NULL dereference), and `of` of 0 is not acquired; the end of the file inside the
-# record is a `qlfLoadError` (upstream's `Qgetc` of -1 matches no `case` and loops for ever).
+# for the second, then calls them with the other pointer: a NULL dereference), and `of` of 0 is not acquired.
+# NOT a difference: a value of `Qgetc` that is no `case`, -1 included, is skipped and the loop reads on, as upstream's `switch` without a default.
 "Read the record of a predicate: its flags and its clauses (VM code with the kernel's opcodes), asserted into the procedure unless `skip` (pl-qlf.c)."
 function loadPredicate(
     ld::PL_local_data{T}, state::wic_state{T}, skip::Bool
@@ -3021,7 +3198,8 @@ function loadPredicate(
             init_rlabels(b.lstate)
             clause = Clause{T}(
                 def, gen_t(0), gen_t(0), clsize_t(0), clsize_t(0), UInt32(0), code[], T[],
-                Procedure{T}[], UInt32(0), UInt32(0), UInt32(0)
+                Procedure{T}[], UInt32(0), UInt32(0), UInt32(0),
+                clsize_t(0)                             # clause->shared_base = 0
             )
             clause.line_no = qlfGetUInt32(fd)
 
@@ -3038,8 +3216,8 @@ function loadPredicate(
                 csf = of
             end
 
-            clause.prolog_vars = clsize_t(qlfGetUInt32(fd) % UInt16)
-            clause.variables = clsize_t(qlfGetUInt32(fd) % UInt16)
+            clause.prolog_vars = clsize_t(qlfGetUInt32(fd))     # (clsize_t) qlfGetUInt32(fd): no (unsigned short) cast at the target
+            clause.variables = clsize_t(qlfGetUInt32(fd))
             loadClauseFlags(state, clause, skip)
 
             while true
@@ -3050,19 +3228,20 @@ function loadPredicate(
 
             if b.body_context
                 clause.flags |= CL_BODY_CONTEXT         # set(clause, CL_BODY_CONTEXT)
-                def.flags |= P_MFCONTEXT                # set(def, P_MFCONTEXT)
+                set(def, P_MFCONTEXT)
             end
 
             if !skip
                 clause.codes = b.codes
                 clause.literals = b.literals
                 clause.procedures = b.procedures
+                if b.has_dicts != 0                     # the key order is the atom order of this process
+                    resortDictsInClause(ld, clause) || outOfCore()
+                end
                 csf !== nothing && (csf.current_procedure = proc)
                 assertProcedureSource(gd, ld, csf, proc, clause)
             end
-        elseif c < 0
-            return qlfLoadError(state)
-        end                                             # any other byte: the `switch` has no default, the loop reads on
+        end                                             # any other value of Qgetc: the `switch` has no default, the loop reads on
     end
 end
 
@@ -3085,12 +3264,13 @@ end
 
 # PORT: pl-qlf.c atomFileContentHash
 # (pl-qlf.c:1906-1918)
-# DIVERGES: the file name is the atom's text (UTF-8; `PL_mb_text(REP_FN)` is the identity here); a blob has no text and gives 0 as
+# DIVERGES: the text is the atom's UTF-8 text converted to `REP_FN` (`_fn_string`); a blob has no text and gives 0 as
 # `get_atom_text` failing does.
 "The content hash of the file the atom `name` names, 0 if it cannot be read (pl-qlf.c)."
 function atomFileContentHash(name::T)::UInt64 where {T}
     is_blob(name) && return UInt64(0)
-    return fileContentHash(String(sym_text(name)))
+    fn = _fn_string(String(sym_text(name)))             # PL_mb_text(&text, REP_FN)
+    return fn === nothing ? UInt64(0) : fileContentHash(fn)
 end
 
 # PORT: pl-qlf.c qlfSaveFileHash
@@ -3103,8 +3283,8 @@ end
 
 # PORT: pl-qlf.c qlfActivateSource
 # (pl-qlf.c:1953-1972)
-# DIVERGES: `qlfLoadSource` returns the fields it reads, so there is no `struct sourceFile` to fill; `PL_unregister_atom` has nothing to
-# do; `lookupSourceFile` is given the database.
+# DIVERGES: `qlfLoadSource` returns the fields it reads, so there is no `struct sourceFile` to fill; no `PL_unregister_atom` (no
+# reference is taken on the name, a term value; `lookupSourceFile` takes the file's own); `lookupSourceFile` is given the database.
 "Read a source entry of the state file and make its source file the current one, `startConsult`ed unless this is the boot session (pl-qlf.c)."
 function qlfActivateSource(ld::PL_local_data{T}, state::wic_state{T})::Bool where {T}
     gd = _query_gd(ld)
@@ -3136,7 +3316,7 @@ function loadModuleProperties(
     gd = _query_gd(ld)
     fd = state.wicFd::IOSTREAM
 
-    skip || clearSupersModule(m)
+    skip || clearSupersModule(gd, m)
 
     while true
         c = Qgetc(fd)
@@ -3151,7 +3331,7 @@ function loadModuleProperties(
             sname = _atom_value(ld, loadXR(ld, state))
             s = lookupModule(gd, sname)
 
-            skip || addSuperModule(gd.modules, ld, m, s, 'Z')
+            skip || addSuperModule(gd, ld, m, s, 'Z')
 
             continue
         elseif c == Int('E')
@@ -3181,7 +3361,7 @@ function loadModuleProperties(
         elseif c == Int('X')
             break
         else
-            return qlfLoadError(state)
+            return qlfLoadError(ld, state)
         end
     end
 
@@ -3193,7 +3373,7 @@ end
 # DIVERGES: the out-parameter `Module *module` is `module_ref`, a `Ref` of the module or `nothing` (the caller passes `nothing` for NULL);
 # `LD->modules.source` is `ld.modules_source`, a module index; `debugstatus.styleCheck` is `ld.debugstatus_styleCheck` and
 # `LD->prolog_flag.access_level` `ld.prolog_flag_access_level`; `declareModule` takes `nothing` for NULL_ATOM; `module->file` is
-# the source file's index (0: none); the `DEBUG` output is left out; `qlfLoadError` ends the load with a Julia `error` (`fatalError`).
+# the source file's index (0: none); the `DEBUG` output is left out; `qlfLoadError` ends the process (`fatalError`).
 "Load one `Q` part of the state file (a module or a source file), its statements up to the `X` that ends it; the module of a `M` part goes to `module_ref` (pl-qlf.c)."
 function loadPart(
     ld::PL_local_data{T}, state::wic_state{T},
@@ -3235,7 +3415,7 @@ function loadPart(
                 module_ref[] = gd.modules[ld.modules_source]
             end
         else
-            qlfLoadError(state)
+            return qlfLoadError(ld, state)
         end
 
         loadModuleProperties(ld, state, gd.modules[ld.modules_source], skip) || return false
@@ -3246,7 +3426,7 @@ function loadPart(
             module_ref[] = nothing
         end
     else
-        return qlfLoadError(state)
+        return qlfLoadError(ld, state)
     end
 
     while true
@@ -3362,13 +3542,13 @@ function loadStatement(
     elseif c == Int('M')
         return loadInModule(ld, state, skip)
     else
-        return qlfLoadError(state)
+        return qlfLoadError(ld, state)
     end
 end
 
 # PORT: pl-qlf.c loadWicFd
 # (pl-qlf.c:1029-1067)
-# DIVERGES: `systemDefaults.home` is `gd.defaults_home`; `GET_LD` is the argument `ld`; `fatalError` is a Julia `error`; the `W` entry reads
+# DIVERGES: `systemDefaults.home` is `gd.defaults_home`; `GET_LD` is the argument `ld`; the `W` entry reads
 # its string twice, as upstream does (the first, `store_string`d and dropped); the code `X` ends the `switch` and the loop goes on, as upstream's.
 "Load the state file `state` reads: check its magic and version, then its statements up to the trailer `T` or the end of the file (pl-qlf.c)."
 function loadWicFd(ld::PL_local_data{T}, state::wic_state{T})::Bool where {T}
@@ -3392,8 +3572,7 @@ function loadWicFd(ld::PL_local_data{T}, state::wic_state{T})::Bool where {T}
                 loadWicFile(ld, String(copy(name)))
                 continue
             else
-                fatalError("Invalid QLF: bad string")
-                return false
+                fatalError_noreturn(ld, "Invalid QLF: bad string")
             end
         elseif c == Int('X')
             continue
@@ -3417,18 +3596,17 @@ function loadWicFromStream(
 
     pushXrIdTable(state)
     rval = loadWicFd(ld, state)
-    popXrIdTable(state)
+    popXrIdTable(ld, state)
 
     return rval
 end
 
 # PORT: pl-qlf.c loadWicFile
 # (pl-qlf.c:1012-1027)
-# DIVERGES: `Sopen_file` answers the stream and the error number; `warning` is given the database and the formatted text; the file is
-# opened "rb" (`TRACK_POS` is the stream's default here).
+# DIVERGES: `Sopen_file` answers the stream and the error number; `warning` is given the database and the formatted text.
 "Load the state file `file` (pl-qlf.c)."
 function loadWicFile(ld::PL_local_data{T}, file::String)::Bool where {T}
-    fd, errno = Sopen_file(file, "rb")
+    fd, errno = Sopen_file(file, "rbr")             # "rb" TRACK_POS
 
     if fd === nothing
         warning(_query_gd(ld), ld, "Cannot open Quick Load File $file: $(OsError(errno))")
@@ -3436,7 +3614,7 @@ function loadWicFile(ld::PL_local_data{T}, file::String)::Bool where {T}
     end
 
     rval = loadWicFromStream(ld, file, fd)
-    Sclose(fd)
+    Sclose(fd, ld)
 
     return rval
 end
@@ -3444,9 +3622,9 @@ end
 # PORT: pl-qlf.c qlfLoad
 # (pl-qlf.c:3935-3977)
 # DIVERGES: `GET_LD` is the argument `ld`; the out-parameter `Module *module` is `module_ref` (as `loadPart`'s); `fileNameStream` is the kernel's
-# (the database's table of stream names) and the atom's text is its `sym_text` (a symbol: `get_atom_text` and `PL_mb_text(REP_FN)` cannot fail),
+# (the database's table of stream names) and the atom's text is its `sym_text` (a symbol: `get_atom_text` cannot fail), converted to `REP_FN` by `_fn_string`,
 # `store_string` is the `String` itself; `AbsoluteFile` takes `ld` and answers a `String` or `nothing`; `qlfLoadIncludes(state, false)` answers
-# `Nothing` (upstream: void); `Sdprintf` is `_qlf_Sdprintf!` (collected).
+# `Nothing` (upstream: void); `Sdprintf` is `_qlf_Sdprintf!`.
 "Load the QLF data from the stream of `state`: check the magic, version and VM signature, the path translation, the includes, then the part; the module it defines goes to `module_ref` (pl-qlf.c)."
 function qlfLoad(
     ld::PL_local_data{T}, state::wic_state{T},
@@ -3457,7 +3635,8 @@ function qlfLoad(
     file = fileNameStream(_query_gd(ld), fd)
 
     if file !== nothing
-        wf = String(sym_text(file))
+        wf = _fn_string(String(sym_text(file)))         # PL_mb_text(&text, REP_FN)
+        wf === nothing && return false
         state.wicFile = wf
         absloadname = AbsoluteFile(ld, wf)
         absloadname === nothing && return false
@@ -3470,7 +3649,7 @@ function qlfLoad(
     pushXrIdTable(state)
     qlfLoadIncludes(ld, state, false)
     rval = loadPart(ld, state, module_ref, false)
-    popXrIdTable(state)
+    popXrIdTable(ld, state)
     popPathTranslation(ld, state)
 
     if state.invalid_wide_chars != 0        # TODO: Should no longer be needed
@@ -3496,7 +3675,7 @@ end
 
 # PORT: pl-qlf.c initXR
 # (pl-qlf.c:2423-2430)
-# DIVERGES: the table has no `free_symbol` (`freeXRSymbol` only unregisters atoms: no atom GC here).
+# DIVERGES: the table has no `free_symbol`: `freeXRSymbol` gives no reference back.
 "Start the writer's XR administration: no current predicate or source, an empty table of 256 buckets, ids from 0 (pl-qlf.c)."
 function initXR(state::wic_state)::Nothing
     state.currentPred = nothing
@@ -3508,12 +3687,20 @@ end
 
 # PORT: pl-qlf.c destroyXR
 # (pl-qlf.c:2433-2441)
+# DIVERGES: `ld` is an argument (its atom table); the entries of the identifier map are released here (`freeMapping`), not by the table's hook.
 "End the writer's XR administration: destroy the saved XR table, and the identifier map if there is one (pl-qlf.c)."
-function destroyXR(state::wic_state)::Nothing
+function destroyXR(ld::PL_local_data, state::wic_state)::Nothing
     destroyHTable(state.savedXRTable::Table)
     state.savedXRTable = nothing
     idm = state.idMap
     if idm !== nothing
+        e = newTableEnum(idm)
+        while true
+            more, name, value = advanceTableEnum(e)
+            more || break
+            freeMapping(ld.atoms, name, value)              # t->free_symbol on every entry
+        end
+        freeTableEnum(e)
         destroyHTable(idm)
         state.idMap = nothing
     end
@@ -3728,9 +3915,10 @@ const XR_NULL = 14
 
 # PORT: pl-qlf.c freeXRSymbol
 # (pl-qlf.c:2408-2420)
-# DIVERGES: `PL_unregister_atom` of an atom word is a no-op (no atom GC, src/pl-gvar.jl) and `initXR` makes the table without this hook
-# (see `freeMapping`), so there is nothing to release; the function is kept so the table's hook reads as upstream's.
-"Release one entry (`name` -> `value`) of the saved XR table: the atom of a constant key is unregistered, which is nothing here (pl-qlf.c)."
+# DIVERGES: the body is empty and `initXR` makes the table without this hook. The test is `isAtom` of the key with bit 0 cleared; the key of an
+# atom is its word (`savedXRConstant`), whose tag TAG_ATOM (5) has bit 0 set, so the cleared word has the tag 4 and the test is false for
+# every key: the reference `savedXRConstant` took stays.
+"Release one entry (`name` -> `value`) of the saved XR table: no key passes the test, so nothing is released (pl-qlf.c)."
 function freeXRSymbol(name::UInt64, value::UInt64)::Nothing
     return nothing
 end
@@ -3778,12 +3966,15 @@ end
 
 # PORT: pl-qlf.c savedXRConstant
 # (pl-qlf.c:2480-2503)
-# DIVERGES: `w` is the word of an atom or a functor (`tag(w) == TAG_ATOM` and `w&0x3 != 0` are asserted by the caller's word); a new atom is
-# `PL_register_atom`ed upstream, which is a no-op here (no atom GC), so only the id is recorded.
+# DIVERGES: `w` is the word of an atom or a functor (`tag(w) == TAG_ATOM` and `w&0x3 != 0` are asserted by the caller's word); a new atom
+# is registered after `savedXR` added it, and keeps that reference (`freeXRSymbol`).
+# af9e2e7e makes the key `w|0x1` (:2500) and asserts the tag alone; TAG_ATOM is 5, bit 0 is set in every such word, so the key is `w` itself.
 "`savedXR` of the constant word `w` (an atom or a functor), as upstream's table key (pl-qlf.c)."
 function savedXRConstant(ld::PL_local_data{T}, state::wic_state, w::UInt64)::Bool where {T}
     (w & 0x3) != 0 || error("savedXRConstant: a constant cannot conflict with a pointer")
-    return savedXR(ld, state, w)
+    saved = savedXR(ld, state, w)
+    !saved && isAtomW(w) && PL_register_atom(ld.atoms, w)  # a new entry: PL_register_atom(word2atom(w))
+    return saved
 end
 
 # PORT: pl-qlf.c savedXRPointer
@@ -3854,14 +4045,15 @@ end
 
 # PORT: pl-qlf.c writeWicTrailer
 # (pl-qlf.c:3199-3216)
-# DIVERGES: `remove_string(state->wicFile)` frees a copy; the name is a `String` here, so the field is only cleared.
+# DIVERGES: `remove_string(state->wicFile)` frees a copy; the name is a `String` here, so the field is only cleared. `ld` is an
+# argument (`destroyXR`).
 "End a saved state: close the predicate, `X`, destroy the XR administration, `T`, and forget the stream and the file name (pl-qlf.c)."
-function writeWicTrailer(state::wic_state)::Bool
+function writeWicTrailer(ld::PL_local_data, state::wic_state)::Bool
     fd = state.wicFd::IOSTREAM
 
     closePredicateWic(state)
     Sputc(Int('X'), fd)
-    destroyXR(state)
+    destroyXR(ld, state)
     Sputc(Int('T'), fd)
 
     state.wicFd = nothing
@@ -3888,25 +4080,10 @@ end
 # ── the save side of the XR table and of terms, the labels, the GMP numbers (QLFB7a; pl-qlf.c:2313-2871, pl-fli.c:951) ─────────────────
 # The words are the reader's (`loadXRc`): an atom word, a functor word, a tagged integer or a value-table word; a pointer is `_xr_pointer_key`'s.
 
-# PORT: pl-fli.c saveUCSAtom
-# (pl-fli.c:950-960)
-# DIVERGES: `ld` is an argument (`atomValue`'s atom table); the text of the atom is its bytes read as 32-bit code points (`lookupUCSAtom` stores
-# them as `reinterpret(UInt8, ...)`); `PL_blob_t` has no `save` field here (see `getBlob`), so `putAtom` takes this one by its type.
-"Write the wide text of the `ucs_atom` word `w` to `fd`, as `qlfPutStringW` (pl-fli.c)."
-function saveUCSAtom(ld::PL_local_data{T}, w::UInt64, fd::IOSTREAM)::Bool where {T}
-    a = atomValue(ld.atoms, w)
-    len = a.length ÷ sizeof(UInt32)                 # a->length/sizeof(pl_wchar_t)
-    s = reinterpret(UInt32, a.name[1:(len * sizeof(UInt32))])
-
-    qlfPutStringW(s, UInt(len), fd)
-    return true
-end
-
 # PORT: pl-qlf.c putAtom
 # (pl-qlf.c:2313-2352)
-# DIVERGES: `ld` is an argument; `w` is the atom word; `PL_find_blob_type("text")` is `text_atom`; `PL_blob_t` has no `save` hook field, so the one blob
-# type with a save hook, `ucs_atom` (`saveUCSAtom`), is taken by its type (as `getBlob` does for the load hook) and the "save failed" branch
-# (`Sset_exception`, `Sseterr`) cannot be reached: `saveUCSAtom` always answers true.
+# DIVERGES: `ld` is an argument; `w` is the atom word; `PL_find_blob_type("text")` is `text_atom`. The `save` hook takes the local data
+# first and is called through `Base.invokelatest` (a function held in a field); `Sdprintf` writes to `Serror(ld)`.
 "Write the atom or blob `w` (mapped through the state's `idMap` when it has an entry): `XR_ATOM` and its text, or `XR_BLOB`, its type and its data (pl-qlf.c)."
 function putAtom(ld::PL_local_data{T}, state::wic_state, w::UInt64)::Nothing where {T}
     fd = state.wicFd::IOSTREAM
@@ -3924,8 +4101,21 @@ function putAtom(ld::PL_local_data{T}, state::wic_state, w::UInt64)::Nothing whe
     if a.type != text_atom
         Sputc(XR_BLOB, fd)
         saveXRBlobType(ld, state, a.type)
-        if a.type == ucs_atom                       # a->type->save
-            saveUCSAtom(ld, w, fd)
+        save = a.type.save
+        if save !== nothing
+            if !(Base.invokelatest(save, ld, w, fd)::Bool)     # (*a->type->save)(a->atom, fd)
+                ex = PL_exception(ld, 0)
+                if ex != 0                          # see (*) upstream: the error goes on the stream
+                    Sset_exception(ld, fd, ex)
+                    PL_clear_exception(ld)
+                else
+                    Sdprintf(
+                        Serror(ld)::IOSTREAM, "Blob save hook for type %s failed\n",
+                        a.type.name
+                    )
+                    Sseterr(fd, SIO_FERR, "Failed to save blob")
+                end
+            end
         else
             qlfPutString(a.name, UInt(a.length), fd)
         end
@@ -3985,7 +4175,7 @@ function saveXR(ld::PL_local_data{T}, state::wic_state, xr::UInt64)::Nothing whe
         Sputc(XR_NIL, fd)
         return nothing
     end
-    if xr == _atom_word!(ld, mk_sym(T, LIST_CONS_NAME))
+    if xr == ATOM_dot
         Sputc(XR_CONS, fd)
         return nothing
     end
@@ -4261,9 +4451,9 @@ end
 # and by `loadPredicate`. The saver names each instruction by the pin's number (`_KERNEL_PIN_OPS`, the inverse of `_PIN_KERNEL_OPS`) and writes each
 # operand from the kernel's word as `_qlf_operand!` reads it back: a literal operand is the literal's word (`_word_of!`) for `CA1_DATA`, the float,
 # string or GMP number of the literal for `CA1_FLOAT`/`CA1_STRING`/`CA1_MPZ`/`CA1_MPQ`; a call's procedure, a module and a functor are the XR entries of
-# `clause.procedures[i]`, `gd.modules[i]` and `functor_operand_word`; a jump is the label of its target (`push_wlabel`). The same refusals as the loader:
-# a kernel instruction with no number in the pin (`_KERNEL_PIN_OPS` -1), the trie instructions and `S_CALLWRAPPER`/`S_TABLED` (`_pin_refused`) are
-# `NotPortedError`; a `CA1_WORD`, `CA1_FOREIGN`, `CA1_CLAUSEREF` or `CA1_TRIE_NODE` operand is an `error` (upstream's `fatalError` default case).
+# `clause.procedures[i]`, `gd.modules[i]` and `functor_operand_word`; a jump is the label of its target (`push_wlabel`). As the loader:
+# a kernel instruction with no number in the pin (`_KERNEL_PIN_OPS` -1) is an `error`, and so is a `CA1_FOREIGN`, `CA1_CLAUSEREF`
+# or `CA1_TRIE_NODE` operand (upstream's `fatalError` default case).
 
 # ORIGINAL (QLFB8a): the pin's number (0-based, `_PIN_VMI_NAMES`) of the instruction `name`, -1 if the pin has none.
 "The number the pin's state file gives the instruction `name` (0-based, pl-vmi.c order), -1 for an instruction the pin has none of."
@@ -4327,11 +4517,12 @@ end
 # DIVERGES: see the block above; `name` is the instruction (the kernel's name for the pin's), `pc` the 1-based position of its first word in `clause.codes`
 # (upstream's `si`), `w` the operand word, `nargs` the instruction's word count after the opcode (`stepPC(si) = si + 1 + arguments`). `CA1_PROC` and
 # `CA1_LPROC` take the procedure at the 1-based index `w` of `clause.procedures`; `CA1_LPROC` writes the functor of its definition; `CA1_MODULE` the module at
-# index `w` of the database's module table (0: NULL); `CA1_FUNC` the functor word the packed operand holds (`functor_operand_word`); `CA1_AFUNC` the functor
-# of the 0-based arithmetic function `w` (`functorArithFunction`); `CA1_DATA` the XR word of the literal (an atom word for `H_ATOM`, `B_ATOM`, `L_ATOM`:
-# the literal of the packed operand), a literal that is neither atom nor value (an opaque `NUM_OTHER`) is an `error` from `saveXR`; `CA1_JUMP` the label
-# of the target position `pc + 1 + nargs + w` (the loader's `resolve_rlabel` distance); `CA1_INTEGER` the 64-bit integer (`L_SMALLINT`: the tagged word's
-# value); `CA1_VAR`/`CA1_FVAR`/`CA1_CHP` the slot number (`VARNUM`, upstream's `VAR_OFFSET`); the GMP numbers via `put_mpz_size`/`put_mpz_bits`.
+# index `w` of the database's module table (0: NULL); `CA1_FUNC` the functor word the packed operand holds (`functor_operand_word`), of `T_FUNCTOR` and
+# `T_TRY_FUNCTOR` the operand itself; `CA1_AFUNC` the functor
+# of the 0-based arithmetic function `w` (`functorArithFunction`); `CA1_DATA` the XR word of the literal (an atom word for `H_ATOM`, `B_ATOM`, `L_ATOM`, `T_ATOM`, `T_TRY_ATOM`:
+# the literal of the packed operand, or the operand itself where it is the atom word of a compiled trie), a literal that is neither atom nor value (an opaque `NUM_OTHER`) is an `error` from `saveXR`; `CA1_JUMP` the label
+# of the target position `pc + 1 + nargs + w` (the loader's `resolve_rlabel` distance); `CA1_INTEGER` the 64-bit integer (of a tagged word its value,
+# `_qlf_tagged_integer`); `CA1_VAR`/`CA1_FVAR`/`CA1_CHP` the slot number (`VARNUM`, upstream's `VAR_OFFSET`); the GMP numbers via `put_mpz_size`/`put_mpz_bits`.
 "Write the operand word `w` of kind `kind` of the instruction `name` at position `pc` of `clause` to the state file (pl-qlf.c)."
 function _qlf_save_operand!(
     ld::PL_local_data{T}, state::wic_state{T}, clause::Clause{T}, lstate::vm_wlabel_state,
@@ -4351,7 +4542,8 @@ function _qlf_save_operand!(
     elseif kind == CA1_MODULE
         saveXRModule(ld, state, w == 0 ? nothing : gd.modules[Int(w)])
     elseif kind == CA1_FUNC
-        saveXRFunctor(ld, state, functor_operand_word(w))
+        trie_op = name === :T_FUNCTOR || name === :T_TRY_FUNCTOR
+        saveXRFunctor(ld, state, trie_op ? word(w) : functor_operand_word(w))
     elseif kind == CA1_AFUNC
         (aname, aarity) = functorArithFunction(Int(w))
         saveXRFunctor(
@@ -4359,20 +4551,28 @@ function _qlf_save_operand!(
             state,
             lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, aname)), aarity)
         )
+    elseif kind == CA1_DATA && (name === :T_ATOM || name === :T_TRY_ATOM) && (w >> 32) == 0
+        saveXR(ld, state, word(w))                              # a compiled trie's: the atom word itself (`_trie_atom_word`)
     elseif kind == CA1_DATA
-        lit = if (name === :H_ATOM || name === :B_ATOM || name === :L_ATOM)
-            atom_literal(w)
-        else
-            Int(w)
-        end
+        lit =
+            if (
+                name === :H_ATOM || name === :B_ATOM || name === :L_ATOM ||
+                name === :T_ATOM || name === :T_TRY_ATOM
+            )
+                atom_literal(w)
+            else
+                Int(w)
+            end
         saveXR(ld, state, _word_of!(ld, clause.literals[lit]))
     elseif kind == CA1_JUMP
         lbl = push_wlabel(lstate, pc + 1 + nargs + Int(reinterpret(Int64, w)))
         qlfPutUInt32(lbl.id, fd)
     elseif kind == CA1_INTEGER
-        qlfPutInt64(name === :L_SMALLINT ? valInt(w) : reinterpret(Int64, w), fd)
+        qlfPutInt64(_qlf_tagged_integer(name) ? valInt(w) : reinterpret(Int64, w), fd)
     elseif kind == CA1_VAR || kind == CA1_FVAR || kind == CA1_CHP
         qlfPutInt64(Int64(VARNUM(w)), fd)
+    elseif kind == CA1_WORD
+        qlfPutInt64(reinterpret(Int64, w), fd)                  # bp = code_get_word(bp, &w); qlfPutInt64((sword)w, fd)
     elseif kind == CA1_FLOAT
         qlfPutDouble(float_value(clause.literals[Int(w)]), fd)
     elseif kind == CA1_STRING
@@ -4387,8 +4587,8 @@ function _qlf_save_operand!(
         den_size = put_mpz_size(fd, denominator(q))
         put_mpz_bits(fd, numerator(q), num_size)
         put_mpz_bits(fd, denominator(q), den_size)
-    else                                                        # CA1_WORD, CA1_FOREIGN, CA1_CLAUSEREF, CA1_TRIE_NODE, ...
-        error("No support for VM argtype $kind (arg $(n - 1) of $name)")     # fatalError
+    else                                                        # CA1_FOREIGN, CA1_CLAUSEREF, CA1_TRIE_NODE, ...
+        fatalError_noreturn(ld, "No support for VM argtype $kind (arg $(n - 1) of $name)")
     end
 
     return nothing
@@ -4398,15 +4598,18 @@ end
 # (the instruction loop of saveWicClause, pl-qlf.c:2927-2972)
 # DIVERGES: see the block above; the instruction is at the 1-based position `pc` of the clause's code, its number the pin's (`_KERNEL_PIN_OPS`); the
 # small-integer instructions (`H_SMALLINT`, `B_SMALLINT`, `A_INTEGER`) are the pseudo ops `V_H_INTEGER`, `V_B_INTEGER`, `V_A_INTEGER` with the value
-# (`CODES_PER_WORD` is 1, so there are no `*W` forms to fold in); the instruction must take as many words as the table says and as many operands as it
+# (`CODES_PER_WORD` is 1: as in the C, the `*W` forms are not folded in and go by their `CA1_WORD` operand); the instruction must take as many words as the table says and as many operands as it
 # has argument kinds. Answers the position of the next instruction.
+# DIVERGES: upstream reads the word with a plain `decode(*bp++)`, so a break-point writes `D_BREAK` to the file; here `fetchop` reads the
+# instruction the break-point replaced: a saved clause must not hold a break word, which no table entry would resolve after a load
+# (pinned by test/core_lang/test_s13brk7_swipl.jl: the same bytes with and without a break-point).
 "Write the instruction at position `pc` of `clause` (its label records first, then its pin number and operands); answer the position after it (pl-qlf.c)."
 function _qlf_save_instruction!(
     ld::PL_local_data{T}, state::wic_state{T}, clause::Clause{T}, lstate::vm_wlabel_state,
     pc::Int
 )::Int where {T}
     fd = state.wicFd::IOSTREAM
-    kop = clause.codes[pc]
+    kop = fetchop(_query_gd(ld), clause.codes, pc)
     info = codeTable(kop)
     name = info.name
     nargs = info.arguments
@@ -4427,11 +4630,6 @@ function _qlf_save_instruction!(
         return pc + 1 + nargs
     end
 
-    _pin_refused(name) && throw(
-        NotPortedError{T}(
-            mk_sym(T, name), "saving the VM instruction $name to a state file", "QLFB8a"
-        )
-    )
     num = _kernel_pin_op(kop)
     num >= 0 ||
         error("the kernel's instruction $name has no number in the state file of the pin")
@@ -4472,6 +4670,7 @@ function saveWicClause(
     qlfPutUInt32(UInt32(clause.prolog_vars), fd)
     qlfPutUInt32(UInt32(clause.variables), fd)
     qlfPutUInt32(clauseFlags(clause), fd)
+    (clause.flags & CL_SHARED_SLOTS) != 0 && qlfPutUInt32(UInt32(clause.shared_base), fd)
 
     lstate = vm_wlabel_state()
     init_wlabels(lstate)
@@ -4549,9 +4748,9 @@ end
 # PORT: pl-qlf.c qlfOpen
 # (pl-qlf.c:3737-3774)
 # DIVERGES: `ld` is an argument (the file name and the permission error need it); the answer is the new `wic_state` or `nothing` (NULL, with the
-# exception raised); `PL_get_file_name(file, &name, 0)` and `AbsoluteFile` are the kernel's (a `String` or `nothing`); `Sopen_file(name, "wb")` answers
-# `(stream, errno)`; `store_string` is the `String` itself; `memset` is `wic_state{T}()`. The save-side of the state is NOT yet linked to the
-# compiler (`addClauseWic` has the stateless variant only: LD2), so nothing writes `saveWicClause` records into this stream until that is wired.
+# exception raised); `PL_get_file_name(file, &name, 0)` and `AbsoluteFile` are the kernel's (a `String` or `nothing`); `Sopen_file(name, "wbr")` answers
+# `(stream, errno)`; `store_string` is the `String` itself; `memset` is `wic_state{T}()`. The state becomes `ld.qlf_write_state` in `'\$qlf_open'/1`
+# (QLFB11), where the shell predicates write into it; the boot compiler (`compileFile`) calls the stateless `addClauseWic` (LD2).
 "Open the state file named by `file` for writing: the stream, the XR administration, the source marks, the magic, version, VM signature and the absolute file name (pl-qlf.c)."
 function qlfOpen(ld::PL_local_data{T}, file::term_t)::Union{Nothing, wic_state{T}} where {T}
     name = PL_get_file_name(ld, file, 0)
@@ -4559,7 +4758,7 @@ function qlfOpen(ld::PL_local_data{T}, file::term_t)::Union{Nothing, wic_state{T
     absname = AbsoluteFile(ld, name)
     absname === nothing && return nothing
 
-    (out, _) = Sopen_file(name, "wb")
+    (out, _) = Sopen_file(name, "wbr")              # "wb" TRACK_POS
     if out === nothing
         PL_error(ld, "", 0, "", ERR_PERMISSION, mk_sym(T, :write), mk_sym(T, :file), file)
         return nothing
@@ -4583,25 +4782,19 @@ end
 
 # PORT: pl-qlf.c qlfClose
 # (pl-qlf.c:3776-3797)
-# DIVERGES: `LD->qlf.write_state = state->parent` is a field typed `Nothing` (LD2: the state is never made the compiler's): only a state with no parent
-# can be closed, a parent is an `error` naming the missing kernel piece (a typed `ld.qlf_write_state`); `remove_string` and `freeHeap` have nothing to
-# release; the answer is `Sclose(fd) == 0`.
+# DIVERGES: `remove_string` and `freeHeap` have nothing to release; the answer is `Sclose(fd) == 0`. Since QLFB11 `ld.qlf_write_state` is typed, so
+# the parent becomes the compiler's state again as upstream's `LD->qlf.write_state = state->parent`.
 "Close the state file being written: the open predicate, the source marks, the stream and the XR administration; true when the stream closed without error (pl-qlf.c)."
 function qlfClose(ld::PL_local_data{T}, state::wic_state{T})::Bool where {T}
-    state.parent === nothing ||
-        error(
-            "qlfClose: a state with a parent needs `ld.qlf_write_state` typed beyond Nothing (LD2: pl-global.jl qlf_write_state)"
-        )
-
     closePredicateWic(state)
     writeSourceMarks(state)
-    rc = Sclose(state.wicFd::IOSTREAM)
+    rc = Sclose(state.wicFd::IOSTREAM, ld)
     state.wicFd = nothing
     state.wicFile = nothing
     state.mkWicFile = nothing
-    destroyXR(state)
+    destroyXR(ld, state)
 
-    ld.qlf_write_state = nothing                    # LD->qlf.write_state = state->parent (NULL)
+    ld.qlf_write_state = state.parent               # LD->qlf.write_state = state->parent
 
     return rc == 0
 end
@@ -4655,7 +4848,7 @@ function qlfStartModule(
 
     Sputc(Int('C'), fd)
     saveXR(ld, state, _atom_word!(ld, m.class))
-    for s in m.supers
+    for s in (@atomic :acquire m.supers)
         Sputc(Int('S'), fd)
         saveXR(ld, state, _atom_word!(ld, gd.modules[s].atom))
     end

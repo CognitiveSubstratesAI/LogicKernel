@@ -23,7 +23,10 @@ struct _RDB
     ld::LK.PL_local_data{_R}
     user::LK.module_t{_R}
 end
+# The process end is recorded (`gd.halt_exited`), not carried out: a report that ends the process (a bad handle) is then the failure of
+# its row, not the end of the test run.
 function _RDB(gd::LK.PL_global_data{_R})
+    gd.halt_exit = false
     return _RDB(gd, LK.PL_local_data{_R}(gd), LK.MODULE_user(gd))
 end
 # the default database is the booted template's copy (b2: `PL_global_data{T}()`)
@@ -52,7 +55,8 @@ function _rdb_unbooted(clauses)::_RDB
 end
 
 """
-Every answer of `goal` through the query API, as `(write_canonical text, deterministic)`;
+Every answer of `goal` through the query API, as `(write_canonical text, deterministic)`; the query is opened with
+`PL_Q_CATCH_EXCEPTION` (the caller reads the ball: swipl's rows are under catch/3), so no message is printed and no tracer starts;
 `at(qid, k)` runs at answer `k` while it is current.
 """
 function _rcall(db::_RDB, goal::_R; at=(qid, k) -> nothing)::Vector{Tuple{String, Bool}}
@@ -65,7 +69,8 @@ function _rcall(db::_RDB, goal::_R; at=(qid, k) -> nothing)::Vector{Tuple{String
         LK.putSlotValue!(ld, args + i, child(goal, i + 1), pvm)            # term reference args + (i - 1)
     end
     qid = LK.PL_open_query(
-        gd, ld, nothing, LK.PL_Q_NORMAL | LK.PL_Q_EXT_STATUS, _rproc(db, goal), args
+        gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS, _rproc(db, goal),
+        args
     )
     out = Tuple{String, Bool}[]
     rc = LK.PL_S_FALSE                                           # the last status (read after the loop)
@@ -371,7 +376,8 @@ function _rhighwater(db::_RDB, goal::_R)::Tuple{Int, Int, Int}
     end
     fill!(view(ld.slots, (ld.lTop + 1):length(ld.slots)), _R_SENTINEL)
     qid = LK.PL_open_query(
-        gd, ld, nothing, LK.PL_Q_NORMAL | LK.PL_Q_EXT_STATUS, _rproc(db, goal), args
+        gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS, _rproc(db, goal),
+        args
     )
     rc = LK.PL_next_solution(gd, ld, qid)
     if rc != LK.PL_S_LAST || ld.lMax != lmax0                       # the tripwire: say what tripped

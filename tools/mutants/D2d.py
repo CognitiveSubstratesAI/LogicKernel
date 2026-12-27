@@ -27,7 +27,7 @@ B = "src/pl-dbref.jl"
 MUTANTS = [
     # ---- the lists and their links: lookupRecordList, PL_record_az, remove_record, cleanRecordList
     dict(id="D2-1 a new record list is not entered in the enumeration order (KILL r53-r55, r63, wb)", file=R, targets=TR,
-         old='''    push!(gd.record_lists_order, l)''',
+         old='''    registry_add!(gd.record_lists_order, l)''',
          new='''    nothing'''),
     dict(id="D2-2 recorda appends like recordz (KILL r02, r03)", file=R, targets=TR,
          old='''    elseif az == RECORDA''',
@@ -57,8 +57,8 @@ MUTANTS = [
          old='''        l.lastRecord = prev''',
          new='''        nothing'''),
     dict(id="D2-11 cleanRecordList removes nothing (KILL wb: l.firstRecord === third)", file=R, targets=TR,
-         old='''        (r.flags & R_ERASED) != 0 && remove_record(r)''',
-         new='''        false && remove_record(r)'''),
+         old='        (r.flags & R_ERASED) != 0 && remove_record(ld, r)',
+         new='        false && remove_record(ld, r)'),
     dict(id="D2-12 a removed record keeps its term (freeRecordRef) (KILL r66, wb: rr1.record === nothing)", file=R, targets=TR,
          old='''    r.record = nothing                                          # r->record = NULL''',
          new='''    nothing'''),
@@ -91,33 +91,19 @@ end
 
     # ---- recorded/2,3: the state and the references of the list (pl-rec.c:2125-2340)
     dict(id="D2-18 a recorded/3 cut does not give its list's reference back (free_state) (KILL wb: references == 0)", file=R, targets=TR,
-         old='''        rl = r.list
-        rl.references -= 1
-        (rl.references == 0 && (rl.flags & RL_DIRTY) != 0) && cleanRecordList(rl)
-    end
-    state.r = nothing
-    state.e = 0''',
-         new='''        rl = r.list
-        (rl.references == 0 && (rl.flags & RL_DIRTY) != 0) && cleanRecordList(rl)
-    end
-    state.r = nothing
-    state.e = 0'''),
+         old='        rl = r.list\n        rl.references -= 1\n        (rl.references == 0 && (rl.flags & RL_DIRTY) != 0) && cleanRecordList(ld, rl)\n    end\n    state.r = nothing\n    state.e = 0',
+         new='        rl = r.list\n        (rl.references == 0 && (rl.flags & RL_DIRTY) != 0) && cleanRecordList(ld, rl)\n    end\n    state.r = nothing\n    state.e = 0'),
     dict(id="D2-19 a recorded/3 that leaves its list does not give the reference back (advance_state) (KILL wb: references == 0)",
          file=R, targets=TR,
-         old='''            rl = r.list
-            rl.references -= 1
-            (rl.references == 0 && (rl.flags & RL_DIRTY) != 0) && cleanRecordList(rl)
-            r = nothing''',
-         new='''            rl = r.list
-            (rl.references == 0 && (rl.flags & RL_DIRTY) != 0) && cleanRecordList(rl)
-            r = nothing'''),
+         old='            rl = r.list\n            rl.references -= 1\n            (rl.references == 0 && (rl.flags & RL_DIRTY) != 0) && cleanRecordList(ld, rl)\n            r = nothing',
+         new='            rl = r.list\n            (rl.references == 0 && (rl.flags & RL_DIRTY) != 0) && cleanRecordList(ld, rl)\n            r = nothing'),
     dict(id="D2-20 recorded/2,3 with a bound key does not take a reference on the list (KILL wb: references == 0, r87-r89)",
          file=R, targets=TR,
          old='''            rl.references += 1
             state.r = rl.firstRecord''',
          new='''            state.r = rl.firstRecord'''),
     dict(id="D2-21 recorded/2,3 starts on an erased first record (KILL r94, r98)", file=R, targets=TR,
-         old='''            ((state.r::RecordRef{T}).flags & R_ERASED) != 0 && advance_state(state)''',
+         old='''            ((state.r::RecordRef{T}).flags & R_ERASED) != 0 && advance_state(ld, state)''',
          new='''            nothing'''),
     dict(id="D2-22 advance_state does not skip an erased record (KILL r99)", file=R, targets=TR,
          old='''        (r.flags & R_ERASED) != 0 || break''',
@@ -212,8 +198,8 @@ end
         return nothing''',
          new='''    if ref === nothing                                          # !PL_get_blob(…) || type != &record_blob
         return nothing'''),
-    dict(id="D2-45 release_record keeps the database-reference mark", file=B, targets=TD,
+    dict(id="D2-45 release_record keeps the database-reference mark (KILL record: it goes with its blob, REC1 release_record's two branches)", file=B,
+         targets=["test/core_lang/test_s13blobrel_wb.jl", "test/core_lang/test_rec1_swipl.jl"],
          old='''        ref.flags &= ~R_DBREF ''',
-         new='''        nothing ''',
-         equivalent="release_record has no caller (no atom GC; src/pl-dbref.jl:86-88, the comment above the function)"),
+         new='''        nothing '''),
 ]

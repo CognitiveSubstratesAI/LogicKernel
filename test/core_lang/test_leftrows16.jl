@@ -10,6 +10,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the module table and the atoms ride the term layer: src/pl-modul.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "..", "fatal_seam.jl"))      # `fatal_text`: the process end, behind the halt seam
 const _L16 = lk_term_type(Union{Int64, Float64, String})
 _l16s(x) = lk_sym(_L16, Symbol(x))
 
@@ -175,30 +176,142 @@ end
     # the name does not have to exist
     @test LK.findRelHome(ld, "/opt/x/bin/swipl", "../home") == "/opt/x/home"
 
-    msg(f) =
-        try
-            f()
-            nothing
-        catch e
-            e isa ErrorException ? e.msg : rethrow()
-        end
+    msg(f) = fatal_text(f, ld)
     # strlen(bindir)+strlen(PLRELHOME)+2 > sizeof(bindir) (PATH_MAX): fatalError("Executable path name too long"); bindir = "/" * x^k has k+1 bytes
     fits(k, m) = LK.findRelHome(ld, "/" * "x"^k * "/swipl", "y"^m)
     m = 20
     k = LK.PATH_MAX - m - 3                                  # (k+1) + m + 2 == PATH_MAX: fits
     @test fits(k, m) == "/" * "x"^k * "/" * "y"^m
-    @test msg(() -> fits(k + 1, m)) == "[FATAL ERROR: Executable path name too long]"       # PATH_MAX + 1
+    @test msg(() -> fits(k + 1, m)) == "Executable path name too long"       # PATH_MAX + 1
     @test msg(() -> fits(LK.PATH_MAX - 10, m)) ==
-        "[FATAL ERROR: Executable path name too long]"
+        "Executable path name too long"
     @test msg(() -> LK.findRelHome(ld, "/a/b", "y"^LK.PATH_MAX)) ==
-        "[FATAL ERROR: Executable path name too long]"
+        "Executable path name too long"
 end
 
-@testset "PL_set_resource_db_mem (pl-init.c:1687): zip_open_archive_mem is refused by name" begin
+# the bytes of an archive with one stored entry ("a" holding "AB"): a local header, the central directory and the end record (no CRC: opening reads the
+# directory only; the entry is not read back here)
+function _l16_zip1()::Vector{UInt8}
+    le(v, n) = UInt8[(v >> (8 * i)) & 0xff for i in 0:(n - 1)]
+    loc = vcat(
+        UInt8[0x50, 0x4b, 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 0xcf, 0x50, 0, 0, 0, 0],
+        le(2, 4), le(2, 4), le(1, 2), UInt8[0, 0], UInt8[0x61], UInt8[0x41, 0x42]
+    )
+    cdir = vcat(
+        UInt8[0x50, 0x4b, 1, 2, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0xcf, 0x50, 0, 0, 0, 0],
+        le(2, 4), le(2, 4), le(1, 2), UInt8[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        le(0, 4), UInt8[0x61]
+    )
+    return vcat(
+        loc, cdir, UInt8[0x50, 0x4b, 5, 6, 0, 0, 0, 0], le(1, 2), le(1, 2),
+        le(length(cdir), 4), le(length(loc), 4), UInt8[0, 0]
+    )
+end
+
+# S13AT: PL_set_resource_db_mem (pl-init.c:1687-1694) sets `GD->resources.DB` to `zip_open_archive_mem(data, size, RC_RDONLY)` and answers whether it is non-NULL
+@testset "PL_set_resource_db_mem (pl-init.c:1687): the archive in memory becomes the resource database" begin
     gd = LK.PL_global_data{_L16}()
     ld = LK.PL_local_data{_L16}(gd)
-    # the only effect is `zip_open_archive_mem(data, size, RC_RDONLY)`, a named refusal (ZIP1) in this kernel: it raises whatever the bytes are
-    @test_throws LK.NotPortedError LK.PL_set_resource_db_mem(ld, UInt8[1, 2, 3], 3)
-    @test_throws LK.NotPortedError LK.PL_set_resource_db_mem(ld, UInt8[1, 2, 3], 0)
-    @test_throws LK.NotPortedError LK.PL_set_resource_db_mem(ld, UInt8[], 0)
+    @test gd.resources_DB === nothing
+    # bytes that are no archive: false, and the database stays NULL
+    @test LK.PL_set_resource_db_mem(ld, UInt8[1, 2, 3], 3) == false
+    @test gd.resources_DB === nothing
+    @test LK.PL_set_resource_db_mem(ld, UInt8[], 0) == false
+    @test gd.resources_DB === nothing
+    # a good archive: true, the database is a memory zipper with a reader
+    bytes = _l16_zip1()
+    @test LK.PL_set_resource_db_mem(ld, bytes, length(bytes)) == true
+    z = gd.resources_DB
+    @test z isa LK.zipper
+    @test z.input_type == LK.ZIP_MEMORY
+    @test z.reader !== nothing
+    @test z.writer === nothing
+    # only the first `size` bytes are the archive: the same bytes with a tail are an archive too, a cut one (the end record lost) is not, and the failed call
+    # sets the database back to NULL (the field is assigned the open's answer)
+    @test LK.PL_set_resource_db_mem(ld, vcat(bytes, UInt8[0, 0, 0]), length(bytes)) == true
+    @test gd.resources_DB isa LK.zipper
+    @test LK.PL_set_resource_db_mem(ld, bytes, length(bytes) - 22) == false
+    @test gd.resources_DB === nothing
+end
+
+# S13AU: replace_extension and openResourceDB (pl-init.c:1323-1339, :1351-1394). Both are static C functions swipl cannot be asked: the expected values are written from the C.
+@testset "replace_extension (pl-init.c:1323): the text after the last dot of the last component, else .ext appended" begin
+    @test LK.replace_extension("/a/b/swipl", "prc") == "/a/b/swipl.prc"       # no dot: appended
+    @test LK.replace_extension("/a/b.c/swipl", "prc") == "/a/b.c/swipl.prc"   # the dot is before a slash: the scan stops at the slash
+    @test LK.replace_extension("swipl.exe", "prc") == "swipl.prc"             # replaced
+    @test LK.replace_extension("/a/swipl.", "prc") == "/a/swipl.prc"          # a trailing dot: the extension is empty
+    @test LK.replace_extension("a.b.c", "prc") == "a.b.prc"                   # the last dot
+    @test LK.replace_extension("", "prc") == ".prc"                           # s == path: the loop does not run
+    @test LK.replace_extension(".bashrc", "prc") == ".prc"                    # a dot at the first byte is a dot
+    @test LK.replace_extension("/swipl", "prc") == "/swipl.prc"               # s reaches the slash at byte 1
+    @test LK.replace_extension("/a/b/swipl.x", "") == "/a/b/swipl."           # strcpy(s, "")
+end
+
+@testset "openResourceDB (pl-init.c:1351): -x file, <exe>.prc, swipl.prc beside the executable, <home>/boot.prc" begin
+    gd, ld = _l16_engine()
+    bytes = _l16_zip1()
+    mktempdir() do d
+        bin = joinpath(d, "bin")
+        home = joinpath(d, "home")
+        mkpath(bin)
+        mkpath(home)
+        exe = joinpath(bin, "foo.exe")
+        gd.halt_exit = false                                              # the fatal error records its status instead of ending the process
+        empty!(gd.halt_exited)
+        garbage = joinpath(d, "garbage.prc")
+        write(garbage, UInt8[1, 2, 3, 4])
+        opened = []                                                       # the zippers to close at the end
+        function find(; hb=false)
+            z = LK.openResourceDB(gd, ld, exe, hb)
+            z === nothing || push!(opened, z)
+            return z
+        end
+        # nothing anywhere: NULL (no home either)
+        gd.defaults_home = nothing
+        @test find() === nothing
+        # a home without boot.prc: zip_open_archive's NULL is the answer
+        gd.defaults_home = home
+        @test find() === nothing
+        # <home>/boot.prc
+        write(joinpath(home, "boot.prc"), bytes)
+        z = find()
+        @test z isa LK.zipper
+        @test LK.zipper_file(z) == string(home, "/boot.prc")
+        # swipl.prc in the directory of the executable comes before the home; a file that is no archive is passed over
+        write(joinpath(bin, "swipl.prc"), UInt8[9, 9, 9])
+        @test LK.zipper_file(find()) == string(home, "/boot.prc")
+        write(joinpath(bin, "swipl.prc"), bytes)
+        @test LK.zipper_file(find()) == string(bin, "/swipl.prc")
+        # <exe with its extension replaced by prc> comes before both
+        write(joinpath(bin, "foo.prc"), bytes)
+        @test LK.zipper_file(find()) == string(bin, "/foo.prc")
+        # -x file: first of all, and an error when it is no archive (pl-init.c:1358-1362: fatalError)
+        gd.options.bootFrom = joinpath(d, "x.prc")
+        write(gd.options.bootFrom, bytes)
+        @test LK.zipper_file(find()) == joinpath(d, "x.prc")
+        gd.options.bootFrom = garbage
+        bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
+        sizep = Ref(0)
+        s = LK.Sopenmem(bufp, sizep, "w")
+        old_err = ld.IO_streams[LK.SNO_USER_ERROR + 1]
+        ld.IO_streams[LK.SNO_USER_ERROR + 1] = s
+        r = try
+            find()
+        finally
+            ld.IO_streams[LK.SNO_USER_ERROR + 1] = old_err
+        end
+        LK.Sclose(s)
+        out = String(bufp[][1:sizep[]])
+        @test r === nothing                                               # the seam returns where upstream has ended the process
+        @test gd.halt_exited == [134]
+        @test occursin("Could not open resource database", out)
+        @test occursin(garbage, out)
+        @test occursin("not a ZIP file", out)
+        # a `#!` script ignores -x (`!is_hash_bang && GD->options.bootFrom`)
+        @test LK.zipper_file(find(hb=true)) == string(bin, "/foo.prc")
+        gd.options.bootFrom = nothing
+        for z in opened
+            LK.zip_close_archive(z)
+        end
+    end
 end

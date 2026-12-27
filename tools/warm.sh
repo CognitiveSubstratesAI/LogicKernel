@@ -21,6 +21,11 @@
 #                                                          # when it is empty; at most
 #                                                          # LOGICKERNEL_WARM_IDLE_HOLD_MAX_S (43200) past the
 #                                                          # last request; `stop` is unaffected (tools/warm_idle.jl)
+#                                                          # LOGICKERNEL_WARM_OPT=0|1 (read at `start`): Julia's
+#                                                          # -O level of the daemon, unset = Julia's default. For
+#                                                          # a first look at many files: most of a first engine's
+#                                                          # time is code generation. NOT for allocation, bench or
+#                                                          # static runs, whose answers depend on the optimizer
 #   tools/warm.sh file test/core_lang/test_unify.jl [impl]   # one test file, REAL exit code: a term-
 #                                                            # generic file on every implementation
 #                                                            # (or just `impl`), swipl REQUIRED;
@@ -57,7 +62,7 @@
 #                                          # driver): its own warm.sh calls pass, everyone else's are
 #                                          # REFUSED (exit 5)
 #   tools/warm.sh pool                     # pre-warm the evidence workers for THIS tree
-#   tools/warm.sh workload on|off          # the precompile workload, for THIS checkout only
+#   tools/warm.sh workload on|off|status   # the precompile workload, for THIS checkout only
 #
 # 🔴 ITERATION ONLY, NEVER EVIDENCE (user, 2026-10-03): a long-lived daemon is where state leaks
 # hide, so commit evidence is a process that started clean — `evidence` runs tools/run_tests.sh,
@@ -385,7 +390,7 @@ _start() {
         -E LOGICKERNEL_WARM_IDLE_HOLD_QUEUE="${LOGICKERNEL_WARM_IDLE_HOLD_QUEUE:-0}" \
         -E LOGICKERNEL_WARM_QUEUE_FILE="${LOGICKERNEL_WARM_QUEUE_FILE:-$HOME/code/gate_queue.txt}" \
         -E LOGICKERNEL_WARM_IDLE_HOLD_MAX_S="${LOGICKERNEL_WARM_IDLE_HOLD_MAX_S:-43200}" \
-        /bin/bash -c "exec '$julia' --project=. --threads=\"\${JULIA_TEST_THREADS:-4}\" --heap-size-hint=${LOGICKERNEL_WARM_HEAP_HINT:-6G} tools/warm_session.jl >> '$DIR/session.log' 2>&1" ||
+        /bin/bash -c "exec '$julia' --project=. ${LOGICKERNEL_WARM_OPT:+-O$LOGICKERNEL_WARM_OPT }--threads=\"\${JULIA_TEST_THREADS:-4}\" --heap-size-hint=${LOGICKERNEL_WARM_HEAP_HINT:-6G} tools/warm_session.jl >> '$DIR/session.log' 2>&1" ||
         { echo "warm lane: systemd-run failed" >&2; return 1; }
     local deadline=$(( $(date +%s) + ${WARM_START_TIMEOUT_S:-600} ))
     until [ -f "$DIR/ready" ]; do
@@ -1458,14 +1463,36 @@ _marker_lib() {
         . "${LOGICKERNEL_WORKSPACE:-$HOME/code/CognitiveSubstratesAI}/workflows/test_marker.sh" 2>/dev/null || true
 }
 
+# The preference PrecompileTools reads while LogicKernel precompiles (`load_preference(mod,
+# "precompile_workload", true)`), written with the TOML stdlib alone: loading LogicKernel to set it
+# compiled the very workload `off` should turn off. The write is Preferences.jl's `set_preferences!`
+# with force=true: the other keys are kept, the key leaves `__clear__`, and an existing
+# JuliaLocalPreferences.toml wins over LocalPreferences.toml. `status` is Base's own merged read.
+# LOGICKERNEL_WORKLOAD_ENV replaces the environment: a TEST SEAM (tools/test_warm.sh).
 _workload() {
-    local v
-    case "${1:-}" in on) v=true ;; off) v=false ;; *) echo "usage: tools/warm.sh workload on|off" >&2; return 2 ;; esac
-    # PrecompileTools' own switch, a LOCAL preference (LocalPreferences.toml, gitignored): CI and
-    # fresh clones keep the workload (user, 2026-10-03)
-    (cd "$ROOT" && julia --startup-file=no --project=. -e \
-        "import PrecompileTools, LogicKernel; PrecompileTools.Preferences.set_preferences!(LogicKernel, \"precompile_workload\" => $v; force=true)" < /dev/null) &&
-        echo "precompile workload: $1 (this checkout; restart the lane to recompile)"
+    local env="${LOGICKERNEL_WORKLOAD_ENV:-$ROOT}"
+    case "${1:-}" in on | off | status) ;; *) echo "usage: tools/warm.sh workload on|off|status" >&2; return 2 ;; esac
+    julia --startup-file=no --project="$env" -e '
+        using TOML
+        dir, mode = ARGS
+        if mode == "status"
+            id = Base.UUID(TOML.parsefile(joinpath(dir, "Project.toml"))["uuid"])
+            v = get(Base.get_preferences(id), "precompile_workload", nothing)
+            word = v === false ? "off" : v === nothing ? "on (default)" : "on"
+            println("precompile workload: ", word, " (this checkout)")
+        else
+            file = joinpath(dir, "JuliaLocalPreferences.toml")
+            isfile(file) || (file = joinpath(dir, "LocalPreferences.toml"))
+            d = isfile(file) ? TOML.parsefile(file) : Dict{String,Any}()
+            p = get!(Dict{String,Any}, d, "LogicKernel")
+            p["precompile_workload"] = mode == "on"
+            if haskey(p, "__clear__")
+                filter!(!=("precompile_workload"), p["__clear__"])
+                isempty(p["__clear__"]) && delete!(p, "__clear__")
+            end
+            open(io -> TOML.print(io, d; sorted = true), file, "w")
+            println("precompile workload: ", mode, " (this checkout; restart the lane to recompile)")
+        end' "$env" "$1" < /dev/null
 }
 
 # SUMMARY MODE (audit D-0178 item 1, D-0166/D-0155: cut the dispatcher's context): `--summary` after
@@ -1674,5 +1701,5 @@ JL
     locked) [ $# -ge 1 ] || { echo "usage: tools/warm.sh locked CMD [ARGS…]" >&2; exit 2; }; "$@" ;;
     pool) _pool ;;
     workload) _workload "${1:-}" ;;
-    *) sed -n '2,25p' "$0"; exit 2 ;;
+    *) sed -n '2,30p' "$0"; exit 2 ;;
 esac

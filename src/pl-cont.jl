@@ -70,6 +70,17 @@ function env_functor(ld::PL_local_data{T}, slots::Int)::word where {T}
     )
 end
 
+# PORT: pl-cont.c cleanupCont
+# (swipl-devel 18168e629eab, src/pl-cont.c:629-632: `memset(fast_functors, 0, sizeof(fast_functors))`)
+# DIVERGES: `fast_functors`, the array of the functors of arity below `FAST_FUNCTORS` that `env_functor` caches (pl-cont.c:125-139), is
+# not kept here (`env_functor` above looks the functor up each time), so there is nothing to clear: the body is empty and the
+# function is the C one's place in `PL_cleanup`'s chain (pl-init.c:2055 calls it). Were a cache added to `env_functor`, this
+# function clears it.
+"Forget the functors `env_functor` cached (pl-cont.c); the kernel keeps no such array, so this does nothing."
+function cleanupCont()::Nothing
+    return nothing
+end
+
 # ORIGINAL (CONT1): the functor word `name/arity` of a pl-cont.c constant (`FUNCTOR_catch3`,
 # `FUNCTOR_call1`, …): upstream's generated table, here the functor table's lookup, as
 # `_when_functor` (src/pl-attvar.jl).
@@ -100,14 +111,12 @@ end
 # `env` a term reference (a position). The `'$cont$'` compound is laid out in one piece at `gTop`
 # (`4 + slots` cells: functor, Context, Clause, PC, one cell per slot; every slot, active or not,
 # writes exactly one cell, so upstream's final `gTop = p` is the end of the piece). `PC` is stored as
-# the 0-based offset `pc - cl->codes`: the index minus 1. A frame slot is never an unbound local
-# variable (a slot holds a reference to a global cell), so upstream's `isVar(*vp) && vp > lBase`
-# branch with `LTrail` cannot arise: every active variable is `_cell_link!` (`linkValI`). A
+# the 0-based offset `pc - cl->codes`: the index minus 1. A
 # choice-point slot already holds `consInt` of the choice's position (C_IFTHENELSE, C_SOFTIF, …), so
-# `consInt(argFrame(fr, i))` is that word. The clause blob is not unregistered (no atom GC);
+# `consInt(argFrame(fr, i))` is that word. The clause blob's lookup reference is dropped at the end;
 # `ensureGlobalSpace` is a call to the stack's growth. `Sdprintf` is `_qlf_Sdprintf!` (the text is
-# collected on `ld.messages`); `clauseNo(cl, 0)` and `PL_backtrace(10,1)` are left to DBG1, so the
-# `shift_check` text names no clause number and prints no stack.
+# collected on `ld.messages`); since DBG1 the `shift_check` text names the clause number (`clauseNo(ld, cl, gen_t(0))`, upstream's
+# `clauseNo(cl, 0)`) and `PL_backtrace(10,1)` is `PL_backtrace_string(ld, 10, PL_BT_SAFE)`, its text collected after the line.
 """
     put_environment(gd, ld, env, fr, pc, for_copy) -> Bool
 
@@ -146,7 +155,14 @@ function put_environment(
     inactive = _atom_word!(ld, mk_sym(T, Symbol("<inactive>")))     # ATOM_cont_inactive
     for i in 0:(Int(cl.prolog_vars) - 1)
         if active[i + 1]                                        # true_bit(active, i)
-            _cell_link!(ld, p, argFrameP(f.base, i) + 1)        # *p = linkValI(vp)
+            vp = argFrameP(f.base, i) + 1                       # Word vp = argFrameP(fr, i)
+            k, _, q = _deref_loc(ld, -vp)                       # deRef(vp)
+            if k == DU_CELL && q < 0                            # isVar(*vp) && vp > (Word)lBase (S13LV3)
+                ld.gstack[p] = word(0)                          #   setVar(*p)
+                _bind_const!(ld, q, makeRefG(p))                #   LTrail(vp); *vp = makeRefG(p)
+            else
+                _cell_link!(ld, p, vp)                          # else *p = linkValI(vp)
+            end
         else
             ld.gstack[p] = inactive
         end
@@ -159,9 +175,13 @@ function put_environment(
                 if truePrologFlag(ld, PLFLAG_SHIFT_CHECK)
                     _qlf_Sdprintf!(
                         ld,
-                        "Shift: clause of $(_cont_predicate_name(gd, f.predicate::Definition{T})): " *
+                        "Shift: clause $(clauseNo(ld, cl, gen_t(0))) of " *
+                        "$(_cont_predicate_name(gd, f.predicate::Definition{T})): " *
                         "active choice-point in slot $i.  Stack:\n"
                     )
+                    # PL_backtrace(10,1) (flag 1 = PL_BT_SAFE): the text it writes to Serror, collected as the line above is
+                    bt = PL_backtrace_string(ld, 10, PL_BT_SAFE)
+                    bt === nothing || _qlf_Sdprintf!(ld, bt)
                 end
                 ld.gstack[p] = word(0)                          # *p++ = 0
             else
@@ -174,6 +194,7 @@ function put_environment(
     end
 
     ld.slots[env + 1] = consPtr(tp, TAG_COMPOUND | STG_GLOBAL)  # *valTermRef(env) = consPtr(tp, …)
+    PL_unregister_atom(gd.atoms, blob_handle(cref), ld)      # PL_unregister_atom(cref): `lookup_clref`'s
     return true
 end
 
@@ -199,13 +220,13 @@ end
 # DIVERGES: `PC` is a `Code` (the clause's code and the index of an instruction). The `for( ; ; PC =
 # stepPC(PC) )` has no second round: every case returns or jumps, so its step is left out.
 "Whether the code from `PC` is `I_EXIT` or `I_EXITFACT`, after any `C_JMP` (pl-cont.c): the continuation is empty."
-function is_last_call(PC::Code{T})::Bool where {T}
+function is_last_call(gd::PL_global_data{T}, PC::Code{T})::Bool where {T}
     codes = PC.codes
     i = PC.pc
-    c = codes[i]                                                # fetchop(PC)
+    c = fetchop(gd, codes, i)                                                # fetchop(PC)
     while c == C_JMP                                            # again: … PC += (int)PC[1]+2
         i += Int(codes[i + 1]) + 2
-        c = codes[i]
+        c = fetchop(gd, codes, i)
     end
     return c == I_EXIT || c == I_EXITFACT
 end
@@ -245,7 +266,7 @@ function put_continuation(
     while fr != resetfr                                         # for( depth=0; fr != resetfr; … )
         f = ld.frames[fr]
 
-        if !is_last_call(pc)
+        if !is_last_call(gd, pc)
             env_f = env3_predicate(gd, ld, f.predicate::Definition{T})
             if env_f != word(0)                                 # (env_f=env3_predicate(fr->predicate))
                 arity = arityFunctor(ld.functors, env_f)
@@ -454,7 +475,7 @@ function push_continuation(
     f.clause = ClauseRef{T}(nothing, word(0), cl, nothing)      # fr->clause = cref
     f.fctx = UInt(0)
     setFramePredicate(f, cl.predicate)
-    if is_nil(mname)                                            # mname == ATOM_nil
+    if _is_nil(_query_gd(ld), mname)                            # mname == ATOM_nil
         f.context = (f.predicate::Definition{T}).module_        # fr->context = fr->predicate->module
     else
         setContextModule!(f, lookupModule(gd, mname).index)     # fr->context = lookupModule(mname); set(fr, FR_CONTEXT)

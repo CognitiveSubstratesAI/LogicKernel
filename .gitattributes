@@ -8,3 +8,103 @@ packages/semweb/unicode_map.txt !text !whitespace !linguist-vendored
 packages/utf8proc/uniname_data.bin !text !whitespace !linguist-vendored
 # the vendored clib library files (packages/clib/*.pl) are byte-identical copies of the pin's; the Julia ports beside them (*.jl) are ours
 packages/clib/*.pl -text -whitespace linguist-vendored
+# the vendored sgml library files and DTD folder (packages/sgml) are byte-identical copies of the pin's
+packages/sgml/*.pl -text -whitespace linguist-vendored
+packages/sgml/DTD/* -text -whitespace linguist-vendored
+packages/json/*.pl -text -whitespace linguist-vendored
+packages/json/http/*.pl -text -whitespace linguist-vendored
+# the vendored pldoc library and web files (packages/pldoc) are byte-identical copies of the pin's
+packages/pldoc/* -text -whitespace linguist-vendored
+# the vendored zlib library file (packages/zlib/zlib.pl) is a byte-identical copy of the pin's
+packages/zlib/*.pl -text -whitespace linguist-vendored
+# the vendored pcre library file is a byte-identical copy of the pin's
+packages/pcre/*.pl -text -whitespace linguist-vendored
+# upstream's test files of packages/bdb, byte-identical copies of the pin's
+packages/bdb/*.pl -text -whitespace linguist-vendored
+# upstream's test files of packages/nlp, byte-identical copies of the pin's
+packages/nlp/*.pl -text -whitespace linguist-vendored
+# upstream's test files of packages/yaml, byte-identical copies of the pin's
+packages/yaml/examples/* -text -whitespace linguist-vendored
+packages/yaml/*.pl -text -whitespace linguist-vendored
+# upstream's test files of packages/utf8proc, byte-identical copies of the pin's
+packages/utf8proc/*.pl -text -whitespace linguist-vendored
+packages/utf8proc/etc/*.pl -text -whitespace linguist-vendored
+# upstream's test files of packages/archive, byte-identical copies of the pin's
+packages/archive/*.pl -text -whitespace linguist-vendored
+# upstream's test files of packages/redis, byte-identical copies of the pin's
+packages/redis/*.pl -text -whitespace linguist-vendored
+# upstream's test files of packages/zlib, byte-identical copies of the pin's
+packages/zlib/tests/* -text -whitespace linguist-vendored
+# upstream's test files of packages/pcre, byte-identical copies of the pin's
+packages/pcre/input/* -text -whitespace linguist-vendored
+# upstream's test files of packages/sgml, byte-identical copies of the pin's
+packages/sgml/Test/* -text -whitespace linguist-vendored
+packages/sgml/Test/ok/* -text -whitespace linguist-vendored
+packages/sgml/testdata/* -text -whitespace linguist-vendored
+# upstream's test files of packages/protobufs, byte-identical copies of the pin's
+packages/protobufs/*.pl -text -whitespace linguist-vendored
+packages/protobufs/demo/*.pl -text -whitespace linguist-vendored
+packages/protobufs/interop/*.pl -text -whitespace linguist-vendored
+packages/protobufs/bootstrap/*.pl -text -whitespace linguist-vendored
+packages/protobufs/golden_message.* -text -whitespace linguist-vendored
+# upstream's test files of packages/http, byte-identical copies of the pin's
+packages/http/*.pl -text -whitespace linguist-vendored
+# the vendored semweb library, data and test files (packages/semweb) are byte-identical copies of the pin's; the Julia ports are ours
+packages/semweb/*.pl -text -whitespace linguist-vendored
+packages/semweb/*.plx -text -whitespace linguist-vendored
+packages/semweb/*.rdfs -text -whitespace linguist-vendored
+packages/semweb/owl.owl -text -whitespace linguist-vendored
+packages/semweb/rdf_library.ttl -text -whitespace linguist-vendored
+packages/semweb/Tests/** -text -whitespace linguist-vendored
+# the vendored ssl library and test files (packages/ssl) are byte-identical copies of the pin's; the Julia ports beside them are ours
+packages/ssl/*.pl -text -whitespace linguist-vendored
+packages/ssl/*.plx -text -whitespace linguist-vendored
+packages/ssl/http/*.pl -text -whitespace linguist-vendored
+packages/ssl/tests/** -text -whitespace linguist-vendored
+packages/ssl/mkcerts.pl.in -text -whitespace linguist-vendored
+# the vendored cql library files (packages/cql) are byte-identical copies of the pin's
+packages/cql/* -text -whitespace linguist-vendored
+# the vendored chr, clpqr and libedit library files are byte-identical copies of the pins'; the Julia ports beside them are ours
+packages/chr/*.pl -text -whitespace linguist-vendored
+packages/clpqr/** -text -whitespace linguist-vendored
+packages/libedit/*.pl -text -whitespace linguist-vendored
+# the vendored odbc library and test files (packages/odbc) are byte-identical copies of the pin's
+packages/odbc/*.pl -text -whitespace linguist-vendored
+# the vendored swipy library and test files (packages/swipy) are byte-identical copies of the pin's
+packages/swipy/** -text -whitespace linguist-vendored
+# the vendored ltx2htm library and test files (packages/ltx2htm) are byte-identical copies of the pin's
+packages/ltx2htm/** -text -whitespace linguist-vendored
+packages/ltx2htm/*.jl !text !whitespace !linguist-vendored
+# the vendored sweep library and test files (packages/sweep) are byte-identical copies of the pin's
+packages/sweep/** -text -whitespace linguist-vendored
+# the vendored PDT library and test files (packages/PDT) are byte-identical copies of the pin's
+packages/PDT/** -text -whitespace linguist-vendored
+# the vendored windows library file (packages/windows) is a byte-identical copy of the pin's
+packages/windows/*.pl -text -whitespace linguist-vendored
+# upstream's test classes of packages/jpl that test_jpl.pl loads, byte-identical copies of the pin's
+packages/jpl/src/test/** -text -whitespace linguist-vendored
+# the Java and Prolog examples of packages/jpl, byte-identical copies of the pin's
+packages/jpl/src/examples/** -text -whitespace linguist-vendored
+# upstream's examples and demos of packages/http, packages/redis and packages/stomp, byte-identical copies of the pins'
+packages/http/examples/** -text -whitespace linguist-vendored
+packages/redis/demo/* -text -whitespace linguist-vendored
+packages/stomp/examples/* -text -whitespace linguist-vendored
+# upstream's examples and JavaScript test server of packages/pengines, byte-identical copies of the pin's
+packages/pengines/examples/* -text -whitespace linguist-vendored
+packages/pengines/test_js.pl -text -whitespace linguist-vendored
+# upstream's manual server example of packages/pldoc, byte-identical copies of the pin's
+packages/pldoc/server/* -text -whitespace linguist-vendored
+# upstream's demos, benchmarks and test programs of packages/inclpr, chr, clib, tipc, odbc, paxos and table, byte-identical copies of the pins'
+packages/inclpr/benchmarks.pl -text -whitespace linguist-vendored
+packages/inclpr/test_inclpr.pl -text -whitespace linguist-vendored
+packages/chr/Benchmarks/* -text -whitespace linguist-vendored
+packages/chr/Examples/* -text -whitespace linguist-vendored
+packages/clib/demo/* -text -whitespace linguist-vendored
+packages/tipc/demo/* -text -whitespace linguist-vendored
+packages/odbc/demo/* -text -whitespace linguist-vendored
+packages/paxos/demo/* -text -whitespace linguist-vendored
+packages/table/test.pl -text -whitespace linguist-vendored
+# upstream's RDF W3C test GUI, byte-identical copy of the pin's
+packages/RDF/w3c_test.pl -text -whitespace linguist-vendored
+# upstream's test and example files of packages/cpp, byte-identical copies of the pin's
+packages/cpp/*.pl -text -whitespace linguist-vendored

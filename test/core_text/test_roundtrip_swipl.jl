@@ -11,8 +11,9 @@
 #     Upstream's two writer defects (#11: a prefix operator named by letters before an atom
 #     starting with a Latin-1 letter; #12: `'[]'(X)`, `'()'(X)`) were excluded until upstream
 #     fixed them (765ef01, b0eadba): LIFTED at the 2026-10-11 sync, those terms round-trip. Texts
-#     either side cannot read (the R1d corpus's syntax errors and refusals) are counted, and a
-#     text holding the character 0 (an atom cannot hold it: R1e's refusal). A FLOAT was excluded
+#     either side cannot read (the R1d corpus's syntax errors and refusals) are counted. A text
+#     holding the character 0 was excluded while an atom could not hold it; lifted (NUL-ATOM-1),
+#     those texts must round-trip. A FLOAT was excluded
 #     until R1e's floats (format_float); lifted, the corpora's floats must round-trip, and a set of
 #     floats in operator contexts (`- 1.0`, `a- -0.0`, `1.5NaN`, …) is checked on its own.
 using Test, LogicKernel, Random
@@ -103,28 +104,6 @@ _rt_has(p, t) =
 
 _rt_float(t) = kind(t) === GND && lk_value(t) isa AbstractFloat
 
-# a text holding the character 0. CAUSE (probed 2026-10-08): a KERNEL GAP in the term interface —
-# an atom is named by a Julia `Symbol` (`mk_sym(T, ::Symbol)`), which cannot hold `\0`, so
-# term_to_atom/2 cannot make the atom of the written text (R1e's named refusal; the reader refuses
-# such an atom too, R1d). Not the writer (it writes the 0 raw inside the quotes, as swipl does),
-# not the stream layer, not the harness, not a swipl defect: swipl writes `'a\0b'` and
-# `"a\0b"` raw and reads both back unchanged. term_string/2 round-trips them (a string can hold
-# 0). Lifted when the interface's atoms can hold any text (docs/port_inventory.md, R1 row).
-_rt_nul(t) =
-    (
-        kind(t) === GND && lk_value(t) isa AbstractString &&
-        occursin('\0', String(lk_value(t)))
-    ) ||
-    (kind(t) === SYM && occursin('\0', sym_text(t)))
-
-"The reason `t` is excluded, or `nothing`."
-_rt_exclusion(t::_RT) =
-    if _rt_has(_rt_nul, t)
-        :nul
-    else
-        nothing
-    end
-
 # ── swipl's side ────────────────────────────────────────────────────────────────────────────────
 
 # (No `:- op(0, fx, $).` in the driver since LB4 b2: that line hid swipl's own `op(1, fx, $)`, so swipl wrote `$` as the kernel did
@@ -205,15 +184,10 @@ function _rt_run(items)
             excluded[:unreadable] = get(excluded, :unreadable, 0) + 1
             continue
         end
-        reason = _rt_exclusion(t)
         # direction 2: swipl writes, the kernel reads
         back = _rt_read(_rt_text(sw))
         ok2 = back !== nothing && _rt_enc(back) == _rt_enc(t)
         ok1 = verdict == "same"
-        if reason !== nothing
-            excluded[reason] = get(excluded, reason, 0) + 1
-            continue
-        end
         if ok1 && ok2
             passed += 1
         else

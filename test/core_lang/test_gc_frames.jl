@@ -313,7 +313,7 @@ end
     @test !ld.trim_stack_requested                           # trimStacks clears it whatever its argument
     # read by the driver (pl-gc.c:4549 `trimStacks(LD->trim_stack_requested)`): a set flag shrinks the grown local stack, a clear one leaves it
     lsize(ld) = ld.lMax + ld.local_spare
-    LK.growStacks!(ld, 200_000)
+    LK.growStacks(ld, 200_000, 0, 0)
     big = lsize(ld)
     @test big > 200_000
     ld.trim_stack_requested = false

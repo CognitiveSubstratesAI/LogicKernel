@@ -9,7 +9,7 @@ const LK = LogicKernel
 #   * `release_mutexref` (pl-mutex.c:70-101): the table entry, the owner's warning line and unlock, a mutex of another thread, the record;
 #   * `save_mutexref` (pl-mutex.c:104-110): the warning text and false; `load_mutexref` (pl-mutex.c:113-118): the atom `<saved-mutex-ref>`;
 #   * `initMutexRef` (pl-mutex.c:134-138), called by `initMutexes` (pl-mutex.c:746-750): the registration of the type, named `mutex`.
-# The kernel has no atom GC (its only caller of `release_mutexref` has no code yet) and no qlf writer or reader (the callers of `save` and
+# The atom GC calls `release_mutexref` (test_s13b1a_wb.jl); there is no qlf writer or reader (the callers of `save` and
 # `load`): the testsets call the hooks directly, as those callers would.
 # The kill rows are `@test`s INSIDE testsets (a top-level failing `@test` gives no verdict in CI mode).
 
@@ -78,13 +78,14 @@ _msgs(ld) = [(sev, LK.sym_text(t)) for (sev, t) in ld.messages]
 _intable(ts, m)::Bool = LK.lookupHTable(ts.mutex_table, LK.sym_key(m.id)) != LK.NULL_VALUE
 _hex(n::Int) = "0x" * string(n; base=16)
 
-@testset "MUTEX1 r01: PL_blob_t has four hook slots; the 2-argument constructor leaves them empty; mutex_blob's slots (pl-mutex.c:121-131)" begin
-    @test fieldcount(LK.PL_blob_t) == 6
-    @test fieldnames(LK.PL_blob_t) == (:flags, :name, :release, :write, :save, :load)
+@testset "MUTEX1 r01: PL_blob_t has six hook slots, in the C order; the 2-argument constructor leaves them empty; mutex_blob's slots (pl-mutex.c:121-131)" begin
+    @test fieldcount(LK.PL_blob_t) == 8
+    @test fieldnames(LK.PL_blob_t) ==
+        (:flags, :name, :release, :compare, :write, :acquire, :save, :load)
     t = LK.PL_blob_t(LK.PL_BLOB_UNIQUE, "mutex1_probe")
     @test t.flags == LK.PL_BLOB_UNIQUE && t.name == "mutex1_probe"
     @test t.release === nothing && t.write === nothing && t.save === nothing &&
-        t.load === nothing
+        t.load === nothing && t.compare === nothing && t.acquire === nothing
     # the C initialiser: PL_BLOB_UNIQUE only (not text, not no-copy), name "mutex", release/write/save/load set, compare/acquire/write_ex NULL
     b = LK.mutex_blob
     @test b.flags == LK.PL_BLOB_UNIQUE
@@ -93,6 +94,7 @@ _hex(n::Int) = "0x" * string(n; base=16)
     @test b.write === LK.write_mutexref
     @test b.save === LK.save_mutexref
     @test b.load === LK.load_mutexref
+    @test b.compare === nothing && b.acquire === nothing
     # the other twelve types of the kernel have no hook but those the kernel gave them: the text type has none
     @test LK.text_atom.release === nothing && LK.text_atom.write === nothing
 end
@@ -145,7 +147,7 @@ end
     @test _hook(ld, m)[2] == before
 end
 
-@testset "MUTEX1 r04: writeAtom calls the type's write hook: raw text, the stream's error decides; a type without a hook keeps the default (pl-write.c:1305-1308)" begin
+@testset "MUTEX1 r04: writeAtom calls the type's write hook: raw text, the stream's error decides; a type without a hook is written by writeBlob (pl-write.c:1304-1311)" begin
     gd, ld = _gd_ld()
     m = _anon(ld)
     want = "<mutex>(" * _hex(m.serial) * ")"
@@ -153,10 +155,10 @@ end
     @test _wr(gd, ld, m.id) == want
     @test _wr(gd, ld, m.id, LK.PL_WRT_QUOTED) == want
     @test _wr(gd, ld, _rf("f", m.id)) == "f(" * want * ")"
-    # raw: no token break between the symbol-char operator and the `<` (swipl: a=<mutex>(0x...)); the default branch would put a space
+    # raw: no token break between the symbol-char operator and the `<` (swipl: a=<mutex>(0x...))
     @test _wr(gd, ld, _rf("=", _rs("a"), m.id)) == "a=" * want
     @test _wr(gd, ld, _rf("-", _rs("a"), m.id)) == "a-" * want
-    # the hook's text is not the default branch's `<type>(0x<atom handle>)`
+    # the hook's text is the mutex's number, not the atom's word
     @test want != "<mutex>(0x" * string(LK.blob_handle(m.id); base=16) * ")"
     # the same text through writeAtomToStream
     s, bufp, sizep = _memstream()
@@ -171,23 +173,31 @@ end
     @test LK.Sferror(s) != 0
     @test LK.writeAtom(m.id, options) == 0
     LK.Sclose(s)
-    # a blob type with no `write` hook is written by the default branch: `<type>(0x<atom handle>)` (a token break before it after a symbol char)
+    # a blob type with no `write` hook is written by writeBlob: its data in hexadecimal (hand-written from pl-write.c:1092-1115;
+    # no Prolog program makes such a type)
     probe = LK.PL_blob_t(LK.PL_BLOB_UNIQUE, "mutex1_probe")
     payload = UInt8[1, 2, 3]
     w, _ = LK.lookupBlob(gd.atoms, payload, length(payload), probe)
     bt = LK._blob_term!(gd.atoms, gd.atom_symbols, _R, w)
-    dflt = "<mutex1_probe>(0x" * string(LK.blob_handle(bt); base=16) * ")"
-    @test _wr(gd, ld, bt) == dflt
-    @test _wr(gd, ld, _rf("f", bt)) == "f(" * dflt * ")"
-    # a type with a hook of another kind than the mutex's is not given to write_mutexref: the default branch
+    @test _wr(gd, ld, bt) == "<#010203>"
+    @test _wr(gd, ld, _rf("f", bt)) == "f(<#010203>)"
+    @test _wr(gd, ld, _rf("=", _rs("a"), bt)) == "a=<#010203>"        # raw too
+    # any type's hook is called: with the engine, the stream, the atom and the write's flags
+    seen = Tuple{Bool, UInt64, Int}[]
+    function other_write(l, out, aref, flags)
+        push!(seen, (l === ld, aref, flags & LK.PL_WRT_QUOTED))
+        LK.Sfputs("<other>", out)
+        return true
+    end
     other = LK.PL_blob_t(
-        LK.PL_BLOB_UNIQUE, "mutex1_other", nothing, (ld, out, aref, flags) -> true, nothing,
+        LK.PL_BLOB_UNIQUE, "mutex1_other", nothing, nothing, other_write, nothing, nothing,
         nothing
     )
     w2, _ = LK.lookupBlob(gd.atoms, payload, length(payload), other)
     bt2 = LK._blob_term!(gd.atoms, gd.atom_symbols, _R, w2)
-    @test _wr(gd, ld, bt2) ==
-        "<mutex1_other>(0x" * string(LK.blob_handle(bt2); base=16) * ")"
+    @test _wr(gd, ld, bt2) == "<other>"
+    @test _wr(gd, ld, bt2, LK.PL_WRT_QUOTED) == "<other>"
+    @test seen == [(true, w2, 0), (true, w2, LK.PL_WRT_QUOTED)]
 end
 
 @testset "MUTEX1 r05: release_mutexref on an unowned mutex: the table entry goes, the record is freed, the system lock is marked destroyed, true (pl-mutex.c:70-101)" begin

@@ -283,17 +283,14 @@ end
 end
 
 @testset "pl-rec.c unregister_atom_rec" begin
-    # compiled upstream only with O_DEBUG_ATOMGC; it is PL_unregister_atom, which the kernel refuses by name (no atom GC)
+    # compiled upstream only with O_DEBUG_ATOMGC; it is PL_unregister_atom, on the atom of a record
     ld = _rh_engine(_RH)
-    @test_throws LK.NotPortedError LK.unregister_atom_rec(ld, _rhs(_RH, :abc))
-    err = try
-        LK.unregister_atom_rec(ld, _rhs(_RH, :abc))
-        nothing
-    catch e
-        e
-    end
-    @test err isa LK.NotPortedError
-    @test occursin("PL_unregister_atom", err.what)
+    a = _rhs(_RH, :rh_unregister_atom)
+    rec = LK.atomValue(ld.atoms, LK._atom_word!(ld, a))
+    LK.PL_register_atom(ld, a)
+    refs = @atomic rec.references
+    @test LK.unregister_atom_rec(ld, a) === nothing
+    @test (@atomic rec.references) == refs - UInt32(1)
 end
 
 # init_cycle, init_copy_vars and free_copy_vars are called by compileTermToHeap and copyRecordToGlobal: test/db/test_record_swipl.jl,

@@ -17,7 +17,7 @@
 # DIVERGES (file-wide):
 #   1. ATOMIC DATA is swipl's: an atom contributes its name's 32-bit MurmurHash (term_hash) or its length, name bytes
 #      and type name (variant digests); a number or string contributes its bytes as swipl lays them out (an integer
-#      from PLMINTAGGEDINT to PLMAXTAGGEDINT as one int64, any other integer and a rational as GMP words, a float as
+#      from TH_MININLINEINT to TH_MAXINLINEINT as one int64, any other integer and a rational as GMP words, a float as
 #      its double, a string as Latin-1 or, when a code exceeds 0xff, UTF-8 in term_hash and UCS-4 in a variant digest),
 #      so the VALUES equal swipl's (the pins of test/core_lang/test_term_hash_pred_swipl.jl). The terms whose bytes the
 #      term interface does not give keep the term TYPE's own keys (src/term_interface.jl): a BLOB atom contributes
@@ -28,6 +28,16 @@
 #      does, that identical grounded values have the same `gnd_key`. The variant hash of a trie blob is identity-based in the
 #      kernel; lazy monotonic body re-run counts can differ from swipl 10.1.20 (kernel 22, swipl 30 in FIND/fn04 of
 #      test/core_lang/test_tabling_tb7rows_swipl.jl: a named consequence of this divergence, audit D-0894).
+#   1b. POINTER INTEGERS (TAG1, docs/tag1_design.md Q1(a), deferred). Upstream's `number_hash_data` and term_hash take `isTaggedInt(w)` and
+#      hash `valInt(w)` (pl-termhash.c af9e2e7e:138-139, 221-224), so a pointer integer hashes as the plain integer of its value; no kernel
+#      term is a pointer integer, so the value path is the same function. DIVERGES (named): the hashes
+#      stay those of the pin 10.1.20 while the cells have the layout of af9e2e7e (8 mask bits), until the pin moves. The variant digest
+#      of a variable hashes the word `(i << 7) | 1 << 5`, the marked cell of 10.1.20's layout, and an integer is hashed as an int64 in
+#      10.1.20's inline range, +-2^56 (`TH_MININLINEINT`, `TH_MAXINLINEINT`): both are written as literals here because they no longer
+#      follow from the cell constants. af9e2e7e hashes the number `i` alone (`HASH_VAR`) and numbers by value (7ee122f5): the pin move
+#      ports that. evidence/TAG1M/termhash_pins.tsv has the rows that differ.
+#      The state (`state.vars`, the bytes) is the call's own: a second thread computing a digest has
+#      its own, and the numbers `i` are the call's counter, not a cell that GC could move.
 #   2. HEADS. A compound whose first child is not a symbol has the functor `$expr/n` (Q2,
 #      src/pl-ressymbol.jl), every child an argument: term_hash hashes its name as 0, and
 #      variant_sha1 writes `C` and the child count where upstream writes `T`, name and arity (see
@@ -36,10 +46,10 @@
 #      variable is then a plain variable (term_hash/2 leaves A2 unbound for it, variant_hash/2 numbers it, and
 #      variant_sha1/2 raises `type_error(free_of_attvar, T)` after a `TV_ATTVAR` scan, as upstream's E_ATTVAR). A CYCLIC
 #      argument of variant_hash/2 and variant_sha1/2 is hashed as upstream does, through its canonical form
-#      (`_variant_arg`: `term_canonical_form` of pl-bisim.c, prefix `C`, `hash_prefix`); a cyclic argument of term_hash/2
-#      and term_hash/4 is walked on the cells as upstream does (`termHashValue_cells`, `termHashValue4_cells`). The
-#      walks of an ACYCLIC term see finite trees: no `in_cycle`, no reuse of a shared subterm's hash (a finite shared
-#      subterm rehashes to the same value), no `E_CYCLE`/`E_RESOURCE`. Variables are numbered in
+#      (`_variant_arg`: `term_canonical_form` of pl-bisim.c, prefix `C`, `hash_prefix`); the argument of term_hash/2
+#      and a cyclic one of term_hash/4 are walked on the cells as upstream does (`termHashValue_cells`,
+#      `termHashValue4_cells`). The walks of a VALUE (`termHashValue`, the variant digests) see finite trees: no `in_cycle`,
+#      no reuse of a shared subterm's hash (it rehashes to the same value), no `E_CYCLE`/`E_RESOURCE`. Variables are numbered in
 #      a map where upstream overwrites their cells and restores them afterwards.
 #   4. BYTE ORDER. A word goes into the digest as its little-endian bytes — what upstream hashes
 #      on the machines it runs on — on every host.
@@ -186,14 +196,16 @@ end
 """
 The MurmurHash2 from `seed` of the text bytes swipl stores (`_atom_text_bytes`) for the atom `p`, built without
 the bytes: the reference type reads the interned name in place (`sym_text` builds a `String`, as `sym_first_byte`
-documents), every other type through `sym_text`.
+documents), every other type through `sym_text`. The escape of the character 0 (`C0 80`) is decoded as the text is read.
 """
 function _sym_text_murmur(p, seed::UInt32)::UInt32
     if p isa Term
         s = p.name
         GC.@preserve s begin
             q = Base.unsafe_convert(Ptr{UInt8}, s)
-            return _text_murmur(q, Int(ccall(:strlen, Csize_t, (Ptr{UInt8},), q)), seed)
+            n = Int(ccall(:strlen, Csize_t, (Ptr{UInt8},), q))
+            # a name that escapes the character 0 as C0 80 (NUL-ATOM-1): `_utf8_next` decodes the pair to 0
+            return _text_murmur(q, n, seed)
         end
     end
     t = sym_text(p)
@@ -311,9 +323,15 @@ function _gnd_big_data(p, nk::NumKind)::Tuple{Char, Vector{UInt8}}
     return ('I', _words_bytes(_mpz_words(bigint_value(p))))
 end
 
+# DIVERGES: 10.1.20's `isInlineInt` range (7 mask bits), a literal until the pin moves (file header 1b).
+"The smallest integer term_hash and the variant digest hash as an int64."
+const TH_MININLINEINT = -(Int64(1) << 56)
+"The largest integer term_hash and the variant digest hash as an int64."
+const TH_MAXINLINEINT = (Int64(1) << 56) - 1
+
 """
-The tag and bytes swipl hashes for the grounded value `p`: `i` and the int64 for an integer from `PLMINTAGGEDINT`
-to `PLMAXTAGGEDINT`, `I` and GMP words for any other integer and for a rational, `F` and the double, `S` and the
+The tag and bytes swipl hashes for the grounded value `p`: `i` and the int64 for an integer from `TH_MININLINEINT`
+to `TH_MAXINLINEINT`, `I` and GMP words for any other integer and for a rational, `F` and the double, `S` and the
 string's data — the variant form (`_string_data`) when `variant`, else term_hash's (`_string_hash_bytes`). `nothing`
 for a value of kind NUM_OTHER (the term type's `gnd_key` stands for it).
 """
@@ -322,7 +340,7 @@ function _gnd_data(p, variant::Bool)::Union{Nothing, Tuple{Char, Vector{UInt8}}}
     if nk === NUM_INTEGER
         if integer_is_int64(p)
             v = int64_value(p)
-            if PLMINTAGGEDINT <= v <= PLMAXTAGGEDINT
+            if TH_MININLINEINT <= v <= TH_MAXINLINEINT
                 b = UInt8[]
                 _push_le!(b, reinterpret(UInt64, v), 8)
                 return ('i', b)
@@ -366,7 +384,7 @@ function primitiveHashValue(term, hval::UInt32)::Union{Nothing, UInt32}
     elseif nk === NUM_INTEGER || nk === NUM_RATIONAL
         if nk === NUM_INTEGER && integer_is_int64(term)
             v = int64_value(term)
-            if PLMINTAGGEDINT <= v <= PLMAXTAGGEDINT
+            if TH_MININLINEINT <= v <= TH_MAXINLINEINT
                 return MurmurHashAligned2((reinterpret(UInt64, v),), 8, hval)
             end
         end
@@ -449,7 +467,7 @@ end
 const CYCLE_CONST = UInt32(123456)
 
 # PORT: pl-termhash.c th_data as th_cell_data
-# DIVERGES: the walk of a CYCLIC term on the cells (a value cannot hold a cycle): the compound is its functor position
+# DIVERGES: the walk on the cells (`term_hash/2`; a value cannot hold a cycle): the compound is its functor position
 # `q` on the global stack, its arguments the cells `q+1:q+arity` (`arity` is the functor's, `$expr/n` included); `hash`,
 # `arg` and `in_cycle` are upstream's. Representation only.
 "A compound being hashed on the cells (pl-termhash.c `th_data`, with `in_cycle`)."
@@ -519,15 +537,14 @@ function th_update_cycle!(nodes::Vector{th_cell_data}, here::Int, start::Int)
 end
 
 # PORT: pl-termhash.c termHashValue as termHashValue_cells
-# DIVERGES: on the cells of the term at location `loc`, for a CYCLIC term (an acyclic one takes the value path,
-# `termHashValue`): a Dict from a compound's functor position to its node's index holds what upstream writes into the
-# functor cell (`consInt(nodeID)`), so there is nothing to restore. Representation only.
+# DIVERGES: a Dict from a compound's functor position to its node's index holds what upstream writes into the functor cell
+# (`consInt(nodeID)`), so there is nothing to restore. Representation only.
 """
     termHashValue_cells(ld, loc) -> Union{UInt32, Nothing}
 
-The hash of the (cyclic) term at location `loc`, or `nothing` when it has a variable (pl-termhash.c `termHashValue`):
+The hash of the term at location `loc`, or `nothing` when it has a variable (pl-termhash.c `termHashValue`):
 a compound met again while its arguments are still being hashed makes a cycle (`th_update_cycle!`), one met again after
-it is done reuses its hash.
+it is done reuses its hash, so the walk is linear in the cells of a term that shares its subterms.
 """
 function termHashValue_cells(
     ld::PL_local_data{T}, loc::Int
@@ -918,6 +935,26 @@ sha1_state(algorithm::hash_algo) = sha1_state(
     Ref(0), algorithm, sha1_ctx(), hash_state(), Dict{UInt64, Int}(), zeros(UInt8, 8)
 )
 
+# PORT: pl-termhash.c push_var
+# DIVERGES: `vars` is a `Dict` of the variables the walk numbered (see `sha1_state`), not a stack of the cells it overwrote: pushing the
+# cell `p` is recording its number, the one `var_count` gave it (the caller counts first, as upstream's `var_count++`), so the walk can
+# tell a variable it met from a new one and nothing needs restoring; a `Dict` holds any number of entries, so the answer is true
+# (upstream false: `E_RESOURCE`).
+"Record the variable `p` as numbered by the walk (pl-termhash.c `push_var`): true."
+function push_var(p, state::sha1_state)::Bool
+    state.vars[var_key(p)] = state.var_count[] - 1       # pushSegStack(&state->vars, p, Word)
+    return true
+end
+
+# PORT: pl-termhash.c push_attvar
+# DIVERGES: upstream pushes the attributed variable's cell and the cell its value points to (to restore both); here the registrations
+# have exported the argument first (file-wide 3 above): an attributed variable is a plain variable, so the one record `push_var`
+# makes is all there is.
+"Record the attributed variable `p` as numbered by the walk (pl-termhash.c `push_attvar`): true."
+function push_attvar(p, state::sha1_state)::Bool
+    return push_var(p, state)                           # pushSegStack(vars, p) && pushSegStack(vars, w)
+end
+
 # PORT: pl-termhash.c HASH
 "Add the first `l` bytes of `p` to the digest the walk computes (pl-termhash.c `HASH`)."
 function HASH!(state::sha1_state, p::AbstractVector{UInt8}, l::Int)::Nothing
@@ -970,7 +1007,7 @@ function variant_sha1_walk!(agenda::ac_term_agenda{T}, state::sha1_state)::Nothi
                 state.var_count[] += 1
             end
             _HASH_char!(state, 'V')
-            _HASH_word!(state, (UInt64(i) << LMASK_BITS) | TAG_VAR | MARK_MASK)
+            _HASH_word!(state, (UInt64(i) << 7) | (UInt64(1) << 5))
         elseif k === SYM
             _HASH_char!(state, 'A')
             bytes, tname = _atom_payload(p)
@@ -1116,6 +1153,7 @@ function _variant_arg(
         fid == 0 && return nothing
         n, _ = term_variables_to_termv_cells(ld, A1, 1, TV_ATTVAR)
         PL_discard_foreign_frame(ld, fid)
+        n == TV_EXCEPTION && return nothing                 # a signal handler raised, or no space
         if n > 0
             PL_error(ld, ERR_TYPE, mk_sym(T, :free_of_attvar), A1)
             return nothing
@@ -1161,20 +1199,15 @@ end
 
 # PORT: pl-termhash.c term_hash as pl_term_hash_2_va
 # (PRED_IMPL("term_hash", 2, term_hash, 0), pl-termhash.c:306-319 at the pin)
-# DIVERGES: an acyclic argument is exported from its cells and takes the value path (`pl_term_hash`); a cyclic one takes
-# the walk on the cells (`termHashValue_cells`: its marks in a Dict, not in the functor cells). An attributed variable is a
-# plain variable after the export, as upstream's tag test.
+# DIVERGES: the walk's marks are in a Dict, not in the functor cells (`termHashValue_cells`), so it cannot run out of memory
+# with a code of its own (upstream's -1, `resource_error(memory)`).
 "`term_hash(+Term, -HashKey)`: a 32-bit hash of the ground `Term`; `HashKey` stays unbound when `Term` has a variable (pl-termhash.c)."
 function pl_term_hash_2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     A1, A2 = PL__t0, PL__t0 + 1
     loc = -(A1 + 1)
-    h = if is_acyclic_cells(ld, loc)
-        pl_term_hash(export_cells(ld, cell_export{T}(), loc))
-    else
-        termHashValue_cells(ld, loc)
-    end
+    h = termHashValue_cells(ld, loc)
     h === nothing && return FTRUE                       # term is non-ground
 
     return PL_unify_integer(ld, A2, Int(h)) ? FTRUE : FFALSE

@@ -129,7 +129,7 @@ _ended(info)::Bool =
     @test ld.thread_sig_head === nothing && ld.thread_sig_tail === nothing    # cleanThreadSignals
     @test !LK.is_signalled(ld) && ld.critical == 0 && !LK.holdsLock(gd, LK.L_THREAD)
     # nothing queued: the handler does nothing
-    LK.raiseGcSignal!(ld, LK.SIG_THREAD_SIGNAL)
+    LK.raiseSignal(ld, LK.SIG_THREAD_SIGNAL)
     @test LK.PL_handle_signals(ld) == 1 && ld.exception_term == 0
     # a goal that fails is dropped without an error
     ok, _ = _call(ld, _SIGNAL, _rs("main"), _rs("fail"))
@@ -178,6 +178,7 @@ end
         (_rs("nosuch"), _rs("true"), ["existence_error", "thread", "nosuch"]),
         (_rg(99), _rs("true"), ["existence_error", "thread", "<other>"]),
         (_rf("foo", _rg(1)), _rs("true"), ["type_error", "thread", "<other>"]),
+        (_rnil(), _rs("true"), ["type_error", "thread", "[]"]),      # `[]` is no text atom, so no alias (swipl 10.1.20)
         (_rs("main"), _rg(40), ["domain_error", "signal", "<other>"]),
         (_rs("main"), _rg(0), ["domain_error", "signal", "<other>"]),
         (_rs("main"), _rg(-3), ["domain_error", "signal", "<other>"])
@@ -187,16 +188,23 @@ end
         @test !ok && _formal(ld) == formal
         @test ld.thread_sig_head === nothing && !LK.is_signalled(ld)
     end
-    # DIVERGES from swipl (R6): an OS signal number (1..31) answers true as upstream, but no OS signal reaches a task: nothing is queued or raised
+    # a signal number is raised in the thread, nothing is queued
     ok, _ = _call(ld, _SIGNAL, _rs("main"), _rg(10))
-    @test ok && ld.thread_sig_head === nothing && !LK.is_signalled(ld)
+    @test ok && ld.thread_sig_head === nothing && LK.pendingSignal(ld, 10) == 1
+    LK.resetSignals!(ld)
+    LK.updateAlerted(ld)
+    # a signal number for a name that is no thread: true with the error raised, as swipl 10.1.20 (its caller drops the error)
+    ok, _ = _call(ld, _SIGNAL, _rs("nosuch"), _rg(10))
+    @test ok && _formal(ld) == ["existence_error", "thread", "nosuch"] && !LK.is_signalled(ld)
     # a thread that has ended is not alive: existence_error, nothing queued
     ok, _ = _call(ld, _CREATE3, _rs("true"), _ref_var(ld), _opts(_rf("alias", _rs("e1"))))
     @test ok
-    info = gd.thread.infos[gd.thread.highest_allocated]
+    info = gd.thread.infos[gd.thread.thread_table[LK.sym_key(_rs("e1"))]]
     @test _ended(info) && !LK.is_alive(info.status)
     ok, _ = _call(ld, _SIGNAL, _rs("e1"), _rs("true"))
     @test !ok && _formal(ld) == ["existence_error", "thread", "e1"]
+    ok, _ = _call(ld, _SIGNAL, _rs("e1"), _rg(10))               # a signal number: true, the error raised (swipl 10.1.20)
+    @test ok && _formal(ld) == ["existence_error", "thread", "e1"] && !LK.holdsLock(gd, LK.L_THREAD)
     @test info.thread_data === nothing                           # free_prolog_thread: an ended thread has no local data, so nothing is queued
     ok, _ = _call(ld, _JOIN, _rs("e1"), _ref_var(ld))
     @test ok && !LK.holdsLock(gd, LK.L_THREAD)
@@ -259,9 +267,8 @@ end
     @test ld.critical == 0 && ld.depth_info_limit == 77
     @test !_peek(ld, "r_after")
     @test lk_eq(_pending(ld), _rlist(_sendgoal("r_after")))     # the first was erased before it ran
-    @test !LK.is_signalled(ld)
-    LK.updatePendingThreadSignals(ld)
-    @test LK.is_signalled(ld) && LK.PL_handle_signals(ld) == 1 && _got(ld, "r_after")
+    @test LK.is_signalled(ld)                                   # resumeAfterException: updatePendingThreadSignals (pl-wam.c:1984)
+    @test LK.PL_handle_signals(ld) == 1 && _got(ld, "r_after")
     @test ld.thread_sig_head === nothing && ld.depth_info_limit == 77
     # a signal queued by a signal goal is not run by the pass that queued it (the tail at its start); the loop of handleSignals
     # sees the bit it raised and runs the handler once more, as upstream's does
@@ -282,7 +289,7 @@ end
         _opts(_rf("alias", _rs("s1")))
     )
     @test ok
-    info = gd.thread.infos[gd.thread.highest_allocated]
+    info = gd.thread.infos[gd.thread.thread_table[LK.sym_key(_rs("s1"))]]
     ok, _ = _call(ld, _SIGNAL, _rs("s1"), _sendgoal("from_s1"))
     @test ok && !LK.holdsLock(gd, LK.L_THREAD)
     @test _got(ld, "from_s1")                                   # the waiter woke, ran the goal in its own engine
@@ -295,19 +302,22 @@ end
 
 @testset "THR-T10 r07: PL_thread_raise, freeThreadSignals, is_signalled_unblocked, the registration (pl-thread.c:1896, 4022; pl-inline.h:625-634)" begin
     gd, ld = _gd_ld()
-    # PL_thread_raise: the calling thread by its id; out-of-range ids, OS signals and numbers above MAXSIGNAL answer false
+    # PL_thread_raise: the calling thread by its id; an OS signal has its pending bit too; out-of-range ids and numbers above MAXSIGNAL answer false
     @test LK.PL_thread_raise(ld, 1, LK.SIG_THREAD_SIGNAL) &&
         LK.pendingGcSignal(ld, LK.SIG_THREAD_SIGNAL)
     LK.clearGcSignal!(ld, LK.SIG_THREAD_SIGNAL)
     @test !LK.PL_thread_raise(ld, 0, LK.SIG_THREAD_SIGNAL) &&
         !LK.PL_thread_raise(ld, 99, LK.SIG_THREAD_SIGNAL)
-    @test !LK.PL_thread_raise(ld, 1, 10) && !LK.PL_thread_raise(ld, 1, LK.MAXSIGNAL + 1) &&
+    @test LK.PL_thread_raise(ld, 1, 10) && LK.pendingSignal(ld, 10) == 1
+    @test LK.clearGcSignal!(ld, 10)
+    @test !LK.PL_thread_raise(ld, 1, 0) && !LK.PL_thread_raise(ld, 1, LK.MAXSIGNAL + 1) &&
         !LK.is_signalled(ld)
     # another thread's record: its own local data gets the bit; a record without a local data answers false
     info = LK.alloc_thread(gd)
     tld = info.thread_data
     @test !LK.PL_thread_raise(ld, info.pl_tid, LK.SIG_THREAD_SIGNAL)   # PL_THREAD_RESERVED is refused as upstream's
     info.status = LK.PL_THREAD_RUNNING
+    @atomic tld.magic = LK.LD_MAGIC                         # started: `initialise_thread`
     @test LK.PL_thread_raise(ld, info.pl_tid, LK.SIG_THREAD_SIGNAL) &&
         LK.pendingGcSignal(tld, LK.SIG_THREAD_SIGNAL) && !LK.is_signalled(ld)
     info.thread_data = nothing
@@ -328,7 +338,7 @@ end
         !LK.is_alive(LK.PL_THREAD_FAILED) && !LK.is_alive(LK.PL_THREAD_UNUSED)
     # one definition of is_signalled_unblocked: `is_signalled() && !LD->critical`
     @test length(methods(LK.is_signalled_unblocked)) == 1
-    LK.raiseGcSignal!(ld, LK.SIG_THREAD_SIGNAL)
+    LK.raiseSignal(ld, LK.SIG_THREAD_SIGNAL)
     @test LK.is_signalled_unblocked(ld)
     ld.critical = 1
     @test LK.is_signalled(ld) && !LK.is_signalled_unblocked(ld)
@@ -352,4 +362,23 @@ end
     @test (ext("sig_remove", 2).flags & LK.PL_FA_TRANSPARENT) != 0
     @test (ext("\$sig_unblock", 0).flags & LK.PL_FA_VARARGS) != 0 &&
         (ext("\$sig_unblock", 0).flags & LK.PL_FA_TRANSPARENT) == 0
+end
+
+# pl-thread.c thread_signal: `sg->goal = PL_record(goal)` stays with the queued signal (`sg = NULL` after queuing keeps it
+# from `PL_erase`); executeThreadSignals erases it after the run (kills T10-M2). Written from the C.
+function _sigrefs(ld, s::Symbol)
+    w = LK._atom_word!(ld, LK.mk_sym(_R, s))
+    rec = LK.fetchAtomArray(ld.atoms, LK.indexAtom(w))
+    return LK.ATOM_REF_COUNT(@atomic rec.references)
+end
+
+@testset "THR-T10 r08: a queued goal holds its atoms until it ran (pl-thread.c:3644-3731, 3944-4012)" begin
+    gd, ld = _gd_ld()
+    goal = _rf("atom", _rs("sig_held"))
+    n = _sigrefs(ld, :sig_held)
+    ok, _ = _call(ld, _SIGNAL, _rs("main"), goal)
+    @test ok
+    @test _sigrefs(ld, :sig_held) == n + 1                   # queued: the record holds the atom
+    @test LK.PL_handle_signals(ld) == 1 && ld.thread_sig_head === nothing
+    @test _sigrefs(ld, :sig_held) == n
 end

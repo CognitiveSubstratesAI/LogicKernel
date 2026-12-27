@@ -46,7 +46,15 @@ ZIP = (
 SYMS = MQ + (
     "    syms = atom_symbols{T}()                   # (the atoms' symbols: filled as words are made)\n"
     "    registerBuiltinAtomSymbols!(atoms, syms)   # (the built-in atoms' symbols: upstream's a->name, pl-atom.c:1977)\n"
-    "    functors = initFunctors!(functors_t())     # initFunctors (after the atoms, as upstream's)\n"
+    "    functors = initFunctors!(functors_t(atoms))    # initFunctors (after the atoms, as upstream's)\n"
+    '    # initForeign (setup:120): the blob type `ucs_text`, so a database that made no wide atom yet can read one from a .qlf file (pl-qlf.c\n'
+    "    # getBlobType). Upstream's initForeign reaches initAtoms through PL_new_atom, so the type comes after reserved_symbol and before record.\n"
+    '    initForeign(atoms)\n'
+    '    setAtomSymbol!(\n'
+    '        syms,\n'
+    '        indexAtom(_blob_registration(atoms, ucs_atom).atom_name),\n'
+    '        mk_sym(T, :ucs_text)\n'
+    "    )   # the symbol of the atom initForeign made (as the built-ins')\n"
 )
 DBREF = "    initDBRef!(atoms)                          # initDBRef (setup:146): the clause blob type (D1)\n"
 TRIES = "    initTries!(atoms)                          # initTries (setup:149): the trie blob type (TAB1 TR1)\n" + ZIP

@@ -13,6 +13,7 @@ using Test, LogicKernel
 # TERM TYPES PER CHUNK: ALL — src/pl-qlf.jl: the rows that hold atoms (get_id, predicateFlags, runInitialization, the source files) use the term type under test
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const LK = LogicKernel
+include(joinpath(@__DIR__, "..", "fatal_seam.jl"))      # `fatal_text`: the process end, behind the halt seam
 include(joinpath(@__DIR__, "rules_common.jl"))        # `_R`, `_rs`, `_rf`, `_rnil`, `_RDB_unbooted`, `_radd!`
 
 "The atom `name` of the term type `T`."
@@ -360,7 +361,8 @@ end
         LK.UNIT_CLAUSE | LK.SSU_COMMIT_CLAUSE | LK.SSU_CHOICE_CLAUSE | LK.CL_HEAD_TERMS
     @test LK.clauseFlags(fact) == 0x0f
     fact.flags = ~(
-        LK.UNIT_CLAUSE | LK.SSU_COMMIT_CLAUSE | LK.SSU_CHOICE_CLAUSE | LK.CL_HEAD_TERMS
+        LK.UNIT_CLAUSE | LK.SSU_COMMIT_CLAUSE | LK.SSU_CHOICE_CLAUSE | LK.CL_HEAD_TERMS |
+        LK.CL_SHARED_SLOTS                                          # CL_SHARED_SLOTS has its own bit (test_lb14_shared_slots.jl)
     )
     @test LK.clauseFlags(fact) == 0                                 # the other CL_* bits do not appear in the state file
     @test LK.clauseFlags(fact) isa UInt32
@@ -406,7 +408,7 @@ end
 # the XR table, the writer's administration, the structs (pl-qlf.c:235-293, 393-433, 2423-2445, 3114-3121, 3276-3283, 4379-4386)
 # ===================================================================================================================
 
-@testset "freeMapping (pl-qlf.c:4379): nothing to release; usable as the free hook of the identifier map" begin
+@testset "freeMapping (pl-qlf.c:4379): the hook of the identifier map; `destroyXR` releases the entries" begin
     @test LK.freeMapping(UInt64(1), UInt64(2)) === nothing
     @test LK.freeMapping(UInt64(0), UInt64(0)) === nothing
     t = LK.newHTable(16, nothing, LK.freeMapping)
@@ -484,31 +486,23 @@ end
 end
 
 @testset "qlfLoadError_ctx (pl-qlf.c:426): fatalError '<file>: QLF format error at index = N (f:l)'; false is never returned" begin
+    ld = fatal_engine()
     st = LK.wic_state{_R}()
     st.wicFile = "foo.qlf"
     s = LK.Sopen_string(Vector{UInt8}(codeunits("abcdef")), 6, "r")
     s.position = s.posbuf                                          # a stream that keeps its position: Stell is byteno
     s.posbuf.byteno = 7
     st.wicFd = s
-    err = try
-        LK.qlfLoadError_ctx(st, "pl-qlf.c", 1234)
-        nothing
-    catch e
-        e
-    end
-    @test err isa ErrorException
-    @test err.msg == "[FATAL ERROR: foo.qlf: QLF format error at index = 7 (pl-qlf.c:1234)]"
+    @test fatal_text(() -> LK.qlfLoadError_ctx(ld, st, "pl-qlf.c", 1234), ld) ==
+        "foo.qlf: QLF format error at index = 7 (pl-qlf.c:1234)"
+    s = LK.Sopen_string(Vector{UInt8}(codeunits("abcdef")), 6, "r")    # (the end of the process closed the files)
+    s.position = s.posbuf
+    st.wicFd = s
+    ld = fatal_engine()
     s.posbuf.byteno = 0
     st.wicFile = "bar.qlf"
-    err = try
-        LK.qlfLoadError_ctx(st, "x.c", 9)
-        nothing
-    catch e
-        e
-    end
-    @test err isa ErrorException &&
-        err.msg == "[FATAL ERROR: bar.qlf: QLF format error at index = 0 (x.c:9)]"
-    LK.Sclose(s)
+    @test fatal_text(() -> LK.qlfLoadError_ctx(ld, st, "x.c", 9), ld) ==
+        "bar.qlf: QLF format error at index = 0 (x.c:9)"
 end
 
 @testset "closePredicateWic (pl-qlf.c:3114): 'X' to the state file and the predicate forgotten; nothing without a predicate" begin
@@ -534,7 +528,7 @@ end
 end
 
 @testset "initXR / destroyXR (pl-qlf.c:2423): the writer's table of 256 buckets, ids from 0; destroyed with the identifier map" begin
-    gd, _ = _qa_db(_R)
+    gd, ld = _qa_db(_R)
     def = LK.lookupProcedure(_qa_atom(_R, "qa_xr"), 0, LK.MODULE_user(gd)).definition
     sf = _qa_file(_R, gd, "/qa/xr", true, false)
     st = LK.wic_state{_R}()
@@ -550,13 +544,13 @@ end
     LK.addHTable(st.savedXRTable, UInt64(5), UInt64(6))
     st.idMap = LK.newHTable(16, nothing, LK.freeMapping)
     LK.addHTable(st.idMap, UInt64(7), UInt64(8))
-    @test LK.destroyXR(st) === nothing
+    @test LK.destroyXR(ld, st) === nothing
     @test st.savedXRTable === nothing
     @test st.idMap === nothing
     # without an identifier map: destroyed alike, idMap stays NULL
     LK.initXR(st)
     @test st.idMap === nothing
-    LK.destroyXR(st)
+    LK.destroyXR(ld, st)
     @test st.savedXRTable === nothing && st.idMap === nothing
     # a new table after a destroy
     LK.initXR(st)

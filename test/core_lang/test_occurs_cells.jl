@@ -72,6 +72,7 @@ for (mode, flag) in (("false", LK.OCCURS_CHECK_FALSE), ("true", LK.OCCURS_CHECK_
     @testset "occurs_check=$mode: as swipl, on the cells" begin
         db = _rdb(_oc_clauses())
         db.ld.prolog_flag_occurs_check = flag
+        LK.updateAlerted(db.ld)   # the refresh set_prolog_flag(occurs_check, _) runs (setOccursCheck): LD->slow_unify
         ours = _rlines(db, _OC_GOALS)
         @test _oc_no_marks(db.ld)
         if _R_SWIPL

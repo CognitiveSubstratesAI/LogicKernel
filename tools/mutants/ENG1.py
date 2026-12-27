@@ -43,16 +43,16 @@ MUTANTS = [
             "reset_answer_table's named IDG refusal, so abolish_table_subgoals(ap(_)) and the sweep raise where swipl deletes; the case is a raised(...) line, "
             "the pin is the empty list / i6)",
          file=TAB, targets=TARGETS,
-         old=IDG_LINE + "        trie_delete(_query_gd(ld), vtrie, atrie.variant, true)\n    end\n\n    return nothing\nend\n\n"
+         old=IDG_LINE + "        trie_delete(_query_gd(ld), vtrie, atrie.variant, true, ld)\n    end\n\n    return nothing\nend\n\n"
              "# PORT: pl-tabling.c delete_orphan_dynamic_tables\n",
-         new="        trie_delete(_query_gd(ld), vtrie, atrie.variant, true)\n    end\n\n    return nothing\nend\n\n"
+         new="        trie_delete(_query_gd(ld), vtrie, atrie.variant, true, ld)\n    end\n\n    return nothing\nend\n\n"
              "# PORT: pl-tabling.c delete_orphan_dynamic_tables\n"),
     dict(id="ENG1-D2 the IDG branch runs after the trie_delete instead of before (KILL a704, o504 of T5R: trie_delete's release chain sees `atrie.IDG` "
             "still set and raises the refusal; the same observation as ENG1-D1)",
          file=TAB, targets=TARGETS,
-         old=IDG_LINE + "        trie_delete(_query_gd(ld), vtrie, atrie.variant, true)\n    end\n\n    return nothing\nend\n\n"
+         old=IDG_LINE + "        trie_delete(_query_gd(ld), vtrie, atrie.variant, true, ld)\n    end\n\n    return nothing\nend\n\n"
              "# PORT: pl-tabling.c delete_orphan_dynamic_tables\n",
-         new="        trie_delete(_query_gd(ld), vtrie, atrie.variant, true)\n" + IDG_LINE +
+         new="        trie_delete(_query_gd(ld), vtrie, atrie.variant, true, ld)\n" + IDG_LINE +
              "    end\n\n    return nothing\nend\n\n# PORT: pl-tabling.c delete_orphan_dynamic_tables\n"),
     dict(id="ENG1-D3 the orphan's node is destroyed as a bulk reset's: `RAT_BULK` for the flags, `idg_destroy_private` (the registry entry is left, the "
             "neighbours' sets are cleared without their back edges) where `idg_destroy` removes both (EXPECTED to be killed by the IDG registry reads of "

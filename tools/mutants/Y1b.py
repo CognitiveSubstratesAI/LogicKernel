@@ -28,7 +28,7 @@ MUTANTS = [
          new='''    v = getenv3(n)
     v === nothing && return FTRUE'''),
     dict(id="Y1-2 getenv/2 does not unify the value", file=S, targets=T,
-         old='''    return PL_unify_atom(ld, A2, mk_sym(T, Symbol(v))) ? FTRUE : FFALSE''',
+         old='''    return PL_unify_chars(ld, A2, PL_ATOM | Int(REP_FN), -1, codeunits(v)) ? FTRUE : FFALSE''',
          new='''    return FTRUE'''),
     dict(id="Y1-3 setenv/2 sets nothing", file=S, targets=T,
          old='''    return Setenv(ld, n, v) ? FTRUE : FFALSE''',
@@ -40,7 +40,7 @@ MUTANTS = [
          old='''    return i === nothing ? s : s[1:prevind(s, i)]''',
          new='''    return s'''),
     dict(id="Y1-6 get_time/1 unifies a constant", file=S, targets=T,
-         old='''    return PL_unify_float(ld, A1, WallTime()) ? FTRUE : FFALSE''',
+         old='''    return PL_unify_float(ld, A1, WallTime(ld)) ? FTRUE : FFALSE''',
          new='''    return PL_unify_float(ld, A1, 1.0) ? FTRUE : FFALSE'''),
     dict(id="Y1-7 sleep/1 of a negative time fails", file=S, targets=T,
          old='''    t < 0.0 && return FTRUE''',
@@ -55,8 +55,8 @@ MUTANTS = [
          new='''    PL_extension("getenv", 2, pl_setenv2_va, PL_FA_VARARGS),'''),
     # ---- pl-os.c (src/os/pl-os.jl)
     dict(id="Y1-10 Pause does not wait", file=O, targets=T,
-         old='''    sleep(min(t, 1.0e15))''',
-         new='''    nothing'''),
+         old='''        left > 0.0 || return true''',
+         new='''        return true'''),
     dict(id="Y1-11 Pause of a negative time is not answered", file=O, targets=T,
          old='''    t < 0.0 && return true''',
          new='''    nothing''',
@@ -81,8 +81,8 @@ MUTANTS = [
          old='''_clock_gettime(CLOCK_PROCESS_CPUTIME_ID)''',
          new='''_clock_gettime(CLOCK_REALTIME)'''),
     dict(id="Y1-18 ThreadCPUTime reads the wall clock", file=H, targets=T,
-         old='''_clock_gettime(CLOCK_THREAD_CPUTIME_ID)''',
-         new='''_clock_gettime(CLOCK_REALTIME)'''),
+         old='''t = _clock_gettime(CLOCK_THREAD_CPUTIME_ID)''',
+         new='''t = _clock_gettime(CLOCK_REALTIME)'''),
     dict(id="Y1-19 the system time of a thread is its user time", file=H, targets=T,
          old='''    which == CPU_SYSTEM && return 0.0''',
          new='''    nothing'''),
@@ -91,7 +91,7 @@ MUTANTS = [
          old='''            st.user_cputime = ThreadCPUTime(CPU_USER)''',
          new='''            nothing'''),
     dict(id="Y1-21 statistics(process_cputime) is not refreshed", file=P, targets=T,
-         old='''        k === :process_cputime && (st.process_cputime = CpuTime(CPU_USER))''',
+         old='''        k === :process_cputime && (_query_gd(ld).statistics_user_cputime = CpuTime(ld, CPU_USER))''',
          new='''        nothing'''),
     dict(id="Y1-22 statistics(system_time) is not refreshed", file=P, targets=T,
          old='''            st.system_cputime = ThreadCPUTime(CPU_SYSTEM)''',
@@ -114,9 +114,9 @@ MUTANTS = [
          old='''        v.i = st.inferences''',
          new='''        v.i = 0'''),
     dict(id="Y1-28 epoch is an integer", file=P, targets=T,
-         old='''    elseif key === :epoch || key === :process_epoch
+         old='''    elseif key === :epoch
         v.type = V_FLOAT''',
-         new='''    elseif key === :epoch || key === :process_epoch
+         new='''    elseif key === :epoch
         v.type = V_INTEGER'''),
     dict(id="Y1-29 stack_limit is in positions", file=P, targets=T,
          old='''        v.i = 8 * ld.stacks_limit''',
@@ -161,6 +161,6 @@ MUTANTS = [
          old='''    ex && PL_type_error(ld, "float", t)''',
          new='''    nothing'''),
     dict(id="Y1-40 PL_unify_float binds 0.0", file=L, targets=T,
-         old='''PL_unify_atomic(ld, t, mk_gnd(T, f))''',
-         new='''PL_unify_atomic(ld, t, mk_gnd(T, 0.0))'''),
+         old='''bindConst(ld, p, _word_of!(ld, mk_gnd(T, f)))''',
+         new='''bindConst(ld, p, _word_of!(ld, mk_gnd(T, 0.0)))'''),
 ]

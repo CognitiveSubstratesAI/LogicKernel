@@ -26,7 +26,7 @@
 #   * `isTextAtom(a)` in prolog_skip_level: no row builds a blob atom as the new level: a GAP.
 #   * `put_frame_message`'s `av == 0 && return false` (a term reference is never 0 unless the stack is out) and `rc &&` (the
 #     put_* calls cannot fail on a bare database): EQUIVALENT, declared below.
-TARGETS_A9 = ["test/core_lang/test_thr_a9_swipl.jl"]
+TARGETS_A9 = ["test/core_lang/test_thr_a9_swipl.jl", "test/core_lang/test_leftrows18.jl"]   # D-0238: leftrows18 also runs put_frame_port, put_frame_message, clear_skip
 # the port masks, portPrompt and prolog_skip_level/2 are also read by main's test_notrace_swipl.jl (nt01-nt33, portPrompt, the masks)
 TARGETS_NT = TARGETS_A9 + ["test/core_lang/test_notrace_swipl.jl"]
 TARGETS = TARGETS_NT                                         # the baseline job's list: the union of every mutant's targets
@@ -35,15 +35,15 @@ MUTANTS = [
     # ---- the port masks (testset "the port masks and portPrompt") ----
     dict(id="A9-M1 NO_PORT is 1 (KILL masks testset)", file=TR, targets=TARGETS_NT,
          old="const NO_PORT = Int(0x000)", new="const NO_PORT = Int(0x400)"),
-    dict(id="A9-M2 CALL_PORT is another bit (KILL masks testset)", file=TR, targets=TARGETS_NT,
+    dict(id="A9-M2 CALL_PORT is another bit (KILL masks testset)", file="src/pl-incl.jl", targets=TARGETS_NT,
          old="const CALL_PORT = Int(0x001)", new="const CALL_PORT = Int(0x200)"),
-    dict(id="A9-M3 EXIT_PORT is another bit (KILL masks testset)", file=TR, targets=TARGETS_NT,
+    dict(id="A9-M3 EXIT_PORT is another bit (KILL masks testset)", file="src/pl-incl.jl", targets=TARGETS_NT,
          old="const EXIT_PORT = Int(0x002)", new="const EXIT_PORT = Int(0x400)"),
     dict(id="A9-M4 FAIL_PORT is another bit (KILL masks testset)", file=TR, targets=TARGETS_NT,
          old="const FAIL_PORT = Int(0x004)", new="const FAIL_PORT = Int(0x800)"),
     dict(id="A9-M5 REDO_PORT is another bit (KILL masks testset)", file=TR, targets=TARGETS_NT,
          old="const REDO_PORT = Int(0x008)", new="const REDO_PORT = Int(0x1000)"),
-    dict(id="A9-M6 UNIFY_PORT is another bit (KILL masks testset)", file=TR, targets=TARGETS_NT,
+    dict(id="A9-M6 UNIFY_PORT is another bit (KILL masks testset)", file="src/pl-incl.jl", targets=TARGETS_NT,
          old="const UNIFY_PORT = Int(0x010)", new="const UNIFY_PORT = Int(0x020)"),
     dict(id="A9-M7 CUT_CALL_PORT is another bit (KILL masks testset)", file=TR, targets=TARGETS_NT,
          old="const CUT_CALL_PORT = Int(0x040)", new="const CUT_CALL_PORT = Int(0x020)"),
@@ -264,10 +264,9 @@ MUTANTS = [
     dict(id="A9-M91 put_frame_message: the put results are not read (KILL put_frame_message testset)", file=TR, targets=TARGETS_A9,
          old="    return rc && PL_cons_functor_v(ld, t, frame4, av)", new="    return PL_cons_functor_v(ld, t, frame4, av)",
          equivalent="src/pl-trace.jl:put_frame_message: rc is the result of PL_put_atom/PL_put_intptr/PL_put_nil, which cannot fail on a term reference that exists (no stack to overflow)"),
-    dict(id="A9-M92 put_frame_message: a missing term reference is not refused (KILL put_frame_message testset)", file=TR,
+    dict(id="A9-M92 put_frame_message: a missing term reference is not refused (NOT equivalent, D-1586: PL_new_term_refs returns 0 when ensureLocalSpace fails, src/pl-fli.jl:37-39; KILL test_thr_a9_swipl.jl `no room for its four references` testset)", file=TR,
          targets=TARGETS_A9,
-         old="    av == 0 && return false\n", new="    nothing\n",
-         equivalent="src/pl-trace.jl:put_frame_message: PL_new_term_refs returns a reference >= 1 (the slot index is 1-based), never 0, unless the stack is out"),
+         old="    av == 0 && return false\n", new="    nothing\n"),
     # ---- the help texts (testset "the help texts") ----
     dict(id="A9-M93 _help_trace_text: the heading loses its colon (KILL help testset)", file=TR, targets=TARGETS_A9,
          old='    print(io, "Trace commands:\\n")', new='    print(io, "Trace commands\\n")'),

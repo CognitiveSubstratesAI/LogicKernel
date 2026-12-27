@@ -111,6 +111,7 @@ end
         info = gd.thread.infos[2]
         ldnew = info.thread_data
         @test info.stack_limit == 12345 && info.class === :system
+        @test ldnew.stacks_limit == 12345 ÷ 8                       # initialise_thread: initPrologStacks(info->stack_limit), in words
         @test !info.detached                                        # PL_THREAD_NOT_DETACHED: Prolog may join
         @test !info.debug && !ldnew.debugstatus_tracing && !ldnew.debugstatus_debugging
         @test info.alias !== nothing && LK.sym_key(info.alias) == _key(:worker)
@@ -148,7 +149,7 @@ end
         @test LK.PL_thread_attach_engine(ld) == -1
         gd.halt_cleaning = LK.CLN_NORMAL
         @test length(gd.thread.infos) == 2 && LK.GLOBAL_LD() === nothing
-        @test LK.PL_thread_attach_engine(ld) == 3                   # an id is never reused: the freed slot 2 stays free
+        @test LK.PL_thread_attach_engine(ld) == 2                   # the slot freed last is taken first (alloc_thread)
         @test !LK.holdsLock(gd, LK.L_THREAD)
     end
 end
@@ -164,8 +165,17 @@ end
         ld.debugstatus_skiplevel = UInt(5)                          # not SKIP_VERY_DEEP
         ld.debugstatus_tracing = true
         ld.debugstatus_debugging = true
+        # copied with the rest of _debugstatus (pl-thread.c:2282 at 18168e629eab)
+        ld.debugstatus_leashing = 3
+        ld.debugstatus_visible = 9
+        # swipl 10.1.20: after set_prolog_flag(encoding, octet) a file a new thread opens has encoding(octet)
+        ld.encoding = LK.ENC_OCTET
+        # not copied (pl-thread.c): swipl 10.1.20 gives a file a new thread reads unicode_atoms(accept) after `reject`
+        ld.unicode_atoms = LK.S_UATOMS_REJECT
         @test LK.PL_thread_attach_engine(ld) == 2
         n = gd.thread.infos[2].thread_data
+        @test n.encoding === LK.ENC_OCTET
+        @test n.unicode_atoms === LK.S_UATOMS_ACCEPT
         @test LK.sym_key(n.prompt_current) == _key(:foo) &&
             LK.sym_key(n.prompt_first::_P) == _key(:bar)
         @test n.modules_source == 7 && n.modules_typein == 8 &&
@@ -174,6 +184,7 @@ end
             n.arith_f_flags == ld.arith_f_flags
         @test n.debugstatus_skiplevel == LK.SKIP_VERY_DEEP          # a skip level of the parent is not inherited
         @test !n.debugstatus_tracing && !n.debugstatus_debugging
+        @test n.debugstatus_leashing == 3 && n.debugstatus_visible == 9
         @test ld.debugstatus_tracing && ld.debugstatus_debugging &&
             ld.debugstatus_skiplevel == UInt(5)   # the parent is unchanged
         @test LK.PL_thread_destroy_engine()
@@ -190,6 +201,36 @@ end
         n = gd.thread.infos[4].thread_data
         @test !n.debugstatus_tracing && !n.debugstatus_debugging &&
             !gd.thread.infos[4].debug
+    end
+end
+
+@testset "THR-T3 r06b: an attached engine shares the standard streams (pl-file.c copyStandardStreams, unreferenceStandardStreams)" begin
+    _clean() do
+        gd, ld = _gd_ld()
+        sin, sout, serr = LK.Suser_input(ld), LK.Suser_output(ld), LK.Suser_error(ld)
+        refs() = (sin.references[], sout.references[], serr.references[])
+        r0 = refs()
+        @test r0 == (2, 2, 1)                                       # initIO: referenceStandardStreams(LD)
+        f, _ = LK.Sopen_file(tempname(), "w")
+        ld.IO_streams[LK.SNO_CURRENT_OUTPUT + 1] = f
+        # no PL_THREAD_CUR_STREAMS: the current streams are the user streams, not the creator's current ones
+        @test LK.PL_thread_attach_engine(ld) == 2
+        n = LK.GLOBAL_LD()
+        @test LK.Suser_input(n) === sin && LK.Suser_output(n) === sout &&
+            LK.Suser_error(n) === serr
+        @test LK.Scurin(n) === sin && LK.Scurout(n) === sout
+        @test refs() == r0 .+ (2, 2, 1)
+        @test LK.PL_thread_destroy_engine()                         # freePrologLocalData: unreferenceStandardStreams
+        @test refs() == r0
+        # with it: the creator's current output
+        @test LK.PL_thread_attach_engine(
+            ld, LK.PL_thread_attr(flags=LK.PL_THREAD_CUR_STREAMS)
+        ) == 3
+        @test LK.Scurout(LK.GLOBAL_LD()) === f && f.references[] == 1
+        @test LK.PL_thread_destroy_engine()
+        @test refs() == r0 && f.references[] == 0
+        ld.IO_streams[LK.SNO_CURRENT_OUTPUT + 1] = sout
+        LK.Sclose(f)
     end
 end
 
@@ -241,8 +282,10 @@ end
         gd, ld = _gd_ld()
         a = LK.alloc_thread(gd).thread_data                         # RESERVED: runs on no thread
         a.GD = gd
+        @atomic a.magic = LK.LD_MAGIC                               # as `initialise_thread` leaves it
         b = LK.alloc_thread(gd).thread_data
         b.GD = gd
+        @atomic b.magic = LK.LD_MAGIC
         old = LK._PL_switch_engine(a)
         @test old === LK.PL_ENGINE_NONE && LK.GLOBAL_LD() === a     # was attached to none
         old2 = LK._PL_switch_engine(b)

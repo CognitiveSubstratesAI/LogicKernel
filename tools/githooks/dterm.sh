@@ -8,6 +8,8 @@
 #                 reviewed change to THIS file, with a row in tools/test_dterm.sh.
 #   d0164_added   a `git diff --full-index` on stdin -> its added lines (see at the function), without those of a file that
 #                 is upstream's own: its path AND its git blob id are an entry of tools/package_blobs.txt (audit D-1671 item 3).
+#                 Nor is an added line read that is, whole, an entry of D0164_PATH_LINES at that entry's path (the owner's
+#                 word of 2026-12-25), or a file that is an entry of D0164_BLOBS, by path and blob id.
 #   d0164_filter  stdin -> stdout, line for line (plus one marker line per joined spelling, D-1616): every occurrence of an allowlisted token is deleted when it is a
 #                 WHOLE token — the character before it and the character after it are not [A-Za-z0-9_] (or the
 #                 line begins/ends there). A token with an identifier character glued to it (a longer name that
@@ -136,6 +138,278 @@ D0164_ALLOW=(
     'throw/1  to  abo''rt some'
     # packages/clib/esymbols.ic:497, the errno name in the port's table (packages/clib/nonblockio.jl)
     ':econnabo''rted'
+    # 2026-12-24, the owner's typed word for these nine (the rule of D-1620): fixed upstream names, read at the pin, each with its upstream file and
+    # line. Whole texts only: tools/test_dterm.sh refuses the word anywhere else and every near miss (rows "NINE-*").
+    # packages/bdb/bdb4pl.c:926, the function's name (packages/bdb 94ebd05997e4)
+    'abo''rt_transaction'
+    # packages/jpl/src/main/c/jpl.c:3596, the native's name (packages/jpl f225c2a78bc6)
+    'Java_org_jpl7_fli_Prolog_action_1abo''rt'
+    # the same native's Java name, as RegisterNatives takes it (packages/jpl/jpl_fli.jl), with its quotes
+    '"action_abo''rt"'
+    # packages/clib/uri.c:1029, the comparison with that atom as the port writes it
+    '_sym_is(w, :seg''ment)'
+    # src/pl-fli.c:4941, the whole literal
+    '"WARNING: mapped exception to abo''rt due to stack overflow\n"'
+    # src/pl-vmi.c:5276, the whole literal
+    '"Cannot wrap abo''rt exception\n"'
+    # src/pl-event.h:42, the enumeration constant
+    'PLEV_ABO''RT'
+    # packages/protobufs/bootstrap/tests.pl:18, the predicate that the test calls (packages/protobufs 534af356789f)
+    'test_seg''ment_messages'
+    # packages/protobufs/demo/vector_demo.pl:386, the predicate in swipl's own listing of the file (test/library/test_s13protoex_swipl.out, row r01)
+    'seg''ment_to_template/2'
+)
+
+# EXACT LINES OF NAMED FILES (the owner's typed word, 2026-12-25, for this list and nothing else). Each entry is `<path>:<line>`: the
+# added line is not read when it is that text from its first to its last byte, in the file of that path. The same line in
+# another file, another indent, one character more or a second word on the line is read as before, and so is a commit
+# message, which has no path. No pattern, no word by itself. Above each entry: the place in upstream's text that holds
+# the name (xpce = packages/xpce, 5d3ebfc00). Adding one is a reviewed change to THIS file, with rows in tools/test_dterm.sh ("LINE-*").
+D0164_PATH_LINES=(
+    # xpce 5d3ebfc00 src/gra/arc.c:510
+    'packages/xpce/src/gra/arc.jl:    cx = div(sx + ex + 1, 2)       # center of seg''ment line'
+    # xpce 5d3ebfc00 src/gra/bezier.c:655
+    'packages/xpce/src/gra/bezier.jl:compute_points_bezier), then test the event point against each seg''ment using distanceLineToPoint.  Passes if any seg''ment'
+    # xpce 5d3ebfc00 src/gra/graphical.c:3706
+    'packages/xpce/src/gra/graphical.jl:        NAME_draw, "Draw line seg''ment from (X1,Y1) to (X2,Y2)"'
+    # xpce 5d3ebfc00 src/gra/line.c:400
+    'packages/xpce/src/gra/line.jl:`extended` is 0, the distance to the line-seg''ment between the two points.'
+    # xpce 5d3ebfc00 src/gra/line.c:512
+    'packages/xpce/src/gra/line.jl:@pce function getDistanceLine(ln::Line, obj::PceAny, seg''ment::BoolObj)::PceInt'
+    # xpce 5d3ebfc00 src/gra/line.c:520
+    'packages/xpce/src/gra/line.jl:        extended = seg''ment != OFF'
+    # xpce 5d3ebfc00 src/gra/line.c:658
+    'packages/xpce/src/gra/line.jl:const T_distance_line = ["to=graphical|point|event", "seg''ment=[bool]"]'
+    # xpce 5d3ebfc00 src/gra/line.c:690
+    'packages/xpce/src/gra/line.jl:    SM(NAME_end, 1, "point", endLine, NAME_tip, "Set end-point of line seg''ment"),'
+    # xpce 5d3ebfc00 src/gra/line.c:694
+    'packages/xpce/src/gra/line.jl:    SM(NAME_start, 1, "point", startLine, NAME_tip, "Set start-point of line seg''ment"),'
+    # xpce 5d3ebfc00 src/gra/path.c:920
+    'packages/xpce/src/gra/path.jl:# PORT: path.c getSeg''mentPath'
+    # xpce 5d3ebfc00 src/gra/path.c:920
+    'packages/xpce/src/gra/path.jl:@pce function getSeg''mentPath(p::Path, pos::Point, accept::PceInt)::Union{Nothing, Point}'
+    # xpce 5d3ebfc00 src/gra/path.c:1386
+    'packages/xpce/src/gra/path.jl:# PORT: path.c T_seg''ment as T_seg''ment_path'
+    # xpce 5d3ebfc00 src/gra/path.c:1386 (our name T_seg''ment_path holds upstream's T_seg''ment)
+    'packages/xpce/src/gra/path.jl:const T_seg''ment_path = ["near=point|event", "accept=[0..]"]'
+    # xpce 5d3ebfc00 src/gra/path.c:1458
+    'packages/xpce/src/gra/path.jl:        NAME_seg''ment, 2, "point", T_seg''ment_path, getSeg''mentPath,'
+    # xpce 5d3ebfc00 src/gra/path.c:1459
+    'packages/xpce/src/gra/path.jl:        NAME_event, "Return start-point of closest line-seg''ment"'
+    # xpce 5d3ebfc00 src/gra/pathseg.c:39
+    'packages/xpce/src/gra/pathseg.jl:# Path seg''ments.  A path'\''s <-points is a chain of points.  A plain point is a straight line to it from the previous point.'
+    # xpce 5d3ebfc00 src/gra/visual.c:282
+    'packages/xpce/src/gra/visual.jl:        NAME_abo''rt, "Send a ->reset to all contained objects"),'
+    # xpce 5d3ebfc00 src/h/graphics.h:1374
+    'packages/xpce/src/h/graphics.jl:# PORT: graphics.h iseg''ment'
+    # xpce 5d3ebfc00 src/h/graphics.h:1374
+    'packages/xpce/src/h/graphics.jl:mutable struct iseg''ment'
+    # xpce 5d3ebfc00 src/h/interface.h:350
+    'packages/xpce/src/h/interface.jl:# PORT: interface.h HOST_ABO''RT'
+    # xpce 5d3ebfc00 src/h/interface.h:350
+    'packages/xpce/src/h/interface.jl:const HOST_ABO''RT = 6               # abo''rt, return to toplevel'
+    # xpce 5d3ebfc00 src/gra/visual.c:282
+    'packages/xpce/src/h/names.jl:const NAME_abo''rt = BUILTIN_NAME("abo''rt")'
+    # xpce 5d3ebfc00 src/ker/self.c:1259
+    'packages/xpce/src/h/names.jl:const NAME_cra''sh = BUILTIN_NAME("cra''sh")'
+    # xpce 5d3ebfc00 src/gra/path.c:1458
+    'packages/xpce/src/h/names.jl:const NAME_seg''ment = BUILTIN_NAME("seg''ment")'
+    # xpce 5d3ebfc00 src/men/menu.c:628
+    'packages/xpce/src/h/names.jl:const NAME_seg''mentBackground = BUILTIN_NAME("seg''ment_background")'
+    # xpce 5d3ebfc00 src/men/menu.c:633
+    'packages/xpce/src/h/names.jl:const NAME_seg''mentBorder = BUILTIN_NAME("seg''ment_border")'
+    # xpce 5d3ebfc00 src/men/menu.c:626
+    'packages/xpce/src/h/names.jl:const NAME_seg''mentPressed = BUILTIN_NAME("seg''ment_pressed")'
+    # xpce 5d3ebfc00 src/ker/trace.c:88
+    'packages/xpce/src/ker/trace.jl:    writef(" a\t\tabo''rt\t\tAbo''rt to host-language toplevel\n")'
+    # xpce 5d3ebfc00 src/ker/trace.c:146
+    'packages/xpce/src/ker/trace.jl:            if hostAction(HOST_ABO''RT) == 0'
+    # xpce 5d3ebfc00 src/ker/trace.c:147
+    'packages/xpce/src/ker/trace.jl:                sendPCE(HostObject(), NAME_abo''rt)'
+    # xpce 5d3ebfc00 src/men/menu.c:606
+    'packages/xpce/src/men/menu.jl:# PORT: menu.c seg''ment_radius'
+    # xpce 5d3ebfc00 src/men/menu.c:606
+    'packages/xpce/src/men/menu.jl:@pce function seg''ment_radius(m::Menu)::Int'
+    # xpce 5d3ebfc00 src/men/menu.c:626
+    'packages/xpce/src/men/menu.jl:        fill = getClassVariableValueObject(m, NAME_seg''mentPressed)'
+    # xpce 5d3ebfc00 src/men/menu.c:628
+    'packages/xpce/src/men/menu.jl:        fill = getClassVariableValueObject(m, NAME_seg''mentBackground)'
+    # xpce 5d3ebfc00 src/men/menu.c:633
+    'packages/xpce/src/men/menu.jl:        border = getClassVariableValueObject(m, NAME_seg''mentBorder)'
+    # xpce 5d3ebfc00 src/men/menu.c:640
+    'packages/xpce/src/men/menu.jl:    r_smooth_box(x, y, w, h, seg''ment_radius(m), fill)'
+    # xpce 5d3ebfc00 src/men/menu.c:994
+    'packages/xpce/src/men/menu.jl:    old = r_colour(getClassVariableValueObject(m, NAME_seg''mentBorder))'
+    # xpce 5d3ebfc00 src/men/menu.c:804
+    'packages/xpce/src/men/menu.jl:            bg = getClassVariableValueObject(m, NAME_seg''mentPressed)'
+    # xpce 5d3ebfc00 src/men/menu.c:1404
+    'packages/xpce/src/men/menu.jl:            r = seg''ment_radius(m) - 1'
+    # xpce 5d3ebfc00 src/men/menu.c:993
+    'packages/xpce/src/men/menu.jl:    bg = getClassVariableValueObject(m, NAME_seg''mentBackground)'
+    # xpce 5d3ebfc00 src/men/menu.c:1000
+    'packages/xpce/src/men/menu.jl:    r_smooth_box(x, y, w, h, seg''ment_radius(m), bg)'
+    # xpce 5d3ebfc00 src/men/menu.c:1404
+    'packages/xpce/src/men/menu.jl:        r = seg''ment_radius(m)'
+    # xpce 5d3ebfc00 src/men/menu.c:2945
+    'packages/xpce/src/men/menu.jl:        "Fill of a selected radio button, check box or seg''ment"'
+    # xpce 5d3ebfc00 src/men/menu.c:2952
+    'packages/xpce/src/men/menu.jl:        NAME_seg''mentBackground, "colour", "ui_button_background",'
+    # xpce 5d3ebfc00 src/men/menu.c:2954
+    'packages/xpce/src/men/menu.jl:        NAME_seg''mentBorder, "colour", "ui_separator",'
+    # xpce 5d3ebfc00 src/men/menu.c:2955
+    'packages/xpce/src/men/menu.jl:        "Outline of a choice menu and the lines between its seg''ments"'
+    # xpce 5d3ebfc00 src/men/menu.c:2956
+    'packages/xpce/src/men/menu.jl:        NAME_seg''mentPressed, "colour", "ui_button_pressed",'
+    # xpce 5d3ebfc00 src/men/menu.c:2957
+    'packages/xpce/src/men/menu.jl:        "Fill of a seg''ment of a choice menu while pressed"'
+    # xpce 5d3ebfc00 src/men/menubar.c:956
+    'packages/xpce/src/men/menubar.jl:    SM(NAME_reset, 0, nothing, resetMenuBar, NAME_abo''rt, "Reset menubar after an abo''rt"),'
+    # xpce 5d3ebfc00 src/men/popup.c:787
+    'packages/xpce/src/men/popup.jl:    SM(NAME_reset, 0, nothing, resetPopup, NAME_reset, "Close popup after an abo''rt")'
+    # xpce 5d3ebfc00 src/men/textitem.c:1996
+    'packages/xpce/src/men/textitem.jl:        NAME_abo''rt, "Remove completer"'
+    # xpce 5d3ebfc00 src/men/textitem.c:1996
+    'packages/xpce/src/men/textitem.jl:    SM(NAME_reset, 0, nothing, quitCompleterDialogItem, NAME_abo''rt, "Remove completer"),'
+    # xpce 5d3ebfc00 src/msg/var.c:135
+    'packages/xpce/src/msg/var.jl:    IV(NAME_GlobalValue, "any", IV_GET, NAME_abo''rt, "Global value of the var")'
+    # xpce 5d3ebfc00 src/sdl/sdlaudio.c:214
+    'packages/xpce/src/sdl/sdlaudio.jl:SDL_sound'\''s CoreAudio decoder (macOS) cra''shes on a NULL extension, so we pass "" if there is none.  An extension that matches no decoder'
+    # xpce 5d3ebfc00 src/sdl/sdlcamera.c:393
+    'packages/xpce/src/sdl/sdlcamera.jl:# Like the MJPG of many webcams, the JPEG has no Huffman tables (DHT seg''ments): the decoder must use the standard tables, which'
+    # xpce 5d3ebfc00 src/sdl/sdldraw.c:1578
+    'packages/xpce/src/sdl/sdldraw.jl:# PORT: sdldraw.c r_3d_seg''ments'
+    # xpce 5d3ebfc00 src/sdl/sdldraw.c:1578
+    'packages/xpce/src/sdl/sdldraw.jl:@pce function r_3d_seg''ments('
+    # xpce 5d3ebfc00 src/sdl/sdldraw.c:1578
+    'packages/xpce/src/sdl/sdldraw.jl:    n::Int, s::AbstractVector{iseg''ment}, e::Elevation, light::Int'
+    # xpce 5d3ebfc00 src/sdl/sdldraw.c:2456
+    'packages/xpce/src/sdl/sdldraw.jl:# PORT: sdldraw.c distance_seg''ment_point'
+    # xpce 5d3ebfc00 src/sdl/sdldraw.c:2456
+    'packages/xpce/src/sdl/sdldraw.jl:function distance_seg''ment_point('
+    # xpce 5d3ebfc00 src/sdl/sdldraw.c:2506
+    'packages/xpce/src/sdl/sdldraw.jl:        dist = distance_seg''ment_point(cx, cy, nx, ny, x, y)'
+    # xpce 5d3ebfc00 src/sdl/sdlvideo.c:131
+    'packages/xpce/src/sdl/sdlvideo.jl:    interrupt::Threads.Atomic{Int}     # abo''rt blocking calls'
+    # xpce 5d3ebfc00 src/sdl/vid_ffmpeg.c:917
+    'packages/xpce/src/sdl/vid_ffmpeg.jl:few short seg''ments.'
+    # xpce 5d3ebfc00 src/sdl/vid_ffmpeg.c:933
+    'packages/xpce/src/sdl/vid_ffmpeg.jl:            av_dict_set(d, "hls_flags", "delete_seg''ments", 0)'
+    # xpce 5d3ebfc00 src/txt/editor.c:2626
+    'packages/xpce/src/txt/editor.jl:    abo''rtIsearchEditor(e, OFF)'
+    # xpce 5d3ebfc00 src/txt/editor.c:3684
+    'packages/xpce/src/txt/editor.jl:# PORT: editor.c abo''rtIsearchEditor'
+    # xpce 5d3ebfc00 src/txt/editor.c:3684
+    'packages/xpce/src/txt/editor.jl:@pce function abo''rtIsearchEditor(e::Editor, save_mark::BoolObj)::status'
+    # xpce 5d3ebfc00 src/txt/editor.c:3703
+    'packages/xpce/src/txt/editor.jl:        abo''rtIsearchEditor(e, save_mark)'
+    # xpce 5d3ebfc00 src/txt/editor.c:2626
+    'packages/xpce/src/txt/editor.jl:        abo''rtIsearchEditor(e, OFF)'
+    # xpce 5d3ebfc00 src/txt/keybinding.c:593
+    'packages/xpce/src/txt/keybinding.jl:        NAME_abo''rt, "Reset <-receiver and <-prefix"),'
+    # xpce 5d3ebfc00 src/txt/terminal.c:2561
+    'packages/xpce/src/txt/terminal_2.jl:    # abo''rt: give back view and hit'
+    # xpce 5d3ebfc00 src/txt/terminal.c:7382
+    'packages/xpce/src/txt/terminal_5.jl:            # Count characters in this same-flags + same-armed seg''ment and build its UTF-8 span. Wide-char placeholders (code==0)'
+    # xpce 5d3ebfc00 src/txt/terminal.c:7385
+    'packages/xpce/src/txt/terminal_5.jl:            # inherit the preceding cell'\''s flags and are skipped in the UTF-8 output. We walk both the char array (seg''ment) and'
+    # xpce 5d3ebfc00 src/txt/terminal.c:7389
+    'packages/xpce/src/txt/terminal_5.jl:            seg''ment = 0'
+    # xpce 5d3ebfc00 src/txt/terminal.c:7389
+    'packages/xpce/src/txt/terminal_5.jl:            while seg''ment < left'
+    # xpce 5d3ebfc00 src/txt/terminal.c:7390
+    'packages/xpce/src/txt/terminal_5.jl:                cell = s[seg''ment + 1]'
+    # xpce 5d3ebfc00 src/txt/terminal.c:7393
+    'packages/xpce/src/txt/terminal_5.jl:                # status; keep them in the current seg''ment so a wide glyph and its placeholder share one r_clear + paint_chunks'
+    # xpce 5d3ebfc00 src/txt/terminal.c:7399
+    'packages/xpce/src/txt/terminal_5.jl:                    cell_armed = start + seg''ment >= armed_from && start + seg''ment < armed_to'
+    # xpce 5d3ebfc00 src/txt/terminal.c:7389
+    'packages/xpce/src/txt/terminal_5.jl:                seg''ment += 1'
+    # xpce 5d3ebfc00 src/txt/terminal.c:7423
+    'packages/xpce/src/txt/terminal_5.jl:            cx[] = trunc(Int, cx[] + chars_columns(s, seg''ment) * b.cw)'
+    # xpce 5d3ebfc00 src/txt/terminal.c:7429
+    'packages/xpce/src/txt/terminal_5.jl:                    while ci < seg''ment'
+    # xpce 5d3ebfc00 src/txt/terminal.c:7435
+    'packages/xpce/src/txt/terminal_5.jl:                        while ci < seg''ment && s[ci + 1].flags.width == 0 &&'
+    # xpce 5d3ebfc00 src/txt/terminal.c:7443
+    'packages/xpce/src/txt/terminal_5.jl:                s, seg''ment, text[t:(ut - 1)], ulen, x0, ty, ty - b.cb, b.ch, icw, font,'
+    # xpce 5d3ebfc00 src/txt/terminal.c:7377
+    'packages/xpce/src/txt/terminal_5.jl:            start += seg''ment'
+    # xpce 5d3ebfc00 src/txt/terminal.c:7876
+    'packages/xpce/src/txt/terminal_5.jl:Sum display column widths for `len` text_char_terminal cells. Used by the paint loop for fixed-font line seg''ments where each cell may have a'
+    # xpce 5d3ebfc00 src/txt/textbuffer.c:1799
+    'packages/xpce/src/txt/textbuffer.jl:        nbreaks < MAX_WORDS - 1 && (nbreaks += 1)      # avoid cra''sh'
+    # xpce 5d3ebfc00 src/txt/textbuffer.c:2006; xpce 5d3ebfc00 src/txt/textbuffer.c:2025
+    'packages/xpce/src/txt/textbuffer.jl:        for seg''ment in 0:2'
+    # xpce 5d3ebfc00 src/txt/textimage.c:2640
+    'packages/xpce/src/txt/textimage.jl:        DEFAULT, "Reset <-pointed after an abo''rt"),'
+    # xpce 5d3ebfc00 src/win/window.c:2941
+    'packages/xpce/src/win/window.jl:    SM(NAME_reset, 0, nothing, resetWindow, DEFAULT, "Reset window after an abo''rt"),'
+    # xpce 5d3ebfc00 src/men/menu.c:2952
+    'packages/xpce/test/booted_menus.jl:    (:ClassMenu, X.NAME_seg''mentBackground, c("choice_bg")),'
+    # xpce 5d3ebfc00 src/men/menu.c:2954
+    'packages/xpce/test/booted_menus.jl:    (:ClassMenu, X.NAME_seg''mentBorder, c("choice_border")),'
+    # xpce 5d3ebfc00 src/men/menu.c:2956
+    'packages/xpce/test/booted_menus.jl:    (:ClassMenu, X.NAME_seg''mentPressed, c("choice_pressed")),'
+    # system constant (Win32 error name), in upstream's comment swipl-devel af9e2e7e packages/libedit/libedit4pl.c:1438
+    'packages/libedit/libedit4pl-win.jl:    w.get_overlapped_result(hPipe, ov, true)                    # ERROR_OPERATION_ABO''RTED'
+    # xpce 5d3ebfc00 src/men/menu.c:606 (our test calls the ported name)
+    'packages/xpce/test/test_menu.jl:    @test place(m, member(m, 2)) == (68, 0, 68, 20) && X.seg''ment_radius(m) == 6'
+    # xpce 5d3ebfc00 src/sdl/sdldraw.c:2456 (our test calls the ported name)
+    'packages/xpce/test/test_sdldraw.jl:    @test X.distance_seg''ment_point(0.0, 0.0, 10.0, 0.0, 5.0, 3.0) == 3'
+    # xpce 5d3ebfc00 src/sdl/sdldraw.c:2456 (our test calls the ported name)
+    'packages/xpce/test/test_sdldraw.jl:    @test X.distance_seg''ment_point(0.0, 0.0, 10.0, 0.0, 13.0, 4.0) == 5'
+    # xpce 5d3ebfc00 src/sdl/sdldraw.c:2456 (our test calls the ported name)
+    'packages/xpce/test/test_sdldraw.jl:    @test X.distance_seg''ment_point(1.0, 1.0, 1.0, 1.0, 4.0, 5.0) == 5'
+    # xpce 5d3ebfc00 src/h/graphics.h:1374 (our test uses the ported name)
+    'packages/xpce/test/test_sdldraw.jl:        s = [X.iseg''ment(2, 3, 8, 3), X.iseg''ment(8, 3, 8, 9), X.iseg''ment(8, 9, 14, 9)]'
+    # xpce 5d3ebfc00 src/sdl/sdldraw.c:1578 (our test calls the ported name)
+    'packages/xpce/test/test_sdldraw.jl:        px = drawing(() -> X.r_3d_seg''ments(2, s, elevation(1), 0))'
+    # xpce 5d3ebfc00 src/ker/trace.c:88
+    'packages/xpce/test/test_trace.jl:        "\nXPCE Tracer options:\n a\t\tabo''rt\t\tAbo''rt to host-language toplevel\n", out'
+    # xpce 5d3ebfc00 src/sdl/vid_ffmpeg.c:933
+    'packages/xpce/test/test_vid_ffmpeg.jl:        ["hls_time" => "2", "hls_list_size" => "6", "hls_flags" => "delete_seg''ments"]'
+    # swipl-devel af9e2e7e src/pl-ext.c:63 (name in our NOT PORTED line, needed as such)
+    'src/pl-ext.jl:# NOT PORTED: `pl_cra''sh` (`#if O_DEBUG`), which writes to address 0 to show how the system reacts.'
+    # swipl-devel af9e2e7e packages/ssl/test_ssl.pl:303
+    'packages/ssl/test_ssl.pl:'$'\t''    thread_signal(Id, abo''rt),'
+    # swipl-devel af9e2e7e packages/ssl/test_ssl.pl:651
+    'packages/ssl/test_ssl.pl:abo''rt_verify_hook(_,_,_,_,Error):-'
+    # swipl-devel af9e2e7e packages/ssl/test_ssl.pl:751
+    'packages/ssl/test_ssl.pl:test('\''Confirm that a failure in the verification callback triggers a connection abo''rt'\'', Status = error(_)):-'
+    # swipl-devel af9e2e7e packages/ssl/test_ssl.pl:754
+    'packages/ssl/test_ssl.pl:test('\''Confirm that an exception in the verification callback triggers a connection abo''rt'\'', Status = error(_)):-'
+    # swipl-devel af9e2e7e packages/ssl/test_ssl.pl:755
+    'packages/ssl/test_ssl.pl:    do_verification_test(17, try_ssl_client('\''www.example.com'\'', abo''rt_verify_hook), _, Status).'
+    # upstream file name: xpce 5d3ebfc00 prolog/lib/trace/icons/abo''rt.svg (a row of the package list)
+    'tools/package_blobs.txt:100644 blob 671f5908fd748a79754c2bf660df6d9eb0ecf20e'$'\t''packages/xpce/prolog/lib/trace/icons/abo''rt.svg'
+    # system constant ECONNABO''RTED (errno); symbol as upstream swipl-devel af9e2e7e packages/clib/nonblockio.c:733
+    'packages/clib/nonblockio.jl:    Libc.ENETUNREACH => :enetunreach, Libc.ECONNABO''RTED => :econnabo''rted,'
+    # swipl-devel 18168e629eab src/pl-pro.c:592-594 (the ball unwind/1 of an ended goal)
+    'test/core_lang/test_s13divwam_print_wb.jl:# fails counts as printed, pl-error.c:1054-1057) and the more urgent of the two balls stays pending: the abo''rt'
+    # swipl-devel 18168e629eab src/pl-pro.c:592-594
+    'test/core_lang/test_s13divwam_print_wb.jl:    # an abo''rt: its class is above the pending error/2'\''s, so it replaces it in `exception_bin` (pl-fli.c PL_raise_exception,'
+    # swipl-devel 18168e629eab src/pl-pro.c:592-594 (ATOM_abo''rt)
+    'test/core_lang/test_s13divwam_print_wb.jl:    abo''rt = LK.mk_expr(_DWP, _DWP[LK.mk_sym(_DWP, :unwind), LK.mk_sym(_DWP, :abo''rt)])'
+    # swipl-devel 18168e629eab src/pl-pro.c:597 (the ball is raised)
+    'test/core_lang/test_s13divwam_print_wb.jl:    body = LK.mk_expr(_DWP, _DWP[LK.mk_sym(_DWP, :throw), abo''rt])'
+    # swipl-devel 18168e629eab src/pl-vmi.c:5089-5091 (the text swipl writes)
+    'test/core_lang/test_s13divwam_print_wb.jl:    @test text == "Could not print message for exception:\n\tunwind(abo''rt)\n"'
+    # xpce 5d3ebfc00 src/ker/debug.c:56
+    'packages/xpce/src/ker/debug.jl:        msg = "Seg''mentation violation"'
+    # xpce 5d3ebfc00 src/ker/self.c:250
+    'packages/xpce/src/ker/self.jl:# PORT: self.c cra''shPce'
+    # xpce 5d3ebfc00 src/ker/self.c:250
+    'packages/xpce/src/ker/self.jl:@pce function cra''shPce(pce::Pce)::status'
+    # xpce 5d3ebfc00 src/ker/self.c:1259
+    'packages/xpce/src/ker/self.jl:        NAME_cra''sh, 0, nothing, cra''shPce,'
+    # xpce 5d3ebfc00 src/ker/self.c:1260
+    'packages/xpce/src/ker/self.jl:        NAME_debugging, "Write in an illegal address to force a cra''sh"'
+)
+# WHOLE FILES OUTSIDE packages/ (the same word): `<blob id> <path>`, a file of the vendored library that is upstream's own, byte for byte.
+# One changed byte is another blob id, and the file is read again. Rows "BLOB-*".
+D0164_BLOBS=(
+    # swipl-devel af9e2e7e library/sandbox.pl (its lines 1255 and 1256)
+    'd7265664492e6898b11a97b6da3f81fc9f887552 vendor/swipl-devel/library/sandbox.pl'
 )
 
 # FAIL CLOSED (audit D-0652 item 1). A filter that emits nothing would pass every line to "no hit": a silent
@@ -193,16 +467,23 @@ d0164_join() {
 # tools/package_blobs.txt (`git ls-tree -r` lines of the pinned tree: blob id and upstream's path, and the path here when it
 # is another one). The scan reads the list
 # itself, nothing in the file or its name counts, and one changed byte is another blob id. The list is used only when
-#   - its SHA-256 is D0164_LIST_SHA256 (a change of the list is a reviewed change to THIS file, as a token is),
-#   - its first line names the commit tools/SWIPL_VERSION pins (a new pin needs a new list), and
+#   - the pin and its SHA-256 are one line of D0164_LIST_SHA256 (a change of the list is a reviewed change to THIS file, as a token is),
+#   - its first line names the commit of the pin (a new pin needs a new list), and
 #   - every line is well formed and lies under packages/, no path comes twice;
 # otherwise no file is exempt and every added line is read. That the list IS upstream's tree is proved where there is an
 # upstream checkout: tools/vendor_packages.sh check (run by tools/test_dterm.sh) and test/test_vendored_packages.jl.
 # A list line with a second path (audit D-1674 item 1) is a file that lies at another path here: its entry is (blob id, the
 # second path). That row gives nothing to any other path, upstream's path on the same line included.
 D0164_LIST="$(cd "${BASH_SOURCE[0]%/*}" 2> /dev/null && pwd)/../package_blobs.txt"
-D0164_PIN="${D0164_LIST%/*}/SWIPL_VERSION"
-D0164_LIST_SHA256='065098a35bf835fb34ffe33e524247209b0a7a1eee22c4220ec5ce81fa32fa4e'
+# The pin is the commit the vendored files were copied from: vendor/swipl-devel/PIN; tools/SWIPL_VERSION only in a tree without that file.
+D0164_PIN="${D0164_LIST%/*}/../vendor/swipl-devel/PIN"
+[ -e "$D0164_PIN" ] || D0164_PIN="${D0164_LIST%/*}/SWIPL_VERSION"
+# The reviewed lists, one a line: `<pin> <SHA-256 of the list>`. A list counts only under the pin of its own line, so the list of one
+# tree is nothing in a tree of the other pin. Each was written by tools/vendor_packages.sh: upstream's blobs, nothing else.
+#   10.1.20 (920 files, with websocket.pl and tipc_broadcast.pl 922); 11.1.0: the same 922 paths; 11.1.0 with packages/xpce: 1815 files
+D0164_LIST_SHA256='18168e629eab641c3ff5ff6359db5855a0128c96 8a3ff55ef4e2881227e2389eed131f859a05f2af5cce3248adcab56b746ce1a7
+af9e2e7ed0be4e80d2b60b70bb09e91fa087d116 3ba72d5d171c3f400bcc892f4f2b3c4d81ec187e9cd2db640f7c0f625b943ee5
+af9e2e7ed0be4e80d2b60b70bb09e91fa087d116 7dfe50019eb20474054ad0d544bed4d62c525b4f4e789b7a9b6ea4a9bbc167a7'
 # stdin: the list; stdout: `<blob id><TAB><path here>` of each entry, only when the whole list is well formed
 D0164_LIST_AWK='
 NR == 1 { if (index($0, "# SWI-Prolog/swipl-devel " pin " ") != 1) { bad = 1; exit }; next }
@@ -220,8 +501,9 @@ END { if (bad || !k) exit 1; for (i = 1; i <= k; i++) print out[i] }'
 d0164_upstream() {
     local text sum pin
     text="$(cat "$D0164_LIST" 2> /dev/null)" && [ -n "$text" ] &&
-        sum="$(printf '%s\n' "$text" | sha256sum 2> /dev/null)" && [ "${sum%% *}" = "$D0164_LIST_SHA256" ] &&
+        sum="$(printf '%s\n' "$text" | sha256sum 2> /dev/null)" && sum="${sum%% *}" && [ "${#sum}" = 64 ] &&
         pin="$(sed -n 's/^commit: \([0-9a-f]*\)$/\1/p' "$D0164_PIN" 2> /dev/null)" && [ "${#pin}" = 40 ] &&
+        [[ $'\n'"$D0164_LIST_SHA256"$'\n' == *$'\n'"$pin $sum"$'\n'* ]] &&
         printf '%s\n' "$text" | LC_ALL=C awk -v pin="$pin" "$D0164_LIST_AWK" && return 0
     echo "dterm: tools/package_blobs.txt is missing, unreadable, not the reviewed list or not the pin's: no file counts as upstream's copy" >&2
     return 1
@@ -236,28 +518,36 @@ d0164_upstream() {
 # copy, a rewrite, a binary section, a quoted path or an abbreviated id is never matched, so its added lines are read.
 # The number of skipped files goes to stderr.
 # A failing awk yields the sentinel (a broken or missing awk also fails the probe of d0164_filter).
-# awk's input is the entries, one line \034, then the diff.
+# awk's input is the entries (one of D0164_PATH_LINES starts with the byte \037), one line \034, then the diff.
 D0164_ADDED_AWK='
-!started { if ($0 == "\034") started = 1; else own[$0] = 1; next }
-/^diff --/ { hunk = 0; exempt = 0; listed = 0; blob = ""; plain = ($0 ~ /^diff --git /); next }
+!started {
+    if ($0 == "\034") started = 1
+    else if (substr($0, 1, 1) == "\037") whole[substr($0, 2)] = 1
+    else own[$0] = 1
+    next
+}
+/^diff --/ { hunk = 0; exempt = 0; listed = 0; blob = ""; at = ""; plain = ($0 ~ /^diff --git /); next }
 !hunk && /^index / { n = split($2, id, /\.\./); blob = (n == 2 && length(id[2]) == 40) ? id[2] : ""; next }
 !hunk && /^(similarity |dissimilarity |rename |copy |Binary files |GIT binary patch)/ { plain = 0; next }
 !hunk && /^\+\+\+ / {
     exempt = ($0 == "+++ b/tools/githooks/dterm.sh" || $0 == "+++ b/tools/test_dterm.sh")
     listed = (plain && blob != "" && substr($0, 1, 6) == "+++ b/" && ((blob "\t" substr($0, 7)) in own))
     skipped += listed
+    at = (substr($0, 1, 6) == "+++ b/") ? substr($0, 7) ":" : ""
     next
 }
 /^@@/ { hunk = 1; next }
+hunk && /^\+/ && !listed && at != "" && ((at substr($0, 2)) in whole) { lines++; next }
 hunk && /^\+/ && !listed { print (exempt ? "\035" : "") $0 }
 END {
     if (!started) exit 1
     if (skipped) print "dterm: " skipped " file(s) not read: each is upstream\047s own blob at its listed path (tools/package_blobs.txt)" > "/dev/stderr"
+    if (lines) print "dterm: " lines " line(s) not read: each is an entry of D0164_PATH_LINES at its path" > "/dev/stderr"
 }'
 d0164_added() {
     local own st
     own="$(d0164_upstream)" || own=""
-    { [ -z "$own" ] || printf '%s\n' "$own"; printf '\034\n'; cat; } | LC_ALL=C awk "$D0164_ADDED_AWK"
+    { [ -z "$own" ] || printf '%s\n' "$own"; printf '%s\n' "${D0164_BLOBS[@]/ /$'\t'}"; printf '\037%s\n' "${D0164_PATH_LINES[@]}"; printf '\034\n'; cat; } | LC_ALL=C awk "$D0164_ADDED_AWK"
     st="${PIPESTATUS[*]}"
     [ "$st" = "0 0" ] || printf '%s\n' "$D0164_SENTINEL"
 }

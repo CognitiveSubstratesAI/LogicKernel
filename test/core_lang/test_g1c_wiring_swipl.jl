@@ -5,8 +5,8 @@
 #     statistics keys, a counted collection) give the .out's answers with `ld.gc_force` off and on; swipl's live when on PATH;
 #   * THE VM SITES: w2 under `gc_force` reaches the collector at the `@ENSURE_GLOBAL_SPACE` sites (pl-vmi.c:220-235, ALLOW_GC): a VMI's name is
 #     recorded in `ld.gc_safe_hits`, every recorded name is a `SITE` line of the table, and the answer is swipl's;
-#   * THE SIGNALS (table C): `raiseGcSignal!` (PL_raise) sets the bit and ALERT_SIGNAL, `handleSignals`/`PL_handle_signals` (pl-setup.c) run
-#     `gc_handler` once and clear both; `_dispatch_gc_signal` refuses another number;
+#   * THE SIGNALS (table C): `raiseSignal` (PL_raise) sets the bit and ALERT_SIGNAL, `handleSignals`/`PL_handle_signals` (pl-setup.c) run
+#     `gc_handler` once and clear both; `dispatch_signal` of a signal without a handler does nothing;
 #   * THE EXCEPTION POINTS: `resumeAfterException` (pl-wam.c:1966-1977) and `exceptionUnwindGC` (pl-wam.c:1990-1999), `_outofstack_gc`;
 #   * `makeMoreStackSpace` (pl-gc.c:4622-4672): the spare, a collection, the local stack's growth, the raise.
 #   * THE TWO CALLERS' RETRIES (G1C-KILL, white-box, no .pl row): copy_term_refs' retry after a collection (mutant G1C-K1) and the compiler's
@@ -224,7 +224,7 @@ end
 @testset "G1-C: w2 under gc_force collects at the VM's @ENSURE_GLOBAL_SPACE sites, each recorded by its VMI name" begin
     vmtable = Set(Symbol(first(s)) for s in src_vm_sites(joinpath(_W_ROOT, "src")))
     table = Set(Symbol(first(s)) for s in doc_sites(read(_W_DOC, String)))
-    @test length(vmtable) == 15 && issubset(vmtable, table)
+    @test length(vmtable) == 16 && issubset(vmtable, table)   # 15 (G1-C6) + A_ADD_FC (VMIA1)
     expected = String.(readlines(_W_OUT))
     lines, hits, coll = run_rows(_W_PL, ["w2"]; force=true)
     @test lines == expected[[1, 3]]                                   # ok, w2 40000200000
@@ -241,7 +241,7 @@ end
 # `handled == (the signals pending BEFORE the call) + (1 when that collection's gc_percentage > 0.2)`. When the count differs from the
 # pending number the pending bits and the percentage are printed (the diagnostic that rides on the fix tip).
 function _handled_signals_exact(ld, call)
-    pending = ld.gc.sig_pending
+    pending = @atomic ld.gc.sig_pending
     n_pending = count_ones(pending)
     c0 = Int(ld.gc.stats.totals.collections)
     handled = call()
@@ -255,64 +255,77 @@ function _handled_signals_exact(ld, call)
     return handled, want
 end
 
-@testset "G1-C: raiseGcSignal!, handleSignals and PL_handle_signals (pl-fli.c PL_raise, pl-setup.c:1193-1270)" begin
+@testset "G1-C: raiseSignal, handleSignals and PL_handle_signals (pl-fli.c PL_raise, pl-setup.c:1193-1270)" begin
     gd = LK.PL_global_data{_GP}()
     ld = LK.PL_local_data{_GP}(gd)
     LK.allocGlobalCells!(ld, 4)                                       # garbage for the collection
-    @test ld.gc.sig_pending == 0 && !LK.is_signalled(ld)
+    @test (@atomic ld.gc.sig_pending) == 0 && !LK.is_signalled(ld)
     @test LK.PL_handle_signals(ld) == 0                               # nothing pending: 0, nothing runs
     @test LK.handleSignals(ld) == 0
     c0 = Int(ld.gc.stats.totals.collections)
-    @test LK.raiseGcSignal!(ld, LK.SIG_GC)
-    @test ld.gc.sig_pending == UInt64(1) << (LK.SIG_GC - LK.SIG_PROLOG_OFFSET)
-    @test (ld.alerted & LK.ALERT_SIGNAL) != 0 && LK.is_signalled(ld) &&
+    @test LK.raiseSignal(ld, LK.SIG_GC)
+    @test (@atomic ld.gc.sig_pending) == UInt64(1) << (LK.SIG_GC - LK.MINSIGNAL)
+    @test ((@atomic ld.alerted) & LK.ALERT_SIGNAL) != 0 && LK.is_signalled(ld) &&
         LK.pendingGcSignal(ld, LK.SIG_GC)
     handled, want = _handled_signals_exact(ld, () -> LK.handleSignals(ld))
     @test handled == want && handled >= 1                             # one signal handled (+ SIG_TUNE_GC when the collection took > 20%)
-    @test ld.gc.sig_pending == 0 && !LK.is_signalled(ld)
-    @test (ld.alerted & LK.ALERT_SIGNAL) == 0                         # updateAlerted after `done`
+    @test (@atomic ld.gc.sig_pending) == 0 && !LK.is_signalled(ld)
+    @test ((@atomic :monotonic ld.alerted) & LK.ALERT_SIGNAL) == 0   # updateAlerted after `done`
     @test Int(ld.gc.stats.totals.collections) == c0 + 1               # gc_handler ran the collector once
     # through PL_handle_signals
-    @test LK.raiseGcSignal!(ld, LK.SIG_GC)
+    @test LK.raiseSignal(ld, LK.SIG_GC)
     handled, want = _handled_signals_exact(ld, () -> LK.PL_handle_signals(ld))
     @test handled == want && handled >= 1
-    @test ld.gc.sig_pending == 0 && (ld.alerted & LK.ALERT_SIGNAL) == 0
+    @test (@atomic ld.gc.sig_pending) == 0 && ((@atomic :monotonic ld.alerted) & LK.ALERT_SIGNAL) == 0
     @test Int(ld.gc.stats.totals.collections) == c0 + 2
     # G1C-S3 (D-0994): garbageCollect's own PL_clearsig(SIG_GC) (src/pl-gcdriver.jl:409) recomputes `alerted`, so the SIG_GC rows above cannot
     # see handleSignals' `if ( done ) updateAlerted(LD)`. The signals whose handler clears nothing can: (a) the LAST pending signal served ->
     # `alerted` and ALERT_SIGNAL are cleared. SIG_TUNE_GC (no prolog:tune_gc/3 defined: its handler is a no-op) and SIG_GC with the collector
     # blocked (garbageCollect returns before its clearsig) both leave the bit set when handleSignals does not recompute.
-    @test LK.raiseGcSignal!(ld, LK.SIG_TUNE_GC) && (ld.alerted & LK.ALERT_SIGNAL) != 0
+    @test LK.raiseSignal(ld, LK.SIG_TUNE_GC) &&
+        ((@atomic ld.alerted) & LK.ALERT_SIGNAL) != 0
     @test LK.handleSignals(ld) == 1
-    @test ld.gc.sig_pending == 0 && !LK.is_signalled(ld) &&
-        (ld.alerted & LK.ALERT_SIGNAL) == 0
+    @test (@atomic ld.gc.sig_pending) == 0 && !LK.is_signalled(ld) &&
+        ((@atomic :monotonic ld.alerted) & LK.ALERT_SIGNAL) == 0
     ld.gc.status.blocked += 1
-    @test LK.raiseGcSignal!(ld, LK.SIG_GC) && (ld.alerted & LK.ALERT_SIGNAL) != 0
+    @test LK.raiseSignal(ld, LK.SIG_GC) && ((@atomic ld.alerted) & LK.ALERT_SIGNAL) != 0
     @test LK.PL_handle_signals(ld) == 1
-    @test ld.gc.sig_pending == 0 && ld.alerted == 0
+    @test (@atomic ld.gc.sig_pending) == 0 && (@atomic :monotonic ld.alerted) == 0
     @test Int(ld.gc.stats.totals.collections) == c0 + 2                 # blocked: the handler ran, nothing was collected
     ld.gc.status.blocked -= 1
     # an exception pending: -1, the signal kept
-    @test LK.raiseGcSignal!(ld, LK.SIG_GC)
+    @test LK.raiseSignal(ld, LK.SIG_GC)
     ld.exception_term = ld.exception_bin
     @test LK.handleSignals(ld) == -1
     @test LK.pendingGcSignal(ld, LK.SIG_GC)
-    @test (ld.alerted & LK.ALERT_SIGNAL) != 0 && LK.is_signalled(ld)   # (b) a signal still pending: ALERT_SIGNAL stays set (no recompute on -1 either)
+    @test ((@atomic :monotonic ld.alerted) & LK.ALERT_SIGNAL) != 0 && LK.is_signalled(ld)   # (b) a signal still pending: ALERT_SIGNAL stays set (no recompute on -1 either)
     @test Int(ld.gc.stats.totals.collections) == c0 + 2
     ld.exception_term = 0
     @test LK.clearGcSignal!(ld, LK.SIG_GC) && !LK.is_signalled(ld)
-    # dispatch_signal: only the collector's two signals have a handler here
-    @test_throws LK.NotPortedError LK._dispatch_gc_signal(ld, LK.SIG_PROLOG_OFFSET + 20)
+    # dispatch_signal: a signal without a handler opens and closes its frame, nothing else
+    lt = ld.lTop
+    @test LK.dispatch_signal(ld, LK.SIG_PROLOG_OFFSET + 20, true) === nothing
+    @test ld.lTop == lt && ld.exception_term == 0 && !LK.is_signalled(ld)
     # pendingSignal (pl-wam.c:277-284). HAND-WRITTEN from the C text (swipl cannot be asked: `pendingSignal` is internal): 1/0 for a valid
-    # signal by `WSIGMASK_ISSET(ld->signal.pending, sig)`, -1 for a number outside MINSIGNAL..MAXSIGNAL; an OS signal is never pending here.
+    # signal by `WSIGMASK_ISSET(ld->signal.pending, sig)`, -1 for a number outside MINSIGNAL..MAXSIGNAL.
     @test LK.pendingSignal(ld, LK.SIG_GC) == 0 && LK.pendingSignal(ld, LK.SIG_TUNE_GC) == 0
-    LK.raiseGcSignal!(ld, LK.SIG_GC)
+    LK.raiseSignal(ld, LK.SIG_GC)
     @test LK.pendingSignal(ld, LK.SIG_GC) == 1 && LK.pendingSignal(ld, LK.SIG_TUNE_GC) == 0
     @test LK.pendingSignal(ld, LK.SIG_GC) == Int(LK.pendingGcSignal(ld, LK.SIG_GC))
     LK.clearGcSignal!(ld, LK.SIG_GC)
     @test LK.pendingSignal(ld, LK.SIG_GC) == 0
-    @test LK.pendingSignal(ld, 2) == 0                                # SIGINT: an OS signal, no handler installed here
+    @test LK.pendingSignal(ld, 2) == 0                                # SIGINT: not raised
     @test LK.pendingSignal(ld, 0) == -1 && LK.pendingSignal(ld, LK.MAXSIGNAL + 1) == -1 # !IS_VALID_SIGNAL
+end
+
+@testset "PL_raise is raiseSignal (pl-fli.c:5421-5424, pl-wam.c:258-277)" begin
+    gd = LK.PL_global_data{_GP}()
+    ld = LK.PL_local_data{_GP}(gd)
+    # an invalid signal number is refused and nothing is set
+    @test !LK.raiseSignal(ld, 0) && !LK.PL_raise(ld, LK.MAXSIGNAL + 1)
+    @test (@atomic ld.gc.sig_pending) == 0 && (@atomic ld.alerted) == 0
+    @test LK.PL_raise(ld, LK.SIG_GC) && LK.pendingSignal(ld, LK.SIG_GC) == 1
+    @test ((@atomic ld.alerted) & LK.ALERT_SIGNAL) != 0
 end
 
 @testset "G1-C: resumeAfterException and exceptionUnwindGC (pl-wam.c:1966-1977, :1990-1999); _outofstack_gc" begin
@@ -326,7 +339,7 @@ end
     ld.exception_processing = true
     ld.outofstack = :global
     ld.trim_stack_requested = false
-    LK.raiseGcSignal!(ld, LK.SIG_GC)
+    LK.raiseSignal(ld, LK.SIG_GC)
     LK.resumeAfterException(ld, true, :global)
     @test ld.gc.global_policy.gced_size == 0 && ld.gc.trail_policy.gced_size == 0
     @test ld.trim_stack_requested                                     # LD->trim_stack_requested = true (next time with resize)
@@ -351,7 +364,7 @@ end
     @test Int(ld.gc.stats.totals.collections) == c0
     # with SIG_GC pending a collection (GC_EXCEPTION) runs (gc_stat_end! then writes the gced_sizes) and clears the signal
     ld.trim_stack_requested = false
-    LK.raiseGcSignal!(ld, LK.SIG_GC)
+    LK.raiseSignal(ld, LK.SIG_GC)
     LK.exceptionUnwindGC(ld)
     # the request is SERVED by the collection: garbageCollect ends in `trimStacks(LD->trim_stack_requested)` (pl-gc.c:4549) and trimStacks
     # starts with `LD->trim_stack_requested = false` (pl-setup.c:1715), pin 18168e62: so the flag is false after a collected unwind
@@ -371,17 +384,30 @@ end
     @test LK.makeMoreStackSpace(ld, LK.GLOBAL_OVERFLOW, LK.ALLOW_GC)
     @test Int(ld.gc.stats.totals.collections) == c0 + 1
     @test ld.exception_term == 0 && ld.outofstack === nothing
-    # ALLOW_SHIFT only, GLOBAL_OVERFLOW: no collection, nothing grows (the global stack's limit), the overflow is raised
+    # ALLOW_SHIFT only, GLOBAL_OVERFLOW: no collection, the global stack grows (growStacks(0, 1, 0): nextStackSize is always above the
+    # present size), true
     gd = LK.PL_global_data{_GP}()
     ld = LK.PL_local_data{_GP}(gd)
+    ld.statistics.inferences = ld.gc.inferences + 1
+    c0 = Int(ld.gc.stats.totals.collections)
+    before = LK._sizeStackP(ld, :global)
+    @test LK.makeMoreStackSpace(ld, LK.GLOBAL_OVERFLOW, LK.ALLOW_SHIFT)
+    @test LK._sizeStackP(ld, :global) > before
+    @test Int(ld.gc.stats.totals.collections) == c0
+    @test ld.exception_term == 0 && ld.outofstack === nothing
+    # the same with shifting blocked (LD->shift_status.blocked: grow_stacks answers false): the overflow is raised
+    gd = LK.PL_global_data{_GP}()
+    ld = LK.PL_local_data{_GP}(gd)
+    ld.shift_status.blocked = 1
     ld.statistics.inferences = ld.gc.inferences + 1
     c0 = Int(ld.gc.stats.totals.collections)
     @test !LK.makeMoreStackSpace(ld, LK.GLOBAL_OVERFLOW, LK.ALLOW_SHIFT)
     @test Int(ld.gc.stats.totals.collections) == c0
     @test ld.exception_term != 0 && ld.outofstack === :global && ld.exception_processing
-    # ALLOW_GC but no inference since the last collection: no collection; nothing grows: raised
+    # ALLOW_GC but no inference since the last collection: no collection; shifting blocked, nothing grows: raised
     gd = LK.PL_global_data{_GP}()
     ld = LK.PL_local_data{_GP}(gd)
+    ld.shift_status.blocked = 1
     ld.gc.inferences = ld.statistics.inferences
     c0 = Int(ld.gc.stats.totals.collections)
     @test !LK.makeMoreStackSpace(ld, LK.GLOBAL_OVERFLOW, LK.ALLOW_GC)
@@ -398,7 +424,7 @@ end
     @test ld.global_spare == 0 && Int(ld.gc.stats.totals.collections) == c0
     # LOCAL_OVERFLOW with ALLOW_SHIFT: the local stack grows (growStacks(1, 0, 0)), true. A fresh stack has room, and grow_stacks keeps the size
     # while the stack has room (pl-gc.c:5369-5500, nextStackSize pl-gc.c:5271: newsize == oldsize, nothing grows, the overflow is raised), as
-    # growStacks! does (src/pl-gc.jl:171 `need <= lMax`): the row first fills the local stack so that the growth path is reached
+    # growStacks does (src/pl-gc.jl `need <= lMax`): the row first fills the local stack so that the growth path is reached
     gd = LK.PL_global_data{_GP}()
     ld = LK.PL_local_data{_GP}(gd)
     ld.lTop = ld.lMax                                          # the stack is full: the 1 position asked for (growStacks(1, 0, 0)) does not fit
@@ -408,10 +434,10 @@ end
     @test ld.exception_term == 0
 end
 
-# G1C-K1: copy_term/2's retry. The garbage (4000 unbound cells nothing refers to) lies BELOW the term; the limit is set so that the copy
-# fits the stacks only once the garbage is collected: the first `do_copy_term_cells` pass runs out (rc < 0), the frame is discarded, and
+# G1C-K1: copy_term/2's retry. The garbage (4000 unbound cells nothing refers to) lies BELOW the term; the sizes are chosen so that the
+# copy fits the global stack's size only once the garbage is collected: the first `do_copy_term_cells` pass runs out (rc < 0), the frame is discarded, and
 # `makeMoreStackSpace(GLOBAL_OVERFLOW, ALLOW_SHIFT | ALLOW_GC)` collects (an inference since the last collection) and the copy runs again
-# (pl-copyterm.c:847). Without ALLOW_GC the overflow is raised and the copy fails.
+# (pl-copyterm.c:847). With no inference since the last collection nothing is collected: the stack grows, and the copy runs again.
 function _k1_build(m::Int, garbage::Int)
     gd = LK.PL_global_data{_GP}()
     ld = LK.PL_local_data{_GP}(gd)
@@ -434,18 +460,21 @@ function _k1_build(m::Int, garbage::Int)
     return ld, from, to
 end
 
-@testset "G1C-K1: copy_term_refs collects and retries when the copy overflows the limit with garbage below" begin
+@testset "G1C-K1: copy_term_refs collects and retries when the copy overflows the global stack with garbage below" begin
     opts = LK.cp_options(LK.COPY_SHARE | LK.COPY_ATTRS)
-    margin = 2000
-    ld1, from1, to1 = _k1_build(3000, 4000)                           # unlimited: the copy's cost
+    ld1, from1, to1 = _k1_build(1000, 4000)                           # the copy's cost, on a stack that grows:
+    ld1.statistics.inferences = ld1.gc.inferences                     # no inference since the last collection
     g0 = ld1.gTop
+    c1 = Int(ld1.gc.stats.totals.collections)
+    size1 = LK._sizeStackP(ld1, :global)
     @test LK.copy_term_refs(ld1, from1, to1, opts)
+    @test Int(ld1.gc.stats.totals.collections) == c1 && LK._sizeStackP(ld1, :global) > size1
     cost = ld1.gTop - g0
-    @test cost > 4 * margin                                           # the entry check (`+ 1`) is far from the limit
-    ld, from, to = _k1_build(3000, 4000)                              # the same state
-    ld.stacks_limit = LK._stacks_in_use(ld, 0) + cost - margin        # the copy overflows; with the garbage gone it fits
-    @test LK._stacks_in_use(ld, 1) <= ld.stacks_limit                 # the entry's ensureGlobalSpace passes: no collection there
-    @test LK._stacks_in_use(ld, cost) > ld.stacks_limit
+    @test cost > 3000                                                 # g/1000 and 1000 f/1
+    ld, from, to = _k1_build(1000, 4000)                              # the same state
+    @test ld.gTop + 1 + LK.BIND_GLOBAL_SPACE <= LK._globalMax(ld)                            # the entry's ensureGlobalSpace passes: no collection there
+    @test ld.gTop + cost > LK._globalMax(ld)                          # the copy overflows
+    @test ld.gTop - 4000 + cost <= LK._globalMax(ld)                  # with the garbage gone it fits
     c0 = Int(ld.gc.stats.totals.collections)
     @test LK.copy_term_refs(ld, from, to, opts)                       # the retry's collection made room: true
     @test Int(ld.gc.stats.totals.collections) == c0 + 1               # makeMoreStackSpace's collection, once
@@ -466,11 +495,11 @@ end
     g = mk_expr(_GP, _GP[lk_sym(_GP, :g), fill(h, 250)...])
     t = LK.PL_new_term_ref(ld)
     LK.putSlotValue!(ld, t + 1, mk_expr(_GP, _GP[lk_sym(_GP, :p), g]), LK.PutVarMap())
-    @test LK.raiseGcSignal!(ld, LK.SIG_GC) && LK.is_signalled(ld)
+    @test LK.raiseSignal(ld, LK.SIG_GC) && LK.is_signalled(ld)
     c0 = Int(ld.gc.stats.totals.collections)
     @test LK.assert_term!(gd, ld, t, LK.CL_END) !== nothing
-    @test ld.gc.sig_pending == 0 && !LK.is_signalled(ld)              # served inside assert_term!
-    @test (ld.alerted & LK.ALERT_SIGNAL) == 0
+    @test (@atomic ld.gc.sig_pending) == 0 && !LK.is_signalled(ld)              # served inside assert_term!
+    @test ((@atomic :monotonic ld.alerted) & LK.ALERT_SIGNAL) == 0
     @test Int(ld.gc.stats.totals.collections) == c0 + 1               # PL_handle_signals' collection, once
 end
 
@@ -504,9 +533,9 @@ function _a_query(path::String, name::String, raise_at::Int, nsol::Int)
     )
     out = Tuple{Int, UInt64, Int}[]
     for i in 1:nsol
-        i == raise_at && LK.raiseGcSignal!(ld, LK.SIG_GC)
+        i == raise_at && LK.raiseSignal(ld, LK.SIG_GC)
         rc = LK.PL_next_solution(gd, ld, qid)
-        push!(out, (Int(rc), ld.gc.sig_pending, Int(ld.gc.stats.totals.collections) - c0))
+        push!(out, (Int(rc), (@atomic ld.gc.sig_pending), Int(ld.gc.stats.totals.collections) - c0))
     end
     LK.PL_close_query(ld, qid)
     LK.PL_close_foreign_frame(ld, fid)

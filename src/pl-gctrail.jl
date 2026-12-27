@@ -18,7 +18,7 @@
 #     names the entry at index `trailtop + 1`, which is the sentinel for the newest mark: the head of a
 #     relocation chain can live there. Entries are `1:top-1`; a word 0 is a DELETED entry (early reset).
 #   * between `tag_trail` and `untag_trail` an entry is a TAGGED word as upstream's: an address entry is
-#     `consPtr(pos, STG_GLOBAL)` (tag bit 0 clear), a value entry `consPtr(pos, STG_GLOBAL | TAG_TRAILVAL)`
+#     `consPtr(pos, STG_GLOBAL)`, or `consPtr(slot, STG_LOCAL)` for a slot (tag bit 0 clear), a value entry `consPtr(pos, STG_GLOBAL | TAG_TRAILVAL)`
 #     (bit 0 set); the position sits at bit `LMASK_BITS` so the MARK and FIRST bits are free (the kernel's
 #     untagged entry has its position at bit 3, where those bits would overwrite it).
 #   * `gc_trail_sweep_entries(ld, ts)` lists, in upstream's order (newest first), the entries `sweep_trail`
@@ -63,6 +63,9 @@ end
 
 # ── the tagged form of an entry (pl-data.h consPtr over the trail) ──────────────────────────────
 # ORIGINAL: pl-gc.c's `ttag(w)` = `w & TAG_TRAILMASK` for the tagged words: a value entry has bit 0 set.
+# TAG1 (docs/tag1_design.md section 4): af9e2e7e defines `ttag(x)` as `tag(x)&TAG_TRAILMASK` (pl-gc.c:245; `tag` is the 3 tag bits). The trail
+# mask is bit 0, inside those bits, so the two texts are the same function of a word and the test below needs no change; the 8-bit cell mask
+# moves MARK and FIRST to bits 6 and 7, where a trail entry's position (at `LMASK_BITS`) never reaches. No second thread's trail is read.
 "Whether the TAGGED trail word `w` is a value entry (`ttag(w) == TAG_TRAILVAL`, pl-gc.c)."
 @inline gc_trail_tagged_isval(w::word)::Bool = (w & TAG_TRAILMASK) == TAG_TRAILVAL
 
@@ -71,22 +74,14 @@ end
 @inline gc_trail_tagged_pos(w::word)::Int = valPtr(w)
 
 # ORIGINAL: the word `tag_trail` writes for one untagged entry `e` (0 stays 0: a deleted entry).
-"The tagged form of the untagged trail entry `e`; a refusal for a local-stack address (the kernel trails global cells only)."
+"The tagged form of the untagged trail entry `e`: storage `STG_LOCAL` for a slot, `STG_GLOBAL` for a cell."
 function gc_trail_tag_entry(ld::PL_local_data{T}, e::word)::word where {T}
     e == 0 && return word(0)
     if isTrailVal(e)
         return consPtr(trailValP(e), STG_GLOBAL | TAG_TRAILVAL)    # consPtr(p2, STG_GLOBAL|TAG_TRAILVAL)
     end
-    if _trail_stack(e) != TRAIL_GLOBAL
-        throw(
-            NotPortedError(
-                ld.placeholder,
-                "a trail entry for a local-stack variable (pl-gc.c tag_trail; the kernel trails global cells only)",
-                "G1-4"
-            )
-        )
-    end
-    return consPtr(_trail_pos(e), STG_GLOBAL)                      # consPtr(te->address, stg)
+    stg = _trail_stack(e) == TRAIL_LOCAL ? STG_LOCAL : STG_GLOBAL  # if ( onLocal(te->address) )
+    return consPtr(_trail_pos(e), stg)                             # consPtr(te->address, stg)
 end
 
 # ORIGINAL: the word `untag_trail` writes back for one tagged entry `w` (0 stays 0).
@@ -97,29 +92,23 @@ function gc_trail_untag_entry(ld::PL_local_data{T}, w::word)::word where {T}
     if gc_trail_tagged_isval(w)
         return tagTrailPtr(p)                                      # address = valPtr | mask
     end
-    if (w & STG_MASK) != STG_GLOBAL
-        throw(
-            NotPortedError(
-                ld.placeholder,
-                "a trail entry for a local-stack variable (pl-gc.c untag_trail; the kernel trails global cells only)",
-                "G1-4"
-            )
-        )
+    if (w & STG_MASK) == STG_LOCAL
+        return _trail_addr(p, TRAIL_LOCAL)
     end
+    (w & STG_MASK) == STG_GLOBAL || error("untag_trail: a trail entry that names no stack")
     return _trail_addr(p, TRAIL_GLOBAL)
 end
 
 # PORT: pl-gc.c tag_trail
 # DIVERGES: the entries are indexes `1:ts.top-1` of `ld.trail`; the kernel's entry is `(pos << 3) | ...`,
-# so the tagged word is built from the position (see the header) and an address entry for a local variable
-# is a named refusal; a deleted entry (word 0, early reset ran first in the kernel's order) stays 0;
+# so the tagged word is built from the position (see the header); a deleted entry (word 0, early reset ran first in the kernel's order) stays 0;
 # the debug assertions `onStack(global, p2)` / `onGlobalArea` are not carried; the order of the walk is
 # upstream's (newest entry first).
 """
     tag_trail(ld, ts)
 
 Turn the trail's entries into tagged words (pl-gc.c): afterwards an entry is `consPtr(pos, STG_GLOBAL)`
-(address) or `consPtr(pos, STG_GLOBAL | TAG_TRAILVAL)` (value) and may carry the MARK and FIRST bits.
+or `consPtr(slot, STG_LOCAL)` (address) or `consPtr(pos, STG_GLOBAL | TAG_TRAILVAL)` (value) and may carry the MARK and FIRST bits.
 """
 function tag_trail(ld::PL_local_data{T}, ts::gc_trail_state)::Nothing where {T}
     ts.tagged && error("tag_trail: the trail is already tagged")
@@ -157,9 +146,9 @@ function untag_trail(ld::PL_local_data{T}, ts::gc_trail_state)::Nothing where {T
                 old = ld.gstack[trailValP(e)]                      # w = trailVal(te->as_word)
                 if isAttVar(old)
                     i > 1 || error("untag_trail: a value entry without its address entry")
-                    avp = _trail_pos(trail[i - 1])                 # Word avp = te[-1].address
-                    if !isAttVar(ld.gstack[avp])
-                        ld.gstack[avp] = set_marked(ld.gstack[avp])    # *(avp) |= MARK_MASK
+                    avp = _trail_loc(trail[i - 1])                 # Word avp = te[-1].address
+                    if !isAttVar(_gc_get(ld, avp))
+                        _gc_set!(ld, avp, set_marked(_gc_get(ld, avp)))    # *(avp) |= MARK_MASK
                     end
                 end
             end
@@ -192,16 +181,11 @@ end
 # ── trail compaction (pl-gc.c compact_trail) ────────────────────────────────────────────────────
 # ORIGINAL: the stand-in for `update_relocation_chain` (pl-gc.c:2647, G1-5): `compact_trail` meets a FIRST
 # bit only where a relocation chain starts, and the chains are G1-5's, so without a handler a collection
-# that built one is refused by name instead of silently dropping the chain.
-"The default chain handler of `compact_trail`: a named refusal (the relocation chains are G1-5's)."
+# that built one stops here instead of silently dropping the chain. The collector passes `gc_trail_chain` (src/pl-gccompact.jl).
+"The default chain handler of `compact_trail`, for a trail that heads no relocation chain: an assertion."
 function gc_trail_no_chain(ld::PL_local_data{T}, current::Int, dest::Int)::Nothing where {T}
-    throw(
-        NotPortedError(
-            ld.placeholder,
-            "update_relocation_chain of a trail entry (pl-gc.c:2647)",
-            "G1-5"
-        )
-    )
+    @assert false "compact_trail: trail entry $current heads a relocation chain and no handler was given"
+    return nothing
 end
 
 # PORT: pl-gc.c compact_trail

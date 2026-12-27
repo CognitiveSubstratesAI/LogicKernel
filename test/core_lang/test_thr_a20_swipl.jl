@@ -110,13 +110,18 @@ end
 end
 
 @testset "THR-A20 r02: markAtomsThreadMessageQueue (pl-thread.c: the thread's own queue, under its gc_mutex)" begin
-    # a thread that has made no queue (the main thread): nothing to mark, no call
+    # the main thread: its queue is the database's (`gd.thread.main_messages`), empty here: no call
     gd, ld = _gd_ld()
     @test ld.thread_messages === nothing
     seen = Any[]
     @test LK.markAtomsThreadMessageQueue(ld, r -> push!(seen, r)) === nothing
     @test isempty(seen)
     @test LK.markAtomsThreadMessageQueue(ld) === nothing
+    # an engine with no database and no queue of its own: nothing to mark
+    ld.GD = nothing
+    @test LK.markAtomsThreadMessageQueue(ld, r -> push!(seen, r)) === nothing
+    @test isempty(seen)
+    ld.GD = gd
     # a queue: every message once, head first; gc_mutex held in the callback (simpleMutexLock(&q->gc_mutex)), the queue's own mutex not
     q, recs = _thread_queue(ld, :ta, :tb)
     ld.thread_messages = q

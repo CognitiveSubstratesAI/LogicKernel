@@ -37,7 +37,7 @@ end
 function _r1_filled()
     gd, ld, s, rd = _r1_rd("a.")
     LK.clearBuffer(rd)                                   # the read buffer: size 256
-    push!(rd.vt.var_buffer, LK.variable(UInt8[0x58], 1, 0, 1, 0, 1, false))
+    push!(rd.vt.var_buffer, LK.variable(UInt8[0x58], 1, 0, 1, 0, LK.consVarInfo(1), false))
     rd.vt.var_hash_size = 4
     rd.vt.var_buckets = [0, 0, 0, 0]
     push!(rd.op.out_queue, LK.out_entry(0, 1200))
@@ -62,7 +62,7 @@ end
         length(rd.vt.var_buckets) == 4
     @test length(rd.op.out_queue) == 1 && length(rd.op.side_queue) == 1
     @test rd.term_stack.allocated == 2 && rd.term_stack.top == 2 &&
-        length(rd.term_stack.words) == 2
+        length(rd.term_stack.terms) == 2
     @test LK.free_read_data(rd) === nothing
     @test rd._rb.size == 0
     @test isempty(rd._rb.base)
@@ -73,7 +73,7 @@ end
     @test isempty(rd.vt.var_buckets)
     @test isempty(rd.op.out_queue)
     @test isempty(rd.op.side_queue)
-    @test isempty(rd.term_stack.words) && isempty(rd.term_stack.vars)
+    @test isempty(rd.term_stack.terms)
     @test rd.term_stack.allocated == 0
     @test rd.term_stack.top == 0
     # freed twice: nothing left to free
@@ -82,7 +82,8 @@ end
     # a freed read data is used again: the buffer starts as init_read_data's
     LK.clearBuffer(rd)
     @test rd._rb.size == 256
-    @test LK.alloc_term(rd) == 1
+    t = LK.alloc_term(rd)
+    @test t != 0 && rd.term_stack.terms == [t] && rd.term_stack.top == 1
     LK.Sclose(s)
 end
 
@@ -122,7 +123,7 @@ function _r1_frame(kind, functor, bf)
     cs = LK.cterm_state{_R1}(rd, 0, 0, 0, 0)
     return LK.pframe{_R1}(
         nothing, 0, 0, cs, LK.op_entry{_R1}(), 1200, 0, kind, LK.AF_OPERAND, LK.REDUCE_LEFT,
-        0, functor, 3, 0, 0, 0, bf, 7, 8, "", 0, 0
+        0, functor, 3, 0, 0, nothing, 0, 0, 0, bf, 7, 8, "", 0, 0, 0, 0, 0
     )
 end
 

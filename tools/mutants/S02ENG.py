@@ -1,7 +1,7 @@
 # ORIGINAL: S02-ENG's mutant list — no swipl-devel counterpart.
 # tools/mutants/S02ENG.py — the mutation battery of S02-ENG (src/pl-thread.jl, block "S02-ENG": `$engine_create` (pl_engine_create3_va),
 # pl_engine_destroy1_va, pl_engine_next2_va, pl_engine_post2_va, pl_engine_post3_va, pl_engine_fetch1_va, pl_is_engine1_va, and the helpers
-# interactor_post_answer, interactor_post_answer_nolock, _unify_handle_id, _lock_interactor!; the registration rows of
+# interactor_post_answer, interactor_post_answer_nolock, unify_thread_id, _lock_interactor!; the registration rows of
 # `PL_predicates_from_thread`; src/pl-prims.jl `swi_statistics` (engines, engines_created); src/pl-error.jl `PL_existence_error3`),
 # run ONCE, in CI (.github/workflows/mutation.yml).
 # Format: tools/mutants/THRA24.py's: `id`, `file`, `old` (must occur EXACTLY once in its file), `new`, `targets`.
@@ -48,7 +48,7 @@ def M(n, what, old, new, targets=None, file=TH):
 _ROWS = [
     # ---- $engine_create (r02, r03) ----
     ("create: the stack limit is bytes / 4 (KILL r02)",
-     "limit = min(stack ÷ 8, typemax(Int) >> 8)", "limit = min(stack ÷ 4, typemax(Int) >> 8)", None, TH),
+     "        ld.stacks_limit = min(info.stack_limit ÷ 8, typemax(Int) >> 8)", "        ld.stacks_limit = min(info.stack_limit ÷ 4, typemax(Int) >> 8)", None, TH),
     ("create: the test of a given stack limit is inverted (KILL r02)",
      "    if stack != 0\n        attrs.stack_limit = stack", "    if stack == 0\n        attrs.stack_limit = stack", None, TH),
     ("create: the option stack_limit is not read (KILL r02)",
@@ -56,9 +56,9 @@ _ROWS = [
     ("create: the option alias is not read (KILL r02)",
      "alias = vals[2] === nothing ? nothing : vals[2]::T", "alias = nothing", None, TH),
     ("create: the limit of the creator is halved (KILL r02)",
-     "        limit = ld.stacks_limit\n    end", "        limit = ld.stacks_limit ÷ 2\n    end", None, TH),
+     "        attrs.stack_limit = _stack_limit_bytes(ld) ", "        attrs.stack_limit = _stack_limit_bytes(ld) ÷ 2 ", None, TH),
     ("create: the engine's stack limit is not stored (KILL r02)",
-     "    new.stacks_limit = limit\n", "", None, TH),
+     "        attrs.stack_limit = stack ", "        nothing ", None, TH),
     ("create: the record is not marked as an engine (KILL r02)",
      "info.is_engine = true ", "info.is_engine = false", None, TH),
     ("create: the handle is not marked as an interactor (KILL r02)",
@@ -70,8 +70,8 @@ _ROWS = [
     ("create: the alias is made for a thread, not an engine (KILL r02)",
      "aliasThread!(ld, info.pl_tid, mk_sym(T, :engine), alias)", "aliasThread!(ld, info.pl_tid, mk_sym(T, :thread), alias)", None, TH),
     ("create: a refused alias leaves the engine alive (KILL r02)",
-     "            destroy_interactor!(gd, th, false, false)\n            return FFALSE\n        end\n    end\n\n    if !_unify_handle_id",
-     "            return FFALSE\n        end\n    end\n\n    if !_unify_handle_id", None, TH),
+     "            destroy_interactor!(gd, th, false, false)\n            return FFALSE\n        end\n    end\n\n    if !unify_thread_id",
+     "            return FFALSE\n        end\n    end\n\n    if !unify_thread_id", None, TH),
     ("create: the uninstantiation error test is inverted (KILL r02)",
      "        destroy_interactor!(gd, th, false, false)\n        if PL_exception(ld, 0) == 0\n",
      "        destroy_interactor!(gd, th, false, false)\n        if PL_exception(ld, 0) != 0\n", None, TH),
@@ -199,27 +199,27 @@ _ROWS = [
     ("engine_fetch: the error names a different term (KILL r04)",
      "PL_unify_atom(ld, exv, mk_sym(T, :delivery))", "PL_unify_atom(ld, exv, mk_sym(T, :delivered))", None, TH),
     ("engine_fetch: the error's third argument is not unified (KILL r04)",
-     "        _unify_handle_id(ld, exv + 1, info) &&\n", "        true &&\n", None, TH),
+     "        unify_thread_id(ld, exv + 1, info) &&\n", "        true &&\n", None, TH),
     ("engine_fetch: the message is for engine_post/2 only (KILL r04)",
      "\"engine_fetch\", 1, \"Use engine_post/2,3\"", "\"engine_fetch\", 1, \"Use engine_post/2\"", None, TH),
     # ---- helpers (r02, r04, r06) ----
-    ("_unify_handle_id: the alias is not preferred (KILL r02)",
-     "name = info.alias !== nothing ? info.alias::T : th.symbol::T ", "name = th.symbol::T ", None, TH),
-    ("_unify_handle_id: the test of the alias is inverted (KILL r02)",
-     "name = info.alias !== nothing ? info.alias::T : th.symbol::T", "name = info.alias === nothing ? info.alias::T : th.symbol::T", None, TH),
+    ("unify_thread_id: the alias is not preferred (KILL r02)",
+     "    info.alias !== nothing && return PL_unify_atom(ld, id, info.alias::T)", "", None, TH),
+    ("unify_thread_id: the integer id is given (KILL r02)",
+     "    return PL_unify_atom(ld, id, th.symbol::T)\n", "    return PL_unify_integer(ld, id, info.pl_tid)\n", None, TH),
     ("_lock_interactor!: the refusal is a thread error (KILL r06)",
      "PL_permission_error(ld, op, \"engine\", ref)", "PL_permission_error(ld, op, \"thread\", ref)", None, TH),
     # ---- statistics (r02, r07) ----
     ("statistics engines: the finished engines are added (KILL r07)",
-     "v.i = ts.engines_created - ts.engines_finished", "v.i = ts.engines_created + ts.engines_finished", [ENG, SYS], PRIMS),
+     "v.i = (@atomic ts.engines_created) - (@atomic ts.engines_finished)", "v.i = (@atomic ts.engines_created) + (@atomic ts.engines_finished)", [ENG, SYS], PRIMS),
     ("statistics engines_created: reads the finished counter (KILL r07)",
-     "v.i = _query_gd(ld).thread.engines_created", "v.i = _query_gd(ld).thread.engines_finished", [ENG, SYS], PRIMS),
+     "v.i = @atomic _query_gd(ld).thread.engines_created", "v.i = @atomic _query_gd(ld).thread.engines_finished", [ENG, SYS], PRIMS),
     # ---- PL_existence_error3 (r04; sort/4 and the dict predicates call it) ----
     ("PL_existence_error3: the object and the container are swapped (KILL r04)",
      "_err_atom(ld, type), obj, in\n    )", "_err_atom(ld, type), in, obj\n    )", [ENG, A24, SORT, DICT], ERR),
     ("PL_existence_error3: the predicate and the message are not given (KILL r04)",
-     "return _PL_error_close!(ld, caller, fid, except, formal, swi, pred, arity, msg)\nend\n\n# PORT: pl-error.c PL_error as PL_shell_signalled_error",
-     "return _PL_error_close!(ld, caller, fid, except, formal, swi, \"\", 0, \"\")\nend\n\n# PORT: pl-error.c PL_error as PL_shell_signalled_error",
+     "return _PL_error_close!(ld, caller, fid, except, formal, swi, pred, arity, msg)\nend\n\n# PORT: pl-error.c PL_error as PL_not_implemented_proc",
+     "return _PL_error_close!(ld, caller, fid, except, formal, swi, \"\", 0, \"\")\nend\n\n# PORT: pl-error.c PL_error as PL_not_implemented_proc",
      [ENG, A24, SORT, DICT], ERR),
     # ---- registration (r01) ----
     ("registration: engine_post/3 is registered with arity 4 (KILL r01)",   # arity 2 (the earlier row) registers engine_post/2 twice and trips registerBuiltins!'s `is not a new procedure` assert at every setup

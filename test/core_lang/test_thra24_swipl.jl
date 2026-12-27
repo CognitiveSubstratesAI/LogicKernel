@@ -91,7 +91,7 @@ end
 @testset "THR-A24 r01 thread_max and resizeThreadMax! (pl-thread.c:1675-1687, alloc_thread)" begin
     gd, ld = _gd_ld()
     ts = gd.thread
-    @test ts.thread_max == 4 && ts.engines_finished == 0           # GD->thread.thread_max = 4
+    @test ts.thread_max == 4 && (@atomic ts.engines_finished) == 0           # GD->thread.thread_max = 4
     i2 = LK.alloc_thread(gd)
     i3 = LK.alloc_thread(gd)
     @test (i2.pl_tid, i3.pl_tid) == (2, 3) && ts.thread_max == 4
@@ -145,6 +145,15 @@ end
         @test ts.infos[1].has_tid && !e4.thread_info.has_tid
         @test ts.thread_max == 8                                    # the id 4 doubled the count
         LK.TLD_set_LD(nothing)
+        # an engine copies the main thread's data, whatever engine makes it (pl-thread.c:6964; swipl 10.1.20 asked: false, not the thread's true)
+        LK._set_main_engine!(gd, ld)
+        @test ts.infos[1].thread_data === ld
+        e4.prolog_flag_occurs_check = LK.OCCURS_CHECK_TRUE
+        e4.arith_max_rational_size = 77
+        en = LK.PL_create_engine(e4)
+        @test en.prolog_flag_occurs_check === LK.OCCURS_CHECK_FALSE
+        @test en.arith_max_rational_size == ld.arith_max_rational_size != 77
+        @test LK.PL_destroy_engine(en)
         # the attributes
         e5 = LK.PL_create_engine(ld, LK.PL_thread_attr(alias="eng"))
         @test e5.thread_info.alias !== nothing &&
@@ -224,7 +233,7 @@ end
         @test h.interactor_mutex isa ReentrantLock && h.flags & LK.TH_IS_INTERACTOR != 0
         @test !info.has_tid && LK.GLOBAL_LD() === nothing
         @test LK.activate_interactor(h) === e
-        @test LK.GLOBAL_LD() === e && info.has_tid && info.tid == LK._os_gettid()
+        @test LK.GLOBAL_LD() === e && info.has_tid && info.tid == LK.gettid()
         # suspend with no engine to go back to
         @test LK.suspend_interactor(nothing, h) === nothing
         @test LK.GLOBAL_LD() === nothing && !info.has_tid
@@ -271,6 +280,11 @@ end
         @test _formal(ld) == ["type_error", "engine", "main"]
         @test LK.get_interactor(gd, ld, tm, false) === nothing
         @test LK.PL_exception(ld, 0) == 0
+        # `[]` is no text atom (swipl 10.1.20: type_error(engine, []))
+        tl = LK.PL_new_term_ref(ld)
+        LK.PL_put_nil(ld, tl)
+        @test LK.get_interactor(gd, ld, tl, true) === nothing
+        @test _formal(ld)[1:2] == ["type_error", "engine"]
         # a handle that is no interactor: a thread's
         i3 = LK.alloc_thread(gd)
         h3 = LK.create_thread_handle(gd, i3)
@@ -296,13 +310,24 @@ end
         @test LK.PL_exception(ld, 0) == 0
         # by its alias, once its record is gone: the handle is found by the engine's id
         ts.infos[info.pl_tid] = nothing                             # h.info stays nothing
+        h.alias = info.alias                                        # as `done_interactor!` leaves it
         @test LK.get_interactor(gd, ld, ta, true) === h
         @test LK.PL_exception(ld, 0) == 0
-        @test LK._symbol_of_tid(gd, info.pl_tid) === h.symbol
-        @test LK._symbol_of_tid(gd, 1) === nothing                  # the main thread: no handle
-        @test LK._symbol_of_tid(gd, 99) === nothing                 # no such thread
+        al = info.alias
+        @test LK._symbol_of_tid(gd, info.pl_tid, al) === h.symbol
+        @test LK._symbol_of_tid(gd, 1, _sym(:main)) === nothing     # the main thread: no handle
+        @test LK._symbol_of_tid(gd, 99, al) === nothing             # no such thread
+        # another thread has the id now: the alias still names the engine that has ended
+        other = LK.alloc_thread(gd)
+        LK.create_thread_handle(gd, other)
+        ts.infos[info.pl_tid] = other
+        @test LK._symbol_of_tid(gd, info.pl_tid, al) === h.symbol
+        @test LK.get_interactor(gd, ld, ta, true) === h
+        other.status = LK.PL_THREAD_RUNNING
+        @test LK.get_thread(ld, ta, false) === nothing              # no thread: `er->info` is NULL
         ts.infos[info.pl_tid] = info
-        @test LK._symbol_of_tid(gd, info.pl_tid) === h.symbol       # from its record
+        h.alias = nothing
+        @test LK._symbol_of_tid(gd, info.pl_tid, al) === h.symbol   # from its record
     end
 end
 
@@ -318,7 +343,7 @@ end
         @test h.flags & LK.TH_INTERACTOR_DONE != 0 && h.flags & LK.TH_IS_INTERACTOR != 0
         @test h.alias !== nothing && LK.sym_key(h.alias) == _key(:eng)     # copied from the record
         @test h.info === nothing
-        @test ts.engines_finished == 1
+        @test (@atomic ts.engines_finished) == 1
         @test ts.infos[tid] === nothing && info.status == LK.PL_THREAD_UNUSED
         @test LK.GLOBAL_LD() === nothing
         # the alias stays valid for the last engine_next/2
@@ -329,7 +354,7 @@ end
         e2, info2, h2 = _interactor!(gd, ld)
         LK.activate_interactor(h2)
         LK.done_interactor!(gd, h2)
-        @test h2.alias === nothing && h2.info === nothing && ts.engines_finished == 2
+        @test h2.alias === nothing && h2.info === nothing && (@atomic ts.engines_finished) == 2
         @test h2.flags & LK.TH_INTERACTOR_DONE != 0
     end
 end
@@ -343,9 +368,9 @@ end
         mx = h.interactor_mutex
         @test mx isa ReentrantLock
         h.flags |= LK.TH_INTERACTOR_NOMORE | LK.TH_INTERACTOR_DONE
-        h.interactor_package = LK.record{_P}(1, 0, UInt8[], _P[])
+        h.interactor_package = LK.record{_P}(1, 0, UInt32(0), UInt8[], _P[])
         @test LK.destroy_interactor!(gd, h, true, false) === nothing
-        @test ts.engines_finished == 1
+        @test (@atomic ts.engines_finished) == 1
         @test h.info === nothing
         @test info.status == LK.PL_THREAD_UNUSED && ts.infos[tid] === nothing
         @test !haskey(ts.thread_table, _key(:eng)) && h.alias === nothing
@@ -356,7 +381,7 @@ end
         @test LK.GLOBAL_LD() === nothing
         # a second call: no record, nothing counted
         @test LK.destroy_interactor!(gd, h, true, false) === nothing
-        @test ts.engines_finished == 1 && h.info === nothing
+        @test (@atomic ts.engines_finished) == 1 && h.info === nothing
         # unlock = true releases the lock `engine_destroy` took
         e2, info2, h2 = _interactor!(gd, ld)
         mx2 = h2.interactor_mutex
@@ -364,7 +389,7 @@ end
         @test islocked(mx2)
         LK.destroy_interactor!(gd, h2, true, true)
         @test !islocked(mx2) && h2.interactor_mutex === nothing
-        @test ts.engines_finished == 2
+        @test (@atomic ts.engines_finished) == 2
         # unlock = false leaves the lock where it is
         e3, info3, h3 = _interactor!(gd, ld)
         mx3 = h3.interactor_mutex
@@ -372,14 +397,14 @@ end
         LK.destroy_interactor!(gd, h3, true, false)
         @test islocked(mx3) && h3.interactor_mutex === nothing
         unlock(mx3)
-        @test ts.engines_finished == 3
+        @test (@atomic ts.engines_finished) == 3
         # after done_interactor!: the engine is gone already, nothing is counted again, DONE is cleared, the alias is removed
         e4, info4, h4 = _interactor!(gd, ld, LK.PL_thread_attr(alias="eng4"))
         LK.activate_interactor(h4)
         LK.done_interactor!(gd, h4)
-        @test ts.engines_finished == 4 && haskey(ts.thread_table, _key(:eng4))
+        @test (@atomic ts.engines_finished) == 4 && haskey(ts.thread_table, _key(:eng4))
         LK.destroy_interactor!(gd, h4, true, false)
-        @test ts.engines_finished == 4
+        @test (@atomic ts.engines_finished) == 4
         @test h4.flags == LK.TH_IS_INTERACTOR
         @test !haskey(ts.thread_table, _key(:eng4)) && h4.alias === nothing
         @test !LK.holdsLock(gd, LK.L_THREAD)
@@ -439,6 +464,38 @@ end
     from.debugstatus_tracing = false
     @test LK.copy_debug_mode!(to, from) === nothing
     @test to.debugstatus_debugging && !to.debugstatus_tracing
+end
+
+# pl-thread.c:1484-1488: `discard_thread` calls `destroy_interactor(h, true, false)` for an engine; the thread of `start_thread_gc_thread` reaches it
+@testset "S13GCLIFT r01 a dropped engine is destroyed by the collector of handles (pl-thread.c:1484-1550)" begin
+    _clean() do
+        gd, ld = _gd_ld()
+        ts = gd.thread
+        e, info, h = _interactor!(gd, ld)
+        e2, info2, h2 = _interactor!(gd, ld)
+        n = @atomic ts.engines_finished
+        LK.release_thread_handle(gd, h.symbol)                      # the atom of the engine is collected: gc_thread starts the task
+        LK.release_thread_handle(gd, h2.symbol)
+        @test ts.thread_gc_running
+        for _ in 1:1000
+            ts.thread_gc_running || break
+            yield()
+        end
+        @test !ts.thread_gc_running && ts.gced_threads === nothing  # the task came to its end
+        @test (@atomic ts.engines_finished) == n + 2
+        @test h.info === nothing && h2.info === nothing
+        @test info.status == LK.PL_THREAD_UNUSED && info2.status == LK.PL_THREAD_UNUSED
+        @test ts.handles[h.serial] === nothing && ts.handles[h2.serial] === nothing
+        # a later handle finds a collector that can start again
+        _, info3, h3 = _interactor!(gd, ld)
+        LK.release_thread_handle(gd, h3.symbol)
+        for _ in 1:1000
+            ts.thread_gc_running || break
+            yield()
+        end
+        @test !ts.thread_gc_running && (@atomic ts.engines_finished) == n + 3
+        @test info3.status == LK.PL_THREAD_UNUSED
+    end
 end
 
 @testset "THR-A24 r10 attachConsole (pl-thread.c:7026-7040)" begin

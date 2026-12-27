@@ -173,11 +173,11 @@ end
     @test LK.PL_exception(ld, 0) == 0
     gd.bootsession = false
     # the saved reference reads back as the atom `<saved-thread-handle>`, no blob, no handle
-    a = LK.load_thread(gd, nothing)
-    @test LK.sym_text(a) == "<saved-thread-handle>"
-    @test LK.sym_key(a) == LK.sym_key(LK.load_thread(gd, nothing))
-    @test !LK.is_blob(a)
-    @test LK.symbol_thread_handle(gd, a) === nothing
+    a = LK.load_thread(ld, nothing)
+    x = LK.atomValue(gd.atoms, a)                               # name: `length` bytes, then the text blob's NUL padding
+    @test x.name[1:x.length] == codeunits("<saved-thread-handle>")   # PL_new_atom (pl-thread.c load_thread)
+    @test a == LK.load_thread(ld, nothing)
+    @test LK.atomValue(gd.atoms, a).type === LK.text_atom
 end
 
 @testset "THR-A23 r05 gc_thread and release_thread_handle (pl-thread.c:1560-1600)" begin

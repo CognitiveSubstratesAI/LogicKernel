@@ -19,7 +19,7 @@
 #   * `clean_prolog_flag(saved)` in push_prolog_flag's refused branch: dropping it only leaves an unreferenced copy
 #     (its oneof count one too high); no row reads the count, so no verdict is claimed.
 TP = ["test/core_lang/test_push_flag_swipl.jl"]
-TARGETS = TP                                        # the baseline's targets (mutate_ci.py plan reads TARGETS)
+TARGETS = TP + ["test/core_lang/test_s13agcr6_swipl.jl"]   # the baseline's targets (mutate_ci.py plan reads TARGETS)
 P = "src/os/pl-prologflag.jl"
 FLI = "src/pl-fli.jl"
 MUTANTS = [
@@ -28,7 +28,7 @@ MUTANTS = [
          old="    if (prev.flags & FF_PUSH_ABSENT) != 0\n",
          new="    if false\n"),
     dict(id="F2-A2 the pop of an absent flag does not delete it from the table (KILL pf13)", file=P, targets=TP,
-         old="        deletePrologFlag!(gd, w)\n",
+         old="        deletePrologFlag!(tab, w)\n",
          new="        nothing\n"),
     dict(id="F2-A3 the push of an absent flag stores no absent frame (KILL pf13)", file=P, targets=TP,
          old="    nf.pushed = absent\n",
@@ -43,7 +43,7 @@ MUTANTS = [
          old="f.t, f.oneof, nothing)   # *copy = *f; copy->pushed = NULL",
          new="f.t, f.oneof, f.pushed)   # *copy = *f; copy->pushed = NULL"),
     dict(id="F2-A7 copy_prolog_flag shares no record of a term flag (KILL pf30)", file=P, targets=TP,
-         old="        copy.t = PL_duplicate_record(f.t::record{T})\n",
+         old='        copy.t = PL_duplicate_record(ld, f.t::record{T})\n',
          new="        copy.t = nothing\n"),
     # ── put_saved_flag_value ──
     dict(id="F2-B1 a saved float comes back changed (KILL pf26)", file=P, targets=TP,
@@ -81,9 +81,9 @@ MUTANTS = [
     dict(id="F2-D4 pop restores no saved value (KILL pf01)", file=P, targets=TP,
          old="        rc = set_flag_value(gd, ld, f, m, k, restore)\n",
          new="        rc = true\n"),
-    dict(id="F2-D5 ensure_local_flag answers a copy: the write goes to a copy, not to the flag (KILL pf01)", file=P, targets=TP,
-         old="ensure_local_flag(k::T, f::prolog_flag{T}) where {T} = f\n",
-         new="ensure_local_flag(k::T, f::prolog_flag{T}) where {T} = copy_prolog_flag(f)\n"),
+    dict(id="F2-D5 ensure_local_flag answers a copy that is in no table: the write goes to it, not to the flag (KILL pf01)", file=P, targets=TP,
+         old="        f = copy_prolog_flag(ld, f)\n        register_local_flag(ld, k, f)\n        PL_register_atom(ld, k)                             # the partner is freeSymbolPrologFlagTable\n    end\n    return f\n",
+         new="        f = copy_prolog_flag(ld, f)\n    end\n    return f\n"),
     dict(id="F2-D6 the absent frame has no FF_PUSH_ABSENT bit (KILL pf13)", file=P, targets=TP,
          old="FT_INTEGER | FF_PUSH_ABSENT",
          new="FT_INTEGER"),
@@ -91,8 +91,8 @@ MUTANTS = [
          old="new_prolog_flag(ld, value, FT_FROM_VALUE)",
          new="new_prolog_flag(ld, value, FT_ATOM)"),
     dict(id="F2-D8 the flag a push creates gets no slot in the table: current_prolog_flag cannot find it (KILL pf13)", file=P, targets=TP,
-         old="    push!(tab.names, k)\n    tab.slot[w] = length(tab.entries)\n    return true\n",
-         new="    push!(tab.names, k)\n    return true\n"),
+         old="        register_local_flag(ld, k, nf)\n        PL_register_atom(ld, k)                                 # the partner is pop_prolog_flag\n        return true\n",
+         new="        PL_register_atom(ld, k)                                 # the partner is pop_prolog_flag\n        return true\n"),
     dict(id="F2-D9 pop_prolog_flag is registered with arity 2 (KILL pf01)", file=P, targets=TP,
          old="PL_extension(\"pop_prolog_flag\", 1,",
          new="PL_extension(\"pop_prolog_flag\", 2,"),
@@ -104,8 +104,8 @@ MUTANTS = [
          old="    setSlotValue!(ld, t + 1, mk_gnd(T, f))\n",
          new="    setSlotValue!(ld, t + 1, mk_gnd(T, f + 1.0))\n"),
     # ── equivalent ──
-    dict(id="F2-EQ1 the pop of an absent flag does not clean the removed flag", file=P, targets=TP,
-         old="        clean_prolog_flag(f)\n        return true\n",
-         new="        return true\n",
-         equivalent="src/os/pl-prologflag.jl:1884-1893 (deletePrologFlag! :1891, clean_prolog_flag :1892): after deletePrologFlag! the table slot is emptied and not reused, so the flag `f` is unreachable; clean_prolog_flag(f) resets only f's own fields (:1148-1152) and drops its oneof reference (:1154-1160); RE-OPEN IF push of an absent flag can attach a oneof, or if the table reuses the slot."),
+    dict(id="F2-EQ1 the pop of an absent flag does not clean the removed flag: its atom keeps the reference (KILL s13agcr6 push/pop absent)",
+         file=P, targets=TP + ["test/core_lang/test_s13agcr6_swipl.jl"],
+         old="            clean_prolog_flag(ld, f)\n            PL_unregister_atom(ld, k)\n            return true\n",
+         new="            PL_unregister_atom(ld, k)\n            return true\n"),
 ]

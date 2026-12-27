@@ -299,7 +299,10 @@ const _WF_UNDEF_PINNED = [
 ]
 
 "The tries of `gd` whose compiled clause holds a `T_DELAY` with a node operand (pl-trie.c `trie_clause_refers_to_nodes`)."
-_wf_delay_tries(gd) = [tr for tr in gd.tries if LK.trie_clause_refers_to_nodes(tr)]
+_wf_delay_tries(gd) = [
+    tr for tr in (LK.trie_entry(gd.tries, i) for i in eachindex(gd.tries)) if
+    tr !== nothing && LK.trie_clause_refers_to_nodes(gd, tr)
+]
 
 "The driver's answer line for the case `id` with the encoded answer `body`."
 _wf_line(id::String, body::String) = "t_$id c" * _wf_codes("t_$id") * "/1(" * body * ")"
@@ -342,7 +345,7 @@ end
     trs = _wf_delay_tries(gd2)
     @test !isempty(trs)
     for tr in trs
-        LK.set_trie_clause_general_undefined(tr.clause_cref.clause)
+        LK.set_trie_clause_general_undefined(gd, tr.clause_cref.clause)
     end
     @test isempty(_wf_delay_tries(gd2))
     # wf45 is the one HAND-WRITTEN expectation of this file: swipl cannot be asked (the state needs the internal discard of a

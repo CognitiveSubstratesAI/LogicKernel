@@ -99,12 +99,16 @@ _l6_pairs(ld, p::Int) = [
         @test LK.compare_dict_entry(ld, d1 + 2, d1 + 4) == -1
         @test LK.compare_dict_entry(ld, d1 + 4, d1 + 2) == 1
         @test LK.compare_dict_entry(ld, d1 + 2, d1 + 2) == 0
-        # term stack: `base` is the (1-based) index of the first KEY, pair p's key is at base + 2p (pl-read.jl passes
-        # `argv + 1` to dict_order_term_refs); the values (0) sit between the keys
-        words = UInt64[0, ks[3], 0, ks[1], 0, ks[2]]
-        @test LK.compare_term_refs(words, 2, 0, 1) == 1               # ks[3] > ks[1]
-        @test LK.compare_term_refs(words, 2, 1, 2) == -1              # ks[1] < ks[2]
-        @test LK.compare_term_refs(words, 2, 2, 2) == 0
+        # the reader's term stack: `av` is the (1-based) index of the first KEY's reference, pair p's key is at av + 2p
+        # (pl-read.jl passes `argv + 1` to dict_order_term_refs); the values (0) sit between the keys
+        t0 = LK.PL_new_term_refs(ld, 6)
+        terms = [t0 + i for i in 5:-1:0]                              # the handles are not in the order of the slots
+        for (t, w) in zip(terms, UInt64[0, ks[3], 0, ks[1], 0, ks[2]])
+            ld.slots[t + 1] = w
+        end
+        @test LK.compare_term_refs(ld, terms, 2, 0, 1) == 1           # ks[3] > ks[1]
+        @test LK.compare_term_refs(ld, terms, 2, 1, 2) == -1          # ks[1] < ks[2]
+        @test LK.compare_term_refs(ld, terms, 2, 2, 2) == 0
         @test LK._scalar_to_cmp(UInt64(1), UInt64(2)) == -1 &&
             LK._scalar_to_cmp(UInt64(2), UInt64(2)) == 0
         @test LK._scalar_to_cmp(UInt64(3), UInt64(2)) == 1

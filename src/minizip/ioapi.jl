@@ -73,8 +73,8 @@ abstract type ZipSource{H} end
 struct ZFileSource <: ZipSource{IOSTREAM} end
 
 # pl-zip.c 316 `zstream_functions`: a Prolog stream the caller holds; `ld` is for `PL_release_stream` (DIVERGES: 4).
-struct ZStreamSource{LD} <: ZipSource{IOSTREAM}
-    ld::LD
+mutable struct ZStreamSource{LD} <: ZipSource{IOSTREAM}
+    ld::LD                                  # the thread that closes: `_zip_closer!` (src/pl-zip.jl)
 end
 
 # pl-zip.c 433 `zmem_functions`: a memory region.

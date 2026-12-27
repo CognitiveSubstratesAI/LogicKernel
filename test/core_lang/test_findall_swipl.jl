@@ -251,7 +251,7 @@ end
 function _rec_round(ld, w)
     t = LK.PL_new_term_ref(ld)
     ld.slots[t + 1] = w
-    r = LK.compileTermToHeap(ld, t)
+    r = LK.compileTermToHeap(ld, t, LK.R_NOLOCK)
     out = LK.PL_new_term_ref(ld)
     g0 = ld.gTop
     @test LK.copyRecordToGlobal(ld, out, r)
@@ -336,7 +336,7 @@ _rec_out(ld, out) = _rcanonical(lk_answer(ld, out))
     LK._bind_const!(ld, pb + 2, _rec_aw(ld, "b"))
     t = LK.PL_new_term_ref(ld)
     ld.slots[t + 1] = _rec_gw(pb)
-    r = LK.compileTermToHeap(ld, t)
+    r = LK.compileTermToHeap(ld, t, LK.R_NOLOCK)
     LK.Undo!(ld, m)
     @test ld.gstack[pb + 2] == 0                        # the binding undone
     a, b = LK.PL_new_term_ref(ld), LK.PL_new_term_ref(ld)

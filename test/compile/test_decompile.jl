@@ -129,7 +129,8 @@ end
         # pairs equal under Julia's `==` or in text, which must stay apart
         pairs = [
             (_dg(1), _dg(1.0)), (mk_nil(_D), _ds("[]")), (_dg("abc"), _ds(:abc)),
-            (_dg(-0.0), _dg(0.0)), (_dg(2^56 - 1), _dg(2^56)),
+            (_dg(-0.0), _dg(0.0)), (_dg(2^55 - 1), _dg(2^55)),
+            (_dg(2^56 - 1), _dg(2^56)),
             (_dg(big(2)^70), _dg(2.0^70)),
             (_dg(Rational{BigInt}(1 // 3)), _dg(1 / 3)), (_dg(true), _dg(1)),
             (_dg([1.0]), _dg(1.0)), (_dg(""), _ds(""))
@@ -196,7 +197,7 @@ end
             cl = _dclause(h)
             @test sort(_dliteral_refs(cl)) == 1:length(cl.literals)   # no orphan, none twice
             for i in 0:(nchildren(h) - 2)
-                @test LK.argKey(LK.Code(cl, 1), i) == ix_key(_DLD, child(h, i + 2))
+                @test LK.argKey(_DGD, LK.Code(cl, 1), i) == ix_key(_DLD, child(h, i + 2))
             end
         end
     end
@@ -208,8 +209,8 @@ end
         @test [cl.codes[1], cl.codes[3]] == [LK.H_ATOM, LK.H_ATOM]
         @test lk_value(cl.literals[1]) === true                   # the value itself
         @test lk_value(cl.literals[2]) == [1.0, 2.0]
-        @test LK.argKey(LK.Code(cl, 1), 0) == ix_key(_DLD, t)
-        @test LK.argKey(LK.Code(cl, 1), 1) == ix_key(_DLD, v)
+        @test LK.argKey(_DGD, LK.Code(cl, 1), 0) == ix_key(_DLD, t)
+        @test LK.argKey(_DGD, LK.Code(cl, 1), 1) == ix_key(_DLD, v)
         # matched by `gnd_equal`: `true` is not `1`, `[1.0]` not `1.0` — indexed or not
         pr = ix_pred(_D, :o, 1)
         for x in (_dg(true), _dg(false), _dg([1.0]), _dg(1), _dg(1.0))

@@ -263,7 +263,8 @@ end
     t = ld.tabling
     @test t.component === nothing && t.saved_status === nothing && t.node_pool === nothing
     @test (t.incomplete_tables, t.active_components, t.variant_table) == (0, 0, 0)
-    @test !t.has_scheduling_component && !t.in_answer_completion && !t.in_assert_propagation
+    @test !t.has_scheduling_component && !t.in_answer_completion &&
+        t.in_assert_propagation == 0
     # `delay_list`: the term reference `emptyStacks!` makes for it (`init_delay_list`, TB4; pl-setup.c:1558), the first after the
     # attvar pair (perm + 6), holding the compound `-([])`; it was 0 before TB4 (D-0083). `idg_current` is made by `emptyStacks!` since
     # TB6 (pl-setup.c:1559), the reference after the delay list's argument (perm + 8); it was 0 before (D-0083).
@@ -301,7 +302,7 @@ end
     t.in_assert_propagation = true
     LK.initTabling!(ld)
     @test _ts_restraint(r) == _TS_RESTRAINT_DEFAULTS
-    @test !t.in_assert_propagation
+    @test t.in_assert_propagation == 0
     # setMonotonicMode (pl-tabling.c:11471): lazy sets and eager clears TF_MONOTONIC_LAZY; another atom is domain_error
     @test LK.setMonotonicMode(ld, _tss(:lazy)) && (t.flags & LK.TF_MONOTONIC_LAZY) != 0
     @test LK.setMonotonicMode(ld, _tss(:eager)) && (t.flags & LK.TF_MONOTONIC_LAZY) == 0
@@ -380,4 +381,23 @@ _ts_overrun(ld, p) = LK.alloc_from_pool(ld, p, 1)
     LK.PL_clear_exception(ld)
     @test @allocated(_ts_overrun(ld, full)) > 0
     LK.PL_clear_exception(ld)
+end
+
+# pl-error.c's typical errors that take no message: each raises its formal and returns false. The expected formals are
+# written from the C source (`ERR_INSTANTIATION`, `ERR_UNINSTANTIATION`, `ERR_RESOURCE` with `ATOM_memory`).
+@testset "pl-error.c: PL_instantiation_error, PL_uninstantiation_error, PL_no_memory" begin
+    gd = LK.PL_global_data{_TS}()
+    ld = LK.PL_local_data{_TS}(gd)
+    t = LK.new_term_ref(ld)
+    @test !LK.PL_instantiation_error(ld, t)
+    @test _ts_formal(ld) == "instantiation_error"
+    LK.PL_clear_exception(ld)
+    @test LK.PL_put_integer(ld, t, 42)
+    @test !LK.PL_uninstantiation_error(ld, t)
+    @test _ts_formal(ld) == "uninstantiation_error(42)"
+    LK.PL_clear_exception(ld)
+    @test !LK.PL_no_memory(ld)
+    @test _ts_formal(ld) == "resource_error(memory)"
+    LK.PL_clear_exception(ld)
+    @test _ts_formal(ld) == "none"
 end

@@ -1,10 +1,11 @@
-# ORIGINAL: S13SG1's mutant list (packages/sgml: the records, the character maps, the content-model engine) — no swipl-devel
-# counterpart. Rows 14 and 15 of the joined tree's list are for xmlns.jl; 16 to 27 are S13LEAFM2's, 28 to 32 S13LEAFM3's.
+# ORIGINAL: S13SG1's mutant list (packages/sgml: the records, the character maps, the content-model engine, the name space
+# lookup) — no swipl-devel counterpart. Rows 16 to 27 are S13LEAFM2's, 28 to 32 S13LEAFM3's.
 # tools/mutants/S13SG1.py. NOT RUN YET (edit-only).
 T = "test/library/test_s13sg1.jl"
 TARGETS = [T]
 M = "packages/sgml/model.jl"
 C = "packages/sgml/charmap.jl"
+X = "packages/sgml/xmlns.jl"
 D = "packages/sgml/dtd.jl"
 P = "packages/sgml/parser_h.jl"
 MUTANTS = [
@@ -37,6 +38,11 @@ MUTANTS = [
          old="Int('A'), Int('Z'), sgml_CH_LCLETTER)", new="Int('A'), Int('Z'), sgml_CH_UCLETTER)"),
     dict(id='S13SG1-13 a range stops one short', file=C, targets=TARGETS,
          old='    for i in from:to\n', new='    for i in from:(to - 1)\n'),
+    dict(id='S13SG1-14 the parser bindings are searched first', file=X, targets=TARGETS,
+         old='    env = p.environments\n    while env !== nothing\n        n = env.xmlns\n',
+         new='    env = p.environments\n    while env !== nothing && p.xmlns === nothing\n        n = env.xmlns\n'),
+    dict(id='S13SG1-15 the prefix starts at the colon', file=X, targets=TARGETS,
+         old='return @view s[7:end]', new='return @view s[6:end]'),
     dict(id='S13SG1-16 the full set takes one more state', file=M, targets=TARGETS,
          old='length(visited.states) >= MAX_VISITED', new='length(visited.states) > MAX_VISITED'),
     dict(id='S13SG1-17 a state seen is visited again', file=M, targets=TARGETS,

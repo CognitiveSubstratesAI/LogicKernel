@@ -56,7 +56,7 @@ MUTANTS = [
          old="    mc_mi = Int(PCc[PC])                            # Module module = code2ptr(Module, *PC++)\n",
          new="    mc_mi = MODULE_user(gd).index\n"),
     dict(id="MOD3a-M2 mcall_cont tests the transparency of the UNRESOLVED definition (KILL b08)", file=W, targets=RUN + TMC,
-         old="        DEF = getProcDefinedDefinition(gd, ld, DEF) # DEF = trapUndefined(DEF)\n",
+         old="        DEF = trapUndefined(gd, ld, DEF)            # DEF = trapUndefined(DEF)\n",
          new="        nothing\n"),
     # ── pl-comp.c getTargetModule ──
     dict(id="MOD3a-T1 getTargetModule accepts a variable met first (KILL b31, bc)", file=C, targets=COMP,
@@ -86,14 +86,14 @@ MUTANTS = [
          new="    if false\n        Output_1!(ci, B_FUNCTOR, _colon_functor_operand(ci))"),
     # ── pl-comp.c compileClause: P_MFCONTEXT + I_CONTEXT ──
     dict(id="MOD3a-P1 P_MFCONTEXT only for multifile: `qm:H :- B` from user gets no I_CONTEXT (KILL b17, b24, b42, b44, bc p4, p5)", file=C, targets=COMP,
-         old="            (m.index != def.module_ || (proc.definition.flags & P_MULTIFILE) != 0)\n",
-         new="            ((proc.definition.flags & P_MULTIFILE) != 0)\n"),
+         old='            (m.index != sdef.module_ || (proc.definition.flags & P_MULTIFILE) != 0)\n',
+         new='            ((proc.definition.flags & P_MULTIFILE) != 0)\n'),
     dict(id="MOD3a-P2 P_MFCONTEXT not for a multifile predicate (KILL b25, bc multifile pin)", file=C, targets=COMP,
-         old="            (m.index != def.module_ || (proc.definition.flags & P_MULTIFILE) != 0)\n",
-         new="            (m.index != def.module_)\n"),
+         old='            (m.index != sdef.module_ || (proc.definition.flags & P_MULTIFILE) != 0)\n',
+         new='            (m.index != sdef.module_)\n'),
     # ── pl-comp.c decompile, decompileBody ──
     dict(id="MOD3a-K1 decompile skips I_CONTEXT handling (KILL b24, b25, b44)", file=C, targets=DEC,
-         old="    clause.codes[pc] == I_CONTEXT || return pc\n",
+         old="    fetchop(_query_gd(ld), clause.codes, pc) == I_CONTEXT || return pc\n",
          new="    return pc\n"),
     dict(id="MOD3a-K2 I_CALLM/I_DEPARTM decompile without `Module:` (KILL b21, b22, b26, b29)", file=C, targets=DEC,
          old="            build_term!(di, mk_sym(T, :(:)), 2)                 # BUILD_TERM(FUNCTOR_colon2)\n",

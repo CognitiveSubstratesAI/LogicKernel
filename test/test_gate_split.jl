@@ -162,7 +162,10 @@ end
         @test "src/pl-prims.jl" in triggers                          # named by an ALL file
         types(changed; full=false) = lk_term_types(triggers, changed; full=full)[1]
         @test types(String[]) == "chunk"
-        @test types(["src/pl-comp.jl", "docs/architecture.md"]) == "chunk"
+        # a source no ALL file names (src/pl-comp.jl is named by test_clause_vm_swipl.jl and more, so it is a trigger now)
+        @test !("src/pl-bag.jl" in triggers)
+        @test types(["src/pl-bag.jl", "docs/architecture.md"]) == "chunk"
+        @test types(["src/pl-comp.jl", "docs/architecture.md"]) == "all"
         @test types(["src/default_term.jl"]) == "all"                # the term layer
         @test types(["test/core_lang/alt_term.jl"]) == "all"
         @test types(["src/pl-comp.jl", "src/pl-prims.jl"]) == "all"  # a source behind an ALL file

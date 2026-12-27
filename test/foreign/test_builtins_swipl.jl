@@ -363,6 +363,7 @@ if _BSWIPL !== nothing
             theirs, q = _bswipl(goals, mname)
             qualified += q
             ld.prolog_flag_occurs_check = mode
+            LKB.updateAlerted(ld)   # the refresh set_prolog_flag(occurs_check, _) runs (setOccursCheck): LD->slow_unify
             for (i, (name, args)) in enumerate(goals)
                 ours = _bcall(gd, ld, _bproc(gd, name, length(args)), args)
                 k = first(split(ours, '('))
@@ -373,6 +374,7 @@ if _BSWIPL !== nothing
                 )
             end
             ld.prolog_flag_occurs_check = OCCURS_CHECK_FALSE
+            LKB.updateAlerted(ld)   # the refresh set_prolog_flag(occurs_check, _) runs (setOccursCheck): LD->slow_unify
         end
         foreach(b -> println(stderr, "  DIVERGES: ", b), first(bad, 20))
         @test isempty(bad)

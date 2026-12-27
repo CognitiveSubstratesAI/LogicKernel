@@ -3,7 +3,7 @@
 # (`done` counted per handled signal, pl-setup.c:1225-1270 at the pin 18168e62). Run by hand with
 # `tools/mutate.sh run-in-tree tools/mutants/G1FIX10W.py test/core_lang/test_g1c_wiring_swipl.jl -- G1FIX10W-H1`.
 # H1: handleSignals reports one signal fewer than it handled. KILL: the two rows `@test handled == want && handled >= 1` of the testset
-#   "G1-C: raiseGcSignal!, handleSignals and PL_handle_signals" (both, one per call: handleSignals and PL_handle_signals).
+#   "G1-C: raiseSignal, handleSignals and PL_handle_signals" (both, one per call: handleSignals and PL_handle_signals).
 # MEASURED (G1-FIX-10, reference, W alone): BOTH rows fail under H1, test_g1c_wiring_swipl.jl:271 (handleSignals) and :278 (PL_handle_signals),
 #   `Expression: handled == want && handled >= 1`; the unmutated file is 103/103 on reference, alt and alt_interned.
 # TARGETS (audit D-0238): the files that call handleSignals / PL_handle_signals or serve a signal through them (as G1C.py's SIG list).

@@ -100,10 +100,12 @@ MUTANTS = [
          old='''        if latin && !can_demote(t)''',
          new='''        if false && !can_demote(t)'''),
     dict(id="T1-21 PL_unify_text: a character list is a code list", file=X, targets=T,
-         old='''                if type == PL_CODE_LIST                             # EXTEND_SEQ_CODES''',
-         new='''                if true                                             # EXTEND_SEQ_CODES'''),
+         old='''            if type == PL_CODE_LIST
+                for c in cps''',
+         new='''            if true
+                for c in cps'''),
     dict(id="T1-22 PL_unify_text: a string is made an atom", file=X, targets=T,
-         old='''        return PL_unify_atomic(ld, term, mk_gnd(T, _text_string(text)))''',
+         old='''        return PL_unify_atomic(ld, term, w)''',
          new='''        return PL_unify_atom(ld, term, _atom_from_text(T, _text_string(text)))'''),
     dict(id="T1-E4 unify_text_between: a one-character atom is made through its sub-text", file=X, targets=T,
          old='''    if len == 1 && type == PL_ATOM && upto > from''',
@@ -112,8 +114,8 @@ MUTANTS = [
                     "the general path at :606-611, `PL_unify_text` of the sub-text): upstream's branch is a shortcut (pl-text.c unify_text_between)"),
     # ---- PL_get_text's CVT_VARNOFAIL
     dict(id="T1-23 PL_get_text: an unbound term is an error under CVT_VARNOFAIL", file=X, targets=T,
-         old='''    k == DU_CELL && (flags & CVT_VARNOFAIL) != 0 && return PL_init_text()      # canBind(w): GT_ISVAR''',
-         new='''    nothing                                                                    # canBind(w): GT_ISVAR'''),
+         old="    (k == DU_CELL || k == DU_ATTVAR) && (flags & CVT_VARNOFAIL) != 0 &&\n        return PL_init_text()                       # canBind(w): GT_ISVAR\n",
+         new="    nothing\n"),
     dict(id="T1-24 PL_get_text: a partial list is an error under CVT_VARNOFAIL", file=X, targets=T,
          old='''        (flags & CVT_VARNOFAIL) != 0 && result.status == CVT_partial &&
             return PL_init_text()  # GT_ISVAR''',

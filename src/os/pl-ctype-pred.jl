@@ -1,12 +1,11 @@
-# ORIGINAL: the part of src/os/pl-ctype.c that needs the FLI (the character-type predicates and the case/space predicates),
-# split from src/os/pl-ctype.jl, which is loaded before the FLI. The file name has no upstream path of its own (a port of
-# pl-ctype.c lives at src/os/pl-ctype.jl), so it is ORIGINAL; each function keeps its `# PORT: pl-ctype.c <name>` marker.
-# Copyright of the upstream code: Copyright (c)  2011-2026, University of Amsterdam, VU University Amsterdam,
-# SWI-Prolog Solutions b.v. (src/os/pl-ctype.c at 18168e629eab).
-# UPSTREAM-PARTS: swipl-devel src/os/pl-ctype.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/os/pl-ctype.c @ 18168e629eab
+# CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
+#
+# The part of src/os/pl-ctype.c that needs the FLI (the character-type predicates and the case/space predicates), split
+# from src/os/pl-ctype.jl, which is loaded before the FLI: a listed part of a split port (`SPLIT_PORTS`, tools/port_check.jl).
 #
 # CHARACTER TYPES AS PREDICATES (pl-ctype.c), CT1b: `char_type/2` and `code_type/2` and the class tests they run;
 # CT1c: `downcase_atom/2`, `upcase_atom/2`, `string_lower/2`, `string_upper/2`, `normalize_space/2` and the locale's
@@ -382,7 +381,7 @@ function do_char_type(
         PL_is_variable(ld, class) && (do_enum |= ENUM_CLASS)
 
         if do_enum == ENUM_BOTH
-            PL_error(ld, ERR_INSTANTIATION)
+            PL_error(ld, "char_type", 2, "", ERR_INSTANTIATION)
             return FFALSE
         end
 
@@ -398,7 +397,7 @@ function do_char_type(
             na = PL_get_name_arity(ld, class)
             cc = na === nothing ? 0 : char_type_by_name(na[1], na[2])
             if cc == 0
-                PL_error(ld, ERR_TYPE, mk_sym(T, :char_type), class)
+                PL_error(ld, "char_type", 2, "", ERR_TYPE, mk_sym(T, :char_type), class)
                 return FFALSE
             end
             arity = char_types[cc].arity
@@ -508,6 +507,35 @@ function pl_code_type2_va(
     return do_char_type(ld, PL__t0, PL__t0 + 1, PL__ctx, :code)
 end
 
+# PORT: pl-ctype.c iswctype as pl_iswctype2_va
+# (PRED_IMPL("iswctype", 2, iswctype, 0))
+# DIVERGES: upstream has this predicate inside `#if 0` (it is not compiled, and `BeginPredDefs(ctype)` does not list it);
+# it is written here with the same body and, as upstream, NOT registered (`PL_predicates_from_ctype_pred` below has no
+# entry for it). `wctype` and `iswctype` are libc's, through `ccall` (glibc: `wctype_t` is `unsigned long`, `wint_t`
+# `unsigned int`); `_ctype_chars` (src/pl-sys.jl) is `PL_get_chars(A2, &s, CVT_ATOM|CVT_EXCEPTION)`.
+"`iswctype(+Char, +Type)`: does libc's class `Type` hold for the character `Char` (pl-ctype.c, `#if 0` upstream; not registered)."
+function pl_iswctype2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+    chr = PL_get_char_ex(ld, A1, false)
+    chr === nothing && return FFALSE
+    s = _ctype_chars(ld, A2)
+    s === nothing && return FFALSE
+
+    t = ccall((:wctype, LIBC), Culong, (Cstring,), s)
+    if t == 0
+        PL_error(ld, ERR_EXISTENCE, mk_sym(T, :type), A2)
+        return FFALSE
+    end
+
+    return if ccall((:iswctype, LIBC), Cint, (Cuint, Culong), UInt32(chr), t) != 0
+        FTRUE
+    else
+        FFALSE
+    end
+end
+
 # ── the text half of pl-ctype.c (CT1c): the case predicates and normalize_space/2 ───────────────────
 
 # PORT: pl-ctype.c get_chr_from_text as ctype_get_chr_from_text
@@ -522,11 +550,33 @@ function ctype_get_chr_from_text(cps::Vector{Int}, index::Int)::Tuple{Int, Int}
     return (cps[index], index + 1)
 end
 
+# PORT: pl-ctype.c modify_case_latin_1_to_wide
+# DIVERGES: a text that `PL_get_text` gives is UTF-8 here (never ISO Latin-1 or `wchar_t`), so upstream's two encoding
+# branches of `modify_case_atom` are one, and this function (which upstream calls for a Latin-1 text one of whose
+# characters leaves Latin-1: 0xB5 and 0xFF upcase to 0x39C and 0x178) is that one branch. It takes the code points of
+# the text and returns the text of the mapped code points, UTF-8 and not canonical (`PL_unify_text` demotes it where
+# every code point is below 0x100, which is upstream's by-hand Latin-1 result); the buffer is a `Vector{UInt8}`.
+"The text of the code points `cin` mapped to lower (`down`) or upper case, as one wide text (pl-ctype.c)."
+function modify_case_latin_1_to_wide(cin::Vector{Int}, down::Bool)::PL_chars_t
+    bytes = UInt8[]
+    sizehint!(bytes, length(cin))
+    if down
+        for c in cin
+            utf8_put_char(bytes, ftolower(c))
+        end
+    else                                # upcase
+        for c in cin
+            utf8_put_char(bytes, ftoupper(c))
+        end
+    end
+    return PL_chars_t(bytes, length(cin), ENC_UTF8, false)
+end
+
 # PORT: pl-ctype.c modify_case_atom
-# DIVERGES: `modify_case_latin_1_to_wide` is not a function of its own: the Latin-1 text whose mapping leaves Latin-1
-# (the characters 0xB5 and 0xFF upcase to 0x39C and 0x178) is made one text of the mapped code points, and
-# `PL_unify_text` canonicalises it, which is the demotion or widening upstream does by hand. The text is UTF-8 in
-# `PL_chars_t`; its code points are read with `_text_code_points`. `down` and `text_type` are as upstream's.
+# DIVERGES: the Latin-1 text whose mapping leaves Latin-1 and the `wchar_t` text are one branch (see
+# `modify_case_latin_1_to_wide`): `PL_unify_text` canonicalises its result, which is the demotion or widening upstream
+# does by hand. The text is UTF-8 in `PL_chars_t`; its code points are read with `_text_code_points`. `down` and
+# `text_type` are as upstream's.
 "Unify `out` with the text of `in_` mapped to lower (`down`) or upper case, as an atom or a string `text_type` (pl-ctype.c)."
 function modify_case_atom(
     ld::PL_local_data{T}, in_::term_t, out::term_t, down::Bool, text_type::Int
@@ -553,12 +603,7 @@ function modify_case_atom(
             end
         end
     elseif PL_is_variable(ld, out)
-        bytes = UInt8[]
-        sizehint!(bytes, length(cin))
-        for c in cin
-            utf8_put_char(bytes, down ? ftolower(c) : ftoupper(c))
-        end
-        res = PL_chars_t(bytes, length(cin), ENC_UTF8, false)
+        res = modify_case_latin_1_to_wide(cin, down)
         return PL_unify_text(ld, out, 0, res, text_type) ? FTRUE : FFALSE
     else
         PL_error(
@@ -702,10 +747,9 @@ function enc_from_locale(enc::String)::IOENC
 end
 
 # PORT: pl-ctype.c init_locale
-# DIVERGES: the Windows branch (`.UTF-8` for LC_CTYPE) is not written: no Windows platform. Not called at boot: a
-# text stream of this kernel is UTF-8 whatever the locale says (src/os/pl-stream.jl), and the process locale is the
-# host's until `setlocale/3` changes it. `setlocale(3)` is `_libc_setlocale` (src/pl-sys.jl); upstream's DEBUG
-# messages for a failed LC_TIME or LC_COLLATE are dropped.
+# DIVERGES: the Windows branch (`.UTF-8` for LC_CTYPE) is not written: no Windows platform. `setlocale(3)` is
+# `_libc_setlocale` (src/pl-sys.jl); upstream's DEBUG messages for a failed LC_TIME or LC_COLLATE are dropped. Run
+# once in a process, before its first engine (`process_encoding`), as upstream's start-up does.
 "Set the process locale from the environment and answer the encoding of its LC_CTYPE (pl-ctype.c)."
 function init_locale()::IOENC
     rc = ENC_UNKNOWN
@@ -720,6 +764,56 @@ function init_locale()::IOENC
     _libc_setlocale(LC_TIME, "")
     _libc_setlocale(LC_COLLATE, "")
     return rc
+end
+
+# ORIGINAL: `init_locale` for `process_encoding`; the process locale is set by it, so `ansi_locale_init` has nothing left to do.
+"The encoding of the environment's locale, found by `init_locale`."
+function _first_encoding()::IOENC
+    _ANSI_LOCALE_READY[] = true
+    return init_locale()
+end
+
+# ORIGINAL: upstream has one first engine in a process and finds its `LD->encoding` in `initCharTypes` (pl-setup.c:118),
+# before the flags and the streams. Here a process makes any number of databases and engines; the locale is read for the
+# first of them and the answer is kept, so an engine made after a `setlocale/3` gets what the first one got. Not kept in
+# a precompiled image (`OncePerProcess`): the environment is the running process's.
+"The default encoding of the process: that of its locale at the first call."
+const process_encoding = OncePerProcess{IOENC}(_first_encoding)
+
+# PORT: pl-ctype.c initEncoding
+# DIVERGES: `LD` is the calling task's engine (`GLOBAL_LD`); its `encoding` is set when the engine is made
+# (`PL_local_data{T}(gd)`: `process_encoding`), so `init_locale` runs here only for an `ENC_UNKNOWN` cell. A task with no
+# engine gets `process_encoding()`, where upstream returns `ENC_ANSI`: a database's first engine sits in no task's slot,
+# so a task without one may well be working for an engine, whose encoding this is.
+"The encoding of new text streams: `LD->encoding`, found by `init_locale` when it is not set (pl-ctype.c)."
+function initEncoding()::IOENC
+    ld = GLOBAL_LD()
+    ld isa PL_local_data || return process_encoding()       # !HAS_LD
+    return initEncoding(ld)
+end
+# The same for the engine `ld`, the form for a caller that holds its engine: a database's
+# first engine sits in no task's slot.
+function initEncoding(ld::PL_local_data)::IOENC
+    if ld.encoding == ENC_UNKNOWN                           # !LD->encoding
+        if Sys.isapple() && !haskey(ENV, "LANG") && !haskey(ENV, "LC_CTYPE")
+            ENV["LC_CTYPE"] = "UTF-8"                       # #if __APPLE__: putenv("LC_CTYPE=UTF-8")
+        end
+
+        ld.encoding = init_locale()
+    end
+
+    return ld.encoding
+end
+
+# A further method of `initUnicodeAtoms` (src/os/pl-ctype.jl, which is included
+# before the local data's type): the engine `ld` as an argument.
+initUnicodeAtoms(ld::PL_local_data)::Sunicode_atoms_t = ld.unicode_atoms
+
+# PORT: pl-ctype.c initCharTypes
+"Initialise the character types: finds the locale's encoding (pl-ctype.c)."
+function initCharTypes()::Nothing
+    initEncoding()
+    return nothing
 end
 
 # PORT: pl-ctype.c BeginPredDefs as PL_predicates_from_ctype_pred

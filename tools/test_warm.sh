@@ -296,7 +296,8 @@ cmp -s "$T/manifest.bak" "$man"; check "…and the manifest" 0 $?
     "$W" meta-check > "$T/mt_check" 2>&1; check "the meta test files pass on the clean tree" 0 $?
     # the steady state: a clean tree, the daemon warm (the first run after an edit pays a Revise and a
     # JET recompile — minutes; measured 137 s, then 9 s)
-    "$W" file test/static_analysis_fast.jl > /dev/null 2>&1; check "the pre-check passes on the restored tree" 0 $?
+    "$W" file test/static_analysis_fast.jl > "$T/fast_clean" 2>&1; rc=$?; check "the pre-check passes on the restored tree" 0 $rc
+    [ "$rc" -eq 0 ] || { echo "       the pre-check said:"; grep -vE '^\s*(\[[0-9]+\]|@) |^Stacktrace' "$T/fast_clean" | tail -40 | cut -c1-300 | sed 's/^/       | /'; }
     s=$(date +%s); "$W" file test/static_analysis_fast.jl > /dev/null 2>&1; rc=$?
     [ "$rc" -eq 0 ] && [ $(( $(date +%s) - s )) -lt 60 ]; check "…and a second run takes under a minute (warm: seconds)" 0 $?
 
@@ -992,9 +993,9 @@ fi
 _srcmap_cases() {
     local src=src/pl-prims.jl f=test/core_lang/test_compare_cells.jl idx="$T/sm.idx" blob tree base
     git -C "$ROOT" diff --quiet HEAD -- "$src" "$f" || { check "srcmap: $src and $f must be unchanged in this tree" 0 1; return; }
-    [ "$(git -C "$ROOT" show "HEAD:$src" | grep -c '^compareStandard_cells(')" = 1 ] ||
+    [ "$(git -C "$ROOT" show "HEAD:$src" | grep -c '^function compareStandard_cells(')" = 1 ] ||
         { check "srcmap: the definition anchor is there once" 0 1; return; }
-    blob=$(git -C "$ROOT" show "HEAD:$src" | sed 's/^compareStandard_cells(\(.*\)$/compareStandard_cells(\1   # an older text/' |
+    blob=$(git -C "$ROOT" show "HEAD:$src" | sed 's/^function compareStandard_cells(\(.*\)$/function compareStandard_cells(\1   # an older text/' |
         git -C "$ROOT" hash-object -w --stdin)
     GIT_INDEX_FILE="$idx" git -C "$ROOT" read-tree HEAD
     GIT_INDEX_FILE="$idx" git -C "$ROOT" update-index --cacheinfo "100644,$blob,$src"
@@ -1104,7 +1105,7 @@ LOGICKERNEL_PREFLIGHT_POOL=0 "$W" preflight > "$T/pf" 2>&1; check "preflight FAI
 rm -f "$probe_src"
 [ $(( $(date +%s) - s )) -lt 120 ]; check "…before the slow gate (fail fast)" 0 $?
 LOGICKERNEL_PREFLIGHT_POOL=0 "$W" preflight > "$T/pf" 2>&1; _pf_rc=$?; check "preflight passes on the tree as it is" 0 $_pf_rc
-[ "$_pf_rc" -eq 0 ] || { echo "       the preflight said:"; tail -15 "$T/pf" | sed 's/^/       | /'; }
+[ "$_pf_rc" -eq 0 ] || { echo "       the preflight said:"; grep -vE '^\s*(\[[0-9]+\]|@) |^Stacktrace' "$T/pf" | tail -40 | cut -c1-300 | sed 's/^/       | /'; }
 has "…reaching the static-analysis gate (stubbed here: the tooling seam)" "$T/pf" "test_static_analysis.jl STUBBED" 1
 has "…after a REAL fast static pre-check" "$T/pf" "fast static pre-check clean" 1
 # the preflight runs the CURRENT tools/port_check.jl: an edit to the checker made after an earlier
@@ -1284,6 +1285,31 @@ check "…the count sees a planted backtick (the control)" 1 "$_bt_fixture"
 has "…saying why" "$T/ng" "is not term-generic" 1
 
 _unless_main _inventory_cases
+
+# `workload on|off|status` writes PrecompileTools' preference and never loads the package (which would
+# compile the workload that `off` turns off): the environment here is a temporary project that has
+# LogicKernel's name and uuid and NO source, so a command that loads it fails. `status` reads through
+# Base.get_preferences, the read PrecompileTools' load_preference makes.
+_workload_cases() {
+    local e="$T/wl" w
+    w() { LOGICKERNEL_WORKLOAD_ENV="$e" "$W" workload "$1" > "$T/wl.out" 2>&1; }
+    mkdir -p "$e"
+    printf 'name = "LogicKernel"\nuuid = "%s"\n' "$(sed -n 's/^uuid = "\(.*\)"$/\1/p' "$ROOT/Project.toml")" > "$e/Project.toml"
+    w status; check "workload: status without a preference file exits 0" 0 $?
+    has "…saying the default" "$T/wl.out" "precompile workload: on (default)" 1
+    [ ! -e "$e/LocalPreferences.toml" ]; check "…and writes nothing" 0 $?
+    printf '[LogicKernel]\nkept = 7\n\n[Other]\nflag = "x"\n' > "$e/LocalPreferences.toml"
+    w off; check "workload: off exits 0" 0 $?
+    has "…writing the preference" "$e/LocalPreferences.toml" "^precompile_workload = false" 1
+    has "…keeping the package's other keys" "$e/LocalPreferences.toml" "^kept = 7" 1
+    has "…and other packages' keys" "$e/LocalPreferences.toml" '^flag = "x"' 1
+    w status; has "…which Julia reads" "$T/wl.out" "precompile workload: off" 1
+    w on; check "workload: on exits 0" 0 $?
+    has "…writing the preference" "$e/LocalPreferences.toml" "^precompile_workload = true" 1
+    has "…once" "$e/LocalPreferences.toml" "^precompile_workload = false" 0
+    w maybe; check "workload: another word is refused" 2 $?
+}
+_workload_cases
 
 # (user, 2026-10-16) `fmt` formats the changed .jl files IN PLACE (write mode): an untracked file
 # written unformatted comes back Blue-formatted, and a second run rewrites nothing

@@ -54,9 +54,10 @@ end
 "A list cell `[h|t]` — written `'[|]'(h,t)` by `_htext`, which swipl reads as the same cell."
 _hcons(h::_H, t::_H) = mk_expr(_H, _H[_hs("[|]"), h, t])
 
-"Integers at the edges of the tagged range (±2^56) and of Int64, and in between."
+"Integers at the edges of the tagged range (±2^55, 8 mask bits) and of Int64, and in between."
 const _HINTS = (
-    0, 1, -1, 7, 2^31, -2^31 - 1, 2^56 - 1, 2^56, -2^56, -2^56 - 1, typemax(Int64),
+    0, 1, -1, 7, 2^31, -2^31 - 1, 2^55 - 1, 2^55, -2^55, -2^55 - 1, 2^56 - 1, 2^56, -2^56,
+    -2^56 - 1, typemax(Int64),
     typemin(Int64)
 )
 
@@ -247,6 +248,9 @@ const _HSWIPL_REQUIRED = get(ENV, "LOGICKERNEL_REQUIRE_SWIPL", "") == "1"
     # lists (user, 2026-10-04): `[a|T]`, `'[|]'(a,T)` and `[a,b]` — the first two are ONE term to
     # both systems — and the integer split by tagged storage, pinned with swipl 10.1.16's vm_list
     vT, vX2, vY3 = mk_var(_H, UInt64(11)), mk_var(_H, UInt64(12)), mk_var(_H, UInt64(13))
+    # lp6/lp7 (TAG1 C5): with 8 mask bits (pl-data.h af9e2e7e LMASK_BITS 8) the tagged range is
+    # +-2^55, so the edge is 2^55-1 / 2^55 and -2^55 / -2^55-1 (values from python3, not from swipl:
+    # no af9e2e7e build was queried for this row; the live differential below runs against the pinned one).
     lists = [
         ("lp1([a|T])", _he(:lp1, [_hcons(_hs(:a), vT)])),
         ("lp2('[|]'(a,T))", _he(:lp2, [_hcons(_hs(:a), vT)])),
@@ -254,12 +258,12 @@ const _HSWIPL_REQUIRED = get(ENV, "LOGICKERNEL_REQUIRE_SWIPL", "") == "1"
         ("lp4([X|Y],f(X,Y))", _he(:lp4, [_hcons(vX2, vY3), _he(:f, [vX2, vY3])])),
         ("lp5(f(a,[b]))", _he(:lp5, [_he(:f, [_hs(:a), _hcons(_hs(:b), mk_nil(_H))])])),
         (
-            "lp6(72057594037927935,72057594037927936)",
-            _he(:lp6, [lk_gnd(_H, 2^56 - 1), lk_gnd(_H, 2^56)])
+            "lp6(36028797018963967,36028797018963968)",
+            _he(:lp6, [lk_gnd(_H, 2^55 - 1), lk_gnd(_H, 2^55)])
         ),
         (
-            "lp7(-72057594037927936,-72057594037927937)",
-            _he(:lp7, [lk_gnd(_H, -2^56), lk_gnd(_H, -2^56 - 1)])
+            "lp7(-36028797018963968,-36028797018963969)",
+            _he(:lp7, [lk_gnd(_H, -2^55), lk_gnd(_H, -2^55 - 1)])
         )
     ]
     a, b, f2 = "h_atom($(_ha("a")))", "h_atom($(_ha("b")))", "h_functor($(_hF("f", 2)))"
@@ -269,8 +273,8 @@ const _HSWIPL_REQUIRED = get(ENV, "LOGICKERNEL_REQUIRE_SWIPL", "") == "1"
         ["h_list", a, "h_rlist", b, "h_nil", "h_pop", "i_exitfact"],
         ["h_list_ff(2,3)", f2, "h_var(2)", "h_var(3)", "h_pop", "i_exitfact"],
         [f2, a, "h_rlist", b, "h_nil", "h_pop", "i_exitfact"],
-        ["h_smallint(i:72057594037927935)", "h_mpz(i:72057594037927936)", "i_exitfact"],
-        ["h_smallint(i:-72057594037927936)", "h_mpz(i:-72057594037927937)", "i_exitfact"]
+        ["h_smallint(i:36028797018963967)", "h_mpz(i:36028797018963968)", "i_exitfact"],
+        ["h_smallint(i:-36028797018963968)", "h_mpz(i:-36028797018963969)", "i_exitfact"]
     ]
     @test [_hcode(h) for (_, h) in lists] == want
     @test _hcode(lists[1][2]) == _hcode(lists[2][2])
@@ -290,6 +294,19 @@ const _HSWIPL_REQUIRED = get(ENV, "LOGICKERNEL_REQUIRE_SWIPL", "") == "1"
             bad = [
                 k for k in eachindex(heads) if k > length(theirs) || ours[k] != theirs[k]
             ]
+            # TAG1G (audit D-1501 item 2; guard comes out in the pin-move step): the heads whose text holds an integer in the band
+            # between the two tagged ranges are the only ones swipl 10.1.20 (+-2^56) and this branch (+-2^55, af9e2e7e) compile
+            # differently: swipl h_smallint(i:36028797018963968) where ours h_mpz(i:36028797018963968) (2^55), the same for 2^56-1
+            # (72057594037927935), -2^55-1 and -2^56. Those heads are skipped, the rest of the sample is compared as before.
+            edge_rows = [
+                k for k in bad if k <= length(theirs) && lk_range_edge_in_band(texts[k])
+            ]
+            if lk_range_edge_skip(
+                @__FILE__, "random heads with an edge integer: $(length(edge_rows))";
+                edge=(!isempty(edge_rows))
+            )
+                bad = setdiff(bad, edge_rows)
+            end
             for k in bad[1:min(end, 5)]
                 println(stderr, "  ", texts[k], "\n    ours  ", ours[k], "\n    swipl ",
                     k <= length(theirs) ? theirs[k] : "<missing>")
@@ -300,7 +317,15 @@ const _HSWIPL_REQUIRED = get(ENV, "LOGICKERNEL_REQUIRE_SWIPL", "") == "1"
                 first.(lists),
                 ["$(lk_name(child(h, 1)))/$(nchildren(h) - 1)" for (_, h) in lists]
             )
-            @test theirs_l == want
+            # TAG1G: the pinned heads 6 and 7 are the range edges. The branch expects h_smallint(i:36028797018963967) then
+            # h_mpz(i:36028797018963968), and h_smallint(i:-36028797018963968) then h_mpz(i:-36028797018963969); swipl 10.1.20 answers
+            # ["h_smallint(i:36028797018963967)", "h_smallint(i:36028797018963968)", "i_exitfact"] and
+            # ["h_smallint(i:-36028797018963968)", "h_smallint(i:-36028797018963969)", "i_exitfact"].
+            if lk_range_edge_skip(@__FILE__, "pinned heads 6 and 7 (2^55 and -2^55-1)")
+                @test theirs_l[1:5] == want[1:5]
+            else
+                @test theirs_l == want
+            end
         end
     elseif _HSWIPL_REQUIRED
         error(

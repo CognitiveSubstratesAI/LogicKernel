@@ -42,7 +42,7 @@ function _uput(vs::_UT...)
     return ld, t
 end
 "Whether term reference `r` holds a reference to an unbound cell (nothing bound it)."
-_ufree(ld, r) = LK.isRef(ld.slots[r + 1]) && ld.gstack[LK.unRef(ld.slots[r + 1])] == 0
+_ufree(ld, r) = LK._deref_loc(ld, -(r + 1))[1] == LK.DU_CELL
 "`?=(A1, A2)` on two consecutive term references from `t` (`pl_can_compare2_va`)."
 _ucan_compare(ld, t) =
     LK.pl_can_compare2_va(

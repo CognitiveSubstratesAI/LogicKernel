@@ -1,0 +1,13 @@
+concat_both: [''-ab,a-b,ab-'']
+concat_right: [b]
+concat_left: [a]
+concat_result: [ab]
+concat_string: [""-"ab","a"-"b","ab"-""]
+concat_goal: [a,ab]
+concat_unbound: instantiation_error
+codes: ab
+chars: "ab"
+length: instantiation_error
+sub: instantiation_error
+partial: instantiation_error
+written: 'f(\'ł b\',é,"x")'

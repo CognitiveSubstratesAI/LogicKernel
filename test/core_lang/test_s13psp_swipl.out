@@ -1,0 +1,11 @@
+t_a01 0-none
+t_a02 plus-0
+t_a03 plus-0-0-0
+t_a04 zero
+t_a05 plus-0
+t_a06 minus-0
+t_a07 permission_error(limit,program_space,sp_a)-'Used exceeds limit'-none
+t_a08 resource_error(program_space)-resource_error(program_space)-some-0-0-within
+t_a09 plus-0
+t_a10 resource_error(program_space)-plus-none
+t_a11 none

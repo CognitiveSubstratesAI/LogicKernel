@@ -59,8 +59,7 @@ MODULE_parse(ld::PL_local_data{T}) where {T} =
 function isCurrentModule(
     modules::module_table{T}, name::T
 )::Union{Nothing, module_t{T}} where {T}
-    i = get(modules.names, sym_key(name), 0)
-    return i == 0 ? nothing : modules.modules[i]
+    return get(modules.names, sym_key(name), nothing)
 end
 
 # PORT: pl-modul.c cannotSetSuperModule
@@ -87,7 +86,7 @@ function reachableModule(
     modules::module_table{T}, here::module_t{T}, end_::module_t{T}
 )::Bool where {T}
     here === end_ && return true
-    for c in here.supers
+    for c in (@atomic :acquire here.supers)
         reachableModule(modules, modules[c], end_) && return true
     end
     return false
@@ -101,7 +100,7 @@ function isSuperModule(
 )::Bool where {T}
     while true                                      # next:
         m === s && return true
-        sup = m.supers
+        sup = @atomic :acquire m.supers
         isempty(sup) && return false
         for i in 1:(length(sup) - 1)                # (c->next)
             isSuperModule(modules, s, modules[sup[i]]) && return true
@@ -115,7 +114,7 @@ end
 "Set the `level` of `m`, the shortest path to the root of the module tree, from its super modules' (pl-modul.c)."
 function updateLevelModule(modules::module_table{T}, m::module_t{T})::Nothing where {T}
     l = -1
-    for c in m.supers
+    for c in (@atomic :acquire m.supers)
         m2 = modules[c]
         if m2.level > l
             l = m2.level
@@ -134,25 +133,30 @@ function addSuperModule_no_lock(
     s::module_t{T}, where_::Char
 )::Bool where {T}
     reachableModule(modules, s, m) && return cannotSetSuperModule(ld, m, s)
-    for c in m.supers
+    supers = @atomic :acquire m.supers
+    for c in supers
         c == s.index && return true                 # already a super-module
     end
-    if where_ == 'A'
-        pushfirst!(m.supers, s.index)
-    else
-        push!(m.supers, s.index)
-    end
+    new = where_ == 'A' ? pushfirst!(copy(supers), s.index) : push!(copy(supers), s.index)
+    @atomic :release m.supers = new                 # a reader keeps the vector it took
     updateLevelModule(modules, m)
     return true
 end
 
 # PORT: pl-modul.c addSuperModule
-# DIVERGES: no lock (no threads).
-"As `addSuperModule_no_lock` (pl-modul.c)."
-addSuperModule(
-    modules::module_table{T}, ld::Union{Nothing, PL_local_data{T}}, m::module_t{T},
+# DIVERGES: the database `gd` is an argument.
+"As `addSuperModule_no_lock`, under `L_MODULE` (pl-modul.c)."
+function addSuperModule(
+    gd::PL_global_data{T}, ld::Union{Nothing, PL_local_data{T}}, m::module_t{T},
     s::module_t{T}, where_::Char
-) where {T} = addSuperModule_no_lock(modules, ld, m, s, where_)
+)::Bool where {T}
+    PL_LOCK(gd, L_MODULE)
+    try
+        return addSuperModule_no_lock(gd.modules, ld, m, s, where_)
+    finally
+        PL_UNLOCK(gd, L_MODULE)
+    end
+end
 
 # PORT: pl-modul.c delSuperModule
 # DIVERGES: the super modules are indices into `modules`.
@@ -160,9 +164,10 @@ addSuperModule(
 function delSuperModule(
     modules::module_table{T}, m::module_t{T}, s::module_t{T}
 )::Bool where {T}
-    i = findfirst(==(s.index), m.supers)
+    supers = @atomic :acquire m.supers
+    i = findfirst(==(s.index), supers)
     i === nothing && return false
-    deleteat!(m.supers, i)
+    @atomic :release m.supers = deleteat!(copy(supers), i)
     updateLevelModule(modules, m)
     return true
 end
@@ -170,15 +175,23 @@ end
 # PORT: pl-modul.c clearSupersModule_no_lock
 "Remove all super modules of `m` (pl-modul.c)."
 function clearSupersModule_no_lock(m::module_t{T})::Nothing where {T}
-    empty!(m.supers)
+    @atomic :release m.supers = Int[]
     m.level = 0
     return nothing
 end
 
 # PORT: pl-modul.c clearSupersModule
-# DIVERGES: no lock (no threads).
-"As `clearSupersModule_no_lock` (pl-modul.c)."
-clearSupersModule(m::module_t{T}) where {T} = clearSupersModule_no_lock(m)
+# DIVERGES: the database `gd` is an argument.
+"As `clearSupersModule_no_lock`, under `L_MODULE` (pl-modul.c)."
+function clearSupersModule(gd::PL_global_data{T}, m::module_t{T})::Nothing where {T}
+    PL_LOCK(gd, L_MODULE)
+    try
+        clearSupersModule_no_lock(m)
+    finally
+        PL_UNLOCK(gd, L_MODULE)
+    end
+    return nothing
+end
 
 # PORT: pl-modul.c setSuperModule
 # DIVERGES: the super modules are indices into `modules`. A module with ONE super gets the new one in
@@ -189,9 +202,10 @@ function setSuperModule(
     s::module_t{T}
 )::Bool where {T}
     s === m && return cannotSetSuperModule(ld, m, s)
-    if length(m.supers) == 1                        # m->supers && !m->supers->next
-        if m.supers[1] != s.index
-            m.supers[1] = s.index
+    supers = @atomic :acquire m.supers
+    if length(supers) == 1                          # m->supers && !m->supers->next
+        if supers[1] != s.index
+            @atomic :release m.supers = [s.index]   # m->supers->value = s
             m.level = s.level + 1
             return true
         end
@@ -203,23 +217,27 @@ end
 # PORT: pl-modul.c _lookupModule as _lookupModule!
 # DIVERGES: the table (`modules`) and the database's supervisors (`cd`) are arguments: the database's
 # global data is being built when its two modules are created. The new module goes at the end of the
-# table's vector, its index its place, and into the name index. NOT PORTED: a module's mutex (no
-# threads), `GD->statistics.modules`, `PL_register_atom(name)` (no atom GC). The syntax flags are
-# SWI-7's (`GD->options.traditional` is false: no `--traditional`).
+# table's vector, its index its place, and into the name index. The module's mutex is
+# made by the constructor; `GD->statistics.modules` is `_statistics_modules`. `GD->options.traditional` is an argument (false for the two modules made while the database is
+# being built), and so are `GD->atoms` and the symbols of its atoms, where the name is registered; those two modules are made before
+# the atom table and have built-in names, which are not counted.
 """
-    _lookupModule!(modules, cd, name) -> module_t
+    _lookupModule!(modules, cd, name, traditional = false, atoms = nothing, syms = nothing) -> module_t
 
 The module named `name` in `modules`, created and added if there is none (pl-modul.c): `system` is a
 system module whose `unknown` flag is `error`; `user`'s super module is `system`; a name starting with
 `\$` makes a system-class module under `system`; any other a user-class module under `user`.
 """
 function _lookupModule!(
-    modules::module_table{T}, cd::PL_code_data, name::T
+    modules::module_table{T}, cd::PL_code_data, name::T, traditional::Bool=false,
+    atoms::Union{Nothing, atoms_t}=nothing, syms::Union{Nothing, atom_symbols{T}}=nothing
 )::module_t{T} where {T}
     m0 = isCurrentModule(modules, name)             # lookupHTableWP(GD->tables.modules, name)
     m0 === nothing || return m0
     flags = M_CHARESCAPE                            # set(m, M_CHARESCAPE)
-    flags |= DBLQ_STRING | BQ_CODES | O_RATIONAL_SYNTAX     # !GD->options.traditional
+    if !traditional                                 # !GD->options.traditional
+        flags |= DBLQ_STRING | BQ_CODES | O_RATIONAL_SYNTAX
+    end
     class = mk_sym(T, :user)                        # m->class = ATOM_user
     super = nothing
     if sym_key(name) == sym_key(mk_sym(T, :user))
@@ -228,7 +246,7 @@ function _lookupModule!(
     elseif sym_key(name) == sym_key(mk_sym(T, :system))
         flags |= M_SYSTEM | UInt32(UNKNOWN_ERROR)   # set(m, M_SYSTEM|UNKNOWN_ERROR)
         class = mk_sym(T, :system)
-    elseif sym_first_byte(name) == 0x24             # stringAtom(name)[0] == '$'
+    elseif !is_blob(name) && sym_first_byte(name) == 0x24   # stringAtom(name)[0] == '$' (S13MODLK: a stream's is a byte of an aligned address)
         flags |= M_SYSTEM
         class = mk_sym(T, :system)
         super = isCurrentModule(modules, mk_sym(T, :system))
@@ -239,24 +257,40 @@ function _lookupModule!(
     end
     m = module_t{T}(
         sym_key(name), name, length(modules.modules) + 1, class, 0,
-        Dict{Tuple{UInt64, Int}, procedure{definition{T}}}(),
-        Dict{Tuple{UInt64, Int}, procedure{definition{T}}}(), Tuple{UInt64, Int}[],
-        Dict{UInt64, Tuple{T, NTuple{3, UInt8}, NTuple{3, Int16}}}(), Int[],
-        0, 0, 0, 0, flags, 0, 0, gen_t(0), cd
+        procedure_table{procedure{definition{T}}}(),
+        procedure_table{procedure{definition{T}}}(), key_order{Tuple{UInt64, Int}}(),
+        name_table{UInt64, Tuple{T, NTuple{3, UInt8}, NTuple{3, Int16}}}(), Int[],
+        nothing, 0, 0, 0, 0, flags, 0, 0, gen_t(0), cd
     )
     if super !== nothing                            # TBD: Better error-handling
         addSuperModule_no_lock(modules, nothing, m, super, 'A') ||
             error("Could not add super-module")
     end
     push!(modules.modules, m)                       # addNewHTableWP(GD->tables.modules, name, m)
-    modules.names[m.name] = m.index
+    modules.names[m.name] = m
+    if atoms !== nothing && syms !== nothing
+        _registered_atom_word!(atoms, syms, name)   # PL_register_atom(name)
+    end
     return m
 end
 
 # PORT: pl-modul.c lookupModule
+# DIVERGES: the database `gd` is an argument. A module is created under `L_MODULE` as upstream; the search before the lock reads
+# `modules.names` (a `name_table`) without a lock, as upstream's.
 "The module named `name` of the database `gd`, created if there is none (pl-modul.c)."
-lookupModule(gd::PL_global_data{T}, name::T) where {T} =
-    _lookupModule!(gd.modules, gd.code_data, name)
+function lookupModule(gd::PL_global_data{T}, name::T)::module_t{T} where {T}
+    m = isCurrentModule(gd.modules, name)
+    m === nothing || return m
+
+    PL_LOCK(gd, L_MODULE)                               # pl-modul.c:142-144
+    try
+        return _lookupModule!(
+            gd.modules, gd.code_data, name, gd.options.traditional, gd.atoms, gd.atom_symbols
+        )
+    finally
+        PL_UNLOCK(gd, L_MODULE)
+    end
+end
 
 # PORT: pl-modul.c initModules as initModules!
 # DIVERGES: the table (`modules`) and the supervisors (`cd`) are arguments, and the two modules are returned (`GD->modules.system`,
@@ -307,30 +341,40 @@ function stripModuleName_cells(
         p = p > 0 ? p : q
         depth -= 1
         if depth == 0 && !is_acyclic_cells(ld, p)
-            t = new_term_ref(ld)                            # pushWordAsTermRef(term)
-            ld.slots[t + 1] = makeRefG(p)
+            t = pushWordAsTermRef(ld, (k, w, p))
             PL_error(ld, ERR_TYPE, mk_sym(T, :acyclic_term), t)
+            popTermRef(ld)
             return (false, (k, w, p), nm)
         end
     end
     return (true, (k, w, p), nm)
 end
 
+# PORT: pl-incl.h SM_NOCREATE
+"Flag of `stripModule_cells`: do not create modules (pl-incl.h)."
+const SM_NOCREATE = 1
+
 # PORT: pl-modul.c stripModule as stripModule_cells
 # DIVERGES: on a location, as `stripModuleName_cells`; returns `(ok, plain, module)`, the module as its
 # index into `gd`'s table. A term with no qualifier gets the context module of the environment frame,
 # or `user` outside one (since MOD2; pl-modul.c:834-835: `*module = (environment_frame ?
 # contextModule(environment_frame) : MODULE_user);`). A qualifier names its module, which `lookupModule`
-# creates (since MOD1). NOT PORTED: `SM_NOCREATE` (`flags`): its callers are not ported.
+# creates (since MOD1), or, with `SM_NOCREATE` in `flags`, must exist: `ok` is false (upstream's NULL) when it does not.
 "The plain term under the qualifiers at location `l` (`(kind, word, position)`) and the module it names (pl-modul.c)."
 function stripModule_cells(
-    gd::PL_global_data{T}, ld::PL_local_data{T}, l::Int
+    gd::PL_global_data{T}, ld::PL_local_data{T}, l::Int, flags::Int=0
 )::Tuple{Bool, Tuple{UInt8, word, Int}, Int} where {T}
     ok, rc, nm = stripModuleName_cells(ld, l)
     m = MODULE_user(gd).index
     if ok
         if nm != 0                                  # if ( mname )
-            m = lookupModule(gd, _atom_value(ld, nm)).index     # *module = lookupModule(mname)
+            if (flags & SM_NOCREATE) != 0
+                cm = isCurrentModule(gd.modules, _atom_value(ld, nm))
+                cm === nothing && return (false, rc, 0)         # return NULL
+                m = cm.index
+            else
+                m = lookupModule(gd, _atom_value(ld, nm)).index # *module = lookupModule(mname)
+            end
         elseif ld.environment_frame != 0            # environment_frame ? contextModule(…) : MODULE_user
             m = contextModule(gd, ld, ld.environment_frame)
         end
@@ -344,7 +388,7 @@ end
 function inheritUnknown(gd::PL_global_data{T}, m::module_t{T})::UInt32 where {T}
     u = m.flags & UInt32(UNKNOWN_MASK)
     u != 0 && return u
-    for s in m.supers
+    for s in (@atomic :acquire m.supers)
         u = getUnknownModule(gd, gd.modules[s])
         u != 0 && return u
     end
@@ -352,9 +396,7 @@ function inheritUnknown(gd::PL_global_data{T}, m::module_t{T})::UInt32 where {T}
 end
 
 # PORT: pl-modul.c getUnknownModule
-# DIVERGES: the super modules are found in the database `gd`. Nothing sets a module's `unknown`
-# flag here (no `set_prolog_flag(unknown, …)` on a module: F1), so it is `system`'s, `error`, and
-# `S_UNDEF`'s warning and fail branches are not reachable, and not ported (src/pl-wam.jl).
+# DIVERGES: the super modules are found in the database `gd`.
 "The `unknown` flag in force for module `m` (pl-modul.c): its own or inherited, else `UNKNOWN_ERROR`."
 function getUnknownModule(gd::PL_global_data{T}, m::module_t{T})::UInt32 where {T}
     u = inheritUnknown(gd, m)
@@ -367,11 +409,7 @@ end
 # ── the Prolog connection (pl-modul.c) ──────────────────────────────────────────────────────────
 
 # PORT: pl-modul.c set_module
-# DIVERGES: the database and the local data are arguments. `program_space(N)` with N > 0 raises
-# `NotPortedError`: the kernel does not keep `m->code_size` up to date (bench H1; D-0149 MQ3), so the
-# limit could be neither checked nor enforced — it is never stored silently. `program_space(0)` (no
-# limit) is stored, as upstream (`code_limit` 0).
-# Refused by design, no step ports it (docs/r2_owners.tsv); the pin's tests need no `program_space`.
+# DIVERGES: the database and the local data are arguments.
 """
     set_module(gd, ld, m, prop) -> Bool
 
@@ -390,7 +428,10 @@ function set_module(
         if sym_key(pname) == sym_key(mk_sym(T, :base))
             mname = PL_get_atom_ex(ld, arg)
             mname === nothing && return false
-            return setSuperModule(gd.modules, ld, m, lookupModule(gd, mname))
+            smod = _lookupModule!(                       # `L_MODULE` is held (pl_set_module1_va)
+                gd.modules, gd.code_data, mname, gd.options.traditional, gd.atoms, gd.atom_symbols
+            )
+            return setSuperModule(gd.modules, ld, m, smod)
         elseif sym_key(pname) == sym_key(mk_sym(T, :class))
             class = PL_get_atom_ex(ld, arg)
             class === nothing && return false
@@ -422,12 +463,14 @@ function set_module(
         elseif sym_key(pname) == sym_key(mk_sym(T, :program_space))
             limit = PL_get_size_ex(ld, arg)
             limit === nothing && return false
-            limit != 0 && throw(
-                NotPortedError{T}(
-                    m.atom,
-                    "set_module(program_space(N)): the module's code accounting", "R2"
+            if limit != 0 && limit % UInt < m.code_size % UInt    # limit && limit < m->code_size (size_t)
+                ex = PL_new_term_ref(ld)
+                PL_put_atom(ld, ex, m.atom)
+                return PL_error(
+                    ld, "", 0, "Used exceeds limit", ERR_PERMISSION,
+                    mk_sym(T, :limit), mk_sym(T, :program_space), ex
                 )
-            )
+            end
             m.code_limit = limit
             return true
         else
@@ -453,13 +496,23 @@ function pl_set_module1_va(
     ok || return FFALSE
     _slot_link_loc!(ld, prop + 1, loc)                      # *valTermRef(prop) = linkValNoG(p)
 
-    m = mname != 0 ? lookupModule(gd, _atom_value(ld, mname)) : gd.modules[MODULE_parse(ld)]
-    return set_module(gd, ld, m, prop) ? FTRUE : FFALSE
+    PL_LOCK(gd, L_MODULE)                               # pl-modul.c set_module/1
+    try
+        m = mname != 0 ?                                # _lookupModule(mname) : MODULE_parse
+            _lookupModule!(
+                gd.modules, gd.code_data, _atom_value(ld, mname), gd.options.traditional,
+                gd.atoms, gd.atom_symbols
+            ) : gd.modules[MODULE_parse(ld)]
+        return set_module(gd, ld, m, prop) ? FTRUE : FFALSE
+    finally
+        PL_UNLOCK(gd, L_MODULE)
+    end
 end
 
 # PORT: pl-modul.c import_module as pl_import_module2_va
 # (PRED_IMPL("import_module", 2, import_module, PL_FA_NONDETERMINISTIC)) — pl-modul.c:876-918; `ForeignRedoInt(i+1)` is
-# `PL_retry(i + 1)`. The supers are walked by position, as upstream's integers, which survive a change of the list.
+# `PL_retry(i + 1)`. The supers are walked by position in the vector taken at the call, as upstream's
+# integers, which survive a change of the list.
 # DIVERGES: the list `m->supers` is `m.supers`, a vector of module indices.
 "`import_module(+Module, ?Import)`: the super modules of `Module`, in order; a module never seen is made (pl-modul.c)."
 function pl_import_module2_va(
@@ -480,7 +533,7 @@ function pl_import_module2_va(
     m = get_module(gd, ld, A1, true)
     m === nothing && return FFALSE
 
-    supers = m.supers
+    supers = @atomic :acquire m.supers
     for n in 0:(length(supers) - 1)                     # for(n=0, c=m->supers; c; c=c->next, n++)
         s = gd.modules.modules[supers[n + 1]]
         if n == i
@@ -513,7 +566,7 @@ function pl_add_import_module3_va(
     at === nothing && return FFALSE
 
     start = sym_key(at) == sym_key(mk_sym(T, :start))
-    return addSuperModule(gd.modules, ld, me, super, start ? 'A' : 'Z') ? FTRUE : FFALSE
+    return addSuperModule(gd, ld, me, super, start ? 'A' : 'Z') ? FTRUE : FFALSE
 end
 
 # PORT: pl-modul.c delete_import_module as pl_delete_import_module2_va
@@ -530,7 +583,12 @@ function pl_delete_import_module2_va(
     super = get_module(gd, ld, A2, true)
     super === nothing && return FFALSE
 
-    return delSuperModule(gd.modules, me, super) ? FTRUE : FFALSE
+    PL_LOCK(gd, L_MODULE)                               # pl-modul.c delete_import_module
+    try
+        return delSuperModule(gd.modules, me, super) ? FTRUE : FFALSE
+    finally
+        PL_UNLOCK(gd, L_MODULE)
+    end
 end
 
 # PORT: pl-modul.c get_existing_source_file
@@ -550,7 +608,7 @@ function get_existing_source_file(
     return (true, nothing)                              # *sfp = NULL
 end
 
-# PORT: pl-modul.c current_module as pl_current_module2_va
+# PORT: pl-modul.c $current_module as pl_current_module2_va
 # (PRED_IMPL("$current_module", 2, current_module, PL_FA_NONDETERMINISTIC)) — pl-modul.c:983-1075. The state is a record of
 # `ld.module_enums` (`newModuleEnum`), its index the `REDO_PTR` context (`PL_retry_address`); `FRG_CUTTED` frees it.
 # DIVERGES: hash-table order (pl-table.c); the kernel enumerates in creation order — the class of D-0145, D-0149 item 1, D-0157
@@ -591,23 +649,28 @@ function pl_current_module2_va(
             rc = false
 
             if !isempty(sf.modules)
-                if length(sf.modules) > 1
-                    tail = PL_copy_term_ref(ld, module_)
-                    head = PL_new_term_ref(ld)
+                PL_LOCK(gd, L_PREDICATE)                # pl-modul.c:1014-1034
+                try
+                    if length(sf.modules) > 1
+                        tail = PL_copy_term_ref(ld, module_)
+                        head = PL_new_term_ref(ld)
 
-                    rc = true
-                    for sm in sf.modules
-                        if !(
-                            PL_unify_list(ld, tail, head, tail) &&
-                            PL_unify_atom(ld, head, sm.atom)
-                        )
-                            rc = false                  # goto out
-                            break
+                        rc = true
+                        for sm in sf.modules
+                            if !(
+                                PL_unify_list(ld, tail, head, tail) &&
+                                PL_unify_atom(ld, head, sm.atom)
+                            )
+                                rc = false                  # goto out
+                                break
+                            end
                         end
+                        rc && (rc = PL_unify_nil(ld, tail))
+                    else
+                        rc = PL_unify_atom(ld, module_, sf.modules[1].atom)
                     end
-                    rc && (rc = PL_unify_nil(ld, tail))
-                else
-                    rc = PL_unify_atom(ld, module_, sf.modules[1].atom)
+                finally
+                    PL_UNLOCK(gd, L_PREDICATE)          # out:
                 end
             end
             releaseSourceFile(sf)
@@ -709,9 +772,11 @@ function unify_export_list(
     head = PL_new_term_ref(ld)
     list = PL_copy_term_ref(ld, pub)
     for key in m.public_order
+        proc = get(m.public_, key, nothing)
+        proc === nothing && continue                    # (another thread took it off the table)
         if !(
             PL_unify_list(ld, list, head, list) &&
-            unify_functor(ld, head, m.public_[key].definition, GP_NAMEARITY)
+            unify_functor(ld, head, proc.definition, GP_NAMEARITY)
         )
             return false
         end
@@ -729,13 +794,32 @@ isPublicModule(m::module_t, proc::Procedure)::Bool =
 
 # PORT: pl-modul.c exportProcedure
 # DIVERGES: `public_order` (no upstream field) gets the key when it is new; an existing key keeps its place, as
-# `updateHTableWP` updates in place.
+# `updateHTableWP` updates in place. LOCK (S13MODLK): upstream takes none, `updateHTableWP` is safe by itself; here the lock of the
+# table makes the entry and its place in `public_order` one step.
 "Put `proc` in the public table of module `m` (pl-modul.c)."
 function exportProcedure(m::module_t{T}, proc::Procedure{T})::Bool where {T}
     key = (proc.definition.functor_name, proc.definition.arity)
-    haskey(m.public_, key) || push!(m.public_order, key)
-    m.public_[key] = proc
+    lock(m.public_.lock)
+    try
+        haskey(m.public_, key) || push!(m.public_order, key)
+        m.public_[key] = proc
+    finally
+        unlock(m.public_.lock)
+    end
     return true
+end
+
+# ORIGINAL (S13MODLK): `clearHTableWP(m->public)` (pl-modul.c:1341, pl-srcfile.c:526 and :870) on our two fields, one step for a writer.
+"Take every predicate off the public table of module `m`."
+function _clear_public!(m::module_t)::Nothing
+    lock(m.public_.lock)
+    try
+        empty!(m.public_)
+        empty!(m.public_order)
+    finally
+        unlock(m.public_.lock)
+    end
+    return nothing
 end
 
 # PORT: pl-modul.c export_pi1
@@ -813,11 +897,12 @@ function pl_undefined_export2_va(
     tail = PL_copy_term_ref(ld, A2)
     head = PL_new_term_ref(ld)
     for key in module_.public_order
-        proc = module_.public_[key]
+        proc = get(module_.public_, key, nothing)
+        proc === nothing && continue                    # (another thread took it off the table)
         def = proc.definition
         if !isDefinedProcedure(gd, proc) &&             # not defined
             def.module_ == module_.index &&             # not imported
-            autoImport(gd, def.name, def.arity, module_) === nothing
+            autoImport(gd, def.name, def.arity, module_, ld) === nothing
             if !(
                 PL_unify_list(ld, tail, head, tail) &&
                 unify_definition(
@@ -833,18 +918,25 @@ function pl_undefined_export2_va(
 end
 
 # PORT: pl-modul.c fixExportModule
-# DIVERGES: no lock (no threads); a definition nothing shares any more is left to the garbage collector
-# (`lingerDefinition`).
+# DIVERGES: the database `gd` is an argument (STRUCT-D: `lingerDefinition` reads the definition's module in its
+# module table).
 "Make every procedure of module `m` that has the definition `old` share `new` (pl-modul.c)."
 function fixExportModule(
-    m::module_t{T}, old::Definition{T}, new::Definition{T}
+    gd::PL_global_data{T}, m::module_t{T}, old::Definition{T}, new::Definition{T}
 )::Nothing where {T}
-    for proc in values(m.procedures)
-        if proc.definition === old
-            shareDefinition(new)
-            proc.definition = new
-            unshareDefinition(old)
+    LOCKMODULE(m)
+    try
+        for proc in values(m.procedures)
+            if proc.definition === old
+                shareDefinition(new)
+                proc.definition = new
+                if unshareDefinition(old) == 0
+                    lingerDefinition(gd, old)
+                end
+            end
         end
+    finally
+        UNLOCKMODULE(m)
     end
     return nothing
 end
@@ -856,9 +948,14 @@ end
 function fixExport(
     gd::PL_global_data{T}, old::Definition{T}, new::Definition{T}
 )::Nothing where {T}
-    for m in gd.modules
-        (m.flags & M_DESTROYED) != 0 && continue
-        fixExportModule(m, old, new)
+    PL_LOCK(gd, L_MODULE)                               # Otherwise tmp modules may disappear
+    try
+        for m in gd.modules
+            (m.flags & M_DESTROYED) != 0 && continue
+            fixExportModule(gd, m, old, new)
+        end
+    finally
+        PL_UNLOCK(gd, L_MODULE)
     end
     return nothing
 end
@@ -872,10 +969,9 @@ function atomToImportStrength(::Type{T}, a)::Int where {T}
 end
 
 # PORT: pl-modul.c import as import_
-# DIVERGES: the database `gd` is an argument; modules are indices (`strength` 0: upstream's NULL). The definition
-# nothing shares any more is left to the garbage collector (`lingerDefinition`). `sysError` ("Unknown problem
-# importing") is an `error`. `retry` is a loop, as `goto retry` (a lost race for the table entry cannot happen
-# without threads, so the loop runs once).
+# DIVERGES: the database `gd` is an argument; modules are indices (`strength` 0: upstream's NULL). `sysError` ("Unknown problem
+# importing") is an `error`. `goto retry` when another thread added the table entry first is upstream's
+# (S13PTAB: `addHTable` of src/pl-incl.jl).
 "Import the predicate `pred` names into the context module with strength `strength` (0: strong) (pl-modul.c)."
 function import_(
     gd::PL_global_data{T}, ld::PL_local_data{T}, pred::term_t, strength::term_t
@@ -897,29 +993,43 @@ function import_(
     proc = lookupProcedure(name, arity, source)
 
     if !isDefinedProcedure(gd, proc)
-        autoImport(gd, name, arity, gd.modules[proc.definition.module_])
+        autoImport(gd, name, arity, gd.modules[proc.definition.module_], ld)
     end
 
+    @label retry
     old = isCurrentProcedure(
         proc.definition.functor_name, proc.definition.arity, destination
     )
     if old !== nothing
-        old.definition === proc.definition && return true       # already done this!
+        odef = old.definition
+        linked = fixup = false
+        odefm = 0
+        LOCKMODULE(destination)                                 # pl-modul.c:1703-1760
+        try
+            old.definition === proc.definition && return true   # already done this!
 
-        if !isDefinedProcedure(gd, old)
-            odef = old.definition
-            fixup = false
-            old.definition = proc.definition
-            shareDefinition(proc.definition)
-            if unshareDefinition(odef) > 0
-                fixup = true                                    # delay to avoid a deadlock
-            end                                                 # else lingerDefinition(odef)
-            old.flags |= pflags | PROC_IMPORTED                 # set(old, pflags|PROC_IMPORTED)
+            if !isDefinedProcedure(gd, old)
+                odef = old.definition
+                old.definition = proc.definition
+                shareDefinition(proc.definition)
+                if unshareDefinition(odef) > 0
+                    fixup = true                                # delay to avoid a deadlock
+                else
+                    lingerDefinition(gd, odef)
+                end
+                old.flags |= pflags | PROC_IMPORTED             # set(old, pflags|PROC_IMPORTED)
+                linked = true
+            end
+            odefm = old.definition.module_                      # (read under the lock, as upstream's two tests below)
+        finally
+            UNLOCKMODULE(destination)
+        end
+        if linked
             fixup && fixExport(gd, odef, proc.definition)
             return true
         end
 
-        if old.definition.module_ == desti
+        if odefm == desti                                       # old->definition->module == destination
             if (pflags & PROC_WEAK) != 0
                 if truePrologFlag(ld, PLFLAG_WARN_OVERRIDE_IMPLICIT_IMPORT)
                     pi = PL_new_term_ref(ld)
@@ -942,14 +1052,16 @@ function import_(
             end
         end
 
-        if old.definition.module_ != srci                       # already imported
+        if odefm != srci                                        # already imported
             return PL_error(
                 ld, "import", 1, "", ERR_IMPORT_PROC, proc, destination.atom,
-                gd.modules[old.definition.module_].atom
+                gd.modules[odefm].atom
             )
         end
 
-        error("Unknown problem importing $(name)/$(arity) into module $(destination.atom)")    # sysError
+        return sysError(
+            gd, ld, "Unknown problem importing $(name)/$(arity) into module $(destination.atom)"
+        )
     end
 
     if !isPublicModule(source, proc)
@@ -965,7 +1077,15 @@ function import_(
 
     nproc = Procedure{T}(proc.definition, pflags, UInt32(0))    # nproc->flags = pflags; source_no = 0
     shareDefinition(proc.definition)
-    destination.procedures[(proc.definition.functor_name, proc.definition.arity)] = nproc
+    old = addHTable(
+        destination.procedures,
+        (proc.definition.functor_name, proc.definition.arity),
+        nproc
+    )
+    if old !== nproc                                            # another thread added one first
+        unshareDefinition(proc.definition)
+        @goto retry
+    end
     return true
 end
 
@@ -995,7 +1115,7 @@ const MAX_TARGETS = 10
 # DIVERGES: the targets are `(name key, arity, PI term)` tuples (upstream's `defm_target`: `functor`, `pi`); `tmp` is the first
 # of the three term references; `mhead` and `plist` hold the list cell and the fresh variable `plist`, which lives in a
 # global cell here (`PL_put_variable`), so `PL_cons_functor` with it as an argument is upstream's `PL_unify_term(PL_TERM, plist)`
-# (a reference to the variable's cell, linkValG). A loop of default modules is a kernel error, as `sysError`.
+# (a reference to the variable's cell, linkValG). 
 "Add to `mlist` the pair `Module-PIs` of each module among `m` and its default modules that defines one of `targets` (pl-modul.c)."
 function find_modules_with_defs(
     gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T},
@@ -1006,7 +1126,7 @@ function find_modules_with_defs(
     plist = tmp + 1
     phead = tmp + 2
 
-    l < 0 && error("OOPS loop in default modules???")
+    l < 0 && return sysError(gd, ld, "OOPS loop in default modules???\n")
 
     for (key, arity, pi) in targets
         proc = isCurrentProcedure(key, arity, m)
@@ -1025,7 +1145,7 @@ function find_modules_with_defs(
     end
     found && !PL_unify_nil(ld, plist) && return false
 
-    for c in m.supers
+    for c in (@atomic :acquire m.supers)
         s = gd.modules[c]
         find_modules_with_defs(gd, ld, s, targets, tmp, mlist, l - 1) || return false
     end
@@ -1033,7 +1153,7 @@ function find_modules_with_defs(
     return true
 end
 
-# PORT: pl-modul.c def_modules as pl_def_modules2_va
+# PORT: pl-modul.c $def_modules as pl_def_modules2_va
 # (PRED_IMPL("\$def_modules", 2, def_modules, PL_FA_TRANSPARENT))
 # DIVERGES: the starting module is `gd.modules[ld.modules_source]` (`LD->modules.source`); the qualifier's atom is resolved with
 # `isCurrentModule` (a name of no module: `system` if it starts with `$`, else `user`, as upstream); the targets are a vector of
@@ -1084,46 +1204,82 @@ function pl_def_modules2_va(
 end
 
 # PORT: pl-modul.c acquireModule
-# DIVERGES: the database `gd` is an argument; no lock (no threads).
+# (pl-modul.c:201-212 at the pin) DIVERGES: the database `gd` is an argument.
 "The module named `name`, or `nothing`; a temporary module gets a reference (pl-modul.c)."
 function acquireModule(
     gd::PL_global_data{T}, name::T
 )::Union{Nothing, module_t{T}} where {T}
-    m = isCurrentModule(gd.modules, name)
-    if m !== nothing && sym_key(m.class) == sym_key(mk_sym(T, :temporary))
-        m.references += 1
+    PL_LOCK(gd, L_MODULE)
+    try
+        m = isCurrentModule(gd.modules, name)
+        if m !== nothing && sym_key(m.class) == sym_key(mk_sym(T, :temporary))
+            m.references += 1
+        end
+        return m
+    finally
+        PL_UNLOCK(gd, L_MODULE)
     end
-    return m
 end
 
 # PORT: pl-modul.c acquireModulePtr
+# (pl-modul.c:214-221 at the pin) DIVERGES: the database `gd` is an argument.
 "Count a reference to `m` when it is a temporary module (pl-modul.c)."
-function acquireModulePtr(m::module_t{T})::Nothing where {T}
+function acquireModulePtr(gd::PL_global_data{T}, m::module_t{T})::Nothing where {T}
     if sym_key(m.class) == sym_key(mk_sym(T, :temporary))
+        PL_LOCK(gd, L_MODULE)
         m.references += 1
+        PL_UNLOCK(gd, L_MODULE)
+    end
+    return nothing
+end
+
+# PORT: pl-modul.c freeLingeringDefinitions
+# DIVERGES: MEMORY: `freeHeap(c, sizeof(*c))` of each cell is the garbage collector's (the caller drops the list). The database is an
+# argument (`unallocDefinition!`), and `ld` the running engine, `nothing` without one.
+"Unallocate every definition of the lingering list `c` of a destroyed module (pl-modul.c)."
+function freeLingeringDefinitions(
+    gd::PL_global_data{T}, c::Union{Nothing, list_cell{Definition{T}}},
+    ld::Union{Nothing, PL_local_data{T}}=nothing
+)::Nothing where {T}
+    while c !== nothing                                 # for(; c; c=n)
+        unallocDefinition!(gd, c.value, ld)               # Definition def = c->value; n = c->next
+        c = c.next
     end
     return nothing
 end
 
 # PORT: pl-modul.c unallocModule
-# DIVERGES: the memory (the tables, the super list, the lingering definitions) is Julia's garbage collector's: a destroyed module
-# keeps its record, its procedures and its index, as definitions hold the index (D-0149 M2, H3); what is done is the one
-# visible effect, the source and typein modules go back to `user`.
-"Free a destroyed module: the source and typein modules that are `m` become `user` (pl-modul.c)."
+# (pl-modul.c:349-377 at the pin) The tables are destroyed in upstream's order; destroying the procedure table releases each procedure
+# (its hook `unallocProcedureSymbol`): a definition nothing else shares loses its module, its clauses are erased and clause GC ends it.
+# DIVERGES: the record itself stays, empty, with its index (upstream: `freeHeap(m)`): a definition of `m` that another module
+# imported holds the index (D-0149 M2, H3), where upstream's holds a pointer to the freed module. `m->mutex` is the record's.
+"Free a destroyed module: its tables, procedures and lingering definitions go; the source and typein modules that are `m` become `user` (pl-modul.c)."
 function unallocModule(
     gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
 )::Nothing where {T}
     user = MODULE_user(gd)
     ld.modules_source == m.index && (ld.modules_source = user.index)
     ld.modules_typein == m.index && (ld.modules_typein = user.index)
+
+    _clear_public!(m)                                   # if ( m->public ) destroyHTableWP(m->public)
+    procedures = collect(m.procedures)                  # if ( m->procedures ) destroyHTableWP(m->procedures)
+    empty!(m.procedures)
+    for (name, proc) in procedures
+        unallocProcedureSymbol(gd, name, proc, ld)
+    end
+    empty!(m.operators)                                 # if ( m->operators ) destroyHTableWP(m->operators)
+    @atomic :release m.supers = Int[]                   # if ( m->supers ) unallocList(m->supers): a reader keeps the vector it took
+    if m.wait !== nothing                               # if ( m->wait ) free_wait_area(m->wait)
+        free_wait_area(m.wait::thread_wait_area)
+        m.wait = nothing
+    end
+    if m.lingering !== nothing                          # if ( m->lingering ) freeLingeringDefinitions(m->lingering)
+        freeLingeringDefinitions(gd, m.lingering, ld)
+        m.lingering = nothing
+    end
     return nothing
 end
 
-# LEFTROWS16: `unallocList` (frees the cells of `m->supers`), `freeLingeringDefinitions` (`unallocDefinition` and `freeHeap` of each lingering
-# definition) and `unallocProcedureSymbol` (the `free_symbol` hook of a module's procedure table: `unallocProcedure`, pl-proc.c) are NOT PORTED:
-# MEMORY: all three only return heap blocks upstream's `unallocModule` frees, and the garbage collector owns them here (the destroyed
-# module keeps its record, see `unallocModule`; `unallocProcedure` has no counterpart: a procedure is a record the GC reclaims). Second thread:
-# a thread that still holds the destroyed module reads its super list and procedures where C would read freed memory.
 # `pl_set_prolog_hook` (`set_prolog_hook/3`) is NOT PORTED either: the whole function, its entry in pl-ext.c, `Module.hook` and the hook call in
 # pl-comp.c (`assert_term`) are inside `#ifdef O_PROLOG_HOOK`, which nothing defines at the pin 18168e62 (`git grep O_PROLOG_HOOK`: only
 # `#ifdef` lines), so the C build does not contain it.
@@ -1152,8 +1308,10 @@ end
 
 # PORT: pl-modul.c cleanupModules as cleanupModules!
 # DIVERGES: the table is a field made with the database, never NULL: "no table" is an empty one (`initModules` of upstream makes a table when
-# `GD->tables.modules` is NULL; `initModules!` here is called on an empty one). The records are taken out first (upstream sets the table to
-# NULL before `destroyHTableWP`), then each is freed by `empty_module`. `GD->modules.system` and `GD->modules.user` keep the old records, as
+# `GD->tables.modules` is NULL; `initModules!` here is called on an empty one). The names go first (upstream sets the table to
+# NULL before `destroyHTableWP`), then each module is freed by `empty_module`. The records go last: a definition names its module by index
+# where upstream has the pointer (`def->module->code_size`, `destroyDefinition`), so the index must answer until every procedure table is
+# freed. `GD->modules.system` and `GD->modules.user` keep the old records, as
 # upstream's dangling pointers do, so a source or typein module reset by `unallocModule` names the old `user` index. MEMORY: the GC frees
 # the records. Second thread: the table is emptied without a lock (upstream has none either: this runs at halt), so a thread that looks a
 # module up meanwhile finds none.
@@ -1161,14 +1319,35 @@ end
 function cleanupModules!(gd::PL_global_data{T}, ld::PL_local_data{T})::Nothing where {T}
     t = gd.modules
     if !isempty(t.modules)                              # if ( (t=GD->tables.modules) )
-        mods = copy(t.modules)
-        empty!(t.modules)                               # GD->tables.modules = NULL
-        empty!(t.names)
+        empty!(t.names)                                 # GD->tables.modules = NULL: no name finds a module
         # t->free_symbol = empty_module; destroyHTableWP(t)
-        for m in mods
+        for m in collect(t.modules)
             empty_module(gd, ld, m)
         end
+        empty!(t.modules)
     end
+    return nothing
+end
+
+# PORT: pl-modul.c unallocList
+# DIVERGES: `m->supers` is a `Vector{Int}` of super module indices, not a list of cells: freeing the cells (`freeHeap` of each, the heap is Julia's)
+# is emptying the vector, so the list is no longer readable through `c` afterwards, as upstream's cells are no longer readable. `unallocModule`
+# gives the module a new empty vector instead: a reader of another thread may be walking the old one.
+"Free the cells of the super list `c`, leaving it empty (pl-modul.c `unallocList`)."
+function unallocList(c::Vector{Int})::Nothing
+    empty!(c)                                           # for(; c; c=n) { n = c->next; freeHeap(c, sizeof(*c)); }
+    return nothing
+end
+
+# PORT: pl-modul.c unallocProcedureSymbol
+# DIVERGES: the kernel's procedure table is a `Dict` with no `free_symbol` field: the hook is a function of the database, the key
+# (`name`, a functor; upstream's `table_key_t`) and the procedure (upstream's `table_value_t`); no debug message.
+"The `free_symbol` hook of a module's procedure table: release the procedure `proc` (pl-modul.c `unallocProcedureSymbol`)."
+function unallocProcedureSymbol(
+    gd::PL_global_data{T}, name, proc::Procedure{T},
+    ld::Union{Nothing, PL_local_data{T}}=nothing
+)::Nothing where {T}
+    unallocProcedure!(gd, proc, ld)                     # unallocProcedure(val2ptr(value))
     return nothing
 end
 
@@ -1207,8 +1386,8 @@ function unlinkSourceFilesModule(gd::PL_global_data{T}, m::module_t{T})::Nothing
 end
 
 # PORT: pl-modul.c releaseModule_unlocked
-# DIVERGES: `GD->statistics.modules` and `PL_unregister_atom(name)` (no statistics, no atom GC) and the wait area (no threads) are not kept;
-# the local data is an argument (`unallocModule` resets its source and typein modules).
+# (pl-modul.c:223-237 at the pin) DIVERGES: the database and the local data are arguments. `GD->statistics.modules` is `_statistics_modules`,
+# read from the table. The wait area is freed by `unallocModule`, once.
 "Drop a reference to the temporary module `m`; the last one of a destroyed module frees it (pl-modul.c)."
 function releaseModule_unlocked(
     gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
@@ -1216,6 +1395,7 @@ function releaseModule_unlocked(
     m.references -= 1
     if m.references == 0 && (m.flags & M_DESTROYED) != 0
         unlinkSourceFilesModule(gd, m)
+        PL_unregister_atom(ld, m.atom)              # taken by _lookupModule!
         unallocModule(gd, ld, m)
     end
     return nothing
@@ -1227,9 +1407,21 @@ function releaseModule(
     gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
 )::Nothing where {T}
     if sym_key(m.class) == sym_key(mk_sym(T, :temporary))
-        releaseModule_unlocked(gd, ld, m)
+        PL_LOCK(gd, L_MODULE)
+        try
+            releaseModule_unlocked(gd, ld, m)
+        finally
+            PL_UNLOCK(gd, L_MODULE)
+        end
     end
     return nothing
+end
+
+# ORIGINAL: `GD->statistics.modules`, which upstream counts up in `_lookupModule` and down in `releaseModule_unlocked`; a destroyed module
+# counts until its last reference goes, and its record stays in the table here.
+"The number of modules of the database that are not freed."
+function _statistics_modules(gd::PL_global_data)::Int
+    return count(m -> (m.flags & M_DESTROYED) == 0 || m.references > 0, gd.modules)
 end
 
 # PORT: pl-modul.c newModuleEnum
@@ -1249,38 +1441,44 @@ end
 # PORT: pl-modul.c advanceModuleEnum
 # DIVERGES: the table is the database's `module_table`, walked in creation order (D-0149 item 1); a record whose name is
 # not mapped back to its index is a DESTROYED module (`destroyModule` took the name out) and is not in the table, as upstream's
-# deleted entry is not enumerated. No lock (no threads).
+# deleted entry is not enumerated.
 "The next module of the table, or `nothing`; a temporary one only with `MENUM_TEMP`, then it is referenced (pl-modul.c)."
 function advanceModuleEnum(
     gd::PL_global_data{T}, ld::PL_local_data{T}, en::module_enum
 )::Union{Nothing, module_t{T}} where {T}
     table = gd.modules
     temporary = sym_key(mk_sym(T, :temporary))
-    while true
-        i = 0                                           # advanceTableEnum(en->tenum, NULL, &v)
-        while i == 0 && en.next <= length(table.modules)
-            c = table.modules[en.next]
-            en.next += 1
-            get(table.names, c.name, 0) == c.index && (i = c.index)
-        end
-        i == 0 && return nothing                        # m = NULL
-        m = table.modules[i]
-
-        if sym_key(m.class) == temporary
-            (en.flags & MENUM_TEMP) == 0 && continue
-            m.references += 1
-            if en.current != 0
-                cur = table.modules[en.current]
-                sym_key(cur.class) == temporary && releaseModule_unlocked(gd, ld, cur)
+    PL_LOCK(gd, L_MODULE)
+    try
+        while true
+            i = 0                                       # advanceTableEnum(en->tenum, NULL, &v)
+            while i == 0 && en.next <= length(table.modules)
+                c = table.modules[en.next]
+                en.next += 1
+                get(table.names, c.name, nothing) === c && (i = c.index)
             end
-            en.current = m.index
+            i == 0 && return nothing                    # m = NULL
+            m = table.modules[i]
+
+            if sym_key(m.class) == temporary
+                (en.flags & MENUM_TEMP) == 0 && continue
+                m.references += 1
+                if en.current != 0
+                    cur = table.modules[en.current]
+                    sym_key(cur.class) == temporary && releaseModule_unlocked(gd, ld, cur)
+                end
+                en.current = m.index
+            end
+            return m
         end
-        return m
+    finally
+        PL_UNLOCK(gd, L_MODULE)
     end
 end
 
 # PORT: pl-modul.c freeModuleEnum
-# DIVERGES: the state goes back to the pool of `ld` (`free_foreign_state!`), where upstream frees the table enumeration and `en`.
+# DIVERGES: the state goes back to the pool of `ld` (`free_foreign_state!`), where upstream frees the table enumeration and `en`. As upstream,
+# the module is released without `L_MODULE` here (pl-modul.c:288-294).
 "Release the temporary module an enumeration holds and give its state at index `k` back (pl-modul.c)."
 function freeModuleEnum(
     gd::PL_global_data{T}, ld::PL_local_data{T}, k::Int
@@ -1298,17 +1496,28 @@ function freeModuleEnum(
 end
 
 # PORT: pl-modul.c destroyModule
-# DIVERGES: the invariant check that prints "Module %s: class %s; refs %d" (a debugging line on stderr, when a temporary module is
-# destroyed with no reference) and the bump of `GD->modules.generation` (the per-thread lookup cache is not ported, MOD1 Q2) are not
-# kept.
+# (pl-modul.c:428-450 at the pin) DIVERGES: `GD->modules.generation`, which flushes the lookup caches of the threads, is not raised: see `isCurrentModule`.
 "Take the name of `m` out of the module table and mark it destroyed; free it at its last reference (pl-modul.c)."
 function destroyModule(
     gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
 )::Bool where {T}
-    if get(gd.modules.names, m.name, 0) == m.index       # deleteHTableWP(GD->tables.modules, m->name) == m
-        delete!(gd.modules.names, m.name)
-        m.flags |= M_DESTROYED
+    if sym_key(m.class) == sym_key(mk_sym(T, :temporary)) && m.references <= 0
+        _fli_stream_text(                               # Sdprintf("Module %s: class %s; refs %d\n", ...)
+            Suser_error(ld),
+            "Module $(sym_text(m.atom)): class $(sym_text(m.class)); refs $(m.references)\n"
+        )
     end
+
+    PL_LOCK(gd, L_MODULE)
+    try
+        if get(gd.modules.names, m.name, nothing) === m     # deleteHTableWP(GD->tables.modules, m->name) == m
+            delete!(gd.modules.names, m.name)
+            m.flags |= M_DESTROYED
+        end
+    finally
+        PL_UNLOCK(gd, L_MODULE)
+    end
+
     releaseModule(gd, ld, m)
     return true
 end
@@ -1346,18 +1555,24 @@ end
 # PORT: pl-util.c text_summary as _text_summary
 # (pl-util.c:63 at the pin 18168e62; pl-util.c is this file's second UPSTREAM header: its other rows are in src/pl-proc.jl)
 # DIVERGES: the result is a Julia `String` of `s`'s characters (upstream returns a `BUF_STACK` buffer of UTF-8, `s` itself when it
-# is ISO-Latin-1 ASCII; here a fresh `String` either way); the quoting argument `q` (`string_summary`'s `"`) is not written (the caller
-# `string_summary` is not ported: the kernel's strings are not summarised); `maxlen` is an `Int`, upstream's is unsigned (so a
-# `maxlen` below 6 would wrap there; the callers pass 30, 50 and 100). MEMORY: a fresh `String` per call, upstream's buffer is
+# is ISO-Latin-1 ASCII; here a fresh `String` either way); the quoting argument `q` is a `Char` or `nothing` (upstream's `char`, 0 for
+# none; `string_summary` passes `"`); `maxlen` is an `Int`, upstream's is unsigned (so a `maxlen` below 6 would wrap there; the
+# callers pass 30, 50 and 100). MEMORY: a fresh `String` per call, upstream's buffer is
 # reused by the next call; a second thread has its own and no GC moves it.
-"`s` itself when it is ASCII and shorter than `maxlen`; else its first characters, `...` and its last three (pl-util.c)."
-function _text_summary(s::AbstractString, maxlen::Int)::String
+"`s` itself when it is ASCII and shorter than `maxlen` (and `q` is none); else `q`, its first characters, `...`, its last three and `q` (pl-util.c)."
+function _text_summary(
+    s::AbstractString, maxlen::Int, q::Union{Char, Nothing}=nothing
+)::String
     chars = collect(s)
     n = length(chars)
-    if n < maxlen && all(c -> UInt32(c) < 0x80, chars)
+    if n < maxlen && q === nothing && all(c -> UInt32(c) < 0x80, chars)
         return String(chars)
     end
     io = IOBuffer()
+    if q !== nothing
+        maxlen -= 2                                     # if ( q ) { maxlen -= 2;
+        print(io, q)                                    #            addBuffer(b, q, char); }
+    end
     i = 0
     while i < n
         print(io, chars[i + 1])
@@ -1368,6 +1583,7 @@ function _text_summary(s::AbstractString, maxlen::Int)::String
         end
         i += 1
     end
+    q === nothing || print(io, q)                       # if ( q ) addBuffer(b, q, char)
     return String(take!(io))
 end
 
@@ -1380,6 +1596,16 @@ end
 function atom_summary(name::T, maxlen::Int)::String where {T}
     is_blob(name) && return "<blob>"                    # !get_atom_text(): `if ( isNil(name) ) return "[]"; return "<blob>"`
     return _text_summary(sym_text(name), maxlen)        # `[]` has the text "[]": the same answer as upstream's isNil branch
+end
+
+# PORT: pl-util.c string_summary
+# (pl-util.c:120 at the pin 18168e62)
+# DIVERGES: the string is a term `str` (upstream's `word string` of a string): `nothing` where upstream returns NULL (`get_string_text()`
+# fails: it is not a string); the result is a `String` (upstream's `const char *` into a `BUF_STACK` buffer). MEMORY: as `_text_summary`.
+"The text of the string `str` quoted with `\"` for a message, at most about `maxlen` characters; `nothing` when it is no string (pl-util.c)."
+function string_summary(str::T, maxlen::Int)::Union{Nothing, String} where {T}
+    isString(str) || return nothing                     # !get_string_text(string, &txt)
+    return _text_summary(string_value(str), maxlen, '"')
 end
 
 # PORT: pl-modul.c declareModule
@@ -1402,54 +1628,67 @@ function declareModule(
     tmp = rdef = rtail = 0
     rc = true
 
-    if class !== nothing                                # if ( class )
-        module_.class = class
-    end
+    oldfile = 0                                         # (the other file, when that is an error)
+    PL_LOCK(gd, L_MODULE)                               # pl-modul.c:1295-1346
+    try
+        if class !== nothing                                # if ( class )
+            module_.class = class
+        end
 
-    if !allow_newfile && module_.file != 0 && module_.file != sf.index
+        if !allow_newfile && module_.file != 0 && module_.file != sf.index
+            oldfile = module_.file
+        else
+            if module_.file != sf.index
+                module_.file = sf.index
+                addModuleSourceFile(sf, module_)
+            end
+            module_.line_no = line
+            ld.modules_source = module_.index
+
+            if sf.reload !== nothing
+                registerReloadModule(sf, module_)
+            else
+                for proc in values(module_.procedures)
+                    def = proc.definition
+
+                    if (def.flags & (P_DYNAMIC | P_MULTIFILE | P_FOREIGN)) == 0
+                        if def.module_ == module_.index &&
+                            hasClausesDefinition(gd, def) !== nothing
+                            if rdef == 0
+                                rdef = PL_new_term_ref(ld)
+                                rtail = PL_copy_term_ref(ld, rdef)
+                                tmp = PL_new_term_ref(ld)
+                            end
+
+                            PL_unify_list(ld, rtail, tmp, rtail)
+                            unify_definition(
+                                gd, ld, MODULE_user(gd), tmp, def, 0, GP_NAMEARITY
+                            )
+                        end
+                        abolishProcedure!(gd, ld, proc, module_)
+                    end
+                end
+                _clear_public!(module_)                         # clearHTableWP(module->public)
+            end
+            if super !== nothing                                # if ( super )
+                smod = _lookupModule!(                          # `L_MODULE` is held
+                    gd.modules, gd.code_data, super, gd.options.traditional, gd.atoms,
+                    gd.atom_symbols
+                )
+                rc = setSuperModule(gd.modules, ld, module_, smod)
+            end
+        end
+    finally
+        PL_UNLOCK(gd, L_MODULE)
+    end
+    if oldfile != 0
         obj = PL_new_term_ref(ld)
         PL_put_atom(ld, obj, name)
-        msg =
-            "Already loaded from " *
-            _text_summary(sym_text(gd.files_array[module_.file].name), 100)
+        msg = "Already loaded from " * atom_summary(gd.files_array[oldfile].name, 100)
         return PL_error(
             ld, "module", 2, msg, ERR_PERMISSION, mk_sym(T, :redefine), mk_sym(T, :module),
             obj
         )
-    end
-
-    if module_.file != sf.index
-        module_.file = sf.index
-        addModuleSourceFile(sf, module_)
-    end
-    module_.line_no = line
-    ld.modules_source = module_.index
-
-    if sf.reload !== nothing
-        registerReloadModule(sf, module_)
-    else
-        for proc in values(module_.procedures)
-            def = proc.definition
-
-            if (def.flags & (P_DYNAMIC | P_MULTIFILE | P_FOREIGN)) == 0
-                if def.module_ == module_.index && hasClausesDefinition(gd, def) !== nothing
-                    if rdef == 0
-                        rdef = PL_new_term_ref(ld)
-                        rtail = PL_copy_term_ref(ld, rdef)
-                        tmp = PL_new_term_ref(ld)
-                    end
-
-                    PL_unify_list(ld, rtail, tmp, rtail)
-                    unify_definition(gd, ld, MODULE_user(gd), tmp, def, 0, GP_NAMEARITY)
-                end
-                abolishProcedure!(gd, ld, proc, module_)
-            end
-        end
-        empty!(module_.public_)                             # clearHTableWP(module->public)
-        empty!(module_.public_order)
-    end
-    if super !== nothing                                # if ( super )
-        rc = setSuperModule(gd.modules, ld, module_, lookupModule(gd, super))
     end
 
     if rdef != 0
@@ -1499,46 +1738,69 @@ function pl_declare_module6_va(
     return declareModule(gd, ld, mname, cname, sname, sf, line_no, rdef) ? FTRUE : FFALSE
 end
 
-# ORIGINAL (MOD1; D-0149 MQ3): the kernel's own count of the bytes a module's clauses take, for
-# `'$module_property'(M, program_size(S))` — upstream's `m->code_size`, which the kernel does not keep
-# (assert and retract are the hot path, bench H1). A clause is its code words and its header (`sizeofClause`)
-# and its clause reference (`SIZEOF_CREF_CLAUSE`), 8 bytes a word, as `compileClause` counts a clause
-# (pl-comp.c:2192-2202); the predicates are the module's own and not foreign; a clause that is erased no longer
-# counts, as upstream subtracts its size when it is retracted (pl-proc.c:1691), not when it is collected.
-"The bytes the clauses of the predicates module `m` defines take (kernel; see above)."
-function module_code_size(m::module_t{T})::Int where {T}
-    bytes = 0
-    for proc in values(m.procedures)
-        def = proc.definition
-        def.module_ == m.index || continue          # def->module == m
-        (def.flags & P_FOREIGN) == 0 || continue
-        c = def.impl_clauses.first_clause
-        while c !== nothing
-            cl = c.clause::Clause{T}
-            if (cl.flags & CL_ERASED) == 0          # retract subtracts the clause's size at once
-                bytes += 8 * (sizeofClause(length(cl.codes)) + SIZEOF_CREF_CLAUSE)
-            end
-            c = c.next
-        end
+"`sizeof(struct module)` on a 64-bit build (pl-incl.h): 128."
+const SIZEOF_MODULE = 128
+# PORT: pl-incl.h PROCEDUREHASHSIZE
+"The places the procedure table of modules `user` and `system` is made with (pl-incl.h)."
+const PROCEDUREHASHSIZE = 1024
+# PORT: pl-incl.h MODULEPROCEDUREHASHSIZE
+"The places the procedure table of any other module is made with (pl-incl.h)."
+const MODULEPROCEDUREHASHSIZE = 16
+# PORT: pl-incl.h PUBLICHASHSIZE
+"The places the export table of a module is made with (pl-incl.h)."
+const PUBLICHASHSIZE = 8
+
+# PORT: pl-table.h sizeofTableWP as _sizeof_tableWP
+# (os/pl-table.c sizeofTable)
+# DIVERGES: upstream's is `sizeof(struct table) + sizeof(struct kvs) + ht->kvs->len * sizeof(struct symbol)`. Our tables have no `kvs->len`: it is
+# computed from the `n` entries and the size `len` the table was made with. `htable_resize` (os/pl-table.c:260-300) is called when
+# a key finds no free place and multiplies a table at least half full by four; swipl 10.1.20 keeps 16 places for 16
+# procedures and has 64 for 17, 256 for 65. A big table may grow a little earlier there (more than `10 + len/4` probes).
+"The bytes a hash table of `n` entries takes that was made with `len` places (pl-table.h)."
+function _sizeof_tableWP(n::Int, len::Int)::Int
+    while n > len
+        len <<= 2
     end
-    return bytes
+    return SIZEOF_TABLE + SIZEOF_KVS + len * SIZEOF_SYMBOL
 end
 
 # PORT: pl-modul.c sizeof_module
-# DIVERGES: the kernel's own count, not upstream's byte count (`sizeof` of C structs and hash tables, which
-# no Julia value has; machine-dependent in upstream too): the module's clauses (`module_code_size`) and a
-# procedure record of 16 bytes (upstream's `sizeof(struct procedure)`) for each of its procedures (D-0149 MQ3).
-"The size in bytes of module `m` and what it defines, as the kernel counts it (pl-modul.c)."
-function sizeof_module(m::module_t{T})::Int where {T}
-    return module_code_size(m) + 16 * length(m.procedures)
+# DIVERGES: the numbers are upstream's `sizeof`s on a 64-bit build, not this kernel's struct sizes (as `SIZEOF_PROC`); the database and the
+# local data are arguments. An empty operator table is upstream's NULL (`newOperatorTable(8)` with the first operator).
+"The size in bytes of module `m` and what it defines (pl-modul.c)."
+function sizeof_module(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
+)::Int where {T}
+    size = SIZEOF_MODULE
+
+    named = m.index == MODULE_user(gd).index || m.index == MODULE_system(gd).index
+    size += _sizeof_tableWP(length(m.public_), PUBLICHASHSIZE)
+    size += _sizeof_tableWP(
+        length(m.procedures), named ? PROCEDUREHASHSIZE : MODULEPROCEDUREHASHSIZE
+    )
+    if length(m.operators) != 0
+        size += _sizeof_tableWP(
+            length(m.operators), m.index == MODULE_system(gd).index ? 128 : 8
+        )
+    end
+
+    for proc in values(m.procedures)
+        def = proc.definition
+
+        size += SIZEOF_PROC - SIZEOF_DEFINITION             # sizeof(*proc)
+
+        if def.module_ == m.index && (def.flags & P_FOREIGN) == 0
+            size += sizeof_predicate(getProcDefinition(gd, ld, proc))
+        end
+    end
+
+    return size
 end
 
-# PORT: pl-modul.c module_property as pl_module_property2_va
+# PORT: pl-modul.c $module_property as pl_module_property2_va
 # (PRED_IMPL("$module_property", 2, module_property, 0))
-# DIVERGES: `size(_)` and `program_size(_)` answer the kernel's own count (`sizeof_module`,
-# `module_code_size`), not upstream's, which depends on the machine (D-0149 MQ3); `exports(L)` lists the
-# public table in the order added. `program_space(_)` fails without a limit, as upstream, and the kernel
-# stores none (`set_module/1`). `file(_)` is the module's source file's name.
+# DIVERGES: `exports(L)` lists the public table in the order added. `program_size(_)` is
+# `m.code_size`, and `program_space(_)` the limit `set_module/1` stored (fails without one), as upstream. `file(_)` is the module's source file's name.
 "`'\$module_property'(+Module, ?Property)`: a property of an existing module, deterministically (pl-modul.c)."
 function pl_module_property2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -1569,9 +1831,9 @@ function pl_module_property2_va(
     elseif sym_key(pname) == sym_key(mk_sym(T, :class))
         return PL_unify_atom(ld, a, m.class) ? FTRUE : FFALSE
     elseif sym_key(pname) == sym_key(mk_sym(T, :size))
-        return PL_unify_int64(ld, a, sizeof_module(m)) ? FTRUE : FFALSE
+        return PL_unify_int64(ld, a, sizeof_module(gd, ld, m)) ? FTRUE : FFALSE
     elseif sym_key(pname) == sym_key(mk_sym(T, :program_size))
-        return PL_unify_int64(ld, a, module_code_size(m)) ? FTRUE : FFALSE
+        return PL_unify_int64(ld, a, m.code_size) ? FTRUE : FFALSE
     elseif sym_key(pname) == sym_key(mk_sym(T, :last_modified_generation))
         return PL_unify_int64(ld, a, Int(m.last_modified)) ? FTRUE : FFALSE
     elseif sym_key(pname) == sym_key(mk_sym(T, :program_space))

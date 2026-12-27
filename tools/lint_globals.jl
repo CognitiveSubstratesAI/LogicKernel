@@ -49,7 +49,8 @@ const LINT_ALLOWLIST = (
         "the process's template databases (src/gd_template.jl, LB4 b1, loader_boot design LD4): a const registry " *
         "whose entry for a term type is written ONCE, at that type's first request, under a lock, and is never " *
         "replaced or mutated afterwards (databases are COPIES of an entry, so no caller reaches another through " *
-        "it); upstream boots once per process. test/db/test_gd_template.jl fails if an entry changes after its " *
+        "it); upstream boots once per process. Its second table holds the templates of `--traditional`, by the same rule " *
+        "(`traditional_global_data`). test/db/test_gd_template.jl fails if an entry changes after its " *
         "build. Dormant until LB4 b2 enables the boot. Audit D-0291 item 4.",
     "LogicKernel.DL_UNDEFINED_INFO" =>
         "the identity sentinel of an undefined answer's delay info (src/pl-tabling.jl, TB4): upstream's " *
@@ -57,6 +58,51 @@ const LINT_ALLOWLIST = (
         "written; no function writes a field of it (checked: no assignment to DL_UNDEFINED_INFO or its fields), so it " *
         "carries no state between callers. Proposed by the dispatcher 2026-11-12 (gate 2 of batch 3), pending the " *
         "audit's ruling (A-0437).",
+    "LogicKernel.close_hooks" =>
+        "upstream's own `static close_hook *close_hooks` of pl-stream.c (src/os/pl-stream.jl, `Sclosehook`, " *
+        "`run_close_hooks`): the stream library (SWI-Stream) is process-global in upstream, `Sclosehook(hook)` takes " *
+        "no database or local data and `run_close_hooks(s)` is called from the closers of an IOSTREAM, which holds " *
+        "none; so the list cannot live in a `PL_global_data` without a parameter upstream does not have. " *
+        "Read in the one place (`run_close_hooks`), written only by `Sclosehook`; the tests that register " *
+        "a hook `empty!` the list afterwards (test/files/test_stream2d_functions.jl).",
+    "LogicKernel.Slinesize" =>
+        "upstream's own process-global `int Slinesize = SIO_LINESIZE` of pl-stream.c (src/os/pl-stream.jl): the " *
+        "buffer size `Sgets` reads a line with, a public variable of the stream library that no thread owns. " *
+        "No function of the kernel writes it (checked: the only writes are the one test that sets it " *
+        "to 4 and restores it, test/files/test_stream2_functions.jl); a Ref because upstream's callers may assign it.",
+    "LogicKernel._ANSI_LOCALE_READY" =>
+        "whether `ansi_locale_init` (src/os/pl-stream.jl) has taken LC_CTYPE from the environment: `setlocale` " *
+        "changes the C library's PROCESS locale, one per process and shared by every kernel instance, so the flag " *
+        "that it was called once is process state too. Its callers hold only an `IOSTREAM`, no engine; it holds no " *
+        "per-caller behaviour. Path to close: `init_locale()` at boot, as pl-ctype.c does.",
+    "LogicKernel._QQ_LIVE" =>
+        "the read data that are live, by the integer handle `'\$quasi_quotation'(Handle, Start, Length)` carries " *
+        "(src/pl-read.jl, QQREAD). WHAT SWI-PROLOG 10.1.20 DOES: it keeps NO table and no process-wide state: `read_data rd` " *
+        "is a local variable on the C stack of the reading thread (pl-read.c:7092, read_term_from_stream), and get_quasi_quotation " *
+        "(pl-read.c:3350-3353) puts the POINTER to that frame into the term (`PL_POINTER, _PL_rd`); `\$qq_open` " *
+        "(pl-read.c:2454-2459) reads it back and tests `magic`. The state is per read and per thread, valid while the " *
+        "read runs. WHY THE KERNEL HAS A TABLE (a fact about OUR representation, not about swipl): a Julia term cannot " *
+        "hold a pointer to a garbage-collected object (the GC frees an object nothing references, and the term types carry no " *
+        "reference field), so the handle is an integer and this table maps it back. The table is process-wide only " *
+        "because an integer must name the read across engines: a handle on a second thread is made under `_QQ_LOCK` " *
+        "with an id no other read has, so a second thread reaches another thread's read only by forging an integer, as " *
+        "upstream's pointer could be forged; the entry exists only while its read runs (`_qq_unregister!`), so the GC " *
+        "has nothing to collect that a handle still names. It could sit with the engine (`PL_local_data`) instead if " *
+        "the handle carried the engine; the risk of that move is a handle used from another engine, which upstream " *
+        "reads as a wild pointer and the kernel answers existence_error.",
+    "LogicKernel._QQ_LOCK" =>
+        "guards `_QQ_LIVE` and `_QQ_NEXT` (src/pl-read.jl, QQREAD). Upstream has no such lock because it has no such " *
+        "table (the read data are on the reading thread's C stack, pl-read.c:7092); here reads of different engines on " *
+        "different threads register and end handles in the one table, so the table needs a lock. The lock carries no state.",
+    "LogicKernel._QQ_NEXT" =>
+        "the last handle `_qq_register!` made (src/pl-read.jl, QQREAD): a monotonic id source. Upstream's id is the " *
+        "address of the read data on the C stack, unique among live reads by construction; an integer id must be made " *
+        "unique across the read data of every engine, since the table `_QQ_LIVE` is shared; same kind as " *
+        "`_KERNEL_VAR_COUNTER`. A counter carries no behaviour between callers.",
+    "LogicKernel._sp_encoding" =>
+        "pl-fli.c's process-wide `sp_encoding` (src/pl-fli.jl), in neither `LD` nor `GD` upstream: the encoding of " *
+        "the SICStus-compatible `PL_cvt_*` functions, written by `PL_cvt_set_encoding` alone; the test that " *
+        "writes it restores the value.",
     "LogicKernel.SN_NULL" =>
         "utilities.c's NULL buffer of the stemmers (packages/nlp/snowball_runtime.jl): compared by identity " *
         "and never written (`slice_to`/`assign_to` take a new buffer instead of resizing it), so it " *

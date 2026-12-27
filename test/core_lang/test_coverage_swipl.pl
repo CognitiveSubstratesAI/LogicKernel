@@ -1,5 +1,5 @@
 % ORIGINAL: the rows of test/core_lang/test_coverage_swipl.jl (its predicates are pl-coverage.c's: '$cov_add'/3, '$cov_data'/3,
-% '$cov_reset'/0, '$cov_stop'/1, '$cov_active'/1; '$cov_start'/1 is a named refusal in the kernel and has no row in the .out).
+% '$cov_reset'/0, '$cov_stop'/1, '$cov_active'/1; '$cov_start'/1 is run by the kernel's own row `tcs`, which is no row of the .out).
 % test/core_lang/test_coverage_swipl.pl - COVERAGE's rows. Each `tN(R)` (pass 1, a clean state) and `wN(R)` (pass 2, the collection
 % active twice) is one row; test_coverage_swipl.out holds swipl 10.1.20's answers (`ok`, then one line per row: its name and every
 % solution), as the test's driver prints them. A clause reference is never printed (the encoder takes no blob): a row reads its
@@ -98,8 +98,33 @@ w5(R) :- err('$cov_reset', R).
 w6(R) :- '$cov_stop'(1), ( '$cov_active'(_) -> R = active ; R = failed ).
 w7(R) :- err('$cov_reset', R).
 
-% rows only the kernel runs ('$cov_start'/1 is a named refusal there; swipl would succeed)
+% call-site offsets outside 0..2^32-2 (S13COVK): each is its own site, read back as `(cl->codes+offset) - cl->codes` gives it
+cvsite(O, r(Q, L)) :- clause(cvf(1), true, C), '$cov_reset', '$cov_add'(call_site(C, O), 1, 2),
+    ( '$cov_data'(call_site(C, O), E, X) -> Q = r(E, X) ; Q = failed ),
+    findall(P-A-B, '$cov_data'(call_site(C, P), A, B), L).
+t41(R) :- cvsite(-2, R).
+t42(R) :- cvsite(4294967295, R).
+t43(R) :- cvsite(4294967296, R).
+t44(R) :- cvsite(-4294967296, R).
+t45(R) :- cvsite(2305843009213693952, R).
+t46(R) :- cvsite(9223372036854775807, R).
+t47(R) :- cvsite(-9223372036854775808, R).
+t48(R) :- clause(cvf(1), true, C), '$cov_reset', '$cov_add'(call_site(C, 4294967295), 1, 1), '$cov_add'(call_site(C, -2), 2, 2),
+    '$cov_add'(call_site(C, -3), 3, 3), '$cov_add'(call_site(C, 4294967295), 4, 4), '$cov_add'(call_site(C, 3), 5, 5),
+    findall(P-E, '$cov_data'(call_site(C, P), E, _), L), msort(L, R).
+t49(R) :- clause(cvf(1), true, C), '$cov_reset', '$cov_add'(call_site(C, -2), 1, 1),
+    ( '$cov_data'(call_site(C, -3), _, _) -> R = found ; R = failed ).
+t50(R) :- clause(cvf(1), true, C), '$cov_reset', '$cov_add'(call_site(C, -1), 1, 2),
+    findall(E-X, '$cov_data'(clause(C), E, X), L), R = L.
+t51(R) :- clause(cvf(1), true, C), '$cov_reset', '$cov_add'(clause(C), 1, 1), '$cov_add'(call_site(C, 4294967295), 2, 2),
+    findall(E-X, '$cov_data'(clause(C), E, X), L1), findall(P-E2, '$cov_data'(call_site(C, P), E2, _), L2), R = r(L1, L2).
+t52(R) :- clause(cvf(1), true, C), '$cov_reset', '$cov_add'(call_site(C, 2305843009213693952), 1, 1),
+    '$cov_add'(call_site(C, 0), 2, 2), findall(P-E, '$cov_data'(call_site(C, P), E, _), L), R = L.
+
+% rows only the kernel runs (`tcs`: '$cov_start'/1 answers the nesting 1 and leaves the collection active; `tcp`: a
+% difference from swipl)
 tcs(R) :- '$cov_start'(R).
-% ... and the pc offsets outside 0..2^32-2 of a call site (the table key's low half): a named refusal in the kernel
-tcp(R) :- clause(cvf(1), true, C), '$cov_add'(call_site(C, -2), 1, 1), R = ok.
-tcq(R) :- clause(cvf(1), true, C), '$cov_add'(call_site(C, 4294967295), 1, 1), R = ok.
+% the offset -8 reaches swipl's clause record itself (one address space): its `clause(C)` read answers [1-2]; the kernel keeps two
+% entries and answers []
+tcp(R) :- clause(cvf(1), true, C), '$cov_reset', '$cov_add'(call_site(C, -8), 1, 2),
+    findall(E-X, '$cov_data'(clause(C), E, X), R).

@@ -10,8 +10,8 @@
 # and After (`sub_string("abab", X, 2, X, "ab")`: the last candidate of the search is returned without its unification being checked) is
 # pinned in the sub_string rows: the port is 1:1, so the kernel answers as swipl does.
 # UNVERIFIED on the kernel: gate decides — nothing of this file has run on the kernel yet; the `su` rows also rest on the stream layer
-# (getTextInputStream, Sgetcode, Sopenmem, PL_unify_stream) that T2 only uses. Not in the rows: the encoding `text` (ENC_ANSI, the locale:
-# refused by name by the kernel) and a decode with `ascii` (swipl 10.1.19 fails an assertion in pl-text.c there).
+# (getTextInputStream, Sgetcode, Sopenmem, PL_unify_stream) that T2 only uses. The encoding `text` (ENC_ANSI, the locale) is the
+# `saNNN` program below, run under LC_CTYPE C.utf8 and C (pins of swipl 10.1.20). Not in the rows: a decode with `ascii` (swipl 10.1.19 fails an assertion in pl-text.c there).
 using Test, LogicKernel
 const LK = LogicKernel
 
@@ -132,7 +132,9 @@ fz_run(File, Ns) :-
     ( S == ok -> writeln(ok) ; S = exc(B), write('exc '), enc(B), nl ),
     forall(member(N, Ns), fz_pred(N)).
 """
-function _st_swipl_lines(path::String, names::Vector{String})::Vector{String}
+function _st_swipl_lines(
+    path::String, names::Vector{String}; locale::String=""
+)::Vector{String}
     out = mktempdir() do d
         f = joinpath(d, "drv.pl")
         write(
@@ -140,7 +142,8 @@ function _st_swipl_lines(path::String, names::Vector{String})::Vector{String}
             _ST_DRIVER * ":- initialization((fz_run('$path', [" * join(names, ",") *
             "]), halt)).\n"
         )
-        read(pipeline(`swipl -q $f`; stdin=devnull, stderr=devnull), String)
+        cmd = isempty(locale) ? `swipl -q $f` : addenv(`swipl -q $f`, "LC_ALL" => locale)
+        read(pipeline(cmd; stdin=devnull, stderr=devnull), String)
     end
     return String.(split(chomp(out), '\n'; keepempty=false))
 end
@@ -785,7 +788,7 @@ const _ST_PINNED2 = [
 ]
 
 _st_names(prog::String) =
-    String[m.captures[1] for m in eachmatch(r"^((?:st|su)\d+)\(R\) :-"m, prog)]
+    String[m.captures[1] for m in eachmatch(r"^((?:st|su|sa)\d+)\(R\) :-"m, prog)]
 function _st_file(prog::String)::String
     f = joinpath(mktempdir(), "p.pl")
     write(f, prog)
@@ -868,4 +871,68 @@ end
             @test _st_swipl_lines(_st_file(prog), _st_names(prog)) == pins
         end
     end
+end
+
+# string_bytes/3 with the encoding `text` (ENC_ANSI: mbrtowc/wcrtomb under the process LC_CTYPE, pl-text.c)
+const _ST_PROGRAM3 = raw"""
+sa001(R) :- ( string_bytes("h\u00E9\u03BB", R, text) -> true ; R = failed ).
+sa002(R) :- catch(string_bytes(S, [104,195,169,206,187], text), error(E, _), true), ( var(E) -> R = S ; R = E ).
+sa003(R) :- string_bytes("abc", R, text).
+sa004(R) :- catch(string_bytes(S, [104,233], text), error(E, _), true), ( var(E) -> R = S ; R = E ).
+sa005(R) :- catch(string_bytes(S, [104,195], text), error(E, _), true), ( var(E) -> R = S ; R = E ).
+sa006(R) :- catch(string_bytes(S, [97,0,98], text), error(E, _), true), ( var(E) -> R = S ; R = E ).
+sa007(R) :- string_bytes("a\u0000\b", R, text).
+sa008(R) :- string_bytes(S, [], text), string_length(S, R).
+sa009(R) :- ( string_bytes("\u00E9", R, text) -> true ; R = failed ).
+"""
+
+# swipl 10.1.20, LC_ALL=C.utf8
+const _ST_PINNED3_UTF8 = String[
+    "ok",
+    "sa001 c[115,97,48,48,49]/1(c[91,124,93]/2(i104,c[91,124,93]/2(i195,c[91,124,93]/2(i169,c[91,124,93]/2(i206,c[91,124,93]/2(i187,nil))))))",
+    "sa002 c[115,97,48,48,50]/1(s[104,233,955])",
+    "sa003 c[115,97,48,48,51]/1(c[91,124,93]/2(i97,c[91,124,93]/2(i98,c[91,124,93]/2(i99,nil))))",
+    "sa004 c[115,97,48,48,52]/1(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(a[105,108,108,101,103,97,108,95,109,117,108,116,105,98,121,116,101,95,115,101,113,117,101,110,99,101]))",
+    "sa005 c[115,97,48,48,53]/1(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(a[105,108,108,101,103,97,108,95,109,117,108,116,105,98,121,116,101,95,115,101,113,117,101,110,99,101]))",
+    "sa006 c[115,97,48,48,54]/1(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(a[105,108,108,101,103,97,108,95,109,117,108,116,105,98,121,116,101,95,115,101,113,117,101,110,99,101]))",
+    "sa007 c[115,97,48,48,55]/1(c[91,124,93]/2(i97,c[91,124,93]/2(i0,c[91,124,93]/2(i8,nil))))",
+    "sa008 c[115,97,48,48,56]/1(i0)",
+    "sa009 c[115,97,48,48,57]/1(c[91,124,93]/2(i195,c[91,124,93]/2(i169,nil)))"
+]
+
+# swipl 10.1.20, LC_ALL=C
+const _ST_PINNED3_C = String[
+    "ok",
+    "sa001 c[115,97,48,48,49]/1(a[102,97,105,108,101,100])",
+    "sa002 c[115,97,48,48,50]/1(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(a[105,108,108,101,103,97,108,95,109,117,108,116,105,98,121,116,101,95,115,101,113,117,101,110,99,101]))",
+    "sa003 c[115,97,48,48,51]/1(c[91,124,93]/2(i97,c[91,124,93]/2(i98,c[91,124,93]/2(i99,nil))))",
+    "sa004 c[115,97,48,48,52]/1(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(a[105,108,108,101,103,97,108,95,109,117,108,116,105,98,121,116,101,95,115,101,113,117,101,110,99,101]))",
+    "sa005 c[115,97,48,48,53]/1(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(a[105,108,108,101,103,97,108,95,109,117,108,116,105,98,121,116,101,95,115,101,113,117,101,110,99,101]))",
+    "sa006 c[115,97,48,48,54]/1(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(a[105,108,108,101,103,97,108,95,109,117,108,116,105,98,121,116,101,95,115,101,113,117,101,110,99,101]))",
+    "sa007 c[115,97,48,48,55]/1(c[91,124,93]/2(i97,c[91,124,93]/2(i0,c[91,124,93]/2(i8,nil))))",
+    "sa008 c[115,97,48,48,56]/1(i0)",
+    "sa009 c[115,97,48,48,57]/1(a[102,97,105,108,101,100])"
+]
+
+@testset "string_bytes/3 with the encoding text (ENC_ANSI) as swipl's, under C.utf8 and C" begin
+    names = _st_names(_ST_PROGRAM3)
+    @test length(names) == 9
+    live = get(ENV, "LOGICKERNEL_NO_SWIPL", "") != "1" && Sys.which("swipl") !== nothing
+    old, _ = LK._libc_setlocale(LK.LC_CTYPE, nothing)
+    try
+        LK.ansi_locale_init()                               # before the rows' locale: the first use sets it from the environment
+        for (loc, pins) in (("C.utf8", _ST_PINNED3_UTF8), ("C", _ST_PINNED3_C))
+            LK._libc_setlocale(LK.LC_CTYPE, loc)
+            kl = _st_kernel_lines(_st_file(_ST_PROGRAM3), names)
+            @test length(pins) == length(names) + 1 && length(kl) == length(pins)
+            for (k, p) in zip(kl, pins)
+                k == p || println(stderr, "  ", loc, "\n  ours  ", k, "\n  swipl ", p)
+                @test k == p
+            end
+            live && @test _st_swipl_lines(_st_file(_ST_PROGRAM3), names; locale=loc) == pins
+        end
+    finally
+        old === nothing || LK._libc_setlocale(LK.LC_CTYPE, old)
+    end
+    @test _ST_PINNED3_UTF8 != _ST_PINNED3_C                 # the locale is what decides
 end

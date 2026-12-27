@@ -338,24 +338,24 @@ end
     @test tb.saved_status === nothing
     s1 = LK.tbl_status{_TI}()
     LK.save_tabling_status(ld, s1)
-    @test s1.scc === c0 && s1.hsc && s1.iac && s1.iap && s1.prev === nothing      # the state holds the old values
+    @test s1.scc === c0 && s1.hsc && s1.iac && s1.iap == 1 && s1.prev === nothing      # the state holds the old values
     @test tb.saved_status === s1                                                  # linked
     @test tb.component === nothing && !tb.has_scheduling_component &&
-        !tb.in_answer_completion && !tb.in_assert_propagation                   # a fresh status
+        !tb.in_answer_completion && tb.in_assert_propagation == 0                   # a fresh status
     # nested: the second save chains to the first
     c1 = LK.tbl_component{_TI}()
     tb.component = c1
     tb.in_assert_propagation = true
     s2 = LK.tbl_status{_TI}()
     LK.save_tabling_status(ld, s2)
-    @test s2.scc === c1 && !s2.hsc && !s2.iac && s2.iap && s2.prev === s1 &&
+    @test s2.scc === c1 && !s2.hsc && !s2.iac && s2.iap == 1 && s2.prev === s1 &&
         tb.saved_status === s2
     LK.restore_tabling_status(ld, s2)
     @test tb.component === c1 && !tb.has_scheduling_component && !tb.in_answer_completion &&
-        tb.in_assert_propagation && tb.saved_status === s1
+        tb.in_assert_propagation == 1 && tb.saved_status === s1
     LK.restore_tabling_status(ld, s1)
     @test tb.component === c0 && tb.has_scheduling_component && tb.in_answer_completion &&
-        tb.in_assert_propagation && tb.saved_status === nothing
+        tb.in_assert_propagation == 1 && tb.saved_status === nothing
     # must-fail row: the restored component is the saved one, not the other
     @test !(tb.component === c1)
 end

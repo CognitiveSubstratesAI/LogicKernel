@@ -175,6 +175,15 @@ end
 # forward reference); each read of such a field in src/ is narrowed (typeassert, `isa`, a test against `nothing`) before use.
 # `ANY_ALLOWED` stays empty: this is a separate table, and no field may be typed `Any`.
 const ABSTRACT_FIELD_ALLOWED = Dict{String, Tuple{String, String}}(
+    "gd_profile.thread" => (
+        "Union{Nothing, AbstractLocalData}",
+        "cycle PL_local_data{T}.gd -> PL_global_data{T}.profile -> gd_profile -> thread -> PL_local_data{T}: PL_local_data is " *
+        "defined after PL_global_data, which holds the record; the reader, src/pl-prof.jl, asserts the concrete type"
+    ),
+    "IOSTREAM.ld" => (
+        "Union{Nothing, AbstractLocalData}",
+        "cycle PL_local_data{T}.IO_streams -> IOSTREAM -> ld -> PL_local_data{T}: AbstractLocalData is defined in src/os/pl-stream.jl before IOSTREAM and PL_local_data after it; DIVERGES: upstream's freeStream reaches LD through the thread-local GLOBAL_LD, the close hook here through this field (nothing: no engine registered the stream)"
+    ),
     "thread_dcell.ld" => (
         "AbstractLocalData",
         "cycle module_t.wait -> thread_wait_area -> thread_dcell -> ld -> PL_local_data{T} -> module_t"
@@ -195,6 +204,10 @@ const ABSTRACT_FIELD_ALLOWED = Dict{String, Tuple{String, String}}(
         "Union{Nothing, AbstractThreadHandle}",
         "forward reference: thread_handle{T} is defined in pl-thread.jl, after PL_global_data{T}.thread -> thread_state which holds it"
     ),
+    "PL_global_data.resources_DB" => (
+        "Union{Nothing, AbstractZipper}",
+        "forward reference: zipper{LD} is defined in pl-zip.jl, after PL_global_data{T} (pl-global.jl) which holds it as resources.DB; nothing is upstream's NULL, and a reader narrows it with a test against `nothing`"
+    ),
     "PL_blob_t.release" => (
         "Union{Nothing, Function}",
         "a hook the caller of PL_register_blob_type supplies: every Julia function has its own type, so no concrete type fits; nothing is upstream's NULL slot, and a reader narrows it with `isa` before the call"
@@ -205,11 +218,11 @@ const ABSTRACT_FIELD_ALLOWED = Dict{String, Tuple{String, String}}(
     ),
     "PL_blob_t.save" => (
         "Union{Nothing, Function}",
-        "a hook the caller of PL_register_blob_type supplies: every Julia function has its own type, so no concrete type fits; nothing is upstream's NULL slot (no reader of this slot yet)"
+        "a hook the caller of PL_register_blob_type supplies: every Julia function has its own type, so no concrete type fits; nothing is upstream's NULL slot, and putAtom calls it through invokelatest"
     ),
     "PL_blob_t.load" => (
         "Union{Nothing, Function}",
-        "a hook the caller of PL_register_blob_type supplies: every Julia function has its own type, so no concrete type fits; nothing is upstream's NULL slot (no reader of this slot yet)"
+        "a hook the caller of PL_register_blob_type supplies: every Julia function has its own type, so no concrete type fits; nothing is upstream's NULL slot, and getBlob calls it through invokelatest"
     )
 )
 

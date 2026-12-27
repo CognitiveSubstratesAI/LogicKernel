@@ -202,6 +202,12 @@ end
     @test lk_eq(LK.PL_get_atom(ld, t), _l8a("héllo"))
     @test LK.PL_unify_chars(ld, t, LK.PL_ATOM | Int(LK.REP_UTF8), -1, codeunits("héllo"))
     @test !LK.PL_unify_chars(ld, t, LK.PL_ATOM | Int(LK.REP_UTF8), -1, codeunits("other"))
+    # both representation bits: REP_UTF8 decides the encoding (:3685), and both leave the flags (:3691)
+    t = _l8_var(ld)
+    @test LK.PL_unify_chars(
+        ld, t, LK.PL_ATOM | Int(LK.REP_UTF8 | LK.REP_MB), -1, codeunits("héllo")
+    )
+    @test lk_eq(LK.PL_get_atom(ld, t), _l8a("héllo"))
 
     # PL_cvt_o_string: an ATOM (`PL_ATOM|REP_SP`, UTF-8)
     p = _l8_var(ld)
@@ -296,10 +302,10 @@ end
     @test LK.PL_get_list_nchars(ld, _l8_codes(ld, "€")) === nothing
 
     # PL_quote: chr, s with every chr doubled, chr; the string ends at its first NUL
-    @test LK.PL_quote(Int('\''), b"it's") == b"'it''s'"
-    @test LK.PL_quote(Int('"'), b"say \"hi\"") == b"\"say \"\"hi\"\"\""
-    @test LK.PL_quote(Int('\''), UInt8[]) == b"''"
-    @test LK.PL_quote(Int('\''), UInt8[0x61, 0x62, 0x00, 0x63]) == b"'ab'"
+    @test LK.PL_quote(ld, Int('\''), b"it's") == b"'it''s'"
+    @test LK.PL_quote(ld, Int('"'), b"say \"hi\"") == b"\"say \"\"hi\"\"\""
+    @test LK.PL_quote(ld, Int('\''), UInt8[]) == b"''"
+    @test LK.PL_quote(ld, Int('\''), UInt8[0x61, 0x62, 0x00, 0x63]) == b"'ab'"
 end
 
 "The functor word of `name/arity`."
@@ -496,6 +502,27 @@ end
 # (no testset, same reason; the row would be `LK.PL_license(gd, ld, "mit", "left8_mod") === nothing`)
 
 # ─────────────────────────────────────────────────────────────────────────────────────────────────
+# resolveModule (pl-fli.c:5172): a named module is created and found again; none given: the running frame's context module, here
+# no frame, so `user`.
+@testset "resolveModule (pl-fli.c:5172)" begin
+    gd = LK.setupProlog(_L8)
+    ld = LK.PL_local_data{_L8}(gd)
+    @test LK.resolveModule(gd, ld, nothing) === LK.MODULE_user(gd)
+    m = LK.resolveModule(gd, ld, "left8_mod")
+    @test lk_eq(m.atom, _l8a("left8_mod"))
+    @test LK.resolveModule(gd, ld, "left8_mod") === m
+    @test LK.resolveModule(gd, ld, "user") === LK.MODULE_user(gd)
+end
+
+# ─────────────────────────────────────────────────────────────────────────────────────────────────
+# PL_license (pl-fli.c:6118) NOT RUN: it calls `system:license/2` (boot/license.pl) of a BOOTED database; the rows are `@test_skip`.
+@testset "PL_license (pl-fli.c:6118) NOT RUN: needs `system:license/2` of a booted database" begin
+    gd = LK.setupProlog(_L8)
+    ld = LK.PL_local_data{_L8}(gd)
+    @test_skip LK.PL_license(gd, ld, "mit", "left8_mod") === nothing
+end
+
+# ─────────────────────────────────────────────────────────────────────────────────────────────────
 # _PL_unify_xpce_reference (pl-fli.c:4293): TERM-GENERIC; expected values by hand from the C's three cases (bindable `t`, `@(X)`, else).
 @testset "_PL_unify_xpce_reference (pl-fli.c:4293)" begin
     ld = _l8_engine()
@@ -519,13 +546,24 @@ end
     )
     @test LK._PL_unify_xpce_reference(ld, at, (LK.PL_INTEGER, 7))
     @test LK._PL_get_xpce_reference(ld, at) == (LK.PL_INTEGER, 7)
+    # @(X) with X an atom: the same atom true, another false, an integer false
+    ao = LK.PL_new_term_refs(ld, 1)
+    @test LK._PL_put_xpce_reference_a(ld, ao, _l8a("obj"))
+    @test LK._PL_unify_xpce_reference(ld, ao, (LK.PL_ATOM, _l8a("obj")))
+    @test !LK._PL_unify_xpce_reference(ld, ao, (LK.PL_ATOM, _l8a("other")))
+    @test !LK._PL_unify_xpce_reference(ld, ao, (LK.PL_INTEGER, 5))
     # a term that is neither unbound nor @/1: false (an atom, another compound)
     @test !LK._PL_unify_xpce_reference(ld, _l8_atom(ld, "a"), (LK.PL_INTEGER, 5))
     @test !LK._PL_unify_xpce_reference(ld, _l8_int(ld, 5), (LK.PL_INTEGER, 5))
-    # an integer outside the tagged range: representation_error(pce_reference) where it would bind, false else
+    # an integer outside the tagged range: representation_error(pce_reference) where it is stored, the answer true all the
+    # same and the argument a variable (C 4311, 4323: put_xpce_ref_arg's 0 is stored as the word); false, no error, else
     bigi = typemax(Int)
-    @test !LK._PL_unify_xpce_reference(ld, _l8_var(ld), (LK.PL_INTEGER, bigi))
+    v = _l8_var(ld)
+    @test LK._PL_unify_xpce_reference(ld, v, (LK.PL_INTEGER, bigi))
     @test _l8_formal(ld) == ("representation_error", "pce_reference")
+    va = _l8_var(ld)
+    @test LK._PL_get_arg(ld, 1, v, va)
+    @test LK.PL_is_variable(ld, va)
     # @(X) with X unbound: the same error; @(5) (X not bindable): false, no error
     at2 = LK.PL_new_term_refs(ld, 1)
     @test LK.PL_cons_functor(
@@ -534,7 +572,7 @@ end
         LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, _l8a("@")), 1),
         _l8_var(ld)
     )
-    @test !LK._PL_unify_xpce_reference(ld, at2, (LK.PL_INTEGER, bigi))
+    @test LK._PL_unify_xpce_reference(ld, at2, (LK.PL_INTEGER, bigi))
     @test _l8_formal(ld) == ("representation_error", "pce_reference")
     @test !LK._PL_unify_xpce_reference(ld, _l8_xpce_i(ld, 5), (LK.PL_INTEGER, bigi))
     @test LK.PL_exception(ld, 0) == 0

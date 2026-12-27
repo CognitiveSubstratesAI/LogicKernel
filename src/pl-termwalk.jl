@@ -75,6 +75,21 @@ function ac_pushTermAgenda(a::ac_term_agenda{T}, t::T)::Tuple{Int, Int} where {T
     return (off, arity)
 end
 
+# PORT: pl-termwalk.c ac_clearTermAgenda
+# DIVERGES: the C walks the whole agenda, from the current work down the stack, and calls `clear_marked` on the functor cell of
+# each compound being walked (`a->work.term->definition`): the marks `ac_pushTermAgenda` set. Interface terms carry no
+# marks (file header), so there is no cell to clear and the walk only drains the stack: the current work is the bottom node
+# when the function returns, as in the C's `do { … } while(popSegStack(&a->stack, &a->work, acNode))`.
+"Leave the agenda `a` with an empty stack, as pl-termwalk.c `ac_clearTermAgenda` does after clearing the marks."
+function ac_clearTermAgenda(a::ac_term_agenda{T})::Nothing where {T}
+    while true                                          # do { … } while(popSegStack(&a->stack, &a->work, acNode))
+        # if ( a->work.term ) clear_marked((Word)&a->work.term->definition): no mark on an interface term
+        isempty(a.stack) && break
+        a.work = pop!(a.stack)
+    end
+    return nothing
+end
+
 # ── the LR agenda on CELLS (L1c sub-commit 4: do_unify over the global stack) ─────────────────────
 # PORT: pl-termwalk.c term_agendaLR as cell_agendaLR
 # DIVERGES: the two terms are global POSITIONS (the functor cell of each compound; an argument pair
@@ -99,6 +114,16 @@ function initCellAgendaLR!(
     a.right = right
     a.location = location
     a.size = count
+    return nothing
+end
+
+# PORT: pl-termwalk.c initTermAgendaLR0 as initCellAgendaLR0!
+# DIVERGES: re-initialises an existing agenda, as `initCellAgendaLR!`; upstream sets `work.size` only (the other fields of the
+# work are read after a push only), here the positions are left as they are.
+"Start an agenda that walks nothing yet: the pairs come from `pushWorkCellAgendaLR!` (pl-termwalk.c `initTermAgendaLR0`)."
+function initCellAgendaLR0!(a::cell_agendaLR)::Nothing
+    empty!(a.stack)
+    a.size = 0
     return nothing
 end
 
@@ -165,6 +190,16 @@ function initCellAgendaLRD!(
     a.location = location
     a.size = count
     a.depth = 0
+    return nothing
+end
+
+# PORT: pl-termwalk.c initTermAgendaLRD0 as initCellAgendaLRD0!
+# DIVERGES: re-initialises an existing agenda (as `initCellAgendaLRD!`), whose `left`, `right`, `location` and `depth`
+# are left as they were (the C struct is stack-allocated): the first work comes from `pushWorkCellAgendaLRD!`.
+"Start an agenda with no pair to walk; the work comes from `pushWorkCellAgendaLRD!` (pl-termwalk.c `initTermAgendaLRD0`)."
+function initCellAgendaLRD0!(a::cell_agendaLRD)::Nothing
+    empty!(a.stack)
+    a.size = 0
     return nothing
 end
 
@@ -330,4 +365,51 @@ end
     a.loc = start
     a.size = amount
     return nothing
+end
+
+# ── AC_TERM_WALK_LRS ─────────────────────────────────────────────────────────────────────────────────────────────
+# THE LRS AGENDA (DIVERGES): the two compounds are global POSITIONS (the functor cell of each, as
+# `cell_agendaLR`); `popLRS` (`void (*)(Functor left, Functor right, void *data)`) is the agenda's type parameter `P`, a callable
+# of the two positions and the data; `data` (`void *`) has the type parameter `D`. The agenda is built by `initCellAgendaLRS` and
+# its arity is an argument (`arityFunctor(left->definition)` reads the functor table of the local data, which pl-global.jl defines
+# after this file). Upstream compiles this variant only where `AC_TERM_WALK_LRS` is defined, which no file at the pin does.
+
+# PORT: pl-termwalk.c aNodeLRS
+"A pair of compounds whose arguments are being walked in step (pl-termwalk.c `aNodeLRS`)."
+struct aNodeLRS{D}
+    left::Int           # left compound: the position of its functor cell
+    right::Int          # right compound
+    arg::Int            # the next argument pair, 0-based; -1: the pop was called
+    arity::Int          # arguments of the two compounds
+    data::D             # void *data: handed to the pop function
+end
+
+# PORT: pl-termwalk.c term_agendaLRS as cell_agendaLRS
+"The agenda of two compounds walked in step, with a pop function (pl-termwalk.c `term_agendaLRS`)."
+mutable struct cell_agendaLRS{D, P}
+    work::aNodeLRS{D}                   # current work
+    pop::P                              # popLRS
+    const stack::Vector{aNodeLRS{D}}    # stack
+end
+
+# PORT: pl-termwalk.c initTermAgendaLRS as initCellAgendaLRS
+# DIVERGES: see the block's comment: a function returning a new agenda (upstream initialises a struct in place), with the arity
+# of the two compounds as an argument.
+"A new agenda that walks the compounds at `left` and `right` (of `arity` arguments) in step, calling `pop` after their last pair (pl-termwalk.c `initTermAgendaLRS`)."
+function initCellAgendaLRS(
+    left::Int, right::Int, arity::Int, pop::P, data::D
+)::cell_agendaLRS{D, P} where {D, P}
+    work = aNodeLRS{D}(left, right, 0, arity, data)
+    return cell_agendaLRS{D, P}(work, pop, aNodeLRS{D}[])
+end
+
+# PORT: pl-termwalk.c pushWorkAgendaLRS as pushWorkCellAgendaLRS!
+# DIVERGES: see the block's comment (`arity`); the push cannot fail (upstream's `pushSegStack` fails on no memory).
+"Walk the compounds at `left` and `right` (of `arity` arguments) next, keeping the current work (pl-termwalk.c)."
+function pushWorkCellAgendaLRS!(
+    a::cell_agendaLRS{D, P}, left::Int, right::Int, arity::Int, data::D
+)::Bool where {D, P}
+    push!(a.stack, a.work)
+    a.work = aNodeLRS{D}(left, right, 0, arity, data)
+    return true
 end

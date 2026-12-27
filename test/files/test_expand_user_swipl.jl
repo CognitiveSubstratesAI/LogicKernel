@@ -112,22 +112,25 @@ run(N) :- atom_concat(t, N, Name), G =.. [Name, R], format("~w ", [Name]),
                 _EU_EXPECTED
         end
     else
-        @info "~user rows NOT RUN: the pw_dir offset is known on Linux 64-bit only."
+        @info "~user rows NOT RUN: these rows are run on Linux 64-bit only."
     end
 end
 
-# the offset of `pw_dir`: known on Linux 64-bit only, `nothing` (the caller refuses by name) everywhere else
+# the offset of `pw_dir` (glibc and Apple <pwd.h>), `nothing` (the caller refuses by name) everywhere else
 @testset "~user: the struct passwd offset is guarded (_passwd_dir_offset)" begin
-    @test LK._passwd_dir_offset(true, 64) == 32
-    @test LK._passwd_dir_offset(true, 32) === nothing
-    @test LK._passwd_dir_offset(false, 64) === nothing
-    @test LK._passwd_dir_offset(false, 32) === nothing
+    @test LK._passwd_dir_offset(true, false, 64) == 32
+    @test LK._passwd_dir_offset(true, false, 32) == 20
+    @test LK._passwd_dir_offset(false, true, 64) == 48
+    @test LK._passwd_dir_offset(false, true, 32) === nothing
+    @test LK._passwd_dir_offset(false, false, 64) === nothing
+    @test LK._passwd_dir_offset(false, false, 32) === nothing
 end
 
 # the helper on its own: NULL (no such user) is `nothing`; root's home as the libc answers it
 @testset "~user: _getpwnam_dir" begin
     if Sys.islinux() && Sys.WORD_SIZE == 64
-        @test LK._getpwnam_dir("root", LK._passwd_dir_offset(true, 64)) == "/root"
-        @test LK._getpwnam_dir("nosuchuserxyz", LK._passwd_dir_offset(true, 64)) === nothing
+        @test LK._getpwnam_dir("root", LK._passwd_dir_offset(true, false, 64)) == "/root"
+        @test LK._getpwnam_dir("nosuchuserxyz", LK._passwd_dir_offset(true, false, 64)) ===
+            nothing
     end
 end

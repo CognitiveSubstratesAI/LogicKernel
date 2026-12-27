@@ -25,6 +25,7 @@ def m(i, old, new, targets=READERS, equivalent=None):
     return d
 
 
+QQEND = "    _qq_unregister!(rd)                             # the read data is gone: so is its handle (`_QQ_LIVE`)\n"
 BASE = "    rb.base = UInt8[]                               # if( rdbase && rdbase != rb.fast ) PL_free(rdbase)\n"
 VARBUF = "    empty!(vt.var_buffer)                           # discardBuffer(&var_name_buffer), discardBuffer(&var_buffer)\n"
 HASH = "    vt.var_hash_size = 0                            # if( var_hash_size ) PL_free(var_buckets)\n"
@@ -41,7 +42,7 @@ MUTANTS = [
     m("READ1-free-here-one (KILL free_read_data: every buffer)",
       "    rb.here = 0\n    rb.end_ = 0\n", "    rb.here = 1\n    rb.end_ = 0\n"),
     m("READ1-free-end-one (KILL free_read_data: every buffer)",
-      "    rb.end_ = 0\n    vt = rd.vt\n", "    rb.end_ = 1\n    vt = rd.vt\n"),
+      "    rb.end_ = 0\n    a = rd.locked\n", "    rb.end_ = 1\n    a = rd.locked\n"),
     m("READ1-free-vars-kept (KILL free_read_data: every buffer, never used, after a real read_term)",
       VARBUF, "    nothing\n"),
     m("READ1-free-hash-kept (KILL free_read_data: every buffer)", HASH, "    nothing\n"),
@@ -58,7 +59,7 @@ MUTANTS = [
     m("READ1-free-term-stack-top-only (KILL free_read_data: every buffer, freed twice)",
       TSTACK, "    rd.term_stack.top = 0\n"),
     m("READ1-free-returns-rd (KILL free_read_data: every buffer: `=== nothing`)",
-      TSTACK + "    return nothing\n", TSTACK + "    return rd\n"),
+      TSTACK + QQEND + "    return nothing\n", TSTACK + QQEND + "    return rd\n"),
     m("READ1-discard-not-compound (KILL discard_pframe: a compound frame, the other kinds)",
       DISCARD_IF, "    if f.kind != PF_COMPOUND\n        f.compound_functor = nothing"),
     m("READ1-discard-blob-kind (KILL discard_pframe: a compound frame, the other kinds)",
@@ -82,13 +83,14 @@ MUTANTS = [
       "        PL_close_foreign_frame(ld, fid)\n        free_read_data(rd)\n        return rval\n",
       "        PL_close_foreign_frame(ld, fid)\n        return rval\n",
       equivalent="src/pl-read.jl:read_term_from_stream (the exit): `rd` goes out of scope with the return and holds nothing the answer uses; the freed buffers are garbage either way"),
-    m("READ1-atom-to-term-no-free",
-      "    free_read_data(rd)\n    Sclose(stream)\n", "    Sclose(stream)\n",
-      equivalent="src/pl-read.jl:atom_to_term: `rd` is a local that goes out of scope at the next line; `term` and `bindings` were unified before the call"),
+    m("READ1-atom-to-term-no-free (KILL qk07: the handle outlives the read)",
+      "    free_read_data(rd)\n    Sclose(stream, ld)\n    ld.read_source = oldsrc                         #",
+      "    Sclose(stream, ld)\n    ld.read_source = oldsrc                         #",
+      targets=["test/core_text/test_quasi_quotation_swipl.jl"]),
     m("READ1-read2-no-free",
-      "    free_read_data(rd)\n\n    Sferror(s) != 0 && return streamStatus(ld, s) ? FTRUE : FFALSE      # else PL_release_stream(s)\n",
-      "\n    Sferror(s) != 0 && return streamStatus(ld, s) ? FTRUE : FFALSE      # else PL_release_stream(s)\n",
-      equivalent="src/pl-read.jl:pl_read2: `rd` is a local that goes out of scope with the return; the term was read into `term` before the call"),
+      "    free_read_data(rd)\n\n    Sferror(s) != 0 && return streamStatus(ld, s) ? FTRUE : FFALSE\n",
+      "\n    Sferror(s) != 0 && return streamStatus(ld, s) ? FTRUE : FFALSE\n",
+      targets=["test/core_text/test_quasi_quotation_swipl.jl"]),   # killed by qk08: the handle outlives the read
     m("READ1-failed-frames-not-discarded",
       "        discard_pframe(pop!(stack))\n", "        pop!(stack)\n",
       equivalent="src/pl-read.jl:complex_term (failed_rc): `stack` is a local, its frames are garbage after the return; `discard_pframe` only drops the functor reference of a frame no one reads again"),

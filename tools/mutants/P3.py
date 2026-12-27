@@ -41,7 +41,7 @@ MUTANTS = [
          old='''    if a !== nothing && sym_key(a) == sym_key(mk_sym(T, :inf))''',
          new='''    if false && a !== nothing && sym_key(a) == sym_key(mk_sym(T, :inf))'''),
     dict(id="P3-3 the limit leaves out the catch/3's level (KILL dl05: the exact depth at which nonlast(5) is stopped, and dl01)", file=P, targets=TD,
-         old='''        newlimit = clevel + levels + 1                      # 1 for the catch/3''',
+         old='''        newlimit = clevel + levels + UInt(1)                # 1 for the catch/3''',
          new='''        newlimit = clevel + levels                          # 1 for the catch/3'''),
     dict(id="P3-4 a wrapped sum is no error (KILL dl19: the kernel's pinned representation_error(depth_limit))", file=P, targets=TD,
          old='        if newlimit < clevel\n            return if PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :depth_limit))',
@@ -62,8 +62,8 @@ MUTANTS = [
          old='''        used < 1 && (used = 1)''',
          new='''        '''),
     dict(id="P3-7 the used depth counts one more (KILL dl03, dl04)", file=P, targets=TD,
-         old='''        used = ld.depth_info_reached - clevel - 1           # intptr_t used = LD->depth_info.reached - clevel - 1''',
-         new='''        used = ld.depth_info_reached - clevel               # intptr_t used = LD->depth_info.reached - clevel - 1'''),
+         old='''        used = reinterpret(Int, ld.depth_info_reached) - clevel - 1    # intptr_t used = LD->depth_info.reached - clevel - 1''',
+         new='''        used = reinterpret(Int, ld.depth_info_reached) - clevel        # intptr_t used = LD->depth_info.reached - clevel - 1'''),
     dict(id="P3-8 `$depth_limit_true` leaves the old limit set (KILL dl26: the unlimited recursion after a successful call)", file=P, targets=TD,
          old='''        ld.depth_info_limit = ol
         ld.depth_info_reached = or
@@ -85,7 +85,7 @@ MUTANTS = [
          new='''        PL_unify_integer(ld, res, used) || return FFALSE
         return FTRUE'''),
     dict(id="P3-11 a redo does not install the limit again (KILL dl22: the second clause is deeper than the limit)", file=P, targets=TD,
-         old='''        ld.depth_info_limit = clevel + levels + 1           # 1 for catch/3
+         old='''        ld.depth_info_limit = clevel + levels + UInt(1)     # 1 for catch/3
         ld.depth_info_reached = clevel
         updateAlerted(ld)
         return FFALSE                                       # backtrack to goal''',
@@ -206,10 +206,15 @@ MUTANTS = [
          old='''    ld.inference_limit_limit != INFERENCE_NO_LIMIT && (mask |= ALERT_INFERENCELIMIT)''',
          new='''    false && (mask |= ALERT_INFERENCELIMIT)'''),
     dict(id="P3-36 a call does not look at the alert bits (KILL dl03-dl05, dl08-dl12, dl22, dl23, il03, il04, il11-il14, il18, il19, il21, il26: nothing is stopped, dl_loop is COUNTED and the rows end with `!`; measured, fresh process)", file=W, targets=TV,
-         old='''    (ld.alerted & (ALERT_SIGNAL | ALERT_DEPTHLIMIT | ALERT_INFERENCELIMIT | ALERT_UNDO)) !=
-    0 &&
+         old='''    (
+        (@atomic :monotonic ld.alerted) &
+        (
+            ALERT_SIGNAL | ALERT_PROFILE | ALERT_DEPTHLIMIT | ALERT_INFERENCELIMIT |
+            ALERT_UNDO | ALERT_COVERAGE | ALERT_DEBUG
+        )
+    ) != 0 &&
         @goto depart_alerted''',
-         new='''    (ld.alerted & ALERT_UNDO) != 0 &&
+         new='''    ((@atomic :monotonic ld.alerted) & (ALERT_UNDO | ALERT_COVERAGE | ALERT_DEBUG)) != 0 &&
         @goto depart_alerted'''),
     dict(id="P3-37 the reached depth is never recorded (KILL dl03, dl04, dl10)", file=W, targets=TV,
          old='''    if da_depth > ld.depth_info_reached

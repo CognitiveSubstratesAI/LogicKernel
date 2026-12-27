@@ -23,6 +23,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "..", "fatal_seam.jl"))
 const _CW = lk_term_type(Union{Int64, Float64})
 _cws(n) = lk_sym(_CW, Symbol(n))
 _cwe(f, xs::AbstractVector) = mk_expr(_CW, _CW[_cws(f); xs])
@@ -463,7 +464,13 @@ if _CW_SWIPL !== nothing
         # an undefined warning is an error, and an argument count that is not the declaration's
         ci2 = LK.compileInfo{_CW}(gd, 1, user, proc)
         ci2.warning_list = 1
-        @test_throws ErrorException LK.compiler_warning(ci2, :no_such_warning, _CW[x])
+        undefined = "system error: Undefined compiler warning: no_such_warning"
+        ci2.ld = nothing
+        @test no_engine_text(() -> LK.compiler_warning(ci2, :no_such_warning, _CW[x])) ==
+            "ERROR: " * undefined
+        ci2.ld = ld
+        @test system_text(() -> LK.compiler_warning(ci2, :no_such_warning, _CW[x]), ld) ==
+            undefined
         @test_throws AssertionError LK.compiler_warning(ci2, :multiton, _CW[x, y])
     end
 

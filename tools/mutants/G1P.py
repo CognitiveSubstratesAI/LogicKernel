@@ -69,6 +69,6 @@ MUTANTS = [
       "ddi = if !is_pointer_like(def)\n                get(gd.procedures_dirty, def::Definition{T}, nothing)"),
     m("G1P-W3 the walk records a wrong generation (KILL WALK (a): the frame's generation is not in the record)",
       GC,
-      "                gen = generationFrame(fr)\n                ddi_add_access_gen!(ddi, gen)\n            end\n        end\n    end\n\n    markAccessedPredicates!(ld, gd)",
-      "                gen = generationFrame(fr) + one(gen_t)\n                ddi_add_access_gen!(ddi, gen)\n            end\n        end\n    end\n\n    markAccessedPredicates!(ld, gd)"),
+      "                gen = generationFrame(fr)\n                ddi_add_access_gen!(ddi, gen)\n",
+      "                gen = generationFrame(fr) + one(gen_t)\n                ddi_add_access_gen!(ddi, gen)\n"),
 ]

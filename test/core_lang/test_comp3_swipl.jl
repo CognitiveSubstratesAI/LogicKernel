@@ -6,7 +6,10 @@
 #     body builds (pl-comp.c:1876-1888) equals the kernel's constant function `initVMIMerge`, entry for entry;
 #   * `vm_list` (`%-3zd %s` per instruction), `stepDynPC`, `clauseBodyContext`, `wouldBindToDefinition`, `PL_unify_predicate`,
 #     `output_indirect!`, `free_compiler_warnings!`, `clearVarTable!`;
-#   * `redefine_system_predicate/1` (pl-comp.c:5244-5265) and its place in the registration table.
+#   * `redefine_system_predicate/1` (pl-comp.c:5244-5265) and its place in the registration table;
+#   * `PL_assert` (pl-comp.c:9225-9234);
+#   * `not_breakable` (pl-comp.c:8621) and `'$xr_member'/2` (pl-comp.c:7703): expected values hand-written from the C source (swipl cannot answer
+#     here: `$xr_member` needs the reference of a clause of a loaded predicate and its answer order is the operands' order in the code array).
 # The kill rows are `@test`s INSIDE testsets (a top-level failing `@test` gives no verdict in CI mode).
 using Test, LogicKernel
 const LK = LogicKernel
@@ -181,17 +184,19 @@ end
     @test walk[end][2] == "I_EXITFACT"
     start = LK.Code(cl, 1)
     io = IOBuffer()
-    @test LK.vm_list(io, start, nothing) === nothing
-    expected = join([rpad(string(pc - 1), 3) * " " * n * "\n" for (pc, n) in walk])   # C: "%-3zd %s\n", the offset from the start
+    @test LK.vm_list(gd, io, start, nothing) === nothing
+    expected = join([
+        rpad(string(pc - 1), 3) * " " * lowercase(n) * "\n" for (pc, n) in walk
+    ])   # C: "%-3zd %s\n", the offset from the start
     @test String(take!(io)) == expected                                # (no end: up to the first exit instruction, which is the last one)
     @test startswith(expected, "0   ")
     # an end position: only the instructions before it
     stop = LK.Code(cl, walk[2][1])
     io = IOBuffer()
-    LK.vm_list(io, start, stop)
-    @test String(take!(io)) == rpad("0", 3) * " " * walk[1][2] * "\n"
+    LK.vm_list(gd, io, start, stop)
+    @test String(take!(io)) == rpad("0", 3) * " " * lowercase(walk[1][2]) * "\n"
     io = IOBuffer()
-    LK.vm_list(io, start, start)                                       # an empty range lists nothing
+    LK.vm_list(gd, io, start, start)                                       # an empty range lists nothing
     @test String(take!(io)) == ""
     # stepDynPC: the position of the operands (the opcode's slot + 1) goes past them
     for (pc, _) in walk
@@ -211,20 +216,20 @@ end
     # a fact, and a rule compiled into its own module: the predicate's module
     cl1 = _clause(gd, ld, _c(:comp3_c1, _v()))
     @test (cl1.flags & LK.CL_BODY_CONTEXT) == 0
-    @test LK.clauseBodyContext(gd, cl1).index == user.index
+    @test LK.clauseBodyContext(gd, cl1) == user.index
     cl2 = _clause(gd, ld, _c(:comp3_c2, _sym(:x)), _sym(:comp3_g))
     @test (cl2.flags & LK.CL_BODY_CONTEXT) == 0
-    @test LK.clauseBodyContext(gd, cl2).index == user.index
+    @test LK.clauseBodyContext(gd, cl2) == user.index
     # a rule of a predicate of `user` compiled in module `qm`: the body runs in `qm` (I_CONTEXT's operand)
     cl3 = _clause(gd, ld, _c(:comp3_c3, _sym(:x)), _sym(:comp3_g); m=qm)
     @test (cl3.flags & LK.CL_BODY_CONTEXT) != 0
     @test LK.I_CONTEXT in [LK.decode(LK.Code(cl3, pc)) for (pc, _) in _walk(cl3)]
-    @test LK.clauseBodyContext(gd, cl3).index == qm.index
-    @test LK.clauseBodyContext(gd, cl3).index != cl3.predicate.module_   # not the predicate's module
+    @test LK.clauseBodyContext(gd, cl3) == qm.index
+    @test LK.clauseBodyContext(gd, cl3) != cl3.predicate.module_   # not the predicate's module
     # a rule of a predicate of `qm`, compiled in `qm`: no context word, the predicate's module (not `user`)
     cl4 = _clause(gd, ld, _c(:comp3_c4, _sym(:x)), _sym(:comp3_g); m=qm, pm=qm)
     @test (cl4.flags & LK.CL_BODY_CONTEXT) == 0
-    @test LK.clauseBodyContext(gd, cl4).index == qm.index
+    @test LK.clauseBodyContext(gd, cl4) == qm.index
 end
 
 @testset "COMP3 c06: wouldBindToDefinition" begin
@@ -236,18 +241,19 @@ end
     sysdef = sysproc.definition
     udef = LK.lookupProcedure(_sym(:atom_length), 2, user).definition   # user's own, undefined
     @test udef !== sysdef
-    @test LK.wouldBindToDefinition(gd, udef, sysdef)                    # undefined in user: found in its super `system`
-    @test LK.wouldBindToDefinition(gd, udef, udef)                      # itself
-    @test !LK.wouldBindToDefinition(gd, sysdef, udef)                   # defined, and not the same
-    @test LK.wouldBindToDefinition(gd, sysdef, sysdef)
+    @test LK.wouldBindToDefinition(gd, ld, udef, sysdef)                    # undefined in user: found in its super `system`
+    @test LK.wouldBindToDefinition(gd, ld, udef, udef)                      # itself
+    @test !LK.wouldBindToDefinition(gd, ld, sysdef, udef)                   # defined, and not the same
+    @test LK.wouldBindToDefinition(gd, ld, sysdef, sysdef)
     ghost = LK.lookupProcedure(_sym(:comp3_nowhere), 0, user).definition
-    @test !LK.wouldBindToDefinition(gd, ghost, sysdef)                  # undefined everywhere: reaches no definition
-    @test LK.wouldBindToDefinition(gd, ghost, ghost)
+    @test !LK.wouldBindToDefinition(gd, ld, ghost, sysdef)                  # undefined everywhere: reaches no definition
+    @test LK.wouldBindToDefinition(gd, ld, ghost, ghost)
     # a user predicate that is DEFINED stops the search
     dpred = LK.lookupProcedure(_sym(:atom_codes), 2, user).definition
     dpred.flags |= LK.PROC_DEFINED
     @test !LK.wouldBindToDefinition(
         gd,
+        ld,
         dpred,
         LK.isCurrentProcedure(LK.sym_key(_sym(:atom_codes)), 2, system).definition
     )
@@ -360,8 +366,197 @@ end
     @test !LK.PL_assert(gd, ld, _ref(ld, lk_gnd(_P, 1)), 0, LK.PL_ASSERTZ)
     # the flag constants of the header (SWI-Prolog.h:483-486)
     @test (LK.PL_ASSERTZ, LK.PL_ASSERTA) == (0x0000, 0x0001)
-    # PL_CREATE_THREAD_LOCAL on a new predicate is refused by name (TH1), as in assert_term!
-    @test_throws LK.NotPortedError LK.PL_assert(
-        gd, ld, _ref(ld, _c(:comp3_pt, _sym(:a))), 0, LK.PL_CREATE_THREAD_LOCAL
+    # PL_CREATE_THREAD_LOCAL (pl-comp.c:4918-4919; by hand from the C, no Prolog predicate passes the flag): a new predicate becomes
+    # thread-local and the clause goes to the calling thread's instance, not to the shared definition
+    tl(x::Symbol) = _ref(ld, _c(:comp3_pt, _sym(x)))
+    @test LK.PL_assert(gd, ld, tl(:a), 0, LK.PL_CREATE_THREAD_LOCAL)
+    dt = LK.lookupProcedure(_sym(:comp3_pt), 1, user).definition
+    tlflags = LK.P_DYNAMIC | LK.P_TRANSACT | LK.P_VOLATILE | LK.P_THREAD_LOCAL
+    @test (dt.flags & tlflags) == tlflags
+    @test dt.impl_clauses.first_clause === nothing
+    inst = LK.getLocalProcDefinition(gd, ld, dt)
+    @test inst !== dt && (inst.flags & LK.P_LOCALISED) != 0
+    @test inst.impl_clauses.number_of_clauses == 1
+    # the predicate is defined now: the same flag adds to the same instance
+    @test LK.PL_assert(gd, ld, tl(:b), 0, LK.PL_CREATE_THREAD_LOCAL)
+    @test LK.getLocalProcDefinition(gd, ld, dt) === inst &&
+        inst.impl_clauses.number_of_clauses == 2
+    # a predicate that is defined keeps its attributes: `flags && !isDefinedProcedure(proc)` (a fresh database: no error is pending)
+    gd2, ld2 = _db()
+    pd(x::Symbol) = _ref(ld2, _c(:comp3_pd, _sym(x)))
+    @test LK.PL_assert(gd2, ld2, pd(:a), 0, LK.PL_ASSERTZ)
+    @test LK.PL_assert(gd2, ld2, pd(:b), 0, LK.PL_CREATE_THREAD_LOCAL)
+    @test LK.PL_exception(ld2, 0) == 0
+    dd = LK.lookupProcedure(_sym(:comp3_pd), 1, LK.MODULE_user(gd2)).definition
+    @test (dd.flags & LK.P_THREAD_LOCAL) == 0 && dd.impl_clauses.number_of_clauses == 2
+end
+
+@testset "COMP3 c11: not_breakable (pl-comp.c:8621)" begin
+    # C: `PL_unify_term(av, PL_FUNCTOR, FUNCTOR_break2, PL_TERM, av+1, PL_INT, offset)` with av+1 the clause reference, then
+    # `PL_error(NULL, 0, NULL, ERR_PERMISSION, op, ATOM_break, av)`: permission_error(Op, break, break(ClauseRef, Offset)), always false.
+    gd, ld = _db()
+    cl = _clause(gd, ld, _c(:comp3_nb, _sym(:a)))
+    @test LK.not_breakable(gd, ld, _sym(:comp3_br), cl, 7) === false
+    ex = LK.PL_exception(ld, 0)
+    @test ex != 0
+    formal = LK.child(lk_answer(ld, ex), 2)
+    @test LK.nchildren(formal) == 4
+    @test _show(LK.child(formal, 1)) == "permission_error"
+    @test _show(LK.child(formal, 2)) == "comp3_br"                      # the operation, as given
+    @test _show(LK.child(formal, 3)) == "break"                         # the type, ATOM_break
+    culprit = LK.child(formal, 4)
+    @test LK.nchildren(culprit) == 3                                    # break(Ref, Offset)
+    @test _show(LK.child(culprit, 1)) == "break"
+    tref = LK.PL_new_term_ref(ld)
+    LK.PL_put_clref(gd, ld, tref, cl)
+    @test lk_eq(LK.child(culprit, 2), lk_answer(ld, tref))              # the reference of THIS clause
+    @test lk_value(LK.child(culprit, 3)) == 7                           # the offset
+    LK.PL_clear_exception(ld)
+    @test LK.not_breakable(gd, ld, _sym(:comp3_br), cl, 0) === false
+    @test _formal(ld) == ["permission_error", "comp3_br", "break", "<other>"]
+end
+
+# the operands of the kinds `$xr_member` answers (CA1_PROC, CA1_LPROC, CA1_FUNC, CA1_DATA, CA1_MODULE) a code walk of `cl` finds
+function _xr_operands(cl)::Int
+    n = 0
+    pc = LK.Code(cl, 1)
+    while pc.pc <= length(cl.codes)
+        for k in LK.codeTable(LK.decode(pc)).argtype
+            k in (LK.CA1_PROC, LK.CA1_LPROC, LK.CA1_FUNC, LK.CA1_DATA, LK.CA1_MODULE) &&
+                (n += 1)
+        end
+        pc = LK.stepPC(pc)
+    end
+    return n
+end
+
+# every answer of `'$xr_member'(Clause, X)` as text, in the order given, through the redo idiom of test_thr_t7_class_a_swipl.jl
+# (`limit` answers at most: a resume that does not advance cannot run forever in the test)
+function _xr_all(gd, ld, cl; limit::Int=64)::Vector{String}
+    out = String[]
+    ctx = LK.foreign_context{_P}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    for _ in 1:limit
+        t0 = LK.PL_new_term_refs(ld, 2)
+        LK.PL_put_clref(gd, ld, t0, cl)
+        r = LK.pl_xr_member2_va(ld, t0, 2, ctx)
+        r == LK.FFALSE && break
+        push!(out, _shown(ld, t0 + 1))
+        (r & LK.FRG_REDO_MASK) == LK.REDO_INT || break               # FTRUE: the last answer
+        ctx = LK.foreign_context{_P}(LK.FRG_REDO, UInt(r >> LK.FRG_REDO_BITS), nothing)
+    end
+    return out
+end
+
+# does `'$xr_member'(Clause, obj)` succeed for the instantiated `obj`?
+function _xr_has(gd, ld, cl, obj::_P)::Bool
+    t0 = LK.PL_new_term_refs(ld, 2)
+    LK.PL_put_clref(gd, ld, t0, cl)
+    LK.putSlotValue!(ld, t0 + 1 + 1, obj)
+    ctx = LK.foreign_context{_P}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    return LK.pl_xr_member2_va(ld, t0, 2, ctx) == LK.FTRUE
+end
+
+@testset "COMP3 c12: '\$xr_member'/2 (pl-comp.c:7703)" begin
+    # Expected values are hand-written from the C source (swipl cannot answer here: the predicate takes the reference of a clause
+    # of a loaded predicate, and its answers come in the order of the operands in the code array, which this port lays out itself).
+    # C: an unbound Object enumerates, per instruction, the operands of kind CA1_PROC/CA1_LPROC (the predicate, `unify_definition`
+    # with flags 0), CA1_FUNC (the functor, `PL_unify_functor`), CA1_DATA (`PL_unify_atomic`) and CA1_MODULE (the module's name);
+    # an instantiated Object answers once (true) when an operand equals it, with the module-colon functor excluded.
+    gd, ld = _db()
+    comma = Symbol(",")
+    cf = _clause(gd, ld, _c(:comp3_xf, _sym(:a), lk_gnd(_P, 7)))
+    cr = _clause(
+        gd, ld, _c(:comp3_xr, _v()), _c(comma, _c(:comp3_xp, _sym(:b)), _sym(:comp3_xq))
     )
+    cg = _clause(gd, ld, _c(:comp3_xg, _v()), _c(:comp3_xh, _c(:f, _sym(:c))))
+    cc = _clause(gd, ld, _c(:comp3_xc, _v()), _c(:comp3_xd, _c(:(:), _sym(:k), _sym(:v))))
+    cm = _clause(
+        gd, ld, _c(:comp3_xm, _v()), _c(:(:), _sym(:comp3_xqm), _c(:comp3_xn, _sym(:a)))
+    )
+    # H_ATOM is CA1_DATA, H_SMALLINT CA1_INTEGER: the fact answers its atom only
+    @test sort(_xr_all(gd, ld, cf)) == ["a"]
+    # a rule: B_ATOM b (data), the called comp3_xp/1, and comp3_xq/0 TWICE (the last call compiles to `I_LCALL comp3_xq` and
+    # `I_DEPART comp3_xq`, behind `L_NOLCO`): swipl 10.1.20 answers `b`, `comp3_xp(_)`, `comp3_xq`, `comp3_xq` (queried with vm_list/1
+    # and `'$xr_member'(Ref, X)`); four answers, so three redos (the order is the code array's: not asserted)
+    @test sort(_xr_all(gd, ld, cr)) == ["b", "comp3_xp(_)", "comp3_xq", "comp3_xq"]
+    ag = _xr_all(gd, ld, cg)
+    @test "f(_)" in ag && "comp3_xh(_)" in ag
+    @test length(ag) == _xr_operands(cg)                                # one answer per operand, none twice, none lost
+    @test length(_xr_all(gd, ld, cr)) == _xr_operands(cr) == 4
+    ac = _xr_all(gd, ld, cc)
+    @test length(ac) == _xr_operands(cc)
+    @test "v" in ac && "k" in ac
+    am = _xr_all(gd, ld, cm)                                            # the module operand: its name is an answer
+    @test "comp3_xqm" in am
+    @test length(am) == _xr_operands(cm)
+    # an instantiated Object
+    @test _xr_has(gd, ld, cf, _sym(:a))
+    @test !_xr_has(gd, ld, cf, _sym(:zzz))
+    @test !_xr_has(gd, ld, cf, lk_gnd(_P, 7))                           # an integer operand (CA1_INTEGER) is not CA1_DATA
+    @test !_xr_has(gd, ld, cf, _c(:/, _sym(:comp3_xf), lk_gnd(_P, 2)))  # the clause's own predicate is no operand
+    @test _xr_has(gd, ld, cr, _sym(:b))
+    # `Name/Arity` is NOT an operand form: get_procedure runs without GP_NAMEARITY, so `comp3_xp/1` reads as the head `/(comp3_xp, 1)`,
+    # the procedure `//2`, which no operand is (swipl 10.1.20: `'$xr_member'(Ref, user:comp3_xp/1)` is false)
+    @test !_xr_has(gd, ld, cr, _c(:/, _sym(:comp3_xp), lk_gnd(_P, 1)))
+    @test !_xr_has(gd, ld, cr, _c(:/, _sym(:comp3_xp), lk_gnd(_P, 2)))
+    @test !_xr_has(gd, ld, cr, _c(:/, _sym(:comp3_nowhere), lk_gnd(_P, 0)))
+    @test _xr_has(gd, ld, cr, _sym(:comp3_xq))                          # an atom is a predicate of arity 0
+    @test _xr_has(gd, ld, cr, _c(:comp3_xp, _v()))
+    @test _xr_has(gd, ld, cg, _c(:f, _v()))                             # the functor operand
+    @test !_xr_has(gd, ld, cg, _c(:g, _v()))
+    @test _xr_has(gd, ld, cg, _c(:comp3_xh, _v()))
+    @test _xr_has(gd, ld, cg, _c(:(:), _sym(:user), _c(:comp3_xh, _v())))   # a module-qualified predicate
+    @test !_xr_has(gd, ld, cg, _c(:(:), _sym(:user), _c(:f, _v())))     # a functor under `:` is no functor operand (fd != FUNCTOR_colon2)
+    @test !_xr_has(gd, ld, cc, _c(:(:), _sym(:k), _sym(:v)))            # the clause HAS the functor `:`/2, which is not searched
+    @test _xr_has(gd, ld, cc, _sym(:v))
+    @test _xr_has(gd, ld, cm, _sym(:comp3_xqm))                         # a module operand, by name
+    @test !_xr_has(gd, ld, cm, _sym(:comp3_other))
+    # an erased clause fails, no exception (PL_get_clref's -1)
+    ce = _clause(gd, ld, _c(:comp3_xe, _sym(:a)))
+    @test _xr_has(gd, ld, ce, _sym(:a))
+    ce.flags |= LK.CL_ERASED
+    @test !_xr_has(gd, ld, ce, _sym(:a))
+    @test isempty(_xr_all(gd, ld, ce))
+    @test LK.PL_exception(ld, 0) == 0
+    # a first argument that is no clause reference: fails, type_error(db_reference, 1)
+    t0 = LK.PL_new_term_refs(ld, 2)
+    LK.putSlotValue!(ld, t0 + 1, lk_gnd(_P, 1))
+    ctx = LK.foreign_context{_P}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    @test LK.pl_xr_member2_va(ld, t0, 2, ctx) == LK.FFALSE
+    @test _formal(ld) == ["type_error", "db_reference", "<other>"]
+    # FRG_CUTTED: succeed at once, the arguments unread
+    t1 = LK.PL_new_term_refs(ld, 2)
+    cut = LK.foreign_context{_P}(LK.FRG_CUTTED, UInt(0), nothing)
+    @test LK.pl_xr_member2_va(ld, t1, 2, cut) == LK.FTRUE
+    # the registration table: '$xr_member'/2, non-deterministic, not transparent
+    es = [e for e in LK.PL_predicates_from_comp if e.predicate_name == "\$xr_member"]
+    @test length(es) == 1
+    @test es[1].arity == 2 && es[1].function_ === LK.pl_xr_member2_va
+    @test (es[1].flags & LK.PL_FA_NONDETERMINISTIC) != 0 &&
+        (es[1].flags & LK.PL_FA_VARARGS) != 0
+    @test (es[1].flags & LK.PL_FA_TRANSPARENT) == 0
+end
+
+@testset "COMP3 c13: freeVarDefs and make_atom_reachable have no code: what Julia does instead (pl-comp.c:631, :2317; GAP-W3)" begin
+    # freeVarDefs (pl-comp.c:631): upstream frees `ld->comp.vardefs` when the local data goes (pl-setup.c:1774); here `vardefs` is a Dict of the
+    # `compileInfo` of ONE compilation (src/pl-comp.jl DIVERGES on `compileInfo`), so no variable state survives a compile: a clause compiled again
+    # on the same `ld`, after another clause that used the same variables in another order, gives the same code and the same frame size. The expected
+    # values are written by hand from the C lines (swipl cannot answer: the vardefs are internal).
+    gd, ld = _db()
+    x, y, z = _v(), _v(), _v()
+    head = _c(:comp3_fv, x, y)
+    body = _c(:comp3_fvq, y, x)
+    c1 = _clause(gd, ld, head, body)
+    other = _clause(gd, ld, _c(:comp3_fw, y, z, x), _c(:comp3_fvq, z, x))      # the same variables, another order, one more; the body reads argument 1 then 2 (c1: 1 then 0)
+    c2 = _clause(gd, ld, head, body)
+    @test !isempty(c1.codes) && !isempty(other.codes)
+    @test c2.codes == c1.codes                                               # no leftover of `other`'s compile
+    @test c2.variables == c1.variables && c2.prolog_vars == c1.prolog_vars
+    @test other.codes != c1.codes                                            # the control: the other clause is not the same code
+    # make_atom_reachable (pl-comp.c:2317, inside `#if SIZEOF_CODE < SIZEOF_WORD`, pl-comp.c:2253, :2288): `code` and `word` are the same size, so
+    # upstream compiles neither it nor `make_atoms_reachable` (pl-incl.h:841, :884; the types: src/pl-incl.jl `word`, `code`). The kernel compiles
+    # both for a goal clause, whose code is not on the local stack (DIVERGES, src/pl-comp.jl; test/core_lang/test_s13atomhold2_wb.jl)
+    @test sizeof(LK.code) == sizeof(LK.word)
+    @test !(sizeof(LK.code) < sizeof(LK.word))
+    @test sizeof(LK.word) == 8
 end

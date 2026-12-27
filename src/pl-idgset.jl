@@ -7,8 +7,9 @@
 # IDG SETS (pl-idgset.c): the edge sets of the nodes of the incremental dependency graph and the registry of a thread's
 # IDG nodes. The structs (`idg_set`, `idg_set_block`, `idg_set_enum`, `idg_registry`) are in src/pl-incl.jl with their
 # representation note; the functions are here in the order of pl-idgset.c.
-# DIVERGES (the whole file): the single-thread build (`#ifndef O_PLMT`): `lock_set`/`unlock_set` and `REG_LOCK`/`REG_UNLOCK`
-# do nothing, `idg_free_or_defer` calls the function at once, `idg_reader_enter`/`idg_reader_exit` do nothing (the
+# DIVERGES (the whole file): the pin's Linux build is `#ifdef O_PLMT`; of its thread parts only the write lock of a set is ported
+# (`lock_set`/`unlock_set`, used by `idg_set_add`, `idg_set_delete`, `idg_set_clear`: IDG1). The rest is the single-thread form:
+# `REG_LOCK`/`REG_UNLOCK` do nothing, `idg_free_or_defer` calls the function at once, `idg_reader_enter`/`idg_reader_exit` do nothing (the
 # readers and their deferred list are the threads', TH1). Memory is Julia's: a block, a node and a registry slot block are
 # CHARGED to the pool (`alloc_from_pool`, upstream's bytes) and DISCHARGED (`free_to_pool`) where upstream allocates and
 # frees them. `COMPARE_AND_SWAP_PTR` and the memory barriers are plain stores. A function that allocates takes `ld` for
@@ -21,6 +22,13 @@
 sizeof_block(capacity::Int, index_bits::Int)::Int =
     SIZEOF_IDG_SET_BLOCK + capacity * 8 + (index_bits != 0 ? (1 << index_bits) * 4 : 0)
 
+# PORT: pl-idgset.c block_index
+# DIVERGES: the index is a vector field of the block (`entries[capacity]` is where upstream's index starts in the same allocation).
+"The index of the block `b`: its `1 << index_bits` slots, positions plus one, 0 for an empty slot (pl-idgset.c `block_index`)."
+function block_index(b::idg_set_block{P})::Vector{UInt32} where {P}
+    return b.index                                      # (uint32_t*)&b->entries[b->capacity]
+end
+
 # PORT: pl-idgset.c hash_slot
 # DIVERGES: the pointer is `objectid(p)` (identity, as the address).
 "The index slot of `p` in an index of `1 << bits` slots (pl-idgset.c `hash_slot`)."
@@ -28,6 +36,35 @@ function hash_slot(p::P, bits::Int)::Int where {P}
     h = (objectid(p) % UInt64) * 0x9e3779b97f4a7c15
     return Int(h >> (64 - bits))
 end
+
+# ── WRITE LOCKING (pl-idgset.c:76-102) ───────────────────────────────────────────────────────────────
+
+# PORT: pl-idgset.c lock_set
+# (pl-idgset.c:79-91 at 18168e62, the `#ifdef O_PLMT` branch, the one the Linux build compiles; IDG1)
+# DIVERGES (representation): (1) the stripes are `gd.tries_stripes` (upstream's `GD->tries.stripes`), reached through `ld.GD`, which upstream's
+# global needs no argument for: `ld` is the first parameter, as in `idg_set_add`. (2) the address of the set is `objectid(set)`, as `hash_slot`
+# takes the address of a pointer. (3) the lock is a `ReentrantLock` (see `trie_stripes`). The stripe is selected as upstream does: the top 8 bits of the
+# product with 0x9e3779b97f4a7c15 (`h >> (64-8)`, `TRIE_STRIPES == 256`); with `lingering` `nothing` (NULL: the node is private) there is no lock.
+"The write lock of the set `set`: the stripe of its address when `lingering` is not `nothing`, locked (the handle to give `unlock_set`); `nothing` else (pl-idgset.c `lock_set`)."
+function lock_set(
+    ld::PL_local_data{T}, set::idg_set, lingering
+)::Union{Nothing, ReentrantLock} where {T}
+    lingering === nothing && return nothing
+    h = (objectid(set) % UInt64) * 0x9e3779b97f4a7c15
+    m = _query_gd(ld).tries_stripes.locks[Int(h >> (64 - 8)) + 1]
+
+    lock(m)
+
+    return m
+end
+
+# PORT: pl-idgset.c unlock_set
+"Release the stripe `m` taken by `lock_set`, if any (pl-idgset.c `unlock_set`: `if ( m ) simpleMutexUnlock(m)`)."
+unlock_set(m::ReentrantLock)::Nothing = unlock(m)
+
+# (the second method of `unlock_set`: the NULL arm)
+"The handle `nothing` of `lock_set` (`lingering` NULL): nothing to release (pl-idgset.c `unlock_set`)."
+unlock_set(m::Nothing)::Nothing = nothing
 
 # ── BLOCKS (pl-idgset.c:105-258) ─────────────────────────────────────────────────────────────────────
 
@@ -111,7 +148,7 @@ end
 # PORT: pl-idgset.c index_insert
 "Enter `p` at position `pos` in the index of `b` (pl-idgset.c `index_insert`)."
 function index_insert(b::idg_set_block{P}, p::P, pos::Int)::Nothing where {P}
-    idx = b.index
+    idx = block_index(b)                                # uint32_t *idx = block_index(b)
     mask = (1 << b.index_bits) - 1
     s = hash_slot(p, b.index_bits)
 
@@ -121,6 +158,31 @@ function index_insert(b::idg_set_block{P}, p::P, pos::Int)::Nothing where {P}
     idx[s + 1] = UInt32(pos + 1)
 
     return nothing
+end
+
+# ORIGINAL (S13TAB4): the copy of a block in a copy of a database (upstream copies none). The index holds the place each entry has by its
+# identity (`hash_slot`), and a copied node has another one, so the index is made again, as `grow_block` does; Base's own method would keep
+# the old places, and `find_pos` would miss entries that are there. The places above `count` are not assigned.
+function Base.deepcopy_internal(b::idg_set_block{P}, stay::IdDict) where {P}
+    haskey(stay, b) && return stay[b]::idg_set_block{P}
+    y = idg_set_block{P}(
+        b.count, b.capacity, b.dead, b.index_bits, nothing, Vector{P}(undef, b.capacity),
+        copy(b.entry_dead), zeros(UInt32, length(b.index))
+    )
+    stay[b] = y                                         # first: a node of the block leads back to it
+    for i in 1:(b.count)
+        y.entries[i] = Base.deepcopy_internal(b.entries[i], stay)::P
+    end
+    if b.index_bits != 0
+        for i in 0:(b.count - 1)
+            index_insert(y, y.entries[i + 1], i)
+        end
+    end
+    if (older = b.older) !== nothing
+        y.older = Base.deepcopy_internal(older, stay)::idg_set_block{P}
+    end
+
+    return y
 end
 
 # PORT: pl-idgset.c find_pos
@@ -133,7 +195,7 @@ function find_pos(b::idg_set_block{P}, p::P)::Int where {P}
             b.entries[i + 1] === p && return i
         end
     else
-        idx = b.index
+        idx = block_index(b)                            # const uint32_t *idx = block_index(b)
         mask = (1 << b.index_bits) - 1
         s = hash_slot(p, b.index_bits)
 
@@ -193,80 +255,91 @@ function idg_set_add(
     ld::PL_local_data{T}, set::idg_set{P}, p::P, lingering::Union{Nothing, P},
     pool::Union{Nothing, alloc_pool}
 )::Int where {T, P}
+    m = lock_set(ld, set, lingering)                    # simpleMutex *m = lock_set(set, lingering)
     added = 1
 
-    if set.single === nothing && set.block === nothing
-        set.single = p
-    elseif (sp = set.single) !== nothing
-        if sp === p
-            added = 0
-        else
-            b = new_block(ld, P, 4, pool)
-
-            if b !== nothing
-                append(b, sp)
-                append(b, p)
-                set.single = nothing
-                set.block = b
-            else
-                added = -1
-            end
-        end
-    else
-        b = set.block::idg_set_block{P}
-        pos = find_pos(b, p)
-
-        if pos >= 0
-            if b.entry_dead[pos + 1]
-                b.entry_dead[pos + 1] = false
-                b.dead -= 1
-            else
+    try
+        if set.single === nothing && set.block === nothing
+            set.single = p
+        elseif (sp = set.single) !== nothing
+            if sp === p
                 added = 0
-            end
-        else
-            if b.count == b.capacity
-                nb = grow_block(ld, b, pool)
+            else
+                b = new_block(ld, P, 4, pool)
 
-                if nb !== nothing
-                    append(nb, p)
-                    set.block = nb
-                    retire_block(b, lingering, pool)
+                if b !== nothing
+                    append(b, sp)
+                    append(b, p)
+                    set.single = nothing
+                    set.block = b
                 else
                     added = -1
                 end
+            end
+        else
+            b = set.block::idg_set_block{P}
+            pos = find_pos(b, p)
+
+            if pos >= 0
+                if b.entry_dead[pos + 1]
+                    b.entry_dead[pos + 1] = false
+                    b.dead -= 1
+                else
+                    added = 0
+                end
             else
-                append(b, p)
+                if b.count == b.capacity
+                    nb = grow_block(ld, b, pool)
+
+                    if nb !== nothing
+                        append(nb, p)
+                        set.block = nb
+                        retire_block(b, lingering, pool)
+                    else
+                        added = -1
+                    end
+                else
+                    append(b, p)
+                end
             end
         end
+    finally
+        unlock_set(m)                                   # unlock_set(m): on every path, as the C (a full pool gives -1, :310-314)
     end
 
     return added
 end
 
 # PORT: pl-idgset.c idg_set_delete
-# DIVERGES: see `idg_set_add`.
+# DIVERGES: see `idg_set_add`; `ld` is the first parameter as there (it reaches the stripe locks of `lock_set`).
 "Delete `p` from `set`; true if `p` was in the set (pl-idgset.c `idg_set_delete`)."
 function idg_set_delete(
-    set::idg_set{P}, p::P, lingering::Union{Nothing, P}, pool::Union{Nothing, alloc_pool}
-)::Bool where {P}
+    ld::PL_local_data{T}, set::idg_set{P}, p::P, lingering::Union{Nothing, P},
+    pool::Union{Nothing, alloc_pool}
+)::Bool where {T, P}
+    m = lock_set(ld, set, lingering)                    # simpleMutex *m = lock_set(set, lingering)
     deleted = false
 
-    if (sp = set.single) !== nothing
-        if sp === p
-            set.single = nothing
-            deleted = true
-        end
-    elseif (b = set.block) !== nothing
-        pos = find_pos(b, p)
+    try
+        if (sp = set.single) !== nothing
+            if sp === p
+                set.single = nothing
+                deleted = true
+            end
+        elseif (b = set.block) !== nothing
+            pos = find_pos(b, p)
 
-        if pos >= 0 && !b.entry_dead[pos + 1]
-            b.entry_dead[pos + 1] = true
-            deleted = true
-            if (b.dead += 1) == b.count                 # nothing left
-                set.block = nothing
-                retire_block(b, lingering, pool)
+            if pos >= 0 && !b.entry_dead[pos + 1]
+                b.entry_dead[pos + 1] = true
+                deleted = true
+                if (b.dead += 1) == b.count                 # nothing left
+                    set.block = nothing
+                    retire_block(b, lingering, pool)
+                end
             end
         end
+    finally
+        unlock_set(m)
     end
 
     return deleted
@@ -325,17 +398,19 @@ end
 idg_set_lingering_sizeof(::Nothing)::Int = 0
 
 # PORT: pl-idgset.c idg_set_clear
-# DIVERGES: `func` is a Julia function `func(p, ctx)` or `nothing` (NULL); see `idg_set_add` for `lingering`.
+# DIVERGES: `func` is a Julia function `func(p, ctx)` or `nothing` (NULL); see `idg_set_add` for `lingering`; `ld` is the first parameter as there.
 "Empty `set`, calling `func(p, ctx)` for each pointer it held; the set is detached first (pl-idgset.c `idg_set_clear`)."
 function idg_set_clear(
-    set::idg_set{P}, func::F, ctx::C, lingering::Union{Nothing, P},
+    ld::PL_local_data{T}, set::idg_set{P}, func::F, ctx::C, lingering::Union{Nothing, P},
     pool::Union{Nothing, alloc_pool}
-)::Nothing where {P, F, C}
+)::Nothing where {T, P, F, C}
+    m = lock_set(ld, set, lingering)                    # simpleMutex *m = lock_set(set, lingering)
     sp = set.single
     b = set.block
 
     set.single = nothing
     set.block = nothing
+    unlock_set(m)                                       # the set is detached: func runs without the stripe (pl-idgset.c:426-430)
 
     if sp !== nothing
         if func !== nothing

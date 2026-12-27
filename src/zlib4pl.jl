@@ -10,8 +10,8 @@
 # test/core_lang/test_zlib_ccall.jl), the layout of `z_stream` (112 bytes) and `gz_header` (80 bytes) as offsets (x86-64, measured by a C `offsetof`
 # probe, zlib_plan.md section 1), `calloc`'ed records with typed field accessors, and the 9 library entry points zlib4pl.c calls as typed
 # wrappers (C line numbers in each comment). NO `# UPSTREAM:` header line: `packages/zlib` is a gitlink at the pin, not a blob of
-# swipl-devel (as src/pl-json.jl). NOT registered anywhere; nothing calls these yet. The filter (`zread`, `zwrite4`, `zclose`) and `zopen/3` are the
-# next pieces (Z2, Z3). The wrappers carry generic names (`zlib_inflate!`, `zlib_deflate!`) so that the zip port (pl-zip.c, minizip) can reuse
+# swipl-devel (as src/pl-json.jl). The stream filter, `zopen/3` and the install
+# function are packages/zlib/zlib4pl.jl. The wrappers carry generic names (`zlib_inflate!`, `zlib_deflate!`) so that the zip port (pl-zip.c, minizip) can reuse
 # this file. Nothing here has run (no Julia process was started).
 #
 # DIVERGES (file-wide):

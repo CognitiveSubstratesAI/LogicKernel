@@ -2,6 +2,7 @@
 # UPSTREAM: swipl-devel src/pl-dict.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/SWI-Prolog.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-fli.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-index.c @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2013-2026, VU University Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
@@ -17,8 +18,8 @@
 # key WORD (`dict_order`): the kernel's words are not swipl's, so the order of the pairs differs from swipl's;
 # nothing here depends on it except the order `get_dict/3` enumerates in (upstream: undefined).
 #
-# WAITING for their steps: the writer's dict arm (src/pl-write.jl), `is_most_general_dict/1`, the public `PL_for_dict` (its core
-# `pl_for_dict` is here), the functional notation's `./3` (boot/dicts.pl defines it); the `dict_functors` cache (`lookupFunctorDef` is
+# WAITING for their steps: the writer's dict arm (src/pl-write.jl), `is_most_general_dict/1`, the functional notation's `./3` (boot/dicts.pl
+# defines it); the `dict_functors` cache (`lookupFunctorDef` is
 # called each time). The reader reads dict syntax since RDDICT (src/pl-read.jl `read_dict_start` and the rest).
 # Since BOOTPRED-dict the rest of pl-dict.c's table is here too (`dict_pairs/3`, `put_dict/4`, `del_dict/4`, `get_dict/5`, `:</2`,
 # `>:</2`, `$get_dict_ex/3`, `dict_same_keys/2`, `$get_dict_kv/4,6,8`), for R2b (boot/dicts.pl, library/dicts.pl).
@@ -140,7 +141,12 @@ function pl_is_dict2_va(
 
     if is_dict_term(ld, k, w)
         f = valPtr(w)
-        return unify_ptrs_cells(ld, f + 1, -(A2 + 1)) ? FTRUE : FFALSE   # unify_ptrs(&f->arguments[0], valTermRef(A2))
+        # unify_ptrs(&f->arguments[0], valTermRef(A2), ALLOW_GC|ALLOW_SHIFT)
+        return if unify_ptrs_cells(ld, f + 1, -(A2 + 1), ALLOW_GC | ALLOW_SHIFT)
+            FTRUE
+        else
+            FFALSE
+        end
     end
 
     return FFALSE
@@ -192,18 +198,12 @@ end
 
 # ORIGINAL (BOOTPRED): pl-inline.h `*dp = linkValI(val)` for a value LOCATION `loc` (a global position or a slot, `_deref_loc`'s):
 # the cell at `dp` holds what `loc` dereferences to — an unbound or attributed variable by reference, a word as it is.
-# A value-table word is shared; a slot's side value gets its own word (`_value_word!`).
+# A value-table word is shared; a slot's side value gets its own word (`_value_word!`). A variable in a slot is globalised first
+# (`_link_val_loc!`, S13LV3), as `linkValG`; `linkValI` itself expects a cell.
 "Store in global cell `dp` what the location `loc` dereferences to (pl-inline.h `linkValI`)."
 function _dict_link!(ld::PL_local_data, dp::Int, loc::Int)::Nothing
-    k, w, q = _deref_loc(ld, loc)
-    if k == DU_CELL || k == DU_ATTVAR
-        ld.gstack[dp] = makeRefG(q)
-    elseif k == DU_VALUE
-        ld.gstack[dp] = _value_word!(ld, w)
-    else
-        ld.gstack[dp] = w
-    end
-
+    w = _link_val_loc!(ld, _deref_loc(ld, loc))     # first: it may grow the global stack
+    ld.gstack[dp] = w
     return nothing
 end
 
@@ -270,7 +270,7 @@ end
 # DIVERGES (SYNC3): NEW upstream `resortDict(p)` (25ebf765): re-sorts the dict whose functor cell is at `p` when
 # `dict_ordered(&t->arguments[1], arity/2, &dupl) == PL_DICT_FALSE` (`dict_order`, then `gen_remember` of every moved
 # cell when `p < LD->gen_bar`), refactored out of `resortDictsInTerm` (callers: `loadQlfTerm`, `resortDictsInClause`).
-# Not ported: the kernel has no .qlf loader (no resortDictsInTerm/Clause caller) and no generational GC (gen_bar).
+# Not ported: generational GC (gen_bar).
 # PORT: pl-dict.c dict_order
 # (`compare_dict_entry`, the comparison `sort_r` is given, is the order `sortperm` has on the key words.)
 # DIVERGES: the pairs are sorted by their key WORDS (`SCALAR_TO_CMP` on the dereferenced key cells) with Julia's
@@ -302,33 +302,36 @@ function dict_order(
 end
 
 # PORT: pl-dict.c compare_term_refs
-# DIVERGES: `words` and `base` are `dict_order_term_refs`' (the term stack's words and the index of the first KEY);
-# `ip1`, `ip2` are the two pair indexes themselves (from 0), not pointers into the `indexes` array; `ld` is not
-# needed (a key's word is read straight from the stack's words, never a reference).
-"Compare the key words of the term-stack pairs `ip1` and `ip2` (pl-dict.c `compare_term_refs`): -1, 0 or 1."
-function compare_term_refs(words::Vector{word}, base::Int, ip1::Int, ip2::Int)::Int
-    return _scalar_to_cmp(words[base + ip1 * 2], words[base + ip2 * 2])
+# DIVERGES: `terms` and `av` are `dict_order_term_refs`'; `ip1`, `ip2` are the two pair indexes themselves (from 0), not pointers
+# into the `indexes` array.
+"Compare the keys of the pairs `ip1` and `ip2` of the key/value term references (pl-dict.c `compare_term_refs`): -1, 0 or 1."
+function compare_term_refs(
+    ld::PL_local_data, terms::Vector{term_t}, av::Int, ip1::Int, ip2::Int
+)::Int
+    p = ld.slots[terms[av + ip1 * 2] + 1]           # *valTermRef(ctx->av[*ip1*2])
+    q = ld.slots[terms[av + ip2 * 2] + 1]
+    @assert !isRef(p)
+    @assert !isRef(q)
+    return _scalar_to_cmp(p, q)
 end
 
 # PORT: pl-dict.c dict_order_term_refs
-# DIVERGES: the key/value array of term references is the reader's term stack: `words` its words, `base` the index of
-# the first KEY (upstream's `av`, the array of references: key `i` at `av[i*2]`, value `i` at `av[i*2+1]`); `indexes`
-# is the vector of pair indexes (from 0), sorted in place by key WORD (`SCALAR_TO_CMP`; the stable `sortperm`, where
-# upstream's `sort_r` is not: both name the same key for the duplicate); the keys are never references (the reader
-# stores an atom's or a tagged integer's word).
-"Order `indexes` by the key words of the term-stack pairs at `base`; 0, or the index in `indexes` of the first duplicate key (pl-dict.c)."
+# DIVERGES: upstream's `av` is the vector `terms` from index `av` on (key `i` at `av[i*2]`, value `i` at `av[i*2+1]`); `indexes`
+# is the vector of pair indexes (from 0), sorted in place by the stable `sortperm`, where upstream's `sort_r` is not: both name the
+# same key for the duplicate.
+"Order `indexes` by the keys of the key/value term references from `terms[av]` on; 0, or the index in `indexes` of the first duplicate key (pl-dict.c)."
 function dict_order_term_refs(
-    words::Vector{word}, base::Int, indexes::Vector{Int}, count::Int
+    ld::PL_local_data, terms::Vector{term_t}, av::Int, indexes::Vector{Int}, count::Int
 )::Int
     ord = sortperm(                                 # sort_r(indexes, count, …, compare_term_refs)
-        indexes[1:count]; lt=(a, b) -> compare_term_refs(words, base, a, b) < 0
+        indexes[1:count]; lt=(a, b) -> compare_term_refs(ld, terms, av, a, b) < 0
     )
     indexes[1:count] = indexes[ord]
 
     if count > 1
-        k = words[base + indexes[1] * 2]
+        k = ld.slots[terms[av + indexes[1] * 2] + 1]
         for i in 2:count
-            k2 = words[base + indexes[i] * 2]
+            k2 = ld.slots[terms[av + indexes[i] * 2] + 1]
             k == k2 && return i - 1                 # the index of the duplicate, from 0
             k = k2
         end
@@ -363,11 +366,33 @@ function resort_dicts_in_term(ld::PL_local_data, p::Int)::Nothing
 end
 
 # PORT: pl-dict.c resortDictsInTerm
-# DIVERGES: nothing calls it yet (upstream: `loadQlfTerm`, `resortDictsInClause`; the kernel's .qlf loader and the VM
+# DIVERGES: (upstream callers: `loadQlfTerm`, `resortDictsInClause`; the VM
 # code walk are not ported).
 "Re-sort the dicts inside the term `t` holds (pl-dict.c `resortDictsInTerm`)."
 function resortDictsInTerm(ld::PL_local_data, t::term_t)::Nothing
     return resort_dicts_in_term(ld, -(t + 1))
+end
+
+# PORT: pl-dict.c kv_code
+# DIVERGES: `start` and `len` are `Int` (upstream: `size_t`); a position of the code vector and a count of its cells.
+"The code range of one key-value pair of a dict in a clause's code, and the pair's key word (pl-dict.c `struct kv_code`)."
+struct kv_code
+    key::word
+    start::Int
+    len::Int
+end
+
+# PORT: pl-dict.c cmp_kv_pos
+# DIVERGES: the two pairs are the arguments (upstream: `const void *` into `qsort`).
+"Order two key-value code ranges by their key words: -1, 0 or 1 (pl-dict.c, the comparator of `resortDictsInCodes`)."
+function cmp_kv_pos(k1::kv_code, k2::kv_code)::Int
+    return if k1.key < k2.key
+        -1
+    elseif k1.key == k2.key
+        0
+    else
+        1
+    end
 end
 
 # PORT: pl-dict.c get_name_ex
@@ -436,6 +461,7 @@ end
 
 # PORT: pl-dict.c PL_is_dict
 # DIVERGES: the dict of the term reference `t`, ordered (`dict_ordered` TRUE); a Bool as upstream's.
+# Upstream's `API_STUB` wrapper (pl-dict.c:855) of the same name is the C API's no-LD entry, not a separate function here.
 "Whether the term reference `t` holds a dict with ordered, proper keys (pl-dict.c)."
 function PL_is_dict(ld::PL_local_data{T}, t::term_t)::Bool where {T}
     k, w, _ = _deref_loc(ld, -(t + 1))
@@ -520,9 +546,9 @@ end
 # PORT: pl-fli.c PL_put_dict
 # DIVERGES: an atom is its term `T` (as `PL_put_atom`'s `a`): `tag` is `nothing` for upstream's 0 (an unbound tag), the `len`
 # keys are the vector `keys` (an atom, or an integer that fits a tagged word: `isTaggedInt`), `values` the first of `len`
-# CONSECUTIVE term references. No `globalizeTermRef` (a slot's variable is a global cell already, as `PL_copy_term_ref`), so
-# the values are linked by `_dict_link!` (`linkValI`); the room is asked WITHOUT the stack collector (no site the audit
-# rules SAFE), the global stack is popped by `Undo!` of a mark taken before the dict was laid out (`gTop -= size`). A key
+# CONSECUTIVE term references, linked by `_dict_link!` (`linkValI`). The room is asked WITHOUT the stack collector (no site the
+# audit rules SAFE), `globalizeTermRef`'s too; a key is checked by its cell word, made before the room is asked. The global stack is
+# popped by `Undo!` of a mark taken before the dict was laid out (`gTop -= size`). A key
 # that is not a dict key leaves `dupl` 0: `duplicate_key(_)`, as upstream does (it takes every status but TRUE for a duplicate).
 "Make term reference `t` hold the dict with `tag` and the `len` pairs `keys[i]` - the term `values + i` holds, ordered; false with `duplicate_key` raised (pl-fli.c)."
 function PL_put_dict(
@@ -530,6 +556,17 @@ function PL_put_dict(
     keys::AbstractVector{T}, values::term_t
 )::Bool where {T}
     size = len * 2 + 2
+
+    valid_user_term_t(ld, t)                                # valid_user_term_t(t)
+    tag === nothing || valid_atom_t(ld, _atom_word!(ld, tag))   # if ( tag ) valid_atom_t(tag)
+    for i in 0:(len - 1)
+        if _tagged_int_word(T, keys[i + 1]) == 0            # if ( !isTaggedInt(keys[i]) )
+            valid_atom_t(ld, _atom_word!(ld, keys[i + 1]))  # valid_atom_t(keys[i])
+        end
+        valid_term_t(ld, values + i)                        # valid_term_t(values+i)
+        globalizeTermRef(ld, values + i, 0) || return false # resource error
+    end
+
     ensureGlobalSpace(ld, size) || return false             # allocGlobal(size)
     m = Mark(ld)
     p0 = allocGlobalCells!(ld, size)
@@ -599,12 +636,12 @@ end
 
 # PORT: pl-dict.c assign_in_dict
 # DIVERGES: `dp` is the position of the destination cell and `val` a value LOCATION; no TRAIL_OVERFLOW (the trail
-# grows on demand), so the result is nothing.
+# grows on demand), so the result is nothing. `dp < val` is `_loc_before`: a variable in a slot lies above every cell (S13LV3).
 "Store in the new dict's cell `dp` the value at `val`: a younger variable is bound to the cell (pl-dict.c)."
 function assign_in_dict(ld::PL_local_data, dp::Int, val::Int)::Nothing
     k, _, q = _deref_loc(ld, val)
     if k == DU_CELL
-        if dp < q
+        if _loc_before(dp, q)                       # dp < val
             ld.gstack[dp] = word(0)                 # setVar(*dp)
             _bind_const!(ld, q, makeRefG(dp))       # Trail(val, makeRefG(dp))
         else
@@ -620,19 +657,22 @@ end
 # ORIGINAL: pl-dict.c's helpers return `GLOBAL_OVERFLOW` (a `boolex_t`) when `gTop+n > gMax`, and the PREDICATE calls `makeMoreStackSpace(rc,
 # ALLOW_GC|ALLOW_SHIFT)` and retries from its term references (pl-dict.c:1697 put_dict/3, :1836 del_dict/4, :1877 select_dict/3, :1629 unify_dict_copy).
 # The kernel's stacks grow on demand, so the "full" test is the one `ensureGlobalSpace(.., ALLOW_GC)` applies (G1-GC: the collector is forced, the vector is
-# full or the limit is passed) and the code carries the cells the helper needs, for the predicate's `ensureGlobalSpace(n, ALLOW_GC, site)`.
+# full or the modelled size is passed, G1-D4) and the code carries the cells the helper needs, for the predicate's `ensureGlobalSpace(n, ALLOW_GC, site)`.
 "The helper's `GLOBAL_OVERFLOW` (pl-dict.c): `n` cells are needed; the predicate makes room (collecting at its safe point) and retries."
 struct DictOverflow
     n::Int
 end
 
-# ORIGINAL: the overflow test of a retry loop's FIRST pass (`gc` true): the audited area is full or the collector is forced, as `ensureGlobalSpace(ld, n,
-# ALLOW_GC, ..)` tests it. The retry (`gc` false) uses the plain check: with room made, no second overflow is reported (a loop that cannot end).
-"Whether the helper must report `DictOverflow` for `n` cells: `gc` (the first pass) and the stack is full, past its limit, or `ld.gc_force`."
+# ORIGINAL: the overflow test of a retry loop's FIRST pass (`gc` true): pl-dict.c's `gTop+1+arity+2*size > gMax` (pl-dict.c:382 at 18168e62,
+# and :468, :533, :726-747: no room to bind is asked for) is `!fits` (G1-D4: the vector and the modelled size, src/pl-alloc.jl), or the collector
+# is forced (`ld.gc_force`, G1-GC's forced safe point, not upstream's). No exception arm: while an exception is processed the retry's
+# `ensureGlobalSpace` releases the spare, as upstream's `makeMoreStackSpace`. The retry (`gc` false) uses the plain check: with room made, no
+# second overflow is reported (a loop that cannot end).
+"Whether the helper must report `DictOverflow` for `n` cells: `gc` (the first pass) and the stack is full or `ld.gc_force`."
 @inline function _dict_overflow(ld::PL_local_data, n::Int, gc::Bool)::Bool
     gc || return false
-    fits = _stacks_in_use(ld, n) <= ld.stacks_limit || ld.exception_processing
-    return ld.gc_force || ld.gTop + n > length(ld.gstack) || !fits
+    fits = ld.gTop + n <= length(ld.gstack) && _hasGlobalSpace(ld, n)
+    return ld.gc_force || !fits                     # gTop+n > gMax
 end
 
 # PORT: pl-dict.c put_dict
@@ -786,29 +826,162 @@ function _dict_unify_key(ld::PL_local_data, t::term_t, w::word)::Bool
     return c == w
 end
 
+# ── reload support: the dicts inside a clause's VM code (pl-dict.c resortDictsInClause) ──────────────────────────────────────
+
+# PORT: pl-dict.c fix_firstvars
+# DIVERGES: `start` and `stop` are positions in the code (`Code{T}`: the vector and an index), `stop` upstream's `end`; the
+# operand of a variable instruction is the same word as upstream's (`VAROFFSET`). Upstream's `DEBUG(MSG_DICT, ...)` line is not
+# kept. The swap is upstream's: the opcode of the later `*FIRSTVAR` goes to the earlier instruction and the earlier opcode to
+# the later one, the operand words stay where they are.
+"Make the first occurrence of each variable of the code range `start`..`stop` the `*FIRSTVAR` one again after a reorder (pl-dict.c)."
+function fix_firstvars(
+    gd::PL_global_data{T}, start::Code{T}, stop::Code{T}
+)::Nothing where {T}
+    codes = start.codes
+    PC = start
+    while PC.pc < stop.pc
+        op = fetchop(gd, PC)
+        firstop = code(0)
+        var = code(0)
+        search = true
+        if op == B_VAR0 || op == B_VAR1 || op == B_VAR2
+            var = VAROFFSET(Int(op - B_VAR0))
+            firstop = B_FIRSTVAR
+        elseif op == B_VAR
+            var = codes[PC.pc + 1]
+            firstop = B_FIRSTVAR
+        elseif op == B_ARGVAR
+            var = codes[PC.pc + 1]
+            firstop = B_ARGFIRSTVAR
+        elseif op == H_VAR
+            var = codes[PC.pc + 1]
+            firstop = H_FIRSTVAR
+        else
+            search = false
+        end
+
+        if search                                         # find_first:
+            pc = PC
+            while pc.pc < stop.pc
+                op2 = fetchop(gd, pc)
+                if op2 == firstop && codes[pc.pc + 1] == var
+                    codes[PC.pc] = codes[pc.pc]         # *PC = *pc
+                    codes[pc.pc] = op                   # *pc = encode(op)
+                end
+                pc = stepPC(gd, pc)
+            end
+        end
+        PC = stepPC(gd, PC)
+    end
+
+    return nothing
+end
+
+# PORT: pl-dict.c resortDictsInCodes
+# DIVERGES: `ld` is passed (the functor table that names the functor of a `*_FUNCTOR` operand: upstream's `valueFunctor(w)`);
+# `PC` and `stop` are positions in the code (`Code{T}`); the key of an `H_ATOM`/`B_ATOM` is the atom WORD its packed operand
+# names (`atom_operand_word`; upstream: the operand, the atom handle), an opaque literal (no word) is no key, so the code is
+# "not a dict" there, as for any other instruction; the key of an `H_SMALLINT`/`B_SMALLINT` is its operand, the tagged word.
+# `skipArgs` returns the `h_void` it updates; the key-value ranges are collected in a vector (no `KV_PREALOCATED` or
+# `C_PREALLOCATED` buffers, and no `PL_no_memory` answer); Julia's `sort!` is stable where `qsort` is not (the two name the same
+# key for a duplicate, and `fix_firstvars` makes no difference to it).
+"Re-sort the key-value code ranges of the dicts in the code range `PC`..`stop`; false when memory runs out, else true (pl-dict.c)."
+function resortDictsInCodes(
+    ld::PL_local_data{T}, PC::Code{T}, stop::Code{T}
+)::Bool where {T}
+    gd = _query_gd(ld)
+    codes = PC.codes
+    while PC.pc < stop.pc
+        op = fetchop(gd, PC)
+        if op == H_RFUNCTOR || op == H_FUNCTOR || op == B_RFUNCTOR || op == B_FUNCTOR
+            w = functor_operand_word(codes[PC.pc + 1])
+            arity = arityFunctor(ld.functors, w)
+            if nameFunctor(ld.functors, w) == ATOM_dict && arity > 1 && arity % 2 == 1
+                fields = arity ÷ 2
+                kv_pos = kv_code[]
+                h_void = 0
+
+                PC = stepPC(gd, PC)                         # skip *_FUNCTOR
+                if fetchop(gd, PC) == H_VOID_N               # deal with _{key:_, ...}
+                    @assert codes[PC.pc + 1] == code(2)
+                    codes[PC.pc] = H_VOID
+                    codes[PC.pc + 1] = H_VOID
+                end
+                PC, h_void = skipArgs(gd, PC, 1, h_void)    # skip the type
+                fields_start = PC
+
+                for _ in 1:fields
+                    PCv = PC
+                    fstart = PC.pc - fields_start.pc
+                    PC, h_void = skipArgs(gd, PC, 1, h_void)    # skip value
+
+                    kop = fetchop(gd, PC)
+                    key = word(0)
+                    if kop == H_ATOM || kop == B_ATOM
+                        key = atom_operand_word(codes[PC.pc + 1])
+                        key == 0 && return true         # an opaque literal: not a dict
+                    elseif kop == H_SMALLINT || kop == B_SMALLINT
+                        key = word(codes[PC.pc + 1])
+                    else
+                        return true                     # not a dict
+                    end
+
+                    resortDictsInCodes(ld, PCv, PC) || return false
+
+                    PC = stepPC(gd, PC)                     # skip key
+                    push!(kv_pos, kv_code(key, fstart, PC.pc - fields_start.pc - fstart))
+                end
+
+                sort!(kv_pos; lt=(a, b) -> cmp_kv_pos(a, b) < 0)    # qsort(kv_pos, fields, ..., cmp_kv_pos)
+                c_tmp = codes[(fields_start.pc):(PC.pc - 1)]        # memcpy(c_tmp, fields_start, ...)
+                fs = fields_start.pc
+                for kv in kv_pos
+                    copyto!(codes, fs, c_tmp, kv.start + 1, kv.len)
+                    fs += kv.len
+                end
+
+                fix_firstvars(gd, fields_start, PC)
+            end
+        end
+        PC = stepPC(gd, PC)
+    end
+
+    return true
+end
+
+# PORT: pl-dict.c resortDictsInClause
+# DIVERGES: `ld` is passed (see `resortDictsInCodes`).
+"Re-sort the contents of the dicts in the VM code of `clause` (pl-dict.c); false when memory runs out."
+function resortDictsInClause(ld::PL_local_data{T}, clause::Clause{T})::Bool where {T}
+    PC = Code(clause, 1)
+    stop = Code(clause, length(clause.codes) + 1)           # &PC[clause->code_size]
+    return resortDictsInCodes(ld, PC, stop)
+end
+
 # PORT: pl-dict.c unify_tags
-# DIVERGES: `t1` and `t2` are locations; no `flags` (`unify_ptrs_cells` takes none).
-"Unify two dict tags; true if either is `dyndict` (pl-dict.c)."
-function unify_tags(ld::PL_local_data, t1::Int, t2::Int)::Bool
+# DIVERGES: `t1` and `t2` are locations; no `flags`: every caller passes `ALLOW_RETCODE`, so the unification is `raw_unify_cells`,
+# whose overflow code is the result (as `unify_ptrs_cells` says of such a caller).
+"Unify two dict tags; true if either is `dyndict`; an overflow code when a stack is full (pl-dict.c)."
+function unify_tags(ld::PL_local_data, t1::Int, t2::Int)::boolex_t
     _, w1, _ = _deref_loc(ld, t1)
     _, w2, _ = _deref_loc(ld, t2)
 
     if w1 == ATOM_dyndict || w2 == ATOM_dyndict
-        return true
+        return BOOLEX_TRUE
     end
 
-    return unify_ptrs_cells(ld, t1, t2)
+    return raw_unify_cells(ld, t1, t2)              # unify_ptrs(t1, t2, ALLOW_RETCODE)
 end
 
 # PORT: pl-dict.c select_dict
-# DIVERGES: the result is the new dict's compound word, `word(0)` for upstream's false (also when the global overflow was
-# raised by `ensureGlobalSpace`); upstream's `GLOBAL_OVERFLOW` is `DictOverflow` (G1-B, `gc` the predicate's first pass: the bindings made so far are the
-# predicate's to `Undo`); `keep` is a `Vector{Bool}`,
+# DIVERGES: the result is the new dict's compound word, or upstream's `boolex_t`: `BOOLEX_FALSE` (also when `ensureGlobalSpace` raised the
+# overflow) and the overflow code of a unification. The `GLOBAL_OVERFLOW` of the new dict itself is `DictOverflow` (G1-B, `gc` the predicate's first
+# pass). The bindings made so far are the predicate's to `Undo`. `keep` is a `Vector{Bool}`,
 # not a `bit_vector` on a 256-int buffer; the cells are laid out after the count is known (`allocGlobalCells!`).
-"The rest of the dict `from` after the dict `del` was unified with the keys it shares: a `dyndict` dict, or `word(0)` (pl-dict.c)."
+"The rest of the dict `from` after the dict `del` was unified with the keys it shares: a `dyndict` dict, else false or an overflow (pl-dict.c)."
 function select_dict(
     ld::PL_local_data{T}, del::word, from::word, gc::Bool=false
-)::Union{word, DictOverflow} where {T}
+)::Union{word, DictOverflow, boolex_t} where {T}
     dd = valPtr(del)
     fd = valPtr(from)
     din = dd + 1                                    # dd->arguments
@@ -818,7 +991,8 @@ function select_dict(
     keep = nothing
 
     # unify the tags
-    unify_tags(ld, din, fin) || return word(0)
+    rc = unify_tags(ld, din, fin)
+    rc == BOOLEX_TRUE || return rc
 
     # advance to first v+k entry
     din += 1
@@ -830,10 +1004,11 @@ function select_dict(
         _, f, _ = _deref_loc(ld, fin + 1)
 
         if d == f                                   # same keys
-            unify_ptrs_cells(ld, din, fin) || return word(0)
+            rc = raw_unify_cells(ld, din, fin)      # unify_ptrs(din, fin, ALLOW_RETCODE)
+            rc == BOOLEX_TRUE || return rc
             din += 2
         elseif d < f
-            return word(0)
+            return BOOLEX_FALSE
         else
             if keep === nothing
                 keep = fill(false, arityFunctor(ld.functors, ld.gstack[fd]) ÷ 2)
@@ -848,7 +1023,7 @@ function select_dict(
         nsize = (keep === nothing ? 0 : count(keep)) + (fend - fin) ÷ 2
 
         _dict_overflow(ld, nsize * 2 + 2, gc) && return DictOverflow(nsize * 2 + 2)
-        ensureGlobalSpace(ld, nsize * 2 + 2) || return word(0)
+        ensureGlobalSpace(ld, nsize * 2 + 2) || return BOOLEX_FALSE
         out = allocGlobalCells!(ld, nsize * 2 + 2)
         new_dict = consPtr(out, TAG_COMPOUND | STG_GLOBAL)
         ld.gstack[out] = dict_functor(ld, nsize)
@@ -873,7 +1048,7 @@ function select_dict(
         return new_dict
     end
 
-    return word(0)
+    return BOOLEX_FALSE
 end
 
 # PORT: pl-dict.c select_dict as pl_select_dict3_va
@@ -903,14 +1078,20 @@ function pl_select_dict3_va(
             ensureGlobalSpace(ld, r.n, ALLOW_GC, :select_dict3) || return FFALSE   # G1-GC safe point: select_dict3
             gc = false
             continue                                # goto retry
+        elseif r isa boolex_t
+            if r == BOOLEX_FALSE                    # case false: return rc
+                DiscardMark(ld, m)
+                return FFALSE
+            end
+            Undo!(ld, m)                            # default: a stack was full in a unification
+            DiscardMark(ld, m)
+            makeMoreStackSpace(ld, r, ALLOW_GC | ALLOW_SHIFT) || return FFALSE
+            continue                                # goto retry
         end
         DiscardMark(ld, m)
-        if r != word(0)
-            t = PL_new_term_ref(ld)
-            ld.slots[t + 1] = r
-            return PL_unify(ld, A3, t) ? FTRUE : FFALSE
-        end
-        break
+        t = PL_new_term_ref(ld)                     # case true
+        ld.slots[t + 1] = r
+        return PL_unify(ld, A3, t) ? FTRUE : FFALSE
     end
 
     return FFALSE
@@ -940,7 +1121,11 @@ function pl_get_dict(
         if is_dict_key(np)
             r = dict_lookup_ptr(ld, dict, np)
             if r !== nothing
-                return unify_ptrs_cells(ld, r[1], -(A3 + 1)) ? FTRUE : FFALSE
+                return if unify_ptrs_cells(ld, r[1], -(A3 + 1), ALLOW_GC | ALLOW_SHIFT)
+                    FTRUE
+                else
+                    FFALSE
+                end
             end
 
             if ex
@@ -964,17 +1149,17 @@ function pl_get_dict(
     end
 
     # search:
-    # DIVERGES (SYNC3): bc05e82f makes upstream's loop re-derive `p = valTermRef(A2); deRef(p); f = valueTerm(*p)` at the top of
-    # EVERY pair ("the stacks may have moved": unify_ptrs(ALLOW_GC|ALLOW_SHIFT) can shift the global stack). A position
-    # of the kernel's global stack never shifts, so `f` is read once, here, as before.
-    f = valPtr(dict)
-    arity = arityFunctor(ld.functors, ld.gstack[f])
+    # DIVERGES: `f` is read from `A2` for every pair, as upstream does since bc05e82f: `unify_ptrs_cells` may collect, which moves the dict.
+    arity = arityFunctor(ld.functors, ld.gstack[valPtr(dict)])
 
     fid = PL_open_foreign_frame(ld)
     if fid != 0
         while i < arity
+            _, dict, _ = _deref_loc(ld, -(A2 + 1))          # p = valTermRef(A2); deRef(p); f = valueTerm(*p)
+            f = valPtr(dict)
             _, np, _ = _deref_loc(ld, f + 1 + i + 1)        # deRef2(&f->arguments[i+1], np)    TBD: check type
-            if unify_ptrs_cells(ld, f + 1 + i, -(A3 + 1)) && _dict_unify_key(ld, A1, np)
+            if unify_ptrs_cells(ld, f + 1 + i, -(A3 + 1), ALLOW_GC | ALLOW_SHIFT) &&
+                _dict_unify_key(ld, A1, np)
                 PL_close_foreign_frame(ld, fid)
 
                 if i + 2 < arity
@@ -1007,7 +1192,7 @@ end
 # PORT: pl-dict.c get_dict_ex as pl_get_dict_ex3_va
 # (PRED_IMPL("get_dict_ex", 3, get_dict_ex, PL_FA_NONDETERMINISTIC); registered as `$get_dict_ex`, pl-dict.c's table)
 # DIVERGES: the predicate's name in the registration table is `$get_dict_ex`; the PRED_IMPL name is `get_dict_ex`.
-"`\$get_dict_ex(?Key, +Dict, ?Value)`: `get_dict/3` that fails for a missing key and raises for a non-dict (pl-dict.c)."
+"`\$get_dict_ex(?Key, +Dict, ?Value)`: `get_dict/3` that raises for a missing key and fails for a non-dict (pl-dict.c)."
 function pl_get_dict_ex3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
@@ -1016,54 +1201,80 @@ end
 
 # PORT: pl-dict.c get_dict as pl_get_dict5_va
 # (PRED_IMPL("get_dict", 5, get_dict, 0))
-# DIVERGES: `av` of upstream (two term references, the new value and the key, handed to `put_dict` as cells in a row) is
-# two global cells here (`put_dict` reads global positions): the value cell links `A5` (`linkValI`), the key cell holds the
-# key word. No `makeMoreStackSpace` retry loop: the overflow is raised by `ensureGlobalSpace` and the predicate fails.
+# DIVERGES: `put_dict` reads global positions, so each pass lays the pair (upstream's `av`, two term references in a row) out as two
+# global cells (`_dict_pair_cells!`); the value's term reference is `dt + 1`, the key word is kept as it is. `gc` and `DictOverflow` as
+# in `pl_put_dict3_va`. The loop is upstream's (pl-dict.c:1521): the safe point `get_dict5`, and the dict read again from `dt`.
 "`get_dict(+Key, +Dict, -Val, -NewVal, -NewDict)`: `Val` is `Key`'s value in `Dict` and `NewDict` has `NewVal` there (pl-dict.c)."
 function pl_get_dict5_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     A1, A2, A3, A4, A5 = PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3, PL__t0 + 4
-    dt = PL_new_term_refs(ld, 1)
+    dt = PL_new_term_refs(ld, 3)
+    av = dt + 1
 
     key = get_name_ex(ld, A1)
     key === nothing && return FFALSE
     get_create_dict_ex(ld, A2, dt) || return FFALSE
-    _, dict, _ = _deref_loc(ld, -(dt + 1))
-    r = dict_lookup_ptr(ld, dict, key)
+    _, d0, _ = _deref_loc(ld, -(dt + 1))
+    r = dict_lookup_ptr(ld, d0, key)
     r === nothing && return FFALSE
-    unify_ptrs_cells(ld, r[1], -(A3 + 1)) || return FFALSE
+    unify_ptrs_cells(ld, r[1], -(A3 + 1), ALLOW_GC | ALLOW_SHIFT) || return FFALSE
+    PL_put_term(ld, av, A5)                         # PL_put_term(av+0, A5)
 
-    av = allocGlobalCells!(ld, 2)
-    _dict_link!(ld, av, -(A5 + 1))                  # PL_put_term(av+0, A5)
-    ld.gstack[av + 1] = key                         # *valTermRef(av+1) = key
+    gc = true                                       # the first pass may report the overflow
+    while true                                      # for(;;)
+        _, dict, _ = _deref_loc(ld, -(dt + 1))      # *valTermRef(dt)
+        new = put_dict(ld, dict, 1, _dict_pair_cells!(ld, av, key), gc)
+        if new isa DictOverflow
+            ensureGlobalSpace(ld, new.n, ALLOW_GC, :get_dict5) || return FFALSE   # G1-GC safe point: get_dict5
+            gc = false
+            continue
+        end
+        new === nothing && return FFALSE
+        t = dt + 2
+        ld.slots[t + 1] = new
+        return PL_unify(ld, A4, t) ? FTRUE : FFALSE
+    end
+end
 
-    new = put_dict(ld, dict, 1, av)
-    new === nothing && return FFALSE
-    t = PL_new_term_ref(ld)
-    ld.slots[t + 1] = new
-    return PL_unify(ld, A4, t) ? FTRUE : FFALSE
+# ORIGINAL: upstream's `av` (`*valTermRef(av+1) = key`, `PL_put_term(av+0, value)`) as the two cells in a row `put_dict` reads.
+"The pair of the value the term reference `value` holds and the key word `key`, laid out on the global stack; the value cell's position."
+function _dict_pair_cells!(ld::PL_local_data, value::term_t, key::word)::Int
+    nv = allocGlobalCells!(ld, 2)
+    _dict_link!(ld, nv, -(value + 1))
+    ld.gstack[nv + 1] = key
+    return nv
 end
 
 # PORT: pl-dict.c put_dict4
-# DIVERGES: as `pl_get_dict5_va`: the pair (`av`, `av+1` upstream) is two global cells, the value cell links `value`; no
-# `Mark`/`Undo` retry (the overflow is raised by `ensureGlobalSpace`).
+# DIVERGES: the pair, `gc` and `DictOverflow` as in `pl_get_dict5_va`; `Undo` before room is made (as `pl_put_dict3_va`). The retry is
+# upstream's (pl-dict.c:1733): the safe point `put_dict4`, and again from the term references `dt`.
 "`put_dict(+Key, +Dict0, +Value, -Dict)`: `Dict` is `Dict0` with `Key` added or replaced by `Value` (pl-dict.c)."
 function put_dict4(
     ld::PL_local_data{T}, key::term_t, dict::term_t, value::term_t, newdict::term_t
 )::foreign_t where {T}
-    dt = PL_new_term_refs(ld, 1)
+    dt = PL_new_term_refs(ld, 2)
+    av = dt + 1
 
     if get_create_dict_ex(ld, dict, dt)
         k = get_name_ex(ld, key)
         k === nothing && return FFALSE
-        av = allocGlobalCells!(ld, 2)
-        _dict_link!(ld, av, -(value + 1))           # PL_put_term(av, value)
-        ld.gstack[av + 1] = k
+        PL_put_term(ld, av, value)
 
-        _, d0, _ = _deref_loc(ld, -(dt + 1))
-        new = put_dict(ld, d0, 1, av)
-        if new !== nothing
+        gc = true                                   # the first pass may report the overflow
+        while true                                  # retry:
+            m = Mark(ld)                            # Mark(fli_context->mark)
+            _, d0, _ = _deref_loc(ld, -(dt + 1))
+            new = put_dict(ld, d0, 1, _dict_pair_cells!(ld, av, k), gc)
+            if new isa DictOverflow
+                Undo!(ld, m)                        # Undo(fli_context->mark)
+                DiscardMark(ld, m)
+                ensureGlobalSpace(ld, new.n, ALLOW_GC, :put_dict4) || return FFALSE   # G1-GC safe point: put_dict4
+                gc = false
+                continue                            # goto retry
+            end
+            DiscardMark(ld, m)
+            new === nothing && return FFALSE
             t = PL_new_term_ref(ld)
             ld.slots[t + 1] = new
             return PL_unify(ld, newdict, t) ? FTRUE : FFALSE
@@ -1211,6 +1422,52 @@ function pl_for_dict(
     return rc
 end
 
+# PORT: pl-dict.c dict_helper
+# DIVERGES: the local data is a field (upstream's `GET_LD` reads the thread's); the three fields are type parameters so that
+# the callback is called through a concrete type, as `pl_for_dict`'s own are.
+"The closure `PL_for_dict` hands to `pl_for_dict`: the public callback, its closure and the local data (pl-dict.c)."
+struct dict_helper{L, F, C}
+    ld::L
+    func::F
+    closure::C
+end
+
+# PORT: pl-dict.c public_for_dict_helper
+# DIVERGES: the argument order is the one `pl_for_dict` calls its callback with, `(key, value, closure, last)`; the public
+# callback gets the local data first, `func(ld, key, value, closure)`, where upstream's reads it from the thread.
+"The callback `PL_for_dict` gives `pl_for_dict`: the public callback on the pair, without `last` (pl-dict.c)."
+public_for_dict_helper(key::term_t, value::term_t, h::dict_helper, ::Bool)::Int =
+    h.func(h.ld, key, value, h.closure)
+
+# PORT: pl-dict.c PL_for_dict
+"Run `func(ld, key, value, closure)` on each pair of `dict` until it returns non-zero, that value (pl-dict.c, FLI)."
+function PL_for_dict(
+    ld::PL_local_data, dict::term_t, func::F, closure::C, flags::Int
+)::Int where {F, C}
+    h = dict_helper(ld, func, closure)
+
+    return pl_for_dict(ld, dict, public_for_dict_helper, h, flags)
+end
+
+# PORT: pl-dict.c PL_get_dict_key
+# DIVERGES: no `valid_dict_key`/`valid_term_t` checks (`O_DEBUG` only upstream); `key` is the atom's (or the small
+# integer's) word; the value's slot is set from the cell as `linkValI` does (`_slot_from_cell!`).
+"Put the value of `key` in the dict `dict` holds into `value`; false when `dict` is no dict or has no `key` (pl-dict.c, FLI)."
+function PL_get_dict_key(
+    ld::PL_local_data{T}, key::word, dict::term_t, value::term_t
+)::Bool where {T}
+    d = get_dict_ex(ld, dict, false)
+    d === nothing && return false
+
+    r = dict_lookup_ptr(ld, d, key)
+    if r !== nothing
+        _slot_from_cell!(ld, value + 1, r[1])       # *valTermRef(value) = linkValI(vp)
+        return true
+    end
+
+    return false
+end
+
 # ORIGINAL (BOOTPRED-dict): the closure of `dict_pairs/3`'s `put_pair` callback (pl-dict.c's `put_pair_closure`-style
 # `void *closure`): the local data and the `head`, `tail`, `tmp` term references, as a concrete type for `pl_for_dict`.
 "The closure `dict_pairs/3` hands to `pl_for_dict`: the local data and the term references `put_pair` fills."
@@ -1323,59 +1580,51 @@ end
 
 # PORT: pl-dict.c del_dict as pl_del_dict4_va
 # (PRED_IMPL("del_dict", 4, del_dict, 0))
-# DIVERGES: no foreign frame is opened: upstream's `PL_rewind_foreign_frame(fid)` (taken once, applied after `makeMoreStackSpace` succeeded) is here a `Mark` per
-# pass, `Undo!` before `ensureGlobalSpace(.., ALLOW_GC)` and discarded on every path; the loop passes the helper a flag `gc` (true on the first pass, false on the
-# retry; the reason as for `put_dict3`) and `DictOverflow` carries the cell count. The retry itself is upstream's (pl-dict.c:1836): the `retry:` label at the top,
-# the safe point `del_dict4`, everything re-read from `mt` and the argument.
+# DIVERGES: the foreign frame is closed on every path (upstream's is closed by the predicate's exit); the loop passes the helper a flag `gc` (true on
+# the first pass, false on the retry; the reason as for `put_dict3`) and `DictOverflow` carries the cell count. The retry itself is upstream's
+# (pl-dict.c:1836): the `retry:` label after the frame, the safe point `del_dict4`, the frame rewound, everything re-read from `mt` and the argument.
 "`del_dict(+Key, +DictIn, ?Value, -DictOut)`: `Key-Value` is in `DictIn`, `DictOut` has all its keys but `Key` (pl-dict.c)."
 function pl_del_dict4_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     A1, A2, A3, A4 = PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3
     mt = PL_new_term_ref(ld)
+    fid = PL_open_foreign_frame(ld)
+    fid == 0 && return FFALSE
+    rc = false
 
     gc = true                                       # the first pass may report the overflow
     while true                                      # retry:
-        m = Mark(ld)                                # PL_open_foreign_frame(): the point PL_rewind_foreign_frame(fid) returns to
-        if get_create_dict_ex(ld, A2, mt)
-            key = get_name_ex(ld, A1)
-            if key === nothing
-                DiscardMark(ld, m)
-                return FFALSE
-            end
-            _, d, _ = _deref_loc(ld, -(mt + 1))
-            r = dict_lookup_ptr(ld, d, key)
-            if r !== nothing && unify_ptrs_cells(ld, r[1], -(A3 + 1))
-                _, d, _ = _deref_loc(ld, -(mt + 1))
-                new = del_dict(ld, d, key, gc)
-                if new isa DictOverflow
-                    Undo!(ld, m)                    # PL_rewind_foreign_frame(fid)
-                    DiscardMark(ld, m)
-                    ensureGlobalSpace(ld, new.n, ALLOW_GC, :del_dict4) || return FFALSE   # G1-GC safe point: del_dict4
-                    gc = false
-                    continue                        # goto retry
-                end
-                DiscardMark(ld, m)
-                if new !== nothing
-                    t = PL_new_term_ref(ld)
-                    ld.slots[t + 1] = new
-                    return PL_unify(ld, A4, t) ? FTRUE : FFALSE
-                end
-                break
-            end
+        get_create_dict_ex(ld, A2, mt) || break
+        key = get_name_ex(ld, A1)
+        key === nothing && break
+        _, d0, _ = _deref_loc(ld, -(mt + 1))
+        r = dict_lookup_ptr(ld, d0, key)
+        r === nothing && break
+        unify_ptrs_cells(ld, r[1], -(A3 + 1), ALLOW_GC | ALLOW_SHIFT) || break
+        _, d, _ = _deref_loc(ld, -(mt + 1))         # *valTermRef(mt): a collection moves the dict
+        new = del_dict(ld, d, key, gc)
+        if new isa DictOverflow
+            ensureGlobalSpace(ld, new.n, ALLOW_GC, :del_dict4) || break   # G1-GC safe point: del_dict4
+            PL_rewind_foreign_frame(ld, fid)
+            gc = false
+            continue                                # goto retry
         end
-        DiscardMark(ld, m)
+        new === nothing && break
+        t = PL_new_term_ref(ld)
+        ld.slots[t + 1] = new
+        rc = PL_unify(ld, A4, t)
         break
     end
+    PL_close_foreign_frame(ld, fid)
 
-    return FFALSE
+    return rc ? FTRUE : FFALSE
 end
 
 # PORT: pl-dict.c partial_unify_dict
-# DIVERGES: `dict1`, `dict2` are the dicts' compound words; the result is a Bool (upstream's `boolex_t` also carries the
-# overflows, which `unify_ptrs_cells` raises).
-"Unify all common elements of the two dicts, tags included (pl-dict.c)."
-function partial_unify_dict(ld::PL_local_data, dict1::word, dict2::word)::Bool
+# DIVERGES: `dict1`, `dict2` are the dicts' compound words.
+"Unify all common elements of the two dicts, tags included; an overflow code when a stack is full (pl-dict.c)."
+function partial_unify_dict(ld::PL_local_data, dict1::word, dict2::word)::boolex_t
     d1 = valPtr(dict1)
     d2 = valPtr(dict2)
     in1 = d1 + 1                                    # d1->arguments
@@ -1383,7 +1632,8 @@ function partial_unify_dict(ld::PL_local_data, dict1::word, dict2::word)::Bool
     end1 = in1 + arityFunctor(ld.functors, ld.gstack[d1])
     end2 = in2 + arityFunctor(ld.functors, ld.gstack[d2])
 
-    unify_tags(ld, in1, in2) || return false        # unify the tags
+    rc = unify_tags(ld, in1, in2)                   # unify the tags
+    rc == BOOLEX_TRUE || return rc
 
     in1 += 1                                        # advance to first v+k entry
     in2 += 1
@@ -1392,7 +1642,8 @@ function partial_unify_dict(ld::PL_local_data, dict1::word, dict2::word)::Bool
         _, n1, _ = _deref_loc(ld, in1 + 1)
         _, n2, _ = _deref_loc(ld, in2 + 1)
         if n1 == n2
-            unify_ptrs_cells(ld, in1, in2) || return false
+            rc = raw_unify_cells(ld, in1, in2)      # unify_ptrs(in1, in2, ALLOW_RETCODE)
+            rc == BOOLEX_TRUE || return rc
             in1 += 2
             in2 += 2
         elseif n1 < n2
@@ -1402,13 +1653,13 @@ function partial_unify_dict(ld::PL_local_data, dict1::word, dict2::word)::Bool
         end
     end
 
-    return true
+    return BOOLEX_TRUE
 end
 
 # PORT: pl-dict.c unify_left_dict
 # DIVERGES: as `partial_unify_dict`.
-"Demand `del` to be a sub-dict of `from`, unifying the values of the keys they share (pl-dict.c)."
-function unify_left_dict(ld::PL_local_data, del::word, from::word)::Bool
+"Demand `del` to be a sub-dict of `from`, unifying the values of the keys they share; an overflow code when a stack is full (pl-dict.c)."
+function unify_left_dict(ld::PL_local_data, del::word, from::word)::boolex_t
     dd = valPtr(del)
     fd = valPtr(from)
     din = dd + 1                                    # dd->arguments
@@ -1416,7 +1667,8 @@ function unify_left_dict(ld::PL_local_data, del::word, from::word)::Bool
     dend = din + arityFunctor(ld.functors, ld.gstack[dd])
     fend = fin + arityFunctor(ld.functors, ld.gstack[fd])
 
-    unify_tags(ld, din, fin) || return false        # unify the tags
+    rc = unify_tags(ld, din, fin)                   # unify the tags
+    rc == BOOLEX_TRUE || return rc
 
     din += 1                                        # advance to first v+k entry
     fin += 1
@@ -1426,38 +1678,49 @@ function unify_left_dict(ld::PL_local_data, del::word, from::word)::Bool
         _, f, _ = _deref_loc(ld, fin + 1)
 
         if d == f                                   # same keys
-            unify_ptrs_cells(ld, din, fin) || return false
+            rc = raw_unify_cells(ld, din, fin)      # unify_ptrs(din, fin, ALLOW_RETCODE)
+            rc == BOOLEX_TRUE || return rc
             din += 2
             fin += 2
         elseif d < f
-            return false
+            return BOOLEX_FALSE
         else
             fin += 2
         end
     end
 
-    return din == dend
+    return din == dend ? BOOLEX_TRUE : BOOLEX_FALSE
 end
 
-# PORT: pl-dict.c unify_left_dict as pl_unify_left_dict2_va
+# PORT: pl-dict.c :< as pl_unify_left_dict2_va
 # (PRED_IMPL(":<", 2, unify_left_dict, 0))
-# DIVERGES: no `Mark`/`Undo` retry after an overflow (raised by `ensureGlobalSpace`, failing the predicate).
+# DIVERGES: the `Mark` is discarded on every path; no arm for `MEMORY_OVERFLOW` (Julia's `OutOfMemoryError`).
 "`Select :< From`: every key of `Select` is in `From` and the values unify (pl-dict.c)."
 function pl_unify_left_dict2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     dt = PL_new_term_refs(ld, 2)
 
-    if get_create_dict_ex(ld, PL__t0, dt + 0) && get_create_dict_ex(ld, PL__t0 + 1, dt + 1)
+    while true                                      # retry:
+        get_create_dict_ex(ld, PL__t0, dt + 0) &&
+            get_create_dict_ex(ld, PL__t0 + 1, dt + 1) || break
+        m = Mark(ld)                                # Mark(fli_context->mark)
         _, d0, _ = _deref_loc(ld, -(dt + 0 + 1))
         _, d1, _ = _deref_loc(ld, -(dt + 1 + 1))
-        return unify_left_dict(ld, d0, d1) ? FTRUE : FFALSE
-    end
+        rc = unify_left_dict(ld, d0, d1)
+        if Int(rc) >= 0                             # case true: case false: return rc
+            DiscardMark(ld, m)
+            return rc == BOOLEX_TRUE ? FTRUE : FFALSE
+        end
+        Undo!(ld, m)
+        DiscardMark(ld, m)
+        makeMoreStackSpace(ld, rc, ALLOW_GC | ALLOW_SHIFT) || return FFALSE
+    end                                             # goto retry
 
     return FFALSE
 end
 
-# PORT: pl-dict.c punify_dict as pl_punify_dict2_va
+# PORT: pl-dict.c >:< as pl_punify_dict2_va
 # (PRED_IMPL(">:<", 2, punify_dict, 0))
 "`Dict1 >:< Dict2`: the values of the keys the two dicts share unify (pl-dict.c)."
 function pl_punify_dict2_va(
@@ -1465,11 +1728,15 @@ function pl_punify_dict2_va(
 )::foreign_t where {T}
     dt = PL_new_term_refs(ld, 2)
 
-    if get_create_dict_ex(ld, PL__t0, dt + 0) && get_create_dict_ex(ld, PL__t0 + 1, dt + 1)
+    while true                                      # retry:
+        get_create_dict_ex(ld, PL__t0, dt + 0) &&
+            get_create_dict_ex(ld, PL__t0 + 1, dt + 1) || break
         _, d0, _ = _deref_loc(ld, -(dt + 0 + 1))
         _, d1, _ = _deref_loc(ld, -(dt + 1 + 1))
-        return partial_unify_dict(ld, d0, d1) ? FTRUE : FFALSE
-    end
+        rc = partial_unify_dict(ld, d0, d1)
+        Int(rc) >= 0 && return rc == BOOLEX_TRUE ? FTRUE : FFALSE    # case true: case false: return rc
+        makeMoreStackSpace(ld, rc, ALLOW_GC | ALLOW_SHIFT) || return FFALSE
+    end                                             # goto retry
 
     return FFALSE
 end
@@ -1678,30 +1945,104 @@ function pl_get_dict_kv8_va(
 end
 
 # PORT: pl-dict.c BeginPredDefs as PL_predicates_from_dict
-# DIVERGES: the entries in the order they were written (upstream's table is `is_dict`, `dict_create`, `dict_pairs`,
-# `dict_same_keys`, `put_dict`, …); `b_set_dict/3`, `nb_set_dict/3` and `nb_link_dict/3` follow `put_dict/4`, as upstream.
-"pl-dict.c's registration table (`BeginPredDefs(dict)`): the ported entries."
+"pl-dict.c's registration table (`BeginPredDefs(dict)`)."
 const PL_predicates_from_dict = (
     PL_extension("is_dict", 1, pl_is_dict1_va, PL_FA_VARARGS),
     PL_extension("is_dict", 2, pl_is_dict2_va, PL_FA_VARARGS),
     PL_extension("dict_create", 3, pl_dict_create3_va, PL_FA_VARARGS),
+    PL_extension("dict_pairs", 3, pl_dict_pairs3_va, PL_FA_VARARGS),
+    PL_extension("dict_same_keys", 2, pl_dict_same_keys2_va, PL_FA_VARARGS),
     PL_extension("put_dict", 3, pl_put_dict3_va, PL_FA_VARARGS),
-    PL_extension("get_dict", 3, pl_get_dict3_va, PL_FA_NONDETERMINISTIC | PL_FA_VARARGS),
-    PL_extension("select_dict", 3, pl_select_dict3_va, PL_FA_VARARGS),
-    PL_extension(
-        "\$get_dict_ex", 3, pl_get_dict_ex3_va, PL_FA_NONDETERMINISTIC | PL_FA_VARARGS
-    ),
-    PL_extension("get_dict", 5, pl_get_dict5_va, PL_FA_VARARGS),
     PL_extension("put_dict", 4, pl_put_dict4_va, PL_FA_VARARGS),
     PL_extension("b_set_dict", 3, pl_b_set_dict3_va, PL_FA_VARARGS),
     PL_extension("nb_set_dict", 3, pl_nb_set_dict3_va, PL_FA_VARARGS),
     PL_extension("nb_link_dict", 3, pl_nb_link_dict3_va, PL_FA_VARARGS),
-    PL_extension("dict_pairs", 3, pl_dict_pairs3_va, PL_FA_VARARGS),
+    PL_extension("get_dict", 3, pl_get_dict3_va, PL_FA_NONDETERMINISTIC | PL_FA_VARARGS),
+    PL_extension(
+        "\$get_dict_ex", 3, pl_get_dict_ex3_va, PL_FA_NONDETERMINISTIC | PL_FA_VARARGS
+    ),
     PL_extension("del_dict", 4, pl_del_dict4_va, PL_FA_VARARGS),
+    PL_extension("get_dict", 5, pl_get_dict5_va, PL_FA_VARARGS),
+    PL_extension("select_dict", 3, pl_select_dict3_va, PL_FA_VARARGS),
     PL_extension(":<", 2, pl_unify_left_dict2_va, PL_FA_VARARGS),
     PL_extension(">:<", 2, pl_punify_dict2_va, PL_FA_VARARGS),
-    PL_extension("dict_same_keys", 2, pl_dict_same_keys2_va, PL_FA_VARARGS),
     PL_extension("\$get_dict_kv", 4, pl_get_dict_kv4_va, PL_FA_VARARGS),
     PL_extension("\$get_dict_kv", 6, pl_get_dict_kv6_va, PL_FA_VARARGS),
     PL_extension("\$get_dict_kv", 8, pl_get_dict_kv8_va, PL_FA_VARARGS)
 )
+
+# PORT: pl-index.c init_index_keys
+# (here, not in src/pl-index.jl: that file is loaded before `PL_local_data` and `_atom_word!`)
+# DIVERGES: an atom is its term `T` (as `PL_put_dict`'s keys), interned by name, so the atoms are made on each call and returned
+# (upstream fills the static `i_index_keys` and `i_tag_hash` once); the order is upstream's `i_index_keys` (the dict sorts them).
+"The atoms that are the keys of an index dict, in the order of `unify_clause_index`'s values, and its tag `hash` (pl-index.c)."
+function init_index_keys(::PL_local_data{T})::Tuple{Vector{T}, T} where {T}
+    keys = T[
+        mk_sym(T, :arguments), mk_sym(T, :position), mk_sym(T, :buckets),
+        mk_sym(T, :speedup), mk_sym(T, :list), mk_sym(T, :size),
+        mk_sym(T, :realised), mk_sym(T, :collisions)
+    ]
+    return keys, mk_sym(T, :hash)
+end
+
+# PORT: pl-index.c NUM_INDEX_KEYS
+"The number of keys of an index dict (pl-index.c)."
+const NUM_INDEX_KEYS = 8
+
+# PORT: pl-index.c unify_clause_index as unify_index_property
+# DIVERGES: `ip` is the `index_property` `unify_clause_index(ci)` made; the term is built from it (`put_args` takes the
+# argument array, rebuilt here).
+"Unify term reference `t` with the dict of the index property `ip`: `hash{arguments:…, position:…, …}` (pl-index.c)."
+function unify_index_property(
+    ld::PL_local_data{T}, t::term_t, ip::index_property
+)::Bool where {T}
+    values = PL_new_term_refs(ld, NUM_INDEX_KEYS)
+    tmp = PL_new_term_ref(ld)
+    (values == 0 || tmp == 0) && return false
+
+    args = ntuple(
+        i -> i <= length(ip.arguments) ? iarg_t(ip.arguments[i]) : iarg_t(0),
+        Val(MAX_MULTI_INDEX)
+    )
+    put_args(ld, values + 0, args) || return false
+
+    pos = values + 1
+    PL_put_nil(ld, pos)
+    for i in length(ip.position):-1:1
+        (PL_put_integer(ld, tmp, ip.position[i]) && PL_cons_list(ld, pos, tmp, pos)) ||
+            return false
+    end
+
+    (
+        PL_unify_int64(ld, values + 2, ip.buckets) &&
+        PL_unify_float(ld, values + 3, Float64(ip.speedup)) &&
+        PL_unify_bool(ld, values + 4, ip.list) &&
+        PL_unify_int64(ld, values + 5, ip.size) &&
+        PL_unify_bool(ld, values + 6, ip.realised) &&
+        PL_unify_int64(ld, values + 7, ip.collisions)
+    ) || return false
+
+    keys, tag = init_index_keys(ld)
+    rc = PL_put_dict(ld, tmp, tag, NUM_INDEX_KEYS, keys, values) && PL_unify(ld, t, tmp)
+    PL_reset_term_refs(ld, values)
+
+    return rc
+end
+
+# PORT: pl-index.c unify_index_pattern
+# DIVERGES: the traversal of the indexes, the deep ones (`add_deep_indexes`) included, is `unify_index_pattern(def)`'s; this
+# method unifies the list of their dicts.
+"`'\$get_predicate_attribute'(P, indexed, L)`: unify `value` with the list of the dicts of the indexes of `def`; false if it has none (pl-index.c)."
+function unify_index_pattern(
+    ld::PL_local_data{T}, def::Definition{T}, value::term_t
+)::Bool where {T}
+    props = unify_index_pattern(def)
+    props === nothing && return false
+    tail = PL_copy_term_ref(ld, value)
+    head = PL_new_term_ref(ld)
+    for ip in props
+        (PL_unify_list(ld, tail, head, tail) && unify_index_property(ld, head, ip)) ||
+            return false
+    end
+    return PL_unify_nil(ld, tail)
+end

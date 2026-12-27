@@ -48,8 +48,8 @@ function _t7_queued(; queue::Bool=true, live::Bool=true)
     q = queue ? Int[nid] : Int[]
     m = _T7M(LK.IDG_MDEP_MAGIC, false, UInt32(0), nothing, c, q, 0, nothing)
     c.mono = LK.idg_mono{_T7, _T7N}(IdDict{_T7N, _T7M}(p => m), 0, nothing)
-    p.falsecount = 1
-    c.falsecount = 0
+    @atomic p.falsecount = 1
+    @atomic c.falsecount = 0
     @test LK.idg_mdeps(c, p) === m
     return gd, ld, p, c, m, atrie
 end
@@ -61,8 +61,8 @@ end
     p = _t7_node(ld)[2]
     c = _t7_node(ld)[2]
     @test LK.idg_set_add(ld, p.dependent, c, nothing, nothing) == 1
-    p.falsecount = 1
-    c.falsecount = 1
+    @atomic p.falsecount = 1
+    @atomic c.falsecount = 1
     @test !c.monotonic && c.mono === nothing                    # no queued answers: the walk goes on to `falsecount`
 
     @test LK.mono_scc_is_complete(ld, p) === c                  # UNVERIFIED
@@ -74,7 +74,7 @@ end
 @testset "wb02: '\$mono_reeval_prepare'/2 prepares an invalid lazy monotonic table (pl-tabling.c:10556-10589)" begin
     gd, ld = _t7_wb()
     atrie, idg = _t7_node(ld)
-    idg.falsecount = 1
+    @atomic idg.falsecount = 1
     idg.monotonic = true
     idg.lazy = true
     @test (atrie.flags & LK.TRIE_ISMAP) == 0 && ld.transaction.generation == 0
