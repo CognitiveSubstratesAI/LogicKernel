@@ -230,7 +230,7 @@ function home_links(
     want[extclpqr] = relpath(clpqr, dirname(extclpqr))
     extpldoc = joinpath(home, "library", "ext", "pldoc")
     want[joinpath(extpldoc, "pldoc")] = relpath(pldoc, extpldoc)
-    for f in _BH_PLDOC_PUBL
+    for f in (_BH_PLDOC_PUBL..., "INDEX.pl")           # its index is tools/gen_package_index.sh's
         want[joinpath(extpldoc, f)] = relpath(joinpath(pldoc, f), extpldoc)
     end
     extcql = joinpath(home, "library", "ext", "cql", "cql")

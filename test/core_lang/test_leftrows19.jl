@@ -9,7 +9,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the function is on integers and builds no term; the include keeps the three-type rule uniform: src/pl-gc.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _L19 = lk_term_type(Union{Int64, Float64, String})
+const _L19 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 @testset "nextStackSizeAbove (pl-gc.c:5749): 2 << MSB(n), at least SMALLSTACK" begin
     @test LK.SMALLSTACK == 32 * 1024                # pl-incl.h, in bytes

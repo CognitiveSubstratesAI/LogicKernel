@@ -21,7 +21,7 @@ MUTANTS = [
       '                (info.status == PL_THREAD_RUNNING || info.in_exit_hooks)\n                tld = _acquire_ldata(ld, info)\n                if tld !== nothing\n                    lock(',
       '                info.status == PL_THREAD_RUNNING\n                tld = _acquire_ldata(ld, info)\n                if tld !== nothing\n                    lock('),
     m('GCL2-M2 the queues of created threads are not marked (KILL created and does not run)', F,
-      '            markAtomsCreatedThreads(ld)                 # see DIVERGES (2)\n', ''),
+      "    markAtomsCreatedThreads(ld)                 # see DIVERGES (2)\n", ""),
     m('GCL2-M3 every queue counts as that of a created thread (KILL created and does not run: SUCCEEDED)', P,
       '        (info === nothing || info.status != PL_THREAD_CREATED) && continue\n',
       '        info === nothing && continue\n'),

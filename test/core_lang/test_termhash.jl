@@ -23,7 +23,7 @@ using LogicKernel:
 
 # TERM TYPES PER CHUNK: ALL — the term layer: src/pl-termhash.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _KT = lk_term_type(Union{Int64, Float64, String})
+const _KT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _ka(x::Symbol) = lk_sym(_KT, x)
 _kg(x) = lk_gnd(_KT, x)
 _kc(f::Symbol, xs::_KT...) = mk_expr(_KT, _KT[_ka(f), xs...])
@@ -178,7 +178,7 @@ end
     using LogicKernel
     using LogicKernel: pl_variant_sha1, pl_variant_hash, pl_term_hash
     include($(repr(joinpath(@__DIR__, "..", "term_under_test.jl"))))
-    T = lk_term_type(Union{Int64, Float64, String})
+    T = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
     a(x) = lk_sym(T, x); g(x) = lk_gnd(T, x); v(k) = mk_var(T, UInt64(k))
     c(f, xs...) = mk_expr(T, T[a(f), xs...]); e(xs...) = mk_expr(T, T[xs...])
     x, y, z = v(1), v(2), v(3)

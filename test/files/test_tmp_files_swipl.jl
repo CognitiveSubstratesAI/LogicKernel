@@ -160,7 +160,10 @@ function _tmp_isfile(p::String)::Bool
         rethrow()
     end
 end
-_tmp_existing(gd) = sort!(filter(_tmp_isfile, collect(gd.os_tmp_files)))
+# The counter in a temporary name is one per database here (upstream: one per process), so another database of this process may have made
+# a file at a name this registry holds and nobody made: only files made since `since` count.
+_tmp_existing(gd, since::Float64=0.0) =
+    sort!(filter(n -> _tmp_isfile(n) && ctime(n) >= since, collect(gd.os_tmp_files)))
 
 @testset "tmp files: the rows == swipl's answers (the .out), through a program; the halt removes what is left" begin
     names = _tmp_names()
@@ -180,6 +183,7 @@ _tmp_existing(gd) = sort!(filter(_tmp_isfile, collect(gd.os_tmp_files)))
 
     mktempdir() do d
         cd(d) do
+            began = ctime(touch("began"))
             kl, gd, ld = kernel_lines(_TMP_PL, names)
             @test length(kl) == length(expected)
             for i in eachindex(kl)
@@ -188,7 +192,7 @@ _tmp_existing(gd) = sort!(filter(_tmp_isfile, collect(gd.os_tmp_files)))
             @test !isdir("lk_tmpf_dir")                                   # t14 removed its directory
             # the last row left three files behind: one at a `tmp_file/2` name (made by open/3), two made by `$tmp_file_stream`/4
             # (t99's, and t31's, whose answer was the uninstantiation error); the registry still has them, and the halt removes them
-            left = _tmp_existing(gd)
+            left = _tmp_existing(gd, began)
             @test length(left) == 3
             @test all(n -> startswith(basename(n), "swipl_"), left)
             @test count(n -> occursin("swipl_lk_left_", n), left) == 1
@@ -361,9 +365,9 @@ end
         write(
             f,
             "t1(R) :- tmp_file('é', F), ( sub_atom(F, _, _, _, 'swipl_é_') -> R = yes ; R = F ).\n" *
-            "t2(R) :- '$tmp_file_stream'('é', utf8, F, S), close(S), ( sub_atom(F, _, 2, 0, '.é') -> R = yes ; R = F ), delete_file(F).\n" *
+            "t2(R) :- '\$tmp_file_stream'('é', utf8, F, S), close(S), ( sub_atom(F, _, 2, 0, '.é') -> R = yes ; R = F ), delete_file(F).\n" *
             "t3(R) :- catch(tmp_file('\\x101\\', _), error(R, _), true).\n" *
-            "t4(R) :- catch('$tmp_file_stream'('\\x101\\', utf8, _, _), error(R, _), true).\n"
+            "t4(R) :- catch('\$tmp_file_stream'('\\x101\\', utf8, _, _), error(R, _), true).\n"
         )
         out, _, _ = kernel_lines(f, ["t1", "t2", "t3", "t4"])
         yes(n) = "$n c$(_codes(n))/1(a$(_codes("yes")))"

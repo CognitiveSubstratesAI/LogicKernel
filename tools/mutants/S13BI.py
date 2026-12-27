@@ -5,12 +5,14 @@
 # counted once in src/pl-proc.jl by a text count (python3 -I), no Julia.
 # TARGETS (audit D-0238): the two functions are reached by the predicate only; no boot file calls it, so the one test file that
 # runs it is listed. "row tN" names the case of test_copy_predicate_clauses_swipl.jl (counted from t0) that fails.
-TARGETS = ["test/db/test_copy_predicate_clauses_swipl.jl"]
+T = ["test/db/test_copy_predicate_clauses_swipl.jl"]
+M14 = ["test/core_lang/test_s13mut14.jl"]            # rows of their own (S13MUT14)
+TARGETS = T + M14
 P = "src/pl-proc.jl"
 
 
-def m(n, what, old, new, **kw):
-    return dict(id=f"S13BI-{n} {what}", file=P, targets=TARGETS, old=old, new=new, **kw)
+def m(n, what, old, new, targets=T, **kw):
+    return dict(id=f"S13BI-{n} {what}", file=P, targets=targets, old=old, new=new, **kw)
 
 
 MUTANTS = [
@@ -30,9 +32,9 @@ MUTANTS = [
     m(5, "the target is not made dynamic (KILL rows t1 and t12: f2/1 and n2/1 are static)",
       "        setDynamicDefinition!(gd, copy_def, true) || return FFALSE\n    end\n\n    cref",
       "        true || return FFALSE\n    end\n\n    cref"),
-    m(6, "the erased clause is copied (KILL row t36: e2/1 holds 1 too)",
+    m(6, "the erased clause is copied (KILL test_s13mut14.jl: m14_e2/1 holds 1 too; row t1, a copy to itself, does not end)",
       "        if visibleClause(ld, cl, generation)\n            copy_cl",
-      "        if true\n            copy_cl"),
+      "        if true\n            copy_cl", M14),
     m(7, "the current generation for the global snapshot (KILL row t37: the clause of the open transaction is copied)",
       "    generation = global_generation(gd)                  # take a consistent snapshot",
       "    generation = current_generation(gd, ld, def)"),
@@ -48,18 +50,18 @@ MUTANTS = [
     m(11, "the procedure vector is shared with the original (KILL row t4: len/2 calls m2:len/2, 102)",
       "copy(cl.procedures), cl.line_no",
       "cl.procedures, cl.line_no"),
-    m(12, "the code vector is shared with the original (KILL row t44: um/1 then answers m9)",
+    m(12, "the code vector is shared with the original (KILL test_s13mut14.jl: m14_at/1 then answers m14_m)",
       "copy(cl.codes), copy(cl.literals),\n                copy(cl.procedures)",
-      "cl.codes, copy(cl.literals),\n                copy(cl.procedures)"),
+      "cl.codes, copy(cl.literals),\n                copy(cl.procedures)", M14),
     m(13, "system's predicates are looked up again too (KILL row t11: m8 imports from no module)",
       "                    if def.module_ != system\n",
       "                    if true\n"),
     m(14, "every module operand is renamed (KILL row t9: cm/1 runs zz:context_module in m7)",
       "                    Int(codes[pc + an]) == old.index && (codes[pc + an] = code(new.index))",
       "                    codes[pc + an] = code(new.index)"),
-    m(15, "no module operand is renamed (KILL row t44: m9:um/1 answers user)",
+    m(15, "no module operand is renamed (KILL test_s13mut14.jl: m14_m:m14_at/1 answers user)",
       "                    Int(codes[pc + an]) == old.index && (codes[pc + an] = code(new.index))",
-      "                    nothing"),
+      "                    nothing", M14),
     m(16, "line_no of the copy is 0 (KILL rows t42 and t43: line_count)",
       "copy(cl.procedures), cl.line_no, cl.source_no, cl.owner_no",
       "copy(cl.procedures), zero(cl.line_no), cl.source_no, cl.owner_no"),

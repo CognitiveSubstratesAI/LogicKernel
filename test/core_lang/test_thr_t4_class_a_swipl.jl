@@ -197,7 +197,7 @@ end
     # by id: returned with its mutex held; L_THREAD is released
     @test !islocked(q.mutex)
     @test LK.get_message_queue(ld, _ref_atom(ld, :a)) === q
-    @test islocked(q.mutex) && !LK.holdsLock(gd, LK.L_THREAD)
+    @test islocked(q.mutex) && lk_lock_free(gd, LK.L_THREAD)
     LK.release_message_queue(q)
     @test !islocked(q.mutex) && q.initialized                        # not destroyed: it stays
     # by blob: no L_THREAD needed
@@ -208,13 +208,13 @@ end
     # an error leaves nothing locked
     @test LK.get_message_queue(ld, _ref_atom(ld, :nosuchq)) === nothing
     @test _formal(ld) == ["existence_error", "message_queue", "nosuchq"]
-    @test !LK.holdsLock(gd, LK.L_THREAD)
+    @test lk_lock_free(gd, LK.L_THREAD)
     # a destroyed queue: existence_error(message_queue, T), by id and by blob, and the mutex is free
     q.destroyed = true
     qa.destroyed = true
     @test LK.get_message_queue(ld, _ref_atom(ld, :a)) === nothing
     @test _formal(ld) == ["existence_error", "message_queue", "a"]
-    @test !islocked(q.mutex) && !LK.holdsLock(gd, LK.L_THREAD)
+    @test !islocked(q.mutex) && lk_lock_free(gd, LK.L_THREAD)
     @test LK.get_message_queue(ld, tv) === nothing
     @test _formal_num(ld) == "existence_error"
     @test !islocked(qa.mutex)
@@ -260,7 +260,7 @@ end
     @test !LK.aliasThread!(ld, i3.pl_tid, _sym(:thread), _sym(:a))
     @test _formal(ld) == ["permission_error", "create", "thread", "a"]
     @test i3.alias === nothing && !haskey(ts.thread_table, _key(:a))
-    @test !LK.holdsLock(gd, LK.L_THREAD)
+    @test lk_lock_free(gd, LK.L_THREAD)
     # an anonymous queue's blob is no text name; another name is free
     @test LK.aliasThread!(ld, i3.pl_tid, _sym(:thread), _sym(:b))
     # and a thread alias keeps a queue of that name from being made (r03)

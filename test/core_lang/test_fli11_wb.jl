@@ -7,7 +7,7 @@ const LK = LogicKernel
 # TERM TYPES PER CHUNK: ALL — the FLI rides the term layer: src/pl-fli.jl, src/pl-inline.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 include(joinpath(@__DIR__, "..", "fatal_seam.jl"))
-const _F11 = lk_term_type(Union{Int64, Float64, String})
+const _F11 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _f11a(x::String) = lk_sym(_F11, Symbol(x))
 "The functor word of `name`/`n`, entered in the table: what PL_pred takes."
 function _f11f(ld, name::String, n::Int)

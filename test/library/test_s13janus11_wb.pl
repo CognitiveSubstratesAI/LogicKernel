@@ -1,6 +1,7 @@
 % ORIGINAL: no swipl-devel counterpart. White-box cases of library(janus) that call Python (S13JANUS11).
 % Expected values come from packages/swipy/janus/janus.c and the documentation in janus.pl (the conversion table and
-% the errors); the installed swipl has no library(janus), so it could not be asked.
+% the errors). swipl 10.1.20 passes all of them when it is given the two directories of its library(janus):
+% swipl -p library=<home>/library/ext/swipy -p foreign=<home>/lib/<arch>
 % The text Python gets from a term is read with repr(), which makes the Prolog-to-Python direction exact.
 
 :- use_module(library(janus)).
@@ -18,6 +19,12 @@ s13janus11_setattr :-
 test_s13janus11 :-
     run_tests([s13janus11_to_prolog, s13janus11_to_python, s13janus11_iter, s13janus11_errors,
                s13janus11_back, s13janus11_gil]).
+
+% used by the Julia half: a call back from Python reaches the database that called Python. The fact is of this load only.
+:- dynamic s13janus11_fact/1.
+s13janus11_callback :-
+    py_call(janus:query_once("s13janus11_fact(X)"), D),
+    get_dict('X', D, here).
 
 :- begin_tests(s13janus11_to_prolog).
 
@@ -113,10 +120,13 @@ test(query_once_fails, T == @(false)) :-
     get_dict(truth, D, T).
 test(query_once_raises, error(python_error('PrologError', _), _)) :-
     py_call(janus:query_once("X is foo+1"), _).
+% the query is run to its end inside one Python function, as in upstream's test_janus.pl (demo:bench_query_iter)
 test(query_iterates, Xs == [1,2,3]) :-
-    findall(X,
-            ( py_iter(janus:query("between(1,3,X)"), D), get_dict('X', D, X) ),
-            Xs).
+    py_module(s13janus11_iterates,
+              "import janus_swi as janus\n\c
+               def xs():\n\c
+               \s   return [d['X'] for d in janus.query('between(1,3,X)')]\n"),
+    py_call(s13janus11_iterates:xs(), Xs).
 test(cmd, R == @(true)) :-
     py_call(janus:cmd(user, atom, abc), R).
 test(apply_once, R == 2) :-

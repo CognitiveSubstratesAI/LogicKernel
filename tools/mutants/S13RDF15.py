@@ -2,7 +2,8 @@
 # Format: tools/mutate_drive.py's.
 # NOT RUN when written (edit-only): no mutant has a verdict yet.
 T15 = "test/library/test_s13rdf15_wb.jl"
-TARGETS = [T15]
+M17 = "test/core_lang/test_s13mut17.jl"
+TARGETS = [T15, M17]
 F = "packages/semweb/rdf_db.jl"
 
 MUTANTS = [
@@ -22,7 +23,7 @@ MUTANTS = [
          new="    ij = m.width * j + i\n    w = ij ÷ WBITSIZE\n    bit = ij % WBITSIZE\n\n    return"),
     dict(id="RDF15-7 a later change raises the end of a lifespan", file=F, targets=TARGETS,
          old="    if change < valid.died\n", new="    if true\n"),
-    dict(id="RDF15-8 a transaction change ends a lifespan outside one", file=F, targets=TARGETS,
+    dict(id="RDF15-8 a transaction change ends a lifespan outside one", file=F, targets=[M17],
          old="           change > RDF_GEN_MAX                   # both in transaction\n",
          new="           true                                   # both in transaction\n"),
     dict(id="RDF15-9 a leaf record that died at gen is dropped", file=F, targets=TARGETS,

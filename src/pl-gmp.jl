@@ -118,10 +118,9 @@ end
 # payload (AltTerm does); `Term{G}` answers for itself (src/default_term.jl).
 _holds_payload(::Type, ::Type) = true
 
-# DIVERGES (interim, until T1): a result the term type cannot hold. `T`'s payload is asked at
-# compile time (`_holds_payload`); one without `BigInt`/`Rational{BigInt}` (`DefaultTerm` today)
-# raises a Julia `ArgumentError` — loud, never a wrong value — where swipl, unbounded, returns the
-# big number. T1 gives `DefaultTerm` the payload, as decided since Q-AR1.
+# DIVERGES: a result the term type cannot hold. `DefaultTerm` holds every number SWI-Prolog has (T1). A host may choose a
+# payload without `BigInt` or `Rational{BigInt}` (`Term{Float64}`): it is asked at compile time (`_holds_payload`), and
+# such a number raises a Julia `ArgumentError`, never a wrong value, where swipl returns the big number.
 function _put_big(::Type{T}, v::Union{BigInt, Rational{BigInt}})::T where {T}
     if _holds_payload(T, typeof(v))
         return mk_gnd(T, v)
@@ -130,7 +129,7 @@ function _put_big(::Type{T}, v::Union{BigInt, Rational{BigInt}})::T where {T}
         ArgumentError(
             string(
                 "put_number: ", v, " does not fit the term type ", T,
-                " (no BigInt/Rational{BigInt} payload until plan step T1)"
+                ", whose payload holds no ", typeof(v)
             )
         )
     )
@@ -215,7 +214,7 @@ end
 put_int64(::Type{T}, l::Int64) where {T} = mk_gnd(T, l)::T  # consInt(l), or the big integer when it does not fit
 
 # PORT: pl-gmp.c put_uint64
-# DIVERGES: returns the term (upstream writes it through `at`); the big branch is `_put_big`'s (the interim for a term
+# DIVERGES: returns the term (upstream writes it through `at`); the big branch is `_put_big`'s (which refuses for a term
 # type without a `BigInt` payload, see there).
 "The `UInt64` `l` as a term (pl-gmp.c `put_uint64`)."
 function put_uint64(::Type{T}, l::UInt64)::T where {T}

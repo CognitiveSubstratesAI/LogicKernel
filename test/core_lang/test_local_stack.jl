@@ -22,7 +22,7 @@ const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 include(joinpath(@__DIR__, "..", "fatal_seam.jl"))
 include(joinpath(@__DIR__, "overflow_ctx_common.jl"))
-const _L = lk_term_type(Union{Int64, Float64, String})
+const _L = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 "The database the clauses of this file are compiled in (its global data)."
 const _LGD = LK.PL_global_data{_L}()
 const _LLD = LK.PL_local_data{_L}(_LGD)          # the compiler reads its flags
@@ -550,9 +550,10 @@ end
     @test LK.growLocalSpace(ld, 10_000, 0) == LK.LOCAL_OVERFLOW &&
         region(ld) == LK.LOCAL_INITIAL
     @test LK.ensureLocalSpace(ld, 10_000)
-    # doubled until the request fits WITH the spare above it (include_spare_stack), which is then
-    # reserved again (reenable_spare_stack)
-    @test region(ld) == 4 * LK.LOCAL_INITIAL && ld.local_spare == LK.LOCAL_SPARE
+    # nextStackSize (pl-gc.c:5271-5290): the power of two above size + request + min_free (LOCAL_MARGIN) + def_spare =
+    # 4096 + 10000 + 1041 + 1553 = 16690; the spare is then reserved again (reenable_spare_stack)
+    @test LK.LOCAL_INITIAL + 10_000 + LK.LOCAL_MARGIN + LK.LOCAL_SPARE == 16_690
+    @test region(ld) == 32_768 && ld.local_spare == LK.LOCAL_SPARE
     @test ld.lTop + 10_000 + LK.LOCAL_SPARE <= region(ld)
     @test length(ld.frames) == cld(region(ld), LK.SIZEOF_LOCALFRAME)
     @test length(ld.choices) == cld(region(ld), LK.SIZEOF_CHOICE)
@@ -568,10 +569,19 @@ end
     @test ovf_is_noframe_ball(lk_answer(ld, ld.exception_term), ld)
     @test ld.outofstack === :local && ld.exception_processing
     @test ld.local_spare == 0 && ld.lMax == region(ld)                 # the spare enabled
-    # while the exception is processed the limit stretches by 1 MiB (grow_stacks' error condition)
+    # while the exception is processed the limit stretches to 1 MiB above the need, which the three stacks share by
+    # what each needs (grow_stacks, pl-gc.c:5361-5404): needStack is use + min_free + def_spare, the local stack's part
+    # has the request and the spare that is lacking (include_spare_stack) with it, and is rounded up to 4096 bytes
     full = region(ld)
+    ulocal =
+        ld.lTop + LK.LOCAL_MARGIN + LK.LOCAL_SPARE + (ld.lMax - ld.lTop + 1) +
+        LK.LOCAL_SPARE
+    uglobal = ld.gTop + 1 + ld.gblob + 256 + LK.GLOBAL_SPARE
+    utrail = length(ld.trail) + 256 + LK.TRAIL_SPARE
+    need = 8 * (ulocal + uglobal + utrail)
+    share = trunc(Int, Float64(8 * ulocal) * (Float64(need + 1024 * 1024) / Float64(need)))
     @test LK.ensureLocalSpace(ld, ld.lMax - ld.lTop + 1)
-    @test region(ld) == min(2 * full, full + 1 + LK.LOCAL_SPARE + LK.EMERGENCY_LIMIT) > full
+    @test region(ld) == 512 * cld(share, 4096) > full
     # recovery gives the spare back (resumeAfterException → trimStacks)
     LK.PL_clear_exception(ld)
     @test ld.outofstack === nothing && !ld.exception_processing &&
@@ -590,6 +600,7 @@ end
     # room for copy_exception!'s foreign frame (L1f f1b, as upstream's): near the top the frame itself takes
     # the spare while processing — what is tested below is the ball's class alone
     ld3.lTop = ld3.lMax - 100
+    fid3 = LK.PL_open_foreign_frame(ld3)            # a handle is in a frame (pl-fli.c:240 check_term_t)
     b = LK.PL_new_term_ref(ld3)
     # a ball classify_exception ranks EXCEPT_RESOURCE enables the spare: error(resource_error(_), _)
     # (since upstream's fix 85d0cc2; the bare atom `resource_error`, the class until then, does not)
@@ -604,6 +615,7 @@ end
     @test ld3.exception_processing && ld3.local_spare == 0
     LK.PL_clear_exception(ld3)
     @test ld3.local_spare == LK.LOCAL_SPARE
+    LK.PL_close_foreign_frame(ld3, fid3)
     ld3.lTop = ld3.lMax - 10
     ld3.exception_processing = true                 # (as PL_error leaves it)
     @test LK.growLocalSpace(ld3, 20, 0) == LK.BOOLEX_TRUE && ld3.local_spare == 0

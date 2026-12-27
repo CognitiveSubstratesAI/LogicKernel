@@ -10,9 +10,11 @@ include("pk_tests_runner.jl")
 const _PKCLPQR = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 @testset "packages/clpqr/test_clpq.pl [$(nameof(_PKCLPQR))]" begin
-    pk_run_test_file(_PKCLPQR, "clpqr", "test_clpq.pl", :test_clpq)
+    pk_files_here("test_clpq.pl", "packages/clpqr/") &&
+        pk_run_test_file(_PKCLPQR, "clpqr", "test_clpq.pl", :test_clpq)
 end
 
 @testset "packages/clpqr/test_clpr.pl [$(nameof(_PKCLPQR))]" begin
-    pk_run_test_file(_PKCLPQR, "clpqr", "test_clpr.pl", :test_clpr)
+    pk_files_here("test_clpr.pl", "packages/clpqr/") &&
+        pk_run_test_file(_PKCLPQR, "clpqr", "test_clpr.pl", :test_clpr)
 end

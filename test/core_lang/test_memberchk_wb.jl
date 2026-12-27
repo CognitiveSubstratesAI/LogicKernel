@@ -8,8 +8,7 @@ const LK = LogicKernel
 # TERM TYPES PER CHUNK: REFERENCE — the built-in rides the term layer through the FLI (unify, get, lists)
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 include(joinpath(@__DIR__, "overflow_ctx_common.jl"))
-# the default payload: the rows need atoms and lists only, and the reference type is then the precompiled DefaultTerm
-const _MW = lk_term_type(Union{Int64, Float64, String})
+const _MW = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _mwa(x::String) = lk_sym(_MW, Symbol(x))
 
 "A fresh engine without a boot, with an open foreign frame."

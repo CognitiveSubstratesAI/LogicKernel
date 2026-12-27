@@ -45,7 +45,8 @@ _TRIE = ["test/core_lang/test_trie_swipl.jl", "test/core_lang/test_trie_gen_swip
          "test/db/test_boot_image_swipl.jl"]
 STACK_TARGETS = list(TARGETS)
 G1D4_TARGETS = STACK_TARGETS + _COPY + _DICT + _FACT + _TRIE
-TARGETS = G1D4_TARGETS
+WAM_GROW = ["test/core_lang/test_s13mut13.jl"]      # one call over a full stack
+TARGETS = G1D4_TARGETS + WAM_GROW
 G = "src/pl-gc.jl"
 A = "src/pl-alloc.jl"
 D = "src/pl-gcdriver.jl"
@@ -244,7 +245,7 @@ MUTANTS = [
       "                    false && continue\n", G1D4_TARGETS),
     m("G1D4-wam-raise-instead-of-grow", W,
       "        if !hasStackSpace(ld, 0) && !ensureGlobalSpace(ld, 0)  # (1)",
-      "        if !hasStackSpace(ld, 0) && !raiseStackOverflow(ld, GLOBAL_OVERFLOW)  # (1)", G1D4_TARGETS),
+      "        if !hasStackSpace(ld, 0) && !raiseStackOverflow(ld, GLOBAL_OVERFLOW)  # (1)", WAM_GROW),
     # shiftTightStacks! (after a collection)
     m("G1D-tight-no-request", D,
       """        return growStacks(ld, l, g, t)

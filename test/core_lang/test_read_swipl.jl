@@ -224,8 +224,8 @@ end
         "NAME('!')"]
     # Unicode: an uppercase letter starts a variable, a lowercase one an atom
     @test _rd_tokens("Ébc ébc.")[1:2] == ["VARIABLE(Ébc)", "NAME('ébc')"]
-    # an atom holding the character 0: swipl reads `'a\0\b'` as [97,0,98]
-    @test _rd_tokens("'a\\0\\b'.")[1] == "NAME('a\0b')"
+    # an atom holding the character 0: swipl reads `'a\0\b'` as [97,0,98]; quoted, so a TK_QNAME (pl-read.c:4025)
+    @test _rd_tokens("'a\\0\\b'.")[1] == "QNAME('a\0b')"
 end
 
 const _RD_SWIPL = (

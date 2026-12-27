@@ -52,14 +52,17 @@ function search_state()
     )
 end
 
-# ORIGINAL: C's ATOM_ID(ATOM_xsdDouble).
+# ORIGINAL: C's ATOM_ID(ATOM_xsdDouble). The search pattern keeps the id without a reference, as C's: there the static atom has the one
+# of PL_new_atom for ever, here the atom gets one where it has none.
 "The id of the atom of the type xsd:double."
 function _xsd_double_id(ld::PL_local_data)::atom_id
-    return ATOM_ID(
-        _atom_word!(
-            ld, PL_new_atom(ld, codeunits("http://www.w3.org/2001/XMLSchema#double"))
-        )
+    a = _atom_word!(
+        ld, PL_new_atom(ld, codeunits("http://www.w3.org/2001/XMLSchema#double"))
     )
+    if ATOM_REF_COUNT(@atomic atomValue(ld.atoms, a).references) == 0
+        PL_register_atom(ld.atoms, a)
+    end
+    return ATOM_ID(a)
 end
 
 # ORIGINAL: C's structure copy `lit = *p->object.literal`.

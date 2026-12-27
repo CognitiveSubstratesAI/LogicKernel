@@ -234,7 +234,7 @@ function Pause(ld::Union{Nothing, PL_local_data}, t::Float64)::Bool
                 try
                     wait(cond)
                 finally
-                    close(timer)
+                    _timer_stop(timer)
                 end
             end
         finally
@@ -1145,8 +1145,7 @@ end
 # DIVERGES: the read function of the terminal streams (`ResetTty` installs it; `S_read` reaches it through `Sread_user`'s
 # entry, src/os/pl-file.jl): the stream `s` is what upstream's `handle`
 # identifies (`Sinput->handle == handle` is `isSinput(s)`), the original read `GD->os.org_terminal.read` is the stream's own
-# function set (`S_read_wrapped`), the output stream tested for a tty and flushed is `user_output` (`Soutput` and
-# `Suser_output` are one object upstream), `LD->read_source` is saved and restored as a copy.
+# function set (`S_read_wrapped`), `LD->read_source` is saved and restored as a copy.
 """
     Sread_terminal(gd, ld, s, mem, from, size) -> Int
 
@@ -1166,13 +1165,14 @@ function Sread_terminal(
             oldpos.byteno, oldpos.charno, oldpos.lineno, oldpos.linepos, oldpos.esc_state
         )
     )
-    uo = Suser_output(ld)
+    so = Soutput(ld)
 
     if isSinput(s)                                      # Sinput->handle == handle
         if ld.prompt_next && (s.flags & SIO_RAW) == 0 && (s.flags & SIO_ISATTY) != 0
             PL_write_prompt(gd, ld, true)
-        elseif uo !== nothing && (uo.flags & SIO_ISATTY) != 0
-            Sflush(uo)
+        elseif so !== nothing && (so.flags & SIO_ISATTY) != 0
+            uo = Suser_output(ld)
+            uo === nothing || Sflush(uo)
         end
 
         if !PL_dispatch(gd, ld, s, PL_DISPATCH_WAIT)    # a signal or an event callback raised an exception
@@ -1434,31 +1434,29 @@ function FreeMemory()::Int
 end
 
 # PORT: pl-os.c ResetStdin
-# DIVERGES: the process's `Sinput` is not kept apart from `user_input` by the kernel (a host rebinds the slot), so the typed-ahead text is dropped from
-# `user_input` only where it is a terminal (`SIO_ISATTY`): a stream of a host or a test that holds the text to be read is left alone.
-# `GD->os.org_terminal = *Sinput->functions` (the terminal read function `Sread_terminal` wraps) is not made: a stream keeps
+# DIVERGES: `GD->os.org_terminal = *Sinput->functions` (the terminal read function `Sread_terminal` wraps) is not made: a stream keeps
 # its own function set beside `iofunctions`, and `Sread_terminal` reads through it (`S_read_wrapped`).
-"Drop the text typed ahead on the terminal: empty the buffer of `user_input` when it is a terminal (pl-os.c)."
+"Drop the text typed ahead: empty the buffer of the process's standard input, a terminal or not (pl-os.c)."
 function ResetStdin(ld::PL_local_data)::Nothing
-    s = Suser_input(ld)
-    if s !== nothing && (s.flags & SIO_ISATTY) != 0
+    s = Sinput(ld)
+    if s !== nothing
         s.bufp = s.limitp = s.buffer                    # Sinput->limitp = Sinput->bufp = Sinput->buffer
     end
     return nothing
 end
 
 # PORT: pl-os.c ResetTty
-# DIVERGES: see `ResetStdin`. `Sinput`, `Soutput` and `Serror` are arguments, by default the streams in the slots of `ld`
-# (`initIO` passes them: its slots are not filled yet). The function block is per local data, as the streams are, not per
-# process: it is made where the input stream has none, so a stream a host put in a slot (`set_standard_stream!`) gets one
+# DIVERGES: see `ResetStdin`. `Sinput`, `Soutput` and `Serror` are arguments, by default the process's streams of `ld`
+# (`initIO` passes them: `S__iob` is not filled yet). The function block is per local data, as the streams are, not per
+# process: it is made where the input stream has none, so a stream a host put there (`set_standard_stream!`) gets one
 # at the next call, where upstream's `Sinput` is one object for good. `@nospecialize`: three unions are eight combinations, more than
 # inference splits, so the call with the defaults was a runtime dispatch (JET).
 "Prepare the terminal for a read of the user: drop typed-ahead input, read the standard streams with `Sread_terminal`, ask for the prompt (pl-os.c)."
 function ResetTty(
     ld::PL_local_data,
-    @nospecialize(sin::Union{Nothing, IOSTREAM}=Suser_input(ld)),
-    @nospecialize(sout::Union{Nothing, IOSTREAM}=Suser_output(ld)),
-    @nospecialize(serr::Union{Nothing, IOSTREAM}=Suser_error(ld))
+    @nospecialize(sin::Union{Nothing, IOSTREAM}=Sinput(ld)),
+    @nospecialize(sout::Union{Nothing, IOSTREAM}=Soutput(ld)),
+    @nospecialize(serr::Union{Nothing, IOSTREAM}=Serror(ld))
 )::Nothing
     ResetStdin(ld)
     if sin !== nothing && sin.iofunctions === nothing   # !GD->os.iofunctions.read

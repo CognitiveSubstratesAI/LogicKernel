@@ -361,7 +361,7 @@ end
         obs,
         "commit=$rc|$(tr.table_trail === nothing)|$(length(tt.tables)),$(length(tt.actions))"
     )
-    push!(obs, "untouched=$(an.falsecount),$(an.force_reeval)")      # a commit invalidates nothing
+    push!(obs, "untouched=$((@atomic an.falsecount)),$(an.force_reeval)")      # a commit invalidates nothing
     _tw_rows(
         "transaction_commit_tables",
         obs,
@@ -400,7 +400,7 @@ end
         LK.tt_rollback_answer(ld, ct, a1)
         push!(
             obs,
-            "$name=$before>live[$(_tw_ids(_tw_live(ct), named...))],q[$(_tw_ids(m.queue, named...))],vc=$(ct.value_count),pfc=$(pn.falsecount)"
+            "$name=$before>live[$(_tw_ids(_tw_live(ct), named...))],q[$(_tw_ids(m.queue, named...))],vc=$(ct.value_count),pfc=$((@atomic pn.falsecount))"
         )
     end
     gd, ld = _tw_wb()
@@ -441,7 +441,7 @@ end
         sym4 => LK.TT_TBL_INVALIDATE
     )
 
-    st(n) = "fc$(n.falsecount),force=$(n.force_reeval)"
+    st(n) = "fc$((@atomic n.falsecount)),force=$(n.force_reeval)"
     obs = String[]
     push!(obs, "before=$(st(n1)),$(st(n2)),$(st(n3))")
     rc = LK.tt_rollback_tables(ld, affected)
@@ -505,14 +505,14 @@ end
     obs = String[]
     push!(
         obs,
-        "notrail=$(LK.transaction_rollback_tables(ld))|$(tr.table_trail === nothing)|$(n1.falsecount)"
+        "notrail=$(LK.transaction_rollback_tables(ld))|$(tr.table_trail === nothing)|$((@atomic n1.falsecount))"
     )
     LK.tt_add_table(ld, t1, LK.TT_TBL_INVALIDATE)
     LK.tt_alloc(ld, at, a1)
     tt = tr.table_trail
     push!(
         obs,
-        "before=$(length(tt.tables)),$(length(tt.actions))|live[$(_tw_ids(_tw_live(at), "a1" => a1, "a2" => a2))]|fc$(n1.falsecount)"
+        "before=$(length(tt.tables)),$(length(tt.actions))|live[$(_tw_ids(_tw_live(at), "a1" => a1, "a2" => a2))]|fc$((@atomic n1.falsecount))"
     )
     rc = LK.transaction_rollback_tables(ld)
     push!(
@@ -521,7 +521,7 @@ end
     )
     push!(
         obs,
-        "after=live[$(_tw_ids(_tw_live(at), "a1" => a1, "a2" => a2))]|fc$(n1.falsecount)"
+        "after=live[$(_tw_ids(_tw_live(at), "a1" => a1, "a2" => a2))]|fc$((@atomic n1.falsecount))"
     )
     _tw_rows(
         "transaction_rollback_tables",

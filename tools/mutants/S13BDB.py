@@ -2,13 +2,14 @@
 # tools/mutants/S13BDB.py — the mutation battery of S13BDB (packages/bdb: bdb4pl.c). Format: tools/mutate_drive.py's.
 # NOT RUN when written (edit-only): no mutant has a verdict yet.
 T = ["test/library/test_s13bdb_swipl.jl"]
-TARGETS = T
+M17 = ["test/core_lang/test_s13mut17.jl"]     # no libdb call: a closed handle is looked at, not followed
+TARGETS = T + M17
 B = "packages/bdb/bdb4pl.jl"
 
 MUTANTS = [
-    dict(id="BDB-1 the handles of a closed environment are kept", file=B, targets=T,
+    dict(id="BDB-1 the handles of a closed environment are kept", file=B, targets=M17,
          old="        p.dbenv == ptr && (p.db = C_NULL)\n", new=""),
-    dict(id="BDB-2 a closed database is answered to every caller", file=B, targets=T,
+    dict(id="BDB-2 a closed database is answered to every caller", file=B, targets=M17,
          old="p !== nothing && p.symbol && (!need_db || p.db != C_NULL) && return p",
          new="p !== nothing && p.symbol && return p"),
     dict(id="BDB-3 a negative status raises", file=B, targets=T,
@@ -34,7 +35,7 @@ MUTANTS = [
             return FFALSE
         end
         return _bdb_enum_next(ld, handle, key, value, c, 0)"""),
-    dict(id="BDB-8 the version has no patch level", file=B, targets=T,
+    dict(id="BDB-8 the version has no patch level", file=B, targets=M17,
          old="5 * 10000 + 3 * 100 + 28", new="5 * 10000"),
     dict(id="BDB-9 config/1 is not validated", file=B, targets=T,
          old='            PL_domain_error(ld, "db_config", h)\n            return false\n',

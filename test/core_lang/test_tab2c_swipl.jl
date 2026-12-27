@@ -241,6 +241,6 @@ end
     @test n.registry === gd.tabling_idg_registry
     @atomic n.falsecount = 1
     @test LK.trie_for_dynamic_predicate(ld, nothing, sp, variant) === strie
-    @test strie.IDG === n && n.falsecount == 0
+    @test strie.IDG === n && (@atomic n.falsecount) == 0
     @test !islocked(gd.tabling_cvar.lock)
 end

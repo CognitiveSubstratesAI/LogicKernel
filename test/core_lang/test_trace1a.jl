@@ -94,6 +94,7 @@ end
 @testset "TRACE1A exitFromDebugger (pl-trace.c:297-310)" begin
     gd, ld, cl, h = _trhand(_TR)
     gd.halt_exit = false
+    ld.environment_frame = 0                                 # the hand's frames have no query, which PL_cleanup's resetProfiler looks for
     @test ld.thread_exit_requested == 0                      # a new engine: not requested
     # the main thread: "<msg>exit (status N)", PL_halt(N), -1
     n0 = length(gd.halt_exited)
@@ -117,9 +118,15 @@ end
         @test txt == "EOF: exit session\n"
         @test ld.thread_exit_requested == LK.EXIT_REQ_THREAD
         @test length(gd.halt_exited) == n1
-        # the request is already made: the process branch
-        txt = _trcap(ld, LK.SNO_USER_ERROR) do
-            r[] = LK.exitFromDebugger(ld, "EOF: ", 4)
+        # the request is already made: the process branch. The main thread's record is this engine's own: it does not run, so it takes no
+        # signal, and PL_halt halts from here after halt_grace_time (pl-fli.c PL_halt)
+        st, ld.thread_info.status = ld.thread_info.status, LK.PL_THREAD_RESERVED
+        try
+            txt = _trcap(ld, LK.SNO_USER_ERROR) do
+                r[] = LK.exitFromDebugger(ld, "EOF: ", 4)
+            end
+        finally
+            ld.thread_info.status = st
         end
         @test r[] == -1
         @test txt == "EOF: exit (status 4)\n"

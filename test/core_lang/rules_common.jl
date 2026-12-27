@@ -3,10 +3,7 @@
 # test_catch_swipl.jl and the other rule differentials after `term_under_test.jl` and `const LK = LogicKernel` (split 2026-10-12, user: mutants
 # target the smallest test file holding the killing assertion; each test file runs in its own module).
 
-# The payload: a file that needs more (a BigInt) defines `const _R_PAYLOAD = Union{...}` BEFORE it includes this file; the others get the default.
-const _R = lk_term_type(
-    isdefined(@__MODULE__, :_R_PAYLOAD) ? _R_PAYLOAD : Union{Int64, Float64, String}
-)
+const _R = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _rs(x) = lk_sym(_R, Symbol(x))
 _rg(v) = lk_gnd(_R, v)
 _rv(k::Integer) = lk_var(_R, UInt64(k))

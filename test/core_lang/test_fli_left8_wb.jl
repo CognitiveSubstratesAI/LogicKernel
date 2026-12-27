@@ -498,10 +498,6 @@ end
 end
 
 # ─────────────────────────────────────────────────────────────────────────────────────────────────
-# PL_license (pl-fli.c:6118) NOT RUN: it calls `system:license/2` (boot/license.pl) of a BOOTED database; the rows are `@test_skip`.
-# (no testset, same reason; the row would be `LK.PL_license(gd, ld, "mit", "left8_mod") === nothing`)
-
-# ─────────────────────────────────────────────────────────────────────────────────────────────────
 # resolveModule (pl-fli.c:5172): a named module is created and found again; none given: the running frame's context module, here
 # no frame, so `user`.
 @testset "resolveModule (pl-fli.c:5172)" begin
@@ -515,11 +511,28 @@ end
 end
 
 # ─────────────────────────────────────────────────────────────────────────────────────────────────
-# PL_license (pl-fli.c:6118) NOT RUN: it calls `system:license/2` (boot/license.pl) of a BOOTED database; the rows are `@test_skip`.
-@testset "PL_license (pl-fli.c:6118) NOT RUN: needs `system:license/2` of a booted database" begin
-    gd = LK.setupProlog(_L8)
+# PL_license (pl-fli.c:6118): before `GD->initialised` the license is kept, the latest first; registerForeignLicenses (pl-init.c:1668) then
+# hands each to `system:license/2` (boot/license.pl), which asserts license:licensed(License, Component); after it PL_license calls it at once.
+@testset "PL_license (pl-fli.c:6118): kept before the initialisation, license/2 after it" begin
+    gd = LK.PL_global_data{_L8}()                      # a copy of the booted database, whose `initialised` is still false
     ld = LK.PL_local_data{_L8}(gd)
-    @test_skip LK.PL_license(gd, ld, "mit", "left8_mod") === nothing
+    function licensed(component::String)
+        g = LK.mk_expr(_L8, _L8[_l8a("licensed"), lk_var(_L8, UInt64(1)), _l8a(component)])
+        q = LK.mk_expr(_L8, _L8[_l8a(":"), _l8a("license"), g])
+        return [LK.sym_text(LK.child(LK.child(a, 3), 2)) for a in LK.query_answers(ld, q)]
+    end
+    @test !gd.initialised
+    @test LK.PL_license(gd, ld, "mit", "left8_mod") === nothing
+    kept = first(gd.foreign_pre_registered_licenses)
+    @test (kept.license_id, kept.module_id) == ("mit", "left8_mod")
+    @test licensed("left8_mod") == String[]
+    gd.initialised = true
+    LK.registerForeignLicenses(gd, ld)
+    @test isempty(gd.foreign_pre_registered_licenses)
+    @test licensed("left8_mod") == ["mit"]
+    @test LK.PL_license(gd, ld, "lgpl", "left8_mod2") === nothing
+    @test isempty(gd.foreign_pre_registered_licenses)
+    @test licensed("left8_mod2") == ["lgpl"]
 end
 
 # ─────────────────────────────────────────────────────────────────────────────────────────────────

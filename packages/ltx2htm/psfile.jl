@@ -31,7 +31,7 @@ end
 
 # ORIGINAL (S13LTX): the `sscanf` format of psfile.c's `pl_get_ps_parameters`, `"%%%%BoundingBox: %lf %lf %lf %lf"`, as a
 # pattern: each `%` and each number may follow white space; a number is what `strtod` takes, read whole.
-"The bounding box line: its four numbers."
+# The bounding box line: its four numbers.
 const _PS_BOUNDING_BOX = let
     ws = raw"[ \t\n\x0b\f\r]*"
     num = raw"((?>[+-]?(?i:0x(?:[0-9a-f]+(?:\.[0-9a-f]*)?|\.[0-9a-f]+)(?:p[+-]?[0-9]+)?|(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:e[+-]?[0-9]+)?|inf(?:inity)?|nan)))"

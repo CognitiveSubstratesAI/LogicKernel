@@ -175,7 +175,8 @@ end
     gd, _ = _gd_ld()
     n = length(gd.mutexes)
     @test n > LK.L_GENERATION
-    @test isempty(gd.thread.mutexes)
+    @test length(gd.thread.mutexes) == n                 # initPrologThreads linked it (pl-thread.c:1051)
+    empty!(gd.thread.mutexes)
     @test LK.link_mutexes(gd) === nothing
     chain = gd.thread.mutexes
     @test length(chain) == n                             # n = sizeof(_PL_mutexes)/sizeof(*m)
@@ -205,7 +206,7 @@ end
     @test all(m -> !islocked(m.mutex), gd.mutexes)
     # a second database has its own chain and table
     gd2, _ = _gd_ld()
-    @test isempty(gd2.thread.mutexes)
+    empty!(gd2.thread.mutexes)
     LK.link_mutexes(gd2)
     @test length(gd2.thread.mutexes) == length(gd2.mutexes)
     @test gd2.thread.mutexes[1] === gd2.mutexes[1]

@@ -116,8 +116,10 @@ const TECH_UNIQUE = 0x4
 tbl_isBlank(c::UInt8)::Bool = c == UInt8(' ') || c == UInt8('\t') || c == UInt8('\r')
 
 # ORIGINAL (S13TAB2): upstream compares atoms with the `ATOM_*` statics of `init_constants`.
+# By the text, as pl-tai.jl's `_atom_is`: `T` is the atom's own type, which need not be a term type.
 "Whether the atom `a` is `name`."
-_tbl_is(a::T, name::Symbol) where {T} = sym_key(a) == sym_key(mk_sym(T, name))
+_tbl_is(a::T, name::Symbol) where {T} =
+    (!is_blob(a) && sym_text(a) == String(name))::Bool
 
 # ORIGINAL (S13TAB2): upstream's `*(t->window + i)`; see DIVERGES (1).
 "The byte at offset `i` of the window of `t`; NUL outside the file."
@@ -181,7 +183,7 @@ tbl_existence_error(ld::PL_local_data, actual::term_t, expected::String)::Bool =
 function format_error(
     ld::PL_local_data{T}, pred::String, pos::Int, f::fieldtag{T}
 )::Bool where {T}
-    name = String(copy(PL_atom_chars(ld, f.name::T)))
+    name = _term_atom_text(ld, f.name::T)
     return PL_representation_error(
         ld, "$pred: bad record, field $(f.index) ($name), char-index $pos"
     )
@@ -331,10 +333,20 @@ function pl_new_table4_va(
             FFALSE
         end
 
-    colerr() =
-        error_func(ld, TABLE_ERR_INSTANTIATION, "new_table/4", 2, columns) ? FTRUE : FFALSE
-    opterr() =
-        error_func(ld, TABLE_ERR_INSTANTIATION, "new_table/4", 3, options) ? FTRUE : FFALSE
+    colerr =
+        () ->
+            if error_func(ld, TABLE_ERR_INSTANTIATION, "new_table/4", 2, columns)
+                FTRUE
+            else
+                FFALSE
+            end
+    opterr =
+        () ->
+            if error_func(ld, TABLE_ERR_INSTANTIATION, "new_table/4", 3, options)
+                FTRUE
+            else
+                FFALSE
+            end
 
     while PL_get_list(ld, tail, head, tail)
         na = PL_get_name_arity(ld, head)
@@ -489,7 +501,7 @@ _tab_mmap(size::Int, fd::Int)::Ptr{UInt8} =
 function _open_table_errio(ld::PL_local_data, table::tabletag)::Bool
     table.buffer != C_NULL && _mapfile_munmap(table.buffer, table.size)
     table.fd >= 0 && _mapfile_close(table.fd)
-    errno = Libc.errno()
+    errno = Int(Libc.errno())
     table.buffer = C_NULL
     table.window = 0
     table.fd = -1
@@ -651,8 +663,8 @@ function unify_field_info(
         end
         options += 1
     end
+    # as the C: these two unify `head` without a new list cell, so a field with an earlier option fails here
     if field.width > 0
-        PL_unify_list(ld, tail, head, tail) || return false
         PL_unify_term(
             gd, ld, head, PL_FUNCTOR, PL_new_functor(ld, mk_sym(T, :width), 1), PL_INT,
             field.width
@@ -660,7 +672,6 @@ function unify_field_info(
         options += 1
     end
     if field.arg > 0
-        PL_unify_list(ld, tail, head, tail) || return false
         PL_unify_term(
             gd, ld, head, PL_FUNCTOR, PL_new_functor(ld, mk_sym(T, :arg), 1), PL_INT,
             field.arg
@@ -1140,8 +1151,13 @@ function pl_read_fields4_va(
     start = find_start_of_record(table, start)
     start < 0 && return FFALSE
     argv = zeros(Int, table.nfields)
-    ferr() =
-        error_func(ld, TABLE_ERR_INSTANTIATION, "read_fields/4", 4, fields) ? FTRUE : FFALSE
+    ferr =
+        () ->
+            if error_func(ld, TABLE_ERR_INSTANTIATION, "read_fields/4", 4, fields)
+                FTRUE
+            else
+                FFALSE
+            end
 
     while PL_get_list(ld, tail, head, tail)
         na = PL_get_name_arity(ld, head)
@@ -1169,11 +1185,11 @@ end
 
 # PORT: table.c MR_BIND
 "match flag: bind results."
-const MR_BIND = 0x01
+const MR_BIND = Int(0x01)
 
 # PORT: table.c MR_KEY_ONLY
 "match flag: only compare the key (= sorted) field."
-const MR_KEY_ONLY = 0x02
+const MR_KEY_ONLY = Int(0x02)
 
 # PORT: table.c MATCH_ERROR
 "Prolog (resource) error."

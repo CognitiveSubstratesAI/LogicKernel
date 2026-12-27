@@ -70,6 +70,43 @@ end
     @test length(Set(match(r"^0x[0-9a-f]+", t[k]).match for k in (3, 4, 7))) == 3     # three clauses, three addresses
 end
 
+@testset "listIndexGenerations: the clause number is of now, the visibility of the asked generation" begin
+    db, def, cs = _ig_db()
+    ld = db.ld
+    old = cs[3].generation_created - 1                                  # c3 did not exist yet: not visible, and still the third clause
+    pl = _ig_new(false; buckets=4)
+    _ig_link!(pl.entries[1], _ig_cell(_IG_K[3], cs[3]))
+    pl.size = 1
+    _ig_install!(def, pl)
+    n0 = length(ld.messages)
+    @test LK.listIndexGenerations(ld, def, old) === nothing
+    t = _ig_texts(ld, n0)
+    @test length(t) == 3
+    @test occursin(r"^0x[0-9a-f]+: \[ 3\] +\d+-\s*(GEN_MAX|GEN_INFINITE) X 9\n$", t[3])   # pl-index.c: clauseNo(cref->value.clause, 0)
+end
+
+# pl-index.c gcClauseBucket hands `tr_starts` to ddi_is_garbage: a clause a transaction made and erased before the running one began (generation 9 of
+# the transactions) is garbage although its generation lies after the start of the collection; one erased after it began is not.
+@testset "gcClauseBucket!: the generations of the running transactions decide too (S13DIVPROC DP-M13)" begin
+    db, def, cs = _ig_db()
+    base = LK.GEN_TRANSACTION_BASE
+    for (erased, n) in ((base + 5, 1), (base + 11, 0))
+        ddi = LK.ddi_new(def)
+        LK.ddi_reset!(ddi)
+        c = cs[n + 1]
+        _ig_erase!(c)
+        c.generation_erased = erased
+        pl = _ig_new(false; buckets=4)
+        ch = pl.entries[1]
+        _ig_link!(ch, _ig_cell(_IG_K[1], c))
+        ch.dirty = 1
+        @test LK.gcClauseBucket!(
+            db.gd, def, ch, UInt32(1), false, ddi, LK.gen_t(100), LK.gen_t[base + 9]
+        ) == n
+        @test (ch.head === nothing) == (n == 1)
+    end
+end
+
 @testset "listIndexGenerations: a list index" begin
     db, def, cs = _ig_db()
     ld = db.ld

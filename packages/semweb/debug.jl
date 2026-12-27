@@ -2,10 +2,10 @@
 # UPSTREAM: swipl-devel packages/semweb/debug.h @ 273ae2b588c1
 # UPSTREAM: swipl-devel packages/semweb/rdf_db.c @ 273ae2b588c1
 # CLASS: code
-# COPYRIGHT: Copyright (c)  2010-2015, VU University Amsterdam
+# COPYRIGHT: Copyright (c)  2006-2015, University of Amsterdam
 # Also (rdf_db.c): Copyright (c)  2003-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
-# COPYRIGHT: SWI-Prolog Solutions b.v.
+# Also (rdf_db.c): SWI-Prolog Solutions b.v.
 #
 # S13DIVSEM: the debug support of the RDF database. debug.h defines O_DEBUG without a condition, so the released
 # library has it: the level of rdf_debug/1 and the printing of literals and triples (rdf_db.c DEBUG SUPPORT).

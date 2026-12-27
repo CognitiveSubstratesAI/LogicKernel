@@ -75,6 +75,35 @@ const _C_NOMEM = LK.PL_CLEANUP_NO_RECLAIM_MEMORY
     @test _clen(_cdb()) == before
 end
 
+# pl-init.c:2039 calls cleanupTabling() between cleanupEvents() and cleanupAtoms(): pl-tabling.c:12717-12737
+@testset "PL_cleanup with the memory reclaim frees the shared tables, without it they stay" begin
+    for (status, left) in ((3, false), (3 | _C_NOMEM, true))
+        db = _cdb()
+        gd, ld = db.gd, db.ld
+        mktempdir() do d
+            f = joinpath(d, "s13clean_sh.pl")
+            write(
+                f, ":- table s13clean_sh/1 as shared.\ns13clean_sh(1).\ns13clean_sh(2).\n"
+            )
+            @test LK.load_file!(gd, ld, f)[1] === :ok
+        end
+        @test length(_ctexts(db, _rf("s13clean_sh", _rv(1)))) == 2
+        # registered here as pl-tabling.c `register_waiting` leaves it: a slot per thread
+        push!(gd.tabling_waiting, nothing)
+        vt = gd.tries[gd.tabling_variant_table]
+        @test gd.tabling_variant_table != 0 && gd.tabling_node_pool !== nothing
+        @test vt.magic == LK.TRIE_MAGIC
+
+        @test LK.PL_cleanup(gd, ld, status) == LK.PL_CLEANUP_SUCCESS
+
+        @test (gd.tabling_variant_table != 0) == left
+        @test (gd.tabling_node_pool !== nothing) == left
+        @test !isempty(gd.tabling_waiting) == left
+        @test (vt.magic == LK.TRIE_MAGIC) == left
+        left || @test gd.tabling_start_nodes === nothing
+    end
+end
+
 @testset "PL_cleanup without the reclaim: the database stays, a second call is RECURSIVE" begin
     db = _cdb()
     gd, ld = db.gd, db.ld

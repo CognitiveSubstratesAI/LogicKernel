@@ -7,8 +7,8 @@ TARGETS = [
 MUTANTS = [
     dict(id='JPLX-1 java_thread_done warns for no engine and is silent for one',
          file='packages/jpl/jpl_fli.jl', targets=TARGETS,
-         old='    if e !== nothing\n        Core.println(\n',
-         new='    if e === nothing\n        Core.println(\n'),
+         old='    if e !== nothing\n        text = "Warning: Java',
+         new='    if e === nothing\n        text = "Warning: Java'),
     dict(id='JPLX-2 the destructor warns at process exit too',
          file='packages/jpl/jpl_fli.jl', targets=TARGETS,
          old='jpl_key_exiting[] || java_thread_done(value.e, io)',

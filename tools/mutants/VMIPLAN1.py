@@ -58,7 +58,8 @@ OFF = TS + TFLAG
 ON = TS + TFLAG + TBODY
 SU = TS + TFLAG + TBODY + TOCC
 PT = TS + ["test/core_lang/test_prof_swipl.jl"]   # piece D: the files that start the profiler
-TARGETS = TS + TFLAG + TBODY + TOCC + PT[1:]   # the baseline's (mutate_ci.py plan reads TARGETS)
+M21 = ["test/core_lang/test_s13mut21.jl"]   # no boot; m13, and the three profiler sites whose rows in TS see no difference
+TARGETS = TS + TFLAG + TBODY + TOCC + PT[1:] + M21   # the baseline's (mutate_ci.py plan reads TARGETS)
 W = "src/pl-wam.jl"
 SUF = "if _slow_unify(ld)                              # if ( LD->slow_unify ): the cached field\n"
 ARGPS = "        ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)\n"
@@ -118,8 +119,8 @@ MUTANTS = [
          old="if a3_k == DU_WORD && _is_gcompound(a3_w) && truePrologFlag(ld, PLFLAG_VMI_BUILTIN)",
          new="if a3_k == DU_WORD && _is_gcompound(a3_w)"),
     # ---- piece B (VMIB1): I_VAR, I_NONVAR, TYPE_TEST, debug_pred1
-    dict(id="VMIPLAN1-m13 I_VAR: the flag test inverted, var/1 called with the flag true (KILL inf_vb05, inf_vf05, g_dvar10)",
-         file=W, targets=ON,
+    dict(id="VMIPLAN1-m13 I_VAR: the flag test inverted, var/1 called with the flag true (KILL test_s13mut21.jl: the inferences)",
+         file=W, targets=M21,
          old=IVAR + FLAG,
          new=IVAR + FLAG.replace("if !truePrologFlag", "if truePrologFlag")),
     dict(id="VMIPLAN1-m14 I_VAR: the flag-off branch never taken, no var/1 call (KILL inf_vb05, inf_vf05, o_dvar10, o_dvar1)",
@@ -236,13 +237,13 @@ MUTANTS = [
     dict(id='VMIPLAN1-m43 exit_profile: no profResumeParent, only the jump (KILL p_m2, p_m6 and every exit row)', file=W, targets=PT,
              old='    @label exit_profile\n    if ld.profile.active != PROF_INACTIVE           # Profile(profResumeParent(FR->prof_node));\n        profResumeParent(ld, ld.frames[FR].prof_node)\n    end\n',
              new='    @label exit_profile\n'),
-    dict(id="VMIPLAN1-m44 exit_watched: no profResumeParent before frameFinished (KILL p_m7 classic/true: setup_call_cleanup's exit)", file=W, targets=PT,
+    dict(id="VMIPLAN1-m44 exit_watched: no profResumeParent before frameFinished (KILL test_s13mut21.jl: the goal after a watched frame)", file=W, targets=M21,
              old='    if ld.profile.active != PROF_INACTIVE           # Profile(profResumeParent(FR->prof_node));\n        profResumeParent(ld, ld.frames[FR].prof_node)\n    end\n    @SAVE_REGISTERS(QID)\n    frameFinished(ld, ew_leave, FINISH_EXIT)',
              new='    @SAVE_REGISTERS(QID)\n    frameFinished(ld, ew_leave, FINISH_EXIT)'),
     dict(id="VMIPLAN1-m45 I_EXITQUERY: the parent's node is ignored, always resumes NULL (KILL p_m8 classic/true: the nested query's resume of with_output_to's node)", file=W, targets=PT,
              old='            profResumeParent(ld, ld.frames[eq_parent].prof_node)   # profResumeParent(parent->prof_node);',
              new='            profResumeParent(ld, 0)   # profResumeParent(parent->prof_node);'),
-    dict(id='VMIPLAN1-m46 I_EXITQUERY: no profiler block at all (KILL p_m8 classic/true)', file=W, targets=PT,
+    dict(id='VMIPLAN1-m46 I_EXITQUERY: no profiler block at all (KILL test_s13mut21.jl: two queries of one format/2)', file=W, targets=M21,
              old='    if ld.profile.active != PROF_INACTIVE           # #ifdef O_PROFILE  if ( LD->profile.active )\n        eq_parent',
              new='    if false\n        eq_parent'),
     dict(id="VMIPLAN1-m47 newChoice: the choice point stores node 0, not LD->profile.current (KILL p_m1 classic/true: profFail's Redos)", file=W, targets=PT,
@@ -257,7 +258,7 @@ MUTANTS = [
     dict(id='VMIPLAN1-m50 depart_or_retry_continue: FR->prof_node not cleared, a reused frame keeps a stale node (KILL p_after: an unprofiled first-time import over the data of the run before; possibly p_m5)', file=W, targets=PT,
              old='    ld.frames[FR].prof_node = 0                     # FR->prof_node = NULL (O_PROFILE; VMID1)\n',
              new=''),
-    dict(id="VMIPLAN1-m51 S_VIRGIN: profSetHandle dropped, the import's node keeps the unresolved handle (KILL p_m5 classic: user to pm import resolved at the first call)", file=W, targets=PT,
+    dict(id="VMIPLAN1-m51 S_VIRGIN: profSetHandle dropped, the import's node keeps the unresolved handle (KILL test_s13mut21.jl: S_VIRGIN alone on a frame with a node)", file=W, targets=M21,
              old='        if ld.frames[FR].prof_node != 0             # #ifdef O_PROFILE  if ( FR->prof_node )\n            profSetHandle(prof_node_at(ld, ld.frames[FR].prof_node)::call_node{T}, DEF)   # profSetHandle(FR->prof_node, DEF);\n        end\n',
              new=''),
 ]

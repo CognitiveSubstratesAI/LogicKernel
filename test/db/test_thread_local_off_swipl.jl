@@ -24,10 +24,9 @@
 #     nth_clause/3 with clause/3 (tl35); the answers are the clauses that are left, `[2]`, `[2]`, `[2]` and `tl35(2)-true`.
 #   * VM-CALL ROWS: tl01, tl05, tl08, tl09, tl10, tl12, tl21, tl23 read the predicate by a call `tlNN(X)` from Prolog (findall/3 over it). Since THR-T18 the
 #     `S_VIRGIN` branch of pl-vmi.c:3343-3349 is in src/pl-wam.jl (`P_THREAD_LOCAL`: `DEF = getLocalProcDefinition(DEF)`, set the frame's predicate and generation),
-#     so the call reaches the calling thread's instance and the rows tl01 tl05 tl08 tl09 tl10 tl12 tl21 are exact. tl23 STAYS in `_TLO_VM_PENDING`
-#     (kernel answer: the oracle's line OR the empty list): its `'$set_predicate_attribute'(tl23(_), dynamic, false)` clears `P_DYNAMIC` on the SHARED definition, so the
-#     call takes the first arm of `S_VIRGIN` (`getProcDefinedDefinition`), not the new branch; whether `trapUndefined` leaves that definition for the instance is a
-#     reading, not a measurement. tl07 (no clauses, the call fails) and tl11 (retractall, then empty) are exact.
+#     so the call reaches the calling thread's instance and the rows tl01 tl05 tl08 tl09 tl10 tl12 tl21 are exact. tl23 is exact since S13CIFIX16:
+#     its `'$set_predicate_attribute'(tl23(_), dynamic, false)` clears `P_DYNAMIC` on the SHARED definition, and `S_VIRGIN` still finds it defined, by the
+#     vector of its instances (`impl.any.defined` is the word of `impl.local.local`, pl-incl.h), so the call takes the branch of pl-vmi.c:3344. tl07 (no clauses, the call fails) and tl11 (retractall, then empty) are exact.
 #   * Rows tl36-tl37 (KILL1, survivors TL-M14 and TL-M17 of the THR-T15 battery), swipl 10.1.20: tl36 `nth_clause(_, N, Ref)` with a bound reference of the
 #     second clause of a thread-local predicate answers `2` (pl-comp.c nth_clause walks `clause->predicate`, the thread's own instance, which is the definition
 #     compileClause made the clause for: TL-M14 makes it for the shared one, whose list is empty); tl37 `dynamic` cleared on the shared definition after the
@@ -37,8 +36,6 @@
 #     and after an assert; tl39 clauses added after the first call, called from two threads; tl40 `call/1`, a rule, and a call after retract/1.
 #   * UNVERIFIED on the kernel (nothing was compiled when these rows were written, edit-only step): every kernel answer; the gate decides. The swipl lines are
 #     written by swipl 10.1.20 (the rows tl25-tl31 by a driver run of the same text, `swipl -q` with `LC_ALL=C`, twice, byte-identical).
-#   * CHECKLIST: when the gate shows tl23 exact, `_TLO_VM_PENDING` empties, the disjunction goes (`_tlo_expected` returns the oracle's line for every row), and the
-#     `@test` that the pending rows are the ones whose kernel line differs is deleted.
 using Test, LogicKernel
 const LK = LogicKernel
 
@@ -330,8 +327,8 @@ const _TLO_SWIPL = [
 
 
 # the rows whose oracle answer comes from a VM call `tlNN(X)` of a thread-local predicate (findall/3 over it) and that stay pinned since THR-T18 landed the `S_VIRGIN`
-# branch of pl-vmi.c:3343-3349 (src/pl-wam.jl): tl23 only (see the VM-CALL ROWS note in the header)
-const _TLO_VM_PENDING = ["tl23"]
+# branch of pl-vmi.c:3343-3349 (src/pl-wam.jl): none since S13CIFIX16 (see the VM-CALL ROWS note in the header)
+const _TLO_VM_PENDING = String[]
 
 _tlo_id(l::AbstractString)::String = String(match(r"^t_(tl\d+)", l).captures[1])
 

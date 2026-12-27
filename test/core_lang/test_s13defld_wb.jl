@@ -8,7 +8,7 @@ using LogicKernel
 const LK = LogicKernel
 # TERM TYPES PER CHUNK: ALL — the engine passed down the destroy paths: src/pl-proc.jl, src/pl-modul.jl, src/pl-wrap.jl, src/pl-atom.jl, src/pl-srcfile.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _DLT = lk_term_type(Union{Int64, Float64, String, BigInt})
+const _DLT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _dls(x) = lk_sym(_DLT, Symbol(x))
 
 function _dl_new()
@@ -79,8 +79,8 @@ end
 end
 
 const _DL_PL = """
-dl_wp(1).
-dl_wrap(ok) :- wrap_predicate(dl_wp(_), dl_wname, W, (W, true)).
+dl_wp.
+dl_wrap(ok) :- wrap_predicate(dl_wp, dl_wname, _, true).
 dl_system(ok) :- '\$set_source_files'(system).
 """
 
@@ -116,10 +116,10 @@ end
 @testset "destroying a wrapped predicate gives its closure atom back in the engine passed" begin
     gd, ld = _dl_loaded()
     @test _dl_row(gd, ld, "dl_wrap")
-    def = LK.isCurrentProcedure(sym_key(_dls("dl_wp")), 1, LK.MODULE_user(gd)).definition
+    def = LK.isCurrentProcedure(sym_key(_dls("dl_wp")), 0, LK.MODULE_user(gd)).definition
     i = LK.skipWrapperPrefix(gd, def.codes)
     @test LK.isCallWrapper(def.codes[i])
-    aref = def.codes[i + 2]                                 # the closure atom, held by the supervisor only
+    aref = def.codes[i + 2]                                 # the closure atom, held by the supervisor only (arity 0: no functor of it, pl-funct.c:174)
     @test _dl_refs(gd, aref) == 1
     @atomic ld.atoms_unregistering = 0
     LK.destroyDefinition!(gd, def, ld)

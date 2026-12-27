@@ -22,7 +22,7 @@ const _PC_LD = _PF_DB.ld
 function _pc_term(ld, text::String)::Int
     t = LK.PL_new_term_ref(ld)
     b = Vector{UInt8}(codeunits(text))
-    LK.PL_put_term_from_chars(ld, t, LK.CVT_EXCEPTION | LK.REP_UTF8, b, length(b)) ||
+    LK.PL_put_term_from_chars(ld, t, LK.CVT_EXCEPTION | LK.REP_UTF8, length(b), b) ||
         error("the text does not read: $text")
     return t
 end
@@ -348,7 +348,7 @@ end
         rcap, _q("ab"); clos="keep", v0="none", opts="[capture_type(atom)]"
     )
     @test rc == LK.FTRUE && val == _ex((0, :b), (1, :b))
-    @test rcap.capture_type.flags == LK.CAP_DEFAULT                                  # the option went to the copy, not the source
+    @test rcap.capture_type.flags == LK.CAP_STRING                                   # the option went to the copy, not the source
     LK.re_free(rcap)
     LK.re_free(re)
 end
@@ -418,11 +418,12 @@ end
     LK.re_free(re)
 end
 
+# The regex's own capture type starts as CAP_STRING (pcre4pl.c init_re_data), a group's as CAP_DEFAULT.
 @testset "re_portray_: the debug text of a compiled regex" begin
     re = _pc_re("(a)b")
     rc, out, exc = _pf_portray(re)
     @test rc == LK.FTRUE && exc === nothing
-    @test out == _pf_expect(re, "(a)b", "CAP_DEFAULT", " {1 0:CAP_DEFAULT 1:CAP_DEFAULT}")
+    @test out == _pf_expect(re, "(a)b", "CAP_STRING", " {1 0:CAP_DEFAULT 1:CAP_DEFAULT}")
     @test startswith(out, "<regex>(/(a)b/ [") &&
         endswith(out, "] \$capture=1 {1 0:CAP_DEFAULT 1:CAP_DEFAULT})")
     LK.re_free(re)
@@ -430,7 +431,7 @@ end
     # no groups: no `{...}` table
     re = _pc_re("ab")
     rc, out, _ = _pf_portray(re)
-    @test rc == LK.FTRUE && out == _pf_expect(re, "ab", "CAP_DEFAULT", "") &&
+    @test rc == LK.FTRUE && out == _pf_expect(re, "ab", "CAP_STRING", "") &&
         endswith(out, "\$capture=0)")
     LK.re_free(re)
 
@@ -444,7 +445,7 @@ end
     @test out == _pf_expect(
         re,
         "(?<z>a)(?<b_I>b)(c)",
-        "CAP_DEFAULT",
+        "CAP_STRING",
         " {3 0:CAP_DEFAULT 1:z:CAP_DEFAULT 2:b:CAP_INTEGER 3:CAP_DEFAULT}"
     )
     LK.re_free(re)
@@ -468,7 +469,7 @@ end
     rc, out, _ = _pf_portray(re)
     @test rc == LK.FTRUE
     @test out == _pf_expect(
-        re, "(a)b", "CAP_DEFAULT", " \$optimise {1 0:CAP_DEFAULT 1:CAP_DEFAULT}"
+        re, "(a)b", "CAP_STRING", " \$optimise {1 0:CAP_DEFAULT 1:CAP_DEFAULT}"
     )
     @test occursin("\$capture=1 \$optimise {1 ", out)
     LK.re_free(re)
@@ -477,14 +478,14 @@ end
     re = _pc_re("é(a)")
     rc, out, _ = _pf_portray(re)
     @test rc == LK.FTRUE && startswith(out, "<regex>(/é(a)/ [") &&
-        out == _pf_expect(re, "é(a)", "CAP_DEFAULT", " {1 0:CAP_DEFAULT 1:CAP_DEFAULT}")
+        out == _pf_expect(re, "é(a)", "CAP_STRING", " {1 0:CAP_DEFAULT 1:CAP_DEFAULT}")
     LK.re_free(re)
 
     # the options come from re_write_re_options: a changed compile option shows in the text
     re = _pc_re("(a)b"; setup=re -> (re.compile_options_flags.flags |= LK.PCRE2_CASELESS))
     rc, out, _ = _pf_portray(re)
     @test rc == LK.FTRUE && occursin("CASELESS", out) &&
-        out == _pf_expect(re, "(a)b", "CAP_DEFAULT", " {1 0:CAP_DEFAULT 1:CAP_DEFAULT}")
+        out == _pf_expect(re, "(a)b", "CAP_STRING", " {1 0:CAP_DEFAULT 1:CAP_DEFAULT}")
     LK.re_free(re)
 end
 

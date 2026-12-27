@@ -71,3 +71,7 @@ t70 yes([m(warning,'NUMBERS expected, found "\'1 x\' u=\'x\' i=\'1 x\'  ... \'x 
 t71 yes([element(a,[],[element(b,[],[]),element(c,[],[x]),element(b,[],[])])])
 t72 yes([element(a,[k=y1],[element(a,[k=y1],[])])])
 t73 yes([])
+t74 yes([b(a,omitted),b(b,omitted),e(b,omitted),e(a,explicit)])
+t75 yes([b(a,explicit),b(b,shorttag),e(b,shorttag),b(b,explicit),e(b,omitted),e(a,explicit)])
+t76 yes([b(a,omitted),b(c,omitted),b(b,explicit),e(b,explicit),e(c,omitted),e(a,explicit)])
+t77 yes([b(a,explicit),b(b,explicit),e(b,shortref),b(b,shortref),e(b,explicit),e(a,explicit)])

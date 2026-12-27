@@ -23,7 +23,7 @@ const _SK_SWIPL = (
 # what swipl runs over the same program
 const _SK_DRIVER = raw"""
 main :- current_prolog_flag(argv, [P]), consult(P),
-    forall(( between(1, 69, I), format(atom(N), "t~|~`0t~d~2+", [I]) ),
+    forall(( between(1, 72, I), format(atom(N), "t~|~`0t~d~2+", [I]) ),
            ( findall(L, t(N, L), Ls), Ls \== []
            -> forall(member(L, Ls), format("~w ~w~n", [N, L]))
            ;  format("~w NOROW~n", [N]) )).

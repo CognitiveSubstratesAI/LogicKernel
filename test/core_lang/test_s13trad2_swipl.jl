@@ -9,7 +9,7 @@
 using Test, LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const LK = LogicKernel
-const _S2 = lk_term_type(Union{Int64, Float64, String})
+const _S2 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 # (goal, output with --traditional, output without)
 const _S2_ROWS = [

@@ -193,7 +193,7 @@ function unify_input(
     py::mod_swipl_api_t, ld::PL_local_data{T}, t::term_t, arity::Int, args::PyObjectPtr
 )::Bool where {T}
     if arity == 1                                   # no input arguments
-        return PL_put_dict(ld, t, mk_sym(T, :pydict), 0, T[], 0)
+        return PL_put_dict(ld, t, mk_sym(T, :py), 0, T[], 0)
     else
         arg = ccall(
             py.PyTuple_GetItem, PyObjectPtr, (PyObjectPtr, Cssize_t), args, 1

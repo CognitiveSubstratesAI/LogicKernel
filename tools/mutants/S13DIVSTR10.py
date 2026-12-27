@@ -3,7 +3,7 @@
 # pop_input_context), of set_stream/2's file_name and of PL_get_stream in getIOStreams, set_end_of_stream and getStreamWithPosition.
 # Format: tools/mutate_drive.py's. NOT RUN: every KILL is an EXPECTATION read off the tests named, none observed.
 # Without a row: with_tty_raw/1's test of Sinput and pl_break1's Scurin and Scurout (no test reaches the difference).
-TARGETS = [
+OLD = [
     "test/files/test_s13divstr10_swipl.jl",
     "test/files/test_s13divstr_redirect_swipl.jl",
     "test/files/test_file1_rest.jl",
@@ -12,20 +12,22 @@ TARGETS = [
     "test/core_lang/test_trace1d.jl",
     "test/core_lang/test_trace_leftrows17.jl",
 ]
+N = ["test/core_lang/test_s13mut15.jl"]
+TARGETS = OLD + N
 F = "src/os/pl-file.jl"
 
 
-def m(id, old, new):
-    return dict(id="DIVSTR10-" + id, file=F, targets=TARGETS, old=old, new=new)
+def m(id, old, new, targets=OLD):
+    return dict(id="DIVSTR10-" + id, file=F, targets=targets, old=old, new=new)
 
 
 MUTANTS = [
     m("P1 restoreStandardStream makes a new stream each time (KILL output_back, position_kept, one_each)",
       "    if s === nothing || s.magic != SIO_MAGIC\n        s = _new", "    if true\n        s = _new"),
-    m("P2 a closed process stream is put back closed (KILL test_open_close's stderr row)",
-      "    if s === nothing || s.magic != SIO_MAGIC\n        s = _new", "    if s === nothing\n        s = _new"),
+    m("P2 a closed process stream is put back closed (KILL the closed input of S__iob)",
+      "    if s === nothing || s.magic != SIO_MAGIC\n        s = _new", "    if s === nothing\n        s = _new", targets=N),
     m("P3 freeStream keeps the closed process stream in S__iob (KILL the white-box rows)",
-      "        k === nothing || (ld.S__iob[k] = nothing) ", "        k === nothing || nothing "),
+      "        k === nothing || (ld.S__iob[k] = _new_process_stream(ld, k - 1)) ", "        k === nothing || nothing "),
     m("P4 popOutputContext falls back to user_output (KILL redirect_closed)",
       "            s = process_stream(ld, SNO_USER_OUTPUT)         # Soutput\n", "            s = Suser_output(ld)\n"),
     m("P5 popOutputContext with nothing saved takes user_output (KILL the white-box rows)",

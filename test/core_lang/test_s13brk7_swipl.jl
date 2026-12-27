@@ -194,6 +194,9 @@ end
     swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
     if swipl === nothing
         @info "S13BRK7 LIVE CHECK NOT RUN: `swipl` is not on PATH here. It runs in tools/run_tests.sh and CI."
+        # without swipl the pins are all there is: the load line `ok`, then one line per case, in order
+        @test _BK_OUT[1] == "ok"
+        @test [first(split(l, " ")) for l in _BK_OUT[2:end]] == _BK_NAMES
     else
         @test _bk_swipl_lines(_BK_PL, _BK_NAMES) == _BK_OUT
     end

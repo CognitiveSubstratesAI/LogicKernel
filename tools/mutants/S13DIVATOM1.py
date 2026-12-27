@@ -29,7 +29,7 @@ MUTANTS = [
     dict(id="S13DIVATOM1-9 a table is made while the database is cleaned up (KILL DA)", file=A, targets=[DA],
          old="gd.halt_cleaning != CLN_NORMAL && return true\n", new="false && return true\n"),
     dict(id="S13DIVATOM1-10 AGC_wanted compares signed numbers (KILL DA)", file=A, targets=[DA, ATOM3],
-         old="    (@atomic atoms.unregistered) % UInt >= (atoms.non_garbage + atoms.margin) % UInt && return true",
+         old='    (@atomic atoms.unregistered) % UInt >= (atoms.non_garbage + atoms.margin) % UInt &&\n        return true',
          new="    (@atomic atoms.unregistered) >= atoms.non_garbage + atoms.margin && return true"),
     dict(id="S13DIVATOM1-11 considerAGC compares signed numbers (KILL DA)", file=A, targets=[DA, ATOM3],
          old="    if atoms.margin != 0 &&\n        (@atomic atoms.unregistered) % UInt >= (atoms.non_garbage + atoms.margin) % UInt\n",

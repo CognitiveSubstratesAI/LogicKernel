@@ -14,7 +14,7 @@ const _SG3 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}
 
 const _SG3_PL = joinpath(@__DIR__, "test_s13sg3_swipl.pl")
 const _SG3_OUT = joinpath(@__DIR__, "test_s13sg3_swipl.out")
-const _SG3_NROWS = 165
+const _SG3_NROWS = 167
 const _SG3_ROW = r"^t\((t\d+), (xsd_(?:number|time)_string\(.*\))\)\.$"
 
 "The kernel's line of one row: `NAME yes(Goal)`, `NAME no` or `NAME ex(Formal)`."
@@ -69,7 +69,7 @@ end
     # non-vacuity: every row answered, successes, failures and errors among them
     @test length(want) == _SG3_NROWS
     @test count(contains(" yes("), want) == 92 && count(endswith(" no"), want) == 4
-    @test count(contains(" ex("), want) == 69
+    @test count(contains(" ex("), want) == 71
     _sg3_same(_sg3_kernel(_SG3), want)
 end
 

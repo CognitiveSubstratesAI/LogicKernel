@@ -73,11 +73,8 @@ _gd_snap(ld) = (
 
 """
 An engine with a DEAD term built first (its only root dropped) and the values of `vs` above it: `(ld, t, n0, dead_cells)`.
-`dead_cells` are the cells no root reaches: td's own cell (`g0`: a kernel term reference owns a global cell, src/pl-fli.jl
-`PL_new_term_refs`), the dead term's (`g0 + 1 .. g1`) and the cells of the references `t + 1 .. t + n` (`g1 + 1 .. g1 + n`), which
-`putSlotValue!` leaves when it writes the value's word into the slot. (Until audit D-0966 (1) the model left out the three reference
-cells; the rows passed only because the collector also freed three unrooted cells of the base prefix below them, and moved the cells
-the engine caches by position: `mark_base_cells`, src/pl-gcmark.jl.)
+`dead_cells` are the cells no root reaches: the dead term's (`g0 + 1 .. g1`). A term reference is an unbound frame slot and owns no
+global cell (pl-fli.c PL_new_term_refs: `setVar(*t++)` on the local stack), so the references add none.
 """
 function _gd_engine(dead::_R, vs::Vector{_R})
     @assert !isempty(vs)
@@ -96,8 +93,7 @@ function _gd_engine(dead::_R, vs::Vector{_R})
     for (i, v) in enumerate(vs)
         LK.putSlotValue!(ld, t + i, v, pvm2)
     end
-    @assert all(i -> ld.slots[t + i] != LK.makeRefG(g1 + i), 1:length(vs))   # each reference's own cell is left behind
-    return ld, t, n0, g0:(g1 + length(vs))
+    return ld, t, n0, (g0 + 1):g1
 end
 
 "The standard heap of the rows: a dead term (a float, a string, nested compounds, a list) below two live roots sharing a variable."
@@ -138,7 +134,7 @@ const _GD_GC = Int(LK.GC_USER)
     @test LK.check_stacks!(ld) > 0
     @test LK.garbageCollect(ld, _GD_GC) == LK.BOOLEX_TRUE
     @test ld.gTop < gtop0
-    @test ld.gTop <= gtop0 - length(dead_cells)                 # every cell of the dropped term (and its reference cell) is gone
+    @test ld.gTop <= gtop0 - length(dead_cells)                 # every cell of the dropped term is gone
     after = _gd_views(ld, t, 2)
     @test !isempty(after) && after == before                    # the live terms read the same through the moved cells
     @test st.last_index == LK.STAT_NEXT_INDEX(i0)               # one record
@@ -176,10 +172,37 @@ end
     before = _gd_views(ld, t, 1)
     @test _gd_nodes(before[1]) == 3 && count(a -> a[1] === :val, before[1][3]) == 2
     @test LK.garbageCollect(ld, _GD_GC) == LK.BOOLEX_TRUE
-    @test length(ld.vtable) <= nv0
+    @test length(ld.vtable) <= nv0 - 3                          # the three dead boxes are gone from the table
     @test _gd_views(ld, t, 1) == before                         # the values are read through the (possibly renumbered) table
-    @test count(!=(0), ld.vbox) >= 2                            # the two live boxes are still listed
-    @test all(b -> b == 0 || LK._is_vword(ld.gstack[b] & LK.VALUE_MASK), ld.vbox)   # every box cell is where the table says (tombstones are 0)
+    @test length(ld.vbox) >= 2                                  # the two live boxes are still listed
+    @test all(b -> LK._is_vword(ld.gstack[b] & LK.VALUE_MASK), ld.vbox)           # every box cell is where the table says
+    @test LK.check_stacks!(ld) > 0
+end
+
+# S13G1D. HAND-WRITTEN: swipl has no value table; a dead string's cells go with `compact_global` (pl-gc.c), so its stack does not grow in such a
+# loop. A table that kept an entry for every dead box below a live one held 10^5 entries here, and each collection walked them all.
+@testset "10^5 rounds that always hold their newest string leave a table of the live values only" begin
+    ld, t, n0, _ = _gd_engine(
+        _rs("none"), _R[_rf("old", _rg("gd-oldest"), _rg(2.25)), _rs("x")]
+    )
+    nlive = length(ld.vtable) - n0 + 1                          # the two old values and the newest string
+    @test nlive == 3
+    old = _gd_views(ld, t, 1)
+    every, peak = 1000, 0
+    for i in 1:100_000
+        LK.putSlotValue!(ld, t + 2, _rf("new", _rg(string("round ", i))), LK.PutVarMap())
+        if i % every == 0
+            peak = max(peak, length(ld.vtable))
+            LK.garbageCollect(ld, _GD_GC) == LK.BOOLEX_TRUE ||
+                error("round $i: no collection")
+        end
+    end
+    @test peak <= n0 + nlive + every
+    @test length(ld.vtable) == length(ld.vbox) == length(ld.vblob) == n0 + nlive
+    @test _gd_views(ld, t, 1) == old
+    new = _gd_views(ld, t + 1, 1)[1]
+    @test new[1] === :cmp && new[3] == Any[(:val, "round 100000")]
+    @test ld.gblob == sum(ld.vblob)
     @test LK.check_stacks!(ld) > 0
 end
 
@@ -268,7 +291,8 @@ function _gd_top_only(explicit_bar::Bool)
     # BoundsError index 7809). `attvar_head == 0` is the engine state "no stacks set up", which that guard skips; the collector reads no other
     # field of the head (grep src/pl-gc*.jl: none), so the wakeup head cannot be a root here and nothing else changes.
     ld.attvar_head = 0
-    top = LK.PL_new_term_ref(ld)                                 # its own cell is the new top cell
+    top = LK.PL_new_term_ref(ld)                                 # an unbound frame slot, no global cell (pl-fli.c new_term_ref)
+    ld.slots[top + 1] = LK.makeRefG(LK.allocGlobalCells!(ld, 1)) # it names a variable, the new top cell
     ld.mark_bar = explicit_bar ? ld.gTop : LK.NO_MARK_BAR
     return ld, top
 end
@@ -602,7 +626,7 @@ end
     c2 = st2.totals.collections
     r2 = LK.ensureGlobalSpace(ld2, n2, LK.ALLOW_GC, :probe_nogain)
     @test ld2.gc_safe_hits == [:probe_nogain] && st2.totals.collections == c2 + 1
-    @test r2 === false && ld2.outofstack === :global && ld2.exception_processing
+    @test r2 === false && ld2.outofstack === :stack && ld2.exception_processing   # growStacks: STACK_OVERFLOW, the combined limit (pl-gc.c:5414)
 end
 
 @testset "clear_unused_stack writes nothing (a release build of swipl)" begin

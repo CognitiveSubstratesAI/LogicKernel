@@ -278,7 +278,9 @@ function pl_source2_va(
     if PL_is_variable(ld, file)
         @ccall libedit.el_source(ctx.el::Ptr{Cvoid}, C_NULL::Ptr{UInt8})::Cint
     else
-        fname = PL_get_file_name(ld, file, PL_FILE_OSPATH | PL_FILE_SEARCH | PL_FILE_READ)
+        fname = PL_get_file_name(
+            ld, file, Int(PL_FILE_OSPATH | PL_FILE_SEARCH | PL_FILE_READ)
+        )
         fname === nothing && return FFALSE
         @ccall libedit.el_source(ctx.el::Ptr{Cvoid}, fname::Ptr{UInt8})::Cint
     end
@@ -480,7 +482,7 @@ const EL_O_NDELAY = Cint(0x800)
 const EL_FIONBIO = Culong(0x5421)
 const EL_TIOCGWINSZ = Culong(0x5413)
 const EL_MB_LEN_MAX = 16
-"The empty C string the prompt callback answers without a prompt."
+# The empty C string the prompt callback answers without a prompt.
 const EL_NO_PROMPT = UInt8[0]
 
 # ORIGINAL (S13EDIT2): upstream copies `*in->functions`, sets `read` and `write` in the copy and points the three streams at it.
@@ -739,7 +741,8 @@ end
 "Point libedit's descriptors at the terminal of Prolog's streams again after a child took it away."
 function reclaim_tty(ld::PL_local_data, ctx::el_context)::Bool
     reclaimed = false
-    for (i, s) in enumerate((ctx.istream, ctx.ostream, ctx.estream))
+    for i in 1:3
+        s = i == 1 ? ctx.istream : (i == 2 ? ctx.ostream : ctx.estream)
         s === nothing && continue
         fp = Ref{Ptr{Cvoid}}(C_NULL)
         r = @ccall libedit.el_get(
@@ -799,7 +802,7 @@ function _read_char(
                 num_read = do_read(ld, ctx, fd, pointer(cbuf) + cbp, 1)
             end
             num_read == -1 || break
-            e = Libc.errno()
+            e = Int(Libc.errno())
             if ctx.sig_no == EL_SIGCONT
                 @ccall libedit.el_set(el::Ptr{Cvoid}, EL_REFRESH::Cint)::Cint
                 again = true
@@ -879,7 +882,10 @@ function read_char(el::Ptr{Cvoid}, cp::Ptr{Cwchar_t})::Cint
         # A dynamic call: the callback does not know the term type of `ctx`, and a direct call would make inference go through the kernel without it.
         return Base.invokelatest(_read_char, GLOBAL_LD(), ctx, el, cp)::Cint
     catch e
-        push!(ctx.thrown, e isa Exception ? e : ErrorException(string(e)))
+        push!(
+            ctx.thrown,
+            e isa Exception ? e : ErrorException(Base.invokelatest(string, e)::String)
+        )
         unsafe_store!(cp, Cwchar_t(0))
         return Cint(-1)
     end
@@ -1282,7 +1288,7 @@ function line_tail_add(
         ctx.line_tail_ok = false                        # we cannot name this character
         return nothing
     else                                                # TAIL_CODE: encode as UTF-8
-        cont(x::Int) = (0x80 | (x & 0x3f)) % UInt8
+        cont = (x::Int) -> (0x80 | (x & 0x3f)) % UInt8
         if c < 0x800
             buf = ((0xc0 | (c >> 6)) % UInt8, cont(c), 0x00, 0x00)
             len = 2
@@ -1708,7 +1714,15 @@ function el_dispatch_binding(ctx::el_context{T}, ch::Int)::UInt8 where {T}
             b = b.next
         end
     catch err
-        push!(ctx.thrown, err isa Exception ? err : ErrorException(string(err)))  # no exception may cross the C frames
+        # no exception may cross the C frames
+        push!(
+            ctx.thrown,
+            if err isa Exception
+                err
+            else
+                ErrorException(Base.invokelatest(string, err)::String)
+            end
+        )
     end
     return rc
 end
@@ -2044,7 +2058,7 @@ function pl_el_write_history2_va(
     ctx = get_el_context(ld, PL__t0)
     ctx === nothing && return FFALSE
     fname = PL_get_file_name(
-        ld, PL__t0 + 1, PL_FILE_OSPATH | PL_FILE_SEARCH | PL_FILE_WRITE
+        ld, PL__t0 + 1, Int(PL_FILE_OSPATH | PL_FILE_SEARCH | PL_FILE_WRITE)
     )
     fname === nothing && return FFALSE
     el_history_str(ctx.history, ctx.ev, H_SAVE, Vector{UInt8}(codeunits(fname)))
@@ -2060,7 +2074,7 @@ function pl_el_read_history2_va(
     ctx === nothing && return FFALSE
     fname = PL_get_file_name(
         ld, PL__t0 + 1,
-        PL_FILE_OSPATH | PL_FILE_SEARCH | PL_FILE_READ | PL_FILE_NOERRORS
+        Int(PL_FILE_OSPATH | PL_FILE_SEARCH | PL_FILE_READ | PL_FILE_NOERRORS)
     )
     fname === nothing && return FFALSE
     if el_history_str(ctx.history, ctx.ev, H_LOAD, Vector{UInt8}(codeunits(fname))) < 0

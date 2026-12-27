@@ -505,6 +505,17 @@ end
 #             GIL              *
 #*******************************
 
+# ORIGINAL: C has one database per process. Here the interpreter outlives the database that started it, and a call back
+# into Prolog must reach the database that calls Python now, not the one that registered `_swipl`.
+"Let the entries of `_swipl` serve the database of `ld`."
+function _py_serve_database!(ld::PL_local_data{T})::Nothing where {T}
+    served = swipl_module_state.ldmain
+    if !(served isa PL_local_data{T} && served.GD === ld.GD)
+        swipl_module_state.ldmain = ld
+    end
+    return nothing
+end
+
 # PORT: janus.c py_gil_ensure
 "Take the GIL, initialising Python first when needed; `nothing`, with the error raised, when that fails."
 function py_gil_ensure(ld::PL_local_data)::Union{Nothing, py_gil_state}
@@ -521,6 +532,7 @@ function py_gil_ensure(ld::PL_local_data)::Union{Nothing, py_gil_state}
         py_resume(api.base, py_gil_state(0, false))
     end
     janus_statics.py_gil_thread = self
+    _py_serve_database!(ld)
     isempty(janus_statics.delayed) || delayed_decref(api.base)
     return state
 end

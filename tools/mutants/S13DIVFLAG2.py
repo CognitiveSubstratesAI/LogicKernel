@@ -50,3 +50,8 @@ MUTANTS = [
       "                PL_error(ld, ERR_TYPE, mk_sym(T, :char_type), class)\n",
       targets=[F], file="src/os/pl-ctype-pred.jl"),
 ]
+
+# Every file a mutant above names is run by the baseline (the target rule of tools/mutate_ci.py).
+TARGETS = TARGETS + [
+    "test/core_text/test_locale_swipl.jl",
+]

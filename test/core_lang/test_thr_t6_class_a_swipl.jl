@@ -102,14 +102,14 @@ end
     ok, _ = _call(ld, _CREATE1, _a(:a))
     @test ok && LK.PL_exception(ld, 0) == 0
     @test length(ts.queue_refs) == 1 && LK.lookupHTable(ts.queue_table, _key(:a)) == 1
-    @test !LK.holdsLock(gd, LK.L_THREAD)
+    @test lk_lock_free(gd, LK.L_THREAD)
     ok, _ = _call(ld, _CREATE1, _a(:a))
     @test !ok && _formal(ld) == ["permission_error", "create", "message_queue", "a"]
     ok, _ = _call(ld, _CREATE1, _a(:main))
     @test !ok && _formal(ld) == ["permission_error", "create", "message_queue", "main"]
     ok, _ = _call(ld, _CREATE1, _i(1))
     @test !ok && _formal(ld) == ["type_error", "message_queue", "<other>"]
-    @test length(ts.queue_refs) == 1 && !LK.holdsLock(gd, LK.L_THREAD)             # nothing made on an error, the lock released
+    @test length(ts.queue_refs) == 1 && lk_lock_free(gd, LK.L_THREAD)             # nothing made on an error, the lock released
     # an anonymous queue: the variable is unified with the blob
     q = _ref_var(ld)
     ok, _ = _call(ld, _CREATE1, q)
@@ -129,7 +129,7 @@ end
     @test LK.lookupHTable(ts.queue_table, _key(:c)) == 0
     ok, _ = _call(ld, _CREATE2, _a(:c), _l(_c(:alias, _a(:c))))
     @test ok && LK.lookupHTable(ts.queue_table, _key(:c)) == 4
-    @test !LK.holdsLock(gd, LK.L_THREAD)
+    @test lk_lock_free(gd, LK.L_THREAD)
     # max_size(Size): a bounded queue has a drain condition
     q = _ref_var(ld)
     ok, _ = _call(ld, _CREATE2, q, _l(_c(:max_size, _i(2))))
@@ -156,7 +156,7 @@ end
     @test !ok && _formal(ld) == ["instantiation_error"]
     ok, _ = _call(ld, _CREATE2, _ref_var(ld), _l(_c(:alias, _v())))
     @test !ok && _formal(ld) == ["instantiation_error"]
-    @test length(ts.queue_refs) == n && !LK.holdsLock(gd, LK.L_THREAD)
+    @test length(ts.queue_refs) == n && lk_lock_free(gd, LK.L_THREAD)
     # unknown options are ignored (swipl: [bad] and [unknown(1)] give a queue)
     ok, _ = _call(ld, _CREATE2, _ref_var(ld), _l(_a(:bad)))
     @test ok && length(ts.queue_refs) == n + 1
@@ -247,7 +247,7 @@ end
     )
         ok, _ = _call(ld, f, args...)
         @test !ok && _formal(ld) == ["existence_error", "message_queue", "nosuch"]
-        @test !LK.holdsLock(gd, LK.L_THREAD)
+        @test lk_lock_free(gd, LK.L_THREAD)
     end
     # an unbound queue: instantiation_error
     for (f, args) in (
@@ -353,7 +353,7 @@ end
     ok, _ = _call(ld, _DESTROY, qv)
     f = _formal(ld)
     @test !ok && f !== nothing && f[1:2] == ["existence_error", "message_queue"]
-    @test !LK.holdsLock(gd, LK.L_THREAD)
+    @test lk_lock_free(gd, LK.L_THREAD)
 end
 
 @testset "THR-T6 r06: a waiting thread is woken, a destroyed queue found by the waiter (pl-thread.c:5819-5826, 6150-6170)" begin
@@ -387,7 +387,7 @@ end
     ok, _ = _call(ld, _DESTROY, _i(2))
     @test !ok && _formal(ld) == ["permission_error", "destroy", "message_queue", "<other>"]    # swipl: message_queue_destroy(1) names the culprit 1
     @test !tq.destroyed && tq.initialized && !islocked(tq.mutex) &&
-        !LK.holdsLock(gd, LK.L_THREAD)
+        lk_lock_free(gd, LK.L_THREAD)
     # send by alias, peek by id, get by alias
     ok, _ = _call(ld, _SEND2, _a(:worker), _c(:job, _i(1)))
     @test ok && tq.size == 1

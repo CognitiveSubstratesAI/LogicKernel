@@ -21,8 +21,8 @@ MUTANTS = [
     dict(id="CPPX-A1 count 0 rows", file=F, targets=T,
          old="for i in 1:count\n", new="for i in 1:count - 1\n"),
     dict(id="CPPX-S1 throw does not raise", file=F, targets=T,
-         old='a == throw_ && return PL_domain_error(ld, "no_throw", elem)',
-         new='a == throw_ && return false'),
+         old='_dl_atom_is(T, a, :throw) && return PL_domain_error(ld, "no_throw", elem)',
+         new='_dl_atom_is(T, a, :throw) && return false'),
     dict(id="CPPX-I1 the extension has another name", file="src/pl-load.jl", targets=T,
          old='("test_ffi", install_test_ffi)', new='("test_ffj", install_test_ffi)'),
 ]

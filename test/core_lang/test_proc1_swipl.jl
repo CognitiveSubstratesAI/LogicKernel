@@ -10,9 +10,8 @@
 #     the kernel FAILS (src/pl-proc.jl pl_foreign_predicate_source2_va, src/os/pl-cstack.jl). The kernel's expected line is
 #     `_P1_KERNEL_DIFF`'s, swipl's the pin's; a checklist item (docs/architecture.md): the day a foreign function has a name to print,
 #     the two rows become equal and the table empties (the `@test` that it is not empty is deleted).
-#   * `$local_definitions`/2 is registered only under O_ENGINES (pl-proc.c:4426-4428): test/db/test_thread_local_off_swipl.jl (tl20) pins it
-#     unknown on the kernel, so it is not run through the program; the function is called directly (swipl 10.1.20: `[main-2]` for a
-#     thread-local predicate with two clauses, `[]` for none, no for a predicate that is not thread-local or unknown).
+#   * `$local_definitions`/2 is registered since THR-T14 (O_ENGINES, pl-proc.c:4426-4428); the function is called directly (swipl
+#     10.1.20: `[main-2]` for a thread-local predicate with two clauses, `[]` for none, no for a predicate that is not thread-local or unknown).
 #   * White-box rows for the functions Prolog cannot reach: activePredicate, importDefinitionModule (the warning goes to the error stream:
 #     its text is not captured, the answer and the shared counts are), reconsultFinalizePredicate (its caller is endReconsult, src/pl-srcfile.jl; the expected values are derived from the C at 18168e629eab, pl-proc.c reconsultFinalizePredicate), checkDefinition,
 #     `$check_procedure`/1 and `$check_definition`/1 (not registered: O_MAINTENANCE/O_DEBUG).
@@ -313,7 +312,8 @@ function _p1_add!(
     proc.definition === def || error("the head names another predicate")
     cl = LK.compileClause(gd, ld, head, body, proc, LK.MODULE_user(gd))
     cl === nothing && error("compileClause refused the clause")
-    LK.assertDefinition!(gd, ld, def, cl, LK.CL_END)
+    # the calling thread's instance of a thread-local predicate (pl-comp.c assert_term: `def = getProcDefinition(proc)`)
+    LK.assertDefinition!(gd, ld, LK.getProcDefinition(gd, ld, proc), cl, LK.CL_END)
     return cl
 end
 "The text of the messages collected on `ld` since `n` of them."
@@ -374,9 +374,13 @@ end
     p = LK.isCurrentProcedure(key(:p1_rq01), 1, LK.MODULE_user(gd))
     @test p !== nothing && !LK.isDefinedProcedure(gd, p)
     @test LK.isCurrentProcedure(key(:p1_rq03), 1, LK.MODULE_user(gd)) !== nothing
-    # a procedure visible from user (system's `$require`/1) is not made again in user
-    @test LK.isCurrentProcedure(key("\$require"), 1, LK.MODULE_user(gd)) === nothing
-    @test LK.isCurrentProcedure(key("\$require"), 1, LK.MODULE_system(gd)) !== nothing
+    # a procedure visible from user (system's `$require`/1) is not DEFINED again in user: the compiler makes the procedure
+    # of a body goal that is not ISO (pl-comp.c lookupBodyProcedure; swipl: '$c_current_predicate'(_, user:'$require'(_))
+    # fails before a clause of user calls it and succeeds after), and the call links the system's definition into it
+    # (pl-proc.c autoImport)
+    p = LK.isCurrentProcedure(key("\$require"), 1, LK.MODULE_user(gd))
+    sys = LK.isCurrentProcedure(key("\$require"), 1, LK.MODULE_system(gd))
+    @test p !== nothing && sys !== nothing && p.definition === sys.definition
     # a defined user predicate is left alone: its definition is the same object
     s = LK.isCurrentProcedure(key(:p1_s), 1, LK.MODULE_user(gd))
     @test s !== nothing && LK.isDefinedProcedure(gd, s)
@@ -447,14 +451,14 @@ end
     @test LK.global_generation(gd) == gen2 && (defB.flags & LK.P_MODIFIED) != 0
 end
 
-@testset "\$local_definitions/2: written, not registered (swipl: [main-2], [], no)" begin
+@testset "\$local_definitions/2 (swipl: [main-2], [], no)" begin
     T = _P1
     gd, ld = _P1_GD, _P1_LD
     ctx = LK.foreign_context{T}(LK.FRG_FIRST_CALL, UInt(0), nothing)
-    a(x) = lk_sym(T, x)
-    @test LK.isCurrentProcedure(
+    a(x) = lk_sym(T, Symbol(x))
+    @test LK.isCurrentProcedure(                        # registered since THR-T14 (pl-proc.c:4427)
         sym_key(a("\$local_definitions")), 2, LK.MODULE_system(gd)
-    ) === nothing
+    ) !== nothing
     def = _p1_def(gd, :p1_tl)
     @test LK.setThreadLocalDefinition!(ld, def, true)
     _p1_add!(gd, ld, def, _p1_e(T, :p1_tl, a(:a)))
@@ -543,6 +547,10 @@ end
     swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
     if swipl === nothing
         @info "PROC LIVE CHECK NOT RUN: `swipl` is not on PATH (tools/run_tests.sh and CI run it)"
+        # without swipl the pins are all there is: the load line `ok`, then one line per case, in order
+        @test _P1_PINNED[1] == "ok"
+        @test [first(split(l, " ")) for l in _P1_PINNED[2:end]] ==
+            ["t_$id" for (id, _) in _P1_CASES]
     else
         f, names = _p1_file()
         @test _p1_swipl_lines(f, names) == _P1_PINNED

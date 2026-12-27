@@ -5,17 +5,21 @@
 # battery's.
 # TARGETS (audit D-0238): the five functions have NO caller in src/ and none in another test file (`git grep -n 'do_undo\|findStartChoice
 # \|dbg_except_unwind_ltop\|PL_open_signal_foreign_frame\|PL_query_arguments' -- src test` = the definitions, the manifest rows and
-# test_wam3_swipl.jl), so every mutant reaches [W3] only. The many files that call `Undo!` exercise `Undo!`, whose body no mutant here
+# test_wam3_swipl.jl), so every mutant reached [W3] only when this was written. The many files that call `Undo!` exercise `Undo!`, whose body no mutant here
 # changes: `do_undo`'s one statement is the mutated code. Their callers (the debugger's arms, dispatch_signal) come with later steps:
 # TARGETS grows then.
 # NO MUTANT CAN LOOP FOREVER: findStartChoice's `ch = c.parent` (the step of its walk) and dbg_except_unwind_ltop's `fli_context` step are
 # mutated only to forms that END a walk early (`ch = 0`, `while` -> `if`), never to a form that stops advancing.
+# S13MUT21: true of the mutated walk, not of what follows it: a fli_context left on a dropped record is that record's own parent when the next
+# frame opens, and [W3] opens one (TIMEOUT in CI). Those two rows have a check of their own with nothing after it, [M21].
 # NOT MUTATED (the test does not reach them, a gap and not an equivalent): the synchronous arm of PL_open_signal_foreign_frame that
 # grows the local stack and its refusal (`growLocalSpace` with a forged `lTop`); dbg_except_unwind_ltop's strict `>` (a foreign frame
 # at exactly `lTop`) and its `fli_context != 0` end test (the walk ends on a frame below `lTop` first); the `QID_MAGIC` test.
 W3 = "test/core_lang/test_wam3_swipl.jl"
 T = [W3]
-TARGETS = sorted(set(T))   # the baseline's (mutate_ci.py plan reads TARGETS): the union
+M19 = ["test/core_lang/test_s13mut19.jl"]   # PL_open_signal_foreign_frame alone, the frame not closed: closing it ends the process under the fault
+M21 = ["test/core_lang/test_s13mut21.jl"]   # one unwind, no frame opened after it: a stale fli_context becomes its own parent, an endless walk
+TARGETS = sorted(set(T + M19 + M21))   # the baseline's (mutate_ci.py plan reads TARGETS): the union
 F = "src/pl-wam.jl"
 
 
@@ -87,9 +91,9 @@ MUTANTS = [
     m("WAM3-dbg-ltop-assigned-without-drop (KILL the first row: the records above lTop stay counted)", DBG_SET,
       "    ld.lTop = e_top                                 # lTop = e_top;\n"),
     m("WAM3-dbg-one-frame-left (KILL the first row: only the newest foreign frame above lTop is left)", DBG_WALK,
-      DBG_WALK.replace("    while ", "    if ")),
+      DBG_WALK.replace("    while ", "    if "), targets=M21),
     m("WAM3-dbg-no-fli-walk (KILL the first and second rows: fli_context stays on a dropped frame)", DBG_WALK,
-      DBG_WALK.replace("ld.fli_context != 0 && ld.fliframes[ld.fli_context].base > ld.lTop", "false")),
+      DBG_WALK.replace("ld.fli_context != 0 && ld.fliframes[ld.fli_context].base > ld.lTop", "false"), targets=M21),
     # ---- PL_open_signal_foreign_frame
     m("WAM3-sig-margin-swapped (KILL the signal rows: the synchronous frame is MAXARITY above)", SIG_MARGIN,
       SIG_MARGIN.replace("sync ? 0 : MAXARITY", "sync ? MAXARITY : 0")),
@@ -109,7 +113,7 @@ MUTANTS = [
     m("WAM3-sig-ltop-kept (KILL the asynchronous rows: lTop stays below the frame)", SIG_LTOP, SIG_LTOP.replace(
         "    ld.lTop = f.base + SIZEOF_FLIFRAME              # lTop = (LocalFrame)(fr+1);\n", "")),
     m("WAM3-sig-no-context (KILL the asynchronous rows: fli_context stays on the outer frame)", SIG_LTOP,
-      SIG_LTOP.replace("    ld.fli_context = fr\n", "")),
+      SIG_LTOP.replace("    ld.fli_context = fr\n", ""), targets=M19),
     m("WAM3-sig-answers-index (KILL the asynchronous rows: the handle is the record's index)", SIG_LTOP,
-      SIG_LTOP.replace("return f.base", "return fr")),
+      SIG_LTOP.replace("return f.base", "return fr"), targets=M19),
 ]

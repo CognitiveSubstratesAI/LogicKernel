@@ -14,6 +14,7 @@ const _MUTL = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt
     t = LK.PL_new_term_ref(ld)
     @test LK.PL_put_atom(ld, t, LK.mk_sym(_MUTL, :s13mutl_onclose))
     s = LK.Sopen_string(ld, UInt8[], 0, "r")
+    @test LK.getStream(s) === s                         # the context holds its stream as PL_get_stream answers it: locked
     ctx = LK.alloc_range_context(gd, ld, s)
     ctx.onclose = LK.PL_record(ld, t)
     LK.free_range_context(ld, ctx)
@@ -30,7 +31,8 @@ end
     GC.@preserve text begin
         @test LK.append_ev(ld, tail, head, LK.HistEvent(Cint(3), pointer(text)))
     end
-    @test LK.PL_get_name_arity(ld, head) == (LK.mk_sym(_MUTL, :-), 2)
+    name, arity = LK.PL_get_name_arity(ld, head)
+    @test lk_eq(name, LK.mk_sym(_MUTL, :-)) && arity == 2
 end
 
 # test_s13mutl_rdf.out is /usr/local/bin/swipl 10.1.12 (its semweb library) on test_s13mutl_rdf.pl, one process per row (all

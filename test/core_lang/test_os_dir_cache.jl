@@ -19,7 +19,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _OS = lk_term_type(Union{Int64, Float64, String})
+const _OS = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 function _fixture(b::String)
     mkpath(joinpath(b, "real", "sub"))

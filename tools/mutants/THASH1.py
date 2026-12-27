@@ -448,3 +448,8 @@ MUTANTS = [
          old="            v = int64_value(p)\n            if TH_MININLINEINT <= v <= TH_MAXINLINEINT",
          new="            v = int64_value(p)\n            if TH_MININLINEINT <= v"),
 ]
+
+# Every file a mutant above names is run by the baseline (the target rule of tools/mutate_ci.py).
+TARGETS = TARGETS + [
+    "test/core_lang/test_s13divprims_swipl.jl",
+]

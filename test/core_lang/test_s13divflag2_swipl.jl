@@ -87,8 +87,9 @@ end
 
 if _DF2_SWIPL !== nothing
     @testset "the pinned values are swipl's (live)" begin
+        # no goal that autoloads: with file names in lower case swipl looks for library/index.pl, which an installation has as INDEX.pl
         goal =
-            "forall(member(F, [$(join(_DF2_FLAGS, ","))]), " *
+            "forall(($(join(("F = " * f for f in _DF2_FLAGS), " ; "))), " *
             "(current_prolog_flag(F, X) -> writeln(X) ; writeln(none)))"
         for (opts, want) in _DF2_ROWS
             cmd = `$_DF2_SWIPL $opts -q -f none -F none -g $goal -g halt`

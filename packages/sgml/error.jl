@@ -38,9 +38,9 @@ function sgml2pl_error(
     gd = _query_gd(ld)
     fid = PL_open_foreign_frame(ld)
     fid == 0 && return false
-    except = new_term_ref(ld)
-    formal = new_term_ref(ld)
-    swi = new_term_ref(ld)
+    except = PL_new_term_ref(ld)
+    formal = PL_new_term_ref(ld)
+    swi = PL_new_term_ref(ld)
     rc = if id == SGML_ERR_TYPE
         if PL_is_variable(ld, arg) && what != "variable"
             PL_unify_atom_chars(ld, formal, codeunits("instantiation_error"))
@@ -90,9 +90,9 @@ function sgml2pl_error(
     gd = _query_gd(ld)
     fid = PL_open_foreign_frame(ld)
     fid == 0 && return false
-    except = new_term_ref(ld)
-    formal = new_term_ref(ld)
-    swi = new_term_ref(ld)
+    except = PL_new_term_ref(ld)
+    formal = PL_new_term_ref(ld)
+    swi = PL_new_term_ref(ld)
     msg = ""
     rc = if id == SGML_ERR_FAIL
         PL_unify_term(gd, ld, formal,
@@ -133,9 +133,9 @@ function sgml2pl_error(
     gd = _query_gd(ld)
     fid = PL_open_foreign_frame(ld)
     fid == 0 && return false
-    except = new_term_ref(ld)
-    formal = new_term_ref(ld)
-    swi = new_term_ref(ld)
+    except = PL_new_term_ref(ld)
+    formal = PL_new_term_ref(ld)
+    swi = PL_new_term_ref(ld)
     rc = PL_unify_term(gd, ld, formal,
         PL_FUNCTOR_CHARS, codeunits("miscellaneous"), 1,
         PL_CHARS, codeunits(what))

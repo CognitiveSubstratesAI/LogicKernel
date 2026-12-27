@@ -4,12 +4,13 @@
 W31 = "test/library/test_s13rdf31_wb.jl"
 P32 = "test/library/test_s13rdf32_swipl.jl"
 P34 = "test/library/test_s13rdf34_swipl.jl"
-TARGETS = [W31, P32, P34]
+M17 = "test/core_lang/test_s13mut17.jl"
+TARGETS = [W31, P32, P34, M17]
 D = "packages/semweb/rdf_db.jl"
 A = "packages/semweb/rdf_db_admin.jl"
 
 MUTANTS = [
-    dict(id="DIVSEM4-1 an inverse search on the subject keeps its index", file=D, targets=TARGETS,
+    dict(id="DIVSEM4-1 an inverse search on the subject keeps its index", file=D, targets=[M17],
          old="    BY_O,                                       # BY_S\n",
          new="    BY_S,                                       # BY_S\n"),
     dict(id="DIVSEM4-2 transitive/1 with no Boolean closes the query", file=A, targets=TARGETS,

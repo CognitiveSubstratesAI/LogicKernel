@@ -248,7 +248,7 @@ end
         @test ld.IO_streams[LK.SNO_PROTOCOL + 1] === nothing
         # a stream made after it: the current locale (the open_null_stream/1 creator)
         s2 = LK.Snew(nothing, LK.SIO_NBUF | LK.SIO_OUTPUT | LK.SIO_TEXT, LK.Snullfunctions)
-        @test s2.locale === nothing                              # `Snew` has no engine: its creators call initStreamLocale
+        @test s2.locale === nothing                              # `Snew` sets no locale (DIVERGES there): its creators call initStreamLocale
         @test LK.initStreamLocale(ld, s2)
         @test loc_eq(s2.locale, want)
         @test loc_eq(LK.Ssetlocale(s2, nothing), want)           # the old locale is returned

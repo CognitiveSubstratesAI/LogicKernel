@@ -14,7 +14,7 @@
 # EQUIVALENT, with the code reason: FLIGAP1-AH12 and FLIGAP1-IH8 (`===` to `==` on two functions: Base's `==` of two Functions is `===`).
 # Rows that may survive and why (a survivor is read, not auto-accepted):
 #   * FLIGAP1-CT9 / FLIGAP1-UT8 (the final "not in any foreign frame" error dropped): killed only by the guarded testset row that reads the position
-#     just above lTop; when `ld.lTop >= ld.lMax` or `>= length(ld.slots)` that row does not run and these two survive.
+#     0, below the foreign frame (the check is against lTop since S13CIFIX18).
 #   * FLIGAP1-BR2 (`b === nothing && return FFALSE` answers true): killed only by an aaNN row whose argument is no blob (aa66 `blob_released(_)`,
 #     aa67 `blob_released(1)`): a survivor means the program's rows did not run through the mutated function.
 # NOT COVERED BY ANY ROW (and by no test either: they need a running foreign predicate, an open query or a boot): in_foreign_argv, in_query_arguments,
@@ -42,7 +42,7 @@ HEAD_UT = (
     "function check_user_term_t(ld::PL_local_data{T}, t::Int)::Nothing where {T}\n"
     "    p = t                                                   # Word p = valTermRef(t)\n"
 )
-RANGE = "    if !(p >= 0 && p < ld.lMax && p < length(ld.slots))     # !onStack(local, p)\n"
+RANGE = "    if !(p >= 0 && p < ld.lTop)                             # !onStack(local, p)\n"
 FREED = '    if ld.slots[p + 1] == word(builtin_atom("term_t_free")) # *p == ATOM_term_t_free\n        PL_api_error_noreturn(ld, "invalid term_t $t (freed)")\n    end\n\n'
 FREED_CT = FREED + "    (in_foreign_argv"
 FREED_UT = FREED + "    in_foreign_frame(ld, p) != 0 && return nothing"
@@ -147,18 +147,18 @@ MUTANTS = [
          old=IF_CALL,
          new="        nothing                                             # (*h->function)(argc, argv)\n        i += 1"),
     # ── check_term_t ──
-    dict(id="FLIGAP1-CT1 check_term_t accepts the position lMax (KILL FG: check_term_t, t = lMax is out of range)",
+    dict(id="FLIGAP1-CT1 check_term_t accepts the position lTop (KILL FG: check_term_t, t = lTop is out of range)",
          file=FLI, targets=[FG, F11],
          old=HEAD_CT + RANGE,
-         new=HEAD_CT + "    if !(p >= 0 && p <= ld.lMax && p < length(ld.slots))    # !onStack(local, p)\n"),
+         new=HEAD_CT + "    if !(p >= 0 && p <= ld.lTop)    # !onStack(local, p)\n"),
     dict(id="FLIGAP1-CT2 check_term_t accepts the position -1 (KILL FG: check_term_t, t = -1 is out of range)",
          file=FLI, targets=[FG, F11],
          old=HEAD_CT + RANGE,
-         new=HEAD_CT + "    if !(p >= -1 && p < ld.lMax && p < length(ld.slots))    # !onStack(local, p)\n"),
-    dict(id="FLIGAP1-CT3 check_term_t skips the range test (KILL FG: check_term_t, t = -1 / lMax raise nothing or another error)",
+         new=HEAD_CT + "    if !(p >= -1 && p < ld.lTop)    # !onStack(local, p)\n"),
+    dict(id="FLIGAP1-CT3 check_term_t skips the range test (KILL FG: check_term_t, t = -1 / lTop raise nothing or another error)",
          file=FLI, targets=[FG, F11],
          old=HEAD_CT + RANGE,
-         new=HEAD_CT + "    if false && !(p >= 0 && p < ld.lMax && p < length(ld.slots))   # !onStack(local, p)\n"),
+         new=HEAD_CT + "    if false && !(p >= 0 && p < ld.lTop)   # !onStack(local, p)\n"),
     dict(id="FLIGAP1-CT4 check_term_t raises for a reference that is NOT freed (KILL FG: check_term_t, t2 after the free of t1 is fine)",
          file=FLI, targets=[FG],
          old=FREED_CT,
@@ -175,23 +175,23 @@ MUTANTS = [
          file=FLI, targets=[FG, F11],
          old="in_query_arguments(ld, p)) &&\n        return nothing\n\n    PL_api_error_noreturn(",
          new="in_query_arguments(ld, p)) && nothing\n\n    PL_api_error_noreturn("),
-    dict(id="FLIGAP1-CT8 check_term_t returns for a reference in no frame (KILL FG: check_term_t, the position above lTop raises 'not in any foreign frame')",
+    dict(id="FLIGAP1-CT8 check_term_t returns for a reference in no frame (KILL FG: check_term_t, the position 0 raises 'not in any foreign frame')",
          file=FLI, targets=[FG],
          old="(in_foreign_argv(ld, p) || in_foreign_frame(ld, p) != 0 || in_query_arguments(ld, p)) &&\n        return nothing\n\n    PL_api_error_noreturn(",
          new="(in_foreign_argv(ld, p) || in_foreign_frame(ld, p) != 0 || in_query_arguments(ld, p)) &&\n        return nothing\n\n    return nothing; PL_api_error_noreturn("),
     # ── check_user_term_t ──
-    dict(id="FLIGAP1-UT1 check_user_term_t accepts the position lMax (KILL FG: check_user_term_t, t = lMax is out of range)",
+    dict(id="FLIGAP1-UT1 check_user_term_t accepts the position lTop (KILL FG: check_user_term_t, t = lTop is out of range)",
          file=FLI, targets=[FG, F11],
          old=HEAD_UT + RANGE,
-         new=HEAD_UT + "    if !(p >= 0 && p <= ld.lMax && p < length(ld.slots))    # !onStack(local, p)\n"),
+         new=HEAD_UT + "    if !(p >= 0 && p <= ld.lTop)    # !onStack(local, p)\n"),
     dict(id="FLIGAP1-UT2 check_user_term_t accepts the position -1 (KILL FG: check_user_term_t, t = -1 is out of range)",
          file=FLI, targets=[FG, F11],
          old=HEAD_UT + RANGE,
-         new=HEAD_UT + "    if !(p >= -1 && p < ld.lMax && p < length(ld.slots))    # !onStack(local, p)\n"),
-    dict(id="FLIGAP1-UT3 check_user_term_t skips the range test (KILL FG: check_user_term_t, t = -1 / lMax raise nothing or another error)",
+         new=HEAD_UT + "    if !(p >= -1 && p < ld.lTop)    # !onStack(local, p)\n"),
+    dict(id="FLIGAP1-UT3 check_user_term_t skips the range test (KILL FG: check_user_term_t, t = -1 / lTop raise nothing or another error)",
          file=FLI, targets=[FG, F11],
          old=HEAD_UT + RANGE,
-         new=HEAD_UT + "    if false && !(p >= 0 && p < ld.lMax && p < length(ld.slots))   # !onStack(local, p)\n"),
+         new=HEAD_UT + "    if false && !(p >= 0 && p < ld.lTop)   # !onStack(local, p)\n"),
     dict(id="FLIGAP1-UT4 check_user_term_t raises for a reference that is NOT freed (KILL FG: check_user_term_t, t2 after the free of t1 is fine)",
          file=FLI, targets=[FG],
          old=FREED_UT,
@@ -208,7 +208,7 @@ MUTANTS = [
          file=FLI, targets=[FG, F11],
          old="    in_foreign_frame(ld, p) != 0 && return nothing\n\n    PL_api_error_noreturn(",
          new="    in_foreign_frame(ld, p) != 0 && nothing\n\n    PL_api_error_noreturn("),
-    dict(id="FLIGAP1-UT8 check_user_term_t returns for a reference in no frame (KILL FG: check_user_term_t, the position above lTop raises 'not in any foreign frame')",
+    dict(id="FLIGAP1-UT8 check_user_term_t returns for a reference in no frame (KILL FG: check_user_term_t, the position 0 raises 'not in any foreign frame')",
          file=FLI, targets=[FG],
          old=UCHAIN,
          new=UCHAIN.replace("\n\n    PL_api_error_noreturn(", "\n\n    return nothing; PL_api_error_noreturn(")),

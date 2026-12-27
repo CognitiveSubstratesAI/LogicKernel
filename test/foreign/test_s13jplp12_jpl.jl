@@ -5,6 +5,7 @@
 # The last testset needs a JDK: without one it FAILS with the name of what is missing, it is never passed over.
 # NOT RUN when written (edit-only): no verdict.
 using Test, LogicKernel
+const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
@@ -12,12 +13,14 @@ include(joinpath(@__DIR__, "..", "library", "pk_tests_runner.jl"))
 include(joinpath(@__DIR__, "..", "library", "jpl_test_classes.jl"))
 const _JPLP = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
+# `shlib:`: jpl.pl loads with library(shlib), whose table holds the entry (shlib.pl:498). In a kernel with static extensions `user` sees
+# the system predicate of the same name (boot/syspred.pl:584) first, over the table of use_foreign_library/1.
 const _JPLP_PL = """
 :- use_module(library(jpl)).
 t_loaded :-
     current_predicate(jpl:jni_func/2), current_predicate(jpl:jni_void/5),
     current_predicate(jpl:jni_get_default_jvm_opts/1), current_predicate(jpl:jpl_c_lib_version/4),
-    current_foreign_library(foreign(libjpl), jpl).
+    shlib:current_foreign_library(foreign(libjpl), Public), Public = [_|_].
 t_extension :-
     '\$activate_static_extension'(jpl), current_predicate(jni_ensure_jvm/0).
 t_syntax :- jpl_call('org.jpl7.fli.Prolog', get_syntax, [], S), S == 203.

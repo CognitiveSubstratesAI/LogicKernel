@@ -719,29 +719,39 @@ function _ip_kernel(path::String, konly::String, names::Vector{String})
         LK.PL_close_foreign_frame(ld, fid)
         push!(out, "$name" * join(" " .* sols))
     end
-    return out
+    return out, ld
 end
 
 # Known difference: the bucket counts of these rows. hashIndex follows the sync target, which drops the mask bits of a key first
 # (af9e2e7e pl-index.c:188 `key >>= CELL_VAL_SHIFT`, commit bb4ccf71); swipl 10.1.20 does not, so perfect_size sees other
 # collisions. The table holds our exact `ln_buckets` values in the order of the row; every other part of the row is
-# compared with swipl's. The rows go when the pins come from a swipl with that commit (ipc20, ipc21 and ipsc23 index
-# atoms, so their values also depend on the atom numbers).
+# compared with swipl's. The rows go when the pins come from a swipl with that commit.
 const _IP_TARGET_HASH = Dict{String, Vector{Int}}(
     "t_ipc01" => [1],                  # swipl 10.1.20: 2
     "t_ipc02" => [1],                  # swipl 10.1.20: 2
     "t_ipc17" => [5, 3, 3],            # swipl 10.1.20: 5, 2, 2
     "t_ipc19" => [5, 3],               # swipl 10.1.20: 5, 2
-    "t_ipc20" => [5, 0],               # swipl 10.1.20: 4, 0
-    "t_ipc21" => [5],                  # swipl 10.1.20: 4
     "t_ipc22" => [5, 3, 3],            # swipl 10.1.20: 5, 2, 2
     "t_ipc23" => [5, 3, 3],            # swipl 10.1.20: 5, 2, 2
-    "t_ipsc19" => [5, 3, 3],           # swipl 10.1.20: 5, 2, 2
-    "t_ipsc23" => [5, 0]              # swipl 10.1.20: 4, 0
+    "t_ipsc19" => [5, 3, 3]            # swipl 10.1.20: 5, 2, 2
 )
-"The pinned line `p`, with our `ln_buckets` values where `_IP_TARGET_HASH` has the row."
-function _ip_target_hash(p::String)::String
-    v = get(_IP_TARGET_HASH, String(first(split(p, ' '))), nothing)
+# These rows index fa/2 on the atoms of its second argument: the count is a function of the atoms' numbers (which slots of the
+# atom table the boot left free), so it is computed from the atoms' words by pl-index.c's rule; the list index behind it has 0.
+const _IP_ATOM_HASH = Dict("t_ipc20" => 2, "t_ipc21" => 1, "t_ipsc23" => 2)     # the row => its indexes
+"pl-index.c perfect_size for the second arguments of fa/2: the lg2, from MSB(6), of the first table of 2<<lg2 <= 32 buckets without a collision."
+function _ip_atom_buckets(ld)::Int
+    ws = [LK._atom_word!(ld, _ips(x)) for x in ("a", "b", "c", "d", "e", "g")]
+    for ln in 2:4
+        allunique(LK.hashIndex(w, UInt32(2) << ln) for w in ws) && return ln
+    end
+    return 5
+end
+"The pinned line `p`, with our `ln_buckets` values where `_IP_TARGET_HASH` or `_IP_ATOM_HASH` (`atom_buckets` first) has the row."
+function _ip_target_hash(p::String, atom_buckets::Int)::String
+    row = String(first(split(p, ' ')))
+    v = get(_IP_TARGET_HASH, row, nothing)
+    haskey(_IP_ATOM_HASH, row) &&
+        (v = Int[atom_buckets; zeros(Int, _IP_ATOM_HASH[row] - 1)])
     v === nothing && return p
     head = "a[" * join(Int.(codeunits("ln_buckets")), ",") * "],i"
     parts = split(p, head)
@@ -759,11 +769,12 @@ end
     path, names = _ip_file(_IP_CASES, joinpath(dir, "indexpreds.pl"))
     konly = joinpath(dir, "indexpreds_konly.pl")
     write(konly, _ip_clauses(_IP_KONLY, konly))
-    kl = _ip_kernel(path, konly, vcat(names, ["t_$(id)" for (id, _) in _IP_KONLY]))
+    kl, ld = _ip_kernel(path, konly, vcat(names, ["t_$(id)" for (id, _) in _IP_KONLY]))
     @test length(kl) == length(_IP_PINNED) + length(_IP_KONLY)
-    @test keys(_IP_TARGET_HASH) ⊆ Set(String(first(split(p, ' '))) for p in _IP_PINNED)
+    @test union(keys(_IP_TARGET_HASH), keys(_IP_ATOM_HASH)) ⊆
+        Set(String(first(split(p, ' '))) for p in _IP_PINNED)
     for (k, pin) in zip(kl, _IP_PINNED)
-        p = _ip_target_hash(pin)
+        p = _ip_target_hash(pin, _ip_atom_buckets(ld))
         haskey(_IP_TARGET_HASH, String(first(split(pin, ' ')))) && @test p != pin     # a row that agrees leaves the table
         k == p || println(stderr, "  ours  ", k, "\n  swipl ", p)
         @test k == p
@@ -799,6 +810,13 @@ end
     @test length(_IP_KONLY) == length(_IP_KONLY_EXPECTED)
 end
 
+"The line `l`; without its `ln_buckets` values where the row is one of `_IP_ATOM_HASH`: they follow the atoms' numbers in swipl's process too."
+function _ip_no_atom_buckets(l::String)::String
+    haskey(_IP_ATOM_HASH, String(first(split(l, ' ')))) || return l
+    head = "a[" * join(Int.(codeunits("ln_buckets")), ",") * "],i"
+    return replace(l, Regex("(\\Q" * head * "\\E)\\d+") => s"\1N")
+end
+
 @testset "the pins are swipl's (live, when swipl is on PATH)" begin
     swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
     @test length(_IP_PINNED) == length(_IP_CASES) + 1
@@ -806,6 +824,7 @@ end
         @info "INDEX-PREDICATE LIVE CHECK NOT RUN: `swipl` is not on PATH here. It runs in tools/run_tests.sh and CI."
     else
         f, names = _ip_file(_IP_CASES, joinpath(mktempdir(), "indexpreds.pl"))
-        @test _ip_swipl_lines(f, names) == _IP_PINNED
+        @test _ip_no_atom_buckets.(_ip_swipl_lines(f, names)) ==
+            _ip_no_atom_buckets.(_IP_PINNED)
     end
 end

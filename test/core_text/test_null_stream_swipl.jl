@@ -7,7 +7,7 @@
 #   * n01-n03, n06: the position of a null stream (`SIO_RECORDPOS`, `Swrite_null` takes every byte): column and line after writes;
 #   * n04, n05: `Sseek_null` (SEEK_SET moves, SEEK_END fails with EINVAL, as seek/4's domain_error shows), `seek(S, 0, current, P)`;
 #   * n07: `flush_output/1` on a null stream, n08: use after `close/1`, n09: the stream's properties (`SIO_NBUF` -> buffer(false),
-#     mode(write), type(text)), n10: reading from the output stream, n11, n13: `write/2` of a non-ASCII text (a column in characters), n12: two calls, two streams.
+#     mode(write), type(text)), n10: reading from the output stream, n14: no `buffer_size/1` (CR1-O2), n11, n13: `write/2` of a non-ASCII text (a column in characters), n12: two calls, two streams.
 #   * f01: `flush_output/0` answers `true` (the current output is flushed).
 # Mutation-tested by tools/mutants/CHEAPROWS.py.
 # UNVERIFIED on the kernel when this file was written (edit-only step): the gate decides.
@@ -86,6 +86,18 @@ function _ns_clauses()
                 _rf("=", R, _rlist(_rv(6), _rv(7), _rv(8))), close_
             )
         ),
+        # n14: SIO_NBUF: no buffer, so no size of one (`buffer(false)` alone is also the answer for a stream without any of the three flags)
+        (
+            _rf("n14", R),
+            _rconj(
+                open_,
+                _rite(
+                    _rf("stream_property", S, _rf("buffer_size", _rv(6))),
+                    _rf("=", R, _rv(6)), _rf("=", R, _rs("none"))
+                ),
+                close_
+            )
+        ),
         # n10: no input from an output stream
         (
             _rf("n10", R),
@@ -137,7 +149,8 @@ const _NS_ROWS = [
     ("n10", "n10([read,stream])"),
     ("n11", "n11(5)"),
     ("n12", "n12(distinct)"),
-    ("n13", "n13(1)")
+    ("n13", "n13(1)"),
+    ("n14", "n14(none)")
 ]
 
 @testset "open_null_stream/1 and flush_output/0 (pl-file.c nullFunctions, flush_output)" begin

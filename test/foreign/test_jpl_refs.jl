@@ -36,7 +36,7 @@ function _jr_new_string(env::Ptr{Cvoid}, p::Ptr{UInt16}, n::Int32)::Ptr{Cvoid}
     for i in 1:n
         push!(_jr_units, unsafe_load(p, i))
     end
-    return Ptr{Cvoid}(0x99)
+    return Ptr{Cvoid}(UInt(0x99))
 end
 _jr_length(env::Ptr{Cvoid}, s::Ptr{Cvoid})::Int32 = Int32(length(_jr_units))
 _jr_chars(env::Ptr{Cvoid}, s::Ptr{Cvoid}, copy::Ptr{UInt8})::Ptr{UInt16} =
@@ -44,10 +44,11 @@ _jr_chars(env::Ptr{Cvoid}, s::Ptr{Cvoid}, copy::Ptr{UInt8})::Ptr{UInt16} =
 _jr_release(env::Ptr{Cvoid}, s::Ptr{Cvoid}, p::Ptr{UInt16})::Cvoid =
     (_jr_released[] += 1; nothing)
 
+# A `@cfunction` signature names no local variable.
+const P = Ptr{Cvoid}
 function _jr_table()::Vector{Ptr{Cvoid}}
     table = fill(C_NULL, 233)
     s = LK.jni_env_slot
-    P = Ptr{Cvoid}
     table[s.CallStaticIntMethodA + 1] = @cfunction(
         _jr_call_int, Int32, (P, P, P, Ptr{UInt64})
     )
@@ -174,7 +175,7 @@ end
     saved = (jpl.hr_table, jpl.hr_add_count, jpl.hr_old_count, jpl.hr_del_count)
     jpl.hr_table = nothing
     @test LK.jni_hr_create(jpl, 2)
-    jpl.hr_table.slots[2] = LK.Hr_Entry(Ptr{Cvoid}(0x50), Int32(1), nothing)
+    jpl.hr_table.slots[2] = LK.Hr_Entry(Ptr{Cvoid}(UInt(0x50)), Int32(1), nothing)
     jpl.hr_table.count = 1
     jpl.hr_add_count, jpl.hr_old_count, jpl.hr_del_count = 3, 4, 5
     @test LK.jni_hr_info_plc(ld, t, 4, _jr_ctx()) == LK.FTRUE
@@ -195,23 +196,27 @@ end
     _jr_with_env() do env
         ld, t = _jr_engine(2)
         jpl = LK.jpl_statics()
-        @test LK.jni_new_string(jpl, env, UInt8[0x61, 0xe9, 0x62], 2) == Ptr{Cvoid}(0x99)
+        @test LK.jni_new_string(jpl, env, UInt8[0x61, 0xe9, 0x62], 2) ==
+            Ptr{Cvoid}(UInt(0x99))
         @test _jr_units == UInt16[0x61, 0xe9]
-        @test LK.jni_new_wstring(jpl, env, UInt32[0x1f600, 0x61], 2) == Ptr{Cvoid}(0x99)
+        @test LK.jni_new_wstring(jpl, env, UInt32[0x1f600, 0x61], 2) ==
+            Ptr{Cvoid}(UInt(0x99))
         @test _jr_units == UInt16[0xd83d, 0xde00, 0x61]
 
         released = _jr_released[]
         @test LK.jni_String_to_atom(jpl, ld, env, C_NULL) === nothing
-        @test LK.jni_String_to_atom(jpl, ld, env, Ptr{Cvoid}(0x99)) == _rs("\U0001f600a")
+        @test lk_eq(
+            LK.jni_String_to_atom(jpl, ld, env, Ptr{Cvoid}(UInt(0x99))), _rs("\U0001f600a")
+        )
         @test _jr_released[] == released + 1
 
-        @test LK.jni_atom_to_String(jpl, ld, env, _rs("abc")) == Ptr{Cvoid}(0x99)
+        @test LK.jni_atom_to_String(jpl, ld, env, _rs("abc")) == Ptr{Cvoid}(UInt(0x99))
         @test _jr_units == UInt16[0x61, 0x62, 0x63]
-        @test LK.jni_atom_to_String(jpl, ld, env, _rs("\u03b1")) == Ptr{Cvoid}(0x99)
+        @test LK.jni_atom_to_String(jpl, ld, env, _rs("\u03b1")) == Ptr{Cvoid}(UInt(0x99))
         @test _jr_units == UInt16[0x3b1]
 
         @test LK.PL_put_atom_chars(ld, t, codeunits("xy"))
-        @test LK.jni_string_to_String(jpl, ld, env, t) == Ptr{Cvoid}(0x99)
+        @test LK.jni_string_to_String(jpl, ld, env, t) == Ptr{Cvoid}(UInt(0x99))
         @test _jr_units == UInt16[0x78, 0x79]
         @test LK.PL_put_integer(ld, t + 1, 1)
         @test LK.jni_string_to_String(jpl, ld, env, t + 1) === nothing

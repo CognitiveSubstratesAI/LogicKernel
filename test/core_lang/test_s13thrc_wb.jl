@@ -236,7 +236,7 @@ if Sys.islinux()
             info.task = current_task()
             @test LK._cputime_since_start(gd, info, false) == 0.0
         end
-        @test !LK.holdsLock(gd, LK.L_THREAD)
+        @test lk_lock_free(gd, LK.L_THREAD)
     end
 
     @testset "R7 two joined threads do not add the time before their start" begin

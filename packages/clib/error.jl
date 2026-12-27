@@ -54,10 +54,10 @@ function pl_error(
     @assert id == CLIB_ERR_ERRNO
     fid = PL_open_foreign_frame(ld)
     fid == 0 && return false                                    # if ( !(fid=PL_open_foreign_frame()) )
-    except = new_term_ref(ld)
-    formal = new_term_ref(ld)
-    swi = new_term_ref(ld)
-    object == 0 && (object = new_term_ref(ld))                  # if ( !object ) object = PL_new_term_ref()
+    except = PL_new_term_ref(ld)
+    formal = PL_new_term_ref(ld)
+    swi = PL_new_term_ref(ld)
+    object == 0 && (object = PL_new_term_ref(ld))                  # if ( !object ) object = PL_new_term_ref()
     msg = Base.Libc.strerror(errno)                             # msg = strerror(err)
 
     if errno == ENOMEM || errno == EAGAIN                       # fork(); might be other resource
@@ -99,9 +99,9 @@ function pl_error(
     @assert id == CLIB_ERR_ARGTYPE
     fid = PL_open_foreign_frame(ld)
     fid == 0 && return false
-    except = new_term_ref(ld)
-    formal = new_term_ref(ld)
-    swi = new_term_ref(ld)
+    except = PL_new_term_ref(ld)
+    formal = PL_new_term_ref(ld)
+    swi = PL_new_term_ref(ld)
 
     if PL_is_variable(ld, actual) && expected != "variable"
         PL_put_atom(ld, formal, mk_sym(T, :instantiation_error))
@@ -132,9 +132,9 @@ function pl_error(
     @assert id == CLIB_ERR_TYPE || id == CLIB_ERR_DOMAIN
     fid = PL_open_foreign_frame(ld)
     fid == 0 && return false
-    except = new_term_ref(ld)
-    formal = new_term_ref(ld)
-    swi = new_term_ref(ld)
+    except = PL_new_term_ref(ld)
+    formal = PL_new_term_ref(ld)
+    swi = PL_new_term_ref(ld)
     if id == CLIB_ERR_TYPE && PL_is_variable(ld, actual) && expected != "variable"
         PL_put_atom(ld, formal, mk_sym(T, :instantiation_error))
     else
@@ -157,11 +157,11 @@ function _clib_raise(
     pred::String, arity::Int, msg::String
 )::Bool where {T}
     if !isempty(pred) || !isempty(msg)
-        predterm = new_term_ref(ld)
-        msgterm = new_term_ref(ld)
+        predterm = PL_new_term_ref(ld)
+        msgterm = PL_new_term_ref(ld)
         if !isempty(pred)
-            name = new_term_ref(ld)
-            num = new_term_ref(ld)
+            name = PL_new_term_ref(ld)
+            num = PL_new_term_ref(ld)
             PL_put_atom(ld, name, mk_sym(T, Symbol(pred)))
             PL_put_integer(ld, num, arity)
             PL_cons_functor(ld, predterm, _err_functor(ld, :/, 2), name, num)
@@ -186,9 +186,9 @@ function pl_error(
     @assert id == CLIB_ERR_EXISTENCE
     fid = PL_open_foreign_frame(ld)
     fid == 0 && return false
-    except = new_term_ref(ld)
-    formal = new_term_ref(ld)
-    swi = new_term_ref(ld)
+    except = PL_new_term_ref(ld)
+    formal = PL_new_term_ref(ld)
+    swi = PL_new_term_ref(ld)
     PL_cons_functor(
         ld, formal, _err_functor(ld, :existence_error, 2),
         _err_atom(ld, mk_sym(T, Symbol(type))), object
@@ -205,9 +205,9 @@ function pl_error(
     @assert id == CLIB_ERR_PERMISSION
     fid = PL_open_foreign_frame(ld)
     fid == 0 && return false
-    except = new_term_ref(ld)
-    formal = new_term_ref(ld)
-    swi = new_term_ref(ld)
+    except = PL_new_term_ref(ld)
+    formal = PL_new_term_ref(ld)
+    swi = PL_new_term_ref(ld)
     PL_cons_functor(
         ld, formal, _err_functor(ld, :permission_error, 3),
         _err_atom(ld, mk_sym(T, Symbol(op))), _err_atom(ld, mk_sym(T, Symbol(objtype))),

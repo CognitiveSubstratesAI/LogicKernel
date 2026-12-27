@@ -6,11 +6,12 @@ TARGETS = [
     "test/core_lang/test_s13trc2_swipl.jl",
     "test/core_lang/test_thread_exit_swipl.jl",
     "test/core_lang/test_trace1c.jl",
+    "test/core_lang/test_s13mut18.jl",
 ]
 W = "src/pl-wam.jl"
 MUTANTS = [
-    dict(id="S13TRC2-1 a PL_Q_CATCH_EXCEPTION query prints too (KILL the CATCH_EXCEPTION testset)",
-         file=W, targets=TARGETS,
+    dict(id="S13TRC2-1 a PL_Q_CATCH_EXCEPTION query prints too (KILL test_s13mut18.jl: beside PL_Q_PASS_EXCEPTION)",
+         file=W, targets=TARGETS[3:],
          old="(ld.queries[QueryFromQid(ld, QID)].flags & PL_Q_CATCH_EXCEPTION) == 0   # isoff(",
          new="(ld.queries[QueryFromQid(ld, QID)].flags & PL_Q_CATCH_EXCEPTION) >= 0   # isoff("),
     dict(id="S13TRC2-2 a caught ball is taken for the uncaught one (KILL rows 1, 8)",
@@ -40,8 +41,8 @@ MUTANTS = [
          new="                end\n            elseif"),
     dict(id="S13TRC2-8 unhandled_exception does not mark the ball printed (KILL row 13: printed again)",
          file=W, targets=TARGETS,
-         old="                PL_put_term(ld, ld.exception_printed, ld.exception_term)\n            end\n            @LOAD_REGISTERS(QID)\n",
-         new="            end\n            @LOAD_REGISTERS(QID)\n"),
+         old="                PL_put_term(ld, ld.exception_printed, ld.exception_term)\n            end\n            bt_mfid != 0 &&",
+         new="            end\n            bt_mfid != 0 &&"),
     dict(id="S13TRC2-9 retry at the exception port is ignored (KILL row 12: no second call)",
          file=W, targets=TARGETS,
          old="        if bt_action == PL_TRACE_ACTION_RETRY       # switch( action )\n",

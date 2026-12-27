@@ -21,7 +21,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the topics ride the term layer only through the term references and PL_error: src/pl-debug.jl, src/pl-error.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _M1 = lk_term_type(Union{Int64, Float64, String})
+const _M1 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 """
 A database, its local data and a foreign frame. The halting rows need the BOOTED database (`PL_global_data{T}()`, as test_halt_swipl.jl's

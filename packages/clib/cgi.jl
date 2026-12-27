@@ -15,7 +15,7 @@
 #   (3) the predicate uses the `PL_FA_VARARGS` convention (`t0, ac, ctx`) where upstream registers flags 0;
 #   (4) the library is reached by the static-extension route, not by a shared object.
 
-# ORIGINAL: C's `isdigit` in the C locale.
+# Not a port: C's `isdigit` in the C locale.
 "Whether the byte `c` is a decimal digit."
 _cgi_isdigit(c::UInt8)::Bool = UInt8('0') <= c <= UInt8('9')
 
@@ -66,8 +66,8 @@ function add_to_form(
     ld::PL_local_data{T}, name::AbstractVector{UInt8}, value::AbstractVector{UInt8},
     tail::term_t
 )::Bool where {T}
-    head = new_term_ref(ld)
-    val = new_term_ref(ld)
+    head = PL_new_term_ref(ld)
+    val = PL_new_term_ref(ld)
     if isnumber(value)
         rc = unify_number(ld, val, value)
     else

@@ -63,7 +63,7 @@ end
     @test LK._snapshot_id(ld, ss.symbol) == ss.id
 end
 
-@testset "no acquire hook, and no symbol field where upstream's is never read" begin
+@testset "no acquire hook" begin
     for t in (
         LK.dbenv_blob, LK.db_blob, LK.pcre2_blob, LK.snap_blob,
         LK.crypto_hash_context_type, LK.crypto_curve_type
@@ -71,5 +71,5 @@ end
         @test t.acquire === nothing
     end
     @test LK.archive_blob.acquire === LK.ar_w_acquire_cb
-    @test !hasfield(LK.crypto_hash_context, :atom)
+    @test hasfield(LK.crypto_hash_context, :atom)       # read by crypto4pl.c:602-676
 end

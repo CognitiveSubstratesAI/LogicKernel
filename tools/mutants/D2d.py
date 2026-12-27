@@ -203,3 +203,9 @@ end
          old='''        ref.flags &= ~R_DBREF ''',
          new='''        nothing '''),
 ]
+
+# Every file a mutant above names is run by the baseline (the target rule of tools/mutate_ci.py).
+TARGETS = TARGETS + [
+    "test/core_lang/test_s13blobrel_wb.jl",
+    "test/core_lang/test_rec1_swipl.jl",
+]

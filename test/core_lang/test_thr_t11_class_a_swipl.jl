@@ -153,7 +153,7 @@ end
     info = _spawn(gd, ld, _rs("t11_run"), "t11a")
     @test _got(ld, "t11_started")                               # the catch/3 is installed and the thread is in its loop
     ok, _ = _call(ld, _SIGNAL, _rs("t11a"), _stopgoal("t11_ran"))
-    @test ok && !LK.holdsLock(gd, LK.L_THREAD)
+    @test ok && lk_lock_free(gd, LK.L_THREAD)
     @test _got(ld, "t11_ran")                                   # the goal ran in the thread's engine, between two calls of the loop
     @test _ended(info)                                          # its throw unwound t11_loop to the catch/3 of t11_run
     ok, t1 = _call(ld, _JOIN, _rs("t11a"), _ref_var(ld))

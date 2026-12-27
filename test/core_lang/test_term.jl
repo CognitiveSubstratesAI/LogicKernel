@@ -22,7 +22,7 @@ using LogicKernel: is_variant_ptr
 
 # TERM TYPES PER CHUNK: ALL — the term layer: src/pl-prims.jl, src/pl-variant.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _TT = lk_term_type(Union{Int64, Float64, String})
+const _TT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _ta(x::Symbol) = lk_sym(_TT, x)
 _tc(f::Symbol, xs::_TT...) = mk_expr(_TT, _TT[_ta(f), xs...])
 let n = UInt64(0)

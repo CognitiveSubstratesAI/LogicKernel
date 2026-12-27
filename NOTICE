@@ -94,11 +94,12 @@ The benchmark programs under bench/programs/*.pl are copied unchanged from SWI-P
 set (https://github.com/SWI-Prolog/bench); each keeps its own header.
 
 =====================================================================================================
-swipl-devel app/, boot/ and library/ — vendored unchanged
+swipl-devel app/, boot/, library/ and tests/ — vendored unchanged
 https://github.com/SWI-Prolog/swipl-devel
 =====================================================================================================
 
-vendor/swipl-devel/app/, vendor/swipl-devel/boot/ and vendor/swipl-devel/library/ are SWI-Prolog's own files at the
+vendor/swipl-devel/app/, vendor/swipl-devel/boot/, vendor/swipl-devel/library/ and vendor/swipl-devel/tests/ (the test
+files this repository runs, not all of them) are SWI-Prolog's own files at the
 swipl-devel commit tools/SWIPL_VERSION pins (vendor/swipl-devel/PIN) — copied READ-ONLY: every file
 is upstream's, byte for byte (test/test_vendored_swipl.jl holds each to upstream's blob id,
 tools/swipl_vendor_blobs.txt). Each file keeps its own header and copyright lines. The five INDEX.pl

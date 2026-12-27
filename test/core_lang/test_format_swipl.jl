@@ -555,20 +555,20 @@ end
 
 # KNOWN DIFFERENCE: C undefined behaviour (size_t underflow / reads past the buffer). Rows whose swipl answer is not reproducible,
 # so no live comparison: (id, goal, the kernel's answer, what swipl 10.1.19 does, observed by the reader of FMT-READ.md in the audit channel).
-#   u01 `~-1s`: pl-fmt.c:784-806 sets `arg = 0` for a negative count but leaves `txt.length` whole, then pads
-#       `for (size_t i = arg - txt.length; ...)`, an unsigned underflow: swipl prints `abc` and then spaces without end (no `|`).
+#   (`~-1s` of a text that is not empty has no row: pl-fmt.c:784-806 sets `arg = 0` for a negative count but leaves `txt.length` whole,
+#       then pads `for (size_t i = arg - txt.length; ...)`, unsigned: swipl and the kernel both print `abc` and then spaces without
+#       end. The empty text, which ends, is a row of test_s13write5_wb.jl.)
 #   u02 `~25d` of 2**64 (20 digits): formatInteger's V_MPZ branch reads before the digit buffer when the fraction-digit count
 #       exceeds the digit count: swipl prints stack garbage, different bytes on every run (3 runs, 3 answers); the kernel pads zeros.
 const _FM_UB = [
-    ("u01", raw"""format(atom(R), "~-1s|", [abc])""", "abc|"),
     (
-        "u02",
-        raw"""format(atom(R), "~25d", [18446744073709551616])""",
-        "0.0000018446744073709551616"
-    )
+    "u02",
+    raw"""format(atom(R), "~25d", [18446744073709551616])""",
+    "0.0000018446744073709551616"
+)
 ]
 
-@testset "C undefined behaviour on the kernel (u01 ~-1s, u02 ~Nd past a bignum's digits): the kernel's exact answer, swipl's not reproducible" begin
+@testset "C undefined behaviour on the kernel (u02 ~Nd past a bignum's digits): the kernel's exact answer, swipl's not reproducible" begin
     f, names = _fm_file([(id, g) for (id, g, _) in _FM_UB])
     kl, _, _ = _fm_kernel(f, names)
     @test length(kl) == length(_FM_UB) + 1

@@ -378,6 +378,29 @@ function _cr_goals(goals::Vector{String})
     return res
 end
 
+# A `PutVarMap` holds the POSITION of each variable's cell, good until the next garbage collection (a put runs
+# none). An exception asks for one (pl-wam.c:1966 resumeAfterException, considerGarbageCollect), so between two goals
+# each variable is held by a term reference, which the collector relocates, and the map is made again from them.
+"One term reference for each variable of `pvm` that has none in `held`."
+function _cr_hold_vars!(held::Dict{UInt64, Int}, pvm::LK.PutVarMap)
+    for (key, p) in pvm.cells
+        haskey(held, key) && continue
+        h = held[key] = LK.PL_new_term_ref(_CR_LD)
+        _CR_LD.slots[h + 1] = LK.makeRefG(p)
+    end
+    return nothing
+end
+
+"Put the cells that the term references `held` reference now into `pvm`."
+function _cr_refresh_vars!(pvm::LK.PutVarMap, held::Dict{UInt64, Int})
+    for (key, h) in held
+        w = _CR_LD.slots[h + 1]
+        @assert LK.isRef(w) "a held variable is no longer a reference"
+        pvm.cells[key] = LK.unRef(w)
+    end
+    return nothing
+end
+
 "Run a goal term (a conjunction too), outputs captured; the four fields."
 function _cr_run_goal(t::_CR)
     out, err = IOBuffer(), IOBuffer()
@@ -390,6 +413,7 @@ function _cr_run_goal(t::_CR)
     # does, and a later conjunct sees an earlier one's bindings through them (L1b boundary, user
     # 2026-10-14: a put copies, variable identity is the handle)
     pvm = LK.PutVarMap()
+    held = Dict{UInt64, Int}()
     for g in _cr_conjuncts(t)
         h, n = kind(g) === SYM ? (g, 0) : (child(g, 1), nchildren(g) - 1)
         proc = LK.isCurrentProcedure(sym_key(h), n, LK.MODULE_system(_CR_GD))
@@ -398,6 +422,7 @@ function _cr_run_goal(t::_CR)
         for i in 1:n
             LK.putSlotValue!(_CR_LD, a + i, child(g, i + 1), pvm)
         end
+        _cr_hold_vars!(held, pvm)
         qid = LK.PL_open_query(
             _CR_GD, _CR_LD, nothing, LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS, proc, a
         )
@@ -421,6 +446,7 @@ function _cr_run_goal(t::_CR)
             break
         end
         LK.PL_cut_query(_CR_LD, qid)                 # keep the bindings for the next conjunct
+        _cr_refresh_vars!(pvm, held)
     end
     LK.Sflush(LK.Suser_output(_CR_LD))
     LK.Sflush(LK.Suser_error(_CR_LD))

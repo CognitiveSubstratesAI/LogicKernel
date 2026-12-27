@@ -88,9 +88,9 @@ function _PL_error_open(
         fatalError(ld, "Cannot report error: no memory")
         return nothing
     end
-    except = new_term_ref(ld)
-    formal = new_term_ref(ld)
-    swi = new_term_ref(ld)
+    except = PL_new_term_ref(ld)
+    formal = PL_new_term_ref(ld)
+    swi = PL_new_term_ref(ld)
     return (caller, fid, except, formal, swi)
 end
 
@@ -115,8 +115,8 @@ function _PL_error_close!(
     formal::Int, swi::Int, pred::String, arity::Int, msg::String, msgterm0::Int
 )::Bool where {T}
     if !isempty(pred) || !isempty(msg) || msgterm0 != 0 || caller !== nothing   # build SWI-Prolog context term
-        predterm = new_term_ref(ld)
-        msgterm = msgterm0 != 0 ? msgterm0 : new_term_ref(ld)       # if ( !msgterm ) …
+        predterm = PL_new_term_ref(ld)
+        msgterm = msgterm0 != 0 ? msgterm0 : PL_new_term_ref(ld)       # if ( !msgterm ) …
         if !isempty(pred)
             PL_cons_functor(                                        # PL_unify_term(predterm, …divide2,
                 ld, predterm, _err_functor(ld, :/, 2),              #   PL_CHARS, pred, PL_INT, arity)
@@ -205,7 +205,7 @@ function PL_shell_signalled_error(
     h = _PL_error_open(ld)
     h === nothing && return false
     caller, fid, except, formal, swi = h
-    s = new_term_ref(ld)
+    s = PL_new_term_ref(ld)
     PL_cons_functor(ld, s, _err_functor(ld, :signal, 1), _err_int(ld, sig))
     PL_cons_functor(
         ld, formal, _err_functor(ld, :shell, 2), s, _err_atom(ld, mk_sym(T, Symbol(cmd)))
@@ -235,14 +235,21 @@ function PL_error(
 end
 
 # ORIGINAL (f3b-4): upstream's predefined `FUNCTOR_<name><arity>` — the functor word of `name/arity`.
+# `@constprop :none`: an atom lookup can raise an error, whose term is made with this function again. Inference tries a call with
+# constant arguments once more with their values; inside that cycle the attempt meets the lookup it started from and is given up ("failed to
+# optimize due to recursion", JET). The values decide no branch and no type here, so there is nothing to win by the attempt.
 "The functor word of `name/arity` (upstream's `FUNCTOR_…` constants)."
-@inline _err_functor(ld::PL_local_data{T}, name::Symbol, arity::Int) where {T} =
-    lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, name)), arity)
+Base.@constprop :none @inline function _err_functor(
+    ld::PL_local_data{T}, name::Symbol, arity::Int
+)::word where {T}
+    return lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, name)), arity)
+end
 
 # ORIGINAL (f3b-4): `PL_unify_term`'s `PL_ATOM, a` argument — a new term reference holding the atom.
 "A new term reference holding the atom `a` (a `PL_unify_term` argument)."
 function _err_atom(ld::PL_local_data{T}, a::T)::term_t where {T}
-    r = new_term_ref(ld)
+    r = PL_new_term_ref(ld)
+    r == 0 && return 0
     PL_put_atom(ld, r, a)
     return r
 end
@@ -250,7 +257,8 @@ end
 # ORIGINAL (f3b-4): `PL_unify_term`'s `PL_INT, i` argument — a new term reference holding the integer.
 "A new term reference holding the integer `i` (a `PL_unify_term` argument)."
 function _err_int(ld::PL_local_data{T}, i::Int)::term_t where {T}
-    r = new_term_ref(ld)
+    r = PL_new_term_ref(ld)
+    r == 0 && return 0
     PL_put_int64(ld, r, i)
     return r
 end
@@ -260,7 +268,8 @@ end
 function _message_term(
     ld::PL_local_data{T}, name::Symbol, a::Vararg{term_t, N}
 )::term_t where {T, N}
-    t = new_term_ref(ld)
+    t = PL_new_term_ref(ld)
+    (t == 0 || any(iszero, a)) && return 0
     PL_cons_functor(ld, t, _err_functor(ld, name, N), a...)
     return t
 end
@@ -370,12 +379,12 @@ function PL_error(
     h === nothing && return false
     caller, fid, except, formal, swi = h
     @assert id == ERR_AR_TYPE || id == ERR_AR_DOMAIN || id == ERR_AR_TRIPWIRE
-    actual = new_term_ref(ld)
+    actual = PL_new_term_ref(ld)
     _PL_put_number(ld, actual, num)                                 # _PL_put_number(actual, num)
     if id == ERR_AR_TRIPWIRE
         # pl-error.c PL_error, case ERR_AR_TRIPWIRE:
         # `PL_unify_term(formal, PL_FUNCTOR, FUNCTOR_resource_error1, PL_FUNCTOR, FUNCTOR_tripwire2, PL_ATOM, tripwire, PL_TERM, actual)`
-        tw = new_term_ref(ld)
+        tw = PL_new_term_ref(ld)
         PL_cons_functor(
             ld, tw, _err_functor(ld, :tripwire, 2), _err_atom(ld, expected), actual
         )
@@ -434,7 +443,7 @@ function PL_error(ld::PL_local_data{T}, id::PL_error_code, f::Tuple{T, Int})::Bo
     h === nothing && return false
     caller, fid, except, formal, swi = h
     @assert id == ERR_NOT_EVALUABLE
-    actual = new_term_ref(ld)
+    actual = PL_new_term_ref(ld)
     put_name_arity(ld, actual, f)
     PL_cons_functor(
         ld, formal, _err_functor(ld, :type_error, 2), _err_atom(ld, mk_sym(T, :evaluable)),
@@ -459,7 +468,7 @@ function PL_error(
     h === nothing && return false
     caller, fid, except, formal, swi = h
     @assert id == ERR_NOT_IMPLEMENTED_PROC
-    na = new_term_ref(ld)                       # PL_FUNCTOR, FUNCTOR_divide2, PL_CHARS, name, PL_INT, arity
+    na = PL_new_term_ref(ld)                       # PL_FUNCTOR, FUNCTOR_divide2, PL_CHARS, name, PL_INT, arity
     PL_cons_functor(
         ld, na, _err_functor(ld, :/, 2), _err_atom(ld, mk_sym(T, Symbol(f[1]))),
         _err_int(ld, f[2])
@@ -650,7 +659,7 @@ function PL_error(
     h === nothing && return false
     caller, fid, except, formal, swi = h
     @assert id == ERR_UNDEFINED_PROC
-    pred = new_term_ref(ld)
+    pred = PL_new_term_ref(ld)
     if clr !== nothing
         caller = clr
     end
@@ -741,7 +750,7 @@ function PL_error(
     caller, fid, except, formal, swi = h
     @assert id == ERR_MODIFY_STATIC_PROC
     def = proc.definition                                           # goto modify_static
-    pred = new_term_ref(ld)
+    pred = PL_new_term_ref(ld)
     gd = _query_gd(ld)
     unify_definition(gd, ld, MODULE_user(gd), pred, def, 0, GP_NAMEARITY | GP_HIDESYSTEM)
     PL_cons_functor(
@@ -769,7 +778,7 @@ function PL_error(
     h === nothing && return false
     caller, fid, except, formal, swi = h
     @assert id == ERR_MODIFY_STATIC_PROC
-    pred = new_term_ref(ld)
+    pred = PL_new_term_ref(ld)
     gd = _query_gd(ld)
     unify_definition(gd, ld, MODULE_user(gd), pred, def, 0, GP_NAMEARITY | GP_HIDESYSTEM)
     PL_cons_functor(
@@ -793,7 +802,7 @@ function PL_error(
     h === nothing && return false
     caller, fid, except, formal, swi = h
     @assert id == ERR_PERMISSION_PROC
-    pi = new_term_ref(ld)
+    pi = PL_new_term_ref(ld)
     gd = _query_gd(ld)
     unify_definition(                           # PL_unify_predicate(pi, pred, …)
         gd, ld, MODULE_user(gd), pi, proc.definition, 0, GP_NAMEARITY | GP_HIDESYSTEM
@@ -819,7 +828,7 @@ function PL_error(
     h === nothing && return false
     caller, fid, except, formal, swi = h
     @assert id == ERR_PERMISSION_SSU_DEF
-    pi = new_term_ref(ld)
+    pi = PL_new_term_ref(ld)
     gd = _query_gd(ld)
     unify_definition(gd, ld, MODULE_user(gd), pi, def, 0, GP_NAMEARITY | GP_HIDESYSTEM)
     PL_cons_functor(
@@ -864,7 +873,7 @@ function PL_error(
     caller, fid, except, formal, swi = h
     @assert id == ERR_DETERMINISM
     gd = _query_gd(ld)
-    pi = new_term_ref(ld)
+    pi = PL_new_term_ref(ld)
     unify_definition(gd, ld, MODULE_user(gd), pi, def, 0, GP_NAMEARITY | GP_HIDESYSTEM)
     PL_cons_functor(
         ld, formal, _err_functor(ld, :determinism_error, 4), pi, _err_atom(ld, expected),
@@ -1363,7 +1372,7 @@ function PL_error(
     h === nothing && return false
     caller, fid, except, formal, swi = h
     @assert id == ERR_IMPORT_PROC
-    pi = new_term_ref(ld)
+    pi = PL_new_term_ref(ld)
     gd = _query_gd(ld)
     unify_definition(gd, ld, MODULE_user(gd), pi, proc.definition, 0, GP_NAMEARITY)   # PL_unify_predicate(pi, pred, GP_NAMEARITY)
     into = _message_term(ld, :import_into, _err_atom(ld, dest))
@@ -1387,11 +1396,10 @@ const OK_RECURSIVE = 10
 # `printMessage` below)
 # DIVERGES: the message is upstream's `va_list` as the tuple `PL_unify_termv` takes, or a term reference holding it, laid out on
 # the cells by the caller (f3b-4; upstream's `PL_TERM, msg`): `av+1` is unified with it. The
-# severity is the atom of the Symbol. `fatalError` (upstream ends the process) is a Julia `error` naming
-# upstream's message. `Sdprintf` to `Serror` and `PL_write_term(Serror, …)` in the fallback branches are
+# severity is the atom of the Symbol. `Sdprintf` to `Serror` and `PL_write_term(Serror, …)` in the fallback branches are
 # COLLECTED on the local data's `messages` (`_qlf_Sdprintf!`, `_qlf_pl_write!`, src/pl-qlf.jl: the text,
-# then the message term), as the boot loop's diagnostics are; `PL_backtrace(5, 1)` is `PL_backtrace_string(ld, 5, PL_BT_SAFE)`
-# (DBG1: the frames' text, which upstream writes to `Serror`), collected the same way (nothing when `Sopenmem` fails).
+# then the message term), as the boot loop's diagnostics are; `PL_backtrace(5, 1)` is `_qlf_backtrace!`, which writes the frames
+# to `user_error` as upstream does and collects their text the same way (nothing when `Sopenmem` fails).
 """
 Print the message `msg` (a term reference that holds it, or the tagged arguments of `PL_unify_termv`), of severity `severity` (`:warning`, `:error`, …), by calling
 print_message/2 with the pending exception and wakeup list set aside (pl-error.c). False when that raised
@@ -1420,7 +1428,7 @@ function printMessagev(
     rc = msg isa term_t ? PL_unify(ld, av + 1, msg) : PL_unify_termv(gd, ld, av + 1, msg)
 
     if rc
-        # Suser_error is `&S__iob[2]`, never NULL: the standard streams are open from the engine's creation (`initIO`)
+        # Suser_error is never NULL: the standard streams are open from the engine's creation (`initIO`)
         if Sferror(Suser_error(ld)::IOSTREAM) == 0
             if isDefinedProcedure(gd, pred) && ld.in_print_message <= OK_RECURSIVE
                 rc = PL_call_predicate(
@@ -1435,15 +1443,14 @@ function printMessagev(
                     end
                     rc = _qlf_pl_write!(ld, av + 1)          # PL_write_term(Serror, av+1, 1200, 0)
                     _qlf_Sdprintf!(ld, "\n")
-                    # PL_backtrace(5, 1) (flag 1 = PL_BT_SAFE): the text it writes to Serror, collected as the lines above are
-                    bt = PL_backtrace_string(ld, 5, PL_BT_SAFE)
-                    bt === nothing || _qlf_Sdprintf!(ld, bt)
+                    _qlf_backtrace!(ld, 5, PL_BT_SAFE)               # PL_backtrace(5, 1)
                 else                                # in_print_message == 2
                     _qlf_Sdprintf!(ld, "printMessage(): recursive call\n")
                 end
             end
         else
-            if truePrologFlag(ld, PLFLAG_DEBUG_ON_ERROR)  # Serror's error state: collected, never set
+            if Sferror(Serror(ld)::IOSTREAM) == 0 &&
+                truePrologFlag(ld, PLFLAG_DEBUG_ON_ERROR)
                 _qlf_Sdprintf!(
                     ld,
                     string(

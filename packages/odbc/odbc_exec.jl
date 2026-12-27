@@ -205,7 +205,7 @@ function prepare_result(
             elseif c == SQL_C_TIMESTAMP
                 ptr_result.len_value = 16                   # SQL_TIMESTAMP_STRUCT
             else
-                s = Suser_error(ld)
+                s = Serror(ld)
                 _fli_stream_text(s, "Oops: odbc.c: cTypeID = $(Int(c))\n")
                 s === nothing || Sflush(s)
                 return false                                # assert(0)
@@ -958,10 +958,11 @@ end
 
 # PORT: odbc.c getStmt
 # DIVERGES: (4). A number of no live statement raises the existence error, as a context whose `magic` is gone does.
+# (The return type names no `T`: inference then knows a context also where the engine's term type is not known.)
 "The statement of `\$odbc_statement(Id)`, or `nothing` with an error raised (odbc.c)."
 function getStmt(
     ld::PL_local_data{T}, st::odbc_state{T}, id::term_t
-)::Union{Nothing, odbc_context{T}} where {T}
+)::Union{Nothing, odbc_context} where {T}
     if PL_is_functor(ld, id, mk_sym(T, Symbol("\$odbc_statement")), 1)
         a = PL_new_term_ref(ld)
         _PL_get_arg(ld, 1, id, a)
@@ -1123,7 +1124,7 @@ function declare_parameters(
             params.len_value = size
             vlenptr = lenptr
         else
-            s = Suser_error(ld)
+            s = Serror(ld)
             _fli_stream_text(s, "declare_parameters(): cTypeID $(Int(c)) not supported\n")
             s === nothing || Sflush(s)
         end

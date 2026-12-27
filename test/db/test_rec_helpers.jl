@@ -12,7 +12,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — src/pl-rec.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _RH = lk_term_type(Union{Int64, Float64, String})
+const _RH = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _rhs(::Type{T}, x) where {T} = lk_sym(T, Symbol(x))
 
 "A fresh engine of the term type `T`."

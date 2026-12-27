@@ -59,15 +59,13 @@ end
 
 # ORIGINAL: C's `*scp`, (2).
 "The cell the link of level `h` of `links` leads to."
-_skip_get(links::AtomicMemory{Union{Nothing, skipcell{P}}}, h::Int) where {P} =
-    @atomic :acquire links[h + 1]
+_skip_get(links::AtomicMemory, h::Int) = @atomic :acquire links[h + 1]
 
 # ORIGINAL: C's `*scp = cell`, (2). The release makes the cell's own links visible with it.
 "Make the link of level `h` of `links` lead to `cell`."
 function _skip_set!(
-    links::AtomicMemory{Union{Nothing, skipcell{P}}}, h::Int,
-    cell::Union{Nothing, skipcell{P}}
-)::Nothing where {P}
+    links::AtomicMemory, h::Int, cell::Union{Nothing, skipcell}
+)::Nothing
     @atomic :release links[h + 1] = cell
     return nothing
 end
@@ -78,7 +76,7 @@ end
 _skip_payload(key) = key
 
 # PORT: skiplist.c next as _skiplist_next
-"The state of `my_rand`, one for the process as in C (skiplist.c)."
+# The state of `my_rand`, one for the process as in C (skiplist.c).
 const _skiplist_next = Threads.Atomic{UInt32}(1536581061)
 
 # PORT: skiplist.c my_rand

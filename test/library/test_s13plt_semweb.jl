@@ -1,9 +1,11 @@
 # ORIGINAL: upstream's own tests of packages/semweb, the files byte for byte the pin's, run by test/library/pk_tests_runner.jl.
 # Oracle: /usr/local/bin/swipl 10.1.12 (it has semweb; the pin's build has no packages), each file consulted and name/0
-# called: test_con 26 cases, test_litmap and test_subprop succeed, test_load 2 of 2, test_rdf11 86 of 86, test_rdf_db
+# called: test_con 26 cases, test_litmap succeeds, test_load 2 of 2, test_rdf11 86 of 86, test_rdf_db
 # its own cases and 22 plunit tests. test_turtle2 is a load check only, as in upstream's build: its W3C Turtle cases are
 # those of the manifest named by the environment variable TEST_TURTLE_MANIFEST, which the package does not carry, and
 # without it the file prints that it skips them and succeeds.
+# test_rdf_db stands last, so that a run ended by the time limit has run the others; test_subprop has a file of its own
+# (test_s13plt_semweb_subprop.jl).
 # NOT RUN on the kernel when written (edit-only, S13PLDOC, S13RDF33): every expectation here is UNVERIFIED: gate decides.
 
 using Test, LogicKernel
@@ -41,18 +43,14 @@ end
     pk_run_test_file(_PKSEMWEB, "semweb", "test_rdf11.pl", :test_rdf11)
 end
 
-@testset "packages/semweb/test_rdf_db.pl [$(nameof(_PKSEMWEB))]" begin
-    pk_run_test_file(_PKSEMWEB, "semweb", "test_rdf_db.pl", :test_rdf_db)
-end
-
-@testset "packages/semweb/test_subprop.pl [$(nameof(_PKSEMWEB))]" begin
-    pk_run_test_file(_PKSEMWEB, "semweb", "test_subprop.pl", :test_subprop; plunit=false)
-end
-
 @testset "packages/semweb/test_turtle.pl [$(nameof(_PKSEMWEB))]" begin
-    pk_run_test_file(_PKSEMWEB, "semweb", "test_turtle.pl", :test_turtle)
+    pk_run_test_file(_PKSEMWEB, "semweb", "test_turtle.pl", :test_turtle; plunit=false)
 end
 
 @testset "packages/semweb/test_turtle2.pl [$(nameof(_PKSEMWEB))]" begin
     pk_run_test_file(_PKSEMWEB, "semweb", "test_turtle2.pl", :test_turtle2; plunit=false)
+end
+
+@testset "packages/semweb/test_rdf_db.pl [$(nameof(_PKSEMWEB))]" begin
+    pk_run_test_file(_PKSEMWEB, "semweb", "test_rdf_db.pl", :test_rdf_db)
 end

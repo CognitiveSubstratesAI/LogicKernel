@@ -9,6 +9,7 @@ MUTANTS = [
     dict(id="LEAF6-ttl-fdf0", file=F, targets=T, old="return c >= 0xfdf0 && c <= 0xfffd", new="return c >= 0xfdd0 && c <= 0xfffd"),
     dict(id="LEAF6-ttl-astral", file=F, targets=T, old="c <= 0xeffff", new="c <= 0x10ffff"),
     dict(id="LEAF6-ttl-minus", file=F, targets=T, old="return c == 0x002d", new="return c <= 0x002d"),
-    dict(id="LEAF6-ttl-middot", file=F, targets=T, old="return c == 0x00b7", new="return c >= 0x00b7"),
+    dict(id="LEAF6-ttl-middot", file=F, targets=T, old="return c == 0x00b7", new="return c >= 0x00b7",
+         equivalent="turtle_chars.jl:77: the line runs only under `if c <= 0x00b7`, where `c >= 0x00b7` is `c == 0x00b7`"),
     dict(id="LEAF6-ttl-tie", file=F, targets=T, old="c <= 0x2040", new="c <= 0x2041"),
 ]

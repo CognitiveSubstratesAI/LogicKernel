@@ -10,10 +10,8 @@
 #     (S13INFL), the boundaries at which only a check on backtracking (pl-vmi.c next_choice) can meet the limit. The kernel
 #     counts an inference where upstream does (depart_or_retry_continue) but other counting sites differ: a boundary row that fails on the first
 #     run is a counting difference to port, not a row to loosen.
-#   * KNOWN DIFFERENCES (dl19, dl20): swipl's `$depth_limit/3` reads a size up to 2^64-1 and adds in `size_t`; the kernel's depth is an `Int`
-#     (src/pl-prims.jl pl_depth_limit3_va). dl19 (2^63-1): swipl answers 1, the kernel's sum wraps negative, `representation_error(depth_limit)`;
-#     dl20 (2^63): swipl answers 1, `PL_get_size_ex` is the kernel's, `representation_error(size_t)`. The kernel's lines are pinned apart
-#     (`_DL_KERNEL_DIFF`). 2^64-1 is not a row: at the pin the sum wraps to the caller's level, the limit is never restored and every later
+#   * dl19 (2^63-1) and dl20 (2^63): `$depth_limit/3` reads a size up to 2^64-1 and adds in `size_t`, as upstream (src/pl-prims.jl
+#     pl_depth_limit3_va). 2^64-1 is not a row: at the pin the sum wraps to the caller's level, the limit is never restored and every later
 #     call of the process fails (swipl's own state, not a behaviour to port).
 #   * UNVERIFIED on the kernel (nothing was compiled when these rows were written): every kernel answer; the gate decides.
 
@@ -160,8 +158,8 @@ const _DL_CASES = [
         "dl18",
         raw"setup_call_cleanup(true, call_with_depth_limit(dl_nd(_), 5, _), Det = yes), R = Det"
     ),   # a choice point is left
-    ("dl19", raw"call_with_depth_limit(true, 9223372036854775807, R)"),   # KNOWN DIFFERENCE 2^63-1
-    ("dl20", raw"call_with_depth_limit(true, 9223372036854775808, R)"),   # KNOWN DIFFERENCE 2^63
+    ("dl19", raw"call_with_depth_limit(true, 9223372036854775807, R)"),   # 2^63-1
+    ("dl20", raw"call_with_depth_limit(true, 9223372036854775808, R)"),   # 2^63
     ("dl21", raw"call_with_depth_limit(format(atom(A), '~p', [dl_pt]), 6, R0), R = A-R0"),   # a PL_Q_NODEBUG query (the portray hook) runs without the limit
     ("dl22", raw"findall(X-R, call_with_depth_limit(dl_nd3(X), 4, R), R0), R = R0"),   # a redo into a deeper clause: the limit is installed again
     (
@@ -363,13 +361,6 @@ const _DL_PINNED = [
     "t_ue12 c[116,95,117,101,49,50]/1(a[110,111])"
 ]
 
-# the kernel's lines where they differ from swipl's (see the header)
-const _DL_KERNEL_DIFF = Dict(
-    "t_dl19" => "t_dl19 c[116,95,100,108,49,57]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(a[100,101,112,116,104,95,108,105,109,105,116])))",
-    "t_dl20" => "t_dl20 c[116,95,100,108,50,48]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(a[115,105,122,101,95,116])))"
-)
-_dl_expected(p::String) = get(_DL_KERNEL_DIFF, first(split(p, ' ')), p)
-
 function _dl_file()::Tuple{String, Vector{String}}
     names = ["t_$(id)" for (id, _) in _DL_CASES]
     text =
@@ -428,8 +419,7 @@ end
     f, names = _dl_file()
     kl, _, _ = _dl_kernel(f, names)
     @test length(kl) == length(_DL_PINNED)
-    for (k, p) in zip(kl, _DL_PINNED)
-        want = _dl_expected(p)
+    for (k, want) in zip(kl, _DL_PINNED)
         k == want || println(stderr, "  ours  ", k, "\n  want  ", want)
         @test k == want
     end
@@ -445,8 +435,6 @@ end
     @test count(l -> occursin(_dl_codes("depth_limit_exceeded"), l), _DL_PINNED) >= 5      # dl05, dl09, dl11, dl22, dl23
     @test count(l -> occursin(_dl_codes("inference_limit_exceeded"), l), _DL_PINNED) >= 9   # il03, il04, il11-il14, il18, il19, il21
     @test count(l -> occursin("c" * _dl_codes("raised"), l), _DL_PINNED) == 8       # the argument errors (dl13-dl16, il06-il09)
-    @test _DL_PINNED[2:end] != [_dl_expected(p) for p in _DL_PINNED[2:end]]     # the known differences change something
-    @test length(_DL_KERNEL_DIFF) == 2
     @test any(l -> startswith(l, "t_ue03 ") && endswith(l, "(a[97])"), _DL_PINNED)  # the first of two equal balls
     @test any(l -> startswith(l, "t_ue09 "), _DL_PINNED) &&
         any(l -> startswith(l, "t_ue10 "), _DL_PINNED)

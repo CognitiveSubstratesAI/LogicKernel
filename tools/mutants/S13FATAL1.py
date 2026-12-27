@@ -15,7 +15,9 @@ L16 = "test/core_lang/test_leftrows16.jl"
 AG = "test/core_lang/test_alloc_gap.jl"
 AG2 = "test/core_lang/test_allocgap2.jl"
 BUF = "test/core_lang/test_buf1_swipl.jl"
-TARGETS = [N, Q, S, C, L13, Q9, QS, FQ, API, LB7, L16, AG, AG2, BUF]
+M15 = "test/core_lang/test_s13mut15.jl"
+ALL = [N, Q, S, C, L13, Q9, QS, FQ, API, LB7, L16, AG, AG2, BUF]
+TARGETS = ALL + [M15]
 
 
 def m(i, file, old, new, targets):
@@ -24,7 +26,7 @@ def m(i, file, old, new, targets):
 
 MUTANTS = [
     # the form with the engine: the call left out
-    m("ld-form", "src/pl-init.jl", "    Base.invokelatest(fatalError, _query_gd(ld), ld, msg)\n", "", TARGETS),
+    m("ld-form", "src/pl-init.jl", "    Base.invokelatest(fatalError, _query_gd(ld), ld, msg)\n", "", ALL),
     # the form with the message only: the engine of the task is not asked
     m(
         "task-form",
@@ -39,7 +41,7 @@ MUTANTS = [
         "src/pl-init.jl",
         '    end\n    process_ended(string("[FATAL ERROR: at ", _init_ctime(), "\\n\\t", msg, "]"))\n',
         "    end\n    exit(128 + 6)\n",
-        [N],
+        [M15],
     ),
     m("no-engine-sys", "src/pl-init.jl", '    end\n    process_ended(string("ERROR: system error: ", msg))\n', "    end\n    return false\n", [N, LB7]),
     # the system error's form with the engine: the call left out

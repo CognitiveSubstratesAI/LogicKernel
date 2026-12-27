@@ -22,7 +22,7 @@ MUTANTS = [
     dict(id="RDF16-7 xsd:string differs from no type", file=F, targets=TARGETS,
          old="    id2 == 0 && ID_ATOM(id1) == _xsd_string_atom(ld) && return true\n", new=""),
     dict(id="RDF16-8 the double sorts before the equal integer", file=F, targets=TARGETS,
-         old="return a1 < a2 ? -1 : a1 > a2 ? 1 : -1", new="return a1 < a2 ? -1 : a1 > a2 ? 1 : 1"),
+         old='elseif a1 > a2\n            1\n        else\n            -1\n', new='elseif a1 > a2\n            1\n        else\n            1\n'),
     dict(id="RDF16-9 a numeric literal sorts after the others", file=F, targets=TARGETS,
          old="rc = nt1 != XSD_NONNUMERIC ? -1 : 1", new="rc = nt1 != XSD_NONNUMERIC ? 1 : -1"),
     dict(id="RDF16-10 an equal literal is not shared", file=F, targets=TARGETS,

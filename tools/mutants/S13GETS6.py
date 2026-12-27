@@ -3,7 +3,8 @@
 # (pl-file.c). Written from the files' text, NOT run.
 B = ["test/core_lang/test_s13b1c_wb.jl"]
 L = ["test/core_text/test_s13gets5_lock.jl"]
-TARGETS = B + L
+N = ["test/core_lang/test_s13mut15.jl"]     # the release slot called directly: the collector goes on after its exception
+TARGETS = B + L + N
 S = "src/os/pl-stream.jl"
 F = "src/os/pl-file.jl"
 MUTANTS = [
@@ -13,9 +14,9 @@ MUTANTS = [
     dict(id="S13GETS6-2 the collector's warning leaves the error stream locked", file=F, targets=B,
          old="                Sunlock(serr)\n",
          new=""),
-    dict(id="S13GETS6-3 the collector's warning takes no lock", file=F, targets=B,
+    dict(id="S13GETS6-3 the collector's warning takes no lock", file=F, targets=N,
          old="                Slock(serr)\n",
-         new=""),
+         new="\n"),
     dict(id="S13GETS6-4 getSingleChar leaves the stream locked", file=F, targets=L,
          old="    Sunlock(stream)\n    return c\n",
          new="    return c\n"),

@@ -41,8 +41,12 @@ MUTANTS = [
          file=F, targets=[OPEN],
          old="s = iri_hook(ld, path, IRI_OPEN, 0, mname, options)",
          new="s = iri_hook(ld, path, IRI_OPEN, 0, mname, term_t(0))"),
-    dict(id="S13IRI-8 openStream raises over the hook's own error (KILL: t6 the ball, t10)",
+    dict(id="S13IRI-8 openStream raises over the hook's own error (EQUIVALENT)",
          file=F, targets=[OPEN],
+         equivalent="The branch (src/os/pl-file.jl:2065) holds one call, the nine-argument PL_error of src/pl-error.jl:1292; it starts with _PL_error_open (:1296), which "
+                    "answers nothing while ld.exception_term is not 0 (:80-82; pl-error.c PL_error: do not overrule older exception), and that is what PL_exception(ld, 0) reads. "
+                    "The arguments made before the call (strerror, two interned symbols) change no state a program sees; openStream returns nothing after it either way. "
+                    "RE-OPEN (audit D-1745 item 1): when work is put before _PL_error_open in that overload, or a second statement into that branch",
          old="if PL_exception(ld, 0) == 0                         # error:",
          new="if true                                             # error:"),
     dict(id="S13IRI-9 open_qlf_file keeps the hook stream's encoding (KILL: the white-box row)",

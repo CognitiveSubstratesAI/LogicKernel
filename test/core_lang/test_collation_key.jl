@@ -34,8 +34,8 @@ end
 @testset "collation_key/2: the key of a locale, and a weight that is no code point" begin
     old = unsafe_string(_ck_setlocale(C_NULL))
     try
+        db = _RDB()                             # it sets the locale of the environment (initLocale): the row's own comes after it
         @test _ck_setlocale("en_US.UTF-8") != C_NULL
-        db = _RDB()
         db.ld.GD = db.gd
         LK.PL_open_foreign_frame(db.ld)
         s = Cwchar_t[Cwchar_t('a'), Cwchar_t('b'), Cwchar_t('c'), Cwchar_t(0)]

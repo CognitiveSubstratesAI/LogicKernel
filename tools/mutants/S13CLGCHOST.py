@@ -20,7 +20,7 @@ def m(i, file, old, new):
 
 MUTANTS = [
     m('CLH-M1 the host engines are not marked (KILL a predicate reference; an open query; a transaction)', Q,
-      '            markPredicatesHostEngines(gd, ld, tr_starts)    # DIVERGES: the engines no thread record names (see there)\n', ''),
+      "    markPredicatesHostEngines(gd, ld, tr_starts)    # DIVERGES: the engines no thread record names (see there)\n", ""),
     m('CLH-M2 an engine that has ended is marked (KILL an engine that has ended holds nothing)', P,
       '        (eld === ld || (@atomic eld.magic) != LD_MAGIC) && continue\n',
       '        eld === ld && continue\n'),

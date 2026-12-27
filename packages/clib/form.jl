@@ -222,7 +222,7 @@ function break_multipart(
         data == 0 && break
         name = attribute_of_multipart_header(formdata, codeunits("name"), header, data)
         if name === nothing
-            t = new_term_ref(ld)
+            t = PL_new_term_ref(ld)
             PL_put_atom(ld, t, mk_sym(T, :name))
             return PL_existence_error(ld, "field", t)
         end
@@ -250,7 +250,7 @@ end
 # ORIGINAL (S13CCGI): the label `no_data` of `get_raw_form_data`.
 "Raise the error of a failed or short read of the CGI data (form.c)."
 function _form_no_data(ld::PL_local_data{T}, e::Int)::Nothing where {T}
-    obj = new_term_ref(ld)
+    obj = PL_new_term_ref(ld)
     PL_put_atom(ld, obj, mk_nil(T))                             # PL_put_nil(obj)
     pl_error(ld, CLIB_ERR_ERRNO, e, "read", "cgi_data", obj)
     return nothing
@@ -272,20 +272,20 @@ function get_raw_form_data(
     if method !== nothing && method == "POST"
         lenvar = getenv3("CONTENT_LENGTH")
         if lenvar === nothing
-            env = new_term_ref(ld)
+            env = PL_new_term_ref(ld)
             PL_put_atom(ld, env, mk_sym(T, :CONTENT_LENGTH))
             PL_existence_error(ld, "environment", env)
             return nothing
         end
         len = Int(ccall((:atol, LIBC), Clong, (Cstring,), lenvar))      # len = atol(lenvar)
         if len < 0
-            t = new_term_ref(ld)
+            t = PL_new_term_ref(ld)
             PL_put_int64_api(ld, t, len) || return nothing
             pl_error(ld, CLIB_ERR_DOMAIN, t, "content_length"; msg="< 0")
             return nothing
         end
         if maxlen != 0 && len > maxlen
-            t = new_term_ref(ld)
+            t = PL_new_term_ref(ld)
             PL_put_int64_api(ld, t, len) || return nothing
             pl_error(ld, CLIB_ERR_DOMAIN, t, "content_length"; msg="> $(maxlen)")
             return nothing
@@ -298,6 +298,7 @@ function get_raw_form_data(
         end
         q = s
         while len > 0
+            S__poll(nothing, nothing, Cint(0), _POLLIN, -1)     # (the wait of the read: the other tasks run)
             done = ccall((:read, LIBC), Cssize_t, (Cint, Ptr{UInt8}, Csize_t), 0, q, len)   # read(fileno(stdin), q, len)
             if done > 0
                 q += done
@@ -306,11 +307,7 @@ function get_raw_form_data(
             end
             e = done == 0 ? 0 : Int(Libc.errno())
             e == Libc.EINTR && continue
-            if e == EAGAIN
-                pfd = Int32[0, 1]                               # struct pollfd { 0, POLLIN, 0 }
-                ccall((:poll, LIBC), Cint, (Ptr{Int32}, Culong, Cint), pfd, 1, -1)  # poll(&pfd, 1, -1)
-                continue
-            end
+            e == EAGAIN && continue                             # poll(&pfd, 1, -1): above
             Libc.free(s)
             return _form_no_data(ld, e)
         end
@@ -324,7 +321,7 @@ function get_raw_form_data(
         data = Vector{UInt8}(codeunits(query))
         return (data, length(data))
     end
-    env = new_term_ref(ld)
+    env = PL_new_term_ref(ld)
     PL_put_atom(ld, env, mk_sym(T, :QUERY_STRING))
     PL_existence_error(ld, "environment", env)
     return nothing

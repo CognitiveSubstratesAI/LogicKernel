@@ -21,12 +21,12 @@ F = "src/os/pl-file.jl"
 MUTANTS = [
     dict(id="FN-1 the standard input answers descriptor 1 (KILL rows 10, fn01, fn04)",
          file=F, targets=TS,
-         old="        s.fileno = (flags & SIO_INPUT) != 0 ? 0 : ",
-         new="        s.fileno = (flags & SIO_INPUT) != 0 ? 1 : "),
+         old='s.fileno = if (flags & SIO_INPUT) != 0\n            0\n',
+         new='s.fileno = if (flags & SIO_INPUT) != 0\n            1\n'),
     dict(id="FN-2 a standard output stream answers 1 for Serror and 2 for Soutput (KILL rows 20, 30, fn02, fn03, fn05-fn07)",
          file=F, targets=TS,
-         old="(flags & SIO_NBUF) != 0 ? 2 : 1\n        s.posbuf.lineno = 0",
-         new="(flags & SIO_NBUF) != 0 ? 1 : 2\n        s.posbuf.lineno = 0"),
+         old='            2\n        else\n            1\n        end\n        s.posbuf.lineno = 0',
+         new='            1\n        else\n            2\n        end\n        s.posbuf.lineno = 0'),
     dict(id="FN-3 a file stream has no descriptor (KILL fn10, fn11, fn12)",
          file="src/os/pl-stream.jl", targets=TS,
          old="    s.fileno = S__fileno(s)\n    if s.fileno >= 0 && (flags",
@@ -43,4 +43,9 @@ MUTANTS = [
          file=F, targets=TS + ["test/core_lang/test_fligap1_wb.jl"],
          old="    if (flags & SIO_STATIC) != 0                    # S__iob0",
          new="    if true                                         # S__iob0"),
+]
+
+# Every file a mutant above names is run by the baseline (the target rule of tools/mutate_ci.py).
+TARGETS = TARGETS + [
+    "test/core_lang/test_fligap1_wb.jl",
 ]

@@ -449,7 +449,7 @@ end
     @test (new.flags & LK.M_DESTROYED) == 0
     @test new.index > old.index
     @test LK.isCurrentModule(gd.modules, _mbs("mtd7")) === new
-    @test (@atomic old.references) == 0
+    @test old.references == 0
     @test old.file == 0                       # unlinkSourceFilesModule released the file
     @test isempty(old.procedures) && isempty(old.public_)   # unallocModule destroyed the tables (pl-modul.c:363-366)
     # the row's call `mtd7:tq(_)` in the NEW module makes an undefined procedure there (lookupProcedure): never the old one

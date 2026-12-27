@@ -45,5 +45,17 @@ end
         @test occursin(r"name=\"file &lt;a &amp; b&gt; › errors\"[^>]*>\s*<error", xml)
         @test occursin(r"name=\"file &lt;a &amp; b&gt; › passes\"[^>]*></testcase>", xml)
         @test count("<failure", xml) == 1 && count("<error", xml) == 1
+        # a second process of a file group keeps the first one's suites (test/ci_resume.jl)…
+        two = read(write_junit(_jr_fixture(), joinpath(d, "j.xml"); go_on=true), String)
+        @test occursin(
+            "<testsuites name=\"fixture &lt;root&gt;\" tests=\"6\" failures=\"2\" errors=\"2\"",
+            two
+        )
+        @test count("<testsuite ", two) == 2 && count("<testcase ", two) == 6
+        @test count("<testsuites ", two) == count("</testsuites>", two) == 1
+        # …and the first one starts the file anew
+        @test count(
+            "<testcase ", read(write_junit(_jr_fixture(), joinpath(d, "j.xml")), String)
+        ) == 3
     end
 end

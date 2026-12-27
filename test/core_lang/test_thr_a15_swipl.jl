@@ -161,6 +161,14 @@ end
     @test length(ld.predicate_references) == 1
     @test LK.free_predicate_references!(ld) === nothing
     @test isempty(ld.predicate_references)
+    # the blocks from 3 on are made as they are needed and all given back: `for(i=3; i<MAX_BLOCKS; i++)` (pl-thread.c:8622)
+    for _ in 1:16
+        LK.pushPredicateAccessObj!(ld, gd, pa.definition)
+    end
+    @test refs.blocks[4] !== nothing && refs.blocks[5] !== nothing      # entries 8 to 15, and 16
+    @test LK.free_predicate_references!(ld) === nothing
+    @test all(isnothing, refs.blocks[4:end])
+    @test !any(isnothing, refs.blocks[1:3])                             # the preallocated ones stay
 end
 
 @testset "THR-A15 r06: _record_size and sizeof_message_queue (pl-thread.c:5221-5234)" begin

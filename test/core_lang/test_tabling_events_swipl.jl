@@ -308,20 +308,20 @@ end
     @test closed1 == closed0
     @test _ti_ask(gd, ld, "t_wblog") == "[]"
 
-    # must-fail rows: the same extractor sees one new term reference (a slot and a global cell, the cell still there after the
-    # close), and 10000 more of them lengthen the stacks
+    # must-fail rows: the same extractor sees one new term reference (an unbound slot, `setVar` of PL_new_term_ref; no global
+    # cell since S13LV), and 10000 more of them lengthen the local stack
     before = _ti_stacks(ld)
     fid = LK.PL_open_foreign_frame(ld)
     c0 = _ti_stacks(ld)
     @test LK.PL_new_term_ref(ld) != 0
     c1 = _ti_stacks(ld)
     @test c1 != c0
-    @test (c1.gTop, c1.lTop) == (c0.gTop + 1, c0.lTop + 1)
+    @test (c1.gTop, c1.lTop) == (c0.gTop, c0.lTop + 1)
     @test all(_ -> LK.PL_new_term_ref(ld) != 0, 1:10_000)
     c2 = _ti_stacks(ld)
-    @test c2.lMax > c0.lMax && c2.gstack > c0.gstack && c2.slots > c0.slots
+    @test c2.lMax > c0.lMax && c2.gstack == c0.gstack && c2.slots > c0.slots
     LK.PL_close_foreign_frame(ld, fid)
     after = _ti_stacks(ld)
     @test after != before
-    @test after.gTop == before.gTop + 10_001 && after.lTop == before.lTop
+    @test after.gTop == before.gTop && after.lTop == before.lTop
 end

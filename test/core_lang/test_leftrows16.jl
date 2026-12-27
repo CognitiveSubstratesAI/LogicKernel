@@ -11,7 +11,7 @@ const LK = LogicKernel
 # TERM TYPES PER CHUNK: ALL — the module table and the atoms ride the term layer: src/pl-modul.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 include(joinpath(@__DIR__, "..", "fatal_seam.jl"))      # `fatal_text`: the process end, behind the halt seam
-const _L16 = lk_term_type(Union{Int64, Float64, String})
+const _L16 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _l16s(x) = lk_sym(_L16, Symbol(x))
 
 "A fresh engine without a boot: `(gd, ld)`."
@@ -295,10 +295,12 @@ end
         s = LK.Sopenmem(bufp, sizep, "w")
         old_err = ld.IO_streams[LK.SNO_USER_ERROR + 1]
         ld.IO_streams[LK.SNO_USER_ERROR + 1] = s
+        ld.S__iob[LK.SNO_USER_ERROR + 1] = s
         r = try
             find()
         finally
             ld.IO_streams[LK.SNO_USER_ERROR + 1] = old_err
+            ld.S__iob[LK.SNO_USER_ERROR + 1] = old_err
         end
         LK.Sclose(s)
         out = String(bufp[][1:sizep[]])

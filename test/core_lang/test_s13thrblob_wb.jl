@@ -49,6 +49,8 @@ end
 "One collection, which ran."
 function _collect!(gd, ld)
     @atomic ld.atoms_unregistering = 0
+    # the scan goes AGC_LOCAL_MARGIN words above lTop (pl-gc.c markAtomsOnLocalStack): what a goal before left there would keep its atom
+    fill!(view(ld.slots, (ld.lTop + 1):length(ld.slots)), LK.word(0))
     n = gd.atoms.gc
     @test LK.pl_garbage_collect_atoms(gd, ld) === true
     @test gd.atoms.gc == n + 1

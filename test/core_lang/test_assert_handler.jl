@@ -5,7 +5,7 @@
 using Test, LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const LK = LogicKernel
-const _AH = lk_term_type(Union{Int64, Float64, String})
+const _AH = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "Run the handler on a fresh local data; the messages it added, the calls of the context report and the recorded exit statuses."
 function _assert_run(line::UInt32)

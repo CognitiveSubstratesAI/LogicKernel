@@ -226,6 +226,9 @@ end
     swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
     if swipl === nothing
         @info "S13RESATOM3 LIVE CHECK NOT RUN: `swipl` is not on PATH here. It runs in tools/run_tests.sh and CI."
+        # without swipl the pins are all there is: the program holds the cases 1 to N, one clause `c(N, _)` or more each
+        @test unique(parse(Int, m[1]) for m in eachmatch(r"^c\((\d+),"m, _NT_PROGRAM)) ==
+            1:_NT_N
     else
         driver = ":- initialization((forall(between(1, $_NT_N, N), (chk(N, O), write(N-O), nl)), halt)).\n"
         out = read(

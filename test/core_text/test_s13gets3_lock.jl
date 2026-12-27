@@ -1,3 +1,4 @@
+# ORIGINAL: a test of this kernel's own, no swipl-devel counterpart.
 # The stream lock (pl-file.c getStream, tryGetStream, releaseStream): taken by the getters, released by every
 # predicate on its way out, and held against a second task. A second task is enough: the mutex is per task.
 # The goals are those swipl also succeeds on.

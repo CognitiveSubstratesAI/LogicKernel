@@ -45,7 +45,7 @@ function load_int(fd::IOSTREAM)::Int64
         shift = (sizeof(first) - bytes) * 8
     end
 
-    first = (first % UInt64 << shift) % Int64
+    first = ((first % UInt64) << shift) % Int64
     first >>= shift
 
     return first

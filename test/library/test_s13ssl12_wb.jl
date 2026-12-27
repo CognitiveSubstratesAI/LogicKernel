@@ -161,6 +161,16 @@ end
     @test count(contains("certificate verify failed"), want) == 2
     mktempdir() do dir
         got = _ssl12_kernel(_SSL12, _ssl12_files(dir))
+        # the text of an alert is libcrypto's own: swipl 10.1.20 on this program answers the .out's with OpenSSL 3.0.13 and
+        # `newer` with 3.5.10 (Julia's own library, which a process that has it loaded gets for the name libssl.so.3)
+        newer = replace(
+            want[16], "sslv3 alert bad certificate" => "ssl/tls alert bad certificate"
+        )
+        @test newer != want[16]
+        minor = Int(ccall((:OPENSSL_version_minor, "libcrypto.so.3"), Cuint, ()))
+        if minor >= 5 || (minor > 0 && get(got, 16, "") == newer)    # between the two versions asked: either
+            want[16] = newer
+        end
         for i in 1:max(length(got), length(want))
             g = get(got, i, "(none)")
             w = get(want, i, "(none)")

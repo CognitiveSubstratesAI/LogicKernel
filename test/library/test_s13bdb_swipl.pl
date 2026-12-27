@@ -191,3 +191,9 @@ w(w14, L) :- r((env(i14a, [], A), env(i14b, [], B), A @< B, format(atom(X), '~w'
                 bdb_close_environment(A), bdb_close_environment(B)), P, L).
 w(w15, L) :- r(with_db(j15, [key(atom), value(atom)], D, (atom_codes(A, [233,8364]), bdb_put(D, A, A), bdb_get(D, A, V),
                                                            atom_codes(V, Cs))), Cs, L).
+% three pairs: whatever order the hash gives, one enumeration has to go on past the second pair, whose value does not unify
+w(w16, L) :- r(with_db(j16, [], D, (bdb_put(D, a, 1), bdb_put(D, b, 2), bdb_put(D, c, 3),
+                                    findall(V-Ks, (member(V, [1,2,3]), findall(K, bdb_enum(D, K, V), Ks)), Ps))), Ps, L).
+% the database in the error of a failed open has no DB, and its blob is not closed yet: existence_error(db, D)
+w(w17, L) :- r((catch(bdb_open('no_directory/j17', read, _, []), error(E, _), true), arg(_, E, D), blob(D, bdb),
+                catch(bdb_close(D), error(X, _), true), X = existence_error(N, D1), (D1 == D -> R = same ; R = other)), N-R, L).

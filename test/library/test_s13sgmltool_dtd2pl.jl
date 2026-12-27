@@ -44,7 +44,10 @@ end
         )
         @test occursin("    attribute(a, x, cdata, required).\n", text)
         @test occursin("    attribute(a, y, nameof([p, q]), implied).\n", text)
-        @test occursin("    attribute(a, z, number, default(3)).\n", text)
+        # the C prints the word of the `att_def` union with %ld; dtd2pl leaves number_mode at NU_TOKEN, so it is a symbol's address
+        # (asked of the pinned dtd2pl.c, built with gcc: `default(105951627242928)`, another number each run)
+        z = match(r"\n    attribute\(a, z, number, default\((\d+)\)\)\.\n", text)
+        @test z !== nothing && parse(Int, z[1]) > 4096
         @test occursin("element(b, omit(false, false), model('#pcdata')).\n", text) ||
             occursin("element(b, omit(false, false), model(('#pcdata'))).\n", text)
 

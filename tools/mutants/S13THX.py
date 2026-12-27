@@ -8,6 +8,7 @@ TARGETS = [
     'test/core_lang/test_thr_t8_class_a_swipl.jl',
     'test/core_lang/test_thr_t9_class_a_swipl.jl',
     'test/core_lang/test_s13procps_swipl.jl',
+    'test/core_lang/test_s13rows12_wb.jl',
 ]
 E = "src/pl-event.jl"
 T = "src/pl-thread.jl"
@@ -30,7 +31,7 @@ MUTANTS = [
          new='true'),
     dict(id='TX-7 no thread_exit event', file=T,
          old='rc2 = callEventHook(gd, ld, PLEV_THREAD_EXIT, info)', new='rc2 = true'),
-    dict(id='TX-8 a hook exception stays', file=T,
+    dict(id='TX-8 a hook exception stays', file=T, targets=TARGETS[-1:],
          old='                PL_clear_exception(ld)\n            end\n            info.in_exit_hooks',
          new='            end\n            info.in_exit_hooks'),
     dict(id='TX-9 no thread_start event', file=T,
@@ -41,7 +42,9 @@ MUTANTS = [
          new='    if false                              # register_event_hook'),
     dict(id='TX-11 at_exit is registered last', file=T,
          old='get_event_list!(gd, ldnew, loc), nothing, false, at_exit::Int, 0',
-         new='get_event_list!(gd, ldnew, loc), nothing, true, at_exit::Int, 0'),
+         new='get_event_list!(gd, ldnew, loc), nothing, true, at_exit::Int, 0',
+         equivalent='the list is empty here, so its first and its last place are one: the local data of a new thread starts without it '
+         '(src/pl-global.jl:1723, event_hook_onthreadexit), copy_local_data! does not copy it, and the thread has not started'),
     dict(id='TX-12 the creator is not recorded', file=T,
          old='    ldnew.thread_creator = ldold.thread_info            # creator',
          new='    ldnew.thread_creator = nothing            # creator'),

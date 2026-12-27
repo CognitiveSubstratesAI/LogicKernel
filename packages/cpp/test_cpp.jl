@@ -2,7 +2,7 @@
 # UPSTREAM: swipl-devel packages/cpp/SWI-cpp2.h @ 362e083c11f7
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2022-2024, SWI-Prolog Solutions b.v.
-# COPYRIGHT: Copyright (c)  2000-2024, University of Amsterdam, VU University Amsterdam, SWI-Prolog Solutions b.v.
+# Also (SWI-cpp2.h): Copyright (c)  2000-2024, University of Amsterdam, VU University Amsterdam, SWI-Prolog Solutions b.v.
 # The foreign predicates of packages-cpp's test_cpp.cpp in Julia, over SWI-cpp2.jl, so that packages/cpp/test_cpp.pl runs.
 # Upstream builds test_cpp as a test-only plugin; here it is a static extension (src/pl-load.jl), as test_ffi is.
 # A body has the name the C++ macro gives it, `pl_<name>__<arity>`; it takes the argument vector and gives a `Bool` or a
@@ -373,7 +373,7 @@ pl_term3__1(ld::PL_local_data{T}, av::PlTermv) where {T} = PlTerm_unify_term(
 function pl_term1__2(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
     A1, A2 = PL_A(av, 1), PL_A(av, 2)
     a = PlTerm_as_atom(ld, A1)
-    a == mk_sym(T, :atom) && return PlTerm_unify_atom(ld, A2, "hello world")
+    _sym_is(a, :atom) && return PlTerm_unify_atom(ld, A2, "hello world")
     s = PlTerm_as_string(ld, A1)
     s == codeunits("string") && return PlTerm_unify_string(ld, A2, "hello world")
     s == codeunits("code_list") &&
@@ -390,7 +390,7 @@ end
 function pl_term2__2(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
     A1, A2 = PL_A(av, 1), PL_A(av, 2)
     a = PlTerm_as_atom(ld, A1)
-    a == mk_sym(T, :atom) && return PlTerm_unify_atom(ld, A2, "世界", REP_UTF8)
+    _sym_is(a, :atom) && return PlTerm_unify_atom(ld, A2, "世界", REP_UTF8)
     s = PlTerm_as_string(ld, A1)
     s == codeunits("string") && return PlTerm_unify_string(ld, A2, "世界", REP_UTF8)
     s == codeunits("term") &&

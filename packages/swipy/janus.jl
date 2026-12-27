@@ -93,7 +93,7 @@ function py_load_api()::Union{Nothing, py_api_t}
     for name in PY_LIBRARIES
         handle = PL_dlopen(name, RTLD_NOW | RTLD_GLOBAL)    # extension modules resolve against libpython
         handle == C_NULL && continue
-        addresses = map(s -> PL_dlsym(handle, String(s)), fieldnames(py_api_t))
+        addresses = Ptr{Cvoid}[PL_dlsym(handle, String(s)) for s in fieldnames(py_api_t)]
         any(==(C_NULL), addresses) && return nothing
         return py_api_t(addresses...)
     end

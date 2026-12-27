@@ -87,7 +87,7 @@ function xsd_number_string(
         in = text[1:len]
         isfloat = false
         hasdot = false
-        ok = !(0x00 in in)                                  # strlen(s) == len
+        ok = !any(iszero, in)                               # strlen(s) == len
         if ok && in != codeunits("NaN")
             s = 1
             decl = 0
@@ -136,7 +136,7 @@ function xsd_number_string(
             f, _, _ = _strtod(fs, 1)                        # strtod(fs, &end)
             return PL_unify_float(ld, number, f) ? FTRUE : FFALSE
         end
-        n = new_term_ref(ld)
+        n = PL_new_term_ref(ld)
         return (PL_chars_to_term(ld, in, n) && PL_unify(ld, number, n)) ? FTRUE : FFALSE
     end
     r = PL_get_nchars(ld, number, UInt32(CVT_NUMBER))
@@ -234,7 +234,7 @@ xsd_time_t() = xsd_time_t(0, 0, false, 0, 0.0)
 function xsd_get_int_arg(
     ld::PL_local_data{T}, t::term_t, n::Int
 )::Union{Nothing, Int} where {T}
-    a = new_term_ref(ld)
+    a = PL_new_term_ref(ld)
     _PL_get_arg(ld, n, t, a)
     return PL_get_integer_ex(ld, a)
 end
@@ -242,7 +242,7 @@ end
 # PORT: xsd.c get_int_args
 "The first `length(av)` arguments of `t` as C `int`s, into `av` (xsd.c)."
 function get_int_args(ld::PL_local_data{T}, t::term_t, av::Vector{Cint})::Bool where {T}
-    a = new_term_ref(ld)
+    a = PL_new_term_ref(ld)
     for i in eachindex(av)
         _PL_get_arg(ld, i, t, a)
         v = PL_get_integer_ex(ld, a)
@@ -257,7 +257,7 @@ end
 function get_time_args(
     ld::PL_local_data{T}, t::term_t, offset::Int, tm::xsd_time_t
 )::Bool where {T}
-    a = new_term_ref(ld)
+    a = PL_new_term_ref(ld)
     _PL_get_arg(ld, offset + 1, t, a)
     h = PL_get_integer_ex(ld, a)
     h === nothing && return false
@@ -371,14 +371,14 @@ end
 # PORT: xsd.c int_domain
 "Raise `domain_error(domain, i)` (xsd.c)."
 function int_domain(ld::PL_local_data{T}, domain::String, i::Int)::Bool where {T}
-    t = new_term_ref(ld)
+    t = PL_new_term_ref(ld)
     return PL_put_integer(ld, t, i) && PL_domain_error(ld, domain, t)
 end
 
 # PORT: xsd.c float_domain
 "Raise `domain_error(domain, f)` (xsd.c)."
 function float_domain(ld::PL_local_data{T}, domain::String, f::Float64)::Bool where {T}
-    t = new_term_ref(ld)
+    t = PL_new_term_ref(ld)
     return PL_put_float(ld, t, f) && PL_domain_error(ld, domain, t)
 end
 
@@ -532,8 +532,8 @@ end
 # `PL_raise_exception(ex)`.
 "Raise `error(formal, _)`."
 function _xsd_raise_error(ld::PL_local_data{T}, formal::term_t)::Bool where {T}
-    ex = new_term_ref(ld)
-    context = new_term_ref(ld)
+    ex = PL_new_term_ref(ld)
+    context = PL_new_term_ref(ld)
     return PL_cons_functor(
         ld, ex, PL_new_functor(ld, mk_sym(T, :error), 2), formal, context
     ) && PL_raise_exception(ld, ex)
@@ -542,9 +542,9 @@ end
 # ORIGINAL (S13SG3): upstream's `PL_FUNCTOR, FUNCTOR_xsd_time1, PL_ATOM, type`.
 "A new term reference holding `xsd_time(Type)`."
 function _xsd_time_of(ld::PL_local_data{T}, type::String)::term_t where {T}
-    a = new_term_ref(ld)
+    a = PL_new_term_ref(ld)
     PL_put_atom(ld, a, mk_sym(T, Symbol(type)))
-    t = new_term_ref(ld)
+    t = PL_new_term_ref(ld)
     PL_cons_functor(ld, t, PL_new_functor(ld, mk_sym(T, :xsd_time), 1), a)
     return t
 end
@@ -554,7 +554,7 @@ end
 function unify_parsed_type(ld::PL_local_data{T}, t::term_t, type::String)::Bool where {T}
     PL_unify_atom(ld, t, mk_sym(T, Symbol(type))) && return true
     if PL_is_atom(ld, t)
-        formal = new_term_ref(ld)
+        formal = PL_new_term_ref(ld)
         PL_cons_functor(
             ld, formal, PL_new_functor(ld, mk_sym(T, :syntax_error), 1),
             _xsd_time_of(ld, type)
@@ -569,7 +569,7 @@ end
 function incompatible_time_term(
     ld::PL_local_data{T}, term::term_t, type_atom::String
 )::Bool where {T}
-    formal = new_term_ref(ld)
+    formal = PL_new_term_ref(ld)
     PL_cons_functor(
         ld, formal, PL_new_functor(ld, mk_sym(T, :domain_error), 2),
         _xsd_time_of(ld, type_atom), term
@@ -595,7 +595,7 @@ function _xsd_unify_compound(
 )::Bool where {T}
     arity = length(ints) + (sec == 0 ? 0 : 1) + length(after)
     PL_unify_functor(ld, term, mk_sym(T, name), arity) || return false
-    a = new_term_ref(ld)
+    a = PL_new_term_ref(ld)
     k = 0
     for v in ints
         k += 1
@@ -641,7 +641,7 @@ function xsd_time_string_from_term(
 )::Bool where {T}
     at = ""
     buf = ""
-    fun(name::Symbol, n::Int) = PL_is_functor(ld, term, mk_sym(T, name), n)
+    fun = (name::Symbol, n::Int) -> PL_is_functor(ld, term, mk_sym(T, name), n)
     if fun(:date, 3) || fun(:date_time, 6) || fun(:date_time, 7)
         dt6 = fun(:date_time, 6)
         dt7 = fun(:date_time, 7)
@@ -745,12 +745,12 @@ function xsd_time_string_from_text(
     av = zeros(Cint, 30)
     t = xsd_time_t()
     yearsign = 1
-    syntax() = PL_syntax_error(ld, "xsd_time", nothing)
+    syntax = () -> PL_syntax_error(ld, "xsd_time", nothing)
     parse_date_parts(text[1:len], av) != 0 && return syntax()
     o = av[1] == MINUS ? 1 : 0                              # `av++`: the offset into `av`
     o == 1 && (yearsign = -1)
-    a(i::Int) = av[o + i + 1]                               # upstream's av[i]
-    ai(i::Int) = Int(a(i))
+    a = (i::Int) -> av[o + i + 1]                               # upstream's av[i]
+    ai = (i::Int) -> Int(a(i))
 
     if a(0) == INTYEAR && a(2) == MINUS && a(3) == INT2 && a(5) == MINUS && a(6) == INT2
         v = Cint[Cint(mkyear(a(1), yearsign)), a(4), a(7)]  # YYYY-MM-DD
@@ -763,7 +763,7 @@ function xsd_time_string_from_text(
             tlen = is_time_seq(av, o + 9, t)                # THH:MM:SS[.DDD]
             if tlen != 0
                 at = 9 + tlen
-                sec = new_term_ref(ld)
+                sec = PL_new_term_ref(ld)
                 valid_time(ld, t) || return false
                 _xsd_put_sec(ld, sec, t) || return false
                 hms = Int[year, ai(4), ai(7), Int(t.hour), Int(t.minute)]
@@ -790,7 +790,7 @@ function xsd_time_string_from_text(
 
     tlen = is_time_seq(av, o, t)
     if tlen != 0 && a(tlen) == END
-        sec = new_term_ref(ld)
+        sec = PL_new_term_ref(ld)
         valid_time(ld, t) || return false
         yearsign == -1 && return syntax()
         _xsd_put_sec(ld, sec, t) || return false

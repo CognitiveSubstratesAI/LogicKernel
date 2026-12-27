@@ -200,7 +200,7 @@ MUTANTS = [
     mi("INIT12-L11 findHome leaves the --home name relative (KILL 'findHome': --home=home is absolute)",
        "home = tmp === nothing ? nothing : AbsoluteFile(ld, tmp)", "home = tmp"),
     mi("INIT12-L12 findHome ignores the option after the search (KILL 'findHome': --home alone)",
-       "    if homeopt !== nothing\n        if home !== nothing\n            s = Suser_output(ld)", "    if false\n        if home !== nothing\n            s = Suser_output(ld)"),
+       "    if homeopt !== nothing\n        if home !== nothing\n            s = Soutput(ld)", "    if false\n        if home !== nothing\n            s = Soutput(ld)"),
     # ---- initPaths ----
     mi("INIT12-M1 initPaths names the system init file none (KILL 'initPaths': systemInitFile == swipl)",
        "gd.options.systemInitFile = defaultSystemInitFile(a0)", 'gd.options.systemInitFile = "none"'),

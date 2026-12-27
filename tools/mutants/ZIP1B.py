@@ -6,7 +6,9 @@ T = ["test/core_lang/test_zip1_swipl.jl"]
 TM = ["test/core_lang/test_minizip.jl"]
 TW = ["test/core_lang/test_minizip_zip.jl"]
 TZ = ["test/core_lang/test_zlib_ccall.jl"]
-TARGETS = TM + TW
+# TR: one call at a time, for the two rows whose fault writes past the buffer of test_minizip.jl or does not end there (S13MUT10)
+TR = ["test/core_lang/test_minizip_read_wb.jl"]
+TARGETS = TM + TW + TR
 P = "src/pl-zip.jl"
 X = "src/pl-ext.jl"
 IO = "src/minizip/ioapi.jl"
@@ -220,7 +222,7 @@ MUTANTS = [
     dict(id='ZIP1-UZ-217 the compressed clip applies to a non-raw read (KILL the deflate read testset)', file=UZ, targets=TM + TW,
          old='rd.rest_read_compressed + UInt64(z_stream_avail_in(stream)) && rd.raw != 0',
          new='rd.rest_read_compressed + UInt64(z_stream_avail_in(stream)) && rd.raw == 0'),
-    dict(id='ZIP1-UZ-218 the compressed clip ignores the bytes in the input (KILL the deflate read testset: raw chunks)', file=UZ, targets=TM + TW,
+    dict(id='ZIP1-UZ-218 the compressed clip ignores the bytes in the input (KILL test_minizip_read_wb.jl: the second raw call)', file=UZ, targets=TR,
          old='rd.rest_read_compressed + UInt64(z_stream_avail_in(stream))',
          new='rd.rest_read_compressed + UInt64(0)'),
     dict(id="ZIP1-UZ-219 the compressed clip's avail_out ignores the bytes in the input (KILL the deflate read testset: raw chunks)", file=UZ, targets=TM + TW,
@@ -346,7 +348,7 @@ MUTANTS = [
     dict(id='ZIP1-UZ-257 an inflate error answers ERRNO (KILL the deflate read testset: the data error)', file=UZ, targets=TM + TW,
          old='err != Z_OK && break',
          new='err != Z_OK && return UNZ_ERRNO'),
-    dict(id='ZIP1-UZ-258 the loop stops at a good inflate (KILL the deflate read testset: 50000 bytes in one call)', file=UZ, targets=TM + TW,
+    dict(id='ZIP1-UZ-258 the loop stops at a good inflate (KILL test_minizip_read_wb.jl: 50000 bytes in one call)', file=UZ, targets=TR,
          old='err != Z_OK && break',
          new='err == Z_OK && break'),
     dict(id='ZIP1-UZ-259 the final error answer is ERRNO (KILL the deflate read testset: the data error)', file=UZ, targets=TM + TW,

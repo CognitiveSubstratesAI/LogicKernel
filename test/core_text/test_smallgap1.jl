@@ -113,7 +113,7 @@ end
     gd, ld = _sg_engine()
     w = LK.load_locale_ref(ld, LK.Suser_input(ld))
     atom = LK.atomValue(ld.atoms, w)
-    @test String(copy(atom.name)) == "<saved-locale-ref>"
+    @test String(atom.name[1:(atom.length)]) == "<saved-locale-ref>"      # the type's padding byte follows the text
     @test atom.type !== LK.locale_blob                           # it names no locale
     @test LK.load_locale_ref(ld, LK.Suser_input(ld)) == w        # the same atom each time
 end

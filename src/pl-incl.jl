@@ -1612,21 +1612,6 @@ module_t{T}(
     counting_mutex(is_blob(atom) ? String(blob_type(atom)) : sym_text(atom))    # m->mutex = allocSimpleMutex(PL_atom_chars(m->name))
 )
 
-# ORIGINAL (S13SUPERS): `deepcopy` of a module (`copy_global_data`). Base's own method reads every field with a plain `getfield`,
-# which names no order for the `@atomic` field `supers`; this is that method with the order named.
-function Base.deepcopy_internal(m::module_t{T}, stay::IdDict) where {T}
-    haskey(stay, m) && return stay[m]::module_t{T}
-    y = ccall(:jl_new_struct_uninit, Any, (Any,), module_t{T})::module_t{T}
-    stay[m] = y                                         # first: a procedure may lead back to its module
-    for i in 1:fieldcount(module_t{T})
-        x = Base.isfieldatomic(module_t{T}, i) ? getfield(m, i, :acquire) : getfield(m, i)
-        isbits(x) || (x = Base.deepcopy_internal(x, stay))
-        ccall(:jl_set_nth_field, Cvoid, (Any, Csize_t, Any), y, i - 1, x)
-    end
-
-    return y
-end
-
 # ORIGINAL: LK-ONLY — the number of block slots of a `module_blocks`: blocks double in size, so 32 hold any module count.
 const MODULE_BLOCKS = 32
 
@@ -1716,7 +1701,8 @@ function Base.deepcopy_internal(a::module_blocks{M}, stay::IdDict) where {M}
     y = module_blocks{M}()
     stay[a] = y                                         # first: a record may name the table
     for x in a
-        push!(y, Base.deepcopy_internal(x, stay)::M)
+        # a dynamic call: a direct one takes inference from a module through every type of the database
+        push!(y, Base.invokelatest(Base.deepcopy_internal, x, stay)::M)
     end
 
     return y
@@ -2346,7 +2332,7 @@ function Base.deepcopy_internal(c::trie_node_chunk, stay::IdDict)
             l === nothing || push!(todo, l)
         end
     end
-    copied(l) = l === nothing ? nothing : stay[l]::trie_node_chunk
+    copied = l -> l === nothing ? nothing : stay[l]::trie_node_chunk
     for x in group
         y = stay[x]::trie_node_chunk
         y.next = copied(x.next)
@@ -2357,7 +2343,7 @@ function Base.deepcopy_internal(c::trie_node_chunk, stay::IdDict)
     return stay[c]::trie_node_chunk
 end
 
-# PORT: pl-global.h trie_chunks
+# PORT: pl-global.h trie_chunks as trie_chunk_list
 # DIVERGES (representation only): a struct of its own, a field of `PL_global_data`; the mutex is a `ReentrantLock`, and a copy of the
 # database gets an unlocked one of its own (as `trie_stripes`).
 "The node chunks of all tries, for the atom-GC (pl-global.h `trie_chunks`)."
@@ -5205,9 +5191,9 @@ const MutexTable{T} = Table{Nothing, MutexFreeHook{T}}
 # `GC_starting` is made under `gc_mutex`.
 # Since S13GCT4: `index_mutex` and `index_cond` (`GD->thread.index.mutex`, `.cond`, pl-global.h: the wait for a clause index another thread
 # fills, pl-index.c). DIVERGES (representation only): fields here as `gc_mutex` and `gc_cond`, the condition over the mutex.
-# Since THR-A20: `mutexes` (`GD->thread.mutexes`, the chain of the counted mutexes `initSimpleMutex` links, newest first). DIVERGES
-# (representation only): a `Vector` where upstream chains `counting_mutex.next`/`prev` (as `ld_free_list` above); the L_* table is
-# `PL_global_data.mutexes`, a different thing.
+# Since THR-A20: `mutexes` (`GD->thread.mutexes`, the chain of the counted mutexes `initSimpleMutex` links, newest first; `link_mutexes` starts it with the L_* table). DIVERGES
+# (representation only): a `Vector` where upstream chains `counting_mutex.next`/`prev` (as `ld_free_list` above); the L_* table itself is
+# `PL_global_data.mutexes`.
 # Since THR-A23: `handles` (the `thread_handle` records, by number: the 8 payload bytes of a thread blob; upstream: the pointer),
 # `gced_threads` (the static `gced_threads`, the handles chained by `next_free` for `thread_gc_loop`), `thread_gc_running` (the static
 # `thread_gc_running`) and `gced_lock`. DIVERGES (representation only): the compare-and-swap on `gced_threads` is made under `gced_lock`;

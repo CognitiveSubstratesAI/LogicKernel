@@ -236,7 +236,7 @@ function auto_define_gvar(ld::PL_local_data{T}, name::word)::Int8 where {T}
         action = PL_get_atom_ex(ld, av + 2)         # retry, error, fail
         rc = action === nothing ? gvar_fail : gvar_retry
         if action !== nothing
-            text = sym_text(action)
+            text = _atom_name(action)
             if text == "retry"
                 rc = gvar_retry
             elseif text == "fail"

@@ -1,6 +1,7 @@
 # ORIGINAL: the upstream tests of packages/mqi, unchanged, through s13plpk_upstream.pl (S13PLPK).
 # Expected from swipl 10.1.13 with the library files of packages/mqi (the pin's own build has no packages):
 # swipl: the file loads. DIVERGES: the units run python/test_prologserver.py against a spawned swipl executable, which the kernel has not; only the load is run.
+# not run in CI: packages/mqi/test_mqi.pl: missing tool: an executable of the kernel for python/test_prologserver.py to start
 # NOT RUN when written (edit-only, S13PLPK): every expectation on the kernel is UNVERIFIED: gate decides.
 
 using Test, LogicKernel

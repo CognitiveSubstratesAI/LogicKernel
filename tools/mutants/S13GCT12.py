@@ -30,7 +30,7 @@ MUTANTS = [
       "            removeClausesPredicate!(gd, ld, def, 0, false)\n            _setDynamicDefinition!(gd, def, false)",
       "            PL_UNLOCK(gd, L_PREDICATE)\n            removeClausesPredicate!(gd, ld, def, 0, false)\n"
       "            PL_LOCK(gd, L_PREDICATE)\n            _setDynamicDefinition!(gd, def, false)"),
-    m("T1 signalGCThread does not enter the main engine, so takes no L_THREAD (KILL r01)", H,
+    m("T1 signalGCThread does not enter the main engine, so its record names none (KILL r01)", H,
       "        _set_main_engine!(gd, ld)                   # threads[1]->thread_data, set upstream at initPrologThreads\n", ""),
     m("B1 GCthread starts a collector while a start is under way (KILL r03)", H,
       "            if !ts.gc_starting                      # COMPARE_AND_SWAP_INT", "            if true                                 # COMPARE_AND_SWAP_INT"),

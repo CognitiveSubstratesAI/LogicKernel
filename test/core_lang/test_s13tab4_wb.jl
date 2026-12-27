@@ -23,6 +23,7 @@ end
 "A fresh complete answer trie with its IDG node (`idg_new`, the node attached as `idg_init_variant` does)."
 function _t4_node(ld; flags::UInt32=UInt32(0))
     tr = LK.trie_create(_T4)
+    tr.registry = LK._query_gd(ld).tries                 # as get_answer_table does for an answer table
     tr.flags |= LK.TRIE_COMPLETE | flags
     n = LK.idg_new(ld, tr)::_T4N
     tr.IDG = n

@@ -158,7 +158,7 @@ function get_parser(
     gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t
 )::Union{Nothing, dtd_parser{parser_data{T}}} where {T}
     if PL_is_functor(ld, t, mk_sym(T, :sgml_parser), 1)
-        a = new_term_ref(ld)
+        a = PL_new_term_ref(ld)
         _PL_get_arg(ld, 1, t, a)
         ptr = PL_get_pointer(ld, a)
         if ptr !== nothing
@@ -203,7 +203,7 @@ function get_dtd(
     gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t
 )::Union{Nothing, dtd} where {T}
     if PL_is_functor(ld, t, mk_sym(T, :dtd), 2)
-        a = new_term_ref(ld)
+        a = PL_new_term_ref(ld)
         _PL_get_arg(ld, 1, t, a)
         ptr = PL_get_pointer(ld, a)
         if ptr !== nothing
@@ -328,7 +328,7 @@ end
 function _sgml_bool_arg(
     ld::PL_local_data{T}, option::term_t
 )::Union{Nothing, Bool} where {T}
-    a = new_term_ref(ld)
+    a = PL_new_term_ref(ld)
     _PL_get_arg(ld, 1, option, a)
     val = PL_get_bool(ld, a)
     val === nothing && sgml2pl_error(ld, SGML_ERR_TYPE, "boolean", a)
@@ -340,7 +340,7 @@ end
 function _sgml_atom_arg(
     ld::PL_local_data{T}, option::term_t
 )::Union{Nothing, Tuple{term_t, String}} where {T}
-    a = new_term_ref(ld)
+    a = PL_new_term_ref(ld)
     _PL_get_arg(ld, 1, option, a)
     s = PL_get_atom_chars(ld, a)
     if s === nothing
@@ -366,7 +366,7 @@ function pl_set_sgml_parser2_va(
     p === nothing && return false
 
     if _sgml_is(ld, option, :file, 1)
-        a = new_term_ref(ld)
+        a = PL_new_term_ref(ld)
 
         _PL_get_arg(ld, 1, option, a)
         file = PL_get_wchars(ld, a, UInt32(CVT_ATOM | CVT_EXCEPTION))
@@ -374,32 +374,32 @@ function pl_set_sgml_parser2_va(
         fs = dtd_add_symbol(p.dtd::dtd, file)           # symbol will be freed
         set_file_dtd_parser(p, IN_FILE, fs.name)
     elseif _sgml_is(ld, option, :line, 1)
-        a = new_term_ref(ld)
+        a = PL_new_term_ref(ld)
 
         _PL_get_arg(ld, 1, option, a)
         v = PL_get_integer_ex(ld, a)
         v === nothing && return false
         p.location.line = v
     elseif _sgml_is(ld, option, :linepos, 1)
-        a = new_term_ref(ld)
+        a = PL_new_term_ref(ld)
 
         _PL_get_arg(ld, 1, option, a)
         v = PL_get_integer_ex(ld, a)
         v === nothing && return false
         p.location.linepos = v
     elseif _sgml_is(ld, option, :charpos, 1)
-        a = new_term_ref(ld)
+        a = PL_new_term_ref(ld)
 
         _PL_get_arg(ld, 1, option, a)
         v = PL_get_long_ex(ld, a)
         v === nothing && return false
         p.location.charpos = v
     elseif _sgml_is(ld, option, :position, 1)
-        a = new_term_ref(ld)
+        a = PL_new_term_ref(ld)
 
         _PL_get_arg(ld, 1, option, a)
         if _sgml_is(ld, a, Symbol("\$stream_position"), 4)
-            arg = new_term_ref(ld)
+            arg = PL_new_term_ref(ld)
 
             PL_get_arg(ld, 1, a, arg) || return false
             v = PL_get_long_ex(ld, arg)
@@ -495,7 +495,7 @@ function pl_set_sgml_parser2_va(
 
         set_option_dtd(p.dtd::dtd, OPT_SYSTEM_ENTITIES, val)
     elseif _sgml_is(ld, option, :max_memory, 1)
-        a = new_term_ref(ld)
+        a = PL_new_term_ref(ld)
 
         _PL_get_arg(ld, 1, option, a)
         val = PL_get_integer(ld, a)
@@ -507,7 +507,7 @@ function pl_set_sgml_parser2_va(
         cdata = p.cdata
         cdata === nothing || (cdata.limit = val)
     elseif _sgml_is(ld, option, :ignore_doctype, 1)
-        a = new_term_ref(ld)
+        a = PL_new_term_ref(ld)
 
         _PL_get_arg(ld, 1, option, a)
         val = PL_get_bool_ex(ld, a)
@@ -532,7 +532,7 @@ function pl_set_sgml_parser2_va(
         a, val = av
         xml_set_encoding(p, val) || return sgml2pl_error(ld, SGML_ERR_DOMAIN, "encoding", a)
     elseif _sgml_is(ld, option, :doctype, 1)
-        a = new_term_ref(ld)
+        a = PL_new_term_ref(ld)
 
         _PL_get_arg(ld, 1, option, a)
         if PL_is_variable(ld, a)
@@ -544,7 +544,7 @@ function pl_set_sgml_parser2_va(
             p.enforce_outer_element = dtd_add_symbol(p.dtd::dtd, s)
         end
     elseif _sgml_is(ld, option, :xmlns, 1)
-        a = new_term_ref(ld)
+        a = PL_new_term_ref(ld)
         ns = ichar[]
 
         _PL_get_arg(ld, 1, option, a)
@@ -553,7 +553,7 @@ function pl_set_sgml_parser2_va(
 
         xmlns_push(p, ns, uri)
     elseif _sgml_is(ld, option, :xmlns, 2)
-        a = new_term_ref(ld)
+        a = PL_new_term_ref(ld)
 
         _PL_get_arg(ld, 1, option, a)
         ns = PL_get_wchars(ld, a, UInt32(CVT_ATOM | CVT_EXCEPTION))
@@ -598,17 +598,17 @@ function pl_get_sgml_parser2_va(
     p === nothing && return false
 
     if _sgml_is(ld, option, :charpos, 1)
-        a = new_term_ref(ld)
+        a = PL_new_term_ref(ld)
 
         _PL_get_arg(ld, 1, option, a)
         return PL_unify_integer(ld, a, file_location(p, p.startloc).charpos)
     elseif _sgml_is(ld, option, :line, 1)
-        a = new_term_ref(ld)
+        a = PL_new_term_ref(ld)
 
         _PL_get_arg(ld, 1, option, a)
         return PL_unify_integer(ld, a, file_location(p, p.startloc).line)
     elseif _sgml_is(ld, option, :charpos, 2)
-        a = new_term_ref(ld)
+        a = PL_new_term_ref(ld)
 
         if PL_get_arg(ld, 1, option, a) &&
             PL_unify_integer(ld, a, file_location(p, p.startloc).charpos) &&
@@ -623,7 +623,7 @@ function pl_get_sgml_parser2_va(
         file = l.name_file
 
         if l.type == IN_FILE && file !== nothing
-            a = new_term_ref(ld)
+            a = PL_new_term_ref(ld)
 
             _PL_get_arg(ld, 1, option, a)
             return PL_unify_wchars(ld, a, PL_ATOM, -1, file)
@@ -634,14 +634,14 @@ function pl_get_sgml_parser2_va(
         if pd !== nothing && pd.magic == PD_MAGIC
             source = pd.source
             if source !== nothing
-                a = new_term_ref(ld)
+                a = PL_new_term_ref(ld)
 
                 _PL_get_arg(ld, 1, option, a)
                 return PL_unify_stream(ld, a, source)
             end
         end
     elseif _sgml_is(ld, option, :dialect, 1)
-        a = new_term_ref(ld)
+        a = PL_new_term_ref(ld)
 
         _PL_get_arg(ld, 1, option, a)
         dialect = (p.dtd::dtd).dialect
@@ -661,7 +661,7 @@ function pl_get_sgml_parser2_va(
             return PL_unify_atom_chars(ld, a, codeunits("xmlns"))
         end
     elseif _sgml_is(ld, option, :event_class, 1)
-        a = new_term_ref(ld)
+        a = PL_new_term_ref(ld)
 
         _PL_get_arg(ld, 1, option, a)
         event_class = p.event_class
@@ -675,13 +675,13 @@ function pl_get_sgml_parser2_va(
             return PL_unify_atom_chars(ld, a, codeunits("shortref"))
         end
     elseif _sgml_is(ld, option, :dtd, 1)
-        a = new_term_ref(ld)
+        a = PL_new_term_ref(ld)
 
         _PL_get_arg(ld, 1, option, a)
 
         return unify_dtd(gd, ld, a, p.dtd::dtd)
     elseif _sgml_is(ld, option, :doctype, 1)
-        a = new_term_ref(ld)
+        a = PL_new_term_ref(ld)
 
         _PL_get_arg(ld, 1, option, a)
         outer = p.enforce_outer_element
@@ -693,9 +693,9 @@ function pl_get_sgml_parser2_va(
     elseif _sgml_is(ld, option, :allowed, 1)
         env_ = p.environments
 
-        tail = new_term_ref(ld)
-        head = new_term_ref(ld)
-        tmp = new_term_ref(ld)
+        tail = PL_new_term_ref(ld)
+        head = PL_new_term_ref(ld)
+        tmp = PL_new_term_ref(ld)
 
         _PL_get_arg(ld, 1, option, tail)
 
@@ -736,9 +736,9 @@ function pl_get_sgml_parser2_va(
 
         return PL_unify_nil(ld, tail)
     elseif _sgml_is(ld, option, :context, 1)
-        tail = new_term_ref(ld)
-        head = new_term_ref(ld)
-        tmp = new_term_ref(ld)
+        tail = PL_new_term_ref(ld)
+        head = PL_new_term_ref(ld)
+        tmp = PL_new_term_ref(ld)
         env_ = p.environments
 
         _PL_get_arg(ld, 1, option, tail)
@@ -902,8 +902,8 @@ function dtd_prop_elements(
     gd::PL_global_data{T}, ld::PL_local_data{T}, d::dtd, prop::term_t
 )::Bool where {T}
     tail = PL_copy_term_ref(ld, prop)
-    head = new_term_ref(ld)
-    et = new_term_ref(ld)
+    head = PL_new_term_ref(ld)
+    et = PL_new_term_ref(ld)
 
     e = d.elements
     while e !== nothing
@@ -938,7 +938,7 @@ function dtd_prop_element(
     gd::PL_global_data{T}, ld::PL_local_data{T}, d::dtd, name::term_t, omit::term_t,
     content::term_t
 )::Bool where {T}
-    model = new_term_ref(ld)
+    model = PL_new_term_ref(ld)
 
     e = get_element(gd, ld, d, name)
     e === nothing && return false
@@ -964,8 +964,8 @@ function dtd_prop_attributes(
     gd::PL_global_data{T}, ld::PL_local_data{T}, d::dtd, ename::term_t, atts::term_t
 )::Bool where {T}
     tail = PL_copy_term_ref(ld, atts)
-    head = new_term_ref(ld)
-    elem = new_term_ref(ld)
+    head = PL_new_term_ref(ld)
+    elem = PL_new_term_ref(ld)
 
     e = get_element(gd, ld, d, ename)
     e === nothing && return false
@@ -1025,9 +1025,9 @@ function unify_attribute_type(
     end
 
     if a.type == AT_NAMEOF || a.type == AT_NOTATION
-        tail = new_term_ref(ld)
-        head = new_term_ref(ld)
-        elem = new_term_ref(ld)
+        tail = PL_new_term_ref(ld)
+        head = PL_new_term_ref(ld)
+        elem = PL_new_term_ref(ld)
 
         PL_unify_functor(
             ld, type, mk_sym(T, a.type == AT_NAMEOF ? :nameof : :notation), 1
@@ -1073,7 +1073,7 @@ function unify_attribute_default(
         )
         v || return false                               # common:
 
-        tmp = new_term_ref(ld)
+        tmp = PL_new_term_ref(ld)
 
         _PL_get_arg(ld, 1, defval, tmp)
         atype = a.type
@@ -1133,8 +1133,8 @@ function dtd_prop_entities(
     gd::PL_global_data{T}, ld::PL_local_data{T}, d::dtd, list::term_t
 )::Bool where {T}
     tail = PL_copy_term_ref(ld, list)
-    head = new_term_ref(ld)
-    et = new_term_ref(ld)
+    head = PL_new_term_ref(ld)
+    et = PL_new_term_ref(ld)
 
     e = d.entities
     while e !== nothing
@@ -1229,7 +1229,7 @@ function dtd_prop_notations(
     gd::PL_global_data{T}, ld::PL_local_data{T}, d::dtd, list::term_t
 )::Bool where {T}
     tail = PL_copy_term_ref(ld, list)
-    head = new_term_ref(ld)
+    head = PL_new_term_ref(ld)
 
     n = d.notations
     while n !== nothing
@@ -1261,7 +1261,7 @@ function dtd_prop_notation(
         while n !== nothing
             if n.name === id
                 tail = PL_copy_term_ref(ld, desc)
-                head = new_term_ref(ld)
+                head = PL_new_term_ref(ld)
 
                 system = n.system
                 if system !== nothing
@@ -1531,7 +1531,8 @@ function put_element_name(
 
     if d.dialect == DL_XMLNS
         @assert (p.environments::sgml_environment).element === e
-        _, loc, url, prefix = xmlns_resolve_element(p)
+        _, localname, url, prefix = xmlns_resolve_element(p)
+        loc = localname::ichars                 # set: the environment is there
 
         if url !== nothing
             if d.keep_prefix

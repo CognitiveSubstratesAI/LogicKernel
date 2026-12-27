@@ -396,6 +396,6 @@ end
         @test (how, arg, f, ncodeunits(s)) == (how, arg, f, len)
         @test SubString(s, from + 1, from + ncodeunits(part)) == part
     end
-    # DIVERGES: swipl writes `1.0e+00`: the C's `int` sum `N + d` wraps at INT_MAX (format_float, src/pl-write.jl).
+    # Differs from swipl, which writes `1.0e+00`: the C's `int` sum `N + d` wraps at INT_MAX (format_float, src/pl-write.jl).
     @test _s7_text(ld, "h", 2147483647, 1.0) == "1.0"
 end

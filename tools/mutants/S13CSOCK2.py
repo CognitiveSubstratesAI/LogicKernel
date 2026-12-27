@@ -7,7 +7,8 @@
 # index of a membership and the cache of gethostname.
 # NOT RUN when written (edit-only): no mutant has a verdict yet.
 T = ["test/library/test_s13csock2_swipl.jl"]
-TARGETS = T
+M17 = ["test/core_lang/test_s13mut17.jl"]     # no peer that waits, no host whose lost address is the loopback
+TARGETS = T + M17
 N = "packages/clib/nonblockio.jl"
 S = "packages/clib/socket.jl"
 L = "src/pl-load.jl"
@@ -67,7 +68,7 @@ MUTANTS = [
     dict(id='SK-A7 a bad port names another type', file=N, targets=T,
          old='PL_type_error(ld, "port", Port)',
          new='PL_type_error(ld, "integer", Port)'),
-    dict(id='SK-A8 a named host gets no address', file=N, targets=T,
+    dict(id='SK-A8 a named host gets no address', file=N, targets=M17,
          old='storage[i] = unsafe_load(ai.ai_addr, i)',
          new='storage[i] = 0x00'),
     dict(id='SK-E1 eaddrinuse has another name', file=N, targets=T,
@@ -76,7 +77,7 @@ MUTANTS = [
     dict(id='SK-T1 a listening socket gets a write stream', file=S, targets=T,
          old='if (nbio_get_flags(socket) & PLSOCK_LISTEN) == 0',
          new='if true'),
-    dict(id='SK-T2 closing the output does not shut the connection', file=N, targets=T,
+    dict(id='SK-T2 closing the output does not shut the connection', file=N, targets=M17,
          old='@ccall shutdown(s.socket::Cint, SHUT_WR::Cint)::Cint',
          new='0'),
     dict(id="SK-K1 tcp_listen's backlog type has another name", file=S, targets=T,

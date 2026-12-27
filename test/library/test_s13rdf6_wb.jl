@@ -145,8 +145,8 @@ end
     t1, t2, t3 = _rdf6_triple(1, p), _rdf6_triple(1, p), _rdf6_triple(1, p)
     foreach(t -> LK.register_triple(db, t), (t1, t2, t3))
     bucket = LK.triple_hash_bucket(h, 5)
-    @atomic bucket.head = t1.id
-    @atomic t1.tp_next[ic + 1] = t2.id
+    @atomic bucket.head = (@atomic t1.id)
+    @atomic t1.tp_next[ic + 1] = (@atomic t2.id)
 
     LK.init_triple_literal_walker(ld, tw, db, pattern, LK.BY_S, 5)
     @test LK.next_triple(tw) === t1
@@ -162,7 +162,7 @@ end
     @atomic h.bucket_count = 2 * LK.INITIAL_TABLE_SIZE
     moved = LK.triple_hash_bucket(h, LK.INITIAL_TABLE_SIZE + 5)
     @test moved !== bucket
-    @atomic moved.head = t3.id
+    @atomic moved.head = (@atomic t3.id)
     LK.init_triple_literal_walker(ld, tw, db, pattern, LK.BY_S, LK.INITIAL_TABLE_SIZE + 5)
     @test [LK.next_triple(tw) for _ in 1:4] == [t1, t2, t3, nothing]
 

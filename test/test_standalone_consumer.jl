@@ -70,6 +70,30 @@ function _client_names!(out::Set{Symbol}, ex)
     return out
 end
 
+"""
+The names the client's program binds itself (`m = n >> 1`), less those it also takes by `using`/`import`: a local of the client
+may have the name of an unexported function (packages/nlp/porter_stem.jl `m`, porter_stem.c's). An unexported name is reached only
+by an import list or by `LogicKernel.x`; the first is never subtracted here, the second is flagged by `_client_names!`.
+"""
+function _client_own_names(ex)::Set{Symbol}
+    bound, imported = Set{Symbol}(), Set{Symbol}()
+    function walk(e)
+        e isa Expr || return nothing
+        if e.head === :using || e.head === :import
+            _client_names!(imported, e)
+        elseif e.head === :(=)
+            lhs = e.args[1]
+            lhs isa Symbol && push!(bound, lhs)
+            lhs isa Expr && lhs.head === :tuple &&
+                foreach(a -> a isa Symbol && push!(bound, a), lhs.args)
+        end
+        foreach(walk, e.args)
+        return nothing
+    end
+    walk(ex)
+    return setdiff(bound, imported)
+end
+
 # ── judge 2: independent oracles ────────────────────────────────────────────────────────────────
 "Evaluate a derive/3 expression at x (Float64) — the client's own arithmetic, not the kernel's."
 function _deval(t, x::Float64)::Float64
@@ -140,12 +164,22 @@ const _SWIPL_REQUIRED = get(ENV, "LOGICKERNEL_REQUIRE_SWIPL", "") == "1"
         @test !isempty(
             intersect(sc("using LogicKernel: _tag_rank\ny = _tag_rank(VAR)"), internal)
         )
-        used = Set{Symbol}()
+        # …a local of the client is its own; an imported name stays one of ours, also beside a local of that name
+        own(src) = _client_own_names(Meta.parseall(src))
+        @test own("using LogicKernel\nf(n) = (_tag_rank = n; _tag_rank)") ==
+            Set([:_tag_rank])
+        @test isempty(
+            own("using LogicKernel: _tag_rank\nf(n) = (_tag_rank = n; _tag_rank)")
+        )
+        @test isempty(own("using LogicKernel\ny(t) = _tag_rank(t)"))
+        used, leaked = Set{Symbol}(), Set{Symbol}()
         for f in ("derive.jl", "nreverse.jl", "qsort.jl", "poly_10.jl")
-            _client_names!(used, Meta.parseall(read(joinpath(_CB, f), String)))
+            ast = Meta.parseall(read(joinpath(_CB, f), String))
+            names_f = _client_names!(Set{Symbol}(), ast)
+            union!(used, names_f)
+            union!(leaked, setdiff(intersect(names_f, internal), _client_own_names(ast)))
         end
         @test !(Symbol("LogicKernel.QUALIFIED") in used)      # no `LogicKernel.x` access
-        leaked = intersect(used, internal)
         isempty(leaked) || println(stderr, "  internal names used by the client: ", leaked)
         @test isempty(leaked)
         @test issubset(

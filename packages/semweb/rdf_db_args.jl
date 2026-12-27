@@ -394,12 +394,12 @@ function unify_graph(ld::PL_local_data{T}, src::term_t, t::triple)::Bool where {
     end
     if type == PL_VARIABLE
         t.line == NO_LINE &&
-            return PL_unify_atom(ld, src, atomValue(ld.atoms, ID_ATOM(t.graph_id)))
+            return PL_unify_atom(ld, src, _atom_value(ld, ID_ATOM(t.graph_id)))
     elseif type == PL_TERM
         if t.line == NO_LINE
             return PL_unify_term(
                 _query_gd(ld), ld, src, PL_FUNCTOR_CHARS, codeunits(":"), 2,
-                PL_ATOM, atomValue(ld.atoms, ID_ATOM(t.graph_id)),
+                PL_ATOM, _atom_value(ld, ID_ATOM(t.graph_id)),
                 PL_VARIABLE)
         end
     else
@@ -408,7 +408,7 @@ function unify_graph(ld::PL_local_data{T}, src::term_t, t::triple)::Bool where {
     end
     return PL_unify_term(                                       # full_term
         _query_gd(ld), ld, src, PL_FUNCTOR_CHARS, codeunits(":"), 2,
-        PL_ATOM, atomValue(ld.atoms, ID_ATOM(t.graph_id)),
+        PL_ATOM, _atom_value(ld, ID_ATOM(t.graph_id)),
         PL_INT64, Int(t.line))                                  # line is uint32_t
 end
 
@@ -422,7 +422,7 @@ end
 "Make `v` hold the value of `lit` (rdf_db.c)."
 function put_literal_value(ld::PL_local_data{T}, v::term_t, lit::literal)::Bool where {T}
     if lit.objtype == OBJ_STRING
-        PL_put_atom(ld, v, atomValue(ld.atoms, lit.string))
+        PL_put_atom(ld, v, _atom_value(ld, lit.string))
     elseif lit.objtype == OBJ_INTEGER
         PL_put_variable(ld, v)
         return PL_unify_int64(ld, v, Int(lit.integer))
@@ -450,7 +450,7 @@ function unify_literal(ld::PL_local_data{T}, lit::term_t, l::literal)::Bool wher
 
         PL_unify_term(
             _query_gd(ld), ld, lit, PL_FUNCTOR_CHARS, codeunits(qf), 2,
-            PL_ATOM, atomValue(ld.atoms, ID_ATOM(l.type_or_lang)),
+            PL_ATOM, _atom_value(ld, ID_ATOM(l.type_or_lang)),
             PL_TERM, v) && return true
 
         PL_exception(ld, 0) != 0 && return false
@@ -486,7 +486,7 @@ function unify_object(ld::PL_local_data{T}, object::term_t, t::triple)::Bool whe
 
         return unify_literal(ld, lit, t.object_literal::literal)
     else
-        return PL_unify_atom(ld, object, atomValue(ld.atoms, t.object_resource))
+        return PL_unify_atom(ld, object, _atom_value(ld, t.object_resource))
     end
 end
 
@@ -512,13 +512,13 @@ function unify_triple(
         rc =
             pred == 0 || PL_unify_term(
                 _query_gd(ld), ld, pred, PL_FUNCTOR_CHARS, codeunits("inverse_of"), 1,
-                PL_ATOM, atomValue(ld.atoms, p.name))
+                PL_ATOM, _atom_value(ld, p.name))
     else
-        rc = pred == 0 || PL_unify_atom(ld, pred, atomValue(ld.atoms, p.name))
+        rc = pred == 0 || PL_unify_atom(ld, pred, _atom_value(ld, p.name))
     end
 
     if !rc ||
-        !PL_unify_atom(ld, subject, atomValue(ld.atoms, ID_ATOM(t.subject_id))) ||
+        !PL_unify_atom(ld, subject, _atom_value(ld, ID_ATOM(t.subject_id))) ||
         !unify_object(ld, object, t) ||
         (src != 0 && !unify_graph(ld, src, t))
         if PL_exception(ld, 0) != 0
@@ -701,7 +701,7 @@ function rdf_transaction(
             end
         else
             a = PL_get_atom(ld, ss_opt)
-            if a !== nothing && sym_text(a) == "true"
+            if a !== nothing && _atom_is(a, "true")
                 ss = SNAPSHOT_ANONYMOUS
             else
                 PL_type_error(ld, "rdf_snapshot", ss_opt)

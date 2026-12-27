@@ -9,7 +9,7 @@
 #   * WHITE-BOX: the clause blob type is registered by the database (its rank below `mutex`, above `stream`), the
 #     payload and the clause table, `acquire_clause_blob`/`release_clause_blob` and the `DBREF_CLAUSE` mark,
 #     `lookup_clref`/`clause_clref` and their inverse, `PL_get_dbref`/`PL_get_clref`/`PL_is_dbref` on a live, an
-#     erased and a foreign term, `erase/1` and the blob form on a term type with a small payload, the Ref of
+#     erased and a foreign term, `erase/1` and the blob form (the payload holds no clause type), the Ref of
 #     `'$record_clause'/4` and the clause reference `compiler_warnings/2` carries.
 # SINCE D1's second piece (D-0230 item 1) the rows c01-c32 cover clause/3, '$clause'/4 (the bindings list) and '$rule'/3,
 # by enumeration and BY REFERENCE (a bound Ref: erased, qualified, static, SSU, a foreign predicate, a stream blob).
@@ -21,8 +21,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-# (`Bool` is a grounded value of no SWI type: the blob test must tell it from a clause blob)
-const _TL = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}, Bool})
+const _TL = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _tls(x) = lk_sym(_TL, Symbol(x))
 
 _codes(s::String) = "[" * join(Int.(collect(s)), ",") * "]"
@@ -735,8 +734,8 @@ end
     @test st === :true && length(gd.clause_refs) == nclauses
 end
 
-@testset "assert/2 on a term type with a small payload: the blob is an atom, no payload type needed" begin
-    T0 = lk_term_type(Union{Int64, Float64, String})
+@testset "assert/2: the clause blob is an atom, the payload holds no clause type" begin
+    T0 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
     gd = LK.PL_global_data{T0}()
     ld = LK.PL_local_data{T0}(gd)
     v() = mk_var(T0, LK.fresh_var_keys!(1))

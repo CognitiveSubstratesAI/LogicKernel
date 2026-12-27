@@ -1,6 +1,6 @@
 # ORIGINAL: G1-6's mutant list — no swipl-devel counterpart.
 # tools/mutants/G1GC6A.py — the mutation battery of G1-GC G1-6a/6b, the compaction of the stack collector: src/pl-gccompact.jl (compact_global,
-# downskip_combine_garbage, collect_phase and gc_vword_referrers, the unsweep_* family, gc_tombstone_boxes!/gc_truncate_vtable!, the join of the trail
+# downskip_combine_garbage, collect_phase and the count `vword_referrers`, the unsweep_* family, gc_renumber_boxes!, the join of the trail
 # half and the sweep: gc_trail_chain, gc_alien_trailtops, gc_check_trail_chains, gc_choice_indices). NOTHING was run when it was drafted: the kills below are
 # read off the rows, the CI battery is the verdict.
 # Run ONCE, in CI (.github/workflows/mutation.yml; locally: tools/mutate.sh run). Format: tools/mutate_drive.py's (as TRIE4.py): `id`, `file`,
@@ -10,7 +10,7 @@
 #   NV = "collect_phase returns the references to value-table boxes" (the return value is an independent count);
 #   TP = "gc_trail_phase" (the marks' trail counts, one chain per distinct trail height); CK = "gc_check_trail_chains";
 #   WB = "compact_global on a hand-marked heap" (run twice: the chain head INSIDE the garbage run, where downskip unwinds it, and ON its top cell, where the
-#     main scan does; the `total = 7` row); DS = "downskip_combine_garbage"; VT = "value table: tombstones"; UM = "unsweep_mark";
+#     main scan does; the `total = 7` row); DS = "downskip_combine_garbage"; VT = "value table: the entries of the dead boxes"; UM = "unsweep_mark";
 #   NQ = "nested query: gc_choice_indices and unsweep_stacks continue" (a query opened inside another: the `q.parent == 0` break of gc_choice_indices, hence of
 #     gc_alien_trailtops's choice loop, and of unsweep_stacks; their `false && break` form is EQUIVALENT, a top query's saved_environment is 0 and ends the loop itself);
 #   LQ = "live query: unsweep_environments" (a running query with choicepoints); AT = "gc_alien_trailtops" (a NoMark frame); CO = "corruptions".
@@ -30,7 +30,10 @@ GT = "test/core_lang/test_gc_trail.jl"
 GM = "test/core_lang/test_gc_mark.jl"
 # D-0238 (chunk 10): the upstream GC programs run whole collections of the mutated code, so UP is a target; it only adds a test that can kill.
 UP = "test/core_lang/test_gc_upstream_swipl.jl"
-TARGETS = [GC, GS, GT, GM, UP]                   # the union of every mutant's targets (mutate_ci.py plan reads TARGETS)
+GD = "test/core_lang/test_gc_driver.jl"
+WI = "test/core_lang/test_g1c_wiring_swipl.jl"
+GB = "test/core_lang/test_globalblob_swipl.jl"
+TARGETS = [GC, GS, GT, GM, UP, GD, WI, GB]           # the union of every mutant's targets (mutate_ci.py plan reads TARGETS)
 F = "src/pl-gccompact.jl"
 TT = [GC, GS, GM, UP]                           # compaction and its sweep
 
@@ -103,18 +106,24 @@ MUTANTS = [
       "        if (w & (MARK_MASK | FIRST_MASK)) != 0\n",
       "        if (w & MARK_MASK) != 0\n"),
     # ---- the value table
-    m("G1GC6A-V1 gc_tombstone_boxes!: the live boxes are tombstoned instead of the dead (KILL VT: `== 1`; MODEL: the vbox model)",
-      "        if !is_marked(ld.gstack[p])\n",
-      "        if is_marked(ld.gstack[p])\n"),
-    m("G1GC6A-V2 gc_tombstone_boxes!: a tombstone is not skipped (KILL VT: the second call reads cell 0, a BoundsError)",
-      "        p == 0 && continue\n",
-      "        false && continue\n"),
-    m("G1GC6A-V3 gc_truncate_vtable!: a tombstone at the end is not dropped (KILL VT: `length(vbox) == n0 + 1`; MODEL: the truncated dead box)",
-      "(ld.vbox[end] == 0 || ld.vbox[end] > ld.gTop)",
-      "(ld.vbox[end] > ld.gTop)"),
-    m("G1GC6A-V4 gc_truncate_vtable!: a box above gTop is not dropped (KILL VT: the last step, `length(vbox) == n0`)",
-      "ld.vbox[end] > ld.gTop)",
-      "ld.vbox[end] < 0)"),
+    m("G1GC6A-V1 gc_renumber_boxes!: the dead entries are kept instead of the live (KILL VT: `ld.vbox == box[kept]`; MODEL)",
+      "        if is_marked(ld.gstack[ld.vbox[i]])\n",
+      "        if !is_marked(ld.gstack[ld.vbox[i]])\n", targets=TT + [GD, GB]),
+    m("G1GC6A-V2 gc_renumber_boxes!: the values stay where they were (KILL VT: `ld.vtable[k] === val[kept[k]]`; MODEL; GB thold)",
+      "                ld.vtable[live] = ld.vtable[i]\n",
+      "", targets=TT + [GD, GB]),
+    m("G1GC6A-V3 gc_renumber_boxes!: the table is not cut (KILL VT; GD: the table size after 10^5 rounds)",
+      "    resize!(ld.vbox, live)\n    resize!(ld.vtable, live)\n    resize!(ld.vblob, live)\n",
+      "", targets=TT + [GD, GB]),
+    m("G1GC6A-V4 gc_renumber_boxes!: the numbers of the last collection stay when no entry is dead (KILL VT: `isempty(sw.box_index)`)",
+      "        empty!(index)\n",
+      "        nothing\n"),
+    m("G1GC6A-V5 compact_global: a global cell keeps the old number of its entry (KILL MODEL: the cells; GD: the views; GB thold)",
+      "            w = gc_renumbered(sw, w)\n",
+      "            nothing\n", targets=TT + [GD, GB]),
+    m("G1GC6A-V6 sweep: a slot keeps the old number of its entry (KILL MODEL: the slot of the live float 8.5 above a dead box)",
+      "        _is_vword(v) && (ld.slots[idx] = gc_renumbered(sw, v))\n",
+      "", file="src/pl-gcsweep.jl", targets=TT + [GD, GB]),
     # ---- the unsweep family
     m("G1GC6A-U1 unsweep_mark: the trail count keeps the +1 of the chain head (KILL UM: `mark == LK.mark(j, ...)`; TP; MODEL: the marks)",
       "    tt = Int(valPtr(reinterpret(UInt64, m.trailtop))) - 1\n",
@@ -145,16 +154,17 @@ MUTANTS = [
       "    sw.relocation_chains == 0 ||\n        error(\"GC: after compact_trail",
       "    true ||\n        error(\"GC: after compact_trail",
       targets=[GC, GT, UP]),
-    # ---- collect_phase and gc_vword_referrers
+    # ---- collect_phase and the count `vword_referrers` (S13G1C: made by mark_variable, no pass over the stacks)
     m("G1GC6A-R1 collect_phase: the vword references are not subtracted from needs_relocation (KILL MODEL: the check throws on the first collection; NV)",
       "sw.relocated_cells != st.needs_relocation - nvword\n",
       "sw.relocated_cells != st.needs_relocation\n"),
-    m("G1GC6A-R2 gc_vword_referrers: a box cell counts as its own referrer (KILL NV: `R.nv == n`; MODEL: collect_phase throws)",
-      "_is_vword(gc_get_value(w)) && !_is_box(ld, p)\n",
-      "_is_vword(gc_get_value(w))\n"),
-    m("G1GC6A-R3 gc_vword_referrers: the slots are not counted (KILL NV: `R.nv == n`, n counts the slot vwords; MODEL: collect_phase throws)",
-      "    for w in ld.slots\n",
-      "    for w in ld.slots[1:0]\n"),
+    m("G1GC6A-R2 mark_variable: a reference to a box is not counted apart (KILL NV: `R.nv == n`; MODEL: collect_phase throws)",
+      "st.vword_referrers += 1 ",
+      "st.vword_referrers += 0 ", file="src/pl-gcmark.jl"),
+    m("G1GC6A-R3 garbageCollect: the count is not reset (KILL UP: the second collection with a boxed value throws)",
+      "        st.vword_referrers = 0\n",
+      "", file="src/pl-gcdriver.jl",
+      targets=TT + [GD, WI]),
     m("G1GC6A-R4 collect_phase: the return value is zero (KILL NV: `R.nv == n`, `n >= 3`)",
       "    end\n    return nvword\n",
       "    end\n    return 0\n"),

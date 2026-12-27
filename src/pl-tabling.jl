@@ -38,6 +38,16 @@ const WL_GROUND = Int(0x21)
 "The worklist value of a table of a dynamic predicate, a sentinel and no worklist (pl-tabling.c `WL_DYNAMIC`)."
 const WL_DYNAMIC = Int(0x41)
 
+# PORT: pl-tabling.c PL_recorded as _tbl_recorded
+# (pl-tabling.c:76 at the pin: `#define PL_recorded(r, t) put_fastheap(r, t)`)
+# DIVERGES: the term is a `record`, as `sp.term` and the delays hold it here; upstream's file makes every one a `fastheap_term`. As
+# `put_fastheap`, and unlike pl-fli.c's function of the name, it does not check `t`: `sdg_count_edges` writes `t` again after
+# `PL_rewind_foreign_frame`, when no foreign frame counts it.
+"Make term reference `t` hold the term of the record `r`; false, the overflow raised, when it does not fit (pl-tabling.c)."
+function _tbl_recorded(ld::PL_local_data{T}, r::record{T}, t::term_t)::Bool where {T}
+    return copyRecordToGlobal(ld, t, r, ALLOW_GC)
+end
+
 # PORT: pl-tabling.c WL_IS_SPECIAL
 "Whether the worklist value `wl` is a sentinel (pl-tabling.c `WL_IS_SPECIAL`): its bit 0 is set."
 WL_IS_SPECIAL(wl::Integer)::Bool = (Int(wl) & 0x1) != 0
@@ -913,7 +923,7 @@ function suspension_matches(
     inst === nothing && return -1                   # (a suspension without an instance is never matched upstream)
     fid = PL_open_foreign_frame(ld)
     tmp = PL_new_term_ref(ld)
-    if PL_recorded(ld, inst, tmp)
+    if _tbl_recorded(ld, inst, tmp)
         ok = PL_unify(ld, tmp, answer)
         PL_discard_foreign_frame(ld, fid)
         return ok ? 1 : (PL_exception(ld, 0) != 0 ? -1 : 0)
@@ -2360,7 +2370,7 @@ function pl_tbl_wkl_work6_va(
         end
         attvars = ld.attvar_attvars
         susp = PL_new_term_ref(ld)
-        PL_recorded(ld, sp.term, susp) || @goto out_fail   # resource errors
+        _tbl_recorded(ld, sp.term, susp) || @goto out_fail   # resource errors
         if ld.attvar_attvars != attvars && can != an       # the skeleton has constraints: unify
             tbl_unify_answer(ld, atrie, an, A2) || @goto out_fail
             can = an
@@ -2895,7 +2905,7 @@ function unify_cluster(
         @assert c.type == CLUSTER_SUSPENSIONS
 
         for sp in c.suspensions
-            if !PL_unify_list(ld, tail, head, tail) || !PL_recorded(ld, sp.term, tmp) ||
+            if !PL_unify_list(ld, tail, head, tail) || !_tbl_recorded(ld, sp.term, tmp) ||
                 !PL_unify(ld, tmp, head)
                 return false
             end
@@ -4847,9 +4857,11 @@ const TRIE_MAP_FALSE = 1
 const TRIE_MAP_DONE = 2
 
 # PORT: pl-tabling.c sa_context
-# DIVERGES: nodes are ids (0: NULL); `wl` is `nothing` for monotonic tabling (upstream NULL); `delays` is 0 for monotonic tabling.
+# DIVERGES: nodes are ids (0: NULL); `wl` is `nothing` for monotonic tabling (upstream NULL); `delays` is 0 for monotonic tabling; `ld` is
+# the engine the callback finds with `GET_LD`.
 "The state of `update_subsuming_answers` while it maps the secondary nodes of an answer (pl-tabling.c `sa_context`)."
 mutable struct sa_context{T}
+    ld::PL_local_data{T}
     wl::Union{Nothing, tbl_worklist{T}}
     atrie::trie{T}
     root::Int
@@ -4956,6 +4968,18 @@ function update_subsuming_answer(
     end
 end
 
+# ORIGINAL: `update_subsuming_answer` as `map_trie_node` calls it, with `GET_LD` from the context.
+"`update_subsuming_answer` for the node `nid` of the trie `tr`, in the engine of `ctx`."
+update_subsuming_answer(tr::trie{T}, nid::Int, ctx::sa_context{T}) where {T} =
+    update_subsuming_answer(ctx.ld, ctx, nid)
+
+# ORIGINAL: the call `map_trie_node(root, update_subsuming_answer, &ctx)` of `update_subsuming_answers`, apart so that the type of the context
+# stands in the caller's signature (see `map_trie_node`, src/pl-trie.jl).
+"Map `update_subsuming_answer` over the nodes from `ctx.root`: `nothing`, `TRIE_MAP_FALSE` or `TRIE_MAP_DONE`."
+function _map_subsuming_answers(ctx::sa_context{T})::Union{Nothing, Int} where {T}
+    return map_trie_node(ctx.atrie, ctx.root, update_subsuming_answer, ctx)
+end
+
 # PORT: pl-tabling.c update_subsuming_answers
 # (pl-tabling.c:5150-5206 at the pin.)
 # DIVERGES: `wl` is `nothing` and `delays` 0 for monotonic tabling; the functor of the predicate is put as `PL_put_functor` does
@@ -4968,7 +4992,9 @@ function update_subsuming_answers(
 )::Int where {T}
     gd = _query_gd(ld)
     def = atrie.predicate::Definition{T}
-    ctx = sa_context{T}(wl, atrie, root, 0, skel, delays, PL_new_term_refs(ld, 7), 0, 0)
+    ctx = sa_context{T}(
+        ld, wl, atrie, root, 0, skel, delays, PL_new_term_refs(ld, 7), 0, 0
+    )
 
     ok = if def.arity == 0
         PL_put_atom(ld, ctx.argv + 1, def.name)
@@ -4989,8 +5015,7 @@ function update_subsuming_answers(
         ctx.flags = AS_NEW_DEFINED                  # monotonic tabling
     end
 
-    map_trie_node(atrie, root, (tr, n) -> update_subsuming_answer(ld, ctx, n)) ==
-    TRIE_MAP_FALSE && return 0
+    _map_subsuming_answers(ctx) == TRIE_MAP_FALSE && return 0
 
     if ctx.garbage > 10
         if wl !== nothing
@@ -5217,7 +5242,7 @@ function put_delay_set(
         @assert IS_REC_DELAY(ds[top].answer)
         r = record_of_value(tr, word(UNREC_DELAY(ds[top].answer)) << 2)
         gshare = PL_new_term_refs(ld, 2)
-        PL_recorded(ld, r, gshare) || return false
+        _tbl_recorded(ld, r, gshare) || return false
         na = PL_get_name_arity(ld, gshare)
         arity = na === nothing ? 0 : na[2]
         gskel = gshare + 1
@@ -6059,10 +6084,12 @@ function update_delay_list_any(
         di = answer_delay_info(gd, wl, atrie, answer, true)
         ds = create_delay_set(di)
 
-        rc, count = PL_skip_list(ld, delays)
-        rc == PL_LIST || (PL_type_error(ld, "delay_list", delays); return UDL_FALSE)
-        rc, gcount = PL_skip_list(ld, gdl)
-        rc == PL_LIST ||
+        # skip_list, not PL_skip_list: `delays` is an argument of the `'\$tbl_reset'/6` frame, which `valid_term_t` does not take for a handle
+        count, k, w, _ = skip_list_cells(ld, -(delays + 1))     # count = skip_list(ldlp, &tail)
+        (k == DU_WORD && w == ld.atom_nil_w) ||                 # !isNil(*tail)
+            (PL_type_error(ld, "delay_list", delays); return UDL_FALSE)
+        gcount, k, w, _ = skip_list_cells(ld, -(gdl + 1))
+        (k == DU_WORD && w == ld.atom_nil_w) ||
             (PL_type_error(ld, "delay_list", ld.tabling.delay_list); return UDL_FALSE)
         count += gcount
         ensureGlobalSpace(ld, count + 2, ALLOW_GC, :update_delay_list_any) ||   # G1-GC safe point: update_delay_list_any
@@ -11430,12 +11457,13 @@ end
 
 # PORT: pl-tabling.c generalise_answer_substitution
 # DIVERGES: the functor of the compound is its name and arity (`PL_get_name_arity`); `*p == ATOM_ret` is `ret` read through
-# `PL_get_atom`.
+# `PL_get_atom`. `spec` may be an argument of the running `'$tbl_reset'/6` frame (`tbl_reset_add_answer`), which is no term reference:
+# the test is `isTerm` on the word, as upstream's, not `PL_is_compound`, whose check of the handle would end the process.
 "Unify `gen` with the most general `ret/N` term that fits `spec`, for the answer count restraint (pl-tabling.c)."
 function generalise_answer_substitution(
     ld::PL_local_data{T}, spec::term_t, gen::term_t
 )::Bool where {T}
-    if PL_is_compound(ld, spec)
+    if _isTerm_p(ld, spec)                          # isTerm(*p)
         na = PL_get_name_arity(ld, spec)
         na === nothing && return false
 
@@ -11768,8 +11796,9 @@ sdg_statics() = sdg_statics(zeros(word, SDG_ATOMS), word(0), word(0), word(0), w
 "Make the atoms and functors the subgoal dependency graph uses, once (pl-tabling.c `sdg_init`)."
 function sdg_init(ld::PL_local_data{T}, st::sdg_statics)::Nothing where {T}
     if st.dependency5 == 0                              # if ( !FUNCTOR_sdg_dependency5 )
-        new_atom(s::Symbol) =
-            _registered_atom_word!(ld.atoms, ld.atom_symbols, mk_sym(T, s))     # PL_new_atom(s)
+        new_atom =
+            (s::Symbol) ->
+                _registered_atom_word!(ld.atoms, ld.atom_symbols, mk_sym(T, s))     # PL_new_atom(s)
         for i in 1:SDG_ATOMS
             st.atoms[i] = new_atom(Symbol(SDG_ATOM_NAMES[i]))    # sdg_atoms[i] = PL_new_atom(names[i])
         end
@@ -11862,7 +11891,7 @@ function sdg_count_edges(
     while c !== nothing
         if c.type == CLUSTER_SUSPENSIONS
             for sp in c.suspensions
-                if !PL_recorded(ld, sp.term, t)
+                if !_tbl_recorded(ld, sp.term, t)
                     PL_close_foreign_frame(ld, fid)
 
                     return false

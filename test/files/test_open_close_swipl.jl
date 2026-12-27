@@ -14,7 +14,7 @@
 #     own `Sgetcode` on the stream the blob names; swipl's driver prints the same codes with get_code/2;
 #     the encoding and the BOM flag are compared too;
 #   * WHITE-BOX: the refusals by name (unicode_atoms, a newline mode swipl answers unstably), a pipe, the blob form on a term type with a
-#     small payload (a blob is an atom: no payload needed), the stream table's accounting, the blob's
+#     payload without a stream type (a blob is an atom), the stream table's accounting, the blob's
 #     identity (a unique atom per stream), and `PL_get_file_name`.
 using Test, LogicKernel
 
@@ -22,8 +22,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-# (`Bool` is a grounded value of no SWI type: the blob test must tell it from a stream blob)
-const _TL = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}, Bool})
+const _TL = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _tls(x) = lk_sym(_TL, Symbol(x))
 
 _codes(s::String) = "[" * join(Int.(collect(s)), ",") * "]"
@@ -705,8 +704,18 @@ end
     end
 end
 
-@testset "the blob form on a term type with a small payload: a stream blob is an atom, no payload needed" begin
-    T0 = lk_term_type(Union{Int64, Float64, String})
+@testset "a value of no Prolog type names no stream" begin
+    # payload: a Bool, a value of no Prolog type
+    O = lk_term_type(LK_PAYLOAD_OTHER)
+    gd = LK.setupProlog(O)              # not booted: close/1 is all it runs
+    ld = LK.PL_local_data{O}(gd)
+    @test LK._stream_ref_of(ld, lk_gnd(O, true)) === nothing
+    st, _ = kcall(gd, ld, "close", O[lk_gnd(O, true)])
+    @test st === :exception
+end
+
+@testset "a stream blob is an atom, the payload holds no stream type" begin
+    T0 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
     gd = LK.PL_global_data{T0}()
     ld = LK.PL_local_data{T0}(gd)
     dir = mktempdir()
@@ -798,15 +807,12 @@ end
         )
         @test st === :true && live() == 0 && s2.magic == LK.SIO_CMAGIC
         # a term that is no stream blob (a text atom, a grounded value, a blob of another type) names none
-        @test LK._stream_ref_of(ld, lk_gnd(_TL, true)) === nothing
         @test LK._stream_ref_of(ld, lk_gnd(_TL, "abc")) === nothing
         @test LK._stream_ref_of(ld, _tls(:abc)) === nothing
         otype = LK.PL_blob_t(LK.PL_BLOB_UNIQUE, "s1_other")
         ow, _ = LK.lookupBlob(ld.atoms, UInt8[1, 2, 3], 3, otype)
         @test LK._stream_ref_of(ld, LK._blob_term!(ld.atoms, ld.atom_symbols, _TL, ow)) ===
             nothing
-        st, _ = kcall(gd, ld, "close", _TL[lk_gnd(_TL, true)])
-        @test st === :exception
         # an alias: the first alias is the stream's name for open/3, and closing frees it
         st, a3 = kcall(
             gd, ld, "open",
@@ -1479,9 +1485,11 @@ end
         # PL_release_stream_noerror: always true; a release that succeeds leaves a pending exception alone (pl-file.c: only
         # `!releaseStream(s)` clears it)
         fid = LK.PL_open_foreign_frame(ld)
+        @test LK.getStream(LK.Suser_output(ld)) === LK.Suser_output(ld)
         @test LK.PL_release_stream_noerror(ld, LK.Suser_output(ld)) === true
         @test LK.symbol_no_stream(ld, _tls(:foo)) === false
         @test LK.PL_exception(ld, 0) != 0
+        @test LK.getStream(LK.Suser_output(ld)) === LK.Suser_output(ld)
         @test LK.PL_release_stream_noerror(ld, LK.Suser_output(ld)) === true
         @test LK.PL_exception(ld, 0) != 0
         LK.PL_clear_exception(ld)

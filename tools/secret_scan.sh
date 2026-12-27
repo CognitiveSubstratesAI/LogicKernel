@@ -11,6 +11,8 @@
 # or .gitleaks.toml in the scanned repository is refused, no baseline. A finding is printed REDACTED (rule, file,
 # line, commit — never the secret), so the report itself carries no secret. A rotated secret still needs the
 # history rewritten or the finding ruled on by the dispatcher and Shivaji, not by the agent that hit it.
+# Two findings are no secrets, by the owner's word of 2026-12-25 (KNOWN, below): each is passed over at its one place only,
+# that is its file, its line number, its rule and the SHA-256 of the whole line, all four. The scan says so each time.
 # Commit MESSAGES are not scanned by gitleaks (only patches).
 # Exit status: 0 clean; 1 a finding (or a refused config file); 2 the scan itself failed (fails closed);
 # 3 the pinned binary is not installed or does not match the pin; 64 usage.
@@ -23,6 +25,13 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 BIN="${LOGICKERNEL_GITLEAKS:-$HERE/bin/gitleaks}"
 CONF="${LOGICKERNEL_GITLEAKS_CONFIG:-$HERE/gitleaks.toml}"
 REPO="${LOGICKERNEL_SECRET_SCAN_REPO:-$(cd "$HERE/.." && pwd)}"
+# `<SHA-256 of the whole line> <line> <rule> <file>`. An entry is the owner's word, never an agent's.
+KNOWN=(
+    # the fixed text of RFC 6455 section 1.3, the same in every WebSocket program
+    'f0ab17e4c034e3934458155562a4642086b144dc75a8de509884711664a1f006 312 generic-api-key packages/http/websocket.pl'
+    # a password and its hash as the manuals of crypt(3) print them
+    'd71ff0c7b78f8c9b7ce59da093645af751219c08125cfab69150618b48b8715f 12 generic-api-key test/library/test_s13clibc_swipl.jl'
+)
 ARG="${1:-}"
 case "$ARG" in '') echo "usage: tools/secret_scan.sh --check | <commit range, e.g. origin/main..HEAD>" >&2; exit 64 ;; esac
 
@@ -63,10 +72,31 @@ n="$(git -C "$REPO" rev-list --count "$ARG" 2> /dev/null)" || { echo "secret_sca
 L="$(mktemp -d "${TMPDIR:-/tmp}/secret_scan.XXXXXX")" || { echo "secret_scan: no temp directory"; exit 2; }
 trap 'rm -rf "$L"' EXIT
 : > "$L/ignore"
-"$BIN" git --no-banner --no-color --verbose --redact \
-    --config "$CONF" --gitleaks-ignore-path "$L/ignore" --ignore-gitleaks-allow \
-    --exit-code 99 --log-opts="$ARG" "$REPO" > "$L/out.txt" 2>&1
+run() {
+    "$BIN" git --no-banner --no-color --verbose --redact \
+        --config "$CONF" --gitleaks-ignore-path "$L/ignore" --ignore-gitleaks-allow \
+        --exit-code 99 --log-opts="$ARG" "$REPO" > "$L/out.txt" 2>&1
+}
+run
 rc=$?
+# findings at a place of KNOWN: gitleaks is run again without exactly those (a fingerprint is commit:file:rule:line), and its
+# second answer is the verdict
+if [ "$rc" = 99 ]; then
+    while IFS= read -r fp; do
+        for k in "${KNOWN[@]}"; do
+            read -r ksum kline krule kfile <<< "$k"
+            [ "${fp#*:}" = "$kfile:$krule:$kline" ] || continue
+            got="$(git -C "$REPO" show "${fp%%:*}:$kfile" 2> /dev/null | sed -n "${kline}p" | sha256sum)"
+            [ "${got%% *}" = "$ksum" ] || continue
+            printf '%s\n' "$fp" >> "$L/ignore"
+            echo "secret_scan: passed over, no secret (the owner's word of 2026-12-25): $kfile:$kline"
+        done
+    done < <(sed -n 's/^Fingerprint:[[:space:]]*//p' "$L/out.txt" | sort -u)
+    if [ -s "$L/ignore" ]; then
+        run
+        rc=$?
+    fi
+fi
 case "$rc" in
     0) echo "secret_scan: clean — gitleaks $GITLEAKS_VERSION, $n commit(s) in $ARG scanned" ;;
     99)

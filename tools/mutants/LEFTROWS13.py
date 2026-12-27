@@ -260,11 +260,11 @@ MUTANTS = [
     # PL_qlf_put_atom, PL_qlf_get_atom
     dict(id="LEFTROWS13-E1 PL_qlf_put_atom does not raise without a write state (KILL `PL_qlf_put_atom / PL_qlf_get_atom`; test_qlfb9_load: `PL_qlf_put_atom` with no state)",
          file=Q, targets=QLFW,
-         old="    if state === nothing || s !== state.wicFd\n        fatalError_noreturn(ld, \"PL_qlf_put",
+         old='    if state === nothing || s !== state.wicFd\n        fatalError_noreturn(\n            ld, "PL_qlf_put',
          new="    if state !== nothing && s !== state.wicFd\n        fatalError_noreturn(ld, \"PL_qlf_put"),
     dict(id="LEFTROWS13-E1b PL_qlf_put_atom takes any stream when a state is open (KILL `\\$qlf_open/1, \\$qlf_close/0, \\$open_wic/2, \\$close_wic/0 ...`: the other stream raises)",
          file=Q, targets=QLFW,
-         old="    if state === nothing || s !== state.wicFd\n        fatalError_noreturn(ld, \"PL_qlf_put",
+         old='    if state === nothing || s !== state.wicFd\n        fatalError_noreturn(\n            ld, "PL_qlf_put',
          new="    if state === nothing\n        fatalError_noreturn(ld, \"PL_qlf_put"),
     dict(id="LEFTROWS13-E2 PL_qlf_put_atom names the wrong function (KILL `PL_qlf_put_atom / PL_qlf_get_atom`)",
          file=Q, targets=NEW_ONLY,

@@ -102,6 +102,7 @@ end
     len = Ref(0)
     err = LK.Sopenmem(bufp, len, "w")
     ld.IO_streams[LK.SNO_USER_ERROR + 1] = err                                # `Serror` of the engine
+    ld.S__iob[LK.SNO_USER_ERROR + 1] = err
     LK.PL_unregister_atom(ld, a)
     LK.Sflush(err)
     @test String(bufp[][1:len[]]) ==

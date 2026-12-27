@@ -157,14 +157,14 @@ end
 
 # ORIGINAL: `(*type->unify)(t, handle)` for the type at index `type`: the default type's function is `identify_def`, a foreign type's
 # a C function (pl-prof.c:1049, 1300).
-"Unify `t` with the identity of `handle`, by the function of its profile type."
+# The node (or the caller/callee entry) `n` is passed and not its handle: the type at `n.type` says what the handle is.
+"Unify `t` with the identity of the handle of `n`, by the function of its profile type."
 function _prof_type_unify(
-    gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t,
-    handle::Union{Nothing, Definition{T}, Ptr{Cvoid}}, type::Int
-)::Bool where {T}
-    ty = gd.profile.types[type]::PL_prof_type_t
-    ty.builtin && return identify_def(gd, ld, t, handle::Definition{T})
-    return ccall(ty.unify, Bool, (term_t, Ptr{Cvoid}), t, handle::Ptr{Cvoid})
+    gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t, n::N
+)::Bool where {T, N}
+    ty = gd.profile.types[n.type]::PL_prof_type_t
+    ty.builtin && return identify_def(gd, ld, t, n.handle::Definition{T})
+    return ccall(ty.unify, Bool, (term_t, Ptr{Cvoid}), t, n.handle::Ptr{Cvoid})
 end
 
 # PORT: pl-prof.c unify_node_id
@@ -173,7 +173,7 @@ function unify_node_id(
     gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t, n::call_node{T}
 )::Bool where {T}
     if (gd.profile.types[n.type]::PL_prof_type_t).magic == PROFTYPE_MAGIC
-        return _prof_type_unify(gd, ld, t, n.handle, n.type)    # (*n->type->unify)(t, n->handle)
+        return _prof_type_unify(gd, ld, t, n)    # (*n->type->unify)(t, n->handle)
     end
     return PL_unify_pointer(ld, t, UInt(n.handle::Ptr{Cvoid}) % Int)    # a type nobody registered
 end
@@ -420,7 +420,7 @@ function unify_relatives(
         elseif r.kind == PROF_REF_RECURSIVE
             PL_unify_atom(ld, tmp, mk_sym(T, Symbol("<recursive>")))
         else
-            _prof_type_unify(gd, ld, tmp, r.handle, r.type)         # (*r->type->unify)(tmp, r->handle)
+            _prof_type_unify(gd, ld, tmp, r)         # (*r->type->unify)(tmp, r->handle)
         end
 
         rc || return false

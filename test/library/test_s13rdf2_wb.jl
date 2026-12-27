@@ -419,7 +419,7 @@ _rdft(ld, s::AbstractString) = LK.fetch_atom_text(ld, _rdfw(ld, s))
 
 "The reference count of the atom `s`."
 _rdfrefs(ld, s::AbstractString) =
-    LK.ATOM_REF_COUNT(LK.atomValue(ld.atoms, _rdfw(ld, s)).references)
+    LK.ATOM_REF_COUNT((@atomic LK.atomValue(ld.atoms, _rdfw(ld, s)).references))
 
 "Order of the `Int` keys of the test lists."
 _rdf_intcmp(k::Int, p::Int, ::Nothing)::Int = cmp(k, p)
@@ -454,7 +454,7 @@ end
 @testset "semweb: the two map sizes keep their values" begin
     @test LK.RDF_UNICODE_MAP_SIZE == 128                              # unicode_map.c's
     @test LK.UNICODE_MAP_SIZE == 4353                           # pl-umap.c's
-    @test length(LK.ucoll_map) == 128 * 256
+    @test ncodeunits(LK.ucoll_map) == 4 * 128 * 256        # a UInt32 for each code
 end
 
 @testset "semweb: murmur and the pointer set" begin
@@ -561,6 +561,45 @@ end
     end
 end
 
+# atom.c first_atom ends in PL_new_atom_wchars, so each call takes a reference, which rdf_db.c free_search_state drops
+@testset "semweb: first_atom answers with a reference" begin
+    ld = _rdf_engine(_RDFT)
+    before = _rdfrefs(ld, "TURTLEFIVE")
+    first = LK.first_atom(ld, _rdfw(ld, "turtlefive"), UInt8(LK.STR_MATCH_PREFIX))
+    @test first == _rdfw(ld, "TURTLEFIVE")
+    @test _rdfrefs(ld, "TURTLEFIVE") == before + 1
+    LK.first_atom(ld, _rdfw(ld, "turtlefive*x"), UInt8(LK.STR_MATCH_LIKE))
+    @test _rdfrefs(ld, "TURTLEFIVE") == before + 2
+    LK._rdf_unregister(ld, first)
+    LK._rdf_unregister(ld, first)
+    @test _rdfrefs(ld, "TURTLEFIVE") == before
+end
+
+# rdf_db.c expand_prefix answers PL_new_atom_nchars' or PL_new_atom_wchars' atom, and no caller gives the reference back
+@testset "semweb: expand_prefix answers with a reference" begin
+    ld = _rdf_engine(_RDFT)
+    db = LK.new_db()
+    LK.add_prefix(ld, db, _rdfw(ld, "sem6"), _rdfw(ld, "http://sem6.org/"))
+    for loc in ("a", "\u0416")
+        iri = "http://sem6.org/" * loc
+        before = _rdfrefs(ld, iri)
+        @test LK.expand_prefix(ld, db, _rdfw(ld, "sem6"), _rdfw(ld, loc)) == _rdfw(ld, iri)
+        @test _rdfrefs(ld, iri) == before + 1
+    end
+end
+
+# rdf_db.c ATOM_xsdDouble is static: it has PL_new_atom's reference for ever
+@testset "semweb: the type xsd:double of a search pattern has a reference" begin
+    ld = _rdf_engine(_RDFT)
+    double = "http://www.w3.org/2001/XMLSchema#double"
+    @test _rdfrefs(ld, double) == 0
+    id = LK._xsd_double_id(ld)
+    @test LK.ID_ATOM(id) == _rdfw(ld, double)
+    @test _rdfrefs(ld, double) == 1
+    LK._xsd_double_id(ld)
+    @test _rdfrefs(ld, double) == 1
+end
+
 @testset "semweb: matching texts and language tags" begin
     ld = _rdf_engine(_RDFT)
     for (how, search, answers) in _RDF_MATCH
@@ -587,6 +626,7 @@ end
     end
     @test LK.is_numeric_type(ld, _rdfw(ld, xsd * "string")) == LK.XSD_NONNUMERIC
     @test LK.is_numeric_type(ld, _rdfw(ld, xsd * "in")) == LK.XSD_NONNUMERIC
+    @test LK.is_numeric_type(ld, LK.word(0)) == LK.XSD_NONNUMERIC   # no type: xsd.c compares atoms, 0 is none of them
     for (type, text, signs) in _RDF_NUM
         others = [row[2] for row in _RDF_NUM if row[1] == type]
         got = [

@@ -25,10 +25,12 @@ function _dg_stderr(f, ld)::String
     s = LK.Sopenmem(bufp, sizep, "w")
     old = ld.IO_streams[LK.SNO_USER_ERROR + 1]
     ld.IO_streams[LK.SNO_USER_ERROR + 1] = s
+    ld.S__iob[LK.SNO_USER_ERROR + 1] = s
     try
         f()
     finally
         ld.IO_streams[LK.SNO_USER_ERROR + 1] = old
+        ld.S__iob[LK.SNO_USER_ERROR + 1] = old
     end
     LK.Sclose(s)
     return bufp[] === nothing ? "" : String(bufp[][1:sizep[]])
@@ -104,6 +106,35 @@ end
     LK.unblockSignals(Ref(before))                  # whatever the rows found: the test process goes on with its own mask
 end
 
+"The bytes one pair of `blockSignals` and `unblockSignals` over the engine's masks allocates."
+function _dg_mask_bytes(ld)::Int
+    pair() =
+        (LK.blockSignals(ld, ld.gc.saved_sigmask); LK.unblockSignals(ld.gc.saved_sigmask))
+    pair()
+    return @allocated pair()
+end
+
+@testset "the masks of a collection are the engine's (LD->gc.saved_sigmask): no bytes, and the fatal error report restores them" begin
+    ld = _dg_engine()
+    before = _dg_sigmask()
+    all = Ref(LK.SigSet())
+    LK.allSignalMask(all)
+    @test ld.gc.all_sigmask[] == all[]
+    @test _dg_mask_bytes(ld) == 0
+    @test _dg_sigmask() == before && ld.gc.saved_sigmask[] == before
+    LK.blockSignals(ld, ld.gc.saved_sigmask)
+    try
+        blocked = _dg_sigmask()
+        @test blocked != before && LK._c_sigismember(Ref(blocked), Int(Base.SIGINT)) == 1
+        ld.gc.status.active = true                  # pl-init.c:2171-2176: a fatal error in a collection
+        _dg_stderr(() -> LK.printCrashContext(LK._query_gd(ld), ld, "test"), ld)
+        @test _dg_sigmask() == before
+    finally
+        ld.gc.status.active = false
+        LK.unblockSignals(Ref(before))
+    end
+end
+
 # ---- grow_stacks: the SHIFT lines ----
 
 "What `f()` writes to the error and to the output stream of `ld`; `linepos` is the column the error stream is at before."
@@ -116,13 +147,13 @@ function _dg_streams(f, ld; linepos=0)
     ss[1].position = LK.IOPOS()
     ss[1].position.linepos = linepos
     for i in 1:2
-        ld.IO_streams[at[i]] = ss[i]
+        ld.IO_streams[at[i]] = ld.S__iob[at[i]] = ss[i]
     end
     try
         f()
     finally
         for i in 1:2
-            ld.IO_streams[at[i]] = old[i]
+            ld.IO_streams[at[i]] = ld.S__iob[at[i]] = old[i]
         end
     end
     foreach(LK.Sclose, ss)
@@ -245,10 +276,12 @@ end
     LK.raiseSignal(ld, LK.SIG_GC)
     LK.raiseSignal(ld, LK.SIG_TUNE_GC)
     ld.IO_streams[LK.SNO_USER_ERROR + 1] = s
+    ld.S__iob[LK.SNO_USER_ERROR + 1] = s
     try
         @test LK.growStacks(ld, 0, 1, 0) == LK.BOOLEX_TRUE
     finally
         ld.IO_streams[LK.SNO_USER_ERROR + 1] = old
+        ld.S__iob[LK.SNO_USER_ERROR + 1] = old
     end
     @test !isempty(probe.seen) && all(==((true, 1, 1, 1)), probe.seen)
     @test _dg_sigmask() == before

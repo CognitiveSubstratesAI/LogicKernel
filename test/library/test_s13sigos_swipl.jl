@@ -29,7 +29,8 @@ exit(LK.main(gd, ld, vcat(["swipl", "-q", "-f", "none", "-F", "none"], ARGS[2:en
 function _so_child(args::Vector{String})
     term = joinpath(@__DIR__, "..", "term_under_test.jl")
     project = dirname(Base.active_project())
-    cmd = `$(Base.julia_cmd()) --startup-file=no --project=$project -e $_SO_CHILD $term $args`
+    # (no coverage: with it each start took about 165 s in CI, see pk_prolog_executable in pk_tests_runner.jl)
+    cmd = `$(Base.julia_cmd()) --startup-file=no --code-coverage=none --project=$project -e $_SO_CHILD $term $args`
     out = IOBuffer()
     p = run(pipeline(ignorestatus(cmd); stdin=devnull, stdout=out, stderr=stderr))
     return p, split(String(take!(out)), '\n'; keepempty=false)
@@ -76,6 +77,7 @@ end
     gd.halt_exit = false                    # a kernel that may not end its process installs nothing
     @test !LK.initOSSignals!(gd, ld)
     LK.os_signals_turn!(ld, true)           # nothing to serve
+    @test !LK.os_signals_due(ld)            # and no turn is ever due
     @test (@atomic ld.gc.sig_pending) == 0
     @test mask() == before
 end
@@ -98,6 +100,15 @@ end
             @test all(s -> os.handles[s] == C_NULL, LK.OS_SIGNALS_LEFT)     # Julia's own
             @test os.handles[13] == C_NULL                                  # SIGPIPE is ignored
             @test !LK.set_sighandler(os, 9, LK.OSIG_PL)                     # SIGKILL has no handler
+            # S13SPAN: the run loop's test before a turn of the event loop
+            @test LK.os_signals_due(ld)                                     # no turn yet
+            # just after a turn none is due; tried again, since a pause of 10 ms may fall between the two calls
+            @test any(_ -> (os.last_turn=time_ns(); !LK.os_signals_due(ld)), 1:100)
+            os.last_turn = time_ns() - LK.OS_SIGNAL_TURN_NS
+            @test LK.os_signals_due(ld)
+            @atomic os.arrived = UInt64(1) << 9                             # SIGUSR1 came: due at once
+            @test all(_ -> (os.last_turn=time_ns(); LK.os_signals_due(ld)), 1:3)
+            @atomic os.arrived = UInt64(0)
         finally
             LK.closeOSSignals!(gd)
         end

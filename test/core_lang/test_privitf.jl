@@ -9,7 +9,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the list cells are read back through the term interface; src/pl-string.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _PV = lk_term_type(Union{Int64, Float64, String})
+const _PV = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "A fresh engine and `n` term references, each holding a fresh variable: `(ld, t)`."
 function _pv_engine(::Type{T}, n::Int) where {T}

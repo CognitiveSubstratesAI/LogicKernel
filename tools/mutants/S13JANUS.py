@@ -21,7 +21,7 @@ MUTANTS = [
     m("S13JANUS-F1 #(Term) is written, not write_canonical (KILL stringify_wc)", F,
       "REP_UTF8 | CVT_ALL | CVT_WRITE_CANONICAL)", "REP_UTF8 | CVT_ALL | CVT_WRITE)"),
     m("S13JANUS-F2 a big integer's hexadecimal text is read as decimal (KILL bigint, above_int64)", F,
-      "pointer(text), C_NULL, 16,", "pointer(text), C_NULL, 10,"),
+      'pointer(text), C_NULL, 16\n', 'pointer(text), C_NULL, 10\n'),
     m("S13JANUS-F3 a rational keeps its r (KILL rational)", F, "    s[sep] = UInt8('/')\n", "    s[sep] = UInt8('r')\n"),
     m("S13JANUS-F4 string(Text) is no text (KILL codes, chars)", F,
       "PL_is_functor(ld, t, mk_sym(T, :string), 1)", "PL_is_functor(ld, t, mk_sym(T, :strings), 1)"),
@@ -67,5 +67,5 @@ MUTANTS = [
     m("S13JANUS-C3 swipl.cmd of an undefined answer is True (KILL cmd, undefined)", C,
       "                    if PL_get_delay_list(ld, 0)\n", "                    if PL_get_delay_list(ld, 0) && false\n", [P, X]),
     m("S13JANUS-C4 swipl.cmd passes its arguments one place off (KILL cmd with an argument)", C,
-      "                        i + 2,\n                    )\n                    py_unify(", "                        i + 1,\n                    )\n                    py_unify("),
+      '                        i + 2\n                    )\n                    py_unify(', "                        i + 1,\n                    )\n                    py_unify("),
 ]

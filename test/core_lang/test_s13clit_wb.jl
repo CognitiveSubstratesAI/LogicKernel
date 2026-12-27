@@ -24,11 +24,12 @@ function _cl_load(gd, ld, text::String, f::String=joinpath(mktempdir(), "s13clit
     return f
 end
 
-"The reference count of the atom `name`, without the mark; the lookup's own reference is given back."
+"The reference count of the atom `name`, without the flags of the word; the lookup's own reference is given back."
 function _cl_refs(gd, name::String)
     w = LK._uncounted_atom_word!(gd.atoms, gd.atom_symbols, lk_sym(_CL, Symbol(name)))
-    return (@atomic LK.fetchAtomArray(gd.atoms, LK.indexAtom(w)).references) &
-           ~LK.ATOM_MARKED_REFERENCE
+    return LK.ATOM_REF_COUNT(
+        @atomic LK.fetchAtomArray(gd.atoms, LK.indexAtom(w)).references
+    )
 end
 
 "Clause GC that leaves nothing erased (a clause erased in the current generation is not garbage)."

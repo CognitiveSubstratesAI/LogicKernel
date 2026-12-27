@@ -34,5 +34,5 @@ MUTANTS = [
     dict(id="RDF2-13 a cached uri is not registered", file=D + "error.jl", targets=T,
          old="            PL_register_atom(ld.atoms, uri)\n", new=''),
     dict(id="RDF2-14 the cache does not compare the alias", file=D + "error.jl", targets=T,
-         old="(@atomic c.alias) == alias && ", new=""),
+         old='(@atomic c.alias) == alias &&', new=""),
 ]

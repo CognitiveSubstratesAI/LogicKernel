@@ -174,7 +174,7 @@ function ThreadCPUTime(which::Int)::Float64
 end
 
 # PORT: pl-thread.c initPrologThreads
-# (pl-thread.c:990-1050 at the pin; the alias `main` is `PL_initialise`'s `aliasThread(PL_thread_self(), ATOM_thread, ATOM_main)`, pl-init.c:1606)
+# (pl-thread.c:990-1061 at the pin; the alias `main` is `PL_initialise`'s `aliasThread(PL_thread_self(), ATOM_thread, ATOM_main)`, pl-init.c:1606)
 # DIVERGES: a function of the database (upstream: the global GD and the static `PL_local_data`). The record of thread 1 is made with
 # the database, before an engine exists: its local data is entered later (`_set_main_engine!`); `ld.thread_info` names the record. Since THR-T8 the
 # message queue of the thread is made here and kept in `gd.thread.main_messages` (`PL_local_data.thread.messages` of upstream's main thread; the
@@ -208,6 +208,7 @@ function initPrologThreads!(gd::PL_global_data{T})::Nothing where {T}
     init_message_queue!(mq, 0)                      # init_message_queue(&PL_local_data.thread.messages, 0) (THR-T8; see `_thread_queue`)
     ts.main_messages = mq
     initMutexes(gd)                                 # initMutexes() (THR-T12)
+    link_mutexes(gd)                                # link_mutexes(): the L_* table is the chain (pl-thread.c:1051)
     initMessageQueues(gd.atoms)                     # initMessageQueues() (MUTEX4)
     PL_UNLOCK(gd, L_THREAD)
     return nothing
@@ -216,7 +217,9 @@ end
 # ORIGINAL: `info->thread_data = &PL_local_data` of upstream's `initPrologThreads` (pl-thread.c): the record of thread 1 is made with the
 # database, before an engine exists, so the main engine is entered when it is first named: by `PL_initialise!` (src/pl-init.jl), and by the
 # calls that make another thread from it (`thread_create/3`, `PL_thread_attach_engine`), before which no other thread can read it. A record
-# that holds data keeps it; an engine that is not thread 1 is not entered. Written under L_THREAD; no task slot is written. A record that is
+# that holds data keeps it; an engine that is not thread 1 is not entered. Written under L_THREAD. The record and the main thread's slot
+# name one engine (`&PL_local_data`): when the calling task's slot holds another engine of thread 1 (one made after `ld`), it is given
+# `ld` too. No other slot is written: `PL_thread_attach_engine` comes here from a task that is not the main thread. A record that is
 # entered is seen without the lock: `signalGCThread` comes here for each request, from places that hold locks of their own (an atom that
 # is dropped).
 "Enter `ld` as the engine of the main thread's record when it is thread 1's and the record holds none."
@@ -226,6 +229,8 @@ function _set_main_engine!(gd::PL_global_data{T}, ld::PL_local_data{T})::Nothing
     PL_LOCK(gd, L_THREAD)
     if main.thread_data === nothing && ld.thread_info === main
         main.thread_data = ld
+        me = GET_LD(gd)
+        me !== nothing && me !== ld && me.thread_info === main && TLD_set_LD(ld)
     end
     PL_UNLOCK(gd, L_THREAD)
     return nothing
@@ -747,9 +752,10 @@ end
 # ---- THE CURRENT ENGINE: THE TASK-LOCAL SLOT, `PL_set_engine` AND ATTACH (THR-T3, pl-thread.c, pl-thread.h at 18168e62; design row R2 (c)) ----
 # Upstream keeps the engine a thread runs in a thread-local slot (`TLD_KEY PL_ldata`, pl-thread.h:423-426) that `PL_set_engine` and `TLD_set_LD`
 # write and every `GET_LD` reads. Here the slot is the calling Julia task's (task-local storage under `PL_ldata`). Decision R2 (c): the local
-# data stays an ARGUMENT everywhere the kernel runs; the slot is written ONLY at attach (`PL_thread_attach_engine`, through `copy_local_data!`
-# and `initialise_thread`), at `PL_set_engine` and when a thread starts, and read only by the entries that have no `ld` argument
-# (`PL_thread_self()`, `PL_current_engine`, attach, destroy). `PL_next_solution` does NOT bind or restore it (no store on the query hot path).
+# data stays an ARGUMENT everywhere the kernel runs; the slot is written ONLY where the engine of thread 1 is made (`_TLD_set_main!`, S13MAINLD), at
+# attach (`PL_thread_attach_engine`, through `copy_local_data!` and `initialise_thread`), at `PL_set_engine` and when a thread starts, and read
+# only by the entries that have no `ld` argument (`PL_thread_self()`, `PL_current_engine`, attach, destroy, and those that have the database
+# only: `_database_ld`). `PL_next_solution` does NOT bind or restore it (no store on the query hot path).
 
 "The task-local storage key of the current local data (pl-thread.h `TLD_KEY PL_ldata`)."
 const PL_ldata = :LogicKernel_PL_ldata
@@ -769,9 +775,11 @@ function GLOBAL_LD()::Union{Nothing, AbstractLocalData}
 end
 
 # PORT: pl-thread.h TLD_set_LD
-# DIVERGES: the slot is the calling Julia task's (see `GLOBAL_LD`); `nothing` clears it (upstream: NULL).
+# DIVERGES: the slot is the calling Julia task's (see `GLOBAL_LD`); `nothing` clears it (upstream: NULL). `ld` is `@nospecialize`: the C stores
+# a pointer, whatever it points at, and the callers that put back what `GLOBAL_LD` gave them (`freePrologThread!`, `suspend_interactor`,
+# `boot_global_data`) know no more of it than its declared type: one body for all of them, so that call is no runtime dispatch.
 "Make `ld` the calling Julia task's current local data (pl-thread.h `TLD_set_LD`)."
-function TLD_set_LD(ld::Union{Nothing, AbstractLocalData})::Nothing
+function TLD_set_LD(@nospecialize(ld::Union{Nothing, AbstractLocalData}))::Nothing
     task_local_storage()[PL_ldata] = ld
     return nothing
 end
@@ -787,10 +795,47 @@ function GET_LD(gd::PL_global_data{T})::Union{Nothing, PL_local_data{T}} where {
     return ld
 end
 
+# ORIGINAL (S13MAINLD): `TLD_set_LD(&PL_local_data)` and `set_system_thread_id(info)` of `initPrologThreads` (pl-thread.c:1022, :1040 at the
+# pin). Upstream's main engine is a static the function fills in; here the thread table is made with the database and the engine of
+# thread 1 after it, so its maker writes the slot (`PL_local_data{T}(gd)`, src/pl-global.jl), and `PL_initialise!`, which makes its caller the
+# main thread, writes it again. A task attached to another thread of `gd` keeps the engine it has.
+# The C has one main engine: `PL_ENGINE_MAIN`, `threads[1]->thread_data` and the main thread's slot are all `&PL_local_data`. The host may make
+# several with `PL_local_data{T}(gd)`, which share the record of thread 1 (`thread_state.host_engines`). Which one is the main engine:
+# (1) the record holds one: `threads_ready` is true, and `initPrologThreads` returns before it writes anything. The slot stays.
+# (2) it holds none: nothing named the main engine yet, and the one made last is it, as `PL_cleanup` clears `PL_local_data` and the next
+# `PL_initialise` fills it in anew; so the open count is 1 again. `_set_main_engine!` then enters the engine that is named first and gives it
+# the slot of the calling task. So `PL_set_engine`, attach and destroy find in the slot the engine the record holds, as in the C.
+"Make `ld`, an engine of thread 1 of `gd`, the calling task's current one, as pl-thread.c `initPrologThreads` does for the main thread."
+function _TLD_set_main!(gd::PL_global_data{T}, ld::PL_local_data{T})::Nothing where {T}
+    info = ld.thread_info
+    data = info.thread_data
+    (data === nothing || data === ld) || return nothing         # if ( threads_ready ) return;
+    me = GET_LD(gd)
+    (me === nothing || me.thread_info === info) || return nothing
+    TLD_set_LD(ld)                                  # TLD_set_LD(&PL_local_data)
+    me === ld || (info.open_count = 1)              # info->open_count = 1
+    set_system_thread_id(info)
+    return nothing
+end
+
+# ORIGINAL (S13MAINLD): upstream's `LD` where the kernel's caller has the database only and reads. A task attached to nothing has no engine, as
+# there. A process may hold several databases, upstream one: a task whose slot names the engine of ANOTHER database works for both,
+# and the slot holds one, so for `gd` it is the engine of thread 1, if the record holds one (`_set_main_engine!`).
+"The engine of the calling task for the database `gd`: the one it is attached with, or the main engine when it is attached to another database; `nothing` for a task attached to none."
+function _database_ld(gd::PL_global_data{T})::Union{Nothing, PL_local_data{T}} where {T}
+    me = GET_LD(gd)
+    me === nothing || return me
+    GLOBAL_LD() === nothing && return nothing       # !HAS_LD
+    info = gd.thread.infos[1]
+    info === nothing && return nothing
+    main = info.thread_data
+    return main isa PL_local_data{T} ? main : nothing
+end
+
 # ORIGINAL (S13DIVHTTP2): the `GET_LD` of a stream's callbacks. They run in the engine of the calling thread, not in the one
 # that opened the stream: a CGI stream is passed from thread to thread (cgi_stream.c, the note on the work-flow), and the
-# chunk extensions are a term reference of the caller. The slot of the task (`GET_LD`) names the engine of a thread or
-# of an engine that was switched to; the main thread's task has nothing in it, its engine is that of the first thread record.
+# chunk extensions are a term reference of the caller. A task attached to no engine of `gd` (upstream reads a null `LD` there) runs that of
+# the first thread record, else the opener's.
 "The engine of the calling thread in the database `gd`, for a callback of a stream the engine `ld` opened."
 function _callback_ld(
     gd::PL_global_data{T}, ld::PL_local_data{T}
@@ -800,6 +845,7 @@ function _callback_ld(
     info = gd.thread.infos[1]
     (info === nothing || ld.thread_info === info) && return ld
     main = info.thread_data
+    main === nothing && return ld
     return main isa PL_local_data{T} ? main : ld
 end
 
@@ -854,7 +900,8 @@ end
 # reads through the pointer 0x3). (3) an engine whose record is UNUSED or that has no database (`GD` not set)
 # is invalid too: `free_thread_info` frees the data of a thread that never ran and leaves its record UNUSED. (4) `new->thread.info->tid = pthread_self()` is `set_system_thread_id`.
 # The slot is the calling Julia task's. The main record's `has_tid` is true, so `PL_set_engine(PL_ENGINE_MAIN, ldmain)` answers
-# `PL_ENGINE_INUSE`, as upstream does while the main thread runs.
+# `PL_ENGINE_INUSE`, as upstream does while the main thread runs, in the main thread too (the name `PL_ENGINE_MAIN` is not `current`);
+# once the main thread left its engine (`PL_set_engine(nothing)`) any task can take it.
 """
     PL_set_engine(new, ldmain=nothing) -> (code, old)
 
@@ -1162,8 +1209,9 @@ function free_prolog_thread(ld::PL_local_data{T})::Nothing where {T}
 end
 
 # PORT: pl-thread.c PL_thread_destroy_engine
-# DIVERGES: a record that holds no local data (the main thread's before `_set_main_engine!`; upstream's always holds some) is not freed:
-# only the slot is cleared. `free_prolog_thread` is called through `Base.invokelatest`, an inference barrier: a call on the abstract
+# DIVERGES: a record that does not hold this engine (the main thread's before `_set_main_engine!`, or one the host made beside the main
+# engine; upstream's always holds it) is not freed: only the slot is cleared. The main thread's own, once it holds the engine, is freed as any other: upstream's assertion in
+# `freePrologThread` (one thread is left) then fails when no other thread runs. `free_prolog_thread` is called through `Base.invokelatest`, an inference barrier: a call on the abstract
 # engine makes inference go through all it reaches (the listeners, so the whole engine) with the term type free (JET, measured 2026-12-23).
 "Leave the engine the calling task is attached to: its open count falls, and at 0 the thread is freed (`free_prolog_thread`) and the slot cleared; false when attached to none (pl-thread.c)."
 function PL_thread_destroy_engine()::Bool
@@ -1173,7 +1221,7 @@ function PL_thread_destroy_engine()::Bool
     info.open_count -= 1                            # if ( --LD->thread.info->open_count == 0 )
     if info.open_count == 0
         info.has_tid = false
-        if info.thread_data !== nothing              # the engine's term type is not known here: see DIVERGES
+        if info.thread_data === ld                  # the engine's term type is not known here: see DIVERGES
             Base.invokelatest(free_prolog_thread, ld)               # free_prolog_thread(LD)
         end
         TLD_set_LD(nothing)                         # TLD_set_LD(NULL)
@@ -1495,6 +1543,26 @@ end
 "Destroy the condition `cv` (pl-thread.h `cv_destroy`): nothing to do."
 cv_destroy(cv::Threads.Condition)::Nothing = nothing
 
+# ORIGINAL (S13CIFIX17): the end of a wait that a `Timer` bounds. `close(::Timer)` (Julia's base/asyncevent.jl) starts the close and then
+# WAITS until the event loop has run the handle's close callback, and outside a threaded region only thread 1 runs that loop. A thread that
+# had its message would so stand still, the queue's lock held, for as long as thread 1 is inside a C call or runs Prolog; it is for ever when
+# thread 1 waits for that thread's answer (an HTTP client on the main thread, the worker of its server beside it). `pthread_cond_timedwait`
+# waits for no other thread. This is the first half of `close` alone: the callback, and then the timer's task, end at the loop's next
+# turn. The timer has a callback task, which keeps it alive until then.
+"Stop the timer `t`, made with a callback, without waiting for the event loop."
+function _timer_stop(t::Timer)::Nothing
+    Base.iolock_begin()
+    try
+        if t.handle != C_NULL && t.isopen
+            @atomic :release t.isopen = false
+            ccall(:jl_close_uv, Cvoid, (Ptr{Cvoid},), t)
+        end
+    finally
+        Base.iolock_end()
+    end
+    return nothing
+end
+
 # PORT: pl-thread.c cv_timedwait as cv_timedwait
 # (the POSIX branch, pl-thread.c:4838-4888 at the pin; the `__WINDOWS__` branch differs only in the API it calls)
 # DIVERGES: the synchronisation fold (above). Every path of upstream's `for(;;)` returns, so the loop runs once and is left out.
@@ -1536,7 +1604,7 @@ function cv_timedwait(
         try
             wait(cond)
         finally
-            close(timer)
+            _timer_stop(timer)
         end
         timedout = fired[] || timespec_cmp(get_current_timespec(), api_timeout) >= 0
     end
@@ -4083,7 +4151,7 @@ end
 "Whether two or more engines the host made run at this moment with one thread record."
 function _host_engines_share_bucket(gd::PL_global_data)::Bool
     engines = _host_engines(gd)
-    running(e) = e.query != 0 || e.atoms_gc_active
+    running = e -> e.query != 0 || e.atoms_gc_active
     for i in 2:length(engines), j in 1:(i - 1)
         a, b = engines[i], engines[j]
         a.thread_info === b.thread_info && running(a) && running(b) && return true
@@ -4558,11 +4626,11 @@ end
 # `markAtomsRecord` of theirs; without the argument nothing is marked.
 "Hand the record of every message of `queue`, head first, to `mark` (pl-thread.c; `mark` stands for `markAtomsRecord`)."
 function markAtomsMessageQueue(
-    queue::message_queue, mark::F=_mark_record_nothing
-)::Nothing where {F}
+    queue::message_queue{T}, mark::F=_mark_record_nothing
+)::Nothing where {T, F}
     msg = queue.head
     while msg !== nothing
-        mark(msg.message)                           # markAtomsRecord(msg->message)
+        mark(msg.message::record{T})                # markAtomsRecord(msg->message): a message in the queue has its record
         msg = msg.next
     end
     return nothing
@@ -5354,6 +5422,7 @@ end
 function PL_create_engine(
     ldmain::PL_local_data{T}, attributes::Union{Nothing, PL_thread_attr}=nothing
 )::Union{Nothing, PL_local_data{T}} where {T}
+    _set_main_engine!(_query_gd(ldmain), ldmain)    # threads[1]->thread_data, before `current` is read: it is the engine put back
     _, current = PL_set_engine(nothing)             # PL_set_engine(NULL, &current);
     e = nothing
     if PL_thread_attach_engine(ldmain, attributes) >= 0
@@ -7014,14 +7083,13 @@ end
 # set by the thread's start, is a magic that is not 0. The CPU time kept in the record is its OS thread's
 # since the thread started (`_cputime_since_start`): tasks that share an OS thread at the same time are each charged the whole of it, so
 # `statistics.thread_cputime` counts that time twice, and a thread whose task moved to another OS thread is charged 0.0. `creator_seq_id`
-# is not kept: a reused slot gets a new record, so the creator's record names no other thread. The hooks' warning
-# goes to `user_error` (no `Serror` stream). The user mutexes the thread holds stay locked by it, as at the pin (no
+# is not kept: a reused slot gets a new record, so the creator's record names no other thread. The user mutexes the thread holds stay locked by it, as at the pin (no
 # `mutex_unlock_all` here; THR-T12). `ld.thread_info` has a record type. The slot of the calling task is restored last.
 "End the thread whose local data is `ld`: status EXITED when still RUNNING, its own queue destroyed, the record freed when detached (pl-thread.c)."
 function freePrologThread!(
     gd::PL_global_data{T}, ld::PL_local_data{T}, after_fork::Bool=false
 )::Nothing where {T}
-    old_ld = GET_LD(gd)                                 # GET_LD; old_ld = LD
+    old_ld = GLOBAL_LD()                                # GET_LD; old_ld = LD: whatever database it is of
     gd.thread.infos[1] === nothing && return nothing    # if ( !threads_ready ) return; /* Post-mortem */
     TLD_set_LD(ld)
     info = ld.thread_info
@@ -7042,7 +7110,7 @@ function freePrologThread!(
             rc2 = callEventHook(gd, ld, PLEV_THREAD_EXIT, info)
             if (!rc1 || !rc2) && ld.exception_term != 0
                 _init_Serror!(ld, "Event hook \"thread_finished\" left an exception\n")
-                s = Suser_error(ld)
+                s = Serror(ld)
                 if s !== nothing
                     PL_write_term(
                         gd, ld, s, ld.exception_term, 1200, PL_WRT_QUOTED | PL_WRT_NEWLINE
@@ -7324,7 +7392,9 @@ function pl_thread_create3_va(
 
     PL_LOCK(gd, L_THREAD)
     info.status = PL_THREAD_CREATED
-    info.task = Threads.@spawn start_thread(gd, info)   # pthread_create(&info->tid, &pattr, start_thread, info)
+    # (`errormonitor`: a Julia exception no frame of the engine catches ends the task alone, and who waits for the thread's answer waits for ever;
+    # upstream a fault of a thread ends the process. It is at least written to the standard error of the process.)
+    info.task = errormonitor(Threads.@spawn start_thread(gd, info)) # pthread_create(&info->tid, &pattr, start_thread, info)
     PL_UNLOCK(gd, L_THREAD)
     info.open_count = 1
 

@@ -17,7 +17,7 @@ const LK = LogicKernel
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 
-const _D = lk_term_type(Union{Int64, Float64, String})
+const _D = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "A scripted DDEML: the strings and data handles it holds, what the next calls answer, and a log of the calls."
 mutable struct FakeDde <: LK.dde_api
@@ -465,6 +465,25 @@ end
     # a second call: no instance, so no second DdeUninitialize (:371-375)
     LK.dde_uninitialise(st)
     @test count(startswith("Uninitialize"), st.api.log) == 1
+end
+
+# src/pl-dde-win.jl (ORIGINAL): the constants of the state are not made (`dde_init_constants` has not run), so `DdeCallback` throws.
+@testset "an exception that ends the callback waits for the thread's next predicate (S13SA1)" begin
+    ld = _dd_ld()
+    n = LK.MAX_CONVERSATIONS
+    st = LK.dde_win32_state(ld, zeros(UInt, n), zeros(UInt, n), ReentrantLock())
+    ty, z = UInt32(LK.XTYP_CONNECT), UInt(0)
+    @test LK.dde_win32_callback(st.api, ty, UInt32(0), z, z, z, z, z, z) == 0
+    call() = LK._dde_call((l, s, t0) -> true, ld, st, 0, s -> nothing)
+    e = try
+        call()
+        nothing
+    catch err
+        err
+    end
+    @test e isa LK.dde_callback_error
+    @test occursin("the DDE constants are not initialised", sprint(showerror, e))
+    @test call() == LK.FTRUE                                # thrown once
 end
 
 @testset "dde_initialise (pl-dde.c:387-414)" begin

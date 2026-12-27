@@ -46,7 +46,8 @@ MUTANTS = [
     m("INIT18-K10 SIGPROF is 28 (KILL 'SigSet, SigAction, constants'; 'allSignalMask', 'blockSignals, unblockSignals')",
       "const SIGPROF = 27", "const SIGPROF = 28"),
     m("INIT18-R1 SigSet has 15 words (KILL 'SigSet, SigAction, constants': sizeof)",
-      "    bits::NTuple{16, UInt64}\nend\n\"The empty set", "    bits::NTuple{15, UInt64}\nend\n\"The empty set"),
+      "    bits::NTuple{16, UInt64}\nend\n\"The empty set", "    bits::NTuple{15, UInt64}\nend\n\"The empty set",
+      file="src/pl-global.jl"),
     m("INIT18-R2 sa_flags is a long (KILL 'SigSet, SigAction, constants': sizeof, fieldoffset)",
       "    flags::Cint\n    restorer::Ptr{Cvoid}", "    flags::Clong\n    restorer::Ptr{Cvoid}"),
     # ---- set_sighandler ----

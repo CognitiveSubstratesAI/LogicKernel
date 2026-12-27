@@ -15,7 +15,7 @@ const LK = LogicKernel
 # TERM TYPES PER CHUNK: ALL — the FLI rides the term layer: src/pl-fli.jl, src/pl-inline.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 include(joinpath(@__DIR__, "..", "fatal_seam.jl"))
-const _F2 = lk_term_type(Union{Int64, Float64, String})
+const _F2 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _f2a(x::String) = lk_sym(_F2, Symbol(x))
 
 "A fresh engine without a boot and its database, a foreign frame open."
@@ -78,11 +78,11 @@ end
     @test LK.valid_user_term_t(ld, t) === nothing
     @test _f2_err(() -> LK.valid_term_t(ld, -1), ld) == _f2_range(-1)
     @test _f2_err(() -> LK.valid_user_term_t(ld, -1), ld) == _f2_range(-1)
-    p = ld.lTop                                                 # above the frame's last reference: in no frame
+    p = ld.lTop                                                 # above the frame's last reference: not on the stack
     @test _f2_err(() -> LK.valid_term_t(ld, p), ld) ==
-        _f2_noframe(p)
+        _f2_range(p)
     @test _f2_err(() -> LK.valid_user_term_t(ld, p), ld) ==
-        _f2_noframe(p)
+        _f2_range(p)
     saved = ld.slots[t + 1]
     ld.slots[t + 1] = LK.builtin_atom("term_t_free")
     @test _f2_err(() -> LK.valid_term_t(ld, t), ld) == _f2_freed(t)
@@ -99,6 +99,7 @@ end
     fr = _f2_frame(gd, ld, "f2_fa", 2, b)
     ld.environment_frame = fr
     a0 = LK.argFrameP(b, 0)
+    ld.lTop = LK.argFrameP(b, 2)                                # the frame is on the stack
     _F2_ON(ld)
     @test LK.valid_term_t(ld, a0) === nothing
     @test _f2_err(() -> LK.valid_user_term_t(ld, a0), ld) ==

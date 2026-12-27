@@ -265,9 +265,13 @@ function libarchive_read_cb(
         end
         n = Int(data.limitp - data.bufp)
         length(ar.readbuf) < n && resize!(ar.readbuf, n)
-        bytes = Sread_pending(data, ar.readbuf, n, 0)
+        copyto!(ar.readbuf, 1, data.mem, data.bufp, n)
         unsafe_store!(buffer, pointer(ar.readbuf))
-        return Cssize_t(bytes)
+        data.bufp = data.limitp
+        # the byte position moves, and it alone: libarchive_skip_cb and libarchive_seek_cb count from it
+        p = data.position
+        p !== nothing && (p.byteno += n)
+        return Cssize_t(n)
     catch
         return Cssize_t(-1)
     end
@@ -461,7 +465,7 @@ function archive_get_atom_text(
 )::Union{Nothing, String} where {T}
     a = PL_get_atom_ex(ld, t)
     a === nothing && return nothing
-    return String(copy(PL_atom_chars(ld, a)))
+    return _term_atom_text(ld, a)
 end
 
 # PORT: archive4pl.c enable_type
@@ -974,7 +978,7 @@ function archive_header_field(
     arg = PL_new_term_ref(ld)
     fd[2] == 1 || return (ar, "", arg)
     _PL_get_arg(ld, 1, field, arg)
-    return (ar, String(copy(PL_atom_chars(ld, fd[1]))), arg)
+    return (ar, _term_atom_text(ld, fd[1]), arg)
 end
 
 # PORT: archive4pl.c archive_header_prop_ as pl_archive_header_prop2_va
@@ -1054,7 +1058,7 @@ function pl_archive_set_header_property2_va(
             ar_set_status_error(ar, PL_type_error(ld, "atom", arg))
             return FFALSE
         end
-        name = String(copy(PL_atom_chars(ld, a)))
+        name = _term_atom_text(ld, a)
         for (n, bits) in archive_filetypes
             n == name || continue
             ccall(
@@ -1194,7 +1198,8 @@ end
 
 # PORT: archive4pl.c archive_open_entry as pl_archive_open_entry2_va
 # (PL_register_foreign("archive_open_entry", 2, archive_open_entry, 0))
-# DIVERGES: `Snew` does not fail for want of memory.
+# DIVERGES: `Snew` does not fail for want of memory. The port keeps one reference on the archive for each entry stream it has
+# made, from the stream's making to its close; the C differs.
 "`archive_open_entry(+Archive, -Stream)`: a stream on the current entry (archive4pl.c)."
 function pl_archive_open_entry2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -1225,11 +1230,9 @@ function pl_archive_open_entry2_va(
     end
     entry_data = Snew(ar, UInt32(direction | SIO_RECORDPOS), Sfilterfunctions)
     ar.status = AR_OPENED_ENTRY
-    if PL_unify_stream(ld, stream, entry_data)
-        PL_register_atom(ld.atoms, ar.symbol)   # We may no longer reference the archive itself
-        return FTRUE
-    end
-    Sclose(entry_data, ld)
+    PL_register_atom(ld.atoms, ar.symbol)       # We may no longer reference the archive itself
+    PL_unify_stream(ld, stream, entry_data) && return FTRUE
+    Sclose(entry_data, ld)                      # Sfilter_close gives the reference back
     return FFALSE
 end
 

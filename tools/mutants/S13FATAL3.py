@@ -10,7 +10,7 @@ PR = "test/core_lang/test_s13divprof1_swipl.jl"
 TARGETS = [N, N1, N2, NX, WB, PR]
 
 INIT, FLI = "src/pl-init.jl", "src/pl-fli.jl"
-OFF = "    if !(p >= 0 && p < ld.lMax && p < length(ld.slots))     # !onStack(local, p)\n        "
+OFF = "    if !(p >= 0 && p < ld.lTop)                             # !onStack(local, p)\n        "
 AT = "    p = t                                                   # Word p = valTermRef(t)\n"
 NORET, RET = "PL_api_error_noreturn(ld, ", "PL_api_error(ld, "
 

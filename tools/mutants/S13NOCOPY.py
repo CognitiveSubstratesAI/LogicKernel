@@ -28,7 +28,7 @@ MUTANTS = [
                 v,
                 "NOTICE-AND-COPYRIGHT'''),
     dict(id="NC8 a licence path need not exist", file=F, targets=T,
-         old='''_git_ok(ldir, "cat-file", "-e", lat * ":" * linside) ||''', new='''true ||'''),
+         old='''_git_has(ldir, lat * ":" * linside) ||''', new='''true ||'''),
     dict(id="NC9 the package's licence is looked up as a path", file=F, targets=T,
          old='''licence == "the package's" && continue''', new='''licence == "" && continue'''),
     dict(id="NC10 a malformed line passes", file=F, targets=T,

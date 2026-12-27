@@ -12,8 +12,7 @@
 # copy guard, `fd_error < 0` unchecked, the answer `0` for a stream with no descriptor, and the swap of A2 and A3 in `getIOStreams`. Their lines are read by the direct tests
 # (`_set_system_IO` with a recorder: 'the three checks read before a descriptor moves', 'sys_io_stream, _sys_fileno, ...').
 # EQUIVALENT / UNOBSERVABLE (not listed, with the code reason):
-#   * `isSinput(in) || dup2(fd_in, 0)`'s else branch and its arguments: `in` is a stream of `user_input`'s kind (the only input stream with a descriptor is the standard input), any other
-#     input stream has none and ends in the domain error before this line; `fd_in < 0 && return false` and the `ref` argument of the Sinput/Soutput/Serror calls are likewise
+#   * the else branch of `in === Sinput(ld) || dup2(fd_in, 0)` has its row in S13STDIO.py; `fd_in < 0 && return false` and the `ref` argument of the Sinput/Soutput/Serror calls are likewise
 #     unreachable: a standard stream has a descriptor >= 0 whether `ref` holds or not.
 #   * `!is_blob(a)` in the label test of `$check_stacks/1`: a blob atom needs a blob term (no test makes one); the clause is upstream's `PL_BLOB_TEXT` test and is read, not run.
 SMALL1T = "test/core_lang/test_small1_swipl.jl"
@@ -30,10 +29,10 @@ def m(id, old, new, targets=T1, file=FILE):
 
 MUTANTS = [
     # ---- _is_Soutput / _is_Serror / sys_io_stream ----
-    m("SMALL1-S1 the output descriptor test names descriptor 2 (KILL 'the descriptor moves': the standard triple records (1,1); 'sys_io_stream, _sys_fileno': _is_Soutput(uo))",
-      "_is_Soutput(ld::PL_local_data, s::IOSTREAM)::Bool = _sys_fileno(ld, s) == 1", "_is_Soutput(ld::PL_local_data, s::IOSTREAM)::Bool = _sys_fileno(ld, s) == 2"),
-    m("SMALL1-S2 the error descriptor test names descriptor 1 (KILL 'the descriptor moves': the standard triple records (2,2); 'sys_io_stream, _sys_fileno': _is_Serror(ue))",
-      "_is_Serror(ld::PL_local_data, s::IOSTREAM)::Bool = _sys_fileno(ld, s) == 2", "_is_Serror(ld::PL_local_data, s::IOSTREAM)::Bool = _sys_fileno(ld, s) == 1"),
+    m("SMALL1-S1 the output test names Serror (KILL 'the descriptor moves': the standard triple records (1,1); 'sys_io_stream, _sys_fileno': _is_Soutput(uo))",
+      "_is_Soutput(ld::PL_local_data, s::IOSTREAM)::Bool = s === Soutput(ld)", "_is_Soutput(ld::PL_local_data, s::IOSTREAM)::Bool = s === Serror(ld)"),
+    m("SMALL1-S2 the error test names Soutput (KILL 'the descriptor moves': the standard triple records (2,2); 'sys_io_stream, _sys_fileno': _is_Serror(ue))",
+      "_is_Serror(ld::PL_local_data, s::IOSTREAM)::Bool = s === Serror(ld)", "_is_Serror(ld::PL_local_data, s::IOSTREAM)::Bool = s === Soutput(ld)"),
     m("SMALL1-S3 the reference is tested the wrong way (KILL 'sys_io_stream, _sys_fileno': -1 and the domain error for a stream with none; 'the answers of swipl': the copy)",
       "if !ref && fd < 0 ", "if ref && fd < 0 "),
     m("SMALL1-S4 -1 is a descriptor (KILL 'sys_io_stream, _sys_fileno': the memory stream raises the domain error)",
@@ -50,7 +49,7 @@ MUTANTS = [
     m("SMALL1-D2 the output's missing descriptor does not stop (KILL 'the three checks read before a descriptor moves': the memory stream as Out records a dup2)",
       "fd_out < 0 && return false", "false && return false"),
     m("SMALL1-D3 stdin moves although it is the standard input (KILL 'the descriptor moves': the standard triple records (0,0))",
-      "isSinput(in) || dup2(fd_in, 0) ", "isSinput(in) && dup2(fd_in, 0) "),
+      "in === Sinput(ld) || dup2(fd_in, 0) ", "in === Sinput(ld) && dup2(fd_in, 0) "),
     m("SMALL1-D4 stdout moves although it is the standard output (KILL 'the descriptor moves': the standard triple records (1,1))",
       "_is_Soutput(ld, out) || dup2(fd_out, 1) ", "_is_Soutput(ld, out) && dup2(fd_out, 1) "),
     m("SMALL1-D5 stderr moves although it is the standard error (KILL 'the descriptor moves': the standard triple records (2,2))",
@@ -60,21 +59,21 @@ MUTANTS = [
     m("SMALL1-D7 the error descriptor goes to the wrong target (KILL 'the descriptor moves': the swapped triple records (2,1) then (1,1))",
       "_is_Serror(ld, error) || dup2(fd_error, 2) ", "_is_Serror(ld, error) || dup2(fd_error, 1) "),
     m("SMALL1-D8 stderr is moved before stdout (KILL 'the descriptor moves': the order (2,1), (1,2))",
-      ("            _is_Soutput(ld, out) || dup2(fd_out, 1)         # if ( out != Soutput ) dup2(fd_out, 1)   /* stdout */\n"
-       "            _is_Serror(ld, error) || dup2(fd_error, 2)      # if ( error != Serror ) dup2(fd_error, 2)   /* stderr */\n"),
-      ("            _is_Serror(ld, error) || dup2(fd_error, 2)      # if ( error != Serror ) dup2(fd_error, 2)   /* stderr */\n"
-       "            _is_Soutput(ld, out) || dup2(fd_out, 1)         # if ( out != Soutput ) dup2(fd_out, 1)   /* stdout */\n")),
+      ("        _is_Soutput(ld, out) || dup2(fd_out, 1)         # if ( out != Soutput ) dup2(fd_out, 1)   /* stdout */\n"
+       "        _is_Serror(ld, error) || dup2(fd_error, 2)      # if ( error != Serror ) dup2(fd_error, 2)   /* stderr */\n"),
+      ("        _is_Serror(ld, error) || dup2(fd_error, 2)      # if ( error != Serror ) dup2(fd_error, 2)   /* stderr */\n"
+       "        _is_Soutput(ld, out) || dup2(fd_out, 1)         # if ( out != Soutput ) dup2(fd_out, 1)   /* stdout */\n")),
     m("SMALL1-D9 the body answers false after the moves (KILL 'the descriptor moves': true; 'the answers of swipl': the standard triple)",
-      ("            _is_Serror(ld, error) || dup2(fd_error, 2)      # if ( error != Serror ) dup2(fd_error, 2)   /* stderr */\n"
-       "        finally\n"
-       "            PL_UNLOCK(gd, L_FILE)\n"
-       "        end\n"
-       "        return true\n"),
-      ("            _is_Serror(ld, error) || dup2(fd_error, 2)      # if ( error != Serror ) dup2(fd_error, 2)   /* stderr */\n"
-       "        finally\n"
-       "            PL_UNLOCK(gd, L_FILE)\n"
-       "        end\n"
-       "        return false\n")),
+      ("        _is_Serror(ld, error) || dup2(fd_error, 2)      # if ( error != Serror ) dup2(fd_error, 2)   /* stderr */\n"
+       "    finally\n"
+       "        PL_UNLOCK(gd, L_FILE)\n"
+       "    end\n"
+       "    return true\n"),
+      ("        _is_Serror(ld, error) || dup2(fd_error, 2)      # if ( error != Serror ) dup2(fd_error, 2)   /* stderr */\n"
+       "    finally\n"
+       "        PL_UNLOCK(gd, L_FILE)\n"
+       "    end\n"
+       "    return false\n")),
     # ---- pl_set_system_IO3_va and the table row ----
     m("SMALL1-P1 the predicate's answer is inverted (KILL 'the answers of swipl': the standard triple is true, the others are exceptions)",
       "_set_system_IO(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, _c_dup2) ? FTRUE : FFALSE", "_set_system_IO(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, _c_dup2) ? FFALSE : FTRUE"),
@@ -82,9 +81,9 @@ MUTANTS = [
       "    PL_extension(\"set_system_IO\", 3, pl_set_system_IO3_va, PL_FA_VARARGS),\n", ""),
     # ---- $check_stacks/1 ----
     m("SMALL1-G1 no label is read (KILL '$check_stacks/1': the label text)",
-      "a = PL_get_atom(ld, A1) ", "a = nothing ", T1, GC),
-    m("SMALL1-G2 a reserved symbol is a label (KILL '$check_stacks/1': `[]` prints nothing)",
-      "a !== nothing && !is_reserved_symbol(a) && !is_blob(a)", "a !== nothing && !is_blob(a)", T1, GC),
+      "label = _atom_cstring(ld, A1) ", "label = nothing ", T1, GC),
+    m("SMALL1-G2 a term without a text has an empty label (KILL '$check_stacks/1': `[]` prints nothing)",
+      "label = _atom_cstring(ld, A1) ", "label = something(_atom_cstring(ld, A1), \"\") ", T1, GC),
     m("SMALL1-G3 the label's first word alters (KILL '$check_stacks/1': the label text)",
       "\"[thread \", PL_thread_self(ld), \"] Checking stacks [\"", "\"[thread \", PL_thread_self(ld), \"] Checking stack [\"", T1, GC),
     m("SMALL1-G4 the thread number is 0 (KILL '$check_stacks/1': the label text)",

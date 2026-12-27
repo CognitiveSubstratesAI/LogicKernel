@@ -16,15 +16,15 @@ function _tr_new(::Type{T}) where {T}
     return gd, LK.PL_local_data{T}(gd)
 end
 
-"The references of the atom of the word `w`, without the mark."
+"The references of the atom of the word `w`, without the flags of the word."
 _tr_refs(ld, w) =
-    (@atomic LK.fetchAtomArray(ld.atoms, LK.indexAtom(w)).references) &
-    ~LK.ATOM_MARKED_REFERENCE
+    LK.ATOM_REF_COUNT(@atomic LK.fetchAtomArray(ld.atoms, LK.indexAtom(w)).references)
 
 "The word of a new atom named `name`, registered once."
 function _tr_atom(ld::LK.PL_local_data{T}, name::String) where {T}
     a = LK.PL_new_atom(ld, Vector{UInt8}(codeunits(name)))
     w = LK._atom_word!(ld, a)
+    LK.PL_register_atom(ld.atoms, w)                    # the word of an engine's cache holds no reference
     @test LK.indexAtom(w) >= ld.atoms.builtin
     return w
 end
@@ -40,6 +40,8 @@ function _tr_node(ld::LK.PL_local_data{T}, name::String) where {T}
 end
 
 # ---- the built-ins of pl-trie.c, as clauses -------------------------------------------------------------------------------------
+# `c_all` destroys the trie at the first answer only: the last answer releases the trie, and nothing after it may publish another atom
+# in `atoms_unregistering` (a goal called through catch/3 does).
 
 const _TR_PROGRAM = raw"""
 c_new(T) :- trie_new(T).
@@ -49,8 +51,8 @@ c_cut(K1, K2) :-
     trie_new(T), trie_insert(T, K1, 1), trie_insert(T, K2, 2),
     trie_gen(T, _, _), trie_destroy(T), !.
 c_all(K1, K2) :-
-    trie_new(T), trie_insert(T, K1, 1), trie_insert(T, K2, 2),
-    (   trie_gen(T, _, _), catch(trie_destroy(T), _, true), fail
+    S = s(0), trie_new(T), trie_insert(T, K1, 1), trie_insert(T, K2, 2),
+    (   trie_gen(T, _, _), arg(1, S, 0), nb_setarg(1, S, 1), trie_destroy(T), fail
     ;   true
     ).
 """

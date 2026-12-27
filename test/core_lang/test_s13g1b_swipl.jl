@@ -7,7 +7,7 @@ using LogicKernel
 const LK = LogicKernel
 # TERM TYPES PER CHUNK: ALL — the automatic start of the atom GC: src/pl-atom.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _G1BT = lk_term_type(Union{Int64, Float64, String, BigInt})
+const _G1BT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 # `ran(M, P, K, Grew)`: with the margin `M` and no dropped atom left over, whether making the `K` atoms `P1`..`PK` collected
 const _G1B_PROGRAM = raw"""
@@ -122,8 +122,8 @@ end
     held = _g1b_held(ld, "s13g1b_noengine_", 1)[1]
     atoms.margin = 1
     atoms.non_garbage = 0
-    loose = LK.PL_local_data{_G1BT}(gd)                             # `GD` not set
-    @test loose.GD === nothing
+    loose = LK.PL_local_data{_G1BT}(gd)
+    loose.GD = nothing                                              # the constructor names the database
     @test LK.unregister_atom(atoms, held)
     @test LK.considerAGC(atoms) && LK.considerAGC(atoms, loose)
     @test !_g1b_asked(ld) && !_g1b_asked(loose)

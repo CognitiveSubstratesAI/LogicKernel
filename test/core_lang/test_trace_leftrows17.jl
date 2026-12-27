@@ -10,7 +10,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the engine and its stream table are built per term type: src/pl-trace.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _TRT = lk_term_type(Union{Int64, Float64, String})
+const _TRT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "A fresh engine with its three standard streams made by `restoreStandardStream`: `(ld, in, out, err)`."
 function _rss_engine()

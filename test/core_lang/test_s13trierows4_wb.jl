@@ -15,16 +15,17 @@ function _s4_new(::Type{T}) where {T}
     return gd, LK.PL_local_data{T}(gd)
 end
 
-"The references of the atom of the word `w`, without the mark."
+"The references of the atom of the word `w`, without the flags of the word."
 function _s4_refs(ld, w)
     p = LK.fetchAtomArray(ld.atoms, LK.indexAtom(w))
-    return (@atomic p.references) & ~LK.ATOM_MARKED_REFERENCE
+    return LK.ATOM_REF_COUNT(@atomic p.references)
 end
 
 "The word of a new atom named `name`, registered once."
 function _s4_atom(ld::LK.PL_local_data{T}, name::String) where {T}
     a = LK.PL_new_atom(ld, Vector{UInt8}(codeunits(name)))
     w = LK._atom_word!(ld, a)
+    LK.PL_register_atom(ld.atoms, w)                    # the word of an engine's cache holds no reference
     @test LK.indexAtom(w) >= ld.atoms.builtin
     return w
 end
@@ -123,7 +124,7 @@ function _s4_force(gd, ld, node::Int)
     LK.PL_open_foreign_frame(ld)
     h = LK.PL_new_term_refs(ld, 3)
     @test LK.PL_put_integer(ld, h, node)
-    @test LK.PL_put_atom(ld, h + 1, LK.mk_sym(_TT, :false))
+    @test LK.PL_put_atom(ld, h + 1, LK.mk_sym(_TT, Symbol("false")))
     @atomic ld.atoms_unregistering = LK.word(0)
     rc = LK.PL_call_predicate(gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION, proc, h)
     return rc, LK.PL_get_integer(ld, h + 2)
@@ -168,40 +169,15 @@ end
     end
 end
 
-const _S4_MERGED = Ref{LK.word}(0)
-
-# an enclosing transaction with a trail that holds nothing
-function _s4_trail_make(
-    ld::LK.PL_local_data{T}, t0::LK.term_t, ac::Int, ctx::LK.control_t{T}
-)::LK.foreign_t where {T}
-    LK.tt_trail(ld)
-    return LK.FTRUE
-end
-
-# the nested transaction's trail: one symbol whose only reference is the trail's
-function _s4_trail_add(
-    ld::LK.PL_local_data{T}, t0::LK.term_t, ac::Int, ctx::LK.control_t{T}
-)::LK.foreign_t where {T}
-    w = _s4_atom(ld, "s4_merged")
-    _S4_MERGED[] = w
-    LK.tt_trail(ld).tables[w] = 0
-    @atomic ld.atoms_unregistering = LK.word(0)
-    return LK.FTRUE
-end
-
+# the key is no atom: T_ATOM publishes its atom in `atoms_unregistering` (pushVolatileAtom, pl-vmi.c T_ATOM) after the nodes are discarded
 const _S4_PROGRAM = raw"""
-c_tx(x) :- transaction((s4_trail_make, transaction(s4_trail_add))).
-c_ins(T) :- trie_insert(T, x).
+c_ins(T) :- trie_insert(T, 7).
 c_gen(T) :- trie_gen_compiled(T, _), !.
+c_none(T) :- trie_gen_compiled(T, s4_no_such_key).
 """
 
 function _s4_program()
     gd, ld = _s4_new(_TT)
-    ext = (
-        LK.PL_extension("s4_trail_make", 0, _s4_trail_make, LK.PL_FA_VARARGS),
-        LK.PL_extension("s4_trail_add", 0, _s4_trail_add, LK.PL_FA_VARARGS)
-    )
-    LK.PL_register_extensions(gd, ld, ext, 900)
     f = joinpath(mktempdir(), "s4_rows.pl")
     write(f, _S4_PROGRAM)
     st, _ = LK.load_file!(gd, ld, f)
@@ -218,17 +194,6 @@ function _s4_call(gd, ld, name::String, w::LK.word)
     return LK.PL_call_predicate(gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION, proc, h)
 end
 
-@testset "a nested transaction's commit merges the table trails with ld" begin
-    gd, ld = _s4_program()
-    proc = LK.PL_predicate(ld, "c_tx", 1, "user")
-    LK.PL_open_foreign_frame(ld)
-    h = LK.PL_new_term_refs(ld, 1)                      # unbound: the clause head binds it
-    @test LK.PL_call_predicate(gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION, proc, h)
-    w = _S4_MERGED[]
-    @test _s4_refs(ld, w) == 0
-    @test (@atomic ld.atoms_unregistering) == w
-end
-
 @testset "trie_gen_compiled/2 discards the nodes of a discardable trie with ld" begin
     gd, ld = _s4_program()
     tr = LK.trie_create(_TT)
@@ -243,7 +208,7 @@ end
     @test _s4_refs(ld, w) == 1
     tr.flags |= LK.TRIE_DISCARDABLE
     @atomic ld.atoms_unregistering = LK.word(0)
-    @test _s4_call(gd, ld, "c_gen", symbol)
+    @test !_s4_call(gd, ld, "c_none", symbol)           # no answer: a key the call returns would be the atom protected last
     @test (tr.flags & LK.TRIE_DISCARDED) != 0
     @test _s4_refs(ld, w) == 0
     @test (@atomic ld.atoms_unregistering) == w

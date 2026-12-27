@@ -104,6 +104,7 @@ function mark_variable(
             if _is_vword(val)                       # D1: an indirect marks its box cell only
                 bp = ld.vbox[valPtr(val)]
                 st.needs_relocation += 1
+                st.vword_referrers += 1             # no chain holds it (`collect_phase`)
                 if !is_marked(ld.gstack[bp])
                     ld.gstack[bp] = set_marked(ld.gstack[bp])
                     st.total_marked += 1

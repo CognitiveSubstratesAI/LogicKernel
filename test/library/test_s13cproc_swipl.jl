@@ -40,7 +40,7 @@ function _pr_load(::Type{T}) where {T}
 end
 
 "The answers `user:P(Arg, Line)`: the text of each `Line`."
-function _pr_lines(ld, p::Symbol, arg::T) where {T}
+function _pr_lines(::Type{T}, ld, p::Symbol, arg::T) where {T}
     g = LK.mk_expr(T, T[lk_sym(T, p), arg, lk_var(T, UInt64(1))])
     q = LK.mk_expr(T, T[lk_sym(T, Symbol(":")), lk_sym(T, :user), g])
     return String[
@@ -54,7 +54,7 @@ function _pr_kernel(::Type{T}) where {T}
     lines = String[]
     for i in 1:_PR_NROWS
         name = "t" * lpad(i, 2, '0')
-        got = _pr_lines(ld, :t, lk_sym(T, Symbol(name)))
+        got = _pr_lines(T, ld, :t, lk_sym(T, Symbol(name)))
         isempty(got) && push!(lines, name * " NOROW")
         append!(lines, name .* " " .* got)
     end
@@ -141,7 +141,7 @@ end
     @test LK.wait_for_pid(ld, waited, code, false, 0.0)
     mine = pointer_from_objref(gd)
     @test [pp.pid for pp in LK.processes if pp.gd == mine] == [child]
-    @test LK.PL_cleanup(gd, ld, 0) == LK.PL_CLEANUP_SUCCESS
+    @test LK.haltProlog(gd, ld, 0)                              # the exit hooks run after PL_cleanup (pl-fli.c haltProlog)
     @test isempty([pp.pid for pp in LK.processes if pp.gd == mine])
     @test LK._waitpid(child, Cint(0))[1:2] == (Int(child), 15)
     @test LK._waitpid(detached, Cint(1))[1] == 0                # WNOHANG: still running
@@ -165,6 +165,7 @@ end
     try
         ld = _pr_load(_PR)
         info = LK.p_options{_PR}()
+        info.exe_name = lk_sym(_PR, Symbol("/bin/sh"))
         info.streams[1].type = LK.std_stream
         info.streams[1].fd0 = slave
         @test LK.needs_ctty(ld, info)
@@ -176,7 +177,9 @@ end
         info.streams[2].type = LK.std_std
         info.streams[3].type = LK.std_std
         info.streams[1].cloexec = true                          # no close of the unused end
-        @test LK.do_create_process(ld, info)
+        started = LK.do_create_process(ld, info)
+        started || println(stderr, "  not started: ", lk_answer(ld, LK.PL_exception(ld, 0)))
+        @test started
         info.detached = true
         @test !LK.needs_ctty(ld, info)
         info.detached = false

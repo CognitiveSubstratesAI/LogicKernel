@@ -39,8 +39,11 @@ function _q6_engine(sin, sout, serr)
     db = _rdb(Tuple{_R, Union{Nothing, _R}}[])
     ld = db.ld
     ld.IO_streams[LK.SNO_USER_INPUT + 1] = sin
+    ld.S__iob[LK.SNO_USER_INPUT + 1] = sin
     ld.IO_streams[LK.SNO_USER_OUTPUT + 1] = sout
+    ld.S__iob[LK.SNO_USER_OUTPUT + 1] = sout
     ld.IO_streams[LK.SNO_USER_ERROR + 1] = serr
+    ld.S__iob[LK.SNO_USER_ERROR + 1] = serr
     return ld
 end
 

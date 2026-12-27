@@ -12,6 +12,7 @@ TARGETS = [
     "test/core_lang/test_struct_d.jl",
     "test/core_lang/test_s13modlk_swipl.jl",
     "test/core_lang/test_module_path.jl",
+    "test/core_lang/test_s13mut17.jl",
 ]
 F = "src/pl-prof.jl"
 Q = "src/pl-proc.jl"
@@ -31,8 +32,10 @@ MUTANTS = [
       GET, 'get_procedure(gd, ld, t, GP_FIND | GP_TYPE_QUIET)'),
     m('DF-4 the summary handles no signals (KILL sumProfile)', F,
       '        PL_handle_signals(ld) < 0 && return -1\n', ''),
-    m('DF-5 the exception of a child is counted as a node (KILL sumProfile, the child row)', F,
-      '        c < 0 && return c\n', ''),
+    # With one node of the procedure the -1 is the sum all the same: the row has two.
+    dict(id='DF-5 the exception of a child is counted as a node (KILL: two nodes, the first one raises)', file=F,
+         targets=["test/core_lang/test_s13mut17.jl"],
+         old='        c < 0 && return c\n', new=''),
     m('DF-6 the predicate goes on after the exception of a handler (KILL sumProfile, the last rows)', F,
       '        c < 0 && return FFALSE\n', '        c < 0 && (c = 1)\n'),
     m('DF-7 a period out of 32 bits is kept whole (KILL g_rate_negative, g_rate_small)', F,

@@ -212,3 +212,10 @@ function _tc_gen(::Type{T}, rng, d::Int, vars::Vector{T})::Tuple{String, T} wher
         )
     end
 end
+
+"""
+Whether the label `x` is a `'\$VAR'(N)` row (its text, or the codes of the encoded term) with an `N` at the edge of the tagged range:
+writeNumberVar takes a tagged integer only (pl-write.c), so its text depends on that range (`lk_range_edge_skip`).
+"""
+_tc_edge_var(x::AbstractString)::Bool =
+    (occursin("\$VAR", x) || occursin("36,86,65,82", x)) && lk_range_edge_in_band(x)

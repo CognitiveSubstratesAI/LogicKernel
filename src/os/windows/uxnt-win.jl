@@ -56,7 +56,7 @@ _xos_file_identity(info::Vector{UInt32})::NTuple{3, UInt32} = (info[8], info[12]
 "The size members `(high, low)` of a filled `WIN32_FILE_ATTRIBUTE_DATA`."
 _xos_attribute_size(info::Vector{UInt32})::NTuple{2, UInt32} = (info[8], info[9])
 
-@static if Sys.iswindows()
+if Sys.iswindows()
     # ORIGINAL (S13WIN1): the statics of uxnt.c and its `errno`, one per process as upstream's are.
     "The state of uxnt.c of this process."
     const XOS = XosState()

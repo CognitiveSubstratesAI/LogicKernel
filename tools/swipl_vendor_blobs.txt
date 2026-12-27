@@ -1,5 +1,5 @@
 # SWI-Prolog/swipl-devel 18168e629eab641c3ff5ff6359db5855a0128c96 — every file vendored at vendor/swipl-devel, as `git ls-tree -r` lists it: mode, type, blob id,
-# path (upstream's own path: app/, boot/, library/, LICENSE). Written by tools/vendor_swipl.sh; test/test_vendored_swipl.jl holds the
+# path (upstream's own path: app/, boot/, library/, tests/, LICENSE). Written by tools/vendor_swipl.sh; test/test_vendored_swipl.jl holds the
 # vendored files to these blob ids (git's SHA-1 of "blob <size>\0<content>").
 100644 blob ecacbe4f652812e34d9dd64d921f3f8ce7c4cb09	LICENSE
 100644 blob 13e55643ce8d68cff816386ac55174567bdd202e	app/README.md
@@ -244,6 +244,30 @@
 100644 blob 1c48a81734bfa2f77e2e6b4ff2d685327276af48	library/www_browser.pl
 100644 blob b320906935e234ae64c51ed8de0dff0063f29e66	library/yall.pl
 100644 blob 1d6b26bdb29c5ce06f576de94ff3b58a8ef60470	library/zip.pl
+100644 blob 35b78beff50b321db0ee711b7306dacecfe57e5d	tests/core_lang/test_prolog_listen.pl
+100644 blob 1f31196894346786df4d523752a8a0036eeb0a1f	tests/library/data/queens.pl
+100644 blob 55ceb2c4aa93850d9c1579b80f7d09a36f11d938	tests/library/test_thread.pl
+100644 blob 90d7ea13ea3211dd8adca4d5a26547577796da8f	tests/library/test_tmp_module.pl
+100644 blob a5cbdf259fe66f00904800588d78648da05d162a	tests/tabling/test_abolish_bulk.pl
+100644 blob b7942bb6d93abf4a604830ea1339411c4e251e83	tests/tabling/test_idg_sets.pl
+100644 blob 317041e7131c6279b72e8dcba8daa993dfadb31b	tests/tabling/test_shared_units.pl
+100644 blob 0c1fcffcb9e692da235c813ca434131e01dc6072	tests/tabling/test_table_symbols.pl
+100644 blob 4cbf4440a2be3f4a8136d2943b14bcacfeaba45c	tests/tabling/test_tabled_supervisor.pl
+100644 blob 4bb33b58c99e712623064171143dc91847209e91	tests/tabling/test_tbl_sdg.pl
+100644 blob eb32809a1d5c8b54802b837f63a3fe89de158f89	tests/thread/agc3.pl
+100644 blob 5eb9afdc2ffb6b680d03428ab120cf08a51ee018	tests/thread/qpattern.pl
+100644 blob 244fe5e3e49af127a91c299dfeec49dc691f59b3	tests/thread/queue_send.pl
+100644 blob 9a8072e83f551f3e4d868359a1ead758caeee234	tests/thread/test_dynamic.pl
+100644 blob c1feb2e26cbf8a3ffb5cdf6842d557ff6dc51f4f	tests/thread/test_gc_thread_startup.pl
+100644 blob 1af50834a8cea044679cf897a30d52e78c0bc12a	tests/thread/test_libthread.pl
+100644 blob f11c497ef40742e0d9d1dd669531736d58bdccbd	tests/thread/test_rwlocks.pl
+100644 blob 766a542874e3d50a6069d29142edb295aa87a62b	tests/thread/test_shared_dynamic.pl
+100644 blob 690cd222c39195b9e483570bfc152fb2563ccbd0	tests/thread/test_signal.pl
+100644 blob 06b7a2d8da3cddb7c3e77efbeab373daa9a92b80	tests/thread/test_threads.pl
+100644 blob d131be5e2bcf157a7c85baacc5c6ddf63f6d2361	tests/thread/thr_local_1.pl
+100644 blob 4079a782a6afbca2dad5df629071f82b9639ac6f	tests/thread/thread_create.pl
+100644 blob f6dd5e7b043332130a183083e5de505318fc106c	tests/thread_wait/test_functor_cache.pl
+100644 blob 8ecf9c211b0d687b126ff6da4e358dc06f991d33	tests/transaction/test_transactions.pl
 # GENERATED — not in upstream's tree: the five INDEX.pl files (tools/gen_library_index.sh)
 100644 blob fbea906d7d8f218ee8bdb9ac91abf922261f62c4	library/INDEX.pl
 100644 blob 6fc175f6bdcb3d8136a5cc379f1af4b01859d221	library/clp/INDEX.pl

@@ -307,7 +307,8 @@ end
     @test ld.tabling.dyn_orphan_events == 0
     LK.idg_reset(ld, p)                                                               # edges gone, reevaluation state reset
     @test isempty(_ti_live(p.dependent)) && isempty(_ti_live(c.affected))
-    @test p.falsecount == 0 && p.answer_count == 0 && !p.new_answer && !p.reevaluating
+    @test (@atomic p.falsecount) == 0 && p.answer_count == 0 && !p.new_answer &&
+        !p.reevaluating
     @test ld.tabling.dyn_orphan_events == 1                                           # idg_free_dependent: the dynamic child lost its last parent
 end
 
@@ -319,43 +320,45 @@ end
     p2t, p2 = _ti_node(ld)
     @test LK.idg_add_child(ld, p1, d, 0, 0) && LK.idg_add_child(ld, p2, p1, 0, 0)     # p2 -> p1 -> d
     @test LK.idg_changed(ld, dt, LK.IDG_CHANGED_NODE)
-    @test d.falsecount == 1 && p1.falsecount == 1 && p2.falsecount == 1
+    @test (@atomic d.falsecount) == 1 && (@atomic p1.falsecount) == 1 &&
+        (@atomic p2.falsecount) == 1
     @test d.stats_invalidated == 1 && p1.stats_invalidated == 1 && p2.stats_invalidated == 1
     @test LK.idg_changed(ld, dt, LK.IDG_CHANGED_NODE)                                  # already changed: nothing moves
-    @test d.falsecount == 1 && p1.falsecount == 1 && p2.falsecount == 1 &&
-        d.stats_invalidated == 1
+    @test (@atomic d.falsecount) == 1 && (@atomic p1.falsecount) == 1 &&
+        (@atomic p2.falsecount) == 1 && d.stats_invalidated == 1
 
     # the lowering walk (flags 0): `idg_changed`'s rollback; d itself is not lowered here
     @atomic d.falsecount = 0
     @test LK.idg_propagate_change(ld, d, 0) === nothing
-    @test p1.falsecount == 0 && p2.falsecount == 0
+    @test (@atomic p1.falsecount) == 0 && (@atomic p2.falsecount) == 0
 
     # a diamond: p1 and p2 depend on d, p2 on p1, p3 on p1 and p2; a node counts every invalid edge into it, is pushed once
     p3t, p3 = _ti_node(ld)
     @test LK.idg_add_child(ld, p2, d, 0, 0) && LK.idg_add_child(ld, p3, p1, 0, 0) &&
         LK.idg_add_child(ld, p3, p2, 0, 0)
     @test LK.idg_changed(ld, dt, LK.IDG_CHANGED_NODE)
-    @test d.falsecount == 1 && p1.falsecount == 1 && p2.falsecount == 2 &&
-        p3.falsecount == 2   # p2 via d and p1, p3 via p1 and p2
+    @test (@atomic d.falsecount) == 1 && (@atomic p1.falsecount) == 1 &&
+        (@atomic p2.falsecount) == 2 && (@atomic p3.falsecount) == 2   # p2 via d and p1, p3 via p1 and p2
     @test p3.stats_invalidated == 1                                                    # invalidated once (falsecount 0 -> 1), counted 2
     @atomic d.falsecount = 0
     LK.idg_propagate_change(ld, d, 0)
-    @test p1.falsecount == 0 && p2.falsecount == 0 && p3.falsecount == 0
+    @test (@atomic p1.falsecount) == 0 && (@atomic p2.falsecount) == 0 &&
+        (@atomic p3.falsecount) == 0
 
     # a reevaluating parent is skipped (`if n->reevaluating continue`)
     p1.reevaluating = true
     @test LK.idg_changed(ld, dt, LK.IDG_CHANGED_NODE)
-    @test p1.falsecount == 0 && p3.falsecount == 1                                     # p3 still reached through p2
+    @test (@atomic p1.falsecount) == 0 && (@atomic p3.falsecount) == 1                                     # p3 still reached through p2
     @test LK.idg_need_invalidated(ld, d) && LK.idg_need_invalidated(ld, p1)
 
     # a dynamic node that affects nothing needs no invalidation, an ordinary node always does
     lt, l = _ti_node(ld)
     lt.worklist = LK.WL_DYNAMIC
     @test !LK.idg_need_invalidated(ld, l)
-    @test LK.idg_changed(ld, lt, LK.IDG_CHANGED_NODE) && l.falsecount == 0
+    @test LK.idg_changed(ld, lt, LK.IDG_CHANGED_NODE) && (@atomic l.falsecount) == 0
     ot, o = _ti_node(ld)
     @test LK.idg_need_invalidated(ld, o) && LK.idg_changed(ld, ot, LK.IDG_CHANGED_NODE) &&
-        o.falsecount == 1
+        (@atomic o.falsecount) == 1
     @test LK.idg_changed(ld, LK.trie_create(_TI), LK.IDG_CHANGED_NODE)                  # no IDG node: true, nothing to do
 end
 
@@ -369,7 +372,7 @@ end
     d.new_answer = true
     dt.flags |= LK.TRIE_DISCARDABLE
     @test LK.prepare_reeval(ld, dt)
-    @test d.reevaluating && d.falsecount == 0 && !d.new_answer &&
+    @test d.reevaluating && (@atomic d.falsecount) == 0 && !d.new_answer &&
         d.answer_count == dt.value_count
     @test (dt.flags & LK.TRIE_DISCARDABLE) == 0
     @test isempty(_ti_live(d.dependent)) && isempty(_ti_live(c.affected))               # idg_clean_dependent
@@ -380,7 +383,7 @@ end
     @test LK.idg_add_child(ld, p, d, 0, 0)
     @atomic p.falsecount = 1
     LK.reeval_complete(ld, dt)
-    @test p.falsecount == 0 && d.stats_reevaluated == 1
+    @test (@atomic p.falsecount) == 0 && d.stats_reevaluated == 1
     @test d.reevaluating                                                                # wls_reeval_complete clears it, not this
     @test !d.force_reeval && !d.aborted
 
@@ -392,7 +395,7 @@ end
     d.force_reeval = true
     d.aborted = true
     LK.reeval_complete(ld, dt)
-    @test q.falsecount == 1 && d.stats_reevaluated == 2
+    @test (@atomic q.falsecount) == 1 && d.stats_reevaluated == 2
     @test !d.force_reeval && !d.aborted
 
     # a node that is not reevaluating is left alone
@@ -407,7 +410,7 @@ end
     @atomic e.falsecount = 0
     et.flags &= ~LK.TRIE_COMPLETE
     LK.reset_reevaluation(ld, et)
-    @test !e.reevaluating && e.aborted && !e.new_answer && e.falsecount == 1
+    @test !e.reevaluating && e.aborted && !e.new_answer && (@atomic e.falsecount) == 1
     @test (et.flags & LK.TRIE_COMPLETE) != 0
 end
 
@@ -1128,14 +1131,16 @@ end
     LK.new_worklist(ld, atrie)
     n = LK.idg_new(ld, atrie)::_TIN
     atrie.IDG = n
-    @test LK.table_is_incomplete(atrie) && n.falsecount == 0 && LK.PL_exception(ld, 0) == 0
+    @test LK.table_is_incomplete(atrie) && (@atomic n.falsecount) == 0 &&
+        LK.PL_exception(ld, 0) == 0
     @test !LK.idg_changed(ld, atrie, 0)                       # change_incomplete_error: false, the error raised
-    @test LK.PL_exception(ld, 0) != 0 && n.falsecount == 0    # the mutant answers true with nothing raised
+    @test LK.PL_exception(ld, 0) != 0 && (@atomic n.falsecount) == 0    # the mutant answers true with nothing raised
     LK.PL_clear_exception(ld)
     # the control side: the same table, complete, is invalidated
     atrie.flags |= LK.TRIE_COMPLETE
     @test !LK.table_is_incomplete(atrie)
-    @test LK.idg_changed(ld, atrie, 0) && n.falsecount == 1 && LK.PL_exception(ld, 0) == 0
+    @test LK.idg_changed(ld, atrie, 0) && (@atomic n.falsecount) == 1 &&
+        LK.PL_exception(ld, 0) == 0
 end
 
 # ── DEFKILL4 rows: answer nodes that carry TN_IDG_* flags, built by hand (TB6-E10, E18, E19, E20) ─────────────────────────────
@@ -1225,7 +1230,7 @@ end
         (tn.nodes[1].flags & LK.TN_IDG_UNCONDITIONAL) == 0
     LK.reeval_complete(ld, tn)
     @test nn.new_answer && nn.stats_reevaluated == 1
-    @test p.falsecount == 1                                                             # not `same_answers`: no idg_propagate_change
+    @test (@atomic p.falsecount) == 1                                                             # not `same_answers`: no idg_propagate_change
 
     # the control side: the same table with an answer that did not change propagates `not changed` (the parent is valid again)
     tk, nk = _ti_answer_node(ld)
@@ -1236,7 +1241,7 @@ end
     nk.reevaluating = true
     nk.answer_count = tk.value_count
     LK.reeval_complete(ld, tk)
-    @test !nk.new_answer && q.falsecount == 0
+    @test !nk.new_answer && (@atomic q.falsecount) == 0
 end
 
 @testset "idg36: reset_evaluate_node deletes only an added answer (pl-tabling.c:11395-11411)" begin

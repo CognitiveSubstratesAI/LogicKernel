@@ -30,7 +30,7 @@ MUTANTS = [
     m("R2 retract_clause! leaves the clause in `dirty` (KILL s8 retract)", P,
       "    (def.flags & P_DIRTYREG) != 0 && ATOMIC_SUB(gd, Val(:clauses_dirty), 1)     # ATOMIC_DEC(&GD->clauses.dirty)\n", ""),
     m("C1 cleanDefinition! keeps the bytes of an unlinked clause (KILL s8 load, s8 collect)", P,
-      "                        ATOMIC_SUB(gd, Val(:clauses_erased_size), 8 * (sizeofClause(ncodes) + SIZEOF_CREF_CLAUSE))\n", ""),
+      '                        ATOMIC_SUB(\n                            gd,\n                            Val(:clauses_erased_size),\n                            8 * (sizeofClause(ncodes) + SIZEOF_CREF_CLAUSE)\n                        )\n', ""),
     m("C2 cleanDefinition! keeps the code words of an unlinked clause (KILL s8 collect)", P,
       "                        ATOMIC_SUB(gd, Val(:statistics_codes), ncodes)\n", ""),
     m("U1 unregisterDirtyDefinition! leaves the clauses in `dirty` (KILL s8 load, s8 collect)", P,

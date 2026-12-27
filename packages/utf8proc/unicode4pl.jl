@@ -176,7 +176,7 @@ function pl_unicode_property3_va(
     end
     _PL_get_arg(ld, 1, property, arg)
     pname = sym_key(na[1])
-    is_name(s::Symbol)::Bool = pname == sym_key(mk_sym(T, s))
+    is_name = (s::Symbol) -> pname == sym_key(mk_sym(T, s))
 
     ok = false
     if is_name(:category)

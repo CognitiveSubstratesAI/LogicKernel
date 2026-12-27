@@ -12,7 +12,7 @@
 using Test, LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const LK = LogicKernel
-const _ST = lk_term_type(Union{Int64, Float64, String})
+const _ST = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "A database with `--traditional`'s flag set to `traditional`, and a local data of it."
 function _st_dbs(traditional::Bool)
@@ -39,10 +39,11 @@ end
         ((false, "string", "codes"), (true, "codes", "symbol_char"))
         gd, _ = _st_dbs(traditional)
         LK.initPrologFlags!(gd)
-        @test _st_flag(gd, "double_quotes") == _st_sym(dq)
-        @test _st_flag(gd, "back_quotes") == _st_sym(bq)
+        # (`lk_eq`: the alternative term types have no `==`)
+        @test lk_eq(_st_flag(gd, "double_quotes"), _st_sym(dq))
+        @test lk_eq(_st_flag(gd, "back_quotes"), _st_sym(bq))
         f = LK.current_prolog_flag(gd, "traditional")
-        @test f !== nothing && (f.a == _st_sym("true")) === traditional
+        @test f !== nothing && lk_eq(f.a, _st_sym("true")) === traditional
     end
 end
 
@@ -78,9 +79,10 @@ end
 @testset "a quoted atom as an operator (is_name_token)" begin
     plus = mk_expr(_ST, _ST[_st_sym("+"), _st_sym("a"), _st_sym("b")])
     gd, ld = _st_dbs(false)
-    @test _st_read(ld, "a '+' b") != plus
+    @test _st_read(ld, "a '+' b") === nothing           # a syntax error, as swipl's
     gd, ld = _st_dbs(true)
-    @test _st_read(ld, "a '+' b") == plus
+    r = _st_read(ld, "a '+' b")
+    @test r !== nothing && lk_eq(r, plus)
 end
 
 @testset "PL_action(PL_ACTION_TRADITIONAL) is setTraditional()" begin

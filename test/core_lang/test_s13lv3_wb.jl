@@ -307,10 +307,10 @@ end
 # pl-copyterm.c `mark_vars`: the only variable is in the term reference itself, which no other term refers to.
 @testset "mark_vars, copy_term/4: a local variable as the variables to copy (S13LV5)" begin
     ld, i = _l3_engine(1)
-    n = length(ld.trail)
+    n, g = length(ld.trail), ld.gTop                # (a new engine has cells of its own)
     for set in (true, false)
         @test LK.mark_vars(ld, i, set)
-        @test ld.slots[i + 1] == LK.word(0) && length(ld.trail) == n && ld.gTop == 0
+        @test ld.slots[i + 1] == LK.word(0) && length(ld.trail) == n && ld.gTop == g
     end
     p = LK.allocGlobalCells!(ld, 1)                     # a global variable's mark is set and cleared as before
     ld.gstack[p] = LK.word(0)

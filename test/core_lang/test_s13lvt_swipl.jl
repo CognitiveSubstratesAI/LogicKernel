@@ -66,11 +66,17 @@ end
 end
 
 @testset "the expected answers are swipl's, $mode" for mode in ("fast", "slow")
+    swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
+    @test length(_LVT_CASES) == 9
+    if swipl === nothing
+        @info "S13LVT LIVE CHECK NOT RUN: `swipl` is not on PATH here."
+        continue
+    end
     rows = join(first.(_LVT_CASES), ",")
     goal =
         "consult('$(_LVT_PROGRAM)'), $mode, forall(member(T, [$rows]), " *
         "( G =.. [T, R], ( call(G) -> true ; R = false ), format('~w ~q~n', [T, R]) )), halt"
-    out = read(pipeline(`swipl -q -f none -F none -g $goal`; stdin=devnull), String)
+    out = read(pipeline(`$swipl -q -f none -F none -g $goal`; stdin=devnull), String)
     theirs = [Tuple(String.(split(line, ' '; limit=2))) for line in split(strip(out), '\n')]
     @test theirs == _LVT_CASES
 end

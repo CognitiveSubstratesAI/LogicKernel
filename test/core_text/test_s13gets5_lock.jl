@@ -1,3 +1,4 @@
+# ORIGINAL: a test of this kernel's own, no swipl-devel counterpart.
 # PL_write_term (pl-write.c), with_tty_raw/1 and getSingleChar (pl-file.c) lock their stream and give the lock back on every path:
 # success, failure, an exception inside, a stream in error, a closed stream, a stream the caller already holds.
 # TERM TYPES PER CHUNK: REFERENCE — the lock is the stream layer's, over no term; every type in CI and at milestones
@@ -78,7 +79,8 @@ end
     end
     @testset "a closed stream" begin
         s = _g5_stream()
-        @test LK.Sclose(s) == 0
+        # S__removebuf drops the buffer before Sclose_string looks for room for its 0 byte (pl-stream.c): ENOSPC
+        @test LK.Sclose(s) == -1 && s.magic == LK.SIO_CMAGIC
         @test _g5_write(gd, ld, s, :a, 0) == (false, false)
         @test s.locks == 0
     end

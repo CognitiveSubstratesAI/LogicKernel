@@ -18,7 +18,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — the prompt functions ride the term layer (atoms); every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _TP = lk_term_type(Union{Int64, Float64, String})
+const _TP = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 const _TP_CASES = [
     ("tp01", raw"-|-|a\n|got\n"),

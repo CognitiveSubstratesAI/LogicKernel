@@ -61,5 +61,15 @@ end
     @test length(want) == _SSL4_NROWS
     @test count(contains(" yes("), want) >= 12
     @test count(contains(" ex("), want) >= 4
-    _ssl4_same(_ssl4_kernel(_SSL4), want)
+    # the error of a tag of 32 bytes is the first that libcrypto queues, and that depends on its version: swipl 10.1.12 on this
+    # program answers the .out's with OpenSSL 3.0.13 and `newer` with 3.5.10 (Julia's own library, which a process that has it
+    # loaded gets for the name libcrypto.so.3)
+    newer = "t18 ex(ssl_error('07800074','common libcrypto routines','','too small buffer'))"
+    i = findfirst(startswith("t18 "), want)
+    minor = Int(ccall((:OPENSSL_version_minor, "libcrypto.so.3"), Cuint, ()))
+    got = _ssl4_kernel(_SSL4)
+    if minor >= 5 || (minor > 0 && got[i] == newer)              # between the two versions asked: either
+        want[i] = newer
+    end
+    _ssl4_same(got, want)
 end

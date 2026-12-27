@@ -110,7 +110,8 @@ exit(LK.main(gd, ld, vcat(["swipl", "-q", "-f", "none", "-F", "none"], ARGS[2:en
     want = "SigBlk:\t0000000000000000\n"                    # swipl 10.1.20
     term = joinpath(@__DIR__, "..", "term_under_test.jl")
     project = dirname(Base.active_project())
-    cmd = `$(Base.julia_cmd()) --startup-file=no --project=$project -e $_UX_CHILD $term -g $goal`
+    # (no coverage: with it the start took about 155 s in CI, see pk_prolog_executable in pk_tests_runner.jl)
+    cmd = `$(Base.julia_cmd()) --startup-file=no --code-coverage=none --project=$project -e $_UX_CHILD $term -g $goal`
     out = IOBuffer()
     p = run(pipeline(ignorestatus(cmd); stdin=devnull, stdout=out, stderr=stderr))
     @test String(take!(out)) == want

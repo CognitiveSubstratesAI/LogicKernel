@@ -57,7 +57,7 @@ MUTANTS = [
     dict(id="DH-G11 the original stream's mark is not tested", file=G, targets=[W, D, H3],
          old='    if ctx.magic != CGI_MAGIC || orig.magic != SIO_MAGIC\n', new='    if ctx.magic != CGI_MAGIC\n'),
     dict(id="DH-S1 the thread's own engine is not looked at", file=S, targets=[W, D],
-         old='    me === nothing || return me\n', new=''),
+         old='    me === nothing || return me\n    info = gd.thread.infos[1]\n    (info', new='    info = gd.thread.infos[1]\n    (info'),
     dict(id="DH-S2 the main thread runs in the opener's engine", file=S, targets=[W, D],
          old='    return main isa PL_local_data{T} ? main : ld\n', new='    return ld\n'),
     dict(id="DH-C1 chunked_write runs in the engine of the opener", file=C, targets=[W, D, H1],

@@ -89,7 +89,15 @@ end
     LK.PL_open_foreign_frame(ld)
     t = LK.PL_new_term_ref(ld)
     data = collect(reinterpret(UInt8, Int64[0x1234]))
-    @test LK.PL_unify_blob(ld, t, data, length(data), type)
+    # the acquire hook of a tipc blob takes the socket's record, as tipc_unify_socket gives it
+    sock = if type === LK.tipc_blob
+        LK.plsocket(
+            0x1234, Cint(-1), 0, Cint(0), nothing, nothing, LK.word(0), ld.atoms
+        )
+    else
+        nothing
+    end
+    @test LK.PL_unify_blob(ld, t, data, length(data), type, sock)
     blob = LK.PL_get_atom(ld, t)
     goal = LK.mk_expr(
         _S5B, _S5B[lk_sym(_S5B, :s13swp5_print), blob, lk_var(_S5B, UInt64(1))]

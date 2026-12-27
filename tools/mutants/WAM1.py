@@ -7,7 +7,8 @@
 # TARGETS (audit D-0238): the four functions have no caller yet (callBreakHook, their only upstream caller, is left for a later
 # piece), so the two test files that call grow_trail_ptr (test_wam1 and test_wamgap1) are the whole list.
 T = ["test/core_lang/test_wam1_swipl.jl", "test/core_lang/test_wamgap1_swipl.jl"]   # grow_trail_ptr is also run by test_wamgap1 (D-0238)
-TARGETS = T
+M21 = ["test/core_lang/test_s13mut21.jl"]     # room is the modelled size, not stacks_limit: gMax AT gTop+7
+TARGETS = T + M21
 F = "src/pl-wam.jl"
 
 
@@ -24,7 +25,8 @@ GT_REF = "    rc || return false\n"
 MUTANTS = [
     # ---- grow_trail_ptr (WAMGAP1's definition)
     m("WAM1-trail-no-space-check (KILL the refused-limit row)", GT, "    rc = true\n"),
-    m("WAM1-trail-space-one (KILL the row with the limit AT the use)", GT, GT.replace("ld, 0, ALLOW_GC", "ld, 1, ALLOW_GC")),
+    m("WAM1-trail-space-one (KILL test_s13mut21.jl: the stack is full, 0 cells fit)", GT, GT.replace("ld, 0, ALLOW_GC", "ld, 1, ALLOW_GC"),
+      targets=M21),
     m("WAM1-trail-refusal-ignored (KILL the refused-limit row)", GT_REF, "    false && return false\n"),
     m("WAM1-trail-refusal-true (KILL the refused-limit row: the answer)", GT_REF, "    rc || return true\n"),
     m("WAM1-trail-next-cell (KILL the position rows)", GT_RET, GT_RET.replace("_trail_loc_addr(p)", "_trail_loc_addr(p + 1)")),

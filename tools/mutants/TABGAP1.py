@@ -5,10 +5,9 @@
 # Callers: pair_map_init/free/find are reached through `$idg_predicate_edges/3` (test_tabling_idg_sets_upstream_swipl.jl runs it and
 # test_tabgap1_swipl.jl tg01 compares six program rows with swipl); free_mdep calls dep_free_queue (the files that free a monotonic
 # dependency are listed in FM); clear_variant_table calls free_node_array (the abolish/variant files are listed in CVT, D-0238).
-# new_trie_array, free_trie_array and cleanupTabling have no caller, claim_answer_table and table_needs_work only the shared tables' path:
+# new_trie_array and free_trie_array have no caller, cleanupTabling is called by PL_cleanup (rows in S13STDIO.py), claim_answer_table and table_needs_work only the shared tables' path:
 # test_shared_tables_swipl.jl has the rows of that path, its mutants are in SHTAB.py.
 # No mutant here can loop: each edits a flag test, a returned value or drops an `empty!`; a wrong pair_map index ends in a BoundsError.
-# cleanupTabling is a no-op: no mutant of its body would alter a result (nothing to mutate), so it has no row.
 import os
 import re
 T = "test/core_lang/test_tabgap1_swipl.jl"

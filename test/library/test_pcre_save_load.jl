@@ -42,12 +42,40 @@ include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 include(joinpath(@__DIR__, "..", "core_lang", "rules_common.jl"))
 const _PS_LD = _rdb(Tuple{_R, Union{Nothing, _R}}[]).ld
 
+# PL_qlf_put_atom and PL_qlf_get_atom work only on the stream of the state being written or read (pl-qlf.c): `f()` with `w` (`r`) that stream,
+# as `saveXRBlob` and `getBlob` call the hooks.
+function _ps_writing(f, ld, w)
+    st = LK.wic_state{_R}()
+    st.wicFd = w
+    LK.initXR(st)
+    ld.qlf_write_state = st
+    try
+        return f()
+    finally
+        ld.qlf_write_state = nothing
+    end
+end
+function _ps_reading(f, ld, r)
+    st = LK.wic_state{_R}()
+    st.wicFd = r
+    st.saved_version = LK.PL_QLF_VERSION
+    st.wicFile = "x.qlf"
+    st.load_state = LK.qlf_state{_R}("", "", false, nothing, nothing)
+    LK.pushXrIdTable(st)
+    ld.qlf_read_state = st
+    try
+        return f()
+    finally
+        ld.qlf_read_state = nothing
+    end
+end
+
 # the bytes PL_qlf_put_atom writes for the atom with the text `text`
 function _ps_atom_bytes(text::String)::Vector{UInt8}
     bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
     sizep = Ref(0)
     w = LK.Sopenmem(bufp, sizep, "w")
-    LK.PL_qlf_put_atom(_PS_LD, LK.mk_sym(_R, Symbol(text)), w)
+    _ps_writing(() -> LK.PL_qlf_put_atom(_PS_LD, LK.mk_sym(_R, Symbol(text)), w), _PS_LD, w)
     LK.Sflush(w)
     out = copy(bufp[][1:sizep[]])
     LK.Sclose(w)
@@ -58,7 +86,7 @@ function _ps_save(re)
     bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
     sizep = Ref(0)
     w = LK.Sopenmem(bufp, sizep, "w")
-    ok = LK.re_save_fields(_PS_LD, re, w)
+    ok = _ps_writing(() -> LK.re_save_fields(_PS_LD, re, w), _PS_LD, w)
     LK.Sflush(w)
     out = sizep[] == 0 ? UInt8[] : copy(bufp[][1:sizep[]])
     LK.Sclose(w)
@@ -67,6 +95,9 @@ end
 
 _ps_reader(bytes::Vector{UInt8}) =
     LK.Sopenmem(Ref{Union{Nothing, Vector{UInt8}}}(copy(bytes)), Ref(length(bytes)), "r")
+
+# `re_load_fields` as `getBlob` runs it
+_ps_load(r) = _ps_reading(() -> LK.re_load_fields(_PS_LD, r), _PS_LD, r)
 
 # the C's layout for _ps_regex("a.c"): version 1, the atom (bytes 2:5 here stand for it), nine (seen, flags) pairs
 const _PS_BYTES = UInt8[
@@ -149,11 +180,11 @@ end
     re = _ps_regex()
     _, bytes = _ps_save(re)
     r = _ps_reader(bytes)
-    got = LK.re_load_fields(_PS_LD, r)
+    got = _ps_load(r)
     @test got !== nothing
     @test got.pattern == "a.c"
     @test _ps_state(got) == _ps_state(re)
-    @test got.serial != re.serial                           # a new regex, as the C's new blob
+    @test got !== re && got.serial == 0                     # a new regex; its blob numbers it (re_blob_bytes)
     @test LK.Sferror(r) == 0
     LK.Sclose(r)
     # the default flags are replaced by the saved ones (compile flags of _ps_regex are not the defaults)
@@ -161,7 +192,7 @@ end
     # a bare default regex round-trips too
     d = LK.re_init_data("p")
     _, bytes = _ps_save(d)
-    g = LK.re_load_fields(_PS_LD, _ps_reader(bytes))
+    g = _ps_load(_ps_reader(bytes))
     @test g !== nothing && g.pattern == "p" && _ps_state(g) == _ps_state(d)
 end
 
@@ -171,7 +202,7 @@ end
         b = copy(bytes)
         b[1] = v
         r = _ps_reader(b)
-        @test LK.re_load_fields(_PS_LD, r) === nothing
+        @test _ps_load(r) === nothing
         @test LK.Sferror(r) == 1
         @test r.message == "Version mismatch for PCRE2 blob load"
         LK.Sclose(r)
@@ -183,7 +214,7 @@ end
     # a stream with an error makes the pair reads fail
     r = _ps_reader(bytes)
     LK.Sseterr(r, LK.SIO_FERR, "boom")
-    @test LK.re_load_fields(_PS_LD, r) === nothing
+    @test _ps_load(r) === nothing
     LK.Sclose(r)
 end
 

@@ -80,6 +80,7 @@ function _wg2_put(
 )
     ld = db.ld
     s = _wg2_open(db, op, operands, args; lits, procs)
+    LK.PL_open_foreign_frame(ld)                # a term reference belongs to a frame newer than the running one (pl-fli.c valid_term_t)
     t = LK.PL_new_term_ref(ld)
     l0, g0 = ld.lTop, ld.gTop
     rc, pop = LK.put_vm_call(ld, t, s.fr, s.PC, op, has_firstvar)
@@ -319,6 +320,7 @@ end
     )
         s = _wg2_open(db, op, LK.code[], _R[_rs("a")])
         _wg2_stack!(ld, 7, 1, 2)                           # 7 under the pair: it must stay out of the goal
+        LK.PL_open_foreign_frame(ld)                # as in `_wg2_put`: the reference is in a frame newer than the query
         t = LK.PL_new_term_ref(ld)
         rc, pop = LK.put_vm_call(ld, t, s.fr, s.PC, op, false)
         @test rc === true
@@ -331,6 +333,7 @@ end
     # A_IS: `call(R is 5)`, R the next frame's argument 0, pops 1
     s = _wg2_open(db, LK.A_IS, LK.code[], _R[_rv(1)])
     _wg2_stack!(ld, 9, 5)
+    LK.PL_open_foreign_frame(ld)                # as in `_wg2_put`: the reference is in a frame newer than the query
     t = LK.PL_new_term_ref(ld)
     rc, pop = LK.put_vm_call(ld, t, s.fr, s.PC, LK.A_IS, false)
     @test rc === true && pop == 1
@@ -344,6 +347,7 @@ end
     # A_FIRSTVAR_IS: the frame variable PC[1] (argument 1) is made fresh, then `call(V is 5)`, pops 1
     s = _wg2_open(db, LK.A_FIRSTVAR_IS, LK.code[_wg2_var(1)], _R[_rs("a"), _rs("junk")])
     _wg2_stack!(ld, 5)
+    LK.PL_open_foreign_frame(ld)                # as in `_wg2_put`: the reference is in a frame newer than the query
     t = LK.PL_new_term_ref(ld)
     rc, pop = LK.put_vm_call(ld, t, s.fr, s.PC, LK.A_FIRSTVAR_IS, false)
     @test rc === true && pop == 1
@@ -358,6 +362,7 @@ end
             LK.code[_wg2_var(0), _wg2_var(1), _wg2_int(add)],
             _R[_rs("junk"), _rg(1)]
         )
+        LK.PL_open_foreign_frame(ld)                # as in `_wg2_put`: the reference is in a frame newer than the query
         t = LK.PL_new_term_ref(ld)
         rc, pop = LK.put_vm_call(ld, t, s.fr, s.PC, LK.A_ADD_FC, false)
         @test rc === true && pop == 0
@@ -374,6 +379,7 @@ end
     ld = db.ld
     s = _wg2_open(db, LK.B_UNIFY_EXIT, LK.code[], _R[_rs("x"), _rs("y")])
     ld.debugstatus_debugging = false
+    LK.PL_open_foreign_frame(ld)                # as in `_wg2_put`: the reference is in a frame newer than the query
     t = LK.PL_new_term_ref(ld)
     rc, pop = LK.put_vm_call(ld, t, s.fr, s.PC, LK.B_UNIFY_EXIT, false)
     @test rc === true && pop == 0
@@ -402,12 +408,14 @@ end
         db.gd, ld, nothing, LK.PL_Q_NORMAL, _rproc(db, _rs("true")), args
     )
     q = ld.queries[LK.QueryFromQid(ld, qid)]
+    fid2 = LK.PL_open_foreign_frame(ld)                     # a handle is in a frame (pl-fli.c:240 check_term_t)
     t = LK.PL_new_term_ref(ld)
     @test LK.PL_put_choice(ld, t, 0) === true
     @test lk_eq(lk_answer(ld, t), _rs("none"))
     @test q.choice != 0
     @test LK.PL_put_choice(ld, t, q.choice) === true
     @test lk_eq(lk_answer(ld, t), _rg(ld.choices[q.choice].base))
+    LK.PL_close_foreign_frame(ld, fid2)
     LK.PL_close_query(ld, qid)
     LK.PL_discard_foreign_frame(ld, fid)
 

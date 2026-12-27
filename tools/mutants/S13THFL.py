@@ -4,7 +4,8 @@ FLAG = ["test/core_lang/test_prolog_flag_swipl.jl"]
 R2 = ["test/test_r2_status.jl"]
 # --no-threads through the start-up (pl-init.c:1609, pl-prologflag.c:2616-2623): src/pl-init.jl.
 INIT = ["test/core_lang/test_lb7_swipl.jl", "test/core_lang/test_firstboot_swipl.jl"]
-TARGETS = FLAG + R2 + INIT
+N = ["test/core_lang/test_s13mut15.jl"]
+TARGETS = FLAG + R2 + INIT + N
 P = 'src/os/pl-prologflag.jl'
 I = 'src/pl-init.jl'
 MUTANTS = [
@@ -32,7 +33,7 @@ MUTANTS = [
     dict(id='S13THFL-8 gc_thread ignores nothreads (KILL lb7 t_nt1)', file=I, targets=INIT,
          old='gcthread = !o.nothreads && truePrologFlag(ld, PLFLAG_GCTHREAD)',
          new='gcthread = truePrologFlag(ld, PLFLAG_GCTHREAD)'),
-    dict(id='S13THFL-9 gc_thread is not rewritten after the options (KILL lb7 t_nt1)', file=I, targets=INIT,
+    dict(id='S13THFL-9 gc_thread is not rewritten after the options (KILL the mask of a later engine)', file=I, targets=N,
          old='setPrologFlag(gd, "gc_thread", FT_BOOL, gcthread, PLFLAG_GCTHREAD)',
          new='nothing'),
     dict(id="S13THFL-10 the engine's GCTHREAD mask bit stays set (KILL lb7 mask row)", file=I, targets=INIT,

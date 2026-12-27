@@ -16,31 +16,38 @@ _s13b_free(frees) = (ptr, size) -> (push!(frees, (ptr, size)); nothing)
     calls = Tuple{Ptr{Cvoid}, Int, Int}[]
     frees = Tuple{Ptr{Cvoid}, Int}[]
     w = LK.MpAllocWrapper(_s13b_realloc(calls), _s13b_free(frees))
-    r = LK.my_bf_realloc(w, Ptr{Cvoid}(UInt(0x77)), Ptr{Cvoid}(UInt(0x10)), 24)
+    # S13LEAFM-realloc-test-flipped / -free-test-flipped: a mutant takes the `realloc(ptr, size)` / `free(ptr)` branch although a
+    # function is set. The pointers are real blocks, so it does so and the process goes on, and the answer is not the set
+    # function's (and `calls` / `frees` stay empty). They are not freed here: under a mutant they already are.
+    a = Libc.malloc(8)
+    r = LK.my_bf_realloc(w, Ptr{Cvoid}(UInt(0x77)), a, 24)
     @test r == Ptr{Cvoid}(UInt(0x1234))
-    @test calls == [(Ptr{Cvoid}(UInt(0x10)), 0, 24)]
-    @test LK.my_bf_free(w, Ptr{Cvoid}(UInt(0x77)), Ptr{Cvoid}(UInt(0x20)), 48) === nothing
-    @test frees == [(Ptr{Cvoid}(UInt(0x20)), 48)]
+    @test calls == [(a, 0, 24)]
+    b = Libc.malloc(8)
+    @test LK.my_bf_free(w, Ptr{Cvoid}(UInt(0x77)), b, 48) === nothing
+    @test frees == [(b, 48)]
     @test length(calls) == 1                                                             # free did not call the realloc function
     # no function set: `realloc(ptr, size)` and `free(ptr)` on real memory
     w.realloc_func = nothing
     w.free_func = nothing
     p = LK.my_bf_realloc(w, C_NULL, Ptr{Cvoid}(C_NULL), 16)                              # realloc(NULL, 16) allocates
     @test p != C_NULL
-    for k in 0:3
+    # S13LEAFM-realloc-fallback-null: the mutant answers NULL; the assertions above and below fail, the accesses are skipped
+    for k in (p == C_NULL ? (1:0) : 0:3)
         unsafe_store!(Ptr{UInt8}(p), UInt8(0x2a + k), k + 1)
     end
     p2 = LK.my_bf_realloc(w, C_NULL, p, 4096)                                            # grows; the contents are kept
     @test p2 != C_NULL
-    @test [unsafe_load(Ptr{UInt8}(p2), k + 1) for k in 0:3] == UInt8[0x2a, 0x2b, 0x2c, 0x2d]
+    @test p2 != C_NULL &&
+        [unsafe_load(Ptr{UInt8}(p2), k + 1) for k in 0:3] == UInt8[0x2a, 0x2b, 0x2c, 0x2d]
     @test LK.my_bf_free(w, C_NULL, p2, 4096) === nothing                                 # free(ptr)
     @test length(frees) == 1                                                             # the unset function was not called
     # the default functions, reached through the wrapper as constructed
     w2 = LK.MpAllocWrapper()
     q = LK.my_bf_realloc(w2, C_NULL, Ptr{Cvoid}(C_NULL), 8)
     @test q != C_NULL
-    unsafe_store!(Ptr{UInt8}(q), 0x07)
-    @test unsafe_load(Ptr{UInt8}(q)) == 0x07
+    q == C_NULL || unsafe_store!(Ptr{UInt8}(q), 0x07)
+    @test q != C_NULL && unsafe_load(Ptr{UInt8}(q)) == 0x07
     @test LK.my_bf_free(w2, C_NULL, q, 8) === nothing
 end
 
@@ -63,11 +70,12 @@ end
     cc = wc.bf_context
     wc.realloc_func = _s13b_realloc(calls)                                                 # set AFTER initBF
     wc.free_func = _s13b_free(frees)
-    @test cc.realloc_func(cc.realloc_opaque, Ptr{Cvoid}(UInt(0x30)), 32) ==
-        Ptr{Cvoid}(UInt(0x1234))
-    @test calls == [(Ptr{Cvoid}(UInt(0x30)), 0, 32)]
-    @test cc.free_func(cc.realloc_opaque, Ptr{Cvoid}(UInt(0x40)), 64) === nothing
-    @test frees == [(Ptr{Cvoid}(UInt(0x40)), 64)]
+    a = Libc.malloc(8)                     # real blocks, as above
+    @test cc.realloc_func(cc.realloc_opaque, a, 32) == Ptr{Cvoid}(UInt(0x1234))
+    @test calls == [(a, 0, 32)]
+    b = Libc.malloc(8)
+    @test cc.free_func(cc.realloc_opaque, b, 64) === nothing
+    @test frees == [(b, 64)]
     # unset in the wrapper afterwards: the same hooks fall back to realloc/free
     wc.realloc_func = nothing
     wc.free_func = nothing

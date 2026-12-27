@@ -54,7 +54,7 @@ end
         formal = LK.child(lk_answer(ld, ld.exception_term), 2)
         kind =
             rc == LK.ERR_TEXT_INVALID_CODE_POINT ? "representation_error" : "syntax_error"
-        @test formal == LK.mk_expr(_EN, _EN[_en_sym(kind), _en_sym(what)])
+        @test lk_eq(formal, LK.mk_expr(_EN, _EN[_en_sym(kind), _en_sym(what)]))
     end
     @test_throws ErrorException LK.text_error(_en_engine(), 0)
 end

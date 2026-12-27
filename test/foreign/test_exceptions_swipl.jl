@@ -24,7 +24,7 @@ using Test, LogicKernel
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 include(joinpath(@__DIR__, "..", "db", "index_testlib.jl"))
-const _E = lk_term_type(Union{Int64, Float64, String})
+const _E = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 const LKE = LogicKernel
 _es(x::Symbol) = lk_sym(_E, x)
 _eg(x) = lk_gnd(_E, x)

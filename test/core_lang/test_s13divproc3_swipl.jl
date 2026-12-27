@@ -8,6 +8,8 @@ const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _D3 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
+# g_size_index: with 40 clauses the index has 64 buckets whatever the keys hash to (perfect_size, pl-index.c, tries up to 32 only). With 20
+# it depends on the hash: swipl 10.1.20 takes 64 buckets, the hash of upstream's bb4ccf71, which hashIndex follows, needs 32.
 const _D3_PROGRAM = raw"""
 s13m_new(M) :- '$set_source_module'(O, M), '$set_source_module'(O).
 s13m_size(M, S) :- '$module_property'(M, size(S)).
@@ -33,9 +35,9 @@ g_size_import :-
     s13m_size(s13m_h, S), S =:= 656+24.
 g_size_foreign :- predicate_property(system:atom_length(_, _), size(144)).
 g_size_index :-
-    dynamic(s13m_i:p/1), forall(between(1, 20, I), assertz(s13m_i:p(I))),
-    predicate_property(s13m_i:p(_), size(S0)), S0 =:= 128+20*112,
-    s13m_i:p(7), predicate_property(s13m_i:p(_), size(S1)), S1 =:= S0+16+48+64*32+20*24.
+    dynamic(s13m_i:p/1), forall(between(1, 40, I), assertz(s13m_i:p(I))),
+    predicate_property(s13m_i:p(_), size(S0)), S0 =:= 128+40*112,
+    s13m_i:p(7), predicate_property(s13m_i:p(_), size(S1)), S1 =:= S0+16+48+64*32+40*24.
 g_nocreate :- \+ '$c_current_predicate'(_, s13m_none:foo(_)), \+ '$current_module'(s13m_none, _).
 g_strip_cyclic :-
     X = s13m_m:X, catch(strip_module(X, _, _), error(E, _), true), nonvar(E), E = type_error(T, _), T == acyclic_term.

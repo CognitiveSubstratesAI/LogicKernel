@@ -66,7 +66,7 @@ end
     @test !c.monotonic && c.mono === nothing                    # no queued answers: the walk goes on to `falsecount`
 
     @test LK.mono_scc_is_complete(ld, p) === c                  # UNVERIFIED
-    @test p.falsecount == 1 && c.falsecount == 1                # UNVERIFIED: an incomplete SCC keeps its counts
+    @test (@atomic p.falsecount) == 1 && (@atomic c.falsecount) == 1                # UNVERIFIED: an incomplete SCC keeps its counts
 end
 
 # NO LOOP: `pl_mono_reeval_prepare2_va` has none; `map_trie_node` runs only for a trie with TRIE_ISMAP, which `trie_create`
@@ -99,11 +99,11 @@ end
     gd, ld, p, c, m, atrie = _t7_queued()
     @test length(m.queue) == 1 && atrie.nodes[m.queue[1]].value != 0    # the queued answer is live (`mdep_is_empty` is false)
     @test !LK.mdep_is_empty(gd, atrie, m)                               # UNVERIFIED (read off pl-tabling.c:10682-10708)
-    @test c.falsecount == 0 && !c.monotonic && c.mono !== nothing
+    @test (@atomic c.falsecount) == 0 && !c.monotonic && c.mono !== nothing
 
     @test LK.mono_scc_is_complete(ld, p) === p                          # UNVERIFIED: the walked node, not the dependency `c`
     @test LK.mono_scc_is_complete(ld, p) !== c
-    @test p.falsecount == 1                                             # UNVERIFIED: an incomplete SCC keeps its counts
+    @test (@atomic p.falsecount) == 1                                             # UNVERIFIED: an incomplete SCC keeps its counts
     @test LK.has_queued_answers(ld, p)                                  # UNVERIFIED: the same chain, read by `has_queued_answers` (:10808)
 end
 
@@ -119,7 +119,7 @@ end
             gd, ld, p, c, m, atrie = _t7_queued(; kw...)
             @test LK.mdep_is_empty(gd, atrie, m)                        # UNVERIFIED: no live answer in the queue
             @test LK.mono_scc_is_complete(ld, p) === nothing            # UNVERIFIED: complete
-            @test p.falsecount == 0 && c.falsecount == 0               # UNVERIFIED: only `p` is in `visited`
+            @test (@atomic p.falsecount) == 0 && (@atomic c.falsecount) == 0               # UNVERIFIED: only `p` is in `visited`
             @test !LK.has_queued_answers(ld, p)                         # UNVERIFIED
         end
     end
