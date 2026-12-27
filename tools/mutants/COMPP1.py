@@ -34,7 +34,7 @@ FOUND = "            op == I_CONTEXT && return Int(PC.codes[PC.pc + 1])  # code2
 EXITS = "            if op == I_EXIT || op == I_EXITFACT\n"
 ERR = "                error(\"clauseBodyContext: CL_BODY_CONTEXT clause without I_CONTEXT\")  # assert(0)\n"
 PRED = "    return Int(clause.predicate.module_)                    # cl->predicate->module\n"
-READ = "        return if PL_unify_atom(ld, value, gd.modules[clauseBodyContext(gd, clause)].atom)\n"
+READ = "        return if PL_unify_atom(ld, value, gd.modules[module_].atom)\n"
 MF = (
     "        if (sdef.flags & P_MFCONTEXT) == 0 &&\n"
     "            (m.index != sdef.module_ || (proc.definition.flags & P_MULTIFILE) != 0)\n"
@@ -64,7 +64,7 @@ MUTANTS = [
     m("COMPP1-pred-plus-one (KILL bc03 bc05 wb)", C, PRED, "    return Int(clause.predicate.module_) + 1\n", CBC),
     # ---- '$get_clause_attribute'(module) (src/pl-proc.jl)
     m("COMPP1-attr-predicate-module (KILL bc01 bc04 bc13 bc16 nth module row)", P, READ,
-      READ.replace("clauseBodyContext(gd, clause)", "clause.predicate.module_")),
+      READ.replace("module_", "clause.predicate.module_")),
     m("COMPP1-attr-always-true (KILL bc15)", P, READ + "            FTRUE\n        else\n            FFALSE\n",
       READ + "            FTRUE\n        else\n            FTRUE\n"),
     m("COMPP1-attr-key (KILL bc01-bc16 nth module row)", P,

@@ -322,7 +322,13 @@ end
     @test tlds[1].thread_local_definitions === nothing
     @test LK.getProcDefinitionForThread(def, tids[1]) === nothing &&
         LK.getProcDefinitionForThread(def2, tids[1]) === nothing
-    @test _ncl(insts[1]) == 0 && insts[1].impl_clauses.first_clause === nothing         # destroyLocalDefinition emptied it
+    # destroyLocalDefinition erased its clause and left the definition to clause GC, which empties it (S13LDEF)
+    @test _ncl(insts[1]) == 0 && (insts[1].flags & LK.P_ERASED) != 0 &&
+        insts[1].module_ == 0
+    @atomic gd._generation += 1                         # (a clause erased in the current generation is not garbage)
+    @test LK.pl_garbage_collect_clauses!(gd, ld)
+    @test insts[1].impl_clauses.first_clause === nothing &&
+        !haskey(gd.procedures_dirty, insts[1])
     for k in 2:7
         @test LK.getProcDefinitionForThread(def, tids[k]) === insts[k] &&
             tlds[k].thread_local_definitions !== nothing
@@ -394,7 +400,7 @@ end
     @test ld.thread_local_definitions.definition === nothing
     @test LK.cleanupLocalDefinitions(gd, ld) === nothing &&
         ld.thread_local_definitions === nothing   # the cleared cell is skipped
-    @test _ncl(d0) == 0 && _ncl(d1) == 0                                          # destroyLocalDefinition emptied both
+    @test _ncl(d0) == 0 && _ncl(d1) == 0                                          # destroyLocalDefinition erased both
     # no vector left: the predicate is destroyed, and `getLocalProcDefinition` is not asked of it (upstream's test is the flag alone, pl-wam.h; the
     # thread-local flag stays, so the call would reach `localDefinition` with no vector, as a C dereference of NULL)
     @test lk_eq(_ldefs(ld, _rf("t14m", _vv())), _rnil())

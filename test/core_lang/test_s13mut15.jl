@@ -106,7 +106,13 @@ end
     def.local_ === nothing && (def.local_ = LK.new_ldef_vector(_M15))
     _m15_fact!(gd, ld, proc, :s13m15_t, :s13m15_ta)
     @test _m15_refs(gd, :s13m15_ta) == 2
-    LK.destroyLocalDefinition(gd, def, ld.thread_info.pl_tid)
+    LK.destroyLocalDefinition(gd, def, ld.thread_info.pl_tid, ld)
+    @test _m15_refs(gd, :s13m15_ta) == 2                 # erased, not freed: clause GC frees
+    @atomic gd._generation += 1                         # (a clause erased in the current generation is not garbage)
+    LK.pl_garbage_collect_clauses!(gd, ld) || error("clause GC failed")
+    @test _m15_refs(gd, :s13m15_ta) == 1
+    @atomic gd._generation += 1                         # (a clause erased in the current generation is not garbage)
+    LK.pl_garbage_collect_clauses!(gd, ld) || error("clause GC failed")
     @test _m15_refs(gd, :s13m15_ta) == 1
 end
 

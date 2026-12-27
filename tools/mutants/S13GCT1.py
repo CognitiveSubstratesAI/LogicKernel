@@ -267,12 +267,14 @@ MUTANTS = [
          old='''        PL_LOCK(gd, L_PREDICATE)
         try
             deleteIndexes!(def, def.impl_clauses, true, gd)    # deleteIndexesDefinition(def)
+            gd.halt_cleaning == CLN_DATA || removeClausesPredicate!(gd, def, 0, false)
         finally
             PL_UNLOCK(gd, L_PREDICATE)
 ''',
          new='''        nothing
         try
             deleteIndexes!(def, def.impl_clauses, true, gd)    # deleteIndexesDefinition(def)
+            gd.halt_cleaning == CLN_DATA || removeClausesPredicate!(gd, def, 0, false)
         finally
             nothing
 '''),

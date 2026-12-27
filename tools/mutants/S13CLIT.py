@@ -26,7 +26,7 @@ def m(i, file, old, new, targets=WB):
 GC = "                gd === nothing || freeClause!(gd, cl, ld)\n"
 SSU = "        freeClause!(gd, clause, ld)                           # freeClause(clause);\n"
 STATIC = "            freeClause!(gd, clause, ld)                         # derror: freeClause(clause)\n"
-TL = "            freeClause!(gd, cref.clause::Clause{T}, ld)\n"
+TL = "        destroyDefinition!(gd, local_def, ld)\n"
 # (the two refusals of assert_term! before the clause is added)
 OVR = (
     "        if !overruleImportedProcedure(gd, ld, proc, mhead)\n"
@@ -54,7 +54,6 @@ MUTANTS = [
     m("S13CLIT-static-leak (KILL assertz refused)", C, STATIC, ""),
     m("S13CLIT-static-double (KILL assertz refused)", C, STATIC, STATIC + STATIC),
     m("S13CLIT-threadlocal-leak (KILL thread-local instance)", W, TL, ""),
-    m("S13CLIT-threadlocal-double (KILL thread-local instance)", W, TL, twice(TL, TL.strip()), [N]),
     m("S13CLIT-keep-leak (KILL reconsult: unchanged clause)", S,
       "    freeClause!(gd, clause, ld)\n    advance_clause(r)\n", "    advance_clause(r)\n"),
     m("S13CLIT-keep-double (KILL reconsult: unchanged clause)", S,

@@ -913,9 +913,9 @@ end
 # DIVERGES: the RELEASE part only. A clause's memory is Julia's. What stays is the source-file references `assert_term!` took
 # (`source_no`, `owner_no`), given back by `unallocClause!` so that the acquire/release pairs of the reload
 # (`copy_clause_source`, `keep_clause`) stay balanced. Called where upstream's `release_clause` would reach it:
-# `cleanDefinition!` and `destroyLocalDefinition` (no clause reference count). `ld` is the running engine (upstream's `GET_LD` in
-# `unregister_atom`), trailing and `nothing` where the caller has none: `cleanupLocalDefinitions` holds only the engine that ends, not
-# the one that runs. No caller reads an atom of the clause after this, so without `ld` no word is left for a collection to lose.
+# `cleanDefinition!` (no clause reference count). `ld` is the running engine (upstream's `GET_LD` in
+# `unregister_atom`), trailing and `nothing` where the caller has none. No caller reads an atom of the clause after this, so without `ld`
+# no word is left for a collection to lose.
 "Release the atom and source-file references of a clause that is not used (pl-proc.c `freeClause`)."
 function freeClause!(
     gd::PL_global_data{T}, c::Clause{T}, ld::Union{Nothing, PL_local_data{T}}=nothing
@@ -1607,7 +1607,7 @@ function unregisterDirtyDefinition!(
 end
 
 # PORT: pl-proc.c maybeUnregisterDirtyDefinition
-# A predicate is erased (`P_ERASED`) only by `destroyDefinition!` (PROC6), which nothing calls yet.
+# A predicate is erased (`P_ERASED`) by `destroyDefinition!`: a predicate of a destroyed module, an instance of a thread that ended.
 "Unregister `def` when clause GC left it no erased clauses; finish destroying an erased predicate (pl-proc.c)."
 function maybeUnregisterDirtyDefinition!(
     gd::PL_global_data{T}, def::Definition{T},
@@ -2620,7 +2620,9 @@ end
 # DIVERGES: `size` is `8 * sizeofClause(length(codes))` bytes — upstream's `offsetof(struct clause, codes[n])` formula over the
 # KERNEL's code words (pl-incl.jl: 64 bytes of fields + 8 per word), so the number differs from swipl's whenever the kernel
 # compiles a clause to a different number of words. An erased reference is NOT refused (`PL_get_clref` rc -1), only a
-# non-reference is (`type_error(db_reference, T)`); `erased` asks the visibility in the environment frame's generation.
+# non-reference is (`type_error(db_reference, T)`); `erased` asks the visibility in the environment frame's generation. A clause whose
+# definition is destroyed (`def->module` NULL: its thread or its module is gone) has no `module` and no `predicate_indicator`: the goal fails
+# (S13LDEF; upstream does not test the module; path to close: none needed, test/thread/test_s13ldef_swipl.jl pins it).
 "`'\$get_clause_attribute'(+Ref, +Attribute, -Value)` (pl-proc.c): `line_count`, `file`, `owner`, `size`, `fact`, `erased`, `predicate_indicator` or `module` of a clause."
 function pl_get_clause_attribute3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -2656,11 +2658,14 @@ function pl_get_clause_attribute3_va(
         gen = generationFrame(ld.frames[ld.environment_frame])
         return PL_unify_bool(ld, value, !visibleClause(ld, clause, gen)) ? FTRUE : FFALSE
     elseif k == sym_key(mk_sym(T, :predicate_indicator))
+        clause.predicate.module_ == 0 && return FFALSE      # S13LDEF: see DIVERGES above
         unify_definition(
             gd, ld, MODULE_user(gd), value, clause.predicate, 0, GP_QUALIFY | GP_NAMEARITY
         ) && return FTRUE
     elseif k == sym_key(mk_sym(T, :module))
-        return if PL_unify_atom(ld, value, gd.modules[clauseBodyContext(gd, clause)].atom)
+        module_ = clauseBodyContext(gd, clause)
+        module_ == 0 && return FFALSE                       # S13LDEF: see DIVERGES above
+        return if PL_unify_atom(ld, value, gd.modules[module_].atom)
             FTRUE
         else
             FFALSE
@@ -4509,7 +4514,9 @@ end
 # PORT: pl-proc.c destroyDefinition
 # (pl-proc.c:203-248 at the pin) DIVERGES: `LOCKDEF` is a try/finally; `deleteIndexesDefinition` (pl-index.c) is the
 # `deleteIndexes!` that drops every index. Without a running engine the instances of a thread-local predicate are left to the garbage
-# collector (`destroyLocalDefinitions` needs `ld`).
+# collector (`destroyLocalDefinitions` needs `ld`). `L_PREDICATE` is held over the marking of the clauses too, as the head of
+# `removeClausesPredicate` asks of its caller: the clause collector lowers `erased_clauses` under that lock while the marking raises it. The
+# request for a collection is made after the lock is given back.
 """
     destroyDefinition!(gd, def, ld=nothing)
 
@@ -4527,16 +4534,17 @@ function destroyDefinition!(
         PL_LOCK(gd, L_PREDICATE)
         try
             deleteIndexes!(def, def.impl_clauses, true, gd)    # deleteIndexesDefinition(def)
+            gd.halt_cleaning == CLN_DATA || removeClausesPredicate!(gd, def, 0, false)
         finally
             PL_UNLOCK(gd, L_PREDICATE)
         end
-        removeClausesPredicate!(gd, ld, def, 0, false)
         if gd.halt_cleaning != CLN_DATA
             registerDirtyDefinition!(gd, ld, def)
             def.module_ = 0                                # def->module = NULL
             set(def, P_ERASED)
             return nothing
         else
+            removeClausesPredicate!(gd, ld, def, 0, false)
             free_lingering!(def, GEN_MAX, gd, ld)          # free_lingering(&def->lingering, GEN_MAX)
         end
     elseif (def.flags & P_THREAD_LOCAL) != 0 && ld !== nothing     # foreign and thread-local
