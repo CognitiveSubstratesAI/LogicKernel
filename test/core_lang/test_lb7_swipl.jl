@@ -1797,9 +1797,10 @@ end
 
 # `--no-threads` through PL_initialise (pl-init.c:1167-1168, :1609; pl-prologflag.c:2616-2623; thread_create's refusal, pl-thread.c).
 # swipl 10.1.20 answers these three rows `yes`, `yes`, `yes` with `--no-threads` and `no`, `no`, `yes` with `--threads`.
+# The thread is joined, so that this testset, the file's last one, leaves none behind.
 const _LB7_NT_PROG = """
 t_nt1(R) :- ( current_prolog_flag(threads, false), current_prolog_flag(gc_thread, false) -> R = yes ; R = no ).
-t_nt2(R) :- ( catch(thread_create(true, _, []), error(permission_error(create, thread, Cu), context(system:thread_create/3, M)), true), Cu == true, M == 'threading disabled' -> R = yes ; R = no ).
+t_nt2(R) :- ( catch((thread_create(true, Id, []), thread_join(Id, _)), error(permission_error(create, thread, Cu), context(system:thread_create/3, M)), true), Cu == true, M == 'threading disabled' -> R = yes ; R = no ).
 t_nt3(R) :- set_prolog_flag(gc_thread, true), ( current_prolog_flag(gc_thread, true) -> A = yes ; A = no ), set_prolog_flag(gc_thread, false), R = A.
 """
 
