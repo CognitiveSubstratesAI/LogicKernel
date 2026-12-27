@@ -46,6 +46,9 @@ ev(A, _) :- row(ev(A)).
 lis :-
     prolog_listen(l/1, ev), forall(between(1,2,I), (thread_create(assertz(l(I)), T), thread_join(T, S), row(S), clean, clean)),
     assertz(l(3)), row(end).
+lref :-
+    atom_concat(ldef_listener_, 17, A), '\$atom_references'(A, R0), prolog_listen(l/1, ev, [name(A)]), '\$atom_references'(A, R1),
+    thread_create(assertz(l(1)), T), thread_join(T, _), clean, clean, '\$atom_references'(A, R2), D1 is R1-R0, D2 is R2-R0, row([D1,D2]).
 pr(C, P) :- ( clause_property(C, P) -> row(P) ; row(no) ).
 prop :-
     thread_self(M), thread_create((assertz(f(1), R), thread_send_message(M, r(R))), T), thread_join(T, _), thread_get_message(r(R)),
@@ -116,6 +119,8 @@ end
 @testset "S13LDEF: the listeners of the predicate outlive the thread's definition" begin
     @test _ldef_lines("lis") ==
         ["ev(assertz)", "true", "ev(assertz)", "true", "ev(assertz)", "end"]
+    # the reference to the listener's name: made by prolog_listen/3, still there after the thread's end and two clause collections
+    @test _ldef_lines("lref") == ["ev(assertz)", "[1,1]"]
 end
 
 @testset "S13LDEF: a clause of an ended thread has no module and no predicate" begin
