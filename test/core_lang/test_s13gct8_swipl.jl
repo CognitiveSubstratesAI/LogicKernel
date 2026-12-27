@@ -359,6 +359,8 @@ if Threads.nthreads() > 1
         made = gd.statistics_threads_created
         _s8_run(gd, ld, :s8_churn)
         @test timedwait(() -> gd.clauses_cgc_count > count, 60.0) === :ok
+        # the first request may be done by the engine itself: GCthread answers 0 until the thread it started is attached (pl-thread.c)
+        @test timedwait(() -> gd.thread.gc_id > 0, 60.0) === :ok
         @test gd.statistics_threads_created == made + 1
         @test _s8_run(gd, ld, :s8_cgc)
         @test LK.exitPrologThreads!(gd, ld)

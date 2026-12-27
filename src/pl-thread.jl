@@ -7666,6 +7666,55 @@ function exitPrologThreads!(gd::PL_global_data{T}, ld::PL_local_data{T})::Bool w
     return rc
 end
 
+# ORIGINAL (S13HALTW): forced by Julia. A C thread is compiled code, so upstream's `exit` may leave one at work. A Julia thread may still be
+# compiling what it runs; `exit` stops the other threads at a safepoint, which the code generator does not reach, and then destroys the
+# generator's tables under it. `exitPrologThreads!` stays as the C, which passes over a thread that is `PL_THREAD_CREATED` and goes on
+# after the grace time; the wait for the task is made here, at the exit itself.
+# The number: a cold `start_thread` compiles for seconds, so the 1 second of `halt_grace_time` is too short; upstream's own limit on a
+# clean-up that hangs is 30 seconds (`set_cleanup_timeout`, pl-init.c). A task in a C call that never returns costs the whole limit.
+"The seconds the exit of the process waits at most for thread tasks at work (`_await_thread_tasks`)."
+const EXIT_TASK_WAIT = 10.0
+
+# ORIGINAL (S13HALTW): Julia does not say from outside whether a task compiles, so every task that is neither done nor parked counts. A task
+# that waits is in the queue of what it waits for (`queue`); one that has not started may be in the queue of its thread, and starts any moment.
+"Whether the exit of the process has to wait for `task`: another task than the caller's that is neither done nor parked."
+function _task_at_work(task::Task)::Bool
+    (task === current_task() || istaskdone(task)) && return false
+    return !istaskstarted(task) || task.queue === nothing
+end
+
+# ORIGINAL (S13HALTW): see `EXIT_TASK_WAIT`. A thread that was `PL_THREAD_CREATED` when `exitPrologThreads!` asked the others to end is asked here once
+# it runs, else its goal would run to the limit. The collector's thread has no record until it is attached: `gc_starting` stands for it.
+# Not seen: a task that holds no record (a detached thread after `free_thread_info`, when all it runs is compiled).
+"Wait until no thread of `gd` has a task at work, at most `limit` seconds; false when the limit passed first."
+function _await_thread_tasks(gd::PL_global_data{T}, limit::Float64)::Bool where {T}
+    ts = gd.thread
+    Threads.maxthreadid() == 1 && return true           # no other task runs while this one does
+    ld = _database_ld(gd)
+    t0 = time_ns()
+    while true
+        busy = ts.gc_starting && ts.gc_id <= 0
+        for i in 1:ts.highest_id
+            info = ts.infos[i]
+            info === nothing && continue
+            task = info.task
+            (task === nothing || !_task_at_work(task::Task)) && continue
+            busy = true
+            tld = info.thread_data
+            if ld !== nothing && tld isa PL_local_data{T} &&
+                info.status == PL_THREAD_RUNNING &&
+                !info.is_engine && info.cancel === nothing &&
+                tld.thread_exit_requested != EXIT_REQ_PROCESS
+                tld.thread_exit_requested = EXIT_REQ_PROCESS
+                PL_thread_raise(ld, i, SIG_PLHALT)
+            end
+        end
+        busy || return true
+        (time_ns() - t0) / 1.0e9 >= limit && return false
+        sleep(0.001)
+    end
+end
+
 # ── THR-T10 (R6, first half): thread_signal/2 and the thread-signal queue (pl-thread.c at swipl-devel 18168e62) ─────────────────────
 # DIVERGES (for the block; audit D-1271, decision R6 (b)): a signal is a bit of `ld.gc.sig_pending` (see
 # `handleSignals`) raised by `raiseSignal` (pl-wam.c), and no OS signal reaches a Task: the `pthread_kill`

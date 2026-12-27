@@ -12975,6 +12975,11 @@ names `halt/1` accepts: `halt(term)`, `halt('SIGusr1')`, status `128 + signal`);
   the real `exit(status)`) and `gd.halt_exited::Vector{Int}` (false: the raw status, flags included, is recorded). With the seam off `PL_halt`
   RETURNS false, where upstream never returns; a test that embeds the kernel sets `gd.halt_exit = false` and can halt again (`PL_halt` returns
   `halt_cleaning` to `CLN_NORMAL`). A `Bool` and a vector, not a function field: an abstractly typed field fails test_type_discipline.jl.
+  Since S13HALTW the real exit after a clean-up first waits, at most 10 seconds, until every thread's task is done or parked
+  (`_await_thread_tasks`, src/pl-thread.jl): Julia's exit does not stop a thread that still compiles. The immediate ends (status 128 + 6) do not wait.
+  Forced difference: swipl waits `halt_grace_time` (1 second) for the threads that run a goal, passes over one that is only created, and calls
+  `exit` whatever the others do (pl-thread.c `exitPrologThreads`:1161). A thread held in a C call costs our exit the 10 seconds; a foreign call
+  of a program's own that is not made `gc_safe` holds Julia's exit itself until it returns.
 - **`PL_cleanup` is reduced (b).** No foreign hook lists (`run_on_halt`: the kernel has none), no `exitPrologThreads`, no `qlfCleanup`,
   no `unload_all_foreign_libraries`, no `cleanupSignals`, no memory reclaim, no debug-mode switch, no `emptyStacks`; `RemoveTemporaryFiles` runs
   after `CLN_DATA` (W12-TMPFILES);

@@ -592,9 +592,17 @@ const CLN_ATEXIT = 6
 # `_halt_exit!` ends the process with `status`; false, it records `status` in `halt_exited` and returns, and
 # `PL_halt` then returns false where upstream never returns. A caller that embeds the kernel (a test) sets
 # `gd.halt_exit = false`. (A Boolean and a vector, not a function field: no abstractly typed field.)
+# DIVERGES (S13HALTW): the exit after a clean-up (`haltProlog` leaves `halt_cleaning` at `CLN_ATEXIT`) first waits, at most
+# `EXIT_TASK_WAIT` seconds, for the thread tasks still at work (`_await_thread_tasks`, src/pl-thread.jl, which has the reason). A
+# program without threads never enters the wait. The other callers end the process at once, as their C does: before the threads exist, or
+# where the state cannot be trusted.
 "The process exit `PL_halt` ends with (upstream's `exit(status)`): ends the Julia process with `status`, or records it (`gd.halt_exit` false)."
 function _halt_exit!(gd::PL_global_data, status::Int)::Nothing
     if gd.halt_exit
+        ts = gd.thread
+        if gd.halt_cleaning == CLN_ATEXIT && (ts.highest_id > 1 || ts.gc_starting)
+            _await_thread_tasks(gd, EXIT_TASK_WAIT)
+        end
         exit(status)
     end
     push!(gd.halt_exited, status)
