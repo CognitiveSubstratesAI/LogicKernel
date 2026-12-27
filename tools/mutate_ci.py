@@ -674,16 +674,8 @@ ANNOTATIONS_MAX, ANNOTATION_CHARS = 10, 4000          # GitHub: 10 notices per s
 CAUGHT_CHARS = 170                                       # a caught row in an annotation: the first columns only
 
 
-def annotate(argv):
-    """verdicts.md as `::notice` workflow commands, the rows packed in order into at most
-    ANNOTATIONS_MAX messages of at most ANNOTATION_CHARS characters each, numbered "verdicts i/n";
-    a row that does not fit is cut, and every annotation is printed — none dropped."""
-    with open(os.path.join(OUT, "verdicts.md")) as f:
-        rows = [ln[:ANNOTATION_CHARS] for ln in f.read().splitlines() if ln.strip()]
-    # a caught row is cut to CAUGHT_CHARS (id, verdict, time, what it breaks): a battery of 160+ rows would otherwise need more
-    # than ANNOTATIONS_MAX notices and the step would fail with every verdict decided (THRA26, run 50727854257: 167 of 167
-    # decided, blocking none, 11 parts). Every other row keeps its full text; the whole table stays in the step summary and the log.
-    rows = [ln[:CAUGHT_CHARS] if ln.startswith("| ") and " | caught | " in ln else ln for ln in rows]
+def annotation_parts(rows):
+    """The rows packed in order into messages of at most ANNOTATION_CHARS characters."""
     parts, cur = [], ""
     for ln in rows:
         if cur and len(cur) + 1 + len(ln) > ANNOTATION_CHARS:
@@ -691,6 +683,26 @@ def annotate(argv):
             cur = ""
         cur = ln if not cur else cur + "\n" + ln
     parts.append(cur)
+    return parts
+
+
+def annotate(argv):
+    """verdicts.md as `::notice` workflow commands, the rows packed in order into at most
+    ANNOTATIONS_MAX messages of at most ANNOTATION_CHARS characters each, numbered "verdicts i/n";
+    a row that does not fit is cut, and every annotation is printed — none dropped. A table that needs more messages than that
+    names its caught rows by their ids alone, after all the other rows."""
+    with open(os.path.join(OUT, "verdicts.md")) as f:
+        rows = [ln[:ANNOTATION_CHARS] for ln in f.read().splitlines() if ln.strip()]
+    # a caught row is cut to CAUGHT_CHARS (id, verdict, time, what it breaks): a battery of 160+ rows would otherwise need more
+    # than ANNOTATIONS_MAX notices and the step would fail with every verdict decided (THRA26, run 50727854257: 167 of 167
+    # decided, blocking none, 11 parts). Every other row keeps its full text; the whole table stays in the step summary and the log.
+    rows = [ln[:CAUGHT_CHARS] if ln.startswith("| ") and " | caught | " in ln else ln for ln in rows]
+    parts = annotation_parts(rows)
+    if len(parts) > ANNOTATIONS_MAX:
+        # 220 rows and more are too many even so (S13PCRE_A to _C, STREAM2 on ed7f42a7c: every row decided, the step red)
+        caught = [ln for ln in rows if ln.startswith("| ") and " | caught | " in ln]
+        ids = ["caught: " + ln.split(" | ")[0][2:] for ln in caught]
+        parts = annotation_parts([ln for ln in rows if ln not in caught] + ids)
     if len(parts) > ANNOTATIONS_MAX:
         print("mutate_ci: annotate: %d parts, GitHub shows %d" % (len(parts), ANNOTATIONS_MAX), file=sys.stderr)
     esc = lambda t: t.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")

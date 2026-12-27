@@ -366,6 +366,16 @@ class AnnotateFitsTheNoticeLimit(unittest.TestCase):
         self.assertIn(long, out)                      # the survivor's full text
         self.assertEqual(out.count(long), 1)          # and only that one
 
+    def test_a_table_of_hundreds_of_caught_rows_names_them_by_id(self):
+        long = "x" * 600
+        rows = ["| A-M%d | caught | 10 s | what it breaks | %s |" % (i, long) for i in range(300)]
+        rows.insert(5, "| A-E1 | EQUIVALENT (declared) | 10 s | what | " + long + " |")
+        rc, out = self.run_annotate(rows)
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.count(long), 1)          # the one row that is not caught, in full
+        for i in range(300):
+            self.assertRegex(out, r"caught: A-M%d(%%0A|\n)" % i)
+
     def test_a_table_that_cannot_fit_still_fails(self):
         long = "x" * 600
         rows = ["| A-M%d | SURVIVED | 10 s | what | %s |" % (i, long) for i in range(167)]
