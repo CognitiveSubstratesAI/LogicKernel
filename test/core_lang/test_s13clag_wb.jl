@@ -140,41 +140,39 @@ end
     @test (@atomic ld.atoms_unregistering) == w
 end
 
-const _CG_TL = ":- thread_local s13clag_tl/1.\n:- assertz(s13clag_tl(s13clag_th)).\n"
+const _CG_TL = ":- set_prolog_gc_thread(false).\n:- thread_local s13clag_tl/1.\n:- assertz(s13clag_tl(s13clag_th)).\n"
 
-@testset "destroyLocalDefinition: with ld the released word, without ld the field stays 0" begin
-    for with_ld in (true, false)
-        gd, ld = _cg_new()
-        _cg_load(gd, ld, _CG_TL)
-        def = _cg_def(gd, :s13clag_tl)
-        tid = ld.thread_info.pl_tid
-        w = _cg_word(gd, "s13clag_th")
-        @test _cg_refs(gd, w) == 1
-        @atomic ld.atoms_unregistering = 0
-        if with_ld
-            LK.destroyLocalDefinition(gd, def, tid, ld)
-        else
-            LK.destroyLocalDefinition(gd, def, tid)
-        end
-        @test _cg_refs(gd, w) == 0
-        @test (@atomic ld.atoms_unregistering) == (with_ld ? w : 0)
+# (S13LDEF) the three ways an instance is destroyed: its clause is erased and stays until clause GC, which notes the atom it gives back
+@testset "a destroyed thread-local instance: clause GC notes the atom of its clause ($how)" for how in
+                                                                                                (
+    :one, :one_no_engine, :all, :cleanup
+)
+    gd, ld = _cg_new()
+    _cg_load(gd, ld, _CG_TL)
+    @atomic gd._generation += 1
+    @test LK.pl_garbage_collect_clauses!(gd, ld)            # what the load erased goes first
+    def = _cg_def(gd, :s13clag_tl)
+    tid = ld.thread_info.pl_tid
+    w = _cg_word(gd, "s13clag_th")
+    @test _cg_refs(gd, w) == 1
+    @atomic ld.atoms_unregistering = 0
+    gd.clauses_cgc_space_factor = typemax(typeof(gd.clauses_cgc_space_factor))     # any erased clause is reason enough to collect
+    @test !LK.isSignalledGCThread(ld, LK.SIG_CLAUSE_GC)
+    if how === :one
+        LK.destroyLocalDefinition(gd, def, tid, ld)
+    elseif how === :one_no_engine
+        LK.destroyLocalDefinition(gd, def, tid)
+    elseif how === :all
+        LK.destroyLocalDefinitions(gd, ld, def)
+    else
+        LK.cleanupLocalDefinitions(gd, ld)
     end
-end
-
-@testset "destroyLocalDefinitions passes the running engine; cleanupLocalDefinitions has none" begin
-    for running in (true, false)
-        gd, ld = _cg_new()
-        _cg_load(gd, ld, _CG_TL)
-        def = _cg_def(gd, :s13clag_tl)
-        w = _cg_word(gd, "s13clag_th")
-        @test _cg_refs(gd, w) == 1
-        @atomic ld.atoms_unregistering = 0
-        if running
-            LK.destroyLocalDefinitions(gd, ld, def)
-        else
-            LK.cleanupLocalDefinitions(gd, ld)
-        end
-        @test _cg_refs(gd, w) == 0
-        @test (@atomic ld.atoms_unregistering) == (running ? w : 0)
-    end
+    @test _cg_refs(gd, w) == 1
+    @test (@atomic ld.atoms_unregistering) == 0
+    # registerDirtyDefinition asks the running engine for a collection; without an engine there is none to ask
+    @test LK.isSignalledGCThread(ld, LK.SIG_CLAUSE_GC) == (how !== :one_no_engine)
+    @atomic gd._generation += 1
+    @test LK.pl_garbage_collect_clauses!(gd, ld)
+    @test _cg_refs(gd, w) == 0
+    @test (@atomic ld.atoms_unregistering) == w
 end

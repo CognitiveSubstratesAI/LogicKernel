@@ -31,7 +31,7 @@ MUTANTS = [
       "freeClause!(gd, clause, ld)                         # derror: freeClause(clause)\n",
       "freeClause!(gd, clause)                             # derror: freeClause(clause)\n"),
     m("S13CLAG-threadlocal-no-ld (KILL destroyLocalDefinition)", W,
-      "freeClause!(gd, cref.clause::Clause{T}, ld)\n", "freeClause!(gd, cref.clause::Clause{T})\n"),
+      "destroyDefinition!(gd, local_def, ld)\n", "destroyDefinition!(gd, local_def)\n"),
     m("S13CLAG-destroy-all-no-ld (KILL destroyLocalDefinitions)", H,
       "destroyLocalDefinition(gd, def, tid, ld)\n", "destroyLocalDefinition(gd, def, tid)\n"),
 ]

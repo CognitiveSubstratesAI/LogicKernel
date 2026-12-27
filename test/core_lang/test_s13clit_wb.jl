@@ -161,7 +161,11 @@ end
     gd, ld = _cl_new()
     _cl_load(gd, ld, ":- thread_local s13_tl/1.\n:- assertz(s13_tl(s13_th)).\n")
     @test _cl_refs(gd, "s13_th") == 1
-    LK.destroyLocalDefinition(gd, _cl_def(gd, :s13_tl), ld.thread_info.pl_tid)
+    LK.destroyLocalDefinition(gd, _cl_def(gd, :s13_tl), ld.thread_info.pl_tid, ld)
+    @test _cl_refs(gd, "s13_th") == 1                    # erased, not freed: clause GC frees
+    _cl_gc(gd, ld)
+    @test _cl_refs(gd, "s13_th") == 0
+    _cl_gc(gd, ld)
     @test _cl_refs(gd, "s13_th") == 0
 end
 

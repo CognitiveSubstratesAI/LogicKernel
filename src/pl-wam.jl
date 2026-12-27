@@ -4389,11 +4389,11 @@ function localDefinition(
 end
 
 # PORT: pl-wam.c destroyLocalDefinition
-# (pl-wam.c:1690-1703 at the pin; THR-T14)
-# DIVERGES: the database `gd` is an argument; `destroyDefinition(local)` is its part that applies to a localised instance: the instance leaves the dirty
-# list when registered, its clause list is emptied and the references drop (the memory is the garbage collector's; the rest of `destroyDefinition` belongs to predicates with clause GC state).
-# `ld` is the running engine (`GET_LD` in `unregister_atom`), trailing and `nothing` from `cleanupLocalDefinitions` (see `freeClause!`).
-"Remove the instance of the thread `tid` of the thread-local predicate `def` and destroy it (pl-wam.c)."
+# (pl-wam.c:1690-1703 at the pin; THR-T14, S13LDEF)
+# DIVERGES: the database `gd` is an argument, and `ld` is the running engine (`GET_LD` in `destroyDefinition`), trailing. A slot that is empty is
+# left (upstream reads through it). The instance gives up the event list first: it is the predicate's own (`localiseDefinition` copies the
+# reference, as `*local = *def`), and only the predicate releases it. Path to close: none needed, no answer differs.
+"Remove the instance of the thread `tid` of the thread-local predicate `def` and destroy it: clause GC frees its clauses (pl-wam.c)."
 function destroyLocalDefinition(
     gd::PL_global_data{T}, def::Definition{T}, tid::Integer,
     ld::Union{Nothing, PL_local_data{T}}=nothing
@@ -4403,36 +4403,11 @@ function destroyLocalDefinition(
     bs = 1 << idx
     v = def.local_::local_definitions{D}
     block = (@atomic :acquire v.blocks[idx + 1].v)::Vector{Union{Nothing, D}}
-    ld0 = block[tid - bs + 1]
+    local_def = block[tid - bs + 1]
     block[tid - bs + 1] = nothing
-    if ld0 !== nothing
-        (ld0.flags & P_DIRTYREG) != 0 && unregisterDirtyDefinition!(gd, ld0)
-        if ld0.module_ != 0         # destroyDefinition(local): its size, and its clauses' (removeClausesPredicate)
-            memory = SIZEOF_DEFINITION
-            c = ld0.impl_clauses.first_clause
-            while c !== nothing
-                cl = c.clause::Clause{T}
-                clsize = 8 * (sizeofClause(length(cl.codes)) + SIZEOF_CREF_CLAUSE)
-                if (cl.flags & CL_ERASED) == 0
-                    memory += clsize
-                else
-                    ATOMIC_SUB(gd, Val(:clauses_erased_size), clsize)
-                end
-                ATOMIC_SUB(gd, Val(:statistics_codes), length(cl.codes))    # unallocClause
-                c = c.next
-            end
-            ATOMIC_SUB(gd.modules[ld0.module_], Val(:code_size), memory)
-        end
-        cref = ld0.impl_clauses.first_clause
-        while cref !== nothing                   # removeClausesPredicate, then release_clause
-            freeClause!(gd, cref.clause::Clause{T}, ld)
-            cref = cref.next
-        end
-        ld0.impl_clauses.first_clause = nothing
-        ld0.impl_clauses.last_clause = nothing
-        ld0.impl_clauses.number_of_clauses = UInt32(0)
-        ld0.impl_clauses.number_of_rules = UInt32(0)
-        ld0.impl_clauses.erased_clauses = UInt(0)
+    if local_def !== nothing
+        local_def.events = nothing
+        destroyDefinition!(gd, local_def, ld)
     end
     return nothing
 end

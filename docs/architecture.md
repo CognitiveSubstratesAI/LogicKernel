@@ -2331,7 +2331,6 @@ graph LR
     pl_wam --> ___packages_sgml_sgml2pl
     pl_wam --> ___packages_sgml_prolog
     pl_wam --> ___packages_swipy_mod_swipl
-    pl_wam --> ___packages_semweb_atom
     pl_wam --> ___packages_semweb_rdf_db_types
     pl_wam --> ___packages_semweb_rdf_db_save
     pl_wam --> ___packages_nlp_porter_stem

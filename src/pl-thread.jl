@@ -8125,7 +8125,7 @@ end
 # ── THR-T14 (R12, first half): per-thread definitions (pl-thread.c at swipl-devel 18168e62; audit D-1271, decision R12 (a)) ─────────
 # DIVERGES (for the block): the functions exist and are tested directly; since THR-T15 `setThreadLocalDefinition!` (src/pl-proc.jl) is the
 # `O_ENGINES` branch, so every thread-local predicate has a `local_` vector. The memory of a destroyed local definition is the
-# garbage collector's: `destroyLocalDefinition` (src/pl-wam.jl) drops the references. `statistics.predicates` and `module->code_size` are not
+# garbage collector's: `destroyLocalDefinition` (src/pl-wam.jl) leaves the clauses to clause GC. `statistics.predicates` and `module->code_size` are not
 # kept (the kernel keeps neither: src/pl-modul.jl `module_code_size`). `acquire_ldata`/`release_ldata` (the pin on another thread's local
 # data while it is read) are not needed: a local data stays reachable through `info.thread_data` until the record drops it.
 
@@ -8254,7 +8254,7 @@ end
 # PORT: pl-thread.c cleanupLocalDefinitions
 # (pl-thread.c:8131-8155 at the pin)
 # DIVERGES: the database `gd` is an argument; the chain is dropped at the end (upstream frees the cells and leaves the head to the local data's
-# destruction).
+# destruction). `ld` is the running engine too: `freePrologThread` makes the engine that ends the current one (`TLD_set_LD(ld)`).
 "Destroy the instances of thread-local predicates the thread `ld` localised and empty its chain, at the end of the thread (pl-thread.c)."
 function cleanupLocalDefinitions(
     gd::PL_global_data{T}, ld::PL_local_data{T}
@@ -8266,7 +8266,7 @@ function cleanupLocalDefinitions(
         next = ch.next
         if def !== nothing
             @assert (def.flags & P_THREAD_LOCAL) != 0   # assert(ison(def, P_THREAD_LOCAL))
-            def.local_ === nothing || destroyLocalDefinition(gd, def, id)   # DIVERGES: a predicate whose vector `destroyLocalDefinitions` dropped while the cell stayed (called by another engine while thread 1 holds no `thread_data`)
+            def.local_ === nothing || destroyLocalDefinition(gd, def, id, ld)   # DIVERGES: a predicate whose vector `destroyLocalDefinitions` dropped while the cell stayed (called by another engine while thread 1 holds no `thread_data`)
         end
         ch = next
     end
