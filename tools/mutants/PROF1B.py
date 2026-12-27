@@ -3,10 +3,10 @@
 # reset_profiler/0). Format: tools/mutate_drive.py's (as COVERAGE.py): `id`, `file`, `old` (EXACTLY once in its file), `new`, `targets`,
 # optional `equivalent`. NOT RUN YET: written edit-only on wip/lane-f, nothing compiled; every `old` was counted exactly once with python3 -I.
 # Each id names the rows of test/core_lang/test_prof_swipl.jl (test_prof_swipl.pl) that must fail: tN = the swipl rows, kN = the hand-built
-# tree, krN = the named refusals, "redos" = the node_redos testset.
+# tree, krN = the start and stop rows (kernel_run), "redos" = the node_redos testset.
 # TARGETS (audit D-0238): the code is reached by test_prof_swipl.jl alone (the manifest entries are static analysis, not tests).
 TP = "test/core_lang/test_prof_swipl.jl"
-TARGETS = [TP, "test/core_lang/test_prof1_swipl.jl"]  # the second file holds the reset_profiler rows (TARGETS2 below)
+TARGETS = [TP, "test/core_lang/test_prof1_swipl.jl", "test/core_lang/test_prof1_tail.jl"]  # the second file holds the reset_profiler rows (TARGETS2 below)
 P = "src/pl-prof.jl"
 MUTANTS = [
     dict(id="PROF1-1 a node's redos leave out its fails (KILL k0)",
@@ -52,12 +52,12 @@ MUTANTS = [
          new="    nxt != 0 && return FTRUE"),
     dict(id="PROF1-11 a node's redos are exits less calls (KILL k0)",
          file=P, targets=TARGETS,
-         old="PL_unify_int64(ld, PL__t0 + 3, n.exits + n.fails - n.calls)",
-         new="PL_unify_int64(ld, PL__t0 + 3, n.exits - n.calls)"),
-    dict(id="PROF1-12 a term that is no Name/Arity goes to the procedure lookup (KILL t23, t24)",
+         old="PL_unify_uint64(ld, PL__t0 + 3, (n.exits + n.fails - n.calls) % UInt64)",
+         new="PL_unify_uint64(ld, PL__t0 + 3, (n.exits - n.calls) % UInt64)"),
+    dict(id="PROF1-12 a term that names no predicate raises an error (KILL t23, t24)",
          file=P, targets=TARGETS,
-         old='if !(\n        PL_is_functor(ld, head, mk_sym(T, :/), 2) ||\n        PL_is_functor(ld, head, mk_sym(T, :(//)), 2)\n    )',
-         new='if (\n        PL_is_functor(ld, head, mk_sym(T, :/), 2) ||\n        PL_is_functor(ld, head, mk_sym(T, :(//)), 2)\n    )'),
+         old="get_procedure(gd, ld, t, GP_FIND | GP_NAMEARITY | GP_TYPE_QUIET)",
+         new="get_procedure(gd, ld, t, GP_FIND | GP_NAMEARITY)"),
     dict(id="PROF1-13 a bad name or arity in the indicator is cleared and fails (KILL t26)",
          file=P, targets=TARGETS,
          old="    proc === nothing && return nothing                  # a bad name or arity keeps its error, as upstream's get_functor\n",
@@ -66,11 +66,10 @@ MUTANTS = [
          file=P, targets=TARGETS,
          old="    PL_unify_atom(ld, A1, prof_status_atom(T, ld.profile.active)) || return FFALSE\n",
          new="    PL_unify_atom(ld, A1, prof_status_atom(T, ld.profile.active))\n"),
-    dict(id="PROF1-15 profiler(X, S) with S the state: the stop call returns true for an inactive profiler (EQUIVALENT)",
+    dict(id="PROF1-15 profiler/2 with the state it has goes on to start or stop (KILL: `profiler(_, true)` under cputime answers true)",
          file=P, targets=TARGETS,
          old="    val == ld.profile.active && return FTRUE\n",
-         new="",
-         equivalent="stopProfiler answers true when the profiler is inactive, so the line's early return gives the same answer (src/pl-prof.jl stopProfiler)"),
+         new=""),
     dict(id="PROF1-16 the statistics' period slot holds the samples (KILL k9)",
          file=P, targets=TARGETS,
          old="PL_unify_integer(ld, PL__t0 + 5, p.sample_period)",
@@ -87,14 +86,10 @@ MUTANTS = [
          file=P, targets=TARGETS,
          old="    n = ld.profile.roots\n    ld.profile.roots = 0\n    ld.profile.current = 0\n",
          new="    n = ld.profile.roots\n    ld.profile.current = 0\n"),
-    dict(id="PROF1-20 startProfiler leaves the sample period at zero (KILL kr0 period check)",
-         file=P, targets=TARGETS,
-         old='        ld.profile.sample_period = DEFAULT_SAMPLE_PERIOD\n    end\n    _prof_refuse(\n        ld,\n        :startProfiler',
-         new='    end\n    _prof_refuse(\n        ld,\n        :startProfiler'),
     dict(id="PROF1-21 the sample period is a tenth of the rate's period (KILL kr3, kr5 period checks)",
          file=P, targets=TARGETS,
-         old="    x = 1000000 / rate::Float64\n",
-         new="    x = 100000 / rate::Float64\n"),
+         old="_uint_period(1000000 / rate::Float64)",
+         new="_uint_period(100000 / rate::Float64)"),
     dict(id="PROF1-22 ports true and classic are swapped (KILL kr5 ports check)",
          file=P, targets=TARGETS,
          old='elseif pk == sym_key(mk_sym(T, Symbol("true")))\n            PROFC_TRUE\n        else\n            PROFC_CLASSIC',
@@ -137,11 +132,10 @@ MUTANTS = [
          file=P, targets=TARGETS,
          old="    count == 0 && return FFALSE",
          new="    count == 0 && return FTRUE"),
-    dict(id="PROF1-32 a walltime status reads as the CPU status (EQUIVALENT: the refusal at start does not read the mode)",
+    dict(id="PROF1-32 a walltime status reads as the CPU status (KILL kr5: the statistics' mode)",
          file=P, targets=TARGETS,
          old="    k == sym_key(mk_sym(T, :walltime)) && return PROF_WALL\n",
-         new="    k == sym_key(mk_sym(T, :walltime)) && return PROF_CPU\n",
-         equivalent="both modes reach the named refusal of startProfiler before any code reads the mode (src/pl-prof.jl startProfiler)"),
+         new="    k == sym_key(mk_sym(T, :walltime)) && return PROF_CPU\n"),
     dict(id='PROF1-33 a predicate with P_NOPROFILE is profiled, one without is not (KILL the P_NOPROFILE testset)',
          file=P, targets=TARGETS,
          old='    (def.flags & P_NOPROFILE) != 0 && return ld.profile.current\n',
@@ -224,7 +218,7 @@ MUTANTS = [
          new='    if ld.profile.ports_control == PROFC_FALSE\n        profFailToCP'),
     dict(id='PROF1-53 profFail leaves the current node (KILL TRUE testset)',
          file=P, targets=TARGETS,
-         old='    ld.profile.current = cp_node\n',
+         old='    ld.profile.current = prof_node_at(ld, cp_node) === nothing ? 0 : cp_node\n',
          new='    ld.profile.current = 0\n'),
     dict(id='PROF1-54 profSetHandle sets no handle (KILL lookback testset)',
          file=P, targets=TARGETS,
@@ -254,26 +248,14 @@ MUTANTS = [
          file=P, targets=TARGETS,
          old='round(Int, x, RoundNearestTiesAway)',
          new='round(Int, x, RoundNearest)'),
-    dict(id='PROF1-61 PL_register_profile_type registers (KILL exact testset)',
+    dict(id='PROF1-64 thread_prof_ticks answers 0 (KILL: a sig_profile tick after a spin has time)',
          file=P, targets=TARGETS,
-         old='_prof_refuse(\n        ld, :PL_register_profile_type, "a foreign profile type (C function pointers)"\n    )',
-         new='true'),
-    dict(id='PROF1-62 PL_prof_call profiles (KILL exact testset)',
+         old='    return t1 - t0                                      # nanoseconds\n',
+         new='    return 0                                            # nanoseconds\n'),
+    dict(id='PROF1-65 prof_clock_per_ns answers 1.0 without the calibration (KILL: per_ns against the clocks, the TSC asked first)',
          file=P, targets=TARGETS,
-         old='    _prof_refuse(\n        ld, :PL_prof_call, ',
-         new='    return 0\n    _prof_refuse(\n        ld, :PL_prof_call, '),
-    dict(id='PROF1-63 PL_prof_exit exits (KILL exact testset)',
-         file=P, targets=TARGETS,
-         old='    _prof_refuse(ld, :PL_prof_exit, ',
-         new='    return nothing\n    _prof_refuse(ld, :PL_prof_exit, '),
-    dict(id='PROF1-64 thread_prof_ticks reads a clock (KILL exact testset)',
-         file=P, targets=TARGETS,
-         old='    _prof_refuse(ld, :thread_prof_ticks, ',
-         new='    return 0\n    _prof_refuse(ld, :thread_prof_ticks, '),
-    dict(id='PROF1-65 prof_clock_per_ns calibrates (KILL exact testset)',
-         file=P, targets=TARGETS,
-         old='    _prof_refuse(ld, :prof_clock_per_ns, ',
-         new='    return 1.0\n    _prof_refuse(ld, :prof_clock_per_ns, '),
+         old='        st.per_ns = Float64(r1 - r0) / Float64(ns1 - ns0)\n',
+         new='        st.per_ns = 1.0\n'),
     dict(id='PROF1-66 prof_convert_clock does not read the monotonic clock first (KILL exact testset)',
          file=P, targets=TARGETS,
          old='    ns = prof_mono_ns(ld) - p.clock.start_ns\n',
@@ -282,35 +264,30 @@ MUTANTS = [
          file=P, targets=TARGETS,
          old='    cpu = prof_thread_cpu_ns(ld)\n    dcpu = cpu - p.clock.win_cpu\n',
          new='    cpu = 0\n    dcpu = cpu - p.clock.win_cpu\n'),
-    dict(id='PROF1-68 a negative window CPU time stays negative (EQUIVALENT: unreachable behind the refusal)',
+    dict(id='PROF1-68 a negative window CPU time stays negative (KILL: clock.win_cpu preset ahead, the ticks do not fall)',
          file=P, targets=TARGETS,
          old='    dcpu < 0 && (dcpu = 0)\n',
-         new='    dcpu < 0 && (dcpu = dcpu)\n',
-         equivalent='every caller reaches prof_thread_cpu_ns first, a named refusal (src/pl-prof.jl prof_close_window); no test can reach the clamp'),
-    dict(id="PROF1-69 an unsynchronised counter's negative delta stays negative (EQUIVALENT: unreachable behind the refusal)",
+         new='    dcpu < 0 && (dcpu = dcpu)\n'),
+    dict(id="PROF1-69 an unsynchronised counter's negative delta stays negative (KILL: clock.last preset ahead, clock.raw does not fall)",
          file=P, targets=TARGETS,
          old='    delta < 0 && (delta = 0)                            # unsynchronised counters?\n',
-         new='    delta < 0 && (delta = delta)                        # unsynchronised counters?\n',
-         equivalent="prof_charge's first statement reads prof_clock, a named refusal (src/pl-prof.jl prof_charge); the delta is never computed"),
-    dict(id='PROF1-70 the windows charge accounting to the node (EQUIVALENT: unreachable behind the refusal)',
+         new='    delta < 0 && (delta = delta)                        # unsynchronised counters?\n'),
+    dict(id='PROF1-70 the windows subtract the accounting (KILL: a cputime_exact accounting charge in a long window)',
          file=P, targets=TARGETS,
          old='            p.clock.win_accounting += delta\n',
-         new='            p.clock.win_accounting -= delta\n',
-         equivalent='after the refused prof_clock() read of prof_charge (src/pl-prof.jl)'),
-    dict(id="PROF1-71 prof_clock_cost_ns reads a cost: 0.0, so '$prof_exact_ok'(cputime) and '$prof_clock_cost'(R) do not refuse (KILL kr1, kr2)",
+         new='            p.clock.win_accounting -= delta\n'),
+    dict(id="PROF1-71 prof_clock_cost_ns answers 0.0 (KILL: statics.cost preset is what it answers)",
          file=P, targets=TARGETS,
-         old='_prof_refuse(\n        ld,\n        :prof_clock_cost_ns,\n        "the cost of reading the exact clock (`prof_clock()`: the TSC or the monotonic clock)"\n    )',
-         new='return 0.0'),
-    dict(id="PROF1-72 precise_thread_cpu_clock answers true (EQUIVALENT: unreachable behind prof_clock_cost_ns's refusal)",
+         old='        Base.donotdelete(sink)                          # (`volatile` upstream)\n    end\n    return st.cost\n',
+         new='        Base.donotdelete(sink)                          # (`volatile` upstream)\n    end\n    return 0.0\n'),
+    dict(id="PROF1-72 precise_thread_cpu_clock answers true (KILL: statics.cpu_ok preset 0, '$prof_exact_ok'(cpu) fails)",
          file=P, targets=TARGETS,
-         old='    _prof_refuse(\n        ld,\n        :precise_thread_cpu_clock,',
-         new='    return (true, "")\n    _prof_refuse(\n        ld,\n        :precise_thread_cpu_clock,',
-         equivalent="'$prof_exact_ok' reads prof_clock_cost_ns first, a named refusal that no row passes (src/pl-prof.jl pl_prof_exact_ok1_va); the only other reader of the probe is activateProfiler, itself refused whole"),
-    dict(id='PROF1-73 the cost limit is never exceeded (EQUIVALENT: unreachable behind the refusal)',
+         old='    return (st.cpu_ok == 1, st.cpu_msg)\n',
+         new='    return (true, st.cpu_msg)\n'),
+    dict(id="PROF1-73 the cost limit is a hundred times higher (KILL: statics.cost preset 100.0, '$prof_exact_ok' fails)",
          file=P, targets=TARGETS,
          old='const PROF_EXACT_MAX_CLOCK_NS = 40.0 ',
-         new='const PROF_EXACT_MAX_CLOCK_NS = 4000.0 ',
-         equivalent="compared with prof_clock_cost_ns's value, which is a named refusal (src/pl-prof.jl pl_prof_exact_ok1_va)"),
+         new='const PROF_EXACT_MAX_CLOCK_NS = 4000.0 '),
 ]
 
 
@@ -318,7 +295,7 @@ MUTANTS = [
 # Rows of test/core_lang/test_prof1_swipl.jl; the KILL notes name its testsets. Nothing compiled or run: the verdicts are the
 # battery's. Every `old` was counted to occur exactly once in src/pl-prof.jl. TARGETS (audit D-0238): the mutated functions are also
 # run by test/core_lang/test_prof_swipl.jl ('$profile'/4, profiler/2 and reset_profiler/0 reach startProfiler, stopProfiler,
-# resetProfiler and the refusals), so both files run.
+# resetProfiler), so both files run.
 T2 = ["test/core_lang/test_prof1_swipl.jl"]
 TARGETS2 = T2 + [TP]
 F = "src/pl-prof.jl"
@@ -338,22 +315,23 @@ P_SAMPLES = "    ld.profile.samples += 1\n    ld.profile.ticks += count\n"
 P_ACC = "        ld.profile.accounting_ticks += count\n"
 P_NODE = "            node.ticks += count\n"
 P_NODEIF = "        if node !== nothing\n            node.ticks += count\n"
-STOP_IF = "    if ld.profile.active != PROF_INACTIVE\n        _prof_refuse(\n            ld,\n            :stopProfiler,\n"
-STOP_RET = "stopping a running profiler (`ThreadCPUTime`, `prof_charge`, `setitimer`: the profiler cannot be started)\"\n        )\n    end\n    return true\n"
-START_IF = "    if !PROF_IS_EXACT(how) && ld.profile.sample_period == 0         # profiler/2 without $profile/4\n"
-START_SET = "        ld.profile.sample_period = DEFAULT_SAMPLE_PERIOD\n    end\n    _prof_refuse(\n"
-RESET_IF = "    if ld.profile.active != PROF_INACTIVE                   # do not stop another thread\n        stopProfiler(ld)\n    end\n\n    freeProfileData(ld)\n"
+STOP_IF = "    if p.profile.active != PROF_INACTIVE\n"
+STOP_RET = "        activateProfiler(p, PROF_INACTIVE)\n    end\n    return true\n"
+START_EXACT = "    PROF_IS_EXACT(how) && return activateProfiler(ld, how)  # no sampling\n"
+START_IF = "    if ld.profile.sample_period == 0                        # profiler/2 without $profile/4\n"
+START_DEF = "        ld.profile.sample_period = DEFAULT_SAMPLE_PERIOD\n    end\n"
+RESET_IF = "    if ld.profile.active != PROF_INACTIVE                   # do not stop another thread\n        stopProfiler(ld)\n    end\n\n    prof_clear_stacks(ld, ld.environment_frame, ld.BFR)\n    unmark_stacks(ld, ld.environment_frame, ld.BFR, UInt32(FR_MARKED))\n\n    freeProfileData(ld)\n"
 
 MUTANTS += [
-    m("PROF1-sig-inverted (KILL sig_profile: inactive does nothing; active modes refuse)",
+    m("PROF1-sig-inverted (KILL sig_profile: inactive does nothing; an active mode takes a sample)",
       SIG_IF, SIG_IF.replace("!=", "==", 1)),
-    m("PROF1-sig-cpu-only (KILL sig_profile: every active mode refuses)",
+    m("PROF1-sig-cpu-only (KILL sig_profile: every active mode takes a sample)",
       SIG_IF, "    if ld.profile.active == PROF_CPU                        # WITH_LD_IF_PROFILING()\n"),
     m("PROF1-sig-always (KILL sig_profile: inactive does nothing)", SIG_IF, "    if true                                                 # WITH_LD_IF_PROFILING()\n"),
-    m("PROF1-sig-zero-ticks (KILL sig_profile: the clock is read first and refused)",
+    m("PROF1-sig-zero-ticks (KILL sig_profile: the sample has the time since the last tick)",
       SIG_TICK, "        profile!(ld, 0)\n"),
-    m("PROF1-sig-no-tick (KILL sig_profile: every active mode refuses)", SIG_TICK, "        nothing\n"),
-    m("PROF1-sig-tick-then-profile (KILL sig_profile: the refusal must come with no sample counted)",
+    m("PROF1-sig-no-tick (KILL sig_profile: every active mode takes a sample)", SIG_TICK, "        nothing\n"),
+    m("PROF1-sig-tick-then-profile (KILL sig_profile: one sample of the time since the last tick)",
       SIG_TICK, "        profile!(ld, 1)\n        thread_prof_ticks(ld)\n"),
     m("PROF1-sig-returns-true (KILL sig_profile: `=== nothing`, the ::Nothing return type)",
       SIG_END, SIG_END.replace("return nothing", "return true", 1)),
@@ -372,22 +350,21 @@ MUTANTS += [
       P_NODE.replace("+= count", "= count", 1)),
     m("PROF1-profile-node-unchecked (KILL profile!: a stale current pointer charges no node)", P_NODEIF,
       "        if true\n            node.ticks += count\n"),
-    m("PROF1-stop-inverted (KILL stopProfiler: inactive is true, active refuses)", STOP_IF,
+    m("PROF1-stop-inverted (KILL stopProfiler: a running profiler is stopped, an inactive one is left)", STOP_IF,
       STOP_IF.replace("!=", "==", 1)),
-    m("PROF1-stop-returns-false (KILL stopProfiler: true when not running)", STOP_RET,
+    m("PROF1-stop-returns-false (KILL stopProfiler: true)", STOP_RET,
       STOP_RET.replace("return true", "return false", 1)),
-    m("PROF1-stop-without-setitimer-text (KILL stopProfiler: the refusal names setitimer)",
-      "`ThreadCPUTime`, `prof_charge`, `setitimer`: the profiler cannot be started)",
-      "`ThreadCPUTime`, `prof_charge`: the profiler cannot be started)"),
-    m("PROF1-start-or (KILL startProfiler: the default is for the sampled modes with no period)", START_IF,
-      START_IF.replace("&&", "||", 1)),
-    m("PROF1-start-exact-gets-default (KILL startProfiler: the exact modes keep the period 0)", START_IF,
-      START_IF.replace("!PROF_IS_EXACT(how)", "PROF_IS_EXACT(how)", 1)),
+    m("PROF1-stop-keeps-itimer (KILL stopProfiler: statics.itimer is -1 after a sampled mode stops)",
+      "            stopItimer(p)\n", "            nothing\n"),
+    m("PROF1-start-exact-arms-timer (KILL startProfiler: an exact mode arms no timer, statics.itimer stays -1)", START_EXACT,
+      "    PROF_IS_EXACT(how) && activateProfiler(ld, how)\n"),
+    m("PROF1-start-exact-gets-default (KILL startProfiler: the exact modes keep the period 0)",
+      START_EXACT + START_IF + START_DEF, START_IF + START_DEF + START_EXACT),
     m("PROF1-start-overwrites-period (KILL startProfiler: a preset period is kept)", START_IF,
       START_IF.replace("ld.profile.sample_period == 0", "ld.profile.sample_period >= 0", 1)),
-    m("PROF1-start-no-default (KILL startProfiler: the period default comes before the refusal)", START_SET,
-      START_SET.replace("        ld.profile.sample_period = DEFAULT_SAMPLE_PERIOD\n", "        nothing\n", 1)),
-    m("PROF1-reset-no-stop (KILL resetProfiler: an active profiler is stopped first, here refused)",
+    m("PROF1-start-no-default (KILL startProfiler: a sampled mode with no period gets the default)", START_IF + START_DEF,
+      START_IF + "        nothing\n    end\n"),
+    m("PROF1-reset-no-stop (KILL resetProfiler: an active profiler is stopped first)",
       RESET_IF, RESET_IF.replace("        stopProfiler(ld)\n", "        nothing\n", 1)),
     m("PROF1-reset-inverted (KILL resetProfiler: the stop is for an active profiler only)", RESET_IF,
       RESET_IF.replace("!=", "==", 1)),
@@ -406,4 +383,19 @@ MUTANTS += [
       "    ld.profile.accounting = false\n\n    return true\n", "\n    return true\n"),
     m("PROF1-reset-returns-false (KILL resetProfiler: true)",
       "    ld.profile.accounting = false\n\n    return true\n", "    ld.profile.accounting = false\n\n    return false\n"),
+]
+
+
+# ---- PROF1, third piece (S16A: invariant_tsc and stopItimer, rows of test/core_lang/test_prof1_tail.jl; since S13PROF1 the start, stop
+# and clock paths of the other two files reach them too) ----
+MUTANTS += [
+    m("PROF1-74 invariant_tsc answers true whatever was found (KILL: statics.tsc_ok preset 0 answers false)",
+      "    return st.tsc_ok == 1\n", "    return true\n", targets=TARGETS),
+    m("PROF1-75 stopItimer acts only when no timer is armed (KILL: the armed row)",
+      "    if st.itimer != -1\n", "    if st.itimer == -1\n", targets=TARGETS),
+    m("PROF1-76 stopItimer treats itimer 0 (ITIMER_REAL) as no timer (KILL: the armed ITIMER_REAL row)",
+      "    if st.itimer != -1\n", "    if st.itimer > 0\n", targets=TARGETS),
+    m("PROF1-77 the itimer starts armed (KILL: the initial -1)",
+      'prof_statics() = prof_statics(-1, -1, "", -1.0, 0.0, -1, C_NULL, C_NULL)',
+      'prof_statics() = prof_statics(-1, -1, "", -1.0, 0.0, 0, C_NULL, C_NULL)', targets=TARGETS, file="src/pl-incl.jl"),
 ]

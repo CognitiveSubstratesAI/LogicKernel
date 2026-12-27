@@ -37,8 +37,20 @@ const GLOB_CURL = 1
 # PORT: pl-glob.c M_IGNCASE
 const M_IGNCASE = 0x01
 
-# ORIGINAL (LB2b): the code points of `s` up to the first NUL, the C string upstream compiles and matches.
-_glob_codes(s::String)::Vector{Int} = Int[Int(c) for c in Iterators.takewhile(!=('\0'), s)]
+# ORIGINAL (LB2b): the code points of `s` up to the first NUL, the C string upstream compiles and matches: the loop over
+# `PL_utf8_code_point`, which answers a byte that starts no valid sequence as itself (a name of a directory in another encoding).
+"The code points of the C string `s`, a byte outside UTF-8 as its own value."
+function _glob_codes(s::String)::Vector{Int}
+    b = codeunits(s)
+    codes = Int[]
+    i = 1
+    while i <= length(b)
+        i, c = utf8_get_char(b, i)
+        c == 0 && break
+        push!(codes, c)
+    end
+    return codes
+end
 
 # ORIGINAL (LB2b): the code point at the 1-based index `i`, 0 beyond the end (the NUL of the C string).
 _glob_at(b::Vector{Int}, i::Int)::Int = (1 <= i <= length(b)) ? b[i] : 0
@@ -47,9 +59,8 @@ _glob_at(b::Vector{Int}, i::Int)::Int = (1 <= i <= length(b)) ? b[i] : 0
 _glob_ubyte(b::Vector{UInt8}, i::Int)::UInt8 = (1 <= i <= length(b)) ? b[i] : 0x00
 
 # PORT: pl-glob.c makeLowerW as _glob_lower
-# DIVERGES: `lowercase(::Char)` (Julia's simple Unicode case mapping) stands in for `PL_tolower`
-# (pl-umap.c), as in `utf8_path_lwr`.
-_glob_lower(c::Int)::Int = c == 0 ? 0 : Int(lowercase(Char(c)))
+# (pl-ctype.h: `toLower` for an ASCII capital, else `PL_tolower`)
+_glob_lower(c::Int)::Int = Int('A') <= c <= Int('Z') ? c + Int('a') - Int('A') : PL_tolower(c)
 
 # PORT: pl-glob.c compile_pattern
 # DIVERGES: `p` is the vector of code points of the pattern and `pos` the 1-based index of the next one;
@@ -97,8 +108,8 @@ function compile_pattern(
                     out[mapsize_at + 1] = length(out) - (mapsize_at + 1)
                     break
                 else
-                    ce = _glob_at(p, pos + 1)
-                    if _glob_at(p, pos) == Int('-') && ce != Int(']')
+                    ce = utf8_peek(p, pos, 1)
+                    if utf8_peek(p, pos, 0) == Int('-') && ce != Int(']')
                         push!(out, GLOB_ANYRANGE)
                         push!(out, c)
                         push!(out, ce)
@@ -158,10 +169,34 @@ end
 function compilePattern(
     ld::PL_local_data, p::Vector{Int}, flags::Int
 )::Union{Nothing, Vector{Int}}
-    out = Int[]
-    compile_pattern(ld, out, p, 1, GLOB_NOCURL, flags) === nothing && return nothing
+    out = initPattern()
+    if compile_pattern(ld, out, p, 1, GLOB_NOCURL, flags) === nothing
+        discardPattern(out)
+        return nothing
+    end
     return out
 end
+
+# PORT: pl-glob.c initPattern
+# DIVERGES: returns the new, empty `compiled_pattern` (the `matchcode` buffer: a `Vector{Int}`) where upstream
+# initialises the struct it is given.
+"A new, empty compiled pattern (pl-glob.c)."
+initPattern()::Vector{Int} = Int[]
+
+# PORT: pl-glob.c discardPattern
+# DIVERGES: empties the vector (upstream frees the buffer and initialises it again).
+"Discard the code of the compiled pattern `cbuf`, leaving it empty (pl-glob.c)."
+function discardPattern(cbuf::Vector{Int})::Nothing
+    empty!(cbuf)
+    return nothing
+end
+
+# PORT: pl-glob.c utf8_peek
+# DIVERGES: the pattern `p` is the vector of code points and `pos` the 1-based index of the current one (upstream:
+# the pointer `p` into the UTF-8 bytes, skipped `n` characters with `utf8_skip_char`): the code point `n`
+# places after `pos`, 0 beyond the end (the NUL of the C string).
+"The code point `n` characters after position `pos` of the pattern `p` (pl-glob.c)."
+utf8_peek(p::Vector{Int}, pos::Int, n::Int)::Int = _glob_at(p, pos + n)
 
 # PORT: pl-glob.c match_pattern
 # DIVERGES: `p` is the compiled pattern with the 1-based index `pi` of the next code, `s` the code points of
@@ -249,13 +284,13 @@ function wildcard_match(
         case_sensitive = vals[1] !== false
     end
     case_sensitive || (mflags |= M_IGNCASE)
-    ptxt = PL_get_text(ld, pattern, CVT_ALL | CVT_EXCEPTION)
-    ptxt === nothing && return false
-    stxt = PL_get_text(ld, string, CVT_ALL | CVT_EXCEPTION)
-    stxt === nothing && return false
-    buf = compilePattern(ld, _glob_codes(text_string(ptxt)), mflags)
+    p = PL_get_chars(ld, pattern, UInt32(CVT_ALL | REP_UTF8 | CVT_EXCEPTION))
+    p === nothing && return false
+    s = PL_get_chars(ld, string, UInt32(CVT_ALL | REP_UTF8 | CVT_EXCEPTION))
+    s === nothing && return false
+    buf = compilePattern(ld, _glob_codes(String(p)), mflags)
     buf === nothing && return false
-    return matchPattern(_glob_codes(text_string(stxt)), buf, mflags)
+    return matchPattern(_glob_codes(String(s)), buf, mflags)
 end
 
 # PORT: pl-glob.c wildcard_match as pl_wildcard_match2_va
@@ -301,17 +336,105 @@ function un_escape(b::Vector{UInt8}, from::Int, to::Int)::String
     return String(out)
 end
 
+# ORIGINAL (S13ENC2): the conversion upstream writes out where a UTF-8 name goes to the system (`PL_canonicalise_text`,
+# then `PL_mb_text(&txt, REP_FN)`), answering the converted bytes as a `String`.
+"The UTF-8 name `name` in the encoding `REP_FN` names, or `nothing` if the locale cannot hold it."
+function _fn_string(name::String)::Union{Nothing, String}
+    txt = PL_chars_t(Vector{UInt8}(codeunits(name)), ncodeunits(name), ENC_UTF8, false)
+    (PL_canonicalise_text(txt) == 1 && PL_mb_text(txt, UInt32(REP_FN))) || return nothing
+    return String(copy(txt.text))
+end
+
 # PORT: pl-glob.c utf8_exists_file
-# DIVERGES: the names are UTF-8 `String`s, which is `REP_FN` in a UTF-8 locale: no conversion.
-"Does the file `name` exist (pl-glob.c)."
-utf8_exists_file(name::String)::Bool = AccessFile(name, ACCESS_EXIST)
+# DIVERGES: the converted name is a `String` holding the bytes. No `PL_STRINGS_MARK`/`RELEASE` and `PL_free_text` (Julia's
+# GC owns the bytes); the Unix branch only.
+"Does the file `name`, a UTF-8 name, exist (pl-glob.c)."
+function utf8_exists_file(name::String)::Bool
+    fn = _fn_string(name)
+    return fn !== nothing && AccessFile(fn, ACCESS_EXIST)
+end
+
+# PORT: pl-glob.c glob_info
+# DIVERGES: the `files` buffer (indices into `strings`) and the `strings` buffer are ONE vector of `String`s, so
+# the index of an entry is its index in `files` (0-based in the functions below, as upstream's); the valid
+# entries are the 0-based `[start, fend)`; `fend` is upstream's `end` (a Julia keyword).
+"The state of `expand`: the names found, the pattern compiled last and the range of the valid entries (pl-glob.c)."
+mutable struct glob_info
+    files::Vector{String}               # files + strings
+    pattern::Vector{Int}                # compiled_pattern
+    start::Int                          # 1-st valid entry of files
+    fend::Int                           # last valid entry of files
+end
+
+# PORT: pl-glob.c mb_add_path
+# DIVERGES: `path` is a `String` holding the bytes of the name; the converted text is added as a UTF-8 `String`. A name the
+# locale cannot convert is dropped. `PL_STRINGS_MARK`/`RELEASE` and `PL_free_text` need no code here (Julia's GC owns the
+# bytes). On Windows upstream calls `utf8_add_path` (its `readdir` emits UTF-8): this is the `#ifndef __WINDOWS__` branch only.
+"Add the name `path`, a readdir name in the locale's multibyte encoding, to the names of `info`, as UTF-8 (pl-glob.c)."
+function mb_add_path(path::String, info::glob_info)::Nothing
+    txt = PL_chars_t(Vector{UInt8}(codeunits(path)), ncodeunits(path), ENC_ANSI, false)
+    PL_canonicalise_text(txt) == 1 || return nothing            # txt.encoding = ENC_ANSI
+    PL_mb_text(txt, REP_UTF8) || return nothing
+    utf8_add_path(String(copy(txt.text)), info)                 # addMultipleBuffer(strings), addBuffer(files), end++
+    return nothing
+end
+
+# PORT: pl-glob.c utf8_add_path
+"Add the name `path` to the names of `info` (pl-glob.c)."
+function utf8_add_path(path::String, info::glob_info)::Nothing
+    push!(info.files, path)
+    info.fend += 1
+    return nothing
+end
+
+# PORT: pl-glob.c expand_str
+# DIVERGES: `at` is the 0-based index of the entry (upstream: an offset into the `strings` buffer).
+"The name at index `at` (pl-glob.c)."
+expand_str(info::glob_info, at::Int)::String = info.files[at + 1]
+
+# PORT: pl-glob.c expand_entry
+"The name of the entry `idx` of `info` (pl-glob.c)."
+expand_entry(info::glob_info, idx::Int)::String = expand_str(info, idx)
+
+# PORT: pl-glob.c free_expand_info
+"Release the names and the pattern of `info` (pl-glob.c)."
+function free_expand_info(info::glob_info)::Nothing
+    empty!(info.files)
+    discardPattern(info.pattern)
+    return nothing
+end
+
+# ORIGINAL (S13DIVFLAG3): `opendir(3)`, the `readdir(3)` loop and `closedir(3)`, which `utf8_opendir` and directory_files/2 write out. Julia's
+# `readdir` is libuv's `scandir`: it sorts the names and leaves `.` and `..` out, upstream answers the order of the directory.
+# `d_name` is at byte 19 of a 64-bit Linux `struct dirent` (`d_ino`, `d_off`, `d_reclen`, `d_type`).
+"The names in the directory `name` (its bytes as the system takes them) in the order `readdir(3)` gives, or `errno` when it cannot be opened."
+function _readdir_names(name::String)::Union{Int, Vector{String}}
+    d = ccall((:opendir, LIBC), Ptr{Cvoid}, (Cstring,), name)
+    d == C_NULL && return Int(Base.Libc.errno())
+    names = String[]
+    while true
+        e = ccall((:readdir, LIBC), Ptr{UInt8}, (Ptr{Cvoid},), d)
+        e == C_NULL && break
+        push!(names, unsafe_string(e + 19))
+    end
+    ccall((:closedir, LIBC), Cint, (Ptr{Cvoid},), d)
+    return names
+end
+
+# PORT: pl-glob.c utf8_opendir
+# DIVERGES: `opendir` and the `readdir` loop are one call: returns the names of the directory `name`, or `nothing`
+# when it cannot be opened; `name` is UTF-8 and is converted to `REP_FN` for the call, the Unix branch only.
+"The entries of the directory `name`, a UTF-8 name, or `nothing` if it cannot be opened (pl-glob.c)."
+function utf8_opendir(name::String)::Union{Nothing, Vector{String}}
+    fn = _fn_string(name)
+    fn === nothing && return nothing
+    names = _readdir_names(fn)
+    return names isa Int ? nothing : names
+end
 
 # PORT: pl-glob.c expand
-# DIVERGES: returns the list of names found, or `nothing` after raising the syntax error of the pattern; the
-# `glob_info` buffers `files`/`strings` are one vector of `String`s, valid between `start` and `fend` as in
-# upstream; `opendir`/`readdir` is `readdir(dir; sort=false)` with the entries `.` and `..` put in front (libuv
-# leaves them out; the result is sorted after, so only the set matters); a directory that cannot be opened is
-# skipped; a name that is not valid UTF-8 is skipped; `PL_handle_signals` is not called.
+# DIVERGES: returns the list of names found, or `nothing` after raising the syntax error of the pattern or when a signal handler
+# raised; the `glob_info` is built here and its valid entries returned.
 """
     expand(ld, pattern) -> Vector{String} or nothing
 
@@ -320,9 +443,8 @@ The files that match the wildcard `pattern`, directory segment by directory segm
 function expand(ld::PL_local_data, pattern::String)::Union{Nothing, Vector{String}}
     mflags = truePrologFlag(ld, PLFLAG_FILE_CASE) ? 0 : Int(M_IGNCASE)
     pat = Vector{UInt8}(codeunits(pattern))
-    files = String[""]                                          # utf8_add_path("", info)
-    start = 0
-    fend = 1
+    info = glob_info(String[], initPattern(), 0, 0)
+    utf8_add_path("", info)
     pos = 1
     while true
         s = pos
@@ -334,9 +456,9 @@ function expand(ld::PL_local_data, pattern::String)::Union{Nothing, Vector{Strin
                 if s > pos                                      # something left and expanded
                     prefix = un_escape(pat, pos, s - 1)
                     prefix_len = ncodeunits(prefix)
-                    last = fend
-                    while start < last
-                        entry = files[start + 1]
+                    last = info.fend
+                    while info.start < last
+                        entry = expand_entry(info, info.start)
                         plen = ncodeunits(entry)
                         if plen + prefix_len + 2 <= PATH_MAX
                             path = entry
@@ -346,14 +468,15 @@ function expand(ld::PL_local_data, pattern::String)::Union{Nothing, Vector{Strin
                             end
                             path *= prefix
                             if last == 1 || utf8_exists_file(path)
-                                push!(files, path)
-                                fend += 1
+                                utf8_add_path(path, info)
                             end
                         end
-                        start += 1
+                        info.start += 1
                     end
                 end
-                return files[(start + 1):fend]
+                found = info.files[(info.start + 1):info.fend]
+                free_expand_info(info)
+                return found
             elseif c == UInt8('[') || c == UInt8('{') || c == UInt8('?') || c == UInt8('*')
                 break                                           # meta characters: expand
             elseif c == UInt8('\\') && _glob_isspecial(_glob_ubyte(pat, s))
@@ -372,33 +495,36 @@ function expand(ld::PL_local_data, pattern::String)::Union{Nothing, Vector{Strin
         prefix = un_escape(pat, pos, head)
         patbuf = un_escape(pat, head, tail)
         prefix_len = ncodeunits(prefix)
+        discardPattern(info.pattern)
         cp = compilePattern(ld, _glob_codes(patbuf), mflags)
-        cp === nothing && return nothing                        # syntax error
+        if cp === nothing                                       # syntax error
+            free_expand_info(info)
+            return nothing
+        end
+        info.pattern = cp
         dot = startswith(patbuf, '.')                           # do dots as well
-        last = fend
-        while start < last
-            current = files[start + 1]
+        last = info.fend
+        while info.start < last
+            current = expand_entry(info, info.start)
             clen = ncodeunits(current)
-            start += 1
+            info.start += 1
             clen + prefix_len + 1 > PATH_MAX && continue
             path = current * prefix
-            names = try
-                readdir(isempty(path) ? "." : OsPath(path); sort=false)
-            catch e
-                e isa Base.IOError || rethrow()
-                continue
-            end
+            names = utf8_opendir(isempty(path) ? "." : OsPath(path))
+            names === nothing && continue
             if !isempty(path) && codeunits(path)[end] != UInt8('/')
                 path *= "/"
             end
-            for name in vcat([".", ".."], names)
-                isvalid(name) || continue
+            for name in names
                 if (dot || codeunits(name)[1] != UInt8('.')) &&
-                    matchPattern(_glob_codes(name), cp, mflags)
+                    matchPattern(_glob_codes(name), info.pattern, mflags)
                     if ncodeunits(path) + ncodeunits(name) + 1 < PATH_MAX
-                        push!(files, path * name)
-                        fend += 1
+                        mb_add_path(path * name, info)                  # #ifdef __WINDOWS__: utf8_add_path
                     end
+                end
+                if PL_handle_signals(ld) < 0
+                    free_expand_info(info)
+                    return nothing
                 end
             end
         end
@@ -408,7 +534,7 @@ function expand(ld::PL_local_data, pattern::String)::Union{Nothing, Vector{Strin
 end
 
 # PORT: pl-glob.c utf8casecmp
-# DIVERGES: compares the code points of two `String`s, `lowercase(::Char)` for `makeLowerW`.
+# DIVERGES: compares the code points of two `String`s.
 "Compare two names ignoring case: negative, zero or positive (pl-glob.c)."
 function utf8casecmp(s1::String, s2::String)::Int
     a = _glob_codes(s1)
@@ -448,9 +574,9 @@ end
 function pl_expand_file_name2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    txt = PL_get_text(ld, PL__t0, CVT_ALL | CVT_EXCEPTION)
-    txt === nothing && return FFALSE
-    s = text_string(txt)
+    bytes = PL_get_chars(ld, PL__t0, UInt32(CVT_ALL | REP_UTF8 | CVT_EXCEPTION))
+    bytes === nothing && return FFALSE
+    s = String(copy(bytes))
     if ncodeunits(s) > PATH_MAX - 1
         PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :max_path_length))
         return FFALSE
@@ -463,15 +589,15 @@ function pl_expand_file_name2_va(
     head = PL_new_term_ref(ld)
     for e in sort_expand(ld, found)
         PL_unify_list(ld, l, head, l) || return FFALSE
-        _unify_atom_chars(ld, head, e) || return FFALSE
+        PL_unify_chars(ld, head, PL_ATOM | Int(REP_UTF8), -1, codeunits(e)) ||
+            return FFALSE
     end
     return PL_unify_nil(ld, l) ? FTRUE : FFALSE
 end
 
 # PORT: pl-glob.c directory_files as pl_directory_files2_va
 # (PRED_IMPL("directory_files", 2, directory_files, 0))
-# DIVERGES: the entries `.` and `..` come first, then the entries `readdir(dir; sort=false)` gives (upstream: the
-# order `readdir(3)` gives); `PL_handle_signals` is not called.
+# DIVERGES: the names are read before the list is made (`_readdir_names`).
 "`directory_files(+Dir, -Files)`: the entries of the directory as a list of atoms (pl-glob.c)."
 function pl_directory_files2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -479,21 +605,20 @@ function pl_directory_files2_va(
     A1, A2 = PL__t0, PL__t0 + 1
     dname = PL_get_file_name(ld, A1, Int(PL_FILE_READ | PL_FILE_OSPATH))
     dname === nothing && return FFALSE
-    names = try
-        readdir(dname; sort=false)
-    catch e
-        e isa Base.IOError || rethrow()
+    names = _readdir_names(dname)
+    if names isa Int
         rc = PL_error(
             ld, "", 0, MSG_ERRNO, ERR_FILE_OPERATION, mk_sym(T, :open),
             mk_sym(T, :directory),
-            A1, -Int(e.code)
+            A1, names
         )
         return rc ? FTRUE : FFALSE
     end
     tail = PL_copy_term_ref(ld, A2)
     head = PL_new_term_ref(ld)
-    for e in vcat([".", ".."], names)
+    for e in names
         PL_put_variable(ld, head)
+        PL_handle_signals(ld) < 0 && return FFALSE
         PL_unify_list(ld, tail, head, tail) || return FFALSE
         _unify_atom_chars(ld, head, e) || return FFALSE
     end

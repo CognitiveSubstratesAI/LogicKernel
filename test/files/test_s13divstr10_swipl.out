@@ -1,0 +1,20 @@
+output_back yes
+error_back yes
+input_back yes
+one_each [0,1,2]-[0,1,2]
+position_kept 3
+redirect_closed "hi"-yes
+pop_empty no-yes
+name_nil yes
+name_atom yes
+name_string 'a b'
+name_none no
+name_int ex(type_error(string,1))
+io_in ex(domain_error(stream,1))
+io_out ex(domain_error(stream,f(x)))
+io_err ex(domain_error(stream,"s"))
+io_mode ex(permission_error(read,stream,user_output))
+sys_in ex(domain_error(stream,1))
+eos ex(domain_error(stream,1))
+eos_mode ex(permission_error(write,stream,user_input))
+count ex(domain_error(stream,1))

@@ -24,24 +24,26 @@
 #     so a mutant of them would survive. LATER: a white-box with a consulted file that defines a predicate in the module.
 #   * addModuleSourceFile's call in declareModule: the module list of a source file is read by no row.
 TS = ["test/core_lang/test_declare_destroy_swipl.jl"]
-TARGETS = TS                                          # the baseline's (mutate_ci.py plan reads TARGETS)
+# `_clear_public!` (S13MODLK) is also reached by the unload and the reload of a file (src/pl-srcfile.jl)
+CLEARS = TS + [
+    "test/files/test_load_swipl.jl",
+    "test/db/test_source_file_swipl.jl",
+    "test/db/test_reload_blocks_swipl.jl",
+    "test/core_lang/test_s13modlk_swipl.jl",
+]
+TARGETS = CLEARS                                      # the baseline's (mutate_ci.py plan reads TARGETS)
 M = "src/pl-modul.jl"
 SF = "src/pl-srcfile.jl"
 MUTANTS = [
     # ── acquireModule / acquireModulePtr ──
     dict(id="MOD5b-A1 acquireModule counts no reference: the destroy releases to -1, the module is never freed (KILL d02, d03, H3)",
          file=M, targets=TS,
-         old="        m.references += 1\n    end\n    return m\n",
-         new="        nothing\n    end\n    return m\n"),
+         old="            m.references += 1\n        end\n        return m\n",
+         new="            nothing\n        end\n        return m\n"),
     dict(id="MOD5b-A2 acquireModule counts the references of the modules that are NOT temporary (KILL d02, d03, H3)",
          file=M, targets=TS,
-         old="    if m !== nothing && sym_key(m.class) == sym_key(mk_sym(T, :temporary))\n        m.references += 1\n",
-         new="    if m !== nothing && sym_key(m.class) != sym_key(mk_sym(T, :temporary))\n        m.references += 1\n"),
-    dict(id="MOD5b-A3 acquireModulePtr counts no reference (EQUIVALENT: nothing calls it)", file=M, targets=TS,
-         old="        m.references += 1\n    end\n    return nothing\n",
-         new="        nothing\n    end\n    return nothing\n",
-         equivalent="acquireModulePtr is ported for completeness (pl-modul.c:208) and has no caller in src/ yet (grep over "
-                    "src/*.jl); the `getTargetModule!` path that will use it is L-later"),
+         old="        if m !== nothing && sym_key(m.class) == sym_key(mk_sym(T, :temporary))\n            m.references += 1\n",
+         new="        if m !== nothing && sym_key(m.class) != sym_key(mk_sym(T, :temporary))\n            m.references += 1\n"),
     # ── unallocModule ──
     dict(id="MOD5b-U1 unallocModule leaves the source module as it is: a destroyed module stays the source module (KILL d02)",
          file=M, targets=TS,
@@ -64,8 +66,8 @@ MUTANTS = [
          new="    if m.references == 1 && (m.flags & M_DESTROYED) != 0\n"),
     dict(id="MOD5b-R4 releaseModule releases the modules that are NOT temporary, not the temporary ones (KILL d02, H3)", file=M,
          targets=TS,
-         old="    if sym_key(m.class) == sym_key(mk_sym(T, :temporary))\n        releaseModule_unlocked(gd, ld, m)\n",
-         new="    if sym_key(m.class) != sym_key(mk_sym(T, :temporary))\n        releaseModule_unlocked(gd, ld, m)\n"),
+         old="    if sym_key(m.class) == sym_key(mk_sym(T, :temporary))\n        PL_LOCK(gd, L_MODULE)\n        try\n            releaseModule_unlocked(gd, ld, m)\n",
+         new="    if sym_key(m.class) != sym_key(mk_sym(T, :temporary))\n        PL_LOCK(gd, L_MODULE)\n        try\n            releaseModule_unlocked(gd, ld, m)\n"),
     # ── destroyModule ──
     dict(id="MOD5b-D1 destroyModule leaves the name in the module table (KILL d01, e01, e02)", file=M, targets=TS,
          old="        delete!(gd.modules.names, m.name)\n",
@@ -78,8 +80,8 @@ MUTANTS = [
          new="    return true\n"),
     dict(id="MOD5b-D4 destroyModule takes the name out only when the table maps it to ANOTHER module (KILL d01, e01)", file=M,
          targets=TS,
-         old="    if get(gd.modules.names, m.name, 0) == m.index ",
-         new="    if get(gd.modules.names, m.name, 0) != m.index "),
+         old="    if get(gd.modules.names, m.name, nothing) === m ",
+         new="    if get(gd.modules.names, m.name, nothing) !== m "),
     # ── '$destroy_module'/1 ──
     dict(id="MOD5b-P1 destroy_module destroys the modules that are NOT temporary and refuses the temporary ones (KILL d01, d05-d07, d10, d11)",
          file=M, targets=TS,
@@ -118,8 +120,8 @@ MUTANTS = [
          old="    if !allow_newfile && module_.file != 0 && module_.file != sf.index\n",
          new="    if allow_newfile && module_.file != 0 && module_.file != sf.index\n"),
     dict(id="MOD5b-C6 declareModule always runs the file-change branch (EQUIVALENT)", file=M, targets=TS,
-         old="    if module_.file != sf.index\n        module_.file = sf.index\n",
-         new="    if true\n        module_.file = sf.index\n",
+         old="            if module_.file != sf.index\n                module_.file = sf.index\n",
+         new="            if true\n                module_.file = sf.index\n",
          equivalent="with the same file the branch stores the same index, and addModuleSourceFile returns at once when the "
                     "module is in the file's list (src/pl-srcfile.jl, the `x === m && return true` loop)"),
     dict(id="MOD5b-C7 declareModule does not record the file (KILL a01, a04, a05)", file=M, targets=TS,
@@ -131,14 +133,14 @@ MUTANTS = [
     dict(id="MOD5b-C10 declareModule abolishes the dynamic predicates too (KILL a21, b04, b05)", file=M, targets=TS,
          old="        if (def.flags & (P_DYNAMIC | P_MULTIFILE | P_FOREIGN)) == 0\n",
          new="        if (def.flags & (P_MULTIFILE | P_FOREIGN)) == 0\n"),
-    dict(id="MOD5b-C11 declareModule does not clear the public table (KILL a22)", file=M, targets=TS,
-         old="empty!(module_.public_)",
+    dict(id="MOD5b-C11 declareModule does not clear the public table (KILL a22)", file=M, targets=CLEARS,
+         old="empty!(m.public_)",
          new="nothing"),
-    dict(id="MOD5b-C12 declareModule does not clear the export order (KILL a19, e03)", file=M, targets=TS,
-         old="empty!(module_.public_order)",
+    dict(id="MOD5b-C12 declareModule does not clear the export order (KILL a19, e03)", file=M, targets=CLEARS,
+         old="empty!(m.public_order)",
          new="nothing"),
     dict(id="MOD5b-C13 declareModule does not set the super module (KILL b02, b05, b06)", file=M, targets=TS,
-         old="    rc = setSuperModule(gd.modules, ld, module_, lookupModule(gd, super))\n",
+         old="    rc = setSuperModule(gd.modules, ld, module_, smod)\n",
          new="    rc = true\n"),
     # ── '$declare_module'/6 ──
     dict(id="MOD5b-W1 declare_module passes the super where the class goes and the class where the super goes (KILL a01, b02)",
@@ -157,10 +159,10 @@ MUTANTS = [
          new="    if false "),
     dict(id="MOD5b-M2 the abolish leaves the old definition shared once too often (KILL H3: ss.definition.shared == 1)", file="src/pl-proc.jl",
          targets=TS,
-         old="        proc.definition = ndef\n        resetProcedure!(gd, proc, true)\n        unshareDefinition(def)\n",
-         new="        proc.definition = ndef\n        resetProcedure!(gd, proc, true)\n"),
+         old="            ATOMIC_ADD(m, Val(:code_size), SIZEOF_DEFINITION)                # ATOMIC_ADD(&module->code_size, sizeof(*ndef))\n            resetProcedure!(gd, proc, true)\n            if unshareDefinition(def) == 0                  # odef: nothing shares the link's old definition any more\n                lingerDefinition(gd, def)\n            end\n",
+         new='            ATOMIC_ADD(m, Val(:code_size), SIZEOF_DEFINITION)                # ATOMIC_ADD(&module->code_size, sizeof(*ndef))\n            resetProcedure!(gd, proc, true)\n'),
     dict(id="MOD5b-M4 the fresh definition counts no sharer where upstream's newDefinition sets 1 (KILL H3: p5.definition.shared == 1)",
          file="src/pl-proc.jl", targets=TS,
-         old="cd, 0, m.index, 1           # newDefinition: shared 1",
-         new="cd, 0, m.index, 0           # newDefinition: shared 1"),
+         old="cd, 0, m.index, 1               # def->shared = 1",
+         new="cd, 0, m.index, 0               # def->shared = 1"),
 ]

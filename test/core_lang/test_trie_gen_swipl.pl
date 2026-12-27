@@ -168,3 +168,10 @@ t52(R) :- abolish_all_tables, ( k4q(_) -> true ; true ), ( k4q(_) -> true ; true
 :- table s4q/1.
 s4q(_) :- '$tbl_variant_table'(0, user:s4q(_), T, _, _, _), nb_setval(s4_trie, T), ( trie_gen_compiled(T, _) -> true ; true ), fail.
 t53(R) :- abolish_all_tables, ( s4q(_) -> true ; true ), nb_getval(s4_trie, T), '$trie_property'(T, discarded(D)), R = D.
+% t54 (TRIE-CELL-FIX-1): a key t(List, N) whose List is a palindrome of N/2 shared variables (test_trie.pl shared_list/2), inserted and enumerated for N around the depth
+% check of trie_lookup_abstract (pl-trie.c:1822: `++compounds == 1000 && add && !is_acyclic(p)`, reached at the 999th list cell while the variables hold their numbers).
+% The answer per N: the number of keys enumerated, whether the key is a variant of the original, and the variables left in the original (its cells are restored).
+shl(N, t(L, N)) :- length(L, N), reverse(L, R), R = L.
+shl_row(N, N-Res) :- shl(N, K), trie_new(T), trie_insert(T, K, v), findall(G, trie_gen(T, G), Gs), length(Gs, Len),
+    ( Gs = [G1], G1 =@= K -> V = variant ; V = other ), term_variables(K, Vs), length(Vs, NV), Res = Len-V-NV.
+t54(R) :- findall(Row, ( member(N, [998, 999, 1000, 1001, 1500]), shl_row(N, Row) ), R).

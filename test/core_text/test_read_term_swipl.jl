@@ -13,8 +13,8 @@
 #     there, src/pl-read.jl);
 #   * THE ENTRY POINTS: term_to_atom/2 and term_string/2 on every text a term can hold (atom,
 #     string, number, code and character lists, `[]`) and their errors; atom_to_term/3's bindings;
-#   * THE REFUSALS (R1's decision): a quasi-quotation — `NotPortedError` where swipl calls its syntax
-#     hook (a dict is read since RDDICT, compared with swipl). A float's text (format_float) since R1e's floats; the write
+#   * A quasi-quotation was refused (R1's decision) and is read since QQREAD (the errors of the texts without the option here; the option,
+#     the hook and `$qq_open/2`: test_quasi_quotation_swipl.jl); a dict is read since RDDICT, compared with swipl. A float's text (format_float) since R1e's floats; the write
 #     direction is R1e's (test_write_swipl.jl).
 using Test, LogicKernel, Random
 const LK = LogicKernel
@@ -254,6 +254,22 @@ end
     @test !LK.unquoted_atom(mk_nil(_TR))           # a reserved symbol is no text atom
 end
 
+@testset "SkipAtomIdCont / truePrologFlagNoLD: allow_dot_in_atom keeps a `.` before an identifier character (pl-read.c)" begin
+    # swipl 10.1.20, flag allow_dot_in_atom=true (queried 2026-12-07): term_to_atom(T,'a.b.c') -> a.b.c (one atom),
+    # 'a.1' -> a.1, 'a. b' -> a, 'a.' -> a, 'a.b.' -> a.b; flag false (default): the `.` ends the atom.
+    ld = LK.PL_local_data{_TR}(LK.PL_global_data{_TR}())
+    bytes(s) = Vector{UInt8}(codeunits(s))
+    @test !LK.truePrologFlagNoLD_read(ld, LK.PLFLAG_DOT_IN_ATOM)
+    @test LK.SkipAtomIdCont(bytes("a.b.c"), 2, ld) == 2          # flag clear: the `.` ends the atom
+    LK.setPrologFlagMask!(ld, LK.PLFLAG_DOT_IN_ATOM)
+    @test LK.truePrologFlagNoLD_read(ld, LK.PLFLAG_DOT_IN_ATOM)
+    @test LK.SkipAtomIdCont(bytes("a.b.c"), 2, ld) == 6          # flag set: `.b` and `.c` stay in
+    @test LK.SkipAtomIdCont(bytes("a.1"), 2, ld) == 4            # a digit is an identifier character
+    @test LK.SkipAtomIdCont(bytes("a."), 2, ld) == 2             # a trailing `.` stays out
+    @test LK.SkipAtomIdCont(bytes("a.b."), 2, ld) == 4
+    @test LK.SkipAtomIdCont(bytes("a. b"), 2, ld) == 2           # the `.` is the full stop
+end
+
 if _TR_SWIPL !== nothing
     @testset "term_to_atom/2 == swipl: the hand corpus, the variables' order, the errors" begin
         ours = [_tr_read(t) for t in _TR_CORPUS]
@@ -268,11 +284,11 @@ if _TR_SWIPL !== nothing
         @test count(startswith("err "), ours) > 60 && count(startswith("c"), ours) > 120
     end
 
-    @testset "dict syntax is read (RDDICT); a quasi-quotation is still refused" begin
+    @testset "dict syntax is read (RDDICT); a quasi-quotation is read (QQREAD)" begin
         # swipl reads a dict (`a{}`) or raises a syntax error inside one (`-{a}`: colon_expected): since RDDICT
         # (src/pl-read.jl `read_dict_start`) the kernel answers the same, term and error ball compared with
-        # swipl's. The refusal list moved to the quasi-quotations alone: a complete one calls its Prolog
-        # syntax hook (`{|x||y|}`) — NotPortedError (src/pl-read.jl `start_pframe`), never a misread
+        # swipl's. Since QQREAD a quasi-quotation is read as well (`read_qq_start`): `x/4` is no quasi-quotation
+        # syntax in `user`, so each of the texts below is a syntax error whose ball is compared with swipl's.
         # the driver's `enc/1` cannot write a dict (`compound_name_arity/3` raises on one), so: the two syntax
         # errors are compared as whole balls, the four dicts by "swipl reads a dict" against "the kernel's
         # term is the dict compound" (their contents are the rows of test_read_dict_swipl.jl, compared there)
@@ -295,11 +311,19 @@ if _TR_SWIPL !== nothing
             split(chomp(read(pipeline(`swipl -q $f`; stderr=devnull), String)), '\n')
         end
         @test theirs_d == fill("dict", length(dicts))
-        texts = ["{|a}", "{|x||y|}", "f({|x||y|})"]
+        # swipl 10.1.20 answers (read from it with term_to_atom/2): `{|a}` cannot_start_term; `{|x||y|}`, `f({|x||y|})`,
+        # `{|x||}` unknown_quasi_quotation_syntax(x, user); `{|x(1)||y|}` the same with x(1); `{|user:x||y|}` with user:x;
+        # `{|1||y|}` invalid_quasi_quotation_syntax(1); `{|X||y|}` invalid_quasi_quotation_syntax(_); `{|x||y}`
+        # end_of_file_in_quasi_quotation; `{|x|y|}` double_bar_expected.
+        texts = [
+            "{|a}", "{|x||y|}", "f({|x||y|})", "{|x||}", "{|x||y}", "{|1||y|}", "{|X||y|}",
+            "{|x(1)||y|}", "{|x|y|}", "{|user:x||y|}"
+        ]
         ours = [_tr_read(t) for t in texts]
         theirs = _tr_swipl_read(texts)
-        @test all(==("NOTPORTED"), ours)
-        @test all(s -> s != "NOTPORTED", theirs)
+        @test all(startswith("err "), theirs)                   # the oracle answers an error for each: a non-empty side
+        @test all(startswith("err "), ours)
+        _tr_compare(texts, ours, theirs)
     end
 
     @testset "`\$` is an operator: boot/topvars.pl's op(1, fx, \$) in `user` is loaded" begin
@@ -576,6 +600,18 @@ a6 :- catch(( atom_to_term('g', T, B) -> enc(T-B) ; write(fails) ), E, (write('e
                 reinterpret(UInt64, Float64(lk_value(ans[1]))) ==
                   reinterpret(UInt64, f)
         end
+    end
+    @testset "allow_dot_in_atom == swipl: a dotted atom is one atom, a full stop still ends the text" begin
+        # the flag is set on a database of its own; swipl's driver sets it in its prelude
+        gd = LK.PL_global_data{_TR}()
+        ld = LK.PL_local_data{_TR}(gd)
+        LK.setPrologFlagMask!(ld, LK.PLFLAG_DOT_IN_ATOM)
+        texts = ["a.b.c", "a.1", "a. b", "a.", "a.b.", "f(a.b,c.d)", "ab.cd"]
+        ours = [_tr_read(t; gd=gd, ld=ld) for t in texts]
+        prelude = ":- set_prolog_flag(allow_dot_in_atom, true).\n"
+        theirs = _tr_swipl_read(texts; prelude=prelude)
+        @test !any(==("NOTPORTED"), ours)
+        _tr_compare(texts, ours, theirs; label=" (allow_dot_in_atom)")
     end
 elseif _TR_SWIPL_REQUIRED
     error(

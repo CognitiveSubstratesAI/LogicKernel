@@ -5,7 +5,7 @@
 # the installed swipl, scratch files q1.pl / q2.pl of the lane, each row names the goal), else the C text at the pin 18168e62 (src/pl-funct.c
 # :534 `((size_t)2<<MSB(highest))*sizeof(FunctorDef) + highest*sizeof(struct functorDef)`, 8 and 40 bytes: next, functor, name, arity of 8 bytes
 # and `unsigned flags` padded; os/pl-glob.c :753 compareBagEntries `strcmp` or `utf8casecmp`; pl-zip.c Sseek_zip_entry `errno = ESPIPE; return -1`).
-# `$needs_quotes/1` and `$put_quoted/4` are NOT registered in the kernel (the pin step does), so the Julia functions are called with term
+# `$needs_quotes/1` and `$put_quoted/4` are registered; these rows call the Julia functions with term
 # references, and a raised error is read from `PL_exception(ld, 0)`.
 # test/core_lang/test_leftrows12.jl. NOT RUN when written (edit-only lane).
 using Test, LogicKernel

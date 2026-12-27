@@ -33,6 +33,8 @@
 #     compileClause made the clause for: TL-M14 makes it for the shared one, whose list is empty); tl37 `dynamic` cleared on the shared definition after the
 #     instance exists, then `assertz/1` and `predicate_property(_, dynamic)` answer `no` (assert_term reads the thread's instance at pl-comp.c:4972, which is
 #     still dynamic; TL-M17 reads the shared one, finds it static and makes it dynamic again).
+#   * Rows tl38-tl40 (S13BRK2), swipl 10.1.20: the supervisor S_THREAD_LOCAL (pl-vmi.c:3499). tl38 `'$fetch_vm'/4` reads `s_thread_local` before a call, after one
+#     and after an assert; tl39 clauses added after the first call, called from two threads; tl40 `call/1`, a rule, and a call after retract/1.
 #   * UNVERIFIED on the kernel (nothing was compiled when these rows were written, edit-only step): every kernel answer; the gate decides. The swipl lines are
 #     written by swipl 10.1.20 (the rows tl25-tl31 by a driver run of the same text, `swipl -q` with `LC_ALL=C`, twice, byte-identical).
 #   * CHECKLIST: when the gate shows tl23 exact, `_TLO_VM_PENDING` empties, the disjunction goes (`_tlo_expected` returns the oracle's line for every row), and the
@@ -267,6 +269,18 @@ const _TLO_CASES = [
     (
         "tl37",
         raw"thread_local(tl37/1), assertz(tl37(1)), '$set_predicate_attribute'(tl37(_), dynamic, false), assertz(tl37(2)), ( predicate_property(tl37(_), dynamic) -> R = yes ; R = no )"
+    ),
+    (
+        "tl38",
+        raw"thread_local(tl38/1), '$fetch_vm'(tl38/1, 0, N0, V0), ( tl38(_) -> C = yes ; C = no ), '$fetch_vm'(tl38/1, 0, N1, V1), assertz(tl38(1)), findall(X, tl38(X), L), '$fetch_vm'(tl38/1, 0, N2, V2), R = r(N0-V0, C, N1-V1, L, N2-V2)"
+    ),
+    (
+        "tl39",
+        raw"thread_local(tl39/1), \+ tl39(_), assertz(tl39(1)), findall(X, tl39(X), L1), assertz(tl39(2)), thread_self(Me), thread_create((findall(X, tl39(X), A), assertz(tl39(9)), findall(X, tl39(X), B), assertz(tl39(10)), findall(X, tl39(X), C), thread_send_message(Me, got(A, B, C))), Id, []), thread_get_message(got(A1, B1, C1)), thread_join(Id, _), findall(X, tl39(X), L2), R = r(L1, A1, B1, C1, L2)"
+    ),
+    (
+        "tl40",
+        raw"thread_local(tl40/1), assertz(tl40(1)), assertz(tl40(2)), G = tl40(Y), findall(Y, call(G), L1), assertz((tl40(X) :- X = 3)), findall(X, (tl40(X), X > 1), L2), retract(tl40(1)), findall(X, tl40(X), L3), '$fetch_vm'(tl40/1, 0, _, V), R = r(L1, L2, L3, V)"
     )
 ]
 
@@ -308,7 +322,10 @@ const _TLO_SWIPL = [
     "t_tl34 c[116,95,116,108,51,52]/1(c[91,124,93]/2(i2,nil))",
     "t_tl35 c[116,95,116,108,51,53]/1(c[45]/2(c[116,108,51,53]/1(i2),a[116,114,117,101]))",
     "t_tl36 c[116,95,116,108,51,54]/1(i2)",
-    "t_tl37 c[116,95,116,108,51,55]/1(a[110,111])"
+    "t_tl37 c[116,95,116,108,51,55]/1(a[110,111])",
+    "t_tl38 c[116,95,116,108,51,56]/1(c[114]/5(c[45]/2(i1,a[115,95,116,104,114,101,97,100,95,108,111,99,97,108]),a[110,111],c[45]/2(i1,a[115,95,116,104,114,101,97,100,95,108,111,99,97,108]),c[91,124,93]/2(i1,nil),c[45]/2(i1,a[115,95,116,104,114,101,97,100,95,108,111,99,97,108])))",
+    "t_tl39 c[116,95,116,108,51,57]/1(c[114]/5(c[91,124,93]/2(i1,nil),nil,c[91,124,93]/2(i9,nil),c[91,124,93]/2(i9,c[91,124,93]/2(i10,nil)),c[91,124,93]/2(i1,c[91,124,93]/2(i2,nil))))",
+    "t_tl40 c[116,95,116,108,52,48]/1(c[114]/4(c[91,124,93]/2(i1,c[91,124,93]/2(i2,nil)),c[91,124,93]/2(i2,c[91,124,93]/2(i3,nil)),c[91,124,93]/2(i2,c[91,124,93]/2(i3,nil)),a[115,95,116,104,114,101,97,100,95,108,111,99,97,108]))"
 ]
 
 
@@ -421,7 +438,10 @@ end
         "tl34",
         "tl35",
         "tl36",
-        "tl37"
+        "tl37",
+        "tl38",
+        "tl39",
+        "tl40"
     ]
         @test !(id in _TLO_VM_PENDING)                  # exact: no disjunction
     end
@@ -475,6 +495,11 @@ end
     @test ld.exception_term == 0
     @test nd.local_ !== nothing
     @test (nd.flags & (both | tl)) == (both | tl)
+    # def->codes = SUPERVISOR(thread_local): the shared block, which stays when the thread has made its instance
+    @test nd.codes === nd.code_data.thread_local && isempty(nd.codes_crefs)
+    @test nd.codes == LK.code[LK.S_THREAD_LOCAL, LK.I_EXIT]
+    @test LK.getLocalProcDefinition(gd, ld, nd).codes === nd.code_data.dynamic
+    @test nd.codes === nd.code_data.thread_local
     # a predicate that is not dynamic and has no clause (flags 0): every one of the four bits comes from this call alone. `nd` above is
     # dynamic already, so it holds P_DYNAMIC|P_TRANSACT before the call: a body that leaves P_TRANSACT out (TL-M7, `P_DYNAMIC | P_VOLATILE |
     # P_THREAD_LOCAL`) keeps `nd` passing and fails this row (pl-proc.c:3799-3828, set(def, P_DYNAMIC|P_TRANSACT|P_VOLATILE|P_THREAD_LOCAL))

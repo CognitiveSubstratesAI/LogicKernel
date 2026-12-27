@@ -55,7 +55,7 @@ function _oput(ld, vs::_OT...)
     return t
 end
 "Whether term reference `r` holds a reference to an unbound cell (nothing bound it)."
-_ofree(ld, r) = LK.isRef(ld.slots[r + 1]) && ld.gstack[LK.unRef(ld.slots[r + 1])] == 0
+_ofree(ld, r) = LK._deref_loc(ld, -(r + 1))[1] == LK.DU_CELL
 _octx() = LK.foreign_context{_OT}(LK.FRG_FIRST_CALL, UInt(0), nothing)
 "`unify_with_occurs_check(A1, A2)` on two consecutive term references from `t`."
 _ouwoc(ld, t) = LK.pl_unify_with_occurs_check2_va(ld, t, 2, _octx()) == LK.FTRUE

@@ -17,7 +17,7 @@
 # evidence/EV1/handoff.md with the step that owns it (breakpoints DBG1, threads TH1, tabling TAB1, source reload, transactions).
 #
 # DIVERGES (representation only, flagged to the audit): an event list is a vector in the order the handlers are called
-# (upstream's head/tail chain and its lock: one thread); a closure is kept as the term's record (`fastheap_term`);
+# (upstream's head/tail chain; `LOCK_LIST` is the list's `lock`); a closure is a `fastheap_term`;
 # `event_type.location` names the field of `GD->event.hook` (upstream: a pointer, or an offset into the local data).
 
 # PORT: pl-event.c event_type
@@ -34,13 +34,8 @@ end
 
 # PORT: pl-event.c PL_events
 # DIVERGES: the sentinel `{0}` is not kept; `erase` and `break` repeat per event id (a name resolves to its FIRST row), in upstream's
-# order. The kernel is the build MULTI_THREADED=OFF, ENGINES=OFF (src/os/pl-prologflag.jl:45-47; audit D-0716 item 7, TH1a), so the
-# table has the NINE rows of pl-event.c:81-89. The three rows of `#ifdef O_ENGINES` (pl-event.c:90-93: `thread_start`, `thread_exit`,
-# `this_thread_exit`) are not compiled: `get_event_listp` finds no row for such a NAME and ends in `PL_domain_error("event", type)`
-# (pl-event.c:235), as for any unknown event; the threaded oracle accepts them (test/core_lang/test_event_threads_off_swipl.jl).
-# The `PLEV_THREAD_*` ids stay (pl-event.h:52-54 is not conditional); the `onthreadstart`/`onthreadexit` fields of the lists and of the
-# local data are inside `#ifdef O_ENGINES` upstream (pl-global.h:307-310, :705-707) and are kept here as fields that are never set (a
-# struct change is not worth the dead fields).
+# order. The three rows of `#ifdef O_ENGINES` (pl-event.c:90-93: `thread_start`, `thread_exit`, `this_thread_exit`) are compiled since
+# S13THX, when pl-thread.c's raise sites were written (the kernel has engines and threads).
 "The events `prolog_listen/2,3` accepts (pl-event.c `PL_events`): the index in the table is the event's id plus one."
 const PL_events = (
     event_type(PLEV_ABORT, :abort, 0, false, :onabort),
@@ -51,7 +46,10 @@ const PL_events = (
     event_type(PLEV_NOBREAK, :break, 3, false, :onbreak),
     event_type(PLEV_RETRACTNOBREAK, :break, 3, false, :onbreak),
     event_type(PLEV_FRAMEFINISHED, :frame_finished, 1, false, :onframefinish),
-    event_type(PLEV_UNTABLE, :untable, 1, false, :onuntable)
+    event_type(PLEV_UNTABLE, :untable, 1, false, :onuntable),
+    event_type(PLEV_THREAD_START, :thread_start, 1, false, :onthreadstart),
+    event_type(PLEV_THREAD_EXIT, :thread_exit, 1, false, :onthreadexit),
+    event_type(PLEV_THIS_THREAD_EXIT, :this_thread_exit, 0, true, :onthreadexit)
 )
 
 # PORT: pl-event.h event_list_location as event_location
@@ -76,6 +74,8 @@ function event_list_at(
     loc_ === :onerase && return h.onerase
     loc_ === :onbreak && return h.onbreak
     loc_ === :onframefinish && return h.onframefinish
+    loc_ === :onthreadstart && return h.onthreadstart
+    loc_ === :onthreadexit && return h.onthreadexit
     return h.onuntable
 end
 
@@ -102,6 +102,10 @@ function event_list_set!(
             h.onbreak = list
         elseif loc_ === :onframefinish
             h.onframefinish = list
+        elseif loc_ === :onthreadstart
+            h.onthreadstart = list
+        elseif loc_ === :onthreadexit
+            h.onthreadexit = list
         else
             h.onuntable = list
         end
@@ -110,15 +114,17 @@ function event_list_set!(
 end
 
 # PORT: pl-event.c link_event
-# DIVERGES: the list is a vector (no lock): the first handler is the first element.
+# DIVERGES: the list is a vector: the first handler is the first element.
 "Add the callback `cb` at the end (`last`) or the start of `list` (pl-event.c)."
 function link_event(
     list::event_list{T, D}, cb::event_callback{T, D}, last::Bool
 )::Bool where {T, D}
-    if last
-        push!(list.callbacks, cb)
-    else
-        pushfirst!(list.callbacks, cb)
+    @lock list.lock begin                       # LOCK_LIST(list)
+        if last
+            push!(list.callbacks, cb)
+        else
+            pushfirst!(list.callbacks, cb)
+        end
     end
     return true
 end
@@ -145,8 +151,7 @@ function get_callback(
 end
 
 # PORT: pl-event.c add_event_hook
-# DIVERGES: the list is a vector (`link_event`); upstream's loop over the named callbacks leaves the list locked after a
-# replacement (no lock here); a predicate listener's procedure is `PL_predicate("call", argc+1, "system")` as `lookupProcedure`.
+# DIVERGES: the list is a vector (`link_event`), its lock is given back at every return; a predicate listener's procedure is `PL_predicate("call", argc+1, "system")` as `lookupProcedure`.
 "Register the closure `closure` as a listener of an event of `argc` arguments in `list`, replacing the one of the same `name` (pl-event.c)."
 function add_event_hook(
     gd::PL_global_data{T}, ld::PL_local_data{T}, list::event_list{T, definition{T}},
@@ -157,16 +162,19 @@ function add_event_hook(
     ok || return false
 
     if name !== nothing
-        for ev in list.callbacks
-            if event_name_is(ev.name, name) && ev.function_ == 0
-                r = ev.closure
-                ev.closure = term_to_fastheap(ld, closure)
-                r === nothing || free_fastheap(r)
-                return true
+        @lock list.lock begin                   # LOCK_LIST(list)
+            for ev in list.callbacks
+                if event_name_is(ev.name, name) && ev.function_ == 0
+                    r = ev.closure
+                    ev.closure = term_to_fastheap(ld, closure)
+                    r === nothing || free_fastheap(ld, r)
+                    return true
+                end
             end
         end
     end
 
+    name === nothing || _registered_atom_word!(gd.atoms, gd.atom_symbols, name)   # free_event_callback unregisters
     cb = event_callback{T, definition{T}}(name, m, nothing, 0, nothing, argc, UInt32(0))
     pname = PL_get_atom(ld, t)
     if pname !== nothing
@@ -183,30 +191,41 @@ end
 # DIVERGES: the list is an `event_location` (see `event_list_at`) and the database and local data are arguments; `func` is a Julia
 # callable and `closure` any value (`event_function`), kept in `gd.event_hook.functions` for the database's life (upstream's `PL_malloc`ed
 # callback holds the pointers: `free_event_callback` frees the callback only); the callback's module and procedure are NULL (0, `nothing`).
+# As the C: the name takes no reference here, and `free_event_callback` unregisters it.
 "Register the C function `func` with `closure` as a listener at `loc`, first or `last`, taking `argc` event arguments (pl-event.c)."
 function register_event_function(
     gd::PL_global_data{T}, ld::PL_local_data{T}, loc::event_location{T},
     name::Union{Nothing, T}, last::Bool, func, closure, argc::Int, flags::UInt32
 )::Bool where {T}
-    fns = gd.event_hook.functions
-    push!(fns, event_function(func, closure))
-    cb = event_callback{T, definition{T}}(
-        name, 0, nothing, length(fns), nothing, argc, flags
-    )
+    PL_LOCK(gd, L_EVHOOK)                       # the vector is the database's: two threads may register at once
+    index = try
+        length(push!(gd.event_hook.functions, event_function(func, closure)))
+    finally
+        PL_UNLOCK(gd, L_EVHOOK)
+    end
+    cb = event_callback{T, definition{T}}(name, 0, nothing, index, nothing, argc, flags)
     return link_event(get_event_list!(gd, ld, loc), cb, last)
 end
 
 # PORT: pl-event.c get_event_list
-# DIVERGES: the list's place is an `event_location`; no `L_EVHOOK` lock (no threads).
+# DIVERGES: the list's place is an `event_location`.
 "The event list at `loc`, made empty when it is NULL (pl-event.c)."
 function get_event_list!(
     gd::PL_global_data{T}, ld::PL_local_data{T}, loc::event_location{T}
 )::event_list{T, definition{T}} where {T}
     l = event_list_at(gd, ld, loc)
     l === nothing || return l
-    l = event_list{T, definition{T}}()
-    event_list_set!(gd, ld, loc, l)
-    return l
+    PL_LOCK(gd, L_EVHOOK)
+    try
+        l = event_list_at(gd, ld, loc)          # another thread may have made it
+        if l === nothing
+            l = event_list{T, definition{T}}()
+            event_list_set!(gd, ld, loc, l)
+        end
+        return l
+    finally
+        PL_UNLOCK(gd, L_EVHOOK)
+    end
 end
 
 # PORT: pl-event.c register_event_hook
@@ -316,12 +335,22 @@ function pl_prolog_listen3_va(
 end
 
 # PORT: pl-event.c free_event_callback
-# DIVERGES: nothing to free (Julia's garbage collector; upstream frees the closure's cells and unregisters the name atom).
+# DIVERGES: the database is an argument, the local or the global data (its atom table and its record store); `PL_free` is the
+# garbage collector's.
 "Free the callback `cb` (pl-event.c)."
-function free_event_callback(cb::event_callback)::Nothing
+function free_event_callback(
+    db::Union{PL_local_data{T}, PL_global_data{T}}, cb::event_callback{T}
+)::Nothing where {T}
+    name = cb.name
+    if name !== nothing
+        PL_unregister_atom(
+            db.atoms, _uncounted_atom_word!(db.atoms, db.atom_symbols, name),
+            db isa PL_local_data{T} ? db : nothing
+        )
+    end
     clo = cb.closure
     if cb.function_ == 0 && clo !== nothing
-        free_fastheap(clo)
+        free_fastheap(db, clo)
     end
     return nothing
 end
@@ -354,32 +383,34 @@ function prolog_unlisten(
         proc = resolveProcedure(gd, name, argc, gd.modules[m])
     end
 
-    cbs = list.callbacks
-    i = 1
-    while i <= length(cbs)
-        ev = cbs[i]
-        delete = false
-        if ev.function_ == 0
-            if proc !== nothing
-                if (ev.procedure::Procedure{T}).definition === proc.definition
-                    delete = true
-                end
-            elseif (clo = ev.closure) !== nothing
-                if put_fastheap(ld, clo, tmp) && PL_unify(ld, A2, tmp)
-                    delete = true
-                elseif PL_exception(ld, 0) != 0
-                    PL_close_foreign_frame(ld, fid)
-                    return false
-                else
-                    PL_rewind_foreign_frame(ld, fid)
+    @lock list.lock begin                       # LOCK_LIST(list)
+        cbs = list.callbacks
+        i = 1
+        while i <= length(cbs)
+            ev = cbs[i]
+            delete = false
+            if ev.function_ == 0
+                if proc !== nothing
+                    if (ev.procedure::Procedure{T}).definition === proc.definition
+                        delete = true
+                    end
+                elseif (clo = ev.closure) !== nothing
+                    if put_fastheap(ld, clo, tmp) && PL_unify(ld, A2, tmp)
+                        delete = true
+                    elseif PL_exception(ld, 0) != 0
+                        PL_close_foreign_frame(ld, fid)
+                        return false
+                    else
+                        PL_rewind_foreign_frame(ld, fid)
+                    end
                 end
             end
-        end
-        if delete
-            deleteat!(cbs, i)
-            free_event_callback(ev)
-        else
-            i += 1
+            if delete
+                deleteat!(cbs, i)
+                free_event_callback(ld, ev)
+            else
+                i += 1
+            end
         end
     end
 
@@ -408,7 +439,7 @@ function destroy_event_list!(
     if list !== nothing
         event_list_set!(gd, ld, loc, nothing)
         for cb in list.callbacks
-            free_event_callback(cb)
+            free_event_callback(ld, cb)
         end
     end
     return nothing
@@ -417,12 +448,14 @@ end
 # PORT: pl-event.c destroy_event_list as destroy_event_list!
 # (on a predicate's list)
 "Remove the event list of the definition `def` (`unallocDefinition`, `resetProcedure`: pl-proc.c)."
-function destroy_event_list!(def::definition{T})::Nothing where {T}
+function destroy_event_list!(
+    db::Union{PL_local_data{T}, PL_global_data{T}}, def::definition{T}
+)::Nothing where {T}
     list = def.events
     if list !== nothing
         def.events = nothing                            # *listp = NULL
         for cb in list.callbacks
-            free_event_callback(cb)
+            free_event_callback(db, cb)
         end
     end
     return nothing
@@ -430,11 +463,11 @@ end
 
 # PORT: pl-event.c destroy_event_list as destroy_event_list!
 # (on a predicate's list, with the database and local data)
-"The method of `destroy_event_list!` that takes the database and the local data; the predicate's list needs neither."
+"The method of `destroy_event_list!` that takes the database and the local data; the local data frees the callbacks."
 function destroy_event_list!(
     gd::PL_global_data{T}, ld::PL_local_data{T}, def::definition{T}
 )::Nothing where {T}
-    return destroy_event_list!(def)
+    return destroy_event_list!(ld, def)
 end
 
 # PORT: pl-event.c cleanupEvents
@@ -445,6 +478,17 @@ function cleanupEvents(gd::PL_global_data{T}, ld::PL_local_data{T})::Nothing whe
         et.local_ || destroy_event_list!(gd, ld, event_location{T}(et.id, nothing))
     end
     return nothing
+end
+
+# ORIGINAL: upstream's callback holds the function and its closure; here it holds their index (see `register_event_function`).
+"The function and closure a callback names by the index `i`, read under the lock `register_event_function` adds them with."
+function _event_function(gd::PL_global_data, i::Int)::event_function
+    PL_LOCK(gd, L_EVHOOK)
+    try
+        return gd.event_hook.functions[i]
+    finally
+        PL_UNLOCK(gd, L_EVHOOK)
+    end
 end
 
 # PORT: pl-event.c call_event_list
@@ -461,61 +505,63 @@ function call_event_list(
     rc = true
 
     if list !== nothing
-        for ev in copy(list.callbacks)
-            if ev.function_ != 0
-                # `functions` holds `event_function{F, C}` of every `F`, `C` (upstream's `(*function)(closure)`): the callable is `Any` here and
-                # `invokelatest` is the call on it, no runtime dispatch of this method (JET)
-                f = gd.event_hook.functions[ev.function_]
-                if (ev.flags & EV_CALLBACK_VOID) != 0
-                    @assert argc >= ev.argc
-                    if ev.argc == 0
-                        Base.invokelatest(f.fn, gd, ld, f.closure)
-                    elseif ev.argc == 1
-                        Base.invokelatest(f.fn, gd, ld, f.closure, argv + 1)
-                    elseif ev.argc == 2
-                        Base.invokelatest(f.fn, gd, ld, f.closure, argv + 1, argv + 2)
+        @lock list.lock begin                   # LOCK_LIST(list), held over the calls
+            for ev in copy(list.callbacks)
+                if ev.function_ != 0
+                    # `functions` holds `event_function{F, C}` of every `F`, `C` (upstream's `(*function)(closure)`): the callable is `Any` here and
+                    # `invokelatest` is the call on it, no runtime dispatch of this method (JET)
+                    f = _event_function(gd, ev.function_)
+                    if (ev.flags & EV_CALLBACK_VOID) != 0
+                        @assert argc >= ev.argc
+                        if ev.argc == 0
+                            Base.invokelatest(f.fn, gd, ld, f.closure)
+                        elseif ev.argc == 1
+                            Base.invokelatest(f.fn, gd, ld, f.closure, argv + 1)
+                        elseif ev.argc == 2
+                            Base.invokelatest(f.fn, gd, ld, f.closure, argv + 1, argv + 2)
+                        else
+                            rc = false
+                            @assert false "call_event_list(): a void callback of argc $(ev.argc)"
+                        end
+                        if PL_exception(ld, 0) != 0
+                            rc = false
+                        end
                     else
-                        rc = false
-                        @assert false "call_event_list(): a void callback of argc $(ev.argc)"
+                        if argc == 0
+                            rc = Base.invokelatest(f.fn, gd, ld, f.closure)::Bool
+                        elseif argc == 1
+                            rc = Base.invokelatest(f.fn, gd, ld, f.closure, argv + 1)::Bool
+                        elseif argc == 2
+                            rc = Base.invokelatest(
+                                f.fn, gd, ld, f.closure, argv + 1, argv + 2
+                            )::Bool
+                        else
+                            rc = false
+                            @assert false "call_event_list(): a callback of argc $argc"
+                        end
                     end
-                    if PL_exception(ld, 0) != 0
-                        rc = false
-                    end
-                else
-                    if argc == 0
-                        rc = Base.invokelatest(f.fn, gd, ld, f.closure)::Bool
-                    elseif argc == 1
-                        rc = Base.invokelatest(f.fn, gd, ld, f.closure, argv + 1)::Bool
-                    elseif argc == 2
-                        rc = Base.invokelatest(
-                            f.fn, gd, ld, f.closure, argv + 1, argv + 2
-                        )::Bool
-                    else
-                        rc = false
-                        @assert false "call_event_list(): a callback of argc $argc"
-                    end
-                end
-            elseif (clo = ev.closure) !== nothing
-                rc =
-                    rc && (
-                        put_fastheap(ld, clo, argv) &&
-                        PL_call_predicate(
-                            gd, ld, gd.modules[ev.module_],
-                            PL_Q_NODEBUG | PL_Q_PASS_EXCEPTION,
-                            ev.procedure::Procedure{T}, argv
+                elseif (clo = ev.closure) !== nothing
+                    rc =
+                        rc && (
+                            put_fastheap(ld, clo, argv) &&
+                            PL_call_predicate(
+                                gd, ld, gd.modules[ev.module_],
+                                PL_Q_NODEBUG | PL_Q_PASS_EXCEPTION,
+                                ev.procedure::Procedure{T}, argv
+                            )
                         )
-                    )
-            else
-                @assert ev.argc == argc
-                rc =
-                    rc && PL_call_predicate(
-                        gd, ld, nothing, PL_Q_NODEBUG | PL_Q_PASS_EXCEPTION,
-                        ev.procedure::Procedure{T},
-                        argv + 1
-                    )
-            end
-            if !rc && PL_exception(ld, 0) != 0
-                break
+                else
+                    @assert ev.argc == argc
+                    rc =
+                        rc && PL_call_predicate(
+                            gd, ld, nothing, PL_Q_NODEBUG | PL_Q_PASS_EXCEPTION,
+                            ev.procedure::Procedure{T},
+                            argv + 1
+                        )
+                end
+                if !rc && PL_exception(ld, 0) != 0
+                    break
+                end
             end
         end
     end
@@ -636,10 +682,7 @@ function PL_call_event_hook(
 end
 
 # PORT: pl-event.c PL_call_event_hook_va
-# DIVERGES: `args` are the event's values; an unknown event is `false` (upstream warns). The cases `PLEV_THREAD_START`,
-# `PLEV_THREAD_EXIT` and `PLEV_THIS_THREAD_EXIT` (pl-event.c:682-691) are inside `#ifdef O_ENGINES`: the kernel is the ENGINES=OFF
-# build, so they are not compiled and the table has no row for them (`PL_events[ev + 1]` of such an id is a `BoundsError` where upstream
-# reads past its table; only pl-thread.c raises them, under O_PLMT).
+# DIVERGES: `args` are the event's values; an unknown event is `false` (upstream warns).
 "Raise the event `ev`: put its arguments and call its listeners; false iff there is an exception in a hook (pl-event.c)."
 function PL_call_event_hook_va(
     gd::PL_global_data{T}, ld::PL_local_data{T}, ev::Int, args...
@@ -687,6 +730,11 @@ function PL_call_event_hook_va(
         )
     elseif ev == PLEV_FRAMEFINISHED
         rc = PL_put_frame(ld, av + 1, event_arg(Int, args, 1))
+    elseif ev == PLEV_THREAD_START || ev == PLEV_THREAD_EXIT
+        info = event_arg(PL_thread_info{T}, args, 1)
+        rc = unify_thread_id(ld, av + 1, info)
+    elseif ev == PLEV_THIS_THREAD_EXIT
+        # nothing to put
     elseif ev == PLEV_UNTABLE
         proc = event_arg(Procedure{T}, args, 1)
         rc = unify_definition(

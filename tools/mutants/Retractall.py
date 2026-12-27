@@ -12,8 +12,8 @@ T = TARGETS
 P = "src/pl-proc.jl"
 MUTANTS = [
     dict(id="RA1 retractall/1 is not registered", file=P, targets=T,
-         old='''    PL_extension("retractall", 1, pl_retractall1_va, PL_FA_ISO | PL_FA_VARARGS),''',
-         new='''    PL_extension("retractall_unregistered", 1, pl_retractall1_va, PL_FA_ISO | PL_FA_VARARGS),'''),
+         old='''        "retractall", 1, pl_retractall1_va,''',
+         new='''        "retractall_unregistered", 1, pl_retractall1_va,'''),
     dict(id="RA2 a static predicate is made dynamic", file=P, targets=T,
          old='''        if isDefinedProcedure(gd, proc)
             PL_error(ld, ERR_MODIFY_STATIC_PROC, proc)''',
@@ -23,6 +23,6 @@ MUTANTS = [
          old='''        return setDynamicDefinition!(gd, def, true) ? FTRUE : FFALSE  # nothing to retract''',
          new='''        return FTRUE      # nothing to retract'''),
     dict(id="RA4 the plain head is not handed on", file=P, targets=T,
-         old='''    PL_put_term(ld, h, head)                            # if ( h ) PL_put_term(h, head)''',
-         new='''    nothing'''),
+         old='''        h != 0 && PL_put_term(ld, h, head)                          # if ( h ) PL_put_term(h, head)''',
+         new='''        nothing'''),
 ]

@@ -5,10 +5,10 @@
 #     are compared. EVERY expected value is swipl's own answer (the driver runs live). `@FILE@` in a goal is the program's path
 #     (the source file's name in both systems), so the two systems ask about the same file;
 #   * WHITE-BOX: what swipl cannot be asked — the module
-#     list of a source file, the refusal of a reconsult (LB6), and system mode (H5: `access_level`, the P_LOCKED / HIDE_CHILDS
+#     list of a source file, the start and end of a reconsult by `'$start_consult'`/`'$end_consult'`, and system mode (H5: `access_level`, the P_LOCKED / HIDE_CHILDS
 #     bits of a predicate defined in system mode, `isStaticSystemProcedure`).
 # NOT HERE: `nth_clause/3` and `'$get_clause_attribute'/3` rows (test/db/test_nth_clause_swipl.jl), the module sites
-# (`exportProcedureSource`, `setMetapredicateSource`: after MOD4, loader_boot.md §3.4 L3/L4), a reconsult (LB6).
+# (`exportProcedureSource`, `setMetapredicateSource`: after MOD4, loader_boot.md §3.4 L3/L4), a reconsult (test/files/test_reload_swipl.jl).
 using Test, LogicKernel
 
 const LK = LogicKernel
@@ -156,7 +156,7 @@ const _CASES = [
         "g10",
         "'\$set_source_file'('@FILE@', resource, on), '\$source_file_property'('@FILE@', resource, V), '\$set_source_file'('@FILE@', resource, off), R = V"
     ),
-    # ---- '$start_consult'/2, '$end_consult'/1, '$fixup_reconsult'/1 (each row its own file: a reconsult is LB6's)
+    # ---- '$start_consult'/2, '$end_consult'/1, '$fixup_reconsult'/1 (each row its own file: a reconsult is test_reload_swipl.jl's)
     (
         "c01",
         "'\$start_consult'('/no/such/a', 0), '\$source_file_property'('/no/such/a', load_count, V), R = V"
@@ -256,6 +256,42 @@ const _CASES = [
     (
         "a17",
         "assertz(a17p(1)), '\$start_aux'('/no/such/a17', _), '\$end_aux'('/no/such/a17', user:a17p/1), retract(a17p(1)), '\$set_predicate_attribute'(a17p(_), dynamic, false), '\$start_aux'('/no/such/a17', C), '\$end_aux'('/no/such/a17', C), R = C"
+    ),
+    # ---- '$clause_from_source'/4 (MISC2, pl-srcfile.c:1820): the clauses on the last line at or before Line (the program: foo(1) is line 2, foo(2) 3, bar(1) 4, baz 5)
+    ("q01", "'\$clause_from_source'('@FILE@', '@FILE@', 3, L), length(L, N), R = N"),
+    (
+        "q02",
+        "'\$clause_from_source'('@FILE@', '@FILE@', 4, [C]), '\$get_clause_attribute'(C, line_count, N), R = N"
+    ),
+    (
+        "q03",
+        "'\$clause_from_source'('@FILE@', '@FILE@', 3, [C]), '\$get_clause_attribute'(C, line_count, N), R = N"
+    ),
+    ("q04", "( '\$clause_from_source'('@FILE@', '@FILE@', 1, L) -> R = L ; R = fails )"),
+    (
+        "q05",
+        "( '\$clause_from_source'('/no/such/q05', '/no/such/q05', 3, L) -> R = L ; R = fails )"
+    ),
+    (
+        "q06",
+        "( '\$clause_from_source'('@FILE@', '/no/such/q06', 3, L) -> R = L ; R = fails )"
+    ),
+    (
+        "q07",
+        "'\$start_consult'('/no/such/q07', 0), ( '\$clause_from_source'('@FILE@', '/no/such/q07', 3, L) -> R = L ; R = fails )"
+    ),
+    ("q08", "ex('\$clause_from_source'(_, '@FILE@', 3, _), R)"),
+    ("q09", "ex('\$clause_from_source'('@FILE@', 1, 3, _), R)"),
+    ("q10", "ex('\$clause_from_source'('@FILE@', '@FILE@', foo, _), R)"),
+    ("q11", "ex('\$clause_from_source'('@FILE@', '@FILE@', _, _), R)"),
+    (
+        "q12",
+        "( '\$clause_from_source'('@FILE@', '@FILE@', 3, [_, _]) -> R = yes ; R = no )"
+    ),
+    ("q13", "( '\$clause_from_source'('@FILE@', '@FILE@', 3, foo) -> R = yes ; R = no )"),
+    (
+        "q14",
+        "'\$clause_from_source'('@FILE@', '@FILE@', 3, [C]), clause(H, _, C), functor(H, N, A), R = N/A"
     ),
     # l01: source_location/2 inside the directive at the program's end: the file and the 1-based line (pl-file.c:5805)
     ("l01", "sloc(F, L), ( F == '@FILE@' -> R = L-same ; R = L-F )"),
@@ -647,26 +683,24 @@ end
     @test st === :true && sym_key(ans[2]) == sym_key(_tls("user"))
 end
 
-# ---- KNOWN DIFFERENCE, TEMPORARY (owner step LB6, audit D-0248): releaseSourceFile does not destroy an unreferenced, empty file.
+# ---- releaseSourceFile destroys an unreferenced, empty file (S13DIVQLF; before it the kernel kept the record: audit D-0248).
 # swipl 10.1.19 (live, 2026-10-29):  '$start_consult'('/no/such/d01', 0), '$end_consult'('/no/such/d01')  then
 #   '$source_file_property'('/no/such/d01', load_count, V)  gives V = 0, and
-#   findall(F, '$time_source_file'(F, _, _), L)  has no '/no/such/d01' (so `source_file/1` does not list it either);
-# the kernel keeps the record: load_count 1 and the file is enumerated. These rows PIN THE KERNEL'S CURRENT ANSWER.
-# LB6: port destroySourceFile (files_array with holes), flip these rows to swipl's answers.
-@testset "KNOWN DIFFERENCE (until LB6: destroySourceFile): an empty file consulted once keeps its record" begin
-    gd = LK.setupProlog(_TL)       # the unbooted database: the booted copy's enumeration lists the boot's files first (LB4 b2)
+#   findall(F, '$time_source_file'(F, _, _), L)  has no '/no/such/d01' (so `source_file/1` does not list it either).
+@testset "an empty file consulted once leaves no record" begin
+    gd = LK.PL_global_data{_TL}()  # a booted copy: releasing the file calls system:'$clear_source_admin'/1 (boot/init.pl)
     ld = LK.PL_local_data{_TL}(gd)
     f = _tls("/no/such/d01")
     st, _ = kcall(gd, ld, "\$start_consult", _TL[f, lk_gnd(_TL, 0)])
     @test st === :true
+    st, ans = kcall(gd, ld, "\$source_file_property", _TL[f, _tls("load_count"), _v()])
+    @test st === :true && lk_value(ans[3]) == 1                               # while it is being loaded
     st, _ = kcall(gd, ld, "\$end_consult", _TL[f])
     @test st === :true
     st, ans = kcall(gd, ld, "\$source_file_property", _TL[f, _tls("load_count"), _v()])
-    @test st === :true && lk_value(ans[3]) == 1                               # swipl: 0
-    st, ans = kcall(gd, ld, "\$time_source_file", _TL[f, _v(), _v()])
-    @test st === :true                                                        # swipl: fails (the file is gone)
-    st, ans = kcall(gd, ld, "\$time_source_file", _TL[_v(), _v(), _v()])
-    @test st === :true && sym_key(ans[1]) == sym_key(f)                       # the enumeration (source_file/1's base) lists it; swipl: not
+    @test st === :true && lk_value(ans[3]) == 0
+    st, _ = kcall(gd, ld, "\$time_source_file", _TL[f, _v(), _v()])
+    @test st === :false
 end
 
 # ---- white-box: the reference count stays balanced, and a file nothing has started (count 0) is not listed
@@ -674,7 +708,7 @@ end
     gd = LK.PL_global_data{_TL}()
     ld = LK.PL_local_data{_TL}(gd)
     f = _tls("/no/such/r01")
-    refs() = LK.lookupSourceFile_unlocked(gd, f, false).references
+    refs() = @atomic LK.lookupSourceFile_unlocked(gd, f, false).references
     st, _ = kcall(gd, ld, "\$start_consult", _TL[f, lk_gnd(_TL, 0)])
     @test st === :true && refs() == 1                                         # startConsult's reference only
     for (name, args) in (
@@ -690,7 +724,9 @@ end
     st, _ = kcall(gd, ld, "\$set_source_file", _TL[f, _tls("nope"), _tls("true")])
     @test st === :exception && refs() == 1
     st, _ = kcall(gd, ld, "\$end_consult", _TL[f])
-    @test st === :true && refs() == 0
+    @test st === :true
+    # endConsult's reference was the last one of an empty file: releaseSourceFile destroyed it (pl-srcfile.c:381-394)
+    @test LK.lookupSourceFile_unlocked(gd, f, false) === nothing
     # a file that exists but has count 0 (looked up with create, never started) is neither listed nor asked for its predicates
     gd2 = LK.setupProlog(_TL)      # unbooted: the booted copy lists the boot's files, so '$time_source_file' succeeds there
     ld2 = LK.PL_local_data{_TL}(gd2)
@@ -705,4 +741,203 @@ end
     )
     @test st === :false                                                       # pl-srcfile.c:726: ltime == 0.0 is false
     LK.releaseSourceFile(sf0)
+end
+
+# ---- releaseSourceFile, condition by condition (pl-srcfile.c:363-404)
+_known(gd, name) = LK.lookupSourceFile_unlocked(gd, _tls(name), false)
+
+@testset "releaseSourceFile destroys a file with no reference, no procedure, no module, no current procedure, that is no system file" begin
+    gd = LK.PL_global_data{_TL}()                    # booted: system:'$clear_source_admin'/1 is defined
+    ld = LK.PL_local_data{_TL}(gd)
+    proc = LK.lookupProcedure(sym_key(_tls("s13_rel")), 1, LK.MODULE_user(gd))
+    mod = LK.lookupModule(gd, _tls("s13_relm"))
+    name = "/no/such/s13_rel"
+    fresh() = LK.lookupSourceFile(gd, _tls(name), true)                       # one reference
+    n = LK.highSourceFileIndex(gd)
+
+    sf = fresh()
+    @test (@atomic sf.references) == 1 && sf.index == n
+    @test LK.releaseSourceFile(gd, ld, sf)
+    @test _known(gd, name) === nothing && sf.magic == 0 && LK.indexToSourceFile(gd, n) === nothing
+
+    sf = fresh()
+    @test sf.index == n                                                       # the hole is taken again (no_hole_before)
+    LK.acquireSourceFile(sf)
+    LK.releaseSourceFile(gd, ld, sf)
+    @test _known(gd, name) === sf                                             # one reference left
+
+    # each of the four conditions alone keeps it at a count of 0
+    for (set!, clear!) in (
+        (() -> (sf.system = true), () -> (sf.system = false)),
+        (() -> (sf.current_procedure = proc), () -> (sf.current_procedure = nothing)),
+        (() -> push!(sf.procedures, proc), () -> empty!(sf.procedures)),
+        (() -> push!(sf.modules, mod), () -> empty!(sf.modules))
+    )
+        set!()
+        @test LK.releaseSourceFile(gd, ld, sf)
+        @test _known(gd, name) === sf && (@atomic sf.references) == 0
+        clear!()
+        LK.acquireSourceFile(sf)
+    end
+
+    # a task attached to no engine only counts; the next release that has one destroys the file
+    LK.releaseSourceFile(gd, nothing, sf)
+    @test _known(gd, name) === sf && (@atomic sf.references) == 0
+    LK.acquireSourceFile(sf)
+    LK.releaseSourceFile(gd, ld, sf)
+    @test _known(gd, name) === nothing
+end
+
+@testset "the end of a source file calls system:'\$clear_source_admin'/1; a count of 0 is repaired with a message" begin
+    gd = LK.PL_global_data{_TL}()
+    ld = LK.PL_local_data{_TL}(gd)
+    name = "/no/such/s13_adm"
+    row = _f(":", _tls("system"), _f("\$load_context_module", _tls(name), _tls("user"), _v()))
+    st, _ = kcall(gd, ld, "assertz", _TL[row])
+    @test st === :true
+    st, _ = kcall(gd, ld, "\$start_consult", _TL[_tls(name), lk_gnd(_TL, 0)])
+    @test st === :true
+    @test length(LK.query_answers(ld, row)) == 1
+    st, _ = kcall(gd, ld, "\$end_consult", _TL[_tls(name)])
+    @test st === :true
+    @test isempty(LK.query_answers(ld, row))
+
+    sf = LK.lookupSourceFile(gd, _tls("/no/such/s13_oops"), true)
+    @atomic sf.references = UInt32(0)
+    bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
+    sizep = Ref(0)
+    s = LK.Sopenmem(bufp, sizep, "w")
+    old = ld.IO_streams[LK.SNO_USER_ERROR + 1]
+    ld.IO_streams[LK.SNO_USER_ERROR + 1] = s
+    try
+        LK.releaseSourceFile(gd, ld, sf)
+    finally
+        ld.IO_streams[LK.SNO_USER_ERROR + 1] = old
+    end
+    LK.Sclose(s)
+    @test String(bufp[][1:sizep[]]) == "Oops: 0 references for source file /no/such/s13_oops\n"
+    @test (@atomic sf.references) == 0x3ffffff                                # 0x4000000, then this reference
+    @test _known(gd, "/no/such/s13_oops") === sf
+end
+
+# A leaked reference keeps an empty file alive (S13DIVQLF): the count is the same before and after each predicate that takes one.
+@testset "'\$clause_from_source'/4, '\$flush_predicate'/1 and '\$flushed_predicate'/1 give back the references they take" begin
+    gd, ld, f = _loaded("foo(1).\nfoo(2).\n")
+    f2 = _load_more!(gd, ld, "bar(1).\n")
+    refs(p) = @atomic _known(gd, p).references
+    before = (refs(f), refs(f2))
+    st, ans = kcall(gd, ld, "\$clause_from_source", _TL[_tls(f), _tls(f), lk_gnd(_TL, 2), _v()])
+    @test st === :true                                                        # foo(2)
+    @test (refs(f), refs(f2)) == before
+    st, _ = kcall(gd, ld, "\$clause_from_source", _TL[_tls(f), _tls(f2), lk_gnd(_TL, 1), _v()])
+    @test st === :false                                                       # no clause of `f` came from `f2`
+    @test (refs(f), refs(f2)) == before
+
+    st, _ = kcall(gd, ld, "\$set_source_location", _TL[_tls(f), lk_gnd(_TL, 1)])
+    @test st === :true && LK.ReadingSource(ld)
+    st, _ = kcall(gd, ld, "\$flush_predicate", _TL[_f("/", _tls("foo"), lk_gnd(_TL, 1))])
+    @test st === :true && (refs(f), refs(f2)) == before
+    st, _ = kcall(gd, ld, "\$flushed_predicate", _TL[_f("foo", _v())])
+    @test st === :true && (refs(f), refs(f2)) == before
+end
+
+# ---- '$set_source_files'/1 (pl-srcfile.c:767-790; library(qsave)'s lock_files/1). EXPECTED VALUES from swipl 10.1.20 (queried 2026-12-22 with
+# `swipl -q -f none -F none -g "consult('q.pl')" -t halt`): '$set_source_files'(nope) -> domain_error(source_property, nope); (_) -> instantiation_error;
+# (1) -> type_error(atom, 1); ("system") -> type_error(atom, "system"); (f(x)) -> type_error(atom, f(x)); (user) -> domain_error(source_property, user);
+# (from_state) and (system) succeed. On a consulted user file '$source_file_property'(F, from_state, V) is false before and true after the call
+# (swipl answers [false,true] for from_state and [false,false] for resource: the call leaves `resource` alone). `system` is no property that
+# '$source_file_property'/3 answers, so the kernel rows read the record's field.
+@testset "'\$set_source_files'/1 (S13AX): from_state and system mark every file known at the call; any other atom is a domain error" begin
+    function ball_formal(ball)
+        @test sym_key(child(ball, 1)) == sym_key(_tls("error"))
+        return enc(child(ball, 2))
+    end
+    gd, ld, f = _loaded("foo(1).\n")
+    for (arg, want) in (
+        (
+            _tls("nope"),
+            "c" * _codes("domain_error") * "/2(a" * _codes("source_property") * ",a" *
+            _codes("nope") * ")"
+        ),
+        (
+            _tls("user"),
+            "c" * _codes("domain_error") * "/2(a" * _codes("source_property") * ",a" *
+            _codes("user") * ")"
+        ),
+        (_v(), "a" * _codes("instantiation_error")),
+        (lk_gnd(_TL, 1), "c" * _codes("type_error") * "/2(a" * _codes("atom") * ",i1)"),
+        (
+            lk_gnd(_TL, "system"),
+            "c" * _codes("type_error") * "/2(a" * _codes("atom") * ",s" *
+            _codes("system") * ")"
+        ),
+        (
+            _f("f", _tls("x")),
+            "c" * _codes("type_error") * "/2(a" * _codes("atom") * ",c" * _codes("f") *
+            "/1(a" * _codes("x") * "))"
+        )
+    )
+        st, ans = kcall(gd, ld, "\$set_source_files", _TL[arg])
+        @test st === :exception && ball_formal(ans[1]) == want
+    end
+    # a refused call marks nothing
+    sf = LK.lookupSourceFile_unlocked(gd, _tls(f), false)
+    @test !sf.from_state && !sf.system && !sf.resource
+
+    g = _tls("/no/such/sf2")
+    st, _ = kcall(gd, ld, "\$start_consult", _TL[g, lk_gnd(_TL, 0)])
+    @test st === :true
+    sg = LK.lookupSourceFile_unlocked(gd, g, false)
+    @test !sg.from_state && !sg.system && !sg.resource
+    others = [x for x in gd.files_array if x.magic == LK.SF_MAGIC && x !== sf && x !== sg]
+    sys0 = Bool[x.system for x in others]
+    res0 = Bool[x.resource for x in others]
+    st, ans = kcall(
+        gd, ld, "\$source_file_property", _TL[_tls(f), _tls("from_state"), _v()]
+    )
+    @test st === :true && sym_key(ans[3]) == sym_key(_tls("false"))           # swipl: false before
+
+    # from_state: every known file gets from_state; system and resource stay as they were (swipl: [false,true,false,false])
+    st, _ = kcall(gd, ld, "\$set_source_files", _TL[_tls("from_state")])
+    @test st === :true
+    @test sf.from_state && sg.from_state && all(x -> x.from_state, others)
+    @test !sf.system && !sg.system && Bool[x.system for x in others] == sys0
+    @test !sf.resource && !sg.resource && Bool[x.resource for x in others] == res0
+    st, ans = kcall(
+        gd, ld, "\$source_file_property", _TL[_tls(f), _tls("from_state"), _v()]
+    )
+    @test st === :true && sym_key(ans[3]) == sym_key(_tls("true"))            # swipl: true after
+    st, ans = kcall(gd, ld, "\$source_file_property", _TL[_tls(f), _tls("resource"), _v()])
+    @test st === :true && sym_key(ans[3]) == sym_key(_tls("false"))
+
+    # a file made after the call is not touched (the loop runs over the files that exist)
+    h = _tls("/no/such/sf3")
+    st, _ = kcall(gd, ld, "\$start_consult", _TL[h, lk_gnd(_TL, 0)])
+    sh = LK.lookupSourceFile_unlocked(gd, h, false)
+    @test st === :true && !sh.from_state && !sh.system
+
+    # system: every known file gets system and from_state; resource stays
+    st, _ = kcall(gd, ld, "\$set_source_files", _TL[_tls("system")])
+    @test st === :true
+    @test sf.system && sg.system && sh.system && all(x -> x.system, others)
+    @test sf.from_state && sg.from_state && sh.from_state
+    @test !sf.resource && !sg.resource && !sh.resource
+    @test Bool[x.resource for x in others] == res0
+
+    # the first and the last index of a database with no boot files: files 1 and 2 are both reached (the C loop is `for(i=1; i<n; i++)`)
+    gd2 = LK.setupProlog(_TL)
+    ld2 = LK.PL_local_data{_TL}(gd2)
+    a, b = _tls("/no/such/sf4"), _tls("/no/such/sf5")
+    for x in (a, b)
+        st, _ = kcall(gd2, ld2, "\$start_consult", _TL[x, lk_gnd(_TL, 0)])
+        @test st === :true
+    end
+    sa = LK.lookupSourceFile_unlocked(gd2, a, false)
+    sb = LK.lookupSourceFile_unlocked(gd2, b, false)
+    @test sa.index == 1 && sb.index == 2 && LK.highSourceFileIndex(gd2) == 3
+    @test !sa.from_state && !sb.from_state
+    st, _ = kcall(gd2, ld2, "\$set_source_files", _TL[_tls("from_state")])
+    @test st === :true && sa.from_state && sb.from_state && !sa.system && !sb.system
+    st, _ = kcall(gd2, ld2, "\$set_source_files", _TL[_tls("system")])
+    @test st === :true && sa.system && sb.system
 end

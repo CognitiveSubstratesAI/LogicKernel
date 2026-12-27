@@ -60,7 +60,7 @@ MUTANTS = [
     dict(id='TBW2-restore-forgets-iap (KILL wbsave: in_assert_propagation stays false after the restore)',
          file=TAB, targets=TARGETS_STATUS,
          old='    tb.in_assert_propagation = state.iap\n',
-         new='    tb.in_assert_propagation = false\n'),
+         new='    tb.in_assert_propagation = Int32(0)\n'),
     dict(id='TBW2-restore-keeps-chain (KILL wbsave: saved_status is the restored state itself, not its prev)',
          file=TAB, targets=TARGETS_STATUS,
          old='    tb.saved_status = state.prev\n',

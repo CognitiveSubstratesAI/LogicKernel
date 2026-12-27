@@ -30,10 +30,12 @@ TARGETS = NS                                                # the baseline job's
 MUTANTS = [
     # ---- '$source_file'/2 and '$source_file_predicates'/2
     dict(id="LB2-1 $source_file_predicates walks the oldest predicate first", file=SF, targets=S,
-         old='''Iterators.reverse(sf.procedures)''',
-         new='''sf.procedures'''),
+         old='''                for proc in Iterators.reverse(sf.procedures)
+                    rc || break''',
+         new='''                for proc in sf.procedures
+                    rc || break'''),
     dict(id="LB2-2 $source_file looks an unqualified head up in user", file=SF, targets=S,
-         old='''get_procedure_findhere(gd, ld, descr, MODULE_system(gd))''',
+         old='''get_procedure(gd, ld, descr, GP_FINDHERE)''',
          new='''get_procedure_findhere(gd, ld, descr, MODULE_user(gd))'''),
     dict(id="LB2-3 a qualifier naming no module fails the lookup path (nothing) instead of user", file="src/pl-proc.jl", targets=S,
          old='''        m === nothing && (m = MODULE_user(gd))''',
@@ -67,7 +69,7 @@ MUTANTS = [
          equivalent="Ratified, audit D-0280 (3). src/pl-wam.jl:1166 — read, not run: discardForeignFrame calls `_fcall_ndet(func, ld, 0, context)` (pl-wam.c CALL_FCUTTED) as a statement and drops the returned foreign_t, so the FRG_CUTTED answer of any non-deterministic foreign predicate is never read; the dispatch (src/pl-ext.jl:990) has no other FRG_CUTTED caller."),
     # ---- '$source_file_property'/3, '$set_source_file'/3
     dict(id="LB2-10 reloading is true", file=SF, targets=S,
-         old='''PL_unify_bool(ld, A3, false)''',
+         old='''PL_unify_bool(ld, A3, sf === nothing ? false : sf.reload !== nothing)''',
          new='''PL_unify_bool(ld, A3, true)'''),
     dict(id="LB2-11 loaded of an unknown file succeeds", file=SF, targets=S,
          old='''rc = (sf === nothing || sf.ltime == 0.0) ? false : PL_unify_float(ld, A3, sf.ltime)''',
@@ -79,12 +81,18 @@ MUTANTS = [
          old='''sf.resource = v ''',
          new='''sf.resource = !v '''),
     dict(id="LB2-14 $source_file_property does not release its reference", file=SF, targets=S,
-         old='''    sf === nothing || releaseSourceFile(sf)''',
-         new='''    nothing'''),
+         old='''        rc = PL_domain_error(ld, "source_file_property", A2)
+    end
+    sf === nothing || releaseSourceFile(gd, ld, sf)''',
+         new='''        rc = PL_domain_error(ld, "source_file_property", A2)
+    end
+    nothing'''),
     dict(id="LB2-15 $set_source_file does not release its reference", file=SF, targets=S,
-         old='''        releaseSourceFile(sf)
+         old='''        end
+        releaseSourceFile(gd, ld, sf)
         return rc ? FTRUE : FFALSE''',
-         new='''        return rc ? FTRUE : FFALSE'''),
+         new='''        end
+        return rc ? FTRUE : FFALSE'''),
     # ---- '$start_consult'/2, '$end_consult'/1, '$fixup_reconsult'/1
     dict(id="LB2-16 $start_consult treats 0 as a time", file=SF, targets=S,
          old='''if i !== nothing && i == 0''',
@@ -94,19 +102,19 @@ MUTANTS = [
          new='''    sf.mtime = 0.0'''),
     dict(id="LB2-18 $end_consult does not release the lookup's reference", file=SF, targets=S,
          old='''            rc = endConsult(gd, ld, sf)
-            releaseSourceFile(sf)''',
+            releaseSourceFile(gd, ld, sf)''',
          new='''            rc = endConsult(gd, ld, sf)'''),
     dict(id="LB2-19 $fixup_reconsult does not release the lookup's reference", file=SF, targets=S,
-         old='''            releaseSourceFile(sf)
+         old='''            releaseSourceFile(gd, ld, sf)
             sf.current_procedure = nothing''',
          new='''            sf.current_procedure = nothing'''),
     # ---- the source-file table
     dict(id="LB2-20 addModuleSourceFile does not look for the module first", file=SF, targets=S,
-         old='''        x === m && return true''',
-         new='''        false && return true'''),
+         old='''        any(x -> x === m, sf.modules) || push!(sf.modules, m)''',
+         new='''        push!(sf.modules, m)'''),
     dict(id="LB2-21 addModuleSourceFile adds at the front", file=SF, targets=S,
-         old='''    push!(sf.modules, m)''',
-         new='''    pushfirst!(sf.modules, m)'''),
+         old='''        any(x -> x === m, sf.modules) || push!(sf.modules, m)''',
+         new='''        any(x -> x === m, sf.modules) || pushfirst!(sf.modules, m)'''),
     dict(id="LB2-22 highSourceFileIndex is off by one", file=SF, targets=S,
          old='''Int = length(gd.files_array) + 1''',
          new='''Int = length(gd.files_array)'''),
@@ -118,10 +126,10 @@ MUTANTS = [
          old='''    ld.prolog_flag_access_level == ACCESS_LEVEL_SYSTEM''',
          new='''    false'''),
     dict(id="LB2-25 assert_term locks without P_LOCKED", file="src/pl-comp.jl", targets=S,
-         old='''(def.flags & P_LOCKED) == 0 && (def.flags |= HIDE_CHILDS | P_LOCKED)''',
-         new='''(def.flags & P_LOCKED) == 0 && (def.flags |= HIDE_CHILDS)'''),
+         old='''(def.flags & P_LOCKED) == 0 && set(def, HIDE_CHILDS | P_LOCKED)''',
+         new='''(def.flags & P_LOCKED) == 0 && (set(def, HIDE_CHILDS))'''),
     dict(id="LB2-26 associateSource locks without P_LOCKED", file=SF, targets=S,
-         old='''def.flags |= P_LOCKED | HIDE_CHILDS''',
+         old='''set(def, P_LOCKED | HIDE_CHILDS)''',
          new='''def.flags |= HIDE_CHILDS'''),
     dict(id="LB2-27 isStaticSystemProcedure ignores system mode", file="src/pl-proc.jl", targets=S,
          old='''    SYSTEM_MODE(ld) && return nothing ''',
@@ -190,23 +198,21 @@ MUTANTS = [
          old='''return PL_get_nil_ex(ld, tail) ? FTRUE : FFALSE''',
          new='''return FTRUE'''),
     dict(id="LB2-45 Name//Arity does not add 2", file="src/pl-proc.jl", targets=NS,
-         old='''arity += dcgpi ? 2 : 0''',
-         new='''arity += 0'''),
+         old='''ld, a, dcgpi ? 2 : 0, (how & GF_PROCEDURE)''',
+         new='''ld, a, 0, (how & GF_PROCEDURE)'''),
     dict(id="LB2-46 the arity limit is not checked", file="src/pl-proc.jl", targets=NS,
-         old='''arity += dcgpi ? 2 : 0
-        if (how & GF_PROCEDURE) != 0 && arity > MAXARITY''',
-         new='''arity += dcgpi ? 2 : 0
-        if false'''),
+         old='''    if maxarity >= 0 && a > maxarity''',
+         new='''    if false'''),
     dict(id="LB2-47 a non-PI is a callable type error, not predicate_indicator", file="src/pl-proc.jl", targets=NS,
          old='''PL_error(ld, ERR_TYPE, mk_sym(T, :predicate_indicator), head)''',
          new='''PL_error(ld, ERR_TYPE, mk_sym(T, :callable), head)'''),
     dict(id="LB2-48 a negative arity in Name/Arity is accepted", file="src/pl-proc.jl", targets=NS,
-         old='''        if arity < 0
-            PL_error(ld, ERR_DOMAIN, mk_sym(T, :not_less_than_zero), a)
-            return (mk_nil(T), -1)''',
-         new='''        if arity < -1
-            PL_error(ld, ERR_DOMAIN, mk_sym(T, :not_less_than_zero), a)
-            return (mk_nil(T), -1)'''),
+         old='''    if a < 0
+        PL_error(ld, ERR_DOMAIN, mk_sym(T, :not_less_than_zero), t)
+        return nothing''',
+         new='''    if a < -1
+        PL_error(ld, ERR_DOMAIN, mk_sym(T, :not_less_than_zero), t)
+        return nothing'''),
     dict(id="LB2-49 nth_clause by reference counts from 0", file="src/pl-comp.jl", targets=N,
          old='''            i = 1
             cref = def.impl_clauses.first_clause
@@ -322,8 +328,8 @@ MUTANTS = [
          new='''GP_QUALIFY | GP_NAMEARITY
         ); return FTRUE'''),
     dict(id="LB2-75 get_clause_attribute module is always user", file=PR, targets=N + T,
-         old='''PL_unify_atom(ld, value, gd.modules[clause.predicate.module_].atom)''',
-         new='''PL_unify_atom(ld, value, MODULE_user(gd).atom)'''),
+         old='''return PL_unify_atom(ld, value, gd.modules[def.module_].atom)''',
+         new='''return PL_unify_atom(ld, value, MODULE_user(gd).atom)'''),
     dict(id="LB2-76 get_clause_attribute refuses an erased reference", file=PR, targets=N + T,
          old='''rc == 0 && return FFALSE                                # !PL_get_clref(ref, &clause): the error is raised''',
          new='''rc != 1 && return FFALSE'''),
@@ -353,11 +359,8 @@ end
     # LB2-85 RETIRED (THR-T15, audit D-1271): it mutated the `_hasLocalClausesDefinition` branch of redefineProcedure!, which is gone: the function reads
     # the thread's instance (`getLocalProcDefinition`) and `hasClausesDefinition` alone; its successor is in tools/mutants/THR-T15.py (to be written).
     dict(id="LB2-86 redefineProcedure: a thread-local predicate another file defines is not refused", file=PR, targets=N + ["test/files/test_load_swipl.jl"],
-         old='''    elseif (def.flags & P_THREAD_LOCAL) != 0
-        return PL_error(
-            ld, ERR_PERMISSION_PROC, mk_sym(T, :modify),
-            mk_sym(T, :thread_local_procedure), proc
-        )
+         old='''        elseif (def.flags & P_THREAD_LOCAL) != 0
+            thread_local_ = true                        # UNLOCKDEF(def), then the error (below)
 ''',
          new=''''''),
     # expected survivor, look first: the error term of t16 goes to stderr (a message), the rows read only the answers; a white-box row on ld.messages

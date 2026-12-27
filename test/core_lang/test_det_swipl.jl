@@ -297,10 +297,10 @@ end
     falses = [k for k in pos if cl.codes[k] == LK.C_DETFALSE]
     @test length(dets) == 2 && length(trues) == 2 && length(falses) == 2
     # in code order: outer C_DET, inner C_DET, inner C_DETTRUE, inner C_DETFALSE, outer C_DETTRUE, …
-    @test LK.start_of_cdet(cl, trues[1]) == dets[2]
-    @test LK.start_of_cdet(cl, falses[1]) == dets[2]
-    @test LK.start_of_cdet(cl, trues[2]) == dets[1]
-    @test LK.start_of_cdet(cl, falses[2]) == dets[1]
+    @test LK.start_of_cdet(db.gd, cl, trues[1]) == dets[2]
+    @test LK.start_of_cdet(db.gd, cl, falses[1]) == dets[2]
+    @test LK.start_of_cdet(db.gd, cl, trues[2]) == dets[1]
+    @test LK.start_of_cdet(db.gd, cl, falses[2]) == dets[1]
 end
 
 # White box. A `$(Goal)` that succeeded takes its own choice point out of the chain and leaves the

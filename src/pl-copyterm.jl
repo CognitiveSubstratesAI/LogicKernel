@@ -99,7 +99,8 @@ end
 # DIVERGES: on locations: the walk is `cell_agenda` over the cells (the slot of `t` is the start location), a variable
 # cell's marks are its side-vector bits (see the section header), an attributed variable's are in its word, as upstream.
 # A compound word met in a SLOT (only the start, a term reference's own word) is not marked visited: nothing refers back
-# to a slot, so it is met once, and the second pass descends from it unconditionally. The agenda cannot refuse, so
+# to a slot, so it is met once, and the second pass descends from it unconditionally. An unbound variable in that SLOT is
+# not marked either (S13LV5): no term `from` references can contain it, so its mark could not be read. The agenda cannot refuse, so
 # `MEMORY_OVERFLOW` never happens: returns true.
 "Mark (`set`) or unmark the variables of the term `t` references for `copy_term/4`: `set_copy` on each (pl-copyterm.c `mark_vars`): true."
 function mark_vars(ld::PL_local_data{T}, t::term_t, set::Bool)::Bool where {T}
@@ -112,7 +113,7 @@ function mark_vars(ld::PL_local_data{T}, t::term_t, set::Bool)::Bool where {T}
         k, w, p = _deref_loc(ld, q)
         if k == DU_ATTVAR                                   # TAG_ATTVAR: set_copy / clear_marks of its word
             ld.gstack[p] = set ? (w & ~MARK_MASK) | FIRST_MASK : w & ~BOTH_MASK
-        elseif k == DU_CELL                                 # TAG_VAR: the side vector's bits
+        elseif k == DU_CELL && p > 0                        # TAG_VAR: the side vector's bits (a slot has none, S13LV5)
             m = _cp_vm(ld, p)
             _cp_vm!(ld, p, set ? (m & ~_CPV_MARK) | _CPV_FIRST : m & ~_CPV_BOTH)
         elseif k == DU_WORD && _is_gcompound(w)             # TAG_COMPOUND
@@ -599,6 +600,7 @@ function copy_term_cells(
                     pushWorkCellAgendaLRD!(a, arity, ff, ft, 1)
                 end
             else                                            # an atomic word (an indirect shared)
+                isAtomW(c) && pushVolatileAtom(ld, c)       # case TAG_ATOM
                 ld.gstack[t] = c
             end
             break
@@ -620,6 +622,7 @@ function do_copy_term_cells(
     if !(k == DU_ATTVAR || (k == DU_WORD && _is_gcompound(w)))  # TAG_ATTVAR, TAG_COMPOUND: break
         # an atomic: *to = *from
         nw = _value_word!(ld, w)                            # (an indirect's word: shared; a slot's
+        isAtomW(nw) && pushVolatileAtom(ld, nw)             #  case TAG_ATOM)
         ld.gstack[to] = nw                                  #  side value its own word, f3-1)
         return 1
     end
@@ -663,6 +666,7 @@ function copy_term_refs(
 )::Bool where {T}
     while true
         fid = PL_open_foreign_frame(ld)
+        fid == 0 && return false                            # no space
         ensureGlobalSpace(ld, 1, ALLOW_GC, :copy_term_refs) ||   # G1-GC safe point: copy_term_refs
             (PL_close_foreign_frame(ld, fid); return false)
         dest = allocGlobalCells!(ld, 1)                     # dest = allocGlobal(1); setVar(*dest)
@@ -673,7 +677,7 @@ function copy_term_refs(
         rc = do_copy_term_cells(ld, -(from + 1), dest, options)
         if rc < 0                                           # no space for copy
             PL_discard_foreign_frame(ld, fid)
-            _slot_new_var!(ld, to + 1)                      # PL_put_variable(to): gc consistency
+            PL_put_variable(ld, to)                         # gc consistency
             if vars != _CP_NO_VARS
                 mark_vars(ld, vars, false)
             end
@@ -754,30 +758,139 @@ function duplicate_term(
 end
 
 # ── fast heap terms (pl-copyterm.c; EV1's event closures) ───────────────────────────────────────────────
+# PORT: pl-copyterm.c FH_ATOMS
+"`fastheap_term.flags`: the term contains atoms (pl-copyterm.c)."
+const FH_ATOMS = UInt32(0x1)
+# PORT: pl-copyterm.c FH_ATTVARS
+"`fastheap_term.flags`: the term contains attributed variables (pl-copyterm.c)."
+const FH_ATTVARS = UInt32(0x2)
+
+# PORT: pl-copyterm.c RELOC_BM
+# DIVERGES: without the three indirect tags: an indirect's cell holds the number of its value, which does not move with the term.
+"The extended tags of the cells that point into the global stack (pl-copyterm.c)."
+const RELOC_BM =
+    EXBIT(TAG_ATTVAR | STG_GLOBAL) | EXBIT(TAG_COMPOUND | STG_GLOBAL) |
+    EXBIT(TAG_REFERENCE | STG_GLOBAL)
+
+# PORT: pl-copyterm.c needs_relocation
+"Whether `w` points into the global stack, so a fast heap term keeps it relative to its start (pl-copyterm.c)."
+@inline needs_relocation(w::word)::Bool = (RELOC_BM >> tagex(w)) & 1 != 0
+
+# PORT: pl-copyterm.c reloc_mask
+# DIVERGES: computed from `RELOC_BM`, no table: all ones for a cell that is relocated, else 0.
+"The mask of the relocation added to `w` when it is copied back (pl-copyterm.c)."
+@inline reloc_mask(w::word)::word = word(0) - ((RELOC_BM >> tagex(w)) & 1)
+
 # PORT: pl-copyterm.c term_to_fastheap
-# DIVERGES: the copy is the term's `record` (src/pl-rec.jl `compileTermToHeap`: the variables become fresh at each
-# `put_fastheap`), where upstream copies the duplicate's cells and registers its atoms; `nothing` for upstream's NULL
-# (the record's building raised). Representation only: see `fastheap_term`.
-"Copy the term `t` off the stacks (pl-copyterm.c): a `fastheap_term` that `put_fastheap` copies back, or `nothing`."
+# DIVERGES: positions; the indirects go to `values` (see `fastheap_term`), their cells hold the value's number. A value-table box
+# among the cells (the entry of an atomic term's side value) is kept as an unbound cell: upstream has no such cell, and dropping it
+# would move the ones behind it. An allocation cannot fail, so there is no `PL_resource_error("memory")`.
+"Copy the term `t` off the stacks (pl-copyterm.c): a `fastheap_term` that `put_fastheap` copies back, or `nothing` with the error raised."
 function term_to_fastheap(
     ld::PL_local_data{T}, t::term_t
 )::Union{Nothing, fastheap_term{T}} where {T}
-    r = compileTermToHeap(ld, t)
-    return fastheap_term{T}(r.gsize, r.nvars, r.code, r.values)
+    copy = PL_new_term_ref(ld)
+    duplicate_term(ld, t, copy) || return nothing
+
+    gcopy = unRef(ld.slots[copy + 1])                       # gcopy = valTermRef(copy); deRef(gcopy)
+    while isRef(ld.gstack[gcopy])
+        gcopy = unRef(ld.gstack[gcopy])
+    end
+    gtop = ld.gTop                                          # term at gcopy .. gTop (the last cell)
+
+    data = Vector{word}(undef, gtop - gcopy + 1)
+    values = T[]
+    flags = UInt32(0)
+    offset = UInt64(gcopy) << LMASK_BITS
+    for p in gcopy:gtop
+        w = ld.gstack[p]
+        o = p - gcopy + 1
+
+        if p < gtop && isAttVar(ld.gstack[p + 1])
+            @assert isVar(w) || isRef(w)
+            data[o] = TAG_ATTVAR
+            flags |= FH_ATTVARS
+        elseif _is_box(ld, p)
+            data[o] = word(0)
+        elseif _is_vword(w)                                 # isIndirect(w)
+            push!(values, _indirect_value(ld, w))
+            data[o] = consPtr(length(values), TAG_COMPOUND | STG_RESERVED)
+        elseif needs_relocation(w)
+            data[o] = w - offset                            # consAddr(valAddr(w)-offset, tagex(w))
+        else
+            if isAtomW(w)
+                PL_register_atom(ld.atoms, w)
+                flags |= FH_ATOMS
+            end
+            data[o] = w
+        end
+    end
+
+    return fastheap_term{T}(length(data) + length(values), length(data), flags, data, values)
 end
 
 # PORT: pl-copyterm.c free_fastheap
-# DIVERGES: nothing to free (Julia's garbage collector; upstream unregisters the atoms of the cells).
-"Free a `fastheap_term` (pl-copyterm.c)."
-free_fastheap(::fastheap_term)::Nothing = nothing
+# DIVERGES: the memory is Julia's garbage collector's; the engine or the database is the argument, as `freeRecord`'s.
+"Free a `fastheap_term` (pl-copyterm.c): the references it holds on its atoms are given back."
+function free_fastheap(ld::PL_local_data{T}, fht::fastheap_term{T})::Nothing where {T}
+    if (fht.flags & FH_ATOMS) != 0
+        for w in fht.data
+            isAtomW(w) && PL_unregister_atom(ld.atoms, w, ld)
+        end
+    end
+    return nothing
+end
+function free_fastheap(gd::PL_global_data{T}, fht::fastheap_term{T})::Nothing where {T}
+    if (fht.flags & FH_ATOMS) != 0
+        for w in fht.data
+            isAtomW(w) && PL_unregister_atom(gd.atoms, w)
+        end
+    end
+    return nothing
+end
 
 # PORT: pl-copyterm.c put_fastheap
-# DIVERGES: `copyRecordToGlobal` of the term's record into `t`, where upstream copies the cells to `gTop`.
+# DIVERGES: positions; each indirect gets a new value-table entry, its box behind the term's cells (upstream's `memcpy` of the
+# indirects). The callers hold term references only (docs/g1gc_safe_points.md, site `put_fastheap`).
 "Make term reference `t` hold a fresh copy of the fast heap term `fht` (pl-copyterm.c); false when it does not fit."
 function put_fastheap(
     ld::PL_local_data{T}, fht::fastheap_term{T}, t::term_t
 )::Bool where {T}
-    return copyRecordToGlobal(ld, t, record{T}(fht.gsize, fht.nvars, fht.code, fht.values))
+    ensureGlobalSpace(ld, fht.data_len, ALLOW_GC | ALLOW_SHIFT, :put_fastheap) || return false   # G1-GC safe point: put_fastheap
+
+    o = allocGlobalCells!(ld, fht.term_len)                 # o = gTop
+    e = o + fht.term_len
+    delta = UInt64(o) << LMASK_BITS                         # addrDelta(o)
+    for p in o:(e - 1)
+        w = fht.data[p - o + 1]
+        ld.gstack[p] = w + (delta & reloc_mask(w))
+    end
+
+    if fht.data_len > fht.term_len                          # memcpy(e, s, ...)
+        for p in o:(e - 1)
+            w = fht.data[p - o + 1]
+            _is_vword(w) && (ld.gstack[p] = _vword!(ld, fht.values[valPtr(w)]))
+        end
+    end
+
+    if (fht.flags & FH_ATTVARS) != 0
+        for p in o:(e - 1)
+            if ld.gstack[p] == TAG_ATTVAR
+                @assert isAttVar(ld.gstack[p + 1])
+                register_attvar(ld, p)
+            end
+        end
+    end
+
+    if (fht.flags & FH_ATOMS) != 0 && @atomic ld.atoms.gc_active
+        for p in o:(e - 1)
+            w = ld.gstack[p]
+            isAtomW(w) && pushVolatileAtom(ld, w)
+        end
+    end
+
+    ld.slots[t + 1] = makeRefG(o)                           # *valTermRef(t) = makeRefG(o)
+    return true
 end
 
 # PORT: pl-copyterm.c copy_term_4
@@ -853,7 +966,7 @@ function pl_size_abstract_term3_va(
     return PL_unify(ld, copy, A3) ? FTRUE : FFALSE
 end
 
-# PORT: pl-copyterm.c fast_record as pl_fast_record2_va
+# PORT: pl-copyterm.c $fast_record as pl_fast_record2_va
 # (PRED_IMPL("$fast_record", 2, fast_record, 0), pl-copyterm.c:894-899 at the pin; "for testing purposes only")
 # DIVERGES: the pointer `PL_unify_pointer` makes of the `fastheap_term *` is the term's number in `gd.fastheap_refs`
 # (1 up, never upstream's NULL), as the undo blob's record is a number in `gd.undo_refs` (src/pl-undo.jl): the kernel
@@ -867,8 +980,8 @@ function pl_fast_record2_va(
     t = term_to_fastheap(ld, A1)                            # fastheap_term *t = term_to_fastheap(A1)
     t === nothing && return FFALSE
     gd = _query_gd(ld)
-    push!(gd.fastheap_refs, t)
-    return PL_unify_int64(ld, A2, length(gd.fastheap_refs)) ? FTRUE : FFALSE    # PL_unify_pointer(A2, t)
+    n = registry_add!(gd.fastheap_refs, t)                  # its own number: other threads add too
+    return PL_unify_int64(ld, A2, n) ? FTRUE : FFALSE       # PL_unify_pointer(A2, t)
 end
 
 # PORT: pl-copyterm.c fast_recorded as pl_fast_recorded2_va

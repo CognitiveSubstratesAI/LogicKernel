@@ -135,11 +135,16 @@ _ended(info)::Bool =
     timedwait(() -> istaskdone(info.task::Task), 120.0) === :ok &&
     !istaskfailed(info.task::Task)
 
+# the id `alloc_thread` hands out next: the slot freed last, else the next one never used
+_next_tid(gd)::Int =
+    isempty(gd.thread.free) ? gd.thread.highest_allocated + 1 : last(gd.thread.free)
+
 # create a thread running `goal` with `alias`: its record
 function _spawn(gd, ld, goal::_R, alias::String)
+    tid = _next_tid(gd)
     ok, _ = _call(ld, _CREATE3, goal, _ref_var(ld), _opts(_rf("alias", _rs(alias))))
     @assert ok
-    return gd.thread.infos[gd.thread.highest_allocated]
+    return gd.thread.infos[tid]
 end
 
 # the record of the mutex a term reference names (`nothing` after an error, which stays pending)

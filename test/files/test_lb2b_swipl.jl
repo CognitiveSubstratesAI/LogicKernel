@@ -9,7 +9,7 @@
 # `swipl` is on PATH the .out is checked against a live run as well, so it cannot go stale.
 # The rows work on the files lk_lb2b_* the test makes in a fresh directory, and are independent of its absolute path
 # (an absolute answer is cut at the working directory); the mutating rows (mkdir, rmdir, rename, chmod) come last.
-# The IRI arguments (`http://...`) are refused by name: checked as refusals below. tmp_file/2 and `$tmp_file_stream`/4 are
+# The IRI arguments (`http://...`) go to `iri_hook` (test/files/test_iri_hook_swipl.jl). tmp_file/2 and `$tmp_file_stream`/4 are
 # pinned by SHAPE in test/files/test_tmp_files_swipl.jl (their names differ per run).
 # UNVERIFIED on the kernel: gate decides
 using Test, LogicKernel
@@ -247,7 +247,7 @@ end
 end
 
 # the refusals by name: not swipl's answers (the Julia kernel has no function behind them), an explicit NotPortedError
-@testset "LB2b: refused by name — IRI arguments" begin
+@testset "LB2b: IRI-like names that are no IRI are ordinary file names" begin
     refusal(goal::String) = mktempdir() do d
         path = joinpath(d, "r.pl")
         write(path, "t0(R) :- $goal, R = ok.\n")
@@ -263,12 +263,64 @@ end
             e.step
         end
     end
-    @test refusal("exists_file('http://example.org/x')") == "LB4"
-    @test refusal("exists_directory('http://example.org/x')") == "LB4"
-    @test refusal("time_file('http://example.org/x', _)") == "LB4"
-    @test refusal("size_file('http://example.org/x', _)") == "LB4"
-    @test refusal("access_file('http://example.org/x', read)") == "LB4"
+    # the IRI arguments are no refusal any more: `iri_hook` calls `'\$iri':iri_hook/4` (test_iri_hook_swipl.jl pins its rows)
     # a name that is no IRI (one letter before `://`, or `:/`) is an ordinary file name
     @test refusal("exists_file('a://x')") === nothing
     @test refusal("exists_file('http:/x')") === nothing
+end
+
+# PORT-NEXT3 (white box): the small helpers of pl-glob.c's `expand` and `compile_pattern`
+# and pl-termwalk.c's initTermAgendaLRD0. Static C functions: swipl cannot be asked, so
+# the values are hand-written from the C.
+@testset "LB2b: pl-glob.c pattern, glob_info and utf8_opendir helpers" begin
+    gd = LK.PL_global_data{_TL}()
+    ld = LK.PL_local_data{_TL}(gd)
+    @test LK.initPattern() == Int[]
+    cp = LK.compilePattern(ld, [Int('a'), Int('*')], 0)
+    @test cp !== nothing && !isempty(cp)                 # not vacuous: code to discard
+    @test LK.discardPattern(cp) === nothing
+    @test isempty(cp)
+    # utf8_peek(p, n): the code point n places on, 0 at the NUL
+    p = [Int('a'), Int('-'), Int('z')]
+    @test [LK.utf8_peek(p, 1, n) for n in 0:3] == [Int('a'), Int('-'), Int('z'), 0]
+    @test LK.utf8_peek(Int[0x1F600, Int('x')], 1, 0) == 0x1F600
+    @test LK.utf8_peek(p, 3, 1) == 0
+    # glob_info: utf8_add_path appends and counts, expand_entry/expand_str read by index
+    info = LK.glob_info(String[], Int[1, 2], 0, 0)
+    LK.utf8_add_path("", info)
+    LK.utf8_add_path("b/c", info)
+    @test info.fend == 2 && info.start == 0
+    @test LK.expand_entry(info, 0) == "" && LK.expand_entry(info, 1) == "b/c"
+    @test LK.expand_str(info, 1) == "b/c"
+    @test LK.free_expand_info(info) === nothing
+    @test isempty(info.files) && isempty(info.pattern)
+    mktempdir() do d
+        write(joinpath(d, "x"), "")
+        write(joinpath(d, "y.txt"), "")
+        names = LK.utf8_opendir(d)
+        @test names !== nothing && issubset([".", ".."], names)
+        @test sort(names) == [".", "..", "x", "y.txt"]
+        @test LK.utf8_opendir(joinpath(d, "nonexistent")) === nothing
+        @test LK.utf8_opendir(joinpath(d, "x")) === nothing      # a file is no directory
+        # expand, through the helpers: the set of names, one per match
+        @test sort(LK.expand(ld, joinpath(d, "*.txt"))) == [joinpath(d, "y.txt")]
+        got = sort(LK.expand(ld, joinpath(d, "{x,y.txt}")))
+        @test got == [joinpath(d, "x"), joinpath(d, "y.txt")]
+        @test LK.expand(ld, joinpath(d, "x")) == [joinpath(d, "x")]
+        # no wildcard at all: `end == 1`, so the name is not tested for existence
+        # (pl-glob.c expand)
+        @test LK.expand(ld, joinpath(d, "nonexistent")) == [joinpath(d, "nonexistent")]
+        @test LK.expand(ld, joinpath(d, "*.nomatch")) == String[]
+    end
+end
+
+@testset "pl-termwalk.c initTermAgendaLRD0: no work, the stack emptied, the rest kept" begin
+    a = LK.cell_agendaLRD(7, 8, 3, 2, 5, NTuple{5, Int}[(1, 2, 3, 4, 5)])
+    @test LK.initCellAgendaLRD0!(a) === nothing
+    @test isempty(a.stack) && a.size == 0
+    @test (a.left, a.right, a.location, a.depth) == (7, 8, 3, 5)
+    @test LK.nextCellAgendaLRD!(a) == (false, 0, 0)      # nothing to walk until a push
+    # the first work comes from a push, at depth + 1 (pl-termwalk.c pushWorkAgendaLRD)
+    @test LK.pushWorkCellAgendaLRD!(a, 2, 10, 20, 1)
+    @test LK.nextCellAgendaLRD!(a) == (true, 11, 21) && a.depth == 6
 end

@@ -50,40 +50,40 @@ MUTANTS = [
         p = fetchAtomArray(atoms, index)'''),
     dict(id="CLAATOM-4 is_volatile_atom: an atom with references is the candidate (references != 0)",
          file=A, targets=T,
-         old='''        return p.references == 0
+         old='''        return (@atomic p.references) == 0
     end
     return false''',
-         new='''        return p.references != 0
+         new='''        return (@atomic p.references) != 0
     end
     return false'''),
     dict(id="CLAATOM-5 is_volatile_atom: the state bits are masked off the word (ATOM_REF_COUNT), not compared whole",
          file=A, targets=T,
-         old='''        return p.references == 0
+         old='''        return (@atomic p.references) == 0
     end
     return false''',
-         new='''        return ATOM_REF_COUNT(p.references) == 0
+         new='''        return ATOM_REF_COUNT(@atomic p.references) == 0
     end
     return false'''),
     dict(id="CLAATOM-6 is_volatile_atom: a built-in atom is a candidate (the fall-through returns true)",
          file=A, targets=T,
-         old='''        return p.references == 0
+         old='''        return (@atomic p.references) == 0
     end
     return false''',
-         new='''        return p.references == 0
+         new='''        return (@atomic p.references) == 0
     end
     return true'''),
     dict(id="CLAATOM-7 is_volatile_atom: reads the atom before the one asked",
          file=A, targets=T,
          old='''        p = fetchAtomArray(atoms, index)
-        return p.references == 0''',
+        return (@atomic p.references) == 0''',
          new='''        p = fetchAtomArray(atoms, index - 1)
-        return p.references == 0'''),
+        return (@atomic p.references) == 0'''),
     dict(id="CLAATOM-8 is_volatile_atom: reads the atom after the one asked",
          file=A, targets=T,
          old='''        p = fetchAtomArray(atoms, index)
-        return p.references == 0''',
+        return (@atomic p.references) == 0''',
          new='''        p = fetchAtomArray(atoms, index + 1)
-        return p.references == 0'''),
+        return (@atomic p.references) == 0'''),
     # ---- ATOM_STRUCT_SIZE, ATOM_POINTER_SIZE, aimed by the testset "atom_space" (the two literals) and every atom_space equality
     dict(id="CLAATOM-9 ATOM_STRUCT_SIZE is 40 bytes",
          file=A, targets=T,
@@ -97,34 +97,34 @@ MUTANTS = [
     # probe atom, the invalid atom and the fill to highest 2048)
     dict(id="CLAATOM-11 atom_space: the array is sized by MSB, not by the doubled block (1 << MSB)",
          file=A, targets=T,
-         old='''    array = (2 << MSB(atoms.highest)) * ATOM_STRUCT_SIZE''',
-         new='''    array = (1 << MSB(atoms.highest)) * ATOM_STRUCT_SIZE'''),
+         old='''    array = (2 << MSB(@atomic atoms.highest)) * ATOM_STRUCT_SIZE''',
+         new='''    array = (1 << MSB(@atomic atoms.highest)) * ATOM_STRUCT_SIZE'''),
     dict(id="CLAATOM-12 atom_space: the array's byte count is the sum, not the product",
          file=A, targets=T,
-         old='''    array = (2 << MSB(atoms.highest)) * ATOM_STRUCT_SIZE''',
-         new='''    array = (2 << MSB(atoms.highest)) + ATOM_STRUCT_SIZE'''),
+         old='''    array = (2 << MSB(@atomic atoms.highest)) * ATOM_STRUCT_SIZE''',
+         new='''    array = (2 << MSB(@atomic atoms.highest)) + ATOM_STRUCT_SIZE'''),
     dict(id="CLAATOM-13 atom_space: the block of the array is that of highest - 1 (wrong at highest 2048)",
          file=A, targets=T,
-         old='''    array = (2 << MSB(atoms.highest)) * ATOM_STRUCT_SIZE''',
-         new='''    array = (2 << MSB(atoms.highest - 1)) * ATOM_STRUCT_SIZE'''),
+         old='''    array = (2 << MSB(@atomic atoms.highest)) * ATOM_STRUCT_SIZE''',
+         new='''    array = (2 << MSB((@atomic atoms.highest) - 1)) * ATOM_STRUCT_SIZE'''),
     dict(id="CLAATOM-14 atom_space: the hash table counts one byte per bucket",
          file=A, targets=T,
-         old='''    table = atoms.table.buckets * ATOM_POINTER_SIZE''',
-         new='''    table = atoms.table.buckets'''),
+         old='''    table = (@atomic atoms.table).buckets * ATOM_POINTER_SIZE''',
+         new='''    table = (@atomic atoms.table).buckets'''),
     dict(id="CLAATOM-15 atom_space: the texts start at one byte",
          file=A, targets=T,
-         old='''    table = atoms.table.buckets * ATOM_POINTER_SIZE
+         old='''    table = (@atomic atoms.table).buckets * ATOM_POINTER_SIZE
     data = 0''',
-         new='''    table = atoms.table.buckets * ATOM_POINTER_SIZE
+         new='''    table = (@atomic atoms.table).buckets * ATOM_POINTER_SIZE
     data = 1'''),
     dict(id="CLAATOM-16 atom_space: the walk ends after the first block (last starts true)",
          file=A, targets=T,
          old='''    i = 0
     last = false
-    table = atoms.table.buckets''',
+    table = (@atomic atoms.table).buckets''',
          new='''    i = 0
     last = true
-    table = atoms.table.buckets'''),
+    table = (@atomic atoms.table).buckets'''),
     # candidate equivalent, declared: the atom at index 1 is the empty atom, length 0 (test_atom_table.jl "the empty atom,
     # index 1"; the built-ins start with `ATOM("")`), so skipping it adds 0 to `data`.
     dict(id="CLAATOM-17 atom_space: the walk starts at index 2, skipping the empty atom",
@@ -133,12 +133,12 @@ MUTANTS = [
          old='''    index = 1
     i = 0
     last = false
-    table = atoms.table.buckets * ATOM_POINTER_SIZE
+    table = (@atomic atoms.table).buckets * ATOM_POINTER_SIZE
 ''',
          new='''    index = 2
     i = 0
     last = false
-    table = atoms.table.buckets * ATOM_POINTER_SIZE
+    table = (@atomic atoms.table).buckets * ATOM_POINTER_SIZE
 '''),
     # candidate equivalent, declared: with `upto == high` the walk stops one pass later at the same total: the next pass clamps
     # its `upto` to `high`, which `index` already is, so its inner loop does not run (src/pl-atom.jl atom_space).
@@ -149,8 +149,8 @@ MUTANTS = [
 
     while !last
         upto = 2 << i
-        high = atoms.highest
-        b = atoms.array[i + 1]
+        high = @atomic atoms.highest
+        b = @atomic atoms.array.blocks[i + 1]
 
         if upto >= high
             upto = high
@@ -160,7 +160,7 @@ MUTANTS = [
         while index < upto
             a = (b::Vector{atom})[index - (1 << i) + 1]
 
-            if ATOM_IS_VALID(a.references)
+            if ATOM_IS_VALID(@atomic a.references)
                 data += a.length                        # TBD: malloc rounding?
             end
             index += 1
@@ -172,8 +172,8 @@ MUTANTS = [
 
     while !last
         upto = 2 << i
-        high = atoms.highest
-        b = atoms.array[i + 1]
+        high = @atomic atoms.highest
+        b = @atomic atoms.array.blocks[i + 1]
 
         if upto > high
             upto = high
@@ -183,7 +183,7 @@ MUTANTS = [
         while index < upto
             a = (b::Vector{atom})[index - (1 << i) + 1]
 
-            if ATOM_IS_VALID(a.references)
+            if ATOM_IS_VALID(@atomic a.references)
                 data += a.length                        # TBD: malloc rounding?
             end
             index += 1
@@ -197,8 +197,8 @@ MUTANTS = [
 
     while !last
         upto = 2 << i
-        high = atoms.highest
-        b = atoms.array[i + 1]
+        high = @atomic atoms.highest
+        b = @atomic atoms.array.blocks[i + 1]
 
         if upto >= high
             upto = high
@@ -208,7 +208,7 @@ MUTANTS = [
         while index < upto
             a = (b::Vector{atom})[index - (1 << i) + 1]
 
-            if ATOM_IS_VALID(a.references)
+            if ATOM_IS_VALID(@atomic a.references)
                 data += a.length                        # TBD: malloc rounding?
             end
             index += 1
@@ -220,8 +220,8 @@ MUTANTS = [
 
     while !last
         upto = 2 << i
-        high = atoms.highest
-        b = atoms.array[i + 1]
+        high = @atomic atoms.highest
+        b = @atomic atoms.array.blocks[i + 1]
 
         if upto < high
             upto = high
@@ -231,7 +231,7 @@ MUTANTS = [
         while index < upto
             a = (b::Vector{atom})[index - (1 << i) + 1]
 
-            if ATOM_IS_VALID(a.references)
+            if ATOM_IS_VALID(@atomic a.references)
                 data += a.length                        # TBD: malloc rounding?
             end
             index += 1
@@ -245,8 +245,8 @@ MUTANTS = [
 
     while !last
         upto = 2 << i
-        high = atoms.highest
-        b = atoms.array[i + 1]
+        high = @atomic atoms.highest
+        b = @atomic atoms.array.blocks[i + 1]
 
         if upto >= high
             upto = high
@@ -256,7 +256,7 @@ MUTANTS = [
         while index < upto
             a = (b::Vector{atom})[index - (1 << i) + 1]
 
-            if ATOM_IS_VALID(a.references)
+            if ATOM_IS_VALID(@atomic a.references)
                 data += a.length                        # TBD: malloc rounding?
             end
             index += 1
@@ -268,8 +268,8 @@ MUTANTS = [
 
     while !last
         upto = 2 << i
-        high = atoms.highest
-        b = atoms.array[i + 1]
+        high = @atomic atoms.highest
+        b = @atomic atoms.array.blocks[i + 1]
 
         if upto >= high
             upto = high - 1
@@ -279,7 +279,7 @@ MUTANTS = [
         while index < upto
             a = (b::Vector{atom})[index - (1 << i) + 1]
 
-            if ATOM_IS_VALID(a.references)
+            if ATOM_IS_VALID(@atomic a.references)
                 data += a.length                        # TBD: malloc rounding?
             end
             index += 1
@@ -293,8 +293,8 @@ MUTANTS = [
 
     while !last
         upto = 2 << i
-        high = atoms.highest
-        b = atoms.array[i + 1]
+        high = @atomic atoms.highest
+        b = @atomic atoms.array.blocks[i + 1]
 
         if upto >= high
             upto = high
@@ -304,7 +304,7 @@ MUTANTS = [
         while index < upto
             a = (b::Vector{atom})[index - (1 << i) + 1]
 
-            if ATOM_IS_VALID(a.references)
+            if ATOM_IS_VALID(@atomic a.references)
                 data += a.length                        # TBD: malloc rounding?
             end
             index += 1
@@ -316,8 +316,8 @@ MUTANTS = [
 
     while !last
         upto = 2 << i
-        high = atoms.highest
-        b = atoms.array[i + 1]
+        high = @atomic atoms.highest
+        b = @atomic atoms.array.blocks[i + 1]
 
         if upto >= high
             upto = high
@@ -327,7 +327,7 @@ MUTANTS = [
         while index < upto
             a = (b::Vector{atom})[index - (1 << i) + 1]
 
-            if ATOM_IS_VALID(a.references)
+            if ATOM_IS_VALID(@atomic a.references)
                 data += a.length                        # TBD: malloc rounding?
             end
             index += 1
@@ -341,8 +341,8 @@ MUTANTS = [
 
     while !last
         upto = 2 << i
-        high = atoms.highest
-        b = atoms.array[i + 1]
+        high = @atomic atoms.highest
+        b = @atomic atoms.array.blocks[i + 1]
 
         if upto >= high
             upto = high
@@ -352,7 +352,7 @@ MUTANTS = [
         while index < upto
             a = (b::Vector{atom})[index - (1 << i) + 1]
 
-            if ATOM_IS_VALID(a.references)
+            if ATOM_IS_VALID(@atomic a.references)
                 data += a.length                        # TBD: malloc rounding?
             end
             index += 1
@@ -364,8 +364,8 @@ MUTANTS = [
 
     while !last
         upto = 2 << i
-        high = atoms.highest
-        b = atoms.array[i + 1]
+        high = @atomic atoms.highest
+        b = @atomic atoms.array.blocks[i + 1]
 
         if upto >= high
             upto = high
@@ -375,7 +375,7 @@ MUTANTS = [
         while index <= upto
             a = (b::Vector{atom})[index - (1 << i) + 1]
 
-            if ATOM_IS_VALID(a.references)
+            if ATOM_IS_VALID(@atomic a.references)
                 data += a.length                        # TBD: malloc rounding?
             end
             index += 1
@@ -389,8 +389,8 @@ MUTANTS = [
 
     while !last
         upto = 2 << i
-        high = atoms.highest
-        b = atoms.array[i + 1]
+        high = @atomic atoms.highest
+        b = @atomic atoms.array.blocks[i + 1]
 
         if upto >= high
             upto = high
@@ -400,7 +400,7 @@ MUTANTS = [
         while index < upto
             a = (b::Vector{atom})[index - (1 << i) + 1]
 
-            if ATOM_IS_VALID(a.references)
+            if ATOM_IS_VALID(@atomic a.references)
                 data += a.length                        # TBD: malloc rounding?
             end
             index += 1
@@ -412,8 +412,8 @@ MUTANTS = [
 
     while !last
         upto = 2 << i
-        high = atoms.highest
-        b = atoms.array[i + 1]
+        high = @atomic atoms.highest
+        b = @atomic atoms.array.blocks[i + 1]
 
         if upto >= high
             upto = high
@@ -423,7 +423,7 @@ MUTANTS = [
         while index < upto
             a = (b::Vector{atom})[index - (1 << i) + 2]
 
-            if ATOM_IS_VALID(a.references)
+            if ATOM_IS_VALID(@atomic a.references)
                 data += a.length                        # TBD: malloc rounding?
             end
             index += 1
@@ -433,15 +433,15 @@ MUTANTS = [
 '''),
     dict(id="CLAATOM-24 atom_space: an atom that is no longer valid is counted",
          file=A, targets=T,
-         old='''            if ATOM_IS_VALID(a.references)
+         old='''            if ATOM_IS_VALID(@atomic a.references)
                 data += a.length''',
          new='''            if true
                 data += a.length'''),
     dict(id="CLAATOM-25 atom_space: only an atom that is no longer valid is counted",
          file=A, targets=T,
-         old='''            if ATOM_IS_VALID(a.references)
+         old='''            if ATOM_IS_VALID(@atomic a.references)
                 data += a.length''',
-         new='''            if !ATOM_IS_VALID(a.references)
+         new='''            if !ATOM_IS_VALID(@atomic a.references)
                 data += a.length'''),
     dict(id="CLAATOM-26 atom_space: a text counts one byte, not its length",
          file=A, targets=T,
@@ -453,8 +453,8 @@ MUTANTS = [
 
     while !last
         upto = 2 << i
-        high = atoms.highest
-        b = atoms.array[i + 1]
+        high = @atomic atoms.highest
+        b = @atomic atoms.array.blocks[i + 1]
 
         if upto >= high
             upto = high
@@ -464,7 +464,7 @@ MUTANTS = [
         while index < upto
             a = (b::Vector{atom})[index - (1 << i) + 1]
 
-            if ATOM_IS_VALID(a.references)
+            if ATOM_IS_VALID(@atomic a.references)
                 data += a.length                        # TBD: malloc rounding?
             end
             index += 1
@@ -476,8 +476,8 @@ MUTANTS = [
 
     while !last
         upto = 2 << i
-        high = atoms.highest
-        b = atoms.array[i + 1]
+        high = @atomic atoms.highest
+        b = @atomic atoms.array.blocks[i + 1]
 
         if upto >= high
             upto = high
@@ -487,7 +487,7 @@ MUTANTS = [
         while index < upto
             a = (b::Vector{atom})[index - (1 << i) + 1]
 
-            if ATOM_IS_VALID(a.references)
+            if ATOM_IS_VALID(@atomic a.references)
                 data += a.length                        # TBD: malloc rounding?
             end
             index += 2
@@ -501,8 +501,8 @@ MUTANTS = [
 
     while !last
         upto = 2 << i
-        high = atoms.highest
-        b = atoms.array[i + 1]
+        high = @atomic atoms.highest
+        b = @atomic atoms.array.blocks[i + 1]
 
         if upto >= high
             upto = high
@@ -512,7 +512,7 @@ MUTANTS = [
         while index < upto
             a = (b::Vector{atom})[index - (1 << i) + 1]
 
-            if ATOM_IS_VALID(a.references)
+            if ATOM_IS_VALID(@atomic a.references)
                 data += a.length                        # TBD: malloc rounding?
             end
             index += 1
@@ -524,8 +524,8 @@ MUTANTS = [
 
     while !last
         upto = 2 << i
-        high = atoms.highest
-        b = atoms.array[i + 1]
+        high = @atomic atoms.highest
+        b = @atomic atoms.array.blocks[i + 1]
 
         if upto >= high
             upto = high
@@ -535,7 +535,7 @@ MUTANTS = [
         while index < upto
             a = (b::Vector{atom})[index - (1 << i) + 1]
 
-            if ATOM_IS_VALID(a.references)
+            if ATOM_IS_VALID(@atomic a.references)
                 data += a.length                        # TBD: malloc rounding?
             end
             index += 1
@@ -559,72 +559,74 @@ MUTANTS = [
     dict(id="CLAATOM-32 statistics(atom_space) answers the atom count",
          file=P, targets=T,
          old='''        v.i = atom_space(ld.atoms)''',
-         new='''        v.i = ld.atoms.statistics_atoms'''),
+         new='''        v.i = (@atomic ld.atoms.statistics_atoms)'''),
     # ---- pl_atom_hashstat (src/pl-fli.jl), aimed by the testset "$atom_hashstat/2"
     dict(id="CLAATOM-33 pl_atom_hashstat: a non-integer index is not refused",
          file=L, targets=T,
-         old='''    if i === nothing || i < 0 || i >= buckets''',
-         new='''    if i < 0 || i >= buckets'''),
+         old='''    if i === nothing || i < 0 || i >= t.buckets''',
+         new='''    if i < 0 || i >= t.buckets'''),
     dict(id="CLAATOM-34 pl_atom_hashstat: -1 is accepted (i < -1)",
          file=L, targets=T,
-         old='''    if i === nothing || i < 0 || i >= buckets''',
-         new='''    if i === nothing || i < -1 || i >= buckets'''),
+         old='''    if i === nothing || i < 0 || i >= t.buckets''',
+         new='''    if i === nothing || i < -1 || i >= t.buckets'''),
     dict(id="CLAATOM-35 pl_atom_hashstat: bucket 0 is refused (i <= 0)",
          file=L, targets=T,
-         old='''    if i === nothing || i < 0 || i >= buckets''',
-         new='''    if i === nothing || i <= 0 || i >= buckets'''),
-    dict(id="CLAATOM-36 pl_atom_hashstat: the index `buckets` is accepted (i > buckets)",
+         old='''    if i === nothing || i < 0 || i >= t.buckets''',
+         new='''    if i === nothing || i <= 0 || i >= t.buckets'''),
+    dict(id="CLAATOM-36 pl_atom_hashstat: the index `buckets` is accepted (i > t.buckets)",
          file=L, targets=T,
-         old='''    if i === nothing || i < 0 || i >= buckets''',
-         new='''    if i === nothing || i < 0 || i > buckets'''),
-    dict(id="CLAATOM-37 pl_atom_hashstat: the last bucket is refused (i >= buckets - 1)",
+         old='''    if i === nothing || i < 0 || i >= t.buckets''',
+         new='''    if i === nothing || i < 0 || i > t.buckets'''),
+    dict(id="CLAATOM-37 pl_atom_hashstat: the last bucket is refused (i >= t.buckets - 1)",
          file=L, targets=T,
-         old='''    if i === nothing || i < 0 || i >= buckets''',
-         new='''    if i === nothing || i < 0 || i >= buckets - 1'''),
+         old='''    if i === nothing || i < 0 || i >= t.buckets''',
+         new='''    if i === nothing || i < 0 || i >= t.buckets - 1'''),
     dict(id="CLAATOM-38 pl_atom_hashstat: an index out of range succeeds",
          file=L, targets=T,
-         old='''        return FFALSE                                       # release_atom_table(); fail''',
-         new='''        return FTRUE                                        # release_atom_table(); fail'''),
+         old='''        return FFALSE                                       # fail''',
+         new='''        return FTRUE                                        # fail'''),
     dict(id="CLAATOM-39 pl_atom_hashstat: the chain of the bucket before is walked",
          file=L, targets=T,
-         old='''    a = table[i + 1]
+         old='''    a = @atomic :acquire t.table[i + 1]
     while a !== nothing''',
-         new='''    a = table[i]
+         new='''    a = @atomic :acquire t.table[i]
     while a !== nothing'''),
     dict(id="CLAATOM-40 pl_atom_hashstat: the count starts at 1",
          file=L, targets=T,
          old='''    m = 0
-    a = table[i + 1]''',
+    a = @atomic :acquire t.table[i + 1]''',
          new='''    m = 1
-    a = table[i + 1]'''),
+    a = @atomic :acquire t.table[i + 1]'''),
     dict(id="CLAATOM-41 pl_atom_hashstat: the count steps by two",
          file=L, targets=T,
          old='''        m += 1
-        a = a.next''',
+        a = @atomic :acquire a.next''',
          new='''        m += 2
-        a = a.next'''),
+        a = @atomic :acquire a.next'''),
     dict(id="CLAATOM-42 pl_atom_hashstat: only the first atom of a chain is counted",
          file=L, targets=T,
-         old='''        a = a.next
+         old='''        a = @atomic :acquire a.next
     end
+    release_atom_table(ld.atoms, ld)
 
     return PL_unify_integer(ld, n, m)''',
          new='''        a = nothing
     end
+    release_atom_table(ld.atoms, ld)
 
     return PL_unify_integer(ld, n, m)'''),
     dict(id="CLAATOM-43 pl_atom_hashstat: answers the count plus one",
          file=L, targets=T,
-         old='''PL_unify_integer(ld, n, m) ? FTRUE : FFALSE      # release_atom_table()''',
-         new='''PL_unify_integer(ld, n, m + 1) ? FTRUE : FFALSE  # release_atom_table()'''),
+         old='''PL_unify_integer(ld, n, m) ? FTRUE : FFALSE''',
+         new='''PL_unify_integer(ld, n, m + 1) ? FTRUE : FFALSE'''),
     dict(id="CLAATOM-44 pl_atom_hashstat: unifies the index argument, not the count argument",
          file=L, targets=T,
-         old='''PL_unify_integer(ld, n, m) ? FTRUE : FFALSE      # release_atom_table()''',
-         new='''PL_unify_integer(ld, idx, m) ? FTRUE : FFALSE    # release_atom_table()'''),
+         old='''PL_unify_integer(ld, n, m) ? FTRUE : FFALSE''',
+         new='''PL_unify_integer(ld, idx, m) ? FTRUE : FFALSE'''),
     dict(id="CLAATOM-45 pl_atom_hashstat: the unification's answer is inverted",
          file=L, targets=T,
-         old='''PL_unify_integer(ld, n, m) ? FTRUE : FFALSE      # release_atom_table()''',
-         new='''PL_unify_integer(ld, n, m) ? FFALSE : FTRUE      # release_atom_table()'''),
+         old='''PL_unify_integer(ld, n, m) ? FTRUE : FFALSE''',
+         new='''PL_unify_integer(ld, n, m) ? FFALSE : FTRUE'''),
     # ---- the `$atom_hashstat` row (src/pl-ext.jl), aimed by the testset "$atom_hashstat/2" (the system procedure) and the boot
     # image's missing-foreign pin (148)
     dict(id="CLAATOM-46 the `$atom_hashstat` row is not registered",
@@ -647,36 +649,36 @@ MUTANTS = [
          file=L, targets=T,
          old='''    a = PL_get_atom_ex(ld, A1)
     if a !== nothing
-        atom = _atom_word!(ld, a)''',
+        _, atom, _ = _deref_loc(ld, -(A1 + 1))''',
          new='''    a = PL_get_atom_ex(ld, A2)
     if a !== nothing
-        atom = _atom_word!(ld, a)'''),
+        _, atom, _ = _deref_loc(ld, -(A2 + 1))'''),
     dict(id="CLAATOM-50 pl_atom_references2_va: an atom is the failure branch (a === nothing)",
          file=L, targets=T,
          old='''    if a !== nothing
-        atom = _atom_word!(ld, a)''',
+        _, atom, _ = _deref_loc(ld, -(A1 + 1))''',
          new='''    if a === nothing
-        atom = _atom_word!(ld, a)'''),
+        _, atom, _ = _deref_loc(ld, -(A1 + 1))'''),
     dict(id="CLAATOM-51 pl_atom_references2_va: answers the whole word, state bits and all",
          file=L, targets=T,
-         old='''Int(ATOM_REF_COUNT(av.references))''',
-         new='''Int(av.references)'''),
+         old='''Int(ATOM_REF_COUNT(@atomic av.references))''',
+         new='''Int(@atomic av.references)'''),
     dict(id="CLAATOM-52 pl_atom_references2_va: answers the text length, not the count",
          file=L, targets=T,
-         old='''Int(ATOM_REF_COUNT(av.references))''',
+         old='''Int(ATOM_REF_COUNT(@atomic av.references))''',
          new='''Int(av.length)'''),
     dict(id="CLAATOM-53 pl_atom_references2_va: answers the count plus one",
          file=L, targets=T,
-         old='''Int(ATOM_REF_COUNT(av.references))''',
-         new='''Int(ATOM_REF_COUNT(av.references)) + 1'''),
+         old='''Int(ATOM_REF_COUNT(@atomic av.references))''',
+         new='''Int(ATOM_REF_COUNT(@atomic av.references)) + 1'''),
     dict(id="CLAATOM-54 pl_atom_references2_va: unifies the atom argument with the count",
          file=L, targets=T,
-         old='''PL_unify_integer(ld, A2, Int(ATOM_REF_COUNT(av.references)))''',
-         new='''PL_unify_integer(ld, A1, Int(ATOM_REF_COUNT(av.references)))'''),
+         old='refs = Int(ATOM_REF_COUNT(@atomic av.references))\n        return PL_unify_integer(ld, A2, refs) ? FTRUE : FFALSE',
+         new='refs = Int(ATOM_REF_COUNT(@atomic av.references))\n        return PL_unify_integer(ld, A1, refs) ? FTRUE : FFALSE'),
     dict(id="CLAATOM-55 pl_atom_references2_va: the unification's answer is inverted",
          file=L, targets=T,
-         old='''Int(ATOM_REF_COUNT(av.references))) ? FTRUE : FFALSE''',
-         new='''Int(ATOM_REF_COUNT(av.references))) ? FFALSE : FTRUE'''),
+         old='refs = Int(ATOM_REF_COUNT(@atomic av.references))\n        return PL_unify_integer(ld, A2, refs) ? FTRUE : FFALSE',
+         new='refs = Int(ATOM_REF_COUNT(@atomic av.references))\n        return PL_unify_integer(ld, A2, refs) ? FFALSE : FTRUE'),
     dict(id="CLAATOM-56 pl_atom_references2_va: always reads the references of the nil atom",
          file=L, targets=T,
          old='''        av = atomValue(ld.atoms, atom)''',

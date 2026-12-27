@@ -543,7 +543,8 @@ end
     @test reg.atom_name == LK.builtin_atom("clause")                  # ATOM_clause: no new atom
     # a stream blob type is registered at the first stream (S1), after the database: lower rank, sorts first
     LK.lookupBlob(
-        gd.atoms, UInt8[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 16, LK.stream_blob
+        gd.atoms, UInt8[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 16,
+        LK.stream_blob, ld
     )
     sreg = LK._blob_registration(gd.atoms, LK.stream_blob)
     @test sreg.rank < reg.rank
@@ -614,7 +615,7 @@ end
     @test c1.predicate.impl_clauses.last_clause.clause === c1
     # the mark: set by the first reference (`acquire_clause_blob`), cleared by `release_clause_blob`
     @test (c1.flags & LK.DBREF_CLAUSE) != 0 && (c2.flags & LK.DBREF_CLAUSE) != 0
-    @test LK.release_clause_blob(gd, r1) === true
+    @test LK.release_clause_blob(gd, c1) === true
     @test (c1.flags & LK.DBREF_CLAUSE) == 0 && (c2.flags & LK.DBREF_CLAUSE) != 0
     LK.lookup_clref(gd, c1)                                    # the atom exists: found, not created, so no acquire
     @test (c1.flags & LK.DBREF_CLAUSE) == 0
@@ -628,8 +629,8 @@ end
     ow, _ = LK.lookupBlob(gd.atoms, UInt8[1, 0, 0, 0, 0, 0, 0, 0], 8, otype)
     @test LK.clause_clref(gd, LK._blob_term!(gd.atoms, gd.atom_symbols, _TL, ow)) ===
         nothing
-    # the stream blob type is another type with the same payload shape: not a clause
-    sw, _ = LK.lookupBlob(gd.atoms, UInt8[1, 0, 0, 0, 0, 0, 0, 0], 8, LK.stream_blob)
+    # the mutex blob type is another type with the same payload shape: not a clause
+    sw, _ = LK.lookupBlob(gd.atoms, UInt8[1, 0, 0, 0, 0, 0, 0, 0], 8, LK.mutex_blob)
     @test LK.clause_clref(gd, LK._blob_term!(gd.atoms, gd.atom_symbols, _TL, sw)) ===
         nothing
 end
@@ -815,12 +816,12 @@ main(F) :-
     @test LK.startReconsultFile(gd, ld, sf)
     st_during = :unset
     try
-        @test gd.reload_generation != LK.GEN_INVALID &&
-            old.generation_erased == gd.reload_generation
+        @test ld.reload_generation != LK.GEN_INVALID &&
+            old.generation_erased == ld.reload_generation
         @test (old.flags & LK.CL_ERASED) == 0
         st_during, _ = kcall(gd, ld, "instance", _TL[ref, v()])
     finally
-        gd.reload_generation = LK.GEN_INVALID      # what endReconsult (LB6b) does to the two values startReconsultFile writes
+        ld.reload_generation = LK.GEN_INVALID      # what endReconsult does to the values startReconsultFile writes
         ld.reload_nesting = 0
     end
     @test st_during === :false

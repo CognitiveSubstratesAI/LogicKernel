@@ -26,7 +26,7 @@ MUTANTS = [
          new='PL_unify_int64(ld, arg, 0)'),
     dict(id='TBP-C2 compiled_size fails again, the `if` never taken (KILL TP tp03 and tp04: `none` where the pin has an integer)',
          file=TR, targets=[TP, TG, TZ],
-         old='        if (cref = tr.clause_cref) !== nothing          # (dbref = trie->clause) && (cref = clause_clref(dbref))\n',
+         old='        if (cref = _trie_clause_cref(gd, tr, tr.clause)) !== nothing    # (dbref = trie->clause) && (cref = clause_clref(dbref))\n',
          new='        if false          # (dbref = trie->clause) && (cref = clause_clref(dbref))\n'),
     dict(id="TBP-E1 compiled_size counts positions, not bytes (KILL TP tp06, test_trie_property_idg_swipl.jl:162-163: the tp04 trie's exact compiled_size is the kernel's own 8 * sizeofClause(n); the mutant answers sizeofClause(n), one eighth; swipl answers 192, a DIVERGES of pl_trie_property2_va, src/pl-trie.jl:3253)",
          file=TR, targets=[TP, TG, TZ],

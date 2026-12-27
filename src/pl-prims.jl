@@ -1,6 +1,7 @@
 # UPSTREAM: swipl-devel src/pl-prims.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-incl.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-prims.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-termwalk.c @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -38,7 +39,8 @@
 # upstream's `c1`/`c2`): the value-level walk of this section decides finite resolved trees and never
 # answers `CMP_UNDECIDED`.
 #
-# NOT PORTED, deliberately: the `incomparable` flag's `error` value (`compare_std`), and the
+# The `incomparable` flag's `error` value is ported (CHEAPROWS4: `compare_std_cells`, `compareStandard_cells`,
+# `compareStandardOrder_cells`, `raiseIncomparable_cells`, `CMP_ERROR`); no code yet, deliberately: the
 # stack-overflow retry loops. (An attributed variable orders as a variable — `compare_primitives`, AV3, row av18; unification binds it and wakes its hooks — AV3/AV4.)
 
 # ── results and modes (pl-incl.h `cmp_t`/`cmpex_t`, pl-prims.c `cmp_mode`) ───────────────────────
@@ -51,6 +53,9 @@ const CMP_GREATER = 1
 # PORT: pl-incl.h CMPEX_LESS
 "`cmpNumbers`' less (pl-incl.h `cmpex_t`)."
 const CMPEX_LESS = -1
+# PORT: pl-incl.h CMP_ERROR
+"A comparison that raised an exception (pl-incl.h `CMP_ERROR`; the `incomparable` flag's `error` value): below `CMP_LESS`, so a caller tests it before `rc < 0`."
+const CMP_ERROR = -2
 # PORT: pl-incl.h CMPEX_EQUAL
 "`cmpNumbers`' equal (pl-incl.h `cmpex_t`)."
 const CMPEX_EQUAL = 0
@@ -86,11 +91,47 @@ _sign(x::Integer)::Int =
     compareAtoms(a::Symbol, b::Symbol) -> Int
 
 Atoms by their text: byte-wise, then shorter first (pl-prims.c `compareAtoms`, the text-blob
-branch). `Base.cmp` on two `Symbol`s is `strcmp`, which is exactly that order for text without NUL
-— and a Julia `Symbol` cannot contain NUL, so an upstream atom with an embedded NUL (test_bips.pl
-`zero_codes`) has no counterpart in the reference type.
+branch). The order of the two names' bytes is that order for text without NUL (`Base.cmp` on two
+`Symbol`s is `strcmp`). An atom whose text holds the character 0 is stored with `C0 80` in its
+`Symbol` (NUL-ATOM-1, term_interface.jl), and the byte `C0` is not in valid UTF-8 text, so the byte
+order is wrong only where the first differing byte of the two names is `C0`: there the two
+characters are decoded (`_compare_nul_atoms`: the character 0 is below every other character,
+above the end of the text), so the order is the text's, as upstream's `memcmp` of the bytes then
+the lengths (test_bips.pl `zero_codes`). The form is the audit's (D-1200 (2)): find the FIRST
+DIFFERING BYTE, and only when either differing byte is `C0` decode; else the byte order stands, so
+text without the character 0 costs one extra byte test. (The audit's second case, an equal prefix
+that ends inside a `C0 80` pair, cannot differ at the next byte: both names hold `80` after a `C0`.)
+Allocation-free: the names are read in place (`jl_symbol_name`, NUL-terminated), no `String` is built.
+A bench against the plain `strcmp` is owed.
 """
-compareAtoms(a::Symbol, b::Symbol)::Int = a === b ? CMP_EQUAL : _sign(cmp(a, b))
+function compareAtoms(a::Symbol, b::Symbol)::Int
+    a === b && return CMP_EQUAL
+    pa = Base.unsafe_convert(Ptr{UInt8}, a)
+    pb = Base.unsafe_convert(Ptr{UInt8}, b)
+    GC.@preserve a b begin
+        i = 1
+        while true                                      # the first differing byte; the names end in a 0 byte
+            x = unsafe_load(pa, i)
+            y = unsafe_load(pb, i)
+            if x !== y
+                (x === 0xc0 || y === 0xc0) && return _compare_nul_atoms(x, y)
+                return x < y ? CMP_LESS : CMP_GREATER   # a name's terminator (0) is below every byte
+            end
+            x === 0x00 && return CMP_EQUAL
+            i += 1
+        end
+    end
+end
+
+# The decode path of `compareAtoms`: the first differing bytes `x`, `y` of two names, one of them `C0` (the first byte of a
+# `C0 80` pair, the character 0). The character at that place is read from its first byte: `C0` is the character 0, the
+# terminator (0) is the end of the text, below the character 0, any other byte is a character above it (x != y and one is `C0`, so xv != yv; UTF-8's lead-byte
+# order is the code point order, the equal prefix ends on a character boundary).
+function _compare_nul_atoms(x::UInt8, y::UInt8)::Int
+    xv = x === 0xc0 ? 0 : (x === 0x00 ? -1 : Int(x))
+    yv = y === 0xc0 ? 0 : (y === 0x00 ? -1 : Int(y))
+    return xv < yv ? CMP_LESS : CMP_GREATER
+end
 
 # The whole of pl-prims.c `compareAtoms`, for an implementation's `atomic_compare` (Q1, 2026-10-03):
 # an atom is its name and whether it is a reserved symbol — the two blob types a kernel term can
@@ -204,6 +245,10 @@ _tag_rank(k::Kind)::Int =
         1
     end
 
+# NOT AT THE PIN (TAG1, Q1(a)): 18168e62 has neither `is_address/1` nor a pointer integer. `is_address/1` (pl-prims.c af9e2e7e:944-953, `PL_get_pointer(A1, &ptr)`: true of a pointer integer, and with
+# O_BIG_ADDRESS of an indirect int64) is not defined here: the kernel has no pointer-integer term and `PL_get_pointer_ex` takes any int64
+# (src/pl-error.jl), so a predicate that answered by it would say true of every integer. The compare order of a pointer integer is at
+# `compare_primitives_cells`.
 # PORT: pl-prims.c compare_primitives
 # DIVERGES: upstream orders atomic cells by their tags itself; the interface hides payloads, so two
 # atomic terms are ordered by the implementation's `atomic_compare`, which must follow the same
@@ -232,7 +277,10 @@ function compare_primitives(t1, t2, mode::Int)::Int
         return mode == CMP_MODE_EQUAL ? CMP_NOTEQ : (a < b ? CMP_LESS : CMP_GREATER)
     elseif r1 == 1
         c = atomic_compare(t1, t2)
-        c == 0 && return CMP_EQUAL
+        if c == 0                               # two different atoms of one order are not `==` (TAG_ATOM: CMP_NOTEQ)
+            differ = k1 === SYM && k2 === SYM && sym_key(t1) != sym_key(t2)
+            return mode == CMP_MODE_EQUAL && differ ? CMP_NOTEQ : CMP_EQUAL
+        end
         return mode == CMP_MODE_EQUAL ? CMP_NOTEQ : _sign(c)
     end
     return CMP_COMPOUND
@@ -345,7 +393,8 @@ const CMP_INCOMPARABLE = 4
 # PORT: pl-prims.c skip_list as skip_list_cells
 # DIVERGES: on a LOCATION (L1d step 9); returns the tail dereferenced, `(length, kind, word, pos)` as
 # `_deref_loc` gives it (`pos` the location itself for a word in a slot), where upstream writes
-# `*tailp`; Brent's cycle check compares the cells' positions, as upstream's pointers.
+# `*tailp`. The cycle check compares the two cells' WORDS (`*checkCell == *currentCell`), so two cells that hold the same
+# list compound meet, as upstream's do.
 "The length of the list at location `l` and its dereferenced tail (pl-prims.c `skip_list`)."
 function skip_list_cells(
     ld::PL_local_data{T}, l::Int
@@ -354,16 +403,17 @@ function skip_list_cells(
     p = p > 0 ? p : l
     _is_list_word(ld, k, w) || return (0, k, w, p)
     length = 0
-    checkCell = currentCell = p
+    currentCell = p                                         # checkCell = currentCell = l
+    checkWord = w                                           # *checkCell
     lam = 0
     power = 1
     while true
         k, w, currentCell = _deref_loc(ld, valPtr(w) + 2)      # TailList(currentCell); deRef
         length += 1
-        (!_is_list_word(ld, k, w) || checkCell == currentCell) && break
+        (!_is_list_word(ld, k, w) || checkWord == w) && break  # !isList(*currentCell) || *checkCell == *currentCell
         lam += 1
         if power == lam
-            checkCell = currentCell
+            checkWord = w                                   # checkCell = currentCell
             power *= 2
             lam = 0
         end
@@ -420,13 +470,17 @@ const CONTAINS_ATTVAR = -11
 "`do_number_vars`' code: a number past the tagged range (pl-prims.c)."
 const REPRESENTATION_ERROR = -12
 
+# PORT: pl-prims.c NV_EINTR
+"`do_number_vars`' code: signals are pending (pl-prims.c)."
+const NV_EINTR = -13
+
 
 
 # ── numbervars on the CELLS (L1d step 7a; the workspace's L1_plan/stageL1d_design.md §3g) ─────────
 # Upstream's walk on locations: a variable cell is bound (`bindConst`, trailed) to a `'$VAR'(N)` laid
 # out at gTop, its argument a WORD — so the singletons passes rewrite the ones made "ourselves" (above
 # the mark's globaltop: upstream's address test) in place, untrailed, as upstream; a visited compound
-# is MARKed on its functor cell (`visitedWord_cells`, on `ld.cycle_vstack`), cleared by `unvisit_cells`.
+# is MARKed on its functor cell (`visitedWord_cells`, on `ld.cycle_vstack`), cleared by `unvisit_marked_cells`.
 
 # PORT: pl-prims.c do_number_vars as do_number_vars_cells
 # DIVERGES: on locations (`_deref_loc`'s), the one-sided cell agenda (`ld.walk_agenda`); `gtop` is the
@@ -435,8 +489,10 @@ const REPRESENTATION_ERROR = -12
 # (upstream: `options->functor`, `ATOM_anonvar`, `ATOM_var`). `numbered_check` reads a tagged integer
 # (a value-table integer is past the tagged range: upstream's "cannot be bigger"). An attributed
 # variable (AV5, pl-prims.c:3252-3263) follows `on_attvar`: skipped, `CONTAINS_ATTVAR`, or bound with
-# `bindConst` (its hook runs at the next wakeup point, row hk20). NOT PORTED: NV_EINTR (no signals),
-# the global-stack overflow (`hasGlobalSpace`: the stack grows).
+# `bindConst` (its hook runs at the next wakeup point, row hk20). `overflowCode(2)` when the two
+# cells of a `'$VAR'/1` do not fit the modelled size (`hasGlobalSpace(2)`, pl-prims.c:3268):
+# `numberVars` makes room and walks again. `NV_EINTR` with a signal pending at every 32768th compound of a
+# `singletons` walk (pl-prims.c:3293): `numberVars` handles it and walks again.
 "Number the variables of the term at location `l` from `n` on the cells: the next number, or a code below 0 (pl-prims.c `do_number_vars`)."
 function do_number_vars_cells(
     ld::PL_local_data{T}, l::Int, options::nv_options{T}, n::Int, gtop::Int, fw::word,
@@ -444,6 +500,7 @@ function do_number_vars_cells(
 )::Int where {T}
     a = ld.walk_agenda
     start = n
+    progress = 0
 
     initCellAgenda!(a, 1, l)                                # initTermAgenda(&agenda, 1, p)
     while true
@@ -458,6 +515,10 @@ function do_number_vars_cells(
                     n = CONTAINS_ATTVAR                     #     n = CONTAINS_ATTVAR; goto out
                     break
                 end                                         #   case AV_BIND: break
+            end
+            if !hasGlobalSpace(ld, 2)                       # if ( !hasGlobalSpace(2) )
+                n = Int(overflowCode(ld, 2))                #   n = overflowCode(2); goto out
+                break
             end
             if options.singletons != 0
                 arg = anon                                  # a[1] = ATOM_anonvar
@@ -475,6 +536,11 @@ function do_number_vars_cells(
             bindConst(ld, p, consPtr(c, TAG_COMPOUND | STG_GLOBAL))   # bindConst(p, v): an attvar wakes (AV5)
         elseif k == DU_WORD && _is_gcompound(w)             # isTerm(*p)
             c = valPtr(w)
+            if options.singletons != 0 && (progress += 1) % 32768 == 0 &&
+                is_signalled_unblocked(ld)                  # is_signalled() && !LD->critical
+                n = NV_EINTR
+                break                                       # goto out
+            end
             if ld.gstack[c] == fw                           # f->definition == options->functor
                 if c > gtop                                 # new one we created ourselves
                     if options.singletons != 0
@@ -523,8 +589,9 @@ end
 # PORT: pl-prims.c numberVars
 # DIVERGES: on the CELLS (L1d step 7a, `do_number_vars_cells`); the functor word of `options.functor/1`
 # looked up here (upstream's caller passes `PL_new_functor(name, 1)`). `CONTAINS_ATTVAR` raises
-# `type_error(free_of_attvar, T)` (AV5: `on_attvar` = error, rows nv01, nv02); no signals (`NV_EINTR`), no
-# stack growth (`makeMoreStackSpace`: the stack grows on demand).
+# `type_error(free_of_attvar, T)` (AV5: `on_attvar` = error, rows nv01, nv02).
+# On an overflow code the numbering is undone, `makeMoreStackSpace` makes room and the walk runs
+# again from the term reference (pl-prims.c:3428).
 "Number the variables of term reference `t` from `n`: the next number, or `NV_ERROR` with the error raised (pl-prims.c)."
 function numberVars(
     ld::PL_local_data{T}, t::term_t, options::nv_options{T}, n::Int
@@ -539,21 +606,30 @@ function numberVars(
     anon = _atom_word!(ld, mk_sym(T, :_))           # ATOM_anonvar
     var = _atom_word!(ld, mk_sym(T, :var))          # ATOM_var
 
-    m = Mark(ld)
-    # initvisited(): `ld.cycle_vstack` is empty between walks
-    rc = do_number_vars_cells(ld, -(t + 1), options, 0, m.globaltop, fw, anon, var)
-    unvisit_cells(ld)                               # unvisit()
-    if rc >= 0                                      # all ok
-        DiscardMark(ld, m)
-        if options.singletons != 0
-            options.singletons = 2
-            rc2 = do_number_vars_cells(ld, -(t + 1), options, 0, m.globaltop, fw, anon, var)
-            unvisit_cells(ld)
-            @assert rc == rc2
-        end
-        return rc + options.offset
-    else
-        if rc == CONTAINS_ATTVAR
+    while true                                      # for(;;)
+        m = Mark(ld)
+        # initvisited(): `ld.cycle_vstack` is empty between walks
+        rc = do_number_vars_cells(ld, -(t + 1), options, 0, m.globaltop, fw, anon, var)
+        unvisit_marked_cells(ld)                    # unvisit()
+        if rc >= 0                                  # all ok
+            DiscardMark(ld, m)
+            if options.singletons != 0
+                options.singletons = 2
+                rc2 = do_number_vars_cells(
+                    ld, -(t + 1), options, 0, m.globaltop, fw, anon, var
+                )
+                unvisit_marked_cells(ld)            # unvisit()
+                if rc2 == NV_EINTR                  # (options->singletons stays 2, as in the C)
+                    Undo!(ld, m)
+                    DiscardMark(ld, m)
+                    PL_handle_signals(ld) < 0 && return NV_ERROR
+                    @assert !is_signalled(ld)
+                    continue
+                end
+                @assert rc == rc2
+            end
+            return rc + options.offset
+        elseif rc == CONTAINS_ATTVAR
             DiscardMark(ld, m)
             PL_error(ld, ERR_TYPE, mk_sym(T, :free_of_attvar), t)
             return NV_ERROR
@@ -564,11 +640,22 @@ function numberVars(
                 mk_sym(T, :term), t
             )
             return NV_ERROR
-        else
-            @assert rc == REPRESENTATION_ERROR
+        elseif rc == REPRESENTATION_ERROR
             DiscardMark(ld, m)
             PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :tagged_integer))
             return NV_ERROR
+        elseif rc == NV_EINTR
+            Undo!(ld, m)
+            DiscardMark(ld, m)
+            PL_handle_signals(ld) < 0 && return NV_ERROR
+            @assert !is_signalled(ld)
+            continue
+        else                                        # default: an overflow code
+            Undo!(ld, m)
+            DiscardMark(ld, m)
+            # numberVars: if ( !makeMoreStackSpace(rc, ALLOW_GC|ALLOW_SHIFT) )
+            makeMoreStackSpace(ld, boolex_t(rc), ALLOW_GC | ALLOW_SHIFT) ||
+                return NV_ERROR
         end
     end
 end
@@ -670,8 +757,17 @@ end
 # compounds, link the first to the second; a compound met again resolves through its link, and a
 # pair that resolves to ONE compound is already being unified — so `X = f(X), Y = f(Y), X = Y`
 # terminates. Links are reset whether the unification succeeds or fails. (`initCyclic` only sets a
-# segstack's unit size upstream; there is nothing to port.) On the cells: `_link_cells!`,
+# segstack's unit size upstream; the function below does nothing.) On the cells: `_link_cells!`,
 # `_exit_cycles!`, `_cycle_root` (below).
+
+# PORT: pl-prims.c initCyclic
+# DIVERGES: nothing to set. Upstream sets the unit size of the chunked stack `LD->cycle.lstack`; here the
+# links are `ld.cycle_cells`, a vector of Int, which has no unit size. The function answers `nothing` and
+# leaves every engine field as it was (the walks `assert` the vector is empty where upstream calls it).
+"Prepare the stack of cycle links (pl-prims.c `initCyclic`): upstream sets the unit size of `cycle.lstack`; here there is nothing to set."
+function initCyclic(ld::PL_local_data)::Nothing
+    return nothing
+end
 
 # ── unify ────────────────────────────────────────────────────────────────────────────────────────
 # PORT: pl-prims.c unify_simple_ptrs
@@ -703,14 +799,14 @@ end
 
 # ── unification on the CELLS (L1c sub-commit 4: the hot half of L1d) ─────────────────────────────
 # Upstream's `Word` pointer is a LOCATION here: a global position (`loc > 0`), or a local-stack slot
-# (`loc = -i` for slot `i`; term reference `t` is slot `t + 1`). A slot is never an unbound variable
-# — it holds a reference to a cell, an atom or compound word, or its side value — so dereferencing
-# ends in a global cell or a value, and only GLOBAL cells are ever bound: upstream's local stack lies
-# above its global stack and a variable binds the younger to the older, so a local cell points at a
+# (`loc = -i` for slot `i`; term reference `t` is slot `t + 1`). A slot holds a reference to a cell, an
+# atom or compound word, its side value, or 0, an unbound variable (S13LV1: read, bound, trailed and
+# undone here; B_VOID and L_VOID leave one, S13LV5). Upstream's local stack lies above its global stack
+# (`_loc_before`) and a variable binds the younger to the older, so a local cell points at a
 # global one and never the reverse (user, 2026-10-15; test_unify_cells.jl pins it). A slot's side
 # value (`SLOT_VALUE`, D-0024's indirect) is always ground and reads as a VALUE, its side word
 # (`_side_word`, f3-1); since L1f f3 every location dereferences to a cell or a word.
-"`_deref_loc`: an unbound cell, at the position returned."
+"`_deref_loc`: an unbound variable, at the location returned: a global cell, or a slot (negative; S13LV1)."
 const DU_CELL = 0x01
 "`_deref_loc`: an atom or a compound word, returned."
 const DU_WORD = 0x02
@@ -729,6 +825,10 @@ const DU_ATTVAR = 0x04
 )::Tuple{UInt8, word, Int} where {T}
     if loc < 0
         w = ld.slots[-loc]
+        while tagex(w) == (TAG_REFERENCE | STG_LOCAL)                   # a reference to a slot: `protect_var`, `term_variables_to_termv_cells`, `free_variables_loop_cells`
+            loc = -unRef(w)
+            w = ld.slots[-loc]
+        end
         if !isRef(w)
             w == SLOT_VALUE && return (DU_VALUE, _side_word(-loc), 0)  # a side value (f3-1, D-0110)
             (isAtomW(w) || _is_gcompound(w)) && return (DU_WORD, w, 0)
@@ -736,6 +836,7 @@ const DU_ATTVAR = 0x04
             if _is_vword(w)                                             # L1e e1: a value-table word
                 return (DU_VALUE, w, 0)
             end
+            isVar(w) && return (DU_CELL, word(0), loc)                  # an unbound local variable (S13LV1), last: the bound words pay nothing
             throw(_slot_word_error(w))
         end
         p = unRef(w)
@@ -754,10 +855,27 @@ const DU_ATTVAR = 0x04
         elseif isAttVar(c)                          # an attributed variable (AV1)
             return (DU_ATTVAR, c, p)
         else                                        # a value-table word, asserted (AV1)
+            # pl-trie.c:1768 (trie_lookup_abstract) leaves `consTagged(var_number, TAGEX_VAR)` in a variable's
+            # cell; is_acyclic (pl-trie.c:1822) reads it as ph_acyclic_mark does, `deRef(p); isTerm(*p)`, and
+            # deRef (pl-data.h) follows only references: a numbered trie variable is not a term.
+            tagex(c) == TAGEX_VAR && return (DU_CELL, word(0), p)
             _is_vword(c) || throw(_cell_word_error(p, c))
             return (DU_VALUE, c, p)
         end
     end
+end
+
+# PORT: pl-termwalk.c nextTermAgenda as nextCellAgenda!
+# DIVERGES: the local data is the argument (`_deref_loc` reads its cells); the answer is `_deref_loc`'s `(kind, word, position)` of the
+# next location, `nothing` where upstream returns NULL. Lives here, after `_deref_loc`: src/pl-termwalk.jl is included before the
+# local data is defined.
+"The next location of agenda `a`, dereferenced as `_deref_loc` does, or `nothing` when it is done (pl-termwalk.c `nextTermAgenda`)."
+function nextCellAgenda!(
+    ld::PL_local_data{T}, a::cell_agenda
+)::Union{Nothing, Tuple{UInt8, word, Int}} where {T}
+    p = nextCellAgendaNoDeRef!(a)                           # p = nextTermAgendaNoDeRef(a)
+    p == 0 && return nothing                                # return NULL
+    return _deref_loc(ld, p)                                # deRef(p)
 end
 
 # ORIGINAL (L1c-6; SPLIT in AV1b, as upstream's two tests): `deRef(p); canBind(*p)` for slot `i` on the
@@ -780,26 +898,43 @@ end
 "The location `ARGP` points at."
 @inline _argp_loc(a::argp_t)::Int = a.form == ARGP_SLOT ? -(a.pos + 1) : a.pos
 
+# PORT: pl-incl.h hasGlobalSpace
+# (pl-incl.h:2660: `hasStackSpace(n,0)`; the two constants are in src/pl-alloc.jl)
+# DIVERGES: without `hasStackSpace`'s test on the vector: the callers here allocate with `allocGlobalCells!`, which grows it.
+"Whether `n` cells fit the modelled size of the global stack, with the room to bind on it and on the trail (pl-incl.h)."
+@inline hasGlobalSpace(ld::PL_local_data, n::Int)::Bool =
+    _hasGlobalSpace(ld, n + BIND_GLOBAL_SPACE) && _hasTrailSpace(ld, BIND_TRAIL_SPACE)
+
+# PORT: pl-incl.h overflowCode
+"The stack that has no room when `hasGlobalSpace(ld, n)` is false: `GLOBAL_OVERFLOW` or `TRAIL_OVERFLOW` (pl-incl.h)."
+@inline overflowCode(ld::PL_local_data, n::Int)::boolex_t =
+    _hasGlobalSpace(ld, n + BIND_GLOBAL_SPACE) ? TRAIL_OVERFLOW : GLOBAL_OVERFLOW
+
 # PORT: pl-prims.c unify_simple_ptrs as unify_simple_cells
-# DIVERGES: on dereferenced locations. Two unbound cells: the HIGHER position is bound to the
-# lower's reference (upstream: by address, "always point downwards"; no variable lives on the local
-# stack, so no fresh global variable for two local ones). A value-table word is upstream's indirect:
+# DIVERGES: on dereferenced locations. Two unbound variables: the HIGHER one (`_loc_before`: by position, a slot above every
+# cell) is bound to the lower's reference (upstream: by address, "always point downwards"), and two
+# local ones both to a fresh global cell (S13LV1). A value-table word is upstream's indirect:
 # shared by binding, two compared by the term type's `gnd_equal` (`equalIndirect`: SWI's identity in
 # the reference type, `1 = 1.0` fails). An attributed variable (AV2): a plain variable is bound to a
 # reference to it, as upstream's `makeRefG`; an attributed variable against anything else is
-# `assignAttVar` (AV3), bound with a wakeup. Its space test, upstream's `hasGlobalSpace(0)` →
-# `overflowCode(0)`, is `ensureGlobalSpace(ld, 0)`, which RAISES the overflow (the stack grows on demand,
-# so only the limit can refuse), and the unification fails: `do_unify_cells` has no overflow codes to
-# break on (a `GLOBAL_OVERFLOW` here would read as `DO_COMPOUND`).
-"Unify two dereferenced locations when neither is a compound; `DO_COMPOUND` when both are (pl-prims.c)."
+# `assignAttVar` (AV3), bound with a wakeup. Where the cells or the trail entries do not fit the answer is
+# `overflowCode(0)`, as upstream's.
+"Unify two dereferenced locations when neither is a compound; `DO_COMPOUND` when both are, an overflow code when the cells of a binding do not fit (pl-prims.c)."
 function unify_simple_cells(
     ld::PL_local_data{T}, k1::UInt8, w1::word, p1::Int, k2::UInt8, w2::word, p2::Int
 )::boolex_t where {T}
     if k1 == DU_CELL
         if k2 == DU_CELL
             p1 == p2 && return BOOLEX_TRUE          # t1 == t2
-            if p1 > p2                              # SWAPW(t1, t2)
+            if _loc_before(p2, p1)                  # if ( t1 > t2 ) SWAPW(t1, t2)
                 p1, p2 = p2, p1
+            end
+            if p1 < 0                               # if ( t1 > lBase ): both local
+                ld.gTop + 1 >= _globalMax(ld) && return GLOBAL_OVERFLOW     # if ( gTop+1 >= gMax ) return GLOBAL_OVERFLOW
+                v = allocGlobalCells!(ld, 1)        # v = gTop++; setVar(*v)
+                _bind_const!(ld, p1, makeRefG(v))   # Trail(t1, makeRefG(v))
+                _bind_const!(ld, p2, makeRefG(v))   # Trail(t2, makeRefG(v))
+                return BOOLEX_TRUE
             end
             _bind_const!(ld, p2, makeRefG(p1))      # Trail(t2, makeRefG(t1)): always point downwards
             return BOOLEX_TRUE
@@ -821,12 +956,12 @@ function unify_simple_cells(
     end
     (k1 == DU_ATTVAR && k2 == DU_ATTVAR && p1 == p2) && return BOOLEX_TRUE   # t1 == t2: the same attvar
     if k1 == DU_ATTVAR                              # if ( isAttVar(w1) )
-        ensureGlobalSpace(ld, 0) || return BOOLEX_FALSE     # if ( !hasGlobalSpace(0) ) return overflowCode(0)
+        hasGlobalSpace(ld, 0) || return overflowCode(ld, 0) # if ( !hasGlobalSpace(0) ) return overflowCode(0)
         assignAttVar(ld, p1, (k2, w2, p2))          # assignAttVar(t1, t2)
         return BOOLEX_TRUE
     end
     if k2 == DU_ATTVAR                              # if ( isAttVar(w2) )
-        ensureGlobalSpace(ld, 0) || return BOOLEX_FALSE     # if ( !hasGlobalSpace(0) ) return overflowCode(0)
+        hasGlobalSpace(ld, 0) || return overflowCode(ld, 0) # if ( !hasGlobalSpace(0) ) return overflowCode(0)
         assignAttVar(ld, p2, (k1, w1, p1))          # assignAttVar(t2, t1)
         return BOOLEX_TRUE
     end
@@ -883,38 +1018,39 @@ end
 # pairs; against another `$expr/n` every argument pair.
 """
 The functor test of `do_unify_cells`: push the argument pairs of the compounds at `p1` and `p2`
-(Q2's head pair unified at once); false when they cannot unify.
+(Q2's head pair unified at once); `BOOLEX_FALSE` when they cannot unify, `GLOBAL_OVERFLOW` when the head pair's
+binding does not fit.
 """
 function _push_compound_pair!(
     ld::PL_local_data{T}, a::cell_agendaLR, p1::Int, p2::Int
-)::Bool where {T}
+)::boolex_t where {T}
     f1 = ld.gstack[p1]
     f2 = ld.gstack[p2]
     if f1 == f2                                     # f1->definition == f2->definition
         n = arityFunctor(ld.functors, f1)
-        n == 0 && return true
-        return pushWorkCellAgendaLR!(a, n, p1, p2, 1)
+        n == 0 || pushWorkCellAgendaLR!(a, n, p1, p2, 1)
+        return BOOLEX_TRUE
     end
     n1 = arityFunctor(ld.functors, f1)
     n2 = arityFunctor(ld.functors, f2)
     e1 = nameFunctor(ld.functors, f1) == ld.atom_dexpr
     e2 = nameFunctor(ld.functors, f2) == ld.atom_dexpr
     if e1 && !e2                                    # (X a…) = f(…): X = f, then the arguments
-        n1 == n2 + 1 || return false
+        n1 == n2 + 1 || return BOOLEX_FALSE
         k, w, p = _deref_loc(ld, p1 + 1)
-        unify_simple_cells(ld, k, w, p, DU_WORD, nameFunctor(ld.functors, f2), 0) ==
-        BOOLEX_TRUE || return false
-        n2 == 0 && return true
-        return pushWorkCellAgendaLR!(a, n2, p1 + 1, p2, 1)
+        rc = unify_simple_cells(ld, k, w, p, DU_WORD, nameFunctor(ld.functors, f2), 0)
+        rc == BOOLEX_TRUE || return rc
+        n2 == 0 || pushWorkCellAgendaLR!(a, n2, p1 + 1, p2, 1)
+        return BOOLEX_TRUE
     elseif e2 && !e1
-        n2 == n1 + 1 || return false
+        n2 == n1 + 1 || return BOOLEX_FALSE
         k, w, p = _deref_loc(ld, p2 + 1)
-        unify_simple_cells(ld, DU_WORD, nameFunctor(ld.functors, f1), 0, k, w, p) ==
-        BOOLEX_TRUE || return false
-        n1 == 0 && return true
-        return pushWorkCellAgendaLR!(a, n1, p1, p2 + 1, 1)
+        rc = unify_simple_cells(ld, DU_WORD, nameFunctor(ld.functors, f1), 0, k, w, p)
+        rc == BOOLEX_TRUE || return rc
+        n1 == 0 || pushWorkCellAgendaLR!(a, n1, p1, p2 + 1, 1)
+        return BOOLEX_TRUE
     end
-    return false                                    # two `$expr` of different arity, or f/n ≠ g/m
+    return BOOLEX_FALSE                             # two `$expr` of different arity, or f/n ≠ g/m
 end
 
 # PORT: pl-prims.c do_unify as do_unify_cells
@@ -927,24 +1063,25 @@ end
 
 Unify the terms at locations `l1` and `l2` (pl-prims.c `do_unify`): bind cells, trailed below the
 mark bar; walk compounds argument by argument with the cell agenda; link compound pairs so that
-rational trees terminate. Does NOT undo on failure.
+rational trees terminate. Does NOT undo on failure. `GLOBAL_OVERFLOW` when the cells of a binding do not fit:
+`unify_ptrs_cells` makes room and unifies again.
 """
 function do_unify_cells(ld::PL_local_data{T}, l1::Int, l2::Int)::boolex_t where {T}
     k1, w1, p1 = _deref_loc(ld, l1)                 # deRef(t1)
     k2, w2, p2 = _deref_loc(ld, l2)                 # deRef(t2)
     rc = unify_simple_cells(ld, k1, w1, p1, k2, w2, p2)
     rc != DO_COMPOUND && return rc
-    rc = BOOLEX_TRUE
 
     f1 = valPtr(w1)                                 # Functor f1 = valueTerm(*t1)
     f2 = valPtr(w2)
     agenda = ld.ucell_agenda
     initCellAgendaLR!(agenda, 0, 0, 0, 1)
     @assert isempty(ld.cycle_cells)                 # initCyclic()
-    if !_push_compound_pair!(ld, agenda, f1, f2)    # f1->definition != f2->definition
+    rc = _push_compound_pair!(ld, agenda, f1, f2)   # f1->definition != f2->definition
+    if rc != BOOLEX_TRUE
         clearCellAgendaLR!(agenda)
         _exit_cycles!(ld)
-        return BOOLEX_FALSE
+        return rc
     end
     _link_cells!(ld, f1, f2)                        # linkTermsCyclic(f1, f2)
 
@@ -955,17 +1092,16 @@ function do_unify_cells(ld::PL_local_data{T}, l1::Int, l2::Int)::boolex_t where 
         k2, w2, p2 = _deref_loc(ld, a2)
         rc = unify_simple_cells(ld, k1, w1, p1, k2, w2, p2)
         rc == BOOLEX_TRUE && continue
-        rc == BOOLEX_FALSE && break                 # (no overflow codes to break on)
+        rc == BOOLEX_FALSE && break
+        rc != DO_COMPOUND && break                  # an overflow code
         rc = BOOLEX_TRUE
 
         f1 = _cycle_root(ld, valPtr(w1))            # O_CYCLIC: the links followed
         f2 = _cycle_root(ld, valPtr(w2))
         f1 == f2 && continue
 
-        if !_push_compound_pair!(ld, agenda, f1, f2)
-            rc = BOOLEX_FALSE
-            break
-        end
+        rc = _push_compound_pair!(ld, agenda, f1, f2)   # f1->definition != f2->definition: rc = false
+        rc == BOOLEX_TRUE || break
         _link_cells!(ld, f1, f2)
     end
 
@@ -983,18 +1119,39 @@ function raw_unify_cells(ld::PL_local_data{T}, l1::Int, l2::Int)::boolex_t where
 end
 
 # PORT: pl-prims.c unify_ptrs as unify_ptrs_cells
-# DIVERGES: as `unify_ptrs`: no `flags`, no overflow retry.
-"Unify two locations (pl-prims.c `unify_ptrs`): `true` or `false`; does not undo on failure."
-unify_ptrs_cells(ld::PL_local_data{T}, l1::Int, l2::Int) where {T} =
-    raw_unify_cells(ld, l1, l2) == BOOLEX_TRUE
+# DIVERGES: on locations; answers a Bool: where upstream's caller passes `ALLOW_RETCODE` ours calls `raw_unify_cells`. `flags`
+# is `ALLOW_SHIFT` when the caller gives none: such a caller holds positions that a collection would move. Only a global
+# position rides a temporary handle over the collection: a slot does not move.
+"""
+    unify_ptrs_cells(ld, l1, l2, flags=ALLOW_SHIFT) -> Bool
+
+Unify two locations (pl-prims.c `unify_ptrs`), making room as `flags` allow and unifying again when a stack is full: `false` is
+failure or a raised exception. Does not undo on failure.
+"""
+function unify_ptrs_cells(
+    ld::PL_local_data{T}, l1::Int, l2::Int, flags::Int=ALLOW_SHIFT
+)::Bool where {T}
+    while true                                      # for(;;)
+        rc = raw_unify_cells(ld, l1, l2)
+        rc == BOOLEX_TRUE && return true            # if ( rc >= 0 ) return rc;
+        rc == BOOLEX_FALSE && return false
+
+        l1 > 0 && PushPtr!(ld, l1)                  # Stack overflow: PushPtr(t1); PushPtr(t2)
+        l2 > 0 && PushPtr!(ld, l2)
+        rc2 = makeMoreStackSpace(ld, rc, flags)
+        l2 > 0 && (l2 = PopPtr!(ld))                # PopPtr(t2); PopPtr(t1)
+        l1 > 0 && (l1 = PopPtr!(ld))
+        rc2 || return false
+    end
+end
 
 # ── is_acyclic on CELLS (L1d step 3; the workspace's L1_plan/stageL1d_design.md) ─────────────────
 # THE BITS (user, 2026-10-16: name them): a word is tag (bits 0-2, TAG_MASK) | storage (bits 3-4,
-# STG_MASK) | MARK_MASK (bit 5) | FIRST_MASK (bit 6) | payload from bit LMASK_BITS = 7. A functor word
-# keeps its arity at bits 7-11 (F_ARITY_BITS) and its index above; a cycle link (`_link_cells!`) is a
-# reference word, its position also from bit 7. So ACYCLIC_TEMP_MASK = FIRST_MASK (bit 6) and
-# ACYCLIC_PERM_MASK = MARK_MASK (bit 5) are free in every word: `arityFunctor`/`indexFunctor` shift
-# past them, `isFunctor`/`tagex` read bits 0-4, `isRef`/`tag` bits 0-2. THE ORDER (upstream: do_compare
+# STG_MASK; bit 5 is the VARIANT_BIT) | MARK_MASK (bit 6) | FIRST_MASK (bit 7) | payload from bit LMASK_BITS = 8.
+# A functor word keeps its arity at bits 8-12 (F_ARITY_BITS = 5) and its index above; a cycle link (`_link_cells!`) is a
+# reference word, its position also from bit 8. So ACYCLIC_TEMP_MASK = FIRST_MASK (bit 7) and
+# ACYCLIC_PERM_MASK = MARK_MASK (bit 6) are free in every word: `arityFunctor`/`indexFunctor` shift
+# past them, `isFunctor`/`tagex` read bits 0-5, `isRef`/`tag` bits 0-2. THE ORDER (upstream: do_compare
 # exits its links before compare_std calls is_acyclic): no cycle link may be in place while the marks
 # are — a linked functor cell holds a reference, not its functor; asserted at the entry.
 "ACYCLIC_TEMP_MASK (pl-prims.c): a functor cell whose term chain is being walked (= FIRST_MASK)."
@@ -1114,6 +1271,14 @@ function is_acyclic_cells(ld::PL_local_data{T}, l::Int)::Bool where {T}
     return rc == 1
 end
 
+# PORT: pl-prims.c PL_is_acyclic
+# DIVERGES: the local data is an argument; no MEMORY_OVERFLOW (`is_acyclic_cells` returns a Bool), so no ERR_NOMEM arm. Upstream's
+# `API_STUB` wrapper of the same name is the C API's, not a separate function here.
+"Whether the term `t` references is acyclic (pl-prims.c)."
+function PL_is_acyclic(ld::PL_local_data{T}, t::term_t)::Bool where {T}
+    return is_acyclic_cells(ld, -(t + 1))                   # is_acyclic(valTermRef(t))
+end
+
 # ── FACTORIZE (pl-prims.c), since group F (D-0123): the writer's `@(Template, Substitutions)` ──
 # Factorizing a term based on its internal sharing, on the CELLS as upstream's four passes
 # (pl-prims.c:1256-1276): `scan_shared` marks every compound it visits (MARK_MASK on the functor
@@ -1121,7 +1286,7 @@ end
 # puts a shared compound's functor word into its `Var` and a reference to it into the functor cell;
 # `link_shared` links every location of a shared compound into a reference chain (assignments
 # trailed: `TrailAssignment!`); `restore_shared_functors` puts the functor words back and makes the
-# end of each chain a real variable. MARK_MASK and FIRST_MASK are bits 5 and 6, free in every word
+# end of each chain a real variable. MARK_MASK and FIRST_MASK are bits 6 and 7, free in every word
 # (see `is_acyclic_cells`). A location is `_deref_loc`'s (a global position, or `-i` for slot `i`:
 # only the walk's start, a fresh wrapper, is a slot). The agenda is a fresh `cell_agenda` per pass.
 
@@ -1132,6 +1297,11 @@ end
     if l < 0
         w = ld.slots[-l]
         isRef(w) || return l
+        while storage(w) == STG_LOCAL               # a reference to a slot (S13LVFOL)
+            l = -unRef(w)
+            w = ld.slots[-l]
+            isRef(w) || return l
+        end
         l = unRef(w)
     end
     while true
@@ -1315,12 +1485,13 @@ function link_shared(ld::PL_local_data{T}, t::Int)::Nothing where {T}
 end
 
 # PORT: pl-prims.c PL_factorize_term
+# (pl-prims.c:1434-1482 at 18168e62)
 # DIVERGES: the local data is an argument (upstream: `GET_LD`); the wrapper `'var'(Term)` is made
-# with `PL_unify_functor` and `PL_unify_arg` (upstream's `PL_unify_term`). No garbage collection or
-# stack shift to make room (`makeMoreStackSpace(rc, ALLOW_GC|ALLOW_SHIFT)`: a NEEDS-REFACTOR site of docs/g1gc_safe_points.md, not wired): a global overflow — the list's cells, or the cells
-# `TrailAssignment!` saves old values in (`ensureGlobalSpace`) — is raised after the marks are
-# cleared and the frame discarded, and the call fails; the trail grows on demand (no
-# TRAIL_OVERFLOW). No `checkStacks` (`CHK_SECURE` is `O_DEBUG` only).
+# with `PL_unify_functor` and `PL_unify_arg` (upstream's `PL_unify_term`). The loop is upstream's (G1-D4: `scan_shared`'s
+# list cells are `allocGlobalNoShift`'s, which fail past the modelled size): after the marks are cleared and the frame
+# discarded, `makeMoreStackSpace` makes room, collecting where it helps, and the scan runs again. The cells `TrailAssignment!` saves
+# old values in (`gTop + count > gMax`, the modelled size `_globalMax`) are upstream's GLOBAL_OVERFLOW of the same loop; the
+# trail grows on demand (no TRAIL_OVERFLOW). No `checkStacks` (`CHK_SECURE` is `O_DEBUG` only).
 """
     PL_factorize_term(ld, term, template, factors) -> Bool
 
@@ -1331,25 +1502,32 @@ acyclic `Template` and `Substitutions` of `@(Template, Substitutions)`.
 function PL_factorize_term(
     ld::PL_local_data{T}, term::term_t, template::term_t, factors::term_t
 )::Bool where {T}
-    fid = PL_open_foreign_frame(ld)
-    fid == 0 && return false
-    wrapped = PL_new_term_ref(ld)
-    vars = PL_new_term_ref(ld)
-    (
-        PL_unify_functor(ld, wrapped, mk_sym(T, :var), 1) &&    # PL_FUNCTOR, FUNCTOR_var1,
-        PL_unify_arg(ld, 1, wrapped, term)                      # PL_TERM, term
-    ) || return false
+    fid = 0                                                     # fid_t fid;
+    wrapped = 0                                                 # term_t vars, wrapped;
+    vars = 0
+    t = 0                                                       # Word t;
+    while true                                                  # for(;;)
+        fid = PL_open_foreign_frame(ld)
+        fid == 0 && return false
+        wrapped = PL_new_term_ref(ld)
+        vars = PL_new_term_ref(ld)
+        (
+            PL_unify_functor(ld, wrapped, mk_sym(T, :var), 1) &&    # PL_FUNCTOR, FUNCTOR_var1,
+            PL_unify_arg(ld, 1, wrapped, term)                      # PL_TERM, term
+        ) || return false
 
-    PL_put_nil(ld, vars)
-    t = -(wrapped + 1)                                          # t = valTermRef(wrapped)
+        PL_put_nil(ld, vars)
+        t = -(wrapped + 1)                                      # t = valTermRef(wrapped)
 
-    rc, count = scan_shared(ld, t, -(vars + 1))
-    if rc != BOOLEX_TRUE || !ensureGlobalSpace(ld, count)       # tTop + 2*count > tMax; gTop + count > gMax
-        unscan_shared(ld, t)
-        PL_discard_foreign_frame(ld, fid)
-        rc != BOOLEX_TRUE && raiseStackOverflow(ld, rc)         # makeMoreStackSpace(rc, …): no GC here (NEEDS-REFACTOR, docs/g1gc_safe_points.md)
-        return false
-    end
+        rc, count = scan_shared(ld, t, -(vars + 1))
+        if rc == BOOLEX_TRUE                                    # case true: (tTop + 2*count > tMax: the trail grows on demand)
+            ld.gTop + count > _globalMax(ld) || break           # else if ( gTop + count > gMax ) … else break;
+            rc = GLOBAL_OVERFLOW                                #   rc = GLOBAL_OVERFLOW; /*FALLTHROUGH*/
+        end
+        unscan_shared(ld, t)                                    # default: unscan_shared(t);
+        PL_discard_foreign_frame(ld, fid)                       #   PL_discard_foreign_frame(fid);
+        makeMoreStackSpace(ld, rc, ALLOW_GC | ALLOW_SHIFT) || return false
+    end                                                         #   continue;
 
     reverse_factor_pointers(ld, -(vars + 1))
     link_shared(ld, t)
@@ -1400,7 +1578,7 @@ function term_size_cells(ld::PL_local_data{T}, l::Int, max::Int)::Int where {T}
     end
 
     clearCellAgenda!(a)
-    unvisit_cells(ld)                                       # unvisit()
+    unvisit_marked_cells(ld)                                # unvisit()
     return count
 end
 
@@ -1410,7 +1588,11 @@ end
 "The cells `wsizeofInd+2` of an indirect: 0 for a tagged integer; a float 3; an integer 3 + its 64-bit limbs; a rational 4 + the limbs of both; a string its words + 2."
 function _indirect_cells(ld::PL_local_data{T}, w::word)::Int where {T}
     isTaggedIntW(w) && return 0                             # not indirect
-    p = _value_term(ld, w)
+    return _value_cells(_value_term(ld, w))
+end
+
+"The cells `wsizeofInd+2` of the indirect value `p` (see `_indirect_cells`)."
+function _value_cells(p::T)::Int where {T}
     nk = number_kind(p)
     nk === NUM_FLOAT && return 3
     nk === NUM_INTEGER && return 3 + _limbs64(bigint_value(p))
@@ -1470,8 +1652,18 @@ end
     return k == DU_VALUE ? _value_term(ld, w) : _atom_value(ld, w)   # a tagged word too (L1d-4)
 end
 
+# ORIGINAL: the call `(*a1->type->compare)(w1, w2)` of pl-prims.c `compareAtoms`: a function held in a field, so the
+# kernel's three hooks are named by an `isa` test (a static call) and any other goes through `Base.invokelatest` (JET).
+"What the `compare` hook `hook` of a blob type answers for the atoms `w1`, `w2`."
+function _blob_compare(hook::Function, ld::PL_local_data, w1::word, w2::word)::Int
+    hook isa typeof(compareUCSAtom) && return compareUCSAtom(ld, w1, w2)
+    hook isa typeof(compareReservedSymbol) && return compareReservedSymbol(ld, w1, w2)
+    hook isa typeof(compare_unavailable) && return compare_unavailable(ld.atoms, w1, w2)
+    return Base.invokelatest(hook, ld, w1, w2)::Int
+end
+
 # PORT: pl-prims.c compare_primitives as compare_primitives_cells
-# DIVERGES: (1) two unbound cells are ordered by POSITION, upstream's address order
+# DIVERGES: (1) two unbound variables are ordered by LOCATION (`_loc_before`: every slot after every cell), upstream's address order
 # (`SCALAR_TO_CMP(p1, p2)`; F3B f3b-2): allocation is LIFO at `gTop + 1`, so of two live cells the
 # higher one is the younger (pl-alloc.jl `allocGlobalCells!`). (2) On two dereferenced locations; no
 # CMP_MODE_PARTIAL: a pair involving a variable is `CMP_UNDECIDED`, the caller keeps the pair. (3) An attributed variable (AV3, D-0122 condition 4: the rows
@@ -1486,7 +1678,7 @@ function compare_primitives_cells(
         p1 == p2 && return CMP_EQUAL                         # w1 == w2: the same cell
         mode == CMP_MODE_PARTIAL && return CMP_UNDECIDED     # p1 != p2: binding either decides
         mode == CMP_MODE_EQUAL && return CMP_NOTEQ
-        return p1 < p2 ? CMP_LESS : CMP_GREATER              # SCALAR_TO_CMP(p1, p2)
+        return _loc_before(p1, p2) ? CMP_LESS : CMP_GREATER  # SCALAR_TO_CMP(p1, p2)
     end
     k1 != DU_CELL && k1 == k2 && w1 == w2 && return CMP_EQUAL   # the same word
     r1, r2 = _loc_rank(k1, w1), _loc_rank(k2, w2)
@@ -1497,9 +1689,29 @@ function compare_primitives_cells(
         return r1 < r2 ? CMP_LESS : CMP_GREATER
     end
     r1 == 2 && return CMP_COMPOUND
+    # NOT AT THE PIN (TAG1, docs/tag1_design.md Q1(a)): the two-integer branch of a later upstream (pl-prims.c af9e2e7e:1962-1970) lets two words of
+    # one value differ when one is a pointer integer: `CMP_NOTEQ` in `CMP_MODE_EQUAL`, else `SCALAR_TO_CMP(isPtrInt(w1), isPtrInt(w2))`, so a
+    # pointer integer sorts after the plain integer of its value. No kernel word is a pointer integer, so two words of one value are one word
+    # (`w1 == w2` returned above), this branch sees two different values only, and the tie arm is not written. It reads two words the caller
+    # has dereferenced: a second thread and GC are not involved.
     if isTaggedIntW(w1) && isTaggedIntW(w2)          # two small integers (L1d step 4): by value, as
         mode == CMP_MODE_EQUAL && return CMP_NOTEQ   # compare_primitives' TAG_INTEGER/STG_INLINE
         return valInt(w1) < valInt(w2) ? CMP_LESS : CMP_GREATER     # branch (w1 != w2 here)
+    end
+    if k1 == DU_VALUE && k2 == DU_VALUE && mode != CMP_MODE_EQUAL &&
+        truePrologFlag(ld, PLFLAG_ISO)                   # no compare_mixed_float_rational: by the tags,
+        n1 = number_kind(_value_term(ld, w1))            # TAG_FLOAT < TAG_INTEGER (a rational too)
+        n2 = number_kind(_value_term(ld, w2))
+        n1 === NUM_FLOAT && (n2 === NUM_INTEGER || n2 === NUM_RATIONAL) && return CMP_LESS
+        n2 === NUM_FLOAT && (n1 === NUM_INTEGER || n1 === NUM_RATIONAL) && return CMP_GREATER
+    end
+    if k1 == DU_WORD && k2 == DU_WORD && isAtomW(w1) && isAtomW(w2)
+        mode == CMP_MODE_EQUAL && return CMP_NOTEQ          # case TAG_ATOM (w1 != w2 here)
+        type = atomValue(ld.atoms, w1).type                 # pl-prims.c compareAtoms
+        hook = type.compare
+        if hook !== nothing && type === atomValue(ld.atoms, w2).type
+            return _sign(_blob_compare(hook, ld, w1, w2))   # SCALAR_TO_CMP(rc, 0)
+        end
     end
     return compare_primitives(_loc_atomic(ld, k1, w1), _loc_atomic(ld, k2, w2), mode)
 end
@@ -1566,8 +1778,11 @@ function do_compare_cells(
                 continue
             end
         end
-        rc = compare_functors_cells(ld, c1, c2, mode)
-        rc == CMP_EQUAL || break
+        if ld.gstack[c1] != ld.gstack[c2]                 # f1->definition != f2->definition
+            rc = compare_functors_cells(ld, c1, c2, mode)
+            break
+        end
+        rc = CMP_EQUAL
         pushWorkCellAgendaLR!(agenda, arityFunctor(ld.functors, ld.gstack[c1]), c1, c2, 1)
         _link_cells!(ld, c1, c2)
     end
@@ -1644,12 +1859,11 @@ function compare_descend_cells(
 end
 
 # PORT: pl-prims.c compare_std as compare_std_cells
-# DIVERGES: NOT PORTED: the `incomparable` flag's
-# `error` value (`raiseIncomparable`: its ball holds the cyclic pair, which `PL_raise_exception`'s
-# copy cannot resolve) — an incomparable pair keeps the fast result, as swipl's default
-# `incomparable=arbitrary` does, except in partial mode, where (as upstream) both `CMP_UNDECIDED`
-# and `CMP_INCOMPARABLE` of the slow walk replace the fast result. The culprit pair (upstream's `c1`,
-# `c2`) is two LOCATIONS in `cul[1]`, `cul[2]` (a `Vector{Int}`; `nothing` outside partial mode).
+# DIVERGES: the culprit pair (upstream's `c1`, `c2`) is two LOCATIONS in `cul[1]`, `cul[2]` (a `Vector{Int}`; `nothing` in equality
+# mode, and in order mode when the `incomparable` flag is `arbitrary`: the caller then has no use for it). With `cul` `nothing` an
+# incomparable pair keeps the fast result, as swipl's default `incomparable=arbitrary` does; in partial mode both `CMP_UNDECIDED` and
+# `CMP_INCOMPARABLE` of the slow walk replace the fast result, and with the flag `error` (`ld.prolog_flag_incomparable_error`) so does
+# `CMP_INCOMPARABLE` in order mode (upstream :2135).
 "The standard order of the terms at locations `l1`, `l2` in `mode` (pl-prims.c `compare_std`)."
 function compare_std_cells(
     ld::PL_local_data{T}, l1::Int, l2::Int, mode::Int,
@@ -1660,7 +1874,10 @@ function compare_std_cells(
         !(is_acyclic_cells(ld, l1) && is_acyclic_cells(ld, l2))   # upstream's shortcut (L1d step 3)
         rc2, i1, i2 = compare_descend_cells(ld, l1, l2, mode)
         if rc2 == CMP_UNDECIDED || rc2 == CMP_INCOMPARABLE
-            if mode == CMP_MODE_PARTIAL && cul isa Vector{Int}
+            if (
+                mode == CMP_MODE_PARTIAL ||
+                (rc2 == CMP_INCOMPARABLE && ld.prolog_flag_incomparable_error)
+            ) && cul isa Vector{Int}
                 (cul::Vector{Int})[1] = i1                 # *c1 = i1
                 cul[2] = i2                                # *c2 = i2
                 rc = rc2
@@ -1672,15 +1889,48 @@ function compare_std_cells(
     return rc
 end
 
+# PORT: pl-prims.c compareStandardOrder as compareStandardOrder_cells
+# DIVERGES: the culprit pair is `cul` (a `Vector{Int}` of two locations), where upstream's takes `Word *c1, Word *c2`.
+"""
+    compareStandardOrder_cells(ld, l1, l2, cul) -> Int
+
+The ordering part of `compareStandard_cells` for callers that cannot raise an exception during the comparison, such as sorting
+(pl-prims.c `compareStandardOrder`): `-1`, `0`, `1`, or `CMP_INCOMPARABLE` (the flag `incomparable` is `error`, the pair that
+decides in `cul`, for `raiseIncomparable_cells`).
+"""
+compareStandardOrder_cells(
+    ld::PL_local_data{T}, l1::Int, l2::Int, cul::Vector{Int}
+) where {T} = compare_std_cells(ld, l1, l2, CMP_MODE_ORDER, cul)
+
+# PORT: pl-prims.c raiseIncomparable as raiseIncomparable_cells
+"Raise `error(representation_error(standard_order(C1, C2)), _)` for the pair at locations `c1`, `c2`; `CMP_ERROR` (pl-prims.c)."
+function raiseIncomparable_cells(ld::PL_local_data{T}, c1::Int, c2::Int)::Int where {T}
+    PL_error(ld, ERR_INCOMPARABLE, _deref_loc(ld, c1), _deref_loc(ld, c2))
+    return CMP_ERROR
+end
+
 # PORT: pl-prims.c compareStandard as compareStandard_cells
+# DIVERGES: the culprit pair's vector is made only with the flag `incomparable` at `error` (upstream's `Word c1, c2` are free):
+# with `arbitrary` the pair is never used, and this runs on every `@<`.
 """
     compareStandard_cells(ld, l1, l2, eq::Bool) -> Int
 
 The standard order of the terms at locations `l1`, `l2` (pl-prims.c `compareStandard`): `-1`, `0`,
-`1`; with `eq` `0` or `CMP_NOTEQ`.
+`1`; with `eq` `0` or `CMP_NOTEQ`. With the flag `incomparable` at `error`, two terms no order exists between
+(rational trees) raise `representation_error(standard_order(_, _))` and the answer is `CMP_ERROR`.
 """
-compareStandard_cells(ld::PL_local_data{T}, l1::Int, l2::Int, eq::Bool) where {T} =
-    compare_std_cells(ld, l1, l2, eq ? CMP_MODE_EQUAL : CMP_MODE_ORDER)
+function compareStandard_cells(
+    ld::PL_local_data{T}, l1::Int, l2::Int, eq::Bool
+)::Int where {T}
+    eq && return compare_std_cells(ld, l1, l2, CMP_MODE_EQUAL)
+    if ld.prolog_flag_incomparable_error
+        cul = Int[0, 0]                                 # Word c1, c2
+        rc = compare_std_cells(ld, l1, l2, CMP_MODE_ORDER, cul)
+        rc == CMP_INCOMPARABLE && return raiseIncomparable_cells(ld, cul[1], cul[2])
+        return rc
+    end
+    return compare_std_cells(ld, l1, l2, CMP_MODE_ORDER)
+end
 
 # ORIGINAL: pl-vmi.c B_EQ_VC's `*v1 == c` on a location: the atomic constant `c` (a clause literal,
 # a term) against what the location holds — an unbound cell or a compound is never identical to it;
@@ -1697,10 +1947,10 @@ end
 # PORT: pl-prims.c var_occurs_in as var_occurs_in_cells
 # DIVERGES: `v` is a global POSITION (the variable's cell, or — asked by the trail walk — the cell
 # holding a binding's value), `t` a location; a visited compound gets FIRST_MASK on its functor cell
-# exactly as upstream (bit 6, which the functor's index and arity ignore), the positions stacked to
+# exactly as upstream (bit 7, which the functor's index and arity ignore), the positions stacked to
 # clear it (`occurs_cells`, upstream's `visited` segstack); the walk is the cell agenda on one side.
 # No MEMORY_OVERFLOW.
-# FIRST_MASK is bit 6, free in every word (see `is_acyclic_cells`); no cycle link may be in place
+# FIRST_MASK is bit 7, free in every word (see `is_acyclic_cells`); no cycle link may be in place
 # while it is set — asserted: the trail walk runs after `do_unify_cells` exited its links.
 "Whether the cell at position `v` occurs in the term at location `t` (pl-prims.c `var_occurs_in`)."
 function var_occurs_in_cells(ld::PL_local_data{T}, v::Int, t::Int)::Bool where {T}
@@ -1760,8 +2010,7 @@ function PL_var_occurs_in(ld::PL_local_data{T}, var::term_t, value::term_t)::Boo
 end
 
 # PORT: pl-prims.c unify_with_occurs_check as unify_with_occurs_check_cells
-# DIVERGES: on locations; no `onStack(global, …)` test (every variable is a global cell); the trail
-# walk reads global positions; the failure's value is its dereferenced word, read before `Undo!`
+# DIVERGES: on locations (`onStack(global, t)` is `p > 0`, S13LV3); the failure's value is its dereferenced word, read before `Undo!`
 # (upstream copies `*p2` to a fresh cell: see `failed_unify_with_occurs_check_cells`), and the error
 # is built on the cells (f3b-4). An attributed variable is `canBind` (since AV2: its occurs test, row
 # av22). The trail walk skips an attvar assignment's wakeup entries (since AV3, pl-prims.c:720-725):
@@ -1780,7 +2029,7 @@ function unify_with_occurs_check_cells(
     k1, w1, p1 = _deref_loc(ld, l1)
     k2, w2, p2 = _deref_loc(ld, l2)
     if k1 == DU_CELL || k1 == DU_ATTVAR                 # canBind(*t1) (AV2: an attributed variable)
-        if var_occurs_in_cells(ld, p1, l2)
+        if p1 > 0 && var_occurs_in_cells(ld, p1, l2)    # onStack(global, t1) && …
             return failed_unify_with_occurs_check_cells(
                 ld, (k1, w1, p1), (k2, w2, p2), mode
             )
@@ -1788,7 +2037,7 @@ function unify_with_occurs_check_cells(
         return do_unify_cells(ld, l1, l2)
     end
     if k2 == DU_CELL || k2 == DU_ATTVAR                 # canBind(*t2) (AV2)
-        if var_occurs_in_cells(ld, p2, l1)
+        if p2 > 0 && var_occurs_in_cells(ld, p2, l1)    # onStack(global, t2) && …
             return failed_unify_with_occurs_check_cells(
                 ld, (k1, w1, p1), (k2, w2, p2), mode
             )
@@ -1813,8 +2062,9 @@ function unify_with_occurs_check_cells(
                 tt -= 1                                 # if ( isTrailVal((--tt)->address) ) tt--
                 isTrailVal(ld.trail[tt]) && (tt -= 1)   #   head of wakeup list
             end
-            pos = _trail_pos(e)
+            pos = _trail_loc(e)
             _, _, q = _deref_loc(ld, pos)               # deRef2(p, p2)
+            q == 0 && (q = pos)                         # the value is in the slot itself: p2 = p (S13LV3)
             if var_occurs_in_cells(ld, q, q)
                 if mode == OCCURS_CHECK_ERROR           # *t = *p2 — read before the Undo (see above)
                     val = _deref_loc(ld, pos)
@@ -1837,7 +2087,7 @@ end
 # `Word`s and dereferences them here; the error built on the cells (`pushWordAsTermRef`, f3b-4). The
 # trail walk's value (`unify_with_occurs_check_cells`) is its word read before the Undo, where upstream
 # copies `*p2` into a fresh global cell above the restored top: here `PL_error`'s term references take
-# fresh global cells, which would overwrite it. `blockGC`/`unblockGC` are in src/pl-gc.jl now (G1-GC); this function does not call them, no collector runs here.
+# fresh global cells, which would overwrite it.
 "Fail (`OCCURS_CHECK_TRUE`) or raise the occurs-check error, as `Var = Term`, on the cells (pl-prims.c)."
 function failed_unify_with_occurs_check_cells(
     ld::PL_local_data{T}, t1::Tuple{UInt8, word, Int}, t2::Tuple{UInt8, word, Int},
@@ -1849,7 +2099,12 @@ function failed_unify_with_occurs_check_cells(
     if t2[1] == DU_CELL                             # isVar(*t2): try to make Var = Term
         t1, t2 = t2, t1
     end
-    return PL_error(ld, ERR_OCCURS_CHECK, t1, t2) ? BOOLEX_TRUE : BOOLEX_FALSE
+
+    blockGC(ld, 0)
+    rc = PL_error(ld, ERR_OCCURS_CHECK, t1, t2)
+    unblockGC(ld, 0)
+
+    return rc ? BOOLEX_TRUE : BOOLEX_FALSE
 end
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════════
@@ -1879,7 +2134,7 @@ function can_unify_cells(ld::PL_local_data{T}, l1::Int, l2::Int, ex::term_t)::Bo
     if fid != 0
         handle_exception = ex == 0
         ex == 0 && (ex = PL_new_term_ref(ld))
-        if unify_ptrs_cells(ld, l1, l2) && foreignWakeup(ld, ex)   # unify_ptrs(…) && foreignWakeup(ex)
+        if unify_ptrs_cells(ld, l1, l2, ALLOW_GC | ALLOW_SHIFT) && foreignWakeup(ld, ex)
             PL_discard_foreign_frame(ld, fid)
             return true
         end
@@ -1939,13 +2194,14 @@ end
 # ── type checking (pl-prims.c), registered since V6b ─────────────────────────────────────────────
 # PORT: pl-prims.c subsumes as subsumes_cells
 # DIVERGES: on the cells: the variables of `specific` are `term_variables_to_termv_cells`' term references
-# (maxcount `~0` is `typemax(Int)`; no `TV_NOSPACE` / `TV_NOMEM` retry), and the visited marks are
+# (maxcount `~0` is `typemax(Int)`), and the visited marks are
 # `visitedWord_cells` / `unvisit_cells`. A pending wakeup runs (`foreignWakeup`, since AV4).
 "Whether `general` subsumes `specific`: unifying them binds no variable of `specific` (pl-prims.c `subsumes`)."
 function subsumes_cells(
     ld::PL_local_data{T}, general::term_t, specific::term_t
 )::Bool where {T}
     n, v0 = term_variables_to_termv_cells(ld, specific, typemax(Int), 0)
+    n == TV_EXCEPTION && return false
 
     omode = ld.prolog_flag_occurs_check
     ld.prolog_flag_occurs_check = OCCURS_CHECK_FALSE
@@ -1955,11 +2211,11 @@ function subsumes_cells(
     ex = 0
     if rc
         ex = PL_new_term_ref(ld)
-        if foreignWakeup(ld, ex)
+        if ex != 0 && foreignWakeup(ld, ex)
             ok = true
             for i in 0:(n - 1)
                 k, _, p = _deref_loc(ld, -(v0 + i + 1))     # Word p = valTermRef(v0+i); deRef(p)
-                if !(k == DU_CELL || k == DU_ATTVAR) || visitedWord_cells(ld, p)
+                if !(k == DU_CELL || k == DU_ATTVAR) || (p > 0 && visitedWord_cells(ld, p))   # (a slot: the only one, n == 1)
                     ok = false
                     break
                 end
@@ -2100,7 +2356,7 @@ end
 
 # PORT: pl-prims.c equal as pl_equal2_va
 # (PRED_IMPL("==", 2, equal, 0))
-# DIVERGES: no `CMP_ERROR` (the kernel's compare raises nothing; see `compare_std`).
+# DIVERGES: no `CMP_ERROR` test: equality mode raises nothing (no memory overflow in the kernel; only the order mode raises, with the flag `incomparable` at `error`).
 "`==/2` (pl-prims.c): the arguments are identical."
 function pl_equal2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -2115,7 +2371,7 @@ end
 
 # PORT: pl-prims.c nonequal as pl_nonequal2_va
 # (PRED_IMPL("\\==", 2, nonequal, 0))
-# DIVERGES: no `CMP_ERROR` (see `pl_equal2_va`).
+# DIVERGES: no `CMP_ERROR` test (see `pl_equal2_va`).
 "`\\==/2` (pl-prims.c): the arguments are not identical."
 function pl_nonequal2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -2178,7 +2434,7 @@ end
 
 # PORT: pl-prims.c compare as pl_compare3_va
 # (PRED_IMPL("compare", 3, compare, PL_FA_ISO))
-# DIVERGES: no `CMP_ERROR` (see `pl_equal2_va`). An atom is any symbol, `[]` included (`isAtom`:
+# An incomparable pair (flag `incomparable` at `error`) fails with the error pending (`CMP_ERROR`). An atom is any symbol, `[]` included (`isAtom`:
 # SWI-7's `[]` is an atom to it).
 "`compare/3` (pl-prims.c): the order of the second and third arguments, unified with or checked against the first."
 function pl_compare3_va(
@@ -2210,6 +2466,7 @@ function pl_compare3_va(
         end
     end
     val = compareStandard_cells(ld, p1, p2, false)
+    val == CMP_ERROR && return FFALSE                        # an incomparable pair: the error is raised
     if given                                                 # diff is given
         return (smaller ? val < 0 : val > 0) ? FTRUE : FFALSE
     end
@@ -2220,8 +2477,11 @@ function pl_compare3_va(
     else
         :(=)
     end              # unify diff
-    bindConst(ld, dp, _atom_word!(ld, mk_sym(T, a)))         # PL_unify_atom(A1, a) on the cell
-    return FTRUE
+    if k == DU_CELL
+        _bind_const!(ld, dp, _atom_word!(ld, mk_sym(T, a)))  # PL_unify_atom(A1, a) on the cell
+        return FTRUE
+    end
+    return PL_unify_atom(ld, A1, mk_sym(T, a)) ? FTRUE : FFALSE
 end
 
 # PORT: pl-prims.c partial_compare as pl_partial_compare3_va
@@ -2288,13 +2548,15 @@ end
 
 # PORT: pl-prims.c std_lt as pl_std_lt2_va
 # (PRED_IMPL("@<", 2, std_lt, 0)) — on the CELLS (L1d step 1)
-# DIVERGES: no `CMP_ERROR` (see `pl_equal2_va`); the three below likewise.
+# `CMP_ERROR` (the flag `incomparable` at `error`): fail with the exception pending; the three below likewise.
 "`@</2` (pl-prims.c `std_lt`): the first argument before the second in the standard order."
 function pl_std_lt2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     p1, p2 = -(PL__t0 + 1), -(PL__t0 + 2)                    # Word p1 = valTermRef(A1); p2 = p1+1
-    return compareStandard_cells(ld, p1, p2, false) < 0 ? FTRUE : FFALSE   # rc < 0
+    rc = compareStandard_cells(ld, p1, p2, false)
+    rc == CMP_ERROR && return FFALSE
+    return rc < 0 ? FTRUE : FFALSE   # rc < 0
 end
 
 # PORT: pl-prims.c std_leq as pl_std_leq2_va
@@ -2303,7 +2565,9 @@ function pl_std_leq2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     p1, p2 = -(PL__t0 + 1), -(PL__t0 + 2)
-    return compareStandard_cells(ld, p1, p2, false) <= 0 ? FTRUE : FFALSE  # rc <= 0
+    rc = compareStandard_cells(ld, p1, p2, false)
+    rc == CMP_ERROR && return FFALSE
+    return rc <= 0 ? FTRUE : FFALSE   # rc <= 0
 end
 
 # PORT: pl-prims.c std_gt as pl_std_gt2_va
@@ -2312,7 +2576,9 @@ function pl_std_gt2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     p1, p2 = -(PL__t0 + 1), -(PL__t0 + 2)
-    return compareStandard_cells(ld, p1, p2, false) > 0 ? FTRUE : FFALSE   # rc > 0
+    rc = compareStandard_cells(ld, p1, p2, false)
+    rc == CMP_ERROR && return FFALSE
+    return rc > 0 ? FTRUE : FFALSE   # rc > 0
 end
 
 # PORT: pl-prims.c std_geq as pl_std_geq2_va
@@ -2321,10 +2587,12 @@ function pl_std_geq2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     p1, p2 = -(PL__t0 + 1), -(PL__t0 + 2)
-    return compareStandard_cells(ld, p1, p2, false) >= 0 ? FTRUE : FFALSE  # rc >= 0
+    rc = compareStandard_cells(ld, p1, p2, false)
+    rc == CMP_ERROR && return FFALSE
+    return rc >= 0 ? FTRUE : FFALSE   # rc >= 0
 end
 
-# PORT: pl-prims.c can_compare as pl_can_compare2_va
+# PORT: pl-prims.c ?= as pl_can_compare2_va
 # (PRED_IMPL("?=", 2, can_compare, 0))
 "`?=/2` (pl-prims.c): it can be decided now and forever whether the arguments are equal."
 function pl_can_compare2_va(
@@ -2353,7 +2621,8 @@ end
 # PORT: pl-prims.c unifiable_occurs_check as unifiable_occurs_check_cells
 # DIVERGES: on term references, the variable's cell and the term's location (`var_occurs_in_cells`, L1d
 # step 2); the error built on the cells (`failed_unify_with_occurs_check_cells`, f3b-4). Both
-# callers pass a variable (`PL_is_variable`), so `t1` is an unbound cell.
+# callers pass a variable (`PL_is_variable`), so `t1` is an unbound cell or an attributed variable (the C reads
+# neither kind: `var_occurs_in` compares the dereferenced pointer).
 "Whether binding the variable `t1` references to the term `t2` references passes the occurs check (pl-prims.c)."
 function unifiable_occurs_check_cells(
     ld::PL_local_data{T}, t1::term_t, t2::term_t
@@ -2361,32 +2630,39 @@ function unifiable_occurs_check_cells(
     flag = ld.prolog_flag_occurs_check
     flag == OCCURS_CHECK_FALSE && return true
     k, w, p = _deref_loc(ld, -(t1 + 1))
-    @assert k == DU_CELL                            # PL_is_variable(t1) at both call sites
+    @assert k == DU_CELL || k == DU_ATTVAR          # PL_is_variable(t1) at both call sites
     var_occurs_in_cells(ld, p, -(t2 + 1)) || return true
     return failed_unify_with_occurs_check_cells(
-        ld, (k, word(0), p), _deref_loc(ld, -(t2 + 1)), flag
+        ld, (k, w, p), _deref_loc(ld, -(t2 + 1)), flag
     ) == BOOLEX_TRUE
 end
 
 # PORT: pl-prims.c unify_all_trail_ptrs as unify_all_trail_ptrs_cells
-# DIVERGES: on locations (`raw_unify_cells`); as `unify_all_trail_ptrs`: every assignment trailed
-# (`mark_bar` off), no overflow retry.
+# DIVERGES: on locations of slots (upstream takes the two term references); returns `(rc, mark)`, where upstream sets `*m`.
 "Unify the terms at locations `l1`, `l2`, every binding on the trail above the returned mark; undone on plain failure (pl-prims.c)."
 function unify_all_trail_ptrs_cells(
     ld::PL_local_data{T}, l1::Int, l2::Int
 )::Tuple{Bool, mark} where {T}
-    m = Mark(ld)
-    ld.mark_bar = NO_MARK_BAR                       # every assignment trailed
-    if raw_unify_cells(ld, l1, l2) == BOOLEX_TRUE   # the caller discards the mark
-        # ORIGINAL (audit D-0162 item 3): the bar is still off when the unification returns — so every
-        # wakeup-list cell `registerWakeup` changed was trailed as an address AND a value entry, which is
-        # why unifiable's restore never takes its address-entry branch (AV3-P7 equivalent, D-0100).
-        @assert ld.mark_bar == NO_MARK_BAR "unify_all_trail_ptrs: the bar was on during the unification"
-        return (true, m)
+    while true                                          # for(;;)
+        m = Mark(ld)
+        ld.mark_bar = NO_MARK_BAR                       # every assignment trailed
+        rc = raw_unify_cells(ld, l1, l2)
+        if rc == BOOLEX_TRUE                            # the caller discards the mark
+            # ORIGINAL (audit D-0162 item 3): the bar is still off when the unification returns — so every
+            # wakeup-list cell `registerWakeup` changed was trailed as an address AND a value entry, which is
+            # why unifiable's restore never takes its address-entry branch (AV3-P7 equivalent, D-0100).
+            @assert ld.mark_bar == NO_MARK_BAR "unify_all_trail_ptrs: the bar was on during the unification"
+            return (true, m)
+        elseif rc == BOOLEX_FALSE                       # Terms did not unify
+            ld.exception_term == 0 && Undo!(ld, m)      # check for occurs error
+            DiscardMark(ld, m)
+            return (false, m)
+        else                                            # Stack overflow
+            Undo!(ld, m)
+            DiscardMark(ld, m)
+            makeMoreStackSpace(ld, rc, ALLOW_GC | ALLOW_SHIFT) || return (false, m)
+        end
     end
-    ld.exception_term == 0 && Undo!(ld, m)          # check for occurs error
-    DiscardMark(ld, m)
-    return (false, m)
 end
 
 # ORIGINAL: `[T1 = T2]` laid out at gTop from two term references (upstream: PL_unify_term with
@@ -2399,8 +2675,8 @@ function _unifiable_single!(
     ld.gstack[p + 1] = consPtr(p + 3, TAG_COMPOUND | STG_GLOBAL)
     ld.gstack[p + 2] = ld.atom_nil_w
     ld.gstack[p + 3] = lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :(=))), 2)
-    _cell_link!(ld, p + 4, t1 + 1)                  # PL_TERM, t1
-    _cell_link!(ld, p + 5, t2 + 1)                  # PL_TERM, t2
+    _cell_link_lower!(ld, p + 4, t1 + 1)            # PL_TERM, t1: an unbound slot is bound to the cell (S13LV3)
+    _cell_link_lower!(ld, p + 5, t2 + 1)            # PL_TERM, t2
     r = PL_new_term_ref(ld)
     ld.slots[r + 1] = consPtr(p, TAG_COMPOUND | STG_GLOBAL)
     return PL_unify(ld, r, subst)
@@ -2415,9 +2691,9 @@ function _unifiable_restore_wakeup_cell!(ld::PL_local_data)::Nothing
     e = pop!(ld.trail)                                        # p = (--tt)->address
     if isTrailVal(e)                                          # if ( isTrailVal(p) )
         a = pop!(ld.trail)                                    #   tt--
-        ld.gstack[_trail_pos(a)] = ld.gstack[trailValP(e)]    #   *tt->address = trailVal(p)
+        _untrail_value!(ld, a, ld.gstack[trailValP(e)])       #   *tt->address = trailVal(p)
     else
-        ld.gstack[_trail_pos(e)] = word(0)                    # else setVar(*p)
+        _untrail!(ld, e)                                      # else setVar(*p)
     end
     return nothing
 end
@@ -2429,13 +2705,17 @@ end
 # skips an attvar assignment's wakeup entries as the list loop does. An attributed variable's binding
 # (AV3: `assignAttVar`'s trailed pattern, pl-attvar.c) is undone as upstream's: the attvar re-inserted,
 # the wakeup list's tail and head (or the old tail cell) restored. `LD->alerted` is NOT touched (as
-# upstream): the next check point clears the bit and finds the list empty. No overflow retry.
+# upstream): the next check point clears the bit and finds the list empty. The retry is upstream's: when the
+# `(tt-mt)*6+1` cells do not fit (`hasGlobalSpace`), the unification is undone,
+# `makeMoreStackSpace` makes room and it runs again from the term references.
 "`unifiable(T1, T2, Subst)` on the cells (pl-prims.c `unifiable`)."
 function unifiable_cells(
     ld::PL_local_data{T}, t1::term_t, t2::term_t, subst::term_t
 )::Bool where {T}
     if PL_is_variable(ld, t1)
-        PL_compare(ld, t1, t2) == CMP_EQUAL && return PL_unify_atom(ld, subst, mk_nil(T))
+        rc = PL_compare(ld, t1, t2)
+        rc == CMP_EQUAL && return PL_unify_atom(ld, subst, mk_nil(T))
+        rc == CMP_ERROR && return false
         unifiable_occurs_check_cells(ld, t1, t2) || return false
         return _unifiable_single!(ld, t1, t2, subst)
     end
@@ -2443,14 +2723,26 @@ function unifiable_cells(
         unifiable_occurs_check_cells(ld, t2, t1) || return false
         return _unifiable_single!(ld, t2, t1, subst)
     end
-    ok, m = unify_all_trail_ptrs_cells(ld, -(t1 + 1), -(t2 + 1))
-    ok || return false
-    tt, mt = length(ld.trail), m.trailtop
-    if tt <= mt                                               # no binding: DiscardMark(m); []
+    tt = mt = 0
+    while true                                                # retry:
+        ok, m = unify_all_trail_ptrs_cells(ld, -(t1 + 1), -(t2 + 1))
+        ok || return false
+        tt, mt = length(ld.trail), m.trailtop
+        if tt <= mt                                           # no binding: DiscardMark(m); []
+            DiscardMark(ld, m)
+            return PL_unify_atom(ld, subst, mk_nil(T))
+        end
+        needed = (tt - mt) * 6 + 1
+        if hasGlobalSpace(ld, needed)
+            DiscardMark(ld, m)
+            break
+        end
+        code = overflowCode(ld, needed)                       # int rc = overflowCode(needed);
+        Undo!(ld, m)
         DiscardMark(ld, m)
-        return PL_unify_atom(ld, subst, mk_nil(T))
+        # rc = makeMoreStackSpace(rc, ..); if ( rc ) goto retry; return false;
+        makeMoreStackSpace(ld, code, ALLOW_GC | ALLOW_SHIFT) || return false
     end
-    DiscardMark(ld, m)
     n = 0                                                     # the bindings: a value entry and its
     i = tt                                                    # cell count once
     while i > mt
@@ -2487,6 +2779,7 @@ function unifiable_cells(
             _unifiable_restore_wakeup_cell!(ld)               # restore head of wakeup list
         else
             p = _trail_pos(e)
+            @assert _trail_stack(e) == TRAIL_GLOBAL "unifiable: a slot was bound"   # assert(onGlobalArea(p))
             ld.gstack[gp + 5] = ld.gstack[p]                  # gp[5] = *p
             ld.gstack[gp + 4] = makeRefG(p)                   # gp[4] = makeRefG(p)
             ld.gstack[p] = word(0)                            # setVar(*p)
@@ -2511,13 +2804,13 @@ end
 # ── text and atoms (pl-prims.c, "ATOMS"), T1 (R2) ────────────────────────────────────────────────
 
 # PORT: pl-prims.c text_length
-# DIVERGES: `BUF_ALLOW_STACK` is not ported (no buffer rings, see `PL_get_text`); the result of
+# DIVERGES: the result of
 # `PL_get_text` is a text or `nothing`; no `PL_free_text` (Julia's GC owns the bytes).
 "`len` unified with the length of the text `s` holds, as `flags` (`CVT_*`) allow it (pl-prims.c)."
 function text_length(
     ld::PL_local_data{T}, s::term_t, len::term_t, flags::UInt32
 )::Bool where {T}
-    flags |= CVT_EXCEPTION
+    flags |= CVT_EXCEPTION | UInt32(BUF_ALLOW_STACK)
     txt = PL_get_text(ld, s, flags)
     if txt !== nothing
         return unify_int64_ex(ld, len, PL_text_length(txt), true)      # PL_unify_int64_ex
@@ -2662,7 +2955,7 @@ function x_chars(
                 c = text_get_char(stext, ws)
 
                 if PlDecimalW(c)                        # f_is_decimal(c)
-                    PL_mb_text(stext, REP_UTF8) || return false
+                    PL_mb_text(ld, stext, REP_UTF8) || return false
                     b = UInt8[stext.text; 0x00]         # goto utf8
                     doparse = true
                 end
@@ -2897,8 +3190,7 @@ end
 
 # PORT: pl-prims.c atom_number as pl_atom_number2_va
 # (PRED_IMPL("atom_number", 2, atom_number, 0))
-# DIVERGES: `PL_get_nchars` is `PL_get_text` (no `PL_mb_text`/`PL_save_text`: an atom's or a
-# string's text is already UTF-8, `REP_UTF8`; a number's is ASCII).
+# DIVERGES: the bytes `PL_get_nchars` answers have no NUL of their own, so one is added for `str_number` (`EOS`).
 """
 `atom_number/2` (pl-prims.c): the number a text atom or string writes, by `str_number` with no
 flags (so no escapes: `0'\\n` fails); else the atom a number writes; else a type error.
@@ -2907,10 +3199,9 @@ function pl_atom_number2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     A1, A2 = PL__t0, PL__t0 + 1
-    s = PL_get_text(ld, A1, CVT_ATOM | CVT_STRING)
-    if s !== nothing                                # PL_get_nchars(A1, …, REP_UTF8|CVT_ATOM|…)
-        @assert s.encoding === ENC_UTF8             # REP_UTF8: as `PL_get_text` gives it
-        b = UInt8[s.text; 0x00]                     # char *s, EOS-terminated
+    s = PL_get_nchars(ld, A1, REP_UTF8 | CVT_ATOM | CVT_STRING)
+    if s !== nothing                                # PL_get_nchars(A1, &len, &s, REP_UTF8|CVT_ATOM|CVT_STRING)
+        b = UInt8[s[2]; 0x00]                       # char *s, EOS-terminated
         n = number()
         rc, q = str_number(ld, b, 1, n, UInt32(0))
         if rc == NUM_OK
@@ -2924,10 +3215,10 @@ function pl_atom_number2_va(
         end
         return FFALSE
     end
-    s = PL_get_text(ld, A2, CVT_NUMBER)
+    s = PL_get_nchars(ld, A2, CVT_NUMBER)
     if s !== nothing                                # PL_get_nchars(A2, &len, &s, CVT_NUMBER)
-        return PL_unify_atom(ld, A1, mk_sym(T, Symbol(String(s.text)))) ? FTRUE : FFALSE
-    end                                             # PL_unify_atom_nchars(A1, len, s)
+        return PL_unify_atom_nchars(ld, A1, s[1], s[2]) ? FTRUE : FFALSE
+    end
     if !PL_is_variable(ld, A2)
         return PL_error(ld, ERR_TYPE, mk_sym(T, :number), A2) ? FTRUE : FFALSE
     elseif !PL_is_atom(ld, A1)
@@ -2939,19 +3230,19 @@ end
 # PORT: pl-prims.c collation_key as pl_collation_key2_va
 # (PRED_IMPL("collation_key", 2, collation_key, 0))
 # DIVERGES: the locale is libc's current `LC_COLLATE` (`setlocale/3` sets it; the kernel's locale handling is owner CT1);
-# the text is `PL_get_text`'s code points in a NUL-ended `Vector{Cwchar_t}` (`PL_get_wchars`), and a NUL in it ends the
-# string for `wcsxfrm` as in C; the key is built as UTF-8 bytes (`PL_unify_wchars(A2, PL_STRING, …)`); a `wcsxfrm` return
-# of `(size_t)-1` (a text the locale cannot transform) fails where upstream's loop would grow its buffer without end; a key
-# character that is no code point (`VALID_CODE_POINT`: a weight of a locale's collation table) is refused by name,
-# `NotPortedError`, owner CT1. The buffer grows as upstream's: 256, then n+1, then doubled (see (*) in pl-prims.c).
+# the text is `PL_get_wchars`'s in a NUL-ended `Vector{Cwchar_t}`, and a NUL in it ends the
+# string for `wcsxfrm` as in C; a `wcsxfrm` return of `(size_t)-1` (a text the locale cannot transform) fails where
+# upstream's loop would grow its buffer without end. A key holding a weight that is no code point (a locale's collation table
+# has such) is `representation_error(code_point)`, raised by `PL_unify_wchars`, as upstream's. The buffer grows as
+# upstream's: 256, then n+1, then doubled (see (*) in pl-prims.c).
 "`collation_key(+Atom, -Key)` (pl-prims.c): `Key` is a string that sorts as `Atom` does in the collation locale (`wcsxfrm`)."
 function pl_collation_key2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     A1, A2 = PL__t0, PL__t0 + 1
-    t = PL_get_text(ld, A1, CVT_ATOM | CVT_STRING | CVT_EXCEPTION)
-    t === nothing && return FFALSE
-    s = Cwchar_t[Cwchar_t.(_text_code_points(t)); Cwchar_t(0)]      # wchar_t *s, NUL-ended
+    t = PL_get_wchars(ld, A1, CVT_ATOM | CVT_STRING | CVT_EXCEPTION)
+    t === nothing && return FFALSE                      # !PL_get_wchars(A1, &len, &s, …)
+    s = Cwchar_t[Cwchar_t.(t); Cwchar_t(0)]             # wchar_t *s, NUL-ended
     buflen = 256                                        # sizeof(buf)/sizeof(wchar_t) - WCSXFRM_BUFFER_OVERRUN (0 here)
     inbuf = true                                        # o == buf
     while true
@@ -2962,19 +3253,8 @@ function pl_collation_key2_va(
         nraw == typemax(Csize_t) && return FFALSE       # (size_t)-1: see DIVERGES
         n = Int(nraw)
         if n < buflen
-            b = UInt8[]
-            for i in 1:n
-                c = Int(o[i])
-                VALID_CODE_POINT(c) || throw(
-                    NotPortedError{Nothing}(
-                        nothing, "collation_key/2 with a key that is no code point",
-                        "owner CT1: the locale step"
-                    )
-                )
-                utf8_put_char(b, c)
-            end
-            key = PL_chars_t(b, n, ENC_UTF8, false)
-            return PL_unify_text(ld, A2, 0, key, PL_STRING) ? FTRUE : FFALSE
+            rc = PL_unify_wchars(ld, A2, PL_STRING, n, reinterpret(UInt32, o))
+            return rc ? FTRUE : FFALSE
         end
         if inbuf                                        # o == buf: see (*)
             buflen = n + 1
@@ -3147,11 +3427,40 @@ function split_atom(
     return PL_unify_nil(ld, tail)
 end
 
+# PORT: pl-prims.c append_text_to_buffer
+# DIVERGES: the buffer `b` is a byte vector (upstream's `Buffer`, `addMultipleBuffer`/`addBuffer`) and `enc` a `Ref`
+# the caller owns (upstream's `IOENC *`); a wide character is its native 4-byte `pl_wchar_t` (the bytes of an
+# `ENC_WCHAR` text here), and the promotion of the buffer widens its bytes into the emptied vector in place of
+# `PL_malloc`/`memcpy`/`discardBuffer`/`initBuffer`/`PL_free`. Only canonical texts (ISO Latin-1, `ENC_WCHAR`) reach
+# it, as upstream. `txt` (a `PL_chars_t`) and `enc` (a `Ref{IOENC}`) carry no annotation: src/os/pl-text.jl and
+# src/os/pl-stream.jl, which define the types, are included after this file.
+"Append the canonical text `txt` to the buffer `b` holding text in `enc[]`, widening the buffer to `ENC_WCHAR` when `txt` is wide and `b` is not (pl-prims.c)."
+function append_text_to_buffer(b::Vector{UInt8}, txt, enc)::Nothing
+    @assert txt.canonical
+    if txt.encoding === enc[]
+        if txt.encoding === ENC_ISO_LATIN_1
+            append!(b, view(txt.text, 1:(txt.length)))      # addMultipleBuffer(b, txt->text.t, txt->length, char)
+        else
+            append!(b, view(txt.text, 1:(4 * txt.length)))  # addMultipleBuffer(b, txt->text.w, txt->length, pl_wchar_t)
+        end
+    elseif txt.encoding === ENC_ISO_LATIN_1
+        for i in 1:(txt.length)                             # each byte widened: addBuffer(b, chr, pl_wchar_t)
+            append!(b, reinterpret(NTuple{4, UInt8}, UInt32(txt.text[i])))
+        end
+    else                                                    # promote our buffer
+        tmp = copy(b)                                       # tmp: the bytes the buffer held
+        empty!(b)                                           # discardBuffer(b); initBuffer(b)
+        for c in tmp
+            append!(b, reinterpret(NTuple{4, UInt8}, UInt32(c)))
+        end
+        enc[] = ENC_WCHAR
+        append!(b, view(txt.text, 1:(4 * txt.length)))      # and add new text
+    end
+    return nothing
+end
+
 # PORT: pl-prims.c atomic_list_concat
-# (also `append_text_to_buffer`, the `push!(parts, …)` calls below: the text is added to the buffer in its own encoding; the
-# widening of the Latin-1 bytes already in the buffer, which upstream does at that call, is done once by `PL_concat_text`)
-# DIVERGES: upstream's `tmp_buffer` with its `IOENC` promotion (`append_text_to_buffer`) is the vector `parts` of
-# canonical texts joined by `PL_concat_text` (the same text, the narrowest encoding that holds it);
+# DIVERGES: upstream's `tmp_buffer` is the byte vector `b` with its encoding in `enc` (see `append_text_to_buffer`);
 # `PL_STRINGS_MARK`/`PL_STRINGS_RELEASE` and `PL_free_text` are not needed (Julia's GC owns the bytes); the separator
 # `sep` is the term reference 0 where upstream passes NULL; `ok` is upstream's 1 (continue), 0 (fail), -1 (split).
 """
@@ -3164,6 +3473,7 @@ function atomic_list_concat(
 )::foreign_t where {T}
     l = PL_copy_term_ref(ld, list)
     head = PL_new_term_ref(ld)
+    enc = Ref(ENC_ISO_LATIN_1)
     st = PL_init_text()                     # separator text
     ntxt = 0
 
@@ -3176,17 +3486,18 @@ function atomic_list_concat(
         st = s
     end
 
-    parts = PL_chars_t[]
+    b = UInt8[]                             # initBuffer(&b)
     split = false
     while PL_get_list(ld, l, head, l)
         ok = 1
 
+        mark = PL_STRINGS_MARK(ld)
         txt = PL_get_text(ld, head, CVT_ATOMIC)
         if txt !== nothing && PL_canonicalise_text(txt) == 1
             if ntxt > 0 && sep != 0
-                push!(parts, st)
+                append_text_to_buffer(b, st, enc)
             end
-            push!(parts, txt)
+            append_text_to_buffer(b, txt, enc)
         else
             if PL_is_variable(ld, head) && sep != 0 && ret_type == PL_ATOM     # see (*)
                 ok = -1
@@ -3195,6 +3506,7 @@ function atomic_list_concat(
                 ok = 0
             end
         end
+        PL_STRINGS_RELEASE(ld, mark)
 
         if ok == 1
             ntxt += 1
@@ -3214,7 +3526,8 @@ function atomic_list_concat(
 
     if !split
         if PL_get_nil(ld, l)
-            sum = PL_concat_text(parts)
+            n = enc[] === ENC_ISO_LATIN_1 ? length(b) : length(b) ÷ 4       # entriesBuffer(&b, …)
+            sum = PL_chars_t(b, n, enc[], true)
             return PL_unify_text(ld, atom, 0, sum, ret_type) ? FTRUE : FFALSE
         elseif !PL_is_variable(ld, l)
             PL_type_error(ld, "list", l)
@@ -3309,15 +3622,16 @@ end
 
 # PORT: pl-prims.c nonground as pl_nonground2_va
 # (PRED_IMPL("nonground", 2, nonground, 0))
-# DIVERGES: no `ALLOW_GC|ALLOW_SHIFT` (the stacks grow on demand, as `arg/3` below); `ground_cells` gives the first
-# variable's POSITION where upstream's `ground` gives its address (0 for NULL).
+# DIVERGES: `ground_cells` gives the first variable's POSITION where upstream's `ground` gives its address (0 for NULL).
 "`nonground(@Term, -V)`: `V` is the first variable of `Term`, as `ground/1` finds it; fails when `Term` is ground (pl-prims.c)."
 function pl_nonground2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     A1, A2 = PL__t0, PL__t0 + 1
     p = ground_cells(ld, -(A1 + 1))                 # p = ground(valTermRef(A1))
-    p != 0 && return unify_ptrs_cells(ld, -(A2 + 1), p) ? FTRUE : FFALSE
+    if p != 0
+        return unify_ptrs_cells(ld, -(A2 + 1), p, ALLOW_GC | ALLOW_SHIFT) ? FTRUE : FFALSE
+    end
 
     return FFALSE
 end
@@ -3428,7 +3742,8 @@ end
 # PORT: pl-prims.c functor as pl_functor4_va
 # (PRED_IMPL("functor", 4, functor, 0))
 # DIVERGES: as `functor/3` above: a compound whose head is no symbol is named `$expr`, its arity the number of its
-# children (`PL_get_name_arity`); a compound too large for the global stack gives a failure (`ensureGlobalSpace`).
+# children (`PL_get_name_arity`), and an arity past `typemax(Int) >> 2` raises the global overflow before the `Int` stack sums
+# (swipl's answer at 2^62, 2^63-1 and 2^63).
 "`functor(?Callable, ?Name, ?Arity, ?Type)` (pl-prims.c): the name, arity and type (`atom`, `compound` or `atomic`) of `Callable`, or the term of that name, arity and type."
 function pl_functor4_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -3476,16 +3791,21 @@ function pl_functor4_va(
         end
     end
 
-    arity = PL_get_size_ex(ld, A3)
-    arity === nothing && return FFALSE
+    sarity = PL_get_size_ex(ld, A3, UInt64)             # size_t arity
+    sarity === nothing && return FFALSE
 
-    if arity > 0
+    if sarity > 0
         name = PL_get_atom_ex(ld, A2)
         name === nothing && return FFALSE
         match_functor_type(ld, A4, atype, mk_sym(T, :compound)) || return FFALSE
-        ensureGlobalSpace(ld, 1 + arity) || return FFALSE
+        if sarity > typemax(Int) >> 2                   # as `functor/3`
+            raiseStackOverflow(ld, GLOBAL_OVERFLOW)
+            return FFALSE
+        end
+        arity = Int(sarity)
+        ensureGlobalSpace(ld, 1 + arity, ALLOW_GC, :functor4) || return FFALSE   # G1-GC safe point: functor4
         f = lookupFunctorDef(ld.functors, _atom_word!(ld, name), arity)   # PL_new_functor(name, arity)
-        return PL_unify_compound(ld, A1, f) ? FTRUE : FFALSE
+        return PL_unify_compound(ld, A1, f, ALLOW_GC) ? FTRUE : FFALSE   # bind_attvar_const may collect (G1-B)
     end
 
     name = PL_get_atom(ld, A2)
@@ -3585,7 +3905,7 @@ end
 # PORT: pl-prims.c arg as pl_arg3_va
 # (PRED_IMPL("arg", 3, arg, PL_FA_NONDETERMINISTIC)); the table's flags add `PL_FA_ISO`. The inline forms of a
 # clause body are pl-comp.c's `B_ARG_*`; this is the predicate `call(arg, …)` and a non-inline `arg/3` reach.
-# `ForeignRedoInt(argn)` is `PL_retry(argn)` after closing the frame. No `ALLOW_GC|ALLOW_SHIFT` (no stack shift).
+# `ForeignRedoInt(argn)` is `PL_retry(argn)` after closing the frame.
 "`arg(?N, +Compound, ?Arg)` (pl-prims.c): `Arg` is argument `N` of `Compound`; with `N` unbound it enumerates the arguments."
 function pl_arg3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -3610,7 +3930,12 @@ function pl_arg3_va(
         got, idx = get_arg_integer_ex(ld, n)
         if got == 1
             idx <= arity || return FFALSE
-            return unify_ptrs_cells(ld, valPtr(w) + idx, -(arg + 1)) ? FTRUE : FFALSE   # argTermP(*p, idx-1)
+            ap = valPtr(w) + idx                        # Word ap = argTermP(*p, idx-1)
+            return if unify_ptrs_cells(ld, -(arg + 1), ap, ALLOW_GC | ALLOW_SHIFT)
+                FTRUE
+            else
+                FFALSE
+            end
         end
         got == -1 || return FFALSE                      # bigint, negative or type error
         argn = 1
@@ -3758,7 +4083,7 @@ function pl_compound_name_arguments3_va(
 
         ensureGlobalSpace(ld, 1 + len, ALLOW_GC, :compound_name_arguments3) || return FFALSE   # G1-GC safe point: compound_name_arguments3
         f = lookupFunctorDef(ld.functors, _atom_word!(ld, name), len)   # PL_new_functor(name, len)
-        PL_unify_compound(ld, t, f) || return FFALSE
+        PL_unify_compound(ld, t, f, ALLOW_GC) || return FFALSE   # bind_attvar_const may collect (G1-B)
 
         n = 1
         while PL_get_list(ld, tail, head, tail)
@@ -3797,17 +4122,23 @@ function pl_filled_array4_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     A1, A2, A3, A4 = PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3
+    compound = PL_new_term_ref(ld)
     name = PL_get_atom_ex(ld, A2)
     name === nothing && return FFALSE
-    arity = PL_get_size_ex(ld, A3)
-    arity === nothing && return FFALSE
-    compound = PL_new_term_ref(ld)
+    sarity = PL_get_size_ex(ld, A3, UInt64)             # size_t arity
+    sarity === nothing && return FFALSE
+    if sarity > typemax(Int) >> 2                       # as `functor/3`
+        raiseStackOverflow(ld, GLOBAL_OVERFLOW)
+        return FFALSE
+    end
+    arity = Int(sarity)
 
-    f = lookupFunctorDef(ld.functors, _atom_word!(ld, name), arity)   # PL_new_functor(name, arity)
-    ensureGlobalSpace(ld, 1 + arity) || return FFALSE   # !(p = allocGlobal(arity+1))
+    # !(p = allocGlobal(arity+1))
+    ensureGlobalSpace(ld, 1 + arity, ALLOW_GC, :filled_array4) || return FFALSE   # G1-GC safe point: filled_array4
+    f = lookupFunctorDef(ld.functors, _atom_word!(ld, name), arity)   # f = PL_new_functor(name, arity)
     p = _alloc_compound!(ld, f, arity)                  # p[0] = f
     if arity > 0
-        _cell_link_lower!(ld, p + 1, A4 + 1)            # v = valTermRef(A4); deRef(v); bArgVar(&p[1], v)
+        bArgVar(ld, p + 1, A4 + 1)                      # v = valTermRef(A4); deRef(v); bArgVar(&p[1], v)
         c = ld.gstack[p + 1]
         wv = isVar(c) ? makeRefG(p + 1) : c             # w = isVar(p[1]) ? makeRefG(&p[1]) : p[1]
         for i in 2:arity
@@ -3850,7 +4181,8 @@ end
 
 # PORT: pl-prims.c term_variables
 # DIVERGES: `tail` 0 is "no tail", as upstream's. `flags`: TV_ATTVAR, TV_ATTS (AV6), TV_SINGLETON, TV_SHARED
-# (P1: `term_variables_to_termv_first_cells`). NOT PORTED: the retries after `TV_NOSPACE`, `TV_EINTR`, `TV_NOMEM`.
+# (P1: `term_variables_to_termv_first_cells`). The new walk after `TV_NOSPACE` and `TV_EINTR` is made in the walks themselves (see
+# there); `TV_NOMEM` is Julia's `OutOfMemoryError`.
 "Unify `vars` with the list of the unbound variables of `t`, ending in `tail` (0: in `[]`) (pl-prims.c)."
 function term_variables(
     ld::PL_local_data{T}, t::term_t, vars::term_t, tail::term_t, flags::Int
@@ -3870,7 +4202,7 @@ function term_variables(
     else
         term_variables_to_termv_cells(ld, t, maxcount, flags)  # on the cells (L1d step 5)
     end
-    if count > maxcount
+    if count == TV_EXCEPTION || count > maxcount
         return false
     end
 
@@ -4105,6 +4437,13 @@ const FUNCTOR_colon2 = builtin_functor("colon", 2)
 end
 
 
+# PORT: pl-prims.c ph_visited
+# DIVERGES: on the global position `c` of the functor cell (`&f->definition`), which `ph_visited_cells` takes as it takes `ph_visitedWord`'s word.
+"Whether the compound whose functor cell is at global position `c` was visited in this phase (`mark`: marking), marking or unmarking it if not (pl-prims.c)."
+@inline function ph_visited(ld::PL_local_data, c::Int, mark::Bool)::Bool
+    return ph_visited_cells(ld, c, mark)                    # ph_visitedWord(&f->definition, ph)
+end
+
 # PORT: pl-prims.c ph_ground as ph_ground_cells
 # DIVERGES: on locations, the one-sided cell agenda (`ld.walk_agenda`); returns the first cell that
 # `canBind` — unbound, or (AV1b) an attributed variable — by its POSITION (upstream: its address), 0 for
@@ -4122,7 +4461,7 @@ function ph_ground_cells(ld::PL_local_data{T}, l::Int, mark::Bool)::Int where {T
             return p
         elseif k == DU_WORD && _is_gcompound(w)             # isTerm(*p)
             c = valPtr(w)
-            if !ph_visited_cells(ld, c, mark)
+            if !ph_visited(ld, c, mark)
                 pushWorkCellAgenda!(a, arityFunctor(ld.functors, ld.gstack[c]), c + 1)
             end
         end
@@ -4132,7 +4471,7 @@ end
 
 # PORT: pl-prims.c ground as ground_cells
 # DIVERGES: on a location; returns a POSITION, 0 when ground (see `ph_ground_cells`).
-"The first unbound or attributed cell of the term at location `l`: its position, 0 when ground (pl-prims.c)."
+"The first unbound or attributed cell of the term at location `l`: its LOCATION (negative: a slot), 0 when ground (pl-prims.c)."
 function ground_cells(ld::PL_local_data{T}, l::Int)::Int where {T}
     k, w, p = _deref_loc(ld, l)                             # deRef(p)
     (k == DU_CELL || k == DU_ATTVAR) && return p            # canBind(*p) (AV1b)
@@ -4141,6 +4480,14 @@ function ground_cells(ld::PL_local_data{T}, l::Int)::Int where {T}
     rc2 = ph_ground_cells(ld, l, false)                     # unmark the very same functors
     @assert rc1 == rc2
     return rc1
+end
+
+# PORT: pl-prims.c PL_is_ground
+# DIVERGES: the local data is an argument; `ground_cells` answers a position (0 when ground) where upstream
+# answers a pointer (NULL when ground).
+"Whether the term reference `t` holds a ground term (pl-prims.c `PL_is_ground`)."
+function PL_is_ground(ld::PL_local_data, t::term_t)::Bool
+    return ground_cells(ld, -(t + 1)) == 0                  # ground(valTermRef(t)) == NULL
 end
 
 # PORT: pl-prims.c visitedWord as visitedWord_cells
@@ -4160,6 +4507,29 @@ end
     end
     push!(ld.cycle_vstack, p)                               # pushSegStack(&LD->cycle.vstack, p)
     return false
+end
+
+# PORT: pl-prims.c visited
+# DIVERGES: the functor is its cell's global position `c` (upstream: `Functor f`, and `&f->definition` is that
+# cell). One call of `visitedWord_cells`.
+"Whether the compound whose functor cell is at global position `c` was visited; marks it if not (pl-prims.c `visited`)."
+@inline function visited(ld::PL_local_data, c::Int)::Bool
+    return visitedWord_cells(ld, c)                         # visitedWord(&f->definition)
+end
+
+# PORT: pl-prims.c initvisited
+# DIVERGES: nothing to set. Upstream sets the unit size of the chunked stack `LD->cycle.vstack`; here that
+# stack is `ld.cycle_vstack`, a vector of Int, empty between walks (the callers do not call this function).
+"Prepare the stack of visited cells (pl-prims.c `initvisited`): upstream sets the unit size of `cycle.vstack`; here there is nothing to set."
+function initvisited(ld::PL_local_data)::Nothing
+    return nothing
+end
+
+# PORT: pl-prims.c empty_visited
+# DIVERGES: upstream compiles it under `O_DEBUG` only (an `assert` helper); it is always defined here.
+"Whether no cell is left marked by `visitedWord_cells` (pl-prims.c `empty_visited`: `emptySegStack(&LD->cycle.vstack)`)."
+function empty_visited(ld::PL_local_data)::Bool
+    return isempty(ld.cycle_vstack)
 end
 
 # ORIGINAL: the side vector grows to cover position `p` (new entries false); it never shrinks.
@@ -4240,15 +4610,24 @@ end
 const TV_ATTVAR = 1                                        # 0x1
 const TV_ATTS = 8                                          # 0x8
 
+# PORT: pl-prims.c TV_EXCEPTION
+"`term_variables_loop`'s code: an exception is pending (pl-prims.c)."
+const TV_EXCEPTION = -1
+# PORT: pl-prims.c TV_EINTR
+"`term_variables_loop`'s code: signals are pending (pl-prims.c)."
+const TV_EINTR = -4
+
 # PORT: pl-prims.c term_variables_loop as term_variables_loop_cells
 # DIVERGES: on locations; each variable's term reference holds `makeRefG(p)` as upstream's (no
-# export); `goto again` is the inner loop. NOT PORTED: signals, `TV_NOSPACE`. The flags TV_SINGLETON /
+# export); `goto again` is the inner loop. The local stack grows at the reference itself, so where upstream answers
+# `TV_NOSPACE` for a new walk the overflow is already raised: `TV_EXCEPTION`. The flags TV_SINGLETON /
 # TV_SHARED (FIRST_MASK) are `term_variables_loop_first_cells`.
 "The unbound variables the agenda `a` walks, each once, depth-first, as new term references; their count, `maxcount + 1` as soon as there are more (pl-prims.c)."
 function term_variables_loop_cells(
     ld::PL_local_data{T}, a::cell_agenda, maxcount::Int, flags::Int
 )::Int where {T}
     count = 0
+    progress = 0
     while true
         q = nextCellAgendaNoDeRef!(a)
         q == 0 && break
@@ -4259,7 +4638,8 @@ function term_variables_loop_cells(
                 ((flags & TV_ATTVAR) != 0 && k != DU_ATTVAR) && break   # attributed vars only
                 count += 1
                 count > maxcount && return count
-                _new_term_ref_word!(ld, makeRefG(p))        # *valTermRef(v) = makeRefG(p)
+                _new_term_ref_word!(ld, makeRefG(p)) == 0 &&       # *valTermRef(v) = makeRefG(p)
+                    return TV_EXCEPTION
                 if (flags & TV_ATTS) != 0 && k == DU_ATTVAR
                     k, w, p = _deref_loc(ld, valPtr(w))     # p2 = valPAttVar(w); deRef2(p2, p)
                     continue                                # goto again
@@ -4267,6 +4647,8 @@ function term_variables_loop_cells(
             elseif k == DU_WORD && _is_gcompound(w)         # isTerm(w)
                 c = valPtr(w)
                 visitedWord_cells(ld, c) && break           # visited(f)
+                (progress += 1) % 32768 == 0 && is_signalled_unblocked(ld) &&
+                    return TV_EINTR                         # is_signalled() && !LD->critical
                 pushWorkCellAgenda!(a, arityFunctor(ld.functors, ld.gstack[c]), c + 1)
             end
             break
@@ -4275,19 +4657,45 @@ function term_variables_loop_cells(
     return count
 end
 
+# ORIGINAL (S13DIVPRIMS): the `TV_EINTR` arm of the loop in upstream's `term_variables` (pl-prims.c:3693-3699), in one place for
+# every caller of the two `term_variables_to_termv`.
+"Drop the references from `v0` and handle the pending signals: whether the walk may start again (false: an exception is pending)."
+function _tv_eintr(ld::PL_local_data, v0::Int)::Bool
+    PL_reset_term_refs(ld, v0)
+    PL_handle_signals(ld) < 0 && return false
+    @assert !is_signalled(ld)
+    return true
+end
+
 # PORT: pl-prims.c term_variables_to_termv as term_variables_to_termv_cells
+# DIVERGES: a walk that ends in `TV_EINTR` is done again here (`_tv_eintr`), upstream's caller `term_variables` does it: the
+# callers see a count or `TV_EXCEPTION`.
 # DIVERGES: returns `(count, v0)` where upstream writes `*vp`.
+# DIVERGES: an unbound local slot can only be the root (no global cell references a slot), so it is the one variable and
+# is taken here, not in the loop, whose marks are on global cells; its term reference is `makeRefLok` of the slot
+# (upstream stores `makeRefG(p)` of the local address). No global cell is made, as upstream (S13LVTR).
 "The unbound variables of the term `t` references, depth-first, as term references from `v0`: `(count, v0)`, `count` = `maxcount + 1` if there are more (pl-prims.c)."
 function term_variables_to_termv_cells(
     ld::PL_local_data{T}, t::term_t, maxcount::Int, flags::Int
 )::Tuple{Int, Int} where {T}
     v0 = PL_new_term_refs(ld, 0)
+    k, _, p = _deref_loc(ld, -(t + 1))
+    if k == DU_CELL && p < 0                                # canBind(w), p on the local stack
+        (flags & TV_ATTVAR) != 0 && return (0, v0)          # (flags&TV_ATTVAR) && !isAttVar(w)
+        maxcount < 1 && return (1, v0)                      # if ( ++count > maxcount ) return count
+        _new_term_ref_word!(ld, makeRefLok(-p)) == 0 &&     # *valTermRef(v) = makeRefG(p)
+            return (TV_EXCEPTION, v0)
+        return (1, v0)
+    end
     a = ld.walk_agenda
-    initCellAgenda!(a, 1, -(t + 1))                         # initTermAgenda(&agenda, 1, valTermRef(t))
-    count = term_variables_loop_cells(ld, a, maxcount, flags)
-    clearCellAgenda!(a)
-    unvisit_cells(ld)                                       # unvisit_and_unfirst()
-    return (count, v0)
+    while true
+        initCellAgenda!(a, 1, -(t + 1))                     # initTermAgenda(&agenda, 1, valTermRef(t))
+        count = term_variables_loop_cells(ld, a, maxcount, flags)
+        clearCellAgenda!(a)
+        unvisit_cells(ld)                                   # unvisit_and_unfirst()
+        count == TV_EINTR || return (count, v0)
+        _tv_eintr(ld, v0) || return (TV_EXCEPTION, v0)
+    end
 end
 
 "term_variables_loop's flags (pl-prims.c, upstream's values): the singleton variables; the variables occurring more than once."
@@ -4299,12 +4707,13 @@ const TV_SHARED = 4                                        # 0x4
 # a function of their own so the loop of term_variables/2 is unchanged. A variable seen again gets upstream's
 # `FIRST_MASK` as an entry of `firsts` (a variable cell has no room for the bit, see `visitedWord_cells`); a
 # compound seen again is walked again (upstream's `visited(f) && !(flags&…)`), so its variables count as seen
-# twice. No signals, no `TV_NOSPACE`.
+# twice. `TV_EXCEPTION` and `TV_EINTR` as there.
 "As `term_variables_loop_cells` for `TV_SINGLETON` / `TV_SHARED`: the variables, each once, and in `firsts` those met again (pl-prims.c)."
 function term_variables_loop_first_cells(
     ld::PL_local_data{T}, a::cell_agenda, maxcount::Int, flags::Int, firsts::Set{Int}
 )::Int where {T}
     count = 0
+    progress = 0
     while true
         q = nextCellAgendaNoDeRef!(a)
         q == 0 && break
@@ -4318,7 +4727,7 @@ function term_variables_loop_first_cells(
                 ((flags & TV_ATTVAR) != 0 && k != DU_ATTVAR) && break
                 count += 1
                 count > maxcount && return count
-                _new_term_ref_word!(ld, makeRefG(p))
+                _new_term_ref_word!(ld, makeRefG(p)) == 0 && return TV_EXCEPTION
                 if (flags & TV_ATTS) != 0 && k == DU_ATTVAR
                     k, w, p = _deref_loc(ld, valPtr(w))
                     continue                                # goto again
@@ -4326,6 +4735,7 @@ function term_variables_loop_first_cells(
             elseif k == DU_WORD && _is_gcompound(w)         # isTerm(w)
                 c = valPtr(w)
                 visitedWord_cells(ld, c)                    # visited(f): the result is not used
+                (progress += 1) % 32768 == 0 && is_signalled_unblocked(ld) && return TV_EINTR
                 pushWorkCellAgenda!(a, arityFunctor(ld.functors, ld.gstack[c]), c + 1)
             end
             break
@@ -4340,17 +4750,35 @@ end
 # filters `count` references also when `count > maxcount` (it has not made the last one then); here the
 # count is returned as is, so the caller fails on it (flagged for the audit: only a `$term_multitons/2` whose
 # second argument is a proper list shorter than the variables reaches it).
+# DIVERGES: an unbound local slot at the root is taken here, as in `term_variables_to_termv_cells`: it occurs once, so it
+# is a singleton and never a shared variable.
 "The singleton (`TV_SINGLETON`) or repeated (`TV_SHARED`) variables of the term `t` references, as term references from `v0`: `(count, v0)` (pl-prims.c)."
 function term_variables_to_termv_first_cells(
     ld::PL_local_data{T}, t::term_t, maxcount::Int, flags::Int
 )::Tuple{Int, Int} where {T}
     v0 = PL_new_term_refs(ld, 0)
+    k, _, p = _deref_loc(ld, -(t + 1))
+    if k == DU_CELL && p < 0                                # canBind(w), p on the local stack
+        (flags & TV_ATTVAR) != 0 && return (0, v0)          # (flags&TV_ATTVAR) && !isAttVar(w)
+        maxcount < 1 && return (1, v0)                      # if ( ++count > maxcount ) return count
+        (flags & TV_SINGLETON) != 0 || return (0, v0)       # no FIRST_MASK: not shared, dropped
+        _new_term_ref_word!(ld, makeRefLok(-p)) == 0 &&     # *valTermRef(v) = makeRefG(p)
+            return (TV_EXCEPTION, v0)
+        return (1, v0)
+    end
     a = ld.walk_agenda
-    initCellAgenda!(a, 1, -(t + 1))                         # initTermAgenda(&agenda, 1, valTermRef(t))
     firsts = Set{Int}()
-    count = term_variables_loop_first_cells(ld, a, maxcount, flags, firsts)
-    clearCellAgenda!(a)
-    if count <= maxcount
+    count = 0
+    while true
+        initCellAgenda!(a, 1, -(t + 1))                     # initTermAgenda(&agenda, 1, valTermRef(t))
+        count = term_variables_loop_first_cells(ld, a, maxcount, flags, firsts)
+        clearCellAgenda!(a)
+        count == TV_EINTR || break
+        empty!(firsts)
+        unvisit_cells(ld)                                   # unvisit_and_unfirst()
+        _tv_eintr(ld, v0) || return (TV_EXCEPTION, v0)
+    end
+    if 0 <= count <= maxcount                               # (ssize_t)count >= 0
         o = 0
         for i in 0:(count - 1)
             isfirst = unRef(ld.slots[v0 + i + 1]) in firsts   # p = unRef(*valTermRef(v0+i)); *p & FIRST_MASK
@@ -4375,7 +4803,10 @@ const FV_MARK = typemin(Int)
 # stores the goal's word in term reference `goal` (upstream: `*valTermRef(goal) = *t`; a slot's side
 # word, which is never stored, as its value, `_slot_store!`); each free variable a new term reference
 # holding `makeRefG(p)`. `&mark` is `FV_MARK`. (cbf4e189 + upstream fix 8b24de911: the goal after `Module:` is
-# dereferenced before it is looked at, `deRef(t)` after `t = &f->arguments[1]`.)
+# dereferenced before it is looked at, `deRef(t)` after `t = &f->arguments[1]`.) Where upstream answers `TV_NOSPACE` for a new
+# walk the local stack has already grown at the reference; `TV_EXCEPTION`: it could not, the overflow is raised.
+# DIVERGES: an unbound local slot at the root is taken here, as in `term_variables_to_termv_cells`: it is the one free variable, its
+# term reference is `makeRefLok` of the slot, and `goal` stays unbound. No global cell is made, as upstream (S13LVTR2).
 "The free variables of the `Template^Goal` at location `l` (ISO 7.1.1.4; pl-prims.c), as new term references: `(n, module word)`, the goal in `goal`."
 function free_variables_loop_cells(
     ld::PL_local_data{T}, l::Int, goal::term_t
@@ -4385,6 +4816,12 @@ function free_variables_loop_cells(
     existential = false                                     # true when processing left of ^
     n = 0
     mname = word(0)
+    k, _, p = _deref_loc(ld, l)
+    if k == DU_CELL && p < 0                                # canBind(*t), t on the local stack
+        _new_term_ref_word!(ld, makeRefLok(-p)) == 0 &&     # *valTermRef(v) = makeRefG(t)
+            return (TV_EXCEPTION, mname)
+        return (1, mname)
+    end
     initCellAgenda!(a, 1, l)
     while true
         t = nextCellAgendaNoDeRef!(a)
@@ -4397,7 +4834,10 @@ function free_variables_loop_cells(
         @label again
         if k == DU_CELL || k == DU_ATTVAR                   # canBind(*t): a variable or an attvar (AV6)
             if !visitedWord_cells(ld, p) && !existential
-                _new_term_ref_word!(ld, makeRefG(p))        # *valTermRef(v) = makeRefG(t)
+                if _new_term_ref_word!(ld, makeRefG(p)) == 0        # *valTermRef(v) = makeRefG(t)
+                    n = TV_EXCEPTION
+                    break                                   # goto out
+                end
                 n += 1
             end
             continue
@@ -4450,8 +4890,8 @@ end
 # PORT: pl-prims.c free_variable_set as pl_free_variable_set3_va
 # (PRED_IMPL("$free_variable_set", 3, free_variable_set, 0))
 # DIVERGES: on the CELLS (L1d step 5): `free_variables_loop_cells` leaves the free variables in term
-# references from `v0`, as upstream's; `PL_cons_functor(goal, FUNCTOR_colon2, m, goal)` is the
-# compound laid out on the stack. No retry for local space (the local stack grows on demand).
+# references from `v0`, as upstream's. The new walk after `TV_NOSPACE` is not needed (the local stack grows at the reference;
+# `TV_EXCEPTION` when it cannot); `TV_NOMEM` is Julia's `OutOfMemoryError`.
 "`'\$free_variable_set'(+Template^GoalIn, -GoalOut, -VarTemplate)`: `GoalOut` is `GoalIn` without its `^`, `VarTemplate` is `v(V1, …)` of its free variables (pl-prims.c)."
 function pl_free_variable_set3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -4460,18 +4900,18 @@ function pl_free_variable_set3_va(
     goal = PL_new_term_ref(ld)
     v0 = PL_new_term_refs(ld, 0)
     n, mname = free_variables_loop_cells(ld, -(A1 + 1), goal)
-    unvisit_cells(ld)                                       # unvisit()
+    unvisit_marked_cells(ld)                                # unvisit()
+    n == TV_EXCEPTION && return FFALSE
 
     if PL_unify_functor(ld, A3, mk_sym(T, :v), n)
         for i in 1:n
             PL_unify_arg(ld, i, A3, v0 + i - 1) || return FFALSE
         end
 
-        if mname != 0                                       # PL_put_atom(m, mname);
-            q = _alloc_compound!(ld, FUNCTOR_colon2, 2)     # PL_cons_functor(goal, FUNCTOR_colon2, m, goal)
-            ld.gstack[q + 1] = mname
-            _cell_link!(ld, q + 2, goal + 1)
-            ld.slots[goal + 1] = consPtr(q, TAG_COMPOUND | STG_GLOBAL)
+        if mname != 0
+            m = _new_term_ref_word!(ld, mname)              # m = PL_new_term_ref(); PL_put_atom(m, mname)
+            m == 0 && return FFALSE
+            PL_cons_functor(ld, goal, FUNCTOR_colon2, m, goal) || return FFALSE
         end
 
         return PL_unify(ld, A2, goal) ? FTRUE : FFALSE
@@ -4490,7 +4930,10 @@ function pl_skip_list3_va(
     A1, A2, A3 = PL__t0, PL__t0 + 1, PL__t0 + 2
 
     len, _, _, tp = skip_list_cells(ld, -(A2 + 1))         # skip_list(valTermRef(A2), &tail) (L1e e4)
-    return if (unify_ptrs_cells(ld, -(A3 + 1), tp) && PL_unify_integer(ld, A1, len))
+    return if (
+        unify_ptrs_cells(ld, -(A3 + 1), tp, ALLOW_GC | ALLOW_SHIFT) &&
+        PL_unify_integer(ld, A1, len)
+    )
         FTRUE
     else
         FFALSE
@@ -4504,8 +4947,8 @@ end
 # PORT: pl-prims.c seek_list as pl_seek_list4_va
 # (PRED_IMPL("$seek_list", 4, seek_list, 0))
 # DIVERGES: on a LOCATION (`valTermRef(A2)` is `-(A2 + 1)`, a list cell's tail is `valPtr(w) + 2`, as
-# `skip_list_cells`); no signals: upstream's `PL_handle_signals()` at every 1024th cell (it can only
-# fail on a cancelled run) has no twin (the kernel has no signal queue).
+# `skip_list_cells`). The signals are handled where the count left is a multiple of 1024, 0 included; a collection there
+# moves the cells, so the tail is kept in a term reference over the call.
 """
 `'\$seek_list'(+Count, +List, -RestCount, -Rest)` (pl-prims.c): `Rest` is the tail of `List` after
 `Count` cells, or after the cells it has when it has fewer; `RestCount` is the count left over.
@@ -4523,13 +4966,23 @@ function pl_seek_list4_va(
         if _is_list_word(ld, k, w)                          # isList(*tail)
             tail = valPtr(w) + 2                            # tail = TailList(tail)
             sz -= 1
+            if sz % 1024 == 0 && is_signalled(ld)
+                r = PL_new_term_ref(ld)
+                r == 0 && return FFALSE
+                _slot_from_cell!(ld, r + 1, tail)
+                PL_handle_signals(ld) < 0 && return FFALSE  # if ( size%1024 == 0 && PL_handle_signals() < 0 ) return false;
+                tail = -(r + 1)
+            end
         else
             tail = p > 0 ? p : tail                         # the dereferenced location
             break
         end
     end
 
-    return if (unify_ptrs_cells(ld, -(A4 + 1), tail) && PL_unify_int64(ld, A3, sz))
+    return if (
+        unify_ptrs_cells(ld, -(A4 + 1), tail, ALLOW_GC | ALLOW_SHIFT) &&
+        PL_unify_int64(ld, A3, sz)
+    )
         FTRUE
     else
         FFALSE
@@ -4540,12 +4993,6 @@ end
 # byte above 127 reads as its value less 256, as `*q != toLower(*s)` of pl-prims.c compares them.
 "The byte `b` as a signed C `char` (the narrow path of pl-prims.c `sub_atom_icasechk`)."
 _c_char(b::Int)::Int = b > 127 ? b - 256 : b
-
-# ORIGINAL (P2b): `PL_tolower` (src/pl-read.c, the Unicode simple case mapping of src/pl-umap.c).
-# DIVERGES: Julia's `lowercase(::Char)` (its simple Unicode case mapping) stands in for the table, as
-# src/os/pl-os.jl's `utf8_path_lwr` does.
-"The lowercase of the code point `c` (src/pl-read.c `PL_tolower`)."
-_pl_tolower(c::Int)::Int = c <= 0x10FFFF ? Int(lowercase(Char(c))) : c
 
 # PORT: pl-prims.c sub_atom_icasechk as _icasechk_search
 # DIVERGES: `nt` and `ht` carry no `::PL_chars_t` annotation: src/os/pl-text.jl, which defines the type, is
@@ -4572,7 +5019,7 @@ function _icasechk_search(nt, ht, offset::Int, has_offset::Bool, narrow::Bool)::
                 ss = _c_char(sc)
                 (qs != ss && qs != toLower(ss)) && break
             else
-                (qc != sc && qc != _pl_tolower(sc)) && break
+                (qc != sc && qc != PL_tolower(sc)) && break
             end
             q += 1
             s += 1
@@ -4602,10 +5049,10 @@ function pl_sub_atom_icasechk3_va(
         has_offset = false
         offset = 0
     else
-        o = PL_get_size_ex(ld, start)
+        o = PL_get_size_ex(ld, start, UInt64)
         o === nothing && return FFALSE
         has_offset = true
-        offset = o
+        offset = o > SIZE_PAST_TEXT ? SIZE_PAST_TEXT : Int(o)   # past the haystack: no match
     end
 
     nt = PL_get_text(ld, needle, CVT_ALL)                   # PL_get_nchars(needle, …)
@@ -4638,14 +5085,14 @@ end
 # the Quintus/SICStus ones (`qp_statistics`, a list). The counters are `LD->statistics` (the local
 # data's `statistics`, src/pl-global.jl `ld_statistics`); a counter the kernel has no source for answers
 # what a run with nothing to count answers — 0, as swipl's own at startup: the garbage collectors, the
-# stack shifts, the hash-table statistics, the message counts, the `threads` family of a process with its
-# one thread.
+# stack shifts, the hash-table statistics, the `threads` family of a process with its one thread. The message
+# counts `errors` and `warnings` are counted (`$inc_message_count/1`, src/pl-error.jl).
 
 # ORIGINAL (Y1): `usedStack(s)` of pl-incl.h for the kernel's three stacks, in bytes (a position is a word).
 "The bytes in use on the stack `which` (`:global`, `:local` or `:trail`) (pl-incl.h `usedStack`)."
 function _used_stack(ld::PL_local_data{T}, which::Symbol)::Int where {T}
     n = if which === :global
-        ld.gTop
+        ld.gTop + ld.gblob              # with the blobs upstream lays there (`globalBlob`)
     elseif which === :local
         ld.lTop
     else
@@ -4654,23 +5101,55 @@ function _used_stack(ld::PL_local_data{T}, which::Symbol)::Int where {T}
     return 8 * n
 end
 
-# ORIGINAL (Y1): `sizeStack(s)` of pl-incl.h for the kernel's three stacks, in bytes.
+# ORIGINAL (Y1; G1-D): `sizeStack(s)` of pl-incl.h (`max - base`) for the kernel's three stacks, in bytes. The global stack and the
+# trail by their modelled sizes (`_globalMax`, `_trailMax`, src/pl-gc.jl): the allocation `2^k + 4080` bytes (`tmp_nalloc`'s slack,
+# `STACK_NALLOC_SLACK`) less the spare and the words `initPrologStacks` keeps out (pl-setup.c:1504-1506 `gBase++; gMax--; tMax--`):
+# global `2^k + 4080 - 4096 - 16` = `2^k - 32`, trail `2^k + 4080 - 2048 - 8` = `2^k + 2024`. The local stack by `lMax` (its spare
+# and `LOCAL_MARGIN` kept out: `2^k - 12424`). swipl's fresh `statistics/2` shows 20344 / 65504 / 34792 (evidence/GCPLAN1/plan.md
+# section 6).
 "The bytes allocated for the stack `which` (`:global`, `:local` or `:trail`) (pl-incl.h `sizeStack`)."
 function _size_stack(ld::PL_local_data{T}, which::Symbol)::Int where {T}
     n = if which === :global
-        length(ld.gstack)
+        _globalMax(ld) + ld.gblob       # gMax - gBase (the blobs' room is part of the size)
     elseif which === :local
         ld.lMax
     else
-        length(ld.trail)
+        _trailMax(ld)                   # tMax - tBase
     end
     return 8 * n
 end
 
-# ORIGINAL (Y1): `roomStack(s)` of pl-incl.h: the kernel's stacks grow up to `stack_limit` together.
-"The bytes the stack `which` may still grow by: the stack limit less what it uses (pl-incl.h `roomStack`)."
+# ORIGINAL: `GD->statistics.stack_space` (pl-alloc.c stack_malloc, stack_realloc, stack_free): upstream counts what every thread
+# allocates for its stacks. Here the sizes are summed when asked, over the threads that have local data. The argument stack is a
+# Julia vector: it counts as the 12288 bytes of upstream's first allocation. swipl's fresh `statistics(stack, S)`: 184288.
+"The bytes allocated for the stacks of all threads (pl-alloc.c `GD->statistics.stack_space`)."
+function _stack_space(ld::PL_local_data{T})::Int where {T}
+    ts = _query_gd(ld).thread
+    space = 0
+    own = false                                 # `ld` is in the thread table
+    for i in 1:(ts.highest_id)
+        info = ts.infos[i]
+        info === nothing && continue
+        data = info.thread_data
+        data === nothing && continue
+        d = data::PL_local_data{T}
+        d === ld && (own = true)
+        space += _thread_stack_space(d)
+    end
+    return own ? space : space + _thread_stack_space(ld)
+end
+_thread_stack_space(ld::PL_local_data{T}) where {T} =
+    8 * (_sizeStackP(ld, :global) + _sizeStackP(ld, :local) + _sizeStackP(ld, :trail)) + 12288
+
+# PORT: pl-incl.h roomStack as _room_stack
+# (pl-incl.h:2606/2612 at 18168e62: `roomStackP(s) = (char*)s->max - (char*)s->top`; pl-prims.c:6069-6077 `statistics/2` reads it)
+# DIVERGES (Y1; G1-E): in bytes from positions, `sizeStack - usedStack` of the kernel's three stacks (`_size_stack`, `_used_stack`
+# above): the global stack's room under its modelled size (`_globalMax - gTop`), the local stack's `lMax - lTop`, the trail's
+# `_trailMax - length(trail)`; at least 0: the kernel's unchecked 1-cell allocations (`allocGlobalCells!`) can put `gTop` past
+# the modelled size until the next call boundary grows it (src/pl-wam.jl `depart_or_retry_continue`), which upstream's never do.
+"The bytes the stack `which` has free below its size (pl-incl.h `roomStack`)."
 function _room_stack(ld::PL_local_data{T}, which::Symbol)::Int where {T}
-    return max(0, 8 * ld.stacks_limit - _used_stack(ld, which))
+    return max(0, _size_stack(ld, which) - _used_stack(ld, which))   # max - top
 end
 
 # PORT: pl-prims.c programSpace
@@ -4679,25 +5158,18 @@ end
 "The bytes of the C heap that are not stacks: 0 (pl-prims.c)."
 programSpace(ld::PL_local_data{T}) where {T} = 0
 
-# ORIGINAL (Y1): `GD->statistics.codes`, `.clauses`, `.predicates`, `.modules`: upstream increments a
-# counter where it creates one; the kernel counts from the tables when asked.
-"The `(predicates, clauses, codes)` the database `gd` holds: the procedures of every module, their clauses, the VM codes."
-function _statistics_database(gd::PL_global_data{T})::NTuple{3, Int} where {T}
+# ORIGINAL (Y1): `GD->statistics.clauses`, `.predicates`, `.modules`: upstream increments a counter where it creates one; the kernel
+# counts from the tables when asked (`GD->statistics.codes` is the counter `gd.statistics_codes`).
+"The `(predicates, clauses)` the database `gd` holds: the procedures of every module and their clauses."
+function _statistics_database(gd::PL_global_data{T})::NTuple{2, Int} where {T}
     predicates = 0
     clauses = 0
-    codes = 0
     for m in gd.modules, (_, proc) in m.procedures
         predicates += 1
         def = proc.definition
         clauses += Int(def.impl_clauses.number_of_clauses)
-        cr = def.impl_clauses.first_clause
-        while cr !== nothing
-            c = cr.clause
-            c === nothing || (codes += length(c.codes))
-            cr = cr.next
-        end
     end
-    return (predicates, clauses, codes)
+    return (predicates, clauses)
 end
 
 # ORIGINAL (PIN1, D-0447 item 4): `GD->clauses.erased` and `GD->clauses.erased_size`, the erased clauses not yet freed and
@@ -4712,10 +5184,15 @@ end
 function _statistics_erased(gd::PL_global_data{T})::NTuple{2, Int} where {T}
     count = 0
     space = 0
-    for def in keys(gd.procedures_dirty)
-        (def.flags & P_FOREIGN) == 0 || continue
-        count += Int(def.impl_clauses.erased_clauses)
-        space += sizeof_erased_clauses(def)
+    PL_LOCK(gd, L_TABLE)
+    try
+        for def in keys(gd.procedures_dirty)
+            (def.flags & P_FOREIGN) == 0 || continue
+            count += Int(def.impl_clauses.erased_clauses)
+            space += sizeof_erased_clauses(def)
+        end
+    finally
+        PL_UNLOCK(gd, L_TABLE)
     end
     return (count, space)
 end
@@ -4724,8 +5201,8 @@ end
 # DIVERGES: the key is its Symbol; the values are written to `v` (four at most) and their number is
 # returned, -1 for an unknown key, as upstream's. `memory`/`core` are `[UsedMemory(), FreeMemory()]`: 0 and
 # -1, what swipl answers without `malloc` statistics. `runtime` excludes the stack collector's time (`ld.gc.stats.totals.time`, G1-GC G1-1;
-# upstream also takes off the atom collector's `GD->atoms.gc_time`: no atom GC here, D5), `garbage_collection` and `stack_shifts` read `ld.gc.stats` and
-# `ld.shift_status` (zero until a collection or a shift ran). The atom and clause collectors have nothing to report.
+# as upstream) and the atom collector's (`GD->atoms.gc_time`), `garbage_collection` and `stack_shifts` read `ld.gc.stats` and
+# `ld.shift_status` (zero until a collection or a shift ran). The atom collector's count, bytes and time are the atom table's; the clause collector's count, reclaimed clauses and time are the database's (MISC3).
 """
     qp_statistics(ld, key, v) -> Int
 
@@ -4735,7 +5212,7 @@ does not know (pl-prims.c).
 function qp_statistics(ld::PL_local_data{T}, key::Symbol, v::Vector{Int64})::Int where {T}
     st = ld.statistics
     if key === :runtime                         # compatibility: exclude GC-time
-        v[1] = trunc(Int64, (st.user_cputime - ld.gc.stats.totals.time) * 1000.0)   # - GD->atoms.gc_time: no atom GC
+        v[1] = trunc(Int64, (st.user_cputime - ld.gc.stats.totals.time - ld.atoms.gc_time) * 1000.0)
         v[2] = v[1] - st.last_cputime
         st.last_cputime = v[1]
         return 2
@@ -4745,12 +5222,12 @@ function qp_statistics(ld::PL_local_data{T}, key::Symbol, v::Vector{Int64})::Int
         st.last_systime = v[1]
         return 2
     elseif key === :real_time
-        v[1] = trunc(Int64, WallTime())
+        v[1] = trunc(Int64, WallTime(ld))
         v[2] = v[1] - st.last_real_time
         st.last_real_time = v[1]
         return 2
     elseif key === :walltime
-        wt = WallTime()
+        wt = WallTime(ld)
         st.last_walltime == 0.0 && (st.last_walltime = st.start_time)
         v[1] = trunc(Int64, (wt - st.start_time) * 1000.0)
         v[2] = trunc(Int64, (wt - st.last_walltime) * 1000.0)
@@ -4794,12 +5271,20 @@ function qp_statistics(ld::PL_local_data{T}, key::Symbol, v::Vector{Int64})::Int
         v[3] = trunc(Int64, ld.shift_status.time * 1000.0)
         return 3
     elseif key === :atoms
-        v[1] = ld.atoms.statistics_atoms        # GD->statistics.atoms
-        v[2] = 0                                # GD->statistics.atom_string_space
+        v[1] = @atomic ld.atoms.statistics_atoms          # GD->statistics.atoms
+        v[2] = @atomic ld.atoms.atom_string_space         # GD->statistics.atom_string_space
         v[3] = 0
         return 3
-    elseif key === :atom_garbage_collection || key === :clause_garbage_collection
-        v[1] = v[2] = v[3] = 0                  # count, reclaimed, ms: no collector runs
+    elseif key === :atom_garbage_collection
+        v[1] = ld.atoms.gc                      # GD->atoms.gc
+        v[2] = @atomic ld.atoms.atom_string_space_freed   # GD->statistics.atom_string_space_freed
+        v[3] = trunc(Int64, ld.atoms.gc_time * 1000.0)
+        return 3
+    elseif key === :clause_garbage_collection   # GD->clauses.cgc_count, cgc_reclaimed, cgc_time (MISC3)
+        gd = _query_gd(ld)
+        v[1] = gd.clauses_cgc_count
+        v[2] = gd.clauses_cgc_reclaimed
+        v[3] = trunc(Int64, gd.clauses_cgc_time * 1000.0)
         return 3
     end
     return -1                                   # unknown key
@@ -4807,20 +5292,19 @@ end
 
 # PORT: pl-prims.c swi_statistics
 # DIVERGES: the key is its Symbol; the number is written to `v` and the result is 1, or -1 for an unknown key
-# (upstream's `succeed` and -1). `c_stack` is 0 (`CStackSize()` has no answer for a Julia task), `atom_space`
+# (upstream's `succeed` and -1). `c_stack` is `CStackSize(ld).size` (the OS thread's, see src/os/pl-cstack.jl), `atom_space`
 # is `atom_space(ld.atoms)` (the C layout's byte count over this table's atoms, MEMORY-DIVERGES, see src/pl-atom.jl: not
-# swipl's number) and `functor_space` is `functor_space` of the functor table, `threads` 1 and `threads_created` 1 (the
-# one thread; upstream's O_PLMT counters give the same at startup), `engines` and `engines_created` the engine counters (S02-ENG: the
+# swipl's number) and `functor_space` is `functor_space` of the functor table, `threads`, `threads_created` and `threads_peak`
+# are upstream's O_PLMT counters (1, 1 and 0 before a thread is made), `engines` and `engines_created` the engine counters (S02-ENG: the
 # thread state's `engines_created` less `engines_finished`, and `engines_created`),
-# `thread_cputime` 0.0, `threads_peak` 0; `indexes_created` and `indexes_destroyed` 0 (not counted); `warnings` and
+# `indexes_destroyed` counts a replaced index when it stops lingering, as upstream; `warnings` and
 # `errors` are upstream's, the database's `statistics_warnings` and `statistics_errors`; `table_space_used` is the size of `ld.tabling.node_pool` (0 without one, since TAB1 TB0: the pool is charged by
-# the trie nodes, TR1); `shared_table_space_used` 0 (upstream reads the shared node pool's size and
-# 0 without one: tables and their pools are TAB1's, and no table exists here); `erased_clauses` and `erased_clause_space`
+# the trie nodes, TR1), `shared_table_space_used` that of `gd.tabling_node_pool`; `erased_clauses` and `erased_clause_space`
 # are the sums over the dirty definitions (`_statistics_erased`: upstream's `GD->clauses.erased` and `erased_size`, the
 # space counted as `sizeof_predicate` counts a clause, not upstream's bytes); the garbage collector, atom and clause collector and stack shift
-# counters 0. `predicates`, `clauses`, `modules` and `codes` are counted from the tables
-# (`_statistics_database`), `stack` is the three stacks' sizes, `cputime` and `self_cputime` are
-# `LD->statistics.user_cputime` as `statistics/2` last set it.
+# counters 0. `predicates`, `clauses` and `modules` are counted from the tables
+# (`_statistics_database`), `codes` is the counter, `stack` is `_stack_space`, `cputime` and `self_cputime` are
+# `LD->statistics.user_cputime` as `statistics/2` last set it, `cputime` with the joined children's (`child_cputime`).
 """
     swi_statistics(ld, key, v) -> Int
 
@@ -4835,14 +5319,15 @@ function swi_statistics(ld::PL_local_data{T}, key::Symbol, v::number)::Int where
         v.f = st.user_cputime
     elseif key === :cputime
         v.type = V_FLOAT
-        v.f = st.user_cputime                   # + SUBTHREAD_TIME() (0: no sub threads)
+        v.f = st.user_cputime + ld.child_cputime    # + SUBTHREAD_TIME()
     elseif key === :process_cputime
         v.type = V_FLOAT
-        v.f = st.process_cputime                # GD->statistics.user_cputime
+        v.f = _query_gd(ld).statistics_user_cputime     # GD->statistics.user_cputime
     elseif key === :self_inferences || key === :inferences     # inferences
-        v.i = st.inferences                     # (+ SUBTHREAD_INFERENCES())
+        v.i = st.inferences                     # self_inferences; inferences adds SUBTHREAD_INFERENCES()
+        key === :inferences && (v.i += ld.child_inferences)
     elseif key === :stack
-        v.i = _size_stack(ld, :global) + _size_stack(ld, :local) + _size_stack(ld, :trail)
+        v.i = _stack_space(ld)                  # GD->statistics.stack_space
     elseif key === :stack_limit
         v.i = 8 * ld.stacks_limit
     elseif key === :local                       # local stack
@@ -4857,39 +5342,54 @@ function swi_statistics(ld::PL_local_data{T}, key::Symbol, v::number)::Int where
         v.i = _size_stack(ld, :global)
     elseif key === :globalused
         v.i = _used_stack(ld, :global)
-    elseif key === :c_stack
-        v.i = 0
+    elseif key === :c_stack                     # c_stack
+        v.i = Int64(CStackSize(ld).size)        # cinfo ? cinfo->size : 0 (never NULL here)
     elseif key === :atoms                       # atoms
-        v.i = ld.atoms.statistics_atoms
+        v.i = @atomic ld.atoms.statistics_atoms
     elseif key === :atom_space
         v.i = atom_space(ld.atoms)              # the C layout's byte count over the table (CLAATOM)
     elseif key === :functors                    # functors
         v.i = ld.functors.statistics_functors
     elseif key === :functor_space
         v.i = functor_space(ld.functors)
-    elseif key === :predicates || key === :clauses || key === :codes
-        preds, clauses, codes = _statistics_database(_query_gd(ld))
-        v.i = if key === :predicates
-            preds
-        elseif key === :clauses
-            clauses
-        else
-            codes
-        end
+    elseif key === :predicates || key === :clauses
+        preds, clauses = _statistics_database(_query_gd(ld))
+        v.i = key === :predicates ? preds : clauses
+    elseif key === :codes                       # GD->statistics.codes
+        v.i = _query_gd(ld).statistics_codes
     elseif key === :modules
         v.i = length(_query_gd(ld).modules)
-    elseif key === :epoch || key === :process_epoch
+    elseif key === :epoch
         v.type = V_FLOAT
         v.f = st.start_time
+    elseif key === :process_epoch               # PL_local_data.statistics.start_time: the main thread's
+        v.type = V_FLOAT
+        info = _query_gd(ld).thread.infos[1]
+        main = info === nothing ? nothing : info.thread_data    # not set before a thread is made: `ld` is the main thread's
+        v.f = main === nothing ? st.start_time : (main::PL_local_data{T}).statistics.start_time
     elseif key === :gctime                      # LD->gc.stats.totals.time (G1-GC G1-1)
         v.type = V_FLOAT
         v.f = ld.gc.stats.totals.time
     elseif key === :shift_time                  # LD->shift_status.time
         v.type = V_FLOAT
         v.f = ld.shift_status.time
-    elseif key === :agc_time || key === :cgc_time || key === :thread_cputime
+    elseif key === :agc                         # GD->atoms.gc (S13G1A)
+        v.i = ld.atoms.gc
+    elseif key === :agc_gained                  # GD->atoms.collected
+        v.i = ld.atoms.collected
+    elseif key === :agc_time                    # GD->atoms.gc_time
         v.type = V_FLOAT
-        v.f = 0.0
+        v.f = ld.atoms.gc_time
+    elseif key === :thread_cputime              # GD->statistics.thread_cputime
+        v.type = V_FLOAT
+        v.f = _query_gd(ld).statistics_thread_cputime
+    elseif key === :cgc_time                    # GD->clauses.cgc_time (MISC3)
+        v.type = V_FLOAT
+        v.f = _query_gd(ld).clauses_cgc_time
+    elseif key === :cgc                         # GD->clauses.cgc_count (MISC3)
+        v.i = _query_gd(ld).clauses_cgc_count
+    elseif key === :cgc_gained                  # GD->clauses.cgc_reclaimed (MISC3)
+        v.i = _query_gd(ld).clauses_cgc_reclaimed
     elseif key === :collections                 # LD->gc.stats.totals.collections
         v.i = ld.gc.stats.totals.collections
     elseif key === :collected                   # trail_gained + global_gained
@@ -4900,17 +5400,18 @@ function swi_statistics(ld::PL_local_data{T}, key::Symbol, v::number)::Int where
         v.i = ld.shift_status.local_shifts
     elseif key === :trail_shifts
         v.i = ld.shift_status.trail_shifts
-    elseif key === :agc ||
-        key === :agc_gained || key === :cgc || key === :cgc_gained ||
-        key === :threads_peak ||
-        key === :shared_table_space_used ||
-        key === :indexes_created || key === :indexes_destroyed
-        v.i = 0
+    elseif key === :shared_table_space_used     # GD->tabling.node_pool->size, 0 without a pool
+        pool = _query_gd(ld).tabling_node_pool
+        v.i = pool === nothing ? 0 : pool.size
+    elseif key === :indexes_created             # GD->statistics.indexes.created
+        v.i = @atomic _query_gd(ld).statistics_indexes_created
+    elseif key === :indexes_destroyed           # GD->statistics.indexes.destroyed
+        v.i = @atomic _query_gd(ld).statistics_indexes_destroyed
     elseif key === :engines                     # GD->statistics.engines_created - engines_finished (pl-prims.c:6246)
         ts = _query_gd(ld).thread
-        v.i = ts.engines_created - ts.engines_finished
+        v.i = (@atomic ts.engines_created) - (@atomic ts.engines_finished)
     elseif key === :engines_created             # GD->statistics.engines_created (pl-prims.c:6252)
-        v.i = _query_gd(ld).thread.engines_created
+        v.i = @atomic _query_gd(ld).thread.engines_created
     elseif key === :table_space_used            # LD->tabling.node_pool->size, 0 without a pool (pl-prims.c:6260; TAB1 TB0)
         pool = ld.tabling.node_pool
         v.i = pool === nothing ? 0 : pool.size
@@ -4919,13 +5420,21 @@ function swi_statistics(ld::PL_local_data{T}, key::Symbol, v::number)::Int where
     elseif key === :erased_clause_space         # GD->clauses.erased_size
         v.i = _statistics_erased(_query_gd(ld))[2]
     elseif key === :warnings                    # GD->statistics.warnings (pl-prims.c:6283-6284)
-        v.i = _query_gd(ld).statistics_warnings
+        v.i = @atomic _query_gd(ld).statistics_warnings
     elseif key === :errors                      # GD->statistics.errors (pl-prims.c:6285-6286)
-        v.i = _query_gd(ld).statistics_errors
+        v.i = @atomic _query_gd(ld).statistics_errors
     elseif key === :heapused                    # heap usage
         v.i = programSpace(ld)
-    elseif key === :threads || key === :threads_created
-        v.i = 1
+    elseif key === :threads                     # #ifdef O_PLMT (pl-prims.c:6241-6245): engines are not threads
+        gd = _query_gd(ld)
+        v.i =
+            gd.statistics_threads_created - (@atomic gd.thread.engines_created) -
+            gd.statistics_threads_finished + (@atomic gd.thread.engines_finished)
+    elseif key === :threads_created             # pl-prims.c:6249-6251
+        gd = _query_gd(ld)
+        v.i = gd.statistics_threads_created - (@atomic gd.thread.engines_created)
+    elseif key === :threads_peak                # GD->thread.peak_id (pl-prims.c:6257-6258)
+        v.i = _query_gd(ld).thread.peak_id
     else
         return -1                               # unknown key
     end
@@ -4952,7 +5461,7 @@ function pl_statistics_ld(
 )::Bool where {T}
     a = PL_get_atom_ex(ld, k)
     a === nothing && return false
-    key = Symbol(sym_text(a))
+    key = is_blob(a) ? Symbol("") : _sym_of_text(sym_text(a))   # a blob is no key: it has no text
 
     if !PL_is_list(ld, value)
         result = number()
@@ -4981,8 +5490,7 @@ end
 
 # PORT: pl-prims.c statistics as pl_statistics2_va
 # (PRED_IMPL("statistics", 2, statistics, 0))
-# DIVERGES: `ThreadCPUTime`/`CpuTime` are the clocks of src/os/pl-os.jl and src/pl-thread.jl;
-# `GD->statistics.user_cputime` is `LD->statistics.process_cputime`.
+# DIVERGES: `ThreadCPUTime`/`CpuTime` are the clocks of src/os/pl-os.jl and src/pl-thread.jl.
 "`statistics(+Key, -Value)`: the runtime statistic `Key`; a list `Value` asks for the Quintus form (pl-prims.c)."
 function pl_statistics2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -4990,9 +5498,9 @@ function pl_statistics2_va(
     A1, A2 = PL__t0, PL__t0 + 1
     a = PL_get_atom(ld, A1)
     if a !== nothing
-        k = Symbol(sym_text(a))
+        k = _sym_of_text(sym_text(a))
         st = ld.statistics
-        k === :process_cputime && (st.process_cputime = CpuTime(CPU_USER))
+        k === :process_cputime && (_query_gd(ld).statistics_user_cputime = CpuTime(ld, CPU_USER))
         if k === :cputime || k === :runtime
             st.user_cputime = ThreadCPUTime(CPU_USER)
         elseif k === :system_time
@@ -5018,16 +5526,17 @@ const SETARG_LINK = UInt32(0x2)
 
 # PORT: pl-prims.c unify_vp
 # DIVERGES: `vp` is a global position and `val` a location; a value-table word is stored as `_value_word!`
-# makes it (a slot's side value its own entry, f3-1), where upstream copies the word `*val`.
+# makes it (a slot's side value its own entry, f3-1), where upstream copies the word `*val`. A variable in a slot lies
+# above `vp` (`_loc_before`, S13LV3): it is bound to `vp`, untrailed as upstream's.
 "Assign the term at location `val` to the global cell `vp` as a unification would, but untrailed (pl-prims.c)."
 function unify_vp(ld::PL_local_data{T}, vp::Int, val::Int)::Nothing where {T}
     k, w, v = _deref_loc(ld, val)                           # deRef(val)
     if k == DU_CELL                                         # if ( isVar(*val) )
-        if v < vp
+        if _loc_before(v, vp)                               # if ( val < vp )
             ld.gstack[vp] = makeRefG(v)                     # *vp = makeRefG(val)
-        elseif vp < v
+        elseif _loc_before(vp, v)                           # else if ( vp < val )
             ld.gstack[vp] = word(0)                         # setVar(*vp)
-            ld.gstack[v] = makeRefG(vp)                     # *val = makeRefG(vp)
+            _loc_store!(ld, v, makeRefG(vp))                # *val = makeRefG(vp)
         else
             ld.gstack[vp] = word(0)                         # setVar(*vp)
         end
@@ -5053,8 +5562,7 @@ function may_share_in_duplicate(ld::PL_local_data{T}, p::Int)::term_t where {T}
 end
 
 # PORT: pl-prims.c setarg
-# DIVERGES: positions stay put (no stack shift, so `term`'s compound is not re-read after `duplicate_term`);
-# after the collection `ensureGlobalSpace(.., ALLOW_GC)` may run (G1-B) `apos` is re-derived from `term`, as upstream's (pl-prims.c:2859-2861); `TrailAssignment!` saves the old value in one global cell (`ensureGlobalSpace(1)`).
+# DIVERGES: after the collection `ensureGlobalSpace(.., ALLOW_GC)` may run (G1-B) `apos` is re-derived from `term`, as upstream's (pl-prims.c:2859-2861); `TrailAssignment!` saves the old value in one global cell (`ensureGlobalSpace(1)`).
 # The global stack is frozen AFTER the value is assigned, not before: assigning a side value allocates its
 # entry, which the frozen region must hold too. `storage(*v) == STG_GLOBAL` is: a compound, an attributed
 # variable, a value-table word or a side word.
@@ -5075,7 +5583,7 @@ function setarg(
     if (flags & SETARG_BACKTRACKABLE) != 0
         ka, _, _ = _deref_loc(ld, apos)                     # deRef2(a, a2)
         if ka == DU_CELL                                    # if ( isVar(*a2) )
-            return unify_ptrs_cells(ld, -(value + 1), apos)
+            return unify_ptrs_cells(ld, -(value + 1), apos, ALLOW_GC | ALLOW_SHIFT)
         end
         ensureGlobalSpace(ld, 1, ALLOW_GC, :setarg) || return false   # G1-GC safe point: setarg
         _, w, _ = _deref_loc(ld, -(term + 1))               # a = valTermRef(term); deRef(a): re-derived, a collection may have moved it
@@ -5094,6 +5602,8 @@ function setarg(
             end
             freeze = true                                   # freezeGlobal(), below
         end
+        _, w, _ = _deref_loc(ld, -(term + 1))               # a = valTermRef(term); deRef(a): `duplicate_term` may have collected
+        apos = valPtr(w) + argn                             # a = argTermP(*a, argn-1)
     end
     # this is unify(), but the assignment must *not* be trailed
     unify_vp(ld, apos, -(value + 1))
@@ -5175,7 +5685,7 @@ _optdef_get(gd::PL_global_data, field::Symbol) =
 
 # PORT: pl-prims.c cmd_option_val as pl_cmd_option_val2_va
 # (PRED_IMPL("$cmd_option_val", 2, cmd_option_val, 0), pl-prims.c:6394-6444 at the pin)
-# DIVERGES: the option text is `String`; an atom is made with `mk_sym` (`PL_unify_chars(PL_ATOM|REP_FN)`).
+# DIVERGES: the option text is a `String` holding the bytes (`PL_unify_chars(PL_ATOM|REP_FN)` reads them).
 """
     '\$cmd_option_val'(+Key, -Value)
 
@@ -5200,14 +5710,22 @@ function pl_cmd_option_val2_va(
                 return PL_unify_int64(ld, val, v::Int) ? FTRUE : FFALSE
             elseif type == CMDOPT_STRING
                 v === nothing && return FFALSE          # if ( *sp ) ... return false
-                return PL_unify_atom(ld, val, mk_sym(T, Symbol(v::String))) ? FTRUE : FFALSE
+                return if PL_unify_chars(
+                    ld, val, PL_ATOM | Int(REP_FN), -1, codeunits(v::String)
+                )
+                    FTRUE
+                else
+                    FFALSE
+                end
             else                                        # CMDOPT_LIST
                 tail = PL_copy_term_ref(ld, val)
                 head = PL_new_term_ref(ld)
                 for item in v::Vector{String}
                     (
                         PL_unify_list(ld, tail, head, tail) &&
-                        PL_unify_atom(ld, head, mk_sym(T, Symbol(item)))
+                        PL_unify_chars(
+                            ld, head, PL_ATOM | Int(REP_FN), -1, codeunits(item)
+                        )
                     ) || return FFALSE
                 end
                 return PL_unify_nil(ld, tail) ? FTRUE : FFALSE
@@ -5261,9 +5779,9 @@ function set_pl_option(
     return false
 end
 
-# PORT: pl-prims.c cmd_option_set as pl_cmd_option_set2_va
+# PORT: pl-prims.c $cmd_option_set as pl_cmd_option_set2_va
 # (PRED_IMPL("$cmd_option_set", 2, cmd_option_set, 0), pl-prims.c:6448-6460 at the pin)
-# DIVERGES: only `stack_limit` is a SIZE_T option, as upstream's table; the text of both arguments is taken as `CVT_ALL`.
+# DIVERGES: the two `char *` are the bytes up to the first NUL, as `set_pl_option` reads them.
 """
     '\$cmd_option_set'(+Key, +Value)
 
@@ -5272,17 +5790,13 @@ Set the command-line option `Key` to the text of `Value` (pl-prims.c); no boot f
 function pl_cmd_option_set2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    key = PL_get_text(ld, PL__t0, CVT_ALL | CVT_EXCEPTION)
+    key = PL_get_chars(ld, PL__t0, CVT_ALL | CVT_EXCEPTION | REP_FN)
     key === nothing && return FFALSE
-    val = PL_get_text(ld, PL__t0 + 1, CVT_ALL | CVT_EXCEPTION)
+    val = PL_get_chars(ld, PL__t0 + 1, CVT_ALL | CVT_EXCEPTION | REP_FN)
     val === nothing && return FFALSE
-    return if set_pl_option(
-        _query_gd(ld), ld, String(copy(key.text)), String(copy(val.text))
-    )
-        FTRUE
-    else
-        FFALSE
-    end
+    k = _cstr(String(copy(key)))
+    v = _cstr(String(copy(val)))
+    return set_pl_option(_query_gd(ld), ld, k, v) ? FTRUE : FFALSE
 end
 
 # ── '$style_check'/2 (pl-prims.c "STYLE CHECK"): what boot/syspred.pl's style_check/1 reads and writes ───
@@ -5348,25 +5862,24 @@ end
 
 # PORT: pl-prims.c unify_depth_LD as unify_depth
 "Unify `t` with a depth: `inf` for `DEPTH_NO_LIMIT`, else the integer (pl-prims.c)."
-function unify_depth(ld::PL_local_data{T}, t::term_t, depth::Int)::Bool where {T}
+function unify_depth(ld::PL_local_data{T}, t::term_t, depth::UInt)::Bool where {T}
     depth == DEPTH_NO_LIMIT && return PL_unify_atom(ld, t, mk_sym(T, :inf))
-    return PL_unify_int64(ld, t, depth)                     # PL_unify_uint64(t, depth)
+    return PL_unify_uint64(ld, t, depth)
 end
 
 # PORT: pl-prims.c get_depth_LD as get_depth
-# DIVERGES: returns the depth, or `nothing` with the error raised; `PL_get_size_ex` is the kernel's (an `Int`).
+# DIVERGES: returns the depth, or `nothing` with the error raised.
 "The depth `t` holds: `inf` is `DEPTH_NO_LIMIT`, else a non-negative integer; `nothing` after an error (pl-prims.c)."
-function get_depth(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Int} where {T}
+function get_depth(ld::PL_local_data{T}, t::term_t)::Union{Nothing, UInt} where {T}
     a = PL_get_atom(ld, t)
     if a !== nothing && sym_key(a) == sym_key(mk_sym(T, :inf))
         return DEPTH_NO_LIMIT
     end
-    return PL_get_size_ex(ld, t)
+    return PL_get_size_ex(ld, t, UInt64)
 end
 
 # PORT: pl-prims.c $depth_limit as pl_depth_limit3_va
 # (PRED_IMPL("$depth_limit", 3, pl_depth_limit, 0), pl-prims.c:5676-5700 at the pin)
-# DIVERGES: the sums wrap as upstream's `size_t` ones do, on `Int`; `clevel` is `levelFrame(environment_frame) - 1`.
 """
     '\$depth_limit'(+Limit, -OldLimit, -DepthReached)
 
@@ -5377,13 +5890,13 @@ function pl_depth_limit3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     A1, A2, A3 = PL__t0, PL__t0 + 1, PL__t0 + 2
-    clevel = Int(levelFrame(ld.frames[ld.environment_frame])) - 1  # levelFrame(environment_frame) - 1
+    clevel = UInt(levelFrame(ld.frames[ld.environment_frame])) - UInt(1)   # levelFrame(environment_frame) - 1
 
-    levels = PL_get_size_ex(ld, A1)
+    levels = PL_get_size_ex(ld, A1, UInt64)
     levels === nothing && return FFALSE
     if unify_depth(ld, A2, ld.depth_info_limit) &&
         unify_depth(ld, A3, ld.depth_info_reached)
-        newlimit = clevel + levels + 1                      # 1 for the catch/3
+        newlimit = clevel + levels + UInt(1)                # 1 for the catch/3; the sum wraps, 2^64-1 is a limit of `clevel`
         if newlimit < clevel
             return if PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :depth_limit))
                 FTRUE
@@ -5426,7 +5939,7 @@ function pl_depth_limit_true5_va(
         or === nothing && return FFALSE
 
         clevel = Int(levelFrame(ld.frames[ld.environment_frame])) - 1
-        used = ld.depth_info_reached - clevel - 1           # intptr_t used = LD->depth_info.reached - clevel - 1
+        used = reinterpret(Int, ld.depth_info_reached) - clevel - 1    # intptr_t used = LD->depth_info.reached - clevel - 1
 
         ld.depth_info_limit = ol
         ld.depth_info_reached = or
@@ -5438,8 +5951,8 @@ function pl_depth_limit_true5_va(
     elseif ctl == FRG_REDO
         levels = get_depth(ld, limit)
         levels === nothing && return FFALSE
-        clevel = Int(levelFrame(ld.frames[ld.environment_frame])) - 1
-        ld.depth_info_limit = clevel + levels + 1           # 1 for catch/3
+        clevel = UInt(levelFrame(ld.frames[ld.environment_frame])) - UInt(1)
+        ld.depth_info_limit = clevel + levels + UInt(1)     # 1 for catch/3
         ld.depth_info_reached = clevel
         updateAlerted(ld)
         return FFALSE                                       # backtrack to goal

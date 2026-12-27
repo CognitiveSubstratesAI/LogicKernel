@@ -10,10 +10,10 @@
 
 # PORT: pl-version.c setGITVersion
 # DIVERGES: `GIT_VERSION` is cmake/GitVersion.cmake's `git describe --match "V*"` of the pin with the `V` cut, as a build of the pin
-# gets it (src/os/pl-prologflag.jl, `GIT_VERSION`), and is always defined; `cmake_build_type` (pl-version.c:46) is the build's own and
-# stays deferred (no cmake here), so only `version_git` is set.
-"Set the read-only flag `version_git` to the git version of the build (pl-version.c `setGITVersion`)."
+# gets it, `CMAKE_BUILD_TYPE` is the kernel's `BUILD_TYPE` (both in src/os/pl-prologflag.jl); they are always defined.
+"Set the read-only flags `version_git`, the git version of the build, and `cmake_build_type` (pl-version.c `setGITVersion`)."
 function setGITVersion(gd::PL_global_data{T})::Nothing where {T}
     setPrologFlag(gd, "version_git", FT_ATOM | FF_READONLY, GIT_VERSION)    # PL_set_prolog_flag("version_git", PL_ATOM|FF_READONLY, GIT_VERSION)
+    setPrologFlag(gd, "cmake_build_type", FT_ATOM | FF_READONLY, BUILD_TYPE)  # PL_set_prolog_flag("cmake_build_type", PL_ATOM|FF_READONLY, CMAKE_BUILD_TYPE)
     return nothing
 end

@@ -199,6 +199,7 @@ The VM's outcome of calling `goal` (its predicate `p`) in `mode`: `ok N A1 … A
 function _hvm(p::IxPred{_HT}, goal::_HT, mode)::String
     gd, ld = p.db.gd, p.db.ld
     ld.prolog_flag_occurs_check = mode
+    LK.updateAlerted(ld)   # the refresh set_prolog_flag(occurs_check, _) runs (setOccursCheck): LD->slow_unify
     fid = LK.PL_open_foreign_frame(ld)
     ar = nchildren(goal) - 1
     args = LK.PL_new_term_refs(ld, ar)
@@ -236,6 +237,7 @@ function _hvm(p::IxPred{_HT}, goal::_HT, mode)::String
     LK.PL_close_query(ld, qid)
     LK.PL_close_foreign_frame(ld, fid)
     ld.prolog_flag_occurs_check = LK.OCCURS_CHECK_FALSE
+    LK.updateAlerted(ld)   # the refresh set_prolog_flag(occurs_check, _) runs (setOccursCheck): LD->slow_unify
     isempty(out) || return out
     return strip("ok $(length(answers)) " * join(answers, " "))
 end

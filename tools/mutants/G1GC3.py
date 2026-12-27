@@ -52,7 +52,7 @@ SP = "test/core_lang/test_g1gc_safe_points.jl"      # D-0238 (E1): G1-B runs gar
 UP = "test/core_lang/test_gc_upstream_swipl.jl"
 AG = "test/core_lang/test_arith_gc_swipl.jl"        # AR1-GCWALK-1: a collection inside a clause compiled under optimise (the A_* arms of walk_and_mark_gc)
 TARGETS0 = [GM, GC, GD, GV, GS, SP, UP]  # the default targets of a mutant
-TARGETS = TARGETS0 + [AG]  # every file a mutant targets (G1GC3-AG1 adds AG)
+TARGETS = TARGETS0 + [AG, "test/core_lang/test_s13lv4_wb.jl"]  # every file a mutant targets (G1GC3-AG1 adds AG, E2 the S13LV4 file)
 M = "src/pl-gcmark.jl"
 W = "src/pl-gcwalk.jl"
 
@@ -72,18 +72,18 @@ MUTANTS = [
       "        for k in 0:(f.size - 1)\n            a = -_gc_fli_slot(f, k)",
       "        for k in 0:(f.size - 2)\n            a = -_gc_fli_slot(f, k)"),
     m("G1GC3-R3 mark_foreign_frame: early reset of the frame's trail range is not run (KILL ER: c2 is not reset, its entry is not deleted; KA: the pair's old value is not marked)",
-      "        te = early_reset_vars(ld, st, f.mark, te)       # G1-3b",
+      "        te = early_reset_vars(ld, st, f.mark, -(f.base + 1), te)       # G1-3b",
       "        te = te       # G1-3b"),
     m("G1GC3-R4 gvars_to_term_refs: no global value of an nb_ variable becomes a term reference (KILL GV: the copy is not a root; term_refs_to_gvars sees 0 of the found values)",
-      "            _gc_is_global_ref(w) && gc_new_term_ref!(ld, w)\n        end\n    end\n    sb = 0",
-      "            false && gc_new_term_ref!(ld, w)\n        end\n    end\n    sb = 0"),
+      "                gc_new_term_ref!(ld, w)\n                found += 1\n",
+      "                found += 1\n"),
     m("G1GC3-R5 term_refs_to_gvars: the saved frozen bar is not restored (KILL GV: `ld.frozen_bar == bar0`; the mark of the first foreign frame keeps bar0 != 0)",
       "        ld.frozen_bar = valPtr(ld.slots[sb + 1])",
       "        ld.frozen_bar = 0"),
 
     m("G1GC3-R7 argument_stack_to_term_refs: refuses when the safe point saves the argument stack (KILL AS: `fid2 != 0`)",
-      "    vm.save_argp || return 0\n    ensureLocalSpace(ld, SIZEOF_FLIFRAME + ld.aTop + 4)",
-      "    vm.save_argp && return 0\n    ensureLocalSpace(ld, SIZEOF_FLIFRAME + ld.aTop + 4)"),
+      "    vm.save_argp || return 0\n    ensureLocalSpace(ld, SIZEOF_FLIFRAME + ld.aTop + 1)",
+      "    vm.save_argp && return 0\n    ensureLocalSpace(ld, SIZEOF_FLIFRAME + ld.aTop + 1)"),
     m("G1GC3-R8 argument_stack_to_term_refs: the reference names the cell above the entry (KILL AS: `c in marked`, `marked == model`)",
       "                gc_new_term_ref!(ld, makeRefG(e.argp.pos))",
       "                gc_new_term_ref!(ld, makeRefG(e.argp.pos + 1))"),
@@ -142,27 +142,27 @@ MUTANTS = [
 
     # ---- early reset of the trail (pl-gcwalk.jl)
     m("G1GC3-T1 early_reset_vars: a marked trailed variable is reset like an unmarked one (KILL ER: `ld.gstack[c1]` and its entry; KA: the pair is deleted)",
-      "            elseif !is_marked(ld.gstack[tard])\n                ld.gstack[tard] = word(0)               # setVar(*tard)",
-      "            elseif is_marked(ld.gstack[tard])\n                ld.gstack[tard] = word(0)               # setVar(*tard)", file=W),
+      "            elseif !is_marked(_gc_get(ld, tard))\n                _gc_set!(ld, tard, word(0))             # setVar(*tard)",
+      "            elseif is_marked(_gc_get(ld, tard))\n                _gc_set!(ld, tard, word(0))             # setVar(*tard)", file=W),
     m("G1GC3-T2 early_reset_vars: the unreachable variable keeps its value (HANG in boot: expect=hang; VM loop in boot (every engine creation, so every TARGETS file hangs at _rdb); observed site pl-wam.jl:4552 normal_call (T2); the corrupting step is an interpretation of one dump, not tested; dumps: evidence/G1/kmdiag_t2_dump.log and evidence/G1/kmdiag_t3_dump.log)",
-      "                ld.gstack[tard] = word(0)               # setVar(*tard)\n",
+      "                _gc_set!(ld, tard, word(0))             # setVar(*tard)\n",
       "                nothing               # setVar(*tard)\n", file=W,
       expect="hang", site="PL_next_solution_guarded"),
     m("G1GC3-T3 early_reset_vars: every trailed cell counts as newer than the frame (HANG in boot: expect=hang; VM loop in boot (every engine creation, so every TARGETS file hangs at _rdb); observed site pl-index.jl:381 setClauseChoice! (T3); the corrupting step is an interpretation of one dump, not tested; dumps: evidence/G1/kmdiag_t2_dump.log and evidence/G1/kmdiag_t3_dump.log)",
-      "            if tard > gk + 1                            # tard > gKeep && tard < gMax",
-      "            if tard > 0                            # tard > gKeep && tard < gMax", file=W,
+      "            elseif tard > gk + 1                            # tard > gKeep && tard < gMax",
+      "            elseif tard > 0                            # tard > gKeep && tard < gMax", file=W,
       expect="hang", site="setClauseChoice!"),
     m("G1GC3-T4 early_reset_vars: the cell of a kept assignment is not recognised as marked (KILL KA: the pair is reset and deleted, `ld.trail[tr0 + 1] != 0`)",
-      "            elseif is_marked(ld.gstack[tard])\n                keep = true",
+      "            elseif is_marked(_gc_get(ld, tard))\n                keep = true",
       "            elseif false\n                keep = true", file=W),
     m("G1GC3-T5 early_reset_vars: the saved old value of a kept assignment is not marked (KILL KA: `gp in marked`, `marked == with`)",
       "                if !is_marked(ld.gstack[gp])\n                    mark_variable(ld, st, gp)",
       "                if is_marked(ld.gstack[gp])\n                    mark_variable(ld, st, gp)", file=W),
     m("G1GC3-T6 mergeTrailedAssignments: the pair is not counted off (KILL KA: `assignments == 0` fails, an error)",
-      "            assignments -= 1\n            if is_first(ld.gstack[p])",
-      "            assignments -= 0\n            if is_first(ld.gstack[p])", file=W),
+      "            assignments -= 1\n            if is_first(_gc_get(ld, p))",
+      "            assignments -= 0\n            if is_first(_gc_get(ld, p))", file=W),
     m("G1GC3-T7 mergeTrailedAssignments: the FIRST bits it set are not cleared (KILL KA: the row asserts no FIRST bit is left after mark_phase)",
-      "        ld.gstack[p] = clear_first(ld.gstack[p])\n    end\n    assignments == 0",
+      "        _gc_set!(ld, p, clear_first(_gc_get(ld, p)))\n    end\n    assignments == 0",
       "        ld.gstack[p] = ld.gstack[p]\n    end\n    assignments == 0", file=W),
     # ---- the drivers and unmark (pl-gcwalk.jl)
 
@@ -196,7 +196,7 @@ MUTANTS = [
       file=W),
 
     m("G1GC3-D5 mergeTrailedAssignments: a later pair for the same cell is kept (KILL KM: the later pair's two trail entries stay non-zero, st.trailcells_deleted == 2 fails; audit D-0994 (5), UNRUN until the lane shows it)",
-      "            if is_first(ld.gstack[p])\n                trail[te] = word(0)                     # te->as_word = 0",
+      "            if is_first(_gc_get(ld, p))\n                trail[te] = word(0)                     # te->as_word = 0",
       "            if false\n                trail[te] = word(0)                     # te->as_word = 0",
       file=W),
     m("G1GC3-S5 mark_phase: the base prefix is not a root (KILL GD's base-prefix testset: the bin and tmp slots relocate below the cached exception_cells/tmp_cells, gstack[undo_list] is not []; GM, GC, GS: cells 1, 8, 9 are unmarked but the models root them)",
@@ -212,10 +212,10 @@ MUTANTS = [
       "            f.flags |= FR_MARKED\n            ws.flags = GCM_CLEAR",
       "            ws.flags = GCM_CLEAR",
       file=W),
-    m("G1GC3-E2 mark_local_variable: the local-reference refusal is skipped (EQUIVALENT: the kernel stores no local-stack reference)",
-      "    if isRef(w) && storage(w) == STG_LOCAL\n        throw(\n            NotPortedError(\n                ld.placeholder,\n                \"a local-stack reference in mark_local_variable",
-      "    if false && isRef(w) && storage(w) == STG_LOCAL\n        throw(\n            NotPortedError(\n                ld.placeholder,\n                \"a local-stack reference in mark_local_variable",
-      eq="src/pl-gcmark.jl:246 mark_local_variable (confirmed at the tip, G1-FIX-10): no word the kernel builds is a local-stack reference (the DIVERGES note), so the branch never fires"),
+    m("G1GC3-E2 mark_local_variable: a local-stack reference is not followed (KILL S13LV4: the slot it names stays unmarked; was EQUIVALENT until S13LV4 ported the chain)",
+      "    while isRef(w) && storage(w) == STG_LOCAL ",
+      "    while false && isRef(w) && storage(w) == STG_LOCAL ",
+      targets=TARGETS0 + ["test/core_lang/test_s13lv4_wb.jl"]),
     m("G1GC3-E3 mark_stacks: the trail-cell counter is not reset (KILL KR: a second mark_stacks over the same gc_mark_counts counts the first call's deletions again; audit D-0994 (5), UNRUN until the lane shows it)",
       "    ms.flictx = ld.fli_context\n    st.trailcells_deleted = 0\n",
       "    ms.flictx = ld.fli_context\n",

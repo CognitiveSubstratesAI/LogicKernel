@@ -48,14 +48,12 @@ MUTANTS = [
                 break
             end
         end
-    end
-    _cell_link!(ld, p, i)''',
+    elseif isVar(w)                                     # k is the slot: ARGP < k (S13LV1)''',
          new='''            else
                 break
             end
         end
-    end
-    _cell_link!(ld, p, i)'''),
+    elseif isVar(w)                                     # k is the slot: ARGP < k (S13LV1)'''),
     dict(id="ARGVAR-7 an attributed variable is bound downwards as an unbound one", file=IN, targets=S,
          old='''            if isVar(c)
                 if p < q                                # if ( ARGP < k )''',

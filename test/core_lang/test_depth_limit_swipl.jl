@@ -6,7 +6,8 @@
 #   * Every answer line is swipl's, PINNED (the pin's swipl, ~/.local/swipl-pin1-18168e62/bin/swipl, two identical runs, 2026-11-11); with
 #     `swipl` on PATH the live answers are compared with the pins too.
 #   * The inference rows keep to limits far from the count (1000 on a goal of a few inferences; 100 on a loop; 100 on 100000 steps; 0, which the
-#     wrapper's own overhead exceeds) except il21/il22, the boundary of dl_chain(5): swipl 10.1.20 stops it at 5 and runs it at 6. The kernel
+#     wrapper's own overhead exceeds) except il21/il22, the boundary of dl_chain(5): swipl 10.1.20 stops it at 5 and runs it at 6, and il35-il38
+#     (S13INFL), the boundaries at which only a check on backtracking (pl-vmi.c next_choice) can meet the limit. The kernel
 #     counts an inference where upstream does (depart_or_retry_continue) but other counting sites differ: a boundary row that fails on the first
 #     run is a counting difference to port, not a row to loosen.
 #   * KNOWN DIFFERENCES (dl19, dl20): swipl's `$depth_limit/3` reads a size up to 2^64-1 and adds in `size_t`; the kernel's depth is an `Int`
@@ -114,6 +115,10 @@ dl_nd2(1).
 dl_nd2(2) :- dl_loop.
 dl_nd3(1).
 dl_nd3(2) :- dl_nonlast(5).
+dl_c5(1) :- call_with_inference_limit(fail, 1000, _).
+dl_c5(2).
+dl_c6(1) :- call_with_inference_limit((between(1, 3, _), fail), 1000, _).
+dl_c6(2).
 :- multifile portray/1.
 portray(dl_pt) :- dl_nonlast(20), write(bar).
 """
@@ -220,6 +225,44 @@ const _DL_CASES = [
     ("il27", raw"call_with_inference_limit(catch(true, _, true), 0, R)"),   # limit 0 at a catch/3 INSIDE the goal: the catch frame is exempt (P3-31), true/0 raises inside it and the catch recovers
     ("il28", raw"call_with_inference_limit(catch(true, _, true), 1, R)"),   # the same one inference later
     ("il29", raw"call_with_inference_limit(catch(true, _, true), 2, R)"),   # and two
+    # S13INFL: the two limit checks of pl-vmi.c next_choice (the resumed jump, the next clause)
+    ("il30", raw"call_with_inference_limit((between(1, 100000, _), fail), 1000, R)"),   # a loop of redos: no call reaches the limit, the resumed jump does
+    (
+        "il31",
+        raw"call_with_inference_limit(call_with_inference_limit((between(1, 100000, _), fail), 500, R1), 200000, R2), R = R1-R2"
+    ),   # nested, the inner exceeded on a redo
+    (
+        "il32",
+        raw"call_with_inference_limit(call_with_inference_limit((between(1, 100000, _), fail), 200000, R1), 500, R2), R = R1-R2"
+    ),   # nested, the outer limit is the lower one
+    (
+        "il33",
+        raw"call_with_inference_limit((call_with_inference_limit((between(1, 100000, _), fail), 50, _), between(1, 100000, _), fail), 500, R)"
+    ),   # the outer limit is back after the inner one, and met on a redo
+    (
+        "il34",
+        raw"call_with_inference_limit((between(1, 100000, _), fail), 50, R1), between(1, 2000, N), N >= 2000, R = R1-N"
+    ),   # no limit on the redos after an exceeded one
+    (
+        "il35",
+        raw"findall(L-A, (between(0, 8, L), findall(X-R0, call_with_inference_limit(dl_c5(X), L, R0), A)), R)"
+    ),   # the clause redo after `$inference_limit_false/1` (exempt) passed the limit: the next clause meets it
+    (
+        "il36",
+        raw"findall(L-A, (between(5, 10, L), findall(X-R0, call_with_inference_limit(dl_c6(X), L, R0), A)), R)"
+    ),   # the same after redos of a jump
+    (
+        "il37",
+        raw"findall(L-A, (between(9, 13, L), findall(X-R0, call_with_inference_limit((between(1, 6, X), X >= 6), L, R0), A)), R)"
+    ),   # the boundary: every redo of between/3 counts one
+    (
+        "il38",
+        raw"findall(L-A, (between(0, 3, L), findall(X-R0, call_with_inference_limit(( dl_nd(X), fail ; X = 9 ), L, R0), A)), R)"
+    ),   # the last inference is the jump itself: the limit is met at `>=`
+    (
+        "il39",
+        raw"findall(X, call_with_inference_limit(between(1, 50, X), 5, _), Xs), length(Xs, R)"
+    ),   # a redo of the whole goal gets the limit anew
     ("ue01", raw"'$urgent_exception'(foo, error(type_error(a, b), _), R)"),   # error beats other
     ("ue02", raw"'$urgent_exception'(error(type_error(a, b), _), foo, R)"),   # error against other
     ("ue03", raw"'$urgent_exception'(a, b, R)"),   # equal: the first
@@ -296,6 +339,16 @@ const _DL_PINNED = [
     "t_il27 c[116,95,105,108,50,55]/1(a[33])",
     "t_il28 c[116,95,105,108,50,56]/1(a[33])",
     "t_il29 c[116,95,105,108,50,57]/1(a[33])",
+    "t_il30 c[116,95,105,108,51,48]/1(a[105,110,102,101,114,101,110,99,101,95,108,105,109,105,116,95,101,120,99,101,101,100,101,100])",
+    "t_il31 c[116,95,105,108,51,49]/1(c[45]/2(a[105,110,102,101,114,101,110,99,101,95,108,105,109,105,116,95,101,120,99,101,101,100,101,100],a[33]))",
+    "t_il32 c[116,95,105,108,51,50]/1(c[45]/2(a[105,110,102,101,114,101,110,99,101,95,108,105,109,105,116,95,101,120,99,101,101,100,101,100],a[33]))",
+    "t_il33 c[116,95,105,108,51,51]/1(a[105,110,102,101,114,101,110,99,101,95,108,105,109,105,116,95,101,120,99,101,101,100,101,100])",
+    "t_il34 c[116,95,105,108,51,52]/1(c[45]/2(a[105,110,102,101,114,101,110,99,101,95,108,105,109,105,116,95,101,120,99,101,101,100,101,100],i2000))",
+    "t_il35 c[116,95,105,108,51,53]/1(c[91,124,93]/2(c[45]/2(i0,c[91,124,93]/2(c[45]/2(V0,a[105,110,102,101,114,101,110,99,101,95,108,105,109,105,116,95,101,120,99,101,101,100,101,100]),nil)),c[91,124,93]/2(c[45]/2(i1,c[91,124,93]/2(c[45]/2(i1,a[116,114,117,101]),c[91,124,93]/2(c[45]/2(i2,a[33]),nil))),c[91,124,93]/2(c[45]/2(i2,c[91,124,93]/2(c[45]/2(i1,a[116,114,117,101]),c[91,124,93]/2(c[45]/2(i2,a[33]),nil))),c[91,124,93]/2(c[45]/2(i3,c[91,124,93]/2(c[45]/2(i1,a[116,114,117,101]),c[91,124,93]/2(c[45]/2(i2,a[33]),nil))),c[91,124,93]/2(c[45]/2(i4,c[91,124,93]/2(c[45]/2(i1,a[116,114,117,101]),c[91,124,93]/2(c[45]/2(i2,a[33]),nil))),c[91,124,93]/2(c[45]/2(i5,c[91,124,93]/2(c[45]/2(V1,a[105,110,102,101,114,101,110,99,101,95,108,105,109,105,116,95,101,120,99,101,101,100,101,100]),nil)),c[91,124,93]/2(c[45]/2(i6,c[91,124,93]/2(c[45]/2(V2,a[105,110,102,101,114,101,110,99,101,95,108,105,109,105,116,95,101,120,99,101,101,100,101,100]),nil)),c[91,124,93]/2(c[45]/2(i7,c[91,124,93]/2(c[45]/2(i2,a[33]),nil)),c[91,124,93]/2(c[45]/2(i8,c[91,124,93]/2(c[45]/2(i2,a[33]),nil)),nil))))))))))",
+    "t_il36 c[116,95,105,108,51,54]/1(c[91,124,93]/2(c[45]/2(i5,c[91,124,93]/2(c[45]/2(i1,a[116,114,117,101]),c[91,124,93]/2(c[45]/2(i2,a[33]),nil))),c[91,124,93]/2(c[45]/2(i6,c[91,124,93]/2(c[45]/2(i1,a[116,114,117,101]),c[91,124,93]/2(c[45]/2(i2,a[33]),nil))),c[91,124,93]/2(c[45]/2(i7,c[91,124,93]/2(c[45]/2(V0,a[105,110,102,101,114,101,110,99,101,95,108,105,109,105,116,95,101,120,99,101,101,100,101,100]),nil)),c[91,124,93]/2(c[45]/2(i8,c[91,124,93]/2(c[45]/2(V1,a[105,110,102,101,114,101,110,99,101,95,108,105,109,105,116,95,101,120,99,101,101,100,101,100]),nil)),c[91,124,93]/2(c[45]/2(i9,c[91,124,93]/2(c[45]/2(i2,a[33]),nil)),c[91,124,93]/2(c[45]/2(i10,c[91,124,93]/2(c[45]/2(i2,a[33]),nil)),nil)))))))",
+    "t_il37 c[116,95,105,108,51,55]/1(c[91,124,93]/2(c[45]/2(i9,c[91,124,93]/2(c[45]/2(V0,a[105,110,102,101,114,101,110,99,101,95,108,105,109,105,116,95,101,120,99,101,101,100,101,100]),nil)),c[91,124,93]/2(c[45]/2(i10,c[91,124,93]/2(c[45]/2(V1,a[105,110,102,101,114,101,110,99,101,95,108,105,109,105,116,95,101,120,99,101,101,100,101,100]),nil)),c[91,124,93]/2(c[45]/2(i11,c[91,124,93]/2(c[45]/2(V2,a[105,110,102,101,114,101,110,99,101,95,108,105,109,105,116,95,101,120,99,101,101,100,101,100]),nil)),c[91,124,93]/2(c[45]/2(i12,c[91,124,93]/2(c[45]/2(i6,a[33]),nil)),c[91,124,93]/2(c[45]/2(i13,c[91,124,93]/2(c[45]/2(i6,a[33]),nil)),nil))))))",
+    "t_il38 c[116,95,105,108,51,56]/1(c[91,124,93]/2(c[45]/2(i0,c[91,124,93]/2(c[45]/2(V0,a[105,110,102,101,114,101,110,99,101,95,108,105,109,105,116,95,101,120,99,101,101,100,101,100]),nil)),c[91,124,93]/2(c[45]/2(i1,c[91,124,93]/2(c[45]/2(V1,a[105,110,102,101,114,101,110,99,101,95,108,105,109,105,116,95,101,120,99,101,101,100,101,100]),nil)),c[91,124,93]/2(c[45]/2(i2,c[91,124,93]/2(c[45]/2(i9,a[33]),nil)),c[91,124,93]/2(c[45]/2(i3,c[91,124,93]/2(c[45]/2(i9,a[33]),nil)),nil)))))",
+    "t_il39 c[116,95,105,108,51,57]/1(i50)",
     "t_ue01 c[116,95,117,101,48,49]/1(c[101,114,114,111,114]/2(c[116,121,112,101,95,101,114,114,111,114]/2(a[97],a[98]),V0))",
     "t_ue02 c[116,95,117,101,48,50]/1(c[101,114,114,111,114]/2(c[116,121,112,101,95,101,114,114,111,114]/2(a[97],a[98]),V0))",
     "t_ue03 c[116,95,117,101,48,51]/1(a[97])",

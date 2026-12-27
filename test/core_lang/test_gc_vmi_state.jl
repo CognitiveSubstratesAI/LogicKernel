@@ -480,11 +480,13 @@ function _gv_expect(cl, base::Int, pc::Int)
 end
 
 "Run the kernel's walk for register pc `pc`: the same tuple as `_gv_expect`."
+# (no break-point is set in it: the walk only asks it for the instruction a break replaced)
+const _GV_GD = LK.PL_global_data{_R}()
 function _gv_walk(cl, base::Int, pc::Int)
     vm = LK.vm_state()
     vm.pc = pc
     vm.argp = LK.argFrameP(base, 0)
-    LK.gc_walk_start_of_vmi!(vm, cl.codes, base)
+    LK.gc_walk_start_of_vmi!(_GV_GD, vm, cl.codes, base)
     return (vm.pc_start_vmi, vm.adepth, vm.argp, vm.argp0, vm.in_body)
 end
 

@@ -14,7 +14,7 @@
 # EQUIVALENT, with the reason:
 #   NF3-E3 the buffer is emptied at the first call (`initBuffer`) AND at every end of the state (`discardBuffer`): either alone
 #          leaves it empty; they are killed only together, which one substitution cannot do. NF3-E4 is the end-of-state one.
-#   NF3-E5 get_op_module's shortcut `(*m)->name == mname`: when it holds, `isCurrentModule` finds the same module.
+#   (NF3-E5, get_op_module's shortcut `(*m)->name == mname`, is no longer equivalent since S13DIVPROC4: S13DIVPROC4.py D4-O4.)
 # NOT listed: the `k != 0` of FRG_CUTTED (`if ( e )`: a context is never 0 — `discardForeignFrame` decodes only a set `fctx`);
 # the `empty!` of the last answer's and the failure's end (as NF3-E4); `e.index == mx` as `>=` (the index never passes `mx` in the
 # loop); the foreign frame's close before a return (no observable difference found: not claimed killed).
@@ -98,14 +98,14 @@ MUTANTS = [
          equivalent="NF3-E4: the next first call empties the buffer it takes from the pool (initBuffer, src/pl-op.jl current_op_ndet)"),
     # ---- the wrappers and get_op_module
     dict(id="NF3-23 current_op/3 reads system, not user", file=O, targets=T,
-         old='''    mp = MODULE_user(gd)                                    # MODULE_parse''',
-         new='''    mp = MODULE_system(gd)                                  # MODULE_parse'''),
+         old='''    mp = gd.modules[MODULE_parse(ld)]                       # the source''',
+         new='''    mp = MODULE_system(gd)                                  # the source'''),
     dict(id="NF3-24 '$local_op'/3 reads system, not user", file=O, targets=T,
          old='''    m = MODULE_user(gd)                                     # Module m = MODULE_user''',
          new='''    m = MODULE_system(gd)                                   # Module m = MODULE_user'''),
     dict(id="NF3-25 current_op/3 does not inherit", file=O, targets=T,
-         old='''    return current_op_ndet(ld, m, true, A1, A2, name, PL__ctx)        # inherit = true''',
-         new='''    return current_op_ndet(ld, m, false, A1, A2, name, PL__ctx)       # inherit = true'''),
+         old='''    rc = current_op_ndet(ld, m, true, A1, A2, name, PL__ctx)          # inherit = true''',
+         new='''    rc = current_op_ndet(ld, m, false, A1, A2, name, PL__ctx)         # inherit = true'''),
     dict(id="NF3-26 '$local_op'/3 inherits", file=O, targets=T,
          old='''    return current_op_ndet(ld, m, false, A1, A2, name, PL__ctx)       # inherit = false''',
          new='''    return current_op_ndet(ld, m, true, A1, A2, name, PL__ctx)        # inherit = false'''),

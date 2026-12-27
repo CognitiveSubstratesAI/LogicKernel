@@ -169,7 +169,7 @@ _ROWS = [
     ("thread_wait_preds: a thread-local predicate answers true (KILL r04)",
      "mk_sym(T, :thread_local), head\n            )\n            return false", "mk_sym(T, :thread_local), head\n            )\n            return true", None),
     ("thread_wait_preds: the predicate is not flagged (KILL r04)",
-     "        def.flags |= P_WAITED_FOR\n", "", None),
+     "        set(def, P_WAITED_FOR)\n", "", None),
     ("thread_wait_preds: the channel is not added (KILL r04)",
      "        add_wch(ld, wch)\n    end\n\n    return true", "    end\n\n    return true", None),
     ("thread_wait_preds: answers false (KILL r04)",
@@ -268,7 +268,7 @@ _ROWS = [
      "    updating(ld, m) && return 0\n    wa = m.wait::thread_wait_area\n    done = 0\n    lock_ && lock(wa.mutex)",
      "    wa = m.wait::thread_wait_area\n    done = 0\n    lock_ && lock(wa.mutex)", None),
     ("signal_waiting_threads: the caller never takes the lock (KILL r09)",
-     "    lock_ = true\n\n    updating(ld, m) && return 0",
+     "    lock_ = twf === nothing || twf.registered === nothing\n\n    updating(ld, m) && return 0",
      "    lock_ = false\n\n    updating(ld, m) && return 0", None),
     ("signal_waiting_threads: the lock is not taken (KILL r09)",
      "    done = 0\n    lock_ && lock(wa.mutex)\n    try\n        c = wa.w_head",
@@ -400,11 +400,11 @@ _ROWS = [
     ("thread_update/2: the update cell stays (KILL r11)",
      "            twf.updating = mc.prev\n", "            twf.updating = mc\n", None),
     ("thread_update/2: a failed goal wakes the waiters (KILL r12)",
-     "        if rc\n            if is_broadcast", "        if !rc\n            if is_broadcast", None),
+     "        if rc\n            _cv_wake(", "        if !rc\n            _cv_wake(", None),
     ("thread_update/2: the broadcast is not made (KILL r12)",
-     "            if is_broadcast\n                cv_broadcast(wa.cond)\n            else", "            if is_broadcast\n                nothing\n            else", None),
+     "            _cv_wake(wa.cond, is_broadcast) ", "            _cv_wake(wa.cond, false) ", None),
     ("thread_update/2: the signal is not made (KILL r12)",
-     "                cv_broadcast(wa.cond)\n            else\n                cv_signal(wa.cond)", "                cv_broadcast(wa.cond)\n            else\n                nothing", None),
+     "            _cv_wake(wa.cond, is_broadcast) ", "            is_broadcast && _cv_wake(wa.cond, true) ", None),
     ("thread_update/2: the answer is always true (KILL r11)",
      "    return rc ? FTRUE : FFALSE\nend\n\n# PORT: pl-thread.c freePrologThread",
      "    return FTRUE\nend\n\n# PORT: pl-thread.c freePrologThread", None),
@@ -424,7 +424,7 @@ MUTANTS = [M(i + 1, what, old, new, tg) for i, (what, old, new, tg) in enumerate
 # NO MUTANT HANGS: every waiting row of c01 has a deadline (15 s, or 3 s where nothing may wake it); a dropped wake shows as the 30 s slice cut short by the deadline
 # (a false answer), never as a hang; no row touches a loop or a lock.
 # NOT MUTATED: `if gen < GEN_TRANSACTION_BASE` made `<=` (a generation equal to the base is a transaction's: no test makes one in the global arm: equivalent in every test);
-# `if m.last_modified < gen` made `<=` (stores the same value: equivalent); the `transaction_last_modified_predicate(ld, def, def.last_modified)` argument of the inside-transaction
+# `lmm < gen` made `<=` (stores the same value: equivalent); the `transaction_last_modified_predicate(ld, def, def.last_modified)` argument of the inside-transaction
 # read of `last_modified_generation` made the module's generation: a SURVIVOR by design (swipl case g05 differs inside a transaction; the rows of txx05* have one predicate, so both
 # give the same relations): a missing test, owed with the inside-transaction read.
 A29 = "test/core_lang/test_thra29_swipl.jl"
@@ -468,8 +468,8 @@ _ROWS30 = [
      "    def.last_modified = gen                             # def->last_modified = gen",
      "    def.last_modified = max(def.last_modified, gen)     # def->last_modified = gen", PRODUCER),
     ("setLastModifiedPredicate!: the module's generation rises when the new one is lower (KILL a01)", PROC,
-     "    if m.last_modified < gen\n        m.last_modified = gen\n    end\n    return nothing",
-     "    if m.last_modified > gen\n        m.last_modified = gen\n    end\n    return nothing", PRODUCER),
+     "        lmm < gen && !COMPARE_AND_SWAP_UINT64(m, Val(:last_modified), lmm, gen) || break",
+     "        lmm > gen && !COMPARE_AND_SWAP_UINT64(m, Val(:last_modified), lmm, gen) || break", PRODUCER),
     ("setLastModifiedPredicate!: the transaction arm records nothing (KILL a03, txx05*)", PROC,
      "        transaction_set_last_modified(ld, def, gen, flags)",
      "        nothing", PRODUCER),

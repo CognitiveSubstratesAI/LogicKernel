@@ -20,6 +20,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "..", "fatal_seam.jl"))
 include(joinpath(@__DIR__, "overflow_ctx_common.jl"))
 const _L = lk_term_type(Union{Int64, Float64, String})
 "The database the clauses of this file are compiled in (its global data)."
@@ -238,7 +239,7 @@ end
     @test length(ld.fliframes) == cld(ld.lMax + ld.local_spare, LK.SIZEOF_FLIFRAME)
     r = LK.PL_new_term_ref(ld)
     @test r == perm + 9 + LK.TMP_PTR_SIZE           # (was perm + 4 before f3b-4; + 4 + TMP before AV1; + 6 + TMP before TB4; + 8 + TMP before TB6)
-    LK._bind_const!(ld, LK.unRef(ld.slots[r + 1]), LK._atom_word!(ld, _ls("a")))   # its cell bound
+    LK._bind_const!(ld, LK._slot_new_var!(ld, r + 1), LK._atom_word!(ld, _ls("a")))   # its cell bound
     LK.pushFrame!(ld, ld.lTop)
     ld.lTop += 20
     LK.newChoice(ld, LK.CHP_JUMP, 1)
@@ -305,7 +306,7 @@ end
 
     # close: the bindings are KEPT, the frame and its references are gone
     r = LK.PL_new_term_ref(ld)
-    p = LK.unRef(ld.slots[r + 1])                           # the reference's cell
+    p = LK._slot_new_var!(ld, r + 1)                           # the reference's cell
     LK._bind_const!(ld, p, LK._atom_word!(ld, _ls("a")))
     LK.PL_close_foreign_frame(ld, fid)
     @test ld.lTop == fid && ld.fli_context == 1 && ld.nfliframes == 1
@@ -314,7 +315,7 @@ end
     # rewind: the bindings are UNDONE, the references dropped, the frame stays open
     fid = LK.PL_open_foreign_frame(ld)
     r = LK.PL_new_term_refs(ld, 2)
-    p = LK.unRef(ld.slots[r + 1])
+    p = LK._slot_new_var!(ld, r + 1)
     LK._bind_const!(ld, p, LK._atom_word!(ld, _ls("b")))
     inner = LK.PL_open_foreign_frame(ld)
     LK.PL_rewind_foreign_frame(ld, fid)
@@ -324,14 +325,14 @@ end
 
     # discard: the bindings are undone and the frame is closed
     r = LK.PL_new_term_ref(ld)
-    p = LK.unRef(ld.slots[r + 1])
+    p = LK._slot_new_var!(ld, r + 1)
     LK._bind_const!(ld, p, LK._atom_word!(ld, _ls("c")))
     LK.PL_discard_foreign_frame(ld, fid)
     @test ld.lTop == fid && ld.fli_context == 1 && !_lbound(ld, p)
 
     # a handle that names no open frame is refused
-    @test_throws ErrorException LK.PL_close_foreign_frame(ld, 0)
-    @test_throws ErrorException LK.PL_close_foreign_frame(ld, fid)
+    @test startswith(system_text(() -> LK.PL_close_foreign_frame(ld, 0), ld), "system error: ")
+    @test startswith(system_text(() -> LK.PL_close_foreign_frame(ld, fid), ld), "system error: ")
     # a frame opened at the stack's end grows it
     at = ld.lMax - 3
     ld.lTop = at
@@ -358,7 +359,7 @@ end
     @test LK.PL_new_term_refs(ld, 0) == ld.lTop && nrefs(ld) == n0 + 5
 
     # copy and put: the new reference holds the term the other one references, dereferenced
-    LK._bind_const!(ld, LK.unRef(ld.slots[r + 1]), LK._word_of!(ld, _lf("f", _ls("a"))))
+    LK._bind_const!(ld, LK._slot_new_var!(ld, r + 1), LK._word_of!(ld, _lf("f", _ls("a"))))
     c = LK.PL_copy_term_ref(ld, r)
     @test c == r + 5 && nrefs(ld) == n0 + 6 &&
         lk_eq(lk_answer(ld, c), _lf("f", _ls("a")))                              # L1c: cells
@@ -390,6 +391,17 @@ end
     @test LK.PL_new_term_ref(ld3) == 0
     @test ld3.environment_frame == 0
     @test ovf_is_noframe_ball(lk_answer(ld3, ld3.exception_term), ld3)
+
+    # pl_nat_sort asks for its reference's room before it reads the list (pl-list.c: `if ( !ensureLocalSpace(sizeof(word)) )
+    # return false;`): on a full stack sort/2 of `[]` fails with the overflow pending
+    ld4 = LK.PL_local_data{_L}(_LGD)
+    r4 = LK.PL_new_term_refs(ld4, 2)
+    @test LK.PL_unify_nil(ld4, r4)
+    ld4.stacks_limit = ld4.lMax + ld4.local_spare
+    ld4.lTop = ld4.lMax
+    @test !LK.pl_nat_sort(ld4, r4, r4 + 1, true, LK.SORT_ASC, false)
+    @test ovf_is_noframe_ball(lk_answer(ld4, ld4.exception_term), ld4)
+    @test LK.PL_is_variable(ld4, r4 + 1)
 end
 
 @testset "every lowering of lTop drops the records above it; a dropped record stays readable" begin
@@ -654,27 +666,27 @@ LK_TERM_IMPL == "reference" &&
         @test @allocated(cycle!(ld)) == 0
         @test @allocated(deep!(ld, 1000)) == 0                # 1000 frames and choice points deep
         @test ld.nframes == 0 && ld.nchoices == 0 && ld.nfliframes == 1
-        @test @allocated(LK.growStacks!(ld, 2 * ld.lMax)) > 0  # growing does allocate
+        @test @allocated(LK.growStacks(ld, 2 * ld.lMax, 0, 0)) > 0  # growing does allocate
     end
 
 # ── L1f f1b, audit D-0049: trimStacks(resize) → growStacks(GROW_TRIM): the local stack shrinks to its use ─────
-@testset "growStacks_trim!: the local stack back to the next size above its use, the spares reserved" begin
+@testset "growStacks(GROW_TRIM, ...): the local stack back to the next size above its use, the spares reserved" begin
     ld = LK.PL_local_data{_L}(_LGD)
-    LK.growStacks!(ld, 100_000)                     # grown, as an overflow grows it
+    LK.growStacks(ld, 100_000, 0, 0)                     # grown, as an overflow grows it
     big = ld.lMax + ld.local_spare
     @test big > 100_000
     n = ld.lTop + LK.LOCAL_MARGIN + ld.local_def_spare
-    LK.growStacks_trim!(ld)
+    LK.growStacks(ld, LK.GROW_TRIM, LK.GROW_TRIM, LK.GROW_TRIM)
     want = max(2 << LK.MSB64(Int64(n)), LK.LOCAL_INITIAL)    # nextStackSizeAbove(used + min_free + def_spare)
     @test ld.lMax + ld.local_spare == want < big
     @test ld.local_spare == ld.local_def_spare && ld.global_spare == ld.global_def_spare &&
         ld.trail_spare == ld.trail_def_spare
     # never above the stack's size: a stack already at its use stays
-    LK.growStacks_trim!(ld)
+    LK.growStacks(ld, LK.GROW_TRIM, LK.GROW_TRIM, LK.GROW_TRIM)
     @test ld.lMax + ld.local_spare == want
     # less room than the spare: grown by it instead (include_spare_stack's request)
     ld.lTop = ld.lMax + ld.local_spare - 10
-    LK.growStacks_trim!(ld)
+    LK.growStacks(ld, LK.GROW_TRIM, LK.GROW_TRIM, LK.GROW_TRIM)
     @test ld.lMax - ld.lTop >= 0 && ld.local_spare == ld.local_def_spare &&
         ld.lMax + ld.local_spare > want
 end

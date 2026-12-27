@@ -181,13 +181,13 @@ MUTANTS = [
          new="e) == 0\n    return true\nend\n"),
     # ── pl-string.c wstolower ──
     dict(id="LR2-V1 wstolower goes one character past `len` (KILL OS the fifth character `Q` stays upper case after `wstolower(w, 4)`)", file=PS, targets=TARGETS,
-         old="    for i in 1:len\n        w[i] = Cwchar_t(_pl_tolower(Int(w[i])))\n",
-         new="    for i in 1:(len + 1)\n        w[i] = Cwchar_t(_pl_tolower(Int(w[i])))\n"),
+         old="    for i in 1:len\n        w[i] = Cwchar_t(PL_tolower(Int(w[i])))\n",
+         new="    for i in 1:(len + 1)\n        w[i] = Cwchar_t(PL_tolower(Int(w[i])))\n"),
     dict(id="LR2-V2 wstolower stops one character early (KILL OS the fourth character `X` lowered by `wstolower(w, 4)`)", file=PS, targets=TARGETS,
-         old="    for i in 1:len\n        w[i] = Cwchar_t(_pl_tolower(Int(w[i])))\n",
-         new="    for i in 1:(len - 1)\n        w[i] = Cwchar_t(_pl_tolower(Int(w[i])))\n"),
+         old="    for i in 1:len\n        w[i] = Cwchar_t(PL_tolower(Int(w[i])))\n",
+         new="    for i in 1:(len - 1)\n        w[i] = Cwchar_t(PL_tolower(Int(w[i])))\n"),
     dict(id="LR2-V3 wstolower leaves the characters unchanged (KILL OS `A Z É` -> `a z é`)", file=PS, targets=TARGETS,
-         old="        w[i] = Cwchar_t(_pl_tolower(Int(w[i])))\n",
+         old="        w[i] = Cwchar_t(PL_tolower(Int(w[i])))\n",
          new="        w[i] = Cwchar_t(Int(w[i]))\n"),
     # ── pl-string.c int_mbscoll, mbscoll, mbscasecoll ──
     dict(id="LR2-M1 int_mbscoll compares in the other order (KILL OS `mbscoll(abc, abd) < 0`)", file=PS, targets=TARGETS,

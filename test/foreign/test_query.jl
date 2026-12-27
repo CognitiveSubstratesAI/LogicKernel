@@ -18,9 +18,8 @@
 #   * an uncaught exception: `PL_S_EXCEPTION` under `PL_Q_EXT_STATUS`, the error term from
 #     `PL_exception`; `PL_Q_PASS_EXCEPTION` leaves it pending;
 #   * the `except` arm re-entering the loop (`PrologThrow`), and a Julia exception ending the query;
-#   * an instruction the run loop does not run refused BY NAME — the dispatch's fall-through — and
-#     the query closed; the instruction is CHOSEN from the declared ones outside `VMI_RUN`, so the
-#     test stays valid at every milestone and says when none is left;
+#   * every declared instruction is in the run loop's dispatch (`VMI_RUN`); a word that is no
+#     instruction falls through the dispatch: `codeTable`'s error, and the query closed;
 #   * clause GC while a query runs through a retracted clause: the frame scan keeps it (erased, not
 #     reclaimed, until the query is closed), and the query completes under the logical update view;
 #   * the builder: reset with the argument stack — at an answer after a head failed inside a nested
@@ -28,6 +27,8 @@
 using Test, LogicKernel
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+const LK = LogicKernel
+include(joinpath(@__DIR__, "..", "fatal_seam.jl"))      # `fatal_text`: the process end, behind the halt seam
 include(joinpath(@__DIR__, "..", "db", "index_testlib.jl"))
 include(joinpath(@__DIR__, "..", "core_lang", "overflow_ctx_common.jl"))
 
@@ -58,7 +59,9 @@ function _ydb()
 end
 
 "Open a query of `p` on `args` (terms) under `flags`, in a new foreign frame: `(qid, first argument reference, fid)`."
-function _yopen(p::IxPred{_Y}, args::_Y...; flags=LK.PL_Q_NORMAL | LK.PL_Q_EXT_STATUS)
+function _yopen(
+    p::IxPred{_Y}, args::_Y...; flags=LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS
+)
     ld = p.db.ld
     fid = LK.PL_open_foreign_frame(ld)
     a = LK.PL_new_term_refs(ld, length(args))
@@ -195,8 +198,8 @@ end
 end
 
 # the API stubs' error (pl-fli.c:538, 547: fatalError's text; ENG3)
-const _Q_NO_ENV_REF = ErrorException("PL_new_term_ref(): No foreign environment")
-const _Q_NO_ENV_REFS = ErrorException("PL_new_term_refs(): No foreign environment")
+const _Q_NO_ENV_REF = "PL_new_term_ref(): No foreign environment"
+const _Q_NO_ENV_REFS = "PL_new_term_refs(): No foreign environment"
 
 @testset "cut keeps the bindings, close undoes them; after a deterministic last answer" begin
     db, p = _ydb()
@@ -218,8 +221,8 @@ const _Q_NO_ENV_REFS = ErrorException("PL_new_term_refs(): No foreign environmen
     @test _ynext(p[:g], qid) == 0 && kind(_yval(p[:g], a)) === VAR
     # (the stubs' text is upstream's fatalError text, pl-fli.c:538/547: swipl's Prolog side cannot reach
     # a stub without a foreign environment, so it is read from the source, not queried)
-    @test_throws _Q_NO_ENV_REF LK.PL_new_term_ref_api(ld)
-    @test_throws _Q_NO_ENV_REFS LK.PL_new_term_refs_api(ld, 2)
+    @test fatal_text(() -> LK.PL_new_term_ref_api(ld), ld) == _Q_NO_ENV_REF
+    @test fatal_text(() -> LK.PL_new_term_refs_api(ld, 2), ld) == _Q_NO_ENV_REFS
     # ENG3 (D-0379): the LD forms make no check (pl-fli.c:450-508) — they take the references at lTop,
     # as an internal port (unify_definition under PL_error) does while a frame is being filled
     t0 = ld.lTop
@@ -241,6 +244,7 @@ end
     X, A = _yv(101), _yv(1)
     ix_assertz!(pr, _yf(:oc, X, _yf(:f, X)))                    # oc(X, f(X)) called as oc(A, A)
     ld.prolog_flag_occurs_check = LK.OCCURS_CHECK_ERROR
+    LK.updateAlerted(ld)   # the refresh set_prolog_flag(occurs_check, _) runs (setOccursCheck): LD->slow_unify
     qid, a, fid = _yopen(pr, A, A; flags=LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS)
     @test _ynext(pr, qid) == LK.PL_S_EXCEPTION
     ex = LK.PL_exception(ld, qid)
@@ -262,6 +266,7 @@ end
     @test LK.PL_close_query(ld, qid) == 1
     LK.PL_close_foreign_frame(ld, fid)
     ld.prolog_flag_occurs_check = LK.OCCURS_CHECK_FALSE
+    LK.updateAlerted(ld)   # the refresh set_prolog_flag(occurs_check, _) runs (setOccursCheck): LD->slow_unify
 end
 
 @testset "the except arm: re-entering the run loop with an exception pending" begin
@@ -275,7 +280,7 @@ end
     LK.PL_raise_exception(ld, b)
     @test ld.exception_term == ld.exception_bin
     qid, a, fid = _yopen(p[:f], _yv(1); flags=LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS)
-    @test_throws _Q_NO_ENV_REF LK.PL_new_term_ref_api(ld)      # no foreign frame above the query's
+    @test fatal_text(() -> LK.PL_new_term_ref_api(ld), ld) == _Q_NO_ENV_REF      # no foreign frame above the query's
     # a foreign frame opened above the query's frame: the stub's check passes there (ENG3: the running
     # frame is set, the foreign frame is newer — fli_context > environment_frame, pl-fli.c:546)
     @test ld.environment_frame != 0
@@ -325,18 +330,16 @@ end
     LK.PL_close_foreign_frame(ld, fid)
 end
 
-@testset "an instruction the run loop does not run is refused by name; the query is closed" begin
-    # CHOSEN, not named (user, 2026-10-05): any declared instruction (pl-vmi.jl's table) outside the
-    # run loop's dispatch (`VMI_RUN`). It replaces the first instruction of a one-clause predicate's
+@testset "a word that is no instruction is refused; the query is closed" begin
+    # Every declared instruction (pl-vmi.jl's table) runs since S13REFUS2, so the refusal is reached by the first
+    # word past the table. It replaces the first instruction of a one-clause predicate's
     # code — after the clause is asserted, so nothing but the run loop reads it.
     notrun = [
         op for op in LK.code(0):LK.code(length(LK._CODE_TABLE) - 1) if
         !(LK.codeTable(op).name in LK.VMI_RUN)
     ]
-    isempty(notrun) && error(
-        "every declared instruction runs: this test has served its purpose — retire it"
-    )
-    op = first(notrun)
+    @test isempty(notrun)
+    op = LK.code(length(LK._CODE_TABLE))                # one past the last declared instruction
     # Twice: the second time with a ball PENDING when the query is abandoned (a Julia exception leaves the query
     # mid-step with an exception raised: `_abandon_query` clears it with `PL_clear_exception`, whose
     # `resumeAfterException` also resets the three bin slots and `exception.processing`; the exception term alone
@@ -349,7 +352,7 @@ end
             db.gd, db.ld, _yf(:r, _yv(1)), _yf(:f, _yv(1)), r.proc, LK.MODULE_user(db.gd)
         )
         LK.assertDefinition!(db.gd, r.def, cl, LK.CL_END)   # r(X) :- f(X).
-        cl.codes[1] = op                                    # …its first instruction, not run
+        cl.codes[1] = op                                    # …its first word, no instruction
         fid = LK.PL_open_foreign_frame(ld)
         a = LK.PL_new_term_ref(ld)
         if pending
@@ -365,7 +368,7 @@ end
         catch e
             e
         end
-        @test err isa LK.NotPortedError && occursin(String(LK.codeTable(op).name), err.what)
+        @test err isa ErrorException && occursin("is not a declared instruction", err.msg)
         @test ld.query == 0 && ld.lTop == qid && ld.nqueries == 0  # closed, its records dropped
         # the exception is cleared as PL_clear_exception does: nothing pending, the bin a variable again, not processing
         @test ld.exception_term == 0 && !ld.exception_processing
@@ -390,7 +393,7 @@ end
     ix_assertz!(p, pq(lk_gnd(Q, Rational{BigInt}(2, 3)), lk_sym(Q, :b)))
     pc = LK.Code(p.def.impl_clauses.first_clause.clause, 1)
     @test LK.decode(pc) == LK.H_MPQ
-    @test LK.arg1Key(pc) == (false, LK.word(0))
+    @test LK.arg1Key(p.db.gd, pc) == (false, LK.word(0))
     ans = vm_call(p, pq(mk_var(Q, UInt64(1)), mk_var(Q, UInt64(2))))
     @test [lk_name(child(t, 3)) for (t, _) in ans] == [:a, :b]
     @test [lk_value(child(t, 2)) for (t, _) in ans] == [1//3, 2//3]

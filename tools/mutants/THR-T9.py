@@ -63,8 +63,8 @@ MUTANTS = [
     dict(
         id='T9-M7 a join keeps the record (KILL b8 alias reuse, b9, T9 r01)',
         file=T,
-        old='        info.joining_by = 0\n        free_thread_info(gd, info)\n',
-        new='        info.joining_by = 0\n',
+        old='        end\n        free_thread_info(gd, info)\n    else\n',
+        new='        end\n    else\n',
     ),
     dict(
         id='T9-M8 the status exited/1 is read back as exception/1 (KILL b3, b4)',
@@ -111,8 +111,8 @@ MUTANTS = [
     dict(
         id='T9-M15 exitPrologThreads! visits a record whose local data is freed (KILL T9 r06 f)',
         file=T,
-        old='info !== nothing && info.thread_data !== nothing && i != me',
-        new='info !== nothing && i != me',
+        old='info !== nothing && info.thread_data !== nothing && i != me\n            st = info.status\n',
+        new='info !== nothing && i != me\n            st = info.status\n',
     ),
 ]
 

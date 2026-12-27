@@ -1,0 +1,56 @@
+s1 f(a,b,sig c)
+s2 [a,b,sig c]
+s3 b+sig c
+s4 {b,sig c}
+s5 f(b,sig g(b,sig h(c)))
+s6 f(a,b,|stop
+s7 [a,b,|stop
+s8 [a,b||stop
+s9 k(g(b,|stop
+s10 t{x:b,|stop
+s11 t{x:b,sig y:c}
+s12 b*|stop
+s13 f(d,t{x:1},[e])
+s14 f(a,b,c)
+s15 no
+s16 no
+s17 no-10
+s18 yes-10
+s19 7-1
+s20 8-1
+s21 oops
+s22 no
+s23 no+300-1
+s24 8-1
+s25 ano2-1
+s26 2-2
+s27 domain_error(spacing,no)
+s28 5-1
+q29 a
+q30 a
+q31 $VAR(3)
+q32 D
+q33 D
+q34 $VAR(3)
+q35 $VAR(3)
+q36 cyclic_term
+q37 E:domain_error(back_quotes,[])
+q38 E:domain_error(spacing,[])
+q39 [a,b,c,d|…]true
+q40 [a,b]false
+q41 f(a)FAIL
+q42 f(a)E:type_error(bool,foo)
+q43 f(a).6
+q44 - . end
+q45 E:instantiation_error
+q46 '`'
+q47 `a\`b`
+q48 {,(a,b)}
+q49 [|](a,[|](b,[]))
+q50 .(a,.(b,[]))
+q51 'a\x1\b'
+q52 'a\u0001b'
+q53 f(a, -1, -(1), -(1, 2))
+q54 abc…op
+q55 E:existence_error(procedure,s13w3_undefined/2)
+q56 E:domain_error(operator_priority,1201)

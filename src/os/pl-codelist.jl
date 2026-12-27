@@ -6,10 +6,57 @@
 # one-character atoms holds (`codes_or_chars_to_buffer`), which `PL_get_text` (src/os/pl-text.jl)
 # reads for `CVT_LIST` — so `term_to_atom(T, [0'a])` reads `a`.
 
+# PORT: pl-codelist.h INIT_SEQ_STRING
+# DIVERGES: the cells are positions of `ld.gstack`, 0 for the NULL of `allocGlobal` (its error raised). `allocGlobal`'s two halves are
+# written out: `ensureGlobalSpace(n, ALLOW_GC)`, a safe point (its callers are ruled in docs/g1gc_safe_points.md, Table B), and
+# `allocGlobalCells!`.
+"The room for a list of `n` codes or characters on the global stack: the position of its first cell, 0 after the error of a full stack (pl-codelist.h)."
+function INIT_SEQ_STRING(ld::PL_local_data, n::Int)::Int
+    ensureGlobalSpace(ld, n * 3, ALLOW_GC, :INIT_SEQ_STRING) || return 0   # G1-GC safe point: INIT_SEQ_STRING
+    return allocGlobalCells!(ld, n * 3)
+end
+
+# PORT: pl-codelist.h EXTEND_SEQ_CODES
+"Write the list cell of the code `c` at `p`, its tail the cell after it; the position of that one (pl-codelist.h)."
+@inline function EXTEND_SEQ_CODES(ld::PL_local_data, p::Int, c::Int)::Int
+    ld.gstack[p] = ld.functor_dot2                          # *p++ = FUNCTOR_dot2
+    ld.gstack[p + 1] = consInt(c)                           # *p++ = consInt(c)
+    ld.gstack[p + 2] = consPtr(p + 3, TAG_COMPOUND | STG_GLOBAL)    # *p = consCompound(p+1)
+    return p + 3                                            # p+1
+end
+
+# PORT: pl-codelist.h EXTEND_SEQ_CHARS
+"Write the list cell of the one-character atom of the code `c` at `p`, as `EXTEND_SEQ_CODES` does (pl-codelist.h)."
+@inline function EXTEND_SEQ_CHARS(ld::PL_local_data{T}, p::Int, c::Int)::Int where {T}
+    ld.gstack[p] = ld.functor_dot2                          # *p++ = FUNCTOR_dot2
+    ld.gstack[p + 1] = _atom_word!(ld, codeToAtom(T, c))    # *p++ = codeToAtom(c)
+    ld.gstack[p + 2] = consPtr(p + 3, TAG_COMPOUND | STG_GLOBAL)    # *p = consCompound(p+1)
+    return p + 3                                            # p+1
+end
+
+# PORT: pl-codelist.h CLOSE_SEQ_STRING
+"End the list from `p0` to before `p` with `[]`, or an unbound tail left in `tail` (not 0), and unify it with `term` (pl-codelist.h)."
+function CLOSE_SEQ_STRING(
+    ld::PL_local_data, p::Int, p0::Int, tail::term_t, term::term_t, l::term_t
+)::Bool
+    ld.slots[l + 1] = consPtr(p0, TAG_COMPOUND | STG_GLOBAL)        # setHandle(l, consCompound(p0))
+    p -= 1                                                  # p--
+    if tail != 0
+        ld.gstack[p] = word(0)                              # setVar(*p)
+        PL_unify(ld, l, term) || return false
+        ld.slots[tail + 1] = makeRefG(p)                    # setHandle(tail, makeRefG(p))
+        return true
+    else
+        ld.gstack[p] = ld.atom_nil_w                        # *p = ATOM_nil
+        return PL_unify(ld, l, term)
+    end
+end
+
 # PORT: pl-codelist.c codes_or_chars_to_buffer
 # DIVERGES: returns the text's bytes and the result, the bytes `nothing` where upstream returns
 # NULL: ISO Latin-1 bytes, or for `wide` the text in UTF-8 where upstream holds `pl_wchar_t` (the
-# term interface's texts are UTF-8); no buffer ring (`flags`: `BUF_*`). On the WORDS (f3b-5a):
+# term interface's texts are UTF-8); the buffer `flags` (`BUF_*`) name is taken and given back as upstream's, but the bytes
+# are a vector of their own (src/os/pl-buffer.jl). On the WORDS (f3b-5a):
 # `valHandle(l)`, `argTermP` + `deRef` as `_deref_loc`, the cycle test on the compound words, the
 # culprit its cell's position (`CVT_result`).
 """
@@ -19,7 +66,7 @@ The text the code list or character list `l` holds (pl-codelist.c), and the conv
 `wide`.
 """
 function codes_or_chars_to_buffer(
-    ld::PL_local_data{T}, l::term_t, wide::Bool
+    ld::PL_local_data{T}, l::term_t, flags::Int, wide::Bool
 )::Tuple{Union{Nothing, Vector{UInt8}}, CVT_result} where {T}
     result = CVT_result(CVT_ok, 0)
     lk, list, _ = _deref_loc(ld, -(l + 1))                  # word list = valHandle(l)
@@ -51,6 +98,7 @@ function codes_or_chars_to_buffer(
             return (nothing, result)
         end
     elseif lk == DU_WORD && list == ld.atom_nil_w           # isNil(list)
+        findBuffer(ld, flags)                               # return findBuffer(flags)
         return (UInt8[], result)
     else
         cb = lk == DU_CELL || lk == DU_ATTVAR               # canBind(list) (AV1b)
@@ -58,6 +106,7 @@ function codes_or_chars_to_buffer(
         return (nothing, result)
     end
 
+    fb = findBuffer(ld, flags)                              # b = findBuffer(flags)
     b = UInt8[]
     slow = list
     step_slow = true
@@ -80,6 +129,7 @@ function codes_or_chars_to_buffer(
             elseif c > 0xff
                 result.status = CVT_wide
             end
+            unfindBuffer(ld.fli, fb, flags)
             return (nothing, result)
         end
 
@@ -91,6 +141,7 @@ function codes_or_chars_to_buffer(
 
         lk, list, _ = _deref_loc(ld, valPtr(list) + 2)      # tail = argTermP(list, 1); deRef(tail)
         if list == slow                                     # cyclic: list = *tail; list == slow
+            unfindBuffer(ld.fli, fb, flags)
             result.status = CVT_nolist
             return (nothing, result)
         end
@@ -99,6 +150,7 @@ function codes_or_chars_to_buffer(
         end
     end
     if !(lk == DU_WORD && list == ld.atom_nil_w)            # !isNil(list)
+        unfindBuffer(ld.fli, fb, flags)
         cb = lk == DU_CELL || lk == DU_ATTVAR               # canBind(list) (AV1b)
         result.status = cb ? CVT_partial : CVT_nolist
         return (nothing, result)

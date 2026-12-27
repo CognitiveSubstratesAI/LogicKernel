@@ -108,10 +108,8 @@ MUTANTS = [
          new='''                cul[2] = i2                                # *c2 = i2
 '''),
     dict(id="PC-S3 the slow walk's undecided/incomparable replaces the fast result in every mode", file=P, targets=TS,
-         old='''            if mode == CMP_MODE_PARTIAL && cul isa Vector{Int}
-                (cul::Vector{Int})[1] = i1                 # *c1 = i1''',
-         new='''            if true
-                (cul::Vector{Int})[1] = i1                 # *c1 = i1'''),
+         old='            ) && cul isa Vector{Int}\n                (cul::Vector{Int})[1] = i1',
+         new='            ) && cul isa Vector{Int} || true\n                (cul::Vector{Int})[1] = i1'),
     dict(id="PC-S4 the slow walk's culprit pair is not stored", file=P, targets=TS,
          old='''                (cul::Vector{Int})[1] = i1                 # *c1 = i1
                 cul[2] = i2                                # *c2 = i2

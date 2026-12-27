@@ -31,6 +31,7 @@
 #              boot has no cached directory yet, and the template's (the directory the boot ran in) must not reach it.
 #              `statistics_errors` and `statistics_warnings` are the others: `GD->statistics` counts the messages THIS
 #              process printed (pl-error.c:1463-1467), so a new database starts both at 0, whatever the boot printed.
+#              `clauses_cgc_active`: the clause GC of the source, if one runs, is not the copy's, and nothing would ever clear the flag there.
 # Any field not named here is :deep.
 "How `copy_global_data` copies a `PL_global_data` field, when it is not a deep copy (`:streams`, `:reset`: see the comment above)."
 const GD_COPY_POLICY = (
@@ -40,12 +41,25 @@ const GD_COPY_POLICY = (
     ld_table=:streams,
     statistics_errors=:reset,        # GD->statistics: this process's printed messages
     statistics_warnings=:reset,
+    statistics_user_cputime=:reset,
+    statistics_indexes_created=:reset,
+    statistics_indexes_destroyed=:reset,
+    clauses_cgc_count=:reset,        # GD->clauses: this process's clause GC runs (MISC3)
+    clauses_cgc_reclaimed=:reset,
+    clauses_cgc_time=:reset,
+    clauses_cgc_active=:reset,       # no clause GC runs in a new database (S13GCT9)
+    os_myhome=:reset, os_fred=:reset,    # pl-os.c expandVars: the homes this process asked for
     paths_CWDdir=:reset              # pl-os.c:989, :1864-1866 at cbf4e189
 )
 
 "The start-up value of each `:reset` field of `GD_COPY_POLICY`, as `setupProlog` (src/pl-setup.jl) passes it to the constructor."
 # paths_CWDdir "" = none (src/pl-setup.jl `paths.CWDdir: none until the first PL_cwd`); the message counts 0
-const GD_COPY_RESET = (paths_CWDdir="", statistics_errors=0, statistics_warnings=0)
+const GD_COPY_RESET = (
+    paths_CWDdir="", statistics_errors=0, statistics_warnings=0, clauses_cgc_count=0,
+    clauses_cgc_reclaimed=0, clauses_cgc_time=0.0, clauses_cgc_active=false,
+    statistics_user_cputime=0.0, statistics_indexes_created=0,
+    statistics_indexes_destroyed=0, os_myhome=nothing, os_fred=nothing
+)
 
 # The copy of one stream table: empty, and the same shape. `x` is the template's field.
 function _copy_stream_free(x::AbstractVector)
@@ -55,9 +69,170 @@ function _copy_stream_free(x::AbstractVector)
     return copy(x)
 end
 
+# ORIGINAL: LK-ONLY — the same for a table of blocks: `copy` of it would be a `Vector`.
+function _copy_stream_free(x::module_blocks{M})::module_blocks{M} where {M}
+    y = module_blocks{M}()
+    for s in _copy_stream_free(collect(x))          # the check of the method above
+        push!(y, s)
+    end
+    return y
+end
+
 function _copy_stream_free(x::AbstractDict)
     isempty(x) || error("copy_global_data: the template holds an open stream")
     return typeof(x)()
+end
+
+# The record of thread 1 names the main engine once `_set_main_engine!` (src/pl-thread.jl) entered it. The engine belongs to the
+# source: a copy made without this method would hold a second engine, and through its `gd` field a second database. The
+# record of the copy holds none, as a new database's (`initPrologThreads!`), and the copy's own first engine is entered by the
+# same function. Only the copy is written: the source is read, never changed, so a copy that throws leaves nothing to put back and
+# a thread that reads the source's record meanwhile finds its engine. The value `nothing` cannot be seeded into `stay` for the
+# engine instead: `Base.deepcopy_internal` asserts that the copy of an object has the object's type.
+@generated function Base.deepcopy_internal(info::PL_thread_info{T}, stay::IdDict) where {T}
+    fills = Expr[]
+    for (f, ft) in zip(fieldnames(info), fieldtypes(info))
+        f in (:access_atom_table, :access_atom_bucket) && continue      # atomic; no thread reads the copy's atom table (S13T3B)
+        v = :(Base.deepcopy_internal(getfield(info, $(QuoteNode(f))), stay)::$ft)
+        f === :thread_data && (v = :(info.pl_tid == 1 ? nothing : $v))
+        push!(fills, :(setfield!(y, $(QuoteNode(f)), $v)))
+    end
+    return quote
+        haskey(stay, info) && return stay[info]::PL_thread_info{T}
+        y = PL_thread_info{T}(
+            info.pl_tid, 0, false, false, false, false, 0, 0, 0, nothing, nothing, nothing,
+            nothing
+        )
+        stay[info] = y                                  # first: an object of the record may name the record
+        $(fills...)
+        return y
+    end
+end
+
+"Whether `info` is the record of the collector thread of the thread table `ts`: starting, running, or ended and not yet joined."
+function _is_collector(ts::thread_state{T}, info::PL_thread_info{T})::Bool where {T}
+    info.pl_tid > 1 || return false
+    (info.pl_tid == ts.gc_id || info.cancel === cancelGCThread) && return true
+    alias = info.alias                                  # GCmain attaches as `gc` before it sets `gc_id`
+    return ts.gc_starting && alias !== nothing && sym_text(alias::T) == "gc"
+end
+
+"Enter an UNUSED record in `stay` for the collector's record of `ts`; the records entered."
+function _stand_in_collector!(
+    ts::thread_state{T}, stay::IdDict
+)::Vector{PL_thread_info{T}} where {T}
+    gone = PL_thread_info{T}[]
+    for info in ts.infos
+        if info !== nothing && _is_collector(ts, info)
+            stand = PL_thread_info{T}(
+                info.pl_tid, 0, false, false, false, false, 0, PL_THREAD_UNUSED, 0,
+                nothing, nothing, nothing, nothing
+            )
+            stay[info] = stand
+            push!(gone, stand)
+        end
+    end
+    return gone
+end
+
+"Take the records `gone` out of the thread table `y`: the slot, which is free for the next thread, the alias, the handle's link and `highest_id`, as `free_thread_info` does."
+function _drop_collector!(
+    y::thread_state{T}, gone::Vector{PL_thread_info{T}}
+)::Nothing where {T}
+    for stand in gone
+        y.infos[stand.pl_tid] = nothing
+        push!(y.free, stand.pl_tid)                 # GD->thread.free
+        for (k, tid) in collect(y.thread_table)
+            tid == stand.pl_tid && delete!(y.thread_table, k)
+        end
+        for th in y.handles
+            th === nothing && continue
+            h = th::thread_handle{T}
+            h.info === stand && (h.info = nothing)
+        end
+    end
+    isempty(gone) && return nothing
+    while y.highest_id > 1 && y.infos[y.highest_id] === nothing
+        y.highest_id -= 1
+    end
+    return nothing
+end
+
+# A COPY STARTS WITHOUT A COLLECTOR THREAD (S13GCT9). `GCmain` runs one task on one database; the copy has no such task, so it must not say
+# it has one: a `gc_id` or a `gc_starting` taken over would send every later request to a thread that is not there. The copy gets
+# its own request mutex and condition, no request, no id, and what `free_thread_info` leaves of an ended thread: an empty slot in the free list, no
+# alias, `highest_id` lowered. The collector's local data names the source database, so its record must not be copied: it is entered in
+# `stay` as an UNUSED record without data, which stands for it wherever the copy names it, and the thread handles let go of it. The local
+# data that awaits its free (`ld_free_list`) and the engines of the host (`host_engines`) are the source's for the same reason. A collector that waits for a request holds none of the
+# locks; as with every other thread, the caller must not copy a database that a thread is changing.
+# The constant fields are filled in place (first the objects enter `stay`: the queue table's hook names `queue_refs`), the others set.
+@generated function Base.deepcopy_internal(ts::thread_state{T}, stay::IdDict) where {T}
+    seeds = Expr[]
+    fills = Expr[]
+    for (f, ft) in zip(fieldnames(ts), fieldtypes(ts))
+        q = QuoteNode(f)
+        if isconst(ts, f)
+            push!(seeds, :(stay[getfield(ts, $q)] = getfield(y, $q)))
+            f in (:ld_free_list, :host_engines) && continue
+            if ft <: Union{Vector, module_blocks}
+                push!(
+                    fills,
+                    quote
+                        empty!(getfield(y, $q))
+                        for x in getfield(ts, $q)
+                            push!(
+                                getfield(y, $q),
+                                Base.deepcopy_internal(x, stay)::$(eltype(ft))
+                            )
+                        end
+                    end
+                )
+            elseif ft <: Dict
+                isbitstype(valtype(ft)) || valtype(ft) === Symbol ||
+                    error("deepcopy_internal(thread_state): the values of $f are not plain")
+                push!(
+                    fills,
+                    quote
+                        for (k, v) in getfield(ts, $q)      # plain keys and values
+                            getfield(y, $q)[k] = v
+                        end
+                    end
+                )
+            end                                             # a lock or a condition: the new one stays
+        elseif Base.isfieldatomic(ts, f)
+            push!(fills, :(setfield!(y, $q, getfield(ts, $q, :acquire)::$ft, :release)))
+            isbitstype(ft) || error("deepcopy_internal(thread_state): the @atomic $f is not plain")
+        elseif !(f in (:gc_id, :gc_starting, :gc_initialized, :gc_requests))
+            push!(
+                fills,
+                :(setfield!(y, $q, Base.deepcopy_internal(getfield(ts, $q), stay)::$ft))
+            )
+        end
+    end
+    return quote
+        haskey(stay, ts) && return stay[ts]::thread_state{T}
+        y = thread_state{T}()
+        stay[ts] = y
+        $(seeds...)
+        gone = _stand_in_collector!(ts, stay)
+        $(fills...)
+        _drop_collector!(y, gone)
+        return y
+    end
+end
+
+# `statistics(threads)` is `threads_created` less `threads_finished`: a collector that runs in the source is, for the copy, a thread that ended.
+"Count the collector `gd` runs, which its copy `y` left out, as ended in `y`; `y`."
+function _collector_left_out!(
+    gd::PL_global_data{T}, y::PL_global_data{T}
+)::PL_global_data{T} where {T}
+    ts = gd.thread
+    for info in ts.infos
+        if info !== nothing && _is_collector(ts, info) && info.thread_data !== nothing
+            y.statistics_threads_finished += 1
+        end
+    end
+    return y
 end
 
 """
@@ -71,21 +246,27 @@ field in the struct's order, each by its policy, so the copy follows the struct.
     names = fieldnames(gd)
     types = fieldtypes(gd)
     args = Expr[]
-    for (f, ft) in zip(names, types)
+    for (i, (f, ft)) in enumerate(zip(names, types))
         policy = get(GD_COPY_POLICY, f, :deep)
+        # an `@atomic` field (THR-LS1c: `_generation`) is read with an explicit order
+        field_read = if Base.isfieldatomic(gd, i)
+            :(getfield(gd, $(QuoteNode(f)), :acquire))
+        else
+            :(getfield(gd, $(QuoteNode(f))))
+        end
         if policy === :streams
-            push!(args, :(_copy_stream_free(getfield(gd, $(QuoteNode(f))))::$ft))
+            push!(args, :(_copy_stream_free($field_read)::$ft))
         elseif policy === :reset
             push!(args, :($(getfield(GD_COPY_RESET, f))::$ft))     # the start-up value, a literal of the field's type
         elseif policy === :deep
-            push!(args, :(Base.deepcopy_internal(getfield(gd, $(QuoteNode(f))), stay)::$ft))
+            push!(args, :(Base.deepcopy_internal($field_read, stay)::$ft))
         else
             error("copy_global_data: field $f has the unknown policy $policy")
         end
     end
     return quote
         stay = IdDict()   # deepcopy_internal's own stack-dict type (`deepcopy` makes it so)
-        PL_global_data{T}($(args...))
+        _collector_left_out!(gd, PL_global_data{T}($(args...)))
     end
 end
 
@@ -97,11 +278,12 @@ end
 mutable struct gd_template_registry
     const lock::ReentrantLock
     const templates::Dict{DataType, PL_global_data}
+    const traditional::Dict{DataType, PL_global_data}       # those of `--traditional`
 end
 
 # a registry per process, allowlisted in tools/lint_globals.jl (a comment: a docstring would keep a second binding to the value)
 const _GD_TEMPLATES = gd_template_registry(
-    ReentrantLock(), Dict{DataType, PL_global_data}()
+    ReentrantLock(), Dict{DataType, PL_global_data}(), Dict{DataType, PL_global_data}()
 )
 
 """
@@ -139,7 +321,30 @@ A new database state: a copy of the template of `T` (`gd_template`), which this 
 PL_global_data_from_template(::Type{T}, build::F) where {T, F} =
     copy_global_data(gd_template(T, build))
 
-PL_global_data_from_template(::Type{T}) where {T} = copy_global_data(gd_template(T))
+PL_global_data_from_template(::Type{T}) where {T} =
+    _init_encoding_flag!(copy_global_data(gd_template(T)), process_encoding())
+
+# ORIGINAL: pl-prologflag.c:2778 (initPrologFlags) defines the flag `encoding` in every process from `LD->encoding`, which follows the
+# locale. The template's is the `utf8` of the engine that booted it, so a copy gets the process's when that is another.
+"Set the flag `encoding` of the new database `gd` to the name of `enc`, the default encoding of the process."
+function _init_encoding_flag!(gd::PL_global_data{T}, enc::IOENC)::PL_global_data{T} where {T}
+    enc == ENC_UTF8 || setPrologFlag(gd, "encoding", FT_ATOM, encoding_name(enc))
+    return gd
+end
+
+# ORIGINAL: upstream reads `--traditional` before it makes its one `GD` (pl-init.c:1194, before setupProlog), so the option is a property
+# of the database. Here the two kinds have a template each; this one is booted at its first request only.
+"A new database of term type `T` as `swipl --traditional` makes it: a copy of the traditional template."
+function traditional_global_data(::Type{T})::PL_global_data{T} where {T}
+    reg = _GD_TEMPLATES
+    lock(reg.lock)
+    t = try
+        get!(() -> boot_global_data(T, true), reg.traditional, T)::PL_global_data{T}
+    finally
+        unlock(reg.lock)
+    end
+    return _init_encoding_flag!(copy_global_data(t), process_encoding())
+end
 
 "Whether the template of term type `T` has been built in this process (`gd_template`)."
 function gd_template_built(::Type{T})::Bool where {T}
@@ -158,6 +363,7 @@ function reset_gd_templates!()::Nothing
     lock(reg.lock)
     try
         empty!(reg.templates)
+        empty!(reg.traditional)
     finally
         unlock(reg.lock)
     end
@@ -198,7 +404,7 @@ function drop_boot_autoimports!(gd::PL_global_data{T})::Int where {T}
             def = p.definition
             (def.module_ == m.index || p.flags != 0) && continue
             vis::Union{Nothing, Procedure{T}} = nothing
-            for s in m.supers                                      # autoImport's search, in its order
+            for s in (@atomic :acquire m.supers)                                      # autoImport's search, in its order
                 vis = visibleProcedure(gd, def.name, def.arity, gd.modules[s])
                 vis !== nothing && break                           # goto found
             end
@@ -209,6 +415,7 @@ function drop_boot_autoimports!(gd::PL_global_data{T})::Int where {T}
             odef = p.definition
             delete!(m.procedures, k)
             p.definition = lookupProcedure(odef.name, odef.arity, m).definition   # the loader's fresh resolution
+            m.code_size -= SIZEOF_PROC - SIZEOF_DEFINITION         # the procedure was counted when it was first made
             m.procedures[k] = p                                    # the same procedure object, its own definition
             unshareDefinition(odef)
             n += 1

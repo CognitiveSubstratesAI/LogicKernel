@@ -1,6 +1,5 @@
-# ORIGINAL: S13SG1 — the records, character maps and content-model engine of packages/sgml; upstream tests them only
-# through the parser (packages/sgml/test_sgml.pl), which is a later step. At the join the joined tree's version of this
-# file, which also tests the name space lookup (xmlns.jl), takes the units added here (S13LEAFM2, S13LEAFM3). Term-free.
+# ORIGINAL: S13SG1 — the records, character maps, content-model engine and name space lookup of packages/sgml; upstream tests
+# them only through the parser (packages/sgml/test_sgml.pl), which is a later step. Term-free.
 # test/library/test_s13sg1.jl. Expected values are read from the C at 8161f403ecdb; the line numbers are theirs.
 using Test, LogicKernel
 const LK = LogicKernel
@@ -229,6 +228,39 @@ end
         @test map(LK.IS_HTML5_DIALECT, ds) ==
             (false, false, true, false, true, false, false)
         @test map(LK.IS_XML_DIALECT, ds) == (false, false, false, true, true, true, true)
+    end
+
+    @testset "name spaces (xmlns.c 80-110)" begin
+        function ns(name)
+            x = LK.xmlns()
+            x.name = name
+            return x
+        end
+        s1, s2 = LK.dtd_symbol(), LK.dtd_symbol()
+        p = LK.dtd_parser{Nothing}()
+        @test !p.on_begin_element && !p.on_xmlns                # DIVERGES (pinned): flags for the callbacks
+        @test LK.xmlns_find(p, s1) === nothing
+        outer, inner, parsers, dflt = ns(s1), ns(s1), ns(s2), ns(nothing)
+        parsers.next = dflt
+        p.xmlns = parsers
+        parent, child = LK.sgml_environment(), LK.sgml_environment()
+        child.parent = parent
+        parent.xmlns = outer
+        p.environments = child
+        @test LK.xmlns_find(p, s1) === outer
+        child.xmlns = inner
+        @test LK.xmlns_find(p, s1) === inner
+        @test LK.xmlns_find(p, s2) === parsers
+        @test LK.xmlns_find(p, nothing) === dflt
+        colon = UInt32(':')
+        local_of(s) =
+            (r=LK.isxmlns(_sg_text(s), colon); r === nothing ? nothing : collect(r))
+        @test local_of("xmlns") == UInt32[]
+        @test local_of("xmlns:ab") == _sg_text("ab")
+        @test local_of("xmlns:") == UInt32[]
+        @test local_of("xmlnsab") === nothing
+        @test local_of("xml") === nothing
+        @test local_of("ymlns") === nothing
     end
 
     @testset "the enumerators, in the order of dtd.h and parser.h" begin

@@ -126,11 +126,10 @@ function stripostfix(s::AbstractVector{UInt8}, e::AbstractVector{UInt8})::Bool
 end
 
 # PORT: pl-string.c wstolower
-# DIVERGES: `PL_tolower` is `_pl_tolower` (src/pl-prims.jl: Julia's simple case mapping stands in for the Unicode table).
 "Lowercase the first `len` wide characters of `w`, in place (pl-string.c `wstolower`)."
 function wstolower(w::AbstractVector{Cwchar_t}, len::Int)::Nothing
     for i in 1:len
-        w[i] = Cwchar_t(_pl_tolower(Int(w[i])))
+        w[i] = Cwchar_t(PL_tolower(Int(w[i])))
     end
     return nothing
 end
@@ -144,8 +143,8 @@ function int_mbscoll(s1::AbstractVector{UInt8}, s2::AbstractVector{UInt8}, icase
     l2 = _c_strlen(s2)
     c1 = UInt8[view(s1, 1:l1); 0x00]
     c2 = UInt8[view(s2, 1:l2); 0x00]
-    w1 = Vector{Cwchar_t}(undef, l1 + 1)
-    w2 = Vector{Cwchar_t}(undef, l2 + 1)
+    w1 = zeros(Cwchar_t, l1 + 1)                            # zeros: `wstolower` below runs past the characters written
+    w2 = zeros(Cwchar_t, l2 + 1)
     mbs = zeros(UInt8, 16)                                  # mbstate_t, memset to 0
     p1 = Ref{Ptr{UInt8}}()
     p2 = Ref{Ptr{UInt8}}()

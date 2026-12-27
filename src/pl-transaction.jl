@@ -19,7 +19,6 @@
 #   * `acquire_clause`/`release_clause`/`tr_erased_no` — no reference counts: a clause the tables hold stays alive in the
 #     tables; `transaction_visible_clause` always looks the clause up in the tables where upstream skips that when
 #     `tr_erased_no` is 0, the same answer.
-#   * the mutex argument of `$transaction/3` — no mutex table (the kernel has one thread, pl-mutex.jl).
 #   * the debug predicate `pred_generations/1` (`O_DEBUG`): the oracle's release build has none (see `PL_predicates_from_transaction`).
 
 # allow-new-artifact: a port of src/pl-transaction.c, read with git show at the pin 18168e629eab (the reference corpus is the pin)
@@ -188,28 +187,37 @@ function retract_clause_gen(clause::Clause{T}, generation::gen_t)::Nothing where
 end
 
 # PORT: pl-transaction.c transaction_commit
-# DIVERGES: no `L_GENERATION` lock and no `MEMORY_RELEASE` (one thread); the debug messages are not kept; the branches
-# for `GEN_NESTED_RETRACT` and the erased clause do the same here (no `tr_erased_no` to decrement).
+# (pl-transaction.c:302-359 at the pin) The commit runs under `L_GENERATION` (pl-transaction.c:308-343), a try/finally (DIVERGES,
+# forced: a Julia exception inside it would leave the C lock held); the final `MEMORY_RELEASE(); GD->_generation = ...` is a
+# release store. DIVERGES: the two `MEMORY_RELEASE()` between a clause's `erased` and `created` writes are left out (the clause
+# generations are plain fields; path to close: atomic clause generations, a later THR step); the debug messages are not kept;
+# the branches for `GEN_NESTED_RETRACT` and the erased clause do the same here (no `tr_erased_no` to decrement).
 "Make the changes of the outermost transaction global, from one new generation of the database on (pl-transaction.c)."
 function transaction_commit(gd::PL_global_data{T}, ld::PL_local_data{T})::Bool where {T}
     tr = ld.transaction
     clauses = tr.clauses
     if clauses !== nothing
-        gen_commit = global_generation(gd) + 1
-        for (cl, lgen) in clauses
-            if IS_ASSERT_GEN(lgen)
-                if (cl.flags & CL_ERASED) == 0
-                    cl.generation_erased = GEN_MAX
-                    cl.generation_created = gen_commit
+        PL_LOCK(gd, L_GENERATION)
+        gen_commit = gen_t(0)
+        try
+            gen_commit = global_generation(gd) + 1
+            for (cl, lgen) in clauses
+                if IS_ASSERT_GEN(lgen)
+                    if (cl.flags & CL_ERASED) == 0
+                        cl.generation_erased = GEN_MAX
+                        cl.generation_created = gen_commit
+                    else
+                        cl.generation_erased = GEN_TR_ASSERT_ERASE
+                        cl.generation_created = GEN_TR_ASSERT_ERASE
+                    end
                 else
-                    cl.generation_erased = GEN_TR_ASSERT_ERASE
-                    cl.generation_created = GEN_TR_ASSERT_ERASE
+                    retract_clause_gen(cl, gen_commit)
                 end
-            else
-                retract_clause_gen(cl, gen_commit)
             end
+            @atomic :release gd._generation = gen_commit
+        finally
+            PL_UNLOCK(gd, L_GENERATION)
         end
-        gd._generation = gen_commit
 
         for (cl, lgen) in clauses
             if !IS_ASSERT_GEN(lgen)
@@ -356,13 +364,12 @@ end
 # ── the Prolog connection (TX1b) ────────────────────────────────────────────────────────────────
 
 # PORT: pl-transaction.c transaction
-# DIVERGES: `constraint` is 0 for upstream's NULL and `lock` is not examined (no mutex table, see the header). The tables'
+# DIVERGES: `constraint` and `lock` are 0 for upstream's NULL. The tables'
 # trail (`table_trail`: TAB1 TB9) is saved, merged and rolled back where upstream does; when `announce_updates` fails after the
 # merge, `tr.table_trail` still names the merged trail, now empty (upstream's names the freed one): the parent's trail rolls
 # its answers back. The outermost transaction
 # does not set `LD->transaction.flags` (upstream's does not either, pl-transaction.c:620-630): `bulk(true)` there only
-# makes the commit announce the updates. The thread id of the generation space is 1 (`int tid = 1`, the form of the
-# source without threads; swipl's main thread is 1 too).
+# makes the commit announce the updates.
 """
     transaction(gd, ld, goal, constraint, lock, flags) -> Bool
 
@@ -447,7 +454,12 @@ function transaction(
         tr.id = parent.id
         tr.flags = parent.flags
     else
-        tid = gen_t(1)                                      # int tid = 1: no threads
+        tid = gen_t(PL_thread_self(ld))                     # each thread has its own generation space
+        mutex::Union{Nothing, pl_mutex{T}} = nothing
+        if lock != 0
+            mutex = get_mutex(ld, lock, true)
+            mutex === nothing && return false
+        end
         tr.gen_start = global_generation(gd)
         tr.gen_base = GEN_TRANSACTION_BASE + tid * GEN_TRANSACTION_SIZE
         tr.gen_max = tr.gen_base + GEN_TRANSACTION_SIZE - gen_t(6)
@@ -455,9 +467,16 @@ function transaction(
         tr.id = goal
         rc = callProlog(gd, ld, 0, goal, PL_Q_PASS_EXCEPTION)
         if rc && (flags & TR_TRANSACTION) != 0
+            locked = false
             if constraint != 0
-                tr.gen_start = global_generation(gd)
-                rc = callProlog(gd, ld, 0, constraint, PL_Q_PASS_EXCEPTION)
+                if mutex !== nothing                        # TR_LOCK()
+                    rc = PL_mutex_lock(ld, mutex)
+                    locked = rc
+                end
+                if rc
+                    tr.gen_start = global_generation(gd)
+                    rc = callProlog(gd, ld, 0, constraint, PL_Q_PASS_EXCEPTION)
+                end
             end
             if rc && (flags & TR_BULK) != 0
                 updates = transaction_updates(gd, ld)
@@ -465,7 +484,9 @@ function transaction(
             end
             if rc
                 rc = transaction_commit_tables(ld) && transaction_commit(gd, ld)
+                locked && PL_mutex_unlock(ld, mutex::pl_mutex{T})
             else
+                locked && PL_mutex_unlock(ld, mutex::pl_mutex{T})
                 tr.generation = 0                           # avoid recording the rollback
                 transaction_discard(gd, ld)
                 transaction_rollback_tables(ld)
@@ -490,7 +511,7 @@ end
 "The options of `\$transaction/2`: `bulk(Bool)` (pl-transaction.c)."
 const transaction_options = (PL_option_t(:bulk, OPT_BOOL),)
 
-# PORT: pl-transaction.c transaction as pl_transaction2_va
+# PORT: pl-transaction.c $transaction as pl_transaction2_va
 # (PRED_IMPL("$transaction", 2, transaction, PL_FA_TRANSPARENT), pl-transaction.c:677-691)
 "`'\$transaction'(:Goal, +Options)`: run `Goal` in a transaction, `bulk(true)` raising the events at the commit (pl-transaction.c)."
 function pl_transaction2_va(
@@ -508,7 +529,7 @@ function pl_transaction2_va(
     return transaction(_query_gd(ld), ld, A1, 0, 0, flags) ? FTRUE : FFALSE
 end
 
-# PORT: pl-transaction.c transaction as pl_transaction3_va
+# PORT: pl-transaction.c $transaction as pl_transaction3_va
 # (PRED_IMPL("$transaction", 3, transaction, PL_FA_TRANSPARENT), pl-transaction.c:692-697)
 "`'\$transaction'(:Goal, :Constraint, +Mutex)`: run `Goal` and then `Constraint` in a transaction (pl-transaction.c)."
 function pl_transaction3_va(

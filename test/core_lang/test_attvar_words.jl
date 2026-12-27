@@ -76,16 +76,17 @@ function _aw_binds(ld, f)::Bool
     ok =
         r === true && ld.gstack[av] != w && !LK.isAttVar(ld.gstack[av]) &&
         ld.gstack[h] != 0 &&
-        (ld.alerted & LK.ALERT_WAKEUP) != 0 && ld.exception_term == 0
+        ((@atomic :monotonic ld.alerted) & LK.ALERT_WAKEUP) != 0 && ld.exception_term == 0
     LK.Undo!(ld, m)
     LK.updateAlerted(ld)
-    return ok && ld.gstack[h] == 0 && ld.gstack[h + 1] == 0 && ld.alerted == 0
+    return ok && ld.gstack[h] == 0 && ld.gstack[h + 1] == 0 &&
+           (@atomic :monotonic ld.alerted) == 0
 end
 
 "A new term reference whose cell is turned into an attributed variable: `(t, attvar position)`."
 function _aw_ref_attvar!(ld)
     t = LK.PL_new_term_ref(ld)
-    return t, _aw_attvar!(ld, LK.unRef(ld.slots[t + 1]))
+    return t, _aw_attvar!(ld, LK._slot_new_var!(ld, t + 1))
 end
 
 @testset "emptyStacks: the wakeup list's head and tail, PERMANENT unbound cells after the exception's" begin
@@ -130,8 +131,8 @@ end
     @test LK._deref_loc(ld, c)[1] == LK.DU_VALUE
     @test LK._argp_deref_word(ld, LK.argp_t{_R}(LK.ARGP_GLOBAL, c, ld.placeholder)) ==
         (LK.DREF_TERM, LK.word(0))
-    # the slot branch (audit D-0150 item 4): `SLOT_VALUE` and a value-table word are DREF_TERM; an unwritten
-    # slot (0) or a word of no known kind raises, where both were DREF_TERM before
+    # the slot branch (audit D-0150 item 4): `SLOT_VALUE` and a value-table word are DREF_TERM; a word of no
+    # known kind raises; an unbound slot (0) is a local variable, its location (S13LV2)
     s = LK.PL_new_term_ref(ld)
     sa = LK.argp_t{_R}(LK.ARGP_SLOT, s, ld.placeholder)
     ld.slots[s + 1] = LK._vword!(ld, _rg("s"))
@@ -139,7 +140,7 @@ end
     ld.slots[s + 1] = LK.SLOT_VALUE
     @test LK._argp_deref_word(ld, sa) == (LK.DREF_TERM, LK.word(0))
     ld.slots[s + 1] = LK.word(0)
-    @test _aw_raises(() -> LK._argp_deref_word(ld, sa), "slot word")
+    @test LK._argp_deref_word(ld, sa) == (LK.DREF_CELL, reinterpret(LK.word, -(s + 1)))
     ld.slots[s + 1] = _aw_bogus()
     @test _aw_raises(() -> LK._argp_deref_word(ld, sa), "slot word")
     ld.slots[s + 1] = LK.makeRefG(c)                               # written again: a reference
@@ -351,12 +352,12 @@ end
     @test (ld.gstack[q] & LK.MARK_MASK) == 0                               # unmarked again
     # codes_or_chars_to_buffer: a partial list, never "no list", never a value-table read
     pvm = LK.PutVarMap()
-    _, r0 = LK.codes_or_chars_to_buffer(ld, t, false)
+    _, r0 = LK.codes_or_chars_to_buffer(ld, t, LK.BUF_STACK, false)
     @test r0.status == LK.CVT_partial                                      # pl-codelist.c:89 canBind(list)
     l1 = LK.PL_new_term_ref(ld)
     LK.putSlotValue!(ld, l1 + 1, _rlist(_rv(1)), pvm)                      # [Attvar]
     a1 = _aw_attvar!(ld, _aw_arg_cell(ld, l1, 1))
-    b1, r1 = LK.codes_or_chars_to_buffer(ld, l1, false)
+    b1, r1 = LK.codes_or_chars_to_buffer(ld, l1, LK.BUF_STACK, false)
     @test b1 === nothing && r1.status == LK.CVT_partial && r1.culprit == a1   # :76 canBind(*arg)
     l2 = LK.PL_new_term_ref(ld)
     LK.putSlotValue!(ld, l2 + 1, _rlist(_rg(97), _rv(2)), pvm)             # [0'a, Attvar]
@@ -365,12 +366,12 @@ end
     k2, _, p2 = LK._deref_loc(ld, LK.valPtr(tw2) + 1)
     @test k2 == LK.DU_CELL
     a2 = _aw_attvar!(ld, p2)
-    b2, r2 = LK.codes_or_chars_to_buffer(ld, l2, false)
+    b2, r2 = LK.codes_or_chars_to_buffer(ld, l2, LK.BUF_STACK, false)
     @test b2 === nothing && r2.status == LK.CVT_partial && r2.culprit == a2   # :120 canBind(*arg)
     l3 = LK.PL_new_term_ref(ld)
     LK.putSlotValue!(ld, l3 + 1, _rcons(_rg(97), _rv(3)), pvm)             # [0'a|Attvar]
     _aw_attvar!(ld, _aw_arg_cell(ld, l3, 2))
-    b3, r3 = LK.codes_or_chars_to_buffer(ld, l3, false)
+    b3, r3 = LK.codes_or_chars_to_buffer(ld, l3, LK.BUF_STACK, false)
     @test b3 === nothing && r3.status == LK.CVT_partial                    # :164 canBind(list)
     # evalExpression's default (pl-arith.c:1061, ERR_PTR_TYPE): an instantiation error, as swipl answers
     # `put_attr(X, a, 1), Y is X` and `… Y is X + 1` (probed at 10.1.19)

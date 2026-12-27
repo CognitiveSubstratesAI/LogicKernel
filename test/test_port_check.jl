@@ -202,6 +202,19 @@ const NOT_A_MARKER = \"\"\"
     )
 end
 
+# the NEW_AT_TARGET rows whose marker (file, name, upstream base name) is in the scanned files: the one extractor
+_pc_marked_rows(files, rows) = [
+    (k.file, k.name) for k in rows if any(
+        f ->
+            f.rel == k.file &&
+            any(
+                m -> m.name == k.name && m.upstream_base == basename(k.upstream),
+                f.markers
+            ),
+        files
+    )
+]
+
 _pc_codes(vs) = sort!([
     let p = split(v)
         (p[1], basename(rstrip(split(p[2], ":")[1], '/')))
@@ -215,6 +228,13 @@ _pc_codes(vs) = sort!([
         isempty(r.violations) ||
             foreach(v -> println(stderr, "  port_check: ", v), r.violations)
         @test isempty(r.violations)
+        # where the upstream names were looked up, exactly the listed names whose marker is in the tree are reported as new
+        # (the table is one for every branch: each tree carries its own subset of its markers); one extractor, both sides non-empty
+        if "swipl-devel" in r.existence_checked
+            marked = _pc_marked_rows(r.files, NEW_AT_TARGET)
+            @test !isempty(marked) && !isempty(r.new_at_target)
+            @test length(r.new_at_target) == length(marked)
+        end
         isempty(r.existence_checked) &&
             @info "port_check: no upstream checkout here — structure and inventory checked, upstream existence NOT (checked on local runs with ~/dev-zone/swipl-devel)"
         # M1: with every checkout the headers name, the coverage block WAS compared — not skipped
@@ -400,6 +420,16 @@ _pc_codes(vs) = sort!([
             @test !isempty(moved) && all(c -> c[1] == "PIN-MISMATCH", moved)
             write(pinfile, "version: 1.0.0\ncommit: $("f"^40)\nsync-from: $full\n")
             @test isempty(port_check(root; upstream_dirs=dirs).violations)
+            # port_check runs the packages' pins (D-1644 item 4): one wrong header under packages/ is its violation
+            write(pinfile, "version: 1.0.0\ncommit: $full\nfoo: $("a"^40)\n")
+            _pc_write(
+                root,
+                "packages/foo/a.jl",
+                "# UPSTREAM: swipl-devel packages/foo/a.c @ $("b"^12)\n"
+            )
+            @test _pc_codes(port_check(root; upstream_dirs=dirs).violations) ==
+                [("PACKAGE-COMMIT-MISMATCH", "a.jl")]
+            rm(joinpath(root, "packages"); recursive=true)
             rm(pinfile)
             inv = read(joinpath(root, "docs/port_inventory.md"), String)
             @test occursin("`src/pl-fake.jl` | 6 |", inv)      # struct, const, enum, macro count
@@ -413,6 +443,61 @@ _pc_codes(vs) = sort!([
             # the rename also drops the code graph's edge (orig.jl uses `compareFoo`)
             @test _pc_codes(port_check(root; upstream_dirs=dirs).violations) ==
                 [("CODE-GRAPH-DRIFT", "architecture.md"), ("DEF-MISMATCH", "pl-fake.jl")]
+        end
+
+        # S13NOCOPY: an upstream file with no notice is SAID to have none, and that is verified. The base is
+        # the clean mirror with boot/tabling.jl (boot/tabling.pl carries no notice) made a code port; every
+        # case is that with ONE edit.
+        @testset "`# UPSTREAM NOTICE: none in …` is verified against the upstream file" begin
+            line(p, l="the package's") = "# UPSTREAM NOTICE: none in $p (licence: $l)"
+            tab = "# UPSTREAM: swipl-devel boot/tabling.pl @ $sha"
+            gen = "# UPSTREAM: swipl-devel src/pl-gen.c @ $sha"
+            own = line("boot/tabling.pl")
+            function noticecase(name, head...; rel="boot/tabling.jl")
+                root = joinpath(base, "notice_" * name)
+                _pc_good_files(root, sha)
+                _pc_inventory(root, "")
+                p = joinpath(root, rel)
+                text = read(p, String)
+                i = first(findfirst("\n\n", text))
+                write(p, join(head, "\n") * text[i:end])
+                write_inventory(root; upstream_dirs=dirs)
+                r = port_check(root; upstream_dirs=dirs)
+                return _pc_codes(r.violations)
+            end
+            # each form of statement alone, and prose that is none of them
+            for s in ("COPYRIGHT 2001 Someone", "SPDX-License-Identifier: MIT", "see the LICENCE",
+                "\"THE BEER-WARE LICENSE\"", "(c) 2001", "© 2001", "in the public domain",
+                "All rights reserved."
+            )
+                @test occursin(RX_UPSTREAM_HAS_NOTICE, s)
+            end
+            @test !occursin(RX_UPSTREAM_HAS_NOTICE, "case (c): the author's licensee")
+            code = "# CLASS: code"
+            at = c -> [(c, "tabling.jl")]
+            @test noticecase("pass", tab, code, own) == []
+            @test noticecase("pass_path", tab, code, line("boot/tabling.pl", "src/gen.pl")) == []
+            @test noticecase("pass_two", tab, gen, code, own, line("src/pl-gen.c")) == []
+            @test noticecase("noline", tab, code) == at("COPYRIGHT-ABSENT")
+            @test noticecase("onemissing", tab, gen, code, own) == at("NOTICE-MISSING")
+            @test noticecase("uncited", tab, code, own, line("src/pl-gen.c")) == at("NOTICE-UNKNOWN")
+            @test noticecase("wildcard", tab, code, line("boot/*")) ==
+                sort!([("NOTICE-MISSING", "tabling.jl"), ("NOTICE-UNKNOWN", "tabling.jl")])
+            @test noticecase("licence", tab, code, line("boot/tabling.pl", "boot/LICENSE")) ==
+                at("NOTICE-LICENCE-MISSING")
+            @test noticecase("bare", tab, code, own, "# UPSTREAM NOTICE: none") ==
+                at("MARKER-MALFORMED")
+            @test noticecase(
+                "both", tab, code, own, "# COPYRIGHT: Copyright (c) 1999, Nobody"
+            ) == sort!([
+                ("COPYRIGHT-MISMATCH", "tabling.jl"), ("NOTICE-AND-COPYRIGHT", "tabling.jl")
+            ])
+            # src/pl-fake.c carries a copyright notice: saying it has none is the fault
+            @test noticecase(
+                "false",
+                "# UPSTREAM: swipl-devel src/pl-fake.c @ $sha", code, line("src/pl-fake.c");
+                rel="src/pl-fake.jl"
+            ) == [("NOTICE-FALSE", "pl-fake.jl")]
         end
 
         # AUDIT D-0609: an ORIGINAL file that mixes several upstream files names them (`# UPSTREAM-PARTS:`),
@@ -1064,16 +1149,229 @@ end
             @test _pc_pm(port_check(root; upstream_dirs=dirs)) == ["pl-gcdriver.jl"]
             # (c) a listed part that is no kernel file: pl-gc.c's six parts all exist in this tree, so nothing dangles
             # (the row of pl-gc.c alone: the fixture tree holds no part of the table's other upstream files)
-            gcrow = Dict(
-                "swipl-devel src/pl-gc.c" => SPLIT_PORTS["swipl-devel src/pl-gc.c"]
-            )
+            gcrow = Dict("swipl-devel src/pl-gc.c" => SPLIT_PORTS["swipl-devel src/pl-gc.c"])
             @test isempty(split_parts_dangling(root; table=gcrow))
+            # the whole table against the real tree
+            @test isempty(split_parts_dangling(joinpath(@__DIR__, "..")))
             rm(joinpath(root, "src", "pl-gcmark.jl"))
             @test split_parts_dangling(root; table=gcrow) ==
                 ["swipl-devel src/pl-gc.c -> src/pl-gcmark.jl"]
             @test split_parts_dangling(
                 root; table=Dict("swipl-devel src/pl-gc.c" => ("src/pl-gcdriver.jl",))
             ) == String[]
+        end
+    end
+
+    # THE NAMES NEW AT THE TARGET (NEW_AT_TARGET, audit D-1520 (1)): markers whose names the pin's upstream file lacks.
+    # Every row is verdict level on a fixture tree with the REAL table through the default (so no swipl-devel checkout of
+    # this machine is needed); the fixture uses two rows picked BY NAME, so no row of the table is assumed by position,
+    # and its verdict goes through ONE extractor (`verdict`) on both sides.
+    @testset "NEW_AT_TARGET: the listed (file, name, upstream path) may miss at the pin, nothing else; a contradicted row fails" begin
+        # the table is pinned by value: a row added, dropped or moved shows here
+        want_rows = [
+            ("src/pl-incl.jl", "VARIANT_BIT", "src/pl-data.h"),
+            ("src/pl-incl.jl", "TAGEX_MASK", "src/pl-data.h"),
+            ("src/pl-incl.jl", "KIND_MPQ", "src/pl-data.h"),
+            ("src/pl-incl.jl", "indKind", "src/pl-data.h"),
+            ("src/pl-incl.jl", "isMarkedOrIndHdr", "src/pl-data.h"),
+            ("src/pl-incl.jl", "hasTag", "src/pl-data.h"),
+            ("src/pl-incl.jl", "CELL_VAL_SHIFT", "src/pl-data.h"),
+            ("src/pl-incl.jl", "isPtrInt", "src/pl-data.h"),
+            ("src/pl-incl.jl", "consPtrInt", "src/pl-data.h"),
+            ("src/pl-incl.jl", "TAGEX_INDIRECT_MPQ", "src/pl-data.h"),
+            ("src/pl-incl.jl", "TAGEX_PTRINT", "src/pl-data.h"),
+            ("src/os/pl-table.jl", "htable_advance_kvs", "src/os/pl-table.c"),
+            ("src/pl-hash.jl", "MurmurHashWide", "src/pl-hash.c")
+        ]
+        @test [(k.file, k.name, k.upstream) for k in NEW_AT_TARGET] == want_rows
+        @test all(
+            k -> k.new_at == "af9e2e7e" && startswith(k.reason, "TAG1"), NEW_AT_TARGET
+        )
+        row(name) = only(filter(k -> k.name == name, NEW_AT_TARGET))
+        mktempdir() do base
+            up = joinpath(base, "swipl-devel")
+            for f in
+                ("src/pl-incl.h", "src/pl-data.h", "src/os/pl-table.c", "src/pl-inline.h")
+                _pc_write(up, f, "int still_here;\n")
+            end
+            _pc_git(up, "init", "-q")
+            _pc_git(up, "add", "-A")
+            _pc_git(up, "commit", "-qm", "fixture")
+            sha = String(strip(read(`git -C $up rev-parse HEAD`, String)))
+            # a second commit whose pl-data.h has the name: the tree that cites it has a contradicted row
+            _pc_write(up, "src/pl-data.h", "int still_here;\n#define VARIANT_BIT 1\n")
+            _pc_git(up, "add", "-A")
+            _pc_git(up, "commit", "-qm", "the name is there")
+            sha_has = String(strip(read(`git -C $up rev-parse HEAD`, String)))
+            dirs = Dict("swipl-devel" => up)
+            hdr(path, at=sha) = "# UPSTREAM: swipl-devel $path @ $at\n# CLASS: design\n"
+            mark(file, name) = "# PORT: $file $name\n$name() = 1\n"
+            m_var = mark("pl-data.h", "VARIANT_BIT")
+            m_tab = mark("pl-table.c", "htable_advance_kvs")
+            # `kernel`: with src/pl-inline.jl the fixture is the kernel's own tree to port_check, so the default rows apply
+            function tree(
+                label; kernel=true, incl=[m_var], incl_at=sha, tab=[m_tab], other=nothing
+            )
+                root = joinpath(base, label)
+                kernel && _pc_write(root, "src/pl-inline.jl", hdr("src/pl-inline.h"))
+                _pc_write(
+                    root,
+                    "src/pl-incl.jl",
+                    # first header line = the mirrored path (pl-incl.h); the second is the one the markers cite
+                    "# UPSTREAM: swipl-devel src/pl-incl.h @ $sha\n" *
+                    "# UPSTREAM: swipl-devel src/pl-data.h @ $incl_at\n# CLASS: design\n\n" *
+                    join(incl, "\n")
+                )
+                tab === nothing ||
+                    _pc_write(
+                        root,
+                        "src/os/pl-table.jl",
+                        hdr("src/os/pl-table.c") * "\n" * join(tab, "\n")
+                    )
+                other === nothing ||
+                    _pc_write(
+                        root,
+                        "src/parts.jl",
+                        "# ORIGINAL: fixture\n# UPSTREAM-PARTS: swipl-devel src/os/pl-table.c @ $sha\n\n" *
+                        other
+                    )
+                return root
+            end
+            function verdict(root; upstream_dirs=dirs, kw...)
+                res = port_check(root; upstream_dirs=upstream_dirs, kw...)
+                # the fixture carries no docs/ and its upstream has no snapshot of the real tree's directories: those
+                # three verdicts, and only those, are set aside
+                vs = filter(
+                    v ->
+                        !occursin(
+                            r"^(INVENTORY|ARCHITECTURE)-MISSING |^SNAPSHOT-STALE ", v
+                        ),
+                    res.violations
+                )
+                return _pc_codes(vs), _pc_codes(res.new_at_target), res
+            end
+            both = [("NEW-AT-TARGET", "pl-incl.jl"), ("NEW-AT-TARGET", "pl-table.jl")]
+
+            # ROW 1: listed and missing at the pin: no violation, two NEW-AT-TARGET lines; the other eleven rows have no
+            # marker in this tree and stay inert
+            got, hits, r = verdict(tree("listed"))
+            @test r.existence_checked == ["swipl-devel"]
+            @test sum(f -> length(f.markers), r.files) == 2     # both sides non-empty
+            @test got == []
+            @test length(r.new_at_target) ==
+                length(_pc_marked_rows(r.files, NEW_AT_TARGET)) == 2
+            @test hits == both
+            @test all(l -> occursin("NEW at af9e2e7e", l), r.new_at_target)
+            # with no checkout the name is not looked up: the rows count neither as new nor as stale
+            got, hits, r = verdict(tree("nocheckout"); upstream_dirs=Dict{String, String}())
+            @test isempty(r.existence_checked) && sum(f -> length(f.markers), r.files) == 2
+            @test got == [] && hits == []
+            # the default rows are the kernel tree's only: elsewhere both names are missing, and no row is stale
+            got, hits, _ = verdict(tree("notkernel"; kernel=false))
+            @test got == [
+                ("UPSTREAM-NAME-MISSING", "pl-incl.jl"),
+                ("UPSTREAM-NAME-MISSING", "pl-table.jl")
+            ]
+            @test hits == []
+
+            # ROW 2: a third missing name fails: in a listed file (the match is not by file alone), and a LISTED name in
+            # another file that cites the SAME upstream path (the match is not by name, nor by name and path, alone)
+            got, hits, _ = verdict(
+                tree(
+                    "third"; incl=[m_var, mark("pl-data.h", "M_THIRD_GONE")],
+                    other=mark("pl-table.c", "htable_advance_kvs")
+                )
+            )
+            @test got == [
+                ("UPSTREAM-NAME-MISSING", "parts.jl"),
+                ("UPSTREAM-NAME-MISSING", "pl-incl.jl")
+            ]
+            @test hits == both
+
+            # ROW 3: a row the pin contradicts fails. (a) the name IS in the upstream file the header cites
+            got, hits, _ = verdict(tree("present"; incl_at=sha_has))
+            @test got == [("NEW-AT-TARGET-STALE", "pl-incl.jl")]
+            @test hits == [("NEW-AT-TARGET", "pl-table.jl")]
+            # (b) no header line names the row's upstream PATH (same basename): the row is stale and covers nothing
+            moved = NewAtTarget[
+                merge(row("VARIANT_BIT"), (upstream="src/os/pl-data.h",)),
+                row("htable_advance_kvs")
+            ]
+            got, hits, _ = verdict(tree("otherpath"); new_names=moved)
+            @test got == [
+                ("NEW-AT-TARGET-STALE", "pl-incl.jl"),
+                ("UPSTREAM-NAME-MISSING", "pl-incl.jl")
+            ]
+            @test hits == [("NEW-AT-TARGET", "pl-table.jl")]
+
+            # ROW 4: a row without its marker is INERT, whatever the pin has (nothing is exempted, nothing is hidden):
+            # (a) another marker of the same file stays, with and without a checkout
+            gone = tree("nomarker"; incl=[mark("pl-data.h", "still_here")])
+            got, hits, _ = verdict(gone)
+            @test got == [] && hits == [("NEW-AT-TARGET", "pl-table.jl")]
+            got, hits, _ = verdict(gone; upstream_dirs=Dict{String, String}())
+            @test got == [] && hits == []
+            # (b) the name is at the pin but has no marker
+            got, hits, _ = verdict(
+                tree(
+                    "nomarker_present";
+                    incl=[mark("pl-data.h", "still_here")],
+                    incl_at=sha_has
+                )
+            )
+            @test got == [] && hits == [("NEW-AT-TARGET", "pl-table.jl")]
+            # (c) the whole kernel file of a row is gone
+            got, hits, _ = verdict(tree("nofile"; tab=nothing))
+            @test got == [] && hits == [("NEW-AT-TARGET", "pl-incl.jl")]
+
+            # ROW 5: an inert row exempts NOTHING and hides NOTHING (audit D-1522 (1)(ii)). A marker whose name is missing
+            # at the pin and is not listed stays UPSTREAM-NAME-MISSING while the rows of its own file and upstream path
+            # (their markers are not in the tree) sit beside it: (a) pl-incl.jl: VARIANT_BIT and its ten siblings have no
+            # marker here; (b) pl-table.jl: htable_advance_kvs has no marker here
+            got, hits, r = verdict(
+                tree("inert_incl"; incl=[mark("pl-data.h", "M_THIRD_GONE")])
+            )
+            @test sum(f -> length(f.markers), r.files) == 2     # both sides non-empty
+            @test length(r.new_at_target) ==
+                length(_pc_marked_rows(r.files, NEW_AT_TARGET)) == 1
+            @test got == [("UPSTREAM-NAME-MISSING", "pl-incl.jl")]
+            @test hits == [("NEW-AT-TARGET", "pl-table.jl")]
+            got, hits, r = verdict(
+                tree("inert_tab"; tab=[mark("pl-table.c", "M_OTHER_GONE")])
+            )
+            @test sum(f -> length(f.markers), r.files) == 2
+            @test length(r.new_at_target) ==
+                length(_pc_marked_rows(r.files, NEW_AT_TARGET)) == 1
+            @test got == [("UPSTREAM-NAME-MISSING", "pl-table.jl")]
+            @test hits == [("NEW-AT-TARGET", "pl-incl.jl")]
+
+            # ROW 6: a row is satisfied by ITS OWN marker only (audit D-1524 (5), mutant TN12): another marker of the same
+            # upstream file (the same base name, another name) does not act for it. pl-incl.jl cites pl-incl.h only: no
+            # header line names src/pl-data.h, so a row whose marker is in the file is NEW-AT-TARGET-STALE, and a row
+            # without its marker is inert. (a) the file has only marker B (still_here): row VARIANT_BIT stays inert, the
+            # verdict is MARKER-FILE-UNKNOWN alone; (b) the file has marker A (VARIANT_BIT): its row acts and is stale
+            nohdr(label, incl) = begin
+                root = tree(label)
+                _pc_write(
+                    root,
+                    "src/pl-incl.jl",
+                    "# UPSTREAM: swipl-devel src/pl-incl.h @ $sha\n# CLASS: design\n\n" *
+                    join(incl, "\n")
+                )
+                root
+            end
+            got, hits, r = verdict(nohdr("only_b", [mark("pl-data.h", "still_here")]))
+            @test sum(f -> length(f.markers), r.files) == 2     # both sides non-empty
+            @test length(r.new_at_target) ==
+                length(_pc_marked_rows(r.files, NEW_AT_TARGET)) == 1
+            @test got == [("MARKER-FILE-UNKNOWN", "pl-incl.jl")]
+            @test hits == [("NEW-AT-TARGET", "pl-table.jl")]
+            got, hits, r = verdict(nohdr("has_a", [mark("pl-data.h", "VARIANT_BIT")]))
+            @test sum(f -> length(f.markers), r.files) == 2
+            @test length(_pc_marked_rows(r.files, NEW_AT_TARGET)) == 2
+            @test got == [
+                ("MARKER-FILE-UNKNOWN", "pl-incl.jl"), ("NEW-AT-TARGET-STALE", "pl-incl.jl")
+            ]
         end
     end
 end
@@ -1118,6 +1416,144 @@ end
         @test_throws ErrorException read_pin(d)
     end
     @test read_pin(joinpath(@__DIR__, "..")) !== nothing            # LogicKernel has a pin
+end
+
+# ── the packages' pins (audit D-1644 item 4) ─────────────────────────────────────────────────────
+@testset "packages/ is scanned under the rules of src/, each file read at its package's pin" begin
+    mktempdir() do base
+        up, sha = _pc_fake_upstream(base)
+        sub = joinpath(up, "packages", "foo")
+        note = "Copyright (c)  2020, Package Author"
+        _pc_write(
+            sub,
+            "foo.c",
+            "/*  $note\n*/\nstatic foreign_t\npl_foo(term_t a)\n{ PL_succeed; }\nstatic foreign_t\npl_bar(void)\n{ PL_succeed; }\n"
+        )
+        _pc_git(sub, "init", "-q")
+        _pc_git(sub, "add", "-A")
+        _pc_git(sub, "commit", "-qm", "package")
+        psha = String(strip(read(`git -C $sub rev-parse HEAD`, String)))
+        dirs = Dict("swipl-devel" => up)
+        root = joinpath(base, "kernel")
+        pins(c) =
+            _pc_write(root, "tools/SWIPL_VERSION", "version: 1.0.0\ncommit: $sha\nfoo: $c\n")
+        head(path; commit=psha) = "# UPSTREAM: swipl-devel $path @ $commit\n# CLASS: code\n# COPYRIGHT: $note\n\n"
+        good = "# PORT: foo.c pl_foo\npl_foo(x) = x\n# PORT: foo.c pl_bar\n# DIVERGES: a reason\npl_bar() = 1\n"
+        put(text; rel="packages/foo/foo.jl") = _pc_write(root, rel, text)
+        # the codes of one file: every case below goes through this ONE extractor
+        function codes(file="foo.jl")
+            r = port_check(root; upstream_dirs=dirs)
+            @test any(f -> basename(f.rel) == file, r.files)      # the file was scanned
+            return [c[1] for c in _pc_codes(r.violations) if c[2] == file]
+        end
+        pins(psha)
+        _pc_inventory(root, "")
+        put(head("packages/foo/foo.c") * good)
+        @test codes() == String[]
+        for (bad, code) in (
+            ("x = 1\n", "HEADER-MISSING"),
+            (head("packages/foo/foo.c") * "# PORT: bar.c pl_foo\npl_foo(x) = x\n", "MARKER-FILE-UNKNOWN"),
+            (head("packages/foo/foo.c") * "# PORT: foo.c pl_nope\npl_nope(x) = x\n", "UPSTREAM-NAME-MISSING"),
+            (head("packages/foo/foo.c") * "# PORT: foo.c pl_foo\n", "MARKER-ORPHAN"),
+            (head("packages/foo/foo.c") * "# PORT: foo.c pl_foo\n# PORT: foo.c pl_bar\npl_bar() = 1\n", "MARKER-ORPHAN"),
+            (head("packages/foo/foo.c") * "# PORT: foo.c pl_foo\nother(x) = x\n", "DEF-MISMATCH"),
+            (head("packages/foo/foo.c") * "# PORT: foo.c pl_foo\n# DIVERGES:\npl_foo(x) = x\n", "DIVERGES-NO-REASON"),
+            (head("packages/foo/foo.c") * "# DIVERGES: a reason\n" * good, "DIVERGES-ORPHAN"),
+            (replace(head("packages/foo/foo.c"), note => "Copyright (c) 1999, Nobody") * good, "COPYRIGHT-MISMATCH"),
+            (head("packages/foo/gone.c") * "x = 1\n", "UPSTREAM-FILE-MISSING")
+        )
+            put(bad)
+            @test code in codes()
+        end
+        rm(joinpath(root, "packages", "foo", "foo.jl"))
+        put(head("packages/foo/foo.c") * good; rel="packages/foo/other.jl")
+        @test codes("other.jl") == ["PATH-MISMATCH"]
+        rm(joinpath(root, "packages", "foo", "other.jl"))
+        put("# ORIGINAL: a helper\nx = 1\n")
+        @test codes() == ["ORIGINAL-SHADOWS-UPSTREAM"]
+        # the upstream file is read at the package's pin, not at the submodule's HEAD
+        _pc_write(sub, "foo.c", "/*  $note\n*/\n")
+        _pc_git(sub, "commit", "-qam", "later")
+        put(head("packages/foo/foo.c") * good)
+        @test codes() == String[]
+        files = port_check(root; upstream_dirs=dirs).files
+        rows = coverage_credits(files, dirs; pins=read_package_pins(root))
+        row = only(filter(r -> r.path == "packages/foo/foo.c", rows))
+        @test sort!(collect(keys(row.ported))) == ["pl_bar", "pl_foo"]
+        # a clone without the commit, then one without the submodule: named, never a silent pass
+        pins("c"^40)
+        put(head("packages/foo/foo.c"; commit="c"^40) * good)
+        @test codes() == ["COMMIT-MISSING"]
+        pins(psha)
+        put(head("packages/foo/foo.c") * good)
+        rm(joinpath(sub, ".git"); recursive=true, force=true)
+        @test codes() == ["PACKAGE-SUBMODULE-MISSING"]
+        @test coverage_credits(files, dirs; pins=read_package_pins(root)) === nothing
+    end
+end
+
+@testset "the packages' pins: a header under packages/<name>/ cites the recorded commit of its package" begin
+    swi, foo, other = "1"^40, "a"^40, "b"^40
+    pin = (swi, "")
+    hdr(path, c; repo="swipl-devel") = "# UPSTREAM: $repo $path @ $c\nx = 1\n"
+    mktempdir() do d
+        pins(extra="foo: $foo\n") =
+            _pc_write(d, "tools/SWIPL_VERSION", "version: 1.0.0\ncommit: $swi\n$extra")
+        run_(listed=()) = package_pin_violations(d, pin, listed)
+        codes(listed=()) = _pc_codes(run_(listed)[1])
+        a(text) = _pc_write(d, "packages/foo/a.jl", text)
+        pins()
+        @test run_() == (String[], String[])                       # no packages/ directory
+        # ACCEPTS the right commit, abbreviated or whole, a list of files, and a swipl-devel file at the pin
+        a(hdr("packages/foo/a.c", foo[1:12]))
+        _pc_write(d, "packages/foo/b.jl", hdr("packages/foo/sub/b.c, b.h", foo))
+        _pc_write(d, "packages/foo/c.jl", hdr("src/pl-x.c", swi[1:12]))
+        _pc_write(d, "packages/foo/d.jl", hdr("src/d.pl", "c"^12; repo="scryer-prolog"))
+        _pc_write(d, "packages/foo/e.jl", "# no upstream line\n# UPSTREAMISH\nx = 1\n")
+        _pc_write(d, "packages/foo/f.pl", "% @ $other\n")
+        @test run_() == (String[], String[])
+        # REFUSES another commit: the package's, the swipl-devel pin for a package path, a package one for src/
+        for (path, c) in (("packages/foo/a.c", other[1:12]), ("packages/foo/a.c", swi[1:12]),
+            ("src/pl-x.c", foo[1:12]))
+            a(hdr(path, c))
+            @test codes() == [("PACKAGE-COMMIT-MISMATCH", "a.jl")]
+        end
+        a("# UPSTREAM-PARTS: swipl-devel packages/foo/a.c @ $(other[1:12])\n")
+        @test codes() == [("PACKAGE-COMMIT-MISMATCH", "a.jl")]
+        a("# UPSTREAM: swipl-devel packages/foo/a.c @ $foo (see below)\n")
+        @test codes() == [("PACKAGE-HEADER-MALFORMED", "a.jl")]
+        # a path naming another package is held to THAT package's line
+        a(hdr("packages/bar/a.c", foo[1:12]))
+        @test codes() == [("PACKAGE-COMMIT-MISMATCH", "a.jl")]
+        pins("foo: $foo\nbar: $other\n")
+        a(hdr("packages/bar/a.c", other[1:12]))
+        @test run_() == (String[], String[])
+        # REFUSES a package that has files and no recorded commit — once, also for a .pl alone
+        a(hdr("packages/foo/a.c", foo[1:12]))
+        _pc_write(d, "packages/baz/z.pl", "% z\n")
+        @test codes() == [("PACKAGE-COMMIT-UNRECORDED", "baz")]
+        rm(joinpath(d, "packages/baz/z.pl"))
+        @test run_() == (String[], String[])                       # an empty directory needs none
+        pins("")
+        @test codes() == [("PACKAGE-COMMIT-UNRECORDED", "foo")]
+        pins()
+        # a LISTED row is printed, not a violation; it is stale once the header agrees; only the exact row counts
+        row = ("packages/foo/a.jl", "packages/foo/a.c", other[1:12])
+        a(hdr("packages/foo/a.c", other[1:12]))
+        v, hits = run_((row,))
+        @test isempty(v) && length(hits) == 1 && startswith(hits[1], "PACKAGE-COMMIT-LISTED")
+        @test codes((("packages/foo/b.jl", row[2], row[3]),)) ==
+            [("PACKAGE-COMMIT-MISMATCH", "a.jl"), ("PACKAGE-LISTED-STALE", "b.jl")]
+        a(hdr("packages/foo/a.c", foo[1:12]))
+        @test codes((row,)) == [("PACKAGE-LISTED-STALE", "a.jl")]
+        @test package_pin_violations(d, nothing, ()) == (String[], String[])     # no pin file: no rule
+    end
+    # LogicKernel's own tree: every package recorded, and exactly the listed headers disagree
+    repo = joinpath(@__DIR__, "..")
+    v, hits = package_pin_violations(repo, read_pin(repo), PACKAGE_COMMIT_LISTED)
+    @test v == String[]
+    @test length(hits) == length(PACKAGE_COMMIT_LISTED) == 2
+    @test read_package_pins(repo)["plunit"] == "bdac3ecf684bb34e1cf8d30f57fa992fcd2b4895"
 end
 
 # ── markers that name a finished plan step (the divergence audit; user, 2026-10-06) ──────────────

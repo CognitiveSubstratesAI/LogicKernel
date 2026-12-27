@@ -3,11 +3,11 @@
 # test/core_lang/test_coverage_swipl.jl — through a PROGRAM: test_coverage_swipl.pl holds the rows, each a predicate `tN(R)` or `wN(R)`;
 # the kernel consults it and enumerates every solution of every row, and its lines are compared with test_coverage_swipl.out — swipl
 # 10.1.20's own (the pin's), printed by the driver below. When `swipl` is on PATH the .out is checked against a live run as well.
-# Pass 1 (rows t0-t40) runs on a clean state: the inactive answers, the order of '$cov_add'/3's checks, clause and call sites read back
+# Pass 1 (rows t0-t52) runs on a clean state: the inactive answers, the order of '$cov_add'/3's checks, clause and call sites read back
 # by the ground lookup and the enumeration, the type and clause restrictions of a pattern, the reset. Pass 2 (rows w0-w7) runs with the
 # collection ACTIVE TWICE: swipl's driver starts it twice, the kernel's `setup` sets `ld.coverage.active = 2`; the rows are cumulative
-# ('$cov_stop'/1's nesting, the permission error of '$cov_reset'/0 while active). `'$cov_start'/1` is a named refusal in the kernel
-# (swipl succeeds there): a separate testset runs it. UNTESTED when written: nothing compiled (lane F, pl-coverage).
+# ('$cov_stop'/1's nesting, the permission error of '$cov_reset'/0 while active). `'$cov_start'/1` is ported since COV1 (the collection is
+# in test_coverage_run_swipl.jl): the row `tcs` and a separate testset run it as the kernel's own row. UNTESTED when written: nothing compiled.
 using Test, LogicKernel
 const LK = LogicKernel
 
@@ -174,7 +174,7 @@ _cv_count(lines, word) = sum(l -> length(findall(_codes(word), l)), lines; init=
     names = vcat(names1, names2)
     expected = String.(readlines(_CV_OUT))
     # not a vacuous agreement: the .out has `ok` and a line per row, and the rows' own evidence is in it
-    @test names1 == ["t$i" for i in 0:40] && names2 == ["w$i" for i in 0:7]
+    @test names1 == ["t$i" for i in 0:52] && names2 == ["w$i" for i in 0:7]
     @test length(expected) == length(names) + 1 && expected[1] == "ok"
     @test all(i -> startswith(expected[i + 1], names[i] * " "), eachindex(names))
     body = expected[2:end]
@@ -191,7 +191,7 @@ _cv_count(lines, word) = sum(l -> length(findall(_codes(word), l)), lines; init=
     end
     @test _cv_count(body, "-") >= 5 && _cv_count(body, "true") >= 2
 
-    # pass 1: a clean state; pass 2: the collection active twice (`'$cov_start'/1` is a named refusal, the count is set)
+    # pass 1: a clean state; pass 2: the collection active twice (the kernel's setup sets the count: the rows only read and lower it)
     kl1, ld1 = kernel_run(_TL, _CV_PL, names1)
     kl2, ld2 = kernel_run(_TL, _CV_PL, names2, (gd, ld) -> (ld.coverage.active = 2))
     @test kl2[1] == "ok"
@@ -222,17 +222,18 @@ _cv_count(lines, word) = sum(l -> length(findall(_codes(word), l)), lines; init=
     end
 end
 
-# '$cov_start'/1 is a named refusal: nothing is collected afterwards, and the nesting stays 0
-@testset "COVERAGE: '\$cov_start'/1 is refused by name" begin
+# '$cov_start'/1 answers the nesting 1, makes the data, counts the collection active and sets the alert bit (COV1; the counts it then collects are
+# test_coverage_run_swipl.jl's)
+@testset "COVERAGE: '\$cov_start'/1 starts the collection" begin
     kl, ld = kernel_run(_TL, _CV_PL, ["tcs"])
-    @test kl == ["ok", "tcs notported"]
-    @test ld.coverage.active == 0 && ld.coverage.data === nothing
+    @test kl == ["ok", "tcs c" * _codes("tcs") * "/1(i1)"]
+    @test ld.coverage.active == 1 && ld.coverage.data !== nothing
+    @test ((@atomic ld.alerted) & LK.ALERT_COVERAGE) != 0
 end
 
-# a call site's pc offset outside 0..2^32-2 has no table key here (src/pl-incl.jl): a named refusal, swipl accepts it
-@testset "COVERAGE: a pc offset outside the key is refused by name" begin
-    for row in ("tcp", "tcq")
-        kl, ld = kernel_run(_TL, _CV_PL, [row])
-        @test kl == ["ok", "$row notported"]
-    end
+# one address space in swipl: the offset -8 is the clause record's own entry there (`tcp(R)` answers [1-2] in swipl 10.1.20);
+# here the call site and the clause site are two entries
+@testset "COVERAGE: the call site at offset -8 is not the clause site" begin
+    kl, ld = kernel_run(_TL, _CV_PL, ["tcp"])
+    @test kl == ["ok", "tcp c" * _codes("tcp") * "/1(nil)"]
 end

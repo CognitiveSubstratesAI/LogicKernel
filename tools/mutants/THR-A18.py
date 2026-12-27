@@ -30,7 +30,7 @@ TARGETS = [
 ]
 TH = "src/pl-thread.jl"
 IN = "src/pl-incl.jl"
-CT = "nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(0), false, nothing, 0\n    )"
+CT = "nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(0), false, nothing, 0,\n        nothing, 0.0, 0\n    )"
 TS = "AbstractLocalData[], 0, false, false, 0, gc_lock, Threads.Condition(gc_lock)"
 GCT = "        lock(ts.gc_mutex)\n        try\n            if !ts.gc_starting                      # COMPARE_AND_SWAP_INT(&GC_starting, false, true)\n                ts.gc_starting = true\n                won = true\n            end\n        finally\n            unlock(ts.gc_mutex)\n        end\n"
 SYM = 'Symbol("abort")'   # the atom, spelled so that the D-0164 whole-token filter accepts it
@@ -51,7 +51,7 @@ MUTANTS = [
          old="const C_STACK_MIN = 32 * 1024", new="const C_STACK_MIN = 16 * 1024"),
     # ---- the members and their defaults (r01) ----
     dict(id="A18-M8 a made record starts with the C stack low (KILL r01)", file=IN, targets=TARGETS,
-         old=CT, new="nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(0), true, nothing, 0\n    )"),
+         old=CT, new="nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(0), true, nothing, 0,\n        nothing, 0.0, 0\n    )"),
     dict(id="A18-M9 the database starts with a collector thread id 1 (KILL r01)", file=IN, targets=TARGETS,
          old=TS, new="AbstractLocalData[], 1, false, false, 0, gc_lock, Threads.Condition(gc_lock)"),
     dict(id="A18-M10 the database starts with a start under way (KILL r01)", file=IN, targets=TARGETS,
@@ -128,7 +128,7 @@ MUTANTS = [
     dict(id="A18-M48 a later start keeps the requests (KILL r06)", file=TH, targets=TARGETS,
          old="            else\n                ts.gc_requests = 0\n            end", new="            else\n            end"),
     dict(id="A18-M50 the failed start leaves the start under way (KILL r06)", file=TH, targets=TARGETS,
-         old="            ts.gc_starting = false                  # pthread_create failed: GC_starting = false", new="            ts.gc_starting = true                   # pthread_create failed: GC_starting = false"),
+         old="        ts.gc_starting = false                          # GC_starting = false", new="        ts.gc_starting = true                           # GC_starting = false"),
     dict(id="A18-M51 the answer is 0 (KILL r06)", file=TH, targets=TARGETS,
          old="    return ts.gc_id\nend", new="    return 0\nend"),
     dict(id="A18-M53 the swap is made without the request mutex (single task: not observable)", file=TH, targets=TARGETS,
@@ -180,13 +180,13 @@ MUTANTS = [
     dict(id="A18-M80 the alias table is kept (KILL r10)", file=TH, targets=TARGETS,
          old="    empty!(ts.thread_table)\n", new="    nothing\n"),
     dict(id="A18-M81 the thread records are kept (KILL r10)", file=TH, targets=TARGETS,
-         old="    resize!(ts.infos, 1)\n", new="    nothing\n"),
+         old="    empty!(ts.infos)                                # PL_free(GD->thread.threads)\n    push!(ts.infos, nothing)\n", new="    ts.infos[1] = nothing\n"),
     dict(id="A18-M82 the slot of the main thread is kept (KILL r10)", file=TH, targets=TARGETS,
-         old="    resize!(ts.infos, 1)\n    ts.infos[1] = nothing", new="    resize!(ts.infos, 2)\n    ts.infos[1] = nothing"),
+         old="    empty!(ts.infos)                                # PL_free(GD->thread.threads)\n    push!(ts.infos, nothing)\n", new="    empty!(ts.infos)                                # PL_free(GD->thread.threads)\n    push!(ts.infos, nothing)\n    push!(ts.infos, nothing)\n"),
     dict(id="A18-M83 the main thread's record is kept (KILL r10)", file=TH, targets=TARGETS,
-         old="    ts.infos[1] = nothing\n    return nothing", new="    return nothing"),
+         old="    empty!(ts.infos)                                # PL_free(GD->thread.threads)\n    push!(ts.infos, nothing)\n", new="    first_info = ts.infos[1]\n    empty!(ts.infos)                                # PL_free(GD->thread.threads)\n    push!(ts.infos, first_info)\n"),
     dict(id="A18-M84 the queue numbers are forgotten (KILL r10)", file=TH, targets=TARGETS,
-         old="        ts.queue_table = nothing\n    end\n    empty!(ts.thread_table)", new="        ts.queue_table = nothing\n        empty!(ts.queue_refs)\n    end\n    empty!(ts.thread_table)"),
+         old="        ts.queue_table = nothing\n    end\n    mt = ts.mutex_table", new="        ts.queue_table = nothing\n        empty!(ts.queue_refs)\n    end\n    mt = ts.mutex_table"),
     # ---- stack_avail, require_c_stack, clear_low_c_stack (r12) ----
     dict(id="A18-M88 the C stack has no room (KILL r12)", file=TH, targets=TARGETS,
          old="    return typemax(UInt)\nend", new="    return UInt(0)\nend"),

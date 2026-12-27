@@ -379,18 +379,20 @@ end
 end
 
 @testset "WR2: PL_get_text CVT_WRITE*: the kernel's invariants" begin
-    # the length is the code points'; the encoding is UTF-8 and not canonical (the approved DIVERGES); the variables are unbound afterwards
-    for (src, flags) in (
-        ("f(X, Y, X)", LK.CVT_WRITE), ("'日本語'(λ)", LK.CVT_WRITEQ),
-        ("g('é', Z)", LK.CVT_WRITE),
-        ("h(A, \"s\")", LK.CVT_WRITE_CANONICAL)
+    # the length is the characters'; the encoding is ISO Latin-1, or ENC_WCHAR for a character that cannot hold (pl-text.c:372-421); the text is
+    # canonical; the variables are unbound afterwards
+    for (src, flags, enc) in (
+        ("f(X, Y, X)", LK.CVT_WRITE, LK.ENC_ISO_LATIN_1),
+        ("'日本語'(λ)", LK.CVT_WRITEQ, LK.ENC_WCHAR),
+        ("g('é', Z)", LK.CVT_WRITE, LK.ENC_ISO_LATIN_1),
+        ("h(A, \"s\")", LK.CVT_WRITE_CANONICAL, LK.ENC_ISO_LATIN_1)
     )
         r = _cvt_kernel(src, UInt32(flags))
         @test r !== nothing
         r === nothing && continue
         @test r[2]                                                    # text.length == the code points
-        @test r[3] == LK.ENC_UTF8
-        @test !r[4]                                                   # a UTF-8 text is never `canonical` (pl-text.jl:29; WR2-T19: tagged canonical)
+        @test r[3] == enc
+        @test r[4]                                                    # text->canonical = true (WR2-T19)
     end
     # a variable written twice: the SAME name; once: `_` (singletons)
     r = _cvt_kernel("f(X, Y, X)", UInt32(LK.CVT_WRITE))

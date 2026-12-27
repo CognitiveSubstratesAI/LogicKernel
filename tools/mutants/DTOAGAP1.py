@@ -148,7 +148,7 @@ MUTANTS = [
       eq="src/os/dtoa.jl:1089 sets m5 = b5 and neither is altered before :1110, so j = b5 - m5 is 0; pow5mult(b, 0) returns b as it is (:627-630: i = 0, k >> 2 = 0)"),
     m("DG1-O38 dtoa: S takes the power of five only for s5 < 0", "s5 > 0 && (S = pow5mult(S, s5))", "s5 < 0 && (S = pow5mult(S, s5))"),
     m("DG1-O39 dtoa: m2 is moved by -i", "m2 += i\n    s2 += i\n    b2 > 0", "m2 -= i\n    s2 += i\n    b2 > 0"),
-    m("DG1-O40 dtoa: b is shifted one bit too far", "b = lshift(b, b2))", "b = lshift(b, b2 + 1))"),
+    m("DG1-O40 dtoa: b is shifted one bit too far", "    s2 += i\n    b2 > 0 && (b = lshift(b, b2))\n", "    s2 += i\n    b2 > 0 && (b = lshift(b, b2 + 1))\n"),
     m("DG1-O42 dtoa: the botched k estimate is fixed when b > S", "if cmp_Bigint(b, S) < 0\n            k -= 1", "if cmp_Bigint(b, S) > 0\n            k -= 1"),
     m("DG1-O43 dtoa: the botch multiplies mhi by 9", "leftright != 0 && (mhi = multadd(mhi, 10, 0))", "leftright != 0 && (mhi = multadd(mhi, 9, 0))"),
     m("DG1-O46 dtoa: the shortest-digit digit is one low", "i = 1\n        while true\n            dig = quorem(b, S) + 48\n            # Do we yet",

@@ -25,8 +25,8 @@
 # integer, a rational — is recorded as its VALUE, in the record's `values` (`PL_REC_VALUE`, an
 # ORIGINAL opcode), where upstream copies its bytes; it is put back as a new value-table entry whose
 # box is one cell of the block (upstream: the indirect's header, data and header words, all in
-# `gsize`). A ROOT variable takes one cell of the block, counted in `gsize`: a slot is never an
-# unbound variable here (L1c), where upstream's term reference is the variable itself.
+# `gsize`). A ROOT variable takes one cell of the block, counted in `gsize`: the copy's term
+# reference names a fresh cell here, where upstream's term reference is the variable itself.
 #
 # THE ORDER OF THE FRESH VARIABLES is upstream's by construction: a compound's cells are laid out
 # when it is met, and a variable lives in the lowest of the cells that hold it (`copy_record`'s
@@ -35,8 +35,8 @@
 # Since R2's D1, `erase/1` and `instance/2` for a CLAUSE reference (`pl_erase1_va`, `pl_instance2_va` with
 # `fixup_ssu`, below the copying: the clause blobs of src/pl-dbref.jl); since D2 the recorded database
 # (`recorda/3`, `recordz/3`, `recorded/3`, `current_key/1`, `erase/1` and `instance/2` of a record, the keys
-# and their lists). The rest of pl-rec.c is LEFT: `term_complexity`, and atom references and their marking
-# (`markAtomsRecord`: no atom GC). The external record, both sides, is RECB4's (below).
+# and their lists). The rest of pl-rec.c is LEFT: `term_complexity`.
+# (The atom references, `markAtomsRecord` and `scanAtomsRecord`, are below.) The external record, both sides, is RECB4's (below).
 #
 # REC2: the helpers of the byte code that stand alone are ported as upstream's — `addUintBuffer`, `addChars`, `addAtomValue`,
 # `fetchFloat`, `fetchExtFloat`, `fetchAtom`, `fetchAtomW`, `fetchChars`, `skipAtom`, `readSizeInt` (`skipSizeInt` and `skipLong` are REC1's, below),
@@ -62,6 +62,11 @@
 # PORT: pl-rec.c PL_TYPE_VARIABLE
 # DIVERGES: the opcodes of what the kernel's cells hold; an indirect of the kernel's own record is `PL_REC_VALUE` (ORIGINAL),
 # not `PL_TYPE_INTEGER`, `PL_REC_MPZ`, `PL_REC_MPQ`, `PL_TYPE_FLOAT` or `PL_TYPE_STRING` (the external form writes those).
+# DIVERGES (TAG1, docs/tag1_design.md Q1(a), deferred): no `PL_TYPE_PTRINT` (21, pl-rec.c af9e2e7e:263, "pointer integer, not external").
+# Upstream writes it for `isPtrInt(w) && !info->external` (:554) and reads it back as `consPtrInt(val)` (:1517-1519, skipped at :2094), so a
+# copy through a record keeps a pointer integer a pointer integer. No kernel term is a pointer integer, so the opcode is not declared and
+# `PL_TYPE_TAGGED_INTEGER` below covers every integer word. The record is built and read by the calling thread's `ld` and holds no stack
+# cell after `compile_term_to_heap` returns: a second thread reads the record bytes, not a cell, and GC has nothing in it to move.
 "Record opcode: a variable, its number following (pl-rec.c)."
 const PL_TYPE_VARIABLE = 0x01
 "Record opcode: an atom, its word following (pl-rec.c)."
@@ -135,8 +140,8 @@ const EFAST_SERIALIZE = 1
 # pointer's low bit set); `values` the indirects (see the file
 # header); `marks` is upstream's `LD->cycle.lstack` of `cycle_mark` (the functor cell's position and
 # its word); `econtext` holds atom WORDS. `external` is upstream's (RECB): `addFloat`, `addAtom` and `addFunctor` write the external
-# form (`compile_external_record` sets it). NOT KEPT: `lock` (no atom GC: `addAtom` registers
-# nothing). The six-argument constructor leaves `error` `ENONE`, `econtext` two zero words and `external` false.
+# form (`compile_external_record` sets it). The six-argument constructor leaves `error` `ENONE`, `econtext` two zero
+# words, `external` and `lock` false.
 "The state of one `compile_term_to_heap` (pl-rec.c `compile_info`)."
 mutable struct compile_info{T}
     const code::Vector{UInt8}               # code buffer
@@ -148,6 +153,7 @@ mutable struct compile_info{T}
     error::Int                              # cerror: `ENONE` or `EFAST_SERIALIZE`
     econtext::NTuple{2, word}               # atoms to give the error context (2 entries; a tuple: no array per record, D-0245's allocation pin)
     external::Bool                          # Allow for external storage
+    lock::Bool                              # lock compiled atoms
 end
 
 # ORIGINAL: the constructor of a `compile_info` with no error (upstream's `memset`/`init` of the fields it uses).
@@ -156,7 +162,7 @@ function compile_info{T}(
     marks::Vector{Tuple{Int, word}}, size::Int, nvars::Int
 ) where {T}
     return compile_info{T}(
-        code, vars, values, marks, size, nvars, ENONE, (word(0), word(0)), false
+        code, vars, values, marks, size, nvars, ENONE, (word(0), word(0)), false, false
     )
 end
 
@@ -269,8 +275,7 @@ function addFloat(info::compile_info, val::Float64)::Nothing
 end
 
 # PORT: pl-rec.c addAtom
-# DIVERGES: the atom is its WORD; the atom table is the engine's (`atomValue` takes `GD->atoms` there); NOT KEPT: `info->lock` (the
-# atom reference of `PL_register_atom`: no atom GC, which the kernel refuses by name); `isUCSAtom(ap)` is `ap.type === ucs_atom`
+# DIVERGES: the atom is its WORD; the atom table is the engine's (`atomValue` takes `GD->atoms` there); `isUCSAtom(ap)` is `ap.type === ucs_atom`
 # (pl-fli.c); the context atom is `econtext[1]`.
 "Add the atom `a` to the code; false, with `info.error` `EFAST_SERIALIZE` and the atom as context, for an external blob that is no text (pl-rec.c)."
 function addAtom(ld::PL_local_data, info::compile_info, a::word)::Bool
@@ -291,6 +296,7 @@ function addAtom(ld::PL_local_data, info::compile_info, a::word)::Bool
     else
         addOpCode(info, PL_TYPE_ATOM)
         addWord(info, a)
+        info.lock && PL_register_atom(ld.atoms, a)                  # if ( info->lock ) PL_register_atom(a)
     end
     return true
 end
@@ -335,8 +341,8 @@ end
 
 # ORIGINAL: `_add_external_value` is the part of upstream's `TAG_INTEGER`, `TAG_STRING` and `TAG_FLOAT` cases
 # that writes the opcode and the bytes; a value of no SWI type is upstream's `assert(0)`, an `error`.
-# An integer past the tagged range is `PL_REC_MPZ`, as swipl's own bytes show (measured 2026-12-12: 2^56 and up, down to
-# -2^56-1, and `typemax(Int64)`, all `18`): upstream's `get_rational` answers `V_MPZ` for it, so `PL_TYPE_INTEGER`
+# An integer past the tagged range is `PL_REC_MPZ`, as swipl's own bytes show (measured 2026-12-12 at 10.1.20: 2^56 and up, down
+# to -2^56-1, and `typemax(Int64)`, all `18`; the edge is 2^55 and -2^55-1 with the 8 mask bits of af9e2e7e): upstream's `get_rational` answers `V_MPZ` for it, so `PL_TYPE_INTEGER`
 # (`V_INTEGER`) is never written here.
 "Write the indirect value `v` of an external record inline: float, int64, big integer, rational or string (pl-rec.c)."
 function _add_external_value(info::compile_info{T}, v::T)::Nothing where {T}
@@ -371,7 +377,8 @@ end
 # kernel's own record holds its index in `values`; `info.size` counts ONE cell per indirect either way
 # (upstream: the indirect's words plus two), so an external record's `gsize` is this kernel's and the
 # record is read back by this port only. An attributed variable's `goto again` on its attribute list
-# is the inner loop.
+# is the inner loop. The root may be an unbound variable in a slot (S13LV3): it is the whole term, met once, so neither its number
+# nor its `info.vars` entry is needed (a negative entry is an attributed variable's).
 "Compile the term of agenda `a` into `info` (pl-rec.c `compile_term_to_heap`)."
 function compile_term_to_heap(
     ld::PL_local_data{T}, a::cell_agenda, info::compile_info{T}
@@ -386,8 +393,14 @@ function compile_term_to_heap(
             w = ld.gstack[p]
         end
         while isRef(w)                                      # deRef(p)
-            p = unRef(w)
-            w = ld.gstack[p]
+            if storage(w) == STG_LOCAL                      # the root's reference to a slot (S13LVFOL)
+                p = -unRef(w)
+                w = ld.slots[-p]
+                w == SLOT_VALUE && (w = _side_word(-p))
+            else
+                p = unRef(w)
+                w = ld.gstack[p]
+            end
         end
         while isAttVar(w)                                   # TAG_ATTVAR (a global cell: p > 0)
             n = info.nvars
@@ -398,7 +411,7 @@ function compile_term_to_heap(
                 info.size += 1
             end
             push!(info.vars, reinterpret(Int, w))           # addBuffer(&info->vars, *p, word): save value
-            ld.gstack[p] = consPtr(n, TAG_ATOM | STG_GLOBAL)   # *p = (n<<7)|TAG_ATOM|STG_GLOBAL
+            ld.gstack[p] = consPtr(n, TAG_ATOM | STG_GLOBAL)   # *p = consPtr(n, TAG_ATOM|STG_GLOBAL)
             push!(info.vars, -p)                            # addBuffer(&info->vars, mkAttVarP(p), Word)
             addOpCode(info, PL_TYPE_ATTVAR)
             addSizeInt(info, n)
@@ -413,8 +426,10 @@ function compile_term_to_heap(
         if isVar(w)                                         # TAG_VAR
             n = info.nvars
             info.nvars += 1
-            ld.gstack[p] = consPtr(n, TAG_ATOM | STG_GLOBAL)   # *p = (n<<7)|TAG_ATOM|STG_GLOBAL
-            push!(info.vars, p)
+            if p > 0                                        # a slot is the root alone (S13LV3)
+                ld.gstack[p] = consPtr(n, TAG_ATOM | STG_GLOBAL)   # *p = consPtr(n, TAG_ATOM|STG_GLOBAL)
+                push!(info.vars, p)
+            end
             addOpCode(info, PL_TYPE_VARIABLE)
             addSizeInt(info, n)
         elseif isFunctor(w)                                 # TAG_ATOM, STG_GLOBAL: a var-link
@@ -428,6 +443,7 @@ function compile_term_to_heap(
             else
                 addOpCode(info, PL_TYPE_ATOM)
                 addWord(info, w)
+                info.lock && PL_register_atom(ld.atoms, w)  # if ( info->lock ) PL_register_atom(a)
             end
         elseif isTaggedIntW(w)                              # TAG_INTEGER, isTaggedInt
             addOpCode(info, PL_TYPE_TAGGED_INTEGER)
@@ -505,18 +521,23 @@ function restoreVars(ld::PL_local_data, info::compile_info)::Nothing
 end
 
 # PORT: pl-rec.c compileTermToHeap_ex as compileTermToHeap
-# DIVERGES: the record is the code with `gsize`, `nvars` and the indirects (see the file header). NOT
-# PORTED: `allocate` and `ctx` (the caller's allocator) and `flags` (`R_NOLOCK`, `R_DUPLICATE`,
-# `R_EXTERNAL`).
+# DIVERGES: the record is the code with `gsize`, `nvars`, `flags` and the indirects (see the file header). NOT
+# PORTED: `allocate` and `ctx` (the caller's allocator). `R_EXTERNAL` is `compile_external_record`'s (upstream passes it
+# to no call of this function), so `lock` reads `R_NOLOCK` alone.
 """
-    compileTermToHeap(ld, t) -> record
+    compileTermToHeap(ld, t, flags) -> record
 
 Record the term `t` references (pl-rec.c): a byte code that no longer needs the stacks, and that
-undoing the bindings it was made under does not change.
+undoing the bindings it was made under does not change. The record holds a reference on each of its atoms, which
+`freeRecord` gives back, unless `flags` has `R_NOLOCK`.
 """
-function compileTermToHeap(ld::PL_local_data{T}, t::term_t)::record{T} where {T}
+function compileTermToHeap(
+    ld::PL_local_data{T}, t::term_t, flags::UInt32
+)::record{T} where {T}
+    @assert (flags & R_EXTERNAL) == 0
     init_cycle(ld)
     info = compile_info{T}(UInt8[], Int[], T[], Tuple{Int, word}[], 0, 0)    # initBuffer
+    info.lock = (flags & R_NOLOCK) == 0                     # !(info.external || (flags&R_NOLOCK))
     a = ld.walk_agenda
     initCellAgenda!(a, 1, -(t + 1))                         # initTermAgenda(&agenda, 1, valTermRef(t))
     rc = compile_term_to_heap(ld, a, info)
@@ -525,7 +546,7 @@ function compileTermToHeap(ld::PL_local_data{T}, t::term_t)::record{T} where {T}
     unvisit(ld, info)
     @assert rc                                              # (no external record: see above)
     info.code[1] == PL_TYPE_VARIABLE && (info.size += 1)    # (a root variable: its cell)
-    return record{T}(info.size, info.nvars, info.code, info.values)
+    return record{T}(info.size, info.nvars, flags, info.code, info.values)
 end
 
 # PORT: pl-rec.c record_data
@@ -751,7 +772,7 @@ end
 function fetchAtom(ld::PL_local_data, code::Vector{UInt8}, b::copy_info)::word
     len = fetchSizeInt(code, b)
     bytes = code[b.data:(b.data + len - 1)]
-    a = lookupAtom(ld.atoms, bytes, len)
+    a = lookupAtom(ld.atoms, bytes, len, ld)
     b.data += len
     return _fetched_atom!(ld, a, bytes)
 end
@@ -762,7 +783,7 @@ end
 function fetchAtomW(ld::PL_local_data, code::Vector{UInt8}, b::copy_info)::word
     len = fetchSizeInt(code, b)
     chars = Vector{UInt32}(reinterpret(UInt32, code[b.data:(b.data + len - 1)]))
-    a = lookupUCSAtom(ld.atoms, chars, len ÷ sizeof(UInt32))
+    a = lookupUCSAtom(ld.atoms, chars, len ÷ sizeof(UInt32), ld)
     b.data += len
     return _fetched_atom!(ld, a, chars)
 end
@@ -817,6 +838,7 @@ end
 @inline function _vword_at!(ld::PL_local_data{T}, v::T, p::Int)::word where {T}
     push!(ld.vtable, v)
     push!(ld.vbox, p)
+    push!(ld.vblob, _value_blob!(ld, v))
     w = consPtr(length(ld.vtable), TAG_COMPOUND | STG_RESERVED)
     ld.gstack[p] = w
     return w
@@ -906,8 +928,7 @@ end
 # external opcodes (`PL_TYPE_EXT_*`, `PL_TYPE_INTEGER`, `PL_TYPE_FLOAT`, `PL_TYPE_STRING`, `PL_REC_MPZ`, `PL_REC_MPQ`,
 # `PL_TYPE_DICT`) lay a value as the value table's entry (`_rec_value!`: ONE box cell, where upstream lays the indirect's
 # header, words and header: an external record's `gsize` is the kernel's, see `compile_term_to_heap`); the atoms of the
-# external form are made from their bytes (`fetchAtom`, `fetchAtomW`, which record the interface symbol), so upstream's
-# `PL_unregister_atom` after them is left (no atom GC).
+# external form are made from their bytes (`fetchAtom`, `fetchAtomW`, which record the interface symbol).
 "Lay record `r`'s code out from `b.gstore`, its root in slot `slot` (pl-rec.c `copy_record`)."
 function copy_record(
     ld::PL_local_data{T}, slot::Int, r::record{T}, b::copy_info
@@ -966,9 +987,13 @@ function copy_record(
         elseif tag == PL_TYPE_DICT
             _rec_put!(ld, slot, p, _atom_word!(ld, mk_reserved_symbol(T, :dict)))   # *p = ATOM_dict
         elseif tag == PL_TYPE_EXT_ATOM
-            _rec_put!(ld, slot, p, fetchAtom(ld, code, b))
+            name = fetchAtom(ld, code, b)
+            _rec_put!(ld, slot, p, name)                    # *p = atom2word(a)
+            PL_unregister_atom(ld.atoms, name, ld)          # PL_unregister_atom(a): fetchAtom's reference
         elseif tag == PL_TYPE_EXT_WATOM
-            _rec_put!(ld, slot, p, fetchAtomW(ld, code, b))
+            name = fetchAtomW(ld, code, b)
+            _rec_put!(ld, slot, p, name)                    # *p = atom2word(a)
+            PL_unregister_atom(ld.atoms, name, ld)          # PL_unregister_atom(a): fetchAtomW's reference
         elseif tag == PL_TYPE_INTEGER
             _rec_integer!(ld, slot, p, b, mk_gnd(T, fetchInt64(code, b)))
         elseif tag == PL_REC_MPZ
@@ -1055,7 +1080,7 @@ function copyRecordToGlobal(
     ensureGlobalSpace(ld, r.gsize, flags, :copyRecordToGlobal) || return false   # G1-GC safe point: copyRecordToGlobal (flags from the caller, as upstream)
     gbase = r.gsize > 0 ? allocGlobalCells!(ld, r.gsize) : ld.gTop + 1   # gTop += r->gsize
     b = copy_info(1, Int[], gbase, gbase)
-    init_copy_vars(b, r.nvars)
+    init_copy_vars(b, Int(r.nvars))
     copy_record(ld, copy + 1, r, b)
     free_copy_vars(b)
     @assert b.gstore == ld.gTop + 1                         # assert(b.gstore == gTop)
@@ -1066,9 +1091,10 @@ end
 # The records of a key are a `RecordList` (src/pl-incl.jl), found by the key's WORD in `gd.record_lists`
 # (upstream's `GD->recorded_db.record_lists`, a hash table) and enumerated in `gd.record_lists_order`.
 # DIVERGES, representation only: the enumeration is by creation of the key's list, upstream's by the hash
-# table (FLG H1; the rows compare sorted answers for an unbound key). No `PL_LOCK(L_RECORD)` (one thread);
-# `cleanupRecords` calls `free_recordlist_symbol` for each list (`PL_cleanup`); no atom references
-# for a key (no atom GC: `PL_register_atom`).
+# table (FLG H1; the rows compare sorted answers for an unbound key). The table is a `Dict`: its reads take L_RECORD too
+# (upstream's lock-free `lookupHTableWP`), and `PL_record_az` holds it over the look-up, the add and the link;
+# `cleanupRecords` calls `free_recordlist_symbol` for each list (`PL_cleanup`). A new list of an atom key takes a
+# reference on it (`PL_register_atom`); no call gives it back, as upstream: a list stays in the table.
 
 # PORT: pl-rec.c initRecords
 # DIVERGES: the database is the argument and its tables are made with it (`const` fields): the call empties them, as a table made
@@ -1086,7 +1112,7 @@ end
 "Drop every record list of the database (pl-rec.c): `PL_cleanup`'s part of the recorded database."
 function cleanupRecords(gd::PL_global_data)::Nothing
     for (key, l) in gd.record_lists
-        free_recordlist_symbol(key, l)                          # t->free_symbol(name, value)
+        free_recordlist_symbol(gd, key, l)                          # t->free_symbol(name, value)
     end
     empty!(gd.record_lists)                                     # destroyHTableWP(t)
     empty!(gd.record_lists_order)
@@ -1095,13 +1121,14 @@ end
 
 # PORT: pl-rec.c lookupRecordList
 # DIVERGES: the database is the argument; a new list is appended to `gd.record_lists_order` too.
-"The record list of `key` (a key word, `getKeyEx`), made if there is none (pl-rec.c)."
+"The record list of `key` (a key word, `getKeyEx`), made if there is none; the caller holds L_RECORD (pl-rec.c)."
 function lookupRecordList(gd::PL_global_data{T}, key::word)::RecordList{T} where {T}
     l = get(gd.record_lists, key, nothing)                      # lookupHTableWP(…, key)
     l !== nothing && return l
+    isAtomW(key) && PL_register_atom(gd.atoms, key)             # if ( isAtom(key) ) PL_register_atom(key)
     l = RecordList{T}(nothing, nothing, key, UInt32(0), 0)      # memset(l, 0, …); l->key = key
     gd.record_lists[key] = l                                    # addNewHTableWP(…, key, l)
-    push!(gd.record_lists_order, l)
+    registry_add!(gd.record_lists_order, l)                     # (read without a lock)
     return l
 end
 
@@ -1122,18 +1149,24 @@ end
 function isCurrentRecordList(
     gd::PL_global_data{T}, key::word, must_be_non_empty::Bool
 )::Union{Nothing, RecordList{T}} where {T}
-    rl = get(gd.record_lists, key, nothing)
-    rl === nothing && return nothing
-    if must_be_non_empty
-        record = firstRecordRecordList(rl)
-        return record !== nothing ? rl : nothing
+    # DIVERGES: the table is a `Dict`, so the look-up is under L_RECORD with the walk (upstream takes it for the walk only)
+    taken = PL_LOCK_unheld(gd, L_RECORD)
+    try
+        rl = get(gd.record_lists, key, nothing)
+        rl === nothing && return nothing
+        if must_be_non_empty
+            record = firstRecordRecordList(rl)                  # pl-rec.c:134-136
+            return record !== nothing ? rl : nothing
+        end
+        return rl
+    finally
+        PL_UNLOCK_taken(gd, L_RECORD, taken)
     end
-    return rl
 end
 
 # PORT: pl-rec.c remove_record
 "Unlink the record reference `r` from its list and free it (pl-rec.c)."
-function remove_record(r::RecordRef{T})::Nothing where {T}
+function remove_record(ld::PL_local_data{T}, r::RecordRef{T})::Nothing where {T}
     l = r.list
     prev = r.prev
     next = r.next
@@ -1147,38 +1180,64 @@ function remove_record(r::RecordRef{T})::Nothing where {T}
     else
         l.lastRecord = prev
     end
-    freeRecordRef(r)
+    freeRecordRef(ld, r)
     return nothing
 end
 
 # PORT: pl-rec.c cleanRecordList
 "Remove the erased records of `rl` (pl-rec.c): no `recorded/3` runs over it any more."
-function cleanRecordList(rl::RecordList{T})::Nothing where {T}
+function cleanRecordList(ld::PL_local_data{T}, rl::RecordList{T})::Nothing where {T}
     r = rl.firstRecord
     while r !== nothing
         next = r.next
-        (r.flags & R_ERASED) != 0 && remove_record(r)           # ison(r->record, R_ERASED)
+        (r.flags & R_ERASED) != 0 && remove_record(ld, r)           # ison(r->record, R_ERASED)
         r = next
     end
     return nothing
 end
 
 # PORT: pl-rec.c freeRecord
-# DIVERGES: the kernel's `record` has no `flags` and no `references` (`PL_duplicate_record` shares it, src/pl-fli.jl) and its atoms are
-# not counted (no atom GC): `R_DUPLICATE`'s count and `scanAtomsRecord` have nothing to act on, and `PL_free` is Julia's GC. Always true.
-"Free the record `rec` (pl-rec.c): the memory is Julia's GC's, no atom reference is given back."
-function freeRecord(rec::record{T})::Bool where {T}
+# DIVERGES: a record is immutable and has no `references`: each holder `PL_duplicate_record` made has its own references on the
+# atoms (src/pl-fli.jl), so each call gives one holder's back and the sum is upstream's. `PL_free` is Julia's GC. `db` is the local
+# data, or the database where there is none: the owner of the atom and functor tables. Always true.
+"Free the record `rec` (pl-rec.c): give back the references it holds on its atoms; the memory is Julia's GC's."
+function freeRecord(ld::PL_local_data{T}, rec::record{T})::Bool where {T}
+    if (rec.flags & (R_EXTERNAL | R_NOLOCK)) == 0           # isoff(record, (R_EXTERNAL|R_NOLOCK))
+        scanAtomsRecord(ld, rec, a -> PL_unregister_atom(ld.atoms, a, ld))
+    end
+    return true
+end
+function freeRecord(gd::PL_global_data{T}, rec::record{T})::Bool where {T}
+    if (rec.flags & (R_EXTERNAL | R_NOLOCK)) == 0           # isoff(record, (R_EXTERNAL|R_NOLOCK))
+        scanAtomsRecord(gd, rec, a -> PL_unregister_atom(gd.atoms, a))
+    end
     return true
 end
 
+# ORIGINAL: upstream's `references++` of an `R_DUPLICATE` record (`PL_duplicate_record`): one more holder's references.
+"Take one more reference on every atom of `rec`, for a second holder; `freeRecord` gives them back."
+function _register_record_atoms!(
+    db::Union{PL_local_data{T}, PL_global_data{T}}, rec::record{T}
+)::Nothing where {T}
+    if (rec.flags & (R_EXTERNAL | R_NOLOCK)) == 0
+        scanAtomsRecord(db, rec, a -> PL_register_atom(db.atoms, a))
+    end
+    return nothing
+end
+
 # PORT: pl-rec.c freeRecordRef
-# DIVERGES: `freeRecord` and `freeHeap` are Julia's GC: the record is dropped (`r->record = NULL`, which
+# DIVERGES: `freeHeap` is Julia's GC: the record is dropped (`r->record = NULL`, which
 # upstream does when a blob still names the reference, `R_DBREF`); a reference no blob names is reached by
-# nothing after its unlinking, so the two cases answer alike.
+# nothing after its unlinking, so the two cases answer alike. `R_NOLOCK` is read from the reference's `flags` too, where
+# `unallocRecordList` sets it.
 "Free the record of `r` (pl-rec.c): a blob naming `r` answers an erased reference from now on."
-function freeRecordRef(r::RecordRef{T})::Nothing where {T}
+function freeRecordRef(
+    db::Union{PL_local_data{T}, PL_global_data{T}}, r::RecordRef{T}
+)::Nothing where {T}
     rec = r.record
-    rec !== nothing && freeRecord(rec)                          # freeRecord(r->record)
+    if rec !== nothing && (r.flags & R_NOLOCK) == 0
+        freeRecord(db, rec)                                     # freeRecord(r->record)
+    end
     r.record = nothing                                          # r->record = NULL
     return nothing
 end
@@ -1187,17 +1246,17 @@ end
 # DIVERGES: `freeHeap(rl, sizeof(*rl))` is Julia's GC; `R_NOLOCK` is set on the reference's `flags` (`record` is
 # immutable here). Its caller is `free_recordlist_symbol`, which `cleanupRecords` calls for each list.
 """
-    unallocRecordList(rl)
+    unallocRecordList(gd, rl)
 
 Free every record reference of `rl` (pl-rec.c), as when memory is cleaned for `PL_cleanup()`: each
 reference gets `R_NOLOCK` first (no needless update of the atom references in `freeRecord`).
 """
-function unallocRecordList(rl::RecordList{T})::Nothing where {T}
+function unallocRecordList(gd::PL_global_data{T}, rl::RecordList{T})::Nothing where {T}
     r = rl.firstRecord                                          # for(r = rl->firstRecord; r; r=n)
     while r !== nothing
         n = r.next                                              # n = r->next
         r.flags |= R_NOLOCK                                     # set(r->record, R_NOLOCK)
-        freeRecordRef(r)
+        freeRecordRef(gd, r)
         r = n
     end
     return nothing
@@ -1206,8 +1265,10 @@ end
 # PORT: pl-rec.c free_recordlist_symbol
 # DIVERGES: `name` (the table key) is the key word, unused as upstream; `cleanupRecords` calls it.
 "The record table's `free_symbol` (pl-rec.c): free the list `l` of the key `name`."
-function free_recordlist_symbol(name::word, l::RecordList{T})::Nothing where {T}
-    unallocRecordList(l)
+function free_recordlist_symbol(
+    gd::PL_global_data{T}, name::word, l::RecordList{T}
+)::Nothing where {T}
+    unallocRecordList(gd, l)
     return nothing
 end
 
@@ -1237,18 +1298,20 @@ function skipLong(code::Vector{UInt8}, b::copy_info)::Nothing
 end
 
 # PORT: pl-rec.c scanAtomsRecord
-# DIVERGES: `func` is called with the atom's WORD (an atom here is its cell word; `[]` is `ld.atom_nil_w`); the record is
-# the argument and the scan starts at its first byte; the opcodes are the kernel's (an indirect, `PL_REC_VALUE`, is skipped:
-# it holds no atom; no `PL_TYPE_DICT`, `PL_TYPE_EXT_*`, `PL_REC_MPZ`, `PL_REC_MPQ`, `PL_TYPE_FLOAT`, `PL_TYPE_STRING`).
-# No caller: upstream's are `markAtomsRecord` and `freeRecord`, for the atom GC, which the kernel has not.
+# DIVERGES: `func` is called with the atom's WORD (an atom here is its cell word); the record is
+# the argument and the scan starts at its first byte. The kernel's `record` writes an indirect as `PL_REC_VALUE` (ORIGINAL,
+# skipped: it holds no atom) and the dict atom as `PL_TYPE_ATOM`; the arms of the other opcodes are upstream's, for the code
+# that `addAtom`, `addFloat` and `_add_external_value` write for an external record.
+# `ld` is the local data, or the database where there is none. Its callers are `freeRecord` and `markAtomsRecord`.
 """
     scanAtomsRecord(ld, r, func)
 
-Call `func(atom_word)` for every atom `r`'s code names, in the order of the code (pl-rec.c): a `[]` (`PL_TYPE_NIL`)
-and an atom (`PL_TYPE_ATOM`); the scan ends when the opcodes of the one term are used up (`work`).
+Call `func(atom_word)` for every atom `r`'s code names, in the order of the code (pl-rec.c): a `[]` (`PL_TYPE_NIL`),
+the atom `dict` (`PL_TYPE_DICT`) and an atom (`PL_TYPE_ATOM`); the scan ends when the opcodes of the one term are used up
+(`work`).
 """
 function scanAtomsRecord(
-    ld::PL_local_data{T}, r::record{T}, func::F
+    ld::Union{PL_local_data{T}, PL_global_data{T}}, r::record{T}, func::F
 )::Nothing where {T, F}
     code = r.code
     b = copy_info(1, Int[], 0, 0)                               # ci.base = ci.data = dataRecord(record)
@@ -1264,16 +1327,33 @@ function scanAtomsRecord(
             skipSizeInt(code, b)
             work += 1
         elseif tag == PL_TYPE_NIL
-            func(ld.atom_nil_w)                                 # (*func)(ATOM_nil)
+            func(ATOM_nil)                                      # (*func)(ATOM_nil)
+        elseif tag == PL_TYPE_DICT
+            func(ATOM_dict)                                     # (*func)(ATOM_dict)
         elseif tag == PL_TYPE_ATOM
             func(fetchWord(code, b))                            # (*func)(word2atom(fetchWord(b)))
-        elseif tag == PL_TYPE_TAGGED_INTEGER
+        elseif tag == PL_TYPE_EXT_ATOM || tag == PL_TYPE_EXT_WATOM
+            skipAtom(code, b)
+        elseif tag == PL_TYPE_TAGGED_INTEGER || tag == PL_TYPE_INTEGER
             skipLong(code, b)
+        elseif tag == PL_REC_MPZ
+            b.data = skipMPZOnCharp(code, b.data)
+        elseif tag == PL_REC_MPQ
+            b.data = skipMPQOnCharp(code, b.data)
+        elseif tag == PL_TYPE_FLOAT || tag == PL_TYPE_EXT_FLOAT
+            b.data += sizeof(Float64)                           # skipBuf(b, double)
+        elseif tag == PL_TYPE_STRING
+            len = fetchSizeInt(code, b)
+            b.data += len
         elseif tag == PL_REC_VALUE                              # (see the file header)
             skipSizeInt(code, b)
         elseif tag == PL_TYPE_COMPOUND
             fdef = fetchWord(code, b)
             work += arityFunctor(ld.functors, fdef)             # work += arityFunctor(fdef)
+        elseif tag == PL_TYPE_EXT_COMPOUND
+            arity = fetchSizeInt(code, b)
+            skipAtom(code, b)
+            work += arity
         elseif tag == PL_TYPE_CONS
             work += 2
         else
@@ -1283,6 +1363,28 @@ function scanAtomsRecord(
         work -= 1
     end
     @assert b.data == length(code) + 1                          # assert(ci.data == addPointer(record, record->size))
+    return nothing
+end
+
+# PORT: pl-rec.c markAtomsRecord
+# DIVERGES: the first argument is the local data, or the database where there is none; the `assert(record->magic == REC_MAGIC)` has no
+# field to read (`REC_MAGIC` is a debug build's, and the kernel's `record` keeps none) and the final `assert(ci.data == ...)` is
+# `scanAtomsRecord`'s own. Upstream's callers: pl-bag.c:299 and :399 (the findall bag), pl-thread.c:5032 and :7944 (queued messages).
+"Mark every atom the record `record` names for the atom GC (pl-rec.c): for the records whose atoms hold no reference (`R_NOLOCK`)."
+function markAtomsRecord(
+    ld::Union{PL_local_data{T}, PL_global_data{T}}, record::record{T}
+)::Nothing where {T}
+    atoms = ld.atoms
+    markAtomsRecord(ld, record, a -> markAtom(atoms, a))
+    return nothing
+end
+
+# (the second method of `markAtomsRecord`: the marking function is the argument `markAtom`, called with the atom's WORD)
+"Call `markAtom(atom_word)` for every atom the record `record` names (pl-rec.c `markAtomsRecord`)."
+function markAtomsRecord(
+    ld::Union{PL_local_data{T}, PL_global_data{T}}, record::record{T}, markAtom::F
+)::Nothing where {T, F}
+    scanAtomsRecord(ld, record, markAtom)               # ci.version_map = NULL; scanAtomsRecord(&ci, markAtom)
     return nothing
 end
 
@@ -1347,7 +1449,12 @@ function pl_current_key1_va(
         while e <= length(gd.record_lists_order)                # while(advanceTableEnum(e, NULL, &sv))
             rl = gd.record_lists_order[e]
             e += 1
-            record = firstRecordRecordList(rl)
+            PL_LOCK(gd, L_RECORD)                               # pl-rec.c:2032
+            record = try
+                firstRecordRecordList(rl)
+            finally
+                PL_UNLOCK(gd, L_RECORD)                         # pl-rec.c:2034
+            end
             if record !== nothing && unifyKey(ld, A1, rl.key)
                 PL_close_foreign_frame(ld, fid)
                 return PL_retry(e)                              # ForeignRedoPtr(e)
@@ -1382,30 +1489,35 @@ function PL_record_az(
     ld::PL_local_data{T}, k::word, term::term_t, ref::term_t, az::Int
 )::Bool where {T}
     gd = _query_gd(ld)
-    copy = compileTermToHeap(ld, term)                          # compileTermToHeap(term, 0)
+    copy = compileTermToHeap(ld, term, UInt32(0))                          # compileTermToHeap(term, 0)
     r = RecordRef{T}(copy)                                      # r = allocHeapOrHalt(…); r->record = copy
     if ref != 0 && !PL_unify_recref(gd, ld, ref, r)
         return false
     end
 
-    l = lookupRecordList(gd, k)
-    r.list = l
+    PL_LOCK(gd, L_RECORD)                                       # pl-rec.c:2087
+    try
+        l = lookupRecordList(gd, k)
+        r.list = l
 
-    first = l.firstRecord
-    if first === nothing                                        # if ( !l->firstRecord )
-        r.next = r.prev = nothing
-        l.firstRecord = l.lastRecord = r
-    elseif az == RECORDA
-        r.prev = nothing
-        r.next = first
-        first.prev = r
-        l.firstRecord = r
-    else
-        last = l.lastRecord::RecordRef{T}
-        r.next = nothing
-        r.prev = last
-        last.next = r
-        l.lastRecord = r
+        first = l.firstRecord
+        if first === nothing                                        # if ( !l->firstRecord )
+            r.next = r.prev = nothing
+            l.firstRecord = l.lastRecord = r
+        elseif az == RECORDA
+            r.prev = nothing
+            r.next = first
+            first.prev = r
+            l.firstRecord = r
+        else
+            last = l.lastRecord::RecordRef{T}
+            r.next = nothing
+            r.prev = last
+            last.next = r
+            l.lastRecord = r
+        end
+    finally
+        PL_UNLOCK(gd, L_RECORD)                                 # pl-rec.c:2106
     end
     return true
 end
@@ -1448,14 +1560,14 @@ end
 # PORT: pl-rec.c free_state
 # DIVERGES: the pool record is given back whether or not it was saved (see `save_state`); no `TableEnum`
 # to free.
-"Drop `recorded/3`'s state `k` (pl-rec.c): the list it was in loses a reference, and is cleaned at the last."
+"Drop `recorded/3`'s state `k` (pl-rec.c): its list loses a reference and is cleaned at the last; the caller holds L_RECORD."
 function free_state(ld::PL_local_data{T}, k::Int)::Nothing where {T}
     state = ld.recorded_states.states[k]
     r = state.r
     if r !== nothing
         rl = r.list
         rl.references -= 1
-        (rl.references == 0 && (rl.flags & RL_DIRTY) != 0) && cleanRecordList(rl)
+        (rl.references == 0 && (rl.flags & RL_DIRTY) != 0) && cleanRecordList(ld, rl)
     end
     state.r = nothing
     state.e = 0
@@ -1465,15 +1577,23 @@ function free_state(ld::PL_local_data{T}, k::Int)::Nothing where {T}
 end
 
 # PORT: pl-rec.c advance_state
-"Set `state` to the next record that is not erased (pl-rec.c); leaving the list drops its reference and cleans it at the last."
-function advance_state(state::recorded_state{T})::Union{Nothing, RecordRef{T}} where {T}
+# DIVERGES: the local data is an argument (`cleanRecordList` gives atom references back through it).
+"""
+    advance_state(ld, state)
+
+Set `state` to the next record that is not erased (pl-rec.c); leaving the list drops its reference and cleans it at
+the last. The caller holds L_RECORD.
+"""
+function advance_state(
+    ld::PL_local_data{T}, state::recorded_state{T}
+)::Union{Nothing, RecordRef{T}} where {T}
     r = state.r::RecordRef{T}
     while true
         next = r.next
         if next === nothing                                     # if ( !r->next )
             rl = r.list
             rl.references -= 1
-            (rl.references == 0 && (rl.flags & RL_DIRTY) != 0) && cleanRecordList(rl)
+            (rl.references == 0 && (rl.flags & RL_DIRTY) != 0) && cleanRecordList(ld, rl)
             r = nothing
             break
         end
@@ -1488,8 +1608,11 @@ end
 # (PRED_IMPL("recorded", va, recorded, PL_FA_NONDETERMINISTIC); PRED_SHARE for recorded/2 and recorded/3)
 # DIVERGES: the state is a pool record (`recorded_state`), allocated where upstream's `memset` clears the
 # stack state; `goto next` (a new key's list found) re-enters the record loop through the outer one, as its
-# condition holds; `goto error` leaves both loops (`err`). No `PL_LOCK(L_RECORD)` (one thread). The
-# local `record` is `rec` (`record` is the type of the recorded term).
+# condition holds; `goto error` leaves both loops (`err`). The
+# local `record` is `rec` (`record` is the type of the recorded term). What follows the `switch` is `_recorded_answer`, called with
+# L_RECORD held; each `PL_UNLOCK(L_RECORD)` of upstream's exits is the one `finally`, which a Julia error passes too. With a bound
+# key the lock is taken before `isCurrentRecordList` (upstream: after it), so the list still has its record when the walk starts; a
+# reference whose record is gone once the lock is held is an erased one: false.
 "`recorded(?Key, ?Term)`, `recorded(?Key, ?Term, ?Ref)` (pl-rec.c): `Term` is recorded under `Key`, `Ref` its reference."
 function pl_recordedva_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -1504,15 +1627,22 @@ function pl_recordedva_va(
         if ref != 0 && !PL_is_variable(ld, ref)                 # recorded(?,?,+)
             rec = PL_get_recref(gd, ld, ref)
             rec === nothing && return FFALSE
-            if unifyKey(ld, key, rec.list.key)
-                copy = PL_new_term_ref(ld)
-                rc =
-                    copyRecordToGlobal(ld, copy, rec.record::record{T}, ALLOW_GC) &&   # G1-GC safe point: copyRecordToGlobal
-                    PL_unify(ld, term, copy)
-            else
-                rc = false
+            PL_LOCK(gd, L_RECORD)                               # pl-rec.c:2211
+            try
+                heap = rec.record
+                heap === nothing && return FFALSE
+                if unifyKey(ld, key, rec.list.key)
+                    copy = PL_new_term_ref(ld)
+                    rc =
+                        copyRecordToGlobal(ld, copy, heap, ALLOW_GC) &&   # G1-GC safe point: copyRecordToGlobal
+                        PL_unify(ld, term, copy)
+                else
+                    rc = false
+                end
+                return rc ? FTRUE : FFALSE
+            finally
+                PL_UNLOCK(gd, L_RECORD)                         # pl-rec.c:2219
             end
-            return rc ? FTRUE : FFALSE
         end
 
         if PL_is_variable(ld, key)
@@ -1521,28 +1651,52 @@ function pl_recordedva_va(
             state.r = nothing
             state.saved = false
             state.e = 1                                         # state->e = newTableEnumWP(…)
+            PL_LOCK(gd, L_RECORD)                               # pl-rec.c:2229
         else
             kw = getKeyEx(ld, key)
             kw === nothing && return FFALSE
+            PL_LOCK(gd, L_RECORD)                               # pl-rec.c:2235
             rl = isCurrentRecordList(gd, kw, true)
-            rl === nothing && return FFALSE
+            if rl === nothing
+                PL_UNLOCK(gd, L_RECORD)
+                return FFALSE
+            end
             k = alloc_foreign_state!(ld.recorded_states)
             state = ld.recorded_states.states[k]
             state.e = 0
             state.saved = false
             rl.references += 1
             state.r = rl.firstRecord
-            ((state.r::RecordRef{T}).flags & R_ERASED) != 0 && advance_state(state)
+            ((state.r::RecordRef{T}).flags & R_ERASED) != 0 && advance_state(ld, state)
         end
     elseif ctl == FRG_REDO
         k = PL_foreign_context_address(PL__ctx)                 # state = CTX_PTR
-        state = ld.recorded_states.states[k]
+        PL_LOCK(gd, L_RECORD)                                   # pl-rec.c:2247
     else                                                        # FRG_CUTTED
         k = PL_foreign_context_address(PL__ctx)
-        free_state(ld, k)
+        PL_LOCK(gd, L_RECORD)                                   # pl-rec.c:2252
+        try
+            free_state(ld, k)
+        finally
+            PL_UNLOCK(gd, L_RECORD)                             # pl-rec.c:2254
+        end
         return FTRUE
     end
 
+    try
+        return _recorded_answer(ld, gd, k, key, term, ref)
+    finally
+        PL_UNLOCK(gd, L_RECORD)                                 # pl-rec.c:2293, 2319, 2323, 2336
+    end
+end
+
+# ORIGINAL: the part of upstream's `recorded` below its `switch` (pl-rec.c:2261-2337), apart so that its caller holds the lock around it.
+"The next answer of `recorded/2,3` from its state `k`, or its end (pl-rec.c `recorded`); the caller holds L_RECORD."
+function _recorded_answer(
+    ld::PL_local_data{T}, gd::PL_global_data{T}, k::Int, key::term_t, term::term_t,
+    ref::term_t
+)::foreign_t where {T}
+    state = ld.recorded_states.states[k]
     fid = PL_open_foreign_frame(ld)
     if fid != 0
         answered = false
@@ -1571,7 +1725,7 @@ function pl_recordedva_va(
                         break
                     end
                     PL_rewind_foreign_frame(ld, fid)
-                    advance_state(state)
+                    advance_state(ld, state)
                     continue
                 end
 
@@ -1583,7 +1737,7 @@ function pl_recordedva_va(
                     PL_close_foreign_frame(ld, fid)
                     return PL_retry_address(save_state(ld, k))  # ForeignRedoPtr(save_state(state))
                 end
-                advance_state(state)
+                advance_state(ld, state)
             end
             err && break
 
@@ -1628,8 +1782,9 @@ end
 # (PRED_IMPL("erase", 1, erase, 0))
 # DIVERGES: the database is the running query's (`_query_gd`). The RECORD branch (since D2): the flags
 # `R_ERASED` and `RL_DIRTY` of a list a `recorded/3` still runs over, else `remove_record`; the event hook
-# (`callEventHook(PLEV_ERASED_RECORD, r)`, pl-rec.c:2468) is src/pl-event.jl's (EV1; true with no listener), and `L_RECORD` is not taken (one thread). A static predicate's clause is `permission_error(clause,
-# erase, Ref)` with `erase/1` as the context's predicate (`PL_error("erase", 1, NULL, …)`: not
+# (`callEventHook(PLEV_ERASED_RECORD, r)`, pl-rec.c:2468) is src/pl-event.jl's (EV1; true with no listener), called before L_RECORD is taken. A record that is
+# gone once the lock is held was erased by another thread: false, as for any erased reference. A static predicate's clause is
+# `permission_error(clause, erase, Ref)` with `erase/1` as the context's predicate (`PL_error("erase", 1, NULL, …)`: not
 # `system:erase/1`, which the other errors of this predicate show); the answer for an erased clause is
 # false, no error (`PL_get_dbref` returns NULL).
 "`erase(+Ref)` (pl-rec.c): retract the clause `Ref` names; the predicate must be dynamic."
@@ -1655,12 +1810,18 @@ function pl_erase1_va(
     else
         rref = ptr::RecordRef{T}
         rc = callEventHook(gd, ld, PLEV_ERASED_RECORD, rref)    # rc = callEventHook(PLEV_ERASED_RECORD, r)
-        l = rref.list                                           # l = r->list
-        if l.references != 0                                    # a recorded has choicepoints
-            rref.flags |= R_ERASED                              # set(r->record, R_ERASED)
-            l.flags |= RL_DIRTY                                 # set(l, RL_DIRTY)
-        else
-            remove_record(rref)
+        PL_LOCK(gd, L_RECORD)                                   # pl-rec.c:2469
+        try
+            rref.record === nothing && return FFALSE
+            l = rref.list                                       # l = r->list
+            if l.references != 0                                # a recorded has choicepoints
+                rref.flags |= R_ERASED                          # set(r->record, R_ERASED)
+                l.flags |= RL_DIRTY                             # set(l, RL_DIRTY)
+            else
+                remove_record(ld, rref)
+            end
+        finally
+            PL_UNLOCK(gd, L_RECORD)                             # pl-rec.c:2477
         end
         return rc ? FTRUE : FFALSE
     end
@@ -1788,8 +1949,7 @@ function readSizeInt(
 end
 
 # PORT: pl-rec.c unregister_atom_rec
-# DIVERGES: compiled upstream only with `O_DEBUG_ATOMGC`. It is `PL_unregister_atom`, which the kernel refuses by name (no atom GC,
-# src/pl-fli.jl): so does this.
+# DIVERGES: compiled upstream only with `O_DEBUG_ATOMGC`. It is `PL_unregister_atom`; no code calls it.
 "Give back the reference to the atom `a` a record held (pl-rec.c, `O_DEBUG_ATOMGC`)."
 function unregister_atom_rec(ld::PL_local_data{T}, a::T)::Nothing where {T}
     PL_unregister_atom(ld, a)
@@ -1900,8 +2060,8 @@ end
 # (the answer is false). The global cells are the record's `gsize` (see `compile_term_to_heap`: an external record of
 # this kernel counts one cell per indirect, swipl's own more): a record made by swipl is read, its cells left over
 # unbound (`b.gstore <= gTop`, where upstream asserts `==`). A ROOT variable takes one cell, which `gsize` of the
-# record does not count (as the swipl's does not: the variable is the term reference there). The atoms are
-# `fetchAtom`'s (no `PL_unregister_atom`: no atom GC).
+# record does not count (as the swipl's does not: the variable is the term reference there). The reference
+# `fetchAtom` takes on an atom is given back once the atom is in the term.
 "Make term reference `t` hold the term of the external record `rec`; false when its word size or version is not understood (pl-rec.c)."
 function PL_recorded_external(
     ld::PL_local_data{T}, rec::Vector{UInt8}, t::term_t
@@ -1933,7 +2093,9 @@ function PL_recorded_external(
         else
             error("PL_recorded_external: opcode $code of an atom record")   # assert(0)
         end
-        return PL_put_atom(ld, t, _atom_value(ld, a))
+        rc = PL_put_atom(ld, t, _atom_value(ld, a))
+        PL_unregister_atom(ld.atoms, a, ld)                 # PL_unregister_atom(a): fetchAtom's reference
+        return rc
     end
 
     skipSizeInt(rec, b)                                     # code-size
@@ -1946,7 +2108,7 @@ function PL_recorded_external(
     b.gstore = gbase
     b.dicts = 0
     init_copy_vars(b, nvars)
-    copy_record(ld, t + 1, record{T}(gsize, nvars, rec, T[]), b)
+    copy_record(ld, t + 1, record{T}(gsize, nvars, R_EXTERNAL, rec, T[]), b)
     free_copy_vars(b)
     @assert b.gstore <= ld.gTop + 1                         # assert(b.gstore == gTop)
     b.dicts > 0 && resortDictsInTerm(ld, t)

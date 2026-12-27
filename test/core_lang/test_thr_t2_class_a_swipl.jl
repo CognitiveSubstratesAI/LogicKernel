@@ -4,8 +4,8 @@
 #   * THE MAIN RECORD (pl-thread.c:990-1050, pl-init.c:1606): a database has thread 1 with status RUNNING, open_count 1, debug and has_tid true,
 #     alias `main`, and `highest_id` 1; a new local data names it (`PL_thread_self` is 1); `initPrologThreads!` a second time changes nothing;
 #   * `alloc_thread` (pl-thread.c:1693-1730): ids count up from 2, status RESERVED, a local data of its own that names the record,
-#     `highest_id`, `peak_id` and the thread counter follow; DIVERGES: ids are never reused;
-#   * `free_thread_info` (pl-thread.c:2793-2850): status UNUSED, the slot is `nothing`, the alias leaves the table, `highest_id` falls to the
+#     `highest_id`, `peak_id` and the thread counter follow; a freed id is handed out again, the one freed last first;
+#   * `free_thread_info` (pl-thread.c:2793-2850): status UNUSED, the slot is `nothing` and in the free list, the alias leaves the table, `highest_id` falls to the
 #     highest id in use only when the highest id is freed;
 #   * `aliasThread!` (pl-thread.c:1398-1427): the alias is entered; a taken name (including `main`) raises `permission_error(create, thread, Name)`;
 #   * `get_thread` (pl-thread.c:2580-2628): an integer or an alias names a running thread; no thread, a thread not yet running, a freed one:
@@ -129,7 +129,7 @@ end
     @test !LK.holdsLock(gd, LK.L_THREAD)
 end
 
-@testset "THR-T2 r04: free_thread_info: slots, highest_id, ids never reused (pl-thread.c:2793-2850)" begin
+@testset "THR-T2 r04: free_thread_info: slots, highest_id, the free list (pl-thread.c:2793-2850)" begin
     gd, ld = _gd_ld()
     ts = gd.thread
     infos = [LK.alloc_thread(gd) for _ in 1:3]                      # ids 2, 3, 4
@@ -142,12 +142,22 @@ end
     LK.free_thread_info(gd, infos[2])                               # the highest one again: falls past the freed slot 2 to 1
     @test ts.infos[3] === nothing && ts.highest_id == 1
     @test ts.infos[1] !== nothing                                   # thread 1 is never freed here
-    # note: the id of a freed slot is not handed out again
-    i5 = LK.alloc_thread(gd)
-    @test i5.pl_tid == 5 && ts.highest_allocated == 5 && ts.highest_id == 5 &&
-        ts.peak_id == 5
-    @test ts.infos[2] === nothing && ts.infos[3] === nothing && ts.infos[4] === nothing &&
-        length(ts.infos) == 5
+    @test ts.free == [4, 2, 3]
+    # the slot freed last is handed out first (GD->thread.free). swipl 10.1.20: of the threads 2, 3 and 4 the first two are joined in this
+    # order; the next two threads get the ids 3 and 2
+    a = LK.alloc_thread(gd)
+    @test a.pl_tid == 3 && a !== infos[2] && infos[2].status == LK.PL_THREAD_UNUSED
+    @test a.status == LK.PL_THREAD_RESERVED && a.debug && ts.infos[3] === a
+    @test ts.highest_id == 3 && ts.highest_allocated == 4 && ts.peak_id == 4
+    b = LK.alloc_thread(gd)
+    @test b.pl_tid == 2 && ts.infos[2] === b && ts.highest_id == 3      # below the highest id: it stays
+    c = LK.alloc_thread(gd)
+    @test c.pl_tid == 4 && ts.highest_id == 4 && isempty(ts.free)
+    @test ts.highest_allocated == 4 && length(ts.infos) == 4
+    d = LK.alloc_thread(gd)                                         # no free slot: the next id
+    @test d.pl_tid == 5 && ts.highest_allocated == 5 && ts.highest_id == 5 && ts.peak_id == 5
+    @test length(ts.infos) == 5 && ts.thread_max == 8
+    @test gd.statistics_threads_created == 8                        # the counter counts every start
     @test !LK.holdsLock(gd, LK.L_THREAD)
 end
 
@@ -220,11 +230,20 @@ end
     # thread_self(X) gives main
     t = LK.PL_new_term_ref(ld)
     @test LK.pl_thread_self(ld, t) == LK.FTRUE && _atom_name(ld, t) == "main"
-    # the same call on another thread's local data names that thread: no alias -> its integer id
+    # the same call on another thread's local data names that thread: no alias -> the blob of its handle. swipl 10.1.20: `thread_create(G, T, [])`
+    # gives `<thread>(2,0x...)`, `blob(T, thread)` is true, and `thread_self/1` in the thread gives the same blob
     i2 = LK.alloc_thread(gd)
     ld2 = i2.thread_data                                            # its own term references: a reference names a cell of ITS engine's stacks
     t2 = LK.PL_new_term_ref(ld2)
-    @test LK.unify_thread_id(ld2, t2) && LK.PL_get_integer(ld2, t2) == 2
+    @test LK.unify_thread_id(ld2, t2) && LK.PL_get_integer(ld2, t2) === nothing
+    b2 = LK.PL_get_atom(ld2, t2)
+    @test b2 !== nothing && LK.symbol_thread_handle(gd, b2).info === i2
+    tb = LK.PL_new_term_ref(ld)
+    @test LK.unify_thread_id(ld, tb, i2) && LK.unify_thread_id(ld2, t2)     # the same blob each time
+    @test LK.get_thread(ld, tb, false) === nothing                  # RESERVED: not yet a thread
+    i2.status = LK.PL_THREAD_RUNNING
+    @test LK.get_thread(ld, tb, true) === i2                        # a thread is named by its blob
+    i2.status = LK.PL_THREAD_RESERVED
     @test LK.aliasThread!(ld, 2, _sym(:thread), _sym(:worker))
     t3 = LK.PL_new_term_ref(ld2)
     @test LK.unify_thread_id(ld2, t3) && _atom_name(ld2, t3) == "worker"

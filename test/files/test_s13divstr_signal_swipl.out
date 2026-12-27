@@ -1,0 +1,14 @@
+pipe_throw: ex(stop)-early
+pipe_true: true-late
+pipe_fail: true-late
+fifo_throw: ex(stop)-early
+fifo_true: true-late
+timeout_throw: ex(stop)-early
+timeout_true: true-late
+timeout_again: true-late
+write_throw: ex(stop)-early
+after: true-early
+peek_throw: ex(stop)-early
+term_throw: ex(stop)-early
+props: not-(true-early)
+term_error: bare-early

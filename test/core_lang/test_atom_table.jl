@@ -13,7 +13,7 @@
 #     distinct, the built-ins unmoved;
 #   * the reserved symbols: `[]` is a `reserved_symbol`, so the text atom `'[]'` is another atom;
 #     the blob types' ranks (text 1, then wide text, reserved 0).
-#   * ATOM_RESERVE_BATCH is upstream's 64 (a literal pin; DEFERRED KILL, owner ATOM1: no code reads it), and a non-unique blob
+#   * ATOM_RESERVE_BATCH is upstream's 64 (a literal pin; its reader `reserveAtom` is tested by test_s13resatom_wb.jl), and a non-unique blob
 #     is never in the hash table (PIN1 step C commit 5, fde0211d).
 #   * CLAATOM (end of file): ATOM_REF_COUNT, is_volatile_atom, atom_space, `$atom_hashstat/2`, `$atom_references/2`, is_identifier_text.
 # NOT HERE, with stage C (when terms are read through the table): the swipl differentials of the
@@ -38,10 +38,11 @@ _at_atom(atoms, w::UInt64) = LK.atomValue(atoms, w)
 "How many atoms the hash table's chains hold."
 function _at_chained(atoms)
     n = 0
-    for a in atoms.table.table
+    for i in 1:((@atomic atoms.table).buckets)
+        a = @atomic (@atomic atoms.table).table[i]
         while a !== nothing
             n += 1
-            a = a.next
+            a = @atomic a.next
         end
     end
     return n
@@ -49,10 +50,11 @@ end
 
 "Is the atom word `w` on a chain of the hash table?"
 function _at_inchain(atoms, w::UInt64)
-    for a in atoms.table.table
+    for i in 1:((@atomic atoms.table).buckets)
+        a = @atomic (@atomic atoms.table).table[i]
         while a !== nothing
             a.atom == w && return true
-            a = a.next
+            a = @atomic a.next
         end
     end
     return false
@@ -90,8 +92,8 @@ end
     @test length(LK._BUILTIN_ATOMS) == 1066 == length(LK._BUILTIN_ATOM_IDS)
     @test LK._BUILTIN_ATOMS[1] == "" && LK._BUILTIN_ATOM_IDS[1] == ""
     @test LK._BUILTIN_ATOMS[2] == "UTF-8" && LK._BUILTIN_ATOM_IDS[2] == "UTF_8"
-    @test atoms.highest == 1067 && atoms.builtin == 1067 && atoms.no_hole_before == 1067
-    @test atoms.statistics_atoms == 1066        # no atom made at start-up beyond the built-ins
+    @test (@atomic atoms.highest) == 1067 && atoms.builtin == 1067 && atoms.no_hole_before == 1067
+    @test (@atomic atoms.statistics_atoms) == 1066        # no atom made at start-up beyond the built-ins
     dot = LK.builtin_atom("dot")
     @test _at_atom(atoms, dot).name == _at_bytes("[|]")          # SWI-7: not "."
     @test LK.lookupAtom(atoms, _at_bytes("[|]")) == dot
@@ -124,11 +126,11 @@ end
     @test LK.lookupAtom(atoms, _at_bytes("hello world"), 5) == a1
     # a new atom (a name src/ATOMS does not have): the next index, its name padded with one 0
     # byte (`text_atom`'s padding)
-    h = atoms.highest
+    h = @atomic atoms.highest
     n = LK.lookupAtom(atoms, _at_bytes("lk_not_a_builtin_atom"))
-    @test LK.indexAtom(n) == h && atoms.highest == h + 1
+    @test LK.indexAtom(n) == h && (@atomic atoms.highest) == h + 1
     @test _at_atom(atoms, n).name == UInt8[_at_bytes("lk_not_a_builtin_atom"); 0x00]
-    @test _at_atom(atoms, n).references ==
+    @test (@atomic _at_atom(atoms, n).references) ==
         UInt32(1) | LK.ATOM_VALID_REFERENCE | LK.ATOM_RESERVED_REFERENCE
 end
 
@@ -191,26 +193,23 @@ end
 @testset "rehash: 20,000 new atoms, each found again; the built-ins unmoved" begin
     atoms = _at_table()
     builtins = [LK.fetchAtomArray(atoms, i) for i in 1:length(LK._BUILTIN_ATOMS)]
-    @test atoms.table.buckets == LK.ATOMHASHSIZE
+    @test (@atomic atoms.table).buckets == LK.ATOMHASHSIZE
     ws = [LK.lookupAtom(atoms, _at_bytes("atom_$i")) for i in 1:20_000]
     @test allunique(ws)
-    @test atoms.table.buckets > LK.ATOMHASHSIZE                    # it rehashed
-    @test atoms.table.buckets * 2 >= atoms.statistics_atoms
+    @test (@atomic atoms.table).buckets > LK.ATOMHASHSIZE                    # it rehashed
+    @test (@atomic atoms.table).buckets * 2 >= (@atomic atoms.statistics_atoms)
     @test all(i -> LK.lookupAtom(atoms, _at_bytes("atom_$i")) == ws[i], 1:20_000)
     @test all(i -> LK.fetchAtomArray(atoms, i) === builtins[i], eachindex(builtins))
     @test LK.lookupAtom(atoms, _at_bytes("text")) == LK.builtin_atom("text")
 end
 
 @testset "ATOM_RESERVE_BATCH is upstream's 64; a non-unique blob is never in the table (fde0211d)" begin
-    # PIN, DEFERRED KILL (owner ATOM1): pl-incl.h:1431 `#define ATOM_RESERVE_BATCH 64` at swipl-devel 18168e62 (fde0211d, "Threads
-    # reserve atom slots in batches of ATOM_RESERVE_BATCH (64)"). A C constant: no swipl answers it, so this is a literal. NO kernel code
-    # reads it (reserveAtom takes one slot at a time; the batch is pl-atom.c's reserveAtomSlots, ATOM1): a mutant of the value is killed
-    # HERE; a mutant of a reader (reserveAtom taking BATCH slots) is DEFERRED KILL, owner ATOM1: there is no reader to mutate yet.
+    # PIN: pl-incl.h:1431 `#define ATOM_RESERVE_BATCH 64` at swipl-devel 18168e62 (fde0211d, "Threads
+    # reserve atom slots in batches of ATOM_RESERVE_BATCH (64)"). A C constant: no swipl answers it, so this is a literal. Its reader
+    # is `reserveAtom(atoms, ld)` (S13RESATOM): the rows of test_s13resatom_wb.jl count the slots of a batch.
     @test LK.ATOM_RESERVE_BATCH == 64
     # lookupBlob for a non-unique blob (pl-atom.c, fde0211d: "other blobs are not in the table"): the table is neither searched nor
-    # extended, so the same bytes give a NEW atom each time, `new` is true each time, and no bucket chain holds it. The kernel's
-    # version of the one-thread half of fde0211d: the table lookup and insert are skipped for it; (upstream also skips the rehash
-    # trigger for it, `statistics_atoms` * 2 > buckets: the kernel's lookupBlob checks it for every blob type: ATOM1.)
+    # extended, so the same bytes give a NEW atom each time, `new` is true each time, and no bucket chain holds it.
     atoms = _at_table()
     ntype = LK.PL_blob_t(UInt32(0), "lk_nonunique")                 # neither PL_BLOB_UNIQUE nor PL_BLOB_TEXT
     LK.PL_register_blob_type(atoms, ntype)                          # registering makes the type's NAME a (text) atom: chained
@@ -245,7 +244,7 @@ end
     gd2 = LK.PL_global_data{LK.DefaultTerm}()
     @test gd1.atoms.initialised && gd1.atoms !== gd2.atoms
     w = LK.lookupAtom(gd1.atoms, _at_bytes("only_in_one"))
-    @test LK.indexAtom(w) == gd2.atoms.highest                     # gd2 has not got it
+    @test LK.indexAtom(w) == (@atomic gd2.atoms.highest)                     # gd2 has not got it
     @test LK.lookupAtom(gd1.atoms, _at_bytes("only_in_one")) == w
 end
 
@@ -281,9 +280,10 @@ end
     @test LK.ATOM_REF_COUNT(UInt32(12345) | flags) == 12345
     @test LK.ATOM_REF_COUNT_MASK == ~LK.ATOM_STATE_MASK
     atoms = _at_table()
-    @test LK.ATOM_REF_COUNT(_at_atom(atoms, LK.builtin_atom("text")).references) == 0     # built-in: no count
+    text = _at_atom(atoms, LK.builtin_atom("text"))
+    @test LK.ATOM_REF_COUNT(@atomic text.references) == 0         # built-in: no count
     n = LK.lookupAtom(atoms, _at_bytes("lk_ref_count_probe"))
-    @test LK.ATOM_REF_COUNT(_at_atom(atoms, n).references) == 1                           # looked up: one
+    @test LK.ATOM_REF_COUNT(@atomic _at_atom(atoms, n).references) == 1                           # looked up: one
 end
 
 @testset "is_volatile_atom: only an atom above the built-ins with no references (pl-atom.c)" begin
@@ -296,34 +296,34 @@ end
     @test LK.indexAtom(n) >= atoms.builtin
     @test !LK.is_volatile_atom(atoms, n)                                    # references != 0
     a = _at_atom(atoms, n)
-    saved = a.references
-    a.references = UInt32(0)
+    saved = @atomic a.references
+    @atomic a.references = UInt32(0)
     @test LK.is_volatile_atom(atoms, n)
-    a.references = saved
+    @atomic a.references = saved
     @test !LK.is_volatile_atom(atoms, n)
     # the word is compared whole (`p->references == 0`): a count of 0 with the state bits set is not volatile
-    a.references = LK.ATOM_VALID_REFERENCE | LK.ATOM_RESERVED_REFERENCE
+    @atomic a.references = LK.ATOM_VALID_REFERENCE | LK.ATOM_RESERVED_REFERENCE
     @test !LK.is_volatile_atom(atoms, n)
-    a.references = saved
+    @atomic a.references = saved
     # a built-in atom with references 0 is still not volatile (index < builtin)
     b = _at_atom(atoms, LK.builtin_atom("text"))
-    bsaved = b.references
-    b.references = UInt32(0)
+    bsaved = @atomic b.references
+    @atomic b.references = UInt32(0)
     @test !LK.is_volatile_atom(atoms, LK.builtin_atom("text"))
-    b.references = bsaved
+    @atomic b.references = bsaved
 end
 
 # The independent computation: swipl's formula (pl-atom.c atom_space) written afresh in the test from the table's own
 # fields, with `1 << (63 - leading_zeros(h))` for `MSB(h)`. swipl's own `statistics(atom_space, N)` is NOT comparable: it
 # counts its C layout over a different atom set (its 10.1.20 build holds more atoms), so only the formula is pinned.
 function _at_space(atoms)
-    top = 1 << (63 - leading_zeros(atoms.highest))
+    top = 1 << (63 - leading_zeros(@atomic atoms.highest))
     data = 0
-    for i in 1:(atoms.highest - 1)
+    for i in 1:((@atomic atoms.highest) - 1)
         a = LK.fetchAtomArray(atoms, i)
-        (a.references & LK.ATOM_VALID_REFERENCE) != 0 && (data += a.length)
+        ((@atomic a.references) & LK.ATOM_VALID_REFERENCE) != 0 && (data += a.length)
     end
-    return 2 * top * 48 + atoms.table.buckets * 8 + data
+    return 2 * top * 48 + (@atomic atoms.table).buckets * 8 + data
 end
 
 @testset "atom_space: the C layout's byte count over the table's own atoms (pl-atom.c)" begin
@@ -333,24 +333,24 @@ end
     # one new atom of a 21-byte name, no block boundary (highest 1067 -> 1068 stays in 1024..2047) and no rehash
     name = "lk_atom_space_probe_ab"
     before = LK.atom_space(atoms)
-    buckets = atoms.table.buckets
-    h = atoms.highest
+    buckets = (@atomic atoms.table).buckets
+    h = @atomic atoms.highest
     n = LK.lookupAtom(atoms, _at_bytes(name))
-    @test atoms.highest == h + 1 && atoms.table.buckets == buckets
+    @test (@atomic atoms.highest) == h + 1 && (@atomic atoms.table).buckets == buckets
     @test _at_atom(atoms, n).length == ncodeunits(name)
     @test LK.atom_space(atoms) == before + ncodeunits(name)                 # grows by exactly the text's length
     @test LK.atom_space(atoms) == _at_space(atoms)
     # an atom that is no longer valid is not counted
     a = _at_atom(atoms, n)
-    saved = a.references
-    a.references = UInt32(0)
+    saved = @atomic a.references
+    @atomic a.references = UInt32(0)
     @test LK.atom_space(atoms) == before
-    a.references = saved
+    @atomic a.references = saved
     # past a block boundary the array term doubles: fill up to highest = 2048 (each fill name is 20+ bytes)
-    for i in 1:(2048 - atoms.highest)
+    for i in 1:(2048 - (@atomic atoms.highest))
         LK.lookupAtom(atoms, _at_bytes("lk_atom_space_fill_$i"))
     end
-    @test atoms.highest == 2048 && LK.atom_space(atoms) == _at_space(atoms)
+    @test (@atomic atoms.highest) == 2048 && LK.atom_space(atoms) == _at_space(atoms)
     @test LK.atom_space(atoms) > before + 980 * 20                  # grew by the texts and the doubled array
 end
 
@@ -389,7 +389,7 @@ end
         LK.lookupAtom(gd.atoms, _at_bytes("lk_hashstat_probe_$i"))
     end
     atoms = gd.atoms
-    buckets = atoms.table.buckets
+    buckets = (@atomic atoms.table).buckets
     fid = LK.PL_open_foreign_frame(ld)
     t = LK.PL_new_term_refs(ld, 2)
     total = 0
@@ -400,10 +400,10 @@ end
         rc = LK.pl_atom_hashstat(ld, t, t + 1)
         n = LK.PL_get_integer(ld, t + 1)
         len = 0
-        a = atoms.table.table[i + 1]
+        a = @atomic (@atomic atoms.table).table[i + 1]
         while a !== nothing
             len += 1
-            a = a.next
+            a = @atomic a.next
         end
         allmatch &= rc == LK.FTRUE && n == len
         total += n === nothing ? 0 : n
@@ -411,7 +411,7 @@ end
     @test allmatch                                                  # each N is that bucket's chain length
     # every atom of a unique blob type is on a chain (a database's start-up may add atoms beyond the 1066 built-ins and
     # the 50 above, hence no literal total)
-    @test total == _at_chained(atoms) && 1066 + 50 <= total <= atoms.statistics_atoms
+    @test total == _at_chained(atoms) && 1066 + 50 <= total <= (@atomic atoms.statistics_atoms)
     # out of range and not an integer: fail (swipl 10.1.20: -1 fails, `a` fails)
     for put in (t -> LK.PL_put_integer(ld, t, -1), t -> LK.PL_put_integer(ld, t, buckets),
         t -> LK.PL_put_atom(ld, t, mk_sym(T, :a)))
@@ -424,10 +424,10 @@ end
     rc, n, _ = _at_call2(gd, ld, "\$atom_hashstat", a -> LK.PL_put_integer(ld, a, 0))
     @test rc == LK.PL_S_LAST && n isa Int && n >= 0
     @test n == (
-        let k = 0, a = atoms.table.table[1]
+        let k = 0, a = @atomic (@atomic atoms.table).table[1]
             while a !== nothing
                 k += 1
-                a = a.next
+                a = @atomic a.next
             end
             k
         end
@@ -526,4 +526,69 @@ end
     LK.lookupAtom(ld.atoms, _at_bytes("lk_statistics_atom_space_probe"))
     @test LK.swi_statistics(ld, :atom_space, v) == 1
     @test v.i == LK.atom_space(ld.atoms) && v.i > before
+end
+
+# The static buffer and byte-order helpers of pl-text.c (bufsize_text,
+# globalSpaceRequirement, ui64toa, i64toa, flip_shorts, native_byte_order, utf8tobuffer,
+# addUTF16Buffer*). They are `static` in C, so swipl cannot be asked: the expected values
+# are written by hand from the C source (the digits of a number, the bytes of an encoding,
+# `2 + (len+8)/8` words).
+@testset "pl-text.c buffer helpers: sizes, digits, byte order, UTF-8 and UTF-16 units" begin
+    chars(enc, n) = LK.PL_chars_t(UInt8[], n, enc, false)
+    str(v) = String(copy(v))
+    # bufsize_text: one byte a unit, four for ENC_WCHAR, no other encoding
+    for enc in (
+        LK.ENC_ISO_LATIN_1, LK.ENC_ASCII, LK.ENC_UTF8, LK.ENC_UTF16BE,
+        LK.ENC_UTF16LE, LK.ENC_ANSI
+    )
+        @test LK.bufsize_text(chars(enc, 0), 5) == 5
+    end
+    @test LK.bufsize_text(chars(LK.ENC_WCHAR, 0), 5) == 20
+    @test_throws ErrorException LK.bufsize_text(chars(LK.ENC_UNKNOWN, 0), 5)
+    # globalSpaceRequirement: 2 + (len+8)/8 words, len = bytes with the terminator
+    @test LK.globalSpaceRequirement(chars(LK.ENC_ISO_LATIN_1, 0)) == 3
+    @test LK.globalSpaceRequirement(chars(LK.ENC_ISO_LATIN_1, 7)) == 4
+    @test LK.globalSpaceRequirement(chars(LK.ENC_WCHAR, 1)) == 4
+    # ui64toa and i64toa append the digits to `out`
+    @test str(LK.ui64toa(typemax(UInt64), UInt8[], 16)) == "ffffffffffffffff"
+    @test str(LK.ui64toa(UInt64(0), UInt8[], 10)) == "0"
+    @test str(LK.ui64toa(UInt64(5), UInt8[], 2)) == "101"
+    @test str(LK.ui64toa(UInt64(7), UInt8[0x78], 10)) == "x7"           # appended
+    @test str(LK.i64toa(typemin(Int64), UInt8[], 10)) == "-9223372036854775808"
+    @test str(LK.i64toa(Int64(-255), UInt8[], 16)) == "-ff"
+    @test str(LK.i64toa(Int64(255), UInt8[], 16)) == "ff"
+    @test_throws AssertionError LK.ui64toa(UInt64(1), UInt8[], 17)
+    # flip_shorts!: the two bytes of each 16-bit unit of the range, in place
+    s = UInt8[1, 2, 3, 4]
+    LK.flip_shorts!(s, 1, 4)
+    @test s == UInt8[2, 1, 4, 3]
+    s = UInt8[1, 2, 3, 4, 5, 6]
+    LK.flip_shorts!(s, 3, 2)
+    @test s == UInt8[1, 2, 4, 3, 5, 6]
+    # native_byte_order: the order of this machine (little-endian: UTF-16LE)
+    little = Base.ENDIAN_BOM == 0x04030201
+    @test LK.native_byte_order(LK.ENC_UTF16LE) == little
+    @test LK.native_byte_order(LK.ENC_UTF16BE) == !little
+    @test !LK.native_byte_order(LK.ENC_UTF8) && !LK.native_byte_order(LK.ENC_WCHAR)
+    # utf8tobuffer: ASCII one byte, é two, U+1F600 four
+    b = UInt8[]
+    LK.utf8tobuffer(65, b)
+    @test b == UInt8[0x41]
+    LK.utf8tobuffer(233, b)
+    @test b == UInt8[0x41, 0xc3, 0xa9]
+    b = UInt8[]
+    LK.utf8tobuffer(128512, b)
+    @test b == UInt8[0xf0, 0x9f, 0x98, 0x80]
+    # addUTF16Buffer: one unit in the encoding's byte order, a surrogate pair above 0xffff
+    for (enc, order) in ((LK.ENC_UTF16LE, identity), (LK.ENC_UTF16BE, reverse))
+        b = UInt8[]
+        LK.addUTF16Buffer(b, 65, enc)
+        @test b == order(UInt8[0x41, 0x00])
+        b = UInt8[]
+        LK.addUTF16Buffer(b, 128512, enc)                              # D83D DE00
+        @test b == vcat(order(UInt8[0x3d, 0xd8]), order(UInt8[0x00, 0xde]))
+        b = UInt8[]
+        LK.addUTF16Buffer_unit(b, 4660, enc)
+        @test b == order(UInt8[0x34, 0x12])
+    end
 end

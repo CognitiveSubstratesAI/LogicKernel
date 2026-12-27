@@ -9,13 +9,13 @@
 # call (pl_ar_add, ar_minus, PL_unify_number) are mutated by the lists that own them, with test_arith_swipl.jl as target.
 TL = ["test/core_lang/test_arith_preds_swipl.jl"]
 TR = ["test/core_lang/test_arith_random_swipl.jl", "test/core_lang/test_arith_swipl.jl"]  # group 2: set_random/1, random_property/1, random/1, random_float/0
-TV2 = ['test/core_lang/test_arith_vmi_swipl.jl', 'test/core_lang/test_arith_wakeup_swipl.jl', 'test/core_lang/test_arith_roundopt_swipl.jl', 'test/compile/test_body_code_swipl.jl']  # the A_* run-loop arms: the white-box rows, the A_IS wakeup rows, the rounding-mode rows, and the clause-code rows (D-0238: every test that runs or reads the arms)
+TV2 = ['test/core_lang/test_arith_vmi_swipl.jl', 'test/core_lang/test_arith_wakeup_swipl.jl', 'test/core_lang/test_arith_roundopt_swipl.jl', 'test/compile/test_body_code_swipl.jl', 'test/core_lang/test_arith_compile_swipl.jl']  # the A_* run-loop arms: the white-box rows, the A_IS wakeup rows, the rounding-mode rows, and the clause-code rows (D-0238: every test that runs or reads the arms)
 TB = ["test/core_lang/test_arith_round_swipl.jl", "test/core_lang/test_arith_swipl.jl", "test/core_lang/test_prolog_flag_swipl.jl", "test/core_lang/test_arith_roundopt_swipl.jl"]  # group (b): directed rounding (+ the compiled-under-optimise rows, D-0238)
 TBF = TB + ["test/core_lang/test_set_flag_swipl.jl"]
 TC = ["test/core_lang/test_arith_curfn_swipl.jl"]  # group (c): current_arithmetic_function/1 (the only test that calls it)
 TD1 = TC  # group (d1): the function-index helpers: the white-box testset of the curfn test; (d2/d3) add the compile test below
 TRO = ['test/core_lang/test_arith_roundopt_swipl.jl', 'test/core_lang/test_arith_vmi_swipl.jl', 'test/core_lang/test_arith_wakeup_swipl.jl']  # the rounding mode of the A_* arms under optimise: the roundopt rows (+ the VMI and wakeup rows that run the same arms)
-TD3 = ["test/compile/test_body_code_swipl.jl", "test/core_lang/test_arith_vmi_swipl.jl", "test/compile/test_decompile.jl"]  # d3 (compileArith!/compileArithArgument!): the clause-code rows, the VMI rows, and the decompile test (D-0238)
+TD3 = ["test/compile/test_body_code_swipl.jl", "test/core_lang/test_arith_vmi_swipl.jl", "test/compile/test_decompile.jl", "test/core_lang/test_arith_compile_swipl.jl"]  # d3 (compileArith!/compileArithArgument!): the clause-code rows, the VMI rows, and the decompile test (D-0238)
 TCB = ["test/core_lang/test_cont_boot_swipl.jl"]  # AR1-D8/D9: the opcode-order testset and the code-table rows (it reads the pinned swipl-devel checkout)
 # TARGETS (below the list): the union of the own `targets` of the mutants of THIS list, as the one list AR1 had it before the split.
 A = "src/pl-arith.jl"
@@ -141,11 +141,11 @@ MUTANTS = [
          old='    return _TS_BODY_FAILED                              # BODY_FAILED\nend',
          new='    return _TS_NEXT                                     # BODY_FAILED\nend'),
     dict(id='AR1-E41 A_IS leaves the rounding mode (KILL the roundtoward + is rows)', file='src/pl-wam.jl', targets=TV2,
-         old='    fegetround() != ar_femode && fesetround(ar_femode)  # AR_END()\n    if _unify_const_loc',
-         new='    if _unify_const_loc'),
+         old='    fegetround() != ar_femode && fesetround(ar_femode)  # AR_END()\n    ais_cmp = ',
+         new='    ais_cmp = '),
     dict(id='AR1-E42 A_IS pops nothing (KILL the top0 = 2 row)', file='src/pl-wam.jl', targets=TV2,
-         old='    _number_free!(ld, 1)                                # popArgvArithStack(1)\n    fegetround() != ar_femode && fesetround(ar_femode)  # AR_END()\n    if _unify_const_loc',
-         new='    _number_free!(ld, 0)                                # popArgvArithStack(1)\n    fegetround() != ar_femode && fesetround(ar_femode)  # AR_END()\n    if _unify_const_loc'),
+         old='    _number_free!(ld, 1)                                # popArgvArithStack(1)\n    fegetround() != ar_femode && fesetround(ar_femode)  # AR_END()\n    ais_cmp = ',
+         new='    _number_free!(ld, 0)                                # popArgvArithStack(1)\n    fegetround() != ar_femode && fesetround(ar_femode)  # AR_END()\n    ais_cmp = '),
     dict(id="AR1-E43 A_FIRSTVAR_IS sets the slot before the operand's (KILL the A_FIRSTVAR_IS rows)", file='src/pl-wam.jl', targets=TV2,
          old='varFrameP(ld.frames[FR].base, afv_slot) + 1, afv_w)',
          new='varFrameP(ld.frames[FR].base, afv_slot - 1) + 1, afv_w)'),
@@ -315,8 +315,8 @@ MUTANTS = [
          old='0 <= chr <= 0x10ffff && return Int(chr)                # VALID_CODE_POINT(chr)',
          new='0 <= chr <= 0x110000 && return Int(chr)                # VALID_CODE_POINT(chr)'),
     dict(id='AR1-E98 _arith_char_constant: a list of two is a character (KILL the [a,b] row)', file='src/pl-comp.jl', targets=TD3,
-         old='        if !is_nil(child(arg, 3))                              # isNil(*a)',
-         new='        if is_nil(child(arg, 3))                               # isNil(*a)'),
+         old='        if !_is_nil(ci.gd, child(arg, 3))                    # isNil(*a)',
+         new='        if _is_nil(ci.gd, child(arg, 3))                     # isNil(*a)'),
     dict(id="AR1-E99 _arith_char_constant: a string's code is one too many (KILL the string row)", file='src/pl-comp.jl', targets=TD3,
          old='    return Int(n.i)',
          new='    return Int(n.i) + 1'),
@@ -435,8 +435,8 @@ MUTANTS = [
          old='    if ts_st == _TS_FASTCOND_FAILED\n',
          new='    if ts_st == _TS_FASTCOND_FAILED && false\n'),
     dict(id='AR1-E138 _vmi_a_is!: a binding that raised the wakeup bit does not ask for the wakeup (KILL every wakeup row of test_arith_wakeup_swipl)', file='src/pl-wam.jl', targets=TV2,
-         old='(ld.alerted & ALERT_WAKEUP) != 0 && return _TS_CHECK_WAKEUP',
-         new='(ld.alerted & ALERT_WAKEUP) != 0 && return _TS_NEXT'),
+         old='((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0 && return _TS_CHECK_WAKEUP',
+         new='((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0 && return _TS_NEXT'),
     dict(id='AR1-E139 a_status: the wakeup the A_IS body asked for is not run (KILL the wakeup rows: the hook runs late or never)', file='src/pl-wam.jl', targets=TV2,
          old='    ts_st == _TS_CHECK_WAKEUP && @goto check_wakeup ',
          new='    ts_st == _TS_CHECK_WAKEUP && @goto next_instruction '),
@@ -462,8 +462,8 @@ MUTANTS = [
          old='    fegetround() != ar_femode && fesetround(ar_femode)  # AR_END()\n    ac_rc && return _TS_NEXT',
          new='    ac_rc && return _TS_NEXT'),
     dict(id='AR1-E147 _vmi_a_is!: AR_END does not put the mode back (KILL t20)', file='src/pl-wam.jl', targets=TRO,
-         old='    fegetround() != ar_femode && fesetround(ar_femode)  # AR_END()\n    if _unify_const_loc(ld, -(ais_pos + 1), ais_c)',
-         new='    if _unify_const_loc(ld, -(ais_pos + 1), ais_c)'),
+         old='    fegetround() != ar_femode && fesetround(ar_femode)  # AR_END()\n    ais_cmp = ',
+         new='    ais_cmp = '),
     dict(id='AR1-E148 _vmi_a_firstvar_is!: AR_END does not put the mode back (KILL t21)', file='src/pl-wam.jl', targets=TRO,
          old='    fegetround() != ar_femode && fesetround(ar_femode)  # AR_END()\n    setSlotValue!(ld, varFrameP(ld.frames[FR].base, afv_slot) + 1, afv_w)',
          new='    setSlotValue!(ld, varFrameP(ld.frames[FR].base, afv_slot) + 1, afv_w)'),

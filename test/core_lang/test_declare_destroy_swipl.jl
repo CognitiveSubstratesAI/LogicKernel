@@ -449,14 +449,12 @@ end
     @test (new.flags & LK.M_DESTROYED) == 0
     @test new.index > old.index
     @test LK.isCurrentModule(gd.modules, _mbs("mtd7")) === new
-    @test old.references == 0
+    @test (@atomic old.references) == 0
     @test old.file == 0                       # unlinkSourceFilesModule released the file
-    tq = old.procedures[(sym_key(_mbs("tq")), 1)]
-    @test tq.definition.module_ == old.index  # the old definitions still name the old record
+    @test isempty(old.procedures) && isempty(old.public_)   # unallocModule destroyed the tables (pl-modul.c:363-366)
     # the row's call `mtd7:tq(_)` in the NEW module makes an undefined procedure there (lookupProcedure): never the old one
     newtq = get(new.procedures, (sym_key(_mbs("tq")), 1), nothing)
-    @test newtq === nothing ||
-        (newtq.definition !== tq.definition && newtq.definition.module_ == new.index)
+    @test newtq === nothing || newtq.definition.module_ == new.index
     mna = LK.isCurrentModule(gd.modules, _mbs("mna"))
     @test mna !== nothing && (mna.flags & LK.M_DESTROYED) == 0 && mna.file != 0
     # b06 (abolishProcedure's imported branch): user's sup_s/1 was linked into mns5 by a call, the re-declaration removed the link:

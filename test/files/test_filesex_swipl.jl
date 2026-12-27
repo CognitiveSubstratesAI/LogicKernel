@@ -7,7 +7,7 @@
 # With `swipl` on PATH the .out is checked against a live run too. The rows run in order in a fresh directory.
 # The second testset pins the route that reaches the library, `use_foreign_library/1` through
 # `'$activate_static_extension'/1` (src/pl-load.jl; pl-load.c under O_STATIC_EXTENSIONS). swipl's build has shared
-# objects and no such predicate, so those answers are KNOWN DIFFERENCES: each carries swipl's in a comment.
+# objects and no such predicate: each row carries swipl's answer in a comment (k01, k02, k07, k08 match it).
 # NOT RUN when written (edit-only, FILESEX-2): every expectation on the kernel is UNVERIFIED on the kernel: gate decides.
 using Test, LogicKernel
 const LK = LogicKernel
@@ -112,7 +112,7 @@ const _FX_ROUTE_PL = raw"""
 p(T, L) :- copy_term(T, C), numbervars(C, 0, _), format(atom(L), "~W", [C, [quoted(true), numbervars(true)]]).
 raised(G, R) :- catch(( call(G) -> R = true ; R = false ), error(F, _), R = raised(F)).
 
-k(k01, L) :- raised('$syspreds':use_foreign_library_noi(user:foreign(lk_nosuch)), R), p(R, L).
+k(k01, L) :- catch('$syspreds':use_foreign_library_noi(user:foreign(lk_nosuch)), E, true), p(E, L).
 k(k02, L) :- raised('$syspreds':use_foreign_library_noi(user:foreign(readutil)), R), p(R, L).
 % setup_call_cleanup/3 erases loading/1 after the errors above
 k(k03, L) :- raised('$syspreds':loading(_), R), p(R, L).
@@ -129,16 +129,16 @@ k(k07, L) :- use_module(library(readutil)),
     open(lk_fx_line, write, W), write(W, abc), nl(W), close(W),
     open(lk_fx_line, read, S), read_line_to_codes(S, Cs), close(S),
     raised(predicate_property(read_util:read_line_to_codes(_, _), dynamic), D),
-    clause(read_util:read_line_to_codes(_, _), B),
-    p(Cs-D-B, L).
+    raised(clause(read_util:read_line_to_codes(_, _), _), C),
+    p(Cs-D-C, L).
+k(k08, L) :- catch(load_foreign_library(foreign(lk_nosuch)), E, true), p(E, L).
 """
 
 const _FX_ROUTE_WANT = String[
-    # swipl 11.1.0: use_foreign_library(foreign(lk_nosuch)) warns "open_shared_object/3: lk_nosuch: cannot open shared
-    # object file: No such file or directory" (a build with shared objects; pl-load.c:450-512 gives the line below)
-    "k01 raised(existence_error(foreign_extension,lk_nosuch))",
-    # swipl 11.1.0: succeeds (it loads the shared object readutil)
-    "k02 raised(existence_error(foreign_extension,readutil))",
+    # swipl 10.1.20, the same goal: this term (pl-load.c's static route upstream would give existence_error)
+    "k01 error(shared_object(open,'lk_nosuch: cannot open shared object file: No such file or directory'),context(system:open_shared_object/3,A))",
+    # swipl 10.1.20: succeeds (it loads the shared object readutil); here the static extension
+    "k02 true",
     # swipl 11.1.0 has no '$syspreds':loading/1 (library(shlib) loads its libraries)
     "k03 false",
     # swipl 11.1.0: '$activate_static_extension'/1 is not defined; instantiation_error is CVT_EXCEPTION's (pl-load.c)
@@ -148,16 +148,36 @@ const _FX_ROUTE_WANT = String[
     # swipl 11.1.0: library(shlib) lists the same four under foreign(files) in registration order (set_time_file/3,
     # link_file/3, file_mode_/2, chmod_/2); syspred.pl:584-585 sorts them with setof/3
     "k06 [files_ex:chmod_(A,B),files_ex:file_mode_(C,D),files_ex:link_file(E,F,G),files_ex:set_time_file(H,I,J)]",
-    # swipl 11.1.0: reads the same codes; its read_line_to_codes/2 is foreign, not dynamic. The `false` and the body
-    # are the fallback's: swipl 10.1.20 on the same assertz then compile_predicates/1 says not dynamic, clause/2 the body
-    "k07 [97,98,99]-false-pl_read_line_to_codes(A,B)"
+    # swipl 10.1.20: the same codes; read_line_to_codes/2 is foreign, so not dynamic, and clause/2 raises
+    "k07 [97,98,99]-false-raised(permission_error(access,private_procedure,read_util:read_line_to_codes/2))",
+    # swipl 10.1.20, the same goal: this term (library(shlib) calls open_shared_object/3)
+    "k08 error(shared_object(open,'lk_nosuch: cannot open shared object file: No such file or directory'),context(system:open_shared_object/3,A))"
 ]
 
-@testset "FILESEX: use_foreign_library/1 by the static-extension route (known differences pinned)" begin
+@testset "FILESEX: use_foreign_library/1 by the static-extension route (its rows, swipl beside each)" begin
     got = mktempdir() do d
         f = joinpath(d, "route.pl")
         write(f, _FX_ROUTE_PL)
         cd(() -> _fx_kernel(_FX, f, "k", _fx_names("k", length(_FX_ROUTE_WANT))), d)
     end
     _fx_same(got, _FX_ROUTE_WANT)
+end
+
+# swipl's build has shared objects, so it has no answer for this arm: the value is our own (the DIVERGES of pl-load.jl).
+@testset "FILESEX: '\$activate_static_extension'/1 fails when the install function leaves an exception" begin
+    gd = LK.PL_global_data{_FX}()
+    ld = LK.PL_local_data{_FX}(gd)
+    ld.GD = gd
+    ctx = LK.control_t{_FX}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    fid = LK.PL_open_foreign_frame(ld)
+    t = LK.PL_new_term_ref(ld)
+    LK.PL_put_atom(ld, t, lk_sym(_FX, :files))
+    @test LK.pl_activate_static_extension1_va(ld, t, 1, ctx) == LK.FTRUE
+    e = LK.PL_new_term_ref(ld)
+    LK.PL_put_atom(ld, e, lk_sym(_FX, :boom))
+    LK.PL_raise_exception(ld, e)
+    @test ld.exception_term != 0
+    @test LK.pl_activate_static_extension1_va(ld, t, 1, ctx) == LK.FFALSE
+    LK.PL_clear_exception(ld)
+    LK.PL_discard_foreign_frame(ld, fid)
 end

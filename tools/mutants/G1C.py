@@ -1,6 +1,6 @@
 # ORIGINAL: G1-C's mutant list (the stack collector wired into the VM, pin 18168e62); G1-C's own.
 # tools/mutants/G1C.py — the mutation battery of G1-C: the VM's allocation safe point `@ENSURE_GLOBAL_SPACE` and `hasStackSpace`
-# (src/pl-wam.jl, src/pl-alloc.jl), the collector's signals `raiseGcSignal!`/`handleSignals`/`PL_handle_signals`/`gc_handler`/
+# (src/pl-wam.jl, src/pl-alloc.jl), the collector's signals `raiseSignal`/`handleSignals`/`PL_handle_signals`/`gc_handler`/
 # `_dispatch_gc_signal` (src/pl-gc.jl, src/pl-setup.jl), the exception points `resumeAfterException`/`_outofstack_gc`/`exceptionUnwindGC`
 # (src/pl-wam.jl), `makeMoreStackSpace` (src/pl-gc.jl) and its copy_term caller, the compiler's CHECK_INTERRUPT (src/pl-comp.jl).
 # NOT RUN when it was written (edit-only step G1-C6, nothing compiled): the "KILL" text of each id is the assertion EXPECTED to fail, named by
@@ -22,7 +22,7 @@
 #     collection, makeMoreStackSpace's gc.inferences test): with ALLOW_GC the retry collects (statistics garbage_collection count +1) and
 #     the copy succeeds, as swipl's; the mutant reaches the limit and raises resource_error(global_stack) (or the grown stack succeeds and
 #     the count does not move). W's K1 testset builds that state on a bare local data (a Prolog row cannot: the VM's own safe points collect the garbage first).
-#   G1C-P1 (killed by W's testset "G1C-P1: ..."; the compiler's CHECK_INTERRUPT, src/pl-comp.jl:993). The observable: raiseGcSignal!(ld, SIG_GC),
+#   G1C-P1 (killed by W's testset "G1C-P1: ..."; the compiler's CHECK_INTERRUPT, src/pl-comp.jl:993). The observable: raiseSignal(ld, SIG_GC),
 #     then assert_term! (from Julia, no query: a query serves the signal at its first call port) of a clause whose compile passes progress
 #     32768; right after the assert, before any goal runs, ld.gc.sig_pending == 0 and collections +1 (assert_term!'s PL_handle_signals,
 #     src/pl-comp.jl:4465); the mutant leaves SIG_GC pending and the count unchanged.
@@ -83,9 +83,9 @@ MUTANTS = [
       "                $(onchange...)                      # onchange;\n", "                nothing\n",
       VM, WAM),
     # ---- the signals (pl-fli.c PL_raise, pl-setup.c handleSignals / PL_handle_signals / gc_handler / dispatch_signal)
-    m("G1C-S1 raiseGcSignal! sets no ALERT_SIGNAL (KILL W S: alerted & ALERT_SIGNAL after the raise)",
-      "    ld.alerted |= ALERT_SIGNAL                                  # ... alerted|ALERT_SIGNAL\n", "",
-      SIG, GC),
+    m("G1C-S1 raiseSignal sets no ALERT_SIGNAL (KILL W S: alerted & ALERT_SIGNAL after the raise)",
+      "        while true                                               # do { alerted = ld->alerted; }\n            alerted = @atomic :monotonic ld.alerted\n            # while ( !COMPARE_AND_SWAP_INT(&ld->alerted, alerted, alerted|ALERT_SIGNAL) )\n            (@atomicreplace ld.alerted alerted => alerted | ALERT_SIGNAL).success && break\n        end\n", "",
+      SIG, WAM),
     m("G1C-S2 handleSignals serves a signal while an exception is pending (KILL W S: -1 and the signal kept)",
       "    ld.exception_term != 0 && return -1             # if ( exception_term ) return -1;\n", "",
       SIG, SET),
@@ -98,8 +98,8 @@ MUTANTS = [
     m("G1C-S5 gc_handler does not collect (KILL W S: collections c0 + 1)",
       "    garbageCollect(ld, 0; vmi_state_of=get_vmi_state)\n", "",
       SIG, SET),
-    m("G1C-S6 dispatch sends SIG_GC nowhere (KILL W S: handleSignals throws for SIG_GC)",
-      "    if sig == SIG_GC\n        gc_handler(ld, sig)\n", "    if sig == SIG_TUNE_GC\n        gc_handler(ld, sig)\n",
+    m("G1C-S6 dispatch sends SIG_GC nowhere (KILL W S: collections c0 + 1)",
+      "    if handler == SIGH_GC\n        gc_handler(ld, sig)\n", "    if handler == SIGH_NONE\n        gc_handler(ld, sig)\n",
       SIG, SET),
     # ---- the exception points (pl-wam.c:1966-1977, :1990-1999)
     m("G1C-X1 resumeAfterException keeps the gced_sizes of an out-of-stack stack (KILL W X: both 0 after :global)",
@@ -120,18 +120,20 @@ MUTANTS = [
       [W] + EXC, WAM),
     # ---- makeMoreStackSpace (pl-gc.c:4622-4672)
     m("G1C-M1 makeMoreStackSpace ignores the spare while an exception is processed (KILL W M: global_spare 0, no collection)",
-      "    if ld.exception_processing &&                   # if ( LD->exception.processing && s && enableSpareStack(s, true) )\n",
-      "    if false &&                                     # if ( LD->exception.processing && s && enableSpareStack(s, true) )\n",
+      "    if ld.exception_processing && _enableSpareStack!(ld, s, true)\n",
+      "    if false && _enableSpareStack!(ld, s, true)\n",
       [W] + STK + CT, GC),
     m("G1C-M2 makeMoreStackSpace never collects (KILL W M: collections c0 + 1 with ALLOW_GC)",
       "        (flags & ALLOW_GC) != 0 &&\n        gc_reason != 0 &&\n", "        false &&\n        gc_reason != 0 &&\n",
       [W] + STK + CT, GC),
     m("G1C-M3 makeMoreStackSpace collects with no inference since the last collection (KILL W M: collections c0 in that row)",
-      "    if ld.gc.inferences != ld.statistics.inferences &&   # LD->gc.inferences != LD->statistics.inferences\n",
-      "    if true &&   # LD->gc.inferences != LD->statistics.inferences\n",
+      """    if ld.gc.inferences != ld.statistics.inferences &&
+        (flags""",
+      """    if true &&
+        (flags""",
       [W] + STK + CT, GC),
     m("G1C-M4 makeMoreStackSpace does not report the local stack's growth (KILL W M: LOCAL_OVERFLOW with ALLOW_SHIFT is true)",
-      "            newsize > oldsize && return true", "            false && return true",
+      "            if newsize > oldsize                    # See (*) upstream\n", "            if false                                # See (*) upstream\n",
       [W] + STK + CT, GC),
     # ---- the callers
     m("G1C-K1 copy_term_refs' retry passes no ALLOW_GC (KILL W: the testset \"G1C-K1: copy_term_refs collects and retries ...\", the copy refused at the limit with garbage below returns false, no collection)",
@@ -139,8 +141,8 @@ MUTANTS = [
       "makeMoreStackSpace(ld, GLOBAL_OVERFLOW, ALLOW_SHIFT) || return false",
       [W] + CTR + STK, "src/pl-copyterm.jl"),
     m("G1C-P1 the compiler never returns CHECK_INTERRUPT (KILL W: the testset \"G1C-P1: assert_term! serves SIG_GC ...\", sig_pending stays 1 and no collection after the assert)",
-      "        if ci.progress % 32768 == 0 && (sl = ci.ld) !== nothing && is_signalled(sl)",
-      "        if false",
+      '        if ci.progress % 32768 == 0 && (sl = ci.ld) !== nothing &&\n            is_signalled_unblocked(sl)\n',
+      '        if false\n',
       [W] + META + ASRT, "src/pl-comp.jl"),
     # ---- the VM's signal points (G1-C8; W's testset "G1C-A: ...", one row per point, each the only point between the raise and the answer)
     m("G1C-A1 depart_alerted serves no signal (KILL W A: the a_wrap row raised before the first call keeps SIG_GC pending, no collection)",
@@ -148,7 +150,7 @@ MUTANTS = [
       "        if false",
       VMSIG, WAM),
     m("G1C-A2 I_FREDO serves no signal (KILL W A: the a_btw row raised before the redo of between/3 keeps SIG_GC pending, no collection)",
-      "    if ld.alerted != 0 && is_signalled(ld)",
+      "    if (@atomic :monotonic ld.alerted) != 0 && is_signalled(ld)",
       "    if false",
       VMSIG, WAM),
     m("G1C-A3 deep_backtrack's clause retry serves no signal (KILL W A: the a_wrap row raised before the retry keeps SIG_GC pending)",

@@ -65,3 +65,14 @@ t18(R) :- tf_zrow([a, 'ÜTC', '日本', '', '*', '1a'], ['%d%Z', '%Z%Z', 'x%Z', 
 % %b/%B/%a/%A (non-posix, glibc strftime) of a date whose MONTH is outside 1..12 (TAI1-F8): tm_mon stays raw (24, 12, -1, -4), the C library prints "?" for
 % an out-of-range month name; the posix table path would index past its end (undefined behaviour in C: swipl prints other strings), so only the default mode is pinned
 t19(R) :- member(M, [13, 25, 0, -3]), member(F, ['%b', '%B', '%h', 'x%by', '%m%b']), tf_run(F, date(2000,M,1,0,0,0.0,0,'UTC',-), O), R = M-F-O.
+% S13INFL: module user's var_prefix flag, whatever the current module. OUTATOM's write options have module `user`, so with the prefix `?` a
+% name after a `?` is spaced also when it is alphanumeric; and `unquoted_atom` (pl-read.c is_name_token) asks the same module whether a
+% QUOTED atom may be an operator: 'Xop' may be written bare under a prefix, so it is no operator then (the flag of the read module does not count)
+tf_vp(M, V, G) :- setup_call_cleanup(set_prolog_flag(M:var_prefix, V), findall(G, G, L), set_prolog_flag(M:var_prefix, false)), member(G, L).
+t20(R) :- member(V, [false, ?, '_']), member(Z, ['X', a, '?x']), member(F, ['?%Z', '_%Z', '-%Z']),
+    tf_vp(user, V, tf_run(F, date(2020,1,1,0,0,0.0,0,Z,-), O)), R = V-Z-F-O.
+tf_read(M, S, R) :- setup_call_cleanup(open_string(S, H), catch(read_term(H, R, [module(M)]), error(E, _), R = error(E)), close(H)).
+t21(R) :- op(700, xfx, user:'Xop'), op(200, fy, user:'Xop'),
+    findall(F-V-M-S-T, ( member(F-V, [user-false, user-(?), tf_m1-(?), user-'_']), member(M, [user, tf_m1]),
+                         member(S, ["a 'Xop' b.", "'Xop' a.", "a 'b c' b."]), tf_vp(F, V, tf_read(M, S, T)) ), L),
+    op(0, xfx, user:'Xop'), op(0, fy, user:'Xop'), member(R, L).

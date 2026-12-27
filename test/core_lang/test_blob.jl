@@ -18,9 +18,20 @@ include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 include(joinpath(@__DIR__, "..", "core_lang", "rules_common.jl"))
 
 # swipl's non-text blob types in rank order: registered mutex, clause, stream => ranks -1, -2, -3
-const _BL_MUTEX = LK.PL_blob_t(LK.PL_BLOB_UNIQUE, "mutex")
-const _BL_CLAUSE = LK.PL_blob_t(LK.PL_BLOB_UNIQUE, "clause")
-const _BL_STREAM = LK.PL_blob_t(LK.PL_BLOB_UNIQUE, "stream")
+# (stand-ins for the kernel's types, each with a `write` hook that gives swipl's shape `<type>(0x<hex>)`)
+function _bl_write(ld, out, aref, flags)::Bool
+    LK.Sfputs(
+        "<" * LK.atomValue(ld.atoms, aref).type.name * ">(0x" * string(aref; base=16) * ")",
+        out
+    )
+    return true
+end
+_bl_type(name) = LK.PL_blob_t(
+    LK.PL_BLOB_UNIQUE, name, nothing, nothing, _bl_write, nothing, nothing, nothing
+)
+const _BL_MUTEX = _bl_type("mutex")
+const _BL_CLAUSE = _bl_type("clause")
+const _BL_STREAM = _bl_type("stream")
 const _BL_TYPES = (("stream", _BL_STREAM), ("clause", _BL_CLAUSE), ("mutex", _BL_MUTEX))
 
 function _bl_db()::_RDB
@@ -56,7 +67,8 @@ function _bl_ask(db::_RDB, name::String, args::_R...)
         LK.putSlotValue!(ld, refs + i, args[i], pvm)
     end
     qid = LK.PL_open_query(
-        gd, ld, nothing, LK.PL_Q_NORMAL | LK.PL_Q_EXT_STATUS, _rproc(db, goal), refs
+        gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS, _rproc(db, goal),
+        refs
     )
     rc = LK.PL_next_solution(gd, ld, qid)
     out = if rc == LK.PL_S_TRUE || rc == LK.PL_S_LAST
@@ -310,6 +322,17 @@ const _BL_TABLE = Dict(
                 LK.Sflush(LK.Suser_output(ld))
                 @test occursin(Regex("^<$n>\\(0x[0-9a-f]+\\)\$"), String(take!(out)))
             end
+            # the same blob in a type with no `write` hook: writeBlob's text (M5; hand-written from pl-write.c writeBlob)
+            px = _bl_make(db, LK.PL_blob_t(LK.PL_BLOB_UNIQUE, "bl_plain_$n"), UInt8[0x07])
+            LK.putSlotValue!(ld, t + 1, px, LK.PutVarMap())
+            out = IOBuffer()
+            LK.set_standard_stream!(ld, LK.SNO_USER_OUTPUT, out)
+            @test LK.PL_write_term(
+                LK._query_gd(ld), ld, LK.Suser_output(ld), t, 1200, 0
+            )
+            LK.Sflush(LK.Suser_output(ld))
+            @test String(take!(out)) == "<#07>"
+            LK.putSlotValue!(ld, t + 1, x, LK.PutVarMap())
             @test !LK.PL_is_callable(ld, t)                    # a blob word is not callable (M11)
             # a compound whose functor NAME is a blob is not callable either (M11: PL_is_callable's compound branch)
             bx = mk_expr(_R, _R[x, _rs("a")])

@@ -568,40 +568,31 @@ end
     end
 end
 
-# the flags refused BY NAME (design D4; `var_tag` is set since READ-OPTIONS-1: test_read_dict_swipl.jl runs the directive; `table_monotonic`, `table_space`, `table_compile_threshold` and `table_drop_intermediate` are set since TAB1 TB0: test_tabling_state_swipl.jl; `max_answers_for_subgoal`, `max_table_subgoal_size`, `max_incomplete_subgoals` and `max_scc_subgoals` are set since TAB1 TB8: test_tabling_sdg_swipl.jl; `stack_limit` is set since R2 F1b: test_q10_swipl.jl sl01-sl19; `debug` and `debugger_show_context` are accepted since R2 F1c: test_debug_flag_swipl.jl): the flag is DEFINED at upstream's default and setting it raises `NotPortedError` naming the
-# side effect that lives in a file not yet ported; a value the flag accepts is given, so the refusal is the answer, not a type error
-# Values swipl 10.1.19 accepts for the flag (probed); the kernel checks oneof and read-only BEFORE it refuses, so a
-# value outside the flag's domain would end in a different error. `file_name_case_handling` is READ-ONLY (swipl and the
-# kernel answer permission_error(modify, flag, file_name_case_handling)): it has no row here.
-const _SF_REFUSED = [
-    ("tty_control", "true"), ("debug_on_interrupt", "true"),
-    ("incomparable", "error"), ("encoding", "utf8"), ("unicode_atoms", "error"),
-    ("theme", "dark"), ("agc_margin", "100"),
-    ("heartbeat", "0"),
-    ("max_integer_size", "2000")
-]
+# The last two flags refused by name (15 at a7d89b0b) are set since the encoding ports: the values are swipl 10.1.20's
+# (`set_prolog_flag(encoding,octet)` / `(unicode_atoms,error)`, then `current_prolog_flag/2` answers the value set).
+const _SF_LATE = [("encoding", "octet"), ("unicode_atoms", "error")]
 
-@testset "the flags refused by name raise NotPortedError (design D4)" begin
+@testset "encoding and unicode_atoms are set, as in swipl" begin
     text = join([
-        "r_$(f)(R) :- set_prolog_flag($f, $v), R = ok.\n" for (f, v) in _SF_REFUSED
+        "r_$(f)(R) :- set_prolog_flag($f, $v), current_prolog_flag($f, R).\n" for
+        (f, v) in _SF_LATE
     ])
-    path = joinpath(mktempdir(), "refused.pl")
+    path = joinpath(mktempdir(), "late.pl")
     write(path, text)
-    for (f, _) in _SF_REFUSED
+    for (f, v) in _SF_LATE
         gd = LK.PL_global_data{_SF}()
         ld = LK.PL_local_data{_SF}(gd)
         st, _ = LK.load_file!(gd, ld, path)
         @test st === :ok
-        # UNVERIFIED on the kernel: gate decides (the refusal's class for `threads`, `tty_control`: the value that changes the flag)
-        @test_throws LK.NotPortedError _sf_query(gd, ld, "r_$(f)")
+        @test _sf_query(gd, ld, "r_$(f)") ==
+            "r_$(f) c" * _sf_codes("r_$(f)") * "/1(a" * _sf_codes(v) * ")"
     end
-    @test length(_SF_REFUSED) >= 9                # 15 at a7d89b0b - 4 (TAB1 TB8: the four max_* flags) - 1 (R2 F1b: stack_limit); RT: 10 entries, the run on RT passes
 end
 
 # KNOWN DIFFERENCE BY DESIGN (D1, the no-threads build; checklist: R2's threads): `threads` is read-only in the kernel (upstream's `#else` of
 # `O_PLMT`: `FT_BOOL|FF_READONLY, false`), so setting it answers permission_error(modify, flag, threads); swipl 10.1.19 (a threaded
 # build) accepts `set_prolog_flag(threads, true)`, its current value. `string_stack_tripwire` is no flag of swipl's boot: the first set
-# creates a user flag, as swipl 10.1.19 does (probed), and the second reaches the refusal.
+# creates a user flag, as swipl 10.1.19 does (probed), and the second stores the tripwire (S13EI).
 @testset "threads is read-only in the no-threads build (design D1)" begin
     path = joinpath(mktempdir(), "threads.pl")
     write(
@@ -618,7 +609,95 @@ end
         _sf_codes("flag") * ",a" * _sf_codes("threads") * ")",
         line
     )
-    @test_throws LK.NotPortedError _sf_query(gd, ld, "t_sst")
+    @test _sf_query(gd, ld, "t_sst") == "t_sst " * _sf_c("t_sst", [_sf_a("ok")])
+    @test ld.fli.string_buffers.tripwire == 100
+end
+
+# The four flag effects of pl-prologflag.c set_flag_value: tty_control, debug_on_interrupt, string_stack_tripwire, heartbeat. Every expected
+# answer is swipl's (`swipl -q -f none -F none -g "...,halt"`, standard input no terminal); the handler tokens, the tripwire and the
+# frequency (`(i+15)/16`) are the C's own fields, which swipl does not show.
+const _SF_EFFECTS = """
+hb_err(R) :- catch(set_prolog_flag(heartbeat, -1), error(E, _), true), R = E.
+hb_type(R) :- catch(set_prolog_flag(heartbeat, a), error(E, _), true), R = E.
+hb_set(R) :- set_prolog_flag(heartbeat, 100), current_prolog_flag(heartbeat, R).
+:- dynamic hbn/1.
+hbn(0).
+prolog:heartbeat :- retract(user:hbn(N)), M is N+1, assertz(user:hbn(M)).
+hbloop(0) :- !.
+hbloop(K) :- hbt, K1 is K-1, hbloop(K1).
+hbt.
+hbrun(F, R) :- set_prolog_flag(heartbeat, F), hbloop(10000), set_prolog_flag(heartbeat, 0), hbn(N), ( N > 0 -> R = fired ; R = none ).
+hb_on(R) :- hbrun(16, R).
+hb_off(R) :- hbrun(1000000000, R).
+sst_neg(R) :- set_prolog_flag(string_stack_tripwire, 1), catch(set_prolog_flag(string_stack_tripwire, -1), error(E, _), true), R = E.
+sst_big(R) :- set_prolog_flag(string_stack_tripwire, 1), catch(set_prolog_flag(string_stack_tripwire, 4294967296), error(E, _), true), R = E.
+sst_set(R) :- set_prolog_flag(string_stack_tripwire, 1), set_prolog_flag(string_stack_tripwire, 5), current_prolog_flag(string_stack_tripwire, R).
+doi_on(R) :- set_prolog_flag(debug_on_interrupt, true), current_prolog_flag(debug_on_interrupt, R).
+doi_off(R) :- set_prolog_flag(debug_on_interrupt, false), current_prolog_flag(debug_on_interrupt, R).
+tty(R) :- current_prolog_flag(tty_control, A), set_prolog_flag(tty_control, false), current_prolog_flag(tty_control, B),
+    set_prolog_flag(tty_control, true), current_prolog_flag(tty_control, C), R = [A,B,C].
+"""
+
+"A fresh database with `_SF_EFFECTS` consulted."
+function _sf_effects()
+    path = joinpath(mktempdir(), "effects.pl")
+    write(path, _SF_EFFECTS)
+    gd = LK.PL_global_data{_SF}()
+    ld = LK.PL_local_data{_SF}(gd)
+    st, _ = LK.load_file!(gd, ld, path)
+    @test st === :ok
+    return gd, ld
+end
+_sf_answer(gd, ld, name, r) = @test _sf_query(gd, ld, name) == "$name " * _sf_c(name, [r])
+
+@testset "heartbeat: the errors, the stored frequency, prolog:heartbeat/0 (pl-prologflag.c, pl-vmi.c exit_checking_wakeup)" begin
+    gd, ld = _sf_effects()
+    _sf_answer(
+        gd, ld, "hb_err", _sf_c("domain_error", [_sf_a("not_less_than_zero"), "i-1"])
+    )
+    _sf_answer(gd, ld, "hb_type", _sf_c("type_error", [_sf_a("integer"), _sf_a("a")]))
+    @test ld.yield_frequency == 0
+    _sf_answer(gd, ld, "hb_set", "i100")
+    @test ld.yield_frequency == 7                                  # (100+15)/16
+    for (name, r) in (("hb_on", "fired"), ("hb_off", "none"))
+        gd2, ld2 = _sf_effects()
+        _sf_answer(gd2, ld2, name, _sf_a(r))
+    end
+end
+
+@testset "string_stack_tripwire: the range and LD->fli.string_buffers.tripwire" begin
+    gd, ld = _sf_effects()
+    _sf_answer(gd, ld, "sst_neg", _sf_c("representation_error", [_sf_a("uint")]))
+    _sf_answer(gd, ld, "sst_big", _sf_c("representation_error", [_sf_a("uint")]))
+    _sf_answer(gd, ld, "sst_set", "i5")
+    @test ld.fli.string_buffers.tripwire == 5
+end
+
+@testset "debug_on_interrupt: enable_debug_on_interrupt records the SIGINT handler" begin
+    gd, ld = _sf_effects()
+    int = gd.signals_handlers[LK.SIGNAL_INDEX(2)]
+    _sf_answer(gd, ld, "doi_on", _sf_a("true"))
+    @test int.handler == LK.SIGH_INTERRUPT
+    _sf_answer(gd, ld, "doi_off", _sf_a("false"))
+    @test int.handler == LK.SIGH_TERMINATE
+end
+
+@testset "tty_control: set both ways (the first value: whether the standard streams are a terminal)" begin
+    gd, ld = _sf_effects()
+    at_start = string(Base.stdin isa Base.TTY && Base.stdout isa Base.TTY)
+    _sf_answer(
+        gd,
+        ld,
+        "tty",
+        _sf_c(
+            "[|]",
+            [
+                _sf_a(at_start),
+                _sf_c("[|]", [_sf_a("false"), _sf_c("[|]", [_sf_a("true"), "nil"])])
+            ]
+        )
+    )
+    @test LK.truePrologFlag(ld, LK.PLFLAG_TTY_CONTROL)
 end
 
 # the kernel's answer where swipl 10.1.19 does not answer: `set_prolog_flag(user_flags, error)`, then a new key — the

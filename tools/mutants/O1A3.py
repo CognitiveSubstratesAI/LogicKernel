@@ -22,7 +22,7 @@
 #   * formatInteger's fraction padding of a bignum with fewer digits than `div` (`UInt8('0')`): upstream reads before its buffer,
 #     swipl's answer varies between runs (`~25d` of 2^64), so no row.
 #   * outtext's Latin-1 branch (`outstring`) with rubber pending and a byte above 0x7f: upstream stores the raw byte and emit_rubber
-#     decodes it as UTF-8 (audit flag (e)); no row pins the answer.
+#     decodes it as UTF-8 (audit flag (e)): S13WRITE5-F4.
 #   * groupDigits, countGroups, ths_to_utf8: reached only with a stream locale that has grouping (`~:f`); the kernel has none (D9),
 #     the K rows pin the C-locale answer; the functions are dead for every row.
 #   * formatFloat's final `if locale !== nothing` (src/os/pl-fmt.jl, the tail of formatFloat): the locale is always prolog_locale on
@@ -92,12 +92,12 @@ MUTANTS = [
       r'''        update_column(state, Int(s[q]) & 0xff)
 ''', r'''        nothing
 '''),
-    m("O1A-D7 ~Ns does not cut a Latin-1 text to N characters (KILL f103)",
-      r'''                    elseif arg < tlen
-                        tlen = arg
-                        txt =''', r'''                    elseif false
-                        tlen = arg
-                        txt ='''),
+    m("O1A-D7 ~Ns does not cut the text to N characters (KILL f103)",
+      r'''                elseif arg < tlen
+                    tlen = arg
+                end''', r'''                elseif false
+                    tlen = arg
+                end'''),
     m("O1A-I2 formatFloat's default for h is 6 digits (KILL f104)",
       r'''arg = use_h ? 3 : 6''', r'''arg = 6'''),
     m("O1A-J6 the double path's ~g prints the fixed form with a digit too many (KILL f105)",

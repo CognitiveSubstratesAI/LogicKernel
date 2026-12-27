@@ -1015,7 +1015,7 @@ end
         @test add(nodes[i]) == 1
     end
     @test set.block.capacity == 4 && set.block.dead == 0
-    @test LK.idg_set_delete(set, nodes[3], nothing, nothing)
+    @test LK.idg_set_delete(ld, set, nodes[3], nothing, nothing)
     @test set.block.dead == 1 && LK.idg_set_size(set) == 3
     @test add(nodes[5]) == 1 && set.block.capacity == 8                # the grow: the block is a new one
     @test set.block.dead == 1                                          # carried over (S6's mutant: 0)

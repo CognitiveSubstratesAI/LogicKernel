@@ -64,13 +64,13 @@ MUTANTS = [
     dict(
         id='T8-M7 freePrologThread! counts no finished thread (KILL b1-b4 count, T8)',
         file=T,
-        old='    gd.statistics_threads_finished += 1                 # GD->statistics.threads_finished++\n',
+        old='        gd.statistics_threads_finished += 1             # GD->statistics.threads_finished++\n',
         new='',
     ),
     dict(
         id='T8-M8 the record of a detached thread is kept at its end (KILL T9 r03 _freed)',
         file=T,
-        old='    info.detached && free_thread_info(gd, info) ',
+        old='    (info.detached || acknowledge) && free_thread_info(gd, info) ',
         new='    false && free_thread_info(gd, info) ',
     ),
     dict(

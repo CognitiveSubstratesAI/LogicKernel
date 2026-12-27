@@ -5,7 +5,7 @@
 #   * swipl writes the prompt in `Sread_terminal` (pl-os.c:2171-2185) and ONLY for a terminal input (`SIO_ISATTY`), so the generator runs swipl
 #     on a pty (echo off), feeds one line per step and drains the output after each line. A transcript is n+1 pieces for n steps: the output
 #     before the first line, then the output after each line (the goal's own text, then the next prompt).
-#   * The kernel has no terminal read yet: `Sread_user` (pl-file.c:5987) and `Sread_terminal` are left to TOP1b. The harness `_tp_transcript` is
+#   * The harness drives no `Sread_user` (pl-file.c:5987) nor `Sread_terminal` (pl-os.c): `_tp_transcript` is
 #     their three lines made by hand (`prompt.next` set at the start, as `ResetTty` does, and again once a line ending in a newline was read;
 #     `PL_write_prompt(true)` where it is set, else a flush), over `user_input` and `user_output` as buffers that share ONE position record, as
 #     `initIO` makes them share `Sinput`'s (so a prompt text and the goal's text move the line position that `PrologPrompt` tests).

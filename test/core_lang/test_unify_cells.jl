@@ -2,7 +2,7 @@
 # src/pl-prims.jl): the VM's `H_VAR`, `B_UNIFY_VV` and `=/2` (`PL_unify`) unify locations — slots and
 # global cells — not terms; upstream has no separate test (tests/core_lang/test_unify.pl is on terms
 # and runs unchanged). test/core_lang/test_unify_cells.jl — on every term type:
-#   * the binding direction (user, 2026-10-15): a slot is never an unbound variable, so only global
+#   * the binding direction (user, 2026-10-15): no slot here is unbound (test_s13lv1_wb.jl has that), so only global
 #     cells are bound, and of two cells the HIGHER position takes the lower's reference — in both
 #     argument orders, with no global → local reference anywhere on the global stack;
 #   * the simple cases against swipl through the rules differential: atoms, an atom against a

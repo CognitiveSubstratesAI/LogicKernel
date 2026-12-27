@@ -39,8 +39,8 @@ MUTANTS = [
     # cons_functorv (pl-fli.c 1488): the arguments in order
     dict(id="LA4 PL_cons_functor lays the arguments in reverse", file=FLI,
          targets=["test/foreign/test_exceptions_swipl.jl", "test/core_lang/test_arith_swipl.jl"],
-         old="        _cell_link!(ld, p + i, args[i] + 1)                     # bindConsVal(++a, valHandleP(r))\n",
-         new="        _cell_link!(ld, p + i, args[N - i + 1] + 1)             # bindConsVal(++a, valHandleP(r))\n"),   # (b11b2cdc4: `a` is `args` in cons_functorv)
+         old="        bindConsVal(ld, p + i, args[i] + 1)                     # bindConsVal(++a, valHandleP(r))\n",
+         new="        bindConsVal(ld, p + i, args[N - i + 1] + 1)             # bindConsVal(++a, valHandleP(r))\n"),   # (b11b2cdc4: `a` is `args` in cons_functorv)
     # PL_error's context (pl-error.c 808): the caller qualified unless user's (GP_NAMEARITY only)
     dict(id="LA5 the error context hides the system module", file=ERR,
          targets=["test/core_lang/test_arith_swipl.jl", "test/foreign/test_exceptions_swipl.jl"],
@@ -61,13 +61,13 @@ MUTANTS = [
     # I_ATOM (pl-vmi.c TYPE_TEST(isTextAtom))
     dict(id="LA9 I_ATOM tests atomic", file=WAM,
          targets=["test/foreign/test_typetests_swipl.jl"],
-         old="    @TYPE_TEST(PL_is_atom)                              # TYPE_TEST(…, isTextAtom)\n",
-         new="    @TYPE_TEST(PL_is_atomic)                            # TYPE_TEST(…, isTextAtom)\n"),
+         old="    @TYPE_TEST(:atom, PL_is_atom)                       # TYPE_TEST(FUNCTOR_atom1, isTextAtom)\n",
+         new="    @TYPE_TEST(:atom, PL_is_atomic)                     # TYPE_TEST(FUNCTOR_atom1, isTextAtom)\n"),
     # op_name (pl-read.c 4646): a `[...]` block is named `[]`
     dict(id="LA10 a list block keeps the name '[|]'", file="src/pl-read.jl",
          targets=["test/core_text/test_read_term_swipl.jl"],
-         old="    if sym_key(name) == sym_key(mk_sym(T, LIST_CONS_NAME))              # ATOM_dot\n",
-         new="    if false                                                            # ATOM_dot\n"),
+         old="    sym_key(na[1]) == sym_key(rd.gd.atom_dot) && return rd.gd.atom_nil  # ATOM_dot\n",
+         new=""),
     # is_neck (pl-comp.c 712): an SSU `=>` clause is refused, not asserted as a fact
     dict(id="LA11 is_neck takes Head => Body for a fact", file="src/pl-comp.jl",
          targets=["test/db/test_assert_swipl.jl"],

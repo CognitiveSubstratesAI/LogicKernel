@@ -3,7 +3,8 @@
 # src/pl-wam.jl: `h(A, B, C) :- g(A, B, C)` is compiled and asserted, then its codes and literals are REPLACED by the row's
 # (the pattern of test/foreign/test_query.jl), and the query `h(Arg1, Arg2)` runs it. The rows read the arithmetic
 # stack (`ld.arith_numbers`, `ld.arith_top`) where the instructions leave it, or the arguments they bind. The compile
-# side (compileArith, AR1 d3) is not written: these rows do not need it.
+# side (compileArith, AR1 d3) is written (src/pl-comp.jl); these rows do not need it, the clauses it compiles are
+# test/compile/test_body_code_swipl.jl (the code) and test_arith_compile_swipl.jl (the run, against swipl).
 # UNTESTED on the kernel: written without a compile, the gate decides
 using Test, LogicKernel
 

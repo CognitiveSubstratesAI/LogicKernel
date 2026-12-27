@@ -18,8 +18,7 @@ const LK = LogicKernel
 # FILENO1 (audit D-0436 item 4): the three standard streams answer file_no(0), file_no(1), file_no(2) as swipl does (pl-file.c:4996-5005, Sfileno of
 # the S__iob entries): rows 10, 20, 30 of the first table are swipl's answers now (they were pinned `none`, the landed DIVERGES), and a second table (a Prolog
 # program of twelve rows, `_PS_FN_PROGRAM`) asks file_no through stream_property/2, current_input/current_output, an enumeration, set_stream(buffer),
-# and a standard stream moved between the user_output/user_error aliases. KNOWN DIFFERENCE (rows fn10, fn11, fn12): a stream from open/3 has a descriptor
-# in swipl (fn10, fn12 `has`, fn11 an integer >= 3, 10.1.19) and none here: the pins are OURS, the live compare checks swipl's shape instead.
+# and a standard stream moved between the user_output/user_error aliases. A stream from open/3 has its own descriptor (fn10-fn12).
 # TERM TYPES PER CHUNK: REFERENCE — the standard streams (src/os/pl-file.jl) over the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _PS = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
@@ -183,7 +182,7 @@ end
 end
 
 # The second table: file_no and the standard streams, a Prolog program run on ONE engine (the rows restore what they change) and in swipl.
-# `{D}` is a scratch directory. Pins: swipl 10.1.19-1-gcbf4e189 (the live compare below re-checks them), except fn10-fn12 (see the head: OURS pinned).
+# `{D}` is a scratch directory. Pins: swipl 10.1.19-1-gcbf4e189 (the live compare below re-checks them).
 const _PS_FN_PROGRAM = raw"""
 fn01(R) :- stream_property(user_input, file_no(R)).
 fn02(R) :- stream_property(user_output, file_no(R)).
@@ -216,11 +215,14 @@ const _PS_FN_PINS = [
     "fn01 0", "fn02 1", "fn03 2", "fn04 0", "fn05 1", "fn06 user_error", "fn07 2",
     "fn08 2",     # user_output moved onto Serror: still descriptor 2
     "fn09 1",     # user_error moved onto Soutput: still descriptor 1
-    "fn10 none",  # swipl: has
-    "fn11 none",  # swipl: 3 (the descriptor of the file)
-    "fn12 none"   # swipl: has (an input file stream is no standard input)
+    "fn10 has",
+    "fn11 N",     # the descriptor of the file, a number >= 3 (`_ps_fn_number`)
+    "fn12 has"
 ]
-const _PS_FN_KNOWN = (10, 11, 12)    # the rows that pin OUR answer
+
+# row fn11 answers a descriptor number that the process decides: `N` for one >= 3
+_ps_fn_number(l::String)::String =
+    replace(l, r"^fn11 (\d+)$" => m -> parse(Int, m[6:end]) >= 3 ? "fn11 N" : m)
 
 "The kernel's line of each row of `_PS_FN_PROGRAM`: `fnNN answer` (`fnNN none` for a failure, `fnNN EXC`)."
 function _ps_fn_kernel_lines(dir::String, ::Type{T})::Vector{String} where {T}
@@ -268,27 +270,20 @@ fn_rows :-
     return String.(split(chomp(out), '\n'; keepempty=false))
 end
 
-@testset "file_no of the standard streams, FILENO1 (pl-file.c:4996-5005): stream_property/2, current streams, moved aliases; a file stream has none here" begin
+@testset "file_no of the standard streams, FILENO1 (pl-file.c:4996-5005): stream_property/2, current streams, moved aliases, file streams" begin
     mktempdir() do dir
-        ours = _ps_fn_kernel_lines(dir, _PS)
+        ours = _ps_fn_number.(_ps_fn_kernel_lines(dir, _PS))
         for (o, p) in zip(ours, _PS_FN_PINS)
             o == p || @info "fn row" ours = o pin = p
         end
         @test ours == _PS_FN_PINS
         @test length(_PS_FN_PINS) == length(_PS_FN_IDS) && all(!isempty, ours)
-        # not vacuous: the three descriptors are answered and told apart, and the known-difference rows are the only `none`
+        # not vacuous: the three descriptors are answered and told apart
         @test Set(_PS_FN_PINS[1:3]) == Set(["fn01 0", "fn02 1", "fn03 2"])
-        @test count(endswith(" none"), _PS_FN_PINS) == length(_PS_FN_KNOWN)
         if _PS_SWIPL !== nothing
-            theirs = _ps_fn_swipl_lines(_PS_SWIPL, dir)
+            theirs = _ps_fn_number.(_ps_fn_swipl_lines(_PS_SWIPL, dir))
             @test length(theirs) == length(_PS_FN_PINS)
-            keep = setdiff(eachindex(_PS_FN_PINS), collect(_PS_FN_KNOWN))
-            @test theirs[keep] == _PS_FN_PINS[keep]
-            @test ours[keep] == theirs[keep]
-            # the known-difference rows: swipl has a descriptor for an open/3 stream, a number >= 3; here there is none
-            @test theirs[10] == "fn10 has"
-            @test occursin(r"^fn11 \d+$", theirs[11]) && parse(Int, theirs[11][6:end]) >= 3
-            @test theirs[12] == "fn12 has"
+            @test theirs == _PS_FN_PINS
         elseif _PS_SWIPL_REQUIRED
             @test false
         end
@@ -323,6 +318,11 @@ _ps_flags(::Type{T}, i::Int) where {T} =
     # Sinput->position = &Sinput->posbuf, Soutput->position = &Sinput->posbuf, Serror->position = &Sinput->posbuf
     @test sin.position === sin.posbuf && sout.position === sin.posbuf &&
         serr.position === sin.posbuf
+    # STDIO(n, f) leaves the position record 0, the line too. swipl 10.1.20, `stream_property(user_input, position(P))` as the first
+    # goal: '\$stream_position'(0,0,0,0); a stream made by Snew starts in line 1
+    pos = sin.posbuf
+    @test (pos.byteno, pos.charno, pos.lineno, pos.linepos) == (0, 0, 0, 0)
+    @test all(s -> s.unicode_atoms == LK.S_UATOMS_ACCEPT, (sin, sout, serr))
     # Scurin = Sinput, Scurout = Soutput, Sprotocol = NULL
     @test LK.Scurin(ld) === sin && LK.Scurout(ld) === sout &&
         ld.IO_streams[LK.SNO_PROTOCOL + 1] === nothing
@@ -333,6 +333,13 @@ _ps_flags(::Type{T}, i::Int) where {T} =
     ld2 = LK.PL_local_data{_PS}(gd0)
     @test LK.Suser_input(ld2) !== nothing && LK.Suser_input(ld2) !== sin
     @test count(!isnothing, gd0.stream_table) == live0 + 6
+    # swipl 10.1.20: after set_prolog_flag(unicode_atoms, reject) a new thread's user_input and user_output say unicode_atoms(accept),
+    # a new string stream says unicode_atoms(reject)
+    ld2.unicode_atoms = LK.S_UATOMS_REJECT
+    std = LK._std_stream(ld2, IOBuffer(), LK.SIO_STDIO | LK.SIO_LBUF | LK.SIO_INPUT)
+    @test std.unicode_atoms == LK.S_UATOMS_ACCEPT && std.posbuf.lineno == 0
+    new = LK.Snew(ld2, std.handle, LK.SIO_TEXT | LK.SIO_INPUT, LK.Siofunctions)
+    @test new.unicode_atoms == LK.S_UATOMS_REJECT && new.posbuf.lineno == 1
     # the engine setupProlog makes for itself opens none: the booted template keeps an empty table
     bare = LK._bare_local_data(gd0)
     @test !bare.IO_initialised && all(isnothing, bare.IO_streams)

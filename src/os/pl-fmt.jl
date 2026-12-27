@@ -11,12 +11,13 @@
 # and `formatFloat` write the numbers into a byte buffer first. The redirect part (`setupOutputRedirect`,
 # `closeOutputRedirect`, `discardOutputRedirect`, `tellString`, `toldString`) is pl-file.c's: O1B.
 #
-# DIVERGES (D9): the default C locale only. `~:d` and `~:f` take the C locale (`.` as decimal point, no
-# grouping) because a stream here has no locale (`fd->locale`); `~D` and `~I` build their own, as upstream does.
+# Divergence: `~:d` and `~:f` read the output stream's locale (`fd->locale`), a snapshot of the locale object taken when the
+# stream was made (src/os/pl-stream.jl `PL_locale`); a stream without one (`nothing`) takes the C locale (`.`, no
+# grouping), as `prolog_locale`. `~D` and `~I` build their own, as upstream does.
 # The user-defined directives: `format_predicate/2` fills `gd.format_predicates` (upstream's `GD->format.predicates`, a hash table;
 # here a vector in insertion order), `current_format_predicate/2` reads it, and `do_format` looks a directive up in it before
-# the built-in ones. The arithmetic and the stream lock calls (`AR_BEGIN`, `Slock`) are left out: a single
-# thread, a plain arithmetic path.
+# the built-in ones. The arithmetic calls (`AR_BEGIN`) are left out: a plain
+# arithmetic path.
 
 # PORT: pl-fmt.c MAXRUBBER
 "The most fill points (`~t`) one column section holds (pl-fmt.c)."
@@ -51,17 +52,8 @@ mutable struct format_state
     rub::Vector{rubber}
 end
 
-# PORT: pl-fmt.c PL_locale
-# (`prolog_locale` and `PL_locale` of pl-locale.h)
-# DIVERGES: a locale is its three strings (upstream's has more fields and a reference count). `grouping` is
-# upstream's `char*`: the group sizes, ended by 0 (`CHAR_MAX`: no more groups), `nothing` for NULL.
-"The part of a `PL_locale` that format/2 reads: decimal point, thousands separator, grouping (pl-locale.h)."
-struct PL_locale
-    decimal_point::Union{Nothing, String}
-    thousands_sep::Union{Nothing, String}
-    grouping::Union{Nothing, Vector{Int}}
-end
-
+# PORT: pl-fmt.c prolog_locale
+# (`PL_locale`, the three strings of a locale that format/2 reads, is defined with the stream that holds it: src/os/pl-stream.jl)
 "The locale of format/2 when no stream locale is asked for: `.` and no grouping (pl-fmt.c `prolog_locale`)."
 const prolog_locale = PL_locale(".", nothing, nothing)
 
@@ -76,7 +68,7 @@ function PL_format_error(ld::PL_local_data{T}, s::String)::Bool where {T}
     h === nothing && return false
     caller, fid, except, formal, swi = h
     PL_cons_functor(
-        ld, formal, _err_functor(ld, :format, 1), _err_atom(ld, mk_sym(T, Symbol(s)))
+        ld, formal, _err_functor(ld, :format, 1), _err_atom(ld, mk_sym(T, _sym_of_text(s)))
     )
     return _PL_error_close!(ld, caller, fid, except, formal, swi, "", 0, "")
 end
@@ -88,7 +80,7 @@ function PL_format_arg_error(ld::PL_local_data{T}, s::String, arg::term_t)::Bool
     caller, fid, except, formal, swi = h
     PL_cons_functor(
         ld, formal, _err_functor(ld, :format_argument_type, 2),
-        _err_atom(ld, mk_sym(T, Symbol(s))), arg
+        _err_atom(ld, mk_sym(T, _sym_of_text(s))), arg
     )
     return _PL_error_close!(ld, caller, fid, except, formal, swi, "", 0, "")
 end
@@ -176,18 +168,25 @@ oututf80(state::format_state, s::AbstractVector{UInt8})::Bool =
     oututf8(state, s, 1, length(s) + 1)
 
 # PORT: pl-fmt.c outtext
-# DIVERGES: a UTF-8 text (never canonical here) goes through its code points; `ENC_ISO_LATIN_1` is the
-# bytes as upstream (`outstring`), `ENC_WCHAR` the code points.
-"Emit the text `txt` holds (pl-fmt.c)."
-function outtext(state::format_state, txt::PL_chars_t)::Bool
-    if txt.encoding === ENC_ISO_LATIN_1
-        return outstring(state, txt.text, 1, txt.length)
+# DIVERGES: the text is its code points, the first `len` of them (upstream's `txt->length`, which `~Ns` lowers), and `wide` says
+# whether upstream holds it as ENC_WCHAR (`_fmt_text_wide`): PL_get_text answers UTF-8 bytes here, where upstream has
+# ENC_ISO_LATIN_1 for a text without a character above 0xFF. As upstream, such a text goes out as its bytes (`outstring`), also
+# into the pending output, which emit_rubber reads as UTF-8.
+"Emit the first `len` characters of the text `cps` (pl-fmt.c)."
+function outtext(state::format_state, cps::Vector{Int}, len::Int, wide::Bool)::Bool
+    if !wide                                    # case ENC_ISO_LATIN_1
+        return outstring(state, UInt8[cps[k] % UInt8 for k in 1:len], 1, len)
     end
-    for c in _text_code_points(txt)
-        outchr(state, c) || return false
+    for k in 1:len                              # case ENC_WCHAR
+        outchr(state, cps[k]) || return false
     end
     return true
 end
+
+# ORIGINAL: upstream's `txt->encoding == ENC_WCHAR` for a text of the kernel: an atom, a string and a list of codes are stored in
+# bytes unless a character is above 0xFF (textToAtom, globalWString, codes_or_chars_to_buffer).
+"Whether upstream holds the text with the characters `cps` as wide characters."
+_fmt_text_wide(cps::Vector{Int})::Bool = any(>(0xff), cps)
 
 # ── format_predicate/2, current_format_predicate/2 (pl-fmt.c :249-325) ──────────────────────────────
 
@@ -278,7 +277,7 @@ end
 # ── format/2,3 and their helpers (pl-fmt.c :327-506) ───────────────────────────────────────────────
 
 # PORT: pl-fmt.c format_impl
-# DIVERGES: no `Slock(out)`/`Sunlock(out)` (no threads); the format text is not saved off the stacks (the
+# DIVERGES: the format text is not saved off the stacks (the
 # text is a Julia vector, a call-back cannot move it). `m` is a module index (0: the context module).
 "Format the arguments in the list `Args` through the format text in `format` onto `out` (pl-fmt.c)."
 function format_impl(
@@ -312,7 +311,11 @@ function format_impl(
         return PL_error(ld, ERR_TYPE, mk_sym(T, :list), args)   # PL_type_error("list", args)
     end
 
-    return do_format(ld, out, fmt, argc, argv, m)
+    Slock(out)
+    rval = do_format(ld, out, fmt, argc, argv, m)
+    Sunlock(out)
+
+    return rval
 end
 
 # PORT: pl-fmt.c format as format_
@@ -465,7 +468,7 @@ end
 # PORT: pl-fmt.c do_format
 # DIVERGES: the format text is a vector of code points (`_text_code_points`); the lookup of a user-defined directive is a
 # loop over `gd.format_predicates`, whose directive and the built-in chain below are one chain (upstream's `else { switch }`); `~@` needs `callProlog`'s `ex` argument (O1B,
-# src/pl-pro.jl: `ex::Ref{Int}` for upstream's `term_t *ex`); `~:d` and `~:f` take the C locale (no stream locale); no `AR_BEGIN`/`AR_END`.
+# src/pl-pro.jl: `ex::Ref{Int}` for upstream's `term_t *ex`); `~:d` and `~:f` take the locale of `fd`, the C locale when it has none; no `AR_BEGIN`/`AR_END`.
 """
     do_format(ld, fd, fmt, argc, argv, m) -> Bool
 
@@ -583,7 +586,8 @@ function do_format(
                 txt === nothing && return PL_format_arg_error(ld, "a", argv)
                 argc -= 1
                 argv += 1
-                outtext(state, txt) || return false
+                cps = _text_code_points(txt)
+                outtext(state, cps, length(cps), _fmt_text_wide(cps)) || return false
                 here += 1
             elseif c == Int('c')                # ~c: character code
                 _fmt_need_arg(ld, argc) || return false
@@ -611,8 +615,12 @@ function do_format(
                 end
                 argc -= 1
                 argv += 1
-                # `l = fd->locale` for `~:f`: the stream has no locale, D9
-                l = prolog_locale
+                # pl-fmt.c:689-692: `~:f` reads the stream's locale; `nothing` (NULL upstream) takes the C locale here
+                l = if (c == Int('f') || c == Int('F')) && mod_colon
+                    fd.locale === nothing ? prolog_locale : fd.locale
+                else
+                    prolog_locale
+                end
                 b = UInt8[]
                 rc = formatFloat(ld, l, c, arg, n, b)
                 rc && (rc = oututf80(state, b))
@@ -633,7 +641,7 @@ function do_format(
                         # pl-fmt.c do_format: `static char grouping[] = {3,0}`, a local per call, so a fresh vector here
                         l = PL_locale(".", mod_colon ? "_" : ",", Int[3, 0])
                     elseif mod_colon
-                        l = prolog_locale       # fd->locale, D9
+                        l = fd.locale === nothing ? prolog_locale : fd.locale   # pl-fmt.c:741-742: `fd->locale`
                     else
                         l = nothing
                     end
@@ -661,34 +669,17 @@ function do_format(
                 _fmt_need_arg(ld, argc) || return false
                 txt = PL_get_text(ld, argv, CVT_ATOM | CVT_LIST | CVT_STRING)
                 txt === nothing && return PL_format_arg_error(ld, "s", argv)
-                if txt.encoding === ENC_ISO_LATIN_1
-                    tlen = txt.length
-                    if arg == FMT_DEFAULT
-                        arg = tlen
-                    elseif arg < 0
-                        arg = 0
-                    elseif arg < tlen
-                        tlen = arg
-                        txt = PL_chars_t(txt.text, tlen, txt.encoding, txt.canonical)
-                    end
-                    rc = outtext(state, txt)
-                else
-                    cps = _text_code_points(txt)
-                    tlen = length(cps)
-                    if arg == FMT_DEFAULT
-                        arg = tlen
-                    elseif arg < 0
-                        arg = 0
-                    elseif arg < tlen
-                        tlen = arg
-                    end
-                    rc = true
-                    for k in 1:tlen
-                        rc = outchr(state, cps[k])
-                        rc || break
-                    end
+                cps = _text_code_points(txt)
+                tlen = length(cps)                      # txt.length
+                if arg == FMT_DEFAULT
+                    arg = tlen
+                elseif arg < 0
+                    arg = 0
+                elseif arg < tlen
+                    tlen = arg
                 end
-                npad = arg - tlen
+                rc = outtext(state, cps, tlen, _fmt_text_wide(cps))     # the encoding is the whole text's
+                npad = reinterpret(UInt64, arg - tlen)  # size_t i = arg-txt.length: unsigned, so `~-1s` pads on
                 while rc && npad > 0
                     rc = outchr(state, Int(' '))
                     npad -= 1
@@ -733,7 +724,7 @@ function do_format(
                 ex = Ref(0)
                 sstate = prepare_sub_format(ld, state, fd)
                 fid = PL_open_foreign_frame(ld)
-                rc = callProlog(gd, ld, m, argv, PL_Q_CATCH_EXCEPTION, ex)
+                rc = fid != 0 && callProlog(gd, ld, m, argv, PL_Q_CATCH_EXCEPTION, ex)
                 rc && PL_rewind_foreign_frame(ld, fid)
                 rc = end_sub_format(ld, sstate, rc)
                 if !rc
@@ -901,6 +892,27 @@ end
 digitName(n::Int, smll::Bool)::UInt8 =
     n <= 9 ? UInt8('0') + UInt8(n) : (UInt8(smll ? 'a' : 'A') + UInt8(n - 10))
 
+# PORT: pl-fmt.c revert_string as revert_string!
+# DIVERGES: the buffer is a byte vector (1-based) and the reversal is in place on its first `len` bytes; upstream's `&s[len-1]` before
+# the first byte for `len == 0` is not formed (nothing to reverse).
+"""
+    revert_string!(s, len) -> Nothing
+
+Reverse the first `len` bytes of `s` in place (pl-fmt.c `revert_string`: it swaps the two ends and moves them towards each other).
+"""
+function revert_string!(s::Vector{UInt8}, len::Int)::Nothing
+    i = 1
+    e = len                                     # char *e = &s[len-1]
+    while e > i                                 # for(; e>s; s++,e--)
+        c = s[e]                                # char c = *e
+        s[e] = s[i]                             # *e = *s
+        s[i] = c                                # *s = c
+        i += 1
+        e -= 1
+    end
+    return nothing
+end
+
 # PORT: pl-fmt.c formatInteger
 # DIVERGES: `out` is a byte vector without the terminating NUL, the result is whether it succeeded; a number
 # of more fraction digits than a bignum has (`~25d` of 2^64) pads with '0' where upstream reads before the
@@ -958,7 +970,7 @@ function formatInteger(
             end
             negative && push!(out, UInt8('-'))
         end
-        reverse!(out)                           # revert_string
+        revert_string!(out, length(out))        # revert_string(baseBuffer(out, char), entriesBuffer(out, char))
         return true
     elseif i.type === V_MPZ
         buf = string(i.mpz; base=radix)
@@ -990,7 +1002,7 @@ function formatInteger(
                     end
                 end
             end
-            reverse!(out)
+            revert_string!(out, length(out))    # revert_string(baseBuffer(out, char), entriesBuffer(out, char))
         else
             append!(out, codeunits(buf))
         end
@@ -1155,7 +1167,7 @@ end
 # PORT: pl-fmt.c formatFloat as _fmt_print_mpz_e
 # (label print_mpz_e, V_MPZ and V_MPQ `~Ne`)
 # DIVERGES: as `_fmt_print_mpz_f!`. Upstream returns from here: no localizeDecimalPoint, no groupDigits; the
-# decimal point is the first BYTE of the locale's (`decimal_point[0]`).
+# decimal point is one byte, the low one of the locale's first character (`(char)decimal_point[0]`).
 """
     _fmt_print_mpz_e!(out, locale, t1, how, ex, arg, neg)
 
@@ -1170,7 +1182,7 @@ function _fmt_print_mpz_e!(
     dpb = UInt8('.')
     if locale !== nothing && locale.decimal_point !== nothing &&
         !isempty(locale.decimal_point)
-        dpb = codeunit(locale.decimal_point, 1)
+        dpb = UInt32(first(locale.decimal_point)) % UInt8
     end
     neg && push!(out, UInt8('-'))
     d = codeunits(digits)
@@ -1394,8 +1406,8 @@ end
 # Port of C's snprintf("%.<arg>{e,E,f,F,g,G}", f), the V_FLOAT tail of pl-fmt.c formatFloat:
 # DIVERGES: Julia's `Base.Ryu` (exact, ties to even: what glibc prints) in place of the C library; the
 # infinities and NaN are spelled as C does (`inf`, `-nan`, `INF` for the capitals).
-"The text `snprintf(\"%.<arg>{how}\", f)` gives, `how` one of `eEfFgG`."
-function _fmt_c_printf_float(f::Float64, how::Int, arg::Int)::String
+"The text `snprintf(\"%.<arg>{how}\", f)` gives, `how` one of `eEfFgG`; `alt` (the `#` flag) keeps the zeros of `g`."
+function _fmt_c_printf_float(f::Float64, how::Int, arg::Int, alt::Bool=false)::String
     upper = how == Int('E') || how == Int('F') || how == Int('G')
     if !isfinite(f)
         s = isnan(f) ? "nan" : "inf"
@@ -1414,11 +1426,11 @@ function _fmt_c_printf_float(f::Float64, how::Int, arg::Int)::String
     X = parse(Int, SubString(es, ei + 1))                   # the exponent after rounding
     if X < -4 || X >= P
         mant = String(SubString(es, 1, ei - 1))
-        occursin('.', mant) && (mant = String(rstrip(rstrip(mant, '0'), '.')))
+        !alt && occursin('.', mant) && (mant = String(rstrip(rstrip(mant, '0'), '.')))
         return string(mant, SubString(es, ei))
     end
     s = Base.Ryu.writefixed(f, P - 1 - X)
-    occursin('.', s) && (s = String(rstrip(rstrip(s, '0'), '.')))
+    !alt && occursin('.', s) && (s = String(rstrip(rstrip(s, '0'), '.')))
     return s
 end
 

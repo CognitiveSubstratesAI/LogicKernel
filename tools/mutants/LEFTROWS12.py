@@ -64,12 +64,12 @@ MUTANTS = [
          new="v.i = 0"),
     dict(id="LEFTROWS12-Q1 needs_quotes answers the negation (KILL `needs_quotes = !unquoted_atom`)",
          file=WR, targets=TARGETS_W,
-         old="    return !unquoted_atom(a)\nend",
-         new="    return unquoted_atom(a)\nend"),
+         old="    return !unquoted_atom(\n        a, MODULE_user(gd)",
+         new="    return unquoted_atom(\n        a, MODULE_user(gd)"),
     dict(id="LEFTROWS12-Q2 needs_quotes answers true for a non-atom (KILL `needs_quotes ...` type_error rows)",
          file=WR, targets=TARGETS_W,
-         old="    a === nothing && return false\n    return !unquoted_atom(a)",
-         new="    a === nothing && return true\n    return !unquoted_atom(a)"),
+         old="    a === nothing && return false\n    gd = _query_gd(ld)\n    is_blob(a) ||",
+         new="    a === nothing && return true\n    gd = _query_gd(ld)\n    is_blob(a) ||"),
     dict(id="LEFTROWS12-Q3 pl_needs_quotes1_va answers FFALSE for true (KILL `needs_quotes ...` wrapper rows)",
          file=WR, targets=TARGETS_W,
          old="return needs_quotes(ld, PL__t0) ? FTRUE : FFALSE",
@@ -80,12 +80,30 @@ MUTANTS = [
          new="    flags = 0\n    rc = true"),
     dict(id="LEFTROWS12-P2 put_quoted_codes: the option false takes the unicode form (KILL the `[character_escapes_unicode(false)]` row)",
          file=WR, targets=TARGETS_W,
-         old="    if charescape_unicode == 1 ||\n        (charescape_unicode == -1 && truePrologFlag(ld, PLFLAG_CHARESCAPE_UNICODE))\n        flags |= PL_WRT_CHARESCAPES_UNICODE\n    end\n\n    out = term_stream_handle",
-         new="    if charescape_unicode != 1 ||\n        (charescape_unicode == -1 && truePrologFlag(ld, PLFLAG_CHARESCAPE_UNICODE))\n        flags |= PL_WRT_CHARESCAPES_UNICODE\n    end\n\n    out = term_stream_handle"),
+         old=("    if charescape_unicode == 1 ||\n"
+              "        (charescape_unicode == -1 && truePrologFlag(ld, PLFLAG_CHARESCAPE_UNICODE))\n"
+              "        flags |= PL_WRT_CHARESCAPES_UNICODE\n"
+              "    end\n"
+              "\n"
+              "    out = PL_get_stream_handle"),
+         new=("    if charescape_unicode != 1 ||\n"
+              "        (charescape_unicode == -1 && truePrologFlag(ld, PLFLAG_CHARESCAPE_UNICODE))\n"
+              "        flags |= PL_WRT_CHARESCAPES_UNICODE\n"
+              "    end\n"
+              "\n"
+              "    out = PL_get_stream_handle")),
     dict(id="LEFTROWS12-P3 put_quoted_codes reads the flag negated (KILL the flag-off rows and the default row)",
          file=WR, targets=TARGETS_W,
-         old="(charescape_unicode == -1 && truePrologFlag(ld, PLFLAG_CHARESCAPE_UNICODE))\n        flags |= PL_WRT_CHARESCAPES_UNICODE\n    end\n\n    out = term_stream_handle",
-         new="(charescape_unicode == -1 && !truePrologFlag(ld, PLFLAG_CHARESCAPE_UNICODE))\n        flags |= PL_WRT_CHARESCAPES_UNICODE\n    end\n\n    out = term_stream_handle"),
+         old=("(charescape_unicode == -1 && truePrologFlag(ld, PLFLAG_CHARESCAPE_UNICODE))\n"
+              "        flags |= PL_WRT_CHARESCAPES_UNICODE\n"
+              "    end\n"
+              "\n"
+              "    out = PL_get_stream_handle"),
+         new=("(charescape_unicode == -1 && !truePrologFlag(ld, PLFLAG_CHARESCAPE_UNICODE))\n"
+              "        flags |= PL_WRT_CHARESCAPES_UNICODE\n"
+              "    end\n"
+              "\n"
+              "    out = PL_get_stream_handle")),
     dict(id="LEFTROWS12-P4 put_quoted_codes: a missing option is the unicode form (KILL the flag-off rows)",
          file=WR, targets=TARGETS_W,
          old="charescape_unicode = vals[1] === nothing ? -1 : Int(vals[1]::Bool)",

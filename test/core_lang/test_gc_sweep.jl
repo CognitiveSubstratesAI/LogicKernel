@@ -820,6 +820,19 @@ end
             LK.sweep_frame(ld, st3, sw3, fi, ld.frames[fi].predicate.arity)
             @test _gs_frame_args(ld, fi) == want
             @test sw3.relocation_cells == 0
+            # an unmarked atom is kept while its record has references, and replaced when it has none (pl-gc.c:3141 `is_volatile_atom`)
+            s1 = LK.argFrameP(ld.frames[fi].base, 0) + 1
+            vol = _gs_atom(ld, "gs_volatile_atom")
+            rec = LK.atomValue(ld.atoms, vol)
+            refs = @atomic rec.references
+            @test refs != 0
+            for (r, after) in ((refs, vol), (zero(refs), gc_atom))
+                ld.slots[s1] = vol
+                @atomic rec.references = r
+                LK.sweep_frame(ld, st3, sw3, fi, 1)
+                @atomic rec.references = refs
+                @test ld.slots[s1] == after
+            end
             _gs_restore!(ld, sn0)
         end
     )

@@ -123,14 +123,14 @@ end
     gd = LK.setupProlog(_R)
     atoms = gd.atoms
     n = length(atoms.types)
-    hi = atoms.highest
+    hi = @atomic atoms.highest
     regs = [_reg(atoms, t) for t in _TYPES]
     @test LK.initMessageQueues(atoms) === nothing
     @test LK.initZip!(atoms) === nothing
-    @test length(atoms.types) == n && atoms.highest == hi
+    @test length(atoms.types) == n && (@atomic atoms.highest) == hi
     @test all(i -> _reg(atoms, _TYPES[i]) === regs[i], eachindex(_TYPES))
     LK.initPrologThreads!(gd)                    # makes thread 1; its initMessageQueues finds both types registered
-    @test length(atoms.types) == n && atoms.highest == hi
+    @test length(atoms.types) == n && (@atomic atoms.highest) == hi
     @test [r.rank for r in regs] == collect(-1:-1:-9)
 end
 
@@ -142,7 +142,8 @@ end
     @test [r.rank for r in regs] == collect(-1:-1:-9)
     # the stream type is registered at the first stream, after all of them
     LK.lookupBlob(
-        atoms, UInt8[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 16, LK.stream_blob
+        atoms, UInt8[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 16, LK.stream_blob,
+        LK.PL_local_data{_R}(gd)      # `acquire_stream_ref` reads the streams (`data`)
     )
     sreg = _reg(atoms, LK.stream_blob)
     @test sreg.rank < regs[end].rank

@@ -78,6 +78,10 @@ MUTANTS = [
          file=G, targets=TG,
          old="return w != _gvar_no_value(ld)",
          new="return true"),
+    dict(id="G1-NV ATOM_no_value is the text atom of that name (KILL g60, g61 and test_gvar_destroy.jl's reserved-symbol testset)",
+         file=G, targets=TG,
+         old="_gvar_no_value(::PL_local_data)::word = ATOM_no_value",
+         new="_gvar_no_value(ld::PL_local_data{T}) where {T} = _atom_word!(ld, mk_sym(T, :no_value))"),
     # ── pl-gvar.c nb_delete, nb_current ──
     dict(id="G1-D1 nb_delete leaves the value (KILL g22, g57)", file=G, targets=TG,
          old="ld.gvar_nb_vars[name] = no_value    # updateHTable(…, ATOM_no_value)",
@@ -100,7 +104,7 @@ MUTANTS = [
     # its mutants are ENG2A-M1 (the old early return) and ENG2A-M2 (the scan ignores the values), tools/mutants/ENG2A.py.
     dict(id="G1-E1 user:exception/3 is not made dynamic before init.pl: the hook call raises an existence error (KILL h9)",
          file="src/pl-ext.jl", targets=TX,
-         old="setDynamicDefinition!(exception3.definition, true)",
+         old="setDynamicDefinition!(gd, exception3.definition, true)",
          new="nothing"),
     dict(id="G1-P1 duplicate_term copies an attributed variable as a plain variable (KILL g42)",
          file="src/pl-copyterm.jl", targets=TD,

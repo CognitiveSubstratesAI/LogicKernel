@@ -54,7 +54,7 @@ MUTANTS = [
          new="    if false\n"),
     # ── pl-vmi.c I_SSU_COMMIT's commit ──
     dict(id="SSU2-P1 I_SSU_COMMIT does not pop the choice point (KILL d01, d02, D2 wb)", file=W, targets=TS,
-         old="    ld.BFR = ld.choices[ssc_ch].parent              # BFR = BFR->parent\n    lowerLTop!(ld, ssc_base)                        # lTop = (LocalFrame)BFR\n",
+         old="        ld.BFR = ld.choices[ssc_ch].parent          # BFR = BFR->parent\n        lowerLTop!(ld, ssc_base)                    # lTop = (LocalFrame)BFR\n",
          new="    nothing\n"),
     dict(id="SSU2-P2 I_SSU_COMMIT does not clear FR_SSU_DET: a failing body raises (KILL s15, s16)", file=W, targets=TS,
          old="    ld.frames[FR].flags &= ~FR_SSU_DET              # clearLocal(FR, FR_SSU_DET)\n",
@@ -84,7 +84,7 @@ MUTANTS = [
          old="    if m.index != MODULE_user(gd).index && ((m.flags & M_SYSTEM) == 0 || SYSTEM_MODE(ld))   # pl-trace.c:1009\n",
          new="    if (m.flags & M_SYSTEM) == 0 || SYSTEM_MODE(ld)\n"),
     dict(id="SSU2-E4 put_frame_goal leaves the arguments fresh: the goal loses the caller's terms (KILL s04, s11, s36, s44)", file=R, targets=TS,
-         old="            _cell_link!(ld, argp + i, argv + i)         # deRef2(argv+i, a); argp[i] = linked a\n",
+         old="            _cell_link_lower!(ld, argp + i, argv + i)   # deRef2(argv+i, a); a > argp: a to argp[i], else argp[i] = linked a\n",
          new="            nothing\n"),
     # ── re-run from SSU1 ──
     dict(id="SSU2-R1 (SSU1-C1 re-run) `I_CHP` not emitted: the trail test reads the caller's mark (KILL s01, d01, D2 wb)", file=C, targets=TS,

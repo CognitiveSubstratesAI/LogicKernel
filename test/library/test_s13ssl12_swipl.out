@@ -1,0 +1,18 @@
+t01 ['CN'=localhost]
+t02 yes
+t03 failed
+t04 yes
+t05 private_key
+t06 public_key
+t07 ['O'=s13ssl12,'CN'=ca]
+t08 yes
+t09 false
+t10 false
+t11 true
+t12 ex(ssl_error('05800074','x509 certificate routines','','key values mismatch'))
+t13 pong(ping)-got(ping,end_of_file)
+t14 pong(ping)-props(false,localhost,1,[version,cipher,master_key,client_random,server_random,alpn_protocol])-got(ping,end_of_file)
+t15 ex(ssl_error('0A000086','SSL routines','','certificate verify failed'))-ex(ssl_error('0A000418','SSL routines','','tlsv1 alert unknown ca'))
+t16 ex(ssl_error('0A000086','SSL routines','','certificate verify failed'))-ex(ssl_error('0A000412','SSL routines','','sslv3 alert bad certificate'))
+t17 yes
+t18 yes

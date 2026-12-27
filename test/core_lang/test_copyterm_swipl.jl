@@ -166,11 +166,10 @@ if LK_TERM_IMPL != "alt_interned"
             @test fn(ld, t0, 2, ctx) == LK.FTRUE
             # AS UPSTREAM since L1d step 6 (copy_term on cells; until then a pinned KNOWN DIFFERENCE,
             # L1c 2026-10-15: every built-in's output was its own compound): mark_for_copy finds the
-            # cells ground and the copy SHARES them — the output cell holds the SAME compound word
+            # cells ground and the copy SHARES them — the output slot holds the SAME compound word
             # under copy_term/2 and copy_term_nat/2; duplicate_term/2 lays out a copy.
-            c2 = LK.unRef(ld.slots[t0 + 2])
-            @test LK._is_gcompound(ld.gstack[c2])
-            @test (ld.gstack[c2] == ld.slots[t0 + 1]) == shared
+            @test LK._is_gcompound(ld.slots[t0 + 2])
+            @test (ld.slots[t0 + 2] == ld.slots[t0 + 1]) == shared
             out = lk_answer(ld, t0 + 1)
             @test LK.compareStandard(out, ground, true) == 0
             LK.PL_close_foreign_frame(ld, fid)

@@ -65,7 +65,8 @@ using LogicKernel
 import LogicKernel:
     kind, term_type, nchildren, child, sym_key, sym_hash, var_key, gnd_key, gnd_equal,
     atomic_compare, mk_var, mk_expr, mk_sym, mk_gnd, mk_reserved_symbol, is_reserved_symbol,
-    mk_blob, is_blob, blob_type, blob_handle, blob_rank, compareAtomsBlob,
+    mk_blob, is_blob, blob_type, blob_handle, blob_rank, compareAtomsBlob, mk_text_blob, is_text_blob,
+    text_blob_handle,
     is_nil, is_pair, sym_text, sym_first_byte, number_kind, integer_is_int64, int64_value,
     bigint_value, rational_value,
     float_value, string_value
@@ -101,6 +102,13 @@ struct AltBlob{H} <: AltTerm{H}
     rank::Int
     type::Symbol
 end
+
+"A text atom known by its handle (`mk_text_blob`): the text of an `AltSym`, the identity of an `AltBlob`; another leaf type."
+struct AltTextBlob{H} <: AltTerm{H}
+    handle::UInt64
+    name::Symbol
+end
+alt_name(t::AltTextBlob)::Symbol = t.name
 
 struct AltGnd{H} <: AltTerm{H}
     val::Any                         # boxed, on purpose
@@ -165,6 +173,7 @@ kind(::AltVar) = VAR
 kind(::AltSym) = SYM
 kind(::AltRSym) = SYM
 kind(::AltBlob) = SYM
+kind(::AltTextBlob) = SYM
 kind(::AltGnd) = GND
 kind(::AltExpr) = EXPR
 term_type(::AltTerm{H}) where {H} = AltTerm{H}  # the abstract type, never the leaf
@@ -175,7 +184,8 @@ child(t::AltExpr, i::Int) = t.kids[i]
 
 sym_key(t::AltSym) = UInt64(t.id)
 sym_key(t::AltRSym) = UInt64(t.id) | (UInt64(1) << 40)  # another symbol than the text atom
-sym_hash(t::Union{AltSym, AltRSym}) = _fnv1a(String(alt_name(t)))   # the TEXT hash, both
+sym_hash(t::Union{AltSym, AltRSym, AltTextBlob}) = _fnv1a(String(alt_name(t)))   # the TEXT hash, both
+sym_key(t::AltTextBlob) = (UInt64(1) << 62) | t.handle
 sym_key(t::AltBlob) = (UInt64(1) << 63) | (t.handle << 16) | UInt64(-t.rank)
 sym_hash(t::AltBlob) = _fnv1a_bytes(reinterpret(UInt8, [sym_key(t)]))      # from the key's bytes
 var_key(t::AltVar) = t.key
@@ -194,6 +204,14 @@ function mk_blob(::Type{AltTerm{H}}, handle::UInt64, type_name::Symbol, rank::In
     return AltBlob{H}(handle, rank, type_name)
 end
 is_blob(::AltTerm) = false
+function mk_text_blob(::Type{AltTerm{H}}, handle::UInt64, name::Symbol) where {H}
+    handle < (UInt64(1) << 45) || throw(ArgumentError("mk_text_blob: handle too large"))
+    return AltTextBlob{H}(handle, name)
+end
+is_text_blob(::AltTerm) = false
+is_text_blob(::AltTextBlob) = true
+text_blob_handle(::AltTerm) = throw(ArgumentError("text_blob_handle: not a text blob"))
+text_blob_handle(t::AltTextBlob) = t.handle
 is_blob(::AltBlob) = true
 blob_type(t::AltBlob) = t.type
 blob_handle(t::AltBlob) = t.handle
@@ -203,12 +221,12 @@ blob_handle(::AltTerm) = throw(ArgumentError("blob_handle: not a blob"))
 blob_rank(::AltTerm) = throw(ArgumentError("blob_rank: not a blob"))
 is_nil(::AltTerm) = false
 is_nil(t::AltRSym) = alt_name(t) === Symbol("[]")
-sym_text(t::Union{AltSym, AltRSym}) = String(alt_name(t))
+sym_text(t::Union{AltSym, AltRSym, AltTextBlob}) = LogicKernel._sym_decode_text(String(alt_name(t)))   # NUL-ATOM-1: `C0 80` -> NUL
 sym_text(::AltBlob) = throw(ArgumentError("sym_text: a blob has no text"))
 sym_first_byte(::AltBlob) = throw(ArgumentError("sym_first_byte: a blob has no text"))
 # Through the decoded text, not in place (the reference type's way): it allocates, and must agree.
-function sym_first_byte(t::Union{AltSym, AltRSym})::UInt8
-    s = String(alt_name(t))
+function sym_first_byte(t::Union{AltSym, AltRSym, AltTextBlob})::UInt8
+    s = sym_text(t)                      # the decoded text: a text starting with NUL answers 0x00 (NUL-ATOM-1)
     return isempty(s) ? 0x00 : codeunit(s, 1)
 end
 is_pair(::AltTerm) = false
@@ -284,6 +302,7 @@ _shareable(c::AltTerm{true}) =
     end
 
 _share_key(c::Union{AltSym, AltRSym}) = (0x1, sym_key(c))
+_share_key(c::AltTextBlob) = (0x1, sym_key(c))
 _share_key(c::AltBlob) = (0x1, sym_key(c))
 _share_key(c::AltGnd) = (0x2, something(_gnd_key(c.val), UInt64(0)))   # a WILDCARD buckets at 0
 _share_key(c::AltExpr) = (0x3, UInt64(objectid(c)))                     # children are shared too
@@ -344,11 +363,12 @@ end
 # (`OTHER_BLOB_RANK`: after strings, before `[]` and every text atom — DIVERGES, as the reference)
 const _NUMBER, _STRING, _OTHER, _ATOM = 1, 2, 3, 4
 
-_rank(::Union{AltSym, AltRSym, AltBlob}) = _ATOM
+_rank(::Union{AltSym, AltRSym, AltBlob, AltTextBlob}) = _ATOM
 # an atom's blob-type rank (PL_register_blob_type): a blob type's own (negative), `[]`'s 0, text's 1
 alt_atom_rank(t::AltBlob) = t.rank
 alt_atom_rank(::AltRSym) = 0
 alt_atom_rank(::AltSym) = 1
+alt_atom_rank(::AltTextBlob) = 1
 function _rank(t::AltGnd)::Int                 # from the ONE kind query, as the reference type
     k = number_kind(t)
     (k === NUM_INTEGER || k === NUM_RATIONAL || k === NUM_FLOAT) && return _NUMBER
@@ -408,7 +428,7 @@ Base.hash(::AltTerm, ::UInt) =
 # ── printing, for failure messages only ──────────────────────────────────────────────────────────
 Base.show(io::IO, t::AltVar) = print(io, "_A", t.key)
 Base.show(io::IO, t::AltSym) =
-    alt_name(t) === Symbol("[]") ? print(io, "'[]'") : print(io, alt_name(t))
+    alt_name(t) === Symbol("[]") ? print(io, "'[]'") : print(io, sym_text(t))   # decoded: NUL-ATOM-1
 Base.show(io::IO, t::AltRSym) = print(io, alt_name(t))
 Base.show(io::IO, t::AltBlob) =
     print(io, "<", t.type, ">(0x", string(t.handle; base=16), ")")
