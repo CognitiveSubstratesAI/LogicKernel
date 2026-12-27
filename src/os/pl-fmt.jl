@@ -54,7 +54,7 @@ end
 
 # PORT: pl-fmt.c prolog_locale
 # (`PL_locale`, the three strings of a locale that format/2 reads, is defined with the stream that holds it: src/os/pl-stream.jl)
-"The locale of format/2 when no stream locale is asked for: `.` and no grouping (pl-fmt.c `prolog_locale`)."
+# The locale of format/2 when no stream locale is asked for: `.` and no grouping (pl-fmt.c `prolog_locale`).
 const prolog_locale = PL_locale(".", nothing, nothing)
 
 # PORT: pl-fmt.c FMT_ERROR as PL_format_error

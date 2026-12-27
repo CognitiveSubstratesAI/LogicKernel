@@ -350,12 +350,13 @@ function py_unify_portable_dict(
     py_value = Ref{PyObjectPtr}(C_NULL)
     i = Ref{Cssize_t}(0)
 
-    dict_next() =
-        ccall(
-            py.PyDict_Next, Cint,
-            (PyObjectPtr, Ref{Cssize_t}, Ref{PyObjectPtr}, Ref{PyObjectPtr}),
-            obj, i, py_key, py_value
-        ) != 0
+    dict_next =
+        () ->
+            ccall(
+                py.PyDict_Next, Cint,
+                (PyObjectPtr, Ref{Cssize_t}, Ref{PyObjectPtr}, Ref{PyObjectPtr}),
+                obj, i, py_key, py_value
+            ) != 0
 
     if !dict_next()
         return PL_unify_term(

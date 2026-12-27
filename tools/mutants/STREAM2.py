@@ -37,11 +37,13 @@ TARGETS_D = ["test/files/test_stream2d_functions.jl"]
 # STREAM2-F (Svfprintf .. SdprintfX, the _svf_*/_sva_* helpers, TMPBUFSIZE, INT_INT): no caller in src/ but their own methods (grep of the
 # names over src/ and test/ at wip/stream2), so the STREAM2-F file is the only target.
 TARGETS_F = ["test/files/test_stream2f_functions.jl"]
+# four rows whose own file waits for ever, grows without end or cannot show the value (S13MUT18)
+TARGETS_M18 = ["test/core_lang/test_s13mut18.jl"]
 # S__close is the close of every stream (the kernel's closers in src/os/pl-file.jl call Sclose): its hook calls, its refusal
 # and its flags are read by every file that closes a stream (TARGETS_IO), not by the STREAM2-D file alone.
 TARGETS_DCLOSE = sorted(set(TARGETS_D) | set(TARGETS_IO))
 # the baseline's (mutate_ci.py plan reads TARGETS): every file any mutant below runs
-TARGETS = sorted(set(TARGETS_IO) | set(TARGETS_TMO) | set(TARGETS_C) | set(TARGETS_D) | set(TARGETS_F))
+TARGETS = sorted(set(TARGETS_IO) | set(TARGETS_TMO) | set(TARGETS_C) | set(TARGETS_D) | set(TARGETS_F) | set(TARGETS_M18))
 F = "src/os/pl-stream.jl"
 W = "src/pl-write.jl"
 MUTANTS = [
@@ -243,8 +245,8 @@ MUTANTS = [
          file=F, targets=TARGETS_OWN,
          old="    return (rc, errnum)\nend\n",
          new="    return (rc, 0)\nend\n"),
-    dict(id="STR2-45 Sread_tty reads a closed terminal as an error (KILL the tty set: a closed descriptor is the end)",
-         file=F, targets=TARGETS_OWN,
+    dict(id="STR2-45 Sread_tty reads a closed terminal as an error (KILL test_s13mut18.jl: a closed file)",
+         file=F, targets=TARGETS_M18,
          old=("    if bytes < 0 && Base.Libc.errno() == EBADF\n"
               "        Base.Libc.errno(0)\n"
               "        return 0\n"),
@@ -257,8 +259,8 @@ MUTANTS = [
               "        return size\n"),
          new=("        Base.Libc.errno(0)\n"
               "        return 0\n")),
-    dict(id="STR2-47 Sclose_tty closes a closed terminal with an error (KILL the tty set: a clean close)",
-         file=F, targets=TARGETS_OWN,
+    dict(id="STR2-47 Sclose_tty closes a closed terminal with an error (KILL test_s13mut18.jl: a lost descriptor)",
+         file=F, targets=TARGETS_M18,
          old=("    if rc == -1 && Base.Libc.errno() == EBADF\n"
               "        Base.Libc.errno(0)\n"
               "        return 0\n"),
@@ -377,8 +379,8 @@ MUTANTS = [
          old="\"Illegal UTF-16 continuation\"",
          new="\"Illegal UTF-16 trail\""),
     # ── STREAM2-D: the pipe and file functions, the close hooks, S__close's flags, Sgcclose, unallocStream, Sopen_iri_or_file ──
-    dict(id="STR2D-1 Sread_pipe asks for `size` bytes, not what is there (KILL Sread_pipe: IOBuffer of three read with size 8)",
-         file=F, targets=TARGETS_D,
+    dict(id="STR2D-1 Sread_pipe asks for `size` bytes, not what is there (KILL test_s13mut18.jl: a writer that stays open)",
+         file=F, targets=TARGETS_M18,
          old="        n = min(max(bytesavailable(io), 1), size)\n",
          new="        n = size\n"),
     dict(id="STR2D-2 Sread_pipe answers 0 for a closed IO (KILL Sread_pipe: the closed buffer is -1)",
@@ -1047,8 +1049,8 @@ MUTANTS = [
          file=W, targets=TARGETS_F,
          old="truePrologFlagNoLD(PLFLAG_DOT_IN_ATOM)) &&\n            !text_has_combining(str)",
          new="truePrologFlagNoLD(PLFLAG_DOT_IN_ATOM))"),
-    dict(id="STR2F-129 writeAtomText refuses the wide characters (KILL writeAtomText: %WAs)",
-         file=W, targets=TARGETS_F,
+    dict(id="STR2F-129 writeAtomText refuses the wide characters (KILL test_s13mut18.jl)",
+         file=W, targets=TARGETS_M18,
          old="    fits = if T === Int32\n        enc == ENC_WCHAR",
          new="    fits = if T === Int32\n        enc != ENC_WCHAR"),
     dict(id="STR2F-130 writeAtomText refuses UTF-8 (KILL writeAtomText: %UAs)",

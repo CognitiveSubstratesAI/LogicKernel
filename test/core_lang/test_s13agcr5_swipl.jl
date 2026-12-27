@@ -67,6 +67,7 @@ end
         @test LK.aliasThread!(ld, i2.pl_tid, _rs("thread"), _rs("zz_dt"))
         sym = LK.atomValue(gd.atoms, i2.symbol)
         i2.detached = true
+        i2.thread_data = nothing                        # as free_prolog_thread leaves it (with data `detached` is dropped first, pl-thread.c:2797)
         LK.free_thread_info(gd, i2)
         @test _n(r) == before
         @test _n(sym) == 0

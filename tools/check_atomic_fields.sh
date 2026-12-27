@@ -8,7 +8,7 @@
 # The fields are the `@atomic name::T` lines of the structs under src/ and packages/. A hit is `x.name`, a
 # `getfield`/`setfield!` of `:name` without an order, or a `(; name) = x`, that no `@atomic`, `@atomicswap`,
 # `@atomicreplace` or `@atomiconce` covers. Comments and strings are not code; `$(...)` in a string is.
-# A name shared with something else is listed in SHARED below with its reason. Exit 0 no hit; 1 a hit or
+# A name shared with something else is listed in SHARED or SHARED_IN (some files only) below with its reason. Exit 0 no hit; 1 a hit or
 # a shared name without an entry; 2 usage, or a tree with no .jl file or no declaration (an empty scan
 # would pass by default). Its cases: tools/test_check_atomic_fields.sh.
 set -u
@@ -153,6 +153,37 @@ SHARED = {
     'stop':       ('streams over memory, ranges and requests have a plain `stop`', r'(^|\.)sched$', ['clib_schedule']),
     'open':       ('qcursor, MapFileApi and `Base.open` carry the name', r'\.os$', ['os_signals_t']),
 }
+# The same for a name whose atomic field only a few files can reach: (files, why, receivers, types). In those files an access is a hit when
+# the receiver matches; in every other file the name belongs to something else. A name may stand in SHARED too: each rule is asked.
+RDF = r'^packages/semweb/|^test/library/test_s13rdf'
+RDF_ERROR = r'^packages/semweb/error\.jl$|^test/library/test_s13rdf'
+SSL = r'^packages/ssl/|^test/library/(test_s13\w*ssl|ssl_)'
+BUCKET = r'(^|\.)(by_none|bucket|tb|lifespans|list|l|b|moved)$'
+NEVER = r'(?!)'          # no receiver by its text: only the names declared with one of the types
+SHARED_IN = {
+    'active':       (RDF, 'snapshots, threads and maps have a plain `active`', r'(^|\.)(df|defer|defer_all)$', ['defer_free']),
+    'freed':        (RDF, 'the atom map and pools have a plain `freed`', r'(^|\.)(df|defer|defer_all)$', ['defer_free']),
+    'alias':        (RDF_ERROR, 'threads, streams and prefixes have a plain `alias`', r'(^|\.)c$', ['prefix_cache']),
+    'uri':          (RDF_ERROR, 'a prefix has a plain `uri`', r'(^|\.)c$', ['prefix_cache']),
+    'loc':          (RDF_ERROR, 'the readers have a plain `loc`', r'(^|\.)c$', ['prefix_cache']),
+    'locked':       (RDF_ERROR, 'mutexes and streams have a plain `locked`', r'(^|\.)c$', ['prefix_cache']),
+    'generation':   (RDF, 'definitions, clauses and frames have a plain `generation`', r'(^|\.)queries$|^c$', ['query_admin', 'prefix_cache']),
+    'bucket_count': (RDF, 'the resource hash has a plain `bucket_count`', r'(^|\.)(predicates|graphs)$|^(hash|h)$|\bhash\[[^\n]*\]$', ['pred_hash', 'graph_hash_table', 'triple_hash']),
+    'erased':       (RDF, 'clauses, streams, triples and graphs have a plain `erased`', r'^(sc|found)$', ['skipcell']),
+    'head':         (RDF, 'lists, queues and buffers have a plain `head`', BUCKET, ['rdf_list', 'triple_bucket']),
+    'tail':         (RDF, 'lists, queues and buffers have a plain `tail`', BUCKET, ['rdf_list', 'triple_bucket']),
+    'id':           (RDF, 'array elements, snapshots, threads and mutexes have a plain `id`', r'^t\d*$|^ts\[[^\n]*\]$', ['triple']),
+    'reindexed':    (RDF, 'the database has a plain `reindexed`', r'^t\d*$|^ts\[[^\n]*\]$', ['triple']),
+    'lingering':    (RDF, 'definitions and triples have a plain `lingering`', r'(^|\.)db$', ['rdf_db']),
+    'size':         (RDF, 'tables, buffers and stacks have a plain `size`', r'\btriple_array$', ['triple_array']),
+    'triple':       (RDF, 'a search cursor has a plain `triple`', r'\bfetch_triple_element\([^\n]*\)$', ['triple_element']),
+    'next':         (RDF, 'deferred cells, prefixes and queries have a plain `next`', NEVER, ['cell', 'predicate', 'graph']),
+    'count':        (RDF, 'tables, clouds and queries have a plain `count`', r'(^|\.)(by_none|bucket|tb)$', ['triple_bucket']),
+    'stack':        (SSL, 'engines and queries have a plain `stack`', r'(^|\.)root_cacert_stack$', ['RootCacertStack']),
+}
+# (pattern, types, files) of every rule of a name
+RULES = {n: [(v[1], v[2], None)] for n, v in SHARED.items()}
+for n, v in SHARED_IN.items(): RULES.setdefault(n, []).append((v[2], v[3], re.compile(v[0])))
 PRODUCER = r'(?:fetchAtomArray|atomValue|reserveAtom)'
 cache = {}
 ends = {}
@@ -165,11 +196,11 @@ def block(f, pos):
     k = bisect.bisect_right(ends[f], pos)
     return ends[f][k - 1], ends[f][min(k, len(ends[f]) - 1)]
 
-def holders(f, name, at):
-    "the pattern that names a holder of `name`, and the variables of the block at `at` that are one"
-    if (f, name, at) not in cache:
+def holders(f, name, at, k):
+    "the pattern that names a holder of `name` by its rule number `k`, and the variables of the block at `at` that are one"
+    if (f, name, at, k) not in cache:
         s = text[f][at[0]:at[1]]
-        why, pattern, types = SHARED[name]
+        pattern, types, _ = RULES[name][k]
         if pattern is None:
             helpers = re.findall(r'^[ \t]*(?:function )?(\w+)\([^\n=]*\)\s*=\s*(?:\w+\.)?' + PRODUCER + r'\(', text[f], re.M)
             call = r'(?:\w+\.)?(?:' + '|'.join([PRODUCER] + list(map(re.escape, helpers))) + r')\('
@@ -180,15 +211,19 @@ def holders(f, name, at):
                 if not pattern.startswith('(^') else set()
         t = '|'.join(types)
         bound |= set(re.findall(r'(\w+)::(?:Union\{Nothing,[ \t]*)?(?:(?:LK|LogicKernel)\.)?(?:' + t + r')\b(?![\w.])', s))
-        cache[(f, name, at)] = (re.compile(pattern), bound)
-    return cache[(f, name, at)]
+        cache[(f, name, at, k)] = (re.compile(pattern), bound)
+    return cache[(f, name, at, k)]
 
 def held(f, name, recv, pos):
-    pattern, bound = holders(f, name, block(f, pos))
     # `x.references[]` is a `Ref` (a locale's): the atom's field is a plain UInt32
     if name == 'references' and text[f][pos:pos + 12] == '.references[':
         return False
-    return bool(pattern.search(recv)) or recv in bound
+    recv = recv.lstrip('!')                 # `!t.erased`
+    for k, (_, _, where) in enumerate(RULES[name]):
+        if where is not None and not where.search(f): continue
+        pattern, bound = holders(f, name, block(f, pos), k)
+        if pattern.search(recv) or recv in bound: return True
+    return False
 
 PLAIN = re.compile(r'(?:^|;)[ \t]*(?:const[ \t]+)?(' + IDS + r')(?=[ \t]*(?:::|;|$))', re.M)
 plain = set()
@@ -249,17 +284,17 @@ for f in files:
         for w in ID.findall(m.group(1)):
             if w in fields: found.append((m.start(), w, '(;)'))
     for pos, name, recv in sorted(found):
-        if name in SHARED and not held(f, name, recv, pos):
+        if name in RULES and not held(f, name, recv, pos):
             continue
         line = s.count('\n', 0, pos) + 1
         hits.append((f, line, name, recv))
-for name in sorted(plain - set(SHARED)):
-    print('check_atomic_fields: `%s` (atomic at %s) is also a plain field: give it an entry in SHARED with the reason and the holding receivers' % (name, ', '.join(fields[name])))
-for name in sorted(set(SHARED) - set(fields)):
+for name in sorted(plain - set(RULES)):
+    print('check_atomic_fields: `%s` (atomic at %s) is also a plain field: give it an entry in SHARED or SHARED_IN with the reason and the holding receivers' % (name, ', '.join(fields[name])))
+for name in sorted(set(RULES) - set(fields)):
     print('check_atomic_fields: note: the exception `%s` names no @atomic field here' % name)
 for f, line, name, recv in hits:
     print('check_atomic_fields: %s:%d: plain access of the @atomic field `%s` of `%s`' % (f, line, name, recv))
-bad = len(hits) + len(plain - set(SHARED))
+bad = len(hits) + len(plain - set(RULES))
 if bad:
     print('check_atomic_fields: %d finding(s): write `@atomic x.field` (a plain access raises ConcurrencyViolationError)' % bad)
     sys.exit(1)

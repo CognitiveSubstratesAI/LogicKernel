@@ -269,7 +269,7 @@ function pl_new_order_table2_va(
             _PL_get_arg(ld, 1, head, a)
             parse_set(t, ld, oname, a) || return _new_order_table_err(ld, options)
             PL_close_foreign_frame(ld, fid)
-        elseif key == sym_key(mk_sym(T, :eq)) && arity == 2
+        elseif key == sym_key(mk_sym(T, Symbol("="))) && arity == 2
             fid = PL_open_foreign_frame(ld)
             c = PL_new_term_ref(ld)
             PL_get_arg(ld, 1, head, c) || return FFALSE
@@ -448,11 +448,11 @@ function pl_compare_strings4_va(
     rval = compare_strings(s1, s2, len, ot)
 
     a = if rval == 0
-        mk_sym(T, :eq)
+        mk_sym(T, Symbol("="))
     elseif rval < 0
-        mk_sym(T, :lt)
+        mk_sym(T, Symbol("<"))
     else
-        mk_sym(T, :gt)
+        mk_sym(T, Symbol(">"))
     end
     return PL_unify_atom(ld, PL__t0 + 3, a) ? FTRUE : FFALSE
 end

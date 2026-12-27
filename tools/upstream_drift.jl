@@ -37,13 +37,13 @@ function upstream_drift(
         dir, _, inside = upstream_location(upstream_dirs, Dict{String, String}(), u)
         package = inside != u.path
         (package ? ispath : isdir)(joinpath(dir, ".git")) || continue
-        package && !_git_ok(dir, "cat-file", "-e", u.commit * "^{commit}") && continue
+        package && !_git_has(dir, u.commit * "^{commit}") && continue
         log = read(
             pipeline(
                 `git -C $dir log "--format=%h %ad %s" --date=short $(u.commit)..HEAD -- $inside`;
                 stderr=devnull), String)
         since = filter(!isempty, split(log, '\n'))
-        text = if _git_ok(dir, "cat-file", "-e", "HEAD:" * inside)
+        text = if _git_has(dir, "HEAD:" * inside)
             _git_show(dir, "HEAD:" * inside)
         else
             ""
@@ -128,7 +128,7 @@ function unreachable_drift(
         dir = get(upstream_dirs, r.repo, "")
         isdir(joinpath(dir, ".git")) || continue
         spec = (at_head ? "HEAD" : r.commit) * ":" * r.path
-        text = _git_ok(dir, "cat-file", "-e", spec) ? _git_show(dir, spec) : ""
+        text = _git_has(dir, spec) ? _git_show(dir, spec) : ""
         push!(out, (r, unreachable_uses(text, r.name)))
     end
     return out

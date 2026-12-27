@@ -337,7 +337,7 @@ function unify_asn1_time(
         end
     end
     # Parse date: `struct tm` is nine ints, then `tm_gmtoff` and `tm_zone`
-    digit(i::Int)::Int = Int(buffer[i + 1]) - Int('0')
+    digit = (i::Int) -> Int(buffer[i + 1]) - Int('0')
     time_tm = zeros(Cint, 14)
     time_tm[1] = digit(10) * 10 + digit(11)     # tm_sec
     time_tm[2] = digit(8) * 10 + digit(9)       # tm_min
@@ -386,7 +386,7 @@ end
 
 # PORT: ssl4pl.c hash_X509_digest_wrapper
 function hash_X509_digest_wrapper(
-    data::Ptr{Cvoid}, type::Ptr{Cvoid}, md::Vector{UInt8}, l::Ref{Cuint}
+    data::Ptr{Cvoid}, type::Ptr{Cvoid}, md::Vector{UInt8}, l::Base.RefValue{Cuint}
 )::Cint
     return ccall(
         (:X509_digest, libcrypto), Cint,
@@ -396,7 +396,7 @@ end
 
 # PORT: ssl4pl.c hash_X509_crl_digest_wrapper
 function hash_X509_crl_digest_wrapper(
-    data::Ptr{Cvoid}, type::Ptr{Cvoid}, md::Vector{UInt8}, l::Ref{Cuint}
+    data::Ptr{Cvoid}, type::Ptr{Cvoid}, md::Vector{UInt8}, l::Base.RefValue{Cuint}
 )::Cint
     return ccall(
         (:X509_CRL_digest, libcrypto), Cint,
@@ -492,7 +492,7 @@ function BIO_reset(b::Ptr{Cvoid})::Int
         )
     )
 end
-function BIO_get_mem_data(b::Ptr{Cvoid}, p::Ref{Ptr{UInt8}})::Int
+function BIO_get_mem_data(b::Ptr{Cvoid}, p::Base.RefValue{Ptr{UInt8}})::Int
     return Int(
         ccall(
             (:BIO_ctrl, libcrypto),
@@ -728,7 +728,9 @@ function unify_raw_public_key(
 end
 
 # ORIGINAL: `EVP_PKEY_get_raw_private_key`; the error queue is cleared where there is no private key.
-function get_raw_private_key!(key::Ptr{Cvoid}, out::Vector{UInt8}, len::Ref{Csize_t})::Bool
+function get_raw_private_key!(
+    key::Ptr{Cvoid}, out::Vector{UInt8}, len::Base.RefValue{Csize_t}
+)::Bool
     ok =
         ccall(
             (:EVP_PKEY_get_raw_private_key, libcrypto), Cint,
@@ -924,7 +926,7 @@ end
 # DIVERGES: the message comes formatted (no varargs `Svfprintf`) and goes to Julia's
 # `stderr`, as `ssl_deb`'s does.
 "Print `msg`, whatever the debug level (cryptolib.c)."
-ssl_err(msg::String)::Nothing = print(stderr, msg)
+ssl_err(msg::String)::Nothing = print(_std_io(Base.stderr, 2), msg)
 
 # PORT: cryptolib.c read_method_init
 # DIVERGES: returns the method where the C stores it in a static; NULL where libcrypto
@@ -1450,8 +1452,9 @@ end
 function fetch_crls(ld::PL_local_data{T}, field::term_t, cert::Ptr{Cvoid})::Bool where {T}
     X509_has_ext(cert, NID_crl_distribution_points) || return PL_unify_nil(ld, field) # no CRL
     distpoints = X509_ext_d2i(cert, NID_crl_distribution_points)
-    free_points() =
-        ccall((:CRL_DIST_POINTS_free, libcrypto), Cvoid, (Ptr{Cvoid},), distpoints)
+    free_points =
+        () ->
+            ccall((:CRL_DIST_POINTS_free, libcrypto), Cvoid, (Ptr{Cvoid},), distpoints)
     # loop through the CRL points, putting them into a list
     crl = PL_new_term_ref(ld)
     crl_list = PL_copy_term_ref(ld, crl)
@@ -1484,10 +1487,12 @@ end
 function fetch_sans(ld::PL_local_data{T}, field::term_t, cert::Ptr{Cvoid})::Bool where {T}
     X509_has_ext(cert, NID_subject_alt_name) || return PL_unify_nil(ld, field) # no SAN
     san_names = X509_ext_d2i(cert, NID_subject_alt_name)
-    free_names() = ccall(
-        (:OPENSSL_sk_pop_free, libcrypto), Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}), san_names,
-        cglobal((:GENERAL_NAME_free, libcrypto))
-    )
+    free_names =
+        () -> ccall(
+            (:OPENSSL_sk_pop_free, libcrypto), Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}),
+            san_names,
+            cglobal((:GENERAL_NAME_free, libcrypto))
+        )
     # loop through the SANs, putting them into a list
     san = PL_new_term_ref(ld)
     san_list = PL_copy_term_ref(ld, san)
@@ -1628,7 +1633,7 @@ function pl_certificate_field(
             PL_type_error(ld, "field", field)
             return FFALSE
         end
-        namec = String(copy(PL_atom_chars(ld, na[1])))
+        namec = _term_atom_text(ld, na[1])
         row = findfirst(==(namec), certificate_fields)
         if row === nothing
             PL_existence_error(ld, "field", field)
@@ -1815,7 +1820,7 @@ end
 # DIVERGES: (5): the blob's hold on the configuration is dropped.
 "The `release` hook."
 function release_ssl(ld::PL_local_data{T}, aref::word)::Bool where {T}
-    conf = symbol_ssl(PL_blob_data(ld, aref)[1]::Vector{UInt8})
+    conf = symbol_ssl(PL_blob_data(ld, aref)[1]::Vector{UInt8})::PL_SSL{T}
     ssl_exit(conf) # conf is freed by an internal call from OpenSSL via ssl_config_free()
     ssl_unroot!(conf)
     return true
@@ -2185,7 +2190,7 @@ end
 # PORT: ssl4pl.c ssl_free
 # DIVERGES: (3), (5). Where the C frees a string or the structure, the field or the hold is dropped.
 "Free the resources of the state and configuration of `config`."
-function ssl_free(config::Union{Nothing, PL_SSL{T}})::Nothing where {T}
+function ssl_free(config::Union{Nothing, PL_SSL})::Nothing
     if config !== nothing
         config.magic == SSL_CONFIG_MAGIC ||
             error("assertion failed: config->magic == SSL_CONFIG_MAGIC")
@@ -2271,7 +2276,8 @@ function ssl_config_free(
             Base.invokelatest(ssl_free, unsafe_pointer_to_objref(pl_ssl)::PL_SSL)::Nothing
         end
     catch e
-        ssl_deb(0, "ssl_config_free: $(sprint(showerror, e))\n")
+        text = Base.invokelatest(sprint, showerror, e)::String
+        ssl_deb(0, "ssl_config_free: $text\n")
     end
     return nothing
 end
@@ -2390,7 +2396,8 @@ function ssl_cb_cert_verify(preverify_ok::Cint, ctx::Ptr{Cvoid})::Cint
         )
         return preverify_ok
     catch e
-        ssl_deb(0, "ssl_cb_cert_verify: $(sprint(showerror, e))\n")
+        text = Base.invokelatest(sprint, showerror, e)::String
+        ssl_deb(0, "ssl_cb_cert_verify: $text\n")
         return Cint(0)
     end
 end
@@ -2427,6 +2434,7 @@ function ssl_verify_report(
         end
 
         if config.cb_cert_verify.goal !== nothing
+            ld === nothing && return Cint(0)
             ld isa PL_local_data{T} || return Cint(0)
             preverify_ok = Cint(
                 pl_cert_verify_hook(
@@ -2467,7 +2475,8 @@ function ssl_cb_pem_passwd(
             ssl_pem_passwd_fill, GLOBAL_LD(), config, buf, Int(size)
         )::Cint
     catch e
-        ssl_deb(0, "ssl_cb_pem_passwd: $(sprint(showerror, e))\n")
+        text = Base.invokelatest(sprint, showerror, e)::String
+        ssl_deb(0, "ssl_cb_pem_passwd: $text\n")
         return Cint(0)
     end
 end
@@ -2480,7 +2489,7 @@ function ssl_pem_passwd_fill(
     len = 0
 
     if config.cb_pem_passwd.goal !== nothing
-        if ld isa PL_local_data{T}
+        if ld !== nothing && ld isa PL_local_data{T}
             passwd = pl_pem_passwd_hook(ld, config, size)
         end
     elseif config.password !== nothing
@@ -2501,6 +2510,44 @@ function ssl_pem_passwd_fill(
     return Cint(len)
 end
 
+# PORT: ssl4pl.c ssl_switch_config
+# (ssl4pl.c:2283-2305 at 5c57311a, the revision of the target af9e2e7e; the pin's callbacks call `SSL_set_SSL_CTX` alone, which leaves
+# the new configuration to the atom collector while its context is in use)
+"""
+Make the connection `s` use the context of `new_config`, which the `sni_hook` or the `alpn_protocol_hook` has selected (ssl4pl.c): its
+verification settings are copied, the verification callback finds it, and its atom is held until the connection is closed (`ssl_close`).
+"""
+function ssl_switch_config(s::Ptr{Cvoid}, new_config::PL_SSL{T})::Nothing where {T}
+    old = ccall((:SSL_get_ex_data, libssl), Ptr{Cvoid}, (Ptr{Cvoid}, Cint), s, SSL_IDX)
+    new = pointer_from_objref(new_config)
+
+    new == old && return nothing
+
+    atoms = new_config.gd.atoms
+    orig_idx = new_config.gd.ssl_orig_idx
+    ccall(
+        (:SSL_set_SSL_CTX, libssl), Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{Cvoid}), s, new_config.ctx
+    )
+    ccall(
+        (:SSL_set_verify, libssl), Cvoid, (Ptr{Cvoid}, Cint, Ptr{Cvoid}), s,
+        ccall((:SSL_CTX_get_verify_mode, libssl), Cint, (Ptr{Cvoid},), new_config.ctx),
+        ccall(
+            (:SSL_CTX_get_verify_callback, libssl), Ptr{Cvoid}, (Ptr{Cvoid},),
+            new_config.ctx
+        )
+    )
+    PL_register_atom(atoms, new_config.atom)
+    ccall(
+        (:SSL_set_ex_data, libssl), Cint, (Ptr{Cvoid}, Cint, Ptr{Cvoid}), s, SSL_IDX, new
+    )
+    if old != C_NULL &&
+        old !=
+       ccall((:SSL_get_ex_data, libssl), Ptr{Cvoid}, (Ptr{Cvoid}, Cint), s, orig_idx)
+        PL_unregister_atom(atoms, (unsafe_pointer_to_objref(old)::PL_SSL{T}).atom)  # switched twice
+    end
+    return nothing
+end
+
 # PORT: ssl4pl.c ssl_cb_sni
 # DIVERGES: (1). The engine is the calling task's (`GLOBAL_LD`); a Julia exception is printed, gives NOACK and does not
 # cross the C frames.
@@ -2511,7 +2558,8 @@ function ssl_cb_sni(s::Ptr{Cvoid}, ad::Ptr{Cint}, arg::Ptr{Cvoid})::Cint
         # A dynamic call: the callback does not know the term type of `config`, and a direct call would make inference go through the kernel without it.
         return Base.invokelatest(ssl_sni_select, GLOBAL_LD(), config, s)::Cint
     catch e
-        ssl_deb(0, "ssl_cb_sni: $(sprint(showerror, e))\n")
+        text = Base.invokelatest(sprint, showerror, e)::String
+        ssl_deb(0, "ssl_cb_sni: $text\n")
         return SSL_TLSEXT_ERR_NOACK
     end
 end
@@ -2526,7 +2574,7 @@ function ssl_sni_select(
         (:SSL_get_servername, libssl), Ptr{UInt8}, (Ptr{Cvoid}, Cint), s,
         TLSEXT_NAMETYPE_host_name
     )
-    if servername != C_NULL && ld isa PL_local_data{T}
+    if servername != C_NULL && ld !== nothing && ld isa PL_local_data{T}
         new_config = pl_sni_hook(
             ld, config, Vector{UInt8}(codeunits(unsafe_string(servername)))
         )
@@ -2538,10 +2586,7 @@ function ssl_sni_select(
         return SSL_TLSEXT_ERR_NOACK
     end
 
-    ccall(
-        (:SSL_set_SSL_CTX, libssl), Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{Cvoid}), s,
-        new_config === nothing ? config.ctx : new_config.ctx
-    )
+    new_config === nothing || ssl_switch_config(s, new_config)
 
     return SSL_TLSEXT_ERR_OK
 end
@@ -2564,6 +2609,16 @@ function ssl_close(instance::Union{Nothing, PL_SSL_INSTANCE})::Int
         end
 
         if instance.ssl != C_NULL
+            used = ccall(
+                (:SSL_get_ex_data, libssl), Ptr{Cvoid}, (Ptr{Cvoid}, Cint), instance.ssl,
+                SSL_IDX
+            )
+            if used != C_NULL && used != pointer_from_objref(instance.config)
+                PL_unregister_atom(                         # see ssl_switch_config()
+                    instance.config.gd.atoms,
+                    (unsafe_pointer_to_objref(used)::PL_SSL).atom
+                )
+            end
             ccall((:SSL_free, libssl), Cvoid, (Ptr{Cvoid},), instance.ssl)
             instance.ssl = C_NULL
         end
@@ -2610,7 +2665,7 @@ function ERR_print_errors_pl()::Nothing
         1024
     )
     n = findfirst(iszero, errmsg)
-    println(stderr, String(errmsg[1:(n === nothing ? 1024 : n - 1)]))
+    println(_std_io(Base.stderr, 2), String(errmsg[1:(n === nothing ? 1024 : n - 1)]))
     return nothing
 end
 
@@ -2676,7 +2731,8 @@ function system_cacert_filename(
             gd, ld, nothing, PL_Q_NORMAL,
             PL_predicate(ld, "current_prolog_flag", 2, "system"), av
         )
-            cacert_filename = PL_get_atom_chars(ld, av + 1)
+            s = PL_get_atom_chars(ld, av + 1)
+            s === nothing || (cacert_filename = s[1:_c_strlen(s)])  # a C string: up to its first 0
         end
 
         PL_close_foreign_frame(ld, fid)

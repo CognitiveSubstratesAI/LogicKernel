@@ -1,0 +1,48 @@
+# S13SLOT16's mutant list: every test file is run by a CI job or says in the file why not (test/ci_reach.jl, audit D-1705 item 3).
+TARGETS = [
+    "test/test_gate_split.jl",
+    "test/library/test_s13plt_http_proxy.jl",
+]
+G = TARGETS[0:1]
+F = "test/ci_reach.jl"
+
+MUTANTS = [
+    dict(id="S13SLOT16-1 a test file with no slot and no reason (KILL the checkout's rows: no slot and no reason)",
+         file="evidence/QUEUETABLES/test_lk_queue_tables.py", targets=G,
+         old="# not run in CI: missing tool: the git history", new="# not run in CI: slow, and it wants the git history"),
+    dict(id="S13SLOT16-2 one slot is removed (KILL the checkout's rows: tools/test_renumber_vmi.sh)",
+         file="tools/test_ci_tools.sh", targets=G,
+         old="test_load_check test_renumber_vmi; do", new="test_load_check; do"),
+    dict(id="S13SLOT16-3 a file asks for six threads of a job with four (KILL the checkout's rows: the proxy test)",
+         file="test/library/test_s13plt_http_proxy.jl", targets=G,
+         old="if pk_own_threads(6, @__FILE__)", new='if pk_enough_threads(6, "test_proxy.pl")'),
+    dict(id="S13SLOT16-4 a reason for a file that is run (KILL the row of reasons no longer true, and test_cpp.pl without one)",
+         file="test/library/test_s13cppx_ffi.jl", targets=G,
+         old="# not run in CI: packages/cpp/test_cpp.pl:", new="# not run in CI: packages/cpp/test_ffi.pl:"),
+    dict(id="S13SLOT16-5 the threads a file asks for are not compared (KILL the planted six threads)",
+         file=F, targets=G,
+         old="g[f] in j.groups && j.threads >= threads &&", new="g[f] in j.groups &&"),
+    dict(id="S13SLOT16-6 any text is a reason (KILL the planted `slow`)",
+         file=F, targets=G,
+         old=r'occursin(r"^(?:missing tool|missing library|platform): \S", m[2]) || continue',
+         new=r'occursin(r"\S", m[2]) || continue'),
+    dict(id="S13SLOT16-7 a comment counts as code (KILL the planted upstream file only a comment names)",
+         file=F, targets=G,
+         old=r'replace(text, r"^[ \t]*[#%].*$"m => "")', new="String(text)"),
+    dict(id="S13SLOT16-8 a job that skips the gate branches counts (KILL the planted group out of Evidence's matrix)",
+         file=F, targets=G,
+         old="""        occursin(r"^    if:.*!startsWith\\(github\\.ref_name, 'gate/'\\)"m, block) && continue\n""", new=""),
+    dict(id="S13SLOT16-9 a skipped row counts as run (KILL the planted NOT RUN row)",
+         file=F, targets=G,
+         old='    occursin("NOT RUN: $path", code) && return false\n', new=""),
+    dict(id="S13SLOT16-10 one term type is enough (KILL the planted term type out of Evidence's matrix)",
+         file=F, targets=G,
+         old="all(t -> any(gives(j, g, t) for (j, g) in zip(jobs, groups)), types)",
+         new="any(t -> any(gives(j, g, t) for (j, g) in zip(jobs, groups)), types)"),
+    dict(id="S13SLOT16-11 a program the runner lacks is not asked about (KILL the planted protoc)",
+         file=F, targets=G,
+         old="p -> p in LK_CI_PROGRAMS ||", new="p -> true ||"),
+    dict(id="S13SLOT16-12 the proxy test's own Julia gets one thread (KILL the test of the child's success; survives where the process has six)",
+         file="test/library/pk_tests_runner.jl", targets=TARGETS[1:2],
+         old="--code-coverage=none --threads=$n --project", new="--code-coverage=none --threads=1 --project"),
+]

@@ -127,11 +127,11 @@ end
 @testset "THR-T1 r05: alertThread with nothing to alert (pl-thread.c:1831-1893)" begin
     gd, ld = _gd_ld()
     @test LK.alertThread(gd, ld) == -1                              # alert.type 0: falls to the end, not alerted
-    @test !LK.holdsLock(gd, LK.L_ALERT)
+    @test lk_lock_free(gd, LK.L_ALERT)
     # a type with no condition behind it: nothing to wake
     ld.thread_alert_type = LK.ALERT_QUEUE_RD
     @test LK.alertThread(gd, ld) == -1
-    @test !LK.holdsLock(gd, LK.L_ALERT)
+    @test lk_lock_free(gd, LK.L_ALERT)
     ld.thread_alert_type = 0
 end
 
@@ -148,7 +148,7 @@ for (name, type) in (
         lock(cond)                                                  # held only once the waiter is in wait(cond)
         unlock(cond)
         @test LK.alertThread(gd, ld) == 1
-        @test !LK.holdsLock(gd, LK.L_ALERT)                         # PL_UNLOCK(L_ALERT) ran
+        @test lk_lock_free(gd, LK.L_ALERT)                         # PL_UNLOCK(L_ALERT) ran
         @test _done_in_time(t)                                      # the broadcast woke the waiter
         @test istaskdone(t) && !istaskfailed(t)
     end
@@ -165,11 +165,11 @@ end
         yield()
     end
     @test !istaskdone(t)                                            # blocked on the condition's lock
-    @test !LK.holdsLock(gd, LK.L_ALERT)                             # while L_ALERT is already free
+    @test lk_lock_free(gd, LK.L_ALERT)                             # while L_ALERT is already free
     unlock(cond)
     @test _done_in_time(t)
     @test fetch(t) == 1
-    @test !LK.holdsLock(gd, LK.L_ALERT)
+    @test lk_lock_free(gd, LK.L_ALERT)
 end
 
 # C broadcasts on a queue's condition without the queue's mutex: the caller holds L_THREAD, the mutex's owner may be waiting for it
@@ -216,5 +216,5 @@ end
     @test LK.alertThread(gd, ld) == 1
     @test _done_in_time(t) && fetch(t) == LK.CV_INTR
     @test ld.thread_alert_type == 0 && ld.thread_alert_cond === nothing
-    @test LK.alertThread(gd, ld) == -1 && !LK.holdsLock(gd, LK.L_ALERT)
+    @test LK.alertThread(gd, ld) == -1 && lk_lock_free(gd, LK.L_ALERT)
 end

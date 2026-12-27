@@ -21,7 +21,9 @@ S = "src/os/pl-stream.jl"
 TEX = TE + ["test/files/test_stream_filter_swipl.jl", "test/files/test_stream_swipl.jl", "test/core_lang/test_s2a_swipl.jl", "test/foreign/test_exceptions_swipl.jl"]
 F = "src/os/pl-file.jl"
 # the baseline's (mutate_ci.py plan reads TARGETS): every file any row below runs, rows X1 .. X17 (TEX) included
-TARGETS = sorted(set(TP + TW + TX + TEX))
+M20 = ["test/core_lang/test_s13mut20.jl"]     # no boot, a process end is recorded: PL_record of the reference 0 may end the process
+M17 = ["test/core_lang/test_s13mut17.jl"]
+TARGETS = sorted(set(TP + TW + TX + TEX + M17 + M20))
 
 MUTANTS = [
     # ── (a) Sread_pending ──
@@ -161,13 +163,15 @@ MUTANTS = [
          file=F, targets=TEX,
          old="        PL_clear_exception(ld)\n    end\n    return Sset_exception(s, StreamException{T}(r), ld)",
          new="        nothing\n    end\n    return Sset_exception(s, StreamException{T}(r), ld)"),
-    dict(id="SFILT2-X11 the wrapper records a zero ex instead of dropping the record (KILL e08)",
-         file=F, targets=TEX,
+    dict(id="SFILT2-X11 the wrapper records a zero ex instead of dropping the record (KILL test_s13mut20.jl: Sset_exception(s, 0) alone)",
+         file=F, targets=M20,
          old="    (s.magic == SIO_MAGIC && ex != 0) || return Sset_exception(s, nothing, ld)\n",
          new="    s.magic == SIO_MAGIC || return Sset_exception(s, nothing, ld)\n"),
-    dict(id="SFILT2-X12 the wrapper compares with eq = false: the same answer on equal terms (EQUIVALENT)",
-         file=F, targets=TEX,
-         equivalent="src/os/pl-file.jl, Sset_exception wrapper: compareStandard_cells answers CMP_EQUAL for equal terms with eq true or false (eq only skips the ordering work), and the only use is `== CMPEX_EQUAL`. Read, not run.",
+    # Two equal rational trees with incomparable=error do not tell the two apart (audit D-1745 item 2): the first walk answers equal in either
+    # mode (src/pl-prims.jl:1873), and the walk that can find no order starts only at `rc != CMP_EQUAL` (:1874). Two blobs whose `compare`
+    # hook answers 0 do: equal in the order, not `==`.
+    dict(id="SFILT2-X12 the wrapper compares with eq = false (KILL: two blobs equal in the order are not ==)",
+         file=F, targets=M17,
          old="compareStandard_cells(ld, -(ex + 1), -(pending + 1), true)",
          new="compareStandard_cells(ld, -(ex + 1), -(pending + 1), false)"),
     dict(id="SFILT2-X13 reportStreamError does not look at the recorded exception (KILL e06, e07)",

@@ -121,7 +121,7 @@ m6_set :-
     '$fast_record'(f(m6_a_fast, _), R), nb_setval(m6_k_fast, R),
     trie_new(T), trie_insert(T, f(m6_a_trie)), nb_setval(m6_k_trie, T).
 m6_copy :- nb_getval(m6_k_term, X), copy_term(X, _), true.
-m6_copya :- nb_getval(m6_k_atom, X), copy_term(X, _), true.
+m6_copya :- nb_getval(m6_k_atom, X), copy_term_nat(X, _), true.
 m6_fast :- nb_getval(m6_k_fast, R), '$fast_recorded'(R, _), true.
 m6_trie :- nb_getval(m6_k_trie, T), trie_gen(T, _), true.
 """
@@ -167,7 +167,7 @@ const _M6_ATOMS = [
         ("m6_table", ["m6_a_tab1", "m6_a_tab2"]),               # T_ATOM
         ("m6_shared", ["m6_a_sh1", "m6_a_sh2"]),                # T_ATOM
         ("m6_copy", ["m6_a_copy"]),                             # copy_term
-        ("m6_copya", ["m6_a_atom"]),                            # do_copy_term
+        ("m6_copya", ["m6_a_atom"]),                            # do_copy_term (copy_term/2 only unifies an atomic term, pl-copyterm.c:1095)
         ("m6_fast", ["m6_a_fast"]),                             # put_fastheap
         ("m6_trie", ["m6_a_trie"])                              # unify_key
     ]

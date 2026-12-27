@@ -244,8 +244,8 @@ MUTANTS = [
          new="            nothing\n"),
     dict(id="PR1-R7 overruleImportedProcedure: the ignored_weak_import warning is printed when the flag is OFF (KILL the R7 testset of test_pr1_swipl.jl: a message hook records the warning with the flag on and not with it off, pinned from swipl 10.1.20; was a ROW GAP, audit D-0865. Caught fresh at 85e79b2f + the rows, 935 s, test_pr1_swipl.jl:690)",
          file=P, targets=TAB,
-         old="        if truePrologFlag(ld, PLFLAG_WARN_OVERRIDE_IMPLICIT_IMPORT)\n            pi = new_term_ref(ld)",
-         new="        if !truePrologFlag(ld, PLFLAG_WARN_OVERRIDE_IMPLICIT_IMPORT)\n            pi = new_term_ref(ld)"),
+         old="        if truePrologFlag(ld, PLFLAG_WARN_OVERRIDE_IMPLICIT_IMPORT)\n            pi = PL_new_term_ref(ld)",
+         new="        if !truePrologFlag(ld, PLFLAG_WARN_OVERRIDE_IMPLICIT_IMPORT)\n            pi = PL_new_term_ref(ld)"),
     # PR1-R7 is NOT an equivalent (audit D-0865 (2)): the mutant changes an observable output that no row captures (a ROW GAP), so it counts as a
     # mutant; the row (print_message_hook or message_to_codes through the driver, pinned to swipl's own text) is a later step.
 ]

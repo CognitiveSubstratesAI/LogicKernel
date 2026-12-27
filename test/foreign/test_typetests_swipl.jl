@@ -202,8 +202,9 @@ end
     ex = mk_expr(_TT, _TT[mk_var(_TT, UInt64(7)), _tts(:a)])        # (V a): `$expr/2`
     @test _ttrow(gd, ld, user, "expr", ex, :call) == ".T.......T."   # compound, not callable
     @test _ttrow(gd, ld, user, "expr", ex, :inline) == ".T.......T."
-    O = lk_term_type(Union{Int64, Bool})
-    ogd = LKT.setupProlog(O)    # unbooted: O holds no float or string, which the booted copy reads
+    # payload: a Bool, a value of no Prolog type
+    O = lk_term_type(LK_PAYLOAD_OTHER)
+    ogd = LKT.setupProlog(O)    # unbooted: the type tests are all it runs
     old = LKT.PL_local_data{O}(ogd)
     v = lk_gnd(O, true)                                             # NUM_OTHER
     row = map(_TT_TESTS) do t

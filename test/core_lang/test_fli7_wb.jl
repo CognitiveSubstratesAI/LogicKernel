@@ -519,3 +519,64 @@ end
     @test LK.put_xpce_ref_arg(ld, (LK.PL_INTEGER, typemax(Int))) === nothing
     @test LK.PL_exception(ld, 0) != 0
 end
+
+# swipl 10.1.20 (the pin): on_signal('int\0\', O, O), on_signal('SIGint\0\xxxxx', O, O) and on_signal(X, O, O) with X the atom of the code
+# points [0x6f69, 0x4e00] (the bytes `io` and two 0 bytes) answer default; on_signal('\0\int', O, O) is domain_error(signal, _);
+# '$cmd_option_val'('compileout\0\zz', V) answers as compileout, 'xx\0\zz' is existence_error(cmd_option, _).
+@testset "a caller that reads the text of PL_get_atom_chars as a C string: up to the first 0 byte (pl-setup.c, pl-prims.c)" begin
+    gd, ld = _f7_engine()
+    ld.GD = gd
+    "A new term reference holding the atom of `bytes`, 0 bytes included."
+    function text(bytes)
+        t = _f7_var(ld)
+        @test LK.PL_unify_atom_nchars(ld, t, length(bytes), Vector{UInt8}(bytes))
+        return t
+    end
+    @test LK._atom_cstring(ld, text(b"int")) == "int"
+    @test LK._atom_cstring(ld, text(b"int\0x")) == "int"
+    @test LK._atom_cstring(ld, text(b"\0int")) == ""
+    @test LK._atom_cstring(ld, text(UInt8[0x61, 0xE9])) == "aé"
+    @test LK._atom_cstring(ld, _f7_int(ld, 1)) === nothing
+    @test LK._atom_cstring(ld, _f7_var(ld)) === nothing
+    @test LK._atom_cstring(ld, _f7_atom(ld, "\u6f69\u4e00")) == "io"
+
+    ctx = LK.control_t{_F7}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    "`'\$on_signal'(S, name, user:default, user:default)`: the result, `S` and whether an error was raised (and cleared)."
+    function signal(name)
+        t = LK.PL_new_term_refs(ld, 4)
+        LK.PL_put_variable(ld, t)
+        LK.PL_put_term(ld, t + 1, name)
+        colon = LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, _f7a(":")), 2)
+        for i in 2:3
+            @test LK.PL_cons_functor(
+                ld, t + i, colon, _f7_atom(ld, "user"), _f7_atom(ld, "default")
+            )
+        end
+        rc = LK.pl_on_signal4_va(ld, t, 4, ctx)
+        raised = LK.PL_exception(ld, 0) != 0
+        LK.PL_clear_exception(ld)
+        return rc, LK.PL_get_integer(ld, t), raised
+    end
+    @test signal(text(b"int")) == (LK.FTRUE, 2, false)
+    @test signal(text(b"int\0")) == (LK.FTRUE, 2, false)
+    @test signal(text(b"SIGint\0xxxxx")) == (LK.FTRUE, 2, false)
+    @test signal(_f7_atom(ld, "\u6f69\u4e00")) == (LK.FTRUE, 29, false)      # SIGIO
+    @test signal(text(b"\0int")) == (LK.FFALSE, nothing, true)
+    @test signal(_f7_int(ld, 1)) == (LK.FFALSE, nothing, true)
+
+    "`'\$cmd_option_val'(key, V)`: the result, the name of `V` and whether an error was raised (and cleared)."
+    function option(key)
+        t = LK.PL_new_term_refs(ld, 2)
+        LK.PL_put_term(ld, t, key)
+        LK.PL_put_variable(ld, t + 1)
+        rc = LK.pl_cmd_option_val2_va(ld, t, 2, ctx)
+        raised = LK.PL_exception(ld, 0) != 0
+        LK.PL_clear_exception(ld)
+        a = LK.PL_get_atom(ld, t + 1)
+        return rc, a === nothing ? nothing : lk_name(a), raised
+    end
+    gd.defaults_home = "s13home"
+    @test option(text(b"home")) == (LK.FTRUE, :s13home, false)
+    @test option(text(b"home\0zz")) == (LK.FTRUE, :s13home, false)
+    @test option(text(b"xx\0zz")) == (LK.FFALSE, nothing, true)
+end

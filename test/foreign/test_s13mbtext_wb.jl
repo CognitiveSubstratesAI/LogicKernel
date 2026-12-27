@@ -41,8 +41,9 @@ end
     ex = LK.PL_exception(ld, 0)
     @test ex != 0
     @test LK.PL_get_arg(ld, 1, ex, t)
-    @test lk_answer(ld, t) ==
-        mk_expr(_R, _R[_rs(:representation_error), _rs(:encoding)])
+    @test lk_eq(
+        lk_answer(ld, t), mk_expr(_R, _R[_rs(:representation_error), _rs(:encoding)])
+    )
 end
 
 @testset "PL_mb_text with no engine attached answers false (pl-text.c PL_mb_text)" begin

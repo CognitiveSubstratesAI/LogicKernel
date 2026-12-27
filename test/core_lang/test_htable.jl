@@ -10,7 +10,7 @@ using Test, LogicKernel
 const LK = LogicKernel
 
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _HT = lk_term_type(Union{Int64, Float64, String})
+const _HT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "Every live entry of `ht` through an enumerator, in enumeration order."
 function _ht_entries(ht::LK.Table)::Vector{Tuple{UInt64, UInt64}}

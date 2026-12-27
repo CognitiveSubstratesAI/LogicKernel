@@ -1,9 +1,11 @@
 # ORIGINAL: S13RELP, the hooks of the blob types of packages/, each called through its slot (the atom collector does
-# not run here, so no program reaches `release`). The C's hooks: archive4pl.c `ar_w_release_cb`, `ar_w_compare_cb`;
+# not run here, so no program reaches `release`). The C's hooks: archive4pl.c `ar_w_acquire_cb`, `ar_w_release_cb`, `ar_w_compare_cb`;
 # tipc.c `release_tipc_symbol`; yaml4pl.c `release_emitter`, `acquire_emitter`.
 
-using Test
+using Test, LogicKernel
+const LK = LogicKernel
 
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _S13RP = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
@@ -16,11 +18,12 @@ end
 "A new `<archive>` blob over a new wrapper opened `how`: the wrapper and the atom."
 function _s13rp_archive(gd, ld, how::Char)
     ar = LK.archive_wrapper_init_value(ld)
-    push!(gd.archives, ar)
-    ar.symbol = length(gd.archives)
-    bytes = collect(reinterpret(UInt8, UInt64[hton(UInt64(ar.symbol))]))
+    ar.serial = LK.registry_add!(gd.archives, ar)
+    bytes = collect(reinterpret(UInt8, UInt64[hton(UInt64(ar.serial))]))
     ar.how = how
-    return ar, first(LK.lookupBlob(gd.atoms, bytes, length(bytes), LK.archive_blob))
+    # as `unify_archive`: the `acquire` hook gets the record
+    w = first(LK.lookupBlob(gd.atoms, bytes, length(bytes), LK.archive_blob, ar, ld))
+    return ar, w
 end
 
 @testset "archive: release and compare slots ($(_S13RP))" begin
@@ -30,6 +33,8 @@ end
     w, ww = _s13rp_archive(gd, ld, 'w')
     w.archive = ccall((:archive_write_new, LK.LIBARCHIVE), Ptr{Cvoid}, ())
     w.entry = ccall((:archive_entry_new, LK.LIBARCHIVE), Ptr{Cvoid}, ())
+
+    @test r.symbol == wr && w.symbol == ww                      # recorded by `acquire` (archive4pl.c:273)
 
     compare = LK.archive_blob.compare
     @test compare(ld, wr, ww) == -1
@@ -43,8 +48,6 @@ end
     @test release(ld, ww)
     @test w.agc && w.archive == C_NULL && w.entry == C_NULL
 
-    # upstream records the symbol in `acquire`; the hook here has no local data
-    @test LK.archive_blob.acquire === nothing
 end
 
 @testset "tipc: release slot ($(_S13RP))" begin

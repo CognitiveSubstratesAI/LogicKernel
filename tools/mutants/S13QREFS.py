@@ -7,7 +7,8 @@ TZ = "test/core_lang/test_zip1_swipl.jl"
 TF = "test/core_lang/test_fastrecord_swipl.jl"
 TB = "test/core_lang/test_s13blobrel_wb.jl"
 TG = "test/core_lang/test_s13gdmod_wb.jl"
-TARGETS = [TQ, TM, TT, TZ, TF, TB, TG]
+M18 = "test/core_lang/test_s13mut18.jl"     # no boot: under QR-5 a boot ends the process
+TARGETS = [TQ, TM, TT, TZ, TF, TB, TG, M18]
 I = "src/pl-incl.jl"
 
 
@@ -25,6 +26,6 @@ MUTANTS = [
       '    (a.blocks[k + 1]::Vector{M})[i - (1 << k) + 1] = x\n    return a\n', '    return a\n', [TQ, TM, TB, TZ]),
     m('QR-4 the copied thread state keeps empty registries (KILL: the copy has the mutexes)', "src/gd_template.jl",
       'if ft <: Union{Vector, module_blocks}\n', 'if ft <: Vector\n', [TQ, TT]),
-    m('QR-5 the reserved mutex slot is not filled (KILL: mutex_refs[serial] === m)', "src/pl-mutex.jl",
-      '    ts.mutex_refs[serial] = m\n', '', [TM]),
+    m('QR-5 the reserved mutex slot is not filled (KILL M18)', "src/pl-mutex.jl",
+      '    ts.mutex_refs[serial] = m\n', '', [M18]),
 ]

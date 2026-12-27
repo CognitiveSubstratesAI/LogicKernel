@@ -66,7 +66,7 @@ MUTANTS = [
     m("INIT16-C5 deleteCanonicalDir always removes the head (KILL the matching testsets of test_os_dir_cache.jl and test_init16_swipl.jl)",
       "i = findfirst(x -> x === d, bucket)", "i = 1"),
     m("INIT16-C6 deleteCanonicalDir does not require the entry (KILL 'the table': the AssertionError)",
-      "    @assert i !== nothing", "    i === nothing && return nothing"),
+      "    @assert i !== nothing \"deleteCanonicalDir: the entry is not in its bucket\"\n", "    i === nothing && return nothing\n"),
     # ---- verify_entry ----
     m("INIT16-D1 verify_entry takes an altered device as the same (KILL the matching testsets of test_os_dir_cache.jl and test_init16_swipl.jl)",
       "if d.inode == id[2] && d.device == id[1]", "if d.inode == id[2] || d.device == id[1]"),

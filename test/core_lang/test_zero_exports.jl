@@ -17,7 +17,18 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _ZT = lk_term_type(Union{Int64, Float64, String})
+const _ZT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
+
+# AltTerm's symbols are numbered in the order the process meets them, and Julia keeps ready boxes for the numbers up to 1023. A
+# call on the abstract type that is made at run time boxes its answer, which shows only for a larger number. These names use the small
+# numbers up, so the counts below do not hang on the test files that ran before (poly_10: 0 bytes in one CI group, 457920 in another).
+foreach(i -> lk_sym(_ZT, Symbol("zt_name_", i)), 1:1100)
+@testset "sym_key of a term of the abstract type allocates nothing" begin
+    key(v::Vector{_ZT}) = LK.sym_key(v[1])
+    v = _ZT[lk_sym(_ZT, :zt_name_after)]
+    key(v)
+    @test (@allocated key(v)) == 0
+end
 
 "A database with bench/programs/`name`.pl loaded, and its engine."
 function _zt_load(name::String)
@@ -411,6 +422,8 @@ end
 # each: `_is_colon2_word` (src/pl-fli.jl) compares with the constant `FUNCTOR_colon2` where it looked the
 # functor up through a `mk_sym(T, :(:))` Term box, once per mustBeCallable call on main; MOD4's `S_MQUAL`
 # (m_qualify_argument, src/pl-wam.jl), which runs on every findall/bagof call, adds no box for the same reason.
+# TO BE MEASURED AGAIN (T1): both counts were taken on the payload Int64, Float64, String. They stand here unchanged until a
+# run on the five types gives their own; a difference then is that run's finding, not a regression by itself.
 "The allocations of a warm call of each bag program, pinned on the reference type (above)."
 const _ZT_BAG_PIN = Dict(:fatop => 8887, :botop => 11031)
 

@@ -244,7 +244,10 @@ end
     @test (def.flags & LK.P_ERASED) == 0
     @test (def.flags & LK.P_DIRTYREG) == 0 && !haskey(gd.procedures_dirty, def)
     @test def.module_ == m0
-    @test def.impl_clauses.erased_clauses == 1           # removeClausesPredicate ran
+    # removeClausesPredicate ran: at CLN_DATA it frees the clauses and empties the list, the counters stay (pl-proc.c, its `else`)
+    @test def.impl_clauses.first_clause === nothing &&
+        def.impl_clauses.last_clause === nothing
+    @test def.impl_clauses.erased_clauses == 0
     @test _p6_unalloced(def)
 end
 
@@ -281,7 +284,9 @@ end
     finally
         gd2.halt_cleaning = LK.CLN_NORMAL
     end
-    @test d4.impl_clauses.erased_clauses == 1 && d4.impl_clauses.number_of_clauses == 0
+    @test d4.impl_clauses.first_clause === nothing &&
+        d4.impl_clauses.last_clause === nothing
+    @test d4.impl_clauses.erased_clauses == 0 && d4.impl_clauses.number_of_clauses == 1     # not counted down at CLN_DATA
     @test !haskey(gd2.procedures_dirty, d4) && _p6_unalloced(d4)
 end
 

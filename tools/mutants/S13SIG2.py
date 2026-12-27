@@ -12,7 +12,9 @@ TARGETS = [
     "test/core_lang/test_collation_key.jl",
     "test/core_lang/test_prims_c_swipl.jl",
     "test/core_lang/test_trace1d.jl",
+    "test/core_lang/test_s13mut18.jl",
 ]
+M18 = TARGETS[-1:]
 PS = "src/pl-setup.jl"
 PE = "src/pl-error.jl"
 PC = "src/os/pl-cstack.jl"
@@ -27,7 +29,7 @@ MUTANTS = [
     dict(id="S13SIG2-D3 PLSIG_THROW is not looked at (KILL `e`)", file=PS, targets=TARGETS,
          old='    elseif (sh.flags & PLSIG_THROW) != 0\n        predname',
          new='    elseif false\n        predname'),
-    dict(id="S13SIG2-D14 the context of a thrown signal takes no predicate name (KILL `S13JT2`)", file=PS, targets=TARGETS,
+    dict(id="S13SIG2-D14 the context of a thrown signal takes no predicate name (KILL test_s13mut18.jl: a predicate of a module)", file=PS, targets=M18,
          old='predname = String(sym_text(def.name))',
          new='predname = ""'),
     dict(id="S13SIG2-D4 the critical region is not looked at (KILL `c`)", file=PS, targets=TARGETS,

@@ -6,7 +6,8 @@ TARGETS_C = [TC]
 TA = "test/core_lang/test_compv1_swipl.jl"
 TF = "test/compile/test_foratoms.jl"
 TARGETS_T = [TA, TF]
-TARGETS = [TC, TA, TF]
+M19 = "test/core_lang/test_s13mut19.jl"     # COVK-6: ta1 asks with a free argument, and under the fault the program ends before a check
+TARGETS = [TC, TA, TF, M19]
 C = "src/pl-coverage.jl"
 MUTANTS = [
     dict(id='S13COVK-1 the offsets outside the low half all take one synthetic key (KILL t48)',
@@ -29,8 +30,8 @@ MUTANTS = [
          file=C, targets=TARGETS_C,
          old='cov_obj{T}(COV_PC, cref, serial, pc, 0, 0)',
          new='cov_obj{T}(COV_PC, cref, serial, offset, 0, 0)'),
-    dict(id='S13COVK-6 T_ATOM reads its operand as a raw word again (KILL ta1, ta2)',
-         file='src/pl-wam.jl', targets=TARGETS_T,
+    dict(id='S13COVK-6 T_ATOM reads its operand as a raw word again (KILL test_s13mut19.jl: a bound argument)',
+         file='src/pl-wam.jl', targets=[M19],
          old='    tk_c = _trie_const_word(ld, PCc[PC], PCl)       # atom_t c = code2atom(*PC++)\n',
          new='    tk_c = word(PCc[PC])                            # atom_t c = code2atom(*PC++)\n'),
     dict(id='S13COVK-7 a small integer operand of T_ATOM has no word (KILL ta2)',

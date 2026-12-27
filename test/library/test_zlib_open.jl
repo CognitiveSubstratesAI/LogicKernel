@@ -472,7 +472,8 @@ end
 end
 
 # o09: the failure arm of PL_unify_stream (C 494-500): the second argument is bound to something that is not the new stream. The filter is closed again,
-# the parent is not closed, no filter is left on it, the stream table is as before, and instantiation_error is raised
+# the parent is not closed, no filter is left on it, the stream table is as before, and
+# uninstantiation_error(foo) is raised: unify_stream_ref's error (pl-file.c) stays, PL_instantiation_error does not replace it (swipl answers so)
 @testset "o09 zopen/3 with a bound second argument restores the parent" begin
     gd, ld = _env(_TL)
     # an input parent: nothing was consumed
@@ -483,7 +484,7 @@ end
     LK.PL_clear_exception(ld)
     rc, t = _call(ld, pref, _opts(ld, :format => :gzip); second=:foo)
     @test rc == LK.FFALSE
-    @test _exc(ld) && _exc_formal(ld) == "instantiation_error"
+    @test _exc(ld) && _exc_formal(ld) == "uninstantiation_error"
     @test parent.magic == LK.SIO_MAGIC && parent.upstream === nothing
     @test _live(gd, ld) == before
     LK.PL_clear_exception(ld)
@@ -496,7 +497,7 @@ end
     before = _live(gd, ld)
     rc, t = _call(ld, pref, _opts(ld, :format => :gzip); second=:foo)
     @test rc == LK.FFALSE
-    @test _exc(ld) && _exc_formal(ld) == "instantiation_error"
+    @test _exc(ld) && _exc_formal(ld) == "uninstantiation_error"
     @test parent.magic == LK.SIO_MAGIC && parent.upstream === nothing
     @test _live(gd, ld) == before
     LK.PL_clear_exception(ld)
@@ -561,12 +562,14 @@ end
         err = _octet!(LK.Sopenmem(errp, errn, "w"))
         old = ld.IO_streams[LK.SNO_USER_ERROR + 1]
         ld.IO_streams[LK.SNO_USER_ERROR + 1] = err
+        ld.S__iob[LK.SNO_USER_ERROR + 1] = err
         LK.zlib_debuglevel[] = level
         try
             f()
         finally
             LK.zlib_debuglevel[] = 0
             ld.IO_streams[LK.SNO_USER_ERROR + 1] = old
+            ld.S__iob[LK.SNO_USER_ERROR + 1] = old
         end
         LK.Sflush(err)
         return String(_sf_bytes(errp, errn))

@@ -145,7 +145,11 @@ end
     @test LK.Scanrepresent(Int(0x263a), s) == -1 && LK.Scanrepresent(Int(0xe9), s) == 0
     s.encoding = LK.ENC_ANSI
     @test LK.Sputcode(Int('a'), s) == Int('a')                 # put_code goes through wcrtomb (ASCII in every locale)
-    @test LK.Sgetcode(s) == -1                                 # opened for writing: nothing to read (mbrtowc: test_ansi)
+    # opened for writing: nothing to read (mbrtowc: test_ansi). A stream of its own, not yet written to: after a put the C's Snpgetc
+    # takes whatever byte the output buffer has there (`bufp < limitp`, pl-stream.h)
+    w = LK.Sopenmem(Ref{Union{Nothing, Vector{UInt8}}}(nothing), Ref(0), "w")
+    w.encoding = LK.ENC_ANSI
+    @test LK.Sgetcode(w) == -1
 end
 
 const _ST_SWIPL = (

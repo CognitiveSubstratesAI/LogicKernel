@@ -273,7 +273,7 @@ function get_conversion_options(
 end
 
 # PORT: janus.c said_deprecated_setattr
-"Whether the deprecation message of `py_call(Obj:Attr = Value)` was given."
+# Whether the deprecation message of `py_call(Obj:Attr = Value)` was given.
 const said_deprecated_setattr = Ref(false)
 
 # PORT: janus.c py_call3

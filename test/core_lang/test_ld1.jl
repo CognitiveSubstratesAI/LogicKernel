@@ -1066,6 +1066,18 @@ end
         "swipl-ld: warning: option '-F s' ignored\nswipl-ld: Options that are only meaningful for a saved state: -goal -toplevel -initfile -F\n"
     )
 
+    # LD1-P24, LD1-P25: each of the three warnings asks its OWN flag (swipl-ld.c, `if ( !made_saved_state )`: plgoal_specified,
+    # pltoplevel_specified, plinitfile_specified). One option at a time, so a warning that asks a neighbour's flag is missing: P24
+    # (`-toplevel` asks the goal's flag) and P25 (`-initfile` asks the toplevel's).
+    for (opt, value) in (("-toplevel", "t"), ("-initfile", "f"))
+        code, t = ld1_run(ld1_fv..., opt, value, "-o", "out", "a.c")
+        @test code == 0
+        @test endswith(
+            t,
+            "swipl-ld: warning: option '$opt $value' ignored\nswipl-ld: Options that are only meaningful for a saved state: -goal -toplevel -initfile -F\n"
+        )
+    end
+
     # probe_19, probe_24, probe_25, probe_26, probe_29, probe_32, probe_33
     code, t = ld1_run(ld1_fv..., "-g", "-o", "out", "a.c")
     @test t ==

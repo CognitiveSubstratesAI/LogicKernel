@@ -6,7 +6,7 @@
 using Test, LogicKernel
 const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _TL = lk_term_type(Union{Int64, Float64, String, BigInt})
+const _TL = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 _smux_stream(io::IOBuffer, flags::UInt32=LK.SIO_FBUF) =
     LK.Snew(LK.Sjulia_io(io, false), flags | LK.SIO_OUTPUT | LK.SIO_TEXT, LK.Siofunctions)

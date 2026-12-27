@@ -118,7 +118,7 @@ end
     @test_throws LK.AtomNotRepresentableError _rf_write(wide, 0)
     # the symbol of its UTF-8 bytes is another one
     bytes = LK.PL_new_blob(ld, UInt8[0xce, 0xb1], 2, LK.reserved_symbol)
-    @test bytes != wide && LK.sym_text(bytes) == "\uce\ub1"
+    @test !lk_eq(bytes, wide) && LK.sym_text(bytes) == "\uce\ub1"
 end
 
 @testset "S13REFUS r03: writeReservedSymbol reads the atom's bytes as signed characters (pl-write.c)" begin

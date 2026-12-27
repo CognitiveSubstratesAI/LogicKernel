@@ -11,7 +11,8 @@ SSLT = "test/library/test_s13sslt_wb.jl"
 JANUS = "test/library/test_s13janus11_wb.jl"
 PCRE = "test/library/test_pcre_save_load.jl"
 PCREB = "test/library/test_pcre_blob.jl"
-TARGETS = [JSON, TIME, MUTL, ODBC, RDF, RDF32, SSLT, JANUS, PCRE, PCREB]
+PK = "test/library/test_s13rows12_pk_wb.jl"
+TARGETS = [JSON, TIME, MUTL, ODBC, RDF, RDF32, SSLT, JANUS, PCRE, PCREB, PK]
 
 
 def m(id, file, old, new, targets):
@@ -43,8 +44,8 @@ MUTANTS = [
       [RDF, RDF32, MUTL]),
     m("S13JOINCK-J15 the matrix outlives a new sub property of its cloud (KILL row m2)", DB,
       "    invalidateReachability(db, cloud, q)\n\n    return cloud\n", "    return cloud\n", [RDF, RDF32, MUTL]),
-    m("S13JOINCK-J16 the leaf record outlives the first sub property (KILL row m1)", DB,
-      "    invalidate_is_leaf(db, super, q, true)\n\n", "", [RDF, RDF32, MUTL]),
+    m("S13JOINCK-J16 the leaf record outlives the first sub property", DB,
+      "    invalidate_is_leaf(db, super, q, true)\n\n", "", [PK]),
     m("S13JOINCK-J8 the hash of a pattern is made without the local data (KILL row t62)", "packages/semweb/rdf_db_query.jl",
       "create_triple_hashes(ld, db, 1, [icol])", "create_triple_hashes(db, 1, [icol])", [RDF, RDF32]),
     m("S13JOINCK-J9 ssl_free erases the SNI callback without the database (KILL 'the callbacks of a context')", SSL,
@@ -55,7 +56,7 @@ MUTANTS = [
       "packages/ssl/ssl4pl_preds.jl", "PL_duplicate_record(gd, goal)", "PL_duplicate_record(goal)", [SSLT]),
     m("S13JOINCK-J12 a Python record is erased without the database (KILL the py_free_record rows)",
       "packages/swipy/janus_init.jl", "entry === nothing || PL_erase(ld, entry)", "entry === nothing || PL_erase(entry)", [JANUS]),
-    m("S13JOINCK-J13 load_pcre gives the local data as the blob's data (KILL 'load_pcre')", "packages/pcre/pcre4pl.jl",
+    m("S13JOINCK-J13 load_pcre gives the local data as the blob's data", "packages/pcre/pcre4pl.jl",
       "lookupBlob(ld.atoms, bytes, length(bytes), pcre2_blob, nothing, ld)",
-      "lookupBlob(ld.atoms, bytes, length(bytes), pcre2_blob, ld)", [PCRE, PCREB]),
+      "lookupBlob(ld.atoms, bytes, length(bytes), pcre2_blob, ld)", [PK]),
 ]

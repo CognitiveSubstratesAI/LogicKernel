@@ -11,7 +11,8 @@
 T = ["test/core_lang/test_zip1_swipl.jl", "test/core_lang/test_zip1.jl",
      "test/core_lang/test_zipb_blob.jl", "test/files/test_stream2d_functions.jl",
      "test/files/test_open_close_swipl.jl", "test/core_lang/test_file_leftrows11.jl"]
-TARGETS = T
+M14 = ["test/core_lang/test_s13mut14.jl"]            # a row of its own (S13MUT14)
+TARGETS = T + M14
 F = "src/os/pl-file.jl"
 MUTANTS = [
     dict(id="S13AY-1 initIO: the hook is not registered (KILL kc7, kc10: is_stream/1 raises existence_error(stream, _); the hook testset: count == 1)", file=F, targets=T,
@@ -32,7 +33,7 @@ MUTANTS = [
     dict(id="S13AY-6 _freeStream_hook: freeStream is not called (KILL kc7, kc10, the hook testset: the entry is nil after Sclose)", file=F, targets=T,
          old="    ld === nothing || Base.invokelatest(freeStream, ld, s)\n",
          new="    ld === nothing || nothing\n"),
-    dict(id="S13AY-7 unify_stream_ref: the stream is registered by the database alone (KILL kc7, kc10: open_null_stream reaches getStreamContext only here)", file=F, targets=T,
+    dict(id="S13AY-7 unify_stream_ref: the stream is registered by the database alone (KILL test_s13mut14.jl: PL_unify_stream_or_alias reaches getStreamContext only here)", file=F, targets=M14,
          old="    ctx = getStreamContext(ld, s)\n    ref = (s.flags & SIO_INPUT) != 0 ? stream_ref(ctx, 0) : stream_ref(0, ctx)\n    a = _stream_blob_term(ld, ref)\n    rval = PL_unify_atom",
          new="    ctx = getStreamContext(_query_gd(ld), s)\n    ref = (s.flags & SIO_INPUT) != 0 ? stream_ref(ctx, 0) : stream_ref(0, ctx)\n    a = _stream_blob_term(ld, ref)\n    rval = PL_unify_atom"),
     dict(id="S13AY-8 PL_unify_stream: the stream is registered by the database alone", file=F, targets=T,

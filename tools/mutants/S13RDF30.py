@@ -35,7 +35,7 @@ MUTANTS = [
          old="PL_put_integer(ld, av, level) || return false",
          new="PL_put_integer(ld, av, 0) || return false"),
     dict(id="RDF30-12 a released snapshot is taken as anonymous", file=A, targets=TARGETS,
-         old='if a !== nothing && sym_text(a) == "true"', new="if true"),
+         old='if a !== nothing && _atom_is(a, "true")', new="if true"),
     dict(id="RDF30-13 the module of a monitor is not compared", file=S, targets=TARGETS,
          old="if cb.functor == p && cb.module_ == m", new="if cb.functor == p"),
     dict(id="RDF30-14 the joined mask keeps the old bits", file=S, targets=TARGETS,

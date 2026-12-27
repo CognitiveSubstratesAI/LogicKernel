@@ -12,7 +12,8 @@
 TL = ["test/core_lang/test_lane_d_swipl.jl", "test/files/test_byteio_swipl.jl", "test/core_lang/test_file4_swipl.jl",
       "test/files/test_stream_filter_swipl.jl", "test/files/test_open_close_swipl.jl"]
 TP = TL + ["test/core_lang/test_s2a_swipl.jl"]
-TARGETS = TP
+M19 = "test/core_lang/test_s13mut19.jl"     # LD1-13: no row of the files above has a stream error after a read
+TARGETS = TP + [M19]
 F = "src/os/pl-file.jl"
 MUTANTS = [
     dict(id="LD1-1 get_nonblank returns a blank character (KILL: the get rows over blanks)", file=F, targets=TL,
@@ -51,7 +52,7 @@ MUTANTS = [
     dict(id="LD1-12 get_byte takes a text stream too (KILL: the get_byte permission-error row)", file=F, targets=TL,
          old="    s = getBinaryInputStream(ld, in)\n",
          new="    s = getInputStream(ld, in, S_DONTCARE)\n"),
-    dict(id="LD1-13 get_byte ignores a stream error after the read (KILL: the get_byte error row, if one reaches it)", file=F, targets=TL,
+    dict(id="LD1-13 get_byte ignores a stream error after the read (KILL: test_s13mut19.jl, a read past the end with eof_action(error))", file=F, targets=[M19],
          old="        PL_unify_integer(ld, chr, c) && return streamStatus(ld, s)\n",
          new="        PL_unify_integer(ld, chr, c) && return true\n"),
     dict(id="LD1-14 get_byte/1 reads the stream named by its own argument (KILL: the get_byte/1 rows)", file=F, targets=TL,

@@ -314,8 +314,9 @@ function value_to_term(
         (emacs_env_t, emacs_value), env, v)
     _em_is_not_nil(env, v) || return Int(PL_put_nil(ld, t))
     eq = _emacs_fn(env, emacs_env_slot.eq)
-    is(name::String) = ccall(eq, Bool, (emacs_env_t, emacs_value, emacs_value),
-        env, vt, _em_intern(env, name))
+    is =
+        (name::String) -> ccall(eq, Bool, (emacs_env_t, emacs_value, emacs_value),
+            env, vt, _em_intern(env, name))
     is("string") && return value_to_term_string(ld, env, v, t)
     is("integer") && return value_to_term_integer(ld, env, v, t)
     is("cons") && return value_to_term_list(ld, env, v, t)
@@ -539,7 +540,7 @@ function _sweep_guard(f::F, env::emacs_env_t)::emacs_value where {F}
     try
         return f()::emacs_value
     catch err
-        ethrow(env, sprint(showerror, err))
+        ethrow(env, Base.invokelatest(sprint, showerror, err)::String)
         return C_NULL
     end
 end

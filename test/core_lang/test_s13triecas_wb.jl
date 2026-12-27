@@ -32,10 +32,9 @@ function _tc_one(k::Int; flags::UInt32=UInt32(0))
     return tr
 end
 
-"The references of the atom of the word `w`, without the mark."
+"The references of the atom of the word `w`, without the flags of the word."
 _tc_refs(gd, w) =
-    (@atomic LK.fetchAtomArray(gd.atoms, LK.indexAtom(w)).references) &
-    ~LK.ATOM_MARKED_REFERENCE
+    LK.ATOM_REF_COUNT(@atomic LK.fetchAtomArray(gd.atoms, LK.indexAtom(w)).references)
 
 _tc_def(gd) = gd.procedures_trie_gen_compiled2.definition
 _tc_nclauses(gd) = Int(_tc_def(gd).impl_clauses.number_of_clauses)

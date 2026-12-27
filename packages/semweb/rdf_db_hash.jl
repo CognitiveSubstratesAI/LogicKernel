@@ -832,11 +832,11 @@ function init_literal_table()::skiplist{
 end
 
 # PORT: rdf_db.c existing as _share_existing
-"How often share_literal found its literal, decaying (a static of rdf_db.c)."
+# How often share_literal found its literal, decaying (a static of rdf_db.c).
 const _share_existing = Ref{Float32}(0.0f0)
 
 # PORT: rdf_db.c new as _share_new
-"How often share_literal added its literal, decaying (a static of rdf_db.c)."
+# How often share_literal added its literal, decaying (a static of rdf_db.c).
 const _share_new = Ref{Float32}(0.0f0)
 
 # PORT: rdf_db.c share_literal
@@ -1103,7 +1103,7 @@ function consider_triple_rehash(ld::PL_local_data, db::rdf_db, extra::Int)::Noth
             resize = 0
             hash = db.hash[i + 1]
             sizenow = @atomic hash.bucket_count
-            scale(n::Int)::Int = (n * factor) ÷ (16 * Int(hash.avg_chain_len))
+            scale = (n::Int) -> (n * factor) ÷ (16 * Int(hash.avg_chain_len))
 
             (hash.user_size != 0 || !hash.created) && continue    # user set size
 

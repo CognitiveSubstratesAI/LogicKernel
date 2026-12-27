@@ -13,7 +13,7 @@ using LogicKernel
 const LK = LogicKernel
 # TERM TYPES PER CHUNK: ALL — the atom hash table: src/pl-atom.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _T3AT = lk_term_type(Union{Int64, Float64, String, BigInt})
+const _T3AT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 const _T3A_TWO = Threads.threadpoolsize(:default) >= 2
 
 _t3a_table() = LK.do_init_atoms!(LK.atoms_t())
@@ -274,14 +274,23 @@ end
     made = [_t3a_new(atoms, "lk_t3a_head_0")]
     prev = [made[1]]
     exact = 0
+    # the first round that loses the new atom or keeps the old one ends the race: with either, the chain could later lead back to itself, and
+    # a walk of it would not end (S13T3A-M2, -M3 had no verdict, or a cut one)
+    lost = Ref(false)
+    alone(a) = (
+        h=(@atomic (@atomic atoms.table).table[1]);
+        h === a && (@atomic h.next) === nothing
+    )
     _t3a_rounds(
-        r -> (made[1] = _t3a_new(atoms, names[r])),
+        r -> lost[] || (made[1] = _t3a_new(atoms, names[r])),
         function (_)
+            lost[] && return nothing
             a = prev[1]
             LK.invalidateAtom(atoms, a, (@atomic a.references), invalid, nothing, nothing)
         end,
         function (_)
-            exact += _t3a_chained(atoms) == [made[1]]
+            (lost[] = lost[] || !alone(made[1])) && return nothing
+            exact += 1
             foreach(a -> LK.destroyAtom(atoms, a), invalid)
             empty!(invalid)
             prev[1] = made[1]
@@ -310,7 +319,7 @@ end
         @test all(i -> got[1][i] == got[2][i], shared)
         word(i) = i % 3 == 1 ? got[2][i] : got[1][i]
         made = [LK.atomValue(atoms, word(i)) for i in 1:n]
-        @test all(i -> String(copy(made[i].name)) == names[i], 1:n)
+        @test all(i -> String(made[i].name[1:(made[i].length)]) == names[i], 1:n)
         @test all(i -> _t3a_count(made[i]) == (i % 3 == 0 ? 2 : 1), 1:n)
         @test (@atomic atoms.statistics_atoms) == before + n
         @test _t3a_buckets(atoms) == 4 * LK.ATOMHASHSIZE

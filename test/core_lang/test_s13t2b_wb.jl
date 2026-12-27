@@ -14,7 +14,7 @@ using LogicKernel
 const LK = LogicKernel
 # TERM TYPES PER CHUNK: ALL — the atomic counters of the atom table: src/pl-atom.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _T2BT = lk_term_type(Union{Int64, Float64, String, BigInt})
+const _T2BT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 const _T2B_N = 200_000
 
 _t2b_table() = LK.do_init_atoms!(LK.atoms_t())

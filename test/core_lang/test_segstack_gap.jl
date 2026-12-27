@@ -181,6 +181,12 @@ end
         @test LK.pushRecordSegStack(d, 9)
     end
     @test length(_chunks(d)) == 1 && d.top <= d.max && d.max - d.top < 8
+    # SEGGAP1-32 (`<` for `<=`): with 8-byte units `pushSegStack_` puts a record that ends at `max` in place too, so a stack of 4-byte
+    # units shows which branch ran: the C (`stack->top + sizeof(r) <= stack->max`, pl-segstack.c pushRecordSegStack) stores all 8 bytes
+    # and leaves `top == max`; the mutant goes to `pushSegStack_`, which stores one unit and leaves `top == max - 4`.
+    e = LK.initSegStack(4, LK.SEGCHUNK_HEADER + 16)
+    @test LK.pushRecordSegStack(e, 1) && LK.pushRecordSegStack(e, 2)
+    @test e.top == e.max && length(_chunks(e)) == 1 && _cell(e, e.max - 8) == 2
 end
 
 @testset "topOfSegStack, popTopOfSegStack_ (pl-segstack.c:168-215, pl-segstack.h:163-183)" begin
@@ -205,6 +211,12 @@ end
     LK.popTopOfSegStack(s)                                  # quick
     @test LK.emptySegStack(s) && LK.topOfSegStack(s) == 0
     @test_throws ErrorException LK.popTopOfSegStack_(s)     # assert(0): nothing to pop
+    # SEGGAP1-45 (`>` for `>=`): a chunk with exactly one unit drops it in place (pl-segstack.c popTopOfSegStack_:
+    # `stack->top >= stack->base + stack->unit_size`); the mutant looks for a previous chunk, finds none and raises.
+    o = LK.initSegStack(8, _STATIC)
+    _fill!(o, 1, 1)
+    LK.popTopOfSegStack_(o)
+    @test o.top == o.base && LK.emptySegStack(o)
     # a static chunk of exactly one unit: the previous chunk's closed top is one unit above its data (the `>=` of the assert)
     s = LK.initSegStack(8, LK.SEGCHUNK_HEADER + 8)
     _fill!(s, 1, 2)
@@ -362,6 +374,13 @@ end
 end
 
 @testset "topsOfSegStack (pl-segstack.h:141-161)" begin
+    # SEGGAP1-90 (`count >= 0` for `count > 0`): the mutant goes to the previous chunk after the last unit asked for, and on a stack
+    # with a previous chunk it then loops for ever. So the first call is on a stack with ONE chunk, where the mutant raises at once; it
+    # is outside `@test`, so that the raise ends this testset before the calls that would not return.
+    u = LK.initSegStack(8, _STATIC)
+    _fill!(u, 1, 1)
+    one = LK.topsOfSegStack(u, 1)
+    @test one == [u.top - 8]
     s = LK.initSegStack(8, _STATIC)
     _fill!(s, 1, 5)                                         # 1, 2 static; 3, 4, 5 in a chunk
     vals(n) = [_cell(s, p) for p in LK.topsOfSegStack(s, n)]

@@ -55,6 +55,7 @@ end
     bytes = Vector{UInt8}(codeunits("'\e]x'/* a"))  # ESC ] in a quoted atom: a control string, not ended when the comment begins
     s = LK.Sopen_string(bytes, length(bytes), "r")
     s.encoding = LK.ENC_UTF8
+    s.position = s.posbuf                           # Sopen_string leaves it NULL (memset): no position, no escape state
     rd = LK.init_read_data(_RH_GD, ld, s)
     @test !LK.raw_read2(rd)
     @test ld.read_source.position.esc_state != 0

@@ -242,14 +242,14 @@ a lock left held answers false.
 function _all_ended(gd)::Bool
     left = [i for i in copy(gd.thread.infos) if i !== nothing && i.task !== nothing]
     return all(_ended, left) &&
-           timedwait(() -> !LK.holdsLock(gd, LK.L_THREAD), 60.0) === :ok
+           timedwait(() -> lk_lock_free(gd, LK.L_THREAD), 60.0) === :ok
 end
 
 @testset "THR-B1 b1-b4: a joined thread answers true, false, exception(x), exited(foo) (pl-thread.c:2147-2174, 2698-2765)" begin
     gd, ld = _gd_ld()
     for n in ("b1", "b2", "b3", "b4")
         @test _holds(gd, ld, n)
-        @test !LK.holdsLock(gd, LK.L_THREAD)
+        @test lk_lock_free(gd, LK.L_THREAD)
     end
     # every thread is gone: only the main thread's record is left
     @test count(!isnothing, gd.thread.infos) == 1
@@ -261,7 +261,7 @@ end
     @test _holds(gd, ld, "b5")
     @test _holds(gd, ld, "b6")
     @test _all_ended(gd)                                   # b6's detached thread got its `go` and is ending
-    @test !LK.holdsLock(gd, LK.L_THREAD)
+    @test lk_lock_free(gd, LK.L_THREAD)
     # the same two refusals called straight: the message is the C string, the context names thread_join/2
     ok, t0 = _call(ld, _JOIN, _rs("main"), _ref_var(ld))
     @test !ok
@@ -293,7 +293,7 @@ end
     @test _holds(gd, ld, "b7")
     @test _holds(gd, ld, "b8")
     @test !haskey(gd.thread.thread_table, LK.sym_key(_rs("w1")))
-    @test !LK.holdsLock(gd, LK.L_THREAD)
+    @test lk_lock_free(gd, LK.L_THREAD)
 end
 
 @testset "THR-B1 b9, b11, b12: the existence and permission errors with their context (pl-thread.c:2581, 2396, 3644)" begin
@@ -317,7 +317,7 @@ end
     @test LK.PL_handle_signals(ld) == 0
     @test _holds(gd, ld, "b15_later")
     @test _all_ended(gd)                                   # b10's detached thread may still be ending
-    @test !LK.holdsLock(gd, LK.L_THREAD)
+    @test lk_lock_free(gd, LK.L_THREAD)
 end
 
 @testset "THR-B1 b16: a loop of more than 2^14 inferences meets the safepoint and serves a requested collection (src/pl-wam.jl)" begin
@@ -388,7 +388,7 @@ end
     # the thread's goal ended abnormally (the status set by hand, its local data still there): the arm takes the join
     info.status = LK.PL_THREAD_EXCEPTION
     @test LK.exitPrologThreads!(gd, ld)
-    @test info.joining_by == me && !LK.holdsLock(gd, LK.L_THREAD)
+    @test info.joining_by == me && lk_lock_free(gd, LK.L_THREAD)
     info.joining_by = 0
     info.status = LK.PL_THREAD_RUNNING
     # RUNNING: exit_requested is set, SIG_PLHALT ends the wait, and the thread is gone within the grace time (:1190-1222)

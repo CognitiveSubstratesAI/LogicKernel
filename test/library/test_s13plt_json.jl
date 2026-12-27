@@ -28,9 +28,13 @@ end
 end
 
 # test_json_schema.pl has no plunit unit. The suite of json-schema.org it reads is not in upstream's tree either
-# (JSON_SCHEMA_TEST_SUITE names it): without it the predicate says so and succeeds, as in swipl.
+# (JSON_SCHEMA_TEST_SUITE names it): without it the predicate says so and succeeds, as in swipl, and the row counts as skipped.
+# not run in CI: packages/json/test_json_schema.pl: missing tool: the JSON-Schema-Test-Suite of json-schema.org
 @testset "packages/json/test_json_schema.pl [$(nameof(_PKJSON))]" begin
     pk_run_test_file(
         _PKJSON, "json", "test_json_schema.pl", :test_json_schema; plunit=false
     )
+    if isempty(get(ENV, "JSON_SCHEMA_TEST_SUITE", ""))
+        @test_skip "NOT RUN: packages/json/test_json_schema.pl, missing JSON_SCHEMA_TEST_SUITE"
+    end
 end

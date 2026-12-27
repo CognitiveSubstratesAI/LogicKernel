@@ -14,7 +14,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _SW = lk_term_type(Union{Int64, Float64, String})
+const _SW = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _sw_sym(n) = lk_sym(_SW, Symbol(n))
 _sw_f(x) = mk_expr(_SW, _SW[_sw_sym(:f), x])
 "Three fresh term references' slots on a new engine."

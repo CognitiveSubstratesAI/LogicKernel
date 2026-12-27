@@ -60,7 +60,7 @@ MUTANTS = [
       "        ok, module_ = PL_strip_module(gd, ld, key, MODULE_parse(ld), key)\n",
       "        ok, module_ = PL_strip_module(gd, ld, key, MODULE_user(gd).index, key)\n"),
     m("S13DF-C1 a new thread's table holds the creator's flags themselves (KILL wb `c !== f`)",
-      "_atom_word!(ld, k), k, copySymbolPrologFlagTable(ld, k, f))", "_atom_word!(ld, k), k, f)"),
+      '_atom_word!(ld, k), k, copySymbolPrologFlagTable(ld, k, f)\n            )', "_atom_word!(ld, k), k, f)"),
     m("S13DF-C2 the end of a table does not empty its flags (KILL wb: the flag is FT_INTEGER)",
       "            freeSymbolPrologFlagTable(ld, tab.names[i], f)\n", "            nothing\n"),
     m("S13DF-C3 the end of a table leaves it with the thread (KILL wb `=== nothing`)",

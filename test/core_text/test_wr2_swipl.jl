@@ -275,11 +275,18 @@ const _CVT_FLAGS = Dict(
 )
 
 # the Prolog equivalents swipl computes (see the header)
+# `writeq` goes to a Latin-1 stream: PL_get_text writes to ENC_ISO_LATIN_1 first (pl-text.c case_write), where a quoted atom's wide
+# characters are written as escapes (pl-write.c putQuoted asks Scanrepresent), so the text always fits and ENC_WCHAR is not tried.
+# r110 and r112 were checked with swipl 10.1.20's own PL_get_nchars and PL_get_wchars (CVT_WRITEQ) from a foreign predicate.
 const _CVT_DRIVER = raw"""
 cvt_text(write, T, S) :- numbervars(T, 0, _, [singletons(true)]),
     with_output_to(string(S), write_term(T, [numbervars(true)])).
 cvt_text(writeq, T, S) :- numbervars(T, 0, _, [singletons(true)]),
-    with_output_to(string(S), write_term(T, [quoted(true), numbervars(true)])).
+    tmp_file_stream(File, Out, [encoding(iso_latin_1)]),
+    call_cleanup(write_term(Out, T, [quoted(true), numbervars(true), character_escapes_unicode(false)]), close(Out)),
+    setup_call_cleanup(open(File, read, In, [encoding(iso_latin_1), newline(posix)]),
+        read_string(In, _, S), close(In)),
+    delete_file(File).
 cvt_text(canonical, T, S) :- with_output_to(string(S), write_canonical(T)).
 cvt_text(list_write, T, S) :- cvt_list(write, T, S).
 cvt_text(list_writeq, T, S) :- cvt_list(writeq, T, S).
@@ -313,6 +320,13 @@ end
 # term's first argument is a variable again afterwards)
 const _CVT_GD = LK.PL_global_data{_TL}()
 const _CVT_LD = LK.PL_local_data{_TL}(_CVT_GD)
+"The code points of `txt` by its encoding: 32-bit units, Latin-1 bytes or UTF-8."
+function _cvt_codes(txt::LK.PL_chars_t)::Vector{Int}
+    bytes = collect(UInt8, txt.text)
+    txt.encoding == LK.ENC_WCHAR && return Int.(reinterpret(UInt32, bytes))
+    txt.encoding == LK.ENC_ISO_LATIN_1 && return Int.(bytes)
+    return Int[Int(c) for c in String(bytes)]
+end
 function _cvt_kernel(src::String, flags::UInt32)
     gd = _CVT_GD
     ld = _CVT_LD
@@ -330,8 +344,8 @@ function _cvt_kernel(src::String, flags::UInt32)
     if rc == LK.PL_S_TRUE || rc == LK.PL_S_LAST
         txt = LK.PL_get_text(ld, a, flags)
         if txt !== nothing
-            s = String(copy(txt.text))
-            result = (Int[Int(c) for c in s], txt.length == length(s), txt.encoding)
+            codes = _cvt_codes(txt)
+            result = (codes, txt.length == length(codes), txt.encoding)
             result = (result..., txt.canonical)
         end
         # the numbervars frame is closed: the term's first argument, a variable when it was read, is a variable again
@@ -383,7 +397,8 @@ end
     # canonical; the variables are unbound afterwards
     for (src, flags, enc) in (
         ("f(X, Y, X)", LK.CVT_WRITE, LK.ENC_ISO_LATIN_1),
-        ("'日本語'(λ)", LK.CVT_WRITEQ, LK.ENC_WCHAR),
+        ("'日本語'(λ)", LK.CVT_WRITE, LK.ENC_WCHAR),
+        ("'日本語'(λ)", LK.CVT_WRITEQ, LK.ENC_ISO_LATIN_1),       # quoted: escapes, which Latin-1 holds
         ("g('é', Z)", LK.CVT_WRITE, LK.ENC_ISO_LATIN_1),
         ("h(A, \"s\")", LK.CVT_WRITE_CANONICAL, LK.ENC_ISO_LATIN_1)
     )
@@ -402,10 +417,10 @@ end
     r = _cvt_kernel("f(a, Y, X)", UInt32(LK.CVT_WRITEQ))
     @test r !== nothing && !r[5]                                      # (a control: its first argument is `a`)
     # WR2-T9, a LITERAL row (no oracle): CVT_WRITE_CANONICAL writes with PL_WRT_QUOTE_NON_ASCII (pl-text.c:374-377), so a non-ASCII atom is QUOTED
-    # (pl-write.jl:186): `'é'('λ')`; the oracle rows are ASCII only (write_canonical/1 adds pattern_syntax_solo, header). swipl's own, as a cross-check made
+    # (pl-write.jl:186), and Latin-1 has no λ: `'é'('\x3BB\')`; the oracle rows are ASCII only (write_canonical/1 adds pattern_syntax_solo, header). swipl's own, as a cross-check made
     # by hand at the pin: `write_term('é'(λ), [quoted(true), quote_non_ascii(true), ignore_ops(true)])` and `write_canonical('é'(λ))` both print `'é'('λ')`.
     r = _cvt_kernel("'é'(λ)", UInt32(LK.CVT_WRITE_CANONICAL))
-    @test r !== nothing && String(Char.(r[1])) == "'é'('λ')"
+    @test r !== nothing && String(Char.(r[1])) == "'é'('\\x3BB\\')"        # swipl 10.1.20's PL_get_nchars
     # WR2-T13, a LITERAL row: the text of the string "a\0" under CVT_WRITE is [97,0]: the EOS written after the text (Sputcode(EOS)) is what the strip
     # at pl-text.jl:97 removes, so the text's own NUL stays. The equivalent swipl computes for CVT_WRITE (header) agrees, at the pin: `T = "a\0",
     # numbervars(T,0,_,[singletons(true)]), with_output_to(string(S), write_term(T,[numbervars(true)])), string_codes(S,C)` is C = [97,0].

@@ -18,6 +18,7 @@ TARGETS = [
     "test/core_lang/test_comp4_break_swipl.jl",
     "test/core_lang/test_comp4_vmassert_swipl.jl",
     "test/core_lang/test_comp3_swipl.jl",
+    "test/core_lang/test_brk1_retract_wb.jl",
 ]
 C = "src/pl-comp.jl"
 P = "src/pl-proc.jl"
@@ -26,9 +27,10 @@ MUTANTS = [
     dict(id="BRK1-R1 retract_clause! never clears the clause's break-points (KILL break c08 rows b16, b18: the event `retract` is lost, the table keeps the erased clause)", file=P,
          old="    return clearBreakPointsClause(gd, ld, clause) >= 0",
          new="    return true"),
-    dict(id="BRK1-R2 retract_clause! answers false for a clause that had no break-point, `> 0` for `>= 0` (KILL break c08 row b19: retract/1 of a plain clause fails)", file=P,
+    dict(id="BRK1-R2 retract_clause! answers false for a clause that had no break-point, `> 0` for `>= 0` (KILL brk1_retract: no other file gets a verdict, the boot itself retracts plain clauses)", file=P,
          old="    return clearBreakPointsClause(gd, ld, clause) >= 0",
-         new="    return clearBreakPointsClause(gd, ld, clause) > 0"),
+         new="    return clearBreakPointsClause(gd, ld, clause) > 0",
+         targets=["test/core_lang/test_brk1_retract_wb.jl"]),
     # ── clearBreakPointsClause's event (pl-comp.c:9081) ──
     dict(id="BRK1-E1 clearBreakPointsClause raises `break` instead of `retract` (KILL break c08 rows b16, b18)", file=C,
          old="callEventHook(gd, ld, PLEV_RETRACTNOBREAK, clause, offset) && rc",

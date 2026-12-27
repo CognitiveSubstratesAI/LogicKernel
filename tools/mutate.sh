@@ -150,6 +150,7 @@ _run() {
     fi
     _setup || return 1
     cd "$WT" || return 1
+    python3 "$WT/tools/mutate_drive.py" --workload off "$WT" || return 1       # before the build (mutate_drive.py's header)
     _wenv tools/warm.sh start || return 1
     _wenv tools/warm.sh locked python3 "$WT/tools/mutate_drive.py" "$WT" "$mutants" "$@"
 }
@@ -184,7 +185,7 @@ _run_parallel() {
         mkdir -p "$out/par$k"
         rm -f "$out/par$k/verdicts.tsv"
         # one after the other: each start precompiles into the worker's own depot
-        (WT="$WT0-$k"; _setup && cd "$WT" && _wenv env LOGICKERNEL_WARM_SIBLING_MUTANTS=1 tools/warm.sh start) || return 1
+        (WT="$WT0-$k"; _setup && cd "$WT" && python3 "$WT/tools/mutate_drive.py" --workload off "$WT" && _wenv env LOGICKERNEL_WARM_SIBLING_MUTANTS=1 tools/warm.sh start) || return 1
     done
     for k in $(seq 1 "$n"); do
         (

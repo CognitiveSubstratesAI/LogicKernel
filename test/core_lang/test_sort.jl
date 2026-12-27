@@ -19,7 +19,7 @@ using Test, LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the term layer: src/pl-prims.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _ST = lk_term_type(Union{Int64, Float64, String})
+const _ST = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "`sort/2`'s order of `xs`: the standard order (no duplicates among these, so none to remove)."
 _ssort(xs::Vector) = sort(xs; lt=(x, y) -> compareStandard(x, y) < 0)

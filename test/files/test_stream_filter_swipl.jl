@@ -101,14 +101,23 @@ LK.Sfilter_close(h::NoControlFilter)::Int = (LK.Sset_filter(h.parent, nothing); 
 "A record that supplies nothing: every callback is the default."
 struct BareFilter <: LK.AbstractSfilter end
 
-"A memory stream on `bytes`, for reading."
-_sf_in(bytes::Vector{UInt8}) =
-    LK.Sopenmem(Ref{Union{Nothing, Vector{UInt8}}}(copy(bytes)), Ref(length(bytes)), "r")
-"A memory stream for writing: the stream and the references its bytes and size land in."
+# Without an engine a stream starts as ENC_ANSI (pl-ctype.c initEncoding, `!HAS_LD`), with one as the locale's: the rows are
+# about the filter, so the encoding is set here and the file answers the same alone and after other files.
+"A memory stream on `bytes`, for reading, in UTF-8."
+function _sf_in(bytes::Vector{UInt8})
+    s = LK.Sopenmem(
+        Ref{Union{Nothing, Vector{UInt8}}}(copy(bytes)), Ref(length(bytes)), "r"
+    )
+    s.encoding = LK.ENC_UTF8
+    return s
+end
+"A memory stream for writing in UTF-8: the stream and the references its bytes and size land in."
 function _sf_out()
     bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
     sizep = Ref(0)
-    return LK.Sopenmem(bufp, sizep, "w"), bufp, sizep
+    s = LK.Sopenmem(bufp, sizep, "w")
+    s.encoding = LK.ENC_UTF8
+    return s, bufp, sizep
 end
 "What a memory stream written and closed holds."
 _sf_bytes(bufp, sizep) = sizep[] == 0 ? UInt8[] : copy(bufp[][1:sizep[]])
@@ -471,7 +480,7 @@ end
     @test LK.Sfilter_close(b) == 0
     @test LK.Sfilter_control(b, LK.SIO_GETSIZE, nothing) == LK.SCONTROL_NONE
     @test LK.SCONTROL_NONE != 0 && LK.SCONTROL_NONE < 0
-    m = _sf_in(UInt8[])
+    m = LK.Sopen_string(UInt8[], 0, "r")                    # Sstringfunctions: `control` is NULL
     @test LK.S_control(m, LK.SIO_GETSIZE, nothing) == LK.SCONTROL_NONE
     @test LK.S_control(m, LK.SIO_LASTERROR, Ref{Union{Nothing, String}}(nothing)) ==
         LK.SCONTROL_NONE

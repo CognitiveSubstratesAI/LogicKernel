@@ -9,7 +9,7 @@ using LogicKernel: PL_local_data, PL_global_data, Mark, Undo!
 
 # TERM TYPES PER CHUNK: ALL — the trail and the cell unifier: src/pl-inline.jl, src/pl-prims.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _BT = lk_term_type(Union{Int64, Float64, String})
+const _BT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _bs(x::Symbol) = lk_sym(_BT, x)
 _bg(x) = lk_gnd(_BT, x)
 _bc(f::Symbol, xs::_BT...) = mk_expr(_BT, _BT[_bs(f), xs...])

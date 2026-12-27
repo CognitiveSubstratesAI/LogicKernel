@@ -26,10 +26,7 @@ MUTANTS = [
     dict(id="DIVSSL-7 the messages of the RSA predicates go by the level of ssl4pl", file=CRYPTO, targets=T,
          old='    ssl_deb(1, "Generating terms", crypto_debug_level)', new='    ssl_deb(1, "Generating terms")'),
     dict(id="DIVSSL-8 a failed encryption with the public key is not reported", file=CRYPTO, targets=T,
-         old='           ctx, cipher, outsize, plain, plain_length\n       ) <= 0\n'
-             '        ssl_deb(1, "Failure to encrypt!", crypto_debug_level)\n        ok = false\n    end\n'
-             '    EVP_PKEY_CTX_free(ctx)\n    if !ok\n        EVP_PKEY_free(key)\n        raise_ssl_error(ld, ERR_get_error())\n'
-             '        return FFALSE\n    end\n    ssl_deb(1, "encrypted bytes: $(outsize[])\\n", crypto_debug_level)',
+         old='        ctx, cipher, outsize, plain, plain_length\n    ) <= 0\n        ssl_deb(1, "Failure to encrypt!", crypto_debug_level)\n        ok = false\n    end\n    EVP_PKEY_CTX_free(ctx)\n    if !ok\n        EVP_PKEY_free(key)\n        raise_ssl_error(ld, ERR_get_error())\n        return FFALSE\n    end\n    ssl_deb(1, "encrypted bytes: $(outsize[])\\n", crypto_debug_level)',
          new='           ctx, cipher, outsize, plain, plain_length\n       ) <= 0\n'
              '        ssl_deb(1, "Failure to encrypt!", crypto_debug_level)\n    end\n'
              '    EVP_PKEY_CTX_free(ctx)\n    if !ok\n        EVP_PKEY_free(key)\n        raise_ssl_error(ld, ERR_get_error())\n'

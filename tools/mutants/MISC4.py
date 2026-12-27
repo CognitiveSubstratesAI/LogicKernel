@@ -28,7 +28,7 @@ GC_FILES = [
 ]
 IND_TARGETS = [T, T2] + TRIES
 GC_TARGETS = [T, T2] + GC_FILES
-TARGETS = [T, T2] + TRIES + GC_FILES
+TARGETS = [T, T2] + TRIES + GC_FILES + ["test/core_lang/test_s13rows12_wb.jl"]
 R = "src/pl-trie.jl"
 Q = "src/pl-proc.jl"
 
@@ -60,18 +60,19 @@ MUTANTS = [
       "    k == NUM_FLOAT && return TAGEX_INDIRECT_FLOAT\n",
       "    k == NUM_FLOAT && return TAGEX_INDIRECT_INT\n", IND_TARGETS),
     m("MISC4-G1 pl_garbage_collect_clauses! does not mark the predicates a running enumeration accesses (aimed by T's t_gc_inside; may survive, see the header)", Q,
-      "            markPredicatesInEnvironments!(ld, gd, tr_starts)\n",
-      "        nothing\n", GC_TARGETS),
+      "    markPredicatesInEnvironments!(ld, gd, tr_starts)\n",
+      "nothing\n", GC_TARGETS),
     m("MISC4-G2 ddi_is_garbage inverts the visibility of an erased clause (aimed by T's t_gc_inside and test_update_view_gc.jl)", Q,
       "            if GLOBALLY_VISIBLE_CLAUSE(cl, ddi.access[i])\n",
       "            if !GLOBALLY_VISIBLE_CLAUSE(cl, ddi.access[i])\n", GC_TARGETS),
-    m("MISC4-G3 maybeUnregisterDirtyDefinition! forgets a predicate that still has erased clauses (aimed by T's white-box clauses_cgc_reclaimed >= 2: the second collection of t_gc_inside finds nothing)", Q,
-      "        if (def.flags & P_DIRTYREG) != 0 && def.impl_clauses.erased_clauses == 0\n",
-      "        if (def.flags & P_DIRTYREG) != 0 && def.impl_clauses.erased_clauses >= 0\n", GC_TARGETS),
+    # both conditions: the inner one alone repeats the outer under the lock, and without a second thread between them it changes nothing
+    m("MISC4-G3 maybeUnregisterDirtyDefinition! forgets a predicate that still has erased clauses (KILL test_s13rows12_wb.jl: the flag stays while one clause is erased)", Q,
+      "    if (def.flags & P_DIRTYREG) != 0 && def.impl_clauses.erased_clauses == 0\n        PL_LOCK(gd, L_PREDICATE)                        # see (*): a race with removeClausesPredicate\n        try\n            if (def.flags & P_DIRTYREG) != 0 && def.impl_clauses.erased_clauses == 0\n",
+      "    if (def.flags & P_DIRTYREG) != 0 && def.impl_clauses.erased_clauses >= 0\n        PL_LOCK(gd, L_PREDICATE)                        # see (*): a race with removeClausesPredicate\n        try\n            if (def.flags & P_DIRTYREG) != 0 && def.impl_clauses.erased_clauses >= 0\n", ["test/core_lang/test_s13rows12_wb.jl"]),
     m("MISC4-G4 pl_garbage_collect_clauses! cleans no predicate (aimed by T: clauses_cgc_reclaimed >= 2, t_ref_held)", Q,
-      "            if (def.flags & P_FOREIGN) == 0 && def.impl_clauses.erased_clauses > 0\n",
-      "            if (def.flags & P_FOREIGN) == 0 && def.impl_clauses.erased_clauses > 99999\n", GC_TARGETS),
+      "    if (def.flags & P_FOREIGN) == 0 && def.impl_clauses.erased_clauses > 0\n",
+      "    if (def.flags & P_FOREIGN) == 0 && def.impl_clauses.erased_clauses > 99999\n", GC_TARGETS),
     m("MISC4-G5 pl_garbage_collect_clauses! reclaims nothing in its count (aimed by T: clauses_cgc_reclaimed >= 2)", Q,
-      "                removed += cleanDefinition!(gd, ld, def, ddi, start_gen, tr_starts, rcp)\n",
-      "                cleanDefinition!(gd, ld, def, ddi, start_gen, tr_starts, rcp)\n", GC_TARGETS),
+      "        removed += cleanDefinition!(gd, ld, def, ddi, start_gen, tr_starts, rcp)\n",
+      "        cleanDefinition!(gd, ld, def, ddi, start_gen, tr_starts, rcp)\n", GC_TARGETS),
 ]

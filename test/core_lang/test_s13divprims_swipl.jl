@@ -9,7 +9,6 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — src/pl-prims.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _R_PAYLOAD = Union{Int64, Float64, String, BigInt, Rational{BigInt}}
 include(joinpath(@__DIR__, "rules_common.jl"))
 
 const _DP_PROGRAM = raw"""

@@ -10,7 +10,7 @@ using LogicKernel
 const LK = LogicKernel
 # TERM TYPES PER CHUNK: ALL — the readers of the atom hash table: src/pl-atom.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _T3BT = lk_term_type(Union{Int64, Float64, String, BigInt})
+const _T3BT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 Threads.threadpoolsize(:default) >= 2 ||
     @info "S13T3B: one thread in the default pool: the two-task rows prove nothing"
@@ -150,7 +150,9 @@ end
             false
         )
         w, new = _t3b_look(atoms, s, reader)
-        @test new && LK.atomValue(atoms, w).name == _t3b_bytes("lk_t3b_new")
+        @test new
+        a = LK.atomValue(atoms, w)
+        @test a.name[1:(a.length)] == _t3b_bytes("lk_t3b_new")        # without the padding of lookupBlob
         # without local data no table is named, so the old one is dropped at once; the atom stays for the reader count
         @test seen[] == (0, named)
         @test !_t3b_free(gbg)

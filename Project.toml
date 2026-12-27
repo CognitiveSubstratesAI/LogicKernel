@@ -20,6 +20,7 @@ PrecompileTools = "aea7be01-6a6a-4083-8856-8a6e6704d82a"
 Zlib_jll = "83775a58-1f1d-513f-b197-d71354ab007a"
 
 [compat]
+Base64 = "1"
 PrecompileTools = "1"
 Random = "1"
 SHA = "0.7, 1"
@@ -32,9 +33,10 @@ julia = "1.13"
 # `Random` that resolved fine locally, and so did this package's `8f0bead`. Now GATED:
 # test/test_package.jl fails on any package a test file loads that is not declared here.
 [extras]
+Base64 = "2a0f44e3-6c83-55bd-87e4-b1978d98bd5f"
 Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 SHA = "ea8e919c-243c-51af-8825-aaa63cd721ce"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [targets]
-test = ["Random", "SHA", "Test"]
+test = ["Base64", "Random", "SHA", "Test"]

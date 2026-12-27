@@ -4,6 +4,7 @@
 # of the same text. The texts are the C's formats: a swipl that reports them has ended. Rows marked SWIPL are what 10.1.20 answered (24 December 2026).
 using Test, LogicKernel
 
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "fatal_seam.jl"))
@@ -144,6 +145,8 @@ end
     @test system_text(() -> LK.dispatch_signal(ld, 11, false), ld) ==
         "system error: Recursively received fatal signal 11"
     ld.signal_current = 0
+    # printCrashContext restores the mask of the collection's start: here the mask of this process
+    LK._c_sigprocmask(LK.SIG_BLOCK, nothing, ld.gc.saved_sigmask)
     ld.gc.status.active = true
     said = fatal_text(() -> LK.dispatch_signal(ld, 10, false), ld)
     ld.gc.status.active = false

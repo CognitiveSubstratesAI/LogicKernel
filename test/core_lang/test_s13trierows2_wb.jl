@@ -20,15 +20,15 @@ function _t2_new()
     return gd, ld
 end
 
-"The references of the atom of the word `w`, without the mark."
+"The references of the atom of the word `w`, without the flags of the word."
 _t2_refs(ld, w) =
-    (@atomic LK.fetchAtomArray(ld.atoms, LK.indexAtom(w)).references) &
-    ~LK.ATOM_MARKED_REFERENCE
+    LK.ATOM_REF_COUNT(@atomic LK.fetchAtomArray(ld.atoms, LK.indexAtom(w)).references)
 
 "The word of a new atom named `name`, registered `refs` times (0: whoever takes it holds the only reference)."
 function _t2_atom(ld, name::String, refs::Int=0)
     a = LK.PL_new_atom(ld, Vector{UInt8}(codeunits(name)))
     w = LK._atom_word!(ld, a)
+    LK.PL_register_atom(ld.atoms, w)                    # the word of an engine's cache holds no reference
     @test LK.indexAtom(w) >= ld.atoms.builtin
     refs == 0 && LK.PL_unregister_atom(ld.atoms, w)
     return w

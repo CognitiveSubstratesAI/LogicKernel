@@ -146,3 +146,8 @@ MUTANTS = [
          old="text.encoding === ENC_ISO_LATIN_1 || PL_mb_text(ld, text, REP_UTF8)",
          new="true || PL_mb_text(ld, text, REP_UTF8)"),
 ]
+
+# Every file a mutant above names is run by the baseline (the target rule of tools/mutate_ci.py).
+TARGETS = TARGETS + [
+    "test/core_lang/test_s13divprims_swipl.jl",
+]

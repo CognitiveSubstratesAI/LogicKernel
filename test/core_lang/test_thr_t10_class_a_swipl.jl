@@ -120,14 +120,14 @@ _ended(info)::Bool =
     @test ld.thread_sig_head.module_ == LK.MODULE_user(gd).index &&
         !ld.thread_sig_head.blocked
     @test !_peek(ld, "r1") && !_peek(ld, "r2")                  # queued, not run
-    @test !LK.holdsLock(gd, LK.L_THREAD)
+    @test lk_lock_free(gd, LK.L_THREAD)
     @test LK.PL_handle_signals(ld) == 1
     ok, t0 = _call(ld, _GET3, _rs("main"), _ref_var(ld), _opts(_rf("timeout", _rg(5.0))))
     @test ok && lk_eq(_ans(ld, t0 + 1), _rs("r1"))               # in the order sent
     ok, t0 = _call(ld, _GET3, _rs("main"), _ref_var(ld), _opts(_rf("timeout", _rg(5.0))))
     @test ok && lk_eq(_ans(ld, t0 + 1), _rs("r2"))
     @test ld.thread_sig_head === nothing && ld.thread_sig_tail === nothing    # cleanThreadSignals
-    @test !LK.is_signalled(ld) && ld.critical == 0 && !LK.holdsLock(gd, LK.L_THREAD)
+    @test !LK.is_signalled(ld) && ld.critical == 0 && lk_lock_free(gd, LK.L_THREAD)
     # nothing queued: the handler does nothing
     LK.raiseSignal(ld, LK.SIG_THREAD_SIGNAL)
     @test LK.PL_handle_signals(ld) == 1 && ld.exception_term == 0
@@ -169,7 +169,7 @@ end
     ok, _ = _call(ld, _SIGNAL, _rs("main"), _sendgoal("r_clean"))
     @test ok && LK.PL_handle_signals(ld) == 1 && _got(ld, "r_clean")
     @test ld.thread_sig_head === nothing && ld.thread_sig_tail === nothing
-    @test !LK.holdsLock(gd, LK.L_THREAD)
+    @test lk_lock_free(gd, LK.L_THREAD)
 end
 
 @testset "THR-T10 r03: thread_signal/2 refuses what upstream refuses (pl-thread.c:3644-3731)" begin
@@ -206,10 +206,10 @@ end
     @test !ok && _formal(ld) == ["existence_error", "thread", "e1"]
     ok, _ = _call(ld, _SIGNAL, _rs("e1"), _rg(10))               # a signal number: true, the error raised (swipl 10.1.20)
     @test ok && _formal(ld) == ["existence_error", "thread", "e1"] &&
-        !LK.holdsLock(gd, LK.L_THREAD)
+        lk_lock_free(gd, LK.L_THREAD)
     @test info.thread_data === nothing                           # free_prolog_thread: an ended thread has no local data, so nothing is queued
     ok, _ = _call(ld, _JOIN, _rs("e1"), _ref_var(ld))
-    @test ok && !LK.holdsLock(gd, LK.L_THREAD)
+    @test ok && lk_lock_free(gd, LK.L_THREAD)
 end
 
 @testset "THR-T10 r04: blocked signals, `\$sig_unblock` and updatePendingThreadSignals (pl-thread.c:3708, 3855-3903; boot/syspred.pl:1600)" begin
@@ -293,7 +293,7 @@ end
     @test ok
     info = gd.thread.infos[gd.thread.thread_table[LK.sym_key(_rs("s1"))]]
     ok, _ = _call(ld, _SIGNAL, _rs("s1"), _sendgoal("from_s1"))
-    @test ok && !LK.holdsLock(gd, LK.L_THREAD)
+    @test ok && lk_lock_free(gd, LK.L_THREAD)
     @test _got(ld, "from_s1")                                   # the waiter woke, ran the goal in its own engine
     @test info.status == LK.PL_THREAD_RUNNING || info.status == LK.PL_THREAD_CREATED
     ok, _ = _call(ld, _SEND2, _rs("s1"), _rs("go"))

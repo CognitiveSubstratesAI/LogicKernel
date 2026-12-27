@@ -55,7 +55,13 @@ _vp_blob(path::String)::String = readchomp(`git hash-object --no-filters $path`)
     for (d, _, files) in walkdir(_VP_DIR), f in files
         push!(present, relpath(joinpath(d, f), _VP_DIR))
     end
-    @test sort!(present) == sort!(collect(keys(blobs)))      # nothing added, nothing missing
+    # nothing added, nothing missing: beside upstream's files the index its build writes (tools/gen_package_index.sh)
+    index = only(
+        l for l in eachline(joinpath(_VP_ROOT, "tools", "package_index_blobs.txt")) if
+        endswith(l, "\tpackages/plunit/INDEX.pl")
+    )
+    @test split(index)[3] == _vp_blob(joinpath(_VP_DIR, "INDEX.pl"))
+    @test sort!(present) == sort!(vcat("INDEX.pl", collect(keys(blobs))))
 end
 
 # THE GITLINK (user, 2026-10-14): no silently inert test in CI. CI's jobs check out swipl-devel at

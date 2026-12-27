@@ -263,7 +263,7 @@ yaml_event(type::Int) = yaml_event(type, nothing, nothing, nothing, false, false
 # `s` up to its first NUL: what the C `char *` of a text reads (the text is NUL terminated).
 function _yaml_cstring(s::String)::String
     z = findfirst(==('\0'), s)
-    return z === nothing ? s : s[1:(z - 1)]
+    return z === nothing ? s : s[1:prevind(s, z)]
 end
 
 # PORT: yaml4pl.c get_string_arg as yaml_get_string_arg
@@ -656,16 +656,17 @@ Put the term of the scalar event `event` into `t` (yaml4pl.c): `tag(Tag, Text)` 
 function yaml_put_scalar(
     ld::PL_local_data{T}, t::term_t, iskey::Bool, event::yaml_event
 )::Bool where {T}
-    value = event.value === nothing ? "" : event.value
+    value = something(event.value, "")
     s = codeunits(value)                                      # char *s = event->data.scalar.value
     len = ncodeunits(value)                                   # size_t len = event->data.scalar.length
     type = iskey ? PL_ATOM : PL_STRING                        # flags = iskey ? PL_ATOM|REP_UTF8 : PL_STRING|REP_UTF8
 
-    if event.tag !== nothing
+    etag = event.tag
+    if etag !== nothing
         tmp = PL_new_term_ref(ld)
         return _yaml_put_functor(ld, t, :tag, 2) &&
                _PL_get_arg(ld, 1, t, tmp) &&
-               PL_unify_atom(ld, tmp, mk_sym(T, _yaml_latin1_sym(event.tag))) &&
+               PL_unify_atom(ld, tmp, mk_sym(T, _yaml_latin1_sym(etag))) &&
                _PL_get_arg(ld, 2, t, tmp) &&
                _yaml_unify_chars(ld, tmp, type, len, s)
     end
@@ -694,9 +695,10 @@ function yaml_create_mapping(
 )::Bool where {T}
     _yaml_put_functor(ld, t, :mapping, 3) || return false
 
-    if event.tag !== nothing
+    etag = event.tag
+    if etag !== nothing
         tag = PL_new_term_ref(ld)
-        if !PL_put_atom(ld, tag, mk_sym(T, _yaml_latin1_sym(event.tag))) ||
+        if !PL_put_atom(ld, tag, mk_sym(T, _yaml_latin1_sym(etag))) ||
             !PL_cons_functor(ld, t, _err_functor(ld, :tag, 2), tag, t)
             return false
         end
@@ -725,9 +727,10 @@ function yaml_create_sequence(
 )::Bool where {T}
     _yaml_put_functor(ld, t, :sequence, 3) || return false
 
-    if event.tag !== nothing
+    etag = event.tag
+    if etag !== nothing
         tag = PL_new_term_ref(ld)
-        if !PL_put_atom(ld, tag, mk_sym(T, _yaml_latin1_sym(event.tag))) ||
+        if !PL_put_atom(ld, tag, mk_sym(T, _yaml_latin1_sym(etag))) ||
             !PL_cons_functor(ld, t, _err_functor(ld, :tag, 2), tag, t)
             return false
         end
@@ -1177,12 +1180,16 @@ function yaml_read_handler(
     h = unsafe_pointer_to_objref(closure)::yaml_handler_data
     try
         chunk = Vector{UInt8}(undef, Int(size))
-        n = Sfread(chunk, 1, Int(size), h.stream)
+        fd = h.stream::IOSTREAM
+        n = Sfread(chunk, 1, Int(size), fd)
         GC.@preserve chunk unsafe_copyto!(buffer, pointer(chunk), n)
         unsafe_store!(size_read, Csize_t(n))
-        return Cint(Sferror(h.stream) == 0)
+        return Cint(Sferror(fd) == 0)
     catch e
-        push!(h.thrown, e isa Exception ? e : ErrorException(string(e)))
+        push!(
+            h.thrown,
+            e isa Exception ? e : ErrorException(Base.invokelatest(string, e)::String)
+        )
         return Cint(0)
     end
 end
@@ -1225,6 +1232,7 @@ function yaml_write_handler(closure::Ptr{Cvoid}, buffer::Ptr{UInt8}, size::Csize
     h = unsafe_pointer_to_objref(closure)::yaml_handler_data
     try
         out = h.stream
+        out === nothing && return Cint(0)                   # not inside yaml_emit_event()
         bytes = Vector{UInt8}(undef, Int(size))
         GC.@preserve bytes unsafe_copyto!(pointer(bytes), buffer, Int(size))
         if out.encoding == ENC_OCTET
@@ -1243,7 +1251,10 @@ function yaml_write_handler(closure::Ptr{Cvoid}, buffer::Ptr{UInt8}, size::Csize
         end
         return Cint(Sferror(out) == 0)
     catch e
-        push!(h.thrown, e isa Exception ? e : ErrorException(string(e)))
+        push!(
+            h.thrown,
+            e isa Exception ? e : ErrorException(Base.invokelatest(string, e)::String)
+        )
         return Cint(0)
     end
 end
@@ -1264,6 +1275,69 @@ function yaml_parsed_event(c::Ptr{Cvoid})::yaml_event
     return ev
 end
 
+# ORIGINAL (S13JETPKG): the loop of `yaml_parse_document` over the events, a function of its own: the block `event` is the caller's.
+"Read the events of one document into `doc`; false with the exception raised."
+function yaml_parse_events(
+    ld::PL_local_data{T}, parser::Ptr{Cvoid}, h::yaml_handler_data, doc::term_t,
+    event::Ptr{Cvoid}
+)::Bool where {T}
+    stack = Base.RefValue{Union{Nothing, yaml_node}}(nothing)
+    state = yaml_node(nothing, YAML_NODE_TOP, 0, doc)
+    tmp = PL_new_term_ref(ld)
+    anchor_table::Union{Nothing, yaml_htable} = nothing
+    type = YAML_NO_EVENT
+    while true
+        if yaml_parser_parse(parser, event) == 0
+            isempty(h.thrown) || throw(first(h.thrown))
+            return yaml_emit_error(
+                ld, yaml_parser_error(parser),
+                something(yaml_parser_problem(parser), "")
+            )
+        end
+        ev = yaml_parsed_event(event)
+        type = ev.type
+        if type == YAML_SEQUENCE_START_EVENT
+            list = PL_new_term_ref(ld)
+            yaml_create_sequence(ld, list, ev) || return false
+            ok, anchor_table = yaml_store_anchor(ld, anchor_table, list, ev.anchor)
+            (ok && yaml_extend(ld, state, tmp, list)) || return false
+            yaml_push(stack, state)
+            yaml_get_sequence_list(ld, list) || return false
+            state.doc = list
+            state.type = YAML_NODE_SEQUENCE
+        elseif type == YAML_SEQUENCE_END_EVENT || type == YAML_MAPPING_END_EVENT
+            (PL_unify_nil(ld, state.doc) && yaml_pop(stack, state)) || return false
+        elseif type == YAML_MAPPING_START_EVENT
+            mapping = PL_new_term_ref(ld)
+            yaml_create_mapping(ld, mapping, ev) || return false
+            ok, anchor_table = yaml_store_anchor(ld, anchor_table, mapping, ev.anchor)
+            (ok && yaml_extend(ld, state, tmp, mapping)) || return false
+            yaml_push(stack, state)
+            yaml_get_mapping_mapping(ld, mapping) || return false
+            state.doc = mapping
+            state.type = YAML_NODE_MAPPING
+            state.key = 0
+        elseif type == YAML_ALIAS_EVENT
+            anchor = something(ev.anchor, "")
+            node = anchor_table === nothing ? 0 : yaml_find_anchor(anchor_table, anchor)
+            if node != 0
+                yaml_extend(ld, state, tmp, node) || return false
+            else
+                ex = PL_new_term_ref(ld)
+                PL_put_atom(ld, ex, mk_sym(T, _yaml_latin1_sym(anchor))) || return false
+                return PL_existence_error(ld, "anchor", ex)
+            end
+        elseif type == YAML_SCALAR_EVENT
+            val = PL_new_term_ref(ld)
+            iskey = state.type == YAML_NODE_MAPPING && state.key == 0
+            (yaml_put_scalar(ld, val, iskey, ev) && yaml_extend(ld, state, tmp, val)) ||
+                return false
+        end
+        type == YAML_STREAM_END_EVENT && return true
+        yaml_event_delete(event)
+    end
+end
+
 # PORT: yaml4pl.c parse_document as yaml_parse_document
 # DIVERGES: the event block is allocated once for the whole document and freed at the end; `free_anchor_table` and the
 # popping of the stack on an error are the garbage collector's.
@@ -1273,66 +1347,13 @@ function yaml_parse_document(
 )::Bool where {T}
     event = yaml_event_alloc()
     event == C_NULL && return PL_resource_error(ld, "memory")
-    stack = Base.RefValue{Union{Nothing, yaml_node}}(nothing)
-    state = yaml_node(nothing, YAML_NODE_TOP, 0, doc)
-    tmp = PL_new_term_ref(ld)
-    anchor_table::Union{Nothing, yaml_htable} = nothing
-    type = YAML_NO_EVENT
-    try
-        while true
-            if yaml_parser_parse(parser, event) == 0
-                isempty(h.thrown) || throw(first(h.thrown))
-                return yaml_emit_error(
-                    ld, yaml_parser_error(parser),
-                    something(yaml_parser_problem(parser), "")
-                )
-            end
-            ev = yaml_parsed_event(event)
-            type = ev.type
-            if type == YAML_SEQUENCE_START_EVENT
-                list = PL_new_term_ref(ld)
-                yaml_create_sequence(ld, list, ev) || return false
-                ok, anchor_table = yaml_store_anchor(ld, anchor_table, list, ev.anchor)
-                (ok && yaml_extend(ld, state, tmp, list)) || return false
-                yaml_push(stack, state)
-                yaml_get_sequence_list(ld, list) || return false
-                state.doc = list
-                state.type = YAML_NODE_SEQUENCE
-            elseif type == YAML_SEQUENCE_END_EVENT || type == YAML_MAPPING_END_EVENT
-                (PL_unify_nil(ld, state.doc) && yaml_pop(stack, state)) || return false
-            elseif type == YAML_MAPPING_START_EVENT
-                mapping = PL_new_term_ref(ld)
-                yaml_create_mapping(ld, mapping, ev) || return false
-                ok, anchor_table = yaml_store_anchor(ld, anchor_table, mapping, ev.anchor)
-                (ok && yaml_extend(ld, state, tmp, mapping)) || return false
-                yaml_push(stack, state)
-                yaml_get_mapping_mapping(ld, mapping) || return false
-                state.doc = mapping
-                state.type = YAML_NODE_MAPPING
-                state.key = 0
-            elseif type == YAML_ALIAS_EVENT
-                anchor = something(ev.anchor, "")
-                node = anchor_table === nothing ? 0 : yaml_find_anchor(anchor_table, anchor)
-                if node != 0
-                    yaml_extend(ld, state, tmp, node) || return false
-                else
-                    ex = PL_new_term_ref(ld)
-                    PL_put_atom(ld, ex, mk_sym(T, _yaml_latin1_sym(anchor))) || return false
-                    return PL_existence_error(ld, "anchor", ex)
-                end
-            elseif type == YAML_SCALAR_EVENT
-                val = PL_new_term_ref(ld)
-                iskey = state.type == YAML_NODE_MAPPING && state.key == 0
-                (yaml_put_scalar(ld, val, iskey, ev) && yaml_extend(ld, state, tmp, val)) ||
-                    return false
-            end
-            type == YAML_STREAM_END_EVENT && return true
-            yaml_event_delete(event)
-        end
+    rc = try
+        yaml_parse_events(ld, parser, h, doc, event)
     finally
         yaml_event_delete(event)                                # a deleted event is zero: deleting it again does nothing
         yaml_free(event)
     end
+    return rc
 end
 
 # PORT: yaml4pl.c yaml_parse_stream as pl_yaml_parse_stream2_va
@@ -1352,7 +1373,7 @@ function pl_yaml_parse_stream2_va(
         return FFALSE
     end
 
-    h = yaml_handler_data(fd, Exception[])
+    h = yaml_handler_data(fd, Exception[], word(0))
     rc = false
     try
         GC.@preserve h begin
@@ -1389,13 +1410,15 @@ end
 yaml_acquire_emitter(data::D, aref::word) where {D} = nothing
 
 # PORT: yaml4pl.c release_emitter as yaml_release_emitter
+# (as at the revision of the target af9e2e7e: the stream's atom is given back)
 # DIVERGES: the memory is Julia's; the handler's data is dropped with it.
 "Delete the emitter of a reclaimed blob (yaml4pl.c)."
 function yaml_release_emitter(ld::PL_local_data{T}, aref::word)::Bool where {T}
     gd = _query_gd(ld)
     bytes = PL_blob_data(gd.atoms, aref)[1]::Vector{UInt8}
     GC.@preserve bytes yaml_emitter_delete(Ptr{Cvoid}(pointer(bytes)))
-    delete!(gd.yaml_emitters, bytes)
+    h = pop!(gd.yaml_emitters, bytes, nothing)
+    h === nothing || PL_unregister_atom(gd.atoms, h.aref, ld)
     return true
 end
 
@@ -1449,8 +1472,9 @@ const yaml_emitter_options = (
 )
 
 # PORT: yaml4pl.c yaml_emitter_create as pl_yaml_emitter_create3_va
-# DIVERGES: (19), (21). The `yaml_emitter_t` is a zeroed byte vector (the C's `malloc`); on a failure it is also
-# `yaml_emitter_delete`d, which the C leaves out. As the C: the stream stays held by the emitter.
+# (as at the revision of the target af9e2e7e: the emitter holds the ATOM of its stream, so the atom collector does not close it, and
+# locks the stream only while it emits)
+# DIVERGES: (19), (21). The `yaml_emitter_t` is a zeroed byte vector (the C's `malloc`).
 "`yaml_emitter_create(-Emitter, +Stream, +Options)` (yaml4pl.c)."
 function pl_yaml_emitter_create3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -1458,16 +1482,18 @@ function pl_yaml_emitter_create3_va(
     yaml_library(ld, :yaml_emitter_create, "yaml_emitter_create/3 (yaml4pl.c)")
     fd = PL_get_stream(ld, PL__t0 + 1, SIO_OUTPUT)
     fd === nothing && return FFALSE
+    PL_release_stream(ld, fd) || return FFALSE                   # only verify; locked when emitting
+    sa = PL_get_atom_ex(ld, PL__t0 + 1)
+    sa === nothing && return FFALSE
 
     emitter = zeros(UInt8, YAML_EMITTER_SIZE)
     p = Ptr{Cvoid}(pointer(emitter))
     if yaml_emitter_initialize(p) == 0
         PL_resource_error(ld, "memory")
-        PL_release_stream(ld, fd)
         return FFALSE
     end
     gd = _query_gd(ld)
-    h = yaml_handler_data(fd, Exception[])
+    h = yaml_handler_data(nothing, Exception[], _atom_word!(ld, sa))
     gd.yaml_emitters[emitter] = h
     yaml_emitter_set_output(
         p, @cfunction(yaml_write_handler, Cint, (Ptr{Cvoid}, Ptr{UInt8}, Csize_t)),
@@ -1475,10 +1501,10 @@ function pl_yaml_emitter_create3_va(
     )
 
     if yaml_emitter_settings(ld, p, PL__t0 + 2)
-        return yaml_unify_emitter(ld, PL__t0, emitter) ? FTRUE : FFALSE
+        PL_register_atom(gd.atoms, h.aref)
+        return yaml_unify_emitter(ld, PL__t0, emitter) ? FTRUE : FFALSE     # blob is reclaimed by AGC
     end
-    PL_release_stream(ld, fd)                                    # out:
-    GC.@preserve emitter yaml_emitter_delete(p)
+    GC.@preserve emitter yaml_emitter_delete(p)                  # out:
     delete!(gd.yaml_emitters, emitter)
     return FFALSE
 end
@@ -1507,35 +1533,63 @@ function yaml_emitter_settings(
 end
 
 # PORT: yaml4pl.c yaml_emit_event as pl_yaml_emit_event2_va
-# DIVERGES: `alias/1` with an unbound anchor raises `instantiation_error` (a NULL anchor is not handed to libyaml).
-# The event block is allocated after the arguments are read; a failed `_initialize` is `resource_error(memory)` as in C.
+# (as at the revision of the target af9e2e7e)
+# DIVERGES: the stream is released also when an exception a handler met goes through (19).
 "`yaml_emit_event(+Emitter, +Event)` (yaml4pl.c)."
 function pl_yaml_emit_event2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     emitter = yaml_get_emitter(ld, PL__t0)
     emitter === nothing && return FFALSE
+    h = _query_gd(ld).yaml_emitters[emitter]
+    if h.stream !== nothing
+        PL_permission_error(ld, "emit", "yaml_emitter", PL__t0)     # recursive
+        return FFALSE
+    end
+    st = PL_new_term_ref(ld)
+    PL_put_atom_api(ld, st, h.aref) || return FFALSE
+    fd = PL_get_stream(ld, st, SIO_OUTPUT)
+    fd === nothing && return FFALSE
+
+    h.stream = fd
+    rc = false
+    try
+        rc = yaml_emit_event1(ld, emitter, h, PL__t0 + 1)
+    finally
+        h.stream = nothing
+        rc = PL_release_stream(ld, fd) && rc
+    end
+    return rc ? FTRUE : FFALSE
+end
+
+# PORT: yaml4pl.c emit_event as yaml_emit_event1
+# (as at the revision of the target af9e2e7e)
+# DIVERGES: `alias/1` with an unbound anchor raises `instantiation_error` (a NULL anchor is not handed to libyaml).
+# The event block is allocated after the arguments are read; a failed `_initialize` is `resource_error(memory)` as in C.
+"Emit the event `Event` on `emitter`, whose handler data is `h`; false with the error raised (yaml4pl.c)."
+function yaml_emit_event1(
+    ld::PL_local_data{T}, emitter::Vector{UInt8}, h::yaml_handler_data, Event::term_t
+)::Bool where {T}
     event = yaml_event_alloc()
     if event == C_NULL
         PL_resource_error(ld, "memory")
-        return FFALSE
+        return false
     end
     try
-        ok = yaml_init_event(ld, event, PL__t0 + 1)
-        ok === nothing && return FFALSE
+        ok = yaml_init_event(ld, event, Event)
+        ok === nothing && return false
         if ok == 0
             PL_resource_error(ld, "memory")
-            return FFALSE
+            return false
         end
         p = Ptr{Cvoid}(pointer(emitter))
-        h = _query_gd(ld).yaml_emitters[emitter]
         written = GC.@preserve emitter h yaml_emitter_emit(p, event)    # libyaml deletes the event itself
         isempty(h.thrown) || throw(popfirst!(h.thrown))
-        written != 0 && return FTRUE
+        written != 0 && return true
         GC.@preserve emitter yaml_emit_error(
             ld, yaml_emitter_error(p), something(yaml_emitter_problem(p), "")
         )
-        return FFALSE
+        return false
     finally
         yaml_free(event)
     end
@@ -1548,7 +1602,7 @@ function yaml_init_event(
 )::Union{Nothing, Cint} where {T}
     na = PL_get_name_arity(ld, Event)
     na === nothing && (PL_domain_error(ld, "yaml_event", Event); return nothing)
-    name = sym_text(na[1])
+    name = _atom_name(na[1])
     arity = na[2]
     tmp = PL_new_term_ref(ld)
 
@@ -1596,7 +1650,7 @@ function yaml_init_event(
         _PL_get_arg(ld, 4, Event, tmp) || return nothing
         style_a = PL_get_atom_ex(ld, tmp)
         style_a === nothing && return nothing
-        style_name = sym_text(style_a)
+        style_name = _atom_name(style_a)
         style = if style_name == "plain"
             YAML_PLAIN_SCALAR_STYLE
         elseif style_name == "single_quoted"

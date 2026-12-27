@@ -9,7 +9,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the hooks are reached through the term layer (cells, `writeAtom`): src/pl-atom.jl, src/pl-prims.jl, src/pl-wrap.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _BQ = lk_term_type(Union{Int64, Float64, String})
+const _BQ = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "A fresh unbooted engine: `(gd, ld)` with the foreign frame open."
 function _bq_engine()

@@ -1,4 +1,4 @@
-# ORIGINAL (S13DIVHTTP2): white-box: what the streams of packages/http hold and give back, and the engine their callbacks
+# ORIGINAL: (S13DIVHTTP2) white-box: what the streams of packages/http hold and give back, and the engine their callbacks
 # run in. The counts are the C's own (websocket.c 137, 270 and 654; cgi_stream.c 171-173 and 338-341 @ 0070431d9b4c):
 # Prolog cannot ask for them.
 # test/library/test_s13divhttp_wb.jl
@@ -15,7 +15,8 @@ const _HW_PL = raw"""
 :- use_foreign_library(foreign(http_stream)).
 :- websocket:use_foreign_library(foreign(websocket)).
 :- dynamic st/1.
-hook(_, _).
+% not named `hook`: that atom is built in, and PL_register_atom counts no built-in atom (pl-atom.c:1596)
+s13dh_hook(_, _).
 out(S) :- open(lk_s13divhttp_wb, write, S, [type(binary)]).
 keep(S) :- assertz(st(S)).
 done :- retract(st(S)), close(S).
@@ -23,7 +24,7 @@ ws_new :- out(O), websocket:ws_open(O, W, [subprotocol(s13dh_one)]), keep(W).
 ws_two :- st(W), websocket:ws_set(W, subprotocol, s13dh_two).
 ws_same :- st(W), websocket:ws_set(W, subprotocol, s13dh_two).
 ws_bound :- out(O), catch(websocket:ws_open(O, x, [subprotocol(s13dh_one)]), _, true), close(O).
-cgi_new :- out(O), cgi_open(O, S, hook, [request([method(get), a(s13dh_req)])]),
+cgi_new :- out(O), cgi_open(O, S, s13dh_hook, [request([method(get), a(s13dh_req)])]),
     set_stream(S, alias(s13dh_cgi)), keep(S).
 cgi_req :- st(S), cgi_set(S, request(s13dh_req2)).
 cgi_hdr :- st(S), cgi_set(S, header(h(s13dh_hdr))).
@@ -80,10 +81,10 @@ end
         names = (:s13dh_req, :s13dh_req2, :s13dh_hdr)
         counts() = _hw_count.(Ref(ld), names)
         n = counts()
-        hook = _hw_count(ld, :hook)
+        hook = _hw_count(ld, :s13dh_hook)
         @test _hw_run(ld, :cgi_new)                             # the records of the hook and the request
         @test counts() == n .+ (1, 0, 0)
-        @test _hw_count(ld, :hook) == hook + 1
+        @test _hw_count(ld, :s13dh_hook) == hook + 1
         @test _hw_run(ld, :cgi_req)                             # set_term: the old record is erased
         @test counts() == n .+ (0, 1, 0)
         @test _hw_run(ld, :cgi_hdr)
@@ -92,7 +93,7 @@ end
         @test counts() == n .+ (0, 1, 0)
         @test _hw_run(ld, :done)                                # free_cgi_context: the three records
         @test counts() == n
-        @test _hw_count(ld, :hook) == hook
+        @test _hw_count(ld, :s13dh_hook) == hook
     end
 end
 
@@ -148,10 +149,12 @@ function _hw_err(f, ld)
     s = LK.Sopenmem(bufp, sizep, "w")
     old = ld.IO_streams[LK.SNO_USER_ERROR + 1]
     ld.IO_streams[LK.SNO_USER_ERROR + 1] = s
+    ld.S__iob[LK.SNO_USER_ERROR + 1] = s
     v = try
         f()
     finally
         ld.IO_streams[LK.SNO_USER_ERROR + 1] = old
+        ld.S__iob[LK.SNO_USER_ERROR + 1] = old
     end
     LK.Sflush(s)
     b = bufp[]

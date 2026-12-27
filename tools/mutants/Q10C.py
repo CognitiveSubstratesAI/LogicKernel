@@ -63,7 +63,7 @@ end
          old='''    PL_exception(ld, 0) != 0 && return FFALSE                   # it could not run the command''',
          new='''    '''),
     dict(id="Q10-8 the child's environment has no PROLOGCHILD (KILL sh10: test exits 1)", file=O, targets=TQ,
-         old='''"PROLOGCHILD" => "yes")''',
+         old='"PROLOGCHILD" => "yes"\n    )',
          new='''"PROLOGCHILD" => "no")'''),
     dict(id="Q10-9 the shell is run without -c (KILL sh02: `sh 'exit 3'` runs a file that is not there, status 127)", file=O, targets=TQ,
          old='''Cmd(String[something(BaseName(shell), shell), "-c", cmd])''',
@@ -157,7 +157,7 @@ end
          old='''PL_error(ld, ERR_TYPE, mk_sym(T, :meta_argument), arg)''',
          new='''PL_error(ld, ERR_TYPE, mk_sym(T, :meta_arguments), arg)'''),
     dict(id="Q10-32 a signal name is not looked up (KILL os05, os06, os29)", file=SU, targets=TQ + ["test/core_lang/test_halt_swipl.jl"],
-         old='''            sign = signal_index(sym_text(na))
+         old='''            sign = signal_index(sn)
 ''',
          new='''            sign = -1
 '''),

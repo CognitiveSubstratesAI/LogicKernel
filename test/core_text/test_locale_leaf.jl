@@ -7,7 +7,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the locale record is built for each term type: src/os/pl-locale.jl, src/pl-global.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _LL = lk_term_type(Union{Int64, Float64, String})
+const _LL = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "A locale record whose numeric strings are `dp`, `ts` and the groups `grouping`, for the term type `T`."
 function _ll_proto(::Type{T}, dp::String, ts::String, grouping::Vector{Int}) where {T}

@@ -123,7 +123,9 @@ end
 @testset "~Ns: the padding is counted as an unsigned number (pl-fmt.c do_format)" begin
     gd, ld = _s5_new()
     # swipl: format("~0s|~2s|~5s|", [abc,abc,abc])
-    @test _s5_format(gd, ld, "~0s|~2s|~5s|", ["abc", "abc", "abc"]) == (true, "|ab|abc  |")
+    # (the stream refuses byte 100: a padding below zero is written until a write fails)
+    @test _s5_format(gd, ld, "~0s|~2s|~5s|", ["abc", "abc", "abc"], 100) ==
+        (true, "|ab|abc  |")
     # swipl: format("~-1s|", ['']) is `|`
     @test _s5_format(gd, ld, "~-1s|", [""]) == (true, "|")
     # swipl: format("~-1s|", [abc]) writes `abc` and then spaces until a write fails; here the tenth byte is refused.

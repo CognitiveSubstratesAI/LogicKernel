@@ -15,7 +15,7 @@ using LogicKernel:
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _CV = lk_term_type(Union{Int64, Float64, String})
+const _CV = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _cvs(n) = lk_sym(_CV, Symbol(n))
 _cvg(v) = lk_gnd(_CV, v)
 _cve(f, xs...) = mk_expr(_CV, _CV[_cvs(f), xs...])

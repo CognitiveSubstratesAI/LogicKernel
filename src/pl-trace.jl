@@ -797,6 +797,23 @@ function enlargeMinFreeStacks(
     return shiftTightStacks!(me)                        # no GC: we want to keep variables!
 end
 
+# ORIGINAL: `printMessage(ATOM_silent, PL_FUNCTOR_CHARS, name, 1, PL_BOOL, doit)` of `debugmode` and `tracemode`.
+# DIVERGES: a foreign frame of its own for the references of the message. In the C `printMessage` makes them inside the frame `saveWakeup` opens;
+# here `_message_term` makes them before the call, and the run loop starts the tracer (`_vmi_d_break!`: a breakpoint answered by BRK_TRACE or
+# BRK_DEBUG) with no foreign frame open above its query: a reference would count in the frame of the query's caller, whose slots end where the
+# query begins, and the stack collector would take old words of the query's own slots for that frame's references.
+"Print the silent message `name(doit)`; false when it could not be printed (pl-trace.c)."
+function _print_mode(ld::PL_local_data{T}, name::Symbol, doit::Bool)::Bool where {T}
+    fid = PL_open_foreign_frame(ld)
+    fid == 0 && return false
+    msg = _message_term(
+        ld, name, _err_atom(ld, mk_sym(T, doit ? Symbol("true") : Symbol("false")))
+    )
+    rc = printMessage(ld, :silent, msg)
+    PL_close_foreign_frame(ld, fid)
+    return rc
+end
+
 # PORT: pl-trace.c debugmode
 # DIVERGES: the local data is its argument (never NULL); the calling engine (upstream's `LD`) is `me`, which a caller names when `ld` is another
 # thread's, so the message is sent only by the engine whose mode changed (`set && ld == LD`); `old` is a `Ref{Bool}` or `nothing`. The messages go through the kernel's `printMessage`
@@ -842,13 +859,7 @@ function debugmode(
     end
 
     if set && ld === me                                     # if ( set && ld == LD )
-        return validUserStreams(ld) && printMessage(        # PL_FUNCTOR_CHARS, "debug_mode", 1, PL_BOOL, doit
-            ld, :silent,
-            _message_term(
-                ld, :debug_mode,
-                _err_atom(ld, mk_sym(T, doit ? Symbol("true") : Symbol("false")))
-            )
-        )
+        return validUserStreams(ld) && _print_mode(ld, :debug_mode, doit)
     end
     return true
 end
@@ -914,14 +925,7 @@ function tracemode(
 
     if ld.debugstatus_tracing != doit
         ld.debugstatus_tracing = doit
-        return validUserStreams(ld) && printMessage(        # PL_FUNCTOR_CHARS, "trace_mode", 1, PL_BOOL, doit
-            ld, :silent,
-            _message_term(
-                ld,
-                :trace_mode,
-                _err_atom(ld, mk_sym(T, doit ? Symbol("true") : Symbol("false")))
-            )
-        )
+        return validUserStreams(ld) && _print_mode(ld, :trace_mode, doit)
     end
     if doit                                                 # make sure trace works inside skip
         ld.debugstatus_skiplevel = SKIP_VERY_DEEP
@@ -1376,17 +1380,11 @@ function restoreStandardStreams(ld::PL_local_data{T})::Nothing where {T}
     return nothing
 end
 
-# ORIGINAL (TRACE1D): the standard streams `Sreset` empties, `Sinput`, `Soutput` and `Serror`, are the kernel's `user_*` slots where they are terminals (the
-# kernel keeps no process-wide stream apart from them, see `ResetStdin`, src/os/pl-os.jl).
-"The stream `s` where it is a terminal, else `nothing` (the argument `Sreset` takes for a stream it must leave alone)."
-_tty_or_nothing(s::Union{Nothing, IOSTREAM})::Union{Nothing, IOSTREAM} =
-    (s !== nothing && (s.flags & SIO_ISATTY) != 0) ? s : nothing
-
 # PORT: pl-trace.c interruptHandler
 # DIVERGES: the engine is the argument (`GET_LD`); the `__unix__` arm decides `safe`. The kernel installs no OS handler (`enable_debug_on_interrupt`).
 # `!GD->initialised` is not tested (the database exists with its engine), and
 # `!LD` (a thread with no engine) has no case. `Sdout` is `Suser_error`, `Sdin` is `Suser_input`; text goes through `PutString`. `unblockSignal(sig)`
-# (the OS signal mask) has no body: the kernel blocks none. `ResetTty` is src/os/pl-os.jl's, and `Sreset` is called on the terminals among the user streams (`_tty_or_nothing`). `PL_rethrow()` (a `longjmp` to `LD->exception.throw_environment`)
+# (the OS signal mask) has no body: the kernel blocks none. `ResetTty` is src/os/pl-os.jl's, and `Sreset` takes the process's streams as arguments. `PL_rethrow()` (a `longjmp` to `LD->exception.throw_environment`)
 # is not made: the exception of the unwinding call stays pending and the handler returns, as the `PL_throw` family of this kernel does. `getpid()` is `Libc.getpid()`.
 # `pl_break()` is `pl_break(gd, ld)` and `pl_trace()` is `pl_trace(ld)`. `save_backtrace`/`print_backtrace_named` are the fallbacks of src/os/pl-cstack.jl.
 # `#ifdef O_DEBUGGER` (the `g` and `t` keys) holds: the kernel has the debugger.
@@ -1428,11 +1426,7 @@ function interruptHandler(ld::PL_local_data{T}, sig::Int)::Nothing where {T}
     end
 
     restoreStandardStreams(ld)
-    Sreset(
-        _tty_or_nothing(Suser_input(ld)),
-        _tty_or_nothing(Suser_output(ld)),
-        _tty_or_nothing(Suser_error(ld))
-    )
+    Sreset(S__getiob(ld)...)                            # Sreset()
     while true                                          # again:
         if safe
             if !printMessage(

@@ -20,6 +20,8 @@ w(G, A) :- with_output_to(codes(C), (current_output(O), call(G, O))), atom_codes
 r(G, T, A) :- ( catch(G, error(E, _), true) -> ( nonvar(E) -> x(E, T2) ; T2 = T ) ; T2 = no ),
               term_to_atom(T2, A).
 
+refs(A, B) :- '$atom_references'(ttl3_graph_a, A), '$atom_references'(ttl3_graph_b, B).
+
 x(permission_error(X, Y, _), permission_error(X, Y)) :- !.
 x(E, E).
 
@@ -58,6 +60,14 @@ t(base_none, A) :- p('', [], P), r(turtle_base(P, B), B, A).
 t(graph_option, A) :- p('', [graph(g)], P), r(turtle_graph(P, G), G, A).
 t(graph_set, A) :-
     p('', [], P), turtle_set_graph(P, g), turtle_set_graph(P, h), r(turtle_graph(P, G), G, A).
+t(graph_references, A) :-                   % the references of two atoms after each step, less those at the start
+    p('', [], P), refs(A0, B0),
+    turtle_set_graph(P, ttl3_graph_a), refs(A1, B1),
+    turtle_set_graph(P, ttl3_graph_b), refs(A2, B2),
+    turtle_set_graph(P, ttl3_graph_b), refs(A3, B3),
+    destroy_turtle_parser(P), refs(A4, B4),
+    findall(X/Y, ( member(I-J, [A1-B1, A2-B2, A3-B3, A4-B4]), X is I-A0, Y is J-B0 ), L),
+    term_to_atom(L, A).
 t(prefixes, A) :-
     p('@prefix ex: <http://e/> .', [], P), turtle_parse(P, _, []),
     r(turtle_prefixes(P, M), M, A).
@@ -95,7 +105,7 @@ end
 @testset "turtle.c local names and prefixes" begin
     for (name, want) in (
         (:local_plain, "yes"), (:local_space, "no"), (:local_dot, "yes"),
-        (:local_last_dot, "no"),  # DIVERGES (pinned): a `.` ending the name makes it no local name
+        (:local_last_dot, "yes"),                   # a `.` is a local escape (asked of swipl 10.1.12)
         (:local_empty, "yes"), (:local_wide, "yes"),
         (:prefix_hash, "'http://x.org/ns#'"), (:prefix_slash_end, "'http://x.org/'"),
         (:prefix_none, "''"), (:prefix_bad_local, "no"),
@@ -108,7 +118,7 @@ end
 @testset "turtle.c writers" begin
     for (name, want) in (
         (:uri, "<http://a%20b%3e>"),
-        (:quoted_short, raw"\"a\"b\\c\td\""),
+        (:quoted_short, raw"\"a\\\"b\\c\td\""),     # asked of swipl 10.1.12
         (:quoted_control, "\"u0001\""),
         (:quoted_long, "\"\"\"a\"b\nc\\\"\"\"\""),
         (:quoted_long_flag, "true"),
@@ -127,6 +137,8 @@ end
         (:base_none, "no"),
         # DIVERGES (pinned): the parser sets the type of an atom resource, so the graph is answered
         (:graph_option, "g"), (:graph_set, "h"),
+        # DIVERGES (pinned): the port keeps one reference for the graph it holds
+        (:graph_references, "[1/0,0/1,0/1,0/0]"),
         (:prefixes, "[ex-'http://e/']"), (:errors, "0"),
         (:bad_format, "domain_error(format_option,foo)"),
         (:bad_on_error, "domain_error(on_error_option,foo)"),

@@ -6,7 +6,12 @@
 # whatever that one implementation happens to do. Such a file starts with
 #
 #     include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-#     const _UT = lk_term_type(Union{Int64, Float64, String})    # the payload the file needs
+#     const _UT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
+#
+# THE PAYLOAD. Julia compiles the kernel once per process for each term type, and a process runs many files (a CI
+# group), so every file takes the payload above: the values Prolog has. A file that needs another one says why, in
+# `# payload: <reason>` on the line of the call or on the line above (test/test_type_discipline.jl checks it). The files
+# that need a value of no Prolog type share one more payload, `LK_PAYLOAD_OTHER`.
 #
 # and builds and reads terms only with `lk_sym`/`lk_gnd`/`lk_var`/`lk_name`/`lk_value` and the
 # interface itself. test/runtests.jl finds such files BY THAT INCLUDE and runs each once per
@@ -39,6 +44,14 @@ lk_term_type(::Type{G}) where {G} =
     else
         AltTerm{LK_TERM_IMPL == "alt_interned"}
     end
+
+"""
+The payload of a file that needs a value of NO Prolog type (`NUM_OTHER`): the usual one, a `Bool`, and a
+`Vector{Float64}`, a value without a grounded key. One payload for all of them, so a process compiles it once.
+"""
+const LK_PAYLOAD_OTHER = Union{
+    Int64, Float64, String, BigInt, Rational{BigInt}, Bool, Vector{Float64}
+}
 
 "The symbol `name`."
 lk_sym(::Type{Term{G}}, name::Symbol) where {G} = sym_term(Term{G}, name)
@@ -340,3 +353,11 @@ lk_range_edge_in_band(::Nothing)::Bool = false
 "`lines` without the rows whose line starts with one of the row ids (`\"t_fg29\"`: the id followed by a space)."
 lk_range_edge_drop_rows(lines::Vector{String}, ids)::Vector{String} =
     String[l for l in lines if !any(id -> startswith(l, string(id, " ")), ids)]
+
+"""
+Whether the `L_*` mutex `id` of `gd` is free, now or within 10 seconds: what a test asks after a call that must have released it.
+Another thread of the database (one that waits, ends or collects) may hold it for a moment; a lock that a call left held stays held.
+"""
+lk_lock_free(gd, id::Int)::Bool =
+    !LogicKernel.holdsLock(gd, id) ||
+    timedwait(() -> !LogicKernel.holdsLock(gd, id), 10.0; pollint=0.001) === :ok

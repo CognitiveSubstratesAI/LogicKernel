@@ -14,7 +14,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — modules, definitions and consulted programs ride the term layer: src/pl-incl.jl, src/pl-proc.jl, src/pl-modul.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _SD = lk_term_type(Union{Int64, Float64, String})
+const _SD = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _sds(x) = lk_sym(_SD, Symbol(x))
 
 "The cells of the module's lingering list (the definitions), head first."
@@ -57,7 +57,7 @@ end
         @test names[i - 1] == :supers                  # pl-incl.h:2251-2253: `supers`, `lingering`, `code_size`
         @test names[i + 1] == :code_size
     end
-    @test fieldcount(LK.module_t{_SD}) == 21           # the 20 of before STRUCT-D (`wait` included) and `lingering`
+    @test fieldcount(LK.module_t{_SD}) == 22           # the 20 of before STRUCT-D (`wait` included), `lingering` and `mutex`
     @test fieldtype(LK.module_t{_SD}, :lingering) ==
         Union{Nothing, LK.list_cell{LK.definition{_SD}}}
     @test fieldnames(LK.list_cell{Int}) == (:value, :next)  # pl-incl.h:2234-2237

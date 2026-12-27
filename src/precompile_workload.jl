@@ -6,7 +6,9 @@
 # runner, a fresh clone.
 #
 # SMALL AND REPRESENTATIVE (user, 2026-10-03): the hot paths on `DefaultTerm` only — nothing
-# test-only, no other term implementation. A developer can switch it off for one checkout, so an edit
+# test-only, no other term implementation. Since T1 `DefaultTerm` has the payload the test files ask for, so they run on
+# this code; its number types need no step of their own (src/default_term.jl splits a value's type inside each method, so
+# compiling the method compiles every branch). A developer can switch it off for one checkout, so an edit
 # to src/ does not pay it at every precompile: `tools/warm.sh workload off` (PrecompileTools'
 # `precompile_workload` preference, in the gitignored LocalPreferences.toml). CI and fresh clones
 # keep it.

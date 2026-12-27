@@ -9,7 +9,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the words of the term layer's symbols: src/pl-inline.jl, src/pl-comp.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _GQ = lk_term_type(Union{Int64, Float64, String, BigInt})
+const _GQ = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 _gq_sym(s::String) = lk_sym(_GQ, Symbol(s))
 

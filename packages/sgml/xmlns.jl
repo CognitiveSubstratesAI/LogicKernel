@@ -55,7 +55,10 @@ function xmlns_push(p::dtd_parser, ns::ichars, url::ichars)::xmlns
     x.url = u
 
     if env !== nothing
-        p.on_xmlns && sgml_on_xmlns(p.closure, p, n, u)
+        closure = p.closure
+        if p.on_xmlns && closure !== nothing
+            sgml_on_xmlns(closure, p, n, u)
+        end
 
         x.next = env.xmlns
         env.xmlns = x

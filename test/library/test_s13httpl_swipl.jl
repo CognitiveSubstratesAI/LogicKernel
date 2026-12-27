@@ -91,11 +91,12 @@ function _htl_swipl_paths()::Vector{String}
     ]
 end
 
+# load_foreign_library/1: use_foreign_library/1 given with -g runs as an initialization goal, whose error is printed and not raised
 "Whether swipl finds the two foreign libraries the rows load."
 function _htl_swipl_has_foreign()::Bool
     goal =
-        "catch((use_foreign_library(foreign(json)), " *
-        "use_foreign_library(foreign(http_stream))), _, halt(3))"
+        "catch((load_foreign_library(foreign(json)), " *
+        "load_foreign_library(foreign(http_stream))), _, halt(3))"
     cmd = `$(_HTL_SWIPL) -f none -q -g $goal -t halt`
     return success(pipeline(cmd; stdin=devnull, stdout=devnull, stderr=devnull))
 end

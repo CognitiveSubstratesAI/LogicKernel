@@ -31,11 +31,10 @@
 #     any other cell the new height of everything at or below it.
 #   * no inline indirects (ruling D1): `offset_cell` is always 0, so every "large cell" arm is dropped; the box
 #     of a value-table entry is an ordinary one-cell marked cell, moved like any other, and `ld.vbox[i]` is
-#     re-pointed when it moves (`gc_box_index`, G1-5). The table is NOT renumbered (first cut of ruling D1):
-#     an entry whose box is not marked is TOMBSTONED (`vbox[i] = 0`) by `gc_tombstone_boxes!`, and
-#     `gc_truncate_vtable!` drops the tombstones at its end. HANDOFF to the engine owner: `_truncate_vtable!`
-#     (pl-inline.jl:461) and `_check_vbox!` (pl-gc.jl:732) need the tombstone rule (an entry with `vbox[i] == 0`
-#     is no box: skip it in the monotonicity check, pop it at the end).
+#     re-pointed when it moves (`gc_box_index`, G1-5). Upstream frees a dead indirect by moving what lies above
+#     it down; so does the table: `gc_renumber_boxes!` moves the live entries to its front before the sweep, and
+#     every marked word that names an entry gets the entry's new number (`gc_renumbered`): a slot where it is
+#     swept (`_gcs_sweep_marked_slot`), a global cell where the up phase moves it.
 #   * the stacks hold INDICES: marks are heights, held in a "mark field" addressed as in pl-gcsweep.jl; the new
 #     height of a field is `valPtr` of the pointer word the chain unwinding left in it (global top: the new
 #     position of the last live cell; trail top: the new entry index + 1, so the count is `valPtr - 1`).
@@ -162,36 +161,40 @@ end
 
 # ── the value table (ruling D1, option (b)) ─────────────────────────────────────────────────────
 
-# ORIGINAL: an entry whose box cell is not marked is dead: its box is garbage. The table keeps its indices
-# (no cell names an index that is not marked), so the entry is TOMBSTONED: `vbox[i] = 0` (no cell is
-# position 0, so `_is_box` answers false for it). The value stays in `vtable` until the entry is truncated
-# (the term type has no null to put there). Returns the number of entries tombstoned.
-"Tombstone the value-table entries whose box cell is not marked; the count (before the cells move)."
-function gc_tombstone_boxes!(ld::PL_local_data{T})::Int where {T}
-    n = 0
-    for i in eachindex(ld.vbox)
-        p = ld.vbox[i]
-        p == 0 && continue
-        if !is_marked(ld.gstack[p])
-            ld.vbox[i] = 0
+# ORIGINAL: an entry whose box cell is not marked is dead: its box is garbage. Upstream has no table: the bytes of a dead indirect are cells
+# like any other, and `compact_global` moves the live cells down over them. Here the live ENTRIES move down in the table, in their order (the
+# boxes stay ascending, `_check_vbox!`), so after a collection the table is as long as the live boxes are many, as upstream's stack is as
+# high as its live cells. `sw.box_index[i]` is the new number of the old entry `i`, 0 for a dead one; it is EMPTY when no entry is dead:
+# every number stays and no word is rewritten. `vbox` holds the OLD positions still; the up phase re-points them. Runs after the mark phase
+# and before the first sweep: the walk is over the entries made since the last collection and those alive then.
+"Move the live entries of the value table to its front and note their new numbers in `sw.box_index`; the number of entries dropped."
+function gc_renumber_boxes!(ld::PL_local_data{T}, sw::gc_sweep_counts)::Int where {T}
+    index = sw.box_index
+    n = length(ld.vbox)
+    resize!(index, n)
+    live = 0
+    for i in 1:n
+        if is_marked(ld.gstack[ld.vbox[i]])
+            live += 1
+            index[i] = live
+            if live < i
+                ld.vbox[live] = ld.vbox[i]
+                ld.vtable[live] = ld.vtable[i]
+                ld.vblob[live] = ld.vblob[i]
+            end
+        else
+            index[i] = 0
             ld.gblob -= ld.vblob[i]             # its blob's cells are garbage with its box
-            ld.vblob[i] = 0
-            n += 1
         end
     end
-    return n
-end
-
-# ORIGINAL: `_truncate_vtable!` (pl-inline.jl:461) with the tombstone rule: the entries at the end of the
-# table whose box is gone (0) or lies above `gTop` are dropped.
-"Drop the value-table entries at the end whose box is a tombstone or lies above `gTop`."
-function gc_truncate_vtable!(ld::PL_local_data{T})::Nothing where {T}
-    while !isempty(ld.vbox) && (ld.vbox[end] == 0 || ld.vbox[end] > ld.gTop)
-        pop!(ld.vbox)
-        pop!(ld.vtable)
-        ld.gblob -= pop!(ld.vblob)
+    if live == n
+        empty!(index)
+        return 0
     end
-    return nothing
+    resize!(ld.vbox, live)
+    resize!(ld.vtable, live)
+    resize!(ld.vblob, live)
+    return n - live
 end
 
 # ── the compaction ──────────────────────────────────────────────────────────────────────────────
@@ -232,9 +235,9 @@ end
 # DIVERGES: heights and 1-based positions (header): the down scan starts at the last used cell `gTop`, `dest`
 # starts at `total_marked` and a marked cell has the new position `dest` BEFORE the decrement; the end of the
 # down phase must find `dest == 0`; no large cells (ruling D1); a cell that moves and is a value-table box
-# re-points `ld.vbox` (`gc_box_index`), and the entries of dead boxes are tombstoned first; the checks are
-# `sysError`, the `CHK_SECURE` dumps are not kept; `gTop` becomes the new height and the value table
-# is truncated at the end.
+# re-points `ld.vbox` (`gc_box_index`), after the word of a cell that names a value-table entry has got the entry's
+# new number (`gc_renumbered`; `collect_phase` has dropped the entries of the dead boxes); the checks are
+# `sysError`, the `CHK_SECURE` dumps are not kept; `gTop` becomes the new height.
 """
     compact_global(ld, st, sw)
 
@@ -246,7 +249,6 @@ function compact_global(
     ld::PL_local_data{T}, st::gc_mark_counts, sw::gc_sweep_counts
 )::Nothing where {T}
     top = ld.gTop
-    gc_tombstone_boxes!(ld)
     dest = st.total_marked                                      # the new position of the topmost marked cell
     current = top
     while current >= 1                                          # scanning global stack downwards
@@ -282,6 +284,10 @@ function compact_global(
             update_relocation_chain(ld, sw, current, dest)
             w = ld.gstack[current]
         end
+        if _is_vword(w)                                         # its entry has moved in the table
+            w = gc_renumbered(sw, w)
+            ld.gstack[current] = w
+        end
         bi = gc_box_index(ld, current)
         ld.gstack[dest] = w
         bi != 0 && (ld.vbox[bi] = dest)
@@ -298,7 +304,6 @@ function compact_global(
         )
     end
     ld.gTop = dest - 1
-    gc_truncate_vtable!(ld)
     return nothing
 end
 
@@ -389,48 +394,28 @@ end
 
 # ── the collect phase ───────────────────────────────────────────────────────────────────────────
 
-# ORIGINAL: the ONE place where the kernel's `needs_relocation` differs from upstream's. `mark_variable`
-# (pl-gcmark.jl) counts `needs_relocation += 1` for every marked referrer, a referrer of a value-table box
-# (ruling D1: the cell holds a vword, a table index) included, but no sweep or compaction ever chains a vword
-# (`_gcs_chainable`): upstream's `relocated_cells == needs_relocation` can only hold when those references are
-# subtracted. They are the marked cells (global, other than the box cells themselves, and slots) whose value is
-# a vword, counted BEFORE the sweeps clear the marks.
-"The number of marked referrers of a value-table box (marked non-box global cells and slots holding a vword)."
-function gc_vword_referrers(ld::PL_local_data{T})::Int where {T}
-    n = 0
-    for p in 1:ld.gTop
-        w = ld.gstack[p]
-        if is_marked(w) && _is_vword(gc_get_value(w)) && !_is_box(ld, p)
-            n += 1
-        end
-    end
-    for w in ld.slots
-        if is_marked(w) && _is_vword(gc_get_value(w))
-            n += 1
-        end
-    end
-    return n
-end
-
 # PORT: pl-gc.c collect_phase
 # DIVERGES: the three counters live in `sw` (`marks_swept`, `relocation_chains`, `relocation_cells`,
 # `relocated_cells`) and in `st` (`needs_relocation`); `saved_bar_at` is the SLOT POSITION of the saved frozen
 # bar `gvars_to_term_refs` returned (0 = NULL), swept by `sweep_frozen_bar`; the trail has been compacted
 # before this (`gc_trail_phase`), as upstream's `garbageCollect` does, so the trail chains are gone when the
 # sweep starts. The check `relocated_cells == needs_relocation` holds only after subtracting the references to
-# value-table boxes the mark phase counted and no chain holds (`gc_vword_referrers`, the one subtraction);
-# that count is RETURNED. The other checks are upstream's `sysError`; `marks_swept` is upstream's assert.
+# value-table boxes (ruling D1: the cell holds a table index, `_gcs_chainable` refuses it), which `mark_variable` counts in both
+# `needs_relocation` and `vword_referrers`, once for a marked cell; that count is RETURNED. No pass over the stacks counts them:
+# the C has none here, and the local stack's vector is as long as the deepest recursion made it. The other checks are
+# upstream's `sysError`; `marks_swept` is upstream's assert.
 """
     collect_phase(ld, st, sw, vm; vmi_state_of = nothing, saved_bar_at = 0) -> Int
 
 Sweep the foreign frames, the trail and the local stack, compact the global stack, unsweep the marks and
-check the counters (pl-gc.c). Returns the number of references to value-table boxes (`gc_vword_referrers`).
+check the counters (pl-gc.c). Returns the number of references to value-table boxes (`st.vword_referrers`).
 """
 function collect_phase(
     ld::PL_local_data{T}, st::gc_mark_counts, sw::gc_sweep_counts, vm::vm_state;
     vmi_state_of=nothing, saved_bar_at::Int=0
 )::Int where {T}
-    nvword = gc_vword_referrers(ld)
+    nvword = st.vword_referrers
+    gc_renumber_boxes!(ld, sw)
     sweep_foreign(ld, st, sw)
     sweep_trail(ld, st, sw)
     sweep_stacks(ld, st, sw, vm; vmi_state_of=vmi_state_of)

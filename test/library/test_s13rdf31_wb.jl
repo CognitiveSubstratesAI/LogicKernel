@@ -21,6 +21,11 @@ const _RDF31_OURS = Dict(
         "searched_nodes/1,var,lingering/1,literals/1,var,gc/4]"
 )
 
+# The rows after which swipl 10.1.12 refuses rdf_reset_db (asked for each row: t(Name, _), then rdf_reset_db): a call that fails or raises
+# with its query open, or rdf_predicate_property/2 run to its end (C 8583-8598: only PL_PRUNED closes the query). The next row needs
+# a new engine, as swipl's rows have a process each. Row t25 is not asked: swipl's assertion ends the process.
+const _RDF31_OPEN = ("t02", "t08", "t68", "t71", "t74", "t75")
+
 "The expected line of each row."
 function _rdf31_want()
     lines = readlines(joinpath(@__DIR__, "test_s13rdf31_wb.out"))
@@ -42,11 +47,26 @@ function _rdf31_line(ld, ::Type{T}, name::String) where {T}
     return isempty(got) ? name * " NOROW" : join(got, " | ")
 end
 
-@testset "packages/semweb: administration, statistics, search of rdf_db [$(nameof(_RDF31))]" begin
-    gd = LK.PL_global_data{_RDF31}()
-    ld = LK.PL_local_data{_RDF31}(gd)
+"A new engine with the rows loaded."
+function _rdf31_engine(::Type{T}) where {T}
+    gd = LK.PL_global_data{T}()
+    ld = LK.PL_local_data{T}(gd)
     st, ball = LK.load_file!(gd, ld, joinpath(@__DIR__, "test_s13rdf31_wb.pl"))
     @test st === :ok && ball === nothing
+    return ld
+end
+
+"`open` when the row before left a query open, else `closed`."
+function _rdf31_reset(ld, ::Type{T}) where {T}
+    g = LK.mk_expr(T, T[lk_sym(T, :reset), lk_var(T, UInt64(1))])
+    return only([
+        LK.sym_text(LK.child(LK.child(a, 3), 2)) for
+        a in LK.query_answers(ld, _rdf31_qualified(T, :user, g))
+    ])
+end
+
+@testset "packages/semweb: administration, statistics, search of rdf_db [$(nameof(_RDF31))]" begin
+    ld = _rdf31_engine(_RDF31)
     want = _rdf31_want()
     @test length(want) == _RDF31_ROWS
     for i in 1:_RDF31_ROWS
@@ -54,6 +74,11 @@ end
         got = _rdf31_line(ld, _RDF31, name)
         got == want[name] || println(stderr, "  kernel: ", got, "\n  want:   ", want[name])
         @test got == want[name]
+        state = _rdf31_reset(ld, _RDF31)
+        want_state = name in _RDF31_OPEN ? "open" : "closed"
+        state == want_state || println(stderr, "  ", name, " leaves the query ", state)
+        @test state == want_state
+        state == "open" && (ld = _rdf31_engine(_RDF31))
     end
 end
 

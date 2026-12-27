@@ -437,7 +437,7 @@ function get_scroll_param(
         return nothing
     end
     name, arity = na
-    is(n::Symbol, a::Int) = arity == a && sym_key(name) == sym_key(mk_sym(T, n))
+    is = (n::Symbol, a::Int) -> arity == a && sym_key(name) == sym_key(mk_sym(T, n))
     is(:next, 0) && return (SQL_FETCH_NEXT % SQLSMALLINT, 0)
     is(:prior, 0) && return (SQL_FETCH_PRIOR, 0)
     is(:first, 0) && return (SQL_FETCH_FIRST % SQLSMALLINT, 0)
@@ -701,7 +701,7 @@ function CvtSqlToCType(
             return SQL_C_TIMESTAMP
         end
         if !odbc_ison(ctxt, CTX_SILENT)
-            stream = Suser_error(ld)
+            stream = Serror(ld)
             _fli_stream_text(stream, "Mapped unknown fSqlType $(Int(fSqlType)) to atom\n")
             stream === nothing || Sflush(stream)
         end
@@ -881,7 +881,7 @@ function _odbc_put_get_data(
                 len = ep
                 break
             elseif c.rc != SQL_SUCCESS_WITH_INFO
-                stream = Suser_error(ld)
+                stream = Serror(ld)
                 _fli_stream_text(stream, "ERROR: $(Int(c.rc))\n")
                 stream === nothing || Sflush(stream)
                 return :report

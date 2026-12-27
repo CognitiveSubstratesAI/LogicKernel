@@ -542,11 +542,15 @@ end
     notify(go)
     @test fetch(owner) && fetch(waker) == 1 && e.thread_waiting_for.signalled
     # `_cv_wake` with the lock held elsewhere: the waiter wakes once the lock is free
+    # (the broadcast that follows the call above may come after the waiter began: the waiter goes on only once `open` is set)
     woken = Ref(false)
+    open = Ref(false)
     waiter = Threads.@spawn begin
         lock(mx)
         try
-            wait(m2.wait.cond)
+            while !open[]
+                wait(m2.wait.cond)
+            end
             woken[] = true
         finally
             unlock(mx)
@@ -554,6 +558,7 @@ end
     end
     @test timedwait(() -> !isempty(m2.wait.cond.waitq), 30.0) === :ok
     lock(mx)
+    open[] = true
     other = Threads.@spawn LK._cv_wake(m2.wait.cond, false)
     @test timedwait(() -> istaskdone(other), 30.0) === :ok
     unlock(mx)

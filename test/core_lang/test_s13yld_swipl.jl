@@ -73,6 +73,9 @@ end
     swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
     if swipl === nothing
         @info "S13YLD LIVE CHECK NOT RUN: `swipl` is not on PATH here. It runs in tools/run_tests.sh and CI."
+        # without swipl the pins are all there is: the rows 1 to 15, in order
+        @test [first(split(r, "\n")) for r in _yl_rows(read(_YL_PINNED, String))] ==
+            ["row($i)" for i in 1:15]
     else
         out = joinpath(mktempdir(), "out")
         goal = "run('" * out * "'),halt"

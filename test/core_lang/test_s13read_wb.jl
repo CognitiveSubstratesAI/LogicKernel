@@ -28,7 +28,7 @@ const _SRW = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}
         ui.flags |= LK.SIO_ISATTY
         LK.wrapIO(gd, ld, ui, true)
         open("/dev/null", "r") do null              # a descriptor that is no terminal: only the stream's mode moves
-            ui.fileno = has_fd ? Int(Base.fd(null)) : -1
+            ui.fileno = has_fd ? Int(Base.cconvert(Cint, Base._fd(null))) : -1     # the number of a RawFD
             gd.os_tty.tab.mode = tab
             LK.Sset_ttymode(ui, mode)
             ld.prompt_next = true

@@ -346,13 +346,13 @@ end
     @test _f10n(LK.PL_functor_name(ld, z)) == "f10zero"
     z0 = LK.PL_new_functor(ld, _f10a("f10z0"), 0)                   # arity 0 is no fatal error
     @test LK.PL_functor_arity_sz(ld, z0) == 0
-    # a negative int arity is a fatal error
-    @test fatal_text(() -> LK.PL_new_functor(ld, a, -1), ld) == "Arity out of range: -1"
     # the functor names what PL_get_functor reads back from a compound made of its table word
     t = LK.PL_new_term_refs(ld, 1)
     @test LK.PL_put_functor(ld, t, LK.lookupFunctorDef(ld.functors, aw, 5))
     r = LK.PL_get_functor(ld, t)
     @test r !== nothing && r[2] == 5 && _f10n(r[1]) == "f10new"
+    # a negative int arity is a fatal error (the last row: the process end empties the stacks)
+    @test fatal_text(() -> LK.PL_new_functor(ld, a, -1), ld) == "Arity out of range: -1"
 end
 
 @testset "PL_term_type (pl-fli.c)" begin

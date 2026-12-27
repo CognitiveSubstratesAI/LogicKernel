@@ -227,7 +227,7 @@ function _seek_with_stream(
 end
 
 # expected values: swipl 10.1.20 (18168e62) on the pipes of a process_create/3 of `cat`, queried by hand — the stream
-# written '<S>' here. The set_end_of_stream/1 row is a KNOWN DIFFERENCE (the DIVERGES line of pl_set_end_of_stream1_va).
+# written '<S>' here.
 @testset "SEEK: a pipe cannot be repositioned" begin
     pipe = Base.link_pipe!(Pipe())
     input = LK.Sopen_julia_io(pipe.out, "r", false)
@@ -241,11 +241,11 @@ end
         input, "err(set_stream_position(S, '\$stream_position'(0,1,0,0)), S, R)";
         gd=gdin, name="q"
     ) == [err3("existence_error", _a("stream"), _a("<S>"))]
-    # swipl: raised(existence_error(stream, '<S>'), 'Invalid argument') (ftruncate's EINVAL)
+    # ftruncate's EINVAL
     @test _seek_with_stream(output, "err(set_end_of_stream(S), S, R)") == [
         _c("raised",
-            _c("permission_error", _a("set_end_of_stream"), _a("stream"), _a("<S>")),
-            _a("not a file"))
+            _c("existence_error", _a("stream"), _a("<S>")),
+            _a("Invalid argument"))
     ]
     close(pipe)
 end
@@ -360,7 +360,8 @@ end
         io = open(path, "r")
         f = LK.Sjulia_io(io, false)
         @test seekio(f, -1, LK.SIO_SEEK_END) == (2, 0)
-        @test seekio(f, -3, LK.SIO_SEEK_CUR) == (-1, LK.EINVAL) && position(io) == 2
+        @test seekio(f, -3, LK.SIO_SEEK_CUR) == (-1, LK.EINVAL)
+        @test seekio(f, 0, LK.SIO_SEEK_CUR) == (2, 0)            # it has not moved: the descriptor's place, as lseek's
         @test seekio(f, 10, LK.SIO_SEEK_SET) == (10, 0)          # past the end, as lseek allows
         @test seekio(f, 1, LK.SIO_SEEK_END) == (4, 0)
         close(io)

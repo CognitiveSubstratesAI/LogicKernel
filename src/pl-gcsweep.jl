@@ -47,7 +47,8 @@
 # payload is a TABLE INDEX, not a position: nothing references a box cell by position, so a vword is never
 # chained (`_gcs_chainable`), and `is_downward_ref` / `is_upward_ref` answer false for it. The box cell
 # itself is an ordinary one-cell marked cell: compaction (G1-6) re-points `ld.vbox[i]` when it moves a cell
-# for which `gc_box_index` answers non-zero.
+# for which `gc_box_index` answers non-zero. The ENTRIES of the table move too (`gc_renumber_boxes!`, src/pl-gccompact.jl), so a marked
+# word that names one is rewritten once, where it is swept (`gc_renumbered`).
 
 # (the struct `gc_sweep_counts`, the counters of one sweep, is in src/pl-global.jl, before `ld_gc`: ALLOC-FIX d)
 
@@ -166,6 +167,16 @@ end
 # cell is the same bit as any other: compaction asks this for each cell it moves and re-points `vbox`).
 @inline gc_box_index(ld::PL_local_data, p::Int)::Int =
     _is_box(ld, p) ? valPtr(ld.gstack[p]) : 0
+
+# ORIGINAL: the value-table word `w` (its gc bits kept) with the new number of its entry: what `update_relocation_chain` does to a word that
+# names a moved cell. `sw.box_index` is `gc_renumber_boxes!`'s (src/pl-gccompact.jl); empty: no entry has moved.
+"The value-table word `w` after the entries of dead boxes have left the table."
+@inline function gc_renumbered(sw::gc_sweep_counts, w::word)::word
+    isempty(sw.box_index) && return w
+    return gc_set_value(
+        w, consPtr(sw.box_index[valPtr(w)], TAG_COMPOUND | STG_RESERVED)
+    )
+end
 
 # ---- the chains ----
 
@@ -362,7 +373,7 @@ end
 
 # ORIGINAL: the part of the sweep of one slot that upstream repeats in sweep_foreign, sweep_frame and
 # sweep_new_arguments: a MARKED slot loses its mark; one that references a global cell leaves `local_marked`
-# (`processLocal`) and, unless it is a value-table word (D1), joins that cell's chain.
+# (`processLocal`) and joins that cell's chain, or, if it is a value-table word (D1), gets the new number of its entry.
 function _gcs_sweep_marked_slot(
     ld::PL_local_data{T}, st::gc_mark_counts, sw::gc_sweep_counts, idx::Int
 )::Nothing where {T}
@@ -371,6 +382,7 @@ function _gcs_sweep_marked_slot(
     v = gc_get_value(w)
     if _gc_is_global_ref(v)
         st.local_marked -= 1                           # processLocal(sp)
+        _is_vword(v) && (ld.slots[idx] = gc_renumbered(sw, v))
         _gcs_chainable(v) && into_relocation_chain(ld, sw, -idx, STG_LOCAL)
     end
     return nothing

@@ -24,10 +24,10 @@ const PL_PRINT_ALL =
     PL_PRINT_PENTITIES | PL_PRINT_ENTITIES | PL_PRINT_ELEMENTS | PL_PRINT_ATTRIBUTES
 
 # PORT: prolog.c errors as dtd2pl_printer
-# DIVERGES: the C's global counter and its standard streams are fields.
-mutable struct dtd2pl_printer
-    out::IO
-    err::IO
+# DIVERGES: the C's global counter and its standard streams are fields; `O` and `E` are the types of the two streams, each an `IO`.
+mutable struct dtd2pl_printer{O, E}
+    out::O
+    err::E
     errors::Int
 end
 
@@ -42,8 +42,8 @@ _dtd2pl_is_symbol(c::UInt32)::Bool = c == 0 || Char(c) in "#\$&*+-./:<=>?@\\^`~"
 # Contributed by Richard O'Keefe.  Thanks!  The atom classes are pl-write.c's AT_* (the same values).
 # PORT: prolog.c atomType
 function atomType(s::ichars, len::Int)::Int
-    iswlower_(c) = ccall(:iswlower, Cint, (Cuint,), c) != 0
-    iswalnum_(c) = ccall(:iswalnum, Cint, (Cuint,), c) != 0
+    iswlower_ = c -> ccall(:iswlower, Cint, (Cuint,), c) != 0
+    iswalnum_ = c -> ccall(:iswalnum, Cint, (Cuint,), c) != 0
     u = i -> _dtd2pl_byte(s, i)
 
     if len == 0
@@ -290,7 +290,8 @@ function prolog_print_attribute(pr::dtd2pl_printer, e::dtd_element, at::dtd_attr
         if type == AT_CDATA
             print(out, atom(at.att_def_cdata))
         elseif type == AT_NUMBER
-            print(out, at.att_def_number)
+            name = at.att_def_name              # `att_def` is a union: the word the NUMBER default was stored in
+            print(out, name === nothing ? at.att_def_number : _sgml_address(name))
         elseif type == AT_NAME || type == AT_NUTOKEN || type == AT_NMTOKEN
             print(out, atom((at.att_def_name::dtd_symbol).name))
         else

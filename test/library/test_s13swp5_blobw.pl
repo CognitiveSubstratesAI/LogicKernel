@@ -5,7 +5,7 @@ s13swp5_make(archive, A) :-
 s13swp5_make(bdb_env, E) :-
     use_module(library(bdb)), make_directory('s13swp5.env'), bdb_init(E, [home('s13swp5.env'), create(true)]).
 s13swp5_make(bdb, DB) :-
-    use_module(library(bdb)), bdb_open('s13swp5.db', write, DB, []).
+    use_module(library(bdb)), bdb_open('s13swp5.db', update, DB, []).
 s13swp5_make(socket, S) :-
     use_module(library(socket)), tcp_socket(S).
 s13swp5_make(alarm, A) :-

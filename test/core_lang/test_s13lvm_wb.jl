@@ -8,7 +8,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _LM = lk_term_type(Union{Int64, Float64, String})
+const _LM = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "An engine with a foreign frame and two term references set to the word 0: `(ld, t)`, the slots `t + 1` and `t + 2`."
 function _lm_engine()
@@ -81,7 +81,7 @@ function _lm_link_rows(f)
     @test f(ld, t, b) == _lm_atom(ld)
 
     ld, t, b = _lm_ref_engine()                             # a side value: an indirect of the same value
-    lk_side_value!(ld, t + 1, 4.75)
+    lk_side_value!(ld, t + 1, lk_gnd(_LM, 4.75))
     @test lk_value(LK._indirect_value(ld, f(ld, t, b))) == 4.75
 
     ld, t, b = _lm_ref_engine()                             # on to a global cell, over two slots
@@ -140,7 +140,7 @@ end
     r2 = LK.compileTermToHeap(ld, t, LK.R_NOLOCK)
     @test r1.nvars == 0 && r1.code == r2.code
 
-    lk_side_value!(ld, t + 1, 4.75)                         # a side value
+    lk_side_value!(ld, t + 1, lk_gnd(_LM, 4.75))                         # a side value
     r = LK.compileTermToHeap(ld, t + 1, LK.R_NOLOCK)
     @test length(r.values) == 1 && lk_value(r.values[1]) == 4.75
 end
@@ -159,7 +159,7 @@ end
     @test LK._fz_deref(ld, -(t + 2)) == g
     @test LK.trie_deref(ld, -(t + 2)) == (g, LK.word(0))
 
-    lk_side_value!(ld, t + 1, 4.75)
+    lk_side_value!(ld, t + 1, lk_gnd(_LM, 4.75))
     @test LK._fz_deref(ld, -(t + 2)) == -(t + 1)
     @test LK.trie_deref(ld, -(t + 2)) == (0, LK._side_word(t + 1))
 end

@@ -7,8 +7,12 @@ using LogicKernel:
     is_portable_smallint, PLMINTAGGEDINT, PLMAXTAGGEDINT, PL_local_data, PL_global_data,
     truePrologFlag, clearPrologFlagMask!, PLFLAG_PORTABLE_VMI
 
+# TERM TYPES PER CHUNK: ALL — is_portable_constant on every term type: src/pl-comp.jl
+include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+const _PCB = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
+
 @testset "is_portable_smallint (pl-comp.c)" begin
-    ld = PL_local_data{DefaultTerm}(PL_global_data{DefaultTerm}())
+    ld = PL_local_data{_PCB}(PL_global_data{_PCB}())
     @test truePrologFlag(ld, PLFLAG_PORTABLE_VMI)      # swipl's default, checked live below
     i32lo, i32hi = Int64(typemin(Int32)), Int64(typemax(Int32))
     # portable_vmi = true: tagged AND within int32, so the code runs on 32-bit VMs too
@@ -32,11 +36,8 @@ end
 # `(word)(sword)(int32_t)(uint32_t)w == w` under portable_vmi. The word is `i << 8 | TAG_INTEGER` (LMASK_BITS 8,
 # bb4ccf71), so the bound is -2^23 <= i < 2^23, NOT the ±2^24 of 10.1.20 (7 mask bits) and NOT
 # PLMINTAGGEDINT32 (that stays ±2^24). Expected values: python3, `w = (i << 8 | 3) mod 2^64`, int32 round trip.
-# TERM TYPES PER CHUNK: ALL — is_portable_constant on every term type: src/pl-comp.jl
-include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 using LogicKernel:
     is_portable_constant, PLMINTAGGEDINT32, PLMAXTAGGEDINT32, mk_nil, mk_expr
-const _PCB = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 @testset "is_portable_constant: the word of the integer must survive int32 (pl-comp.c)" begin
     ld = PL_local_data{_PCB}(PL_global_data{_PCB}())
@@ -88,7 +89,7 @@ if _PSWIPL !== nothing
         end
         @test pv == "true" &&
             truePrologFlag(
-            PL_local_data{DefaultTerm}(PL_global_data{DefaultTerm}()), PLFLAG_PORTABLE_VMI
+            PL_local_data{_PCB}(PL_global_data{_PCB}()), PLFLAG_PORTABLE_VMI
         )
     end
 elseif _PSWIPL_REQUIRED

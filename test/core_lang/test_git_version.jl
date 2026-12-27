@@ -5,7 +5,7 @@
 using Test, LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const LK = LogicKernel
-const _GV = lk_term_type(Union{Int64, Float64, String})
+const _GV = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 @testset "setGITVersion sets the read-only flag version_git" begin
     gd = LK.PL_global_data{_GV}()

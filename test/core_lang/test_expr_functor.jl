@@ -22,7 +22,7 @@ include(joinpath(@__DIR__, "..", "db", "index_testlib.jl"))
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 using Random
 
-const _Q = lk_term_type(Union{Int64, Float64, String})
+const _Q = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 "The database the fresh predicates of this file are compiled in (its global data)."
 const _QGD = LK.PL_global_data{_Q}()
 const _QLD = LK.PL_local_data{_Q}(_QGD)          # the compiler reads its flags

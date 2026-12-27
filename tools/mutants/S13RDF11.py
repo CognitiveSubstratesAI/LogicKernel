@@ -13,7 +13,7 @@ MUTANTS = [
     dict(id="RDF11-3 integers after atoms", file=F, targets=T,
          old="d = datum_tag(d1) - datum_tag(d2)", new="d = datum_tag(d2) - datum_tag(d1)"),
     dict(id="RDF11-4 the integer keys compare backwards", file=F, targets=T,
-         old="return l1 > l2 ? 1 : l1 < l2 ? -1 : 0", new="return l1 > l2 ? -1 : l1 < l2 ? 1 : 0"),
+         old='return if l1 > l2\n                1\n            elseif l1 < l2\n                -1\n', new='return if l1 > l2\n                -1\n            elseif l1 < l2\n                1\n'),
     dict(id="RDF11-5 a new value of a key is not counted", file=F, targets=T,
          old="            map.value_count += 1\n        end\n        unlock(map.lock)\n    else\n",
          new="        end\n        unlock(map.lock)\n    else\n"),

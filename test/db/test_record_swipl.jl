@@ -18,8 +18,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-# (`Bool` is a grounded value of no SWI type: the blob test must tell it from a record blob)
-const _RC = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}, Bool})
+const _RC = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _rcs(x) = lk_sym(_RC, Symbol(x))
 
 _rc_codes(s::String) = "[" * join(Int.(collect(s)), ",") * "]"

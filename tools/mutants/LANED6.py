@@ -10,7 +10,9 @@
 TL = ["test/core_lang/test_lane_d_swipl.jl", "test/core_lang/test_file_leftrows11.jl", "test/core_lang/test_file6_swipl.jl",
       "test/files/test_stream_filter_swipl.jl", "test/files/test_stream_pending_swipl.jl", "test/files/test_seek_swipl.jl",
       "test/files/test_stream2c_functions.jl", "test/files/test_open_close_swipl.jl"]
-TARGETS = TL
+M12 = "test/files/test_s13mut12.jl"
+M19 = "test/core_lang/test_s13mut19.jl"
+TARGETS = TL + [M12, M19]
 F = "src/os/pl-file.jl"
 G = "src/os/pl-stream.jl"
 MUTANTS = [
@@ -36,9 +38,8 @@ MUTANTS = [
     dict(id="LD6-7 '$size_stream': the stream's error is not reported (KILL: d188)", file=F, targets=TL,
          old="    streamStatus(ld, s) || return false\n\n    sz >= 0",
          new="    sz >= 0"),
-    dict(id="LD6-8 '$size_stream': the permission error says write (KILL: none: every non-sized stream raises io_error first? see handoff)",
-         file=F, targets=TL, eq=True,
-         equivalent="the permission_error(reposition, stream, S) branch is reached only for a size < 0 without a stream error: Ssize sets one for every -1 (ESPIPE, or the failed seek), so the branch looks unreachable from the predicate; upstream has it as the same guard",
+    dict(id="LD6-8 '$size_stream': the permission error says write (KILL: test_s13mut12.jl, a control function that answers a negative size)",
+         file=F, targets=[M12],
          old="    return _PL_permission_error(ld, :reposition, :stream, A1)\nend\n",
          new="    return _PL_permission_error(ld, :write, :stream, A1)\nend\n"),
     dict(id="LD6-9 '$size_stream': the second argument is not unified (KILL: d190)", file=F, targets=TL,
@@ -50,15 +51,15 @@ MUTANTS = [
     dict(id="LD6-11 fill_buffer: an unbuffered stream is accepted (KILL: d202)", file=F, targets=TL,
          old="    if (s.flags & SIO_NBUF) != 0\n        PL_release_stream(ld, s) || return FFALSE\n",
          new="    if false\n        PL_release_stream(ld, s) || return FFALSE\n"),
-    dict(id="LD6-12 fill_buffer: a stream at end of file is filled again (KILL: d198)", file=F, targets=TL,
+    dict(id="LD6-12 fill_buffer: a stream at end of file is filled again (KILL: test_s13mut19.jl, the flags after it)", file=F, targets=[M19],
          old="    if (s.flags & SIO_FEOF) == 0\n        if S__fillbuf(s) < 0",
          new="    if true\n        if S__fillbuf(s) < 0"),
     dict(id="LD6-13 the registration of fill_buffer/1 is gone (KILL: d196-d209)", file=F, targets=TL,
          old='    PL_extension("fill_buffer", 1, pl_fill_buffer1_va, PL_FA_VARARGS),\n',
          new=""),
     dict(id="LD6-14 the registration of '$size_stream'/2 is gone (KILL: d185-d195)", file=F, targets=TL,
-         old="    PL_extension(\"\\$size_stream\", 2, pl_size_stream2_va, PL_FA_VARARGS),\n",
-         new=""),
+         old=",\n    PL_extension(\"\\$size_stream\", 2, pl_size_stream2_va, PL_FA_VARARGS)\n",
+         new="\n"),
     dict(id='LD6-15 Sread_pending: the limit is not applied (KILL: d233)', file=G, targets=TL,
          old='    n > limit && (n = limit)\n',
          new=''),
@@ -116,7 +117,7 @@ MUTANTS = [
     dict(id='LD6-34 read_pending_input: a failed unification keeps the input consumed (KILL: d234)', file=F, targets=TL,
          old='    Sseek64(s, off0, SIO_SEEK_SET)                        # TBD: error?\n',
          new='    nothing\n'),
-    dict(id='LD6-35 read_pending_input: a failed unification leaves the position (KILL: d250)', file=F, targets=TL,
+    dict(id='LD6-35 read_pending_input: a failed unification leaves the position (KILL: test_s13mut19.jl, a UTF-8 text)', file=F, targets=[M19],
          old='        p.charno = pos0.charno\n        p.lineno = pos0.lineno\n',
          new='        p.lineno = pos0.lineno\n'),
     dict(id='LD6-36 read_pending_input: wchar units read as 2 bytes (KILL: d251)', file=F, targets=TL,

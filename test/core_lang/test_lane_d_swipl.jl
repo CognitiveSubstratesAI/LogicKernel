@@ -664,9 +664,11 @@ const _LD_CASES = [
         "d242",
         raw"ro(S), fill_buffer(S), cerr(read_pending_codes(S, [a|b], []), R0), close(S), R = R0"
     ),
+    # S13G1D: length/2 binds the open end, so var(T) fails and length/2 goes on with ever longer lists until the stack is full. At the default
+    # limit of 1 GB that is quadratic work, 92 s in swipl itself, and the unit runs the row there too; 4 MB give the same answer at once.
     (
         "d243",
-        raw"ro(S), fill_buffer(S), read_pending_codes(S, L, T), close(S), length(L, N), var(T), R = N"
+        raw"current_prolog_flag(stack_limit, M), setup_call_cleanup(set_prolog_flag(stack_limit, 4000000), (ro(S), fill_buffer(S), read_pending_codes(S, L, T), close(S), length(L, N), var(T), R = N), set_prolog_flag(stack_limit, M))"
     ),
     (
         "d244",
@@ -1659,44 +1661,48 @@ end
     @test count(l -> endswith(l, "/1(a[111,107])"), _LD_PINNED) == 15                 # ok
 end
 
-"Whether the kernel REFUSES `goal` (a `NotPortedError` out of the foreign predicate), the goal run in a fresh database."
-function _ld_refuses(goal::String)::Bool
+"The status `goal` ends with, run in a fresh database; `:refused` for a `NotPortedError` out of the foreign predicate, `:load` when it does not load."
+function _ld_status(goal::String)::Union{Symbol, Int}
     dir = mktempdir()
     f = joinpath(dir, "refuse.pl")
     write(f, "t_refuse(_) :- $goal.\n")
     gd = LK.PL_global_data{_LD}()
     ld = LK.PL_local_data{_LD}(gd)
     st, _ = LK.load_file!(gd, ld, f)
-    st === :ok || return false
+    st === :ok || return :load
     proc = LK.isCurrentProcedure(sym_key(_lds("t_refuse")), 1, LK.MODULE_user(gd))
-    proc === nothing && return false
+    proc === nothing && return :load
     fid = LK.PL_open_foreign_frame(ld)
     a = LK.PL_new_term_refs(ld, 1)
     LK.putSlotValue!(ld, a + 1, mk_var(_LD, LK.fresh_var_keys!(1)), LK.PutVarMap())
     qid = LK.PL_open_query(
         gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS, proc, a
     )
-    refused = try
-        LK.PL_next_solution(gd, ld, qid)
-        false
+    status = try
+        Int(LK.PL_next_solution(gd, ld, qid))
     catch e
         e isa LK.NotPortedError || rethrow()
-        true
+        :refused
     end
     LK.PL_close_query(ld, qid)
     LK.PL_close_foreign_frame(ld, fid)
-    return refused
+    return status
 end
 
-# open/4's lock(Lock) option: pl-file.c:4290-4310 (the `l`/`L` + `r`/`w` letters of `how`), pl-stream.c Sopen_file's fcntl(F_SETLK[W]). The kernel
-# has no fcntl locks (Sopen_file answers EINVAL for `l`/`L`), the option is a named refusal after its domain check (rows d342, d343).
+"Whether the kernel REFUSES `goal` (a `NotPortedError` out of the foreign predicate), the goal run in a fresh database."
+_ld_refuses(goal::String)::Bool = _ld_status(goal) === :refused
+
+# open/4's lock(Lock) option: pl-file.c:4290-4310 (the `l`/`L` + `r`/`w` letters of `how`), pl-stream.c Sopen_file's fcntl(F_SETLK[W]):
+# ported (`_fcntl_lock_file`), every lock succeeds as in swipl (each of these goals run there); its domain check is rows d342, d343.
 # Slock/Sunlock/StryLock/Sshare (pl-stream.c:345-418, the stream's mutex and the `locks` count): test_s13smux_swipl.jl.
-@testset "named refusals: open/4's lock(Lock) option (pl-file.c:4290-4310)" begin
-    @test _ld_refuses("open('/dev/null', read, _, [lock(read)])")
-    @test _ld_refuses("open('/dev/null', read, _, [lock(shared)])")
-    @test _ld_refuses("open('/dev/null', write, _, [lock(write)])")
-    @test _ld_refuses("open('/dev/null', write, _, [lock(exclusive)])")
-    @test !_ld_refuses("open('/dev/null', read, S, [lock(none)]), close(S)")
+@testset "open/4's lock(Lock) option (pl-file.c:4290-4310)" begin
+    @testset "$mode, lock($lock)" for (mode, lock) in (
+        ("read", "read"), ("read", "shared"), ("write", "write"), ("write", "exclusive"),
+        ("read", "none")
+    )
+        status = _ld_status("open('/dev/null', $mode, S, [lock($lock)]), close(S)")
+        @test status in (Int(LK.PL_S_TRUE), Int(LK.PL_S_LAST))
+    end
 end
 
 @testset "the pins are swipl's (live, when swipl is on PATH)" begin

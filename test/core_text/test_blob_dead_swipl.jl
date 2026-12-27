@@ -597,10 +597,11 @@ end
     t2 = bytes("<stream>(0x$(hex(900002)))")
     @test LK._live_blob_writes_as(ld, LK.write_stream_ref, w1, t1, length(t1))
     @test !LK._live_blob_writes_as(ld, LK.write_stream_ref, w1, t2, length(t2))
-    # the text holds an address, so the lookup goes by address, and a stream's number is not its blob's data (pl-atom.c:462
-    # compares `atom->name` with it): no stream is found
-    @test _bd_lookup(gd, ld, "stream", t1) == 0
-    @test _bd_lookup(gd, ld, "stream", t2) == 0
+    # the lookup by address finds nothing (a stream's number is not its blob's data, pl-atom.c scanLiveBlobs compares
+    # `atom->name` with it) and is not ambiguous, so the scan by the type's name follows and finds the stream (swipl 10.1.20:
+    # `term_string(T, A, [blob(resolve)])` of a stream's text A answers that stream)
+    @test _bd_lookup(gd, ld, "stream", t1) == w1
+    @test _bd_lookup(gd, ld, "stream", t2) == w2
     # the scan itself: by the blob's data (its atom word here) and by the type name
     @test LK.scanLiveBlobs(gd, ld, "", w1, true, t1, length(t1)) == (w1, false)
     @test LK.scanLiveBlobs(gd, ld, "stream", UInt64(0), false, t2, length(t2)) ==
@@ -615,8 +616,8 @@ end
     @test _bd_lookup(gd, ld, "no_such_blob_type", t4) == 0
     t5 = bytes("<stream>(0xdeadbeef)")
     @test _bd_lookup(gd, ld, "stream", t5) == 0
-    # newDeadBlob: resolve finds no stream by the number (as above), so it makes a dead blob; the resolved case is below
-    @test _bd_new(gd, ld, "stream", t1, true) != w1
+    # newDeadBlob: with resolve the live stream (as above), without it a dead blob
+    @test _bd_new(gd, ld, "stream", t1, true) == w1
     d1 = _bd_new(gd, ld, "stream", t1, false)
     @test d1 != w1 && LK.atomValue(gd.atoms, d1).type === LK.unavailable_blob
     d2 = _bd_new(gd, ld, "stream", t5, true)
@@ -633,10 +634,10 @@ end
     @test _bd_lookup(gd, ld, "unavailable", u) == 0
     c = _bd_new(gd, ld, "unavailable", u, true)
     @test c != a && c != b
-    # an atom that has no interface symbol is no candidate
+    # an atom that has no interface symbol yet is a candidate as any other blob (pl-atom.c scanLiveBlobs): the scan gives it one
     z = bytes("<unavailable>(2)")
-    _bd_new(gd, ld, "", z)
-    @test _bd_lookup(gd, ld, "unavailable", z) == 0
+    zw = _bd_new(gd, ld, "", z)
+    @test _bd_lookup(gd, ld, "unavailable", z) == zw
     # the written form is the whole text: a prefix of it (a shorter length) is not the blob, a longer text is not either
     @test !LK._live_blob_writes_as(
         ld, LK.write_stream_ref, w1, t1[1:(end - 1)], length(t1) - 1

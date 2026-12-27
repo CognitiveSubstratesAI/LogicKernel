@@ -13,7 +13,7 @@ using LogicKernel
 const LK = LogicKernel
 # TERM TYPES PER CHUNK: ALL — pl_garbage_collect_atoms and its holders: src/pl-fli.jl, src/pl-atom.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _G1T = lk_term_type(Union{Int64, Float64, String, BigInt})
+const _G1T = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 function _g1_new()
     gd = LK.PL_global_data{_G1T}()
@@ -36,7 +36,22 @@ end
 "Whether the atom of the word `w` is still the one named `name`."
 function _g1_alive(ld, w::UInt64, name::String)::Bool
     a = _g1_rec(ld, w)
-    return LK.ATOM_IS_VALID(@atomic a.references) && String(copy(a.name)) == name
+    LK.ATOM_IS_VALID(@atomic a.references) || return false
+    return String(a.name[1:(a.length)]) == name             # without the padding of lookupBlob
+end
+
+"The engine unregisters no atom: the word it looked up last is not protected any more (`markAtomsOnStacks` marks it)."
+_g1_unprotect!(ld) = (@atomic ld.atoms_unregistering = 0; nothing)
+
+"The words of the atoms above the built-ins that are valid and whose type has a `release` (`has`) or none."
+function _g1_words(atoms, has::Bool)::Vector{UInt64}
+    out = UInt64[]
+    for i in (atoms.builtin):((@atomic atoms.highest) - 1)
+        a = LK.fetchAtomArray(atoms, i)
+        LK.ATOM_IS_VALID(@atomic a.references) || continue
+        (a.type.release !== nothing) === has && push!(out, a.atom)
+    end
+    return out
 end
 
 "A term reference to the atom `name`; the engine is not left unregistering it."
@@ -91,8 +106,9 @@ end
 function _g1_holds(hold!, name::String)
     gd, ld = _g1_new()
     w = _g1_atom(ld, name)
-    keep = hold!(gd, ld, name, w)
     loose = _g1_atom(ld, name * "_loose")
+    _g1_unprotect!(ld)
+    keep = hold!(gd, ld, name, w)
     GC.@preserve keep _g1_collect!(gd, ld)
     @test _g1_alive(ld, w, name)
     @test !_g1_alive(ld, loose, name * "_loose")
@@ -159,6 +175,7 @@ end
     end
     @test gd.trie_chunks.chunks !== nothing                         # some keys are in a chunk
     loose = _g1_atom(ld, "s13g1a_no_key")
+    _g1_unprotect!(ld)
     _g1_collect!(gd, ld)
     @test all(_g1_alive(ld, w, s) for (w, s) in zip(words, names))
     @test !_g1_alive(ld, loose, "s13g1a_no_key")
@@ -190,6 +207,7 @@ end
     @test LK.ATOM_REF_COUNT(@atomic _g1_rec(ld, w).references) == 0
     loose = _g1_atom(ld, "s13g1a_beside_blob")
     @test LK._agc_may_free(gd.atoms, w) && LK._agc_may_free(gd.atoms, loose)
+    _g1_unprotect!(ld)
     _g1_collect!(gd, ld)
     a = _g1_rec(ld, w)
     @test !(LK.ATOM_IS_VALID(@atomic a.references) && a.type.name == "s13g1a_blob")
@@ -207,27 +225,41 @@ _g1_throw(::UInt64)::Cint = error("s13g1a: the hook fails")
     keep = @cfunction(_g1_keep, Cint, (UInt64,))
     free = @cfunction(_g1_free, Cint, (UInt64,))
     w = _g1_atom(ld, "s13g1a_hooked")
+    _g1_unprotect!(ld)
+    # The hook is asked about the atoms whose type has no `release` only (pl-atom.c:1231-1243, `else if`): a blob nothing refers to, as the
+    # clause references the boot leaves, goes by its own `release` whatever the hook answers.
+    plain, released = _g1_words(atoms, false), _g1_words(atoms, true)
     @test LK.PL_agc_hook(atoms, keep) == C_NULL
     empty!(_G1_ASKED)
     _g1_collect!(gd, ld)
     @test w in _G1_ASKED && _g1_alive(ld, w, "s13g1a_hooked")
-    @test atoms.gc == 1 && atoms.collected == 0                     # everything was kept
+    @test _G1_ASKED ⊆ plain && allunique(_G1_ASKED)
+    @test _g1_words(atoms, false) == plain                          # everything the hook was asked about was kept
+    left = _g1_words(atoms, true)
+    @test atoms.gc == 1 && atoms.collected == length(released) - length(left)
+    c = atoms.collected
     @test LK.PL_agc_hook(atoms, free) == keep
     empty!(_G1_ASKED)
     _g1_collect!(gd, ld)
     @test w in _G1_ASKED && !_g1_alive(ld, w, "s13g1a_hooked")
-    @test atoms.collected == length(_G1_ASKED)
+    @test _g1_words(atoms, false) == setdiff(plain, _G1_ASKED)
+    @test atoms.collected - c ==
+        length(_G1_ASKED) + length(left) - length(_g1_words(atoms, true))
     @test LK.PL_agc_hook(atoms, C_NULL) == free
 
     # a hook that throws keeps its atom: the collection is made, no flag stays set and no lock held
     gd, ld = _g1_new()
     w = _g1_atom(ld, "s13g1a_hook_throws")
+    _g1_unprotect!(ld)
+    plain, released = _g1_words(gd.atoms, false), _g1_words(gd.atoms, true)
     LK.PL_agc_hook(gd.atoms, @cfunction(_g1_throw, Cint, (UInt64,)))
     @test LK.pl_garbage_collect_atoms(gd, ld) === true
     @test _g1_alive(ld, w, "s13g1a_hook_throws")
     @test !(@atomic gd.atoms.gc_active) && !ld.atoms_gc_active
-    @test gd.atoms.gc == 1 && gd.atoms.collected == 0
-    @test !LK.holdsLock(gd, LK.L_REHASH_ATOMS)
+    @test _g1_words(gd.atoms, false) == plain
+    @test gd.atoms.gc == 1 &&
+        gd.atoms.collected == length(released) - length(_g1_words(gd.atoms, true))
+    @test lk_lock_free(gd, LK.L_REHASH_ATOMS)
 end
 
 @testset "a call that does nothing: one runs already, the system is cleaning up; no foreign frame while one runs" begin
@@ -260,6 +292,7 @@ end
     info = ld.thread_info
     @test second.thread_info === info && info.thread_data === nothing
     w = _g1_atom(ld, "s13g1a_second")
+    _g1_unprotect!(ld)                                              # the cell of `second` is the only holder
     p = LK.allocGlobalCells!(second, 1)
     second.gstack[p] = w
     _g1_collect!(gd, ld)

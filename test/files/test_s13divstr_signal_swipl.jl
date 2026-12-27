@@ -9,7 +9,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _TL = lk_term_type(Union{Int64, Float64, String, BigInt})
+const _TL = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 const _SIG_PL = joinpath(@__DIR__, "test_s13divstr_signal_swipl.pl")
 const _SIG_OUT = joinpath(@__DIR__, "test_s13divstr_signal_swipl.out")
@@ -34,6 +34,8 @@ function _sig_all(path::String)::String
     finally
         LK.PL_close_query(ld, qid)
         LK.PL_close_foreign_frame(ld, fid)
+        # what the halt does: the names begin again in the next database of this process (`mkfifo` refuses one that is there)
+        LK.RemoveTemporaryFiles(gd)
     end
 end
 
@@ -56,7 +58,8 @@ end
     Base.link_pipe!(p; reader_supports_async=true, writer_supports_async=true)
     h = LK.Sjulia_io(p.out, false)
     s = LK.IOSTREAM()
-    @test LK.S__engine(s) === nothing                       # no engine registered it
+    @test LK.S__engine(s) === ld                            # no engine registered it: the main thread's own
+    @test fetch(Threads.@spawn LK.S__engine(s)) === nothing # a task attached to nothing
     s.ld = ld
     @test LK.S__engine(s) === ld
     fd = Cint(LK.S__julia_fd(h))
@@ -139,5 +142,28 @@ if Sys.islinux()
             @test s.bufp == s.limitp == s.buffer
             LK.Sclose(s)
         end
+    end
+
+    # an open for reading that answers `current_output`, a pipe: swipl does not wait (poll(2) would never report input)
+    @testset "S13CIFIX24: a descriptor open for writing only is not waited for: EBADF" begin
+        gd = LK.PL_global_data{_TL}()
+        ld = LK.PL_local_data{_TL}(gd)
+        fds = zeros(Cint, 2)
+        @test ccall(:pipe, Cint, (Ptr{Cint},), fds) == 0
+        r, _ = LK.Sfdopen(Int(fds[1]), "r")
+        w, _ = LK.Sfdopen(Int(fds[2]), "r")
+        r.ld = w.ld = ld
+        await(s, fd) = LK.S__await_fd(LK.S__julia_io(s), fd, LK._POLLIN, s)
+        @atomic ld.gc.sig_pending |= LK.SIGMASK_MASK(10)    # a wait ends with EINTR here, not never
+        rc = await(r, fds[1])
+        @test (rc, Base.Libc.errno()) == (-1, Base.Libc.EINTR)     # the control: the empty pipe's other end does wait
+        @test await(w, fds[2]) == 0
+        @atomic ld.gc.sig_pending = UInt64(0)
+        @test !LK.S__other_way(fds[1], LK._POLLIN) && LK.S__other_way(fds[1], LK._POLLOUT)
+        @test LK.S__other_way(fds[2], LK._POLLIN) && !LK.S__other_way(fds[2], LK._POLLOUT)
+        @test LK.Sgetcode(w) == -1
+        @test w.io_errno == Base.Libc.EBADF
+        LK.Sclose(w)
+        LK.Sclose(r)
     end
 end

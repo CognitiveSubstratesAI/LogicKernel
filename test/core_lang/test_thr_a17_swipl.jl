@@ -105,11 +105,11 @@ end
     # local data still in use goes on the list, under L_THREAD, which is released
     @test LK.maybe_free_local_data!(gd, live2) === nothing
     @test length(_fl(gd)) == 1 && _fl(gd)[1] === live2
-    @test lt.count == n0 + 1 && !LK.holdsLock(gd, LK.L_THREAD)
+    @test lt.count == n0 + 1 && lk_lock_free(gd, LK.L_THREAD)
     # the newest goes first
     LK.maybe_free_local_data!(gd, live3)
     @test length(_fl(gd)) == 2 && _fl(gd)[1] === live3 && _fl(gd)[2] === live2
-    @test lt.count == n0 + 2 && !LK.holdsLock(gd, LK.L_THREAD)
+    @test lt.count == n0 + 2 && lk_lock_free(gd, LK.L_THREAD)
     # putting data on the list first cleans it: the entry whose record is gone is dropped
     LK.free_thread_info(gd, i2)
     i4 = LK.alloc_thread(gd)

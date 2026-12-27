@@ -84,7 +84,7 @@ MUTANTS = [
       "        config.peer_cert_required = (role != PL_SSL_SERVER)\n", "        config.peer_cert_required = (role == PL_SSL_SERVER)\n"),
     m("S13SSL78-32 the context keeps no role (KILL contexts)", "        config.role = role\n", ""),
     m("S13SSL78-33 the flag of the root certificates is not read (KILL contexts, system_cacert_filename)",
-      "            cacert_filename = PL_get_atom_chars(ld, av + 1)\n", "            cacert_filename = nothing\n"),
+      "            s = PL_get_atom_chars(ld, av + 1)\n", "            s = nothing\n"),
     m("S13SSL78-34 one root certificate is read (KILL contexts, roots.pem)",
       "            count += 1\n", "            count += 1\n            break\n"),
     m("S13SSL78-35 the end of the roots file stays in the error queue (KILL contexts, ERR_get_error)",

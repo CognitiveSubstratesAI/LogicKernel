@@ -14,7 +14,7 @@ const LK = LogicKernel
 # TERM TYPES PER CHUNK: ALL — the FLI rides the term layer: src/pl-fli.jl, src/pl-inline.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 include(joinpath(@__DIR__, "..", "fatal_seam.jl"))
-const _F3 = lk_term_type(Union{Int64, Float64, String})
+const _F3 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _f3a(x::String) = lk_sym(_F3, Symbol(x))
 
 "A fresh engine without a boot and its database, a foreign frame open."
@@ -267,7 +267,7 @@ end
     for (name, f) in _F3_ONE
         @test _f3_err(() -> f(ld, -1), ld) == _f3_range(-1)
         @test _f3_err(() -> f(ld, t + 1), ld) == _f3_freed(t + 1)
-        @test _f3_err(() -> f(ld, p), ld) == _f3_noframe(p)
+        @test _f3_err(() -> f(ld, p), ld) == _f3_range(p)
         @test ld.lTop == top0                            # a bad handle edits nothing
     end
     # the good handles pass the gate (each result is the LD form's, the getters rows above)
@@ -324,7 +324,7 @@ end
     @test _f3_err(() -> LK.PL_free_term_ref_api(ld, -1), ld) ==
         _f3_range(-1)
     @test _f3_err(() -> LK.PL_free_term_ref_api(ld, ld.lTop), ld) ==
-        _f3_noframe(ld.lTop)
+        _f3_range(ld.lTop)
     @test ld.lTop == t + 2 && f.size == s0 - 1 && f.no_free_before == t - base
     # the gate closed: a freed middle handle is freed again with no check
     _F3_OFF(ld)
@@ -456,7 +456,7 @@ end
         _f3_range(-1)
     p = ld.lTop
     @test _f3_err(() -> LK.PL_cons_functor_api(ld, p, atomword, x), ld) ==
-        _f3_noframe(p)
+        _f3_range(p)
     # the gate closed: a freed h is built into without a check
     LK.PL_free_term_ref(ld, x)                           # y and h lie above x: x becomes a freed middle handle
     fh = x
@@ -517,7 +517,7 @@ end
     ld.frames[fr].parent = pfr
     ld.environment_frame = fr
     a0 = LK.argFrameP(b, 0)
-    @test a0 > ld.lTop
+    ld.lTop = LK.argFrameP(b, 2)                         # the frame is on the stack
     LK.PL_put_int64(ld, a0, 5)
     _F3_ON(ld)
     # every plain check passes the handle, and each getter answers as its LD form does (5: integer-valued getters read 5)
@@ -534,8 +534,12 @@ end
     # PL_free_term_ref checks a USER handle: the argument is none
     @test _f3_err(() -> LK.PL_free_term_ref_api(ld, a0), ld) ==
         _f3_noframe(a0)
-    # PL_reset_term_refs checks a plain handle: the argument passes, and the LD form then refuses a position above lTop
-    @test_throws AssertionError LK.PL_reset_term_refs_api(ld, a0)
+    # PL_reset_term_refs checks a plain handle: the argument passes, and the top is lowered to it
+    size0 = ld.fliframes[ld.fli_context].size
+    @test LK.PL_reset_term_refs_api(ld, a0) === nothing
+    @test ld.lTop == a0
+    ld.lTop = LK.argFrameP(b, 2)
+    ld.fliframes[ld.fli_context].size = size0
     # PL_copy_term_ref checks a plain handle
     top0 = ld.lTop
     c = LK.PL_copy_term_ref_api(ld, a0)

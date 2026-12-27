@@ -17,7 +17,7 @@ MUTANTS = [
     dict(id="JPL9-4 the default args stay open", file=R, targets=T,
          old="return jpl_test_pvm_init(jpl, env) ? C_NULL : jpl.pvm_dia", new="return jpl.pvm_dia"),
     dict(id="JPL9-5 an entry's exception is swallowed", file=R, targets=T,
-         old="        _jpl_throw_new(_query_gd(ldmain).jpl, env, sprint(showerror, err))\n", new=""),
+         old="        Base.invokelatest(_jpl_raise, ldmain, env, text)::Nothing\n", new=""),
     dict(id="JPL9-6 a missing class registers", file=R, targets=T,
          old="    cls == C_NULL && return false\n", new=""),
     dict(id="JPL9-7 halt has the wrong signature", file=R, targets=T,

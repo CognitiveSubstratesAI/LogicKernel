@@ -23,6 +23,7 @@ TARGETS = T + [
     "test/db/test_reload_blocks_swipl.jl",
     "test/core_lang/test_pr1_swipl.jl",
 ]
+NEW = ["test/core_lang/test_s13mut13.jl"]              # unbooted: its rows alone
 P = "src/pl-proc.jl"
 E = "src/pl-ext.jl"
 C = "src/os/pl-cstack.jl"
@@ -114,7 +115,7 @@ MUTANTS = [
       "    if get_procedure(gd, ld, pred, GP_DEFINE) === nothing\n        return get_procedure(gd, ld, pred, GP_DEFINE)"),
     m("PROC1-require-find-not-define (KILL rq01, rq03, rq09: nothing is made)", P,
       "        return get_procedure(gd, ld, pred, GP_DEFINE) === nothing ? FFALSE : FTRUE\n",
-      "        return get_procedure(gd, ld, pred, GP_FIND) === nothing ? FFALSE : FTRUE\n"),
+      "        return get_procedure(gd, ld, pred, GP_FIND) === nothing ? FFALSE : FTRUE\n", targets=NEW),
     m("PROC1-require-rc-swapped (KILL rq01)", P,
       "        return get_procedure(gd, ld, pred, GP_DEFINE) === nothing ? FFALSE : FTRUE\n",
       "        return get_procedure(gd, ld, pred, GP_DEFINE) === nothing ? FTRUE : FFALSE\n"),
@@ -217,7 +218,7 @@ MUTANTS = [
     m("PROC1-check-procedure-foreign (KILL \\$check_procedure: the foreign `$require` fails)", P,
       CHKP_FOREIGN, CHKP_FOREIGN.replace("    (def.flags & P_FOREIGN) != 0 && return FFALSE\n\n", "")),
     m("PROC1-check-definition-foreign (KILL \\$check_definition: silent for a foreign predicate)", P,
-      CHKD_FOREIGN, CHKD_FOREIGN.replace("    (def.flags & P_FOREIGN) != 0 && return FTRUE\n\n", "")),
+      CHKD_FOREIGN, CHKD_FOREIGN.replace("    (def.flags & P_FOREIGN) != 0 && return FTRUE\n\n", ""), targets=NEW),
     m("PROC1-check-definition-not-found-text (KILL \\$check_definition: can't find definition)", P,
       "\"\\$check_definition/1: can't find definition\"", "\"\\$check_definition/1: nothing\""),
     m("PROC1-check-definition-erased-compare (KILL \\$check_definition: has 1 erased clauses, claims 9)", P,
@@ -229,3 +230,6 @@ MUTANTS = [
     m("PROC1-check-definition-count-text (KILL \\$check_definition: inconsistent number_of_clauses)", P,
       '" has inconsistent number_of_clauses ("', '" has inconsistent count ("'),
 ]
+
+# the unbooted file of the rows that name it alone; the other rows keep the list above
+TARGETS = TARGETS + ["test/core_lang/test_s13mut13.jl"]

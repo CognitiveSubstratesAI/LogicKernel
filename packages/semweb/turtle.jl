@@ -401,7 +401,7 @@ end
 "The index in `s` (zero terminated or not) where the path of the IRI starts (turtle.c)."
 function ttl_url_skip_to_path(s::Vector{UInt32})::Int
     n = ttl_wcslen(s)
-    at(k::Int)::UInt32 = k <= n ? s[k] : 0x00000000
+    at = (k::Int) -> k <= n ? s[k] : 0x00000000
     i = 1
 
     while at(i) != 0 && at(i) != UInt32(':')                # skip scheme
@@ -512,7 +512,7 @@ function ttl_skip_ws_no_comment(ts::turtle_state)::Bool
     end
     ts.current_char = c
 
-    return !Sferror(in)
+    return Sferror(in) == 0
 end
 
 # PORT: turtle.c skip_comment_line as ttl_skip_comment_line
@@ -529,7 +529,7 @@ function ttl_skip_comment_line(ts::turtle_state)::Bool
     end
     ts.current_char = c
 
-    return !Sferror(in)
+    return Sferror(in) == 0
 end
 
 # PORT: turtle.c skip_ws as ttl_skip_ws
@@ -555,7 +555,7 @@ end
 function ttl_next(ts::turtle_state)::Bool
     in = ts.input::IOSTREAM
     ts.current_char = Sgetcode(in)
-    return !Sferror(in)
+    return Sferror(in) == 0
 end
 
 #                    ******************************
@@ -593,9 +593,8 @@ function ttl_new_resource(
 end
 
 # PORT: turtle.c set_atom_resource as ttl_set_atom_resource
-"""
-Give `r` the atom `handle`; the earlier one is unregistered, the new one is not registered (turtle.c).
-"""
+# DIVERGES: the port keeps one reference for the graph it holds; the C differs.
+"Give `r` the atom `handle`, with one reference; the reference of the earlier atom is given back (turtle.c)."
 function ttl_set_atom_resource(
     ld::PL_local_data{T}, r::ttl_resource{T}, handle::T
 )::Bool where {T}
@@ -604,6 +603,7 @@ function ttl_set_atom_resource(
         h === handle && return true
         PL_unregister_atom(ld, h::T)
     end
+    PL_register_atom(ld, handle)
     r.handle = handle
     return true
 end
@@ -792,8 +792,8 @@ end
 function ttl_new_turtle_parser(
     ld::PL_local_data{T}, s::IOSTREAM
 )::Union{Nothing, turtle_state{T}} where {T}
-    map0() = ttl_hash_map(0, 0, Union{Nothing, ttl_hash_cell}[])
-    mark() = ttl_resource{T}(R_RESOURCE, true, nothing, nothing, 0, nothing)
+    map0 = () -> ttl_hash_map(0, 0, Union{Nothing, ttl_hash_cell}[])
+    mark = () -> ttl_resource{T}(R_RESOURCE, true, nothing, nothing, 0, nothing)
     ts = turtle_state{T}(
         nothing, 0, 0, 0, nothing, map0(), map0(), 0, nothing, nothing, 0,
         nothing, nothing, nothing, nothing, nothing, s, 0, R_STATEMENT, R_STATEMENT,

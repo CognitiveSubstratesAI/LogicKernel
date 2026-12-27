@@ -197,10 +197,12 @@ function _ss_err(f, ld)
     s = LK.Sopenmem(bufp, sizep, "w")
     old = ld.IO_streams[LK.SNO_USER_ERROR + 1]
     ld.IO_streams[LK.SNO_USER_ERROR + 1] = s
+    ld.S__iob[LK.SNO_USER_ERROR + 1] = s
     try
         f()
     finally
         ld.IO_streams[LK.SNO_USER_ERROR + 1] = old
+        ld.S__iob[LK.SNO_USER_ERROR + 1] = old
     end
     LK.Sflush(s)
     b = bufp[]

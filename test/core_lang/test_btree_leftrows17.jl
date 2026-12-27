@@ -11,7 +11,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the walk rides the term layer: src/pl-btree.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _BT = lk_term_type(Union{Int64, Float64, String})
+const _BT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "A fresh engine without a boot: `(ld, ctx)` with the foreign frame open."
 function _bt_engine()

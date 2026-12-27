@@ -8,7 +8,7 @@ using Test, LogicKernel
 const LK = LogicKernel
 
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _TL = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}, Bool})
+const _TL = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _tls(x) = lk_sym(_TL, Symbol(x))
 
 _codes(s::String) = "[" * join(Int.(collect(s)), ",") * "]"
@@ -241,6 +241,7 @@ end
         @test f.references[] == rf + 2
         # a caller that is not the owner of `ldold`: a stream without a mutex cannot be shared, the process's streams stand in (the protocol: NULL)
         f.flags |= LK.SIO_NOMUTEX
+        f.mutex = nothing                               # `!s->mutex` is what shareStandardStream asks (pl-file.c:352)
         ldnon = LK.PL_local_data{_TL}(gd)
         LK.copyStandardStreams(ldnew, ldnon, ld, Int(LK.PL_THREAD_CUR_STREAMS))
         @test ldnon.IO_streams[LK.SNO_CURRENT_OUTPUT + 1] === sout

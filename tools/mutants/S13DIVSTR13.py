@@ -3,7 +3,7 @@
 # in S13DIVSTR13.
 # Format: tools/mutate_drive.py's. NOT RUN: every KILL is an EXPECTATION read off the tests named, none observed.
 # Without a row: Sgetcode_intr's errno (the mutant repeats the read for ever) and L_FILE around `$stream_property'/2.
-TARGETS = [
+OLD = [
     "test/files/test_s13divstr13_swipl.jl",
     "test/files/test_s13divstr12_swipl.jl",
     "test/files/test_s13divstr11_swipl.jl",
@@ -12,11 +12,13 @@ TARGETS = [
     "test/files/test_seek_swipl.jl",
     "test/core_lang/test_file6_swipl.jl",
 ]
+N = ["test/core_lang/test_s13mut15.jl"]
+TARGETS = OLD + N
 F = "src/os/pl-file.jl"
 
 
-def m(id, old, new, file=F):
-    return dict(id="DIVSTR13-" + id, file=file, targets=TARGETS, old=old, new=new)
+def m(id, old, new, file=F, targets=OLD):
+    return dict(id="DIVSTR13-" + id, file=file, targets=targets, old=old, new=new)
 
 
 MUTANTS = [
@@ -29,9 +31,9 @@ MUTANTS = [
       "            s.newline = SIO_NL_DOS\n            return true\n", "            return true\n"),
     m("W1 a buffered stream is not ready at once (KILL wait_buffer)",
       "                from_buffer += 1\n", "                from_buffer += 0\n"),
-    m("W2 a negative time waits for ever (KILL wait_neg)",
+    m("W2 a negative time waits for ever (KILL the pipe that is silent for three seconds)",
       "                PL_domain_error(ld, \"timeout\", timeout)\n                return FFALSE\n            end\n        else\n            to = 0\n",
-      "                PL_domain_error(ld, \"timeout\", timeout)\n                return FFALSE\n            end\n        else\n            to = 1000000\n"),
+      "                PL_domain_error(ld, \"timeout\", timeout)\n                return FFALSE\n            end\n        else\n            to = 1000000\n", targets=N),
     m("S1 only one side of a pair is set (KILL set_pair_enc)",
       "        if rc && ref.write != 0 && (flags & SS_WRITE) != 0\n",
       "        if rc && ref.read == 0 && ref.write != 0 && (flags & SS_WRITE) != 0\n"),

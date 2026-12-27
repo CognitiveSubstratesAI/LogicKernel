@@ -10,7 +10,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the goal clause and the blob reader: src/pl-comp.jl, src/pl-write.jl, src/pl-read.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _A2T = lk_term_type(Union{Int64, Float64, String, BigInt})
+const _A2T = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 const _A2_PROGRAM = """
 mk(G) :-

@@ -13,12 +13,20 @@ const _WC_BYTES = UInt8[
     97, 0, 0, 0, 10, 0, 0, 0, 233, 0, 0, 0, 172, 32, 0, 0, 0, 246, 1, 0, 255, 255, 16, 0
 ]
 
+"Make ENC_WCHAR the encoding of the memory stream `s`, as pl-text.c and pl-fmt.c do: by the field. Ssetenc is refused (Scontrol_memfile: EPERM)."
+function _wc_enc!(s)
+    @test LK.Ssetenc(s, LK.ENC_WCHAR) == -1
+    s.encoding = LK.ENC_WCHAR
+    s.flags |= LK.SIO_TEXT
+    return nothing
+end
+
 "A memory stream on `bytes`, for reading, its encoding ENC_WCHAR."
 function _wc_in(bytes::Vector{UInt8})
     s = LK.Sopenmem(
         Ref{Union{Nothing, Vector{UInt8}}}(copy(bytes)), Ref(length(bytes)), "r"
     )
-    @test LK.Ssetenc(s, LK.ENC_WCHAR) == 0
+    _wc_enc!(s)
     return s
 end
 
@@ -26,7 +34,7 @@ end
     bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
     sizep = Ref(0)
     s = LK.Sopenmem(bufp, sizep, "w")
-    @test LK.Ssetenc(s, LK.ENC_WCHAR) == 0
+    _wc_enc!(s)
     @test (s.flags & LK.SIO_TEXT) != 0
     for c in _WC_CODES
         @test LK.Sputcode(c, s) == c
@@ -41,7 +49,7 @@ end
     bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
     sizep = Ref(0)
     s = LK.Sopenmem(bufp, sizep, "w")
-    @test LK.Ssetenc(s, LK.ENC_WCHAR) == 0
+    _wc_enc!(s)
     @test LK.Sputcode(Int(0xd800), s) == -1
     @test LK.Sferror(s) == 1
     @test s.message == "Encoding cannot represent character"

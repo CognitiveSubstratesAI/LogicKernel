@@ -37,7 +37,7 @@ const _CT_WANT = [
     "k19" => "2-full",
     "k20" => "3-none",
     "k21" => "[no,no,no,yes(A)]",
-    "d01" => "['insertEvent(4000000000.250000)']"      # swipl prints it on the descriptor 2
+    "d01" => "[]"                                      # on `Serror`, not on `user_error`: see the row below
 ]
 
 "The goal `user:row(name, L)`, `L` a variable."
@@ -46,6 +46,23 @@ function _ct_goal(::Type{T}, name::String)::T where {T}
         T, T[lk_sym(T, :row), lk_sym(T, Symbol(name)), lk_var(T, UInt64(1))]
     )
     return LK.mk_expr(T, T[lk_sym(T, Symbol(":")), lk_sym(T, :user), g])
+end
+
+"What `f()` writes to `Serror`, the process's error stream (`Sdprintf`; the descriptor 2 of swipl)."
+function _ct_serror(f, ld)::String
+    bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
+    sizep = Ref(0)
+    s = LK.Sopenmem(bufp, sizep, "w")
+    old = ld.S__iob[LK.SNO_USER_ERROR + 1]
+    ld.S__iob[LK.SNO_USER_ERROR + 1] = s
+    try
+        f()
+    finally
+        ld.S__iob[LK.SNO_USER_ERROR + 1] = old
+    end
+    LK.Sclose(s)
+    b = bufp[]
+    return b === nothing ? "" : String(b[1:sizep[]])
 end
 
 @testset "S13CTIME: library(time) == swipl's answers, through a program" begin
@@ -61,6 +78,9 @@ end
         got == [want] || println(stderr, "  ", name, " kernel: ", got, "\n  want: ", want)
         @test got == [want]
     end
+    # swipl prints this line on the descriptor 2 (`Sdprintf`)
+    text = _ct_serror(() -> collect(LK.query_answers(ld, _ct_goal(_CT, "d01"))), ld)
+    @test "insertEvent(4000000000.250000)" in split(text, '\n')
     LK.cleanup(gd, ld)
     @test gd.time_schedule.first === nothing
     @test !(@atomic gd.time_schedule.scheduler_running)
@@ -112,12 +132,12 @@ const _CT_SWIPL = (
 )
 const _CT_DRIVER = raw"""
 main :- current_prolog_flag(argv, [P]), consult(P),
-    forall(( between(1, 20, I), format(atom(N), "k~|~`0t~d~2+", [I]), row(N, L) ),
+    forall(( between(1, 21, I), format(atom(N), "k~|~`0t~d~2+", [I]), row(N, L) ),
            format("~w ~w~n", [N, L])).
 """
 
 @testset "S13CTIME oracle: swipl gives the expected lines again" begin
-    @test length(_CT_WANT) == 20
+    @test length(_CT_WANT) == 22                                # the 21 rows k.. and d01, which prints nothing on the standard output
     if _CT_SWIPL === nothing
         @test_skip "swipl not on PATH (the pin: the expected lines above)"
     else
@@ -127,6 +147,6 @@ main :- current_prolog_flag(argv, [P]), consult(P),
         live = split(
             chomp(read(pipeline(cmd; stdin=devnull, stderr=devnull), String)), '\n'
         )
-        @test live == [n * " " * w for (n, w) in _CT_WANT]
+        @test live == [n * " " * w for (n, w) in _CT_WANT if startswith(n, "k")]
     end
 end

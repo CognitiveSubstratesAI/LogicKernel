@@ -28,7 +28,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — src/pl-rec.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _RB = lk_term_type(Union{Int64, Float64, String})
+const _RB = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _rbs(::Type{T}, x) where {T} = lk_sym(T, Symbol(x))
 
 "A fresh engine of the term type `T`."
@@ -639,7 +639,7 @@ function _rbx_fast_write(ld::LK.PL_local_data{T}, t::Int, enc=LK.ENC_OCTET) wher
     bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
     sizep = Ref(0)
     s = LK.Sopenmem(bufp, sizep, "w")
-    LK.Ssetenc(s, enc)
+    s.encoding = enc                                        # Ssetenc is refused on a memory stream (pl-stream.c Scontrol_memfile)
     a = LK.PL_new_term_refs(ld, 2)
     LK.PL_unify_stream(ld, a, s)
     LK.PL_put_term(ld, a + 1, t)
@@ -655,7 +655,7 @@ function _rbx_fast_read(
     s = LK.Sopenmem(
         Ref{Union{Nothing, Vector{UInt8}}}(copy(bytes)), Ref(length(bytes)), "r"
     )
-    LK.Ssetenc(s, enc)
+    s.encoding = enc                                        # Ssetenc is refused on a memory stream (pl-stream.c Scontrol_memfile)
     results = typeof(LK.FTRUE)[]
     refs = Int[]
     for _ in 1:n

@@ -56,8 +56,8 @@ function fl_kernel(path::String)::Vector{String}
         fid = LK.PL_open_foreign_frame(ld)
         a = LK.PL_new_term_refs(ld, 2)
         pvm = LK.PutVarMap()
-        LK.putSlotValue!(ld, a, lk_sym(_FL, Symbol(name)), pvm)
-        LK.putSlotValue!(ld, a + 1, mk_var(_FL, LK.fresh_var_keys!(1)), pvm)
+        LK.putSlotValue!(ld, a + 1, lk_sym(_FL, Symbol(name)), pvm)
+        LK.putSlotValue!(ld, a + 2, mk_var(_FL, LK.fresh_var_keys!(1)), pvm)
         qid = LK.PL_open_query(
             gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS, proc, a
         )

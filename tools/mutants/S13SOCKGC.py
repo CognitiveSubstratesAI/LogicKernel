@@ -3,7 +3,8 @@
 T = ["test/library/test_s13sockgc_wb.jl"]
 TS = T + ["test/library/test_s13gl1_wb.jl", "test/library/test_s13tipc_swipl.jl", "test/library/test_s13relp_wb.jl"]
 TM = T + ["test/library/test_s13cmemf_swipl.jl"]
-TARGETS = T + TS[1:] + TM[1:]
+M17 = ["test/core_lang/test_s13mut17.jl"]     # no stream is closed: a missing reference is seen as a number
+TARGETS = T + TS[1:] + TM[1:] + M17
 
 N = "packages/clib/nonblockio.jl"
 S = "packages/clib/socket.jl"
@@ -23,7 +24,7 @@ MUTANTS = [
          old='''    freeSocket(s)
     return true''',
          new='''    return true'''),
-    dict(id="SOCKGC-4 a stream of a socket takes no reference (row: c0 + 2)", file=N, targets=T,
+    dict(id="SOCKGC-4 a stream of a socket takes no reference (row: c0 + 2)", file=N, targets=M17,
          old='''    s.symbol != 0 && atoms !== nothing && PL_register_atom(atoms, s.symbol)
 ''',
          new='''    nothing

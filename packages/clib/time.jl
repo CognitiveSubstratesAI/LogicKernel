@@ -291,7 +291,8 @@ function cleanup_thread(
                 nxt = ev.next
                 if self == ev.pl_thread_id
                     sched.debuglevel >= 1 && Sdprintf(
-                        Serror(ld), "[%d] removing alarm %ld at exit\n", self, ev.serial
+                        Serror(ld)::IOSTREAM, "[%d] removing alarm %ld at exit\n", self,
+                        ev.serial
                     )
                     sched.scheduled === ev && (ev.flags |= EV_DONE)
                     freeEvent(ld, sched, ev)
@@ -331,7 +332,7 @@ function _alarm_timedwait(cond::Threads.Condition, secs::Float64)::Nothing
     try
         wait(cond)
     finally
-        close(timer)
+        _timer_stop(timer)
     end
     return nothing
 end
@@ -359,14 +360,15 @@ function alarm_loop(ld::PL_local_data{T}, sched::clib_schedule{T})::Nothing wher
     try
         while !(@atomic sched.stop)
             ev = nextEvent(sched)
-            sched.debuglevel >= 1 && Sdprintf(Serror(ld), "Iterating alarm_loop()\n")
+            sched.debuglevel >= 1 &&
+                Sdprintf(Serror(ld)::IOSTREAM, "Iterating alarm_loop()\n")
             empty!(signalled)
             now = _time_now_us()
             while ev !== nothing
                 if ev.at - now <= 0
                     if !is_set(signalled, ev.pl_thread_id)
                         sched.debuglevel >= 1 && Sdprintf(
-                            Serror(ld), "Signalling (left = %ld) %d ...\n",
+                            Serror(ld)::IOSTREAM, "Signalling (left = %ld) %d ...\n",
                             fld(ev.at - now, 1_000_000), ev.pl_thread_id
                         )
                         set_bit(signalled, ev.pl_thread_id)
@@ -378,10 +380,11 @@ function alarm_loop(ld::PL_local_data{T}, sched::clib_schedule{T})::Nothing wher
                 ev = ev.next
             end
             if ev !== nothing
-                sched.debuglevel >= 1 && Sdprintf(Serror(ld), "Waiting ...\n")
+                sched.debuglevel >= 1 && Sdprintf(Serror(ld)::IOSTREAM, "Waiting ...\n")
                 _alarm_timedwait(sched.cond, (ev.at - now) / 1.0e6)
             else
-                sched.debuglevel >= 1 && Sdprintf(Serror(ld), "No waiting events\n")
+                sched.debuglevel >= 1 &&
+                    Sdprintf(Serror(ld)::IOSTREAM, "No waiting events\n")
                 wait(sched.cond)
             end
         end
@@ -397,7 +400,7 @@ end
 function on_alarm(gd::PL_global_data{T}, ld::PL_local_data{T}, sig::Int)::Nothing where {T}
     sched = gd.time_schedule
     self = ld.thread_info.pl_tid
-    sched.debuglevel >= 1 && Sdprintf(Serror(ld), "Signal received in %d\n", self)
+    sched.debuglevel >= 1 && Sdprintf(Serror(ld)::IOSTREAM, "Signal received in %d\n", self)
     while true
         goal = term_t(0)
         m::Union{Nothing, module_t{T}} = nothing
@@ -409,7 +412,8 @@ function on_alarm(gd::PL_global_data{T}, ld::PL_local_data{T}, sig::Int)::Nothin
                 @assert ev.magic == EV_MAGIC
                 if (ev.flags & (EV_DONE | EV_FIRED)) == 0 && ev.pl_thread_id == self &&
                     ev.at - now <= 0
-                    sched.debuglevel >= 1 && Sdprintf(Serror(ld), "Calling event\n")
+                    sched.debuglevel >= 1 &&
+                        Sdprintf(Serror(ld)::IOSTREAM, "Calling event\n")
                     ev.flags |= EV_DONE
                     m = gd.modules[ev.module_]
                     goal = PL_new_term_ref(ld)
@@ -427,7 +431,7 @@ function on_alarm(gd::PL_global_data{T}, ld::PL_local_data{T}, sig::Int)::Nothin
         PL_call_predicate(gd, ld, m, UInt32(PL_Q_PASS_EXCEPTION), call1, goal)
     end
     sched.debuglevel >= 1 && Sdprintf(
-        Serror(ld), "Processed pending events; signalling scheduler\n"
+        Serror(ld)::IOSTREAM, "Processed pending events; signalling scheduler\n"
     )
     lock(sched.cond)
     try
@@ -450,14 +454,15 @@ function installEvent(ld::PL_local_data{T}, ev::clib_event{T})::Int where {T}
         if !(@atomic sched.scheduler_running)
             @atomic sched.stop = false
             sched.scheduler = errormonitor(Threads.@spawn alarm_loop(ld, sched))
-            sched.debuglevel >= 1 && Sdprintf(Serror(ld), "Started scheduler thread\n")
+            sched.debuglevel >= 1 &&
+                Sdprintf(Serror(ld)::IOSTREAM, "Started scheduler thread\n")
             @atomic sched.scheduler_running = true
         end
         if (ev.flags & EV_REMOVED) != 0
             return CLIB_TIME_EXISTENCE
         end
         sched.debuglevel >= 1 && Sdprintf(                    # insertEvent's own message
-            Serror(ld), "insertEvent(%ld.%06ld)\n", fld(ev.at, 1_000_000),
+            Serror(ld)::IOSTREAM, "insertEvent(%ld.%06ld)\n", fld(ev.at, 1_000_000),
             mod(ev.at, 1_000_000)
         )
         rc = insertEvent(sched, ev)

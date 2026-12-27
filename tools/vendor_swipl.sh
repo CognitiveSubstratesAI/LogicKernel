@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ORIGINAL: the vendoring of swipl-devel's boot/, library/ (R2 LB4 chunk a, audit D-0286 item 1) and app/ (S13APPS) — no swipl-devel counterpart.
+# ORIGINAL: the vendoring of swipl-devel's boot/, library/ (R2 LB4 chunk a, audit D-0286 item 1), app/ (S13APPS) and tests/ (S13TGTN) — no swipl-devel counterpart.
 # tools/vendor_swipl.sh — writes vendor/swipl-devel from the pinned swipl-devel commit, byte for byte:
 #
 #   tools/vendor_swipl.sh manifest      tools/swipl_vendor_blobs.txt: `git ls-tree -r <pin> app boot library LICENSE`
@@ -7,6 +7,8 @@
 #   tools/vendor_swipl.sh boot          vendor/swipl-devel/boot/*.pl, LICENSE and PIN
 #   tools/vendor_swipl.sh library       vendor/swipl-devel/library/**
 #   tools/vendor_swipl.sh app           vendor/swipl-devel/app/*
+#   tools/vendor_swipl.sh tests PATH…   vendor/swipl-devel/tests/…: the given files of upstream's tests/ (not the whole tree; `manifest`
+#                                       lists those that are there)
 #   tools/vendor_swipl.sh verify [PATH…]  every vendored file's (or those under the PATHs) `git hash-object --no-filters` against `git ls-tree`
 #
 # THE PIN is `commit:` of tools/SWIPL_VERSION; the upstream checkout is ~/dev-zone/swipl-devel or
@@ -26,6 +28,9 @@ marker='# GENERATED'
 [[ "$pin" =~ ^[0-9a-f]{40}$ ]] || { echo "vendor_swipl: no commit: in tools/SWIPL_VERSION" >&2; exit 2; }
 git -C "$up" cat-file -e "$pin^{commit}" || { echo "vendor_swipl: $up has no commit $pin" >&2; exit 2; }
 
+# upstream's test files that are vendored: those under vendor/swipl-devel/tests
+tests() { (cd "$dest" && [[ ! -d tests ]] || find tests -type f | LC_ALL=C sort); }
+
 # the upstream blobs of one pathspec: `mode blob id<TAB>path`
 tree() { git -C "$up" ls-tree -r "$pin" -- "$@"; }
 
@@ -44,9 +49,10 @@ manifest)
     fi
     {
         echo "# SWI-Prolog/swipl-devel $pin — every file vendored at vendor/swipl-devel, as \`git ls-tree -r\` lists it: mode, type, blob id,"
-        echo "# path (upstream's own path: app/, boot/, library/, LICENSE). Written by tools/vendor_swipl.sh; test/test_vendored_swipl.jl holds the"
+        echo "# path (upstream's own path: app/, boot/, library/, tests/, LICENSE). Written by tools/vendor_swipl.sh; test/test_vendored_swipl.jl holds the"
         echo "# vendored files to these blob ids (git's SHA-1 of \"blob <size>\\0<content>\")."
-        tree app boot library LICENSE
+        mapfile -t tests < <(tests)
+        tree app boot library LICENSE "${tests[@]}"
         if [[ -n "$keep" ]]; then
             echo "$keep"
         else
@@ -64,6 +70,11 @@ boot)
         echo "upstream: https://github.com/SWI-Prolog/swipl-devel"
     } > "$dest/PIN"
     ;;
+tests)
+    shift
+    (( $# )) || { echo "vendor_swipl: tests needs the upstream paths (tests/…)" >&2; exit 2; }
+    tree "$@" | cut -f2 | while read -r p; do put "$p"; done
+    ;;
 app)
     tree app | cut -f2 | while read -r p; do put "$p"; done
     ;;
@@ -76,11 +87,11 @@ verify)
         id="$(awk '{print $3}' <<< "$meta")"
         got="$(git hash-object --no-filters "$dest/$path" 2>/dev/null || echo missing)"
         [[ "$got" == "$id" ]] || { echo "DIFFERS: $path ($got, upstream $id)"; bad=1; }
-    done < <(shift; if (($# )); then tree "$@"; else tree app boot library LICENSE; fi)
+    done < <(shift; if (($# )); then tree "$@"; else mapfile -t tests < <(tests); tree app boot library LICENSE "${tests[@]}"; fi)
     exit $bad
     ;;
 *)
-    sed -n '2,13p' "${BASH_SOURCE[0]}" >&2
+    sed -n '2,15p' "${BASH_SOURCE[0]}" >&2
     exit 2
     ;;
 esac

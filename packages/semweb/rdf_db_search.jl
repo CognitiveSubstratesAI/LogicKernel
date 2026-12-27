@@ -54,14 +54,15 @@ function rdf_is_broadcasting(db::rdf_db, mask::UInt32)::Bool
 end
 
 # PORT: rdf_db.c rdf_broadcast
-# `a1` and `a2` are C's `void*`: what they are follows from `id`.
+# `a1` and `a2` are C's `void*`: what they are follows from `id`. `@nospecializeinfer`: the function is inferred once for them, as
+# `PL_unify_termv` (src/pl-fli.jl).
 "Tell the monitors of `db` the event `id` about `a1` (and `a2`) (rdf_db.c)."
-function rdf_broadcast(
+Base.@constprop :none Base.@nospecializeinfer function rdf_broadcast(
     ld::PL_local_data{T},
     db::rdf_db,
     id::broadcast_id,
-    a1::Union{Nothing, triple, literal, graph, term_t},
-    a2::Union{Nothing, triple, term_t}
+    @nospecialize(a1::Union{Nothing, triple, literal, graph, term_t}),
+    @nospecialize(a2::Union{Nothing, triple, term_t})
 )::Bool where {T}
     rc = true
 

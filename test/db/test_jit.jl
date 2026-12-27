@@ -9,14 +9,14 @@
 #
 # The `jit` units share ONE `d/2`, as upstream's do, each followed by its
 # `cleanup(retractall(d(_,_)))` — so an index a unit leaves behind must go the way it goes in SWI
-# (the `bigint` units hold unbounded integers, a different term type, so they share a second
-# `d/2`). Unification is the kernel's (`decompileHead!`, through the harness); clause GC runs where
-# the units call `garbage_collect_clauses`.
+# (the `bigint` units share a second `d/2`, in a database of its own). Unification is the kernel's
+# (`decompileHead!`, through the harness); clause GC runs where the units call
+# `garbage_collect_clauses`.
 include(joinpath(@__DIR__, "index_testlib.jl"))
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _J = lk_term_type(Union{Int64, Float64, String})
+const _J = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _js(n) = lk_sym(_J, Symbol(n))
 _jg(v) = lk_gnd(_J, v)
 _je(f, xs...) = mk_expr(_J, _J[_js(f), xs...])
@@ -132,13 +132,9 @@ function test_index_2(d::IxPred{T}, convert, int)::Nothing where {T}
     return nothing
 end
 
-"The term type for the `bigint` units: `1<<100+I` needs an unbounded integer. (Int64, Float64 and String as well:
-a database is a copy of the booted template, which reads them from boot/*.pl.)"
-const _JBig = lk_term_type(Union{Int64, BigInt, Float64, String})
-
 @testset "jit" begin
     d = ix_pred(_J, :d, 2; dynamic=true)            # :- dynamic d/2.
-    dbig = ix_pred(_JBig, :d, 2; dynamic=true)
+    dbig = ix_pred(_J, :d, 2; dynamic=true)
     # PORT: test_jit.pl remove
     @testset "remove" begin
         _jcleanup(d) do

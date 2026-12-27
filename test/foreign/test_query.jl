@@ -32,7 +32,7 @@ include(joinpath(@__DIR__, "..", "fatal_seam.jl"))      # `fatal_text`: the proc
 include(joinpath(@__DIR__, "..", "db", "index_testlib.jl"))
 include(joinpath(@__DIR__, "..", "core_lang", "overflow_ctx_common.jl"))
 
-const _Y = lk_term_type(Union{Int64, Float64, String})
+const _Y = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _ys(x) = lk_sym(_Y, Symbol(x))
 _yg(v) = lk_gnd(_Y, v)
 _yf(f, xs::_Y...) = mk_expr(_Y, _Y[_ys(f), xs...])
@@ -205,6 +205,7 @@ const _Q_NO_ENV_REFS = "PL_new_term_refs(): No foreign environment"
     db, p = _ydb()
     ld = db.ld
     X = _yv(1)
+    m0 = LK.Mark(ld)
     qid, a, fid = _yopen(p[:f], X)
     @test _ynext(p[:f], qid) == 1
     @test LK.PL_close_query(ld, qid) == 1 && kind(_yval(p[:f], a)) === VAR
@@ -213,7 +214,10 @@ const _Q_NO_ENV_REFS = "PL_new_term_refs(): No foreign environment"
     @test _ynext(p[:g], qid) == 2
     @test LK.PL_cut_query(ld, qid) == 1 && lk_eq(_yval(p[:g], a), _ys(:only))
     LK.PL_close_foreign_frame(ld, fid)
-    LK.Undo!(ld, LK.mark(0, 0, LK.NO_MARK_BAR))
+    # to the mark above, not to an empty global stack: the engine's permanent cells (the wakeup list's head among them) are at its bottom,
+    # and a goal the process end runs would take what overwrites them for a pending wakeup
+    LK.Undo!(ld, m0)
+    LK.DiscardMark(ld, m0)
     # the next call after a deterministic last answer undoes it and fails — and leaves no foreign
     # frame open, so no term reference can be made until the query is closed (swipl: fatal)
     qid, a, fid = _yopen(p[:g], X)
@@ -281,6 +285,7 @@ end
     @test ld.exception_term == ld.exception_bin
     qid, a, fid = _yopen(p[:f], _yv(1); flags=LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS)
     @test fatal_text(() -> LK.PL_new_term_ref_api(ld), ld) == _Q_NO_ENV_REF      # no foreign frame above the query's
+    LK.PL_raise_exception(ld, b)                    # again: the report of the fatal error writes the goals, which ends the pending one
     # a foreign frame opened above the query's frame: the stub's check passes there (ENG3: the running
     # frame is set, the foreign frame is newer — fli_context > environment_frame, pl-fli.c:546)
     @test ld.environment_frame != 0
@@ -383,8 +388,6 @@ end
     # `p(1r3, a). p(2r3, b).` H_MPQ is as H_MPZ: no key, so the predicate gets S_STATIC. The
     # answers are those of upstream's own unit (tests/rational/test_rational.pl `first_arg`):
     # findall(X-Y, rat_arg1(X, Y), L), L == [1r3-a, 2r3-b].
-    # The payload holds what the booted copy's boot files read (floats, strings, big integers): a database is
-    # a copy of the booted template (R2 LB4 b2-1), and a type without Float64 cannot read boot/init.pl.
     Q = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
     db = IxDB{Q}()
     p = ix_pred(Q, :p, 2; db=db)

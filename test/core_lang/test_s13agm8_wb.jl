@@ -13,7 +13,7 @@ using LogicKernel
 const LK = LogicKernel
 # TERM TYPES PER CHUNK: ALL — atom references of holders outside the terms: src/pl-qlf.jl, src/pl-term.jl, src/pl-thread.jl, src/pl-rec.jl, src/pl-flag.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _A8T = lk_term_type(Union{Int64, Float64, String, BigInt})
+const _A8T = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 _a8_count(gd, w) = Int(LK.ATOM_REF_COUNT(@atomic LK.atomValue(gd.atoms, w).references))
 

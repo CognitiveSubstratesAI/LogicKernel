@@ -12,7 +12,6 @@ using Test, LogicKernel
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const LK = LogicKernel
-const _R_PAYLOAD = Union{Int64, Float64, String, BigInt, Rational{BigInt}}
 include(joinpath(@__DIR__, "rules_common.jl"))        # `_R`, `_rs`, `_rg`, `_rv`, `_rf`, `_RDB`, `_radd!`
 
 "What `f(w)` answers and the bytes it wrote to a memory stream."

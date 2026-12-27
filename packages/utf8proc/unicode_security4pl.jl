@@ -103,10 +103,11 @@ function _uts39_load(bytes::Vector{UInt8})::uts39_data_t
         error("uts39_data.bin: not the data of the constants of unicode_security4pl.jl")
     short = String[_uts39_string(io) for _ in 1:nscripts]
     long = String[_uts39_string(io) for _ in 1:nscripts]
-    ranges() = uts39_range_t[
-        uts39_range_t(_uts39_u32(io), _uts39_u16(io), _uts39_u16(io)) for
-        _ in 1:_uts39_u32(io)
-    ]
+    ranges =
+        () -> uts39_range_t[
+            uts39_range_t(_uts39_u32(io), _uts39_u16(io), _uts39_u16(io)) for
+            _ in 1:_uts39_u32(io)
+        ]
     script_ranges = ranges()
     scx_sets = uts39_bitset[
         (_uts39_u64(io), _uts39_u64(io), _uts39_u64(io)) for _ in 1:_uts39_u32(io)

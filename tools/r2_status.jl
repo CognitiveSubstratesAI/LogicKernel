@@ -528,14 +528,51 @@ function r2_pin_checkout(pin::AbstractString)::Union{String, Nothing}
     return nothing
 end
 
-"Every predicate and VM-instruction definition of `src/**/*.c` at `pin` in the checkout `up` (read with `git show`, never the working tree)."
+"The running `git cat-file --batch` of each checkout read so far."
+const GIT_BATCH = Dict{String, Base.Process}()
+
+"""
+The object `spec` (`<commit>:<path>`, `<commit>`) of the checkout `dir` as `(type, bytes)`, `nothing` when there is none. One
+`git cat-file --batch` per checkout answers every read: a process per read took most of a run of this tool.
+"""
+function git_object(
+    dir::AbstractString, spec::AbstractString
+)::Union{Nothing, Tuple{String, Vector{UInt8}}}
+    p = get(GIT_BATCH, String(dir), nothing)
+    if p === nothing || !process_running(p)
+        p = open(pipeline(`git -C $dir cat-file --batch`; stderr=devnull), "r+")
+        GIT_BATCH[String(dir)] = p
+    end
+    head = try
+        println(p, spec)
+        flush(p)
+        readline(p)
+    catch e                                                  # no repository there: git has ended
+        e isa Base.IOError || rethrow()
+        ""
+    end
+    m = match(r"^[0-9a-f]{40,64} (\w+) (\d+)$", head)
+    m === nothing && return nothing                          # `<spec> missing`, `<spec> ambiguous`
+    bytes = read(p, parse(Int, m[2]))
+    read(p, UInt8)                                           # the newline after the object
+    return String(m[1]), bytes
+end
+
+"The bytes of the file `spec` of the checkout `dir`; an error when there is none."
+function git_file(dir::AbstractString, spec::AbstractString)::Vector{UInt8}
+    o = git_object(dir, spec)
+    (o === nothing || o[1] != "blob") && error("no file $spec in $dir")
+    return o[2]
+end
+
+"Every predicate and VM-instruction definition of `src/**/*.c` at `pin` in the checkout `up` (read from git's objects, never the working tree)."
 function r2_pin_c_rows(up::AbstractString, pin::AbstractString)::Vector{R2Up}
     files = split(
         read(`git -C $up ls-tree -r --name-only $pin src`, String), '\n'; keepempty=false
     )
     rows = R2Up[]
     for f in sort!(String.(filter(f -> endswith(f, ".c"), files)))
-        text = String(read(`git -C $up show $(pin * ":" * f)`))
+        text = String(git_file(up, pin * ":" * f))
         isvalid(text) ||
             (text = String(map(b -> b < 0x80 ? b : UInt8('?'), codeunits(text))))
         append!(rows, r2_scan_c(text, f))

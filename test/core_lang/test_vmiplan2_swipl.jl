@@ -6,9 +6,12 @@
 #   * The trie instructions: a compiled trie whose small-integer keys are rewritten to the `W` form answers as before (`t_const` gets
 #     the same word). NOT RUN when written (edit-only step).
 using Test, LogicKernel
+const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the instructions run in the run loop: src/pl-wam.jl
+include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 include(joinpath(@__DIR__, "..", "core_lang", "rules_common.jl"))
+include(joinpath(@__DIR__, "..", "fatal_seam.jl"))
 
 const _VP_PROG = raw"""
 :- dynamic(vw1/1).
@@ -18,7 +21,7 @@ vp_b(ok) :- '$vm_assert'(vw3/0, [i_enter, b_smallintw(7), i_exit], _).
 vp_l(ok) :- '$vm_assert'(vw4/0, [i_enter, l_smallintw(0, 7), i_exit], _).
 vp_a(ok) :- '$vm_assert'(vw5/0, [i_enter, a_enter, a_integerw(7), i_exit], _).
 vp_trie(L) :- trie_new(T), nb_setval(vp_trie, T),
-    forall(member(K-V, [1-a, 2-b, -3-c, f(4)-d, f(5)-e]), trie_insert(T, K, V)),
+    forall(member(K-V, [1-a, 2-b, -3-c, f(4)-d, f(5)-e, g(6)-h]), trie_insert(T, K, V)),
     vp_gen(L).
 vp_gen(L) :- nb_getval(vp_trie, T), findall(K-V, trie_gen_compiled(T, K, V), L0), msort(L0, L).
 """
@@ -80,11 +83,13 @@ end
         startswith("vp_throw([i_enter,b_argvar(0),b_throw])"), replace.(ours, " " => "")
     )
     @test all(n -> any(startswith("$n(ok)"), ours), ("vp_b", "vp_l", "vp_a"))
-    # run: `assert(0)` of pl-vmi.c:969, and PL_raise_exception's assertion on a slot at `lTop` (pl-fli.c)
+    # run: `assert(0)` of pl-vmi.c:969, and B_THROW's reference to the slot at `lTop`, which PL_raise_exception checks first (pl-fli.c:4992):
+    # swipl 10.1.20 ends with an API error, the reference is out of range
     @test_throws AssertionError _vp_call(db, :vw3, 0)
     db2 = _vp_db()
     _rlines(db2, _R[_rf("vp_throw", _rv(70))])
-    @test_throws AssertionError _vp_call(db2, :vw1, 1)
+    said = system_text(() -> _vp_call(db2, :vw1, 1), db2.ld)
+    @test startswith(said, "API error: ") && endswith(said, " (out of range)")
 end
 
 @testset "T_SMALLINTW, T_TRY_SMALLINTW: the integer in its own word" begin
@@ -112,7 +117,8 @@ end
             pc += 1 + LK.codeTable(op).arguments
         end
     end
-    @test n_try >= 2 && n_one >= 2                    # the rows below run both
+    # swipl's clause of this trie (vm_list/1): t_try_smallint for 1, 2, -3 and 4, t_smallint for 5 and 6. The rows below run both.
+    @test (n_try, n_one) == (4, 2)
     after = _rlines(db, _R[_rf("vp_gen", _rv(70))])
     @test replace.(after, "vp_gen" => "vp_trie") == before
 end

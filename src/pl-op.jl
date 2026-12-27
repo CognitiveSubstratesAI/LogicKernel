@@ -91,7 +91,8 @@ function defOperator!(
             action = comma ? mk_sym(T, :modify) : mk_sym(T, :create)
             ld === nothing &&
                 error("defOperator!: an unforced definition needs the local data")
-            tr = new_term_ref(ld)
+            tr = PL_new_term_ref(ld)
+            tr == 0 && return false
             setSlotValue!(ld, tr + 1, name)                         # PL_put_atom(t, name)
             return PL_error(ld, "", 0, "", ERR_PERMISSION, action, mk_sym(T, :operator), tr)
         end
@@ -244,8 +245,9 @@ function pl_op3_va(
     ok, m = PL_strip_module(gd, ld, name, m, name)
     ok || return FFALSE
     if m == MODULE_system(gd).index
-        t = new_term_ref(ld)
-        a = new_term_ref(ld)
+        t = PL_new_term_ref(ld)
+        a = PL_new_term_ref(ld)
+        (t == 0 || a == 0) && return FFALSE
         PL_put_atom(ld, a, gd.modules[m].atom)             # PL_put_atom(a, m->name)
         PL_cons_functor(ld, t, _err_functor(ld, :(:), 2), a, name)  # (t, FUNCTOR_colon2, a, name)
         PL_error(
@@ -273,7 +275,7 @@ function pl_op3_va(
         return defOperator!(gd, ld, gd.modules[m], nm, t, Int16(p), false) ? FTRUE : FFALSE
     else
         l = PL_copy_term_ref(ld, name)
-        e = new_term_ref(ld)
+        e = PL_new_term_ref(ld)
         while PL_get_list_ex(ld, l, e, l)
             nm = PL_get_atom(ld, e)
             if nm === nothing

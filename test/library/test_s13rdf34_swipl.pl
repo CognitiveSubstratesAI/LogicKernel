@@ -54,13 +54,17 @@ ev(Mask, Goal, Es) :-
     retractall(seen(_)), rdf_monitor(mon, Mask), call(Goal), rdf_monitor(mon, [-all]),
     findall(E, seen(E), Es).
 mon(E) :- assertz(seen(E)).
+% rdf_gc/0 can return before the event of a literal is sent: the thread __rdf_GC may have taken the triple, and gc_hash_chain()
+% counts it (reclaimed_triples++) before free_triple() sends old_literal. So a row that wants the event waits for it (20 s at most).
+wait_seen(E) :- ( between(1, 200, _), ( seen(E) -> true ; sleep(0.1), fail ) -> true ; true ).
 mon2(E) :- assertz(seen(two(E))).
 
 t(t10, Ln) :- r(ev([], (rdf_assert(a,p,b,g:3), rdf_retractall(a,p,b)), Es), Es, Ln).
 t(t11, Ln) :- r(ev([-all, +retract], (rdf_assert(a,p,b), rdf_retractall(a,p,b)), Es), Es, Ln).
 t(t12, Ln) :- r((rdf_assert(a,p,b,g), ev([-all, +update], rdf_update(a,p,b, object(c)), Es)), Es, Ln).
 t(t13, Ln) :- r(ev([-all, +new_literal, +old_literal],
-                   (rdf_assert(a,p,literal(zq13)), rdf_retractall(a,p,_), rdf_gc), Es), Es, Ln).
+                   (rdf_assert(a,p,literal(zq13)), rdf_retractall(a,p,_), rdf_gc, wait_seen(old_literal(zq13))),
+                   Es), Es, Ln).
 t(t14, Ln) :- r(ev([-all, +transaction], rdf_transaction(rdf_assert(a,p,b), my_t), Es), Es, Ln).
 t(t15, Ln) :- r(ev([-all, +create_graph], (rdf_assert(a,p,b,g15), rdf_assert(a,p,c,g15)), Es), Es, Ln).
 t(t16, Ln) :- r((rdf_assert(a,p,b), ev([-all, +reset], rdf_reset_db, Es)), Es, Ln).

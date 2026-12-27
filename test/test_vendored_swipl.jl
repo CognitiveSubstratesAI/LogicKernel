@@ -65,7 +65,7 @@ function _vs_present()::Vector{String}
     return sort!(present)
 end
 
-@testset "vendor/swipl-devel is swipl-devel's app/, boot/ and library/ at the pinned commit, unchanged" begin
+@testset "vendor/swipl-devel is swipl-devel's app/, boot/, library/ and chosen tests/ at the pinned commit, unchanged" begin
     commit, upstream, generated = _vs_manifest()
     @test occursin(r"^[0-9a-f]{40}$", _vs_pin("commit"))
     @test commit == _vs_pin("commit")
@@ -77,6 +77,9 @@ end
     @test haskey(upstream, "boot/init.pl") && haskey(upstream, "boot/load.pl") &&
         haskey(upstream, "library/lists.pl")
     @test haskey(upstream, "LICENSE")
+    # tests/ is a choice of upstream's test files (tools/vendor_swipl.sh tests), not the whole tree
+    @test count(startswith("tests/"), keys(upstream)) == 24
+    @test haskey(upstream, "tests/thread/test_shared_dynamic.pl")
     @test sort!(collect(keys(generated))) == sort!([d * "/INDEX.pl" for d in _VS_INDEXED])
     @test isempty(intersect(keys(upstream), keys(generated)))
     all_blobs = merge(upstream, generated)
@@ -119,7 +122,7 @@ const _VS_UP = get(
 )
 const _VS_CI = get(ENV, "CI", "") == "true"
 if _VS_CI || isdir(joinpath(_VS_UP, ".git"))
-    @testset "the manifest is upstream's tree of app/, boot/, library/ and LICENSE at the pinned commit" begin
+    @testset "the manifest is upstream's tree of app/, boot/, library/, LICENSE and the chosen tests/ at the pinned commit" begin
         have_up = isdir(joinpath(_VS_UP, ".git"))
         have_up ||
             @error "test_vendored_swipl: CI must check out swipl-devel at the pinned " *
@@ -129,7 +132,10 @@ if _VS_CI || isdir(joinpath(_VS_UP, ".git"))
             pin = _vs_pin("commit")
             @test success(`git -C $_VS_UP cat-file -e $pin^\{commit\}`)
             _, upstream, generated = _vs_manifest()
-            listed = readlines(`git -C $_VS_UP ls-tree -r $pin app boot library LICENSE`)
+            chosen = sort!(filter(startswith("tests/"), collect(keys(upstream))))
+            listed = readlines(
+                `git -C $_VS_UP ls-tree -r $pin app boot library LICENSE $chosen`
+            )
             @test !isempty(listed)
             @test sort!(listed) ==
                 sort!(["100644 blob $id\t$rel" for (rel, id) in upstream])

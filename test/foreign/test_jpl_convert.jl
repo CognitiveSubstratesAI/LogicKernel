@@ -4,6 +4,7 @@
 # NOT RUN when written (edit-only): test_jpl_convert has no verdict.
 using Test, LogicKernel
 
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _JPCK = LogicKernel
 const _JPCT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
@@ -93,7 +94,7 @@ end
 
     # the <jref> blob (piece 3's jref_blob) and back
     r = _JPCK.PL_new_term_ref(ld)
-    @test _JPCK.jni_unify_iref(j, ld, r, 0x1234560)
+    @test _JPCK.jni_unify_iref(j, ld, r, Int(0x1234560))
     @test _JPCK.jni_term_to_ref(j, ld, r, env) === Ptr{Cvoid}(UInt(0x1234560))
     @test _JPCK.jni_term_to_jobject(j, ld, r, env) === Ptr{Cvoid}(UInt(0x1234560))
 

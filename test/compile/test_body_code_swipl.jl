@@ -1301,6 +1301,9 @@ const _BC_IS_CELLS = [
         _bconj(_bcq(_bv(1)), _bf("=", _bv(1), _bg(8388607))), "b_unify_vc"),
     ("= seen = 2^24-1", _bs("ub18"),
         _bconj(_bcq(_bv(1)), _bf("=", _bv(1), _bg(16777215))), "b_unify_var"),
+    # an integer between the two tagged ranges: a bignum under 8 mask bits (af9e2e7e), a tagged one under the 7 of 10.1.20
+    ("= seen = 2^55", _bs("ub19"),
+        _bconj(_bcq(_bv(1)), _bf("=", _bv(1), _bg(36028797018963968))), "b_unify_var"),
     (
         "= term = term",
         _bf("ub14", _bv(1)),
@@ -2251,7 +2254,9 @@ const _BC_DEC_DECOMPILED = Dict{String, String}(
         # pl-undo.c:42-52; the kernel keeps its term references on the global stack, so the cell sits below every later one),
         # so each name grows by 2 (internal identity, D-0083; measured by derivation from emptyStacks! in TX1-PINS: the cell at
         # position 1, the exception cells from 2).
-        @test cy[1][2:3] == ("_44", "_46")
+        # S13LVTR moved them from ("_44", "_46"): a new term reference is an unbound slot, no global cell, so the six cells that the
+        # references of emptyStacks and of this testset's earlier steps took are gone and each name shrinks by 12 (D-0083).
+        @test cy[1][2:3] == ("_32", "_34")
         if _BC_SWIPL_BIN !== nothing
             theirs = _bc_swipl([
                 "(assertz((cy :- q(Y, Z), r(Z, Y))), clause(cy, (q(A, B), _)), " *
@@ -3528,8 +3533,9 @@ end
     @test c[2] == "b_functor($(_hF("\$expr", 2)))" && c[3] == "b_argfirstvar(0)" &&
         c[4] == "b_atom(a:[97])" && c[5] == "b_pop"
     # a value SWI has no type for: an opaque B_ATOM literal, moved by L_ATOM with the same index
-    O = lk_term_type(Union{Int64, Bool})
-    # the unbooted database: a booted copy needs a payload that holds the boot files' floats, strings and big numbers
+    # payload: a Bool, a value of no Prolog type
+    O = lk_term_type(LK_PAYLOAD_OTHER)
+    # the unbooted database: only the compiler runs
     gd = LK.setupProlog(O)
     user = LK.MODULE_user(gd)
     po = LK.lookupProcedure(lk_sym(O, :po), 0, user)

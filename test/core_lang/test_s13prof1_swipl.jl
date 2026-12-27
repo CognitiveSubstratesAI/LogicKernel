@@ -162,6 +162,7 @@ end
     T = _PT
     _ptclean() do
         gd, ld = _ptenv(T)
+        LK.TLD_set_LD(nothing)                                  # `_ptenv` made this task the main thread
         @test LK.PL_thread_attach_engine(ld) >= 0
         e = LK.GLOBAL_LD()
         @test LK.activateProfiler(e, LK.PROF_WALL_EXACT)
@@ -178,6 +179,7 @@ end
     T = _PT
     _ptclean() do
         gd, ld = _ptenv(T)
+        LK.TLD_set_LD(nothing)                                  # `_ptenv` made this task the main thread
         @test LK.activateProfiler(ld, LK.PROF_WALL_EXACT)
         @test LK.PL_thread_attach_engine(ld) >= 0
         @test LK.PL_thread_destroy_engine()
@@ -207,11 +209,15 @@ end
     T = _PT
     _ptclean() do
         gd, ld = _ptenv(T)
+        LK.TLD_set_LD(nothing)                                  # `_ptenv` made this task the main thread
         gd.halt_exit = false
         e = LK.PL_create_engine(ld)
         @test e !== nothing
         @test LK.activateProfiler(e, LK.PROF_WALL_EXACT)
-        @test LK.PL_cleanup(gd, ld, 0 | LK.PL_CLEANUP_NO_CANCEL) == LK.PL_CLEANUP_SUCCESS
+        # `e` is an attached thread that runs nothing (PL_create_engine does not set is_engine): exitPrologThreads
+        # signals it, waits the grace time and gives up (pl-thread.c:1190-1214, :1378), so the memory is not
+        # reclaimed and the answer is PL_CLEANUP_FAILED (pl-init.c:1989, :2099)
+        @test LK.PL_cleanup(gd, ld, 0 | LK.PL_CLEANUP_NO_CANCEL) == LK.PL_CLEANUP_FAILED
         @test e.profile.active == LK.PROF_INACTIVE
         @test gd.profile.thread === nothing
     end

@@ -53,10 +53,14 @@ under 3 s (coverage 2.4 s: the ~2000 s the 9-table was derived from were inferen
 but shard 2 (jet_package: 272 s = 2.2 units) with 6 and shard 7 (call_path: 165 s = 1.3 units) with 7. Predicted job time
 (analysis + ~260 s of setup: the job minutes less the `unit` seconds of run 50815366652 are 225-305 s): ~68 min for every
 shard, 1 sd ~30 min, against 43.5-126 min for the 9 shards of run 50815366652.
+Shards 2 and 4 have 3 and 11, not 6 and 8 (2026-12-26): entries 5941 and 5942 are the run loop, `PL_next_solution_guarded`, on two term
+types, 1566 and 1843 s in run 51813203327, 4197 and 3983 s in run 51826313087, and stood both in shard 3 (67 to 149 min of the
+job's 180; the median shard 12). The boundary of shards 3 and 4 runs between them now;
+shards 5 to 18 and 1 keep their entries.
 """
 const LK_SA_ENTRY_WEIGHTS = Dict{Int, Vector{Int}}(
     9 => [5, 1, 5, 2, 5, 5, 5, 6, 6],
-    18 => [8, 6, 8, 8, 8, 8, 7, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8]
+    18 => [8, 3, 8, 11, 8, 8, 7, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8]
 )
 
 "Whether per-entry item `i` (1-based) is in static-analysis slice `kn = (k, n)`: the weighted cycle where `n` has one, else `lk_in_slice`."
@@ -66,6 +70,34 @@ function lk_in_sa_slice(i::Integer, kn::Tuple{Int, Int})::Bool
     r = (i - 1) % sum(w)
     lo = sum(@view w[1:(kn[1] - 1)])
     return lo <= r < lo + w[kn[1]]
+end
+
+"""
+THE FILES THAT RUN ON ONE TERM TYPE IN A CI FILE JOB (audit D-1700 item 4), by their name under `test/`. CI.yml's Pkg.test jobs
+(a file group, no LOGICKERNEL_TERM_ONLY) run every term type in one job, and three term types of such a file do not fit the
+job's 75 minutes; Evidence runs one job a type (LOGICKERNEL_TERM_ONLY) and so runs each of them on ALL types
+(test/test_gate_split.jl holds Evidence's `term` matrix equal to LK_TERM_IMPLS). The measurement of g1c_wiring is in the file's
+header. The other seven (audit D-1705 item 2) are the next slowest: 5329 s for three types in CI run 51712622773 (lane_d 1131,
+s13sigos 1011, body_code 706, s13cunix 650, alloc_gap 634, arith_curfn 606, analyse_variables 596).
+"""
+const LK_ONE_TYPE_IN_CI_FILE_JOBS = [
+    "core_lang/test_g1c_wiring_swipl.jl", "core_lang/test_lane_d_swipl.jl",
+    "library/test_s13sigos_swipl.jl", "compile/test_body_code_swipl.jl",
+    "library/test_s13cunix_swipl.jl", "core_lang/test_alloc_gap.jl",
+    "core_lang/test_arith_curfn_swipl.jl", "compile/test_analyse_variables_swipl.jl"
+]
+
+"""
+    lk_job_impls(file, impls, group, term_only) -> the implementations `file` (its name under test/) runs on in this job
+
+`group` is LOGICKERNEL_FILE_GROUP and `term_only` LOGICKERNEL_TERM_ONLY, each "" when unset. A CI file job (a group, no type)
+runs a file of `LK_ONE_TYPE_IN_CI_FILE_JOBS` on the first type alone; every other run keeps `impls`.
+"""
+function lk_job_impls(
+    file::AbstractString, impls, group::AbstractString, term_only::AbstractString
+)
+    one = !isempty(group) && isempty(term_only) && file in LK_ONE_TYPE_IN_CI_FILE_JOBS
+    return one ? (first(impls),) : impls
 end
 
 "Seconds per test file (relative to `test/`) from a `file<TAB>seconds` table, `#` lines skipped."

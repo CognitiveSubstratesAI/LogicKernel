@@ -19,7 +19,7 @@ MUTANTS = [
          old='        field.arg = 0\n',
          new='        field.arg = field.arg\n'),
     dict(id="S13TAB2-5 the key field is one less", file=F, targets=T,
-         old='table.keyfield >= 0 && return PL_unify_integer(ld, value, table.keyfield + 1)',
+         old='table.keyfield >= 0 &&\n                    return PL_unify_integer(ld, value, table.keyfield + 1)',
          new='table.keyfield >= 0 && return PL_unify_integer(ld, value, table.keyfield)'),
     dict(id="S13TAB2-6 the previous record starts at Here", file=F, targets=T,
          old='    s = start - 1\n    while s >= 0 && _tab_char(t, s) == er\n',

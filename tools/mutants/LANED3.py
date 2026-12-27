@@ -6,11 +6,12 @@
 # NOT LISTED: Sseek_null (no seek dispatch exists until S2b: nothing calls it).
 TL = ["test/core_lang/test_lane_d_swipl.jl"]
 TS = ["test/core_lang/test_lane_d_swipl.jl", "test/files/test_stream_swipl.jl", "test/files/test_open_close_swipl.jl"]
-TARGETS = TS
+M19 = "test/core_lang/test_s13mut19.jl"     # LD3-1: write/2 gives the stream a buffer, whose last flush is not checked
+TARGETS = TS + [M19]
 F = "src/os/pl-file.jl"
 S = "src/os/pl-stream.jl"
 MUTANTS = [
-    dict(id="LD3-1 a null stream accepts no byte: Swrite_null answers 0 (KILL: d098, d099)", file=F, targets=TL,
+    dict(id="LD3-1 a null stream accepts no byte: Swrite_null answers 0 (KILL: test_s13mut19.jl, a write without a buffer)", file=F, targets=[M19],
          old="Swrite_null(mem::Vector{UInt8}, from::Int, size::Int)::Int = size\n",
          new="Swrite_null(mem::Vector{UInt8}, from::Int, size::Int)::Int = 0\n"),
     dict(id="LD3-2 a null stream records no position (KILL: d098, d099, d103)", file=F, targets=TL,

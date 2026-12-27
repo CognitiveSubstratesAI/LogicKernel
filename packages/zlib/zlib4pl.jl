@@ -33,7 +33,7 @@
 # PORT: zlib4pl.c debuglevel as zlib_debuglevel
 # (upstream line 41)
 # DIVERGES: a `Ref`; `DEBUG(n, g)` is `zlib_debuglevel[] >= n && g`.
-"The `zdebug/1` level (zlib4pl.c `static int debuglevel`)."
+# The `zdebug/1` level (zlib4pl.c `static int debuglevel`).
 const zlib_debuglevel = Ref{Int}(0)
 
 # PORT: zlib4pl.c BUFSIZE as Z_BUFSIZE
@@ -373,7 +373,7 @@ function Sfilter_close(ctx::ZContext)::Int
     parent = ctx.stream
     zlib_debuglevel[] >= 1 && _zdprintf(ctx, "zclose() ...\n")
 
-    rc::Int
+    local rc::Int
     if (parent.flags & SIO_INPUT) != 0                      # 356
         if ctx.initialized                                  # 357
             rc = zlib_inflate_end!(ctx.zstate)              # 358

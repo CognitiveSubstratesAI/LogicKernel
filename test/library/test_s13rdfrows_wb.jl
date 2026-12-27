@@ -84,7 +84,7 @@ end
     @test occursin("type_error", ball) && occursin("iri", ball)
     v = LK.PL_new_term_ref(ld)
     @test LK.get_iri_ex(ld, db, v) === nothing                  # a variable is no IRI
-    @test occursin("type_error", _rdfrw_ball(ld))
+    @test occursin("instantiation_error", _rdfrw_ball(ld))
 end
 
 @testset "s13rdfrows: get_resource_or_var_ex" begin

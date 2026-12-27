@@ -4,14 +4,14 @@
 # `Term` with four subtypes makes every walk dispatch at runtime and boxes every element of a
 # `Vector{Term}`. `Term{G}` is concrete for every grounded payload type `G`, so the interface
 # functions compile to field reads. `G` is a type PARAMETER, not `Any`: a payload set is named
-# explicitly — `Term{Float64}`, `Term{Union{Int64, Float64, String}}` ([`DefaultTerm`](@ref)),
-# `Term{Vector{Float64}}`.
+# explicitly — `Term{Float64}`, `Term{Union{Int64, Float64, String}}`, `Term{Vector{Float64}}`, the five
+# types of [`DefaultTerm`](@ref).
 
 """
     Term{G}
 
 The default term type: one concrete struct with a [`Kind`](@ref) tag, whose grounded values are of
-type `G` (a concrete type or a small `Union`). Build terms with [`sym_term`](@ref),
+type `G` (a concrete type or a `Union` of a few). Build terms with [`sym_term`](@ref),
 [`gnd_term`](@ref), [`mk_var`](@ref) and [`mk_expr`](@ref); read them through the term interface.
 
 `==` and `hash` follow IDENTITY in the standard order ([`compareStandard`](@ref) `== 0`), and so does
@@ -32,10 +32,23 @@ end
 """
     DefaultTerm
 
-`Term{Union{Int64, Float64, String}}` — integers, floats and strings, the atomic values every
-Prolog has. A small enough union that the compiler keeps every field access branch-free.
+`Term{Union{Int64, Float64, String, BigInt, Rational{BigInt}}}` — the numbers and strings SWI-Prolog
+has: integers without a bound (`2**100`), rationals (`1r3`), floats and strings.
 """
-const DefaultTerm = Term{Union{Int64, Float64, String}}
+const DefaultTerm = Term{Union{Int64, Float64, String, BigInt, Rational{BigInt}}}
+
+# HOW `gval::Union{Nothing, G}` IS STORED AND READ (T1).
+#   * Storage. A union field is stored inline only when every member is an isbits type (Julia manual, devdocs
+#     "isbits Union Optimizations"). `String` is not one, nor are `BigInt` and `Rational{BigInt}`, so the field is a
+#     reference to a boxed value, with three payload types as with five: `BigInt` and `Rational{BigInt}` change no layout.
+#   * Reading. `t.gval` has the type `Union{Nothing, G}`, `gnd_value(t)` the type `G`. `v isa X` narrows a union of any
+#     size (Compiler/src/abstractinterpretation.jl `isa_condition`), so an accessor that only asks `isa` needs nothing.
+#   * Calling. A call with union arguments is resolved per member only while the PRODUCT of the members of all its
+#     arguments is at most `max_union_splitting` = 4 (Compiler/src/types.jl; typeutils.jl `unionsplitcost`); past it the
+#     call is a run-time dispatch. Three payload types and `Nothing` are 4; five and `Nothing` are 6, and the four number
+#     types against themselves 16. So a value is never passed on whole: `v isa Real` separates the four number types
+#     from `Nothing` and `String`, and a comparison of two values fixes one of them first (`_compare_number_with`,
+#     `_compare_other`).
 
 "The seed integers key with, so an integer and the float of the same value key apart."
 const _INTEGER_KEY_SEED = UInt(0x5d1e9f6b3c2a8471)
@@ -166,7 +179,7 @@ mk_gnd(
     gnd_term(Term{G}, BigInt(v))
 
 # Whether `Term{G}` can hold a value of type `X` (`mk_gnd`'s method exists): a compile-time
-# constant, so a caller's branch on it is folded (src/pl-gmp.jl, the interim for the user's Q-AR1).
+# constant, so a caller's branch on it is folded (src/pl-gmp.jl `_put_big`).
 _holds_payload(::Type{Term{G}}, ::Type{X}) where {G, X} = X <: G
 mk_reserved_symbol(::Type{Term{G}}, name::Symbol) where {G} =
     Term{G}(
@@ -391,13 +404,21 @@ function _compare_numbers(x::Real, y::Real)::Int
     return typeof(x) === typeof(y) ? CMP_EQUAL : _cmp_types(typeof(x), typeof(y))
 end
 
+# FUNCTION BARRIER, as `_compare_other`: four number types against four are 16 combinations. `x` is one type here, so
+# the call below has the four of `y` only. Both terms have the rank of a number, so `y` is a `Real`.
+function _compare_number_with(x::Real, b::Term)::Int
+    y = b.gval
+    y isa Real || return _compare_other(x, b)
+    return _compare_numbers(x, y)
+end
+
 function _compare_strings(x::AbstractString, y::AbstractString)::Int
     c = compareStrings(x, y)
     c != CMP_EQUAL && return c
     return typeof(x) === typeof(y) ? CMP_EQUAL : _cmp_types(typeof(x), typeof(y))
 end
 
-# FUNCTION BARRIER: `x == y` on two `Union{Nothing, G…}` values is a 4×4 = 16-way call — past the
+# FUNCTION BARRIER: `x == y` on two `Union{Nothing, G…}` values is a 6×6 = 36-way call — past the
 # compiler's union-splitting limit (4). One union value plus the other TERM, so `y isa X` narrows `y`
 # to the now-concrete type of `x` and every call below is static (JET enforces it).
 function _compare_other(x::X, b::Term)::Int where {X}
@@ -438,16 +459,22 @@ function atomic_compare(a::Term{G}, b::Term{G})::Int where {G}
         return compareAtoms(a.name, a.reserved, b.name, b.reserved)
     end
     x, y = a.gval, b.gval
-    if ra == _RANK_NUMBER && x isa Real && y isa Real
-        return _compare_numbers(x, y)
+    if ra == _RANK_NUMBER && x isa Real
+        return _compare_number_with(x, b)
     elseif ra == _RANK_STRING && x isa AbstractString && y isa AbstractString
         return _compare_strings(x, y)
     end
+    x isa Real && return _compare_other(x, b)          # the same call twice: at most four types of `x` in each
     return _compare_other(x, b)
 end
 
 # ── Base: identity, hashing, printing ────────────────────────────────────────────────────────────
 Base.:(==)(a::Term{G}, b::Term{G}) where {G} = compareStandard(a, b, true) == CMP_EQUAL
+
+# A host value's part of a term's hash. Every integer type hashes alike, as `==` has one integer type: `DefaultTerm`
+# holds 5 as an `Int64` or as a `BigInt`.
+_gnd_hash(v, h::UInt)::UInt =
+    v isa Integer && !(v isa Bool) ? hash(v, hash(Integer, h)) : hash(v, hash(typeof(v), h))
 
 function Base.hash(t::Term, h::UInt)::UInt
     h = hash(t.kind, h)
@@ -455,7 +482,8 @@ function Base.hash(t::Term, h::UInt)::UInt
         return hash(t.key, h)
     elseif t.kind === GND
         v = t.gval
-        return hash(v, hash(typeof(v), h))
+        v isa Real && return _gnd_hash(v, h)           # the same call twice: at most four types of `v` in each
+        return _gnd_hash(v, h)
     end
     for c in t.children
         h = hash(c, h)
@@ -475,7 +503,8 @@ function Base.show(io::IO, t::Term)
             !t.reserved && t.name === NIL_NAME ? print(io, "'[]'") : print(io, sym_text(t))
         end
     elseif t.kind === GND
-        show(io, t.gval)
+        v = t.gval
+        v isa Real ? show(io, v) : show(io, v)         # the same call twice: at most four types of `v` in each
     else
         print(io, "(")
         for (i, c) in enumerate(t.children)

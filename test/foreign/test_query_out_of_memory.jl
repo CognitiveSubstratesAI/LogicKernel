@@ -23,6 +23,7 @@ function Base.isequal(a::_HostEq, b::_HostEq)::Bool
     return true
 end
 
+# payload: the host value whose equality throws
 const _M = lk_term_type(Union{Int64, Float64, String, _HostEq})
 _ms(x) = lk_sym(_M, Symbol(x))
 _mg(v) = lk_gnd(_M, v)
@@ -103,4 +104,33 @@ end
         # after an error raised at this point, the engine takes the next query
         @test _mrc(p, quiet, quiet) == LK.PL_S_LAST
     end
+end
+
+@testset "the query's goal is watched: its cleanup runs, the host gets the step's own error" begin
+    # setup_call_cleanup/3 itself is the query's goal, as in with_output_to/2's call-back: the handler's foreign frame opens right above
+    # the query's frame, under the frames of the step that was cut
+    db, eq, _, _ = _mdb()
+    ld = db.ld
+    done = ix_pred(_M, :ocdone, 0; dynamic=true, db=db)
+    scc = LK.isCurrentProcedure(
+        sym_key(_ms("setup_call_cleanup")), 3, LK.MODULE_system(db.gd)
+    )
+    p = IxPred{_M}(db, scc, scc.definition, true)
+    # the throwing goal has a predicate of its own: the term type that shares ground compounds compares a new one with
+    # those of the same name that hold host values, so a second `oomeq` would raise here, while the test builds it
+    X = _mv(1)
+    ix_assertz!(ix_pred(_M, :oomeqloud, 2; db=db), _mf("oomeqloud", X, X))
+    goal(v) = _mf(v ? "oomeqloud" : "oomeq", _mg(_HostEq(v)), _mg(_HostEq(v)))
+    cleanup = _mf("assertz", _ms("ocdone"))
+    @test _mrc(p, _ms("true"), goal(false), cleanup) == LK.PL_S_LAST
+    @test done.def.impl_clauses.number_of_clauses == 1       # the control: the cleanup of a goal that ends
+    got, qid, fid = _mfirst(
+        p, LK.PL_Q_NORMAL | LK.PL_Q_EXT_STATUS, _ms("true"), goal(true), cleanup
+    )
+    @test got isa OutOfMemoryError
+    @test done.def.impl_clauses.number_of_clauses == 2
+    @test ld.query == 0 && ld.nqueries == 0 && ld.lTop == qid
+    @test ld.environment_frame == 0
+    LK.PL_close_foreign_frame(ld, fid)
+    @test _mrc(eq, _mg(_HostEq(false)), _mg(_HostEq(false))) == LK.PL_S_LAST
 end

@@ -473,7 +473,7 @@ function add_text(w::Vector{UInt32}, t::rdf_text)::Vector{UInt32}
 end
 
 # PORT: rdf_db.c expand_prefix
-"The atom of the IRI of `alias:loc`, or 0 (rdf_db.c)."
+"The atom of the IRI of `alias:loc` with a reference, which its callers do not give back, or 0 (rdf_db.c)."
 function expand_prefix(ld::PL_local_data, db::rdf_db, alias::word, loc::word)::word
     p = lookup_prefix(ld, db, alias)
 
@@ -488,7 +488,9 @@ function expand_prefix(ld::PL_local_data, db::rdf_db, alias::word, loc::word)::w
             copyto!(a, 1, p.uri.text.bytes, 1, p.uri.text.length)
             copyto!(a, p.uri.text.length + 1, ai.text.bytes, 1, ai.text.length)
 
-            return _atom_word!(ld, PL_new_atom_nchars(ld, len, a))
+            uri = _atom_word!(ld, PL_new_atom_nchars(ld, len, a))
+            PL_register_atom(ld.atoms, uri)                     # PL_new_atom_nchars' reference
+            return uri
         else
             len = ai.text.length + p.uri.text.length
             len == 0 && return word(0)
@@ -496,8 +498,11 @@ function expand_prefix(ld::PL_local_data, db::rdf_db, alias::word, loc::word)::w
             add_text(w, p.uri.text)
             add_text(w, ai.text)
 
-            uri = PL_new_atom_wchars(ld, len, w)
-            return uri === nothing ? word(0) : _atom_word!(ld, uri)
+            iri = PL_new_atom_wchars(ld, len, w)
+            iri === nothing && return word(0)
+            uri = _atom_word!(ld, iri)
+            PL_register_atom(ld.atoms, uri)                     # PL_new_atom_wchars' reference
+            return uri
         end
     end
 
@@ -1715,6 +1720,9 @@ function isSubPropertyOf(
         end
 
         made = create_reachability_matrix(ld, db, pc, q)
+        # assert(alive_lifespan(q, &rm->lifespan)): from debug level 2 on the call writes its line
+        alive_lifespan(db, q, made.lifespan) ||
+            throw(ErrorException("isSubPropertyOf: the new matrix is not alive"))
         return testbit(made.matrix, sub_label, p_label)
     end
 
@@ -1840,7 +1848,8 @@ function check_predicate_cloud(
         p = c.members[i]
 
         if p.label != i - 1
-            _rdf_dprintf(ld, "Wrong label for %s (%d != %d\n", pname(ld, p), i - 1, p.label)
+            _rdf_dprintf(ld, "Wrong label for %s (%d != %d\n", pname(ld, p), i - 1,
+                Int(p.label))
             errors += 1
         end
         if p.hash != c.hash

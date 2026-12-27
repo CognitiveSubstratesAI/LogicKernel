@@ -10,7 +10,7 @@ using LogicKernel
 const LK = LogicKernel
 # TERM TYPES PER CHUNK: ALL — a raising hook during the atom collection: src/pl-atom.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _GCRT = lk_term_type(Union{Int64, Float64, String, BigInt})
+const _GCRT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "Three atoms of a fresh table that nothing holds, in the order the sweep meets them."
 function _gcr_three()
@@ -62,7 +62,8 @@ end
 "Whether the atom of the word `w` is still the one named `name`."
 function _gcr_alive(ld, w::UInt64, name::String)::Bool
     a = LK.fetchAtomArray(ld.atoms, LK.indexAtom(w))
-    return LK.ATOM_IS_VALID(@atomic a.references) && String(copy(a.name)) == name
+    LK.ATOM_IS_VALID(@atomic a.references) || return false
+    return String(a.name[1:(a.length)]) == name             # without the padding of lookupBlob
 end
 
 @testset "pl_garbage_collect_atoms: a hook that raises on the first of three atoms" begin
@@ -73,6 +74,7 @@ end
     names = ["lk_gcraise_a", "lk_gcraise_b", "lk_gcraise_c"]
     w = map(n -> LK._atom_word!(ld, lk_sym(_GCRT, Symbol(n))), names)
     @test issorted(map(LK.indexAtom, w))
+    @atomic ld.atoms_unregistering = 0                  # the engine protects the atom it looked up last
     _GCR_RAISE[] = w[1]
     LK.PL_agc_hook(atoms, @cfunction(_gcr_hook, Cint, (UInt64,)))
     generation = @atomic atoms.freed_generation
@@ -83,7 +85,7 @@ end
     @test atoms.gc == 1 && atoms.collected >= 2
     @test (@atomic atoms.freed_generation) == generation + 1          # the word caches are told
     @test !(@atomic atoms.gc_active) && !ld.atoms_gc_active && !(@atomic atoms.rehashing)
-    @test !LK.holdsLock(gd, LK.L_REHASH_ATOMS)
+    @test lk_lock_free(gd, LK.L_REHASH_ATOMS)
     @test ld.exception_term == 0
 
     _GCR_RAISE[] = 0

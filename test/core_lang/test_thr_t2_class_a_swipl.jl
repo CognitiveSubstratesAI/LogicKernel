@@ -85,7 +85,7 @@ end
     @test gd.statistics_threads_created == 1
     @test ld.thread_info === info                                   # LD->thread.info
     @test LK.PL_thread_self(ld) == 1
-    @test !LK.holdsLock(gd, LK.L_THREAD)
+    @test lk_lock_free(gd, LK.L_THREAD)
 end
 
 @testset "THR-T2 r02: the status table and initPrologThreads! twice (pl-thread.h:85-98, pl-thread.c:1002)" begin
@@ -105,7 +105,7 @@ end
     @test gd.thread.infos[1] === info
     @test length(gd.thread.infos) == 2 && gd.thread.highest_allocated == 2
     @test gd.thread.thread_table == Dict{UInt64, Int}(_key(:main) => 1)
-    @test !LK.holdsLock(gd, LK.L_THREAD)
+    @test lk_lock_free(gd, LK.L_THREAD)
 end
 
 @testset "THR-T2 r03: alloc_thread (pl-thread.c:1693-1730)" begin
@@ -126,7 +126,7 @@ end
     i3 = LK.alloc_thread(gd)
     @test i3.pl_tid == 3 && ts.infos[3] === i3 && ts.highest_id == 3 && ts.peak_id == 3
     @test gd.statistics_threads_created == 3
-    @test !LK.holdsLock(gd, LK.L_THREAD)
+    @test lk_lock_free(gd, LK.L_THREAD)
 end
 
 @testset "THR-T2 r04: free_thread_info: slots, highest_id, the free list (pl-thread.c:2793-2850)" begin
@@ -159,7 +159,7 @@ end
         ts.peak_id == 5
     @test length(ts.infos) == 5 && ts.thread_max == 8
     @test gd.statistics_threads_created == 8                        # the counter counts every start
-    @test !LK.holdsLock(gd, LK.L_THREAD)
+    @test lk_lock_free(gd, LK.L_THREAD)
 end
 
 @testset "THR-T2 r05: aliasThread!, unalias, a taken name (pl-thread.c:1398-1427, 2830-2840)" begin
@@ -176,7 +176,7 @@ end
     @test i3.alias === nothing && length(ts.thread_table) == 2
     @test !LK.aliasThread!(ld, 3, _sym(:thread), _sym(:main))
     @test _formal(ld) == ["permission_error", "create", "thread", "main"]
-    @test !LK.holdsLock(gd, LK.L_THREAD)                            # released on the error path
+    @test lk_lock_free(gd, LK.L_THREAD)                            # released on the error path
     # unalias: the alias leaves the table; a record with no alias changes nothing
     LK.unalias_thread!(gd, i3)
     @test length(ts.thread_table) == 2

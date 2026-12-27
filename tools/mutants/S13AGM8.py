@@ -15,7 +15,9 @@ TARGETS = ['test/core_lang/test_s13agm8_wb.jl', 'test/core_lang/test_qlf2_classa
            'test/core_lang/test_qlfb9_load.jl', 'test/core_lang/test_tty_swipl.jl',
            'test/core_lang/test_tabling_idg_swipl.jl', 'test/core_lang/test_s13agm1_swipl.jl', 'test/core_lang/test_s13agm2.jl',
            'test/core_lang/test_s13agrec_swipl.jl', 'test/core_lang/test_prolog_flag_swipl.jl',
-           'test/core_lang/test_set_flag_swipl.jl', 'test/core_lang/test_top1_prompt_swipl.jl']
+           'test/core_lang/test_set_flag_swipl.jl', 'test/core_lang/test_top1_prompt_swipl.jl',
+           'test/core_lang/test_s13mut14.jl']
+M14 = ['test/core_lang/test_s13mut14.jl']            # a row of its own (S13MUT14)
 MUTANTS = [
     dict(id='S13AGM8-X1 the first block keeps its atoms', file=QL,
          old='    for w in t.preallocated\n        isAtomW(w) && PL_unregister_atom(ld.atoms, w, ld)\n    end\n', new=''),
@@ -38,7 +40,7 @@ MUTANTS = [
          old='    rec = compileTermToHeap(ld, msg, R_NOLOCK)\n    return thread_message{T}(', new='    rec = compileTermToHeap(ld, msg, UInt32(0))\n    return thread_message{T}('),
     dict(id='S13AGM9-C1 a record list takes no reference on its key', file=RC,
          old='    isAtomW(key) && PL_register_atom(gd.atoms, key)             # if ( isAtom(key) ) PL_register_atom(key)\n', new=''),
-    dict(id='S13AGM9-C2 prompt/2 takes no reference on the new prompt', file=FI,
+    dict(id='S13AGM9-C2 prompt/2 takes no reference on the new prompt', file=FI, targets=M14,
          old='    ld.prompt_current = a\n    PL_register_atom(ld, a)\n', new='    ld.prompt_current = a\n'),
     dict(id='S13AGM9-C3 prompt1 takes no reference on the new prompt', file=FI,
          old='        ld.prompt_first = prompt\n        PL_register_atom(ld, prompt)\n', new='        ld.prompt_first = prompt\n'),

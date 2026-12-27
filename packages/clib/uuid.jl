@@ -5,13 +5,13 @@
 #
 # S13CSTRI (packages/clib/uuid.c): `ossp_uuid/2` over the OSSP uuid library, registered by `install_uuid` when
 # `use_foreign_library(foreign(uuid))` runs (src/pl-load.jl). library(uuid) (uuid.pl, copied as is) asks for it with
-# `load_foreign_library/1`, which in this kernel reaches no static extension, so the library takes its Prolog
-# version 4 alternative, as a swipl built without OSSP uuid does.
+# `load_foreign_library/1` and takes its Prolog version 4 alternative where that fails, as on a system without OSSP uuid.
 #
 # DIVERGES (named once here, cited by the functions):
 #   (1) the predicate uses the `PL_FA_VARARGS` convention (`t0, ac, ctx`) where upstream registers flags 0;
 #   (2) the library is reached by the static-extension route, not by a shared object;
-#   (3) libossp-uuid is opened at call time, not linked: a system without it gets a named refusal;
+#   (3) libossp-uuid is not linked: `open_shared_object/2` and `install_uuid` ask for it, and a system without it gets the
+#       `shared_object(open, Msg)` upstream's object gives there (`_static_extension_linked`, src/pl-load.jl);
 #   (4) the constants of <ossp/uuid.h> are written here.
 
 # ORIGINAL (S13CSTRI): <ossp/uuid.h>'s library name and constants (DIVERGES (4)).
@@ -73,19 +73,11 @@ end
 
 # PORT: uuid.c pl_uuid as pl_uuid2_va
 # (PL_register_foreign("ossp_uuid", 2, pl_uuid, 0))
-# DIVERGES: (1) varargs; (3) refused when libossp-uuid cannot be opened.
+# DIVERGES: (1) varargs.
 "`ossp_uuid(-UUID, +Options)`: a new UUID as `Options` ask (uuid.c)."
 function pl_uuid2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    if Base.Libc.Libdl.dlopen(_OSSP_UUID; throw_error=false) === nothing
-        throw(
-            NotPortedError{T}(
-                mk_sym(T, :ossp_uuid), "ossp_uuid/2 (uuid.c pl_uuid)",
-                "S13CSTRI: libossp-uuid.so.16 cannot be opened"
-            )
-        )
-    end
     UUID = PL__t0
     options = PL__t0 + 1
     mode = UUID_MAKE_V1
@@ -177,7 +169,7 @@ function pl_uuid2_va(
         urc != UUID_RC_OK && return _uuid_warning(ld, "export", urc) ? FTRUE : FFALSE
         rc = PL_unify_chars(ld, UUID, Int(PL_ATOM | REP_ISO_LATIN_1), -1, buf)
     else
-        tmp = new_term_ref(ld)
+        tmp = PL_new_term_ref(ld)
         urc, buf = _uuid_export(uuid, UUID_FMT_SIV, UUID_LEN_SIV)
         urc != UUID_RC_OK && return _uuid_warning(ld, "export", urc) ? FTRUE : FFALSE
         rc = PL_chars_to_term(ld, buf, tmp) && PL_unify(ld, UUID, tmp)
@@ -201,6 +193,10 @@ const clib_uuid_extension = (
 function install_uuid(
     gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
 )::Nothing where {T}
+    if !_static_extension_linked("uuid")                # DIVERGES: (3)
+        PL_shared_object_op_error(ld, :open, PL_dlerror())
+        return nothing
+    end
     for (k, e) in enumerate(clib_uuid_extension)
         bindForeign!(gd, ld, m, e.predicate_name, e.arity, _EXT_UUID_FIRST + k, e.flags)
     end

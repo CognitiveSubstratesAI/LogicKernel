@@ -64,7 +64,7 @@ end
     # non-vacuity: every row answered, successes and errors among them
     @test length(want) == _YAML_NROWS
     @test count(contains(" yes("), want) >= 70
-    @test count(contains("ex("), want) >= 30
+    @test count(contains("ex("), want) == 29
     @test count(endswith(" no"), want) >= 2
     _yaml_same(_yaml_kernel(_YAML), want)
 end

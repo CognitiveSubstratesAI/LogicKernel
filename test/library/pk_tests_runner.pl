@@ -12,6 +12,30 @@ pk_has_units :-
     plunit:current_test_unit(_, _),
     !.
 
+% plunit clears its facts at the end of a run (its option cleanup is true) and before that prints its summary as a silent message
+% (plunit.pl report/2): the number of passed tests of the last run is read there.
+:- dynamic pk_passed_last/1.
+:- multifile user:message_hook/3.
+
+user:message_hook(plunit(Summary), silent, _) :-
+    is_dict(Summary),
+    get_dict(passed, Summary, Passed),
+    retractall(pk_passed_last(_)),
+    assertz(pk_passed_last(Passed)),
+    fail.
+
+% the last run of plunit passed Count tests.
+pk_passed(Count) :-
+    (   pk_passed_last(Passed)
+    ->  true
+    ;   Passed = 0
+    ),
+    (   Passed =:= Count
+    ->  true
+    ;   format(user_error, 'plunit: ~D tests passed, not ~D~n', [Passed, Count]),
+        fail
+    ).
+
 % test_con.pl reports its failures and counts its passes in test_con:passed/1; all 26 of its cases are expected.
 pk_con_all_passed :-
     findall(x, test_con:passed(_), Passed),

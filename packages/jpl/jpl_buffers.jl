@@ -247,9 +247,9 @@ end
 
 # ORIGINAL (S13JPL4): C's converters write through the pointer and answer success (difference (2)).
 "Store a converted value at `p`; false where the conversion gave `nothing`."
-function _jni_store(p::Ptr{Cvoid}, v::Union{Nothing, V})::foreign_t where {V}
+function _jni_store(p::Ptr{Cvoid}, v)::foreign_t
     v === nothing && return FFALSE
-    unsafe_store!(Ptr{V}(p), v)
+    unsafe_store!(Ptr{typeof(v)}(p), v)
     return FTRUE
 end
 
@@ -305,7 +305,8 @@ function jni_alloc_buffer_plc(
     ((xc >= JNI_XPUT_BOOLEAN && xc <= JNI_XPUT_DOUBLE) || xc == JNI_XPUT_JVALUE) ||
         return FFALSE
     len = PL_get_integer(ld, tlen)
-    (len !== nothing && len >= 0) || return FFALSE
+    len === nothing && return FFALSE
+    len >= 0 || return FFALSE
     bp = Libc.malloc((len == 0 ? 1 : len) * jni_size[xc + 1])   # avoid (unsafe) malloc(0)
     bp == C_NULL && return FFALSE
     PL_unify_pointer(ld, tbp, reinterpret(Int, bp)) && return FTRUE

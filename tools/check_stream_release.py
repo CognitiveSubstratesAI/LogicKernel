@@ -22,11 +22,15 @@ WRAPPERS = (
     "PL_acquire_stream", "PL_current_input", "PL_current_output",
     "getTextOutputStream", "getBinaryOutputStream", "getTextInputStream", "getBinaryInputStream",
     "getStreamWithPosition", "getRepositionableStream", "name_to_stream", "prop_get_stream",
+    # packages: the stream and its context, both for the caller (cgi_stream.c:224, websocket.c:191, ssl4pl.c:4317)
+    "get_cgi_stream", "get_ws_stream", "get_ssl_stream",
 )
 # the calls that release it (`do_close` closes it: S__close removes the locks)
 RELEASERS = (
     "releaseStream", "releaseStreamErr", "streamStatus", "PL_release_stream",
     "PL_release_stream_noerror", "Sunlock", "do_close", "closeStream",
+    "silent_release_stream",        # packages/http/cgi_stream.jl, as cgi_stream.c
+    "PlStream_release",             # packages/cpp/SWI-cpp2.jl: `~PlStream`
 )
 # (file, function) -> (findings expected, why the C keeps the stream there). The count keeps a new path from
 # hiding behind an old row.
@@ -49,8 +53,30 @@ EXCEPTIONS = {
     ("src/os/pl-file.jl", "get_nonblank"): (1, "pl-file.c:3535 TRY returns"),
     ("src/os/pl-file.jl", "copy_stream_data"): (2, "pl-file.c:6317 returns on a bad length"),
     ("src/os/pl-file.jl", "pl_set_stream2_va"): (2, "pl-file.c set_stream releases only `if lock`"),
+    ("src/os/pl-file.jl", "pl_set_stream_position2_va"): (1, "pl-file.c:5638 returns after the seek fails"),
     ("src/pl-write.jl", "put_token"): (3, "pl-write.c:3236 returns"),
     ("src/pl-write.jl", "put_quoted_codes"): (4, "pl-write.c:3296-3303 returns"),
+    # packages: the object made from the stream keeps it, also when a later option is refused
+    ("packages/archive/archive4pl.jl", "pl_archive_open_stream4_va"): (5, "archive4pl.c:775 ar->data keeps the stream"),
+    ("packages/semweb/turtle.jl", "pl_create_turtle_parser3_va"): (13, "turtle.c:3153-3232 the parser keeps the stream"),
+    # packages: a return path on which the C has no release either
+    ("packages/cpp/test_ffi.jl", "pl_w_atom_ffi2_va"): (2, "test_ffi.c:145, :151 return"),
+    ("packages/cpp/test_ffi.jl", "pl_atom_ffi2_va"): (2, "test_ffi.c:162, :168 return"),
+    ("packages/http/cgi_stream.jl", "pl_cgi_open4_va"): (1, "cgi_stream.c:781 returns"),
+    ("packages/http/cgi_stream.jl", "pl_cgi_set2_va"): (1, "cgi_stream.c:392 returns"),
+    ("packages/http/websocket.jl", "pl_ws_start_message3_va"): (1, "websocket.c:729 ws_send/1 releases it"),
+    ("packages/http/websocket.jl", "pl_ws_read_header3_va"): (1, "websocket.c:863 `PL_unify_atom && PL_release_stream`"),
+    ("packages/http/multipart.jl", "pl_multipart_open3_va"): (2, "multipart.c:332, :334 return"),
+    ("packages/http/multipart.jl", "pl_multipart_open_next1_va"): (3, "multipart.c:358, :361, :363 return"),
+    ("packages/http/stream_range.jl", "pl_stream_range_open3_va"): (1, "stream_range.c:275 returns"),
+    ("packages/json/json.jl", "pl_json_read_number3_va"): (1, "json.c:122 returns"),
+    ("packages/pcre/pcre4pl.jl", "re_portray_"): (2, "pcre4pl.c:1372 PL_get_stream, then PL_acquire_stream"),
+    ("packages/pcre/pcre4pl.jl", "re_portray_match_options_"): (2, "pcre4pl.c:1514 PL_get_stream, then PL_acquire_stream"),
+    ("packages/semweb/ntriples.jl", "read_ntuple"): (1, "ntriples.c:824 returns"),
+    ("packages/semweb/rdf_db_save.jl", "rdf_save_db"): (5, "rdf_db.c:5534-5546 has no release"),
+    ("packages/sgml/sgml2pl.jl", "pl_sgml_parse2_va"): (16, "sgml2pl.c:2030-2133 an option error returns"),
+    ("packages/yaml/yaml4pl.jl", "pl_yaml_parse_stream2_va"): (1, "yaml4pl.c:732 `rc && PL_release_stream`"),
+    ("packages/zlib/zlib4pl.jl", "pl_zopen3_va"): (1, "zlib4pl.c:467 returns"),
 }
 
 ACQUIRE = re.compile(r"(?<![\w.])(%s)\(" % "|".join(WRAPPERS))
@@ -111,7 +137,7 @@ def statements(src):
                 buf += " " if ch == "\n" else ch
 
 
-OPENERS = re.compile(r"^(?:(?:Base\.)?@[\w.]+\s+(?::\w+\s+)?)*(function|macro|if|for|while|try|let|begin|quote|struct|mutable struct|module)\b")
+OPENERS = re.compile(r"^(?:(?:Base\.)?@lock\s+[\w.\[\]]+\s+|(?:Base\.)?@[\w.]+\s+(?::\w+\s+)?)*(function|macro|if|for|while|try|let|begin|quote|struct|mutable struct|module)\b")
 
 
 def parse(stmts):
@@ -182,6 +208,14 @@ def call_args(expr, open_at):
     return expr[open_at + 1:], len(expr)
 
 
+def drop(state, names):
+    """`state` without the streams `names`, each by itself or through a second name (`release = in`)."""
+    names = set(names)
+    while more := {y for x, y in (a for a in state if isinstance(a, tuple)) if x in names} - names:
+        names |= more
+    return frozenset(v for v in state if (v[1] if isinstance(v, tuple) else v) not in names)
+
+
 def outer_parens(e):
     return e.startswith("(") and call_args(e, 0)[1] == len(e)
 
@@ -204,7 +238,7 @@ class Walk:
             if not ACQUIRE.search(args):
                 released |= {a.split("::")[0].strip() for a in split_top(args, ",")}
             e = e[:m.start()] + "released" + e[end:]        # an inline get is consumed here
-        states = {s - released for s in states}
+        states = {drop(s, released) for s in states}
         for m in ACQUIRE.finditer(e):
             args, _ = call_args(e, m.end() - 1)
             if "SH_UNLOCKED" in args:
@@ -218,7 +252,7 @@ class Walk:
     def ret(self, value, states, line):
         value = value.split("::")[0].strip()
         for s in states:
-            held = set(s)
+            held = {v for v in s if isinstance(v, str)}
             if self.name in WRAPPERS:
                 held = set()                                # the caller gets the stream
             for v in sorted(held):
@@ -243,8 +277,18 @@ class Walk:
                 self.loops[-1] |= states
             return set(), set()
         if m := re.match(r"^(?:local\s+|global\s+)?([A-Za-z_]\w*)(?:::[\w{}, ]+?)?\s*=(?![=>])\s*(.*)$", e, re.S):
-            t, f = self.cond(m.group(2), states, line, m.group(1))
+            name, value = m.group(1), m.group(2).split("::")[0].strip()
+            states = {frozenset(a for a in s if not (isinstance(a, tuple) and a[0] == name)) for s in states}
+            if value != name and re.fullmatch(r"[A-Za-z_]\w*", value):     # a second name of the stream
+                known = lambda s: value in s or any(isinstance(a, tuple) and a[0] == value for a in s)
+                states = {s | {(name, value)} if known(s) else s for s in states}
+                return states, states
+            t, f = self.cond(m.group(2), states, line, name)
             return t | f, t | f
+        if m := re.match(r"^([A-Za-z_]\w*)\s*,\s*[A-Za-z_]\w*\s*=\s*([A-Za-z_]\w*)$", e):
+            name, value = m.groups()                    # `s, ctx = found`: the first is the stream
+            states = {s | {(name, value)} if value in s else s for s in states}
+            return states, states
         parts = split_top(e, " ? ")
         if len(parts) > 1:
             head, rest = e.split(" ? ", 1)
@@ -274,12 +318,12 @@ class Walk:
         if m := re.match(r"^(.*?)\s*(===|!==)\s*nothing$", e, re.S):
             inner = m.group(1).strip()
             if re.fullmatch(r"[A-Za-z_]\w*", inner):
-                gone = {s - {inner} for s in states}
+                gone = {drop(s, {inner}) for s in states}
                 after = states
             else:
                 after_t, after_f = self.cond(inner, states, line, "<tested>")
                 after = after_t | after_f
-                gone = {s - {"<tested>"} - {x for x in s if x.startswith("the result of ")} for x_ in [0] for s in after}
+                gone = {s - {"<tested>"} - {x for x in s if isinstance(x, str) and x.startswith("the result of ")} for x_ in [0] for s in after}
             return (gone, after) if m.group(2) == "===" else (after, gone)
         states = self.leaf(e, states, line, target)
         return states, states
@@ -411,6 +455,10 @@ PLANTED = {
                      "    o = getStream(b)\n    o === nothing && return false\n    releaseStream(i)\n"
                      "    releaseStream(o)\n    return true\nend\n",
     "short form": "f(ld, t) = PL_get_stream(ld, t, SIO_INPUT)\n",
+    "second name": "function f(ld, a)\n    r = nothing\n    s = getStream(a)\n    s === nothing && return false\n"
+                   "    r = s\n    a == 0 && return false\n    releaseStream(r)\n    return true\nend\n",
+    "pair": "function f(ld, a)\n    r = get_cgi_stream(ld, a)\n    r === nothing && return false\n    s, c = r\n"
+            "    c == 0 && return false\n    releaseStream(s)\n    return true\nend\n",
     "unnamed": "function f(ld, a)\n    getStream(a)\n    return true\nend\n",
 }
 PAIRED = (
@@ -419,6 +467,11 @@ PAIRED = (
     "    ok = releaseStream(i)\n    return PL_release_stream(ld, o) && ok\nend\n"
     "function g(ld, a)\n    s = get_stream_handle(ld, a, SH_UNLOCKED)\n    t = a === nothing ? nothing : getStream(a)\n"
     "    try\n        return s === nothing\n    finally\n        t === nothing || releaseStream(t)\n    end\nend\n"
+    "function h(ld, a)\n    in_ = nothing\n    r = nothing\n    if a\n        s = getStream(a)\n"
+    "        s === nothing && return false\n        in_ = s\n        r = s\n    end\n"
+    "    in_ === nothing && return true\n    r === nothing || releaseStream(r)\n    return true\nend\n"
+    "function k(ld, a)\n    r = get_cgi_stream(ld, a)\n    r === nothing && return false\n    s, c = r\n"
+    "    releaseStream(s)\n    return c\nend\n"
 )
 
 

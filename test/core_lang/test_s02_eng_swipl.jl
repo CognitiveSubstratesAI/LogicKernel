@@ -219,7 +219,8 @@ end
     _with() do gd, ld
         @test LK.visibleProcedure(gd, _rs("\$thread_init"), 0, LK.MODULE_system(gd)) !==
             nothing
-        sdb = _RDB(gd, ld, LK.MODULE_system(gd))
+        # the goals are clauses of '$toplevel':'$at_thread_initialization'/1 (boot/toplevel.pl); one of that name in system is not read
+        sdb = _RDB(gd, ld, LK.lookupModule(gd, _rs("\$toplevel")))
         goal = _rf(
             ":", _rs("system"), _rf("set_prolog_flag", _rs("occurs_check"), _rs("error"))
         )
@@ -470,8 +471,8 @@ end
 end
 
 @testset "S02-ENG r07 statistics(engines, N) and statistics(engines_created, N) (pl-prims.c:6246-6252, the counters of pl-thread.c)" begin
-    @test Base.isfieldatomic(LK.thread_state{_P}, :engines_created) &&
-        Base.isfieldatomic(LK.thread_state{_P}, :engines_finished)     # ATOMIC_INC: any thread makes and ends engines
+    @test Base.isfieldatomic(LK.thread_state{_R}, :engines_created) &&
+        Base.isfieldatomic(LK.thread_state{_R}, :engines_finished)     # ATOMIC_INC: any thread makes and ends engines
     _with() do gd, ld
         ts = gd.thread
         @test _stat(ld, :engines) == 0 && _stat(ld, :engines_created) == 0

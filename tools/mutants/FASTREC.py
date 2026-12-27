@@ -75,3 +75,8 @@ MUTANTS = [
          old='PL_extension("\\$fast_recorded", 2, pl_fast_recorded2_va, PL_FA_VARARGS)',
          new='PL_extension("\\$fast_recorded", 3, pl_fast_recorded2_va, PL_FA_VARARGS)'),
 ]
+
+# Every file a mutant above names is run by the baseline (the target rule of tools/mutate_ci.py).
+TARGETS = TARGETS + [
+    "test/core_lang/test_s13divprims_wb.jl",
+]

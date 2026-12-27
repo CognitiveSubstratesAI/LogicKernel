@@ -6,7 +6,7 @@ const LK = LogicKernel
 # test/core_lang/test_thr_t13_class_a_swipl.jl — what THR-T13 checks on the code (pin 18168e62):
 #   * `PL_predicates_from_mutex` (pl-mutex.c:780-800), its place in `_PRED_TABLES`, `mutex_statistics/0` in the thread table;
 #   * the mutex predicates run as goals; `get_prop_def` (pl-thread.c) and its two callers; `mutex_property/2` of one and of every mutex, its errors, the owner;
-#   * `mutex_statistics/0`'s header (the lines DIVERGE: only the L_* mutexes).
+#   * `mutex_statistics/0`'s header and the line of L_MUTEX, which the call itself holds.
 # The kill rows are `@test`s INSIDE testsets (a top-level failing `@test` gives no verdict in CI mode).
 
 # TERM TYPES PER CHUNK: ALL — src/pl-mutex.jl, src/pl-thread.jl
@@ -304,7 +304,8 @@ end
     @test _run(gd, ld, _rf("mutex_unlock", _rs("t13y")))
     @test _run(gd, ld, _rf("mutex_destroy", _rs("t13y")))
     @test LK.mutex_destroy(ld, v)
-    @test length(_all(ld, _MPROP, _vv(), _vv())) == base_status &&
+    # the mutexes that were there before: a status each, and an alias for each that has one
+    @test length(_all(ld, _MPROP, _vv(), _vv())) == base_alias + base_status &&
         LK.PL_exception(ld, 0) == 0
 end
 
@@ -348,7 +349,7 @@ end
     @test ok && _ended(info)
 end
 
-@testset "THR-T13 r08: mutex_statistics/0 header (pl-thread.c:413; the lines DIVERGE: only L_* mutexes)" begin
+@testset "THR-T13 r08: mutex_statistics/0 header and the L_MUTEX line (pl-thread.c:413)" begin
     gd, ld = _gd_ld()
     header = "Name" * " "^55 * "locked collisions\n" * "-"^76 * "\n"
     s = _vv()
@@ -357,5 +358,12 @@ end
         _rf("sub_string", s, _rg(0), _rg(length(header)), _vv(), _rs(header))
     )
     @test _run(gd, ld, check)
+    # the chain is the L_* table (link_mutexes): the line of L_MUTEX, whose only hold is the one of this call (no LOCKS column)
+    io = IOBuffer()
+    gd.thread_enabled = true
+    @test LK.mutex_statistics(gd, io)
+    lines = split(String(take!(io)), '\n')
+    own = filter(l -> startswith(l, "L_MUTEX "), lines)
+    @test length(own) == 1 && !occursin("LOCKS", own[1])
     @test !_run(gd, ld, _rf("mutex_statistics", _rg(1)))
 end

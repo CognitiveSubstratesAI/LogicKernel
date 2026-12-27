@@ -31,7 +31,7 @@ using LogicKernel:
 
 # TERM TYPES PER CHUNK: ALL — the term layer: src/pl-prims.jl, src/pl-termwalk.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _ZT = lk_term_type(Union{Int64, BigInt, Float64, String})
+const _ZT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 const _ZPOOL = 4                                            # variables V1…V4 shared by both sides
 const _ZALL = 6                                             # V5, V6: fresh in some pairs
 const _ZBIG = big(2)^70                                     # an integer past Int64
@@ -283,6 +283,9 @@ function _zkernel(ld, a::_ZT, b::_ZT, mode)::String
     fid = LogicKernel.PL_open_foreign_frame(ld)
     try
         t = _zput(ld, a, b, (_zv(k) for k in 1:_ZALL)...)    # a, b, V1…V6
+        # `_zput` lays cells without asking for room, and failed_unify_with_occurs_check (pl-prims.c) builds its error with the
+        # stacks blocked (`blockGC(0)`), so in C too the room must be there before
+        @assert LogicKernel.ensureGlobalSpace(ld, 4096)
         if !PL_unify(ld, t, t + 1)
             ld.exception_term == 0 && return "fail"
             PL_clear_exception(ld)                  # PL_error never overrules a pending one

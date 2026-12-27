@@ -2,17 +2,19 @@
 # Mutation battery of wait_for_input/3's return code, the prompts, S__getiob, Sname, dieIO, with_tty_raw/1 (os/pl-file.c) and pl_break1 (pl-pro.c).
 # Format: tools/mutate_drive.py's. NOT RUN: every KILL is an EXPECTATION read off the tests named, none observed.
 # Without a row: the Windows forms of isConsoleStream and Sgetcode_intr, the -1 of a failed poll (no row makes poll fail).
-TARGETS = [
+OLD = [
     "test/files/test_s13divstr11_swipl.jl",
     "test/files/test_s13divstr10_swipl.jl",
     "test/files/test_file1_rest.jl",
 ]
+N = ["test/core_lang/test_s13mut15.jl"]
+TARGETS = OLD + N
 F = "src/os/pl-file.jl"
 P = "src/pl-pro.jl"
 
 
-def m(id, old, new, file=F):
-    return dict(id="DIVSTR11-" + id, file=file, targets=TARGETS, old=old, new=new)
+def m(id, old, new, file=F, targets=OLD):
+    return dict(id="DIVSTR11-" + id, file=file, targets=targets, old=old, new=new)
 
 
 MUTANTS = [
@@ -36,15 +38,13 @@ MUTANTS = [
     m("S1 S__getiob gives user_input (KILL the white-box rows)",
       "    process_stream(ld, SNO_USER_INPUT), process_stream(ld, SNO_USER_OUTPUT),\n",
       "    Suser_input(ld), process_stream(ld, SNO_USER_OUTPUT),\n"),
-    m("S2 dieIO keeps the alias names (KILL the white-box rows)",
-      "        empty!(gd.stream_alias_names)\n", ""),
+    m("S2 dieIO keeps the alias names (KILL the stream another task holds)",
+      "        empty!(gd.stream_alias_names)\n", "\n", targets=N),
     m("T1 with_tty_raw asks user_input for the terminal (KILL the first raw row)",
       "    sin = process_stream(ld, SNO_USER_INPUT)            # Sinput\n",
       "    sin = Suser_input(ld)            # Sinput\n"),
     m("T2 with_tty_raw leaves the mode alone (KILL the second raw row)",
       "    save && PushTty(gd, ld, stream, buf, TTY_RAW)\n", ""),
-    m("B1 break reads user_input (KILL the at_end_of_stream row)",
-      "process_stream(ld, SNO_USER_INPUT)       # Scurin  = Sinput", "Suser_input(ld)       # Scurin  = Sinput", P),
-    m("B2 break writes to user_output (KILL the nl row)",
-      "process_stream(ld, SNO_USER_OUTPUT)     # Scurout = Soutput", "Suser_output(ld)     # Scurout = Soutput", P),
+    # B1 and B2 (pl_break1's Scurin = Sinput and Scurout = Soutput read from the user streams) are EQUIVALENT: query_loop starts with resetProlog, which
+    # sets both to the user streams (src/pl-pro.jl resetProlog, pl-pro.c:70-71), and what runs between writes to user_error (printMessage).
 ]

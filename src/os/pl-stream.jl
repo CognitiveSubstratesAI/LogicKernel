@@ -421,7 +421,7 @@ struct PL_locale
 end
 
 # ORIGINAL: the count of the locales with no object behind them: nothing counts on it.
-"The `references` of a `PL_locale` whose `serial` is 0."
+# The `references` of a `PL_locale` whose `serial` is 0.
 const NO_LOCALE_REFERENCES = Threads.Atomic{Int}(0)
 
 # ORIGINAL: a locale with no object behind it (format/2's own locales): serial 0.
@@ -783,16 +783,16 @@ const S_SIGNAL_SLICE = 10
 "The answer of a wait that a signal ended: upstream's -1 with `errno` EINTR."
 const S_SIGNALLED = -2
 
-# ORIGINAL: the `GET_LD` of `PL_handle_signals(void)`. The task's slot names the engine of a created or attached thread; the main
-# engine does not enter it (src/pl-thread.jl, decision R2 (c)), so a task without one runs the main engine of the stream's database.
-"The engine of the calling task, as far as `s` leads to one; `nothing` for a stream no engine registered."
+# ORIGINAL: the `GET_LD` of `PL_handle_signals(void)`: the engine in the task's slot. A task attached to none has no pending signals to handle
+# (upstream reads a null `LD` there). A process may hold several databases: when the slot names an engine of another one than the stream's, the engine is the
+# stream's database's (`S__calling_engine`, src/os/pl-file.jl).
+"The engine of the calling task that uses `s`; `nothing` for a task attached to none."
 function S__engine(s::Union{Nothing, IOSTREAM})::Union{Nothing, AbstractLocalData}
     ld = GLOBAL_LD()
-    ld === nothing || return ld
-    s === nothing && return nothing
+    (ld === nothing || s === nothing) && return ld
     own = s.ld
-    own === nothing && return nothing
-    return Base.invokelatest(S__main_engine, own)::AbstractLocalData
+    (own === nothing || own === ld) && return ld
+    return Base.invokelatest(S__calling_engine, own, ld)::AbstractLocalData
 end
 
 # ORIGINAL: inference barriers, as `PL_thread_destroy_engine`'s: the engine's term type is not known in this file.
@@ -824,10 +824,13 @@ end
 # ORIGINAL: `poll(2)` on one descriptor. Julia's event loop takes the bytes of a pipe or a terminal it reads out of the
 # descriptor, so the IO is asked too. The call is `gc_safe` (it blocks and runs no Julia code): the other threads' garbage collector does
 # not wait for it. The other tasks of the Julia thread run between two slices.
+# `@nospecialize(ld)`, here, in the method below and in the closing functions: the callers hold the engine as `Union{Nothing, AbstractLocalData}` (this
+# file is before `PL_local_data`) and the bodies hand it to calls that are dynamic already, so one compiled body serves every engine and
+# the call names it (JET; as `_set_engine`, src/pl-thread.jl).
 "Wait at most `timeout` ms (negative: for ever) for `events` on `fdnum`: 1 ready, 0 time is over, -1 an error (`errno`), `S_SIGNALLED`."
 function S__poll(
-    ld::Union{Nothing, AbstractLocalData}, h::Union{Nothing, Sjulia_io}, fdnum::Cint,
-    events::Cshort, timeout::Int
+    @nospecialize(ld::Union{Nothing, AbstractLocalData}), h::Union{Nothing, Sjulia_io},
+    fdnum::Cint, events::Cshort, timeout::Int
 )::Int
     return S__poll(
         ld, Union{Nothing, Sjulia_io}[h], [_PollFd(fdnum, events, Cshort(0))], timeout
@@ -842,8 +845,8 @@ S__uv_holds(h::Union{Nothing, Sjulia_io}, events::Cshort)::Bool =
 # no longer has gets POLLIN in its `revents`.
 "As above for the descriptors `fds`, `hs` their Julia IOs (`nothing`: none): the number that is ready, their `revents` set."
 function S__poll(
-    ld::Union{Nothing, AbstractLocalData}, hs::Vector{Union{Nothing, Sjulia_io}},
-    fds::Vector{F}, timeout::Int
+    @nospecialize(ld::Union{Nothing, AbstractLocalData}),
+    hs::Vector{Union{Nothing, Sjulia_io}}, fds::Vector{F}, timeout::Int
 )::Int where {F}
     start = time_ns()
     left = timeout
@@ -896,6 +899,15 @@ function S__may_block(h::Sjulia_io)::Bool
     return h.may_block != 0
 end
 
+# ORIGINAL (S13CIFIX24): `read(2)` of a descriptor that is open for writing only answers EBADF without a wait, as `write(2)` of one open for
+# reading only. A program gets there by reading from `current_output` where that is a pipe (`Sread_terminal` of `Soutput`).
+"Whether the descriptor `fdnum` is open the other way only than `events` (`_POLLIN` or `_POLLOUT`) asks for."
+function S__other_way(fdnum::Cint, events::Cshort)::Bool
+    mode = _c_fcntl(fdnum, F_GETFL, 0) & 3                  # O_ACCMODE; 3 also where fcntl fails
+    other = events == _POLLIN ? Base.Filesystem.JL_O_WRONLY : Base.Filesystem.JL_O_RDONLY
+    return mode == Int(other)
+end
+
 # ORIGINAL: the wait inside a `read(2)` or `write(2)` that blocks, which a signal ends. On a descriptor that somebody else made
 # non-blocking the call does not wait (EWOULDBLOCK); Julia makes those of its own pipes and terminals so, and waits itself.
 "Wait until `read(2)` or `write(2)` on the descriptor `fdnum` of `h` does not block: 0, or -1 with `errno` EINTR for a signal."
@@ -904,6 +916,7 @@ function S__await_fd(
 )::Int
     S__may_block(h) || return 0
     S__poll(nothing, h, fdnum, events, 0) == 0 || return 0  # (an error is the call's own to report)
+    S__other_way(fdnum, events) && return 0                 # EBADF at once; poll(2) would never report the event
     h.io isa IOStream &&
         (_c_fcntl(fdnum, F_GETFL, 0) & Int(Base.Filesystem.JL_O_NONBLOCK)) != 0 && return 0
     S__poll(S__engine(s), h, fdnum, events, -1) == S_SIGNALLED || return 0
@@ -942,7 +955,7 @@ function S__await_uv(
             signalled = !S__uv_ready(io) && S__signalled(ld)
         end
     finally
-        close(timer)
+        _timer_stop(timer)
         Base.iolock_begin()
         lock(io.cond)
         idle = isempty(io.cond)
@@ -1809,11 +1822,26 @@ function S__seterror(s::IOSTREAM, errnum::Int=Int(Base.Libc.errno()))::Int
     return 0
 end
 
+# ORIGINAL (S13CIFIX6): C's `errno = e`, a store at the address the C library gives for the calling thread. `Base.Libc.errno(e)` is the same
+# store inside a function of Julia's runtime (`jl_set_errno`), which AllocCheck reports as one that may allocate because its list does not name
+# it; that form stays for the systems whose name for the address is not one of these two.
+"Set the calling thread's `errno` to `e`."
+function _set_errno(e::Cint)::Nothing
+    @static if Sys.islinux()
+        unsafe_store!(ccall(:__errno_location, Ptr{Cint}, ()), e)
+    elseif Sys.isapple()
+        unsafe_store!(ccall(:__error, Ptr{Cint}, ()), e)
+    else
+        Base.Libc.errno(e)
+    end
+    return nothing
+end
+
 # PORT: pl-stream.c Sferror
 "1 if `s` is in error, 0 if not, -1 if it is not a stream (pl-stream.c)."
 function Sferror(s::IOSTREAM)::Int
     s.magic == SIO_MAGIC && return (s.flags & SIO_FERR) != 0 ? 1 : 0
-    Base.Libc.errno(Base.Libc.EINVAL)
+    _set_errno(Base.Libc.EINVAL)
     return -1
 end
 
@@ -1822,7 +1850,7 @@ end
 function Sfpasteof(s::IOSTREAM)::Int
     s.magic == SIO_MAGIC &&
         return (s.flags & (SIO_FEOF2ERR | SIO_FEOF2)) == (SIO_FEOF2ERR | SIO_FEOF2) ? 1 : 0
-    Base.Libc.errno(Base.Libc.EINVAL)
+    _set_errno(Base.Libc.EINVAL)
     return -1
 end
 
@@ -1836,7 +1864,9 @@ erase_stream_exception!(::AbstractLocalData, ::AbstractStreamException)::Nothing
 # ORIGINAL: the `if ( s->exception ) { PL_erase(s->exception); s->exception = NULL; }` that pl-stream.c writes twice
 # (`Sset_exception`, `unallocStream`).
 "Erase and drop the recorded exception of `s`, if it has one."
-function S__erase_exception(s::IOSTREAM, ld::Union{Nothing, AbstractLocalData})::Nothing
+function S__erase_exception(
+    s::IOSTREAM, @nospecialize(ld::Union{Nothing, AbstractLocalData})
+)::Nothing
     e = s.exception
     if e !== nothing
         # A dynamic call: neither type has its term type here, and a direct one infers `PL_erase` without it.
@@ -2003,8 +2033,8 @@ function Snew(
 end
 
 # A further method of `Snew` (the marker is on the first). DIVERGES: the engine `ld` is an
-# argument, where upstream's `initEncoding`/`initUnicodeAtoms` take `LD` from the thread: a
-# database's first engine sits in no task's slot. Typed by the supertype (this file is
+# argument, where upstream's `initEncoding`/`initUnicodeAtoms` take `LD` from the thread: the
+# kernel passes the engine that runs. Typed by the supertype (this file is
 # before `PL_local_data`), as the stream's registered local data is.
 "`Snew` for the engine `ld`: a text stream takes `ld`'s encoding and `unicode_atoms` flag."
 function Snew(
@@ -2123,7 +2153,7 @@ end
 # (`IOSTREAM.ld`); the kernel's closers call `freeStream` again, which is idempotent).
 "Close `s`: 0, or -1 on error (pl-stream.c)."
 function S__close(
-    s::IOSTREAM, flags::Int, ld::Union{Nothing, AbstractLocalData}=s.ld
+    s::IOSTREAM, flags::Int, @nospecialize(ld::Union{Nothing, AbstractLocalData}=s.ld)
 )::Int
     rval = 0
     if s.magic != SIO_MAGIC                     # already closed!?
@@ -2202,7 +2232,8 @@ end
 
 # PORT: pl-stream.c Sclose
 "Close `s`, a failure reported in the engine `ld`: 0, or -1 on error (pl-stream.c)."
-Sclose(s::IOSTREAM, ld::Union{Nothing, AbstractLocalData}=s.ld)::Int = S__close(s, 0, ld)
+Sclose(s::IOSTREAM, @nospecialize(ld::Union{Nothing, AbstractLocalData}=s.ld))::Int =
+    S__close(s, 0, ld)
 
 # PORT: pl-stream.c Sgcclose
 "Close `s` as the garbage collector does, `flags` as `S__close` takes them: 0, or -1 on error (pl-stream.c)."
@@ -3062,6 +3093,10 @@ function Sread_julia_io(
         end
     end
     if io isa Union{Base.TTY, Base.PipeEndpoint}
+        if io.status == Base.StatusOpen && !isreadable(io)  # opened for writing only: read(2) answers EBADF, Julia's start_reading throws
+            Base.Libc.errno(EBADF)
+            return -1
+        end
         while S__await_uv(io, s) < 0                        # errno == EINTR
             h.proc === nothing || return -1
             if S__handle_signals(s) < 0

@@ -7,7 +7,7 @@ using Test, LogicKernel
 const LK = LogicKernel
 
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _CS = lk_term_type(Union{Int64, Float64, String})
+const _CS = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 @testset "pl-cstack.c: the fallbacks with an empty body return nothing" begin
     @test LK.save_backtrace("why") === nothing
@@ -57,10 +57,12 @@ end
     s = LK.Sopenmem(bufp, sizep, "w")
     old = ld.IO_streams[LK.SNO_USER_ERROR + 1]
     ld.IO_streams[LK.SNO_USER_ERROR + 1] = s
+    ld.S__iob[LK.SNO_USER_ERROR + 1] = s
     try
         @test LK.sigCrashHandler(gd, ld, 11) === nothing
     finally
         ld.IO_streams[LK.SNO_USER_ERROR + 1] = old
+        ld.S__iob[LK.SNO_USER_ERROR + 1] = old
     end
     LK.Sclose(s)
     out = String(bufp[][1:sizep[]])

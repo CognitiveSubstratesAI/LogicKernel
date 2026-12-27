@@ -90,7 +90,8 @@ function ssl_server_alpn_select_cb(
             ssl_alpn_select, GLOBAL_LD(), config, ssl, out, outlen, in_, Int(inlen)
         )::Cint
     catch e
-        ssl_deb(0, "ssl_server_alpn_select_cb: $(sprint(showerror, e))\n")
+        text = Base.invokelatest(sprint, showerror, e)::String
+        ssl_deb(0, "ssl_server_alpn_select_cb: $text\n")
         return SSL_TLSEXT_ERR_ALERT_FATAL
     end
 end
@@ -101,11 +102,13 @@ function ssl_alpn_select(
     out::Ptr{Ptr{UInt8}}, outlen::Ptr{UInt8}, in_::Ptr{UInt8}, inlen::Int
 )::Cint where {T}
     if config.cb_alpn_proto.goal !== nothing
+        ld === nothing && return SSL_TLSEXT_ERR_ALERT_FATAL
         ld isa PL_local_data{T} || return SSL_TLSEXT_ERR_ALERT_FATAL
         return ssl_alpn_hook(ld, config, ssl, out, outlen, in_, inlen)
     end
 
-    protos = config.alpn_protos === nothing ? UInt8[] : config.alpn_protos
+    protos = config.alpn_protos
+    protos === nothing && (protos = UInt8[])
     ret = GC.@preserve protos ccall(
         (:SSL_select_next_proto, libssl), Cint,
         (Ptr{Ptr{UInt8}}, Ptr{UInt8}, Ptr{UInt8}, Cuint, Ptr{UInt8}, Cuint), out, outlen,
@@ -175,10 +178,7 @@ function ssl_alpn_call(
         PL_warning(config.gd, ld, "alpn_protocol_hook return wrong type")
         return ret
     end
-    ccall(
-        (:SSL_set_SSL_CTX, libssl), Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{Cvoid}), ssl,
-        new_config.ctx
-    )
+    ssl_switch_config(ssl, new_config)
 
     str = PL_get_nchars(
         ld, av + 4, UInt32(CVT_ATOM | CVT_STRING | REP_UTF8 | CVT_EXCEPTION)
@@ -358,7 +358,7 @@ function protocol_version_to_integer(
     arg = PL_get_atom_ex(ld, symbol)
     arg === nothing && return nothing
 
-    name = String(copy(PL_atom_chars(ld, arg)))
+    name = _term_atom_text(ld, arg)
     name == "sslv3" && return Int(SSL3_VERSION)
     name == "tlsv1" && return Int(TLS1_VERSION)
     name == "tlsv1_1" && return Int(TLS1_1_VERSION)
@@ -384,7 +384,7 @@ function parse_malleable_options(
             PL_type_error(ld, "ssl_option", head)
             return false
         end
-        name = String(copy(PL_atom_chars(ld, na[1])))
+        name = _term_atom_text(ld, na[1])
 
         if name == "cipher_list"
             s = get_char_arg(ld, 1, head)
@@ -466,7 +466,7 @@ function parse_disable_ssl_methods(
     while PL_get_list_ex(ld, opt_tail, opt_head, opt_tail)
         option_name = PL_get_atom_ex(ld, opt_head)
         option_name === nothing && return false
-        name = String(copy(PL_atom_chars(ld, option_name)))
+        name = _term_atom_text(ld, option_name)
         if name == "sslv2"
             options |= SSL_OP_NO_SSLv2
         elseif name == "sslv23"

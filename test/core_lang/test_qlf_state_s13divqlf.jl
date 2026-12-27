@@ -116,7 +116,9 @@ _qs_source(db, path) =
         ws, rs = _qs_source(wdb, f), _qs_source(rdb, f)
         @test ws !== nothing && rs !== nothing
         @test ws.mtime == mtime(f) && rs.mtime == ws.mtime
-        @test ws.system && rs.system && rs.count == 1
+        @test ws.system && rs.system
+        # the part counts the file (qlfActivateSource, pl-qlf.c:1966) and the clauses' XR_FILE, saved once, counts it again (:861)
+        @test rs.count == 2
     end
 end
 
@@ -270,7 +272,8 @@ end
         LK.pushXrIdTable(st)
         w = LK.loadXR(ld, st)
         @test w == ld.atom_nil_w
-        @test (w == LK._atom_word!(ld, LK.mk_nil(_R))) == !traditional      # the reserved symbol [] of SWI-7
+        # ATOM_nil is the text atom '[]' with --traditional only (pl-atom.c resetListAtoms), else a reserved symbol
+        @test (w == LK._atom_word!(ld, LK.mk_sym(_R, LK.NIL_NAME))) == traditional
     end
 end
 
@@ -283,11 +286,15 @@ function _qs_stream(f, ld, n::Int)
     s = LK.Sopenmem(bufp, sizep, "w")
     s.encoding = LK.ENC_UTF8
     old = ld.IO_streams[n + 1]
+    iob = n < length(ld.S__iob)                 # user_*: also the process's own stream (Sdprintf writes to Serror)
+    oldp = iob ? ld.S__iob[n + 1] : nothing
     ld.IO_streams[n + 1] = s
+    iob && (ld.S__iob[n + 1] = s)
     try
         f()
     finally
         ld.IO_streams[n + 1] = old
+        iob && (ld.S__iob[n + 1] = oldp)
     end
     LK.Sclose(s)
     return sizep[] == 0 ? "" : String(bufp[][1:sizep[]])

@@ -43,7 +43,7 @@
 #   (4) `a64toi[128]` is read for every byte of a setting; a byte of 128 or more reads as 0 here.
 
 # PORT: bsd-crypt.c IP as bsd_IP
-"The initial permutation (bsd-crypt.c `IP`)."
+# The initial permutation (bsd-crypt.c `IP`).
 const bsd_IP = UInt8[
     58, 50, 42, 34, 26, 18, 10, 2, 60, 52, 44, 36, 28, 20, 12, 4, 62, 54, 46, 38, 30, 22,
     14, 6, 64, 56, 48, 40, 32, 24, 16, 8, 57, 49, 41, 33, 25, 17, 9, 1, 59, 51, 43, 35,
@@ -51,7 +51,7 @@ const bsd_IP = UInt8[
 ]
 
 # PORT: bsd-crypt.c ExpandTr as bsd_ExpandTr
-"The expansion operation (bsd-crypt.c `ExpandTr`)."
+# The expansion operation (bsd-crypt.c `ExpandTr`).
 const bsd_ExpandTr = UInt8[
     32, 1, 2, 3, 4, 5, 4, 5, 6, 7, 8, 9, 8, 9, 10, 11, 12, 13, 12, 13, 14, 15, 16, 17, 16,
     17, 18, 19, 20, 21, 20, 21, 22, 23, 24, 25, 24, 25, 26, 27, 28, 29, 28, 29, 30, 31,
@@ -59,7 +59,7 @@ const bsd_ExpandTr = UInt8[
 ]
 
 # PORT: bsd-crypt.c PC1 as bsd_PC1
-"Permuted choice table 1 (bsd-crypt.c `PC1`)."
+# Permuted choice table 1 (bsd-crypt.c `PC1`).
 const bsd_PC1 = UInt8[
     57, 49, 41, 33, 25, 17, 9, 1, 58, 50, 42, 34, 26, 18, 10, 2, 59, 51, 43, 35, 27, 19,
     11, 3, 60, 52, 44, 36, 63, 55, 47, 39, 31, 23, 15, 7, 62, 54, 46, 38, 30, 22, 14, 6,
@@ -67,13 +67,13 @@ const bsd_PC1 = UInt8[
 ]
 
 # PORT: bsd-crypt.c Rotates as bsd_Rotates
-"The PC1 rotation schedule (bsd-crypt.c `Rotates`)."
+# The PC1 rotation schedule (bsd-crypt.c `Rotates`).
 const bsd_Rotates = UInt8[
     1, 1, 2, 2, 2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 1
 ]
 
 # PORT: bsd-crypt.c PC2 as bsd_PC2
-"Permuted choice table 2, each row left-padded to be invertible (bsd-crypt.c `PC2`)."
+# Permuted choice table 2, each row left-padded to be invertible (bsd-crypt.c `PC2`).
 const bsd_PC2 = UInt8[
     9, 18, 14, 17, 11, 24, 1, 5, 22, 25, 3, 28, 15, 6, 21, 10, 35, 38, 23, 19, 12, 4, 26,
     8, 43, 54, 16, 7, 27, 20, 13, 2, 0, 0, 41, 52, 31, 37, 47, 55, 0, 0, 30, 40, 51, 45,
@@ -81,7 +81,7 @@ const bsd_PC2 = UInt8[
 ]
 
 # PORT: bsd-crypt.c S as bsd_S
-"The 48 to 32 bit substitution tables `S[8][64]`, row after row (bsd-crypt.c `S`)."
+# The 48 to 32 bit substitution tables `S[8][64]`, row after row (bsd-crypt.c `S`).
 const bsd_S = UInt8[
     14, 4, 13, 1, 2, 15, 11, 8, 3, 10, 6, 12, 5, 9, 0, 7, 0, 15, 7, 4, 14, 2, 13, 1, 10,
     6, 12, 11, 9, 5, 3, 8, 4, 1, 14, 8, 13, 6, 2, 11, 15, 12, 9, 7, 3, 10, 5, 0, 15, 12,
@@ -107,14 +107,14 @@ const bsd_S = UInt8[
 ]
 
 # PORT: bsd-crypt.c P32Tr as bsd_P32Tr
-"The 32 bit permutation function (bsd-crypt.c `P32Tr`)."
+# The 32 bit permutation function (bsd-crypt.c `P32Tr`).
 const bsd_P32Tr = UInt8[
     16, 7, 20, 21, 29, 12, 28, 17, 1, 15, 23, 26, 5, 18, 31, 10, 2, 8, 24, 14, 32, 27, 3,
     9, 19, 13, 30, 6, 22, 11, 4, 25
 ]
 
 # PORT: bsd-crypt.c CIFP as bsd_CIFP
-"The compressed/interleaved permutation (bsd-crypt.c `CIFP`)."
+# The compressed/interleaved permutation (bsd-crypt.c `CIFP`).
 const bsd_CIFP = UInt8[
     1, 2, 3, 4, 17, 18, 19, 20, 5, 6, 7, 8, 21, 22, 23, 24, 9, 10, 11, 12, 25, 26, 27, 28,
     13, 14, 15, 16, 29, 30, 31, 32, 33, 34, 35, 36, 49, 50, 51, 52, 37, 38, 39, 40, 53,
@@ -300,7 +300,7 @@ function bsd_init_des()::bsd_des_tables
 end
 
 # ORIGINAL (S13CLIBC): (2), the tables of this process.
-"The tables `bsd_init_des` builds."
+# The tables `bsd_init_des` builds.
 const bsd_des = bsd_init_des()
 
 # PORT: bsd-crypt.c des_setkey as bsd_des_setkey
@@ -411,7 +411,7 @@ function bsd_crypt(key::Vector{UInt8}, setting::Vector{UInt8})::Vector{UInt8}
     rsltblock = bsd_des_cipher(KS, UInt64(0), salt, num_iter)   # constdatablock
 
     # encode the 64 bits of cipher result
-    b(n::Int) = Int((rsltblock >> (8 * n)) & 0xff)
+    b = (n::Int) -> Int((rsltblock >> (8 * n)) & 0xff)
     o = salt_size
     for at0 in (0, 3)
         i = (((b(at0) << 8) | b(at0 + 1)) << 8) | b(at0 + 2)

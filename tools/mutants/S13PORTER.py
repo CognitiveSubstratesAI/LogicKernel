@@ -22,7 +22,7 @@ MUTANTS = [
          old='r("ble", vs)\n        elseif ends("alli", vs)',
          new='r("bl", vs)\n        elseif ends("alli", vs)'),
     dict(id='PORTER-ion', file=R, targets=T,
-         old='(ends("ion", vs) && vs.j > 0 &&',
+         old='(\n                ends("ion", vs) && vs.j > 0 &&',
          new='(ends("ion", vs) && vs.j > 99 &&'),
     dict(id='PORTER-step5', file=R, targets=T,
          old='        if a > 1 || (a == 1 && !cvc(vs.k - 1, vs))\n',

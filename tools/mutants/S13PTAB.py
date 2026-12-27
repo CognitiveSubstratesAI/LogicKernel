@@ -27,7 +27,7 @@ MUTANTS = [
          old="        _procedure_grow!(t, (n + 1) * (n + 1 > 64000 ? 2 : 4))\n",
          new="        _procedure_grow!(t, (n + 1) * 2)\n"),
     dict(id="S13PTAB-E1 the keys promise their number (KILL s13ptab an enumeration)", file=I, targets=TARGETS,
-         old="Base.IteratorSize(::Type{<:Base.KeySet{<:Union{UInt64, Tuple{UInt64, Int}}, <:name_table}}) = Base.SizeUnknown()\n",
+         old='Base.IteratorSize(\n    ::Type{<:Base.KeySet{<:Union{UInt64, Tuple{UInt64, Int}}, <:name_table}}\n) = Base.SizeUnknown()\n',
          new="\n"),
     dict(id="S13PTAB-C1 a copy shares the procedures (KILL s13ptab a copy)", file=I, targets=TARGETS,
          old="        y[name] = Base.deepcopy_internal(value, stay)::P\n",

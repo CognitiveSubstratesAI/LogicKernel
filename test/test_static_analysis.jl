@@ -14,7 +14,9 @@
 # 1 s, so four mutants "survived" a gate that never ran. And every CI run says which way it went, as an
 # ANNOTATION on its job (readable through the API without a token, unlike the log): `::notice` that the
 # analysis RAN with the tools' versions, or `::warning` that it was skipped under the opt-out.
-using Test, LogicKernel
+# THE PACKAGE IS LOADED ONLY WHERE THE ANALYSIS RUNS (audit D-1714 item 3): the skip and the refusal need none of it, and
+# test/test_gate_split.jl starts this file four times for them; a load there can be a whole build of the package.
+using Test
 
 const _SA_CI = get(ENV, "CI", "") == "true"
 const _SA_OPTOUT = get(ENV, "LOGICKERNEL_STATIC_ANALYSIS_OPTOUT", "") == "pkg-test"
@@ -24,6 +26,7 @@ const _SA_TOOLS = ("JET", "Aqua", "AllocCheck")
 const _SA_MISSING = [t for t in _SA_TOOLS if Base.find_package(t) === nothing]
 
 if isempty(_SA_MISSING)
+    using LogicKernel
     include(joinpath(@__DIR__, "static_analysis_body.jl"))
     _SA_CI && println(
         "::notice title=static analysis::RAN — ",

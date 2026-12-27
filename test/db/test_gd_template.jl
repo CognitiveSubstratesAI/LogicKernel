@@ -78,9 +78,11 @@ end
 function gd_digest(gd::LK.PL_global_data{T}) where {T}
     rows = Tuple[]
     push!(rows, (:generation, LK.global_generation(gd)))
-    push!(rows, (:atoms, (@atomic gd.atoms.highest)))
+    # the live atoms and files, not the tops of their arrays: a new one may take the place of one the boot's collections freed (reserveAtom, registerSourceFile)
+    live(i) = LK.ATOM_IS_VALID(@atomic LK.fetchAtomArray(gd.atoms, i).references)
+    push!(rows, (:atoms, count(live, 1:((@atomic gd.atoms.highest) - 1))))
     push!(rows, (:flags, length(gd.prolog_flag.entries), gd.prolog_flag.mask))
-    push!(rows, (:files, length(gd.files_array)))
+    push!(rows, (:files, count(sf -> sf.magic == LK.SF_MAGIC, gd.files_array)))
     for m in gd.modules
         push!(
             rows,
@@ -251,7 +253,8 @@ end
 # The record of thread 1 names the main engine (`_set_main_engine!`); the engine belongs to the source, so the copy's record holds none.
 @testset "the main engine: the copy's record of thread 1 holds none, the source keeps its own" begin
     gd = LK.setupProlog(_P)
-    ld = LK.PL_local_data{_P}(gd)
+    ld = LK._bare_local_data(gd)                                    # without initIO: a database with the standard streams open refuses the copy
+    LK._TLD_set_main!(gd, ld)
     LK._set_main_engine!(gd, ld)
     main = gd.thread.infos[1]
     @test main.thread_data === ld
@@ -265,7 +268,9 @@ end
     @test cmain.statistics !== main.statistics
     @test !(ld in _reachable_mutables(c)) && !(gd in _reachable_mutables(c))
     @test count(x -> x isa LK.PL_local_data, _reachable_mutables(c)) == 0   # nor a copy of the engine
+    @test LK.GET_LD(gd) === ld && LK.GET_LD(c) === nothing          # the copy attaches no task
     cld = LK.PL_local_data{_P}(c)                                   # the copy enters an engine of its own
+    @test LK.GET_LD(c) === cld && LK.GET_LD(gd) === nothing         # and the task that made it is its main thread (S13MAINLD)
     LK._set_main_engine!(c, cld)
     @test cmain.thread_data === cld && main.thread_data === ld
     # a copy that throws leaves the source's record as it was
