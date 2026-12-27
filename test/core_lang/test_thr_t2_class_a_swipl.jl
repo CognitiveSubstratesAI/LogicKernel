@@ -155,7 +155,8 @@ end
     @test c.pl_tid == 4 && ts.highest_id == 4 && isempty(ts.free)
     @test ts.highest_allocated == 4 && length(ts.infos) == 4
     d = LK.alloc_thread(gd)                                         # no free slot: the next id
-    @test d.pl_tid == 5 && ts.highest_allocated == 5 && ts.highest_id == 5 && ts.peak_id == 5
+    @test d.pl_tid == 5 && ts.highest_allocated == 5 && ts.highest_id == 5 &&
+        ts.peak_id == 5
     @test length(ts.infos) == 5 && ts.thread_max == 8
     @test gd.statistics_threads_created == 8                        # the counter counts every start
     @test !LK.holdsLock(gd, LK.L_THREAD)

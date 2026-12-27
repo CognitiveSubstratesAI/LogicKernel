@@ -2393,7 +2393,8 @@ atoms_t() = atoms_t(
     atom_table(0),
     counting_mutex("L_REHASH_ATOMS"),
     atom_array(),
-    0, 0, 0, 0, 0, 0, false, blob_registration[], counting_mutex("L_MISC"), 0, 0, nothing, false, false, false, 0, 0, false,
+    0, 0, 0, 0, 0, 0, false, blob_registration[], counting_mutex("L_MISC"), 0, 0,
+    nothing, false, false, false, 0, 0, false,
     0, 0, 0.0, C_NULL, nothing, nothing, atom[], 0, 0, 0
 )
 
@@ -2656,7 +2657,10 @@ end
         text, enc = dbgAtomName(
             p,
             (fd, w, flags) -> if hook === nothing || ld === nothing
-                Sfputs(codeunits(string('<', p.type.name, ">(0x", string(w; base=16), ')')), fd)
+                Sfputs(
+                    codeunits(string('<', p.type.name, ">(0x", string(w; base=16), ')')),
+                    fd
+                )
             else
                 Base.invokelatest(hook, ld, fd, w, flags)
             end
@@ -3045,7 +3049,8 @@ end
 
 "The identity word of bucket `v` (from 1) of the atom table `t` (upstream: `table+v`)."
 @inline _bucket_word(t::atom_table, v::Integer)::UInt64 =
-    UInt64(Base.unsafe_convert(Ptr{Cvoid}, t.table)) + UInt64(v - 1) * UInt64(sizeof(Ptr{Cvoid}))
+    UInt64(Base.unsafe_convert(Ptr{Cvoid}, t.table)) +
+    UInt64(v - 1) * UInt64(sizeof(Ptr{Cvoid}))
 
 # PORT: pl-atom.c acquire_atom_table
 # DIVERGES: a function that answers the table (upstream: a macro that sets `t` and `b`); the local data is an argument (`LD`). The
@@ -3155,7 +3160,8 @@ function lookupBlob(
                     GC.safepoint()
                     @goto redo
                 end
-                if indexAtom(a.atom) >= atoms.builtin && !bump_atom_references(atoms, a, ref)
+                if indexAtom(a.atom) >= atoms.builtin &&
+                    !bump_atom_references(atoms, a, ref)
                     break                               # atom was just GCed.  Re-create
                 end
                 release_atom_table(atoms, ld)
@@ -3348,11 +3354,13 @@ function rehashAtoms(atoms::atoms_t, ld::L=nothing)::Bool where {L}
         while index < upto
             a = (b::Vector{atom})[index - (1 << i) + 1]
             ref = @atomic a.references
-            while ATOM_IS_RESERVED(ref) && !ATOM_IS_VALID(ref) && a.type !== ATOM_TYPE_INVALID
+            while ATOM_IS_RESERVED(ref) && !ATOM_IS_VALID(ref) &&
+                  a.type !== ATOM_TYPE_INVALID
                 GC.safepoint()                          # goto redo
                 ref = @atomic a.references
             end
-            if ATOM_IS_VALID(ref) && ATOM_IS_RESERVED(ref) && a.type.flags & PL_BLOB_UNIQUE != 0
+            if ATOM_IS_VALID(ref) && ATOM_IS_RESERVED(ref) &&
+                a.type.flags & PL_BLOB_UNIQUE != 0
                 v = (a.hash_value & mask) + 1
                 @atomic a.next = @atomic newtab.table[v]
                 @atomic newtab.table[v] = a
@@ -3979,7 +3987,8 @@ const unregistered_blob_atom = PL_blob_t(PL_BLOB_NOCOPY | PL_BLOB_TEXT, "unregis
 # slot's functions take the local data (`_blob_compare`).
 "The blob type of a blob without a foreign object, the text read from `<type>(...)` (pl-atom.c): neither text nor unique."
 const unavailable_blob = PL_blob_t(
-    UInt32(0), "unavailable", nothing, compare_unavailable, nothing, nothing, nothing, nothing
+    UInt32(0), "unavailable", nothing, compare_unavailable, nothing, nothing, nothing,
+    nothing
 )
 
 # PORT: pl-atom.c write_unavailable
@@ -4129,7 +4138,8 @@ function AGC_wanted(atoms::atoms_t)::Bool
     atoms.margin == 0 && return false                   # AGC disabled
 
     # both sides are a `size_t` upstream: a count below 0 (`bump_atom_references`) is a huge one
-    (@atomic atoms.unregistered) % UInt >= (atoms.non_garbage + atoms.margin) % UInt && return true
+    (@atomic atoms.unregistered) % UInt >= (atoms.non_garbage + atoms.margin) % UInt &&
+        return true
 
     for r in atoms.types
         if r.gc_margin != 0 && (@atomic r.unregistered) >= r.non_garbage + r.gc_margin
@@ -4217,7 +4227,8 @@ function cleanupAtoms(atoms::atoms_t, release, gc_hook)::Nothing
     end
 
     i = 0
-    while i < Base.length(atoms.array.blocks) && (@atomic atoms.array.blocks[i + 1]) !== nothing
+    while i < Base.length(atoms.array.blocks) &&
+          (@atomic atoms.array.blocks[i + 1]) !== nothing
         @atomic atoms.array.blocks[i + 1] = nothing
         i += 1
     end

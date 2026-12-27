@@ -400,7 +400,8 @@ const _SYNTAX = LK.M_CHARESCAPE | LK.DBLQ_STRING | LK.BQ_CODES | LK.O_RATIONAL_S
     a = LK.lookupModule(gd, _tls(:wb_a))
     @test length(gd.modules) == 4 && a.index == 4 && gd.modules[4] === a
     @test LK.lookupModule(gd, _tls(:wb_a)) === a && length(gd.modules) == 4
-    @test LK.isCurrentModule(gd.modules, _tls(:wb_a)) === a && gd.modules.names[a.name] === a
+    @test LK.isCurrentModule(gd.modules, _tls(:wb_a)) === a &&
+        gd.modules.names[a.name] === a
     # pl-modul.c:108-120: `user`'s super is system; system has none and is class system with `unknown` = error; a name
     # starting with `$` is a system-class module under system; any other a user-class module under user. The record's
     # flags, level and counters are not answerable by swipl (class and supers are: the program's last lines).
@@ -446,16 +447,20 @@ end
     mk(n) = LK.lookupModule(gd, _tls(n))
     a, b, c, d = mk(:a), mk(:b), mk(:c), mk(:d)
     # 'A' prepends and 'Z' appends; a super already there is kept where it is
-    @test LK.addSuperModule(gd, ld, b, a, 'Z') && (@atomic :acquire b.supers) == [user.index, a.index]
-    @test LK.addSuperModule(gd, ld, b, c, 'A') && (@atomic :acquire b.supers) == [c.index, user.index, a.index]
+    @test LK.addSuperModule(gd, ld, b, a, 'Z') &&
+        (@atomic :acquire b.supers) == [user.index, a.index]
+    @test LK.addSuperModule(gd, ld, b, c, 'A') &&
+        (@atomic :acquire b.supers) == [c.index, user.index, a.index]
     @test LK.addSuperModule(gd, ld, b, user, 'A') &&
         (@atomic :acquire b.supers) == [c.index, user.index, a.index]
     # level: one more than the highest of the supers' (updateLevelModule); a, c are user's children: level 2
     @test a.level == 2 && c.level == 2 && b.level == 3
-    @test LK.addSuperModule(gd, ld, d, b, 'Z') && (@atomic :acquire d.supers) == [user.index, b.index] &&
+    @test LK.addSuperModule(gd, ld, d, b, 'Z') &&
+        (@atomic :acquire d.supers) == [user.index, b.index] &&
         d.level == 4
     # delete: the level is recomputed; a non-super is false and changes nothing
-    @test LK.delSuperModule(ms, d, b) && (@atomic :acquire d.supers) == [user.index] && d.level == 2
+    @test LK.delSuperModule(ms, d, b) && (@atomic :acquire d.supers) == [user.index] &&
+        d.level == 2
     @test !LK.delSuperModule(ms, d, b) && (@atomic :acquire d.supers) == [user.index]
     @test LK.addSuperModule(gd, ld, d, b, 'Z')
     # isSuperModule(s, m): s is m, a direct super, an indirect one through the LAST super (goto next) or through an
@@ -471,10 +476,13 @@ end
     @test !LK.addSuperModule(gd, ld, a, d, 'Z') && ld.exception_term != 0
     @test (@atomic :acquire a.supers) == [user.index] && a.level == 2
     # setSuperModule: a module with ONE super gets the new one in its place (level = s.level + 1)…
-    @test LK.setSuperModule(ms, ld, a, c) && (@atomic :acquire a.supers) == [c.index] && a.level == 3
+    @test LK.setSuperModule(ms, ld, a, c) && (@atomic :acquire a.supers) == [c.index] &&
+        a.level == 3
     # … one with the same super is cleared and added again; one with several is cleared, and the new one added
-    @test LK.setSuperModule(ms, ld, a, c) && (@atomic :acquire a.supers) == [c.index] && a.level == 3
-    @test LK.setSuperModule(ms, ld, b, a) && (@atomic :acquire b.supers) == [a.index] && b.level == 4
+    @test LK.setSuperModule(ms, ld, a, c) && (@atomic :acquire a.supers) == [c.index] &&
+        a.level == 3
+    @test LK.setSuperModule(ms, ld, b, a) && (@atomic :acquire b.supers) == [a.index] &&
+        b.level == 4
     # the module itself: refused (and no change)
     ld2 = LK.PL_local_data{_TL}(gd)
     @test !LK.setSuperModule(ms, ld2, b, b) && ld2.exception_term != 0 &&

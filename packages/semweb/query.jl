@@ -119,7 +119,7 @@ _new_query(qs::query_stack)::rdf_query = rdf_query(
     Q_NORMAL,
     0,
     nothing,
-    transaction_data(nothing, nothing, nothing, term_t(0), rdf_list{lifespan}()),
+    transaction_data(nothing, nothing, nothing, term_t(0), rdf_list{lifespan}())
 )
 
 # PORT: query.c init_query_stack
@@ -133,7 +133,7 @@ function init_query_stack(tid::Int)::query_stack
         nothing,
         gen_t(0),
         gen_t(0),
-        0,
+        0
     )
     qs.tr_gen_base = RDF_GEN_TBASE + gen_t(tid) * RDF_GEN_TNEST
     qs.tr_gen_max = qs.tr_gen_base + (RDF_GEN_TNEST - 1)
@@ -240,7 +240,7 @@ function open_transaction(
     added::triple_buffer,
     deleted::triple_buffer,
     updated::triple_buffer,
-    ss::Union{Nothing, snapshot},
+    ss::Union{Nothing, snapshot}
 )::Union{Nothing, rdf_query}
     tid = PL_thread_self(ld)
     ti = rdf_thread_info(db, tid)
@@ -423,7 +423,8 @@ end
 
 # PORT: query.h query_max_gen
 "The newest generation of where `q` writes (query.h)."
-query_max_gen(q::rdf_query)::gen_t = q.transaction !== nothing ? q.stack.tr_gen_max : RDF_GEN_MAX
+query_max_gen(q::rdf_query)::gen_t =
+    q.transaction !== nothing ? q.stack.tr_gen_max : RDF_GEN_MAX
 
 # PORT: query.h transaction_max_gen
 "The newest transaction generation of the thread of `q` (query.h)."
@@ -559,7 +560,7 @@ function update_triples(
     q::rdf_query,
     old::Vector{triple},
     new_::Vector{Union{Nothing, triple}},
-    count::Int,
+    count::Int
 )::Bool
     count == 0 && return true
     rdf_create_gc_thread(ld, db)
@@ -662,7 +663,8 @@ end
 # DIVERGES: takes the database.
 "Make the triple `t` added by the transaction `q` visible to its parent in `gen` (query.c)."
 function commit_add(
-    ld::PL_local_data, db::rdf_db, q::rdf_query, gen_max::gen_t, gen::gen_t, t::triple)::Nothing
+    ld::PL_local_data, db::rdf_db, q::rdf_query, gen_max::gen_t, gen::gen_t, t::triple
+)::Nothing
     t = deref_triple(db, t)
 
     if t.lifespan.died == gen_max

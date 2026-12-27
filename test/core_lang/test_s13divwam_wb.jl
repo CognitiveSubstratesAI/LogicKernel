@@ -68,12 +68,18 @@ end
 # `print_message(_, _) :- throw(low)`, and the ball `error('S13 a', b)` pending: printMessage answers false and the more urgent ball stays
 function _dw_failing_print!(gd, ld)
     pr = gd.procedures_print_message2
-    head = LK.mk_expr(_DW, _DW[LK.mk_sym(_DW, :print_message), lk_var(_DW, UInt64(1)), lk_var(_DW, UInt64(2))])
+    head = LK.mk_expr(
+        _DW,
+        _DW[LK.mk_sym(_DW, :print_message), lk_var(_DW, UInt64(1)), lk_var(_DW, UInt64(2))]
+    )
     body = LK.mk_expr(_DW, _DW[LK.mk_sym(_DW, :throw), LK.mk_sym(_DW, :low)])
     cl = LK.compileClause(gd, ld, head, body, pr, LK.MODULE_system(gd))
     LK.assertDefinition!(gd, pr.definition, cl, LK.CL_END)
     ex = LK.PL_new_term_ref(ld)
-    ball = LK.mk_expr(_DW, _DW[LK.mk_sym(_DW, :error), LK.mk_sym(_DW, Symbol("S13 a")), LK.mk_sym(_DW, :b)])
+    ball = LK.mk_expr(
+        _DW,
+        _DW[LK.mk_sym(_DW, :error), LK.mk_sym(_DW, Symbol("S13 a")), LK.mk_sym(_DW, :b)]
+    )
     LK.putSlotValue!(ld, ex + 1, ball, LK.PutVarMap())
     LK.PL_raise_exception(ld, ex)
     return nothing

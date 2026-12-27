@@ -443,7 +443,8 @@ end
 # ORIGINAL: the statements of upstream's `garbageCollect` between `enterGC()` and `leaveGC()` (pl-gc.c:4448-4554), see its DIVERGES (10).
 "The part of `garbageCollect` that runs with the engine's `scan_lock` held: mark, compact, collect, trim the stacks."
 function _garbageCollect_entered!(
-    ld::PL_local_data{T}, vm::vm_state, safeLTop::Int, prof_def::Union{Nothing, Definition{T}},
+    ld::PL_local_data{T}, vm::vm_state, safeLTop::Int,
+    prof_def::Union{Nothing, Definition{T}},
     vmi_state_of::F
 )::Nothing where {T, F}
     blockGC(ld, 0)                                  # avoid recursion due to

@@ -475,12 +475,14 @@ end
     @test rc && _ql_list_atoms(_ql_query_lines(gd, ld, ["t_q01"])[1]) == ["two"]
     three = ":- if(true).\n:- if(true).\n:- if(true).\nr(three).\n:- endif.\n:- endif.\n:- endif.\n"
     gd, ld, f = _ql_db(three)
-    @test fatal_text(() -> LK.compileFile(gd, ld, nothing, f), ld) == "To deeply nested :- if"
+    @test fatal_text(() -> LK.compileFile(gd, ld, nothing, f), ld) ==
+        "To deeply nested :- if"
     # the bound is checked in a part not compiled too (upstream tests the depth before `ctrue`)
     gd, ld, f = _ql_db(
         ":- if(fail).\n:- if(true).\n:- if(true).\n:- endif.\n:- endif.\n:- endif.\n"
     )
-    @test fatal_text(() -> LK.compileFile(gd, ld, nothing, f), ld) == "To deeply nested :- if"
+    @test fatal_text(() -> LK.compileFile(gd, ld, nothing, f), ld) ==
+        "To deeply nested :- if"
     gd, ld, f = _ql_db("r(a).\n:- endif.\n")
     @test fatal_text(() -> LK.compileFile(gd, ld, nothing, f), ld) == "Too many :- endif\n"
     # the state: depth 0, the file's own level compiled

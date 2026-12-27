@@ -1053,9 +1053,9 @@ end
 function writeUCSAtom(name::String, options::write_options)::Bool
     if _ison(options, PL_WRT_QUOTED) &&
         (
-            !unquoted_atomW(name, options.out, options.flags, _dot_in_atom(options)) ||
-            atom_has_combining(name)
-        )
+        !unquoted_atomW(name, options.out, options.flags, _dot_in_atom(options)) ||
+        atom_has_combining(name)
+    )
         qc = Int('\'')
 
         return PutOpenToken(qc, options.out, options.flags, out_var_prefix(options)) != 0 &&

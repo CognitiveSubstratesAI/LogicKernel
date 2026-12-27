@@ -625,7 +625,8 @@ function pl_cgi_statistics2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     gd = _query_gd(ld)
-    rc = PL_unify_int64(ld, PL__t0, Int64(gd.http_cgi_current_id)) &&
+    rc =
+        PL_unify_int64(ld, PL__t0, Int64(gd.http_cgi_current_id)) &&
         PL_unify_int64(ld, PL__t0 + 1, Int64(gd.http_cgi_bytes_sent))
     return rc ? FTRUE : FFALSE
 end

@@ -62,7 +62,9 @@ end
     n0 = length(before)
     kinds = [LK.PL_blob_t(UInt32(0), "s13divthr4_$i") for i in 1:20]
     tasks = [
-        Threads.@spawn(LK.blob_registration[LK.PL_register_blob_type(atoms, k) for k in kinds])
+        Threads.@spawn(
+            LK.blob_registration[LK.PL_register_blob_type(atoms, k) for k in kinds]
+        )
         for _ in 1:8
     ]
     rs = fetch.(tasks)
@@ -500,7 +502,8 @@ end
     r.next = 0
     @test length(idx) == 4 && issorted(idx)
     @test [LK.indexAtom(LK.reserveAtom(atoms, ld).atom) for _ in 1:2] == idx[1:2]
-    @atomic LK.fetchAtomArray(atoms, idx[3]).references = LK.ATOM_RESERVED_REFERENCE | UInt32(5)    # whatever the word holds becomes 0
+    @atomic LK.fetchAtomArray(atoms, idx[3]).references =
+        LK.ATOM_RESERVED_REFERENCE | UInt32(5)    # whatever the word holds becomes 0
     atoms.no_hole_before = @atomic atoms.highest
     @test LK.releaseReservedAtoms(ld) === nothing
     @test r.next == length(r.index) == 4                            # `next = count`: consumed
@@ -556,7 +559,8 @@ end
     # the valid atoms from the first non-built-in, read off the table by index (not through the sweep under test)
     function expected(atoms)
         return UInt64[
-            LK.fetchAtomArray(atoms, i).atom for i in atoms.builtin:((@atomic atoms.highest) - 1) if
+            LK.fetchAtomArray(atoms, i).atom for
+            i in atoms.builtin:((@atomic atoms.highest) - 1) if
             LK.ATOM_IS_VALID(@atomic LK.fetchAtomArray(atoms, i).references)
         ]
     end
@@ -583,11 +587,13 @@ end
     gc_called = UInt64[]
     @test LK.cleanupAtoms(atoms, nothing, w -> push!(gc_called, w)) === nothing
     @test gc_called == want
-    @test all(isnothing, atoms.array.blocks) && isempty(atoms.types) && (@atomic atoms.table).buckets == 0
+    @test all(isnothing, atoms.array.blocks) && isempty(atoms.types) &&
+        (@atomic atoms.table).buckets == 0
     # neither: nothing is asked, and the table is down
     atoms, ws = filled()
     @test LK.cleanupAtoms(atoms, nothing, nothing) === nothing
-    @test all(isnothing, atoms.array.blocks) && isempty(atoms.types) && (@atomic atoms.table).buckets == 0
+    @test all(isnothing, atoms.array.blocks) && isempty(atoms.types) &&
+        (@atomic atoms.table).buckets == 0
     # a fresh table: the built-ins are not handed to a hook
     atoms = _a3_table()
     one = LK.lookupAtom(atoms, _a3_bytes("lk_a3_one"))

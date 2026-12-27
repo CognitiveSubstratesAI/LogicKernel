@@ -86,7 +86,7 @@ function wprint_escaped(f::IO, s::ichars, len::Int)::Nothing
         elseif x == UInt32('\n')
             print(f, "\\n")                             # \n
         else
-            print(f, "\\", string(x; base = 8, pad = 3))
+            print(f, "\\", string(x; base=8, pad=3))
         end
     end
 
@@ -135,7 +135,7 @@ const attrs = (
     atdef(AT_NUMBERS, "NUMBER", true),
     atdef(AT_NUTOKEN, "NUTOKEN", false),
     atdef(AT_NUTOKENS, "NUTOKEN", true),
-    atdef(AT_NOTATION, "NOTATION", false),
+    atdef(AT_NOTATION, "NOTATION", false)
 )
 
 # PORT: sgml.c find_attrdef
@@ -252,7 +252,13 @@ function on_error(p::dtd_parser, error_::dtd_error)::Bool
     l = file_location(error_.location::dtd_srcloc)
 
     d = (p.dtd::dtd).dialect
-    dialect = d == DL_SGML ? "sgml" : d == DL_XML ? "xml" : "xmlns"
+    dialect = if d == DL_SGML
+        "sgml"
+    elseif d == DL_XML
+        "xml"
+    else
+        "xmlns"
+    end
 
     local severity::String
     if error_.severity == ERS_STYLE
@@ -302,7 +308,9 @@ sgml_on_end_element(::sgml_program, p::dtd_parser{sgml_program}, e::dtd_element)
 sgml_on_begin_element(::sgml_program, p::dtd_parser{sgml_program}, e::dtd_element,
     atts::Vector{sgml_attribute})::Bool = print_open(p, e, atts)
 # PORT: sgml.c set_functions as sgml_on_data
-sgml_on_data(::sgml_program, p::dtd_parser{sgml_program}, type::Int, len::Int, data::ichars) =
+sgml_on_data(
+    ::sgml_program, p::dtd_parser{sgml_program}, type::Int, len::Int, data::ichars
+) =
     print_data(p, type, len, data)
 # PORT: sgml.c set_functions as sgml_on_entity
 sgml_on_entity(::sgml_program, p::dtd_parser{sgml_program}, e::Union{Nothing, dtd_entity},
@@ -325,7 +333,7 @@ end
 # the extension and for the name "html"; we compare and pass the text itself.
 # DIVERGES: a library function cannot end the process: it returns the exit status.
 # PORT: sgml.c main as sgml_main
-function sgml_main(argv::Vector{String}; out::IO = stdout, err::IO = stderr)::Int
+function sgml_main(argv::Vector{String}; out::IO=stdout, err::IO=stderr)::Int
     xml = false
     output = true
     nodefs = false                              # include defaulted attributes
@@ -372,7 +380,8 @@ function sgml_main(argv::Vector{String}; out::IO = stdout, err::IO = stderr)::In
             p.closure = pg
             load_dtd_from_file(p, wfile)
             popfirst!(args)
-        elseif istrcaseeq(iext, _sgml_codes(".html")) || istrcaseeq(iext, _sgml_codes(".htm"))
+        elseif istrcaseeq(iext, _sgml_codes(".html")) ||
+            istrcaseeq(iext, _sgml_codes(".htm"))
             p = new_dtd_parser(sgml_program, new_dtd(_sgml_codes("html")))
             p.closure = pg
             load_dtd_from_file(p, _sgml_codes("html.dtd"))

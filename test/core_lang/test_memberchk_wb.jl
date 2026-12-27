@@ -144,14 +144,21 @@ end
 
 @testset "'\$length'/2: a length no stack holds is the global stack's overflow" begin
     # swipl 10.1.20, `catch('\$length'(_, N), error(E, _), true)`: E = resource_error(stack) for each of these
-    for n in (1000000000, 3074457345618258602, 3074457345618258603, 4611686018427387904, typemax(Int64))
+    for n in (
+        1000000000,
+        3074457345618258602,
+        3074457345618258603,
+        4611686018427387904,
+        typemax(Int64)
+    )
         ld = _mw_engine()
         a = LK.PL_new_term_refs(ld, 2)
         @test LK.PL_unify_integer(ld, a + 1, n)
         ctx = LK.foreign_context{_MW}(LK.FRG_FIRST_CALL, UInt(0), nothing)
         @test LK.pl_dlength2_va(ld, a, 2, ctx) == LK.FFALSE
         @test ld.exception_term != 0
-        @test ld.exception_term != 0 && ovf_ball(_MW, lk_answer(ld, ld.exception_term)) !== nothing
+        @test ld.exception_term != 0 &&
+            ovf_ball(_MW, lk_answer(ld, ld.exception_term)) !== nothing
         @test LK.PL_is_variable(ld, a)
     end
 end
@@ -162,10 +169,13 @@ _mw_pending(ld) = LK.pendingGcSignal(ld, LK.SIG_GC)
 
 @testset "'\$seek_list'/4 handles the pending signals where the count left is a multiple of 1024" begin
     # (pl-prims.c:3022: `if ( size%1024 == 0 && PL_handle_signals() < 0 ) return false;`)
-    for (count, len, served, rest) in ((3, 10, true, 7), (2000, 3000, true, 1000), (1000, 5, false, 0), (1030, 6, true, 0))
+    for (count, len, served, rest) in (
+        (3, 10, true, 7), (2000, 3000, true, 1000), (1000, 5, false, 0), (1030, 6, true, 0)
+    )
         ld = _mw_engine()
         a = LK.PL_new_term_refs(ld, 4)
-        @test LK.PL_unify_integer(ld, a, count) && LK.PL_unify(ld, a + 1, _mw_long(ld, len - 1, "b"))
+        @test LK.PL_unify_integer(ld, a, count) &&
+            LK.PL_unify(ld, a + 1, _mw_long(ld, len - 1, "b"))
         @test LK.raiseSignal(ld, LK.SIG_GC)
         @test LK.pl_seek_list4_va(ld, a, 4, _mw_ctx()) == LK.FTRUE
         @test _mw_pending(ld) == !served
@@ -187,7 +197,8 @@ function _mw_vars(ld, n::Int)
     v = LK.PL_new_term_refs(ld, 2)
     l = LK.PL_new_term_refs(ld, 1)
     @test LK.PL_unify_nil(ld, l)
-    @test LK.PL_cons_list(ld, l, v, l) && LK.PL_cons_list(ld, l, v + 1, l) && LK.PL_cons_list(ld, l, v, l)
+    @test LK.PL_cons_list(ld, l, v, l) && LK.PL_cons_list(ld, l, v + 1, l) &&
+        LK.PL_cons_list(ld, l, v, l)
     a = _mw_atom(ld, "a")
     @test all(LK.PL_cons_list(ld, l, a, l) for _ in 1:n) && LK.PL_cons_list(ld, l, v, l)
     return l
@@ -205,7 +216,8 @@ end
             @test LK.lengthList(ld, out, false) == want
             if flags == 0                                   # the references of the walk that stopped are gone
                 h = LK.PL_new_term_refs(ld, 3)
-                @test LK.PL_get_list(ld, out, h, h + 2) && LK.PL_get_list(ld, h + 2, h + 1, h + 2)
+                @test LK.PL_get_list(ld, out, h, h + 2) &&
+                    LK.PL_get_list(ld, h + 2, h + 1, h + 2)
                 @test !LK.PL_same_term(ld, h, h + 1)
             end
             @test _mw_pending(ld) == !served
@@ -243,5 +255,7 @@ end
     l = _mw_vars(ld, 40000)
     @test !LK.PL_error(ld, "", 0, "", LK.ERR_TYPE, _mwa("list"), l)
     @test LK.raiseSignal(ld, LK.SIG_GC)
-    @test LK.numberVars(ld, l, LK.nv_options{_MW}(_mwa("\$VAR"), 0, LK.AV_SKIP, 1, false), 0) == LK.NV_ERROR
+    @test LK.numberVars(
+        ld, l, LK.nv_options{_MW}(_mwa("\$VAR"), 0, LK.AV_SKIP, 1, false), 0
+    ) == LK.NV_ERROR
 end

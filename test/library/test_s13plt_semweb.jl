@@ -21,7 +21,7 @@ const _PKSEMWEB = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{Bi
         "test_con.pl",
         :test_con;
         plunit=false,
-        also=:pk_con_all_passed,
+        also=:pk_con_all_passed
     )
 end
 

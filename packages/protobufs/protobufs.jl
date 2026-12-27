@@ -11,13 +11,17 @@
 
 # No upstream twin: the reading of the `asCodes` member of protobufs.c's unions.
 "The bytes of `x` as they lie in memory."
-function union_codes(x::N)::Vector{UInt8} where {N <: Union{UInt32, Int32, UInt64, Int64, Float32, Float64}}
+function union_codes(
+    x::N
+)::Vector{UInt8} where {N <: Union{UInt32, Int32, UInt64, Int64, Float32, Float64}}
     return collect(reinterpret(UInt8, N[x]))
 end
 
 # ORIGINAL: the reading of the number member of protobufs.c's unions.
 "The number of type `N` whose bytes in memory are `codes`."
-function union_value(::Type{N}, codes::Vector{UInt8})::N where {N <: Union{UInt32, Int32, UInt64, Int64, Float32, Float64}}
+function union_value(
+    ::Type{N}, codes::Vector{UInt8}
+)::N where {N <: Union{UInt32, Int32, UInt64, Int64, Float32, Float64}}
     return reinterpret(N, codes)[1]
 end
 
@@ -81,7 +85,11 @@ function pl_uint32_codes2_va(
         data = PL_get_list_nchars(ld, Codes)
         if data !== nothing && length(data) == sizeof(UInt32)
             cp_net_order(val1, data, sizeof(UInt32))
-            return PL_unify_uint64(ld, Number_, UInt64(union_value(UInt32, val1))) ? FTRUE : FFALSE
+            return if PL_unify_uint64(ld, Number_, UInt64(union_value(UInt32, val1)))
+                FTRUE
+            else
+                FFALSE
+            end
         else
             PL_type_error(ld, "list", Codes)
             return FFALSE
@@ -111,7 +119,11 @@ function pl_int32_codes2_va(
         data = PL_get_list_nchars(ld, Codes)
         if data !== nothing && length(data) == sizeof(Int32)
             cp_net_order(val1, data, sizeof(Int32))
-            return PL_unify_integer(ld, Number_, Int(union_value(Int32, val1))) ? FTRUE : FFALSE
+            return if PL_unify_integer(ld, Number_, Int(union_value(Int32, val1)))
+                FTRUE
+            else
+                FFALSE
+            end
         else
             PL_type_error(ld, "list", Codes)
             return FFALSE
@@ -201,7 +213,11 @@ function pl_float32_codes2_va(
     data = PL_get_list_nchars(ld, Codes)
     if data !== nothing && length(data) == sizeof(Float32)
         cp_net_order(val1, data, sizeof(Float32))
-        return PL_unify_float(ld, Number_, Float64(union_value(Float32, val1))) ? FTRUE : FFALSE
+        return if PL_unify_float(ld, Number_, Float64(union_value(Float32, val1)))
+            FTRUE
+        else
+            FFALSE
+        end
     end
     # TODO (upstream): Change logic to be similar to uint32_codes, for better error messages.
     PL_instantiation_error(ld, Number_)

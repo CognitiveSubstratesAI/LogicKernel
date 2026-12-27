@@ -25,7 +25,8 @@ end
 "Is `b[i]` a consonant (porter_stem.c)."
 function cons(i::Int, vs::vars)::Bool
     c = vs.b[i + 1]
-    if c == UInt8('a') || c == UInt8('e') || c == UInt8('i') || c == UInt8('o') || c == UInt8('u')
+    if c == UInt8('a') || c == UInt8('e') || c == UInt8('i') || c == UInt8('o') ||
+        c == UInt8('u')
         return false
     elseif c == UInt8('y')
         return i == vs.k0 ? true : !cons(i - 1, vs)
@@ -275,9 +276,13 @@ function step4(vs::vars)::Nothing
     elseif c == UInt8('l')
         ends("able", vs) || ends("ible", vs) || return nothing
     elseif c == UInt8('n')
-        ends("ant", vs) || ends("ement", vs) || ends("ment", vs) || ends("ent", vs) || return nothing
+        ends("ant", vs) || ends("ement", vs) || ends("ment", vs) || ends("ent", vs) ||
+            return nothing
     elseif c == UInt8('o')
-        (ends("ion", vs) && vs.j > 0 && (vs.b[vs.j + 1] == UInt8('s') || vs.b[vs.j + 1] == UInt8('t'))) ||
+        (
+                ends("ion", vs) && vs.j > 0 &&
+                (vs.b[vs.j + 1] == UInt8('s') || vs.b[vs.j + 1] == UInt8('t'))
+            ) ||
             ends("ou", vs) || return nothing
     elseif c == UInt8('s')
         ends("ism", vs) || return nothing
@@ -379,7 +384,7 @@ const unaccent_def = (
     "a", "a", "a", "a", "a", "a", "ae", "c",
     "e", "e", "e", "e", "i", "i", "i", "i",
     "d", "n", "o", "o", "o", "o", "o", nothing,
-    nothing, "u", "u", "u", "u", "y", nothing, "y",
+    nothing, "u", "u", "u", "u", "y", nothing, "y"
 )
 
 # PORT: porter_stem.c unaccent
@@ -444,9 +449,9 @@ function pl_unaccent2_va(
     return PL_unify_atom_nchars(ld, to, len, t) ? FTRUE : FFALSE
 end
 
-                 #*******************************
-                 #           TOKENISE           *
-                 #*******************************
+#*******************************
+#           TOKENISE           *
+#*******************************
 
 # PORT: porter_stem.c TOK_INT
 "Token types (porter_stem.c `toktype`)."
@@ -515,7 +520,10 @@ function tokenizeA(
             end
             if p + 1 <= len &&
                 (in_[p] == 0x65 || in_[p] == 0x45) &&
-                (porter_isdigit(in_[p + 1]) || (p + 2 <= len && issign(in_[p + 1]) && porter_isdigit(in_[p + 2])))
+                (
+                    porter_isdigit(in_[p + 1]) ||
+                    (p + 2 <= len && issign(in_[p + 1]) && porter_isdigit(in_[p + 2]))
+                )
                 p += 2
                 type = TOK_FLOAT
                 while p <= len && porter_isdigit(in_[p])
@@ -582,7 +590,10 @@ function tokenizeW(
             end
             if p + 1 <= len &&
                 (in_[p] == 0x65 || in_[p] == 0x45) &&
-                (porter_isdigit(in_[p + 1]) || (p + 2 <= len && issign(in_[p + 1]) && porter_isdigit(in_[p + 2])))
+                (
+                    porter_isdigit(in_[p + 1]) ||
+                    (p + 2 <= len && issign(in_[p + 1]) && porter_isdigit(in_[p + 2]))
+                )
                 p += 2
                 type = TOK_FLOAT
                 while p <= len && porter_isdigit(in_[p])
@@ -635,7 +646,8 @@ function unify_tokenW(
         a = UInt8[s[i] % UInt8 for i in 1:len]
         PL_chars_to_term(ld, a, l.tmp) || return false
     else
-        (PL_put_variable(ld, l.tmp) && PL_unify_wchars(ld, l.tmp, PL_ATOM, len, s)) || return false
+        (PL_put_variable(ld, l.tmp) && PL_unify_wchars(ld, l.tmp, PL_ATOM, len, s)) ||
+            return false
     end
 
     return PL_unify_list(ld, l.tail, l.head, l.tail) && PL_unify(ld, l.head, l.tmp)

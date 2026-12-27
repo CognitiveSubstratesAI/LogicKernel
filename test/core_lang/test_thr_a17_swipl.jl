@@ -43,7 +43,8 @@ _fl(gd) = gd.thread.ld_free_list
     i2 = LK.alloc_thread(gd)
     for info in (main, i2)
         @test info.access_kvs === nothing && info.access_predicate === nothing
-        @test (@atomic info.access_atom_table) == UInt64(0) && (@atomic info.access_atom_bucket) == UInt64(0)
+        @test (@atomic info.access_atom_table) == UInt64(0) &&
+            (@atomic info.access_atom_bucket) == UInt64(0)
         @test info.access_functor_table == UInt64(0)
     end
     # the members are set in place, a record at a time
@@ -53,7 +54,8 @@ _fl(gd) = gd.thread.ld_free_list
     @atomic i2.access_atom_bucket = UInt64(6)
     i2.access_functor_table = UInt64(7)
     @test i2.access_kvs === kvs && (@atomic i2.access_atom_table) == UInt64(5)
-    @test (@atomic i2.access_atom_bucket) == UInt64(6) && i2.access_functor_table == UInt64(7)
+    @test (@atomic i2.access_atom_bucket) == UInt64(6) &&
+        i2.access_functor_table == UInt64(7)
     @test main.access_kvs === nothing && (@atomic main.access_atom_table) == UInt64(0)
     # `_access_word` is the identity of an object: the same object, the same word; two objects, two words
     t1 = @atomic gd.atoms.table

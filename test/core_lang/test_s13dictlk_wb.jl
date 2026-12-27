@@ -40,7 +40,9 @@ _dk_stream() = LK.Sopen_string(Vector{UInt8}("a"), 1, "r")
     find() = LK.get_stream_handle(ld, a, LK.SH_ALIAS | LK.SH_UNLOCKED)
     @test _dk_takes(() -> (@test find() === s), gd, LK.L_FILE) == 1
     # a caller that holds L_FILE already (upstream's `$alias_stream`) does not take it twice
-    @test _dk_takes(() -> _dk_holding(() -> (@test find() === s), gd, LK.L_FILE), gd, LK.L_FILE) == 1
+    @test _dk_takes(
+        () -> _dk_holding(() -> (@test find() === s), gd, LK.L_FILE), gd, LK.L_FILE
+    ) == 1
     @test _dk_takes(() -> LK.freeStream(ld, s), gd, LK.L_FILE) == 1
     @test isempty(gd.stream_aliases)
     @test !LK.holdsLock(gd, LK.L_FILE)
@@ -89,7 +91,9 @@ end
     s = _dk_stream()
     n = LK.getStreamContext(ld, s)
     @test _dk_takes(() -> LK.setStreamContextFlag(gd, s, LK.IO_SEE), gd, LK.L_FILE) == 1
-    @test _dk_takes(() -> (@test LK._stream_context_flags(gd, n) == LK.IO_SEE), gd, LK.L_FILE) == 1
+    @test _dk_takes(
+        () -> (@test LK._stream_context_flags(gd, n) == LK.IO_SEE), gd, LK.L_FILE
+    ) == 1
     @test !LK.holdsLock(gd, LK.L_FILE)
 end
 

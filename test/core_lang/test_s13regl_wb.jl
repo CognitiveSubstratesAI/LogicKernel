@@ -20,7 +20,8 @@ _rg_gd() = LK.PL_global_data_from_template(_RGT)           # a database of this 
         @test d.dl.entries isa LK.module_blocks
     end
     @test gd2.stream_table !== gd.stream_table && gd2.thread.infos !== gd.thread.infos
-    @test length(gd2.thread.infos) == length(gd.thread.infos) && gd2.thread.infos[1] !== gd.thread.infos[1]
+    @test length(gd2.thread.infos) == length(gd.thread.infos) &&
+        gd2.thread.infos[1] !== gd.thread.infos[1]
 end
 
 @testset "S13REGL: streams entered by two threads get one number each" begin

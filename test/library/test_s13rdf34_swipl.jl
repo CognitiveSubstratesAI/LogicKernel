@@ -25,7 +25,7 @@ const _RDF34_NAMES = [
     "t41", "t42", "t43", "t44", "t50", "t51", "t52", "t53",
     "t54", "t55", "t56", "t57", "t58", "t59", "t60", "t61",
     "t62", "t63", "t64", "t65", "t70", "t71", "t72", "t73",
-    "t74", "t75", "t76", "t77", "t78", "t79",
+    "t74", "t75", "t76", "t77", "t78", "t79"
 ]
 
 "Load the program into a fresh database: its engine."

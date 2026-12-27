@@ -9,7 +9,9 @@ const _S13UNI = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigI
 
 const _S13UNI_PL = joinpath(@__DIR__, "test_s13uni_swipl.pl")
 const _S13UNI_OUT = joinpath(@__DIR__, "test_s13uni_swipl.out")
-const _S13UNI_LIBRARY = normpath(joinpath(@__DIR__, "..", "..", "packages", "utf8proc", "uniname.pl"))
+const _S13UNI_LIBRARY = normpath(
+    joinpath(@__DIR__, "..", "..", "packages", "utf8proc", "uniname.pl")
+)
 const _S13UNI_NROWS = 72
 
 "Load the program into a fresh database: its engine."

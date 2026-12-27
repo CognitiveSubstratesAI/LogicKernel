@@ -92,7 +92,9 @@ const _BH_CLPQR = joinpath(_BH_ROOT, "packages", "clpqr")
 const _BH_PLDOC = joinpath(_BH_ROOT, "packages", "pldoc")
 const _BH_CQL = joinpath(_BH_ROOT, "packages", "cql")
 # what packages/pldoc/CMakeLists.txt installs above pldoc/ (PLDOC_PUBL)
-const _BH_PLDOC_PUBL = ("pldoc.pl", "doc_latex.pl", "doc_files.pl", "doc_markdown.pl", "doc_http.pl")
+const _BH_PLDOC_PUBL = (
+    "pldoc.pl", "doc_latex.pl", "doc_files.pl", "doc_markdown.pl", "doc_http.pl"
+)
 const _BH_LIBEDIT = joinpath(_BH_ROOT, "packages", "libedit")
 const _BH_ODBC = joinpath(_BH_ROOT, "packages", "odbc")
 const _BH_SWIPY = joinpath(_BH_ROOT, "packages", "swipy")
@@ -192,7 +194,9 @@ function home_links(
     want[extredis] = relpath(redis, dirname(extredis))
     extinclpr = joinpath(home, "library", "ext", "inclpr", "inclpr")
     want[extinclpr] = relpath(inclpr, dirname(extinclpr))
-    want[string(extinclpr, ".pl")] = relpath(joinpath(inclpr, "inclpr.pl"), dirname(extinclpr))
+    want[string(extinclpr, ".pl")] = relpath(
+        joinpath(inclpr, "inclpr.pl"), dirname(extinclpr)
+    )
     extsemweb = joinpath(home, "library", "ext", "semweb", "semweb")
     want[extsemweb] = relpath(semweb, dirname(extsemweb))
     extssl = joinpath(home, "library", "ext", "ssl")
@@ -304,21 +308,24 @@ function build_home(
     isdir(zlib) || error("build_home: no $zlib (the vendored zlib is not there)")
     isdir(nlp) || error("build_home: no $nlp (the vendored nlp is not there)")
     isdir(archive) || error("build_home: no $archive (the vendored archive is not there)")
-    isdir(protobufs) || error("build_home: no $protobufs (the vendored protobufs is not there)")
+    isdir(protobufs) ||
+        error("build_home: no $protobufs (the vendored protobufs is not there)")
     isdir(table) || error("build_home: no $table (the vendored table is not there)")
     isdir(pcre) || error("build_home: no $pcre (the vendored pcre is not there)")
     isdir(redis) || error("build_home: no $redis (the vendored redis is not there)")
     isdir(inclpr) || error("build_home: no $inclpr (the vendored inclpr is not there)")
     isdir(semweb) || error("build_home: no $semweb (the vendored semweb is not there)")
     isdir(ssl) || error("build_home: no $ssl (the vendored ssl is not there)")
-    isdir(utf8proc) || error("build_home: no $utf8proc (the vendored utf8proc is not there)")
+    isdir(utf8proc) ||
+        error("build_home: no $utf8proc (the vendored utf8proc is not there)")
     isdir(yaml) || error("build_home: no $yaml (the vendored yaml is not there)")
     isdir(bdb) || error("build_home: no $bdb (the vendored bdb is not there)")
     isdir(tipc) || error("build_home: no $tipc (the vendored tipc is not there)")
     isdir(paxos) || error("build_home: no $paxos (the vendored paxos is not there)")
     isdir(rdf) || error("build_home: no $rdf (the vendored rdf is not there)")
     isdir(stomp) || error("build_home: no $stomp (the vendored stomp is not there)")
-    isdir(pengines) || error("build_home: no $pengines (the vendored pengines is not there)")
+    isdir(pengines) ||
+        error("build_home: no $pengines (the vendored pengines is not there)")
     isdir(mqi) || error("build_home: no $mqi (the vendored mqi is not there)")
     isdir(chr) || error("build_home: no $chr (the vendored chr is not there)")
     isdir(clpqr) || error("build_home: no $clpqr (the vendored clpqr is not there)")
@@ -332,7 +339,45 @@ function build_home(
     isdir(pdt) || error("build_home: no $pdt (the vendored pdt is not there)")
     isdir(jpl) || error("build_home: no $jpl (the vendored jpl is not there)")
     home = String(rstrip(abspath(home), '/'))
-    want = home_links(home; vendor, plunit, clib, sgml, http, json, zlib, nlp, archive, protobufs, table, pcre, redis, inclpr, semweb, ssl, utf8proc, yaml, bdb, tipc, paxos, rdf, stomp, pengines, mqi, chr, clpqr, pldoc, cql, libedit, odbc, swipy, ltx2htm, sweep, pdt, jpl)
+    want = home_links(
+        home;
+        vendor,
+        plunit,
+        clib,
+        sgml,
+        http,
+        json,
+        zlib,
+        nlp,
+        archive,
+        protobufs,
+        table,
+        pcre,
+        redis,
+        inclpr,
+        semweb,
+        ssl,
+        utf8proc,
+        yaml,
+        bdb,
+        tipc,
+        paxos,
+        rdf,
+        stomp,
+        pengines,
+        mqi,
+        chr,
+        clpqr,
+        pldoc,
+        cql,
+        libedit,
+        odbc,
+        swipy,
+        ltx2htm,
+        sweep,
+        pdt,
+        jpl
+    )
     dirs = Set{String}([home])
     for link in keys(want)
         d = dirname(link)

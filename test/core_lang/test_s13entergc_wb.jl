@@ -132,7 +132,8 @@ function _eg_blocked(change, state)
     @test _eg_free(other)
 end
 
-@testset "while an engine is scanned it does not start: $name" for (name, change, state) in (
+@testset "while an engine is scanned it does not start: $name" for (name, change, state) in
+                                                                   (
     (
         "a collection",
         o -> LK.garbageCollect(o, Int(LK.GC_USER)),

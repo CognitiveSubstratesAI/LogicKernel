@@ -30,10 +30,12 @@ function jni_func_3_plc(
             (jc1 = jni_term_to_non_array_jclass(jpl, ld, ta1, env)) !== nothing &&
             (jmi2 = jni_term_to_jmethodID(jpl, ld, ta2)) !== nothing &&
             (p = jni_term_to_pointer(jpl, ld, ta3)) !== nothing &&
-            (jvp3 = Ptr{jvalue}(p); true) &&
+            (jvp3=Ptr{jvalue}(p); true) &&
             jni_jobject_to_term(
-                jpl, ld, ccall(
-                    jni_function(env, jni_env_slot.NewObjectA), jobject, (Ptr{Cvoid}, jobject, jobject, Ptr{jvalue}),
+                jpl, ld,
+                ccall(
+                    jni_function(env, jni_env_slot.NewObjectA), jobject,
+                    (Ptr{Cvoid}, jobject, jobject, Ptr{jvalue}),
                     env, jc1, jmi2, jvp3
                 ), tr, env
             )
@@ -43,8 +45,10 @@ function jni_func_3_plc(
             (ch2 = jni_term_to_charP(jpl, ld, ta2)) !== nothing &&
             (ch3 = jni_term_to_charP(jpl, ld, ta3)) !== nothing &&
             jni_jmethodID_to_term(
-                jpl, ld, ccall(
-                    jni_function(env, jni_env_slot.GetMethodID), jobject, (Ptr{Cvoid}, jobject, Cstring, Cstring),
+                jpl, ld,
+                ccall(
+                    jni_function(env, jni_env_slot.GetMethodID), jobject,
+                    (Ptr{Cvoid}, jobject, Cstring, Cstring),
                     env, jc1, String(ch2), String(ch3)
                 ), tr
             )
@@ -53,9 +57,10 @@ function jni_func_3_plc(
             (jo1 = jni_term_to_jobject(jpl, ld, ta1, env)) !== nothing &&
             (jmi2 = jni_term_to_jmethodID(jpl, ld, ta2)) !== nothing &&
             (p = jni_term_to_pointer(jpl, ld, ta3)) !== nothing &&
-            (jvp3 = Ptr{jvalue}(p); true) &&
+            (jvp3=Ptr{jvalue}(p); true) &&
             jni_jobject_to_term(
-                jpl, ld, ccall(
+                jpl, ld,
+                ccall(
                     jni_function(env, jni_env_slot.CallObjectMethodA),
                     jobject, (Ptr{Cvoid}, jobject, jobject, Ptr{jvalue}),
                     env, jo1, jmi2, jvp3
@@ -66,9 +71,10 @@ function jni_func_3_plc(
             (jo1 = jni_term_to_jobject(jpl, ld, ta1, env)) !== nothing &&
             (jmi2 = jni_term_to_jmethodID(jpl, ld, ta2)) !== nothing &&
             (p = jni_term_to_pointer(jpl, ld, ta3)) !== nothing &&
-            (jvp3 = Ptr{jvalue}(p); true) &&
+            (jvp3=Ptr{jvalue}(p); true) &&
             jni_jboolean_to_term(
-                jpl, ld, ccall(
+                jpl, ld,
+                ccall(
                     jni_function(env, jni_env_slot.CallBooleanMethodA),
                     jboolean, (Ptr{Cvoid}, jobject, jobject, Ptr{jvalue}),
                     env, jo1, jmi2, jvp3
@@ -79,10 +85,12 @@ function jni_func_3_plc(
             (jo1 = jni_term_to_jobject(jpl, ld, ta1, env)) !== nothing &&
             (jmi2 = jni_term_to_jmethodID(jpl, ld, ta2)) !== nothing &&
             (p = jni_term_to_pointer(jpl, ld, ta3)) !== nothing &&
-            (jvp3 = Ptr{jvalue}(p); true) &&
+            (jvp3=Ptr{jvalue}(p); true) &&
             jni_jbyte_to_term(
-                jpl, ld, ccall(
-                    jni_function(env, jni_env_slot.CallByteMethodA), jbyte, (Ptr{Cvoid}, jobject, jobject, Ptr{jvalue}),
+                jpl, ld,
+                ccall(
+                    jni_function(env, jni_env_slot.CallByteMethodA), jbyte,
+                    (Ptr{Cvoid}, jobject, jobject, Ptr{jvalue}),
                     env, jo1, jmi2, jvp3
                 ), tr
             )
@@ -91,10 +99,12 @@ function jni_func_3_plc(
             (jo1 = jni_term_to_jobject(jpl, ld, ta1, env)) !== nothing &&
             (jmi2 = jni_term_to_jmethodID(jpl, ld, ta2)) !== nothing &&
             (p = jni_term_to_pointer(jpl, ld, ta3)) !== nothing &&
-            (jvp3 = Ptr{jvalue}(p); true) &&
+            (jvp3=Ptr{jvalue}(p); true) &&
             jni_jchar_to_term(
-                jpl, ld, ccall(
-                    jni_function(env, jni_env_slot.CallCharMethodA), jchar, (Ptr{Cvoid}, jobject, jobject, Ptr{jvalue}),
+                jpl, ld,
+                ccall(
+                    jni_function(env, jni_env_slot.CallCharMethodA), jchar,
+                    (Ptr{Cvoid}, jobject, jobject, Ptr{jvalue}),
                     env, jo1, jmi2, jvp3
                 ), tr
             )
@@ -103,9 +113,10 @@ function jni_func_3_plc(
             (jo1 = jni_term_to_jobject(jpl, ld, ta1, env)) !== nothing &&
             (jmi2 = jni_term_to_jmethodID(jpl, ld, ta2)) !== nothing &&
             (p = jni_term_to_pointer(jpl, ld, ta3)) !== nothing &&
-            (jvp3 = Ptr{jvalue}(p); true) &&
+            (jvp3=Ptr{jvalue}(p); true) &&
             jni_jshort_to_term(
-                jpl, ld, ccall(
+                jpl, ld,
+                ccall(
                     jni_function(env, jni_env_slot.CallShortMethodA),
                     jshort, (Ptr{Cvoid}, jobject, jobject, Ptr{jvalue}),
                     env, jo1, jmi2, jvp3
@@ -116,10 +127,12 @@ function jni_func_3_plc(
             (jo1 = jni_term_to_jobject(jpl, ld, ta1, env)) !== nothing &&
             (jmi2 = jni_term_to_jmethodID(jpl, ld, ta2)) !== nothing &&
             (p = jni_term_to_pointer(jpl, ld, ta3)) !== nothing &&
-            (jvp3 = Ptr{jvalue}(p); true) &&
+            (jvp3=Ptr{jvalue}(p); true) &&
             jni_jint_to_term(
-                jpl, ld, ccall(
-                    jni_function(env, jni_env_slot.CallIntMethodA), jint, (Ptr{Cvoid}, jobject, jobject, Ptr{jvalue}),
+                jpl, ld,
+                ccall(
+                    jni_function(env, jni_env_slot.CallIntMethodA), jint,
+                    (Ptr{Cvoid}, jobject, jobject, Ptr{jvalue}),
                     env, jo1, jmi2, jvp3
                 ), tr
             )
@@ -128,10 +141,12 @@ function jni_func_3_plc(
             (jo1 = jni_term_to_jobject(jpl, ld, ta1, env)) !== nothing &&
             (jmi2 = jni_term_to_jmethodID(jpl, ld, ta2)) !== nothing &&
             (p = jni_term_to_pointer(jpl, ld, ta3)) !== nothing &&
-            (jvp3 = Ptr{jvalue}(p); true) &&
+            (jvp3=Ptr{jvalue}(p); true) &&
             jni_jlong_to_term(
-                jpl, ld, ccall(
-                    jni_function(env, jni_env_slot.CallLongMethodA), jlong, (Ptr{Cvoid}, jobject, jobject, Ptr{jvalue}),
+                jpl, ld,
+                ccall(
+                    jni_function(env, jni_env_slot.CallLongMethodA), jlong,
+                    (Ptr{Cvoid}, jobject, jobject, Ptr{jvalue}),
                     env, jo1, jmi2, jvp3
                 ), tr
             )
@@ -140,9 +155,10 @@ function jni_func_3_plc(
             (jo1 = jni_term_to_jobject(jpl, ld, ta1, env)) !== nothing &&
             (jmi2 = jni_term_to_jmethodID(jpl, ld, ta2)) !== nothing &&
             (p = jni_term_to_pointer(jpl, ld, ta3)) !== nothing &&
-            (jvp3 = Ptr{jvalue}(p); true) &&
+            (jvp3=Ptr{jvalue}(p); true) &&
             jni_jfloat_to_term(
-                jpl, ld, ccall(
+                jpl, ld,
+                ccall(
                     jni_function(env, jni_env_slot.CallFloatMethodA),
                     jfloat, (Ptr{Cvoid}, jobject, jobject, Ptr{jvalue}),
                     env, jo1, jmi2, jvp3
@@ -153,9 +169,10 @@ function jni_func_3_plc(
             (jo1 = jni_term_to_jobject(jpl, ld, ta1, env)) !== nothing &&
             (jmi2 = jni_term_to_jmethodID(jpl, ld, ta2)) !== nothing &&
             (p = jni_term_to_pointer(jpl, ld, ta3)) !== nothing &&
-            (jvp3 = Ptr{jvalue}(p); true) &&
+            (jvp3=Ptr{jvalue}(p); true) &&
             jni_jdouble_to_term(
-                jpl, ld, ccall(
+                jpl, ld,
+                ccall(
                     jni_function(env, jni_env_slot.CallDoubleMethodA),
                     jdouble, (Ptr{Cvoid}, jobject, jobject, Ptr{jvalue}),
                     env, jo1, jmi2, jvp3
@@ -167,8 +184,10 @@ function jni_func_3_plc(
             (ch2 = jni_term_to_charP(jpl, ld, ta2)) !== nothing &&
             (ch3 = jni_term_to_charP(jpl, ld, ta3)) !== nothing &&
             jni_jfieldID_to_term(
-                jpl, ld, ccall(
-                    jni_function(env, jni_env_slot.GetFieldID), jobject, (Ptr{Cvoid}, jobject, Cstring, Cstring),
+                jpl, ld,
+                ccall(
+                    jni_function(env, jni_env_slot.GetFieldID), jobject,
+                    (Ptr{Cvoid}, jobject, Cstring, Cstring),
                     env, jc1, String(ch2), String(ch3)
                 ), tr
             )
@@ -178,8 +197,10 @@ function jni_func_3_plc(
             (ch2 = jni_term_to_charP(jpl, ld, ta2)) !== nothing &&
             (ch3 = jni_term_to_charP(jpl, ld, ta3)) !== nothing &&
             jni_jmethodID_to_term(
-                jpl, ld, ccall(
-                    jni_function(env, jni_env_slot.GetStaticMethodID), jobject, (Ptr{Cvoid}, jobject, Cstring, Cstring),
+                jpl, ld,
+                ccall(
+                    jni_function(env, jni_env_slot.GetStaticMethodID), jobject,
+                    (Ptr{Cvoid}, jobject, Cstring, Cstring),
                     env, jc1, String(ch2), String(ch3)
                 ), tr
             )
@@ -188,9 +209,10 @@ function jni_func_3_plc(
             (jc1 = jni_term_to_jclass(jpl, ld, ta1, env)) !== nothing &&
             (jmi2 = jni_term_to_jmethodID(jpl, ld, ta2)) !== nothing &&
             (p = jni_term_to_pointer(jpl, ld, ta3)) !== nothing &&
-            (jvp3 = Ptr{jvalue}(p); true) &&
+            (jvp3=Ptr{jvalue}(p); true) &&
             jni_jobject_to_term(
-                jpl, ld, ccall(
+                jpl, ld,
+                ccall(
                     jni_function(env, jni_env_slot.CallStaticObjectMethodA),
                     jobject, (Ptr{Cvoid}, jobject, jobject, Ptr{jvalue}),
                     env, jc1, jmi2, jvp3
@@ -201,9 +223,10 @@ function jni_func_3_plc(
             (jc1 = jni_term_to_jclass(jpl, ld, ta1, env)) !== nothing &&
             (jmi2 = jni_term_to_jmethodID(jpl, ld, ta2)) !== nothing &&
             (p = jni_term_to_pointer(jpl, ld, ta3)) !== nothing &&
-            (jvp3 = Ptr{jvalue}(p); true) &&
+            (jvp3=Ptr{jvalue}(p); true) &&
             jni_jboolean_to_term(
-                jpl, ld, ccall(
+                jpl, ld,
+                ccall(
                     jni_function(env, jni_env_slot.CallStaticBooleanMethodA),
                     jboolean, (Ptr{Cvoid}, jobject, jobject, Ptr{jvalue}),
                     env, jc1, jmi2, jvp3
@@ -214,9 +237,10 @@ function jni_func_3_plc(
             (jc1 = jni_term_to_jclass(jpl, ld, ta1, env)) !== nothing &&
             (jmi2 = jni_term_to_jmethodID(jpl, ld, ta2)) !== nothing &&
             (p = jni_term_to_pointer(jpl, ld, ta3)) !== nothing &&
-            (jvp3 = Ptr{jvalue}(p); true) &&
+            (jvp3=Ptr{jvalue}(p); true) &&
             jni_jbyte_to_term(
-                jpl, ld, ccall(
+                jpl, ld,
+                ccall(
                     jni_function(env, jni_env_slot.CallStaticByteMethodA),
                     jbyte, (Ptr{Cvoid}, jobject, jobject, Ptr{jvalue}),
                     env, jc1, jmi2, jvp3
@@ -227,9 +251,10 @@ function jni_func_3_plc(
             (jc1 = jni_term_to_jclass(jpl, ld, ta1, env)) !== nothing &&
             (jmi2 = jni_term_to_jmethodID(jpl, ld, ta2)) !== nothing &&
             (p = jni_term_to_pointer(jpl, ld, ta3)) !== nothing &&
-            (jvp3 = Ptr{jvalue}(p); true) &&
+            (jvp3=Ptr{jvalue}(p); true) &&
             jni_jchar_to_term(
-                jpl, ld, ccall(
+                jpl, ld,
+                ccall(
                     jni_function(env, jni_env_slot.CallStaticCharMethodA),
                     jchar, (Ptr{Cvoid}, jobject, jobject, Ptr{jvalue}),
                     env, jc1, jmi2, jvp3
@@ -240,9 +265,10 @@ function jni_func_3_plc(
             (jc1 = jni_term_to_jclass(jpl, ld, ta1, env)) !== nothing &&
             (jmi2 = jni_term_to_jmethodID(jpl, ld, ta2)) !== nothing &&
             (p = jni_term_to_pointer(jpl, ld, ta3)) !== nothing &&
-            (jvp3 = Ptr{jvalue}(p); true) &&
+            (jvp3=Ptr{jvalue}(p); true) &&
             jni_jshort_to_term(
-                jpl, ld, ccall(
+                jpl, ld,
+                ccall(
                     jni_function(env, jni_env_slot.CallStaticShortMethodA),
                     jshort, (Ptr{Cvoid}, jobject, jobject, Ptr{jvalue}),
                     env, jc1, jmi2, jvp3
@@ -253,9 +279,10 @@ function jni_func_3_plc(
             (jc1 = jni_term_to_jclass(jpl, ld, ta1, env)) !== nothing &&
             (jmi2 = jni_term_to_jmethodID(jpl, ld, ta2)) !== nothing &&
             (p = jni_term_to_pointer(jpl, ld, ta3)) !== nothing &&
-            (jvp3 = Ptr{jvalue}(p); true) &&
+            (jvp3=Ptr{jvalue}(p); true) &&
             jni_jint_to_term(
-                jpl, ld, ccall(
+                jpl, ld,
+                ccall(
                     jni_function(env, jni_env_slot.CallStaticIntMethodA),
                     jint, (Ptr{Cvoid}, jobject, jobject, Ptr{jvalue}),
                     env, jc1, jmi2, jvp3
@@ -266,9 +293,10 @@ function jni_func_3_plc(
             (jc1 = jni_term_to_jclass(jpl, ld, ta1, env)) !== nothing &&
             (jmi2 = jni_term_to_jmethodID(jpl, ld, ta2)) !== nothing &&
             (p = jni_term_to_pointer(jpl, ld, ta3)) !== nothing &&
-            (jvp3 = Ptr{jvalue}(p); true) &&
+            (jvp3=Ptr{jvalue}(p); true) &&
             jni_jlong_to_term(
-                jpl, ld, ccall(
+                jpl, ld,
+                ccall(
                     jni_function(env, jni_env_slot.CallStaticLongMethodA),
                     jlong, (Ptr{Cvoid}, jobject, jobject, Ptr{jvalue}),
                     env, jc1, jmi2, jvp3
@@ -279,9 +307,10 @@ function jni_func_3_plc(
             (jc1 = jni_term_to_jclass(jpl, ld, ta1, env)) !== nothing &&
             (jmi2 = jni_term_to_jmethodID(jpl, ld, ta2)) !== nothing &&
             (p = jni_term_to_pointer(jpl, ld, ta3)) !== nothing &&
-            (jvp3 = Ptr{jvalue}(p); true) &&
+            (jvp3=Ptr{jvalue}(p); true) &&
             jni_jfloat_to_term(
-                jpl, ld, ccall(
+                jpl, ld,
+                ccall(
                     jni_function(env, jni_env_slot.CallStaticFloatMethodA),
                     jfloat, (Ptr{Cvoid}, jobject, jobject, Ptr{jvalue}),
                     env, jc1, jmi2, jvp3
@@ -292,9 +321,10 @@ function jni_func_3_plc(
             (jc1 = jni_term_to_jclass(jpl, ld, ta1, env)) !== nothing &&
             (jmi2 = jni_term_to_jmethodID(jpl, ld, ta2)) !== nothing &&
             (p = jni_term_to_pointer(jpl, ld, ta3)) !== nothing &&
-            (jvp3 = Ptr{jvalue}(p); true) &&
+            (jvp3=Ptr{jvalue}(p); true) &&
             jni_jdouble_to_term(
-                jpl, ld, ccall(
+                jpl, ld,
+                ccall(
                     jni_function(env, jni_env_slot.CallStaticDoubleMethodA),
                     jdouble, (Ptr{Cvoid}, jobject, jobject, Ptr{jvalue}),
                     env, jc1, jmi2, jvp3
@@ -306,8 +336,10 @@ function jni_func_3_plc(
             (ch2 = jni_term_to_charP(jpl, ld, ta2)) !== nothing &&
             (ch3 = jni_term_to_charP(jpl, ld, ta3)) !== nothing &&
             jni_jfieldID_to_term(
-                jpl, ld, ccall(
-                    jni_function(env, jni_env_slot.GetStaticFieldID), jobject, (Ptr{Cvoid}, jobject, Cstring, Cstring),
+                jpl, ld,
+                ccall(
+                    jni_function(env, jni_env_slot.GetStaticFieldID), jobject,
+                    (Ptr{Cvoid}, jobject, Cstring, Cstring),
                     env, jc1, String(ch2), String(ch3)
                 ), tr
             )
@@ -317,8 +349,10 @@ function jni_func_3_plc(
             (c2 = jni_term_to_jclass(jpl, ld, ta2, env)) !== nothing &&
             (jo3 = jni_term_to_ref(jpl, ld, ta3, env)) !== nothing &&
             jni_jobject_to_term(
-                jpl, ld, ccall(
-                    jni_function(env, jni_env_slot.NewObjectArray), jobject, (Ptr{Cvoid}, jsize, jobject, jobject),
+                jpl, ld,
+                ccall(
+                    jni_function(env, jni_env_slot.NewObjectArray), jobject,
+                    (Ptr{Cvoid}, jsize, jobject, jobject),
                     env, js1, c2, jo3
                 ), tr, env
             )

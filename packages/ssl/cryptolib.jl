@@ -51,7 +51,14 @@ ERR_get_error()::Culong = ccall((:ERR_get_error, libcrypto), Culong, ())
 # ORIGINAL: `ERR_error_string_n` of libcrypto into a buffer of 256 bytes: the bytes before the NUL.
 function ERR_error_string_n(e::Culong)::Vector{UInt8}
     buffer = zeros(UInt8, 256)
-    ccall((:ERR_error_string_n, libcrypto), Cvoid, (Culong, Ptr{UInt8}, Csize_t), e, buffer, 256)
+    ccall(
+        (:ERR_error_string_n, libcrypto),
+        Cvoid,
+        (Culong, Ptr{UInt8}, Csize_t),
+        e,
+        buffer,
+        256
+    )
     n = findfirst(==(0x00), buffer)
     return resize!(buffer, n === nothing ? length(buffer) : n - 1)
 end

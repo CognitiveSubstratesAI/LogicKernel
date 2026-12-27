@@ -216,7 +216,8 @@ function Sfilter_read(ctx::ZContext, mem::Vector{UInt8}, from::Int, size::Int)::
                 zlib_debuglevel[] >= 1 &&
                     _zdprintf(ctx, "Set avail_in to %d\n", Int(z_stream_avail_in(zs)))
                 zlib_debuglevel[] >= 2 && _zdprintf_bytes(
-                    ctx, "Received:", ctx.in_mem, ctx.next_in, Int(z_stream_avail_in(zs))
+                    ctx, "Received:", ctx.in_mem, ctx.next_in,
+                    Int(z_stream_avail_in(zs))
                 )
             end
         end

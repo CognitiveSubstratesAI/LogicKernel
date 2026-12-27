@@ -354,7 +354,8 @@ end
         e2, info2, h2 = _interactor!(gd, ld)
         LK.activate_interactor(h2)
         LK.done_interactor!(gd, h2)
-        @test h2.alias === nothing && h2.info === nothing && (@atomic ts.engines_finished) == 2
+        @test h2.alias === nothing && h2.info === nothing &&
+            (@atomic ts.engines_finished) == 2
         @test h2.flags & LK.TH_INTERACTOR_DONE != 0
     end
 end

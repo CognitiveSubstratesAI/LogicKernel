@@ -119,7 +119,13 @@ function rdf_compare(
             d = ta.object_is_literal ? -1 : 1
         end
 
-        ad = d < 0 ? Symbol("<") : d > 0 ? Symbol(">") : Symbol("=")
+        ad = if d < 0
+            Symbol("<")
+        elseif d > 0
+            Symbol(">")
+        else
+            Symbol("=")
+        end
         rc = PL_unify_atom(ld, dif, mk_sym(T, ad))
     end
 
@@ -136,7 +142,7 @@ function rdf_is_bnode(
 )::foreign_t where {T}
     s = PL_get_nchars(ld, PL__t0, CVT_ATOM)
     if s !== nothing && s[1] >= 2 && s[2][1] == UInt8('_') &&
-       (s[2][2] == UInt8(':') || s[2][2] == UInt8('_'))
+        (s[2][2] == UInt8(':') || s[2][2] == UInt8('_'))
         return FTRUE
     end
 

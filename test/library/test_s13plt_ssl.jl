@@ -57,14 +57,16 @@ end
             pipeline(
                 `openssl verify -CAfile $(joinpath(certs, "rootCA", "cacert.pem")) $(joinpath(certs, f))`;
                 stdout=devnull,
-                stderr=devnull,
-            ),
+                stderr=devnull
+            )
         )
         @test verify("1-cert.pem")
         @test verify("11-cert.pem")
         @test !verify("15-cert.pem")
         @test !verify("14-cert.pem")
-        @test length(findall("CERTIFICATE", read(joinpath(certs, "25-cert.pem"), String))) == 4
+        @test length(
+            findall("CERTIFICATE", read(joinpath(certs, "25-cert.pem"), String))
+        ) == 4
         keys = mkpath(joinpath(work, "keys"))
         ssl_test_keys(keys)
         @test sort(readdir(keys)) == ["ec.key", "ed25519.key", "ed25519.pub"]

@@ -7,7 +7,7 @@
 # S13RDF22: of rdf_db.c the loading of a saved database (load_int to rdf_load_db).
 # NOT PORTED: add_triples_consequences and the rest of rdf_db.c, which other files hold.
 
-                 #=******************************
+#=******************************
                  *             LOAD             *
                  ******************************=#
 
@@ -94,7 +94,8 @@ end
 
 # ORIGINAL: C's `ld_context ctx;` on the stack and its memset().
 ld_context() = ld_context(
-    ld_array(word[]), ld_array(predicate[]), ld_array(literal[]), word(0), nothing, word(0),
+    ld_array(word[]), ld_array(predicate[]), ld_array(literal[]), word(0), nothing,
+    word(0),
     0.0, false, 0, zeros(UInt8, 16),
     atomset(Union{Nothing, atom_cell}[], 0, 0), triple_buffer()
 )
@@ -460,8 +461,8 @@ function rdf_load_db(
     PL_release_stream(ld, in_)
 
     if !rc ||
-       !PL_put_atom(ld, ba_arg2, mk_sym(T, :begin)) ||
-       !rdf_broadcast(ld, db, EV_LOAD, id, ba_arg2)
+        !PL_put_atom(ld, ba_arg2, mk_sym(T, :begin)) ||
+        !rdf_broadcast(ld, db, EV_LOAD, id, ba_arg2)
         destroy_load_context(ld, db, ctx, true)
         return FFALSE
     end
@@ -470,8 +471,9 @@ function rdf_load_db(
     if rc
         gctx = add_graph_context(PL_copy_term_ref(ld, graphs), PL_new_term_ref(ld))
 
-        rc = for_atomset(a -> append_graph_to_list(ld, a, gctx), ctx.graph_table) &&
-             PL_unify_nil(ld, gctx.tail)
+        rc =
+            for_atomset(a -> append_graph_to_list(ld, a, gctx), ctx.graph_table) &&
+            PL_unify_nil(ld, gctx.tail)
     end
 
     if rc

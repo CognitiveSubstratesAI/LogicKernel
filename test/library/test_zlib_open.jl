@@ -628,7 +628,9 @@ end
         """
 
     function read_multipart()
-        path = joinpath(@__DIR__, "..", "..", "packages", "zlib", "tests", "multipart-file.gz")
+        path = joinpath(
+            @__DIR__, "..", "..", "packages", "zlib", "tests", "multipart-file.gz"
+        )
         zs = _zopen_ok(ld, _sf_in(read(path)))
         @test String(_read_all(zs)) == "Part1\nPart2\n"
         @test LK.closeStream(ld, zs)

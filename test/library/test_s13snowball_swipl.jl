@@ -75,8 +75,10 @@ end
     ld = LK.PL_local_data{T}(gd)
     LK.PL_open_foreign_frame(ld)
     lang = lk_sym(T, :porter)
-    refs() = Int(LK.ATOM_REF_COUNT(
-        @atomic LK.atomValue(ld.atoms, LK._atom_word!(ld, lang)).references))
+    refs() = Int(
+        LK.ATOM_REF_COUNT(
+            @atomic LK.atomValue(ld.atoms, LK._atom_word!(ld, lang)).references)
+    )
     t = LK.PL_new_term_ref(ld)
     @test LK.PL_put_atom(ld, t, lang)
     LK.stem_destroy_cache(gd, ld, nothing)              # no cache: nothing to do

@@ -53,7 +53,11 @@ const _BR_ROWS = [
     ("cs_long", "string_concat($(_BR_LONG), $(_BR_LONG), _)", (1, 1, 0)),
     ("li_atoms", "atomic_list_concat([a, 1, \"x\"], _)", (0, 0, 0)),
     ("li_bigs", "atomic_list_concat([$(_BR_BIG), $(_BR_BIG)], _)", (2, 0, 0)),
-    ("li_long", "atomic_list_concat([$(_BR_LONG), $(_BR_LONG), $(_BR_LONG)], _)", (3, 0, 0)),
+    (
+        "li_long",
+        "atomic_list_concat([$(_BR_LONG), $(_BR_LONG), $(_BR_LONG)], _)",
+        (3, 0, 0)
+    ),
     ("li_sepbig", "atomic_list_concat([a, b], $(_BR_BIG), _)", (1, 0, 0)),
     ("li_split", "atomic_list_concat(_, ',', 'a,b')", (0, 0, 0)),
     ("sub_long", "sub_string($(_BR_LONG), 0, 1, _, _)", (0, 0, 0)),
@@ -78,12 +82,15 @@ const _BR_ROWS = [
     ("ncl", "number_codes(_, [0'1, 0'2])", (1, 0, 0)),
     ("acl", "atom_chars(_, ['1', '2'])", (1, 0, 0)),
     ("tl", "atom_length([a,b], _)", (1, 0, 0)),
-    ("sc", "string_code(1, [0'a, 0'b], _)", (1, 0, 0)),
+    ("sc", "string_code(1, [0'a, 0'b], _)", (1, 0, 0))
 ]
 
 "The program of the rows: `t_NAME/0` runs a goal and leaves nothing behind."
 _br_program() = join(
-    ("t_$name :- ( catch(($goal), _, true) -> true ; true ).\n" for (name, goal, _) in _BR_ROWS)
+    (
+    "t_$name :- ( catch(($goal), _, true) -> true ; true ).\n" for
+    (name, goal, _) in _BR_ROWS
+)
 )
 
 _br_count(text) = count("String stack reached tripwire at", text)
@@ -104,7 +111,8 @@ function _br_run(db::_RDB, name::Symbol)::Bool
     fid = LK.PL_open_foreign_frame(ld)
     args = LK.PL_new_term_refs(ld, 0)
     qid = LK.PL_open_query(
-        gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS, _rproc(db, _rs(name)), args
+        gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS,
+        _rproc(db, _rs(name)), args
     )
     rc = LK.PL_next_solution(gd, ld, qid)
     LK.PL_cut_query(ld, qid)
@@ -169,11 +177,12 @@ end
     end
 end
 
-_br_atom(ld, s) = (t = LK.PL_new_term_ref(ld); LK.PL_put_atom(ld, t, _rs(s)); t)
-_br_big(ld) = (t = LK.PL_new_term_ref(ld); LK.PL_unify_atomic(ld, t, _rg(big(10)^30)); t)
+_br_atom(ld, s) = (t=LK.PL_new_term_ref(ld); LK.PL_put_atom(ld, t, _rs(s)); t)
+_br_big(ld) = (t=LK.PL_new_term_ref(ld); LK.PL_unify_atomic(ld, t, _rg(big(10)^30)); t)
 "An `ENC_WCHAR` text of the code points `cs`, not canonical, stored as `storage`."
 _br_wide(cs, storage) = LK.PL_chars_t(
-    Vector{UInt8}(reinterpret(UInt8, UInt32.(cs))), length(cs), LK.ENC_WCHAR, false, storage
+    Vector{UInt8}(reinterpret(UInt8, UInt32.(cs))), length(cs), LK.ENC_WCHAR, false,
+    storage
 )
 
 @testset "PL_save_text: who owns the bytes, and which class takes an entry (pl-text.c:88)" begin
@@ -192,7 +201,8 @@ _br_wide(cs, storage) = LK.PL_chars_t(
     # malloced already: BUF_MALLOC leaves it, without the flag it goes to a string buffer
     mine = text.text
     @test LK.PL_save_text(ld, text, LK.BUF_MALLOC) && text.text === mine && stack.top == 0
-    @test LK.PL_save_text(ld, text, 0) && text.storage == LK.PL_CHARS_STACK && stack.top == 1
+    @test LK.PL_save_text(ld, text, 0) && text.storage == LK.PL_CHARS_STACK &&
+        stack.top == 1
     @test LK.PL_save_text(ld, text, 0) && stack.top == 1    # in a string buffer already
     # a heap text stays where it is, a local one moves
     heap = LK.PL_get_text(ld, a, LK.CVT_ATOM)
@@ -201,7 +211,8 @@ _br_wide(cs, storage) = LK.PL_chars_t(
     LK.PL_put_integer(ld, i, 12)
     small = LK.PL_get_text(ld, i, LK.CVT_INTEGER)
     @test small.storage == LK.PL_CHARS_LOCAL && stack.top == 1
-    @test LK.PL_save_text(ld, small, 0) && small.storage == LK.PL_CHARS_STACK && stack.top == 2
+    @test LK.PL_save_text(ld, small, 0) && small.storage == LK.PL_CHARS_STACK &&
+        stack.top == 2
 end
 
 @testset "PL_get_nchars: BUF_MALLOC gives the entries back, else they wait for the caller's mark (pl-fli.c:2184)" begin
@@ -212,7 +223,8 @@ end
     mark = LK.PL_STRINGS_MARK(ld)
     @test LK.PL_get_nchars(ld, b, LK.CVT_INTEGER | UInt32(LK.BUF_MALLOC))[2] == digits
     @test stack.top == mark
-    @test LK.PL_get_nchars(ld, b, LK.CVT_INTEGER | UInt32(LK.BUF_MALLOC) | LK.REP_UTF8)[2] == digits
+    @test LK.PL_get_nchars(ld, b, LK.CVT_INTEGER | UInt32(LK.BUF_MALLOC) | LK.REP_UTF8)[2] ==
+        digits
     @test stack.top == mark
     kept = LK.PL_get_nchars(ld, b, LK.CVT_INTEGER)[2]
     @test stack.top == mark + 1                             # the digits (PL_get_text)
@@ -250,7 +262,8 @@ end
     end
     # a text that stays wide takes none, nor does the form with no engine
     w = _br_wide([0x61, 0x4e00], LK.PL_CHARS_HEAP)
-    @test LK.PL_canonicalise_text(w, ld) == 1 && w.encoding === LK.ENC_WCHAR && w.storage == LK.PL_CHARS_HEAP
+    @test LK.PL_canonicalise_text(w, ld) == 1 && w.encoding === LK.ENC_WCHAR &&
+        w.storage == LK.PL_CHARS_HEAP
     @test LK.PL_canonicalise_text(_br_wide([0x61], LK.PL_CHARS_HEAP)) == 1
     @test stack.top == 0
     # PL_mb_text to ISO Latin-1: its own entry stays, PL_demote_text's goes back when a character is above 0xff
@@ -259,7 +272,9 @@ end
     @test LK.PL_mb_text(ld, _br_wide([0x61, 0xe9], LK.PL_CHARS_HEAP), LK.REP_ISO_LATIN_1)
     @test stack.top == 3
     LK.PL_STRINGS_RELEASE(ld, 0)
-    @test LK.PL_mb_text(ld, LK.PL_chars_t([0xe9], 1, LK.ENC_ISO_LATIN_1, true), LK.REP_ISO_LATIN_1)
+    @test LK.PL_mb_text(
+        ld, LK.PL_chars_t([0xe9], 1, LK.ENC_ISO_LATIN_1, true), LK.REP_ISO_LATIN_1
+    )
     @test stack.top == 0                                    # nothing to recode
 end
 
@@ -297,7 +312,9 @@ end
     @test lk_eq(LK.textToAtom(ld, _br_wide([0x61, 0xe9], LK.PL_CHARS_HEAP)), _rs("a\u00e9"))
     @test LK.textToString(ld, _br_wide([0x61, 0xe9], LK.PL_CHARS_HEAP)) !== nothing
     @test LK.textToAtom(ld.atoms, _br_wide([0x61, 0xe9], LK.PL_CHARS_HEAP), ld) != 0
-    @test lk_eq(LK.PL_get_text_as_atom(ld, _br_big(ld), LK.CVT_INTEGER), _rs(string(big(10)^30)))
+    @test lk_eq(
+        LK.PL_get_text_as_atom(ld, _br_big(ld), LK.CVT_INTEGER), _rs(string(big(10)^30))
+    )
     @test stack.top == 0
 end
 

@@ -1424,7 +1424,9 @@ end
 Base.length(t::name_table) = @atomic :acquire t.count
 # the number may change while the entries are read: `collect` must not take it for the length of the answer
 Base.IteratorSize(::Type{<:name_table}) = Base.SizeUnknown()
-Base.IteratorSize(::Type{<:Base.KeySet{<:Union{UInt64, Tuple{UInt64, Int}}, <:name_table}}) = Base.SizeUnknown()
+Base.IteratorSize(
+    ::Type{<:Base.KeySet{<:Union{UInt64, Tuple{UInt64, Int}}, <:name_table}}
+) = Base.SizeUnknown()
 Base.IteratorSize(::Type{<:Base.ValueIterator{<:name_table}}) = Base.SizeUnknown()
 function Base.iterate(t::name_table)
     kvs = @atomic :acquire t.kvs
@@ -1648,7 +1650,8 @@ end
 # ORIGINAL: LK-ONLY — an empty `module_blocks`.
 module_blocks{M}() where {M} =
     module_blocks{M}(
-        fill!(Vector{Union{Nothing, Vector{M}}}(undef, MODULE_BLOCKS), nothing), 0, ReentrantLock()
+        fill!(Vector{Union{Nothing, Vector{M}}}(undef, MODULE_BLOCKS), nothing), 0,
+        ReentrantLock()
     )
 
 # ORIGINAL: LK-ONLY — the published count.
@@ -4555,7 +4558,8 @@ mutable struct trie_table{R} <: AbstractVector{R}
     @atomic count::Int                                  # the entries published
     const lock::ReentrantLock                           # the writers'
 end
-trie_table{R}() where {R} = trie_table{R}(Memory{Union{Nothing, R}}(undef, 0), 0, ReentrantLock())
+trie_table{R}() where {R} =
+    trie_table{R}(Memory{Union{Nothing, R}}(undef, 0), 0, ReentrantLock())
 Base.size(t::trie_table) = ((@atomic :acquire t.count),)
 Base.IndexStyle(::Type{<:trie_table}) = IndexLinear()
 function Base.getindex(t::trie_table{R}, i::Int)::R where {R}
@@ -5258,11 +5262,14 @@ function thread_state{T}() where {T}
     gc_lock = ReentrantLock()
     index_lock = ReentrantLock()
     return thread_state{T}(
-        push!(module_blocks{Union{Nothing, PL_thread_info{T}}}(), nothing), 0, 0, 0, Dict{UInt64, Int}(), nothing,
-        ReentrantLock(), module_blocks{Union{Nothing, AbstractMessageQueue}}(), Dict{Symbol, Bool}(),
+        push!(module_blocks{Union{Nothing, PL_thread_info{T}}}(), nothing), 0, 0, 0,
+        Dict{UInt64, Int}(), nothing,
+        ReentrantLock(), module_blocks{Union{Nothing, AbstractMessageQueue}}(),
+        Dict{Symbol, Bool}(),
         AbstractLocalData[], 0, false, false, 0, gc_lock, Threads.Condition(gc_lock),
         index_lock, Threads.Condition(index_lock),
-        counting_mutex[], module_blocks{Union{Nothing, AbstractThreadHandle}}(), nothing, false,
+        counting_mutex[], module_blocks{Union{Nothing, AbstractThreadHandle}}(), nothing,
+        false,
         ReentrantLock(),
         4, 0, 0, nothing,
         nothing, module_blocks{Union{Nothing, AbstractUserMutex}}(), WeakRef[], Int[]

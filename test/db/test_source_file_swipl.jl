@@ -758,7 +758,8 @@ _known(gd, name) = LK.lookupSourceFile_unlocked(gd, _tls(name), false)
     sf = fresh()
     @test (@atomic sf.references) == 1 && sf.index == n
     @test LK.releaseSourceFile(gd, ld, sf)
-    @test _known(gd, name) === nothing && sf.magic == 0 && LK.indexToSourceFile(gd, n) === nothing
+    @test _known(gd, name) === nothing && sf.magic == 0 &&
+        LK.indexToSourceFile(gd, n) === nothing
 
     sf = fresh()
     @test sf.index == n                                                       # the hole is taken again (no_hole_before)
@@ -792,7 +793,9 @@ end
     gd = LK.PL_global_data{_TL}()
     ld = LK.PL_local_data{_TL}(gd)
     name = "/no/such/s13_adm"
-    row = _f(":", _tls("system"), _f("\$load_context_module", _tls(name), _tls("user"), _v()))
+    row = _f(
+        ":", _tls("system"), _f("\$load_context_module", _tls(name), _tls("user"), _v())
+    )
     st, _ = kcall(gd, ld, "assertz", _TL[row])
     @test st === :true
     st, _ = kcall(gd, ld, "\$start_consult", _TL[_tls(name), lk_gnd(_TL, 0)])
@@ -815,7 +818,8 @@ end
         ld.IO_streams[LK.SNO_USER_ERROR + 1] = old
     end
     LK.Sclose(s)
-    @test String(bufp[][1:sizep[]]) == "Oops: 0 references for source file /no/such/s13_oops\n"
+    @test String(bufp[][1:sizep[]]) ==
+        "Oops: 0 references for source file /no/such/s13_oops\n"
     @test (@atomic sf.references) == 0x3ffffff                                # 0x4000000, then this reference
     @test _known(gd, "/no/such/s13_oops") === sf
 end
@@ -826,10 +830,14 @@ end
     f2 = _load_more!(gd, ld, "bar(1).\n")
     refs(p) = @atomic _known(gd, p).references
     before = (refs(f), refs(f2))
-    st, ans = kcall(gd, ld, "\$clause_from_source", _TL[_tls(f), _tls(f), lk_gnd(_TL, 2), _v()])
+    st, ans = kcall(
+        gd, ld, "\$clause_from_source", _TL[_tls(f), _tls(f), lk_gnd(_TL, 2), _v()]
+    )
     @test st === :true                                                        # foo(2)
     @test (refs(f), refs(f2)) == before
-    st, _ = kcall(gd, ld, "\$clause_from_source", _TL[_tls(f), _tls(f2), lk_gnd(_TL, 1), _v()])
+    st, _ = kcall(
+        gd, ld, "\$clause_from_source", _TL[_tls(f), _tls(f2), lk_gnd(_TL, 1), _v()]
+    )
     @test st === :false                                                       # no clause of `f` came from `f2`
     @test (refs(f), refs(f2)) == before
 

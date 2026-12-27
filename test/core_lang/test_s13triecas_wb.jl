@@ -34,7 +34,8 @@ end
 
 "The references of the atom of the word `w`, without the mark."
 _tc_refs(gd, w) =
-    (@atomic LK.fetchAtomArray(gd.atoms, LK.indexAtom(w)).references) & ~LK.ATOM_MARKED_REFERENCE
+    (@atomic LK.fetchAtomArray(gd.atoms, LK.indexAtom(w)).references) &
+    ~LK.ATOM_MARKED_REFERENCE
 
 _tc_def(gd) = gd.procedures_trie_gen_compiled2.definition
 _tc_nclauses(gd) = Int(_tc_def(gd).impl_clauses.number_of_clauses)
@@ -77,7 +78,8 @@ end
     kept = a.clause_cref
     a.clause_cref = b.clause_cref                                # another thread's reference: not of the clause of `wa`
     r = LK._trie_clause_cref(gd, a, wa)
-    @test r !== nothing && r.clause === LK.clause_of_word(gd, wa) && r.clause === kept.clause
+    @test r !== nothing && r.clause === LK.clause_of_word(gd, wa) &&
+        r.clause === kept.clause
     a.clause_cref = nothing                                      # the winner has not stored it yet
     r = LK._trie_clause_cref(gd, a, wa)
     @test r !== nothing && r.clause === kept.clause
@@ -164,7 +166,8 @@ end
     LK.trie_intern_indirect(tr, lk_gnd(_TC, 3.5), true)
     @test !islocked(m) && !islocked(tr.indirects.mutex)
     LK.trie_empty(gd, tr, ld)
-    @test !islocked(m) && length(tr.nodes) == 1 && isempty(tr.blocks) && isempty(tr.free_blocks)
+    @test !islocked(m) && length(tr.nodes) == 1 && isempty(tr.blocks) &&
+        isempty(tr.free_blocks)
 end
 
 @testset "erase_value!: the slot of a record is emptied once and used again" begin
@@ -210,7 +213,10 @@ end
     tr = _tc_one(1)
     winner = LK._atom_word!(lds[1], lk_sym(_TC, :fail))
     LK.PL_LOCK(gd, LK.L_PREDICATE)                               # `assertDefinition!` takes it
-    t = _tc_blocked(() -> LK.compile_trie(gd, lds[2], _tc_def(gd), tr), gd.mutexes[LK.L_PREDICATE + 1].mutex)
+    t = _tc_blocked(
+        () -> LK.compile_trie(gd, lds[2], _tc_def(gd), tr),
+        gd.mutexes[LK.L_PREDICATE + 1].mutex
+    )
     waited = !istaskdone(t)
     tr.clause = winner
     LK.PL_UNLOCK(gd, LK.L_PREDICATE)

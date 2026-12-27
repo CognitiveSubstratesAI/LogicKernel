@@ -431,7 +431,9 @@ _w2_qd(n) = Ptr{Cvoid}(UInt(n))
     @test LK.PL_query_data(ld, q1, 0) == _w2_qd(7)
     @test LK.PL_query_data(ld, q2, 0) == _w2_qd(99)
     # an offset at or above PL_MAX_QUERY_DATA is refused
-    @test startswith(system_text(() -> LK.PL_set_query_data(ld, q1, 2, _w2_qd(1)), ld), "API error: ")
+    @test startswith(
+        system_text(() -> LK.PL_set_query_data(ld, q1, 2, _w2_qd(1)), ld), "API error: "
+    )
     @test startswith(system_text(() -> LK.PL_query_data(ld, q1, 2), ld), "API error: ")
     @test LK.PL_query_data(ld, q1, 0) == _w2_qd(7)                           # nothing was stored
     # closing a query and opening another at its position: the data is empty again

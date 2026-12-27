@@ -52,8 +52,11 @@ end
 end
 
 @testset "packages/protobufs/interop [$(nameof(_PKPROTOBUFS))]" begin
-    reason = Sys.which("protoc") === nothing ? "protoc is not on PATH" :
-             "the protoc plugin protoc-gen-swipl is not run by this runner"
+    reason = if Sys.which("protoc") === nothing
+        "protoc is not on PATH"
+    else
+        "the protoc plugin protoc-gen-swipl is not run by this runner"
+    end
     @info "SKIP packages/protobufs:interop (interop/test_interop.pl): $reason"
     @test_skip "packages/protobufs:interop"
 end

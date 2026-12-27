@@ -134,7 +134,8 @@ _tab_char(t::tabletag, i::Int)::Int = Int(reinterpret(Int8, _tab_byte(t, i)))
 
 # ORIGINAL (S13TAB2): the bytes `[s, z)` of the window.
 "A copy of the bytes from offset `s` up to `z` of the window of `t`."
-_tab_slice(t::tabletag, s::Int, z::Int)::Vector{UInt8} = UInt8[_tab_byte(t, i) for i in s:(z - 1)]
+_tab_slice(t::tabletag, s::Int, z::Int)::Vector{UInt8} =
+    UInt8[_tab_byte(t, i) for i in s:(z - 1)]
 
 #                    ******************************
 #                    *            ERRORS          *
@@ -142,7 +143,9 @@ _tab_slice(t::tabletag, s::Int, z::Int)::Vector{UInt8} = UInt8[_tab_byte(t, i) f
 
 # ORIGINAL (S13TAB2): the body shared by the three reports below (upstream writes it three times).
 "Raise `error(Formal(Expected, Actual), _)`."
-function _tbl_raise(ld::PL_local_data{T}, formal::String, actual::term_t, expected::String)::Bool where {T}
+function _tbl_raise(
+    ld::PL_local_data{T}, formal::String, actual::term_t, expected::String
+)::Bool where {T}
     ex = PL_new_term_ref(ld)
     PL_unify_term(
         _query_gd(ld), ld, ex,
@@ -175,9 +178,13 @@ tbl_existence_error(ld::PL_local_data, actual::term_t, expected::String)::Bool =
 
 # PORT: table.c format_error
 "Raise the representation_error of a bad record."
-function format_error(ld::PL_local_data{T}, pred::String, pos::Int, f::fieldtag{T})::Bool where {T}
+function format_error(
+    ld::PL_local_data{T}, pred::String, pos::Int, f::fieldtag{T}
+)::Bool where {T}
     name = String(copy(PL_atom_chars(ld, f.name::T)))
-    return PL_representation_error(ld, "$pred: bad record, field $(f.index) ($name), char-index $pos")
+    return PL_representation_error(
+        ld, "$pred: bad record, field $(f.index) ($name), char-index $pos"
+    )
 end
 
 #                    ******************************
@@ -213,7 +220,9 @@ end
 # PORT: table.c get_table_ex
 # DIVERGES: (2); an integer that names no table is an existence_error (upstream reads that address).
 "The table the handle names, or `nothing` after raising."
-function get_table_ex(ld::PL_local_data{T}, handle::term_t)::Union{Nothing, tabletag{T}} where {T}
+function get_table_ex(
+    ld::PL_local_data{T}, handle::term_t
+)::Union{Nothing, tabletag{T}} where {T}
     l = PL_get_int64(ld, handle)
     if l !== nothing
         st = _query_gd(ld).table_handles
@@ -243,7 +252,9 @@ end
 
 # PORT: table.c get_field_flag
 "Set the option `name` (with the argument `arg`, 0: none) of the field."
-function get_field_flag(ld::PL_local_data{T}, name::T, arg::term_t, field::fieldtag{T})::Bool where {T}
+function get_field_flag(
+    ld::PL_local_data{T}, name::T, arg::term_t, field::fieldtag{T}
+)::Bool where {T}
     if _tbl_is(name, :sorted)
         field.flags |= FIELD_SORTED
         if arg != 0
@@ -309,14 +320,21 @@ function pl_new_table4_va(
     head = PL_new_term_ref(ld)
     arg = PL_new_term_ref(ld)
     table = tabletag{T}(
-        0, nothing, 0, fields, -1, 0, 0, -1, nothing, REP_ISO_LATIN_1, nothing, 0, 0, 0, false, C_NULL, 0, -1
+        0, nothing, 0, fields, -1, 0, 0, -1, nothing, REP_ISO_LATIN_1, nothing, 0, 0, 0,
+        false, C_NULL, 0, -1
     )
     table.file = PL_get_atom(ld, file)
     table.file === nothing &&
-        return error_func(ld, TABLE_ERR_INSTANTIATION, "open_table/4", 1, file) ? FTRUE : FFALSE
+        return if error_func(ld, TABLE_ERR_INSTANTIATION, "open_table/4", 1, file)
+            FTRUE
+        else
+            FFALSE
+        end
 
-    colerr() = error_func(ld, TABLE_ERR_INSTANTIATION, "new_table/4", 2, columns) ? FTRUE : FFALSE
-    opterr() = error_func(ld, TABLE_ERR_INSTANTIATION, "new_table/4", 3, options) ? FTRUE : FFALSE
+    colerr() =
+        error_func(ld, TABLE_ERR_INSTANTIATION, "new_table/4", 2, columns) ? FTRUE : FFALSE
+    opterr() =
+        error_func(ld, TABLE_ERR_INSTANTIATION, "new_table/4", 3, options) ? FTRUE : FFALSE
 
     while PL_get_list(ld, tail, head, tail)
         na = PL_get_name_arity(ld, head)
@@ -373,7 +391,8 @@ function pl_new_table4_va(
             _PL_get_arg(ld, 2, head, tail2)
             while PL_get_list(ld, tail2, head2, tail2)
                 pa = PL_get_name_arity(ld, head2)
-                (pa === nothing || !_tbl_is(pa[1], Symbol("=")) || pa[2] != 2) && return opterr()
+                (pa === nothing || !_tbl_is(pa[1], Symbol("=")) || pa[2] != 2) &&
+                    return opterr()
                 PL_get_arg(ld, 1, head2, arg) || return opterr()
                 from = get_char(ld, arg)
                 from === nothing && return opterr()
@@ -446,7 +465,15 @@ end
 # PORT: table.c MAP_NORESERVE as TABLE_MAP_NORESERVE
 # DIVERGES: <sys/mman.h>'s value on Linux and macOS, 0 on a system that has none (table.c's own definition).
 "`MAP_NORESERVE` (<sys/mman.h>): reserve no swap space for the mapping."
-const TABLE_MAP_NORESERVE = Cint(Sys.islinux() ? 0x4000 : Sys.isapple() ? 0x40 : 0)
+const TABLE_MAP_NORESERVE = Cint(
+    if Sys.islinux()
+        0x4000
+    elseif Sys.isapple()
+        0x40
+    else
+        0
+    end
+)
 
 # ORIGINAL (S13DIVEDIT): upstream's `mmap(NULL, size, PROT_READ, MAP_SHARED|MAP_NORESERVE, fd, 0)`; the constants are
 # src/pl-zip.jl's.
@@ -527,13 +554,15 @@ function pl_get_table_attribute3_va(
     na = PL_get_name_arity(ld, name)
     if na !== nothing
         n, arity = na
-        _tbl_is(n, :file) && arity == 0 && return PL_unify_atom(ld, value, table.file::T) ? FTRUE : FFALSE
+        _tbl_is(n, :file) && arity == 0 &&
+            return PL_unify_atom(ld, value, table.file::T) ? FTRUE : FFALSE
         if _tbl_is(n, :field) && arity == 1
             a = PL_new_term_ref(ld)
             _PL_get_arg(ld, 1, name, a)
             i = PL_get_integer(ld, a)
             if i !== nothing
-                1 <= i <= table.nfields && return unify_field_info(ld, value, table.fields[i]) ? FTRUE : FFALSE
+                1 <= i <= table.nfields &&
+                    return unify_field_info(ld, value, table.fields[i]) ? FTRUE : FFALSE
                 return FFALSE
             end
         else
@@ -544,27 +573,39 @@ function pl_get_table_attribute3_va(
             _tbl_is(n, :field_count) && arity == 0 &&
                 return PL_unify_integer(ld, value, table.nfields) ? FTRUE : FFALSE
             if _tbl_is(n, :key_field) && arity == 0
-                table.keyfield >= 0 && return PL_unify_integer(ld, value, table.keyfield + 1) ? FTRUE : FFALSE
+                table.keyfield >= 0 &&
+                    return PL_unify_integer(ld, value, table.keyfield + 1) ? FTRUE : FFALSE
                 return FFALSE
             end
             open_table(ld, table) || return FFALSE
-            _tbl_is(n, :size) && arity == 0 && return PL_unify_integer(ld, value, table.size) ? FTRUE : FFALSE
+            _tbl_is(n, :size) && arity == 0 &&
+                return PL_unify_integer(ld, value, table.size) ? FTRUE : FFALSE
             if _tbl_is(n, :window) && arity == 0
-                return PL_unify_term(
+                return if PL_unify_term(
                     _query_gd(ld), ld, value,
                     PL_FUNCTOR, PL_new_functor(ld, mk_sym(T, :-), 2),
                     PL_INT, table.window,
                     PL_INT, table.window_size
-                ) ? FTRUE : FFALSE
+                )
+                    FTRUE
+                else
+                    FFALSE
+                end
             end
         end
     end
-    return error_func(ld, TABLE_ERR_INSTANTIATION, "get_table_attribute/3", 2, name) ? FTRUE : FFALSE
+    return if error_func(ld, TABLE_ERR_INSTANTIATION, "get_table_attribute/3", 2, name)
+        FTRUE
+    else
+        FFALSE
+    end
 end
 
 # PORT: table.c unify_field_info
 "Unify `t` with `Name(Type)` or `Name(Type, Options)`."
-function unify_field_info(ld::PL_local_data{T}, t::term_t, field::fieldtag{T})::Bool where {T}
+function unify_field_info(
+    ld::PL_local_data{T}, t::term_t, field::fieldtag{T}
+)::Bool where {T}
     gd = _query_gd(ld)
     flags = PL_new_term_ref(ld)
     head = PL_new_term_ref(ld)
@@ -590,7 +631,10 @@ function unify_field_info(ld::PL_local_data{T}, t::term_t, field::fieldtag{T})::
         (FIELD_MAPSPACETOUNDERSCORE, :map_space_to_underscore)
     )
         if (field.flags & flag) != 0
-            (PL_unify_list(ld, tail, head, tail) && PL_unify_atom(ld, head, mk_sym(T, opt))) || return false
+            (
+                PL_unify_list(ld, tail, head, tail) &&
+                PL_unify_atom(ld, head, mk_sym(T, opt))
+            ) || return false
             options += 1
         end
     end
@@ -599,7 +643,8 @@ function unify_field_info(ld::PL_local_data{T}, t::term_t, field::fieldtag{T})::
         ord = field.ord
         if ord !== nothing
             PL_unify_term(
-                gd, ld, head, PL_FUNCTOR, PL_new_functor(ld, mk_sym(T, :sorted), 1), PL_ATOM, ord.name::T
+                gd, ld, head, PL_FUNCTOR, PL_new_functor(ld, mk_sym(T, :sorted), 1),
+                PL_ATOM, ord.name::T
             ) || return false
         else
             PL_unify_atom(ld, head, mk_sym(T, :sorted)) || return false
@@ -609,14 +654,16 @@ function unify_field_info(ld::PL_local_data{T}, t::term_t, field::fieldtag{T})::
     if field.width > 0
         PL_unify_list(ld, tail, head, tail) || return false
         PL_unify_term(
-            gd, ld, head, PL_FUNCTOR, PL_new_functor(ld, mk_sym(T, :width), 1), PL_INT, field.width
+            gd, ld, head, PL_FUNCTOR, PL_new_functor(ld, mk_sym(T, :width), 1), PL_INT,
+            field.width
         ) || return false
         options += 1
     end
     if field.arg > 0
         PL_unify_list(ld, tail, head, tail) || return false
         PL_unify_term(
-            gd, ld, head, PL_FUNCTOR, PL_new_functor(ld, mk_sym(T, :arg), 1), PL_INT, field.arg
+            gd, ld, head, PL_FUNCTOR, PL_new_functor(ld, mk_sym(T, :arg), 1), PL_INT,
+            field.arg
         ) || return false
         options += 1
     end
@@ -624,12 +671,13 @@ function unify_field_info(ld::PL_local_data{T}, t::term_t, field::fieldtag{T})::
     if options > 0
         return PL_unify_nil(ld, tail) &&
                PL_unify_term(
-                   gd, ld, t, PL_FUNCTOR, PL_new_functor(ld, field.name::T, 2),
-                   PL_ATOM, mk_sym(T, type), PL_TERM, flags
-               )
+            gd, ld, t, PL_FUNCTOR, PL_new_functor(ld, field.name::T, 2),
+            PL_ATOM, mk_sym(T, type), PL_TERM, flags
+        )
     end
     return PL_unify_term(
-        gd, ld, t, PL_FUNCTOR, PL_new_functor(ld, field.name::T, 1), PL_ATOM, mk_sym(T, type)
+        gd, ld, t, PL_FUNCTOR, PL_new_functor(ld, field.name::T, 1), PL_ATOM,
+        mk_sym(T, type)
     )
 end
 
@@ -808,7 +856,9 @@ end
 # PORT: table.c field_boundaries
 # DIVERGES: answers `(sf, zf, next)`, or `nothing` for the C `FALSE`.
 "The bytes of the field `f` of the record at `start`, and where the next field starts."
-function field_boundaries(t::tabletag{T}, f::fieldtag{T}, start::Int)::Union{Nothing, NTuple{3, Int}} where {T}
+function field_boundaries(
+    t::tabletag{T}, f::fieldtag{T}, start::Int
+)::Union{Nothing, NTuple{3, Int}} where {T}
     s = start
     e = t.window_size
     local z::Int
@@ -968,7 +1018,11 @@ function read_field(
                 l = l * base + code
             elseif !tbl_isBlank(_tab_byte(t, a))
                 if (f.flags & FIELD_ALLOWBADNUM) != 0
-                    return unify_field_text(ld, t, f.flags, FIELD_ATOM, arg, s, z - s) ? next : nothing
+                    return if unify_field_text(ld, t, f.flags, FIELD_ATOM, arg, s, z - s)
+                        next
+                    else
+                        nothing
+                    end
                 end
                 format_error(ld, "read_record", s, f)
                 return nothing
@@ -976,7 +1030,11 @@ function read_field(
         end
         if digits == 0
             (f.flags & FIELD_ALLOWBADNUM) != 0 &&
-                return unify_field_text(ld, t, f.flags, FIELD_ATOM, arg, s, z - s) ? next : nothing
+                return if unify_field_text(ld, t, f.flags, FIELD_ATOM, arg, s, z - s)
+                    next
+                else
+                    nothing
+                end
             format_error(ld, "read_record", s, f)
             return nothing
         end
@@ -989,7 +1047,11 @@ function read_field(
         if z == e
             return PL_unify_float(ld, arg, g) ? next : nothing
         elseif (f.flags & FIELD_ALLOWBADNUM) != 0
-            return unify_field_text(ld, t, f.flags, FIELD_ATOM, arg, s, z - s) ? next : nothing
+            return if unify_field_text(ld, t, f.flags, FIELD_ATOM, arg, s, z - s)
+                next
+            else
+                nothing
+            end
         end
         format_error(ld, "read_record", s, f)
         return nothing
@@ -1052,7 +1114,13 @@ function pl_read_record_data4_va(
     stop = find_next_record(table, start + 1)
     (stop <= start || !PL_unify_integer(ld, PL__t0 + 2, stop)) && return FFALSE
     len = stop - start - 1
-    return PL_unify_string_nchars(ld, PL__t0 + 3, len, _tab_slice(table, start, start + len)) ? FTRUE : FFALSE
+    return if PL_unify_string_nchars(
+        ld, PL__t0 + 3, len, _tab_slice(table, start, start + len)
+    )
+        FTRUE
+    else
+        FFALSE
+    end
 end
 
 # PORT: table.c pl_read_fields as pl_read_fields4_va
@@ -1072,7 +1140,8 @@ function pl_read_fields4_va(
     start = find_start_of_record(table, start)
     start < 0 && return FFALSE
     argv = zeros(Int, table.nfields)
-    ferr() = error_func(ld, TABLE_ERR_INSTANTIATION, "read_fields/4", 4, fields) ? FTRUE : FFALSE
+    ferr() =
+        error_func(ld, TABLE_ERR_INSTANTIATION, "read_fields/4", 4, fields) ? FTRUE : FFALSE
 
     while PL_get_list(ld, tail, head, tail)
         na = PL_get_name_arity(ld, head)
@@ -1148,12 +1217,14 @@ end
 # DIVERGES: answers `(result, next)`.
 "Match the field `f` of the record at `start` against its query."
 function match_field(
-    ld::PL_local_data{T}, t::tabletag{T}, f::fieldtag{T}, q::fieldquerytag{T}, start::Int, bind::Bool
+    ld::PL_local_data{T}, t::tabletag{T}, f::fieldtag{T}, q::fieldquerytag{T}, start::Int,
+    bind::Bool
 )::Tuple{Int, Int} where {T}
     b = field_boundaries(t, f, start)
     b === nothing && return (MATCH_NORECORD, start)
     a, z, next = b
-    (((q.flags & QUERY_DONTCARE) != 0 && !bind) || q.flags == QUERY_DONTCARE) && return (MATCH_EQ, next)
+    (((q.flags & QUERY_DONTCARE) != 0 && !bind) || q.flags == QUERY_DONTCARE) &&
+        return (MATCH_EQ, next)
 
     type = f.type
     if type == FIELD_ATOM || type == FIELD_STRING || type == FIELD_CODELIST
@@ -1179,7 +1250,11 @@ function match_field(
         elseif (q.flags & QUERY_SUBSTRING) != 0         # Use Boyle Moore
             ls = q.length
             for i in 0:(len - ls)
-                r = ord !== nothing ? compare_strings(q.s, tmp, ls, ord, i + 1) : _tab_strncmp(q.s, tmp, ls, i)
+                r = if ord !== nothing
+                    compare_strings(q.s, tmp, ls, ord, i + 1)
+                else
+                    _tab_strncmp(q.s, tmp, ls, i)
+                end
                 r == 0 && return (MATCH_EQ, next)
             end
             return (MATCH_NE, next)
@@ -1209,7 +1284,16 @@ function match_field(
         if (q.flags & QUERY_READ) != 0
             return (PL_unify_integer(ld, q.term, l) ? MATCH_EQ : MATCH_ERROR, next)
         end
-        return (q.i == l ? MATCH_EQ : q.i < l ? MATCH_LT : MATCH_GT, next)
+        return (
+            if q.i == l
+                MATCH_EQ
+            elseif q.i < l
+                MATCH_LT
+            else
+                MATCH_GT
+            end,
+            next
+        )
     elseif type == FIELD_FLOAT
         x, e = _tab_strtod(t, a)
         while e < z && tbl_isBlank(_tab_byte(t, e))
@@ -1223,7 +1307,16 @@ function match_field(
         if (q.flags & QUERY_READ) != 0
             return (PL_unify_float(ld, q.term, x) ? MATCH_EQ : MATCH_ERROR, next)
         end
-        return (q.f == x ? MATCH_EQ : q.f < x ? MATCH_LT : MATCH_GT, next)
+        return (
+            if q.f == x
+                MATCH_EQ
+            elseif q.f < x
+                MATCH_LT
+            else
+                MATCH_GT
+            end,
+            next
+        )
     end
     return (MATCH_NORECORD, next)
 end
@@ -1231,7 +1324,9 @@ end
 # PORT: table.c match_record
 # DIVERGES: answers `(result, next record)`.
 "Match the record at `start` against the query."
-function match_record(ld::PL_local_data{T}, q::querytag{T}, start::Int, flags::Int)::Tuple{Int, Int} where {T}
+function match_record(
+    ld::PL_local_data{T}, q::querytag{T}, start::Int, flags::Int
+)::Tuple{Int, Int} where {T}
     rval = MATCH_EQ
     t = q.table
     orgstart = start
@@ -1318,7 +1413,9 @@ end
 
 # PORT: table.c rebind_query_vars
 "Refill the term references of the variable fields for a redo of `in_table/3`."
-function rebind_query_vars(ld::PL_local_data{T}, q::querytag{T}, from::term_t)::Bool where {T}
+function rebind_query_vars(
+    ld::PL_local_data{T}, q::querytag{T}, from::term_t
+)::Bool where {T}
     if q.nvars > 0
         tail = PL_copy_term_ref(ld, from)
         head = PL_new_term_ref(ld)
@@ -1346,9 +1443,14 @@ end
 # PORT: table.c make_query
 # DIVERGES: a field named twice after it has a value or is read is refused with the warning of `in_table/3`.
 "The query of the field list `from`, or `nothing`."
-function make_query(ld::PL_local_data{T}, t::tabletag{T}, from::term_t)::Union{Nothing, querytag{T}} where {T}
+function make_query(
+    ld::PL_local_data{T}, t::tabletag{T}, from::term_t
+)::Union{Nothing, querytag{T}} where {T}
     gd = _query_gd(ld)
-    fields = fieldquerytag{T}[fieldquerytag{T}(0, UInt8[], 0.0, 0, 0, nothing, QUERY_DONTCARE) for _ in 1:t.nfields]
+    fields = fieldquerytag{T}[
+        fieldquerytag{T}(0, UInt8[], 0.0, 0, 0, nothing, QUERY_DONTCARE) for
+        _ in 1:t.nfields
+    ]
     q = querytag{T}(t, 0, 0, 0, fields)
     tail = PL_copy_term_ref(ld, from)
     head = PL_new_term_ref(ld)
@@ -1423,7 +1525,10 @@ function make_query(ld::PL_local_data{T}, t::tabletag{T}, from::term_t)::Union{N
     PL_get_nil(ld, tail) || return nothing
 
     if t.keyfield >= 0 &&
-        (q.field[t.keyfield + 1].flags == QUERY_EXACT || q.field[t.keyfield + 1].flags == QUERY_PREFIX) &&
+        (
+            q.field[t.keyfield + 1].flags == QUERY_EXACT ||
+            q.field[t.keyfield + 1].flags == QUERY_PREFIX
+        ) &&
         q.field[t.keyfield + 1].ord === t.fields[t.keyfield + 1].ord
         q.technique |= TECH_BINARY
     else
@@ -1494,10 +1599,18 @@ function pl_in_table3_va(
         open_table(ld, t) || return FFALSE
         made = make_query(ld, t, spec)
         made === nothing &&
-            return error_func(ld, TABLE_ERR_INSTANTIATION, "in_table/3", 2, handle) ? FTRUE : FFALSE
+            return if error_func(ld, TABLE_ERR_INSTANTIATION, "in_table/3", 2, handle)
+                FTRUE
+            else
+                FFALSE
+            end
         q = made
         PL_is_variable(ld, record) ||
-            return error_func(ld, TABLE_ERR_INSTANTIATION, "in_table/3", 3, record) ? FTRUE : FFALSE
+            return if error_func(ld, TABLE_ERR_INSTANTIATION, "in_table/3", 3, record)
+                FTRUE
+            else
+                FFALSE
+            end
         if (q.technique & TECH_BINARY) != 0
             q.offset = execute_binary_search(ld, q)
             q.offset == -1 && return FFALSE
@@ -1515,7 +1628,8 @@ function pl_in_table3_va(
         if (q.technique & TECH_UNIQUE) != 0
             rc, next = match_record(ld, q, q.offset, MR_BIND)
             if rc == MATCH_EQ
-                PL_unify_integer(ld, record, q.offset) || return _in_table_done(ld, k, FFALSE)
+                PL_unify_integer(ld, record, q.offset) ||
+                    return _in_table_done(ld, k, FFALSE)
                 unique_match(q) && return _in_table_done(ld, k, FTRUE)
                 q.offset = next
                 return PL_retry_address(_save_query(ld, q, k))
@@ -1525,7 +1639,8 @@ function pl_in_table3_va(
                 rc, next = match_record(ld, q, q.offset, 0)
                 if rc == MATCH_EQ
                     bound, next = match_record(ld, q, q.offset, MR_BIND)
-                    (bound == MATCH_ERROR || !PL_unify_integer(ld, record, q.offset)) && return _in_table_done(ld, k, FFALSE)
+                    (bound == MATCH_ERROR || !PL_unify_integer(ld, record, q.offset)) &&
+                        return _in_table_done(ld, k, FFALSE)
                     unique_match(q) && return _in_table_done(ld, k, FTRUE)
                     q.offset = next
                     return PL_retry_address(_save_query(ld, q, k))
@@ -1592,14 +1707,16 @@ const table_extension = (
         "table_start_of_record", 4, pl_start_of_record4_va,
         PL_FA_NONDETERMINISTIC | PL_FA_VARARGS
     ),
-    PL_extension("in_table", 3, pl_in_table3_va, PL_FA_NONDETERMINISTIC | PL_FA_VARARGS),
+    PL_extension("in_table", 3, pl_in_table3_va, PL_FA_NONDETERMINISTIC | PL_FA_VARARGS)
 )
 
 # PORT: table.c install_table
 # (table.c's `install` only calls it)
 # DIVERGES: binds each predicate into `m` at `_EXT_TABLE_FIRST + k` (src/pl-ext.jl).
 "Register the predicates of library(table) in the module `m` (table.c `install_table`)."
-function install_table(gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T})::Nothing where {T}
+function install_table(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
+)::Nothing where {T}
     install_order(gd, ld, m)
 
     for (k, e) in enumerate(table_extension)

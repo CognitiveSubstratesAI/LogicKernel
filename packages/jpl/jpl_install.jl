@@ -12,12 +12,16 @@
 # DIVERGES: (1)
 "jpl.c's registration table."
 const jpl_extension = (
-    PL_extension("jni_get_created_jvm_count", 1, jni_get_created_jvm_count_plc, PL_FA_VARARGS),
+    PL_extension(
+        "jni_get_created_jvm_count", 1, jni_get_created_jvm_count_plc, PL_FA_VARARGS
+    ),
     PL_extension("jni_ensure_jvm", 0, jni_ensure_jvm_plc, PL_FA_VARARGS),
     PL_extension("jni_tag_to_iref", 2, jni_tag_to_iref_plc, PL_FA_VARARGS),
     PL_extension("jni_hr_info", 4, jni_hr_info_plc, PL_FA_VARARGS),
     PL_extension("jni_hr_table", 1, jni_hr_table_plc, PL_FA_VARARGS),
-    PL_extension("jni_byte_buf_length_to_codes", 3, jni_byte_buf_length_to_codes_plc, PL_FA_VARARGS),
+    PL_extension(
+        "jni_byte_buf_length_to_codes", 3, jni_byte_buf_length_to_codes_plc, PL_FA_VARARGS
+    ),
     PL_extension("jni_param_put", 4, jni_param_put_plc, PL_FA_VARARGS),
     PL_extension("jni_alloc_buffer", 3, jni_alloc_buffer_plc, PL_FA_VARARGS),
     PL_extension("jni_free_buffer", 1, jni_free_buffer_plc, PL_FA_VARARGS),
@@ -37,15 +41,21 @@ const jpl_extension = (
     PL_extension("jpl_c_lib_version", 4, jpl_c_lib_version_4_plc, PL_FA_VARARGS),
     PL_extension("jni_term_to_jref", 2, jni_term_to_jref_plc, PL_FA_VARARGS),
     PL_extension("jni_jref_to_term", 2, jni_jref_to_term_plc, PL_FA_VARARGS),
-    PL_extension("jni_get_default_jvm_opts", 1, jni_get_default_jvm_opts_plc, PL_FA_VARARGS),
-    PL_extension("jni_set_default_jvm_opts", 2, jni_set_default_jvm_opts_plc, PL_FA_VARARGS),
+    PL_extension(
+        "jni_get_default_jvm_opts", 1, jni_get_default_jvm_opts_plc, PL_FA_VARARGS
+    ),
+    PL_extension(
+        "jni_set_default_jvm_opts", 2, jni_set_default_jvm_opts_plc, PL_FA_VARARGS
+    ),
     PL_extension("jni_get_actual_jvm_opts", 1, jni_get_actual_jvm_opts_plc, PL_FA_VARARGS)
 )
 
 # PORT: jpl.c install as install_jpl
 # DIVERGES: (1), (2)
 "Register the predicates of jpl.c in the module `m` (jpl.c `install`)."
-function install_jpl(gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T})::Nothing where {T}
+function install_jpl(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
+)::Nothing where {T}
     for (k, e) in enumerate(jpl_extension)
         bindForeign!(gd, ld, m, e.predicate_name, e.arity, _EXT_JPL_FIRST + k, e.flags)
     end

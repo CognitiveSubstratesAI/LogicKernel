@@ -23,7 +23,8 @@ end
 
 "The references of the atom of the word `w`, without the mark."
 _t5_refs(ld, w) =
-    (@atomic LK.fetchAtomArray(ld.atoms, LK.indexAtom(w)).references) & ~LK.ATOM_MARKED_REFERENCE
+    (@atomic LK.fetchAtomArray(ld.atoms, LK.indexAtom(w)).references) &
+    ~LK.ATOM_MARKED_REFERENCE
 
 "The word of a new atom named `name`, registered once (by the test)."
 function _t5_atom(ld, name::String)
@@ -41,7 +42,9 @@ end
 @testset "trie_gen: a resource error releases the trie with ld (S13TRIEAG-57)" begin
     gd, ld = _t5_new()
     tr = LK.trie_create(_T5)
-    big = LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, LK.mk_sym(_T5, :t5_big)), 1 << 24)
+    big = LK.lookupFunctorDef(
+        ld.functors, LK._atom_word!(ld, LK.mk_sym(_T5, :t5_big)), 1 << 24
+    )
     top = LK.insert_child(tr, 1, big, ld)
     w = _t5_atom(ld, "t5_under_big")
     nid = LK.insert_child(tr, top, w, ld)
@@ -140,7 +143,9 @@ end
 # The limit is 0 answers, so the first answer trips it. `:bounded_rationality` replaces the answer by its generalisation; `:error`
 # calls `'$tabling':tripwire/3`, which this database does not define, and deletes the answer.
 const _T5_ACTIONS = (:bounded_rationality, :error)
-@testset "tbl_add_answer_found: the answer count restraint deletes the answer with ld ($action)" for action in _T5_ACTIONS
+@testset "tbl_add_answer_found: the answer count restraint deletes the answer with ld ($action)" for action in
+                                                                                                     _T5_ACTIONS
+
     gd, ld = _t5_new()
     _, wl = _t5_worklist(gd, ld)
     r = ld.tabling.restraint

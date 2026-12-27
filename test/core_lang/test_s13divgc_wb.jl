@@ -87,7 +87,9 @@ end
     @test _dg_stderr(() -> LK.garbageCollect(ld, _DG_USER), ld) == ""
     @test ld.gc.stats.totals.collections == n0 + 1
     ld.gc.status.blocked = 0
-    @test startswith(_dg_stderr(() -> LK.garbageCollect(ld, _DG_USER), ld), "% GC: gained (g+t) ")
+    @test startswith(
+        _dg_stderr(() -> LK.garbageCollect(ld, _DG_USER), ld), "% GC: gained (g+t) "
+    )
 end
 
 @testset "the signal mask after a collection is the one before it, also when the collection throws" begin
@@ -129,7 +131,9 @@ end
 
 "The lines of one shift, addresses and times left out."
 function _dg_shift(out)::Vector{String}
-    out = replace(out, r"0x[0-9a-f]+\.\.\.0x[0-9a-f]+" => "A", r"\(\d+\.\d{3} sec\)" => "(S)")
+    out = replace(
+        out, r"0x[0-9a-f]+\.\.\.0x[0-9a-f]+" => "A", r"\(\d+\.\d{3} sec\)" => "(S)"
+    )
     return split(out, '\n'; keepempty=false)
 end
 
@@ -143,15 +147,30 @@ end
 # 32768 -> 65536 (200.000000%), 36848 -> 69616 (188.927486%). swipl moves the block of the global and the local stack at every shift of either; here the
 # global stack stays where it is, so its own line says `(no change)` when the local stack alone grows.
 @testset "trace_gc: the lines of a shift" begin
-    traced() = (ld = _dg_engine(); LK.setPrologFlagMask!(ld, LK.PLFLAG_TRACE_GC); ld)
+    traced() = (ld=_dg_engine(); LK.setPrologFlagMask!(ld, LK.PLFLAG_TRACE_GC); ld)
     shifts(ld) = (
-        ld.shift_status.local_shifts, ld.shift_status.global_shifts, ld.shift_status.trail_shifts
+        ld.shift_status.local_shifts, ld.shift_status.global_shifts,
+        ld.shift_status.trail_shifts
     )
     for (req, flags, l, g, t, sizes) in (
         ((0, 1, 0), "0:1:0", "[32768] (100.000000%)", "[135152] (194.139278%)", nothing,
             (32768, 135152, 36848)),
-        ((1, 0, 0), "1:0:0", "[65536] (200.000000%)", nothing, nothing, (65536, 69616, 36848)),
-        ((0, 0, 1), "0:0:1", nothing, nothing, "[69616] (188.927486%)", (32768, 69616, 69616))
+        (
+            (1, 0, 0),
+            "1:0:0",
+            "[65536] (200.000000%)",
+            nothing,
+            nothing,
+            (65536, 69616, 36848)
+        ),
+        (
+            (0, 0, 1),
+            "0:0:1",
+            nothing,
+            nothing,
+            "[69616] (188.927486%)",
+            (32768, 69616, 69616)
+        )
     )
         ld = traced()
         fills = [_dg_fill(ld, w) for w in (:global, :local, :trail)]
@@ -178,17 +197,21 @@ end
     end
     # the flag off: the same growth, no line
     ld = _dg_engine()
-    @test _dg_streams(() -> LK.growStacks(ld, 0, 1, 0), ld) == ("", "") && shifts(ld) == (0, 1, 0)
+    @test _dg_streams(() -> LK.growStacks(ld, 0, 1, 0), ld) == ("", "") &&
+        shifts(ld) == (0, 1, 0)
     # no request: no shift, no line
     ld = traced()
-    @test _dg_streams(() -> LK.growStacks(ld, 0, 0, 0), ld) == ("", "") && shifts(ld) == (0, 0, 0)
+    @test _dg_streams(() -> LK.growStacks(ld, 0, 0, 0), ld) == ("", "") &&
+        shifts(ld) == (0, 0, 0)
     # `garbageCollect` looks at `in_print_message`, `grow_stacks` does not
     ld = traced()
     ld.in_print_message = 1
     @test startswith(_dg_streams(() -> LK.growStacks(ld, 0, 1, 0), ld)[1], "% SHIFT: ")
     # in the middle of a line, the line starts on a new one
     ld = traced()
-    @test startswith(_dg_streams(() -> LK.growStacks(ld, 0, 1, 0), ld; linepos=6)[1], "\n% SHIFT: ")
+    @test startswith(
+        _dg_streams(() -> LK.growStacks(ld, 0, 1, 0), ld; linepos=6)[1], "\n% SHIFT: "
+    )
     # another thread than the first names itself (swipl: `% [2] SHIFT: l:g:t = 0:1:0 ...`)
     ld = traced()
     info = LK.alloc_thread(ld.GD)
@@ -266,7 +289,8 @@ end
     ld = _dg_engine()
     LK.enableSpareStack_global!(ld, true)
     LK.allocGlobalCells!(ld, LK._globalMax(ld) - ld.gTop - 3)
-    @test _dg_stderr(() -> LK.growStacks(ld, 1, 0, 0), ld) == "Could not reenable global-stack\n"
+    @test _dg_stderr(() -> LK.growStacks(ld, 1, 0, 0), ld) ==
+        "Could not reenable global-stack\n"
     @test ld.global_spare == 0
 end
 
@@ -307,7 +331,14 @@ end
 
 @testset "include_spare_stack and reenable_spare_stack: one stack at a time" begin
     size(ld, w) = LK._sizeStackP(ld, w)
-    spare(ld, w) = w === :local ? ld.local_spare : w === :global ? ld.global_spare : ld.trail_spare
+    spare(ld, w) =
+        if w === :local
+            ld.local_spare
+        elseif w === :global
+            ld.global_spare
+        else
+            ld.trail_spare
+        end
     for w in (:local, :global, :trail)
         ld = _dg_engine()
         full, n, room = spare(ld, w), size(ld, w), LK._roomStackP(ld, w)
@@ -393,7 +424,7 @@ end
     ld = _dg_engine()
     LK.allocGlobalCells!(ld, 20000)
     ld.statistics.inferences = ld.gc.inferences + 1
-    due() = (r = LK.considerGarbageCollect(ld, :global); LK.clearGcSignal!(ld, LK.SIG_GC); r)
+    due() = (r=LK.considerGarbageCollect(ld, :global); LK.clearGcSignal!(ld, LK.SIG_GC); r)
     @test due()
     @test _dg_set(ld, :global, :low, 10^6)[1] && !due()
     @test _dg_set(ld, :global, :low, 0)[1] && due()
@@ -433,10 +464,12 @@ end
     @test other.debugstatus_debugging && free(other) == (1041, 256, 256, 256)
     # `have_space_for_debugging(void)` looks at the calling engine: its limit counts, the other's does not
     third = LK.PL_local_data{_DG}(ld.GD)
-    @test LK.debugmode(third, true, nothing, UInt32(0), other) && free(third) == (1041, 256, 256, 256)
+    @test LK.debugmode(third, true, nothing, UInt32(0), other) &&
+        free(third) == (1041, 256, 256, 256)
     LK.debugmode(third, false, nothing, UInt32(0), ld)
     third.stacks_limit = 100000
-    @test LK.debugmode(third, true, nothing, UInt32(0), ld) && free(third) == (1024 * 8, 1024 * 8, 1024 * 8, 256)
+    @test LK.debugmode(third, true, nothing, UInt32(0), ld) &&
+        free(third) == (1024 * 8, 1024 * 8, 1024 * 8, 256)
     # shifting is blocked: false, the mode as it was
     ld = _dg_engine()
     ld.shift_status.blocked = 1
@@ -446,9 +479,12 @@ end
 # pl-trace.c:2201, :2237: `min_free` is raised on the engine named, `shiftTightStacks(void)` is the calling thread's
 @testset "debugmode on another engine: its owner shifts at the next check, no other stacks change (audit D-1665)" begin
     ld = _dg_engine()
-    other, third, own = LK.PL_local_data{_DG}(ld.GD), LK.PL_local_data{_DG}(ld.GD), LK.PL_local_data{_DG}(ld.GD)
+    other, third, own = LK.PL_local_data{_DG}(ld.GD),
+    LK.PL_local_data{_DG}(ld.GD),
+    LK.PL_local_data{_DG}(ld.GD)
     free(e) = map(p -> p.min_free, _dg_params(e))
-    state(e) = (e.debugstatus_debugging, e.debugstatus_skiplevel, e.debugstatus_tracing, free(e))
+    state(e) =
+        (e.debugstatus_debugging, e.debugstatus_skiplevel, e.debugstatus_tracing, free(e))
     free0, size0, state0 = free(ld), _dg_sizes(ld), state(ld)
     LK.debugmode(own, true, nothing, UInt32(0))                 # an engine's own call shifts at once
     @test _dg_sizes(own) == (131072, 266224, 135152)            # swipl, `debug` in a new thread
@@ -467,17 +503,21 @@ end
     ld.gc.global_policy.min_free = 100000
     @test LK.debugmode(third, true, nothing, UInt32(0), ld)
     @test _dg_sizes(ld)[2] == 2^20 + 4080 && ld.shift_status.global_shifts == 1
-    @test _dg_sizes(third) == size0 && third.shift_status.global_shifts == 0 && free(third) == free(own)
+    @test _dg_sizes(third) == size0 && third.shift_status.global_shifts == 0 &&
+        free(third) == free(own)
 end
 
 @testset "a second thread sets debugmode on this thread's engine: this one shifts at its own check (audit D-1665)" begin
     ld = _dg_engine()                                           # this task's
     theirs, third = LK.PL_local_data{_DG}(ld.GD), LK.PL_local_data{_DG}(ld.GD)
     size0 = _dg_sizes(ld)
-    task = Threads.@spawn (Threads.threadid(), LK.debugmode(ld, true, nothing, UInt32(0), theirs))
+    task = Threads.@spawn (
+        Threads.threadid(), LK.debugmode(ld, true, nothing, UInt32(0), theirs)
+    )
     @test timedwait(() -> istaskdone(task), 60.0) === :ok
     @test fetch(task)[2]
-    @test ld.debugstatus_debugging && !theirs.debugstatus_debugging && !third.debugstatus_debugging
+    @test ld.debugstatus_debugging && !theirs.debugstatus_debugging &&
+        !third.debugstatus_debugging
     @test _dg_sizes(ld) == size0 && ld.shift_status.global_shifts == 0         # the stacks are as this thread left them
     @test LK.shiftTightStacks!(ld) == LK.BOOLEX_TRUE            # its next check
     @test _dg_sizes(ld) == (131072, 266224, 135152) && ld.shift_status.global_shifts == 1
@@ -490,7 +530,8 @@ end
     # swipl 10.1.20: a list of 200000 is live, the limit is lowered to 8700000, garbage fills the 8 Mb global stack: resource_error, no collection first
     ld = _dg_engine()
     ld.statistics.inferences = ld.gc.inferences + 1
-    @test LK.growStacks(ld, 0, 100000, 0) == LK.BOOLEX_TRUE && _dg_sizes(ld)[2] == 2^20 + 4080
+    @test LK.growStacks(ld, 0, 100000, 0) == LK.BOOLEX_TRUE &&
+        _dg_sizes(ld)[2] == 2^20 + 4080
     LK.allocGlobalCells!(ld, LK._globalMax(ld) - ld.gTop - 10)
     ld.gc.global_policy.gced_size = 400000                      # below 3*gced_size + low, far above gced_size + limit/32
     ld.stacks_limit = 1_130_000 ÷ 8

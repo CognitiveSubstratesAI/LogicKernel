@@ -34,7 +34,9 @@ const stem_caches{T} = WeakKeyDict{PL_global_data{T}, stem_cache{T}}
 # PORT: snowball.c stem_destroy_cache
 # DIVERGES: the database and the local data are arguments; the memory of the stemmers is the collector's.
 "Drop this thread's cache and the references on its atoms (snowball.c)."
-function stem_destroy_cache(gd::PL_global_data{T}, ld::PL_local_data{T}, buf::Nothing)::Nothing where {T}
+function stem_destroy_cache(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, buf::Nothing
+)::Nothing where {T}
     caches = get(task_local_storage(), stem_caches{T}, nothing)
     caches isa stem_caches{T} || return nothing
     cache = get(caches, gd, nothing)
@@ -74,7 +76,9 @@ ATOM_HASH(a::word) = Int((a >> 7) % UInt32 & UInt32(STEMMER_BUCKETS - 1))
 # DIVERGES: returns the stemmer, or `nothing` after raising, where the C writes `*stemmerp`; a failed allocation throws
 # `OutOfMemoryError`, so there is no `ENOMEM` branch.
 "The stemmer for the algorithm that `t` names (snowball.c)."
-function get_lang_stemmer(ld::PL_local_data{T}, t::term_t)::Union{Nothing, sb_stemmer} where {T}
+function get_lang_stemmer(
+    ld::PL_local_data{T}, t::term_t
+)::Union{Nothing, sb_stemmer} where {T}
     cache = get_cache(_query_gd(ld))
     lang = PL_get_atom(ld, t)
     if lang === nothing
@@ -108,13 +112,19 @@ function pl_snowball3_va(
 )::foreign_t where {T}
     st = get_lang_stemmer(ld, PL__t0)
     st === nothing && return FFALSE
-    r = PL_get_nchars(ld, PL__t0 + 1, CVT_ATOM | CVT_STRING | CVT_LIST | REP_UTF8 | CVT_EXCEPTION)
+    r = PL_get_nchars(
+        ld, PL__t0 + 1, CVT_ATOM | CVT_STRING | CVT_LIST | REP_UTF8 | CVT_EXCEPTION
+    )
     r === nothing && return FFALSE
     len, s = r
     stemmed = sb_stemmer_stem(st, s, len)
     stemmed === nothing && return PL_resource_error(ld, "memory") ? FTRUE : FFALSE
     olen = sb_stemmer_length(st)
-    return PL_unify_chars(ld, PL__t0 + 2, Int(PL_ATOM) | Int(REP_UTF8), olen, stemmed) ? FTRUE : FFALSE
+    return if PL_unify_chars(ld, PL__t0 + 2, Int(PL_ATOM) | Int(REP_UTF8), olen, stemmed)
+        FTRUE
+    else
+        FFALSE
+    end
 end
 
 # PORT: snowball.c snowball_algorithms as pl_snowball_algorithms1_va
@@ -127,7 +137,10 @@ function pl_snowball_algorithms1_va(
     tail = PL_copy_term_ref(ld, PL__t0)
     head = PL_new_term_ref(ld)
     for algo in sb_stemmer_list()
-        (PL_unify_list(ld, tail, head, tail) && PL_unify_atom_chars(ld, head, codeunits(algo))) || return FFALSE
+        (
+            PL_unify_list(ld, tail, head, tail) &&
+            PL_unify_atom_chars(ld, head, codeunits(algo))
+        ) || return FFALSE
     end
     return PL_unify_nil(ld, tail) ? FTRUE : FFALSE
 end
@@ -146,7 +159,9 @@ function install_snowball(
     gd::PL_global_data{T}, ld::PL_local_data{T}, m_::module_t{T}
 )::Nothing where {T}
     for (k, e) in enumerate(nlp_snowball_extension)
-        bindForeign!(gd, ld, m_, e.predicate_name, e.arity, _EXT_SNOWBALL_FIRST + k, e.flags)
+        bindForeign!(
+            gd, ld, m_, e.predicate_name, e.arity, _EXT_SNOWBALL_FIRST + k, e.flags
+        )
     end
     PL_thread_at_exit(gd, ld, stem_destroy_cache, nothing, true)
     return nothing

@@ -556,7 +556,9 @@ end
     rc, w, _ = _pb_compile(ld, "a(b)c")
     @test rc == LK.FTRUE
     blob = _pb_blobref(ld, w)
-    rcd, direct, excd = _pb_stream_wrap((l, t0, n, ctx) -> LK.re_portray_(l, t0, t0 + 1), blob)
+    rcd, direct, excd = _pb_stream_wrap(
+        (l, t0, n, ctx) -> LK.re_portray_(l, t0, t0 + 1), blob
+    )
     @test rcd == LK.FTRUE && excd === nothing
     @test startswith(direct, "<regex>(/a(b)c/ [") && endswith(direct, ")")
     rcw, viaw, excw = _pb_stream_wrap(LK.pl_re_portray_2_va, blob)
@@ -565,7 +567,9 @@ end
     rcw, viaw, excw = _pb_stream_wrap(LK.pl_re_portray_2_va, _pb_atom("foo"))
     @test rcw == LK.FFALSE && excw == ("type_error", ["regex", "foo"]) && viaw == ""
     # the C gets the stream first: with neither a stream nor a regex the error is the stream's
-    rcw, _, excw = _pb_wrap(LK.pl_re_portray_2_va, _pb_atom("no_such_stream_alias"), _pb_atom("foo"))
+    rcw, _, excw = _pb_wrap(
+        LK.pl_re_portray_2_va, _pb_atom("no_such_stream_alias"), _pb_atom("foo")
+    )
     @test rcw == LK.FFALSE && excw !== nothing && first(excw) == "existence_error"
     # the match options: the same text through the wrapper (the second argument is the option list)
     rcd, directo, excd = _pb_stream_wrap(
@@ -601,7 +605,8 @@ end
 # (h) the table
 @testset "pcre4pl_extension: the eight predicates in the C's order, registered by install_pcre4pl" begin
     tab = LK.pcre4pl_extension
-    @test [(e.predicate_name, e.arity) for e in tab] == (
+    @test [(e.predicate_name, e.arity) for e in tab] ==
+        (
         ("re_config_", 1), ("re_compile", 3), ("re_match_", 3), ("re_matchsub_", 4),
         ("re_foldl_", 6),
         ("re_config_choice", 1), ("re_portray", 2), ("re_portray_match_options", 2)

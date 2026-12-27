@@ -33,9 +33,13 @@ end
 function pl_odbc_connect3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_odbc_connect(
+    return if pl_odbc_connect(
         ld, odbc_current_state(ld), PL__t0, PL__t0 + 1, PL__t0 + 2
-    ) ? FTRUE : FFALSE
+    )
+        FTRUE
+    else
+        FFALSE
+    end
 end
 
 # ORIGINAL: the varargs entry of `odbc_disconnect/1`; (1).
@@ -51,9 +55,13 @@ end
 function odbc_current_connections3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return odbc_current_connections(
+    return if odbc_current_connections(
         ld, odbc_current_state(ld), PL__t0, PL__t0 + 1, PL__t0 + 2
-    ) ? FTRUE : FFALSE
+    )
+        FTRUE
+    else
+        FFALSE
+    end
 end
 
 # ORIGINAL: the varargs entry of `odbc_set_connection/2`; (1).
@@ -61,9 +69,13 @@ end
 function pl_odbc_set_connection2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_odbc_set_connection(
+    return if pl_odbc_set_connection(
         ld, odbc_current_state(ld), PL__t0, PL__t0 + 1
-    ) ? FTRUE : FFALSE
+    )
+        FTRUE
+    else
+        FFALSE
+    end
 end
 
 # ORIGINAL: the varargs entry of `odbc_get_connection/2`; (1).
@@ -79,9 +91,13 @@ end
 function odbc_end_transaction2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return odbc_end_transaction(
+    return if odbc_end_transaction(
         ld, odbc_current_state(ld), PL__t0, PL__t0 + 1
-    ) ? FTRUE : FFALSE
+    )
+        FTRUE
+    else
+        FFALSE
+    end
 end
 
 # ORIGINAL: the varargs entry of `odbc_prepare/5`; (1).
@@ -89,9 +105,13 @@ end
 function odbc_prepare5_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return odbc_prepare(
+    return if odbc_prepare(
         ld, odbc_current_state(ld), PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3, PL__t0 + 4
-    ) ? FTRUE : FFALSE
+    )
+        FTRUE
+    else
+        FFALSE
+    end
 end
 
 # ORIGINAL: the varargs entry of `odbc_clone_statement/2`; (1).
@@ -99,9 +119,13 @@ end
 function odbc_clone_statement2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return odbc_clone_statement(
+    return if odbc_clone_statement(
         ld, odbc_current_state(ld), PL__t0, PL__t0 + 1
-    ) ? FTRUE : FFALSE
+    )
+        FTRUE
+    else
+        FFALSE
+    end
 end
 
 # ORIGINAL: the varargs entry of `odbc_free_statement/1`; (1).
@@ -125,9 +149,13 @@ end
 function odbc_fetch3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return odbc_fetch(
+    return if odbc_fetch(
         ld, odbc_current_state(ld), PL__t0, PL__t0 + 1, PL__t0 + 2
-    ) ? FTRUE : FFALSE
+    )
+        FTRUE
+    else
+        FFALSE
+    end
 end
 
 # ORIGINAL: the varargs entry of `odbc_next_result_set/1`; (1).
@@ -135,9 +163,13 @@ end
 function odbc_next_result_set1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return odbc_next_result_set(
+    return if odbc_next_result_set(
         ld, odbc_current_state(ld), PL__t0, PL__ctx
-    ) ? FTRUE : FFALSE
+    )
+        FTRUE
+    else
+        FFALSE
+    end
 end
 
 # ORIGINAL: the varargs entry of `odbc_close_statement/1`; (1).

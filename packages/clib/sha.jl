@@ -51,7 +51,9 @@ end
 # ORIGINAL: (1) what the compression functions leave in `ctx->wbuf`: the last 16 words of the schedule. A context string
 # shows them.
 "Store the words `w` in the block buffer `b`, in the byte order of the host of the C."
-function sha_put_words(b::Vector{UInt8}, w::Vector{W})::Nothing where {W <: Union{UInt32, UInt64}}
+function sha_put_words(
+    b::Vector{UInt8}, w::Vector{W}
+)::Nothing where {W <: Union{UInt32, UInt64}}
     n = sizeof(W)
     for i in 1:16, k in 0:(n - 1)
         b[n * (i - 1) + k + 1] = (w[i] >> (8 * k)) % UInt8

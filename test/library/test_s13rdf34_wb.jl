@@ -146,8 +146,8 @@ end
     rc, t = partial(
         var(),
         literal2(
-            _rdf34w_compound(ld, "between", _rdf34w_atom(ld, "a"), _rdf34w_atom(ld, "c")),
-        ),
+            _rdf34w_compound(ld, "between", _rdf34w_atom(ld, "a"), _rdf34w_atom(ld, "c"))
+        )
     )
     @test rc == 1 && t.match_ == LK.STR_MATCH_BETWEEN
     @test t.tp_end !== t.object_literal                 # the end is its own literal (DIVERGES)

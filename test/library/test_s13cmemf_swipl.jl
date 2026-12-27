@@ -112,7 +112,7 @@ end
     for (name, n) in ((:freed_nothing, 0), (:freed_cached, 5))
         g = LK.mk_expr(
             _MF,
-            _MF[lk_sym(_MF, name), lk_var(_MF, UInt64(1)), lk_var(_MF, UInt64(2))],
+            _MF[lk_sym(_MF, name), lk_var(_MF, UInt64(1)), lk_var(_MF, UInt64(2))]
         )
         answers = collect(LK.query_answers(ld, _mf_qualified(_MF, :user, g)))
         @test length(answers) == 1

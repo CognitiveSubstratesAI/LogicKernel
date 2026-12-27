@@ -16,7 +16,8 @@ const _GM = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}}
 
 _gm_db() = LK.setupProlog(_GM)
 _gm_sym(s) = LK.mk_sym(_GM, Symbol(s))
-_gm_blocks(n) = (a=LK.module_blocks{Base.RefValue{Int}}(); foreach(i -> push!(a, Ref(i)), 1:n); a)
+_gm_blocks(n) =
+    (a=LK.module_blocks{Base.RefValue{Int}}(); foreach(i -> push!(a, Ref(i)), 1:n); a)
 
 @testset "s13gdmod every index reads the record pushed at it, across the block boundaries" begin
     a = LK.module_blocks{Base.RefValue{Int}}()

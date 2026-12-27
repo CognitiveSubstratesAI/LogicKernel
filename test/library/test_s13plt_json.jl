@@ -15,7 +15,7 @@ const _PKJSON = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigI
     else
         pk_run_test_file(
             _PKJSON, "json", "test_json.pl", :test_json;
-            units=[:json_read, :json_write, :json_convert],
+            units=[:json_read, :json_write, :json_convert]
         )
     end
 end

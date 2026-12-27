@@ -172,7 +172,9 @@ end
 # DIVERGES: (3) returns the names, in the order of `ws_state`.
 "The atoms that name the states of a websocket stream (websocket.c)."
 function init_state_names(::Type{T})::NTuple{4, T} where {T}
-    return (mk_sym(T, :idle), mk_sym(T, :start), mk_sym(T, Symbol("end")), mk_sym(T, :closed))
+    return (
+        mk_sym(T, :idle), mk_sym(T, :start), mk_sym(T, Symbol("end")), mk_sym(T, :closed)
+    )
 end
 
 # PORT: websocket.c ws_property as pl_ws_property3_va
@@ -300,8 +302,8 @@ function ws_send_partial(
     mask != 0 && ws_apply_mask(buf, from, size, Int64(0), mask)
 
     if Sfwrite(hdr, 1, hdr_len, ctx.stream) != hdr_len ||
-       Sfwrite(buf, from, 1, size, ctx.stream) != size ||
-       Sflush(ctx.stream) < 0
+        Sfwrite(buf, from, 1, size, ctx.stream) != size ||
+        Sflush(ctx.stream) < 0
         rc = -1                                 # get error on our stream?
     end
 
@@ -620,7 +622,7 @@ function pl_ws_start_message3_va(
         ctx.state = WS_MSG_STARTED
         ctx.payload_written = 0
         if opcode == WS_OP_BINARY || opcode == WS_OP_PING || opcode == WS_OP_PONG ||
-           opcode == WS_OP_CLOSE                # first two bytes for the code
+            opcode == WS_OP_CLOSE                # first two bytes for the code
             Ssetenc(ctx.ws_stream::IOSTREAM, ENC_OCTET)
         else
             Ssetenc(ctx.ws_stream::IOSTREAM, ENC_UTF8)
@@ -721,8 +723,8 @@ function ws_send_message(
         mask != 0 && ws_apply_mask(ctx.data, 1, ctx.datasize, Int64(0), mask)
 
         if Sfwrite(hdr, 1, hdr_len, ctx.stream) != hdr_len ||
-           Sfwrite(ctx.data, 1, ctx.datasize, ctx.stream) != ctx.datasize ||
-           Sflush(ctx.stream) < 0
+            Sfwrite(ctx.data, 1, ctx.datasize, ctx.stream) != ctx.datasize ||
+            Sflush(ctx.stream) < 0
             rc = false
         end
 
@@ -779,14 +781,15 @@ function pl_ws_read_header3_va(
     if rc
         c = Sgetc(ctx.stream)                   # first byte
         if c == EOF
-            eof = PL_unify_atom(ld, OpCode, mk_sym(T, :end_of_file)) &&
-                  PL_release_stream(ld, ws)
+            eof =
+                PL_unify_atom(ld, OpCode, mk_sym(T, :end_of_file)) &&
+                PL_release_stream(ld, ws)
             return eof ? FTRUE : FFALSE
         end
 
         if ws_next_header(ctx, c)
             if ctx.opcode == WS_OP_BINARY || ctx.opcode == WS_OP_PING ||
-               ctx.opcode == WS_OP_PONG || ctx.opcode == WS_OP_CLOSE
+                ctx.opcode == WS_OP_PONG || ctx.opcode == WS_OP_CLOSE
                 Ssetenc(wss, ENC_OCTET)
             else
                 Ssetenc(wss, ENC_UTF8)
@@ -800,8 +803,9 @@ function pl_ws_read_header3_va(
         PL_release_stream(ld, ws)
     end
 
-    rc = rc && PL_unify_integer(ld, OpCode, ctx.opcode) &&
-         PL_unify_integer(ld, RSV, ctx.rsv)
+    rc =
+        rc && PL_unify_integer(ld, OpCode, ctx.opcode) &&
+        PL_unify_integer(ld, RSV, ctx.rsv)
 
     return rc ? FTRUE : FFALSE
 end

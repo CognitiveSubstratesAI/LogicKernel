@@ -141,8 +141,10 @@ function Sfilter_read(
                 pos.byteno += processed
                 pos.charno += processed         # assumes no multibyte encoding
             end
-            (left > 0 && instream.bufp < instream.limitp && ctx.state != s_end &&
-             ctx.state != s_part_data_end) || break
+            (
+                left > 0 && instream.bufp < instream.limitp && ctx.state != s_end &&
+                ctx.state != s_part_data_end
+            ) || break
         end
 
         if out > from || ctx.state == s_end || ctx.state == s_part_data_end

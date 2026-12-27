@@ -347,7 +347,8 @@ function triple()
         @atomic next[i] = TRIPLE_NO_ID
     end
     return triple(
-        lifespan(0, 0), 0, 0, nothing, 0, nothing, 0, TRIPLE_NO_ID, TRIPLE_NO_ID, nothing, next, 0,
+        lifespan(0, 0), 0, 0, nothing, 0, nothing, 0, TRIPLE_NO_ID, TRIPLE_NO_ID, nothing,
+        next, 0,
         false, false, 0, 0, false, false, false, false, 0, false, false, false, false
     )
 end
@@ -691,7 +692,8 @@ end
 # ORIGINAL: C's memset of the state: the empty agenda a foreign_state_pool makes.
 function agenda()
     return agenda(
-        nothing, nothing, nothing, nothing, nothing, Union{Nothing, rdf_visited}[], 0, 0, UInt(0),
+        nothing, nothing, nothing, nothing, nothing, Union{Nothing, rdf_visited}[], 0, 0,
+        UInt(0),
         triple(), 0
     )
 end
@@ -718,7 +720,8 @@ end
 # ORIGINAL: C's rdf_malloc() and memset() of a state.
 function cl_state()
     lit = literal(
-        word(0), 0, 0.0, UInt8[], atom_id(0), UInt32(0), UInt32(0), 0x00, 0x00, false, false,
+        word(0), 0, 0.0, UInt8[], atom_id(0), UInt32(0), UInt32(0), 0x00, 0x00, false,
+        false,
         false
     )
     return cl_state(

@@ -51,8 +51,10 @@ end
 "A `jref` cannot be saved: warn and fail."
 function save_jref(ld::PL_local_data{T}, aref::word, fd::IOSTREAM)::Bool where {T}
     iref = _iref_of_bytes(PL_blob_data(ld.atoms, aref)[1]::Vector{UInt8})
-    address = string("0x", string(reinterpret(UInt, iref); base = 16))
-    return PL_warning(_query_gd(ld), ld, string("Cannot save reference to <jref>(", address, ")"))
+    address = string("0x", string(reinterpret(UInt, iref); base=16))
+    return PL_warning(
+        _query_gd(ld), ld, string("Cannot save reference to <jref>(", address, ")")
+    )
 end
 
 # PORT: jpl.c load_jref
@@ -108,7 +110,15 @@ function jni_String_to_atom(
 )::Union{Nothing, T} where {T}
     s == C_NULL && return nothing
 
-    len = Int(ccall(jni_function(env, jni_env_slot.GetStringLength), jsize, (Ptr{Cvoid}, jobject), env, s))
+    len = Int(
+        ccall(
+            jni_function(env, jni_env_slot.GetStringLength),
+            jsize,
+            (Ptr{Cvoid}, jobject),
+            env,
+            s
+        )
+    )
     jcp = ccall(
         jni_function(env, jni_env_slot.GetStringChars), Ptr{jchar},
         (Ptr{Cvoid}, jobject, Ptr{jboolean}), env, s, C_NULL
@@ -255,8 +265,8 @@ function jni_hr_table_slot(
            PL_unify_termv(
                _query_gd(ld), ld, tp,
                (PL_FUNCTOR_CHARS, codeunits("-"), 2,
-                PL_INT, slot.hash,
-                PL_LONG, reinterpret(jpl_pointer, slot.obj))
+                   PL_INT, slot.hash,
+                   PL_LONG, reinterpret(jpl_pointer, slot.obj))
            ) &&
            jni_hr_table_slot(ld, t2, slot.next)
 end
@@ -370,7 +380,9 @@ function jni_hr_hash(jpl::jpl_statics, env::Ptr{Cvoid}, obj::jobject)::Union{Not
         jni_function(env, jni_env_slot.CallStaticIntMethodA), jint,
         (Ptr{Cvoid}, jobject, jobject, Ptr{jvalue}), env, jpl.sys_class, jpl.sys_ihc, args
     )
-    e = ccall(jni_function(env, jni_env_slot.ExceptionOccurred), jobject, (Ptr{Cvoid},), env)
+    e = ccall(
+        jni_function(env, jni_env_slot.ExceptionOccurred), jobject, (Ptr{Cvoid},), env
+    )
     return e == C_NULL ? hash : nothing
 end
 
@@ -399,7 +411,8 @@ function jni_hr_add_unlocked(
             )
             if same != 0                                # newly referenced object is already interned
                 ccall(
-                    jni_function(env, jni_env_slot.DeleteLocalRef), Cvoid, (Ptr{Cvoid}, jobject), env, lref
+                    jni_function(env, jni_env_slot.DeleteLocalRef), Cvoid,
+                    (Ptr{Cvoid}, jobject), env, lref
                 )
                 return (JNI_HR_ADD_OLD, reinterpret(jpl_pointer, ep.obj))
             end
@@ -412,9 +425,21 @@ function jni_hr_add_unlocked(
         index = HASH_INDEX(table, hash) + 1
     end
     # referenced object is novel, and we can add it to table
-    gref = ccall(jni_function(env, jni_env_slot.NewGlobalRef), jobject, (Ptr{Cvoid}, jobject), env, lref)
+    gref = ccall(
+        jni_function(env, jni_env_slot.NewGlobalRef),
+        jobject,
+        (Ptr{Cvoid}, jobject),
+        env,
+        lref
+    )
     gref == C_NULL && return (JNI_HR_ADD_FAIL, 0)
-    ccall(jni_function(env, jni_env_slot.DeleteLocalRef), Cvoid, (Ptr{Cvoid}, jobject), env, lref)
+    ccall(
+        jni_function(env, jni_env_slot.DeleteLocalRef),
+        Cvoid,
+        (Ptr{Cvoid}, jobject),
+        env,
+        lref
+    )
     table.slots[index] = Hr_Entry(gref, hash, table.slots[index])   # insert at front of chain
     table.count += 1
     return (JNI_HR_ADD_NEW, reinterpret(jpl_pointer, gref))
@@ -432,7 +457,8 @@ function jni_hr_del_unlocked(jpl::jpl_statics, env::Ptr{Cvoid}, iref::jpl_pointe
         while ep !== nothing
             if reinterpret(jpl_pointer, ep.obj) == iref    # found the sought entry?
                 ccall(
-                    jni_function(env, jni_env_slot.DeleteGlobalRef), Cvoid, (Ptr{Cvoid}, jobject),
+                    jni_function(env, jni_env_slot.DeleteGlobalRef), Cvoid,
+                    (Ptr{Cvoid}, jobject),
                     env, ep.obj
                 )
                 if prev === nothing                     # bypass the entry
@@ -453,7 +479,9 @@ end
 # PORT: jpl.c jni_hr_add
 # DIVERGES: (2), (3)
 "`jni_hr_add_unlocked` under `jref_mutex`."
-function jni_hr_add(jpl::jpl_statics, env::Ptr{Cvoid}, lref::jobject)::Tuple{Int, jpl_pointer}
+function jni_hr_add(
+    jpl::jpl_statics, env::Ptr{Cvoid}, lref::jobject
+)::Tuple{Int, jpl_pointer}
     lock(jpl.jref_mutex)
     try
         return jni_hr_add_unlocked(jpl, env, lref)

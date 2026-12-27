@@ -9,7 +9,9 @@ const _S13U8 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigIn
 
 const _S13U8_PL = joinpath(@__DIR__, "test_s13utf8_swipl.pl")
 const _S13U8_OUT = joinpath(@__DIR__, "test_s13utf8_swipl.out")
-const _S13U8_LIBRARY = normpath(joinpath(@__DIR__, "..", "..", "packages", "utf8proc", "unicode.pl"))
+const _S13U8_LIBRARY = normpath(
+    joinpath(@__DIR__, "..", "..", "packages", "utf8proc", "unicode.pl")
+)
 const _S13U8_NROWS = 96
 
 "Load the program into a fresh database: its engine."
@@ -89,8 +91,12 @@ end
     # non-vacuity: a listed class answers
     @test _s13u8_count(T, ld, :unicode_property, T[lk_gnd(T, Int64(0x41)), bidi]) == 1
     # U+00AD with [ignore] maps to the empty text
-    ignore = LK.mk_expr(T, T[lk_sym(T, LK.LIST_CONS_NAME), lk_sym(T, :ignore), LK.mk_nil(T)])
+    ignore = LK.mk_expr(
+        T, T[lk_sym(T, LK.LIST_CONS_NAME), lk_sym(T, :ignore), LK.mk_nil(T)]
+    )
     out = lk_var(T, UInt64(2))
-    @test _s13u8_count(T, ld, :unicode_map, T[lk_sym(T, Symbol("\u00ad")), out, ignore]) == 0
-    @test _s13u8_count(T, ld, :unicode_map, T[lk_sym(T, Symbol("a\u00ad")), out, ignore]) == 1
+    @test _s13u8_count(T, ld, :unicode_map, T[lk_sym(T, Symbol("\u00ad")), out, ignore]) ==
+        0
+    @test _s13u8_count(T, ld, :unicode_map, T[lk_sym(T, Symbol("a\u00ad")), out, ignore]) ==
+        1
 end

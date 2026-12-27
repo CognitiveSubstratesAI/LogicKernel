@@ -8,7 +8,7 @@
 # matching of a triple against a pattern. Called here and ported by another step: mark_duplicate, unlock_atoms.
 # new_db, triple_hash_key and the four hash functions are in rdf_db.jl.
 
-                 #=******************************
+#=******************************
                  *        CURRENT DATABASE      *
                  ******************************=#
 
@@ -27,7 +27,7 @@ function rdf_current_db(ld::PL_local_data)::rdf_db
     end
 end
 
-                 #=******************************
+#=******************************
                  *          MAKE AND FREE       *
                  ******************************=#
 
@@ -84,7 +84,7 @@ function finalize_deferred(ld::PL_local_data, db::rdf_db, t::triple)::Nothing
     return nothing
 end
 
-                 #=******************************
+#=******************************
                  *            LINKING           *
                  ******************************=#
 
@@ -271,7 +271,7 @@ function erase_triple(ld::PL_local_data, db::rdf_db, t::triple, q::Q)::Nothing w
     return nothing
 end
 
-                 #=******************************
+#=******************************
                  *            MATCHING          *
                  ******************************=#
 
@@ -330,7 +330,8 @@ function match_numerical(
     how == STR_MATCH_GT && return cmp_xsd_info(ld, np, lex.atom, nv, v.string) < 0
     if how == STR_MATCH_BETWEEN
         if cmp_xsd_info(ld, np, lex.atom, nv, v.string) <= 0
-            e === nothing && throw(ErrorException("match_numerical: between without an end"))
+            e === nothing &&
+                throw(ErrorException("match_numerical: between without an end"))
             lex.literal = e
             prepare_literal_ex(lex)
             cmp_xsd_info(ld, np, lex.atom, nv, v.string) >= 0 && return true
@@ -366,8 +367,10 @@ function match_object(ld::PL_local_data, t::triple, p::triple, flags::UInt8)::Bo
                 (flags & MATCH_NUMERIC) != 0 &&
                     return match_numerical(ld, p.match_, plit, p.tp_end, tlit)
                 # qualifier match
-                if !(ID_ATOM(plit.type_or_lang) == _xsd_string_atom(ld) &&
-                     tlit.qualifier == Q_NONE)
+                if !(
+                    ID_ATOM(plit.type_or_lang) == _xsd_string_atom(ld) &&
+                    tlit.qualifier == Q_NONE
+                )
                     if (flags & MATCH_QUAL) != 0 || p.match_ == STR_MATCH_PLAIN
                         tlit.qualifier != plit.qualifier && return false
                     else
@@ -380,7 +383,7 @@ function match_object(ld::PL_local_data, t::triple, p::triple, flags::UInt8)::Bo
                 # lexical match
                 if plit.string != 0
                     if tlit.string != plit.string ||
-                       p.match_ == STR_MATCH_LT || p.match_ == STR_MATCH_GT
+                        p.match_ == STR_MATCH_LT || p.match_ == STR_MATCH_GT
                         p.match_ >= STR_MATCH_ICASE &&
                             return match_literals(ld, p.match_, plit, p.tp_end, tlit)
                         return false

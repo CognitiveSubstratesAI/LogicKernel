@@ -158,7 +158,14 @@ function stemwords_main(argv::Vector{String}, stdin_::IO, stdout_::IO, stderr_::
         if charenc === nothing
             write(stderr_, "language `", language, "' not available for stemming\n")
         else
-            write(stderr_, "language `", language, "' not available for stemming in encoding `", charenc, "'\n")
+            write(
+                stderr_,
+                "language `",
+                language,
+                "' not available for stemming in encoding `",
+                charenc,
+                "'\n"
+            )
         end
     else
         status = stemwords_stem_file(stemmer, f_in, f_out, pretty)

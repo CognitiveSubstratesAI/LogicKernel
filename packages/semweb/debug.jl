@@ -70,7 +70,7 @@ end
 _rdf_address(x::Union{triple, literal, predicate_cloud{predicate}, agenda})::UInt64 =
     UInt64(objectid(x))
 
-                 #=******************************
+#=******************************
                  *          DEBUG SUPPORT       *
                  ******************************=#
 
@@ -91,12 +91,12 @@ function print_literal(ld::PL_local_data{T}, lit::literal)::Nothing where {T}
         if lit.qualifier == Q_TYPE
             _rdf_dprintf(
                 ld, "%s^^\"%s\"", _rdf_atom_chars(ld, lit.string),
-                _rdf_atom_chars(ld, ID_ATOM(lit.type_or_lang)),
+                _rdf_atom_chars(ld, ID_ATOM(lit.type_or_lang))
             )
         elseif lit.qualifier == Q_LANG
             _rdf_dprintf(
                 ld, "%s@\"%s\"", _rdf_atom_chars(ld, lit.string),
-                _rdf_atom_chars(ld, ID_ATOM(lit.type_or_lang)),
+                _rdf_atom_chars(ld, ID_ATOM(lit.type_or_lang))
             )
         else
             text = fetch_atom_text(ld, lit.string)
@@ -185,7 +185,7 @@ end
 function print_gen(ld::PL_local_data, t::triple)::Nothing
     _rdf_dprintf(
         ld, " (%s..%s%s)", gen_name(t.lifespan.born), gen_name(t.lifespan.died),
-        triple_status_flags(t),
+        triple_status_flags(t)
     )
     return nothing
 end

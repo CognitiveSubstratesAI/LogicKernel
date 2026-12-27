@@ -253,7 +253,9 @@ end
         for (i, n) in enumerate(sizes)
             bag = _bg_bag(T, 0; suspended=i in suspended)
             for j in 1:n
-                w, r = _bg_atom_rec(ld, "baggap1_$(join(sizes, '_'))_$(length(suspended))_$(i)_$(j)")
+                w, r = _bg_atom_rec(
+                    ld, "baggap1_$(join(sizes, '_'))_$(length(suspended))_$(i)_$(j)"
+                )
                 push!(words, w)
                 push!(bag.answers, r)
             end

@@ -126,7 +126,13 @@ end
     @test reg.type === ty
     @test (reg.type.flags, reg.type.name) ==
         (LK.PL_BLOB_UNIQUE | LK.PL_BLOB_NOCOPY, "maingap1_blob")
-    @test (reg.gc_margin, (@atomic reg.unregistered), reg.non_garbage, (@atomic reg.live), (@atomic reg.space)) ==
+    @test (
+        reg.gc_margin,
+        (@atomic reg.unregistered),
+        reg.non_garbage,
+        (@atomic reg.live),
+        (@atomic reg.space)
+    ) ==
         (0, 0, 0, 0, 0)
 end
 

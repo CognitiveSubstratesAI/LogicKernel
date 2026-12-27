@@ -1284,7 +1284,8 @@ function tipc_config_set_linkset_value(
 )::Nothing
     s = findfirst(==(UInt8('/')), codeunits(args))
     s === nothing && tipc_config_fatal(
-        st, "Syntax: tipcConfig -l", string(vname[1]), "=<link-name>|<pattern>/<", vname,
+        st, "Syntax: tipcConfig -l", string(vname[1]), "=<link-name>|<pattern>/<",
+        vname,
         ">\n"
     )
     scanned = _tipc_scan_numbers(_tipc_tail(args, s), 1, ',')

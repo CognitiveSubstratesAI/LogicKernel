@@ -154,12 +154,21 @@ function compare_snapshot(ld::PL_local_data, a::word, b::word)::Int
     ssb = _snapshot_of(ld, b)
 
     return (
-        ssa.rd_gen > ssb.rd_gen ? 1 :
-        ssa.rd_gen < ssb.rd_gen ? -1 :
-        ssa.tr_gen > ssb.tr_gen ? 1 :
-        ssa.tr_gen < ssb.tr_gen ? -1 :
-        ssa.id > ssb.id ? 1 :
-        ssb.id < ssa.id ? -1 : 0
+        if ssa.rd_gen > ssb.rd_gen
+            1
+        elseif ssa.rd_gen < ssb.rd_gen
+            -1
+        elseif ssa.tr_gen > ssb.tr_gen
+            1
+        elseif ssa.tr_gen < ssb.tr_gen
+            -1
+        elseif ssa.id > ssb.id
+            1
+        elseif ssb.id < ssa.id
+            -1
+        else
+            0
+        end
     )
 end
 

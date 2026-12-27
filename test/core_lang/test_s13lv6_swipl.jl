@@ -40,7 +40,7 @@ const _L6_CASES = [
     ("t_uf3", "undone"),
     ("t_uf4", "p(2,q)"),
     ("t_uf5", "[\"str\",1.5,12345678901234567890]"),
-    ("t_uf6", "f(g(h(1)))"),
+    ("t_uf6", "f(g(h(1)))")
 ]
 
 _l6_text(ld, t)::String = String(copy(LK.PL_get_chars(ld, t, LK.CVT_WRITEQ)))
@@ -72,7 +72,9 @@ end
     st, _ = LK.load_file!(gd, ld, _L6_PROGRAM)
     @test st === :ok
     none = LK.PL_new_term_ref(ld)
-    @test LK.PL_call_predicate(gd, ld, nothing, LK.PL_Q_NODEBUG, _l6_proc(gd, mode, 0), none)
+    @test LK.PL_call_predicate(
+        gd, ld, nothing, LK.PL_Q_NODEBUG, _l6_proc(gd, mode, 0), none
+    )
     @testset "$name" for (name, expected) in _L6_CASES
         @test _l6_run(gd, ld, name) == expected
     end
@@ -80,8 +82,9 @@ end
 
 @testset "the expected answers are swipl's, $mode" for mode in ("fast", "slow")
     rows = join(first.(_L6_CASES), ",")
-    goal = "consult('$(_L6_PROGRAM)'), $mode, forall(member(T, [$rows]), " *
-           "( G =.. [T, R], ( call(G) -> true ; R = false ), format('~w ~q~n', [T, R]) )), halt"
+    goal =
+        "consult('$(_L6_PROGRAM)'), $mode, forall(member(T, [$rows]), " *
+        "( G =.. [T, R], ( call(G) -> true ; R = false ), format('~w ~q~n', [T, R]) )), halt"
     out = read(pipeline(`swipl -q -f none -F none -g $goal`; stdin=devnull), String)
     theirs = [Tuple(String.(split(line, ' '; limit=2))) for line in split(strip(out), '\n')]
     @test theirs == _L6_CASES
@@ -120,7 +123,8 @@ end
     @test ld.gstack[g] == 0 && ld.slots[t + 1] == LK.makeRefG(g)
     @test ld.slots[l + 1] == LK.makeRefLok(t + 1)
     @test length(ld.trail) == n + 1
-    @test (LK._trail_stack(ld.trail[end]), LK._trail_pos(ld.trail[end])) == (LK.TRAIL_LOCAL, t + 1)
+    @test (LK._trail_stack(ld.trail[end]), LK._trail_pos(ld.trail[end])) ==
+        (LK.TRAIL_LOCAL, t + 1)
 end
 
 @testset "mark_local_variable: a slot named by a local reference is marked with it" begin

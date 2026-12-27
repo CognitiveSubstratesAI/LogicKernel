@@ -18,7 +18,9 @@ function _rdf16_setup()
 end
 
 "A literal with the given fields set."
-function _rdf16_lit(db; objtype, integer=0, real=0.0, string=nothing, q=LK.Q_NONE, tl=nothing)
+function _rdf16_lit(
+    db; objtype, integer=0, real=0.0, string=nothing, q=LK.Q_NONE, tl=nothing
+)
     l = LK.new_literal(db)
     l.objtype = objtype
     l.integer = integer

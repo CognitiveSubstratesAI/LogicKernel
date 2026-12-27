@@ -112,7 +112,9 @@ mutable struct el_context{T} <: AbstractSfilter
 end
 
 # PORT: libedit4pl.c get_context
-function get_context(gd::PL_global_data{T}, fd::Int)::Union{Nothing, el_context{T}} where {T}
+function get_context(
+    gd::PL_global_data{T}, fd::Int
+)::Union{Nothing, el_context{T}} where {T}
     for x in gd.el_clist
         c = x::el_context{T}
         c.fd == fd && return c
@@ -172,8 +174,12 @@ end
 # PORT: libedit4pl.c el_write_terminal
 function el_write_terminal(el::Ptr{Cvoid}, seq::String)::Nothing
     fout = Ref{Ptr{Cvoid}}(C_NULL)
-    if @ccall(libedit.el_get(el::Ptr{Cvoid}, EL_GETFP::Cint; 1::Cint, fout::Ref{Ptr{Cvoid}})::Cint) == 0
-        @ccall fwrite(seq::Ptr{UInt8}, 1::Csize_t, sizeof(seq)::Csize_t, fout[]::Ptr{Cvoid})::Csize_t
+    if @ccall(
+        libedit.el_get(el::Ptr{Cvoid}, EL_GETFP::Cint; 1::Cint, fout::Ref{Ptr{Cvoid}})::Cint
+    ) == 0
+        @ccall fwrite(
+            seq::Ptr{UInt8}, 1::Csize_t, sizeof(seq)::Csize_t, fout[]::Ptr{Cvoid}
+        )::Csize_t
         @ccall fflush(fout[]::Ptr{Cvoid})::Cint
     end
     return nothing
@@ -247,7 +253,11 @@ function pl_unwrap1_va(
     el_bracketed_paste(ctx.el, false)
     for i in 0:2
         fd = Ref{Ptr{Cvoid}}(C_NULL)
-        if @ccall(libedit.el_get(ctx.el::Ptr{Cvoid}, EL_GETFP::Cint; i::Cint, fd::Ref{Ptr{Cvoid}})::Cint) == 0
+        if @ccall(
+            libedit.el_get(
+                ctx.el::Ptr{Cvoid}, EL_GETFP::Cint; i::Cint, fd::Ref{Ptr{Cvoid}}
+            )::Cint
+        ) == 0
             @ccall fclose(fd[]::Ptr{Cvoid})::Cint
         end
     end
@@ -298,7 +308,8 @@ function get_key(s::Vector{UInt8})::Union{Nothing, Int}
     elseif c0 == UInt8('^')
         c1 = _el_c(s, 1)
         # (the C compares `char`, which is signed)
-        (c1 % Int8 >= Int8('@') && _el_c(s, 2) % Int8 <= Int8('Z')) && return Int(c1) - Int('@')
+        (c1 % Int8 >= Int8('@') && _el_c(s, 2) % Int8 <= Int8('Z')) &&
+            return Int(c1) - Int('@')
         return nothing
     elseif c0 == 0x00
         return nothing
@@ -487,7 +498,8 @@ end
 "Give `s` libedit's read and write functions."
 function el_replace_functions(s::IOSTREAM, ctx::el_context{T})::Nothing where {T}
     f = s.filter
-    s.functions == Sfilterfunctions && f !== nothing && f[] isa el_stream{T} && return nothing
+    s.functions == Sfilterfunctions && f !== nothing && f[] isa el_stream{T} &&
+        return nothing
     es = el_stream{T}(ctx, s, s.functions, s.filter)
     s.filter = Ref{AbstractSfilter}(es)
     s.functions = Sfilterfunctions
@@ -525,7 +537,9 @@ end
 # The `Sfilter_*` methods of `el_stream`: read and write are libedit's, the rest the stream's own.
 Sfilter_read(es::el_stream{T}, mem::Vector{UInt8}, from::Int, size::Int) where {T} =
     Sread_libedit(es, mem, from, size)
-function Sfilter_write(es::el_stream{T}, mem::Vector{UInt8}, from::Int, size::Int)::Int where {T}
+function Sfilter_write(
+    es::el_stream{T}, mem::Vector{UInt8}, from::Int, size::Int
+)::Int where {T}
     rc = Swrite_libedit(es, mem, from, size)
     # `Sunlock` writes an unbuffered Julia IO out only for `Siofunctions`
     h = es.s.handle
@@ -574,7 +588,8 @@ function electric_init(el::Ptr{Cvoid})::Nothing
         "electric-end"::Cstring, "Restore electric caret"::Cstring, fn::Ptr{Cvoid}
     )::Cint
     @ccall libedit.el_set(
-        el::Ptr{Cvoid}, EL_BIND::Cint; "^[^A"::Cstring, "electric-end"::Cstring, C_NULL::Ptr{Cvoid}
+        el::Ptr{Cvoid}, EL_BIND::Cint; "^[^A"::Cstring, "electric-end"::Cstring,
+        C_NULL::Ptr{Cvoid}
     )::Cint
     return nothing
 end
@@ -613,7 +628,9 @@ const EL_WAIT_SLICE = 100
 # DIVERGES: the wait is in slices of `EL_WAIT_SLICE`, since a signal does not end a waiting `read` itself. When a slice ends with
 # a signal for libedit or for Prolog the answer is -1 with `EINTR`, as upstream's `read` gives when a signal arrives; without one
 # the wait goes on, and nothing is painted meanwhile.
-function do_read(ld::PL_local_data, ctx::el_context, fd::Int, buf::Ptr{UInt8}, size::Int)::Int
+function do_read(
+    ld::PL_local_data, ctx::el_context, fd::Int, buf::Ptr{UInt8}, size::Int
+)::Int
     oreader = ctx.reader
     ctx.reader = PL_thread_self(ld)
     rc = -1
@@ -641,7 +658,9 @@ function refresh(ctx::el_context)::Nothing
     lock(ctx.paint_lock)
     try
         err = Ref{Ptr{Cvoid}}(C_NULL)
-        @ccall libedit.el_get(ctx.el::Ptr{Cvoid}, EL_GETFP::Cint; 2::Cint, err::Ref{Ptr{Cvoid}})::Cint
+        @ccall libedit.el_get(
+            ctx.el::Ptr{Cvoid}, EL_GETFP::Cint; 2::Cint, err::Ref{Ptr{Cvoid}}
+        )::Cint
         @ccall libedit.el_resize(ctx.el::Ptr{Cvoid})::Cvoid
         @ccall fputs(nl::Cstring, err[]::Ptr{Cvoid})::Cint
         @ccall libedit.el_set(ctx.el::Ptr{Cvoid}, EL_REFRESH::Cint)::Cint
@@ -658,11 +677,16 @@ end
 "Record the terminal's size; true when it differs from a size recorded before."
 function terminal_size_changed(ctx::el_context)::Bool
     in = Ref{Ptr{Cvoid}}(C_NULL)
-    @ccall(libedit.el_get(ctx.el::Ptr{Cvoid}, EL_GETFP::Cint; 0::Cint, in::Ref{Ptr{Cvoid}})::Cint) != 0 &&
+    @ccall(
+        libedit.el_get(
+            ctx.el::Ptr{Cvoid}, EL_GETFP::Cint; 0::Cint, in::Ref{Ptr{Cvoid}}
+        )::Cint
+    ) != 0 &&
         return false
     fd = @ccall fileno(in[]::Ptr{Cvoid})::Cint
     ws = zeros(Cushort, 4)                              # struct winsize: rows, cols, xpixel, ypixel
-    @ccall(ioctl(fd::Cint, EL_TIOCGWINSZ::Culong; ws::Ptr{Cushort})::Cint) != 0 && return false
+    @ccall(ioctl(fd::Cint, EL_TIOCGWINSZ::Culong; ws::Ptr{Cushort})::Cint) != 0 &&
+        return false
     cols = Int(reinterpret(Cshort, ws[2]))
     rows = Int(reinterpret(Cshort, ws[1]))
     if cols > 0 && rows > 0 && (cols != ctx.cols || rows != ctx.rows)
@@ -687,7 +711,9 @@ end
 "Wait up to `timeout` milliseconds for input on libedit's input."
 function wait_for_input(el::Ptr{Cvoid}, timeout::Int)::Bool
     in = Ref{Ptr{Cvoid}}(C_NULL)
-    @ccall libedit.el_get(el::Ptr{Cvoid}, EL_GETFP::Cint; 0::Cint, in::Ref{Ptr{Cvoid}})::Cint
+    @ccall libedit.el_get(
+        el::Ptr{Cvoid}, EL_GETFP::Cint; 0::Cint, in::Ref{Ptr{Cvoid}}
+    )::Cint
     fd = @ccall fileno(in[]::Ptr{Cvoid})::Cint
     return el_poll(Int(fd), timeout) != 0
 end
@@ -716,15 +742,17 @@ function reclaim_tty(ld::PL_local_data, ctx::el_context)::Bool
     for (i, s) in enumerate((ctx.istream, ctx.ostream, ctx.estream))
         s === nothing && continue
         fp = Ref{Ptr{Cvoid}}(C_NULL)
-        r = @ccall libedit.el_get(ctx.el::Ptr{Cvoid}, EL_GETFP::Cint; (i - 1)::Cint, fp::Ref{Ptr{Cvoid}})::Cint
+        r = @ccall libedit.el_get(
+            ctx.el::Ptr{Cvoid}, EL_GETFP::Cint; (i - 1)::Cint, fp::Ref{Ptr{Cvoid}}
+        )::Cint
         (r == 0 && fp[] != C_NULL) || continue
         ours = Int(@ccall fileno(fp[]::Ptr{Cvoid})::Cint)
         theirs = el_oshandle(ld, s)
         tio = zeros(UInt8, 256)                         # struct termios
         if ours >= 0 && theirs >= 0 &&
-           @ccall(tcgetattr(ours::Cint, tio::Ptr{UInt8})::Cint) < 0 &&      # ours is gone ...
-           @ccall(tcgetattr(theirs::Cint, tio::Ptr{UInt8})::Cint) == 0 &&   # ... and Prolog has a live one
-           @ccall(dup2(theirs::Cint, ours::Cint)::Cint) >= 0
+            @ccall(tcgetattr(ours::Cint, tio::Ptr{UInt8})::Cint) < 0 &&      # ours is gone ...
+            @ccall(tcgetattr(theirs::Cint, tio::Ptr{UInt8})::Cint) == 0 &&   # ... and Prolog has a live one
+            @ccall(dup2(theirs::Cint, ours::Cint)::Cint) >= 0
             @ccall clearerr(fp[]::Ptr{Cvoid})::Cvoid
             reclaimed = true
         end
@@ -734,7 +762,9 @@ end
 
 # ORIGINAL (S13EDIT2): the body of `read_char` for one term type; `read_char` is what C calls.
 "Read one character for libedit, dispatching events and handling signals while waiting."
-function _read_char(ld::PL_local_data{T}, ctx::el_context{T}, el::Ptr{Cvoid}, cp::Ptr{Cwchar_t})::Cint where {T}
+function _read_char(
+    ld::PL_local_data{T}, ctx::el_context{T}, el::Ptr{Cvoid}, cp::Ptr{Cwchar_t}
+)::Cint where {T}
     num_read = electric_cursor_read_char(ctx, cp)
     num_read > 0 && return Cint(num_read)
 
@@ -759,7 +789,9 @@ function _read_char(ld::PL_local_data{T}, ctx::el_context{T}, el::Ptr{Cvoid}, cp
         check_terminal_size(ctx)
 
         in = Ref{Ptr{Cvoid}}(C_NULL)
-        @ccall libedit.el_get(el::Ptr{Cvoid}, EL_GETFP::Cint; 0::Cint, in::Ref{Ptr{Cvoid}})::Cint
+        @ccall libedit.el_get(
+            el::Ptr{Cvoid}, EL_GETFP::Cint; 0::Cint, in::Ref{Ptr{Cvoid}}
+        )::Cint
         fd = Int(@ccall fileno(in[]::Ptr{Cvoid})::Cint)
         again = false
         while true
@@ -812,7 +844,9 @@ function _read_char(ld::PL_local_data{T}, ctx::el_context{T}, el::Ptr{Cvoid}, cp
         while !incomplete
             cbp += 1
             mbs = Ref{UInt64}(0)                        # UTF-8 is stateless
-            n = GC.@preserve cbuf @ccall mbrtowc(cp::Ptr{Cwchar_t}, cbuf::Ptr{UInt8}, cbp::Csize_t, mbs::Ref{UInt64})::Csize_t
+            n = GC.@preserve cbuf @ccall mbrtowc(
+                cp::Ptr{Cwchar_t}, cbuf::Ptr{UInt8}, cbp::Csize_t, mbs::Ref{UInt64}
+            )::Csize_t
             if n == typemax(Csize_t)                    # (size_t)-1
                 if cbp > 1
                     cbuf[1] = cbuf[cbp]                 # discard all bytes except the last one
@@ -862,7 +896,9 @@ function utf8_chars(in::Vector{UInt8}, len::Int)::Int
 end
 
 # PORT: libedit4pl.c send_one_buffer
-function send_one_buffer(ctx::el_context, line::Vector{UInt8}, mem::Vector{UInt8}, from::Int, size::Int)::Int
+function send_one_buffer(
+    ctx::el_context, line::Vector{UInt8}, mem::Vector{UInt8}, from::Int, size::Int
+)::Int
     linelen = length(line)
     if linelen <= size
         copyto!(mem, from, line, 1, linelen)
@@ -877,7 +913,9 @@ end
 
 # PORT: libedit4pl.c Sread_libedit
 "The read function of a stream `el_wrap/5` wrapped: one line from libedit."
-function Sread_libedit(es::el_stream{T}, mem::Vector{UInt8}, from::Int, size::Int)::Int where {T}
+function Sread_libedit(
+    es::el_stream{T}, mem::Vector{UInt8}, from::Int, size::Int
+)::Int where {T}
     ctx = es.ctx
     ld = GLOBAL_LD()::PL_local_data{T}
     istream = ctx.istream::IOSTREAM
@@ -924,7 +962,9 @@ function Sread_libedit(es::el_stream{T}, mem::Vector{UInt8}, from::Int, size::In
         ctx.output_open = true
     end
     if line != C_NULL && len[] > 0
-        bytes = unsafe_wrap(Vector{UInt8}, line, Int(@ccall strlen(line::Ptr{UInt8})::Csize_t))
+        bytes = unsafe_wrap(
+            Vector{UInt8}, line, Int(@ccall strlen(line::Ptr{UInt8})::Csize_t)
+        )
         return send_one_buffer(ctx, copy(bytes), mem, from, size)
     end
     return len[] == 0 ? 0 : -1
@@ -1029,7 +1069,9 @@ end
 # PORT: libedit4pl.c Swrite_libedit
 # (no EL_ERASELINE in the system library: the line is not taken down)
 "The write function of a stream `el_wrap/5` wrapped."
-function Swrite_libedit(es::el_stream{T}, mem::Vector{UInt8}, from::Int, size::Int)::Int where {T}
+function Swrite_libedit(
+    es::el_stream{T}, mem::Vector{UInt8}, from::Int, size::Int
+)::Int where {T}
     ctx = es.ctx
     ld = GLOBAL_LD()::PL_local_data{T}
     self = PL_thread_self(ld)
@@ -1080,7 +1122,8 @@ end
 
 # PORT: libedit4pl.c el_wrap_options
 const el_wrap_options = (
-    PL_option_t(:pipes, OPT_BOOL), PL_option_t(:history, OPT_INT), PL_option_t(:alert_signo, OPT_INT)
+    PL_option_t(:pipes, OPT_BOOL), PL_option_t(:history, OPT_INT),
+    PL_option_t(:alert_signo, OPT_INT)
 )
 
 # ORIGINAL (S13EDIT2): the part of `pl_wrap` that runs with the three streams held: from `if ( !get_context(fd_in) )` on.
@@ -1112,17 +1155,27 @@ function el_wrap_streams(
 
     ctx.history = @ccall libedit.history_init()::Ptr{Cvoid}
     ctx.histsize = histsize
-    @ccall libedit.history(ctx.history::Ptr{Cvoid}, ctx.ev::Ref{HistEvent}; H_SETSIZE::Cint, histsize::Cint)::Cint
-    @ccall libedit.history(ctx.history::Ptr{Cvoid}, ctx.ev::Ref{HistEvent}; H_SETUNIQUE::Cint, 1::Cint)::Cint
+    @ccall libedit.history(
+        ctx.history::Ptr{Cvoid}, ctx.ev::Ref{HistEvent}; H_SETSIZE::Cint, histsize::Cint
+    )::Cint
+    @ccall libedit.history(
+        ctx.history::Ptr{Cvoid}, ctx.ev::Ref{HistEvent}; H_SETUNIQUE::Cint, 1::Cint
+    )::Cint
 
-    ctx.el = @ccall libedit.el_init(prog::Cstring, fin::Ptr{Cvoid}, fout::Ptr{Cvoid}, ferr::Ptr{Cvoid})::Ptr{Cvoid}
+    ctx.el = @ccall libedit.el_init(
+        prog::Cstring, fin::Ptr{Cvoid}, fout::Ptr{Cvoid}, ferr::Ptr{Cvoid}
+    )::Ptr{Cvoid}
 
     getc = @cfunction(read_char, Cint, (Ptr{Cvoid}, Ptr{Cwchar_t}))
     @ccall libedit.el_wset(ctx.el::Ptr{Cvoid}, EL_GETCFN::Cint; getc::Ptr{Cvoid})::Cint
     promptf = @cfunction(prompt, Ptr{UInt8}, (Ptr{Cvoid},))
-    @ccall libedit.el_set(ctx.el::Ptr{Cvoid}, EL_PROMPT_ESC::Cint; promptf::Ptr{Cvoid}, PROMPT_LITERAL::Cint)::Cint
+    @ccall libedit.el_set(
+        ctx.el::Ptr{Cvoid}, EL_PROMPT_ESC::Cint; promptf::Ptr{Cvoid}, PROMPT_LITERAL::Cint
+    )::Cint
     historyf = cglobal((:history, libedit))
-    @ccall libedit.el_set(ctx.el::Ptr{Cvoid}, EL_HIST::Cint; historyf::Ptr{Cvoid}, ctx.history::Ptr{Cvoid})::Cint
+    @ccall libedit.el_set(
+        ctx.el::Ptr{Cvoid}, EL_HIST::Cint; historyf::Ptr{Cvoid}, ctx.history::Ptr{Cvoid}
+    )::Cint
     @ccall libedit.el_set(ctx.el::Ptr{Cvoid}, EL_EDITOR::Cint; "emacs"::Cstring)::Cint
     client = pointer_from_objref(ctx)                   # `gd.el_clist` holds `ctx` until el_unwrap/1
     @ccall libedit.el_set(ctx.el::Ptr{Cvoid}, EL_CLIENTDATA::Cint; client::Ptr{Cvoid})::Cint
@@ -1172,7 +1225,9 @@ function pl_wrap5_va(
             fd_out >= 0 && (fd_err = el_oshandle(ld, err))
         end
         if fd_err >= 0 && get_context(_query_gd(ld), fd_in) === nothing
-            el_wrap_streams(ld, String(prog), in, out, err, fd_in, fd_out, fd_err, el_flags, histsize)
+            el_wrap_streams(
+                ld, String(prog), in, out, err, fd_in, fd_out, fd_err, el_flags, histsize
+            )
             rc = true
         else
             PL_permission_error(ld, "el_wrap", "stream", PL__t0 + 1)     # not a terminal, or already wrapped
@@ -1215,7 +1270,9 @@ end
 
 # PORT: libedit4pl.c line_tail_add
 "Add the character `c` to the unfinished output line, as UTF-8; `visible` counts a column."
-function line_tail_add(ctx::el_context, c::Int, enc::el_tail_encoding, visible::Bool)::Nothing
+function line_tail_add(
+    ctx::el_context, c::Int, enc::el_tail_encoding, visible::Bool
+)::Nothing
     ctx.line_tail_ok || return nothing
     buf = (UInt8(0), UInt8(0), UInt8(0), UInt8(0))
     if enc == TAIL_UTF8 || (c >= 0 && c < 0x80)
@@ -1361,7 +1418,8 @@ function update_prompt(ld::PL_local_data, ctx::el_context)::Nothing
     np = raw_prompt(ld, ctx)
 
     old = ctx.prompt_raw
-    old !== nothing && np !== nothing && np == old && ctx.prompt_cont == cont && return nothing
+    old !== nothing && np !== nothing && np == old && ctx.prompt_cont == cont &&
+        return nothing
 
     ctx.prompt = nothing
     ctx.prompt_cont = cont
@@ -1410,7 +1468,8 @@ const always_signals_prepared = Ref(false)
 # PORT: libedit4pl.c el_signals
 # the first one is the alert signal (`el_wrap/5` `alert_signo`)
 const el_signals = [
-    EL_SIGUSR2, EL_SIGINT, EL_SIGTSTP, EL_SIGCONT, EL_SIGTTOU, EL_SIGTTIN, EL_SIGALRM, EL_SIGTERM,
+    EL_SIGUSR2, EL_SIGINT, EL_SIGTSTP, EL_SIGCONT, EL_SIGTTOU, EL_SIGTTIN, EL_SIGALRM,
+    EL_SIGTERM,
     EL_SIGQUIT
 ]
 # PORT: libedit4pl.c cont_signals
@@ -1458,7 +1517,9 @@ end
 # PORT: libedit4pl.c el_sighandler
 # DIVERGES: see above; the database and the engine are arguments.
 "libedit's handler of signal `sig` (libedit4pl.c `el_sighandler`)."
-function el_sighandler(gd::PL_global_data{T}, ld::PL_local_data{T}, sig::Int)::Nothing where {T}
+function el_sighandler(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, sig::Int
+)::Nothing where {T}
     for c in gd.el_clist
         (c::el_context{T}).sig_no = sig
     end
@@ -1758,7 +1819,9 @@ function pl_el_get2_va(
     if arity == 1 && _sym_is(name, :editor)
         ed = Ref{Ptr{Cwchar_t}}(C_NULL)
         a = PL_new_term_ref(ld)
-        r = @ccall libedit.el_wget(ctx.el::Ptr{Cvoid}, EL_EDITOR::Cint; ed::Ref{Ptr{Cwchar_t}})::Cint
+        r = @ccall libedit.el_wget(
+            ctx.el::Ptr{Cvoid}, EL_EDITOR::Cint; ed::Ref{Ptr{Cwchar_t}}
+        )::Cint
         (r != 0 || ed[] == C_NULL) && return FFALSE
         w = UInt32[]
         i = 1
@@ -1766,20 +1829,30 @@ function pl_el_get2_va(
             push!(w, c % UInt32)
             i += 1
         end
-        return PL_get_arg(ld, 1, option, a) &&
-               PL_unify_wchars(ld, a, Int(PL_ATOM), length(w), w) ? FTRUE : FFALSE
+        return if PL_get_arg(ld, 1, option, a) &&
+            PL_unify_wchars(ld, a, Int(PL_ATOM), length(w), w)
+            FTRUE
+        else
+            FFALSE
+        end
     end
 
     if arity == 1 && _sym_is(name, :bracketed_paste)
         a = PL_new_term_ref(ld)
-        return PL_get_arg(ld, 1, option, a) && PL_unify_bool(ld, a, ctx.bracketed_paste) ?
-               FTRUE : FFALSE
+        return if PL_get_arg(ld, 1, option, a) && PL_unify_bool(ld, a, ctx.bracketed_paste)
+            FTRUE
+        else
+            FFALSE
+        end
     end
 
     if arity == 1 && _sym_is(name, :prompt_marks)
         a = PL_new_term_ref(ld)
-        return PL_get_arg(ld, 1, option, a) && PL_unify_bool(ld, a, ctx.prompt_marks) ?
-               FTRUE : FFALSE
+        return if PL_get_arg(ld, 1, option, a) && PL_unify_bool(ld, a, ctx.prompt_marks)
+            FTRUE
+        else
+            FFALSE
+        end
     end
 
     return PL_domain_error(ld, "editline_property", option) ? FTRUE : FFALSE
@@ -1815,10 +1888,14 @@ function pl_el_line2_va(
     t = PL_new_term_ref(ld)
     line2 = lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :line)), 2)
     flags = Int(PL_STRING) | Int(REP_MB)
-    return PL_unify_chars(ld, before, flags, length(s_before), copy(s_before)) &&
-           PL_unify_chars(ld, after, flags, length(s_after), copy(s_after)) &&
-           PL_cons_functor(ld, t, line2, before, after) &&
-           PL_unify(ld, PL__t0 + 1, t) ? FTRUE : FFALSE
+    return if PL_unify_chars(ld, before, flags, length(s_before), copy(s_before)) &&
+        PL_unify_chars(ld, after, flags, length(s_after), copy(s_after)) &&
+        PL_cons_functor(ld, t, line2, before, after) &&
+        PL_unify(ld, PL__t0 + 1, t)
+        FTRUE
+    else
+        FFALSE
+    end
 end
 
 # PORT: libedit4pl.c pl_insertstr as pl_el_insertstr2_va
@@ -2034,7 +2111,9 @@ end
 
 # PORT: libedit4pl.c get_int_arg as el_get_int_arg
 "Argument `i` of `t` as a C `int`, or `nothing` (libedit4pl.c)."
-function el_get_int_arg(ld::PL_local_data{T}, i::Int, t::term_t)::Union{Nothing, Int} where {T}
+function el_get_int_arg(
+    ld::PL_local_data{T}, i::Int, t::term_t
+)::Union{Nothing, Int} where {T}
     a = PL_new_term_ref(ld)
     PL_get_arg(ld, i, t, a) || return nothing
     return PL_get_integer_ex(ld, a)
@@ -2111,19 +2190,30 @@ function pl_el_history2_va(
         rc == 0 && (ctx.histsize = s)
     elseif arity == 1 && _sym_is(name, :getsize)
         a = PL_new_term_ref(ld)
-        return PL_get_arg(ld, 1, option, a) && PL_unify_integer(ld, a, ctx.histsize) ?
-               FTRUE : FFALSE
+        return if PL_get_arg(ld, 1, option, a) && PL_unify_integer(ld, a, ctx.histsize)
+            FTRUE
+        else
+            FFALSE
+        end
     elseif arity == 2 && code !== nothing
         el_history_op(h, ev, code) == 0 || return FFALSE
-        return el_unify_int_arg(ld, 1, option, Int(ev[].num)) &&
-               unify_str_arg(ld, 2, option, el_event_str(ev[])) ? FTRUE : FFALSE
+        return if el_unify_int_arg(ld, 1, option, Int(ev[].num)) &&
+            unify_str_arg(ld, 2, option, el_event_str(ev[]))
+            FTRUE
+        else
+            FFALSE
+        end
     elseif arity == 3 && (_sym_is(name, :prev_str) || _sym_is(name, :next_str))
         s = get_str_arg(ld, 1, option)
         s === nothing && return FFALSE
         op = _sym_is(name, :prev_str) ? H_PREV_STR : H_NEXT_STR
         el_history_str(h, ev, op, s) == 0 || return FFALSE
-        return el_unify_int_arg(ld, 2, option, Int(ev[].num)) &&
-               unify_str_arg(ld, 3, option, el_event_str(ev[])) ? FTRUE : FFALSE
+        return if el_unify_int_arg(ld, 2, option, Int(ev[].num)) &&
+            unify_str_arg(ld, 3, option, el_event_str(ev[]))
+            FTRUE
+        else
+            FFALSE
+        end
     elseif arity == 2 && _sym_is(name, :event)
         found = false
         i = el_get_int_arg(ld, 1, option)
@@ -2192,8 +2282,11 @@ end
 function pl_el_version1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return PL_unify_integer(ld, PL__t0, LIBEDIT_MAJOR * 10000 + LIBEDIT_MINOR * 100) ?
-           FTRUE : FFALSE
+    return if PL_unify_integer(ld, PL__t0, LIBEDIT_MAJOR * 10000 + LIBEDIT_MINOR * 100)
+        FTRUE
+    else
+        FFALSE
+    end
 end
 
 # ── registration (libedit4pl.c) ─────────────────────────────────────────────────────────────────
@@ -2245,7 +2338,9 @@ function install_libedit4pl(
 )::Nothing where {T}
     el_find_library(ld, libedit) || return nothing
     for (k, e) in enumerate(libedit4pl_extension)
-        bindForeign!(gd, ld, m, e.predicate_name, e.arity, _EXT_LIBEDIT4PL_FIRST + k, e.flags)
+        bindForeign!(
+            gd, ld, m, e.predicate_name, e.arity, _EXT_LIBEDIT4PL_FIRST + k, e.flags
+        )
     end
     return nothing
 end

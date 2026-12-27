@@ -56,7 +56,9 @@ _win32_w(s::AbstractString)::Vector{UInt16} = transcode(UInt16, String(s))
     # ── the registry (<winreg.h>), the ANSI functions of plregtry.c ───────────
 
     "`RegEnumKeyExA(k, i, name, ...)` into a buffer of `size` bytes: `(rval, name)`."
-    function win32_reg_enum_key_a(k::Ptr{Cvoid}, i::Int, size::Int)::Tuple{Int, Vector{UInt8}}
+    function win32_reg_enum_key_a(
+        k::Ptr{Cvoid}, i::Int, size::Int
+    )::Tuple{Int, Vector{UInt8}}
         kname = zeros(UInt8, size)
         cname = zeros(UInt8, size)
         sk = Ref{UInt32}(size)
@@ -101,7 +103,9 @@ _win32_w(s::AbstractString)::Vector{UInt16} = transcode(UInt16, String(s))
     end
 
     "`RegEnumValueA(k, i, name, ...)` into a buffer of `size` bytes: `(rval, name)`."
-    function win32_reg_enum_value_a(k::Ptr{Cvoid}, i::Int, size::Int)::Tuple{Int, Vector{UInt8}}
+    function win32_reg_enum_value_a(
+        k::Ptr{Cvoid}, i::Int, size::Int
+    )::Tuple{Int, Vector{UInt8}}
         name = zeros(UInt8, size)
         sizen = Ref{UInt32}(size)
         rval = ccall(

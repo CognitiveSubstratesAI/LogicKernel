@@ -66,7 +66,8 @@ end
     # a thread has its creator's user streams and the same process streams
     ldnew = LK._bare_local_data(gd)
     LK.copyStandardStreams(ld, ldnew, ld, 0)
-    @test LK.Suser_output(ldnew) === err && LK.process_stream(ldnew, LK.SNO_USER_OUTPUT) === out
+    @test LK.Suser_output(ldnew) === err &&
+        LK.process_stream(ldnew, LK.SNO_USER_OUTPUT) === out
     @test ldnew.S__iob === ld.S__iob
     LK.unreferenceStandardStreams(ldnew)
 

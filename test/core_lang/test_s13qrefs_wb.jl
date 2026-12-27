@@ -20,7 +20,7 @@ function _qr_race(a, mk)
         ok
     end
     adders = map(1:2) do t
-        Threads.@spawn [(x = mk(t, i); (LK.registry_add!(a, x), x)) for i in 1:_QR_N]
+        Threads.@spawn [(x=mk(t, i); (LK.registry_add!(a, x), x)) for i in 1:_QR_N]
     end
     pairs = reduce(vcat, fetch.(adders))
     done[] = true

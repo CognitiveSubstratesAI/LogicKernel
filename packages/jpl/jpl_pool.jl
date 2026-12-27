@@ -26,7 +26,9 @@
 # PORT: jpl.c Java_org_jpl7_fli_Prolog_thread_1self
 # DIVERGES: (2), (3)
 "`org.jpl7.fli.Prolog.thread_self()`: the Prolog thread id of the calling thread, -2 when Prolog cannot be initialised."
-function Java_org_jpl7_fli_Prolog_thread_1self(jpl::jpl_statics, env::Ptr{Cvoid}, jProlog::jobject)::jint
+function Java_org_jpl7_fli_Prolog_thread_1self(
+    jpl::jpl_statics, env::Ptr{Cvoid}, jProlog::jobject
+)::jint
     if jpl_ensure_pvm_init(jpl, env)
         return jint(PL_thread_self())
     else
@@ -83,7 +85,11 @@ function _attach_a_pool_engine(jpl::jpl_statics)::Union{Nothing, AbstractLocalDa
                 end
                 if e === nothing
                     main === nothing ||
-                        Sdprintf(Serror(main)::IOSTREAM, "JPL: Failed to create engine %d\n", i - 1)
+                        Sdprintf(
+                            Serror(main)::IOSTREAM,
+                            "JPL: Failed to create engine %d\n",
+                            i - 1
+                        )
                     return nothing
                 end
                 jpl.engines[i] = e
@@ -100,14 +106,17 @@ end
 # PORT: jpl.c Java_org_jpl7_fli_Prolog_attach_1pool_1engine
 # DIVERGES: (2), (3), (6), (7)
 "`org.jpl7.fli.Prolog.attach_pool_engine()`: attach the calling thread to a pool engine and return its `engine_t`."
-function Java_org_jpl7_fli_Prolog_attach_1pool_1engine(jpl::jpl_statics, env::Ptr{Cvoid}, jProlog::jobject)::jobject
+function Java_org_jpl7_fli_Prolog_attach_1pool_1engine(
+    jpl::jpl_statics, env::Ptr{Cvoid}, jProlog::jobject
+)::jobject
     jpl_ensure_pvm_init(jpl, env) || return C_NULL  # FIXME: throw exception
 
     e = _attach_a_pool_engine(jpl)
     e === nothing && return C_NULL
 
     rval = ccall(
-        jni_function(env, jni_env_slot.AllocObject), jobject, (Ptr{Cvoid}, jobject), env, jpl.jEngineT_c
+        jni_function(env, jni_env_slot.AllocObject), jobject, (Ptr{Cvoid}, jobject), env,
+        jpl.jEngineT_c
     )
     if rval != C_NULL
         setPointerValue(jpl, env, rval, _jpl_handle(e))
@@ -133,7 +142,9 @@ end
 # PORT: jpl.c current_pool_engine_handle
 # DIVERGES: (2); the handle is the second value of the answer (upstream writes it into `e`).
 "The pool index (0+) of the attached engine, else -1, and the engine."
-function current_pool_engine_handle(jpl::jpl_statics)::Tuple{Int, Union{Nothing, AbstractLocalData}}
+function current_pool_engine_handle(
+    jpl::jpl_statics
+)::Tuple{Int, Union{Nothing, AbstractLocalData}}
     e = PL_current_engine()                         # PL_set_engine(PL_ENGINE_CURRENT, e);
     return (pool_engine_id(jpl, e), e)
 end
@@ -202,7 +213,8 @@ function jni_term_to_jref_plc(
     env == C_NULL && return FFALSE
     jpl_ensure_pvm_init(jpl, env) || return FFALSE  # ...this requires both inits
     term1 = ccall(
-        jni_function(env, jni_env_slot.AllocObject), jobject, (Ptr{Cvoid}, jobject), env, jpl.termt_class
+        jni_function(env, jni_env_slot.AllocObject), jobject, (Ptr{Cvoid}, jobject), env,
+        jpl.termt_class
     )
     term1 == C_NULL && return FFALSE
     # requires jLongHolderValue_f to be initialised
@@ -214,7 +226,12 @@ function jni_term_to_jref_plc(
         (Ptr{Cvoid}, jobject, jobject, Ptr{UInt64}),
         env, jpl.term_class, jpl.term_getTerm, args
     )
-    return jni_jobject_to_term(jpl, ld, j, tref2, env) && jni_check_exception(jpl, ld, env) ? FTRUE : FFALSE
+    return if jni_jobject_to_term(jpl, ld, j, tref2, env) &&
+        jni_check_exception(jpl, ld, env)
+        FTRUE
+    else
+        FFALSE
+    end
 end
 
 # PORT: jpl.c jni_jobject_to_term_byval
@@ -225,7 +242,8 @@ function jni_jobject_to_term_byval(
 )::Bool where {T}
     # termt: a temporary instance of org.jpl7.fli.term_t (i.e. a "term holder")
     termt = ccall(
-        jni_function(env, jni_env_slot.AllocObject), jobject, (Ptr{Cvoid}, jobject), env, jpl.termt_class
+        jni_function(env, jni_env_slot.AllocObject), jobject, (Ptr{Cvoid}, jobject), env,
+        jpl.termt_class
     )
     termt == C_NULL && return false
     # requires jLongHolderValue_f to be initialised
@@ -280,7 +298,8 @@ function jni_get_jvm_opts(
         tp = PL_new_term_ref(ld)
 
         for opt in jvm_xia
-            if !PL_unify_list(ld, tail, tp, tail) || !PL_unify_atom_chars(ld, tp, codeunits(opt))
+            if !PL_unify_list(ld, tail, tp, tail) ||
+                !PL_unify_atom_chars(ld, tp, codeunits(opt))
                 return FFALSE
             end
         end
@@ -334,10 +353,16 @@ end
 # PORT: jpl.c jpl_get_syntax
 # DIVERGES: (2)
 "Whether `[]` is the atom '[]' (`JPL_SYNTAX_TRADITIONAL`) or not (`JPL_SYNTAX_MODERN`), found once."
-function jpl_get_syntax(jpl::jpl_statics, ld::PL_local_data{T}, env::Ptr{Cvoid})::Int where {T}
+function jpl_get_syntax(
+    jpl::jpl_statics, ld::PL_local_data{T}, env::Ptr{Cvoid}
+)::Int where {T}
     if jpl.jpl_syntax == JPL_SYNTAX_UNDEFINED && jpl_ensure_pvm_init(jpl, env)
         jpl.jpl_syntax =
-            mk_nil(T) == PL_new_atom(ld, codeunits("[]")) ? JPL_SYNTAX_TRADITIONAL : JPL_SYNTAX_MODERN
+            if mk_nil(T) == PL_new_atom(ld, codeunits("[]"))
+                JPL_SYNTAX_TRADITIONAL
+            else
+                JPL_SYNTAX_MODERN
+            end
     end
     return jpl.jpl_syntax
 end
@@ -387,5 +412,6 @@ const jpl_pool_natives = (
     ("release_pool_engine", "()I",
         () -> @cfunction(_jpl_release_pool_engine_entry, jint, (Ptr{Cvoid}, jobject))),
     ("get_syntax", "()I",
-        () -> @cfunction(Java_org_jpl7_fli_Prolog_get_1syntax, jint, (Ptr{Cvoid}, jobject)))
+        () -> @cfunction(Java_org_jpl7_fli_Prolog_get_1syntax, jint, (Ptr{Cvoid}, jobject))
+    )
 )

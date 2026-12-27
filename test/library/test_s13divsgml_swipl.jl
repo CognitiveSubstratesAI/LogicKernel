@@ -123,8 +123,11 @@ end
         @test !LK.on_error_(p, e)
         @test pd.errors == 1
         @test _sgd_exception(ld) == (
-            field === :none ? "error(syntax_error(bad),_)" :
-            "error(syntax_error(bad),file(" * text * ",4,5,6))"
+            if field === :none
+                "error(syntax_error(bad),_)"
+            else
+                "error(syntax_error(bad),file(" * text * ",4,5,6))"
+            end
         )
         LK.free_dtd_parser(p)
     end

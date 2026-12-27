@@ -186,7 +186,8 @@ end
     )
     idb = LK.PL_get_atom(ld, idref)
     @test ok && idb !== nothing && LK.symbol_thread_handle(gd, idb).info === info
-    @test LK.symbol_thread_handle(gd, idb).engine_id == info.pl_tid == 3 && info.alias === nothing
+    @test LK.symbol_thread_handle(gd, idb).engine_id == info.pl_tid == 3 &&
+        info.alias === nothing
     ok, msg = _message(ld)
     @test ok && lk_eq(msg, _rs("hi"))
     @test _ended(info) && info.status == LK.PL_THREAD_SUCCEEDED
@@ -380,7 +381,12 @@ end
 @testset "S13DIVTHR stack_limit(Bytes) of thread_create/3 limits the new thread's stacks (pl-thread.c:2469, :650)" begin
     gd, ld = _gd_ld()
     # swipl 10.1.20: the flag stack_limit reads 2000000 in a thread made with stack_limit(2000000); without the option it is the creator's
-    ok, t1, i1 = _create(gd, ld, _rf("thread_get_message", _rs("go")), _opts(_rf("stack_limit", _rg(2_000_000))))
+    ok, t1, i1 = _create(
+        gd,
+        ld,
+        _rf("thread_get_message", _rs("go")),
+        _opts(_rf("stack_limit", _rg(2_000_000)))
+    )
     ok2, t2, i2 = _create(gd, ld, _rf("thread_get_message", _rs("go")), _rnil())
     @test ok && ok2
     @test i1.stack_limit == 2_000_000 && i1.thread_data.stacks_limit == 250_000

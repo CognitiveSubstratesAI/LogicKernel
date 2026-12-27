@@ -127,7 +127,8 @@ _br_drop!(ld, t) = LK.PL_put_atom(ld, t, lk_sym(_BRT, Symbol("[]")))
     _br_collect!(gd, ld)
     @test !_br_alive(ld, wd, LK.zipper_blob) && gd.zippers[3] === nothing
     @test gd.resources_DB === nothing
-    @test _br_alive(ld, wh, LK.zipper_blob) && LK.get_zipper(ld, ts[2]) === held && held.path == "q"
+    @test _br_alive(ld, wh, LK.zipper_blob) && LK.get_zipper(ld, ts[2]) === held &&
+        held.path == "q"
     n = Z("n", UInt64(0), 0)                            # a new zipper gets a new blob and a new number
     @test LK.unify_zipper(ld, ts[1], n)
     @test n.serial == 4 && LK.get_zipper(ld, ts[1]) === n
@@ -210,7 +211,8 @@ end
     LK.free_lingering!(def, gen, gd, ld)                # a frame of this generation may still run it
     @test def.lingering === cell && _br_refs(ld, w) == 1 && _br_refs(ld, name) == nrefs
     LK.free_lingering!(def, gen + 1, gd, ld)
-    @test def.lingering === nothing && _br_refs(ld, w) == 0 && _br_refs(ld, name) == nrefs - 1
+    @test def.lingering === nothing && _br_refs(ld, w) == 0 &&
+        _br_refs(ld, name) == nrefs - 1
 
     LK.PL_register_atom(gd.atoms, w)
     LK.PL_register_atom(gd.atoms, name)
@@ -221,7 +223,8 @@ end
     gd.halt_cleaning = LK.CLN_DATA                      # CLN_DATA frees at once
     LK.freeSupervisor(gd, def, wrapper, true, ld)
     gd.halt_cleaning = LK.CLN_NORMAL
-    @test def.lingering === nothing && _br_refs(ld, w) == 0 && _br_refs(ld, name) == nrefs - 1
+    @test def.lingering === nothing && _br_refs(ld, w) == 0 &&
+        _br_refs(ld, name) == nrefs - 1
     _br_drop!(ld, t)
     _br_collect!(gd, ld)
     @test !_br_alive(ld, w, LK.closure_blob) && LK.closure_of_word(gd, w) === nothing

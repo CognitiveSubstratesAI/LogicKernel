@@ -118,7 +118,13 @@ function xsd_compare_numeric(type1::Int, s1::rdf_text, type2::Int, s2::rdf_text)
     end
     v1, all1 = strtod_C(s1)
     v2, all2 = strtod_C(s2)
-    all1 && all2 && return v1 < v2 ? -1 : v1 > v2 ? 1 : 0
+    all1 && all2 && return if v1 < v2
+        -1
+    elseif v1 > v2
+        1
+    else
+        0
+    end
     return _rdf_strcmp(s1, 0, s2, 0)
 end
 

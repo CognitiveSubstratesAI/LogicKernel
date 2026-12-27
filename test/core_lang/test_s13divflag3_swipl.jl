@@ -8,7 +8,8 @@ const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 
 const _DF3 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
-const _DF3_SWIPL = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
+const _DF3_SWIPL =
+    get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
 
 const _DF3_PL = raw"""
 s13df3_row(N, R) :- catch(t(N, R0), E, R0 = raised(E)), !, term_to_atom(R0, R).
@@ -124,7 +125,9 @@ end
         gd2, ld2 = df3_dbs()
         @test LK.expandVars(ld2, "~/x") == "/s13/other/x"       # another database asks for itself
     end
-    root = LK._getpwnam_dir("root", LK._passwd_dir_offset(Sys.islinux(), Sys.isapple(), Sys.WORD_SIZE))
+    root = LK._getpwnam_dir(
+        "root", LK._passwd_dir_offset(Sys.islinux(), Sys.isapple(), Sys.WORD_SIZE)
+    )
     @test LK.expandVars(ld, "~root") == root && gd.os_fred == ("root", root)
     gd.os_fred = ("root", "/s13/root")                          # the second question is answered from the pair
     @test LK.expandVars(ld, "~root") == "/s13/root"
@@ -157,11 +160,23 @@ end
     soft, hard = lim[]
     want = UInt64(1) << 46                                      # far above what the process uses
     if hard >= want
-        ccall(:setrlimit, Cint, (Cint, Ref{NTuple{2, UInt64}}), LK.RLIMIT_DATA, Ref((want, hard)))
+        ccall(
+            :setrlimit,
+            Cint,
+            (Cint, Ref{NTuple{2, UInt64}}),
+            LK.RLIMIT_DATA,
+            Ref((want, hard))
+        )
         try
             @test LK.FreeMemory() == Int(want)
         finally
-            ccall(:setrlimit, Cint, (Cint, Ref{NTuple{2, UInt64}}), LK.RLIMIT_DATA, Ref((soft, hard)))
+            ccall(
+                :setrlimit,
+                Cint,
+                (Cint, Ref{NTuple{2, UInt64}}),
+                LK.RLIMIT_DATA,
+                Ref((soft, hard))
+            )
         end
     end
 end
@@ -172,12 +187,16 @@ end
     @test LK.ls_to_wcs(Vector{UInt8}("a"^15), ".") == "a"^15
     mktemp() do _, io
         got = redirect_stderr(io) do
-            (LK.ls_to_wcs(Vector{UInt8}("a"^16 * "bc"), "."), LK.ls_to_wcs(UInt8[0x61, 0xff, 0x62], ","))
+            (
+                LK.ls_to_wcs(Vector{UInt8}("a"^16 * "bc"), "."),
+                LK.ls_to_wcs(UInt8[0x61, 0xff, 0x62], ",")
+            )
         end
         @test got == (".", ",")
         seekstart(io)
         @test read(io) == vcat(
-            codeunits("Illegal locale string: bc\nIllegal locale string: "), UInt8[0xff, 0x62, 0x0a]
+            codeunits("Illegal locale string: bc\nIllegal locale string: "),
+            UInt8[0xff, 0x62, 0x0a]
         )
     end
 end

@@ -268,9 +268,9 @@ function _tex_put_token(ld::PL_local_data, t::tex_token, pp::ppcontext)::Nothing
     return nothing
 end
 
-		 #*******************************
-		 #*        PROLOG TOKENS        *
-		 #*******************************
+#*******************************
+#*        PROLOG TOKENS        *
+#*******************************
 
 # ORIGINAL (S13TEX3): a token with no type yet (the C's uninitialised `token t` with `t.type = -1`).
 _tex_no_token()::tex_token = tex_token(-1, 0, 0, nothing, nothing, nothing, nothing)
@@ -400,8 +400,9 @@ function pl_put_tex_token1_va(
                             s = _tex_get_string(ld, arg, CVT_ATOMIC)
                             if s !== nothing
                                 t.string = s
-                                t.type = _sym_is(name, :verb) ? TEX_TOK_VERB :
-                                         TEX_TOK_VERBATIM
+                                t.type =
+                                    _sym_is(name, :verb) ? TEX_TOK_VERB :
+                                    TEX_TOK_VERBATIM
                             end
                         end
                     end
@@ -418,12 +419,14 @@ function pl_put_tex_token1_va(
             elseif (arity == 2 || arity == 3) &&
                 (_sym_is(name, Symbol("\\")) || _sym_is(name, :env))
                 _tex_token_with_arguments!(ld, t, term, _sym_is(name, :env), arity == 3)
-            elseif arity == 1 && (_sym_is(name, Symbol("\$")) || _sym_is(name, Symbol("\$\$")))
+            elseif arity == 1 &&
+                (_sym_is(name, Symbol("\$")) || _sym_is(name, Symbol("\$\$")))
                 if PL_get_arg(ld, 1, term, arg)
                     s = _tex_get_string(ld, arg, CVT_ATOMIC)
                     if s !== nothing
-                        t.type = _sym_is(name, Symbol("\$")) ? TEX_TOK_MATH :
-                                 TEX_TOK_MATH_ENV
+                        t.type =
+                            _sym_is(name, Symbol("\$")) ? TEX_TOK_MATH :
+                            TEX_TOK_MATH_ENV
                         t.string = s
                     end
                 end
@@ -443,9 +446,9 @@ function pl_put_tex_token1_va(
 end
 # (PL_register_foreign("put_tex_token", 1, pl_put_tex_token, 0))
 
-		 #*******************************
-		 #*   SWITCHES AND THE OUTPUT   *
-		 #*******************************
+#*******************************
+#*   SWITCHES AND THE OUTPUT   *
+#*******************************
 
 # PORT: tex.c pl_tex_emit_spaces as pl_tex_emit_spaces2_va
 "`tex_emit_spaces(-Old, +New)`: the switch that makes tex_tokens/2 give the blank space tokens."
@@ -526,9 +529,9 @@ function pl_tex_told0_va(
 end
 # (PL_register_foreign("tex_told", 0, pl_tex_told, 0))
 
-		 #*******************************
-		 #*         HTML OUTPUT         *
-		 #*******************************
+#*******************************
+#*         HTML OUTPUT         *
+#*******************************
 
 # PORT: tex.c output_n as _tex_output_n
 "Write the bytes `s` through `_tex_output`, in pieces of at most 1024 bytes."
@@ -551,8 +554,15 @@ function _tex_output_html(pp::ppcontext, s::String)::Nothing
     from = 1
     for i in eachindex(bytes)
         c = bytes[i]
-        entity = c == UInt8('<') ? "&lt;" : c == UInt8('>') ? "&gt;" :
-                 c == UInt8('&') ? "&amp;" : nothing
+        entity = if c == UInt8('<')
+            "&lt;"
+        elseif c == UInt8('>')
+            "&gt;"
+        elseif c == UInt8('&')
+            "&amp;"
+        else
+            nothing
+        end
         if entity !== nothing
             _tex_output_n(pp, view(bytes, from:(i - 1)))
             from = i + 1

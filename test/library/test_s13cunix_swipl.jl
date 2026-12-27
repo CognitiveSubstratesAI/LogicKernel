@@ -116,7 +116,8 @@ exit(LK.main(gd, ld, vcat(["swipl", "-q", "-f", "none", "-F", "none"], ARGS[2:en
     @test String(take!(out)) == want
     @test p.exitcode == 0
     if _UX_SWIPL !== nothing
-        @test read(pipeline(`$(_UX_SWIPL) -q -f none -g $goal`; stdin=devnull), String) == want
+        @test read(pipeline(`$(_UX_SWIPL) -q -f none -g $goal`; stdin=devnull), String) ==
+            want
     end
 end
 

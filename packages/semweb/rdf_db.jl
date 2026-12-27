@@ -16,7 +16,7 @@
 # The records are in rdf_db_types.jl. C's allocation and release of a record are the constructor and dropping the
 # last reference.
 
-                 #=******************************
+#=******************************
                  *          DEFERRED FREE        *
                  ******************************=#
 
@@ -125,7 +125,7 @@ function exit_scan(df::defer_free, ld::PL_local_data, db::rdf_db)::Nothing
     return nothing
 end
 
-                 #=******************************
+#=******************************
                  *            LOCKING            *
                  ******************************=#
 
@@ -134,7 +134,7 @@ end
 # PORT: rdf_db.c rdf_lock
 const rdf_lock = ReentrantLock()
 
-                 #=******************************
+#=******************************
                  *         INDEX TABLES          *
                  ******************************=#
 
@@ -221,7 +221,7 @@ function check_index_tables()::Bool
     return true
 end
 
-                 #=******************************
+#=******************************
                  *             LISTS             *
                  ******************************=#
 
@@ -277,7 +277,7 @@ function free_list(db::rdf_db, list::rdf_list)::Nothing
     return nothing
 end
 
-                 #=******************************
+#=******************************
                  *           ATOM SETS           *
                  ******************************=#
 
@@ -348,7 +348,7 @@ function for_atomset(func::F, as::atomset)::Bool where {F}
     return true
 end
 
-                 #=******************************
+#=******************************
                  *           PREFIXES            *
                  ******************************=#
 
@@ -504,7 +504,7 @@ function expand_prefix(ld::PL_local_data, db::rdf_db, alias::word, loc::word)::w
     return word(0)
 end
 
-                 #=******************************
+#=******************************
                  *           DATABASE            *
                  ******************************=#
 
@@ -563,8 +563,10 @@ end
 "Make the hashes and tables of `db` (rdf_db.c)."
 function init_tables(db::rdf_db)::Nothing
     db.hash[index_col[BY_NONE + 1] + 1] = triple_hash(
-        Union{Nothing, Vector{triple_bucket}}[i == 1 ? [db.by_none] : nothing for
-                                              i in 1:MAX_TBLOCKS],
+        Union{Nothing, Vector{triple_bucket}}[
+            i == 1 ? [db.by_none] : nothing for
+            i in 1:MAX_TBLOCKS
+        ],
         1, 1, 0, true, 0, UInt32(0), UInt32(0), UInt32(0)
     )
 
@@ -585,9 +587,11 @@ init_query_admin()::query_admin =
         0,
         ReentrantLock(),
         0,
-        Union{Nothing, Vector{Union{Nothing, thread_info}}}[nothing for _ in 1:RDF_MAX_BLOCKS],
+        Union{Nothing, Vector{Union{Nothing, thread_info}}}[
+            nothing for _ in 1:RDF_MAX_BLOCKS
+        ],
         ReentrantLock(),
-        ReentrantLock(),
+        ReentrantLock()
     )
 
 # PORT: rdf_db.c new_db
@@ -616,7 +620,9 @@ function new_db()::rdf_db
         prefix_caches(),
         resource_db(
             resource_hash(
-                Vector{Union{Nothing, Vector{Union{Nothing, resource}}}}(nothing, MAX_RBLOCKS),
+                Vector{Union{Nothing, Vector{Union{Nothing, resource}}}}(
+                    nothing, MAX_RBLOCKS
+                ),
                 0, 0, 0
             ),
             misc, foreign_state_pool{res_enum}()
@@ -651,7 +657,7 @@ function new_db()::rdf_db
     return db
 end
 
-                 #=******************************
+#=******************************
                  *             HASHES           *
                  ******************************=#
 
@@ -715,7 +721,7 @@ function triple_hash_key(ld::PL_local_data, t::triple, which::Int)::Int
     return v
 end
 
-                 #=******************************
+#=******************************
                  *           TRIPLE SETS        *
                  ******************************=#
 
@@ -799,7 +805,7 @@ function add_tripleset(
     return true
 end
 
-                 #=******************************
+#=******************************
                  *           TRIPLE ARRAY       *
                  ******************************=#
 
@@ -819,7 +825,9 @@ end
 
 # PORT: rdf_db.c free_array_slice
 "Put the chain `list` .. `last` on the free list of `a` (rdf_db.c)."
-function free_array_slice(a::triple_array, list::triple_element, last::triple_element)::Nothing
+function free_array_slice(
+    a::triple_array, list::triple_element, last::triple_element
+)::Nothing
     while true
         o = @atomic a.freelist
         last.fnext = o
@@ -948,7 +956,7 @@ end
 "The id of `t`; TRIPLE_NO_ID for no triple (rdf_db.c)."
 T_ID(t::Union{Nothing, triple})::triple_id = t === nothing ? TRIPLE_NO_ID : @atomic t.id
 
-                 #=******************************
+#=******************************
                  *          TRIPLE WALKER       *
                  ******************************=#
 
@@ -960,7 +968,8 @@ T_ID(t::Union{Nothing, triple})::triple_id = t === nothing ? TRIPLE_NO_ID : @ato
 function triple_hash_bucket(hash::triple_hash, entry::Int)::triple_bucket
     m = rdf_MSB(entry)
     block = hash.blocks[m + 1]
-    block === nothing && throw(ErrorException("triple_hash_bucket: no block for entry $entry"))
+    block === nothing &&
+        throw(ErrorException("triple_hash_bucket: no block for entry $entry"))
     first_entry = (entry < hash.bucket_preinit || m == 0) ? 0 : 1 << (m - 1)
     return block[entry - first_entry + 1]
 end
@@ -1020,8 +1029,10 @@ function next_hash_triple(tw::triple_walker)::Union{Nothing, triple}
             rc = fetch_triple(array, @atomic bucket.head)
             while true
                 tw.bcount *= 2
-                (tw.bcount <= (@atomic hash.bucket_count) &&
-                 tw.unbounded_hash % tw.bcount == entry) || break
+                (
+                    tw.bcount <= (@atomic hash.bucket_count) &&
+                    tw.unbounded_hash % tw.bcount == entry
+                ) || break
             end
             (rc === nothing && tw.bcount <= (@atomic hash.bucket_count)) || break
         end
@@ -1160,7 +1171,8 @@ function lookup_predicate(ld::PL_local_data, db::rdf_db, name::word)::predicate
         block[slot] = p
         db.predicates.count += 1
         rdf_debuglevel(db) >= 5 && _rdf_dprintf(
-            ld, "Pred %s (count = %zd)\n", _rdf_atom_chars(ld, name), db.predicates.count
+            ld, "Pred %s (count = %zd)\n", _rdf_atom_chars(ld, name),
+            db.predicates.count
         )
 
         return p
@@ -1175,7 +1187,7 @@ end
 "The name of `p` for messages (rdf_db.c)."
 function pname(ld::PL_local_data, p::predicate)::String
     p.name != 0 && return String(_rdf_atom_chars(ld, p.name))
-    return string("__D", string(objectid(p); base = 16))
+    return string("__D", string(objectid(p); base=16))
 end
 
 # PORT: rdf_db.c register_predicate
@@ -1473,7 +1485,7 @@ function delSubPropertyOf(
     return nothing
 end
 
-                 #=******************************
+#=******************************
                  *      REACHABILITY MATRIX      *
                  ******************************=#
 
@@ -1526,7 +1538,7 @@ end
 function update_valid(valid::lifespan, change::gen_t)::Nothing
     if change < valid.died
         if valid.died <= RDF_GEN_MAX ||           # both non-transaction
-           change > RDF_GEN_MAX                   # both in transaction
+            change > RDF_GEN_MAX                   # both in transaction
             valid.died = change
         end
     end
@@ -1633,7 +1645,9 @@ function create_reachability_matrix(
 
     rdf_debuglevel(db) >= 1 &&
         _rdf_dprintf(ld, "Create matrix for q at %s/%s, valid %s..%s\n",
-            gen_name(q.rd_gen), gen_name(q.tr_gen), gen_name(span.born), gen_name(span.died))
+            gen_name(q.rd_gen), gen_name(q.tr_gen), gen_name(span.born), gen_name(
+                span.died
+            ))
 
     check_labels_predicate_cloud(cloud)
     for i in 1:(cloud.size)
@@ -1842,7 +1856,7 @@ function check_predicate_cloud(
     return errors
 end
 
-                 #=******************************
+#=******************************
                  *       BRANCHING FACTORS       *
                  ******************************=#
 
@@ -1896,7 +1910,7 @@ function update_predicate_counts(
         if byp.lifespan.died == RDF_GEN_MAX && !byp.is_duplicate
             bp = byp.predicate_r::predicate
             if bp === p ||
-               (which != DISTINCT_DIRECT && isSubPropertyOf(ld, db, bp, p, q))
+                (which != DISTINCT_DIRECT && isSubPropertyOf(ld, db, bp, p, q))
                 total += 1
                 add_atomset(subject_set, ID_ATOM(byp.subject_id))
                 add_atomset(object_set, word(object_hash(ld, byp)))    # NOTE: not exact!

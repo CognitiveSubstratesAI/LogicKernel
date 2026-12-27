@@ -1219,7 +1219,8 @@ end
 # ORIGINAL (S13BLOBREL3): the call through the cell's function pointer, `(*c->unalloc)(c->object)` (pl-alloc.c:246, :260); see `linger_list`.
 "Free the lingering `object` with the function `unalloc` stands for: `free_codes_ptr` for a supervisor's codes, the count of destroyed indexes for an index or a clause list, nothing for the others."
 function _linger_unalloc(
-    gd::Union{Nothing, PL_global_data}, ld::L, unalloc::Int, object::Union{UInt, Vector{code}}
+    gd::Union{Nothing, PL_global_data}, ld::L, unalloc::Int,
+    object::Union{UInt, Vector{code}}
 )::Nothing where {L}
     if unalloc == LINGER_FREE_CODES_PTR && object isa Vector{code}
         free_codes_ptr(object, gd, ld)

@@ -181,7 +181,10 @@ const _DF_TXT = UInt32(LK.CVT_ALL)
 
 # the calls that check with `valid_term_t`: `(name, call)`, the call given the handle
 const _DF_PLAIN = (
-    ("PL_unify_wchars_diff", (ld, t) -> LK.PL_unify_wchars_diff(ld, t, 0, LK.PL_ATOM, 1, _df_w("a"))),
+    (
+        "PL_unify_wchars_diff",
+        (ld, t) -> LK.PL_unify_wchars_diff(ld, t, 0, LK.PL_ATOM, 1, _df_w("a"))
+    ),
     ("_PL_cvt_i_char", (ld, t) -> LK._PL_cvt_i_char(ld, t, -128, 255)),
     ("_PL_cvt_i_short", (ld, t) -> LK._PL_cvt_i_short(ld, t, -100, 100)),
     ("PL_compare", (ld, t) -> LK.PL_compare(ld, t, t)),
@@ -226,7 +229,7 @@ const _DF_PLAIN = (
     ("_PL_put_atomic", (ld, t) -> LK._PL_put_atomic(ld, t, _dfa("a"))),
     ("PL_term_type", (ld, t) -> LK.PL_term_type(ld, t)),
     ("PL_raise_exception", (ld, t) -> LK.PL_raise_exception(ld, t)),
-    ("PL_record", (ld, t) -> LK.PL_record(ld, t)),
+    ("PL_record", (ld, t) -> LK.PL_record(ld, t))
 )
 
 # the calls that check with `valid_user_term_t`: the reference is written
@@ -246,7 +249,7 @@ const _DF_USER = (
     ("PL_put_functor", (ld, t) -> LK.PL_put_functor(ld, t, ld.functor_dot2)),
     ("PL_put_list", (ld, t) -> LK.PL_put_list(ld, t)),
     ("PL_put_nil", (ld, t) -> LK.PL_put_nil(ld, t)),
-    ("PL_put_dict", (ld, t) -> LK.PL_put_dict(ld, t, nothing, 0, _DF[], 0)),
+    ("PL_put_dict", (ld, t) -> LK.PL_put_dict(ld, t, nothing, 0, _DF[], 0))
 )
 
 # the stubs (upstream's API_STUB entries) that check their first reference with `valid_term_t`
@@ -262,7 +265,7 @@ const _DF_STUBS = (
     ("PL_unify_termv", (gd, ld, t) -> LK.PL_unify_termv_api(gd, ld, t, (LK.PL_INT, 1))),
     ("PL_unify_term", (gd, ld, t) -> LK.PL_unify_term_api(gd, ld, t, LK.PL_INT, 1)),
     ("PL_unify_atomic", (gd, ld, t) -> LK.PL_unify_atomic_api(ld, t, _dfa("a"))),
-    ("PL_get_blob", (gd, ld, t) -> LK.PL_get_blob_api(ld, t)),
+    ("PL_get_blob", (gd, ld, t) -> LK.PL_get_blob_api(ld, t))
 )
 
 "A frame at `base` running the foreign predicate `df_pred/arity` of the system module, as FLI5's rows make it."
@@ -327,7 +330,9 @@ end
     @test _df_err(() -> LK.PL_get_head(ld, t, -5), ld) == bad
     @test _df_err(() -> LK.PL_get_tail(ld, t, -5), ld) == bad
     @test _df_err(() -> LK.PL_cons_list_v(ld, t, 1, -5), ld) == bad
-    @test _df_err(() -> LK.PL_unify_wchars_diff(ld, t + 1, -5, LK.PL_CODE_LIST, 1, _df_w("a")), ld) == bad
+    @test _df_err(
+        () -> LK.PL_unify_wchars_diff(ld, t + 1, -5, LK.PL_CODE_LIST, 1, _df_w("a")), ld
+    ) == bad
     @test _df_err(() -> LK.PL_unify_arg_api(ld, 1, t, -5), ld) == bad
     @test _df_err(() -> LK.PL_unify_list_api(ld, t, -5, t + 3), ld) == bad
     @test _df_err(() -> LK.PL_unify_list_api(ld, t, t + 3, -5), ld) == bad
@@ -341,10 +346,13 @@ end
     @test _df_err(() -> LK.PL_qualify(gd, ld, t, -5), ld) == bad
     @test _df_err(() -> LK.PL_recorded(ld, LK.PL_record(ld, t), -5), ld) == bad
     @test _df_err(() -> LK._PL_unify_xpce_reference(ld, -5, (LK.PL_INTEGER, 1)), ld) == bad
-    @test _df_err(() -> LK.PL_free_blob(ld, ld.functor_dot2), ld) == "$(ld.functor_dot2) (bad tag)"
-    @test _df_err(() -> LK.PL_blob_data(ld, ld.functor_dot2), ld) == "$(ld.functor_dot2) (bad tag)"
+    @test _df_err(() -> LK.PL_free_blob(ld, ld.functor_dot2), ld) ==
+        "$(ld.functor_dot2) (bad tag)"
+    @test _df_err(() -> LK.PL_blob_data(ld, ld.functor_dot2), ld) ==
+        "$(ld.functor_dot2) (bad tag)"
     @test LK.PL_blob_data(ld, LK._atom_word!(ld, _dfa("ab")))[1:2] == (_df_b("ab"), 2)
-    @test _df_err(() -> LK.PL_put_dict(ld, t + 3, nothing, 1, _DF[_dfa("k")], -5), ld) == bad
+    @test _df_err(() -> LK.PL_put_dict(ld, t + 3, nothing, 1, _DF[_dfa("k")], -5), ld) ==
+        bad
     # a functor handle: an atom word is none
     w = LK._atom_word!(ld, _dfa("f"))
     badf = "$w (bad tag)"
@@ -362,9 +370,11 @@ end
     t = fresh()
     @test LK.PL_unify_atom_api(ld, t, _dfa("a")) && !LK.PL_unify_atom_api(ld, t, _dfa("b"))
     t = fresh()
-    @test LK.PL_unify_functor_api(ld, t, _dfa("f"), 2) && !LK.PL_unify_functor_api(ld, t, _dfa("f"), 3)
+    @test LK.PL_unify_functor_api(ld, t, _dfa("f"), 2) &&
+        !LK.PL_unify_functor_api(ld, t, _dfa("f"), 3)
     a = fresh()
-    @test LK.PL_put_int64(ld, a, 5) && LK.PL_unify_arg_api(ld, 2, t, a) && !LK.PL_unify_arg_api(ld, 3, t, a)
+    @test LK.PL_put_int64(ld, a, 5) && LK.PL_unify_arg_api(ld, 2, t, a) &&
+        !LK.PL_unify_arg_api(ld, 3, t, a)
     @test LK.PL_get_arg_sz(ld, 2, t, a) && LK.PL_get_int64(ld, a) == 5
     t = fresh()
     @test LK.PL_unify_integer_api(ld, t, 3) && !LK.PL_unify_integer_api(ld, t, 4)
@@ -381,10 +391,12 @@ end
     @test LK.PL_unify_nil_api(ld, tl) && LK.PL_skip_list(ld, t) == (LK.PL_LIST, 1)
     @test !LK.PL_unify_nil_api(ld, t)
     t = fresh()
-    @test LK.PL_unify_termv_api(gd, ld, t, (LK.PL_INT, 7)) && !LK.PL_unify_term_api(gd, ld, t, LK.PL_INT, 8)
+    @test LK.PL_unify_termv_api(gd, ld, t, (LK.PL_INT, 7)) &&
+        !LK.PL_unify_term_api(gd, ld, t, LK.PL_INT, 8)
     @test LK.PL_get_int64(ld, t) == 7
     t = fresh()
-    @test LK.PL_unify_atomic_api(ld, t, _dfa("a")) && !LK.PL_unify_atomic_api(ld, t, _dfa("b"))
+    @test LK.PL_unify_atomic_api(ld, t, _dfa("a")) &&
+        !LK.PL_unify_atomic_api(ld, t, _dfa("b"))
     @test LK.PL_get_blob_api(ld, t)[1:2] == LK.PL_get_blob(ld, t)[1:2]
     u = fresh()
     @test LK.PL_unify_api(ld, u, t) && lk_eq(LK.PL_get_atom(ld, u), _dfa("a"))
@@ -433,7 +445,10 @@ end
 # overflow raised; the control is the same call with the default limit.
 const _DF_ROOM = (
     ("PL_cons_functor", (ld, r) -> LK.PL_cons_functor(ld, r, _df_fw(ld, "f", 1), r + 1)),
-    ("PL_cons_functor_v", (ld, r) -> LK.PL_cons_functor_v(ld, r, _df_fw(ld, "f", 1), r + 1)),
+    (
+        "PL_cons_functor_v",
+        (ld, r) -> LK.PL_cons_functor_v(ld, r, _df_fw(ld, "f", 1), r + 1)
+    ),
     ("PL_cons_list", (ld, r) -> LK.PL_cons_list(ld, r, r + 1, r + 2)),
     ("PL_cons_list_v", (ld, r) -> LK.PL_cons_list_v(ld, r, 2, r + 1)),
     ("PL_put_functor", (ld, r) -> LK.PL_put_functor(ld, r, _df_fw(ld, "f", 1))),
@@ -445,9 +460,13 @@ const _DF_ROOM = (
     ("PL_unify_compound", (ld, r) -> LK.PL_unify_compound(ld, r + 3, _df_fw(ld, "f", 1))),
     ("PL_unify_functor", (ld, r) -> LK.PL_unify_functor(ld, r + 3, _dfa("f"), 1)),
     ("PL_unify_list", (ld, r) -> LK.PL_unify_list(ld, r + 3, r + 1, r + 2)),
-    ("_PL_unify_xpce_reference", (ld, r) -> LK._PL_unify_xpce_reference(ld, r + 3, (LK.PL_INTEGER, 5))),
+    (
+        "_PL_unify_xpce_reference",
+        (ld, r) -> LK._PL_unify_xpce_reference(ld, r + 3, (LK.PL_INTEGER, 5))
+    )
 )
-_df_fw(ld, name::String, arity::Int) = LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, _dfa(name)), arity)
+_df_fw(ld, name::String, arity::Int) =
+    LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, _dfa(name)), arity)
 
 @testset "the room of the global stack is asked for: $name" for (name, f) in _DF_ROOM
     for limited in (false, true)
@@ -509,14 +528,16 @@ end
     v = LK.PL_new_term_ref(ld)
     rc, text = _df_uerr(ld, () -> LK.PL_raise_exception(ld, v))
     @test rc === false
-    @test startswith(text, "[FATAL ERROR: at ") && endswith(text, "\n\tCannot throw variable exception]\n")
+    @test startswith(text, "[FATAL ERROR: at ") &&
+        endswith(text, "\n\tCannot throw variable exception]\n")
     @test gd.halt_exited == [134]
 end
 
 # `globalizeTermRef(values+i)` before `allocGlobal(len*2+2)`: with room for the four cells of the dict alone, a value reference that holds an
 # unbound variable of its own takes a fifth
 @testset "PL_put_dict makes a variable of a reference global first (pl-fli.c:4488)" begin
-    for (bound, limited, want) in ((true, true, true), (false, true, false), (false, false, true))
+    for (bound, limited, want) in
+        ((true, true, true), (false, true, false), (false, false, true))
         _, ld = _df_engine()
         t = LK.PL_new_term_refs(ld, 2)
         @test LK.isVar(ld.slots[t + 2])

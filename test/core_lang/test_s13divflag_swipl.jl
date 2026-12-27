@@ -214,7 +214,8 @@ end
         @test fi !== nothing && fi.i == 42 && (fi.flags & LK.FT_MASK) == LK.FT_INTEGER
         @test (fi.flags & LK.FF_READONLY) == 0
         fb = LK.current_prolog_flag(gd, "zz_b_" * s, ld)
-        @test fb !== nothing && sym_text(fb.a) == "true" && (fb.flags & LK.FT_MASK) == LK.FT_BOOL
+        @test fb !== nothing && sym_text(fb.a) == "true" &&
+            (fb.flags & LK.FT_MASK) == LK.FT_BOOL
     end
     # the I/O is down: tty_control owns its mask bit
     @test LK.PL_set_prolog_flag(gd, ld, "tty_control", false)

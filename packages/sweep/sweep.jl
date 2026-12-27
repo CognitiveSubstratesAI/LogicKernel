@@ -53,7 +53,9 @@ _em_make_string(env::emacs_env_t, s::Union{String, Vector{UInt8}}, len::Int)::em
 
 # ORIGINAL (S13SWEEP): `env->is_not_nil (env, v)`.
 _em_is_not_nil(env::emacs_env_t, v::emacs_value)::Bool =
-    ccall(_emacs_fn(env, emacs_env_slot.is_not_nil), Bool, (emacs_env_t, emacs_value), env, v)
+    ccall(
+        _emacs_fn(env, emacs_env_slot.is_not_nil), Bool, (emacs_env_t, emacs_value), env, v
+    )
 
 # ORIGINAL (S13SWEEP): `struct sweep_env` (difference (3)).
 mutable struct sweep_env
@@ -621,7 +623,8 @@ function sweep_emacs_module_init(runtime::Ptr{Cvoid})::Cint
         ARG4 is any object that can be converted to a Prolog term, and will be passed as the first argument of the invoked predicate.
         The second argument of the predicate is left unbound and is assumed to treated by the invoked predicate as an output variable.
         If ARG5 is non-nil, reverse the order of the predicate arguments such that the first argument is the output variable and the second argument is the input term derived from ARG4.
-        Further instantiations of the output variable can be examined via `sweeprolog-next-solution'.""")
+        Further instantiations of the output variable can be examined via `sweeprolog-next-solution'."""
+    )
     _sweep_defalias(env, "sweeprolog-next-solution", 0, 0,
         @cfunction(_sweep_next_solution_entry, emacs_value,
             (emacs_env_t, Int, Ptr{emacs_value}, Ptr{Cvoid})),

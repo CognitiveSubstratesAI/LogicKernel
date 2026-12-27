@@ -156,7 +156,8 @@ ttl_is_digit(c::Int)::Bool = c < 128 ? (ttl_char_type(c) & Int(TC_DI)) != 0 : fa
 
 # PORT: turtle.c is_scheme_char as ttl_is_scheme_char
 "A letter of an IRI scheme (turtle.c)."
-ttl_is_scheme_char(c::Int)::Bool = c < 128 ? (ttl_char_type(c) & Int(TC_LC | TC_UC)) != 0 : false
+ttl_is_scheme_char(c::Int)::Bool =
+    c < 128 ? (ttl_char_type(c) & Int(TC_LC | TC_UC)) != 0 : false
 
 # PORT: turtle.c is_lang_char as ttl_is_lang_char
 "A character of a language tag; `minus` counts the sub language hyphens (turtle.c)."
@@ -309,9 +310,13 @@ function ttl_print_message(
                     break
                 end
             end
-            if ((ts.current_char == Int(';') &&
-                 (ts.recover == R_PREDOBJLIST || ts.recover == R_OBJLIST)) ||
-                (ts.current_char == Int(',') && ts.recover == R_OBJLIST)) &&
+            if (
+                (
+                    ts.current_char == Int(';') &&
+                    (ts.recover == R_PREDOBJLIST || ts.recover == R_OBJLIST)
+                ) ||
+                (ts.current_char == Int(',') && ts.recover == R_OBJLIST)
+            ) &&
                 ts.on_error == E_WARNING
                 ts.recovered = ts.current_char == Int(';') ? R_PREDOBJLIST : R_OBJLIST
                 break
@@ -342,10 +347,11 @@ function ttl_syntax_message(
     PL_exception(ld, 0) != 0 && return false                # pending earlier exception
     ts.error_count += 1
     ex1 = PL_new_term_ref(ld)
-    if ex1 == 0 || !PL_unify_term(
-            _query_gd(ld), ld, ex1, PL_FUNCTOR, _nt_functor(ld, :syntax_error, 1),
-            PL_CHARS, codeunits(msg)
-        )
+    if ex1 == 0 ||
+        !PL_unify_term(
+        _query_gd(ld), ld, ex1, PL_FUNCTOR, _nt_functor(ld, :syntax_error, 1),
+        PL_CHARS, codeunits(msg)
+    )
         return false
     end
 
@@ -354,13 +360,17 @@ end
 
 # PORT: turtle.c syntax_warning as ttl_syntax_warning
 "A syntax warning (turtle.c)."
-function ttl_syntax_warning(ld::PL_local_data{T}, ts::turtle_state{T}, msg::String)::Bool where {T}
+function ttl_syntax_warning(
+    ld::PL_local_data{T}, ts::turtle_state{T}, msg::String
+)::Bool where {T}
     return ttl_syntax_message(ld, ts, msg, false)
 end
 
 # PORT: turtle.c syntax_error as ttl_syntax_error
 "A syntax error (turtle.c)."
-function ttl_syntax_error(ld::PL_local_data{T}, ts::turtle_state{T}, msg::String)::Bool where {T}
+function ttl_syntax_error(
+    ld::PL_local_data{T}, ts::turtle_state{T}, msg::String
+)::Bool where {T}
     return ttl_syntax_message(ld, ts, msg, true)
 end
 
@@ -565,7 +575,9 @@ end
 
 # PORT: turtle.c set_uri_resource as ttl_set_uri_resource
 "Make `r` the IRI `iri` (turtle.c)."
-function ttl_set_uri_resource(r::ttl_resource{T}, iri::Vector{UInt32})::ttl_resource{T} where {T}
+function ttl_set_uri_resource(
+    r::ttl_resource{T}, iri::Vector{UInt32}
+)::ttl_resource{T} where {T}
     r.type = R_RESOURCE
     r.handle = nothing
     r.name = ttl_wcsdup(iri)
@@ -574,7 +586,9 @@ end
 
 # PORT: turtle.c new_resource as ttl_new_resource
 "A resource for the IRI `iri` (turtle.c)."
-function ttl_new_resource(ts::turtle_state{T}, iri::Vector{UInt32})::ttl_resource{T} where {T}
+function ttl_new_resource(
+    ts::turtle_state{T}, iri::Vector{UInt32}
+)::ttl_resource{T} where {T}
     return ttl_set_uri_resource(ttl_alloc_resource(ts), iri)
 end
 
@@ -676,11 +690,11 @@ function ttl_existence_error(
 )::Bool where {T}
     ex1 = PL_new_term_ref(ld)
     if ex1 != 0 && PL_unify_term(
-            _query_gd(ld), ld, ex1,
-            PL_FUNCTOR, _nt_functor(ld, :existence_error, 2),
-            PL_CHARS, codeunits(what),
-            PL_TERM, t
-        )
+        _query_gd(ld), ld, ex1,
+        PL_FUNCTOR, _nt_functor(ld, :existence_error, 2),
+        PL_CHARS, codeunits(what),
+        PL_TERM, t
+    )
         return ttl_print_message(ld, ts, ex1, true)
     end
     return false
@@ -823,7 +837,9 @@ end
 
 # PORT: turtle.c free_turtle_parser as ttl_free_turtle_parser
 "Clear the parser; Julia's GC frees it (turtle.c)."
-function ttl_free_turtle_parser(ld::PL_local_data{T}, ts::turtle_state{T})::Nothing where {T}
+function ttl_free_turtle_parser(
+    ld::PL_local_data{T}, ts::turtle_state{T}
+)::Nothing where {T}
     ttl_clear_turtle_parser(ld, ts)
     return nothing
 end
@@ -1082,8 +1098,9 @@ function ttl_put_graph(
     pos === nothing && return true
 
     line = PL_new_term_ref(ld)
-    rc = line != 0 && PL_put_int64(ld, line, Int(pos.lineno)) &&
-         PL_cons_functor(ld, g, _nt_functor(ld, Symbol(":"), 2), g, line)
+    rc =
+        line != 0 && PL_put_int64(ld, line, Int(pos.lineno)) &&
+        PL_cons_functor(ld, g, _nt_functor(ld, Symbol(":"), 2), g, line)
     rc && PL_reset_term_refs(ld, line)
     return rc
 end
@@ -1193,7 +1210,9 @@ end
 
 # PORT: turtle.c numeric_type as ttl_numeric_type
 "The XSD datatype of a number (turtle.c)."
-function ttl_numeric_type(ts::turtle_state{T}, type::ttl_number_type)::ttl_resource{T} where {T}
+function ttl_numeric_type(
+    ts::turtle_state{T}, type::ttl_number_type
+)::ttl_resource{T} where {T}
     type == TTL_NUM_INTEGER && return ttl_RESOURCE(ts, XSD_INTEGER_INDEX)
     type == TTL_NUM_DECIMAL && return ttl_RESOURCE(ts, XSD_DECIMAL_INDEX)
     return ttl_RESOURCE(ts, XSD_DOUBLE_INDEX)
@@ -1284,8 +1303,8 @@ function ttl_read_plx(
     if ts.current_char == Int('%')
         h1 = 0
         h2 = 0
-        if ttl_next(ts) && (h1 = ts.current_char; ttl_hexd(h1) >= 0) &&
-            ttl_next(ts) && (h2 = ts.current_char; ttl_hexd(h2) >= 0)
+        if ttl_next(ts) && (h1=ts.current_char; ttl_hexd(h1) >= 0) &&
+            ttl_next(ts) && (h2=ts.current_char; ttl_hexd(h2) >= 0)
             ttl_addBuf(b, Int('%'))
             ttl_addBuf(b, h1)
             ttl_addBuf(b, h2)
@@ -1488,7 +1507,8 @@ function ttl_read_iri(
             if ts.current_char == Int(':')
                 if !ttl_next(ts)
                     r = nothing
-                elseif ttl_pn_local_start(ts.current_char) || ttl_starts_plx(ts.current_char)
+                elseif ttl_pn_local_start(ts.current_char) ||
+                    ttl_starts_plx(ts.current_char)
                     pn_local = ttl_string_buffer()
                     if ttl_read_pn_local(ld, ts, pn_local)
                         r = ttl_resolve_iri(ld, ts, pn_prefix, pn_local)
@@ -1806,10 +1826,12 @@ function ttl_read_collection(
             ttl_got_next_triple(ld, ts, prev, ts.current_subject::ttl_resource{T}) || break
             prev !== collection && ttl_free_resource(ld, ts, prev)
         else
-            (ttl_set_anon_subject(ld, ts, olds) &&
-             ttl_set_predicate(
-                 ld, ts, ttl_RESOURCE(ts, RDF_FIRST_INDEX), oldp
-             )) || return nothing
+            (
+                ttl_set_anon_subject(ld, ts, olds) &&
+                ttl_set_predicate(
+                    ld, ts, ttl_RESOURCE(ts, RDF_FIRST_INDEX), oldp
+                )
+            ) || return nothing
             collection = ts.current_subject
         end
 
@@ -1832,7 +1854,8 @@ function ttl_read_blank_node_property_list(
     bnode = Ref{Union{Nothing, ttl_resource{T}}}(nothing)
     oldp = Ref{Union{Nothing, ttl_resource{T}}}(nothing)
 
-    rc = ttl_set_anon_subject(ld, ts, olds) &&
+    rc =
+        ttl_set_anon_subject(ld, ts, olds) &&
         ttl_set_predicate(ld, ts, nothing, oldp) &&
         ttl_read_predicate_object_list(ld, ts, "]")
     ttl_set_subject(ld, ts, olds[], bnode)
@@ -2049,7 +2072,8 @@ function ttl_prefix_directive(
                 if ttl_next(ts) && ttl_skip_ws(ts)
                     r = ttl_read_iri_ref(ld, ts)
                     if r !== nothing
-                        rc = (!needs_end_of_statement || ttl_read_end_of_clause(ld, ts)) &&
+                        rc =
+                            (!needs_end_of_statement || ttl_read_end_of_clause(ld, ts)) &&
                             ttl_set_prefix(ts, ttl_wcsdup(pn_prefix), r)
                         ttl_free_resource(ld, ts, r)
                         return rc
@@ -2092,7 +2116,9 @@ end
 
 # PORT: turtle.c sparql_base_directive as ttl_sparql_base_directive
 "Read what follows the SPARQL `BASE` keyword (turtle.c)."
-function ttl_sparql_base_directive(ld::PL_local_data{T}, ts::turtle_state{T})::Bool where {T}
+function ttl_sparql_base_directive(
+    ld::PL_local_data{T}, ts::turtle_state{T}
+)::Bool where {T}
     if ttl_skip_ws(ts)
         r = ttl_read_iri_ref(ld, ts)
         if r !== nothing
@@ -2106,7 +2132,9 @@ end
 
 # PORT: turtle.c sparql_prefix_directive as ttl_sparql_prefix_directive
 "Read what follows the SPARQL `PREFIX` keyword (turtle.c)."
-function ttl_sparql_prefix_directive(ld::PL_local_data{T}, ts::turtle_state{T})::Bool where {T}
+function ttl_sparql_prefix_directive(
+    ld::PL_local_data{T}, ts::turtle_state{T}
+)::Bool where {T}
     return ttl_skip_ws(ts) && ttl_prefix_directive(ld, ts, false)
 end
 
@@ -2234,7 +2262,7 @@ function ttl_statement(ld::PL_local_data{T}, ts::turtle_state{T})::Bool where {T
         elseif c == Int('<')
             iri = ttl_read_iri_ref(ld, ts)
             return iri !== nothing &&
-                ttl_graph_or_final_predicate_object_list(ld, ts, iri, graph_keyword_seen)
+                   ttl_graph_or_final_predicate_object_list(ld, ts, iri, graph_keyword_seen)
         elseif c == Int('[')
             graph_keyword_seen && return ttl_NO_GRAPH(ld, ts)
             (ttl_next(ts) && ttl_skip_ws(ts)) || return false
@@ -2261,7 +2289,9 @@ function ttl_statement(ld::PL_local_data{T}, ts::turtle_state{T})::Bool where {T
         elseif c == Int('_')
             label = ttl_read_blank_node_label(ld, ts)
             return label !== nothing &&
-                ttl_graph_or_final_predicate_object_list(ld, ts, label, graph_keyword_seen)
+                   ttl_graph_or_final_predicate_object_list(
+                ld, ts, label, graph_keyword_seen
+            )
         elseif c == Int(':')
             ttl_next(ts) || return false
 
@@ -2296,7 +2326,8 @@ function ttl_statement(ld::PL_local_data{T}, ts::turtle_state{T})::Bool where {T
             graph_keyword_seen && return ttl_NO_GRAPH(ld, ts)
             return ttl_sparql_prefix_directive(ld, ts)
         end
-        if ttl_my_wcscasecmp(pn_prefix, ttl_wcs("GRAPH")) == 0 && ts.current_char != Int(':')
+        if ttl_my_wcscasecmp(pn_prefix, ttl_wcs("GRAPH")) == 0 &&
+            ts.current_char != Int(':')
             graph_keyword_seen && return ttl_NO_GRAPH(ld, ts)
             if ts.format == D_TURTLE
                 ttl_syntax_warning(
@@ -2387,7 +2418,13 @@ function ttl_compare_parsers(ld::PL_local_data{T}, a::word, b::word)::Int where 
     gd = _query_gd(ld)
     psa = ttl_parser_number_of_atom(gd, a)
     psb = ttl_parser_number_of_atom(gd, b)
-    return psa > psb ? 1 : psb < psa ? -1 : 0
+    return if psa > psb
+        1
+    elseif psb < psa
+        -1
+    else
+        0
+    end
 end
 
 # PORT: turtle.c write_parser as ttl_write_parser
@@ -2658,11 +2695,11 @@ function pl_turtle_prefixes2_va(
         while c !== nothing
             value = c.s::Vector{UInt32}
             PL_unify_list(ld, tail, head, tail) &&
-                PL_unify_term(
-                    _query_gd(ld), ld, head, PL_FUNCTOR, pair,
-                    PL_NWCHARS, ttl_wcslen(c.name), c.name,
-                    PL_NWCHARS, ttl_wcslen(value), value
-                ) ||
+            PL_unify_term(
+                _query_gd(ld), ld, head, PL_FUNCTOR, pair,
+                PL_NWCHARS, ttl_wcslen(c.name), c.name,
+                PL_NWCHARS, ttl_wcslen(value), value
+            ) ||
                 return FFALSE
             c = c.next
         end
@@ -2700,7 +2737,13 @@ function pl_turtle_format2_va(
 )::foreign_t where {T}
     ts = ttl_get_turtle_parser(ld, PL__t0)
     ts === nothing && return FFALSE
-    a = ts.format == D_AUTO ? :auto : ts.format == D_TURTLE ? :turtle : :trig
+    a = if ts.format == D_AUTO
+        :auto
+    elseif ts.format == D_TURTLE
+        :turtle
+    else
+        :trig
+    end
     return PL_unify_atom(ld, PL__t0 + 1, mk_sym(T, a)) ? FTRUE : FFALSE
 end
 
@@ -2986,17 +3029,22 @@ function pl_turtle_write_quoted_string3_va(
     out === nothing && return FFALSE
 
     narrow = PL_get_nchars(ld, value, CVT_ATOM | CVT_STRING)
-    wide = narrow === nothing ?
-        PL_get_wchars(ld, value, CVT_ATOM | CVT_STRING | CVT_EXCEPTION) : nothing
+    wide = if narrow === nothing
+        PL_get_wchars(ld, value, CVT_ATOM | CVT_STRING | CVT_EXCEPTION)
+    else
+        nothing
+    end
     if narrow === nothing && wide === nothing                   # error:
         PL_release_stream(ld, out)
         return FFALSE
     end
 
     if write_long === nothing
-        write_long = narrow === nothing ?
-            any(c -> c == UInt32('\r') || c == UInt32('\n'), wide::Vector{UInt32}) :
+        write_long = if narrow === nothing
+            any(c -> c == UInt32('\r') || c == UInt32('\n'), wide::Vector{UInt32})
+        else
             any(c -> c == UInt8('\r') || c == UInt8('\n'), view(narrow[2], 1:(narrow[1])))
+        end
     end
     long = write_long::Bool
     if vwlong && !PL_unify_bool(ld, wlong, long)
@@ -3004,9 +3052,11 @@ function pl_turtle_write_quoted_string3_va(
         return FFALSE
     end
 
-    ok = narrow === nothing ?
-        ttl_write_quoted_text(ld, out, wide::Vector{UInt32}, long) :
+    ok = if narrow === nothing
+        ttl_write_quoted_text(ld, out, wide::Vector{UInt32}, long)
+    else
         ttl_write_quoted_text(ld, out, view(narrow[2], 1:(narrow[1])), long)
+    end
     if !ok                                                      # error:
         PL_release_stream(ld, out)
         return FFALSE

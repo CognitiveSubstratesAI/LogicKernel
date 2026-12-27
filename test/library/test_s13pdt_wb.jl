@@ -33,7 +33,7 @@ function _pdt_streams(ld, input::String, outflags::UInt32)
 end
 
 # (`booted`: a database that has run the boot files, for the loader)
-function _pdt_new(input::String = "", outflags::UInt32 = LK.SIO_FBUF; booted::Bool = false)
+function _pdt_new(input::String="", outflags::UInt32=LK.SIO_FBUF; booted::Bool=false)
     gd = booted ? LK.PL_global_data{_PDT}() : LK.setupProlog(_PDT)
     ld = LK.PL_local_data{_PDT}(gd)
     ld.GD = gd
@@ -105,14 +105,17 @@ end
 end
 
 @testset "S13PDT: library(pdt_console) through use_module/1" begin
-    gd, ld, _, _, iout = _pdt_new("xy\nrest\n"; booted = true)
+    gd, ld, _, _, iout = _pdt_new("xy\nrest\n"; booted=true)
     cd(mktempdir()) do
         write("pdt.pl", _PDT_PL)
         st, ball = LK.load_file!(gd, ld, "pdt.pl")
         @test st === :ok && ball === nothing
     end
     call(g) = collect(
-        LK.query_answers(ld, LK.mk_expr(_PDT, _PDT[lk_sym(_PDT, Symbol(":")), lk_sym(_PDT, :user), g]))
+        LK.query_answers(
+            ld,
+            LK.mk_expr(_PDT, _PDT[lk_sym(_PDT, Symbol(":")), lk_sym(_PDT, :user), g])
+        )
     )
     @test length(call(lk_sym(_PDT, :t_install))) == 1
     _pdt_taken(iout)

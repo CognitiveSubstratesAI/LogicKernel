@@ -285,7 +285,8 @@ function lookupModule(gd::PL_global_data{T}, name::T)::module_t{T} where {T}
     PL_LOCK(gd, L_MODULE)                               # pl-modul.c:142-144
     try
         return _lookupModule!(
-            gd.modules, gd.code_data, name, gd.options.traditional, gd.atoms, gd.atom_symbols
+            gd.modules, gd.code_data, name, gd.options.traditional, gd.atoms,
+            gd.atom_symbols
         )
     finally
         PL_UNLOCK(gd, L_MODULE)
@@ -429,7 +430,8 @@ function set_module(
             mname = PL_get_atom_ex(ld, arg)
             mname === nothing && return false
             smod = _lookupModule!(                       # `L_MODULE` is held (pl_set_module1_va)
-                gd.modules, gd.code_data, mname, gd.options.traditional, gd.atoms, gd.atom_symbols
+                gd.modules, gd.code_data, mname, gd.options.traditional, gd.atoms,
+                gd.atom_symbols
             )
             return setSuperModule(gd.modules, ld, m, smod)
         elseif sym_key(pname) == sym_key(mk_sym(T, :class))
@@ -498,11 +500,14 @@ function pl_set_module1_va(
 
     PL_LOCK(gd, L_MODULE)                               # pl-modul.c set_module/1
     try
-        m = mname != 0 ?                                # _lookupModule(mname) : MODULE_parse
+        m = if mname != 0                                # _lookupModule(mname) : MODULE_parse
             _lookupModule!(
-                gd.modules, gd.code_data, _atom_value(ld, mname), gd.options.traditional,
-                gd.atoms, gd.atom_symbols
-            ) : gd.modules[MODULE_parse(ld)]
+            gd.modules, gd.code_data, _atom_value(ld, mname), gd.options.traditional,
+            gd.atoms, gd.atom_symbols
+        )
+        else
+            gd.modules[MODULE_parse(ld)]
+        end
         return set_module(gd, ld, m, prop) ? FTRUE : FFALSE
     finally
         PL_UNLOCK(gd, L_MODULE)
@@ -1060,7 +1065,8 @@ function import_(
         end
 
         return sysError(
-            gd, ld, "Unknown problem importing $(name)/$(arity) into module $(destination.atom)"
+            gd, ld,
+            "Unknown problem importing $(name)/$(arity) into module $(destination.atom)"
         )
     end
 

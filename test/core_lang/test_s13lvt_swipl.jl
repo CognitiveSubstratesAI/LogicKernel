@@ -49,13 +49,17 @@ function _lvt_run(gd, ld, name::String)::String
     return answer
 end
 
-@testset "local variables over frames, choices and library predicates, $mode" for mode in ("fast", "slow")
+@testset "local variables over frames, choices and library predicates, $mode" for mode in (
+    "fast", "slow"
+)
     gd = LK.PL_global_data{_LVT}()
     ld = LK.PL_local_data{_LVT}(gd)
     st, _ = LK.load_file!(gd, ld, _LVT_PROGRAM)
     @test st === :ok
     none = LK.PL_new_term_ref(ld)
-    @test LK.PL_call_predicate(gd, ld, nothing, LK.PL_Q_NODEBUG, _lvt_proc(gd, mode, 0), none)
+    @test LK.PL_call_predicate(
+        gd, ld, nothing, LK.PL_Q_NODEBUG, _lvt_proc(gd, mode, 0), none
+    )
     @testset "$name" for (name, expected) in _LVT_CASES
         @test _lvt_run(gd, ld, name) == expected
     end
@@ -63,8 +67,9 @@ end
 
 @testset "the expected answers are swipl's, $mode" for mode in ("fast", "slow")
     rows = join(first.(_LVT_CASES), ",")
-    goal = "consult('$(_LVT_PROGRAM)'), $mode, forall(member(T, [$rows]), " *
-           "( G =.. [T, R], ( call(G) -> true ; R = false ), format('~w ~q~n', [T, R]) )), halt"
+    goal =
+        "consult('$(_LVT_PROGRAM)'), $mode, forall(member(T, [$rows]), " *
+        "( G =.. [T, R], ( call(G) -> true ; R = false ), format('~w ~q~n', [T, R]) )), halt"
     out = read(pipeline(`swipl -q -f none -F none -g $goal`; stdin=devnull), String)
     theirs = [Tuple(String.(split(line, ' '; limit=2))) for line in split(strip(out), '\n')]
     @test theirs == _LVT_CASES

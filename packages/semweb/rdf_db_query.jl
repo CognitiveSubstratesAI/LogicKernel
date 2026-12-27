@@ -7,7 +7,7 @@
 # S13RDF24: of rdf_db.c the query predicates rdf/3,4 and rdf_has/3,4, rdf_estimate_complexity/4 and
 # rdf_current_literal/1.
 
-                 #=******************************
+#=******************************
                  *              QUERY           *
                  ******************************=#
 
@@ -29,7 +29,7 @@ function rdf(
     src::term_t,
     realpred::term_t,
     h::control_t{T},
-    flags::Int,
+    flags::Int
 )::foreign_t where {T}
     db = rdf_current_db(ld)
     pool = _search_states(db)
@@ -85,7 +85,7 @@ function rdf3(
 )::foreign_t where {T}
     return rdf(
         ld, PL__t0, PL__t0 + 1, PL__t0 + 2, term_t(0), term_t(0), PL__ctx,
-        MATCH_EXACT | MATCH_NUMERIC,
+        MATCH_EXACT | MATCH_NUMERIC
     )
 end
 
@@ -96,7 +96,7 @@ function rdf4(
 )::foreign_t where {T}
     return rdf(
         ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3, term_t(0), PL__ctx,
-        MATCH_EXACT | MATCH_NUMERIC | MATCH_SRC,
+        MATCH_EXACT | MATCH_NUMERIC | MATCH_SRC
     )
 end
 
@@ -107,7 +107,7 @@ function rdf_has3(
 )::foreign_t where {T}
     return rdf(
         ld, PL__t0, PL__t0 + 1, PL__t0 + 2, term_t(0), term_t(0), PL__ctx,
-        MATCH_EXACT | MATCH_NUMERIC | MATCH_SUBPROPERTY | MATCH_INVERSE,
+        MATCH_EXACT | MATCH_NUMERIC | MATCH_SUBPROPERTY | MATCH_INVERSE
     )
 end
 
@@ -118,11 +118,11 @@ function rdf_has4(
 )::foreign_t where {T}
     return rdf(
         ld, PL__t0, PL__t0 + 1, PL__t0 + 2, term_t(0), PL__t0 + 3, PL__ctx,
-        MATCH_EXACT | MATCH_NUMERIC | MATCH_SUBPROPERTY | MATCH_INVERSE,
+        MATCH_EXACT | MATCH_NUMERIC | MATCH_SUBPROPERTY | MATCH_INVERSE
     )
 end
 
-                 #=******************************
+#=******************************
                  *          COMPLEXITY          *
                  ******************************=#
 
@@ -167,7 +167,7 @@ function rdf_estimate_complexity(
     return ok ? FTRUE : FFALSE
 end
 
-                 #=******************************
+#=******************************
                  *       CURRENT LITERAL        *
                  ******************************=#
 

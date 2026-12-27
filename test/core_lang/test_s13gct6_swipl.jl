@@ -79,7 +79,8 @@ function _s6_waits(f, ld)
     return waited
 end
 
-@testset "clauses another thread enumerates outlive a clause GC: $g" for g in ("g1", "g2", "g3")
+@testset "clauses another thread enumerates outlive a clause GC: $g" for g in
+                                                                         ("g1", "g2", "g3")
     gd, ld = _s6_load()
     @test _s6_holds(gd, ld, g)
 end

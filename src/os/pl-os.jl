@@ -301,7 +301,9 @@ Run `cmd` through the shell and wait for it (pl-os.c): the exit status; a child 
 """
 function System(ld::PL_local_data{T}, cmd::String)::Int where {T}
     shell = prog_shell(ld)
-    c = addenv(Cmd(String[something(BaseName(shell), shell), "-c", cmd]), "PROLOGCHILD" => "yes")
+    c = addenv(
+        Cmd(String[something(BaseName(shell), shell), "-c", cmd]), "PROLOGCHILD" => "yes"
+    )
     file = occursin('/', shell) ? shell : string("./", shell)   # execve() searches no PATH, execvp() does
     p = try
         proc = Base.setup_stdios(_shell_stdios(ld)) do stdios
@@ -320,7 +322,8 @@ function System(ld::PL_local_data{T}, cmd::String)::Int where {T}
         _init_Serror!(
             ld,
             string(
-                "[FATAL ERROR: at ", _init_ctime(), "\n\tFailed to execute ", shell, ": ",
+                "[FATAL ERROR: at ", _init_ctime(), "\n\tFailed to execute ", shell,
+                ": ",
                 OsError(errno), "]\n"
             )
         )
@@ -868,7 +871,9 @@ function _my_home(gd::Union{Nothing, PL_global_data})::String
 end
 
 "The home directory of `user` (`off`: see `_getpwnam_dir`), or `nothing` when there is no such user."
-function _user_home(gd::Union{Nothing, PL_global_data}, user::String, off::Int)::Union{Nothing, String}
+function _user_home(
+    gd::Union{Nothing, PL_global_data}, user::String, off::Int
+)::Union{Nothing, String}
     gd === nothing || PL_LOCK(gd, L_OS)
     try
         fred = gd === nothing ? nothing : gd.os_fred

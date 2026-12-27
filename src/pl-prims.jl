@@ -1703,7 +1703,8 @@ function compare_primitives_cells(
         n1 = number_kind(_value_term(ld, w1))            # TAG_FLOAT < TAG_INTEGER (a rational too)
         n2 = number_kind(_value_term(ld, w2))
         n1 === NUM_FLOAT && (n2 === NUM_INTEGER || n2 === NUM_RATIONAL) && return CMP_LESS
-        n2 === NUM_FLOAT && (n1 === NUM_INTEGER || n1 === NUM_RATIONAL) && return CMP_GREATER
+        n2 === NUM_FLOAT && (n1 === NUM_INTEGER || n1 === NUM_RATIONAL) &&
+            return CMP_GREATER
     end
     if k1 == DU_WORD && k2 == DU_WORD && isAtomW(w1) && isAtomW(w2)
         mode == CMP_MODE_EQUAL && return CMP_NOTEQ          # case TAG_ATOM (w1 != w2 here)
@@ -4735,7 +4736,8 @@ function term_variables_loop_first_cells(
             elseif k == DU_WORD && _is_gcompound(w)         # isTerm(w)
                 c = valPtr(w)
                 visitedWord_cells(ld, c)                    # visited(f): the result is not used
-                (progress += 1) % 32768 == 0 && is_signalled_unblocked(ld) && return TV_EINTR
+                (progress += 1) % 32768 == 0 && is_signalled_unblocked(ld) &&
+                    return TV_EINTR
                 pushWorkCellAgenda!(a, arityFunctor(ld.functors, ld.gstack[c]), c + 1)
             end
             break
@@ -5139,7 +5141,8 @@ function _stack_space(ld::PL_local_data{T})::Int where {T}
     return own ? space : space + _thread_stack_space(ld)
 end
 _thread_stack_space(ld::PL_local_data{T}) where {T} =
-    8 * (_sizeStackP(ld, :global) + _sizeStackP(ld, :local) + _sizeStackP(ld, :trail)) + 12288
+    8 * (_sizeStackP(ld, :global) + _sizeStackP(ld, :local) + _sizeStackP(ld, :trail)) +
+    12288
 
 # PORT: pl-incl.h roomStack as _room_stack
 # (pl-incl.h:2606/2612 at 18168e62: `roomStackP(s) = (char*)s->max - (char*)s->top`; pl-prims.c:6069-6077 `statistics/2` reads it)
@@ -5212,7 +5215,9 @@ does not know (pl-prims.c).
 function qp_statistics(ld::PL_local_data{T}, key::Symbol, v::Vector{Int64})::Int where {T}
     st = ld.statistics
     if key === :runtime                         # compatibility: exclude GC-time
-        v[1] = trunc(Int64, (st.user_cputime - ld.gc.stats.totals.time - ld.atoms.gc_time) * 1000.0)
+        v[1] = trunc(
+            Int64, (st.user_cputime - ld.gc.stats.totals.time - ld.atoms.gc_time) * 1000.0
+        )
         v[2] = v[1] - st.last_cputime
         st.last_cputime = v[1]
         return 2
@@ -5366,7 +5371,11 @@ function swi_statistics(ld::PL_local_data{T}, key::Symbol, v::number)::Int where
         v.type = V_FLOAT
         info = _query_gd(ld).thread.infos[1]
         main = info === nothing ? nothing : info.thread_data    # not set before a thread is made: `ld` is the main thread's
-        v.f = main === nothing ? st.start_time : (main::PL_local_data{T}).statistics.start_time
+        v.f = if main === nothing
+            st.start_time
+        else
+            (main::PL_local_data{T}).statistics.start_time
+        end
     elseif key === :gctime                      # LD->gc.stats.totals.time (G1-GC G1-1)
         v.type = V_FLOAT
         v.f = ld.gc.stats.totals.time
@@ -5500,7 +5509,8 @@ function pl_statistics2_va(
     if a !== nothing
         k = _sym_of_text(sym_text(a))
         st = ld.statistics
-        k === :process_cputime && (_query_gd(ld).statistics_user_cputime = CpuTime(ld, CPU_USER))
+        k === :process_cputime &&
+            (_query_gd(ld).statistics_user_cputime = CpuTime(ld, CPU_USER))
         if k === :cputime || k === :runtime
             st.user_cputime = ThreadCPUTime(CPU_USER)
         elseif k === :system_time

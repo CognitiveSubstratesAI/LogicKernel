@@ -33,7 +33,8 @@ end
 
 "A graph record to defer."
 _rdf5_graph() = LK.graph(
-    nothing, LK.word(0), LK.word(0), 0.0, 0, false, false, zeros(UInt8, 16), zeros(UInt8, 16)
+    nothing, LK.word(0), LK.word(0), 0.0, 0, false, false, zeros(UInt8, 16),
+    zeros(UInt8, 16)
 )
 
 @testset "s13rdf5: new_db" begin

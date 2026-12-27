@@ -192,7 +192,9 @@ end
     @test ctx.sig_no == LK.EL_SIGWINCH && ctx.line_hidden
     foreach(fd -> @ccall(close(fd::Cint)::Cint), fds)
     @test LK.el_poll(Int(fds[1]), 0) != 0               # a closed descriptor: `read` tells the error
-    rc, e = GC.@preserve buf (LK.do_read(ld, ctx, Int(fds[1]), pointer(buf), 4), Libc.errno())
+    rc, e = GC.@preserve buf (
+        LK.do_read(ld, ctx, Int(fds[1]), pointer(buf), 4), Libc.errno()
+    )
     @test rc == -1 && e == Libc.EBADF
 end
 
@@ -326,7 +328,9 @@ end
     if ctx !== nothing
         getc = @cfunction(_e3_getc, Cint, (Ptr{Cvoid}, Ptr{Cwchar_t}))
         el = ctx.el
-        @ccall LK.libedit.el_wset(el::Ptr{Cvoid}, LK.EL_GETCFN::Cint; getc::Ptr{Cvoid})::Cint
+        @ccall LK.libedit.el_wset(
+            el::Ptr{Cvoid}, LK.EL_GETCFN::Cint; getc::Ptr{Cvoid}
+        )::Cint
         count = Ref{Cint}(0)
         @test LK.el_siggets(ld, ctx.el, count) != C_NULL
         @test !isempty(_E3_SEEN)

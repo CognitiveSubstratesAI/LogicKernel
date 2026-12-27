@@ -18,9 +18,12 @@ const _jpn_class = Ref(UInt(0x50))
 
 _jpn_get_long(e::Ptr{Cvoid}, o::Ptr{Cvoid}, f::Ptr{Cvoid})::Int64 = _jpn_long[]
 _jpn_set(k::Symbol, o, f, v) = (push!(_jpn_sets, (k, UInt(o), UInt(f), v)); nothing)
-_jpn_set_long(e::Ptr{Cvoid}, o::Ptr{Cvoid}, f::Ptr{Cvoid}, v::Int64)::Cvoid = _jpn_set(:long, o, f, v)
-_jpn_set_int(e::Ptr{Cvoid}, o::Ptr{Cvoid}, f::Ptr{Cvoid}, v::Int32)::Cvoid = _jpn_set(:int, o, f, v)
-_jpn_set_double(e::Ptr{Cvoid}, o::Ptr{Cvoid}, f::Ptr{Cvoid}, v::Float64)::Cvoid = _jpn_set(:double, o, f, v)
+_jpn_set_long(e::Ptr{Cvoid}, o::Ptr{Cvoid}, f::Ptr{Cvoid}, v::Int64)::Cvoid =
+    _jpn_set(:long, o, f, v)
+_jpn_set_int(e::Ptr{Cvoid}, o::Ptr{Cvoid}, f::Ptr{Cvoid}, v::Int32)::Cvoid =
+    _jpn_set(:int, o, f, v)
+_jpn_set_double(e::Ptr{Cvoid}, o::Ptr{Cvoid}, f::Ptr{Cvoid}, v::Float64)::Cvoid =
+    _jpn_set(:double, o, f, v)
 _jpn_set_object(e::Ptr{Cvoid}, o::Ptr{Cvoid}, f::Ptr{Cvoid}, v::Ptr{Cvoid})::Cvoid =
     _jpn_set(:object, o, f, UInt(v))
 _jpn_global_ref(e::Ptr{Cvoid}, o::Ptr{Cvoid})::Ptr{Cvoid} = o + 0x1000
@@ -30,7 +33,9 @@ function _jpn_throw_new(e::Ptr{Cvoid}, c::Ptr{Cvoid}, msg::Cstring)::Int32
 end
 _jpn_find_class(e::Ptr{Cvoid}, name::Cstring)::Ptr{Cvoid} =
     unsafe_string(name) == "org/jpl7/fli/Prolog" ? Ptr{Cvoid}(_jpn_class[]) : C_NULL
-function _jpn_register(e::Ptr{Cvoid}, c::Ptr{Cvoid}, m::Ptr{_JPNK.JNINativeMethod}, n::Int32)::Int32
+function _jpn_register(
+    e::Ptr{Cvoid}, c::Ptr{Cvoid}, m::Ptr{_JPNK.JNINativeMethod}, n::Int32
+)::Int32
     for i in 1:n
         r = unsafe_load(m, i)
         push!(_jpn_registered, (unsafe_string(r.name), unsafe_string(r.signature)))
@@ -50,8 +55,9 @@ function _jpn_table()::Vector{Ptr{Cvoid}}
     t[s.NewGlobalRef + 1] = @cfunction(_jpn_global_ref, V, (V, V))
     t[s.ThrowNew + 1] = @cfunction(_jpn_throw_new, Int32, (V, V, Cstring))
     t[s.FindClass + 1] = @cfunction(_jpn_find_class, V, (V, Cstring))
-    t[s.RegisterNatives + 1] =
-        @cfunction(_jpn_register, Int32, (V, V, Ptr{_JPNK.JNINativeMethod}, Int32))
+    t[s.RegisterNatives + 1] = @cfunction(
+        _jpn_register, Int32, (V, V, Ptr{_JPNK.JNINativeMethod}, Int32)
+    )
     return t
 end
 
@@ -76,8 +82,10 @@ end
     _jpn_with_env() do env
         _jpn_long[] = -1
         for get in (
-            _JPNK.getLongValue, _JPNK.getUIntPtrValue, _JPNK.getTermValue, _JPNK.getAtomValue,
-            _JPNK.getFunctorValue, _JPNK.getQIDValue, _JPNK.getFIDValue, _JPNK.getPointerValue
+            _JPNK.getLongValue, _JPNK.getUIntPtrValue, _JPNK.getTermValue,
+            _JPNK.getAtomValue,
+            _JPNK.getFunctorValue, _JPNK.getQIDValue, _JPNK.getFIDValue,
+            _JPNK.getPointerValue
         )
             @test get(jpl, env, h) == (true, -1)
             @test get(jpl, env, nul) == (false, 0)
@@ -90,8 +98,10 @@ end
         @test _JPNK.setStringValue(jpl, env, h, Ptr{Cvoid}(0x42))
         @test _JPNK.setObjectValue(jpl, env, h, Ptr{Cvoid}(0x43))
         @test _jpn_sets == [
-            (:long, 0x99, 0x12, 5), (:int, 0x99, 0x13, 6), (:long, 0x99, 0x11, 7), (:long, 0x99, 0x11, -1),
-            (:double, 0x99, 0x14, 2.5), (:object, 0x99, 0x15, 0x42), (:object, 0x99, 0x16, 0x43)
+            (:long, 0x99, 0x12, 5), (:int, 0x99, 0x13, 6), (:long, 0x99, 0x11, 7),
+            (:long, 0x99, 0x11, -1),
+            (:double, 0x99, 0x14, 2.5), (:object, 0x99, 0x15, 0x42),
+            (:object, 0x99, 0x16, 0x43)
         ]
         empty!(_jpn_sets)
         @test !_JPNK.setPointerValue(jpl, env, nul, 5)
@@ -115,12 +125,16 @@ end
         jpl.jpl_status = _JPNK.JPL_INIT_OK
         jpl.pvm_dia, jpl.pvm_aia = Ptr{Cvoid}(0x300), Ptr{Cvoid}(0x400)
         @test _JPNK.Java_org_jpl7_fli_Prolog_get_1default_1init_1args(jpl, env, j) == C_NULL
-        @test _JPNK.Java_org_jpl7_fli_Prolog_set_1default_1init_1args(jpl, env, j, args) == 0
-        @test _JPNK.Java_org_jpl7_fli_Prolog_get_1actual_1init_1args(jpl, env, j) == Ptr{Cvoid}(0x400)
+        @test _JPNK.Java_org_jpl7_fli_Prolog_set_1default_1init_1args(jpl, env, j, args) ==
+            0
+        @test _JPNK.Java_org_jpl7_fli_Prolog_get_1actual_1init_1args(jpl, env, j) ==
+            Ptr{Cvoid}(0x400)
         @test _JPNK.Java_org_jpl7_fli_Prolog_initialise(jpl, env, j) == 0
         @test jpl.pvm_dia == Ptr{Cvoid}(0x300) && isempty(_jpn_thrown)
 
-        @test _JPNK.Java_org_jpl7_fli_Prolog_set_1default_1init_1args(jpl, env, j, C_NULL) == 0
+        @test _JPNK.Java_org_jpl7_fli_Prolog_set_1default_1init_1args(
+            jpl, env, j, C_NULL
+        ) == 0
         @test _jpn_thrown ==
             [(0x77, "org.jpl7.fli.Prolog.set_default_init_args() called with NULL arg")]
 
@@ -128,13 +142,18 @@ end
         for status in (_JPNK.JPL_INIT_JPL_FAILED, _JPNK.JPL_INIT_PVM_FAILED)
             empty!(_jpn_thrown)
             jpl.jpl_status = status
-            @test _JPNK.Java_org_jpl7_fli_Prolog_get_1default_1init_1args(jpl, env, j) == C_NULL
-            @test _JPNK.Java_org_jpl7_fli_Prolog_set_1default_1init_1args(jpl, env, j, args) == 0
-            @test _JPNK.Java_org_jpl7_fli_Prolog_get_1actual_1init_1args(jpl, env, j) == C_NULL
+            @test _JPNK.Java_org_jpl7_fli_Prolog_get_1default_1init_1args(jpl, env, j) ==
+                C_NULL
+            @test _JPNK.Java_org_jpl7_fli_Prolog_set_1default_1init_1args(
+                jpl, env, j, args
+            ) == 0
+            @test _JPNK.Java_org_jpl7_fli_Prolog_get_1actual_1init_1args(jpl, env, j) ==
+                C_NULL
             @test _JPNK.Java_org_jpl7_fli_Prolog_initialise(jpl, env, j) == 0
             @test last.(_jpn_thrown) == [
                 "org.jpl7.fli.Prolog.$(n)(): initialisation has already failed" for n in (
-                    "set_default_init_args", "set_default_init_args", "get_actual_init_args", "initialise"
+                    "set_default_init_args", "set_default_init_args",
+                    "get_actual_init_args", "initialise"
                 )
             ]
         end
@@ -151,9 +170,10 @@ end
         ]
         # 5 of jpl_natives, 44 of jpl_fli, 4 of jpl_pool; Prolog.java declares no pool_engine_id
         @test length(_jpn_registered) == 53
-        @test last.(_jpn_registered[50:53]) == ["()I", "()Lorg/jpl7/fli/engine_t;", "()I", "()I"]
+        @test last.(_jpn_registered[50:53]) ==
+            ["()I", "()Lorg/jpl7/fli/engine_t;", "()I", "()I"]
         @test first.(_jpn_registered[50:53]) ==
-              ["thread_self", "attach_pool_engine", "release_pool_engine", "get_syntax"]
+            ["thread_self", "attach_pool_engine", "release_pool_engine", "get_syntax"]
         @test !("pool_engine_id" in first.(_jpn_registered))
         # one native state for both entry files, and the natives' initialiser uses its engine
         @test _JPNK.jpl_native_state.ldmain === db.ld

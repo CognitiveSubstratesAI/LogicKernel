@@ -1359,7 +1359,9 @@ end
 # PORT: dtoa.c s2b
 # DIVERGES: `s` is an index into the byte vector `t`.
 "The Bigint of the `nd` digits at `s`, `nd0` of them before the point of `dplen` bytes, `y9` the value of the first 9 (dtoa.c)."
-function s2b(t::AbstractVector{UInt8}, s::Int, nd0::Int, nd::Int, y9::UInt32, dplen::Int)::Bigint
+function s2b(
+    t::AbstractVector{UInt8}, s::Int, nd0::Int, nd::Int, y9::UInt32, dplen::Int
+)::Bigint
     x = (nd + 8) ÷ 9
     k = 0
     y = 1
@@ -1466,7 +1468,8 @@ function hexnan(b::AbstractVector{UInt8}, rv::Float64, sp::Int)::Tuple{Float64, 
     while _byte(b, s + 1) != 0 && _byte(b, s + 1) <= Int(' ')
         s += 1
     end
-    if _byte(b, s + 1) == Int('0') && (_byte(b, s + 2) == Int('x') || _byte(b, s + 2) == Int('X'))
+    if _byte(b, s + 1) == Int('0') &&
+        (_byte(b, s + 2) == Int('x') || _byte(b, s + 2) == Int('X'))
         s += 2
     end
     while true

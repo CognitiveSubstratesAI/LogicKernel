@@ -88,23 +88,29 @@ end
 
     @test _ed_call(LK.pl_el_bind2_va, ld, _ed_terms(ld, "4711", "[]")) == LK.FTRUE
     @test ctx.bindings === nothing
-    @test _ed_call(LK.pl_el_bind2_va, ld, _ed_terms(ld, "4711", "['^X', mycmd]")) == LK.FTRUE
+    @test _ed_call(LK.pl_el_bind2_va, ld, _ed_terms(ld, "4711", "['^X', mycmd]")) ==
+        LK.FTRUE
     @test ctx.bindings.ch == 24
     @test ctx.bindings.command === cmd
     @test ctx.bindings.next === nothing
     # the same key again replaces, it does not stack
-    @test _ed_call(LK.pl_el_bind2_va, ld, _ed_terms(ld, "4711", "['^X', mycmd]")) == LK.FTRUE
+    @test _ed_call(LK.pl_el_bind2_va, ld, _ed_terms(ld, "4711", "['^X', mycmd]")) ==
+        LK.FTRUE
     @test ctx.bindings.next === nothing
     # a longer sequence is bound under its last byte; ESC is stripped
     @test _ed_call(LK.pl_el_bind2_va, ld, _ed_terms(ld, "4711", "['^[[200~', mycmd]")) ==
         LK.FTRUE
     @test ctx.bindings.ch == Int('~')
     # ESC before a control key: stripped, so the key itself is bound
-    @test _ed_call(LK.pl_el_bind2_va, ld, _ed_terms(ld, "4711", "['^[^X', mycmd]")) == LK.FTRUE
+    @test _ed_call(LK.pl_el_bind2_va, ld, _ed_terms(ld, "4711", "['^[^X', mycmd]")) ==
+        LK.FTRUE
     @test ctx.bindings.ch == 24
-    @test _ed_call(LK.pl_el_bind2_va, ld, _ed_terms(ld, "4711", "['^[[200~', mycmd]")) == LK.FTRUE
+    @test _ed_call(LK.pl_el_bind2_va, ld, _ed_terms(ld, "4711", "['^[[200~', mycmd]")) ==
+        LK.FTRUE
     # a command libedit4pl does not know adds no binding
-    @test _ed_call(LK.pl_el_bind2_va, ld, _ed_terms(ld, "4711", "['^A', 'ed-move-to-beg']")) ==
+    @test _ed_call(
+        LK.pl_el_bind2_va, ld, _ed_terms(ld, "4711", "['^A', 'ed-move-to-beg']")
+    ) ==
         LK.FTRUE
     @test ctx.bindings.ch == Int('~')
 

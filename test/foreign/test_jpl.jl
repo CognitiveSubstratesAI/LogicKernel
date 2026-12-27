@@ -19,8 +19,10 @@ end
 @testset "test_jpl: piece 1" begin
     # the slots of the JNI specification's function tables
     s = _JPLK.jni_env_slot
-    @test (s.FindClass, s.NewGlobalRef, s.NewString, s.NewObjectArray, s.RegisterNatives) == (6, 21, 163, 172, 215)
-    @test (_JPLK.jni_invoke_slot.AttachCurrentThread, _JPLK.jni_invoke_slot.GetEnv) == (4, 6)
+    @test (s.FindClass, s.NewGlobalRef, s.NewString, s.NewObjectArray, s.RegisterNatives) ==
+        (6, 21, 163, 172, 215)
+    @test (_JPLK.jni_invoke_slot.AttachCurrentThread, _JPLK.jni_invoke_slot.GetEnv) ==
+        (4, 6)
 
     out = UInt16[]
     _JPLK.utf16_put_jchar(out, 0xffff)

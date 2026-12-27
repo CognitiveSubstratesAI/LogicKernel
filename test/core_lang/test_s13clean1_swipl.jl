@@ -105,7 +105,12 @@ end
 @testset "PL_cleanup: the at_halt/1 hooks run last registered first, equal swipl's [2,1]" begin
     db = _cdb()
     for i in 1:2
-        _rcall(db, _rf("at_halt", _rf("assertz", _rf(":", _rs("user"), _rf("s13h", _rg(Int64(i)))))))
+        _rcall(
+            db,
+            _rf(
+                "at_halt", _rf("assertz", _rf(":", _rs("user"), _rf("s13h", _rg(Int64(i)))))
+            )
+        )
     end
     @test LK.PL_cleanup(db.gd, db.ld, 5 | _C_NOMEM) == LK.PL_CLEANUP_SUCCESS
     @test _ctexts(db, _rf("s13h", _rv(1))) == ["s13h(2)", "s13h(1)"]

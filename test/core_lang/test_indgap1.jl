@@ -199,7 +199,8 @@ end
         vd = [(bkb[1], vcat(val, bkb[2])), (bka[1], vcat(a_op, bka[2]))]
         codes = _ig_dict(ld, LK.B_FUNCTOR, bvoid, vd, bpop)
         @test _ig_run(ld, codes) === true
-        @test codes == _ig_dict(ld, LK.B_FUNCTOR, bvoid, bka[1] < bkb[1] ? reverse(vd) : vd, bpop)
+        @test codes ==
+            _ig_dict(ld, LK.B_FUNCTOR, bvoid, bka[1] < bkb[1] ? reverse(vd) : vd, bpop)
     end
     # B_RFUNCTOR with B_SMALLINT keys
     bi = [_ig_pair(1, _ig_ikey(8, LK.B_SMALLINT)), _ig_pair(2, _ig_ikey(4, LK.B_SMALLINT))]

@@ -3274,7 +3274,8 @@ function try_fast_condition!(ci::compileInfo, tc_or::Int)::Bool
             op == A_INTEGERW || op == A_MPZ || op == A_MPQ || op == A_DOUBLE ||
             op == A_ROUNDTOWARDS_A || op == A_ROUNDTOWARDS_V || op == A_FUNC0 ||
             op == A_FUNC1 || op == A_FUNC2 || op == A_FUNC || op == A_ADD || op == A_MUL ||
-            op == A_LT || op == A_LE || op == A_GT || op == A_GE || op == A_EQ || op == A_NE
+            op == A_LT || op == A_LE || op == A_GT || op == A_GE || op == A_EQ ||
+            op == A_NE
         ) || return false
         pc += 1 + codeTable(op).arguments                       # stepPC(pc)
     end
@@ -7198,9 +7199,11 @@ function decompileBodyNoShift!(
             di.pc -= 1
             break
         elseif op == I_EXIT
-        # break (out of upstream's switch): nothing
+            # break (out of upstream's switch): nothing
         else
-            sysError(ld, "Decompiler: unknown instruction in clause body: $(codeTable(op).name)")
+            sysError(
+                ld, "Decompiler: unknown instruction in clause body: $(codeTable(op).name)"
+            )
             return nothing
         end
     end
@@ -7819,7 +7822,7 @@ function skipArgs(
         if c == H_FUNCTOR || c == H_LIST || c == B_FUNCTOR || c == B_LIST
             nested += 1
         elseif c == H_RFUNCTOR || c == H_RLIST || c == B_RFUNCTOR || c == B_RLIST
-        # continue
+            # continue
         elseif c == H_POP || c == B_POP
             nested -= 1
             if nested == 0

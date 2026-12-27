@@ -19,20 +19,26 @@ function _pks_keys()
     dir = mktempdir()
     ssl_test_keys(dir)
     m = SslMake(_ssl_program("openssl"), dir)
-    _ssl_openssl(m, String[
-        "req", "-new", "-x509", "-key", "ec.key", "-out", "cert.pem", "-days", "1", "-subj", "/CN=localhost",
-    ])
+    _ssl_openssl(
+        m,
+        String[
+            "req", "-new", "-x509", "-key", "ec.key", "-out", "cert.pem", "-days", "1",
+            "-subj", "/CN=localhost"
+        ]
+    )
     return joinpath(dir, "cert.pem"), joinpath(dir, "ec.key")
 end
 
 const _PKS_KEYS = _pks_keys()
 
-_pks_ctx(method::Ptr{Cvoid}) = ccall((:SSL_CTX_new, LK.libssl), Ptr{Cvoid}, (Ptr{Cvoid},), method)
+_pks_ctx(method::Ptr{Cvoid}) =
+    ccall((:SSL_CTX_new, LK.libssl), Ptr{Cvoid}, (Ptr{Cvoid},), method)
 
 # a non-blocking local socket pair (AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK)
 function _pks_pair()
     fds = Cint[-1, -1]
-    @test ccall(:socketpair, Cint, (Cint, Cint, Cint, Ptr{Cint}), 1, 1 | 0o4000, 0, fds) == 0
+    @test ccall(:socketpair, Cint, (Cint, Cint, Cint, Ptr{Cint}), 1, 1 | 0o4000, 0, fds) ==
+        0
     return fds[1], fds[2]
 end
 
@@ -44,8 +50,12 @@ function _pks_ssl(ctx::Ptr{Cvoid}, fd::Cint)
     return ssl
 end
 
-_pks_raw_read(ssl, buf) = ccall((:SSL_read, LK.libssl), Cint, (Ptr{Cvoid}, Ptr{UInt8}, Cint), ssl, buf, length(buf))
-_pks_raw_write(ssl, buf) = ccall((:SSL_write, LK.libssl), Cint, (Ptr{Cvoid}, Ptr{UInt8}, Cint), ssl, buf, length(buf))
+_pks_raw_read(ssl, buf) = ccall(
+    (:SSL_read, LK.libssl), Cint, (Ptr{Cvoid}, Ptr{UInt8}, Cint), ssl, buf, length(buf)
+)
+_pks_raw_write(ssl, buf) = ccall(
+    (:SSL_write, LK.libssl), Cint, (Ptr{Cvoid}, Ptr{UInt8}, Cint), ssl, buf, length(buf)
+)
 _pks_handshake(ssl) = ccall((:SSL_do_handshake, LK.libssl), Cint, (Ptr{Cvoid},), ssl)
 
 function _pks_client(fd::Cint)
@@ -58,8 +68,22 @@ end
 function _pks_server(fd::Cint)
     cert, key = _PKS_KEYS
     ctx = _pks_ctx(ccall((:TLS_server_method, LK.libssl), Ptr{Cvoid}, ()))
-    @test ccall((:SSL_CTX_use_certificate_file, LK.libssl), Cint, (Ptr{Cvoid}, Cstring, Cint), ctx, cert, 1) == 1
-    @test ccall((:SSL_CTX_use_PrivateKey_file, LK.libssl), Cint, (Ptr{Cvoid}, Cstring, Cint), ctx, key, 1) == 1
+    @test ccall(
+        (:SSL_CTX_use_certificate_file, LK.libssl),
+        Cint,
+        (Ptr{Cvoid}, Cstring, Cint),
+        ctx,
+        cert,
+        1
+    ) == 1
+    @test ccall(
+        (:SSL_CTX_use_PrivateKey_file, LK.libssl),
+        Cint,
+        (Ptr{Cvoid}, Cstring, Cint),
+        ctx,
+        key,
+        1
+    ) == 1
     ssl = _pks_ssl(ctx, fd)
     ccall((:SSL_set_accept_state, LK.libssl), Cvoid, (Ptr{Cvoid},), ssl)
     return ctx, ssl
@@ -185,7 +209,8 @@ end
     cctx, client = _pks_client(cfd)
     @test _pks_handshake(client) == -1                      # the hello is written, no answer yet
     junk = Vector{UInt8}("HTTP/1.0 400 Bad Request\r\n\r\n")
-    @test ccall(:write, Cssize_t, (Cint, Ptr{UInt8}, Csize_t), sfd, junk, length(junk)) == length(junk)
+    @test ccall(:write, Cssize_t, (Cint, Ptr{UInt8}, Csize_t), sfd, junk, length(junk)) ==
+        length(junk)
     n = Int(_pks_handshake(client))
     @test n == -1
     instance = LK.PL_SSL_INSTANCE{_PKS}(

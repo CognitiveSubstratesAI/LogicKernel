@@ -276,7 +276,8 @@ end
     @test LK.raiseSignal(ld, LK.SIG_GC)
     handled, want = _handled_signals_exact(ld, () -> LK.PL_handle_signals(ld))
     @test handled == want && handled >= 1
-    @test (@atomic ld.gc.sig_pending) == 0 && ((@atomic :monotonic ld.alerted) & LK.ALERT_SIGNAL) == 0
+    @test (@atomic ld.gc.sig_pending) == 0 &&
+        ((@atomic :monotonic ld.alerted) & LK.ALERT_SIGNAL) == 0
     @test Int(ld.gc.stats.totals.collections) == c0 + 2
     # G1C-S3 (D-0994): garbageCollect's own PL_clearsig(SIG_GC) (src/pl-gcdriver.jl:409) recomputes `alerted`, so the SIG_GC rows above cannot
     # see handleSignals' `if ( done ) updateAlerted(LD)`. The signals whose handler clears nothing can: (a) the LAST pending signal served ->
@@ -535,7 +536,14 @@ function _a_query(path::String, name::String, raise_at::Int, nsol::Int)
     for i in 1:nsol
         i == raise_at && LK.raiseSignal(ld, LK.SIG_GC)
         rc = LK.PL_next_solution(gd, ld, qid)
-        push!(out, (Int(rc), (@atomic ld.gc.sig_pending), Int(ld.gc.stats.totals.collections) - c0))
+        push!(
+            out,
+            (
+                Int(rc),
+                (@atomic ld.gc.sig_pending),
+                Int(ld.gc.stats.totals.collections) - c0
+            )
+        )
     end
     LK.PL_close_query(ld, qid)
     LK.PL_close_foreign_frame(ld, fid)

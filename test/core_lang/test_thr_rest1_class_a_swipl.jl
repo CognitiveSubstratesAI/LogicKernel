@@ -218,8 +218,18 @@ end
     @test _ok(gd, ld, ts(_rs("main"), _rs("errors"), _rg(ld.statistics.errors)))
     # swipl: a blob is an atom and no key: domain_error(statistics_key,<stream>(..)); no lock stays held
     blob = LK._blob_term!(gd.atoms, gd.atom_symbols, _R, info.symbol)
-    @test _err(gd, ld, ts(_rs("main"), blob, _vv()), _rf("domain_error", _rs("statistics_key"), blob))
-    @test _err(gd, ld, ts(_rs("r03w"), blob, _vv()), _rf("domain_error", _rs("statistics_key"), blob))
+    @test _err(
+        gd,
+        ld,
+        ts(_rs("main"), blob, _vv()),
+        _rf("domain_error", _rs("statistics_key"), blob)
+    )
+    @test _err(
+        gd,
+        ld,
+        ts(_rs("r03w"), blob, _vv()),
+        _rf("domain_error", _rs("statistics_key"), blob)
+    )
     @test !LK.holdsLock(gd, LK.L_THREAD)
     # an engine that is on no thread has no user time (pl-thread.c:7520: has_tid)
     info.has_tid = false
