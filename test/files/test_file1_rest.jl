@@ -154,7 +154,8 @@ end
     gd = LK.PL_global_data{_TL}()
     ld = LK.PL_local_data{_TL}(gd)
     for i in (LK.SNO_USER_INPUT, LK.SNO_USER_OUTPUT, LK.SNO_USER_ERROR)
-        @test LK.isConsoleStream(ld, ld.IO_streams[i + 1]) === (Sys.iswindows() && i != LK.SNO_USER_INPUT)
+        @test LK.isConsoleStream(ld, ld.IO_streams[i + 1]) ===
+            (Sys.iswindows() && i != LK.SNO_USER_INPUT)
     end
 end
 

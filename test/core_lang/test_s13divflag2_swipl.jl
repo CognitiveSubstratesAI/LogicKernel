@@ -11,14 +11,21 @@ include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 include(joinpath(@__DIR__, "..", "fatal_seam.jl"))      # `fatal_text`: the process end, behind the halt seam
 
 const _DF2 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
-const _DF2_SWIPL = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
+const _DF2_SWIPL =
+    get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
 const _DF2_FLAGS = ("file_name_case_handling", "xpce", "shared_table_space")
 
 # the options, and swipl's values of `_DF2_FLAGS` after them (`none`: the flag does not exist)
 const _DF2_ROWS = [
     (String[], ["case_sensitive", "none", "1073741824"]),
-    (["-Dfile_name_case_handling=case_insensitive"], ["case_insensitive", "none", "1073741824"]),
-    (["-Dfile_name_case_handling=case_preserving"], ["case_preserving", "none", "1073741824"]),
+    (
+        ["-Dfile_name_case_handling=case_insensitive"],
+        ["case_insensitive", "none", "1073741824"]
+    ),
+    (
+        ["-Dfile_name_case_handling=case_preserving"],
+        ["case_preserving", "none", "1073741824"]
+    ),
     # a repeated define: the last one wins; `-D name=value` in two arguments
     (
         [
@@ -48,7 +55,9 @@ function df2_start(opts::Vector{String})
     for sno in (LK.SNO_USER_INPUT, LK.SNO_USER_OUTPUT, LK.SNO_USER_ERROR)
         LK.set_standard_stream!(ld, sno, IOBuffer())
     end
-    ok = LK.PL_initialise!(gd, ld, vcat(["swipl", "-f", "none", "-F", "none"], opts, ["-t", "halt"]))
+    ok = LK.PL_initialise!(
+        gd, ld, vcat(["swipl", "-f", "none", "-F", "none"], opts, ["-t", "halt"])
+    )
     return gd, ld, ok
 end
 
@@ -61,7 +70,9 @@ end
         @test LK.truePrologFlag(ld, LK.PLFLAG_FILE_CASE) == (want[1] == "case_sensitive")
         @test LK._current_file_name_case_handling(gd) == want[1]
         # the flag stays read-only
-        @test (LK.current_prolog_flag(gd, "file_name_case_handling").flags & LK.FF_READONLY) != 0
+        @test (
+            LK.current_prolog_flag(gd, "file_name_case_handling").flags & LK.FF_READONLY
+        ) != 0
     end
 end
 

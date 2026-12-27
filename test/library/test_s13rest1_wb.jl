@@ -16,7 +16,8 @@ const _R1 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}}
     w = LK.init_buf(UInt32[1])
     @test isempty(w)
     @test LK.add_char_bufW(w, 0x1f600) && LK.add_str_bufW(w, "&#9;")
-    @test w == UInt32[0x1f600, UInt32('&'), UInt32('#'), UInt32('9'), UInt32(';')] && LK.used_buf(w) == 20
+    @test w == UInt32[0x1f600, UInt32('&'), UInt32('#'), UInt32('9'), UInt32(';')] &&
+        LK.used_buf(w) == 20
     # redis4pl.c
     cb = UInt8[]
     @test LK.add_byte_charbuf(cb, 0x141) && cb == UInt8[0x41]       # *cb->here++ = c: a char
@@ -29,7 +30,8 @@ const _R1 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}}
     @test LK.get_wchar(UInt32[65, 0x1f600], 2) == (3, 0x1f600)
     # ntriples.c, turtle.c
     for (init, add, size) in (
-        (LK.nt_initBuf, LK.nt_addBuf, LK.nt_bufSize), (LK.ttl_initBuf, LK.ttl_addBuf, LK.ttl_bufSize)
+        (LK.nt_initBuf, LK.nt_addBuf, LK.nt_bufSize),
+        (LK.ttl_initBuf, LK.ttl_addBuf, LK.ttl_bufSize)
     )
         s = UInt32[7]
         init(s)
@@ -42,7 +44,8 @@ end
     gd = LK.PL_global_data{_R1}()
     ld = LK.PL_local_data{_R1}(gd)
     eb = Vector{UInt8}[]
-    @test LK.add_ecbuf(eb, Vector{UInt8}("A=1")) && LK.add_ecbuf(eb, Vector{UInt8}("B=")) && length(eb) == 2
+    @test LK.add_ecbuf(eb, Vector{UInt8}("A=1")) && LK.add_ecbuf(eb, Vector{UInt8}("B=")) &&
+        length(eb) == 2
     t1 = LK.PL_new_term_ref(ld)
     @test LK.ensure_stack_resources(ld, 10)
     @test LK.PL_new_term_ref(ld) == t1 + 1                          # PL_discard_foreign_frame: the references are gone
@@ -51,7 +54,8 @@ end
     LK.uninstall_time(gd, ld)
     @test @atomic gd.time_schedule.stop
     @test LK.nbio_debug(5) == 0 && LK.nbio_debug(-1) == 5 && LK.nbio_debug(0) == 5
-    @test LK.nbio_init("socket") && LK.nbio_cleanup() == 0 && LK.uninstall_socket() === nothing
+    @test LK.nbio_init("socket") && LK.nbio_cleanup() == 0 &&
+        LK.uninstall_socket() === nothing
     @test LK.uninstall_bdb4pl(gd, ld) === nothing                   # no default environment was opened
 end
 
@@ -80,7 +84,9 @@ end
         @test LK.nbio_bind(ld, master, addr) == 0
         @test LK.nbio_listen(ld, master, 5) == 0
         len = Ref{Cuint}(16)
-        @test ccall(:getsockname, Cint, (Cint, Ptr{UInt8}, Ref{Cuint}), master.socket, addr, len) == 0
+        @test ccall(
+            :getsockname, Cint, (Cint, Ptr{UInt8}, Ref{Cuint}), master.socket, addr, len
+        ) == 0
         client = LK.nbio_socket(ld, LK.AF_INET, LK.SOCK_STREAM, Cint(0))
         push!(want, "[$me]: allocSocket($(client.socket)) --> $(hex(client.id))")
         @test LK.nbio_connect(ld, client, addr) == 0

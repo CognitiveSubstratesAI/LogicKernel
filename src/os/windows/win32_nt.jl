@@ -167,16 +167,19 @@ _win32_lo(t::UInt64)::UInt32 = t % UInt32
     end
 
     "`SetConsoleCtrlHandler(handler, add)`; C_NULL is the NULL handler."
-    win32_set_console_ctrl_handler(handler::Ptr{Cvoid}, add::Bool)::Bool = ccall(
-        (:SetConsoleCtrlHandler, "kernel32"), stdcall, WIN_BOOL, (Ptr{Cvoid}, WIN_BOOL),
-        handler, add
-    ) != 0
+    win32_set_console_ctrl_handler(handler::Ptr{Cvoid}, add::Bool)::Bool =
+        ccall(
+            (:SetConsoleCtrlHandler, "kernel32"), stdcall, WIN_BOOL, (Ptr{Cvoid}, WIN_BOOL),
+            handler, add
+        ) != 0
 
     "`SetHandleInformation(h, mask, flags)`."
-    win32_set_handle_information(h::Ptr{Cvoid}, mask::UInt32, flags::UInt32)::Bool = ccall(
-        (:SetHandleInformation, "kernel32"), stdcall, WIN_BOOL, (Ptr{Cvoid}, UInt32, UInt32),
-        h, mask, flags
-    ) != 0
+    win32_set_handle_information(h::Ptr{Cvoid}, mask::UInt32, flags::UInt32)::Bool =
+        ccall(
+            (:SetHandleInformation, "kernel32"), stdcall, WIN_BOOL,
+            (Ptr{Cvoid}, UInt32, UInt32),
+            h, mask, flags
+        ) != 0
 
     """
         win32_create_process(wcmd, inherit, flags, startup)
@@ -192,7 +195,8 @@ _win32_lo(t::UInt64)::UInt32 = t % UInt32
         rval = ccall(
             (:CreateProcessW, "kernel32"), stdcall, WIN_BOOL,
             (
-                Ptr{UInt16}, Ptr{UInt16}, Ptr{Cvoid}, Ptr{Cvoid}, WIN_BOOL, UInt32, Ptr{Cvoid},
+                Ptr{UInt16}, Ptr{UInt16}, Ptr{Cvoid}, Ptr{Cvoid}, WIN_BOOL, UInt32,
+                Ptr{Cvoid},
                 Ptr{UInt16}, Ref{WIN32_STARTUPINFOEXW}, Ref{WIN32_PROCESS_INFORMATION}
             ),
             C_NULL, wcmd, C_NULL, C_NULL, inherit, flags, C_NULL, C_NULL, si, info
@@ -205,7 +209,8 @@ _win32_lo(t::UInt64)::UInt32 = t % UInt32
     function win32_get_exit_code(h::Ptr{Cvoid})::Union{Nothing, Int}
         code = Ref{UInt32}(0)
         rc = ccall(
-            (:GetExitCodeProcess, "kernel32"), stdcall, WIN_BOOL, (Ptr{Cvoid}, Ptr{UInt32}), h,
+            (:GetExitCodeProcess, "kernel32"), stdcall, WIN_BOOL, (Ptr{Cvoid}, Ptr{UInt32}),
+            h,
             code
         )
         return rc == 0 ? nothing : Int(code[] % Int32)
@@ -245,7 +250,8 @@ _win32_lo(t::UInt64)::UInt32 = t % UInt32
     "`DeleteProcThreadAttributeList(list)`."
     function win32_delete_attribute_list(list::Ptr{Cvoid})::Nothing
         ccall(
-            (:DeleteProcThreadAttributeList, "kernel32"), stdcall, Cvoid, (Ptr{Cvoid},), list
+            (:DeleteProcThreadAttributeList, "kernel32"), stdcall, Cvoid, (Ptr{Cvoid},),
+            list
         )
         return nothing
     end
@@ -329,7 +335,9 @@ _win32_lo(t::UInt64)::UInt32 = t % UInt32
             win32_get_current_process(), created, exited, kernel, user
         )
         rc == 0 && return nothing
-        return (_win32_hi(kernel[]), _win32_lo(kernel[]), _win32_hi(user[]), _win32_lo(user[]))
+        return (
+            _win32_hi(kernel[]), _win32_lo(kernel[]), _win32_hi(user[]), _win32_lo(user[])
+        )
     end
 
     "`GetSystemInfo(&si)`: `si.dwNumberOfProcessors`."
@@ -363,7 +371,8 @@ _win32_lo(t::UInt64)::UInt32 = t % UInt32
 
     "`GetProcAddress(hmod, name)`: the entry point, C_NULL without one."
     win32_get_proc_address(hmod::Ptr{Cvoid}, name::String)::Ptr{Cvoid} = ccall(
-        (:GetProcAddress, "kernel32"), stdcall, Ptr{Cvoid}, (Ptr{Cvoid}, Cstring), hmod, name
+        (:GetProcAddress, "kernel32"), stdcall, Ptr{Cvoid}, (Ptr{Cvoid}, Cstring), hmod,
+        name
     )
 
     "`LoadLibraryExW(path, NULL, flags)`: the module, or `nothing`."
@@ -468,7 +477,8 @@ _win32_lo(t::UInt64)::UInt32 = t % UInt32
         tmp = Ref{Ptr{Cvoid}}(C_NULL)
         rval = ccall(
             (:RegOpenKeyExW, "advapi32"), stdcall, Int32,
-            (Ptr{Cvoid}, Ptr{UInt16}, UInt32, UInt32, Ptr{Ptr{Cvoid}}), key, _win32_z(name), 0,
+            (Ptr{Cvoid}, Ptr{UInt16}, UInt32, UInt32, Ptr{Ptr{Cvoid}}), key, _win32_z(name),
+            0,
             WIN32_KEY_READ, tmp
         )
         return rval == 0 ? tmp[] : nothing

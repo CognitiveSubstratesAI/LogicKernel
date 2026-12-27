@@ -163,7 +163,8 @@ function _nt_on(f, n::Int)::Int
         f()
     end
     task.sticky = true
-    ccall(:jl_set_task_tid, Cint, (Any, Cint), task, n - 1) == 1 || error("the task was not placed")
+    ccall(:jl_set_task_tid, Cint, (Any, Cint), task, n - 1) == 1 ||
+        error("the task was not placed")
     schedule(task)
     wait(task)
     return os[]

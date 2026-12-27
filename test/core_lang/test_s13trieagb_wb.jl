@@ -86,7 +86,9 @@ end
         first, other = LK.trie_create(_TT), LK.trie_create(_TT)
         @test LK.install_shared_table(gd, variants, nid, first, ld) === first
         @test _tb_refs(ld, first.symbol) == 1           # the variant node holds it
-        got = _tb_run(l -> LK.install_shared_table(gd, variants, nid, other, l), ld, with_ld)
+        got = _tb_run(
+            l -> LK.install_shared_table(gd, variants, nid, other, l), ld, with_ld
+        )
         @test _tb_refs(ld, first.symbol) == 1
         @test _tb_refs(ld, other.symbol) == 0
         @test got == (with_ld ? other.symbol : 0)

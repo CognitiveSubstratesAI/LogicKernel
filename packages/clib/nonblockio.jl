@@ -158,7 +158,9 @@ end
 function closeSocket(s::plsocket, ld::Union{Nothing, PL_local_data}=nothing)::Int
     _nbio_dprintf(ld, 2, "Closing %p (%zd)\n", s.id, Int(s.socket))
     if !is_nbio_socket(s)                                       # s->magic != PLSOCK_MAGIC
-        _nbio_dprintf(ld, 1, "OOPS: closeSocket(%p) s->magic = %d\n", s.id, Int(PLSOCK_CMAGIC))
+        _nbio_dprintf(
+            ld, 1, "OOPS: closeSocket(%p) s->magic = %d\n", s.id, Int(PLSOCK_CMAGIC)
+        )
         Libc.errno(EINVAL)
         return -1
     end
@@ -524,7 +526,9 @@ function nbio_connect(ld::PL_local_data, s::plsocket, addr::Vector{UInt8})::Int
     while true
         fd = s.socket
         # connect(socket->socket, serv_addr, addrlen)
-        rc = @ccall gc_safe = true connect(fd::Cint, addr::Ptr{UInt8}, length(addr)::Cuint)::Cint
+        rc = @ccall gc_safe = true connect(
+            fd::Cint, addr::Ptr{UInt8}, length(addr)::Cuint
+        )::Cint
         if rc != 0
             err = Int(Libc.errno())
             if need_retry(ld, err)
@@ -555,10 +559,13 @@ function nbio_accept(
             Serror(ld), "[%d] calling accept(%d)\n", PL_thread_self(ld), Int(fd)
         )
         # accept(master->socket, addr, addrlen)
-        slave = @ccall gc_safe = true accept(fd::Cint, addr::Ptr{UInt8}, len::Ref{Cuint})::Cint
+        slave = @ccall gc_safe = true accept(
+            fd::Cint, addr::Ptr{UInt8}, len::Ref{Cuint}
+        )::Cint
         err = Int(Libc.errno())
         NBIO_DEBUGGING[] >= 3 && Sdprintf(
-            Serror(ld), "[%d] accept(%d) --> %d\n", PL_thread_self(ld), Int(fd), Int(slave)
+            Serror(ld), "[%d] accept(%d) --> %d\n", PL_thread_self(ld), Int(fd),
+            Int(slave)
         )
         if slave == -1
             need_retry(ld, err) && continue
@@ -651,7 +658,8 @@ function nbio_close_input(s::plsocket, ld::Union{Nothing, PL_local_data}=nothing
     end
     rc = 0
     ld === nothing || _nbio_dprintf(
-        ld, 2, "[%d]: nbio_close_input(%p, flags=0x%x)\n", PL_thread_self(ld), s.id, s.flags
+        ld, 2, "[%d]: nbio_close_input(%p, flags=0x%x)\n", PL_thread_self(ld), s.id,
+        s.flags
     )
     if (s.flags & PLSOCK_INSTREAM) != 0
         s.flags &= ~PLSOCK_INSTREAM
@@ -672,7 +680,8 @@ function nbio_close_output(s::plsocket, ld::Union{Nothing, PL_local_data}=nothin
     end
     rc = 0
     ld === nothing || _nbio_dprintf(
-        ld, 2, "[%d]: nbio_close_output(%p, flags=0x%x)\n", PL_thread_self(ld), s.id, s.flags
+        ld, 2, "[%d]: nbio_close_output(%p, flags=0x%x)\n", PL_thread_self(ld), s.id,
+        s.flags
     )
     if (s.flags & PLSOCK_OUTSTREAM) != 0
         s.flags &= ~PLSOCK_OUTSTREAM

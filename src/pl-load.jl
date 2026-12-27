@@ -403,7 +403,7 @@ function pl_close_shared_object1_va(
     gd = _query_gd(ld)
     e = find_dl_entry(gd, ld, A1)
     if e !== nothing && e.dlhandle != C_NULL
-        e.dlhandle == _DL_STATIC_JPL && (e.dlhandle = C_NULL; return FTRUE)   # DIVERGES: nothing was opened
+        e.dlhandle == _DL_STATIC_JPL && (e.dlhandle=C_NULL; return FTRUE)   # DIVERGES: nothing was opened
         blocked_unload_shared_objects(gd) || PL_dlclose(e.dlhandle)
         e.dlhandle = C_NULL
         return FTRUE

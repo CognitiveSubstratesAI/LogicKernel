@@ -22,13 +22,16 @@ function _ji_find_class(env::Ptr{Cvoid}, name::Ptr{UInt8})::Ptr{Cvoid}
 end
 _ji_global(env::Ptr{Cvoid}, obj::Ptr{Cvoid})::Ptr{Cvoid} = obj
 _ji_delete(env::Ptr{Cvoid}, obj::Ptr{Cvoid})::Cvoid = nothing
-_ji_array(env::Ptr{Cvoid}, n::Int32, class::Ptr{Cvoid}, init::Ptr{Cvoid})::Ptr{Cvoid} = Ptr{Cvoid}(0x200 + n)
+_ji_array(env::Ptr{Cvoid}, n::Int32, class::Ptr{Cvoid}, init::Ptr{Cvoid})::Ptr{Cvoid} =
+    Ptr{Cvoid}(0x200 + n)
 _ji_string(env::Ptr{Cvoid}, s::Ptr{UInt8})::Ptr{Cvoid} = Ptr{Cvoid}(0x300)
 function _ji_store(env::Ptr{Cvoid}, a::Ptr{Cvoid}, i::Int32, v::Ptr{Cvoid})::Cvoid
     push!(_ji_stores, i)
     return nothing
 end
-function _ji_field(env::Ptr{Cvoid}, class::Ptr{Cvoid}, name::Ptr{UInt8}, sig::Ptr{UInt8})::Ptr{Cvoid}
+function _ji_field(
+    env::Ptr{Cvoid}, class::Ptr{Cvoid}, name::Ptr{UInt8}, sig::Ptr{UInt8}
+)::Ptr{Cvoid}
     push!(_ji_sigs, unsafe_string(sig))
     return Ptr{Cvoid}(0x400)
 end
@@ -45,10 +48,16 @@ function _ji_table()
     t[s.FindClass + 1] = @cfunction(_ji_find_class, Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{UInt8}))
     t[s.NewGlobalRef + 1] = @cfunction(_ji_global, Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{Cvoid}))
     t[s.DeleteLocalRef + 1] = @cfunction(_ji_delete, Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}))
-    t[s.NewObjectArray + 1] = @cfunction(_ji_array, Ptr{Cvoid}, (Ptr{Cvoid}, Int32, Ptr{Cvoid}, Ptr{Cvoid}))
+    t[s.NewObjectArray + 1] = @cfunction(
+        _ji_array, Ptr{Cvoid}, (Ptr{Cvoid}, Int32, Ptr{Cvoid}, Ptr{Cvoid})
+    )
     t[s.NewStringUTF + 1] = @cfunction(_ji_string, Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{UInt8}))
-    t[s.SetObjectArrayElement + 1] = @cfunction(_ji_store, Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}, Int32, Ptr{Cvoid}))
-    t[s.GetFieldID + 1] = @cfunction(_ji_field, Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{UInt8}, Ptr{UInt8}))
+    t[s.SetObjectArrayElement + 1] = @cfunction(
+        _ji_store, Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}, Int32, Ptr{Cvoid})
+    )
+    t[s.GetFieldID + 1] = @cfunction(
+        _ji_field, Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{UInt8}, Ptr{UInt8})
+    )
     t[s.ThrowNew + 1] = @cfunction(_ji_throw, Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{UInt8}))
     t[s.GetArrayLength + 1] = @cfunction(_ji_array_length, Int32, (Ptr{Cvoid}, Ptr{Cvoid}))
     return t
@@ -70,10 +79,12 @@ end
         @test _JIK.jpl_ensure_jpl_init(st, env)
         @test st.jpl_status == _JIK.JPL_INIT_PVM_MAYBE
         @test length(_ji_classes) == 18
-        @test _ji_classes[1:3] == ["java/lang/String", "org/jpl7/JPLException", "org/jpl7/fli/term_t"]
+        @test _ji_classes[1:3] ==
+            ["java/lang/String", "org/jpl7/JPLException", "org/jpl7/fli/term_t"]
         @test _ji_classes[end] == "org/jpl7/fli/BooleanHolder"
         @test _ji_stores == [0, 1, 2, 3]
-        @test _ji_sigs == ["J", "J", "I", "J", "D", "Ljava/lang/String;", "Ljava/lang/Object;", "Z"]
+        @test _ji_sigs ==
+            ["J", "J", "I", "J", "D", "Ljava/lang/String;", "Ljava/lang/Object;", "Z"]
         @test st.pvm_dia == Ptr{Cvoid}(0x204)
         @test st.jBooleanHolder_c != C_NULL
         @test _JIK.jpl_do_jpl_init(st, env)             # already attempted: skipped
@@ -82,19 +93,31 @@ end
         st = _ji_reset("org/jpl7/fli/atom_t")
         @test !_JIK.jpl_do_jpl_init(st, env)
         @test st.jpl_status == _JIK.JPL_INIT_JPL_FAILED
-        @test _ji_thrown == ["jpl_do_jpl_init(): failed to find org.jpl7.* or org.jpl7.fli.* classes"]
+        @test _ji_thrown ==
+            ["jpl_do_jpl_init(): failed to find org.jpl7.* or org.jpl7.fli.* classes"]
         @test _ji_classes[end] == "org/jpl7/fli/atom_t"
 
         st = _ji_reset("java/lang/String")
         @test !_JIK.jpl_do_jpl_init(st, env)
-        @test _ji_thrown == ["jpl_do_jpl_init(): failed to find java.lang.String or create String[] pvm_dia"]
+        @test _ji_thrown == [
+            "jpl_do_jpl_init(): failed to find java.lang.String or create String[] pvm_dia"
+        ]
 
         T = lk_term_type(Int)
         ld = _JIK.PL_local_data{T}(_JIK.PL_global_data{T}())
         for (status, message) in (
-            (_JIK.JPL_INIT_RAW, "jpl_test_pvm_init(): called while jpl_status == JPL_INIT_RAW"),
-            (_JIK.JPL_INIT_JPL_FAILED, "jpl_test_pvm_init(): initialisation has already failed"),
-            (_JIK.JPL_INIT_PVM_FAILED, "jpl_test_pvm_init(): initialisation has already failed"),
+            (
+                _JIK.JPL_INIT_RAW,
+                "jpl_test_pvm_init(): called while jpl_status == JPL_INIT_RAW"
+            ),
+            (
+                _JIK.JPL_INIT_JPL_FAILED,
+                "jpl_test_pvm_init(): initialisation has already failed"
+            ),
+            (
+                _JIK.JPL_INIT_PVM_FAILED,
+                "jpl_test_pvm_init(): initialisation has already failed"
+            ),
             (999, "jpl_test_pvm_init(): unknown jpl_status value")
         )
             st = _ji_reset()
@@ -113,10 +136,15 @@ end
         @test _JIK.jpl_ensure_pvm_init(st, ld, env)
 
         @test !_JIK.jpl_do_pvm_init(st, ld, env)        # status is not PVM_MAYBE
-        @test _ji_thrown == ["jpl_do_pvm_init(): called while jpl_status != JPL_INIT_PVM_MAYBE"]
+        @test _ji_thrown ==
+            ["jpl_do_pvm_init(): called while jpl_status != JPL_INIT_PVM_MAYBE"]
         for (dia, n, message) in (
             (C_NULL, 0, "jpl_do_pvm_init(): pvm_dia == NULL"),
-            (Ptr{Cvoid}(0x200), 0, "jpl_do_pvm_init(): there are fewer than 1 default init args")
+            (
+                Ptr{Cvoid}(0x200),
+                0,
+                "jpl_do_pvm_init(): there are fewer than 1 default init args"
+            )
         )
             st = _ji_reset()
             st.jpl_status = _JIK.JPL_INIT_PVM_MAYBE
@@ -140,7 +168,9 @@ end
     ld = _JIK.PL_local_data{T}(_JIK.PL_global_data{T}())
     st = ld.GD.jpl
     table = fill(C_NULL, 8)
-    table[_JIK.jni_invoke_slot.GetEnv + 1] = @cfunction(_ji_get_env, Cint, (Ptr{Cvoid}, Ptr{Ptr{Cvoid}}, Cint))
+    table[_JIK.jni_invoke_slot.GetEnv + 1] = @cfunction(
+        _ji_get_env, Cint, (Ptr{Cvoid}, Ptr{Ptr{Cvoid}}, Cint)
+    )
     cell = [pointer(table)]
     GC.@preserve table cell begin
         st.jvm = Ptr{Cvoid}(pointer(cell))

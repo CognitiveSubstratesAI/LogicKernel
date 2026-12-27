@@ -237,7 +237,14 @@ function run_term_conformance(
         @testset "mk_text_blob: the text of an atom, the identity of its handle" begin
             tb(h, n) = mk_text_blob(T, UInt64(h), n)::T
             top = (UInt64(1) << 45) - 1
-            for n in (:foo, Symbol(""), Symbol("[]"), Symbol("[|]"), Symbol("é"), Symbol("\U0001D11E"))
+            for n in (
+                :foo,
+                Symbol(""),
+                Symbol("[]"),
+                Symbol("[|]"),
+                Symbol("é"),
+                Symbol("\U0001D11E")
+            )
                 a = mk_sym(T, n)
                 for h in (UInt64(0), UInt64(1), UInt64(4), UInt64(0xab87), top)
                     b = tb(h, n)
@@ -267,7 +274,8 @@ function run_term_conformance(
             @test is_text_blob(child(f, 2)) && text_blob_handle(child(f, 2)) == 5
             @test !is_text_blob(child(ex(sy(:f), sy(:a)), 2))
             g = ex(tb(6, :g), sy(:a))
-            @test is_text_blob(child(g, 1)) && text_blob_handle(child(g, 1)) == 6 && sym_text(child(g, 1)) == "g"
+            @test is_text_blob(child(g, 1)) && text_blob_handle(child(g, 1)) == 6 &&
+                sym_text(child(g, 1)) == "g"
         end
 
         @testset "is_text_blob, has_blob_handle and the two handles: each symbol kind answers for itself" begin
@@ -282,8 +290,10 @@ function run_term_conformance(
                 @test_throws ArgumentError f(t)
             end
             @test_throws ArgumentError text_blob_handle(b)
-            others = (sy(:a), sy(Symbol("")), mk_nil(T), mk_reserved_symbol(T, :dict), gn(1), gn(4), gn(1.5), gn("a"),
-                mk_var(T, UInt64(4)), mk_var(T, UInt64(12)), ex(), ex(sy(:f), t), ex(t, sy(:a)))
+            others = (sy(:a), sy(Symbol("")), mk_nil(T), mk_reserved_symbol(T, :dict),
+                gn(1), gn(4), gn(1.5), gn("a"),
+                mk_var(T, UInt64(4)), mk_var(T, UInt64(12)), ex(), ex(sy(:f), t),
+                ex(t, sy(:a)))
             for x in others
                 @test !is_text_blob(x)::Bool && !hh(x)
                 @test_throws ArgumentError text_blob_handle(x)

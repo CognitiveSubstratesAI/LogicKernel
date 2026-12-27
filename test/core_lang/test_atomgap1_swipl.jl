@@ -178,7 +178,8 @@ end
     @atomic a.references = UInt32(1) | LK.ATOM_RESERVED_REFERENCE        # a count of 1, not valid
     @test _ag_stderr(() -> r[] = LK.unregister_atom(atoms, a)) ==
         "OOPS: PL_unregister_atom('ag_oops'): invalid atom\n"
-    @test (@atomic a.references) == LK.ATOM_RESERVED_REFERENCE && (@atomic atoms.unregistered) == 1 &&
+    @test (@atomic a.references) == LK.ATOM_RESERVED_REFERENCE &&
+        (@atomic atoms.unregistered) == 1 &&
         r[] === false
     @atomic atoms.unregistered = 0
     @atomic a.references = _AG_VR                                         # valid, no reference left: the count goes below 0

@@ -76,7 +76,7 @@ end
     @test LK.PL_put_atom(ld, t, lk_sym(T, :a))
     @test LK.get_iri_ex(ld, db, t) == _rdfrw_word(ld, "a")
     @test LK.get_iri_ex(ld, db, _rdfrw_colon(ld, "ex", "a")) ==
-          _rdfrw_word(ld, "http://example.org/a")
+        _rdfrw_word(ld, "http://example.org/a")
     @test _rdfrw_ball(ld) == ""
     @test LK.PL_put_integer(ld, t, 3)
     @test LK.get_iri_ex(ld, db, t) === nothing
@@ -95,7 +95,7 @@ end
     @test LK.PL_put_atom(ld, t, lk_sym(T, :a))
     @test LK.get_resource_or_var_ex(ld, db, t) == _rdfrw_word(ld, "a")
     @test LK.get_resource_or_var_ex(ld, db, _rdfrw_colon(ld, "ex", "a")) ==
-          _rdfrw_word(ld, "http://example.org/a")
+        _rdfrw_word(ld, "http://example.org/a")
     lit = LK.PL_new_term_ref(ld)
     @test LK.PL_cons_functor(ld, lit, LK._err_functor(ld, :literal, 1), t)
     @test LK.get_resource_or_var_ex(ld, db, lit) === nothing    # fails, no error

@@ -56,7 +56,9 @@ end
 
 # ORIGINAL: `domark`'s report, out of line: its text is built nowhere else.
 @noinline function _gc_marked_twice(ld::PL_local_data, a::Int, w::word)::Union{}
-    sysError_noreturn(ld, "marked twice: $a (*= 0x$(string(w; base=16))), gTop = $(ld.gTop)")
+    sysError_noreturn(
+        ld, "marked twice: $a (*= 0x$(string(w; base=16))), gTop = $(ld.gTop)"
+    )
 end
 
 # PORT: pl-gc.c domark

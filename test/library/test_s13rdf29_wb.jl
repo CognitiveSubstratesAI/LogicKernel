@@ -208,7 +208,7 @@ end
     @test db.queries.thread_max == 7
     @test ti[1].queries.tr_gen_base == LK.RDF_GEN_TBASE + 5 * LK.RDF_GEN_TNEST
     @test ti[1].queries.tr_gen_max ==
-          ti[1].queries.tr_gen_base + LK.RDF_GEN_TNEST - 1
+        ti[1].queries.tr_gen_base + LK.RDF_GEN_TNEST - 1
 
     qs = ti[5].queries
     qs.top = 1

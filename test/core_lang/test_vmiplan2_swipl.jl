@@ -69,13 +69,16 @@ end
         @test n in LK.VMI_RUN
     end
     ci = LK.codeTable(LK.I_NOP)
-    @test LK.I_NOP == LK.code(1) && ci.name === :I_NOP && ci.arguments == 0 && :I_NOP in LK.VMI_RUN
+    @test LK.I_NOP == LK.code(1) && ci.name === :I_NOP && ci.arguments == 0 &&
+        :I_NOP in LK.VMI_RUN
 end
 
 @testset "a clause can be assembled of them, as in swipl" begin
     db = _vp_db()
     ours = _rlines(db, _R[_rf(n, _rv(70)) for n in ("vp_throw", "vp_b", "vp_l", "vp_a")])
-    @test any(startswith("vp_throw([i_enter,b_argvar(0),b_throw])"), replace.(ours, " " => ""))
+    @test any(
+        startswith("vp_throw([i_enter,b_argvar(0),b_throw])"), replace.(ours, " " => "")
+    )
     @test all(n -> any(startswith("$n(ok)"), ours), ("vp_b", "vp_l", "vp_a"))
     # run: `assert(0)` of pl-vmi.c:969, and PL_raise_exception's assertion on a slot at `lTop` (pl-fli.c)
     @test_throws AssertionError _vp_call(db, :vw3, 0)

@@ -462,7 +462,11 @@ end
         ld = db.ld
         sf = _rb_sf(db, "/s13divqlf3/assoc.pl")
         def = _rb_proc(db, :as, 1).definition
-        on ? LK.setPrologFlagMask!(ld, LK.PLFLAG_DEBUGINFO) : LK.clearPrologFlagMask!(ld, LK.PLFLAG_DEBUGINFO)
+        if on
+            LK.setPrologFlagMask!(ld, LK.PLFLAG_DEBUGINFO)
+        else
+            LK.clearPrologFlagMask!(ld, LK.PLFLAG_DEBUGINFO)
+        end
         on && (def.flags |= LK.HIDE_CHILDS)
         LK.associateSource(ld, sf, _rb_cur(db, :as, 1))
         @test (def.flags & LK.HIDE_CHILDS != 0) == !on

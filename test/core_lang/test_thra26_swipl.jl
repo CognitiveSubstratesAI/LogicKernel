@@ -571,7 +571,9 @@ end
         opts = _l(_c(:module, _a(:thra26m)))
         ok, _ = _call(ld, _UPDATE, _a(:true), opts)
         @test ok && _noexc(ld)
-        ok, _ = _call(ld, _UPDATE, _a(:true), _l(_c(:notify, _a(:signal)), _c(:module, _a(:thra26m))))
+        ok, _ = _call(
+            ld, _UPDATE, _a(:true), _l(_c(:notify, _a(:signal)), _c(:module, _a(:thra26m)))
+        )
         @test ok && _noexc(ld)
         LK.unregister_waiting(gd, m, ld)
         @test m2.wait !== nothing && !islocked(m2.wait.mutex)

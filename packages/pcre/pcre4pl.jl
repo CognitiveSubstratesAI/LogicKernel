@@ -499,7 +499,8 @@ end
 # PORT: pcre4pl.c lookup_and_apply_optdef as re_lookup_and_apply_optdef
 "Apply the table row named `name` to `options_flags` under `mask`, or raise `type_error(option, OptionTerm)`; false after an error (pcre4pl.c)."
 function re_lookup_and_apply_optdef(
-    ld::PL_local_data{T}, opt_defs::Tuple{Vararg{re_optdef}}, name::String, option_term::term_t,
+    ld::PL_local_data{T}, opt_defs::Tuple{Vararg{re_optdef}}, name::String,
+    option_term::term_t,
     arg::term_t,
     mask::UInt32, options_flags::re_options_flags
 )::Bool where {T}
@@ -513,7 +514,8 @@ end
 # PORT: pcre4pl.c lookup_and_apply_optdef_arg as re_lookup_and_apply_optdef_arg
 "As `re_lookup_and_apply_optdef` with the option's name read from the term `name` (an atom, else `type_error(atom, Name)`) (pcre4pl.c)."
 function re_lookup_and_apply_optdef_arg(
-    ld::PL_local_data{T}, opt_defs::Tuple{Vararg{re_optdef}}, name::term_t, option_term::term_t,
+    ld::PL_local_data{T}, opt_defs::Tuple{Vararg{re_optdef}}, name::term_t,
+    option_term::term_t,
     arg::term_t,
     mask::UInt32, options_flags::re_options_flags
 )::Bool where {T}
@@ -1450,7 +1452,9 @@ end
 "Get the text of `t` (atom, string or code/character list) as UTF-8 bytes into `subj`; false with the error raised if it is none (pcre4pl.c `re_get_subject`)."
 function re_get_subject(ld::PL_local_data{T}, t::term_t, subj::re_subject)::Bool where {T}
     init_subject!(subj)
-    nchars = PL_get_nchars(ld, t, CVT_ATOM | CVT_STRING | CVT_LIST | REP_UTF8 | CVT_EXCEPTION)    # GET_NCHARS_FLAGS
+    nchars = PL_get_nchars(
+        ld, t, CVT_ATOM | CVT_STRING | CVT_LIST | REP_UTF8 | CVT_EXCEPTION
+    )    # GET_NCHARS_FLAGS
     nchars === nothing && return false
     subj.length, subj.subject = nchars
     return true

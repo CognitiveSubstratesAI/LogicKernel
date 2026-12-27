@@ -124,10 +124,12 @@ mktempdir() do tmp
                 @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "nlp"))
             elseif rel == joinpath("library", "ext", "archive")
                 @test isdir(target)
-                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "archive"))
+                @test realpath(target) ==
+                    realpath(joinpath(_HT_ROOT, "packages", "archive"))
             elseif rel == joinpath("library", "ext", "protobufs")
                 @test isdir(target)
-                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "protobufs"))
+                @test realpath(target) ==
+                    realpath(joinpath(_HT_ROOT, "packages", "protobufs"))
             elseif rel == joinpath("library", "ext", "table")
                 @test isdir(target)
                 @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "table"))
@@ -152,7 +154,8 @@ mktempdir() do tmp
                 @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "ssl"))
             elseif rel == joinpath("library", "ext", "utf8proc")
                 @test isdir(target)
-                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "utf8proc"))
+                @test realpath(target) ==
+                    realpath(joinpath(_HT_ROOT, "packages", "utf8proc"))
             elseif rel == joinpath("library", "ext", "yaml")
                 @test isdir(target)
                 @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "yaml"))
@@ -173,7 +176,8 @@ mktempdir() do tmp
                 @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "stomp"))
             elseif rel == joinpath("library", "ext", "pengines")
                 @test isdir(target)
-                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "pengines"))
+                @test realpath(target) ==
+                    realpath(joinpath(_HT_ROOT, "packages", "pengines"))
             elseif rel == joinpath("library", "ext", "mqi")
                 @test isdir(target)
                 @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "mqi"))
@@ -199,7 +203,8 @@ mktempdir() do tmp
                     realpath(joinpath(_HT_ROOT, "packages", "pldoc", basename(rel)))
             elseif rel == joinpath("library", "ext", "libedit")
                 @test isdir(target)
-                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "libedit"))
+                @test realpath(target) ==
+                    realpath(joinpath(_HT_ROOT, "packages", "libedit"))
             elseif rel == joinpath("library", "ext", "odbc")
                 @test isdir(target)
                 @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "odbc"))
@@ -208,7 +213,8 @@ mktempdir() do tmp
                 @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "swipy"))
             elseif rel == joinpath("library", "ext", "ltx2htm")
                 @test isdir(target)
-                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "ltx2htm"))
+                @test realpath(target) ==
+                    realpath(joinpath(_HT_ROOT, "packages", "ltx2htm"))
             elseif rel == joinpath("app", "mqi.pl")
                 @test isfile(target)
                 @test realpath(target) ==

@@ -60,7 +60,8 @@ end
     ld = fatal_engine()
     @test system_text(() -> LK.PL_api_error(ld, "two"), ld; whole=true) == "API error: two"
     @test system_text(() -> LK.sysError("of the task")) == "system error: of the task"
-    @test system_text(() -> LK.PL_system_error("of the task")) == "system error: of the task"
+    @test system_text(() -> LK.PL_system_error("of the task")) ==
+        "system error: of the task"
 end
 
 @testset "pl-fli.c: an arity no `int` holds, a negative index" begin

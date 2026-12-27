@@ -242,7 +242,13 @@ function _std_stream(
     io isa Base.TTY || (flags &= ~SIO_ISATTY)
     s = Snew(ld, Sjulia_io(io, false), flags, Siofunctions)
     if (flags & SIO_STATIC) != 0                    # S__iob0: STDIO(n, f), `.fileno = n` (whatever descriptor `io` has)
-        s.fileno = (flags & SIO_INPUT) != 0 ? 0 : (flags & SIO_NBUF) != 0 ? 2 : 1
+        s.fileno = if (flags & SIO_INPUT) != 0
+            0
+        elseif (flags & SIO_NBUF) != 0
+            2
+        else
+            1
+        end
         s.posbuf.lineno = 0                         # what STDIO(n, f) does not name is 0: the lines count from 0 (`Snew`: from 1),
         s.unicode_atoms = S_UATOMS_ACCEPT           # and the flag `unicode_atoms` does not reach the standard streams
     end
@@ -1323,7 +1329,8 @@ function getStreamContext(ld::PL_local_data, s::IOSTREAM)::Int
     s.ld === nothing && (s.ld = ld)
     if s.context == 0 && s.erased
         serr = Serror(ld)
-        serr === nothing || Sdprintf(serr, "WARNING: created stream context for erased stream\n")
+        serr === nothing ||
+            Sdprintf(serr, "WARNING: created stream context for erased stream\n")
     end
     return getStreamContext(_query_gd(ld), s)
 end
@@ -3931,7 +3938,8 @@ function Sgetcode_intr(ld::PL_local_data, s::IOSTREAM, signals::Bool)::Int
         c = Sgetcode(s)
         err = Base.Libc.errno()
         Sclearerr(s, ld)
-        again = c == -1 && err == Base.Libc.EINTR && (!signals || PL_handle_signals(ld) >= 0)
+        again =
+            c == -1 && err == Base.Libc.EINTR && (!signals || PL_handle_signals(ld) >= 0)
         if !again
             Sys.iswindows() && (s.newline = newline)
             return c
@@ -5882,7 +5890,8 @@ function popOutputContext(ld::PL_local_data)::Nothing
         if s.magic != SIO_MAGIC
             err = Serror(ld)
             err === nothing || Sdprintf(
-                err, "[%d] current_output closed; set to user_output\n", PL_thread_self(ld)
+                err, "[%d] current_output closed; set to user_output\n",
+                PL_thread_self(ld)
             )
             s = process_stream(ld, SNO_USER_OUTPUT)         # Soutput
         end

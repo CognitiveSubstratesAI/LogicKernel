@@ -43,7 +43,7 @@ end
         ("semweb", "rdf_pl"),
         ("semweb", "rnd_test"),
         ("semweb", "test_rdfa"),
-        ("RDF", "w3c_test"),
+        ("RDF", "w3c_test")
     )
         mktempdir() do tmp
             _, ld = _semwt_db(T, joinpath(@__DIR__, "test_s13semwt_parse.pl"))
@@ -68,7 +68,7 @@ end
             _, ld = _semwt_db(
                 T,
                 joinpath(_SEMWT_PACKAGES, "semweb", "rnd_test.pl"),
-                joinpath(@__DIR__, "test_s13semwt_rnd.pl"),
+                joinpath(@__DIR__, "test_s13semwt_rnd.pl")
             )
             out = joinpath(tmp, "db.out")
             @test _semwt_holds(

@@ -102,7 +102,8 @@ end
         v = m.globaltop + 1
         @test ld.gTop == v && ld.gstack[v] == 0
         @test ld.slots[i + 1] == LK.makeRefG(v) && ld.slots[i + 2] == LK.makeRefG(v)
-        @test _lv_trail(ld, m.trailtop) == [(LK.TRAIL_LOCAL, i + 1), (LK.TRAIL_LOCAL, i + 2)]
+        @test _lv_trail(ld, m.trailtop) ==
+            [(LK.TRAIL_LOCAL, i + 1), (LK.TRAIL_LOCAL, i + 2)]
         LK.Undo!(ld, m)
         @test ld.slots[i + 1] == 0 && ld.slots[i + 2] == 0 && ld.gTop == m.globaltop
     end
@@ -140,7 +141,8 @@ end
 @testset "linkValI, linkValG, globalizeTermRef: a local variable is globalised, trailed" begin
     links = (
         (ld, i) -> (LK._slot_link!(ld, i + 2, i + 1); ld.slots[i + 2]),
-        (ld, i) -> (g=LK.allocGlobalCells!(ld, 1); LK._cell_link!(ld, g, i + 1); ld.gstack[g]),
+        (ld, i) ->
+            (g=LK.allocGlobalCells!(ld, 1); LK._cell_link!(ld, g, i + 1); ld.gstack[g]),
         (ld, i) -> (LK.linkValG(ld, i + 2, LK._deref_loc(ld, -(i + 1))); ld.slots[i + 2]),
         (ld, i) -> LK.linkValG(ld, -(i + 1)),
         (ld, i) -> (LK.globalizeTermRef(ld, i); ld.slots[i + 1])      # term reference i is slot i + 1
@@ -175,5 +177,6 @@ end
 
 @testset "var_name_ptr: even for a global cell, odd for a slot" begin
     @test LK.var_name_ptr(1) == "_0" && LK.var_name_ptr(2) == "_2"
-    @test LK.var_name_ptr(-1) == "_1" && LK.var_name_ptr(-2) == "_3" && LK.var_name_ptr(-9) == "_17"
+    @test LK.var_name_ptr(-1) == "_1" && LK.var_name_ptr(-2) == "_3" &&
+        LK.var_name_ptr(-9) == "_17"
 end

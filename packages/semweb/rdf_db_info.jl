@@ -9,7 +9,7 @@
 # registered here.
 # print_reachability_cloud and rdf_print_predicate_cloud are in debug.jl.
 
-                 #=******************************
+#=******************************
                  *            STATISTICS        *
                  ******************************=#
 
@@ -27,7 +27,7 @@ const statistics_key = (
     (:lingering, 1),
     (:literals, 1),
     (:triples, 2),
-    (:gc, 4),
+    (:gc, 4)
 )
 
 # PORT: rdf_db.c unify_statistics
@@ -107,7 +107,7 @@ function unify_statistics(
             PL_INT, db.gc_count,
             PL_INT64, db.gc_reclaimed_triples,
             PL_INT64, db.reindexed,
-            PL_FLOAT, db.gc_time,                       # time spent
+            PL_FLOAT, db.gc_time                       # time spent
         )
     else
         return false
@@ -116,7 +116,7 @@ function unify_statistics(
     return PL_unify_term(
         _query_gd(ld), ld, key,
         PL_FUNCTOR, PL_new_functor(ld, mk_sym(T, f[1]), f[2]),
-        PL_INT64, v,
+        PL_INT64, v
     )
 end
 
@@ -157,7 +157,7 @@ function rdf_statistics(
     return FTRUE
 end
 
-                 #=******************************
+#=******************************
                  *     GENERATION, SNAPSHOT     *
                  ******************************=#
 
@@ -178,7 +178,7 @@ function rdf_generation(
             _query_gd(ld), ld, t,
             PL_FUNCTOR, PL_new_functor(ld, mk_sym(T, :+), 2),
             PL_INT64, q.rd_gen % Int,
-            PL_INT64, (q.tr_gen - q.stack.tr_gen_base) % Int,
+            PL_INT64, (q.tr_gen - q.stack.tr_gen_base) % Int
         )
     else
         rc = PL_unify_int64(ld, t, q.rd_gen % Int)
@@ -200,7 +200,7 @@ function rdf_snapshot(
     return unify_snapshot(ld, db, PL__t0, s) ? FTRUE : FFALSE
 end
 
-                 #=******************************
+#=******************************
                  *       CONTROL INDEXING       *
                  ******************************=#
 
@@ -357,7 +357,7 @@ function pl_empty_prefix_table(
     return FTRUE
 end
 
-                 #=******************************
+#=******************************
                  *             RESET            *
                  ******************************=#
 

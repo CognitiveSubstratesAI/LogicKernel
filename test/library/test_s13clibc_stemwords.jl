@@ -37,10 +37,12 @@ end
     end
 
     @testset "errors" begin
-        @test _sw(["-l", "klingon"], "") == (1, "", "language `klingon' not available for stemming\n")
+        @test _sw(["-l", "klingon"], "") ==
+            (1, "", "language `klingon' not available for stemming\n")
         @test _sw(["-o"], "") == (1, "", "-o requires an argument\n")
         status, out, err = _sw(["-z"], "")
-        @test status == 1 && err == "option -z unknown\n" && startswith(out, "usage: stemwords ")
+        @test status == 1 && err == "option -z unknown\n" &&
+            startswith(out, "usage: stemwords ")
         status, out, err = _sw(["-h"], "")
         @test status == 0 && err == "" && endswith(out, "-h displays this help\n")
         @test _sw(["x"], "")[3] == "unexpected parameter x\n"

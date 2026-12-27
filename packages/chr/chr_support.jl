@@ -101,7 +101,9 @@ function install_chr_support(
     gd::PL_global_data{T}, ld::PL_local_data{T}, m_::module_t{T}
 )::Nothing where {T}
     for (k, e) in enumerate(chr_support_extension)
-        bindForeign!(gd, ld, m_, e.predicate_name, e.arity, _EXT_CHR_SUPPORT_FIRST + k, e.flags)
+        bindForeign!(
+            gd, ld, m_, e.predicate_name, e.arity, _EXT_CHR_SUPPORT_FIRST + k, e.flags
+        )
     end
     return nothing
 end

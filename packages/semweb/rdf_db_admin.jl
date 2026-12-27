@@ -9,7 +9,7 @@
 # next_sub_property, inverse_partial_triple. Nothing is registered here.
 # NOT PORTED: alloc_node_agenda (a node is a Julia object).
 
-                 #=******************************
+#=******************************
                  *     PREDICATE PROPERTIES     *
                  ******************************=#
 
@@ -79,7 +79,7 @@ const predicate_key = (
     :rdf_subject_branch_factor,
     :rdf_object_branch_factor,
     :rdfs_subject_branch_factor,
-    :rdfs_object_branch_factor,
+    :rdfs_object_branch_factor
 )
 
 # PORT: rdf_db.c unify_predicate_property
@@ -91,7 +91,7 @@ function unify_predicate_property(
     p::predicate,
     option::term_t,
     f::Symbol,
-    q::rdf_query,
+    q::rdf_query
 )::Bool where {T}
     gd = _query_gd(ld)
     functor = PL_new_functor(ld, mk_sym(T, f), 1)
@@ -262,7 +262,7 @@ function rdf_predicate_property(
     return FFALSE
 end
 
-                 #=******************************
+#=******************************
                  *     TRANSITIVE RELATIONS     *
                  ******************************=#
 
@@ -545,7 +545,7 @@ function _reachable_first(
     pred::term_t,
     obj::term_t,
     max_d::term_t,
-    d::term_t,
+    d::term_t
 )::foreign_t where {T}
     a = db.agendas.states[k]
     if max_d != 0
@@ -569,8 +569,12 @@ function _reachable_first(
         found = get_partial_triple(ld, db, subj, pred, term_t(0), term_t(0), a.pattern)
         if found == 0
             _end_agenda(ld, db, k)
-            return directly_attached(ld, pred, subj, obj) && unify_distance(ld, d, UInt(0)) ?
-                   FTRUE : FFALSE
+            return if directly_attached(ld, pred, subj, obj) &&
+                unify_distance(ld, d, UInt(0))
+                FTRUE
+            else
+                FFALSE
+            end
         elseif found == -1
             _end_agenda(ld, db, k)
             return FFALSE
@@ -638,7 +642,7 @@ function rdf_reachable(
     obj::term_t,
     max_d::term_t,
     d::term_t,
-    PL__ctx::control_t{T},
+    PL__ctx::control_t{T}
 )::foreign_t where {T}
     db = rdf_current_db(ld)
     ctl = PL_foreign_control(PL__ctx)
@@ -700,5 +704,7 @@ end
 function rdf_reachable5(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return rdf_reachable(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3, PL__t0 + 4, PL__ctx)
+    return rdf_reachable(
+        ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3, PL__t0 + 4, PL__ctx
+    )
 end

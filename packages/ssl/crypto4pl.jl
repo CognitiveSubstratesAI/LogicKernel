@@ -250,7 +250,9 @@ end
 # PORT: crypto4pl.c get_text_representation
 # DIVERGES: the representation is returned, `nothing` for the C's `false`.
 "The representation flag of the encoding atom in `t`: `octet`, `utf8` or `text` (crypto4pl.c)."
-function get_text_representation(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Int} where {T}
+function get_text_representation(
+    ld::PL_local_data{T}, t::term_t
+)::Union{Nothing, Int} where {T}
     a = PL_get_atom_ex(ld, t)
     a === nothing && return nothing
     name = sym_text(a)
@@ -668,7 +670,8 @@ function pl_crypto_data_hkdf(
     ok =
         ccall((:EVP_PKEY_derive_init, libcrypto), Cint, (Ptr{Cvoid},), pctx) > 0 &&
         ccall(
-            (:EVP_PKEY_CTX_set_hkdf_md, libcrypto), Cint, (Ptr{Cvoid}, Ptr{Cvoid}), pctx, alg
+            (:EVP_PKEY_CTX_set_hkdf_md, libcrypto), Cint, (Ptr{Cvoid}, Ptr{Cvoid}), pctx,
+            alg
         ) > 0 &&
         ccall(
             (:EVP_PKEY_CTX_set1_hkdf_salt, libcrypto), Cint,
@@ -789,16 +792,18 @@ function recover_ec(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Ptr{Cvoid}}
     curve_text = push!(copy(curve), 0x00)
     bld = ccall((:OSSL_PARAM_BLD_new, libcrypto), Ptr{Cvoid}, ())
     if bld != C_NULL &&
-       ccall(
-           (:OSSL_PARAM_BLD_push_utf8_string, libcrypto), Cint,
-           (Ptr{Cvoid}, Cstring, Ptr{UInt8}, Csize_t), bld, "group", curve_text, 0
-       ) != 0 &&
-       ccall(
-           (:OSSL_PARAM_BLD_push_octet_string, libcrypto), Cint,
-           (Ptr{Cvoid}, Cstring, Ptr{UInt8}, Csize_t), bld, "pub", codes_bytes, codes_len
-       ) != 0 &&
-       (privkey == C_NULL || OSSL_PARAM_BLD_push_BN(bld, "priv", privkey))
-        params = ccall((:OSSL_PARAM_BLD_to_param, libcrypto), Ptr{Cvoid}, (Ptr{Cvoid},), bld)
+        ccall(
+            (:OSSL_PARAM_BLD_push_utf8_string, libcrypto), Cint,
+            (Ptr{Cvoid}, Cstring, Ptr{UInt8}, Csize_t), bld, "group", curve_text, 0
+        ) != 0 &&
+        ccall(
+            (:OSSL_PARAM_BLD_push_octet_string, libcrypto), Cint,
+            (Ptr{Cvoid}, Cstring, Ptr{UInt8}, Csize_t), bld, "pub", codes_bytes, codes_len
+        ) != 0 &&
+        (privkey == C_NULL || OSSL_PARAM_BLD_push_BN(bld, "priv", privkey))
+        params = ccall(
+            (:OSSL_PARAM_BLD_to_param, libcrypto), Ptr{Cvoid}, (Ptr{Cvoid},), bld
+        )
         if params != C_NULL
             ctx = ccall(
                 (:EVP_PKEY_CTX_new_from_name, libcrypto), Ptr{Cvoid},
@@ -848,24 +853,24 @@ function recover_rsa_params(
     ctx == C_NULL && return nothing
     bld = ccall((:OSSL_PARAM_BLD_new, libcrypto), Ptr{Cvoid}, ())
     if !(
-        OSSL_PARAM_BLD_push_BN(bld, "n", n) && OSSL_PARAM_BLD_push_BN(bld, "e", e) &&
-        OSSL_PARAM_BLD_push_BN(bld, "d", d)
-    ) ||
-       (
-           (p != C_NULL || q != C_NULL) &&
-           !(
-               OSSL_PARAM_BLD_push_BN(bld, "rsa-factor1", p) &&
-               OSSL_PARAM_BLD_push_BN(bld, "rsa-factor2", q)
-           )
-       ) ||
-       (
-           (dmp1 != C_NULL || dmq1 != C_NULL || iqmp != C_NULL) &&
-           !(
-               OSSL_PARAM_BLD_push_BN(bld, "rsa-exponent1", dmp1) &&
-               OSSL_PARAM_BLD_push_BN(bld, "rsa-exponent2", dmq1) &&
-               OSSL_PARAM_BLD_push_BN(bld, "rsa-coefficient1", iqmp)
-           )
-       )
+            OSSL_PARAM_BLD_push_BN(bld, "n", n) && OSSL_PARAM_BLD_push_BN(bld, "e", e) &&
+            OSSL_PARAM_BLD_push_BN(bld, "d", d)
+        ) ||
+        (
+            (p != C_NULL || q != C_NULL) &&
+            !(
+                OSSL_PARAM_BLD_push_BN(bld, "rsa-factor1", p) &&
+                OSSL_PARAM_BLD_push_BN(bld, "rsa-factor2", q)
+            )
+        ) ||
+        (
+            (dmp1 != C_NULL || dmq1 != C_NULL || iqmp != C_NULL) &&
+            !(
+                OSSL_PARAM_BLD_push_BN(bld, "rsa-exponent1", dmp1) &&
+                OSSL_PARAM_BLD_push_BN(bld, "rsa-exponent2", dmq1) &&
+                OSSL_PARAM_BLD_push_BN(bld, "rsa-coefficient1", iqmp)
+            )
+        )
         ccall((:OSSL_PARAM_BLD_free, libcrypto), Cvoid, (Ptr{Cvoid},), bld)
         ccall((:EVP_PKEY_CTX_free, libcrypto), Cvoid, (Ptr{Cvoid},), ctx)
         raise_ssl_error(ld, ERR_get_error())
@@ -952,7 +957,8 @@ const crypt_options = (PL_option_t(:encoding, OPT_TERM), PL_option_t(:padding, O
 # DIVERGES: (1); `rep` and `padding` come in with the C's initial values and are returned; `nothing` is the C's NULL
 # pointer and, as a result, FALSE.
 function parse_options(
-    ld::PL_local_data{T}, options_t::term_t, mode::Int, rep::Int, padding::Union{Nothing, Int}
+    ld::PL_local_data{T}, options_t::term_t, mode::Int, rep::Int,
+    padding::Union{Nothing, Int}
 )::Union{Nothing, Tuple{Int, Union{Nothing, Int}}} where {T}
     if PL_is_atom(ld, options_t)                            # Is really an encoding
         r = get_text_representation(ld, options_t)
@@ -1005,12 +1011,14 @@ function raw_key(
     pkey = if private
         ccall(
             (:EVP_PKEY_new_raw_private_key, libcrypto), Ptr{Cvoid},
-            (Cint, Ptr{Cvoid}, Ptr{UInt8}, Csize_t), type, C_NULL, octets, CURVE25519_KEY_LEN
+            (Cint, Ptr{Cvoid}, Ptr{UInt8}, Csize_t), type, C_NULL, octets,
+            CURVE25519_KEY_LEN
         )
     else
         ccall(
             (:EVP_PKEY_new_raw_public_key, libcrypto), Ptr{Cvoid},
-            (Cint, Ptr{Cvoid}, Ptr{UInt8}, Csize_t), type, C_NULL, octets, CURVE25519_KEY_LEN
+            (Cint, Ptr{Cvoid}, Ptr{UInt8}, Csize_t), type, C_NULL, octets,
+            CURVE25519_KEY_LEN
         )
     end
     if pkey == C_NULL
@@ -1075,9 +1083,10 @@ function pl_ecdsa_sign(
     signature = UInt8[]
     signature_len = Ref{Csize_t}(0)
     sign_ctx = EVP_PKEY_CTX_new(key)
-    ok = sign_ctx != C_NULL &&
-         ccall((:EVP_PKEY_sign_init, libcrypto), Cint, (Ptr{Cvoid},), sign_ctx) > 0 &&
-         EVP_PKEY_sign(sign_ctx, signature, signature_len, data, data_len) > 0
+    ok =
+        sign_ctx != C_NULL &&
+        ccall((:EVP_PKEY_sign_init, libcrypto), Cint, (Ptr{Cvoid},), sign_ctx) > 0 &&
+        EVP_PKEY_sign(sign_ctx, signature, signature_len, data, data_len) > 0
     if ok
         signature = zeros(UInt8, signature_len[])
         ok = EVP_PKEY_sign(sign_ctx, signature, signature_len, data, data_len) > 0
@@ -1101,8 +1110,11 @@ function pl_ecdsa_verify(
     key = recover_ec(ld, Public)
     key === nothing && return FFALSE
     d = get_enc_text(ld, Data, Enc)
-    s = d === nothing ? nothing :
+    s = if d === nothing
+        nothing
+    else
         PL_get_nchars(ld, Signature, UInt32(REP_ISO_LATIN_1 | CVT_LIST | CVT_EXCEPTION))
+    end
     if d === nothing || s === nothing
         EVP_PKEY_free(key)
         return FFALSE
@@ -1191,16 +1203,16 @@ function pl_ed25519_sign(
     # Ed25519 requires the one-shot EVP_DigestSign() with a NULL digest
     ctx = ccall((:EVP_MD_CTX_new, libcrypto), Ptr{Cvoid}, ())
     if ctx == C_NULL ||
-       ccall(
-           (:EVP_DigestSignInit, libcrypto), Cint,
-           (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
-           ctx, C_NULL, C_NULL, C_NULL, pkey
-       ) <= 0 ||
-       ccall(
-           (:EVP_DigestSign, libcrypto), Cint,
-           (Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}, Ptr{UInt8}, Csize_t),
-           ctx, signature, signature_len, data, data_len
-       ) <= 0
+        ccall(
+            (:EVP_DigestSignInit, libcrypto), Cint,
+            (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
+            ctx, C_NULL, C_NULL, C_NULL, pkey
+        ) <= 0 ||
+        ccall(
+            (:EVP_DigestSign, libcrypto), Cint,
+            (Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}, Ptr{UInt8}, Csize_t),
+            ctx, signature, signature_len, data, data_len
+        ) <= 0
         EVP_MD_CTX_free(ctx)
         EVP_PKEY_free(pkey)
         raise_ssl_error(ld, ERR_get_error())
@@ -1229,11 +1241,11 @@ function pl_ed25519_verify(
     data_len, data = d
     ctx = ccall((:EVP_MD_CTX_new, libcrypto), Ptr{Cvoid}, ())
     if ctx == C_NULL ||
-       ccall(
-           (:EVP_DigestVerifyInit, libcrypto), Cint,
-           (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
-           ctx, C_NULL, C_NULL, C_NULL, pkey
-       ) <= 0
+        ccall(
+        (:EVP_DigestVerifyInit, libcrypto), Cint,
+        (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
+        ctx, C_NULL, C_NULL, C_NULL, pkey
+    ) <= 0
         EVP_MD_CTX_free(ctx)
         EVP_PKEY_free(pkey)
         raise_ssl_error(ld, ERR_get_error())
@@ -1274,10 +1286,11 @@ function pl_curve25519_scalar_mult(
 
     ctx = EVP_PKEY_CTX_new(pkey)
     if ctx == C_NULL ||
-       ccall((:EVP_PKEY_derive_init, libcrypto), Cint, (Ptr{Cvoid},), ctx) <= 0 ||
-       ccall(
-           (:EVP_PKEY_derive_set_peer, libcrypto), Cint, (Ptr{Cvoid}, Ptr{Cvoid}), ctx, peer
-       ) <= 0
+        ccall((:EVP_PKEY_derive_init, libcrypto), Cint, (Ptr{Cvoid},), ctx) <= 0 ||
+        ccall(
+            (:EVP_PKEY_derive_set_peer, libcrypto), Cint, (Ptr{Cvoid}, Ptr{Cvoid}), ctx,
+            peer
+        ) <= 0
         EVP_PKEY_CTX_free(ctx)
         EVP_PKEY_free(peer)
         EVP_PKEY_free(pkey)
@@ -1321,7 +1334,8 @@ end
 # DIVERGES: (1), (5); the context and the key are freed once on each way out, and the output buffer is a vector.
 "`rsa_private_decrypt(+PrivateKey, +CipherText, -PlainText, +Options)` (crypto4pl.c)."
 function pl_rsa_private_decrypt(
-    ld::PL_local_data{T}, privateKey_t::term_t, cipher_t::term_t, plain_t::term_t, options_t::term_t
+    ld::PL_local_data{T}, privateKey_t::term_t, cipher_t::term_t, plain_t::term_t,
+    options_t::term_t
 )::foreign_t where {T}
     opts = parse_options(ld, options_t, RSA_MODE, Int(REP_UTF8), RSA_PKCS1_PADDING)
     opts === nothing && return FFALSE
@@ -1338,15 +1352,16 @@ function pl_rsa_private_decrypt(
     plain = zeros(UInt8, outsize[])
     ssl_deb(1, "Allocated $(outsize[]) bytes for plaintext", crypto_debug_level)
     ctx = EVP_PKEY_CTX_new(key)
-    ok = ctx != C_NULL &&
-         ccall((:EVP_PKEY_decrypt_init, libcrypto), Cint, (Ptr{Cvoid},), ctx) > 0 &&
-         EVP_PKEY_CTX_set_rsa_padding(ctx, padding::Int) > 0
+    ok =
+        ctx != C_NULL &&
+        ccall((:EVP_PKEY_decrypt_init, libcrypto), Cint, (Ptr{Cvoid},), ctx) > 0 &&
+        EVP_PKEY_CTX_set_rsa_padding(ctx, padding::Int) > 0
     if ok &&
-       ccall(
-           (:EVP_PKEY_decrypt, libcrypto), Cint,
-           (Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}, Ptr{UInt8}, Csize_t),
-           ctx, plain, outsize, cipher, cipher_length
-       ) <= 0
+        ccall(
+        (:EVP_PKEY_decrypt, libcrypto), Cint,
+        (Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}, Ptr{UInt8}, Csize_t),
+        ctx, plain, outsize, cipher, cipher_length
+    ) <= 0
         ssl_deb(1, "Failure to decrypt!", crypto_debug_level)
         ok = false
     end
@@ -1372,7 +1387,8 @@ end
 # DIVERGES: (1), (5); the context and the key are freed once on each way out, and the output buffer is a vector.
 "`rsa_public_decrypt(+PublicKey, +CipherText, -PlainText, +Options)` (crypto4pl.c)."
 function pl_rsa_public_decrypt(
-    ld::PL_local_data{T}, publicKey_t::term_t, cipher_t::term_t, plain_t::term_t, options_t::term_t
+    ld::PL_local_data{T}, publicKey_t::term_t, cipher_t::term_t, plain_t::term_t,
+    options_t::term_t
 )::foreign_t where {T}
     opts = parse_options(ld, options_t, RSA_MODE, Int(REP_UTF8), RSA_PKCS1_PADDING)
     opts === nothing && return FFALSE
@@ -1389,15 +1405,16 @@ function pl_rsa_public_decrypt(
     plain = zeros(UInt8, outsize[])
     ssl_deb(1, "Allocated $(outsize[]) bytes for plaintext", crypto_debug_level)
     ctx = EVP_PKEY_CTX_new(key)
-    ok = ctx != C_NULL &&
-         ccall((:EVP_PKEY_verify_recover_init, libcrypto), Cint, (Ptr{Cvoid},), ctx) > 0 &&
-         EVP_PKEY_CTX_set_rsa_padding(ctx, padding::Int) > 0
+    ok =
+        ctx != C_NULL &&
+        ccall((:EVP_PKEY_verify_recover_init, libcrypto), Cint, (Ptr{Cvoid},), ctx) > 0 &&
+        EVP_PKEY_CTX_set_rsa_padding(ctx, padding::Int) > 0
     if ok &&
-       ccall(
-           (:EVP_PKEY_verify_recover, libcrypto), Cint,
-           (Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}, Ptr{UInt8}, Csize_t),
-           ctx, plain, outsize, cipher, cipher_length
-       ) <= 0
+        ccall(
+        (:EVP_PKEY_verify_recover, libcrypto), Cint,
+        (Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}, Ptr{UInt8}, Csize_t),
+        ctx, plain, outsize, cipher, cipher_length
+    ) <= 0
         ssl_deb(1, "Failure to decrypt!", crypto_debug_level)
         ok = false
     end
@@ -1423,7 +1440,8 @@ end
 # DIVERGES: (1), (5); the context and the key are freed once on each way out, and the output buffer is a vector.
 "`rsa_public_encrypt(+PublicKey, +PlainText, -CipherText, +Options)` (crypto4pl.c)."
 function pl_rsa_public_encrypt(
-    ld::PL_local_data{T}, publicKey_t::term_t, plain_t::term_t, cipher_t::term_t, options_t::term_t
+    ld::PL_local_data{T}, publicKey_t::term_t, plain_t::term_t, cipher_t::term_t,
+    options_t::term_t
 )::foreign_t where {T}
     opts = parse_options(ld, options_t, RSA_MODE, Int(REP_UTF8), RSA_PKCS1_PADDING)
     opts === nothing && return FFALSE
@@ -1442,15 +1460,16 @@ function pl_rsa_public_encrypt(
     cipher = zeros(UInt8, outsize[])
     ssl_deb(1, "Allocated $(outsize[]) bytes for ciphertext\n", crypto_debug_level)
     ctx = EVP_PKEY_CTX_new(key)
-    ok = ctx != C_NULL &&
-         ccall((:EVP_PKEY_encrypt_init, libcrypto), Cint, (Ptr{Cvoid},), ctx) > 0 &&
-         EVP_PKEY_CTX_set_rsa_padding(ctx, padding::Int) > 0
+    ok =
+        ctx != C_NULL &&
+        ccall((:EVP_PKEY_encrypt_init, libcrypto), Cint, (Ptr{Cvoid},), ctx) > 0 &&
+        EVP_PKEY_CTX_set_rsa_padding(ctx, padding::Int) > 0
     if ok &&
-       ccall(
-           (:EVP_PKEY_encrypt, libcrypto), Cint,
-           (Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}, Ptr{UInt8}, Csize_t),
-           ctx, cipher, outsize, plain, plain_length
-       ) <= 0
+        ccall(
+        (:EVP_PKEY_encrypt, libcrypto), Cint,
+        (Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}, Ptr{UInt8}, Csize_t),
+        ctx, cipher, outsize, plain, plain_length
+    ) <= 0
         ssl_deb(1, "Failure to encrypt!", crypto_debug_level)
         ok = false
     end
@@ -1476,7 +1495,8 @@ end
 # DIVERGES: (1), (5); the context and the key are freed once on each way out, and the output buffer is a vector.
 "`rsa_private_encrypt(+PrivateKey, +PlainText, -CipherText, +Options)` (crypto4pl.c)."
 function pl_rsa_private_encrypt(
-    ld::PL_local_data{T}, privateKey_t::term_t, plain_t::term_t, cipher_t::term_t, options_t::term_t
+    ld::PL_local_data{T}, privateKey_t::term_t, plain_t::term_t, cipher_t::term_t,
+    options_t::term_t
 )::foreign_t where {T}
     opts = parse_options(ld, options_t, RSA_MODE, Int(REP_UTF8), RSA_PKCS1_PADDING)
     opts === nothing && return FFALSE
@@ -1493,15 +1513,16 @@ function pl_rsa_private_encrypt(
     cipher = zeros(UInt8, outsize[])
     ssl_deb(1, "Allocated $(outsize[]) bytes for ciphertext", crypto_debug_level)
     ctx = EVP_PKEY_CTX_new(key)
-    ok = ctx != C_NULL &&
-         ccall((:EVP_PKEY_sign_init, libcrypto), Cint, (Ptr{Cvoid},), ctx) > 0 &&
-         EVP_PKEY_CTX_set_rsa_padding(ctx, padding::Int) > 0
+    ok =
+        ctx != C_NULL &&
+        ccall((:EVP_PKEY_sign_init, libcrypto), Cint, (Ptr{Cvoid},), ctx) > 0 &&
+        EVP_PKEY_CTX_set_rsa_padding(ctx, padding::Int) > 0
     if ok &&
-       ccall(
-           (:EVP_PKEY_sign, libcrypto), Cint,
-           (Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}, Ptr{UInt8}, Csize_t),
-           ctx, cipher, outsize, plain, plain_length
-       ) <= 0
+        ccall(
+        (:EVP_PKEY_sign, libcrypto), Cint,
+        (Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}, Ptr{UInt8}, Csize_t),
+        ctx, cipher, outsize, plain, plain_length
+    ) <= 0
         ssl_deb(1, "Failure to encrypt!", crypto_debug_level)
         ok = false
     end
@@ -1621,8 +1642,11 @@ function pl_rsa_verify(
     key = recover_public_key(ld, Public)
     key === nothing && return FFALSE
     type = get_digest_type(ld, Type)
-    s = type === nothing ? nothing :
+    s = if type === nothing
+        nothing
+    else
         PL_get_nchars(ld, Signature, UInt32(REP_ISO_LATIN_1 | CVT_LIST | CVT_EXCEPTION))
+    end
     if type === nothing || s === nothing
         EVP_PKEY_free(key)
         return FFALSE
@@ -1737,7 +1761,13 @@ function pl_crypto_data_decrypt(
             return FFALSE
         end
     end
-    ccall((:EVP_CIPHER_CTX_set_padding, libcrypto), Cint, (Ptr{Cvoid}, Cint), ctx, padding::Int)
+    ccall(
+        (:EVP_CIPHER_CTX_set_padding, libcrypto),
+        Cint,
+        (Ptr{Cvoid}, Cint),
+        ctx,
+        padding::Int
+    )
     block = ccall((:EVP_CIPHER_get_block_size, libcrypto), Cint, (Ptr{Cvoid},), cipher)
     plaintext = zeros(UInt8, cipher_length + block)
     plain_length = Ref{Cint}(0)
@@ -1802,7 +1832,13 @@ function pl_crypto_data_encrypt(
         (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{UInt8}, Ptr{UInt8}), ctx, cipher, C_NULL,
         crypto_padded(key, EVP_MAX_KEY_LENGTH), crypto_padded(iv, EVP_MAX_IV_LENGTH)
     )
-    ccall((:EVP_CIPHER_CTX_set_padding, libcrypto), Cint, (Ptr{Cvoid}, Cint), ctx, padding::Int)
+    ccall(
+        (:EVP_CIPHER_CTX_set_padding, libcrypto),
+        Cint,
+        (Ptr{Cvoid}, Cint),
+        ctx,
+        padding::Int
+    )
     block = ccall((:EVP_CIPHER_get_block_size, libcrypto), Cint, (Ptr{Cvoid},), cipher)
     ciphertext = zeros(UInt8, plain_length + block)
     cipher_length = Ref{Cint}(0)
@@ -1922,7 +1958,7 @@ function pl_crypto_generate_prime(
     hex = nothing
     prime = ccall((:BN_new, libcrypto), Ptr{Cvoid}, ())
     if prime != C_NULL &&
-       ccall(
+        ccall(
         (:BN_generate_prime_ex, libcrypto), Cint,
         (Ptr{Cvoid}, Cint, Cint, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
         prime, bits % Cint, safe % Cint, C_NULL, C_NULL, C_NULL
@@ -2127,7 +2163,7 @@ function pl_crypto_curve_order(
     hex = nothing
     order = ccall((:BN_new, libcrypto), Ptr{Cvoid}, ())
     if order != C_NULL &&
-       ccall(
+        ccall(
         (:EC_GROUP_get_order, libcrypto), Cint, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
         curve.group, order, curve.ctx
     ) != 0
@@ -2210,17 +2246,17 @@ function pl_crypto_curve_scalar_mult(
     x = s === nothing ? nothing : get_bn_arg(ld, 1, tx)
     y = x === nothing ? nothing : get_bn_arg(ld, 1, ty)
     if s !== nothing && x !== nothing && y !== nothing &&
-       s != C_NULL && x != C_NULL && y != C_NULL
+        s != C_NULL && x != C_NULL && y != C_NULL
         q = ccall((:EC_POINT_new, libcrypto), Ptr{Cvoid}, (Ptr{Cvoid},), curve.group)
         if q != C_NULL &&
-           ccall(
+            ccall(
             (:EC_POINT_set_affine_coordinates, libcrypto), Cint,
             (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
             curve.group, q, x, y, curve.ctx
         ) != 0
             r = ccall((:EC_POINT_new, libcrypto), Ptr{Cvoid}, (Ptr{Cvoid},), curve.group)
             if r != C_NULL &&
-               ccall(
+                ccall(
                 (:EC_POINT_mul, libcrypto), Cint,
                 (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
                 curve.group, r, C_NULL, q, s, curve.ctx
@@ -2438,14 +2474,26 @@ end
 function pl_crypto_data_decrypt7_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_crypto_data_decrypt(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3, PL__t0 + 4, PL__t0 + 5, PL__t0 + 6)
+    return pl_crypto_data_decrypt(
+        ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3, PL__t0 + 4, PL__t0 + 5, PL__t0 + 6
+    )
 end
 
 # ORIGINAL: see above.
 function pl_crypto_data_encrypt8_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_crypto_data_encrypt(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3, PL__t0 + 4, PL__t0 + 5, PL__t0 + 6, PL__t0 + 7)
+    return pl_crypto_data_encrypt(
+        ld,
+        PL__t0,
+        PL__t0 + 1,
+        PL__t0 + 2,
+        PL__t0 + 3,
+        PL__t0 + 4,
+        PL__t0 + 5,
+        PL__t0 + 6,
+        PL__t0 + 7
+    )
 end
 
 # ORIGINAL: see above.
@@ -2494,7 +2542,9 @@ end
 function pl_crypto_curve_scalar_mult6_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_crypto_curve_scalar_mult(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3, PL__t0 + 4, PL__t0 + 5)
+    return pl_crypto_curve_scalar_mult(
+        ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3, PL__t0 + 4, PL__t0 + 5
+    )
 end
 
 # ORIGINAL: see above.
@@ -2510,9 +2560,15 @@ end
 const crypto4pl_extension = (
     PL_extension("crypto_n_random_bytes", 2, pl_crypto_n_random_bytes2_va, PL_FA_VARARGS),
     PL_extension("_crypto_context_new", 2, pl_crypto_hash_context_new2_va, PL_FA_VARARGS),
-    PL_extension("_crypto_update_hash_context", 2, pl_crypto_update_hash_context2_va, PL_FA_VARARGS),
-    PL_extension("_crypto_hash_context_copy", 2, pl_crypto_hash_context_copy2_va, PL_FA_VARARGS),
-    PL_extension("_crypto_hash_context_hash", 2, pl_crypto_hash_context_hash2_va, PL_FA_VARARGS),
+    PL_extension(
+        "_crypto_update_hash_context", 2, pl_crypto_update_hash_context2_va, PL_FA_VARARGS
+    ),
+    PL_extension(
+        "_crypto_hash_context_copy", 2, pl_crypto_hash_context_copy2_va, PL_FA_VARARGS
+    ),
+    PL_extension(
+        "_crypto_hash_context_hash", 2, pl_crypto_hash_context_hash2_va, PL_FA_VARARGS
+    ),
     PL_extension(
         "_crypto_open_hash_stream", 3, pl_crypto_open_hash_stream3_va, PL_FA_VARARGS
     ),

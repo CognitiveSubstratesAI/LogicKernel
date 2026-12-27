@@ -30,7 +30,9 @@ function _uo_attvar(ld)::Tuple{Int, Int}
     t = LK.PL_new_term_ref(ld)
     x = LK._slot_new_var!(ld, t + 1)
     g0 = ld.gTop
-    LK.put_new_attvar(ld, x, LK._atom_word!(ld, _rs("a")), (LK.DU_WORD, LK._atom_word!(ld, _rs("v")), 0))
+    LK.put_new_attvar(
+        ld, x, LK._atom_word!(ld, _rs("a")), (LK.DU_WORD, LK._atom_word!(ld, _rs("v")), 0)
+    )
     return t, g0 + 2                                        # the link cell is g0 + 1, the attvar cell after it
 end
 
@@ -154,7 +156,8 @@ end
     p = LK._slot_new_var!(ld, x + 1)
     t, _ = _uo_pair(ld, LK.makeRefG(p), LK._atom_word!(ld, _rs("d")))
     b0, s0 = ld.gc.status.blocked, ld.shift_status.blocked
-    @test LK.unify_with_occurs_check_cells(ld, -(x + 1), -(t + 1), LK.OCCURS_CHECK_ERROR) == LK.BOOLEX_FALSE
+    @test LK.unify_with_occurs_check_cells(ld, -(x + 1), -(t + 1), LK.OCCURS_CHECK_ERROR) ==
+        LK.BOOLEX_FALSE
     @test ld.exception_term != 0
     @test (ld.gc.status.blocked, ld.shift_status.blocked) == (b0, s0)
     LK.PL_clear_exception(ld)
@@ -187,7 +190,8 @@ end
     ctx = LK.control_t{_R}(LK.FRG_FIRST_CALL, UInt(0), nothing)
     for walk in (
         (ld, t) -> LK.free_variables_loop_cells(ld, -(t + 1), t + 2)[1] == LK.TV_EXCEPTION,
-        (ld, t) -> LK.term_variables_to_termv_cells(ld, t, typemax(Int), 0)[1] == LK.TV_EXCEPTION,
+        (ld, t) ->
+            LK.term_variables_to_termv_cells(ld, t, typemax(Int), 0)[1] == LK.TV_EXCEPTION,
         (ld, t) -> LK.pl_free_variable_set3_va(ld, t, 3, ctx) == LK.FFALSE
     )
         ld = _uo_engine()

@@ -10,7 +10,7 @@
 # unlock_atoms, rdf_create_gc_thread, invalidate_distinct_counts.
 # NOT PORTED: sl_check (SL_CHECK is not defined); sl_rdf_malloc (the allocator is Julia's).
 
-                 #=******************************
+#=******************************
                  *          NAMED GRAPHS        *
                  ******************************=#
 
@@ -120,8 +120,9 @@ function lookup_graph(ld::PL_local_data, db::rdf_db, name::word)::graph
         if db.graphs.count > (@atomic db.graphs.bucket_count)
             resize_graph_table(db)
         end
-        entry = Int(rdf_atom_hash(name, UInt32(MURMUR_SEED))) %
-                (@atomic db.graphs.bucket_count)
+        entry =
+            Int(rdf_atom_hash(name, UInt32(MURMUR_SEED))) %
+            (@atomic db.graphs.bucket_count)
         block, at = _graph_bucket(db, entry)
         @atomic g.next = block[at]
         block[at] = g
@@ -330,8 +331,12 @@ function rdf_graph_source(
     if gn != 0
         s = existing_graph(db, gn)
         if s !== nothing && !(s.erased && (@atomic s.triple_count) == 0) && s.source != 0
-            return PL_unify_atom(ld, source, _atom_value(ld, s.source)) &&
-                   PL_unify_float(ld, modified, s.modified) ? FTRUE : FFALSE
+            return if PL_unify_atom(ld, source, _atom_value(ld, s.source)) &&
+                PL_unify_float(ld, modified, s.modified)
+                FTRUE
+            else
+                FFALSE
+            end
         end
     else
         a = PL_get_atom_ex(ld, source)
@@ -342,8 +347,12 @@ function rdf_graph_source(
                 g = block[at]
                 while g !== nothing
                     if g.source == src
-                        return PL_unify_atom(ld, graph_name, _atom_value(ld, g.name)) &&
-                               PL_unify_float(ld, modified, g.modified) ? FTRUE : FFALSE
+                        return if PL_unify_atom(ld, graph_name, _atom_value(ld, g.name)) &&
+                            PL_unify_float(ld, modified, g.modified)
+                            FTRUE
+                        else
+                            FFALSE
+                        end
                     end
                     g = @atomic g.next
                 end
@@ -459,8 +468,12 @@ function rdf_graph_modified_(
 
     g = lookup_graph(ld, db, _atom_word!(ld, a))
     ismod = g.digest != g.unmodified_digest
-    return PL_unify_bool(ld, PL__t0 + 1, ismod) &&
-           rdf_md5_unify_digest(ld, PL__t0 + 2, g.unmodified_digest) ? FTRUE : FFALSE
+    return if PL_unify_bool(ld, PL__t0 + 1, ismod) &&
+        rdf_md5_unify_digest(ld, PL__t0 + 2, g.unmodified_digest)
+        FTRUE
+    else
+        FFALSE
+    end
 end
 
 # PORT: rdf_db.c clear_modified
@@ -487,7 +500,7 @@ function rdf_graph_clear_modified_(
     return clear_modified(g) ? FTRUE : FFALSE
 end
 
-                 #=******************************
+#=******************************
                  *            LITERALS          *
                  ******************************=#
 
@@ -505,7 +518,8 @@ end
 "A new literal with one reference (rdf_db.c)."
 function new_literal(db::rdf_db)::literal
     return literal(
-        word(0), 0, 0.0, UInt8[], atom_id(0), UInt32(0), UInt32(1), 0x00, 0x00, false, false,
+        word(0), 0, 0.0, UInt8[], atom_id(0), UInt32(0), UInt32(1), 0x00, 0x00, false,
+        false,
         false
     )
 end
@@ -547,7 +561,12 @@ function unlink_literal(
         data = skiplist_delete(db.literals, literal_key(ld, lex))
         data === nothing || return data.payload
 
-        _rdf_dprintf(ld, "Failed to delete %p (size=%ld): ", _rdf_address(lit), @atomic db.literals.count)
+        _rdf_dprintf(
+            ld,
+            "Failed to delete %p (size=%ld): ",
+            _rdf_address(lit),
+            @atomic db.literals.count
+        )
         print_literal(ld, lit)
         _rdf_dprintf(ld, "\n")
         throw(ErrorException("unlink_literal: literal not in the table"))
@@ -651,7 +670,7 @@ function unlock_atoms_literal(ld::PL_local_data, lit::literal)::Nothing
     return nothing
 end
 
-                 #=******************************
+#=******************************
                  *           LITERAL DB         *
                  ******************************=#
 
@@ -718,11 +737,23 @@ function compare_literals(ld::PL_local_data, lex::literal_ex, l2::literal)::Int
         if l1.objtype == OBJ_INTEGER
             v1 = l1.integer
             v2 = l2.integer
-            rc = v1 < v2 ? -1 : v1 > v2 ? 1 : 0
+            rc = if v1 < v2
+                -1
+            elseif v1 > v2
+                1
+            else
+                0
+            end
         elseif l1.objtype == OBJ_DOUBLE
             d1 = l1.real
             d2 = l2.real
-            rc = d1 < d2 ? -1 : d1 > d2 ? 1 : 0
+            rc = if d1 < d2
+                -1
+            elseif d1 > d2
+                1
+            else
+                0
+            end
         elseif l1.objtype == OBJ_STRING
             if lex.atom.handle == l2.string &&
                 same_type(ld, l1.type_or_lang, l2.type_or_lang)
@@ -762,11 +793,23 @@ function compare_literals(ld::PL_local_data, lex::literal_ex, l2::literal)::Int
     elseif l1.objtype == OBJ_INTEGER && l2.objtype == OBJ_DOUBLE
         a1 = Float64(l1.integer)
         a2 = l2.real
-        return a1 < a2 ? -1 : a1 > a2 ? 1 : -1
+        return if a1 < a2
+            -1
+        elseif a1 > a2
+            1
+        else
+            -1
+        end
     elseif l1.objtype == OBJ_DOUBLE && l2.objtype == OBJ_INTEGER
         b1 = l1.real
         b2 = Float64(l2.integer)
-        return b1 < b2 ? -1 : b1 > b2 ? 1 : 1
+        return if b1 < b2
+            -1
+        elseif b1 > b2
+            1
+        else
+            1
+        end
     else
         return Int(l1.objtype) - Int(l2.objtype)
     end
@@ -878,7 +921,7 @@ function share_literal(ld::PL_local_data, db::rdf_db, from::literal)::literal
     return shared_literal
 end
 
-                 #=******************************
+#=******************************
                  *            TRIPLES           *
                  ******************************=#
 
@@ -909,7 +952,7 @@ function unalloc_triple(
     return nothing
 end
 
-                 #=******************************
+#=******************************
                  *          TRIPLE HASH         *
                  ******************************=#
 
@@ -1088,8 +1131,11 @@ function consider_triple_rehash(ld::PL_local_data, db::rdf_db, extra::Int)::Noth
                     resize += 1
                 end
             elseif byx == BY_PG
-                s = db.graphs.count < db.predicates.count ? db.predicates.count :
+                s = if db.graphs.count < db.predicates.count
+                    db.predicates.count
+                else
                     db.graphs.count
+                end
                 while scale(s) > sizenow << resize
                     resize += 1
                 end

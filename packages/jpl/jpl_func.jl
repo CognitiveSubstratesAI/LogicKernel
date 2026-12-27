@@ -174,7 +174,7 @@ function jni_func_2_plc(
     r = false                                               # Prolog exit/fail outcome
     if n == 11
         if (jc1 = jni_term_to_jclass(jpl, ld, ta1, env)) !== nothing &&
-                (c2 = jni_term_to_jclass(jpl, ld, ta2, env)) !== nothing
+            (c2 = jni_term_to_jclass(jpl, ld, ta2, env)) !== nothing
             x = ccall(
                 jni_function(env, jni_env_slot.IsAssignableFrom), jboolean,
                 (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
@@ -184,7 +184,7 @@ function jni_func_2_plc(
         end
     elseif n == 95
         if (jo1 = jni_term_to_jobject(jpl, ld, ta1, env)) !== nothing &&
-                (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
+            (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
             x = ccall(
                 jni_function(env, jni_env_slot.GetObjectField), Ptr{Cvoid},
                 (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
@@ -194,7 +194,7 @@ function jni_func_2_plc(
         end
     elseif n == 96
         if (jo1 = jni_term_to_jobject(jpl, ld, ta1, env)) !== nothing &&
-                (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
+            (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
             x = ccall(
                 jni_function(env, jni_env_slot.GetBooleanField), jboolean,
                 (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
@@ -204,7 +204,7 @@ function jni_func_2_plc(
         end
     elseif n == 97
         if (jo1 = jni_term_to_jobject(jpl, ld, ta1, env)) !== nothing &&
-                (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
+            (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
             x = ccall(
                 jni_function(env, jni_env_slot.GetByteField), jbyte,
                 (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
@@ -214,7 +214,7 @@ function jni_func_2_plc(
         end
     elseif n == 98
         if (jo1 = jni_term_to_jobject(jpl, ld, ta1, env)) !== nothing &&
-                (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
+            (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
             x = ccall(
                 jni_function(env, jni_env_slot.GetCharField), jchar,
                 (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
@@ -224,7 +224,7 @@ function jni_func_2_plc(
         end
     elseif n == 99
         if (jo1 = jni_term_to_jobject(jpl, ld, ta1, env)) !== nothing &&
-                (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
+            (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
             x = ccall(
                 jni_function(env, jni_env_slot.GetShortField), jshort,
                 (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
@@ -234,7 +234,7 @@ function jni_func_2_plc(
         end
     elseif n == 100
         if (jo1 = jni_term_to_jobject(jpl, ld, ta1, env)) !== nothing &&
-                (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
+            (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
             x = ccall(
                 jni_function(env, jni_env_slot.GetIntField), jint,
                 (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
@@ -244,7 +244,7 @@ function jni_func_2_plc(
         end
     elseif n == 101
         if (jo1 = jni_term_to_jobject(jpl, ld, ta1, env)) !== nothing &&
-                (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
+            (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
             x = ccall(
                 jni_function(env, jni_env_slot.GetLongField), jlong,
                 (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
@@ -254,7 +254,7 @@ function jni_func_2_plc(
         end
     elseif n == 102
         if (jo1 = jni_term_to_jobject(jpl, ld, ta1, env)) !== nothing &&
-                (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
+            (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
             x = ccall(
                 jni_function(env, jni_env_slot.GetFloatField), jfloat,
                 (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
@@ -264,7 +264,7 @@ function jni_func_2_plc(
         end
     elseif n == 103
         if (jo1 = jni_term_to_jobject(jpl, ld, ta1, env)) !== nothing &&
-                (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
+            (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
             x = ccall(
                 jni_function(env, jni_env_slot.GetDoubleField), jdouble,
                 (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
@@ -274,7 +274,7 @@ function jni_func_2_plc(
         end
     elseif n == 145
         if (jc1 = jni_term_to_jclass(jpl, ld, ta1, env)) !== nothing &&
-                (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
+            (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
             x = ccall(
                 jni_function(env, jni_env_slot.GetStaticObjectField), Ptr{Cvoid},
                 (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
@@ -284,7 +284,7 @@ function jni_func_2_plc(
         end
     elseif n == 146
         if (jc1 = jni_term_to_jclass(jpl, ld, ta1, env)) !== nothing &&
-                (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
+            (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
             x = ccall(
                 jni_function(env, jni_env_slot.GetStaticBooleanField), jboolean,
                 (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
@@ -294,7 +294,7 @@ function jni_func_2_plc(
         end
     elseif n == 147
         if (jc1 = jni_term_to_jclass(jpl, ld, ta1, env)) !== nothing &&
-                (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
+            (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
             x = ccall(
                 jni_function(env, jni_env_slot.GetStaticByteField), jbyte,
                 (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
@@ -304,7 +304,7 @@ function jni_func_2_plc(
         end
     elseif n == 148
         if (jc1 = jni_term_to_jclass(jpl, ld, ta1, env)) !== nothing &&
-                (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
+            (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
             x = ccall(
                 jni_function(env, jni_env_slot.GetStaticCharField), jchar,
                 (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
@@ -314,7 +314,7 @@ function jni_func_2_plc(
         end
     elseif n == 149
         if (jc1 = jni_term_to_jclass(jpl, ld, ta1, env)) !== nothing &&
-                (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
+            (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
             x = ccall(
                 jni_function(env, jni_env_slot.GetStaticShortField), jshort,
                 (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
@@ -324,7 +324,7 @@ function jni_func_2_plc(
         end
     elseif n == 150
         if (jc1 = jni_term_to_jclass(jpl, ld, ta1, env)) !== nothing &&
-                (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
+            (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
             x = ccall(
                 jni_function(env, jni_env_slot.GetStaticIntField), jint,
                 (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
@@ -334,7 +334,7 @@ function jni_func_2_plc(
         end
     elseif n == 151
         if (jc1 = jni_term_to_jclass(jpl, ld, ta1, env)) !== nothing &&
-                (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
+            (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
             x = ccall(
                 jni_function(env, jni_env_slot.GetStaticLongField), jlong,
                 (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
@@ -344,7 +344,7 @@ function jni_func_2_plc(
         end
     elseif n == 152
         if (jc1 = jni_term_to_jclass(jpl, ld, ta1, env)) !== nothing &&
-                (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
+            (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
             x = ccall(
                 jni_function(env, jni_env_slot.GetStaticFloatField), jfloat,
                 (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
@@ -354,7 +354,7 @@ function jni_func_2_plc(
         end
     elseif n == 153
         if (jc1 = jni_term_to_jclass(jpl, ld, ta1, env)) !== nothing &&
-                (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
+            (jfi2 = jni_term_to_jfieldID(jpl, ld, ta2)) !== nothing
             x = ccall(
                 jni_function(env, jni_env_slot.GetStaticDoubleField), jdouble,
                 (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
@@ -364,7 +364,7 @@ function jni_func_2_plc(
         end
     elseif n == 173
         if (oa1 = jni_term_to_object_jarray(jpl, ld, ta1, env)) !== nothing &&
-                (js2 = jni_term_to_jsize(jpl, ld, ta2)) !== nothing
+            (js2 = jni_term_to_jsize(jpl, ld, ta2)) !== nothing
             x = ccall(
                 jni_function(env, jni_env_slot.GetObjectArrayElement), Ptr{Cvoid},
                 (Ptr{Cvoid}, Ptr{Cvoid}, jsize),

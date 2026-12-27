@@ -54,7 +54,8 @@ function _membarrier()::Bool
         # MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED (1<<4), then MEMBARRIER_CMD_PRIVATE_EXPEDITED (1<<3)
         ccall((:syscall, LIBC), Clong, (Clong, Clong, Clong, Clong), nr, 16, 0, 0) == 0 ||
             return false
-        return ccall((:syscall, LIBC), Clong, (Clong, Clong, Clong, Clong), nr, 8, 0, 0) == 0
+        return ccall((:syscall, LIBC), Clong, (Clong, Clong, Clong, Clong), nr, 8, 0, 0) ==
+               0
     else
         return false
     end
@@ -460,10 +461,13 @@ function _shift_stacks!(ld::PL_local_data, lsize::Int, gsize::Int, tsize::Int)::
 
         if tid != 1
             Sdprintf(
-                serror, "%s[%d] SHIFT: l:g:t = %zd:%zd:%zd ...", prefix, tid, Int(l), Int(g), Int(t)
+                serror, "%s[%d] SHIFT: l:g:t = %zd:%zd:%zd ...", prefix, tid, Int(l),
+                Int(g), Int(t)
             )
         else
-            Sdprintf(serror, "%sSHIFT: l:g:t = %zd:%zd:%zd ...", prefix, Int(l), Int(g), Int(t))
+            Sdprintf(
+                serror, "%sSHIFT: l:g:t = %zd:%zd:%zd ...", prefix, Int(l), Int(g), Int(t)
+            )
         end
     end
 
@@ -1741,7 +1745,10 @@ function pl_dcheck_stacks1_va(
     label = nothing                                         # char *s = NULL
     if a !== nothing && !is_reserved_symbol(a) && !is_blob(a)
         label = sym_text(a)
-        _init_Serror!(ld, string("[thread ", PL_thread_self(ld), "] Checking stacks [", label, "] ..."))
+        _init_Serror!(
+            ld,
+            string("[thread ", PL_thread_self(ld), "] Checking stacks [", label, "] ...")
+        )
     end
     check_stacks!(ld)                                       # checkStacks(NULL)
     label === nothing || _init_Serror!(ld, " (done)\n")     # if ( s ) Sdprintf(" (done)\n")

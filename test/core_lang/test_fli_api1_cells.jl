@@ -256,7 +256,8 @@ end
     @test lk_name(LK.PL_functor_name(ld, f0)) === :k && LK.PL_functor_arity_sz(ld, f0) == 0
     @test LK.PL_functor_arity(ld, _fa_functor(ld, "k", 0)) == 0
     @test LK.PL_functor_arity(ld, ld.functor_dot2) == 2
-    @test fatal_text(() -> LK.PL_new_functor(ld, _rs("f"), -1), ld) == "Arity out of range: -1"
+    @test fatal_text(() -> LK.PL_new_functor(ld, _rs("f"), -1), ld) ==
+        "Arity out of range: -1"
     # a functor from PL_new_functor builds the term PL_put_functor puts (the functor word of the same name and arity)
     LK.PL_new_functor(ld, _rs("h"), 2)
     @test LK.PL_put_functor(ld, t, _fa_functor(ld, "h", 2))
@@ -1791,12 +1792,20 @@ end
 # answer that is no stream give NULL (`nothing`), errno ENOENT. The predicate is a stand-in: the one of boot/rc.pl needs a boot.
 @testset "LK-ONLY: PL_open_resource sets errno (pl-fli.c:5383)" begin
     for (third, body, found) in (
-        (_rv(3), _rs(:fail), false), (_rs("fa_no_stream"), nothing, false), (_rs("user_error"), nothing, true)
+        (_rv(3), _rs(:fail), false), (_rs("fa_no_stream"), nothing, false),
+        (_rs("user_error"), nothing, true)
     )
         db = _fa_hdb0()
         rc = LK.lookupModule(db.gd, _rs(Symbol("\$rc")))
         pr = LK.lookupProcedure(_rs(:c_open_resource), 3, rc)
-        cl = LK.compileClause(db.gd, db.ld, _rf("c_open_resource", _rs("fa_name"), _rs("r"), third), body, pr, rc)
+        cl = LK.compileClause(
+            db.gd,
+            db.ld,
+            _rf("c_open_resource", _rs("fa_name"), _rs("r"), third),
+            body,
+            pr,
+            rc
+        )
         LK.assertDefinition!(db.gd, pr.definition, cl, LK.CL_END)
         Libc.errno(0)
         s = LK.PL_open_resource(db.gd, db.ld, nothing, "fa_name", "", "r")

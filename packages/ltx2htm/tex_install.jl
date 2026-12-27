@@ -20,7 +20,9 @@ const tex_extension = (
     PL_extension("tex_told", 0, pl_tex_told0_va, PL_FA_VARARGS),
     PL_extension("tex_read_commands", 1, pl_tex_read_commands1_va, PL_FA_VARARGS),
     PL_extension("tex_declare", 1, pl_tex_declare1_va, PL_FA_VARARGS),
-    PL_extension("tex_environment_function", 2, pl_tex_environment_function2_va, PL_FA_VARARGS),
+    PL_extension(
+        "tex_environment_function", 2, pl_tex_environment_function2_va, PL_FA_VARARGS
+    ),
     PL_extension("tex_command_function", 2, pl_tex_command_function2_va, PL_FA_VARARGS),
     PL_extension("tex_atom_to_tokens", 2, pl_tex_atom_to_tokens2_va, PL_FA_VARARGS),
     PL_extension("tex_emit_spaces", 2, pl_tex_emit_spaces2_va, PL_FA_VARARGS)
@@ -31,7 +33,9 @@ const tex_extension = (
 # The call of `initPrologConstants` is absent: the FUNCTOR_* and ATOM_* it fills are made where they are used
 # (tex_build.jl). Observable: nothing.
 "Register the predicates of the library `tex` in the module `m`, reset the output context and call `install_ps` (tex.c)."
-function install_tex(gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T})::Nothing where {T}
+function install_tex(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
+)::Nothing where {T}
     for (k, e) in enumerate(tex_extension)
         bindForeign!(gd, ld, m, e.predicate_name, e.arity, _EXT_TEX_FIRST + k, e.flags)
     end

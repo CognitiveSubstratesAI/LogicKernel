@@ -124,7 +124,7 @@ end
 # ORIGINAL: the one instance of the state.
 const janus_statics = janus_statics_t(
     nothing, false, false, false, 0, 0, PyObjectPtr[], ReentrantLock(),
-    Dict{String, PyObjectPtr}(),
+    Dict{String, PyObjectPtr}()
 )
 
 # PORT: janus.c PYU_SMASK
@@ -144,9 +144,9 @@ const PYU_CURL = 0x0008         # Unify dict as {...}
 # PORT: janus.c PYU_ERROR
 const PYU_ERROR = 0x0010        # Inside check_error()
 
-		 #*******************************
-		 #          DEBUGGING           *
-		 #*******************************
+#*******************************
+#          DEBUGGING           *
+#*******************************
 
 # PORT: janus.c py_debug
 "`py_debug(+Level)`: set the debug level."
@@ -157,9 +157,9 @@ function py_debug(ld::PL_local_data{T}, level::term_t)::Bool where {T}
     return true
 end
 
-		 #*******************************
-		 #             BLOB             *
-		 #*******************************
+#*******************************
+#             BLOB             *
+#*******************************
 
 # PORT: janus.c delayed_decref
 "Drop the references that were queued by `MyPy_DECREF`; the caller holds the GIL."
@@ -210,7 +210,13 @@ end
 function compare_python_object(ld::PL_local_data, a::word, b::word)::Int
     obj1 = _py_blob_object(ld.atoms, a)
     obj2 = _py_blob_object(ld.atoms, b)
-    return UInt(obj1) > UInt(obj2) ? 1 : UInt(obj1) < UInt(obj2) ? -1 : 0
+    return if UInt(obj1) > UInt(obj2)
+        1
+    elseif UInt(obj1) < UInt(obj2)
+        -1
+    else
+        0
+    end
 end
 
 # PORT: janus.c write_python_object
@@ -236,12 +242,12 @@ function write_python_object(
         if cls != C_NULL
             cname = ccall(
                 py.PyObject_GetAttrString, PyObjectPtr, (PyObjectPtr, Cstring), cls,
-                "__name__",
+                "__name__"
             )
             if cname != C_NULL
                 p = ccall(
                     py.PyUnicode_AsUTF8AndSize, Ptr{UInt8}, (PyObjectPtr, Ptr{Cssize_t}),
-                    cname, C_NULL,
+                    cname, C_NULL
                 )
                 p != C_NULL && (name = unsafe_string(p))
             end
@@ -275,7 +281,7 @@ const PY_OBJECT = PL_blob_t(
     write_python_object,
     acquire_python_object,
     nothing,
-    nothing,
+    nothing
 )
 
 # PORT: janus.c unify_py_obj
@@ -321,9 +327,9 @@ function get_py_name(
     return check_error(py, ld, id)
 end
 
-		 #*******************************
-		 #            ERRORS            *
-		 #*******************************
+#*******************************
+#            ERRORS            *
+#*******************************
 
 # PORT: janus.c propagate_sys_exit
 "Python raised `SystemExit`: halt Prolog with the same status."
@@ -359,7 +365,7 @@ function check_error(
     rstack = Ref{PyObjectPtr}(C_NULL)
     ccall(
         py.PyErr_Fetch, Cvoid,
-        (Ref{PyObjectPtr}, Ref{PyObjectPtr}, Ref{PyObjectPtr}), rtype, rvalue, rstack,
+        (Ref{PyObjectPtr}, Ref{PyObjectPtr}, Ref{PyObjectPtr}), rtype, rvalue, rstack
     )
     type, value, stack = rtype[], rvalue[], rstack[]
     error_type::Union{Nothing, String} = nothing
@@ -369,7 +375,7 @@ function check_error(
     if tname != C_NULL
         p = ccall(
             py.PyUnicode_AsUTF8AndSize, Ptr{UInt8}, (PyObjectPtr, Ptr{Cssize_t}), tname,
-            C_NULL,
+            C_NULL
         )
         p != C_NULL && (error_type = unsafe_string(p))
     end
@@ -377,7 +383,7 @@ function check_error(
         if error_type == "SystemExit"
             exit_code = ccall(
                 py.PyObject_GetAttrString, PyObjectPtr, (PyObjectPtr, Cstring), value,
-                "code",
+                "code"
             )
             if exit_code != C_NULL
                 code = ccall(py.PyLong_AsLongLong, Clonglong, (PyObjectPtr,), exit_code)
@@ -409,8 +415,13 @@ function check_error(
     end
     if error_type !== nothing &&
         PL_unify_chars(ld, av + 0, PL_ATOM | Int(REP_UTF8), -1, codeunits(error_type)) &&
-        (value != C_NULL ? py_unify(py, ld, av + 1, value, PYU_ERROR) :
-         py_unify_constant(ld, av + 1, mk_sym(T, :none))) &&
+        (
+            if value != C_NULL
+                py_unify(py, ld, av + 1, value, PYU_ERROR)
+            else
+                py_unify_constant(ld, av + 1, mk_sym(T, :none))
+            end
+        ) &&
         PL_cons_functor_v(ld, t, PL_new_functor(ld, mk_sym(T, :python_error), 2), av) &&
         PL_cons_functor(ld, t, PL_new_functor(ld, mk_sym(T, :error), 2), t, ctx)
         PL_raise_exception(ld, t)

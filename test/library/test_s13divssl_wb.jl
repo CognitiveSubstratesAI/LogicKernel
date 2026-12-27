@@ -76,7 +76,7 @@ end
     # the setting is one the hash takes
     setting = salt("\$2b\$", 4)
     hash = LK._crypt_blowfish_rn(Vector{UInt8}("secret"), setting)
-    @test hash !== nothing && hash[1:length(setting) - 1] == setting[1:(end - 1)]
+    @test hash !== nothing && hash[1:(length(setting) - 1)] == setting[1:(end - 1)]
 end
 
 @testset "crypt_blowfish.c: the text of a refused hash" begin
@@ -108,7 +108,9 @@ end
 @testset "CMakeLists.txt: the certificate file of the system" begin
     default = "/etc/ssl/certs/ca-certificates.crt"
     mktempdir() do dir
-        a, b, none = joinpath(dir, "a.pem"), joinpath(dir, "b.pem"), joinpath(dir, "none.pem")
+        a, b, none = joinpath(dir, "a.pem"),
+        joinpath(dir, "b.pem"),
+        joinpath(dir, "none.pem")
         write(a, "")
         write(b, "")
         @test LK.configure_system_cacert_filename((none,)) == default
@@ -169,7 +171,8 @@ end
         end
         decrypted = said(
             "Output size is going to be 141", "Allocated 141 bytes for plaintext",
-            "decrypted bytes: 5", "Freeing RSA", "Assembling plaintext", "Freeing plaintext", "Done"
+            "decrypted bytes: 5", "Freeing RSA", "Assembling plaintext",
+            "Freeing plaintext", "Done"
         )
         @test out == decrypted
         @test text(r) == "hello"
@@ -180,7 +183,8 @@ end
         end
         @test out == said(
             "Output size is going to be 141", "Allocated 141 bytes for ciphertext",
-            "encrypted bytes: 141", "Freeing RSA", "Assembling plaintext", "Freeing cipher", "Done"
+            "encrypted bytes: 141", "Freeing RSA", "Assembling plaintext", "Freeing cipher",
+            "Done"
         )
         out = _dvs_stderr() do
             @test LK.pl_rsa_public_decrypt(ld, public, c, r, none) == LK.FTRUE
@@ -193,7 +197,7 @@ end
             (LK.pl_rsa_public_encrypt, public, "Failure to encrypt!"),
             (LK.pl_rsa_private_encrypt, private, "Failure to encrypt!"),
             (LK.pl_rsa_private_decrypt, private, "Failure to decrypt!"),
-            (LK.pl_rsa_public_decrypt, public, "Failure to decrypt!"),
+            (LK.pl_rsa_public_decrypt, public, "Failure to decrypt!")
         )
             out = _dvs_stderr() do
                 @test f(ld, key, long, LK.PL_new_term_ref(ld), none) == LK.FFALSE
@@ -254,7 +258,8 @@ end
     end
     @test decrypt() == ""
     # a curve that does not exist: libcrypto queues an error
-    @test ccall((:EC_GROUP_new_by_curve_name, LK.libcrypto), Ptr{Cvoid}, (Cint,), 0) == C_NULL
+    @test ccall((:EC_GROUP_new_by_curve_name, LK.libcrypto), Ptr{Cvoid}, (Cint,), 0) ==
+        C_NULL
     out = decrypt()
     @test contains(out, "unknown group") && endswith(out, "\n")
     @test LK.ERR_get_error() == 0

@@ -81,7 +81,7 @@ integer_to_datum(v::Int64)::datum = (v % UInt64) << 1
 "The hash of the datum `d`."
 hash_datum(d::datum)::UInt32 = rdf_murmer_hash((d,), 8, UInt32(MURMUR_SEED))
 
-                 #=******************************
+#=******************************
                  *            RECORDS           *
                  ******************************=#
 
@@ -141,7 +141,7 @@ end
 am_list(m::atom_map) =
     m.list::skiplist{node_data, atoms_t, typeof(cmp_node_data), typeof(free_node_data)}
 
-                 #=******************************
+#=******************************
                  *          BASIC STUFF         *
                  ******************************=#
 
@@ -178,7 +178,7 @@ function unify_atom_map(ld::PL_local_data{T}, t::term_t, n::Int)::Bool where {T}
     return PL_unify_pointer(ld, a, n)
 end
 
-                 #=******************************
+#=******************************
                  *             DATUM            *
                  ******************************=#
 
@@ -266,7 +266,7 @@ function format_datum(ld::PL_local_data, d::datum)::Vector{UInt8}
     return Vector{UInt8}(string(integer_from_datum(d)))
 end
 
-                 #=******************************
+#=******************************
                  *           ATOM SETS          *
                  ******************************=#
 
@@ -439,7 +439,7 @@ function am_deferred_finalize(map::atom_map, data::node_data)::Nothing
     return nothing
 end
 
-                 #=******************************
+#=******************************
                  *        TREE INTERFACE        *
                  ******************************=#
 
@@ -455,7 +455,13 @@ function cmp_node_data(l::node_data_ex, r::node_data, cd::atoms_t)::Int
         else
             l1 = integer_from_datum(d1)
             l2 = integer_from_datum(d2)
-            return l1 > l2 ? 1 : l1 < l2 ? -1 : 0
+            return if l1 > l2
+                1
+            elseif l1 < l2
+                -1
+            else
+                0
+            end
         end
     end
     return d
@@ -511,7 +517,7 @@ function destroy_atom_map(ld::PL_local_data{T}, handle::term_t)::Bool where {T}
     return true
 end
 
-                 #=******************************
+#=******************************
                  *            INSERT            *
                  ******************************=#
 
@@ -586,7 +592,7 @@ function insert_atom_map3(
     return insert_atom_map4(ld, handle, from, to, 0)
 end
 
-                 #=******************************
+#=******************************
                  *            DELETE            *
                  ******************************=#
 
@@ -645,7 +651,7 @@ function delete_atom_map3(
     return true
 end
 
-                 #=******************************
+#=******************************
                  *            SEARCH            *
                  ******************************=#
 
@@ -660,7 +666,13 @@ end
 "Negated sets last, then the smaller set first."
 function cmp_atom_set_size(ap1::pn_set, ap2::pn_set)::Int
     ap1.neg != ap2.neg && return ap1.neg ? 1 : -1   # all negatives at the end
-    return ap1.set.size == ap2.set.size ? 0 : ap1.set.size < ap2.set.size ? -1 : 1
+    return if ap1.set.size == ap2.set.size
+        0
+    elseif ap1.set.size < ap2.set.size
+        -1
+    else
+        1
+    end
 end
 
 # PORT: atom_map.c find_atom_map_protected
@@ -727,7 +739,7 @@ function find_atom_map(
     return rc
 end
 
-                 #=******************************
+#=******************************
                  *             KEYS             *
                  ******************************=#
 
@@ -859,7 +871,7 @@ function rdf_keys_in_literal_map(
     return rc
 end
 
-                 #=******************************
+#=******************************
                  *             RESET            *
                  ******************************=#
 
@@ -876,7 +888,7 @@ function rdf_reset_literal_map(ld::PL_local_data{T}, handle::term_t)::Bool where
     return true
 end
 
-                 #=******************************
+#=******************************
                  *          STATISTICS          *
                  ******************************=#
 
@@ -897,7 +909,7 @@ function rdf_statistics_literal_map(
     return PL_type_error(ld, "statistics_key", key)
 end
 
-                 #=******************************
+#=******************************
                  *           REGISTER           *
                  ******************************=#
 

@@ -12,7 +12,9 @@ const _S13HX = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigIn
 const _S13HX_PL = joinpath(@__DIR__, "test_s13httpex_swipl.pl")
 const _S13HX_OUT = joinpath(@__DIR__, "test_s13httpex_swipl.out")
 const _S13HX_ROOT = joinpath(@__DIR__, "..", "..")
-const _S13HX_DIRS = ("packages/http/examples", "packages/redis/demo", "packages/stomp/examples")
+const _S13HX_DIRS = (
+    "packages/http/examples", "packages/redis/demo", "packages/stomp/examples"
+)
 
 "The .pl files of the example directories, relative to the repository root."
 function _s13hx_files()

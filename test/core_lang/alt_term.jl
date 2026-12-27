@@ -65,7 +65,8 @@ using LogicKernel
 import LogicKernel:
     kind, term_type, nchildren, child, sym_key, sym_hash, var_key, gnd_key, gnd_equal,
     atomic_compare, mk_var, mk_expr, mk_sym, mk_gnd, mk_reserved_symbol, is_reserved_symbol,
-    mk_blob, is_blob, blob_type, blob_handle, blob_rank, compareAtomsBlob, mk_text_blob, is_text_blob,
+    mk_blob, is_blob, blob_type, blob_handle, blob_rank, compareAtomsBlob, mk_text_blob,
+    is_text_blob,
     text_blob_handle,
     is_nil, is_pair, sym_text, sym_first_byte, number_kind, integer_is_int64, int64_value,
     bigint_value, rational_value,
@@ -221,7 +222,8 @@ blob_handle(::AltTerm) = throw(ArgumentError("blob_handle: not a blob"))
 blob_rank(::AltTerm) = throw(ArgumentError("blob_rank: not a blob"))
 is_nil(::AltTerm) = false
 is_nil(t::AltRSym) = alt_name(t) === Symbol("[]")
-sym_text(t::Union{AltSym, AltRSym, AltTextBlob}) = LogicKernel._sym_decode_text(String(alt_name(t)))   # NUL-ATOM-1: `C0 80` -> NUL
+sym_text(t::Union{AltSym, AltRSym, AltTextBlob}) =
+    LogicKernel._sym_decode_text(String(alt_name(t)))   # NUL-ATOM-1: `C0 80` -> NUL
 sym_text(::AltBlob) = throw(ArgumentError("sym_text: a blob has no text"))
 sym_first_byte(::AltBlob) = throw(ArgumentError("sym_first_byte: a blob has no text"))
 # Through the decoded text, not in place (the reference type's way): it allocates, and must agree.

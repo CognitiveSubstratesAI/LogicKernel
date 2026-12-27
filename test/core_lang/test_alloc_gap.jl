@@ -105,10 +105,15 @@ end
 
     q = LK.PL_malloc(32)                                    # a failed grow throws, and leaves the block it was given intact
     _ag_fill!(q, 32)
-    @test startswith(fatal_text(() -> LK.PL_realloc(q, typemax(Int))), "Could not allocate memory: ")
+    @test startswith(
+        fatal_text(() -> LK.PL_realloc(q, typemax(Int))), "Could not allocate memory: "
+    )
     @test _ag_intact(q, 32)
     LK.PL_free(q)
-    @test startswith(fatal_text(() -> LK.PL_realloc(Ptr{Cvoid}(C_NULL), typemax(Int))), "Could not allocate memory: ")
+    @test startswith(
+        fatal_text(() -> LK.PL_realloc(Ptr{Cvoid}(C_NULL), typemax(Int))),
+        "Could not allocate memory: "
+    )
 end
 
 @testset "PL_free(C_NULL) is a no-op" begin

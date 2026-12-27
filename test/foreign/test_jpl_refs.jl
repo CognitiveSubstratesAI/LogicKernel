@@ -17,15 +17,20 @@ const _jr_units = UInt16[]                                       # the text of t
 const _jr_released = Ref(0)
 
 _jr_id(p::Ptr{Cvoid}) = UInt(p) & 0xffff
-function _jr_call_int(env::Ptr{Cvoid}, class::Ptr{Cvoid}, m::Ptr{Cvoid}, args::Ptr{UInt64})::Int32
+function _jr_call_int(
+    env::Ptr{Cvoid}, class::Ptr{Cvoid}, m::Ptr{Cvoid}, args::Ptr{UInt64}
+)::Int32
     id = UInt(unsafe_load(args)) & 0xffff
     return get(_jr_hash[], id, Int32(id))
 end
 _jr_occurred(env::Ptr{Cvoid})::Ptr{Cvoid} = Ptr{Cvoid}(UInt(_jr_exception[]))
-_jr_same(env::Ptr{Cvoid}, a::Ptr{Cvoid}, b::Ptr{Cvoid})::UInt8 = UInt8(_jr_id(a) == _jr_id(b))
+_jr_same(env::Ptr{Cvoid}, a::Ptr{Cvoid}, b::Ptr{Cvoid})::UInt8 =
+    UInt8(_jr_id(a) == _jr_id(b))
 _jr_new_global(env::Ptr{Cvoid}, p::Ptr{Cvoid})::Ptr{Cvoid} = p + 0x10000
-_jr_del_global(env::Ptr{Cvoid}, p::Ptr{Cvoid})::Cvoid = (push!(_jr_global_deleted, UInt(p)); nothing)
-_jr_del_local(env::Ptr{Cvoid}, p::Ptr{Cvoid})::Cvoid = (push!(_jr_local_deleted, UInt(p)); nothing)
+_jr_del_global(env::Ptr{Cvoid}, p::Ptr{Cvoid})::Cvoid =
+    (push!(_jr_global_deleted, UInt(p)); nothing)
+_jr_del_local(env::Ptr{Cvoid}, p::Ptr{Cvoid})::Cvoid =
+    (push!(_jr_local_deleted, UInt(p)); nothing)
 function _jr_new_string(env::Ptr{Cvoid}, p::Ptr{UInt16}, n::Int32)::Ptr{Cvoid}
     empty!(_jr_units)
     for i in 1:n
@@ -34,14 +39,18 @@ function _jr_new_string(env::Ptr{Cvoid}, p::Ptr{UInt16}, n::Int32)::Ptr{Cvoid}
     return Ptr{Cvoid}(0x99)
 end
 _jr_length(env::Ptr{Cvoid}, s::Ptr{Cvoid})::Int32 = Int32(length(_jr_units))
-_jr_chars(env::Ptr{Cvoid}, s::Ptr{Cvoid}, copy::Ptr{UInt8})::Ptr{UInt16} = pointer(_jr_units)
-_jr_release(env::Ptr{Cvoid}, s::Ptr{Cvoid}, p::Ptr{UInt16})::Cvoid = (_jr_released[] += 1; nothing)
+_jr_chars(env::Ptr{Cvoid}, s::Ptr{Cvoid}, copy::Ptr{UInt8})::Ptr{UInt16} =
+    pointer(_jr_units)
+_jr_release(env::Ptr{Cvoid}, s::Ptr{Cvoid}, p::Ptr{UInt16})::Cvoid =
+    (_jr_released[] += 1; nothing)
 
 function _jr_table()::Vector{Ptr{Cvoid}}
     table = fill(C_NULL, 233)
     s = LK.jni_env_slot
     P = Ptr{Cvoid}
-    table[s.CallStaticIntMethodA + 1] = @cfunction(_jr_call_int, Int32, (P, P, P, Ptr{UInt64}))
+    table[s.CallStaticIntMethodA + 1] = @cfunction(
+        _jr_call_int, Int32, (P, P, P, Ptr{UInt64})
+    )
     table[s.ExceptionOccurred + 1] = @cfunction(_jr_occurred, P, (P,))
     table[s.IsSameObject + 1] = @cfunction(_jr_same, UInt8, (P, P, P))
     table[s.NewGlobalRef + 1] = @cfunction(_jr_new_global, P, (P, P))
@@ -55,7 +64,10 @@ function _jr_table()::Vector{Ptr{Cvoid}}
 end
 
 function _jr_with_env(f::F) where {F}
-    empty!(_jr_hash[]); empty!(_jr_local_deleted); empty!(_jr_global_deleted); empty!(_jr_units)
+    empty!(_jr_hash[])
+    empty!(_jr_local_deleted)
+    empty!(_jr_global_deleted)
+    empty!(_jr_units)
     _jr_exception[] = false
     table = _jr_table()
     cell = [pointer(table)]

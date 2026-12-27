@@ -7,7 +7,7 @@
 # S13RDF18: of rdf_db.c the saving of a database, the MD5 digests of the triples and the locking of their atoms.
 # NOT PORTED: the temporary store of the saved entries (tmp_store is an allocator, which Julia's is).
 
-                 #=******************************
+#=******************************
                  *             SAVE             *
                  ******************************=#
 
@@ -143,7 +143,8 @@ lookup_saved_literal(ctx::rdf_save_context, l::literal) = lookup_saved(ctx.liter
 add_saved_literal(ctx::rdf_save_context, l::literal) = add_saved(ctx.literals, l)
 
 # PORT: rdf_db.c lookup_saved_predicate
-lookup_saved_predicate(ctx::rdf_save_context, p::predicate) = lookup_saved(ctx.predicates, p)
+lookup_saved_predicate(ctx::rdf_save_context, p::predicate) =
+    lookup_saved(ctx.predicates, p)
 
 # PORT: rdf_db.c add_saved_predicate
 add_saved_predicate(ctx::rdf_save_context, p::predicate) = add_saved(ctx.predicates, p)
@@ -357,7 +358,7 @@ function save_db(
     q::rdf_query,
     out::IOSTREAM,
     src::word,
-    version::Int,
+    version::Int
 )::Bool
     p = triple()
     ctx = rdf_save_context()
@@ -425,7 +426,7 @@ function rdf_save_db(
     return rc ? FTRUE : FFALSE
 end
 
-                 #=******************************
+#=******************************
                  *          MD5 SUPPORT         *
                  ******************************=#
 
@@ -583,7 +584,7 @@ function rdf_atom_md5(
     return rdf_md5_unify_digest(ld, PL__t0 + 2, digest) ? FTRUE : FFALSE
 end
 
-                 #=******************************
+#=******************************
                  *             ATOMS            *
                  ******************************=#
 

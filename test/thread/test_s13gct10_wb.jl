@@ -73,7 +73,9 @@ end
             end
             # the engine stands at the lock before its first vector: neither the slots nor the frames grow (S13ENTERGC)
             @test _g10_until(() -> started[])
-            @test !_g10_until(() -> length(tld.frames) != n || length(tld.slots) != nslots, 1.0)
+            @test !_g10_until(
+                () -> length(tld.frames) != n || length(tld.slots) != nslots, 1.0
+            )
             @test !istaskdone(grower[])
             LK.markPredicatesInEnvironments!(tld, ctx)      # what clause GC reads there
             @test length(tld.frames) == n
@@ -130,7 +132,7 @@ _g10_asked(ts) = ts.gc_requests == LK.GCREQUEST_CGC
         LK.PL_LOCK(gd, LK.L_TABLE)
         local t
         try
-            t = Threads.@spawn (begun[] = true; register(g))
+            t = Threads.@spawn (begun[]=true; register(g))
             @test _g10_until(() -> begun[])
             @test !_g10_until(() -> ts.gc_requests != 0 || istaskdone(t), 1.0)
             @test (g.flags & LK.P_DIRTYREG) == 0            # it waits for the table
@@ -255,7 +257,10 @@ end
             p
         end
         atoms.margin = 1
-        drop(p) = (atoms.non_garbage = (@atomic atoms.unregistered); LK.unregister_atom(atoms, p, ld))
+        drop(p) = (
+            atoms.non_garbage=(@atomic atoms.unregistered);
+            LK.unregister_atom(atoms, p, ld)
+        )
         ts.gc_requests = 0
 
         # once without a rival: it compiles, and the database learns its main engine under L_THREAD
@@ -296,7 +301,9 @@ end
 
 @testset "S13GCT11 w04: the copy leaves out a collector ($state, $order made first)" for (
     state, order
-) in Iterators.product((:running, :starting, :ended), (:gc, :worker))
+) in Iterators.product(
+    (:running, :starting, :ended), (:gc, :worker)
+)
     gd, ld, gc, worker = _g10_with_collector(order)
     ts = gd.thread
     ts.gc_initialized = true

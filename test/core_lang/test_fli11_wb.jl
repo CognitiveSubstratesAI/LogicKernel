@@ -62,7 +62,10 @@ end
     ph = LK.PL_pred(ld, _f11f(ld, "p11h", LK.MAXARITY), m)
     @test LK.PL_predicate_info(gd, ph)[2] == LK.MAXARITY
     # an arity out of range is an API error
-    @test startswith(system_text(() -> LK.PL_pred(ld, _f11f(ld, "p11", LK.MAXARITY + 1), m), ld), "API error: ")
+    @test startswith(
+        system_text(() -> LK.PL_pred(ld, _f11f(ld, "p11", LK.MAXARITY + 1), m), ld),
+        "API error: "
+    )
 end
 
 @testset "PL_predicate (pl-fli.c:4748)" begin
@@ -89,9 +92,20 @@ end
         lk_name(LK.PL_predicate_info(gd, LK.PL_predicate(ld, "pé", 1, "m11d"))[1])
     ) == "pé"
     # an arity out of range, a name that is no UTF-8
-    @test startswith(system_text(() -> LK.PL_predicate(ld, "p11", -1, "m11d"), ld), "API error: ")
-    @test startswith(system_text(() -> LK.PL_predicate(ld, "p11", LK.MAXARITY + 1, "m11d"), ld), "API error: ")
-    @test startswith(system_text(() -> LK.PL_predicate(ld, String(UInt8[0xff]), 1, "m11d"), ld), "API error: ")
-    @test startswith(system_text(() -> LK.PL_predicate(ld, "p11", 1, String(UInt8[0xff])), ld), "API error: ")
+    @test startswith(
+        system_text(() -> LK.PL_predicate(ld, "p11", -1, "m11d"), ld), "API error: "
+    )
+    @test startswith(
+        system_text(() -> LK.PL_predicate(ld, "p11", LK.MAXARITY + 1, "m11d"), ld),
+        "API error: "
+    )
+    @test startswith(
+        system_text(() -> LK.PL_predicate(ld, String(UInt8[0xff]), 1, "m11d"), ld),
+        "API error: "
+    )
+    @test startswith(
+        system_text(() -> LK.PL_predicate(ld, "p11", 1, String(UInt8[0xff])), ld),
+        "API error: "
+    )
     @test LK.PL_predicate(ld, "p11", LK.MAXARITY, "m11d") isa LK.Procedure
 end

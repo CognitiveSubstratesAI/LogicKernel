@@ -22,7 +22,8 @@ end
 
 "The references of the atom of the word `w`, without the mark."
 _t3_refs(ld, w) =
-    (@atomic LK.fetchAtomArray(ld.atoms, LK.indexAtom(w)).references) & ~LK.ATOM_MARKED_REFERENCE
+    (@atomic LK.fetchAtomArray(ld.atoms, LK.indexAtom(w)).references) &
+    ~LK.ATOM_MARKED_REFERENCE
 
 "The word of a new atom named `name`, registered once (by the test)."
 function _t3_atom(ld, name::String)
@@ -55,7 +56,7 @@ function _t3_node(gd, ld, name::String)
 end
 
 "A variant table with one variant, keyed by `key`, whose value is the answer trie `atrie`."
-function _t3_variant(gd, ld, atrie, key::LK.word = _T3_STATIC)
+function _t3_variant(gd, ld, atrie, key::LK.word=_T3_STATIC)
     vtrie = LK.trie_create(_T3)
     vtrie.flags |= LK.TRIE_ISVARIANT
     vtrie.registry = gd.tries

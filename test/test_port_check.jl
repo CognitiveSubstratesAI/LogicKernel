@@ -466,7 +466,8 @@ _pc_codes(vs) = sort!([
                 return _pc_codes(r.violations)
             end
             # each form of statement alone, and prose that is none of them
-            for s in ("COPYRIGHT 2001 Someone", "SPDX-License-Identifier: MIT", "see the LICENCE",
+            for s in ("COPYRIGHT 2001 Someone", "SPDX-License-Identifier: MIT",
+                "see the LICENCE",
                 "\"THE BEER-WARE LICENSE\"", "(c) 2001", "© 2001", "in the public domain",
                 "All rights reserved."
             )
@@ -476,14 +477,21 @@ _pc_codes(vs) = sort!([
             code = "# CLASS: code"
             at = c -> [(c, "tabling.jl")]
             @test noticecase("pass", tab, code, own) == []
-            @test noticecase("pass_path", tab, code, line("boot/tabling.pl", "src/gen.pl")) == []
+            @test noticecase(
+                "pass_path", tab, code, line("boot/tabling.pl", "src/gen.pl")
+            ) == []
             @test noticecase("pass_two", tab, gen, code, own, line("src/pl-gen.c")) == []
             @test noticecase("noline", tab, code) == at("COPYRIGHT-ABSENT")
             @test noticecase("onemissing", tab, gen, code, own) == at("NOTICE-MISSING")
-            @test noticecase("uncited", tab, code, own, line("src/pl-gen.c")) == at("NOTICE-UNKNOWN")
+            @test noticecase("uncited", tab, code, own, line("src/pl-gen.c")) ==
+                at("NOTICE-UNKNOWN")
             @test noticecase("wildcard", tab, code, line("boot/*")) ==
-                sort!([("NOTICE-MISSING", "tabling.jl"), ("NOTICE-UNKNOWN", "tabling.jl")])
-            @test noticecase("licence", tab, code, line("boot/tabling.pl", "boot/LICENSE")) ==
+                sort!([
+                ("NOTICE-MISSING", "tabling.jl"), ("NOTICE-UNKNOWN", "tabling.jl")
+            ])
+            @test noticecase(
+                "licence", tab, code, line("boot/tabling.pl", "boot/LICENSE")
+            ) ==
                 at("NOTICE-LICENCE-MISSING")
             @test noticecase("bare", tab, code, own, "# UPSTREAM NOTICE: none") ==
                 at("MARKER-MALFORMED")
@@ -1149,7 +1157,9 @@ end
             @test _pc_pm(port_check(root; upstream_dirs=dirs)) == ["pl-gcdriver.jl"]
             # (c) a listed part that is no kernel file: pl-gc.c's six parts all exist in this tree, so nothing dangles
             # (the row of pl-gc.c alone: the fixture tree holds no part of the table's other upstream files)
-            gcrow = Dict("swipl-devel src/pl-gc.c" => SPLIT_PORTS["swipl-devel src/pl-gc.c"])
+            gcrow = Dict(
+                "swipl-devel src/pl-gc.c" => SPLIT_PORTS["swipl-devel src/pl-gc.c"]
+            )
             @test isempty(split_parts_dangling(root; table=gcrow))
             # the whole table against the real tree
             @test isempty(split_parts_dangling(joinpath(@__DIR__, "..")))
@@ -1436,7 +1446,9 @@ end
         dirs = Dict("swipl-devel" => up)
         root = joinpath(base, "kernel")
         pins(c) =
-            _pc_write(root, "tools/SWIPL_VERSION", "version: 1.0.0\ncommit: $sha\nfoo: $c\n")
+            _pc_write(
+                root, "tools/SWIPL_VERSION", "version: 1.0.0\ncommit: $sha\nfoo: $c\n"
+            )
         head(path; commit=psha) = "# UPSTREAM: swipl-devel $path @ $commit\n# CLASS: code\n# COPYRIGHT: $note\n\n"
         good = "# PORT: foo.c pl_foo\npl_foo(x) = x\n# PORT: foo.c pl_bar\n# DIVERGES: a reason\npl_bar() = 1\n"
         put(text; rel="packages/foo/foo.jl") = _pc_write(root, rel, text)
@@ -1452,14 +1464,38 @@ end
         @test codes() == String[]
         for (bad, code) in (
             ("x = 1\n", "HEADER-MISSING"),
-            (head("packages/foo/foo.c") * "# PORT: bar.c pl_foo\npl_foo(x) = x\n", "MARKER-FILE-UNKNOWN"),
-            (head("packages/foo/foo.c") * "# PORT: foo.c pl_nope\npl_nope(x) = x\n", "UPSTREAM-NAME-MISSING"),
+            (
+                head("packages/foo/foo.c") * "# PORT: bar.c pl_foo\npl_foo(x) = x\n",
+                "MARKER-FILE-UNKNOWN"
+            ),
+            (
+                head("packages/foo/foo.c") * "# PORT: foo.c pl_nope\npl_nope(x) = x\n",
+                "UPSTREAM-NAME-MISSING"
+            ),
             (head("packages/foo/foo.c") * "# PORT: foo.c pl_foo\n", "MARKER-ORPHAN"),
-            (head("packages/foo/foo.c") * "# PORT: foo.c pl_foo\n# PORT: foo.c pl_bar\npl_bar() = 1\n", "MARKER-ORPHAN"),
-            (head("packages/foo/foo.c") * "# PORT: foo.c pl_foo\nother(x) = x\n", "DEF-MISMATCH"),
-            (head("packages/foo/foo.c") * "# PORT: foo.c pl_foo\n# DIVERGES:\npl_foo(x) = x\n", "DIVERGES-NO-REASON"),
-            (head("packages/foo/foo.c") * "# DIVERGES: a reason\n" * good, "DIVERGES-ORPHAN"),
-            (replace(head("packages/foo/foo.c"), note => "Copyright (c) 1999, Nobody") * good, "COPYRIGHT-MISMATCH"),
+            (
+                head("packages/foo/foo.c") *
+                "# PORT: foo.c pl_foo\n# PORT: foo.c pl_bar\npl_bar() = 1\n",
+                "MARKER-ORPHAN"
+            ),
+            (
+                head("packages/foo/foo.c") * "# PORT: foo.c pl_foo\nother(x) = x\n",
+                "DEF-MISMATCH"
+            ),
+            (
+                head("packages/foo/foo.c") *
+                "# PORT: foo.c pl_foo\n# DIVERGES:\npl_foo(x) = x\n",
+                "DIVERGES-NO-REASON"
+            ),
+            (
+                head("packages/foo/foo.c") * "# DIVERGES: a reason\n" * good,
+                "DIVERGES-ORPHAN"
+            ),
+            (
+                replace(head("packages/foo/foo.c"), note => "Copyright (c) 1999, Nobody") *
+                good,
+                "COPYRIGHT-MISMATCH"
+            ),
             (head("packages/foo/gone.c") * "x = 1\n", "UPSTREAM-FILE-MISSING")
         )
             put(bad)
@@ -1513,7 +1549,8 @@ end
         _pc_write(d, "packages/foo/f.pl", "% @ $other\n")
         @test run_() == (String[], String[])
         # REFUSES another commit: the package's, the swipl-devel pin for a package path, a package one for src/
-        for (path, c) in (("packages/foo/a.c", other[1:12]), ("packages/foo/a.c", swi[1:12]),
+        for (path, c) in
+            (("packages/foo/a.c", other[1:12]), ("packages/foo/a.c", swi[1:12]),
             ("src/pl-x.c", foo[1:12]))
             a(hdr(path, c))
             @test codes() == [("PACKAGE-COMMIT-MISMATCH", "a.jl")]
@@ -1541,7 +1578,8 @@ end
         row = ("packages/foo/a.jl", "packages/foo/a.c", other[1:12])
         a(hdr("packages/foo/a.c", other[1:12]))
         v, hits = run_((row,))
-        @test isempty(v) && length(hits) == 1 && startswith(hits[1], "PACKAGE-COMMIT-LISTED")
+        @test isempty(v) && length(hits) == 1 &&
+            startswith(hits[1], "PACKAGE-COMMIT-LISTED")
         @test codes((("packages/foo/b.jl", row[2], row[3]),)) ==
             [("PACKAGE-COMMIT-MISMATCH", "a.jl"), ("PACKAGE-LISTED-STALE", "b.jl")]
         a(hdr("packages/foo/a.c", foo[1:12]))

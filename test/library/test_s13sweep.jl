@@ -65,8 +65,17 @@ end
 
 _fe_type_of(env::Ptr{Cvoid}, v::Ptr{Cvoid}) = _fe_sym(
     let x = _fe_obj(v)
-        x isa String ? :string : x isa Int ? :integer : x isa FeCons ? :cons :
-        x isa Float64 ? :float : :symbol
+        if x isa String
+            :string
+        elseif x isa Int
+            :integer
+        elseif x isa FeCons
+            :cons
+        elseif x isa Float64
+            :float
+        else
+            :symbol
+        end
     end)
 _fe_is_not_nil(env::Ptr{Cvoid}, v::Ptr{Cvoid}) = _fe_obj(v) !== :nil
 _fe_eq(env::Ptr{Cvoid}, a::Ptr{Cvoid}, b::Ptr{Cvoid}) = a == b
@@ -77,7 +86,9 @@ _fe_make_float(env::Ptr{Cvoid}, d::Cdouble) = _fe_new(Float64(d))
 _fe_make_string(env::Ptr{Cvoid}, p::Ptr{UInt8}, len::Int) = _fe_new(unsafe_string(p, len))
 _fe_open_channel(env::Ptr{Cvoid}, v::Ptr{Cvoid}) = Cint(7)
 
-function _fe_copy_string_contents(env::Ptr{Cvoid}, v::Ptr{Cvoid}, buf::Ptr{UInt8}, len::Ptr{Int})
+function _fe_copy_string_contents(
+    env::Ptr{Cvoid}, v::Ptr{Cvoid}, buf::Ptr{UInt8}, len::Ptr{Int}
+)
     s = _fe_obj(v)
     s isa String || return false
     if buf != C_NULL
@@ -213,9 +224,11 @@ const _SWT_NIL = Any[]
 
 @testset "test_s13sweep: sweep_emacs_module_init [$(nameof(_SWT))]" begin
     _swt_with(_SWT) do ld
-        @test sort!(collect(keys(_fe_functions))) == Symbol.("sweeprolog-" .* [
-            "cleanup", "close-query", "cut-query", "initialize", "initialized-p",
-            "next-solution", "open-channel", "open-query"])
+        @test sort!(collect(keys(_fe_functions))) == Symbol.(
+            "sweeprolog-" .* [
+                "cleanup", "close-query", "cut-query", "initialize", "initialized-p",
+                "next-solution", "open-channel", "open-query"]
+        )
         @test _fe_functions[Symbol("sweeprolog-initialize")][1:2] == (1, -2)
         @test _fe_functions[Symbol("sweeprolog-open-query")][1:2] == (4, 5)
         @test _fe_provided == [Symbol("sweep-module")]

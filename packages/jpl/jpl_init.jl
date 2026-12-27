@@ -24,11 +24,25 @@ end
 # ORIGINAL (S13JPL7): one link of jpl_do_jpl_init's `||` chain: `FindClass`, `NewGlobalRef`, `DeleteLocalRef`.
 "A global reference to the Java class `name`; `C_NULL` if it is not found or cannot be referred to."
 function _jpl_find_class_global(env::Ptr{Cvoid}, name::String)::jobject
-    tc = ccall(jni_function(env, jni_env_slot.FindClass), jobject, (Ptr{Cvoid}, Cstring), env, name)
+    tc = ccall(
+        jni_function(env, jni_env_slot.FindClass), jobject, (Ptr{Cvoid}, Cstring), env, name
+    )
     tc == C_NULL && return C_NULL
-    ref = ccall(jni_function(env, jni_env_slot.NewGlobalRef), jobject, (Ptr{Cvoid}, jobject), env, tc)
+    ref = ccall(
+        jni_function(env, jni_env_slot.NewGlobalRef),
+        jobject,
+        (Ptr{Cvoid}, jobject),
+        env,
+        tc
+    )
     ref == C_NULL && return C_NULL
-    ccall(jni_function(env, jni_env_slot.DeleteLocalRef), Cvoid, (Ptr{Cvoid}, jobject), env, tc)
+    ccall(
+        jni_function(env, jni_env_slot.DeleteLocalRef),
+        Cvoid,
+        (Ptr{Cvoid}, jobject),
+        env,
+        tc
+    )
     return ref
 end
 
@@ -66,20 +80,41 @@ function _jpl_do_jpl_init_body(jpl::jpl_statics, env::Ptr{Cvoid})::Union{Nothing
     jpl.jString_c = _jpl_find_class_global(env, "java/lang/String")
     jpl.jString_c == C_NULL && return msg
     ta = ccall(
-        jni_function(env, jni_env_slot.NewObjectArray), jobject, (Ptr{Cvoid}, jsize, jobject, jobject),
+        jni_function(env, jni_env_slot.NewObjectArray), jobject,
+        (Ptr{Cvoid}, jsize, jobject, jobject),
         env, jpl_num_initial_default_args(), jpl.jString_c, C_NULL
     )
     ta == C_NULL && return msg
-    jpl.pvm_dia = ccall(jni_function(env, jni_env_slot.NewGlobalRef), jobject, (Ptr{Cvoid}, jobject), env, ta)
+    jpl.pvm_dia = ccall(
+        jni_function(env, jni_env_slot.NewGlobalRef),
+        jobject,
+        (Ptr{Cvoid}, jobject),
+        env,
+        ta
+    )
     jpl.pvm_dia == C_NULL && return msg
-    ccall(jni_function(env, jni_env_slot.DeleteLocalRef), Cvoid, (Ptr{Cvoid}, jobject), env, ta)
+    ccall(
+        jni_function(env, jni_env_slot.DeleteLocalRef),
+        Cvoid,
+        (Ptr{Cvoid}, jobject),
+        env,
+        ta
+    )
 
     # copy the initial default args into String[] pvm_dia
     for (i, arg) in enumerate(default_args)
-        to = ccall(jni_function(env, jni_env_slot.NewStringUTF), jobject, (Ptr{Cvoid}, Cstring), env, arg)
-        to == C_NULL && return "jpl_do_jpl_init(): failed to convert an initial default arg to a String"
+        to = ccall(
+            jni_function(env, jni_env_slot.NewStringUTF),
+            jobject,
+            (Ptr{Cvoid}, Cstring),
+            env,
+            arg
+        )
+        to == C_NULL &&
+            return "jpl_do_jpl_init(): failed to convert an initial default arg to a String"
         ccall(
-            jni_function(env, jni_env_slot.SetObjectArrayElement), Cvoid, (Ptr{Cvoid}, jobject, jsize, jobject),
+            jni_function(env, jni_env_slot.SetObjectArrayElement), Cvoid,
+            (Ptr{Cvoid}, jobject, jsize, jobject),
             env, jpl.pvm_dia, i - 1, to
         )                                           # any errors/exceptions to be handled here?
     end
@@ -91,9 +126,12 @@ function _jpl_do_jpl_init_body(jpl::jpl_statics, env::Ptr{Cvoid})::Union{Nothing
         ("org/jpl7/fli/fid_t", :jFidT_c), ("org/jpl7/fli/predicate_t", :jPredicateT_c),
         ("org/jpl7/fli/qid_t", :jQidT_c), ("org/jpl7/fli/module_t", :jModuleT_c),
         ("org/jpl7/fli/engine_t", :jEngineT_c), ("org/jpl7/fli/LongHolder", :jLongHolder_c),
-        ("org/jpl7/fli/PointerHolder", :jPointerHolder_c), ("org/jpl7/fli/IntHolder", :jIntHolder_c),
-        ("org/jpl7/fli/Int64Holder", :jInt64Holder_c), ("org/jpl7/fli/DoubleHolder", :jDoubleHolder_c),
-        ("org/jpl7/fli/StringHolder", :jStringHolder_c), ("org/jpl7/fli/ObjectHolder", :jObjectHolder_c),
+        ("org/jpl7/fli/PointerHolder", :jPointerHolder_c),
+        ("org/jpl7/fli/IntHolder", :jIntHolder_c),
+        ("org/jpl7/fli/Int64Holder", :jInt64Holder_c),
+        ("org/jpl7/fli/DoubleHolder", :jDoubleHolder_c),
+        ("org/jpl7/fli/StringHolder", :jStringHolder_c),
+        ("org/jpl7/fli/ObjectHolder", :jObjectHolder_c),
         ("org/jpl7/fli/BooleanHolder", :jBooleanHolder_c)
     )
         ref = _jpl_find_class_global(env, name)
@@ -101,15 +139,18 @@ function _jpl_do_jpl_init_body(jpl::jpl_statics, env::Ptr{Cvoid})::Union{Nothing
         ref == C_NULL && return msg
     end
     for (field, class, sig) in (
-        (:jLongHolderValue_f, :jLongHolder_c, "J"), (:jPointerHolderValue_f, :jPointerHolder_c, "J"),
-        (:jIntHolderValue_f, :jIntHolder_c, "I"), (:jInt64HolderValue_f, :jInt64Holder_c, "J"),
+        (:jLongHolderValue_f, :jLongHolder_c, "J"),
+        (:jPointerHolderValue_f, :jPointerHolder_c, "J"),
+        (:jIntHolderValue_f, :jIntHolder_c, "I"),
+        (:jInt64HolderValue_f, :jInt64Holder_c, "J"),
         (:jDoubleHolderValue_f, :jDoubleHolder_c, "D"),
         (:jStringHolderValue_f, :jStringHolder_c, "Ljava/lang/String;"),
         (:jObjectHolderValue_f, :jObjectHolder_c, "Ljava/lang/Object;"),
         (:jBooleanHolderValue_f, :jBooleanHolder_c, "Z")
     )
         id = ccall(
-            jni_function(env, jni_env_slot.GetFieldID), jobject, (Ptr{Cvoid}, jobject, Cstring, Cstring),
+            jni_function(env, jni_env_slot.GetFieldID), jobject,
+            (Ptr{Cvoid}, jobject, Cstring, Cstring),
             env, getfield(jpl, class)::jobject, "value", sig
         )
         setfield!(jpl, field, id)
@@ -143,29 +184,53 @@ function _jpl_post_pvm_init_body(
     jpl.pvm_dia = C_NULL                            # probably oughta delete (global) ref to former args...
     msg = "jpl_post_pvm_init(): failed to copy actual init args"
     ta = ccall(
-        jni_function(env, jni_env_slot.NewObjectArray), jobject, (Ptr{Cvoid}, jsize, jobject, jobject),
+        jni_function(env, jni_env_slot.NewObjectArray), jobject,
+        (Ptr{Cvoid}, jsize, jobject, jobject),
         env, argc, jpl.jString_c, C_NULL
     )
     ta == C_NULL && return msg
-    jpl.pvm_aia = ccall(jni_function(env, jni_env_slot.NewGlobalRef), jobject, (Ptr{Cvoid}, jobject), env, ta)
+    jpl.pvm_aia = ccall(
+        jni_function(env, jni_env_slot.NewGlobalRef),
+        jobject,
+        (Ptr{Cvoid}, jobject),
+        env,
+        ta
+    )
     jpl.pvm_aia == C_NULL && return msg
-    ccall(jni_function(env, jni_env_slot.DeleteLocalRef), Cvoid, (Ptr{Cvoid}, jobject), env, ta)
+    ccall(
+        jni_function(env, jni_env_slot.DeleteLocalRef),
+        Cvoid,
+        (Ptr{Cvoid}, jobject),
+        env,
+        ta
+    )
     for i in 1:argc
-        to = ccall(jni_function(env, jni_env_slot.NewStringUTF), jobject, (Ptr{Cvoid}, Cstring), env, argv[i])
-        to == C_NULL && return "jpl_post_pvm_init(): failed to convert actual PL init arg to String"
+        to = ccall(
+            jni_function(env, jni_env_slot.NewStringUTF),
+            jobject,
+            (Ptr{Cvoid}, Cstring),
+            env,
+            argv[i]
+        )
+        to == C_NULL &&
+            return "jpl_post_pvm_init(): failed to convert actual PL init arg to String"
         ccall(
-            jni_function(env, jni_env_slot.SetObjectArrayElement), Cvoid, (Ptr{Cvoid}, jobject, jsize, jobject),
+            jni_function(env, jni_env_slot.SetObjectArrayElement), Cvoid,
+            (Ptr{Cvoid}, jobject, jsize, jobject),
             env, jpl.pvm_aia, i - 1, to
         )
     end
-    create_pool_engines(jpl) != 0 && return "jpl_post_pvm_init(): failed to create Prolog engine pool"
+    create_pool_engines(jpl) != 0 &&
+        return "jpl_post_pvm_init(): failed to create Prolog engine pool"
     return nothing
 end
 
 # PORT: jpl.c jpl_test_pvm_init
 # DIVERGES: (1), (2), (5)
 "`true` if the engine is initialised and JPL set up for it, `false` if not yet; `false` with an exception on error."
-function jpl_test_pvm_init(jpl::jpl_statics, ld::PL_local_data{T}, env::Ptr{Cvoid})::Bool where {T}
+function jpl_test_pvm_init(
+    jpl::jpl_statics, ld::PL_local_data{T}, env::Ptr{Cvoid}
+)::Bool where {T}
     if jpl.jpl_status == JPL_INIT_RAW
         msg = "jpl_test_pvm_init(): called while jpl_status == JPL_INIT_RAW"
     elseif jpl.jpl_status == JPL_INIT_JPL_FAILED || jpl.jpl_status == JPL_INIT_PVM_FAILED
@@ -188,7 +253,9 @@ end
 # PORT: jpl.c jpl_do_pvm_init
 # DIVERGES: (1), (2), (3), (5)
 "Initialise the engine from the default init args and set JPL up for it; `false` with an exception on error."
-function jpl_do_pvm_init(jpl::jpl_statics, ld::PL_local_data{T}, env::Ptr{Cvoid})::Bool where {T}
+function jpl_do_pvm_init(
+    jpl::jpl_statics, ld::PL_local_data{T}, env::Ptr{Cvoid}
+)::Bool where {T}
     argv = String[]
     msg = _jpl_do_pvm_init_body(jpl, ld, env, argv)
     if msg === nothing
@@ -206,22 +273,32 @@ function _jpl_do_pvm_init_body(
     jpl::jpl_statics, ld::PL_local_data{T}, env::Ptr{Cvoid}, argv::Vector{String}
 )::Union{Nothing, String} where {T}
     # redundant prerequisites check
-    jpl.jpl_status != JPL_INIT_PVM_MAYBE && return "jpl_do_pvm_init(): called while jpl_status != JPL_INIT_PVM_MAYBE"
+    jpl.jpl_status != JPL_INIT_PVM_MAYBE &&
+        return "jpl_do_pvm_init(): called while jpl_status != JPL_INIT_PVM_MAYBE"
     jpl.pvm_dia == C_NULL && return "jpl_do_pvm_init(): pvm_dia == NULL"
-    argc = ccall(jni_function(env, jni_env_slot.GetArrayLength), jsize, (Ptr{Cvoid}, jobject), env, jpl.pvm_dia)
+    argc = ccall(
+        jni_function(env, jni_env_slot.GetArrayLength),
+        jsize,
+        (Ptr{Cvoid}, jobject),
+        env,
+        jpl.pvm_dia
+    )
     argc <= 0 && return "jpl_do_pvm_init(): there are fewer than 1 default init args"
     for i in 0:(argc - 1)
         arg = ccall(
-            jni_function(env, jni_env_slot.GetObjectArrayElement), jobject, (Ptr{Cvoid}, jobject, jsize),
+            jni_function(env, jni_env_slot.GetObjectArrayElement), jobject,
+            (Ptr{Cvoid}, jobject, jsize),
             env, jpl.pvm_dia, i
         )
         cp = ccall(
-            jni_function(env, jni_env_slot.GetStringUTFChars), Ptr{UInt8}, (Ptr{Cvoid}, jobject, Ptr{jboolean}),
+            jni_function(env, jni_env_slot.GetStringUTFChars), Ptr{UInt8},
+            (Ptr{Cvoid}, jobject, Ptr{jboolean}),
             env, arg, C_NULL
         )
         push!(argv, unsafe_string(cp))
         ccall(
-            jni_function(env, jni_env_slot.ReleaseStringUTFChars), Cvoid, (Ptr{Cvoid}, jobject, Ptr{UInt8}),
+            jni_function(env, jni_env_slot.ReleaseStringUTFChars), Cvoid,
+            (Ptr{Cvoid}, jobject, Ptr{UInt8}),
             env, arg, cp
         )
     end
@@ -240,7 +317,9 @@ end
 
 # PORT: jpl.c jpl_ensure_pvm_init_1
 "Ensure JPL, then the engine, is initialised, under the PVM initialisation mutex."
-function jpl_ensure_pvm_init_1(jpl::jpl_statics, ld::PL_local_data{T}, env::Ptr{Cvoid})::Bool where {T}
+function jpl_ensure_pvm_init_1(
+    jpl::jpl_statics, ld::PL_local_data{T}, env::Ptr{Cvoid}
+)::Bool where {T}
     lock(jpl.pvm_init_mutex)
     jpl_ensure_jpl_init(jpl, env) || return false
     r = jpl_test_pvm_init(jpl, ld, env) || jpl_do_pvm_init(jpl, ld, env)
@@ -256,6 +335,8 @@ end
 
 # PORT: jpl.c jpl_ensure_pvm_init
 "`true` once JPL and the engine are fully initialised, initialising them if need be."
-function jpl_ensure_pvm_init(jpl::jpl_statics, ld::PL_local_data{T}, env::Ptr{Cvoid})::Bool where {T}
+function jpl_ensure_pvm_init(
+    jpl::jpl_statics, ld::PL_local_data{T}, env::Ptr{Cvoid}
+)::Bool where {T}
     return jpl.jpl_status == JPL_INIT_OK || jpl_ensure_pvm_init_1(jpl, ld, env)
 end

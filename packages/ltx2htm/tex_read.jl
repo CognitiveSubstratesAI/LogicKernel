@@ -20,9 +20,9 @@ const _TEX_EOF = -1
 # ORIGINAL (S13TEX1): the statics of the database `ld` belongs to.
 @inline _tex(ld::PL_local_data)::tex_statics = _query_gd(ld).tex
 
-		 #*******************************
-		 #*   CHARACTER CLASSIFICATION  *
-		 #*******************************
+#*******************************
+#*   CHARACTER CLASSIFICATION  *
+#*******************************
 
 # PORT: tex.c EF as _TEX_EF
 const _TEX_EF = 0x00             # end-of-file
@@ -58,9 +58,9 @@ const _TEX_UC = 0x0e             # uppercase letter
 # PORT: tex.c char_type as _TEX_CHAR_TYPE
 # Entry `c + 2` is the class of the byte `c`; the first entry is EOF's.
 const _TEX_CHAR_TYPE = let
-    EF, SP, SC, BG, EG, MM, TD, NB, CM, PU, DI, BQ, SQ, LC, UC =
-        _TEX_EF, _TEX_SP, _TEX_SC, _TEX_BG, _TEX_EG, _TEX_MM, _TEX_TD, _TEX_NB, _TEX_CM,
-        _TEX_PU, _TEX_DI, _TEX_BQ, _TEX_SQ, _TEX_LC, _TEX_UC
+    EF, SP, SC, BG, EG, MM, TD, NB, CM, PU, DI, BQ, SQ, LC, UC = _TEX_EF, _TEX_SP,
+    _TEX_SC, _TEX_BG, _TEX_EG, _TEX_MM, _TEX_TD, _TEX_NB, _TEX_CM,
+    _TEX_PU, _TEX_DI, _TEX_BQ, _TEX_SQ, _TEX_LC, _TEX_UC
     UInt8[
         #= EOF =# EF,
         EF, SP, SP, SP, SP, SP, SP, SP, SP, SP, SP, SP, SP, SP, SP, SP,   # 0-15
@@ -99,9 +99,9 @@ function _tex_cstr(s::Vector{UInt8})::Vector{UInt8}
     return z === nothing ? s : s[1:(z - 1)]
 end
 
-		 #*******************************
-		 #*            INPUT            *
-		 #*******************************
+#*******************************
+#*            INPUT            *
+#*******************************
 
 # PORT: tex.c openInputFile as _tex_openInputFile
 # A directory opens and reads as an empty file (C `fopen`, then `getc` fails).
@@ -208,9 +208,9 @@ function _tex_myfgets(size::Int, fd::input)::Union{Nothing, Vector{UInt8}}
     end
 end
 
-		 #*******************************
-		 #*           STRINGS           *
-		 #*******************************
+#*******************************
+#*           STRINGS           *
+#*******************************
 
 # PORT: tex.c stringHashValue as _tex_stringHashValue
 # `char` is signed: a byte of 128 or more enters sign-extended.
@@ -230,14 +230,16 @@ end
 # PORT: tex.c save_string as _tex_save_string
 _tex_save_string(s::AbstractVector{UInt8})::String = String(Vector{UInt8}(s))
 
-		 #*******************************
-		 #*      COMMAND REGISTRY       *
-		 #*******************************
+#*******************************
+#*      COMMAND REGISTRY       *
+#*******************************
 
 # PORT: tex.c lookupCommand as _tex_lookupCommand
 # DIVERGES: unlike upstream, the fallback of a white space name to " " is not taken for " " itself: an undeclared " "
 # is NULL.
-function _tex_lookupCommand(ld::PL_local_data, name::Vector{UInt8})::Union{Nothing, cmd_descr}
+function _tex_lookupCommand(
+    ld::PL_local_data, name::Vector{UInt8}
+)::Union{Nothing, cmd_descr}
     v = _tex_stringHashValue(name, TEX_CMD_HASH_SIZE)
     c = _tex(ld).cmd_table[v + 1]
     while c !== nothing
@@ -313,9 +315,9 @@ function _tex_skipBanks(line::Vector{UInt8}, s::Int)::Int
     return s
 end
 
-		 #*******************************
-		 #*            ERRORS           *
-		 #*******************************
+#*******************************
+#*            ERRORS           *
+#*******************************
 
 # PORT: tex.c error as _tex_error
 # DIVERGES: `exit(1)` is `throw(tex_exit(1))` (tex_types.jl).
@@ -338,9 +340,9 @@ function _tex_warn(ld::PL_local_data, eno::Int, file::String, line::Int)::Nothin
     return nothing
 end
 
-		 #*******************************
-		 #*      COMMAND SPECS          *
-		 #*******************************
+#*******************************
+#*      COMMAND SPECS          *
+#*******************************
 
 # PORT: tex.c active_list as _TEX_ACTIVE_LIST
 # The NULL entry that ends the C array is the end of the tuple.
@@ -535,9 +537,9 @@ function _tex_parseCmdSpecs(ld::PL_local_data, fname::String)::Bool
     return true
 end
 
-		 #*******************************
-		 #*        PARSING STUFF        *
-		 #*******************************
+#*******************************
+#*        PARSING STUFF        *
+#*******************************
 
 # PORT: tex.c getCommand as _tex_getCommand
 # Answers the name in place of filling `buf`; at the end of the input it is the byte 0xff (upstream stores `(char)EOF`).
@@ -562,9 +564,9 @@ function _tex_getCommand(ld::PL_local_data, fd::input, size::Int)::String
     return String(buf)
 end
 
-		 #*******************************
-		 #*    PROLOG CONNECTION        *
-		 #*******************************
+#*******************************
+#*    PROLOG CONNECTION        *
+#*******************************
 
 # PORT: tex.c pl_tex_command_property as pl_tex_command_property3_va
 "`tex_command_property(+Name, -PreLines, -PostLines)`."

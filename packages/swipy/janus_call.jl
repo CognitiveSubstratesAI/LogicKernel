@@ -101,7 +101,7 @@ function py_eval(
             text = push!(copy(fn[2]), 0x00)
             value = ccall(
                 py.PyObject_GetAttrString, PyObjectPtr, (PyObjectPtr, Ptr{UInt8}), obj,
-                text,
+                text
             )
             py_func = check_error(py, ld, value)
         end
@@ -161,7 +161,7 @@ function py_eval(
             py_from_prolog(py, ld, arg, py_arg) || @goto out
             ccall(
                 py.PyTuple_SetItem, Cint, (PyObjectPtr, Cssize_t, PyObjectPtr),
-                py_argv[], i, py_arg[],
+                py_argv[], i, py_arg[]
             )
         end
         i += 1
@@ -171,12 +171,12 @@ function py_eval(
     value = if py_argv[] == C_NULL && py_kws == C_NULL
         ccall(
             py.PyObject_CallObject, PyObjectPtr, (PyObjectPtr, PyObjectPtr), py_func,
-            py_argv[],
+            py_argv[]
         )
     else
         ccall(
             api.PyObject_Call, PyObjectPtr, (PyObjectPtr, PyObjectPtr, PyObjectPtr),
-            py_func, py_argv[], py_kws,
+            py_func, py_argv[], py_kws
         )
     end
     py_res = check_error(py, ld, value)
@@ -222,7 +222,7 @@ end
 const pycall_options = (
     PL_option_t(:py_string_as, OPT_ATOM),
     PL_option_t(:py_dict_as, OPT_ATOM),
-    PL_option_t(:py_object, OPT_BOOL),
+    PL_option_t(:py_object, OPT_BOOL)
 )
 
 # PORT: janus.c get_conversion_options
@@ -300,7 +300,7 @@ function py_call3(
             _qlf_Sdprintf!(
                 ld,
                 "Deprecated: instead of py_call(Obj:Attr = Value), " *
-                "use py_setattr(Obj,Attr,Value)",
+                "use py_setattr(Obj,Attr,Value)"
             )
         end
     end
@@ -326,7 +326,7 @@ function py_call3(
                         if ccall(
                             api.PyObject_SetAttrString, Cint,
                             (PyObjectPtr, Ptr{UInt8}, PyObjectPtr), py_target[], text,
-                            py_val[],
+                            py_val[]
                         ) == -1
                             rc = check_error(py, ld, PyObjectPtr(C_NULL)) != C_NULL
                         end
@@ -399,7 +399,7 @@ function py_setattr(
                 text = push!(copy(attr), 0x00)
                 if ccall(
                     api.PyObject_SetAttrString, Cint,
-                    (PyObjectPtr, Ptr{UInt8}, PyObjectPtr), py_target[], text, py_val[],
+                    (PyObjectPtr, Ptr{UInt8}, PyObjectPtr), py_target[], text, py_val[]
                 ) == -1
                     rc = check_error(py, ld, PyObjectPtr(C_NULL)) != C_NULL
                 end

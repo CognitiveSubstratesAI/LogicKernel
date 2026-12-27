@@ -19,7 +19,7 @@ function _rdf30_setup()
 end
 
 "A triple of `s`, `p`, `o` (atoms) in the graph `g` (0 for none), not linked."
-function _rdf30_triple(ld, db, s, p, o; g = 0)
+function _rdf30_triple(ld, db, s, p, o; g=0)
     t = LK.new_triple(db)
     t.subject_id = LK.ATOM_ID(s)
     t.predicate_r = LK.lookup_predicate(ld, db, p)
@@ -37,7 +37,7 @@ function _rdf30_int(db, n)
 end
 
 "A literal of the text `s`, untyped unless `q`/`tl` say otherwise."
-function _rdf30_str(db, s; q = LK.Q_NONE, tl = 0)
+function _rdf30_str(db, s; q=LK.Q_NONE, tl=0)
     lit = LK.new_literal(db)
     lit.objtype = LK.OBJ_STRING
     lit.string = s
@@ -47,7 +47,7 @@ function _rdf30_str(db, s; q = LK.Q_NONE, tl = 0)
 end
 
 "A triple whose object is the literal `lit`, matched as `how`."
-function _rdf30_lit_triple(lit; how = LK.STR_MATCH_CASE, ending = nothing)
+function _rdf30_lit_triple(lit; how=LK.STR_MATCH_CASE, ending=nothing)
     t = LK.alloc_triple()
     t.object_is_literal = true
     t.object_literal = lit
@@ -68,7 +68,7 @@ end
 # expected: the C of new_triple, link_triple, erase_triple, finalize_triple
 @testset "link, erase and finalize a triple" begin
     ld, db, atom = _rdf30_setup()
-    t = _rdf30_triple(ld, db, atom("s"), atom("p"), atom("o"); g = atom("g"))
+    t = _rdf30_triple(ld, db, atom("s"), atom("p"), atom("o"); g=atom("g"))
     @test t.allocated
     LK.register_triple(db, t)
     pred = t.predicate_r
@@ -141,8 +141,8 @@ end
 @testset "match_object: ordered integer literals" begin
     ld, db, _ = _rdf30_setup()
     val = _rdf30_lit_triple(_rdf30_int(db, 5))
-    m(how, n, e = nothing) = LK.match_object(
-        ld, val, _rdf30_lit_triple(_rdf30_int(db, n); how = how, ending = e), 0x00
+    m(how, n, e=nothing) = LK.match_object(
+        ld, val, _rdf30_lit_triple(_rdf30_int(db, n); how=how, ending=e), 0x00
     )
     @test [m(LK.STR_MATCH_LT, n) for n in (4, 5, 6)] == [false, false, true]
     @test [m(LK.STR_MATCH_LE, n) for n in (4, 5, 6)] == [false, true, true]
@@ -160,20 +160,20 @@ end
 @testset "match_object: kinds, language and resources" begin
     ld, db, atom = _rdf30_setup()
     x, en, fr = atom("abc"), atom("en"), atom("fr")
-    val = _rdf30_lit_triple(_rdf30_str(db, x; q = LK.Q_LANG, tl = en))
-    m(lit; how = LK.STR_MATCH_CASE, flags = 0x00) =
-        LK.match_object(ld, val, _rdf30_lit_triple(lit; how = how), flags)
+    val = _rdf30_lit_triple(_rdf30_str(db, x; q=LK.Q_LANG, tl=en))
+    m(lit; how=LK.STR_MATCH_CASE, flags=0x00) =
+        LK.match_object(ld, val, _rdf30_lit_triple(lit; how=how), flags)
     any_ = LK.new_literal(db)
     @test m(any_)                                   # nothing known of the object
     @test !m(_rdf30_int(db, 1))                     # another kind
     @test m(_rdf30_str(db, x))                      # no language asked
-    @test !m(_rdf30_str(db, x); how = LK.STR_MATCH_PLAIN)
-    @test !m(_rdf30_str(db, x); flags = LK.MATCH_QUAL)
-    @test m(_rdf30_str(db, x; q = LK.Q_LANG, tl = en); flags = LK.MATCH_QUAL)
-    @test !m(_rdf30_str(db, x; q = LK.Q_LANG, tl = fr))
+    @test !m(_rdf30_str(db, x); how=LK.STR_MATCH_PLAIN)
+    @test !m(_rdf30_str(db, x); flags=LK.MATCH_QUAL)
+    @test m(_rdf30_str(db, x; q=LK.Q_LANG, tl=en); flags=LK.MATCH_QUAL)
+    @test !m(_rdf30_str(db, x; q=LK.Q_LANG, tl=fr))
     @test !m(_rdf30_str(db, atom("abd")))
-    @test m(_rdf30_str(db, atom("ab")); how = LK.STR_MATCH_PREFIX)
-    @test !m(_rdf30_str(db, atom("bc")); how = LK.STR_MATCH_PREFIX)
+    @test m(_rdf30_str(db, atom("ab")); how=LK.STR_MATCH_PREFIX)
+    @test !m(_rdf30_str(db, atom("bc")); how=LK.STR_MATCH_PREFIX)
     res = LK.alloc_triple()
     res.object_resource = atom("o")
     pat = LK.alloc_triple()
@@ -190,10 +190,10 @@ end
 # expected: the C of match_triples
 @testset "match_triples: subject, graph, line and predicate" begin
     ld, db, atom = _rdf30_setup()
-    t = _rdf30_triple(ld, db, atom("s"), atom("p"), atom("o"); g = atom("g"))
+    t = _rdf30_triple(ld, db, atom("s"), atom("p"), atom("o"); g=atom("g"))
     t.line = 7
     q = LK.open_query(ld, db)
-    m(p, flags = 0x00) = LK.match_triples(ld, db, t, p, q, flags)
+    m(p, flags=0x00) = LK.match_triples(ld, db, t, p, q, flags)
     p = LK.alloc_triple()
     @test m(p)
     p.subject_id = LK.ATOM_ID(atom("other"))
@@ -272,7 +272,7 @@ end
 # expected: the C of get_object and get_literal
 @testset "the object of a triple to store" begin
     ld, db, atom = _rdf30_setup()
-    obj(term) = (t = LK.new_triple(db); (LK.get_object(ld, db, term, t), t))
+    obj(term) = (t=LK.new_triple(db); (LK.get_object(ld, db, term, t), t))
     ok, t = obj(_rdf30_atom_ref(ld, "o"))
     @test ok && !t.object_is_literal && t.object_resource == atom("o")
     n = LK.PL_new_term_ref(ld)
@@ -280,7 +280,9 @@ end
     ok, t = obj(_rdf30_compound(ld, "literal", n))
     @test ok && t.object_is_literal
     @test t.object_literal.objtype == LK.OBJ_INTEGER && t.object_literal.integer == 42
-    tagged = _rdf30_compound(ld, "lang", _rdf30_atom_ref(ld, "en"), _rdf30_atom_ref(ld, "x"))
+    tagged = _rdf30_compound(
+        ld, "lang", _rdf30_atom_ref(ld, "en"), _rdf30_atom_ref(ld, "x")
+    )
     ok, t = obj(_rdf30_compound(ld, "literal", tagged))
     lit = t.object_literal
     @test ok && lit.objtype == LK.OBJ_STRING && lit.qualifier == LK.Q_LANG
@@ -385,10 +387,10 @@ end
     @test created == 3
     var() = LK.PL_new_term_ref(ld)
     retract(s, p, o) =
-        (av = LK.PL_new_term_refs(ld, 3);
-         @test LK.PL_put_term(ld, av, s) && LK.PL_put_term(ld, av + 1, p) &&
-               LK.PL_put_term(ld, av + 2, o);
-         LK.rdf_retractall3(ld, av, 3, LK.control_t{_RDF30}(0, UInt(0), nothing)))
+        (av=LK.PL_new_term_refs(ld, 3);
+            @test LK.PL_put_term(ld, av, s) && LK.PL_put_term(ld, av + 1, p) &&
+                LK.PL_put_term(ld, av + 2, o);
+            LK.rdf_retractall3(ld, av, 3, LK.control_t{_RDF30}(0, UInt(0), nothing)))
     @test retract(var(), a("nothing"), var()) == LK.FTRUE
     @test db.erased == erased
     @test retract(a("s"), var(), var()) == LK.FTRUE
@@ -404,7 +406,9 @@ end
     t = _rdf30_triple(ld, db, atom("s"), atom("p"), atom("o"))
     q = LK.open_query(ld, db)
     up(name, value) =
-        LK.update_triple(ld, db, _rdf30_compound(ld, name, _rdf30_atom_ref(ld, value)), t, q)
+        LK.update_triple(
+            ld, db, _rdf30_compound(ld, name, _rdf30_atom_ref(ld, value)), t, q
+        )
     @test up("subject", "s") == (true, nothing)
     @test up("predicate", "p") == (true, nothing)
     @test up("object", "o") == (true, nothing)

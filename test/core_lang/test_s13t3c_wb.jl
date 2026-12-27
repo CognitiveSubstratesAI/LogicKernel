@@ -117,7 +117,7 @@ end
     rounds = 20_000
     got = Vector{Union{Nothing, Vector{LK.atom}}}(nothing, 2)       # one entry a task, read between rounds
     exact = 0
-    make(t) = (LK.allocateAtomBlock(atoms, 4); got[t] = _t3c_block(atoms.array, 4))
+    make(t) = (LK.allocateAtomBlock(atoms, 4); got[t]=_t3c_block(atoms.array, 4))
     _t3c_rounds(
         () -> make(1),
         () -> make(2),
@@ -141,7 +141,9 @@ end
         () -> LK.setAtomSymbol!(syms, 30, v2),
         function ()
             s1, s2 = LK.atomSymbol(syms, 17), LK.atomSymbol(syms, 30)
-            exact += s1 !== nothing && s2 !== nothing && sym_key(s1) == sym_key(v1) && sym_key(s2) == sym_key(v2)
+            exact +=
+                s1 !== nothing && s2 !== nothing && sym_key(s1) == sym_key(v1) &&
+                sym_key(s2) == sym_key(v2)
             @atomic syms.blocks[5] = nothing
         end,
         rounds
@@ -192,7 +194,8 @@ end
     atoms = _t3c_table()
     syms = LK.atom_symbols{_T3CT}()
     n = 5_000
-    make(p) = [(s = _t3c_sym("lk_t3c_$(p)_$i"); (LK._atom_word!(atoms, syms, s), s)) for i in 1:n]
+    make(p) =
+        [(s=_t3c_sym("lk_t3c_$(p)_$i"); (LK._atom_word!(atoms, syms, s), s)) for i in 1:n]
     t1, t2 = Threads.@spawn(make("a")), Threads.@spawn(make("b"))
     rows = vcat(fetch(t1), fetch(t2))
     @test allunique(first.(rows))

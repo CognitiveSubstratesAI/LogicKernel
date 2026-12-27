@@ -22,7 +22,9 @@
 # PORT: jpl.c getLongValue
 # DIVERGES: (1), (4)
 "The `.value` of a `LongHolder`, and whether the holder is not null."
-function getLongValue(jpl::jpl_statics, env::Ptr{Cvoid}, jlong_holder::jobject)::Tuple{Bool, jlong}
+function getLongValue(
+    jpl::jpl_statics, env::Ptr{Cvoid}, jlong_holder::jobject
+)::Tuple{Bool, jlong}
     jlong_holder == C_NULL && return (false, jlong(0))
     lv = ccall(
         jni_function(env, jni_env_slot.GetLongField), jlong, (Ptr{Cvoid}, jobject, jobject),
@@ -34,45 +36,59 @@ end
 # PORT: jpl.c getUIntPtrValue
 # DIVERGES: (4), (5)
 "`getLongValue` as a pointer-sized integer; 0 for a null holder."
-function getUIntPtrValue(jpl::jpl_statics, env::Ptr{Cvoid}, jlong_holder::jobject)::Tuple{Bool, jpl_pointer}
+function getUIntPtrValue(
+    jpl::jpl_statics, env::Ptr{Cvoid}, jlong_holder::jobject
+)::Tuple{Bool, jpl_pointer}
     found, lv = getLongValue(jpl, env, jlong_holder)
     return (found, lv % jpl_pointer)
 end
 
 # PORT: jpl.c getTermValue
 "The `term_t` of a holder."
-function getTermValue(jpl::jpl_statics, env::Ptr{Cvoid}, jlong_holder::jobject)::Tuple{Bool, jpl_pointer}
+function getTermValue(
+    jpl::jpl_statics, env::Ptr{Cvoid}, jlong_holder::jobject
+)::Tuple{Bool, jpl_pointer}
     return getUIntPtrValue(jpl, env, jlong_holder)
 end
 
 # PORT: jpl.c getAtomValue
 "The `atom_t` of a holder."
-function getAtomValue(jpl::jpl_statics, env::Ptr{Cvoid}, jlong_holder::jobject)::Tuple{Bool, jpl_pointer}
+function getAtomValue(
+    jpl::jpl_statics, env::Ptr{Cvoid}, jlong_holder::jobject
+)::Tuple{Bool, jpl_pointer}
     return getUIntPtrValue(jpl, env, jlong_holder)
 end
 
 # PORT: jpl.c getFunctorValue
 "The `functor_t` of a holder."
-function getFunctorValue(jpl::jpl_statics, env::Ptr{Cvoid}, jlong_holder::jobject)::Tuple{Bool, jpl_pointer}
+function getFunctorValue(
+    jpl::jpl_statics, env::Ptr{Cvoid}, jlong_holder::jobject
+)::Tuple{Bool, jpl_pointer}
     return getUIntPtrValue(jpl, env, jlong_holder)
 end
 
 # PORT: jpl.c getQIDValue
 "The `qid_t` of a holder."
-function getQIDValue(jpl::jpl_statics, env::Ptr{Cvoid}, jlong_holder::jobject)::Tuple{Bool, jpl_pointer}
+function getQIDValue(
+    jpl::jpl_statics, env::Ptr{Cvoid}, jlong_holder::jobject
+)::Tuple{Bool, jpl_pointer}
     return getUIntPtrValue(jpl, env, jlong_holder)
 end
 
 # PORT: jpl.c getFIDValue
 "The `fid_t` of a holder."
-function getFIDValue(jpl::jpl_statics, env::Ptr{Cvoid}, jlong_holder::jobject)::Tuple{Bool, jpl_pointer}
+function getFIDValue(
+    jpl::jpl_statics, env::Ptr{Cvoid}, jlong_holder::jobject
+)::Tuple{Bool, jpl_pointer}
     return getUIntPtrValue(jpl, env, jlong_holder)
 end
 
 # PORT: jpl.c getPointerValue
 # DIVERGES: (4), (5)
 "The `.value` of a `PointerHolder`, and whether the holder is not null; 0 for a null holder."
-function getPointerValue(jpl::jpl_statics, env::Ptr{Cvoid}, jpointer_holder::jobject)::Tuple{Bool, jpl_pointer}
+function getPointerValue(
+    jpl::jpl_statics, env::Ptr{Cvoid}, jpointer_holder::jobject
+)::Tuple{Bool, jpl_pointer}
     jpointer_holder == C_NULL && return (false, jpl_pointer(0))
     pv = ccall(
         jni_function(env, jni_env_slot.GetLongField), jlong, (Ptr{Cvoid}, jobject, jobject),
@@ -83,10 +99,13 @@ end
 
 # PORT: jpl.c setPointerValue
 "Store `pv` in a `PointerHolder`; false for a null holder."
-function setPointerValue(jpl::jpl_statics, env::Ptr{Cvoid}, jpointer_holder::jobject, pv::Integer)::Bool
+function setPointerValue(
+    jpl::jpl_statics, env::Ptr{Cvoid}, jpointer_holder::jobject, pv::Integer
+)::Bool
     jpointer_holder == C_NULL && return false
     ccall(
-        jni_function(env, jni_env_slot.SetLongField), Cvoid, (Ptr{Cvoid}, jobject, jobject, jlong),
+        jni_function(env, jni_env_slot.SetLongField), Cvoid,
+        (Ptr{Cvoid}, jobject, jobject, jlong),
         env, jpointer_holder, jpl.jPointerHolderValue_f, pv % jlong
     )
     return true
@@ -94,10 +113,13 @@ end
 
 # PORT: jpl.c setIntValue
 "Store `iv` in an `IntHolder`; false for a null holder."
-function setIntValue(jpl::jpl_statics, env::Ptr{Cvoid}, jint_holder::jobject, iv::Integer)::Bool
+function setIntValue(
+    jpl::jpl_statics, env::Ptr{Cvoid}, jint_holder::jobject, iv::Integer
+)::Bool
     jint_holder == C_NULL && return false
     ccall(
-        jni_function(env, jni_env_slot.SetIntField), Cvoid, (Ptr{Cvoid}, jobject, jobject, jint),
+        jni_function(env, jni_env_slot.SetIntField), Cvoid,
+        (Ptr{Cvoid}, jobject, jobject, jint),
         env, jint_holder, jpl.jIntHolderValue_f, iv % jint
     )
     return true
@@ -105,10 +127,13 @@ end
 
 # PORT: jpl.c setLongValue
 "Store `lv` in a `LongHolder`; false for a null holder."
-function setLongValue(jpl::jpl_statics, env::Ptr{Cvoid}, jlong_holder::jobject, lv::jlong)::Bool
+function setLongValue(
+    jpl::jpl_statics, env::Ptr{Cvoid}, jlong_holder::jobject, lv::jlong
+)::Bool
     jlong_holder == C_NULL && return false
     ccall(
-        jni_function(env, jni_env_slot.SetLongField), Cvoid, (Ptr{Cvoid}, jobject, jobject, jlong),
+        jni_function(env, jni_env_slot.SetLongField), Cvoid,
+        (Ptr{Cvoid}, jobject, jobject, jlong),
         env, jlong_holder, jpl.jLongHolderValue_f, lv
     )
     return true
@@ -117,16 +142,21 @@ end
 # PORT: jpl.c setUIntPtrValue
 # DIVERGES: (5)
 "Store a pointer-sized integer in a `LongHolder`; false for a null holder."
-function setUIntPtrValue(jpl::jpl_statics, env::Ptr{Cvoid}, jlong_holder::jobject, iv::Integer)::Bool
+function setUIntPtrValue(
+    jpl::jpl_statics, env::Ptr{Cvoid}, jlong_holder::jobject, iv::Integer
+)::Bool
     return setLongValue(jpl, env, jlong_holder, iv % jlong)
 end
 
 # PORT: jpl.c setDoubleValue
 "Store `dv` in a `DoubleHolder`; false for a null holder."
-function setDoubleValue(jpl::jpl_statics, env::Ptr{Cvoid}, jdouble_holder::jobject, dv::jdouble)::Bool
+function setDoubleValue(
+    jpl::jpl_statics, env::Ptr{Cvoid}, jdouble_holder::jobject, dv::jdouble
+)::Bool
     jdouble_holder == C_NULL && return false
     ccall(
-        jni_function(env, jni_env_slot.SetDoubleField), Cvoid, (Ptr{Cvoid}, jobject, jobject, jdouble),
+        jni_function(env, jni_env_slot.SetDoubleField), Cvoid,
+        (Ptr{Cvoid}, jobject, jobject, jdouble),
         env, jdouble_holder, jpl.jDoubleHolderValue_f, dv
     )
     return true
@@ -134,10 +164,13 @@ end
 
 # PORT: jpl.c setStringValue
 "Store the Java string `sv` in a `StringHolder`; false for a null holder."
-function setStringValue(jpl::jpl_statics, env::Ptr{Cvoid}, jstring_holder::jobject, sv::jobject)::Bool
+function setStringValue(
+    jpl::jpl_statics, env::Ptr{Cvoid}, jstring_holder::jobject, sv::jobject
+)::Bool
     jstring_holder == C_NULL && return false
     ccall(
-        jni_function(env, jni_env_slot.SetObjectField), Cvoid, (Ptr{Cvoid}, jobject, jobject, jobject),
+        jni_function(env, jni_env_slot.SetObjectField), Cvoid,
+        (Ptr{Cvoid}, jobject, jobject, jobject),
         env, jstring_holder, jpl.jStringHolderValue_f, sv
     )
     return true
@@ -145,10 +178,13 @@ end
 
 # PORT: jpl.c setObjectValue
 "Store `ref` in an `ObjectHolder`; false for a null holder."
-function setObjectValue(jpl::jpl_statics, env::Ptr{Cvoid}, jobject_holder::jobject, ref::jobject)::Bool
+function setObjectValue(
+    jpl::jpl_statics, env::Ptr{Cvoid}, jobject_holder::jobject, ref::jobject
+)::Bool
     jobject_holder == C_NULL && return false
     ccall(
-        jni_function(env, jni_env_slot.SetObjectField), Cvoid, (Ptr{Cvoid}, jobject, jobject, jobject),
+        jni_function(env, jni_env_slot.SetObjectField), Cvoid,
+        (Ptr{Cvoid}, jobject, jobject, jobject),
         env, jobject_holder, jpl.jObjectHolderValue_f, ref
     )
     return true
@@ -233,7 +269,8 @@ function Java_org_jpl7_fli_Prolog_get_1default_1init_1args(
     jpl_ensure_jpl_init(jpl, env) || return C_NULL
     if jpl.jpl_status == JPL_INIT_JPL_FAILED || jpl.jpl_status == JPL_INIT_PVM_FAILED
         _jpl_throw_new(
-            jpl, env, "org.jpl7.fli.Prolog.set_default_init_args(): initialisation has already failed"
+            jpl, env,
+            "org.jpl7.fli.Prolog.set_default_init_args(): initialisation has already failed"
         )
         return C_NULL
     end
@@ -248,18 +285,22 @@ function Java_org_jpl7_fli_Prolog_set_1default_1init_1args(
 )::jboolean
     jpl_ensure_jpl_init(jpl, env) || return jboolean(0)
     if jargs == C_NULL
-        _jpl_throw_new(jpl, env, "org.jpl7.fli.Prolog.set_default_init_args() called with NULL arg")
+        _jpl_throw_new(
+            jpl, env, "org.jpl7.fli.Prolog.set_default_init_args() called with NULL arg"
+        )
         return jboolean(0)
     end
     if jpl.jpl_status == JPL_INIT_JPL_FAILED || jpl.jpl_status == JPL_INIT_PVM_FAILED
         _jpl_throw_new(
-            jpl, env, "org.jpl7.fli.Prolog.set_default_init_args(): initialisation has already failed"
+            jpl, env,
+            "org.jpl7.fli.Prolog.set_default_init_args(): initialisation has already failed"
         )
         return jboolean(0)
     end
     jpl_test_pvm_init(jpl, env) && return jboolean(0)
     jpl.pvm_dia = ccall(
-        jni_function(env, jni_env_slot.NewGlobalRef), jobject, (Ptr{Cvoid}, jobject), env, jargs
+        jni_function(env, jni_env_slot.NewGlobalRef), jobject, (Ptr{Cvoid}, jobject), env,
+        jargs
     )
     return jboolean(1)
 end
@@ -273,7 +314,8 @@ function Java_org_jpl7_fli_Prolog_get_1actual_1init_1args(
     jpl_ensure_jpl_init(jpl, env) || return C_NULL
     if jpl.jpl_status == JPL_INIT_JPL_FAILED || jpl.jpl_status == JPL_INIT_PVM_FAILED
         _jpl_throw_new(
-            jpl, env, "org.jpl7.fli.Prolog.get_actual_init_args(): initialisation has already failed"
+            jpl, env,
+            "org.jpl7.fli.Prolog.get_actual_init_args(): initialisation has already failed"
         )
         return C_NULL
     end
@@ -283,10 +325,14 @@ end
 # PORT: jpl.c Java_org_jpl7_fli_Prolog_initialise
 # DIVERGES: (1)
 "Initialise the Prolog VM; false when it already is."
-function Java_org_jpl7_fli_Prolog_initialise(jpl::jpl_statics, env::Ptr{Cvoid}, jProlog::jobject)::jboolean
+function Java_org_jpl7_fli_Prolog_initialise(
+    jpl::jpl_statics, env::Ptr{Cvoid}, jProlog::jobject
+)::jboolean
     jpl_ensure_jpl_init(jpl, env) || return jboolean(0)
     if jpl.jpl_status == JPL_INIT_JPL_FAILED || jpl.jpl_status == JPL_INIT_PVM_FAILED
-        _jpl_throw_new(jpl, env, "org.jpl7.fli.Prolog.initialise(): initialisation has already failed")
+        _jpl_throw_new(
+            jpl, env, "org.jpl7.fli.Prolog.initialise(): initialisation has already failed"
+        )
         return jboolean(0)
     end
     jpl_test_pvm_init(jpl, env) && return jboolean(0)
@@ -308,21 +354,29 @@ end
 # ORIGINAL (S13JPL9): difference 1; the entry of `Prolog.get_default_init_args`.
 function _jpl_get_default_init_args_entry(env::Ptr{Cvoid}, jProlog::jobject)::jobject
     return _jpl_native(env, C_NULL) do ldmain
-        Java_org_jpl7_fli_Prolog_get_1default_1init_1args(_query_gd(ldmain).jpl, env, jProlog)
+        Java_org_jpl7_fli_Prolog_get_1default_1init_1args(
+            _query_gd(ldmain).jpl, env, jProlog
+        )
     end
 end
 
 # ORIGINAL (S13JPL9): difference 1; the entry of `Prolog.set_default_init_args`.
-function _jpl_set_default_init_args_entry(env::Ptr{Cvoid}, jProlog::jobject, jargs::jobject)::jboolean
+function _jpl_set_default_init_args_entry(
+    env::Ptr{Cvoid}, jProlog::jobject, jargs::jobject
+)::jboolean
     return _jpl_native(env, jboolean(0)) do ldmain
-        Java_org_jpl7_fli_Prolog_set_1default_1init_1args(_query_gd(ldmain).jpl, env, jProlog, jargs)
+        Java_org_jpl7_fli_Prolog_set_1default_1init_1args(
+            _query_gd(ldmain).jpl, env, jProlog, jargs
+        )
     end
 end
 
 # ORIGINAL (S13JPL9): difference 1; the entry of `Prolog.get_actual_init_args`.
 function _jpl_get_actual_init_args_entry(env::Ptr{Cvoid}, jProlog::jobject)::jobject
     return _jpl_native(env, C_NULL) do ldmain
-        Java_org_jpl7_fli_Prolog_get_1actual_1init_1args(_query_gd(ldmain).jpl, env, jProlog)
+        Java_org_jpl7_fli_Prolog_get_1actual_1init_1args(
+            _query_gd(ldmain).jpl, env, jProlog
+        )
     end
 end
 
@@ -337,7 +391,9 @@ end
 function _jpl_halt_entry(env::Ptr{Cvoid}, jProlog::jobject, jstatus::jint)::Cvoid
     _jpl_native(env, nothing) do ldmain
         _jpl_with_engine(
-            ld -> Java_org_jpl7_fli_Prolog_halt(_query_gd(ld).jpl, ld, env, jProlog, jstatus), ldmain
+            ld ->
+                Java_org_jpl7_fli_Prolog_halt(_query_gd(ld).jpl, ld, env, jProlog, jstatus),
+            ldmain
         )
     end
     return nothing
@@ -365,13 +421,19 @@ function jpl_native_methods()::Vector{Tuple{String, String, Ptr{Cvoid}}}
         ),
         (
             "set_default_init_args", "([Ljava/lang/String;)Z",
-            @cfunction(_jpl_set_default_init_args_entry, jboolean, (Ptr{Cvoid}, jobject, jobject))
+            @cfunction(
+                _jpl_set_default_init_args_entry, jboolean, (Ptr{Cvoid}, jobject, jobject)
+            )
         ),
         (
             "get_actual_init_args", "()[Ljava/lang/String;",
             @cfunction(_jpl_get_actual_init_args_entry, jobject, (Ptr{Cvoid}, jobject))
         ),
-        ("initialise", "()Z", @cfunction(_jpl_initialise_entry, jboolean, (Ptr{Cvoid}, jobject))),
+        (
+            "initialise",
+            "()Z",
+            @cfunction(_jpl_initialise_entry, jboolean, (Ptr{Cvoid}, jobject))
+        ),
         ("halt", "(I)V", @cfunction(_jpl_halt_entry, Cvoid, (Ptr{Cvoid}, jobject, jint)))
     ]
     for (name, signature, pointer_of) in (jpl_fli_natives..., jpl_pool_natives...)
@@ -382,22 +444,27 @@ end
 
 # ORIGINAL (S13JPL9): difference 1.
 "Register `jpl_native_methods()` on org.jpl7.fli.Prolog and remember `ld` for the entries; false when it fails."
-function jpl_register_natives(jpl::jpl_statics, ld::PL_local_data{T}, env::Ptr{Cvoid})::Bool where {T}
+function jpl_register_natives(
+    jpl::jpl_statics, ld::PL_local_data{T}, env::Ptr{Cvoid}
+)::Bool where {T}
     jpl_native_state.ldmain = ld
     cls = ccall(
-        jni_function(env, jni_env_slot.FindClass), jobject, (Ptr{Cvoid}, Cstring), env, "org/jpl7/fli/Prolog"
+        jni_function(env, jni_env_slot.FindClass), jobject, (Ptr{Cvoid}, Cstring), env,
+        "org/jpl7/fli/Prolog"
     )
     cls == C_NULL && return false
     table = jpl_native_methods()
     GC.@preserve table begin
         methods = JNINativeMethod[
             JNINativeMethod(
-                Base.unsafe_convert(Cstring, name), Base.unsafe_convert(Cstring, signature), fnPtr
+                Base.unsafe_convert(Cstring, name), Base.unsafe_convert(Cstring, signature),
+                fnPtr
             ) for (name, signature, fnPtr) in table
         ]
         rc = ccall(
             jni_function(env, jni_env_slot.RegisterNatives), jint,
-            (Ptr{Cvoid}, jobject, Ptr{JNINativeMethod}, jint), env, cls, methods, length(methods) % jint
+            (Ptr{Cvoid}, jobject, Ptr{JNINativeMethod}, jint), env, cls, methods,
+            length(methods) % jint
         )
     end
     return rc == 0

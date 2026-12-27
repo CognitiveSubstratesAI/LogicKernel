@@ -85,7 +85,9 @@ const _RLR = LK.L_RECORD
     @test _rl_takes(() -> ((rc, x) = _rl_recorded(ld, :rl_key, again)), gd, _RLR) == 1
     @test x == 2 && _rl_free(gd, _RLR) && rl.references == 1
     cut = _rl_again(rc, LK.FRG_CUTTED)
-    @test _rl_takes(() -> (@test _rl_recorded(ld, :rl_key, cut)[1] == LK.FTRUE), gd, _RLR) == 1
+    @test _rl_takes(
+        () -> (@test _rl_recorded(ld, :rl_key, cut)[1] == LK.FTRUE), gd, _RLR
+    ) == 1
     @test _rl_free(gd, _RLR) && rl.references == 0 && ld.recorded_states.live == 0
     # a key without a record: the mutex is given back on that way out too
     @test _rl_recorded(ld, :rl_none, _rl_first())[1] == LK.FFALSE
@@ -134,7 +136,8 @@ end
     # the last answer leaves the list (advance_state): the marked record goes
     rc, x = _rl_recorded(ld, :rl_erase, _rl_again(rc, LK.FRG_REDO))
     @test rc == LK.FTRUE && x == 2
-    @test rl.references == 0 && r1.record === nothing && rl.firstRecord === r2 === rl.lastRecord
+    @test rl.references == 0 && r1.record === nothing &&
+        rl.firstRecord === r2 === rl.lastRecord
     @test _rl_free(gd, _RLR) && ld.recorded_states.live == 0
 end
 

@@ -159,7 +159,8 @@ end
     @test _b1d_alive(ld, w, LK.memfile_blob) && mf.stream === s && gd.memory_files[2] === mf
     LK.Sclose(s)
     @atomic ld.atoms_unregistering = 0
-    @test mf.stream === nothing && LK.ATOM_REF_COUNT(@atomic _b1d_rec(ld, w).references) == 0
+    @test mf.stream === nothing &&
+        LK.ATOM_REF_COUNT(@atomic _b1d_rec(ld, w).references) == 0
     @test mf.magic == LK.MEMFILE_MAGIC                              # until the collector runs
     _b1d_collect!(gd, ld)
     @test !_b1d_alive(ld, w, LK.memfile_blob)

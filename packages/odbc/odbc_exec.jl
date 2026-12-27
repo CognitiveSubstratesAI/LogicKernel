@@ -124,8 +124,7 @@ function prepare_result(
                 nameLength, ival
             )
             if ctxt.rc == SQL_SUCCESS
-                ptr_result.source_table =
-                    _odbc_name_atom(ld, Int(nameLength[]), nameBuffer)
+                ptr_result.source_table = _odbc_name_atom(ld, Int(nameLength[]), nameBuffer)
             else
                 report_status(ld, st, ctxt) || return false     # TBD: May close ctxt
                 empty_atom = mk_sym(T, Symbol(""))              # ATOM_
@@ -148,7 +147,7 @@ function prepare_result(
         bind = false                                        # goto bind
         if odbc_ison(ctxt, CTX_TABLES) &&
             (ptr_result.sqlTypeID == SQL_LONGVARCHAR ||
-             ptr_result.sqlTypeID == SQL_VARCHAR)
+            ptr_result.sqlTypeID == SQL_VARCHAR)
             qlen = max_qualifier_length(ld, st, ctxt.connection)
             if qlen > 0
                 ptr_result.len_value = qlen + 1             # play safe
@@ -158,8 +157,10 @@ function prepare_result(
             end
         end
 
-        if !bind && (ptr_result.sqlTypeID == SQL_LONGVARCHAR ||
-                     ptr_result.sqlTypeID == SQL_LONGVARBINARY)
+        if !bind && (
+            ptr_result.sqlTypeID == SQL_LONGVARCHAR ||
+            ptr_result.sqlTypeID == SQL_LONGVARBINARY
+        )
             if columnSize > ctxt.max_nogetdata || columnSize == 0
                 ptr_result.ptr_value = C_NULL               # handle using SQLGetData()
                 continue
@@ -182,7 +183,8 @@ function prepare_result(
                     ptr_result.ptr_value = C_NULL
                     continue
                 end
-                ptr_result.len_value = (columnSize + 1) *
+                ptr_result.len_value =
+                    (columnSize + 1) *
                     (ctxt.connection.encoding == ENC_UTF8 ? 4 : 1)
             elseif c == SQL_C_WCHAR
                 if columnSize > ctxt.max_nogetdata || columnSize == 0
@@ -361,8 +363,8 @@ function odbc_row(
             PL_rewind_foreign_frame(ld, fid)
             continue
         end
-                                                            # success!
-                                                            # pre-fetch for determinism
+        # success!
+        # pre-fetch for determinism
         ctxt.rc = ccall(fetch, SQLRETURN, (SQLHANDLE,), ctxt.hstmt)
         if ctxt.rc == SQL_NO_DATA_FOUND                     # no alternative
             close_context(ld, st, ctxt)
@@ -735,7 +737,7 @@ function pl_odbc_column(
 
     cn = get_connection(ld, st, conn)
     cn === nothing && return FFALSE
-                                                            # TBD: Unicode version
+    # TBD: Unicode version
     s = PL_get_chars(ld, db, CVT_ATOM | CVT_STRING | UInt32(cn.rep_flag))
     if s === nothing
         odbc_type_error(ld, db, "atom")
@@ -768,7 +770,7 @@ function odbc_primary_key(
 
     cn = get_connection(ld, st, conn)
     cn === nothing && return FFALSE
-                                                            # TBD: Unicode version
+    # TBD: Unicode version
     s = PL_get_chars(ld, table, CVT_ATOM | CVT_STRING | UInt32(cn.rep_flag))
     if s === nothing
         odbc_type_error(ld, table, "atom")
@@ -921,12 +923,12 @@ function odbc_data_sources(
             n = clamp(Int(dsnlen[]), 0, length(dsn))        # the bytes `dsn` holds
             m = clamp(Int(dlen[]), 0, length(description))
             PL_unify_list(ld, tail, head, tail) &&
-                PL_unify_term(
-                    _query_gd(ld), ld, head,
-                    PL_FUNCTOR, _odbc_functor(ld, :data_source, 2),
-                    PL_NCHARS, n, dsn[1:n],
-                    PL_NCHARS, m, description[1:m]
-                ) || return false
+            PL_unify_term(
+                _query_gd(ld), ld, head,
+                PL_FUNCTOR, _odbc_functor(ld, :data_source, 2),
+                PL_NCHARS, n, dsn[1:n],
+                PL_NCHARS, m, description[1:m]
+            ) || return false
         elseif rc == SQL_NO_DATA_FOUND
             return PL_unify_nil(ld, tail)
         else
@@ -1044,7 +1046,7 @@ function declare_parameters(
             named === nothing &&
                 return odbc_domain_error(ld, head, "parameter_type")
             sqlType[] = named
-                                                            # char(N) --> cbColDef
+            # char(N) --> cbColDef
             val = PL_get_typed_arg(ld, 1, head, PL_get_integer)     # TBD: incomplete
             val === nothing || (cbColDef[] = val % SQLULEN)
             val = PL_get_typed_arg(ld, 2, head, PL_get_integer)     # decimal(cbColDef, scale)

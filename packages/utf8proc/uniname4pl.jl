@@ -10,7 +10,9 @@ const NAME_BUF = 256
 
 # PORT: uniname4pl.c unify_name
 "Unify `t` with the atom of the UTF-8 bytes `s[1:len]`."
-function unify_name(ld::PL_local_data{T}, t::term_t, s::Vector{UInt8}, len::Int)::Bool where {T}
+function unify_name(
+    ld::PL_local_data{T}, t::term_t, s::Vector{UInt8}, len::Int
+)::Bool where {T}
     return PL_unify_chars(ld, t, PL_ATOM | Int(REP_UTF8), len, s)
 end
 
@@ -43,7 +45,11 @@ function pl_unicode_name2_va(
         end
 
         if !PL_is_variable(ld, name)
-            s = PL_get_nchars(ld, name, UInt32(CVT_ATOM | CVT_STRING | CVT_LIST | REP_UTF8 | CVT_EXCEPTION))
+            s = PL_get_nchars(
+                ld,
+                name,
+                UInt32(CVT_ATOM | CVT_STRING | CVT_LIST | REP_UTF8 | CVT_EXCEPTION)
+            )
             s === nothing && return FFALSE
             found = uniname_lookup(s[2])
             found === nothing && return FFALSE
@@ -76,7 +82,9 @@ end
 # ORIGINAL: the `PL_register_foreign` call of `install_uniname4pl`, as a table.
 "uniname4pl.c's registration table."
 const uniname4pl_extension = (
-    PL_extension("unicode_name", 2, pl_unicode_name2_va, PL_FA_NONDETERMINISTIC | PL_FA_VARARGS),
+    PL_extension(
+        "unicode_name", 2, pl_unicode_name2_va, PL_FA_NONDETERMINISTIC | PL_FA_VARARGS
+    ),
 )
 
 # PORT: uniname4pl.c install_uniname4pl
@@ -86,7 +94,9 @@ function install_uniname4pl(
     gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
 )::Nothing where {T}
     for (k, e) in enumerate(uniname4pl_extension)
-        bindForeign!(gd, ld, m, e.predicate_name, e.arity, _EXT_UNINAME4PL_FIRST + k, e.flags)
+        bindForeign!(
+            gd, ld, m, e.predicate_name, e.arity, _EXT_UNINAME4PL_FIRST + k, e.flags
+        )
     end
     return nothing
 end

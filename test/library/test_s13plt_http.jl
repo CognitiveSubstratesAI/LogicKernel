@@ -40,7 +40,10 @@ end
             @test isfile(joinpath(work, "ssl", "etc", "server", "server-cert.pem"))
             @test isfile(joinpath(work, "ssl", "etc", "server", "server-key.pem"))
             dir = mkpath(joinpath(work, "http"))
-            cp(joinpath(_PK_PACKAGES, "http", "test_proxy.pl"), joinpath(dir, "test_proxy.pl"))
+            cp(
+                joinpath(_PK_PACKAGES, "http", "test_proxy.pl"),
+                joinpath(dir, "test_proxy.pl")
+            )
             # `dir` is absolute: it is the runner's package directory
             pk_run_test_file(_PKHTTP, dir, "test_proxy.pl", :test_proxy)
         end

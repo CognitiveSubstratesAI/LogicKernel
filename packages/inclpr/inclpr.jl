@@ -37,9 +37,11 @@ ia_div(x::Float64, y::Float64)::Float64 = ia_fp(ia_fp(x) / ia_fp(y))
 
 # ORIGINAL: `fmin`, `fmax` of <math.h>: Julia's `min`/`max` propagate a NaN, these ignore it.
 "C's `fmin`."
-ia_fmin(x::Float64, y::Float64)::Float64 = ccall((:fmin, LIBM), Float64, (Float64, Float64), x, y)
+ia_fmin(x::Float64, y::Float64)::Float64 =
+    ccall((:fmin, LIBM), Float64, (Float64, Float64), x, y)
 "C's `fmax`."
-ia_fmax(x::Float64, y::Float64)::Float64 = ccall((:fmax, LIBM), Float64, (Float64, Float64), x, y)
+ia_fmax(x::Float64, y::Float64)::Float64 =
+    ccall((:fmax, LIBM), Float64, (Float64, Float64), x, y)
 
 # ORIGINAL: the C cast `(int)x` of a double that the callers found integral; out of range x86 gives `INT_MIN`, and
 # Julia's `trunc` would throw.
@@ -84,7 +86,12 @@ function pl_ia_sum_26_va(
     mode = fegetround()
     try
         i3 = ia_sum(ia_interval(l1, r1), ia_interval(l2, r2))
-        return PL_unify_float(ld, PL__t0 + 4, i3.l) && PL_unify_float(ld, PL__t0 + 5, i3.r) ? FTRUE : FFALSE
+        return if PL_unify_float(ld, PL__t0 + 4, i3.l) &&
+            PL_unify_float(ld, PL__t0 + 5, i3.r)
+            FTRUE
+        else
+            FFALSE
+        end
     finally
         fesetround(mode)
     end
@@ -126,7 +133,12 @@ function pl_ia_difference_26_va(
     mode = fegetround()
     try
         i3 = ia_difference(ia_interval(l1, r1), ia_interval(l2, r2))
-        return PL_unify_float(ld, PL__t0 + 4, i3.l) && PL_unify_float(ld, PL__t0 + 5, i3.r) ? FTRUE : FFALSE
+        return if PL_unify_float(ld, PL__t0 + 4, i3.l) &&
+            PL_unify_float(ld, PL__t0 + 5, i3.r)
+            FTRUE
+        else
+            FFALSE
+        end
     finally
         fesetround(mode)
     end
@@ -168,7 +180,12 @@ function pl_ia_product_26_va(
     mode = fegetround()
     try
         i3 = ia_product(ia_interval(l1, r1), ia_interval(l2, r2))
-        return PL_unify_float(ld, PL__t0 + 4, i3.l) && PL_unify_float(ld, PL__t0 + 5, i3.r) ? FTRUE : FFALSE
+        return if PL_unify_float(ld, PL__t0 + 4, i3.l) &&
+            PL_unify_float(ld, PL__t0 + 5, i3.r)
+            FTRUE
+        else
+            FFALSE
+        end
     finally
         fesetround(mode)
     end
@@ -210,7 +227,12 @@ function pl_ia_quotient_26_va(
     mode = fegetround()
     try
         i3 = ia_quotient(ia_interval(l1, r1), ia_interval(l2, r2))
-        return PL_unify_float(ld, PL__t0 + 4, i3.l) && PL_unify_float(ld, PL__t0 + 5, i3.r) ? FTRUE : FFALSE
+        return if PL_unify_float(ld, PL__t0 + 4, i3.l) &&
+            PL_unify_float(ld, PL__t0 + 5, i3.r)
+            FTRUE
+        else
+            FFALSE
+        end
     finally
         fesetround(mode)
     end
@@ -239,7 +261,11 @@ function pl_ia_additive_inverse_24_va(
     r1 = PL_get_float(ld, PL__t0 + 1)
     r1 === nothing && return FFALSE
     i2 = ia_additive_inverse(ia_interval(l1, r1))
-    return PL_unify_float(ld, PL__t0 + 2, i2.l) && PL_unify_float(ld, PL__t0 + 3, i2.r) ? FTRUE : FFALSE
+    return if PL_unify_float(ld, PL__t0 + 2, i2.l) && PL_unify_float(ld, PL__t0 + 3, i2.r)
+        FTRUE
+    else
+        FFALSE
+    end
 end
 
 # PORT: inclpr.c pl_ia_power as pl_ia_power3_va
@@ -279,7 +305,12 @@ function pl_ia_power_25_va(
     mode = fegetround()
     try
         i3 = ia_power(ia_interval(l1, r1), c_int(exponent))
-        return PL_unify_float(ld, PL__t0 + 3, i3.l) && PL_unify_float(ld, PL__t0 + 4, i3.r) ? FTRUE : FFALSE
+        return if PL_unify_float(ld, PL__t0 + 3, i3.l) &&
+            PL_unify_float(ld, PL__t0 + 4, i3.r)
+            FTRUE
+        else
+            FFALSE
+        end
     finally
         fesetround(mode)
     end
@@ -326,7 +357,12 @@ function pl_ia_root_25_va(
         r, i3, i4 = ia_root(ia_interval(l1, r1), c_int(exponent))
         r == 0 && return FFALSE
         i5 = r == 1 ? i3 : ia_union(i3, i4)
-        return PL_unify_float(ld, PL__t0 + 3, i5.l) && PL_unify_float(ld, PL__t0 + 4, i5.r) ? FTRUE : FFALSE
+        return if PL_unify_float(ld, PL__t0 + 3, i5.l) &&
+            PL_unify_float(ld, PL__t0 + 4, i5.r)
+            FTRUE
+        else
+            FFALSE
+        end
     finally
         fesetround(mode)
     end
@@ -422,7 +458,11 @@ function pl_ia_slope_power_27_va(
                 sr = ia_div(ukr, ia_sub(ux.l, uc.l))
             end
         end
-        return PL_unify_float(ld, PL__t0 + 5, sl) && PL_unify_float(ld, PL__t0 + 6, sr) ? FTRUE : FFALSE
+        return if PL_unify_float(ld, PL__t0 + 5, sl) && PL_unify_float(ld, PL__t0 + 6, sr)
+            FTRUE
+        else
+            FFALSE
+        end
     finally
         fesetround(mode)
     end
@@ -459,7 +499,11 @@ function pl_ia_intersection_26_va(
     r2 === nothing && return FFALSE
     i3 = ia_intersection(ia_interval(l1, r1), ia_interval(l2, r2))
     valid_interval(i3) || return FFALSE
-    return PL_unify_float(ld, PL__t0 + 4, i3.l) && PL_unify_float(ld, PL__t0 + 5, i3.r) ? FTRUE : FFALSE
+    return if PL_unify_float(ld, PL__t0 + 4, i3.l) && PL_unify_float(ld, PL__t0 + 5, i3.r)
+        FTRUE
+    else
+        FFALSE
+    end
 end
 
 # PORT: inclpr.c pl_ia_union as pl_ia_union3_va
@@ -491,7 +535,11 @@ function pl_ia_union_26_va(
     r2 = PL_get_float(ld, PL__t0 + 3)
     r2 === nothing && return FFALSE
     i3 = ia_union(ia_interval(l1, r1), ia_interval(l2, r2))
-    return PL_unify_float(ld, PL__t0 + 4, i3.l) && PL_unify_float(ld, PL__t0 + 5, i3.r) ? FTRUE : FFALSE
+    return if PL_unify_float(ld, PL__t0 + 4, i3.l) && PL_unify_float(ld, PL__t0 + 5, i3.r)
+        FTRUE
+    else
+        FFALSE
+    end
 end
 
 # PORT: inclpr.c pl_ia_split as pl_ia_split4_va
@@ -598,7 +646,16 @@ function pl_ia_class2_va(
     i1 = p_to_c(ld, PL__t0)
     i1 === nothing && return FFALSE
     c = ia_class(i1)
-    a = mk_sym(T, c == 'n' ? :n : c == 'p' ? :p : :z)     # PL_new_atom
+    a = mk_sym(
+        T,
+        if c == 'n'
+            :n
+        elseif c == 'p'
+            :p
+        else
+            :z
+        end
+    )     # PL_new_atom
     return PL_unify_atom(ld, PL__t0 + 1, a) ? FTRUE : FFALSE
 end
 
@@ -628,7 +685,9 @@ end
 
 # PORT: inclpr.c two_c_to_p
 "Unify `t` with `u(I1, I2)` (inclpr.c)."
-function two_c_to_p(ld::PL_local_data{T}, x1::ia_interval, x2::ia_interval, t::term_t)::Bool where {T}
+function two_c_to_p(
+    ld::PL_local_data{T}, x1::ia_interval, x2::ia_interval, t::term_t
+)::Bool where {T}
     t1 = PL_new_term_ref(ld)
     t2 = PL_new_term_ref(ld)
     t3 = PL_new_term_ref(ld)
@@ -896,7 +955,9 @@ end
 # PORT: inclpr.c ia_quadratic_inverse
 # DIVERGES: returns the two intervals instead of writing through `struct i*`.
 "The roots of `a*x^2 + b*x + c`: how many intervals (0, 1 or 2), and the two (inclpr.c)."
-function ia_quadratic_inverse(a::ia_interval, b::ia_interval, c::ia_interval)::Tuple{Int, ia_interval, ia_interval}
+function ia_quadratic_inverse(
+    a::ia_interval, b::ia_interval, c::ia_interval
+)::Tuple{Int, ia_interval, ia_interval}
     d = ia_discriminant(a, b, c)
     roots, sqrt_d_1, sqrt_d_2 = ia_root(d, 2)
     minus_b = ia_additive_inverse(b)
@@ -1034,7 +1095,9 @@ const inclpr_extension = (
     PL_extension("ia_union", 3, pl_ia_union3_va, PL_FA_VARARGS),
     PL_extension("ia_union_2", 6, pl_ia_union_26_va, PL_FA_VARARGS),
     PL_extension("ia_split", 4, pl_ia_split4_va, PL_FA_VARARGS),
-    PL_extension("ia_split_excluding_zero", 3, pl_ia_split_excluding_zero3_va, PL_FA_VARARGS),
+    PL_extension(
+        "ia_split_excluding_zero", 3, pl_ia_split_excluding_zero3_va, PL_FA_VARARGS
+    ),
     PL_extension("ia_exclude_zero_bound", 2, pl_ia_exclude_zero_bound2_va, PL_FA_VARARGS),
     PL_extension("ia_center", 2, pl_ia_center2_va, PL_FA_VARARGS),
     PL_extension("ia_class", 2, pl_ia_class2_va, PL_FA_VARARGS),

@@ -366,7 +366,8 @@ end
     LK.initPrologThreads!(gd)
     @test ts.infos[1] !== nothing && ts.infos[1].pl_tid == 1 && ts.highest_id == 1
     # the counters and the classes to debug start again (pl-thread.c:1043-1053)
-    @test gd.statistics_threads_created == 1 && gd.statistics_thread_cputime == 0.0 && isempty(ts.debug_classes)
+    @test gd.statistics_threads_created == 1 && gd.statistics_thread_cputime == 0.0 &&
+        isempty(ts.debug_classes)
     @test ts.thread_table[LK.sym_key(_sym(:main))] == 1
     # a database with no queue table: nothing to destroy
     gd2, _ = _gd_ld()

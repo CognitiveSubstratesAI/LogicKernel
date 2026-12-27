@@ -18,7 +18,8 @@ end
 
 "The references of the atom of the word `w`, without the mark."
 _tr_refs(ld, w) =
-    (@atomic LK.fetchAtomArray(ld.atoms, LK.indexAtom(w)).references) & ~LK.ATOM_MARKED_REFERENCE
+    (@atomic LK.fetchAtomArray(ld.atoms, LK.indexAtom(w)).references) &
+    ~LK.ATOM_MARKED_REFERENCE
 
 "The word of a new atom named `name`, registered once."
 function _tr_atom(ld::LK.PL_local_data{T}, name::String) where {T}
@@ -64,7 +65,7 @@ function _tr_program()
 end
 
 "Run `name` of user with the atom words `ws` as arguments; `(succeeded, the first argument's handle)`."
-function _tr_call(gd, ld, name::String, ws::Vector{LK.word}, arity::Int = length(ws))
+function _tr_call(gd, ld, name::String, ws::Vector{LK.word}, arity::Int=length(ws))
     proc = LK.PL_predicate(ld, name, arity, "user")
     LK.PL_open_foreign_frame(ld)
     h = LK.PL_new_term_refs(ld, arity)
@@ -133,7 +134,8 @@ end
     for (i, op) in enumerate((
             (gd, tr, nid, l) -> LK.prune_trie(gd, tr, 1, nothing, l),
             (gd, tr, nid, l) -> LK.prune_error(gd, tr, nid, l)
-        )), with_ld in (true, false)
+        )),
+        with_ld in (true, false)
 
         gd, ld = _tr_new(_TT)
         tr, nid, w = _tr_node(ld, "tr_prune_$(i)_$(with_ld)")

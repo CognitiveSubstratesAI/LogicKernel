@@ -18,7 +18,9 @@ function _jpc_array_length(env::Ptr{Cvoid}, a::Ptr{Cvoid})::Int32
     push!(_jpc_log, (171, a))
     return Int32(7)
 end
-function _jpc_int_region(env::Ptr{Cvoid}, a::Ptr{Cvoid}, s::Int32, l::Int32, buf::Ptr{Int32})::Cvoid
+function _jpc_int_region(
+    env::Ptr{Cvoid}, a::Ptr{Cvoid}, s::Int32, l::Int32, buf::Ptr{Int32}
+)::Cvoid
     push!(_jpc_log, (203, a, s, l, UInt(buf)))
     return nothing
 end
@@ -27,7 +29,9 @@ end
 function _jpc_args(ld, argv::Vector{String}, nout::Int)
     t0 = _JPCK.PL_new_term_refs(ld, length(argv) + nout)
     for (i, s) in enumerate(argv)
-        @test _JPCK.PL_put_term_from_chars(ld, t0 + (i - 1), UInt32(_JPCK.REP_UTF8), -1, codeunits(s))
+        @test _JPCK.PL_put_term_from_chars(
+            ld, t0 + (i - 1), UInt32(_JPCK.REP_UTF8), -1, codeunits(s)
+        )
     end
     return t0
 end
@@ -40,9 +44,13 @@ end
     table = fill(C_NULL, 232)
     table[15 + 1] = @cfunction(_jpc_no_exception, Ptr{Cvoid}, (Ptr{Cvoid},))
     table[171 + 1] = @cfunction(_jpc_array_length, Int32, (Ptr{Cvoid}, Ptr{Cvoid}))
-    table[203 + 1] = @cfunction(_jpc_int_region, Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}, Int32, Int32, Ptr{Int32}))
+    table[203 + 1] = @cfunction(
+        _jpc_int_region, Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}, Int32, Int32, Ptr{Int32})
+    )
     invoke_table = fill(C_NULL, 8)
-    invoke_table[6 + 1] = @cfunction(_jpc_get_env, Cint, (Ptr{Cvoid}, Ptr{Ptr{Cvoid}}, Cint))
+    invoke_table[6 + 1] = @cfunction(
+        _jpc_get_env, Cint, (Ptr{Cvoid}, Ptr{Ptr{Cvoid}}, Cint)
+    )
     env_cell = [pointer(table)]
     vm_cell = [pointer(invoke_table)]
     GC.@preserve table invoke_table env_cell vm_cell begin

@@ -204,7 +204,9 @@ end
 # PORT: ssl4pl.c get_bool_arg
 # DIVERGES: (1). It returns the truth value, or `nothing` where the C returns false.
 "The boolean argument `a` of `t`, or `nothing` with an exception."
-function get_bool_arg(ld::PL_local_data{T}, a::Int, t::term_t)::Union{Nothing, Bool} where {T}
+function get_bool_arg(
+    ld::PL_local_data{T}, a::Int, t::term_t
+)::Union{Nothing, Bool} where {T}
     t2 = PL_new_term_ref(ld)
     _PL_get_arg(ld, a, t, t2)
     return PL_get_bool_ex(ld, t2)
@@ -277,7 +279,9 @@ end
 # DIVERGES: (1), (4). The bytes are a copy followed by zeros and the C's `buffer` grows as needed, so a long time
 # text stays inside both; a NULL time fails.
 "Unify `term` with the seconds since the epoch of the ASN1_TIME `time`; the seconds of the text are read, fractions not."
-function unify_asn1_time(ld::PL_local_data{T}, term::term_t, time::Ptr{Cvoid})::Bool where {T}
+function unify_asn1_time(
+    ld::PL_local_data{T}, term::term_t, time::Ptr{Cvoid}
+)::Bool where {T}
     time == C_NULL && return false
     buffer = UInt8[]
     len = ASN1_STRING_length(time)
@@ -325,7 +329,8 @@ function unify_asn1_time(ld::PL_local_data{T}, term::term_t, time::Ptr{Cvoid})::
             return false
         end
         zero_digit = Int('0')
-        lSecondsFromUTC = ((source[s + 1] - zero_digit) * 10 + (source[s + 2] - zero_digit)) * 60
+        lSecondsFromUTC =
+            ((source[s + 1] - zero_digit) * 10 + (source[s + 2] - zero_digit)) * 60
         lSecondsFromUTC += (source[s + 3] - zero_digit) * 10 + (source[s + 4] - zero_digit)
         if source[s] == UInt8('-')
             lSecondsFromUTC = -lSecondsFromUTC
@@ -436,8 +441,12 @@ function unify_name(ld::PL_local_data{T}, term::term_t, name::Ptr{Cvoid})::Bool 
 
     ni = 0
     while ni < ccall((:X509_NAME_entry_count, libcrypto), Cint, (Ptr{Cvoid},), name)
-        e = ccall((:X509_NAME_get_entry, libcrypto), Ptr{Cvoid}, (Ptr{Cvoid}, Cint), name, ni)
-        entry_data = ccall((:X509_NAME_ENTRY_get_data, libcrypto), Ptr{Cvoid}, (Ptr{Cvoid},), e)
+        e = ccall(
+            (:X509_NAME_get_entry, libcrypto), Ptr{Cvoid}, (Ptr{Cvoid}, Cint), name, ni
+        )
+        entry_data = ccall(
+            (:X509_NAME_ENTRY_get_data, libcrypto), Ptr{Cvoid}, (Ptr{Cvoid},), e
+        )
         out = Ref{Ptr{UInt8}}(C_NULL)
         len = ccall(
             (:ASN1_STRING_to_UTF8, libcrypto), Cint, (Ref{Ptr{UInt8}}, Ptr{Cvoid}), out,
@@ -449,7 +458,9 @@ function unify_name(ld::PL_local_data{T}, term::term_t, name::Ptr{Cvoid})::Bool 
         end
         utf8_data = c_string_bytes(out[])
         OPENSSL_free(out[])
-        object = ccall((:X509_NAME_ENTRY_get_object, libcrypto), Ptr{Cvoid}, (Ptr{Cvoid},), e)
+        object = ccall(
+            (:X509_NAME_ENTRY_get_object, libcrypto), Ptr{Cvoid}, (Ptr{Cvoid},), e
+        )
         nid = ccall((:OBJ_obj2nid, libcrypto), Cint, (Ptr{Cvoid},), object)
         sn = c_string_bytes(ccall((:OBJ_nid2sn, libcrypto), Ptr{UInt8}, (Cint,), nid))
         rc =
@@ -470,12 +481,28 @@ end
 # ORIGINAL: C's `BIO_reset` and `BIO_get_mem_data`, macros over `BIO_ctrl`.
 function BIO_reset(b::Ptr{Cvoid})::Int
     return Int(
-        ccall((:BIO_ctrl, libcrypto), Clong, (Ptr{Cvoid}, Cint, Clong, Ptr{Cvoid}), b, 1, 0, C_NULL)
+        ccall(
+            (:BIO_ctrl, libcrypto),
+            Clong,
+            (Ptr{Cvoid}, Cint, Clong, Ptr{Cvoid}),
+            b,
+            1,
+            0,
+            C_NULL
+        )
     )
 end
 function BIO_get_mem_data(b::Ptr{Cvoid}, p::Ref{Ptr{UInt8}})::Int
     return Int(
-        ccall((:BIO_ctrl, libcrypto), Clong, (Ptr{Cvoid}, Cint, Clong, Ref{Ptr{UInt8}}), b, 3, 0, p)
+        ccall(
+            (:BIO_ctrl, libcrypto),
+            Clong,
+            (Ptr{Cvoid}, Cint, Clong, Ref{Ptr{UInt8}}),
+            b,
+            3,
+            0,
+            p
+        )
     )
 end
 function BIO_free(b::Ptr{Cvoid})::Nothing
@@ -541,10 +568,14 @@ function unify_crl(ld::PL_local_data{T}, term::term_t, crl::Ptr{Cvoid})::Bool wh
 
     i = 0
     while i < ccall((:OPENSSL_sk_num, libcrypto), Cint, (Ptr{Cvoid},), revoked)
-        r = ccall((:OPENSSL_sk_value, libcrypto), Ptr{Cvoid}, (Ptr{Cvoid}, Cint), revoked, i)
+        r = ccall(
+            (:OPENSSL_sk_value, libcrypto), Ptr{Cvoid}, (Ptr{Cvoid}, Cint), revoked, i
+        )
 
         BIO_reset(mem)
-        serial = ccall((:X509_REVOKED_get0_serialNumber, libcrypto), Ptr{Cvoid}, (Ptr{Cvoid},), r)
+        serial = ccall(
+            (:X509_REVOKED_get0_serialNumber, libcrypto), Ptr{Cvoid}, (Ptr{Cvoid},), r
+        )
         ccall((:i2a_ASN1_INTEGER, libcrypto), Cint, (Ptr{Cvoid}, Ptr{Cvoid}), mem, serial)
         p = Ref{Ptr{UInt8}}(C_NULL)
         n = BIO_get_mem_data(mem, p)
@@ -592,7 +623,8 @@ const EVP_PKEY_EC = 408
 function EVP_PKEY_get_bn_param(key::Ptr{Cvoid}, name::String)::Ptr{Cvoid}
     bn = Ref{Ptr{Cvoid}}(C_NULL)
     ccall(
-        (:EVP_PKEY_get_bn_param, libcrypto), Cint, (Ptr{Cvoid}, Cstring, Ref{Ptr{Cvoid}}), key,
+        (:EVP_PKEY_get_bn_param, libcrypto), Cint, (Ptr{Cvoid}, Cstring, Ref{Ptr{Cvoid}}),
+        key,
         name, bn
     )
     return bn[]
@@ -622,7 +654,8 @@ function unify_ec(ld::PL_local_data{T}, item::term_t, key::Ptr{Cvoid})::Bool whe
     publen = Ref{Csize_t}(0)
     if ccall(
         (:EVP_PKEY_get_octet_string_param, libcrypto), Cint,
-        (Ptr{Cvoid}, Cstring, Ptr{UInt8}, Csize_t, Ref{Csize_t}), key, "pub", C_NULL, 0, publen
+        (Ptr{Cvoid}, Cstring, Ptr{UInt8}, Csize_t, Ref{Csize_t}), key, "pub", C_NULL, 0,
+        publen
     ) == 0
         return raise_ssl_error(ld, ERR_get_error())
     end
@@ -670,10 +703,10 @@ function unify_hex_key(
     hex = PL_new_term_ref(ld)
     return hex != 0 && unify_bytes_hex(ld, hex, len, data) &&
            PL_unify_term(
-        _query_gd(ld), ld, item,
-        PL_FUNCTOR_CHARS, codeunits(functor), 1,
-        PL_TERM, hex
-    )
+               _query_gd(ld), ld, item,
+               PL_FUNCTOR_CHARS, codeunits(functor), 1,
+               PL_TERM, hex
+           )
 end
 
 # PORT: ssl4pl.c unify_raw_public_key
@@ -685,7 +718,8 @@ function unify_raw_public_key(
     pubkey = zeros(UInt8, CURVE25519_KEY_LEN)
     public_len = Ref{Csize_t}(CURVE25519_KEY_LEN)
     if ccall(
-        (:EVP_PKEY_get_raw_public_key, libcrypto), Cint, (Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}),
+        (:EVP_PKEY_get_raw_public_key, libcrypto), Cint,
+        (Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}),
         key, pubkey, public_len
     ) == 0
         return raise_ssl_error(ld, ERR_get_error())
@@ -695,10 +729,11 @@ end
 
 # ORIGINAL: `EVP_PKEY_get_raw_private_key`; the error queue is cleared where there is no private key.
 function get_raw_private_key!(key::Ptr{Cvoid}, out::Vector{UInt8}, len::Ref{Csize_t})::Bool
-    ok = ccall(
-        (:EVP_PKEY_get_raw_private_key, libcrypto), Cint,
-        (Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}), key, out, len
-    ) != 0
+    ok =
+        ccall(
+            (:EVP_PKEY_get_raw_private_key, libcrypto), Cint,
+            (Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}), key, out, len
+        ) != 0
     ok || ccall((:ERR_clear_error, libcrypto), Cvoid, ())
     return ok
 end
@@ -723,7 +758,8 @@ function unify_ed25519(ld::PL_local_data{T}, item::term_t, key::Ptr{Cvoid})::Boo
         return unify_raw_public_key(ld, item, key, "ed25519")
     end
     if ccall(
-        (:EVP_PKEY_get_raw_public_key, libcrypto), Cint, (Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}),
+        (:EVP_PKEY_get_raw_public_key, libcrypto), Cint,
+        (Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}),
         key, pubkey, public_len
     ) == 0
         return raise_ssl_error(ld, ERR_get_error())
@@ -782,14 +818,18 @@ end
 # PORT: ssl4pl.c unify_public_key
 # DIVERGES: (1).
 "Unify `item` with `public_key(Key)`."
-function unify_public_key(ld::PL_local_data{T}, key::Ptr{Cvoid}, item::term_t)::Bool where {T}
+function unify_public_key(
+    ld::PL_local_data{T}, key::Ptr{Cvoid}, item::term_t
+)::Bool where {T}
     return unify_key(ld, key, "public_key", item)
 end
 
 # PORT: ssl4pl.c unify_private_key
 # DIVERGES: (1).
 "Unify `item` with `private_key(Key)`."
-function unify_private_key(ld::PL_local_data{T}, key::Ptr{Cvoid}, item::term_t)::Bool where {T}
+function unify_private_key(
+    ld::PL_local_data{T}, key::Ptr{Cvoid}, item::term_t
+)::Bool where {T}
     return unify_key(ld, key, "private_key", item)
 end
 
@@ -913,7 +953,8 @@ function read_method_init()::Ptr{Cvoid}
     set_destroy = ccall(
         (:BIO_meth_set_destroy, libcrypto), Cint, (Ptr{Cvoid}, Ptr{Cvoid}), rm, destroy
     )
-    if set_read <= 0 || set_gets <= 0 || set_ctrl <= 0 || set_create <= 0 || set_destroy <= 0
+    if set_read <= 0 || set_gets <= 0 || set_ctrl <= 0 || set_create <= 0 ||
+        set_destroy <= 0
         ccall((:BIO_meth_free, libcrypto), Cvoid, (Ptr{Cvoid},), rm)
         return Ptr{Cvoid}(C_NULL)
     end
@@ -1118,11 +1159,18 @@ function pl_load_public_key(
     stream === nothing && return FFALSE
     key = with_read_bio(stream) do bio
         if is_der(stream)
-            ccall((:d2i_PUBKEY_bio, libcrypto), Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{Cvoid}), bio, C_NULL)
+            ccall(
+                (:d2i_PUBKEY_bio, libcrypto),
+                Ptr{Cvoid},
+                (Ptr{Cvoid}, Ptr{Cvoid}),
+                bio,
+                C_NULL
+            )
         else
             ccall(
                 (:PEM_read_bio_PUBKEY, libcrypto), Ptr{Cvoid},
-                (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}), bio, C_NULL, C_NULL, C_NULL
+                (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}), bio, C_NULL, C_NULL,
+                C_NULL
             )
         end
     end
@@ -1178,16 +1226,25 @@ end
 # PORT: ssl4pl.c pl_load_crl
 # DIVERGES: (1).
 "`load_crl(+Stream, -CRL)` (ssl4pl.c)."
-function pl_load_crl(ld::PL_local_data{T}, source::term_t, list::term_t)::foreign_t where {T}
+function pl_load_crl(
+    ld::PL_local_data{T}, source::term_t, list::term_t
+)::foreign_t where {T}
     stream = PL_get_stream_handle(ld, source)
     stream === nothing && return FFALSE
     crl = with_read_bio(stream) do bio
         if is_der(stream)
-            ccall((:d2i_X509_CRL_bio, libcrypto), Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{Cvoid}), bio, C_NULL)
+            ccall(
+                (:d2i_X509_CRL_bio, libcrypto),
+                Ptr{Cvoid},
+                (Ptr{Cvoid}, Ptr{Cvoid}),
+                bio,
+                C_NULL
+            )
         else
             ccall(
                 (:PEM_read_bio_X509_CRL, libcrypto), Ptr{Cvoid},
-                (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}), bio, C_NULL, C_NULL, C_NULL
+                (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}), bio, C_NULL, C_NULL,
+                C_NULL
             )
         end
     end
@@ -1212,11 +1269,18 @@ function pl_load_certificate(
     stream === nothing && return FFALSE
     x509 = with_read_bio(stream) do bio
         if is_der(stream)
-            ccall((:d2i_X509_bio, libcrypto), Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{Cvoid}), bio, C_NULL)
+            ccall(
+                (:d2i_X509_bio, libcrypto),
+                Ptr{Cvoid},
+                (Ptr{Cvoid}, Ptr{Cvoid}),
+                bio,
+                C_NULL
+            )
         else
             ccall(
                 (:PEM_read_bio_X509, libcrypto), Ptr{Cvoid},
-                (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}), bio, C_NULL, C_NULL, C_NULL
+                (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}), bio, C_NULL, C_NULL,
+                C_NULL
             )
         end
     end
@@ -1269,16 +1333,20 @@ const GEN_DNS = 2
 const GEN_URI = 6
 function X509_ext_d2i(cert::Ptr{Cvoid}, nid::Int)::Ptr{Cvoid}
     return ccall(
-        (:X509_get_ext_d2i, libcrypto), Ptr{Cvoid}, (Ptr{Cvoid}, Cint, Ptr{Cvoid}, Ptr{Cvoid}),
+        (:X509_get_ext_d2i, libcrypto), Ptr{Cvoid},
+        (Ptr{Cvoid}, Cint, Ptr{Cvoid}, Ptr{Cvoid}),
         cert, nid, C_NULL, C_NULL
     )
 end
 function X509_has_ext(cert::Ptr{Cvoid}, nid::Int)::Bool
-    i = ccall((:X509_get_ext_by_NID, libcrypto), Cint, (Ptr{Cvoid}, Cint, Cint), cert, nid, -1)
+    i = ccall(
+        (:X509_get_ext_by_NID, libcrypto), Cint, (Ptr{Cvoid}, Cint, Cint), cert, nid, -1
+    )
     ext = ccall((:X509_get_ext, libcrypto), Ptr{Cvoid}, (Ptr{Cvoid}, Cint), cert, i)
     return ext != C_NULL
 end
-sk_num(sk::Ptr{Cvoid})::Int = Int(ccall((:OPENSSL_sk_num, libcrypto), Cint, (Ptr{Cvoid},), sk))
+sk_num(sk::Ptr{Cvoid})::Int =
+    Int(ccall((:OPENSSL_sk_num, libcrypto), Cint, (Ptr{Cvoid},), sk))
 function sk_value(sk::Ptr{Cvoid}, i::Int)::Ptr{Cvoid}
     return ccall((:OPENSSL_sk_value, libcrypto), Ptr{Cvoid}, (Ptr{Cvoid}, Cint), sk, i)
 end
@@ -1303,7 +1371,9 @@ end
 
 # PORT: ssl4pl.c fetch_subject
 # DIVERGES: (1); the same for the other `fetch_*`.
-function fetch_subject(ld::PL_local_data{T}, field::term_t, cert::Ptr{Cvoid})::Bool where {T}
+function fetch_subject(
+    ld::PL_local_data{T}, field::term_t, cert::Ptr{Cvoid}
+)::Bool where {T}
     name = ccall((:X509_get_subject_name, libcrypto), Ptr{Cvoid}, (Ptr{Cvoid},), cert)
     return unify_name(ld, field, name)
 end
@@ -1315,7 +1385,9 @@ function fetch_issuer(ld::PL_local_data{T}, field::term_t, cert::Ptr{Cvoid})::Bo
 end
 
 # PORT: ssl4pl.c fetch_version
-function fetch_version(ld::PL_local_data{T}, field::term_t, cert::Ptr{Cvoid})::Bool where {T}
+function fetch_version(
+    ld::PL_local_data{T}, field::term_t, cert::Ptr{Cvoid}
+)::Bool where {T}
     version = ccall((:X509_get_version, libcrypto), Clong, (Ptr{Cvoid},), cert)
     return PL_unify_integer(ld, field, Int(version))
 end
@@ -1329,8 +1401,9 @@ function fetch_serial(ld::PL_local_data{T}, field::term_t, cert::Ptr{Cvoid})::Bo
         ccall((:i2a_ASN1_INTEGER, libcrypto), Cint, (Ptr{Cvoid}, Ptr{Cvoid}), mem, serial)
         p = Ref{Ptr{UInt8}}(C_NULL)
         n = BIO_get_mem_data(mem, p)
-        rc = n > 0 &&
-             PL_unify_atom_nchars(ld, field, n, copy(unsafe_wrap(Vector{UInt8}, p[], n)))
+        rc =
+            n > 0 &&
+            PL_unify_atom_nchars(ld, field, n, copy(unsafe_wrap(Vector{UInt8}, p[], n)))
         BIO_free(mem)
         return rc
     end
@@ -1338,20 +1411,26 @@ function fetch_serial(ld::PL_local_data{T}, field::term_t, cert::Ptr{Cvoid})::Bo
 end
 
 # PORT: ssl4pl.c fetch_not_before
-function fetch_not_before(ld::PL_local_data{T}, field::term_t, cert::Ptr{Cvoid})::Bool where {T}
+function fetch_not_before(
+    ld::PL_local_data{T}, field::term_t, cert::Ptr{Cvoid}
+)::Bool where {T}
     time = ccall((:X509_get0_notBefore, libcrypto), Ptr{Cvoid}, (Ptr{Cvoid},), cert)
     return unify_asn1_time(ld, field, time)
 end
 
 # PORT: ssl4pl.c fetch_not_after
-function fetch_not_after(ld::PL_local_data{T}, field::term_t, cert::Ptr{Cvoid})::Bool where {T}
+function fetch_not_after(
+    ld::PL_local_data{T}, field::term_t, cert::Ptr{Cvoid}
+)::Bool where {T}
     time = ccall((:X509_get0_notAfter, libcrypto), Ptr{Cvoid}, (Ptr{Cvoid},), cert)
     return unify_asn1_time(ld, field, time)
 end
 
 # PORT: ssl4pl.c fetch_public_key
 # DIVERGES: (1). A key libcrypto cannot give fails.
-function fetch_public_key(ld::PL_local_data{T}, field::term_t, cert::Ptr{Cvoid})::Bool where {T}
+function fetch_public_key(
+    ld::PL_local_data{T}, field::term_t, cert::Ptr{Cvoid}
+)::Bool where {T}
     arg = PL_new_term_ref(ld)
     key = ccall((:X509_get_pubkey, libcrypto), Ptr{Cvoid}, (Ptr{Cvoid},), cert)
     key == C_NULL && return false
@@ -1371,7 +1450,8 @@ end
 function fetch_crls(ld::PL_local_data{T}, field::term_t, cert::Ptr{Cvoid})::Bool where {T}
     X509_has_ext(cert, NID_crl_distribution_points) || return PL_unify_nil(ld, field) # no CRL
     distpoints = X509_ext_d2i(cert, NID_crl_distribution_points)
-    free_points() = ccall((:CRL_DIST_POINTS_free, libcrypto), Cvoid, (Ptr{Cvoid},), distpoints)
+    free_points() =
+        ccall((:CRL_DIST_POINTS_free, libcrypto), Cvoid, (Ptr{Cvoid},), distpoints)
     # loop through the CRL points, putting them into a list
     crl = PL_new_term_ref(ld)
     crl_list = PL_copy_term_ref(ld, crl)
@@ -1386,8 +1466,10 @@ function fetch_crls(ld::PL_local_data{T}, field::term_t, cert::Ptr{Cvoid})::Bool
         for j in 0:(sk_num(fullname) - 1)
             name = sk_value(fullname, j)
             if name != C_NULL && general_name_type(name) == GEN_URI
-                if !(PL_unify_list(ld, crl_list, crl_item, crl_list) &&
-                     PL_unify_atom_chars(ld, crl_item, general_name_text(name)))
+                if !(
+                    PL_unify_list(ld, crl_list, crl_item, crl_list) &&
+                    PL_unify_atom_chars(ld, crl_item, general_name_text(name))
+                )
                     free_points()
                     return false
                 end
@@ -1414,8 +1496,10 @@ function fetch_sans(ld::PL_local_data{T}, field::term_t, cert::Ptr{Cvoid})::Bool
     for i in 0:(sk_num(san_names) - 1)
         name = sk_value(san_names, i)
         if name != C_NULL && general_name_type(name) == GEN_DNS
-            if !(PL_unify_list(ld, san_list, san_item, san_list) &&
-                 PL_unify_atom_chars(ld, san_item, general_name_text(name)))
+            if !(
+                PL_unify_list(ld, san_list, san_item, san_list) &&
+                PL_unify_atom_chars(ld, san_item, general_name_text(name))
+            )
                 free_names()
                 return false
             end
@@ -1426,7 +1510,9 @@ function fetch_sans(ld::PL_local_data{T}, field::term_t, cert::Ptr{Cvoid})::Bool
 end
 
 # PORT: ssl4pl.c fetch_signature
-function fetch_signature(ld::PL_local_data{T}, field::term_t, cert::Ptr{Cvoid})::Bool where {T}
+function fetch_signature(
+    ld::PL_local_data{T}, field::term_t, cert::Ptr{Cvoid}
+)::Bool where {T}
     psig, _ = x509_signature(cert)
     return unify_bytes_hex(ld, field, ASN1_STRING_length(psig), asn1_string_bytes(psig))
 end
@@ -1461,7 +1547,9 @@ function fetch_to_be_signed(
     )
     rc = false
     if tbs_len >= 0
-        rc = unify_bytes_hex(ld, field, tbs_len, copy(unsafe_wrap(Vector{UInt8}, tbs[], tbs_len)))
+        rc = unify_bytes_hex(
+            ld, field, tbs_len, copy(unsafe_wrap(Vector{UInt8}, tbs[], tbs_len))
+        )
     end
     OPENSSL_free(tbs[])
     return rc
@@ -1576,7 +1664,9 @@ end
 # PORT: ssl4pl.c pl_same_certificate
 # DIVERGES: (1).
 "`same_certificate(+CertificateA, +CertificateB)` (ssl4pl.c)."
-function pl_same_certificate(ld::PL_local_data{T}, A::term_t, B::term_t)::foreign_t where {T}
+function pl_same_certificate(
+    ld::PL_local_data{T}, A::term_t, B::term_t
+)::foreign_t where {T}
     a = get_certificate_blob(ld, A)
     a === nothing && return FFALSE
     b = get_certificate_blob(ld, B)
@@ -1655,7 +1745,9 @@ function pl_write_certificate(
             (:BIO_set_ex_data, libcrypto), Cint, (Ptr{Cvoid}, Cint, Ptr{Cvoid}), bio, 0,
             pointer_from_objref(stream)
         )
-        rc = ccall((:PEM_write_bio_X509, libcrypto), Cint, (Ptr{Cvoid}, Ptr{Cvoid}), bio, x509)
+        rc = ccall(
+            (:PEM_write_bio_X509, libcrypto), Cint, (Ptr{Cvoid}, Ptr{Cvoid}), bio, x509
+        )
         BIO_free(bio)
     end
     ccall((:BIO_meth_free, libcrypto), Cvoid, (Ptr{Cvoid},), method)
@@ -1739,7 +1831,9 @@ end
 
 # PORT: ssl4pl.c write_ssl
 "The `write` hook: `<ssl_context>(0x...)`."
-function write_ssl(ld::PL_local_data{T}, s::IOSTREAM, symbol::word, flags::Int)::Bool where {T}
+function write_ssl(
+    ld::PL_local_data{T}, s::IOSTREAM, symbol::word, flags::Int
+)::Bool where {T}
     ssl = symbol_ssl(PL_blob_data(ld, symbol)[1]::Vector{UInt8})
     Sfprintf(s, "<ssl_context>(%p)", UInt(pointer_from_objref(ssl)))
     return true
@@ -1782,7 +1876,8 @@ function get_conf(
     if r !== nothing && r[3] === ssl_context_type
         ssl = symbol_ssl(r[1])::PL_SSL{T}
 
-        ssl.magic == SSL_CONFIG_MAGIC || error("assertion failed: ssl->magic == SSL_CONFIG_MAGIC")
+        ssl.magic == SSL_CONFIG_MAGIC ||
+            error("assertion failed: ssl->magic == SSL_CONFIG_MAGIC")
         return ssl
     end
 
@@ -1846,8 +1941,8 @@ function pl_sni_hook(
     PL_put_atom_api(ld, av + 1, config.atom)
     if PL_unify_chars(ld, av + 2, PL_ATOM | REP_UTF8, length(host), host) &&
         PL_call_predicate(
-            config.gd, ld, config.cb_sni.var"module", PL_Q_PASS_EXCEPTION, call4, av
-        )
+        config.gd, ld, config.cb_sni.var"module", PL_Q_PASS_EXCEPTION, call4, av
+    )
         new_config = get_conf(ld, av + 3)
         new_config === nothing && PL_warning(config.gd, ld, "sni_hook returned wrong type")
     end
@@ -1883,16 +1978,15 @@ function pl_cert_verify_hook(
     else
         val = PL_unify_atom_chars(ld, error_term, error)
     end
-    val &=
-        (
-            unify_certificate_blob_copy(ld, av + 2, cert) &&
-            unify_certificate_copies(ld, av + 3, av + 4, stack) &&
-            PL_unify(ld, av + 5, error_term) &&
-            PL_call_predicate(
-                config.gd, ld, config.cb_cert_verify.var"module", PL_Q_PASS_EXCEPTION,
-                call6, av
-            )
+    val &= (
+        unify_certificate_blob_copy(ld, av + 2, cert) &&
+        unify_certificate_copies(ld, av + 3, av + 4, stack) &&
+        PL_unify(ld, av + 5, error_term) &&
+        PL_call_predicate(
+            config.gd, ld, config.cb_cert_verify.var"module", PL_Q_PASS_EXCEPTION,
+            call6, av
         )
+    )
 
     PL_close_foreign_frame(ld, fid)
 
@@ -1924,7 +2018,9 @@ end
 # PORT: ssl4pl.c unexpected_eof
 # DIVERGES: (1). The instance is not read, as in the C.
 "`error(ssl_error('SSL_eof', ssl, negotiate, 'Unexpected end-of-file'), _)` as a term reference."
-function unexpected_eof(ld::PL_local_data{T}, instance::PL_SSL_INSTANCE{T})::term_t where {T}
+function unexpected_eof(
+    ld::PL_local_data{T}, instance::PL_SSL_INSTANCE{T}
+)::term_t where {T}
     ex = PL_new_term_ref(ld)
     if ex != 0 &&
         PL_unify_term(
@@ -2020,8 +2116,11 @@ function ssl_inspect_status(
         elseif role == STAT_NEGOTIATE
             PL_raise_exception(
                 ld,
-                error == 0 ? unexpected_eof(ld, instance) :
-                syscall_error(ld, "ssl_negotiate", sys_errno)
+                if error == 0
+                    unexpected_eof(ld, instance)
+                else
+                    syscall_error(ld, "ssl_negotiate", sys_errno)
+                end
             )
         end
 
@@ -2088,7 +2187,8 @@ end
 "Free the resources of the state and configuration of `config`."
 function ssl_free(config::Union{Nothing, PL_SSL{T}})::Nothing where {T}
     if config !== nothing
-        config.magic == SSL_CONFIG_MAGIC || error("assertion failed: config->magic == SSL_CONFIG_MAGIC")
+        config.magic == SSL_CONFIG_MAGIC ||
+            error("assertion failed: config->magic == SSL_CONFIG_MAGIC")
         config.magic = 0
         config.host = nothing
         free_cacert_stack(config.cacerts)
@@ -2111,9 +2211,12 @@ function ssl_free(config::Union{Nothing, PL_SSL{T}})::Nothing where {T}
         ccall((:X509_free, libcrypto), Cvoid, (Ptr{Cvoid},), config.peer_cert)
 
         config.cb_sni.goal === nothing || PL_erase(config.gd, config.cb_sni.goal)
-        config.cb_pem_passwd.goal === nothing || PL_erase(config.gd, config.cb_pem_passwd.goal)
-        config.cb_cert_verify.goal === nothing || PL_erase(config.gd, config.cb_cert_verify.goal)
-        config.cb_alpn_proto.goal === nothing || PL_erase(config.gd, config.cb_alpn_proto.goal)
+        config.cb_pem_passwd.goal === nothing ||
+            PL_erase(config.gd, config.cb_pem_passwd.goal)
+        config.cb_cert_verify.goal === nothing ||
+            PL_erase(config.gd, config.cb_cert_verify.goal)
+        config.cb_alpn_proto.goal === nothing ||
+            PL_erase(config.gd, config.cb_alpn_proto.goal)
         config.alpn_protos = nothing
 
         ssl_unroot!(config)
@@ -2267,7 +2370,8 @@ function ssl_cb_cert_verify(preverify_ok::Cint, ctx::Ptr{Cvoid})::Cint
         # Get our config data
         idx = ccall((:SSL_get_ex_data_X509_STORE_CTX_idx, libssl), Cint, ())
         ssl = ccall(
-            (:X509_STORE_CTX_get_ex_data, libcrypto), Ptr{Cvoid}, (Ptr{Cvoid}, Cint), ctx, idx
+            (:X509_STORE_CTX_get_ex_data, libcrypto), Ptr{Cvoid}, (Ptr{Cvoid}, Cint), ctx,
+            idx
         )
         p = ccall((:SSL_get_ex_data, libssl), Ptr{Cvoid}, (Ptr{Cvoid}, Cint), ssl, SSL_IDX)
         config = unsafe_pointer_to_objref(p)::PL_SSL
@@ -2423,7 +2527,9 @@ function ssl_sni_select(
         TLSEXT_NAMETYPE_host_name
     )
     if servername != C_NULL && ld isa PL_local_data{T}
-        new_config = pl_sni_hook(ld, config, Vector{UInt8}(codeunits(unsafe_string(servername))))
+        new_config = pl_sni_hook(
+            ld, config, Vector{UInt8}(codeunits(unsafe_string(servername)))
+        )
     end
 
     if new_config === nothing &&
@@ -2567,9 +2673,9 @@ function system_cacert_filename(
 
         if PL_put_atom_chars(ld, av + 0, codeunits("system_cacert_filename")) &&
             PL_call_predicate(
-                gd, ld, nothing, PL_Q_NORMAL,
-                PL_predicate(ld, "current_prolog_flag", 2, "system"), av
-            )
+            gd, ld, nothing, PL_Q_NORMAL,
+            PL_predicate(ld, "current_prolog_flag", 2, "system"), av
+        )
             cacert_filename = PL_get_atom_chars(ld, av + 1)
         end
 
@@ -2664,7 +2770,8 @@ function ssl_system_verify_locations(
         return system_certs
     else
         ccall(
-            (:OPENSSL_sk_pop_free, libcrypto), Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}), system_certs,
+            (:OPENSSL_sk_pop_free, libcrypto), Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}),
+            system_certs,
             cglobal((:X509_free, libcrypto))
         )
         return C_NULL                                   # exception pending
@@ -2701,7 +2808,8 @@ function ssl_init_verify_locations(config::PL_SSL{T})::Nothing where {T}
 
             for index in 0:(sk_num(cacerts) - 1)
                 ccall(
-                    (:X509_STORE_add_cert, libcrypto), Cint, (Ptr{Cvoid}, Ptr{Cvoid}), store,
+                    (:X509_STORE_add_cert, libcrypto), Cint, (Ptr{Cvoid}, Ptr{Cvoid}),
+                    store,
                     sk_value(cacerts, index)
                 )
             end
@@ -2754,7 +2862,8 @@ end
 # ORIGINAL: C's macro `SSL_CTX_ctrl`.
 function ssl_ctx_ctrl(ctx::Ptr{Cvoid}, cmd::Cint, larg::Integer, parg::Ptr{Cvoid})::Clong
     return ccall(
-        (:SSL_CTX_ctrl, libssl), Clong, (Ptr{Cvoid}, Cint, Clong, Ptr{Cvoid}), ctx, cmd, larg,
+        (:SSL_CTX_ctrl, libssl), Clong, (Ptr{Cvoid}, Cint, Clong, Ptr{Cvoid}), ctx, cmd,
+        larg,
         parg
     )
 end
@@ -2791,7 +2900,8 @@ function ssl_use_certificate(
         while true
             certX509 = ccall(
                 (:PEM_read_bio_X509, libcrypto), Ptr{Cvoid},
-                (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}), bio, C_NULL, C_NULL, C_NULL
+                (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}), bio, C_NULL, C_NULL,
+                C_NULL
             )
             certX509 == C_NULL && break
             if ssl_ctx_ctrl(config.ctx, SSL_CTRL_CHAIN_CERT, 0, certX509) <= 0
@@ -2847,17 +2957,17 @@ function ssl_use_certificates(ld::PL_local_data{T}, config::PL_SSL{T})::Bool whe
 
     if certificate_file !== nothing &&
         ccall(
-            (:SSL_CTX_use_certificate_chain_file, libssl), Cint, (Ptr{Cvoid}, Cstring),
-            config.ctx, String(copy(certificate_file))
-        ) <= 0
+        (:SSL_CTX_use_certificate_chain_file, libssl), Cint, (Ptr{Cvoid}, Cstring),
+        config.ctx, String(copy(certificate_file))
+    ) <= 0
         return raise_last_ssl_error(ld)
     end
 
     if key_file !== nothing &&
         ccall(
-            (:SSL_CTX_use_PrivateKey_file, libssl), Cint, (Ptr{Cvoid}, Cstring, Cint),
-            config.ctx, String(copy(key_file)), SSL_FILETYPE_PEM
-        ) <= 0
+        (:SSL_CTX_use_PrivateKey_file, libssl), Cint, (Ptr{Cvoid}, Cstring, Cint),
+        config.ctx, String(copy(key_file)), SSL_FILETYPE_PEM
+    ) <= 0
         return raise_last_ssl_error(ld)
     end
 

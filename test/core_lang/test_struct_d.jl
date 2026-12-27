@@ -148,7 +148,8 @@ end
     d4.codes = LK.code[LK.I_EXIT]
     LK.unallocModule(gd, ld, m2)
     @test m2.lingering === nothing && isempty(m2.procedures)
-    @test d4.codes === d4.code_data.virgin && d4.module_ == 0 && (d4.flags & LK.P_ERASED) != 0
+    @test d4.codes === d4.code_data.virgin && d4.module_ == 0 &&
+        (d4.flags & LK.P_ERASED) != 0
 end
 
 const _SD_PL = """

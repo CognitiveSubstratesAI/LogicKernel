@@ -80,7 +80,7 @@ end
     @test stamp === LK.SQL_TIMESTAMP_STRUCT(2026, 1, 2, 3, 4, 5, 60)
     text(t) = String(LK.get_datetime(ld, t))
     @test text(_o5_term(:timestamp, 2026, 1, 2, 3, 4, 5, 60)) ==
-          "2026-01-02 03:04:05.00000006"
+        "2026-01-02 03:04:05.00000006"
     @test text(_o5_term(:timestamp, 2026, 1, 2, 3, 4, 5, 0)) == "2026-01-02 03:04:05."
     @test LK.get_datetime(ld, _o5_term(:date, 1, 2, 3)) === nothing
     @test LK.plTypeID_convert_flags(LK.SQL_PL_CODES) == (UInt32(LK.CVT_LIST), "code_list")
@@ -114,7 +114,7 @@ end
 @testset "odbc fetch options and statistics [$(nameof(_R))]" begin
     ld = _O5_LD
     @test LK.get_scroll_param(ld, _o5_term(:absolute, 3)) ==
-          (LK.SQL_FETCH_ABSOLUTE, 3)
+        (LK.SQL_FETCH_ABSOLUTE, 3)
     @test LK.get_scroll_param(ld, _o5_term(:frob, 3)) === nothing
     @test _o5_error() == ("domain_error", "fetch_option")
     st = LK.odbc_state{_R}()

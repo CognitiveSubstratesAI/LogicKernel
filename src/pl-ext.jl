@@ -348,7 +348,8 @@ const _EXT_PROTOBUFS_FIRST = _EXT_ZLIB4PL_FIRST + length(zlib4pl_extension)
 const _EXT_ISUB_FIRST = _EXT_PROTOBUFS_FIRST + length(protobufs_extension)
 const _EXT_PORTER_FIRST = _EXT_ISUB_FIRST + length(nlp_isub_extension)
 const _EXT_DOUBLE_METAPHONE_FIRST = _EXT_PORTER_FIRST + length(nlp_porter_extension)
-const _EXT_ORDER_FIRST = _EXT_DOUBLE_METAPHONE_FIRST + length(nlp_double_metaphone_extension)
+const _EXT_ORDER_FIRST =
+    _EXT_DOUBLE_METAPHONE_FIRST + length(nlp_double_metaphone_extension)
 const _EXT_ARCHIVE4PL_FIRST = _EXT_ORDER_FIRST + length(order_extension)
 const _EXT_PCRE_FIRST = _EXT_ARCHIVE4PL_FIRST + length(archive4pl_extension)
 const _EXT_REDIS4PL_FIRST = _EXT_PCRE_FIRST + length(pcre4pl_extension)
@@ -358,7 +359,8 @@ const _EXT_CRYPTO4PL_FIRST = _EXT_NTRIPLES_FIRST + length(ntriples_extension)
 const _EXT_UNICODE4PL_FIRST = _EXT_CRYPTO4PL_FIRST + length(crypto4pl_extension)
 const _EXT_UNINAME4PL_FIRST = _EXT_UNICODE4PL_FIRST + length(unicode4pl_extension)
 const _EXT_UNICODE_SECURITY4PL_FIRST = _EXT_UNINAME4PL_FIRST + length(uniname4pl_extension)
-const _EXT_TABLE_FIRST = _EXT_UNICODE_SECURITY4PL_FIRST + length(unicode_security4pl_extension)
+const _EXT_TABLE_FIRST =
+    _EXT_UNICODE_SECURITY4PL_FIRST + length(unicode_security4pl_extension)
 const _EXT_YAML4PL_FIRST = _EXT_TABLE_FIRST + length(table_extension)
 const _EXT_BDB4PL_FIRST = _EXT_YAML4PL_FIRST + length(yaml4pl_extension)
 const _EXT_TIPC_FIRST = _EXT_BDB4PL_FIRST + length(bdb4pl_extension)
@@ -397,7 +399,8 @@ end
 "The `(name, arity, flags)` of every entry of `_PRED_TABLES`, in order: entry `k` has dispatch index `k`."
 const _PRED_TABLE_SIGS = Tuple(
     Tuple{String, Int, UInt8}[
-        (getfield(e, :predicate_name), getfield(e, :arity), getfield(e, :flags)) for t in _PRED_TABLES for e in t
+        (getfield(e, :predicate_name), getfield(e, :arity), getfield(e, :flags)) for
+        t in _PRED_TABLES for e in t
     ]
 )
 

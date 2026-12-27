@@ -103,7 +103,7 @@ function Py_SetPrologErrorFromObject(py::mod_swipl_api_t, obj::PyObjectPtr)::Not
     if janus != C_NULL
         constructor = ccall(
             py.base.PyObject_GetAttrString, PyObjectPtr, (PyObjectPtr, Cstring), janus,
-            "PrologError",
+            "PrologError"
         )
         if constructor != C_NULL
             argv = ccall(py.PyTuple_New, PyObjectPtr, (Cssize_t,), 1)
@@ -116,7 +116,7 @@ function Py_SetPrologErrorFromObject(py::mod_swipl_api_t, obj::PyObjectPtr)::Not
         )
         ex = ccall(
             py.PyObject_CallObject, PyObjectPtr, (PyObjectPtr, PyObjectPtr), constructor,
-            argv,
+            argv
         )
         if ex != C_NULL
             ccall(
@@ -228,7 +228,7 @@ function swipl_call(
         exc = unsafe_load(Ptr{PyObjectPtr}(py.PyExc_TypeError))
         ccall(
             py.PyErr_SetString, Cvoid, (PyObjectPtr, Cstring), exc,
-            "swipl.call(query,bindings,keep) takes 1..3 arguments",
+            "swipl.call(query,bindings,keep) takes 1..3 arguments"
         )
         return PyObjectPtr(C_NULL)
     end
@@ -299,7 +299,7 @@ function py_obj_to_atom(
 
         s = ccall(
             py.PyUnicode_AsWideCharString, Ptr{Cwchar_t}, (PyObjectPtr, Ref{Cssize_t}),
-            obj, len,
+            obj, len
         )
         check_error(py.base, ld, PyObjectPtr(s)) == C_NULL && return nothing
 
@@ -320,7 +320,7 @@ end
 "`swipl.apply_once(module, predicate, input ..., fail=obj)`: one solution, the last argument the output."
 function swipl_apply_once(
     py::mod_swipl_api_t, ld::PL_local_data{T}, self::PyObjectPtr, args::PyObjectPtr,
-    kwargs::PyObjectPtr,
+    kwargs::PyObjectPtr
 )::PyObjectPtr where {T}
     argc = Int(ccall(py.PyTuple_Size, Cssize_t, (PyObjectPtr,), args))
     rc = PyObjectPtr(C_NULL)
@@ -345,9 +345,9 @@ function swipl_apply_once(
                     py.PyArg_ParseTupleAndKeywords, Cint,
                     (
                         PyObjectPtr, PyObjectPtr, Cstring, Ptr{Ptr{UInt8}},
-                        Ref{PyObjectPtr}...,
+                        Ref{PyObjectPtr}...
                     ),
-                    swipl_apply_once_empty[], kwargs, "|\$O", kwds, on_fail,
+                    swipl_apply_once_empty[], kwargs, "|\$O", kwds, on_fail
                 )
             end
             parsed == 0 && return PyObjectPtr(C_NULL)
@@ -412,7 +412,7 @@ function swipl_apply_once(
         exc = unsafe_load(Ptr{PyObjectPtr}(py.PyExc_TypeError))
         ccall(
             py.PyErr_SetString, Cvoid, (PyObjectPtr, Cstring), exc,
-            "swipl.apply_once(module, predicate, [input ...]) expected",
+            "swipl.apply_once(module, predicate, [input ...]) expected"
         )
     end
 
@@ -449,7 +449,7 @@ function swipl_cmd(
                 for i in 0:(arity - 1)
                     obj = ccall(
                         py.PyTuple_GetItem, PyObjectPtr, (PyObjectPtr, Cssize_t), args,
-                        i + 2,
+                        i + 2
                     )
                     py_unify(py.base, ld, av + i, obj, UInt16(0)) || @goto eunify
                 end
@@ -471,7 +471,7 @@ function swipl_cmd(
                     if PL_get_delay_list(ld, 0)
                         rc = ccall(
                             py.base.PyObject_GetAttrString, PyObjectPtr,
-                            (PyObjectPtr, Cstring), mod_janus(py), "undefined",
+                            (PyObjectPtr, Cstring), mod_janus(py), "undefined"
                         )
                     else
                         rc = py._Py_TrueStruct
@@ -495,7 +495,7 @@ function swipl_cmd(
         exc = unsafe_load(Ptr{PyObjectPtr}(py.PyExc_TypeError))
         ccall(
             py.PyErr_SetString, Cvoid, (PyObjectPtr, Cstring), exc,
-            "swipl.cmd(module, predicate, [arg ...]) expected",
+            "swipl.cmd(module, predicate, [arg ...]) expected"
         )
     end
 

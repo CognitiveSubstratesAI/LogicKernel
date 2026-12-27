@@ -100,7 +100,9 @@ const psfile_extension = (
 # PORT: psfile.c install_ps
 # DIVERGES: binds each predicate into `m` at `_EXT_PSFILE_FIRST + k` (src/pl-ext.jl).
 "Register `get_ps_parameters/3` in the module `m` (psfile.c `install_ps`)."
-function install_ps(gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T})::Nothing where {T}
+function install_ps(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
+)::Nothing where {T}
     for (k, e) in enumerate(psfile_extension)
         bindForeign!(gd, ld, m, e.predicate_name, e.arity, _EXT_PSFILE_FIRST + k, e.flags)
     end

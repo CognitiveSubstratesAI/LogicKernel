@@ -114,7 +114,8 @@ try
     end
 finally
     m = which(
-        LK.pl_current_key1_va, Tuple{LK.PL_local_data{_FY}, LK.term_t, Int, LK.control_t{_FY}}
+        LK.pl_current_key1_va,
+        Tuple{LK.PL_local_data{_FY}, LK.term_t, Int, LK.control_t{_FY}}
     )
     parentmodule(m) === LK || Base.delete_method(m)
 end

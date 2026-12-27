@@ -117,7 +117,7 @@ const _U4_EXPECTED = [
         "a1b [3..8,4..9,2..7]",
         "a1c [3,4,9]",
         "a2 [4]",
-        "a2b [1-1,2-2,3-3,4-5,5-8,6-13,7-21,8-34,9-55]",
+        "a2b [1-1,2-2,3-3,4-5,5-8,6-13,7-21,8-34,9-55]"
     ],
     "trie_gen/2 and small tables with an attributed argument" => [
         "b0 [1-a,2-b,3-c]",
@@ -130,7 +130,7 @@ const _U4_EXPECTED = [
         "b3 [[1-a,2-b,3-c],[1-a,2-b,3-c]]",
         "b3b [[2-b,3-c],[2-b,3-c]]",
         "b4 [[1-u,4-v,3..4-w],[1-u,4-v,3..4-w]]",
-        "b5 [1-a,2-b,3-b,4-b]",
+        "b5 [1-a,2-b,3-b,4-b]"
     ],
     "tfib/2 with a bound or a constrained first argument" => [
         "c1 [[2],[2],[1],[1]]",
@@ -139,16 +139,16 @@ const _U4_EXPECTED = [
         "c3 [2-2,3-3]",
         "c4 [2-2,3-3,4-5]",
         "c5 [2-2,3-3,4-5,5-8,6-13,7-21,8-34]",
-        "c6 [2-2,3-3,4-5,5-8,6-13,7-21,8-34]",
+        "c6 [2-2,3-3,4-5,5-8,6-13,7-21,8-34]"
     ],
     "tfib/2 with a free first argument" => [
         "d1 [4]",
         "d2 [1-1,2-2,3-3,4-5,5-8,6-13,7-21,8-34,9-55]",
-        "d3 [6]",
+        "d3 [6]"
     ],
     "the tables tfib/2 leaves behind" => [
         "e1 [1-1,2-1,3-1,4-1,5-1,6-1,7-1,2..3-2,2..4-3,2..5-4,2..6-5,2..7-6,2..8-7,inf..sup-9]",
-        "e2 [1-1,2-1,2..3-2,2..4-3]",
+        "e2 [1-1,2-1,2..3-2,2..4-3]"
     ],
     "without library(clpfd): an attributed argument is one argument of ret/N" => [
         "f1 [1-1,2-2,3-3,4-4]",
@@ -158,8 +158,8 @@ const _U4_EXPECTED = [
         "f5 [1-1,2-2,3-3,4-4]",
         "f6 [1-1,2-2,3-3,4-4]",
         "f7 [fa-[ret(1),ret(2),ret(3),ret(4)],ft-[ret(1,1),ret(2,2),ret(3,3),ret(4,4)]]",
-        "f8 [fa-[ret(1,A),ret(2,A),ret(3,A),ret(4,A)],ft-[ret(1,A,1),ret(2,A,2),ret(3,A,3),ret(4,A,4)]]",
-    ],
+        "f8 [fa-[ret(1,A),ret(2,A),ret(3,A),ret(4,A)],ft-[ret(1,A,1),ret(2,A,2),ret(3,A,3),ret(4,A,4)]]"
+    ]
 ]
 _u4_name(line::String)::String = String(first(split(line, ' ')))
 

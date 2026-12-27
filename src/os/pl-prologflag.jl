@@ -2066,8 +2066,8 @@ function set_prolog_flag_ptr(
         return nothing
 
     if sym_key(k) == sym_key(mk_sym(T, :threads)) ||
-       sym_key(k) == sym_key(mk_sym(T, :unicode_atoms)) ||
-       sym_key(k) == sym_key(mk_sym(T, :theme))
+        sym_key(k) == sym_key(mk_sym(T, :unicode_atoms)) ||
+        sym_key(k) == sym_key(mk_sym(T, :theme))
         return set_prolog_flag_unlocked(gd, ld, m, k, value, flags, of)
     end
 
@@ -2332,7 +2332,9 @@ function copyPrologFlagTable(
         for (i, f) in enumerate(tab.entries)
             f === nothing && continue
             k = tab.names[i]
-            _add_prolog_flag!(new, _atom_word!(ld, k), k, copySymbolPrologFlagTable(ld, k, f))
+            _add_prolog_flag!(
+                new, _atom_word!(ld, k), k, copySymbolPrologFlagTable(ld, k, f)
+            )
         end
     finally
         PL_UNLOCK_taken(gd, L_PLFLAG, locked)
@@ -2690,7 +2692,13 @@ const SO_EXT = Sys.iswindows() ? "dll" : "so"
 # Not a port of C code: the macros of config.h that the flags of the `O_DYNAMIC_EXTENSIONS` block hold (cmake/Params.cmake:28-58).
 # DIVERGES: they are the build's own; there is no C build here, so they are what CMake gives the pin on a Linux host with the compilers in /usr/bin.
 "The environment variable with the search path of the shared objects (cmake/Params.cmake `SO_PATH`)."
-const SO_PATH = Sys.iswindows() ? "PATH" : Sys.isapple() ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH"
+const SO_PATH = if Sys.iswindows()
+    "PATH"
+elseif Sys.isapple()
+    "DYLD_LIBRARY_PATH"
+else
+    "LD_LIBRARY_PATH"
+end
 "The C compiler of the build (config.h `C_CC`)."
 const C_CC = "/usr/bin/cc"
 "The C++ compiler of the build (config.h `C_CXX`)."

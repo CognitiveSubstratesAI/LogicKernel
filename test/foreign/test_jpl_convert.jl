@@ -17,7 +17,8 @@ end
 "A new term reference holding the term `text` reads as."
 function _jpc_term(ld, text::String)
     t = _JPCK.PL_new_term_ref(ld)
-    _JPCK.PL_put_term_from_chars(ld, t, UInt32(_JPCK.REP_UTF8), -1, codeunits(text)) || error("no term: $text")
+    _JPCK.PL_put_term_from_chars(ld, t, UInt32(_JPCK.REP_UTF8), -1, codeunits(text)) ||
+        error("no term: $text")
     return t
 end
 
@@ -63,12 +64,14 @@ end
 
     @test _JPCK.jni_term_to_jfieldID(j, ld, t("jfieldID(4096)")) === Ptr{Cvoid}(UInt(4096))
     @test _JPCK.jni_term_to_jfieldID(j, ld, t("jmethodID(4096)")) === nothing
-    @test _JPCK.jni_term_to_jmethodID(j, ld, t("jmethodID(4096)")) === Ptr{Cvoid}(UInt(4096))
+    @test _JPCK.jni_term_to_jmethodID(j, ld, t("jmethodID(4096)")) ===
+        Ptr{Cvoid}(UInt(4096))
     @test _JPCK.jni_term_to_jmethodID(j, ld, t("jmethodID(a)")) === nothing
 
     @test _JPCK.jni_term_to_jint_buf(j, ld, t("jbuf(4096, int)")) === Ptr{Int32}(UInt(4096))
     @test _JPCK.jni_term_to_jbyte_buf(j, ld, t("jbuf(4096, int)")) === nothing
-    @test _JPCK.jni_term_to_jdouble_buf(j, ld, t("jbuf(8, double)")) === Ptr{Float64}(UInt(8))
+    @test _JPCK.jni_term_to_jdouble_buf(j, ld, t("jbuf(8, double)")) ===
+        Ptr{Float64}(UInt(8))
     @test _JPCK.jni_term_to_jboolean_buf(j, ld, t("jbuf(a, boolean)")) === nothing
     @test _JPCK.jni_term_to_charP(j, ld, t("abc")) == Vector{UInt8}("abc")
     @test _JPCK.jni_term_to_charP(j, ld, t("1")) === nothing

@@ -114,7 +114,9 @@ end
 # PORT: tex.c build_list as _tex_build_list
 # DIVERGES: `error` throws `tex_exit` (tex_types.jl).
 "The parser's callback that adds the token `t` to the list of `ctx`."
-function _tex_build_list(ld::PL_local_data{T}, t::tex_token, ctx::pl_context)::Bool where {T}
+function _tex_build_list(
+    ld::PL_local_data{T}, t::tex_token, ctx::pl_context
+)::Bool where {T}
     gd = _query_gd(ld)
     st = _tex(ld)
     if st.debuglevel >= 1
@@ -131,8 +133,10 @@ function _tex_build_list(ld::PL_local_data{T}, t::tex_token, ctx::pl_context)::B
         if (ctx.prev_type0 == TEX_TOK_SPACE || ctx.prev_type0 == TEX_TOK_LINE) &&
             (ctx.prev_type1 != TEX_TOK_WORD || t.type != TEX_TOK_WORD)
             a = mk_sym(T, Symbol(ctx.prev_type0 == TEX_TOK_SPACE ? " " : "\n"))
-            (PL_unify_list(ld, ctx.list, ctx.head, ctx.list) &&
-             PL_unify_atom(ld, ctx.head, a)) || return false
+            (
+                PL_unify_list(ld, ctx.list, ctx.head, ctx.list) &&
+                PL_unify_atom(ld, ctx.head, a)
+            ) || return false
         end
     end
 

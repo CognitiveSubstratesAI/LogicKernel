@@ -114,7 +114,10 @@ end
         ld.gstack[p] = w
         p
     end),
-    ("the atom being unregistered", (gd, ld, name, w) -> (@atomic ld.atoms_unregistering = w)),
+    (
+        "the atom being unregistered",
+        (gd, ld, name, w) -> (@atomic ld.atoms_unregistering = w)
+    ),
     ("findall bag",
         (gd, ld, name, w) -> begin
             r = _g1_record(ld, name, LK.R_NOLOCK)
@@ -178,7 +181,9 @@ end
 
 @testset "a blob that is no text and whose type has no release is freed as a text atom is (pl-atom.c:1231-1243)" begin
     gd, ld = _g1_new()
-    b = LK.PL_new_blob(ld, UInt8[7, 8, 9], 3, LK.PL_blob_t(LK.PL_BLOB_UNIQUE, "s13g1a_blob"))
+    b = LK.PL_new_blob(
+        ld, UInt8[7, 8, 9], 3, LK.PL_blob_t(LK.PL_BLOB_UNIQUE, "s13g1a_blob")
+    )
     w = LK.blob_handle(b)
     LK.PL_unregister_atom(gd.atoms, w, ld)
     @atomic ld.atoms_unregistering = 0
@@ -368,7 +373,9 @@ end
 const _G1_GOALS = [m.captures[1] for m in eachmatch(r"^(g_\w+) :-"m, _G1_PROGRAM)] |> unique
 
 @testset "programs use their atoms after a collection, check mode $(check)" for check in
-                                                                               (true, false)
+                                                                                (
+    true, false
+)
     @test length(_G1_GOALS) == 21
     gd, ld = _g1_program(check)
     for g in _G1_GOALS

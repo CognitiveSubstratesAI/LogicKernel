@@ -75,7 +75,8 @@ _ot_geti(name::Symbol, i::Int) = Int(ccall(_ot_sym(name), Cint, (Cint,), i))
 _ot_col(i::Int, type, size::Int) =
     ccall(_ot_sym(:stub_col), Cvoid, (Cint, Cint, Clong), i, type, size)
 _ot_data(i::Int, bytes::Vector{UInt8}, ind::Int) = ccall(
-    _ot_sym(:stub_data), Cvoid, (Cint, Ptr{UInt8}, Clong, Clong), i, bytes, length(bytes), ind
+    _ot_sym(:stub_data), Cvoid, (Cint, Ptr{UInt8}, Clong, Clong), i, bytes,
+    length(bytes), ind
 )
 
 function _ot_state()
@@ -269,7 +270,7 @@ end
     @test c.NumParams == 10
     @test [_ot_geti(:stub_sqltype, i) for i in 0:9] == [4, 1, 1, 3, 12, 9, 11, 8, -5, 4]
     @test [_ot_geti(:stub_ctype, i) for i in 0:9] ==
-          [-16, 1, 1, 1, 1, 91, 11, 8, -25, -16]
+        [-16, 1, 1, 1, 1, 91, 11, 8, -25, -16]
     # the column size bound is `length_ind`: size * character_size, the decimal with 2 more
     @test [_ot_get(:stub_colsize, i) for i in 1:3] == [3, 20, 12]
     @test _ot_geti(:stub_scale, 3) == 2
@@ -432,7 +433,7 @@ end
 # odbc.c 690-810: null, null(Atom), null(_), null(f(_)) and any other term. Expected: the C, there is no driver here.
 @testset "odbc the four representations of NULL (odbc.c nulldef_spec, put_sql_null, is_sql_null)" begin
     ld = _OT_LD
-    put(nd) = (t = LK.PL_new_term_ref(ld); (LK.put_sql_null(ld, t, nd), t))
+    put(nd) = (t=LK.PL_new_term_ref(ld); (LK.put_sql_null(ld, t, nd), t))
     # the default is no representation at all
     @test LK.nulldef_spec(ld, _ot_atom("\$null\$")) === nothing
     ok, t = put(nothing)
@@ -480,7 +481,9 @@ function _ot_findall(; flags=UInt32(0), template=nothing)
         template = _ot_term("t", y, inner, _ot_int(-7), free, _ot_list(x))
     end
     c = _ot_context(; flags)
-    ok = LK.set_statement_options(ld, c, _ot_list(_ot_term("findall", template, _ot_term("row", x, y))))
+    ok = LK.set_statement_options(
+        ld, c, _ot_list(_ot_term("findall", template, _ot_term("row", x, y)))
+    )
     return (ok, c, _ot_error())
 end
 
@@ -524,7 +527,9 @@ end
     @test !LK.set_statement_options(ld, c, _ot_list(all))
     @test _ot_error() == ("type_error", ["unbound", "x"])
     big = LK.PL_new_term_ref(ld)
-    @test LK.PL_put_term_from_chars(ld, big, UInt32(LK.REP_UTF8), 19, Vector{UInt8}("9223372036854775808"))
+    @test LK.PL_put_term_from_chars(
+        ld, big, UInt32(LK.REP_UTF8), 19, Vector{UInt8}("9223372036854775808")
+    )
     ok, _, error = _ot_findall(; template=big)
     @test !ok && error == ("domain_error", ["int64", "9223372036854775808"])
 end
@@ -588,8 +593,9 @@ end
 @testset "odbc encodings (odbc.c 560-640) [$(nameof(_R))]" begin
     ld = _OT_LD
     for (name, enc, rep) in (
-        ("iso_latin_1", LK.ENC_ISO_LATIN_1, LK.REP_ISO_LATIN_1), ("locale", LK.ENC_ANSI, LK.REP_MB),
-        ("utf8", LK.ENC_UTF8, LK.REP_UTF8), ("unicode", LK.ENC_SQLWCHAR, 0),
+        ("iso_latin_1", LK.ENC_ISO_LATIN_1, LK.REP_ISO_LATIN_1),
+        ("locale", LK.ENC_ANSI, LK.REP_MB),
+        ("utf8", LK.ENC_UTF8, LK.REP_UTF8), ("unicode", LK.ENC_SQLWCHAR, 0)
     )
         @test LK.odbc_get_encoding(ld, _ot_atom(name)) == enc
         t = LK.PL_new_term_ref(ld)

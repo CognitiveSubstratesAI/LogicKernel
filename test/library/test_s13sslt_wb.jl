@@ -192,8 +192,11 @@ function _sslt_openssl_rows(pem, dir::String)
     e === nothing && error("openssl printed no exponent")
     exponent = isodd(length(e[1])) ? "0" * e[1] : String(e[1])
     modulus = _sslt_number(rsa, "Modulus")
-    key = "public_key(rsa(" *
-        join(["\"" * modulus * "\"", "\"" * uppercase(exponent) * "\"", fill("-", 6)...], ",") *
+    key =
+        "public_key(rsa(" *
+        join(
+            ["\"" * modulus * "\"", "\"" * uppercase(exponent) * "\"", fill("-", 6)...], ","
+        ) *
         "))"
 
     tbs, der = joinpath(dir, "tbs.der"), joinpath(dir, "crl.der")
@@ -202,7 +205,8 @@ function _sslt_openssl_rows(pem, dir::String)
     _sslt_openssl("x509", "-in", pem.crt, "-outform", "DER", "-out", crt_der)
     _sslt_openssl("crl", "-in", pem.crl, "-outform", "DER", "-out", der)
 
-    crl_text = "[issuer_name(" * _sslt_name(crl("-issuer", "-nameopt", names), "issuer") *
+    crl_text =
+        "[issuer_name(" * _sslt_name(crl("-issuer", "-nameopt", names), "issuer") *
         "),signature(\"" * _sslt_signature(crl("-text")) *
         "\"),hash(\"" * _sslt_sha256(der) *
         "\"),next_update(" *
@@ -309,7 +313,10 @@ function _sslt_kernel(::Type{T}, pem) where {T}
     row("not_cert", field(_sslt_term(ld, "foo"), "serial(_)"))
     row("issued", () -> yes(LK.pl_verify_certificate_issuer(ld, leaf, ca)))
     row("not_issued", () -> yes(LK.pl_verify_certificate_issuer(ld, ca, leaf)))
-    row("issued_not_cert", () -> yes(LK.pl_verify_certificate_issuer(ld, leaf, _sslt_term(ld, "1"))))
+    row(
+        "issued_not_cert",
+        () -> yes(LK.pl_verify_certificate_issuer(ld, leaf, _sslt_term(ld, "1")))
+    )
     row("same", () -> yes(LK.pl_same_certificate(ld, leaf, leaf2)))
     row("not_same", () -> yes(LK.pl_same_certificate(ld, leaf, ca)))
     row("same_not_cert", () -> yes(LK.pl_same_certificate(ld, _sslt_term(ld, "a"), ca)))
@@ -318,19 +325,26 @@ function _sslt_kernel(::Type{T}, pem) where {T}
     row("public_bad", () -> text_of(_sslt_load(ld, LK.pl_load_public_key, pem.crt)))
     row("crl", () -> text_of(_sslt_load(ld, LK.pl_load_crl, pem.crl)))
     row("crl_bad", () -> text_of(_sslt_load(ld, LK.pl_load_crl, pem.crt)))
-    row("written", () -> mktempdir() do dir
-        path = joinpath(dir, "out.pem")
-        ok = _sslt_stream(ld, path, "w") do st
-            LK.pl_write_certificate(ld, st, leaf, _sslt_term(ld, "[]"))
+    row(
+        "written",
+        () -> mktempdir() do dir
+            path = joinpath(dir, "out.pem")
+            ok = _sslt_stream(ld, path, "w") do st
+                LK.pl_write_certificate(ld, st, leaf, _sslt_term(ld, "[]"))
+            end
+            ok == LK.FTRUE || return nothing
+            read(path) == read(pem.crt) ? "equal" : "differs"
         end
-        ok == LK.FTRUE || return nothing
-        read(path) == read(pem.crt) ? "equal" : "differs"
-    end)
-    row("write_not_cert", () -> yes(
-        LK.pl_write_certificate(
-            ld, _sslt_term(ld, "user_output"), _sslt_term(ld, "foo"), _sslt_term(ld, "[]")
+    )
+    row(
+        "write_not_cert",
+        () -> yes(
+            LK.pl_write_certificate(
+                ld, _sslt_term(ld, "user_output"), _sslt_term(ld, "foo"),
+                _sslt_term(ld, "[]")
+            )
         )
-    ))
+    )
     return lines
 end
 
@@ -399,14 +413,16 @@ end
         @test length(n) > 500 && serial == "5353"
 
         _, ld = _sslt_engine(_SSLT)
-        load(file, pw) = () -> begin
-            t = _sslt_load(
-                ld,
-                (l, st, out) -> LK.pl_load_private_key(l, st, _sslt_term(l, pw), out),
-                file
-            )
-            t === nothing ? nothing : _sslt_text(ld, t)
-        end
+        load(file, pw) =
+            () -> begin
+                t = _sslt_load(
+                    ld,
+                    (l, st, out) ->
+                        LK.pl_load_private_key(l, st, _sslt_term(l, pw), out),
+                    file
+                )
+                t === nothing ? nothing : _sslt_text(ld, t)
+            end
         # compared as Booleans: a failure does not print the key
         for (name, file, pw) in
             (("private_key", made.key, "''"), ("private_enc", made.enc, "s13pw"))
@@ -629,7 +645,8 @@ end
     ctx = _sslt_new_ctx()
     made = LK.ssl_config_new(gd, ctx)
     @test ccall(
-        (:SSL_CTX_get_ex_data, LK.libssl), Ptr{Cvoid}, (Ptr{Cvoid}, Cint), ctx, gd.ssl_ctx_idx
+        (:SSL_CTX_get_ex_data, LK.libssl), Ptr{Cvoid}, (Ptr{Cvoid}, Cint), ctx,
+        gd.ssl_ctx_idx
     ) == pointer_from_objref(made)
     LK.ssl_free(made)
     ccall((:SSL_CTX_free, LK.libssl), Cvoid, (Ptr{Cvoid},), ctx)
@@ -802,9 +819,12 @@ end
 
         ed = both("ed", "-algorithm", "ED25519")
         pub, priv = _sslt_hex(ed.text, "pub"), _sslt_hex(ed.text, "priv")
-        same = ed.private == "private_key(ed25519(" * q(
-            "3051020101300506032B657004220420" * priv * "812100" * pub
-        ) * "))"
+        same =
+            ed.private ==
+            "private_key(ed25519(" *
+            q(
+                "3051020101300506032B657004220420" * priv * "812100" * pub
+            ) * "))"
         @test same
         @test ed.public == "public_key(ed25519(" * q(pub) * "))"
 
@@ -955,7 +975,9 @@ _sslt_stored(ctx) = LK.sk_num(
         LK.load_certificates_from_file(ld, pem.ca, certs.cacerts)
         client.cacerts = certs
         crls = LK.sk_new_null()
-        bio = ccall((:BIO_new_file, LK.libcrypto), Ptr{Cvoid}, (Cstring, Cstring), pem.crl, "r")
+        bio = ccall(
+            (:BIO_new_file, LK.libcrypto), Ptr{Cvoid}, (Cstring, Cstring), pem.crl, "r"
+        )
         crl = ccall(
             (:PEM_read_bio_X509_CRL, LK.libcrypto), Ptr{Cvoid},
             (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}), bio, n, n, n
@@ -975,7 +997,8 @@ _sslt_stored(ctx) = LK.sk_num(
         bytes(s) = Vector{UInt8}(codeunits(s))
         @test LK.load_system_cacerts_file(ld, nothing, roots) == (-1, true)
         @test LK.load_system_cacerts_file(ld, UInt8[], roots) == (-1, true)
-        @test LK.load_system_cacerts_file(ld, bytes(joinpath(dir, "none")), roots) == (-1, true)
+        @test LK.load_system_cacerts_file(ld, bytes(joinpath(dir, "none")), roots) ==
+            (-1, true)
         @test LK.load_system_cacerts_file(ld, bytes(both), roots) == (2, true)
         @test LK.sk_num(roots) == 2
         @test LK.ERR_get_error() == 0                           # the end of the file leaves no error
@@ -992,11 +1015,12 @@ end
     mktempdir() do dir
         made = _sslt_make(dir, "s13pw")
         pem = _sslt_make_pem(dir)
-        fresh() = (c = LK.ssl_new(gd); c.ctx = _sslt_new_ctx(); c)
+        fresh() = (c=LK.ssl_new(gd); c.ctx=_sslt_new_ctx(); c)
         chain(conf) = begin                                     # SSL_CTRL_GET_CHAIN_CERTS is 115
             out = Ref{Ptr{Cvoid}}(C_NULL)
             GC.@preserve out LK.ssl_ctx_ctrl(
-                conf.ctx, Cint(115), 0, Ptr{Cvoid}(Base.unsafe_convert(Ptr{Ptr{Cvoid}}, out))
+                conf.ctx, Cint(115), 0,
+                Ptr{Cvoid}(Base.unsafe_convert(Ptr{Ptr{Cvoid}}, out))
             )
             out[] == C_NULL ? 0 : LK.sk_num(out[])
         end
@@ -1004,7 +1028,9 @@ end
         conf = fresh()
         ok, x509 = LK.ssl_use_certificate(ld, conf, read(made.pem))
         @test ok && x509 != C_NULL && chain(conf) == 0
-        subject = ccall((:X509_get_subject_name, LK.libcrypto), Ptr{Cvoid}, (Ptr{Cvoid},), x509)
+        subject = ccall(
+            (:X509_get_subject_name, LK.libcrypto), Ptr{Cvoid}, (Ptr{Cvoid},), x509
+        )
         @test LK.x509_name_oneline(subject) == "/O=s13sslt/CN=made.s13sslt.example"
         @test LK.ssl_use_key(ld, conf, read(made.key))
         @test LK.ERR_get_error() == 0
@@ -1042,7 +1068,9 @@ end
         ccall((:ERR_clear_error, LK.libcrypto), Cvoid, ())
 
         conf = fresh()
-        push!(conf.cert_key_pairs, LK.PL_CERT_KEY_PAIR(C_NULL, read(made.key), read(made.pem)))
+        push!(
+            conf.cert_key_pairs, LK.PL_CERT_KEY_PAIR(C_NULL, read(made.key), read(made.pem))
+        )
         @test LK.ssl_use_certificates(ld, conf)
         @test conf.cert_key_pairs[1].certificate_X509 != C_NULL
 

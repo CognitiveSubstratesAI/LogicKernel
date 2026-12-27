@@ -271,7 +271,16 @@ const CASES = [
             "-max_ports", "-max_publ", "-max_subscr", "-max_zones", "-max_clusters",
             "-max_nodes", "-max_slaves", "-netid"
         ],
-        R(0x4004 => _unsigned(1), 0x4005 => _unsigned(2), 0x4006 => _unsigned(3), 0x4007 => _unsigned(4), 0x4008 => _unsigned(5), 0x4009 => _unsigned(6), 0x400a => _unsigned(7), 0x400b => _unsigned(4711)), "", 0,
+        R(
+            0x4004 => _unsigned(1),
+            0x4005 => _unsigned(2),
+            0x4006 => _unsigned(3),
+            0x4007 => _unsigned(4),
+            0x4008 => _unsigned(5),
+            0x4009 => _unsigned(6),
+            0x400a => _unsigned(7),
+            0x400b => _unsigned(4711)
+        ), "", 0,
         "maximum allowed ports: 1\nmaximum allowed publications: 2\nmaximum allowed subscriptions: 3\nmaximum allowed zones: 4\nmaximum allowed clusters: 5\nmaximum allowed nodes: 6\nmaximum allowed secondary nodes: 7\ncurrent network id: 4711\n",
         "",
         [

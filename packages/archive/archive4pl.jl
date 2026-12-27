@@ -149,7 +149,13 @@ function ar_w_compare_cb(ld::PL_local_data{T}, a::word, b::word)::Int where {T}
     gd = _query_gd(ld)
     na = ntoh(reinterpret(UInt64, PL_blob_data(gd.atoms, a)[1]::Vector{UInt8})[1])
     nb = ntoh(reinterpret(UInt64, PL_blob_data(gd.atoms, b)[1]::Vector{UInt8})[1])
-    return na > nb ? 1 : na < nb ? -1 : 0
+    return if na > nb
+        1
+    elseif na < nb
+        -1
+    else
+        0
+    end
 end
 
 # PORT: archive4pl.c ar_w_write_cb
@@ -225,7 +231,9 @@ function libarchive_close_cb(a::Ptr{Cvoid}, cdata::Ptr{Cvoid})::Cint
         # A dynamic call: the callback does not know the term type of `ar`, and a direct call would make inference go through the kernel without it.
         Base.invokelatest(PL_release_stream, ar.ld, data)::Bool
         if ar.close_parent && ar.archive != C_NULL
-            if Base.invokelatest(Sgcclose, data, ar.agc ? SIO_CLOSE_FORCE : 0, ar.ld)::Int != 0
+            if Base.invokelatest(
+                Sgcclose, data, ar.agc ? SIO_CLOSE_FORCE : 0, ar.ld
+            )::Int != 0
                 ccall(
                     (:archive_set_error, LIBARCHIVE), Cvoid, (Ptr{Cvoid}, Cint, Cstring...),
                     ar.archive, Libc.errno(), "Close failed"
@@ -306,7 +314,13 @@ function libarchive_seek_cb(
 )::Int64
     ar = unsafe_pointer_to_objref(cdata)::archive_wrapper
     # SEEK_SET, SEEK_CUR, SEEK_END of the C library
-    s_whence = whence == 0 ? SIO_SEEK_SET : whence == 1 ? SIO_SEEK_CUR : SIO_SEEK_END
+    s_whence = if whence == 0
+        SIO_SEEK_SET
+    elseif whence == 1
+        SIO_SEEK_CUR
+    else
+        SIO_SEEK_END
+    end
     try
         data = ar.data::IOSTREAM
         Sseek64_errno(data, request, s_whence)[1] == 0 && return Int64(Stell64(data))
@@ -324,7 +338,9 @@ end
 
 # PORT: archive4pl.c archive_error
 "Raise `error(archive_error(Code, Message), _)` from the state of `ar` (archive4pl.c)."
-function archive_error(ld::PL_local_data{T}, ar::archive_wrapper{T}, rc::Int)::Bool where {T}
+function archive_error(
+    ld::PL_local_data{T}, ar::archive_wrapper{T}, rc::Int
+)::Bool where {T}
     eno = Int(ccall((:archive_errno, LIBARCHIVE), Cint, (Ptr{Cvoid},), ar.archive))
     p = ccall((:archive_error_string, LIBARCHIVE), Ptr{UInt8}, (Ptr{Cvoid},), ar.archive)
 
@@ -333,12 +349,21 @@ function archive_error(ld::PL_local_data{T}, ar::archive_wrapper{T}, rc::Int)::B
         Vector{UInt8}(unsafe_string(p))
     else
         Vector{UInt8}(
-            rc == ARCHIVE_EOF ? "eof" :
-            rc == ARCHIVE_OK ? "ok" :
-            rc == ARCHIVE_RETRY ? "retry" :
-            rc == ARCHIVE_WARN ? "warn" :
-            rc == ARCHIVE_FAILED ? "failed" :
-            rc == ARCHIVE_FATAL ? "fatal" : "unknown"
+            if rc == ARCHIVE_EOF
+                "eof"
+            elseif rc == ARCHIVE_OK
+                "ok"
+            elseif rc == ARCHIVE_RETRY
+                "retry"
+            elseif rc == ARCHIVE_WARN
+                "warn"
+            elseif rc == ARCHIVE_FAILED
+                "failed"
+            elseif rc == ARCHIVE_FATAL
+                "fatal"
+            else
+                "unknown"
+            end
         )
     end
 
@@ -455,7 +480,9 @@ end
 
 # PORT: archive4pl.c add_filter
 "Add the filter the atom `arg` names (archive4pl.c)."
-function add_filter(ld::PL_local_data{T}, ar::archive_wrapper{T}, arg::term_t)::Bool where {T}
+function add_filter(
+    ld::PL_local_data{T}, ar::archive_wrapper{T}, arg::term_t
+)::Bool where {T}
     c = archive_get_atom_text(ld, arg)
     c === nothing && return false
     if ar.how == 'w' && (ar.type & FILTER_MASK) != 0
@@ -478,7 +505,9 @@ end
 
 # PORT: archive4pl.c add_format
 "Add the format the atom `arg` names (archive4pl.c)."
-function add_format(ld::PL_local_data{T}, ar::archive_wrapper{T}, arg::term_t)::Bool where {T}
+function add_format(
+    ld::PL_local_data{T}, ar::archive_wrapper{T}, arg::term_t
+)::Bool where {T}
     f = archive_get_atom_text(ld, arg)
     f === nothing && return false
     if ar.how == 'w' && (ar.type & FORMAT_MASK) != 0
@@ -559,7 +588,9 @@ function archive_open_read(
         return ar_set_status_error(ar, PL_resource_error(ld, "memory"))
 
     if (ar.type & FILTER_ALL) == FILTER_ALL
-        ccall((:archive_read_support_filter_all, LIBARCHIVE), Cint, (Ptr{Cvoid},), ar.archive)
+        ccall(
+            (:archive_read_support_filter_all, LIBARCHIVE), Cint, (Ptr{Cvoid},), ar.archive
+        )
     else
         for (bit, name) in archive_read_filters
             enable_type(handle, ar, bit, "archive_read_support_filter_" * name)
@@ -567,7 +598,9 @@ function archive_open_read(
     end
 
     if (ar.type & FORMAT_ALL) == FORMAT_ALL
-        ccall((:archive_read_support_format_all, LIBARCHIVE), Cint, (Ptr{Cvoid},), ar.archive)
+        ccall(
+            (:archive_read_support_format_all, LIBARCHIVE), Cint, (Ptr{Cvoid},), ar.archive
+        )
         enable_type(handle, ar, FORMAT_RAW, "archive_read_support_format_raw")
     else
         for (bit, name) in archive_read_formats
@@ -578,7 +611,8 @@ function archive_open_read(
     a = ar.archive
     cdata = pointer_from_objref(ar)                             # rooted in gd.archives
     ccall(
-        (:archive_read_set_callback_data, LIBARCHIVE), Cint, (Ptr{Cvoid}, Ptr{Cvoid}), a, cdata
+        (:archive_read_set_callback_data, LIBARCHIVE), Cint, (Ptr{Cvoid}, Ptr{Cvoid}), a,
+        cdata
     )
     ccall(
         (:archive_read_set_open_callback, LIBARCHIVE), Cint, (Ptr{Cvoid}, Ptr{Cvoid}), a,
@@ -825,11 +859,15 @@ function archive_new_entry(
     end
     e = ar.entry
     e == C_NULL && return ar_set_status_error(ar, PL_resource_error(ld, "memory"))
-    ccall((:archive_entry_set_pathname, LIBARCHIVE), Cvoid, (Ptr{Cvoid}, Cstring), e, pathname)
+    ccall(
+        (:archive_entry_set_pathname, LIBARCHIVE), Cvoid, (Ptr{Cvoid}, Cstring), e, pathname
+    )
     # libarchive-3.1.2 does not tolerate an empty size with zip. Later versions may though - it
     # is fixed in git as of Dec 2013. For now, set the other entries to a sensible default
     ccall((:archive_entry_unset_size, LIBARCHIVE), Cvoid, (Ptr{Cvoid},), e)
-    ccall((:archive_entry_set_filetype, LIBARCHIVE), Cvoid, (Ptr{Cvoid}, Cuint), e, AE_IFREG)
+    ccall(
+        (:archive_entry_set_filetype, LIBARCHIVE), Cvoid, (Ptr{Cvoid}, Cuint), e, AE_IFREG
+    )
     ccall((:archive_entry_set_perm, LIBARCHIVE), Cvoid, (Ptr{Cvoid}, Cuint), e, 0o644)
     ar.status = AR_NEW_ENTRY
     return true
@@ -1020,7 +1058,8 @@ function pl_archive_set_header_property2_va(
         for (n, bits) in archive_filetypes
             n == name || continue
             ccall(
-                (:archive_entry_set_filetype, LIBARCHIVE), Cvoid, (Ptr{Cvoid}, Cuint), e, bits
+                (:archive_entry_set_filetype, LIBARCHIVE), Cvoid, (Ptr{Cvoid}, Cuint), e,
+                bits
             )
             return FTRUE
         end
@@ -1054,18 +1093,21 @@ function pl_archive_set_header_property2_va(
         w = PL_atom_wchars(ld, atom)
         if w === nothing                                        # an atom without text: NULL
             ccall(
-                (:archive_entry_copy_symlink_w, LIBARCHIVE), Cvoid, (Ptr{Cvoid}, Ptr{UInt32}),
+                (:archive_entry_copy_symlink_w, LIBARCHIVE), Cvoid,
+                (Ptr{Cvoid}, Ptr{UInt32}),
                 e, C_NULL
             )
         else
             link = push!(copy(w[2]), UInt32(0))
             ccall(
-                (:archive_entry_copy_symlink_w, LIBARCHIVE), Cvoid, (Ptr{Cvoid}, Ptr{UInt32}),
+                (:archive_entry_copy_symlink_w, LIBARCHIVE), Cvoid,
+                (Ptr{Cvoid}, Ptr{UInt32}),
                 e, link
             )
         end
         ccall(
-            (:archive_entry_set_filetype, LIBARCHIVE), Cvoid, (Ptr{Cvoid}, Cuint), e, AE_IFLNK
+            (:archive_entry_set_filetype, LIBARCHIVE), Cvoid, (Ptr{Cvoid}, Cuint), e,
+            AE_IFLNK
         )
         return FTRUE
     end
@@ -1084,7 +1126,8 @@ function Sfilter_read(ar::archive_wrapper, mem::Vector{UInt8}, from::Int, size::
     GC.@preserve mem begin
         return Int(
             ccall(
-                (:archive_read_data, LIBARCHIVE), Cssize_t, (Ptr{Cvoid}, Ptr{UInt8}, Csize_t),
+                (:archive_read_data, LIBARCHIVE), Cssize_t,
+                (Ptr{Cvoid}, Ptr{UInt8}, Csize_t),
                 ar.archive, pointer(mem, from), size
             )
         )
@@ -1139,8 +1182,9 @@ function Sfilter_control(ar::archive_wrapper, op::Int, arg)::Int
     if op == SIO_SETENCODING
         return 0                                                # allow switching encoding
     elseif op == SIO_GETSIZE
-        (arg::Base.RefValue{Int64})[] =
-            ccall((:archive_entry_size, LIBARCHIVE), Int64, (Ptr{Cvoid},), ar.entry)
+        (arg::Base.RefValue{Int64})[] = ccall(
+            (:archive_entry_size, LIBARCHIVE), Int64, (Ptr{Cvoid},), ar.entry
+        )
         return 0
     elseif op == SIO_FLUSHOUTPUT
         return 0

@@ -250,7 +250,8 @@ if Sys.islinux()
             wait(info.task)
             @test info.cputime_tid == info.tid != 0         # start_thread kept the base
             # at most what its OS thread used since the start, never what it used before
-            @test 0.0 <= info.statistics.cputime <= _rc_ticks(info.tid) - info.cputime_base + 1e-6
+            @test 0.0 <= info.statistics.cputime <=
+                _rc_ticks(info.tid) - info.cputime_base + 1e-6
             @test _rc_ok(gd, ld, "jn")
             info
         end

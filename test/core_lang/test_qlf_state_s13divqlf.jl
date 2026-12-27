@@ -240,7 +240,8 @@ end
     other = _qs_in(Vector{UInt8}("abc"))
     loads = (
         s13divqlf_int=(ld_, fd) -> LK._atom_word!(ld_, LK.PL_qlf_get_atom(ld_, fd)::_R),
-        s13divqlf_other=(ld_, fd) -> LK._atom_word!(ld_, LK.PL_qlf_get_atom(ld_, other)::_R),
+        s13divqlf_other=(ld_, fd) ->
+            LK._atom_word!(ld_, LK.PL_qlf_get_atom(ld_, other)::_R),
         s13divqlf_raise=(ld_, fd) -> error("the hook raises")
     )
     for (name, load) in pairs(loads)                                 # registers the types by their names
@@ -298,7 +299,9 @@ end
     ld.GD = db.gd
     n = length(ld.messages)
     # the text is an argument, not a format: `%` stays
-    @test _qs_stream(() -> LK._qlf_Sdprintf!(ld, "S13 \u00e9 100% %s\n"), ld, LK.SNO_USER_ERROR) ==
+    @test _qs_stream(
+        () -> LK._qlf_Sdprintf!(ld, "S13 \u00e9 100% %s\n"), ld, LK.SNO_USER_ERROR
+    ) ==
         "S13 \u00e9 100% %s\n"
     @test length(ld.messages) == n + 1 && ld.messages[end][1] === :error
     t = LK.PL_new_term_ref(ld)

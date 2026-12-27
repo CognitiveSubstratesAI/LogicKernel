@@ -82,10 +82,12 @@ end
 
         # a task with no engine: the first entry is in use, the second is made, then the third
         for i in (1, 2)
-            got, id, cur = fetch(Threads.@spawn begin
-                x = _JPPLK._attach_a_pool_engine(jpl)
-                (x, _JPPLK.current_pool_engine(jpl), _JPPLK.PL_current_engine())
-            end)
+            got, id, cur = fetch(
+                Threads.@spawn begin
+                    x = _JPPLK._attach_a_pool_engine(jpl)
+                    (x, _JPPLK.current_pool_engine(jpl), _JPPLK.PL_current_engine())
+                end
+            )
             @test got === jpl.engines[i + 1]
             @test got !== main
             @test cur === got
@@ -94,14 +96,20 @@ end
 
         # the natives that need no JNI call, JPL taken as initialised
         jpl.jpl_status = _JPPLK.JPL_INIT_OK
-        @test _JPPLK.Java_org_jpl7_fli_Prolog_thread_1self(jpl, C_NULL, C_NULL) == _JPPLK.PL_thread_self()
-        @test _JPPLK.Java_org_jpl7_fli_Prolog_release_1pool_1engine(jpl, C_NULL, C_NULL) == 0
+        @test _JPPLK.Java_org_jpl7_fli_Prolog_thread_1self(jpl, C_NULL, C_NULL) ==
+            _JPPLK.PL_thread_self()
+        @test _JPPLK.Java_org_jpl7_fli_Prolog_release_1pool_1engine(jpl, C_NULL, C_NULL) ==
+            0
         @test _JPPLK.PL_current_engine() === main
-        rc, after = fetch(Threads.@spawn begin
-            _JPPLK._attach_a_pool_engine(jpl)
-            r = _JPPLK.Java_org_jpl7_fli_Prolog_release_1pool_1engine(jpl, C_NULL, C_NULL)
-            (r, _JPPLK.PL_current_engine())
-        end)
+        rc, after = fetch(
+            Threads.@spawn begin
+                _JPPLK._attach_a_pool_engine(jpl)
+                r = _JPPLK.Java_org_jpl7_fli_Prolog_release_1pool_1engine(
+                    jpl, C_NULL, C_NULL
+                )
+                (r, _JPPLK.PL_current_engine())
+            end
+        )
         @test rc == 3
         @test after === nothing
         @test !jpl.engines[4].thread_info.has_tid
@@ -116,16 +124,28 @@ end
         ctx = _jpp_ctx(T)
         get_default() = begin
             t = _JPPLK.PL_new_term_ref(ld)
-            _JPPLK.jni_get_default_jvm_opts_plc(ld, t, 1, ctx) == _JPPLK.FTRUE ? _jpp_atoms(ld, t) : nothing
+            if _JPPLK.jni_get_default_jvm_opts_plc(ld, t, 1, ctx) == _JPPLK.FTRUE
+                _jpp_atoms(ld, t)
+            else
+                nothing
+            end
         end
         get_actual() = begin
             t = _JPPLK.PL_new_term_ref(ld)
-            _JPPLK.jni_get_actual_jvm_opts_plc(ld, t, 1, ctx) == _JPPLK.FTRUE ? _jpp_atoms(ld, t) : nothing
+            if _JPPLK.jni_get_actual_jvm_opts_plc(ld, t, 1, ctx) == _JPPLK.FTRUE
+                _jpp_atoms(ld, t)
+            else
+                nothing
+            end
         end
         set(n, l) = begin
             t = _JPPLK.PL_new_term_ref(ld)
             a = _JPPLK.PL_new_term_ref(ld)                  # a is t + 1
-            n === nothing ? _JPPLK.PL_put_atom_chars(ld, t, codeunits("x")) : _JPPLK.PL_put_integer(ld, t, n)
+            if n === nothing
+                _JPPLK.PL_put_atom_chars(ld, t, codeunits("x"))
+            else
+                _JPPLK.PL_put_integer(ld, t, n)
+            end
             _JPPLK.PL_put_term(ld, a, l)
             _JPPLK.jni_set_default_jvm_opts_plc(ld, t, 2, ctx)
         end
