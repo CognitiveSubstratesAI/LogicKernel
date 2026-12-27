@@ -45,7 +45,7 @@ MUTANTS = [
          file=W, targets=OLD,
          old="        if ld.debugstatus_debugging && dbg_action != PL_TRACE_ACTION_NONE\n            @goto yield_fail_resume\n",
          new="        if false\n            @goto yield_fail_resume\n"),
-    dict(id="S13YLD-8 the clause choice of the redo port is lost over the yield (KILL the redo scenarios)",
+    dict(id="S13YLD-8 the clause choice of the redo port is lost over the yield (KILL t_go_three: the third clause is never tried)",
          file=W, targets=OLD,
          old="        rp_cref = ld.trace_yield_redo_chp.cref\n",
          new="        rp_cref = nothing\n"),

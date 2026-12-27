@@ -520,11 +520,35 @@ const _YD_CASES = [
             raw"exit t_go/1",
             raw"last 2"
         ]
+    ),
+    # S13YLD-8: a redo port with a further clause behind it
+    (
+        "t_go_three",
+        0,
+        "continue",
+        [
+            raw"call t_three/1",
+            raw"call t_q/1",
+            raw"exit t_q/1",
+            raw"call (>)/2",
+            raw"fail (>)/2",
+            raw"redo(0) t_q/1",
+            raw"exit t_q/1",
+            raw"call (>)/2",
+            raw"fail (>)/2",
+            raw"redo(0) t_q/1",
+            raw"exit t_q/1",
+            raw"call (>)/2",
+            raw"exit (>)/2",
+            raw"exit t_three/1",
+            raw"exit t_go_three/1",
+            raw"last 3"
+        ]
     )
 ]
 
 @testset "the debugger's yield: the ports and the actions, scenario by scenario, as swipl's" begin
-    @test length(_YD_CASES) == 29
+    @test length(_YD_CASES) == 30
     for (goal, at, action, want) in _YD_CASES
         @testset "$goal: $action at yield $at" begin
             @test _yd_log(goal, at, action) == want

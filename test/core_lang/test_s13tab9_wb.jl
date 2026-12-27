@@ -42,6 +42,28 @@ b4 :- ball(f(1.5, _), E), E = f(X, _), X == 1.5.
     @test [_t9b_holds(gd, ld, "b$i") for i in 1:4] == [true, true, true, true]
 end
 
+# The same with a handler whose own ball is a STORED value (a string, a float, a big integer): its unwinding writes the side value of the
+# exception bin, which the pending ball's word names. o4: two handlers; o5: the handler calls catch/3 around a goal that leaves a choice point.
+const _T9B_OWN = raw"""
+mem(X, [X|_]).
+mem(X, [_|T]) :- mem(X, T).
+own(O) :- catch(throw(O), _, true).
+own2(O) :- catch((mem(_, [1,2]), throw(O)), _, true).
+ball(B, O, E) :- catch((setup_call_cleanup(true, mem(_, [1,2]), own(O)), throw(B)), E, true).
+o1 :- atom_string(own, O), ball(1.5, O, E), E == 1.5.
+o2 :- atom_string(abc, S), ball(S, 2.5, E), E == S.
+o3 :- B is 7**40, O is 3**50, ball(B, O, E), E == B.
+o4 :- atom_string(own, O), catch((setup_call_cleanup(true, mem(_, [1,2]), own(O)), setup_call_cleanup(true, mem(_, [1,2]), own(2.5)), throw(1.5)), E, true),
+      E == 1.5.
+o5 :- atom_string(own, O), catch((setup_call_cleanup(true, mem(_, [1,2]), own2(O)), throw(1.5)), E, true), E == 1.5.
+"""
+
+@testset "S13TAB9: a pending ball outlives a handler whose own ball is a stored value (pl-wam.c dbg_discardChoicesAfter)" begin
+    gd, ld, st = _t9b_load(_T9B_OWN)
+    @test st === :ok
+    @test [_t9b_holds(gd, ld, "o$i") for i in 1:5] == [true, true, true, true, true]
+end
+
 # A table that is up to date (count 0) and hears that a table it uses did not change: the count goes below zero, which an `unsigned` wraps.
 const _T9B_COUNT = raw"""
 :- dynamic d/1 as incremental.

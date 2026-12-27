@@ -13,3 +13,9 @@ t_go_x(_) :- trace, t_e.
 t_e2 :- throw(bang).
 t_two(X) :- catch(t_e, boo, true), X = 1, t_e2.
 t_go_two(X) :- visible(-all), visible(+exception), trace, t_two(X).
+% S13YLD-8: a redo port with a further clause behind it: the clause choice goes over the yield with the port.
+t_q(1).
+t_q(2).
+t_q(3).
+t_three(X) :- t_q(X), X > 2.
+t_go_three(X) :- trace, t_three(X).

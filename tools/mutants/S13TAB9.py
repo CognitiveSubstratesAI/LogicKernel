@@ -14,7 +14,8 @@ WAM = "src/pl-wam.jl"
 TAB = "src/pl-tabling.jl"
 
 MUTANTS = [
-    # testset "a pending ball outlives a handler that raises and catches its own", rows b1 to b3
+    # testset "a pending ball outlives a handler whose own ball is a stored value", rows o1 to o5 (b1 to b4 pass under it: the handler's
+    # own ball is an atom there, which does not write the bin's side value)
     dict(id="S13TAB9-1 dbg_discardChoicesAfter: the value of the ball is read after the discard",
          file=WAM, targets=TARGETS,
          old="            ld.slot_values[ld.exception_bin + 1] = ball      #",
