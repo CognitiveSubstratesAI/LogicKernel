@@ -63,6 +63,6 @@ MUTANTS = [
     m("R12 the reclaim leaves the stacks", IN, "        freeStacks!(ld)\n", ""),
     m("Z1 the database stays initialised with threads enabled", IN, "    gd.thread_enabled = false\n", ""),
     m("Z2 the clause references stay", IN, "    empty!(gd.clause_refs)\n", ""),
-    m("L1 the global variables of an ended thread stay", SU, "    destroyGlobalVars!(ld)  ", "    nothing  "),
+    m("L1 the global variables of an ended thread stay", SU, "    destroyGlobalVars!(ld)                                  # destroyHTable", "    nothing  # destroyHTable"),
     m("L2 the cells of the cycle stack stay", SU, "    empty!(ld.cycle_vstack)  ", "    nothing  "),
 ]

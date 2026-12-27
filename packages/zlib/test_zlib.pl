@@ -286,6 +286,29 @@ test(deflate_multipart,
     close(ZIn),
     atom_codes('Part1\nPart2\n', Codes).
 
+test(empty_members, Text == "tail") :-
+    % many empty gzip members must not recurse
+    tmp_file_stream(binary, File, Out0),
+    close(Out0),
+    call_cleanup(
+        ( setup_call_cleanup(
+              open(File, write, Out, [type(binary)]),
+              ( forall(between(1, 100000, _), gz_member(Out, "")),
+                gz_member(Out, "tail")
+              ),
+              close(Out)),
+          setup_call_cleanup(
+              gzopen(File, read, In),
+              read_string(In, _, Text),
+              close(In))
+        ),
+        delete_file(File)).
+
+gz_member(Out, Text) :-
+    zopen(Out, Z, [format(gzip), close_parent(false)]),
+    format(Z, '~s', [Text]),
+    close(Z).
+
 :- end_tests(zlib).
 
 :- begin_tests(zlib_sockets,

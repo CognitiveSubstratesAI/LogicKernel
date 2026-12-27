@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/swipy/janus/janus.c @ b0356a16284b
+# UPSTREAM: swipl-devel packages/swipy/janus/janus.c @ 96e02ac79f99
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2023-2024, SWI-Prolog Solutions b.v.
 #
@@ -453,7 +453,7 @@ end
 # ORIGINAL: `PL_get_wchars` as a nul-terminated `wchar_t` string, `nothing` with the error raised.
 "The text of `t` as a nul-terminated wide string."
 function _py_wchars(ld::PL_local_data, t::term_t)::Union{Nothing, Vector{Cwchar_t}}
-    text = PL_get_wchars(ld, t, CVT_TEXT_EX)
+    text = PL_get_wchars(ld, t, CVT_TEXT_EX, false)
     text === nothing && return nothing
     wide = Cwchar_t[c % Cwchar_t for c in text]
     push!(wide, 0)
@@ -549,4 +549,17 @@ function py_gil_release(state::py_gil_state)::Nothing
         py_yield(api.base, state)
     end
     return nothing
+end
+
+# ORIGINAL (S13JANREC): no Julia exception is a C control path, so upstream's functions reach their `py_gil_release` always. Here one that leaves
+# such a function past it would keep the GIL for good, and the next thread to call Python would wait for ever. The process that has ended
+# (`ProcessEnded`) has no interpreter to give it back to.
+"Call `f(state, args...)`, which gives back the GIL `py_gil_ensure` took as `state`; when a Julia exception leaves `f`, give it back here and pass the exception on."
+function _py_holding_gil(f::F, state::py_gil_state, args...)::Bool where {F}
+    try
+        return f(state, args...)
+    catch e
+        e isa ProcessEnded || py_gil_release(state)
+        rethrow()
+    end
 end

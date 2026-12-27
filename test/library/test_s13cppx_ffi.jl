@@ -1,7 +1,6 @@
 # ORIGINAL: (S13CPPX) packages/cpp/test_ffi.pl, unchanged, one row per test unit, against the predicates of
 # packages/cpp/test_ffi.jl. Upstream's test passes every unit (its blocked tests are skipped), so each row is one
 # answer. No unit of test_ffi.pl depends on C++: the plugin is C. NOT RUN when written (edit-only step).
-# not run in CI: packages/cpp/test_cpp.pl: missing tool: the test-only plugin foreign(test_cpp), no static extension of this tree
 
 using Test, LogicKernel
 const LK = LogicKernel
@@ -11,7 +10,9 @@ include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _CX = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 const _CX_PL = normpath(joinpath(@__DIR__, "..", "..", "packages", "cpp", "test_ffi.pl"))
-const _CX_UNITS = ("ffi", "wchar", "scan", "call", "arg_values", "list_slice")
+const _CX_UNITS = (
+    "ffi", "wchar", "scan", "call", "arg_values", "list_slice", "functor_ref"
+)
 
 "The number of answers of `user:Goal`."
 function _cx_count(ld, goal)::Int

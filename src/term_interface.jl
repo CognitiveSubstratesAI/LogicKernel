@@ -529,6 +529,25 @@ for any other term.
 function float_value end
 
 """
+    is_pointer_integer(t) -> Bool
+
+Whether `t` is a POINTER INTEGER (swipl-devel 0bf03c7fb, pl-data.h `isPtrInt`): a [`NUM_INTEGER`](@ref)
+that `PL_put_pointer` or `PL_unify_pointer` made. It is an integer for every type test and for
+arithmetic (`int64_value` gives the address), and it is NEVER identical to the plain integer of the
+same value: in the standard order it comes directly after it ([`atomic_compare`](@ref)), so it does
+not unify with it ([`gnd_equal`](@ref)). False for every other term.
+"""
+function is_pointer_integer end
+
+"""
+    mk_pointer(T::Type, address::Int64) -> T
+
+The pointer integer of `address` (see [`is_pointer_integer`](@ref)). It does not check that the
+address fits a tagged word: `PL_put_pointer` does.
+"""
+function mk_pointer end
+
+"""
     is_ground(t) -> Bool
 
 Whether `t` contains no variable. This default walks the term; an implementation may answer from a

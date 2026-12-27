@@ -1,8 +1,8 @@
-# UPSTREAM: swipl-devel src/pl-wam.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-vmi.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-incl.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-gc.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-wam.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-wam.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-vmi.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-gc.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-wam.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -162,6 +162,7 @@ function lowerLTop!(ld::PL_local_data{T}, p::Int)::Nothing where {T}
 end
 
 # PORT: pl-wam.c TrailAssignment as TrailAssignment!
+# SYNC: 10.1.21 25ebf765d
 # DIVERGES: `p` is a signed location, 1-based with `gTop` the last cell in use, so upstream's
 # `p < LD->mark_bar || p >= lBase` is `p <= ld.mark_bar` (a slot is negative, S13LV1; as `_bind_const!`). The old value is saved in a cell allocated at `gTop`
 # (`allocGlobalCells!`): the caller ensured the room (`ensureGlobalSpace`), as upstream's assert
@@ -177,6 +178,8 @@ function TrailAssignment!(ld::PL_local_data{T}, p::Int)::Nothing where {T}
         ld.gstack[old] = _loc_word(ld, p)           # save the old value on the global
         _trail_push!(ld, _trail_loc_addr(p))        # (tTop++)->address = p
         _trail_push!(ld, tagTrailPtr(old))          # (tTop++)->address = tagTrailPtr(old)
+    elseif p <= ld.gen_bar                          # old generation (V10.1.21)
+        gen_remember(ld, p)
     end
     return nothing
 end
@@ -354,6 +357,8 @@ end
 # `argFrameP(FR, TRIE_ARGS+i)`, i = 0..3) live in four GLOBAL cells, made by T_TRIE_GEN2/3; the frame slot `TRIE_ARGS+i` holds a
 # reference to cell `i`. Upstream trails the frame cells themselves (`TrailAssignment`); a slot of the kernel is not trailed, a
 # global cell is (`TrailAssignment!`). The cells are older than every T_TRY_* choice point of the clause.
+# A collection may make them old while the clause runs, so a store of a compound into one is `gen_assign` (V10.1.21; upstream's
+# cells are on the local stack, which has no old part); the offset, an id and `[]` point to nothing and are stored as they are.
 "The global cell of the trie state word `i` (0: TrieTermP, 1: TrieOffset, 2: TrieArgStackP, 3: TrieSavedP) of frame `fr`."
 Base.@constprop :none @inline _trie_state_cell(
     ld::PL_local_data, @nospecialize(fr::Int), @nospecialize(i::Int)
@@ -367,6 +372,9 @@ Base.@constprop :none @inline _trie_state_cell(
     ld.gstack[_trie_state_cell(ld, fr, 1)] = w
     return nothing
 end
+
+# NOT PORTED: `DbgPrintInstruction` (pl-wam.c, `#ifdef O_DEBUG`), the trace of `MSG_VMI`. `NO_VMI(I_FOPEN)` (pl-vmi.c) is inside `#if 0`:
+# I_FCALLDETVA and I_FCALLDET<N> call `vmi_fopen` themselves, as here.
 
 # PORT: pl-vmi.c TrieVarP as _trie_var_slot
 # DIVERGES: the slot's index in `ld.slots`, upstream's `Word` (`argFrameP(FR, TRIE_VAR_OFFSET-1+n)`); its location is the
@@ -465,7 +473,7 @@ Base.@constprop :none function _trie_push_argp!(
     ld.gstack[a + 2] = ld.gstack[_trie_state_cell(ld, fr, 1)]   # _astack[2] = *TrieOffset
     s = _trie_state_cell(ld, fr, 2)
     ld.gstack[a + 3] = ld.gstack[s]                 # _astack[3] = *TrieArgStackP
-    ld.gstack[s] = consPtr(a, TAG_COMPOUND | STG_GLOBAL)    # *TrieArgStackP = consCompound(_astack)
+    gen_assign(ld, s, consPtr(a, TAG_COMPOUND | STG_GLOBAL))    # *TrieArgStackP = consCompound(_astack)
     return nothing
 end
 
@@ -477,9 +485,9 @@ Base.@constprop :none function _trie_pop_argp!(
     s = _trie_state_cell(ld, fr, 2)
     a = valPtr(ld.gstack[s])                        # _astack = valPtr(*TrieArgStackP)
     @assert ld.gstack[a] == _functor_targp3(ld) "TriePopArgP: no '\$targp'/3 cell"
-    ld.gstack[_trie_state_cell(ld, fr, 0)] = ld.gstack[a + 1]  # *TrieTermP = _astack[1]
+    gen_assign(ld, _trie_state_cell(ld, fr, 0), ld.gstack[a + 1])  # *TrieTermP = _astack[1]
     ld.gstack[_trie_state_cell(ld, fr, 1)] = ld.gstack[a + 2]  # *TrieOffset = _astack[2]
-    ld.gstack[s] = ld.gstack[a + 3]                 # *TrieArgStackP = _astack[3]
+    gen_assign(ld, s, ld.gstack[a + 3])             # *TrieArgStackP = _astack[3]
     return nothing
 end
 
@@ -498,7 +506,7 @@ Base.@constprop :none function _trie_unwind_argp!(
             @assert ld.gstack[as] == targp "UnwindTrieArgP: no '\$targp'/3 cell"
             as = valPtr(ld.gstack[as + 3])
         end
-        ld.gstack[_trie_state_cell(ld, fr, 0)] = ld.gstack[as + 1]     # *TrieTermP = _as[1]
+        gen_assign(ld, _trie_state_cell(ld, fr, 0), ld.gstack[as + 1])     # *TrieTermP = _as[1]
         ld.gstack[s] = ld.atom_nil_w                # *TrieArgStackP = ATOM_nil
     end
     return nothing
@@ -1127,6 +1135,44 @@ function leaveFrame(ld::PL_local_data{T}, fr::Int)::Nothing where {T}
     return nothing
 end
 
+# Helpers for the VM instructions (pl-wam.c). They do the work; the instruction does the control transfer.
+# PORT: pl-wam.c put_bound_var
+# SYNC: 11.1.0 af9e2e7e
+# DIVERGES: it moves WORDS to where `argp` points: into an argument slot (`_slot_link!`, L1b C6a), into a global cell (`_cell_link!`, L1c).
+"""
+Store the value of the variable at `voffset` of frame `fr` where `argp` points, for `B_VAR<N>` (pl-wam.c). False, writing nothing, if the
+variable is unbound and must be globalised.
+"""
+@inline function put_bound_var(
+    ld::PL_local_data{T}, fr::Int, voffset::Int, argp::argp_t{T}
+)::Bool where {T}
+    i = varFrameP(ld.frames[fr].base, voffset) + 1  # Word p = varFrameP(fr, voffset)
+    isVar(ld.slots[i]) && return false              # if ( unlikely(isVar(*p)) )
+    if argp.form == ARGP_SLOT                       # *argp = linkValI(p)
+        _slot_link!(ld, argp.pos + 1, i)
+    elseif argp.form == ARGP_GLOBAL
+        _cell_link!(ld, argp.pos, i)
+    else
+        error("put_bound_var: read mode never writes into the caller's term")
+    end
+    return true
+end
+
+# PORT: pl-wam.c open_call_frame
+# SYNC: 11.1.0 af9e2e7e
+# DIVERGES: the foreign context is a word of its own (NF1: upstream's `clause` word, see `localFrame`), cleared with it.
+"Fill the slots of the new frame `nfr` common to all calls; the caller makes `nfr` the current frame (pl-wam.c)."
+@inline function open_call_frame(
+    nfr::localFrame{T}, fr::Int, def::Definition{T}, pc::Code{T}
+)::Nothing where {T}
+    nfr.parent = fr
+    setFramePredicate(nfr, def)                     # TBD
+    nfr.programPointer = pc                         # save PC in child
+    nfr.clause = nothing                            # for save atom-gc
+    nfr.fctx = UInt(0)
+    return nothing
+end
+
 # PORT: pl-wam.c unify_finished
 # DIVERGES: the reason's atom is written out per reason (upstream's `reason_decls[]`).
 # `PL_unify_term` with `PL_FUNCTOR, f, PL_TERM, exception_bin` is two steps on the cells (f3b-5b):
@@ -1554,6 +1600,9 @@ function m_qualify_argument(
                 w = aw                              # p = ap
                 depth -= 1
                 if depth == 0 && !is_acyclic_cells(ld, ap)  # if ( --depth == 0 && !is_acyclic(p) )
+                    # PL_error() uses the local stack (SYNC: 11.1.0 af9e2e7e)
+                    af = ld.frames[fr]
+                    setLTop!(ld, argFrameP(af.base, (af.predicate::Definition{T}).arity))
                     t = pushWordAsTermRef(ld, (ak, aw, ap))  # term_t t = pushWordAsTermRef(p)
                     PL_error(ld, ERR_TYPE, mk_sym(T, :acyclic_term), t)
                     popTermRef(ld)
@@ -1638,7 +1687,11 @@ end
 # no Prolog, and the next call sets every field again. A `YIELD_PTR` context (a query closed while it holds a yield, S13DIVWAM)
 # is the word without its tag, as upstream's.
 # Since NF4 the `a1, a2, …` convention's `CALL_FCUTTED` runs (`_fcall_ndet` with every argument 0).
-"Call the non-deterministic foreign predicate of frame `fr` once more, with `FRG_CUTTED` (pl-wam.c)."
+# SYNC: 11.1.0 af9e2e7e: it clears the context itself, so the frame is not discarded again, e.g., when the debugger handles the redo port
+# of a foreign predicate and an exception unwinds the frame.
+"""
+Call the non-deterministic foreign predicate of frame `fr` once more, with `FRG_CUTTED`, after which its context is invalid (pl-wam.c).
+"""
 function discardForeignFrame(ld::PL_local_data{T}, fr::Int)::Nothing where {T}
     f = ld.frames[fr]
     def = f.predicate::Definition{T}
@@ -1666,6 +1719,7 @@ function discardForeignFrame(ld::PL_local_data{T}, fr::Int)::Nothing where {T}
         _fcall_ndet(func, ld, 0, context)           # CALL_FCUTTED(argc, function, &context)
     end
     PL_close_foreign_frame(ld, fid)
+    f.fctx = UInt(0)                                # fr->clause = NULL
     return nothing
 end
 
@@ -1677,10 +1731,7 @@ function discardFrame(ld::PL_local_data{T}, fr::Int)::Nothing where {T}
     f = ld.frames[fr]
     def = f.predicate::Definition{T}
     if (def.flags & P_FOREIGN) != 0
-        if f.fctx != 0
-            discardForeignFrame(ld, fr)
-            f.fctx = UInt(0)                        # fr->clause = NULL
-        end
+        f.fctx != 0 && discardForeignFrame(ld, fr)  # if ( fr->clause )
     else
         f.clause = nothing              # leaveDefinition() may destroy clauses (no more)
         # leaveDefinition(def): (void)0 upstream
@@ -1838,8 +1889,8 @@ function chp_chars(gd::PL_global_data{T}, ld::PL_local_data{T}, ch::Int)::String
 end
 
 # PORT: pl-wam.c dbgRedoFrame
-# DIVERGES: a frame is an index, `NULL` is 0. The `DEBUG(MSG_TRACE_REDO, ...)` output is left out (no debug-message channel keyed by
-# topic). `cht` is not read, as upstream's.
+# DIVERGES: a frame is an index, `NULL` is 0. The `DEBUG(MSG_TRACE_REDO, ...)` output is left out (void without
+# O_DEBUG). `cht` is not read, as upstream's.
 """
     dbgRedoFrame(ld, fr, cht) -> frame index, or 0
 
@@ -2296,6 +2347,25 @@ macro FASTCOND_FAILED()
     )
 end
 
+# PORT: pl-vmi.c A_VAR_TAGGED_INT
+# SYNC: 11.1.0 af9e2e7e
+# DIVERGES: on the words (`_deref_loc`); the pool of numbers grows by itself, so there is no test for a full stack.
+"Push the variable at `offset` and go to the next instruction if it is a tagged integer (pl-vmi.c); else fall through."
+macro A_VAR_TAGGED_INT(offset)
+    return esc(
+        quote
+            avt_i = varFrameP(ld.frames[FR].base, $offset) + 1      # Word _p = varFrameP(FR, offset)
+            avt_k, avt_w, _ = _deref_loc(ld, -avt_i)                # deRef(_p)
+            if avt_k == DU_VALUE && isTaggedIntW(avt_w)
+                avt_n = _number_alloc!(ld)          # Number _n = LD->arith.stack.top++
+                avt_n.i = valInt(avt_w)
+                avt_n.type = V_INTEGER
+                @goto next_instruction
+            end
+        end
+    )
+end
+
 # PORT: pl-vmi.c TYPE_TEST
 # DIVERGES: a macro over the run loop's locals, as upstream's (the `O_DEBUGGER` form, pl-vmi.c:3256-3265
 # at 18168e629eab, VMIB1): `functor` is the predicate's name as a `Symbol` (arity 1), handed to the helper
@@ -2371,8 +2441,7 @@ end
 # collection moves the global cells; the slots of the local stack stay where they are, so upstream's `k = varFrameP(FR, …)` onchanges
 # (B_FIRSTVAR, B_UNIFY_FIRSTVAR, B_UNIFY_FC) have nothing to redo here: their slot is computed after the call or stays valid. `ARGP` is
 # reloaded by LOAD_REGISTERS. In an outlined T_* body (T27) the reloaded registers are the function's own: the trie VMIs keep `ARGP` in
-# the local frame. FAKE_GC (pl-vmi.c:238-251, a debugging macro with no user at the pin) is not wired: `gc_force` at the ALLOW_GC sites is
-# its model (G1-D lists it).
+# the local frame. FAKE_GC (pl-vmi.c:238-251, a debugging macro without a user) is `gc_force` at the ALLOW_GC sites.
 "Make room for `n` global cells, letting the stack collector run first; on failure the overflow is raised and the VM throws (pl-vmi.c)."
 macro ENSURE_GLOBAL_SPACE(n, site, onchange...)
     return esc(
@@ -2492,7 +2561,7 @@ end
         tf_ap = allocGlobalCells!(ld, 1 + tf_ar)    # ap = gTop; gTop += 1+arity
         tf_c = consPtr(tf_ap, TAG_COMPOUND | STG_GLOBAL)   # c = consCompound(ap)
         _trie_push_argp!(ld, FR)                    # TriePushArgP()
-        ld.gstack[_trie_state_cell(ld, FR, 0)] = tf_c      # *TrieTermP = c
+        gen_assign(ld, _trie_state_cell(ld, FR, 0), tf_c)  # *TrieTermP = c
         ld.gstack[_trie_state_cell(ld, FR, 1)] = consInt(1)   # *TrieOffset = consInt(1)
         ld.gstack[tf_ap] = tf_f                     # *ap++ = f; the arguments are unbound (allocGlobalCells!)
         bindConst(ld, tf_p, tf_c)                   # bindConst(p, c)
@@ -2508,7 +2577,7 @@ end
                 end
             )
             _trie_push_argp!(ld, FR)                # TriePushArgP()
-            ld.gstack[_trie_state_cell(ld, FR, 0)] = tf_w      # *TrieTermP = *p
+            gen_assign(ld, _trie_state_cell(ld, FR, 0), tf_w)  # *TrieTermP = *p
             ld.gstack[_trie_state_cell(ld, FR, 1)] = consInt(1)   # *TrieOffset = consInt(1)
             return _TS_NEXT                     # (next_instruction)
         end
@@ -2586,7 +2655,7 @@ end
         ta_tuple = consPtr(ta_gp + 2, TAG_COMPOUND | STG_GLOBAL)   # tuple = consCompound(&gp[2])
         _bind_const!(ld, -ta_v, ta_tuple)            # Trail(vp, tuple)
         _trie_push_argp!(ld, FR)                    # TriePushArgP()
-        ld.gstack[_trie_state_cell(ld, FR, 0)] = ta_tuple  # *TrieTermP = tuple
+        gen_assign(ld, _trie_state_cell(ld, FR, 0), ta_tuple)  # *TrieTermP = tuple
         ld.gstack[_trie_state_cell(ld, FR, 1)] = consInt(3)   # *TrieOffset = consInt(3)
         ta_k, _, ta_p = _deref_loc(ld, ta_gp + 3)   # deRef2(&gp[3], p)
         ta_k == DU_CELL && _bind_const!(ld, ta_p, makeRefG(ta_gp + 1))   # if ( isVar(*p) ) Trail(p, makeRefG(&gp[1]))
@@ -2827,6 +2896,16 @@ end
     @nospecialize(PC::Int)
 )::Int where {T}
     aa_top = ld.arith_top                               # argvArithStack(2) + 1
+    aa_a0 = ld.arith_numbers[aa_top - 1]                # argv[0]
+    aa_a1 = ld.arith_numbers[aa_top]                    # argv[1]
+    if aa_a0.type === V_INTEGER && aa_a1.type === V_INTEGER     # (SYNC: 11.1.0 af9e2e7e)
+        aa_v, aa_ovf = Base.Checked.add_with_overflow(aa_a0.i, aa_a1.i)
+        if !aa_ovf
+            aa_a0.i = aa_v                              # replace the two ints by the sum
+            ld.arith_top = aa_top - 1
+            return _TS_NEXT                             # (next_instruction)
+        end
+    end
     @SAVE_REGISTERS(QID)
     aa_r = _number_alloc!(ld)                           # number r
     aa_rc = pl_ar_add(ld, ld.arith_numbers[aa_top], ld.arith_numbers[aa_top - 1], aa_r)
@@ -2851,6 +2930,16 @@ end
     @nospecialize(PC::Int)
 )::Int where {T}
     am_top = ld.arith_top                               # argvArithStack(2) + 1
+    am_a0 = ld.arith_numbers[am_top - 1]                # argv[0]
+    am_a1 = ld.arith_numbers[am_top]                    # argv[1]
+    if am_a0.type === V_INTEGER && am_a1.type === V_INTEGER     # (SYNC: 11.1.0 af9e2e7e)
+        am_v, am_ovf = Base.Checked.mul_with_overflow(am_a0.i, am_a1.i)
+        if !am_ovf
+            am_a0.i = am_v                              # replace the two ints by the product
+            ld.arith_top = am_top - 1
+            return _TS_NEXT                             # (next_instruction)
+        end
+    end
     @SAVE_REGISTERS(QID)
     am_r = _number_alloc!(ld)                           # number r
     am_rc = ar_mul(ld, ld.arith_numbers[am_top], ld.arith_numbers[am_top - 1], am_r)
@@ -2872,6 +2961,7 @@ end
     ac_top = ld.arith_top                               # argvArithStack(2) + 1
     ac_n1 = ld.arith_numbers[ac_top - 1]                # Number n1 = argvArithStack(2)
     ac_n2 = ld.arith_numbers[ac_top]                    # Number n2 = n1 + 1
+    # (11.1.0 leaves the instruction here for two ints, without `a_cmp_out`; the steps are the same ones)
     if ac_n1.type === V_INTEGER && ac_n2.type === V_INTEGER
         ac_i1 = ac_n1.i
         ac_i2 = ac_n2.i
@@ -2939,6 +3029,53 @@ end
     return _TS_BODY_FAILED                              # BODY_FAILED
 end
 
+# PORT: pl-vmi.c CMP_SMALLINT
+# DIVERGES: a function that answers the comparison; the caller takes `NEXT_INSTRUCTION` or `FASTCOND_FAILED`.
+"Whether `i1 <cmp> i2` holds, `cmp` one of `LT`, `GT`, `LE`, `GE`, `NE`, `EQ` (pl-vmi.c)."
+@inline function CMP_SMALLINT(cmp::Int, i1::Int64, i2::Int64)::Bool
+    cmp == LT && return i1 < i2
+    cmp == GT && return i1 > i2
+    cmp == LE && return i1 <= i2
+    cmp == GE && return i1 >= i2
+    cmp == NE && return i1 != i2
+    return i1 == i2                                     # EQ
+end
+
+# ORIGINAL (AR1's form): the work of pl-vmi.c a_cmp_slow between `SAVE_REGISTERS` and `LOAD_REGISTERS`, outlined; the label steps `PC`.
+"The comparison of `A_CMP_VV` (`isvv`) or `A_CMP_VI` at `PC` through `compareNumbers`; false also with the error raised (a_cmp_slow)."
+@noinline Base.@constprop :none function _vmi_a_cmp_slow!(
+    ld::PL_local_data{T},
+    @nospecialize(QID::Int),
+    @nospecialize(FR::Int),
+    ARGP::argp_t{T},
+    @nospecialize(PCc::Vector{code}),
+    PCl::Vector{T},
+    @nospecialize(PC::Int),
+    @nospecialize(isvv::Bool)
+)::Bool where {T}
+    acs_cmp = Int(PCc[PC])
+    acs_v1 = Int(PCc[PC + 1])
+    acs_a2 = PCc[PC + 2]
+    acs_base = ld.frames[FR].base
+    acs_rc = false
+    @SAVE_REGISTERS(QID)
+    acs_fid = PL_open_foreign_frame(ld)
+    if acs_fid != 0
+        acs_t1 = varFrameP(acs_base, acs_v1)            # consTermRef(varFrameP(FR, PC[1]))
+        if isvv
+            acs_t2 = varFrameP(acs_base, Int(acs_a2))
+            acs_rc = true
+        else
+            acs_t2 = PL_new_term_ref(ld)
+            acs_rc = acs_t2 != 0 && PL_put_int64(ld, acs_t2, reinterpret(Int64, acs_a2))
+        end
+        acs_rc = acs_rc && compareNumbers(ld, acs_t1, acs_t2, acs_cmp)
+        PL_close_foreign_frame(ld, acs_fid)
+    end
+    @LOAD_REGISTERS(QID)
+    return acs_rc
+end
+
 # ORIGINAL (AR1): pl-vmi.c A_FIRSTVAR_IS (:4352-4370 at 18168e62), outlined; `afv_slot` is the operand, read by the label.
 "The body of `A_FIRSTVAR_IS`: the slot `afv_slot` gets the number on top of the arithmetic stack; a `_TS_*` status."
 @noinline Base.@constprop :none function _vmi_a_firstvar_is!(
@@ -2948,6 +3085,15 @@ end
     @nospecialize(ar_femode::Int)
 )::Int where {T}
     afv_n = ld.arith_numbers[ld.arith_top]              # Number n = argvArithStack(1)
+    if _holds_payload(T, Int64) && afv_n.type === V_INTEGER     # Speedup the 99% case a bit (SYNC: 11.1.0 af9e2e7e)
+        afv_c = consInt(afv_n.i)
+        if valInt(afv_c) == afv_n.i
+            _number_free!(ld, 1)                        # pop an int: nothing to clear
+            fegetround() != ar_femode && fesetround(ar_femode)  # AR_END()
+            ld.slots[varFrameP(ld.frames[FR].base, afv_slot) + 1] = afv_c   # *varFrameP(FR, *PC++) = w
+            return _TS_NEXT                             # (next_instruction)
+        end
+    end
     afv_w = put_number(T, afv_n)                        # put_number(&w, n)
     _number_free!(ld, 1)                                # popArgvArithStack(1)
     fegetround() != ar_femode && fesetround(ar_femode)  # AR_END()
@@ -3432,10 +3578,13 @@ end
         PCc = br_exit.codes
         PCl = br_exit.literals
         PC = br_exit.pc
+        br_cq = ld.queries[ld.query]
+        br_cq.next_environment = ld.lTop                            # LD->query->next_environment = lTop
         ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 1), ph)
         @SAVE_REGISTERS(QID)
         resumeAfterException(ld, true, bt_outofstack)
         @LOAD_REGISTERS(QID)
+        br_cq.next_environment = 0                                  # LD->query->next_environment = NULL
         @goto I_CALL1
     end
     QF = QueryFromQid(ld, QID)                      # may be shifted
@@ -4182,6 +4331,8 @@ end
         stg_w == stg_fail && @goto deep_backtrack   # if ( dbref == ATOM_fail ) FRAME_FAILED
         trie_maybe_discard_nodes(gd, stg_tr, ld)
         tc_cref = _trie_clause_cref(gd, stg_tr, stg_w)::ClauseRef{T}   # cref = clause_clref(dbref)
+    elseif !is_trie_clause(gd, stg_cl)              # } else if ( !is_trie_clause(cl) )
+        @goto trie_gen_type_error
     else
         tc_cref = ClauseRef{T}(nothing, word(0), stg_cl, nothing)  # a clause reference argument: a reference of its own
     end
@@ -4309,6 +4460,7 @@ const VMI_RUN = (
     :H_ATOM, :H_SMALLINT, :H_NIL, :H_FLOAT, :H_MPZ, :H_MPQ, :H_STRING, :H_VOID, :H_VOID_N,
     :H_VAR,
     :H_FIRSTVAR, :H_FUNCTOR, :H_RFUNCTOR, :H_LIST, :H_RLIST, :H_POP, :H_LIST_FF, :B_ATOM,
+    :H_PTRINT, :B_PTRINT, :T_TRY_PTRINT, :T_PTRINT,  # S13PTRINT
     :B_SMALLINT, :B_NIL, :B_FLOAT, :B_MPZ, :B_MPQ, :B_STRING, :B_ARGVAR, :B_VAR0, :B_VAR1,
     :B_VAR2,
     :B_VAR, :B_ARGFIRSTVAR, :B_FIRSTVAR, :B_VOID, :B_FUNCTOR, :B_RFUNCTOR, :B_LIST,
@@ -4326,7 +4478,8 @@ const VMI_RUN = (
     :A_VAR0,
     :A_VAR1, :A_VAR2, :A_FUNC0, :A_FUNC1, :A_FUNC2, :A_FUNC, :A_ROUNDTOWARDS_A,
     :A_ROUNDTOWARDS_V,
-    :A_ADD, :A_MUL, :A_LT, :A_LE, :A_GT, :A_GE, :A_EQ, :A_NE, :A_IS, :A_FIRSTVAR_IS,
+    :A_ADD, :A_MUL, :A_LT, :A_LE, :A_GT, :A_GE, :A_EQ, :A_NE, :A_CMP_VV, :A_CMP_VI, :A_IS,
+    :A_FIRSTVAR_IS,
     :B_UNIFY_FIRSTVAR, :B_UNIFY_VAR, :B_UNIFY_EXIT, :B_UNIFY_FF,
     :B_UNIFY_VF, :B_UNIFY_FV, :B_UNIFY_VV, :B_UNIFY_FC, :B_UNIFY_VC, :B_EQ_VV, :B_EQ_VC,
     :B_NEQ_VV, :B_NEQ_VC, :C_VAR, :I_FAIL, :I_TRUE, :C_JMP, :C_OR, :C_VAR_N,
@@ -4390,10 +4543,12 @@ end
 
 # PORT: pl-wam.c destroyLocalDefinition
 # (pl-wam.c:1690-1703 at the pin; THR-T14)
-# DIVERGES: the database `gd` is an argument; `destroyDefinition(local)` is its part that applies to a localised instance: the instance leaves the dirty
-# list when registered, its clause list is emptied and the references drop (the memory is the garbage collector's; the rest of `destroyDefinition` belongs to predicates with clause GC state).
-# `ld` is the running engine (`GET_LD` in `unregister_atom`), trailing and `nothing` from `cleanupLocalDefinitions` (see `freeClause!`).
-"Remove the instance of the thread `tid` of the thread-local predicate `def` and destroy it (pl-wam.c)."
+# DIVERGES: the database `gd` and the running engine `ld` are arguments (`GET_LD` of the functions called). The instance's `events` is the list of `def`
+# itself (`*local = *def`): the predicate keeps it, so it is not freed with the instance.
+"""
+Remove the instance of the thread `tid` of the thread-local predicate `def` and destroy it (pl-wam.c). Its clauses, and the references of an
+index inside a list that linger, are left to clause GC: `destroyDefinition!` registers the instance as dirty.
+"""
 function destroyLocalDefinition(
     gd::PL_global_data{T}, def::Definition{T}, tid::Integer,
     ld::Union{Nothing, PL_local_data{T}}=nothing
@@ -4406,33 +4561,8 @@ function destroyLocalDefinition(
     ld0 = block[tid - bs + 1]
     block[tid - bs + 1] = nothing
     if ld0 !== nothing
-        (ld0.flags & P_DIRTYREG) != 0 && unregisterDirtyDefinition!(gd, ld0)
-        if ld0.module_ != 0         # destroyDefinition(local): its size, and its clauses' (removeClausesPredicate)
-            memory = SIZEOF_DEFINITION
-            c = ld0.impl_clauses.first_clause
-            while c !== nothing
-                cl = c.clause::Clause{T}
-                clsize = 8 * (sizeofClause(length(cl.codes)) + SIZEOF_CREF_CLAUSE)
-                if (cl.flags & CL_ERASED) == 0
-                    memory += clsize
-                else
-                    ATOMIC_SUB(gd, Val(:clauses_erased_size), clsize)
-                end
-                ATOMIC_SUB(gd, Val(:statistics_codes), length(cl.codes))    # unallocClause
-                c = c.next
-            end
-            ATOMIC_SUB(gd.modules[ld0.module_], Val(:code_size), memory)
-        end
-        cref = ld0.impl_clauses.first_clause
-        while cref !== nothing                   # removeClausesPredicate, then release_clause
-            freeClause!(gd, cref.clause::Clause{T}, ld)
-            cref = cref.next
-        end
-        ld0.impl_clauses.first_clause = nothing
-        ld0.impl_clauses.last_clause = nothing
-        ld0.impl_clauses.number_of_clauses = UInt32(0)
-        ld0.impl_clauses.number_of_rules = UInt32(0)
-        ld0.impl_clauses.erased_clauses = UInt(0)
+        ld0.events === def.events && (ld0.events = nothing)
+        destroyDefinition!(gd, ld0, ld)
     end
     return nothing
 end
@@ -4441,12 +4571,15 @@ end
 # (pl-wam.c:1706-1717 at the pin; THR-T14)
 # DIVERGES: the database `gd` and the local data `ld` are arguments (`DECL_LD`); there is one branch, the one the pin builds (`O_ENGINES`).
 # Since THR-T15 `setThreadLocalDefinition!` makes the vector for every thread-local predicate, so the test is upstream's `ison(def, P_THREAD_LOCAL)`
-# alone (THR-T14 guarded on `def.local_ !== nothing` while the switch was pending). `MEMORY_ACQUIRE` is the acquire of the block read.
+# alone (THR-T14 guarded on `def.local_ !== nothing` while the switch was pending).
 "The calling thread's definition of `def`: its own instance when `def` is thread-local, else `def` (pl-wam.c)."
 function getLocalProcDefinition(
     gd::PL_global_data{T}, ld::PL_local_data{T}, def::Definition{T}
 )::Definition{T} where {T}
-    (def.flags & P_THREAD_LOCAL) != 0 && return localDefinition(gd, ld, def)
+    if (def.flags & P_THREAD_LOCAL) != 0
+        MEMORY_ACQUIRE()                                # sync with setThreadLocalDefinition!
+        return localDefinition(gd, ld, def)
+    end
     return def
 end
 
@@ -5032,7 +5165,7 @@ function PL_query_data(ld::PL_local_data, qid::Int, offset::Integer)
 end
 
 # PORT: pl-wam.c dbg_except_start_tracer
-# DIVERGES: the `DEBUG(MSG_STACK_OVERFLOW, ...)` line is left out (no debug-message switch); `LD->critical` is `ld.critical`
+# DIVERGES: the `DEBUG(MSG_STACK_OVERFLOW, ...)` line is left out (void without O_DEBUG); `LD->critical` is `ld.critical`
 # (`startCritical`/`endCritical` would also test pending signals: upstream only counts, so the field is). `trace_if_space`
 # is src/pl-trace.jl's. Its caller is `b_throw_unwind_debug` in the run loop (pl-vmi.c:5196).
 "Before the tracer shows an uncaught exception: collect and trim, and start the tracer when there is room; true when it started (pl-wam.c)."
@@ -5129,7 +5262,7 @@ function put_call_goal(
     if arity > 0
         NFR = ld.queries[ld.query].next_environment     # LocalFrame NFR = LD->query->next_environment
         ap = argFrameP(NFR, 0)                          # Word ap = argFrameP(NFR, 0)
-        fw = lookupFunctorDef(ld.functors, _atom_word!(ld, def.name), arity)
+        fw = lookupVolatileFunctor(ld, _atom_word!(ld, def.name), arity)
         gt = _alloc_compound!(ld, fw, arity)            # Word gt = allocGlobal(fd->arity+1); *gp++ = fd->functor
         for i in 0:(arity - 1)
             unify_gl(ld, gt + 1 + i, ap + i, false)     # unify_gl(gp++, ap++, false)
@@ -5229,7 +5362,7 @@ function put_vm_call(
         g = argFrameP(NFR, 0)                           # term_t g = consTermRef(argFrameP(NFR, 0))
         return (PL_cons_functor_v(ld, t, call1, g), 0)
     elseif op == I_CALLN                                # call(call(G, ...))
-        extra = Int(codes[PC + 1])
+        extra = codes[PC + 1] % Int
         cf = _vm_functor(ld, :call, 1 + extra)          # PL_new_functor(ATOM_call, 1+extra)
         NFR = ld.queries[ld.query].next_environment
         g = argFrameP(NFR, 0)
@@ -5340,6 +5473,20 @@ function put_vm_call(
             PL_cons_functor_v(ld, t, ftor, av) &&
             PL_cons_functor_v(ld, t, call1, t)
         return (rc, 2)
+    elseif op == A_CMP_VV || op == A_CMP_VI             # call(A <cmp> B)
+        gt = allocGlobalCells!(ld, 3 + 2)
+        A = varFrameP(base, Int(codes[PC + 2]))
+        ld.gstack[gt] = _vm_functor(ld, cmpFunctor(Int(codes[PC + 1])), 2)
+        unify_gl(ld, gt + 1, A, has_firstvar)
+        if op == A_CMP_VV
+            unify_gl(ld, gt + 2, varFrameP(base, Int(codes[PC + 3])), has_firstvar)
+        else
+            ld.gstack[gt + 2] = consInt(reinterpret(Int64, codes[PC + 3]))
+        end
+        ld.gstack[gt + 3] = call1
+        ld.gstack[gt + 4] = consPtr(gt, TAG_COMPOUND | STG_GLOBAL)
+        ld.slots[t + 1] = consPtr(gt + 3, TAG_COMPOUND | STG_GLOBAL)
+        return (true, 0)
     elseif op == A_IS
         val = argvArithStack(ld, 1)
         NFR = ld.queries[ld.query].next_environment
@@ -5516,8 +5663,9 @@ end
 # PORT: pl-wam.c grow_trail_ptr
 # DIVERGES: the trail is a vector that grows on demand (`_trail_push!`), so no trail space is ever missing; this keeps upstream's
 # order — make room (`ensureGlobalSpace`, which may collect and so move the cell, hence the position rides a temporary handle) —
-# and trails the location `p`: a global cell, or (negative, S13LV2) a slot, which no collection moves. No caller yet: `Trail!`'s sites push
-# directly.
+# and trails the location `p`: a global cell, or (negative, S13LV2) a slot, which no collection moves. No caller: upstream's is
+# `trail_ptr` (pl-wam.h:102), whose test `hasTrailSpace(1)` the vector's growth stands in for (`AttVar` cells, src/pl-attvar.jl); the
+# limit of the trail is checked at the next call (`depart_or_retry_continue`, (2)).
 "Trail the location `p` after the trail was found full: make room, then push its address (pl-wam.c)."
 function grow_trail_ptr(ld::PL_local_data, p::Int)::Bool
     p > 0 && PushPtr!(ld, p)                            # PushPtr(p)
@@ -5653,8 +5801,8 @@ const FUNCTOR_error2 = builtin_functor("error", 2)
 const FUNCTOR_resource_error1 = builtin_functor("resource_error", 1)
 
 # PORT: pl-wam.c exception_hook
-# DIVERGES: `fr` and `catchfr_ref` are frame INDICES (0 for none, -1 for "caught in C"); `PROCEDURE_exception_hook5` is looked up
-# each call (`prolog:prolog_exception_hook/5`, pl-ext.c:383), upstream caches it; `LD->exception.in_hook` and `fr_rewritten` are
+# DIVERGES: `fr` and `catchfr_ref` are frame INDICES (0 for none, -1 for "caught in C"); `PROCEDURE_exception_hook5` is
+# `gd.procedures_exception_hook5`; `LD->exception.in_hook` and `fr_rewritten` are
 # `ld.exception_in_hook` and `ld.exception_fr_rewritten`; `wstate.flags |= ...` makes a new immutable `wakeup_state`; `debugstatus`
 # is the `debugstatus_*` fields. `PL_warning` is `PL_warningX`. Called from b_throw's rewrite loop (pl-vmi.c:4996-5043, `@label b_throw`; wired by the WAM2D piece).
 "Run `prolog:prolog_exception_hook/5` for the exception pending; true when it raised a (rewritten) exception to use instead (pl-wam.c)."
@@ -5662,9 +5810,7 @@ function exception_hook(
     ld::PL_local_data{T}, pqid::Int, fr::Int, catchfr_ref::Int
 )::Bool where {T}
     gd = _query_gd(ld)
-    proc = lookupProcedure(
-        mk_sym(T, :prolog_exception_hook), 5, lookupModule(gd, mk_sym(T, :prolog))
-    )                                                   # PROCEDURE_exception_hook5
+    proc = gd.procedures_exception_hook5                # PROCEDURE_exception_hook5, made by initBuildIns! (pl-ext.c:383-384)
 
     if proc.definition.impl_clauses.first_clause !== nothing
         if !ld.exception_in_hook
@@ -5806,9 +5952,20 @@ end
     return Base.invokelatest(PL_next_solution_guarded, gd, ld, qid, except)::Int
 end
 
-# A Julia exception left query `qid` mid-step: close it as `PL_close_query` would, first dropping the
-# foreign frames the step left open above it (decision 1).
+# A Julia exception left query `qid` mid-step: close it as `PL_close_query` would (`_close_abandoned!`). An exception that cut a
+# step in the middle can leave stacks this cannot walk (a collection has the trail in its own form): what closing the query raises then says
+# nothing about the cause and must not take its place, so the first exception is the one that comes out (S13FIXD3B: a `BoundsError` of
+# `_untrail!` hid the collector's report). The query stays open, and the handlers of the queries around it see that and leave it alone.
 function _abandon_query(ld::PL_local_data{T}, qid::Int)::Nothing where {T}
+    try
+        _close_abandoned!(ld, qid)
+    catch
+    end
+    return nothing
+end
+
+# ORIGINAL: the work of `_abandon_query`: the foreign frames the step left open above the query are dropped first (decision 1).
+function _close_abandoned!(ld::PL_local_data{T}, qid::Int)::Nothing where {T}
     qf = QueryFromQid(ld, qid)
     (qf == 0 || ld.query != qf) && return nothing
     q = ld.queries[qf]
@@ -5841,7 +5998,7 @@ const FOREACH_VMH = Tuple(
     Symbol.(
         split(
             """
-wakeup retry h_const bvar_cont bvar_globalise unify_var_cont debug_equals2 debug_eq_vv debug_neq_vv arg3_fast
+wakeup retry h_const bvar_globalise unify_var_cont debug_equals2 debug_eq_vv debug_neq_vv arg3_fast
 arg3_slow i_enter_alerted normal_call normal_call_grow depart_or_retry_continue depart_alerted i_exit_alerted
 exit_continue exit_det_error exit_watched exit_profile exit_checking_wakeup tcall_watched c_lcut_cont c_cut
 debug_pred1 a_var_n common_an a_cmp_out a_cmp_slow I_FEXITDET foreign_redo foreign_resume I_FEXITNDET b_throw
@@ -5864,10 +6021,8 @@ debug_redo_continue debug_cut_call_continue debug_cut_exit_continue debug_resume
 # named for the helper (`FOREACH_VMH`, pl-wam.c:3500, generates `struct helper_args_<Name>`: no struct here;
 # a helper still receives its arguments, row b08 of test/core_lang/test_colon_body_swipl.jl: `I_CALLM`'s `mc_mi` reaches
 # `mcall_cont` and the context of `qm:utp(R)` is `qm`, swipl 10.1.19's answer).
-# A declared instruction with no label would raise `NotPortedError` (none is left). Blocks for subsystems not ported are marked `NOT PORTED` where they stand: the
-# signals, debugger, profiler, depth and inference limits of `LD->alerted`; `FR_NOTIFY` (the
-# debugger's half of `FR_WATCHED`: `frameFinished` runs the cleanup handler of an `FR_CLEANUP`
-# frame since V9g); the VM's side of a foreign yield (`foreign_resume`).
+# A declared instruction with no label would raise `NotPortedError` (none is left). The blocks of `LD->alerted` (signals,
+# debugger, profiler, depth and inference limits), of `FR_WATCHED` and of a foreign yield (`foreign_resume`) stand where upstream's do; its `DEBUG` output is left out.
 """
     PL_next_solution_guarded(gd, ld, qid, except) -> Int
 
@@ -5896,7 +6051,7 @@ function PL_next_solution_guarded(
     hc_w::word = word(0)                            # … as an atom word (0: none; L1b C6b)
     nil_w::word = ld.atom_nil_w                     # ATOM_nil, the word of `[]` (L1b C6b; a field since L1c-6)
     tc_cref::ClauseRef{T} = gd.clauses_top_cref     # TRUST_CLAUSE's clause
-    bv_voffset::Int = 0                             # bvar_cont's voffset
+    bv_voffset::Int = 0                             # bvar_globalise's voffset
     fexitdet_rc::foreign_t = FTRUE                  # I_FEXITDET's rc
     fexitndet_rc::foreign_t = FTRUE                 # I_FEXITNDET's rc (NF1)
     FFR::Int = 0                                    # FFR_ID: foreign_redo's foreign frame (an index)
@@ -5958,7 +6113,7 @@ function PL_next_solution_guarded(
             ffr = ld.fliframes[ffr].parent
         end
         ld.fli_context = ffr
-        # NOT PORTED: AR_CLEANUP (it has nothing to do here, see src/pl-arith.jl)
+        # AR_CLEANUP() has nothing to do here: no memory to free, and `evalExpression_cells` puts the rounding mode back (src/pl-arith.jl)
         if ld.signal_current != 0                   # if ( LD->signal.current ) (pl-wam.c:3864-3867)
             unblockSignal(ld.signal_current)
             ld.signal_current = 0                   # TBD: saved?
@@ -6004,6 +6159,7 @@ function PL_next_solution_guarded(
         fid = q.foreign_frame
         q.foreign_frame = 0
         PL_close_foreign_frame(ld, fid)
+        ld.environment_frame = FR                   # shallow backtracking keeps it (SYNC: 10.1.21 e285ef049)
         @goto shallow_backtrack                     # BODY_FAILED
     else                                            # first call
         @goto depart_or_retry_continue
@@ -6072,6 +6228,16 @@ function PL_next_solution_guarded(
     PC += 1
     @goto h_const
 
+    # PORT: pl-vmi.c H_PTRINT
+    # the operand is the tagged word `consPtrInt(i)`, as H_SMALLINT's.
+    @label H_PTRINT
+    if UMODE == uwrite
+        @goto B_PTRINT
+    end
+    hc_w = PCc[PC]
+    PC += 1
+    @goto h_const
+
     # PORT: pl-vmi.c h_const
     # DIVERGES: an atom constant against an argument slot is decided on the words when they can
     # decide it (`_h_const_word!`, L1b C6b); otherwise `_argp_unify_const` decides — on the words
@@ -6092,7 +6258,7 @@ function PL_next_solution_guarded(
             @goto unify_backtrack                   # CLAUSE_FAILED
         end
     end
-    isTaggedIntW(hc_w) && (hc_c = mk_gnd(T, valInt(hc_w)))     # H_SMALLINT's term, made only here (L1d step 4)
+    isTaggedIntW(hc_w) && (hc_c = _value_term(ld, hc_w))        # H_SMALLINT's term, made only here (L1d step 4)
     if _argp_unify_const(ld, ARGP, hc_c)            # on the words (f3b-5b)
         ARGP = _argp_add(ARGP, 1)
         @goto next_instruction
@@ -6428,6 +6594,11 @@ function PL_next_solution_guarded(
     ARGP = _argp_add(ARGP, 1)
     @goto next_instruction
 
+    # PORT: pl-vmi.c B_PTRINT
+    # `*ARGP++ = consPtrInt(*PC++)`: the operand is that word, so B_SMALLINT writes it.
+    @label B_PTRINT
+    @goto B_SMALLINT
+
     # PORT: pl-vmi.c B_SMALLINT
     # (L1d step 4) the operand IS the tagged word: `*ARGP++ = (word)*PC++`, a slot or a global cell.
     @label B_SMALLINT
@@ -6497,39 +6668,40 @@ function PL_next_solution_guarded(
 
     # PORT: pl-vmi.c B_VAR0
     @label B_VAR0
+    if put_bound_var(ld, FR, Int(VAROFFSET(0)), ARGP)
+        ARGP = _argp_add(ARGP, 1)                   # ARGP++
+        @goto next_instruction
+    end
     bv_voffset = Int(VAROFFSET(0))
-    @goto bvar_cont
+    @goto bvar_globalise
 
     # PORT: pl-vmi.c B_VAR1
     @label B_VAR1
+    if put_bound_var(ld, FR, Int(VAROFFSET(1)), ARGP)
+        ARGP = _argp_add(ARGP, 1)                   # ARGP++
+        @goto next_instruction
+    end
     bv_voffset = Int(VAROFFSET(1))
-    @goto bvar_cont
+    @goto bvar_globalise
 
     # PORT: pl-vmi.c B_VAR2
     @label B_VAR2
+    if put_bound_var(ld, FR, Int(VAROFFSET(2)), ARGP)
+        ARGP = _argp_add(ARGP, 1)                   # ARGP++
+        @goto next_instruction
+    end
     bv_voffset = Int(VAROFFSET(2))
-    @goto bvar_cont
+    @goto bvar_globalise
 
     # PORT: pl-vmi.c B_VAR
     @label B_VAR
     bv_voffset = Int(PCc[PC])
     PC += 1
-    @goto bvar_cont
-
-    # PORT: pl-vmi.c bvar_cont
-    # DIVERGES: a helper label, its argument `bv_voffset`. It moves WORDS: into an argument slot (`_slot_link!`, L1b C6a), into a
-    # global cell (`_cell_link!`, L1c).
-    @label bvar_cont
-    isVar(ld.slots[varFrameP(ld.frames[FR].base, bv_voffset) + 1]) && @goto bvar_globalise   # if ( unlikely(isVar(*p)) )
-    if ARGP.form == ARGP_SLOT
-        _slot_link!(ld, ARGP.pos + 1, varFrameP(ld.frames[FR].base, bv_voffset) + 1)
-    elseif ARGP.form == ARGP_GLOBAL
-        _cell_link!(ld, ARGP.pos, varFrameP(ld.frames[FR].base, bv_voffset) + 1)
-    else
-        error("bvar_cont: read mode never writes into the caller's term")
+    if put_bound_var(ld, FR, bv_voffset, ARGP)
+        ARGP = _argp_add(ARGP, 1)                   # ARGP++
+        @goto next_instruction
     end
-    ARGP = _argp_add(ARGP, 1)
-    @goto next_instruction
+    @goto bvar_globalise
 
     # PORT: pl-vmi.c bvar_globalise
     # DIVERGES: a helper label, its argument `bv_voffset` (S13LV2).
@@ -6708,7 +6880,7 @@ function PL_next_solution_guarded(
     @goto B_UNIFY_FV                                # the compiler swapped the operands
 
     # PORT: pl-vmi.c B_UNIFY_FV
-    # DIVERGES: the first-variable slot gets the value as `bvar_cont` stores one (`linkValI`).
+    # DIVERGES: the first-variable slot gets the value as `put_bound_var` stores one (`linkValI`).
     @label B_UNIFY_FV
     @ENSURE_GLOBAL_SPACE(2, :B_UNIFY_FV)                         # (L1f f2)
     bufv_f = varFrameP(ld.frames[FR].base, Int(PCc[PC]))
@@ -6745,6 +6917,17 @@ function PL_next_solution_guarded(
         _slot_copy!(ld, ARGP.pos + 1, buvv_2 + 1)
         ARGP = _argp_add(ARGP, 1)
         @goto debug_equals2
+    end
+    # SYNC: 11.1.0 af9e2e7e: as H_VAR, on a stack overflow retry, protected for GC
+    if ld.prolog_flag_occurs_check == OCCURS_CHECK_FALSE
+        buvv_try = do_unify_cells(ld, -(buvv_1 + 1), -(buvv_2 + 1))     # rc = do_unify(v1, v2)
+        if buvv_try == BOOLEX_TRUE
+            ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0 && @goto check_wakeup     # CHECK_WAKEUP
+            @goto next_instruction
+        end
+        if buvv_try == BOOLEX_FALSE
+            @goto shallow_backtrack                 # BODY_FAILED
+        end
     end
     @SAVE_REGISTERS(QID)
     buvv_rc = unify_ptrs_cells(ld, -(buvv_1 + 1), -(buvv_2 + 1))   # on the cells (L1c-4)
@@ -6852,7 +7035,7 @@ function PL_next_solution_guarded(
     @goto unify_backtrack                           # CLAUSE_FAILED
 
     # PORT: pl-vmi.c B_EQ_VV
-    # DIVERGES: the kernel's standard order raises nothing, so there is no `CMP_ERROR`. The
+    # DIVERGES: no `CMP_ERROR` test: the comparison for equality raises nothing (only the order mode does, `pl_equal2_va`). The
     # `vmi_builtin=false` branch (`set_prolog_flag/2` and `debug/0` clear the flag; pl-vmi.c:1392-1405
     # at 18168e629eab, VMIA1) copies the two slots into the argument slots as `B_UNIFY_VV`'s slow path does.
     @label B_EQ_VV
@@ -7129,7 +7312,7 @@ function PL_next_solution_guarded(
     # DIVERGES: the argument's atom word is read with `_deref_loc`; `clause_clref` returns the clause, so a trie's reference is
     # the one of the word read (`_trie_clause_cref`) and a clause reference argument runs from a reference of its own, as the
     # meta-call's clause does (`I_CALLN`); `lTop` is raised past the arguments (`setLTop!`) before `compile_trie` opens its foreign frame, where upstream sets
-    # `lTop = (LocalFrame)ARGP` and `LD->query->next_environment` (GC's); `gen_call` is no atomic addition (as in pl-tabling.jl). A 0 from
+    # `lTop = (LocalFrame)ARGP` and `LD->query->next_environment` (GC's); `gen_call` is no atomic addition, nor is upstream's (`TRIE_STAT_INC`: a relaxed load and a relaxed store). A 0 from
     # `compile_trie` (`assertDefinition!` refused the clause and raised its error) throws. `tbl_single_answer` (pl-tabling.c:6270,
     # TB3) is 0 until an IDG node exists (TB6); the single answer is unified by `trie_gen_single` below.
     @label S_TRIE_GEN
@@ -7349,6 +7532,15 @@ function PL_next_solution_guarded(
     pushVolatileAtom(ld, tk_c)
     @goto t_const                                   # VMH_GOTO(t_const, c)
 
+    # PORT: pl-vmi.c T_TRY_PTRINT
+    @label T_TRY_PTRINT
+    @goto T_TRY_SMALLINT
+
+    # PORT: pl-vmi.c T_PTRINT
+    # the operand is the tagged word `consPtrInt(i)`, matched as T_SMALLINT's.
+    @label T_PTRINT
+    @goto T_SMALLINT
+
     # PORT: pl-vmi.c T_TRY_SMALLINT
     @label T_TRY_SMALLINT
     tt_skip = Int(PCc[PC])                          # intptr_t skip = *PC++
@@ -7446,7 +7638,7 @@ function PL_next_solution_guarded(
     # DIVERGES: the trail test as `I_SSU_CHOICE`'s. The pop of the frame's choice point (`lTop =
     # (LocalFrame)BFR; BFR = BFR->parent`) lowers `lTop` with `lowerLTop!`, which drops its record
     # (decision 3); no record lies above it — head unification makes no frame and no choice point
-    # (asserted, design H3). No `DiscardMark`, as upstream (design D2). With the
+    # (asserted, design H3). With the
     # debugger on the choice point stays, as a `CHP_DEBUG` one (S13TRC1).
     @label I_SSU_COMMIT
     if length(ld.trail) > ld.choices[ld.BFR].mark.trailtop     # tTop > BFR->mark.trailtop
@@ -7457,6 +7649,7 @@ function PL_next_solution_guarded(
     if !ld.debugstatus_debugging                    # if ( !debugstatus.debugging )
         ssc_base = ld.choices[ssc_ch].base
         @assert _no_record_above(ld, ssc_base) "I_SSU_COMMIT: a record above the frame's choice point"
+        DiscardMark(ld, ld.choices[ssc_ch].mark)    # DiscardMark(BFR->mark)
         ld.BFR = ld.choices[ssc_ch].parent          # BFR = BFR->parent
         lowerLTop!(ld, ssc_base)                    # lTop = (LocalFrame)BFR
     else
@@ -7508,21 +7701,26 @@ function PL_next_solution_guarded(
     @label I_CALL
     ic_proc = _call_procedure(ld, FR, PCc[PC])
     PC += 1
-    NFR = pushFrame!(ld, ld.lTop)                   # NFR = lTop
-    setNextFrameFlags(ld.frames[NFR], ld.frames[FR])
+    NFR = pushFrame!(ld, ld.lTop)                   # LocalFrame nfr = lTop
+    ic_f = ld.frames[NFR]
+    setNextFrameFlags(ic_f, ld.frames[FR])
     DEF = ic_proc.definition
-    @goto normal_call
+    open_call_frame(ic_f, FR, DEF, Code{T}(PCc, PCl, PC))       # (SYNC: 11.1.0 af9e2e7e: opened here, not by normal_call)
+    FR = NFR
+    ld.environment_frame = FR                       # open the frame
+    _assert_frame_above_choice(ld, ic_f.base, :I_CALL)          # (L1e e1 assertion)
+
+    if !hasLocalSpace(ld, LOCAL_MARGIN)
+        @goto normal_call_grow
+    end
+    @goto depart_or_retry_continue
 
     # PORT: pl-vmi.c normal_call
     # DIVERGES: the new frame stays ABOVE `lTop` (vmi:1887) until its supervisor raises `lTop`; one
     # whose call fails first is dropped where `deep_backtrack` leaves it (`_drop_unfilled_frame!`).
     @label normal_call
     nc_f = ld.frames[NFR]
-    nc_f.parent = FR
-    setFramePredicate(nc_f, DEF)                    # TBD
-    nc_f.programPointer = Code{T}(PCc, PCl, PC)     # save PC in child
-    nc_f.clause = nothing                           # for save atom-gc
-    nc_f.fctx = UInt(0)                             # (NF1: upstream's same word, see `localFrame`)
+    open_call_frame(nc_f, FR, DEF, Code{T}(PCc, PCl, PC))       # (SYNC: 11.1.0 af9e2e7e)
     FR = NFR
     ld.environment_frame = FR                       # open the frame
     _assert_frame_above_choice(ld, nc_f.base, :normal_call)     # (L1e e1 assertion)
@@ -7569,7 +7767,8 @@ function PL_next_solution_guarded(
     # sizes round to 4096 bytes and leave `STACK_NALLOC_SLACK` above `stacks_limit`); upstream's `minav = limit/4` refusal
     # usually comes first. (2) goes when the trail leg (`ensureStackSpace`'s `tcells`, `_growTrail!` through `grow_stacks!`)
     # is ported. No limit while an exception is processed (spare stacks), and none on the sizes a thread starts with
-    # (`STACKS_INITIAL`: a thread of `stack_limit(12345)` runs `true`, as swipl's). THE OVERSHOOT (audit D-0033): both fire AFTER the
+    # (`STACKS_INITIAL`: a thread of `stack_limit(12345)` runs `true`, as swipl's). The sizes are only the quick test: what the
+    # stacks need decides (`_stacks_over_limit`), for a caught overflow can leave sizes above the limit. THE OVERSHOOT (audit D-0033): both fire AFTER the
     # fact, so a stack can pass its size by one built-in's layout or one clause's 1-cell allocations before the growth or the
     # error — bounded, not zero (on the divergence list).
     # DIVERGES (3): neither check fires while a stack collection is pending: upstream has no check here, and the collection it
@@ -7580,7 +7779,7 @@ function PL_next_solution_guarded(
             @goto b_throw                           # THROW_EXCEPTION (ensureGlobalSpace raised GLOBAL_OVERFLOW)
         end
         if _stacks_in_use(ld, 0) > max(ld.stacks_limit, STACKS_INITIAL) &&       # (2)
-            !ld.exception_processing
+            !ld.exception_processing && _stacks_over_limit(ld)
             raiseStackOverflow(ld, GLOBAL_OVERFLOW)
             @goto b_throw                           # THROW_EXCEPTION
         end
@@ -7622,7 +7821,7 @@ function PL_next_solution_guarded(
     #     { PC = DEF->codes; NEXT_INSTRUCTION; }
     # (pl-vmi.c:1947-2055 at the pin.) G1-C, dispatcher decision 1: the `is_signalled()` arm (a SAFE POINT of the stack collector:
     # `handleSignals` serves a pending `SIG_GC`, pl-setup.c `gc_handler`) is ported, between the autoloader's early exit and the undo goals.
-    # DIVERGES: `enterDefinition(DEF)` is `(void)0` without threads (pl-incl.h:1349), so it has no line; `PROCEDURE_catch3` is `gd.procedures_catch3`.
+    # DIVERGES: `enterDefinition(DEF)` is `(void)0` (pl-incl.h:1373 at af9e2e7e), so it has no line; `PROCEDURE_catch3` is `gd.procedures_catch3`.
     # Since VMID1 the profiler's call port, `Profile(FR->prof_node = profCall(DEF))` (pl-vmi.c:1995 at swipl-devel 18168e629eab).
     # Since COV1 the call port's `Coverage(FR, CALL_PORT)`, after the profiler's (pl-vmi.c:1996).
     # Since S13TRC1 the debugger's call port (pl-vmi.c:2025-2047), last.
@@ -7686,6 +7885,7 @@ function PL_next_solution_guarded(
         if !da_rc
             @goto b_throw                           # THROW_EXCEPTION
         end
+        setGenerationFrame(gd, ld, FR)              # see the database as the undo left it (SYNC: 11.1.0 af9e2e7e)
     end
     if ld.profile.active != PROF_INACTIVE           # Profile(FR->prof_node = profCall(DEF));
         ld.frames[FR].prof_node = profCall(ld, DEF)
@@ -7835,7 +8035,7 @@ function PL_next_solution_guarded(
 
     # PORT: pl-vmi.c I_CALL1
     # DIVERGES: the new frame is the record pushed at `lTop`, upstream's cast `NFR = lTop`.
-    # NOT PORTED: the debug output.
+    # The `DEBUG` output is left out.
     @label I_CALL1
     NFR = pushFrame!(ld, ld.lTop)                   # NFR = lTop
     mc_callargs = 0
@@ -7843,18 +8043,22 @@ function PL_next_solution_guarded(
     @goto i_metacall_common
 
     # PORT: pl-vmi.c I_CALLN
-    # DIVERGES: as `I_CALL1`'s.
+    # DIVERGES: as `I_CALL1`'s. The body goal `call()` has no goal argument (`callargs` is -1): upstream reads the word that stands
+    # above `lTop`, here the slot is made unbound, which gives swipl's answer, an instantiation error.
     @label I_CALLN
-    mc_callargs = Int(PCc[PC])
+    mc_callargs = PCc[PC] % Int                     # (int)*PC++
     PC += 1
     NFR = pushFrame!(ld, ld.lTop)                   # NFR = lTop
+    if mc_callargs < 0
+        ld.slots[argFrameP(ld.frames[NFR].base, 0) + 1] = word(0)
+    end
     mc_call0 = false
     @goto i_metacall_common
 
     # PORT: pl-vmi.c i_metacall_common
     # DIVERGES: values for the stack's words: the goal's arguments are copied (`linkValI`) and the
     # extra arguments of `call/N` move without the reference adjustment (a term is a value); the
-    # module is an index into the database's table; the procedure is `resolveProcedure`'s.
+    # module is an index into the database's table; the procedure is `resolveVolatileProcedure`'s.
     # `max_arity_overflow` raises `lTop` over the frame, as upstream's does; so does a refusal by name
     # (a Julia exception unwinds the frame being filled: no `b_throw`). A stripModule error, a goal
     # clause that does not compile and `call_type_error` reach `b_throw` as upstream's do, with the
@@ -7872,7 +8076,9 @@ function PL_next_solution_guarded(
     _assert_frame_above_choice(ld, mc_nb, :i_metacall_common)  # (L1e e1 assertion)
     # (f3b-5b) on the WORDS: the goal's location, stripped (`stripModule_cells`), read as upstream's
     # `goal = *a`
-    mc_ok, mc_loc, mc_mi = stripModule_cells(gd, ld, -(argFrameP(mc_nb, 0) + 1))  # stripModule(a)
+    mc_ok, mc_loc, mc_mi = stripModule_cells(       # stripModule(a, &module, SM_VOLATILE) (SYNC: 11.1.0 77c3148da)
+        gd, ld, -(argFrameP(mc_nb, 0) + 1), SM_VOLATILE
+    )
     mc_ok || @goto b_throw                          # THROW_EXCEPTION
     mc_k, mc_w, _ = mc_loc                          # goal = *a
     mc_gloc = 0                                     # (the goal's location: a goal clause, f3b-3)
@@ -8039,9 +8245,11 @@ function PL_next_solution_guarded(
     for mc_i in 1:mc_arity                          # ARGP = argFrameP(NFR, 0)
         _slot_from_cell!(ld, argFrameP(mc_nb, mc_i - 1) + 1, valPtr(mc_w) + mc_i)  # linkValI
     end
-    # assert(clsp != NULL || functor >= 0); if ( clsp ) DEF = &clsp->def; else DEF = resolveProcedure(...)->definition
-    if mc_clo === nothing
-        mc_proc = resolveProcedure(gd, mc_name, mc_arity + mc_callargs, gd.modules[mc_mi])
+    # assert(clsp != NULL || functor >= 0); if ( clsp ) DEF = &clsp->def; else DEF = resolveVolatileProcedure(...)->definition
+    if mc_clo === nothing                           # (SYNC: 11.1.0 ff01f74d8)
+        mc_proc = resolveVolatileProcedure(
+            gd, ld, mc_name, mc_arity + mc_callargs, gd.modules[mc_mi]
+        )
         DEF = mc_proc.definition
     else
         DEF = mc_clo.def                            # DEF = &clsp->def (the copy; S_WRAP switches to the wrapped one)
@@ -8308,6 +8516,7 @@ function PL_next_solution_guarded(
     # at the `CHP_CATCH` record, as upstream.
     @label I_EXITCLEANUP
     while ld.BFR != 0 && ld.choices[ld.BFR].type == CHP_DEBUG
+        DiscardMark(ld, ld.choices[ld.BFR].mark)    # DiscardMark(BFR->mark)
         ld.choices[ld.BFR].unlinked = true
         ld.BFR = ld.choices[ld.BFR].parent          # BFR = BFR->parent
     end
@@ -8705,6 +8914,19 @@ function PL_next_solution_guarded(
         dbg_action = tracePort(ld, FR, ld.BFR, CUT_CALL_PORT, Code{T}(PCc, PCl, PC))
         @LOAD_REGISTERS(QID)
         @goto debug_cut_call_continue
+    end
+    cu_ch = ld.choices[ld.BFR]
+    if cu_ch.frame == FR &&
+        (cu_ch.parent == 0 || ld.choices[cu_ch.parent].base <= ld.frames[FR].base)
+        # if ( BFR->frame == FR && (LocalFrame)BFR->parent <= FR ): only our own choice, no frames to discard
+        # (discardChoicesAfter()); a NULL parent (0) is below every frame
+        DiscardMark(ld, cu_ch.mark)                 # DiscardMark(BFR->mark)
+        cu_ch.unlinked = true
+        ld.BFR = cu_ch.parent                       # BFR = BFR->parent
+        cu_clause = (ld.frames[FR].clause::ClauseRef{T}).clause::Clause{T}
+        setLTop!(ld, argFrameP(ld.frames[FR].base, Int(cu_clause.variables)))   # (the choice's record goes with the lowering)
+        ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)    # ARGP = argFrameP(lTop, 0)
+        @goto next_instruction
     end
     @SAVE_REGISTERS(QID)
     discardChoicesAfter(ld, FR, FINISH_CUT)
@@ -9286,21 +9508,25 @@ function PL_next_solution_guarded(
     @label A_VAR
     av_off = Int(PCc[PC])
     PC += 1
+    @A_VAR_TAGGED_INT(av_off)
     @goto a_var_n
 
     # PORT: pl-vmi.c A_VAR0
     @label A_VAR0
     av_off = Int(VAROFFSET(0))
+    @A_VAR_TAGGED_INT(av_off)
     @goto a_var_n
 
     # PORT: pl-vmi.c A_VAR1
     @label A_VAR1
     av_off = Int(VAROFFSET(1))
+    @A_VAR_TAGGED_INT(av_off)
     @goto a_var_n
 
     # PORT: pl-vmi.c A_VAR2
     @label A_VAR2
     av_off = Int(VAROFFSET(2))
+    @A_VAR_TAGGED_INT(av_off)
     @goto a_var_n
 
     # PORT: pl-vmi.c a_var_n
@@ -9362,10 +9588,8 @@ function PL_next_solution_guarded(
     @goto next_instruction
 
     # PORT: pl-vmi.c A_ROUNDTOWARDS_V
-    # DIVERGES: the variable is read on the words. Where upstream throws with no exception pending
-    # (an assertion fails in the pin, 18168e62: `roundtoward(E, M)` compiled with `optimise`, `M` bound to
-    # a non-mode), the error is raised as `set_roundtoward` raises it: `domain_error(round, M)` for an
-    # atom, else `type_error(atom, M)` (an unbound `M`: instantiation).
+    # DIVERGES: the variable is read on the words. An operand that is no mode is `domain_error(round, M)` for an
+    # atom, else `type_error(atom, M)`, which `PL_error` makes an instantiation error for an unbound `M`.
     @label A_ROUNDTOWARDS_V
     arv_slot = Int(PCc[PC])
     PC += 1
@@ -9430,6 +9654,45 @@ function PL_next_solution_guarded(
     ts_st == _TS_NEXT || @goto a_status
     @goto next_instruction
 
+    # PORT: pl-vmi.c A_CMP_VV
+    # (`A_CMP_VV <cmp> <var1> <var2>` and `A_CMP_VI <cmp> <var> <int>` compile `Var1 <cmp> Var2` and `Var <cmp> SmallInt`: small
+    # integers are compared inline, anything else by a_cmp_slow, which evaluates the arguments as `compareNumbers` does for the predicates)
+    @label A_CMP_VV
+    acp_1 = _deref_loc(ld, -(varFrameP(ld.frames[FR].base, Int(PCc[PC + 1])) + 1))   # deRef(p1)
+    acp_2 = _deref_loc(ld, -(varFrameP(ld.frames[FR].base, Int(PCc[PC + 2])) + 1))   # deRef(p2)
+    if acp_1[1] == DU_VALUE && isTaggedIntW(acp_1[2]) && acp_2[1] == DU_VALUE &&
+        isTaggedIntW(acp_2[2])
+        acp_rc = CMP_SMALLINT(Int(PCc[PC]), valInt(acp_1[2]), valInt(acp_2[2]))
+        PC += 3
+        acp_rc && @goto next_instruction
+        @FASTCOND_FAILED
+    end
+    acp_isvv = true
+    @goto a_cmp_slow
+
+    # PORT: pl-vmi.c A_CMP_VI
+    @label A_CMP_VI
+    acp_1 = _deref_loc(ld, -(varFrameP(ld.frames[FR].base, Int(PCc[PC + 1])) + 1))   # deRef(p1)
+    if acp_1[1] == DU_VALUE && isTaggedIntW(acp_1[2])
+        acp_rc = CMP_SMALLINT(
+            Int(PCc[PC]), valInt(acp_1[2]), reinterpret(Int64, PCc[PC + 2])
+        )
+        PC += 3
+        acp_rc && @goto next_instruction
+        @FASTCOND_FAILED
+    end
+    acp_isvv = false
+    @goto a_cmp_slow
+
+    # PC points at the <cmp> argument of A_CMP_VV or A_CMP_VI.
+    # PORT: pl-vmi.c a_cmp_slow
+    @label a_cmp_slow
+    acp_rc = _vmi_a_cmp_slow!(ld, QID, FR, ARGP, PCc, PCl, PC, acp_isvv)   # outlined, as the A_* bodies (AR1)
+    PC += 3
+    acp_rc && @goto next_instruction
+    ld.exception_term != 0 && @goto b_throw             # THROW_EXCEPTION
+    @FASTCOND_FAILED
+
     # PORT: pl-vmi.c A_IS
     # DIVERGES: the left operand's cell is the slot `B_VAR` wrote (`argFrameP(lTop, 0)`), read on the
     # WORDS: the number is made a term (`put_number`, no global stack to ensure) and unified with it by
@@ -9481,23 +9744,24 @@ function PL_next_solution_guarded(
     @goto c_status
 
     # PORT: pl-vmi.c S_STATIC
-    # QUIRK, as upstream (vmi:3441): `(LocalFrame)ARGP+DEF->functor->arity` casts first, so it adds
-    # `arity` whole frames — `8·arity` positions, not `arity` (probed live: after a failing query of
-    # f/1 the next term reference lies at qf+61, of h/2 at qf+69). `chp` is the local data's scratch
+    # SYNC: 11.1.0 c2d5bf21c. The arguments of the frame are above `lTop`: `firstClauseVM!` only sets `lTop` above them if it needs the
+    # general clause selection. It is set here if there is no clause or the stack must grow, and finally to the top of the frame. Atom GC
+    # scans above `lTop` for this reason (`markAtomsOnLocalStack`, src/pl-gcdriver.jl).
+    # `chp` is the local data's scratch
     # `clause_choice` where upstream's is on the C stack. With no clause, a frame that must not fail
     # (`FR_DETGUARD`, since V9f) gets upstream's `CHP_DEBUG` choice point, as every frame does
     # with the debugger on (S13TRC1).
     @label S_STATIC
     ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.frames[FR].base, 0), ph)
-    setLTop!(ld, ARGP.pos + DEF.arity * SIZEOF_LOCALFRAME)
 
     ss_chp = ld.chp_scratch
     ss_chp.cref = nothing
     ss_chp.key = word(0)
-    ss_cl = firstClause!(
+    ss_cl = firstClauseVM!(
         ld, argv_frame(ld, ARGP.pos), generationFrame(ld.frames[FR]), DEF, ss_chp
     )
     if ss_cl === nothing
+        setLTop!(ld, argFrameP(ld.frames[FR].base, DEF.arity))  # lTop = (LocalFrame)argFrameP(FR, DEF->functor->arity)
         if ld.debugstatus_debugging ||
             (ld.frames[FR].flags & (FR_SSU_DET | FR_DET | FR_DETGUARD)) != 0
             newChoice(ld, CHP_DEBUG, FR)
@@ -9509,9 +9773,20 @@ function PL_next_solution_guarded(
     PCc = ss_clause.codes
     PCl = ss_clause.literals
     PC = 1
-    @ENSURE_LOCAL_SPACE(LOCAL_MARGIN + Int(ss_clause.variables))
-    setLTop!(ld, ARGP.pos + Int(ss_clause.variables))
+    ss_ltop = ARGP.pos + Int(ss_clause.variables)   # ltop = ARGP + cl->value.clause->variables
+    if ss_ltop > ld.lMax || !f_hasSpace(ss_ltop, ld.lMax, LOCAL_MARGIN, 1)
+        setLTop!(ld, argFrameP(ld.frames[FR].base, DEF.arity))  # lTop = (LocalFrame)argFrameP(FR, DEF->functor->arity)
+        @SAVE_REGISTERS(QID)
+        ss_rc = growLocalSpace(ld, LOCAL_MARGIN + Int(ss_clause.variables), ALLOW_SHIFT)
+        @LOAD_REGISTERS(QID)
+        if ss_rc != BOOLEX_TRUE
+            raiseStackOverflow(ld, ss_rc)
+            @goto b_throw                           # THROW_EXCEPTION
+        end
+        ss_ltop = ARGP.pos + Int(ss_clause.variables)
+    end
     ld.frames[FR].clause = ss_cl                    # CL = cl
+    setLTop!(ld, ss_ltop)                           # lTop = (LocalFrame)ltop
 
     if ss_chp.cref !== nothing
         ss_ch = newChoice(ld, CHP_CLAUSE, FR)
@@ -9920,6 +10195,7 @@ function PL_next_solution_guarded(
         if ld.debugstatus_debugging                 # if ( unlikely(debugstatus.debugging) )
             ld.choices[ld.BFR].type = CHP_DEBUG     # BFR->type = CHP_DEBUG
         else
+            DiscardMark(ld, ld.choices[ld.BFR].mark)    # DiscardMark(BFR->mark)
             ld.BFR = ld.choices[ld.BFR].parent
         end
         ld.frames[FR].fctx = UInt(0)                # FR->clause = NULL
@@ -9932,6 +10208,7 @@ function PL_next_solution_guarded(
         if ld.debugstatus_debugging                 # if ( unlikely(debugstatus.debugging) )
             ld.choices[ld.BFR].type = CHP_DEBUG     # BFR->type = CHP_DEBUG
         else
+            DiscardMark(ld, ld.choices[ld.BFR].mark)    # DiscardMark(BFR->mark)
             ld.BFR = ld.choices[ld.BFR].parent
         end
         @goto deep_backtrack                        # FRAME_FAILED
@@ -10064,6 +10341,7 @@ function PL_next_solution_guarded(
     end
     if ld.BFR != 0 && ld.choices[ld.BFR].type == CHP_DEBUG &&
         ld.choices[ld.BFR].frame == FR
+        DiscardMark(ld, ld.choices[ld.BFR].mark)    # DiscardMark(BFR->mark)
         ld.choices[ld.BFR].unlinked = true
         ld.BFR = ld.choices[ld.BFR].parent          # BFR = BFR->parent
     end
@@ -10375,6 +10653,10 @@ function PL_next_solution_guarded(
     db_c = ld.choices[ld.BFR]
     FR = db_c.frame
     ld.environment_frame = FR
+    if (@atomic :monotonic ld.alerted) != 0         # if ( unlikely(LD->alerted) )
+        # Profile(profBacktrack()): before Undo(), see profFail() (SYNC: 11.1.0 e1347f87a)
+        ld.profile.active != PROF_INACTIVE && profBacktrack(ld)
+    end
     Undo!(ld, db_c.mark)
     QF = QueryFromQid(ld, QID)
     _reset_argument_stack!(ld, ld.queries[QF])
@@ -10600,11 +10882,10 @@ function PL_next_solution_guarded(
 
     # PORT: pl-vmi.c b_throw_resume
     # DIVERGES: since V9f both branches. The catcher's: the recover goal's WORD is copied to
-    # `argFrameP(lTop, 0)` (`_slot_copy!`, f3b-5b); `LD->query->next_environment` (GC's) is not
-    # kept. An `unwind(_)` ball (`uncachableException`, pl-wam.c:2253-2263, on the words: `PL_is_functor`)
+    # `argFrameP(lTop, 0)` (`_slot_copy!`, f3b-5b). An `unwind(_)` ball (`uncachableException`, pl-wam.c:2253-2263, on the words: `PL_is_functor`)
     # wraps the recover goal as `'$recover_and_rethrow'(Goal, Ball)` (boot/init.pl, booted since LB4 b2;
     # pin pl-vmi.c:5266-5278), both arguments stored dereferenced (`_cell_link!`: upstream copies the
-    # recover goal's word as is, the ball's deRef'd). `fatalError` is a Julia `error`. The query's arm honours a pending `SIG_GC`
+    # recover goal's word as is, the ball's deRef'd). The query's arm honours a pending `SIG_GC`
     # (G1-C), the collector given the VM-state callback (`get_vmi_state`).
     @label b_throw_resume
     ts_st = _vmh_b_throw_resume!(

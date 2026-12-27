@@ -17,15 +17,9 @@
 #     while it is compiled): every clause of those modules decompiled by clause/2 carries no attributed variable
 #     (term_attvars/2 == []), none raises, and the static clauses counted equal T1's static clause sum, on each side;
 #   * non-vacuity: both sides over 1000 rows, the common rows over 1000, the module sets equal and over 20.
-# DIVERGES (each with its upstream line; the rows below rewrite the ORACLE's row to what upstream's own build with that
-# configuration answers, so the kernel is compared with that):
-#   * `open_shared_object` is undefined in the kernel (audit D-0151 item 6: a build without O_DYNAMIC_EXTENSIONS,
-#     pl-prologflag.c:2593-2606; src/os/pl-prologflag.jl:34-36): syspred.pl:485-493 and 497-548 are skipped, so
-#     unload_file_/1 keeps one clause (FLAG F8: the boot-file consequence of D-0151). The `elif` of :549-589 is taken
-#     (`current_predicate('$activate_static_extension'/1)`: FILESEX-1 defines it, src/pl-load.jl): it defines
-#     use_foreign_library/1, use_foreign_library_noi/1, current_foreign_library/2, one clause of the dynamic
-#     system:'$foreign_registered'/2 and the dynamic loading/1 and foreign_predicate/2; use_foreign_library/2 and
-#     ensure_shlib/0 stay undefined.
+# Different from swipl's build: `'$activate_static_extension'/1` is defined here beside the shared-object predicates (src/pl-load.jl); swipl's build has
+# one or the other. No row of the oracle is rewritten since S13RULE1G: the flag `open_shared_object` is true as in swipl's build, so
+# syspred.pl:487-549 is compiled and the `elif` of :551-591 is not. Worked out from those clauses, to be confirmed by a run.
 # The five `'$wrap$…'` closures that tabling.pl:2356 and :2407-2411 `:- table` make through wrap_predicate (pl-wrap.c
 # assert_wrapper, landed with TAB1-min) exist on BOTH sides since pl-wrap.c landed: the oracle lists them (they are rows of
 # the .out) and the kernel compares them as any row (the earlier KNOWN DIFFERENCE LD12, "`:- table` raises in the kernel", is gone).
@@ -43,6 +37,9 @@ _biv(i) = lk_var(_BI, UInt64(i))
 const _BI_SWIPL = (
     get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
 )
+"The shell variables of the swipl on PATH, `PLBASE` and `PLVERSION` among them; empty without one."
+const _BI_VARS =
+    _BI_SWIPL === nothing ? "" : readchomp(`$(_BI_SWIPL) --dump-runtime-variables=sh`)
 const _BI_OUT = joinpath(@__DIR__, "test_boot_image_swipl_rows.out")
 const _BI_DRIVER = joinpath(@__DIR__, "test_boot_image_swipl_rows.pl")
 
@@ -114,30 +111,11 @@ function _bi_parse(lines::Vector{String})
     return t1, t3
 end
 
-# ---- the oracle's rows rewritten to the kernel's configuration (the DIVERGES of the header; `nothing` = undefined there)
-const _BI_T1_CONFIG = Dict{_BiKey, Union{Nothing, Int}}(
-    # open_shared_object undefined (D-0151 item 6; FLAG F8)
-    ("\$syspreds", "unload_file_", 1) => 1,             # syspred.pl:485-493: the shlib clause is skipped
-    ("\$syspreds", "use_foreign_library", 2) => nothing,     # syspred.pl:497-548 only
-    ("\$syspreds", "ensure_shlib", 0) => nothing,
-    # the elif of syspred.pl:549-589: :573-578 adds one clause to the dynamic hook (use_foreign_library/1 and
-    # use_foreign_library_noi/1 of :554-569 have the oracle's flags and clause count: no row here)
-    ("system", "\$foreign_registered", 2) => 1
-)
-# the rows only the kernel's configuration has (`_bi_key_line` text, sorted): the elif of syspred.pl:549-589 and the
-# static-extension entry predicate (pl-load.c, under O_STATIC_EXTENSIONS; swipl's build has shared objects)
+# the rows only the kernel has (`_bi_key_line` text, sorted): the static-extension entry predicate (pl-load.c, under
+# O_STATIC_EXTENSIONS; swipl's build has shared objects)
 const _BI_CONFIG_ONLY = String[
-    "\$syspreds:current_foreign_library/2",             # syspred.pl:584-585
-    "\$syspreds:foreign_predicate/2",                   # syspred.pl:560 (dynamic)
-    "\$syspreds:loading/1",                             # syspred.pl:559 (dynamic)
-    "system:\$activate_static_extension/1",             # src/pl-load.jl
-    "system:use_foreign_library/2"                      # src/pl-load.jl: syspred.pl:535 is in the branch not taken
+    "system:\$activate_static_extension/1"             # src/pl-load.jl
 ]
-# T3: (file => the change of its number_of_clauses in the kernel's configuration, `nothing` = not loaded): the static
-# clauses of the rows above, by file (dynamic facts asserted at run time are no clause of a file)
-const _BI_T3_CONFIG = Dict{String, Union{Nothing, Int}}(
-    "syspred.pl" => -2             # unload_file_ -1; :497-548 skipped -5 (use_foreign_library/1,2, _noi, ensure_shlib/0 x2); :549-589 +4
-)
 # The oracle's row of '$directive_mode_store'/1 (1 clause) is read INSIDE the driver's directive (init.pl:1741-1743);
 # the kernel's after the boot. Kept as swipl's (verified on the kernel at the LB4 b2 gate, 2026-11-04).
 
@@ -310,27 +288,8 @@ const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, 
 # branches and consults boot/threads.pl as swipl's does.
 const _BI_KERNEL_T3_DIFFER = Tuple{Int, Any, Any}[]
 
-"The oracle's T1/T3 with the configuration rows applied."
-function _bi_oracle()
-    t1, t3 = _bi_parse(readlines(_BI_OUT))
-    for (k, n) in _BI_T1_CONFIG
-        @test haskey(t1, k)                               # every rewrite names a row the oracle has
-        if n === nothing
-            delete!(t1, k)
-        else
-            t1[k] = (t1[k][1], n)
-        end
-    end
-    files = Set(r[1] for r in t3)
-    @test all(f -> f in files, keys(_BI_T3_CONFIG))
-    t3c = empty(t3)
-    for r in t3
-        d = get(_BI_T3_CONFIG, r[1], 0)
-        d === nothing && continue                         # not loaded in the kernel's configuration
-        push!(t3c, (r[1], r[2], r[3], r[4] + d, r[5], r[6], r[7]))
-    end
-    return t1, t3c
-end
+"The oracle's T1/T3."
+_bi_oracle() = _bi_parse(readlines(_BI_OUT))
 
 "The kernel's booted database read as the driver's text, then parsed: `(t1, t3, modules)`."
 function _bi_kernel(gd::LK.PL_global_data{_BI})
@@ -425,7 +384,8 @@ lk_h12_member(X, [_|T]) :- lk_h12_member(X, T).
 # swipl's answer at the pin (the boot command with the text above as a second file and the directive
 # `:- lk_h12(S, D, A, E), format("h12 ~d ~d ~d ~d~n", [S, D, A, E]).`, 2026-11-06; 3240 static clauses at V10.1.19, 2 more here: syspred.pl's `$predicate_property/2` has 44 clauses): 3242 static and
 # 192 dynamic clauses, none with an attributed variable, none raising; 3242 and 192 are the .out's T1 sums.
-const _BI_H12_SWIPL = (3242, 192, 0, 0)
+# S13ROWS11: at the target af9e2e7e (11.1.0) the same command gives 3283 static and 195 dynamic clauses, again the .out's T1 sums.
+const _BI_H12_SWIPL = (3283, 195, 0, 0)
 
 _bi_h12_text(mods)::String =
     "lk_h12_mods([" *
@@ -475,9 +435,7 @@ end
     if _BI_SWIPL === nothing
         @test_skip "swipl not on PATH (the pin: test_boot_image_swipl_rows.out, h12 $(_BI_H12_SWIPL))"
     else
-        m = match(
-            r"PLBASE=\"([^\"]*)\"", readchomp(`$(_BI_SWIPL) --dump-runtime-variables=sh`)
-        )
+        m = match(r"PLBASE=\"([^\"]*)\"", _BI_VARS)
         @test m !== nothing
         plbase = String(m.captures[1])
         out = mktempdir()

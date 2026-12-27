@@ -1,19 +1,21 @@
-# UPSTREAM: swipl-devel packages/clib/unix.c @ 1bf95202fc6b
+# UPSTREAM: swipl-devel packages/clib/unix.c @ ed3593ebb246
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2008-2015, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
 #
 # S13CUNIX (packages/clib/unix.c): the foreign half of library(unix): fork_/1, exec/1, wait/2, kill/2, pipe/2,
 # dup/2, detach_IO/1, environ/1, prctl/1 and sysconf/1, registered by `install_unix` when
-# `use_foreign_library(foreign(unix))` runs through `'$activate_static_extension'/1` (src/pl-load.jl).
+# `use_foreign_library(foreign(unix))` runs through `call_shared_object_function/2` (src/pl-load.jl).
 #
 # DIVERGES (named once here, cited by the functions):
-#   (1) Linux only: the `HAVE__NSGETENVIRON`, `TIOCNOTTY` and missing-`prctl`/`sysconf` branches are not ported;
+#   (1) the build's tests are those of Linux and macOS, which both have setsid(2) and sysconf(3): the `TIOCNOTTY` branch and the one without
+#       sysconf are compiled on neither; macOS has `_NSGetEnviron` and no prctl(2) (the names libSystem.tbd of its SDK exports);
 #   (2) the predicates use the `PL_FA_VARARGS` convention (`t0, ac, ctx`) where upstream registers flags 0;
 #   (3) the library is reached by the static-extension route, not by a shared object;
 #   (4) `fork_/1` is refused by name after its flush: the kernel runs in a Julia process with several threads,
 #       and a forked child has only the calling one, so the child cannot continue to run Julia;
-#   (5) the constants of <sys/wait.h>, <sys/prctl.h> and <unistd.h> are glibc's values for Linux.
+#   (5) the constants of <sys/wait.h>, <sys/prctl.h> and <unistd.h> are glibc's values on Linux; on macOS those of the headers Apple publishes
+#       (xnu bsd/sys/wait.h, Libc include/unistd.h).
 
 # ── fork / exec / wait / kill ─────────────────────────────────────────────────────────────────────
 
@@ -59,7 +61,7 @@ end
 
 # ORIGINAL (S13DIVCLIB2): <signal.h> `SIG_SETMASK` (glibc).
 "`SIG_SETMASK` of <signal.h>."
-const _SIG_SETMASK = Cint(2)
+const _SIG_SETMASK = Cint(os_number_ex(:SIG_SETMASK))
 
 # ORIGINAL (S13DIVCLIB2): Julia blocks SIGINT, SIGTERM, SIGQUIT and SIGUSR1 in every thread, and a mask outlives `execvp`:
 # the program would not end at a SIGTERM. swipl's mask is empty.
@@ -138,9 +140,10 @@ _wifexited(status::Int)::Bool = (status & 0x7f) == 0
 # ORIGINAL (S13CUNIX): <sys/wait.h> `WIFSIGNALED`.
 "Whether the status of `waitpid` says a signal ended the child."
 _wifsignaled(status::Int)::Bool = (status & 0x7f) != 0 && (status & 0x7f) != 0x7f
-# ORIGINAL (S13CUNIX): <sys/wait.h> `WIFSTOPPED`.
+# ORIGINAL (S13CUNIX): <sys/wait.h> `WIFSTOPPED`; macOS's (xnu bsd/sys/wait.h:151) leaves out 0x13, the code of a continued child.
 "Whether the status of `waitpid` says the child is stopped."
-_wifstopped(status::Int)::Bool = (status & 0xff) == 0x7f
+_wifstopped(status::Int, apple::Bool=Sys.isapple())::Bool =
+    apple ? (status & 0x7f) == 0x7f && (status >> 8) != 0x13 : (status & 0xff) == 0x7f
 
 # PORT: unix.c pl_wait as pl_wait2_va
 # (PL_register_foreign("wait", 2, pl_wait, 0))
@@ -160,7 +163,7 @@ function pl_wait2_va(
         pid_i = PL_get_integer_ex(ld, Pid)
         pid_i === nothing && return FFALSE
         if !(typemin(Cint) <= pid_i <= typemax(Cint))           # PL_get_integer_ex() of an `int`
-            PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :int))
+            int_range_error(ld, Pid, mk_sym(T, :int), false)    # SYNC: 10.1.21
             return FFALSE
         end
         if pid_i <= 0
@@ -172,10 +175,11 @@ function pl_wait2_va(
     err = 0
     while true
         # pid = waitpid(pid, &status, 0);
-        pid, status, err = _waitpid(Cint(pid), Cint(0), ld)
-        if pid == -1 && err == CLIB_EINTR
+        rc, status, err = _waitpid(Cint(pid), Cint(0), ld)
+        if rc == -1 && err == CLIB_EINTR
             PL_handle_signals(ld) < 0 && return FFALSE
         else
+            pid = rc                                            # do not lose pid on EINTR (SYNC: 10.1.21)
             break
         end
     end
@@ -341,7 +345,8 @@ end
 
 # PORT: unix.c pl_environ as pl_environ1_va
 # (PL_register_foreign("environ", 1, pl_environ, 0))
-# DIVERGES: (1) `environ`; (2) varargs; an entry without `=` gets the empty value (upstream reads past its NUL).
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
+# DIVERGES: (2) varargs.
 "`environ(-List)`: the process environment as `Name=Value` pairs (unix.c)."
 function pl_environ1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -353,7 +358,11 @@ function pl_environ1_va(
     vt = PL_new_term_ref(ld)
     functor_equal2 = _err_functor(ld, Symbol("="), 2)
 
-    env = unsafe_load(cglobal((:environ, LIBC), Ptr{Ptr{UInt8}}))     # extern char **environ;
+    env = @static if Sys.isapple()                              # HAVE__NSGETENVIRON
+        unsafe_load(ccall(:_NSGetEnviron, Ptr{Ptr{Ptr{UInt8}}}, ()))
+    else
+        unsafe_load(cglobal((:environ, LIBC), Ptr{Ptr{UInt8}}))  # extern char **environ;
+    end
     k = 1
     while true
         e = unsafe_load(env, k)                                 # for(e = environ; *e; e++)
@@ -362,9 +371,10 @@ function pl_environ1_va(
         entry = Vector{UInt8}(codeunits(unsafe_string(e)))
         s = findfirst(==(UInt8('=')), entry)                    # strchr(*e, '=')
         len = s === nothing ? length(entry) : s - 1
-        PL_put_atom_chars(ld, nt, entry[1:len])
-        PL_put_atom_chars(ld, vt, entry[(len + 2):end])
-        if !PL_cons_functor(ld, nt, functor_equal2, nt, vt) ||
+        # no "=": empty value
+        if !PL_put_atom_nchars(ld, nt, len, entry) ||
+            !PL_put_atom_chars(ld, vt, entry[(len + 2):end]) ||
+            !PL_cons_functor(ld, nt, functor_equal2, nt, vt) ||
             !PL_unify_list(ld, t, t2, t) ||
             !PL_unify(ld, t2, nt)
             return FFALSE
@@ -422,10 +432,19 @@ function close_underlying_fd(s::Union{Nothing, IOSTREAM})::Nothing
     if s !== nothing
         fd = Sfileno(s)
         if fd >= 0 && (s.flags & SIO_ISATTY) != 0
-            ccall((:close, LIBC), Cint, (Cint,), fd)           # close(fd);
+            # SYNC: 10.1.21 (packages-clib 5ff56f1): open("/dev/null", O_RDWR)
+            nfd = ccall((:open, LIBC), Cint, (Cstring, Cint), "/dev/null", 2)
+
+            if nfd >= 0 && nfd != fd                            # keep fd in use: avoid reuse
+                ccall((:dup2, LIBC), Cint, (Cint, Cint), nfd, fd)
+                ccall((:close, LIBC), Cint, (Cint,), nfd)
+            elseif nfd < 0
+                ccall((:close, LIBC), Cint, (Cint,), fd)
+            end
+
             s.functions = Sfilterfunctions
             s.filter = Ref{AbstractSfilter}(unix_dummy())
-            s.flags &= (~SIO_FILE | SIO_ISATTY)                # no longer a file
+            s.flags &= ~(SIO_FILE | SIO_ISATTY)                # no longer a file
             s.flags |= SIO_LBUF                                 # do line-buffering
             s.fileno = -1
         end
@@ -434,7 +453,7 @@ function close_underlying_fd(s::Union{Nothing, IOSTREAM})::Nothing
 end
 
 # PORT: unix.c detach_process
-# DIVERGES: (1) the HAVE_SETSID branch.
+# DIVERGES: (1): the HAVE_SETSID branch.
 "Detach from the controlling terminal (unix.c)."
 function detach_process()::Nothing
     ccall((:setsid, LIBC), Cint, ())                            # setsid();
@@ -538,20 +557,37 @@ end
 
 # ── sysconf ───────────────────────────────────────────────────────────────────────────────────────
 
+# No upstream twin: the rows of `confs` for each system. The `_SC_*` values are those of glibc (bits/confname.h), or of macOS's
+# <unistd.h>, each read there at the line named; macOS has no `_SC_AVPHYS_PAGES`.
+"The names `sysconf/1` answers and their `_SC_*` codes on macOS (`apple`) or Linux (unix.c)."
+_confs(apple::Bool) =
+    if apple
+        (
+            (1, "arg_max"),                                             # Libc include/unistd.h:229
+            (2, "child_max"),                                           # :230
+            (3, "clk_tck"),                                             # :231
+            (5, "open_max"),                                            # :233
+            (29, "pagesize"),                                           # :259
+            (200, "phys_pages"),                                        # :383
+            (57, "nprocessors_conf"),                                   # :286
+            (58, "nprocessors_onln")                                    # :287
+        )
+    else
+        (
+            (0, "arg_max"),
+            (1, "child_max"),
+            (2, "clk_tck"),
+            (4, "open_max"),
+            (30, "pagesize"),
+            (85, "phys_pages"),
+            (86, "avphys_pages"),
+            (83, "nprocessors_conf"),
+            (84, "nprocessors_onln")
+        )
+    end
 # PORT: unix.c confs
-# DIVERGES: (5) the `_SC_*` values of glibc; a tuple needs no closing `{0, NULL}`.
-"The names `sysconf/1` answers and their `_SC_*` codes (unix.c)."
-const confs = (
-    (0, "arg_max"),
-    (1, "child_max"),
-    (2, "clk_tck"),
-    (4, "open_max"),
-    (30, "pagesize"),
-    (85, "phys_pages"),
-    (86, "avphys_pages"),
-    (83, "nprocessors_conf"),
-    (84, "nprocessors_onln")
-)
+# DIVERGES: (5) the numbers are written out, see `_confs`; a tuple needs no closing `{0, NULL}`.
+const confs = _confs(Sys.isapple())
 
 # PORT: unix.c pl_sysconf as pl_sysconf1_va
 # (PL_register_foreign("sysconf", 1, pl_sysconf, 0))
@@ -610,6 +646,7 @@ function install_unix(
     gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
 )::Nothing where {T}
     for (k, e) in enumerate(clib_unix_extension)
+        Sys.isapple() && e.predicate_name == "prctl" && continue        # #ifdef HAVE_PRCTL
         bindForeign!(gd, ld, m, e.predicate_name, e.arity, _EXT_UNIX_FIRST + k, e.flags)
     end
     return nothing

@@ -58,7 +58,8 @@ end
     @test (_pf_rec(gd, "timezone").flags & LK.FF_READONLY) != 0
     # setVersionPrologFlag: `version_data` is swi(Major, Minor, Patch, []) of PLVERSION, read only; `version_git` is read only
     live = _pf_swipl("version")
-    live === nothing || @test _pf_val(gd, "version") == live == "100120"
+    @test _pf_val(gd, "version") == "110100"
+    live === nothing || @test live == "110100"
     if LK._holds_payload(_PF, Int64)                    # the record holds integers (setVersionPrologFlag)
         live = _pf_swipl("version_data")
         fid = LK.PL_open_foreign_frame(ld)
@@ -69,14 +70,15 @@ end
         @test sym_text(child(vd, 1)) == "swi" && nchildren(vd) == 5
         @test [lk_value(child(vd, i)) for i in 2:4] ==
             [LK.PLVERSION ÷ 10000, (LK.PLVERSION ÷ 100) % 100, LK.PLVERSION % 100] ==
-            [10, 1, 20]
+            [11, 1, 0]
         @test is_nil(child(vd, 5))
-        live === nothing || @test live == "swi(10,1,20,[])"
+        live === nothing || @test live == "swi(11,1,0,[])"
         LK.PL_close_foreign_frame(ld, fid)
     end
-    @test startswith(_pf_val(gd, "version_git"), "10.1.20-1-g18168e62")
+    @test _pf_val(gd, "version_git") == "11.1.0-10-gaf9e2e7e"
     live = _pf_swipl("version_git")
-    live === nothing || @test startswith(live, "10.1.20-1-g18168e62")
+    # `git describe` counts from the newest tag the clone has (a clone without V11.1.0 says 10.1.21-86-g…): the commit is what every build names
+    live === nothing || @test occursin(r"^\d+\.\d+\.\d+-\d+-gaf9e2e7e", live)
     @test (_pf_rec(gd, "version_git").flags & LK.FF_READONLY) != 0
     # set_libswipl: writable (the LIBPL_PATH fallback), the path of the library under the package directory
     lp = _pf_val(gd, "libswipl")
@@ -113,13 +115,13 @@ end
     tbl = gd.prolog_flag
     n = length(tbl.entries)
     mask = tbl.mask
-    @test n > 100 && !isempty(tbl.slot) && _pf_val(gd, "arch") !== nothing
+    @test n > 100 && !isempty(tbl.table) && _pf_val(gd, "arch") !== nothing
     # initPrologFlagTable: the table that is there, its flags left alone (the `if ( !table )` branch is the constructor's)
     @test LK.initPrologFlagTable(gd) === tbl
     @test length(tbl.entries) == n && _pf_val(gd, "arch") == LK.PLARCH
     # cleanupPrologFlags!: every flag gone, the mask of the initial thread kept
     @test LK.cleanupPrologFlags!(gd, ld) === nothing
-    @test isempty(tbl.entries) && isempty(tbl.names) && isempty(tbl.slot)
+    @test isempty(tbl.entries) && isempty(tbl.names) && isempty(tbl.table)
     @test tbl.mask == mask
     @test _pf_val(gd, "arch") === nothing && _pf_val(gd, "version") === nothing &&
         _pf_val(gd, "tmp_dir") === nothing

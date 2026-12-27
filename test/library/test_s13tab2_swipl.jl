@@ -1,4 +1,5 @@
-# ORIGINAL: S13TAB2: library(table)'s foreign half, table.c, against swipl 10.1.20 (test_s13tab2_swipl.pl and .out).
+# ORIGINAL: S13TAB2: library(table)'s foreign half, table.c, against swipl 11.1.0 (test_s13tab2_swipl.pl and .out).
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 using Test, LogicKernel
 const LK = LogicKernel
 
@@ -8,7 +9,7 @@ const _TAB2 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt
 
 const _TAB2_PL = joinpath(@__DIR__, "test_s13tab2_swipl.pl")
 const _TAB2_OUT = joinpath(@__DIR__, "test_s13tab2_swipl.out")
-const _TAB2_NROWS = 46
+const _TAB2_NROWS = 47
 
 "Load the program into a fresh database: its engine."
 function _tab2_load(::Type{T}) where {T}

@@ -19,7 +19,7 @@ MUTANTS = [
     m('B1E-S1 a stream takes no reference (KILL each stream holds the socket blob)', N,
       '    s.symbol != 0 && atoms !== nothing && PL_register_atom(atoms, s.symbol)\n', ''),
     m('B1E-S2 a closed stream keeps its reference (KILL each stream holds the socket blob)', N,
-      '    s.symbol != 0 && atoms !== nothing && PL_unregister_atom(atoms, s.symbol)\n', ''),
+      '    symbol != 0 && atoms !== nothing && PL_unregister_atom(atoms, symbol)\n', ''),
     m('B1E-S3 the release closes nothing (KILL a socket nothing holds is closed and freed)', K,
       '    nbio_closesocket(ld, s)                                     # no-op if already done\n', ''),
     m('B1E-S4 closeSocket keeps a record without a blob (KILL a closed socket without a blob is freed)', N,

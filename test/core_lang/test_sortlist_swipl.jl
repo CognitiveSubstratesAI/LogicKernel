@@ -449,7 +449,7 @@ const _RB_CASES =
             # kernel side only: the kernel's line
             (
                 "functor", _RB[T, foo, _rbg(big2(64))],
-                "exception(representation_error(size_t))", nothing
+                "exception(representation_error(size_t(18446744073709551616)))", nothing
             ),
             # 2^63 fits `uint64` (pl-error.c `mpz_to_uint64`, case 0): the arity is read as a
             # `size_t` and the term does not fit (SIZE-T-FIX, audit D-1113; until then the kernel
@@ -475,7 +475,7 @@ const _RB_CASES =
             # kernel side only: pl-error.c PL_get_size_ex (pl-gmp.c mpz_to_uint64 returns 1)
             (
                 "compound_name_arity", _RB[T, foo, _rbg(big2(64))],
-                "exception(representation_error(size_t))", nothing
+                "exception(representation_error(size_t(18446744073709551616)))", nothing
             ),
             # kernel side only: pl-error.c PL_get_size_ex (pl-gmp.c mpz_to_uint64 returns -1)
             (
@@ -494,7 +494,7 @@ const _RB_CASES =
             # kernel side only: pl-error.c PL_get_size_ex (pl-gmp.c mpz_to_uint64 returns 1)
             (
                 "\$term_size", _RB[fab, _rbg(big2(64)), T],
-                "exception(representation_error(size_t))", nothing
+                "exception(representation_error(size_t(18446744073709551616)))", nothing
             ),
             # kernel side only: pl-error.c PL_get_size_ex (pl-gmp.c mpz_to_uint64 returns -1)
             (

@@ -18,20 +18,16 @@ MUTANTS = [
     m("S13CLAG-callback-no-ld (KILL unregister_atom_clause)", P,
       "    PL_unregister_atom(ctx.atoms, a, ld)\n", "    PL_unregister_atom(ctx.atoms, a)\n"),
     m("S13CLAG-free-no-ld (KILL freeClause!)", P,
-      "unregister_atom_clause(a, gd, ld), gd, c, ld)", "unregister_atom_clause(a, gd), gd, c, ld)"),
+      "unregister_atom_clause(a, gd, ld), gd, c, f", "unregister_atom_clause(a, gd), gd, c, f"),
     m("S13CLAG-gc-no-ld (KILL clause GC)", P,
-      "gd === nothing || freeClause!(gd, cl, ld)\n", "gd === nothing || freeClause!(gd, cl)\n"),
+      "            freeClauseRef!(gd, cref, ld)\n        else\n", "            freeClauseRef!(gd, cref)\n        else\n"),
     m("S13CLAG-ssu-no-ld (KILL SSU refusal)", P,
       "        freeClause!(gd, clause, ld)                           # freeClause(clause);\n",
       "        freeClause!(gd, clause)                               # freeClause(clause);\n"),
-    m("S13CLAG-overrule-no-ld (KILL system predicate not overruled)", C,
-      "freeClause!(gd, clause, ld)                         # error: freeClause(clause);\n",
-      "freeClause!(gd, clause)                             # error: freeClause(clause);\n"),
+    # S13CLAG-overrule-no-ld removed: upstream 11.1.0 (af9e2e7e) calls overruleImportedProcedure before the clause is compiled: this exit has no
+    # clause to free.
     m("S13CLAG-static-no-ld (KILL static refusal)", C,
-      "freeClause!(gd, clause, ld)                         # derror: freeClause(clause)\n",
-      "freeClause!(gd, clause)                             # derror: freeClause(clause)\n"),
-    m("S13CLAG-threadlocal-no-ld (KILL destroyLocalDefinition)", W,
-      "freeClause!(gd, cref.clause::Clause{T}, ld)\n", "freeClause!(gd, cref.clause::Clause{T})\n"),
-    m("S13CLAG-destroy-all-no-ld (KILL destroyLocalDefinitions)", H,
-      "destroyLocalDefinition(gd, def, tid, ld)\n", "destroyLocalDefinition(gd, def, tid)\n"),
+      "freeClause!(gd, clause, ld)                             # derror: freeClause(clause)",
+      "freeClause!(gd, clause)                             # derror: freeClause(clause)"),
+    # the clauses of a thread-local instance are released by clause GC, which has an engine: rows TGH-3 to TGH-5 of tools/mutants/S13TGTHOLD.py
 ]

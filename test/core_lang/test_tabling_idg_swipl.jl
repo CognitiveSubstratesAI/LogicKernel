@@ -509,7 +509,9 @@ end
 `tbl_variant_table(closure 0, user:ti_p(_) or ti_p(1), -Trie, 0, -Status, -Ret, [-IsMono])` of the kernel as `'\$tbl_variant_table'/6` calls it;
 `(succeeded, status text, text of IsMono: `unbound` or its atom)`. One extractor for every row below.
 """
-function _ti_tvt(ld, def; ground::Bool=false, v::Int=1, mono::Bool=false)
+function _ti_tvt(
+    ld, def; ground::Bool=false, v::Int=1, mono::Bool=false, inreset::Bool=mono
+)
     fid = LK.PL_open_foreign_frame(ld)
     t = LK.PL_new_term_refs(ld, 6)
     LK.putSlotValue!(ld, t + 1, lk_gnd(_TI, 0), LK.PutVarMap())                       # closure 0: no closure, the variant names the predicate
@@ -517,9 +519,21 @@ function _ti_tvt(ld, def; ground::Bool=false, v::Int=1, mono::Bool=false)
     for i in 3:6
         LK.putSlotValue!(ld, t + i, mk_var(_TI, LK.fresh_var_keys!(1)), LK.PutVarMap())
     end
-    ok = LK.tbl_variant_table(
-        ld, t, t + 1, t + 2, 0, t + 3, t + 4, mono ? t + 5 : 0, Int(LK.AT_CREATE)
-    )
+    # IsMono is asked in the body of a `reset/3` (assert(ison(environment_frame, FR_INRESET))): a frame of the predicate with that flag
+    fr = ld.frames[1]
+    env, pred, flags = ld.environment_frame, fr.predicate, fr.flags
+    if mono
+        ld.environment_frame = 1
+        fr.predicate = def
+        fr.flags = inreset ? LK.FR_INRESET : UInt32(0)
+    end
+    ok = try
+        LK.tbl_variant_table(
+            ld, t, t + 1, t + 2, 0, t + 3, t + 4, mono ? t + 5 : 0, Int(LK.AT_CREATE)
+        )
+    finally
+        ld.environment_frame, fr.predicate, fr.flags = env, pred, flags
+    end
     st = "failed"
     mo = "unbound"
     if ok
@@ -637,6 +651,10 @@ end
     @test !LK.inner_is_monotonic(ld)
     ok, st, mo = _ti_tvt(ld, def; mono=true)
     @test ok && mo == "unbound"                                                           # a must-fail corruption: the same call, one flag less
+    # not in a reset/3: assert(ison(environment_frame, FR_INRESET)) (a foreign frame stays open, so this row is the last)
+    ld.tabling.in_assert_propagation = true
+    @test_throws AssertionError _ti_tvt(ld, def; mono=true, inreset=false)
+    ld.tabling.in_assert_propagation = false
     tp.flags = saved
 end
 
@@ -1049,10 +1067,10 @@ end
     @test !state.fixed_dir
     @test LK.advance_idg_edge_state(ld, state)                                      # the parent
     @test sym_text(state.dir) == "affected" &&
-        state.deptrie_symbol == LK.trie_symbol(gd, pt)
+        state.deptrie === pt
     @test LK.advance_idg_edge_state(ld, state)                                      # `state->dir = ATOM_dependent` (:8615-8624), the child
     @test sym_text(state.dir) == "dependent" && state.set === s.dependent &&
-        state.deptrie_symbol == LK.trie_symbol(gd, ct)
+        state.deptrie === ct
     @test !LK.advance_idg_edge_state(ld, state)                                     # done
     # with a fixed direction it stops after the parents (:8615 `!state->fixed_dir`)
     fixed = LK.idg_edge_state{_TI}()
@@ -1081,21 +1099,25 @@ end
     incr(name) =
         (LK.get_predicate_table_props!(gd, defn(name)).flags & LK.TP_INCREMENTAL) != 0
     # flags 0: a new predicate, not incremental
-    @test LK.assert_term!(gd, ld, fact("ti_v6a", 1), 0, LK.CL_END, nothing, nothing, 0) !==
+    @test LK.assert_term!(
+        gd, ld, fact("ti_v6a", 1), 0, LK.CL_END, nothing, nothing, 0, 0
+    ) !==
         nothing
     @test !incr("ti_v6a")
     # PL_CREATE_INCREMENTAL on a new predicate: incremental
     @test LK.assert_term!(
         gd, ld, fact("ti_v6b", 1), 0, LK.CL_END, nothing, nothing,
-        Int(LK.PL_CREATE_INCREMENTAL)
+        Int(LK.PL_CREATE_INCREMENTAL), 0
     ) !== nothing
     @test incr("ti_v6b")
     # a predicate that is already defined keeps its attributes (`!isDefinedProcedure(proc)`)
-    @test LK.assert_term!(gd, ld, fact("ti_v6c", 1), 0, LK.CL_END, nothing, nothing, 0) !==
+    @test LK.assert_term!(
+        gd, ld, fact("ti_v6c", 1), 0, LK.CL_END, nothing, nothing, 0, 0
+    ) !==
         nothing
     @test LK.assert_term!(
         gd, ld, fact("ti_v6c", 2), 0, LK.CL_END, nothing, nothing,
-        Int(LK.PL_CREATE_INCREMENTAL)
+        Int(LK.PL_CREATE_INCREMENTAL), 0
     ) !== nothing
     @test !incr("ti_v6c")
 end

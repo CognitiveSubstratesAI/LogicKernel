@@ -66,7 +66,7 @@ MUTANTS = [
     # the same testset: `!istaskdone(t)`
     dict(id='S13TAB4-10 get_predicate_table_props!: no lock',
          file=TAB, targets=TARGETS + [MIN],
-         old='    (p = def.tabling) === nothing || return p\n\n    PL_LOCK(gd, L_PREDICATE)\n    try\n        p = def.tabling\n        if p === nothing\n            p = table_props()                   # clear_table_props(p)\n            def.tabling = p\n        end\n        return p\n    finally\n        PL_UNLOCK(gd, L_PREDICATE)\n    end\n',
+         old='    (p = def.tabling) === nothing || return p\n\n    PL_LOCK(gd, L_PREDICATE)\n    try\n        p = def.tabling\n        if p === nothing\n            p = table_props()                   # clear_table_props(p)\n            MEMORY_RELEASE()                    # a reader takes no lock\n            def.tabling = p\n        end\n        return p\n    finally\n        PL_UNLOCK(gd, L_PREDICATE)\n    end\n',
          new='    (p = def.tabling) === nothing || return p\n\n    p = table_props()                   # clear_table_props(p)\n    def.tabling = p\n    return p\n'),
 ]
 

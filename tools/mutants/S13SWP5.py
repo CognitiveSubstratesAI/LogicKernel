@@ -33,8 +33,8 @@ _SLOTS = [  # hook, file, the slot's text, the text without it
     ("write_curve", "packages/ssl/crypto4pl.jl", "    write_curve, nothing, nothing, nothing\n"),
     ("write_python_object", "packages/swipy/janus.jl", "    write_python_object,\n"),
     ("ar_w_write_cb", "packages/archive/archive4pl.jl", "ar_w_compare_cb, ar_w_write_cb, ar_w_acquire_cb,\n"),
-    ("write_dbenv", "packages/bdb/bdb4pl.jl", "compare_dbenvs, write_dbenv, nothing,\n"),
-    ("write_db", "packages/bdb/bdb4pl.jl", "compare_dbs, write_db, nothing, nothing, nothing\n"),
+    ("write_dbenv", "packages/bdb/bdb4pl.jl", "compare_dbenvs, write_dbenv, acquire_dbenv,\n"),
+    ("write_db", "packages/bdb/bdb4pl.jl", "compare_dbs, write_db, acquire_db, nothing, nothing\n"),
     ("write_socket_symbol", "packages/clib/socket.jl", "    write_socket_symbol, acquire_socket_symbol, nothing, nothing\n"),
     ("write_alarm_symbol", "packages/clib/time.jl", "    write_alarm_symbol,\n"),
     ("ttl_write_parser", "packages/semweb/turtle.jl", "ttl_compare_parsers, ttl_write_parser,\n"),
@@ -42,7 +42,7 @@ _SLOTS = [  # hook, file, the slot's text, the text without it
     ("write_cert", "packages/ssl/ssl4pl.jl", "release_cert, nothing, write_cert,\n"),
     ("write_ssl", "packages/ssl/ssl4pl.jl", "compare_ssl, write_ssl, acquire_ssl,\n"),
     ("yaml_write_emitter", "packages/yaml/yaml4pl.jl", "yaml_release_emitter, nothing, yaml_write_emitter,\n"),
-    ("write_jref_handle", "packages/jpl/jpl_refs.jl", "release_jref_handle, nothing, write_jref_handle, nothing,\n"),
+    ("write_jref_handle", "packages/jpl/jpl_refs.jl", "release_jref_handle, nothing, write_jref_handle,\n"),
     ("write_tipc_symbol", "packages/tipc/tipc.jl", "compare_tipc_symbols, write_tipc_symbol,\n"),
 ]
 for _i, (_h, _f, _old) in enumerate(_SLOTS):

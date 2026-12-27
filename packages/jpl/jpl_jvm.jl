@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/jpl/src/main/c/jpl.c @ f225c2a78bc6
+# UPSTREAM: swipl-devel packages/jpl/src/main/c/jpl.c @ 4acce94b5e80
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2004-2026, Paul Singleton
 #
@@ -12,7 +12,7 @@
 #     `check_lib/1`, without its context.
 # (2) the options are a vector, without the limit MAX_JVM_OPTIONS; `ignoreUnrecognized` is false.
 # (3) `jvm_dia == NULL` (the JVM has been started) is read as `jvm_aia !== nothing`: jni_create_jvm_c sets both.
-# (4) the Windows `GetEnvironmentVariable` branch has no counterpart: `CLASSPATH` is read from `ENV`.
+# (4) `CLASSPATH` is read from `ENV`; on Windows with the ANSI function, as upstream does (jpl_classpath).
 # (5) `jni_ensure_jvm` answers the `JNIEnv *` it sets upstream, `C_NULL` where it is false.
 # (6) NOT RUN: no test of this library has been run.
 
@@ -194,11 +194,31 @@ function jni_create_jvm(jpl::jpl_statics, cp::Union{Nothing, String})::Int
     return Int(r1)
 end
 
+# ORIGINAL (S13PLAT5): how `jni_create_default_jvm` reads `CLASSPATH`. On Windows `GetEnvironmentVariable` is the ANSI function
+# there (jpl.c is built without UNICODE), and its bytes are what the JVM takes: an option is text in the platform's encoding.
+"The value of `CLASSPATH`, or `nothing` without one."
+function jpl_classpath()::Union{Nothing, String}
+    @static if Sys.iswindows()
+        len = ccall(
+            (:GetEnvironmentVariableA, "kernel32"), stdcall, UInt32,
+            (Cstring, Ptr{UInt8}, UInt32), "CLASSPATH", C_NULL, 0
+        )
+        len > 0 || return nothing
+        cp = zeros(UInt8, Int(len) + 1)
+        ccall(
+            (:GetEnvironmentVariableA, "kernel32"), stdcall, UInt32,
+            (Cstring, Ptr{UInt8}, UInt32), "CLASSPATH", cp, len + 1
+        )
+        return String(_zip_cstr(cp))                    # up to the first NUL
+    end
+    return get(ENV, "CLASSPATH", nothing)
+end
+
 # PORT: jpl.c jni_create_default_jvm
 # DIVERGES: (4)
 "Create or find the VM with the class path `CLASSPATH`; false (with a message) on error."
 function jni_create_default_jvm(jpl::jpl_statics, ld::PL_local_data{T})::Bool where {T}
-    r = jni_create_jvm(jpl, get(ENV, "CLASSPATH", nothing))
+    r = jni_create_jvm(jpl, jpl_classpath())
     r < 0 &&
         Sdprintf(Serror(ld)::IOSTREAM, "[JPL: failed to create Java VM (error %d)]\n", r)
     return r >= 0                                       # e.g. 2 -> "JVM already available"

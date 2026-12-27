@@ -17,7 +17,7 @@ MUTANTS = [
     dict(id="SSL1-5 one random byte too few", file=R, targets=T,
          old="Int(REP_ISO_LATIN_1), len, bytes)", new="Int(REP_ISO_LATIN_1), max(len - 1, 0), bytes)"),
     dict(id="SSL1-6 the random bytes are not written", file=R, targets=T,
-         old='buffer, len % Cint) == 0', new='buffer, Cint(0)) != 1'),
+         old='buffer, len % Cint) != 1', new='buffer, Cint(0)) != 1'),
     dict(id="SSL1-7 a failed size check succeeds", file=R, targets=T,
          old="    len === nothing && return FFALSE\n", new="    len === nothing && return FTRUE\n"),
     dict(id="SSL1-8 half the digest", file="packages/ssl/crypto4pl.jl", targets=T,

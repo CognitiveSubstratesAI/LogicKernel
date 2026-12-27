@@ -1,7 +1,7 @@
 # ORIGINAL: LK-ONLY — the thread record fields, the page rounding, the thread table scans, the predicate-reference vector and the message-queue blob hooks of THR-A15. Expected values are written by hand from swipl-devel 18168e62's pl-thread.c (each testset names its functions), with this answer taken from swipl 10.1.20 where it can be queried: `message_queue_create(Q), format('~w', [Q])` prints `<message_queue>(0x...)` (the address is a C pointer, so the number after `0x` is hand-written: the queue's number in this port). The thread table, the record fields, the queue table and the sizes are members no Prolog goal reads, so those rows are hand-written.
 # allow-new-artifact: THR-A15, the test of ThError, round_pages, ldata_in_use, forThreadLocalDataUnsuspended, the predicate references, sizeof_message_queue and the message-queue blob hooks (pl-thread.c)
 # test/core_lang/test_thr_a15_swipl.jl — what THR-A15 added, checked on the code (pin 18168e62):
-#   * the members of `PL_thread_info` the 13-argument constructor fills (`in_exit_hooks`, `joined_by_creator`, `joining_by`, `symbol`, `statistics`, `task`);
+#   * the members of `PL_thread_info` the 12-argument constructor fills (`in_exit_hooks`, `joined_by_creator`, `joining_by`, `symbol`, `statistics`, `task`);
 #   * `ThError`, `round_pages` (pl-thread.c:488-499, `ROUND` of pl-incl.h), `ldata_in_use`, `forThreadLocalDataUnsuspended`;
 #   * `init_predicate_references!`, `free_predicate_references!`, `def_ref`;
 #   * `sizeof_message_queue` (pl-thread.c:5221-5234) with `_record_size`;
@@ -47,7 +47,7 @@ _written(s::LK.IOSTREAM, buf::Vector{UInt8}) = String(buf[1:(s.bufp - 1)])
     i3 = LK.alloc_thread(gd)
     for info in (main, i2, i3)
         @test !info.in_exit_hooks && !info.joined_by_creator
-        @test info.joining_by == 0 && info.symbol == UInt64(0)
+        @test info.joining_by == 0 && (info.symbol == UInt64(0)) == (info !== main)
         @test info.statistics isa LK.PL_thread_final_statistics
         @test info.statistics.cputime == 0.0 && info.statistics.inferences == UInt64(0)
         @test info.task === nothing
@@ -161,6 +161,12 @@ end
     @test length(ld.predicate_references) == 1
     @test LK.free_predicate_references!(ld) === nothing
     @test isempty(ld.predicate_references)
+    # copy_local_data makes the references of the new engine empty (pl-thread.c:2389)
+    ldnew = LK._bare_local_data(gd)
+    LK.pushPredicateAccessObj!(ldnew, gd, pa.definition)
+    LK.copy_local_data!(ldnew, ld, LK.PL_thread_attr())
+    @test isempty(ldnew.predicate_references) &&
+        LK.def_ref(ldnew.predicate_references, 1).predicate === nothing
     # the blocks from 3 on are made as they are needed and all given back: `for(i=3; i<MAX_BLOCKS; i++)` (pl-thread.c:8622)
     for _ in 1:16
         LK.pushPredicateAccessObj!(ld, gd, pa.definition)
@@ -179,8 +185,8 @@ end
     @test LK._record_size(_rec(0, [:a])) == 8
     q = LK.unlocked_message_queue_create(ld, _ref_var(ld), 0)
     @test LK.sizeof_message_queue(q) == 0                              # no messages
-    m1 = LK.thread_message{_P}(nothing, _rec(3, [:a, :b]), UInt64(0), UInt64(0))
-    m2 = LK.thread_message{_P}(nothing, _rec(5, Symbol[]), UInt64(0), UInt64(0))
+    m1 = LK.thread_message{_P}(nothing, _rec(3, [:a, :b]), UInt64(0), UInt64(0), false)
+    m2 = LK.thread_message{_P}(nothing, _rec(5, Symbol[]), UInt64(0), UInt64(0), false)
     q.head = m1
     q.tail = m1
     @test LK.sizeof_message_queue(q) == 32 + 19                        # sizeof(*msgp) + its record

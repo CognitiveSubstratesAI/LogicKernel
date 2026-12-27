@@ -16,7 +16,7 @@ t15 ex(instantiation_error)
 t16 ex(type_error(string,f(x)))
 t17 ex(type_error(integer,y))
 t18 ex(type_error(integer,x))
-t19 ex(representation_error(int))
+t19 ex(representation_error(int(1099511627776)))
 t20 no
 t21 yes(-0.8)
 t22 yes(1.0)

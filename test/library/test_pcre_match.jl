@@ -491,8 +491,8 @@ end
     re = _pc_re("b")
     rc, val, exc = _pc_run(re, _q("éb"); opts="[start(1)]")
     @test rc == LK.FTRUE && val == _ex((0, "b")) && exc === nothing
-    rc, val, exc = _pc_run(re, _q("éb"); opts="[start(2)]")                    # at the end: out_of_range too (utf8_seek)
-    @test rc == LK.FFALSE && exc == ("domain_error", ["offset", "2"])
+    rc, val, exc = _pc_run(re, _q("éb"); opts="[start(2)]")                    # at the end: no match there (10.1.21)
+    @test rc == LK.FFALSE && exc === nothing
     rc, val, exc = _pc_run(re, _q("éb"); opts="[start(3)]")                    # past the end: out_of_range
     @test rc == LK.FFALSE && exc == ("domain_error", ["offset", "3"])
     LK.re_free(re)

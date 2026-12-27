@@ -34,12 +34,12 @@ end
     mktempdir() do d
         f = joinpath(d, "swipl_os2_registered")
         touch(f)
-        push!(gd.os_tmp_files, f)
+        gd.os_tmp_files[f] = LK.TMP_FILE
         @test isfile(f)
-        @test LK.free_tmp_symbol(f) === nothing
+        @test LK.free_tmp_symbol(f, LK.TMP_FILE) === nothing
         @test !ispath(f)                                            # the file is removed
-        @test f in gd.os_tmp_files                                  # the destructor does not edit the table: clearHTable does
-        @test LK.free_tmp_symbol(f) === nothing                     # a file already gone is not an error
+        @test haskey(gd.os_tmp_files, f)                            # the destructor does not edit the table: clearHTable does
+        @test LK.free_tmp_symbol(f, LK.TMP_FILE) === nothing        # a file already gone is not an error
     end
 end
 

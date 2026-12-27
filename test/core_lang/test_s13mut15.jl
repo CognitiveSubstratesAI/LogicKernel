@@ -96,8 +96,9 @@ end
     @test _m15_refs(gd, :s13m15_sa) == 1
 end
 
-# pl-proc.c destroyLocalDefinition -> destroyDefinition -> removeClausesPredicate, freeClause
-@testset "a destroyed thread-local instance frees its clauses once (S13CLIT-threadlocal-double)" begin
+# pl-wam.c destroyLocalDefinition -> pl-proc.c destroyDefinition: the instance is registered as dirty and clause GC frees its clauses. The trunk's row
+# S13CLIT-threadlocal-double has no line here: rows TGH-3 to TGH-5 of tools/mutants/S13TGTHOLD.py.
+@testset "a destroyed thread-local instance leaves its clauses to clause GC, which frees them once" begin
     gd, ld = _m15_engine()
     _m15_fact!(gd, ld, _m15_proc(gd, :s13m15_h), :s13m15_h, :s13m15_ta)
     proc = _m15_proc(gd, :s13m15_t)
@@ -107,6 +108,9 @@ end
     _m15_fact!(gd, ld, proc, :s13m15_t, :s13m15_ta)
     @test _m15_refs(gd, :s13m15_ta) == 2
     LK.destroyLocalDefinition(gd, def, ld.thread_info.pl_tid)
+    @test _m15_refs(gd, :s13m15_ta) == 2
+    @atomic gd._generation += 1         # a clause erased in the current generation is not garbage
+    @test LK.pl_garbage_collect_clauses!(gd, ld)
     @test _m15_refs(gd, :s13m15_ta) == 1
 end
 
@@ -240,7 +244,8 @@ function _m15_index(incomplete::Bool)
     args = ntuple(i -> LK.iarg_t(i == 1 ? 1 : 0), LK.MAX_MULTI_INDEX)
     return LK.ClauseIndex{_M15}(
         UInt32(2), UInt32(0), UInt32(0), UInt32(0), UInt32(0), false, incomplete, false,
-        false, args, LK._TOP_POSITION, 0.0f0, LK.ClauseBucket{_M15}[]
+        false, false, args, LK._TOP_POSITION, 0.0f0, LK.gen_t(0), 0,
+        LK.ClauseBucket{_M15}[]
     )
 end
 

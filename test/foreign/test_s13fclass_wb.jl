@@ -124,7 +124,8 @@ if Sys.islinux()
         ends = zeros(Cint, 2)
         @test ccall(:pipe, Cint, (Ptr{Cint},), ends) == 0
         pc = LK.process_context{_FCL}(
-            LK.PROCESS_MAGIC, Cint(0), 1, Cint[ends[2], -1, -1], lk_sym(_FCL, :none)
+            LK.PROCESS_MAGIC, Cint(0), 1, Cint[ends[2], -1, -1], lk_sym(_FCL, :none),
+            C_NULL, nothing
         )
         p = LK.Sprocess_pipe{_FCL}(pc, 0, ld)
         data = zeros(UInt8, 10_000)
@@ -164,10 +165,13 @@ end
 # in the src tables name, arity and flags of all rows were compared with the PRED_DEF and FRG rows: no difference
 const _FCL_NDET = Set([
     ("bdb_del", 3), ("bdb_enum", 3), ("bdb_get", 3), ("certificate_field", 2),
-    ("in_table", 3), ("odbc_column", 3), ("odbc_execute", 3), ("odbc_foreign_key", 4),
+    ("enum_map_str_str", 4), ("in_table", 3), ("int_info", 2), ("int_info2", 2),
+    ("malloc_property", 1), ("odbc_column", 3), ("odbc_execute", 3),
+    ("odbc_foreign_key", 4),
     ("odbc_get_connection", 2), ("odbc_primary_key", 3), ("odbc_query", 4),
     ("odbc_tables", 2), ("odbc_types", 3), ("order_table_mapping", 3), ("py_iter", 2),
-    ("py_iter", 3), ("py_with_gil", 1), ("range_ffi", 3), ("range_ffialloc", 3),
+    ("py_iter", 3), ("py_with_gil", 1), ("range_cpp", 3), ("range_ffi", 3),
+    ("range_ffialloc", 3),
     ("rdf", 3), ("rdf", 4), ("rdf_current_literal", 1), ("rdf_current_predicate", 1),
     ("rdf_graph_", 2), ("rdf_has", 3), ("rdf_has", 4), ("rdf_predicate_property_", 2),
     ("rdf_reachable", 3), ("rdf_reachable", 5), ("rdf_resource", 1),

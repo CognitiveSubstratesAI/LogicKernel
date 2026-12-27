@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-attvar.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-attvar.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-attvar.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-attvar.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2004-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -155,13 +155,17 @@ function restoreWakeup(ld::PL_local_data{T}, state::wakeup_state)::Nothing where
 end
 
 # PORT: pl-attvar.h varBindConst as _bind_const!
+# SYNC: 10.1.21 25ebf765d
 # DIVERGES: positions, 1-based, and `gTop` the last cell in use, so upstream's `p < mark_bar` is
 # `p <= mark_bar` (as `Trail!`). `p` is a signed location (S13LV1): a slot (`p < 0`) is ALWAYS trailed, upstream's
 # `p >= lBase`, and as `mark_bar` is never negative the one compare `p <= mark_bar` is both of upstream's; which stack
 # is asked only behind it. Also pl-inline.h `Trail(p, v)`.
+# (V10.1.21, pl-attvar.h:84 and pl-inline.h:620) A cell that is not trailed but lies in the old generation is remembered: `p < gen_bar` is
+# `p <= gen_bar` here. A slot is trailed, so it never gets there.
 "Bind the unbound variable at location `p` to word `c`, trailed below `mark_bar` and in a slot (pl-attvar.h)."
 @inline function _bind_const!(ld::PL_local_data, p::Int, c::word)::Nothing
     if p > ld.mark_bar                              # a global cell younger than the bar
+        p <= ld.gen_bar && gen_remember(ld, p)      # old generation
         ld.gstack[p] = c                            # *p = (c)
     elseif p > 0
         ld.gstack[p] = c
@@ -189,8 +193,7 @@ end
 # branch (src/pl-gmp.jl) and compare/3's order (src/pl-prims.jl). The other `bindConst` sites still call
 # `_bind_const!` behind an `isVar`-only test until the step that gives them their attributed-variable
 # branch (the census, evidence/av/av1_census.tsv). Since AV3 an attributed variable is bound by
-# `bind_attvar_const` (its overflow error is raised by `ensureGlobalSpace`); until AV3 it was refused (a `NotPortedError` naming AV3, D-0150
-# item 3). `@constprop :none` for the constant `flags`, as `_err_functor` (src/pl-error.jl): the overflow error is made with `bindConst` again.
+# `bind_attvar_const` (its overflow error is raised by `ensureGlobalSpace`). `@constprop :none` for the constant `flags`, as `_err_functor` (src/pl-error.jl): the overflow error is made with `bindConst` again.
 "Bind the variable at location `p` — unbound, or an attributed variable — to word `c` (pl-attvar.h)."
 Base.@constprop :none @inline function bindConst(
     ld::PL_local_data, p::Int, c::word, flags::Int=0
@@ -252,6 +255,33 @@ function registerWakeup(ld::PL_local_data{T}, name::Int, vw::word)::Nothing wher
         @atomic :monotonic ld.alerted = (@atomic :monotonic ld.alerted) | ALERT_WAKEUP   #   LD->alerted |= ALERT_WAKEUP
     end
     return nothing
+end
+
+# PORT: pl-attvar.c appendWakeupHook
+# SYNC: 11.1.0 bf84a5eca
+# DIVERGES: positions, as `registerWakeup`; `ensureGlobalSpace` raises the overflow and does not collect here (upstream's `ensureStackSpace`
+# may): a collection waits for the next safe point.
+"""
+    appendWakeupHook(ld, name, value) -> Bool
+
+Append an element to the wakeup list that calls `uhook(Name, Value, [])` in boot/attvar.pl after the goals that are already scheduled
+(pl-attvar.c). `name` must be handled by a clause of uhook/3. This is used by retract/1 to erase a clause only after the constraints of the
+pattern accepted it, while these constraints run as normal goals and may leave choicepoints.
+"""
+function appendWakeupHook(ld::PL_local_data{T}, name::T, value::term_t)::Bool where {T}
+    ensureGlobalSpace(ld, 5 + 6) || return false            # 6+4: registerWakeup()
+
+    nw = _atom_word!(ld, name)
+    vw = _link_val_loc!(ld, _deref_loc(ld, -(value + 1)))   # linkValI(valTermRef(value))
+    p = allocGlobalCells!(ld, 5)                            # p = gTop; gTop += 5
+    ld.gstack[p] = _functor_att3(ld)
+    ld.gstack[p + 1] = nw
+    ld.gstack[p + 2] = vw
+    ld.gstack[p + 3] = ld.atom_nil_w                        # also the value: []
+    ld.gstack[p + 4] = consPtr(p, TAG_COMPOUND | STG_GLOBAL)    # consCompound(p)
+    registerWakeup(ld, p + 4, ld.atom_nil_w)                # registerWakeup(&p[4], &p[3])
+
+    return true
 end
 
 # PORT: pl-attvar.c on_attvar_chain
@@ -1041,7 +1071,7 @@ function pl_dsuspend3_va(
         end
         return FFALSE                                       # assert(0)
     end
-    return PL_error(ld, "\$suspend", 3, "", ERR_UNINSTANTIATION, 1, A1) ? FTRUE : FFALSE
+    return PL_error(ld, "", 0, "", ERR_UNINSTANTIATION, 1, A1) ? FTRUE : FFALSE     # PL_error(NULL, 0, ...): the context is system:$suspend/3
 end
 
 # ── call_residue_vars/2's C half (AV9, pl-attvar.c O_CALL_RESIDUE) ──────────────────────────────

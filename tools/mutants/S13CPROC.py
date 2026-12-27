@@ -23,7 +23,7 @@ MUTANTS = [
          old="status & 0x7f == 0 && (status >> 8) & 0xff == 0 && return true",
          new="status & 0x7f == 0 && return true"),
     dict(id="PR-W1 a negative pid is accepted", file=P, targets=T,
-         old="    if n < 0\n", new="    if n < -1\n"),
+         old="    if n <= 0  ", new="    if n < -1  "),
     dict(id="PR-W2 release(false) is accepted", file=P, targets=T,
          old='r || return PL_domain_error(ld, "true", release_t)', new='true || return PL_domain_error(ld, "true", release_t)'),
     dict(id="PR-K1 a missing process is a system error", file=P, targets=T,

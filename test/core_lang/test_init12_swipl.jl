@@ -303,7 +303,7 @@ end
         @test out == read(`swipl --arch`, String)                   # the oracle's architecture
     end
     r, out = _i12_out(() -> LK.giveVersionInfo(ld, "--version", "K2"), ld)
-    @test r === true && out == "SWI-Prolog version 10.1.20 for " * LK.PLARCH * "\n"   # swipl --version
+    @test r === true && out == "SWI-Prolog version 11.1.0 for " * LK.PLARCH * "\n"   # swipl --version
     r, out = _i12_err(() -> LK.giveVersionInfo(ld, "--help", "K2"), ld)
     @test r === true && out == LK.usage_text() && !isempty(out)
     # not a version option: false, nothing written
@@ -550,51 +550,57 @@ end
     end
 end
 
+"What `initPaths` records in the database: `(the executable, the home)`."
+function _i12_paths(gd, ld, argv, abi; kw...)
+    @test LK.initPaths(gd, ld, argv, abi; kw...) === nothing          # static void
+    return (gd.paths_executable, gd.defaults_home)
+end
+
 @testset "initPaths (pl-init.c: the executable, the system init file, the home)" begin
     withenv("SWI_HOME_DIR" => nothing, "SWIPL" => nothing) do
         mktempdir() do root
             exe, home = _i12_layout(root, _I12_KEY)
             gd, ld = _i12_dbs()
-            executable, h = LK.initPaths(gd, ld, [exe, "-g", "true"], _I12_KEY)
+            executable, h = _i12_paths(gd, ld, [exe, "-g", "true"], _I12_KEY)
             @test executable == exe                                     # findExecutable(a path) then DeRefLink of a plain file
             @test h == home && gd.defaults_home == home
             @test gd.options.systemInitFile == "swipl"                  # defaultSystemInitFile of ".../bin/swipl"
             # another program name: the leading `isAlpha` bytes and `-` of the base name (pl-init.c:747; isAlpha takes digits, pl-ctype.h:77)
             exe2 = _i12_exe(joinpath(root, "bin", "my-prog2"), "x\n")
             gd, ld = _i12_dbs()
-            executable, h = LK.initPaths(gd, ld, [exe2], _I12_KEY)
+            executable, h = _i12_paths(gd, ld, [exe2], _I12_KEY)
             @test executable == exe2 && h == home
             @test gd.options.systemInitFile == "my-prog2"
             # a bare program name is searched for in PATH
             gd, ld = _i12_dbs()
             withenv("PATH" => dirname(exe)) do
-                executable, h = LK.initPaths(gd, ld, ["swipl"], _I12_KEY)
+                executable, h = _i12_paths(gd, ld, ["swipl"], _I12_KEY)
                 @test executable == exe && h == home
             end
             # a link to the executable: the link's destination is the executable
             link = joinpath(root, "bin", "i12link")
             symlink(exe, link)
             gd, ld = _i12_dbs()
-            executable, h = LK.initPaths(gd, ld, [link], _I12_KEY)
+            executable, h = _i12_paths(gd, ld, [link], _I12_KEY)
             @test executable == exe && h == home
             @test gd.options.systemInitFile == "i12link"                # the base name of the ARGUMENT, not the target; digits stay (isAlpha)
             # a key no home holds: no home (the keyword given as nothing)
             gd, ld = _i12_dbs()
-            executable, h = LK.initPaths(gd, ld, [exe], _I12_KEY * "q"; plhome=nothing)
+            executable, h = _i12_paths(gd, ld, [exe], _I12_KEY * "q"; plhome=nothing)
             @test executable == exe && h === nothing && gd.defaults_home === nothing
             # no arguments: no executable, the file name "none", the home from the environment
             gd, ld = _i12_dbs()
-            executable, h = LK.initPaths(gd, ld, String[], _I12_KEY)
+            executable, h = _i12_paths(gd, ld, String[], _I12_KEY)
             @test executable === nothing && h === nothing && gd.defaults_home === nothing
             @test gd.options.systemInitFile == "none"
             withenv("SWI_HOME_DIR" => home) do
                 gd, ld = _i12_dbs()
-                executable, h = LK.initPaths(gd, ld, String[], _I12_KEY)
+                executable, h = _i12_paths(gd, ld, String[], _I12_KEY)
                 @test executable === nothing && h == home && gd.defaults_home == home
                 @test gd.options.systemInitFile == "none"
             end
             gd, ld = _i12_dbs()                                         # the compiled-in home, through the keyword
-            executable, h = LK.initPaths(gd, ld, String[], _I12_KEY; plhome=home)
+            executable, h = _i12_paths(gd, ld, String[], _I12_KEY; plhome=home)
             @test executable === nothing && h == home
         end
     end

@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/pl-ntconsole.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-ntconsole.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1995-2025, University of Amsterdam
 # COPYRIGHT: CWI, Amsterdam

@@ -72,6 +72,37 @@ end
     @test _a3j_count(ld) == c
 end
 
+# 10.1.21 (packages-jpl 1c86cd0): the term is made a variable first, then unified with the String.
+@testset "jpl.c Prolog.put_atom_chars: replaces what the term holds ($LK_TERM_IMPL)" begin
+    gd = LK.PL_global_data{_A3J}()
+    ld = LK.PL_local_data{_A3J}(gd)
+    c = _a3j_count(ld)
+    st = LK.jpl_native_state
+    old, old_ld = st.ldmain, LK.GLOBAL_LD()
+    st.ldmain = ld
+    gd.jpl.jpl_status = LK.JPL_INIT_OK
+    LK.TLD_set_LD(ld)
+    try
+        t = LK.PL_new_term_ref(ld)
+        @test LK.PL_put_integer(ld, t, 42)
+        _a3j_holder[] = Int64(t)                        # the term_t_holder's value
+        _a3j_with_env() do env
+            @test LK.Java_org_jpl7_fli_Prolog_put_1atom_1chars(
+                env, C_NULL, Ptr{Cvoid}(UInt(0x40)), Ptr{Cvoid}(UInt(0x10))
+            ) == 1
+            @test LK.PL_get_atom(ld, t) == lk_sym(_A3J, :s13atref3_jstring)
+            @test LK.PL_put_integer(ld, t, 42)
+            @test LK.Java_org_jpl7_fli_Prolog_put_1atom_1chars(
+                env, C_NULL, Ptr{Cvoid}(UInt(0x40)), C_NULL
+            ) == 0
+        end
+        @test _a3j_count(ld) == c
+    finally
+        st.ldmain = old
+        LK.TLD_set_LD(old_ld)
+    end
+end
+
 @testset "jpl.c Prolog.new_atom: the atom_t holds a reference ($LK_TERM_IMPL)" begin
     gd = LK.PL_global_data{_A3J}()
     ld = LK.PL_local_data{_A3J}(gd)

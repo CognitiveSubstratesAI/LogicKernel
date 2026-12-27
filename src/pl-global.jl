@@ -1,32 +1,31 @@
-# UPSTREAM: swipl-devel src/pl-global.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-incl.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-init.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/os/pl-locale.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-variant.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/os/pl-file.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-gc.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-qlf.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/os/pl-os.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/os/pl-os.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-term.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-load.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-fli.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-trace.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-global.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-init.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-locale.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-variant.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-file.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-gc.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-qlf.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-os.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-os.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-term.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-load.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-fli.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-trace.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-tabling.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1997-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
 # COPYRIGHT: CWI, Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
-# PIN1 ledger (V10.1.20): structure only, d755bdc4 — pl-variant.c: cell-tag access behind pl-data.h macros, no change of value, order, error or side effect. Also re-cited: pl-incl.h: access-only (d755bdc4) ported; ATOM_RESERVE_BATCH is pl-incl.jl:460 (commit 5); the PLFLAG_EPILOG comma is no value. Also re-cited: pl-global.h: the unported fields are the tabling fields (TAB1 row cfile:pl-tabling.c), LD->profile (PROF1) and LD->atoms.reserved (ATOM1), owners in docs/architecture.md (deferred owners); pl-file.c: set_eof_action, newline mode (cd67bb35, dfc1c55d, 4f259069) ported; shareStandardStream (87fc7589) is owner TH1 (docs/architecture.md, deferred owners).
+# PIN1 ledger (V10.1.20): structure only, d755bdc4 — pl-variant.c: cell-tag access behind pl-data.h macros, no change of value, order, error or side effect. Also re-cited: pl-incl.h: access-only (d755bdc4) ported; ATOM_RESERVE_BATCH is pl-incl.jl:460 (commit 5); the PLFLAG_EPILOG comma is no value. Also re-cited: pl-global.h: the tabling fields and LD->profile are in src/pl-global.jl; pl-file.c: set_eof_action, newline mode (cd67bb35, dfc1c55d, 4f259069) ported; shareStandardStream (87fc7589) is in src/os/pl-file.jl.
 # THE GLOBAL AND THREAD-LOCAL DATA the clause database reads — the fields of SWI-Prolog's
 # `struct PL_global_data` (GD) and `struct PL_local_data` (LD) that the ported code uses.
 #
 # DIVERGES (both structs): upstream has ONE GD per process and one LD per thread, reached through
 # globals. The kernel allows no module-level mutable state (tools/lint_globals.jl), so a GD and an
-# LD are VALUES the caller creates and passes wherever upstream reads `GD->` or `LD->` — one pair
-# per database, over one term type `T`. There are no threads (upstream: one LD per thread or
-# engine): one LD per GD, by convention — nothing enforces it, and clause GC marks the frames of the
-# one LD it is given, where upstream marks every thread's (the divergence audit, docs/divergence_audit.md). One process-wide counter is
+# LD are VALUES the caller creates and passes wherever upstream reads `GD->` or `LD->`: one GD
+# per database, over one term type `T`, and as upstream one LD per thread or engine. One process-wide counter is
 # allowlisted (`_KERNEL_VAR_COUNTER`, tools/lint_globals.jl).
 
 # PORT: pl-global.h source_location
@@ -60,7 +59,7 @@ event_hooks{T}() where {T} =
 # (swipl-devel cbf4e189, src/pl-init.h:61-95; `GD->options`, filled by pl-init.c `initDefaultOptions` and
 # `parseCommandLineOptions`, read by `$cmd_option_val/2`, pl-prims.c:6340-6440, and by the Prolog flags)
 # DIVERGES (representation only): `opt_list` (a C linked list of strings, appended at the end) is a `Vector{String}`;
-# `char *` is `Union{Nothing, String}` (`nothing` = NULL); sizes are `Int` (bytes). `win_app` (Windows) is left out.
+# `char *` is `Union{Nothing, String}` (`nothing` = NULL); sizes are `Int` (bytes).
 # STRUCT TYPE ONLY: the field of `PL_global_data` that holds it is LB7's struct commit (evidence/LB7/plan.md).
 """
     pl_options_t(; kw...)
@@ -91,15 +90,17 @@ Base.@kwdef mutable struct pl_options_t
     traditional::Bool = false                    # --traditional: no version 7 exts
     nothreads::Bool = false                      # --no-threads
     nosignals::Bool = false                      # --no-signals
+    win_app::Bool = false                        # --win-app: be Windows application (Windows only)
     on_error::Union{Nothing, String} = nothing   # --on-error
     on_warning::Union{Nothing, String} = nothing # --on-warning
     xpce::Int = -1                               # int xpce: --no-pce (-1 = not given)
+    sigalert::Int = -1                           # GD->signals.sig_alert as --sigalert=N sets it (-1 = not given)
 end
 
 # PORT: pl-global.h cmdline as pl_cmdline_t
 # (swipl-devel cbf4e189, src/pl-global.h, the `cmdline` member of `PL_global_data`: `os_argc`, `os_argv`, `appl_argc`,
 # `appl_argv`, `packs`, `optimise`, `appl_malloc`)
-# DIVERGES (representation only): the `argc`/`argv` pairs are `Vector{String}`; `appl_malloc` (a C allocation note) is left out.
+# DIVERGES (representation only): the `argc`/`argv` pairs are `Vector{String}`; `appl_malloc` (whether `appl_argv` is to be freed) is left out.
 """
     pl_cmdline_t(; kw...)
 
@@ -124,11 +125,12 @@ mutable struct os_signals_t
     @atomic open::Bool                  # false after `closeOSSignals!`: the waiting task ends
     const wake::Threads.Event           # set by the libuv callback: a signal arrived
     const handles::Vector{Ptr{Cvoid}}   # per signal: its `uv_signal_t`, C_NULL for none
-    const saved::Vector{Vector{UInt8}}  # per signal: the `struct sigaction` before ours, empty for none
+    const saved::Vector{Vector{UInt8}}  # per signal: the `struct sigaction` (Windows: the handler) before ours, empty for none
+    const callbacks::Vector{Base.CFunction}     # Windows: the one handler `signal` was given, kept alive
 end
 os_signals_t() = os_signals_t(
     UInt64(0), UInt64(0), UInt64(0), UInt64(0), true, Threads.Event(true),
-    fill(C_NULL, 64), [UInt8[] for _ in 1:64]
+    fill(C_NULL, 64), [UInt8[] for _ in 1:64], Base.CFunction[]
 )
 
 # PORT: pl-incl.h sig_handler
@@ -159,7 +161,7 @@ const LOCALE_MAGIC = 37838743
 # and `thousands_sep` are `String`s (upstream's `wchar_t *`); `grouping` is upstream's `char *` as the group sizes then a
 # 0 (a `CHAR_MAX` entry: no more groups); `alias` and `symbol` are `nothing` for upstream's 0. `serial` has no upstream
 # field: the number of the locale in `gd.locale.refs`, the payload of its blob (0 until the first blob is made), as the
-# clause and record blobs of src/pl-dbref.jl.
+# clause and record blobs of src/pl-dbref.jl; `refs` is that table, whose slot `free_locale` empties (upstream: `PL_free(l)`).
 "A locale object: its alias, blob handle, reference count and the numeric conventions (pl-locale.h `PL_locale`)."
 mutable struct PL_locale_rec{T}
     alias::Union{Nothing, T}                    # alias: named alias (if any)
@@ -170,6 +172,7 @@ mutable struct PL_locale_rec{T}
     thousands_sep::String                       # thousands_sep: separator for digit groups left of the radix
     grouping::Vector{Int}                       # grouping: the group sizes, ended by 0
     serial::Int                                 # (the number in gd.locale.refs, the blob's payload)
+    refs::Union{Nothing, module_blocks{Union{Nothing, PL_locale_rec{T}}}}   # (the table of that number, `nothing`: no number)
 end
 
 # PORT: pl-global.h locale as locale_state
@@ -178,12 +181,14 @@ end
 # engine's: `ld.locale_current` (`LD->locale.current`, pl-global.h:906).
 "The locale state of the database: the locale table and the system default (pl-global.h)."
 mutable struct locale_state{T}
-    const refs::module_blocks{PL_locale_rec{T}}        # (the locales a locale blob names)
+    const refs::module_blocks{Union{Nothing, PL_locale_rec{T}}}    # (the locales a locale blob names; `nothing`: freed)
     const table::Vector{PL_locale_rec{T}}       # locale.localeTable: name --> locale
     default_locale::Union{Nothing, PL_locale_rec{T}}    # locale.default_locale: system wide default
 end
 locale_state{T}() where {T} =
-    locale_state{T}(module_blocks{PL_locale_rec{T}}(), PL_locale_rec{T}[], nothing)
+    locale_state{T}(
+        module_blocks{Union{Nothing, PL_locale_rec{T}}}(), PL_locale_rec{T}[], nothing
+    )
 
 # PORT: pl-term.c entry as term_entry
 # (defined here because the database's terminal state holds them)
@@ -268,7 +273,7 @@ end
 # ORIGINAL (INIT17): glibc's `struct termios` on Linux (x86_64 and aarch64): four flag words, the line discipline, the 32 control characters and the two speeds;
 # 60 bytes. A plain record: `==` is upstream's `memcmp`.
 "The terminal settings of a descriptor (`struct termios`, Linux)."
-struct Termios
+struct termios_linux
     c_iflag::UInt32
     c_oflag::UInt32
     c_cflag::UInt32
@@ -279,7 +284,29 @@ struct Termios
     c_ospeed::UInt32
 end
 "The all-zero `Termios` (`memset(tio, 0, sizeof(*tio))`)."
-Termios() = Termios(0, 0, 0, 0, 0, ntuple(_ -> 0x00, Val(32)), 0, 0)
+termios_linux() = termios_linux(0, 0, 0, 0, 0, ntuple(_ -> 0x00, Val(32)), 0, 0)
+
+# ORIGINAL (S13PLAT): <sys/termios.h> of macOS: `tcflag_t` and `speed_t` are `unsigned long`, `NCCS` is 20, there is no line discipline.
+"The terminal settings of a descriptor (`struct termios`, macOS)."
+struct termios_darwin
+    c_iflag::UInt64
+    c_oflag::UInt64
+    c_cflag::UInt64
+    c_lflag::UInt64
+    c_cc::NTuple{20, UInt8}
+    c_ispeed::UInt64
+    c_ospeed::UInt64
+end
+termios_darwin() = termios_darwin(0, 0, 0, 0, ntuple(_ -> 0x00, Val(20)), 0, 0)
+
+"The terminal settings of this system."
+const Termios = Sys.isapple() ? termios_darwin : termios_linux
+
+"The settings `r` with the output flags, the local flags and the control characters given (`PushTty`, pl-os.c)."
+termios_raw(r::termios_linux, oflag, lflag, cc)::termios_linux =
+    termios_linux(r.c_iflag, oflag, r.c_cflag, lflag, r.c_line, cc, r.c_ispeed, r.c_ospeed)
+termios_raw(r::termios_darwin, oflag, lflag, cc)::termios_darwin =
+    termios_darwin(r.c_iflag, oflag, r.c_cflag, lflag, cc, r.c_ispeed, r.c_ospeed)
 
 # PORT: pl-os.h ttybuf
 # DIVERGES: `state` is the saved settings as a value, `nothing` for upstream's NULL pointer.
@@ -312,15 +339,6 @@ mutable struct gd_profile
     const types::Vector{Union{Nothing, PL_prof_type_t}}         # (pl-prof.c `types[MAX_PROF_TYPES]`)
 end
 gd_profile() = gd_profile(nothing, new_prof_types())
-
-# ORIGINAL (S13YAML2): the `void *closure` of the read and write handlers of packages/yaml/yaml4pl.c (the stream there);
-# `thrown` keeps an exception the handler met until libyaml has returned.
-"The data libyaml hands to a read or write handler: the stream, and what the handler threw."
-mutable struct yaml_handler_data
-    stream::Union{Nothing, IOSTREAM}                    # `fd`: of an emitter the locked stream while emitting, else nothing
-    const thrown::Vector{Exception}
-    const aref::word                                    # `emitter_ref.stream`: the atom of an emitter's stream, held; 0: a parser
-end
 
 # PORT: pl-global.h PL_global_data
 """
@@ -383,6 +401,7 @@ mutable struct PL_global_data{T}
     bootsession::Bool                                           # bootsession: compiling the boot file (R2 LB2)
     const record_lists::Dict{word, RecordList{T}}               # recorded_db.record_lists: the key's word -> its record list (R2 D2)
     const record_lists_order::module_blocks{RecordList{T}}             # (the lists in the order they were made, the enumeration of recorded/3 and current_key/1; R2 D2)
+    const record_names::KeyTable                                # (the keys of `record_lists` as `GD->recorded_db.record_lists` holds them, each with its place in `record_lists_order`; S13ORDER2)
     const record_refs::module_blocks{Union{Nothing, RecordRef{T}}}     # (pl-dbref.c: the record (`nothing`: released) a record blob names, by its number in the payload; R2 D2)
     halt_status::Int                                            # halt.status: code and flags of the halt in progress (HALT1)
     halt_thread::Int                                            # halt.thread: the initiating thread (HALT1)
@@ -407,26 +426,28 @@ mutable struct PL_global_data{T}
     const cmdline::pl_cmdline_t                                 # cmdline: the arguments and the -O/--no-packs switches (R2 LB7)
     defaults_home::Union{Nothing, String}                       # defaults.home: the home directory, `$cmd_option_val(home, _)` (R2 LB7; nothing = NULL)
     const ld_table::LDTable                                     # the local data a wrapped stream names by number (IOSTREAM.wrapped; src/os/pl-stream.jl, R2 TOP1b E; owner TH1)
-    tabling_answer_delay_infos::Dict{Int, delay_info}           # (pl-tabling.c static `answer_delay_infos`: trie node id -> delay_info; TAB1 TB0)
+    tabling_answer_delay_infos::name_table{Int, delay_info}     # (pl-tabling.c static `answer_delay_infos`: trie node id -> delay_info; TAB1 TB0)
     tabling_start_node_ids::Int                                 # (pl-tabling.c static `start_node_ids`: the last start-node id handed out, 0: none; TAB1 TB1)
     const undo_refs::module_blocks{Union{Nothing, record{T}}}          # (pl-undo.c: the record an undo blob names, by its number in the payload; TX1e); `nothing`: the blob was released
     const janus_records::Dict{Int, record{T}}                   # (janus.c py_record: the records Python `Term` objects hold, by number)
     procedures_drun_undo1::Procedure{T}                         # procedures.drun_undo1: '$syspreds':'$run_undo'/1, run_undo_hooks's (TX1e; set at its first call, as _PL_predicate does)
-    const format_predicates::Vector{Tuple{Int, Procedure{T}}}   # format.predicates (GD->format.predicates): directive character -> procedure, in insertion order (pl-fmt.c format_predicate/2; DIVERGES: upstream's hash table has no order)
+    const format_predicates::module_blocks{Tuple{Int, Procedure{T}}} # format.predicates (GD->format.predicates): directive character -> procedure, in insertion order (pl-fmt.c format_predicate/2; DIVERGES: upstream's hash table has no order)
     signals_handlers::Vector{sig_handler{T}}                    # signals.handlers: how Prolog receives signals, by `SIGNAL_INDEX` (Q10; initSignals! in src/pl-setup.jl)
     const locale::locale_state{T}                               # locale: the locale table and the default locale (pl-locale.c; CT1 LOCALE)
+    procedures_exception_hook5::Procedure{T}                    # procedures.exception_hook5: prolog:prolog_exception_hook/5, exception_hook's
     procedures_tune_gc3::Procedure{T}                           # procedures.tune_gc3: prolog:tune_gc/3, call_tune_gc_hook's (pl-global.h:364 at 18168e62; ALLOC-FIX f)
     @atomic statistics_errors::Int                                      # statistics.errors: printed error messages ('$inc_message_count'/1)
     @atomic statistics_warnings::Int                                    # statistics.warnings: printed warning messages
     clauses_cgc_count::Int                                      # clauses.cgc_count: the clause GC runs `garbage_collect_clauses/0` made (MISC3; `statistics(cgc, N)`)
     clauses_cgc_reclaimed::Int                                  # clauses.cgc_reclaimed: the clauses those runs removed (`statistics(cgc_gained, N)`)
     clauses_cgc_time::Float64                                   # clauses.cgc_time: the CPU seconds they took (`statistics(cgc_time, T)`)
-    const os_tmp_files::Set{String}                                   # os.tmp_files: the temporary files handed out, by name (pl-os.c TemporaryFile; W12-TMPFILES)
+    const os_tmp_files::Dict{String, Int}                             # os.tmp_files: the temporary files handed out, by name: the `tmp_kind` (pl-os.c temporary_entry; W12-TMPFILES)
     @atomic os_temp_counter::Int                                # (pl-os.c static `temp_counter`: the last number in a temporary name, `ATOMIC_INC`; W12-TMPFILES)
     const os_dir_table::Vector{Vector{canonical_dir}}           # os.dir_table: the canonical directory cache of pl-os.c, `entries` (empty = size 0; `OS_DIR_TABLE_SIZE` buckets once the first entry is made; LEFTROWS7)
     const fastheap_refs::module_blocks{fastheap_term{T}}               # (the fast heap terms `$fast_record/2` hands out, by number: its pointer; pl-copyterm.c; FAST-RECORD)
     const flags_table::Dict{word, flag{T}}                      # flags.table: the key's word -> its `flag` (pl-flag.c get_flag/2, set_flag/2; FL1)
-    const flags_order::module_blocks{word}                             # (the keys of `flags_table` in the order their flags were made: the enumeration of current_flag/1, as `record_lists_order`; S13AZ)
+    const flags_order::module_blocks{word}                             # (the keys of `flags_table` in the order their flags were made; S13AZ)
+    const flags_names::KeyTable                                 # (the keys of `flags_table` as `GD->flags.table` holds them: the enumeration of current_flag/1; S13ORDER2)
     thread_enabled::Bool                                        # thread.enabled: PL_LOCK takes a mutex only while true (pl-global.h; pl-thread.c enableThreads; TH1-B)
     statistics_threads_created::Int                             # statistics.threads_created: starts at 1, the main thread (pl-thread.c:952; TH1-B)
     statistics_threads_finished::Int                            # statistics.threads_finished: starts at 0 (pl-thread.c:953; TH1-B)
@@ -444,30 +465,33 @@ mutable struct PL_global_data{T}
     const zippers::module_blocks{Union{Nothing, AbstractZipper}}       # ORIGINAL: the zippers (`nothing`: released) by number (`zip_serial` of each), the payload of a `<zipper>` blob: `get_zipper` finds a zipper by it (pl-zip.c `get_zipper`, ZIP1)
     const memory_files::module_blocks{Union{Nothing, AbstractSfilter}} # ORIGINAL (S13CMEMF): the memory files by number (`nothing`: released), the payload of a `<memory_file>` blob (packages/clib/memfile.c `malloc`s them)
     const archives::module_blocks{Union{Nothing, AbstractSfilter}} # ORIGINAL (S13ARCH): the archives by number (`nothing`: released), the payload of an `<archive>` blob (packages/archive/archive4pl.c)
-    const yaml_emitters::IdDict{Vector{UInt8}, yaml_handler_data} # ORIGINAL (S13YAML2): the handler data of each live emitter, by the bytes that hold its `yaml_emitter_t` (packages/yaml/yaml4pl.c)
-    const pcre_regexes::Vector{Union{Nothing, re_data}}         # ORIGINAL (S13PCRE): the compiled patterns by number, the payload of a `regex` blob (packages/pcre)
+    const yaml_emitters::IdDict{Vector{UInt8}, emitter_ref} # ORIGINAL (S13YAML2): the `emitter_ref` of each live emitter, by the bytes that hold its `yaml_emitter_t` (packages/yaml/yaml4pl.c)
+    const yaml_emitters_lock::ReentrantLock                     # ORIGINAL (S13YAML2): held to read or change `yaml_emitters`; a leaf lock
+    const pcre_regexes::module_blocks{Union{Nothing, re_data}}  # ORIGINAL (S13PCRE): the compiled patterns by number, the payload of a `regex` blob (packages/pcre)
     const crypto_hash_contexts::Vector{Union{Nothing, AbstractSfilter}} # ORIGINAL (S13SSL2): the hash contexts by number, the payload of a `<crypto_hash_context>` blob (packages/ssl/crypto4pl.c `malloc`s them)
     const atom_maps::Vector{Union{Nothing, AbstractSfilter}}    # ORIGINAL (S13RDF11): the atom maps by number, the N of `'$literal_map'(N)` (packages/semweb/atom_map.jl)
     const crypto_curves::Vector{Union{Nothing, AbstractSfilter}} # ORIGINAL (S13SSL5): the elliptic curves by number, the payload of a `<crypto_curve>` blob (packages/ssl/crypto4pl.c `malloc`s them)
     const ssl_contexts::Vector{AbstractSfilter}                 # ORIGINAL (S13SSL6): the root set of the live SSL configurations, one entry for each holder (packages/ssl/ssl4pl.c `malloc`s them)
     ssl_ctx_idx::Cint                                           # (ssl4pl.c static `ctx_idx`): the ex-data index of a configuration in its `SSL_CTX`; -1 until installed (S13SSL6)
-    ssl_orig_idx::Cint                                          # (ssl4pl.c static `ssl_orig_idx`): the ex-data index of the configuration a connection was made with; -1 until installed (S13AGC)
+    ssl_orig_idx::Cint                                          # (ssl4pl.c static `ssl_orig_idx`): the ex-data index of the first configuration in an `SSL`; -1 until installed
     ssl_system_root_store::Ptr{Cvoid}                           # (ssl4pl.c statics `system_root_store`, `_fetched`): the STACK_OF(X509), C_NULL until fetched (S13SSL7)
     const ssl_root_store_lock::ReentrantLock                    # (ssl4pl.c static `root_store_lock`) (S13SSL7)
     const rdf_dbs::Vector{AbstractSfilter}                      # ORIGINAL (S13RDF17): the RDF database, none or one (rdf_db.c static `RDF_DB`; packages/semweb/rdf_db_gc.jl)
-    const turtle_parsers::Vector{Union{Nothing, AbstractSfilter}} # ORIGINAL (S13TTL3): the Turtle parsers by number, the payload of a `<turtle_parser>` blob (packages/semweb/turtle.c `malloc`s them)
+    const turtle_parsers::module_blocks{Union{Nothing, AbstractSfilter}} # ORIGINAL (S13TTL3): the Turtle parsers by number, the payload of a `<turtle_parser>` blob (packages/semweb/turtle.c `malloc`s them)
     const bdb::bdb_state                                        # ORIGINAL (S13BDB): the statics of packages/bdb/bdb4pl.c
     const jpl::jpl_statics                                      # ORIGINAL (S13JPL1): the statics of packages/jpl/src/main/c/jpl.c
     const tex::tex_statics                                      # ORIGINAL (S13TEX1): the statics of packages/ltx2htm/tex.c
-    const el_clist::Vector{AbstractSfilter}                     # (libedit4pl.c static `el_clist`: the el_context records, newest first; S13EDIT1)
-    const pdt_consoles::Vector{AbstractSfilter}                 # (pdt_console.c static `consoles`: the pdt_console records, newest first; S13PDT)
+    const el_clist::shared_list                                 # (libedit4pl.c static `el_clist`: the el_context records, newest first; S13EDIT1)
+    const pdt_consoles::shared_list                             # (pdt_console.c static `consoles`: the pdt_console records, newest first; S13PDT)
     const odbc_states::Vector{AbstractSfilter}                  # ORIGINAL (S13ODBC6): the statics of packages/odbc/odbc.c, none or one `odbc_state`
+    const cpp_states::Vector{AbstractSfilter}                   # ORIGINAL (S13CPPX3): the statics of the C++ plugins and their blobs' objects (packages/cpp/SWI-cpp2.jl cpp_state)
     resources_DB::Union{Nothing, AbstractZipper}                # resources.DB: the program resource database, a zipper (pl-global.h:111; nothing = NULL; S13AS)
     resources_handle::Union{Nothing, T}                         # resources.handle: the symbol for DB, `$rc_handle/1` (pl-global.h:112; nothing = 0; S13AS)
     tabling_waiting::Vector{Union{Nothing, trie{T}}}            # tabling.waiting: thread id -> the shared table it waits for (index = tid; empty: upstream's NULL; DIVERGES, TABWAIT1)
     const tabling_cvar::Threads.Condition                       # tabling.cvar with tabling.mutex: its lock is the shared-table mutex (DIVERGES, TABWAIT1)
+    const tabling_mutex::counting_mutex                         # tabling.mutex: the name and the counters of the lock in `tabling_cvar` (src/pl-tabling.jl LOCK_SHARED_TABLE)
     tabling_variant_table::Int                                  # tabling.variant_table: the shared variant table, its number in `tries` (0: NULL; S13EH)
-    tabling_node_pool::Union{Nothing, alloc_pool}               # tabling.node_pool: node allocation pool of the shared tries (nothing: NULL; S13EH)
+    @atomic tabling_node_pool::Union{Nothing, alloc_pool}       # tabling.node_pool: node allocation pool of the shared tries (nothing: NULL; S13EH)
     tabling_start_nodes::Union{Nothing, Vector{Int}}            # tabling.start_nodes: start node cache of the shared tables, by `start_id` (nothing: NULL; S13EH)
     const tabling_idg_registry::idg_registry{idg_node{T}}       # tabling.idg_registry: IDG nodes of the shared tables; used under the shared-table mutex (S13EP)
     const char_conversion_table::Vector{Int}                    # pl-read.c `char_table[257]`: char_conversion/2's table, index -1 (EOF) .. 255 at slot c + 2 (READ2; a field of the database where upstream has a C static)
@@ -478,8 +502,12 @@ mutable struct PL_global_data{T}
     foreign_dispatch_events::Ptr{Cvoid}                         # foreign.dispatch_events: the PL_dispatch_hook() function, `int (*)(IOSTREAM *)`, C_NULL for NULL (FLIGAP2)
     clauses_erased_size_last::Int                               # clauses.erased_size_last: the erased clauses' size after the last CGC (pl-global.h; S99-CGC: considerClauseGC)
     clauses_erased_size::Int                                    # clauses.erased_size: the bytes of the erased clauses still listed (pl-global.h; S13GCT8)
+    clauses_erased::Int                                         # clauses.erased: the erased clauses still listed (pl-global.h)
+    const clauses_lingering::Vector{ClauseRef{T}}               # clauses.lingering: unlinked clause references `gcClauseRefs` frees (pl-global.h; S13HOLD; DIVERGES: a vector, used under `clauses_lingering_lock`)
+    const clauses_lingering_lock::ReentrantLock                 # (upstream compares and swaps `clauses.lingering`; S13HOLD4)
     clauses_dirty::Int                                          # clauses.dirty: the clauses of the predicates registered dirty (pl-global.h; S13GCT8)
-    statistics_codes::Int                                       # statistics.codes: the VM code words of the listed clauses (pl-global.h; S13GCT8)
+    statistics_codes::Int                                       # statistics.codes: the VM code words of the clauses (pl-global.h; S13GCT8)
+    statistics_clauses::Int                                     # statistics.clauses: the clauses compiled less the clauses freed (pl-global.h)
     vsysError_active::Int                                       # (pl-init.c vsysError's `static int active`: the errors being reported, 0 at start; INIT2)
     vfatalError_active::Int                                     # (pl-init.c vfatalError's `static int active`; INIT2)
     printCrashContext_running::Bool                             # (pl-init.c printCrashContext's `static bool running`; INIT2)
@@ -507,6 +535,8 @@ mutable struct PL_global_data{T}
     const order_tables::Vector{Union{Nothing, ordtable{T}}}     # (order.c static `tables[MAXTABLES]`: library(table); S13TAB)
     const table_handles::table_statics{T}                       # (table.c: the table and query addresses; library(table); S13TAB2)
     const trie_chunks::trie_chunk_list                          # trie_chunks: the node chunks of all tries, for the atom-GC (S13AGM2)
+    paths_executable::Union{Nothing, String}                    # paths.executable: the file of the running program, set by initPaths (nothing = NULL; S13RULE1I)
+    const op_names::op_name_set                                 # (pl-op.c static `op_names`: the names that are or were an operator; S13OPCHK)
 end
 # DIVERGES: `atoms` is upstream's `GD->atoms` as a struct of its own (src/pl-atom.jl), one table per
 # database, built first as upstream's `initAtoms` runs first; `functors` likewise `GD->functors` with
@@ -753,7 +783,7 @@ end
 The state of the VM at the safe point (pin `vm_state`): the frame and choicepoint being run, the program
 counter (`pc`, an index into the frame's clause codes), the start of the VMI (`pc_start_vmi`), `argp` and
 `argp0` (positions), `adepth`, `lSave`/`lNext` (positions), the `new_args` count, the number of UWRITE
-argument-stack entries (`uwrite_count`), `save_argp` and `in_body`.
+argument-stack entries (`uwrite_count`), `save_argp`, `in_body` and `global_argp` (a term is being written on the global stack).
 """
 mutable struct vm_state
     frame::Int
@@ -769,7 +799,8 @@ mutable struct vm_state
     uwrite_count::Int
     save_argp::Bool
     in_body::Bool
-    vm_state() = new(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, false)
+    global_argp::Bool                               # Writing a term on the global stack
+    vm_state() = new(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, false, false)
 end
 
 # PORT: pl-gc.c mark_state
@@ -826,17 +857,35 @@ mutable struct gc_sweep_counts
     alien_relocations::Int
     marks_swept::Int
     relocated_cells::Int
-    const box_index::Vector{Int}    # kernel-only: the new number of each value-table entry (`gc_renumber_boxes!`), empty: none has moved
+    const box_index::Vector{Int}    # kernel-only: the new numbers of the entries above `old_boxes` (`gc_renumber_boxes!`), empty: none has moved
     gc_sweep_counts() = new(0, 0, 0, 0, 0, Int[])
+end
+
+# PORT: pl-global.h gc as gc_remembered
+# (pl-global.h:1016-1021 at V10.1.21, the anonymous struct `remembered`)
+# DIVERGES: a cell is its position; `size` is the length of the vector.
+"The remembered set of a thread: the old global cells written without a trail entry (pl-global.h `LD->gc.remembered`)."
+mutable struct gc_remembered
+    addrs::Vector{Int}                              # Old cells written without trail
+    count::Int                                      # #used
+    overflow::Bool                                  # Too many: next GC is major
+    gc_remembered() = new(Int[], 0, false)
 end
 
 # ORIGINAL (INIT18): glibc's `sigset_t` (1024 bits), a plain record laid out as C does (the layout testset of test_init18_swipl asserts the size).
 "The set of signals (`sigset_t`, glibc Linux)."
-struct SigSet
+struct sigset_linux
     bits::NTuple{16, UInt64}
 end
 "The empty set (all bits zero, as `sigemptyset`)."
-SigSet() = SigSet(ntuple(_ -> UInt64(0), Val(16)))  # `Val`: the length is in the type
+sigset_linux() = sigset_linux(ntuple(_ -> UInt64(0), Val(16)))  # `Val`: the length is in the type
+"The set of signals (`sigset_t` of macOS: a `__uint32_t`, <sys/_types.h>)."
+struct sigset_darwin
+    bits::NTuple{1, UInt32}
+end
+sigset_darwin() = sigset_darwin((UInt32(0),))
+"The set of signals of this system."
+const SigSet = Sys.isapple() ? sigset_darwin : sigset_linux
 
 # PORT: pl-global.h gc as ld_gc
 # DIVERGES: `LD->gc` is `{inferences, status, [marked_attvars], active, stats}`; here also the parameters of the four stacks (the kernel's stacks are
@@ -867,6 +916,15 @@ mutable struct ld_gc
     mark_counts::gc_mark_counts                                 # garbageCollect's mark counters
     sweep_counts::gc_sweep_counts                               # garbageCollect's sweep counters
     trail_state::gc_trail_state                                 # gc_trail_begin!'s state
+    # The generational collector (V10.1.21, src/pl-gc.jl `gen_remember`). A position is `old` when it is at or below a height.
+    young_base::Int                                             # During GC: top of the part that is not collected (0: all is)
+    old_boxes::Int                                              # kernel-only, during GC: the value-table entries boxed at or below `young_base`
+    remembered::gc_remembered                                   # Old cells written without trail
+    gen_roots::Vector{Int}                                      # Old cells that act as roots (`addrs`; its length is `count`)
+    major_live::Int                                             # Cells alive after last major GC
+    minor_count::Int                                            # #minor GCs since last major
+    force_major::Bool                                           # Next GC must be a major one
+    trace::gc_trace_queue                                       # Pending trace_gc messages
     const saved_sigmask::Base.RefValue{SigSet}                  # LD->gc.saved_sigmask: the mask before the collection
     const shift_sigmask::Base.RefValue{SigSet}                  # ORIGINAL: grow_stacks' C stack local `mask` (a shift may run inside a collection)
     const all_sigmask::Base.RefValue{SigSet}                    # ORIGINAL: the memo of allSignalMask (pl-setup.c), only read once made
@@ -892,6 +950,12 @@ function ld_gc()
         gc_mark_counts(),
         gc_sweep_counts(),
         gc_trail_state(),
+        0,                                      # young_base
+        0,                                      # old_boxes
+        gc_remembered(),
+        Int[],                                  # gen_roots
+        0, 0, false,                            # major_live, minor_count, force_major
+        gc_trace_queue(),
         Ref(SigSet()),
         Ref(SigSet()),
         all_sigmask
@@ -936,9 +1000,31 @@ tbl_free_objects{T}() where {T} = tbl_free_objects{T}(
     cluster{T}[], false
 )
 
+# PORT: pl-tabling.c tbl_handle_slot
+# SYNC: 11.1.0 fddce0916
+# DIVERGES: `object` holds the object or, in a free slot, the next free slot + 1 upstream; the latter is `next` here.
+"A slot of the handles of a thread (pl-tabling.c): the object, and `serial<<1|kind` or `TBL_HANDLE_FREE`."
+struct tbl_handle_slot{T}
+    object::Union{Nothing, tbl_worklist{T}, tbl_component{T}}   # Object, `nothing` if free
+    next::Int                                                   # next free slot + 1 if free
+    check::UInt64                                               # serial<<1|kind, or TBL_HANDLE_FREE
+end
+
+# PORT: pl-global.h handles as tbl_handles
+# SYNC: 11.1.0 fddce0916
+# DIVERGES: `size` and `top` are the vector's: its length is `top`.
+"The Prolog handles of a thread's worklists and components (pl-global.h `LD->tabling.handles`; see src/pl-tabling.jl)."
+mutable struct tbl_handles{T} <: AbstractTblHandles
+    slots::Vector{tbl_handle_slot{T}}                           # Handle index --> object
+    free::Int                                                   # First free slot + 1, or 0
+    live::Int                                                   # # slots in use
+    serial::UInt64                                              # Serial of the last handle
+end
+tbl_handles{T}() where {T} = tbl_handles{T}(tbl_handle_slot{T}[], 0, 0, UInt64(0))
+
 # PORT: pl-global.h tabling as ld_tabling
-# DIVERGES: only the private, single-thread fields; NOT PORTED, each to its owner (docs/architecture.md TB0):
-# `idg_registry` (TB6: `nothing` is NULL); `start_nodes` (`node_array`, TB1) is a nullable `Vector{Int}` of node ids by `start_id` (no blocks: DIVERGES, no concurrent readers). `variant_table`
+# DIVERGES: the fields of the shared tables are the database's, as upstream's `GD->tabling` (`gd.tabling_*`). `idg_registry`: `nothing` is
+# NULL. `start_nodes` (`node_array`) is a nullable `Vector{Int}` of node ids by `start_id` (no blocks: only the thread that owns this record reads or grows it; the shared tables' is `gd.tabling_start_nodes`). `variant_table`
 # is the index of the variant trie in the database's trie table (0: none). `flags` holds the `TF_*` bits,
 # `delay_list` and `idg_current` are term references (0: none). `node_pool` is the pool `table_space` sets (`nothing`: NULL).
 "The tabling state of one thread (pl-global.h `LD->tabling`)."
@@ -961,11 +1047,7 @@ mutable struct ld_tabling{T}
     idg_current::Int                                            # Current node in IDG (a term_t; 0: none)
     free_objects::tbl_free_objects{T}                           # Freed objects (TBL_FREE_*)
     restraint::tbl_restraint{T}                                 # the restraints
-    # DIVERGES (TAB1 TB2): upstream hands Prolog the ADDRESS of a worklist or component (`PL_unify_pointer`) and reads it
-    # back (`PL_get_pointer`, then a magic check); here the handle is an index into `pointers` (`nothing`: a freed slot,
-    # reused through `free_pointers`, as freed memory is). src/pl-tabling.jl `tbl_pointer!`, `tbl_pointer_release!`.
-    pointers::Vector{Union{Nothing, tbl_worklist{T}, tbl_component{T}}}  # handle -> worklist or component
-    free_pointers::Vector{Int}                                  # handles to reuse
+    handles::tbl_handles{T}                                     # Prolog handles (see src/pl-tabling.jl)
     # DIVERGES (TAB1 TB2): the states of `'$tbl_wkl_work'/6` (upstream: `allocForeignState`, its address the REDO_PTR context)
     # are records of this pool, the index the context (as between/3's `between_states`).
     wkl_states::foreign_state_pool{wkl_step_state{T}}           # ('$tbl_wkl_work'/6's REDO_PTR states)
@@ -984,7 +1066,7 @@ ld_tabling{T}() where {T} = ld_tabling{T}(
     UInt32(0),
     0, 0,
     tbl_free_objects{T}(), tbl_restraint{T}(),
-    Union{Nothing, tbl_worklist{T}, tbl_component{T}}[], Int[],
+    tbl_handles{T}(),
     foreign_state_pool{wkl_step_state{T}}(), foreign_state_pool{idg_edge_state{T}}(),
     Dict{Int, idg_mdep{T, idg_node{T}}}(), IdDict{idg_mdep{T, idg_node{T}}, Int}(), 0
 )
@@ -1159,6 +1241,30 @@ function find_data{T}() where {T}
     return find_data{T}(0, false, TRACE_FIND_NONE, nothing, nothing, nothing)
 end
 
+# ORIGINAL: libcrypto keeps its error queue in the OS thread, and a pthread of the C has one of its own. A Prolog thread is
+# a Julia task here (R5 (a)): it shares its OS thread with others and may move, so the engine keeps its errors itself
+# whenever other code may run (packages/ssl/cryptolib.jl `ssl_own_errors`).
+"The errors of libcrypto that belong to an engine while they are not in the queue of an OS thread."
+mutable struct ssl_error_queue
+    live::Bool                                          # the queue of the OS thread is this engine's now
+    const errors::Vector{Culong}                        # the packed codes, oldest first; empty while `live`
+end
+ssl_error_queue() = ssl_error_queue(false, Culong[])
+
+# PORT: pl-global.h local as clauses_local
+# SYNC: 10.1.21
+# DIVERGES: `lingering` is a vector of the references, not a list through their keys; its element type is the parameter `R`.
+"The local clause GC of an engine (pl-global.h, `LD->clauses.local`)."
+mutable struct clauses_local{R}
+    erased::Int                                         # Erased in thread-local predicates
+    threshold::Int                                      # Run local clause GC at erased
+    active::Bool                                        # Local clause GC is running
+    collections::Int                                    # # local clause GC calls
+    reclaimed::Int                                      # # clauses reclaimed
+    const lingering::Vector{R}                          # Unlinked clause references
+end
+clauses_local{R}() where {R} = clauses_local{R}(0, 0, false, 0, 0, R[])
+
 # PORT: pl-global.h PL_local_data
 # DIVERGES: `index_ctx` is scratch upstream declares on the C stack in each firstClause/nextClause.
 # Since L1f (f3) every variable is a cell on `gstack`, the global stack (`gTop`), bound by overwriting
@@ -1331,6 +1437,7 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     int_word_keys::Bool                                         # (a small integer keys by its word: L1d step 4)
     cold_imports::Int                                           # (terms copied onto the stack)
     mark_bar::Int                                               # mark_bar
+    gen_bar::Int                                                # gen_bar: the old generation is the positions 1:gen_bar
     prolog_flag_occurs_check::occurs_check_t                    # prolog_flag.occurs_check
     prolog_flag_incomparable_error::Bool                        # prolog_flag.incomparable_error: flag incomparable=error (CHEAPROWS4)
     arith_f_flags::UInt32                                       # arith.f.flags (V6c)
@@ -1463,9 +1570,11 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     profile::ld_profile{T}                                      # profile: the profiler's state and call tree (lane F, PROF1; pl-global.h puts it after statistics and gmp)
     prolog_flag_access_level::Int                               # prolog_flag.access_level: ACCESS_LEVEL_USER or _SYSTEM (R2 LB2)
     module_enums::foreign_state_pool{module_enum}               # ('\$current_module'/2's REDO_PTR states, MOD6)
+    table_enums::foreign_state_pool{table_walk}                 # (the REDO_PTR states that are a `TableEnum`: current_flag/1; S13ORDER2)
     gvar_nb_vars::Dict{UInt64, UInt64}                          # gvar.nb_vars: atom word -> value word (R2 G1)
     gvar_grefs::Int                                             # gvar.grefs: the values on the global stack
     gvar_enums::foreign_state_pool{gvar_enum}                   # (nb_current/2's REDO_PTR states, R2 G1)
+    queue_enums::foreign_state_pool{qprop_enum}                 # (message_queue_property/2's REDO_PTR states)
     recorded_states::foreign_state_pool{recorded_state{T}}      # (recorded/2,3's REDO_PTR states, R2 D2)
     cur_pred_enums::foreign_state_pool{cur_pred_enum}           # ('$c_current_predicate'/2's REDO_PTR states, R2 PR1)
     cur_enums::foreign_state_pool{cur_enum{T}}                  # (current_predicate/1's REDO_PTR states, R2 PR1)
@@ -1533,11 +1642,19 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     child_cputime::Float64                                      # thread.child_cputime: CPU time of completed children (pl-global.h:884; S13THRC)
     child_inferences::Int64                                     # thread.child_inferences: inferences of joined children (S13THX)
     @atomic atoms_unregistering::UInt64                         # atoms.unregistering: See PL_unregister_atom(), 0 = none (S13AGC1); its owner writes, the collector reads
+    @atomic volatile_functor::UInt64                            # atoms.volatile_functor: See lookupVolatileFunctor(), 0 = none (SYNC: 10.1.21)
+    # SYNC: 11.1.0 77c3148da ff01f74d8: the hazards of module and procedure GC; their owner writes, the collector reads
+    @atomic hazard::Union{Nothing, module_t{T}}                 # modules.hazard: See resolveVolatileModule()
+    @atomic volatile_procedure::Union{Nothing, Procedure{T}}    # atoms.volatile_procedure: See resolveVolatileProcedure()
+    @atomic functor_hide::UInt32                                # atoms.functor_hide: See startHideFunctors(); odd while functors are hidden (SYNC: 10.1.21)
     atom_words_generation::Int                                  # `atoms.freed_generation` when `atom_words` was last emptied (S13AGM3)
     atoms_gc_active::Bool                                       # atoms.gc_active: Thread is running atom-gc (S13G1A)
     const atoms_reserved::atoms_reserved                        # atoms.reserved: See reserveAtom() (S13RESATOM)
+    const atoms_local::atoms_local                              # atoms.local: See "THREAD-LOCAL BLOBS" of pl-atom.jl (SYNC: 10.1.21)
+    const clauses_local::clauses_local{ClauseRef{T}}                          # clauses.local: See localClauseGC() (SYNC: 10.1.21)
     @atomic magic::UInt64                                       # magic: LD_MAGIC while the engine is valid, 0 before its thread starts and once it ends (S13THRC; atomic: other threads read it)
     read_terms::Vector{Tuple{Int, Vector{UInt64}}}              # the term stacks of the reads that run, innermost last, each with its read's `exception` term reference (S13AGM6: `register_term_stack!`)
+    const ssl_errors::ssl_error_queue                           # libcrypto's error queue of this engine while other code runs on its OS thread (S13THIN12: `ssl_own_errors`)
 end
 
 # ORIGINAL: see `thread_state.host_engines`. The entries of engines that are gone are dropped here too: a host that never collects atoms
@@ -1602,6 +1719,7 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         _int_word_keys(T),                      # int_word_keys (L1d step 4)
         0,                                      # cold_imports: no import yet
         0,                                      # mark_bar: gTop, set by emptyStacks!
+        0,                                      # gen_bar: gTop, set by emptyStacks!
         OCCURS_CHECK_FALSE,
         false,                                  # prolog_flag.incomparable_error: the flag's default is `arbitrary`
         UInt32(0x0081),                         # FLT_ROUND_NEAREST|FLT_UNDERFLOW (initArith)
@@ -1625,7 +1743,7 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
                 UInt64(0), 0, ClauseList{T}(), UInt64(0), e, code[], ClauseRef{T}[],
                 PL_code_data(
                     code[], code[], code[], code[], code[], code[], code[], code[], code[],
-                    code[]
+                    code[], ReentrantLock()
                 ), 0, 0,
                 0
             ),
@@ -1697,9 +1815,11 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         ld_profile{T}(),                        # profile: inactive, no node (pl-global.c: zero)
         ACCESS_LEVEL_USER,                      # access_level: `user` (pl-init.c:1666 sets it after the boot; swipl starts `system`, LB3's path)
         foreign_state_pool{module_enum}(),      # '$current_module'/2's states: none
+        foreign_state_pool{table_walk}(),       # current_flag/1's states: none (S13ORDER2)
         Dict{UInt64, UInt64}(),                 # gvar.nb_vars: no global variable (pl-gvar.c: NULL)
         0,                                      # gvar.grefs: none
         foreign_state_pool{gvar_enum}(),        # nb_current/2's states: none
+        foreign_state_pool{qprop_enum}(),       # message_queue_property/2's states: none
         foreign_state_pool{recorded_state{T}}(), # recorded/2,3's states: none
         foreign_state_pool{cur_pred_enum}(),    # '$c_current_predicate'/2's states: none
         foreign_state_pool{cur_enum{T}}(),      # current_predicate/1's states: none
@@ -1766,11 +1886,18 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         0.0,                                    # thread.child_cputime: no joined child (S13THRC)
         0,                                      # thread.child_inferences: no joined child (S13THX)
         UInt64(0),                              # atoms.unregistering: none (S13AGC1)
+        UInt64(0),                              # atoms.volatile_functor: none (SYNC: 10.1.21)
+        nothing,                                # modules.hazard: none (SYNC: 11.1.0 77c3148da)
+        nothing,                                # atoms.volatile_procedure: none (SYNC: 11.1.0 ff01f74d8)
+        UInt32(0),                              # atoms.functor_hide: nothing is hidden (SYNC: 10.1.21)
         (@atomic gd.atoms.freed_generation),    # atom_words_generation: the cache is empty (S13AGM3)
         false,                                  # atoms.gc_active: no collection runs when the table is made
         atoms_reserved(),                       # atoms.reserved: no slot reserved (S13RESATOM; pl-global.c: zero)
+        atoms_local(),                          # atoms.local: no chunk, no local atom (SYNC: 10.1.21)
+        clauses_local{ClauseRef{T}}(),          # clauses.local: nothing erased, no threshold yet (SYNC: 10.1.21)
         LD_MAGIC,                               # magic: valid (setupProlog); `alloc_thread` clears it (S13THRC)
-        Tuple{Int, Vector{UInt64}}[]            # read_terms: no read runs (S13AGM6)
+        Tuple{Int, Vector{UInt64}}[],           # read_terms: no read runs (S13AGM6)
+        ssl_error_queue()                       # ssl_errors: no error, and no OS thread's queue is this engine's (S13THIN12)
     )
     allocStacks!(ld)                            # the initial local stack, its spare reserved
     emptyStacks!(ld)
@@ -1812,8 +1939,7 @@ SYSTEM_MODE(ld::PL_local_data{T}) where {T} =
     ld.prolog_flag_access_level == ACCESS_LEVEL_SYSTEM
 
 # setAccessLevel (swipl-devel pl-init.c; called at pl-init.c:1614, :1666 and by pl-prologflag.c setAccessLevelFromAtom :707) is
-# not a marked port: pl-init.c is not one of this file's UPSTREAM files. The kernel has no `set_prolog_flag(access_level, _)`
-# yet (R2 F1b), so this is the only way to set the level.
+# `setAccessLevel` of src/pl-pro.jl, which answers the old level; this form answers nothing, for the callers that do not use it.
 "Set the engine's access level (`setAccessLevel(level)`)."
 function setAccessLevel!(ld::PL_local_data{T}, level::Int) where {T}
     ld.prolog_flag_access_level = level

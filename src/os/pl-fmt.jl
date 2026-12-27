@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/os/pl-fmt.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/os/pl-fmt.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/os/pl-fmt.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-fmt.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -30,6 +30,16 @@ const BUFSIZE = 1024
 # PORT: pl-fmt.c DEFAULT as FMT_DEFAULT
 "The numeric argument of a directive when none is given: `INT_MIN` (pl-fmt.c)."
 const FMT_DEFAULT = Int(typemin(Int32))
+
+# PORT: pl-fmt.c MAX_PRECISION
+# SYNC: 10.1.21
+"Max digits for `~Nd`, `~Ne`, `~Nf`, `~Ng` (pl-fmt.c)."
+const MAX_PRECISION = 1000000
+
+# PORT: pl-fmt.c MAX_COLUMN
+# SYNC: 10.1.21
+"Max for `~Nc`, `~Nn`, `~Ns`, `~N|` and `~N+` (pl-fmt.c)."
+const MAX_COLUMN = 1000000
 
 # PORT: pl-fmt.c rubber
 "A fill point in the pending output: where, how big, and the pad character (pl-fmt.c `struct rubber`)."
@@ -196,6 +206,8 @@ _fmt_text_wide(cps::Vector{Int})::Bool = any(>(0xff), cps)
 # order, where upstream's `newHTableWP(8)` is a hash table (`updateHTableWP` replaces the value of a character the table holds,
 # as the loop here does); `PL_get_char_ex(A1, &c, false)` is `PL_get_char` (it raises the error); `get_procedure(A2, &proc, 0,
 # GP_CREATE)` is `get_procedure_create`, `h` a fresh term reference; `PL_predicate_info` is the definition's arity.
+# DIVERGES: the table is made with the database, where the C makes it at the first call (os/pl-fmt.c:276-277 at af9e2e7e). Effect: the
+# directives of two threads whose first calls meet are both kept. Pinned in test/core_lang/test_s13pklock2_wb.jl (K6).
 "`format_predicate(+Char, :Head)`: the procedure of `Head` becomes the directive `~Char` of format/2,3 (pl-fmt.c)."
 function pl_format_predicate2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -217,14 +229,16 @@ function pl_format_predicate2_va(
     end
 
     tbl = gd.format_predicates                          # if ( !format_predicates ) newHTableWP(8): the vector is always there
-    i = 1
-    while i <= length(tbl) && tbl[i][1] != c
-        i += 1
-    end
-    if i <= length(tbl)
-        tbl[i] = (c, proc)                              # updateHTableWP(format_predicates, c, proc)
-    else
-        push!(tbl, (c, proc))
+    @lock tbl.lock begin                                # updateHTableWP(format_predicates, c, proc); a reader takes no lock
+        i = 1
+        while i <= length(tbl) && tbl[i][1] != c
+            i += 1
+        end
+        if i <= length(tbl)
+            tbl[i] = (c, proc)
+        else
+            push!(tbl, (c, proc))
+        end
     end
 
     return FTRUE
@@ -232,8 +246,9 @@ end
 
 # PORT: pl-fmt.c current_format_predicate as pl_current_format_predicate2_va
 # (PRED_IMPL("current_format_predicate", 2, current_format_predicate, NDET|META))
-# DIVERGES: the answers come in the table's insertion order (upstream's hash order) and the redo context is the index of the next
-# entry (`PL_retry`, an integer: no state to free, so `FRG_CUTTED` has nothing to do). The first argument is answered as the pinned
+# DIVERGES: the walk is over a table made at the first call from the vector, of upstream's size and by the characters, so in upstream's order
+# (S13ORDER2); its record in `ld.table_enums` is the `REDO_PTR` context. A directive made between two answers is not met. The character 0
+# is left out: upstream's table has no key 0 (an assertion ends the process). The first argument is answered as the pinned
 # swipl answers (pl-fmt.c:300-304 at 18168e62; rows t19-t22 of test_format_predicate_swipl.pl pin the answers of swipl 10.1.20).
 "`current_format_predicate(?Char, :Head)`: the user directives of format/2,3, one per answer (pl-fmt.c)."
 function pl_current_format_predicate2_va(
@@ -246,31 +261,41 @@ function pl_current_format_predicate2_va(
     ctl = PL_foreign_control(PL__ctx)
     if ctl == FRG_FIRST_CALL
         isempty(tbl) && return FFALSE                   # if ( !format_predicates ) fail
-        i = 1                                           # newTableEnumWP(format_predicates)
+        ht = newHTable(8)
+        for (i, (uc, _)) in enumerate(tbl)
+            uc == 0 || addHTable(ht, UInt64(uc), UInt64(i))
+        end
+        k = alloc_foreign_state!(ld.table_enums)
+        ld.table_enums.states[k].e = newTableEnum(ht)   # newTableEnumWP(format_predicates)
     elseif ctl == FRG_REDO
-        i = PL_foreign_context(PL__ctx)                 # e = CTX_PTR
+        k = PL_foreign_context_address(PL__ctx)         # e = CTX_PTR
     else                                                # FRG_CUTTED
+        _free_table_walk(ld, PL_foreign_context_address(PL__ctx))
         return FTRUE
     end
+    e = ld.table_enums.states[k].e::TableEnum{Nothing, Nothing}
 
     fid = PL_open_foreign_frame(ld)
     if fid == 0
+        _free_table_walk(ld, k)
         return FFALSE
     end
 
-    while i <= length(tbl)                              # advanceTableEnum(e, &tk, &tv)
-        proc = tbl[i][2]
-        i += 1
+    while true                                          # advanceTableEnum(e, &tk, &tv)
+        more, _, tv = advanceTableEnum(e)
+        more || break
+        proc = tbl[Int(tv)][2]
         c = Int(reinterpret(Int32, UInt32(objectid(proc) & 0xffffffff)))    # pl-fmt.c:300-304, as the pinned swipl answers
         if PL_unify_integer(ld, A1, c) &&
             unify_definition(gd, ld, MODULE_user(gd), A2, proc.definition, 0, 0)  # PL_unify_predicate(descr, pred, 0)
             PL_close_foreign_frame(ld, fid)
-            return PL_retry(i)                          # ForeignRedoPtr(e)
+            return PL_retry_address(k)                  # ForeignRedoPtr(e)
         end
         PL_rewind_foreign_frame(ld, fid)
     end
 
     PL_close_foreign_frame(ld, fid)
+    _free_table_walk(ld, k)                             # freeTableEnum(e)
     return FFALSE
 end
 
@@ -381,7 +406,8 @@ mutable struct sub_state
 end
 
 # PORT: pl-fmt.c prepare_sub_format
-# DIVERGES: the state is created here (upstream fills a caller's stack struct).
+# DIVERGES: the state is created here (upstream fills a caller's stack struct). Its `buf`, which `str` names until more is written, is one byte:
+# the first write takes a larger one (`Swrite_memfile`), and a call-back that writes nothing leaves it as the empty text.
 """
 Start the output of a call-back (`~p`, `~w`, `~@` …): when no rubber is pending and the stream's column is the
 format's, the call-back writes to `fd` directly; otherwise to a string (pl-fmt.c).
@@ -389,7 +415,9 @@ format's, the call-back writes to `fd` directly; otherwise to a string (pl-fmt.c
 function prepare_sub_format(
     ld::PL_local_data{T}, fstate::format_state, fd::IOSTREAM
 )::sub_state where {T}
-    state = sub_state(Ref{Union{Nothing, Vector{UInt8}}}(nothing), Ref(0), fstate, nothing)
+    state = sub_state(
+        Ref{Union{Nothing, Vector{UInt8}}}(UInt8[0x00]), Ref(1), fstate, nothing
+    )
     fdp = fd.position                                  # (a local: Julia does not narrow a field expression)
     if fstate.pending_rubber == 0 && fdp !== nothing && fdp.linepos == COLUMN(fstate)
         state.old_stream = Scurout(ld)
@@ -465,10 +493,21 @@ end
 @inline _fmt_need_arg(ld::PL_local_data, argc::Int)::Bool =
     argc > 0 || (PL_format_error(ld, "not enough arguments"); false)
 
+# PORT: pl-fmt.c FMT_ARG_MAX as _fmt_arg_max
+# SYNC: 10.1.21
+# (a macro in upstream: `goto out` of do_format with the error)
+"Whether the numeric argument `arg` is at most `max`; if not, `format(Msg)` is raised (pl-fmt.c)."
+@inline _fmt_arg_max(ld::PL_local_data, arg::Int, max::Int, msg::String)::Bool =
+    arg == FMT_DEFAULT || arg <= max || (PL_format_error(ld, msg); false)
+
 # PORT: pl-fmt.c do_format
+# SYNC: 10.1.21 (the limits of the numeric argument). An error leaves through `out:` there, which discards the pending output; ours is the
+# vector of `state`.
 # DIVERGES: the format text is a vector of code points (`_text_code_points`); the lookup of a user-defined directive is a
 # loop over `gd.format_predicates`, whose directive and the built-in chain below are one chain (upstream's `else { switch }`); `~@` needs `callProlog`'s `ex` argument (O1B,
-# src/pl-pro.jl: `ex::Ref{Int}` for upstream's `term_t *ex`); `~:d` and `~:f` take the locale of `fd`, the C locale when it has none; no `AR_BEGIN`/`AR_END`.
+# src/pl-pro.jl: `ex::Ref{Int}` for upstream's `term_t *ex`); an integer VALUE past the tagged range is
+# made the big integer upstream reads it as, for `~e ~f ~g`; the result of an EXPRESSION that fits an int64 goes through a float (upstream keeps a
+# big integer that came of a big operand: `~0f` of 36028797018963969+0; pinned in test_s13fixd3_swipl.jl); `~:d` and `~:f` take the locale of `fd`, the C locale when it has none; no `AR_BEGIN`/`AR_END`.
 """
     do_format(ld, fd, fmt, argc, argv, m) -> Bool
 
@@ -512,13 +551,9 @@ function do_format(
                     c = get_chr_from_text(fmt, here)
                     if isDigitW(c)
                         dw = c - Int('0')
-                        arg2 = arg * 10 + dw
-                        # DIVERGES (flag k, D-0283 item 4): upstream (pl-fmt.c:553-556) computes `int arg2 = arg*10 + dw` and tests
-                        # `(arg2 - dw)/10 != arg`; the signed wrap is undefined and the compiled swipl 10.1.19 never raises (it
-                        # prints `1` for `~3000000000d`). The port raises as the source's test says; pinned by row k03.
-                        arg2 > typemax(Int32) &&
+                        arg > div(typemax(Int32) - dw, 10) &&       # INT_MAX
                             return PL_format_error(ld, "argument overflow")
-                        arg = arg2
+                        arg = arg * 10 + dw
                         here += 1
                     else
                         neg && (arg = -arg)
@@ -590,6 +625,7 @@ function do_format(
                 outtext(state, cps, length(cps), _fmt_text_wide(cps)) || return false
                 here += 1
             elseif c == Int('c')                # ~c: character code
+                _fmt_arg_max(ld, arg, MAX_COLUMN, "repeat count too large") || return false
                 _fmt_need_arg(ld, argc) || return false
                 chr = PL_get_integer(ld, argv)
                 if chr !== nothing && VALID_CODE_POINT(chr)
@@ -612,22 +648,37 @@ function do_format(
                     if !valueExpression(ld, argv, n)
                         return PL_format_arg_error(ld, string(Char(c)), argv)   # returns error
                     end
+                elseif _is_big_int64(n)                     # past the tagged range get_rational gives V_MPZ (pl-gmp.h:209 at af9e2e7e): printed exactly
+                    n.type = V_MPZ
+                    n.mpz = BigInt(n.i)
                 end
                 argc -= 1
                 argv += 1
-                # pl-fmt.c:689-692: `~:f` reads the stream's locale; `nothing` (NULL upstream) takes the C locale here
+                # pl-fmt.c:689-692: `~:f` reads the stream's locale
                 l = if (c == Int('f') || c == Int('F')) && mod_colon
-                    fd.locale === nothing ? prolog_locale : fd.locale
+                    _stream_locale(ld, fd)
                 else
                     prolog_locale
                 end
                 b = UInt8[]
-                rc = formatFloat(ld, l, c, arg, n, b)
+                entry = _float_rounding_begin(ld)       # the mode of the flag float_rounding, the process's upstream
+                try
+                    rc = formatFloat(ld, l, c, arg, n, b)
+                finally
+                    _float_rounding_end(entry)
+                end
                 rc && (rc = oututf80(state, b))
                 rc || return false
                 here += 1
             elseif c == Int('d') || c == Int('D') || c == Int('r') || c == Int('R') ||
                 c == Int('I')
+                if c == Int('d') || c == Int('D')
+                    _fmt_arg_max(ld, arg, MAX_PRECISION, "precision too large") ||
+                        return false
+                elseif c == Int('I') && arg != FMT_DEFAULT &&
+                    (arg < 0 || arg >= typemax(Int8))       # CHAR_MAX: none
+                    return PL_format_error(ld, "invalid digit group size")
+                end
                 _fmt_need_arg(ld, argc) || return false
                 i = number()
                 get_int_expression(ld, argv, i) ||
@@ -641,7 +692,7 @@ function do_format(
                         # pl-fmt.c do_format: `static char grouping[] = {3,0}`, a local per call, so a fresh vector here
                         l = PL_locale(".", mod_colon ? "_" : ",", Int[3, 0])
                     elseif mod_colon
-                        l = fd.locale === nothing ? prolog_locale : fd.locale   # pl-fmt.c:741-742: `fd->locale`
+                        l = _stream_locale(ld, fd)   # pl-fmt.c:741-742: `fd->locale`
                     else
                         l = nothing
                     end
@@ -666,6 +717,7 @@ function do_format(
                 rc || return false
                 here += 1
             elseif c == Int('s')                # string
+                _fmt_arg_max(ld, arg, MAX_COLUMN, "column too large") || return false
                 _fmt_need_arg(ld, argc) || return false
                 txt = PL_get_text(ld, argv, CVT_ATOM | CVT_LIST | CVT_STRING)
                 txt === nothing && return PL_format_arg_error(ld, "s", argv)
@@ -739,6 +791,7 @@ function do_format(
                 outchr(state, Int('~')) || return false
                 here += 1
             elseif c == Int('n')                # \n
+                _fmt_arg_max(ld, arg, MAX_COLUMN, "repeat count too large") || return false
                 arg == FMT_DEFAULT && (arg = 1)
                 while arg > 0
                     arg -= 1
@@ -764,7 +817,9 @@ function do_format(
                     arg = COLUMN(state)
                 end
                 arg == FMT_DEFAULT && (arg = 8)
+                arg > MAX_COLUMN && return PL_format_error(ld, "column too large")
                 stop = (c == Int('+') ? state.tab_stop + arg : arg)
+                stop > MAX_COLUMN && return PL_format_error(ld, "column too large")
                 if stop < COLUMN(state) && mod_colon
                     nl_and_reindent =
                         if state.pending_rubber != 0
@@ -1288,124 +1343,81 @@ function _fmt_mpz_f!(out::Vector{UInt8}, z::BigInt, arg::Int)::Nothing
     return nothing
 end
 
-# Port of gmp's mpf_init2 + mpf_set_z / mpf_set_q, for formatFloat's `g` paths:
-# DIVERGES: the mpf is a truncated exact rational. GMP keeps `prec+1` limbs of 64 bits, `prec` being
-# `(max(53, bits)+127) div 64`: an integer loses its low limbs, a rational is divided to that many limbs. The
-# rational's cut is placed by bit lengths, not by limb boundaries; it differs from GMP's only for a value within
-# 2^-(64*prec) of a decimal rounding boundary. (A dyadic tie stays exact, a tie like 0.995 falls just below.)
-"The value of `mpf_init2(bits)` followed by `mpf_set_z(z)`, `z > 0`, as an exact rational."
-function _fmt_mpf_set_z(bits::Int, z::BigInt)::Rational{BigInt}
-    keep = (max(53, bits) + 127) ÷ 64 + 1
-    nl = cld(ndigits(z; base=2), 64)
-    if nl > keep
-        sh = 64 * (nl - keep)
-        z = (z >> sh) << sh
-    end
-    return Rational{BigInt}(z)
+"libgmp, the library Julia's own `BigInt` calls."
+const _LIBGMP = Base.GMP.libgmp
+
+"GMP's `mpf_t` (gmp.h `__mpf_struct`): the precision in limbs, the signed number of limbs in use, the exponent in limbs, the limbs."
+mutable struct mpf_t
+    _mp_prec::Cint
+    _mp_size::Cint
+    _mp_exp::Clong
+    _mp_d::Ptr{Base.GMP.Limb}
+    mpf_t() = new(0, 0, 0, C_NULL)
 end
 
-"The value of `mpf_init2(bits)` followed by `mpf_set_q(q)`, `q > 0`, as an exact rational."
-function _fmt_mpf_set_q(bits::Int, q::Rational{BigInt})::Rational{BigInt}
-    keep = (max(53, bits) + 127) ÷ 64 + 1
-    n = numerator(q)
-    d = denominator(q)
-    s = 64 * keep - (ndigits(n; base=2) - ndigits(d; base=2))
-    m = s >= 0 ? div(n << s, d) : div(n, d << (-s))
-    return s >= 0 ? m // (BigInt(1) << s) : (m << (-s)) // BigInt(1)
-end
-
-"`10^e` as an exact rational, any sign of `e`."
-_fmt_pow10q(e::Int)::Rational{BigInt} =
-    e >= 0 ? Rational{BigInt}(_fmt_pow10(e)) : Rational{BigInt}(BigInt(1), _fmt_pow10(-e))
-
-"""
-    _fmt_round_sig(v, P) -> (digits, X)
-
-The `P` significant digits of `v > 0` rounded half up (GMP's `mpf_get_str` looks at the next digit only) and the
-decimal exponent `X` of the first of them: `v` is about `d.ddd * 10^X`.
-"""
-function _fmt_round_sig(v::Rational{BigInt}, P::Int)::Tuple{String, Int}
-    X = if v >= 1
-        ndigits(div(numerator(v), denominator(v))) - 1
-    else
-        -ndigits(div(denominator(v), numerator(v)))
+# ORIGINAL: the label `print_mpf` of pl-fmt.c formatFloat, which its two `g` cases jump to
+"Write `mpf` into `out` with `gmp_snprintf(\"%.<arg>F<how>\")`, in a buffer that grows until the text fits, and clear it (pl-fmt.c `print_mpf`)."
+function _fmt_print_mpf!(out::Vector{UInt8}, mpf::mpf_t, how::Int, arg::Int)::Nothing
+    tmp = string("%.", arg, 'F', Char(how))
+    size = 0
+    written = arg + 4
+    while written >= size
+        size = written + 1
+        resize!(out, size)                                  # reserve for -.e<null>
+        written = Int(
+            @ccall _LIBGMP.__gmp_snprintf(
+                out::Ptr{UInt8}, size::Csize_t, tmp::Cstring; mpf::Ref{mpf_t}
+            )::Cint
+        )
     end
-    while _fmt_pow10q(X) > v
-        X -= 1
-    end
-    while _fmt_pow10q(X + 1) <= v
-        X += 1
-    end
-    w = v * _fmt_pow10q(P - 1 - X) + 1 // 2
-    r = fld(numerator(w), denominator(w))
-    if ndigits(r) > P
-        r = div(r, 10)
-        X += 1
-    end
-    return (string(r), X)
-end
-
-# Port of gmp's gmp_snprintf "%.<P>F{g,G}" of an mpf (doprnt.c: the C `%g` rules):
-"""
-    _fmt_print_mpf_g!(out, v, neg, how, arg)
-
-Write `v >= 0` as `%.<arg>g` does, `arg` 0 meaning 1: `P` significant digits, the exponent form when the
-exponent is below -4 or at least `P`, trailing zeros and a bare point removed.
-"""
-function _fmt_print_mpf_g!(
-    out::Vector{UInt8}, v::Rational{BigInt}, neg::Bool, how::Int, arg::Int
-)::Nothing
-    P = max(arg, 1)
-    neg && push!(out, UInt8('-'))
-    if v == 0
-        push!(out, UInt8('0'))
-        return nothing
-    end
-    digits, X = _fmt_round_sig(v, P)
-    if X < -4 || X >= P
-        frac = rstrip(SubString(digits, 2), '0')
-        if isempty(frac)
-            push!(out, UInt8(digits[1]))
-        else
-            append!(out, codeunits(string(digits[1], '.', frac)))
-        end
-        push!(out, UInt8(how == Int('G') ? 'E' : 'e'))
-        push!(out, X < 0 ? UInt8('-') : UInt8('+'))
-        append!(out, codeunits(lpad(string(abs(X)), 2, '0')))
-    else
-        local ip::String, fp::String
-        if X >= 0
-            ip = digits[1:(X + 1)]
-            fp = String(rstrip(SubString(digits, X + 2), '0'))
-        else
-            ip = "0"
-            fp = String(rstrip("0"^(-X - 1) * digits, '0'))
-        end
-        append!(out, codeunits(isempty(fp) ? ip : string(ip, '.', fp)))
-    end
+    @ccall _LIBGMP.__gmpf_clear(mpf::Ref{mpf_t})::Cvoid
+    resize!(out, written)                                   # out->top = out->base + written
     return nothing
 end
 
 # PORT: pl-fmt.c formatFloat as _fmt_mpz_g
-# (case V_MPZ `g`/`G`: mpf_init2(arg*4), mpf_set_z; case V_MPQ `g`/`G`:
-# mpf_init2(bits of the integer part + 4*arg), mpf_set_q)
-"The `~Ng` of a big integer (pl-fmt.c): `%.<arg>g` of an mpf holding it."
+# (case V_MPZ `g`/`G`; `_fmt_mpq_g!` is case V_MPQ `g`/`G`)
+"The `~Ng` of a big integer (pl-fmt.c): an mpf of `arg*4` bits set to it. `out` is empty at the call."
 function _fmt_mpz_g!(out::Vector{UInt8}, how::Int, arg::Int, z::BigInt)::Nothing
-    _fmt_print_mpf_g!(out, _fmt_mpf_set_z(arg * 4, abs(z)), z < 0, how, arg)
-    return nothing
+    mpf = mpf_t()
+    @ccall _LIBGMP.__gmpf_init2(mpf::Ref{mpf_t}, (arg * 4)::Culong)::Cvoid
+    @ccall _LIBGMP.__gmpf_set_z(mpf::Ref{mpf_t}, z::Ref{BigInt})::Cvoid
+    return _fmt_print_mpf!(out, mpf, how, arg)
 end
 
-"The `~Ng` of a rational (pl-fmt.c)."
+"The `~Ng` of a rational (pl-fmt.c): an mpf of the bits of its integer part and `arg*4` more. `out` is empty at the call."
 function _fmt_mpq_g!(out::Vector{UInt8}, how::Int, arg::Int, q::Rational{BigInt})::Nothing
     iv = div(numerator(q), denominator(q))                  # mpz_set_q: truncates
-    fbits = ndigits(abs(iv); base=2) + 4 * arg            # mpz_sizeinbase(iv, 2)
-    _fmt_print_mpf_g!(out, _fmt_mpf_set_q(fbits, abs(q)), q < 0, how, arg)
-    return nothing
+    fbits = ndigits(iv; base=2) + 4 * arg                   # mpz_sizeinbase(iv, 2)
+    mpf = mpf_t()
+    @ccall _LIBGMP.__gmpf_init2(mpf::Ref{mpf_t}, fbits::Culong)::Cvoid
+    @ccall _LIBGMP.__gmpf_set_q(
+        mpf::Ref{mpf_t}, Base.GMP.MPQ._MPQ(q)::Ref{Base.GMP.MPQ._MPQ}
+    )::Cvoid
+    return _fmt_print_mpf!(out, mpf, how, arg)
+end
+
+# ORIGINAL (S13RULE1J): the C library's own `snprintf`, as the V_FLOAT tail of pl-fmt.c formatFloat calls it.
+"The text the C library's `snprintf(\"%.<arg><how>\", f)` gives in the rounding mode in effect; `alt` is the `#` flag."
+function _fmt_c_snprintf_float(f::Float64, how::Int, arg::Int, alt::Bool)::String
+    tmp = string(alt ? "%#." : "%.", arg, Char(how))
+    out = UInt8[]
+    size = 0
+    written = arg + 20
+    while written >= size
+        size = written + 1
+        resize!(out, size)
+        written = Int(
+            @ccall snprintf(out::Ptr{UInt8}, size::Csize_t, tmp::Cstring; f::Cdouble)::Cint
+        )
+    end
+    return String(resize!(out, written))
 end
 
 # Port of C's snprintf("%.<arg>{e,E,f,F,g,G}", f), the V_FLOAT tail of pl-fmt.c formatFloat:
 # DIVERGES: Julia's `Base.Ryu` (exact, ties to even: what glibc prints) in place of the C library; the
-# infinities and NaN are spelled as C does (`inf`, `-nan`, `INF` for the capitals).
+# infinities and NaN are spelled as C does (`inf`, `-nan`, `INF` for the capitals). In a directed rounding mode (`fegetround`) the C
+# library itself is asked, which rounds the text in that mode; not on Windows, whose C library exports no `snprintf`.
 "The text `snprintf(\"%.<arg>{how}\", f)` gives, `how` one of `eEfFgG`; `alt` (the `#` flag) keeps the zeros of `g`."
 function _fmt_c_printf_float(f::Float64, how::Int, arg::Int, alt::Bool=false)::String
     upper = how == Int('E') || how == Int('F') || how == Int('G')
@@ -1413,6 +1425,9 @@ function _fmt_c_printf_float(f::Float64, how::Int, arg::Int, alt::Bool=false)::S
         s = isnan(f) ? "nan" : "inf"
         s = signbit(f) ? "-" * s : s
         return upper ? uppercase(s) : s
+    end
+    @static if !Sys.iswindows()
+        fegetround() == FE_TONEAREST || return _fmt_c_snprintf_float(f, how, arg, alt)
     end
     expch = UInt8(upper ? 'E' : 'e')
     if how == Int('f') || how == Int('F')
@@ -1435,9 +1450,12 @@ function _fmt_c_printf_float(f::Float64, how::Int, arg::Int, alt::Bool=false)::S
 end
 
 # PORT: pl-fmt.c formatFloat
+# SYNC: 10.1.21. The two tests of the integer part's bits against the largest precision of GMP and LibBF cannot be met by a number that
+# fits in memory with 64-bit counts, and are left out.
 # DIVERGES: appends to `out` (the caller's empty vector) with no terminating NUL; the result is `false` with
-# an exception raised where upstream returns NULL. O_GMP only (the LibBF branch is left to a later step); the
-# `__WINDOWS__` exponent fix-up is left out too.
+# an exception raised where upstream returns NULL. O_GMP only (the LibBF branch is left to a later step). The
+# `__WINDOWS__` blocks (:1883 a negative answer of `snprintf`, :1890 a three-digit exponent) undo what the C library of Windows
+# prints; the text here is `Base.Ryu`'s, the same on every system: two digits, three where the exponent has three.
 """
     formatFloat(ld, locale, how, arg, f, out) -> Bool
 
@@ -1456,6 +1474,8 @@ function formatFloat(
         a = PL_new_term_ref(ld)
         PL_put_integer(ld, a, arg)
         return PL_error(ld, ERR_DOMAIN, mk_sym(T, :not_less_than_zero), a)
+    elseif arg > MAX_PRECISION
+        return PL_format_error(ld, "precision too large")
     end
 
     use_h && !promoteToFloatNumber(ld, f) && return false

@@ -1,15 +1,15 @@
-# UPSTREAM: swipl-devel src/pl-tabling.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-trie.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-trie.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-vmi.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-tabling.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-trie.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-trie.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-vmi.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2017-2025, VU University Amsterdam
 # COPYRIGHT: CWI, Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
 # allow-new-artifact: a 1:1 port of swipl-devel src/pl-tabling.c (the upstream file was read at the pin; capability search in evidence/TAB1MIN/handoff.md)
-# PIN1 ledger (V10.1.20): re-cite only, no code change (cbf4e189..18168e62 compared, D-0447 Q1) — pl-tabling.c: the ported bodies are text-identical at the pin, the delta groups T1-T5 (idg sets and nodes, trie and table memory, reclaim and abolish, answers and WFS with S_TABLED/S_TRIE_GEN, diagnostics) are ported for the single-thread build (TB0-TB9, TR1-TR4); the `O_PLMT` half (shared tables, table locks, the deadlock wait) is group TH1, left for a later piece (NOT STARTED, 14 named `tbl_refuse` sites); S_TABLED has a body (src/pl-wam.jl).
+# PIN1 ledger (V10.1.20): re-cite only, no code change (cbf4e189..18168e62 compared, D-0447 Q1) — pl-tabling.c: the ported bodies are text-identical at the pin, the delta groups T1-T5 (idg sets and nodes, trie and table memory, reclaim and abolish, answers and WFS with S_TABLED/S_TRIE_GEN, diagnostics) are ported (TB0-TB9, TR1-TR4), and so is the `O_PLMT` half (shared tables, table locks, the deadlock wait: `claim_answer_table`, `is_deadlock`, `wait_for_table_to_complete`); `tbl_refuse` stands at the three arms of `reset_answer_table` only; S_TABLED has a body (src/pl-wam.jl).
 # TABLING (pl-tabling.c): the load-time slice that boot/tabling.pl needs while it LOADS (TAB1-min, the first block of this file), and, in the
-# blocks after it, the single-thread tabled evaluation (TB0-TB9: tables, worklists, answers, completion, WFS, the IDG, tripwires). The load-time
+# blocks after it, the tabled evaluation (TB0-TB9: tables, worklists, answers, completion, WFS, the IDG, tripwires). The load-time
 # path of a `:- table` directive (the expansion `wrappers//2`, tabling.pl:1273-1334) asks for the reserved symbol `trienode`
 # (`'$tbl_trienode'/1`), the `tabled` attributes of a predicate (`def->tabling`, pl-tabling.c:10162-10393) and the wrapper
 # (`'$c_wrap_predicate'/5`, src/pl-wrap.jl). This file holds, in the order of pl-tabling.c:
@@ -40,10 +40,12 @@ const WL_DYNAMIC = Int(0x41)
 
 # PORT: pl-tabling.c PL_recorded as _tbl_recorded
 # (pl-tabling.c:76 at the pin: `#define PL_recorded(r, t) put_fastheap(r, t)`)
-# DIVERGES: the term is a `record`, as `sp.term` and the delays hold it here; upstream's file makes every one a `fastheap_term`. As
-# `put_fastheap`, and unlike pl-fli.c's function of the name, it does not check `t`: `sdg_count_edges` writes `t` again after
-# `PL_rewind_foreign_frame`, when no foreign frame counts it.
-"Make term reference `t` hold the term of the record `r`; false, the overflow raised, when it does not fit (pl-tabling.c)."
+"Make term reference `t` hold the term of the suspension's `r`; false, the overflow raised, when it does not fit (pl-tabling.c)."
+_tbl_recorded(ld::PL_local_data{T}, r::fastheap_term{T}, t::term_t) where {T} =
+    put_fastheap(ld, r, t)
+# DIVERGES: the variable sharing term of a delay is a `record`, a slot of its answer trie's `records` (upstream: a `fastheap_term` that keeps
+# local atoms local; the atoms of this one are those of answers and variants, which their tries promoted). As `put_fastheap`, and unlike
+# pl-fli.c's function of the name, it does not check `t`.
 function _tbl_recorded(ld::PL_local_data{T}, r::record{T}, t::term_t)::Bool where {T}
     return copyRecordToGlobal(ld, t, r, ALLOW_GC)
 end
@@ -184,16 +186,17 @@ end
 # PORT: pl-tabling.c cleanupTabling
 # (pl-tabling.c:12716-12737 at the pin.)
 # DIVERGES: the `fast_ret_functor` cache is not kept (`ret_functor` looks the functor up every time); the mutex and the condition variable
-# (`gd.tabling_cvar`) are not destroyed (Julia's GC); the engine is an argument, used by the shared `clear_variant_table`; `gd.tabling_waiting`
+# (`gd.tabling_cvar`) are not destroyed (Julia's GC), the mutex leaves the chain; the engine is an argument, used by the shared `clear_variant_table`; `gd.tabling_waiting`
 # is emptied and not NULLed.
 "Free the global state of tabling (pl-tabling.c `cleanupTabling`): `PL_cleanup`'s."
 function cleanupTabling(gd::PL_global_data{T}, ld::PL_local_data{T})::Nothing where {T}
     clear_shared_variant_table(ld)
+    deleteSimpleMutex(gd, gd.tabling_mutex)
 
-    pool = gd.tabling_node_pool
+    pool = @atomic :acquire gd.tabling_node_pool
     if pool !== nothing
         free_alloc_pool(pool)
-        gd.tabling_node_pool = nothing
+        @atomic gd.tabling_node_pool = nothing
     end
 
     empty!(gd.tabling_waiting)                          # free_trie_array(GD->tabling.waiting)
@@ -219,67 +222,170 @@ function setMonotonicMode(ld::PL_local_data{T}, a::T)::Bool where {T}
     return true
 end
 
-# TAB1 TB2 (worklists, components, completion; pl-tabling.c at 18168e629eab, in its order). The handle of a worklist or a
-# component that Prolog sees is an index into `ld.tabling.pointers` (DIVERGES: upstream the address, `PL_unify_pointer`).
-# Functions of later steps are named refusals (`NotPortedError`, owner TB3/TB4/TB5/TB6), never a wrong answer.
+# TAB1 TB2 (worklists, components, completion; pl-tabling.c at 18168e629eab, in its order; the handles as at 11.1.0).
+# The branches of `reset_answer_table` that need the engine are run by its callers; reached without it they are named refusals (`NotPortedError`).
 
-# ORIGINAL (TAB1 TB2): upstream's `PL_unify_pointer(t, wl)` makes the ADDRESS an integer; the kernel gives the object a
-# handle, an index into `ld.tabling.pointers` (a freed slot is reused, as freed memory is).
-"The handle of the worklist or component `obj` that Prolog sees (upstream: its address)."
-function tbl_pointer!(
-    ld::PL_local_data{T}, obj::Union{tbl_worklist{T}, tbl_component{T}}
+# ── PROLOG HANDLES (pl-tabling.c, 11.1.0 fddce0916) ──────────────────────────────────────────────────────────────────
+# Prolog refers to worklists and components using integer handles. A handle is a small integer that combines an index in the thread's slot
+# array (`ld.tabling.handles`) with a check: a serial of the thread and the kind of object. An object gets its handle on demand and keeps it
+# in `ptr` (upstream `handle`). Freeing the object frees its slot, so a stale handle no longer matches the check of its slot, also if the
+# slot is reused. Worklists and components are private to the thread that created them and handles are only valid in that thread.
+# When no slot is in use, which is typically the case after the leader completes, the array is truncated. The serial is never reset, so
+# old handles do not match the check of new ones until it wraps (25 bits).
+# DIVERGES: a handle is an `Int`, the value of upstream's word (`consInt`), 0 for none.
+
+# PORT: pl-tabling.c TBL_HANDLE_WORKLIST
+const TBL_HANDLE_WORKLIST = UInt64(0)
+# PORT: pl-tabling.c TBL_HANDLE_COMPONENT
+const TBL_HANDLE_COMPONENT = UInt64(1)
+# PORT: pl-tabling.c TBL_HANDLE_INDEX_BITS
+const TBL_HANDLE_INDEX_BITS = 28
+# PORT: pl-tabling.c TBL_HANDLE_INDEX_MASK
+const TBL_HANDLE_INDEX_MASK = (UInt64(1) << TBL_HANDLE_INDEX_BITS) - 1
+# PORT: pl-tabling.c TBL_HANDLE_SERIAL_MASK
+# (TBL_HANDLE_CHECK_BITS-1 is 25 at a word of 64 bits with 56 for a small integer)
+const TBL_HANDLE_SERIAL_MASK = (UInt64(1) << 25) - 1
+# PORT: pl-tabling.c TBL_HANDLE_FREE
+const TBL_HANDLE_FREE = typemax(UInt64)
+# PORT: pl-tabling.c TBL_HANDLE_SHRINK
+"Free larger arrays when empty (pl-tabling.c)."
+const TBL_HANDLE_SHRINK = 1024
+
+# PORT: pl-tabling.c new_tbl_handle
+"A handle for `obj`, a worklist or a component as `kind` says; 0 if the thread is out of slots (pl-tabling.c)."
+function new_tbl_handle(
+    ld::PL_local_data{T}, obj::Union{tbl_worklist{T}, tbl_component{T}}, kind::UInt64
 )::Int where {T}
-    obj.ptr != 0 && return obj.ptr
-    tab = ld.tabling
-    if isempty(tab.free_pointers)
-        push!(tab.pointers, obj)
-        i = length(tab.pointers)
+    h = ld.tabling.handles
+    if h.free != 0
+        idx = h.free - 1
+        h.free = h.slots[idx + 1].next
     else
-        i = pop!(tab.free_pointers)
-        tab.pointers[i] = obj
+        idx = length(h.slots)                               # LD->tabling.handles.top++
+        idx > TBL_HANDLE_INDEX_MASK && return 0
     end
-    obj.ptr = i
+    h.serial += 1
+    check = ((h.serial & TBL_HANDLE_SERIAL_MASK) << 1) | kind
+    slot = tbl_handle_slot{T}(obj, 0, check)
+    if idx < length(h.slots)
+        h.slots[idx + 1] = slot
+    else
+        push!(h.slots, slot)
+    end
+    h.live += 1
 
-    return i
+    return Int((check << TBL_HANDLE_INDEX_BITS) | UInt64(idx))
 end
 
-# ORIGINAL (TAB1 TB2): the handle of a freed object is freed with it (upstream: the address of freed memory).
-"Free the handle of the worklist or component `obj` (upstream: its memory is freed)."
-function tbl_pointer_release!(
-    ld::PL_local_data{T}, obj::Union{tbl_worklist{T}, tbl_component{T}}
-)::Nothing where {T}
-    i = obj.ptr
-    i == 0 && return nothing
-    ld.tabling.pointers[i] = nothing
-    push!(ld.tabling.free_pointers, i)
-    obj.ptr = 0
+# PORT: pl-tabling.c free_tbl_handle
+# DIVERGES: no `slots` to be NULL in a terminated thread: they live as long as `ld`, so `free_tbl_handles` has nothing to do either.
+"Free the slot of `handle` (pl-tabling.c)."
+function free_tbl_handle(ld::PL_local_data{T}, handle::Int)::Nothing where {T}
+    h = ld.tabling.handles
+    idx = Int(UInt64(handle) & TBL_HANDLE_INDEX_MASK)
+    @assert idx < length(h.slots)
+    @assert h.slots[idx + 1].check == UInt64(handle) >> TBL_HANDLE_INDEX_BITS
+
+    h.live -= 1
+    if h.live == 0
+        h.free = 0
+        if length(h.slots) > TBL_HANDLE_SHRINK
+            h.slots = tbl_handle_slot{T}[]
+        else
+            empty!(h.slots)
+        end
+    else
+        h.slots[idx + 1] = tbl_handle_slot{T}(nothing, h.free, TBL_HANDLE_FREE)
+        h.free = idx + 1
+    end
 
     return nothing
 end
 
-# ORIGINAL (TAB1 TB2): upstream's `PL_unify_pointer(t, obj)` (pl-fli.c) for a worklist or a component.
-"Unify `t` with the handle of the worklist or component `obj` (pl-fli.c `PL_unify_pointer`)."
+# PORT: pl-tabling.c tbl_handle_object
+# DIVERGES: the term reference `t` is dereferenced here (upstream: by `handle_worklist` and `handle_component`), and `stale` is returned.
+# SYNC: 11.1.0. `word_worklist`, the half of `handle_worklist` after its `deRef`, has no twin: `frame_worklist` has a term reference too.
+"""
+The object of the handle `t` of `kind`, and whether `t` is stale: `nothing` if `t` is no handle of `kind`, stale if it is one of an object that
+was freed (pl-tabling.c).
+"""
+function tbl_handle_object(
+    ld::PL_local_data{T}, t::term_t, kind::UInt64
+)::Tuple{Union{Nothing, tbl_worklist{T}, tbl_component{T}}, Bool} where {T}
+    k, w, _ = _deref_loc(ld, -(t + 1))
+    if k == DU_VALUE && isTaggedIntW(w)
+        v = UInt64(w) >> LMASK_BITS                         # valUInt(w)
+        idx = Int(v & TBL_HANDLE_INDEX_MASK)
+        check = v >> TBL_HANDLE_INDEX_BITS
+
+        if (check & 1) == kind
+            slots = ld.tabling.handles.slots
+            if idx < length(slots) && slots[idx + 1].check == check
+                return (slots[idx + 1].object, false)
+            end
+            return (nothing, true)
+        end
+    end
+
+    return (nothing, false)
+end
+
+# PORT: pl-tabling.c worklist_handle as tbl_pointer!
+"The handle of the worklist or component `obj`, made on demand; 0 if the thread is out of slots (pl-tabling.c)."
+function tbl_pointer!(ld::PL_local_data{T}, wl::tbl_worklist{T})::Int where {T}
+    wl.ptr == 0 && (wl.ptr = new_tbl_handle(ld, wl, TBL_HANDLE_WORKLIST))
+    return wl.ptr
+end
+# PORT: pl-tabling.c component_handle as tbl_pointer!
+function tbl_pointer!(ld::PL_local_data{T}, c::tbl_component{T})::Int where {T}
+    c.ptr == 0 && (c.ptr = new_tbl_handle(ld, c, TBL_HANDLE_COMPONENT))
+    return c.ptr
+end
+
+# PORT: pl-tabling.c release_obj_handle as tbl_pointer_release!
+# DIVERGES: `obj` is the object, not its two fields.
+"""
+Release the handle of the worklist or component `obj`, which is freed (pl-tabling.c). Only the owner frees the slot: the slot array is per
+thread.
+"""
+function tbl_pointer_release!(
+    ld::PL_local_data{T}, obj::Union{tbl_worklist{T}, tbl_component{T}}
+)::Nothing where {T}
+    if obj.ptr != 0
+        obj.owner === ld.tabling.handles && free_tbl_handle(ld, obj.ptr)     # if ( owner == LD )
+        obj.ptr = 0
+    end
+
+    return nothing
+end
+
+# PORT: pl-tabling.c unify_handle as tbl_unify_pointer
+# The handle is a plain integer (`consInt`, pl-tabling.c new_tbl_handle at af9e2e7e), not a pointer integer: it is an index and a check.
+"Unify `t` with the handle of the worklist or component `obj` (pl-tabling.c `unify_worklist`, `unify_component`)."
 function tbl_unify_pointer(
     ld::PL_local_data{T}, t::term_t, obj::Union{tbl_worklist{T}, tbl_component{T}}
 )::Bool where {T}
-    return PL_unify_int64(ld, t, tbl_pointer!(ld, obj))
+    h = tbl_pointer!(ld, obj)
+    h != 0 && return PL_unify_int64(ld, t, h)              # PL_unify_atomic(t, h)
+    return PL_resource_error(ld, "table_handles")
 end
 
-# ORIGINAL (TAB1 TB2): upstream's `PL_get_pointer(t, &ptr)` (pl-fli.c:2461, an int64) followed by the cast; `nothing` when `t`
-# is no integer or names no live object (upstream: a garbage pointer).
-# DIVERGES (TAG1, docs/tag1_design.md Q1(a), deferred): at af9e2e7e `PL_get_pointer` (pl-fli.c:2554-2580) takes a pointer integer only, and the
-# handles of a worklist or a component are made by `PL_put_pointer`/`PL_unify_pointer` as `consPtrInt` words (pl-tabling.c af9e2e7e:9979-10033,
-# 7463). Here a handle is a plain integer, an index into `ld.tabling.pointers`, and this reader takes any int64; no term is a pointer integer.
-# The table is the calling thread's own (`ld.tabling`): a second thread has its own, and the handle is an index, which GC does not move.
-"The worklist or component whose handle is `t`, or `nothing` (pl-fli.c `PL_get_pointer`)."
-function tbl_get_pointer(
+# PORT: pl-tabling.c handle_worklist
+"The worklist whose handle is `t`, or `nothing`, and whether `t` is stale (pl-tabling.c)."
+function handle_worklist(
     ld::PL_local_data{T}, t::term_t
-)::Union{Nothing, tbl_worklist{T}, tbl_component{T}} where {T}
-    i = PL_get_int64(ld, t)
-    i === nothing && return nothing
-    1 <= i <= length(ld.tabling.pointers) || return nothing
+)::Tuple{Union{Nothing, tbl_worklist{T}}, Bool} where {T}
+    obj, stale = tbl_handle_object(ld, t, TBL_HANDLE_WORKLIST)
+    return (obj isa tbl_worklist{T} ? obj : nothing, stale)
+end
 
-    return ld.tabling.pointers[i]
+# PORT: pl-tabling.c handle_component
+"The component whose handle is `t`, or `nothing`, and whether `t` is stale (pl-tabling.c)."
+function handle_component(
+    ld::PL_local_data{T}, t::term_t
+)::Tuple{Union{Nothing, tbl_component{T}}, Bool} where {T}
+    obj, stale = tbl_handle_object(ld, t, TBL_HANDLE_COMPONENT)
+    return (obj isa tbl_component{T} ? obj : nothing, stale)
 end
 
 # ORIGINAL (TAB1 TB2): the answer trie of a worklist; upstream's `wl->table` is the pointer, the kernel's `wl.table` the trie's
@@ -308,6 +414,7 @@ function _zero_component!(c::tbl_component{T})::tbl_component{T} where {T}
     c.drop_gen_calls = UInt64(0)
     c.drop_recompute = 0
     c.ptr = 0
+    c.owner = nothing
 
     return c
 end
@@ -318,6 +425,7 @@ end
 function new_component(ld::PL_local_data{T})::tbl_component{T} where {T}
     r = tbl_alloc(ld, Val(TBL_FREE_COMPONENT))
     c = r === nothing ? tbl_component{T}() : _zero_component!(r)    # memset; c->magic = COMPONENT_MAGIC
+    c.owner = ld.tabling.handles                        # c->owner = LD
     ld.tabling.active_components += 1
 
     return c
@@ -1136,15 +1244,20 @@ IS_TNOT(s::suspension{T}) where {T} = s.is_tnot
 
 # PORT: pl-tabling.c new_suspension
 # (pl-tabling.c:3604-3624 at the pin)
-# DIVERGES: returns the suspension (upstream fills `*sp`); `instance` 0 is NULL; `PL_record` cannot fail here (no
-# resource error: Julia's `OutOfMemoryError`), so neither the `false` answers nor the `PL_erase` of the first record.
+# SYNC: 11.1.0 0a87c73c5 (`PL_record` is `term_to_fastheap_ex(t, true)`: the atoms of a suspension stay local)
+# DIVERGES: returns the suspension, `nothing` with the error raised (upstream fills `*sp`); `instance` 0 is NULL.
 "A suspension of the dependency term `term`, with the call-subsumption filter `instance` when not 0 (pl-tabling.c `new_suspension`)."
 function new_suspension(
     ld::PL_local_data{T}, term::term_t, is_tnot::Bool, instance::term_t
-)::suspension{T} where {T}
-    rterm = PL_record(ld, term)
+)::Union{Nothing, suspension{T}} where {T}
+    rterm = term_to_fastheap_ex(ld, term, true)     # PL_record(term)
+    rterm === nothing && return nothing
     if instance != 0                                # unlikely(instance)
-        rinst = PL_record(ld, instance)
+        rinst = term_to_fastheap_ex(ld, instance, true)     # PL_record(instance)
+        if rinst === nothing
+            free_fastheap(ld, rterm)                # PL_erase(sp->term)
+            return nothing
+        end
         keys = suspension_keys(ld, instance)
     else
         rinst = nothing
@@ -1156,13 +1269,13 @@ end
 
 # PORT: pl-tabling.c new_suspension_cluster
 # (pl-tabling.c:3628-3649 at the pin)
-# DIVERGES: never `nothing` (as `new_suspension`).
 "A new suspension cluster of `wl` holding the suspension of `first` (pl-tabling.c `new_suspension_cluster`)."
 function new_suspension_cluster(
     ld::PL_local_data{T}, wl::tbl_worklist{T}, first::term_t, is_tnot::Bool,
     instance::term_t
-)::cluster{T} where {T}
+)::Union{Nothing, cluster{T}} where {T}
     s = new_suspension(ld, first, is_tnot, instance)
+    s === nothing && return nothing
     c = _new_cluster(ld, wl, CLUSTER_SUSPENSIONS)
     push!(c.suspensions, s)                         # addBuffer(&c->members, s, suspension)
 
@@ -1175,9 +1288,9 @@ end
 function free_suspension_cluster(ld::PL_local_data{T}, c::cluster{T})::Nothing where {T}
     sindex_free(c)
     for s in c.suspensions
-        PL_erase(ld, s.term)                            # PL_erase(UNTNOT(s->term))
+        free_fastheap(ld, s.term)                       # PL_erase(UNTNOT(s->term))
         inst = s.instance
-        inst !== nothing && PL_erase(ld, inst)
+        inst !== nothing && free_fastheap(ld, inst)     # PL_erase(s->instance)
     end
     empty!(c.suspensions)                           # discardBuffer(&c->members)
     tbl_free(ld, Val(TBL_FREE_CLUSTER), c)
@@ -1192,6 +1305,7 @@ function add_to_suspension_cluster(
     ld::PL_local_data{T}, c::cluster{T}, sterm::term_t, is_tnot::Bool, instance::term_t
 )::Bool where {T}
     s = new_suspension(ld, sterm, is_tnot, instance)
+    s === nothing && return false
     push!(c.suspensions, s)
     sindex_extend(c, length(c.suspensions) - 1)
 
@@ -1356,6 +1470,7 @@ function _zero_worklist!(wl::tbl_worklist{T})::tbl_worklist{T} where {T}
     empty!(wl.delays)                               # initBuffer(&wl->delays)
     empty!(wl.pos_undefined)                        # initBuffer(&wl->pos_undefined)
     wl.ptr = 0
+    wl.owner = nothing
 
     return wl
 end
@@ -1371,6 +1486,7 @@ function new_worklist(ld::PL_local_data{T}, atrie::trie{T})::tbl_worklist{T} whe
     wl.table = atrie.serial
     w = atrie.worklist
     (w isa Int && w == WL_GROUND) && (wl.ground = true)
+    wl.owner = ld.tabling.handles                   # wl->owner = LD
     atrie.worklist = wl
 
     return wl
@@ -1507,6 +1623,38 @@ function take_trie(atrie::trie{T}, tid::Int)::Nothing where {T}
     return nothing
 end
 
+# PORT: pl-tabling.c LOCK_SHARED_TABLE
+# DIVERGES: `GD->tabling.mutex` is in two objects: the lock is the one in `gd.tabling_cvar` (a Julia condition variable has its lock in it), the name
+# and the counters `mutex_statistics/0` prints are `gd.tabling_mutex`. Only the places where upstream has this macro count: this file also takes the
+# lock, by `lock(gd.tabling_cvar)`, where upstream swaps pointers without one, and a collision with such a holder is counted too. The mutex is put on
+# the chain (`initSimpleMutex`, upstream: `initTabling`) when it is first taken; the statistics leave a mutex out that was never taken.
+"Take the shared-table mutex and count it as `countingMutexLock` does (pl-tabling.c `LOCK_SHARED_TABLE`)."
+function LOCK_SHARED_TABLE(gd::PL_global_data)::Nothing
+    m = gd.tabling_mutex
+    l = gd.tabling_cvar.lock::ReentrantLock
+    if !trylock(l)
+        m.collisions += UInt32(1)
+        lock(l)
+    end
+    if m.count == 0 && !any(x -> x === m, gd.thread.mutexes)
+        initSimpleMutex(gd, m)
+    end
+    m.count += UInt64(1)
+    m.lock_count += UInt32(1)
+
+    return nothing
+end
+
+# PORT: pl-tabling.c UNLOCK_SHARED_TABLE
+"Release the shared-table mutex that `LOCK_SHARED_TABLE` took (pl-tabling.c `UNLOCK_SHARED_TABLE`)."
+function UNLOCK_SHARED_TABLE(gd::PL_global_data)::Nothing
+    @assert gd.tabling_mutex.lock_count > 0
+    gd.tabling_mutex.lock_count -= UInt32(1)
+    unlock(gd.tabling_cvar.lock::ReentrantLock)
+
+    return nothing
+end
+
 # PORT: pl-tabling.c COMPLETE_WORKLIST
 # (pl-tabling.c:361-373 at 18168e629eab)
 "Run `code` as the owner of `atrie` under the shared-table mutex, give the table up and wake the waiting threads (pl-tabling.c `COMPLETE_WORKLIST`)."
@@ -1514,14 +1662,14 @@ function COMPLETE_WORKLIST(
     code::F, ld::PL_local_data{T}, atrie::trie{T}
 )::Nothing where {F, T}
     gd = _query_gd(ld)
-    lock(gd.tabling_cvar)                           # LOCK_SHARED_TABLE
+    LOCK_SHARED_TABLE(gd)
     try
         atrie.tid != 0 || take_trie(atrie, PL_thread_self(ld))
         code()
         drop_trie(atrie)
         cv_broadcast(gd.tabling_cvar)
     finally
-        unlock(gd.tabling_cvar)                     # UNLOCK_SHARED_TABLE
+        UNLOCK_SHARED_TABLE(gd)
     end
 
     return nothing
@@ -1543,14 +1691,14 @@ function complete_worklist(
         free_worklist(ld, wl)
         COMPLETE_WORKLIST(ld, atrie) do
             atrie.worklist = nothing
-            answer_nodes_discardable(ld, atrie) && (atrie.flags |= TRIE_DISCARDABLE)
-            atrie.flags |= TRIE_COMPLETE
+            answer_nodes_discardable(ld, atrie) && set(atrie, TRIE_DISCARDABLE)
+            set(atrie, TRIE_COMPLETE)
         end
     else
         clean_worklist(ld, wl)
         wl.component = nothing                      # (*)
         COMPLETE_WORKLIST(ld, atrie) do
-            atrie.flags |= TRIE_COMPLETE
+            set(atrie, TRIE_COMPLETE)
         end
     end
 
@@ -1731,6 +1879,7 @@ function wkl_add_suspension(
         add_to_suspension_cluster(ld, t, suspension, is_tnot, inst) || return false
     else
         c = new_suspension_cluster(ld, wl, suspension, is_tnot, inst)
+        c === nothing && return false
         wkl_append_right(wl, c)
         p = c.prev
         (p !== nothing && p.type == CLUSTER_ANSWERS) && (wl.riac = p)
@@ -1806,60 +1955,56 @@ function print_worklist(
 end
 
 # PORT: pl-tabling.c get_scc
-# (pl-tabling.c:4392-4407 at the pin)
-# DIVERGES: the handle is read by `tbl_get_pointer`: no integer is `PL_get_pointer_ex`'s type_error(address, T); an integer
-# that names no live component (upstream: its magic differs) is the existence error. The component is returned, `nothing`
-# with the error raised (upstream: `*cp` and the truth value).
+# SYNC: 11.1.0 fddce0916
+# DIVERGES: the component is returned, `nothing` with the error raised (upstream: `*cp` and the truth value).
 "The component whose handle is `t`, or `nothing` after raising the error (pl-tabling.c `get_scc`)."
 function get_scc(
     ld::PL_local_data{T}, t::term_t
 )::Union{Nothing, tbl_component{T}} where {T}
-    if PL_get_int64(ld, t) === nothing              # PL_get_pointer_ex(t, &ptr)
-        PL_error(ld, ERR_TYPE, mk_sym(T, :address), t)
-        return nothing
-    end
-    c = tbl_get_pointer(ld, t)
-    if !(c isa tbl_component{T}) || c.magic != COMPONENT_MAGIC
-        PL_error(ld, ERR_EXISTENCE, mk_sym(T, Symbol("table component")), t)
-        return nothing
+    c, stale = handle_component(ld, t)
+    c !== nothing && return c
+    if stale
+        PL_existence_error(ld, "table_component", t)
+    else
+        PL_type_error(ld, "table_component", t)
     end
 
-    return c
+    return nothing
 end
 
 # PORT: pl-tabling.c get_worklist
-# (pl-tabling.c:4409-4422 at the pin)
-# DIVERGES: a handle that names no live worklist (upstream: `assert(wl->magic == WORKLIST_MAGIC)` on the address) raises
-# type_error(worklist, T) as a non-integer does.
-"The worklist whose handle is `t`, or `nothing` after raising type_error(worklist, T) (pl-tabling.c `get_worklist`)."
+# SYNC: 11.1.0 fddce0916
+# DIVERGES: the worklist is returned (upstream: `*wlp` and the truth value).
+"The worklist whose handle is `t`, or `nothing` after raising existence_error(worklist, T) for a stale one, else a type error (pl-tabling.c)."
 function get_worklist(
     ld::PL_local_data{T}, t::term_t
 )::Union{Nothing, tbl_worklist{T}} where {T}
-    wl = tbl_get_pointer(ld, t)
-    if wl isa tbl_worklist{T} && wl.magic == WORKLIST_MAGIC
-        return wl
+    wl, stale = handle_worklist(ld, t)
+    wl !== nothing && return wl
+    if stale
+        PL_existence_error(ld, "worklist", t)
+    else
+        PL_type_error(ld, "worklist", t)
     end
-    PL_type_error(ld, "worklist", t)
 
     return nothing
 end
 
 # PORT: pl-tabling.c tnot_get_worklist
-# (pl-tabling.c:4425-4453 at the pin)
-# DIVERGES: returns `(wl, is_tnot)`, `wl` `nothing` after raising type_error(worklist, T); a handle that names no live worklist
-# is that error (upstream: an assert).
+# SYNC: 11.1.0 fddce0916
+# DIVERGES: returns `(wl, is_tnot)`, `wl` `nothing` after raising type_error(worklist, T), for a stale handle too, as upstream.
 "The worklist of `t`, a handle or `tnot(Handle)`, and whether it is the tnot/1 form (pl-tabling.c `tnot_get_worklist`)."
 function tnot_get_worklist(
     ld::PL_local_data{T}, t::term_t
 )::Tuple{Union{Nothing, tbl_worklist{T}}, Bool} where {T}
-    wl = tbl_get_pointer(ld, t)
-    (wl isa tbl_worklist{T} && wl.magic == WORKLIST_MAGIC) && return (wl, false)
+    wl, _ = handle_worklist(ld, t)
+    wl !== nothing && return (wl, false)
 
     if PL_is_functor(ld, t, mk_sym(T, :tnot), 1)
         a = PL_new_term_ref(ld)
         _PL_get_arg(ld, 1, t, a)
-        wl = tbl_get_pointer(ld, a)
-        (wl isa tbl_worklist{T} && wl.magic == WORKLIST_MAGIC) && return (wl, true)
+        wl, _ = handle_worklist(ld, a)
+        wl !== nothing && return (wl, true)
     end
     PL_type_error(ld, "worklist", t)
 
@@ -1875,12 +2020,20 @@ function tbl_add_worklist(
     ld::PL_local_data{T}, atrie::trie{T}, scc::tbl_component{T}
 )::tbl_worklist{T} where {T}
     w = atrie.worklist
-    wl = w isa tbl_worklist{T} ? w : new_worklist(ld, atrie)
+    if !(w isa tbl_worklist{T})
+        wl = new_worklist(ld, atrie)
+    else
+        wl = w
+        if wl.owner !== ld.tabling.handles              # taken over from another thread
+            wl.ptr = 0                                  # in the slots of the old owner
+            wl.owner = ld.tabling.handles
+        end
+    end
 
     wl.component = scc
     add_global_worklist(ld, wl)
     add_newly_created_worklist(ld, wl)
-    atrie.flags &= ~TRIE_COMPLETE
+    clear(atrie, TRIE_COMPLETE)
 
     return wl
 end
@@ -2660,7 +2813,7 @@ function tbl_leader_finished(
         (sym_key(a) == sym_key(mk_sym(T, :exit)) || sym_key(a) == sym_key(mk_sym(T, :fail)))
         c = ld.tabling.component
         if sym_key(a) == sym_key(mk_sym(T, :exit)) && c !== nothing &&
-            tbl_get_pointer(ld, scc) === c &&   # PL_get_pointer(scc, &ptr) && ptr == (void*)c
+            handle_component(ld, scc)[1] === c &&
             c.status == SCC_COMPLETED && c.parent === nothing
             free_component(ld, c, Int(FC_DESTROY))
             @assert ld.tabling.component === nothing
@@ -2826,14 +2979,14 @@ function unify_scc_set(
     return PL_unify_nil(ld, tail)
 end
 
-# PORT: pl-tabling.c unify_pointer_or_nil
-# (pl-tabling.c:6818-6826 at the pin)
-"Unify `t` with the handle of the component `ptr`, or the atom `null` for none (pl-tabling.c `unify_pointer_or_nil`)."
-function unify_pointer_or_nil(
-    ld::PL_local_data{T}, t::term_t, ptr::Union{Nothing, tbl_component{T}}
+# PORT: pl-tabling.c unify_component_or_null
+# SYNC: 11.1.0 fddce0916
+"Unify `t` with the handle of the component `c`, or the atom `null` for none (pl-tabling.c `unify_component_or_null`)."
+function unify_component_or_null(
+    ld::PL_local_data{T}, t::term_t, c::Union{Nothing, tbl_component{T}}
 )::Bool where {T}
-    if ptr !== nothing
-        return tbl_unify_pointer(ld, t, ptr)
+    if c !== nothing
+        return tbl_unify_pointer(ld, t, c)
     else
         return PL_unify_atom(ld, t, mk_sym(T, :null))   # PL_unify_atom_chars(t, "null")
     end
@@ -2854,7 +3007,7 @@ function pl_tbl_scc_data2_va(
         scc5 = lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :scc)), 5)   # FUNCTOR_scc5
 
         return if (
-            unify_pointer_or_nil(ld, av + 0, scc.parent) &&
+            unify_component_or_null(ld, av + 0, scc.parent) &&
             unify_scc_set(ld, av + 1, scc.children) &&
             unify_component_status(ld, av + 2, scc) &&
             unify_wl_set(ld, av + 3, scc.worklist) &&
@@ -2939,7 +3092,7 @@ end
 # PORT: pl-tabling.c $tbl_worklist_data as pl_tbl_worklist_data2_va
 # (pl-tabling.c:6912-6932 at the pin: PRED_IMPL("$tbl_worklist_data", 2, tbl_worklist_data, 0))
 # DIVERGES: `PL_unify_atomic(av+1, trie_symbol(wl->table))` is TR4's `unify_trie` (the same unification); a worklist without a
-# component (`wl->component` NULL; upstream unifies the integer `PL_unify_pointer` makes of NULL) unifies 0.
+# component (`wl->component` NULL, which upstream's `unify_component` would read) unifies 0.
 "`'\$tbl_worklist_data'(+Worklist, -Data)`: `Data` is worklist(SCC, Trie, InGlobal, Executing, Clusters) of `Worklist` (pl-tabling.c)."
 function pl_tbl_worklist_data2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -3027,6 +3180,7 @@ function get_predicate_table_props!(
         p = def.tabling
         if p === nothing
             p = table_props()                   # clear_table_props(p)
+            MEMORY_RELEASE()                    # a reader takes no lock
             def.tabling = p
         end
         return p
@@ -3078,13 +3232,13 @@ end
 
 # PORT: pl-tabling.c get_size_or_inf
 # DIVERGES: returns the size (`typemax`'s role is -1: `infinite`), or `nothing` with the error raised.
-"The size `t` holds: `infinite` is -1, else a non-negative integer (pl-tabling.c)."
+"The size `t` holds: `infinite` is -1, else the 64 bits of a non-negative integer (pl-tabling.c)."
 function get_size_or_inf(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Int} where {T}
     inf = PL_get_atom(ld, t)
     if inf !== nothing && sym_key(inf) == sym_key(mk_sym(T, :infinite))
         return -1
     end
-    return PL_get_size_ex(ld, t)
+    return _get_size_bits(ld, t)
 end
 
 # PORT: pl-tabling.c tbl_set_incremental_predicate
@@ -3098,9 +3252,9 @@ function tbl_set_incremental_predicate(
 
     if val != now
         if val
-            p.flags |= TP_INCREMENTAL
+            set(p, TP_INCREMENTAL)
         else
-            p.flags &= ~TP_INCREMENTAL
+            clear(p, TP_INCREMENTAL)
         end
         freeCodesDefinition!(gd, def, true)
     end
@@ -3120,9 +3274,9 @@ function set_bool_attr(
     else
         props = get_predicate_table_props!(_query_gd(ld), def)
         if v
-            props.flags |= flag
+            set(props, flag)
         else
-            props.flags &= ~flag
+            clear(props, flag)
         end
         return true
     end
@@ -3168,8 +3322,8 @@ function tbl_set_predicate_attribute(
     return true
 end
 
-# ORIGINAL (TAB1 TB1): the named refusal of the code of a pinned C function that belongs to a later step: the culprit is the
-# function's name, `what` says which branch and `owner` is the step of docs/r2_owners.tsv that ports it.
+# ORIGINAL (TAB1 TB1): the named refusal of the code of a pinned C function reached where it cannot run (see `reset_answer_table`): the culprit is the
+# function's name, `what` says which branch and `owner` is the step that wrote it.
 "Refuse by name: throw the `NotPortedError` for the pinned C function `fname` (`what`: the branch), due in step `owner`."
 function tbl_refuse(
     ::Type{T}, fname::Symbol, what::String, owner::String
@@ -3181,7 +3335,8 @@ end
 
 # PORT: pl-tabling.c new_node_array
 # DIVERGES: a node_array is a `Vector{Int}` of node ids indexed by `start_id` (upstream: blocks of doubling size, never moved,
-# so the array can be read without a lock: no concurrent readers here).
+# so the array can be read without a lock). The array of an engine is read and
+# grown by its own thread only; that of the shared tables is never grown in place (`set_shared_start_node`).
 "A new, empty node array (pl-tabling.c `new_node_array`)."
 new_node_array()::Vector{Int} = Int[]
 
@@ -3275,7 +3430,7 @@ function set_start_node(
         resize!(a, Int(id))
         fill!(view(a, (old + 1):Int(id)), 0)
     end
-    tr.nodes[nid].flags |= TN_PINNED                # before publishing it
+    set(tr.nodes[nid], TN_PINNED)                # before publishing it
     a[id] = nid
 
     return nothing
@@ -3292,12 +3447,13 @@ function set_shared_start_node(
     gd = _query_gd(ld)
     lock(gd.tabling_cvar)
     try
-        tr.nodes[nid].flags |= TN_PINNED            # before publishing it
+        set(tr.nodes[nid], TN_PINNED)            # before publishing it
         a = gd.tabling_start_nodes
         if a === nothing || id > length(a)
             b = zeros(Int, Int(id))
             a === nothing || copyto!(b, a)
             b[id] = nid
+            MEMORY_RELEASE()                     # COMPARE_AND_SWAP_PTR(ap, NULL, a)
             gd.tabling_start_nodes = b
         else
             a[id] = nid
@@ -3335,14 +3491,20 @@ valueTriePtr(registry::trie_table{trie{T}}, w::word) where {T} = registry[Int(w 
 # ORIGINAL (TAB1 TB1): the registration of a trie in the database's table without making its symbol (upstream needs none: a
 # trie is its own pointer); the number is what a pointer value names. The lock of `gd.tries` makes the number the place of the trie when
 # another thread registers one.
+# The number is read without the lock, and `gd.tries` is indexed with it: it is stored after the entry it names (upstream has one word here,
+# the pointer, whose reader needs no fence). S13PKLOCK9
 "Register `tr` in `gd.tries` unless it is registered; its number (pl-trie.h `triePtrValue` names a trie by it)."
 function trie_serial!(gd::PL_global_data{T}, tr::trie{T})::Int where {T}
-    tr.serial != 0 && return tr.serial
+    serial = tr.serial
+    MEMORY_ACQUIRE()                                    # the entry `serial` is read after its number
+    serial != 0 && return serial
     lock(gd.tries.lock)
     try
         if tr.serial == 0
             push!(gd.tries, tr)
-            tr.serial = length(gd.tries)
+            serial = length(gd.tries)
+            MEMORY_RELEASE()                            # publish the entry before its number
+            tr.serial = serial
         end
     finally
         unlock(gd.tries.lock)
@@ -3359,6 +3521,15 @@ function value_trie(gd::PL_global_data{T}, w::word)::trie{T} where {T}
     tr === nothing && throw(ArgumentError("value_trie: the value names no trie"))
 
     return tr
+end
+
+# ORIGINAL: `GD->tabling.variant_table` read by a thread that holds no lock. Upstream reads one pointer; here it is a number and then the entry
+# of `gd.tries` it names, so the number is read once (another thread may clear it) and the entry after it (S13PKLOCK9).
+"The shared variant table, or `nothing` when there is none."
+function _shared_variant_table(gd::PL_global_data{T})::Union{Nothing, trie{T}} where {T}
+    vi = gd.tabling_variant_table
+    MEMORY_ACQUIRE()                                    # pairs with the release that publishes the number
+    return vi == 0 ? nothing : gd.tries[vi]
 end
 
 # PORT: pl-tabling.c variant_table
@@ -3388,7 +3559,7 @@ function variant_table_create(
     if ld.tabling.variant_table == 0
         t = trie_create(ld, T, ld.tabling.node_pool)
         t === nothing && return nothing
-        t.flags |= TRIE_ISVARIANT
+        set(t, TRIE_ISVARIANT)
         trie_symbol(gd, t)
         t.registry = gd.tries
         ld.tabling.variant_table = t.serial
@@ -3401,7 +3572,8 @@ end
 # (pl-tabling.c:2587-2600 and :2611-2633 at the pin, the arm `shared`.)
 # DIVERGES: the table is `gd.tabling_variant_table`, the trie's number in `gd.tries`, and the pool `gd.tabling_node_pool`. Upstream creates the
 # pool and the trie without a lock and drops its own when the compare-and-swap that installs it fails; here the creation runs under the
-# shared-table mutex (`gd.tabling_cvar`) and tests again there. `TRIE_ISSHARED` and the table's reference are set before the number is
+# shared-table mutex (`gd.tabling_cvar`) and tests again there; the pool is swapped in as upstream's, for the flag `shared_table_space` makes
+# it without the mutex. `TRIE_ISSHARED` and the table's reference are set before the number is
 # stored (upstream: just after the swap), so no other thread sees the table without them.
 "The shared variant table, created at the first call; `nothing` when it cannot be created (pl-tabling.c `variant_table`, `shared`)."
 function shared_variant_table_create(
@@ -3410,22 +3582,24 @@ function shared_variant_table_create(
     if gd.tabling_variant_table == 0
         lock(gd.tabling_cvar)
         try
-            if gd.tabling_node_pool === nothing
-                gd.tabling_node_pool = new_alloc_pool(
+            if (@atomic :acquire gd.tabling_node_pool) === nothing
+                pool = new_alloc_pool(
                     "shared_table_space",
                     gd.options.sharedTableSpace,
                     ReentrantLock()                     # the pool's own: charged with a stripe or the mutex held
                 )
+                @atomicreplace gd.tabling_node_pool nothing => pool     # COMPARE_AND_SWAP_PTR: the flag may have made one
             end
             if gd.tabling_variant_table == 0
-                t = trie_create(ld, T, gd.tabling_node_pool)
+                t = trie_create(ld, T, (@atomic :acquire gd.tabling_node_pool))
                 t === nothing && return nothing
-                t.flags |= TRIE_ISVARIANT
-                t.flags |= TRIE_CONCURRENT              # before publishing it
+                set(t, TRIE_ISVARIANT)
+                set(t, TRIE_CONCURRENT)              # before publishing it
                 trie_symbol(gd, t)
                 t.registry = gd.tries
-                t.flags |= TRIE_ISSHARED
+                set(t, TRIE_ISSHARED)
                 acquire_trie(t)                         # bit misuse
+                MEMORY_RELEASE()                        # COMPARE_AND_SWAP_PTR(tp, NULL, t)
                 gd.tabling_variant_table = t.serial
             end
         finally
@@ -3433,7 +3607,7 @@ function shared_variant_table_create(
         end
     end
 
-    return gd.tries[gd.tabling_variant_table]
+    return _shared_variant_table(gd)                    # return *tp: `nothing` when another thread cleared it (`clear_shared_variant_table`)
 end
 
 # PORT: pl-tabling.c RAT_CLEANUP
@@ -3444,38 +3618,39 @@ const RAT_CLEANUP = Int(0x1)
 const RAT_BULK = Int(0x2)
 
 # PORT: pl-tabling.c reset_answer_table
-# DIVERGES (representation: where the arms run; reopened with TH1, audit D-0766 E1): upstream's `reset_answer_table` (pl-tabling.c:2640-2689
+# DIVERGES (representation: where the arms run; audit D-0766 E1): upstream's `reset_answer_table` (pl-tabling.c:2640-2689
 # at the pin 18168e62) runs the worklist arm (:2646-2656, with `destroy_depending_worklists`, `destroy_delay_info_worklist`,
 # `free_worklist`), the IDG arm (:2659-2669: `idg_reset`, `idg_destroy_private`, `idg_destroy`) and the tracked arm (:2671-2672,
 # `tt_abolish_table`, then `trie_empty` :2674) INSIDE the release chain (`trie_delete`, `prune_node`, `destroy_node`, `clear_node`, `release_node`, `tbl_release_node`,
 # `release_variant_table_node`), where the engine is the global `LD`. Here that chain carries `gd` and no engine; the arms need `ld`, and
 # threading `ld` through the seven functions is about 70 call sites in src/pl-trie.jl, src/pl-tabling.jl and the trie tests, or a
-# database-to-engine reference (`PL_global_data` holds no engine; owner TH1). So the CALLERS that hold `ld` run the arms BEFORE `trie_delete`
+# look-up of the calling task's engine (`_database_ld`) at each node. So the CALLERS that hold `ld` run the arms BEFORE `trie_delete`
 # (`reset_answer_table_worklist`, `reset_answer_table_idg`, `reset_answer_table_tracked`), and the refusals below guard the chain for any other path.
 # THE ANSWERS ARE IDENTICAL: the refusals inside the chain are unreachable from any user-visible path today, because every way into the
 # chain with a variant table runs the arms first (each function the arms call is ported; the calls are at):
 #   * `trie_delete/3`, `trie_lookup_delete/3`, `trie_destroy/1` of a variant table (`'\$tbl_variant_table'/1` gives it to a program):
 #     `reset_variant_node` (src/pl-trie.jl, S13REFU),
 #   * `clear_shared_variant_table`: `reset_variant_node`,
-#   * `destroy_answer_trie`      src/pl-tabling.jl:4147-4149 (worklist, IDG, tracked; then `trie_delete`),
-#   * `abolish_table`            src/pl-tabling.jl:10686-10688 (the same three, then `trie_delete`; its WL_DYNAMIC branch goes through `delete_dynamic_table`),
-#   * `reset_table_bulk`         src/pl-tabling.jl:10890-10892 (the three arms, then this function with `RAT_CLEANUP | RAT_BULK`),
-#   * `delete_dynamic_table`     src/pl-tabling.jl:4196 (the IDG arm only, then `trie_delete`: its table's worklist is the sentinel
+#   * `destroy_answer_trie` (worklist, IDG, tracked; then `trie_delete`),
+#   * `abolish_table` (the same three, then `trie_delete`; its WL_DYNAMIC branch goes through `delete_dynamic_table`),
+#   * `reset_table_bulk` (the three arms, then this function with `RAT_CLEANUP | RAT_BULK`),
+#   * `delete_dynamic_table` (the IDG arm only, then `trie_delete`: its table's worklist is the sentinel
 #     `WL_DYNAMIC`, an `Int`, and a pseudo table is never given an answer, so never tracked),
-#   * `drop_intermediate_tables` src/pl-tabling.jl:11556 (`trie_delete` of a `droppable_table`, whose one call, src/pl-tabling.jl:2529, is guarded by
+#   * `drop_intermediate_tables` (`trie_delete` of a `droppable_table`, whose one call is guarded by
 #     `leader.IDG === nothing`, pl-tabling.c:6495-6497, so the table has no monotonic dependency: the tracked flag is set only by `tt_add_answer`,
 #     whose one caller is `'\$tbl_monotonic_add_answer'/2`; a worklist is gone after completion),
-#   * `empty_variant_table`      src/pl-tabling.jl:10963, its one call src/pl-tabling.jl:11012 (`clear_variant_table`): the bulk branch goes through
+#   * `empty_variant_table`, its one call in `clear_variant_table`: the bulk branch goes through
 #     `reset_table_bulk` (above); the other branch is reached with `delays_done` false (the call needs `references == 0` after the decrement,
 #     `readers` needs more than one before it) and so with no values, which releases no answer table.
 # TWO STRUCTURAL DIFFERENCES, in words: (1) ORDER: the arms run before `trie_delete` starts, so before the variant table's node is
-# unlinked, where upstream runs them while the release chain visits that node; no caller observes the difference (each is a single
-# thread of control that deletes the node right after). (2) `reset_answer_table_tracked` CLEARS `TRIE_ISTRACKED` where upstream leaves
+# unlinked, where upstream runs them while the release chain visits that node, just after `delete_child`. The calling thread deletes the
+# node right after, so it sees no difference; another thread that finds the node of a shared table in between holds a table that is being reset, as
+# upstream's does when it found the node just before `delete_child`: `trie_delete` waits for no reader there either. (2) `reset_answer_table_tracked` CLEARS `TRIE_ISTRACKED` where upstream leaves
 # the flag set after `tt_abolish_table`; the chain then finds the flag off, the table is orphaned right after in each caller, and the
 # flag is read only by `answer_nodes_discardable` and this function.
-# The worklist branch of this function is refused by name for a table that still holds a worklist (owner TB5: `reset_answer_table_worklist`
-# empties it first); a sentinel (WL_GROUND, WL_DYNAMIC) is `data.worklist = Int` and is made fresh again; the IDG node is refused by name,
-# owner TB6; the tracked branch is refused by name, owner TB9 (`tt_abolish_table` is `reset_answer_table_tracked`, run by the callers).
+# The worklist branch of this function is refused by name for a table that still holds a worklist (`reset_answer_table_worklist`
+# empties it first); a sentinel (WL_GROUND, WL_DYNAMIC) is `data.worklist = Int` and is made fresh again; so are an IDG node (`reset_answer_table_idg`)
+# and the tracked branch (`tt_abolish_table` is `reset_answer_table_tracked`): the callers run both.
 "Make the answer table `atrie` fresh again: no worklist, not complete, no answers (pl-tabling.c)."
 function reset_answer_table(
     gd::PL_global_data{T},
@@ -3495,7 +3670,7 @@ function reset_answer_table(
             "TB5"
         )
     end
-    atrie.flags &= ~TRIE_COMPLETE
+    clear(atrie, TRIE_COMPLETE)
 
     # THE IDG ARM IS UNREACHABLE BY A PORTED CALLER, AND STAYS A REFUSAL (audit D-0740 item 4, ruling: "the refusal STAYS (not deleted)").
     # The C: pl-tabling.c:2659-2670 at the pin 18168e62, the `(n=atrie->data.IDG)` arm of reset_answer_table (idg_reset of a shared
@@ -3820,7 +3995,7 @@ function install_shared_table(
     ld::Union{Nothing, PL_local_data{T}}=nothing
 )::trie{T} where {T}
     symb = trie_symbol(gd, atrie)
-    atrie.flags |= TRIE_ISSHARED
+    set(atrie, TRIE_ISSHARED)
     lock(gd.tabling_cvar)
     try
         node = variants.nodes[nid]
@@ -3829,7 +4004,7 @@ function install_shared_table(
             return value_trie(gd, node.value)
         end
         node.value = symb
-        node.flags |= TN_PRIMARY
+        set(node, TN_PRIMARY)
         TRIE_COUNT_INC(variants, Val(:value_count))
     finally
         unlock(gd.tabling_cvar)
@@ -3837,6 +4012,17 @@ function install_shared_table(
 
     return atrie
 end
+
+# PORT: pl-tabling.c get_stack_epoch
+# SYNC: 10.1.21 f081469c2
+# DIVERGES: the variables a trie lookup collects are positions, so a grown stack leaves them right; a collection moves the cells. The
+# epoch is the count of collections alone (upstream: also `gBase` and `lBase`).
+"The state of the stacks as far as positions depend on it, for [`stacks_moved`](@ref) (pl-tabling.c)."
+get_stack_epoch(ld::PL_local_data)::Int = Int(ld.gc.stats.totals.collections)
+
+# PORT: pl-tabling.c stacks_moved
+"Did a collection run since `epoch` was taken (pl-tabling.c)?"
+stacks_moved(ld::PL_local_data, epoch::Int)::Bool = epoch != get_stack_epoch(ld)
 
 # PORT: pl-tabling.c get_answer_table
 # (pl-tabling.c:3084-3225 at 18168e629eab)
@@ -3915,11 +4101,11 @@ function get_answer_table(
     if value != 0
         atrie = value_trie(gd, value)
     elseif (flags & AT_CREATE) != 0
-        pool = shared ? gd.tabling_node_pool : ld.tabling.node_pool
+        pool = shared ? (@atomic :acquire gd.tabling_node_pool) : ld.tabling.node_pool
         newtrie = trie_create(ld, T, pool)          # TRIECH: the answer trie charges its nodes to the table pool
         newtrie === nothing && return nothing
         atrie = newtrie
-        atrie.flags |= TRIE_ISTABLE | ((flags & AT_MODED) != 0 ? TRIE_ISMAP : TRIE_ISSET)
+        set(atrie, TRIE_ISTABLE | ((flags & AT_MODED) != 0 ? TRIE_ISMAP : TRIE_ISSET))
         atrie.predicate = def
         atrie.variant = nid
         atrie.registry = gd.tries
@@ -3928,7 +4114,8 @@ function get_answer_table(
         else
             trie_serial!(gd, atrie)
             node = variants.nodes[nid]
-            node.flags |= TN_PRIMARY                # symbol when needed
+            set(atrie, TRIE_LOCAL)               # SYNC: 10.1.21
+            set(node, TN_PRIMARY)                # symbol when needed
             node.value = triePtrValue(atrie)
             TRIE_COUNT_INC(variants, Val(:value_count))
         end
@@ -3936,7 +4123,16 @@ function get_answer_table(
         return nothing
     end
 
+    epoch = get_stack_epoch(ld)
     claim_answer_table(ld, atrie, flags, clrefp) || return nothing
+    if ret != 0 && stacks_moved(ld, epoch)          # waiting or compiling moved the cells: vars is invalid (SYNC: 10.1.21 f081469c2)
+        empty!(vars)
+        m = Mark(ld)
+        rc, nid = variant_lookup_abstract(ld, variants, -(t + 1), false, sa, vars)
+        rc <= 0 && return nothing
+        value = variant_node_value(gd, variants, nid)
+        (value == 0 || value_trie(gd, value) !== atrie) && return nothing
+    end
 
     if ret != 0
         if isempty(vars)                            # TBD: only needed first time
@@ -4010,7 +4206,7 @@ function unify_complete_or_invalid(
 end
 
 # PORT: pl-tabling.c unify_table_status
-# DIVERGES: the worklist is unified as its handle (`tbl_unify_pointer`, upstream `PL_unify_pointer(t, wl)`).
+# The worklist is unified as its handle (`tbl_unify_pointer`, upstream `unify_worklist(t, wl)`).
 "Unify `t` with the status of `atrie`: `complete`, `invalid`, `dynamic` or `fresh`, a worklist for an incomplete table (pl-tabling.c)."
 function unify_table_status(
     ld::PL_local_data{T}, t::term_t, atrie::trie{T}, def::Union{Nothing, Definition{T}},
@@ -4028,6 +4224,8 @@ function unify_table_status(
                 tripwire_scc_subgoals(ld, wl, size0) || return false
             end
 
+            wl.owner === ld.tabling.handles ||           # another thread completes it
+                return PL_unify_atom(ld, t, mk_sym(T, :incomplete))
             return tbl_unify_pointer(ld, t, wl)
         end
         if wl isa Int && wl == WL_DYNAMIC
@@ -4061,11 +4259,8 @@ end
 table_is_incomplete(atrie::trie)::Bool =
     atrie.worklist isa tbl_worklist && (atrie.flags & TRIE_COMPLETE) == 0
 
-# ---- the destruction of a table and the orphan sweep: called by TB2 and TB4, owned by TB5 (pl-tabling.c:4472-4690) ----
-# NOTE: a minimal port of the functions batch 3 calls (`table_complete_all`, `destroy_depending_worklists`), taken from pl-tabling.c at
-# the pin; TB5 supersedes them with the rest of the abolish steps (`abolish_table`, `collect_dynamic_children`, the shared
-# tables), as `'\$idg_set_current'/2` is TB6's. `droppable_table` and `drop_intermediate_tables` (the flag
-# `table_drop_intermediate`) are TB8's (the end of this file).
+# ---- the destruction of a table and the orphan sweep (pl-tabling.c:4472-4690 at the pin; the rest of the abolish functions, `droppable_table`
+# and `drop_intermediate_tables` stand at the end of this file) ----
 
 # PORT: pl-tabling.c DYN_ORPHAN_SWEEP_MIN
 "The number of dynamic nodes that lost a dependent from which a completed root component sweeps the orphans (pl-tabling.c)."
@@ -4087,7 +4282,8 @@ function get_trie_from_node(
 )::Union{Nothing, trie{T}} where {T}
     gd = _query_gd(ld)
     shared = (atrie.flags & TRIE_ISSHARED) != 0
-    vi = shared ? gd.tabling_variant_table : ld.tabling.variant_table
+    shared && return _shared_variant_table(gd)
+    vi = ld.tabling.variant_table
     vi == 0 && return nothing
 
     return gd.tries[vi]
@@ -4097,8 +4293,8 @@ end
 # (pl-tabling.c:2642-2652 at the pin: the `WL_IS_WORKLIST` branch; the call site is `release_variant_table_node`, :2689, reached
 # from `trie_delete` in `destroy_answer_trie`, :4486.)
 # DIVERGES: the branch needs the engine (`destroy_depending_worklists`, `free_worklist`), which the release chain of `trie_delete`
-# does not carry (`reset_answer_table`'s refusal, owner TB5); `destroy_answer_trie` holds it and runs the branch before the delete,
-# so the chain finds no worklist. TB5's abolish callers do the same or carry the engine through the chain (owner TB5).
+# does not carry (`reset_answer_table`'s guard); the callers that hold it (`destroy_answer_trie`, `delete_dynamic_table`, `abolish_table`,
+# `reset_table_bulk`) run the branch before the delete, so the chain finds no worklist.
 "The worklist branch of `reset_answer_table`: the worklist of `atrie` and the tables that depend on it go (pl-tabling.c)."
 function reset_answer_table_worklist(
     ld::PL_local_data{T}, atrie::trie{T}, flags::Int
@@ -4110,7 +4306,7 @@ function reset_answer_table_worklist(
         end
         wl.undefined != 0 && destroy_delay_info_worklist(_query_gd(ld), wl)
         atrie.worklist = nothing
-        atrie.flags &= ~TRIE_ABOLISH_ON_COMPLETE
+        clear(atrie, TRIE_ABOLISH_ON_COMPLETE)
         free_worklist(ld, wl)
     end
 
@@ -4120,7 +4316,7 @@ end
 # PORT: pl-tabling.c reset_answer_table as reset_answer_table_idg
 # (pl-tabling.c:2654-2662 at the pin: the `(n=atrie->data.IDG)` branch.)
 # DIVERGES: the branch needs the engine (`idg_reset`, `idg_destroy` and `idg_destroy_private` take `ld`: the lingering sets and the
-# node pool are the thread's), which the release chain of `trie_delete` does not carry (`reset_answer_table`'s refusal, owner TB6).
+# node pool are the thread's), which the release chain of `trie_delete` does not carry (`reset_answer_table`'s guard).
 # The callers that hold `ld` (`destroy_answer_trie`, `abolish_table`, `delete_dynamic_table`) run the branch BEFORE `trie_delete`, as they do the worklist
 # branch (`reset_answer_table_worklist`); it sets `atrie.IDG = nothing`, so the chain finds no node. Upstream runs it inside the
 # chain, after the variant table's node is unlinked: the only observable difference is the order of those two steps. Any other path
@@ -4159,7 +4355,7 @@ end
 function reset_answer_table_tracked(ld::PL_local_data{T}, atrie::trie{T})::Nothing where {T}
     if (atrie.flags & TRIE_ISTRACKED) != 0
         tt_abolish_table(ld, atrie)
-        atrie.flags &= ~TRIE_ISTRACKED
+        clear(atrie, TRIE_ISTRACKED)
     end
 
     return nothing
@@ -4174,7 +4370,7 @@ end
 function reset_shared_answer_table(ld::PL_local_data{T}, atrie::trie{T})::Nothing where {T}
     reset_answer_table_worklist(ld, atrie, 0)
     atrie.worklist = nothing                            # a sentinel: make fresh again
-    atrie.flags &= ~TRIE_COMPLETE
+    clear(atrie, TRIE_COMPLETE)
     reset_answer_table_idg(ld, atrie, 0)
     (atrie.flags & TRIE_ISTRACKED) != 0 && tt_abolish_table(ld, atrie)   # the flag stays set, as upstream
     trie_empty(_query_gd(ld), atrie, ld)
@@ -4216,7 +4412,7 @@ end
 "If `atrie` is incomplete, schedule its destruction for when it completes; whether it was scheduled (pl-tabling.c)."
 function delayed_destroy_table(atrie::trie{T})::Bool where {T}
     if table_is_incomplete(atrie)
-        atrie.flags |= TRIE_ABOLISH_ON_COMPLETE
+        set(atrie, TRIE_ABOLISH_ON_COMPLETE)
 
         return true
     end
@@ -4335,8 +4531,7 @@ end
 # PORT: pl-tabling.c tbl_variant_table
 # DIVERGES: `clref` is a `Ref` (0: none). The closure-less call (e.g. `start_tabling(0, ...)`)
 # gets its definition from `get_procedure_resolve` (src/pl-proc.jl, `get_procedure(variant, &proc, 0, GP_RESOLVE|GP_EXISTENCE_ERROR)`). `idg_init_variant`
-# and `idg_add_edge` (TB6) and `inner_is_monotonic` (TB7) are called; the debug `assert(ison(environment_frame, FR_INRESET))` before the monotonic
-# answer is not kept.
+# and `idg_add_edge` (TB6) and `inner_is_monotonic` (TB7) are called.
 "The common part of `'\$tbl_variant_table'/6` and its siblings: find or create the answer table of `variant` (pl-tabling.c)."
 function tbl_variant_table(
     ld::PL_local_data{T}, closure::term_t, variant::term_t, Trie::term_t, abstract::term_t,
@@ -4361,7 +4556,7 @@ function tbl_variant_table(
     if is_monotonic != 0 && def.tabling !== nothing &&
         (def.tabling.flags & TP_MONOTONIC) != 0 &&
         (ld.tabling.in_assert_propagation != 0 || inner_is_monotonic(ld))
-        # assert(ison(environment_frame, FR_INRESET)): a debug assertion, not kept (the frame flag is the run loop's)
+        @assert (ld.frames[ld.environment_frame].flags & FR_INRESET) != 0   # assert(ison(environment_frame, FR_INRESET))
         PL_unify_bool(ld, is_monotonic, true) || return false
     end
 
@@ -4464,9 +4659,10 @@ function pl_tbl_global_variant_table1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     gd = _query_gd(ld)
-    gd.tabling_variant_table == 0 && return FFALSE
+    vtrie = _shared_variant_table(gd)
+    vtrie === nothing && return FFALSE
 
-    return unify_trie(gd, ld, PL__t0, gd.tries[gd.tabling_variant_table]) ? FTRUE : FFALSE
+    return unify_trie(gd, ld, PL__t0, vtrie) ? FTRUE : FFALSE
 end
 
 # PORT: pl-tabling.c $tbl_variant_table as pl_tbl_variant_table1_va
@@ -4486,9 +4682,10 @@ function pl_tbl_variant_table1_va(
         end
     end
     # FRG_REDO, and the fall through of the first call
-    gd.tabling_variant_table == 0 && return FFALSE
+    vtrie = _shared_variant_table(gd)
+    vtrie === nothing && return FFALSE
 
-    return unify_trie(gd, ld, PL__t0, gd.tries[gd.tabling_variant_table]) ? FTRUE : FFALSE
+    return unify_trie(gd, ld, PL__t0, vtrie) ? FTRUE : FFALSE
 end
 
 # PORT: pl-tabling.c tbl_table_status as pl_tbl_table_status2_va
@@ -4620,7 +4817,7 @@ function pl_tnot_implementation2_va(
     return tbl_implementation(ld, PL__t0, PL__t0 + 1, true) ? FTRUE : FFALSE
 end
 
-# PORT: pl-tabling.c tbl_implementation as pl_tbl_implementation2_va
+# PORT: pl-tabling.c $tbl_implementation as pl_tbl_implementation2_va
 # (PRED_IMPL("$tbl_implementation", 2, tbl_implementation, PL_FA_TRANSPARENT))
 "`'\$tbl_implementation'(:G0, -G)`: where `G0` is defined (pl-tabling.c)."
 function pl_tbl_implementation2_va(
@@ -4673,7 +4870,8 @@ function tripwire_answers_for_subgoal(
     ps = (wl.predicate::Definition{T}).tabling
     if ps !== nothing && ps.max_answers != -1
         limit = ps.max_answers
-        wl_table(ld, wl).value_count >= limit && return mk_sym(T, :bounded_rationality)
+        wl_table(ld, wl).value_count % UInt >= limit % UInt &&              # size_t
+            return mk_sym(T, :bounded_rationality)
         return nothing
     end
     limit = ld.tabling.restraint.max_answers_for_subgoal
@@ -4748,7 +4946,7 @@ function tbl_add_answer_found(
         if nd.value != 0
             if nd.value == ATOM_trienode
                 if (nd.flags & TN_IDG_DELETED) != 0
-                    nd.flags &= ~TN_IDG_DELETED
+                    clear(nd, TN_IDG_DELETED)
                     @goto update_dl
                 else
                     if answer_is_conditional(_query_gd(ld), atrie, nid)
@@ -4799,7 +4997,7 @@ function tbl_add_answer_found(
             @label add_anyway
             set_trie_value_word(_query_gd(ld), atrie, nid, ATOM_trienode, ld)
             if (idg = atrie.IDG) !== nothing && idg.reevaluating
-                atrie.nodes[nid].flags |= TN_IDG_ADDED
+                set(atrie.nodes[nid], TN_IDG_ADDED)
                 idg.new_answer = true
             end
 
@@ -4888,7 +5086,7 @@ function add_subsuming_answer(
         nd = atrie.nodes[nid]
         if (nd.flags & TN_SECONDARY) == 0
             nd.value = ATOM_trienode
-            nd.flags |= TN_SECONDARY
+            set(nd, TN_SECONDARY)
             if old != 0
                 trie_delete(_query_gd(ld), atrie, old, false, ld)
             end
@@ -4899,7 +5097,7 @@ function add_subsuming_answer(
             return nid
         else
             if (nd.flags & TN_IDG_DELETED) != 0
-                nd.flags &= ~TN_IDG_DELETED
+                clear(nd, TN_IDG_DELETED)
             end
             if wl !== nothing && answer_is_conditional(_query_gd(ld), atrie, nid)
                 update_delay_list(ld, wl, nid, skel, delays)
@@ -5065,7 +5263,7 @@ function wkl_mode_add_answer(
         rn = atrie.nodes[root]
         if (rn.flags & TN_PRIMARY) != 0
             if (rn.flags & TN_IDG_DELETED) != 0
-                rn.flags &= ~TN_IDG_DELETED
+                clear(rn, TN_IDG_DELETED)
                 return add_subsuming_answer(ld, wl, atrie, root, skel, 0, margs, delays)
             else
                 return update_subsuming_answers(ld, wl, atrie, root, skel, margs, delays)
@@ -5159,10 +5357,10 @@ function unify_dependency(
     atrie = wl_table(ld, wl)
     if answer == 0                                      # negative delay
         h = PL_new_term_ref(ld)
-        ld.slots[h + 1] = trie_symbol(gd, atrie)        # p[1] = wl->table->symbol
+        ld.slots[h + 1] = trie_symbol(gd, atrie, ld)        # p[1] = wl->table->symbol
         push_delay_list(ld, h)
     elseif answer_is_conditional(gd, atrie, answer)
-        tbl_push_delay(ld, trie_symbol(gd, atrie), atrie, a0 + 0, answer)   # atrie+Data, Data = delay_to_data(answer, a0+0)
+        tbl_push_delay(ld, trie_symbol(gd, atrie, ld), atrie, a0 + 0, answer)   # atrie+Data, Data = delay_to_data(answer, a0+0)
     end
 
     return true
@@ -5187,8 +5385,7 @@ function tbl_put_moded_args(
 end
 
 # PORT: pl-tabling.c tbl_single_answer
-# (pl-tabling.c:6269-6279 at the pin.) The condition `atrie->data.IDG &&` is copied as is: `IDG` is `nothing` until TB6, so the
-# result is 0 until then.
+# (pl-tabling.c:6269-6279 at the pin.) The condition `atrie->data.IDG &&` is upstream's: a table without an IDG node answers 0.
 # DIVERGES: the result is a node id (0: NULL); `!atrie->clause` is `clause == 0` (the clause atom word, TR4).
 "The answer node of the complete table `atrie` if it has a single unconditional answer and needs no compiled clause, else 0 (pl-tabling.c)."
 function tbl_single_answer(atrie::trie{T})::Int where {T}
@@ -5425,7 +5622,7 @@ end
 
 # ORIGINAL (TAB1 TB3 stack hole, gate 12): the `data_kind` of TR2's `trie_gen` / `trie_gen_raw` that selects `unify_delay_info_dl`
 # (upstream passes the function pointer as `unify_data`). `'$tbl_answer_dl'/3,4` is `tnot/1`'s test of an answer's condition; it is
-# called by TB5's `tnot` and later steps, ported here because TB4's tests run `tnot/1`.
+# called by `tnot/1`.
 # STACK EDIT (TR2, done): `trie_gen_unify_data` (src/pl-trie.jl) has the arm for kind 3.
 "`trie_gen` data kind: unify `Data` with the kind of the answer, `true`, a handle or `nonground` (pl-tabling.c `unify_delay_info_dl`)."
 const TRIE_GEN_DELAY_INFO_DL = 3
@@ -5444,7 +5641,7 @@ function unify_delay_info_dl(
 
     if answer_is_conditional(_query_gd(ld), tr, nid)
         if is_ground_trie_node(tr, nid)
-            return PL_unify_int64(ld, t, trie_node_handle(tr, nid))
+            return PL_unify_pointer(ld, t, trie_node_handle(tr, nid))
         else
             return PL_unify_atom(ld, t, mk_sym(T, :nonground))
         end
@@ -5572,7 +5769,7 @@ function complete_answer_clause(ld::PL_local_data{T}, atrie::trie{T})::word wher
     clref = atrie.clause
     if clref == 0
         def = gd.procedures_trie_gen_compiled2.definition::Definition{T}
-        tbl_single_answer(atrie) != 0 && return trie_symbol(gd, atrie)
+        tbl_single_answer(atrie) != 0 && return trie_symbol(gd, atrie, ld)
         clref = compile_trie(gd, ld, def, atrie)
         clref == _atom_word!(ld, mk_sym(T, :error)) && return clref
     end
@@ -5646,11 +5843,24 @@ function tbl_complete_answer_clause(
         vars = Int[]
         argv = Int[-_frame_arg_slot(ld, fr, i - 1) for i in 1:arity]   # argFrameP(fr, 0)
 
+        retried = false
+
+        @label retry_flat
         rc, value = variant_lookup_flat(gd, ld, variants, id, def, argv, vars)
         if rc != TRIE_LOOKUP_NOT_FLAT
+            epoch = get_stack_epoch(ld)
             clref = word(0)
             if rc == 1 && value != 0 &&
                 (clref = complete_answer_clause(ld, value_trie(gd, value))) != 0
+                # SYNC: 10.1.21 f081469c2: compiling the answer trie may have moved the variables the lookup found
+                if clref != _atom_word!(ld, mk_sym(T, :error)) && stacks_moved(ld, epoch)
+                    empty!(vars)
+                    if !retried && hasStackSpace(ld, arity + 1, arity)
+                        retried = true
+                        @goto retry_flat
+                    end
+                    return word(0)
+                end
                 atrie = value_trie(gd, value)
                 skel = flat_skeleton(ld, vars)
                 clref = call_complete_table(ld, atrie, def, clref)
@@ -5689,6 +5899,7 @@ function complete_answer_clause_term(
     sz = pred_max_table_subgoal_size(ld, def)
     sa = size_abstract(2, sz == -1 ? typemax(Int) : sz)
     vars = Int[]
+    retried = false
 
     @label retry
     rc, node = variant_lookup_abstract(ld, variants, -(variant + 1), false, sa, vars)
@@ -5696,7 +5907,17 @@ function complete_answer_clause_term(
     value = variant_node_value(gd, variants, node)
     value == 0 && @goto out
     atrie = value_trie(gd, value)
+    epoch = get_stack_epoch(ld)
     (clref = complete_answer_clause(ld, atrie)) == 0 && @goto out
+    if clref != error && stacks_moved(ld, epoch)    # SYNC: 10.1.21 f081469c2
+        empty!(vars)
+        clref = word(0)
+        if !retried
+            retried = true
+            @goto retry
+        end
+        @goto out
+    end
 
     if isempty(vars)
         PL_put_atom(ld, skel, mk_sym(T, :ret))
@@ -5739,8 +5960,8 @@ end
 # - a variable-sharing record (`REC_DELAY`) is a slot of the owning answer trie's `records` (TR1's `new_record_value!`); its
 #   delay is `delay(0, -slot)` (upstream: the record pointer with bit 0 set, and a NULL variant).
 # - `delay_set.offset` counts the delays before the set (0-based as upstream); the set's delays are `offset+1:offset+size`.
-# - the term walks use the FLI (`PL_get_list`, `_PL_get_arg`, `trie_deref`) where upstream walks the words; the
-#   `ensureGlobalSpace` + `retry` of update_delay_list_any is dropped (the FLI calls allocate as they go).
+# - the term walks use the FLI (`PL_get_list`, `_PL_get_arg`, `trie_deref`) where upstream walks the words; a term reference keeps
+#   its term when the stacks move, so `update_delay_list_any` goes on after `ensureGlobalSpace` where upstream starts again (`retry`).
 # =====================================================================================================================
 
 # ORIGINAL: the name of an answer in the kernel (upstream: the `trie_node *`).
@@ -5783,9 +6004,9 @@ function set_node_delayinfo(
     n = atrie.nodes[nid]
     if di !== nothing
         gd.tabling_answer_delay_infos[answer_ref(atrie.serial, nid)] = di
-        n.flags |= TN_DELAYINFO
+        set(n, TN_DELAYINFO)
     elseif (n.flags & TN_DELAYINFO) != 0
-        n.flags &= ~TN_DELAYINFO
+        clear(n, TN_DELAYINFO)
         delete!(gd.tabling_answer_delay_infos, answer_ref(atrie.serial, nid))
     end
     return nothing
@@ -6111,18 +6332,21 @@ function update_delay_list_any(
                     elseif PL_is_functor(ld, h, mk_sym(T, :+), 2)
                         _PL_get_arg(ld, 1, h, p)
                         _, aw = trie_deref(ld, -(p + 1))
+                        @assert isAtomW(aw)                     # assert(isAtom(*p))
                         at = symbol_trie(gd, aw)
                         at === nothing && return _udl_undefined(gd, atrie, answer)
                         _PL_get_arg(ld, 2, h, p)
                         _, pw = trie_deref(ld, -(p + 1))
                         if isTaggedIntW(pw)
                             an = word_to_answer(pw)
+                            @assert is_ground_trie_node(at, an)
                         else
                             if ground_cells(ld, -(p + 1)) != 0  # ground() returns first var
                                 isempty(tshare) && push!(tshare, PL_copy_term_ref(ld, skel))
                                 push!(tshare, PL_copy_term_ref(ld, p))
                             end
                             if (at.flags & TRIE_ISMAP) != 0     # answer subsumption
+                                @assert PL_is_functor(ld, p, mk_sym(T, :/), 2)  # assert(hasFunctor(*p, FUNCTOR_divide2))
                                 r = PL_new_term_ref(ld)
                                 _PL_get_arg(ld, 1, p, r)
                                 rc, root = trie_lookup_abstract(
@@ -6153,6 +6377,7 @@ function update_delay_list_any(
                         PL_type_error(ld, "delay_list", delays)
                         return UDL_FALSE
                     end
+                    @assert at.magic == TRIE_MAGIC
                     add_to_delay_set(di, ds, at.serial, an)
                 end
             end
@@ -6292,9 +6517,7 @@ end
 
 # PORT: pl-tabling.c delay_to_data
 # (pl-tabling.c:1660 at the pin)
-# DIVERGES (TAG1, Q1(a), deferred): at af9e2e7e the ground answer is `consPtrInt(pointerToInt(answer))` (pl-tabling.c:1897-1906), a pointer
-# integer, which `trie_term/2` reads back through `PL_get_pointer`; the handle below is a plain integer and its reader takes any int64.
-# The value is put into a term reference of the calling thread, so a second thread and GC see one plain integer, as for any integer.
+# The value is put into a term reference of the calling thread, so a second thread and GC see one pointer integer.
 # DIVERGES: the data goes to the term reference `out`; a ground answer is its handle `trie_node_handle` (upstream: its address,
 # which `trie_term/2` reads in `delay_goals`, boot/tabling.pl:1060; gate 13 class M: the node id alone named no trie); `at` is the
 # answer's trie (for `is_ground_trie_node`; `nothing` with `answer` 0, T_DELAY's NULL node).
@@ -6307,7 +6530,7 @@ function delay_to_data(
     if answer == 0 || at === nothing
         PL_put_integer(ld, out, 0)
     elseif is_ground_trie_node(at, answer)
-        PL_put_integer(ld, out, trie_node_handle(at, answer))
+        PL_put_pointer(ld, out, trie_node_handle(at, answer))
     else
         PL_put_term(ld, out, wrapper)                           # linkValI(wrapper)
     end
@@ -6355,7 +6578,7 @@ function t_delay!(ld::PL_local_data{T}, fr::Int, h::Int)::Nothing where {T}
         at = gd.tries[answer_ref_trie(h)]::trie{T}
         nid = answer_ref_node(h)
         (at.nodes[nid].flags & TN_DELAYINFO) == 0 && return nothing     # (*)
-        atrie = trie_symbol(gd, at)
+        atrie = trie_symbol(gd, at, ld)
     else                                                                # generally undefined; see
         at = nothing                                                    # set_trie_clause_general_undefined()
         nid = 0
@@ -6669,8 +6892,8 @@ end
 
 # PORT: pl-tabling.c simplify_component
 # (pl-tabling.c:2099 at the pin)
-# DIVERGES: O_AC_EAGER is defined at the pin (:72), so the `#ifndef O_AC_EAGER` parts (`simplified0`, :2106 and :2181) are
-# left out as upstream compiles them; `pos_undefined` holds `answer_ref`s.
+# O_AC_EAGER is defined (pl-tabling.c:71): the parts under `#ifndef O_AC_EAGER` are not compiled in the C either.
+# DIVERGES: `pos_undefined` holds `answer_ref`s.
 # NOTE: `clean_worklist(ld, wl)` (pl-tabling.c :3932-3953, TB2) takes the engine, as the freeing of its clusters needs it (gate 13 class L).
 "Simplify the conditional answers of the component `scc`; answer completion if undefined answers remain (pl-tabling.c)."
 function simplify_component(ld::PL_local_data{T}, scc::tbl_component{T})::Bool where {T}
@@ -6745,7 +6968,7 @@ function call_answer_completion(ld::PL_local_data{T}, atrie::trie{T})::Bool wher
     ld.tabling.component = nothing
     ld.tabling.has_scheduling_component = false
     ld.tabling.in_answer_completion = true
-    ld.slots[av + 1] = trie_symbol(gd, atrie)                   # PL_put_atom(av+0, trie_symbol(atrie))
+    ld.slots[av + 1] = trie_symbol(gd, atrie, ld)               # PL_put_atom(av+0, trie_symbol(atrie))
     rc =
         unify_skeleton(ld, atrie, 0, av + 1) &&
         PL_call_predicate(gd, ld, nothing, PL_Q_PASS_EXCEPTION, pred, av)
@@ -6790,7 +7013,7 @@ end
 
 # PORT: pl-tabling.c answer_completion
 # (pl-tabling.c:2334 at the pin)
-# DIVERGES: O_AC_EAGER is defined at the pin (:72): the eager branch only; the O_DEBUG `TABLING_NO_AC` test is left out.
+# O_AC_EAGER is defined (pl-tabling.c:71): the eager branch, the one the C compiles; its `TABLING_NO_AC` test is under O_DEBUG.
 "Answer completion of the component `scc` (pl-tabling.c): call it for each candidate worklist; not recursive."
 function answer_completion(ld::PL_local_data{T}, scc::tbl_component{T})::Bool where {T}
     ld.tabling.in_answer_completion && return true              # not recursive!
@@ -6902,8 +7125,7 @@ end
 
 # PORT: pl-tabling.c tbl_wkl_negative as pl_tbl_wkl_negative1_va
 # (pl-tabling.c:5374-5380 at the pin: PRED_IMPL("$tbl_wkl_negative", 1, tbl_wkl_negative, 0))
-# Owner TB4 (dispatcher decision); the same text as wip/tb2's, which also writes it: the stack keeps one. `get_worklist` and
-# `worklist_negative` (pl-tabling.c :4409, :4023) are TB2's.
+# `get_worklist` and `worklist_negative` (pl-tabling.c :4409, :4023) stand above.
 "`'\$tbl_wkl_negative'(+Worklist)`: true if the worklist is a suspended negation (pl-tabling.c)."
 function pl_tbl_wkl_negative1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -6916,7 +7138,6 @@ end
 
 # PORT: pl-tabling.c tbl_wkl_is_false as pl_tbl_wkl_is_false1_va
 # (pl-tabling.c:5392-5405 at the pin: PRED_IMPL("$tbl_wkl_is_false", 1, tbl_wkl_is_false, 0))
-# Owner TB4 (dispatcher decision); the same text as wip/tb2's: the stack keeps one.
 "`'\$tbl_wkl_is_false'(+Worklist)`: the negative node's negation was delayed and it has no unconditional answer (pl-tabling.c)."
 function pl_tbl_wkl_is_false1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -7069,7 +7290,7 @@ function answer_update_delay_list(
     gd = _query_gd(ld)
     if answer_is_conditional(gd, tr, nid)
         ensureStackSpace_ex(ld, 10, 2, ALLOW_GC, :answer_update_delay_list) || return false   # G1-GC safe point: answer_update_delay_list
-        tbl_push_delay(ld, trie_symbol(gd, tr), tr, wrapper, nid)
+        tbl_push_delay(ld, trie_symbol(gd, tr, ld), tr, wrapper, nid)
     end
 
     return true
@@ -7135,7 +7356,8 @@ function idg_trie_pool(
 )::Union{Nothing, alloc_pool} where {T}
     pool = atrie.alloc_pool
     pool !== nothing && return pool
-    (atrie.flags & TRIE_ISSHARED) != 0 && return _query_gd(ld).tabling_node_pool
+    (atrie.flags & TRIE_ISSHARED) != 0 &&
+        return (@atomic :acquire _query_gd(ld).tabling_node_pool)
 
     return ld.tabling.node_pool
 end
@@ -7214,7 +7436,7 @@ end
 "The monotonic dependencies of `n` (parent -> chain), `nothing`: none (pl-tabling.c `idg_mono_deps`)."
 function idg_mono_deps(
     n::idg_node{T}
-)::Union{Nothing, IdDict{idg_node{T}, idg_mdep{T, idg_node{T}}}} where {T}
+)::Union{Nothing, name_table{idg_node{T}, idg_mdep{T, idg_node{T}}}} where {T}
     m = n.mono
     return m !== nothing ? m.deps : nothing
 end
@@ -7236,6 +7458,8 @@ function idg_mono_index_deps(
 end
 
 # PORT: pl-tabling.c idg_ensure_mono
+# DIVERGES: a store where upstream has a compare-and-swap: no two threads store here. The node of a shared table comes from `idg_add_child`,
+# which holds the shared-table mutex for it; that of a private table is used by its own thread (`mono_index_build` is for private ones only).
 "Make sure `n` has an `idg_mono`; `nothing` after a resource error (pl-tabling.c `idg_ensure_mono`)."
 function idg_ensure_mono(
     ld::PL_local_data{T}, n::idg_node{T}
@@ -7244,6 +7468,7 @@ function idg_ensure_mono(
     if m === nothing
         alloc_from_pool(ld, idg_pool(ld, n), SIZEOF_IDG_MONO) || return nothing
         m = idg_mono{T, idg_node{T}}(nothing, 0, nothing)
+        MEMORY_RELEASE()                                # a reader takes no lock
         n.mono = m                                      # COMPARE_AND_SWAP_PTR(&n->mono, NULL, m)
     end
 
@@ -7611,6 +7836,7 @@ function idg_init_variant(
                 n === nothing && return false
                 (tflags & TP_MONOTONIC) != 0 && (n.monotonic = true)
                 (tflags & TP_LAZY) != 0 && (n.lazy = true)
+                MEMORY_RELEASE()                        # another thread reads the node without the mutex
                 tr.IDG = n                              # COMPARE_AND_SWAP_PTR(&atrie->data.IDG, NULL, n)
 
                 return true
@@ -7632,7 +7858,7 @@ function set_idg_current(
     p = unRef(ld.slots[ld.tabling.idg_current + 1])     # valTermRef(LD->tabling.idg_current)
     TrailAssignment!(ld, p)
     if atrie !== nothing
-        ld.gstack[p] = trie_symbol(_query_gd(ld), atrie)
+        ld.gstack[p] = trie_symbol(_query_gd(ld), atrie, ld)
     else
         ld.gstack[p] = word(0)                          # setVar(*p)
     end
@@ -7668,7 +7894,7 @@ function idg_add_edge(
     return -1
 end
 
-# PORT: pl-tabling.c idg_add_edge as pl_idg_add_edge1_va
+# PORT: pl-tabling.c $idg_add_edge as pl_idg_add_edge1_va
 # (PRED_IMPL("$idg_add_edge", 1, idg_add_edge, 0))
 "`'\$idg_add_edge'(+ATrie)`: add `ATrie` as a child of the current IDG node (pl-tabling.c)."
 function pl_idg_add_edge1_va(
@@ -7746,6 +7972,7 @@ function trie_for_dynamic_predicate(
                 tr.predicate = def
                 n = idg_new(ld, tr)
                 n === nothing && return false
+                MEMORY_RELEASE()                        # another thread reads the node without the mutex
                 tr.IDG = n                              # COMPARE_AND_SWAP_PTR(&atrie->data.IDG, NULL, n)
 
                 return true
@@ -7773,7 +8000,7 @@ function idg_add_dyncall(
     return false
 end
 
-# PORT: pl-tabling.c idg_add_dyncall as pl_idg_add_dyncall1_va
+# PORT: pl-tabling.c $idg_add_dyncall as pl_idg_add_dyncall1_va
 # (PRED_IMPL("$idg_add_dyncall", 1, idg_add_dyncall, 0))
 "`'\$idg_add_dyncall'(+Variant)`: a call to an incremental dynamic predicate (pl-tabling.c)."
 function pl_idg_add_dyncall1_va(
@@ -7881,7 +8108,7 @@ function advance_idg_edge_state(
                 state.force_reeval = n.force_reeval
             end
 
-            state.deptrie_symbol = trie_symbol(gd, gd.tries[n.atrie])
+            state.deptrie = gd.tries[n.atrie]           # no symbol: not a root
             return true
         else
             dir = state.dir
@@ -7935,7 +8162,7 @@ function save_idg_edge_state(
         n.lazy = state.lazy
         n.force_reeval = state.force_reeval
         n.dyn_or_complete = state.dyn_or_complete
-        n.deptrie_symbol = state.deptrie_symbol
+        n.deptrie = state.deptrie
         n.dependencies = state.dependencies
         n.allocated = true
         return i
@@ -8056,7 +8283,7 @@ function idg_edge_gen(
         end
 
         if status != 0                                  # '$idg_false_edge'/3
-            dtrie = symbol_trie(gd, state.deptrie_symbol)::trie{T}
+            dtrie = state.deptrie::trie{T}
             astat = table_status_reeval_wait(ld, dtrie)
 
             if astat !== nothing
@@ -8076,7 +8303,7 @@ function idg_edge_gen(
         end
 
         if PL_unify_atomic(
-            ld, To, _blob_term!(gd.atoms, gd.atom_symbols, T, state.deptrie_symbol)
+            ld, To, _trie_atom(gd, state.deptrie::trie{T}, ld)
         )
             if state.fixed_dir || PL_unify_atom(ld, dir, state.dir::T)
                 PL_close_foreign_frame(ld, fid)
@@ -8333,7 +8560,7 @@ function idg_changed(ld::PL_local_data{T}, atrie::trie{T}, flags::Int)::Bool whe
     return true
 end
 
-# PORT: pl-tabling.c idg_changed as pl_idg_changed1_va
+# PORT: pl-tabling.c $idg_changed as pl_idg_changed1_va
 # (PRED_IMPL("$idg_changed", 1, idg_changed, 0))
 "`'\$idg_changed'(+ATrie)`: the answers of `ATrie` changed, propagate (pl-tabling.c)."
 function pl_idg_changed1_va(
@@ -8492,7 +8719,7 @@ function idg_thread_summary(
     return (nodes=nodes, edges=edges, bytes=bytes)
 end
 
-# PORT: pl-tabling.c idg_thread_summary as pl_idg_thread_summary3_va
+# PORT: pl-tabling.c $idg_thread_summary as pl_idg_thread_summary3_va
 # (PRED_IMPL("$idg_thread_summary", 3, idg_thread_summary, 0))
 "`'\$idg_thread_summary'(+Thread, -Nodes, -Edges)`: the IDG nodes of `Thread` and their edges to the nodes they affect (pl-tabling.c)."
 function pl_idg_thread_summary3_va(
@@ -8851,10 +9078,10 @@ end
 function tt_add_table(ld::PL_local_data{T}, atrie::trie{T}, flags::Int)::Nothing where {T}
     if ld.transaction.generation != 0
         tt = tt_trail(ld)
-        symbol = trie_symbol(_query_gd(ld), atrie)
+        symbol = trie_symbol(_query_gd(ld), atrie, ld)
 
         tt.tables[symbol] = flags
-        PL_register_atom(ld.atoms, symbol)       # PL_register_atom(symbol)
+        registerAtomLocally(ld.atoms, symbol)    # SYNC: 10.1.21. transactions are thread-local
     end
 
     return nothing
@@ -8880,11 +9107,11 @@ function tt_add_answer(ld::PL_local_data{T}, atrie::trie{T}, node::Int)::Nothing
         if !(idg !== nothing && idg.tt_notrail)
             tt = tt_trail(ld)
 
-            if !haskey(tt.tables, trie_symbol(_query_gd(ld), atrie))
+            if !haskey(tt.tables, trie_symbol(_query_gd(ld), atrie, ld))
                 tt_alloc(ld, atrie, node)
 
                 if (atrie.flags & TRIE_ISTRACKED) == 0
-                    atrie.flags |= TRIE_ISTRACKED
+                    set(atrie, TRIE_ISTRACKED)
                 end
             end
         end
@@ -9061,19 +9288,19 @@ function reeval_prep_node(ld::PL_local_data{T}, atrie::trie{T}, nid::Int)::Nothi
     n = atrie.nodes[nid]
 
     if n.value != 0
-        n.flags |= TN_IDG_DELETED
-        n.flags &= ~TN_IDG_ADDED
+        set(n, TN_IDG_DELETED)
+        clear(n, TN_IDG_ADDED)
 
         if answer_is_conditional(gd, atrie, nid)
             destroy_delay_info(gd, atrie, nid, true)
             set_node_delayinfo(gd, atrie, nid, nothing)
-            n.flags &= ~TN_IDG_UNCONDITIONAL
+            clear(n, TN_IDG_UNCONDITIONAL)
             wl = atrie.worklist
             if wl isa tbl_worklist{T} && wl.undefined > 0   # WL_IS_WORKLIST(wl)
                 wl.undefined -= 1                       # (*)
             end
         else
-            n.flags |= TN_IDG_UNCONDITIONAL
+            set(n, TN_IDG_UNCONDITIONAL)
         end
     end
 
@@ -9088,7 +9315,7 @@ function prepare_reeval(ld::PL_local_data{T}, atrie::trie{T})::Bool where {T}
     wl = atrie.worklist
 
     trie_ensure_nodes(_query_gd(ld), ld, atrie) || return false        # see answer_nodes_discardable()
-    atrie.flags &= ~TRIE_DISCARDABLE                # completion decides again
+    clear(atrie, TRIE_DISCARDABLE)                # completion decides again
 
     if tt_has_modified_dependencies(ld, atrie)
         tt_add_table(ld, atrie, TT_TBL_INVALIDATE)
@@ -9213,12 +9440,12 @@ function reeval_complete_node(
     n = atrie.nodes[nid]
 
     if n.value == 0
-        n.flags &= ~TN_IDG_MASK
+        clear(n, TN_IDG_MASK)
         return nothing
     end
 
     if (n.flags & TN_IDG_DELETED) != 0
-        n.flags &= ~TN_IDG_DELETED                  # not used by trie admin
+        clear(n, TN_IDG_DELETED)                  # not used by trie admin
         trie_delete(gd, atrie, nid, false, ld)          # pruned by reeval_complete()
         if (n.flags & TN_IDG_UNCONDITIONAL) == 0
             simplify_answer(ld, atrie.worklist::tbl_worklist{T}, nid, false)
@@ -9229,7 +9456,7 @@ function reeval_complete_node(
         (atrie.IDG::idg_node{T}).new_answer = true  # Got UNconditional
     end
 
-    n.flags &= ~TN_IDG_MASK
+    clear(n, TN_IDG_MASK)
 
     return nothing
 end
@@ -9277,7 +9504,7 @@ function reset_evaluate_node(
     if (atrie.nodes[nid].flags & TN_IDG_ADDED) != 0
         trie_delete(gd, atrie, nid, false, ld)          # we are enumerating this node
     else                                            # and cannot delete it (now)
-        atrie.nodes[nid].flags |= TN_IDG_DELETED
+        set(atrie.nodes[nid], TN_IDG_DELETED)
     end
 
     return nothing
@@ -9295,7 +9522,7 @@ function reset_reevaluation(ld::PL_local_data{T}, atrie::trie{T})::Nothing where
     n.new_answer = false
     n.aborted = true
     @atomic :monotonic n.falsecount = 1
-    atrie.flags |= TRIE_COMPLETE
+    set(atrie, TRIE_COMPLETE)
     COMPLETE_WORKLIST(ld, atrie) do
         n.reevaluating = false
     end
@@ -9320,8 +9547,10 @@ const MONO_INDEX_VALUE = builtin_atom("true")
 
 # ORIGINAL: the atom of the answer trie `atrie`'s symbol, as upstream's `trie_symbol(atrie)` handed to `PL_put_atom`.
 "The atom of the symbol of `atrie` (upstream: `trie_symbol(atrie)` as an `atom_t`)."
-function mono_trie_atom(gd::PL_global_data{T}, atrie::trie{T})::T where {T}
-    return _blob_term!(gd.atoms, gd.atom_symbols, T, trie_symbol(gd, atrie))
+function mono_trie_atom(
+    gd::PL_global_data{T}, atrie::trie{T}, ld::PL_local_data{T}
+)::T where {T}
+    return _blob_term!(gd.atoms, gd.atom_symbols, T, trie_symbol(gd, atrie, ld))
 end
 
 # ORIGINAL (TB7): the integer reference of a monotonic dependency, assigned on first use (see the block note).
@@ -9437,7 +9666,7 @@ function mono_index_key(
 
     return skel != 0 && ptrie != 0 &&
            PL_get_arg(ld, 1, dep, skel) &&
-           PL_put_atom(ld, ptrie, mono_trie_atom(gd, gd.tries[parent.atrie])) &&
+           PL_put_atom(ld, ptrie, mono_trie_atom(gd, gd.tries[parent.atrie], ld)) &&
            PL_cons_functor(ld, key, _err_functor(ld, FUNCTOR_minus2_name, 2), skel, ptrie)
 end
 
@@ -9634,15 +9863,19 @@ end
 
 # PORT: pl-tabling.c mdep_queue_answer
 # (pl-tabling.c:10199-10215 at the pin)
+# DIVERGES: the answer 0 (no atom and no node: '$mono_idg_changed'/2 after a type error) is not queued, a reader of the queue takes a
+# node by its id; the C queues it (pl-tabling.c:10480-10496 at af9e2e7e). What a caller of '$mono_idg_changed'/2 sees: the call succeeds
+# and the lazy table is marked as changed, as in swipl; its next re-evaluation gets the real answers alone. boot/tabling.pl always gives a
+# clause reference. Pinned in test/library/test_s13pin5_swipl.jl.
 # DIVERGES: the entry is an `Int` (see the block note): an atom is its negated word. Returns whether the queue was non-empty BEFORE the push, as upstream's code
 # does (its comment says the opposite).
 "Queue the answer `ans` on `mdep`; whether the queue was non-empty (pl-tabling.c `mdep_queue_answer`)."
 function mdep_queue_answer(
     ld::PL_local_data{T}, mdep::IdgMdep{T}, ans::Int
 )::Bool where {T}
-    ans < 0 && PL_register_atom(ld.atoms, word(-ans))   # if ( isAtom(ans) )
+    ans < 0 && PL_register_atom(ld.atoms, word(-ans), ld)   # if ( isAtom(ans) )
     rc = !isempty(mdep.queue)
-    push!(mdep.queue, ans)
+    ans == 0 || push!(mdep.queue, ans)
 
     return rc
 end
@@ -9672,7 +9905,7 @@ function mdep_unify_answers(
             end
         elseif atrie.nodes[a].value != 0
             if !PL_unify_list(ld, tail, head, tail) ||
-                !PL_unify_integer(ld, head, answer_ref(atrie.serial, a))
+                !PL_unify_pointer(ld, head, answer_ref(atrie.serial, a))
                 return -1
             end
             count += 1
@@ -9767,9 +10000,12 @@ function idg_free_mdeps(
     ld::PL_local_data{T}, child::idg_node{T}, parent::idg_node{T}
 )::Nothing where {T}
     t = idg_mono_deps(child)
-    if t !== nothing && (mdep = pop!(t, parent, nothing)) !== nothing
-        free_mdep_chain(ld, child, mdep)
-    end
+    t === nothing && return nothing
+    lock(t.lock)                                        # deleteHTablePP(): one thread gets the chain
+    mdep = get(t, parent, nothing)
+    mdep === nothing || delete!(t, parent)
+    unlock(t.lock)
+    mdep === nothing || free_mdep_chain(ld, child, mdep)
 
     return nothing
 end
@@ -9820,8 +10056,9 @@ function idg_add_child_dep(
         m = child.mono::idg_mono{T, idg_node{T}}
         pdeps = m.deps
         if pdeps === nothing
-            pdeps = IdDict{idg_node{T}, IdgMdep{T}}()
-            m.deps = pdeps
+            pdeps = name_table{idg_node{T}, IdgMdep{T}}()
+            MEMORY_RELEASE()
+            m.deps = pdeps                              # COMPARE_AND_SWAP_PTR(&child->mono->deps, NULL, t): as `idg_ensure_mono`
         end
         pdeps[parent] = mdep
     elseif rc != 1
@@ -9849,7 +10086,7 @@ end
 # own, and `idg_edge_gen` above is the whole function's name)
 # DIVERGES: a separate function; returns 1 (proceed), 0 (go to next) or -1 (error). `t` is the term reference the caller made
 # for the dependency; the pointer handed to Prolog is `mdep_ref!` (an integer); the answers' trie is the one of the OTHER node of
-# the edge, `state.deptrie_symbol` (upstream's `mdep_unify_answers` finds the nodes by their pointers).
+# the edge, `state.deptrie` (upstream's `mdep_unify_answers` finds the nodes by their pointers).
 "One monotonic dependency of the state `state` of `idg_edge_gen`: unify its answers and its term with `dep` (pl-tabling.c)."
 function idg_edge_dep_step(
     ld::PL_local_data{T}, state::idg_edge_state{T}, dep::term_t, depref::term_t,
@@ -9865,12 +10102,12 @@ function idg_edge_dep_step(
                 return 0                                # no answers on this dependency
             end
 
-            src = symbol_trie(gd, state.deptrie_symbol)::trie{T}
+            src = state.deptrie::trie{T}
             rc = mdep_unify_answers(ld, src, answers, mdep)
             rc == -1 && return -1
             rc == 0 && return 0                         # no real answers
 
-            PL_unify_integer(ld, depref, mdep_ref!(ld, mdep)) || return -1
+            PL_unify_pointer(ld, depref, mdep_ref!(ld, mdep)) || return -1
         end
 
         put_fastheap(ld, mdep.dependency::fastheap_term{T}, t) || return -1
@@ -10052,9 +10289,9 @@ function mono_reeval_prep_node(tr::trie{T}, nid::Int)::Nothing where {T}
     n = tr.nodes[nid]
 
     if n.value != 0 && (n.flags & TN_SECONDARY) != 0
-        n.flags |= TN_IDG_AS_LAST
+        set(n, TN_IDG_AS_LAST)
     else
-        n.flags &= ~TN_IDG_AS_LAST
+        clear(n, TN_IDG_AS_LAST)
     end
 
     return nothing
@@ -10071,13 +10308,13 @@ function mono_reeval_done_node(
 
     if n.value != 0 && (n.flags & TN_SECONDARY) != 0
         if (n.flags & TN_IDG_AS_LAST) != 0
-            n.flags &= ~TN_IDG_AS_LAST
+            clear(n, TN_IDG_AS_LAST)
             return nothing                              # same aggregated value
         end
         return nid                                      # new aggregated value
     end
     if (n.flags & TN_IDG_AS_LAST) != 0
-        n.flags &= ~TN_IDG_AS_LAST                      # deleted aggregated value
+        clear(n, TN_IDG_AS_LAST)                      # deleted aggregated value
         return nid
     end
 
@@ -10227,7 +10464,7 @@ function invalid_dependencies(
                 end
 
                 if !PL_unify_list(ld, tail, head, tail) ||
-                    !PL_unify_atom(ld, head, mono_trie_atom(gd, gd.tries[dep.atrie]))
+                    !PL_unify_atom(ld, head, mono_trie_atom(gd, gd.tries[dep.atrie], ld))
                     return (false, 0)
                 end
             end
@@ -10267,17 +10504,14 @@ end
 
 # PORT: pl-tabling.c get_mono_answer
 # (pl-tabling.c:11012-11030 at the pin)
-# DIVERGES: the queue entry is a node id (> 0) or a clause reference's negated atom word; 0 after a type error.
-"The queue entry of the answer `t` of `'\$mono_idg_changed'/2`: a node id, or the negated atom word of a clause reference (pl-tabling.c)."
+# DIVERGES: the queue entry is a node id (> 0) or an atom's negated word; 0 after a type error, which an integer that is no small one
+# raises too (word_to_answer asserts a small one).
+"The queue entry of the answer `t` of `'\$mono_idg_changed'/2`: a node id, or the negated word of an atom, a clause reference (pl-tabling.c)."
 function get_mono_answer(ld::PL_local_data{T}, t::term_t)::Int where {T}
-    gd = _query_gd(ld)
-    a = PL_get_atom(ld, t)
+    k, w, _ = _deref_loc(ld, -(t + 1))
 
-    if a !== nothing                                    # clause reference
-        clause_clref(gd, a) === nothing || return -Int(blob_handle(a))
-    elseif (i = PL_get_integer(ld, t)) !== nothing && i > 0     # trie node
-        return i
-    end
+    k == DU_WORD && isAtomW(w) && return -Int(w)        # isAtom(*p): clause reference
+    k == DU_VALUE && isTaggedIntW(w) && return word_to_answer(w)    # isInteger(*p): trie node
     PL_type_error(ld, "tbl_answer", t)
 
     return 0
@@ -10289,10 +10523,9 @@ end
 function mono_queue_answer(
     ld::PL_local_data{T}, atrie::trie{T}, ans::term_t
 )::Bool where {T}
-    a = get_mono_answer(ld, ans)
-
-    a == 0 && return false
-    return mono_idg_changed(ld, atrie, a)
+    # The result of get_mono_answer is not looked at: after its type error the dependents are changed with the answer 0, the call
+    # succeeds, and the machine reports and drops the exception (PL_clear_foreign_exception).
+    return mono_idg_changed(ld, atrie, get_mono_answer(ld, ans))
 end
 
 # PORT: pl-tabling.c atrie_answer_event
@@ -10542,7 +10775,9 @@ function pl_mono_reeval_done3_va(
                     t2 = PL_new_term_ref(ld)
                     rc =
                         t2 != 0 &&
-                        PL_put_atom(ld, t2, mono_trie_atom(gd, gd.tries[invalid.atrie])) &&
+                        PL_put_atom(
+                            ld, t2, mono_trie_atom(gd, gd.tries[invalid.atrie], ld)
+                        ) &&
                         PL_cons_list(ld, deps_t, t2, deps_t) &&
                         PL_unify(ld, A3, deps_t)
                 else
@@ -10613,7 +10848,7 @@ function pl_tbl_node_answer2_va(
     return tbl_unify_answer(ld, atrie, nid, A2) ? FTRUE : FFALSE
 end
 
-# PORT: pl-tabling.c mono_idg_changed as pl_mono_idg_changed2_va
+# PORT: pl-tabling.c $mono_idg_changed as pl_mono_idg_changed2_va
 # (PRED_IMPL("$mono_idg_changed", 2, mono_idg_changed, 0), pl-tabling.c:11052-11060 at the pin)
 "`'\$mono_idg_changed'(+ATrie, +Answer)`: a new answer for `ATrie`, a trie node or a clause reference (pl-tabling.c)."
 function pl_mono_idg_changed2_va(
@@ -10658,7 +10893,7 @@ function pl_idg_mono_affects_lazy5_va(
     )
 end
 
-# PORT: pl-tabling.c idg_mono_index as pl_idg_mono_index2_va
+# PORT: pl-tabling.c $idg_mono_index as pl_idg_mono_index2_va
 # (PRED_IMPL("$idg_mono_index", 2, idg_mono_index, 0), pl-tabling.c:8889-8900 at the pin)
 "`'\$idg_mono_index'(+SrcTrie, -Index)`: the trie that indexes the monotonic dependencies of `SrcTrie` (pl-tabling.c)."
 function pl_idg_mono_index2_va(
@@ -10672,7 +10907,7 @@ function pl_idg_mono_index2_va(
 
         if n !== nothing && idg_mono_index(n) != 0
             return if PL_unify_atom(
-                ld, PL__t0 + 1, mono_trie_atom(gd, gd.tries[idg_mono_index(n)])
+                ld, PL__t0 + 1, mono_trie_atom(gd, gd.tries[idg_mono_index(n)], ld)
             )
                 FTRUE
             else
@@ -10783,7 +11018,7 @@ function abolish_shared_table(ld::PL_local_data{T}, atrie::trie{T})::Nothing whe
     gd = _query_gd(ld)
     mytid = PL_thread_self(ld)
 
-    lock(gd.tabling_cvar)                               # LOCK_SHARED_TABLE
+    LOCK_SHARED_TABLE(gd)
     try
         if atrie.tid == 0                               # no owner
             take_trie(atrie, mytid)
@@ -10797,10 +11032,10 @@ function abolish_shared_table(ld::PL_local_data{T}, atrie::trie{T})::Nothing whe
                 cv_broadcast(gd.tabling_cvar)
             end
         else
-            atrie.flags |= TRIE_ABOLISH_ON_COMPLETE
+            set(atrie, TRIE_ABOLISH_ON_COMPLETE)
         end
     finally
-        unlock(gd.tabling_cvar)                         # UNLOCK_SHARED_TABLE
+        UNLOCK_SHARED_TABLE(gd)
     end
 
     return nothing
@@ -10844,7 +11079,7 @@ end
 # compare-and-swap installs) of the trie each thread waits for; the kernel's is `gd.tabling_waiting`, a `Vector` indexed by the thread
 # id (an empty vector is NULL) that grows when a thread registers. Every caller (`claim_answer_table`) holds the shared-table mutex,
 # so no compare-and-swap is needed. `GD->tabling.mutex` (a `counting_mutex`) and `GD->tabling.cvar` are ONE object, `gd.tabling_cvar`,
-# a `Threads.Condition` whose lock is the mutex: `lock(gd.tabling_cvar)` is `LOCK_SHARED_TABLE`; the lock counters are not kept.
+# a `Threads.Condition` whose lock is the mutex; `LOCK_SHARED_TABLE` takes it and counts.
 # A trie is a `trie{T}` object (upstream's `trie *`, `nothing`: NULL), `trie.tid` the thread that owns it (0: none).
 
 # PORT: pl-tabling.c register_waiting
@@ -11042,6 +11277,7 @@ end
 # PORT: pl-tabling.c sort_table_values
 # DIVERGES: `sort!` on the values: a value that names a trie is `(serial << 3) | 7`, so its order is the creation order of the tries
 # (upstream sorts by address with an LSD radix sort for the cache; no cache here).
+# `compare_table_values`, the order its qsort of a short array uses, is `sort!`'s of integers.
 "Sort the taken values of a variant table in creation order of the tables (pl-tabling.c)."
 function sort_table_values!(values::Vector{word})::Nothing
     sort!(values)
@@ -11276,6 +11512,21 @@ function untable_from_clause(
     return nothing
 end
 
+# ORIGINAL (S13HOLD7): `untable_from_clause` as its two callers have it, inside a walk of a clause list. A Julia error of a listener leaves
+# the walk, which the C has no exit for: it ends first.
+"`untable_from_clause` for `cl` of the predicate the thread walks (`acquire_def`); a Julia error ends the walk."
+function _walk_untable(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, cl::Clause{T}
+)::Nothing where {T}
+    try
+        untable_from_clause(gd, ld, cl)
+    catch
+        release_def(ld)
+        rethrow()
+    end
+    return nothing
+end
+
 # ORIGINAL (PORT-D1): the test `def->functor->functor == FUNCTOR_dtabled2` of pl-srcfile.c (`delete_old_predicate`, `delete_pending_clauses`).
 "Is `def` the predicate `'\$tabled'/2`?"
 isTabled2Definition(def::Definition{T}) where {T} =
@@ -11288,15 +11539,17 @@ function untable_definition_clauses(
     gd::PL_global_data{T}, ld::PL_local_data{T}, def::Definition{T}
 )::Nothing where {T}
     if isTabled2Definition(def)
+        acquire_def(ld, def)
         c = def.impl_clauses.first_clause
         while c !== nothing
             cl = c.clause::Clause{T}
             if (cl.flags & CL_ERASED) == 0 &&
                 GLOBALLY_VISIBLE_CLAUSE(cl, global_generation(gd))
-                untable_from_clause(gd, ld, cl)
+                _walk_untable(gd, ld, cl)
             end
             c = c.next
         end
+        release_def(ld)
     end
 
     return nothing
@@ -11317,19 +11570,21 @@ end
 
 # ORIGINAL (TAB1 TB8): the atom (the blob term) that names the trie `tr`, `PL_put_atom(t, trie_symbol(tr))`'s value.
 "The atom of the trie `tr`, made on first use (pl-trie.c `trie_symbol`)."
-function _trie_atom(gd::PL_global_data{T}, tr::trie{T})::T where {T}
-    return _blob_term!(gd.atoms, gd.atom_symbols, T, trie_symbol(gd, tr))
+function _trie_atom(
+    gd::PL_global_data{T}, tr::trie{T}, ld::PL_local_data{T}
+)::T where {T}
+    return _blob_term!(gd.atoms, gd.atom_symbols, T, trie_symbol(gd, tr, ld))
 end
 
 # PORT: pl-tabling.c unify_restraint
-# DIVERGES: a `size_t` is an `Int`: `(size_t)-1` is -1; `PL_unify_uint64` of a non-negative value is `unify_int64_ex(t, i, true)`
+# DIVERGES: a `size_t` is the `Int` of its 64 bits: `(size_t)-1` is -1; `PL_unify_uint64` of a value below 2^63 is `unify_int64_ex(t, i, true)`
 # (pl-fli.c:3750-3755): a bound `t` that is no integer raises `type_error(integer, t)` (swipl 10.1.20:
 # `current_prolog_flag(max_answers_for_subgoal, a)`).
 "Unify `t` with the limit `val`: fail for no limit, -1 (pl-tabling.c)."
 function unify_restraint(ld::PL_local_data{T}, t::term_t, val::Int)::Bool where {T}
-    val == -1 && return false
+    val == -1 && return false                           # (size_t)-1
 
-    return unify_int64_ex(ld, t, val, true)
+    return PL_unify_uint64(ld, t, val % UInt64)
 end
 
 # PORT: pl-tabling.c tbl_get_restraint_flag
@@ -11394,14 +11649,13 @@ function set_restraint_action(
 end
 
 # PORT: pl-tabling.c set_restraint
-# DIVERGES: the limit is returned (`nothing` after the error); upstream stores it through `valp`. `infinite` is -1 and a size
-# beyond `typemax(Int)` is `PL_get_size_ex`'s error.
-"The limit `t` holds: `infinite` is -1, else a size (pl-tabling.c)."
+# DIVERGES: the limit is returned (`nothing` after the error); upstream stores it through `valp`. `infinite` is -1, `(size_t)-1`.
+"The limit `t` holds: `infinite` is -1, else the 64 bits of a size (pl-tabling.c)."
 function set_restraint(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Int} where {T}
     inf = PL_get_atom(ld, t)
     (inf !== nothing && _tbl_is(T, inf, :infinite)) && return -1
 
-    return PL_get_size_ex(ld, t)
+    return _get_size_bits(ld, t)
 end
 
 # PORT: pl-tabling.c tbl_set_restraint_flag
@@ -11512,7 +11766,7 @@ function tbl_wl_tripwire(
     return (
         PL_put_atom(ld, av, wire) &&
         PL_put_atom(ld, av + 1, action) &&
-        PL_put_atom(ld, av + 2, _trie_atom(gd, wl_table(ld, wl))) &&
+        PL_put_atom(ld, av + 2, _trie_atom(gd, wl_table(ld, wl), ld)) &&
         PL_call_predicate(gd, ld, nothing, PL_Q_PASS_EXCEPTION, pred, av)
     )
 end
@@ -11613,7 +11867,7 @@ function claim_answer_table(
         mytid = PL_thread_self(ld)
 
         atrie.tid == mytid && return true
-        lock(gd.tabling_cvar)                               # LOCK_SHARED_TABLE
+        LOCK_SHARED_TABLE(gd)
         try
             while true                                      # retry_shared
                 if atrie.tid != 0
@@ -11658,7 +11912,7 @@ function claim_answer_table(
                 end
             end
         finally
-            unlock(gd.tabling_cvar)                         # UNLOCK_SHARED_TABLE
+            UNLOCK_SHARED_TABLE(gd)
         end
     end
 
@@ -11677,10 +11931,10 @@ function droppable_table(
     ld::PL_local_data{T}, c::tbl_component{T}, atrie::trie{T}
 )::Nothing where {T}
     gd = _query_gd(ld)
-    symbol = trie_symbol(gd, atrie)
+    symbol = trie_symbol(gd, atrie, ld)
 
-    PL_register_atom(gd.atoms, symbol)           # PL_register_atom(symbol)
-    c.drop_symbol = _trie_atom(gd, atrie)
+    registerAtomLocally(gd.atoms, symbol)        # SYNC: 10.1.21. components are thread-local
+    c.drop_symbol = _blob_term!(gd.atoms, gd.atom_symbols, T, symbol)
     c.drop_size = trie_table_size(atrie)
     c.drop_gen_calls = UInt64(atrie.gen_call)
 
@@ -11813,12 +12067,12 @@ function sdg_init(ld::PL_local_data{T}, st::sdg_statics)::Nothing where {T}
 end
 
 # ORIGINAL (TAB1 TB8): upstream's `PL_put_pointer(t, obj)` (pl-fli.c) for a worklist or a component, 0 for NULL: the handle of
-# TB2's `tbl_pointer!`.
+# TB2's `tbl_pointer!`. Upstream puts the object's address, a pointer integer no predicate reads back as a handle.
 "Put the handle of the worklist or component `obj` (0 for none) into `t` (pl-fli.c `PL_put_pointer`)."
 function _tbl_put_pointer(
     ld::PL_local_data{T}, t::term_t, obj::Union{Nothing, tbl_worklist{T}, tbl_component{T}}
 )::Bool where {T}
-    return PL_put_int64(ld, t, obj === nothing ? 0 : tbl_pointer!(ld, obj))
+    return PL_put_pointer(ld, t, obj === nothing ? 0 : tbl_pointer!(ld, obj))
 end
 
 # PORT: pl-tabling.c sdg_push_root
@@ -11874,7 +12128,7 @@ end
 
 # PORT: pl-tabling.c sdg_count_edges
 # DIVERGES: `tables` is the index of the tables (`tindex`, worklist -> position), `edges` the counts by (caller, callee, negative)
-# with their order in `eorder`; the caller is the worklist `tbl_get_pointer` finds for the handle (upstream: a pointer, accepted
+# with their order in `eorder`; the caller is the worklist `handle_worklist` finds for the handle (upstream: a pointer, accepted
 # only when it is in `tables`); `UNTNOT(sp->term)` is `sp.term`, the sign `IS_TNOT`'s field `is_tnot`.
 "Count the suspensions on the callee `wl` by caller in `edges` (pl-tabling.c `sdg_count_edges`)."
 function sdg_count_edges(
@@ -11897,8 +12151,8 @@ function sdg_count_edges(
                     return false
                 end
                 if PL_is_functor(ld, t, dependency, 5) && _PL_get_arg(ld, 4, t, a)
-                    caller = tbl_get_pointer(ld, a)
-                    if caller isa tbl_worklist{T} && haskey(tindex, caller)
+                    caller, _ = handle_worklist(ld, a)
+                    if caller !== nothing && haskey(tindex, caller)
                         key = (tindex[caller], tindex[wl], sp.is_tnot)
                         if haskey(edges, key)
                             edges[key] += 1
@@ -11931,7 +12185,7 @@ function sdg_unify_table(
     av = PL_new_term_refs(ld, 6)
     flag = av + 5
 
-    PL_put_atom(ld, av + 0, _trie_atom(gd, atrie)) || return false
+    PL_put_atom(ld, av + 0, _trie_atom(gd, atrie, ld)) || return false
     if atrie.variant != 0
         vtrie = variant_table(ld, (atrie.flags & TRIE_ISSHARED) != 0)
         unify_trie_term(ld, vtrie, atrie.variant, av + 1)[1] || return false
@@ -12004,7 +12258,7 @@ function pl_tbl_sdg3_va(
             ) &&
             (
                 if c.leader != 0
-                    PL_put_atom(ld, av + 2, _trie_atom(gd, gd.tries[c.leader]))
+                    PL_put_atom(ld, av + 2, _trie_atom(gd, gd.tries[c.leader], ld))
                 else
                     PL_put_atom(ld, av + 2, mk_sym(T, :null))
                 end
@@ -12029,8 +12283,8 @@ function pl_tbl_sdg3_va(
         callee = tables[key[2]]
         (
             PL_unify_list(ld, tail, head, tail) &&
-            PL_put_atom(ld, av + 0, _trie_atom(gd, wl_table(ld, caller))) &&
-            PL_put_atom(ld, av + 1, _trie_atom(gd, wl_table(ld, callee))) &&
+            PL_put_atom(ld, av + 0, _trie_atom(gd, wl_table(ld, caller), ld)) &&
+            PL_put_atom(ld, av + 1, _trie_atom(gd, wl_table(ld, callee), ld)) &&
             PL_put_atom(ld, av + 2, mk_sym(T, key[3] ? :negative : :positive)) &&
             PL_put_int64(ld, av + 3, edges[key]) &&
             PL_cons_functor_v(ld, av + 0, edge4, av) &&

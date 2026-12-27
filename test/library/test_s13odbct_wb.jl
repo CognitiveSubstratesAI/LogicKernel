@@ -31,6 +31,9 @@ void stub_affected(long n) { affected = n; }
 long stub_col_len(int i) { return clen[i]; }
 void stub_params(int n, int type, long size) { nparams = n; dtype = type; dsize = size; }
 int stub_ctype(int i) { return pctype[i]; }
+static int envs_freed;
+int stub_envs_freed(int i) { return envs_freed; }
+SMALL SQLFreeEnv(H env) { envs_freed += (long)env; return 0; }
 int stub_sqltype(int i) { return psqltype[i]; }
 int stub_scale(int i) { return pscale[i]; }
 long stub_colsize(int i) { return (long)pcolsize[i]; }
@@ -58,6 +61,20 @@ SMALL SQLBindParameter(H h, USMALL i, SMALL io, SMALL ct, SMALL st, ULEN size, S
 SMALL SQLError(H env, H dbc, H stmt, unsigned char *state, int *native, unsigned char *msg, SMALL room, SMALL *len)
 { if (err_rce == 100) return 100;
   strcpy((char *)state, "42000"); *native = err_native; strcpy((char *)msg, "bad thing"); *len = 9; return err_rce; }
+/* mode 0: the length that is left; 1: SQL_NO_TOTAL while there is more; 2: 300 announced first; 3: fails; 4: NULL */
+static char gdata[4096]; static long gsize, goff; static int gmode, gcalls;
+void stub_get(const char *p, long n, int mode) { memcpy(gdata, p, n); gsize = n; goff = 0; gmode = mode; gcalls = 0; }
+int stub_get_calls(int i) { return gcalls; }
+SMALL SQLGetData(H h, USMALL i, SMALL type, void *buf, LEN room, LEN *ind)
+{ long left = gsize - goff, pad = type == 1 ? 1 : type == -8 ? 2 : 0, n = left;
+  gcalls++;
+  if (gmode == 3) return -1;
+  if (gmode == 4) { *ind = -1; return 0; }
+  if (left == 0 && goff > 0) return 100;
+  if (n > room - pad) n = room - pad;
+  memcpy(buf, gdata + goff, n); memset((char *)buf + n, 0, pad);
+  *ind = gmode == 1 && n < left ? -4 : gmode == 2 && goff == 0 ? 300 : left;
+  goff += n; return n < left ? 1 : 0; }
 """
 
 const _OT_SO = let dir = mktempdir()
@@ -236,6 +253,12 @@ end
         @test cvt(wide, pl) == 1
         @test cvt(wide, pl; encoding=LK.ENC_SQLWCHAR) == -8
     end
+    # 10.1.21: the character types too, and no other type
+    for char in (1, 12, -1), pl in (0, 1, 2, 3)
+        @test cvt(char, pl; encoding=LK.ENC_SQLWCHAR) == -8
+    end
+    @test cvt(3, 0; encoding=LK.ENC_SQLWCHAR) == 1 &&
+        cvt(4, 1; encoding=LK.ENC_SQLWCHAR) == 1
     @test cvt(-3, 3) == -2 && cvt(4, 3) == 1               # string
     @test cvt(93, 4) == -16                 # integer: SQL_TYPE_TIMESTAMP is no special case
     @test cvt(11, 4) == 11 && cvt(-5, 4) == -25 && cvt(8, 4) == -16
@@ -577,6 +600,26 @@ end
     t = LK.PL_new_term_ref(ld)
     @test LK.unify_connection(ld, t, second_cn) && _ot_name(t) == "\$odbc_connection"
     @test LK.get_connection(ld, st, t) === second_cn
+    @test LK.PL_get_pointer(ld, _ot_arg(1, t)) == second_cn.id      # odbc.c:1460 PL_POINTER
+    # a plain integer of the same number is no handle
+    raised() = (
+        n=_ot_name(_ot_arg(1, LK.PL_exception(ld, 0)));
+        LK.PL_clear_exception(ld);
+        n
+    )
+    @test LK.get_connection(
+        ld, st, _ot_term("\$odbc_connection", _ot_int(second_cn.id))
+    ) ===
+        nothing
+    @test raised() == "type_error"
+    # the statement: odbc.c:3083 PL_POINTER, :3094 PL_get_pointer
+    stmt = _ot_context()
+    s = LK.PL_new_term_ref(ld)
+    @test LK.unifyStmt(ld, st, s, stmt) && _ot_name(s) == "\$odbc_statement"
+    @test LK.PL_get_pointer(ld, _ot_arg(1, s)) == stmt.id && stmt.id > 0
+    @test LK.getStmt(ld, st, s) === stmt
+    @test LK.getStmt(ld, st, _ot_term("\$odbc_statement", _ot_int(stmt.id))) === nothing
+    @test raised() == "type_error"
     @test LK.get_connection(ld, st, _ot_atom("s13_two")) === nothing
     @test _ot_error() == ("existence_error", ["odbc_connection", "s13_two"])
     @test LK.get_connection(ld, st, _ot_int(1)) === nothing
@@ -607,4 +650,82 @@ end
     end
     @test LK.odbc_get_encoding(ld, _ot_atom("octet")) === nothing
     @test LK.odbc_get_encoding(ld, _ot_int(8)) === nothing
+end
+
+# odbc.c 10.1.21 pl_put_column, the SQLGetData() arm: (the text, the calls of SQLGetData) of a column of C type `ctype`
+function _ot_get_data(ctype, bytes::Vector{UInt8}, mode::Int; bound::Int=0, ind::Int=0)
+    ld = _OT_LD
+    ccall(_ot_sym(:stub_get), Cvoid, (Ptr{UInt8}, Clong, Cint), bytes, length(bytes), mode)
+    buf = fill(UInt8('x'), max(bound, 1))
+    ok, text = GC.@preserve buf begin
+        p = LK.odbc_parameter{_R}(
+            LK.SQLSMALLINT(ctype), LK.SQLSMALLINT(LK.SQL_PL_ATOM), LK.SQLSMALLINT(0),
+            LK.SQLSMALLINT(0), bound == 0 ? C_NULL : Ptr{Cvoid}(pointer(buf)),
+            Ref{LK.SQLLEN}(ind), LK.SQLLEN(bound), 0, nothing, nothing, buf
+        )
+        c = _ot_context()
+        c.result = [p]
+        v = LK.PL_new_term_ref(ld)
+        r = LK.pl_put_column(ld, _ot_state(), c, 0, v)
+        (r, r ? _ot_text(v) : "")
+    end
+    return (ok ? text : _ot_error(), _ot_geti(:stub_get_calls, 0))
+end
+
+@testset "odbc a long column is read in chunks (odbc.c pl_put_column, 10.1.21) [$(nameof(_R))]" begin
+    chars(n) = UInt8[UInt8('a') + (i % 26) for i in 1:n]
+    # the lengths around the first buffer of 256 bytes, known and SQL_NO_TOTAL; then an announced length that is too low
+    for (n, mode, calls) in (
+        (0, 0, 1), (100, 0, 1), (255, 0, 1), (256, 0, 2), (1000, 0, 2),
+        (255, 1, 1), (256, 1, 2), (1000, 1, 3), (1000, 2, 3)
+    )
+        b = chars(n)
+        @test (n, mode, _ot_get_data(LK.SQL_C_CHAR, b, mode)) ==
+            (n, mode, (String(copy(b)), calls))
+    end
+    # binary data has no terminating 0
+    @test _ot_get_data(LK.SQL_C_BINARY, chars(256), 0) == (String(chars(256)), 1)
+    @test _ot_get_data(LK.SQL_C_BINARY, chars(257), 0) == (String(chars(257)), 2)
+    # UTF-16: the first chunk ends inside a surrogate pair
+    smile = collect(reinterpret(UInt8, transcode(UInt16, "\U1f600"^100)))
+    @test _ot_get_data(LK.SQL_C_WCHAR, smile, 0) == ("\U1f600"^100, 2)
+    @test _ot_get_data(LK.SQL_C_CHAR, UInt8[0x61], 4) == ("\$null\$", 1)
+end
+
+@testset "odbc a bound column with more data than declared (odbc.c pl_put_column, 10.1.21) [$(nameof(_R))]" begin
+    text = collect(codeunits("longer than bound"))
+    @test _ot_get_data(LK.SQL_C_CHAR, text, 0; bound=6, ind=17) == ("longer than bound", 1)
+    @test _ot_get_data(LK.SQL_C_CHAR, text, 0; bound=6, ind=6) == ("longer than bound", 1)
+    @test _ot_get_data(LK.SQL_C_CHAR, text, 0; bound=6, ind=-4) == ("longer than bound", 1)
+    @test _ot_get_data(LK.SQL_C_CHAR, text, 0; bound=6, ind=5) == ("xxxxx", 0)    # fits: the bound buffer
+    @test _ot_get_data(LK.SQL_C_BINARY, text, 0; bound=6, ind=6)[2] == 0
+    @test _ot_get_data(LK.SQL_C_CHAR, text, 0; bound=6, ind=-1) == ("\$null\$", 0)
+    @test _ot_get_data(LK.SQL_C_CHAR, text, 3; bound=6, ind=17) ==
+        (("representation_error", ["odbc_column_truncated"]), 1)
+end
+
+@testset "odbc UTF-16 (odbc.c utf16_units, utf16_encode, utf16_decode)" begin
+    for s in ("", "abc", "\u20ac", "a\U1f600z", "\uffff\U10000\U10ffff")
+        ws = UInt32[UInt32(c) for c in s]
+        u = transcode(UInt16, s)
+        @test LK.odbc_utf16_units(ws) == length(u)
+        @test LK.odbc_utf16_encode(ws) == [u; 0x0000]
+        @test LK.odbc_utf16_decode(LK.odbc_utf16_encode(ws), length(u)) == ws
+    end
+    # unpaired surrogates, also one cut by the length
+    @test LK.odbc_utf16_decode(UInt16[0xd83d, 0x0061, 0xde00, 0xd83d], 4) ==
+        [0xfffd, 0x61, 0xfffd, 0xfffd]
+    @test LK.odbc_utf16_decode(UInt16[0xd83d, 0xde00], 1) == [0xfffd]
+end
+
+@testset "S13LAST uninstall_odbc frees the environment once (odbc.c:4195-4203)" begin
+    st = _ot_state()
+    @test LK.uninstall_odbc(_OT_LD, st) === nothing                 # if ( henv )
+    @test _ot_geti(:stub_envs_freed, 0) == 0
+    st.henv = Ptr{Cvoid}(7)
+    LK.uninstall_odbc(_OT_LD, st)
+    @test _ot_geti(:stub_envs_freed, 0) == 7 && st.henv == C_NULL   # SQLFreeEnv(henv); henv = NULL
+    LK.uninstall_odbc(_OT_LD, st)
+    @test _ot_geti(:stub_envs_freed, 0) == 7
+    @test trylock(st.mutex) && (unlock(st.mutex); true)
 end

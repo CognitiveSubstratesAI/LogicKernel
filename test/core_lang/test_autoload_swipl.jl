@@ -6,15 +6,16 @@
 # predicate (retry once) and `retry` without (retry twice: the warning "exception handler failed to define"), in `user`, in another module, with
 # arguments, through `call/1` and as a plain body goal, with the `autoload` flag false, with no clause for the name (the hook's own clauses:
 # `$autoload` finds nothing), and with the module's `unknown` flag `fail`.
-#   * The answers are swipl 10.1.19's, PINNED (evidence/AUTOLOAD1/gen_autoload_rows.py in the channel repo: it builds the program and the goals
+#   * The answers are swipl 11.1.0's, PINNED (evidence/AUTOLOAD1/gen_autoload_rows.py in the channel repo: it builds the program and the goals
 #     from THIS file, runs swipl twice under `timeout -s KILL 20` and requires byte-identical output); the kernel's lines are compared with the pins.
 #   * The retry warning is a line `msg([...])`: on both sides a `user:message_hook/3` sees `message_lines(["..."])` (kind `error`,
 #     pl-init.c `vwarning`, ported as `warning`, src/pl-init.jl), records it and fails, so print_message/2 also prints it and counts it.
 #     The kernel's hook is term_under_test.jl's printing collector. The line comes BEFORE its goal's answer, on both sides.
 #   * LK-ONLY rows (not compared with swipl: read from messages.pl, whose print_message/2 calls `'$inc_message_count'/1` when the hooks
 #     fail): the count of printed errors each goal adds, and the texts on `user_error`.
-#   * Both sides run with `debug_on_error` false (swipl-side program text only): the retry warning is an `error` message, and with the flag on
-#     swipl starts the tracer, which reads its answer from the terminal.
+#   * The pins are for `debug_on_error` false, set on both sides. With the flag on the retry warning starts the tracer (pl-init.c `vwarning`):
+#     the second testset, whose program hides the ports (`_AS_NO_PORTS`: `all` leaves the exception port out, and swipl reads its answer
+#     from the terminal there). swipl 11.1.0's lines are then the pins with the warning of g17 twice.
 # Mutation-tested by tools/mutants/AUTOLOAD1.py (A3b-A3r: the swipl-compared kill rows next to test_autoload_trap.jl's white-box ones).
 using Test, LogicKernel
 const LK = LogicKernel
@@ -71,7 +72,7 @@ const _AS_SWIPL_ONLY = raw"""
 user:message_hook(message_lines(Ls), error, _) :- write_canonical(msg(Ls)), nl, fail.
 """
 
-# the answers swipl 10.1.19 gives, one line per answer, `end` after each goal (filled by evidence/AUTOLOAD1/gen_autoload_rows.py)
+# the answers swipl 11.1.0 gives, one line per answer, `end` after each goal (filled by evidence/AUTOLOAD1/gen_autoload_rows.py)
 const _AS_PINNED = [
     # PINS-BEGIN
     "g01(caught(existence_error(procedure,/(as_fail,0)))) det",
@@ -148,18 +149,25 @@ function _as_kernel_lines(
     return out, counts
 end
 
-"A booted database that has consulted `_AS_PROGRAM` (the loader's own status must be `:ok`)."
-function _as_db()::_RDB
+const _AS_NO_PORTS = ":- leash(-all), visible(-all), leash(-exception), visible(-exception).\n"
+
+"A booted database with the flag `debug_on_error` as `trace` that has consulted `_AS_PROGRAM` (the loader's own status must be `:ok`)."
+function _as_db(trace::Bool)::_RDB
     db = _RDB()
+    if trace
+        LK.setPrologFlagMask!(db.ld, LK.PLFLAG_DEBUG_ON_ERROR)
+    else
+        LK.clearPrologFlagMask!(db.ld, LK.PLFLAG_DEBUG_ON_ERROR)
+    end
     path = joinpath(mktempdir(), "autoload_swipl.pl")
-    write(path, _AS_PROGRAM)
+    write(path, trace ? _AS_PROGRAM * _AS_NO_PORTS : _AS_PROGRAM)
     st, ball = LK.load_file!(db.gd, db.ld, path)
     st === :ok || error("consulting the program failed: $st")
     return db
 end
 
-@testset "the autoloader hook through user:exception/3, as swipl 10.1.19" begin
-    db = _as_db()
+@testset "the autoloader hook through user:exception/3, as swipl 11.1.0" begin
+    db = _as_db(false)
     lk_install_message_collector!(db.gd, db.ld; printing=true, kinds=(:error,))
     err = IOBuffer()
     LK.set_standard_stream!(db.ld, LK.SNO_USER_ERROR, err)
@@ -195,4 +203,23 @@ end
     # the kernel side is not vacuous either: the program's twelve clauses are in `user:exception/3`
     ex = LK.lookupProcedure(_rs(:exception), 3, db.user)
     @test ex.definition.impl_clauses.number_of_clauses == 12
+end
+
+# With a collection at every safe point (`gc_force`). The row that fails when the tracer's messages have no foreign frame of their own is
+# test_s13gcref_wb.jl's, which reads the size of the frame below the query; this one compares the answers only.
+@testset "with the flag debug_on_error, as swipl 11.1.0" begin
+    db = _as_db(true)
+    lk_install_message_collector!(db.gd, db.ld; printing=true, kinds=(:error,))
+    LK.set_standard_stream!(db.ld, LK.SNO_USER_ERROR, IOBuffer())
+    @test LK.validUserStreams(db.ld)                            # else no tracer starts
+    db.ld.gc_force = true
+    lines = try
+        first(_as_kernel_lines(db, _AS_GOALS))
+    finally
+        db.ld.gc_force = false
+    end
+    k = findfirst(startswith("g17("), _AS_PINNED)::Int
+    @test lines == [_AS_PINNED[1:(k - 1)]; _AS_PINNED[k - 1]; _AS_PINNED[k:end]]
+    @test db.ld.debugstatus_debugging                           # the warning did start it
+    @test isempty(LK.stack_violations(db.ld))
 end

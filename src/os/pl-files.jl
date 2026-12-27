@@ -1,13 +1,13 @@
-# UPSTREAM: swipl-devel src/os/pl-files.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/os/pl-files.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/os/pl-file.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/os/pl-file.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/os/pl-files.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-files.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-file.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-file.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2023, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
 # COPYRIGHT: CWI, Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
-# PIN1 ledger (V10.1.20): re-cite only, no code change (cbf4e189..18168e62 compared, D-0447 Q1) — pl-file.c: set_eof_action, newline mode (cd67bb35, dfc1c55d, 4f259069) ported; shareStandardStream (87fc7589) is owner TH1 (docs/architecture.md, deferred owners).
+# PIN1 ledger (V10.1.20): re-cite only, no code change (cbf4e189..18168e62 compared, D-0447 Q1) — pl-file.c: set_eof_action, newline mode (cd67bb35, dfc1c55d, 4f259069) ported; shareStandardStream (87fc7589) is in src/os/pl-file.jl.
 # FILES (pl-files.c), since Y1: the file name a term holds (`PL_get_file_name`) and delete_file/1; since LB2b
 # the file helpers (LastModifiedFile, SizeFile, AccessFile, ExistsFile, ExistsDirectory, ReadLink, DeRefLink,
 # SameFile, RenameFile, MarkExecutable) and, as the groups land, the predicates of upstream's table.
@@ -15,7 +15,7 @@
 # LB2b: `PL_get_file_name` honours `PL_FILE_ABSOLUTE`, `PL_FILE_OSPATH`, `PL_FILE_EXIST`, `PL_FILE_READ`,
 # `PL_FILE_WRITE`, `PL_FILE_EXECUTE` and the `file_name_variables` flag; `PL_FILE_SEARCH`, which calls
 # `system:absolute_file_name/3` of init.pl, is called since R2 LB4; since W12-TMPFILES delete_file/1 first tries the
-# registry of the temporary names (`DeleteTemporaryFile`, src/os/pl-os.jl), which tmp_file/2 and `$tmp_file_stream`/4 fill.
+# registry of the temporary names (`DeleteTemporaryFile`, src/os/pl-os.jl), which tmp_file/2, tmp_directory/2 and `$tmp_file_stream`/4 fill.
 
 # ORIGINAL (Y1): `PATH_MAX` (<limits.h>) on Linux.
 "The longest file name `get_file_name` accepts, in bytes, the terminating NUL included (Linux)."
@@ -95,9 +95,9 @@ function statfunc(path::String)::Union{Base.Filesystem.StatStruct, Int}
         stat(path)
     catch e
         e isa Base.IOError || rethrow()
-        return Int(e.code)
+        return -os_uv_errno(e.code)
     end
-    return st.ioerrno == 0 ? st : Int(st.ioerrno)
+    return st.ioerrno == 0 ? st : -os_uv_errno(st.ioerrno)
 end
 
 # PORT: pl-files.c LastModifiedFile
@@ -105,6 +105,7 @@ end
 # `sec + nsec*1.0e-9` where upstream computes `sec + nsec/1.0e9` (representation only: a last-bit difference).
 "The last modification time of `name` as a POSIX timestamp and an `errno` (0 = ok) (pl-files.c)."
 function LastModifiedFile(name::String)::Tuple{Float64, Int}
+    @static Sys.iswindows() && return _nt_modified(name)        # #ifdef O_XOS
     st = statfunc(OsPath(name))
     st isa Int && return (0.0, -st)
     return (st.mtime, 0)
@@ -114,6 +115,7 @@ end
 # DIVERGES: returns `(size, errno)`, `errno` 0 for success (upstream: the size, or -1).
 "The size of the file `path` in bytes and an `errno` (0 = ok) (pl-files.c)."
 function SizeFile(path::String)::Tuple{Int64, Int}
+    @static Sys.iswindows() && return _nt_size(path)            # #if O_XOS
     st = statfunc(OsPath(path))
     st isa Int && return (Int64(-1), -st)
     return (st.size, 0)
@@ -133,17 +135,22 @@ end
 # PORT: pl-files.c AccessFile
 "Can `path` be accessed in the `ACCESS_*` mode `mode` (pl-files.c)."
 function AccessFile(path::String, mode::Int)::Bool
+    @static Sys.iswindows() && return _nt_access(OsPath(path), access_mode(mode)) == 0
     return ccall((:access, LIBC), Cint, (Cstring, Cint), OsPath(path), access_mode(mode)) ==
            0
 end
 
 # PORT: pl-files.c AccessDirectory
 "Can the directory `path` be accessed in the `ACCESS_*` mode `mode`: `AccessFile` off Windows (pl-files.c)."
-AccessDirectory(path::String, mode::Int)::Bool = AccessFile(path, mode)
+function AccessDirectory(path::String, mode::Int)::Bool
+    @static Sys.iswindows() && return _nt_access_dir(OsPath(path), access_mode(mode)) == 0
+    return AccessFile(path, mode)
+end
 
 # PORT: pl-files.c ExistsFile
 "Is `path` a regular file (pl-files.c)."
 function ExistsFile(path::String)::Bool
+    @static Sys.iswindows() && return _nt_exists(path, _XOS_FILE)
     st = statfunc(OsPath(path))
     return !(st isa Int) && isfile(st)
 end
@@ -151,6 +158,7 @@ end
 # PORT: pl-files.c ExistsDirectory
 "Is `path` a directory (pl-files.c)."
 function ExistsDirectory(path::String)::Bool
+    @static Sys.iswindows() && return _nt_exists(path, _XOS_DIR)
     st = statfunc(OsPath(path))
     return !(st isa Int) && isdir(st)
 end
@@ -160,6 +168,7 @@ end
 # more is cut as upstream's buffer cuts it.
 "The text of the symbolic link `f`, or `nothing` if `f` is not one (pl-files.c)."
 function ReadLink(f::String)::Union{Nothing, String}
+    @static Sys.iswindows() && return nothing                   # no HAVE_READLINK
     buf = Vector{UInt8}(undef, PATH_MAX)
     n = ccall(
         (:readlink, LIBC), Int, (Cstring, Ptr{UInt8}, Csize_t), f, buf,
@@ -221,6 +230,7 @@ function SameFile(ld::PL_local_data, f1::String, f2::String)::Bool
     else
         _ascii_lower(f1) == _ascii_lower(f2) && return true
     end
+    @static Sys.iswindows() && return _nt_same_file(f1, f2)     # #ifdef O_XOS
     st1 = statfunc(OsPath(f1))
     st2 = statfunc(OsPath(f2))
     (st1 isa Int || st2 isa Int) && return false
@@ -300,17 +310,17 @@ function get_file_name(
         rc && (rc = PL_call_predicate(gd, ld, nothing, cflags, pred, av))
         found = nothing
         if rc                                                   # PL_get_nchars(av+1, &len, namep, CVT_ATOMIC|BUF_STACK|REP_FN)
-            bytes = PL_get_chars(ld, av + 1, UInt32(CVT_ATOMIC | REP_FN))
-            if bytes === nothing
+            nchars = PL_get_nchars(ld, av + 1, UInt32(CVT_ATOMIC | REP_FN))
+            if nchars === nothing
                 rc = false
             else
-                found = String(copy(bytes))
+                found = String(copy(nchars[2]))
             end
         end
         if rc && 0x00 in codeunits(found::String)               # strlen(*namep) != len: goto code0
+            (flags & PL_FILE_NOERRORS) != 0 && return nothing   # SYNC: 10.1.21
             PL_error(
-                ld, "", 0, "file name contains a 0-code", ERR_DOMAIN, mk_sym(T, :file_name),
-                av + 1
+                ld, ERR_REPRESENTATION_CULPRIT, mk_sym(T, :nul_terminated_string), av + 1
             )
             return nothing
         end
@@ -321,13 +331,12 @@ function get_file_name(
     chflags = CVT_ATOM | CVT_STRING | CVT_LIST                  # CVT_FILENAME
     (flags & (REP_UTF8 | REP_MB)) == 0 && (chflags |= REP_FN)
     (flags & PL_FILE_NOERRORS) == 0 && (chflags |= CVT_EXCEPTION)
-    bytes = PL_get_chars(ld, n, UInt32(chflags))                # PL_get_nchars(n, &len, &name, …)
-    bytes === nothing && return nothing
-    name = String(copy(bytes))
+    nchars = PL_get_nchars(ld, n, UInt32(chflags))              # PL_get_nchars(n, &len, &name, …)
+    nchars === nothing && return nothing
+    name = String(copy(nchars[2]))
     if 0x00 in codeunits(name)                                  # strlen(name) != len
-        PL_error(
-            ld, "", 0, "file name contains a 0-code", ERR_DOMAIN, mk_sym(T, :file_name), n
-        )
+        (flags & PL_FILE_NOERRORS) != 0 && return nothing       # SYNC: 10.1.21
+        PL_error(ld, ERR_REPRESENTATION_CULPRIT, mk_sym(T, :nul_terminated_string), n)
         return nothing
     end
     if ncodeunits(name) >= PATH_MAX
@@ -403,6 +412,7 @@ end
 # too).
 "Remove the file `path` from the file system: 0, or the `errno` of the failure (pl-files.c)."
 function RemoveFile(path::String)::Int
+    @static Sys.iswindows() && return _nt_remove(path)
     rc = ccall((:remove, LIBC), Cint, (Cstring,), path)
     return rc == 0 ? 0 : Int(Base.Libc.errno())
 end
@@ -412,6 +422,7 @@ end
 # as upstream's HAVE_RENAME branch.
 "Rename the file `old` to `new`: 0, or the `errno` of the failure (pl-files.c)."
 function RenameFile(old::String, new::String)::Int
+    @static Sys.iswindows() && return _nt_rename(OsPath(old), OsPath(new))
     rc = ccall((:rename, LIBC), Cint, (Cstring, Cstring), OsPath(old), OsPath(new))
     return rc == 0 ? 0 : Int(Base.Libc.errno())
 end
@@ -428,6 +439,7 @@ Set the execute bits of the file `name` that the process mask allows; `false` af
 failed `stat(2)` or `chmod(2)` (pl-files.c).
 """
 function MarkExecutable(ld::PL_local_data{T}, name::String)::Bool where {T}
+    @static Sys.iswindows() && return true                      # && !defined(__WINDOWS__)
     um = _umask(0o777)
     _umask(um)
     st = statfunc(name)
@@ -834,6 +846,26 @@ function pl_tmp_file2_va(
     return rc ? FTRUE : FFALSE
 end
 
+# PORT: pl-files.c tmp_directory as pl_tmp_directory2_va
+# SYNC: 10.1.21
+# (PRED_IMPL("tmp_directory", 2, tmp_directory, 0))
+# DIVERGES: as `pl_tmp_file2_va`; the failure's errno comes from `TemporaryDirectory`.
+"`tmp_directory(+Base, -Dir)`: create a directory `<tmp_dir>/swipl_<Base>_<pid>_<n>` of the current user, registered for removal at halt (pl-files.c)."
+function pl_tmp_directory2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+    n = PL_get_chars(ld, A1, UInt32(CVT_ALL | CVT_EXCEPTION))
+    n === nothing && return FFALSE
+    dn = TemporaryDirectory(ld, String(map(Char, n)))
+    dn isa Int || return _unify_atom_chars(ld, A2, dn) ? FTRUE : FFALSE
+    rc = PL_error(
+        ld, "", 0, MSG_ERRNO, ERR_FILE_OPERATION, mk_sym(T, :create),
+        mk_sym(T, :temporary_directory), A1, dn
+    )
+    return rc ? FTRUE : FFALSE
+end
+
 # PORT: pl-files.c tmp_file_stream as pl_tmp_file_stream4_va
 # (PRED_IMPL("$tmp_file_stream", 4, tmp_file_stream, 0))
 # DIVERGES: the extension is read as ISO Latin-1 and used as `tmp_file/2` uses its base (see there). Where `Sfdopen` fails upstream passes the NULL stream on (`Ssetenc(NULL, ..)`); here the file is closed and
@@ -890,18 +922,20 @@ function pl_tmp_file_stream4_va(
 end
 
 # ORIGINAL (LB2b): `rmdir(2)`.
-_rmdir(path::String)::Int =
-    ccall((:rmdir, LIBC), Cint, (Cstring,), path) == 0 ? 0 : Int(Base.Libc.errno())
+function _rmdir(path::String)::Int
+    @static Sys.iswindows() && return _nt_rmdir(path)
+    return ccall((:rmdir, LIBC), Cint, (Cstring,), path) == 0 ? 0 : Int(Base.Libc.errno())
+end
 
 # ORIGINAL (LB2b): `mkdir(2)`.
-_mkdir(path::String, mode::Integer)::Int =
-    if ccall((:mkdir, LIBC), Cint, (Cstring, Cuint), path, mode % Cuint) == 0
-        0
-    else
-        Int(Base.Libc.errno())
-    end
+function _mkdir(path::String, mode::Integer)::Int
+    @static Sys.iswindows() && return _nt_mkdir(path, mode)
+    ccall((:mkdir, LIBC), Cint, (Cstring, Cuint), path, mode % Cuint) == 0 && return 0
+    return Int(Base.Libc.errno())
+end
 
 # PORT: pl-files.c delete_directory as pl_delete_directory1_va
+# SYNC: 10.1.21
 # (PRED_IMPL("delete_directory", 1, delete_directory, 0))
 "`delete_directory(+Dir)`: remove an empty directory (pl-files.c)."
 function pl_delete_directory1_va(
@@ -911,7 +945,13 @@ function pl_delete_directory1_va(
     n = PL_get_file_name(ld, A1, 0)
     n === nothing && return FFALSE
     errno = _rmdir(n)
-    errno == 0 && return FTRUE
+    if errno == 0
+        aname = PL_get_atom(ld, A1)                                 # PL_get_atom(A1, &aname)
+        aname !== nothing && kind(aname) === SYM && !is_reserved_symbol(aname) &&
+            !is_blob(aname) &&
+            ForgetTemporaryDirectory(_query_gd(ld), sym_text(aname))
+        return FTRUE
+    end
     rc = PL_error(
         ld, "", 0, MSG_ERRNO, ERR_FILE_OPERATION, mk_sym(T, :delete), mk_sym(T, :directory),
         A1,
@@ -1106,11 +1146,15 @@ end
 
 # PORT: pl-files.c prolog_to_os_filename as pl_prolog_to_os_filename2_va
 # (PRED_IMPL("prolog_to_os_filename", 2, prolog_to_os_filename, 0))
-# DIVERGES: the non-`O_XOS` branch, the only one on Unix: the two names are one.
+# On Windows the `O_XOS` branch, `prolog_to_os_filename_xos` (src/os/windows/pl-files-win.jl); on Unix the two names are one.
 "`prolog_to_os_filename(?Prolog, ?OS)`: the identity on Unix (pl-files.c)."
 function pl_prolog_to_os_filename2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
+    @static if Sys.iswindows()
+        rc = prolog_to_os_filename_xos(ld, XOS, xos_win32(), PL__t0, PL__t0 + 1)
+        return rc ? FTRUE : FFALSE
+    end
     return PL_unify(ld, PL__t0, PL__t0 + 1) ? FTRUE : FFALSE
 end
 
@@ -1141,6 +1185,7 @@ function pl_my_file1_va(
 )::foreign_t where {T}
     n = PL_get_file_name(ld, PL__t0, 0)
     (n === nothing || file_name_is_iri(n) != 0) && return FFALSE
+    @static Sys.iswindows() && return FTRUE             # no HAVE_GETUID
     st = statfunc(OsPath(n))
     if st isa Int
         msg = string(OsPath(n), ": ", Base.Libc.strerror(-st), "\n")      # perror(tmp): the errno is the stat's, not libc's
@@ -1152,7 +1197,7 @@ function pl_my_file1_va(
 end
 
 # PORT: pl-files.c BeginPredDefs as PL_predicates_from_files
-# DIVERGES: all twenty-three entries of upstream's table (the two tmp_file entries are ported since W12-TMPFILES).
+# DIVERGES: all twenty-four entries of upstream's table (the two tmp_file entries are ported since W12-TMPFILES, tmp_directory/2 is 10.1.21's).
 "pl-files.c's registration table (`BeginPredDefs(files)`): the ported entries."
 const PL_predicates_from_files = (
     PL_extension("\$cwd", 1, pl_cwd1_va, PL_FA_VARARGS),
@@ -1164,6 +1209,7 @@ const PL_predicates_from_files = (
     PL_extension("exists_file", 1, pl_exists_file1_va, PL_FA_VARARGS),
     PL_extension("exists_directory", 1, pl_exists_directory1_va, PL_FA_VARARGS),
     PL_extension("tmp_file", 2, pl_tmp_file2_va, PL_FA_VARARGS),
+    PL_extension("tmp_directory", 2, pl_tmp_directory2_va, PL_FA_VARARGS),
     PL_extension("\$tmp_file_stream", 4, pl_tmp_file_stream4_va, PL_FA_VARARGS),
     PL_extension("delete_file", 1, pl_delete_file1_va, PL_FA_VARARGS),
     PL_extension("delete_directory", 1, pl_delete_directory1_va, PL_FA_VARARGS),

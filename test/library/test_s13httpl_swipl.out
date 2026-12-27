@@ -15,7 +15,7 @@ t14 yes('/a/c')
 t15 ex(existence_error(http_alias,no_such_alias_s13))
 t16 yes('/s13/f.js')
 t17 yes(media(text/html,[charset='UTF-8']))
-t18 ex(syntax_error(illegal_number))
+t18 no
 t19 no
 t20 yes([a='1',b=two])
 t21 yes([media(text/html,[],1.0,[]),media(application/xml,[],0.9,[]),media(A/B,[],0.8,[])])

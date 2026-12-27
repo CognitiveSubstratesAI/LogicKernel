@@ -1,11 +1,11 @@
-# UPSTREAM: swipl-devel packages/clib/sha4pl.c @ 1bf95202fc6b
-# UPSTREAM: swipl-devel packages/clib/sha1/sha1.c @ 1bf95202fc6b
-# UPSTREAM: swipl-devel packages/clib/sha1/sha1.h @ 1bf95202fc6b
-# UPSTREAM: swipl-devel packages/clib/sha1/sha2.c @ 1bf95202fc6b
-# UPSTREAM: swipl-devel packages/clib/sha1/sha2.h @ 1bf95202fc6b
-# UPSTREAM: swipl-devel packages/clib/sha1/hmac.c @ 1bf95202fc6b
-# UPSTREAM: swipl-devel packages/clib/sha1/hmac.h @ 1bf95202fc6b
-# UPSTREAM: swipl-devel packages/clib/sha1/pwd2key.c @ 1bf95202fc6b
+# UPSTREAM: swipl-devel packages/clib/sha4pl.c @ ed3593ebb246
+# UPSTREAM: swipl-devel packages/clib/sha1/sha1.c @ ed3593ebb246
+# UPSTREAM: swipl-devel packages/clib/sha1/sha1.h @ ed3593ebb246
+# UPSTREAM: swipl-devel packages/clib/sha1/sha2.c @ ed3593ebb246
+# UPSTREAM: swipl-devel packages/clib/sha1/sha2.h @ ed3593ebb246
+# UPSTREAM: swipl-devel packages/clib/sha1/hmac.c @ ed3593ebb246
+# UPSTREAM: swipl-devel packages/clib/sha1/hmac.h @ ed3593ebb246
+# UPSTREAM: swipl-devel packages/clib/sha1/pwd2key.c @ ed3593ebb246
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2007-2015, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -32,9 +32,7 @@
 #   (3) varargs registration on the static-extension route (see files.jl (2), (5)); the atoms `sha1`..`octet` are
 #       compared by name where they are used, not cached by the installer;
 #   (4) the context string is the C struct's memory on x86-64 Linux (256 bytes), written and read field by field. The
-#       bytes the C leaves as it finds them on its stack (three holes and the unused part of the union) are 0 here, and a
-#       context changed by hand, whose digest size is more than its algorithm fills, is a bad one: the C returns bytes
-#       it did not write.
+#       bytes the C leaves as it finds them on its stack (three holes and the unused part of the union) are 0 here.
 
 # ------------------------------------------------------------------ sha1/sha1.c
 
@@ -711,6 +709,7 @@ function hmac_sha(
 end
 
 # ------------------------------------------------------------------ sha1/pwd2key.c
+# No code: its `main`, a test program under `#ifdef TEST`, which the package does not build.
 
 # PORT: hmac.h HASH_OUTPUT_SIZE as hmac_output_size
 "The number of bytes of the digest of the state's hash (hmac.h)."
@@ -721,8 +720,8 @@ hmac_output_size(::clib_sha1_ctx)::Int = 20
 hmac_output_size(::sha256_ctx)::Int = 32
 
 # ORIGINAL (S13DIVCLIB4): pwd2key.c's `memcpy(to, from, sizeof(hmac_ctx))`.
-"Make `to` a copy of the HMAC state `from`, which is of the same hash."
-function _hmac_copy!(to::hmac_ctx, from::hmac_ctx)::Nothing
+"Make `to` a copy of the HMAC state `from`."
+function _hmac_copy!(to::hmac_ctx{C}, from::hmac_ctx{C})::Nothing where {C}
     copyto!(to.key, from.key)
     to.klen = from.klen
     to.ctx.count = from.ctx.count
@@ -961,22 +960,41 @@ function sha_context_bytes(c::sha4pl_context, old::Vector{UInt8})::Vector{UInt8}
     return out
 end
 
-# ORIGINAL: (4) the reading half of `memcpy(&c, cp, sizeof(c))`, with the tests of the length and of `magic`.
+# PORT: sha4pl.c digest_size as sha_digest_size
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
+"The number of bytes of the digest of `algorithm`, 0 when there is none of this number (sha4pl.c)."
+function sha_digest_size(algorithm::Int)::Int
+    algorithm == ALGORITHM_SHA1 && return 20
+    algorithm == ALGORITHM_SHA224 && return 28
+    algorithm == ALGORITHM_SHA256 && return 32
+    algorithm == ALGORITHM_SHA384 && return 48
+    algorithm == ALGORITHM_SHA512 && return 64
+    return 0
+end
+
+# PORT: sha4pl.c valid_context
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
+# DIVERGES: (4) asks the bytes of the struct.
+"Are the bytes `b` of a context, a Prolog string that may have been modified, consistent (sha4pl.c)?"
+function valid_context(b::Vector{UInt8})::Bool
+    _sha_get(b, 0, 4) == SHA_CONTEXT_MAGIC || return false
+    algorithm = Int(_sha_get(b, _SHA_CTX_OPTS, 4))
+    dsize = sha_digest_size(algorithm)
+    (dsize == 0 || _sha_get(b, _SHA_CTX_OPTS + 8, 8) != dsize) && return false
+    encoding = _sha_get(b, _SHA_CTX_OPTS + 24, 4)
+    encoding != REP_UTF8 && encoding != REP_ISO_LATIN_1 && return false
+    algorithm != ALGORITHM_SHA1 && _sha_get(b, _SHA_CTX_LEN, 4) != dsize && return false
+    return true
+end
+
+# ORIGINAL: (4) the reading half of `memcpy(&c, cp, sizeof(c))`, with the tests of the length and `valid_context`.
 "The context the bytes hold, or `nothing` if they are not one."
 function sha_context_of(b::Vector{UInt8})::Union{Nothing, sha4pl_context}
     length(b) == SHA_CONTEXT_SIZE || return nothing
-    _sha_get(b, 0, 4) == SHA_CONTEXT_MAGIC || return nothing
+    valid_context(b) || return nothing
     algorithm = Int(_sha_get(b, _SHA_CTX_OPTS, 4))
     digest_size = _sha_get(b, _SHA_CTX_OPTS + 8, 8)
     sha2_len = Int(_sha_get(b, _SHA_CTX_LEN, 4))
-    filled = if algorithm == ALGORITHM_SHA1
-        20
-    elseif sha2_len == 28 || sha2_len == 32 || sha2_len == 48 || sha2_len == 64
-        sha2_len
-    else
-        return nothing                                          # (4)
-    end
-    digest_size <= filled || return nothing                     # (4)
     c = sha4pl_context(
         optval(
             algorithm, Int(digest_size), _sha_get(b, _SHA_CTX_OPTS + 16, 8) % Int,
@@ -1038,6 +1056,7 @@ function pl_sha_hash3_va(
 end
 
 # PORT: sha4pl.c pl_sha_new_ctx as pl_sha_new_ctx2_va
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
 # (PL_register_foreign("sha_new_ctx", 2, pl_sha_new_ctx, 0))
 # DIVERGES: (3), (4).
 "`sha_new_ctx(-Context, +Options)`: a new hashing context (sha4pl.c)."
@@ -1049,6 +1068,8 @@ function pl_sha_new_ctx2_va(
 
     op = sha_options(ld, options)
     op === nothing && return FFALSE
+    # op->algorithm_term = 0
+    op = optval(op.algorithm, op.digest_size, 0, op.encoding)
     c = sha4pl_context(op, clib_sha1_ctx(), sha2_ctx())
     if op.algorithm == ALGORITHM_SHA1
         sha1_begin(c.sha1)

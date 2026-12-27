@@ -1,6 +1,6 @@
-# UPSTREAM: swipl-devel packages/semweb/rdf_db.c @ 273ae2b588c1
-# UPSTREAM: swipl-devel packages/semweb/deferfree.h @ 273ae2b588c1
-# UPSTREAM: swipl-devel packages/semweb/query.c @ 273ae2b588c1
+# UPSTREAM: swipl-devel packages/semweb/rdf_db.c @ b8907abd09d8
+# UPSTREAM: swipl-devel packages/semweb/deferfree.h @ b8907abd09d8
+# UPSTREAM: swipl-devel packages/semweb/query.c @ b8907abd09d8
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2003-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -9,12 +9,13 @@
 # S13RDF5: the functions of deferfree.h; of rdf_db.c the locks, the index tables, the lists, the sets of atoms,
 # the prefixes and the constructor of a database. S13RDF6: the hashes, the sets of triples, the triple array and the walker.
 # NOT PORTED: `aliasedFree` (debug.c, a `free` that hides its pointer from the C compiler).
-# NOT PORTED yet: the debug printing helpers, the temporary store (tmp_store is an allocator, which Julia's is),
+# The debug printing helpers are in debug.jl. DIVERGES: no code for the temporary store (tmp_store is an allocator, which Julia's is),
 # S13RDF15: the predicate table, the predicate clouds,
 # the reachability matrices, the leaf records and the branching factors; what query.h and query.c define is called by
 # its C name.
 # The records are in rdf_db_types.jl. C's allocation and release of a record are the constructor and dropping the
 # last reference.
+# NOT PORTED: `rdf_malloc` and `rdf_free`, which are malloc() and free(): a record is a Julia object and the collector frees it.
 
 #=******************************
                  *          DEFERRED FREE        *
@@ -489,7 +490,7 @@ function expand_prefix(ld::PL_local_data, db::rdf_db, alias::word, loc::word)::w
             copyto!(a, p.uri.text.length + 1, ai.text.bytes, 1, ai.text.length)
 
             uri = _atom_word!(ld, PL_new_atom_nchars(ld, len, a))
-            PL_register_atom(ld.atoms, uri)                     # PL_new_atom_nchars' reference
+            PL_register_atom(ld.atoms, uri, ld)                 # PL_new_atom_nchars' reference
             return uri
         else
             len = ai.text.length + p.uri.text.length
@@ -501,7 +502,7 @@ function expand_prefix(ld::PL_local_data, db::rdf_db, alias::word, loc::word)::w
             iri = PL_new_atom_wchars(ld, len, w)
             iri === nothing && return word(0)
             uri = _atom_word!(ld, iri)
-            PL_register_atom(ld.atoms, uri)                     # PL_new_atom_wchars' reference
+            PL_register_atom(ld.atoms, uri, ld)                 # PL_new_atom_wchars' reference
             return uri
         end
     end
@@ -630,7 +631,7 @@ function new_db()::rdf_db
                 ),
                 0, 0, 0
             ),
-            misc, foreign_state_pool{res_enum}()
+            misc, rdf_state_pool{res_enum}()
         ),
         snapshot_list(nothing, nothing, RDF_GEN_MAX, Union{Nothing, snapshot}[]),
         init_query_admin(),
@@ -640,12 +641,12 @@ function new_db()::rdf_db
         0, false, false, 0.0, 0, 0, 0, 0, 0,      # gc
         ReentrantLock(), misc, ReentrantLock(), ReentrantLock(), ReentrantLock(),
         ReentrantLock(),
-        foreign_state_pool{enum_graph}(),
-        foreign_state_pool{enum_pred}(),
-        foreign_state_pool{predprop_state}(),
-        foreign_state_pool{agenda}(),
-        foreign_state_pool{cl_state}(),
-        foreign_state_pool{search_state}(),
+        rdf_state_pool{enum_graph}(),
+        rdf_state_pool{enum_pred}(),
+        rdf_state_pool{predprop_state}(),
+        rdf_state_pool{agenda}(),
+        rdf_state_pool{cl_state}(),
+        rdf_state_pool{search_state}(),
         init_literal_table(),
         0, nothing, nothing,                      # broadcast
         0, nothing                                # debug

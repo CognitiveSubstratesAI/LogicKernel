@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/cpp/SWI-cpp2-atommap.h @ 362e083c11f7
+# UPSTREAM: swipl-devel packages/cpp/SWI-cpp2-atommap.h @ 264f8d3b74d5
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2000-2023, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

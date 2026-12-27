@@ -57,7 +57,7 @@ end
 
 # pl-error.c pl_get_uint64 at the pin: a non-negative tagged int or int64 is the value; a negative one is
 # domain_error(not_less_than_zero, T) (silent with ex = false); a bigint in 0..2^64-1 is the value, a negative bigint the
-# domain error, one past 2^64-1 representation_error(uint64_t); anything else type_error(integer, T).
+# domain error, one past 2^64-1 representation_error(uint64_t(T)); anything else type_error(integer, T).
 @testset "pl-error.c pl_get_uint64 / PL_get_uint64_ex" begin
     big = BigInt(2)^64
     ld, t = _er_engine(
@@ -73,7 +73,7 @@ end
     for (i, want) in (
         (3, _erf("domain_error", _ers("not_less_than_zero"), _erg(Int64(-1)))),
         (4, _erf("domain_error", _ers("not_less_than_zero"), _erg(-big))),
-        (5, _erf("representation_error", _ers("uint64_t"))),
+        (5, _erf("representation_error", _erf("uint64_t", _erg(big)))),   # 10.1.21
         (6, _erf("type_error", _ers("integer"), _erg(1.5))),
         (7, _erf("type_error", _ers("integer"), _ers("a")))
     )

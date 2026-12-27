@@ -63,14 +63,14 @@ end
     cl = gd.clauses_top_clause
     cov = LK.newCoverageData(T)
     obj = LK.clause_site(gd, cov, cl)
-    @test obj !== nothing && obj.enter == 0 && obj.exits == 0
+    @test obj !== nothing && @atomic(obj.enter) == 0 && @atomic(obj.exits) == 0
     LK.bump(obj, LK.CALL_PORT)
     LK.bump(obj, LK.CALL_PORT)
     LK.bump(obj, LK.EXIT_PORT)
-    @test (obj.enter, obj.exits) == (2, 1)
+    @test (@atomic(obj.enter), @atomic(obj.exits)) == (2, 1)
     @test LK.bump(nothing, LK.CALL_PORT) === nothing
     @test_throws ErrorException LK.bump(obj, LK.UNIFY_PORT)
-    @test (obj.enter, obj.exits) == (2, 1)
+    @test (@atomic(obj.enter), @atomic(obj.exits)) == (2, 1)
 end
 
 @testset "COV1 A: clref_site makes one clause site and returns it again" begin
@@ -99,13 +99,13 @@ end
     cov = ld.coverage.data
     @test length(cov.objs) == 1
     o = cov.objs[1]
-    @test o.type == LK.COV_PC && o.pc == 0 && (o.enter, o.exits) == (1, 0)    # the return pc is the top clause's first word
+    @test o.type == LK.COV_PC && o.pc == 0 && (@atomic(o.enter), @atomic(o.exits)) == (1, 0)    # the return pc is the top clause's first word
     LK.Coverage(gd, ld, fr, LK.CALL_PORT)
-    @test length(cov.objs) == 1 && o.enter == 2                  # the same site
+    @test length(cov.objs) == 1 && @atomic(o.enter) == 2                  # the same site
     LK.Coverage(gd, ld, fr, LK.EXIT_PORT)
-    @test o.exits == 1 && length(cov.objs) == 1                  # the goal frame has no clause yet: no clause site
+    @test @atomic(o.exits) == 1 && length(cov.objs) == 1                  # the goal frame has no clause yet: no clause site
     LK.Coverage(gd, ld, fr, LK.UNIFY_PORT)
-    @test length(cov.objs) == 1 && (o.enter, o.exits) == (2, 1)
+    @test length(cov.objs) == 1 && (@atomic(o.enter), @atomic(o.exits)) == (2, 1)
     # the same data through '$cov_data' (the kernel reads its own table)
     key = LK._cov_key(gd.clause_serials[gd.clauses_top_clause], 0)
     @test LK.lookupHTable(cov.table, key) != LK.NULL_VALUE
@@ -113,11 +113,11 @@ end
     f.clause = gd.clauses_top_cref
     LK.record_coverage(gd, ld, fr, LK.UNIFY_PORT)
     csite = LK.clref_site(gd, ld, gd.clauses_top_cref)
-    @test csite.enter == 1 && csite.exits == 0
+    @test @atomic(csite.enter) == 1 && @atomic(csite.exits) == 0
     LK.record_coverage(gd, ld, fr, LK.EXIT_PORT)
-    @test csite.enter == 1 && csite.exits == 1 && o.exits == 2
+    @test @atomic(csite.enter) == 1 && @atomic(csite.exits) == 1 && @atomic(o.exits) == 2
     LK.record_coverage(gd, ld, fr, LK.CALL_PORT)               # the call port counts the call site only, never the clause
-    @test csite.enter == 1 && o.enter == 3
+    @test @atomic(csite.enter) == 1 && @atomic(o.enter) == 3
     # (a dynamic predicate's frame, and a dynamic parent, are piece C's differential rows)
     f.clause = nothing
     ld.coverage.active = 0

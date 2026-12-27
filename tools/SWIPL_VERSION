@@ -54,45 +54,50 @@
 # is the same commit everywhere), and `oracle:` is that result — the commit the binary's `version_git` names
 # (the pin checks read `oracle:` where it is present, `commit:` otherwise). The next full sync absorbs them:
 # the three lines move to the new `commit:` and `backports:`/`oracle:` go.
-version: 10.1.20
-commit: 18168e629eab641c3ff5ff6359db5855a0128c96
-plunit: bdac3ecf684bb34e1cf8d30f57fa992fcd2b4895
+# The sync to 11.1.0 (S13TGTPIN; audit D-1688 items 2 and 3, D-1741): 18168e62 -> af9e2e7e (VERSION 11.1.0, `V11.1.0-10-gaf9e2e7e`; 10 commits
+# after the tag, so version_git names the commit). ONE commit moves version, commit, plunit, the package lines, PLVERSION, GIT_VERSION and
+# every header; tools/SYNC_TARGET, which named the target while the changes were ported, is gone with it. The upstream commits of the range that
+# were read one by one: evidence/S13SYNC*, S13SYNCHK in lk-channel.
+version: 11.1.0
+commit: af9e2e7ed0be4e80d2b60b70bb09e91fa087d116
+plunit: 5d986bf9e8f22777103f230472505834e28986c8
 # packages (audit D-1644 item 4): every directory of packages/ with a file records the commit that `commit` has as that
 # submodule (`git ls-tree <commit> packages/`); tools/port_check.jl holds the headers under packages/<name>/ to it.
 # They move with `commit`.
-PDT: 3a22d42614d703aec9448002c2dacd73eadef0dd
-RDF: 3684e99b7fe72f89f3d0403ec7a15b5bdf6eb07b
-archive: 13a3f4af8f8219e10faf4895ce9fb189bc6aaefd
-bdb: 94ebd05997e45bb37a2224ecd9586267d6347551
-chr: c2d3ccbf3ec0a288e25a4e0e5b99f9851ad33b8b
-clib: 1bf95202fc6bc0c0e1bc7acc655f3483d3bdb31d
+PDT: b85e1811220cc8ea79a407c4e68d822130fe26fd
+RDF: 6ee4d36d28586a2faecd19c484065affb6acc849
+archive: b2895d7bb3e4b1bd14843b309d631bb0d2380f61
+bdb: 4e7a3a012df513f0b15e041b0cea61c0b588f66c
+chr: 3f81d6be337cd547b218922e1f4fd36121472bf1
+clib: ed3593ebb2463903c7d28ed7a4231a79fa0b3d0c
 clpqr: 82094966ecc4562aef53e5eac7db9b6cd914de3a
-cpp: 362e083c11f790e033bfab5f00787eed16393e7e
+cpp: 264f8d3b74d529be671182326fd4b525727a5508
 cql: 66f916527b5fe873a7a30226924ef26a142f2704
-http: 0070431d9b4cf9c92330fa6975fd1e9165d882f2
-inclpr: 3c7a2c7064a7175019e1683af1db0e66ef0b68bf
-jpl: f225c2a78bc6d3f1de515dcb9e8b4d878456422c
-json: 131f0c660286fd178be7e3f78f2109ba1902d8d0
-libedit: e61e7798bb286f8231951b15d03a0a6c8557ef41
-ltx2htm: b98007b7529046093eb435a7f27719a02e6c71ae
-mqi: e16fcf23c77a1eacf427df1fe717b0857cc885c9
-nlp: 7e3802e5d8ae1ffaa2569d252a38bc797a0e6608
-odbc: 8bc416c67403b18ae4bd8064bcd8504b7c9d4ed2
+graphviz: c44e7eaba59288b1efc1b8b62030de9b2ba69865
+http: 445e5152c5f7662d9e19800652c97d148474aea0
+inclpr: 7080a556978461c3e3aba0869adf4dd9481a01ba
+jpl: 4acce94b5e8079e399495f1341c8b392b4197c65
+json: 8be86c195c4aeec339abdbbe15e2110d2e3fd419
+libedit: 5fef39cef0719f1f8d242e33d45cfd97a883b499
+ltx2htm: 77513ddd5e3818a068005a3649484e0557e09feb
+mqi: 8391433c7c83eaa0351b2aa9800e5332acbbffa0
+nlp: b8570e77640733c4a829414586c6d4e1df514a21
+odbc: 86c46b486439cc75182b0cc6207435e34d095fbe
 paxos: 151c7bd0878e08109d766d9f45586ae2090c55a0
-pcre: 52a0e9486c4770f2fbfac3f4fb8a1cd9e8c77af1
-pengines: 3e4c1e14f6bbd2026057d247e5fed5c33b28420d
-pldoc: 02b6fb8cf42771cf80b9f5490265da674028d3bb
-protobufs: 534af356789f86a04640c7cd77c004af40efd32d
-redis: ca26fa6836be0b91c2b1683f0d84a99eaac10aa6
-semweb: 273ae2b588c1cc83e6615bb558c642b737df5d28
-sgml: 8161f403ecdb6bb1fb5ac0deaba2f06c63323a55
-ssl: 56a624510a2dd6a412860a4b8e04529fa0cd5448
-stomp: d3fea5500b879f9c92da090114a7e1c4d68eaabe
-sweep: 4e1c7c975f4d6960f4c8d3695088b7054523a93d
-swipy: b0356a16284b88cf9b9cd8c18bb42cca877c54ff
-table: 7f46221b8b58f566213cb7864c90ad6510fd9a52
-tipc: aade2981e6223b09736b6262e0b8ad76ae916a8e
-utf8proc: 670634305216cb0c8e85812d3b4972fb65d5b93b
-windows: 7b675977619981f162b68eafa45a20dc5bb31410
-yaml: 6095ffe54f29dc5dc0afbf59b5335b633d502761
-zlib: 866a5e39f7315ae9f26dda15c398c3a240831efb
+pcre: a5e4c885e372f434868ea827b155427360381124
+pengines: 9035f5c42c2dad67c2fad773be2307a78cd771cd
+pldoc: d7728a2b69ffe26aa27eb5afafc121eaa962b4ab
+protobufs: 7ac0bc3a1865af7cc4eb87ea685dd52c511f0722
+redis: 7482ccc00c72f7d604bd68d8994b1f3797284937
+semweb: b8907abd09d8d606e4f768d881b9878f82edbbdb
+sgml: 13697a6fbd5b7fec4563a19995607942ee9cbc19
+ssl: 5c57311a9f8c95875fef3bfe4a7acef6938cac23
+stomp: 3cbc93b7a58c038791f5251d3d702d63017be15a
+sweep: e537066dca3997d485295653ad4f345df66ecca9
+swipy: 96e02ac79f99013fa0414a52f967530907c79586
+table: 377d072b779032b240a7dd36aa7b4d6e41a6c6bd
+tipc: 55403caaa318408fe7552701f930c1b1727992a4
+utf8proc: a110320c71810a14ecdff5037a1bb17fd92246b2
+windows: be0ec6148b9a4fc376737967937a9c88789b28fa
+yaml: 0ce45ecf61807b011cbbcfdb97452ec6c96e2f05
+zlib: 9f4be6fe8c63ae0784c6917ed26faa7ebd2bef20

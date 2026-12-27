@@ -67,7 +67,7 @@ end
     @test LK.PL_get_int64(ld, u) == 8
     # a tail that is no user's reference
     ld.slots[tail + 1] = LK.word(LK.builtin_atom("term_t_free"))
-    @test _df_err(() -> LK.PL_skip_list(ld, nil, tail), ld) == "$tail (freed)"
+    @test _df_err(() -> LK.PL_skip_list_api(ld, nil, tail), ld) == "$tail (freed)"
 end
 
 "The number of string buffers in use."
@@ -199,9 +199,12 @@ const _DF_PLAIN = (
     ),
     ("_PL_cvt_i_char", (ld, t) -> LK._PL_cvt_i_char(ld, t, -128, 255)),
     ("_PL_cvt_i_short", (ld, t) -> LK._PL_cvt_i_short(ld, t, -100, 100)),
-    ("PL_compare", (ld, t) -> LK.PL_compare(ld, t, t)),
+    ("PL_compare_api", (ld, t) -> LK.PL_compare_api(ld, t, t)),
     ("PL_same_compound", (ld, t) -> LK.PL_same_compound(ld, t, t)),
-    ("PL_cons_list_v", (ld, t) -> LK.PL_cons_list_v(ld, t, 0, 0)),
+    (
+        "PL_cons_functor_v_api",
+        (ld, t) -> LK.PL_cons_functor_v_api(ld, t, ld.functor_dot2, 0)
+    ),
     ("PL_get_term_value", (ld, t) -> LK.PL_get_term_value(ld, t)),
     ("PL_get_atom_chars", (ld, t) -> LK.PL_get_atom_chars(ld, t)),
     ("PL_get_atom_nchars", (ld, t) -> LK.PL_get_atom_nchars(ld, t)),
@@ -216,10 +219,10 @@ const _DF_PLAIN = (
     ("PL_get_float", (ld, t) -> LK.PL_get_float(ld, t)),
     ("PL_get_compound_name_arity_sz", (ld, t) -> LK.PL_get_compound_name_arity_sz(ld, t)),
     ("PL_get_module", (ld, t) -> LK.PL_get_module(ld, t)),
-    ("PL_skip_list", (ld, t) -> LK.PL_skip_list(ld, t)),
+    ("PL_skip_list_api", (ld, t) -> LK.PL_skip_list_api(ld, t)),
     ("_PL_get_xpce_reference", (ld, t) -> LK._PL_get_xpce_reference(ld, t)),
     ("PL_is_blob", (ld, t) -> LK.PL_is_blob(ld, t)),
-    ("PL_is_integer", (ld, t) -> LK.PL_is_integer(ld, t)),
+    ("PL_is_integer_api", (ld, t) -> LK.PL_is_integer_api(ld, t)),
     ("PL_is_float", (ld, t) -> LK.PL_is_float(ld, t)),
     ("PL_is_rational", (ld, t) -> LK.PL_is_rational(ld, t)),
     ("PL_is_compound", (ld, t) -> LK.PL_is_compound(ld, t)),
@@ -260,7 +263,7 @@ const _DF_USER = (
     ("PL_put_float", (ld, t) -> LK.PL_put_float(ld, t, 1.0)),
     ("PL_put_functor", (ld, t) -> LK.PL_put_functor(ld, t, ld.functor_dot2)),
     ("PL_put_list", (ld, t) -> LK.PL_put_list(ld, t)),
-    ("PL_put_nil", (ld, t) -> LK.PL_put_nil(ld, t)),
+    ("PL_put_nil_api", (ld, t) -> LK.PL_put_nil_api(ld, t)),
     ("PL_put_dict", (ld, t) -> LK.PL_put_dict(ld, t, nothing, 0, _DF[], 0))
 )
 
@@ -327,12 +330,12 @@ end
     t = LK.PL_new_term_refs(ld, 4)
     LK.PL_cons_list(ld, t, t + 1, t + 2)
     bad = "-5 (out of range)"
-    @test _df_err(() -> LK.PL_compare(ld, t, -5), ld) == bad
+    @test _df_err(() -> LK.PL_compare_api(ld, t, -5), ld) == bad
     @test _df_err(() -> LK.PL_same_compound(ld, t, -5), ld) == bad
     @test _df_err(() -> LK.PL_get_arg_sz(ld, 1, t, -5), ld) == bad
     @test _df_err(() -> LK.PL_get_head(ld, t, -5), ld) == bad
     @test _df_err(() -> LK.PL_get_tail(ld, t, -5), ld) == bad
-    @test _df_err(() -> LK.PL_cons_list_v(ld, t, 1, -5), ld) == bad
+    # PL_cons_list_v checks no handle since 11.1.0 (f9f5f6231: only the LD form is left); test_sync1110_fli.jl has its rows
     @test _df_err(
         () -> LK.PL_unify_wchars_diff(ld, t + 1, -5, LK.PL_CODE_LIST, 1, _df_w("a")), ld
     ) == bad
@@ -364,7 +367,7 @@ end
     @test _df_err(() -> LK.PL_functor_arity_sz(ld, w), ld) == badf
     @test _df_err(() -> LK.PL_functor_arity(ld, w), ld) == badf
     @test _df_err(() -> LK.PL_put_functor(ld, t + 3, w), ld) == badf
-    @test _df_err(() -> LK.PL_cons_functor_v(ld, t + 3, w, t), ld) == badf
+    @test _df_err(() -> LK.PL_cons_functor_v_api(ld, t + 3, w, t), ld) == badf
     @test _df_err(() -> LK.PL_pred(ld, w, nothing), ld) == badf
 end
 
@@ -383,6 +386,8 @@ end
     t = fresh()
     @test LK.PL_unify_integer_api(ld, t, 3) && !LK.PL_unify_integer_api(ld, t, 4)
     @test LK.PL_unify_int64_api(ld, t, 3) && !LK.PL_unify_int64_api(ld, t, 4)
+    @test !LK.PL_unify_pointer_api(ld, t, 3)                         # since 10.1.21 a pointer integer is not the integer 3 (0bf03c7fb)
+    t = fresh()
     @test LK.PL_unify_pointer_api(ld, t, 3) && !LK.PL_unify_pointer_api(ld, t, 4)
     LK.PL_put_atom(ld, t, _dfa("a"))
     @test !LK.PL_unify_int64_api(ld, t, 3) && LK.PL_exception(ld, 0) == 0        # ex = false: no type error

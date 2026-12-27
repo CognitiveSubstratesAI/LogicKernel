@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/cpp/SWI-cpp2.h @ 362e083c11f7
-# UPSTREAM: swipl-devel packages/cpp/SWI-cpp2.cpp @ 362e083c11f7
+# UPSTREAM: swipl-devel packages/cpp/SWI-cpp2.h @ 264f8d3b74d5
+# UPSTREAM: swipl-devel packages/cpp/SWI-cpp2.cpp @ 264f8d3b74d5
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2000-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -19,6 +19,8 @@
 #       SWI-cpp2-plx.h lists under `PLX_WRAP` and `PlEx(ld, PL_f(...))` for those under `PLX_EXCE`; the ones under
 #       `PLX_ASIS` and `PLX_VOID` are called directly. `PlStringBuffers` has no counterpart: a text is a vector.
 
+# Not here: `PlWrapDebug` (`#ifdef O_DEBUG`; its body is two comments); SWI-cpp.h (its functions outside a class: `PlCall`, `PlPutTerm`),
+# version 1 of this interface, obsolete by its own `#warning`, which no file of the packages includes.
 # Not ported: `PlEngine` and its two exceptions (an embedding program calls `PL_initialise!` and `PL_cleanup`,
 # src/pl-init.jl), `PlRegister` (each plugin has a table; `PL_register_foreign_in_module` is in src/pl-fli.jl),
 # `PlException::string_term`, and the members marked deprecated that no plugin here uses.
@@ -231,6 +233,16 @@ PlRepresentationError(ld::PL_local_data{T}, resource::Cpp_text) where {T} = PlGe
     ld,
     PlCompound(ld, "representation_error", PlTermv(ld, (PlTerm_atom(ld, resource),)))
 )
+# SYNC: 10.1.21 (packages-cpp 264f8d3): the overload with a culprit, as pl-error.c PL_representation_error_culprit
+"The exception `error(representation_error(Resource(Culprit)), _)` (SWI-cpp2.cpp)."
+PlRepresentationError(ld::PL_local_data{T}, resource::Cpp_text, culprit::term_t) where {T} =
+    PlGeneralError(
+        ld,
+        PlCompound(
+            ld, "representation_error",
+            PlTermv(ld, (PlCompound(ld, resource, PlTermv(ld, (culprit,))),))
+        )
+    )
 
 # PORT: SWI-cpp2.cpp PlExistenceError
 "The exception `error(existence_error(Type, Actual), _)` (SWI-cpp2.cpp)."

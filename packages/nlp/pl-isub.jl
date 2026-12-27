@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/nlp/pl-isub.c @ 7e3802e5d8ae
+# UPSTREAM: swipl-devel packages/nlp/pl-isub.c @ b8570e776407
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2015, VU University Amsterdam
 #
@@ -22,8 +22,14 @@ function get_chars(
     return sb
 end
 
+# PORT: pl-isub.c isub_interrupted
+# SYNC: 10.1.21 f162d40
+"Run the pending signals' handlers: did one raise an exception (pl-isub.c)."
+isub_interrupted(ld::PL_local_data)::Bool = PL_handle_signals(ld) < 0
+
 # PORT: pl-isub.c pl_isub as pl_isub5_va
 # (PL_register_foreign("$isub", 5, pl_isub, 0))
+# SYNC: 10.1.21 f162d40
 # DIVERGES: varargs.
 "`'\$isub'(+Text1, +Text2, -Similarity, +Options, +SubstringThreshold)` (pl-isub.c)."
 function pl_isub5_va(
@@ -44,7 +50,10 @@ function pl_isub5_va(
     options = PL_get_integer_ex(ld, toptions)
     options === nothing && return FFALSE
 
-    sim = isub_score_inplace(s1, s2, options, substring_threshold)
+    sim = isub_score_inplace(
+        s1, s2, options, substring_threshold, Base.Fix1(isub_interrupted, ld)
+    )
+    ld.exception_term != 0 && return FFALSE                 # PL_exception(0)
     return PL_unify_float(ld, tsim, sim) ? FTRUE : FFALSE
 end
 

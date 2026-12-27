@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/clib/process.c @ 1bf95202fc6b
+# UPSTREAM: swipl-devel packages/clib/process.c @ ed3593ebb246
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2000-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -7,10 +7,10 @@
 #
 # S13CPROC (packages/clib/process.c): the foreign half of library(process): process_create/2, process_wait/3,
 # process_kill/2, process_group_kill/2 and process_set_method/1, registered by `install_process` when
-# `use_foreign_library(foreign(process))` runs through `'$activate_static_extension'/1` (src/pl-load.jl).
+# `use_foreign_library(foreign(process))` runs through `call_shared_object_function/2` (src/pl-load.jl).
 #
 # DIVERGES (named once here, cited by the functions):
-#   (1) this file is the POSIX half of process.c, the code outside its `__WINDOWS__` branches;
+#   (1) this file is the POSIX half of process.c; the `__WINDOWS__` branches are process-win.jl, called behind `Sys.iswindows()`;
 #   (2) the predicates use the `PL_FA_VARARGS` convention (`t0, ac, ctx`) where upstream registers flags 0;
 #   (3) the library is reached by the static-extension route, not by a shared object;
 #   (4) `do_create_process_fork` starts the child with `posix_spawn`: the kernel runs in a Julia process with several
@@ -20,9 +20,9 @@
 #       new session, which makes it the controlling terminal (upstream: `setsid` and `TIOCSCTTY`; here the
 #       descriptor is a new opening, and a terminal that cannot be opened fails the start); a child that upstream
 #       ends with `perror` and `exit(1)` is `_failed_child`; `fork` and `vfork` are the same;
-#       `blockSignal` and `restoreSignals` around the fork are `posix_spawn`'s own and its attribute's mask. Upstream's own
-#       `posix_spawn` branch is not compiled at the pin: its CMake configuration never defines HAVE_POSIX_SPAWN
-#       (nor HAVE_PIPE2), so swipl 10.1.20 forks for every child, with each `process_set_method/1`;
+#       `blockSignal` and `restoreSignals` around the fork are `posix_spawn`'s own and its attribute's mask. Upstream
+#       itself takes `posix_spawn` where `can_spawn` holds: there a program that cannot be started is an error of the call,
+#       and no `_failed_child`;
 #       `prctl(PR_SET_PDEATHSIG)` cannot be asked for from outside the child: upstream's list for systems without
 #       it is used (`register_process`), which ends the children when the database halts, not when the host
 #       process dies in another way;
@@ -32,6 +32,7 @@
 #       fork leaves it to init);
 #   (8) the constants of <fcntl.h>, <spawn.h>, <sys/wait.h> are glibc's values for Linux.
 # Julia's runtime (libuv) waits only for the processes it started itself, so `waitpid` on our pids is not taken.
+# NOT PORTED: `free_options` and `free_ecbuf`, which only free the strings and buffers of a `p_options`: Julia's collector does.
 
 # PORT: process.c std_type as std_std
 "The type of a standard stream of the child (`std_type`)."
@@ -74,15 +75,13 @@ const _PROC_WNOHANG = Cint(1)
 const _PROC_EINTR = 4
 const _PROC_EPERM = 1
 const _PROC_X_OK = Cint(1)
-const _PROC_O_DIRECTORY = Cint(0x10000)
-const _PROC_O_PATH = Cint(0x200000)
-const _PROC_F_SETFD = Cint(2)
-const _PROC_FD_CLOEXEC = Cint(1)
-const _PROC_O_CLOEXEC = Cint(0x80000)
+const _PROC_O_DIRECTORY = Cint(os_number_ex(:O_DIRECTORY))
+const _PROC_O_PATH = Cint(something(os_number(:O_PATH), os_number(:O_EXEC)))  # macOS: `O_SEARCH`
+const _PROC_O_CLOEXEC = Cint(os_number_ex(:O_CLOEXEC))
 const _PROC_O_RDONLY = Cint(0)
 const _PROC_O_WRONLY = Cint(1)
 const _PROC_SPAWN_SETSIGMASK = Cshort(0x08)
-const _PROC_SPAWN_SETSID = Cshort(0x80)
+const _PROC_SPAWN_SETSID = Cshort(os_number_ex(:POSIX_SPAWN_SETSID))
 
 # ── admin ─────────────────────────────────────────────────────────────────────────────────────────
 
@@ -96,8 +95,10 @@ mutable struct p_stream
     fd0::Cint
     fd1::Cint
     cloexec::Bool
+    h0::Ptr{Cvoid}                      # Windows: the `HANDLE fd[2]`
+    h1::Ptr{Cvoid}
 end
-p_stream() = p_stream(0, std_std, ENC_UNKNOWN, Cint(-1), Cint(-1), false)
+p_stream() = p_stream(0, std_std, ENC_UNKNOWN, Cint(-1), Cint(-1), false, C_NULL, C_NULL)
 
 # PORT: process.c p_options
 # DIVERGES: the C strings are byte vectors closed by a NUL; `envbuf` is the vector of `Name=Value` entries and
@@ -114,13 +115,14 @@ mutable struct p_options{T}
     pipes::Int
     streams::Vector{p_stream}
     detached::Bool
-    window::Bool
+    window::Union{Nothing, Bool}        # `nothing`: MAYBE
     priority::Int
+    cmdline::Vector{UInt16}             # Windows: the command line, empty for NULL
 end
 function p_options{T}() where {T}
     return p_options{T}(
         nothing, UInt8[], Vector{UInt8}[], nothing, Vector{UInt8}[], nothing, 0, 0,
-        [p_stream(), p_stream(), p_stream()], false, false, 255
+        [p_stream(), p_stream(), p_stream()], false, nothing, 255, UInt16[]
     )
 end
 
@@ -134,18 +136,15 @@ end
 
 # PORT: process.c get_echars_arg_ex
 # DIVERGES: the two out-arguments are the result, a copy of the bytes; false is `nothing`.
+# SYNC: 11.1.0 (packages-clib ed3593e: a 0 code is the kernel's error)
 "The text of argument `i` of `from`, without a zero code, or `nothing` (process.c)."
 function get_echars_arg_ex(
     ld::PL_local_data{T}, i::Int, from::term_t, arg::term_t
 )::Union{Nothing, Vector{UInt8}} where {T}
     PL_get_arg(ld, i, from, arg) || return nothing
-    r = PL_get_nchars(ld, arg, UInt32(CVT_ATOMIC | CVT_EXCEPTION | REP_FN))
+    r = PL_get_chars(ld, arg, UInt32(CVT_ATOMIC | CVT_EXCEPTION | REP_FN))
     r === nothing && return nothing
-    if 0x00 in r[2]
-        PL_domain_error(ld, "text_non_zero_code", arg)
-        return nothing
-    end
-    return copy(r[2])
+    return copy(r)
 end
 
 # ORIGINAL (S13CPROC): the length of the name of an entry, the part before `=`.
@@ -171,6 +170,9 @@ end
 # ORIGINAL (S13CPROC): the C's `extern char **environ`.
 "A copy of the entries of the process environment."
 function _process_environ()::Vector{Vector{UInt8}}
+    @static if Sys.iswindows()                          # GetEnvironmentStringsW
+        return _win_environ()
+    end
     out = Vector{UInt8}[]
     e = unsafe_load(cglobal(:environ, Ptr{Ptr{UInt8}}))
     e == C_NULL && return out
@@ -343,6 +345,13 @@ function get_stream(
         PL_get_arg(ld, 1, t, stream.term) || return false
         s = PL_get_stream(ld, stream.term, which == 1 ? SIO_INPUT : SIO_OUTPUT)
         s === nothing && return false
+        @static if Sys.iswindows()
+            h = Swinhandle(s)
+            h == C_NULL && return PL_domain_error(ld, "file_stream", stream.term)
+            stream.type = std_stream
+            stream.h0 = stream.h1 = h
+            return true
+        end
         fd = _process_fileno(ld, s)                          # no release here (process.c)
         fd >= 0 || return PL_domain_error(ld, "file_stream", stream.term)
         stream.type = std_stream
@@ -407,6 +416,7 @@ function parse_options(
 end
 
 # PORT: process.c get_exe
+# SYNC: 11.1.0 (packages-clib ed3593e)
 "Take the program and its arguments from the compound `exe` (process.c)."
 function get_exe(ld::PL_local_data{T}, exe::term_t, info::p_options{T})::Bool where {T}
     arg = PL_new_term_ref(ld)
@@ -419,6 +429,12 @@ function get_exe(ld::PL_local_data{T}, exe::term_t, info::p_options{T})::Bool wh
     s === nothing && return false
     info.exe = vcat(s, 0x00)
     info.argv = Vector{UInt8}[info.exe]
+    @static if Sys.iswindows()
+        line = win_command_line(ld, exe, arity, _proc_units(info.exe))
+        line === nothing && return false
+        info.cmdline = line
+        return true
+    end
     for i in 1:arity
         PL_get_arg(ld, i, exe, arg) || return false
         a = PL_get_chars(ld, arg, UInt32(CVT_ATOMIC | CVT_EXCEPTION | REP_FN))
@@ -443,6 +459,8 @@ mutable struct process_context{T}
     open_mask::Int
     pipes::Vector{Cint}
     exe_name::T
+    handle::Ptr{Cvoid}                  # Windows: the process
+    console::Union{Nothing, IOSTREAM}   # Windows: the terminal whose console it holds
 end
 
 # PORT: process.c Sprocessfunctions as Sprocess_pipe
@@ -634,10 +652,68 @@ function unregister_process(pid::Cint)::Bool
     end
 end
 
+# PORT: process.c ctty_child
+# DIVERGES: the list is a vector (`ctty_children`), its mutex a lock.
+"""
+A child that made our terminal its own (see `adopt_ctty`) and the `PL_save_ctty` state to repair it with once it is gone. On BSD systems,
+MacOS among them, the terminal is revoked when such a child exits. Reaping it is our first chance to notice, and the caller is about to
+write to that terminal (process.c).
+"""
+struct ctty_child
+    pid::Cint
+    ctty::Vector{ctty_state}                            # from PL_save_ctty()
+end
+
+# PORT: process.c ctty_children
+# The children that have our terminal (a comment: a docstring would keep a second binding to the value).
+const ctty_children = ctty_child[]
+# PORT: process.c ctty_mutex
+# The lock of `ctty_children` (`CTTY_LOCK`); a comment, as above.
+const ctty_mutex = ReentrantLock()
+
+# PORT: process.c register_ctty_child
+"Remember that the child `pid` has our terminal, whose state is `ctty` (process.c)."
+function register_ctty_child(pid::Cint, ctty::Union{Nothing, Vector{ctty_state}})::Nothing
+    ctty === nothing && return nothing
+    lock(ctty_mutex)
+    try
+        pushfirst!(ctty_children, ctty_child(pid, ctty))
+    finally
+        unlock(ctty_mutex)
+    end
+    return nothing
+end
+
+# PORT: process.c process_reaped
+"Called after `waitpid` reported `pid` as gone: forget it, and repair the terminal it had (process.c)."
+function process_reaped(pid::Cint)::Nothing
+    ctty = nothing
+
+    unregister_process(pid)
+
+    lock(ctty_mutex)
+    try
+        i = findfirst(cc -> cc.pid == pid, ctty_children)
+        if i !== nothing
+            ctty = ctty_children[i].ctty
+            deleteat!(ctty_children, i)
+        end
+    finally
+        unlock(ctty_mutex)
+    end
+
+    ctty === nothing || PL_restore_ctty(ctty)
+    return nothing
+end
+
 # PORT: process.c create_pipes
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
 # DIVERGES: `pipe2` is used (no `pipe`/`fcntl` fallback).
 "Make the pipes of the `pipe(S)` streams (process.c)."
 function create_pipes(ld::PL_local_data{T}, info::p_options{T})::Bool where {T}
+    @static if Sys.iswindows()
+        return win_create_pipes(ld, PROCESS_WIN32, info)
+    end
     for i in 1:3
         s = info.streams[i]
         if s.term != 0 && s.type == std_pipe
@@ -663,11 +739,7 @@ function create_pipes(ld::PL_local_data{T}, info::p_options{T})::Bool where {T}
                 end
                 return PL_resource_error(ld, "open_files")
             end
-        elseif s.term != 0 && s.type == std_stream
-            # fcntl(s->fd[0], F_SETFD, FD_CLOEXEC)
-            r = @ccall fcntl(s.fd0::Cint, _PROC_F_SETFD::Cint; _PROC_FD_CLOEXEC::Cint)::Cint
-            r == 0 && (s.cloexec = true)
-        end
+        end                                             # std_stream: do not modify the user's fd
     end
     return true
 end
@@ -722,10 +794,13 @@ end
 function wait_for_pid(
     ld::PL_local_data{T}, pid::Cint, code::term_t, has_timeout::Bool, timeout::Float64
 )::Bool where {T}
+    @static if Sys.iswindows()
+        return win_wait_for_pid(ld, PROCESS_WIN32, Int(pid), code, has_timeout, timeout)
+    end
     if has_timeout && timeout == 0.0
         p2, status, err = _waitpid(pid, _PROC_WNOHANG)
         if p2 == pid
-            unregister_process(pid)
+            process_reaped(pid)
             return unify_exit_status(ld, code, status)
         end
         p2 == 0 && return PL_unify_atom(ld, code, mk_sym(T, :timeout))
@@ -734,7 +809,7 @@ function wait_for_pid(
     while true
         p2, status, err = _waitpid(pid, Cint(0), ld)
         if p2 == pid
-            unregister_process(pid)
+            process_reaped(pid)
             return unify_exit_status(ld, code, status)
         end
         if p2 == -1 && err == _PROC_EINTR
@@ -746,13 +821,13 @@ function wait_for_pid(
 end
 
 # PORT: process.c wait_success
-# DIVERGES: a `waitpid` failure other than EINTR raises as in `wait_for_pid`.
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
 "Wait for the child `pid`; a status other than `exit(0)` raises `process_error(Name, Status)` (process.c)."
 function wait_success(ld::PL_local_data{T}, name::T, pid::Cint)::Bool where {T}
     while true
         p2, status, err = _waitpid(pid, Cint(0), ld)
         if p2 == pid
-            unregister_process(pid)
+            process_reaped(pid)
             status & 0x7f == 0 && (status >> 8) & 0xff == 0 && return true
             code = PL_new_term_ref(ld)
             ex = PL_new_term_ref(ld)
@@ -779,6 +854,9 @@ end
 # DIVERGES: no `PL_free` (the garbage collector frees the context).
 "Wait for the child of `pc` (process.c)."
 function wait_for_process(ld::PL_local_data{T}, pc::process_context{T})::Bool where {T}
+    @static if Sys.iswindows()
+        return win_wait_for_process(ld, PROCESS_WIN32, pc)
+    end
     pc.magic = 0
     rc = wait_success(ld, pc.exe_name, pc.pid)
     PL_unregister_atom(ld, pc.exe_name)                         # PL_unregister_atom(pc->exe_name)
@@ -825,7 +903,9 @@ function process_parent_side(
     info.detached || register_process(_query_gd(ld), pid)
     in_, out, err = info.streams[1], info.streams[2], info.streams[3]
     if info.pipes > 0 && info.pid == 0
-        pc = process_context{T}(PROCESS_MAGIC, pid, 0, zeros(Cint, 3), info.exe_name::T)
+        pc = process_context{T}(
+            PROCESS_MAGIC, pid, 0, zeros(Cint, 3), info.exe_name::T, C_NULL, nothing
+        )
         PL_register_atom(ld, pc.exe_name)                       # PL_register_atom(pc->exe_name)
         if in_.type == std_pipe
             close_ok(in_.fd0)
@@ -907,6 +987,7 @@ function child_stdin_fd(ld::PL_local_data{T}, info::p_options{T})::Cint where {T
 end
 
 # PORT: process.c needs_ctty
+# Asked in the parent, also because we must then be ready to repair the terminal after the child is gone (see `process_reaped`).
 "Whether the child would have to adopt its terminal (process.c)."
 function needs_ctty(ld::PL_local_data{T}, info::p_options{T})::Bool where {T}
     info.detached && return false
@@ -940,37 +1021,62 @@ function _ttyname(fd::Cint)::Union{Nothing, Vector{UInt8}}
     return buf[1:(findfirst(==(0x00), buf)::Int)]
 end
 
-# ORIGINAL (S13CPROC): the `switch` on the type of one standard stream in the child of `do_create_process_fork`, as file
-# actions.
-"Add to the file actions `fa` what gives the child its descriptor `n` (0..2)."
+# PORT: process.c spawn_std_stream as _spawn_stream!
+# SYNC: 11.1.0. Here it is also the `switch` on the type of one standard stream in the child of `do_create_process_fork` (4).
+# DIVERGES: a descriptor that is at its target already gets an `adddup2` too, where upstream makes none: glibc's child then clears its
+# close-on-exec flag, which is what `dup_to` does in upstream's fork child (`fcntl(fd, F_SETFD, 0)`), so `dup_to` has no code.
+"Add to the file actions `fa` what gives the child its descriptor `n` (0..2); 0, or the error number (process.c `spawn_std_stream`)."
 function _spawn_stream!(
     ld::PL_local_data{T}, fa::Vector{UInt64}, p::p_stream, n::Int
-)::Nothing where {T}
+)::Cint where {T}
+    rc = Cint(0)
     if p.type == std_pipe || p.type == std_stream
         mine = n == 0 ? p.fd0 : p.fd1
         other = n == 0 ? p.fd1 : p.fd0
         # posix_spawn_file_actions_adddup2(&file_actions, info->streams[n].fd[..], n)
-        ccall((:posix_spawn_file_actions_adddup2, LIBC), Cint, (Ptr{UInt64}, Cint, Cint),
-            fa, mine, n)
-        if !p.cloexec
+        rc = ccall((:posix_spawn_file_actions_adddup2, LIBC), Cint,
+            (Ptr{UInt64}, Cint, Cint), fa, mine, n)
+        if rc == 0 && p.type == std_pipe && !p.cloexec
             # posix_spawn_file_actions_addclose(&file_actions, info->streams[n].fd[..])
-            ccall((:posix_spawn_file_actions_addclose, LIBC), Cint, (Ptr{UInt64}, Cint),
-                fa, other)
+            rc = ccall((:posix_spawn_file_actions_addclose, LIBC), Cint,
+                (Ptr{UInt64}, Cint), fa, other)
         end
     elseif p.type == std_null
         # posix_spawn_file_actions_addopen(&file_actions, n, "/dev/null", O_RDONLY|O_WRONLY, 0)
-        ccall((:posix_spawn_file_actions_addopen, LIBC), Cint,
+        rc = ccall((:posix_spawn_file_actions_addopen, LIBC), Cint,
             (Ptr{UInt64}, Cint, Cstring, Cint, Cuint),
             fa, n, "/dev/null", n == 0 ? _PROC_O_RDONLY : _PROC_O_WRONLY, 0)
     elseif p.type == std_std
         # int fd = Sfileno(Suser_input|Suser_output|Suser_error); dup2(fd, n)
         fd = _user_fileno(ld, n)
         if fd >= 0 && fd != n
-            ccall((:posix_spawn_file_actions_adddup2, LIBC), Cint,
+            rc = ccall((:posix_spawn_file_actions_adddup2, LIBC), Cint,
                 (Ptr{UInt64}, Cint, Cint), fa, fd, n)
         end
     end
-    return nothing
+    return rc
+end
+
+# ORIGINAL (SYNCV): the two loops over the streams, in the child of `do_create_process_fork` and in `do_create_process`.
+"Add to the file actions `fa` the child's three standard streams; then the descriptors of the user's streams are closed in it. 0, or the first error number."
+function _spawn_streams!(
+    ld::PL_local_data{T}, fa::Vector{UInt64}, info::p_options{T}
+)::Cint where {T}
+    for n in 0:2                                        # for(int i=0; rc == 0 && i<3; i++)
+        rc = _spawn_stream!(ld, fa, info.streams[n + 1], n)
+        rc == 0 || return rc
+    end
+    done = Cint[]
+    for p in info.streams                               # close user stream(S) fds
+        if p.type == std_stream && p.fd0 > 2 && !(p.fd0 in done)
+            push!(done, p.fd0)
+            # posix_spawn_file_actions_addclose(&file_actions, fd)
+            rc = ccall((:posix_spawn_file_actions_addclose, LIBC), Cint,
+                (Ptr{UInt64}, Cint), fa, p.fd0)
+            rc == 0 || return rc
+        end
+    end
+    return Cint(0)
 end
 
 # ORIGINAL (S13CPROC): a C `char **`: the pointers into `v`, closed by NULL.
@@ -1012,9 +1118,7 @@ function _failed_child(
     if cwd !== nothing && nodir != 0
         name, err = cwd, nodir                          # perror(info->cwd)
     else
-        for n in 0:2
-            _spawn_stream!(ld, fa, info.streams[n + 1], n)
-        end
+        _spawn_streams!(ld, fa, info)
     end
     argv = Vector{UInt8}[
         [codeunits("sh"); 0x00], [codeunits("-c"); 0x00],
@@ -1039,16 +1143,41 @@ function _failed_child(
     return Int(rc)
 end
 
+# PORT: process.c can_spawn
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
+# DIVERGES: the engine is an argument. (A child that is not detached needs PR_SET_PDEATHSIG, and so `fork`; a pipe that
+# has its target's descriptor already keeps close-on-exec with upstream's file actions, so it needs `fork` too.)
+"Does upstream start this child with `posix_spawn` (process.c)?"
+function can_spawn(ld::PL_local_data{T}, info::p_options{T})::Bool where {T}
+    if info.cwd !== nothing || needs_ctty(ld, info) || info.priority != 255 ||
+        create_process_method[] != PCREATE_SPAWN
+        return false
+    end
+    info.detached || return false                       # HAVE_PRCTL
+    for i in 0:2
+        s = info.streams[i + 1]
+        s.type == std_pipe && (i == 0 ? s.fd0 : s.fd1) == i && return false
+    end
+    return true
+end
+
 # PORT: process.c do_create_process
-# DIVERGES: (4) the branch without HAVE_POSIX_SPAWN.
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
+# DIVERGES: (4) `do_create_process_fork` is both; the method PCREATE_SPAWN tells it that upstream spawns.
 "Start the child and open the parent side (process.c)."
 function do_create_process(ld::PL_local_data{T}, info::p_options{T})::Bool where {T}
+    @static if Sys.iswindows()
+        return win_do_create_process(ld, PROCESS_WIN32, info)
+    end
     fire_and_forget(info) &&                            # needs the double fork
         return do_create_process_fork(ld, info, PCREATE_FORK)
-    return do_create_process_fork(ld, info, create_process_method[])
+    can_spawn(ld, info) && return do_create_process_fork(ld, info, PCREATE_SPAWN)
+    method = create_process_method[]
+    return do_create_process_fork(ld, info, method == PCREATE_SPAWN ? PCREATE_FORK : method)
 end
 
 # PORT: process.c do_create_process_fork
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
 # DIVERGES: (4), (5), (6), (7): `posix_spawn`, whatever the `method`; its result is the error number (upstream reads the
 # `errno` of `fork`). `priority(N)` has no effect, as in swipl 10.1.20: process.c does not include <sys/resource.h>, so
 # its `setpriority` is not compiled. The child's end of a pipe is closed in it (upstream leaves it a second descriptor).
@@ -1056,7 +1185,9 @@ end
 function do_create_process_fork(
     ld::PL_local_data{T}, info::p_options{T}, method::Int
 )::Bool where {T}
-    ctty = needs_ctty(ld, info) ? _ttyname(child_stdin_fd(ld, info)) : nothing
+    adopts = needs_ctty(ld, info)
+    ctty_saved = adopts ? PL_save_ctty(ld) : nothing    # void *ctty (SYNC: 11.1.0, packages-clib 999ab26)
+    ctty = adopts ? _ttyname(child_stdin_fd(ld, info)) : nothing
     fa = zeros(UInt64, 128)                             # posix_spawn_file_actions_t
     attr = zeros(UInt64, 128)                           # posix_spawnattr_t
     mask = zeros(UInt64, 16)                            # sigset_t
@@ -1074,9 +1205,7 @@ function do_create_process_fork(
         ccall((:posix_spawn_file_actions_addchdir_np, LIBC), Cint,
             (Ptr{UInt64}, Ptr{UInt8}), fa, cwd)
     end
-    for n in 0:2
-        _spawn_stream!(ld, fa, info.streams[n + 1], n)
-    end
+    arc = _spawn_streams!(ld, fa, info)                 # rc of upstream's file actions: not 0, no child is started
     ctty === nothing || adopt_ctty(fa, ctty)
     envp = info.envp
     env = envp === nothing ? Vector{UInt8}[] : Vector{UInt8}[vcat(e, 0x00) for e in envp]
@@ -1085,24 +1214,29 @@ function do_create_process_fork(
     pid = Ref{Cint}(0)
     # with no `env` option the child gets `environ` (DIVERGES (6))
     environ = unsafe_load(cglobal(:environ, Ptr{Ptr{UInt8}}))
-    rc = GC.@preserve argv exe_path env begin
-        av = _cstrings(argv)
-        ev = _cstrings(env)
-        GC.@preserve ev begin
-            envarg = envp === nothing ? environ : pointer(ev)
-            # posix_spawn(&pid, info->exe, &file_actions, &attr, info->argv, info->envp)
-            ccall((:posix_spawn, LIBC), Cint,
-                (Ref{Cint}, Ptr{UInt8}, Ptr{UInt64}, Ptr{UInt64}, Ptr{Ptr{UInt8}},
-                    Ptr{Ptr{UInt8}}),
-                pid, exe_path, fa, attr, av, envarg)
+    rc = if arc != 0
+        arc
+    else
+        GC.@preserve argv exe_path env begin
+            av = _cstrings(argv)
+            ev = _cstrings(env)
+            GC.@preserve ev begin
+                envarg = envp === nothing ? environ : pointer(ev)
+                # posix_spawn(&pid, info->exe, &file_actions, &attr, info->argv, info->envp)
+                ccall((:posix_spawn, LIBC), Cint,
+                    (Ref{Cint}, Ptr{UInt8}, Ptr{UInt64}, Ptr{UInt64}, Ptr{Ptr{UInt8}},
+                        Ptr{Ptr{UInt8}}),
+                    pid, exe_path, fa, attr, av, envarg)
+            end
         end
     end
-    if rc != 0 && rc != ENOMEM && rc != EAGAIN          # not fork(2)'s: chdir or execve failed
+    if method != PCREATE_SPAWN && rc != 0 && rc != ENOMEM && rc != EAGAIN && arc == 0    # not fork(2)'s: chdir or execve failed
         _failed_child(ld, info, Int(rc), attr, pid) == 0 && (rc = Cint(0))
     end
     ccall((:posix_spawn_file_actions_destroy, LIBC), Cint, (Ptr{UInt64},), fa)
     ccall((:posix_spawnattr_destroy, LIBC), Cint, (Ptr{UInt64},), attr)
     if rc == 0
+        register_ctty_child(pid[], ctty_saved)          # (fire_and_forget is detached: no terminal)
         if fire_and_forget(info)
             lock(_PROCESS_DETACHED_LOCK) do
                 push!(_PROCESS_DETACHED, pid[])
@@ -1113,6 +1247,7 @@ function do_create_process_fork(
     end
     exe = PL_new_term_ref(ld)
     PL_put_atom_chars(ld, exe, info.exe[1:(end - 1)])
+    PL_restore_ctty(ctty_saved)                         # just releases it
     return pl_error(ld, CLIB_ERR_ERRNO, Int(rc), "fork", "process", exe)
 end
 
@@ -1163,17 +1298,18 @@ function pl_process_create2_va(
 end
 
 # PORT: process.c get_pid
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
 # DIVERGES: the out-argument is the result; false is `nothing`.
 "The pid `pid` holds, or `nothing` with the error raised (process.c)."
 function get_pid(ld::PL_local_data{T}, pid::term_t)::Union{Nothing, Cint} where {T}
     n = PL_get_integer_ex(ld, pid)
     n === nothing && return nothing
     if !(typemin(Cint) <= n <= typemax(Cint))
-        PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :int))
+        int_range_error(ld, pid, mk_sym(T, :int), false)    # SYNC: 10.1.21
         return nothing
     end
-    if n < 0
-        PL_domain_error(ld, "not_less_than_zero", pid)
+    if n <= 0                                           # 0 and -1 are process groups
+        PL_domain_error(ld, "not_less_than_one", pid)
         return nothing
     end
     return Cint(n)
@@ -1257,6 +1393,9 @@ function pl_process_kill2_va(
     p === nothing && return FFALSE
     sig = PL_get_signum_ex(ld, signal)
     sig === nothing && return FFALSE
+    @static if Sys.iswindows()
+        return win_process_kill(ld, PROCESS_WIN32, Int(p)) ? FTRUE : FFALSE
+    end
     return process_kill_posix(ld, pid, p, sig) ? FTRUE : FFALSE
 end
 
@@ -1272,6 +1411,9 @@ function pl_process_group_kill2_va(
     p === nothing && return FFALSE
     sig = PL_get_signum_ex(ld, signal)
     sig === nothing && return FFALSE
+    @static if Sys.iswindows()
+        return win_process_group_kill(ld, PROCESS_WIN32, Int(p)) ? FTRUE : FFALSE
+    end
     return process_kill_posix(ld, pid, -p, sig) ? FTRUE : FFALSE
 end
 
@@ -1316,6 +1458,9 @@ const clib_process_extension = (
 function install_process(
     gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
 )::Nothing where {T}
+    @static if Sys.iswindows()
+        win_init(PROCESS_WIN32)
+    end
     for (k, e) in enumerate(clib_process_extension)
         bindForeign!(gd, ld, m, e.predicate_name, e.arity, _EXT_PROCESS_FIRST + k, e.flags)
     end

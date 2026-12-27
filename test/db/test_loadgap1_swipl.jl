@@ -216,6 +216,7 @@ end
     @test LK.PL_dlsym(h, "rand") != C_NULL
     @test LK.PL_dlsym(h, "lk_no_such_symbol") == C_NULL
     @test LK.PL_dlclose(h) == 0
+    @test LK.PL_dlsym(C_NULL, "malloc") != C_NULL               # RTLD_DEFAULT: the whole process
 end
 
 @testset "LOADGAP1 LK-ONLY: blocked_unload_shared_objects decides once, from VALGRIND_OPTS" begin

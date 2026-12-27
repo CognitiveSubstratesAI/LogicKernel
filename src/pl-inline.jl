@@ -1,9 +1,9 @@
-# UPSTREAM: swipl-devel src/pl-inline.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-incl.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-data.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-gvar.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-wam.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-vmi.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-inline.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-data.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-gvar.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-wam.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-vmi.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2008-2024, University of Amsterdam
 # COPYRIGHT: CWI, Amsterdam
@@ -14,8 +14,17 @@
 # and the binding primitives the unifier (src/pl-prims.jl) is built on: the trail's entries, `Mark`
 # and `Undo` (pl-incl.h macros) and `deRef` (a pl-data.h macro). They take the local data
 # explicitly, so they are defined here, after it (src/pl-global.jl), rather than in pl-incl.jl.
-# Transactions are not ported: where upstream asks "inside a transaction on a P_TRANSACT
-# predicate?", the answer here is always no.
+# Where upstream asks "inside a transaction on a P_TRANSACT predicate?", the forms with `tr` or `ld` answer it (`ld.transaction`).
+
+# No code, for the work is Julia's or the compiler's:
+#   - pl-inline.h `COMPARE_AND_SWAP_PTR`, `COMPARE_AND_SWAP_INT64`, `COMPARE_AND_SWAP_INT`, `COMPARE_AND_SWAP_SIZE`, `COMPARE_AND_SWAP_WORD`: the one
+#     atomic operation in a C type each. A field that needs it is `@atomic` (`@atomicreplace`), and a writer that holds a lock stores;
+#   - `__builtin_popcount`, `__builtin_saddll_overflow`, `__atomic_load_n` (`_MSC_VER`: a compiler without these builtins): `count_ones`,
+#     `Base.Checked.add_with_overflow` and `@atomic :acquire`; `POPCOUNT64` and `LSB64` are `count_ones` and `trailing_zeros`;
+#   - `struct bit_vector` with `sizeof_bitvector`, `init_bitvector`, `new_bitvector`, `free_bitvector`, `clear_bitvector`, `setall_bitvector`,
+#     `set_bit`, `clear_bit`, `true_bit` and `popcount_bitvector`: a `BitVector`, a `Vector{Bool}` or a set of indices where it is used;
+#   - pl-incl.h `copyWordsScalarUp`, `copyWordsScalarDown` and `clearWordsScalar`: loops over a few words that the C compiler must not turn into a
+#     call of memmove() or memset(). The cells are written by the loops of the instructions (src/pl-wam.jl).
 
 # PORT: pl-inline.h MSB
 "Index of the most significant set bit: `MSB(1) == 0`, `MSB(2) == 1` (pl-inline.h)."
@@ -79,6 +88,17 @@ end
     return r.first
 end
 
+# PORT: pl-inline.h COMPARE_AND_SWAP_UINT
+"Store `to` in the field `f` of `obj` if it still holds `from`; whether it did (pl-inline.h)."
+@inline function COMPARE_AND_SWAP_UINT(obj, f::Val, from::UInt32, to::UInt32)::Bool
+    GC.@preserve obj begin
+        r = Base.unsafe_replace!(
+            _field_ptr(obj, f), from, to, :sequentially_consistent, :sequentially_consistent
+        )
+    end
+    return r.success
+end
+
 # PORT: pl-inline.h COMPARE_AND_SWAP_UINT64
 "Store `to` in the field `f` of `obj` if it still holds `from`; whether it did (pl-inline.h)."
 @inline function COMPARE_AND_SWAP_UINT64(obj, f::Val, from::UInt64, to::UInt64)::Bool
@@ -96,6 +116,17 @@ end
 @inline COMPARE_AND_SWAP_ATOM(obj, f::Val, from::word, to::word)::Bool =
     COMPARE_AND_SWAP_UINT64(obj, f, from, to)
 
+# PORT: pl-inline.h LOAD_SEQ_CST
+# DIVERGES (representation only): `var` is the integer field `f` of `obj`, a plain field (see above). A field declared `@atomic` is read by
+# `@atomic obj.f`, which is this load.
+"The value of the field `f` of `obj`, by a sequentially consistent load: no later read moves before it (pl-inline.h)."
+@inline function LOAD_SEQ_CST(obj, f::Val)
+    GC.@preserve obj begin
+        v = unsafe_load(_field_ptr(obj, f), :sequentially_consistent)
+    end
+    return v
+end
+
 # PORT: pl-inline.h MEMORY_ACQUIRE
 "No read or write after this call moves before a read that precedes it (pl-inline.h: `__atomic_thread_fence(__ATOMIC_ACQUIRE)`)."
 @inline MEMORY_ACQUIRE()::Nothing = Core.Intrinsics.atomic_fence(:acquire)
@@ -103,6 +134,17 @@ end
 # PORT: pl-inline.h MEMORY_RELEASE
 "No read or write before this call moves after a write that follows it (pl-inline.h: `__atomic_thread_fence(__ATOMIC_RELEASE)`)."
 @inline MEMORY_RELEASE()::Nothing = Core.Intrinsics.atomic_fence(:release)
+
+# PORT: pl-inline.h STORE_RELEASE
+# SYNC: 11.1.0 128d85acd
+# DIVERGES (representation only): `lv` is the field `f` of `obj`, a plain field, so this is upstream's second form (the fence, then the
+# store), the one it uses where the compiler has no `__atomic_store_n`.
+"Store `v` in the field `f` of `obj` after all earlier stores are visible: for publishing a structure to threads that read it unlocked (pl-inline.h)."
+@inline function STORE_RELEASE(obj, ::Val{f}, v)::Nothing where {f}
+    MEMORY_RELEASE()
+    setfield!(obj, f, v)
+    return nothing
+end
 
 # PORT: pl-inline.h consPtr
 # DIVERGES: `p` is a 1-based POSITION in the stack the storage bits of `ts` name (`STG_GLOBAL` the
@@ -158,13 +200,13 @@ end
 # search holds both in its `index_context`). The form without `tr` (and so without a transaction) is for the callers that have no local data
 # (the first-clause search of pl-proc.jl, pl-supervisor.jl, pl-wrap.jl): inside a transaction they see the global generations only.
 # `rgen` is GEN_INVALID (0) outside a reload, and then the two tests are skipped: the kernel's generations start at 0, where upstream's start at 1, so a clause of generation 0 must not match.
-# DIVERGES (representation; owner LB6b, the step that wires clause reclamation and `endReconsult`): the `rgen != GEN_INVALID` guard is this port's, upstream has none; LB6b revisits it
-# when generations start at 1 or when reclamation makes a clause of generation 0 reachable.
+# DIVERGES (representation): the `rgen != GEN_INVALID` guard is this port's, upstream has none.
 "True when clause `cl` is visible in generation `gen`, with `rgen` the generation being reloaded and `tr` the transaction state (pl-inline.h)."
 function visibleClause(
     cl::Clause{T}, gen::gen_t, rgen::gen_t, tr::Union{Nothing, ld_transaction{T}}
 )::Bool where {T}
     c = cl.generation_created
+    MEMORY_ACQUIRE()
     e = cl.generation_erased
     if rgen != GEN_INVALID
         if e == rgen
@@ -283,7 +325,7 @@ end
 
 # PORT: pl-inline.h setGenerationFrame
 # DIVERGES: two forms. On a frame (`fr`, an index), upstream's: the frame's `generation` becomes the
-# current global generation. Without one — `retract/1`, which has no frame until V9 makes it a
+# current global generation. Without one — `retract/1`, which has no frame of its own as a
 # foreign predicate — the generation is returned for the caller to run in. No transactions, so never
 # the transaction's generation (`P_TRANSACT`, inl:749-752). TX1c: the form with `ld` and `def` (retract/1) and the form on a frame
 # read the transaction's generation as upstream's (pl-inline.h:746-760); the form with `gd` and `def` alone is the global one.
@@ -453,12 +495,18 @@ end
 
 # ORIGINAL: upstream's holder has the atom_t and calls `PL_register_atom` on it. Here the holder has the symbol: the lookup of a text
 # atom takes a reference (`lookupBlob`), which IS the holder's; a blob's word is its handle, found without a lookup, so it is registered.
+# A local atom becomes shared: without an engine by the lookup itself, with the engine `ld` after it, which counts it out of the live local atoms of
+# `ld` (`promoted_atom`).
 "The atom word of the symbol `v`, with one reference on the atom for the caller to keep (`PL_register_atom`)."
 function _registered_atom_word!(
-    atoms::atoms_t, syms::atom_symbols{T}, v::T
-)::word where {T}
-    w = _atom_word!(atoms, syms, v)
-    has_blob_handle(v) && PL_register_atom(atoms, w)
+    atoms::atoms_t, syms::atom_symbols{T}, v::T, ld::L=nothing
+)::word where {T, L}
+    w = _atom_word!(atoms, syms, v, ld)
+    if has_blob_handle(v)
+        PL_register_atom(atoms, w, ld)
+    elseif ld !== nothing
+        promoteAtomIfLocal(atoms, w, ld)                    # a lookup by the owner does not promote, `PL_register_atom` does
+    end
     return w
 end
 
@@ -537,6 +585,36 @@ function _atom_word!(ld::PL_local_data{T}, v::T)::word where {T}
     return w
 end
 
+# ORIGINAL (S13PIN7, 11.1.0): `_atom_word!` where upstream's atom comes from `textToLocalAtom` (pl-text.c `unify_text`, pl-read.c `get_token`): a text
+# that has no atom yet gets one that is local to `ld`. The word goes into the word cache, where the writer of the cell finds it. What makes that safe
+# for other engines: one that wants the same text finds the atom by a lookup, which promotes it (`bump_local_references`), and so does every
+# registration (records, clauses, functors, flags). A sweep that frees the atom empties its symbol and this cache (`_forget_local_atom!`).
+"As `_atom_word!`, but an atom made here is local to the engine `ld`; the word may only go where the sweep of `ld` finds it."
+function _local_atom_word!(ld::PL_local_data{T}, v::T)::word where {T}
+    (has_blob_handle(v) || is_nil(v) || is_reserved_symbol(v)) && return _atom_word!(ld, v)
+    atoms = ld.atoms
+    ld.atom_words_generation == (@atomic atoms.freed_generation) || _forget_atom_words!(ld)
+    k = sym_key(v)
+    haskey(ld.atom_words, k) && return _atom_word!(ld, v)
+    s = sym_text(v)
+    w = textToLocalAtom(
+        ld, PL_chars_t(Vector{UInt8}(codeunits(s)), length(s), ENC_UTF8, false)
+    )
+    @assert w != 0
+    i = indexAtom(w)
+    atomSymbol(ld.atom_symbols, i) === nothing && setAtomSymbol!(ld.atom_symbols, i, v)
+    PL_unregister_atom(atoms, w, ld)                        # the reference of textToLocalAtom()
+    ld.atom_words[k] = w
+    return w
+end
+
+# ORIGINAL (S13PIN7): `_local_atom_word!` for a caller that goes on with the symbol.
+"The symbol `v`, after its atom was made local to the engine `ld` if there was none."
+function _local_atom!(ld::PL_local_data{T}, v::T)::T where {T}
+    _local_atom_word!(ld, v)
+    return v
+end
+
 # ORIGINAL: see `_atom_word!` above.
 "Empty the word cache of the engine `ld`: atoms were freed since it was filled."
 @noinline function _forget_atom_words!(ld::PL_local_data)::Nothing
@@ -583,6 +661,12 @@ end
 # sees one integer type; representation only: an `Int32` payload in range reads back as `Int64`).
 "The tagged-integer word of `v` when it is an integer in the tagged range (and `T` holds `Int64`), else 0."
 @inline function _tagged_int_word(::Type{T}, v::T)::word where {T}
+    # a pointer integer is `consPtrInt(address)` for every term type (pl-data.h); one that does not fit
+    # the tagged word is no pointer the engine can hold (PL_put_pointer raises) and stays a value word
+    if number_kind(v) === NUM_INTEGER && is_pointer_integer(v)
+        a = int64_value(v)
+        PLMINTAGGEDINT <= a <= PLMAXTAGGEDINT && return consPtrInt(a)
+    end
     _holds_payload(T, Int64) || return word(0)
     (number_kind(v) === NUM_INTEGER && integer_is_int64(v)) || return word(0)
     i = int64_value(v)
@@ -618,6 +702,7 @@ end
 # (unification, compare, the index, arithmetic, the VM's constants) never ask.
 "The value term of `w`: a tagged integer (`mk_gnd(T, valInt(w))`), a value-table entry, or a slot's side value (a side word, f3-1)."
 @inline function _value_term(ld::PL_local_data{T}, w::word)::T where {T}
+    isPtrInt(w) && return mk_pointer(T, valInt(w))
     isTaggedIntW(w) && return mk_gnd(T, valInt(w))
     return _indirect_value(ld, w)
 end
@@ -716,7 +801,7 @@ function _import_layout!(
     off = _import_offset(u)
     n = nchildren(u) - off
     name = off == 1 ? _atom_word!(ld, child(u, 1)) : ld.atom_dexpr
-    p = _alloc_compound!(ld, lookupFunctorDef(ld.functors, name, n), n)
+    p = _alloc_compound!(ld, lookupVolatileFunctor(ld, name, n), n)     # (only the new cells keep it: SYNC 10.1.21 8783a5bd8)
     push!(todo, (u, p))
     return consPtr(p, TAG_COMPOUND | STG_GLOBAL)
 end
@@ -812,7 +897,7 @@ end
 # `shift_status.trail_shifts` (pl-gc.c:5467-5473 at 18168e62). Here the trail is a Julia vector with no capacity of its own, so its
 # size is MODELLED (`ld.trail_size`, TRAIL_INITIAL at `allocStacks!`): only so the counter ticks and the trail-growth loops that
 # wait for it (test_gc_frames' tshift rows) end. One compare on the binding path; the growth is out of line.
-# No `enterGC` around the vector's growth: no other thread reads a trail (`markAtomsOnStacks` and `markPredicatesInEnvironments` do not).
+# No `enterGC` around the vector's growth: only its own thread reads a trail; what other threads scan (`markAtomsOnStacks`, `markPredicatesInEnvironments`) is not the trail.
 "Push entry `e` onto the trail; past the modelled trail size the trail is counted as shifted (`_growTrail!`)."
 @inline function _trail_push!(ld::PL_local_data, e::UInt64)::Nothing
     push!(ld.trail, e)                                  # (tTop++)->address = e
@@ -1123,7 +1208,7 @@ function _put_layout!(
     off = _import_offset(u)
     n = nchildren(u) - off
     name = off == 1 ? _atom_word!(ld, child(u, 1)) : ld.atom_dexpr
-    p = _alloc_compound!(ld, lookupFunctorDef(ld.functors, name, n), n)
+    p = _alloc_compound!(ld, lookupVolatileFunctor(ld, name, n), n)     # (as `_import_layout!`)
     w = consPtr(p, TAG_COMPOUND | STG_GLOBAL)
     done[u] = w
     push!(stack, (u, p, 1))
@@ -1178,7 +1263,7 @@ end
 # integer its word, and an indirect (a value-table word, asserted since AV1; a `SLOT_VALUE`) its word, shared — or, into
 # a slot older than the innermost foreign frame, its value into `to`'s side entry (`_slot_store!`,
 # audit D-0024). An unbound variable in slot `from` is globalised first (S13LV1): upstream asserts a global
-# cell here (`p < lBase`) and its callers globalise (pl-vmi.c bvar_cont), so no reference made here names a slot.
+# cell here (`p < lBase`) and its callers globalise (pl-vmi.c bvar_globalise), so no reference made here names a slot.
 # A reference to a slot (`makeRefLok`: `term_variables`, `protect_var`) is followed to that slot first, as `deRef` does (S13LVFOL).
 "Store in slot `to` what slot `from` refers to, dereferenced (pl-inline.h `*to = linkValI(from)`)."
 function _slot_link!(ld::PL_local_data{T}, to::Int, from::Int)::Nothing where {T}
@@ -1317,8 +1402,8 @@ end
 
 # PORT: pl-inline.h register_attvar
 # DIVERGES: `gp` is a global POSITION and the chain's head `ld.attvar_attvars` one too, 0 for
-# upstream's NULL (no cell lies at position 0). Its callers, `link_attvar` and `alloc_attvar`
-# (pl-attvar.c), wait for AV2; until then only the white-box tests call it.
+# upstream's NULL (no cell lies at position 0). Its callers, `link_attvar` and `alloc_attvar`,
+# are in src/pl-attvar.jl.
 "Make the cell at global position `gp` the newest link of the attributed variables' chain (pl-inline.h)."
 @inline function register_attvar(ld::PL_local_data, gp::Int)::Nothing
     if ld.attvar_attvars != 0                       # if ( LD->attvar.attvars )
@@ -1416,7 +1501,7 @@ end
 # region, returning at once, when a value reaches above `target` — or above the mark of an open foreign
 # frame, which a later `Undo!` to that mark would otherwise cut through with the bar at 0 (all but frame 1,
 # the one `emptyStacks` opens at global position 0 (pl-setup.c:1544), which nothing undoes). Every value
-# at or below both: the region is released as above. The full collector comes with G1 (owner G1).
+# at or below both: the region is released as above. The full collector is `garbageCollect` (src/pl-gcdriver.jl).
 "Release the frozen region after the outermost query ended, its mark `m` (`close`: lower `gTop` to `m.globaltop`)."
 function _release_frozen!(ld::PL_local_data, m::mark, close::Bool)::Nothing
     target = m.globaltop
@@ -1453,6 +1538,7 @@ function _release_frozen!(ld::PL_local_data, m::mark, close::Bool)::Nothing
     if close && ld.gTop > target
         reclaim_attvars(ld, target)                 # (the attvar chain with it, as Undo!: AV1)
         ld.gTop = target                            # what Undo!'s max(frozen_bar, …) kept
+        ld.gen_bar > target && (ld.gen_bar = target)    # (the old generation with it, as Undo!)
         _truncate_vtable!(ld)
     end
     return nothing
@@ -1467,6 +1553,7 @@ NoMark()::mark = mark(NOT_A_MARK, 0, 0)
 isRealMark(m::mark)::Bool = m.trailtop != NOT_A_MARK
 
 # PORT: pl-wam.c __do_undo as Undo!
+# SYNC: 10.1.21 25ebf765d
 # DIVERGES: `Undo!` is also what upstream's `Undo` macro names (pl-incl.h; pl-wam.c makes it `__do_undo`). Since L1b stage D
 # it is the body WITH O_DESTRUCTIVE_ASSIGNMENT: newest first, an address entry resets its cell, a value entry steps down to its address entry and restores the old value saved on the global stack
 # (`*tt->address = trailVal(p)`; `TrailAssignment!` pushes them since group F). Since TX1e a value entry for the FIRST global cell
@@ -1493,6 +1580,7 @@ function Undo!(ld::PL_local_data, m::mark)::Nothing
     ngtop = max(ld.frozen_bar, m.globaltop)     # Word ngtop = max(LD->frozen_bar, m->globaltop.as_ptr)
     reclaim_attvars(ld, ngtop)                  # reclaim_attvars(ngtop) (AV1)
     ld.gTop = ngtop                             # gTop = ngtop
+    ld.gen_bar > ngtop && (ld.gen_bar = ngtop)  # if ( LD->gen_bar > ngtop ) LD->gen_bar = ngtop (V10.1.21)
     _truncate_vtable!(ld)                       # (the value table follows it: L1b stage C2)
     return nothing
 end

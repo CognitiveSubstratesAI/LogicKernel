@@ -47,7 +47,8 @@ test_memfile :-
                 mf_update,
                 mf_atom,
                 mf_position,
-                mf_encoding
+                mf_encoding,
+                mf_gap
               ]).
 
 
@@ -154,6 +155,9 @@ test(simple, Atom == Atom2) :-
 test(wide, Atom == Atom2) :-
     atom_codes(Atom, [97,98,1080,1081]),
     rd_atom(Atom, Atom2).
+test(blob, error(type_error(atom, _))) :-
+    new_memory_file(MF),
+    atom_to_memory_file(MF, _).
 
 :- end_tests(mf_atom).
 
@@ -202,8 +206,45 @@ test(end_no_nl, cleanup(free_memory_file(MF))) :-
     memory_file_line_position(MF, Line, LinePos, 3),
     assertion(Line:LinePos == 1:3).
 
+test(latin_1_line, Offset == 2) :-
+    atom_to_memory_file('a\nbb\nc', MF),
+    memory_file_line_position(MF, 2, 0, Offset).
+test(latin_1_line, LP == 2:1) :-
+    atom_to_memory_file('a\nbb\nc', MF),
+    memory_file_line_position(MF, L, P, 3),
+    LP = L:P.
+test(wide_line, Offset == 2) :-
+    atom_codes(A, [0'a, 0'\n, 1080, 1081, 0'\n, 0'c]),
+    atom_to_memory_file(A, MF),
+    memory_file_line_position(MF, 2, 0, Offset).
+test(seek_eof, Pos == 4) :-
+    mf_format(MF, write, '123456', []),
+    open_memory_file(MF, read, In),
+    seek(In, -2, eof, Pos),
+    close(In),
+    free_memory_file(MF).
 
 :- end_tests(mf_position).
+
+:- begin_tests(mf_gap).
+
+test(substring_after_gap, S == "xxxxxxxxxx") :-
+    new_memory_file(MF),
+    open_memory_file(MF, write, Out),
+    forall(between(1, 1000, _), put_char(Out, x)),
+    close(Out),
+    insert_memory_file(MF, 300, "SECRET-PASSWORD"),
+    delete_memory_file(MF, 300, 15),
+    memory_file_substring(MF, 585, 10, _, S),
+    free_memory_file(MF).
+test(free_open, error(existence_error(stream, Out))) :-
+    new_memory_file(MF),
+    open_memory_file(MF, write, Out),
+    format(Out, hello, []),
+    free_memory_file(MF),
+    format(Out, world, []).
+
+:- end_tests(mf_gap).
 
 :- begin_tests(mf_encoding).
 
@@ -227,6 +268,45 @@ test(enc2) :-
     size_memory_file(MF, Size, octet),
     phrase(utf8_codes(String), Codes),
     assertion(length(Codes, Size)).
+test(invalid_utf8, Len == 60000) :-     % E2 82 is an incomplete sequence
+    new_memory_file(MF),
+    setup_call_cleanup(
+        open_memory_file(MF, write, Out, [encoding(octet)]),
+        forall(between(1, 20000, _),
+               maplist(put_byte(Out), [0xE2, 0x82, 0x61])),
+        close(Out)),
+    memory_file_to_codes(MF, Codes, utf8),
+    free_memory_file(MF),
+    length(Codes, Len).
+
+%   Offsets in a UTF-8 memory file count the characters as decoding
+%   does.  The overlong C0 AF is two characters, the surrogate ED A0 80
+%   one.
+
+invalid_utf8_mf(MF) :-
+    new_memory_file(MF),
+    setup_call_cleanup(
+        open_memory_file(MF, write, Out, [encoding(utf8)]),
+        ( set_stream(Out, encoding(octet)),
+          maplist(put_byte(Out), [0'a, 0xC0, 0xAF, 0'b, 0xED, 0xA0, 0x80, 0'c])
+        ),
+        close(Out)).
+
+test(invalid_utf8_offsets,
+     [ Codes == [0'a, 0xC0, 0'X, 0xAF, 0'b, 0xFFFD, 0'c] ]) :-
+    invalid_utf8_mf(MF),
+    insert_memory_file(MF, 2, "X"),
+    memory_file_to_codes(MF, Codes),
+    free_memory_file(MF).
+test(invalid_utf8_end, Size == 6) :-
+    invalid_utf8_mf(MF),
+    size_memory_file(MF, Size),
+    insert_memory_file(MF, Size, "X"),
+    free_memory_file(MF).
+test(invalid_utf8_substring, [Sub, After] == ["\u00AF", 3]) :-
+    invalid_utf8_mf(MF),
+    memory_file_substring(MF, 2, 1, After, Sub),
+    free_memory_file(MF).
 
 :- end_tests(mf_encoding).
 

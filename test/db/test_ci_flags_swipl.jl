@@ -155,12 +155,12 @@ const _CF_PINNED = [
     "t_cf15 c[116,95,99,102,49,53]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[102,108,111,97,116],nil)))",
     "t_cf16 c[116,95,99,102,49,54]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[105,110,116,101,103,101,114],f1.0)))",
     "t_cf17 c[116,95,99,102,49,55]/1(i-3)",
-    "t_cf18 c[116,95,99,102,49,56]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(a[105,110,116])))",
-    "t_cf19 c[116,95,99,102,49,57]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(a[105,110,116])))",
-    "t_cf20 c[116,95,99,102,50,48]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(a[105,110,116])))",
+    "t_cf18 c[116,95,99,102,49,56]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(c[105,110,116]/1(i3000000000))))",
+    "t_cf19 c[116,95,99,102,49,57]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(c[105,110,116]/1(i-3000000000))))",
+    "t_cf20 c[116,95,99,102,50,48]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(c[105,110,116]/1(i100000000000000000000))))",
     "t_cf21 c[116,95,99,102,50,49]/1(i-3)",
     "t_cf22 c[116,95,99,102,50,50]/1(i2147483647)",
-    "t_cf23 c[116,95,99,102,50,51]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(a[105,110,116])))",
+    "t_cf23 c[116,95,99,102,50,51]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(c[105,110,116]/1(i2147483648))))",
     "t_cf24 c[116,95,99,102,50,52]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[105,110,116,101,103,101,114],a[97,98,99])))",
     "t_cf25 c[116,95,99,102,50,53]/1(c[114,97,105,115,101,100]/1(a[105,110,115,116,97,110,116,105,97,116,105,111,110,95,101,114,114,111,114]))",
     "t_cf26 c[116,95,99,102,50,54]/1(i2147483647)",
@@ -260,9 +260,13 @@ function _cf_indexed(gd, name::String)::Vector{Int}
     return Int[Int(ci.args[1]) for ci in cip if ci !== nothing && !LK.ISDEADCI(ci)]
 end
 
-# LK-ONLY: what swipl's `predicate_property(P, indexed(L))` reports for the same calls (the pin's swipl, one run):
+# LK-ONLY: what swipl's `predicate_property(P, indexed(L))` reports for the same calls (swipl 11.1.0, one run):
 #   a (30 clauses, call a(_,3))                               hash on argument 2
-#   b (30 clauses, call b(_,3), ci_max_var_fraction = -1.0)   none
+#   b (30 clauses, call b(_,3), ci_max_var_fraction = -1.0)   hash on argument 2 (10.1.20: none; no clause has a variable there)
+#   c (30 clauses, 4 with a variable, call c(_,3))            none
+#   d (as c, ci_max_var_fraction = 1.0)                       hash on argument 2
+#   e (30 clauses, 1 with a variable, fraction = -1.0)        hash on argument 2 (the variables take no more than the clauses)
+#   h (30 clauses, 2 with a variable, fraction = 0.0)         none
 #   f (5 clauses, call f(3,_))                                none
 #   g (5 clauses, call g(3,_), ci_min_clauses = 2)            hash on argument 1
 @testset "LK-ONLY: the ci_* flags decide which indexes a call creates" begin
@@ -271,6 +275,13 @@ end
         path,
         "mk(P, N) :- between(1, N, I), G =.. [P, I, I], assertz(G), fail.\n" *
         "mk(_, _).\n" *
+        "vr(P, N) :- between(1, N, I), G =.. [P, I, _], assertz(G), fail.\n" *
+        "vr(_, _).\n" *
+        "fr(F, G) :- set_prolog_flag(ci_max_var_fraction, F), call(G), set_prolog_flag(ci_max_var_fraction, 0.1).\n" *
+        "w_c(R) :- mk(c, 30), vr(c, 4), findall(x, c(_, 3), _), R = ok.\n" *
+        "w_d(R) :- fr(1.0, (mk(d, 30), vr(d, 4), findall(x, d(_, 3), _))), R = ok.\n" *
+        "w_e(R) :- fr(-1.0, (mk(e, 30), vr(e, 1), findall(x, e(_, 3), _))), R = ok.\n" *
+        "w_h(R) :- fr(0.0, (mk(h, 30), vr(h, 2), findall(x, h(_, 3), _))), R = ok.\n" *
         "w_a(R) :- mk(a, 30), findall(x, a(_, 3), _), R = ok.\n" *
         "w_b(R) :- set_prolog_flag(ci_max_var_fraction, -1.0), mk(b, 30), findall(x, b(_, 3), _),\n" *
         "    set_prolog_flag(ci_max_var_fraction, 0.1), R = ok.\n" *
@@ -283,11 +294,15 @@ end
     st, _ = LK.load_file!(gd, ld, path)
     @test st === :ok
     ok = "a" * _cf_codes("ok") * ")"
-    for name in ("a", "b", "f", "g")
+    for name in ("a", "b", "c", "d", "e", "h", "f", "g")
         @test endswith(_cf_query(gd, ld, "w_$name"), ok)
     end
     @test _cf_indexed(gd, "a") == [2]
-    @test _cf_indexed(gd, "b") == Int[]
+    @test _cf_indexed(gd, "b") == [2]
+    @test _cf_indexed(gd, "c") == Int[]
+    @test _cf_indexed(gd, "d") == [2]
+    @test _cf_indexed(gd, "e") == [2]
+    @test _cf_indexed(gd, "h") == Int[]
     @test _cf_indexed(gd, "f") == Int[]
     @test _cf_indexed(gd, "g") == [1]
 end

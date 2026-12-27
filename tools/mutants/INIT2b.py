@@ -122,11 +122,11 @@ MUTANTS = [
       "        _halt_exit!(gd, 128 + 6)                        # abort()\n        return nothing\n",
       "        _halt_exit!(gd, 128 + 9)\n        return nothing\n"),
     m("INIT2b-B4 the fatal report has another opening (KILL 'vfatalError, fatalError': ^[FATAL ERROR: at)",
-      "_init_Serror!(ld, string(\"[FATAL ERROR: at \", _init_ctime(),", "_init_Serror!(ld, string(\"[FATAL: at \", _init_ctime(),"),
+      "text = string(\"[FATAL ERROR: at \", _init_ctime(),", "text = string(\"[FATAL: at \", _init_ctime(),"),
     m("INIT2b-B5 the fatal report has no tab before the message (KILL 'vfatalError, fatalError': \\n\\tboom])",
-      "\"\\n\\t\", msg, \"]\\n\"", "\"\\n\", msg, \"]\\n\""),
+      "\"\\n\\t\", msg, \"]\")\n    @static", "\"\\n\", msg, \"]\")\n    @static"),
     m("INIT2b-B6 the fatal report has no closing line end (KILL 'vfatalError, fatalError': ...]\\n$)",
-      "\"\\n\\t\", msg, \"]\\n\"", "\"\\n\\t\", msg, \"]\""),
+      "_init_Serror!(ld, string(text, \"\\n\"))", "_init_Serror!(ld, text)"),
     m("INIT2b-B7 vfatalError does not end the process (KILL 'vfatalError, fatalError': halt_exited == [134])",
       "\n    PL_abort_process(gd, ld)\n    return nothing\nend\n\n# PORT: pl-init.c vsysError", "\n    return nothing\nend\n\n# PORT: pl-init.c vsysError"),
     # ---- INIT2b: vsysError, sysError, PL_system_error, PL_api_error ----
@@ -159,10 +159,10 @@ MUTANTS = [
          "    if home === nothing\n"
          "        fatalError(gd, ld, string(\"Could not find system resources at \""),
     m("INIT2b-D2 the no-home line has another text (KILL 'fatalNoResources': out == the FATAL line)",
-      "_init_Serror!(ld, \"FATAL: could not find SWI-Prolog home\\n\")", "_init_Serror!(ld, \"FATAL: no SWI-Prolog home\\n\")"),
+      "_qlf_Sdprintf!(ld, \"FATAL: could not find SWI-Prolog home\\n\")", "_qlf_Sdprintf!(ld, \"FATAL: no SWI-Prolog home\\n\")"),
     m("INIT2b-D3 the no-home case ends with status 0 (KILL 'fatalNoResources': halt_exited == [1])",
-      "        _init_Serror!(ld, \"FATAL: could not find SWI-Prolog home\\n\")\n"
-         "        _halt_exit!(gd, 1)                              # exit(1)\n", "        _init_Serror!(ld, \"FATAL: could not find SWI-Prolog home\\n\")\n"
+      "abi_version(); plhome=_plhome())\n"
+         "        _halt_exit!(gd, 1)                              # exit(1)\n", "abi_version(); plhome=_plhome())\n"
          "        _halt_exit!(gd, 0)                              # exit(1)\n"),
     m("INIT2b-D4 the named-home report has another text (KILL 'fatalNoResources': Could not find system resources at /x/home)",
       "\"Could not find system resources at \"", "\"Could not find resources at \""),

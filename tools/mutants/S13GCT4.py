@@ -10,13 +10,12 @@ TARGETS = [T, N]
 I = "src/pl-index.jl"
 S = "src/pl-supervisor.jl"
 
-_CATCH = '''    catch
-        if ci.incomplete
-            ci.invalid = true
+_CATCH = '''        filled || (ci.invalid = true)
+        done_index_fill!(gd, def)
+        if !filled
+            retireIndex!(gd, def, clist, ci)
             completed_index!(gd, ci)
-            deleteIndex!(ctx.predicate, clist, ci, gd)
         end
-        rethrow()
 '''
 _DONE = '''        ci.incomplete = false
         notify(ts.index_cond)                           # pthread_cond_broadcast()
@@ -44,9 +43,9 @@ MUTANTS = [
     dict(id="S13GCT4-F1 a filling that throws wakes nobody (KILL the error row)", file=I, targets=[T],
          old=_CATCH, new=_CATCH.replace("            completed_index!(gd, ci)\n", "")),
     dict(id="S13GCT4-F2 a filling that throws leaves the index valid (KILL the error row)", file=I, targets=[T],
-         old=_CATCH, new=_CATCH.replace("            ci.invalid = true\n", "")),
+         old=_CATCH, new=_CATCH.replace("        filled || (ci.invalid = true)\n", "")),
     dict(id="S13GCT4-F3 a filling that throws leaves the index in the list (KILL the error row)", file=I, targets=[T],
-         old=_CATCH, new=_CATCH.replace("            deleteIndex!(ctx.predicate, clist, ci, gd)\n", "")),
+         old=_CATCH, new=_CATCH.replace("            retireIndex!(gd, def, clist, ci)\n", "")),
     dict(id="S13GCT4-S1 a wrapped supervisor is made again at every call (KILL the one closure row)", file=S, targets=[T],
          old="        if codes[1] == S_VIRGIN\n            codes, crefs = createSupervisor(gd, c.predicate)\n",
          new="        if true\n            codes, crefs = createSupervisor(gd, c.predicate)\n"),

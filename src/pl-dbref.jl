@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-dbref.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-dbref.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-dbref.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-dbref.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2010-2019, VU University Amsterdam
 # COPYRIGHT: CWI, Amsterdam
@@ -21,8 +21,7 @@
 # atom lives; `release_clause_blob` empties the slot and forgets the number, which is not given out again. Two clause references compare in the standard
 # order by creation of the BLOB (BLOB's known difference, D-0200: upstream's order is the address).
 # The written form `<clause>(0x…)` is the term interface's (`write_clause_ref`'s `%p` of the clause is
-# the blob's handle there); `clause_blob` has no `compare` hook, so the backport 2db0c03ac (a blob
-# compare callback's result normalised in `compareAtoms`) does not touch it.
+# the blob's handle there).
 #
 # Since R2's D2, a RECORD REFERENCE is an atom of the blob type `record` (`record_blob`: `PL_BLOB_UNIQUE`),
 # made by `PL_unify_recref` and read back by `PL_get_dbref` and `PL_get_recref`, for `recorda/3`, `recordz/3`,
@@ -31,7 +30,7 @@
 #
 # STILL WITHOUT CODE (checked at cdef44bd6): `GD->clauses.db_erased_refs` (a counter nothing
 # reads). `clause_blob` installs `write`, `acquire`, `save` and `load`, `record_blob` `write` and `acquire` (the writer
-# calls `write`, pl-write.jl, and `lookupBlob` `acquire`; nothing calls `save` or `load`). Both have their `release`.
+# calls `write`, pl-write.jl, and `lookupBlob` `acquire`; src/pl-qlf.jl calls `save` and `load`). Both have their `release`.
 # The `%p` of the hooks is the number the clause or the record reference has in the database's table.
 
 # PORT: pl-dbref.h db_ref_type as DB_REF_CLAUSE
@@ -63,6 +62,23 @@ function recref_record(
     return gd.record_refs[Int(serial)]
 end
 
+# PORT: pl-dbref.c compare_dbref
+# SYNC: 10.1.21
+# DIVERGES: the payload is the number that stands in for the pointer of the clause or record, so the order is that of the first reference;
+# the calling form of a `compare` slot is `_blob_compare`'s (src/pl-prims.jl): two atom words.
+"The order of two clause or record references, by their payload (pl-dbref.c)."
+function compare_dbref(ld::PL_local_data, a1::word, a2::word)::Int
+    p1 = reinterpret(Int64, view(atomValue(ld.atoms, a1).name, 1:8))[1]
+    p2 = reinterpret(Int64, view(atomValue(ld.atoms, a2).name, 1:8))[1]
+    return if p1 < p2
+        -1
+    elseif p1 > p2
+        1
+    else
+        0
+    end
+end
+
 # PORT: pl-dbref.c write_record_ref
 # DIVERGES: the `%p` of `ref->record` (the
 # `RecordRef` pointer) is the reference's number in `gd.record_refs` (`ref.serial`), in hex with `0x`; the blob's payload is the
@@ -78,7 +94,7 @@ end
 # `lookupBlob` for a new atom.
 "A record blob was created: mark its record as having a database reference (pl-dbref.c)."
 function acquire_record(ref::RecordRef{T})::Nothing where {T}
-    ref.flags |= R_DBREF                                        # set(ref->record->record, R_DBREF)
+    set(ref, R_DBREF)                                        # set(ref->record->record, R_DBREF)
     return nothing
 end
 
@@ -91,7 +107,7 @@ acquire_record(ref::RecordRef{T}, aref::UInt64) where {T} = acquire_record(ref)
 "A record blob is released: its record has no database reference any more (pl-dbref.c)."
 function release_record(ref::RecordRef{T})::Bool where {T}
     if ref.record !== nothing                                   # if ( ref->record->record )
-        ref.flags &= ~R_DBREF                                   #   clear(ref->record->record, R_DBREF)
+        clear(ref, R_DBREF)                                   #   clear(ref->record->record, R_DBREF)
     else
         unallocRecordRef(ref)                                   # else unallocRecordRef(ref->record)
     end
@@ -122,17 +138,22 @@ end
 
 "The `acquire` slot of `clause_blob`: mark the clause as referenced (`PL_blob_data` is the clause)."
 function acquire_clause_blob(clause::Clause, aref::UInt64)::Nothing
-    clause.flags |= DBREF_CLAUSE
+    ATOMIC_OR(clause, Val(:flags), DBREF_CLAUSE)            # set(ref->value.clause, DBREF_CLAUSE)
     return nothing
 end
 
 # PORT: pl-dbref.c release_clause_blob
+# SYNC: 10.1.21: DBREF_CLAUSE is cleared with a compare and swap, against `freeClause`, which tests it and sets
+# DBREF_ERASED_CLAUSE. One of the two sees the bit of the other, so the clause is released exactly once.
 # DIVERGES: called through the slot (the method below it); the clause is the argument (`PL_blob_data(aref, NULL, NULL)->value.clause`);
 # `GD->clauses.db_erased_refs` is without code (see the file header); `unallocClause!` gives the source files back, the memory is Julia's.
 "A clause blob is released: its clause has no database reference any more (pl-dbref.c)."
 function release_clause_blob(gd::PL_global_data{T}, clause::Clause{T})::Bool where {T}
-    clause.flags &= ~DBREF_CLAUSE                               # clear(ref->value.clause, DBREF_CLAUSE)
-    if (clause.flags & DBREF_ERASED_CLAUSE) != 0
+    flags = clause.flags
+    while !COMPARE_AND_SWAP_UINT(clause, Val(:flags), flags, flags & ~DBREF_CLAUSE)
+        flags = clause.flags
+    end
+    if (flags & DBREF_ERASED_CLAUSE) != 0
         unallocClause!(gd, clause)
     end
     return true
@@ -171,7 +192,7 @@ function write_clause_ref(
 end
 
 # PORT: pl-dbref.c save_clause_ref
-# DIVERGES: no caller of the `save` slot (no saved states of blobs); `fd` is unused and left out, as upstream; `%p` is the clause's
+# DIVERGES: `fd` is unused and left out, as upstream; `%p` is the clause's
 # number (hex, `0x`). The warning is `PL_warningX`'s (the text is built by the caller).
 "Refuse to save the clause blob `aref`: a warning, and false (pl-dbref.c `save_clause_ref`)."
 function save_clause_ref(
@@ -186,7 +207,7 @@ function save_clause_ref(
 end
 
 # PORT: pl-dbref.c load_clause_ref
-# DIVERGES: the local data is an argument (`PL_new_atom` needs the table); `fd` is not read. No qlf reader calls the slot yet.
+# DIVERGES: the local data is an argument (`PL_new_atom` needs the table); `fd` is not read, as upstream. The reader of a qlf file calls the slot (src/pl-qlf.jl).
 "The atom a loaded clause blob becomes: `<saved-clause-ref>` (pl-dbref.c `load_clause_ref`)."
 function load_clause_ref(ld::PL_local_data, fd::IOSTREAM)::word
     return lookupAtom(_query_gd(ld).atoms, Vector{UInt8}(codeunits("<saved-clause-ref>")))   # PL_new_atom
@@ -220,13 +241,22 @@ end
 # DIVERGES (the slot): the reference is found by the blob's number, whose slot of `gd.record_refs` is emptied where upstream's bytes go with the
 # atom; the number is not given out again. The record of a live reference stays in its list; `PL_unify_recref` gives it a new blob when
 # one is asked for (upstream: `lookupBlob` makes a new atom of the same pointer). No object keeps the atom.
-"The `release` slot of `record_blob`: `release_record` of the reference the atom word `aref` names, which is then forgotten; true."
+# SYNC: 10.1.21: `freeRecordRef` runs under L_RECORD, and we may run with L_REHASH_ATOMS held, so we must not wait for L_RECORD.
+"""
+The `release` slot of `record_blob`: `release_record` of the reference the atom word `aref` names, which is then forgotten. False when L_RECORD is
+busy: the hook is called again later.
+"""
 function release_record(ld::PL_local_data{T}, aref::word)::Bool where {T}
     gd = _query_gd(ld)
     serial = Int(reinterpret(Int64, atomValue(gd.atoms, aref).name[1:8])[1])
     ref = gd.record_refs[serial]
     ref === nothing && return true                              # released before
-    release_record(ref)
+    PL_TRYLOCK(gd, L_RECORD) || return false
+    try
+        release_record(ref)
+    finally
+        PL_UNLOCK(gd, L_RECORD)
+    end
     lock(gd.record_refs.lock)
     try
         ref.serial = 0
@@ -238,13 +268,14 @@ function release_record(ld::PL_local_data{T}, aref::word)::Bool where {T}
 end
 
 # PORT: pl-dbref.c clause_blob
-# `compare` is NULL upstream as here.
+# SYNC: 10.1.21 (`compare`, `PL_BLOB_LOCAL`). DIVERGES: no `PL_BLOB_NOCOPY`: the payload is the number that stands for the pointer, so it is the bytes
+# that are compared and not the identity of the object.
 "The blob type of a clause reference (pl-dbref.c `clause_blob`): unique by payload, non-text, named `clause`."
 const clause_blob = PL_blob_t(
-    PL_BLOB_UNIQUE,
+    PL_BLOB_UNIQUE | PL_BLOB_LOCAL,
     "clause",
     release_clause_blob,
-    nothing,
+    compare_dbref,
     write_clause_ref,
     acquire_clause_blob,
     save_clause_ref,
@@ -252,14 +283,13 @@ const clause_blob = PL_blob_t(
 )
 
 # PORT: pl-dbref.c record_blob
-# `compare`, `save` and `load` are
-# NULL upstream as here.
+# `save` and `load` are NULL upstream as here. SYNC: 10.1.21 (`compare`, `PL_BLOB_LOCAL`). DIVERGES: no `PL_BLOB_NOCOPY`, as `clause_blob`.
 "The blob type of a record reference (pl-dbref.c `record_blob`): unique by payload, non-text, named `record`."
 const record_blob = PL_blob_t(
-    PL_BLOB_UNIQUE,
+    PL_BLOB_UNIQUE | PL_BLOB_LOCAL,
     "record",
     release_record,
-    nothing,
+    compare_dbref,
     write_record_ref,
     acquire_record,
     nothing,
@@ -300,26 +330,70 @@ end
 # reference (the payload, see the file header); returns the blob TERM of type `T` (`_blob_term!`), where
 # upstream returns the `atom_t`. A collection may release the clause's old atom between the number and `lookupBlob` (which waits for the
 # release to end): the slot of the number is empty then, and the clause gets a new number. Once the atom is counted its slot stays.
+# SYNC: 10.1.21: with the engine `ld` a new reference is a local atom (`PL_BLOB_LOCAL`); without it the atom is shared, and a local one is promoted.
 "The clause blob of `clause`: one atom per clause, made if there is none (pl-dbref.c)."
-function lookup_clref(gd::PL_global_data{T}, clause::Clause{T})::T where {T}
+function lookup_clref(
+    gd::PL_global_data{T}, clause::Clause{T}, ld::Union{Nothing, PL_local_data{T}}=nothing
+)::T where {T}
     while true
         serial = _clause_serial!(gd, clause)
         bytes = _clref_bytes(serial)
-        w, _ = lookupBlob(gd.atoms, bytes, length(bytes), clause_blob, clause)
+        w, _ = lookupBlob(gd.atoms, bytes, length(bytes), clause_blob, clause, ld)
         gd.clause_refs[serial] === clause &&
             return _blob_term!(gd.atoms, gd.atom_symbols, T, w)
-        PL_unregister_atom(gd.atoms, w)                         # the number was released meanwhile
+        PL_unregister_atom(gd.atoms, w, ld)                     # the number was released meanwhile
     end
 end
 
-# PORT: pl-dbref.c clause_clref
-# DIVERGES: returns the CLAUSE (`ref->value.clause`) or `nothing`, where upstream returns the `ClauseRef`
-# holding it or NULL. Note that the clause may be erased.
-"The clause the blob `aref` names, or `nothing` when `aref` is no clause blob (pl-dbref.c)."
-function clause_clref(gd::PL_global_data{T}, aref::T)::Union{Nothing, Clause{T}} where {T}
+# PORT: pl-dbref.c lookup_shared_clref
+# SYNC: 10.1.21
+"As `lookup_clref`, for a reference kept in data that other threads may access (pl-dbref.c)."
+function lookup_shared_clref(
+    gd::PL_global_data{T}, clause::Clause{T}, ld::Union{Nothing, PL_local_data{T}}=nothing
+)::T where {T}
+    a = lookup_clref(gd, clause, ld)
+
+    promoteAtomIfLocal(gd.atoms, blob_handle(a), ld)
+    return a
+end
+
+# PORT: pl-dbref.c foreignLocalClause
+# SYNC: 10.1.21
+# DIVERGES: the database and the local data are arguments; the module is the definition's index into `gd.modules`.
+"""
+Whether `cl` is a clause of a thread-local predicate of another thread (pl-dbref.c). Only the owner may access such a clause; other
+threads that get hold of a reference to it get a permission error.
+"""
+function foreignLocalClause(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, cl::Clause{T}
+)::Bool where {T}
+    def = cl.predicate
+    (def.flags & P_LOCALISED) == 0 && return false
+    proc = isCurrentProcedure(sym_key(def.name), def.arity, gd.modules[def.module_])
+    return proc === nothing ||
+           getProcDefinitionForThread(proc.definition, ld.thread_info.pl_tid) !== def
+end
+
+# PORT: pl-dbref.c foreign_local_clause_error
+# SYNC: 10.1.21
+"Raise `permission_error(access, thread_local_clause, Ref)`; false (pl-dbref.c)."
+foreign_local_clause_error(ld::PL_local_data{T}, ref::term_t) where {T} = PL_error(
+    ld, "", 0, "", ERR_PERMISSION, mk_sym(T, :access), mk_sym(T, :thread_local_clause),
+    ref
+)
+
+# PORT: pl-dbref.c clause_dbref
+# SYNC: 10.1.21
+# DIVERGES: the database is an argument. Note that the clause may be erased.
+"The clause the clause reference `aref` names, or `nothing` when `aref` is none (pl-dbref.c)."
+function clause_dbref(gd::PL_global_data{T}, aref::T)::Union{Nothing, Clause{T}} where {T}
     is_blob(aref) || return nothing
     return clause_of_word(gd, blob_handle(aref))
 end
+
+# ORIGINAL: the name `clause_dbref` had before 10.1.21, for its callers in other files.
+"`clause_dbref` under its earlier name."
+clause_clref(gd::PL_global_data{T}, aref::T) where {T} = clause_dbref(gd, aref)
 
 # ORIGINAL: `clause_clref` of an atom word, as the queues of a monotonic dependency hold it (src/pl-tabling.jl).
 "The clause the atom word `w` names, or `nothing` when `w` is no clause blob."
@@ -336,7 +410,7 @@ end
 function PL_unify_clref(
     gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t, clause::Clause{T}
 )::Bool where {T}
-    a = lookup_clref(gd, clause)
+    a = lookup_clref(gd, clause, ld)
     rc = PL_unify_atomic(ld, t, a)
     PL_unregister_atom(ld, a)               # lookup_clref's lookupBlob took it
     return rc
@@ -348,7 +422,7 @@ end
 function PL_put_clref(
     gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t, clause::Clause{T}
 )::Bool where {T}
-    a = lookup_clref(gd, clause)
+    a = lookup_clref(gd, clause, ld)
     PL_put_atom(ld, t, a)                                       # _PL_put_atomic(t, a)
     PL_unregister_atom(ld, a)                                   # PL_unregister_atom(a)
     return true
@@ -419,6 +493,10 @@ function PL_get_dbref(
     clause = a === nothing ? nothing : clause_clref(gd, a)
     if clause !== nothing                                       # type == &clause_blob
         if (clause.flags & CL_ERASED) == 0
+            if foreignLocalClause(gd, ld, clause)               # SYNC: 10.1.21
+                foreign_local_clause_error(ld, t)
+                return nothing
+            end
             return (DB_REF_CLAUSE, clause)
         end
         return nothing
@@ -448,6 +526,10 @@ function PL_get_clref(
         return (0, nothing)
     end
     (clause.flags & CL_ERASED) != 0 && return (-1, clause)
+    if foreignLocalClause(gd, ld, clause)                       # SYNC: 10.1.21
+        foreign_local_clause_error(ld, t)
+        return (0, nothing)
+    end
     return (1, clause)
 end
 

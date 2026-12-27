@@ -31,74 +31,89 @@ CLEARS = TS + [
     "test/db/test_reload_blocks_swipl.jl",
     "test/core_lang/test_s13modlk_swipl.jl",
 ]
-TARGETS = CLEARS                                      # the baseline's (mutate_ci.py plan reads TARGETS)
+# `unallocModule` runs only while the table is cleaned up (upstream 77c3148da)
+CLEANUP = ["test/core_lang/test_leftrows16.jl"]
+TARGETS = CLEARS + CLEANUP                            # the baseline's (mutate_ci.py plan reads TARGETS)
 M = "src/pl-modul.jl"
 SF = "src/pl-srcfile.jl"
 MUTANTS = [
     # ── acquireModule / acquireModulePtr ──
-    dict(id="MOD5b-A1 acquireModule counts no reference: the destroy releases to -1, the module is never freed (KILL d02, d03, H3)",
+    dict(id="MOD5b-A1 acquireModule counts no reference: the module is collected while it is held (KILL the testset of gc_code = module: gc_references == 1)",
          file=M, targets=TS,
-         old="            m.references += 1\n        end\n        return m\n",
-         new="            nothing\n        end\n        return m\n"),
-    dict(id="MOD5b-A2 acquireModule counts the references of the modules that are NOT temporary (KILL d02, d03, H3)",
+         old="            @atomic m.gc_references += UInt32(1)    # seq_cst; see collector\n",
+         new="            nothing                                 # seq_cst; see collector\n"),
+    dict(id="MOD5b-A2 acquireModule counts the references of the permanent modules, not the others (KILL the testset of gc_code = module)",
          file=M, targets=TS,
-         old="        if m !== nothing && sym_key(m.class) == sym_key(mk_sym(T, :temporary))\n            m.references += 1\n",
-         new="        if m !== nothing && sym_key(m.class) != sym_key(mk_sym(T, :temporary))\n            m.references += 1\n"),
+         old="        isPermanentModule(m) && return (m, nothing)\n        if how",
+         new="        isPermanentModule(m) || return (m, nothing)\n        if how"),
     # ── unallocModule ──
-    dict(id="MOD5b-U1 unallocModule leaves the source module as it is: a destroyed module stays the source module (KILL d02)",
-         file=M, targets=TS,
+    dict(id="MOD5b-U1 unallocModule leaves the source module as it is: a freed module stays the source module (KILL the testsets of unallocModule)",
+         file=M, targets=CLEANUP,
          old="    ld.modules_source == m.index && (ld.modules_source = user.index)\n",
          new="    nothing\n"),
-    dict(id="MOD5b-U2 unallocModule leaves the typein module as it is (KILL d03)", file=M, targets=TS,
+    dict(id="MOD5b-U2 unallocModule leaves the typein module as it is (KILL the same)", file=M, targets=CLEANUP,
          old="    ld.modules_typein == m.index && (ld.modules_typein = user.index)\n",
          new="    nothing\n"),
-    dict(id="MOD5b-U3 unallocModule puts the destroyed module itself back as the source module (KILL d02)", file=M, targets=TS,
+    dict(id="MOD5b-U3 unallocModule puts the freed module itself back as the source module (KILL the same)", file=M, targets=CLEANUP,
          old="(ld.modules_source = user.index)",
          new="(ld.modules_source = m.index)"),
     # ── markSourceFilesProcedure, unlinkSourceFilesModule, unlinkSourceFileModule ──
-    dict(id="MOD5b-L1 unlinkSourceFilesModule releases the file but keeps the module's file index (KILL H3: old.file == 0)",
+    dict(id="MOD5b-L1 unlinkSourceFilesModule releases the file but keeps the module's file index (KILL H3: m1.file == 0)",
          file=M, targets=TS,
-         old="        m.file = 0\n        releaseSourceFile(sf)\n",
-         new="        releaseSourceFile(sf)\n"),
+         old="        m.file = 0\n        releaseSourceFile(gd, ld, sf)\n",
+         new="        releaseSourceFile(gd, ld, sf)\n"),
     # ── releaseModule_unlocked, releaseModule ──
-    dict(id="MOD5b-R1 releaseModule_unlocked frees at one reference left, not at none (KILL d02, d03, H3)", file=M, targets=TS,
-         old="    if m.references == 0 && (m.flags & M_DESTROYED) != 0\n",
-         new="    if m.references == 1 && (m.flags & M_DESTROYED) != 0\n"),
-    dict(id="MOD5b-R4 releaseModule releases the modules that are NOT temporary, not the temporary ones (KILL d02, H3)", file=M,
+    # MOD5b-R1 removed: releaseModule_unlocked is gone (upstream 77c3148da): releasing the last reference frees nothing, collectVolatileModules
+    # does, and it tests `gc_references` twice (before MG_DESTROY and in keepReferencedModule), so no single line decides it.
+    dict(id="MOD5b-R4 releaseModule releases the permanent modules, not the others (KILL the testset of gc_code = module)", file=M,
          targets=TS,
-         old="    if sym_key(m.class) == sym_key(mk_sym(T, :temporary))\n        PL_LOCK(gd, L_MODULE)\n        try\n            releaseModule_unlocked(gd, ld, m)\n",
-         new="    if sym_key(m.class) != sym_key(mk_sym(T, :temporary))\n        PL_LOCK(gd, L_MODULE)\n        try\n            releaseModule_unlocked(gd, ld, m)\n"),
+         old="    isPermanentModule(m) || (@atomic m.gc_references -= UInt32(1))\n",
+         new="    isPermanentModule(m) && (@atomic m.gc_references -= UInt32(1))\n"),
     # ── destroyModule ──
-    dict(id="MOD5b-D1 destroyModule leaves the name in the module table (KILL d01, e01, e02)", file=M, targets=TS,
-         old="        delete!(gd.modules.names, m.name)\n",
-         new="        nothing\n"),
-    dict(id="MOD5b-D2 destroyModule does not mark the module destroyed (KILL d02, d03, H3)", file=M, targets=TS,
-         old="        m.flags |= M_DESTROYED\n",
-         new="        nothing\n"),
-    dict(id="MOD5b-D3 destroyModule does not release the reference acquireModule took (KILL d02, d03, H3)", file=M, targets=TS,
-         old="    releaseModule(gd, ld, m)\n    return true\n",
-         new="    return true\n"),
-    dict(id="MOD5b-D4 destroyModule takes the name out only when the table maps it to ANOTHER module (KILL d01, e01)", file=M,
-         targets=TS,
-         old="    if get(gd.modules.names, m.name, nothing) === m ",
-         new="    if get(gd.modules.names, m.name, nothing) !== m "),
+    dict(id="MOD5b-D1 destroyVolatileModule leaves the name in the module table (KILL the testset of gc_code = module: findModule === nothing)", file=M, targets=TS,
+         old="    delete!(gd.modules.names, m.name)                   # deleteHTableWP(GD->tables.modules, m->name)\n",
+         new="    nothing                                             # deleteHTableWP(GD->tables.modules, m->name)\n"),
+    dict(id="MOD5b-D2 the collector does not mark the module (KILL the testset of gc_code = module: nothing is collected)", file=M, targets=TS,
+         old=(
+             "                isEmptyModule(gd, m) &&\n"
+             "                (@atomicreplace m.gc_flags flags => flags | MG_DESTROY).success &&\n"
+         ),
+         new=(
+             "                isEmptyModule(gd, m) &&\n"
+             "                (@atomicreplace m.gc_flags flags => flags).success &&\n"
+         )),
+    dict(id="MOD5b-D3 '$destroy_module'/1 does not release the reference acquireModule took (KILL the testset of gc_code = module: gc_references == 1 after it)", file=M, targets=TS,
+         old=(
+             "            rc = destroyTemporaryModule(gd, ld, m)\n"
+             "\n"
+             "            releaseModule(gd, ld, m)\n"
+         ),
+         new="            rc = destroyTemporaryModule(gd, ld, m)\n"),
+    # MOD5b-D4 removed: destroyModule is gone (upstream 77c3148da); destroyVolatileModule deletes the name under an assertion that the table
+    # maps it to the module.
     # ── '$destroy_module'/1 ──
     dict(id="MOD5b-P1 destroy_module destroys the modules that are NOT temporary and refuses the temporary ones (KILL d01, d05-d07, d10, d11)",
          file=M, targets=TS,
-         old="        if sym_key(m.class) == sym_key(mk_sym(T, :temporary))\n            return destroyModule",
-         new="        if sym_key(m.class) != sym_key(mk_sym(T, :temporary))\n            return destroyModule"),
+         old=(
+             "        if sym_key(m.class) == sym_key(mk_sym(T, :temporary))\n"
+             "            rc = destroyTemporaryModule"
+         ),
+         new=(
+             "        if sym_key(m.class) != sym_key(mk_sym(T, :temporary))\n"
+             "            rc = destroyTemporaryModule"
+         )),
     dict(id="MOD5b-P2 destroy_module raises a modify permission error, not destroy (KILL d05-d07, d10, d11)", file=M, targets=TS,
          old="mk_sym(T, :destroy)",
          new="mk_sym(T, :modify)"),
     dict(id="MOD5b-P3 destroy_module fails for a name of no module (KILL d04)", file=M, targets=TS,
          old="    return FTRUE                                        # non-existing\n",
          new="    return FFALSE                                       # non-existing\n"),
-    dict(id="MOD5b-P4 destroy_module does not release after refusing a module that is not temporary (EQUIVALENT)", file=M,
+    dict(id=(
+        "MOD5b-P4 destroy_module does not release after refusing a module that is not temporary (KILL the testset of gc_code = module: gc_references == 1 after the refusal)"
+    ), file=M,
          targets=TS,
          old="            releaseModule(gd, ld, m)\n            return if PL_error(",
-         new="            return if PL_error(",
-         equivalent="that branch is reached only for a module whose class is NOT temporary, and acquireModule counted no "
-                    "reference for it; releaseModule tests the same class and does nothing (src/pl-modul.jl releaseModule)"),
+         new="            return if PL_error("),
     dict(id="MOD5b-P5 '$destroy_module' is registered with arity 2 (KILL every d row, e01, e02, f04)", file=M, targets=TS,
          old='PL_extension("\\$destroy_module", 1, ',
          new='PL_extension("\\$destroy_module", 2, '),

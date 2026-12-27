@@ -22,7 +22,7 @@ MUTANTS = [
     dict(id="UR-E3 an encoded delimiter of a query is decoded", file=U, targets=T,
          old="if flags == ESC_QUERY &&", new="if flags == ESC_PATH &&"),
     dict(id="UR-N1 the scheme keeps its case", file=U, targets=T,
-         old="ccall(:towlower, Cuint, (Cuint,), c % Cuint)", new="ccall(:towupper, Cuint, (Cuint,), c % Cuint)"),
+         old="l = Int(ccall(:towlower, Cuint, (Cuint,), c % Cuint))", new="l = Int(ccall(:towupper, Cuint, (Cuint,), c % Cuint))"),
     dict(id="UR-D1 /../ keeps the path part before it", file=U, targets=T,
          old="                    resize!(out, o)\n                    continue\n                end\n",
          new="                    continue\n                end\n"),
@@ -38,4 +38,8 @@ MUTANTS = [
          old="s_ranges.query.start >= 0 ? s_ranges.query : b_ranges.query", new="s_ranges.query"),
     dict(id="UR-I1 uri_iri normalises an IRI back without decoding", file=U, targets=T,
          old="return foreign_t(normalized(ld, IRI, URI, true, false))", new="return foreign_t(normalized(ld, IRI, URI, false, false))"),
+    dict(id="UR-M1 an overlong two byte sequence is a character", file=U, targets=T,
+         old="c1 & 0x1f), Int(0x80)", new="c1 & 0x1f), 0"),
+    dict(id="UR-M2 an overlong three byte sequence is a character", file=U, targets=T,
+         old="c1 & 0xf), Int(0x800)", new="c1 & 0xf), 0"),
 ]

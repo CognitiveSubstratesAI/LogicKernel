@@ -8,7 +8,8 @@
 #   tools/vendor_packages.sh check              the committed list, line for line, is what upstream's tree gives for its own rows
 #                                               (exit 0 equal, 1 it differs, 3 no upstream checkout: nothing was compared)
 #
-# The commit is tools/SWIPL_VERSION's `commit:`, each package's commit the gitlink of that commit. The checkout is
+# The commit is `commit:` of vendor/swipl-devel/PIN, the one the vendored files were copied from (tools/SWIPL_VERSION's in a tree without that
+# file, as tools/githooks/dterm.sh reads it), each package's commit the gitlink of that commit. The checkout is
 # LOGICKERNEL_UPSTREAM_SWIPL_DEVEL or ~/dev-zone/swipl-devel, with its submodules. The list's readers: test/test_vendored_packages.jl
 # (each file here is its blob, and the list is upstream's tree) and tools/githooks/dterm.sh, which pins the list's SHA-256
 # (D0164_LIST_SHA256): after a change of the list, that pin changes too.
@@ -16,8 +17,10 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 list="$root/tools/package_blobs.txt"
 up="${LOGICKERNEL_UPSTREAM_SWIPL_DEVEL:-$HOME/dev-zone/swipl-devel}"
-pin="$(sed -n 's/^commit: \([0-9a-f]*\)$/\1/p' "$root/tools/SWIPL_VERSION")"
-[ "${#pin}" = 40 ] || { echo "vendor_packages: no commit in tools/SWIPL_VERSION" >&2; exit 2; }
+pinfile="$root/vendor/swipl-devel/PIN"
+[ -e "$pinfile" ] || pinfile="$root/tools/SWIPL_VERSION"
+pin="$(sed -n 's/^commit: \([0-9a-f]*\)$/\1/p' "$pinfile")"
+[ "${#pin}" = 40 ] || { echo "vendor_packages: no commit in ${pinfile#"$root/"}" >&2; exit 2; }
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 

@@ -85,7 +85,7 @@ function _gs_cycle!(ld, st, g0::Int, g1::Int, reason; t0::Int=0, t1::Int=0)
     resize!(ld.trail, n)
     append!(ld.trail, zeros(UInt64, t1))
     ld.gTop = g1
-    r = LK.gc_stat_end!(ld, st)
+    r = LK.gc_stat_end!(ld, st, false)
     resize!(ld.trail, n)
     return r
 end
@@ -187,13 +187,13 @@ end
         LK.clearGcSignal!(ld, LK.SIG_TUNE_GC)
         st.last[st.last_index + 1].prolog_time = 12.0
         st.thread_cpu = LK.ThreadCPUTime(LK.CPU_USER) - 5.0
-        this = LK.gc_stat_end!(ld, st)
+        this = LK.gc_stat_end!(ld, st, false)
         @test LK.gc_percentage(this) > 0.2
         @test LK.pendingGcSignal(ld, LK.SIG_TUNE_GC)
         LK.clearGcSignal!(ld, LK.SIG_TUNE_GC)
         st.last[st.last_index + 1].prolog_time = 100.0
         st.thread_cpu = LK.ThreadCPUTime(LK.CPU_USER) - 5.0
-        this = LK.gc_stat_end!(ld, st)
+        this = LK.gc_stat_end!(ld, st, false)
         @test 0.0 < LK.gc_percentage(this) < 0.2
         @test !LK.pendingGcSignal(ld, LK.SIG_TUNE_GC)
         st.request = UInt64(LK.GC_TRAIL_REQUEST)

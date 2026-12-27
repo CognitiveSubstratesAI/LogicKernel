@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/libedit/libedit4pl.c @ e61e7798bb28
+# UPSTREAM: swipl-devel packages/libedit/libedit4pl.c @ 5fef39cef071
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2017-2026, VU University Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
@@ -12,10 +12,30 @@
 # and links it statically. Here the SYSTEM library is called (`libedit.so.2`): upstream's `SYSTEM_LIBEDIT=ON` POSIX build. Every
 # `el_*` and `history_*` function the C calls is exported by it, but not the fork's operations; the C's `#ifdef EL_x` branches
 # for these six are the "not defined" ones (docs/divergence_audit.md has a row each): EL_WORDCHARS, EL_GETSZFN, EL_GETHANDLE,
-# EL_WCWIDTH, EL_ERASELINE, EL_ATTRS. The `__WINDOWS__` branches are not ported.
+# EL_WCWIDTH, EL_ERASELINE, EL_ATTRS. The `__WINDOWS__` branches: libedit4pl-win.jl; they need the fork, so on Windows
+# `libedit` is its DLL, which nothing here builds: `el_find_library` raises where there is none.
+# NOT PORTED, each because the build described above does not compile it:
+#   * `epilog_wcwidth`: `#ifdef EL_WCWIDTH`, an operation of the bundled fork (it is the callback el_set() gets for it);
+#   * `el_cursor_emulated`: `#ifndef HAVE_EL_CURSOR`; the system library has `el_cursor`;
+#   * `open_memstream`, `ms_write`, `ms_seek`, `ms_close`: `#ifndef HAVE_OPEN_MEMSTREAM`, and then only with `funopen()` (a BSD without the
+#     first); Linux and macOS have it, Windows has neither and so no el_history_encoded/2;
+#   * `utf8_code_point`, `utf8_get_char` of this file, gone in 11.1.0: libedit4pl-win.jl calls the kernel's (src/os/pl-utf8.jl).
 
-# ORIGINAL (S13EDIT1): the system library's soname.
-const libedit = "libedit.so.2"
+# ORIGINAL (S13EDIT1): the system library's soname. No public file list names a DLL of libedit: upstream links its own copy into
+# libedit4pl statically (packages/libedit/libedit/CMakeLists.txt:6, `BUILD_SHARED_LIBS` is OFF), MSYS2 has no package and vcpkg's port
+# builds it with autoconf. `"libedit"` is what a shared MinGW build of that copy gives; see `_libedit_library`.
+const libedit = Sys.iswindows() ? "libedit" : os_library("libedit.so.2", "edit")
+
+# ORIGINAL (S13PREP11): the named refusal where the library cannot be opened; asked on Windows only.
+function _libedit_library(
+    ld::PL_local_data{T}, what::String, lib::String=libedit
+)::Nothing where {T}
+    if Base.Libc.Libdl.dlopen(lib; throw_error=false) === nothing
+        why = "S13PREP11: no $lib library (upstream builds its own copy of libedit on Windows)"
+        throw(NotPortedError{T}(mk_sym(T, :libedit), what, why))
+    end
+    return nothing
+end
 
 # libedit/src/histedit.h EL_BIND
 const EL_BIND = Cint(4)
@@ -109,6 +129,7 @@ mutable struct el_context{T} <: AbstractSfilter
     electric::el_electric
     thrown::Vector{Exception}                           # a Julia exception a callback from C caught; `Sread_libedit` rethrows it
     addfn_strings::Vector{Vector{UInt8}}                # the names and help texts `el_addfn/4` handed to libedit
+    pending_trail::UInt16                               # the low surrogate the next `read_char` answers (Windows)
 end
 
 # PORT: libedit4pl.c get_context
@@ -165,7 +186,7 @@ function alloc_context(gd::PL_global_data{T}, fd::Int)::el_context{T} where {T}
         nothing, nothing, 0, false, false, false, false, false, 0, 0, 0,
         ReentrantLock(), false, true, zeros(UInt8, MAX_LINE_TAIL + 1), 0, 0, true,
         false, UInt32(0), 0, el_electric(0, 0, E_NONE), Exception[],
-        Vector{UInt8}[]
+        Vector{UInt8}[], 0x0000
     )
     pushfirst!(gd.el_clist, c)
     return c
@@ -173,6 +194,7 @@ end
 
 # PORT: libedit4pl.c el_write_terminal
 function el_write_terminal(el::Ptr{Cvoid}, seq::String)::Nothing
+    @static Sys.iswindows() && return el_write_terminal_nt(LIBEDIT_WIN32, el, seq)
     fout = Ref{Ptr{Cvoid}}(C_NULL)
     if @ccall(
         libedit.el_get(el::Ptr{Cvoid}, EL_GETFP::Cint; 1::Cint, fout::Ref{Ptr{Cvoid}})::Cint
@@ -214,7 +236,7 @@ function get_el_context(
     ctx_handle = -1                                     # OSNOHANDLE
     fno = PL_get_integer(ld, tin)
     if fno !== nothing
-        ctx_handle = fno
+        ctx_handle = @static Sys.iswindows() ? el_handle_int(crt_get_osfhandle(fno)) : fno
     else
         in = PL_get_stream(ld, tin, SIO_INPUT | SIO_TRYLOCK)
         in === nothing && return nothing
@@ -237,9 +259,7 @@ function pl_unwrap1_va(
 )::foreign_t where {T}
     ctx = get_el_context(ld, PL__t0)
     ctx === nothing && return FFALSE
-    clist = _query_gd(ld).el_clist
-    i = findfirst(c -> c === ctx, clist)
-    i !== nothing && deleteat!(clist, i)
+    delete!(_query_gd(ld).el_clist, ctx)                    # *cp = ctx->next
 
     ctx.magic = 0xbfbfbfbf
     ctx.bindings = nothing
@@ -251,14 +271,16 @@ function pl_unwrap1_va(
 
     @ccall libedit.history_end(ctx.history::Ptr{Cvoid})::Cvoid
     el_bracketed_paste(ctx.el, false)
-    for i in 0:2
-        fd = Ref{Ptr{Cvoid}}(C_NULL)
-        if @ccall(
-            libedit.el_get(
-                ctx.el::Ptr{Cvoid}, EL_GETFP::Cint; i::Cint, fd::Ref{Ptr{Cvoid}}
-            )::Cint
-        ) == 0
-            @ccall fclose(fd[]::Ptr{Cvoid})::Cint
+    @static if !Sys.iswindows()
+        for i in 0:2
+            fd = Ref{Ptr{Cvoid}}(C_NULL)
+            if @ccall(
+                libedit.el_get(
+                    ctx.el::Ptr{Cvoid}, EL_GETFP::Cint; i::Cint, fd::Ref{Ptr{Cvoid}}
+                )::Cint
+            ) == 0
+                @ccall fclose(fd[]::Ptr{Cvoid})::Cint
+            end
         end
     end
     @ccall libedit.el_end(ctx.el::Ptr{Cvoid})::Cvoid
@@ -467,20 +489,20 @@ const EL_SIGQUIT = 3
 const EL_SIGUSR2 = 12
 const EL_SIGALRM = 14
 const EL_SIGTERM = 15
-const EL_SIGTSTP = 20
+const EL_SIGTSTP = os_number_ex(:SIGTSTP)
 const EL_SIGTTIN = 21
 const EL_SIGTTOU = 22
-const EL_SIGCONT = 18
+const EL_SIGCONT = os_number_ex(:SIGCONT)
 const EL_SIGWINCH = 28
 const EL_EINTR = 4
 const EL_EIO = 5
-const EL_EAGAIN = 11
-const EL_EILSEQ = 84
+const EL_EAGAIN = os_number_ex(:EAGAIN)
+const EL_EILSEQ = os_number_ex(:EILSEQ)
 const EL_F_GETFL = Cint(3)
 const EL_F_SETFL = Cint(4)
-const EL_O_NDELAY = Cint(0x800)
-const EL_FIONBIO = Culong(0x5421)
-const EL_TIOCGWINSZ = Culong(0x5413)
+const EL_O_NDELAY = Cint(os_number_ex(:O_NONBLOCK))
+const EL_FIONBIO = Culong(os_number_ex(:FIONBIO))
+const EL_TIOCGWINSZ = Culong(os_number_ex(:TIOCGWINSZ))
 const EL_MB_LEN_MAX = 16
 # The empty C string the prompt callback answers without a prompt.
 const EL_NO_PROMPT = UInt8[0]
@@ -561,8 +583,9 @@ function Sfilter_control(es::el_stream{T}, op::Int, arg)::Int where {T}
 end
 
 # ORIGINAL (S13EDIT2): `Soshandle`; the standard streams have their descriptor from `_std_fileno` (FILENO1), not `Sfileno`.
-"The descriptor of `s`, or -1."
+"The descriptor of `s`, or -1; on Windows its `HANDLE` as an integer."
 function el_oshandle(ld::PL_local_data, s::IOSTREAM)::Int
+    @static Sys.iswindows() && return el_handle_int(Swinhandle(s))
     fd = Sfileno(s)
     return fd >= 0 ? fd : _sys_fileno(ld, s)
 end
@@ -653,18 +676,27 @@ function do_read(
 end
 
 # PORT: libedit4pl.c refresh
-# (POSIX)
 "Repaint the input line on a new line or from the margin."
 function refresh(ctx::el_context)::Nothing
     nl = (ctx.line_hidden && !ctx.at_bol) ? "\r\n" : "\r"
     lock(ctx.paint_lock)
     try
-        err = Ref{Ptr{Cvoid}}(C_NULL)
-        @ccall libedit.el_get(
-            ctx.el::Ptr{Cvoid}, EL_GETFP::Cint; 2::Cint, err::Ref{Ptr{Cvoid}}
-        )::Cint
-        @ccall libedit.el_resize(ctx.el::Ptr{Cvoid})::Cvoid
-        @ccall fputs(nl::Cstring, err[]::Ptr{Cvoid})::Cint
+        @static if Sys.iswindows()
+            hErr = LIBEDIT_WIN32.get_handle(ctx.el, 2)
+            @ccall libedit.el_resize(ctx.el::Ptr{Cvoid})::Cvoid
+            if (ctx.flags & EPILOG) != 0
+                LIBEDIT_WIN32.write_file(hErr, nl)
+            else
+                LIBEDIT_WIN32.write_console(hErr, _win32_w(nl))
+            end
+        else
+            err = Ref{Ptr{Cvoid}}(C_NULL)
+            @ccall libedit.el_get(
+                ctx.el::Ptr{Cvoid}, EL_GETFP::Cint; 2::Cint, err::Ref{Ptr{Cvoid}}
+            )::Cint
+            @ccall libedit.el_resize(ctx.el::Ptr{Cvoid})::Cvoid
+            @ccall fputs(nl::Cstring, err[]::Ptr{Cvoid})::Cint
+        end
         @ccall libedit.el_set(ctx.el::Ptr{Cvoid}, EL_REFRESH::Cint)::Cint
         ctx.line_hidden = false
         ctx.at_bol = true
@@ -675,22 +707,27 @@ function refresh(ctx::el_context)::Nothing
 end
 
 # PORT: libedit4pl.c terminal_size_changed
-# (POSIX)
 "Record the terminal's size; true when it differs from a size recorded before."
 function terminal_size_changed(ctx::el_context)::Bool
-    in = Ref{Ptr{Cvoid}}(C_NULL)
-    @ccall(
-        libedit.el_get(
-            ctx.el::Ptr{Cvoid}, EL_GETFP::Cint; 0::Cint, in::Ref{Ptr{Cvoid}}
-        )::Cint
-    ) != 0 &&
-        return false
-    fd = @ccall fileno(in[]::Ptr{Cvoid})::Cint
-    ws = zeros(Cushort, 4)                              # struct winsize: rows, cols, xpixel, ypixel
-    @ccall(ioctl(fd::Cint, EL_TIOCGWINSZ::Culong; ws::Ptr{Cushort})::Cint) != 0 &&
-        return false
-    cols = Int(reinterpret(Cshort, ws[2]))
-    rows = Int(reinterpret(Cshort, ws[1]))
+    @static if Sys.iswindows()
+        size = el_epilog_size(ctx)
+        size === nothing && return false
+        cols, rows = size
+    else
+        in = Ref{Ptr{Cvoid}}(C_NULL)
+        @ccall(
+            libedit.el_get(
+                ctx.el::Ptr{Cvoid}, EL_GETFP::Cint; 0::Cint, in::Ref{Ptr{Cvoid}}
+            )::Cint
+        ) != 0 &&
+            return false
+        fd = @ccall fileno(in[]::Ptr{Cvoid})::Cint
+        ws = zeros(Cushort, 4)                          # struct winsize: rows, cols, xpixel, ypixel
+        @ccall(ioctl(fd::Cint, EL_TIOCGWINSZ::Culong; ws::Ptr{Cushort})::Cint) != 0 &&
+            return false
+        cols = Int(reinterpret(Cshort, ws[2]))
+        rows = Int(reinterpret(Cshort, ws[1]))
+    end
     if cols > 0 && rows > 0 && (cols != ctx.cols || rows != ctx.rows)
         first = ctx.cols == 0
         ctx.cols = cols
@@ -709,9 +746,10 @@ function check_terminal_size(ctx::el_context)::Nothing
 end
 
 # PORT: libedit4pl.c wait_for_input
-# (POSIX, HAVE_POLL)
+# (HAVE_POLL)
 "Wait up to `timeout` milliseconds for input on libedit's input."
 function wait_for_input(el::Ptr{Cvoid}, timeout::Int)::Bool
+    @static Sys.iswindows() && return wait_for_input_nt(LIBEDIT_WIN32, el, timeout)
     in = Ref{Ptr{Cvoid}}(C_NULL)
     @ccall libedit.el_get(
         el::Ptr{Cvoid}, EL_GETFP::Cint; 0::Cint, in::Ref{Ptr{Cvoid}}
@@ -790,6 +828,12 @@ function _read_char(
         end
 
         check_terminal_size(ctx)
+
+        @static if Sys.iswindows()
+            num = read_char_nt(ld, LIBEDIT_WIN32, ctx, el, cp)
+            num == EL_READ_AGAIN && continue
+            return Cint(num)
+        end
 
         in = Ref{Ptr{Cvoid}}(C_NULL)
         @ccall libedit.el_get(
@@ -930,7 +974,7 @@ function Sread_libedit(
     old = ctx.buffered
     old === nothing || return send_one_buffer(ctx, old, mem, from, size)
 
-    reclaim_tty(ld, ctx)                                # a child may have taken the terminal down
+    @static Sys.iswindows() || reclaim_tty(ld, ctx)     # a child may have taken the terminal down
 
     if ttymode == PL_RAWTTY || ttymode == PL_NOTTY      # get_single_char/1, -tty
         ctx.bracketed_paste && el_bracketed_paste(ctx.el, false)
@@ -939,10 +983,26 @@ function Sread_libedit(
             Sset_exception(ld, istream, PL_exception(ld, 0))
             return -1
         end
-        fd = el_oshandle(ld, istream)
-        rval = GC.@preserve mem Int(
-            @ccall read(fd::Cint, (pointer(mem, from))::Ptr{UInt8}, size::Csize_t)::Cssize_t
-        )
+        @static if Sys.iswindows()
+            ttymode == PL_RAWTTY && return GC.@preserve mem Int(
+                read_char(ctx.el, Ptr{Cwchar_t}(pointer(mem, from)))
+            )
+            rval = GC.@preserve mem LIBEDIT_WIN32.read_console(
+                LIBEDIT_WIN32.get_handle(ctx.el, 0), pointer(mem, from), size
+            )
+        else
+            # (S13ROWS11: the wait inside the `read` is `S__poll`'s: the other tasks run, and a signal is the read's EINTR)
+            fd = el_oshandle(ld, istream)
+            if fd >= 0 && S__poll(ld, nothing, Cint(fd), _POLLIN, -1) == S_SIGNALLED
+                Libc.errno(EL_EINTR)
+                return -1
+            end
+            rval = GC.@preserve mem Int(
+                @ccall read(
+                    fd::Cint, (pointer(mem, from))::Ptr{UInt8}, size::Csize_t
+                )::Cssize_t
+            )
+        end
         rval > 0 && mem[from + rval - 1] == UInt8('\n') && PL_prompt_next(ld, istream)
         return rval
     end
@@ -1132,26 +1192,47 @@ const el_wrap_options = (
     PL_option_t(:alert_signo, OPT_INT)
 )
 
+# The EL_GETSZFN callback; here and not in libedit4pl-win.jl, for `@cfunction` below.
+if Sys.iswindows()
+    function terminal_get_size(el::Ptr{Cvoid}, cols::Ptr{Cint}, rows::Ptr{Cint})::Cint
+        p = Ref{Ptr{Cvoid}}(C_NULL)
+        @ccall libedit.el_get(
+            el::Ptr{Cvoid}, EL_CLIENTDATA::Cint; p::Ref{Ptr{Cvoid}}
+        )::Cint
+        p[] == C_NULL && return Cint(-1)
+        size = el_terminal_size(unsafe_pointer_to_objref(p[])::el_context)
+        size === nothing && return Cint(-1)
+        unsafe_store!(cols, Cint(size[1]))
+        unsafe_store!(rows, Cint(size[2]))
+        return Cint(0)
+    end
+end
+
 # ORIGINAL (S13EDIT2): the part of `pl_wrap` that runs with the three streams held: from `if ( !get_context(fd_in) )` on.
 "Open libedit on the descriptors and give the three streams its read and write functions."
 function el_wrap_streams(
     ld::PL_local_data{T}, prog::String, in::IOSTREAM, out::IOSTREAM, err::IOSTREAM,
     fd_in::Int, fd_out::Int, fd_err::Int, el_flags::UInt32, histsize::Int
 )::Nothing where {T}
+    Sys.iswindows() && _libedit_library(ld, "el_wrap")
     gd = _query_gd(ld)
     ctx = alloc_context(gd, fd_in)
-    fd_in2 = @ccall dup(fd_in::Cint)::Cint
-    fd_out2 = @ccall dup(fd_out::Cint)::Cint
-    fd_err2 = @ccall dup(fd_err::Cint)::Cint
+    @static if Sys.iswindows()
+        in.encoding = ENC_UTF8
+    else
+        fd_in2 = @ccall dup(fd_in::Cint)::Cint
+        fd_out2 = @ccall dup(fd_out::Cint)::Cint
+        fd_err2 = @ccall dup(fd_err::Cint)::Cint
 
-    fin = @ccall fdopen(fd_in2::Cint, "r"::Cstring)::Ptr{Cvoid}
-    fout = @ccall fdopen(fd_out2::Cint, "w"::Cstring)::Ptr{Cvoid}
-    ferr = @ccall fdopen(fd_err2::Cint, "w"::Cstring)::Ptr{Cvoid}
+        fin = @ccall fdopen(fd_in2::Cint, "r"::Cstring)::Ptr{Cvoid}
+        fout = @ccall fdopen(fd_out2::Cint, "w"::Cstring)::Ptr{Cvoid}
+        ferr = @ccall fdopen(fd_err2::Cint, "w"::Cstring)::Ptr{Cvoid}
 
-    @ccall setlinebuf(fin::Ptr{Cvoid})::Cvoid
-    @ccall setlinebuf(fout::Ptr{Cvoid})::Cvoid
-    @ccall setbuf(ferr::Ptr{Cvoid}, C_NULL::Ptr{UInt8})::Cvoid
-    ctx.is_stdin = fd_in == 0
+        @ccall setlinebuf(fin::Ptr{Cvoid})::Cvoid
+        @ccall setlinebuf(fout::Ptr{Cvoid})::Cvoid
+        @ccall setbuf(ferr::Ptr{Cvoid}, C_NULL::Ptr{UInt8})::Cvoid
+        ctx.is_stdin = fd_in == 0
+    end
     ctx.flags = el_flags
     ctx.bracketed_paste = false
     ctx.prompt_marks = true
@@ -1168,9 +1249,19 @@ function el_wrap_streams(
         ctx.history::Ptr{Cvoid}, ctx.ev::Ref{HistEvent}; H_SETUNIQUE::Cint, 1::Cint
     )::Cint
 
-    ctx.el = @ccall libedit.el_init(
-        prog::Cstring, fin::Ptr{Cvoid}, fout::Ptr{Cvoid}, ferr::Ptr{Cvoid}
-    )::Ptr{Cvoid}
+    @static if Sys.iswindows()
+        ctx.el = @ccall libedit.el_init_handles(
+            prog::Cstring, fd_in::Int, fd_out::Int, fd_err::Int, (el_flags % Int32)::Cint
+        )::Ptr{Cvoid}
+        sizef = @cfunction(terminal_get_size, Cint, (Ptr{Cvoid}, Ptr{Cint}, Ptr{Cint}))
+        @ccall libedit.el_wset(
+            ctx.el::Ptr{Cvoid}, EL_GETSZFN::Cint; sizef::Ptr{Cvoid}
+        )::Cint
+    else
+        ctx.el = @ccall libedit.el_init(
+            prog::Cstring, fin::Ptr{Cvoid}, fout::Ptr{Cvoid}, ferr::Ptr{Cvoid}
+        )::Ptr{Cvoid}
+    end
 
     getc = @cfunction(read_char, Cint, (Ptr{Cvoid}, Ptr{Cwchar_t}))
     @ccall libedit.el_wset(ctx.el::Ptr{Cvoid}, EL_GETCFN::Cint; getc::Ptr{Cvoid})::Cint
@@ -1186,6 +1277,10 @@ function el_wrap_streams(
     client = pointer_from_objref(ctx)                   # `gd.el_clist` holds `ctx` until el_unwrap/1
     @ccall libedit.el_set(ctx.el::Ptr{Cvoid}, EL_CLIENTDATA::Cint; client::Ptr{Cvoid})::Cint
     electric_init(ctx.el)
+    # el_init_handles() asked for the size before EL_GETSZFN and EL_CLIENTDATA were set: ask again
+    @static if Sys.iswindows()
+        terminal_size_changed(ctx) && @ccall libedit.el_resize(ctx.el::Ptr{Cvoid})::Cvoid
+    end
 
     ctx.orig_functions = in.functions
     el_replace_functions(in, ctx)
@@ -1201,6 +1296,14 @@ function el_wrap_streams(
 
     update_always_signals(_query_gd(ld))
     return nothing
+end
+
+# ORIGINAL (S13PLAT2): `isatty(fd)`, which on Windows is `isconsole(fd)`.
+"Whether the handle `fd` of `el_oshandle` is a terminal."
+el_isatty(fd::Int)::Bool = @static if Sys.iswindows()
+    isconsole(LIBEDIT_WIN32, Ptr{Cvoid}(fd))
+else
+    @ccall(isatty(fd::Cint)::Cint) != 0
 end
 
 # PORT: libedit4pl.c pl_wrap as pl_wrap5_va
@@ -1226,7 +1329,7 @@ function pl_wrap5_va(
         fd_in = el_oshandle(ld, in)
         fd_out = -1
         fd_err = -1
-        if fd_in >= 0 && (pipes || @ccall(isatty(fd_in::Cint)::Cint) != 0)
+        if fd_in >= 0 && (pipes || el_isatty(fd_in))
             fd_out = el_oshandle(ld, out)
             fd_out >= 0 && (fd_err = el_oshandle(ld, err))
         end
@@ -2257,7 +2360,7 @@ function pl_el_history2_va(
 end
 
 # PORT: libedit4pl.c el_history_encoded as pl_el_history_encoded2_va
-# (the C's `open_memstream` for systems without it is not ported: Linux has it)
+# (compiled where the C library has `open_memstream` or `funopen`: not on Windows, see `libedit4pl_extension`)
 "`el_history_encoded(+Raw, -Encoded)`: `Raw` as a line of a history file (libedit4pl.c)."
 function pl_el_history_encoded2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -2328,7 +2431,18 @@ const libedit4pl_extension = (
     PL_extension("el_push", 2, pl_el_push2_va, PL_FA_VARARGS),
     PL_extension("el_editmode", 2, pl_el_editmode2_va, PL_FA_VARARGS),
     PL_extension("el_version", 1, pl_el_version1_va, PL_FA_VARARGS),
-    PL_extension("el_history_encoded", 2, pl_el_history_encoded2_va, PL_FA_VARARGS)
+    # HAVE_EL_HISTORY_ENCODED: only where the C library has open_memstream() (or funopen()), and Windows' has neither
+    (
+        if Sys.iswindows()
+            ()
+        else
+            (
+                PL_extension(
+                    "el_history_encoded", 2, pl_el_history_encoded2_va, PL_FA_VARARGS
+                ),
+            )
+        end
+    )...
 )
 
 # ORIGINAL (S13EDIT4): the look for the system library, which upstream's build links.

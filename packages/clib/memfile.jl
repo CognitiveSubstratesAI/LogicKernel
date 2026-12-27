@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/clib/memfile.c @ 1bf95202fc6b
-# UPSTREAM: swipl-devel packages/clib/error.c @ 1bf95202fc6b
+# UPSTREAM: swipl-devel packages/clib/memfile.c @ ed3593ebb246
+# UPSTREAM: swipl-devel packages/clib/error.c @ ed3593ebb246
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2001-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -7,7 +7,7 @@
 #
 # S13CMEMF (packages/clib/memfile.c): the foreign half of library(memory_file) (packages/clib/memfile.pl),
 # registered by `install_memfile` when `use_foreign_library(foreign(memfile))` runs through
-# `'$activate_static_extension'/1` (src/pl-load.jl). A memory file is a gap buffer; its stream is a stream over
+# `call_shared_object_function/2` (src/pl-load.jl). A memory file is a gap buffer; its stream is a stream over
 # `Sfilterfunctions` whose record is the memory file itself (upstream: `Snew(m, flags, &memfile_functions)`).
 #
 # DIVERGES (named once here, cited by the functions):
@@ -21,7 +21,8 @@
 #   (5) the `<memory_file>` blob's bytes are the memory file's number in `gd.memory_files`, big-endian (their
 #       numbers are in the order of creation; upstream's blob is the C pointer and `compare_memfile_symbols`
 #       compares addresses); the release of the blob empties that place, which is not used again;
-#   (6) `check_memfile` is a debug check and is not ported;
+#   (6) `check_memfile` and its `check_utf8_seq` are not ported: they are under `O_SECURE`, which nothing defines, and
+#       `check_memfile(mf)` is `(void)0` without it;
 #   (7) `clean_memory_file` leaves the sizes of a file whose data it dropped (`free_on_close`); there is no data
 #       to read then, and a UTF-8 file's sizes and positions are refused by name (`_memfile_data`).
 
@@ -262,6 +263,7 @@ function destroy_memory_file(m::clib_memfile)::Bool
 end
 
 # PORT: memfile.c free_memory_file as pl_free_memory_file_1_va
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
 # DIVERGES: (2).
 "`free_memory_file(+Handle)` (memfile.c)."
 function pl_free_memory_file_1_va(
@@ -270,8 +272,8 @@ function pl_free_memory_file_1_va(
     m = get_memfile(ld, PL__t0)
     m === nothing && return false
     try
+        clean_memory_file(m)                                    # Sfilter_close needs m.symbol
         m.symbol = word(0)
-        clean_memory_file(m)
         return true
     finally
         release_memfile(m)
@@ -387,6 +389,7 @@ Sfilter_write(m::clib_memfile, mem::Vector{UInt8}, from::Int, size::Int)::Int =
     )
 
 # PORT: memfile.c seek64_memfile
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
 # DIVERGES: `errno` is the caller's (`Sfilter_seek64` reports EINVAL).
 "Seek in the memory file: the new byte position, or -1 (memfile.c)."
 function seek64_memfile(m::clib_memfile, offset::Int64, whence::Int)::Int64
@@ -394,7 +397,7 @@ function seek64_memfile(m::clib_memfile, offset::Int64, whence::Int)::Int64
     elseif whence == SIO_SEEK_CUR
         offset += m.here
     elseif whence == SIO_SEEK_END
-        offset = (m.end_ - m.gap_size) - offset
+        offset += m.end_ - m.gap_size
     else
         return Int64(-1)
     end
@@ -433,7 +436,7 @@ function Sfilter_close(m::clib_memfile)::Int
     m.mode = :none
     m.free_on_close && clean_memory_file(m)
     atoms = m.atoms
-    counted && atoms !== nothing && PL_unregister_atom(atoms, m.symbol)     # none when it was freed: 0
+    counted && atoms !== nothing && PL_unregister_atom(atoms, m.symbol)
     return 0
 end
 
@@ -534,6 +537,7 @@ function pl_open_memory_file_4_va(
 end
 
 # PORT: memfile.c open_memory_file4
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
 # (the body; `options` 0 is `open_memory_file/3`)
 "Open the stream of a memory file (memfile.c)."
 function open_memory_file4(
@@ -542,7 +546,7 @@ function open_memory_file4(
     m = get_memfile(ld, handle)
     m === nothing && return false
     try
-        flags = SIO_FBUF | SIO_RECORDPOS | SIO_NOMUTEX
+        flags = SIO_FBUF | SIO_RECORDPOS                # locked: may be freed by another thread
         free_on_close = false
 
         m.stream === nothing || return alreadyOpen(ld, handle, "open")
@@ -550,7 +554,7 @@ function open_memory_file4(
         a === nothing && return pl_error(
             ld, CLIB_ERR_ARGTYPE, 2, mode, "io_mode"; pred="open_memory_file", arity=3
         )
-        iom = Symbol(_atom_name(a))
+        iom = _sym_of_text(_atom_name(a))               # a text with the character 0 is a domain error below
 
         encoding = m.encoding
 
@@ -724,9 +728,9 @@ function pl_utf8_position_memory_file_3_va(
 end
 
 # PORT: memfile.c atom_to_memory_file as pl_atom_to_memory_file_2_va
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
 # DIVERGES: (1), (2), (4); the bytes and wide characters are copies (upstream borrows the atom's); no
-# allocation fails. The third branch (`PL_blob_data` alone) is not reached: `PL_atom_nchars` answers every
-# atom but a wide text atom, as upstream's does.
+# allocation fails.
 "`atom_to_memory_file(+Atom, -Handle)`: a read-only memory file of the atom's text (memfile.c)."
 function pl_atom_to_memory_file_2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -734,8 +738,12 @@ function pl_atom_to_memory_file_2_va(
     atom, handle = PL__t0, PL__t0 + 1
     a = PL_get_atom(ld, atom)
     a === nothing && return PL_type_error(ld, "atom", atom)
+    aw = _atom_word!(ld, a)
+    type = PL_blob_data(ld, aw)[3]
+    (type !== nothing && (type.flags & PL_BLOB_TEXT) != 0) ||
+        return PL_type_error(ld, "atom", atom)
     m = _new_clib_memfile()
-    m.atom = _atom_word!(ld, a)
+    m.atom = aw
     m.atoms = ld.atoms
     PL_register_atom(ld.atoms, m.atom)                          # PL_register_atom(m->atom)
 
@@ -777,15 +785,12 @@ function can_modify_memory_file(
 end
 
 # PORT: memfile.c utf8_skip_char as memfile_utf8_skip_char
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
 # DIVERGES: `i` and `e` are 0-based byte offsets into `data`.
-"The offset past the UTF-8 character at offset `i`, not past `e` (memfile.c)."
+"The offset past the UTF-8 character at offset `i` as Prolog decodes it, not past `e` (memfile.c)."
 function memfile_utf8_skip_char(data::Vector{UInt8}, i::Int, e::Int)::Int
-    (data[i + 1] & 0x80) == 0 && return i + 1
-    i += 1
-    while i < e && (data[i + 1] & 0xc0) == 0x80         # ISUTF8_CB
-        i += 1
-    end
-    return i
+    data[i + 1] < 0x80 && return i + 1
+    return _PL__utf8_code_point(data, i + 1, e + 1)[2] - 1          # PL_utf8_code_point(&in, e, &cp)
 end
 
 # PORT: memfile.c mf_skip
@@ -947,6 +952,7 @@ function pl_delete_memory_file_3_va(
 end
 
 # PORT: memfile.c mf_to_text
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
 # DIVERGES: `encoding` 0 is the file's, and `atom` is then the culprit of the domain error; `from` and `len` are
 # `MEMFILE_NOSIZE` for the whole.
 "Unify `atom` with the text of a part of the memory file (memfile.c)."
@@ -983,9 +989,9 @@ function mf_to_text(
 
     n = e - start
     at = start
-    if start <= m.gap_start && e <= m.gap_start
-    elseif start >= m.gap_start + m.gap_size
-        at = m.gap_size + (start - m.gap_start)
+    if e <= m.gap_start                                         # start and e are logical
+    elseif start >= m.gap_start
+        at = start + m.gap_size
     else
         move_gap_to(m, e)
     end
@@ -1123,8 +1129,9 @@ function pl_memory_file_substring_5_va(
 end
 
 # PORT: memfile.c skip_lines
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
 # DIVERGES: returns `(code, start, chcount)`; positions are 0-based byte offsets into `data`; the label
-# `after_gap` is the second turn of the loop. The offsets of the one-byte and wide branches are upstream's.
+# `after_gap` is the second turn of the loop.
 "Skip `lines` lines from byte `from`: the byte offset of the next line and the characters passed (memfile.c)."
 function skip_lines(
     ld::PL_local_data{T}, mf::clib_memfile, from::Int, lines::Int
@@ -1146,11 +1153,11 @@ function skip_lines(
                 if c == UInt8('\n')
                     lines -= 1
                     lines == 0 && return (
-                        MF_TRUE, from + (s - start) + 1, chcount + (s - start) + 1
+                        MF_TRUE, from + (s - start), chcount + (s - start)
                     )
                 end
             end
-            chcount += e - s
+            chcount += e - start
         elseif enc == ENC_UTF8
             while s < e
                 chcount += 1
@@ -1168,10 +1175,11 @@ function skip_lines(
                 k += 1
                 if reinterpret(UInt32, c)[1] == UInt32('\n')
                     lines -= 1
-                    lines == 0 && return (MF_TRUE, from + k + 1, chcount + k + 1)
+                    lines == 0 &&
+                        return (MF_TRUE, from + k * sizeof(UInt32), chcount + k)
                 end
             end
-            chcount += n - k
+            chcount += n
         else
             PL_representation_error(ld, "encoding")
             return (MF_FALSE, 0, 0)
@@ -1181,7 +1189,7 @@ function skip_lines(
         from = mf.gap_start
     end
 
-    return (MF_OUTOFRANGE, mf.end_, chcount)
+    return (MF_OUTOFRANGE, mf.end_ - mf.gap_size, chcount)
 end
 
 # PORT: memfile.c memory_file_line_position as pl_memory_file_line_position_4_va
@@ -1266,11 +1274,12 @@ const clib_memfile_extension = (
 
 # PORT: memfile.c install_memfile
 # DIVERGES: (3) each predicate is bound into `m` with the dispatch index its entry has in `_FOREIGN_VA`
-# (`_EXT_MEMFILE_FIRST + k`), by `bindForeign!` (src/pl-fli.jl); the blob type registers itself at its first blob.
+# (`_EXT_MEMFILE_FIRST + k`), by `bindForeign!` (src/pl-fli.jl).
 "Register the predicates of library(memory_file) in the module `m` (memfile.c `install_memfile`)."
 function install_memfile(
     gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
 )::Nothing where {T}
+    PL_register_blob_type(gd.atoms, memfile_blob)
     for (k, e) in enumerate(clib_memfile_extension)
         bindForeign!(
             gd, ld, m, e.predicate_name, e.arity, _EXT_MEMFILE_FIRST + k, e.flags

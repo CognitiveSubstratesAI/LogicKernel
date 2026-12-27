@@ -3,6 +3,7 @@
 # (its semweb library, with assertions on) on test_s13rdf31_wb.pl, one process per row; no line of it is our output.
 # The rows of _RDF31_OURS are written by hand where ours differs from C, each with its reason.
 # NOT RUN when written (edit-only): every expectation on the kernel is UNVERIFIED: gate decides.
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 
 using Test, LogicKernel
 const LK = LogicKernel

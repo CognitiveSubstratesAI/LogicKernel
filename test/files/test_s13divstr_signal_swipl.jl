@@ -1,9 +1,10 @@
 # ORIGINAL: a differential of signals in a stream call that waits (os/pl-stream.c S__wait, S__fillbuf, S__flushbuf, Sread_file: EINTR) with swipl
 # test/files/test_s13divstr_signal_swipl.jl — the rows are test_s13divstr_signal_swipl.pl, run by its all/1 in a fresh directory; the
-# .out holds swipl 10.1.20's lines (18168e62). Not a row: sig_atomic(get_char(S, _)) signalled with throw(stop) is `ex(stop)-late` in
+# .out holds swipl 11.1.0's lines (af9e2e7e). Not a row: sig_atomic(get_char(S, _)) signalled with throw(stop) is `ex(stop)-late` in
 # swipl; here sig_atomic/1 does not yet keep signals out (src/pl-pro.jl). The critical region itself is tested below, with the waits,
 # whose expected values are read off the C (poll(2) and read(2) that fail with EINTR).
 # NOT RUN: written edit-only
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 using Test, LogicKernel
 const LK = LogicKernel
 
@@ -101,6 +102,15 @@ end
     LK.putSlotValue!(ld, ball + 1, lk_sym(_TL, :stop))
     LK.PL_raise_exception(ld, ball)
     @atomic ld.gc.sig_pending |= LK.SIGMASK_MASK(10)
+    # pl-setup.c `handleSignals` (11.1.0): signals are not handled while an exception is pending; it stays the engine's
+    rc = LK.S__interrupted(s)
+    @test (rc, Base.Libc.errno()) == (0, 0)
+    @test s.exception === nothing && LK.PL_exception(ld, 0) != 0
+    @test (@atomic ld.gc.sig_pending) == LK.SIGMASK_MASK(10)
+    @atomic ld.gc.sig_pending = UInt64(0)
+    LK.PL_clear_exception(ld)
+    # a handler that raises one: SIG_PLABORT's, `unwind(abort)`
+    LK.PL_raise(ld, LK.SIG_PLABORT)
     rc = LK.S__interrupted(s)
     @test (rc, Base.Libc.errno()) == (-1, LK.EPLEXCEPTION)
     @test s.exception !== nothing && (s.flags & LK.SIO_FERR) != 0

@@ -354,6 +354,11 @@ _COPIES_OK && @testset "WRAP1 kill rows: each row's answer, by name" begin
     @test row("t21") == _er(
         "t21", _ed(_ea("callable"), _ea("callable"), _ea("callable"))
     )
+    # the supervisor keeps the wrapper's clause, erased and collected, with the atom only that clause names (SYNC: 10.1.21)
+    @test row("t22") == _er(
+        "t22",
+        _ec("-", _ec("-", _ei(2000), _ei(1)), _el([_ea("wrapper22_own_atom")]))
+    )
     # NO ROW YET (DEFERRED, owner WRAP1-test, blocked on DBG1): the frame S_CALLWRAPPER runs the wrapper clause in must report the WRAPPER's
     # predicate. swipl 10.1.20 answers `wrap_predicate(p(_), w, W, (prolog_current_frame(F), prolog_frame_attribute(F, predicate_indicator, PI),
     # lg(PI), W)), p(_)` with PI = '$wrap$p'/1 (user module: unqualified), but the kernel has no prolog_frame_attribute/3
@@ -594,7 +599,7 @@ end
     d = proc.definition
     i = findlast(c -> c.predicate === d, gd.closure_refs)
     @test i !== nothing
-    cproc = LK.procedure(gd.closure_refs[i].def, UInt32(0), UInt32(0))      # a procedure on the closure's copy
+    cproc = LK.procedure(gd.closure_refs[i].def, UInt32(0), UInt32(0), UInt32(0))      # a procedure on the closure's copy
     # BOUND: a copy without a number (`_impl_any_defined` false) resolves, on a call, to the wrapped predicate itself (`autoImport`),
     # whose wrapper calls the closure again without end until the stack overflows (WRAP1-M15b: the CI time limit). The query
     # opens only on a defined copy; else this row fails at once.
@@ -643,4 +648,50 @@ end
     rm(f)
     @test st == "ok"
     @test _wt_row(gd, ld, "wz1") == _er("wz1", _ea("ok"))
+end
+
+# S13PIN1: the wrapper supervisor holds its clause (pl-wrap.c `newClauseRef(cref->value.clause, 0)`), and gives it back with the supervisor
+# (`unregisterWrappedSupervisor`) or, for a replaced wrapper, through the lingering list (`free_wrapper_cref`). White box: swipl keeps the
+# count in `clause.references`, which no program reads. The counts are those of the procedures the wrapper's body calls.
+@testset "the wrapper supervisor holds its clause and gives it back" begin
+    f = tempname() * ".pl"
+    write(
+        f,
+        """
+        wh(1).
+        wh_a.
+        wh_b.
+        wh1(ok) :- wrap_predicate(wh(_), n1, W, (wh_a, W)).
+        wh2(ok) :- wrap_predicate(wh(_), n1, W, (wh_b, W)).
+        wh3(ok) :- unwrap_predicate(wh/1, n1).
+        """
+    )
+    gd, ld, st = _wt_load(_WT, f)
+    rm(f)
+    @test st == "ok"
+    proc(n, a) = LK.isCurrentProcedure(sym_key(LK.mk_sym(_WT, n)), a, LK.MODULE_user(gd))
+    def = proc(:wh, 1).definition
+    refs(n) = Int(@atomic proc(n, 0).references)
+    a0, b0 = refs(:wh_a), refs(:wh_b)
+    @test _wt_row(gd, ld, "wh1") == _er("wh1", _ea("ok"))
+    c = LK.closure_of_word(gd, def.codes[3])
+    cla = c.wrapper
+    @test cla === def.codes_crefs[1].clause
+    @test cla.references == 2                               # the clause list's reference and the supervisor's
+    @test refs(:wh_a) == a0 + 1
+    @test _wt_row(gd, ld, "wh2") == _er("wh2", _ea("ok"))   # the same wrapper with a new body
+    @test LK.closure_of_word(gd, def.codes[3]) === c
+    clb = c.wrapper
+    @test clb !== cla && clb === def.codes_crefs[1].clause
+    @test clb.references == 2 && refs(:wh_b) == b0 + 1
+    @test LK.pl_garbage_collect_clauses!(gd, ld)
+    @test cla.references == 1 && refs(:wh_a) == a0 + 1      # unlinked; the lingering supervisor's reference still holds it
+    LK.free_lingering!(def, LK.GEN_MAX, gd, ld)             # free_wrapper_cref(old)
+    @test cla.references == 0 && refs(:wh_a) == a0
+    @test _wt_row(gd, ld, "wh3") == _er("wh3", _ea("ok"))
+    @test c.wrapper !== nothing                             # the removed supervisor lingers and still holds it
+    LK.free_lingering!(def, LK.GEN_MAX, gd, ld)             # free_codes_ptr: unregisterWrappedSupervisor
+    @test LK.pl_garbage_collect_clauses!(gd, ld)
+    @test clb.references == 0 && refs(:wh_b) == b0
+    @test c.wrapper === nothing
 end

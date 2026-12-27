@@ -10,8 +10,8 @@ MUTANTS = [
          old="c1 == UInt8('t') && return 0x0d", new="c1 == UInt8('t') && return 0x09"),
     dict(id="ED-K2 a control key tests s[1] against Z", file=F, targets=T,
          old="_el_c(s, 2) % Int8 <= Int8('Z')", new="c1 % Int8 <= Int8('Z')"),
-    dict(id="ED-C1 a new context goes to the end", file=F, targets=T,
-         old="pushfirst!(gd.el_clist, c)", new="push!(gd.el_clist, c)"),
+    dict(id="ED-C1 a new context goes to the end", file="src/os/pl-stream.jl", targets=T,
+         old="AbstractSfilter[x; old]", new="AbstractSfilter[old; x]"),
     dict(id="ED-C2 std context ignores is_stdin", file=F, targets=T,
          old="c.is_stdin && return c", new="return c"),
     dict(id="ED-G1 no domain error without a context", file=F, targets=T,
@@ -25,5 +25,5 @@ MUTANTS = [
     dict(id="ED-B4 ten arguments pass", file=F, targets=T,
          old="length(av) >= EL_BIND_MAX_ARGS", new="length(av) > EL_BIND_MAX_ARGS"),
     dict(id="ED-U1 unwrap keeps the context", file=F, targets=T,
-         old="i !== nothing && deleteat!(clist, i)", new="i !== nothing && i"),
+         old="delete!(_query_gd(ld).el_clist, ctx) ", new="nothing "),
 ]

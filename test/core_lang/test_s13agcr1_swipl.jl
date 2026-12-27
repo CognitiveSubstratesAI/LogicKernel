@@ -3,8 +3,9 @@
 # test/core_lang/test_s13agcr1_swipl.jl — S13AGT2. Each row `aaNN(R)` reads an atom's count with '$atom_references'/2 before a
 # holder is made, while it is held and after it is released, and answers the two differences from the first count.
 # `_S13AG1_ROWS` is swipl 10.1.20's answer to each row (measured with `s13_rounds(3000)`, so that its clause garbage collection
-# ran). The counts that stay above 0 after the release are swipl's own: an atom of `\==` and the L_ATOM copy of a last call are
-# not in pl-comp.c's forAtomsInCodes; a module, a wrapper name and a record list key keep theirs.
+# ran). The counts that stay above 0 after the release are swipl's own: a module, a wrapper name and a record list key keep theirs.
+# SYNC: 10.1.21: aa06-aa09 are read from the text of 10.1.21's pl-comp.c: for_atoms_in_codes names every CA1_DATA operand, so also the atom of `\==`
+# and the L_ATOM copy of a last call, which 10.1.20 left registered (its answers: 1-1, 1-1, 2-1, 2-1).
 # UNVERIFIED on the kernel: gate decides (nothing was compiled when these rows were written): every kernel answer.
 using Test, LogicKernel
 const LK = LogicKernel
@@ -21,10 +22,10 @@ const _S13AG1_ROWS = [
     "aa03" => "1-0",            # atom = Y
     "aa04" => "1-0",            # Y == atom
     "aa05" => "1-0",            # atom == Y
-    "aa06" => "1-1",            # Y \== atom
-    "aa07" => "1-1",            # atom \== Y
-    "aa08" => "2-1",            # b :- foo(atom)
-    "aa09" => "2-1",            # b :- foo(1), bar(atom)
+    "aa06" => "1-0",            # Y \== atom
+    "aa07" => "1-0",            # atom \== Y
+    "aa08" => "2-0",            # b :- foo(atom)
+    "aa09" => "2-0",            # b :- foo(1), bar(atom)
     "aa10" => "2-0",            # h(f(atom, atom))
     "aa11" => "1-1",            # atom:bar(_) in a body
     "aa12" => "0",              # call((true, atom(X)))

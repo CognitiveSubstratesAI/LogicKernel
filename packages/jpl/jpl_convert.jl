@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/jpl/src/main/c/jpl.c @ f225c2a78bc6
+# UPSTREAM: swipl-devel packages/jpl/src/main/c/jpl.c @ 4acce94b5e80
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2004-2026, Paul Singleton
 #
@@ -566,10 +566,7 @@ function jni_jobject_to_term(
         (Ptr{Cvoid}, jobject, jobject),
         env, j, jpl.str_class
     )
-    if isstr != 0
-        a = jni_String_to_atom(jpl, ld, env, j)     # its reference is given back: no PL_unregister_atom(a)
-        return a !== nothing && PL_unify_atom(ld, t, a)
-    end
+    isstr != 0 && return jni_unify_String(jpl, ld, env, j, t)
     i = jni_object_to_iref(jpl, env, j)
     i === nothing || return jni_unify_iref(jpl, ld, t, i)
     @assert false

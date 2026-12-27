@@ -30,14 +30,16 @@ MUTANTS = [
     try
         blockSignals(ld, saved_sigmask)             # blockSignals(&LD->gc.saved_sigmask)
         try
-            _garbageCollect_entered!(ld, vm, safeLTop, prof_def, vmi_state_of)
+            prof_node = _garbageCollect_entered!(
+                ld, vm, safeLTop, prof_def, minor, vmi_state_of
+            )
         finally
             unblockSignals(saved_sigmask)           # unblockSignals(&LD->gc.saved_sigmask)
         end
     finally
         leaveGC(ld)
     end
-""", "    _garbageCollect_entered!(ld, vm, safeLTop, prof_def, vmi_state_of)\n"),
+""", "    prof_node = _garbageCollect_entered!(ld, vm, safeLTop, prof_def, minor, vmi_state_of)\n"),
     m("M5 a collection that throws keeps the lock (KILL the error row)", GD,
       """    finally
         leaveGC(ld)

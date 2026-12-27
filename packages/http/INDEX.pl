@@ -200,7 +200,7 @@ index(http_chunked_open(?,?,?), http_stream, http_stream).
 index(http_is_chunked(?), http_stream, http_stream).
 index(http_chunked_flush(?,?), http_stream, http_stream).
 index(http_chunked_add_trailer(?,?,?), http_stream, http_stream).
-index(stream_range_open(+,-,:), http_stream, http_stream).
+index(stream_range_open(?,?,?), http_stream, http_stream).
 index(multipart_open(?,?,?), http_stream, http_stream).
 index(multipart_open_next(?), http_stream, http_stream).
 index(cgi_open(?,?,?,?), http_stream, http_stream).
@@ -209,7 +209,8 @@ index(cgi_set(?,?), http_stream, http_stream).
 index(cgi_discard(?), http_stream, http_stream).
 index(is_cgi_stream(?), http_stream, http_stream).
 index(cgi_statistics(?), http_stream, http_stream).
-index(:(public,http_stream_debug(_)), http_stream, http_stream).
+index(http_read_line(?,?,?), http_stream, http_stream).
+index(http_read_header_line(?,?), http_stream, http_stream).
 index(http_daemon, http_unix_daemon, http_unix_daemon).
 index(http_daemon(?), http_unix_daemon, http_unix_daemon).
 index(http_opt_type(?,?,?), http_unix_daemon, http_unix_daemon).

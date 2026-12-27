@@ -56,7 +56,7 @@ SE = "    empty!(st.codes)\n    empty!(st.literals)\n    st.try_ = false\n"
 CE = "    empty!(st.codes)\n    empty!(st.literals)\n    st.else_loc = 0\n"
 RT = "    trie_destroy(gd, t, ld)\n    return true\n"
 WARN = 'return PL_warningX(gd, ld, "Cannot save reference to " * write_trie_ref(gd, aref))'
-HND = "    return PL_unify_int64(ld, t, trie_node_handle(tr, nid))"
+HND = '    return PL_unify_pointer(ld, t, trie_node_handle(tr, nid))'
 UND = "    return unify_node_id(ld, Data, tr, nid, nothing)"
 
 MUTANTS += [
@@ -65,9 +65,11 @@ MUTANTS += [
     dict(id="TR2-W2 write_trie_ref leaves the `0x` out (KILL TW `_tr_hook_rows`: `<trie>(0x11)`)",
          file=F, targets=T, old='"<trie>(0x" * string(', new='"<trie>(" * string('),
     dict(id="TR2-D1 release_trie_ref does not destroy the trie (KILL TW `_tr_hook_rows`: `tr.magic == TRIE_CMAGIC`)",
-         file=F, targets=T, old=RT, new="    return true\n"),
+         file=F, targets=T, old='    if t.flags & TRIE_LOCAL == 0\n        trie_destroy(gd, t, ld)\n',
+         new='    if t.flags & TRIE_LOCAL == 0\n        nothing\n'),
     dict(id="TR2-D2 release_trie_ref answers false (KILL TW `_tr_hook_rows`: `release_trie_ref(gd, w) === true`)",
-         file=F, targets=T, old=RT, new="    trie_destroy(gd, t, ld)\n    return false\n"),
+         file=F, targets=T, old='        _trie_symbol_cas!(gd, t, aref, word(0))\n    end\n    return true\n',
+         new='        _trie_symbol_cas!(gd, t, aref, word(0))\n    end\n    return false\n'),
     dict(id="TR2-S1 save_trie answers true without the warning (KILL TW `_tr_hook_rows`: `save_trie(gd, ld, w) === false`)",
          file=F, targets=T, old=WARN, new="return true"),
     dict(id="TR2-S2 save_trie's warning reads `Cannot save ref to` (DEFERRED KILL: no row reads the text, see the header)",
@@ -78,7 +80,7 @@ MUTANTS += [
     dict(id="TR2-LT2 load_trie makes the atom `<saved-trie>` (KILL TW `_tr_hook_rows`: the text)",
          file=F, targets=T, old='codeunits("<saved-trie-ref>")', new='codeunits("<saved-trie>")'),
     dict(id="TR2-N1 unify_node_id unifies the handle of the next node (KILL TW `_tr_hook_rows`: `PL_get_int64 == trie_node_handle(tr, 5)`; TG t17)",
-         file=F, targets=TN, old=HND, new="    return PL_unify_int64(ld, t, trie_node_handle(tr, nid + 1))"),
+         file=F, targets=TN, old=HND, new='    return PL_unify_pointer(ld, t, trie_node_handle(tr, nid + 1))'),
     dict(id="TR2-N2 trie_gen_unify_data unifies the bare node id (KILL TG t17, the handle of `$trie_gen_node/3`)",
          file=F, targets=TN, old=UND, new="    return PL_unify_int64(ld, Data, nid)"),
     dict(id="TR2-C1 start_trie_code keeps the code (KILL TW `_tr_hook_rows`: `isempty(st.codes)`)",

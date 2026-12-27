@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/clib/bsd-crypt.c @ 1bf95202fc6b
+# UPSTREAM: swipl-devel packages/clib/bsd-crypt.c @ ed3593ebb246
 # CLASS: code
 # COPYRIGHT: Copyright (c) 1989, 1993
 # COPYRIGHT: 	The Regents of the University of California.  All rights reserved.
@@ -40,7 +40,11 @@
 #   (2) the run-time tables are built when the file is loaded; upstream builds them at the first `des_setkey`
 #       (`des_ready`);
 #   (3) the key schedule `KS` and the result `cryptresult` are values of the call, not static storage;
-#   (4) `a64toi[128]` is read for every byte of a setting; a byte of 128 or more reads as 0 here.
+#   (4) none since 10.1.21: `a64toi` has 256 entries, so a byte of 128 or more of a setting reads as 0 in the C too.
+# NOT PORTED: `setkey` and `encrypt`, the C is under `#ifndef CRYPT_ONLY` and bsd-crypt.c defines CRYPT_ONLY (line 39).
+# NOT PORTED: `prtab` (`#ifdef DEBUG`) and `main` (`MAIN` or `UNIT_TEST`): the package's build defines none of the three.
+# NOT PORTED: `__RCSID`, a macro that expands to a comment.
+# No code: `errx`, which bsd-crypt.c defines on Windows for that test program.
 
 # PORT: bsd-crypt.c IP as bsd_IP
 # The initial permutation (bsd-crypt.c `IP`).
@@ -185,7 +189,7 @@ end
 # PORT: bsd-crypt.c init_des as bsd_init_des
 "Initialize the permutation and S-box tables (bsd-crypt.c `init_des`)."
 function bsd_init_des()::bsd_des_tables
-    a64toi = zeros(UInt8, 128)
+    a64toi = zeros(UInt8, 256)                      # SYNC: 10.1.21 (packages-clib 5ff56f1)
     for i in 0:63
         a64toi[bsd_itoa64[i + 1] + 1] = i % UInt8
     end
@@ -406,7 +410,7 @@ function bsd_crypt(key::Vector{UInt8}, setting::Vector{UInt8})::Vector{UInt8}
         t = i < length(setting) ? setting[i + 1] : 0x00
         t == 0x00 && (t = UInt8('.'))
         encp[i + 1] = t
-        salt = (salt << 6) | (t < 0x80 ? bsd_des.a64toi[t + 1] : 0x00)
+        salt = (salt << 6) | bsd_des.a64toi[Int(t) + 1]
     end
     rsltblock = bsd_des_cipher(KS, UInt64(0), salt, num_iter)   # constdatablock
 

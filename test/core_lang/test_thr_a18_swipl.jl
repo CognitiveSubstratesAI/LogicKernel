@@ -342,7 +342,7 @@ end
     LK.free_thread_info(gd, i3)
     @test ts.free == [3]
     ts.gc_requests = 5
-    ts.debug_classes[:worker] = true
+    ts.debug_classes[LK.sym_key(LK.mk_sym(_P, :worker))] = true
     live2 = i2.thread_data
     push!(ts.ld_free_list, live2)
     @test LK.cleanupThreads!(gd) === nothing
@@ -368,7 +368,9 @@ end
     # the counters and the classes to debug start again (pl-thread.c:1043-1053)
     @test gd.statistics_threads_created == 1 && gd.statistics_thread_cputime == 0.0 &&
         isempty(ts.debug_classes)
-    @test ts.thread_table[LK.sym_key(_sym(:main))] == 1
+    @test isempty(ts.thread_table) && ts.infos[1].symbol == 0       # the alias is PL_initialise's (pl-init.c:1607)
+    @test LK.aliasThread!(ld, 1, _sym(:thread), _sym(:main))
+    @test ts.thread_table[LK.sym_key(_sym(:main))] == ts.infos[1].symbol != 0
     # a database with no queue table: nothing to destroy
     gd2, _ = _gd_ld()
     @test LK.cleanupThreads!(gd2) === nothing        # the table the boot files' load made
@@ -381,7 +383,17 @@ end
 
 @testset "THR-A18 r11: PL_cleanup_fork (pl-thread.c:977-987)" begin
     gd, ld = _gd_ld()
-    @test LK.PL_cleanup_fork() === nothing
+    # the mask of this OS thread is empty afterwards: a signal that was blocked is not, for the program that is started (pl-thread.c:8794)
+    old = Ref(LK.SigSet())
+    LK.blockSignals(old)
+    now = Ref(LK.SigSet())
+    try
+        LK.PL_cleanup_fork()
+        LK._c_sigprocmask(LK.SIG_BLOCK, nothing, now)
+    finally
+        LK.unblockSignals(old)
+    end
+    @test now[] == LK.SigSet()
     # nothing of the database changes and no exception is raised
     @test gd.thread.infos[1] !== nothing && LK.PL_exception(ld, 0) == 0
     @test gd.thread.gc_requests == 0 && !gd.thread.infos[1].c_stack_low
@@ -391,20 +403,43 @@ end
     gd, ld = _gd_ld()
     main = gd.thread.infos[1]
     @test ld.thread_info === main
-    # no C stack information: the largest size, as upstream's `(size_t)-1`
-    @test LK.stack_avail(ld) === typemax(UInt)
-    # a request is always met; the mark stays down and no error is raised
-    for needed in (0, 1, 1 << 20, 1 << 40, typemax(Int))
+    # the task's stack is known: a real size (the kernel's own numbers: a task's stack is not a pthread's)
+    @test 0 < LK.stack_avail(ld) < typemax(UInt)
+    # a task of 4 MiB: what is left is below 4 MiB less the reserve; a task no larger than the reserve has nothing
+    room(bytes) = fetch(schedule(Task(() -> LK.stack_avail(ld), bytes)))
+    @test LK.C_STACK_RESERVE == 1 << 20
+    @test 5 << 19 < room(4 << 20) <= 3 << 20
+    @test room(1 << 20) === UInt(0)
+    # a request that fits is met; the mark stays down and no error is raised
+    for needed in (0, 1, LK.C_STACK_MIN)
         @test LK.require_c_stack(ld, needed) === true
     end
     @test !main.c_stack_low && LK.PL_exception(ld, 0) == 0
-    @test LK.require_c_stack(ld, UInt(typemax(UInt) - 1)) === true
-    # `needed > avail`, not `>=`: the whole `UInt` range is met
-    @test LK.require_c_stack(ld, typemax(UInt)) === true
+    # the low mark stays up while no more than C_STACK_MIN bytes are free
+    main.c_stack_low = true
+    fetch(schedule(Task(() -> LK.clear_low_c_stack(ld), 1 << 20)))
+    @test main.c_stack_low
+    main.c_stack_low = false
+    # a request that does not fit raises the error and puts the mark up
+    @test LK.require_c_stack(ld, typemax(UInt)) === false
+    @test main.c_stack_low
+    @test _formal(ld) == ["resource_error", "c_stack"]
+    LK.PL_clear_exception(ld)
     @test !main.c_stack_low && LK.PL_exception(ld, 0) == 0
+    # callProlog without C stack: false, and the pending exception is the answer in `ex` (pl-pro.c:490-496)
+    fid = LK.PL_open_foreign_frame(ld)
+    goal = _ref_atom(ld, Symbol("true"))
+    ex = Ref(-1)
+    call() = LK.callProlog(gd, ld, 0, goal, LK.PL_Q_CATCH_EXCEPTION, ex)
+    @test call() === true && ex[] == 0
+    @test fetch(schedule(Task(call, 1 << 20))) === false
+    @test ex[] != 0 && ex[] == ld.exception_term && main.c_stack_low
+    @test _formal(ld) == ["resource_error", "c_stack"]
+    LK.PL_clear_exception(ld)
+    LK.PL_close_foreign_frame(ld, fid)
     # a mark that is up: the request is met without a new error, the mark stays
     main.c_stack_low = true
-    @test LK.require_c_stack(ld, 1 << 20) === true
+    @test LK.require_c_stack(ld, typemax(UInt)) === true
     @test main.c_stack_low && LK.PL_exception(ld, 0) == 0
     # clear_low_c_stack puts the mark down (more than C_STACK_MIN is free)
     @test LK.clear_low_c_stack(ld) === nothing
@@ -423,6 +458,10 @@ end
     @test !i2.c_stack_low && main.c_stack_low
     @test LK.require_c_stack(ld2, 8) === true
     @test !i2.c_stack_low && main.c_stack_low
+    # (the mark of the main thread is up, the one of this engine is down: the error comes)
+    @test LK.require_c_stack(ld2, typemax(UInt)) === false
+    @test i2.c_stack_low && main.c_stack_low &&
+        _formal(ld2) == ["resource_error", "c_stack"]
     LK.clear_low_c_stack(ld)
     @test !main.c_stack_low
 end

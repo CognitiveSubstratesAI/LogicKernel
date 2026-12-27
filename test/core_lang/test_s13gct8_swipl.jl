@@ -201,12 +201,23 @@ end
     def = _s8_def(gd, :s8s, 1)
     c1, c2, c3 = _s8_clauses(def)
     write(f, "s8s(1).\ns8s(4).\n")
-    d = _s8_step(load, gd)
+    t0 = _s8_totals(gd)
+    n0 = gd.clauses_erased
+    @test t0.space == 0 && n0 == 0
+    @test load()
     @test !_s8_erased(c1) && _s8_erased(c2) && _s8_erased(c3)
     @test def.impl_clauses.number_of_clauses == 2
-    @test haskey(gd.procedures_dirty, def)
-    @test d.space >= _s8_size(c2) + _s8_size(c3)             # the load erases clauses of the system's predicates too
-    @test d.dirty >= 2
+    # endReconsult collects before it answers (pl-srcfile.c): the two clauses are unlinked already
+    @test length(_s8_clauses(def)) == 2 && first(_s8_clauses(def)) === c1
+    @test !haskey(gd.procedures_dirty, def)
+    # What stays is a fact of '$loading_file'/3 and one of a thread-local mode store, erased after that collection. swipl 11.1.0, no gc
+    # thread, load_files/2 of these two texts: statistics(erased_clauses) +2, erased_clause_space +256, codes +18. `codes` holds
+    # clauses no predicate lists: a clause with a database reference is freed with the reference (pl-proc.c freeClause).
+    t1 = _s8_totals(gd)
+    @test gd.clauses_erased == 2
+    @test t1.space == 256
+    @test t1.codes - t0.codes == 18
+    @test t1.dirty == _s8_walk(gd).dirty
 end
 
 @testset "s8 collect: what is unlinked leaves the totals, what is kept stays (pl-proc.c cleanDefinition)" begin
@@ -215,13 +226,14 @@ end
     c1, c2, c3 = _s8_clauses(def)
     @test LK.retract_clause!(gd, ld, c1, LK.gen_t(0))
     @test LK.retract_clause!(gd, ld, c2, LK.gen_t(0))
-    # c2 is erased in the current generation: it is no garbage yet (ddi_is_garbage), so the predicate stays registered
+    c2.generation_erased = LK.global_generation(gd) + 1      # as if erased after the collection starts (ddi_is_garbage)
     d = _s8_step(() -> LK.pl_garbage_collect_clauses!(gd, ld), gd)
     @test _s8_clauses(def) == [c2, c3]
     @test d == (space=(-_s8_size(c1)), dirty=0, codes=(-length(c1.codes)))
     @test gd.clauses_erased_size == gd.clauses_erased_size_last == _s8_size(c2)
-    # the generation moves on: c2 goes, and the predicate is unregistered with its one clause
-    d = _s8_step(() -> (_s8_collect!(gd, ld); true), gd)
+    # SYNC: 10.1.21: at the generation of its erasure c2 is garbage: it goes, and the predicate is unregistered with its one clause
+    c2.generation_erased = LK.global_generation(gd)
+    d = _s8_step(() -> LK.pl_garbage_collect_clauses!(gd, ld), gd)
     @test _s8_clauses(def) == [c3]
     @test d == (space=(-_s8_size(c2)), dirty=-1, codes=(-length(c2.codes)))
     @test gd.clauses_erased_size == 0 && gd.clauses_dirty == 0 &&
@@ -359,6 +371,8 @@ if Threads.nthreads() > 1
         made = gd.statistics_threads_created
         _s8_run(gd, ld, :s8_churn)
         @test timedwait(() -> gd.clauses_cgc_count > count, 60.0) === :ok
+        # the first request may be done by the engine itself: GCthread answers 0 until the thread it started is attached (pl-thread.c)
+        @test timedwait(() -> gd.thread.gc_id > 0, 60.0) === :ok
         @test gd.statistics_threads_created == made + 1
         @test _s8_run(gd, ld, :s8_cgc)
         @test LK.exitPrologThreads!(gd, ld)

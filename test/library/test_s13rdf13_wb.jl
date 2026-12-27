@@ -142,3 +142,55 @@ end
     @test LK.update_triples(ld, db, q, LK.triple[], Union{Nothing, LK.triple}[], 0)
     LK.close_query(ld, db, q)
 end
+
+# S13THIN9: a database is shared by the threads. In C no two threads have one state (it is allocated, or in the thread's
+# query) nor one snapshot (its blob holds the address). The lock is held here, so that the order is the same in each run.
+"Whether the task `t` still waits after a fifth of a second."
+_rdf13_waits(t::Task) = timedwait(() -> istaskdone(t), 0.2) === :timed_out
+
+@testset "s13thin9: a pool of states has one user at a time" begin
+    p = LK.rdf_state_pool{LK.cl_state}()
+    @test LK.alloc_foreign_state!(p) == 1
+    @test LK.alloc_foreign_state!(p) == 2
+    @test LK.rdf_state(p, 1) !== LK.rdf_state(p, 2)
+
+    lock(p.lock)
+    t = Threads.@spawn LK.alloc_foreign_state!(p)
+    @test _rdf13_waits(t)
+    unlock(p.lock)
+    @test fetch(t) == 3
+
+    lock(p.lock)
+    t = Threads.@spawn LK.free_foreign_state!(p, 2)
+    @test _rdf13_waits(t)
+    unlock(p.lock)
+    @test fetch(t) === nothing
+    @test LK.alloc_foreign_state!(p) == 2                   # the free one is taken first
+
+    lock(p.lock)
+    t = Threads.@spawn LK.rdf_state(p, 3)
+    @test _rdf13_waits(t)
+    unlock(p.lock)
+    @test fetch(t) === LK.rdf_state(p, 3)
+
+    s = LK.cl_state()
+    lock(p.lock)
+    t = Threads.@spawn LK.rdf_set_state!(p, 3, s)
+    @test _rdf13_waits(t)
+    unlock(p.lock)
+    wait(t)
+    @test LK.rdf_state(p, 3) === s
+end
+
+@testset "s13thin9: two threads get two snapshots" begin
+    ld, db = _rdf13_new()
+    lock(db.lock_misc)
+    t = Threads.@spawn LK.new_snapshot(ld, db)              # it has its query and waits for the lock
+    @test _rdf13_waits(t)
+    s1 = LK.new_snapshot(ld, db)
+    unlock(db.lock_misc)
+    s2 = fetch(t)
+    @test (s1.id, s2.id) == (1, 2)
+    @test LK._snapshot_at(db, 1) === s1 && LK._snapshot_at(db, 2) === s2
+    @test db.snapshots.head === s2 && s2.next === s1
+end

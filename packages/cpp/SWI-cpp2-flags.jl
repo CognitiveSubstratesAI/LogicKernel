@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/cpp/SWI-cpp2-flags.h @ 362e083c11f7
+# UPSTREAM: swipl-devel packages/cpp/SWI-cpp2-flags.h @ 264f8d3b74d5
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2024, SWI-Prolog Solutions b.v.
 # `PlOptionsFlag`: from a list of option names to a word of flag bits and back. The naming is SWI-cpp2.jl's.

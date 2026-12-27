@@ -20,7 +20,7 @@ MUTANTS = [
     dict(id="S13CIFIX19-3 the search's count is added again by the next search (KILL cgc_consider: counted once)",
          file=I, targets=COUNT, old="    ctx.erased_skipped = 0\n    ctx.active = false\n", new="    ctx.active = false\n"),
     dict(id="S13CIFIX19-4 PL_dlopen keeps no message (KILL cifix14: the message of a failed dlopen)",
-         file=L, targets=DL, old="file, flags)\n    _dlerror_keep(buf)\n", new="file, flags)\n"),
+         file=L, targets=DL, old="file, flags)\n        _dlerror_keep(buf)\n", new="file, flags)\n"),
     dict(id="S13CIFIX19-5 a dlsym that succeeds leaves the old message (KILL cifix14: the last row)",
-         file=L, targets=DL, old="handle, symbol)\n    _dlerror_keep(buf)\n", new="handle, symbol)\n"),
+         file=L, targets=DL, old="handle, symbol)\n        _dlerror_keep(buf)\n", new="handle, symbol)\n"),
 ]

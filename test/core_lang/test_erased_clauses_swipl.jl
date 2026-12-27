@@ -1,18 +1,23 @@
 # ORIGINAL: S13DT (audit D-1619) — `statistics(erased_clauses, E)` after a retracted clause
-# and two clause GCs. swipl 10.1.20 (the pin) counts the retracted clause after both
-# collections: [1,1,1] against the settled count, after the retract and after each
-# collection: a clause erased in the current generation is not garbage (pl-proc.c
-# ddi_is_garbage: `cl->generation.erased >= start`), and neither collection moves the
-# generation on. The kernel answers the same. The swipl row is asked of swipl again when it
-# is on PATH.
+# and two clause GCs. SYNC: 10.1.21: [1,0,0] against the settled count, after the retract and
+# after each collection: a clause erased in the current generation is garbage (pl-proc.c
+# ddi_is_garbage: `cl->generation.erased > start`). 10.1.20 answered [1,1,1]. The value is read
+# from the C of 10.1.21; swipl is asked again where the one on PATH is 10.1.21 or later.
 using Test, LogicKernel
 const LK = LogicKernel
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _EC = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
-const _EC_SWIPL = (
-    get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
-)
+"The `swipl` on PATH when it is 10.1.21 or later, else `nothing`."
+function _ec_swipl()
+    get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" && return nothing
+    exe = Sys.which("swipl")
+    exe === nothing && return nothing
+    g = "current_prolog_flag(version,V), write(V)"
+    v = read(pipeline(`$exe -f none -F none -q -g $g -t halt`; stdin=devnull), String)
+    return parse(Int, strip(v)) >= 100121 ? exe : nothing
+end
+const _EC_SWIPL = _ec_swipl()
 # `settle` moves the database generation past every earlier erasure and collects twice
 const _EC_PL = """
 :- dynamic ef/1, eh/1.
@@ -42,14 +47,13 @@ t(R) :-
             r = LK.child(LK.child(a, 3), 2)
             push!(got, Int[Int(lk_value(LK.child(r, i))) for i in 2:4])
         end
-        # swipl 10.1.20 answers [1, 1, 1]
-        @test got == [[1, 1, 1]]
+        @test got == [[1, 0, 0]]
         if _EC_SWIPL === nothing
-            @test_skip "swipl not on PATH"
+            @test_skip "no swipl of 10.1.21 or later on PATH"
         else
             g = "consult('$f'), t(R), writeq(R), nl"
             cmd = `$(_EC_SWIPL) -f none -F none -q -g $g -t halt`
-            @test chomp(read(pipeline(cmd; stdin=devnull), String)) == "d(1,1,1)"
+            @test chomp(read(pipeline(cmd; stdin=devnull), String)) == "d(1,0,0)"
         end
     end
 end

@@ -24,7 +24,7 @@ MUTANTS = [
     m("RG-3 thread.infos is a Vector (KILL: isa)", "src/pl-incl.jl",
       "const infos::module_blocks{Union{Nothing, PL_thread_info{T}}} ",
       "const infos::Vector{Union{Nothing, PL_thread_info{T}}} ", [TQ, TA, TG]),
-    vec("RG-4 locale.refs is a Vector (KILL: isa)", "refs", "PL_locale_rec{T}", [TQ]),
+    vec("RG-4 locale.refs is a Vector (KILL: isa)", "refs", "Union{Nothing, PL_locale_rec{T}}", [TQ]),
     vec("RG-5 record_lists_order is a Vector (KILL: isa)", "record_lists_order", "RecordList{T}", [TQ]),
     vec("RG-6 flags_order is a Vector (KILL: isa)", "flags_order", "word", [TQ]),
     vec("RG-7 dl.entries is a Vector (KILL: isa)", "entries", "dl_entry{T}", [TQ]),

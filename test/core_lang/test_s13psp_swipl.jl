@@ -1,8 +1,9 @@
-# ORIGINAL: a module's program space (pl-comp.c compileClause, pl-proc.c, pl-modul.c set_module) against swipl 10.1.20.
+# ORIGINAL: a module's program space (pl-comp.c compileClause, pl-proc.c, pl-modul.c set_module) against swipl 11.1.0.
 # test_s13psp_swipl.pl is consulted by the kernel; every row's answer is compared with swipl's, captured in
 # test_s13psp_swipl.out (`swipl -q -f none -F none -g "go,halt" test_s13psp_swipl.pl`). The rows run in order. Byte
 # counts are compared by relations only: a structure's size and a clause's code are each system's own.
 # The testsets after it are white-box, for the sites no Prolog row reaches.
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 using Test, LogicKernel
 const LK = LogicKernel
 
@@ -93,6 +94,7 @@ end
     @test st === :ok
     m = LK.MODULE_user(gd)
     proc = LK.isCurrentProcedure(sym_key(_tls("tl")), 1, m)
+    LK.cleanupLocalDefinitions(gd, ld)      # the load made an instance of user:thread_message_hook/3, which counts in `user` too
     before = m.code_size
     local_def = LK.getProcDefinition(gd, ld, proc)
     @test local_def !== proc.definition

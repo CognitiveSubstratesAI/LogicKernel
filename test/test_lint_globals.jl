@@ -155,8 +155,9 @@ g(z) = t_s_0[1] == z || copyto!(z, t_s_0)
             mkpath(joinpath(root, "code"))
             write(
                 joinpath(root, "code", "a.jl"),
-                "const g_one = Ref(1)\nconst g_two = Ref(2)\nconst g_three = Ref(3)\n" *
-                "const g_frozen = 5\nf() = (g_other = 1)\n"
+                "const g_one = Ref(1)\nconst g_two = Ref(2)\n" *
+                "@static if true\n    const g_three = Ref(3)\nend\n" *
+                "const g_frozen = 5\nfunction f()\n    g_other = 1\nend\n"
             )
             write(joinpath(root, "code", "b.jl"), "const g_other = Ref(4)\n")
             declared = lint_declared(root; dirs=("code",))

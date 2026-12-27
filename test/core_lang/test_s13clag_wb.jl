@@ -105,7 +105,7 @@ end
     w = _cg_word(gd, "s13clag_sa")
     @test _cg_refs(gd, w) == 0
     @atomic ld.atoms_unregistering = 0
-    @test LK.assert_term!(gd, ld, t, 0, LK.CL_END, nothing, nothing, 0) === nothing
+    @test LK.assert_term!(gd, ld, t, 0, LK.CL_END, nothing, nothing, 0, 0) === nothing
     @test _cg_refs(gd, w) == 0
     @test (@atomic ld.atoms_unregistering) == w
 end
@@ -122,9 +122,10 @@ end
     loc = LK.sourceloc{_CG}(lk_sym(_CG, :s13clag_file), 1)
     @test _cg_refs(gd, w) == 0
     @atomic ld.atoms_unregistering = 0
-    @test LK.assert_term!(gd, ld, t, 0, LK.CL_END, nothing, loc, 0) === nothing
+    @test LK.assert_term!(gd, ld, t, 0, LK.CL_END, nothing, loc, 0, 0) === nothing
     @test _cg_refs(gd, w) == 0
-    @test (@atomic ld.atoms_unregistering) == w
+    # since 11.1.0 (0451759df) the import is looked at before the clause is compiled: no clause held the atom, so none gave it back
+    @test (@atomic ld.atoms_unregistering) != w
 end
 
 @testset "assertDefinition!: a normal clause refused by an SSU predicate" begin
@@ -142,39 +143,30 @@ end
 
 const _CG_TL = ":- thread_local s13clag_tl/1.\n:- assertz(s13clag_tl(s13clag_th)).\n"
 
-@testset "destroyLocalDefinition: with ld the released word, without ld the field stays 0" begin
-    for with_ld in (true, false)
+# The clauses of the instance are erased and left to clause GC (pl-proc.c destroyDefinition), whose engine releases the atoms.
+@testset "the clauses of a destroyed instance: clause GC releases their atoms in its engine" begin
+    for how in (:one_with_ld, :one_without, :all, :thread_end)
         gd, ld = _cg_new()
         _cg_load(gd, ld, _CG_TL)
         def = _cg_def(gd, :s13clag_tl)
         tid = ld.thread_info.pl_tid
         w = _cg_word(gd, "s13clag_th")
+        LK.pl_garbage_collect_clauses!(gd, ld)      # what the load erased, or its atoms could be the last ones released below
         @test _cg_refs(gd, w) == 1
         @atomic ld.atoms_unregistering = 0
-        if with_ld
+        if how === :one_with_ld
             LK.destroyLocalDefinition(gd, def, tid, ld)
-        else
+        elseif how === :one_without
             LK.destroyLocalDefinition(gd, def, tid)
-        end
-        @test _cg_refs(gd, w) == 0
-        @test (@atomic ld.atoms_unregistering) == (with_ld ? w : 0)
-    end
-end
-
-@testset "destroyLocalDefinitions passes the running engine; cleanupLocalDefinitions has none" begin
-    for running in (true, false)
-        gd, ld = _cg_new()
-        _cg_load(gd, ld, _CG_TL)
-        def = _cg_def(gd, :s13clag_tl)
-        w = _cg_word(gd, "s13clag_th")
-        @test _cg_refs(gd, w) == 1
-        @atomic ld.atoms_unregistering = 0
-        if running
+        elseif how === :all
             LK.destroyLocalDefinitions(gd, ld, def)
         else
             LK.cleanupLocalDefinitions(gd, ld)
         end
+        @test _cg_refs(gd, w) == 1 && (@atomic ld.atoms_unregistering) == 0
+        LK.pl_garbage_collect_clauses!(gd, ld)
         @test _cg_refs(gd, w) == 0
-        @test (@atomic ld.atoms_unregistering) == (running ? w : 0)
+        u = @atomic ld.atoms_unregistering          # the last atom released: at the end of a thread the instances of the load's predicates go too
+        @test how === :thread_end ? u != 0 : u == w
     end
 end

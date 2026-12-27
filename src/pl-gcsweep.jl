@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/pl-gc.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-gc.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -161,7 +161,7 @@ end
 # ORIGINAL: the words a chain can hold. A global reference, an attributed variable or a global compound
 # names a CELL (position); a value-table word (D1) names a table entry, and everything else (atom, tagged
 # integer, SLOT_VALUE, 0) names nothing.
-@inline _gcs_chainable(w::word)::Bool = _gc_is_global_ref(w) && !_is_vword(w)
+@inline _gcs_chainable(w::word)::Bool = _gc_is_global_ptr(w) && !_is_vword(w)
 
 # ORIGINAL: the table index of the value-table box at position `p`, 0 when `p` is no box (the mark of a box
 # cell is the same bit as any other: compaction asks this for each cell it moves and re-points `vbox`).
@@ -169,13 +169,14 @@ end
     _is_box(ld, p) ? valPtr(ld.gstack[p]) : 0
 
 # ORIGINAL: the value-table word `w` (its gc bits kept) with the new number of its entry: what `update_relocation_chain` does to a word that
-# names a moved cell. `sw.box_index` is `gc_renumber_boxes!`'s (src/pl-gccompact.jl); empty: no entry has moved.
+# names a moved cell. `sw.box_index` is `gc_renumber_boxes!`'s (src/pl-gccompact.jl); empty: no entry has moved. An entry of an old box
+# (a minor collection) keeps its number, as an old cell keeps its position.
 "The value-table word `w` after the entries of dead boxes have left the table."
-@inline function gc_renumbered(sw::gc_sweep_counts, w::word)::word
+@inline function gc_renumbered(ld::PL_local_data, sw::gc_sweep_counts, w::word)::word
     isempty(sw.box_index) && return w
-    return gc_set_value(
-        w, consPtr(sw.box_index[valPtr(w)], TAG_COMPOUND | STG_RESERVED)
-    )
+    i = valPtr(w) - ld.gc.old_boxes
+    i <= 0 && return w
+    return gc_set_value(w, consPtr(sw.box_index[i], TAG_COMPOUND | STG_RESERVED))
 end
 
 # ---- the chains ----
@@ -297,11 +298,14 @@ end
 end
 
 # PORT: pl-gc.c sweep_global_mark
+# SYNC: 10.1.21 25ebf765d
 # DIVERGES: `a` is the address of a height field (see the header): the new height is that of the highest
 # MARKED cell at or below it (0 when none), and the chain head is that cell; the filler of the skipped region
 # is `consVar(height)` in the cells above it, and a cell with a non-zero `TAG_VAR` word is such a filler,
 # as upstream's. Upstream's scan also steps over a LARGE cell by its header: the kernel has none (D1).
-# The bottom of the stack needs no dummy marked cell: the scan stops at position 0.
+# The bottom of the stack needs no dummy marked cell: the scan stops at position 0, in a minor collection at the top of the old
+# generation (V10.1.21, which marks the cell below `young_base` as a sentinel for the time of the collection). A height at or below
+# `young_base` names a cell that does not move: it is written back as the pointer `unsweep_mark` reads and joins no chain.
 """
     sweep_global_mark(ld, st, sw, a)
 
@@ -313,6 +317,11 @@ function sweep_global_mark(
 )::Nothing where {T}
     m = _gcs_h_get(ld, a)
     gm = 0
+    yb = ld.gc.young_base
+    if yb != 0 && m <= yb                               # old generation does not move
+        _gcs_set!(ld, a, consPtr(m, STG_GLOBAL))
+        return nothing
+    end
     if m < 1
         gm = 0                                          # no cell below the mark: no chain
     elseif is_marked(ld.gstack[m]) || is_first(ld.gstack[m])
@@ -320,6 +329,14 @@ function sweep_global_mark(
     else
         prev = m
         while prev >= 1
+            if prev <= yb                               # the top of the old generation: nothing live above it
+                fw = consTagged(yb, TAGEX_VAR)
+                for p in (yb + 1):m
+                    ld.gstack[p] = fw                   # (*)
+                end
+                gm = yb
+                break
+            end
             w = ld.gstack[prev]
             if is_marked(w) || is_first(w)
                 gm = prev
@@ -335,6 +352,10 @@ function sweep_global_mark(
             end
             prev -= 1
         end
+    end
+    if yb != 0 && gm <= yb
+        _gcs_set!(ld, a, consPtr(gm, STG_GLOBAL))
+        return nothing
     end
     _gcs_h_set!(ld, a, gm)
     if gm >= 1
@@ -380,9 +401,9 @@ function _gcs_sweep_marked_slot(
     w = ld.slots[idx]
     ld.slots[idx] = clear_marked(w)
     v = gc_get_value(w)
-    if _gc_is_global_ref(v)
+    if _gc_is_global_ref(ld, v)
         st.local_marked -= 1                           # processLocal(sp)
-        _is_vword(v) && (ld.slots[idx] = gc_renumbered(sw, v))
+        _is_vword(v) && (ld.slots[idx] = gc_renumbered(ld, sw, v))
         _gcs_chainable(v) && into_relocation_chain(ld, sw, -idx, STG_LOCAL)
     end
     return nothing
@@ -407,6 +428,7 @@ function sweep_foreign(
 end
 
 # PORT: pl-gc.c sweep_trail
+# SYNC: 10.1.21 25ebf765d
 # DIVERGES: the trail is expected in upstream's tagged form (header), walked by INDEX, newest first; the
 # entries that stay out of a chain are the deleted ones (0) and those of a slot (storage STG_LOCAL).
 "Put the trail entries (tagged form) that point into the global stack into the chains of the cells they name (pl-gc.c)."
@@ -416,7 +438,8 @@ function sweep_trail(
     for i in length(ld.trail):-1:1
         w = ld.trail[i]
         w == 0 && continue
-        if (w & TAG_TRAILMASK) == TAG_TRAILVAL || storage(w) == STG_GLOBAL
+        if ((w & TAG_TRAILMASK) == TAG_TRAILVAL || storage(w) == STG_GLOBAL) &&
+            valPtr(w) > ld.gc.young_base                # V10.1.21: an old cell does not move
             st.needs_relocation += 1
             into_relocation_chain(ld, sw, GC_TRAIL_BASE + i, STG_STATIC)
         end
@@ -436,7 +459,7 @@ function sweep_frame(
         w = ld.slots[idx]
         if is_marked(w)
             _gcs_sweep_marked_slot(ld, st, sw, idx)
-        elseif _gc_is_global_ref(w) || (isAtomW(w) && is_volatile_atom(ld.atoms, w))
+        elseif _gc_is_global_ref(ld, w) || (isAtomW(w) && is_volatile_atom(ld.atoms, w))
             ld.slots[idx] = ATOM_garbage_collected      # *sp = ATOM_garbage_collected
         end
     end
@@ -542,13 +565,14 @@ function sweep_stacks(
 end
 
 # PORT: pl-gc.c is_downward_ref
+# SYNC: 10.1.21 25ebf765d
 # DIVERGES: `p` is a global position; a value-table word names a table entry, not a cell, so it is no
 # reference in either direction (ruling D1), and neither is an inline indirect (the kernel has none).
 "Whether the cell at position `p` of the global stack references a LOWER cell (pl-gc.c)."
 function is_downward_ref(ld::PL_local_data{T}, p::Int)::Bool where {T}
     val = gc_get_value(ld.gstack[p])
     _gcs_chainable(val) || return false
-    return valPtr(val) < p
+    return ld.gc.young_base < valPtr(val) < p       # d < p && d >= LD->gc.young_base (V10.1.21)
 end
 
 # PORT: pl-gc.c is_upward_ref

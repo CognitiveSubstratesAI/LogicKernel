@@ -130,7 +130,7 @@ known() {
     ok "$1: exit $2" "$2" "$rc"
 }
 kn=0
-for place in packages/http/websocket.pl:312 test/library/test_s13clibc_swipl.jl:12; do
+for place in packages/http/websocket.pl:339 test/library/test_s13clibc_swipl.jl:12 test/test_vendored_packages.jl:68; do
     f="${place%:*}" l="${place##*:}" kn=$((kn + 1))
     text="$(sed -n "${l}p" "$ROOT/$f")"
     P="$W/k$kn"
@@ -163,7 +163,7 @@ for f in packages/http/websocket.pl test/library/test_s13clibc_swipl.jl; do put 
 printf 'api_key = "%s"\n' "$rk" >> "$R/packages/http/websocket.pl"
 known "known lines of both files and a new key of the same rule" 1
 ok "known lines of both files and a new key: one finding is left" 1 "$(grep -c '^RuleID:[[:space:]]*generic-api-key' <<< "$out")"
-ok "the scan knows exactly two places" 2 "$(sed -n '/^KNOWN=(/,/^)/p' "$SCAN" | grep -c "^    '")"
+ok "the scan knows exactly three places" 3 "$(sed -n '/^KNOWN=(/,/^)/p' "$SCAN" | grep -c "^    '")"
 
 # ---------------------------------------------------------------- the allowlist routes are closed
 newtok ghp

@@ -1,10 +1,10 @@
-# UPSTREAM: swipl-devel packages/clib/syslog.c @ 1bf95202fc6b
+# UPSTREAM: swipl-devel packages/clib/syslog.c @ ed3593ebb246
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2013-2015, VU University Amsterdam
 #
 # S13CRLIM (packages/clib/syslog.c): the foreign half of library(syslog), '$openlog'/3, syslog/2 and
 # '$closelog'/0, registered by `install_syslog` when `use_foreign_library(foreign(syslog))` runs through
-# `'$activate_static_extension'/1` (src/pl-load.jl).
+# `call_shared_object_function/2` (src/pl-load.jl).
 #
 # DIVERGES (named once here, cited by the functions):
 #   (1) Linux only: the `LOG_PERROR`, `LOG_AUTHPRIV` and `LOG_FTP` branches are always there;
@@ -93,9 +93,14 @@ function get_priority(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Int} wher
     return nothing
 end
 
+# ORIGINAL: `pl_openlog`'s static variable `old_ident`; openlog(3) keeps a reference and is the process's, not a database's.
+# The identifier openlog(3) refers to, freed when another one replaces it (a comment: a docstring would keep a second binding to the value).
+const openlog_old_ident = Ref{Ptr{UInt8}}(C_NULL)
+
 # PORT: syslog.c pl_openlog as pl_openlog3_va
 # (PL_register_foreign("$openlog", 3, pl_openlog, 0))
-# DIVERGES: (2) varargs. The `strdup`ed identifier is kept by syslog(3) and never freed, as upstream.
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
+# DIVERGES: (2) varargs.
 "`'\$openlog'(+Ident, +Options, +Facility)`: open the connection to the system logger (syslog.c)."
 function pl_openlog3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -108,7 +113,11 @@ function pl_openlog3_va(
     facility === nothing && return FFALSE
     # openlog(strdup(ident), option, facility);
     dup = ccall((:strdup, LIBC), Ptr{UInt8}, (Ptr{UInt8},), vcat(ident, 0x00))
+    dup == C_NULL && return PL_resource_error(ld, "memory") ? FTRUE : FFALSE
     ccall((:openlog, LIBC), Cvoid, (Ptr{UInt8}, Cint, Cint), dup, option, facility)
+    old = openlog_old_ident[]
+    old != C_NULL && ccall((:free, LIBC), Cvoid, (Ptr{UInt8},), old)
+    openlog_old_ident[] = dup
     return FTRUE
 end
 

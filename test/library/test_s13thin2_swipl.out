@@ -1,0 +1,7 @@
+sock_functor domain_error(ip4_address,foo(1))
+sock_symbolic domain_error(ip4_symbolic_address,nope)
+sock_uchar representation_error(uchar(300))
+sock_second domain_error(ip4_address,foo)
+sock_ifindex no
+sock_dispatch domain_error(socket_option,dispatch(3))
+sock_device type_error(atom,1)

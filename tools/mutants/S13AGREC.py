@@ -21,14 +21,14 @@ def m(i, file, old, new, equivalent=None):
 
 MUTANTS = [
     m('AGREC-M1 compile_term_to_heap registers no atom (KILL t_recorda)', R,
-      '                info.lock && PL_register_atom(ld.atoms, w)  # if ( info->lock ) PL_register_atom(a)\n',
+      '                info.lock && PL_register_atom(ld.atoms, w, ld)  # if ( info->lock ) PL_register_atom(a)\n',
       ''),
     m('AGREC-M2 compileTermToHeap locks under R_NOLOCK too (KILL R_NOLOCK, t_findall, t_queue)', R,
       '    info.lock = (flags & R_NOLOCK) == 0 ',
       '    info.lock = true '),
     m('AGREC-M3 freeRecord gives nothing back (KILL t_recorda)', R,
-      '        scanAtomsRecord(ld, rec, a -> PL_unregister_atom(ld.atoms, a, ld))\n',
-      '        nothing\n'),
+      '            ld, rec, a -> PL_unregister_atom(ld.atoms, a, ld),\n            f -> releaseFunctor(ld',
+      '            ld, rec, a -> nothing,\n            f -> releaseFunctor(ld'),
     m('AGREC-M4 freeRecordRef ignores R_NOLOCK (KILL unallocRecordList)', R,
       'rec !== nothing && (r.flags & R_NOLOCK) == 0',
       'rec !== nothing'),

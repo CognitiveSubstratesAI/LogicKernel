@@ -41,8 +41,7 @@ end
     # tcmalloc is not linked, so the C's weak symbols are NULL: the answer is the constant 0
     @test LK.heapUsed() === 0
     @test LK.initAlloc() === nothing
-    @test LK.initTCMalloc() === 0 && LK.initTCMalloc() === 0
-    # initPTMalloc, initMalloc: test_s13divflag4_swipl.jl (they need a database)
+    # initTCMalloc: test_s13reason_wb.jl; initPTMalloc, initMalloc: test_s13divflag4_swipl.jl (they need a database)
 end
 
 # ---- ALLOC1, second piece: the string family, equalIndirect and the size arithmetic of the mapped regions ----

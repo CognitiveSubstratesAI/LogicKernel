@@ -166,7 +166,7 @@ const _AA_VALUES = Dict(
     "aa23" => "i1", "aa24" => "i1", "aa25" => "i0", "aa26" => "i0", "aa27" => "i0",
     "aa28" => _aa_atom("yes"), "aa29" => _aa_atom("yes"), "aa30" => _aa_atom("yes"),
     "aa35" => _aa_atom("yes"), "aa36" => "i2", "aa37" => "i4", "aa39" => _aa_atom("yes"),
-    "aa45" => _aa_atom("yes"), "aa48" => _aa_atom("grew"), "aa49" => _aa_atom("grew"),
+    "aa45" => _aa_atom("yes"), "aa48" => _aa_atom("same"), "aa49" => _aa_atom("short"),
     "aa50" => _aa_atom("same"), "aa51" => "i7", "aa52" => _aa_atom("yes"),
     "aa70" => _aa_atom("yes"), "aa75" => _aa_atom("yes"), "aa77" => _aa_atom("yes"),
     "aa78" => _aa_atom("yes"),
@@ -228,7 +228,7 @@ const _AA_VALUES = Dict(
     if swipl === nothing
         @info "ATOM-API DIFFERENTIAL NOT RUN LIVE: `swipl` is not on PATH here (the .out was checked). It runs in tools/run_tests.sh and CI."
     else
-        @test _aa_swipl_lines(_AA_PL, names) == expected                  # the .out is swipl's, still
+        @test _aa_swipl_lines(_AA_PL, names) == expected    # the .out is swipl's, still
     end
 end
 

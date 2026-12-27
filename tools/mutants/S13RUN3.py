@@ -10,9 +10,9 @@ MUTANTS = [
     dict(id="S13RUN3-1 the imports stay in user", file=Q, targets=QLF,
          old="    replay_boot_imports!(gd, ld)                                  # the", new="    # the"),
     dict(id="S13RUN3-2 user keeps the imports as well", file=Q, targets=QLF,
-         old="        delete!(user.procedures, k)\n        (p.flags & PROC_IMPORTED)", new="        (p.flags & PROC_IMPORTED)"),
+         old="        delete!(user.procedures, k)\n        (flags & PROC_IMPORTED)", new="        (flags & PROC_IMPORTED)"),
     dict(id="S13RUN3-3 the moved import is a strong one", file=Q, targets=QLF,
-         old="def, Int(p.flags & PROC_WEAK)) ||", new="def, 0) ||"),
+         old="def, Int(flags & PROC_WEAK)) ||", new="def, 0) ||"),
     dict(id="S13RUN3-4 user's share of the definition stays counted", file=Q, targets=QLF,
          old="        unshareDefinition(def)\n        n += 1\n", new="        n += 1\n"),
     # S13RUN4: the first stacks of a thread below its limit; the message queues of the boot's loads

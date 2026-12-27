@@ -29,7 +29,7 @@ def m(i, file, old, new, targets, equivalent=None):
 
 TGC, TTH, TIN, TPF = [S, GD], [S, THR], [S, HALT], [S, TP, T1, R]
 CALL = "        prof_node = profCall(ld, prof_def)\n"
-EXIT = "            profExit(ld, prof_node)\n"
+EXIT = "        profExit(ld, prof_node)                     # profiler adds the gained memory\n"
 
 MUTANTS = [
     m("S13PROF1-gc-no-call (KILL a collection is a call: no '<recursive>' caller; garbageCollect calls and exits its node)",
@@ -37,7 +37,7 @@ MUTANTS = [
     m("S13PROF1-gc-call-always (KILL garbageCollect: a node while inactive)",
       GC, "    prof_def = if ld.profile.active != PROF_INACTIVE ", "    prof_def = if true ", TGC),
     m("S13PROF1-gc-no-exit (KILL garbageCollect calls and exits its node: the current node stays the collection's)",
-      GC, EXIT, "            nothing\n", TGC),
+      GC, EXIT, "        nothing\n", TGC),
     m("S13PROF1-thread-no-stop (KILL a thread that exits stops its profiler)",
       TH, "            stopProfiler(ld)\n        end\n    end\n\n    cleanupLocalDefinitions(gd, ld)",
       "            nothing\n        end\n    end\n\n    cleanupLocalDefinitions(gd, ld)", TTH),

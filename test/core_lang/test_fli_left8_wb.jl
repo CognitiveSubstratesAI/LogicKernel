@@ -67,7 +67,7 @@ function _l8_formal(ld)
     a1 = ""
     if na[2] >= 1 && LK._PL_get_arg(ld, 1, f, f + 1)
         a = LK.PL_get_atom(ld, f + 1)
-        a === nothing || (a1 = String(lk_name(a)))
+        a1 = a === nothing ? lk_culprit_text(ld, f + 1) : String(lk_name(a))
     end
     LK.PL_clear_exception(ld)
     return name, a1
@@ -91,17 +91,18 @@ end
     # CVT_LIST: the code list [0'a]
     @test LK.PL_cvt_i_uchar(ld, _l8_codes(ld, "a")) === UInt8(97)
 
-    # out of range: an integer is representation_error(char) (mn < 0) or representation_error(uchar)
+    # out of range: an integer X is representation_error(char(X)) (mn < 0) or representation_error(uchar(X)), a negative one for uchar
+    # domain_error(not_less_than_zero, X) (10.1.21)
     @test LK.PL_cvt_i_schar(ld, _l8_int(ld, 128)) === nothing
-    @test _l8_formal(ld) == ("representation_error", "char")
+    @test _l8_formal(ld) == ("representation_error", "char(128)")
     @test LK.PL_cvt_i_schar(ld, _l8_int(ld, -129)) === nothing
-    @test _l8_formal(ld) == ("representation_error", "char")
+    @test _l8_formal(ld) == ("representation_error", "char(-129)")
     @test LK.PL_cvt_i_uchar(ld, _l8_int(ld, 256)) === nothing
-    @test _l8_formal(ld) == ("representation_error", "uchar")
+    @test _l8_formal(ld) == ("representation_error", "uchar(256)")
     @test LK.PL_cvt_i_uchar(ld, _l8_int(ld, -1)) === nothing
-    @test _l8_formal(ld) == ("representation_error", "uchar")
+    @test _l8_formal(ld) == ("domain_error", "not_less_than_zero")
     @test LK.PL_cvt_i_uchar(ld, _l8_int(ld, 1 << 40)) === nothing        # not an int, still an integer
-    @test _l8_formal(ld) == ("representation_error", "uchar")
+    @test _l8_formal(ld) == ("representation_error", "uchar(1099511627776)")
 
     # neither: type_error(integer, X) — a two-character atom, a wide one-character atom
     @test LK.PL_cvt_i_uchar(ld, _l8_atom(ld, "ab")) === nothing
@@ -113,7 +114,7 @@ end
     @test LK.PL_cvt_i_char(ld, _l8_int(ld, 100)) === Cchar(100)
     if Cchar === Int8
         @test LK.PL_cvt_i_char(ld, _l8_int(ld, 200)) === nothing
-        @test _l8_formal(ld) == ("representation_error", "char")
+        @test _l8_formal(ld) == ("representation_error", "char(200)")
     else
         @test LK.PL_cvt_i_char(ld, _l8_int(ld, 200)) === UInt8(200)
     end
@@ -125,18 +126,18 @@ end
     @test LK.PL_cvt_i_short(ld, _l8_int(ld, 32767)) === Int16(32767)
     @test LK.PL_cvt_i_short(ld, _l8_int(ld, -32768)) === Int16(-32768)
     @test LK.PL_cvt_i_short(ld, _l8_int(ld, 32768)) === nothing
-    @test _l8_formal(ld) == ("representation_error", "short")
+    @test _l8_formal(ld) == ("representation_error", "short(32768)")
     @test LK.PL_cvt_i_short(ld, _l8_int(ld, 1 << 40)) === nothing
-    @test _l8_formal(ld) == ("representation_error", "short")
+    @test _l8_formal(ld) == ("representation_error", "short(1099511627776)")
     @test LK.PL_cvt_i_short(ld, _l8_atom(ld, "a")) === nothing
     @test _l8_formal(ld) == ("type_error", "integer")
 
     @test LK.PL_cvt_i_ushort(ld, _l8_int(ld, 65535)) === UInt16(65535)
     @test LK.PL_cvt_i_ushort(ld, _l8_int(ld, 0)) === UInt16(0)
     @test LK.PL_cvt_i_ushort(ld, _l8_int(ld, 65536)) === nothing
-    @test _l8_formal(ld) == ("representation_error", "ushort")
+    @test _l8_formal(ld) == ("representation_error", "ushort(65536)")
     @test LK.PL_cvt_i_ushort(ld, _l8_int(ld, -1)) === nothing
-    @test _l8_formal(ld) == ("representation_error", "ushort")
+    @test _l8_formal(ld) == ("domain_error", "not_less_than_zero")
     @test LK.PL_cvt_i_ushort(ld, _l8_atom(ld, "a")) === nothing
     @test _l8_formal(ld) == ("type_error", "integer")
 
@@ -158,7 +159,7 @@ end
 
 # pl-fli.c PL_cvt_i_uint64 = PL_get_uint64_ex(p, c) (pl-error.c); PL_cvt_i_ulong and PL_cvt_i_ullong call it (SIZEOF_LONG ==
 # SIZEOF_LONG_LONG == 8). pl-error.c: a non-negative tagged int, int64 or bigint up to 2^64-1 is the value; a negative one is
-# domain_error(not_less_than_zero, T); one past 2^64-1 is representation_error(uint64_t); anything else type_error(integer, T).
+# domain_error(not_less_than_zero, T); one past 2^64-1 is representation_error(uint64_t(T)); anything else type_error(integer, T).
 @testset "PL_cvt_i_uint64 / ulong / ullong (pl-fli.c:1271-1321, pl-error.c PL_get_uint64_ex)" begin
     big = BigInt(2)^64
     for f in (LK.PL_cvt_i_uint64, LK.PL_cvt_i_ulong, LK.PL_cvt_i_ullong)
@@ -177,7 +178,7 @@ end
         @test f(ld, _l8_big(ld, -big)) === nothing
         @test _l8_formal(ld) == ("domain_error", "not_less_than_zero")
         @test f(ld, _l8_big(ld, big)) === nothing
-        @test _l8_formal(ld) == ("representation_error", "uint64_t")
+        @test _l8_formal(ld) == ("representation_error", "uint64_t(18446744073709551616)")
         @test f(ld, _l8_atom(ld, "a")) === nothing
         @test _l8_formal(ld) == ("type_error", "integer")
         t = LK.PL_new_term_refs(ld, 1)

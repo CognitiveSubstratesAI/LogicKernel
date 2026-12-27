@@ -1,7 +1,7 @@
 # ORIGINAL: no swipl-devel counterpart for the file as a whole. Makes, at test time and in a temporary directory, every key
 # and certificate packages/ssl/test_ssl.pl reads: none is committed (docs/divergence_audit.md). `tests/test_certs` is made
 # by the rules of packages/ssl/mkcerts.pl.in (ported below), `etc/` by the steps of upstream's etc/README.
-# UPSTREAM-PARTS: swipl-devel packages/ssl/mkcerts.pl.in @ 56a624510a2d
+# UPSTREAM-PARTS: swipl-devel packages/ssl/mkcerts.pl.in @ 5c57311a9f8c
 # COPYRIGHT: Copyright (c)  2018, VU University Amsterdam
 # COPYRIGHT: CWI, Amsterdam
 

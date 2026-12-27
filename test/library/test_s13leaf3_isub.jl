@@ -34,7 +34,7 @@ _isub_wcs(s::String) = push!(UInt32[UInt32(c) for c in s], UInt32(0))
         s1 = _isub_wcs(a)
         s2 = _isub_wcs(b)
         @testset "$name" begin
-            @test LK.isub_score_inplace(s1, s2, options, threshold) == want
+            @test LK.isub_score_inplace(s1, s2, options, threshold, nothing) == want
         end
     end
 end

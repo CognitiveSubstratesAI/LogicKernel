@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/utf8proc/uniname4pl.c @ 670634305216
+# UPSTREAM: swipl-devel packages/utf8proc/uniname4pl.c @ a110320c7181
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2026, SWI-Prolog Solutions b.v.
 #
@@ -17,6 +17,7 @@ function unify_name(
 end
 
 # PORT: uniname4pl.c pl_unicode_name as pl_unicode_name2_va
+# SYNC: 10.1.21 8fca2af
 # DIVERGES: (1); the enumeration record is a pool record of the local data (`ld.uniname_iters`) and its index the redo
 # context, so there is no `PL_resource_error("memory")` of a failed `malloc`.
 "`unicode_name(?CodePoint, ?Name)` (uniname4pl.c)."
@@ -51,6 +52,7 @@ function pl_unicode_name2_va(
                 UInt32(CVT_ATOM | CVT_STRING | CVT_LIST | REP_UTF8 | CVT_EXCEPTION)
             )
             s === nothing && return FFALSE
+            any(iszero, view(s[2], 1:s[1])) && return FFALSE     # strlen(s) != len
             found = uniname_lookup(s[2])
             found === nothing && return FFALSE
             return PL_unify_integer(ld, code, Int(found)) ? FTRUE : FFALSE

@@ -2,8 +2,8 @@
 # registered predicates, TLS between a client and a server over a loopback socket pair with close_notify, a wrong
 # certificate; and the maker of the files upstream's test_ssl.pl reads from `etc/`.
 #
-# Where the expected values come from. The program's rows: test_s13ssl12_swipl.out, written by swipl 10.1.20 with its
-# ssl4pl.so from test_s13ssl12_swipl.pl (with OpenSSL 3.0.13; the error codes and texts are that library's). The
+# Where the expected values come from. The program's rows: test_s13ssl12_swipl.out, written by swipl 10.1.20 with the
+# ssl4pl.c of 10.1.21 from test_s13ssl12_swipl.pl (with OpenSSL 3.0.13; the error codes and texts are that library's). The
 # `ssl_options` block of test_ssl.pl: upstream's own test, all 7 cases of which swipl 10.1.20 passes over files made
 # by the commands of `_ssl12_etc`. No certificate or key is kept in the tree: the openssl program makes them in a
 # mktempdir() at test time, which is removed afterwards. The file fails where openssl is not on PATH.
@@ -19,7 +19,7 @@ const _SSL12 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigIn
 const _SSL12_PL = joinpath(@__DIR__, "test_s13ssl12_swipl.pl")
 const _SSL12_OUT = joinpath(@__DIR__, "test_s13ssl12_swipl.out")
 const _SSL12_UPSTREAM = joinpath(@__DIR__, "..", "..", "packages", "ssl", "test_ssl.pl")
-const _SSL12_NROWS = 18
+const _SSL12_NROWS = 47
 
 function _ssl12_openssl(args::String...)
     exe = Sys.which("openssl")
@@ -41,6 +41,11 @@ function _ssl12_files(dir::String)
         "[req]\ndistinguished_name=dn\n[dn]\n" *
         "[v3_ca]\nbasicConstraints=critical,CA:TRUE\nsubjectKeyIdentifier=hash\n" *
         "[leaf]\nbasicConstraints=CA:FALSE\nsubjectAltName=DNS:localhost\n" *
+        "[ip]\nbasicConstraints=CA:FALSE\nsubjectAltName=IP:127.0.0.1\n" *
+        "[odd]\nbasicConstraints=CA:FALSE\n" *
+        "subjectAltName=DER:30:05:82:03:61:00:62\n" *          # DNS:a, a zero byte, b
+        "crlDistributionPoints=odd_point\n" *
+        "[odd_point]\nrelativename=odd_name\n[odd_name]\nCN=point\n" *
         "[ca]\ndefault_ca=s13ssl12_ca\n" *
         "[s13ssl12_ca]\ndatabase=" * f("index.txt") *
         "\ndefault_md=sha256\ndefault_crl_days=1\n"
@@ -57,11 +62,13 @@ function _ssl12_files(dir::String)
         "req", "-new", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=localhost",
         "-config", cnf, "-keyout", f("leaf.key"), "-out", f("leaf.csr")
     )
-    _ssl12_openssl(
-        "x509", "-req", "-in", f("leaf.csr"), "-CA", f("ca.crt"), "-CAkey", f("ca.key"),
-        "-set_serial", "0x12", "-days", "1", "-sha256", "-extfile", cnf,
-        "-extensions", "leaf", "-out", f("leaf.crt")
-    )
+    for (n, serial) in (("leaf", "0x12"), ("ip", "0x13"), ("odd", "0x14"))
+        _ssl12_openssl(
+            "x509", "-req", "-in", f("leaf.csr"), "-CA", f("ca.crt"), "-CAkey", f("ca.key"),
+            "-set_serial", serial, "-days", "1", "-sha256", "-extfile", cnf,
+            "-extensions", n, "-out", f(n * ".crt")
+        )
+    end
     _ssl12_openssl("pkey", "-in", f("leaf.key"), "-pubout", "-out", f("leaf.pub"))
     _ssl12_openssl(
         "ca", "-config", cnf, "-gencrl", "-keyfile", f("ca.key"), "-cert", f("ca.crt"),
@@ -146,7 +153,12 @@ function _ssl12_kernel(::Type{T}, dir::String) where {T}
         n = 0
         for a in LK.query_answers(ld, goal)
             n += 1
-            push!(lines, name * " " * LK.sym_text(LK.child(LK.child(a, 3), 4)))
+            line = LK.child(LK.child(a, 3), 4)
+            push!(
+                lines,
+                name * " " *
+                (LK.kind(line) === LK.SYM ? LK.sym_text(line) : "NOATOM $line")
+            )
         end
         n == 0 && push!(lines, name * " NOROW")
     end
@@ -157,8 +169,8 @@ end
     want = readlines(_SSL12_OUT)
     # non-vacuity: every row answered; the handshakes, close_notify and the refusals among them
     @test length(want) == _SSL12_NROWS
-    @test count(contains("got(ping,end_of_file)"), want) == 2
-    @test count(contains("certificate verify failed"), want) == 2
+    @test count(contains("got(ping,end_of_file)"), want) == 15
+    @test count(contains("certificate verify failed"), want) == 4
     mktempdir() do dir
         got = _ssl12_kernel(_SSL12, _ssl12_files(dir))
         # the text of an alert is libcrypto's own: swipl 10.1.20 on this program answers the .out's with OpenSSL 3.0.13 and
@@ -186,13 +198,19 @@ end
         copy = joinpath(dir, "test_ssl.pl")
         cp(_SSL12_UPSTREAM, copy)
         _ssl12_etc(dir)
+        # the unit copy_context reads this list relative to the working directory, as ctest runs the file
+        certs = joinpath(dir, "tests", "test_certs")
+        mkpath(certs)
+        mktempdir() do made
+            cp(joinpath(_ssl12_files(made), "ca.crl"), joinpath(certs, "rootCA-crl.pem"))
+        end
         ld = _ssl12_load(_SSL12, copy)
         goal = LK.mk_expr(
             _SSL12, _SSL12[lk_sym(_SSL12, :run_tests), lk_sym(_SSL12, :ssl_options)]
         )
-        answers = collect(
-            LK.query_answers(ld, _ssl12_qualified(_SSL12, :test_ssl, goal))
-        )
+        answers = cd(dir) do
+            collect(LK.query_answers(ld, _ssl12_qualified(_SSL12, :test_ssl, goal)))
+        end
         @test length(answers) == 1
     end
 end

@@ -384,7 +384,7 @@ end
 # letter, the file name, the hash as qlfPutInt64), then the index: the 4-byte offset of every entry and their count last.
 
 const _QB_MAGIC = vcat(
-    codeunits("SWI-Prolog .qlf file\n\0"), UInt8[0x10, 0x81, 0x18, 0x44, 0x70, 0x5e, 0x9c]
+    codeunits("SWI-Prolog .qlf file\n\0"), UInt8[0x10, 0x81, 0x12, 0x32, 0x4e, 0x71, 0x91]
 )
 
 "The bytes of a state file saved as `savedas`, with source entries `(letter, name, hash)`."
@@ -699,7 +699,7 @@ end
         # an entry of a file saved before version 72 has no hash: 0
         old = vcat(
             codeunits("SWI-Prolog .qlf file\n\0"),
-            UInt8[0x08, 0x81, 0x18, 0x44, 0x70, 0x5e, 0x9c]
+            UInt8[0x08, 0x81, 0x12, 0x32, 0x4e, 0x71, 0x91]
         )  # version 68
         _, rest = _qb_written() do w
             LK.qlfPutString(file, LK.STR_NOLEN, w)
@@ -1476,7 +1476,8 @@ end
     @test !haskey(lm.procedures, key)                        # skip: read, not imported
     st = _qx_state(vcat(_q5_pred("qld", 2, "qa"), _q5_i32(1)))
     @test LK.loadImport(ld, st, false)
-    @test lm.procedures[key].definition === def && lm.procedures[key].flags == 1
+    @test lm.procedures[key].definition === def &&
+        (@atomic lm.procedures[key].flags) == LK.PROC_WEAK | LK.PROC_PINNED
     # loadInModule: the atom of the module, statements up to X; the import lands in `lmod2`, the source module is `user` again
     ld.modules_source = db.user.index
     st = _qx_state(
@@ -1695,7 +1696,8 @@ end
     s0 = def.shared
     @test LK.importDefinitionModule(gd, ld, m1, def, Int(LK.PROC_WEAK))
     @test m1.procedures[key].definition === def &&
-        m1.procedures[key].flags == LK.PROC_WEAK && def.shared == s0 + 1
+        (@atomic m1.procedures[key].flags) == LK.PROC_WEAK | LK.PROC_PINNED &&
+        def.shared == s0 + 1
     # the same definition again: true, nothing shared again
     @test LK.importDefinitionModule(gd, ld, m1, def, 0) && def.shared == s0 + 1
     # an undefined procedure of the module takes the definition, the old one is unshared
@@ -1785,36 +1787,39 @@ end
     @test LK.qlf_mpz_load(_qb_in(vcat(_q5_i64(1), UInt8[0x01]))) isa BigInt
 end
 
-# QLFB6b — the instruction numbers of a state file: the pin's 233 VMI lines (src/pl-vmi.c at 18168e62, in file order, from 0) against the kernel's table.
-# The positions below were counted on `git show 18168e62:src/pl-vmi.c | grep '^VMI('`.
+# QLFB6b — the instruction numbers of a state file: the 239 VMI lines (src/pl-vmi.c at V10.1.21, in file order, from 0) against the kernel's table.
+# The positions below were counted on `git show V10.1.21:src/pl-vmi.c | grep '^VMI('`.
 _q6_op(name::Symbol) = UInt32(findfirst(==(name), LK._PIN_VMI_NAMES) - 1)       # the pin's number of an instruction, from 0
 
-@testset "the pin's instruction numbers (pl-vmi.c at 18168e62) map by name to the kernel's opcodes" begin
+@testset "the pin's instruction numbers (pl-vmi.c at V10.1.21) map by name to the kernel's opcodes" begin
     N = LK._PIN_VMI_NAMES
-    @test length(N) == 233 && length(unique(N)) == 233
+    @test length(N) == 239 && length(unique(N)) == 239
     for (i, n) in
-        ((0, :D_BREAK), (1, :I_NOP), (2, :H_ATOM), (3, :H_SMALLINT), (14, :H_FUNCTOR),
-        (40, :B_UNIFY_FC), (59, :I_ENTER),
-        (60, :I_CONTEXT), (61, :I_CALL), (65, :I_EXIT), (66, :I_EXITFACT), (69, :L_NOLCO),
-        (80, :C_JMP), (133, :A_INTEGER),
-        (145, :A_FUNC), (191, :B_THROW), (195, :I_CALLM), (232, :T_CHECKWAKEUP))
+        ((0, :D_BREAK), (1, :I_NOP), (2, :H_ATOM), (3, :H_SMALLINT), (15, :H_FUNCTOR),
+        (42, :B_UNIFY_FC), (61, :I_ENTER),
+        (62, :I_CONTEXT), (63, :I_CALL), (67, :I_EXIT), (68, :I_EXITFACT), (71, :L_NOLCO),
+        (82, :C_JMP), (135, :A_INTEGER),
+        (147, :A_FUNC), (159, :A_CMP_VV), (195, :B_THROW), (199, :I_CALLM),
+        (238, :T_CHECKWAKEUP))
         @test N[i + 1] === n
     end
-    # every instruction of the pin has a kernel opcode
-    @test all(>=(0), LK._PIN_KERNEL_OPS)
-    for i in 0:232
+    # every instruction has a kernel opcode
+    none = ()
+    @test Set(N[i] for i in eachindex(N) if LK._PIN_KERNEL_OPS[i] < 0) == Set(none)
+    for i in 0:238
+        N[i + 1] in none && continue
         k = LK._pin_kernel_op(i)
         @test k isa LK.code && LK.codeTable(k).name === N[i + 1]
     end
     # every kernel instruction is one a state file can name
     @test Set(ci.name for ci in LK._CODE_TABLE) ⊆ Set(N)
-    @test length(LK._CODE_TABLE) == 233
-    # the kernel's opcodes of a few (the kernel's own numbers differ from the pin's: I_ENTER is 59 in the pin)
-    @test LK._pin_kernel_op(2) == LK.H_ATOM && LK._pin_kernel_op(66) == LK.I_EXITFACT &&
-        LK._pin_kernel_op(65) == LK.I_EXIT
-    @test LK._pin_kernel_op(61) == LK.I_CALL && LK._pin_kernel_op(195) == LK.I_CALLM &&
-        LK._pin_kernel_op(145) == LK.A_FUNC
-    @test LK._pin_kernel_op(0) == LK.D_BREAK && LK._pin_kernel_op(191) == LK.B_THROW
+    @test length(LK._CODE_TABLE) == 239
+    # the kernel's opcodes of a few (the kernel's own numbers differ from the pin's: I_ENTER is 61 in the pin)
+    @test LK._pin_kernel_op(2) == LK.H_ATOM && LK._pin_kernel_op(68) == LK.I_EXITFACT &&
+        LK._pin_kernel_op(67) == LK.I_EXIT
+    @test LK._pin_kernel_op(63) == LK.I_CALL && LK._pin_kernel_op(199) == LK.I_CALLM &&
+        LK._pin_kernel_op(147) == LK.A_FUNC
+    @test LK._pin_kernel_op(0) == LK.D_BREAK && LK._pin_kernel_op(195) == LK.B_THROW
     @test LK._pin_kernel_index(:I_NOP) == 2 && LK._pin_kernel_index(:H_ATOM) == 3 &&
         LK._pin_kernel_index(:D_BREAK) == 1 && LK._pin_kernel_index(:B_THROW) > 0
     # the trie instructions and the supervisors' wrappers have a kernel opcode, and the saver a pin number for it
@@ -1938,8 +1943,8 @@ end
             UInt32(op)
         )
     )
-    @test LK._PIN_I_HIGHEST == 233
-    @test occursin("Illegal op-code (233) at ", msg(233))
+    @test LK._PIN_I_HIGHEST == 239
+    @test occursin("Illegal op-code (239) at ", msg(239))
     @test occursin("Illegal op-code (400) at ", msg(400))
     # B_THROW is an instruction as any other
     r, b, = _q6_run(:B_THROW, UInt8[])

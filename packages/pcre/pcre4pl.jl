@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/pcre/pcre4pl.c @ 52a0e9486c47
+# UPSTREAM: swipl-devel packages/pcre/pcre4pl.c @ a5e4c885e372
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2017-2023, VU University Amsterdam
 # COPYRIGHT: SWI-Prolog Solution b.v.
@@ -11,7 +11,8 @@
 #   1. Offsets stay 0-based (PCRE2's and Prolog's); a byte at offset `o` of the subject `b` is `b[o+1]`; the C's pointers into
 #      the subject are offsets too.
 #   2. The subject is a byte vector with its length; reading past the end gives the C's NUL (`_byte`).
-#   3. `utf8_skip_char` is the kernel's (src/os/pl-utf8.jl), the same code; `(size_t)-1` of `utf8_seek` is `-1`.
+#   3. `utf8_skip_char` is this file's own, as in the C (the kernel's in src/os/pl-utf8.jl checks the sequence, this one
+#      skips every continuation byte); `(size_t)-1` of `utf8_seek` is `-1`.
 #   4. Names carry the prefix `re_` (the kernel is one namespace).
 #   5. An option table row is a `re_optdef(name, flag, mode)` in a Vector without the C's end marker; the lazily filled
 #      `atom` is dropped and the lookup compares the option name's text. `re_config_opt` drops `atom`/`functor` likewise.
@@ -70,18 +71,25 @@ end
 # PORT: pcre4pl.c utf8_skip_char as re_utf8_skip_char
 # DIVERGES: 1 and 3.
 "The 0-based offset after the character that starts at the 0-based offset `o` of `b` (pcre4pl.c `utf8_skip_char`)."
-@inline re_utf8_skip_char(b::AbstractVector{UInt8}, o::Int)::Int =
-    utf8_skip_char(b, o + 1) - 1
+@inline function re_utf8_skip_char(b::AbstractVector{UInt8}, o::Int)::Int
+    (_byte(b, o + 1) & 0x80) == 0 && return o + 1
+    o += 1
+    while ISUTF8_CB(_byte(b, o + 1))
+        o += 1
+    end
+    return o
+end
 
 # PORT: pcre4pl.c utf8_seek as re_utf8_seek
+# SYNC: 10.1.21 (packages-pcre a4b8cc5)
 # DIVERGES: 1, 2 and 3.
-"The byte offset of the character `offset` characters into `subject` (of `len` bytes), or `-1` if `offset` is above 0 and no character starts there (pcre4pl.c `utf8_seek`)."
+"The byte offset of the character `offset` characters into `subject` (of `len` bytes), its end included, or `-1` if there are not so many (pcre4pl.c `utf8_seek`)."
 function re_utf8_seek(subject::AbstractVector{UInt8}, len::Int, offset::Int)::Int
     s = 0
     e = len
     while offset > 0
-        s = s < e ? re_utf8_skip_char(subject, s) : s + 1     # an empty subject: the C skips its NUL
         s >= e && return -1
+        s = re_utf8_skip_char(subject, s)
         offset -= 1
     end
     return s
@@ -705,7 +713,7 @@ function re_save_fields(
     ld::PL_local_data{T}, re::re_data, fd::IOSTREAM
 )::Bool where {T}
     return PL_qlf_put_uint32(UInt32(1), fd) &&
-           PL_qlf_put_atom(ld, mk_sym(T, Symbol(re.pattern)), fd) &&
+           PL_qlf_put_atom(ld, mk_sym(T, _sym_of_text(re.pattern)), fd) &&
            re_save_options_flag(re.compile_options_flags, fd) &&
            re_save_options_flag(re.capture_type, fd) &&
            re_save_options_flag(re.optimise_flags, fd) &&
@@ -1071,7 +1079,7 @@ function re_set_capture_name_and_type(
         end
         if ty < 0
             ex = PL_new_term_ref(ld)
-            PL_put_atom(ld, ex, mk_sym(T, Symbol(Char(b))))
+            PL_put_atom(ld, ex, mk_sym(T, _sym_of_text(string(Char(b)))))
             return PL_error(ld, ERR_EXISTENCE, mk_sym(T, :re_type_flag), ex)
         end
         re.capture_names[ci + 1].type = ty
@@ -1701,7 +1709,7 @@ function re_portray_(
     re === nothing && return FFALSE                                         # the stream is not released, as the C
     io = IOBuffer()
     sep = Ref("")
-    print(io, "<regex>(/", re_atom_chars(re.pattern), "/ [")               # Sfprintf(fd, "<regex>(/%s/ [", ..)
+    print(io, "<regex>(/", re.pattern, "/ [")                              # SfprintfX(fd, "<regex>(/%.*Ws/ [", ..)
     re_write_re_options(io, sep, re)
     print(
         io,
@@ -1926,8 +1934,7 @@ end
 "Give `re` its number in the database of `ld`: the bytes of its blob."
 function re_blob_bytes(ld::PL_local_data{T}, re::re_data)::Vector{UInt8} where {T}
     gd = _query_gd(ld)
-    push!(gd.pcre_regexes, re)
-    re.serial = length(gd.pcre_regexes)
+    re.serial = registry_add!(gd.pcre_regexes, re)          # its own number: other threads add too
     return collect(reinterpret(UInt8, UInt64[hton(UInt64(re.serial))]))
 end
 

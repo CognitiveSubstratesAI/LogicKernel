@@ -35,6 +35,7 @@ function _anon_mutex(ld)
     LK.mutex_create1(ld, v) || error("mutex_create/1 failed")
     m = LK.get_mutex(ld, v, false)
     m === nothing && error("get_mutex")
+    LK.put_mutex(ld, m)                                 # get_mutex claims the mutex (10.1.21)
     return m
 end
 
@@ -85,6 +86,11 @@ end
     # the chain `next` of the types (upstream appends at the tail): the same order
     idx = [_index(atoms, t) for t in _TYPES]
     @test all(>(0), idx) && issorted(idx; lt=(<)) && allunique(idx)
+    # initPrologThreads is the first call of do_init_atoms (pl-atom.c:3360): text comes after thread, record after reserved_symbol
+    @test _index(atoms, LK.thread_blob) <
+        _index(atoms, LK.text_atom) <
+        _index(atoms, LK.reserved_symbol) <
+        _index(atoms, LK.record_blob)
     @test atoms.nontext_rank <= -9               # the counter is at or below the closure type's (the locale and stream types come later)
     # the text types keep their own counter: text 1, reserved_symbol 0
     @test _reg(atoms, LK.text_atom).rank == 1

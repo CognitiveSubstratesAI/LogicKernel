@@ -165,7 +165,7 @@ end
         ("t2a", 3, (LK.A_FIRSTVAR_IS, LK.A_VAR0)),
         ("t3a", 4, (LK.A_FIRSTVAR_IS, LK.A_VAR1)),
         ("t4a", 5, (LK.A_FIRSTVAR_IS, LK.A_VAR2)),
-        ("t5a", 4, (LK.A_FIRSTVAR_IS, LK.A_VAR, LK.A_LT))
+        ("t5a", 4, (LK.A_FIRSTVAR_IS, LK.A_CMP_VV))
     )
         proc = LK.isCurrentProcedure(sym_key(_tls(name)), arity, LK.MODULE_user(gd))
         @test proc !== nothing

@@ -1,5 +1,5 @@
 # allow-new-artifact: pl-init.c mirror, HALT1
-# UPSTREAM: swipl-devel src/pl-init.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-init.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2012-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -18,7 +18,7 @@
 # INIT2 (class A, edit-only): `opt_append`, `setStringP`, `cleanupOptListP`, `cleanupPaths`, `initDefaults`, `loadStateOptions`, `emacs_module_init`,
 # `setupGNUEmacsInferiorMode`, `version`, `arch`, `warn_bad_home`, `run_on_halt` (with `OnHalt`; INIT3: `register_halt`, `PL_on_halt`, `PL_exit_hook`, wired into `PL_cleanup`), `abort_sig`, `set_cleanup_timeout`, `$run_state/1`;
 # INIT12 (edit-only): `abi_version` (the two signatures are the caller's), `print_abi_version`, `giveVersionInfo`, `check_home`, `searchHome`, `findHome`
-# and `initPaths` (answers `(executable, home)`), before `pl_run_state1_va`; see evidence/INIT12/handoff.md.
+# and `initPaths`, before `pl_run_state1_va`; see evidence/INIT12/handoff.md.
 # the home search (`findHomeFromEnvironment` and its siblings) follows below. Blocked on missing fields or callees: see evidence/INIT1/state.md.
 
 # PORT: pl-init.c MAX_HALT_CANCELLED
@@ -53,6 +53,9 @@ function PL_cleanup(gd::PL_global_data{T}, ld::PL_local_data{T}, status::Int)::I
     gd.halt_cleaning != CLN_NORMAL && return PL_CLEANUP_RECURSIVE
 
     checkPrologFlagsAccess(gd, ld)
+    @static if Sys.iswindows()
+        rval != 0 && !hasConsole(ld) && PlMessage(ld, string("Exit status is ", rval))
+    end
 
     PL_LOCK(gd, L_INIT)
     try
@@ -163,6 +166,7 @@ function _reclaim_memory!(gd::PL_global_data{T}, ld::PL_local_data{T})::Nothing 
     cleanupBreakPoints(gd)
     cleanupLocalDefinitions(gd, ld)
     cleanupModules!(gd, ld)
+    cleanupOperators(gd)
     cleanupProcedures!(gd, ld)
     cleanupPrologFlags!(gd, ld)
     cleanupFlags(gd)
@@ -221,6 +225,7 @@ function _zero_global_data!(gd::PL_global_data{T})::Nothing where {T}
     @atomic gd.statistics_errors = 0
     @atomic gd.statistics_warnings = 0
     gd.statistics_codes = 0
+    gd.statistics_clauses = 0
     gd.statistics_threads_created = 0
     gd.statistics_threads_finished = 0
     gd.statistics_thread_cputime = 0.0
@@ -229,6 +234,7 @@ function _zero_global_data!(gd::PL_global_data{T})::Nothing where {T}
     gd.clauses_cgc_time = 0.0
     gd.clauses_dirty = 0
     gd.clauses_erased_size = 0
+    gd.clauses_erased = 0
     gd.clauses_erased_size_last = 0
     return nothing
 end
@@ -262,22 +268,19 @@ end
 # DIVERGES: the text arrives formatted (the caller builds the String; upstream takes a format and its arguments). So the `'$'`
 # test (:2358) reads the formatted text, `s === nothing` (upstream's `s == NULL`) is "not yet split into lines", and the text
 # is not cut at `LINESIZ` bytes (`message[LINESIZ]` :2359, `Svsnprintf` :2368, pl-incl.h:661).
-# DIVERGES: `GD->initialised` (:2356) is not tested (`gd.initialised` exists since INIT2). `trapUndefined`, the caller,
-# comes here only outside the boot session and after the Prolog hook has answered, and upstream loads its state with
-# `bootsession` set (:1651-1654) before it sets `initialised` (:1667), so upstream's test is true there.
+# `GD->initialised` (:2356) has no test of its own: outside the boot session `_system_initialised` holds in every database that has modules.
 # DIVERGES: `PL_unify_string_nchars` (:2376) and `PL_unify_string_chars` (:2382) are `PL_unify_atomic` of the string term, as
 # theirs is of the `globalString` word (pl-fli.c:3002-3024); the line's characters are kept as they are.
 # DIVERGES: the text to `user_error` is written character by character (upstream writes the bytes of its `char*`), and the
 # stream is flushed before the pause.
-# DIVERGES: `pl_trace()` under the flag `debug_on_error` (:2410-2412) is not called (owner DBG1).
 """
     vwarning(gd, ld, message) -> false
 
 Report `message`, a text of lines, as pl-init.c's `vwarning()` does: nothing unless the flag `report_error` is on.
 Outside the boot session, with no stack overflow in progress and a `message` that does not start with `\$`, call
 `print_message(error, message_lines(Lines))`, `Lines` the lines as strings, in a foreign frame that is discarded;
-otherwise, or when the lines cannot be built, write `ERROR: ` and the text to `user_error` and pause 0.2 seconds
-(pl-init.c). Always false.
+otherwise, or when the lines cannot be built, write `ERROR: ` and the text to `user_error` and pause 0.2 seconds. Outside a
+load the tracer is switched on under the flag `debug_on_error` (pl-init.c). Always false.
 """
 function vwarning(
     gd::PL_global_data{T}, ld::PL_local_data{T}, message::String
@@ -345,6 +348,10 @@ function vwarning(
             Sflush(err)
             Pause(ld, 0.2)
         end
+    end
+    if !ReadingSource(ld) && truePrologFlag(ld, PLFLAG_DEBUG_ON_ERROR) &&
+        validUserStreams(ld)
+        pl_trace(ld)
     end
 
     return false
@@ -541,7 +548,7 @@ const SWIPL_BOOT_BASE = "boot.prc"
 
 # PORT: pl-init.c openResourceDB
 # (swipl-devel 18168e629eab, src/pl-init.c:1341-1391)
-# DIVERGES: (1) `GD->paths.executable` is the argument `executable` (no field in the kernel's database, see `initPaths`); `systemDefaults.home` is
+# DIVERGES: (1) `GD->paths.executable` is the argument `executable` (the caller passes `gd.paths_executable`); `systemDefaults.home` is
 # `gd.defaults_home`; the buffers (`tmp`, `plp`) are Strings, so a name too long for them is `PATH_MAX` bytes or more, as `PrologPath`, `DirName`
 # and the length tests say. (2) the opener is an argument: the 4-argument method passes `zip_open_archive`, and `nothing` is upstream's NULL where a caller's opener
 # answers it. The answer is the opener's: no return type is declared (a caller's opener answers what it likes). (3) `fatalError` returns where the halt seam does (a test): the
@@ -620,12 +627,13 @@ end
 
 # PORT: pl-init.c cleanupPaths
 # (swipl-devel 18168e629eab, src/pl-init.c:945-966)
-# DIVERGES: `GD->paths.executable`, `systemDefaults.startup`, `GD->os.myhome` (and the Windows-only `GD->paths.module`) have no field in the
-# kernel's database record (`initPaths` is left for a later piece, `systemDefaults.startup` is the keyword `startup` of `initDefaultOptions!`), so
-# there is nothing to clear for them; `systemDefaults.home` is `gd.defaults_home`.
+# DIVERGES: `systemDefaults.startup`, `GD->os.myhome` (and the Windows-only `GD->paths.module`) have no field in the kernel's database record
+# (`systemDefaults.startup` is the keyword `startup` of `initDefaultOptions!`), so there is nothing to clear for them; `systemDefaults.home` is
+# `gd.defaults_home`, `GD->paths.executable` is `gd.paths_executable`.
 "Clear the strings and the lists of the paths and options of the database `gd` (pl-init.c `cleanupPaths`, run by `PL_cleanup`)."
 function cleanupPaths!(gd::PL_global_data)::Nothing
     o = gd.options
+    gd.paths_executable = setStringP(gd.paths_executable, nothing)
     gd.defaults_home = setStringP(gd.defaults_home, nothing)
     o.systemInitFile = setStringP(o.systemInitFile, nothing)
     o.compileOut = setStringP(o.compileOut, nothing)
@@ -640,12 +648,25 @@ function cleanupPaths!(gd::PL_global_data)::Nothing
     return nothing
 end
 
+# ORIGINAL (S13PLAT3): `systemDefaults.stack_limit` and `table_space`, the two `getDefaultsFromRegistry` may set after `initDefaults`
+# has given them DEFSTACKLIMIT and DEFTABLE.
+"The default stack limit and table space in bytes: 1 GiB each, on Windows what the registry says (pl-init.c `initDefaults`)."
+function _system_stack_defaults()::@NamedTuple{stack_limit::Int, table_space::Int}
+    @static if Sys.iswindows()
+        defaults = SystemDefaults()
+        defaults.stack_limit = defaults.table_space = 1 << 30
+        getDefaultsFromRegistry(defaults)
+        return (stack_limit=defaults.stack_limit, table_space=defaults.table_space)
+    end
+    return (stack_limit=1 << 30, table_space=1 << 30)
+end
+
 # PORT: pl-init.c initDefaults
 # (swipl-devel 18168e629eab, src/pl-init.c:969-1005)
 # DIVERGES: `systemDefaults` is the returned record (the C global's fields `arch`, `stack_limit`, `table_space`, `shared_table_space`, `goal`,
 # `toplevel`, `notty`; `home` and `startup` are set by `initPaths`, not here), the values are the build's (DEFSTACKLIMIT and DEFTABLE
-# 1 GiB, pl-init.h:131-138; NOTTYCONTROL not defined: false). `getDefaultsFromRegistry` (Windows) and `GD->signals.sig_alert` (no
-# signal-alert thread, see `parseCommandLineOptions`) are left out. `GD->io_initialised` is the local data's `IO_initialised`.
+# 1 GiB, pl-init.h:131-138; NOTTYCONTROL not defined: false). `GD->signals.sig_alert`
+# is set by `initSignals!`, which makes the handler table. `GD->io_initialised` is the local data's `IO_initialised`.
 # The flag-mask bits are the local data's (`setPrologFlagMask!`); the test for the flag `tty_control` is its entry in the table of `gd`.
 """
     initDefaults!(gd, ld) -> NamedTuple
@@ -655,8 +676,10 @@ boot session, the I/O not initialised, the mask bits `PLFLAG_TTY_CONTROL` (unles
 `PLFLAG_DEBUGINFO` and `PLFLAG_GCTHREAD` set. Returns `systemDefaults`.
 """
 function initDefaults!(gd::PL_global_data{T}, ld::PL_local_data{T}) where {T}
+    space = _system_stack_defaults()
     sd = (
-        arch=PLARCH, stack_limit=1 << 30, table_space=1 << 30, shared_table_space=1 << 30,
+        arch=PLARCH, stack_limit=space.stack_limit, table_space=space.table_space,
+        shared_table_space=1 << 30,
         goal=nothing, toplevel="default", notty=false
     )
     ld.IO_initialised = false                           # GD->io_initialised = false
@@ -676,8 +699,8 @@ end
 
 # PORT: pl-init.c setupGNUEmacsInferiorMode
 # (swipl-devel 18168e629eab, src/pl-init.c:838-862)
-# DIVERGES: `Getenv` is `getenv3` (an unset variable is `nothing`); the Windows branch (`SIO_ISATTY` on the three standard streams) is
-# a platform gate: the kernel runs on Linux only. The databases are arguments. The flag `emacs_inferior_process` is defined with `setPrologFlag`
+# DIVERGES: `Getenv` is `getenv3` (an unset variable is `nothing`); on Windows the three standard
+# streams get `SIO_ISATTY`. The databases are arguments. The flag `emacs_inferior_process` is defined with `setPrologFlag`
 # (upstream: `PL_set_prolog_flag(.., PL_BOOL|FF_READONLY, val)`, whose first branch is the same definition once the I/O is up).
 """
     setupGNUEmacsInferiorMode(gd, ld) -> Bool
@@ -694,6 +717,11 @@ function setupGNUEmacsInferiorMode(
     val =
         (e !== nothing && !isempty(e)) || (i !== nothing && !isempty(i)) ||
         (f !== nothing && f == "yes")
+    @static if Sys.iswindows()
+        for s in (Sinput(ld), Soutput(ld), Serror(ld))
+            val && s !== nothing && (s.flags |= SIO_ISATTY)
+        end
+    end
     val && PL_set_prolog_flag(gd, ld, "tty_control", false)
     setPrologFlag(gd, "emacs_inferior_process", FT_BOOL | FF_READONLY, val, 0)
     return val
@@ -887,10 +915,10 @@ end
 # PORT: pl-init.c parseCommandLineOptions
 # (swipl-devel cbf4e189, src/pl-init.c:1113-1347; the macros optionString and optionList :100-117)
 # DIVERGES: (1) the records `o` and `cmd` (`GD->options`, `GD->cmdline`) and the databases are arguments; the arguments left over
-# (`argvleft`) are the value and `nothing` is upstream's `-1`. (2) `-d topic` (debug topics, `prolog_debug_from_string`) takes its
-# word and is ignored: the kernel has no debug topics (owner DBG1; ruling Q7, audit D-0416 item 4). (3) `--traditional` (`setTraditional`) needs
-# a database made for it (`traditional_global_data`, which `PL_initialise!(T, argv)` chooses); on any other it is a `NotPortedError`. (4) `--sigalert=N` is checked (0..31) and
-# ignored: the kernel has no signal-alert thread. (5) `--no-tty`/`--tty` go through `PL_set_prolog_flag("tty_control", ...)` as
+# (`argvleft`) are the value and `nothing` is upstream's `-1`. (2) `-d topic` reports an unknown topic
+# on the local data's messages (`prolog_debug_from_string`), as every `Sdprintf` here. (3) `--traditional` (`setTraditional`) needs
+# a database made for it (`traditional_global_data`, which `PL_initialise!(T, argv)` chooses); on any other it is a `NotPortedError`. (4) `--sigalert=N` waits
+# in `o`: the handler table is made before the options are read, so `PL_initialise!` puts the signal there. (5) `--no-tty`/`--tty` go through `PL_set_prolog_flag("tty_control", ...)` as
 # upstream and so raise where the flag's value changes (os/pl-prologflag.jl: no terminal control). (6) `-b` sets
 # `gd.bootsession`. (7) the `-tty` warning (`Sdprintf`) is collected on `ld.messages` (`_qlf_Sdprintf!`).
 # The options are read before `$initialise` runs: the Prolog flags the mask bits feed
@@ -941,8 +969,9 @@ function parseCommandLineOptions(
         atfirst = true
         for c in s
             if c == 'd'
-                k < n || return nothing                  # -d topic (ignored: DIVERGES 2)
+                k < n || return nothing
                 k += 1
+                prolog_debug_from_string(gd, ld, argv0[k], 1)
             elseif c == 'p'
                 k < n || return nothing
                 k += 1
@@ -1063,14 +1092,16 @@ function _parse_long_option!(
         return 0
     end
     is_longopt(s, "home") !== nothing && return 0        # already handled
+    Sys.iswindows() && _win_app_option!(o, s) && return 0
     if is_longopt(s, "traditional") !== nothing
         setTraditional!(gd)                              # raises on a database not made for the option
         return 0
     end
-    optval = is_longopt(s, "sigalert")
+    optval = Sys.iswindows() ? nothing : is_longopt(s, "sigalert")   # #if O_SIGNALS && defined(SIG_ALERT)
     if optval !== nothing
-        sig = tryparse(Int, optval)
-        (sig !== nothing && sig >= 0 && sig < 32) || return -1   # DIVERGES 4: checked, no signal-alert thread
+        sig, nread = _strtol10(optval)
+        (nread > 0 && nread == ncodeunits(optval) && sig >= 0 && sig < 32) || return -1
+        o.sigalert = sig                                 # GD->signals.sig_alert: DIVERGES 4
         return 0
     end
     optval = is_longopt(s, "stack_limit")
@@ -1114,10 +1145,18 @@ function _parse_long_option!(
     return 1
 end
 
+# ORIGINAL (S13PLAT6): the `#ifdef __WINDOWS__` case of parseCommandLineOptions, a function of its own so that any system can test it.
+"Set the option `win_app` when the word `s` (without its `--`) is `win-app` (pl-init.c)."
+function _win_app_option!(o::pl_options_t, s::AbstractString)::Bool
+    is_longopt(s, "win_app") === nothing && return false
+    o.win_app = true                                    # GD->options.win_app = true
+    return true
+end
+
 # ----- '$usage'/0 (R2 LB7): the text of `swipl --help` -----
 # PORT: pl-init.c usage as USAGE_TEXT
 # (swipl-devel cbf4e189, src/pl-init.c:1699-1769)
-# DIVERGES: the lines in the pinned build's configuration (O_PLMT: `--shared-table-space`; no O_DEBUG: no `-d topic`; not Windows),
+# DIVERGES: the lines in the pinned build's configuration (O_PLMT: `--shared-table-space`; no O_DEBUG: no `-d topic`; `usage_text` adds the line of Windows),
 # one text, `%s` the program name. The program name is `swipl` always: upstream's `if ( os_argc <= 0 || (prog = BaseName(...)) )
 # prog = "swipl"` assigns it where the BaseName call succeeds too (the condition is true either way), so `prog` is `swipl`
 # whatever `os_argv[0]` is; the measured output of swipl 10.1.19 is this text with `swipl` (evidence/LB7/usage.txt).
@@ -1165,8 +1204,15 @@ Boolean options may be written as --name=bool, --name, --no-name or --noname.
 Both '-' or '_' are accepted as word-separator for long options.
 """
 
-"The text `usage()` writes to `Serror`: `USAGE_TEXT` with the program name `swipl` (pl-init.c)."
-usage_text()::String = replace(USAGE_TEXT, "%s" => "swipl")
+"The text `usage()` writes to `Serror`: `USAGE_TEXT` with the program name `swipl`, on Windows one line more (pl-init.c)."
+function usage_text(win::Bool=Sys.iswindows())::String
+    text = replace(USAGE_TEXT, "%s" => "swipl")
+    win || return text
+    last = "Start PlDoc server [at port]\n"
+    return replace(
+        text, last => last * "    --win-app\t\t  Behave as Windows application\n"
+    )
+end
 
 "Write the usage text to the process's error stream (pl-init.c `usage`). True."
 function usage(ld::PL_local_data)::Bool
@@ -1444,20 +1490,27 @@ end
 @noinline process_ended(report::String)::Union{} = throw(ProcessEnded(128 + 6, report))
 
 # ORIGINAL: `fatalError`, `sysError` and `PL_api_error` for a site that has no answer to leave its function with: the report and the process end are the port's;
-# where that returns (the halt seam), `ProcessEnded` leaves the function.
+# where that returns (the halt seam), `ProcessEnded` leaves the function. The report walks the stacks and runs the cleanup of a process that is damaged; an
+# error of its own ends the process as well (upstream: by a signal, or in the nested call's arm, `active++`), so `ProcessEnded` with the FIRST report leaves here in any case.
 "Report the fatal error `msg`, end the process, and never return (`fatalError`, pl-init.c); `ld` is nothing at a site that has no engine in hand."
 @noinline function fatalError_noreturn(
     ld::Union{Nothing, PL_local_data}, msg::String
 )::Union{}
-    fatalError(ld, msg)
-    process_ended(string("[FATAL ERROR: at ", _init_ctime(), "\n\t", msg, "]"))
+    try
+        fatalError(ld, msg)
+    finally
+        process_ended(string("[FATAL ERROR: at ", _init_ctime(), "\n\t", msg, "]"))
+    end
 end
 
 # ORIGINAL: as `fatalError_noreturn`, for `sysError`.
 "Report the system error `msg`, end the process, and never return (`sysError`, pl-init.c)."
 @noinline function sysError_noreturn(ld::PL_local_data{T}, msg::String)::Union{} where {T}
-    sysError(ld, msg)
-    process_ended(string("ERROR: system error: ", msg))
+    try
+        sysError(ld, msg)
+    finally
+        process_ended(string("ERROR: system error: ", msg))
+    end
 end
 
 # ORIGINAL: as `fatalError_noreturn`, for `PL_api_error`.
@@ -1465,8 +1518,11 @@ end
 @noinline function PL_api_error_noreturn(
     ld::PL_local_data{T}, msg::String
 )::Union{} where {T}
-    PL_api_error(ld, msg)
-    process_ended(string("ERROR: API error: ", msg))
+    try
+        PL_api_error(ld, msg)
+    finally
+        process_ended(string("ERROR: API error: ", msg))
+    end
 end
 
 # PORT: pl-init.c sysError
@@ -1569,6 +1625,12 @@ fatalError(::Nothing, msg::String)::Nothing = fatalError(msg)
 "The entry point GNU Emacs calls when it loads the library as a module: always 0 (pl-init.c)."
 emacs_module_init(::Ptr{Cvoid})::Int = 0
 
+# ORIGINAL: `GD->initialised` as the kernel's own tests read it. `gd.initialised` says that `PL_initialise!` ran; a copy of the booted
+# template (src/os/pl-file.jl, `initIO`) is a booted system without it, and upstream has no such database.
+"Is the system up: `PL_initialise!` ran, or the database is a copy of a booted one and boots nothing itself."
+_system_initialised(gd::PL_global_data)::Bool =
+    gd.initialised || (!gd.bootsession && !isempty(gd.modules.modules))
+
 # PORT: pl-init.c PL_is_initialised
 # (swipl-devel af9e2e7e, src/pl-init.c:1394-1406)
 # DIVERGES: C's out-parameters `int *argc, char ***argv` (each may be NULL) are the answer's second and third members: the pair
@@ -1665,8 +1727,7 @@ end
 
 # PORT: pl-init.c $run_state as pl_run_state1_va
 # (PRED_IMPL("$run_state", 1, run_state, 0), pl-init.c:2417-2442 at the pin)
-# DIVERGES: NOT in `PL_predicates_from_init` yet: registering it moves the boot-image pin (`_BI_KERNEL_MISSING_FOREIGN`), which a later step
-# regenerates. `CLN_IO`, `CLN_SHARED`, `CLN_DATA` (and `CLN_ATEXIT`, which the kernel's `PL_halt` sets and upstream's enum lacks) are upstream's
+# DIVERGES: `CLN_IO`, `CLN_SHARED`, `CLN_DATA` (and `CLN_ATEXIT`, which the kernel's `PL_halt` sets and upstream's enum lacks) are upstream's
 # `assert(0); return false`: here a plain failure.
 "`'\$run_state'(-State)`: `State` is `normal`, `cleanup_prolog` or `cleanup_foreign`, the stage of the clean-up (pl-init.c)."
 function pl_run_state1_va(
@@ -1687,7 +1748,7 @@ function pl_run_state1_va(
     return PL_unify_atom(ld, PL__t0, mk_sym(T, Symbol(rstate))) ? FTRUE : FFALSE
 end
 
-# PORT: pl-init.c usage as pl_usage0_va
+# PORT: pl-init.c $usage as pl_usage0_va
 # (PRED_IMPL("$usage", 0, usage, 0), pl-init.c:1771-1776 at the pin)
 "`'\$usage'`: write the usage text to `user_error` (pl-init.c); reached by `argv_prolog_files` on an unknown option word."
 function pl_usage0_va(
@@ -1787,8 +1848,11 @@ end
 
 # PORT: pl-init.c set_cleanup_timeout
 # (swipl-devel 18168e629eab, src/pl-init.c:2225-2239)
-# DIVERGES: `setitimer(ITIMER_REAL)` and `sigaction(SIGALRM)` are a Julia task that sleeps `sec` seconds and calls `abort_sig` (SIGALRM
-# is 14). `sec <= 0` is `it_value` zero, which `setitimer` takes as "disarm": no task. An earlier timer is not replaced (the real timer
+# DIVERGES: `setitimer(ITIMER_REAL)` and `sigaction(SIGALRM)` are a Julia task that waits `sec` seconds and calls `abort_sig` (SIGALRM
+# is 14). The task runs on any thread and reads the clock itself: `sleep` needs the event loop, which thread 1 runs, and a clean-up that blocks
+# there is what the timer is for. It gives its thread away every 10 ms. It cannot fire while every Julia thread hangs; with one Julia thread, not
+# while that one does (upstream's signal ends the process in any case). `sec <= 0` is `it_value` zero, which `setitimer`
+# takes as "disarm": no task. An earlier timer is not replaced (the real timer
 # is one per process; a second call would give a second task). A timer armed while the host had switched the process end off
 # never ends the process, also when the host switches the end on again before it fires: there the report did not end the process, and a library
 # must not end its host later. Returns the task, or `nothing`.
@@ -1796,8 +1860,16 @@ end
 function set_cleanup_timeout(gd::PL_global_data, sec::Integer)::Union{Nothing, Task}
     sec <= 0 && return nothing
     ends = gd.halt_exit
-    return @async begin
-        sleep(sec)
+    deadline = time_ns() + UInt64(sec) * 1_000_000_000
+    return Threads.@spawn begin
+        if Threads.nthreads() > 1
+            while time_ns() < deadline
+                Libc.systemsleep(0.01)
+                yield()
+            end
+        else
+            sleep(sec)
+        end
         (ends || !gd.halt_exit) && abort_sig(gd, 14)    # SIGALRM
     end
 end
@@ -1822,7 +1894,7 @@ _init_ctime()::String = Libc.strftime("%a %b %e %H:%M:%S %Y", time())
 
 # PORT: pl-init.c printCrashContext
 # (swipl-devel cbf4e189, src/pl-init.c:2148-2216)
-# DIVERGES: (1) `static bool running` is the database's `printCrashContext_running`. (2) One thread, no `LD == NULL` case: `Inferences` is always printed.
+# DIVERGES: (1) `static bool running` is the database's `printCrashContext_running`. (2) The local data is an argument, so there is no `LD == NULL` case: `Inferences` is always printed.
 # (3) A thread
 # without an alias prints an empty name, as upstream's `L""`. (4) An engine with no `user_error` prints no Prolog stack (upstream always has one). (5) `print_backtrace_named` is the fallback of src/os/pl-cstack.jl.
 # (6) `SWIPL_DEBUG_GC_STACK` is read with `getenv3`.
@@ -1858,7 +1930,7 @@ function printCrashContext(
 
     tid = PL_thread_self(ld)
     alias = PL_get_thread_alias(ld, tid)
-    name = alias === nothing ? "" : sym_text(alias::T)
+    name = alias === nothing ? "" : _message_text(alias::T)
     _init_Serror!(ld, string("Thread: ", tid, " (", name, ")\n"))
 
     print_backtrace_named(ld, btname)
@@ -1895,7 +1967,7 @@ end
 # (swipl-devel cbf4e189, src/pl-init.c:2305-2340)
 # DIVERGES: (1) `va_list` and the format are the caller's finished `msg` (Julia has no `printf` format: the caller builds the string). (2) `static int
 # active` is the database's `vfatalError_active`. (3) The process end of the nested call (pl-init.c:2310) is the seam `_halt_exit!` with `128+6`, as `abort_sig`; where the seam
-# returns (a test), so does this function, after the report. (4) The `__WINDOWS__` branch (`PlMessage`) is a platform gate. (5) `ctime_r` is `_init_ctime`.
+# returns (a test), so does this function, after the report. (4) The text of the `__WINDOWS__` branch is cut at 499 characters, C's `msg[500]`. (5) `ctime_r` is `_init_ctime`.
 """
     vfatalError(gd, ld, msg) -> Nothing
 
@@ -1911,7 +1983,12 @@ function vfatalError(
         return nothing
     end
 
-    _init_Serror!(ld, string("[FATAL ERROR: at ", _init_ctime(), "\n\t", msg, "]\n"))
+    text = string("[FATAL ERROR: at ", _init_ctime(), "\n\t", msg, "]")
+    @static if Sys.iswindows()
+        PlMessage(ld, String(first(text, 499)))
+    else
+        _init_Serror!(ld, string(text, "\n"))
+    end
 
     PL_abort_process(gd, ld)
     return nothing
@@ -2022,17 +2099,17 @@ function PL_api_error(
 end
 
 # PORT: pl-init.c fatalNoResources
-# (swipl-devel cbf4e189, src/pl-init.c:712-723)
-# DIVERGES: `systemDefaults.home` is `gd.defaults_home`. `searchHome(GD->paths.executable, true)` (the verbose home search, which prints why each
-# candidate failed) is left out here: `searchHome` and `check_home` are written since INIT12 but need the ABI key and the executable, which this function does not hold; the line `FATAL: could not find
-# SWI-Prolog home` is printed and the process ends with status 1 through the seam `_halt_exit!` (`exit(1)`), which returns in a test.
-"Report that the system resources are missing: a fatal error naming the home, or `FATAL: could not find SWI-Prolog home` and exit status 1 (pl-init.c)."
+# (swipl-devel af9e2e7e, src/pl-init.c:713-723)
+# DIVERGES: `systemDefaults.home` is `gd.defaults_home`; `exit(1)` is the seam `_halt_exit!`, which returns in a test. `PL_initialise!` has no call of it: upstream's
+# (:1568) follows an `openResourceDB` that found no boot state, and the kernel's database is booted from the home's source files before the command line is read.
+"Report that the system resources are missing: a fatal error naming the home, or why each place a home was looked for is none, and exit status 1 (pl-init.c)."
 function fatalNoResources(gd::PL_global_data{T}, ld::PL_local_data{T})::Nothing where {T}
     home = gd.defaults_home
     if home !== nothing
         fatalError(gd, ld, string("Could not find system resources at ", home))
     else
-        _init_Serror!(ld, "FATAL: could not find SWI-Prolog home\n")
+        _qlf_Sdprintf!(ld, "FATAL: could not find SWI-Prolog home\n")
+        searchHome(gd, ld, gd.paths_executable, true, abi_version(); plhome=_plhome())
         _halt_exit!(gd, 1)                              # exit(1)
     end
     return nothing
@@ -2152,10 +2229,21 @@ function giveVersionInfo(ld::PL_local_data, a::AbstractString, abi::AbstractStri
     return false
 end
 
+# ORIGINAL (S13PLAT6): `"environment " ENVA PLHOMEVAR_1 ENVZ " or " ENVA PLHOMEVAR_2 ENVZ` of searchHome.
+"The two environment variables of the home, as `win` (Windows) or another system writes one (pl-init.c)."
+_home_env_source(win::Bool=Sys.iswindows())::String =
+    if win
+        string("environment %", PLHOMEVAR_1, "% or %", PLHOMEVAR_2, "%")
+    else
+        string("environment \$", PLHOMEVAR_1, " or \$", PLHOMEVAR_2)
+    end
+
 # PORT: pl-init.c searchHome
 # (swipl-devel 18168e629eab, src/pl-init.c:582-660)
 # DIVERGES: the database and the local data are arguments (`fatalError`, `Sdprintf`); the ABI key `abi` is the caller's (see `abi_version`);
-# `PLHOME` (the home compiled in) is the keyword `plhome`, `nothing` where the build has none (the step is then skipped, as without the macro);
+# `PLHOME` (the home compiled in) is the keyword `plhome`, `nothing` where the build has none (the step is then skipped, as without the macro); where it is the
+# home this database was booted from (`gd.defaults_home`) its `ABI` file is not asked for: that file tells that the home's saved boot state fits the program,
+# and this database was made from the home's source files by this very program;
 # the macOS framework step has no source (the macro is not defined, see `findHomeFromFramework`).
 # Sources 2 and 3 (and only they, and only where `symbols` is not NULL: `ctx = symbols`) print the form `  Tried source: %s "%s"`; the others the plain form.
 function searchHome(
@@ -2168,7 +2256,7 @@ function searchHome(
         source = nothing
         has_ctx = false
         if i == 0
-            source = string("environment \$", PLHOMEVAR_1, " or \$", PLHOMEVAR_2)
+            source = _home_env_source()
             home = findHomeFromEnvironment()
         elseif i == 1
             # (macOS framework: no source)
@@ -2192,7 +2280,8 @@ function searchHome(
         source === nothing && continue
 
         rc = 0
-        if home !== nothing && (rc = check_home(home, abi)) > 0
+        booted = i == 5 && home !== nothing && home == gd.defaults_home    # the compiled-in home (`i` is past it)
+        if home !== nothing && (rc = booted ? 1 : check_home(home, abi)) > 0
             if !IsAbsolutePath(home)
                 absh = AbsoluteFile(ld, home)
                 if absh === nothing
@@ -2213,6 +2302,17 @@ function searchHome(
             home === nothing || warn_bad_home(ld, "    Found ", home, rc)
         end
     end
+end
+
+# ORIGINAL: `PLHOME`, which cmake compiles in: the kernel's is the HOME TREE in the package directory (R2 LB4, tools/build_home.jl).
+"The home compiled in (`PLHOME` of pl-init.c): the directory `home` of the package."
+function _plhome()::String
+    home = joinpath(dirname(@__DIR__), "home")
+    @static if Sys.iswindows()                          # a path Prolog hands out has `/`
+        plhome = PrologPath(home)
+        plhome === nothing || (home = plhome)
+    end
+    return home
 end
 
 # PORT: pl-init.c findHome
@@ -2257,29 +2357,39 @@ function findHome(
 end
 
 # PORT: pl-init.c initPaths
-# (swipl-devel 18168e629eab, src/pl-init.c:862-917)
-# DIVERGES: `GD->paths.executable` has no field in the kernel's database: the answer is `(executable, home)`, `executable` `nothing` for no
-# arguments; `GD->options.systemInitFile` and `systemDefaults.home` (`gd.defaults_home`) are set here as upstream sets them;
-# `systemDefaults.startup` (`DEFSTARTUP`) is a keyword of `initDefaultOptions!`, not a field; the Windows `O_XOS` case normalisation is a
-# platform gate. The ABI key and `plhome` are the caller's (see `searchHome`).
+# (swipl-devel af9e2e7e, src/pl-init.c:862-917)
+# DIVERGES: `GD->paths.executable` is `gd.paths_executable`, `systemDefaults.home` is `gd.defaults_home`;
+# `systemDefaults.startup` (`DEFSTARTUP`) is a keyword of `initDefaultOptions!`, not a field; `GD->paths.module` (Windows) has no field: its one reader is
+# the search for the resource archive in `PL_initialise`, which this kernel does not make. The `O_XOS` mapping of the home to lower case
+# is for a mask without PLFLAG_FILE_CASE_PRESERVING; `initOs` has set that bit, so it has nothing to do here. The ABI key and `plhome` are the caller's (see `searchHome`).
+# `program` is the running program where the caller knows it, and then `argv[0]` is not looked up. Upstream's `argv[0]` is the name the shell
+# started this very process by, so the look-up in PATH finds the process's own file. Here `argv` is a host's list: its first element is a
+# name only ("swipl"), and PATH may hold another program of that name. `PL_initialise!` therefore passes the file of the process (or what the
+# host wrote in the flag `executable` before: a host that is a script knows its own name). `argv[0]` still names the system init file.
+"Set the file of the running program, the default system init file and the home from the command line `argv` (pl-init.c)."
 function initPaths(
     gd::PL_global_data{T}, ld::PL_local_data{T}, argv::AbstractVector{<:AbstractString},
-    abi::AbstractString; plhome::Union{Nothing, String}=nothing
-)::Tuple{Union{Nothing, String}, Union{Nothing, String}} where {T}
-    executable = nothing
+    abi::AbstractString; plhome::Union{Nothing, String}=nothing,
+    program::Union{Nothing, String}=nothing
+)::Nothing where {T}
     if length(argv) > 0
         a0 = String(argv[firstindex(argv)])
-        symbols = findExecutable(a0)
-        deref = symbols === nothing ? nothing : DeRefLink(ld, symbols)
-        symbols = deref === nothing ? a0 : deref        # !(symbols = findExecutable) || !(symbols = DeRefLink)
-        executable = symbols
+        if program === nothing
+            symbols = findExecutable(a0)
+            deref = symbols === nothing ? nothing : DeRefLink(ld, symbols)
+            symbols = deref === nothing ? a0 : deref    # !(symbols = findExecutable) || !(symbols = DeRefLink)
+            @static Sys.iswindows() && (symbols = findExecutable(nothing)) # no module but the .EXE
+        else
+            symbols = program
+        end
+        gd.paths_executable = symbols
         gd.options.systemInitFile = defaultSystemInitFile(a0)
         gd.defaults_home = findHome(gd, ld, symbols, argv, abi; plhome=plhome)
     else
         gd.defaults_home = findHome(gd, ld, nothing, argv, abi; plhome=plhome)
         gd.options.systemInitFile = "none"
     end
-    return (executable, gd.defaults_home)
+    return nothing
 end
 
 # PORT: pl-init.c BeginPredDefs as PL_predicates_from_init
@@ -2321,8 +2431,7 @@ end
 # (the booted template), so the same values are written after the parse; the mask bits `-q`-style options set on the local data
 # (`--debug`, `--signals`, `--debug-on-interrupt`, `-O`) go to the database's mask too (`setPrologFlag` writes the database's; the local
 # data keeps its own copy).
-# DIVERGES: (1) `verbose` is written only for `-q` (`FF_KEEP`: upstream keeps a value `-Dverbose=...` set earlier; the early defines
-# are not applied here). (2) `threads` and `gc_thread` are written as the `O_PLMT` branch writes them (pl-prologflag.c:2616-2623), so are
+# DIVERGES: (1) `verbose` is written only for `-q`: the template's value is `normal`, what upstream writes without it. (2) `threads` and `gc_thread` are written as the `O_PLMT` branch writes them (pl-prologflag.c:2616-2623), so are
 # `shared_table_space` and, where `--pce` or `--no-pce` was given, `xpce`. (3) The stack limit goes to the
 # local data in words (`ld.stacks_limit`, upstream's `LD->stacks.limit` is bytes). (4) `os_argv` is the whole command line, `argv` the
 # arguments the parser left (the program name is dropped: pl-init.c:1537).
@@ -2331,7 +2440,8 @@ end
 
 Write the command-line options (`gd.options`, `gd.cmdline`) into the Prolog flags and the masks they feed: `optimise`,
 `generate_debug_info`, `debug_on_interrupt`, `signals`, `validate_api` (flags and mask bits), `verbose` (for `-q`), `on_error`, `on_warning`,
-`packs`, `file_name_case_handling`, `table_space`, `shared_table_space`, `xpce`, `stack_limit`, `threads`, `gc_thread` (flag and mask bit), `os_argv` and `argv`.
+`packs`, `file_name_case_handling`, `table_space`, `shared_table_space`, `xpce`, `stack_limit`, `threads`, `gc_thread` (flag and mask bit), `home`, `executable`,
+`os_argv` and `argv`.
 """
 function apply_options_to_flags!(
     gd::PL_global_data{T}, ld::PL_local_data{T}
@@ -2376,6 +2486,10 @@ function apply_options_to_flags!(
     gcthread || clearPrologFlagMask!(ld, PLFLAG_GCTHREAD)
     setPrologFlag(gd, "stack_limit", FT_INTEGER, o.stackLimit)
     ld.stacks_limit = o.stackLimit ÷ 8                                            # initPrologStacks(GD->options.stackLimit)
+    home, executable = gd.defaults_home, gd.paths_executable                      # what initPaths found
+    home === nothing || setPrologFlag(gd, "home", FT_ATOM | FF_READONLY, home)    # pl-prologflag.c:2578 (af9e2e7e)
+    executable === nothing ||
+        setPrologFlag(gd, "executable", FT_ATOM | FF_READONLY, executable)        # :2587
     o.on_error === nothing || setPrologFlag(gd, "on_error", FT_ATOM, o.on_error::String)       # :2640
     o.on_warning === nothing ||
         setPrologFlag(gd, "on_warning", FT_ATOM, o.on_warning::String) # :2641
@@ -2391,7 +2505,7 @@ end
 # (swipl-devel cbf4e189, src/pl-init.c:1483-1682; the tail :1599-1682)
 # DIVERGES: (1) the database is the booted template's copy: `setupProlog` and the loading of the boot state (`zip_open_archive`,
 # `SopenZIP`, `loadWicFromStream`) have been done by the build of the template, so this runs the command-line part (:1501-1597,
-# without `initOs`, `initDefaults`, `initPaths`' paths, `giveVersionInfo`, the saved-state options), then
+# without `initOs`, `initDefaults`, `giveVersionInfo`, the saved-state options), then
 # `apply_options_to_flags!` where upstream's `initPrologFlags` read the options, then the tail. (2) `GD->initialised` is `gd.initialised`
 # (INIT2): `PL_initialise!` answers true at once when it is set (:1488), the tail sets it (:1668), `PL_is_initialised` reads it; the
 # database `PL_initialise!(T, argv)` makes is new, so its field is false at the start. (3) `-c` (`GD->options.compile`) and
@@ -2440,6 +2554,94 @@ function PL_initialise_tail!(gd::PL_global_data{T}, ld::PL_local_data{T})::Bool 
     return query_loop(gd, ld, mk_sym(T, Symbol("\$initialise")), false) == 1   # prologToplevel("$initialise")
 end
 
+# PORT: pl-init.c PL_initialise as PL_initialise_boot!
+# (af9e2e7e, src/pl-init.c:1555-1564 and the `GD->bootsession` branch, :1603-1647)
+# DIVERGES: a boot session starts with no program at all, and `gd` is the booted template's copy, so it runs in a new database (`setupProlog`)
+# with an engine of its own, which gets the options, the paths, the hooks and the halt seam of `gd`. Where the seam is off the statuses are
+# recorded in `gd` too and the answer is false.
+"""
+    PL_initialise_boot!(gd, ld, os_signals) -> Bool
+
+`swipl -o state -b file ...`: compile the files the command line left into the entry `\$prolog/state.qlf` of the new archive `state`, call
+`'\$boot_message'/2` and halt: with 0, or with 1 where a step fails (pl-init.c).
+"""
+function PL_initialise_boot!(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, os_signals::Bool
+)::Bool where {T}
+    bd = setupProlog(T, gd.options.traditional)
+    bd.halt_exit = gd.halt_exit
+    bd.bootsession = true
+    for f in fieldnames(pl_options_t)
+        setfield!(bd.options, f, getfield(gd.options, f))
+    end
+    for f in fieldnames(pl_cmdline_t)
+        setfield!(bd.cmdline, f, getfield(gd.cmdline, f))
+    end
+    bd.defaults_home = gd.defaults_home
+    bd.paths_executable = gd.paths_executable
+    append!(bd.foreign_initialise_hooks, gd.foreign_initialise_hooks)
+    append!(bd.os_exit_hooks, gd.os_exit_hooks)
+
+    me = GLOBAL_LD()
+    bl = PL_local_data{T}(bd)
+    bl.prolog_flag_mask = ld.prolog_flag_mask                       # the bits the options set
+    try
+        _TLD_set_main!(bd, bl)
+        TLD_set_LD(bl)
+        _set_main_engine!(bd, bl)
+        ok = _boot_session(bd, bl, os_signals)
+        isempty(bd.halt_exited) && PL_halt(bd, bl, ok ? 0 : 1)      # not after a fatal error with the seam off
+    finally
+        TLD_set_LD(me)
+        append!(gd.halt_exited, bd.halt_exited)
+    end
+    return false
+end
+
+"The boot session of `PL_initialise_boot!` in its own database: whether the state was written and `'\$boot_message'/2` succeeded."
+function _boot_session(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, os_signals::Bool
+)::Bool where {T}
+    o = gd.options
+    rcpath = "<none>"                                               # as upstream: the name of the new archive is not stored in it
+    Libc.errno(0)
+    rca = zip_open_archive(
+        ld, something(o.compileOut, "a.out"), RC_WRONLY | RC_CREATE | RC_TRUNC
+    )
+    if rca === nothing
+        from = something(o.bootFrom, "(null)")
+        fatalError(gd, ld, string("Could not create boot file \"", from, "\": ", OsError()))
+        return false
+    end
+    gd.resources_DB = rca
+
+    setupGNUEmacsInferiorMode(gd, ld)
+    apply_options_to_flags!(gd, ld)
+    os_signals && initOSSignals!(gd, ld)
+    enableThreads(ld, !o.nothreads)
+    initialiseForeign(gd, gd.cmdline.os_argv)
+    setAccessLevel!(ld, ACCESS_LEVEL_SYSTEM)
+    o.nosignals && clearPrologFlagMask!(ld, PLFLAG_SIGNALS)
+
+    s = SopenZIP(ld, rca, "\$prolog/state.qlf", RC_WRONLY)
+    s === nothing && return false
+    compileFileList(gd, ld, s, gd.cmdline.appl_argv) || return false
+
+    gd.resources_DB = nothing
+    if Sclose(s, ld) != 0 || zip_close_archive(rca) != 0
+        _init_Serror!(
+            ld, string("[ERROR: Failed to save system resources ", rc_strerror(0), "]\n")
+        )
+        return false
+    end
+
+    boot_message2 = PL_predicate(ld, "\$boot_message", 2, "system")
+    av = PL_new_term_refs(ld, 2)
+    return PL_put_string_chars(ld, av, codeunits("Boot compilation has created ~w~n")) &&
+           PL_put_string_chars(ld, av + 1, codeunits(rcpath)) &&
+           PL_call_predicate(gd, ld, nothing, PL_Q_NODEBUG, boot_message2, av)
+end
+
 """
     PL_initialise!(gd, ld, argv) -> Bool
 
@@ -2461,8 +2663,13 @@ function PL_initialise!(
     nhalt = length(gd.halt_exited)
     setEarlyDefines(gd, ld, cmd.os_argv)                            # :1507, before initPaths
     length(gd.halt_exited) == nhalt || return false                 # fatalError ended the process: here the halt seam returned
-    o.systemInitFile = isempty(argv) ? "none" : defaultSystemInitFile(argv[1])   # initPaths, :881
-    initDefaultOptions!(o)                                          # :1524
+    program = _flag_program(gd, ld)                                 # not `argv[1]` looked up in PATH: see initPaths
+    initPaths(gd, ld, cmd.os_argv, abi_version(); plhome=_plhome(), program=program)  # :1509 (af9e2e7e)
+    length(gd.halt_exited) == nhalt || return false                 # `--home` alone: exit(0) or exit(1); a fatal error
+    space = _system_stack_defaults()                                # initDefaults, :1507
+    initDefaultOptions!(                                            # :1524
+        o; stack_limit=space.stack_limit, table_space=space.table_space
+    )
 
     args = String[String(a) for a in argv[(firstindex(argv) + 1):end]]   # argc--; argv++
     argvleft = parseCommandLineOptions(gd, ld, o, cmd, args)
@@ -2471,6 +2678,14 @@ function PL_initialise!(
         return false
     end
     cmd.appl_argv = argvleft                                        # :1591-1592
+    gd.bootsession && return PL_initialise_boot!(gd, ld, os_signals)    # -b: ends the process
+    @static if Sys.iswindows()                                      # :1594-1601
+        if truePrologFlag(ld, PLFLAG_TTY_CONTROL) && !truePrologFlag(ld, PLFLAG_EPILOG)
+            PL_w32_wrap_ansi_console(gd, ld)                        # decode ANSI color sequences (ESC[...m)
+        else
+            PL_set_prolog_flag(gd, ld, "color_term", false)
+        end
+    end
     setupGNUEmacsInferiorMode(gd, ld)                              # :1603 (flag emacs_inferior_process; under Emacs no tty control)
     # upstream's initIO (setupProlog) runs after the options: `--tty` on no terminal ends false (pl-file.c initIO)
     sin, sout = Sinput(ld)::IOSTREAM, Soutput(ld)::IOSTREAM
@@ -2478,6 +2693,7 @@ function PL_initialise!(
         PL_set_prolog_flag(gd, ld, "tty_control", false)
     end
     apply_options_to_flags!(gd, ld)
+    o.sigalert >= 0 && _set_sig_alert!(gd.signals_handlers, o.sigalert)    # setupProlog: initSignals, the alert signal of --sigalert=N
     os_signals && initOSSignals!(gd, ld)                            # setupProlog: initSignals, the OS half (S13SIGOS)
     enableThreads(ld, !o.nothreads)                                 # :1609, after setupProlog; the answer is not read
     return PL_initialise_tail!(gd, ld)

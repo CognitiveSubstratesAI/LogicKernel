@@ -44,7 +44,8 @@ TB = "test/db/test_boot_image_swipl.jl"
 TG = "test/core_lang/test_trie_gen_swipl.jl"            # TAB1 stack: trie_gen (TR2) inserts and walks through the code TR1 mutates
 TA = "test/core_lang/test_trie_attvar_swipl.jl"         # TAB1 stack: the attvar rows (TR3) insert, look up and enumerate
 CR = "test/db/test_clause_ref_swipl.jl"          # the unbooted-database rank testset sees the boot path (initTries!, its call): TR1-N1, TR1-N2
-TARGETS = [TW, TP, TB, TG, TA, CR]                       # the union of every mutant's targets (mutate_ci.py plan reads TARGETS)
+HP = "test/library/test_s13ptr2_swipl.jl"
+TARGETS = [TW, TP, TB, TG, TA, CR, HP]                       # the union of every mutant's targets (mutate_ci.py plan reads TARGETS)
 F = "src/pl-trie.jl"
 SETUP = "src/pl-setup.jl"
 TT = [TW, TP, TG, TA]
@@ -154,7 +155,7 @@ MUTANTS = [
     m("TR1-P5 clear_node CN_DEALLOC does not lower node_count (KILL TW:561, node_count == 1 after prune_node)",
       "            TRIE_COUNT_DEC(tr, Val(:node_count))\n", "            nothing\n"),
     m("TR1-D1 empty_trie keeps the discard flags (KILL TW life rows, `tr.flags == LK.TRIE_ISSET`)",
-      "        tr.flags &= ~(TRIE_DISCARDABLE | TRIE_DISCARDED)\n", "        nothing\n"),
+      "        clear(tr, TRIE_DISCARDABLE | TRIE_DISCARDED)\n", "        nothing\n"),
     m("TR1-D2 clear_node CN_ALL frees every chunked node (EQUIVALENT: clear_nodes resets chunks, free_ids and the node arena right after)",
       "            if (flags & CN_ALL) == 0 || (n.flags & TN_CHUNKED) == 0\n", "            if true\n",
       eq="src/pl-trie.jl:995 (clear_node): CN_ALL comes only from clear_nodes, whose resets (free_node_chunks, `resize!(tr.nodes, 1)`, `empty!(tr.free_ids)`) erase what the extra free_trie_node (and a sweep it may trigger) edits; the pool bytes of every chunk go back once either way (D-0554, D-1028)"),
@@ -244,7 +245,7 @@ MUTANTS = [
     m("TR1-B5 trie_error: cyclic reports free_of_attvar (KILL TW:1244, TW:1028, TP:321-325 t70)",
       "        return PL_type_error(ld, \"acyclic_term\", culprit)\n", "        return PL_type_error(ld, \"free_of_attvar\", culprit)\n"),
     m("TR1-B6 the trie blob has another name (KILL TP:t76, test/core_lang/test_trie_preds_swipl.jl:261: blob(T, Type) answers `trie`, swipl's)",
-      "PL_BLOB_NOCOPY, \"trie\", ", "PL_BLOB_NOCOPY, \"trie2\", "),
+      'PL_BLOB_NOCOPY,\n    "trie",\n    ', 'PL_BLOB_NOCOPY,\n    "trie2",\n    '),
     # ---- boot path (judged only by tools/mutate_ci.py one)
     m("TR1-N1 BOOT PATH initTries! registers nothing (KILL CR: the unbooted-database rank testset, `treg !== nothing`; TP:206 runs on the booted template and cannot see it)",
       "    PL_register_blob_type(atoms, trie_blob)\n    return nothing\n", "    return nothing\n", targets=[CR]),
@@ -256,7 +257,7 @@ MUTANTS = [
       "    PL_extension(\"trie_update\", 3, pl_trie_update3_va, PL_FA_VARARGS),\n", "", targets=TARGETS),
     # ---- values and the predicates (TP 166-340; the rows are swipl's answers; TW _tr_value_rows 1264)
     m("TR1-V1 trie_insert: a first value makes a SET (ISMAP/ISSET swapped) (KILL TP:213 t14, TP:220 t16, TP:221 t17)",
-      "        tr.flags |= Value != 0 ? TRIE_ISMAP : TRIE_ISSET\n", "        tr.flags |= Value != 0 ? TRIE_ISSET : TRIE_ISMAP\n"),
+      "        set(tr, Value != 0 ? TRIE_ISMAP : TRIE_ISSET)\n", "        set(tr, Value != 0 ? TRIE_ISSET : TRIE_ISMAP)\n"),
     m("TR1-V2 trie_insert: the permission_error(insert, trie) is dropped (KILL TP:213 t14, TP:221 t17)",
       "        PL_error(ld, \"\", 0, \"\", ERR_PERMISSION, mk_sym(T, :insert), mk_sym(T, :trie), Trie)\n        return (false, 0)\n", "        nothing\n"),
     m("TR1-V2b a value into a map trie never trips the guard (KILL TP:221 t17 insert/2 into a map)",
@@ -264,13 +265,13 @@ MUTANTS = [
     m("TR1-V2c a value into a set trie never trips the guard (KILL TP:213 t14 insert/3 into a set)",
       "    elseif (Value != 0 && (tr.flags & TRIE_ISMAP) == 0) ||\n", "    elseif false ||\n"),
     m("TR1-V3 trie_insert update: the old record is not released (KILL TW:1276 and TW:1279: tr.free_records == [1] after the update, [1, 2] after the third)",
-      '                n.flags |= TN_PRIMARY\n                release_value(gd, tr, old, ld)\n', '                n.flags |= TN_PRIMARY\n'),
+      '                set(n, TN_PRIMARY)\n                release_value(gd, tr, old, ld)\n', '                set(n, TN_PRIMARY)\n'),
     m("TR1-V4 trie_insert: value_count is not counted (KILL TW:1273, 1276, 1279: tr.value_count == 1)",
       '    TRIE_COUNT_INC(tr, Val(:value_count))\n    trie_discard_clause(gd, tr, ld)\n    return (true, nid)\n', '    trie_discard_clause(gd, tr, ld)\n    return (true, nid)\n'),
     m("TR1-V5 trie_insert: a new value does not get TN_PRIMARY (KILL TP:250-252 t38-t40: deleting a key below a value node prunes the value node)",
-      "    n.value = val\n    n.flags |= TN_PRIMARY\n    TRIE_COUNT_INC(tr, Val(:value_count))\n", "    n.value = val\n    TRIE_COUNT_INC(tr, Val(:value_count))\n"),
+      "    n.value = val\n    set(n, TN_PRIMARY)\n    TRIE_COUNT_INC(tr, Val(:value_count))\n", "    n.value = val\n    TRIE_COUNT_INC(tr, Val(:value_count))\n"),
     m("TR1-V6 trie_new/1 without TRIE_CONCURRENT (KILL TP, the testset `TR1 DEFKILL5 rows`: gd.tries[end].flags has TRIE_CONCURRENT after a program's trie_new/1; pl-trie.c:2500)",
-      "    tr.flags |= TRIE_CONCURRENT\n    symbol = trie_symbol(gd, tr)\n", "    symbol = trie_symbol(gd, tr)\n"),
+      "    set(tr, TRIE_CONCURRENT)\n    symbol = trie_symbol(gd, tr)\n", "    symbol = trie_symbol(gd, tr)\n"),
     m("TR1-V7 trie_insert: a rc other than 1 does not stop (KILL TP:322-325 t70, a BoundsError on node 0)",
       "    rc == 1 || return (trie_error(ld, rc, Key), 0)\n", "    true || return (trie_error(ld, rc, Key), 0)\n"),
     m("TR1-V8 trie_insert: an equal value is a permission error (KILL TP:220 t16, TP:233-235 t25)",
@@ -289,8 +290,8 @@ MUTANTS = [
       "(tr.serial << 32) | nid", "(tr.serial << 31) | nid"),
     m("TR1-V14 trie_term/2: the node id is not masked (KILL TP:262 t47)",
       "    nid = h & 0xffffffff\n", "    nid = h\n"),
-    m("TR1-V15 trie_term/2: a node id past the arena is not refused (KILL TP:373 kd6, a BoundsError instead of existence_error)",
-      "!(1 <= nid <= length(tr.nodes))", "!(0 <= nid)"),
+    m("TR1-V15 trie_term/2: a node id past the arena is not refused (KILL HP, a BoundsError instead of existence_error)",
+      "!(1 <= nid <= length(tr.nodes))", "!(0 <= nid)", targets=TT + [HP]),   # since the pointer handles: HP's white-box row
     m("TR1-K3 trie_term/2: a destroyed trie is not refused by its magic (KILL TP:472 kd10, a KNOWN DIFFERENCE row: a trie_gen choice point holds the trie open (references 1, the arena is not emptied) while trie_destroy runs, the handle still names a node: the original raises existence_error(trie_node, H), X unbound; the mutant answers f(a); swipl's debug build asserts at pl-trie.c:2193)",
       "tr === nothing || tr.magic != TRIE_MAGIC || ", "tr === nothing || "),
     m("TR1-V16 trie_destroy/1 does not mark (KILL TP:211 t4: the second destroy raises existence_error; TP t3)",

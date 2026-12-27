@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/clib/time.c @ 1bf95202fc6b
+# UPSTREAM: swipl-devel packages/clib/time.c @ ed3593ebb246
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2002-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -22,13 +22,14 @@ mutable struct clib_event{T}
     previous::Union{Nothing, clib_event{T}}             # idem
     flags::Int                                          # misc flags
     magic::Int                                          # validate magic
-    at::Int64                                           # Time to deliver
+    at::Int128                                          # Time to deliver: all of a `struct timeval`
     pl_thread_id::Int                                   # Prolog thread ID
 end
 
 # PORT: time.c schedule as clib_schedule
 # DIVERGES: the statics named above are fields; `lock` is `mutex` and `cond` together; `events` finds an event by
-# the number its blob holds; `saved_handler` stands for `saved_sigaction` (the slot was free: `PL_sigaction(0, ..)`).
+# the number its blob holds and has a mutex of its own, under which no other is taken (each C event is an allocation; the
+# release hook runs in the atom collector, so it must not wait for `cond`); `saved_handler` stands for `saved_sigaction` (the slot was free: `PL_sigaction(0, ..)`).
 "The schedule of library(time) (time.c `schedule`)."
 mutable struct clib_schedule{T}
     first::Union{Nothing, clib_event{T}}                # first in list
@@ -40,6 +41,7 @@ mutable struct clib_schedule{T}
     signal_function_set::Bool                           # signal function is set
     sig_time::Int
     const events::Vector{Union{Nothing, clib_event{T}}}
+    const events_lock::ReentrantLock                    # guards `events`: a place is added, emptied or read under it
     thread_exit_hooked::Bool                            # `PL_thread_at_exit(cleanup_thread, ..)` was made
     debuglevel::Int                                     # time.c's static `debuglevel` (time_debug/1)
 end
@@ -49,7 +51,7 @@ end
 function clib_schedule{T}() where {T}
     return clib_schedule{T}(
         nothing, nothing, false, Threads.Condition(), false, nothing, false, 0,
-        Union{Nothing, clib_event{T}}[], false, 0
+        Union{Nothing, clib_event{T}}[], ReentrantLock(), false, 0
     )
 end
 

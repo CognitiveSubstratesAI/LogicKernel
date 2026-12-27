@@ -2,7 +2,7 @@
 # at the pin
 # test/library/test_s13h2_swipl.jl — one program (test_s13h2_swipl.pl: rows t(Name, Line), each row printing its own
 # answer), the kernel's lines compared with test_s13h2_swipl.out, written from swipl 10.1.20 with the http package of
-# 0070431d9b4c. Row t57 is the kernel's own (k/2 in the program).
+# 30b2b157e (upstream 10.1.21). Row t57 is the kernel's own (k/2 in the program).
 # NOT RUN when written (edit-only, S13H2B): every expectation on the kernel is UNVERIFIED: gate decides.
 
 using Test, LogicKernel

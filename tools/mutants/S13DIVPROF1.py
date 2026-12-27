@@ -12,7 +12,6 @@ TARGETS = [
     "test/core_lang/test_struct_d.jl",
     "test/core_lang/test_s13modlk_swipl.jl",
     "test/core_lang/test_module_path.jl",
-    "test/core_lang/test_s13mut17.jl",
 ]
 F = "src/pl-prof.jl"
 Q = "src/pl-proc.jl"
@@ -30,14 +29,12 @@ MUTANTS = [
       GET, 'get_procedure_namearity(gd, ld, t, MODULE_user(gd), GP_FIND | GP_NAMEARITY)'),
     m('DF-3 an indicator is read as a head (KILL g_indicator, g_context_indicator, g_errors)', F,
       GET, 'get_procedure(gd, ld, t, GP_FIND | GP_TYPE_QUIET)'),
-    m('DF-4 the summary handles no signals (KILL sumProfile)', F,
-      '        PL_handle_signals(ld) < 0 && return -1\n', ''),
-    # With one node of the procedure the -1 is the sum all the same: the row has two.
-    dict(id='DF-5 the exception of a child is counted as a node (KILL: two nodes, the first one raises)', file=F,
-         targets=["test/core_lang/test_s13mut17.jl"],
-         old='        c < 0 && return c\n', new=''),
-    m('DF-6 the predicate goes on after the exception of a handler (KILL sumProfile, the last rows)', F,
-      '        c < 0 && return FFALSE\n', '        c < 0 && (c = 1)\n'),
+    m('DF-4 the index handles no signals (KILL get_prof_index)', F,
+      '            if (visited & PROF_INDEX_SIGNAL_CHECK) == 0 && PL_handle_signals(ld) < 0\n', '            if false\n'),
+    m('DF-5 the signals are handled at every node (KILL get_prof_index: a small tree handles none)', F,
+      '            if (visited & PROF_INDEX_SIGNAL_CHECK) == 0 && ', '            if '),
+    m('DF-6 the predicate goes on after the exception of a handler (KILL get_prof_index, the last rows)', F,
+      '    idx === nothing && return FFALSE\n    h = get(', '    idx === nothing && return FTRUE\n    h = get('),
     m('DF-7 a period out of 32 bits is kept whole (KILL g_rate_negative, g_rate_small)', F,
       'Int(trunc(Int, x) % UInt32) : 0', 'trunc(Int, x) : 0'),
     m('DF-8 a period out of 64 bits is an error in Julia (KILL g_rate_zero, g_rate_tiny)', F,

@@ -82,3 +82,31 @@ t(t36, L) :- r(write_hash(hello, [algorithm(sha256)], H), H, L).
 t(t37, L) :- r(write_hash(hello, [algorithm(sha384)], H), H, L).
 t(t38, L) :- r(write_hash(hello, [algorithm(sha512)], H), H, L).
 t(t39, L) :- r(read_hash("hello", sha256, _, H), H, L).
+% hash_stream.c and crypt.c of 10.1.21: a digest is taken again and in the middle; the output argument is bound; the
+% whole hash is the setting of crypt(3); the salts
+t(t40, L) :- r(write_hash(twice, [algorithm(md5)], H), H, L).
+t(t41, L) :- r(write_hash(middle, [algorithm(sha1)], H), H, L).
+t(t42, L) :- r(write_hash(middle, [algorithm(sha256)], H), H, L).
+t(t43, L) :- r(write_hash(middle, [algorithm(sha512)], H), H, L).
+t(t44, L) :- r(( open_null_stream(N), catch(open_hash_stream(N, x, []), error(E, _), true),
+                 write(N, hello), is_stream(N), close(N) ), E, L).
+t(t45, L) :- r(( open_null_stream(N), catch(open_hash_stream(N, N, []), error(E, _), true), E = uninstantiation_error(S),
+                 S == N, close(N) ), ok, L).
+t(t46, L) :- r(( open_string("hello", In), open_hash_stream(In, H, [algorithm(md5)]), get_char(H, _),
+                 stream_hash(H, D1), rd(H, _), stream_hash(H, D2), D1 == D2, close(H) ), D1, L).
+t(t47, L) :- r(( E = [a,b|_], crypt(secret, E), atom_chars(A, E), sub_atom(A, 0, 12, _, P), crypt(secret, P) ), x, L).
+t(t48, L) :- r(crypt(secret, a), x, L).
+t(t49, L) :- r(crypt(secret, ''), x, L).
+t(t50, L) :- r(( atom_codes('$5$abcdefgh$', S), append(S, _, E), crypt(secret, E), atom_codes(A, E), crypt(secret, A),
+                 \+ crypt(other, A) ), A, L).
+t(t51, L) :- r(( E = ['$','6','$',a,b,c|_], crypt(secret, E), atom_chars(A, E), crypt(secret, A) ), A, L).
+t(t52, L) :- r(( crypt(secret, E), E = [X,Y|_], salt(X), salt(Y) ), ok, L).
+t(t53, L) :- r(( findall(S, ( between(1, 40, _), crypt(secret, E), E = [X,Y|_], S = X-Y ), Ss), sort(Ss, Us),
+                 length(Us, N), N > 30 ), ok, L).
+t(t54, L) :- r(( atom_codes('$1$', S), append(S, _, E), crypt(secret, E), length(E, N), atom_codes(A, E),
+                 sub_atom(A, 11, 1, _, D) ), N-D, L).
+t(t55, L) :- r(( open_null_stream(N), open_hash_stream(N, O, [algorithm(md5)]), write(O, a), flush_output(O),
+                 write(O, b), stream_hash(O, H), close(O) ), H, L).
+twice(S) :- write(S, hel), stream_hash(S, H1), stream_hash(S, H2), H1 == H2, write(S, lo).
+middle(S) :- write(S, hel), stream_hash(S, _), write(S, lo).
+salt(X) :- ( X == 0'. ; X == 0'/ ; code_type(X, alnum) ), !.

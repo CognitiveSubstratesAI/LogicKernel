@@ -59,18 +59,18 @@ MUTANTS = [
       "    if c.source_no != 0                             # set by assert_term()\n",
       "    if true                                         # set by assert_term()\n", WIDE),
     m("PROC6-freeclause-dbref-inverted (KILL freeClause!: a blob's clause is left alone)", P,
-      "    if (c.flags & DBREF_CLAUSE) != 0            # will be freed from symbol\n",
-      "    if (c.flags & DBREF_CLAUSE) == 0            # will be freed from symbol\n", WIDE),
+      "        if (flags & DBREF_CLAUSE) == 0\n            unallocClause!(gd, c, ld)\n",
+      "        if (flags & DBREF_CLAUSE) != 0\n            unallocClause!(gd, c, ld)\n", WIDE),
     m("PROC6-freeclause-no-unalloc (KILL freeClause!: released)", P,
-      "        unallocClause!(gd, c)\n    end\n    return nothing\nend\n",
-      "        nothing\n    end\n    return nothing\nend\n", WIDE),
+      "        unallocClause!(gd, c, ld)\n",
+      "        nothing\n", WIDE),
     # ── the atom callbacks ──
     m("PROC6-unregister-atom-dropped (KILL the callbacks: PL_unregister_atom is reached)", P,
       "    PL_unregister_atom(ctx.atoms, a, ld)\n", "", NEW),
     m("PROC6-register-atom-dropped (KILL the callbacks: PL_register_atom is reached)", P,
-      "    PL_register_atom(ctx.atoms, a)\n", ""),
+      "    PL_register_atom(ctx.atoms, a, ld)\n", ""),
     m("PROC6-register-atom-swapped (KILL the callbacks: PL_register_atom, not the unregister)", P,
-      "    PL_register_atom(ctx.atoms, a)\n", "    PL_unregister_atom(ctx.atoms, a)\n"),
+      "    PL_register_atom(ctx.atoms, a, ld)\n", "    PL_unregister_atom(ctx.atoms, a)\n"),
     # ── unallocDefinition! ──
     m("PROC6-unallocdef-tabling-kept (KILL unallocDefinition!: tabling attributes released)", P,
       "    def.tabling = nothing                               # if ( def->tabling ) freeHeap(...)\n", "", targets=UNALLOC),
@@ -93,8 +93,11 @@ MUTANTS = [
       "    if (def.flags & (P_FOREIGN | P_THREAD_LOCAL)) == 0     # normal Prolog predicate\n",
       "    if (def.flags & (P_FOREIGN | P_THREAD_LOCAL)) != 0     # normal Prolog predicate\n"),
     m("PROC6-destroy-clauses-kept (KILL destroyDefinition!: the clauses are erased)", P,
-      '        removeClausesPredicate!(gd, ld, def, 0, false)\n        if gd.halt_cleaning != CLN_DATA\n',
-      "        if gd.halt_cleaning != CLN_DATA\n"),
+      (
+          "            deleteIndexesDefinition!(def, gd, ld)\n"
+          "            removeClausesPredicate!(gd, ld, def, 0, false)\n"
+      ),
+      "            deleteIndexesDefinition!(def, gd, ld)\n"),
     m("PROC6-destroy-cleaning-inverted (KILL destroyDefinition!: CLN_DATA frees at once)", P,
       '        if gd.halt_cleaning != CLN_DATA\n            registerDirtyDefinition!(gd, ld, def)\n',
       '        if gd.halt_cleaning == CLN_DATA\n            registerDirtyDefinition!(gd, ld, def)\n'),
@@ -111,12 +114,17 @@ MUTANTS = [
       "            set(def, P_ERASED)\n            return nothing\n",
       "            set(def, P_ERASED)\n"),
     m("PROC6-destroy-dirty-kept (KILL destroyDefinition!: a dirty foreign predicate is unregistered)", P,
-      '    (def.flags & P_DIRTYREG) != 0 && unregisterDirtyDefinition!(gd, def)\n    unallocDefinition!(gd, def, ld)\n    return nothing\nend\n\n# PORT: pl-proc.c delayedDestroyDefinition\n',
-      '    unallocDefinition!(gd, def, ld)\n    return nothing\nend\n\n# PORT: pl-proc.c delayedDestroyDefinition\n'),
+      (
+          "    (def.flags & P_DIRTYREG) != 0 && unregisterDirtyDefinition!(gd, def)\n"
+          "    releaseDefinition!(gd, def, ld)                     # SYNC: 11.1.0 ff01f74d8\n"
+      ),
+      "    releaseDefinition!(gd, def, ld)                     # SYNC: 11.1.0 ff01f74d8\n"),
     m("PROC6-destroy-no-unalloc (KILL destroyDefinition!: foreign, thread-local and CLN_DATA are unallocated)", P,
-      '    (def.flags & P_DIRTYREG) != 0 && unregisterDirtyDefinition!(gd, def)\n    unallocDefinition!(gd, def, ld)\n    return nothing\nend\n\n# PORT: pl-proc.c delayedDestroyDefinition\n',
-      "    (def.flags & P_DIRTYREG) != 0 && unregisterDirtyDefinition!(gd, def)\n    return nothing\nend\n\n"
-      "# PORT: pl-proc.c delayedDestroyDefinition\n"),
+      (
+          "    (def.flags & P_DIRTYREG) != 0 && unregisterDirtyDefinition!(gd, def)\n"
+          "    releaseDefinition!(gd, def, ld)                     # SYNC: 11.1.0 ff01f74d8\n"
+      ),
+      "    (def.flags & P_DIRTYREG) != 0 && unregisterDirtyDefinition!(gd, def)\n"),
     # ── delayedDestroyDefinition! ──
     m("PROC6-delayed-assert-dropped (KILL delayedDestroyDefinition!: module NULL asserted)", P,
       "    @assert def.module_ == 0\n    if def.impl_clauses.first_clause",
@@ -130,11 +138,25 @@ MUTANTS = [
     m("PROC6-delayed-clauses-kept (KILL delayedDestroyDefinition!: CLN_DATA removes the clauses)", P,
       '        gd.halt_cleaning == CLN_DATA && removeClausesPredicate!(gd, ld, def, 0, false)\n', ""),
     m("PROC6-delayed-not-unregistered (KILL delayedDestroyDefinition!: leaves the dirty table)", P,
-      '        unregisterDirtyDefinition!(gd, def)\n        deleteIndexes!(def, def.impl_clauses, true, gd)\n        unallocDefinition!(gd, def, ld)\n',
-      '        deleteIndexes!(def, def.impl_clauses, true, gd)\n        unallocDefinition!(gd, def, ld)\n'),
+      (
+          "        unregisterDirtyDefinition!(gd, def)\n"
+          "        deleteIndexes!(def, def.impl_clauses, true, gd, ld)\n"
+          "        releaseDefinition!(gd, def, ld)                 # SYNC: 11.1.0 ff01f74d8\n"
+      ),
+      (
+          "        deleteIndexes!(def, def.impl_clauses, true, gd, ld)\n"
+          "        releaseDefinition!(gd, def, ld)                 # SYNC: 11.1.0 ff01f74d8\n"
+      )),
     m("PROC6-delayed-no-unalloc (KILL delayedDestroyDefinition!: unallocated)", P,
-      '        deleteIndexes!(def, def.impl_clauses, true, gd)\n        unallocDefinition!(gd, def, ld)\n    end\n',
-      "        deleteIndexes!(def, def.impl_clauses, true, gd)\n    end\n"),
+      (
+          "        unregisterDirtyDefinition!(gd, def)\n"
+          "        deleteIndexes!(def, def.impl_clauses, true, gd, ld)\n"
+          "        releaseDefinition!(gd, def, ld)                 # SYNC: 11.1.0 ff01f74d8\n"
+      ),
+      (
+          "        unregisterDirtyDefinition!(gd, def)\n"
+          "        deleteIndexes!(def, def.impl_clauses, true, gd, ld)\n"
+      )),
     # ── unallocProcedure! ──
     m("PROC6-unallocproc-shared-inverted (KILL unallocProcedure!: the last sharer destroys)", P,
       "    if unshareDefinition(def) == 0\n", "    if unshareDefinition(def) != 0\n"),
@@ -171,6 +193,6 @@ MUTANTS = [
     m("PROC6-cleanupprocs-loop-dropped (KILL cleanupProcedures!: an erased predicate is finished)", P,
       '    for (def, ddi) in collect(gd.procedures_dirty)\n        free_ddi_symbol!(gd, def, ddi, ld)\n    end\n', ""),
     m("PROC6-cleanupprocs-not-emptied (KILL cleanupProcedures!: the table is freed)", P,
-      "    empty!(gd.procedures_dirty)\n    return nothing\nend\n\n# PORT: pl-proc.c listGenerations",
-      "    return nothing\nend\n\n# PORT: pl-proc.c listGenerations"),
+      "    empty!(gd.procedures_dirty)\n    takeProcedureCandidates(",
+      "    takeProcedureCandidates("),
 ]

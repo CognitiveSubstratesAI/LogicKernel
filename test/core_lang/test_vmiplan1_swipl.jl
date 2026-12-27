@@ -679,9 +679,15 @@ vp_pis([p_m1/0, p_m2/0, p_m3/0, p_m4/0, p_m5/0, p_m6/0, p_m7/0, p_m8/0, p_a/1, p
         p_cnt/2, p_imp_user/1, p_imp/1, p_imp2_user/1, p_imp2/1]).
 vp_keep(W) :- atom(W), !.
 vp_keep(_:N/_) :- atom(N), ( sub_atom(N, 0, _, _, p_) ; N == '$c_call_prolog' ), !.
-vp_rel(L, Rs) :- findall(r(W, C, Rd, E), ( member(node(W, _, _, _, C, Rd, E), L), vp_keep(W) ), Rs).
+vp_rel(L, Rs) :- findall(r(W, C, Rd, E), ( member(N, L), vp_node(N, W, C, Rd, E), vp_keep(W) ), Rs).
+vp_node(node(W, _, _, _, C, Rd, E), W, C, Rd, E).
+vp_node(node(W, _, _, _, C, Rd, E, _), W, C, Rd, E).
+% 9 arguments since 11.1.0 (the last: the global stack), 8 in 10.1.20
+vp_data(PI, C, Rd, E, Ls, Es) :-
+    catch('$prof_procedure_data'(PI, _, _, C, Rd, E, Ls, Es, _), error(existence_error(_, _), _),
+        '$prof_procedure_data'(PI, _, _, C, Rd, E, Ls, Es)).
 vp_row(PI, R) :-
-    (   '$prof_procedure_data'(PI, _, _, C, Rd, E, Ls, Es)
+    (   vp_data(PI, C, Rd, E, Ls, Es)
     ->  vp_rel(Ls, Callers), vp_rel(Es, Callees), R = d(C, Rd, E, Callers, Callees)
     ;   R = none
     ).

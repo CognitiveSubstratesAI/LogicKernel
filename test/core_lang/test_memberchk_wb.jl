@@ -128,13 +128,12 @@ end
     @test rc == LK.FTRUE
     @test LK.pendingGcSignal(ld, LK.SIG_GC)
 
-    # an exception (`handleSignals`: `if ( exception_term ) return -1`) ends the walk before the match behind it
+    # an exception a handler raises (`handleSignals` -1; SIG_PLABORT) ends the walk before the match behind it
     ld = _mw_engine()
     l = _mw_long(ld, 10000, "b")
     a = LK.PL_new_term_refs(ld, 3)
     @test LK.PL_unify(ld, a, _mw_atom(ld, "b")) && LK.PL_unify(ld, a + 1, l)
-    @test !LK.PL_error(ld, "", 0, "", LK.ERR_TYPE, _mwa("list"), a)
-    @test LK.raiseSignal(ld, LK.SIG_GC)
+    @test LK.raiseSignal(ld, LK.SIG_PLABORT)
     ctx = LK.foreign_context{_MW}(LK.FRG_FIRST_CALL, UInt(0), nothing)
     @test LK.pl_memberchk3_va(ld, a, 3, ctx) == LK.FFALSE
     @test ld.exception_term != 0
@@ -181,14 +180,21 @@ _mw_pending(ld) = LK.pendingGcSignal(ld, LK.SIG_GC)
         @test LK.lengthList(ld, a + 3, false) == rest
         @test LK.PL_get_integer(ld, a + 2) == max(count - len, 0)
     end
-    # an exception ends it
+    # an exception a handler raises (`handleSignals` -1; SIG_PLABORT) ends it
+    ld = _mw_engine()
+    a = LK.PL_new_term_refs(ld, 4)
+    @test LK.PL_unify_integer(ld, a, 3) && LK.PL_unify(ld, a + 1, _mw_long(ld, 9, "b"))
+    @test LK.raiseSignal(ld, LK.SIG_PLABORT)
+    @test LK.pl_seek_list4_va(ld, a, 4, _mw_ctx()) == LK.FFALSE
+    @test ld.exception_term != 0 && LK.PL_is_variable(ld, a + 3)
+    # an exception that is pending already: since 10.1.21 (f135e5790) handleSignals answers 0 and leaves the signals, so the walk goes on
     ld = _mw_engine()
     a = LK.PL_new_term_refs(ld, 4)
     @test LK.PL_unify_integer(ld, a, 3) && LK.PL_unify(ld, a + 1, _mw_long(ld, 9, "b"))
     @test !LK.PL_error(ld, "", 0, "", LK.ERR_TYPE, _mwa("list"), a + 1)
     @test LK.raiseSignal(ld, LK.SIG_GC)
-    @test LK.pl_seek_list4_va(ld, a, 4, _mw_ctx()) == LK.FFALSE
-    @test LK.PL_is_variable(ld, a + 3)
+    @test LK.pl_seek_list4_va(ld, a, 4, _mw_ctx()) == LK.FTRUE
+    @test _mw_pending(ld) && LK.lengthList(ld, a + 3, false) == 7
 end
 
 "The list of the unbound variable `v`, `n` atoms and the variables `v`, `w`, `v` as a term reference: `n + 4` compounds."
@@ -230,14 +236,21 @@ end
         LK.startCritical(ld)
         @test LK.term_variables(ld, l, out, 0, flags)
         @test LK.lengthList(ld, out, false) == want && _mw_pending(ld)
-        # an exception: no answer
+        # an exception the handler raises: no answer
+        ld = _mw_engine()
+        l = _mw_vars(ld, 40000)
+        out = LK.PL_new_term_refs(ld, 1)
+        @test LK.raiseSignal(ld, LK.SIG_PLABORT)
+        @test !LK.term_variables(ld, l, out, 0, flags)
+        @test ld.exception_term != 0
+        @test LK.PL_is_variable(ld, out) && isempty(ld.cycle_vstack)
+        # called with an exception pending: the signals stay (f135e5790) and the C's assert(!is_signalled()) (pl-prims.c:3806) sees them
         ld = _mw_engine()
         l = _mw_vars(ld, 40000)
         out = LK.PL_new_term_refs(ld, 1)
         @test !LK.PL_error(ld, "", 0, "", LK.ERR_TYPE, _mwa("list"), out)
         @test LK.raiseSignal(ld, LK.SIG_GC)
-        @test !LK.term_variables(ld, l, out, 0, flags)
-        @test LK.PL_is_variable(ld, out) && isempty(ld.cycle_vstack)
+        @test_throws AssertionError LK.term_variables(ld, l, out, 0, flags)
     end
 end
 
@@ -250,11 +263,16 @@ end
         @test LK.numberVars(ld, l, opts, 0) == (singletons == 1 ? 1 : 2)    # v is numbered, w is '_'; else both are
         @test _mw_pending(ld) == !served
     end
+    # an exception the handler raises; one that is pending at the call (pl-prims.c:3532, as term_variables above)
+    opts() = LK.nv_options{_MW}(_mwa("\$VAR"), 0, LK.AV_SKIP, 1, false)    # numberVars writes into it
+    ld = _mw_engine()
+    l = _mw_vars(ld, 40000)
+    @test LK.raiseSignal(ld, LK.SIG_PLABORT)
+    @test LK.numberVars(ld, l, opts(), 0) == LK.NV_ERROR
+    @test ld.exception_term != 0
     ld = _mw_engine()
     l = _mw_vars(ld, 40000)
     @test !LK.PL_error(ld, "", 0, "", LK.ERR_TYPE, _mwa("list"), l)
     @test LK.raiseSignal(ld, LK.SIG_GC)
-    @test LK.numberVars(
-        ld, l, LK.nv_options{_MW}(_mwa("\$VAR"), 0, LK.AV_SKIP, 1, false), 0
-    ) == LK.NV_ERROR
+    @test_throws AssertionError LK.numberVars(ld, l, opts(), 0)
 end

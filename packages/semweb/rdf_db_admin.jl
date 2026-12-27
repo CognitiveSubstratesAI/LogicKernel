@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/semweb/rdf_db.c @ 273ae2b588c1
+# UPSTREAM: swipl-devel packages/semweb/rdf_db.c @ b8907abd09d8
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2003-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -138,7 +138,7 @@ function rdf_current_predicate(
     if ctl == FRG_FIRST_CALL
         if PL_is_variable(ld, name)
             k = alloc_foreign_state!(db.pred_enums)
-            ep = db.pred_enums.states[k]
+            ep = rdf_state(db.pred_enums, k)
             ep.i = 0
             ep.p = nothing
         else
@@ -159,7 +159,7 @@ function rdf_current_predicate(
         return FTRUE
     end
 
-    ep = db.pred_enums.states[k]
+    ep = rdf_state(db.pred_enums, k)
     p = ep.p
     while p === nothing
         if ep.i >= (@atomic db.predicates.bucket_count)
@@ -210,7 +210,7 @@ function rdf_predicate_property(
                 return FFALSE
             end
             k = alloc_foreign_state!(db.predprops)
-            state = db.predprops.states[k]
+            state = rdf_state(db.predprops, k)
             state.q = q
             state.prop = 0
             state.pred = p
@@ -239,13 +239,13 @@ function rdf_predicate_property(
         k = PL_foreign_context_address(PL__ctx)
     else                                            # FRG_CUTTED
         j = PL_foreign_context_address(PL__ctx)
-        close_query(ld, db, db.predprops.states[j].q::rdf_query)
+        close_query(ld, db, rdf_state(db.predprops, j).q::rdf_query)
         free_foreign_state!(db.predprops, j)
         return FTRUE
     end
 
     # C closes the query only when it is pruned: after the last solution, or none, `q` stays open.
-    state = db.predprops.states[k]
+    state = rdf_state(db.predprops, k)
     q = state.q::rdf_query
     p = state.pred::predicate
     while state.prop < length(predicate_key)
@@ -530,7 +530,7 @@ end
 
 # ORIGINAL: C's `empty_agenda` at an end of rdf_reachable, with the record given back to `db.agendas`.
 function _end_agenda(ld::PL_local_data, db::rdf_db, k::Int)::Nothing
-    empty_agenda(ld, db, db.agendas.states[k])
+    empty_agenda(ld, db, rdf_state(db.agendas, k))
     free_foreign_state!(db.agendas, k)
     return nothing
 end
@@ -547,7 +547,7 @@ function _reachable_first(
     max_d::term_t,
     d::term_t
 )::foreign_t where {T}
-    a = db.agendas.states[k]
+    a = rdf_state(db.agendas, k)
     if max_d != 0
         inf = PL_get_atom(ld, max_d)
         if inf !== nothing && _sym_is(inf, :infinite)
@@ -655,7 +655,7 @@ function rdf_reachable(
         q = open_query(ld, db)
         q === nothing && return FFALSE
         k = alloc_foreign_state!(db.agendas)
-        a = db.agendas.states[k]
+        a = rdf_state(db.agendas, k)
         empty_agenda(ld, db, a)                     # C's memset
         a.pattern = triple()
         a.target = 0
@@ -664,7 +664,7 @@ function rdf_reachable(
         return _reachable_first(ld, db, k, subj, pred, obj, max_d, d)
     elseif ctl == FRG_REDO
         k = PL_foreign_context_address(PL__ctx)
-        a = db.agendas.states[k]
+        a = rdf_state(db.agendas, k)
         target_term = !PL_is_variable(ld, subj) ? obj : subj   # +, +, - or -, +, +
 
         v = next_agenda(ld, db, a)
@@ -683,7 +683,9 @@ function rdf_reachable(
     else                                            # FRG_CUTTED
         k = PL_foreign_context_address(PL__ctx)
         rdf_debuglevel(db) >= 9 &&
-            _rdf_dprintf(ld, "Cutted; agenda = %p\n", _rdf_address(db.agendas.states[k]))
+            _rdf_dprintf(
+                ld, "Cutted; agenda = %p\n", _rdf_address(rdf_state(db.agendas, k))
+            )
         _end_agenda(ld, db, k)
         return FTRUE
     end

@@ -6,6 +6,7 @@
 # (/usr/local/bin/swipl; not the pin 10.1.20, whose install on the PATH has no semweb). Row t21 keeps the count of 3
 # after two retracts: C's update_duplicates() walks erased triples that no GC has taken out.
 # NOT RUN on the kernel when written (edit-only, S13RDF34): every expectation on the kernel is UNVERIFIED.
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 
 using Test, LogicKernel
 const LK = LogicKernel

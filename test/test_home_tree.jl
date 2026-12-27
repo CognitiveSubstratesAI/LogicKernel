@@ -76,6 +76,7 @@ function _ht_wanted()::Vector{String}
     end
     push!(want, joinpath("library", "ext", "cql", "cql"))
     push!(want, joinpath("library", "ext", "libedit"))
+    push!(want, joinpath("library", "ext", "graphviz"))
     push!(want, joinpath("library", "ext", "odbc"))
     push!(want, joinpath("library", "ext", "swipy"))
     push!(want, joinpath("library", "ext", "ltx2htm"))
@@ -95,7 +96,7 @@ mktempdir() do tmp
         @test build_home(home) == home
         links = _ht_links(home)
         # NON-VACUITY: 6 app files + 26 boot files + 210 library files + 5 INDEX.pl + the packages
-        @test length(want) == 6 + 26 + 210 + 5 + 46
+        @test length(want) == 6 + 26 + 210 + 5 + 47
         @test !isempty(links)
         @test sort!(collect(keys(links))) == want       # nothing missing, nothing extra
         for (rel, text) in links
@@ -208,6 +209,10 @@ mktempdir() do tmp
                 @test isdir(target)
                 @test realpath(target) ==
                     realpath(joinpath(_HT_ROOT, "packages", "libedit"))
+            elseif rel == joinpath("library", "ext", "graphviz")
+                @test isdir(target)
+                @test realpath(target) ==
+                    realpath(joinpath(_HT_ROOT, "packages", "graphviz"))
             elseif rel == joinpath("library", "ext", "odbc")
                 @test isdir(target)
                 @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "odbc"))
@@ -294,6 +299,7 @@ mktempdir() do tmp
         @test isfile(joinpath(home, "library", "ext", "inclpr", "inclpr", "inclpr_core.pl"))
         @test isfile(joinpath(home, "library", "ext", "semweb", "semweb", "turtle.pl"))
         @test isfile(joinpath(home, "library", "ext", "libedit", "editline.pl"))
+        @test isfile(joinpath(home, "library", "ext", "graphviz", "graphviz.pl"))
         @test isfile(joinpath(home, "library", "ext", "chr", "chr.pl"))
         @test isfile(joinpath(home, "library", "ext", "RDF", "rdf.pl"))
         @test isfile(joinpath(home, "library", "ext", "stomp", "stomp.pl"))
@@ -312,6 +318,7 @@ mktempdir() do tmp
         # directories are real: nothing was written into vendor/ (app/ too: its files are links, src/CMakeLists.txt:245-276)
         @test !islink(joinpath(home, "library")) && !islink(joinpath(home, "boot"))
         @test isdir(joinpath(home, "app")) && !islink(joinpath(home, "app"))
+        @test !ispath(joinpath(home, "tests"))                # tests/ is not linked
         vendored = String[
             joinpath(top, f) for top in ("app", "boot", "library", "tests") for
             f in _ht_files(joinpath(_HT_VENDOR, top))

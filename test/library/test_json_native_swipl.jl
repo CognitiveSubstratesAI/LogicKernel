@@ -119,7 +119,7 @@ _ws_ok(::Type{T}, text, want::String) where {T} = begin
 end
 
 # (text, the output): json.c's escape table (:204-211, :217-219), control characters as `\u%04x` (:220-223), `</` as `<\/` (:224-226),
-# everything else is written as it is, as UTF-8 (the pin has no `<!` and no U+2028/U+2029 arm).
+# `<!` as `<\u0021`, U+2028/U+2029 as escapes (10.1.21), everything else is written as it is, as UTF-8.
 const _WS_ROWS = [
     ("abc", "$(Q)abc$(Q)"),
     ("", "$(Q)$(Q)"),
@@ -130,12 +130,12 @@ const _WS_ROWS = [
     ("a/b", "$(Q)a/b$(Q)"),                                                      # a lone / is not escaped
     ("</a", "$(Q)<$(BS)/a$(Q)"),                                                 # </ becomes <\/
     ("<<//", "$(Q)<<$(BS)//$(Q)"),                                               # only the / that FOLLOWS a < : pc is the previous code
-    ("<!--", "$(Q)<!--$(Q)"),                                                    # <! is left alone
+    ("<!--", "$(Q)<$(BS)u0021--$(Q)"),                                           # <! becomes <\u0021
     ("a!<", "$(Q)a!<$(Q)"),                                                      # ! before < is left alone
-    ("<!</", "$(Q)<!<$(BS)/$(Q)"),                                               # pc follows each code, escaped or not
+    ("<!</", "$(Q)<$(BS)u0021<$(BS)/$(Q)"),                                            # pc follows each code, escaped or not
     ("\x7f", "$(Q)\x7f$(Q)"),                                                    # DEL is not below ' ': raw
     ("\u00e9\u20ac\U0001F600", "$(Q)\u00e9\u20ac\U0001F600$(Q)"),                # raw UTF-8 on a UTF-8 stream
-    ("\u2028\u2029", "$(Q)\u2028\u2029$(Q)"),                                        # raw at the pin
+    ("\u2028\u2029", "$(Q)$(BS)u2028$(BS)u2029$(Q)"),                                  # JavaScript line terminators
     ("\u2027\u202a", "$(Q)\u2027\u202a$(Q)"),                                    # their neighbours are not
     ("\u0080", "$(Q)\u0080$(Q)"),                                               # the first code >= 128 is raw
     # json.c reads the text as ISO Latin-1 first (PL_get_nchars), then as wide characters (PL_get_wchars): the same steps in both
@@ -147,9 +147,9 @@ const _WS_ROWS = [
     for (text, want) in _WS_ROWS
         @test _ws_ok(_TL, '\0' in text ? text : Symbol(text), want)
     end
-    # an integer is no text here: CVT_ATOM|CVT_STRING|CVT_LIST only
+    # CVT_INTEGER: integer keys, as may appear in dicts (10.1.21)
     r = _run(_TL, LK.pl_json_write_string2_va, Out(), 42)
-    @test r.rc == LK.FFALSE && r.exc && r.formal == "type_error" && r.out == ""
+    @test r.rc == LK.FTRUE && !r.exc && r.out == "$(Q)42$(Q)"
     # a text written after some output: the stream is used as it is (no newline, no reset)
     r = _run(_TL, LK.pl_json_write_string2_va, Out("[ "), :a)
     @test r.rc == LK.FTRUE && r.out == "[ $(Q)a$(Q)"
@@ -183,11 +183,14 @@ end
     @test _pc(0, 0xDFFF) == (0, "$(BS)udfff")
     @test _pc(0, 0xD7FF) == (0, "\ud7ff")                            # just below the range: raw
     @test _pc(0, 0xE000) == (0, "\ue000")                            # just above: raw
-    @test _pc(0, 0x2028) == (0, "\u2028")
-    @test _pc(0, 0x2029) == (0, "\u2029")
+    @test _pc(0, 0x2027) == (0, "\u2027")
+    @test _pc(0, 0x2028) == (0, "$(BS)u2028")
+    @test _pc(0, 0x2029) == (0, "$(BS)u2029")
+    @test _pc(0, 0x202a) == (0, "\u202a")
     @test _pc(0, 0x1F600) == (0, "\U0001F600")
     @test _pc(Int('<'), Int('/')) == (0, "$(BS)/")
-    @test _pc(Int('<'), Int('!')) == (0, "!")
+    @test _pc(Int('<'), Int('!')) == (0, "$(BS)u0021")
+    @test _pc(Int('!'), Int('!')) == (0, "!")
     @test _pc(Int('a'), Int('/')) == (0, "/")                        # pc is what counts, not the code
     @test _pc(Int('<'), 0x20ac) == (0, "\u20ac")                     # c >= 128 after a < is raw
     @test _pc(0, 0x7f) == (0, "\x7f")

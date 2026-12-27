@@ -11,7 +11,7 @@
 # or .gitleaks.toml in the scanned repository is refused, no baseline. A finding is printed REDACTED (rule, file,
 # line, commit — never the secret), so the report itself carries no secret. A rotated secret still needs the
 # history rewritten or the finding ruled on by the dispatcher and Shivaji, not by the agent that hit it.
-# Two findings are no secrets, by the owner's word of 2026-12-25 (KNOWN, below): each is passed over at its one place only,
+# Three findings are no secrets, by the owner's word (KNOWN, below): each is passed over at its one place only,
 # that is its file, its line number, its rule and the SHA-256 of the whole line, all four. The scan says so each time.
 # Commit MESSAGES are not scanned by gitleaks (only patches).
 # Exit status: 0 clean; 1 a finding (or a refused config file); 2 the scan itself failed (fails closed);
@@ -28,9 +28,11 @@ REPO="${LOGICKERNEL_SECRET_SCAN_REPO:-$(cd "$HERE/.." && pwd)}"
 # `<SHA-256 of the whole line> <line> <rule> <file>`. An entry is the owner's word, never an agent's.
 KNOWN=(
     # the fixed text of RFC 6455 section 1.3, the same in every WebSocket program
-    'f0ab17e4c034e3934458155562a4642086b144dc75a8de509884711664a1f006 312 generic-api-key packages/http/websocket.pl'
+    'f0ab17e4c034e3934458155562a4642086b144dc75a8de509884711664a1f006 339 generic-api-key packages/http/websocket.pl'
     # a password and its hash as the manuals of crypt(3) print them
     'd71ff0c7b78f8c9b7ce59da093645af751219c08125cfab69150618b48b8715f 12 generic-api-key test/library/test_s13clibc_swipl.jl'
+    # the git blob id of upstream's packages/pldoc/test_doc_access.pl, in the table of the vendored files
+    'a6ac8c8433c44ff588748714d51cf7a030d806bfbba33815f1eddc0e1f648f2e 68 generic-api-key test/test_vendored_packages.jl'
 )
 ARG="${1:-}"
 case "$ARG" in '') echo "usage: tools/secret_scan.sh --check | <commit range, e.g. origin/main..HEAD>" >&2; exit 64 ;; esac

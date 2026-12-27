@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/ltx2htm/tex.c @ b98007b75290
+# UPSTREAM: swipl-devel packages/ltx2htm/tex.c @ 77513ddd5e38
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1997-2023, University of Amsterdam
 # COPYRIGHT: CWI, Amsterdam
@@ -6,7 +6,7 @@
 # allow-new-artifact: packages/ltx2htm/tex.c C port (Phase 1), the declarations: the file is at the pin, ported in pieces
 #
 # S13TEX1: the constants, records and statics of the WHOLE of tex.c. The reader and the registry are tex_read.jl; the
-# parser and the writer are later pieces.
+# parser is tex_parse.jl, the writer tex_write.jl.
 #
 # DIVERGES (file-wide):
 #   1. The statics of tex.c (and of its functions) are the fields of `tex_statics`, one per database (GD.tex), not one per

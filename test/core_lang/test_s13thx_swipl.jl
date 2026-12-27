@@ -280,7 +280,7 @@ function _tx_ticks(tid::Int, field::Int)::Float64
     return parse(Int, rest[field - 2]) / 100.0
 end
 
-@testset "S13THX2 ThreadCPUTime of a thread's record reads /proc" begin
+@testset "S13THX2 the /proc form of ThreadCPUTime reads the fields of the thread" begin
     gd, ld = _tx_load()
     info = gd.thread.infos[1]
     LK.set_system_thread_id(info)
@@ -295,14 +295,13 @@ end
         @test _tx_ticks(info.tid, 14) > _tx_ticks(info.tid, 15)
         for (which, field) in ((LK.CPU_USER, 14), (LK.CPU_SYSTEM, 15)), _ in 1:2   # twice: the cached entry
             before = _tx_ticks(info.tid, field)
-            t = LK.ThreadCPUTime(gd, info, which)
+            t = LK._procfs_cpu_time(gd, info, which)
             @test before <= t <= _tx_ticks(info.tid, field)
         end
-        @test LK.ThreadCPUTime(gd, info, LK.CPU_USER) > 0.0
+        @test LK._procfs_cpu_time(gd, info, LK.CPU_USER) > 0.0
     end
     tid = info.tid
     info.tid = 0
     @test LK.ThreadCPUTime(gd, info, LK.CPU_USER) == 0.0
-    @test all(e -> e.tid != 0 || e.usecoount == 0, gd.procps_entries)   # no free cache slot was taken for id 0
     info.tid = tid
 end

@@ -10,10 +10,10 @@ D = "packages/"
 MUTANTS = [
     dict(id="SEM6-1 expand_prefix takes no reference (KILL expand_prefix answers with a reference)", file=D + "semweb/rdf_db.jl",
          targets=PFX,
-         old="            PL_register_atom(ld.atoms, uri)                     # PL_new_atom_nchars' reference\n", new=""),
+         old="            PL_register_atom(ld.atoms, uri, ld)                 # PL_new_atom_nchars' reference\n", new=""),
     dict(id="SEM6-2 the wide IRI has no reference (KILL expand_prefix answers with a reference)", file=D + "semweb/rdf_db.jl",
          targets=PFX,
-         old="            PL_register_atom(ld.atoms, uri)                     # PL_new_atom_wchars' reference\n", new=""),
+         old="            PL_register_atom(ld.atoms, uri, ld)                 # PL_new_atom_wchars' reference\n", new=""),
     dict(id="SEM6-3 xsd:double is counted at each search (KILL the type xsd:double)", file=D + "semweb/rdf_db_cursor.jl",
          targets=[W2, PFX[3]],
          old="    if ATOM_REF_COUNT(@atomic atomValue(ld.atoms, a).references) == 0\n", new="    if true\n"),

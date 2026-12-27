@@ -139,6 +139,9 @@ function swipl_lines(path::String, names::Vector{String})::Vector{String}
     return String.(split(chomp(out), '\n'; keepempty=false))
 end
 
+# t19: with the flag gc_code at its default `clause`, '$destroy_module'/1 resets the module, which stays
+# (pl-modul.c:1258-1284, 2792-2804; upstream 534ec274c, 77c3148da).
+
 @testset "EVID2: the (c) names' observable behaviour == swipl's answers" begin
     names = _ev_names()
     expected = String.(readlines(_EV_OUT))
@@ -154,7 +157,7 @@ end
     @test occursin(_codes("free_of_attvar"), line("t21"))               # variant_sha1 of an attributed variable
     @test occursin(_codes("cells_intact"), line("t20"))
     @test occursin(_codes("rolled_back"), line("t33"))
-    @test occursin(_codes("gone"), line("t19"))                         # a destroyed module
+    @test occursin(_codes("alive"), line("t19"))                        # a destroyed module is reset, not removed (above)
     @test occursin("i500,i125250", line("t24"))                         # 500 trie keys, all enumerated
     @test occursin("i301", line("t26"))                                 # the compiled trie answers every key
     @test occursin(_codes("int64_t"), line("t29"))                      # flag/3 refuses a value that does not fit
@@ -170,7 +173,7 @@ end
         @info "EVID2 DIFFERENTIAL NOT RUN LIVE: `swipl` is not on PATH here (the .out was checked). It runs in tools/run_tests.sh and CI."
     else
         sw = swipl_lines(_EV_PL, names)
-        @test sw == expected                                       # the .out is swipl's, still
+        @test sw == expected                        # the .out is swipl's, still
     end
 end
 

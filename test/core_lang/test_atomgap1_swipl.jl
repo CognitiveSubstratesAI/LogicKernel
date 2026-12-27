@@ -419,11 +419,13 @@ end
     @test _ag_all(ld, "zzgen6_") == ["zzgen6_a"]
     txt = _ag_txt("zzgen6_")
     cur = Ref(77)
+    fid = LK.PL_open_foreign_frame(ld)
+    @test LK.raiseSignal(ld, 14)                                  # SIGALRM's entry of initSignals raises (PLSIG_THROW)
+    @test LK.atom_generator(ld, txt, false, cur) === nothing      # `PL_handle_signals` < 0: the scan stops, the cursor is not written
+    @test cur[] == 77 && ld.exception_term != 0
+    LK.PL_clear_exception(ld)
+    LK.PL_close_foreign_frame(ld, fid)
     @atomic ld.gc.sig_pending = UInt64(1)
-    ld.exception_term = 1                                         # `PL_handle_signals` < 0: the scan stops, the cursor is not written
-    @test LK.atom_generator(ld, txt, false, cur) === nothing
-    @test cur[] == 77
-    ld.exception_term = 0
     ld.critical = 1                                               # 0: signals are blocked, the scan goes on
     h = LK.atom_generator(ld, txt, false, cur)
     ld.critical = 0

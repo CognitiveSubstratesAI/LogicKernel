@@ -59,7 +59,9 @@
 test_pengines :-
     run_tests([ local_pengines,
                 remote_pengines,
-                application
+                application,
+                pengine_sandbox,
+                remote_error
               ]).
 
 % :- debug(pengine(_)).
@@ -251,13 +253,26 @@ test(ask_simple_no_template, Results = [p(a),p(b),p(c)]) :-
     assertion(no_more_pengines).
 test(rpc_nested, Xs == [1,2,3]) :-
     pengine_server(Server),
+    setting(pengine_sandbox:allow_remote, Old),
+    setup_call_cleanup(
+        set_setting(pengine_sandbox:allow_remote, true),
+        findall(X, pengine_rpc(Server,
+                               pengine_rpc(Server,
+                                           member(X, [1,2,3]),
+                                           []),
+                               []),
+                Xs),
+        set_setting(pengine_sandbox:allow_remote, Old)),
+    assertion(no_more_pengines).
+test(rpc_nested_denied,
+     error(permission_error(access, remote_pengine, _))) :-
+    pengine_server(Server),
     findall(X, pengine_rpc(Server,
                            pengine_rpc(Server,
                                        member(X, [1,2,3]),
                                        []),
                            []),
-            Xs),
-    assertion(no_more_pengines).
+            _Xs).
 
 :- end_tests(remote_pengines).
 
@@ -284,6 +299,141 @@ test(noapp, error(existence_error(pengine_application, nopapp))) :-
     assertion(no_more_pengines).
 
 :- end_tests(application).
+
+:- begin_tests(pengine_sandbox).
+
+:- use_module(library(sandbox)).
+:- use_module(library(pengines_io)).
+
+sbx_safe(G) :-
+    psbx:use_module(library(pengines)),
+    safe_goal(psbx:G).
+
+test(src_predicates) :-
+    sbx_safe(pengine_create([src_predicates([foo/1])])).
+test(src_predicates, error(permission_error(list, qualified_predicate, _))) :-
+    sbx_safe(pengine_create([src_predicates([lists:append/3])])).
+test(src_predicates, error(permission_error(list, qualified_predicate, _))) :-
+    sbx_safe(pengine_rpc('http://localhost/', true,
+                         [src_predicates([lists:append/3])])).
+test(src_predicates, error(instantiation_error)) :-
+    sbx_safe(pengine_create(_)).
+test(remote_options) :-
+    sbx_safe(pengine_rpc('https://example.org', true,
+                         [ timeout(10),
+                           proxy(proxy:8080),
+                           authorization(basic(u,p)),
+                           cacerts([system(root_certificates)])
+                         ])).
+test(remote_options, error(permission_error(use, option, _))) :-
+    sbx_safe(pengine_rpc('https://example.org', true,
+                         [cacerts([file('/etc/passwd')])])).
+test(remote_options, error(permission_error(use, option, _))) :-
+    sbx_safe(pengine_rpc('https://example.org', true,
+                         [certificate_file('/etc/passwd')])).
+test(remote_options, error(permission_error(use, option, _))) :-
+    sbx_safe(pengine_rpc('https://example.org', true,
+                         [post(file('/etc/passwd'))])).
+test(remote_options, error(permission_error(use, option, _))) :-
+    sbx_safe(pengine_destroy(x, [post(file('/etc/passwd'))])).
+test(remote_options, error(permission_error(use, option, _))) :-
+    sbx_safe(pengines:pengine_send(x, ping, [method(get)])).
+test(remote_options, error(permission_error(use, option, _))) :-
+    sbx_safe(pengine_create([user(admin)])).
+test(remote_options, error(permission_error(call, sandboxed, _))) :-
+    sbx_safe(pengine_rpc('https://example.org', true,
+                         [cert_verify_hook(shell)])).
+test(listing, error(permission_error(list, qualified_predicate, _))) :-
+    pengines_io:pengine_listing(lists:append/3).
+test(listing, error(permission_error(list, qualified_predicate, _))) :-
+    pengines_io:pengine_listing([foo/1, lists:append/3]).
+test(foreign_pengine, Error = error(permission_error(access, pengine, A), _)) :-
+    pengine_create([id(A)]),
+    call_cleanup(
+        ( pengine_create([ id(B),
+                           ask(catch(pengine_destroy(A, [force(true)]),
+                                     E, true)),
+                           template(E)
+                         ]),
+          first_answer(B, Error)
+        ),
+        pengine_destroy(A)).
+test(own_child, Answer == true) :-
+    pengine_create([ id(B),
+                     ask(( pengine_create([id(C)]),
+                           pengine_destroy(C),
+                           Answer = true
+                         )),
+                     template(Answer)
+                   ]),
+    first_answer(B, Answer).
+
+first_answer(Pengine, Answer) :-
+    pengine_event(Event, [listen(Pengine), timeout(10)]),
+    (   event_answer(Event, Pengine, Answer)
+    ->  true
+    ;   Event == timeout
+    ->  fail
+    ;   first_answer(Pengine, Answer)
+    ).
+
+event_answer(create(Pengine, Props), Pengine, Answer) :-
+    memberchk(answer(Event), Props),
+    event_answer(Event, Pengine, Answer).
+event_answer(destroy(Pengine, Event), Pengine, Answer) :-
+    event_answer(Event, Pengine, Answer).
+event_answer(Success, Pengine, Answer) :-
+    compound(Success),
+    Success =.. [success, Pengine, [Answer|_]|_].
+event_answer(error(Pengine, Error), Pengine, Error).
+
+:- end_tests(pengine_sandbox).
+
+%   An error received from a remote pengine is data.  A bare
+%   format(Fmt, Args) ball would be formatted when printed, and ~@ calls
+%   a goal: a malicious server could run code on the client.  The client
+%   passes it on as error(format(Fmt, Args), _), which is printed
+%   without calling goals.
+
+:- begin_tests(remote_error).
+
+test(rpc_error, [ E = error(format(_,_), _), Ran == false ]) :-
+    catch(pengines:process_event(error(id, format('~@', [test_pengines:mark])),
+                                 _, _, []),
+          E, true),
+    printed_runs(E, Ran).
+test(event_loop_error, [ E = error(format(_,_), _), Ran == false ]) :-
+    catch(pengines:pengine_process_event(
+                       error(id, format('~@', [test_pengines:mark])),
+                       test_pengines:keep_error, _, []),
+          _, true),
+    retract(test_pengines:kept_error(E)),
+    printed_runs(E, Ran).
+test(other_error_unchanged, E =@= error(type_error(integer, a), _)) :-
+    catch(pengines:process_event(error(id, error(type_error(integer, a), _)),
+                                 _, _, []),
+          E, true).
+
+:- end_tests(remote_error).
+
+:- dynamic kept_error/1.
+
+keep_error(error(_, E)) :-
+    assertz(kept_error(E)).
+
+%!  printed_runs(+Error, -Ran) is det.
+%
+%   Print Error as print_message/2 does and tell whether mark/0 ran.
+
+printed_runs(Error, Ran) :-
+    nb_setval(test_pengines_ran, false),
+    '$messages':translate_message(Error, Lines, []),
+    with_output_to(string(_),
+                   print_message_lines(current_output, '', Lines)),
+    nb_getval(test_pengines_ran, Ran).
+
+mark :-
+    nb_setval(test_pengines_ran, true).
 
 
                  /*******************************
